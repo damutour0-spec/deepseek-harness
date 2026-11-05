@@ -5,7 +5,8 @@
 ## 一、环境要求
 
 - Node.js 22 LTS（最低 20，且必须支持 `diagnostics_channel.tracingChannel`）。
-- Windows 本机测试需要 Chrome 和 OpenSSL；CI 使用已带这些组件的 `windows-latest`。
+- 本机测试需要 Chrome 和 OpenSSL；CI 使用非管理员的 `ubuntu-latest`，避免 Windows 管理员账户被 PostgreSQL 拒绝启动。
+- 浏览器默认使用 Windows Chrome 路径，可通过 `CHROME_PATH` 覆盖；CI 使用 `/usr/bin/google-chrome`。
 - 首次启动嵌入式 PostgreSQL 可能需要联网下载二进制。
 - 安装两个子项目的锁定依赖：
 
@@ -81,7 +82,7 @@ npm test
 - `pull_request`
 - `workflow_dispatch`
 
-CI 使用 Windows、Node.js 22 和两个 `package-lock.json` 的 `npm ci`，随后执行根目录 `npm test`。成功或失败都会上传浏览器验证结果和结构化验收报告，保留 14 天。
+CI 使用 Ubuntu、Node.js 22 和两个 `package-lock.json` 的 `npm ci`，随后执行根目录 `npm test`。Windows 专用节点启动参数由单元测试覆盖，完整 PostgreSQL／mTLS／浏览器集成测试在非管理员 Linux 环境执行。成功或失败都会上传浏览器验证结果和结构化验收报告，保留 14 天；证据文件缺失会使工作流失败，不再静默忽略。
 
 本地证据位置：
 

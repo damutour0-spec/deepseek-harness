@@ -118,14 +118,23 @@ async function main() {
   ]) await run(script, env);
 }
 
-main()
-  .then(() => console.log('\n✓ Hermetic UI regression suites passed'))
-  .catch((error) => {
-    console.error('\n✗ Hermetic UI regression failed:', error instanceof Error ? error.stack : error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    stopProcess(governance);
-    if (epg) await epg.stop().catch(() => {});
-    await rm(databaseDir, { recursive: true, force: true }).catch(() => {});
-  });
+let failed = false;
+let failure;
+try {
+  await main();
+} catch (error) {
+  failed = true;
+  failure = error;
+} finally {
+  stopProcess(governance);
+  if (epg) await epg.stop().catch(() => {});
+  await rm(databaseDir, { recursive: true, force: true }).catch(() => {});
+}
+if (failed) {
+  console.error('\n✗ Hermetic UI regression failed:', failure instanceof Error ? failure.stack : String(failure));
+  // embedded-postgres 的 async-exit-hook 会在 beforeExit 中将 exitCode 恢复为 0。
+  // 所有清理已完成后显式退出，避免失败被误报为成功。
+  process.exit(1);
+} else {
+  console.log('\n✓ Hermetic UI regression suites passed');
+}

@@ -55,7 +55,7 @@ try {
     await waitFor(appUrl)
     await sleep(500)
   }
-  chrome = spawn('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', ['--headless=new', '--disable-gpu', '--no-first-run', '--no-proxy-server', '--remote-debugging-port=9225', `--user-data-dir=${profile}`, '--window-size=1600,1000', 'about:blank'], { stdio: 'ignore' })
+  chrome = spawn(process.env.CHROME_PATH ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', ['--headless=new', '--disable-gpu', '--no-first-run', '--no-proxy-server', '--remote-debugging-port=9225', `--user-data-dir=${profile}`, '--window-size=1600,1000', 'about:blank'], { stdio: 'ignore' })
   await waitFor(`${debugUrl}/json/version`)
   const pages = await (await fetch(`${debugUrl}/json/list`)).json()
   ws = new WebSocket(pages.find((page) => page.type === 'page').webSocketDebuggerUrl)

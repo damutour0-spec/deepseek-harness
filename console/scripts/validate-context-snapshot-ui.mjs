@@ -5,7 +5,7 @@ import path from 'node:path'
 const outputDir = path.join(process.cwd(), 'ui-validation', 'context-snapshot')
 // Chrome 的会话锁文件不能放在 Vite 监听目录内，否则 Windows 会以 EBUSY 停止开发服务器。
 const profile = path.join(process.cwd(), '..', '.tmp', 'context-snapshot-chrome-profile')
-const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+const chromePath = process.env.CHROME_PATH ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const appPort = Number(process.env.UI_TEST_PORT ?? 7173)
 const appUrl = `http://127.0.0.1:${appPort}/`
 const debugUrl = 'http://127.0.0.1:9224'

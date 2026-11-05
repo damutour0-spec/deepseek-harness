@@ -10,7 +10,7 @@ const debugPort = Number(process.env.UI_TEST_DEBUG_PORT ?? 9400 + Math.floor(Mat
 const appUrl = `http://127.0.0.1:${appPort}/`
 const debugUrl = `http://127.0.0.1:${debugPort}`
 const chromeProfile = path.join(root, '..', '.tmp', `current-ui-chrome-${process.pid}`)
-const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+const chromePath = process.env.CHROME_PATH ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const runtimeErrors = []
 const checks = []
