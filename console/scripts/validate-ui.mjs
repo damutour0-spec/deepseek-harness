@@ -40,17 +40,16 @@ async function waitFor(url, timeout = 20000) {
 
 async function waitForVite() {
   const started = Date.now()
-  let lastFailure = 'Vite has not reported its local URL'
+  let lastFailure = 'No successful response'
   while (Date.now() - started < 20000) {
     if (vite.exitCode !== null) throw new Error(`Vite exited before UI validation:\n${viteOutput}`)
-    if (viteOutput.includes('Local:')) {
-      try {
-        const response = await fetch(appUrl)
-        lastFailure = `HTTP ${response.status} ${response.statusText}`
-        if (response.ok) return
-      } catch (error) {
-        lastFailure = error instanceof Error ? error.stack : String(error)
-      }
+    // CI 的 ANSI 颜色码可能拆开 "Local:"，HTTP 探测不能依赖终端文案。
+    try {
+      const response = await fetch(appUrl)
+      lastFailure = `HTTP ${response.status} ${response.statusText}`
+      if (response.ok) return
+    } catch (error) {
+      lastFailure = error instanceof Error ? error.stack : String(error)
     }
     await sleep(250)
   }
