@@ -114,5 +114,5 @@ try {
   if (ws) ws.close()
   stop(chrome)
   stop(vite)
-  await rm(profile, { recursive: true, force: true })
+  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }

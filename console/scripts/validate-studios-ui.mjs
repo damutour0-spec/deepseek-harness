@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -32,8 +32,8 @@ async function waitFor(url, timeout = 25000) {
 }
 async function stopProcess(child) {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
-  const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-  await new Promise((resolve) => killer.once('exit', resolve))
+  if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+  else child.kill('SIGTERM')
 }
 async function api(pathname, method = 'GET', body) {
   const response = await fetch(`${apiBase}${pathname}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })

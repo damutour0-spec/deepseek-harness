@@ -169,5 +169,5 @@ try {
   if (ws) ws.close()
   stopProcess(chrome)
   stopProcess(vite)
-  await rm(chromeProfile, { recursive: true, force: true })
+  await rm(chromeProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
