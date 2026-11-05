@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { artifactPayload, assertNodeProductionConfig, canPollTasks, canRunLoop, digestOf, dshArguments, dshCommand, dshSecurityPatch, dshSpawnOptions, errorMessage, findActivation, nodeMtlsOptions, parseTrustedReleaseKeys, policyEventFromStderr, promptContent, releaseSigningPayload, runtimePatch, selectAssignmentTarget, taskMatchesAssignment, taskPrompt, verifyReleaseSignature } from '../node-agent.mjs';
+// 必须在动态导入前固定测试配置，避免被忽略的本机 config.env 影响干净环境。
+process.env.INSTANCE_ID = 'test-instance';
+process.env.ARTIFACT_ROOT = 'artifacts-test';
+const { artifactPayload, assertNodeProductionConfig, canPollTasks, canRunLoop, digestOf, dshArguments, dshCommand, dshSecurityPatch, dshSpawnOptions, errorMessage, findActivation, nodeMtlsOptions, parseTrustedReleaseKeys, policyEventFromStderr, promptContent, releaseSigningPayload, runtimePatch, selectAssignmentTarget, taskMatchesAssignment, taskPrompt, verifyReleaseSignature } = await import('../node-agent.mjs');
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { apply as applyPep, isWriteTool } from '../../bundles/permission-pep/index.js';
 import { apply as applyPresetBinding } from '../../bundles/sdk-preset-binding/index.js';
