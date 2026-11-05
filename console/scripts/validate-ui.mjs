@@ -40,14 +40,21 @@ async function waitFor(url, timeout = 20000) {
 
 async function waitForVite() {
   const started = Date.now()
+  let lastFailure = 'Vite has not reported its local URL'
   while (Date.now() - started < 20000) {
     if (vite.exitCode !== null) throw new Error(`Vite exited before UI validation:\n${viteOutput}`)
     if (viteOutput.includes('Local:')) {
-      try { const response = await fetch(appUrl); if (response.ok) return } catch {}
+      try {
+        const response = await fetch(appUrl)
+        lastFailure = `HTTP ${response.status} ${response.statusText}`
+        if (response.ok) return
+      } catch (error) {
+        lastFailure = error instanceof Error ? error.stack : String(error)
+      }
     }
     await sleep(250)
   }
-  throw new Error(`Timed out waiting for isolated Vite server:\n${viteOutput}`)
+  throw new Error(`Timed out waiting for isolated Vite server: ${lastFailure}\n${viteOutput}`)
 }
 
 function stopProcess(child) {
