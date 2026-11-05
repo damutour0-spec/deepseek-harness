@@ -1,0 +1,5 @@
+- insert:
+    - id: llm-replay
+      name: '@deepseek-ai/dsh-llm-replay'
+      config:
+        file: 'E:/work/deepseek harness/eval/fixtures/session-bdb77d3a.v4.jsonl'

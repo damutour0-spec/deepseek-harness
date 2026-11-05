@@ -1,0 +1,38 @@
+# 数字员工岗位档案示例（M0-3）
+# 对应 schema：docs/assets/preset.schema.json
+id: preset.pmc-planning
+post: 生产计划员（PMC）
+description: 负责生产计划编制与交期达成
+responsibilities:
+  - 编制/调整生产计划
+  - 交期风险预警
+boundaries:
+  - 不得直接下达采购订单
+  - 不得修改工艺参数
+kpi:
+  - 交期达成率
+  - 排产变更率
+permissions:
+  roles: [pmc]
+  dataScopes: [plantA]
+skills:
+  - skill.scheduling.*
+tools:
+  - tool.mes.*
+  - tool.sap.planning
+knowledge:
+  - kb.planning
+  - kb.sop.production
+agentTemplates:
+  - agent.diagnosis
+  - agent.kb-search
+  - agent.report
+humanCheckpoints:
+  - 下达采购订单
+  - 修改工艺参数
+memory:
+  scope: post
+  ttl: 30d
+runtime:
+  sandbox: isolated
+  audit: true

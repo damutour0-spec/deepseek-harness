@@ -1,0 +1,7 @@
+node_modules
+dist
+.pgdata
+.npm-cache
+.npm-logs
+.tmp
+*.log

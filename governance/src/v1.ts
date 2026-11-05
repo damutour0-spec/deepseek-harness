@@ -1,0 +1,378 @@
+// src/v1.ts —— v3.1 五层资产模型 + 岗位四对象 API（/api/v1 前缀）
+// 五层：Asset(asset_definition) → AssetVersion(asset_version) → Variant → BuildArtifact → PackageRelease
+// 岗位：RoleDefinition → RolePackage → BuildArtifact → PackageRelease
+// 直接切换：新接口只认五层模型，旧单表 asset/preset 不再作为权威。
+import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { compileDshPackage, digestContent, loadDshToolBindings } from './compiler.js';
+import { enqueueOutbox } from './outbox.js';
+import { loadReleaseSigningConfig, signPackageRelease } from './release-signing.js';
+import { assertArtifactApprovedEvaluation, freezeAssetVersion } from './asset-production.js';
+
+function digest(content: unknown): string {
+  return digestContent(content);
+}
+
+function fail(reply: any, code: number, ecode: string, message: string) {
+  return reply.code(code).send({ error: { code: ecode, message } });
+}
+
+// 游标分页（keyset：按 id）
+function page(rows: any[], limit: number) {
+  const list = rows.slice(0, limit + 1);
+  const hasMore = list.length > limit;
+  const items = hasMore ? list.slice(0, limit) : list;
+  return { items, nextCursor: hasMore ? items[items.length - 1]?.id ?? null : null };
+}
+
+// 通用列表查询（游标分页，keyset by id；tenantColumn 非 null 时按该列过滤 tenantId）
+async function list(pool: Pool, table: string, req: any, tenantColumn: string | null = 'tenant_id') {
+  const limit = Math.min(Number((req.query as any).limit ?? 50), 100);
+  const cursor = (req.query as any).cursor as string | undefined;
+  const tenantId = (req.query as any).tenantId as string | undefined;
+  const args: unknown[] = [limit + 1];
+  let sql = `SELECT * FROM ${table} WHERE 1=1`;
+  if (tenantColumn && tenantId) { args.push(tenantId); sql += ` AND ${tenantColumn} = $${args.length}`; }
+  if (cursor) { args.push(cursor); sql += ` AND id > $${args.length}`; }
+  sql += ' ORDER BY id LIMIT $1';
+  const { rows } = await pool.query(sql, args);
+  return page(rows, limit);
+}
+
+export function registerV1(app: FastifyInstance, pool: Pool) {
+  // 幂等（Idempotency-Key）：POST 且带 key 时，已处理则直接返回首结果
+  app.addHook('preHandler', async (req, reply) => {
+    if (req.method !== 'POST') return;
+    const key = req.headers['idempotency-key'] as string | undefined;
+    if (!key) return;
+    const { rows } = await pool.query('SELECT response FROM request_idempotency WHERE key=$1', [key]);
+    if (rows[0]) {
+      const r = rows[0].response;
+      return reply.code(r?.status ?? 200).send(r?.body);
+    }
+  });
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (req.method !== 'POST') return payload;
+    const key = req.headers['idempotency-key'] as string | undefined;
+    if (!key) return payload;
+    const status = reply.raw.statusCode ?? reply.statusCode;
+    if (status < 200 || status >= 300) return payload;
+    let body: unknown = payload;
+    if (typeof payload === 'string') { try { body = JSON.parse(payload); } catch {} }
+    await pool.query('INSERT INTO request_idempotency (key, response) VALUES ($1,$2) ON CONFLICT (key) DO NOTHING', [key, { status, body }]);
+    return payload;
+  });
+
+  // ==================== 资产 Asset + AssetVersion ====================
+  app.post('/api/v1/assets', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.id || !b.kind || !b.name) return fail(reply, 400, 'ASSET_FIELDS_REQUIRED', 'id/kind/name are required');
+    const { rows } = await pool.query(
+      'INSERT INTO asset_definition (id, kind, name, owner, tenant_id) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+      [b.id, b.kind, b.name, b.owner ?? null, b.tenantId ?? 'default'],
+    );
+    return rows[0];
+  });
+
+  app.get('/api/v1/assets', async (req) => list(pool, 'asset_definition', req));
+
+  app.get('/api/v1/assets/:id', async (req, reply) => {
+    const { id } = req.params as any;
+    const [def, ver] = await Promise.all([
+      pool.query('SELECT * FROM asset_definition WHERE id=$1', [id]),
+      pool.query('SELECT * FROM asset_version WHERE asset_id=$1 ORDER BY created_at DESC', [id]),
+    ]);
+    if (!def.rows[0]) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
+    return { ...def.rows[0], versions: ver.rows };
+  });
+
+  // 兼容入口与 Draft 冻结共用同一不可变版本、秘密扫描和精确依赖校验。
+  app.post('/api/v1/assets/:id/versions', async (req, reply) => {
+    const { id } = req.params as any;
+    const b = req.body as any;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const created = await freezeAssetVersion(client, { assetId: id, version: b.version, content: { schema: b.schema ?? null, deps: b.deps ?? [], acl: b.acl ?? {}, source: b.source ?? {} }, createdBy: process.env.AUTH_DISABLED === 'true' ? (b.createdBy ?? 'dev') : (req as any).auth?.userId });
+      await client.query('COMMIT');
+      return created;
+    } catch (error: any) {
+      await client.query('ROLLBACK').catch(() => {});
+      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error');
+    } finally { client.release(); }
+  });
+
+  // 发布只接受同 digest 的真实技术评估结果，不再直接改写 eval_status。
+  app.post('/api/v1/assets/:id/versions/:version/publish', async (req, reply) => {
+    const { id, version } = req.params as any;
+    const current = await pool.query('SELECT * FROM asset_version WHERE asset_id=$1 AND version=$2', [id, version]);
+    const assetVersion = current.rows[0];
+    if (!assetVersion) return fail(reply, 404, 'VERSION_NOT_FOUND', 'version not found');
+    const evaluation = await pool.query("SELECT id FROM asset_evaluation_runs WHERE asset_version_id=$1 AND content_digest=$2 AND status='passed' ORDER BY finished_at DESC LIMIT 1", [assetVersion.id, assetVersion.content_digest]);
+    if (!evaluation.rows[0] || assetVersion.eval_status !== 'passed') return fail(reply, 409, 'ASSET_EVALUATION_REQUIRED', 'a passed evaluation for this exact asset digest is required before publish');
+    await pool.query("UPDATE asset_definition SET status='active', current_version=$2, updated_at=now() WHERE id=$1", [id, version]);
+    return { ...assetVersion, evaluation_run_id: evaluation.rows[0].id };
+  });
+
+  app.post('/api/v1/assets/:id/deprecate', async (req, reply) => {
+    const { id } = req.params as any;
+    const { rows } = await pool.query("UPDATE asset_definition SET status='deprecated' WHERE id=$1 RETURNING *", [id]);
+    if (!rows[0]) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
+    return rows[0];
+  });
+
+  // ==================== Variant 派生 ====================
+  app.post('/api/v1/variants', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.id || !b.assetId || !b.parentVersionId) return fail(reply, 400, 'VARIANT_FIELDS_REQUIRED', 'id/assetId/parentVersionId are required');
+    const { rows } = await pool.query(
+      'INSERT INTO variant (id, asset_id, parent_version_id, overlay, merge_rules, applicable_scope, owner) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+      [b.id, b.assetId, b.parentVersionId, b.overlay ?? {}, b.mergeRules ?? {}, b.applicableScope ?? {}, b.owner ?? null],
+    );
+    return rows[0];
+  });
+  app.get('/api/v1/variants', async (req) => list(pool, 'variant', req, null));
+
+  // ==================== 岗位 RoleDefinition + RolePackage ====================
+  app.post('/api/v1/roles', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.id || !b.name) return fail(reply, 400, 'ROLE_FIELDS_REQUIRED', 'id/name are required');
+    const { rows } = await pool.query(
+      'INSERT INTO role_definition (id, name, description, owner, tenant_id) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+      [b.id, b.name, b.description ?? null, b.owner ?? null, b.tenantId ?? 'default'],
+    );
+    return rows[0];
+  });
+  app.get('/api/v1/roles', async (req) => list(pool, 'role_definition', req));
+
+  // 组装岗位包：所有非空生产引用必须固定到已评估、已发布的精确 AssetVersion。
+  app.post('/api/v1/roles/:id/packages', async (req, reply) => {
+    const { id } = req.params as any;
+    const b = req.body as any;
+    if (!b.versionLabel) return fail(reply, 400, 'VERSION_LABEL_REQUIRED', 'versionLabel is required');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const role = await client.query('SELECT 1 FROM role_definition WHERE id=$1', [id]);
+      if (!role.rows[0]) throw { status: 404, code: 'ROLE_NOT_FOUND', message: 'role not found' };
+      const assets = {
+        skills: b.assets?.skills ?? [], tools: b.assets?.tools ?? [],
+        knowledge: b.assets?.knowledge ?? [], contexts: b.assets?.contexts ?? [],
+      };
+      const resolvedReferences: Array<{ versionId: string; usageType: string }> = [];
+      for (const [usageType, references] of Object.entries(assets)) {
+        for (const reference of references as any[]) {
+          const versionId = typeof reference === 'string' ? reference : reference.versionId;
+          if (typeof versionId !== 'string' || !versionId.includes('@') || /@(latest|stable)$/i.test(versionId)) throw { status: 422, code: 'EXACT_ASSET_VERSION_REQUIRED', message: `${usageType} references must use exact AssetVersion IDs` };
+          const target = await client.query(`SELECT av.asset_id, av.eval_status, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [versionId]);
+          if (!target.rows[0]) throw { status: 422, code: 'ASSET_VERSION_NOT_FOUND', message: `${versionId} not found` };
+          if (reference.assetId && reference.assetId !== target.rows[0].asset_id) throw { status: 422, code: 'ASSET_VERSION_MISMATCH', message: `${versionId} does not belong to ${reference.assetId}` };
+          if (target.rows[0].eval_status !== 'passed' || target.rows[0].status !== 'active') throw { status: 409, code: 'ASSET_VERSION_NOT_PUBLISHED', message: `${versionId} must pass evaluation and be published before production composition` };
+          resolvedReferences.push({ versionId, usageType });
+        }
+      }
+      const policies = b.policies ?? {};
+      const evaluation = b.evaluation ?? {};
+      const d = digest({ assets, policies, evaluation });
+      const inserted = await client.query(
+        `INSERT INTO role_package (id, role_id, version_label, runtime_requirements, assets, policies, evaluation, content_digest)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [`${id}@${b.versionLabel}`, id, b.versionLabel, b.runtimeRequirements ?? {}, assets, policies, evaluation, d],
+      );
+      for (const reference of resolvedReferences) {
+        await client.query('INSERT INTO role_package_assets (role_package_id, asset_version_id, usage_type) VALUES ($1,$2,$3)', [inserted.rows[0].id, reference.versionId, reference.usageType]);
+      }
+      await client.query('COMMIT');
+      return inserted.rows[0];
+    } catch (error: any) {
+      await client.query('ROLLBACK').catch(() => {});
+      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error');
+    } finally { client.release(); }
+  });
+  app.get('/api/v1/role-packages', async (req) => list(pool, 'role_package', req, null));
+
+  // ==================== BuildArtifact ====================
+  app.post('/api/v1/build-artifacts', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.rolePackageId) return fail(reply, 400, 'ROLE_PACKAGE_REQUIRED', 'rolePackageId is required');
+    const rp = await pool.query('SELECT * FROM role_package WHERE id=$1', [b.rolePackageId]);
+    if (!rp.rows[0]) return fail(reply, 404, 'ROLE_PACKAGE_NOT_FOUND', 'role package not found');
+    const compilerVersion = b.compilerVersion ?? 'dsh-compiler-0.2.0';
+    const runtimeVersion = b.runtimeVersion ?? '0.2.1-rc.2';
+    let out;
+    try {
+      const toolBindings = await loadDshToolBindings(pool, rp.rows[0].id);
+      out = compileDshPackage(rp.rows[0], compilerVersion, runtimeVersion, toolBindings);
+    } catch (error: any) {
+      return fail(reply, error.status ?? 500, error.code ?? 'BUILD_FAILED', error.message ?? 'artifact compilation failed');
+    }
+    const { rows } = await pool.query(
+      `INSERT INTO build_artifact (id, role_package_id, runtime_type, runtime_version, compiler_version, profile_bundle_refs, dependency_manifest, content_digest)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [b.id ?? `ba.${Date.now()}`, b.rolePackageId, out.runtimeType, runtimeVersion, compilerVersion, JSON.stringify(out.profileBundleRefs), JSON.stringify({ patch: out.patch }), out.contentDigest],
+    );
+    return rows[0];
+  });
+  app.get('/api/v1/build-artifacts', async (req) => list(pool, 'build_artifact', req, null));
+  app.get('/api/v1/build-artifacts/:id', async (req, reply) => {
+    const { id } = req.params as any;
+    const { rows } = await pool.query('SELECT * FROM build_artifact WHERE id=$1', [id]);
+    if (!rows[0]) return fail(reply, 404, 'ARTIFACT_NOT_FOUND', 'artifact not found');
+    return rows[0];
+  });
+
+  // ==================== PackageRelease ====================
+  // ==================== PackageRelease 状态机（§3.4.4）====================
+  const RELEASE_TRANSITIONS: Record<string, string[]> = {
+    APPROVED: ['PENDING_APPROVAL'],
+    REJECTED: ['PENDING_APPROVAL'],
+    CANARY: ['APPROVED'],
+    ONLINE_EVALUATING: ['CANARY', 'ROLLOUT'],
+    ROLLOUT: ['ONLINE_EVALUATING'],
+    ACTIVE: ['ROLLOUT'],
+    PAUSED: ['CANARY', 'ONLINE_EVALUATING', 'ROLLOUT'],
+    SUPERSEDED: ['ACTIVE'],
+  };
+
+  // 创建发布（PENDING_APPROVAL）
+  app.post('/api/v1/package-releases', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.artifactId) return fail(reply, 400, 'ARTIFACT_REQUIRED', 'artifactId is required');
+    const art = await pool.query('SELECT * FROM build_artifact WHERE id=$1', [b.artifactId]);
+    if (!art.rows[0]) return fail(reply, 404, 'ARTIFACT_NOT_FOUND', 'artifact not found');
+    const { rows } = await pool.query(
+      "INSERT INTO package_release (id, artifact_id, content_digest, target_selector, status) VALUES ($1,$2,$3,$4,'PENDING_APPROVAL') RETURNING *",
+      [b.id ?? `rel.${Date.now()}`, b.artifactId, art.rows[0].content_digest, b.targetSelector ?? {}],
+    );
+    return rows[0];
+  });
+
+  // 状态转移（条件更新 + revision 乐观锁）；非法流转抛 {status, code, message}
+  async function transitionRelease(id: string, to: string, db: any = pool): Promise<any> {
+    const cur = await db.query('SELECT status, content_digest, paused_from_status FROM package_release WHERE id=$1', [id]);
+    if (!cur.rows[0]) throw { status: 404, code: 'RELEASE_NOT_FOUND', message: 'release not found' };
+    const from = cur.rows[0].status as string;
+
+    if (to === 'RESUME') {
+      const backTo = cur.rows[0].paused_from_status;
+      if (!backTo) throw { status: 409, code: 'RELEASE_INVALID_TRANSITION', message: 'release is not paused' };
+      const r = await db.query(
+        'UPDATE package_release SET status=$2, paused_from_status=NULL, revision=revision+1 WHERE id=$1 AND status=$3 RETURNING *',
+        [id, backTo, from],
+      );
+      if (!r.rows[0]) throw { status: 409, code: 'RELEASE_CONFLICT', message: 'concurrent update' };
+      return r.rows[0];
+    }
+
+    if (!(RELEASE_TRANSITIONS[to] ?? []).includes(from)) {
+      throw { status: 409, code: 'RELEASE_INVALID_TRANSITION', message: `cannot ${to.toLowerCase()} from ${from}` };
+    }
+    const r = await db.query(
+      to === 'PAUSED'
+        ? "UPDATE package_release SET status='PAUSED', paused_from_status=$2, revision=revision+1 WHERE id=$1 AND status=$3 RETURNING *"
+        : 'UPDATE package_release SET status=$2, revision=revision+1 WHERE id=$1 AND status=$3 RETURNING *',
+      to === 'PAUSED' ? [id, from, from] : [id, to, from],
+    );
+    if (!r.rows[0]) throw { status: 409, code: 'RELEASE_CONFLICT', message: 'concurrent update' };
+    return r.rows[0];
+  }
+
+  const wrap = (handler: (req: any, reply: any) => Promise<any>) => async (req: any, reply: any) => {
+    try { return await handler(req, reply); }
+    catch (e: any) { return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error'); }
+  };
+
+  // approve：状态、签名、审批人与 Outbox 在同一数据库事务中提交。
+  app.post('/api/v1/package-releases/:id/approve', wrap(async (req) => {
+    const approvedBy = process.env.AUTH_DISABLED === 'true' ? 'dev' : req.auth?.userId;
+    if (!approvedBy) throw { status: 401, code: 'AUTHENTICATED_APPROVER_REQUIRED', message: 'server-side authenticated identity is required' };
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query('SELECT id, artifact_id, content_digest FROM package_release WHERE id=$1 FOR UPDATE', [req.params.id]);
+      if (!current.rows[0]) throw { status: 404, code: 'RELEASE_NOT_FOUND', message: 'release not found' };
+      const evaluationRunId = await assertArtifactApprovedEvaluation(client, current.rows[0].artifact_id, current.rows[0].content_digest);
+      const signed = signPackageRelease(current.rows[0]);
+      const rel = await transitionRelease(req.params.id, 'APPROVED', client);
+      const upd = await client.query(
+        `UPDATE package_release SET approved_by=$2, approved_at=now(), signed_at=now(), evaluation_run_id=$6,
+         signature=$3, signature_algorithm=$4, signature_key_id=$5 WHERE id=$1 RETURNING *`,
+        [rel.id, approvedBy, signed.signature, signed.algorithm, signed.keyId, evaluationRunId],
+      );
+      await enqueueOutbox(client, 'release', upd.rows[0].id, 'releases.approved', upd.rows[0]);
+      await client.query('COMMIT');
+      return upd.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  // 公钥只用于带外分发与审计；节点必须预置信任，不能在下载 Release 时动态信任新钥。
+  app.get('/api/v1/release-signing-keys', async () => {
+    const config = loadReleaseSigningConfig();
+    return { items: [{ keyId: config.keyId, algorithm: 'ed25519', publicKey: config.publicKey }] };
+  });
+
+  app.post('/api/v1/package-releases/:id/reject', wrap(async (req) => {
+    const approvedBy = process.env.AUTH_DISABLED === 'true' ? 'dev' : req.auth?.userId;
+    if (!approvedBy) throw { status: 401, code: 'AUTHENTICATED_APPROVER_REQUIRED', message: 'server-side authenticated identity is required' };
+    const rel = await transitionRelease(req.params.id, 'REJECTED');
+    const upd = await pool.query(
+      'UPDATE package_release SET approved_by=$2, approved_at=now() WHERE id=$1 RETURNING *',
+      [rel.id, approvedBy],
+    );
+    return upd.rows[0];
+  }));
+
+  app.post('/api/v1/package-releases/:id/canary', wrap((req) => transitionRelease(req.params.id, 'CANARY')));
+  app.post('/api/v1/package-releases/:id/online-evaluate', wrap((req) => transitionRelease(req.params.id, 'ONLINE_EVALUATING')));
+  app.post('/api/v1/package-releases/:id/rollout', wrap((req) => transitionRelease(req.params.id, 'ROLLOUT')));
+  app.post('/api/v1/package-releases/:id/activate', wrap((req) => transitionRelease(req.params.id, 'ACTIVE')));
+  app.post('/api/v1/package-releases/:id/pause', wrap((req) => transitionRelease(req.params.id, 'PAUSED')));
+  app.post('/api/v1/package-releases/:id/resume', wrap((req) => transitionRelease(req.params.id, 'RESUME')));
+  app.post('/api/v1/package-releases/:id/supersede', wrap((req) => transitionRelease(req.params.id, 'SUPERSEDED')));
+
+  app.get('/api/v1/package-releases', async (req) => list(pool, 'package_release', req, null));
+  app.get('/api/v1/package-releases/:id', async (req, reply) => {
+    const { id } = req.params as any;
+    const { rows } = await pool.query('SELECT * FROM package_release WHERE id=$1', [id]);
+    if (!rows[0]) return fail(reply, 404, 'RELEASE_NOT_FOUND', 'release not found');
+    return rows[0];
+  });
+
+  // ==================== ReleaseTargets（灰度批次收敛）====================
+  app.get('/api/v1/release-targets', async () => {
+    const { rows } = await pool.query('SELECT * FROM release_targets ORDER BY id LIMIT 200');
+    return { items: rows, nextCursor: null };
+  });
+  app.post('/api/v1/release-targets', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.packageReleaseId || !b.runtimeInstanceId) return fail(reply, 400, 'TARGET_FIELDS_REQUIRED', 'packageReleaseId/runtimeInstanceId are required');
+    const { rows } = await pool.query(
+      `INSERT INTO release_targets (id, package_release_id, runtime_instance_id, batch_no, desired_action)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (package_release_id, runtime_instance_id) DO UPDATE SET batch_no=EXCLUDED.batch_no, desired_action=EXCLUDED.desired_action, updated_at=now()
+       RETURNING *`,
+      [`tgt.${Date.now()}`, b.packageReleaseId, b.runtimeInstanceId, b.batchNo ?? 1, b.desiredAction ?? 'activate'],
+    );
+    return rows[0];
+  });
+
+  // ==================== Approvals（通用审批 + 决策，双人可扩展）====================
+  app.get('/api/v1/approvals', async () => {
+    const { rows } = await pool.query('SELECT * FROM approvals ORDER BY created_at DESC LIMIT 200');
+    return { items: rows, nextCursor: null };
+  });
+  app.post('/api/v1/approvals/:id/decide', async (req, reply) => {
+    const { id } = req.params as any;
+    const b = req.body as any;
+    if (!b.decision || !['approve', 'reject'].includes(b.decision)) return fail(reply, 400, 'DECISION_REQUIRED', 'decision must be approve|reject');
+    await pool.query('INSERT INTO approval_decisions (id, approval_id, approver_id, decision, reason) VALUES ($1,$2,$3,$4,$5)', [`ad.${Date.now()}`, id, b.approverId ?? null, b.decision, b.reason ?? null]);
+    await pool.query('UPDATE approvals SET status=$2 WHERE id=$1', [id, b.decision === 'approve' ? 'approved' : 'rejected']);
+    const { rows } = await pool.query('SELECT * FROM approvals WHERE id=$1', [id]);
+    return rows[0];
+  });
+}

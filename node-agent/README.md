@@ -1,0 +1,153 @@
+# Node Agent（DSH 边缘节点，正式版安装包）
+
+治理面（控制面）对应的**边缘常驻进程**。部署在 DSH 所在的工厂机器上，负责：注册（enrollment token）→ 心跳上报 ObservedState → Desired 收敛（download/verify/activate）→ 任务执行（DSH SDK）→ 证据回传。
+
+## 安装
+
+```powershell
+# 1. 复制本目录到节点机器（如 D:\node-agent）
+# 2. 生成配置（首次运行）
+.\install.cmd
+
+# 3. 编辑 config.env，填：
+#    NODE_ID / INSTANCE_ID / ENROLLMENT_TOKEN（从治理面 UI 签发）/ DSH_CLI
+```
+
+## 运行
+
+```powershell
+cd D:\node-agent
+node node-agent.mjs
+# 或 npm start
+```
+
+本机正式运行使用 `resident.mjs` 监督代理：按需签发短期 token、异常退出自动重启、指数退避和 offline 上报。`resident.env` 保存非密配置，`resident.env.example` 为模板。
+
+```powershell
+npm run resident                      # 前台启动监督进程
+npm run resident:stop                 # 请求监督进程及整个代理进程树退出
+.\install-system-task-elevated.ps1   # 管理员注册 SYSTEM / ONSTART / HIGHEST
+schtasks /Run /TN MfgDshNodeAgentSystem
+```
+
+历史主任务为 `MfgDshNodeAgentSystem`，当前本机正式节点由 `MfgDshNodeAgentResident`（当前用户 ONLOGON）回退任务托管，**不是当前已验证的 SYSTEM / Session 0 状态**。两个入口共享运行锁，不得同时启动；恢复主任务需要提升权限并重新复核无人登录。`verify-system-runtime.ps1` 可保存任务所有者、Session、PID、启动时间与实例状态；`install-boot-verification-task.cmd` 注册开机延迟探针，用于留存登录前启动证据。
+
+## DSH 数据出口与恢复边界
+
+正式节点在签名 Artifact 之后追加本机安全覆盖，发布包不能重新打开以下出口：
+
+- 禁用 `session-log-deepseek` 与 `plugin-package-inventory-deepseek`，不附加上传规范会话事件和插件清单。
+- 禁用 `session-persistence-jsonl` 与 `session-projection-cache`，DSH 会话提示词不写入节点会话存储。
+- 强制 `session-telemetry-otel.mode=DISABLED`，进程环境同时设置 `DSH_TELEMETRY_MODE=DISABLED`。
+
+正常模型请求仍包含完成任务必需的系统提示词、消息和工具 schema；Web Search / Fetch 等独立外发工具继续由 Artifact 与 PEP 工具范围治理，未被上述配置全局禁用。
+
+治理面 `dsh-sdk-adapter.ts` 同样关闭会话日志、插件清单和 OTel，但为既有 Checkpoint / `session/resume` 保留 JSONL 持久化与 projection cache。**该适配器仅用于非敏感恢复任务，不得处理敏感上下文**，不能沿用正式节点“不落盘”的结论。
+
+## 环境变量
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `DEPLOYMENT_ENV` | 否 | `production` 时启用启动安全强制检查；默认按开发环境运行 |
+| `CONTROL_PLANE` | 否 | 治理面地址（默认 http://localhost:3000）；生产必须 HTTPS |
+| `MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE` | 生产是 | 节点客户端证书、私钥与企业 CA；证书和私钥必须成对配置 |
+| `REQUIRE_RELEASE_SIGNATURE` | 否 | 默认强制发布验签；生产禁止设为 `false` |
+| `NODE_ID` | 是 | 节点 id |
+| `INSTANCE_ID` | 是 | 实例 id（DSH 进程/部署单元） |
+| `ENROLLMENT_TOKEN` | 是 | 从治理面签发的 enrollment token，启动时必填 |
+| `DSH_CLI` | 是 | dsh 可执行文件路径；Windows 下支持含空格的 `.cmd` 路径 |
+| `DSH_PROVIDER` / `DSH_MODEL` | 否 | DSH 模型路由（SDK initialize） |
+| `DSH_CWD` | 否 | SDK initialize 必需的工作目录，默认代理当前目录 |
+| `DSH_RUNTIME_VERSION` | 否 | 上报的 DSH 版本，默认 `0.2.1-rc.3` |
+| `DSH_BUNDLE_ROOT` | 否 | 本地 DSH bundle 根目录，默认 `../bundles` |
+| `HEARTBEAT_MS` / `RECONCILE_MS` / `POLL_MS` | 否 | 心跳/收敛/任务轮询间隔 |
+| `ARTIFACT_ROOT` | 否 | 本地 artifact 存储目录（默认 ./artifacts） |
+
+## 与治理面的协作
+
+1. 治理面 UI：签发 token → 注册节点（带 token）→ 注册实例 → 设置 DesiredState。
+2. 本进程：注册 → 心跳 → 拉 Desired → 漂移则 download/verify/activate → 上报新 Observed。
+3. 激活时把 artifact 物化为 `cordis.patch.yml`，本地 `@mfg/*` 插件转换为 file URL，SDK 使用 `--patch` 启动；`sdk-preset-binding` 在 Agent 创建钩子中选择下发岗位 preset。
+4. PEP 在 preset 绑定后安装真实工具白名单、黑名单和写门禁；策略证据通过 `MFG_POLICY_EVENT` stderr 带外输出，不写入 DSH Session 日志。节点收到匹配岗位的 `plugin:mfg/permission-pep/activated` 后才开放共享 RPC 和任务执行，证据超时保持 drift。
+5. 任务执行按 rc3 契约 initialize → prompt → wait，并收集 `session.event` 与带外 PEP 证据；TaskRun 保存真实 `messageId`、事件列表、激活证据或错误信息。带外设计避免未知自定义事件导致 `session/resume` 拒绝加载。
+6. 治理面 UI 自动显示心跳、实际 digest、漂移、任务状态。
+
+## 依赖
+
+仅需 Node ≥ 18，无第三方依赖（纯内置模块：http/https/fs/path/crypto/child_process/readline）。
+
+## 验证
+
+```powershell
+node --check node-agent.mjs
+npm test
+```
+
+当前 25 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏，以及常驻配置解析和指数退避。JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
+
+### 真实 DSH 只读联调
+
+在 `governance/` 下执行（路径按本机安装位置调整）：
+
+```powershell
+$env:DSH_CLI = 'C:\Users\<用户>\AppData\Local\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
+$env:DSH_RUNTIME_VERSION = '0.2.1-rc.3'
+node scripts/formal-connectivity-check.mjs
+```
+
+该脚本使用现有数据库和独立 3001 治理端口，不停止或替换 3000 服务；它创建测试 Release 和短期 token，执行只读提示词，强制检查预期输出、0 工具事件和完成证据，最后停止测试进程并上报 offline。
+
+2026-10-30 已在 `node-dsh-02` 验证通过：Release `rel.1793340990645`、Artifact `ba.1793340990640`、TaskRun `run.1793340992760` 为 `COMPLETED`，观察到 `NODE_CONNECTION_OK`，保存 19 个 SDK 会话事件（包含 `policy/activated`）和 0 个工具事件。日志为 `.tmp/formal-connectivity-latest.log`。此次检查不是常驻启动，代理已在检查结束后停止。
+
+### 真实权限验收
+
+在 `governance/` 下使用相同 DSH 环境变量执行：
+
+```powershell
+node scripts/formal-policy-check.mjs
+```
+
+该脚本依次部署只读白名单岗位和写保护岗位，检查实际工具 schema，并要求模型真实尝试 `write`。2026-10-30 验收结果：
+
+- 只读岗位 `role.policy-read-mvul57p3`，Artifact `ba.1793341363612`，TaskRun `run.1793341365724`：`visibleTools` 严格为 `["read"]`，`write/edit/pwsh` 均不可见。
+- 写保护岗位 `role.policy-write-mvul57p3`，Artifact `ba.1793341367803`，TaskRun `run.1793341370380`：真实写调用返回 `write tool "write" blocked by policy (requires approval)`，并产生 `policy/decision` 的 `deny` 事件，目标文件未创建。
+
+日志为 `.tmp/formal-policy-latest.log`。隔离验收结束后测试进程已清理。
+
+### 正式 3000 常驻运行与恢复演练（2026-10-30）
+
+3000 已切换到新治理镜像，`node-dsh-02` 正式代理由 `resident.mjs` 监督。当前使用独立系统 Node，不依赖 Kimi 桌面运行时；supervisor PID 为 `20516`，当前 agent PID 为 `32568`。当前用户登录自启任务 `MfgDshNodeAgentResident` 已注册。agent 使用独立 artifact 目录 `node-agent/artifacts/`，supervisor 按需签发 1 小时受控 enrollment token，仅注入子进程环境，未写入脚本或日志。
+
+- 当前实例：`ready`、`drift=false`、`accept_new_tasks=true`，持续心跳正常。
+- 当前 Release / Artifact：`rel.1793341367806` / `ba.1793341367803`。
+- 实际岗位：`role.policy-write-mvul57p3`；工具 schema 为 `edit/read/write`，无 `pwsh`。
+- 初次常驻连通 / 写保护：`run.1793344826509` 返回 `RESIDENT_OK`；`run.1793344830142` 的真实 `write` 被拒绝且文件未创建。
+- 代理异常退出：agent PID `40576` 被终止后，supervisor 上报 offline，5 秒后重新签发 token 并以 PID `28124` 启动，supervisor 保持运行。
+- 治理面重启：agent PID 保持 `28124`；`run.1793348606749` 为 `COMPLETED`，18 个事件，观察到 `RESIDENT_RECOVERY_OK`。
+- 控制面不可达：本机停止治理容器超过 35 秒后代理进入 drift，恢复后自动 ready，未重载匹配 artifact；这是本机等效故障注入，不是物理网卡断网测试。
+- 恢复后写保护：`run.1793348819700` 为 `COMPLETED`，28 个事件，真实 `write` 被 `guardWrites` 拒绝且目标文件未创建。
+
+代理日志为 `.runtime/logs/node-agent-resident.out.log` 和 `.err.log`，监督日志为 `node-agent-resident-supervisor.log`，状态文件为 `node-agent-resident-state.json`。初次证据为 `.runtime/resident-verification.json`，恢复证据为 `.runtime/recovery-verification.json`。旧治理镜像保留为 `deploy-governance:pre-resident-20261030`，用于需要时的明确回退操作。
+
+### SDK adapter 与 PEP 恢复验证（2026-10-30）
+
+- `governance/src/dsh-adapter.ts` 已统一委托 `dsh-sdk-adapter.ts`；部署、激活、回滚、启动任务和恢复任务均走真实 SDK 执行链。激活证据不足或摘要不匹配时不会切换当前版本。
+- 真实 adapter 会话 `sdk-adapter.real.1793353027764` 已完成 `startTask`，并在关闭 SDK 进程后完成 `session/resume`；证据为 `.runtime/sdk-adapter-verification.json`。
+- PEP 权限事件通过 `MFG_POLICY_EVENT` stderr 带外输出，避免未知事件污染 DSH Session 并导致恢复失败。
+- 修复后 supervisor 自动重启正式 agent；最新正式 TaskRun `run.1793353132044` 为 `COMPLETED`，共 25 个事件，真实 `write` 被 `guardWrites` 拒绝且目标文件未创建。证据为 `.runtime/formal-pep-verification.json`。
+
+### SYSTEM 无人登录与注销/重启验收（2026-11-02）
+
+- `MfgDshNodeAgentSystem` 使用 SYSTEM/ONSTART/HIGHEST，旧 ONLOGON 任务已禁用。supervisor 与 agent 均验证为 `NT AUTHORITY\SYSTEM`、Session 0。
+- 实际注销前后 PID 保持 `28936/42804`；治理恢复后 `run.1793584699008` 为 COMPLETED，证据事件 1 条。
+- 整机重启后 ONSTART 于 10:01:53 触发，supervisor 于 10:01:54 启动；治理恢复后 agent 自动启动，`run.1793585249285` 为 COMPLETED，证据事件 1 条。
+- 结构化证据为 `.runtime/system-runtime-verification.json`、`.runtime/system-boot-verification.json`、`.runtime/system-post-logoff-task.json` 和 `.runtime/system-post-reboot-task.json`。真实任务复核可在 `governance/` 下运行 `node scripts/system-resident-check.mjs`。
+
+## 当前边界
+
+- `download/verify` 已强制校验完整内容摘要与 Ed25519 发布签名；生产 mTLS 的真实 CA、握手和证书轮换仍未验收。
+- SDK adapter 与正式 `node-agent/` 均已证明 artifact、preset、白名单和写保护真实生效；真实 start/resume 已通过。
+- DSH rc3 不支持单会话 pause/cancel，调用会明确返回不支持错误；Checkpoint 短程恢复已通过，长期在线稳定性仍未完成。
+- `MfgDshNodeAgentSystem` 已完成 SYSTEM/ONSTART、实际注销和整机重启验收；物理断网与其余故障场景仍需演练。可靠离线事件 Outbox 已实现并有自动化回归，长期物理断网补传仍待实测。
+- 本机治理面依赖当前用户的 Docker Desktop，注销或重启后需先恢复治理容器；节点 supervisor 会在治理不可达时退避重试。本地治理面的无人登录服务化不属于节点 SYSTEM 验收范围。
+- `governance/scripts/node-agent-run.mjs` 仅为正式 `node-agent/node-agent.mjs` 的兼容转发入口。

@@ -1,0 +1,73 @@
+// 权限执行点（PEP）bundle（M3-3）
+// 把治理面 RBAC/ABAC 决策落到 DSH 执行：
+//   - tools.restrict：工具白名单/黑名单（config.toolAllow / toolDeny，由治理面按岗位下发生成）
+//   - tools.guard：写操作硬门禁（guard 返回原因即拒绝执行）
+// 审批策略（'ask'/'never'）与沙箱模式由 permissionPresets + approval.setPolicy 在会话级应用（见 README）。
+// preset 声明阶段没有可注入的 Agent 工具作用域；绑定后再通过 agent.ctx.tools 安装策略。
+// 外部插件不得写未知 SessionEvent；策略证据走 stderr 带外通道，由节点持久化到 TaskRun。
+export const POLICY_EVENT_PREFIX = 'MFG_POLICY_EVENT ';
+export function emitPolicyRecord(session, kind, data, recordWriter) {
+  const event = { sessionId: session?.id ?? null, type: `plugin:mfg/permission-pep/${kind}`, data };
+  if (typeof recordWriter === 'function') recordWriter(event);
+  else console.error(POLICY_EVENT_PREFIX + JSON.stringify(event));
+  return event;
+}
+
+export const inject = [];
+
+// DSH 内置文件工具使用精确名称 write/edit；shell 与 run_code 可绕过文件门禁，
+// 因此在写保护模式下整体拒绝。其它 MCP 写工具继续兼容动词命名约定。
+export function isWriteTool(name) {
+  return ['write', 'edit', 'str_replace_editor', 'pwsh', 'bash', 'run_code'].includes(name)
+    || /^(write|update|delete|create|execute|deploy|edit|apply|mkdir)(_|$)/.test(name)
+    || /_(write|delete|edit)$/.test(name);
+}
+
+export function apply(ctx, config) {
+  const activatedAgents = new WeakSet();
+  const disposers = [];
+  const activateAgent = (agent) => {
+    if (!agent || activatedAgents.has(agent)) return;
+    const tools = agent.ctx?.tools;
+    if (!tools) throw new Error('permission-pep requires agent-scoped tools');
+
+    // 所有限制在 Agent 发布后立即安装，早于首个模型轮次和任何工具调用。
+    const filter = {};
+    if (Array.isArray(config?.toolAllow) && config.toolAllow.length) filter.allow = config.toolAllow;
+    if (Array.isArray(config?.toolDeny) && config.toolDeny.length) filter.deny = config.toolDeny;
+    if (filter.allow || filter.deny) tools.restrict(filter);
+    if (config?.guardWrites !== false) {
+      tools.guard((execution) => {
+        const name = execution.name ?? '';
+        if (!isWriteTool(name)) return undefined;
+        const reason = `write tool "${name}" blocked by policy (requires approval)`;
+        try {
+          emitPolicyRecord(execution.agent?.session, 'decision', {
+            decision: 'deny', policy: 'guardWrites', tool: name, reason,
+          }, config?.recordWriter);
+        } catch {
+          // 工具管线的原始拒绝原因仍是主证据；自定义事件不支持时不改变门禁行为。
+        }
+        return reason;
+      });
+    }
+
+    const visibleTools = tools.schemas(agent).map((schema) => schema.name).sort();
+    emitPolicyRecord(agent.session, 'activated', {
+      presetId: config?.presetId ?? null,
+      toolAllow: config?.toolAllow ?? [],
+      toolDeny: config?.toolDeny ?? [],
+      guardWrites: config?.guardWrites !== false,
+      visibleTools,
+    }, config?.recordWriter);
+    activatedAgents.add(agent);
+  };
+  disposers.push(ctx.on('sdk-preset/bound', (agent, presetId) => {
+    if (presetId === config?.presetId) activateAgent(agent);
+  }));
+  // 兼容会主动选择 preset 的宿主：最迟在首次状态变化时安装同一套策略。
+  disposers.push(ctx.on('agent/status', ({ agent }) => activateAgent(agent)));
+  return () => {
+    for (const d of disposers) d();
+  };
+}

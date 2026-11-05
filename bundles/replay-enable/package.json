@@ -1,0 +1,15 @@
+{
+  "name": "@mfg/replay-enable",
+  "version": "1.0.0",
+  "private": true,
+  "description": "M4 regression gate: enable dsh-llm-replay snapshot playback",
+  "dependencies": {
+    "@deepseek-ai/dsh-llm-replay": "0.2.1-rc.2"
+  },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["cordis.patch.yml", "locale/en.json", "locale/zh.json", "icon.svg"]
+}
