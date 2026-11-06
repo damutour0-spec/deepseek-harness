@@ -1,0 +1,101 @@
+{
+  "assetVersion": {
+    "id": "av_001",
+    "assetId": "asset_001",
+    "tenantId": "tenant_a",
+    "version": 3,
+    "revision": 1,
+    "canonicalKind": "skill",
+    "lifecycleStatus": "ACTIVE",
+    "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
+    "deprecatedAt": null,
+    "replacedByVersionId": null,
+    "frozenContent": {
+      "kind": "prompt",
+      "body": "approved example"
+    }
+  },
+  "shareGrant": {
+    "id": "grant_001",
+    "versionId": "av_001",
+    "ownerTenantId": "tenant_a",
+    "granteeTenantId": "tenant_b",
+    "actions": ["asset.version.consume"],
+    "expiresAt": "2026-12-31T23:59:59Z",
+    "revokedAt": null,
+    "revokedBy": null,
+    "revision": 1
+  },
+  "variant": {
+    "id": "var_001",
+    "assetId": "asset_001",
+    "parentVersionId": "av_001",
+    "kind": "skill",
+    "revision": 2,
+    "parentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
+    "overlay": {
+      "body": "tenant-safe overlay"
+    },
+    "mergeRules": {
+      "strategy": "three-way"
+    },
+    "materializerVersion": "materializer-v1"
+  },
+  "candidate": {
+    "id": "cand_001",
+    "tenantId": "tenant_a",
+    "sourceTaskRunId": "task_001",
+    "sourceDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "revision": 4,
+    "status": "HANDED_OFF",
+    "gates": {
+      "sanitized": true,
+      "generalized": true,
+      "reviewed": true,
+      "regressed": true,
+      "sourceAuthorized": true
+    }
+  },
+  "impactAnalysis": {
+    "analysisId": "impact_001",
+    "rootVersionId": "av_001",
+    "snapshotAt": "2026-11-06T12:00:00Z",
+    "dependencySnapshotDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "partial": false,
+    "truncated": false,
+    "safeToProceed": true,
+    "algorithmVersion": "impact-v1"
+  },
+  "dependencyClosure": {
+    "ownerVersionId": "av_001",
+    "closureDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "nodes": [
+      {"versionId": "av_001", "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE"},
+      {"versionId": "av_schema_001", "contentDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "canonicalKind": "schema", "lifecycleStatus": "ACTIVE"}
+    ],
+    "edges": [
+      {"sourceVersionId": "av_001", "targetVersionId": "av_schema_001", "relationType": "hard"}
+    ],
+    "algorithmVersion": "closure-v1",
+    "partial": false,
+    "truncated": false
+  },
+  "assetAuditEvent": {
+    "id": "audit_001",
+    "actorId": "user_001",
+    "actorTenantId": "tenant_a",
+    "effectiveTenantId": "tenant_a",
+    "action": "asset.version.freeze",
+    "objectType": "asset_version",
+    "objectId": "av_001",
+    "versionId": "av_001",
+    "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
+    "decision": "allow",
+    "decisionId": "dec_001",
+    "policyVersion": "pol_v1",
+    "requestId": "req_001",
+    "revision": 1,
+    "metadataDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "createdAt": "2026-11-06T10:00:00Z"
+  }
+}
