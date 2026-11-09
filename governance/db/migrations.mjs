@@ -22,4 +22,5 @@ export const migrations = [
   'migration-v31-task-context.sql',
   'migration-v31-context-delivery.sql',
   'migration-v31-tenant-authz.sql',
+  'migration-v31-studio-backends.sql',
 ];

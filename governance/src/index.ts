@@ -30,6 +30,12 @@ import { registerV1 } from './v1.js';
 import { registerAssetProduction } from './asset-production.js';
 import { registerDomainStudios } from './domain-studios.js';
 import { registerContextStudio } from './context-studio.js';
+import { registerConnectorStudio } from './connector-studio.js';
+import { registerSchemaStudio } from './schema-studio.js';
+import { registerOntologyStudio } from './ontology-studio.js';
+import { registerToolStudio } from './tool-studio.js';
+import { registerSkillStudio } from './skill-studio.js';
+import { registerKnowledgeStudio } from './knowledge-studio.js';
 import { registerFleetV1 } from './fleet-v1.js';
 import { registerEventsV1 } from './events-v1.js';
 import { registerLeaseV1 } from './lease-v1.js';
@@ -107,6 +113,12 @@ registerV1(app, pool);           // v3.1 五层资产模型（/api/v1）
 registerAssetProduction(app, pool); // v3.1 草稿、依赖、评估与 Variant 生产契约
 registerDomainStudios(app, pool);  // v3.1 Tool/Skill/Ontology/Knowledge/Modeling 专项工作区
 registerContextStudio(app, pool);  // v3.1 ContextProvider 组合、权限与注入预览
+registerConnectorStudio(app, pool); // v3.1 Connector Studio: metadata sync, health, change proposals
+registerSchemaStudio(app, pool);    // v3.1 Schema Studio: import, mapping, validation
+registerOntologyStudio(app, pool);  // v3.1 Ontology Studio: object types, relations, term mappings
+registerToolStudio(app, pool);      // v3.1 Tool Studio: bindings, fixtures, runtime contract
+registerSkillStudio(app, pool);     // v3.1 Skill Studio: triggers, regression, mutex, AI
+registerKnowledgeStudio(app, pool); // v3.1 Knowledge Studio: documents, parser, ACL, search
 registerFleetV1(app, pool);      // v3.1 Node/实例/任务（/api/v1）
 registerEventsV1(app, pool);     // v3.1 统一运行证据（/api/v1）
 registerLeaseV1(app, pool);      // v3.1 离线授权租约（/api/v1）
