@@ -10,6 +10,8 @@ import { ApprovalsPage, AssignmentsPage, LedgerPage } from './GovernanceChainPag
 import { FleetPage, TasksPage } from './RuntimePages'
 import DeploymentsPage from './DeploymentsPage'
 import { ToolStudio } from './ToolStudioPage'
+import { ConnectorStudioPage } from './ConnectorStudioPage'
+import { SchemaStudioPage } from './SchemaStudioPage'
 import OntologyWorkspace from './OntologyWorkspace'
 import SkillWorkspace from './SkillWorkspace'
 import KnowledgeStudioPage from './KnowledgeStudioPage'
@@ -20,6 +22,8 @@ export default function PlatformPage({ view, focusedRowId, onNavigate, onNotify,
   switch (view) {
     case 'overview': return <OverviewPage onNavigate={onNavigate} onNotify={onNotify} />
     case 'connectors': return <AssetsPage key={assetRevision} onNotify={onNotify} onRegister={onRegister} />
+    case 'connector-studio': return <ConnectorStudioPage onNotify={onNotify} />
+    case 'schema-studio': return <SchemaStudioPage onNotify={onNotify} />
     case 'tool-studio': return <ToolStudio onNotify={onNotify} />
     case 'skill-studio': return <SkillWorkspace onNotify={onNotify} />
     case 'ontology-studio': return <OntologyWorkspace onNotify={onNotify} />
