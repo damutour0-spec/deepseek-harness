@@ -442,4 +442,81 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
     return { nodes, edges: [...edges, ...inheritEdges] };
   }));
+
+  // ==================== Statistics ====================
+
+  app.get('/api/v1/ontology-studio/drafts/:draftId/statistics', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId);
+    requireKind(draft, 'ontology');
+    const ontology = getOntologyContent(draft);
+
+    const objectTypes = ontology.objectTypes;
+    const totalProperties = objectTypes.reduce((sum: number, ot: any) => sum + (ot.properties?.length ?? 0), 0);
+    const totalRelations = objectTypes.reduce((sum: number, ot: any) => sum + (ot.relations?.length ?? 0), 0);
+    const totalLinks = objectTypes.reduce((sum: number, ot: any) => sum + (ot.links?.length ?? 0), 0);
+
+    const mappingRows = await pool.query(
+      'SELECT review_status, COUNT(*)::int AS count FROM ontology_term_mappings WHERE draft_id = $1 GROUP BY review_status',
+      [req.params.draftId],
+    );
+    const mappingCounts: Record<string, number> = {};
+    for (const row of mappingRows.rows) mappingCounts[row.review_status] = row.count;
+    const totalMappings = Object.values(mappingCounts).reduce((s, c) => s + c, 0);
+
+    const validationRows = await pool.query(
+      "SELECT status, COUNT(*)::int AS count FROM studio_validation_runs WHERE draft_id = $1 AND studio_kind = 'ontology' GROUP BY status",
+      [req.params.draftId],
+    );
+    const validationCounts: Record<string, number> = {};
+    for (const row of validationRows.rows) validationCounts[row.status] = row.count;
+
+    const inheritanceDepth = computeMaxInheritanceDepth(objectTypes);
+    const hasCycles = detectInheritanceCycles(objectTypes);
+
+    return {
+      draftId: req.params.draftId,
+      objectTypes: objectTypes.length,
+      properties: totalProperties,
+      relations: totalRelations,
+      links: totalLinks,
+      termMappings: { total: totalMappings, byStatus: mappingCounts },
+      validations: validationCounts,
+      maxInheritanceDepth: inheritanceDepth,
+      hasInheritanceCycles: hasCycles,
+      computedAt: new Date().toISOString(),
+    };
+  }));
+}
+
+function computeMaxInheritanceDepth(objectTypes: any[]): number {
+  const byId = new Map<string, any>();
+  for (const ot of objectTypes) byId.set(ot.id, ot);
+  let max = 0;
+  for (const ot of objectTypes) {
+    let depth = 0;
+    let current: any = ot;
+    const visited = new Set<string>();
+    while (current?.parentTypeId && !visited.has(current.id)) {
+      visited.add(current.id);
+      depth++;
+      current = byId.get(current.parentTypeId);
+    }
+    if (depth > max) max = depth;
+  }
+  return max;
+}
+
+function detectInheritanceCycles(objectTypes: any[]): boolean {
+  const byId = new Map<string, any>();
+  for (const ot of objectTypes) byId.set(ot.id, ot);
+  for (const ot of objectTypes) {
+    const visited = new Set<string>();
+    let current: any = ot;
+    while (current?.parentTypeId) {
+      if (visited.has(current.id)) return true;
+      visited.add(current.id);
+      current = byId.get(current.parentTypeId);
+    }
+  }
+  return false;
 }

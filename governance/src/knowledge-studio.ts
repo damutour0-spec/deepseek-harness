@@ -602,8 +602,23 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   // ==================== Document Detail ====================
 
+  app.get('/api/v1/knowledge-studio/documents/:documentId', wrap(async (req) => {
+    const { rows } = await pool.query(
+      'SELECT id, draft_id, title, source_uri, source_generation, content_digest, metadata, acl, created_at FROM knowledge_documents WHERE id = $1',
+      [req.params.documentId],
+    );
+    if (!rows[0]) throw { status: 404, code: 'DOCUMENT_NOT_FOUND', message: 'document not found' };
+
+    const chunkStats = (await pool.query(
+      'SELECT COUNT(*)::int AS chunk_count, COALESCE(SUM(token_count), 0)::int AS total_tokens FROM knowledge_document_chunks WHERE document_id = $1',
+      [req.params.documentId],
+    )).rows[0];
+
+    return { ...rows[0], chunkCount: chunkStats.chunk_count, totalTokens: chunkStats.total_tokens };
+  }));
+
   app.get('/api/v1/knowledge-studio/documents/:documentId/chunks', wrap(async (req) => {
-    const doc = (await pool.query('SELECT * FROM knowledge_documents WHERE id = $1', [req.params.documentId])).rows[0];
+    const doc = (await pool.query('SELECT id FROM knowledge_documents WHERE id = $1', [req.params.documentId])).rows[0];
     if (!doc) throw { status: 404, code: 'DOCUMENT_NOT_FOUND', message: 'document not found' };
 
     const chunks = (await pool.query(
@@ -612,5 +627,73 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
     )).rows;
 
     return { document: doc, chunks, chunkCount: chunks.length };
+  }));
+
+  app.get('/api/v1/knowledge-studio/documents/:documentId/preview', wrap(async (req) => {
+    const { rows } = await pool.query(
+      'SELECT id, title, source_uri, content, content_digest, metadata FROM knowledge_documents WHERE id = $1',
+      [req.params.documentId],
+    );
+    if (!rows[0]) throw { status: 404, code: 'DOCUMENT_NOT_FOUND', message: 'document not found' };
+    return rows[0];
+  }));
+
+  // ==================== Document Delete ====================
+
+  app.delete('/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId);
+    requireKind(draft, 'knowledge');
+
+    const doc = (await pool.query(
+      'SELECT id FROM knowledge_documents WHERE id = $1 AND draft_id = $2',
+      [req.params.documentId, req.params.draftId],
+    )).rows[0];
+    if (!doc) throw { status: 404, code: 'DOCUMENT_NOT_FOUND', message: 'document not found' };
+
+    await pool.query('DELETE FROM knowledge_document_chunks WHERE document_id = $1', [req.params.documentId]);
+    await pool.query('DELETE FROM knowledge_documents WHERE id = $1', [req.params.documentId]);
+    return { deleted: true };
+  }));
+
+  // ==================== Document Reparse ====================
+
+  app.post('/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId/reparse', wrap(async (req) => {
+    const body = req.body as any;
+    const draft = await loadDraft(pool, req.params.draftId);
+    requireKind(draft, 'knowledge');
+
+    const doc = (await pool.query(
+      'SELECT * FROM knowledge_documents WHERE id = $1 AND draft_id = $2',
+      [req.params.documentId, req.params.draftId],
+    )).rows[0];
+    if (!doc) throw { status: 404, code: 'DOCUMENT_NOT_FOUND', message: 'document not found' };
+
+    const parserConfig = body.configId
+      ? (await pool.query('SELECT * FROM knowledge_parser_configs WHERE id = $1 AND draft_id = $2', [body.configId, req.params.draftId])).rows[0]
+      : (await pool.query("SELECT * FROM knowledge_parser_configs WHERE draft_id = $1 AND parser_type = 'default' LIMIT 1", [req.params.draftId])).rows[0];
+
+    const maxChars = parserConfig?.chunk_strategy?.maxChars ?? 1200;
+
+    await pool.query('DELETE FROM knowledge_document_chunks WHERE document_id = $1', [req.params.documentId]);
+
+    const chunks = chunkText(doc.content, maxChars);
+    for (let i = 0; i < chunks.length; i++) {
+      await pool.query(
+        `INSERT INTO knowledge_document_chunks (id, document_id, chunk_index, text, text_digest, token_count, metadata)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          nowId('kdc'), doc.id, i + 1, chunks[i],
+          digest(chunks[i]), Math.ceil(chunks[i].length / 4),
+          { parserVersion: parserConfig?.config?.parserVersion ?? 'default', reParsed: true },
+        ],
+      );
+    }
+
+    return {
+      documentId: req.params.documentId,
+      chunkCount: chunks.length,
+      parserConfigId: parserConfig?.id ?? null,
+      reParsedAt: new Date().toISOString(),
+    };
   }));
 }

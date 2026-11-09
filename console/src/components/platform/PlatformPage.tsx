@@ -9,9 +9,10 @@ import TaskPackageStudio from './TaskPackageStudio'
 import { ApprovalsPage, AssignmentsPage, LedgerPage } from './GovernanceChainPages'
 import { FleetPage, TasksPage } from './RuntimePages'
 import DeploymentsPage from './DeploymentsPage'
-import { ToolStudio, SkillStudio } from './AuthoringStudios'
+import { ToolStudio } from './ToolStudioPage'
 import OntologyWorkspace from './OntologyWorkspace'
-import KnowledgeStudio from './KnowledgeStudio'
+import SkillWorkspace from './SkillWorkspace'
+import KnowledgeStudioPage from './KnowledgeStudioPage'
 import AIModelingStudio from './AIModelingStudio'
 import ContextStudio from './ContextStudio'
 
@@ -20,9 +21,9 @@ export default function PlatformPage({ view, focusedRowId, onNavigate, onNotify,
     case 'overview': return <OverviewPage onNavigate={onNavigate} onNotify={onNotify} />
     case 'connectors': return <AssetsPage key={assetRevision} onNotify={onNotify} onRegister={onRegister} />
     case 'tool-studio': return <ToolStudio onNotify={onNotify} />
-    case 'skill-studio': return <SkillStudio onNotify={onNotify} />
+    case 'skill-studio': return <SkillWorkspace onNotify={onNotify} />
     case 'ontology-studio': return <OntologyWorkspace onNotify={onNotify} />
-    case 'knowledge-studio': return <KnowledgeStudio onNotify={onNotify} />
+    case 'knowledge-studio': return <KnowledgeStudioPage onNotify={onNotify} />
     case 'modeling-studio': return <AIModelingStudio onNotify={onNotify} />
     case 'context-providers': return <ContextStudio mode="providers" onNotify={onNotify} />
     case 'context-preview': return <ContextStudio mode="preview" onNotify={onNotify} />

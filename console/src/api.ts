@@ -38,3 +38,6 @@ export async function list<T>(path: string): Promise<T[]> {
   const data = await get<Page<T>>(path);
   return data?.items ?? [];
 }
+
+export const del = <T = unknown>(path: string) =>
+  api<T>(path, { method: 'DELETE' });

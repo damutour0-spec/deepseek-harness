@@ -253,35 +253,59 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
     const draft = await loadDraft(pool, req.params.draftId);
     requireKind(draft, 'skill');
 
-    const deps = draft.content?.deps ?? [];
-    const resolved: Array<{ versionId: string; status: string; assetId: string; kind: string }> = [];
-    const missing: string[] = [];
+    const directDeps: string[] = (draft.content?.deps ?? []).map((d: any) =>
+      typeof d === 'string' ? d : d.versionId,
+    );
 
-    for (const dep of deps) {
-      const versionId = typeof dep === 'string' ? dep : dep.versionId;
+    const graph = new Map<string, { assetId: string; kind: string; status: string; deps: string[] }>();
+    const queue = [...directDeps];
+    const visited = new Set<string>();
+
+    while (queue.length) {
+      const versionId = queue.shift()!;
+      if (visited.has(versionId)) continue;
+      visited.add(versionId);
+
       const row = (await pool.query(
-        `SELECT av.id, av.asset_id, av.eval_status, ad.kind
+        `SELECT av.id, av.asset_id, av.eval_status, ad.kind, av.content AS version_content
          FROM asset_version av JOIN asset_definition ad ON ad.id = av.asset_id
          WHERE av.id = $1`,
         [versionId],
       )).rows[0];
 
-      if (row) {
-        resolved.push({ versionId, status: row.eval_status, assetId: row.asset_id, kind: row.kind });
-      } else {
-        missing.push(versionId);
+      if (!row) {
+        graph.set(versionId, { assetId: versionId, kind: 'unknown', status: 'missing', deps: [] });
+        continue;
+      }
+
+      const transitiveDeps: string[] = row.version_content?.deps ?? [];
+      graph.set(versionId, { assetId: row.asset_id, kind: row.kind, status: row.eval_status, deps: transitiveDeps });
+      for (const dep of transitiveDeps) {
+        if (!visited.has(dep)) queue.push(dep);
       }
     }
 
-    const closureDepth = resolved.length > 0 ? 1 : 0;
+    const resolved: Array<{ versionId: string; assetId: string; kind: string; status: string }> = [];
+    const missing: string[] = [];
+    for (const [versionId, info] of graph) {
+      if (info.status === 'missing') missing.push(versionId);
+      else resolved.push({ versionId, assetId: info.assetId, kind: info.kind, status: info.status });
+    }
+
+    const { order, hasCycle, cycleMembers } = topologicalSort(graph);
 
     return {
       draftId: req.params.draftId,
-      totalDependencies: deps.length,
+      directDependencies: directDeps,
+      totalDependencies: graph.size,
       resolved,
       missing,
-      closureDepth,
-      isComplete: missing.length === 0,
+      transitiveClosure: order,
+      topologicalOrder: order,
+      hasCycle,
+      cycleMembers,
+      closureDepth: computeClosureDepth(graph, directDeps),
+      isComplete: missing.length === 0 && !hasCycle,
       checkedAt: new Date().toISOString(),
     };
   }));
@@ -438,4 +462,59 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
     return { ...rows[0], checks: allChecks, contentDigest, statistics: { scenarioCount, fixtureCount, mutexCount } };
   }));
+}
+
+function topologicalSort(graph: Map<string, { deps: string[] }>): { order: string[]; hasCycle: boolean; cycleMembers: string[] } {
+  const inDegree = new Map<string, number>();
+  for (const [nodeId, info] of graph) {
+    if (!inDegree.has(nodeId)) inDegree.set(nodeId, 0);
+    for (const dep of info.deps) {
+      if (graph.has(dep)) {
+        inDegree.set(dep, (inDegree.get(dep) ?? 0) + 1);
+      }
+    }
+  }
+
+  const queue: string[] = [];
+  for (const [nodeId, degree] of inDegree) {
+    if (degree === 0) queue.push(nodeId);
+  }
+
+  const order: string[] = [];
+  while (queue.length) {
+    const node = queue.shift()!;
+    order.push(node);
+    for (const dep of graph.get(node)?.deps ?? []) {
+      if (!graph.has(dep)) continue;
+      const newDegree = (inDegree.get(dep) ?? 1) - 1;
+      inDegree.set(dep, newDegree);
+      if (newDegree === 0) queue.push(dep);
+    }
+  }
+
+  const hasCycle = order.length < graph.size;
+  const cycleMembers = hasCycle ? [...graph.keys()].filter((id) => !order.includes(id)) : [];
+  return { order, hasCycle, cycleMembers };
+}
+
+function computeClosureDepth(graph: Map<string, { deps: string[] }>, roots: string[]): number {
+  const memo = new Map<string, number>();
+  function depth(nodeId: string, visited: Set<string>): number {
+    if (memo.has(nodeId)) return memo.get(nodeId)!;
+    if (visited.has(nodeId)) return 0;
+    visited.add(nodeId);
+    const deps = graph.get(nodeId)?.deps ?? [];
+    let max = 0;
+    for (const dep of deps) {
+      if (graph.has(dep)) max = Math.max(max, 1 + depth(dep, visited));
+    }
+    visited.delete(nodeId);
+    memo.set(nodeId, max);
+    return max;
+  }
+  let maxDepth = 0;
+  for (const root of roots) {
+    if (graph.has(root)) maxDepth = Math.max(maxDepth, depth(root, new Set()));
+  }
+  return maxDepth;
 }

@@ -386,4 +386,77 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
     );
     return paginated(rows, limit);
   }));
+
+  // ==================== Dependencies ====================
+
+  app.get('/api/v1/tool-studio/drafts/:draftId/dependencies', wrap(async (req) => {
+    await loadDraft(pool, req.params.draftId);
+    const { rows } = await pool.query(
+      'SELECT * FROM tool_dependencies WHERE draft_id = $1 ORDER BY created_at',
+      [req.params.draftId],
+    );
+    return { items: rows, total: rows.length };
+  }));
+
+  app.post('/api/v1/tool-studio/drafts/:draftId/dependencies', wrap(async (req) => {
+    const body = req.body as any;
+    await loadDraft(pool, req.params.draftId);
+    if (!body.assetId || !body.versionId) {
+      throw { status: 400, code: 'DEPENDENCY_FIELDS_REQUIRED', message: 'assetId and versionId are required' };
+    }
+
+    const { rows } = await pool.query(
+      `INSERT INTO tool_dependencies (id, draft_id, asset_id, version_id, relation_type, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (draft_id, asset_id, version_id) DO UPDATE SET relation_type=EXCLUDED.relation_type
+       RETURNING *`,
+      [
+        nowId('td'), req.params.draftId, body.assetId,
+        body.versionId, body.relationType ?? 'hard', actor(req, body),
+      ],
+    );
+    return rows[0];
+  }));
+
+  app.delete('/api/v1/tool-studio/drafts/:draftId/dependencies/:dependencyId', wrap(async (req) => {
+    const { rowCount } = await pool.query(
+      'DELETE FROM tool_dependencies WHERE id = $1 AND draft_id = $2',
+      [req.params.dependencyId, req.params.draftId],
+    );
+    if (!rowCount) throw { status: 404, code: 'DEPENDENCY_NOT_FOUND', message: 'dependency not found' };
+    return { deleted: true };
+  }));
+
+  // ==================== List Available Connectors (for binding selector) ====================
+
+  app.get('/api/v1/tool-studio/available-connectors', wrap(async () => {
+    const { rows } = await pool.query(
+      "SELECT id, name, type, status, endpoint FROM connector WHERE status != 'deleted' ORDER BY name",
+    );
+    return { items: rows, total: rows.length };
+  }));
+
+  // ==================== AI Schema Generation (unified endpoint) ====================
+
+  app.post('/api/v1/ai/tool-schema-generate', wrap(async (req) => {
+    const body = req.body as any;
+    if (!body.draftId) throw { status: 400, code: 'DRAFT_ID_REQUIRED', message: 'draftId is required' };
+
+    const draft = await loadDraft(pool, body.draftId);
+    requireKind(draft, 'tool');
+
+    const result = await aiGenerateSchema(pool, {
+      studioKind: 'tool',
+      taskType: 'generate-schema',
+      draftId: body.draftId,
+      input: {
+        description: body.description ?? getToolContent(draft).description,
+        exampleInput: body.exampleInput,
+        exampleOutput: body.exampleOutput,
+      },
+      createdBy: actor(req, body),
+    });
+
+    return { aiTask: result };
+  }));
 }
