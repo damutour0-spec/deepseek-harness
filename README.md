@@ -12,10 +12,13 @@
 
 | 目录 | 说明 |
 |---|---|
-| `docs/` | 全部文档（与代码同步，见下方铁律） |
+| `docs/` | 全部文档（与代码同步，见下方铁律；总索引为 `docs/README.md`） |
+| `docs/requirements/` | 按业务能力拆分的需求基线、Requirement ID 与验收追踪 |
 | `docs/architecture/` | 架构蓝图、**详细方案设计 v3.1（核心）**、技术方案、架构图 |
 | `docs/adr/` | 架构决策记录（ADR） |
+| `docs/collaboration/` | Human / Manager / Full-stack Developer / QA 协作与验收规范 |
 | `docs/assets/` | 资产模型 / schema 等 |
+| `.tasks/` | Task Order、交付报告、QA 报告及任务状态目录 |
 | `governance/` | 治理面（中心服务，TypeScript） |
 | `console/` | **主前端控制台**（React 19 + Tailwind，20 个正式视图，接真实后端） |
 | `web-legacy/` | 旧前端（React 18，21 页，**已弃用**，保留作参考） |
@@ -36,11 +39,12 @@
 
 ## 阅读顺序
 
-1. **`docs/architecture/企业Agent平台详细方案设计-v3.1.md`** — 详细方案设计 v3.1（**核心方案**，生产级目标）
-2. `docs/方案冲突与差距清单.md` — 目标 vs 现状差异 + 补全进展
-3. `docs/architecture/架构蓝图.md` — 架构蓝图（v2.0 基线）
-4. `docs/architecture/技术方案.md` — 技术方案（含 orca 借鉴）
-5. `docs/architecture/架构图.md` / `.svg` — 架构图
+1. **`docs/项目归档-2026-11-04.md`** — 当前真实完成度、证据边界与后续优先级。
+2. **`docs/requirements/README.md`** — 按业务域拆分的需求入口；目标需求不等于已完成能力。
+3. **`docs/architecture/企业Agent平台详细方案设计-v3.1.md`** — 详细方案设计 v3.1（**核心方案**，生产级目标）。
+4. `docs/开发计划-v3.1.md` 与 `docs/方案冲突与差距清单.md` — 阶段计划、目标与现状差异。
+5. `docs/architecture/架构蓝图.md`、`docs/architecture/技术方案.md`、`docs/architecture/架构图.md` — 架构基线、落地设计与架构图。
+6. `docs/collaboration/01-COLLABORATION-STANDARD.md` — 开发协作、任务审批和验收流程。
 
 ## 一键回归与 CI
 
@@ -58,8 +62,10 @@ npm test
 
 ## 协作与项目治理
 
-- `AGENTS.md`：Agent 修改边界、证据和提交门禁。
-- `CONTRIBUTING.md`：任务卡、分支、验证、审查和合并流程。
-- `docs/多Agent协作与项目治理.md`：工作流主责、并行规则、证据分级与落地顺序。
+- `AGENTS.md`：Agent 执行入口、Full-stack 交付责任、修改边界和证据门禁。
+- `CONTRIBUTING.md`：Task Order、分支、验证、审查和集成流程。
+- `docs/collaboration/`：五份协作规范，覆盖角色、任务订单、交付验收和跨平台执行。
+- `docs/requirements/`：需求拆分与追踪；`.tasks/`：具体任务执行和验收记录。
+- `docs/多Agent协作与项目治理.md`：治理摘要与规范入口。
 
-当前最多建议 2–3 个独立工作流并行，跨模块契约和最终合并由唯一集成负责人收口。
+当前采用 **Human 决策、Manager 统筹与唯一集成、Full-stack Developer 端到端交付、QA 独立验收**。最多建议 2–3 个独立工作流并行，跨模块契约和最终合并由唯一集成负责人收口。

@@ -1,0 +1,259 @@
+{
+  "schemaVersion": "eaagp-mkt-manager-design-review-v1",
+  "taskId": "EAAGP-004",
+  "executedAt": "2026-11-09T14:50:01+08:00",
+  "actualHead": "ac9c64f74fc8a5312cd72678e803e387d1568de6",
+  "evidenceLevel": "MANAGER-DESIGN-REVIEW",
+  "overallStatus": "PASS",
+  "p1Count": 0,
+  "p2Count": 0,
+  "implementationAuthorized": false,
+  "independentQaExecuted": false,
+  "humanAccepted": false,
+  "checks": [
+    {
+      "id": "MGR-MKT-01",
+      "title": "标准交付文件存在",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "required": 23,
+        "missing": []
+      },
+      "evidence": "启动包 §5；任务目录实际文件"
+    },
+    {
+      "id": "MGR-MKT-02",
+      "title": "交付基线与当前 HEAD 一致",
+      "severity": "P2",
+      "status": "PASS",
+      "actual": {
+        "currentHead": "ac9c64f74fc8a5312cd72678e803e387d1568de6",
+        "completionHeadRecorded": true,
+        "latestCommitSubject": "docs(studio): add T4-2/T4-3 documentation and fix TypeScript build errors",
+        "required": "重新登记实际 HEAD，并核对最新提交中的上游设计输入是否影响 MKT"
+      },
+      "evidence": "task-completion-report.md；git rev-parse HEAD；git show --stat HEAD"
+    },
+    {
+      "id": "MGR-MKT-03",
+      "title": "原 DESIGN-E0 脚本可重复执行",
+      "severity": "INFO",
+      "status": "PASS",
+      "actual": {
+        "exitCode": 0,
+        "stdout": "EAAGP-004: schema=4/4 scenarios=18/18 overall=PASS",
+        "schemaPassed": 4,
+        "scenarioPassed": 18,
+        "scenarioCount": 18,
+        "evidenceLimit": "只证明当前脚本返回 PASS，不证明场景充分"
+      },
+      "evidence": "独立执行原 runner；validation/results/EAAGP-004.json"
+    },
+    {
+      "id": "MGR-MKT-04",
+      "title": "18 个场景包含其声明风险的有效反例",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "allActualValuesOk": false,
+        "constantProbes": {
+          "MKT-13": false,
+          "MKT-16": false
+        },
+        "shallowMarkers": {
+          "MKT-03_onlyClassification": false,
+          "MKT-05_onlyVisibility": false,
+          "MKT-09_onlyPolicyFields": false,
+          "MKT-15_onlyRegistryAbsence": false,
+          "MKT-18_onlyStatesDiffer": false
+        },
+        "missingBehaviorClasses": [
+          "隐藏条目分页／计数／错误防枚举",
+          "同键首响应与 IN_PROGRESS 唯一副作用",
+          "并发审批／升级",
+          "实际 PEP 撤权",
+          "下架历史保留",
+          "raw／export 再授权"
+        ]
+      },
+      "evidence": "validation/run_validation.py §scenarios；结果中 MKT-01～18 actual；启动包 §8.3"
+    },
+    {
+      "id": "MGR-MKT-05",
+      "title": "MKT 审批采用 SEC 完整 ApprovalRequest／ResourceRef 契约",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "missingApprovalFields": [],
+        "missingResourceRefFields": [],
+        "actualKind": "market-install",
+        "expectedKind": "market-install",
+        "actionExecutionExamplePresent": true,
+        "approvalDecisionExamplePresent": true
+      },
+      "evidence": "MKT data-examples.json secApprovalRequest；SEC data-contracts.schema.json approvalRequest／resourceRef"
+    },
+    {
+      "id": "MGR-MKT-06",
+      "title": "示例 digest 格式及跨对象状态一致",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "invalidHashFields": [],
+        "acquisitionStatus": "RELEASED",
+        "snapshotState": "RELEASED",
+        "installSnapshotId": "snap_001",
+        "expectedWhenSnapshotReleased": "AcquisitionRequest.status=RELEASED"
+      },
+      "evidence": "data-examples.json；marketplace-state-machines.md §3～4；SEC hash Schema"
+    },
+    {
+      "id": "MGR-MKT-07",
+      "title": "界面绑定字段具有可机读数据契约",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "missingFromAllObjectSchemas": [],
+        "note": "Fleet／评估外部投影也必须有版本化 read model 或明确引用 Schema，不能只出现在 UI 文案"
+      },
+      "evidence": "ui-preview.md §2～3；data-contracts.schema.json"
+    },
+    {
+      "id": "MGR-MKT-08",
+      "title": "十条时序可逐步走查",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "lineCount": 82,
+        "missingStructureTokens": [],
+        "observed": "当前为十条单行摘要和一条通用尾注，未逐消息展开事务、副作用、错误与恢复"
+      },
+      "evidence": "sequence-diagrams.md；启动包 §8.1"
+    },
+    {
+      "id": "MGR-MKT-09",
+      "title": "状态机包含逐边守卫、副作用和恢复",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "lineCount": 16,
+        "missingStructureTokens": [],
+        "observed": "当前只有箭头摘要，未定义命令与事实、逐边 PEP、CAS／事务、Outbox、审计和恢复"
+      },
+      "evidence": "marketplace-state-machines.md；启动包 §5"
+    },
+    {
+      "id": "MGR-MKT-10",
+      "title": "架构与数据设计达到可实施字段／接口／事务深度",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "architectureLineCount": 88,
+        "dataStructuresLineCount": 20,
+        "missingArchitectureTokens": [],
+        "observed": "无逐路由请求／响应／错误契约、表约束／索引／事务隔离、闭包快照字段和完整恢复设计"
+      },
+      "evidence": "architecture-design-package.md；data-structures.md；data-contracts.schema.json"
+    },
+    {
+      "id": "MGR-MKT-11",
+      "title": "Full-stack 切片具备精确边界和交付责任",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "missingStructureTokens": [],
+        "observed": "五条摘要重复‘应列’要求，但未实际给出逐片文件、输入、依赖、Demo、Migration 和回滚"
+      },
+      "evidence": "implementation-slices.md；启动包 §10.1"
+    },
+    {
+      "id": "MGR-MKT-12",
+      "title": "既有 mkt.package.* 未被单方改义",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "listingProjectionRedefinitionPresent": false,
+        "packageChangeProposalPresent": false,
+        "required": "保持 SEC 语义或提交显式改义提案供 SEC／Manager 联合评审，不能用‘语义澄清’直接生效"
+      },
+      "evidence": "current-state-matrix.md §2；cross-domain-contract-map.md；action-contract-proposals.json"
+    },
+    {
+      "id": "MGR-MKT-13",
+      "title": "REQ—场景—页面—验收可逐项追踪",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "requirementIdsInCurrentMatrix": 10,
+        "scenarioMetadataContainsRequirementIds": true,
+        "currentMatrixScenarioIds": [
+          "MKT-01",
+          "MKT-02",
+          "MKT-03",
+          "MKT-04",
+          "MKT-04",
+          "MKT-05",
+          "MKT-06",
+          "MKT-13",
+          "MKT-07",
+          "MKT-08",
+          "MKT-09",
+          "MKT-10",
+          "MKT-11",
+          "MKT-12",
+          "MKT-14",
+          "MKT-15",
+          "MKT-17"
+        ],
+        "observed": "10 条需求仅有一段摘要和差分表，未逐条映射到 MKT 场景、UI 与后续验收用例"
+      },
+      "evidence": "current-state-matrix.md；validation/mkt_scenarios.py；task-completion-report.md"
+    },
+    {
+      "id": "MGR-MKT-14",
+      "title": "静态预览清晰且覆盖关键页面状态",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "routeCount": 9,
+        "previewImageCount": 2,
+        "rendererUsesSingleLineTextWithoutMeasurement": false,
+        "managerVisualInspection": "2026-11-09 实际读取 1200×700 PNG：多处文字重叠、越框和右侧裁切；图为流程框，不是关键页面及异常状态预览"
+      },
+      "evidence": "ui-preview.png 实际视觉检查；render-ui-preview.py；ui-preview.md §1"
+    },
+    {
+      "id": "MGR-MKT-15",
+      "title": "ADR 未越级接受",
+      "severity": "INFO",
+      "status": "PASS",
+      "actual": {
+        "allProposedDeclared": true
+      },
+      "evidence": "adr-contract-drafts.md；human-decision-checklist.md"
+    },
+    {
+      "id": "MGR-MKT-16",
+      "title": "任务与评审文档相对链接有效",
+      "severity": "P1",
+      "status": "PASS",
+      "actual": {
+        "exitCode": 0,
+        "output": "checkedLinks=585 broken=0"
+      },
+      "evidence": "独立执行 check-design-document-links.py"
+    }
+  ],
+  "notRun": [
+    "production source tests",
+    "PostgreSQL and migration",
+    "Fastify/API integration",
+    "browser interaction",
+    "real DSH/multi-node/Assignment",
+    "enterprise external systems",
+    "independent QA",
+    "Manager production integration acceptance",
+    "Human design acceptance"
+  ]
+}

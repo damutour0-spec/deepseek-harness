@@ -5,6 +5,8 @@
 > 架构基线：《企业 Agent 控制面架构蓝图（v3.1）》  
 > 设计范围：企业控制面、中心 PackageCompiler、Node Agent、Runtime ExecutionAdapter，以及与 DSH、企业知识设施和业务系统的集成。  
 > 本文只定义方案，不代表 DSH 已具备全部能力；DSH 实际能力必须通过阶段 0 的契约测试确认。
+>
+> 文档分工：本文维护技术总设计；按业务域拆分的 Requirement ID 和验收追踪见 `docs/requirements/README.md`，具体开发以经审批的 Task Order 为准。需求或验收变化不得只改代码而不回写对应文档。
 
 ---
 

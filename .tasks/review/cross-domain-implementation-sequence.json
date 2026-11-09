@@ -1,0 +1,208 @@
+{
+  "schemaVersion": "eaagp-cross-domain-sequence-v1",
+  "taskScope": "EAAGP-001/002/003 shared-file critical chain",
+  "status": "DESIGN_ALIGNED_NOT_IMPLEMENTATION_AUTHORIZATION",
+  "integrationOwner": "Manager Agent",
+  "globalBlockers": ["C-01", "C-02", "C-04", "C-05", "C-06"],
+  "rules": [
+    "本顺序只关闭 C-07 的共享文件排序设计，不授权生产代码、Migration 或配置修改。",
+    "C-01、C-02、C-04～C-06 未关闭前，W00 不得退出，后续生产实施 Task Order 不得批准。",
+    "同一 wave 内同一文件只能有一个写入主责；跨 wave 修改必须保持兼容并重新验证。",
+    "独立 additive SQL 可并行，migrations.mjs 只能在各领域 Migration 审查后由 Manager 指定人员最后登记。",
+    "本文件是共享文件关键链，不替代各领域完整 Full-stack 切片、测试、Demo 和回滚要求。"
+  ],
+  "waves": [
+    {
+      "id": "W00",
+      "name": "跨域契约冻结",
+      "owner": "Manager Agent + AST/RBR/SEC/Fleet Owners",
+      "dependsOn": [],
+      "writes": [".tasks/review/cross-domain-*"]
+    },
+    {
+      "id": "W01A",
+      "name": "AST 独立 additive SQL",
+      "owner": "Full-stack Developer A",
+      "dependsOn": ["W00"],
+      "writes": ["governance/db/migrations/*-ast-*.sql"]
+    },
+    {
+      "id": "W01B",
+      "name": "RBR 独立 additive SQL",
+      "owner": "Full-stack Developer B",
+      "dependsOn": ["W00"],
+      "writes": ["governance/db/migrations/*-rbr-*.sql"]
+    },
+    {
+      "id": "W01C",
+      "name": "SEC 独立 additive SQL",
+      "owner": "Full-stack Developer C",
+      "dependsOn": ["W00"],
+      "writes": ["governance/db/migrations/*-sec-*.sql"]
+    },
+    {
+      "id": "W01F",
+      "name": "Fleet 独立 additive SQL",
+      "owner": "Fleet/Runtime Owner",
+      "dependsOn": ["W00"],
+      "writes": ["governance/db/migrations/*-fleet-*.sql"]
+    },
+    {
+      "id": "W02C",
+      "name": "SEC 身份、幂等、Principal/Decision 与 PDP 基座",
+      "owner": "Full-stack Developer C",
+      "dependsOn": ["W00", "W01C"],
+      "writes": [
+        "governance/src/index.ts",
+        "governance/src/policy.ts",
+        "governance/src/v1.ts",
+        "governance/src/modules/security/**"
+      ]
+    },
+    {
+      "id": "W03A",
+      "name": "AST 不可变版本、对象 PEP 与权威闭包",
+      "owner": "Full-stack Developer A",
+      "dependsOn": ["W02C", "W01A"],
+      "writes": [
+        "governance/src/asset-production.ts",
+        "governance/src/v1.ts",
+        "governance/src/modules/assets/**",
+        "governance/src/modules/dependencies/**"
+      ]
+    },
+    {
+      "id": "W04F",
+      "name": "Fleet Assignment、Desired/Observed 与 ready 权威",
+      "owner": "Fleet/Runtime Owner",
+      "dependsOn": ["W02C", "W01F"],
+      "writes": [
+        "governance/src/fleet-v1.ts",
+        "governance/src/fleet-auth.ts",
+        "governance/src/modules/fleet/**"
+      ]
+    },
+    {
+      "id": "W05B",
+      "name": "RBR 隔离岗位、组包与构建服务",
+      "owner": "Full-stack Developer B",
+      "dependsOn": ["W03A", "W01B"],
+      "writes": [
+        "governance/src/role-release.ts",
+        "governance/src/v1.ts",
+        "governance/src/index.ts",
+        "governance/src/modules/role-release/**"
+      ]
+    },
+    {
+      "id": "W06C",
+      "name": "SEC 统一审批、nonce、Execution 与 receipt Provider",
+      "owner": "Full-stack Developer C",
+      "dependsOn": ["W02C", "W01C"],
+      "writes": [
+        "governance/src/approvals.ts",
+        "governance/src/modules/security/approval/**"
+      ]
+    },
+    {
+      "id": "W07B",
+      "name": "RBR ApprovalRound 投影与审批消费适配",
+      "owner": "Full-stack Developer B",
+      "dependsOn": ["W05B", "W06C"],
+      "writes": [
+        "governance/src/role-release.ts",
+        "governance/src/v1.ts",
+        "governance/src/modules/role-release/approval/**"
+      ]
+    },
+    {
+      "id": "W08B",
+      "name": "RBR 发布状态机、批次与 Fleet receipt 消费",
+      "owner": "Full-stack Developer B",
+      "dependsOn": ["W07B", "W04F"],
+      "writes": [
+        "governance/src/role-release.ts",
+        "governance/src/v1.ts",
+        "governance/src/modules/role-release/release/**"
+      ]
+    },
+    {
+      "id": "W09C",
+      "name": "SEC 租约、审计、秘密与出口能力",
+      "owner": "Full-stack Developer C",
+      "dependsOn": ["W06C", "W01C"],
+      "writes": [
+        "governance/src/lease-v1.ts",
+        "governance/src/audit.ts",
+        "governance/src/modules/security/**"
+      ]
+    },
+    {
+      "id": "W10F",
+      "name": "Fleet/Runtime 节点激活、租约与真实回执集成",
+      "owner": "Fleet/Runtime Owner",
+      "dependsOn": ["W08B", "W09C"],
+      "writes": [
+        "governance/src/fleet-v1.ts",
+        "governance/src/fleet-auth.ts",
+        "node-agent/**"
+      ]
+    },
+    {
+      "id": "W11A",
+      "name": "AST 其余专业切片与资产 Console",
+      "owner": "Full-stack Developer A",
+      "dependsOn": ["W03A", "W02C"],
+      "writes": [
+        "governance/src/v1.ts",
+        "governance/src/asset-production.ts",
+        "governance/src/domain-studios/**",
+        "console/src/api.ts",
+        "console/src/components/platform/AssetPages.tsx"
+      ]
+    },
+    {
+      "id": "W12B",
+      "name": "RBR Console 与发布工作区",
+      "owner": "Full-stack Developer B",
+      "dependsOn": ["W08B"],
+      "writes": [
+        "console/src/api.ts",
+        "console/src/types/platform.ts",
+        "console/src/components/platform/RoleReleasePages.tsx",
+        "console/src/components/platform/TaskPackageStudio.tsx",
+        "console/src/components/platform/GovernanceChainPages.tsx",
+        "console/src/components/platform/DeploymentsPage.tsx"
+      ]
+    },
+    {
+      "id": "W13C",
+      "name": "SEC 共享治理组件、导航与旧写禁用收口",
+      "owner": "Full-stack Developer C",
+      "dependsOn": ["W11A", "W12B", "W09C"],
+      "writes": [
+        "console/src/api.ts",
+        "console/src/App.tsx",
+        "console/src/components/security/**",
+        "governance/src/v1.ts"
+      ]
+    },
+    {
+      "id": "W14M",
+      "name": "Migration runner 最后登记",
+      "owner": "Manager 指定唯一合并人",
+      "dependsOn": ["W13C", "W10F"],
+      "writes": ["governance/db/migrations.mjs"]
+    },
+    {
+      "id": "W15M",
+      "name": "根集成入口与全量回归",
+      "owner": "Manager Agent",
+      "dependsOn": ["W14M"],
+      "writes": [
+        "tests/integration/cross-domain/**",
+        "package.json"
+      ]
+    }
+  ]
+}

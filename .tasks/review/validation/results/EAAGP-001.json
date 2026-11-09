@@ -1,0 +1,124 @@
+{
+  "schemaVersion": "eaagp-design-e0-result-v1",
+  "taskId": "EAAGP-001",
+  "domain": "数字资产中心",
+  "evidenceLevel": "DESIGN-E0",
+  "executedAt": "2026-11-09T09:33:13+08:00",
+  "durationMs": 18.74,
+  "workingDirectory": "E:\\work\\deepseek harness",
+  "command": "python .tasks/review/validation/run_validation.py --domain EAAGP-001",
+  "python": "3.12.16",
+  "scriptSha256": {
+    "common.py": "cfe4ea30f7e4912e44f595f15f405a6b1d17228fd472adadf56ec8e066f1899e",
+    "run_validation.py": "efe77a85083edadb42683c0fe7b18a50fb4185715a1574ddb50d17b168a8b57d",
+    "ast_scenarios.py": "e743b7e3734ef8a6b6b8319e9ee26c30bbdf06fc60b1b5e7b30108371202d13e"
+  },
+  "overallStatus": "PASS",
+  "schemaChecks": [
+    {
+      "id": "SCHEMA-POSITIVE",
+      "status": "PASS",
+      "details": "正例符合 JSON Schema"
+    },
+    {
+      "id": "SCHEMA-NEG-REQUIRED",
+      "status": "PASS",
+      "details": [
+        "$.assetVersion: required property 'id' is missing"
+      ]
+    },
+    {
+      "id": "SCHEMA-NEG-ADDITIONAL",
+      "status": "PASS",
+      "details": [
+        "$.assetVersion: unexpected property 'unexpectedField'"
+      ]
+    },
+    {
+      "id": "SCHEMA-SEMANTIC",
+      "status": "PASS",
+      "details": "示例 digest、跨对象绑定和业务不变量一致"
+    }
+  ],
+  "scenarioCount": 11,
+  "scenarioPassed": 11,
+  "scenarios": [
+    {
+      "id": "AST-01",
+      "title": "规范化冻结与不可变",
+      "status": "PASS",
+      "actual": "规范化键序不改变 digest；冻结内容修改被拒绝"
+    },
+    {
+      "id": "AST-02",
+      "title": "revision 并发冲突",
+      "status": "PASS",
+      "actual": "旧 revision 无版本副作用；匹配 revision 正常冻结"
+    },
+    {
+      "id": "AST-03",
+      "title": "跨租户 consume、过期与撤权",
+      "status": "PASS",
+      "actual": "read 不隐含 consume；精确授权允许；过期和撤销拒绝"
+    },
+    {
+      "id": "AST-04",
+      "title": "Variant 确定性物化与禁改字段",
+      "status": "PASS",
+      "actual": "同输入同键、parent 变化新键；秘密字段禁覆盖"
+    },
+    {
+      "id": "AST-05",
+      "title": "Candidate 门禁与草稿边界",
+      "status": "PASS",
+      "actual": "缺回归阻断；成功只创建 Draft；旧评审不覆盖新 revision"
+    },
+    {
+      "id": "AST-06",
+      "title": "部分影响分析禁止安全结论",
+      "status": "PASS",
+      "actual": "partial／truncated 均禁止“全部安全”结论"
+    },
+    {
+      "id": "AST-07",
+      "title": "幂等重放、冲突与主体隔离",
+      "status": "PASS",
+      "actual": "同键同载荷重放首结果；异载荷 409；主体作用域隔离"
+    },
+    {
+      "id": "AST-08",
+      "title": "精确依赖与硬环检测",
+      "status": "PASS",
+      "actual": "精确依赖目标存在；hard 环可检测并阻断"
+    },
+    {
+      "id": "AST-09",
+      "title": "传递闭包未授权/缺失目标检测",
+      "status": "PASS",
+      "actual": "传递闭包缺失/未授权目标可检测；部分闭包摘要与完整不同 (REQ-AST-008, 4.8)"
+    },
+    {
+      "id": "AST-10",
+      "title": "物化幂等与并发一致性",
+      "status": "PASS",
+      "actual": "物化幂等：同键同载荷返回首结果；不同 materializerVersion 新键 (REQ-AST-007, 4.5)"
+    },
+    {
+      "id": "AST-11",
+      "title": "ShareGrant 撤权级联与冻结副作用",
+      "status": "PASS",
+      "actual": "撤权即时生效；新授权可恢复消费；read 不隐含 consume (REQ-AST-002, 4.9)"
+    }
+  ],
+  "notRun": [
+    "production source tests",
+    "PostgreSQL and migration",
+    "Fastify/API integration",
+    "browser interaction",
+    "DSH/multi-node/connector",
+    "enterprise WeCom/CA/external business",
+    "independent QA",
+    "Human design acceptance"
+  ],
+  "boundary": "Deterministic JSON Schema and reference-model checks only. This is not an implementation or production acceptance result."
+}

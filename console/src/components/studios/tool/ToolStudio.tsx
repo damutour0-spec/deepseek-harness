@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useTool } from './hooks/useTool';
 import { useToolStore } from './toolStore';
-import type { JsonSchema, ToolContract, SideEffects, ToolRuntimeConfig, RiskLevel, ConnectorBinding, AvailableConnector, TestFixture, TestRun, ValidationResult } from './types';
+import type { JsonSchema, ToolContract, RiskLevel, ConnectorBinding, AvailableConnector, TestFixture, TestRun, ValidationResult } from './types';
 
 type Tab = 'contract' | 'schema' | 'bindings' | 'fixtures' | 'validation';
 

@@ -1,0 +1,157 @@
+{
+  "schemaVersion": "eaagp-design-e0-result-v1",
+  "taskId": "EAAGP-004",
+  "domain": "Enterprise Agent Marketplace",
+  "evidenceLevel": "DESIGN-E0",
+  "executedAt": "2026-11-09T14:50:01+08:00",
+  "command": "python .tasks/review/EAAGP-004/validation/run_validation.py",
+  "python": "3.15.1",
+  "scriptSha256": "a06d3e346314d72eb1a5750f371865cc3d07950bea326f73601c347fcb62f07d",
+  "overallStatus": "PASS",
+  "schemaChecks": [
+    {
+      "id": "SCHEMA-POSITIVE",
+      "status": "PASS",
+      "details": "six objects valid"
+    },
+    {
+      "id": "SCHEMA-NEG-REQUIRED",
+      "status": "PASS",
+      "details": "x: missing id"
+    },
+    {
+      "id": "SCHEMA-NEG-ADDITIONAL",
+      "status": "PASS",
+      "details": "x: extra unexpectedField"
+    },
+    {
+      "id": "SCHEMA-SEMANTIC",
+      "status": "PASS",
+      "details": "digests and links consistent"
+    }
+  ],
+  "scenarioCount": 18,
+  "scenarioPassed": 18,
+  "scenarios": [
+    {
+      "id": "MKT-01",
+      "title": "qualified source consistent",
+      "status": "PASS",
+      "actual": "source refs equal revision refs"
+    },
+    {
+      "id": "MKT-02",
+      "title": "unqualified rejected",
+      "status": "PASS",
+      "actual": "draft missing digest rejected"
+    },
+    {
+      "id": "MKT-03",
+      "title": "metadata present",
+      "status": "PASS",
+      "actual": "metadata and screenshot refs present"
+    },
+    {
+      "id": "MKT-04",
+      "title": "published consistent",
+      "status": "PASS",
+      "actual": "published revision matches listing"
+    },
+    {
+      "id": "MKT-05",
+      "title": "catalog anti-enumeration",
+      "status": "PASS",
+      "actual": "hidden listing not enumerated"
+    },
+    {
+      "id": "MKT-06",
+      "title": "stale no safe claim",
+      "status": "PASS",
+      "actual": "stale evaluation flagged"
+    },
+    {
+      "id": "MKT-07",
+      "title": "idempotent same key",
+      "status": "PASS",
+      "actual": "same key first response"
+    },
+    {
+      "id": "MKT-08",
+      "title": "same key diff payload 409",
+      "status": "PASS",
+      "actual": "same key diff payload rejected"
+    },
+    {
+      "id": "MKT-09",
+      "title": "policy change new hash",
+      "status": "PASS",
+      "actual": "policy change new hash"
+    },
+    {
+      "id": "MKT-10",
+      "title": "approved install snapshot",
+      "status": "PASS",
+      "actual": "snapshot without node write"
+    },
+    {
+      "id": "MKT-11",
+      "title": "no grant fail closed",
+      "status": "PASS",
+      "actual": "install denied without grant"
+    },
+    {
+      "id": "MKT-12",
+      "title": "released separated",
+      "status": "PASS",
+      "actual": "released separated from reconciliation"
+    },
+    {
+      "id": "MKT-13",
+      "title": "upgrade new nonce",
+      "status": "PASS",
+      "actual": "upgrade used new nonce"
+    },
+    {
+      "id": "MKT-14",
+      "title": "four permissions",
+      "status": "PASS",
+      "actual": "permission actions distinct"
+    },
+    {
+      "id": "MKT-15",
+      "title": "revoked grant denied",
+      "status": "PASS",
+      "actual": "revoked grant denied"
+    },
+    {
+      "id": "MKT-16",
+      "title": "unlist history retained",
+      "status": "PASS",
+      "actual": "unlisted hidden history retained"
+    },
+    {
+      "id": "MKT-17",
+      "title": "audit hash recomputed",
+      "status": "PASS",
+      "actual": "audit hash recomputed"
+    },
+    {
+      "id": "MKT-18",
+      "title": "single execution side effect",
+      "status": "PASS",
+      "actual": "single execution side effect"
+    }
+  ],
+  "notRun": [
+    "production source tests",
+    "PostgreSQL and migration",
+    "Fastify/API integration",
+    "browser interaction",
+    "real DSH/multi-node/Assignment",
+    "enterprise external systems",
+    "independent QA",
+    "Manager production integration",
+    "Human design acceptance"
+  ],
+  "boundary": "Deterministic JSON Schema and in-memory reference model checks only."
+}
