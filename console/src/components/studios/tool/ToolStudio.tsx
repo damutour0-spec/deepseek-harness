@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useTool } from './hooks/useTool';
 import { useToolStore } from './toolStore';
-import type { JsonSchema, ToolContract, SideEffects, ToolRuntimeConfig } from './types';
+import type { JsonSchema, ToolContract, SideEffects, ToolRuntimeConfig, RiskLevel, ConnectorBinding, AvailableConnector, TestFixture, TestRun, ValidationResult } from './types';
 
 type Tab = 'contract' | 'schema' | 'bindings' | 'fixtures' | 'validation';
 
@@ -125,7 +125,7 @@ export function ToolStudio({ draftId, revision, onNotify, onFreeze }: Props) {
 
 function RuntimeContractTab({ contract, onSave, busy }: {
   contract: ToolContract;
-  onSave: (updates: Partial<ToolRuntimeConfig & SideEffects & { runtimeToolName?: string; description?: string; displayName?: string; owner?: string; tags?: string[] }>) => void;
+  onSave: (updates: Partial<ToolContract>) => void;
   busy: boolean;
 }) {
   const [form, setForm] = useState({
@@ -152,7 +152,7 @@ function RuntimeContractTab({ contract, onSave, busy }: {
       owner: form.owner,
       tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
       runtimeConfig: {
-        riskLevel: form.riskLevel as any,
+        riskLevel: form.riskLevel as RiskLevel,
         timeoutMs: form.timeoutMs,
         retryCount: form.retryCount,
         concurrencyLimit: form.concurrencyLimit,
@@ -164,7 +164,7 @@ function RuntimeContractTab({ contract, onSave, busy }: {
         sendsMessages: form.sendsMessages,
         other: [],
       },
-    } as any);
+    });
   };
 
   return (
@@ -191,7 +191,7 @@ function RuntimeContractTab({ contract, onSave, busy }: {
       <h4>运行时配置</h4>
       <div className="form-row">
         <label>风险级别
-          <select value={form.riskLevel} onChange={(e) => setForm({ ...form, riskLevel: e.target.value as any })}>
+          <select value={form.riskLevel} onChange={(e) => setForm({ ...form, riskLevel: e.target.value as RiskLevel })}>
             <option value="read-only">read-only</option>
             <option value="managed-write">managed-write</option>
             <option value="recommend-only">recommend-only</option>
@@ -236,7 +236,7 @@ function RuntimeContractTab({ contract, onSave, busy }: {
 function IOSchemaTab({ contract, onSave, onGenerate, busy, onNotify }: {
   contract: ToolContract;
   onSave: (input: JsonSchema, output: JsonSchema) => void;
-  onGenerate: (data: { description?: string; exampleInput?: unknown; exampleOutput?: unknown }) => Promise<any>;
+  onGenerate: (data: { description?: string; exampleInput?: unknown; exampleOutput?: unknown }) => Promise<unknown>;
   busy: boolean;
   onNotify: (message: string) => void;
 }) {
@@ -259,7 +259,7 @@ function IOSchemaTab({ contract, onSave, onGenerate, busy, onNotify }: {
   };
 
   const handleGenerate = async () => {
-    const result = await onGenerate({ description: aiDescription });
+    const result = await onGenerate({ description: aiDescription }) as { aiTask?: { output?: { schema?: JsonSchema } } } | null;
     if (result?.aiTask?.output?.schema) {
       const schema = result.aiTask.output.schema;
       if (schema.properties?.fixtureInput) {
@@ -402,18 +402,18 @@ function SchemaVisualEditor({ schema, onChange }: { schema: JsonSchema; onChange
 }
 
 function ConnectorBindingTab({ bindings, connectors, onAdd, onRemove, onTest, busy }: {
-  bindings: any[];
-  connectors: any[];
+  bindings: ConnectorBinding[];
+  connectors: AvailableConnector[];
   onAdd: (connectorId: string, purpose?: string, callConfig?: Record<string, unknown>) => void;
   onRemove: (bindingId: string) => void;
-  onTest: (bindingId: string) => Promise<any>;
+  onTest: (bindingId: string) => Promise<Record<string, unknown> | null>;
   busy: boolean;
 }) {
   const [addOpen, setAddOpen] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState('');
   const [purpose, setPurpose] = useState('default');
   const [endpoint, setEndpoint] = useState('');
-  const [testResult, setTestResult] = useState<Record<string, any> | null>(null);
+  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
 
   const handleAdd = () => {
     if (!selectedConnector) return;
@@ -445,7 +445,7 @@ function ConnectorBindingTab({ bindings, connectors, onAdd, onRemove, onTest, bu
           <label>选择 Connector
             <select value={selectedConnector} onChange={(e) => setSelectedConnector(e.target.value)}>
               <option value="">-- 选择 --</option>
-              {connectors.map((c: any) => (
+              {connectors.map((c) => (
                 <option key={c.id} value={c.id}>{c.name} ({c.type})</option>
               ))}
             </select>
@@ -465,7 +465,7 @@ function ConnectorBindingTab({ bindings, connectors, onAdd, onRemove, onTest, bu
       <div className="binding-list">
         {bindings.length === 0 ? (
           <p className="empty-hint">暂无 Connector 绑定</p>
-        ) : bindings.map((binding: any) => (
+        ) : bindings.map((binding) => (
           <div key={binding.id} className="binding-card">
             <div className="binding-info">
               <strong>{binding.connectorId}</strong>
@@ -483,7 +483,7 @@ function ConnectorBindingTab({ bindings, connectors, onAdd, onRemove, onTest, bu
             {testResult && testResult.bindingId === binding.id && (
               <div className={`test-result ${testResult.status === 'ok' ? 'success' : 'error'}`}>
                 <CheckCircle2 size={14} />
-                <span>状态: {testResult.status} · 延迟: {testResult.latencyMs}ms</span>
+                <span>状态: {String(testResult.status)} · 延迟: {String(testResult.latencyMs)}ms</span>
               </div>
             )}
           </div>
@@ -494,17 +494,17 @@ function ConnectorBindingTab({ bindings, connectors, onAdd, onRemove, onTest, bu
 }
 
 function FixtureTestTab({ fixtures, testRuns, onCreate, onRun, busy }: {
-  fixtures: any[];
-  testRuns: any[];
+  fixtures: TestFixture[];
+  testRuns: TestRun[];
   onCreate: (data: { name: string; fixedInput: Record<string, unknown>; expectedOutput: Record<string, unknown>; expectedBehaviors?: string[] }) => void;
-  onRun: (fixtureId: string) => Promise<any>;
+  onRun: (fixtureId: string) => Promise<TestRun | null>;
   busy: boolean;
 }) {
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState('');
   const [inputText, setInputText] = useState('{}');
   const [outputText, setOutputText] = useState('{}');
-  const [activeRun, setActiveRun] = useState<any>(null);
+  const [activeRun, setActiveRun] = useState<TestRun | null>(null);
 
   const handleCreate = () => {
     try {
@@ -548,7 +548,7 @@ function FixtureTestTab({ fixtures, testRuns, onCreate, onRun, busy }: {
       <div className="fixture-list">
         {fixtures.length === 0 ? (
           <p className="empty-hint">暂无 Fixture</p>
-        ) : fixtures.map((fixture: any) => (
+        ) : fixtures.map((fixture) => (
           <div key={fixture.id} className="fixture-card">
             <div className="fixture-info">
               <strong>{fixture.name}</strong>
@@ -569,7 +569,7 @@ function FixtureTestTab({ fixtures, testRuns, onCreate, onRun, busy }: {
             <span>{activeRun.status.toUpperCase()}</span>
           </div>
           <div className="result-checks">
-            {activeRun.checks?.map((check: any, i: number) => (
+            {activeRun.checks?.map((check, i) => (
               <div key={i} className={`check-item ${check.passed ? 'passed' : 'failed'}`}>
                 {check.passed ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
                 <span>{check.key}: {check.message}</span>
@@ -582,7 +582,7 @@ function FixtureTestTab({ fixtures, testRuns, onCreate, onRun, busy }: {
       {testRuns.length > 0 && (
         <div className="test-history">
           <h4>测试历史</h4>
-          {testRuns.slice(0, 5).map((run: any) => (
+          {testRuns.slice(0, 5).map((run) => (
             <div key={run.id} className={`history-item ${run.status}`}>
               <span>{run.id}</span>
               <span>{run.status}</span>
@@ -596,8 +596,8 @@ function FixtureTestTab({ fixtures, testRuns, onCreate, onRun, busy }: {
 }
 
 function ValidationTab({ validationResults, onValidate, busy, onNotify }: {
-  validationResults: any[];
-  onValidate: () => Promise<any>;
+  validationResults: ValidationResult[];
+  onValidate: () => Promise<ValidationResult | null>;
   busy: boolean;
   onNotify: (message: string) => void;
 }) {
@@ -648,7 +648,7 @@ function ValidationTab({ validationResults, onValidate, busy, onNotify }: {
             <small>{latest.id}</small>
           </div>
           <div className="result-checks">
-            {latest.checks?.map((check: any, i: number) => (
+            {latest.checks?.map((check, i) => (
               <div key={i} className={`check-item ${check.passed ? 'passed' : check.warning ? 'warning' : 'failed'}`}>
                 {check.passed ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
                 <span><strong>{check.key}</strong>: {check.message}</span>
@@ -661,11 +661,11 @@ function ValidationTab({ validationResults, onValidate, busy, onNotify }: {
       {validationResults.length > 1 && (
         <div className="validation-history">
           <h4>校验历史</h4>
-          {validationResults.slice(0, 10).map((result: any) => (
+          {validationResults.slice(0, 10).map((result) => (
             <div key={result.id} className={`history-item ${result.status}`}>
               <span>{result.id}</span>
               <span>{result.status}</span>
-              <span>{result.checks?.filter((c: any) => c.passed).length}/{result.checks?.length} 通过</span>
+              <span>{result.checks?.filter((c) => c.passed).length}/{result.checks?.length} 通过</span>
               <span>{new Date(result.createdAt).toLocaleString()}</span>
             </div>
           ))}

@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useToolStore } from '../toolStore';
 import { toolApi } from '../toolApi';
-import type { JsonSchema, ToolRuntimeConfig, SideEffects } from '../types';
+import type { JsonSchema, ToolContract } from '../types';
 
 export function useTool(draftId: string | null) {
   const store = useToolStore();
@@ -20,13 +20,13 @@ export function useTool(draftId: string | null) {
     }
   }, [draftId, store]);
 
-  const saveContract = useCallback(async (updates: Partial<ToolRuntimeConfig & SideEffects & { runtimeToolName?: string; description?: string; displayName?: string; owner?: string; tags?: string[] }>) => {
+  const saveContract = useCallback(async (updates: Partial<ToolContract>) => {
     if (!draftId) return;
     store.setBusy(true);
     store.setError(null);
     try {
       const result = await toolApi.updateContract(draftId, store.revision, updates);
-      store.setContract(result as any);
+      store.setContract(result);
       store.setRevision(store.revision + 1);
     } catch (e) {
       store.setError(e instanceof Error ? e.message : String(e));

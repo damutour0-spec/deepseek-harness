@@ -12,7 +12,7 @@ import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
 import { StudioAssetBrowser, StudioBoundary, ValidationEvidence } from './studio-shared';
 import { useStudio } from './useStudio';
 import { toolApi } from '../studios/tool/toolApi';
-import type { JsonSchema, ConnectorBinding, TestFixture, AvailableConnector } from '../studios/tool/types';
+import type { JsonSchema, ConnectorBinding, TestFixture, TestRun, AvailableConnector } from '../studios/tool/types';
 
 type Props = { onNotify: (message: string) => void };
 type Tab = 'contract' | 'schema' | 'bindings' | 'fixtures' | 'validation';
@@ -47,7 +47,7 @@ export function ToolStudio({ onNotify }: Props) {
   const draftId = activeDraft?.id ?? null;
 
   const update = useCallback((key: string, value: unknown) => {
-    setContent((current: any) => ({ ...current, schema: { ...current.schema, [key]: value } }));
+    setContent((current) => ({ ...current, schema: { ...current.schema, [key]: value } }));
   }, [setContent]);
 
   const saveContract = useCallback(async () => {
@@ -242,7 +242,7 @@ export function ToolStudio({ onNotify }: Props) {
 }
 
 function IOSchemaEditor({ contract, draftId, onUpdate, busy, onNotify }: {
-  contract: any;
+  contract: Record<string, unknown>;
   draftId: string | null;
   onUpdate: (key: string, value: unknown) => void;
   busy: boolean;
@@ -271,9 +271,9 @@ function IOSchemaEditor({ contract, draftId, onUpdate, busy, onNotify }: {
   const handleGenerate = async () => {
     if (!draftId || !aiDescription.trim()) return;
     try {
-      const result = await toolApi.generateSchema(draftId, { description: aiDescription });
-      if ((result as any)?.aiTask?.output?.schema) {
-        const schema = (result as any).aiTask.output.schema;
+      const result = await toolApi.generateSchema(draftId, { description: aiDescription }) as { aiTask?: { output?: { schema?: JsonSchema } } } | null;
+      if (result?.aiTask?.output?.schema) {
+        const schema = result.aiTask.output.schema;
         if (schema.properties?.fixtureInput) {
           setInputText(JSON.stringify({ type: 'object', properties: { fixtureInput: schema.properties.fixtureInput } }, null, 2));
         }
@@ -414,7 +414,7 @@ function ConnectorBindingPanel({ draftId, busy, onNotify }: { draftId: string | 
   const [addOpen, setAddOpen] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState('');
   const [purpose, setPurpose] = useState('default');
-  const [testResult, setTestResult] = useState<Record<string, any> | null>(null);
+  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
 
   useEffect(() => {
     if (!draftId) return;
@@ -510,13 +510,13 @@ function ConnectorBindingPanel({ draftId, busy, onNotify }: { draftId: string | 
   );
 }
 
-function FixtureTestPanel({ draftId, tests, busy, onNotify }: { draftId: string | null; tests: any[]; busy: boolean; onNotify: (msg: string) => void }) {
+function FixtureTestPanel({ draftId, tests, busy, onNotify }: { draftId: string | null; tests: TestFixture[]; busy: boolean; onNotify: (msg: string) => void }) {
   const [fixtures, setFixtures] = useState<TestFixture[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState('');
   const [inputText, setInputText] = useState('{}');
   const [outputText, setOutputText] = useState('{"items":[]}');
-  const [activeRun, setActiveRun] = useState<any>(null);
+  const [activeRun, setActiveRun] = useState<TestRun | null>(null);
 
   useEffect(() => {
     if (!draftId) return;
@@ -593,7 +593,7 @@ function FixtureTestPanel({ draftId, tests, busy, onNotify }: { draftId: string 
             <span>{activeRun.status.toUpperCase()}</span>
           </div>
           <div className="result-checks">
-            {activeRun.checks?.map((check: any, i: number) => (
+            {activeRun.checks?.map((check, i) => (
               <div key={i} className={`check-item ${check.passed ? 'passed' : 'failed'}`}>
                 {check.passed ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
                 <span>{check.key}: {check.message}</span>
@@ -606,7 +606,7 @@ function FixtureTestPanel({ draftId, tests, busy, onNotify }: { draftId: string 
       {tests.length > 0 && (
         <div className="test-history">
           <h4>测试历史</h4>
-          {tests.slice(0, 5).map((run: any) => (
+          {tests.slice(0, 5).map((run) => (
             <div key={run.id} className={`history-item ${run.status}`}>
               <span>{run.id}</span>
               <span>{run.status}</span>

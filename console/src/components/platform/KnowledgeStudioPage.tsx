@@ -278,12 +278,12 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
   );
 }
 
-function ParserConfigPanel({ draftId, content, busy, onNotify }: { draftId: string | null; content: any; busy: boolean; onNotify: (msg: string) => void }) {
+function ParserConfigPanel({ draftId, content, busy, onNotify }: { draftId: string | null; content: Record<string, unknown>; busy: boolean; onNotify: (msg: string) => void }) {
   const [configs, setConfigs] = useState<ParserConfig[]>([]);
   const [chunkStrategy, setChunkStrategy] = useState('paragraph');
-  const [maxChars, setMaxChars] = useState(content?.schema?.chunkStrategy?.maxChars ?? 1200);
+  const [maxChars, setMaxChars] = useState((content?.schema as Record<string, unknown>)?.chunkStrategy ? ((content.schema as Record<string, unknown>).chunkStrategy as Record<string, unknown>).maxChars ?? 1200 : 1200);
   const [testContent, setTestContent] = useState('');
-  const [testResult, setTestResult] = useState<any>(null);
+  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
 
   useEffect(() => {
     if (!draftId) return;

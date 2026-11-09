@@ -80,7 +80,7 @@ export const knowledgeApi = {
     post<KnowledgeSnapshot>(`${base(draftId)}/snapshots`, data),
 
   getSnapshotDiff: (snapshotId: string, compareWith: string) =>
-    get<{ statistics: { added: number; removed: number; modified: number }; added: any[]; removed: any[]; modified: any[] }>(
+    get<{ statistics: { added: number; removed: number; modified: number }; added: Array<Record<string, unknown>>; removed: Array<Record<string, unknown>>; modified: Array<Record<string, unknown>> }>(
       `/api/v1/knowledge-studio/snapshots/${encodeURIComponent(snapshotId)}/diff?compareWith=${encodeURIComponent(compareWith)}`,
     ),
 
