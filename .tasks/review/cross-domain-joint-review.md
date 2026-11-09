@@ -201,3 +201,14 @@ Architect D 后续提交 MKT 数据契约和完整文件集。Manager 独立评�
 跨域检查器已将 C-04 的 MKT 条件由“Schema 文件存在”收紧为“Schema 存在且 Manager 设计评审 PASS”。本轮复跑仍为 **open=5、designAligned=2**：C-01、C-02、C-04、C-05、C-06 开放，C-03、C-07 设计对齐。MKT 文件交付不再被误写为“未交付”，但也不被误判为 C-04 契约复核通过。
 
 MKT 的原 DESIGN-E0 脚本独立复跑为 4/4、18/18 PASS，但 18 项结果均只输出 `ok`，且存在常量断言和字段存在性断言，不能证明其声明的权限、并发、撤权、历史和恢复风险。真实数据库、API、浏览器、Assignment、独立 QA、Human 验收和实施授权仍全部为 NOT RUN。
+
+## 9. H-SEC-02 参数补填（2026-11-09）
+
+Human 已补填 H-SEC-02 四项参数（见 [human-decision-checklist](./EAAGP-003/human-decision-checklist.md) §3）：
+
+1. 允许共享的 Action／资源范围：仅只读元数据与正文（read 类）；禁止 export／consume／write／execute。
+2. 最长共享期限：90 天，到期自动失效，可显式续期。
+3. 敏感原文：否，raw 默认不共享，单独走 export 审批。
+4. 已部署实例撤权：撤权停止新访问／下载／安装；已部署实例仅禁止新运行，不自动暂停／降级，人工评估是否下线。
+
+至此 C-04 的 Human 阻塞解除；C-04 剩余工作为 Architect A 的 AST ShareGrant 侧适配（canonical 化、撤权行为）与 MKT 契约复核，仍须联合复审后关闭。
