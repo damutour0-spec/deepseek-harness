@@ -12,7 +12,7 @@ import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
 import { StudioAssetBrowser, StudioBoundary } from './studio-shared';
 import { useStudio } from './useStudio';
 import { knowledgeApi } from '../studios/knowledge/knowledgeApi';
-import type { KnowledgeDocument, KnowledgeSnapshot, ACLRule, ParserConfig, SearchMode, SearchStatistics } from '../studios/knowledge/types';
+import type { KnowledgeDocument, KnowledgeSnapshot, ACLRule, ParserConfig, SearchMode, SearchStatistics, ChunkStrategy, PermissionTestResult, SearchRun, SearchResult } from '../studios/knowledge/types';
 
 type Props = { onNotify: (message: string) => void };
 type Tab = 'documents' | 'parser' | 'snapshots' | 'acl' | 'search';
@@ -278,12 +278,12 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
   );
 }
 
-function ParserConfigPanel({ draftId, content, busy, onNotify }: { draftId: string | null; content: Record<string, unknown>; busy: boolean; onNotify: (msg: string) => void }) {
+function ParserConfigPanel({ draftId, busy, onNotify }: { draftId: string | null; content: Record<string, unknown>; busy: boolean; onNotify: (msg: string) => void }) {
   const [configs, setConfigs] = useState<ParserConfig[]>([]);
   const [chunkStrategy, setChunkStrategy] = useState('paragraph');
-  const [maxChars, setMaxChars] = useState((content?.schema as Record<string, unknown>)?.chunkStrategy ? ((content.schema as Record<string, unknown>).chunkStrategy as Record<string, unknown>).maxChars ?? 1200 : 1200);
+  const [maxChars, setMaxChars] = useState<number>(1200);
   const [testContent, setTestContent] = useState('');
-  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
+  const [testResult, setTestResult] = useState<{ chunkCount: number; estimatedTokens?: number; chunks?: Array<{ index: number; length: number; text: string }> } | null>(null);
 
   useEffect(() => {
     if (!draftId) return;
@@ -295,8 +295,8 @@ function ParserConfigPanel({ draftId, content, busy, onNotify }: { draftId: stri
     try {
       await knowledgeApi.createParserConfig(draftId, {
         parserType: 'default',
-        chunkStrategy: { strategy: chunkStrategy as any, maxChars },
-      } as any);
+        chunkStrategy: { strategy: chunkStrategy as ChunkStrategy, maxChars },
+      });
       const result = await knowledgeApi.getParserConfigs(draftId);
       setConfigs(result.items);
       onNotify('解析配置已保存');
@@ -341,7 +341,7 @@ function ParserConfigPanel({ draftId, content, busy, onNotify }: { draftId: stri
           {configs.map((config) => (
             <div key={config.id} className="config-card">
               <code>{config.parserType}</code>
-              <span>{(config.chunkStrategy as any)?.strategy} / {(config.chunkStrategy as any)?.maxChars} chars</span>
+              <span>{config.chunkStrategy?.strategy} / {config.chunkStrategy?.maxChars} chars</span>
             </div>
           ))}
         </div>
@@ -359,7 +359,7 @@ function ParserConfigPanel({ draftId, content, busy, onNotify }: { draftId: stri
           <div className="test-result-panel">
             <p>分块数: {testResult.chunkCount} · 总 Token: {testResult.estimatedTokens}</p>
             <div className="chunk-preview">
-              {testResult.chunks?.map((chunk: any) => (
+              {testResult.chunks?.map((chunk: { index: number; length: number; text: string }) => (
                 <div key={chunk.index} className="chunk-item">
                   <span className="chunk-index">#{chunk.index}</span>
                   <span className="chunk-length">{chunk.length} chars</span>
@@ -380,12 +380,12 @@ function SnapshotPanel({ draftId, snapshots, revision, busy, onNotify, studioSav
   revision: number;
   busy: boolean;
   onNotify: (msg: string) => void;
-  studioSave: () => Promise<any>;
+  studioSave: () => Promise<unknown>;
 }) {
   const [snaps, setSnaps] = useState<KnowledgeSnapshot[]>(snapshots);
   const [description, setDescription] = useState('');
   const [selectedSnapshot, setSelectedSnapshot] = useState<KnowledgeSnapshot | null>(null);
-  const [diffResult, setDiffResult] = useState<any>(null);
+  const [diffResult, setDiffResult] = useState<{ statistics: { added: number; removed: number; modified: number }; added: unknown[]; removed: unknown[]; modified: unknown[] } | null>(null);
   const [compareId, setCompareId] = useState('');
 
   useEffect(() => {
@@ -489,7 +489,7 @@ function ACLPanel({ draftId, busy, onNotify }: { draftId: string | null; busy: b
   const [permissions, setPermissions] = useState('read');
   const [testRoles, setTestRoles] = useState('reader');
   const [testAction, setTestAction] = useState('read');
-  const [testResult, setTestResult] = useState<any>(null);
+  const [testResult, setTestResult] = useState<{ summary: { total: number; allowed: number; denied: number }; results: PermissionTestResult[] } | null>(null);
 
   useEffect(() => {
     if (!draftId) return;
@@ -594,7 +594,7 @@ function ACLPanel({ draftId, busy, onNotify }: { draftId: string | null; busy: b
         {testResult && (
           <div className="test-result-panel">
             <p>总计 {testResult.summary.total} · 允许 {testResult.summary.allowed} · 拒绝 {testResult.summary.denied}</p>
-            {testResult.results?.map((r: any) => (
+            {testResult.results?.map((r: PermissionTestResult) => (
               <div key={r.documentId} className={`permission-item ${r.allowed ? 'allowed' : 'denied'}`}>
                 {r.allowed ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
                 <span>{r.title}</span>
@@ -612,7 +612,7 @@ function SearchTestPanel({ draftId, snapshots, busy, onNotify }: { draftId: stri
   const [mode, setMode] = useState<SearchMode>('keyword');
   const [selectedSnapshot, setSelectedSnapshot] = useState('');
   const [limit, setLimit] = useState(20);
-  const [searchRun, setSearchRun] = useState<any>(null);
+  const [searchRun, setSearchRun] = useState<SearchRun | null>(null);
   const [statistics, setStatistics] = useState<SearchStatistics | null>(null);
 
   useEffect(() => {
@@ -697,7 +697,7 @@ function SearchTestPanel({ draftId, snapshots, busy, onNotify }: { draftId: stri
                 <small>{searchRun.searchRunId} · 模式: {searchRun.mode}</small>
               </span>
             </div>
-            {searchRun.results?.map((item: any, index: number) => (
+            {searchRun.results?.map((item: SearchResult, index: number) => (
               <article className="knowledge-search-result" key={item.chunkId || index}>
                 <strong>{item.title}</strong>
                 <code>{item.chunkId || item.locator?.chunk}</code>

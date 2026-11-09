@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
 import { StudioAssetBrowser, StudioBoundary, ValidationEvidence } from './studio-shared';
-import { useStudio } from './useStudio';
+import { useStudio, type TestRun as StudioTestRun } from './useStudio';
 import { toolApi } from '../studios/tool/toolApi';
 import type { JsonSchema, ConnectorBinding, TestFixture, TestRun, AvailableConnector } from '../studios/tool/types';
 
@@ -47,7 +47,8 @@ export function ToolStudio({ onNotify }: Props) {
   const draftId = activeDraft?.id ?? null;
 
   const update = useCallback((key: string, value: unknown) => {
-    setContent((current) => ({ ...current, schema: { ...current.schema, [key]: value } }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    setContent((current: any) => ({ ...current, schema: { ...current.schema, [key]: value } }));
   }, [setContent]);
 
   const saveContract = useCallback(async () => {
@@ -414,7 +415,7 @@ function ConnectorBindingPanel({ draftId, busy, onNotify }: { draftId: string | 
   const [addOpen, setAddOpen] = useState(false);
   const [selectedConnector, setSelectedConnector] = useState('');
   const [purpose, setPurpose] = useState('default');
-  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
+  const [testResult, setTestResult] = useState<{ status: string; latencyMs: number; bindingId?: string } | null>(null);
 
   useEffect(() => {
     if (!draftId) return;
@@ -510,7 +511,7 @@ function ConnectorBindingPanel({ draftId, busy, onNotify }: { draftId: string | 
   );
 }
 
-function FixtureTestPanel({ draftId, tests, busy, onNotify }: { draftId: string | null; tests: TestFixture[]; busy: boolean; onNotify: (msg: string) => void }) {
+function FixtureTestPanel({ draftId, tests, busy, onNotify }: { draftId: string | null; tests: StudioTestRun[]; busy: boolean; onNotify: (msg: string) => void }) {
   const [fixtures, setFixtures] = useState<TestFixture[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState('');

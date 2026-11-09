@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { useKnowledge } from './hooks/useKnowledge';
 import { useKnowledgeStore } from './knowledgeStore';
-import type { KnowledgeDocument, KnowledgeSnapshot, ACLRule, ParserConfig, SearchResult, SearchMode } from './types';
+import type { KnowledgeDocument, KnowledgeSnapshot, ACLRule, ParserConfig, SearchResult, SearchMode, ChunkStrategy, PermissionTestResult, SearchRun, SearchStatistics } from './types';
 
 type Tab = 'documents' | 'parser' | 'snapshots' | 'acl' | 'search';
 
@@ -130,10 +130,10 @@ export function KnowledgeStudio({ draftId, revision, onFreeze }: Props) {
 
 function DocumentManagementTab({ documents, onUpload, onDelete, onReparse, onImportUrl, busy }: {
   documents: KnowledgeDocument[];
-  onUpload: (data: any) => Promise<any>;
+  onUpload: (data: { title: string; content: string; fileName: string }) => Promise<KnowledgeDocument | undefined>;
   onDelete: (id: string) => Promise<void>;
-  onReparse: (id: string, configId?: string) => Promise<any>;
-  onImportUrl: (url: string, title?: string, depth?: number) => Promise<any>;
+  onReparse: (id: string, configId?: string) => Promise<{ chunkCount: number } | undefined>;
+  onImportUrl: (url: string, title?: string, depth?: number) => Promise<{ document: KnowledgeDocument } | undefined>;
   busy: boolean;
 }) {
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -240,11 +240,11 @@ function DocumentManagementTab({ documents, onUpload, onDelete, onReparse, onImp
 function ParserConfigTab({ configs, onSave, onTest, busy }: {
   configs: ParserConfig[];
   onSave: (data: Partial<ParserConfig>) => Promise<void>;
-  onTest: (content: string, configId?: string) => Promise<any>;
+  onTest: (content: string, configId?: string) => Promise<{ chunkCount: number; estimatedTokens?: number; chunks: Array<{ index: number; length: number; text: string }> } | null>;
   busy: boolean;
 }) {
   const [testContent, setTestContent] = useState('');
-  const [testResult, setTestResult] = useState<any>(null);
+  const [testResult, setTestResult] = useState<{ chunkCount: number; estimatedTokens?: number; chunks: Array<{ index: number; length: number; text: string }> } | null>(null);
   const [chunkStrategy, setChunkStrategy] = useState('paragraph');
   const [maxChars, setMaxChars] = useState(1200);
 
@@ -257,7 +257,7 @@ function ParserConfigTab({ configs, onSave, onTest, busy }: {
   const handleSave = async () => {
     await onSave({
       parserType: 'default',
-      chunkStrategy: { strategy: chunkStrategy as any, maxChars },
+      chunkStrategy: { strategy: chunkStrategy as ChunkStrategy, maxChars },
     });
   };
 
@@ -307,7 +307,7 @@ function ParserConfigTab({ configs, onSave, onTest, busy }: {
           <div className="test-result-panel">
             <p>分块数: {testResult.chunkCount} · 总 Token: {testResult.estimatedTokens}</p>
             <div className="chunk-preview">
-              {testResult.chunks?.map((chunk: any) => (
+              {testResult.chunks?.map((chunk: { index: number; length: number; text: string }) => (
                 <div key={chunk.index} className="chunk-item">
                   <span className="chunk-index">#{chunk.index}</span>
                   <span className="chunk-length">{chunk.length} chars</span>
@@ -324,14 +324,14 @@ function ParserConfigTab({ configs, onSave, onTest, busy }: {
 
 function SnapshotTab({ snapshots, onCreate, onDiff, revision, busy }: {
   snapshots: KnowledgeSnapshot[];
-  onCreate: (revision: number, description?: string) => Promise<any>;
-  onDiff: (snapshotId: string, compareWith: string) => Promise<any>;
+  onCreate: (revision: number, description?: string) => Promise<KnowledgeSnapshot | undefined>;
+  onDiff: (snapshotId: string, compareWith: string) => Promise<{ statistics: { added: number; removed: number; modified: number }; added: Array<Record<string, unknown>>; removed: Array<Record<string, unknown>>; modified: Array<Record<string, unknown>> } | null>;
   revision: number;
   busy: boolean;
 }) {
   const [description, setDescription] = useState('');
   const [selectedSnapshot, setSelectedSnapshot] = useState<KnowledgeSnapshot | null>(null);
-  const [diffResult, setDiffResult] = useState<any>(null);
+  const [diffResult, setDiffResult] = useState<{ statistics: { added: number; removed: number; modified: number }; added: Array<Record<string, unknown>>; removed: Array<Record<string, unknown>>; modified: Array<Record<string, unknown>> } | null>(null);
   const [compareId, setCompareId] = useState('');
 
   const handleCreate = async () => {
@@ -415,7 +415,7 @@ function ACLTab({ rules, onAdd, onDelete, onTestPermission, busy }: {
   rules: ACLRule[];
   onAdd: (data: { role: string; scope?: string; permissions?: string[] }) => Promise<void>;
   onDelete: (ruleId: string) => Promise<void>;
-  onTestPermission: (principal: { roles: string[] }, action?: string) => Promise<any>;
+  onTestPermission: (principal: { roles: string[] }, action?: string) => Promise<{ summary: { total: number; allowed: number; denied: number }; results: PermissionTestResult[] } | null>;
   busy: boolean;
 }) {
   const [addOpen, setAddOpen] = useState(false);
@@ -424,7 +424,7 @@ function ACLTab({ rules, onAdd, onDelete, onTestPermission, busy }: {
   const [permissions, setPermissions] = useState('read');
   const [testRoles, setTestRoles] = useState('reader');
   const [testAction, setTestAction] = useState('read');
-  const [testResult, setTestResult] = useState<any>(null);
+  const [testResult, setTestResult] = useState<{ summary: { total: number; allowed: number; denied: number }; results: PermissionTestResult[] } | null>(null);
 
   const handleAdd = async () => {
     if (!role.trim()) return;
@@ -506,7 +506,7 @@ function ACLTab({ rules, onAdd, onDelete, onTestPermission, busy }: {
           <div className="test-result-panel">
             <p>总计 {testResult.summary.total} 文档 · 允许 {testResult.summary.allowed} · 拒绝 {testResult.summary.denied}</p>
             <div className="permission-results">
-              {testResult.results?.map((r: any) => (
+              {testResult.results?.map((r: PermissionTestResult) => (
                 <div key={r.documentId} className={`permission-item ${r.allowed ? 'allowed' : 'denied'}`}>
                   {r.allowed ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
                   <span>{r.title}</span>
@@ -524,9 +524,9 @@ function ACLTab({ rules, onAdd, onDelete, onTestPermission, busy }: {
 function SearchTestTab({ snapshots, results, currentRun, statistics, onSearch, onFeedback, busy }: {
   snapshots: KnowledgeSnapshot[];
   results: SearchResult[];
-  currentRun: any;
-  statistics: any;
-  onSearch: (data: any) => Promise<any>;
+  currentRun: SearchRun | null;
+  statistics: SearchStatistics | null;
+  onSearch: (data: { snapshotId: string; query: string; mode?: SearchMode; principal?: Record<string, unknown>; limit?: number }) => Promise<SearchRun | undefined>;
   onFeedback: (searchRunId: string, chunkId: string, relevance: number, comment?: string) => Promise<void>;
   busy: boolean;
 }) {

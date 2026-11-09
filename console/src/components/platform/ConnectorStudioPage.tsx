@@ -62,8 +62,8 @@ export function ConnectorStudioPage({ onNotify }: Props) {
       <Metrics items={[
         { label: 'Connector 资产', value: String(studio.assets.length), note: '治理目录真实记录' },
         { label: '当前 Draft', value: activeDraft ? `rev.${activeDraft.revision}` : '—', note: activeDraft?.id ?? '未选择' },
-        { label: '健康检查', value: String(validations.filter((v: { type: string }) => v.type === 'health').length), note: '最近 24 小时' },
-        { label: '变更提案', value: String(validations.filter((v: { type: string }) => v.type === 'proposal').length), note: '待评审' },
+        { label: '健康检查', value: String(validations.filter((v) => (v as unknown as { type?: string }).type === 'health').length), note: '最近 24 小时' },
+        { label: '变更提案', value: String(validations.filter((v) => (v as unknown as { type?: string }).type === 'proposal').length), note: '待评审' },
       ]} />
       <div className="studio-workspace">
         <StudioAssetBrowser
