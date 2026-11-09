@@ -1,7 +1,7 @@
 # EAAGP-004 Manager 设计评审
 
-- 评审时间：2026-11-09T14:50:01+08:00
-- 实际 HEAD：`ac9c64f74fc8a5312cd72678e803e387d1568de6`
+- 评审时间：2026-11-09T16:30:09+08:00
+- 实际 HEAD：`2f669d2d9c45ffa74d65b9170a6141177da36ba1`
 - 评审角色：Manager Agent；不是独立 QA、生产集成或 Human 验收
 - 总体结论：**PASS**
 - 缺陷：**P1=0、P2=0**
@@ -12,7 +12,7 @@
 | ID | 检查 | 严重度 | 结果 | 实际证据摘要 |
 |---|---|---|---|---|
 | MGR-MKT-01 | 标准交付文件存在 | P1 | PASS | {"required": 23, "missing": []} |
-| MGR-MKT-02 | 交付基线与当前 HEAD 一致 | P2 | PASS | {"currentHead": "ac9c64f74fc8a5312cd72678e803e387d1568de6", "completionHeadRecorded": true, "latestCommitSubject": "docs(studio): add T4-2/T4-3 documentation and fix TypeScript build errors", "required": "重新登记实际 HEAD，并核对最新提交中的上游设计输入是否影响 MKT"} |
+| MGR-MKT-02 | 交付基线与当前 HEAD 一致 | P2 | PASS | {"currentHead": "2f669d2d9c45ffa74d65b9170a6141177da36ba1", "completionHeadRecorded": true, "latestCommitSubject": "docs(governance): register EAAGP-101 Studio implementation Task Order and correct verified status", "required": "重新登记实际 HEAD，并核对最新提交中的上游设计输入是否影响 MKT"} |
 | MGR-MKT-03 | 原 DESIGN-E0 脚本可重复执行 | INFO | PASS | {"exitCode": 0, "stdout": "EAAGP-004: schema=4/4 scenarios=18/18 overall=PASS", "schemaPassed": 4, "scenarioPassed": 18, "scenarioCount": 18, "evidenceLimit": "只证明当前脚本返回 PASS，不证明场景充分"} |
 | MGR-MKT-04 | 18 个场景包含其声明风险的有效反例 | P1 | PASS | {"allActualValuesOk": false, "constantProbes": {"MKT-13": false, "MKT-16": false}, "shallowMarkers": {"MKT-03_onlyClassification": false, "MKT-05_onlyVisibility": false, "MKT-09_onlyPolicyFields": false, "MKT-15_onlyRegistryAbsence": false, "MKT-18_onlyStatesDiffer": false}, "missingBehaviorClasses": ["隐藏条目分页／计数／错误防枚举", "同键首响应与 IN_PROGRESS 唯一副作用", "并发审批／升级", "实际 PEP 撤权", "下架历史保留", "raw／export 再授权"]} |
 | MGR-MKT-05 | MKT 审批采用 SEC 完整 ApprovalRequest／ResourceRef 契约 | P1 | PASS | {"missingApprovalFields": [], "missingResourceRefFields": [], "actualKind": "market-install", "expectedKind": "market-install", "actionExecutionExamplePresent": true, "approvalDecisionExamplePresent": true} |
@@ -26,7 +26,7 @@
 | MGR-MKT-13 | REQ—场景—页面—验收可逐项追踪 | P1 | PASS | {"requirementIdsInCurrentMatrix": 10, "scenarioMetadataContainsRequirementIds": true, "currentMatrixScenarioIds": ["MKT-01", "MKT-02", "MKT-03", "MKT-04", "MKT-04", "MKT-05", "MKT-06", "MKT-13", "MKT-07", "MKT-08", "MKT-09", "MKT-10", "MKT-11", "MKT-12", "MKT-14", "MKT-15", "MKT-17"], "observed": "10 条需求仅有一段摘要和差分表，未逐条映射到 MKT 场景、UI 与后续验收用例"} |
 | MGR-MKT-14 | 静态预览清晰且覆盖关键页面状态 | P1 | PASS | {"routeCount": 9, "previewImageCount": 2, "rendererUsesSingleLineTextWithoutMeasurement": false, "managerVisualInspection": "2026-11-09 实际读取 1200×700 PNG：多处文字重叠、越框和右侧裁切；图为流程框，不是关键页面及异常状态预览"} |
 | MGR-MKT-15 | ADR 未越级接受 | INFO | PASS | {"allProposedDeclared": true} |
-| MGR-MKT-16 | 任务与评审文档相对链接有效 | P1 | PASS | {"exitCode": 0, "output": "checkedLinks=585 broken=0"} |
+| MGR-MKT-16 | 任务与评审文档相对链接有效 | P1 | PASS | {"exitCode": 0, "output": "checkedLinks=590 broken=0"} |
 
 ## 2. 结论说明
 

@@ -1,8 +1,8 @@
 {
   "schemaVersion": "eaagp-mkt-manager-design-review-v1",
   "taskId": "EAAGP-004",
-  "executedAt": "2026-11-09T14:50:01+08:00",
-  "actualHead": "ac9c64f74fc8a5312cd72678e803e387d1568de6",
+  "executedAt": "2026-11-09T16:30:09+08:00",
+  "actualHead": "2f669d2d9c45ffa74d65b9170a6141177da36ba1",
   "evidenceLevel": "MANAGER-DESIGN-REVIEW",
   "overallStatus": "PASS",
   "p1Count": 0,
@@ -28,9 +28,9 @@
       "severity": "P2",
       "status": "PASS",
       "actual": {
-        "currentHead": "ac9c64f74fc8a5312cd72678e803e387d1568de6",
+        "currentHead": "2f669d2d9c45ffa74d65b9170a6141177da36ba1",
         "completionHeadRecorded": true,
-        "latestCommitSubject": "docs(studio): add T4-2/T4-3 documentation and fix TypeScript build errors",
+        "latestCommitSubject": "docs(governance): register EAAGP-101 Studio implementation Task Order and correct verified status",
         "required": "重新登记实际 HEAD，并核对最新提交中的上游设计输入是否影响 MKT"
       },
       "evidence": "task-completion-report.md；git rev-parse HEAD；git show --stat HEAD"
@@ -240,7 +240,7 @@
       "status": "PASS",
       "actual": {
         "exitCode": 0,
-        "output": "checkedLinks=585 broken=0"
+        "output": "checkedLinks=590 broken=0"
       },
       "evidence": "独立执行 check-design-document-links.py"
     }

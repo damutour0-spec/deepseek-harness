@@ -130,3 +130,11 @@ Manager 进一步核对数据、时序、状态机、界面、实施切片和跨
 详细证据见 [MKT Manager 设计评审](./EAAGP-004/manager-design-acceptance.md)、[结构化结果](./EAAGP-004/manager-design-acceptance-results.json)和[可重复检查脚本](./EAAGP-004/manager-design-acceptance-check.py)。Manager 未代替 Architect 修改目标设计。
 
 跨域 C-04 已增加 MKT Manager 评审状态，复跑后整体仍为 **5 项开放、2 项设计对齐**。EAAGP-004 保持 REVIEW／CHANGES_REQUIRED，全部 P1／P2 关闭并复审前，不启动 Developer 可实施性终审、独立 QA、Human 最终验收或生产实施。
+
+## 10. EAAGP-004 返工复审结果（2026-11-09 后续）
+
+Architect D 已按 Manager 返工包完成 EAAGP-004 全设计包返工。Manager 复跑 `manager-design-acceptance-check.py`，结论由首轮 **P1=11、P2=1** 改善为 **P1=0、P2=1**（`overall=CHANGES_REQUIRED`）；唯一失败项为 `MGR-MKT-02 交付基线与当前 HEAD 一致`（P2，因 EAAGP-101 提交使 HEAD 前移，MKT 设计输入未漂移，基线已由 Manager 重登记）。
+
+返工真实性已核实：`data-examples.json` 的 `secApprovalRequest` 补齐 SEC `approval-v1` 全部必填字段并 `kind=market-install`，`resourceRef` 采用完整 `resource-v1`；digest 全部为有效 `sha256:`+64 位十六进制；`acquisitionRequest.status=RELEASED` 与 `installSnapshot.state=RELEASED` 一致；18 场景 `actual` 由常量 `ok` 改为具体断言（防枚举、同键异载荷 409、fail-closed 撤权、下架历史保留、唯一副作用等）。
+
+§9 为首轮历史结论，本节为当前状态。剩余门禁：独立 QA、Human 目标设计验收、W00 跨域 C-01/C-02/C-04/C-05/C-06、H-SEC-02 四项参数及生产实施授权均未关闭；本节不授权实施。
