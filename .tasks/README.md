@@ -19,6 +19,7 @@
 - [第一批 Manager 跨域集成审查记录](./review/manager-integration-review.md)：已对齐方向、待收口契约和后续评审门禁。
 - 可验证设计入口：[EAAGP-001](./review/EAAGP-001/verification-guide.md)、[EAAGP-002](./review/EAAGP-002/verification-guide.md)、[EAAGP-003](./review/EAAGP-003/verification-guide.md)；含时序、数据契约、界面预览和实际场景结果。
 - [DESIGN-E0 验证工具与复现命令](./review/validation/README.md)：当前 12/12 数据检查、26/26 核心场景 PASS；不替代生产实现测试。
+- [EAAGP-101 Studio 实施 Task Order](./approved/EAAGP-101-STUDIO-IMPL/task-order.md)：Human 2026-11-09 按 M-4 追溯授权；开发部分完成，待前端归属核实、T4-1 集成、独立 QA 与 Human 验收。
 
 | Task ID | 领域 | 状态 | Task Order | Architect 分工 |
 |---|---|---|---|---|
@@ -28,6 +29,8 @@
 | EAAGP-004 | Enterprise Agent Marketplace 详细设计与差分实施路线 | READY | [任务单](./approved/EAAGP-004/task-order.md) | [Architect Agent D](./approved/EAAGP-004/architect-assignment.md) |
 
 以上任务已于 2026-11-06 获得 Human 审批。EAAGP-001～003 的 Architect 设计包已提交评审，Full-stack 可实施性评审、独立 QA 和 Human 目标设计验收尚未完成；EAAGP-004 保持 READY，尚未启动。设计验收完成后，编码仍须另建实施 Task Order。
+
+实施任务：数字资产中心六个 Studio 端到端实施已另建 [EAAGP-101 实施 Task Order](./approved/EAAGP-101-STUDIO-IMPL/task-order.md)（APPROVED／IN_PROGRESS），为 EAAGP-001 设计任务的实施阶段，追溯纳入 Developer A/B/C 已完成报告与 D 进行中 ESLint 任务；尚未集成、独立 QA 与 Human 验收。
 
 ## 使用规则
 
