@@ -1,4 +1,4 @@
-import { api, get, post, put, del } from '@/api';
+import { get, post, put, del } from '@/api';
 import type {
   ToolContract,
   ToolDependency,

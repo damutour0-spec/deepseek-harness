@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Code2, Braces, Link2, FlaskConical, ShieldCheck,
   Save, Play, Plus, Trash2, CheckCircle2, XCircle,
-  Wrench, RefreshCw, Sparkles,
+  Wrench, Sparkles,
 } from 'lucide-react';
 import { useTool } from './hooks/useTool';
 import { useToolStore } from './toolStore';
@@ -19,7 +19,7 @@ interface Props {
 
 export function ToolStudio({ draftId, revision, onNotify, onFreeze }: Props) {
   const tool = useTool(draftId);
-  const { contract, dependencies, bindings, fixtures, testRuns, validationResults, availableConnectors, busy, error } = useToolStore();
+  const { contract, bindings, fixtures, testRuns, validationResults, availableConnectors, busy, error } = useToolStore();
   const [tab, setTab] = useState<Tab>('contract');
   const [version, setVersion] = useState('1.0.0');
 
@@ -34,7 +34,7 @@ export function ToolStudio({ draftId, revision, onNotify, onFreeze }: Props) {
   }, [draftId]);
 
   useEffect(() => {
-    tool.store.setRevision(revision);
+    tool.setRevision(revision);
   }, [revision]);
 
   if (!draftId) {
@@ -70,10 +70,10 @@ export function ToolStudio({ draftId, revision, onNotify, onFreeze }: Props) {
 
       <div className="studio-tab-content">
         {tab === 'contract' && contract && (
-          <RuntimeContractTab contract={contract} revision={revision} onSave={tool.saveContract} busy={busy} />
+          <RuntimeContractTab contract={contract} onSave={tool.saveContract} busy={busy} />
         )}
         {tab === 'schema' && contract && (
-          <IOSchemaTab contract={contract} revision={revision} onSave={tool.saveIOSchema} onGenerate={tool.generateSchema} busy={busy} />
+          <IOSchemaTab contract={contract} onSave={tool.saveIOSchema} onGenerate={tool.generateSchema} busy={busy} onNotify={onNotify} />
         )}
         {tab === 'bindings' && (
           <ConnectorBindingTab
@@ -99,6 +99,7 @@ export function ToolStudio({ draftId, revision, onNotify, onFreeze }: Props) {
             validationResults={validationResults}
             onValidate={tool.runValidation}
             busy={busy}
+            onNotify={onNotify}
           />
         )}
       </div>
@@ -122,9 +123,8 @@ export function ToolStudio({ draftId, revision, onNotify, onFreeze }: Props) {
   );
 }
 
-function RuntimeContractTab({ contract, revision, onSave, busy }: {
+function RuntimeContractTab({ contract, onSave, busy }: {
   contract: ToolContract;
-  revision: number;
   onSave: (updates: Partial<ToolRuntimeConfig & SideEffects & { runtimeToolName?: string; description?: string; displayName?: string; owner?: string; tags?: string[] }>) => void;
   busy: boolean;
 }) {
@@ -233,12 +233,12 @@ function RuntimeContractTab({ contract, revision, onSave, busy }: {
   );
 }
 
-function IOSchemaTab({ contract, revision, onSave, onGenerate, busy }: {
+function IOSchemaTab({ contract, onSave, onGenerate, busy, onNotify }: {
   contract: ToolContract;
-  revision: number;
   onSave: (input: JsonSchema, output: JsonSchema) => void;
   onGenerate: (data: { description?: string; exampleInput?: unknown; exampleOutput?: unknown }) => Promise<any>;
   busy: boolean;
+  onNotify: (message: string) => void;
 }) {
   const [mode, setMode] = useState<'visual' | 'json'>('visual');
   const [inputText, setInputText] = useState(JSON.stringify(contract.inputSchema, null, 2));
@@ -480,7 +480,7 @@ function ConnectorBindingTab({ bindings, connectors, onAdd, onRemove, onTest, bu
                 <Trash2 size={12} />移除
               </button>
             </div>
-            {testResult?.bindingId === binding.id && (
+            {testResult && testResult.bindingId === binding.id && (
               <div className={`test-result ${testResult.status === 'ok' ? 'success' : 'error'}`}>
                 <CheckCircle2 size={14} />
                 <span>状态: {testResult.status} · 延迟: {testResult.latencyMs}ms</span>
@@ -595,10 +595,11 @@ function FixtureTestTab({ fixtures, testRuns, onCreate, onRun, busy }: {
   );
 }
 
-function ValidationTab({ validationResults, onValidate, busy }: {
+function ValidationTab({ validationResults, onValidate, busy, onNotify }: {
   validationResults: any[];
   onValidate: () => Promise<any>;
   busy: boolean;
+  onNotify: (message: string) => void;
 }) {
   const [checks, setChecks] = useState({
     'schema-syntax': true,

@@ -1,11 +1,10 @@
-import { api, get, post, put, del } from '@/api';
+import { get, post, put, del } from '@/api';
 import type {
   KnowledgeDocument,
   DocumentChunk,
   KnowledgeSnapshot,
   ACLRule,
   ParserConfig,
-  SearchQuery,
   SearchRun,
   SearchStatistics,
   PermissionTestResult,

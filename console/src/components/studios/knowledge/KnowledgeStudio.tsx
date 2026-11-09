@@ -1,9 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
   FileText, Database, Search, ShieldCheck, Settings,
-  Upload, Trash2, Eye, RefreshCw, Plus, Play,
+  Upload, Trash2, RefreshCw, Plus, Play,
   CheckCircle2, XCircle, BookOpen, Import,
-  Save, X, BarChart3, Copy,
+  Save, BarChart3, Copy,
 } from 'lucide-react';
 import { useKnowledge } from './hooks/useKnowledge';
 import { useKnowledgeStore } from './knowledgeStore';
@@ -18,7 +18,7 @@ interface Props {
   onFreeze: (version: string) => void;
 }
 
-export function KnowledgeStudio({ draftId, revision, onNotify, onFreeze }: Props) {
+export function KnowledgeStudio({ draftId, revision, onFreeze }: Props) {
   const knowledge = useKnowledge(draftId);
   const { documents, snapshots, aclRules, parserConfigs, currentSearchRun, searchResults, searchStatistics, busy, error } = useKnowledgeStore();
   const [tab, setTab] = useState<Tab>('documents');
@@ -97,7 +97,6 @@ export function KnowledgeStudio({ draftId, revision, onNotify, onFreeze }: Props
           <ACLTab
             rules={aclRules}
             onAdd={knowledge.addACLRule}
-            onUpdate={knowledge.updateACLRule}
             onDelete={knowledge.deleteACLRule}
             onTestPermission={knowledge.testPermission}
             busy={busy}
@@ -412,10 +411,9 @@ function SnapshotTab({ snapshots, onCreate, onDiff, revision, busy }: {
   );
 }
 
-function ACLTab({ rules, onAdd, onUpdate, onDelete, onTestPermission, busy }: {
+function ACLTab({ rules, onAdd, onDelete, onTestPermission, busy }: {
   rules: ACLRule[];
   onAdd: (data: { role: string; scope?: string; permissions?: string[] }) => Promise<void>;
-  onUpdate: (ruleId: string, data: Partial<{ permissions: string[] }>) => Promise<void>;
   onDelete: (ruleId: string) => Promise<void>;
   onTestPermission: (principal: { roles: string[] }, action?: string) => Promise<any>;
   busy: boolean;

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useMemo, useCallback } from 'react'
-import { BarChart3, Check, Code2, FileCheck2, FileText, FlaskConical, GitBranch, Lock, Network, Play, Plus, Save, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
+import { BarChart3, Check, Code2, FileCheck2, FileText, FlaskConical, GitBranch, Lock, Network, Play, Plus, Save, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { post, del } from '@/api'
 import { useFetch } from '@/hooks'
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon'

@@ -304,7 +304,7 @@ export default function OntologyWorkspace({ onNotify }: { onNotify: (message: st
 
 // ==================== Object Types Tab ====================
 
-function ObjectTypesTab({ objects, selected, selectedId, onSelect, graph, graphLoading, onReloadGraph, onCreateType, onCreateRelation, onCreateProperty, onDeleteType, onDeleteRelation, onDeleteProperty, busy }: {
+function ObjectTypesTab({ objects, selected, onSelect, graph, graphLoading, onReloadGraph, onCreateType, onCreateRelation, onCreateProperty, onDeleteType, onDeleteRelation, onDeleteProperty, busy }: {
   objects: any[]; selected: any; selectedId: string; onSelect: (id: string) => void
   graph: RelationGraphData | null; graphLoading: boolean; onReloadGraph: () => void
   onCreateType: () => void; onCreateRelation: () => void; onCreateProperty: () => void
@@ -589,7 +589,7 @@ function StatisticsTab({ stats, loading, onReload }: { stats: StatisticsData | n
           </h4>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
             <div><span style={{ fontSize: '9px', color: 'var(--muted)' }}>总计</span><strong style={{ fontSize: '16px' }}>{stats.termMappings.total}</strong></div>
-            {Object.entries(stats.termMappings.byStatus).map(([status, count]) => (
+            {Object.entries(stats.termMappings.byStatus).map(([status]) => (
               <div key={status}><span style={{ fontSize: '9px', color: 'var(--muted)' }}>{status}</span><strong style={{ fontSize: '16px' }}>{stats.termMappings.byStatus[status]}</strong></div>
             ))}
           </div>
@@ -600,7 +600,7 @@ function StatisticsTab({ stats, loading, onReload }: { stats: StatisticsData | n
             <ShieldCheck size={13} />校验统计
           </h4>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-            {Object.entries(stats.validations).length > 0 ? Object.entries(stats.validations).map(([status, count]) => (
+            {Object.entries(stats.validations).length > 0 ? Object.entries(stats.validations).map(([status]) => (
               <div key={status}><span style={{ fontSize: '9px', color: 'var(--muted)' }}>{status}</span><strong style={{ fontSize: '16px' }}>{stats.validations[status]}</strong></div>
             )) : <div style={{ gridColumn: '1/-1', color: 'var(--muted)', fontSize: '10px' }}>暂无校验记录</div>}
           </div>

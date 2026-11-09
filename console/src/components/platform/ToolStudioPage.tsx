@@ -6,15 +6,13 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Code2, Braces, Link2, FlaskConical, ShieldCheck,
   Save, Play, Plus, Trash2, CheckCircle2, XCircle,
-  Wrench, RefreshCw, Sparkles, FileCheck2,
+  Wrench, Sparkles, FileCheck2,
 } from 'lucide-react';
-import { post, put } from '@/api';
-import { useFetch } from '@/hooks';
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
 import { StudioAssetBrowser, StudioBoundary, ValidationEvidence } from './studio-shared';
-import { useStudio, type StudioDraft } from './useStudio';
+import { useStudio } from './useStudio';
 import { toolApi } from '../studios/tool/toolApi';
-import type { ToolContract, JsonSchema, ConnectorBinding, TestFixture, ValidationResult, AvailableConnector } from '../studios/tool/types';
+import type { JsonSchema, ConnectorBinding, TestFixture, AvailableConnector } from '../studios/tool/types';
 
 type Props = { onNotify: (message: string) => void };
 type Tab = 'contract' | 'schema' | 'bindings' | 'fixtures' | 'validation';
@@ -195,7 +193,6 @@ export function ToolStudio({ onNotify }: Props) {
                 <IOSchemaEditor
                   contract={contract}
                   draftId={draftId}
-                  revision={activeDraft.revision}
                   onUpdate={update}
                   busy={busy}
                   onNotify={onNotify}
@@ -244,10 +241,9 @@ export function ToolStudio({ onNotify }: Props) {
   );
 }
 
-function IOSchemaEditor({ contract, draftId, revision, onUpdate, busy, onNotify }: {
+function IOSchemaEditor({ contract, draftId, onUpdate, busy, onNotify }: {
   contract: any;
   draftId: string | null;
-  revision: number;
   onUpdate: (key: string, value: unknown) => void;
   busy: boolean;
   onNotify: (msg: string) => void;

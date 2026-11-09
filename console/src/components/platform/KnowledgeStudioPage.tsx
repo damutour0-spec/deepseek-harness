@@ -2,19 +2,17 @@
  * Knowledge Studio platform page - integrates the full KnowledgeStudio editor
  * with the shared useStudio asset/draft management.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
   BookOpen, CheckCircle2, Database, FileCheck2, FileText,
   Import, Save, Search, ShieldCheck, Upload, Trash2,
-  RefreshCw, Plus, Play, XCircle, Copy, BarChart3, X,
+  RefreshCw, Plus, Play, XCircle, BarChart3,
 } from 'lucide-react';
-import { post } from '@/api';
-import { useFetch } from '@/hooks';
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
-import { StudioAssetBrowser, StudioBoundary, ValidationEvidence } from './studio-shared';
+import { StudioAssetBrowser, StudioBoundary } from './studio-shared';
 import { useStudio } from './useStudio';
 import { knowledgeApi } from '../studios/knowledge/knowledgeApi';
-import type { KnowledgeDocument, KnowledgeSnapshot, ACLRule, ParserConfig, SearchResult, SearchMode, SearchStatistics } from '../studios/knowledge/types';
+import type { KnowledgeDocument, KnowledgeSnapshot, ACLRule, ParserConfig, SearchMode, SearchStatistics } from '../studios/knowledge/types';
 
 type Props = { onNotify: (message: string) => void };
 type Tab = 'documents' | 'parser' | 'snapshots' | 'acl' | 'search';
@@ -32,16 +30,14 @@ const knowledgeInitial = () => ({
 
 export default function KnowledgeStudioPage({ onNotify }: Props) {
   const studio = useStudio('knowledge', knowledgeInitial, onNotify);
-  const { activeAsset, activeDraft, content, setContent } = studio;
+  const { activeAsset, activeDraft, content } = studio;
   const [tab, setTab] = useState<Tab>('documents');
   const [version, setVersion] = useState('1.0.0');
-  const [busy, setBusy] = useState(false);
+  const [busy] = useState(false);
 
   const draftId = activeDraft?.id ?? null;
   const documents = (studio.studio.data?.documents ?? []) as KnowledgeDocument[];
   const snapshots = (studio.studio.data?.snapshots ?? []) as KnowledgeSnapshot[];
-
-  const update = (key: string, value: unknown) => setContent((current: any) => ({ ...current, schema: { ...current.schema, [key]: value } }));
 
   return (
     <section className="platform-page" data-view="knowledge-studio">
@@ -126,7 +122,7 @@ export default function KnowledgeStudioPage({ onNotify }: Props) {
                   <ShieldCheck size={12} />专项校验
                 </button>
                 <input aria-label="知识冻结版本号" value={version} onChange={(e) => setVersion(e.target.value)} />
-                <button className="button button--primary button--small" disabled={busy || !version.trim()} onClick={() => void studio.freeze(version).catch(() => {}}>
+                <button className="button button--primary button--small" disabled={busy || !version.trim()} onClick={() => void studio.freeze(version).catch(() => {})}>
                   <FileCheck2 size={12} />冻结
                 </button>
               </div>
@@ -157,7 +153,6 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
 
   const handleUpload = async () => {
     if (!draftId || !title.trim() || content.trim().length < 20) return;
-    setBusy(true);
     try {
       const doc = await knowledgeApi.uploadDocument(draftId, { title, content, fileName: `${title}.txt` });
       setDocs([...docs, doc]);
@@ -402,7 +397,7 @@ function SnapshotPanel({ draftId, snapshots, revision, busy, onNotify, studioSav
     if (!draftId) return;
     try {
       await studioSave();
-      const snapshot = await knowledgeApi.createSnapshot(draftId, revision, description || undefined);
+      const snapshot = await knowledgeApi.createSnapshot(draftId, { revision, description: description || undefined });
       if (snapshot) setSnaps([snapshot, ...snaps]);
       setDescription('');
       onNotify(`快照 ${snapshot?.id} 已生成`);
