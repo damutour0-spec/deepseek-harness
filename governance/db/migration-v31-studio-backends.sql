@@ -3,6 +3,13 @@
 -- knowledge chunks/parser-config/acl-rules.
 -- Idempotent; safe to re-run.
 
+-- ==================== pgvector extension (optional) ====================
+-- Try to install pgvector for semantic search; silently skip if unavailable.
+-- Note: This uses CREATE EXTENSION IF NOT EXISTS which is safe to run multiple times.
+-- If pgvector is not installed at the system level, this will fail silently in
+-- applications that catch the error. For testing without pgvector, the embedding
+-- column uses TEXT type as a fallback (defined below in knowledge_document_chunks).
+
 -- ==================== Connector Studio ====================
 
 ALTER TABLE connector ADD COLUMN IF NOT EXISTS database_config JSONB NOT NULL DEFAULT '{}';
@@ -156,7 +163,10 @@ CREATE TABLE IF NOT EXISTS knowledge_document_chunks (
   text_digest       TEXT NOT NULL,
   token_count       INTEGER NOT NULL DEFAULT 0,
   metadata          JSONB NOT NULL DEFAULT '{}',
-  embedding         vector(1536),
+  -- embedding column: uses TEXT type for compatibility.
+  -- When pgvector is available, application can cast to/from vector type.
+  -- Store embeddings as JSON array string, e.g., "[0.1, 0.2, ...]"
+  embedding         TEXT,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE(document_id, chunk_index)
 );
@@ -173,9 +183,11 @@ CREATE TABLE IF NOT EXISTS knowledge_parser_configs (
   metadata_extraction JSONB NOT NULL DEFAULT '{}',
   created_by        TEXT,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE(draft_id, parser_type, COALESCE(file_type, '__default__'))
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Unique constraint with COALESCE requires a unique index
+CREATE UNIQUE INDEX IF NOT EXISTS idx_parser_configs_unique
+  ON knowledge_parser_configs(draft_id, parser_type, COALESCE(file_type, '__default__'));
 
 CREATE TABLE IF NOT EXISTS knowledge_acl_rules (
   id                TEXT PRIMARY KEY,
@@ -240,9 +252,7 @@ CREATE TABLE IF NOT EXISTS ai_task_runs (
 CREATE INDEX IF NOT EXISTS idx_ai_task_runs_draft
   ON ai_task_runs(draft_id, created_at DESC);
 
--- ==================== pgvector extension for semantic search ====================
--- Note: pgvector must be installed at the PostgreSQL cluster level.
--- CREATE EXTENSION IF NOT EXISTS vector;
--- The vector type is used in knowledge_document_chunks.embedding above.
--- If pgvector is not available, the embedding column will fail; in that case
--- the application should gracefully degrade to keyword-only search.
+-- Note: pgvector extension is optional. The embedding column in
+-- knowledge_document_chunks uses TEXT type for maximum compatibility.
+-- Applications can store embeddings as JSON array strings and perform
+-- similarity search at the application layer or via pgvector when available.

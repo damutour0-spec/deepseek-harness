@@ -1,6 +1,8 @@
 export type PlatformView =
   | 'overview'
   | 'connectors'
+  | 'connector-studio'
+  | 'schema-studio'
   | 'tool-studio'
   | 'capabilities'
   | 'skill-studio'

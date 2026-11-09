@@ -4,8 +4,7 @@
  */
 import { useState, useCallback } from 'react';
 import {
-  Plug, Database, HeartPulse, FileText,
-  Save, CheckCircle2, ShieldCheck, FileCheck2,
+  Save, FileCheck2,
 } from 'lucide-react';
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
 import { StudioAssetBrowser, StudioBoundary } from './studio-shared';
@@ -86,7 +85,7 @@ export function ConnectorStudioPage({ onNotify }: Props) {
               <h2>{activeAsset?.name ?? '选择或创建 Connector'}</h2>
               <code>{activeAsset?.id ?? '—'} · revision {activeDraft?.revision ?? '—'}</code>
             </div>
-            <StatusTag value={activeDraft?.status ?? '草稿'} />
+            <StatusTag value={activeDraft ? `rev.${activeDraft.revision}` : '草稿'} />
           </div>
 
           <ConnectorStudio

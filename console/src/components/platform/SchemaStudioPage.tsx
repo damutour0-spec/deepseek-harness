@@ -4,8 +4,7 @@
  */
 import { useState, useCallback } from 'react';
 import {
-  Database, Eye, Code, ShieldCheck,
-  Save, FileCheck2, History,
+  Save,
 } from 'lucide-react';
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
 import { StudioAssetBrowser, StudioBoundary } from './studio-shared';
@@ -98,7 +97,7 @@ export function SchemaStudioPage({ onNotify }: Props) {
               <h2>{activeAsset?.name ?? '选择或创建 Schema'}</h2>
               <code>{activeAsset?.id ?? '—'} · revision {activeDraft?.revision ?? '—'}</code>
             </div>
-            <StatusTag value={activeDraft?.status ?? '草稿'} />
+            <StatusTag value={activeDraft ? `rev.${activeDraft.revision}` : '草稿'} />
           </div>
 
           <SchemaStudio

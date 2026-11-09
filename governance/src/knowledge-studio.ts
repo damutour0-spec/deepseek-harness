@@ -600,22 +600,9 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
     };
   }));
 
-  // ==================== Document Detail ====================
-
-  app.get('/api/v1/knowledge-studio/documents/:documentId', wrap(async (req) => {
-    const { rows } = await pool.query(
-      'SELECT id, draft_id, title, source_uri, source_generation, content_digest, metadata, acl, created_at FROM knowledge_documents WHERE id = $1',
-      [req.params.documentId],
-    );
-    if (!rows[0]) throw { status: 404, code: 'DOCUMENT_NOT_FOUND', message: 'document not found' };
-
-    const chunkStats = (await pool.query(
-      'SELECT COUNT(*)::int AS chunk_count, COALESCE(SUM(token_count), 0)::int AS total_tokens FROM knowledge_document_chunks WHERE document_id = $1',
-      [req.params.documentId],
-    )).rows[0];
-
-    return { ...rows[0], chunkCount: chunkStats.chunk_count, totalTokens: chunkStats.total_tokens };
-  }));
+  // ==================== Document Chunks & Preview ====================
+  // Note: GET /documents/:id is defined in domain-studios.ts (basic version).
+  // Extended features (chunks, preview) are provided below.
 
   app.get('/api/v1/knowledge-studio/documents/:documentId/chunks', wrap(async (req) => {
     const doc = (await pool.query('SELECT id FROM knowledge_documents WHERE id = $1', [req.params.documentId])).rows[0];
