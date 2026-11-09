@@ -2,7 +2,7 @@
 
 ## 1. 基本信息
 
-- Status：REVIEW／CHANGES_REQUIRED（Architect D 已提交设计包；Manager 评审 P1=11、P2=1，须返工后复审）
+- Status：REVIEW／Manager-PASS（Architect D 返工完成；Manager 评审 P1=0、P2=0；待独立 QA、Human 验收与 W00 跨域门禁）
 - Priority：中（依赖 EAAGP-001～003 契约输出）
 - Requirement IDs：REQ-MKT-001～010；关联 REQ-AST-001～004、REQ-RBR-001～008、REQ-SEC-001～004、REQ-SEC-008、REQ-FLT-003～006、REQ-UI-001～007
 - Background：Marketplace 是新增草案领域，当前基线检索未发现既有 Marketplace 模块；上架对象、生命周期、权限、获取／安装和升级均需先设计并获批准。
@@ -114,3 +114,4 @@ git diff --check -- .tasks/review/EAAGP-004
 | 2026-11-06 | READY | Human / Manager Agent | Human 批准任务范围、Demo、验收和回滚；登记 Architect Agent D；执行平台与 Worktree 待启动前分配，上游契约依赖保持不变 | 会话回复“可以”；基线清单；architect-assignment.md |
 | 2026-11-09 | READY／待 Human 启动 | Manager Agent | 已下发独立会话启动包、完整交付标准和 18 个 DESIGN-E0 风险场景；上游草案／评审结论已具备，C-01、C-02、C-04～C-06 未关闭，最终验收与实施继续阻塞 | [SESSION-LAUNCH-PACKAGE.md](../../review/EAAGP-004/SESSION-LAUNCH-PACKAGE.md) |
 | 2026-11-09 | REVIEW／CHANGES_REQUIRED | Manager Agent | 已回收 Architect D 设计包并独立复跑；原脚本 4/4、18/18 PASS 但断言充分性不足，Manager 评审 P1=11、P2=1；须全包返工，不启动独立 QA 或实施 | [Manager 设计评审](../../review/EAAGP-004/manager-design-acceptance.md)、[结构化结果](../../review/EAAGP-004/manager-design-acceptance-results.json) |
+| 2026-11-09 | REVIEW／Manager-PASS（待独立 QA） | Manager Agent | Architect D 已完成全包返工；Manager 复跑检查 PASS P1=0、P2=0（返工真实性已核验）；已重登记基线 HEAD 并建立独立 QA 分工卡。独立 QA、Human 验收、W00 跨域（C-01/C-02/C-04/C-05/C-06）、H-SEC-02 四项参数与生产实施授权仍未关闭 | [Manager 设计评审](../../review/EAAGP-004/manager-design-acceptance.md)、[QA 分工卡](../../review/EAAGP-004/qa-assignment.md) |
