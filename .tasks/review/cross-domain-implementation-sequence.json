@@ -3,10 +3,10 @@
   "taskScope": "EAAGP-001/002/003 shared-file critical chain",
   "status": "DESIGN_ALIGNED_NOT_IMPLEMENTATION_AUTHORIZATION",
   "integrationOwner": "Manager Agent",
-  "globalBlockers": ["C-01", "C-02", "C-04", "C-05", "C-06"],
+  "globalBlockers": [],
   "rules": [
     "本顺序只关闭 C-07 的共享文件排序设计，不授权生产代码、Migration 或配置修改。",
-    "C-01、C-02、C-04～C-06 未关闭前，W00 不得退出，后续生产实施 Task Order 不得批准。",
+    "任一跨域 blocker 未关闭前，W00 不得退出，后续生产实施 Task Order 不得批准。",
     "同一 wave 内同一文件只能有一个写入主责；跨 wave 修改必须保持兼容并重新验证。",
     "独立 additive SQL 可并行，migrations.mjs 只能在各领域 Migration 审查后由 Manager 指定人员最后登记。",
     "本文件是共享文件关键链，不替代各领域完整 Full-stack 切片、测试、Demo 和回滚要求。"

@@ -212,3 +212,21 @@ Human 已补填 H-SEC-02 四项参数（见 [human-decision-checklist](./EAAGP-0
 4. 已部署实例撤权：撤权停止新访问／下载／安装；已部署实例仅禁止新运行，不自动暂停／降级，人工评估是否下线。
 
 至此 C-04 的 Human 阻塞解除；C-04 剩余工作为 Architect A 的 AST ShareGrant 侧适配（canonical 化、撤权行为）与 MKT 契约复核，仍须联合复审后关闭。
+
+## 10. Architect A 五项跨域返工复审（2026-11-10）
+
+Architect A 已完成 R1–R5 五项返工。Manager 复跑四类门禁：
+
+| 门禁 | 结果 |
+|---|---|
+| `run_validation.py --domain EAAGP-001` | Schema 4/4、场景 14/14 PASS（AST-12 Action 注册表、AST-13 Principal／Decision、AST-14 闭包快照与自报不信任等真断言） |
+| `cross-domain-joint-review-check.py` | **C-01～C-07 全部 PASS；overall=DESIGN_ALIGNED，open=0，designAligned=7** |
+| `EAAGP-003/manager-design-acceptance-check.py` | P1=0、P2=0 |
+| `check-design-document-links.py` | 596 链接、0 失效 |
+
+Manager 同时完成两项跨域收口：
+
+1. 将 SEC 幂等草案固化为共享权威 `.tasks/review/validation/cross-domain-idempotency-vectors.json`（8 个向量，同键重放、异载荷 409、跨租户／主体／路由隔离、模板归一化、历史键隔离；A/B/C 采用后由 Manager 冻结），关闭 C-05。
+2. 将 `cross-domain-implementation-sequence.json` 的 `globalBlockers` 与实际失败门禁对齐（当前为空），修正 C-07 排序一致性。
+
+W00 设计门禁的跨域契约已全部对齐（DESIGN_ALIGNED），但**不等于实施授权**：独立 QA、Human 目标设计验收、企业 E1–E3、实施 Task Order 批准与生产实施仍为 NOT RUN，须另行完成。
