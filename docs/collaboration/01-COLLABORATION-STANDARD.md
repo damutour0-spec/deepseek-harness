@@ -3,7 +3,7 @@
 - 版本：EAAGP-HAS 2.0（仓库落地版）
 - 状态：项目协作基线
 - 适用范围：EAAGP 项目及其关联开发、审查、测试和集成任务
-- 核心模式：Human 决策，Manager 统筹，Full-stack Developer 端到端交付，QA 独立验收
+- 核心模式：Human 决策，Manager 统筹，Product Designer 产品与 UI/UX 设计，Full-stack Developer 端到端交付，QA 独立验收
 
 ## 1. 目标与原则
 
@@ -43,20 +43,27 @@
 
 ```text
 Human 需求输入
-→ Manager 核对现状并澄清
+→ Manager 核对现状并澄清（设计阶段一：业务需求理解）
+→ Product Designer 产品方案与 UI/UX 设计（设计阶段二）
+→ Human 评审页面结构、高保真界面与交互原型
+→ Architect 技术架构设计（设计阶段三）
+→ Product Designer + Architect 产品与技术联合校验（设计阶段四）
+→ Human 确认关键方案 → 设计基线冻结（设计阶段五）
 → 更新 docs/requirements/ 中的需求条目
 → 拆成可独立演示的 Task Order
 → Human 审批范围、Demo 和验收标准
 → Manager 准备标准会话启动包和独立分支/Worktree 方案
 → Human 决定启动顺序、并行度并启动执行 Agent 会话
 → Manager 登记 Assignment，执行 Agent 核对环境并独立交付
-→ 开发、自测、联调、文档和 Demo
+→ 开发、自测、联调、文档和 Demo（设计阶段六）
 → Task Completion Report
 → Human 启动独立 QA 会话，QA 独立验收
 → Manager 集成与完整回归
 → Human 最终业务验收
 → 归档任务、证据和未覆盖项
 ```
+
+设计阶段一至六、D1／D2／D3 设计分级、Human 评审点、Decision Log、设计变更和 Definition of Design Done 见 [架构与方案设计协作规范](./06-DESIGN-COLLABORATION.md)。D1 简单任务可按实际复杂度简化；D2／D3 以及涉及核心数据模型、公共接口、权限体系或跨模块依赖时，必须完成分阶段设计与 Human 确认后才能进入 Task Order 与开发。
 
 Manager MUST 提供完整、可复制的会话启动包，但不直接启动执行 Agent；Human 决定何时启动哪些会话及实际并行度。执行 Agent 只提交交付和状态建议，不得自行把任务改为 `REVIEW`、`INTEGRATION` 或 `ACCEPTED`，状态由 Manager 依据证据登记。
 

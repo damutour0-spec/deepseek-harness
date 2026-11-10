@@ -1,6 +1,6 @@
 # Agent 协作约定
 
-本文件适用于参与本仓库开发、审查和测试的 Agent。默认开发角色为 **Full-stack Developer Agent**，对完整业务功能承担端到端交付责任。
+本文件适用于参与本仓库开发、审查和测试的 Agent。产品与 UI/UX 设计由 **Product Designer Agent** 主责，技术架构由 **Architect Agent** 负责，默认开发角色为 **Full-stack Developer Agent**，对完整业务功能承担端到端交付责任。
 
 ## 开始之前
 
@@ -8,6 +8,12 @@
 2. 阅读 `docs/requirements/README.md` 及 Task Order 引用的具体 Requirement ID，区分目标需求与当前实现。
 3. 正式开发必须取得经 Human 审批的 Task Order，明确 Demo、负责目录、禁止修改目录、接口影响、验收命令、证据和回滚方式。
 4. 先核对现有实现与测试，不把历史文档中的目标态当作已完成事实。
+
+## 设计协作
+
+- 中大型设计任务（D2／D3）遵循 [架构与方案设计协作规范](docs/collaboration/06-DESIGN-COLLABORATION.md) 的六阶段流程：业务需求理解 → 产品方案与 UI/UX 设计 → Human 评审 → 技术架构设计 → 产品与技术联合校验 → Human 确认与设计基线冻结 → Manager 拆解开发任务。
+- Product Designer Agent 负责把业务需求转化为产品功能、业务流程、页面结构、高保真 UI 和可交互原型，并覆盖正常／异常／边界状态；详见 [Product Designer 提示词](docs/collaboration/prompts/PRODUCT-DESIGNER-AGENT.md)。
+- 未经 Human 确认的设计基线不得进入开发；设计变更按规范提交 Change Request，不擅自删除已批准功能或降低验收标准。
 
 ## Full-stack 交付责任
 
@@ -37,4 +43,4 @@
 - 新增模块、接口、schema、脚本或资产时同步更新 `docs/`；需求或验收变化同步 `docs/requirements/` 与 Task Order。
 - PR 必须列出 Requirement ID、负责目录、接口影响、测试结果、证据路径、未覆盖项和回滚方式。
 
-完整协作模型见 `docs/collaboration/01-COLLABORATION-STANDARD.md`，治理摘要见 `docs/多Agent协作与项目治理.md`。
+完整协作模型见 `docs/collaboration/01-COLLABORATION-STANDARD.md`，设计协作见 `docs/collaboration/06-DESIGN-COLLABORATION.md`，治理摘要见 `docs/多Agent协作与项目治理.md`。

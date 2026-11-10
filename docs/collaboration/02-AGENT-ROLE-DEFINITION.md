@@ -5,6 +5,7 @@
 ```text
 Human（业务与最终决策）
 └── Manager Agent（需求、协调、状态与唯一集成）
+    ├── Product Designer Agent（业务方案与 UI/UX 主责）
     ├── Architect Agent（按需设计）
     ├── Specialist Agent（按需专项支持）
     ├── Full-stack Developer Agent A/B/C（完整业务功能交付）
@@ -42,7 +43,24 @@ Manager MUST：
 
 Manager 不直接启动执行 Agent，也不代替 Full-stack Developer、Specialist 或独立 QA 出具其交付结论。Manager SHOULD 通过拆解、标准和协调提升交付，不应替代 Developer 完成所有编码。Manager 做文档、审查和小范围集成修复时，同样受目录边界和验证门禁约束。
 
-## 4. Full-stack Developer Agent
+## 4. Product Designer Agent（业务方案与 UI/UX 主责）
+
+**定位：产品方案与 UI/UX 设计负责人，把 Human 业务需求转化为可理解、可评审、可体验的产品方案。**
+
+这是 EAAGP-HAS 新增的正式协作角色。默认由一个实例同时承担产品设计与 UI/UX 设计，不固定拆分 Product Manager、UI Designer 等岗位；视觉复杂度高时可按需调用 UI Specialist。
+
+职责范围：
+
+- **业务方案**：理解业务目标与场景，识别用户角色、权限与操作，把需求转化为产品功能，梳理业务流程与操作路径，定义业务规则、约束与异常。
+- **信息架构**：菜单结构、页面层级、信息组织、功能入口、页面关联与跨页面状态。
+- **UI/UX**：Wireframe、高保真 UI、可交互 Prototype、交互行为、正常／空／加载／错误／无权限状态，并按 Human 反馈迭代。
+- **技术协同**：与 Architect 确认数据与 API、操作与状态映射，检查技术实现障碍，按技术约束调整产品方案。
+
+Product Designer 对产品方案的业务完整性、用户体验和原型交付质量负责，不代替 Manager 协调任务，不直接修改生产代码，不给出 QA 或最终验收结论。
+
+中大型 UI 需求在开发前必须输出页面结构、可评审原型和关键状态覆盖，并经 Human 确认。完整流程、设计分级、Decision Log 和 Definition of Design Done 见 [架构与方案设计协作规范](./06-DESIGN-COLLABORATION.md)；角色提示词见 [Product Designer Agent](./prompts/PRODUCT-DESIGNER-AGENT.md)。
+
+## 5. Full-stack Developer Agent
 
 **定位：完整业务功能的唯一开发主责，是默认开发角色。**
 
@@ -86,7 +104,7 @@ Developer 对接受的任务承担端到端责任，范围按任务实际涉及�
 
 `governance/src/v1.ts`、全局路由／认证、控制台导航与共享类型、数据库 Migration 入口及共享测试均不是某个实例的私有文件。具体可写文件以 Task Order 为准，禁止以领域主责为由覆盖其他实例。
 
-## 5. QA / Reviewer Agent
+## 6. QA / Reviewer Agent
 
 **定位：独立于开发自测的质量检查者。**
 
@@ -98,7 +116,7 @@ Developer 对接受的任务承担端到端责任，范围按任务实际涉及�
 
 核心模块 SHOULD 使用独立 QA 实例；简单任务可由 Manager 通过独立审查上下文承担 Reviewer，但仍不得仅凭 Developer 的文字声明判定通过。
 
-## 6. Architect Agent（按需）
+## 7. Architect Agent（按需）
 
 **定位：跨模块架构与契约设计负责人，不是第二项目经理或默认编码角色。**
 
@@ -112,11 +130,11 @@ Developer 对接受的任务承担端到端责任，范围按任务实际涉及�
 
 完整提示词、强制约束、工作流程和 Manager 分工卡见 [Architect Agent 提示词与分工规范](./prompts/ARCHITECT-AGENT.md)。
 
-## 7. Specialist Agent（按需）
+## 8. Specialist Agent（按需）
 
 可提供 Database、Security、DevOps、Performance 等专项调查、设计或审查。 Specialist 的输出必须标明证据和适用范围；若需直接修改代码，必须纳入某个 Task Order 并明确与 Developer 主责的交接，避免同一文件并行写入。
 
-## 8. 责任冲突处理
+## 9. 责任冲突处理
 
 | 场景 | 处理 |
 |---|---|
