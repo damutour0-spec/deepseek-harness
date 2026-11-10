@@ -107,3 +107,4 @@ git diff --check
 | 2026-11-06 | IN_PROGRESS | Manager Agent | 同步基线并启动只读差分调查与设计；不得修改生产代码 | 独立 Worktree；architect-assignment.md |
 | 2026-11-06 | REVIEW | Manager Agent | Architect C 八份设计交付物已回收，越界文件已清理；待 Security／Developer／QA／Human 评审 | task-completion-report.md；[Manager 集成审查](../manager-integration-review.md) |
 | 2026-11-06 | REVIEW / CHANGES_REQUIRED | Manager Agent | 设计验收发现 P1 × 4、P2 × 4；DESIGN-E0 15/15 PASS 不能抵消跨对象契约矛盾；退回 Architect C 同轮修订，非 QA／Human ACCEPTED | [Manager 验收报告](./manager-design-acceptance.md)；[结构化结果](./manager-design-acceptance-results.json) |
+| 2026-11-10 | REVIEW（跨域门禁已关闭，待 Human 设计验收） | Manager Agent | 跨域 C-01～C-07 全部 PASS（DESIGN_ALIGNED，open=0）；SEC Manager 复跑 P1=0、P2=0；独立 QA、Human 目标设计验收、实施 Task Order 与生产实施仍未执行 | [跨域评审 §10](../cross-domain-joint-review.md)；[Manager 验收结果](./manager-design-acceptance-results.json) |

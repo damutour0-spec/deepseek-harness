@@ -23,14 +23,14 @@
 
 | Task ID | 领域 | 状态 | Task Order | Architect 分工 |
 |---|---|---|---|---|
-| EAAGP-001 | 数字资产中心详细设计差分 | REVIEW | [任务单](./review/EAAGP-001/task-order.md) | [Architect Agent A](./review/EAAGP-001/architect-assignment.md) |
-| EAAGP-002 | 岗位和发布中心详细设计差分 | REVIEW | [任务单](./review/EAAGP-002/task-order.md) | [Architect Agent B](./review/EAAGP-002/architect-assignment.md) |
-| EAAGP-003 | 权限与审计详细设计差分 | REVIEW | [任务单](./review/EAAGP-003/task-order.md) | [Architect Agent C](./review/EAAGP-003/architect-assignment.md) |
-| EAAGP-004 | Enterprise Agent Marketplace 详细设计与差分实施路线 | READY | [任务单](./approved/EAAGP-004/task-order.md) | [Architect Agent D](./approved/EAAGP-004/architect-assignment.md) |
+| EAAGP-001 | 数字资产中心详细设计差分 | REVIEW（跨域门禁已关闭） | [任务单](./review/EAAGP-001/task-order.md) | [Architect Agent A](./review/EAAGP-001/architect-assignment.md) |
+| EAAGP-002 | 岗位和发布中心详细设计差分 | REVIEW（跨域门禁已关闭） | [任务单](./review/EAAGP-002/task-order.md) | [Architect Agent B](./review/EAAGP-002/architect-assignment.md) |
+| EAAGP-003 | 权限与审计详细设计差分 | REVIEW（跨域门禁已关闭） | [任务单](./review/EAAGP-003/task-order.md) | [Architect Agent C](./review/EAAGP-003/architect-assignment.md) |
+| EAAGP-004 | Enterprise Agent Marketplace 详细设计与差分实施路线 | REVIEW（Manager-PASS，待独立 QA） | [任务单](./approved/EAAGP-004/task-order.md) | [Architect Agent D](./approved/EAAGP-004/architect-assignment.md) |
 
-以上任务已于 2026-11-06 获得 Human 审批。EAAGP-001～003 的 Architect 设计包已提交评审，Full-stack 可实施性评审、独立 QA 和 Human 目标设计验收尚未完成；EAAGP-004 保持 READY，尚未启动。设计验收完成后，编码仍须另建实施 Task Order。
+以上任务已于 2026-11-06 获得 Human 审批。截至 2026-11-10，跨域门禁 C-01～C-07 已全部 PASS（DESIGN_ALIGNED），EAAGP-001～003 保持 REVIEW（待 Human 目标设计验收）；EAAGP-004 Manager 设计评审 PASS（待独立 QA）。独立 QA、Human 目标设计验收、实施 Task Order 批准与生产实施仍未执行。
 
-实施任务：数字资产中心六个 Studio 端到端实施已另建 [EAAGP-101 实施 Task Order](./approved/EAAGP-101-STUDIO-IMPL/task-order.md)（APPROVED／IN_PROGRESS），为 EAAGP-001 设计任务的实施阶段，追溯纳入 Developer A/B/C 已完成报告与 D 进行中 ESLint 任务；尚未集成、独立 QA 与 Human 验收。
+实施任务：数字资产中心六个 Studio 端到端实施已另建 [EAAGP-101 实施 Task Order](./approved/EAAGP-101-STUDIO-IMPL/task-order.md)（IMPLEMENTED，待独立 QA／Human 验收），为 EAAGP-001 设计任务的实施阶段；Developer A/B/C/D 已完成并集成（T4-1），独立 QA 与 Human 验收仍未执行。
 
 ## 使用规则
 
