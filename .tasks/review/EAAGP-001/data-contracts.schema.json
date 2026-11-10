@@ -52,7 +52,7 @@
         "granteeTenantId": {"type": "string", "pattern": "^tenant_"},
         "actions": {
           "type": "array", "minItems": 1, "uniqueItems": true,
-          "items": {"enum": ["asset.version.read","asset.version.readContent","asset.version.consume","asset.version.export"]}
+          "items": {"enum": ["ast.version.read","ast.content.read"]}
         },
         "expiresAt": {"type": "string", "format": "date-time"},
         "revokedAt": {"type": ["string","null"], "format": "date-time"},
@@ -118,20 +118,67 @@
     "dependencyClosure": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ownerVersionId","closureDigest","nodes","edges","algorithmVersion","partial","truncated"],
+      "required": ["ownerVersionId","closureSnapshotId","closureSchemaVersion","resolvedAt","dependencyDigest","closureDigest","knowledgeSnapshots","compatibilityResults","aclDecisions","nodes","edges","algorithmVersion","partial","truncated"],
       "properties": {
         "ownerVersionId": {"type": "string", "pattern": "^av_"},
+        "closureSnapshotId": {"type": "string", "pattern": "^dcs_"},
+        "closureSchemaVersion": {"type": "string", "const": "closure-v1"},
+        "resolvedAt": {"type": "string", "format": "date-time"},
+        "dependencyDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "closureDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "knowledgeSnapshots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["snapshotId","contentDigest","aclDigest"],
+            "additionalProperties": false,
+            "properties": {
+              "snapshotId": {"type": "string"},
+              "contentDigest": {"type": "string"},
+              "aclDigest": {"type": "string"}
+            }
+          }
+        },
+        "compatibilityResults": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["subjectVersionId","validationId","result","validatorVersion"],
+            "additionalProperties": false,
+            "properties": {
+              "subjectVersionId": {"type": "string"},
+              "validationId": {"type": "string"},
+              "result": {"enum": ["compatible","incompatible","unknown"]},
+              "validatorVersion": {"type": "string"}
+            }
+          }
+        },
+        "aclDecisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["versionId","action","effect","reasonCode","decisionId"],
+            "additionalProperties": false,
+            "properties": {
+              "versionId": {"type": "string"},
+              "action": {"type": "string", "pattern": "^ast\\.[a-z0-9]+\\.[a-z0-9]+$"},
+              "effect": {"enum": ["PERMIT","DENY"]},
+              "reasonCode": {"type": "string"},
+              "decisionId": {"type": "string"}
+            }
+          }
+        },
         "nodes": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["versionId","contentDigest","canonicalKind","lifecycleStatus"],
+            "required": ["versionId","contentDigest","canonicalKind","lifecycleStatus","ownerTenantId"],
             "properties": {
               "versionId": {"type": "string"},
               "contentDigest": {"type": "string"},
               "canonicalKind": {"type": "string"},
-              "lifecycleStatus": {"type": "string"}
+              "lifecycleStatus": {"type": "string"},
+              "ownerTenantId": {"type": "string"}
             }
           }
         },
@@ -155,20 +202,23 @@
     "assetAuditEvent": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","actorId","action","objectType","objectId","decision","decisionId","requestId","createdAt"],
+      "required": ["id","principalKind","principalSubjectId","selectedTenantId","action","objectType","objectId","effect","decisionId","requestId","createdAt"],
       "properties": {
         "id": {"type": "string", "pattern": "^audit_"},
-        "actorId": {"type": "string"},
-        "actorTenantId": {"type": "string"},
-        "effectiveTenantId": {"type": "string"},
-        "action": {"type": "string", "pattern": "^asset\\.[a-z]+\\.[a-z]+$"},
+        "principalKind": {"enum": ["human","node","service","runtime"]},
+        "principalSubjectId": {"type": "string"},
+        "principalTenantIdsDigest": {"type": ["string","null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+        "selectedTenantId": {"type": "string", "pattern": "^tenant_"},
+        "action": {"type": "string", "pattern": "^ast\\.[a-z0-9]+\\.[a-z0-9]+$"},
         "objectType": {"type": "string"},
         "objectId": {"type": "string"},
         "versionId": {"type": ["string","null"]},
         "contentDigest": {"type": ["string","null"]},
-        "decision": {"enum": ["allow","deny"]},
+        "effect": {"enum": ["PERMIT","DENY"]},
+        "reasonCode": {"type": "string"},
         "decisionId": {"type": "string"},
         "policyVersion": {"type": "string"},
+        "policyDigest": {"type": ["string","null"], "pattern": "^sha256:[0-9a-f]{64}$"},
         "requestId": {"type": "string"},
         "revision": {"type": "integer"},
         "metadataDigest": {"type": ["string","null"]},

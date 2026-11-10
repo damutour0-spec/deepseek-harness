@@ -42,7 +42,7 @@
 阶段 1：创建 Draft
   用户（Publisher）→ Console 资产工作区 → POST /assets
   → 服务端创建 AssetDefinition + AssetDraft（revision=1）
-  → 审计事件：asset.definition.create + asset.draft.create
+  → 审计事件：ast.definition.create + ast.draft.create
   → 页面：资产详情页 Overview 页签，显示 Draft 状态和 revision
 
 阶段 2：编辑 Draft 与 revision 冲突
@@ -55,7 +55,7 @@
 阶段 3：冻结 AssetVersion
   用户 A 提交 POST /assets/{id}/freeze draftRevision=3 Idempotency-Key=K1
   → 事务内：
-    a. PEP 校验 asset.version.freeze 权限 → Decision(effect=allow, decisionId=dec_001)
+    a. PEP 校验 ast.version.freeze 权限 → Decision(effect=PERMIT, decisionId=dec_001)
     b. 比较 draftRevision=3 → 匹配
     c. 规范化内容 → canonicalContent
     d. 计算 contentDigest = SHA-256(canonicalContent)
@@ -63,7 +63,7 @@
     f. 专业校验（Skill validator v1）→ 通过
     g. 创建 AssetVersion（version=1, lifecycleStatus=ACTIVE）
     h. 创建 AssetVersionContent（frozen，触发器保护）
-    i. 写审计事件：asset.version.freeze
+    i. 写审计事件：ast.version.freeze
   → 返回 {versionId: "av_001", contentDigest: "sha256:...", lifecycleStatus: "ACTIVE"}
   → 页面：版本页签新增 v1，显示 digest 和冻结时间
 
@@ -104,7 +104,7 @@
     e. 无 deprecated → 通过
   → 返回 {allowed: true, closureSnapshot: {dependencyDigest: "sha256:...", ...}}
   → RolePackage 冻结 packageDigest，绑定精确版本和闭包 digest
-  → 审计：asset.consume.batch（含 decisionId 列表）
+  → 审计：逐版本写入 ast.version.consume 决策（含 decisionId 列表）
 
 阶段 7：版本 deprecated
   发现 av_001 有安全问题，创建 av_003 替代
@@ -113,7 +113,7 @@
   → 事务内：
     a. 校验 av_003 属于同一 asset 且已冻结
     b. 更新 av_001.lifecycleStatus = "DEPRECATED"
-    c. 写审计：asset.version.deprecate
+    c. 写审计：ast.version.deprecate
   → 新的 consume 检查拒绝 av_001：ASSET_VERSION_DEPRECATED
   → 已存在的 RolePackage rp_001 引用保持不变（历史可复现）
   → 页面：版本页签 av_001 显示 Deprecated 标记和替代版本链接
@@ -145,16 +145,16 @@ AssetDefinition ──1:N──> AssetDraft ──freeze──> AssetVersion ─
 
 | 阶段 | Action（统一命名） | PEP 调用位置 | 拒绝行为 |
 |---|---|---|---|
-| 创建 Draft | `asset.definition.create` + `asset.draft.create` | API Interface → Command Service | 403，不创建任何对象 |
-| 编辑 Draft | `asset.draft.update` | API Interface → Command Service | 403，revision 不变 |
-| 冻结 | `asset.version.freeze` | freeze 事务第一步 | 403，事务回滚 |
-| 依赖写入 | `asset.dependency.update` | PUT dependencies 入口 | 403，边不写入 |
-| 依赖图读取 | `asset.dependency.readGraph` | GET dependency-graph 入口 | 403 或 404（防泄露） |
-| Variant 创建 | `asset.variant.create` | POST variants 入口 | 403，Variant 不创建 |
-| 物化 | `asset.variant.materialize` | POST materializations 入口 | 403，无新版本 |
-| 消费检查 | `asset.version.consume` | batch-consume-check 逐版本 | 403，组包失败 |
-| Deprecated | `asset.version.deprecate` | POST deprecate 入口 | 403，状态不变 |
-| 引用查询 | `asset.version.readReferences` | GET references 入口 | 403 或安全子集 |
+| 创建 Draft | `ast.definition.create` + `ast.draft.create` | API Interface → Command Service | 403，不创建任何对象 |
+| 编辑 Draft | `ast.draft.update` | API Interface → Command Service | 403，revision 不变 |
+| 冻结 | `ast.version.freeze` | freeze 事务第一步 | 403，事务回滚 |
+| 依赖写入 | `ast.dependency.update` | PUT dependencies 入口 | 403，边不写入 |
+| 依赖图读取 | `ast.dependency.readgraph` | GET dependency-graph 入口 | 403 或 404（防泄露） |
+| Variant 创建 | `ast.variant.create` | POST variants 入口 | 403，Variant 不创建 |
+| 物化 | `ast.variant.materialize` | POST materializations 入口 | 403，无新版本 |
+| 消费检查 | `ast.version.consume` | batch-consume-check 逐版本 | 403，组包失败 |
+| Deprecated | `ast.version.deprecate` | POST deprecate 入口 | 403，状态不变 |
+| 引用查询 | `ast.version.readreferences` | GET references 入口 | 403 或安全子集 |
 
 ## 2. 方案比较与推荐
 
@@ -178,7 +178,7 @@ Console 资产工作区
              │ 版本化 API、统一错误、requestId、游标
              ▼
 Governance v1 Asset Interface
-  ├─ Identity context（只信服务端 actor／tenant membership）
+  ├─ Identity context（只信服务端认证上下文构建的 Principal：kind／subjectId／tenantIds／selectedTenantId）
   ├─ Asset PEP adapter ───────────────► EAAGP-003 PDP
   ├─ Command service                  ▲ decisionId／policyVersion
   │   ├─ Draft／Freeze／Lifecycle
@@ -220,8 +220,8 @@ PostgreSQL
 | AssetVersion | id、assetId、version、tenantId、contentDigest、lifecycleStatus、deprecatedAt／By／Reason、replacedByVersionId、createdAt／By | 版本身份和可变生命周期投影；`(assetId, version)` 唯一；内容不可在此随意改 |
 | AssetVersionContent | versionId、canonicalContent、contentDigest、contentMediaType、frozenAt、freezeInputDigest | 冻结后 UPDATE／DELETE 均被数据库触发器拒绝；digest 与 canonicalContent 对应 |
 | AssetEvaluation | id、versionId、evaluationType、status、validatorVersion、evidenceDigest、createdAt、supersedesId | 追加式评估投影；内容／风险变化可使旧评估失效，不回写 frozen content |
-| IdempotencyRecord | actorId、tenantId、method、route、key、requestHash、responseStatus、responseBodyRef、resourceId、createdAt | 多维唯一；同键同载荷返回首结果，不同载荷 409；敏感响应需受同等权限保护 |
-| AssetAuditEvent | id、tenantId、actorId、action、objectType／Id、requestId、decisionId、policyVersion、revision、digest、metadata、createdAt | 追加式；允许／拒绝均记录；metadata 不含秘密和敏感原文 |
+| IdempotencyRecord | tenantId、actorKind、actorId、method、routeTemplate、idempotencyKey、requestHash、responseStatus、responseBodyRef、resourceId、createdAt | 六段唯一键 `(tenantId, actorKind, actorId, method, routeTemplate, idempotencyKey)`；requestHash 独立计算不参与唯一键；同键同载荷返回首结果，不同载荷 409；routeTemplate 取自服务端路由表（不含真实 ID）；旧四段键记录隔离不回写 |
+| AssetAuditEvent | id、principal（kind／subjectId／tenantIds／selectedTenantId）、action、objectType／Id、requestId、decisionId、effect（PERMIT／DENY）、reasonCode、policyVersion、revision、digest、metadata、createdAt | 追加式；PERMIT／DENY 均记录；身份一律取服务端 Principal，不接受请求体自报；metadata 不含秘密和敏感原文 |
 
 **不变量 I-01**：消费者引用的 `versionId` 必须唯一对应一个 `contentDigest`，且 frozen content 不可变。
 
@@ -233,7 +233,7 @@ PostgreSQL
 
 | 对象 | 关键字段 | 核心约束／用途 |
 | --- | --- | --- |
-| AssetShareGrant | id、versionId、ownerTenantId、granteeTenantId／SubjectId、actions、expiresAt、revokedAt／By、createdBy、revision | 显式版本级授权；actions 仅允许批准的 read／consume／export；不可再共享；撤权下一请求生效 |
+| AssetShareGrant | id、versionId、ownerTenantId、granteeTenantId／SubjectId、actions、expiresAt、revokedAt／By、createdBy、revision | 显式版本级授权；actions 仅允许 Human 批准的 read 类（ast.version.read／ast.content.read），禁止 consume／export／write（H-SEC-02／2026-11-09）；最长 90 天；不可再共享；撤权下一请求生效 |
 | AssetDependency | id、sourceVersionId、targetVersionId、relationType、sourcePath、required、createdBy、createdAt | source／target 外键；target 精确版本；relationType∈hard／weak／derived；环策略按类型执行 |
 | DependencyClosure | ownerVersionId、closureDigest、nodes、edges、algorithmVersion、createdAt | 可复验闭包证据；只保存调用者有权看到或经批准的摘要投影 |
 | ImpactAnalysis | analysisId、rootVersionId、requester、snapshotAt、dependencySnapshotDigest、status、partial、truncated、algorithmVersion、createdAt | 只读分析主记录；状态含 queued／running／succeeded／failed |
@@ -292,75 +292,75 @@ PostgreSQL
 
 ### 4.7 AST Action 注册清单与旧名称映射
 
-统一采用 `<domain>.<noun>.<verb>` 格式，SEC 维护权威注册表。以下为资产域完整动作清单及旧名称兼容映射（C-01 对齐）。
+统一采用 `<domain>.<noun>.<verb>` 格式，动作事实源为 SEC 唯一机读注册表 `../EAAGP-003/action-registry.json`（registryId=`eaagp-action-registry-2026-11-06`，aliasVersion=`aliases-v1`）。本域不独立维护第二份注册表，下表全部为注册表中的 canonical `ast.*` Action，旧 `asset.*` 名称只作为注册表 `aliases` 中的边界别名映射存在，不进入 ShareGrant、Schema、示例和时序的权威语义。动词大小写混合的旧名（readContent／readGraph／readReferences／readDiff／bindTerm／createTerm／deprecateTerm／reviewMapping／acceptProposal）已按注册表归一为小写 canonical（如 `ast.content.read`、`ast.dependency.readgraph`、`ast.ontology.createterm`）。
 
-| 新 Action | 旧名称／别名 | 资源类型 | 语义 | PEP 调用点 |
+| 新 Action（canonical） | 旧名称／别名（仅边界兼容） | 资源类型 | 语义 | PEP 调用点 |
 |---|---|---|---|---|
-| `asset.definition.create` | `POST /assets`（隐式） | AssetDefinition | 创建资产定义 | API Interface |
-| `asset.definition.read` | `asset.read`（旧） | AssetDefinition | 读取定义元数据 | Query Service |
-| `asset.definition.update` | `PATCH /assets/{id}`（隐式） | AssetDefinition | 修改定义元数据 | Command Service |
-| `asset.draft.create` | — | AssetDraft | 创建草稿 | Command Service |
-| `asset.draft.update` | `asset.write`（旧） | AssetDraft | 编辑草稿内容 | Command Service |
-| `asset.draft.delete` | — | AssetDraft | 删除未冻结草稿 | Command Service |
-| `asset.version.freeze` | `POST /assets/{id}/freeze`（隐式） | AssetVersion | 冻结生成版本 | Command Service 事务首步 |
-| `asset.version.read` | `asset.read`（旧，含 content） | AssetVersion | 读取版本元数据 | Query Service |
-| `asset.version.readContent` | `asset.readContent`（旧） | AssetVersionContent | 读取冻结原文 | Query Service（独立授权） |
-| `asset.version.deprecate` | `POST .../deprecate`（隐式） | AssetVersion | 废弃版本 | Command Service |
-| `asset.version.readReferences` | `GET .../references`（隐式） | AssetVersion | 查询引用 | Query Service |
-| `asset.version.consume` | `asset.consume`（旧） | AssetVersion | 组包消费 | 消费前置检查 |
-| `asset.version.export` | `asset.export`（旧） | AssetVersion | 导出原文 | Query Service（独立授权） |
-| `asset.dependency.update` | `PUT .../dependencies`（隐式） | AssetDependency | 维护依赖边 | Command Service |
-| `asset.dependency.readGraph` | `GET .../dependency-graph`（隐式） | AssetDependency | 读取授权图 | Query Service |
-| `asset.share.create` | `POST .../shares`（隐式） | ShareGrant | 创建共享授权 | Command Service |
-| `asset.share.revoke` | `DELETE /asset-shares/{id}`（隐式） | ShareGrant | 撤销共享 | Command Service |
-| `asset.share.read` | — | ShareGrant | 查询共享列表 | Query Service |
-| `asset.variant.create` | `POST .../variants`（隐式） | AssetVariant | 创建变体 | Command Service |
-| `asset.variant.update` | — | AssetVariant | 编辑变体 overlay | Command Service |
-| `asset.variant.rebase` | `POST .../rebases`（隐式） | AssetVariant | 显式 rebase | Command Service |
-| `asset.variant.materialize` | `POST .../materializations`（隐式） | Materialization | 确定性物化 | Command Service |
-| `asset.variant.readDiff` | `GET /variants/{id}/diff`（隐式） | AssetVariant | 读取差异 | Query Service |
-| `asset.candidate.create` | `POST /asset-candidates`（隐式） | AssetCandidate | 收集候选 | Command Service |
-| `asset.candidate.transform` | `POST .../transformations`（隐式） | CandidateTransformation | 脱敏/通用化 | Command Service |
-| `asset.candidate.review` | `POST .../reviews`（隐式） | CandidateReview | 评审候选 | Command Service |
-| `asset.candidate.handoff` | `POST .../handoff`（隐式） | CandidateHandoff | 交接草稿 | Command Service |
-| `asset.schema.validate` | `POST .../validations`（隐式） | SchemaValidation | 兼容验证 | Command Service |
-| `asset.schema.bindTerm` | `PUT .../field-bindings`（隐式） | SchemaFieldBinding | 字段绑定术语 | Command Service |
-| `asset.ontology.createTerm` | `POST .../terms`（隐式） | OntologyTerm | 创建术语 | Command Service |
-| `asset.ontology.deprecateTerm` | `POST .../terms/{id}:deprecate`（隐式） | OntologyTerm | 废弃术语 | Command Service |
-| `asset.ontology.reviewMapping` | `POST .../mappings/{id}/reviews`（隐式） | OntologyMapping | 评审映射 | Command Service |
-| `asset.impact.analyze` | `POST .../impact-analyses`（隐式） | ImpactAnalysis | 创建影响分析 | Command Service |
-| `asset.impact.read` | `GET /impact-analyses/{id}`（隐式） | ImpactAnalysis | 读取分析结果 | Query Service |
-| `asset.audit.read` | `GET /assets/{id}/audit`（隐式） | AssetAuditEvent | 查询审计 | Query Service（独立授权） |
-| `asset.tool.evaluate` | `POST .../evaluations`（隐式） | AssetEvaluation | 创建评估 | Command Service |
-| `asset.connector.discover` | `POST .../discovery-runs`（隐式） | ConnectorDiscoveryRun | 启动发现 | Command Service |
-| `asset.connector.acceptProposal` | `POST .../accept`（隐式） | ConnectorChangeProposal | 采纳建议 | Command Service |
+| `ast.definition.create` | `POST /assets`（隐式） | AssetDefinition | 创建资产定义 | API Interface |
+| `ast.definition.read` | `asset.read`（旧） | AssetDefinition | 读取定义元数据 | Query Service |
+| `ast.definition.update` | `PATCH /assets/{id}`（隐式） | AssetDefinition | 修改定义元数据 | Command Service |
+| `ast.draft.create` | — | AssetDraft | 创建草稿 | Command Service |
+| `ast.draft.update` | `asset.write`（旧） | AssetDraft | 编辑草稿内容 | Command Service |
+| `ast.draft.delete` | — | AssetDraft | 删除未冻结草稿 | Command Service |
+| `ast.version.freeze` | `POST /assets/{id}/freeze`（隐式） | AssetVersion | 冻结生成版本 | Command Service 事务首步 |
+| `ast.version.read` | `asset.read`（旧，含 content） | AssetVersion | 读取版本元数据 | Query Service |
+| `ast.content.read` | `asset.readContent`（旧） | AssetVersionContent | 读取冻结原文 | Query Service（独立授权） |
+| `ast.version.deprecate` | `POST .../deprecate`（隐式） | AssetVersion | 废弃版本 | Command Service |
+| `ast.version.readreferences` | `GET .../references`（隐式） | AssetVersion | 查询引用 | Query Service |
+| `ast.version.consume` | `asset.consume`（旧） | AssetVersion | 组包消费 | 消费前置检查 |
+| `ast.version.export` | `asset.export`（旧） | AssetVersion | 导出原文 | Query Service（独立授权） |
+| `ast.dependency.update` | `PUT .../dependencies`（隐式） | AssetDependency | 维护依赖边 | Command Service |
+| `ast.dependency.readgraph` | `GET .../dependency-graph`（隐式） | AssetDependency | 读取授权图 | Query Service |
+| `ast.share.create` | `POST .../shares`（隐式） | ShareGrant | 创建共享授权 | Command Service |
+| `ast.share.revoke` | `DELETE /asset-shares/{id}`（隐式） | ShareGrant | 撤销共享 | Command Service |
+| `ast.share.read` | — | ShareGrant | 查询共享列表 | Query Service |
+| `ast.variant.create` | `POST .../variants`（隐式） | AssetVariant | 创建变体 | Command Service |
+| `ast.variant.update` | — | AssetVariant | 编辑变体 overlay | Command Service |
+| `ast.variant.rebase` | `POST .../rebases`（隐式） | AssetVariant | 显式 rebase | Command Service |
+| `ast.variant.materialize` | `POST .../materializations`（隐式） | Materialization | 确定性物化 | Command Service |
+| `ast.variant.readdiff` | `GET /variants/{id}/diff`（隐式） | AssetVariant | 读取差异 | Query Service |
+| `ast.candidate.create` | `POST /asset-candidates`（隐式） | AssetCandidate | 收集候选 | Command Service |
+| `ast.candidate.transform` | `POST .../transformations`（隐式） | CandidateTransformation | 脱敏/通用化 | Command Service |
+| `ast.candidate.review` | `POST .../reviews`（隐式） | CandidateReview | 评审候选 | Command Service |
+| `ast.candidate.handoff` | `POST .../handoff`（隐式） | CandidateHandoff | 交接草稿 | Command Service |
+| `ast.schema.validate` | `POST .../validations`（隐式） | SchemaValidation | 兼容验证 | Command Service |
+| `ast.schema.bindterm` | `PUT .../field-bindings`（隐式） | SchemaFieldBinding | 字段绑定术语 | Command Service |
+| `ast.ontology.createterm` | `POST .../terms`（隐式） | OntologyTerm | 创建术语 | Command Service |
+| `ast.ontology.deprecateterm` | `POST .../terms/{id}:deprecate`（隐式） | OntologyTerm | 废弃术语 | Command Service |
+| `ast.ontology.reviewmapping` | `POST .../mappings/{id}/reviews`（隐式） | OntologyMapping | 评审映射 | Command Service |
+| `ast.impact.analyze` | `POST .../impact-analyses`（隐式） | ImpactAnalysis | 创建影响分析 | Command Service |
+| `ast.impact.read` | `GET /impact-analyses/{id}`（隐式） | ImpactAnalysis | 读取分析结果 | Query Service |
+| `ast.audit.read` | `GET /assets/{id}/audit`（隐式） | AssetAuditEvent | 查询审计 | Query Service（独立授权） |
+| `ast.tool.evaluate` | `POST .../evaluations`（隐式） | AssetEvaluation | 创建评估 | Command Service |
+| `ast.connector.discover` | `POST .../discovery-runs`（隐式） | ConnectorDiscoveryRun | 启动发现 | Command Service |
+| `ast.connector.acceptproposal` | `POST .../accept`（隐式） | ConnectorChangeProposal | 采纳建议 | Command Service |
 
-**旧名称兼容规则**：
-- 旧代码中 `asset.read` 按上下文映射为 `asset.definition.read` 或 `asset.version.read`；新代码禁止使用旧名称。
-- 旧代码中 `asset.consume` 映射为 `asset.version.consume`；组包前置检查必须使用新名称。
-- 旧代码中 `asset.write` 映射为 `asset.draft.update`；编辑草稿必须使用新名称。
-- SEC 权威注册表最终确认后，旧名称在兼容期内仍可识别但审计记录新名称。
+**旧名称兼容规则**（边界别名，权威定义见 SEC 注册表 `aliases`）：
+- 旧代码中 `asset.read` 按上下文映射为 `ast.definition.read` 或 `ast.version.read`；新代码禁止使用旧名称。
+- 旧代码中 `asset.consume` 映射为 `ast.version.consume`；组包前置检查必须使用新名称。
+- 旧代码中 `asset.write` 映射为 `ast.draft.update`；编辑草稿必须使用新名称。
+- 兼容期内旧名称仅在入口别名解析层可识别，PEP 调用点与审计一律记录 canonical `ast.*` 名称；未在注册表登记的名称默认拒绝（fail-closed）。
 
 ### 4.8 组包重新授权与权威依赖闭包快照
 
-EAAGP-002 在 RolePackage 创建时必须调用资产域的组包前置检查接口，资产域返回权威闭包快照。不信任客户端自报闭包。
+EAAGP-002 在 RolePackage 创建时必须调用资产域的组包前置检查接口，资产域返回版本化的权威依赖闭包快照，字段与失效规则以 [role-closure-contract.json](role-closure-contract.json)（closureSchemaVersion=`closure-v1`）为准。不信任客户端自报闭包；调用者身份由服务端认证上下文构建的 Principal 决定，请求体不得携带权威身份。
 
 #### 组包前置检查接口
 
-**请求**：
+**请求**：`versionIds` 与消费用途由调用方提供，但**调用方身份不作为授权依据**——服务端从认证上下文构建 Principal（`kind／subjectId／tenantIds／selectedTenantId`），`selectedTenantId` 为当前操作租户，资源归属租户 `ownerTenantId` 由服务端按版本解析，二者不得混用。
 
 ```json
 {
-  "versionIds": ["av_001", "av_002"],
+  "versionIds": ["av_002"],
   "consumerContext": {
     "rolePackageId": "rp_001",
-    "creatorActorId": "user_001",
-    "creatorTenantId": "tenant_b",
     "purpose": "role_package_create"
   },
   "requestId": "req_..."
 }
 ```
+
+> 服务端派生的权威 Principal（不来自请求体）：`{ "kind": "service", "subjectId": "rbr-rolesvc", "tenantIds": ["tenant_b"], "selectedTenantId": "tenant_b" }`。请求体内任何自报的 actor／tenant 仅作为提示，PEP 决策与审计一律以服务端 Principal 为准。
 
 **服务端处理**：
 
@@ -368,12 +368,13 @@ EAAGP-002 在 RolePackage 创建时必须调用资产域的组包前置检查接
 2. 逐版本校验评估证据有效（evaluationEvidence.status = passed）
 3. 计算权威依赖闭包（不信任客户端传入）：
    - 从每个 versionId 出发，沿 hard 依赖边递归遍历
-   - 每一跳执行可见性过滤（asset.dependency.readGraph PEP）
-   - 跨租户节点检查 ShareGrant 有效性
+   - 每一跳执行可见性过滤（`ast.dependency.readgraph` PEP）
+   - 跨租户节点检查 ShareGrant 有效性（read 类授权）
+   - 逐节点解析 knowledgeSnapshots／compatibilityResults／aclDecisions
    - 达到深度/节点预算时标记 partial/truncated
-4. 逐版本执行 consume PEP（asset.version.consume）
+4. 逐版本执行 consume PEP（`ast.version.consume`），返回 Decision(effect=PERMIT／DENY)
 5. 检查无 deprecated 版本
-6. 计算 closureDigest = SHA-256(规范化 {nodes, edges, algorithmVersion})
+6. 生成 `dependencyDigest = SHA-256(规范化 {nodes, edges, knowledgeSnapshots, compatibilityResults, aclDecisions, algorithmVersion})`；`closureSnapshotId` 为该快照的稳定标识，`resolvedAt` 为解析时间。
 
 **成功响应**：
 
@@ -381,14 +382,29 @@ EAAGP-002 在 RolePackage 创建时必须调用资产域的组包前置检查接
 {
   "allowed": true,
   "closureSnapshot": {
+    "closureSnapshotId": "dcs_av_...",
+    "closureSchemaVersion": "closure-v1",
+    "resolvedAt": "2026-11-09T10:00:00Z",
+    "dependencyDigest": "sha256:...",
     "nodes": [
-      {"versionId": "av_001", "contentDigest": "sha256:...", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE"},
-      {"versionId": "av_002", "contentDigest": "sha256:...", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE"},
-      {"versionId": "aver_schema_001", "contentDigest": "sha256:...", "canonicalKind": "schema", "lifecycleStatus": "ACTIVE"}
+      {"versionId": "av_001", "contentDigest": "sha256:...", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_a"},
+      {"versionId": "av_002", "contentDigest": "sha256:...", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_b"},
+      {"versionId": "aver_schema_001", "contentDigest": "sha256:...", "canonicalKind": "schema", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_a"}
     ],
     "edges": [
       {"sourceVersionId": "av_001", "targetVersionId": "aver_schema_001", "relationType": "hard"},
       {"sourceVersionId": "av_002", "targetVersionId": "av_001", "relationType": "derived"}
+    ],
+    "knowledgeSnapshots": [
+      {"snapshotId": "ks_sop_2026_01", "contentDigest": "sha256:...", "aclDigest": "sha256:..."}
+    ],
+    "compatibilityResults": [
+      {"subjectVersionId": "aver_schema_001", "validationId": "sval_...", "result": "compatible", "validatorVersion": "jsonschema-validator-v1"}
+    ],
+    "aclDecisions": [
+      {"versionId": "av_002", "action": "ast.version.consume", "effect": "PERMIT", "reasonCode": "OWNER_SAME_TENANT", "decisionId": "dec_002"},
+      {"versionId": "av_001", "action": "ast.version.read", "effect": "PERMIT", "reasonCode": "EXPLICIT_SHARE_GRANT_READ", "decisionId": "dec_001"},
+      {"versionId": "av_001", "action": "ast.version.consume", "effect": "DENY", "reasonCode": "CROSS_TENANT_CONSUME_NOT_SHAREABLE", "decisionId": "dec_003"}
     ],
     "closureDigest": "sha256:...",
     "algorithmVersion": "closure-v1",
@@ -396,38 +412,42 @@ EAAGP-002 在 RolePackage 创建时必须调用资产域的组包前置检查接
     "truncated": false
   },
   "consumeDecisions": [
-    {"versionId": "av_001", "effect": "allow", "decisionId": "dec_001", "policyVersion": "pol_001"},
-    {"versionId": "av_002", "effect": "allow", "decisionId": "dec_002", "policyVersion": "pol_001"}
+    {"versionId": "av_002", "effect": "PERMIT", "decisionId": "dec_002", "policyVersion": "pol_001", "policyDigest": "sha256:...", "reasonCode": "OWNER_SAME_TENANT"}
   ],
   "requestId": "req_..."
 }
 ```
 
-**失败响应**：
+> 说明：按 H-SEC-02，跨租户共享仅暴露 read 类动作。消费者要生产消费他租户资产，必须先经 Variant／materialize 得到**本租户自有的派生版本**（此处 av_002），再消费自有版本；闭包中的 av_001 仅凭 read 授权可见，对其 consume 判定为 DENY（`CROSS_TENANT_CONSUME_NOT_SHAREABLE`）。
+
+**失败响应**（示例对应另一请求：`versionIds` 直接包含他租户版本 `av_001`，未经物化即请求消费）：
 
 ```json
 {
   "allowed": false,
   "failureReason": "CONSUME_DENIED",
-  "failedVersionId": "av_002",
-  "decisionId": "dec_002",
-  "reasonCode": "SHARE_EXPIRED",
+  "failedVersionId": "av_001",
+  "decisionId": "dec_003",
+  "effect": "DENY",
+  "reasonCode": "CROSS_TENANT_CONSUME_NOT_SHAREABLE",
+  "policyDigest": "sha256:...",
   "requestId": "req_..."
 }
 ```
 
 **失败行为**：
-- 任一版本 consume PEP 拒绝 → 整体失败，不创建部分生产包
+- 任一版本 consume PEP 返回 DENY → 整体失败，不创建部分生产包
 - 闭包计算 partial/truncated → 整体失败，不信任不完整闭包
 - 任一版本 deprecated → 整体失败
 - 任一版本评估无效 → 整体失败
+- 客户端自报的 dependencyClosure／closureDigest 与权威计算不一致 → 整体失败（CLOSURE_MISMATCH），客户端自报永不覆盖服务端快照
 - PDP 不可用 → 写操作 fail-closed，返回 503 AUTHORIZATION_UNAVAILABLE
 
-**EAAGP-002 保存的字段**：
-- RolePackage.packageDigest 绑定 closureSnapshot.closureDigest
+**EAAGP-002 保存的字段（失效规则见 role-closure-contract.json）**：
+- RolePackage 绑定 `closureSnapshotId` 与 `dependencyDigest`（非客户端自报值）
 - RolePackage 记录每个精确 versionId 和 contentDigest
 - RolePackage 记录 consumeDecisions 的 decisionId 列表
-- 后续 Artifact/Release 可追溯到具体消费决策
+- 依赖边、ShareGrant/ACL、knowledgeSnapshot 或版本任一变化都会生成新的 `dependencyDigest` 与 `closureSnapshotId`，使引用旧快照的生产包判定失效；后续 Artifact/Release 可追溯到具体消费决策与快照
 
 ### 4.9 ShareGrant 增强契约
 
@@ -440,8 +460,8 @@ EAAGP-002 在 RolePackage 创建时必须调用资产域的组包前置检查接
 | ownerTenantId | string | 是 | 必须与 version 的 tenantId 一致 | 授权方租户 |
 | granteeTenantId | string | 条件 | 与 granteeSubjectId 至少一个 | 被授权租户 |
 | granteeSubjectId | string | 条件 | 与 granteeTenantId 至少一个 | 被授权主体（用户/角色） |
-| actions | string[] | 是 | 仅允许批准的 action 子集 | 授权动作列表 |
-| expiresAt | datetime | 是 | 必须 > createdAt，最长由 Human 政策决定 | 有效期截止 |
+| actions | string[] | 是 | 仅允许 Human 批准的只读子集（见下） | 授权动作列表 |
+| expiresAt | datetime | 是 | 必须 > createdAt，最长 90 天（Human 已批准），到期自动失效，可显式续期 | 有效期截止 |
 | revokedAt | datetime? | 否 | null=有效，非 null=已撤销 | 撤销时间 |
 | revokedBy | string? | 否 | revokedAt 非 null 时必填 | 撤销操作者 |
 | revocationReason | string? | 否 | 安全审计用 | 撤销原因 |
@@ -449,29 +469,36 @@ EAAGP-002 在 RolePackage 创建时必须调用资产域的组包前置检查接
 | createdAt | datetime | 是 | 服务端生成 | 创建时间 |
 | revision | integer | 是 | 初始=1，撤权时+1 | 乐观锁 |
 
-#### actions 允许值与语义
+#### actions 允许值与语义（Human 已批准，H-SEC-02／2026-11-09）
 
-| Action | 语义 | 是否隐含其他 | 敏感级别 |
-|---|---|---|---|
-| `asset.version.read` | 读取版本元数据 | 否 | 低 |
-| `asset.version.readContent` | 读取冻结原文 | 不隐含 readMetadata | 中 |
-| `asset.version.consume` | 组包消费 | 不隐含 readContent | 中 |
-| `asset.version.export` | 导出原文 | 独立授权，不隐含 consume | 高 |
+ShareGrant 仅可授予**只读类**动作；可见性≠可消费，跨租户消费一律禁止（须先物化为本租户自有版本）。
+
+| Action | 语义 | 是否可共享 | 是否隐含其他 | 敏感级别 |
+|---|---|---|---|---|
+| `ast.version.read` | 读取版本元数据 | ☑ 可 | 否 | 低 |
+| `ast.content.read` | 读取冻结原文（可见性级） | ☑ 可 | 不隐含 version.read | 中 |
+| `ast.version.consume` | 组包消费 | ☒ 禁止共享 | — | 中 |
+| `ast.version.export` | 导出原文 | ☒ 禁止经 ShareGrant | 敏感原文导出需独立审批 | 高 |
+| `ast.variant.create` | 派生 Variant | ☒ 禁止共享 | 物化后归消费者租户所有 | 中 |
+
+**分离原则（visible／raw／install／execute）**：
+- **visible**：read 类 Grant 仅授予目录与正文的读取可见性；
+- **raw**：敏感原文（含秘密、个人数据、受控材料）不进入任何共享闭包，导出需独立的原文导出审批（`ast.version.export` 走审批流，不由 Grant 授予）；
+- **install／execute**：安装与执行属消费链路，只作用于消费者租户自有的物化版本，不因 read Grant 获得。
 
 **禁止在 ShareGrant 中出现的动作**：
-- `asset.draft.update`、`asset.version.freeze`、`asset.version.deprecate`：编辑/生命周期动作不可共享
-- `asset.share.create`：不可再共享
-- `asset.variant.create`：派生需单独授权
+- `ast.version.consume`、`ast.version.export`、全部 `ast.draft.*`、`ast.version.freeze`、`ast.version.deprecate`：消费/导出/编辑/生命周期动作不可共享（未注册或不在批准子集的 Action 一律 fail-closed 拒绝创建 Grant）
+- `ast.share.create`：不可再共享
 
-#### Human 决策卡
+#### Human 决策卡（已批准：Human／2026-11-09）
 
-| 决策项 | 推荐默认 | 未批准时行为 |
+| 决策项 | 已批准值 | 执行行为 |
 |---|---|---|
-| 最长有效期 | 90 天 | 不允许超过 90 天的 Grant |
-| 撤权生效时间 | 下一请求 | 不缓存已撤销的 Grant |
-| 敏感原文共享 | 默认拒绝 | readContent 需独立 Grant |
-| 已部署实例撤权 | 仅阻止新消费 | 不强制迁移已发布 Release |
-| 导出授权 | 独立 Grant | consume 不隐含 export |
+| 允许共享的 Action 范围 | 仅只读元数据与正文（read 类）；禁止 export／consume／write／execute | 创建 Grant 时校验 actions ⊆ 批准子集，否则 422 |
+| 最长共享期限 | 90 天，到期自动失效，可显式续期 | expiresAt − createdAt ≤ 90d，非法请求拒绝 |
+| 敏感原文是否允许共享 | 否 | raw 不入闭包可见集；导出走独立原文导出审批 |
+| 已部署实例撤权政策 | 撤权停止新访问／下载／安装；已部署实例仅禁止新运行，人工评估存量 | 下一请求 DENY；不强制回滚已发布 Release |
+| 撤权生效时间 | 下一请求即时生效 | 不缓存已撤销的 Grant |
 
 ## 5. 状态机与生命周期
 
@@ -497,11 +524,11 @@ Draft ──freeze──> Active ──deprecate──> Deprecated             �
 
 | 当前状态 | 触发动作 | 前置条件 | 目标状态 | 副作用 | 审计事件 | 非法时响应 |
 |---|---|---|---|---|---|---|
-| Draft | freeze | revision 匹配、PEP allow、validator pass、秘密扫描 pass | Active | 创建 AssetVersion + FrozenContent + 依赖边 | asset.version.freeze | 409/403/422，事务回滚 |
-| Draft | abandon | 无冻结版本引用 | 物理删除 | 清除 Draft 和相关 Proposal | asset.draft.delete | 409 若已有引用 |
-| Active | deprecate | replacedByVersionId 有效、PEP allow | Deprecated | 阻止新 consume | asset.version.deprecate | 403/422 |
-| Active | appendEvaluation | 评估 validator pass | Active（不变） | 追加 Evaluation 记录 | asset.evaluation.append | 422 若 validator 失败 |
-| Deprecated | readReferences | PEP allow | Deprecated（不变） | 无 | asset.version.readReferences | 403 |
+| Draft | freeze | revision 匹配、PEP PERMIT、validator pass、秘密扫描 pass | Active | 创建 AssetVersion + FrozenContent + 依赖边 | ast.version.freeze | 409/403/422，事务回滚 |
+| Draft | abandon | 无冻结版本引用 | 物理删除 | 清除 Draft 和相关 Proposal | ast.draft.delete | 409 若已有引用 |
+| Active | deprecate | replacedByVersionId 有效、PEP PERMIT | Deprecated | 阻止新 consume | ast.version.deprecate | 403/422 |
+| Active | appendEvaluation | 评估 validator pass | Active（不变） | 追加 Evaluation 记录 | ast.evaluation.append | 422 若 validator 失败 |
+| Deprecated | readReferences | PEP PERMIT | Deprecated（不变） | 无 | ast.version.readreferences | 403 |
 | 任何 | consume（新引用） | — | — | — | — | 409 ASSET_VERSION_DEPRECATED 或 ASSET_NOT_FROZEN |
 | 任何 | updateContent | — | — | — | — | 409 IMMUTABLE_VERSION_VIOLATION |
 | 任何 | physicalDelete | — | — | — | — | 409 若被引用；仅未引用 Draft 可删除 |
@@ -522,10 +549,10 @@ Created ──edit──> Editing ──freeze──> Frozen（终态，转为 A
 
 | 当前状态 | 触发动作 | 前置条件 | 目标状态 | 副作用 |
 |---|---|---|---|---|
-| Created | edit | PEP allow、revision 匹配 | Editing | workingContent 更新、revision+1 |
-| Editing | edit | PEP allow、revision 匹配 | Editing | workingContent 更新、revision+1 |
-| Editing | freeze | PEP allow、revision 匹配、validator pass | Frozen | 创建 AssetVersion |
-| Editing | abandon | PEP allow、无冻结版本 | Deleted | 清除 Draft |
+| Created | edit | PEP PERMIT、revision 匹配 | Editing | workingContent 更新、revision+1 |
+| Editing | edit | PEP PERMIT、revision 匹配 | Editing | workingContent 更新、revision+1 |
+| Editing | freeze | PEP PERMIT、revision 匹配、validator pass | Frozen | 创建 AssetVersion |
+| Editing | abandon | PEP PERMIT、无冻结版本 | Deleted | 清除 Draft |
 
 ### 5.3 Schema／本体验证状态机
 
@@ -568,7 +595,7 @@ Active ──parent变化──> RebaseRequired ──无冲突rebase──> Act
 | RebaseRequired | rebase（无冲突） | revision 匹配、same-asset | Active | 新 VariantRevision |
 | RebaseRequired | rebase（有冲突） | revision 匹配 | Conflict | 写入 VariantConflict |
 | Conflict | resolveConflict | 每个 path 都有 resolution | Active | 更新冲突状态 |
-| Active | materialize | PEP allow、revision 匹配 | Active（不变） | 创建新 AssetVersion |
+| Active | materialize | PEP PERMIT、revision 匹配 | Active（不变） | 创建新 AssetVersion |
 
 ### 5.5 Candidate 状态机
 
@@ -591,11 +618,11 @@ ReviewPending ──review──> RegressionPending ──regression──> Appr
 
 | 当前状态 | 触发动作 | 前置条件 | 目标状态 | 副作用 |
 |---|---|---|---|---|
-| Collected | startSanitize | PEP allow | SanitizationPending | 开始脱敏 |
+| Collected | startSanitize | PEP PERMIT | SanitizationPending | 开始脱敏 |
 | SanitizationPending | completeSanitize | 脱敏验证通过 | GeneralizationPending | 写入 transformation 记录 |
 | GeneralizationPending | startReview | 通用化验证通过 | ReviewPending | 等待人工评审 |
-| ReviewPending | approve | reviewer PEP allow | RegressionPending | 追加 review 记录 |
-| ReviewPending | reject | reviewer PEP allow | Rejected | 追加 reject 原因 |
+| ReviewPending | approve | reviewer PEP PERMIT | RegressionPending | 追加 review 记录 |
+| ReviewPending | reject | reviewer PEP PERMIT | Rejected | 追加 reject 原因 |
 | RegressionPending | passRegression | 回归证据有效 | Approved | 写入 regression evidence |
 | Approved | handoff | 全部门禁 true | HandedOff | 创建 AssetDraft |
 | 任何 | sourceRevoked | 来源权限撤销 | Blocked | 阻止后续操作 |
@@ -826,7 +853,7 @@ ReviewPending ──review──> RegressionPending ──regression──> Appr
 
 ### 9.2 审计最小字段
 
-`eventId、occurredAt、requestId、actorId、actorTenantId、effectiveTenantId、action、objectType、objectId、versionId、contentDigest、decision、decisionId、policyVersion、revision、idempotencyScopeHash、reasonCode、metadataDigest`。
+`eventId、occurredAt、requestId、principalKind、principalSubjectId、principalTenantIdsDigest、selectedTenantId、action、objectType、objectId、versionId、contentDigest、effect（PERMIT／DENY）、decisionId、policyVersion、policyDigest、revision、idempotencyKeyScopeHash、reasonCode、metadataDigest`。身份字段一律来自服务端认证上下文构建的 Principal，不记录请求体自报身份，不再使用 actor／effectiveTenantId／decision=allow 语义。
 
 审计不记录 secretRef 指向的秘密、完整敏感文档、未脱敏 TaskRun 内容或完整 Authorization header。列表和详情拒绝也记录，但需控制高基数与日志注入。
 
@@ -888,15 +915,15 @@ EAAGP-002 在 RolePackage 创建时逐资产再次执行对象 PEP，保存引�
 
 ### EAAGP-003 输入／输出
 
-输入：actor、有效 tenant、action、resource type／id／tenant／kind／version／sensitivity、share grant 上下文和 requestId。
+输入：Principal（kind／subjectId／tenantIds／selectedTenantId，服务端认证上下文构建）、action、resource type／id／ownerTenant／kind／version／sensitivity、share grant 上下文和 requestId。请求体自报的 actor／tenant 仅作为提示，不作为授权依据。
 
-输出：allow／deny、decisionId、policyVersion、可过滤 scope（如支持）、reasonCode 和有效期。EAAGP-001 负责调用、查询过滤和审计；对端不可用时写操作拒绝。
+输出：Decision（effect=PERMIT／DENY）、decisionId、policyVersion、policyDigest、可过滤 scope（如支持）、reasonCode 和有效期。EAAGP-001 负责调用、查询过滤和审计；对端不可用时写操作拒绝。
 
 详见[ADR 与跨域契约草案](adr-contract-drafts.md)，均为 proposed，编号待 Manager 分配。
 
 ## 13. 开放问题
 
-1. Human 是否批准共享、废弃、敏感原文、保留、高风险 Tool 和 Candidate 政策。
+1. Human 是否批准废弃、保留、高风险 Tool 和 Candidate 政策（共享与敏感原文政策已由 H-SEC-02 于 2026-11-09 批准，见 §4.9）。
 2. EAAGP-003 是否支持可下推 scope，还是由资产服务逐对象批处理 decision；需容量评估。
 3. EAAGP-002 对撤权／deprecated 后已部署实例的处理策略。
 4. Schema 初版方言和 JSON Schema 子集边界；是否支持外部 URI 在线解析，默认建议仅注册资产内解析。

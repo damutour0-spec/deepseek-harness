@@ -170,7 +170,7 @@ Branch: chore/regression-ci-governance
 - 变更：
   - 新增 `dependencyClosure` 示例
   - 新增 `assetAuditEvent` 示例
-  - 更新 `shareGrant.actions` 为 `["asset.version.consume"]`
+  - 更新 `shareGrant.actions` 为 `["ast.version.consume"]`
   - 更新 `candidate.status` 为 `"HANDED_OFF"`
 
 **Requirement ID**：REQ-AST-008, REQ-AST-001
@@ -358,8 +358,8 @@ Branch: chore/regression-ci-governance
 
 **优化后规则**：
 - 统一格式：`<domain>.<noun>.<verb>`
-- 35+ Action 定义，如 `asset.version.read`、`asset.version.consume`、`asset.version.export`
-- 旧名称兼容映射表，如 `readAsset` → `asset.version.read`
+- 35+ Action 定义，如 `ast.version.read`、`ast.version.consume`、`ast.version.export`
+- 旧名称兼容映射表，如 `readAsset` → `ast.version.read`
 
 **为什么可实施**：
 - 新命名清晰区分 read（查看元数据）、consume（使用内容）、export（导出原文）
@@ -443,87 +443,100 @@ Branch: chore/regression-ci-governance
 
 ## 6. C-01～C-07 涉及项的本领域对齐情况及 Human 决策卡
 
-### 6.1 C-01: Action 命名统一
+> 编号口径以跨域联合评审为准：**C-01** Action 命名统一、**C-02** Principal/Decision 统一、**C-04** 共享政策（H-SEC-02）、**C-05** 六段幂等键、**C-06** 权威依赖闭包、**C-07** 跨域时序 globalBlockers（Manager 维护）。Variant 物化确定性、影响分析 partial/truncated、Candidate 5 门禁属本领域专项，见 6.7，不占用 C 编号。
+
+### 6.1 C-01: Action 命名统一（SEC 注册表 canonical）
 
 **本领域对齐情况**：
-- ✅ 已完成：AST Action 注册表定义 35+ Action
-- ✅ 已完成：旧名称兼容映射表
-- ✅ 已完成：data-contracts.schema.json 更新 shareGrant.actions 枚举
+- ✅ 已完成：全部 AST Action 切换为 SEC 注册表（`eaagp-action-registry-2026-11-06`）canonical `ast.*`，全小写 `<domain>.<noun>.<verb>`
+- ✅ 已完成：旧 `asset.*` 名称仅作为注册表 `aliases-v1` 别名保留，设计文档、Schema、示例、时序不再使用
+- ✅ 已完成：data-contracts.schema.json 所有 action 枚举/模式引用 canonical 名称；未注册动作 fail-closed（`UNREGISTERED_ACTION`）
+- ✅ 已完成：AST-12 场景断言注册表比对、别名解析、非法命名拒绝与审计映射
 
 **Human 决策卡**：
-- 决策项：Action 命名格式是否最终确定为 `<domain>.<noun>.<verb>`？
+- 决策项：Action 命名格式是否最终确定为 `<domain>.<noun>.<verb>` 并全部登记 SEC 注册表？
 - 默认值：是
 - 影响范围：所有 PEP 调用点、审计日志、API 文档
 
 ---
 
-### 6.2 C-02: 依赖闭包权威计算
+### 6.2 C-02: Principal／Decision 统一
 
 **本领域对齐情况**：
-- ✅ 已完成：dependencyClosure 对象定义
-- ✅ 已完成：closure-service.ts 设计（S7）
-- ✅ 已完成：batch-consume-check API 设计
+- ✅ 已完成：请求、响应、Schema、示例、时序与审计映射统一使用 Principal（kind／subjectId／tenantIds／selectedTenantId，`principal-v1`）
+- ✅ 已完成：Decision 统一 `effect=PERMIT／DENY` + reasonCode + policyDigest + decisionId；删除 `actor`、`effectiveTenantId`、`decision=allow`、`effect=allow` 全部残留
+- ✅ 已完成：请求体自报身份永不作数；ownerTenantId 与 selectedTenantId 不混用（AST-13 断言）
+- ✅ 已完成：AssetAuditEvent 字段改为 principalKind／principalSubjectId／selectedTenantId／effect
 
 **Human 决策卡**：
-- 决策项：客户端提交的依赖闭包是否完全不可信？
-- 默认值：是，服务端必须重新计算
-- 影响范围：组包流程、性能（需服务端计算闭包）
+- 决策项：是否完全废弃旧 actor／allow 词汇表？
+- 默认值：是，只信服务端认证上下文构建的 Principal
+- 影响范围：审计、授权契约、跨域日志检索
 
 ---
 
-### 6.3 C-04: Variant 物化确定性
+### 6.3 C-04: ShareGrant 共享政策（H-SEC-02，Human 已批准 2026-11-09）
 
 **本领域对齐情况**：
-- ✅ 已完成：materializationKey 计算公式定义
-- ✅ 已完成：materialization-service.ts 设计（S6）
-- ✅ 已完成：数据库唯一约束设计
+- ✅ 已完成：ShareGrant actions 仅允许 read 类（`ast.version.read`／`ast.content.read`）；consume／export／write／execute 禁止入 Grant
+- ✅ 已完成：最长有效期 90 天（超期创建请求拒绝 `SHARE_TTL_EXCEEDED`）；敏感原文永不共享，导出走独立审批
+- ✅ 已完成：跨租户 consume 改为"先 Variant 物化自持版本，再消费自持版本"（`MATERIALIZED_OWN_VERSION`；直接 consume 他租户版本 DENY `CROSS_TENANT_CONSUME_NOT_SHAREABLE`）
+- ✅ 已完成：撤权语义——新请求即时拒绝；已部署实例停止新访问／下载／安装；已在运行实例仅禁止新运行
+- ✅ 已完成：AST-03／AST-11 场景按上述政策重写断言
 
 **Human 决策卡**：
-- 决策项：materializerVersion 变化时，是否生成新版本？
-- 默认值：是，保证同输入同版本
-- 影响范围：Variant 物化流程、版本管理
+- 决策项：共享动作白名单、TTL 上限、部署实例撤权粒度
+- 状态：**已批准（H-SEC-02，Human／2026-11-09），无待决项**
+- 影响范围：组包流程、闭包 read 跳、部署侧强制执行
 
 ---
 
-### 6.4 C-05: ShareGrant 撤权即时性
+### 6.4 C-05: 六段幂等键
 
 **本领域对齐情况**：
-- ✅ 已完成：scenario_ast11() 验证撤权即时性
-- ✅ 已完成：share-grant-service.ts 设计（S1）
-- ✅ 已完成：PEP adapter 每次请求检查 revokedAt
+- ✅ 已完成：唯一键严格为 `(tenant_id, actor_kind, actor_id, method, route_template, idempotency_key)`；requestHash 独立计算、不参与唯一键
+- ✅ 已完成：routeTemplate 取自服务端路由表（不含真实 ID），AST-07 断言模板归一化与未解析拒绝
+- ✅ 已完成：同键同载荷重放首结果、异载荷 409、IN_PROGRESS 重放、跨租户／actor_kind／actor 隔离、旧四／五段键记录隔离
+- ⚠️ 待 Manager：共享权威向量文件 `validation/cross-domain-idempotency-vectors.json` 由 Manager 固化（本域禁止写入）
 
 **Human 决策卡**：
-- 决策项：撤权后，已缓存的授权是否立即失效？
-- 默认值：是，不依赖缓存
-- 影响范围：性能（每次请求需查询数据库）、安全性
+- 决策项：六段键是否为跨域唯一权威口径？
+- 默认值：是；旧记录隔离不回写
+- 影响范围：所有写端点重放语义、审计对账
 
 ---
 
-### 6.5 C-06: 影响分析 partial/truncated 标记
+### 6.5 C-06: 权威依赖闭包契约
 
 **本领域对齐情况**：
-- ✅ 已完成：ImpactAnalysis 对象定义 partial、truncated 字段
-- ✅ 已完成：impact-analysis-service.ts 设计（S7）
-- ✅ 已完成：5000 边截断阈值
+- ✅ 已完成：新建版本化权威契约 `role-closure-contract.json`（`eaagp-role-closure-contract-2026-11-09`，closure-v1）
+- ✅ 已完成：dependencyClosure 增加 closureSnapshotId、dependencyDigest、closureSchemaVersion、resolvedAt、knowledgeSnapshots、compatibilityResults、aclDecisions 七类字段并进入 Schema required 集
+- ✅ 已完成：客户端自报闭包永不作数（不一致即 `CLOSURE_MISMATCH`）；AST-14 断言节点/边轮换、Grant 撤权、partial 均触发失效
+- ✅ 已完成：closureSnapshotId／dependencyDigest 与 RBR `rolePackage.frozenPayload.dependencyClosureSnapshotId／dependencyDigest／knowledgeSnapshots` 同构映射
+- ✅ 已完成：闭包输入变化（新版本、撤权、knowledge 快照轮换、materializer 升级）使旧包快照失效
 
 **Human 决策卡**：
-- 决策项：partial/truncated 分析结果是否可用于生产决策？
-- 默认值：否，必须标注 "safeToProceed: false"
-- 影响范围：影响分析可信度、业务决策
+- 决策项：闭包是否完全由服务端权威计算并对组包强校验？
+- 默认值：是；缺失、partial 或不一致一律阻断
+- 影响范围：组包流程、性能（服务端计算闭包）、跨域快照一致性
 
 ---
 
-### 6.6 C-07: Candidate 5 门禁
+### 6.6 C-07: 跨域时序 globalBlockers
 
 **本领域对齐情况**：
-- ✅ 已完成：Candidate 状态机定义 5 门禁
-- ✅ 已完成：candidate-service.ts 设计（S8）
-- ✅ 已完成：handoff-service.ts 设计（S8）
+- ✅ 已完成：本域返工材料以 C-01／C-02／C-04／C-05／C-06 为输入逐项闭环
+- ⚠️ 待 Manager：`cross-domain-implementation-sequence.json` 的 globalBlockers 须随门禁复评刷新（本域禁止修改该文件）
 
-**Human 决策卡**：
-- 决策项：未通过全部 5 门禁的 Candidate 是否可交接？
-- 默认值：否，必须全部通过
-- 影响范围：Candidate 流程、安全性
+---
+
+### 6.7 本领域专项（不占用 C 编号）
+
+| 专项 | 对齐情况 | Human 决策卡默认值 |
+|---|---|---|
+| Variant 物化确定性 | materializationKey 公式、白名单、禁改秘密字段、AST-04／AST-10 | materializerVersion 变化生成新键新版本 |
+| 影响分析 partial/truncated | safeToProceed 强制 false、5000 边截断阈值、AST-06 | partial/truncated 不得给出"全部安全"结论 |
+| Candidate 5 门禁 | 全部门禁通过仅交接 Draft、评审绑定 revision、AST-05 | 未通过不得 Handoff |
 
 ---
 
@@ -639,7 +652,7 @@ require(db.query("SELECT COUNT(*) FROM Materialization WHERE materializationKey 
 - 测试级联撤权
 
 **前置条件**：
-- 创建 ShareGrant grant_001，actions=["asset.version.read", "asset.version.consume"]
+- 创建 ShareGrant grant_001，actions=["ast.version.read", "ast.version.consume"]
 - 用户有 grant_001
 
 **操作 1**：
@@ -656,14 +669,14 @@ require(db.query("SELECT COUNT(*) FROM Materialization WHERE materializationKey 
 - 返回 DENY，reason="grant revoked"
 
 **操作 3**：
-- 创建新 Grant grant_002，actions=["asset.version.consume"]
+- 创建新 Grant grant_002，actions=["ast.version.consume"]
 - 调用 authorize_consume(assetId, grant_002)
 
 **预期状态 3**：
 - 返回 PERMIT
 
 **操作 4**：
-- 创建 read-only Grant grant_003，actions=["asset.version.read"]
+- 创建 read-only Grant grant_003，actions=["ast.version.read"]
 - 调用 authorize_consume(assetId, grant_003)
 
 **预期状态 4**：
@@ -892,7 +905,8 @@ git diff --check -- .tasks/review/EAAGP-001 .tasks/review/validation/ast_scenari
 
 2. **Human 决策**：
    - 审阅 C-01～C-07 Human 决策卡
-   - 决定共享、审批、灰度、离线、审计和企业外部责任等政策
+   - H-SEC-01～08 已按推荐选项 A 批准（Human／2026-11-09），其中 H-SEC-02 共享政策参数已落实到本域契约
+   - 决定审批、灰度、离线、审计和企业外部责任等剩余政策
 
 3. **Manager 集成**：
    - Human 认为优化方向可进入正式评审后，Manager 组织跨域对齐
@@ -912,6 +926,42 @@ git diff --check -- .tasks/review/EAAGP-001 .tasks/review/validation/ast_scenari
 
 ---
 
-**报告完成日期**：2026-11-06  
-**Architect Agent**：A  
-**状态**：OPTIMIZED_FOR_HUMAN_REVIEW
+## 11. Manager 评审返工轮（2026-11-09，R1～R5）
+
+本节记录按 `.tasks/review/EAAGP-001/manager-rework-package.md` 执行的返工，取代第 8/10 节中 2026-11-06 轮次的相应结论（该轮为历史证据，保留不改）。
+
+### 11.1 返工项与落地文件
+
+| 项 | 门禁 | 主要变更 | 落地文件 |
+|---|---|---|---|
+| R1 | C-01 | AST Action 全部切换 SEC 注册表 canonical `ast.*`；`asset.*` 仅存别名；未注册动作 fail-closed；新增 AST-12 注册表/别名/审计映射断言 | architecture-design-package.md、adr-contract-drafts.md、data-contracts.schema.json、data-examples.json、ast_scenarios.py |
+| R2 | C-02 | 全链路 Principal（principal-v1）／Decision（PERMIT／DENY + reasonCode + policyDigest + decisionId）；删除 `actor`／`effectiveTenantId`／`decision=allow`／`effect=allow`；请求体自报身份永不作数；新增 AST-13 | 同上 + data-structures.md、sequence-diagrams.md、ui-preview.md |
+| R3 | C-05 | 幂等唯一键六段化 `(tenant_id, actor_kind, actor_id, method, route_template, idempotency_key)`；requestHash 独立；路由模板归一化；IN_PROGRESS 重放；旧四／五段键隔离；AST-07 升级断言；未写共享权威向量文件（Manager 职责） | adr-contract-drafts.md、architecture-design-package.md、data-structures.md、ast_scenarios.py |
+| R4 | C-06 | 新建版本化权威契约 role-closure-contract.json（closure-v1）；dependencyClosure 增 closureSnapshotId／dependencyDigest／closureSchemaVersion／resolvedAt／knowledgeSnapshots／compatibilityResults／aclDecisions；客户端自报一律 CLOSURE_MISMATCH；变化使旧包快照失效；与 RBR frozenPayload 字段同构映射；新增 AST-14 | role-closure-contract.json（新建）、data-contracts.schema.json、data-examples.json、data-structures.md、architecture-design-package.md、ast_scenarios.py |
+| R5 | C-04 | ShareGrant 按 H-SEC-02 已批准参数（Human／2026-11-09）收敛：仅 read 类可共享、最长 90 天、consume/export/write 禁止入 Grant、敏感原文永不共享；跨租户消费改为"物化自持版本再消费"；撤权级联（新请求即时拒绝、部署实例停止新访问/下载/安装、运行实例仅禁新运行）；AST-03/AST-11 重写、SEQ-AST-02/06/07 语义修正 | 全部 AST 设计文档 + ast_scenarios.py |
+
+### 11.2 本轮实际执行命令与结果（2026-11-09）
+
+1. `python .tasks/review/validation/run_validation.py --domain EAAGP-001`
+   → `schema=4/4 scenarios=14/14 overall=PASS`（AST-01～AST-14，证据：`.tasks/review/EAAGP-001/scenario-validation-report.md`、`.tasks/review/results/EAAGP-001.json`）
+2. `python .tasks/review/EAAGP-003/manager-design-acceptance-check.py`
+   → `overall=PASS P1=0 P2=0`（MGR-SEC-00～09 全部通过；MGR-SEC-04 确认六段键）
+3. `python .tasks/review/cross-domain-joint-review-check.py`
+   → `overall=CHANGES_REQUIRED open=1 designAligned=5`；C-01／C-02／C-03／C-04／C-06 PASS；
+   - C-05 仍 FAIL 的唯一原因：`sharedCrossDomainVectorsPresent=false`（`validation/cross-domain-idempotency-vectors.json` 由 Manager 固化，本域禁止写入）
+   - C-07 错误仅为 `globalBlockers ['C-01','C-02','C-04','C-05','C-06'] must equal failed gates ['C-05']`（`cross-domain-implementation-sequence.json` 由 Manager 刷新，本域禁止修改）
+4. `git diff --check -- .tasks/review/EAAGP-001 .tasks/review/validation/ast_scenarios.py`
+   → 无空白错误（仅既有 CRLF 转换警告）
+
+### 11.3 边界遵守声明
+
+- 未修改：SEC 注册表与 SEC／RBR 文件、`validation/common.py`、`run_validation.py`、共享权威向量文件、`cross-domain-implementation-sequence.json`、Task Order 状态、生产代码与 Migration、ADR accepted 状态。
+- 未执行 commit／push；结论：**SUBMITTED_FOR_REVIEW**。
+- Manager 后续两项：固化跨域幂等向量文件（C-05）、刷新 globalBlockers 至 `['C-05']`（C-07）。向量文件落地且 globalBlockers 刷新后，C-05／C-07 应可关闭。
+- 证据级别仍为 DESIGN-E0；E1～E3 保持 NOT RUN。
+
+---
+
+**报告完成日期**：2026-11-06（首轮）；2026-11-09（Manager 评审返工轮 R1～R5）
+**Architect Agent**：A
+**状态**：SUBMITTED_FOR_REVIEW

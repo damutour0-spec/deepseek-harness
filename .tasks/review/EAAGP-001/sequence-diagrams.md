@@ -2,7 +2,7 @@
 
 - 状态：`OPTIMIZED`，用于设计走查，不表示生产链路已实现。
 - 走查顺序：冻结 → 共享消费 → Variant → Candidate／影响分析 → 依赖闭包 → 撤权级联。
-- 统一约束：身份来自服务端；`read` 不隐含 `consume`；Action 使用 `<domain>.<noun>.<verb>` 格式。
+- 统一约束：身份只信服务端 Principal（kind／subjectId／tenantIds／selectedTenantId）；Decision 只取 PERMIT／DENY；Action 使用 `<domain>.<noun>.<verb>` 格式并注册于 SEC 动作注册表；跨租户共享仅限 read 类，consume 必须先经 Variant 物化自持版本（H-SEC-02，Human 已批准 2026-11-09）。
 - 优化变更：见 [design-optimization-report.md](design-optimization-report.md)。
 
 ## SEQ-AST-01 草稿冻结与并发冲突
@@ -18,7 +18,7 @@ sequenceDiagram
     
     U->>API: freeze(assetId, draftRevision, Idempotency-Key)
     API->>API: 构建 Principal(kind, subjectId, tenantIds, selectedTenantId)
-    API->>PEP: asset.version.freeze + 资源租户 + versionId
+    API->>PEP: ast.version.freeze + 资源租户 + versionId
     PEP-->>API: Decision(effect, decisionId, policyDigest)
     
     alt 拒绝或 PDP 不可用
@@ -43,7 +43,7 @@ sequenceDiagram
 
 验证点：同一 revision 只有一个冻结事务成功；同键同载荷返回首结果；数据库触发器是不可变最后防线。
 
-## SEQ-AST-02 跨租户消费与撤权
+## SEQ-AST-02 跨租户共享与"物化后消费"
 
 ```mermaid
 sequenceDiagram
@@ -58,20 +58,23 @@ sequenceDiagram
     RBR->>AST: batch-consume-check
     loop 逐版本校验
         AST->>DB: 读取版本+评估+闭包
-        AST->>PDP: asset.version.consume
-        alt 无共享/只有 read/已过期/已撤销
-            PDP-->>AST: DENY
+        AST->>PDP: ast.version.consume
+        alt 他租户版本未经物化直接请求 consume
+            PDP-->>AST: DENY + reasonCode=CROSS_TENANT_CONSUME_NOT_SHAREABLE
             AST-->>RBR: 403 失败关闭
             RBR-->>B: 不创建部分包
-        else 精确 consume 授权有效
-            PDP-->>AST: PERMIT + decisionId
-            AST-->>RBR: 不可变闭包 + dependencyDigest
+        else read Grant 过期/已撤销
+            PDP-->>AST: DENY（闭包 read 跳失败 → CLOSURE_INCOMPLETE）
+            AST-->>RBR: 409，不创建部分包
+        else 自持版本（同租户，或 Variant 物化产物）
+            PDP-->>AST: PERMIT + decisionId（OWNER_SAME_TENANT／MATERIALIZED_OWN_VERSION）
+            AST-->>RBR: 权威闭包快照（closureSnapshotId + dependencyDigest）
         end
     end
     RBR->>RBR: 冻结 RolePackage
 ```
 
-验证点：read 不隐含 consume；撤权下一请求拒绝；闭包服务端权威计算。
+验证点：跨租户 consume 永不经 ShareGrant 授予；read Grant 只给闭包可见性；撤权或过期使旧闭包失效并阻断组包；闭包由服务端权威计算。
 
 ## SEQ-AST-03 Variant 确定性物化
 
@@ -147,20 +150,22 @@ sequenceDiagram
     participant AUTH as 权威闭包计算
     participant PDP as PDP
     
-    RBR->>AST: batch-consume-check
+    RBR->>AST: batch-consume-check（携带服务端 Principal）
     AST->>AUTH: computeClosure(versionIds)
-    AUTH->>PDP: readGraph（每一跳）
-    alt 某跳无权限或缺失
+    AUTH->>PDP: ast.version.read（每一跳，逐节点判定）
+    alt 某跳 DENY、节点缺失或达到预算
         AUTH-->>AST: partial=true
         AST-->>RBR: 409 CLOSURE_INCOMPLETE
     else 全部可达
-        AUTH-->>AST: closureDigest
+        AUTH-->>AST: closureSnapshotId + dependencyDigest + aclDecisions
     end
-    loop 逐版本 consume PEP
-        AST->>PDP: asset.version.consume
+    loop 逐版本 consume PEP（仅自持/物化版本）
+        AST->>PDP: ast.version.consume
     end
-    AST-->>RBR: closureSnapshot + decisions
+    AST-->>RBR: 权威闭包快照 + PERMIT／DENY decisions
 ```
+
+验证点：客户端自报闭包永不作数；read DENY 或 partial 一律 CLOSURE_INCOMPLETE；快照失效规则见 role-closure-contract.json。
 
 ## SEQ-AST-07 ShareGrant 撤权级联（新增）
 
@@ -173,16 +178,18 @@ sequenceDiagram
     participant PDP as PDP
     participant RBR as RolePackage
     
-    Admin->>API: DELETE /asset-shares/{id}
-    API->>DB: UPDATE revokedAt
+    Admin->>API: DELETE /asset-shares/{id}（服务端 Principal 认证）
+    API->>DB: UPDATE revokedAt（追加式撤权，不修改原记录）
     API-->>Admin: 200
     
-    Note over RBR: 后续组包
-    RBR->>PDP: asset.version.consume
+    Note over RBR: 后续组包重新计算闭包
+    RBR->>PDP: ast.version.read（他租户版本那一跳）
     PDP->>DB: 查询 Grant
     DB-->>PDP: revoked
-    PDP-->>RBR: DENY
-    RBR-->>RBR: 组包失败
+    PDP-->>RBR: DENY + decisionId
+    RBR-->>RBR: CLOSURE_INCOMPLETE，组包失败
     
-    Note: 已创建的 RolePackage 保持不变
+    Note over RBR: 已创建的 RolePackage 内容保持不变；<br/>但新组包/新消费请求立即拒绝，<br/>已部署实例停止新访问/下载/安装，<br/>已在运行实例仅禁止新运行（H-SEC-02）
 ```
+
+验证点：撤权即时生效于新请求；read Grant 撤权后旧闭包快照失效（见 role-closure-contract.json 失效规则）；历史 RolePackage 不被改写，审计保留。

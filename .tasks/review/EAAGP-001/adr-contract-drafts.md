@@ -38,7 +38,7 @@
 3. frozen content 由数据库触发器禁止 UPDATE／DELETE；已被引用版本 RESTRICT 删除。
 4. Evaluation 是追加式证据，内容、runtimeBinding、风险或专业兼容输入变化使旧评估失效，但不修改 frozen content。
 5. Definition 与 Version 生命周期分离；Version deprecated 只阻止新生产引用，历史引用默认保留，已部署实例政策另由 Human 决定。
-6. 幂等作用域为 actor／tenant／method／route／key，保存 requestHash；同键同载荷返回首结果，不同载荷 409。
+6. 幂等唯一键严格为六段 `(tenant_id, actor_kind, actor_id, method, route_template, idempotency_key)`；actorKind 取服务端 Principal 的 kind（human／node／service／runtime），使同 subjectId 不同 actor_kind 落在不同幂等空间。requestHash 独立计算、不参与唯一键，规范化输入为 `{method, routeTemplate, pathParameters, query?, body}`；routeTemplate 取自服务端路由表、不含真实 ID。同键同载荷返回首结果（含 IN_PROGRESS 状态返回首次进行中），同键不同载荷 409；旧四／五段键记录隔离，不回写、不迁移。
 7. 冻结另有 freezeInputDigest；物化使用独立 materializationKey，不能混用通用幂等记录替代业务唯一性。
 
 ### Canonical kind 初稿
@@ -87,20 +87,19 @@
 ### Decision（待批准）
 
 1. EAAGP-003 提供 PDP／PEP adapter；EAAGP-001 在真实读写位置调用并写审计。
-2. actor、有效租户和成员身份只来自服务端；tenantId 请求参数只是选择器。
-3. 默认拒绝。跨租户只通过版本级 ShareGrant，显式、可撤销、可到期、不可传递再共享。
-4. readMetadata、readContent、export、consume、write、freeze、deprecate、share、materialize 分权；共享不隐含编辑或敏感原文权限。
-5. PDP 不可用时写操作 fail-closed；读操作不得使用可能扩大权限的旧全量缓存。
-6. 允许／拒绝均带 requestId、decisionId、policyVersion 并审计；日志不含秘密和敏感原文。
+2. 身份一律来自服务端认证上下文构建的 Principal（kind／subjectId／tenantIds／selectedTenantId，schemaVersion=principal-v1）；请求体自报的 actor／tenant 仅作为提示，永不作为授权依据；资源归属租户 ownerTenantId 由服务端按版本解析，与 selectedTenantId 不得混用。
+3. 默认拒绝。跨租户共享仅授予 read 类可见性（H-SEC-02 已批准）；消费必须经 Variant／materialize 形成本租户自有版本后消费自有版本。
+4. `ast.version.read`、`ast.content.read`、`ast.version.export`、`ast.version.consume`、`ast.draft.update`、`ast.version.freeze`、`ast.version.deprecate`、`ast.share.create`、`ast.variant.materialize` 分权；read 不隐含 consume，共享不隐含编辑或敏感原文权限。
+5. PDP 不可用时写操作 fail-closed（503 AUTHORIZATION_UNAVAILABLE）；读操作不得使用可能扩大权限的旧全量缓存。
+6. 授权结果统一为 Decision（effect=PERMIT／DENY、decisionId、reasonCode、policyVersion、policyDigest）；PERMIT／DENY 均带 requestId 并审计；日志不含秘密和敏感原文。
 
 ### EAAGP-003 决策请求契约（proposed）
 
 ```json
 {
   "requestId": "req_...",
-  "actor": {"id": "user_...", "tenantId": "tenant_b"},
-  "effectiveTenantId": "tenant_a",
-  "action": "asset.consume",
+  "principal": {"kind": "human", "subjectId": "user_...", "tenantIds": ["tenant_b"], "selectedTenantId": "tenant_b", "schemaVersion": "principal-v1"},
+  "action": "ast.version.consume",
   "resource": {
     "type": "asset_version",
     "id": "aver_...",
@@ -116,14 +115,17 @@
 }
 ```
 
+> `principal` 由服务端认证上下文构建，`selectedTenantId` 是当前操作租户，资源 `ownerTenantId` 由服务端按版本解析，二者独立且不混用；请求体不得携带权威身份。`action` 使用 SEC 注册表 canonical 名称（`<domain>.<noun>.<verb>`，全小写）。
+
 ### EAAGP-003 决策响应契约（proposed）
 
 ```json
 {
-  "decision": "allow",
+  "effect": "PERMIT",
   "decisionId": "dec_...",
   "policyVersion": "pol_...",
-  "reasonCode": "EXPLICIT_SHARE_GRANT",
+  "policyDigest": "sha256:...",
+  "reasonCode": "EXPLICIT_SHARE_GRANT_READ",
   "expiresAt": "2026-11-06T10:00:00Z",
   "filterScope": null
 }
@@ -138,8 +140,8 @@
 | --- | --- |
 | versionId／ownerTenantId | 必须匹配；仅所有者且具备 share 的主体可创建 |
 | granteeTenantId／SubjectId | 至少一种，禁止匿名和通配符，除非另有 Human 决策 |
-| actions | 仅 readMetadata／readContent／consume／export 的批准子集，授予者必须本身拥有该动作 |
-| expiresAt | 必填或按 Human 批准的最长默认期；不接受永久隐式共享 |
+| actions | 仅 Human 批准的 read 类（ast.version.read／ast.content.read）；禁止 consume／export／write／execute（H-SEC-02 已批准）；授予者必须本身拥有该动作 |
+| expiresAt | 必填，最长 90 天（Human 已批准），到期自动失效，可显式续期；不接受永久隐式共享 |
 | revokedAt／revokedBy／reason | 逻辑撤销，追加审计，下一请求生效 |
 | reShare | 始终禁止，不作为可开放字段 |
 
@@ -147,17 +149,17 @@
 
 ```json
 {
-  "eventType": "asset.authorization",
+  "eventType": "ast.authorization.decided",
   "requestId": "req_...",
-  "actorId": "user_...",
-  "effectiveTenantId": "tenant_a",
-  "action": "asset.consume",
+  "principal": {"kind": "service", "subjectId": "rbr-rolesvc", "tenantIds": ["tenant_b"], "selectedTenantId": "tenant_b", "schemaVersion": "principal-v1"},
+  "action": "ast.version.consume",
   "objectType": "asset_version",
   "objectId": "aver_...",
-  "decision": "deny",
+  "effect": "DENY",
   "decisionId": "dec_...",
   "policyVersion": "pol_...",
-  "reasonCode": "SHARE_REVOKED",
+  "policyDigest": "sha256:...",
+  "reasonCode": "CROSS_TENANT_CONSUME_NOT_SHAREABLE",
   "metadataDigest": "sha256:..."
 }
 ```
@@ -165,7 +167,7 @@
 ### Consequences／Open questions
 
 - 需要 EAAGP-003 明确 scope、批量决策和延迟目标；每跳授权可能影响图性能。
-- Human 必须决定共享动作组合、最长期限、敏感原文、已部署实例撤权和紧急撤销流程。
+- 共享动作组合、最长期限、敏感原文与已部署实例撤权已由 H-SEC-02（Human／2026-11-09）批准；紧急撤销流程仍需演练确认。
 - 若跨域适配器未就绪，只能交付同租户安全闭环，不能通过临时请求体 principal 冒充完成。
 
 ---
@@ -332,7 +334,7 @@
 {
   "rootVersionId": "aver_...",
   "snapshotAt": "2026-11-06T08:00:00Z",
-  "requester": {"actorId": "user_...", "effectiveTenantId": "tenant_a"},
+  "requester": {"principal": {"kind": "human", "subjectId": "user_...", "tenantIds": ["tenant_a"], "selectedTenantId": "tenant_a", "schemaVersion": "principal-v1"}},
   "requestId": "req_..."
 }
 ```
@@ -459,11 +461,11 @@
 
 ## 10. 待 Human 批准的政策汇总
 
-| 政策 | 推荐默认 | 未批准时行为 |
+| 政策 | 已批准／推荐默认 | 未批准时行为 |
 | --- | --- | --- |
-| 跨租户共享 | 版本级、显式、可到期、可撤销、不可再共享 | 关闭跨租户共享 |
+| 跨租户共享（H-SEC-02，Human 已批准 2026-11-09） | 仅只读元数据／正文（read 类）、版本级、显式、最长 90 天、可撤销、不可再共享；禁止 export／consume／write／execute | 关闭跨租户共享 |
 | deprecated | 只阻止新生产引用，历史保留 | 不开启自动强制迁移 |
-| 敏感原文／导出 | 独立动作，目录可见不继承 | 默认拒绝 |
+| 敏感原文／导出（H-SEC-02，已批准） | 敏感原文不共享、raw 走独立导出审批、目录可见不继承 | 默认拒绝 |
 | 秘密入 frozen 版本 | 撤权、阻止新消费、作废凭证、新建安全版本 | 不改写历史、不删除审计 |
 | 高风险 Tool | 风险提升需重评和人工审批 | 阻止新生产消费 |
 | Candidate | 全部证据通过仅交接 Draft | 未通过不得 Handoff |

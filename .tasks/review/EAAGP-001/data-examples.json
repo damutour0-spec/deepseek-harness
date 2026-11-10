@@ -20,7 +20,7 @@
     "versionId": "av_001",
     "ownerTenantId": "tenant_a",
     "granteeTenantId": "tenant_b",
-    "actions": ["asset.version.consume"],
+    "actions": ["ast.version.read", "ast.content.read"],
     "expiresAt": "2026-12-31T23:59:59Z",
     "revokedAt": null,
     "revokedBy": null,
@@ -68,10 +68,23 @@
   },
   "dependencyClosure": {
     "ownerVersionId": "av_001",
+    "closureSnapshotId": "dcs_av_001",
+    "closureSchemaVersion": "closure-v1",
+    "resolvedAt": "2026-11-09T10:00:00Z",
+    "dependencyDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
     "closureDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "knowledgeSnapshots": [
+      {"snapshotId": "ks_sop_2026_01", "contentDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "aclDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"}
+    ],
+    "compatibilityResults": [
+      {"subjectVersionId": "av_schema_001", "validationId": "sval_001", "result": "compatible", "validatorVersion": "jsonschema-validator-v1"}
+    ],
+    "aclDecisions": [
+      {"versionId": "av_001", "action": "ast.version.consume", "effect": "PERMIT", "reasonCode": "OWNER_SAME_TENANT", "decisionId": "dec_001"}
+    ],
     "nodes": [
-      {"versionId": "av_001", "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE"},
-      {"versionId": "av_schema_001", "contentDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "canonicalKind": "schema", "lifecycleStatus": "ACTIVE"}
+      {"versionId": "av_001", "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_a"},
+      {"versionId": "av_schema_001", "contentDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "canonicalKind": "schema", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_a"}
     ],
     "edges": [
       {"sourceVersionId": "av_001", "targetVersionId": "av_schema_001", "relationType": "hard"}
@@ -82,17 +95,20 @@
   },
   "assetAuditEvent": {
     "id": "audit_001",
-    "actorId": "user_001",
-    "actorTenantId": "tenant_a",
-    "effectiveTenantId": "tenant_a",
-    "action": "asset.version.freeze",
+    "principalKind": "human",
+    "principalSubjectId": "user_001",
+    "principalTenantIdsDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "selectedTenantId": "tenant_a",
+    "action": "ast.version.freeze",
     "objectType": "asset_version",
     "objectId": "av_001",
     "versionId": "av_001",
     "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
-    "decision": "allow",
+    "effect": "PERMIT",
+    "reasonCode": "OWNER_SAME_TENANT",
     "decisionId": "dec_001",
     "policyVersion": "pol_v1",
+    "policyDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
     "requestId": "req_001",
     "revision": 1,
     "metadataDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",

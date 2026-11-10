@@ -45,7 +45,7 @@
 | Idempotency Key | 自动生成，可复制 |
 | 预览 | canonicalContent 预览 + contentDigest |
 | 校验结果 | 秘密扫描状态、专业 validator 状态 |
-| 确认按钮 | "冻结"（需 asset.version.freeze 权限） |
+| 确认按钮 | "冻结"（需 ast.version.freeze 权限） |
 | 冲突处理 | 409 时显示 expectedRevision + "重取"按钮 |
 | 成功后 | 显示 versionId + contentDigest + 跳转链接 |
 

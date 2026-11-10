@@ -98,7 +98,7 @@ S3 与 S4／S5 的集成顺序可由 Manager 调整，但若 S3 先实施，只�
 
 1. **准备夹具**：运行 `scripts/fixtures/seed-asset-catalog.ts`，创建 tenant-A/tenant-B 各 3 个资产，tenant-A 用户 1 拥有全部，tenant-B 用户 2 拥有 1 个
 2. **目录无泄露**：以 tenant-B 用户 2 登录，访问 `/assets`，仅看到自己拥有的 1 个资产，API 响应 `totalCount: 1`
-3. **共享后可见**：tenant-A 用户 1 创建 ShareGrant 授予 tenant-B 用户 2 `asset.version.read` 权限，tenant-B 用户 2 刷新目录看到 2 个资产
+3. **共享后可见**：tenant-A 用户 1 创建 ShareGrant 授予 tenant-B 用户 2 `ast.version.read` 权限，tenant-B 用户 2 刷新目录看到 2 个资产
 4. **撤权即生效**：撤销 ShareGrant，tenant-B 用户 2 下一次请求返回 403，响应体包含 `requestId` 和 `decisionId`
 5. **审计可查**：tenant-A 用户 1 访问 `/audit?assetId=xxx`，看到共享、撤权、读取拒绝事件
 6. **PDP 故障**：模拟 EAAGP-003 PDP 不可用，所有跨租户请求返回 403（fail-closed），同租户请求正常
