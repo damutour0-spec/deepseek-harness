@@ -2,9 +2,13 @@
 // 把治理面 RBAC/ABAC 决策落到 DSH 执行：
 //   - tools.restrict：工具白名单/黑名单（config.toolAllow / toolDeny，由治理面按岗位下发生成）
 //   - tools.guard：写操作硬门禁（guard 返回原因即拒绝执行）
+//   - SP1 停止标志（H-12 / TC-RUN-06）：每次工具调用前检查本任务停止标志；存在则拒绝所有新调用。
 // 审批策略（'ask'/'never'）与沙箱模式由 permissionPresets + approval.setPolicy 在会话级应用（见 README）。
 // preset 声明阶段没有可注入的 Agent 工具作用域；绑定后再通过 agent.ctx.tools 安装策略。
 // 外部插件不得写未知 SessionEvent；策略证据走 stderr 带外通道，由节点持久化到 TaskRun。
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 export const POLICY_EVENT_PREFIX = 'MFG_POLICY_EVENT ';
 export function emitPolicyRecord(session, kind, data, recordWriter) {
   const event = { sessionId: session?.id ?? null, type: `plugin:mfg/permission-pep/${kind}`, data };
@@ -26,6 +30,12 @@ export function isWriteTool(name) {
 export function apply(ctx, config) {
   const activatedAgents = new WeakSet();
   const disposers = [];
+  const stopFlagDir = config?.stopFlagDir || process.env.DSH_STOP_FLAG_DIR || null;
+  const stopFlagFor = (sessionId) => {
+    if (!stopFlagDir || !sessionId) return null;
+    // sessionId 由节点生成（run.evt.* / run.ses.* / SDK session id），仅作文件名，不含路径分隔符。
+    return join(stopFlagDir, `${String(sessionId).replace(/[^A-Za-z0-9._-]/g, '_')}.stop`);
+  };
   const activateAgent = (agent) => {
     if (!agent || activatedAgents.has(agent)) return;
     const tools = agent.ctx?.tools;
@@ -36,9 +46,25 @@ export function apply(ctx, config) {
     if (Array.isArray(config?.toolAllow) && config.toolAllow.length) filter.allow = config.toolAllow;
     if (Array.isArray(config?.toolDeny) && config.toolDeny.length) filter.deny = config.toolDeny;
     if (filter.allow || filter.deny) tools.restrict(filter);
-    if (config?.guardWrites !== false) {
-      tools.guard((execution) => {
+    const guardWrites = config?.guardWrites !== false;
+    // SP1 停止标志必须始终安装，写门禁仍受 guardWrites 控制。
+    tools.guard((execution) => {
         const name = execution.name ?? '';
+        const sessionId = execution.agent?.session?.id ?? execution.session?.id;
+        // SP1：停止标志优先于写门禁；只拒绝新调用，不取消在途调用。
+        const stopFlag = stopFlagFor(sessionId);
+        if (stopFlag && existsSync(stopFlag)) {
+          const reason = `stop requested (SP1); new tool calls are rejected while in-flight calls finish`;
+          try {
+            emitPolicyRecord(execution.agent?.session, 'decision', {
+              decision: 'deny', policy: 'sp1StopFlag', tool: name, sessionId, stopFlag, reason,
+            }, config?.recordWriter);
+          } catch {
+            // 自定义事件不支持时保持拒绝行为。
+          }
+          return reason;
+        }
+        if (!guardWrites) return undefined;
         if (!isWriteTool(name)) return undefined;
         const reason = `write tool "${name}" blocked by policy (requires approval)`;
         try {
@@ -49,9 +75,7 @@ export function apply(ctx, config) {
           // 工具管线的原始拒绝原因仍是主证据；自定义事件不支持时不改变门禁行为。
         }
         return reason;
-      });
-    }
-
+    });
     const visibleTools = tools.schemas(agent).map((schema) => schema.name).sort();
     emitPolicyRecord(agent.session, 'activated', {
       presetId: config?.presetId ?? null,
@@ -65,8 +89,9 @@ export function apply(ctx, config) {
   disposers.push(ctx.on('sdk-preset/bound', (agent, presetId) => {
     if (presetId === config?.presetId) activateAgent(agent);
   }));
-  // 兼容会主动选择 preset 的宿主：最迟在首次状态变化时安装同一套策略。
   disposers.push(ctx.on('agent/status', ({ agent }) => activateAgent(agent)));
+  // 兼容会主动选择 preset 的宿主：最迟在首次状态变化时安装同一套策略；
+  // agent/status 可能先于 preset 绑定触发，activatedAgents 保证只安装一次。
   return () => {
     for (const d of disposers) d();
   };

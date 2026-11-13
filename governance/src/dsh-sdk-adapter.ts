@@ -316,7 +316,7 @@ export function createDshSdkAdapter(config: DshSdkConfig = {}): DshSdkAdapter {
       await this.getCheckpoint(taskRunId);
     },
     async pauseTask() {
-      throw new Error('DSH SDK rc3 does not support pausing an in-flight session');
+      throw new Error('task pause is not supported; stop the task and re-run instead');
     },
     async resumeTask(taskRunId: string, checkpointRef: string) {
       let checkpoint: unknown;

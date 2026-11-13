@@ -11,7 +11,7 @@ import { authorizeAssignment, authorizeInstance, authorizeNode, authorizeSnapsho
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
   'pauseNewTasks', 'resumeNewTasks',
-  'pauseTask', 'resumeTask', 'cancelTask',
+  'cancelTask',
   'refreshPolicy', 'rotateCredential', 'collectDiagnostics',
 ];
 
@@ -65,9 +65,9 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         await authorizeTask(pool, req, id, { nodeOnly: true });
       } else if (/^\/api\/v1\/context-snapshots\/[^/]+$/.test(path)) {
         await authorizeSnapshot(pool, req, id);
-      } else if (/^\/api\/v1\/task-runs\/[^/]+\/(dispatch|start|pause|paused|resume|complete|fail|cancel|cancelled|archive)$/.test(path)) {
+      } else if (/^\/api\/v1\/task-runs\/[^/]+\/(dispatch|start|complete|fail|cancel|cancelled|archive)$/.test(path)) {
         const action = path.split('/').at(-1)!;
-        if (['start', 'paused', 'complete', 'fail', 'cancelled'].includes(action)) await authorizeTask(pool, req, id, { nodeOnly: true });
+        if (['start', 'complete', 'fail', 'cancelled'].includes(action)) await authorizeTask(pool, req, id, { nodeOnly: true });
         else { requireUser(req); await authorizeTask(pool, req, id); }
       } else if (path === '/api/v1/runtime-assignments' && req.method === 'POST') {
         requireUser(req);
@@ -491,8 +491,9 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/task-runs/:id/dispatch', wrapRun((req) => transitionTaskRun(req.params.id, 'DISPATCHING')));
   app.post('/api/v1/task-runs/:id/start', wrapRun((req) => transitionTaskRun(req.params.id, 'RUNNING')));
-  app.post('/api/v1/task-runs/:id/pause', wrapRun((req) => transitionTaskRun(req.params.id, 'PAUSE_REQUESTED', (req.body as any)?.checkpointRef)));
-  app.post('/api/v1/task-runs/:id/paused', wrapRun((req) => transitionTaskRun(req.params.id, 'PAUSED')));
+  // H-12 / TC-RUN-04：一期不提供暂停；任何入口都不得发起暂停，统一 409。
+  app.post('/api/v1/task-runs/:id/pause', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
+  app.post('/api/v1/task-runs/:id/paused', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
   app.post('/api/v1/task-runs/:id/resume', wrapRun((req) => transitionTaskRun(req.params.id, 'RESUMING', (req.body as any)?.checkpointRef)));
   app.post('/api/v1/task-runs/:id/complete', wrapRun((req) => transitionTaskRun(req.params.id, 'COMPLETED', undefined, (req.body as any)?.result)));
   app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));

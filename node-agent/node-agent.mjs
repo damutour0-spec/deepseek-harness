@@ -2,10 +2,11 @@
 // 职责：enrollment token 注册 → 心跳上报 → Desired 收敛（download/verify/activate）→ 任务执行 → 证据回传
 //
 // 配置：见 config.env.example；用法：node node-agent.mjs（或 npm start）
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { createHash, createPublicKey, randomUUID, verify as verifyEd25519 } from 'node:crypto';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, renameSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, renameSync, rmSync } from 'node:fs';
+import { freemem } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createEventOutbox } from './event-outbox.mjs';
@@ -33,15 +34,55 @@ const CONTROL = (process.env.CONTROL_PLANE ?? 'http://localhost:3000') + '/api/v
 const NODE_ID = process.env.NODE_ID;
 const INSTANCE_ID = process.env.INSTANCE_ID;
 const TOKEN = process.env.ENROLLMENT_TOKEN;
-const DSH_CLI = process.env.DSH_CLI ?? 'dsh';
 const PROVIDER = process.env.DSH_PROVIDER ?? 'deepseek-official';
 const MODEL = process.env.DSH_MODEL ?? 'deepseek-chat';
 const DSH_CWD = process.env.DSH_CWD ?? process.cwd();
+// DSH_CLI 必须在每次 spawn 时解析：测试/多任务可注入，且 config.env 在 import 后加载也不失效。
+export const resolveDshCli = (env = process.env) => env.DSH_CLI ?? 'dsh';
 const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS ?? 15000);
 const RECONCILE_MS = Number(process.env.RECONCILE_MS ?? 30000);
 const POLL_MS = Number(process.env.POLL_MS ?? 5000);
 const ARTIFACT_ROOT = process.env.ARTIFACT_ROOT ?? join(process.cwd(), 'artifacts');
 const BUNDLE_ROOT = process.env.DSH_BUNDLE_ROOT ?? resolve(__dirname, '../bundles');
+// H-12 / TC-RUN-06：SP1 停止标志目录（按 sessionId 一任务一文件）。
+const STOP_FLAG_DIR = process.env.DSH_STOP_FLAG_DIR ?? join(ARTIFACT_ROOT, 'stopflags');
+// H-12 / TC-RUN-08：SP2 shutdown 后等待进程退出的宽限；超时自动升级 SP3。
+const TERMINATION_GRACE_MS = Number(process.env.DSH_TERMINATION_GRACE_MS ?? 10000);
+// TC-RUN-09：SP1 停止标志后等待多久自动进入 SP2；每任务按 300MB 预留、节点硬上限 16 并发。
+const SP1_STOP_GRACE_MS = Number(process.env.DSH_SP1_STOP_GRACE_MS ?? 10000);
+const TASK_MEMORY_MB = 300;
+const MAX_TASK_CONCURRENCY = 16;
+export const computeTaskConcurrency = (freeBytes, configured = MAX_TASK_CONCURRENCY, hardMax = MAX_TASK_CONCURRENCY) =>
+  Math.max(1, Math.min(Number(configured) || hardMax, hardMax, Math.floor(Number(freeBytes) / (TASK_MEMORY_MB * 1024 * 1024))));
+const taskConcurrencyLimit = () => computeTaskConcurrency(freemem(), Number(process.env.MAX_CONCURRENT_TASKS ?? MAX_TASK_CONCURRENCY));
+export const stopFlagPath = (sessionId) => join(STOP_FLAG_DIR, `${String(sessionId).replace(/[^A-Za-z0-9._-]/g, '_')}.stop`);
+export const setTaskStopFlag = (sessionId) => { mkdirSync(STOP_FLAG_DIR, { recursive: true }); writeFileSync(stopFlagPath(sessionId), new Date().toISOString()); return stopFlagPath(sessionId); };
+export const clearTaskStopFlag = (sessionId) => { try { rmSync(stopFlagPath(sessionId), { force: true }); } catch {} };
+export const killProcessTree = (pid, platform = process.platform) => {
+  if (!pid) return false;
+  try {
+    if (platform === 'win32') {
+      const r = spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      return r.status === 0;
+    }
+    // POSIX 无 taskkill：递归收集子孙 PID（先叶后根）；已知限制：仅覆盖同一进程树，
+    // 若工具进程 setsid/daemonize 脱离父子关系则不在树内，需要 cgroup/Job Object 兜底。
+    const ps = spawnSync('ps', ['-eo', 'pid=,ppid='], { encoding: 'utf8' });
+    const children = new Map();
+    for (const line of (ps.stdout || '').trim().split('\n')) {
+      const [p, pp] = line.trim().split(/\s+/).map(Number);
+      if (!p || !pp) continue;
+      if (!children.has(pp)) children.set(pp, []);
+      children.get(pp).push(p);
+    }
+    const victims = [];
+    const queue = [Number(pid)];
+    while (queue.length) { const cur = queue.shift(); for (const c of children.get(cur) || []) { victims.push(c); queue.push(c); } }
+    victims.reverse();
+    for (const p of [...victims, Number(pid)]) { try { process.kill(p, 'SIGKILL'); } catch {} }
+    return true;
+  } catch { return false; }
+};
 
 export const releaseSigningPayload = (release) => canonicalJson({
   schemaVersion: 1,
@@ -95,7 +136,7 @@ let previousArtifact = null;
 let runtimeArtifact = null;
 let runtimeEvidence = null;
 let contextIdentity = null;
-let sensitiveContextActive = false;
+const sensitiveContextTasks = new Set();
 
 async function api(path, method = 'GET', body) {
   const res = await transportRequest(`${CONTROL}${path}`, {
@@ -162,7 +203,7 @@ export const runtimePatch = (payload, bundleRoot = BUNDLE_ROOT) => {
   return [{ insert: [...localize(payload.patch), ...dshSecurityPatch()] }];
 };
 export const artifactDirectory = (artifactId) => join(ARTIFACT_ROOT, INSTANCE_ID, artifactId);
-export const dshArguments = (artifact = null, cli = DSH_CLI, platform = process.platform) => {
+export const dshArguments = (artifact = null, cli = resolveDshCli(), platform = process.platform) => {
   if (!artifact) return ['--profile', 'sdk'];
   const patch = join(artifactDirectory(artifact.id), 'cordis.patch.yml');
   // shell:true 时 Node 只拼接参数，必须单独引用含空格的 overlay 路径。
@@ -227,21 +268,42 @@ export const dshCommand = (cli, platform = process.platform) =>
 export const dshSpawnOptions = (cli, platform = process.platform) => ({
   stdio: ['pipe', 'pipe', 'pipe'],
   windowsHide: true,
-  env: { ...process.env, DSH_TELEMETRY_MODE: 'DISABLED' },
+  env: { ...process.env, DSH_TELEMETRY_MODE: 'DISABLED', DSH_STOP_FLAG_DIR: STOP_FLAG_DIR },
   // Windows cannot spawn .cmd/.bat directly on current Node releases.
   shell: platform === 'win32' && /\.(cmd|bat)$/i.test(cli),
 });
-let rpc = null;
-async function ensureDsh() {
-  if (rpc) return rpc;
-  const child = spawn(dshCommand(DSH_CLI), dshArguments(runtimeArtifact), dshSpawnOptions(DSH_CLI));
+// H-12 / TC-RUN-05：每任务一个独立 DSH 进程，按 taskId 复用/释放；不再使用全局单例。
+const rpcClients = new Map();
+// TC-RUN-09：正在执行的任务控制器（SP1 停止标志 → SP2 shutdown → SP3 taskkill）。
+const activeControllers = new Map();
+const waitExit = (child, timeoutMs) => new Promise((resolveWait) => {
+  if (child.exitCode !== null) return resolveWait(true);
+  const timer = setTimeout(() => resolveWait(false), timeoutMs);
+  child.once('exit', () => { clearTimeout(timer); resolveWait(true); });
+});
+// 独立可测的 SP2→SP3 终止链：先 shutdown，grace 内未退则强杀整树。
+export async function terminateClient({ requestShutdown, waitExited, kill, graceMs = TERMINATION_GRACE_MS, label = 'dsh' } = {}) {
+  try { await requestShutdown(); } catch {}
+  const exited = await waitExited(graceMs);
+  if (!exited) {
+    console.error(`[node-agent] SP2 shutdown 超宽限 ${graceMs}ms（${label}），升级 SP3 杀整树`);
+    kill();
+    return false;
+  }
+  return true;
+}
+async function ensureDsh(taskKey = '__activation__') {
+  const key = String(taskKey);
+  if (rpcClients.has(key)) return rpcClients.get(key);
+  const cli = resolveDshCli();
+  const child = spawn(dshCommand(cli), dshArguments(runtimeArtifact, cli), dshSpawnOptions(cli));
   const sessionEvents = new Map();
   let stderr = '';
   let stderrBuffer = '';
   child.stderr.on('data', (d) => {
     const text = d.toString();
     // 上下文激活期间不转发或累积原始 stderr，避免模型分块回显敏感事实；PEP 结构化事件仍解析并脱敏。
-    if (!sensitiveContextActive) {
+    if (!sensitiveContextTasks.has(key)) {
       stderr = (stderr + text).slice(-4000);
       process.stderr.write(d);
     }
@@ -263,7 +325,7 @@ async function ensureDsh() {
   child.on('exit', (code) => {
     const detail = stderr.trim();
     rejectPending(new Error(`DSH exited before replying (code ${code})${detail ? `: ${detail}` : ''}`));
-    if (rpc?.child === child) rpc = null;
+    if (rpcClients.get(key)?.child === child) rpcClients.delete(key);
   });
   let idc = 0;
   const rl = createInterface({ input: child.stdout });
@@ -278,15 +340,24 @@ async function ensureDsh() {
   });
   const client = {
     child,
+    closed: false,
     request: (method, params = {}) => new Promise((resolve, reject) => { const id = ++idc; pending.set(id, { resolve, reject }); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); }),
     beginEvents: (sessionId) => sessionEvents.set(sessionId, []),
     takeEvents: (sessionId) => { const events = sessionEvents.get(sessionId) ?? []; sessionEvents.delete(sessionId); return events; },
     discardEvents: (sessionId) => sessionEvents.delete(sessionId),
-    close: async () => {
-      if (rpc?.child === child) rpc = null;
-      try { await client.request('shutdown'); } catch {}
-      child.kill();
+    close: async (opts = {}) => {
+      if (client.closed) return true;
+      client.closed = true;
+      if (rpcClients.get(key)?.child === child) rpcClients.delete(key);
+      const exited = await terminateClient({
+        requestShutdown: () => client.request('shutdown'),
+        waitExited: (graceMs) => waitExit(child, graceMs),
+        kill: () => killProcessTree(child.pid),
+        graceMs: opts.graceMs ?? TERMINATION_GRACE_MS,
+        label: key,
+      });
       sessionEvents.clear();
+      return exited;
     },
   };
   try {
@@ -319,8 +390,8 @@ async function ensureDsh() {
         eventCount: events.length,
       };
     }
-    // 只有初始化及激活验证全部完成后，才允许其他流程取得共享客户端。
-    rpc = client;
+    // 只有初始化及激活验证全部完成后，才允许其他流程取得该任务的客户端。
+    rpcClients.set(key, client);
     return client;
   } catch (e) {
     await client.close();
@@ -329,10 +400,22 @@ async function ensureDsh() {
   }
 }
 
+async function closeAllDsh() {
+  const clients = [...rpcClients.values()];
+  rpcClients.clear();
+  for (const c of clients) { try { await c.close(); } catch {} }
+}
+
+// 测试缝：验证“每任务一个独立进程”的 key→client 隔离；生产代码不依赖此对象。
+export const taskProcess = {
+  ensure: (taskKey) => ensureDsh(taskKey),
+  keys: () => [...rpcClients.keys()],
+};
+
 async function startRuntime(artifact) {
   observed.acceptNewTasks = false;
   const previousRuntime = runtimeArtifact;
-  await rpc?.close();
+  await closeAllDsh();
   runtimeArtifact = artifact;
   runtimeEvidence = null;
   try {
@@ -513,13 +596,65 @@ async function reconcile() {
   }
 }
 
-async function executeTask(task) {
+async function requestTaskCancel(taskId, graceMs = SP1_STOP_GRACE_MS) {
+  const controller = activeControllers.get(taskId);
+  if (!controller) return false;
+  if (controller.cancelRequested) return true;
+  controller.cancelRequested = true;
+  setTaskStopFlag(taskId);
+  console.log(`[node-agent] SP1 停止标志已写入（${taskId}），${graceMs}ms 后未结束则 SP2 shutdown`);
+  controller.sp1Timer = setTimeout(() => {
+    controller.sp1Timer = null;
+    controller.sp2At = Date.now();
+    console.log(`[node-agent] SP1 宽限到期，SP2 shutdown（${taskId}）`);
+    if (controller.client) controller.client.close().catch(() => {});
+    else controller.sp2Pending = true;
+  }, graceMs);
+  return true;
+}
+
+async function handleCancelTask(task, apiPost = api) {
+  const controller = activeControllers.get(task.id);
+  if (!controller) {
+    // 尚无本任务进程：直接写 SP1 标志并确认取消（无工具可跑）。
+    setTaskStopFlag(task.id);
+    try { await apiPost(`/task-runs/${task.id}/cancelled`, 'POST', {}); } catch {}
+    clearTaskStopFlag(task.id);
+    return 'acknowledged';
+  }
+  return (await requestTaskCancel(task.id)) ? 'sp1' : 'duplicate';
+}
+
+async function pollCancellations({ get = api, post = api } = {}) {
+  try {
+    const data = await get(`/task-runs?runtimeInstanceId=${encodeURIComponent(INSTANCE_ID)}&status=CANCEL_REQUESTED`);
+    for (const task of data.items ?? []) await handleCancelTask(task, post);
+  } catch (e) { console.error('[node-agent] 取消轮询失败:', e.message); }
+}
+
+// 测试缝：取消链（SP1→SP2→SP3）与 controller 状态；生产由 pollCancellations 调用。
+export const cancellation = {
+  request: requestTaskCancel,
+  handle: handleCancelTask,
+  poll: (opts) => pollCancellations(opts),
+  controllers: activeControllers,
+};
+
+async function executeTask(task, deps = {}) {
   console.log(`[node-agent] 领取 TaskRun ${task.id}`);
-  await api(`/task-runs/${task.id}/start`, 'POST', {});
+  const apiCall = deps.api ?? api;
   let result;
   let contexts = [];
   let secrets = [];
+  let dsh = null;
+  let cancelled = false;
+  let started = false;
+  const controller = { taskId: task.id, client: null, cancelRequested: false, sp1Timer: null, sp2Pending: false };
+  activeControllers.set(task.id, controller);
+  clearTaskStopFlag(task.id);
   try {
+    await apiCall(`/task-runs/${task.id}/start`, 'POST', {});
+    started = true;
     if (task.context_delivery_required) {
       contextIdentity ??= loadOrCreateContextIdentity(ARTIFACT_ROOT, INSTANCE_ID);
       const leaseId = `ctxlease.${randomUUID()}`;
@@ -534,13 +669,16 @@ async function executeTask(task) {
       const payload = decryptContextDelivery(delivery, contextIdentity, binding);
       contexts = payload.contexts;
       secrets = contextSecrets(contexts);
-      sensitiveContextActive = true;
+      sensitiveContextTasks.add(String(task.id));
       await api(`/task-runs/${task.id}/context-delivery/ack`, 'POST', { runtimeInstanceId: INSTANCE_ID, leaseId });
     }
-    const dsh = await ensureDsh();
+    dsh = await ensureDsh(task.id);
+    controller.client = dsh;
+    if (controller.cancelRequested && controller.sp2Pending) dsh.close().catch(() => {});
     dsh.beginEvents(task.id);
     const receipt = await dsh.request('session/prompt', { sessionId: task.id, contentBlocks: promptContent(task.input, contexts) });
     await dsh.request('session/wait', { sessionId: task.id });
+    cancelled = controller.cancelRequested;
     result = redactContextSecrets({
       messageId: receipt?.messageId ?? null,
       activation: runtimeEvidence?.policy ?? null,
@@ -548,22 +686,71 @@ async function executeTask(task) {
     }, secrets);
   } catch (e) {
     const message = errorMessage(e, secrets);
-    rpc?.discardEvents(task.id);
+    dsh?.discardEvents(task.id);
+    if (!started) {
+      // /start 失败：任务未进入执行，不回 /fail；finally 清理 controller/flag，避免泄漏。
+      console.error(`[node-agent] TaskRun ${task.id} start 失败:`, message);
+      return;
+    }
+    if (controller.cancelRequested) {
+      cancelled = true;
+      console.log(`[node-agent] TaskRun ${task.id} 已按取消链路停止`);
+      await api(`/task-runs/${task.id}/cancelled`, 'POST', {});
+      await reportEvent({ eventId: `evt.${task.id}.cancelled`, eventType: 'task.cancelled', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
+      return;
+    }
     console.error(`[node-agent] DSH 执行失败（${task.id}）:`, message);
     await api(`/task-runs/${task.id}/fail`, 'POST', { result: { error: message } });
     await reportEvent({ eventId: `evt.${task.id}.failed`, eventType: 'task.failed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
     return;
   } finally {
-    sensitiveContextActive = false;
+    if (controller.sp1Timer) clearTimeout(controller.sp1Timer);
+    activeControllers.delete(task.id);
+    // H-12/TC-RUN-05：任务结束即释放本任务独立 DSH 进程；SP2/SP3 在 close 内处理。
+    try { await dsh?.close(); } catch {}
+    clearTaskStopFlag(task.id);
+    sensitiveContextTasks.delete(String(task.id));
     contexts = [];
     secrets = [];
+  }
+  if (cancelled) {
+    await api(`/task-runs/${task.id}/cancelled`, 'POST', {});
+    await reportEvent({ eventId: `evt.${task.id}.cancelled`, eventType: 'task.cancelled', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
+    return;
   }
   await api(`/task-runs/${task.id}/complete`, 'POST', { result: result ?? null });
   await reportEvent({ eventId: `evt.${task.id}.completed`, eventType: 'task.completed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, buildDigest: observed.observedDigest, occurredAt: new Date().toISOString() });
   console.log(`[node-agent] TaskRun ${task.id} 完成并上报证据`);
 }
 
+// 并发调度器：按 limit 启动、去重、不阻塞 poll；测试可注入 execute/limit。
+export function createTaskScheduler({ limit, execute }) {
+  const running = new Map();
+  return {
+    start(task) {
+      if (!task?.id || running.has(task.id)) return false;
+      const max = typeof limit === 'function' ? limit() : limit;
+      if (running.size >= max) return false;
+      const promise = Promise.resolve()
+        .then(() => execute(task))
+        .catch((e) => console.error(`[node-agent] 任务执行异常（${task.id}）:`, e.message))
+        .finally(() => running.delete(task.id));
+      running.set(task.id, promise);
+      return true;
+    },
+    size: () => running.size,
+    wait: () => Promise.all([...running.values()]),
+  };
+}
+
+const taskScheduler = createTaskScheduler({ limit: taskConcurrencyLimit, execute: executeTask });
+function startTask(task) { return taskScheduler.start(task); }
+// 测试缝：验证 /start 失败时 controller/flag 清理；生产由 scheduler 调用 executeTask。
+export const taskExecution = { run: (task, deps) => executeTask(task, deps) };
+
 async function pollTasks() {
+  // TC-RUN-09：取消入口独立于“接新任务”，drift 期间也要处理已下发的 CANCEL_REQUESTED。
+  await pollCancellations();
   if (!canPollTasks(observed)) return;
   try {
     const assignmentData = await api(`/runtime-assignments?runtimeInstanceId=${encodeURIComponent(INSTANCE_ID)}`);
@@ -583,7 +770,7 @@ async function pollTasks() {
             console.error(`[node-agent] 拒绝执行 ${task.id}：Assignment/Release/Artifact 与当前激活事实不一致`);
             continue;
           }
-          await executeTask(task);
+          startTask(task);
         }
       }
       return;
@@ -591,7 +778,7 @@ async function pollTasks() {
     const data = await api(`/task-runs?runtimeInstanceId=${INSTANCE_ID}&status=DISPATCHING`);
     for (const task of data.items ?? []) {
       if (task.assignment_id) continue;
-      await executeTask(task);
+      startTask(task);
     }
   } catch (e) { console.error('[node-agent] 任务轮询失败:', e.message); }
 }
@@ -622,7 +809,9 @@ async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
   console.log(`[node-agent] 收到 ${signal}，优雅退出...`);
-  await rpc?.close();
+  for (const c of activeControllers.values()) { if (c.sp1Timer) clearTimeout(c.sp1Timer); }
+  activeControllers.clear();
+  await closeAllDsh();
   process.exit(0);
 }
 

@@ -58,11 +58,9 @@ export function registerTasks(app: FastifyInstance, pool: Pool) {
     return rows[0];
   }
 
-  // 暂停（记录 checkpoint）
-  app.post('/tasks/:id/pause', async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const b = req.body as any;
-    return transition(id, 'paused', b.checkpointRef ?? null, reply);
+  // H-12 / TC-RUN-04：legacy task 也不提供暂停；任何入口不得发起暂停，统一 409。
+  app.post('/tasks/:id/pause', async (_req, reply) => {
+    return reply.code(409).send({ error: 'PAUSE_NOT_SUPPORTED', message: 'task pause is not supported; stop and re-run instead' });
   });
 
   // 恢复
