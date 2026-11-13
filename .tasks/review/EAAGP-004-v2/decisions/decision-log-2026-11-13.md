@@ -344,3 +344,39 @@
 - 新开 TC-SEC-06（P0）：(a) POST /roles/assign 校验调用者，只有平台管理员或目标租户的 tenant-admin 可以授予，禁止给自己授予 admin 类角色；(b) PUT /auth/users/:userId/tenants/:tenantId 加成员资格侧检查，持有 admin 类角色的用户加入后若 ≥2 个 active 租户则 403 并写审计；(c) 授予和加入成员两条路径放在事务内，对 userId 加 pg_advisory_xact_lock，消除竞态；(d) 允许授予时也写 authz_log（sec.role.grant，R3）。GW 使用侧继续兜底。
 - 已知项：auth.permissions 尚未接线，权限点没有授予入口；接入权限点映射时，要同步扩充授予侧的拦截列表（登记到 SEC-05）。
 - 持久风险提示：在 TC-SEC-06 修复前，任何已认证用户都能调用 POST /roles/assign，包括给自己授予 admin，属于上线阻断项。
+
+## 19:18 裁定（Manager，TC-SEC-06 细化）
+- 授予人：一期只允许平台 admin 授予角色（方案 c），和 requireTenantAdmin（auth.ts:101-107）的实际行为一致，不扩大 tenant_admin 范围（对应 17:37 裁定）。tenant-admin 是 tenant-gateway-admin 的旧名，在 SEC-05 §14 中写明。租户级授予人及白名单（operator / sec-responder / automation-operator）作为二期草案登记。
+- 所有角色都不能自授（包括平台 admin），返回 403 ROLE_SELF_GRANT_FORBIDDEN。breakglass 走单独流程。
+- 新增错误码 ROLE_SELF_GRANT_FORBIDDEN、ROLE_GRANT_HUMAN_ONLY、ROLE_GRANT_INVALID(400)、AUTHZ_AUDIT_UNAVAILABLE(503)，并入错误码统一提案。审计写不进去时 fail-closed，并回滚授予。
+- 加入成员被拒时，审计 action 用 sec.membership.manage。
+- 目标用户不存在或不是 active 时，返回 400 ROLE_GRANT_INVALID 并写拒绝审计，并入 TC-SEC-06。
+- 新开 TC-SEC-07（P0）：POST /policy 不校验调用者，任何已登录用户都能写入 effect=allow 的策略。一期只允许平台 admin 写入；允许和拒绝都写 authz_log；审计写不进去时 fail-closed。在 TC-SEC-06 送 QA 之后开工，属于上线阻断项。
+
+## 19:20 补记（Manager，GW 第二轮范围依据）
+- 以下各项由 Manager 在 2026-11-13 18:37 前后的 GW 第二轮派单中裁定，当时没有单独记入本日志，现补记：
+  - 前缀解析严格化，拦截零宽、全角和百分号编码三类绕过。
+  - 非法前缀返回 400 时写 deny 审计。
+  - GET 在 SQL 层按租户过滤。
+  - web-legacy 的 vite dev proxy 增加 /gateway 和 /auth。
+  - Gateway 页租户列表加载失败时显示错误行。
+  - GW-02 的各项条件：
+    - 默认绑定 127.0.0.1，绑定非回环地址必须显式配置环境变量并输出告警。
+    - pinnedIp 要有单元测试。
+    - 超时变量不是数字时回退默认值并告警。
+- 上述各项已随 Commit 66f9535 入库，QA 复验报告 1EDEF045…4F4A 为 PASS。
+- TC-GW-02 条件①（D-15 的 E2/E3 和真实 mTLS principal）仍未满足，阻断试点放行，等 li 提供 D-15 环境后实测。
+- QA §13 的 4 条非阻断建议作为一期已知项登记，其中包括限流上限由所有租户共用、代理响应头需要字符白名单。由 GW 评估后归入后续卡。
+
+## 19:21–19:23 裁定（Manager）
+- TC-GW-03 范围扩展（QA gw-round2 §13 的建议）：
+  - gateway.ts 前缀检查注释改正为实际层数。
+  - gateway-rules-authz.test.mjs 新增用例：单租户权限点持有者写其他租户的规则，返回 TENANT_ACCESS_DENIED。
+  - gw-egress-proxy.mjs 响应头里的 code 和 requestId 加字符白名单：代理本地生成的 requestId 必须符合白名单；不合规的值不原样回显，要替换或丢弃，并写日志。
+  - 以上各项都要有测试。改动的文件先做 -gw03 备份。
+- 限流计数上限由所有租户共用：作为一期已知限制登记到 GW-deploy-notes。按租户分配配额列为二期 OQ，与 Redis 限流一并处理。
+- TC-SEC-06 小口径：
+  - ① 先校验调用者（非平台 admin 返回 403），再校验参数；缺 userId 统一返回 400 ROLE_GRANT_INVALID。原有测试第 7 例跟着修改。在 SEC-05 §14 中登记为返回码变更。
+  - ② 停用路径一期不加 advisory lock，记为已知项。
+  - ③ 读取成员资格失败时 fail-closed，返回 403 AUTHZ_DENIED；同时写服务端日志（带原因和 requestId），审计可用时写拒绝审计，并补测试。
+  - ④ 自授判断只比较 userId，识别不出同一个人的多个账号，记为已知限制，二期与身份源打通一并处理。
