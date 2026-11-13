@@ -363,3 +363,26 @@ GW 在 17:24（UTC+8）修改了 `governance/src/gateway.ts`（SHA256 前缀 `69
 1. **编号更正**：§13.2 中 `GW_EGRESS_*` 原因码一项对应的编号更正为 D-15 **S6**（`../EAAGP-004-v2/gw/GW-D15-live-env-test-plan-2026-11-13.md:182`，即把 `GW_EGRESS_*` 纳入原因码统一提案的那一项），不是 S4。本文第 334 行末尾「本节按内容登记，编号以 Manager 确认为准。」一句及该行「编号出入，需要 Manager 确认」的待确认状态**自本条起失效**，以本条为准。
 2. **(b) 当前状态**：一期**有条件接受，条件尚未满足**（与本文第 350 行一致）。Manager 已给 GW 开卡，要求补齐代理日志的 tenant、principal、requestId 字段，以及拒绝分支的日志（§13.2 所列 `gw-egress-proxy.mjs` :99、:115、:151 的 `emit` 缺字段，:110、:134、:145、:169 分支未写日志）。须等 GW 补完、QA 验证通过后，条件才算满足。
 - **补注（2026-11-13 18:20，追加人：SEC（Grok Bot 执行者））**：§13.4 第 2 条所说的「Manager 已给 GW 开卡」，卡号为 **TC-GW-02-LOG**（补齐代理日志的 tenant／principal／requestId 字段和拒绝分支日志）。18:14 的确认由 Manager 补记在 decision-log 的「18:12–18:16」一节（补记进行中，以 decision-log 为准）。
+
+## 14. Manager 裁定（2026-11-13 19:26）：方案 C 授予侧在 AUTH_DISABLED 下的口径
+
+> 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 2026-11-13 19:26 裁定（decision-log「19:26 裁定」一节；仓库当前 HEAD 为 `b8fabba`，19:26 裁定已入库。QA 补验开始时的 HEAD `ed88711` 只作对照，不以之回退）。本节是口径登记，并清 QA 对授予侧条件①的补验条件。禁止自授、目标用户有效性、审计与事务的代码实现仍属 TC-SEC-06，本段不把该卡的代码或测试写入仓库。
+
+### 14.1 单租户校验在 AUTH_DISABLED 下仍然生效（当前 policy.ts 已实现）
+
+- 当前 `governance/src/policy.ts`（写入本轮注释前 SHA256 `5F46CDA761568E918DDEB41C6F2C44F5A8DD0C186C7D13BB28354D97C5358B57`；本轮只在授予侧注释块插入说明，不改任何可执行语句）**不读取** `AUTH_DISABLED`，也不读取任何环境变量。
+- 写入本轮注释后复核：`rg -n -i "auth_disabled|process\.env|DEPLOYMENT_ENV|NODE_ENV" governance/src/policy.ts` 只命中本轮插入的注释（`:20-23`），可执行语句中 0 处读取这些变量。
+- 授予路径（注释插入后的行号）：`POST /roles/assign` 处理函数在 `:76`；`:79` 对 `isSingleTenantGrantRole(b?.role)` 无条件判定，`:80` 调用 `singleTenantGrantDenial`，`:81` 拒绝时返回 403 `TENANT_ADMIN_SINGLE_TENANT_REQUIRED`，之后才在 `:83-85` 执行 `INSERT INTO role_assignment`。中间没有任何按环境、身份或开关跳过单租户检查的分支。
+- 因此 `AUTH_DISABLED=true` 时，单租户检查仍然生效。对照：使用侧 `gateway.ts:199` 定义 `authDisabled()`，并在 `:210` 等处直接放行；授予侧没有这类旁路。`index.ts:72` 在 `AUTH_DISABLED === 'true'` 时给请求注入 `{ userId: 'dev', roles: ['admin'] }` 后返回；方案 C 只看目标用户的成员资格，不看调用者，因此照常拦截。
+- 测试依据：`governance/test/sec-role-grant-single-tenant-auth-disabled.test.mjs`（SHA256 `08EFC53E0A593CB518D2472EE82C44D37252AFE82782D6E152C619B32E45BD06`）。在 `AUTH_DISABLED=true` 下：给有 2 个 active 租户的用户授予 `tenant-gateway-admin`，返回 403 `TENANT_ADMIN_SINGLE_TENANT_REQUIRED` 并写拒绝审计；只有 1 个租户的用户授予成功。该文件已在用户电脑上通过，并计入 2026-11-13 的串行全量（357/357）。
+- 独立说明（本轮未改）：`.tasks/review/EAAGP-003/sec-05-auth-disabled-note-2026-11-13.md`（SHA256 `C1A99EF376C37AD72773902D897D0947CF9FE1F30047CDD1D30F71BA7D39121E`）。说明：该文件中 `index.ts:69` 是较早核对的行号；当前仓库该注入语句在 `index.ts:72`，以本节为准。
+- 生产环境仍禁止启用 `AUTH_DISABLED`。代码强制条件是 `DEPLOYMENT_ENV=production`（`governance/src/production-config.ts:5-7`，由 `index.ts:53` 调用 `assertProductionConfig()`，import 在 `:51`）。未设置该变量时，代码层暂无强制（`auth-security.test.mjs:50` 对此有断言）。此项为已登记的 N3（§7.1 第 6 条，本文第 23、166 行）。
+
+### 14.2 AUTH_DISABLED 下跳过与仍然生效的检查（19:26 裁定全文）
+
+口径定为两条（与 decision-log 19:26 原文一致）：
+
+1. **调用者身份检查**跟随 `auth.ts:102` 的 `requireTenantAdmin`：`AUTH_DISABLED=true` 时跳过（该函数在 `:102` 直接 `return true`）。该模式没有真实身份，生产环境禁止启用（见 14.1 的 N3）。
+2. **以下检查在 `AUTH_DISABLED` 下仍然生效**：单租户校验（沿 19:07 口径，见 14.1，当前 policy.ts 已实现）、禁止自授（包括 `index.ts:72` 注入的 `dev` 身份）、目标用户有效性、审计与事务。
+
+第 1 条，以及第 2 条中除单租户校验以外的三项，其代码实现和对应的 `AUTH_DISABLED=true` 测试属 TC-SEC-06，等本批（授予侧注释与本节）经 QA 核对、随授予侧提交之后再写入仓库。本段只登记口径，不提前落地该卡。
