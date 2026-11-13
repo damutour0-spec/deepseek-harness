@@ -44,12 +44,26 @@ export class DomainError extends Error {
   status: number;
   code: string;
   details?: Record<string, unknown>;
+  /** TC-AUTO-02b：为 true 时错误体用 GW 拒绝路径结构 {error:{code,message,requestId}}（仅新错误码使用；既有错误体不变）。 */
+  envelope?: boolean;
   constructor(status: number, code: string, message: string, details?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.code = code;
     this.details = details;
   }
+}
+
+/** 构造使用 GW 结构错误体的 DomainError（见 gateway.ts denyWithAudit）。 */
+function envelopeError(status: number, code: string, message: string): DomainError {
+  const e = new DomainError(status, code, message);
+  e.envelope = true;
+  return e;
+}
+
+/** 与 gateway.ts requestIdOf 同口径：优先 Fastify req.id。 */
+function requestIdOf(req: any): string {
+  return String(req?.id ?? req?.requestId ?? 'automation');
 }
 
 /** 纯函数：重试分类（UI/API 共用；结果待核实永不重试）。 */
@@ -165,7 +179,10 @@ export function toolStateTransition(from: string, to: string): 'ADVANCE' | 'NO_C
   return 'REGRESSION';
 }
 
-function fail(reply: FastifyReply, error: unknown) {
+function fail(reply: FastifyReply, error: unknown, req?: any) {
+  if (error instanceof DomainError && error.envelope) {
+    return reply.code(error.status).send({ error: { code: error.code, message: error.message, requestId: requestIdOf(req) } });
+  }
   if (error instanceof DomainError) {
     return reply.code(error.status).send({ error: error.code, message: error.message, ...(error.details ?? {}) });
   }
@@ -179,7 +196,7 @@ function fail(reply: FastifyReply, error: unknown) {
 
 const wrap = (handler: (req: any, reply: FastifyReply) => Promise<unknown>) =>
   async (req: any, reply: FastifyReply) => {
-    try { return await handler(req, reply); } catch (error) { return fail(reply, error); }
+    try { return await handler(req, reply); } catch (error) { return fail(reply, error, req); }
   };
 
 async function newTaskRun(client: PoolClient, runtimeInstanceId: string): Promise<{ taskId: string; runId: string }> {
@@ -637,15 +654,35 @@ export async function setToolState(pool: Pool, req: any, dispatchKey: string, in
   }
   const resultVerification = toolState === 'INVOKED_RESULT_UNKNOWN' ? 'UNKNOWN' : String(input.resultVerification ?? 'NOT_VERIFIED');
   const client = await pool.connect();
+  let committed = false;
   try {
     await client.query('BEGIN');
     const { rows } = await client.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2 FOR UPDATE', [dispatchKey, tenant]);
     const row = rows[0];
     if (!row) await dispatchNotFound(pool, req, 'auto.dispatch.tool-state', dispatchKey, tenant);
     const reason = requireReason(input);
+    /**
+     * TC-AUTO-02：HTTP 回退被拒也写审计，字段口径与进程内 syncToolStateForTaskRun 一致
+     * （automation.dispatch.tool_state_synced / result=REJECTED_REGRESSION），另记 actor、reason。
+     * 审计与拒绝在同一事务提交（不改派发记录）；审计写不进则回滚并抛 500 TOOL_STATE_AUDIT_FAILED（fail-closed，同 sync）。
+     * 响应体与状态码不变：409 TOOL_STATE_REGRESSION。
+     */
+    const rejectRegression = async (current: string, message: string, details: Record<string, unknown>): Promise<never> => {
+      try {
+        await audit(client, { ...row, tool_state: current }, 'tool_state_synced', {
+          eventId: null, taskRunId: row.run_id ?? row.task_id ?? null, from: current, to: toolState,
+          result: 'REJECTED_REGRESSION', source: 'MANUAL', actor: principalOf(req), reason,
+        });
+      } catch (auditError: any) {
+        throw envelopeError(500, 'TOOL_STATE_AUDIT_FAILED', `回退被拒审计写入失败：${String(auditError?.message ?? auditError).slice(0, 300)}`);
+      }
+      await client.query('COMMIT');
+      committed = true;
+      throw new DomainError(409, 'TOOL_STATE_REGRESSION', message, details);
+    };
     const transition = toolStateTransition(String(row.tool_state), toolState);
     if (transition === 'REGRESSION') {
-      throw new DomainError(409, 'TOOL_STATE_REGRESSION', `tool_state 只进不退：${row.tool_state} → ${toolState} 被拒绝`, {
+      await rejectRegression(String(row.tool_state), `tool_state 只进不退：${row.tool_state} → ${toolState} 被拒绝`, {
         current: row.tool_state, attempted: toolState,
       });
     }
@@ -653,24 +690,47 @@ export async function setToolState(pool: Pool, req: any, dispatchKey: string, in
       await client.query('COMMIT');
       return { dispatch: row, applied: false, reason: 'NO_CHANGE' };
     }
-    let updated = await client.query(
+    const runUpdate = () => client.query(
       `UPDATE market_trigger_dispatch SET tool_state=$2, result_verification=$3, last_error=COALESCE($4,last_error), updated_at=now()
         WHERE dispatch_key=$1 AND tenant_id=$5 AND ${TOOL_STATE_RANK_SQL} < $6 RETURNING *`,
       [dispatchKey, toolState, resultVerification, input.errorCode ?? null, tenant, TOOL_STATE_RANK[toolState as ToolState]],
     );
-    if (!updated.rows[0]) {
-      throw new DomainError(409, 'TOOL_STATE_REGRESSION', 'tool_state 已被并发推进，拒绝回退', { attempted: toolState });
+    let updated = await runUpdate();
+    let from = String(row.tool_state);
+    /**
+     * TC-AUTO-02b：条件 UPDATE 命中 0 行（并发路径）——先重读当前 tool_state，再按 sync 规则判定：
+     * 记录已不存在 → 404 DISPATCH_NOT_FOUND；与尝试值相同 → NO_CHANGE（同现有 HTTP 无变化响应，不写回退审计）；
+     * 已推进得更远 → 409 TOOL_STATE_REGRESSION + REJECTED_REGRESSION 审计；仍落后 → 按当前值重试一次，再落空回滚并 409 TOOL_STATE_CONFLICT。
+     */
+    for (let retried = false; !updated.rows[0]; retried = true) {
+      const cur = await client.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [dispatchKey, tenant]);
+      const curRow = cur.rows[0];
+      if (!curRow) throw new DomainError(404, 'DISPATCH_NOT_FOUND', '派发记录不存在');
+      const curTransition = toolStateTransition(String(curRow.tool_state), toolState);
+      if (curTransition === 'NO_CHANGE') {
+        await client.query('COMMIT');
+        committed = true;
+        return { dispatch: curRow, applied: false, reason: 'NO_CHANGE' };
+      }
+      if (curTransition === 'REGRESSION') {
+        // TC-AUTO-02c：响应体与非并发回退 409 一致（current + attempted）
+        await rejectRegression(String(curRow.tool_state), 'tool_state 已被并发推进，拒绝回退', { current: curRow.tool_state, attempted: toolState });
+      }
+      if (retried) throw new DomainError(409, 'TOOL_STATE_CONFLICT', 'tool_state 并发更新冲突，重试一次仍未生效，请稍后重试');
+      from = String(curRow.tool_state);
+      updated = await runUpdate();
     }
     await audit(client, updated.rows[0], 'tool_state_set', {
-      from: row.tool_state, to: toolState, reason, actor: principalOf(req), source: 'MANUAL',
+      from, to: toolState, reason, actor: principalOf(req), source: 'MANUAL',
     });
     if (toolState === 'INVOKED_RESULT_UNKNOWN') {
       updated = { rows: [await markDeadLetter(client, updated.rows[0], 'INVOKED_RESULT_UNKNOWN：工具已执行、结果未知', 'EVT_RESULT_UNVERIFIED')] } as any;
     }
     await client.query('COMMIT');
-    return { dispatch: updated.rows[0], applied: true, from: row.tool_state, to: toolState };
+    committed = true;
+    return { dispatch: updated.rows[0], applied: true, from, to: toolState };
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (!committed) await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();

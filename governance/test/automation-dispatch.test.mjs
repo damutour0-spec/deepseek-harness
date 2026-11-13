@@ -665,3 +665,377 @@ test('S4：admin 访问本租户正例仍通过（创建/显式 ?tenantId=本租
     await adminApp.close();
   }
 });
+
+// ---- TC-AUTO-02（2026-11-13）：HTTP 回退审计、FLT 端到端不回退、shouldSyncDerivedState、admin 本租户 retry/replay ----
+/** 真实 HTTP（listen 0 动态端口）；x-node 头走节点证书身份（FLT 事件入口），否则为本租户 automation-operator。 */
+async function startListenApp(db = pool) {
+  const srv = Fastify({ logger: false });
+  srv.addHook('onRequest', async (req) => {
+    req.auth = String(req.headers['x-node'] ?? '')
+      ? { nodeId: 'node.a', tenantId: TENANT }
+      : { userId: 'u.tc02', roles: ['automation-operator'], tenantIds: [TENANT], defaultTenantId: TENANT };
+  });
+  registerAutomationDispatch(srv, db);
+  registerFltToolEvents(srv, db);
+  await srv.listen({ port: 0, host: '127.0.0.1' });
+  const base = `http://127.0.0.1:${srv.server.address().port}`;
+  const call = async (method, path, body, headers = {}) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* 非 JSON */ }
+    return { status: res.status, json, text };
+  };
+  return { srv, call };
+}
+
+test('TC-AUTO-02(a)：HTTP /tool-state 回退 409 响应不变，并写 REJECTED_REGRESSION 审计（口径同进程内，含 actor/reason）', async () => {
+  const { srv, call } = await startListenApp();
+  try {
+    const c = await call('POST', '/api/v1/automation/dispatches', { subscriptionId: 'sub.tc02.a', subscriptionRevision: 1, triggerType: 'SCHEDULE', dedupKey: 'tc02a:1', bucket: 'b1' });
+    assert.equal(c.status, 200, c.text);
+    const key = c.json.dispatch.dispatch_key;
+    const d = await call('POST', `/api/v1/automation/dispatches/${key}/dispatch`, { runtimeInstanceId: RUNTIME });
+    assert.equal(d.status, 200, d.text);
+    const runId = d.json.runId;
+    assert.equal((await call('POST', `/api/v1/automation/dispatches/${key}/tool-state`, { toolState: 'INVOKED', reason: '核对回执' })).status, 200);
+    const before = await pool.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [key, TENANT]);
+    const res = await call('POST', `/api/v1/automation/dispatches/${key}/tool-state`, { toolState: 'NOT_INVOKED', reason: '误操作回退' });
+    assert.equal(res.status, 409, res.text);
+    assert.deepEqual(Object.keys(res.json).sort(), ['attempted', 'current', 'error', 'message']);
+    assert.equal(res.json.error, 'TOOL_STATE_REGRESSION');
+    assert.equal(res.json.current, 'INVOKED');
+    assert.equal(res.json.attempted, 'NOT_INVOKED');
+    const after = await pool.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [key, TENANT]);
+    assert.deepEqual(after.rows[0], before.rows[0], '回退被拒不得改派发记录');
+    const audits = await outboxOf(key, 'automation.dispatch.tool_state_synced');
+    assert.equal(audits.length, 1);
+    const a = audits[0];
+    assert.equal(a.result, 'REJECTED_REGRESSION');
+    assert.equal(a.from, 'INVOKED');
+    assert.equal(a.to, 'NOT_INVOKED');
+    assert.equal(a.source, 'MANUAL');
+    assert.equal(a.actor, 'u.tc02');
+    assert.equal(a.reason, '误操作回退');
+    assert.equal(a.eventId, null);
+    assert.equal(a.taskRunId, runId);
+    assert.equal(a.tenantId, TENANT);
+    assert.equal(a.dispatchKey, key);
+    // 与进程内 sync 的回退审计字段口径一致：HTTP 审计字段 = sync 审计字段 + actor + reason
+    const { dispatch: d2 } = await create('sub.tc02.a.shape');
+    const run2 = (await dispatch(d2.dispatch_key)).json().runId;
+    await syncToolStateForTaskRun(pool, run2, 'COMPLETED', TENANT, { eventId: 'evt.tc02.shape.1' });
+    const back = await syncToolStateForTaskRun(pool, run2, 'NOT_INVOKED', TENANT, { eventId: 'evt.tc02.shape.2' });
+    assert.equal(back.reason, 'TOOL_STATE_REGRESSION');
+    const syncAudit = (await outboxOf(d2.dispatch_key, 'automation.dispatch.tool_state_synced')).find((x) => x.result === 'REJECTED_REGRESSION');
+    assert.deepEqual(Object.keys(a).sort(), [...Object.keys(syncAudit), 'actor', 'reason'].sort());
+    assert.equal(syncAudit.source, 'FLT_TOOL_EVENT');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('TC-AUTO-02(a)：回退被拒审计写不进 → 500 TOOL_STATE_AUDIT_FAILED，事务回滚、记录不变（fail-closed）', async () => {
+  const { setToolState } = await import('../src/automation/dispatch.ts');
+  const { dispatch: d } = await create('sub.tc02.auditfail');
+  const runId = (await dispatch(d.dispatch_key)).json().runId;
+  await syncToolStateForTaskRun(pool, runId, 'COMPLETED', TENANT, { eventId: 'evt.tc02.af' });
+  const before = await pool.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [d.dispatch_key, TENANT]);
+  const flaky = {
+    query: (...a) => pool.query(...a),
+    connect: async () => {
+      const real = await pool.connect();
+      return {
+        query: (sql, ...rest) => (String(sql).includes('INSERT INTO outbox_events') ? Promise.reject(new Error('outbox down')) : real.query(sql, ...rest)),
+        release: () => real.release(),
+      };
+    },
+  };
+  const req = { auth: { userId: 'u.tc02', roles: ['automation-operator'], tenantIds: [TENANT], defaultTenantId: TENANT }, query: {} };
+  await assert.rejects(setToolState(flaky, req, d.dispatch_key, { toolState: 'NOT_INVOKED', reason: 'x' }), (e) => e.code === 'TOOL_STATE_AUDIT_FAILED' && e.status === 500);
+  const after = await pool.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [d.dispatch_key, TENANT]);
+  assert.deepEqual(after.rows[0], before.rows[0]);
+  const regress = (await outboxOf(d.dispatch_key, 'automation.dispatch.tool_state_synced')).filter((x) => x.result === 'REJECTED_REGRESSION');
+  assert.equal(regress.length, 0);
+});
+
+test('TC-AUTO-02(b)：FLT HTTP 端到端，派发已 INVOKED 后新调用只有 STARTED → 推导 UNKNOWN，AUTO 拒绝回退，派发仍 INVOKED', async () => {
+  const { srv, call } = await startListenApp();
+  try {
+    const c = await call('POST', '/api/v1/automation/dispatches', { subscriptionId: 'sub.tc02.b', subscriptionRevision: 1, triggerType: 'SCHEDULE', dedupKey: 'tc02b:1', bucket: 'b1' });
+    const key = c.json.dispatch.dispatch_key;
+    const runId = (await call('POST', `/api/v1/automation/dispatches/${key}/dispatch`, { runtimeInstanceId: RUNTIME })).json.runId;
+    const t = Date.now();
+    const ev = (id, call_, phase, seq, s, extra = {}) => call('POST', '/api/v1/market/dsh/tool-events', {
+      eventId: `evt.${runId}.${id}`, runtimeInstanceId: RUNTIME, taskRunId: runId, toolCallId: call_, toolId: 'pwsh', phase, sequence: seq,
+      occurredAt: new Date(t + s * 1000).toISOString(), ...extra,
+    }, { 'x-node': 'node.a' });
+    assert.equal((await ev('a.s', 'a', 'STARTED', 1, 1)).status, 200);
+    const fin = await ev('a.f', 'a', 'FINISHED', 2, 2, { resultCode: 'SUCCESS' });
+    assert.equal(fin.status, 200, fin.text);
+    assert.equal(fin.json.state.state, 'COMPLETED');
+    const mid = await pool.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [key, TENANT]);
+    assert.equal(mid.rows[0].tool_state, 'INVOKED');
+    const b = await ev('b.s', 'b', 'STARTED', 3, 3);
+    assert.equal(b.status, 200, b.text);
+    assert.equal(b.json.state.state, 'INVOKED_RESULT_UNKNOWN', '前提：FLT 推导为 UNKNOWN 并下发');
+    const row = await pool.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [key, TENANT]);
+    assert.equal(row.rows[0].tool_state, 'INVOKED', 'INVOKED → UNKNOWN 不得回退');
+    assert.deepEqual(row.rows[0], mid.rows[0], '派发记录不被改写');
+    const audits = await outboxOf(key, 'automation.dispatch.tool_state_synced');
+    assert.deepEqual(audits.map((x) => [x.result, x.from, x.to, x.eventId, x.source]), [
+      ['APPLIED', 'NOT_INVOKED', 'INVOKED_RESULT_UNKNOWN', `evt.${runId}.a.s`, 'FLT_TOOL_EVENT'],
+      ['APPLIED', 'INVOKED_RESULT_UNKNOWN', 'INVOKED', `evt.${runId}.a.f`, 'FLT_TOOL_EVENT'],
+      ['REJECTED_REGRESSION', 'INVOKED', 'INVOKED_RESULT_UNKNOWN', `evt.${runId}.b.s`, 'FLT_TOOL_EVENT'],
+    ]);
+    const failed = await pool.query('SELECT tool_state_sync_failed_at FROM flt_resource_tool_event WHERE event_id=$1', [`evt.${runId}.b.s`]);
+    assert.equal(failed.rows[0].tool_state_sync_failed_at, null, '回退被拒不是同步失败');
+    await pool.query("UPDATE market_trigger_dispatch SET status='REJECTED', last_error='EVT_RUN_FAILED' WHERE dispatch_key=$1 AND tenant_id=$2", [key, TENANT]);
+    const retry = await call('POST', `/api/v1/automation/dispatches/${key}/retry`, { runtimeInstanceId: RUNTIME });
+    assert.equal(retry.status, 409, retry.text);
+    assert.equal(retry.json.error, 'DISPATCH_TOOL_INVOKED');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('TC-AUTO-02(c)：shouldSyncDerivedState 各分支', async () => {
+  const { shouldSyncDerivedState } = await import('../src/flt-tool-events.ts');
+  assert.equal(typeof shouldSyncDerivedState, 'function');
+  assert.equal(shouldSyncDerivedState(null), false, '无推导结果不下发');
+  assert.equal(shouldSyncDerivedState({ state: 'NOT_INVOKED', lastEvent: null }), true, '无事件的 NOT_INVOKED 照常下发');
+  assert.equal(shouldSyncDerivedState({ state: 'NOT_INVOKED', lastEvent: { event_id: 'e1' } }), false, '已有事件时 NOT_INVOKED 不下发');
+  for (const state of ['INVOKED_RESULT_UNKNOWN', 'COMPLETED', 'FAILED']) {
+    assert.equal(shouldSyncDerivedState({ state, lastEvent: { event_id: 'e1' } }), true, state);
+  }
+});
+
+test('TC-AUTO-02(d)：admin 本租户 retry 与 replay 正例（replay 必带 reason）', async () => {
+  const { adminApp, call } = await startAdminApp();
+  try {
+    const c = await call('POST', '/api/v1/automation/dispatches', { subscriptionId: 'sub.tc02.d', subscriptionRevision: 1, triggerType: 'SCHEDULE', dedupKey: 'tc02d:1', bucket: 'b1' });
+    assert.equal(c.status, 200, c.text);
+    const key = c.json.dispatch.dispatch_key;
+    assert.equal((await call('POST', `/api/v1/automation/dispatches/${key}/dispatch`, { runtimeInstanceId: RUNTIME })).status, 200);
+    await pool.query("UPDATE market_trigger_dispatch SET status='REJECTED', tool_state='NOT_INVOKED', last_error='EVT_DISPATCH_FAILED' WHERE dispatch_key=$1 AND tenant_id=$2", [key, TENANT]);
+    const retry = await call('POST', `/api/v1/automation/dispatches/${key}/retry`, { runtimeInstanceId: RUNTIME });
+    assert.equal(retry.status, 200, retry.text);
+    assert.equal(retry.json.attemptNo, 2);
+    assert.equal(retry.json.dispatch.tenant_id, TENANT);
+    await pool.query(
+      `UPDATE market_trigger_dispatch SET status='REJECTED', tool_state='NOT_INVOKED', dead_letter_id='dl_tc02d', dead_letter_reason='RETRY_EXHAUSTED', dead_letter_at=now()
+        WHERE dispatch_key=$1 AND tenant_id=$2`, [key, TENANT]);
+    const noReason = await call('POST', `/api/v1/automation/dispatches/${key}/replay`, { runtimeInstanceId: RUNTIME });
+    assert.equal(noReason.status, 400, noReason.text);
+    assert.equal(noReason.json.error, 'REASON_REQUIRED');
+    const replay = await call('POST', `/api/v1/automation/dispatches/${key}/replay`, { runtimeInstanceId: RUNTIME, reason: 'admin 本租户人工重放' });
+    assert.equal(replay.status, 200, replay.text);
+    assert.equal(replay.json.attemptNo, 3);
+    const audits = await outboxOf(key, 'automation.dispatch.dead_letter_replayed');
+    assert.equal(audits.at(-1).actor, 'u.admin');
+    assert.equal(audits.at(-1).reason, 'admin 本租户人工重放');
+    const denials = await pool.query('SELECT count(*)::int AS n FROM authz_log WHERE resource=$1 AND allowed=false', [`automation_dispatch:${key}`]);
+    assert.equal(denials.rows[0].n, 0);
+  } finally {
+    await adminApp.close();
+  }
+});
+
+// ---- TC-AUTO-02b（2026-11-13）：TOOL_STATE_AUDIT_FAILED 错误体（GW 结构）+ update 命中 0 行的并发路径 ----
+const TOOL_STATE_UPDATE_PREFIX = 'UPDATE market_trigger_dispatch SET tool_state=$2, result_verification=$3, last_error=';
+
+/**
+ * 注入式连接池：setToolState 的条件 UPDATE 执行前调用 hook(realClient, params, n)，
+ * 在同一事务内模拟"另一写者已提交的并发更新"；hook 返回对象时直接作为该次 UPDATE 结果（不执行）。
+ * 其他语句原样透传。这样可稳定复现条件 UPDATE 命中 0 行。
+ */
+function racingPool(hook) {
+  let n = 0;
+  return {
+    query: (...a) => pool.query(...a),
+    connect: async () => {
+      const real = await pool.connect();
+      return {
+        query: async (sql, ...rest) => {
+          if (String(sql).startsWith(TOOL_STATE_UPDATE_PREFIX)) {
+            n += 1;
+            const faked = await hook(real, rest[0], n);
+            if (faked) return faked;
+          }
+          return real.query(sql, ...rest);
+        },
+        release: () => real.release(),
+      };
+    },
+    get updateCalls() { return n; },
+  };
+}
+
+async function freshDispatched(tag) {
+  const { dispatch: d } = await create(`sub.tc02b.${tag}`);
+  const res = await dispatch(d.dispatch_key);
+  assert.equal(res.statusCode, 200, res.body);
+  return { key: d.dispatch_key, runId: res.json().runId };
+}
+const rowOf = async (key) => (await pool.query('SELECT * FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [key, TENANT])).rows[0];
+const setBy = (real, key, state) => real.query('UPDATE market_trigger_dispatch SET tool_state=$1 WHERE dispatch_key=$2 AND tenant_id=$3', [state, key, TENANT]);
+
+test('TC-AUTO-02b：HTTP 回退被拒审计写不进 → 500，错误体为 GW 结构 {error:{code,message,requestId}}，回滚', async () => {
+  const { key, runId } = await freshDispatched('envelope');
+  await syncToolStateForTaskRun(pool, runId, 'COMPLETED', TENANT, { eventId: 'evt.tc02b.env' });
+  const before = await rowOf(key);
+  const flaky = {
+    query: (...a) => pool.query(...a),
+    connect: async () => {
+      const real = await pool.connect();
+      return {
+        query: (sql, ...rest) => (String(sql).includes('INSERT INTO outbox_events') ? Promise.reject(new Error('outbox down')) : real.query(sql, ...rest)),
+        release: () => real.release(),
+      };
+    },
+  };
+  const { srv, call } = await startListenApp(flaky);
+  try {
+    const res = await call('POST', `/api/v1/automation/dispatches/${key}/tool-state`, { toolState: 'NOT_INVOKED', reason: '回退' });
+    assert.equal(res.status, 500, res.text);
+    assert.deepEqual(Object.keys(res.json), ['error']);
+    assert.deepEqual(Object.keys(res.json.error).sort(), ['code', 'message', 'requestId']);
+    assert.equal(res.json.error.code, 'TOOL_STATE_AUDIT_FAILED');
+    assert.match(res.json.error.message, /回退被拒审计写入失败/);
+    assert.equal(typeof res.json.error.requestId, 'string');
+    assert.ok(res.json.error.requestId.length > 0);
+    assert.deepEqual(await rowOf(key), before, 'fail-closed：回滚、记录不变');
+  } finally {
+    await srv.close();
+  }
+  // 对照：审计正常时同一回退仍是既有 409 扁平错误体（不变）
+  const { srv: srv2, call: call2 } = await startListenApp();
+  try {
+    const r409 = await call2('POST', `/api/v1/automation/dispatches/${key}/tool-state`, { toolState: 'NOT_INVOKED', reason: '回退' });
+    assert.equal(r409.status, 409, r409.text);
+    assert.deepEqual(Object.keys(r409.json).sort(), ['attempted', 'current', 'error', 'message'], '409 错误体不变');
+    assert.equal(r409.json.error, 'TOOL_STATE_REGRESSION');
+  } finally {
+    await srv2.close();
+  }
+});
+
+test('TC-AUTO-02b 并发：UPDATE 命中 0 行且当前已等于尝试值 → 200 NO_CHANGE（同现有无变化响应），不写回退审计', async () => {
+  const { key } = await freshDispatched('race.same');
+  const racing = racingPool(async (real, params, n) => { if (n === 1) await setBy(real, params[0], 'INVOKED'); });
+  const { srv, call } = await startListenApp(racing);
+  try {
+    const res = await call('POST', `/api/v1/automation/dispatches/${key}/tool-state`, { toolState: 'INVOKED', reason: '并发同值' });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(racing.updateCalls, 1, '确实走到了条件 UPDATE 且只执行一次');
+    assert.deepEqual(Object.keys(res.json).sort(), ['applied', 'dispatch', 'reason'], '与现有 NO_CHANGE 响应同形');
+    assert.equal(res.json.applied, false);
+    assert.equal(res.json.reason, 'NO_CHANGE');
+    assert.equal(res.json.dispatch.tool_state, 'INVOKED');
+  } finally {
+    await srv.close();
+  }
+  // 对照：现有无变化路径的响应形状
+  const plain = await setTool(key, 'INVOKED');
+  assert.equal(plain.statusCode, 200);
+  assert.deepEqual(Object.keys(plain.json()).sort(), ['applied', 'dispatch', 'reason']);
+  assert.equal(plain.json().reason, 'NO_CHANGE');
+  assert.equal((await rowOf(key)).tool_state, 'INVOKED');
+  const synced = await outboxOf(key, 'automation.dispatch.tool_state_synced');
+  assert.equal(synced.filter((x) => x.result === 'REJECTED_REGRESSION').length, 0, '同值不写回退审计');
+  assert.equal((await outboxOf(key, 'automation.dispatch.tool_state_set')).length, 0, '未生效不写 tool_state_set');
+});
+
+test('TC-AUTO-02b 并发：UPDATE 命中 0 行且当前已推进更远 → 409 TOOL_STATE_REGRESSION 并写 REJECTED_REGRESSION 审计', async () => {
+  const { key, runId } = await freshDispatched('race.further');
+  let raced = null;
+  const racing = racingPool(async (real, params, n) => { if (n === 1) await setBy(real, params[0], 'INVOKED'); });
+  const { srv, call } = await startListenApp(racing);
+  try {
+    const res = await call('POST', `/api/v1/automation/dispatches/${key}/tool-state`, { toolState: 'INVOKED_RESULT_UNKNOWN', reason: '并发更远' });
+    assert.equal(res.status, 409, res.text);
+    assert.equal(racing.updateCalls, 1);
+    assert.equal(res.json.error, 'TOOL_STATE_REGRESSION');
+    assert.equal(res.json.attempted, 'INVOKED_RESULT_UNKNOWN');
+    raced = res.json;
+  } finally {
+    await srv.close();
+  }
+  const row = await rowOf(key);
+  assert.equal(row.tool_state, 'INVOKED', '并发写者的推进保留，不回退');
+  // TC-AUTO-02c：current 等于重读得到的值；键集合与非并发回退 409 完全一致
+  assert.equal(raced.current, row.tool_state);
+  assert.equal(raced.current, 'INVOKED');
+  const { key: keyPlain } = await freshDispatched('race.further.plain');
+  assert.equal((await setTool(keyPlain, 'INVOKED')).statusCode, 200);
+  const plain409 = await setTool(keyPlain, 'INVOKED_RESULT_UNKNOWN');
+  assert.equal(plain409.statusCode, 409, plain409.body);
+  assert.equal(plain409.json().error, 'TOOL_STATE_REGRESSION');
+  assert.deepEqual(Object.keys(raced).sort(), Object.keys(plain409.json()).sort(), '并发回退与非并发回退 409 键集合一致');
+  assert.deepEqual(Object.keys(raced).sort(), ['attempted', 'current', 'error', 'message']);
+  assert.equal(row.dead_letter_id, null, '未按 UNKNOWN 进死信');
+  const audits = (await outboxOf(key, 'automation.dispatch.tool_state_synced')).filter((x) => x.result === 'REJECTED_REGRESSION');
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].from, 'INVOKED');
+  assert.equal(audits[0].to, 'INVOKED_RESULT_UNKNOWN');
+  assert.equal(audits[0].source, 'MANUAL');
+  assert.equal(audits[0].actor, 'u.tc02');
+  assert.equal(audits[0].reason, '并发更远');
+  assert.equal(audits[0].taskRunId, runId);
+  assert.equal(audits[0].toolState, 'INVOKED');
+  assert.equal((await outboxOf(key, 'automation.dispatch.tool_state_set')).length, 0);
+});
+
+test('TC-AUTO-02b 并发：UPDATE 命中 0 行且记录已不存在 → 404 DISPATCH_NOT_FOUND，回滚', async () => {
+  const { key } = await freshDispatched('race.gone');
+  const racing = racingPool(async (real, params, n) => {
+    if (n === 1) await real.query('DELETE FROM market_trigger_dispatch WHERE dispatch_key=$1 AND tenant_id=$2', [params[0], TENANT]);
+  });
+  const { srv, call } = await startListenApp(racing);
+  try {
+    const res = await call('POST', `/api/v1/automation/dispatches/${key}/tool-state`, { toolState: 'INVOKED', reason: '并发删除' });
+    assert.equal(res.status, 404, res.text);
+    assert.equal(res.json.error, 'DISPATCH_NOT_FOUND');
+  } finally {
+    await srv.close();
+  }
+  assert.ok(await rowOf(key), '注入的删除随事务回滚，原记录仍在');
+  assert.equal((await rowOf(key)).tool_state, 'NOT_INVOKED');
+});
+
+test('TC-AUTO-02b 并发：UPDATE 命中 0 行但当前仍落后 → 按当前值重试一次生效；再落空 409 TOOL_STATE_CONFLICT 回滚', async () => {
+  const { key } = await freshDispatched('race.behind');
+  const once = racingPool(async (_real, _params, n) => (n === 1 ? { rows: [], rowCount: 0 } : null));
+  const s1 = await startListenApp(once);
+  try {
+    const res = await s1.call('POST', `/api/v1/automation/dispatches/${key}/tool-state`, { toolState: 'INVOKED', reason: '重试一次' });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(once.updateCalls, 2, '重试了一次');
+    assert.equal(res.json.applied, true);
+    assert.equal(res.json.from, 'NOT_INVOKED');
+    assert.equal(res.json.to, 'INVOKED');
+  } finally {
+    await s1.srv.close();
+  }
+  assert.equal((await rowOf(key)).tool_state, 'INVOKED');
+  assert.equal((await outboxOf(key, 'automation.dispatch.tool_state_set')).length, 1);
+
+  const { key: key2 } = await freshDispatched('race.behind2');
+  const before = await rowOf(key2);
+  const always = racingPool(async () => ({ rows: [], rowCount: 0 }));
+  const s2 = await startListenApp(always);
+  try {
+    const res = await s2.call('POST', `/api/v1/automation/dispatches/${key2}/tool-state`, { toolState: 'INVOKED', reason: '一直落空' });
+    assert.equal(res.status, 409, res.text);
+    assert.equal(always.updateCalls, 2, '只重试一次');
+    assert.equal(res.json.error, 'TOOL_STATE_CONFLICT');
+  } finally {
+    await s2.srv.close();
+  }
+  assert.deepEqual(await rowOf(key2), before);
+  assert.equal((await outboxOf(key2, 'automation.dispatch.tool_state_synced')).length, 0);
+});
