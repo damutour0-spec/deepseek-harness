@@ -8,7 +8,7 @@
 
 ## 1. 注册表不变量与判定
 
-1. canonical Action 为小写 `<domain>.<noun>.<verb>`；域仅 `ast／rbr／sec／mkt／fleet／run／kcx`。Decision、ApprovalRequest、ActionExecution、OfflineLease、AuditEvent 只保存 canonical 值。
+1. canonical Action 为小写 `<domain>.<noun>.<verb>`；域仅 `ast／rbr／sec／mkt／dsh／fleet／run／kcx`（`dsh` 为 T4-CGATE v2.1 新增）。Decision、ApprovalRequest、ActionExecution、OfflineLease、AuditEvent 只保存 canonical 值。
 2. 五元输入为 Principal／ResourceRef／Action／Environment／RequestContext。身份、成员、角色、资源 tenant／owner／parent／classification／risk／digest 均由服务端派生；请求体的 `principal／roles／scopes／tenantId／approverId／nodeId` 不是权威事实。
 3. 判定顺序：认证与 active→selectedTenant 成员→Action 注册→资源归属→候选策略→explicit deny→精确 allow→approval／online／lease／MFA／redaction／egress obligations。未知 Action、别名歧义、无归属、版本不明、策略后端不可用均失败关闭。
 4. 列表在 SQL／检索层下推 tenant、对象范围、classification、ShareGrant，再分页和计数；详情无权与不存在统一 `404 RESOURCE_NOT_FOUND`，真实 `OBJECT_TENANT_DENIED` 只进安全审计。
@@ -48,9 +48,9 @@
 | `release.desired.write` | `fleet.desired.write` | 只写目标状态 |
 | `market.catalog.read`／`market.package.read` | `mkt.catalog.read`／`mkt.package.read` | 可见不等于安装 |
 | `market.publish` | `mkt.package.publish` | 来源包发布 |
-| `market.install.request` | `mkt.install.request` | 安装申请 |
-| `market.install.approve` | `mkt.install.approve` | 独立审批 |
-| `market.install` | `mkt.install.execute` | 安装后仍需执行授权 |
+| `market.install.request` | `mkt.install.request` | 退役（ADR-13）：仅历史回放；新写走 `mkt.grant.request` |
+| `market.install.approve` | `mkt.install.approve` | 退役：仅历史回放；新写按 kind 分流到 `mkt.grant.approve`／`mkt.automation.approve` |
+| `market.install` | `mkt.install.execute` | 退役：仅历史回放；安装后仍需执行授权的事实不改写，新写走 `mkt.grant.*`／`mkt.automation.subscribe` |
 | `identity.sync` | `sec.identity.sync` | 仅同步服务或身份管理员 |
 | `membership.read`／`membership.manage` | `sec.membership.read`／`sec.membership.manage` | 目标租户范围 |
 | `role.assignment.manage` | `sec.role.grant` | 可委派上限、禁止自提权 |
@@ -73,7 +73,8 @@
 - AST：`ast.definition.create`、`ast.definition.read`、`ast.definition.update`、`ast.asset.list`、`ast.asset.read`、`ast.draft.create`、`ast.draft.update`、`ast.draft.write`、`ast.draft.delete`、`ast.version.freeze`、`ast.version.publish`、`ast.version.read`、`ast.version.deprecate`、`ast.version.readreferences`、`ast.version.consume`、`ast.version.export`、`ast.content.read`、`ast.dependency.update`、`ast.dependency.readgraph`、`ast.share.create`、`ast.share.revoke`、`ast.share.read`、`ast.variant.create`、`ast.variant.update`、`ast.variant.rebase`、`ast.variant.materialize`、`ast.variant.readdiff`、`ast.variant.derive`、`ast.candidate.create`、`ast.candidate.transform`、`ast.candidate.review`、`ast.candidate.handoff`、`ast.schema.validate`、`ast.schema.bindterm`、`ast.ontology.createterm`、`ast.ontology.deprecateterm`、`ast.ontology.reviewmapping`、`ast.impact.analyze`、`ast.impact.read`、`ast.audit.read`、`ast.tool.evaluate`、`ast.evaluation.append`、`ast.connector.discover`、`ast.connector.acceptproposal`。
 - RBR：`rbr.role.read`、`rbr.role.create`、`rbr.role.update`、`rbr.role.write`、`rbr.role.execute`、`rbr.package.read`、`rbr.package.create`、`rbr.package.consume`、`rbr.package.compose`、`rbr.workflow.create`、`rbr.workflow.read`、`rbr.workflow.validate`、`rbr.workflow.cancel`、`rbr.workflow.replace`、`rbr.artifact.build`、`rbr.artifact.read`、`rbr.artifact.download`、`rbr.artifact.activate`、`rbr.evaluation.create`、`rbr.evaluation.read`、`rbr.approval.create`、`rbr.approval.read`、`rbr.approval.consume`、`rbr.release.create`、`rbr.release.execute`、`rbr.release.start`、`rbr.release.pause`、`rbr.release.resume`、`rbr.release.rollback`、`rbr.release.approve`、`rbr.rollout.create`、`rbr.rollout.advance`、`rbr.target.read`、`rbr.target.write`、`rbr.assignment.read`。
 - SEC：`sec.identity.sync`、`sec.membership.read`、`sec.membership.manage`、`sec.role.grant`、`sec.policy.read`、`sec.policy.write`、`sec.policy.publish`、`sec.approval.request`、`sec.approval.decide`、`sec.approval.read`、`sec.approval.consume`、`sec.lease.issue`、`sec.lease.revoke`、`sec.lease.read`、`sec.audit.read`、`sec.auditraw.read`、`sec.audit.export`、`sec.audit.verify`、`sec.secretref.read`、`sec.secret.resolve`、`sec.secret.rotate`、`sec.egress.invoke`、`sec.egress.manage`。
-- MKT：`mkt.catalog.read`、`mkt.package.read`、`mkt.package.publish`、`mkt.install.request`、`mkt.install.approve`、`mkt.install.execute`。
+- MKT：`mkt.audit.export`、`mkt.audit.read`、`mkt.automation.approve`、`mkt.automation.manage`、`mkt.automation.read`、`mkt.automation.review`、`mkt.automation.subscribe`、`mkt.automation.terminate`、`mkt.automation.trigger`、`mkt.catalog.read`、`mkt.compensation.manage`、`mkt.compensation.read`、`mkt.grant.approve`、`mkt.grant.manage`、`mkt.grant.read`、`mkt.grant.request`、`mkt.grant.revoke`、`mkt.install.approve`、`mkt.install.execute`、`mkt.install.read`、`mkt.install.request`、`mkt.listing.create`、`mkt.listing.review`、`mkt.listing.submit`、`mkt.listing.unlist`、`mkt.listing.update`、`mkt.package.publish`、`mkt.package.read`、`mkt.pool.manage`、`mkt.pool.read`、`mkt.resource.manage`、`mkt.resource.read`、`mkt.session.create`、`mkt.session.heartbeat`、`mkt.session.read`、`mkt.session.ready`、`mkt.session.terminate`、`mkt.task.start`、`mkt.tool.execute`、`mkt.tool.grant`、`mkt.tool.manage`、`mkt.tool.read`。其中 `mkt.install.request`／`mkt.install.approve`／`mkt.install.execute` 自 T4-CGATE 起为 `deprecated`（ADR-13 退役，只读回放，禁止新写）。
+- DSH：`dsh.resource.register`、`dsh.resource.attest`、`dsh.resource.heartbeat`（v2.1 新增域；资源身份与人类身份分离）。
 - Fleet：`fleet.node.heartbeat`、`fleet.node.read`、`fleet.node.manage`、`fleet.instance.read`、`fleet.assignment.manage`、`fleet.assignment.sync`、`fleet.desired.write`、`fleet.device.control`。
 - RUN：`run.task.create`、`run.task.read`、`run.task.control`、`run.event.append`、`run.evidence.read`、`run.evidenceraw.read`、`run.tool.read`、`run.tool.invoke`、`run.context.confirm`。
 - KCX：`kcx.source.manage`、`kcx.knowledge.search`、`kcx.knowledgeraw.read`、`kcx.snapshot.read`、`kcx.context.preview`、`kcx.context.resolve`、`kcx.contextraw.read`。
@@ -150,8 +151,35 @@ AST 旧名统一按 JSON 映射，例如 `asset.version.readContent→ast.conten
 | installer→InstallRequest／`mkt.install.request` | source／target tenant、目标范围、固定包 | 可见即安装 403 | **无路由**→InstallRequest PEP | 双 tenant、payloadHash |
 | approver→InstallRequest／`mkt.install.approve` | 目标租户审批、职责分离、quorum | 自审／来源变化 409 | **无路由**→ApprovalRequest 关联 | approvalId、round |
 | installer service→InstallSnapshot／`mkt.install.execute` | 原子消费、目标固定快照、来源证明一致 | 改包／重放 409 | **无路由**→安装事务＋目标 Artifact PEP | snapshotDigest、executionId |
+| publisher→Listing／`mkt.listing.create`／`update`／`submit`／`unlist` | 发布方 tenant、来源校验、Revision CAS | 非发布方／Revision 冲突 403／409 | **无路由**→Listing PEP | listingId、revisionDigest |
+| reviewer→Revision／`mkt.listing.review` | 审核方≠发布方、payloadHash 绑定 | 自审／来源变化 409 | **无路由**→ApprovalRequest（kind=`market-listing-review`） | approvalId、round |
+| org-position→Grant／`mkt.grant.request`／`read` | 岗位能力子集、固定版本（禁 latest） | 岗位缺失／超能力子集 403 | **无路由**→UsageGrant PEP | orgPositionIds、capabilityDigest |
+| approver→Grant／`mkt.grant.approve` | 审批人≠申请人、payloadHash | 自审／参数变化 409 | **无路由**→ApprovalRequest（kind=`market-agent-grant`） | approvalId、payloadHash |
+| admin→Grant／`mkt.grant.revoke`／`manage` | 立即终止＋安全点＋partial | 越租户 403 | **无路由**→Grant 撤销事务 | revocationEpoch、terminatedSessions |
+| owner→Subscription／`mkt.automation.subscribe`／`manage`／`read`／`trigger` | 参数变更重审、配额 | parameterDigest 变化 409 | **无路由**→AutomationSubscription PEP | parameterDigest、templateDigest |
+| approver／reviewer→Subscription／`mkt.automation.approve`／`review` | 职责分离、高风险复核 | 同人审批 409 | **无路由**→ApprovalRequest（kind=`market-automation-subscribe`） | approvalId、reviewTaskId |
+| admin→TaskRun／`mkt.automation.terminate` | 立即终止 | 无权 403 | **无路由**→Termination PEP | terminatedAt、partialDigest |
+| scheduler→TaskRun／`mkt.task.start` | 配额、池容量 | 无容量排队 | **无路由**→Scheduler PEP | taskRunId、quotaDelta |
+| ops／admin→Pool／`mkt.pool.read`／`manage` | 容量／标签 | 越租户 403 | **无路由**→Pool PEP | poolId、fleetTags |
+| resource／user→Session／`mkt.session.create`／`read`／`ready`／`heartbeat`／`terminate` | 资源门禁、Manifest 与 Ready 证据 | 未注册／证据过期 403 | **无路由**→SessionManifest PEP | sessionDigest、readyEvidenceDigest |
+| admin／resource→Tool／`mkt.tool.read`／`manage`／`grant`／`execute` | `GATEWAY／LOCAL／CONNECTOR` 三模式、参数约束 | 模式外调用 403 | **无路由**→Gateway／本地 PEP／Connector | grantId、schemaDigest、argsHash |
+| admin→DSHResource／`mkt.resource.read` | 证明查询、防枚举 | 未注册 404 | **无路由**→ResourceResolver | attestDigest |
+| auditor→Audit／`mkt.audit.read`／`export` | 导出再授权 | 未再授权 403 | **无路由**→Export PEP | exportJobId、payloadDigest |
+| ops→Compensation／`mkt.compensation.read`／`manage` | 补偿模式判定 | 不可补偿误标 409 | **无路由**→Compensation PEP | compensationMode |
 
 安装不自动获得 `rbr.role.execute`，不开放来源对象写；共享撤销停止新下载／安装，不删除历史事实。
+
+T4-CGATE 后 `mkt.install.*` 三行仅供历史回放：新写入按 ADR-13 分流到 UsageGrant（`mkt.grant.*`）与 AutomationSubscription（`mkt.automation.subscribe`），池级部署证据走 `mkt.pool.*`／`mkt.resource.*`。以上 MKT 目标 Action 均已在机读注册表登记，MKT 侧路由与表结构仍是 `proposed`，当前实际执行点为空即默认拒绝。
+
+### 3.4.1 DSH 资源域（v2.1 新增，无正式路由）
+
+| 主体→资源／canonical Action | 对象范围与允许守卫 | 拒绝／HTTP | 当前真实执行点→目标 PEP | 审计 |
+|---|---|---|---|---|
+| dsh-resource→DSHResource／`dsh.resource.register` | mTLS＋注册挑战、租户与池标签 | 指纹不符／挑战缺失 403 | **无路由**→Registration PEP | resourceDigest、attestChallengeId |
+| dsh-resource→DSHResource／`dsh.resource.attest` | 逐次 nonce／epoch、密钥版本 | 重放／过期 401 | **无路由**→Attestation verifier | attestDigest、keyVersion |
+| dsh-resource→DSHResource／`dsh.resource.heartbeat` | TTL 续租、断线 fail-closed | 超 TTL 410 | **无路由**→Pool 状态机 | lastSeenAt、leaseState |
+
+`dsh.*` 主体是资源身份，与人类 SSO 身份分离；两者不得互相替代，资源 Action 不能推导人类审批权。
 
 ### 3.5 Fleet 与 RUN
 
@@ -208,5 +236,128 @@ AST 旧名统一按 JSON 映射，例如 `asset.version.readContent→ast.conten
 1. 新同步请求在下一请求按 statusVersion／membershipVersion／roleVersion／policyDigest 重检；普通只读缓存 TTL≤30 秒，高风险每次重检，版本不明失败关闭。
 2. 未消费审批转 `REVOKED`；影响范围／digest／策略的变更可转 `STALE`；在线租约撤销并提高 epoch；离线无法即时撤权，只通过 TTL、配额、epoch 与恢复对账收缩。
 3. 已批准运行可发 pause／cancel，但“命令已发”与“实际暂停”分事件。历史审计保留当时身份与策略，当前读取仍按当前权限。
+   > **SEC-01 对齐注引用（2026-11-13，只追加）**：TaskRun 不支持暂停，`/pause` 返回 409 `PAUSE_NOT_SUPPORTED`，「稍后继续」统一为停止后重跑（[H-12](../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md) 落地约束；TC-RUN-04）。本条的「pause」对 TaskRun 不适用，cancel 与 `rbr.release.pause`（PackageRelease）不受影响。详见 [task-order.md 末尾「SEC-01 对齐注」](./task-order.md) 第 3 节第 1 条（对齐注依据 D-18 / TC-D3-ARC-03）。
 4. `APPROVAL_REQUIRED`、`APPROVAL_PAYLOAD_MISMATCH`、`APPROVAL_REPLAYED`、`APPROVAL_STALE`、`LEASE_INVALID`、`LEASE_QUOTA_EXCEEDED`、`LEASE_RECONCILIATION_REQUIRED`、`EGRESS_DENIED`、`IDEMPOTENCY_IN_PROGRESS` 按[错误契约](./adr-contract-drafts.md)返回；对外不泄露真实跨租户归属。
 5. 外部超时为 `UNKNOWN`，只允许按 executionId／businessReceipt 对账；不支持查询或幂等的 R2／R3 写不得自动重试。
+
+## SEC-02 登记（2026-11-13）
+
+> 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。本节登记两组角色和权限点（第 1 部分 D-14 租户级 `automation-operator`，第 2 部分 SEC-01 F1 撤权权限），状态以各条标注为准。行号以 2026-11-13 17:0x（UTC+8）工作区文件为准；代码均为未提交的工作区版本。
+
+### 1. 租户级角色 `automation-operator`（D-14 / S1）
+
+决策依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` §8 第 185 行 D-14（CONFIRMED）。原文只有「`automation-operator` 为**租户级**角色；AUTO 变更端点必须按 tenant 过滤」，下列细则来自 SEC 契约答复 S1～S8（`../EAAGP-004-v2/decisions/auto-d14-sec-flt-handoff-2026-11-13.md` 第 10–22 行）、decision-log 第 231–237 行（S6）和第 260–268 行（S4），并已与 AUTO 代码 `governance/src/automation/dispatch.ts`（工作区版本）逐条核对。
+
+| # | 规则 | 依据 | 代码核对（dispatch.ts） | 状态 |
+|---|---|---|---|---|
+| 1 | 角色名 `automation-operator`，租户级；与 RUN `SYSTEM_TERMINATION_ROLES` 同名 | D-14；交接 S1（第 14 行） | 第 85 行 `requireAutomation` 放行 `admin`、`automation-operator`；`task-run-review.ts` 第 48 行 `SYSTEM_TERMINATION_ROLES = ['admin','automation-operator','system']` | 一致 |
+| 2 | 租户只取认证上下文；`?tenantId=` 只是选择器，必须属于 `auth.tenantIds`，否则 403 `TENANT_ACCESS_DENIED`；请求体 tenantId 一律忽略 | 交接 S2（第 15 行） | 第 111–129 行 `tenantFor()` → `fleet-auth.singleTenant(req, query.tenantId)` | 一致（`AUTH_DISABLED=true` 时 fleet-auth 直接采用选择器，见交接 G7） |
+| 3 | 一期 AUTO 人工端点不接受服务身份 / 节点证书：403 `AUTOMATION_HUMAN_ONLY` | 交接 S5（第 18 行） | 第 89–90 行（`auth.nodeId` / `auth.serviceId`） | 一致 |
+| 4 | `admin` 在 AUTO 端点按租户级处理，一期不开跨租户运维通道 | decision-log 第 263 行（S4：**CONFIRMED**，Human 16:44），第 268 行关闭第 219 行「仍待 Human」 | `admin` 与 `automation-operator` 走同一 `tenantFor()`，同样受 `singleTenant` 约束，不能跨租户 | 已 CONFIRMED（见出入 a） |
+| 5 | replay 使用权限点 `auto.dispatch.replay`，必填 reason，写审计 | 交接 S3（第 16 行）；decision-log 第 203–207 行（双人复核放二期，Manager 决定） | 第 146–151 行 `requireReason` → 400 `REASON_REQUIRED`（replay 第 589 行、tool-state 同样必填）；审计事件 `automation.dispatch.dead_letter_replayed`（交接第 16 行） | **部分一致**：`auto.dispatch.replay` 目前只是 authz_log / 审计的 action 名，**没有**接入策略引擎，也不是独立授予的权限点；凡持 `admin` / `automation-operator` 即可 replay（见出入 b） |
+| 6 | 跨租户拒绝写 `authz_log` | 交接 S8（第 21 行） | 第 103–109 行 `logTenantDeny`（独立连接写入，事务回滚也保留）；写入时机：选择器被拒（第 121–126 行），以及按路径访问、且对象确实属于其他租户（第 131–144 行） | **部分一致**：只有跨租户拒绝才写（见出入 c） |
+| 7 | 错误码分场景：按路径访问（含 `dispatchKey`）跨租户 → 404 `DISPATCH_NOT_FOUND`（防枚举例外）；显式选择器不匹配 → 403 `TENANT_ACCESS_DENIED` | decision-log 第 231–237 行（S6，Manager 入账，非正式 Human CONFIRMED） | 第 143 行 404；403 由 `singleTenant` 抛出 | 一致 |
+
+适用端点（同一文件第 680–705 行）：`POST /api/v1/automation/dispatches`、`GET /api/v1/automation/dispatches`、`POST …/ttl-sweep`、`POST …/:key/dispatch`、`…/:key/retry`、`…/:key/replay`、`…/:key/tool-state`、`…/:key/dead-letter/close`（固定返回 409 `DEAD_LETTER_NOT_CLOSABLE`）。
+
+核对出入（照实记录，本节不改代码）：
+- a. 本任务说明写的是「S4 仍待 Human 确认」，但 decision-log 第 263 行已记 **S4：CONFIRMED**（Human 2026-11-13 16:44），第 268 行关闭了第 219 行的「仍待 Human」。交接文件第 6、17、90 行仍写「待 li」，尚未同步。decision-log 第 263 行要求 AUTO「在 G2 之后实施……并补测试」；当前代码行为已与 S4 一致，但 S4 专项测试是否补齐，本次没有核对。
+- b. replay 没有独立权限：一期不拆角色（交接第 16、91 行），`auto.dispatch.replay` 未接入 casbin。双人复核放二期（decision-log 第 205 行）。
+- c. `authz_log` 并非「每次拒绝都写」：角色不符（403 `AUTOMATION_FORBIDDEN`，第 93 行）、`AUTOMATION_HUMAN_ONLY`、`TENANT_MEMBERSHIP_REQUIRED` / `TENANT_SELECTION_REQUIRED`，以及对象确实不存在时，都不写。另外，选择器被拒时 `data_scope` 的 JSON 也写成 `reason: 'TENANT_MISMATCH'`，没有区分 `TENANT_ACCESS_DENIED`。
+- d. AUTO 角色不符时的错误码是 `AUTOMATION_FORBIDDEN`，未认证时是 401 `UNAUTHORIZED`（第 87、93 行），与 SEC 模块的 `AUTHZ_DENIED` / `AUTH_REQUIRED` 命名不统一。
+
+### 2. SEC-01 F1 新增的资源撤权权限点与角色（proposed）
+
+代码依据：`governance/src/sec-resource-revocation.ts`（工作区未跟踪文件）导出的 `SEC_RESOURCE_REVOCATION_PERMISSIONS`（第 22–26 行），以及第 28–31 行的角色常量。
+
+| 权限点（代码值） | 用途 / 端点 | 默认角色（代码） | 约束 | 状态 |
+|---|---|---|---|---|
+| `mkt.resource.revoke.request` | 提交吊销请求 `POST /api/v1/market/dsh/resources/:resourceId/revoke` → 202 REQUESTED | `admin`、`operator`、`sec-responder`、`security-approver` | 必带 `securityIncidentId`（本租户内存在）；TTL 15min | proposed |
+| `sec.resource.revoke.approve` | 审批 / 驳回 `POST /api/v1/sec/resource-revocations/:id/decide`；break-glass 事后复核 `…/:id/post-review` 复用此权限 | `admin`、`sec-approver`、`security-approver` | SoD：同一主体不能批准，也不能驳回自己发起的请求，与角色无关（admin / security-approver 同样受限）；主体比较前先去空白、转小写；break-glass 执行人不能做自己的事后复核 | proposed |
+| `sec.resource.revoke.breakglass` | 紧急吊销 `POST /api/v1/sec/resource-revocations/break-glass` → 202 BREAK_GLASS_EXECUTED | `sec-breakglass`、`security-breakglass`（**SEC 暂定，需身份系统做角色映射**） | **不包含 admin**，也不复用 approve；必带 `securityIncidentId`（缺失 → 422 `SECURITY_INCIDENT_REQUIRED`）；安全事件开立超过 24h → 403 `BREAK_GLASS_WINDOW_EXPIRED`（与 CRL 24h fail-closed 口径一致）；24h 内须由另一主体做事后复核 | proposed |
+
+- 三个权限点都可以通过角色获得，也可以通过 `auth.permissions` 显式授予（代码第 371–384 行：`hasPermission`、`canApprove`、`canRequest`、`canBreakGlass`）。
+- 租户：只取认证上下文（`fleet-auth.singleTenant` / `tenantScope`）。body / query 的 tenantId 不属于 `auth.tenantIds` → 403 `TENANT_ACCESS_DENIED`；按路径访问其他租户的对象 → 404 `RESOURCE_REVOCATION_NOT_FOUND`。所有拒绝都写 `authz_log`（`data_scope` 记真实原因码），变更类操作成功时写 `allowed=true`。口径与第 1 部分第 7 条的 S6 / S9 一致。
+- 读接口（`GET /api/v1/sec/resource-revocations[/:id]`）只要求已登录且属于该租户，没有读权限点；审计 action 名为 `sec.resource.revoke.read`。
+- 出入：
+  - 本文件第 232 行写「`break_glass` 不是常驻 admin：双人……」。代码满足「不是常驻 admin」，但 break-glass 是单人即时执行，「双人」体现在 24h 内由另一主体做事后复核，不是执行前双人审批。是否满足第 232 行的「双人」，需要 SEC / Manager 判定。
+  - 请求权限点沿用代码里原有的 `mkt.resource.revoke.request` 命名（`mkt.` 前缀）。它与本文件第 76 行 MKT 清单中的 `mkt.resource.manage` / `mkt.resource.read` 并列，但不在该清单里。
+
+### 3. 注册表同步
+
+- 截至本节追加时，`./action-registry.json` 中**没有** `mkt.resource.revoke.request`、`sec.resource.revoke.approve`、`sec.resource.revoke.breakglass`，也没有任何 `auto.dispatch.*` 条目。
+- 同步登记（含 risk 分级、aliases、status）归 **TC-D3-SEC-03**；本节不改 JSON，也不改本文件第 69 行起的「机读注册表同步视图」。
+
+## SEC-03 对账结果（2026-11-13）
+
+> 只追加，不改上文；第 69 行起的「2.1 机读注册表同步视图」原表未改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。**Manager 2026-11-13 17:19 裁定，属实施口径。** 详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md)。
+
+### 1. 机读注册表同步（`./action-registry.json`，171 → 180 条；顶层 `status` 仍为 `proposed`）
+
+| 本文件 / 代码现用名 | 注册表 canonical（行） | risk | 说明 |
+|---|---|---|---|
+| `mkt.resource.revoke.request`（第 2 节、`governance/src/sec-resource-revocation.ts:23`） | `mkt.resource.revoke`（:153） | R2 | 现用名作为别名；**命名债**，二期改名；owner=FLT |
+| `sec.resource.revoke.approve` | `sec.resourcerevocation.approve`（:113） | R3 | 别名 |
+| `sec.resource.revoke.breakglass` | `sec.resourcerevocation.breakglass`（:114） | R3 | 别名；口径按 D-19（decision-log 第 270–275 行） |
+| `sec.resource.revoke.post_review` | `sec.resourcerevocation.review`（:115） | R2 | 别名 |
+| `sec.resource.revoke.read` | `sec.resourcerevocation.read`（:116） | R1 | 别名；GET 接口的读权限点在 TC-D3-SEC-05 补 |
+| `sec.security_incident.create` | `sec.securityincident.create`（:117） | R2 | 别名 |
+| `/gateway/rules` 写入（无现用名） | `sec.gatewayrules.manage`（:112） | R3 | TC-GW-P1-01 |
+| `auto.dispatch.dispatch/retry/replay/tool-state/ttl-sweep` | `mkt.automation.manage`（:134） | R2 | 别名；`replay` 是审计动作名，不单独授予 |
+| `auto.dispatch.list` | `mkt.automation.read`（:135） | R1 | 别名 |
+| `auto.dispatch.create` | `mkt.automation.trigger`（:139） | R1 | 别名 |
+| `gateway.egress` / `gateway.mcp` / `gateway.dsh-version` | `sec.egress.invoke`（:110）/ `run.tool.invoke`（:185）/ `dsh.version.check`（:167，新增） | R3 / R3 / R1 | 别名 |
+| `task.cancel` / `task.terminate` / `task.termination_request` | `run.task.control`（:180） | R2 | 别名 |
+| MKT-03「我的上架」 | `mkt.listing.read`（:127，新增） | R1 | OQ-13 |
+| `mkt.package.read` / `mkt.package.publish` | 同名（:120–121），改为 `deprecated` | R1 / R3 | 一期替代：`mkt.catalog.read`、`mkt.listing.read` / `mkt.listing.submit`；二期退役 |
+| `mkt.task.start` | 同名（:158），改为 `deprecated` | R2 | 替代为 `mkt.session.create`（:142）；二期退役 |
+
+- 一期 `authz_log` 仍写代码现用名，通过 aliases 映射到 canonical。
+- 待 RUN 确认两项：`/result` 是否记作 `run.event.append`；`mkt.automation.terminate` 与 `run.task.control` 怎么分工。
+
+### 2. schema 与冻结
+
+- `./action-registry.schema.json`：`status` 改为 `proposed`/`frozen` 枚举，并增加可选字段 `owner`。
+- 冻结时点：QA-02 通过，且 li 完成 EAAGP-001～003 目标设计验收之后，由 Manager 改为 `frozen`。
+
+### 3. PR-41
+
+- PR-41 逐次审批挂在 `kind=action` 下，复用 `sec.approval.request` / `sec.approval.decide` / `sec.approval.consume`。
+- 本文件第 2.1 节的视图不变。
+
+### 4. TC-GW-P1-01 并入（2026-11-13）
+
+> 只追加，接续本节（SEC-03 对账结果）。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 并入 TC-GW-P1-01 的指示。
+
+- **权限点定名**：网关规则写入用 `sec.gatewayrules.manage`（R3，`./action-registry.json:112`）。GW 代码里的占位名 `gateway.rules.write`（`governance/src/gateway.ts:80`；审计 action 在 `:157`）已登记为它的别名。
+- **角色定名（SEC 建议，待 Manager 确认）**：正式名为 `tenant-gateway-admin`，旧名 `tenant-admin`（`governance/src/gateway.ts:82` 占位）。理由：
+  1. 沿用代码里现有角色的 kebab-case「范围/领域-职能」风格，与 `automation-operator`、`security-approver`、`sec-breakglass` 一致。
+  2. 不复用 `admin`：`admin` 是平台全局管理员（`gateway.ts:81`、`auth.ts:105`）。
+  3. 不直接复用逻辑角色 `tenant_admin`：本文件第 220 行给 `tenant_admin` 定的授予上限是「本租户 membership／role grant／租约撤销」，不包括网关脱敏和限流规则。这类 R3 变更应单独授予（最小权限）。如果 Manager 决定扩大 `tenant_admin` 的上限，可以改为把 `tenant-gateway-admin` 映射到 `tenant_admin`，权限点不变。
+- **一期约定：网关租户规则的资源名用前缀 `tenant:<tenantId>:<resource>` 表示**（TC-GW-P1-01；`governance/src/gateway.ts:75-76`、`:83-92`）。
+  - 不带前缀的规则是全局规则，只有平台 `admin` 可写（`:126-128`）。
+  - 前缀格式错误时返回 400 `GATEWAY_RULE_TENANT_INVALID`（`:170-173`）。
+  - `gateway_rule` 表一期不加 `tenant_id` 列。
+- **生效前提**：显式权限点这条授权路径在生产链路里目前不起作用，因为 `governance/src/index.ts:96-101` 构造 `auth` 时不填 `permissions`，所以只有角色有效。另外，`role_assignment` 不分租户。这两项已登记到 TC-D3-SEC-05，见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §10。
+
+### 5. Manager 定案与口径更正（2026-11-13 17:37）
+
+> 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §11。
+
+- **角色定案**：第 333 行「SEC 建议，待 Manager 确认」已由 Manager 定案。正式角色名为 `tenant-gateway-admin`，`tenant-admin` 记为旧名（alias）；`tenant_admin`（第 220 行）的范围不扩大。
+- **更正第 279 行**：第 279 行「也可以通过 `auth.permissions` 显式授予」与生产链路不符。生产认证钩子 `governance/src/index.ts:96-101`，以及 `AUTH_DISABLED`、服务 mTLS、节点证书分支，都不填 `auth.permissions`，所以这三个权限点**当前只按角色生效**，不能按权限点单独授予。权限点映射接入归 SEC，是 TC-D3-SEC-05 的实现项；接入完成前，本文件各处一律按「当前只按角色生效」理解（第 341 行「生效前提」同此口径）。
+
+### 6. TC-GW-P1-02 审计动作名登记（2026-11-13）
+
+> 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 指示。核对版本：`governance/src/gateway.ts`，SHA256 `16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308`（17:39 修改）。详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §12。
+
+| 审计动作名 | 代码出现位置（`gateway.ts`） | 接口 | 实际门禁 | 登记 |
+|---|---|---|---|---|
+| `gateway.rules.read` | :327（拒绝审计） | `GET /gateway/rules`（:321） | `ruleVisibilityOf`（:207-220）：平台 `admin` 看全部；其他主体只看全局规则和本租户前缀规则（:330-332 过滤） | **审计动作名，不作为权限点** |
+| `gateway.mask` | :391、:402（拒绝审计） | `POST /gateway/mask`（:382） | `ruleVisibilityOf` + `canAccessRule`（:222-226）；跨租户前缀资源在查库前拒绝 | **审计动作名，不作为权限点** |
+| `gateway.ratelimit` | :425、:436、:448（拒绝审计） | `POST /gateway/check`（:416） | `ruleVisibilityOf` + `canAccessRule`；全局资源按租户分桶计数（`rateLimitTenantOf`，:232） | **审计动作名，不作为权限点** |
+
+- 写法参照 `auto.dispatch.replay`（本文件第 257、265 行）：这三个名字只是 `authz_log` 里的 action 名，不单独授予，也不进入角色→权限点映射。门禁是认证加租户可见性，不查权限点，与第 5 小节「当前只按角色生效」的口径一致。
+- 三个名字只出现在拒绝路径（`denyWithAudit`，:295-314）；读取、脱敏、限流放行时不写 `authz_log`。
+- 本轮不改 `./action-registry.json`。是否像 replay 那样作为别名挂到某个 canonical 下（注册表目前没有网关规则读类的 canonical），由 Manager 决定。
+- **定案注（2026-11-13 17:47，Manager 裁定）**：第 362 行的待定项已定案。`gateway.rules.read`、`gateway.mask`、`gateway.ratelimit` 暂不挂到任何 canonical 下，只作为审计动作名，详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §12.3。追加人：SEC（Grok Bot 执行者）。

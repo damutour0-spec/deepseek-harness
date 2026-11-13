@@ -469,3 +469,16 @@
 | N6-4 | `reviewTiming` 字段是否加入 ToolRegistry 注册表 | 是（新增，属 ToolRegistry 变更，需 GW Owner） | GW + Architect |
 
 - **NOT RUN**：未实现 ReviewGate/ReviewHold/恢复链路；未建表；未改任何契约本体以外内容；未跑任何用例；未 commit/push；未伪造 Human 确认（H-1=A 按 `adopted-decisions.md` §7 记录引用，签批表仍为空；N6-2/N6-3 默认值仍待 Human 确认）。
+
+## 更正注：§6 第 255 行 PR-41 逐次审批 Action（2026-11-13）
+
+> 只追加，不改上文；第 255 行原文保留。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：D-18 补充 2（`../../../decisions/decision-log-2026-11-13.md` 第 245 行）、TC-D3-SEC-03（Manager 2026-11-13 17:19 裁定，属实施口径；见 `../../../../EAAGP-003/sec-03-reconcile-2026-11-13.md` §5）。
+
+第 255 行原文：「逐次审批的 Action 与审计：`mkt.automation.review`（复用）」。更正如下：
+
+- 逐次审批走 `ApprovalRequest.kind=action`，按以下顺序：
+  1. `sec.approval.request`（R2）：PEP 在调用前发起。
+  2. `sec.approval.decide`（R3）：审批人不能是发起主体。
+  3. `sec.approval.consume`（R3）：调用前原子消费，payloadHash 绑定本次工具调用参数。
+- 不复用 `mkt.automation.review`（它已用于 `market-automation-subscribe` 和 ReviewTask），也不新增审批 kind。
+- 事件名 `REVIEW_PRE_APPROVAL_REQUESTED/DECIDED` 保留；第 256 行（TaskRun 保持 `RUNNING`，超时返回 `REVIEW_PRE_APPROVAL_TIMEOUT`）不变。

@@ -266,3 +266,35 @@
 - **归属：** `governance/src/skill-studio.ts` 的 126 行未提交改动，以及 14:18–14:22 对 `dispatch.ts` / `flt-tool-events.ts` / 测试的改动，均为 li 本人所改；并入各自批次提交。
 - **提交授权（D-16）：** 16:44 授权提交已过 QA 复验的批次，每批单独提交。未授权推送。
 - 本节「仍待 Human」中的 S4 至此关闭。
+
+### D-19 break-glass 一期口径（2026-11-13 17:06，UTC+8，Human CONFIRMED）
+
+- 决定：一期 break-glass（紧急撤权）按「单人即时执行 + 24 小时内另一主体事后复核」。permission-matrix 第 232 行「双人」解释为事后复核的第二主体，而非执行前双人审批。
+- 条件：执行须带 securityIncidentId；复核须在 24h 内由执行人以外的主体完成；需执行前双人把关的撤权走普通 approve 路径。
+- 依据：SEC-02 报告与 pd-sec break-glass「先执行、后复核」设计；Manager 建议，li 原话「按你的建议」。
+- 落地：现有 SEC F1–F3 实现无需改代码；SEC 在 SEC-03 登记该口径（只追加）。
+
+## Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围（ARC-04 / RUN OQ）
+
+- §6（:144-148）的 CANCELLED 终态适用于：取消路径（RUNNING→CANCEL_REQUESTED→节点 POST /cancelled，fleet-v1.ts:521-565）与 SP3 强杀路径。与现有代码一致。
+- 复核到期、复核驳回、AWAITING_REVIEW 下外部终止（task-run-review.ts expireReview/驳回/requestTermination）保持 TERMINATED 链。
+- 一期不新增 OFFLINE_HALTED；TERMINATED_PARTIAL 是标志不是状态；TERMINATED_UNCERTAIN 一期不写入。
+- 节点离线且 Lease 到期的收口：登记 DRAFT-ARC-OQ-01（`.tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md`），由 li 在 001–003 验收时拍板。
+- 宽限期口径（单段 vs SP2→SP3 两段 10s）与 H-12:38 冲突，待 li 决定，决定后另行追加。
+- 本条为 Manager 澄清，li 在 001–003 验收时一并确认。
+
+## D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）
+
+- D-20（li 2026-11-13 17:31 确认）：修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s（node-agent.mjs SP1_STOP_GRACE_MS），SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）。与现有代码一致，不改代码。上轮“不采用 SP2/SP3”的裁定作废。
+- 本条取代上节「Manager 裁定 2026-11-13 17:30」中“宽限期口径……待 li 决定”一条。
+
+## Manager 裁定补记 2026-11-13 17:32–18:03（SEC-03/05、GW、RUN）
+
+- 17:32 GW P1-01：一期网关租户规则用资源名前缀 `tenant:<id>:<resource>`（严格解析，禁嵌套/伪造），无前缀=全局仅平台管理员可写；gateway_rule.tenant_id 列为二期 OQ。开 TC-GW-P1-02（/check 跨租户限流、GET rules、mask、check 请求体 tenantId 以身份为准）。
+- 17:37 SEC-03/05：角色正式名 `tenant-gateway-admin`，`tenant-admin` 为 alias，不扩大 tenant_admin；role_assignment 一期方案 C（租户管理员单租户，授予/使用 fail-closed）、二期方案 A（加 tenant_id）；auth.permissions 映射接入归 SEC（SEC-05），接入前文档一律写“当前仅按角色生效”；认可 `sec.securityincident.create`（R2）及 alias；冻结前补齐 owner。
+- 17:44 GW：进程内限流计数→二期 OQ（Redis），一期单实例部署；开低优先级 TC-GW-FE-01（web-legacy 适配）。
+- 17:47 SEC：gateway.rules.read / gateway.mask / gateway.ratelimit 仅为审计动作名，不挂 canonical；claimedSessionId 二期方向：会话登记方校验归属后 sessionVerified=true（二期 OQ）；sessionId 与 version check claimedResourceId 均列 SEC-05 一期已知限制。
+- 18:03 RUN/GW：开 TC-RUN-10（旧 /tasks 无租户过滤与对象级授权，先方案 A 补授权 / B 一期下线，待 Manager 裁定）；GW 证据日志改名 .txt 而非强制加入；授权 GW 在 P1-02 QA 后于 gateway.ts 实现方案 C 使用侧拒绝；governance 全量测试须 `--test-concurrency=1`。
+- 18:11 SEC/GW：(a) alias `execute` 有歧义（rbr.role.execute / run.tool.invoke），裸 execute 不自动解析，写入 ambiguousAliases，代码与审计须写全名；(b) 代理侧 GW_EGRESS_* 原因码一期只写代理日志，条件：带 tenant/principal/requestId 可与 authz_log 关联并纳入审计保留，二期拒绝类回写 authz_log；(c) 新标 deprecated 条目不写入 JSON retirements（维持 17:37）；(d) 网关未映射 mkt.tool.execute 由 SEC 与 GW 在 SEC-05 对账。
+- OQ-52（原 DRAFT-ARC-OQ-01，节点离线/Lease 到期收口）Q1–Q4 待 li 在 001–003 验收时勾选。
+- 以上为 Manager 裁定，非 li 决策；属 li 决策的仅 D-19、D-20。

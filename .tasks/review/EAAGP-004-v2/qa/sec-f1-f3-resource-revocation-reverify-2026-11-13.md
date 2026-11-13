@@ -126,3 +126,16 @@ SEC 列出的 8 个遗留项都不会让本轮的 F1–F3 失效：7 项建议�
 - 被验代码、备份、docker/compose、`node-agent/resident.mjs`（PID 8908 仍在运行）、`src/skill-studio.ts` 都没有动；没有 commit，也没有 push。
 - 只新建了文件：本报告、证据目录，以及证据目录下的探针 `qa-probe-sec-f1f3.mjs` 和 `qa-probe-sec-f1f3-v2.mjs`（只 import 被验模块，不改它们）。
 - 本报告用 UTF-8 无 BOM、LF 写入，写完后已校验。
+## QA 更正注（2026-11-13）
+
+> 只追加，不改上文。追加人：QA（Grok Bot 执行者），2026-11-13（UTC+8）。本条更正第 110 行（L3）「显式权限点的路径已经可用」的措辞，不改变本报告原 PASS 结论。
+
+第 110 行原措辞不准确。显式权限点的判定逻辑在代码中存在，测试也可以注入：`governance/src/sec-resource-revocation.ts:371` 的 `hasPermission` 读取 `auth.permissions`，`governance/src/gateway.ts:180`、`:185` 在规则写入判定中同样读取该字段；测试注入见 `governance/test/sec-resource-revocation.test.mjs:49-52`、`governance/test/gateway-rules-authz.test.mjs:130`。但生产认证路径不填充 `auth.permissions`：
+
+- `AUTH_DISABLED`：`governance/src/index.ts:69`（只填 `userId` / `roles`）
+- 服务 mTLS：`governance/src/index.ts:78`（`serviceId` / `serviceTenantId` / `fingerprint`）
+- 节点证书登记：`governance/src/index.ts:81`
+- 已登记节点证书：`governance/src/index.ts:84`（`nodeId` / `tenantId` / `fingerprint`）
+- 人员 Bearer/SSO：`governance/src/index.ts:96-101`（只填 `userId` / `roles` / `tenantIds` / `defaultTenantId`）
+
+在接入权限点映射之前，生产路径仅按角色生效。本更正不改变原 F1–F3 PASS 结论。

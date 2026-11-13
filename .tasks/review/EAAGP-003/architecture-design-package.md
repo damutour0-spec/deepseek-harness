@@ -114,6 +114,7 @@ security: {
 3. 缓存键绑定 subject、status／membership／roleVersion、resourceVersion／Digest、Action、env、policyDigest、TaskRun／Assignment／approval／lease 和 requestHash。普通只读 TTL≤30 秒；高风险每次重检；版本不明失败关闭。
 4. 列表先授权过滤再分页；跨租户详情统一 404。安全审计保留真实 OBJECT_TENANT_DENIED，但不给调用者。
 5. 撤权事务更新权威版本、审批／租约状态、Outbox 与审计；不能只清本地缓存。在线高风险每次重检；可暂停运行另发命令并记录实际生效；离线只能短 TTL／小配额／epoch／恢复对账。
+6. 运行中会话与 DSH 资源的撤权按 `M-07` 立即终止口径收敛（T4-CGATE C-04 落地，参数见 [Human 签批清单](./human-decision-checklist.md) 的「C-04 落地」表）：epoch 推送后新工具调用立即 DENY（在线目标 ≤5s），当前调用只在安全点（`SP0`～`SP3`）收尾，超宽限记 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 并保留 partial 事实，不回滚不可逆外部副作用；DSH 资源侧推进密钥版本／epoch 使 `dsh.resource.attest` 失效、停发 SessionManifest、撤销已下发租约。以上时限均为设计目标，未实测前不得当作已达成 SLA。
 
 ## 5. 端到端业务主线
 
@@ -248,3 +249,31 @@ security: {
 | H-SEC-07 | 外部 UNKNOWN 重试政策 | 只对账；可证明幂等且获批才可新动作 | 禁止盲重试 |
 
 Security、Developer、QA 尚未因本设计而自动同意；Human 批准任务启动不等于批准上述权限。当前仅提交优化设计供评审，不进入 QA／INTEGRATION／ACCEPTED。
+
+## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+
+> 只追加，不改上文；第 116、117 行原文未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；`human-decision-checklist.md` 的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」第 3 节。
+
+依据：
+- decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+- H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-39`「取消映射保持 D1/D2 不变」“`/pause` 返回 409”）
+- OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`）
+- RUN 说明 `./run-oq-arc04-2026-11-13.md`
+
+1. **第 116 行**“可暂停运行另发命令并记录实际生效”：TaskRun 不支持暂停。撤权命中运行中任务时**只发取消命令**；“命令已发 ≠ 实际生效”分事件记录保留。本行其余内容不变。
+2. **第 117 行**“安全点（`SP0`～`SP3`）……超宽限记 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`”：
+   - 一期有效安全点从 SP1 起。升级顺序为 SP1 →（10s 停止宽限）→ SP2 `shutdown` →（10s 终止宽限，OQ-50）→ SP3 杀整树；证据截止 30s（OQ-51）。
+   - 取消/SP3 路径终态记 `CANCELLED`；已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+   - `TERMINATED_PARTIAL` 不是状态，partial 事实以 `termination.partial` 标记保留；`TERMINATED_UNCERTAIN` 一期不写入。
+   - 本行其余内容（在线 ≤5s、DSH 资源 epoch／租约撤销）不变。
+   - 撤权自动触发运行中任务取消的调用方尚未接上，离线 Lease 到期的收口另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+
+## 补充注（D-20，2026-11-13 17:31 UTC+8）
+
+> 只追加，不改上文。追加人：Architect。
+
+依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」，`:288`“修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s……SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）”。
+
+- 两段宽限已由 Human（li）采纳，修改了 H-12:38 的单段写法。
+- 上方「ARC-04 更正注」第 265 行“升级顺序为 SP1 →（10s 停止宽限）→ SP2 `shutdown` →（10s 终止宽限，OQ-50）→ SP3 杀整树；证据截止 30s（OQ-51）”据此有效。
+- 同一注中的 CANCELLED 口径（取消/SP3 路径）已入账于 `../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认。

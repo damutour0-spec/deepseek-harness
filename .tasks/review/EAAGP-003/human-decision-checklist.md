@@ -67,8 +67,30 @@
 - 允许共享的 Action／资源范围：仅只读元数据与正文（read 类）；禁止 export／consume／write／execute。
 - 最长共享期限：90 天，到期自动失效，可显式续期。
 - 敏感原文是否允许：☒ 否　□ 是，范围：不共享敏感原文／raw（raw 单独走 export 审批）。
-- 已部署实例撤权政策：撤权停止新访问／下载／安装；已部署实例仅禁止新运行，不自动暂停／降级，人工评估是否下线。
+- 已部署实例撤权政策：撤权停止新访问／下载／安装；运行中会话与 DSH 资源按 M-07 立即终止（安全点收敛＋partial 保留，参数见下节 C-04 落地表）；历史安装事实与快照只读保留，不删除、不改写。
 - 决策人／业务 Owner／日期：Human／2026-11-09。
+
+### C-04 落地：运行中会话／DSH 资源撤权参数（Human 2026-11-11 决策，T4-CGATE）
+
+按 Decision Log `M-07`（立即终止＋安全点＋partial）把"已部署实例撤权政策"细化为可机读参数。数值是设计目标，未经实测不得声明为已达成的 SLA；契约原文由 MKT／Architect 侧维护，本表只登记 SEC 判定与审计口径。
+
+| 参数 | 值 | SEC 判定与证据 |
+|---|---|---|
+| 在线撤权生效时限 | ≤5s | `revocationEpoch` 递增后新调用立即 DENY；审计记录 requestedAt→terminatedAt |
+| 断线／离线 | fail-closed：短 TTL 到期即停，恢复后补记 `OFFLINE_HALTED→TERMINATED` | 高风险工具 `offlinePolicy=FORBIDDEN`；R3 永不离线（H-SEC-04 不变） |
+| 高风险终止上限 | ≤45s（含宽限） | 超期转 `TERMINATED_UNCERTAIN` 并进入人工补偿，不自动判定成功 |
+| 安全点分级 | `SP0`≤1s／`SP1`≤工具 timeout（默认 30s）／`SP2`≤5s＋executor／`SP3` 强制终止 | ToolRegistry 声明 `terminationPolicy` 上限，运行时不得选择更宽松级别 |
+| 终止宽限 `terminationGraceMs` | 默认 10000ms | 超期→`TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` |
+| partial 语义 | 已完成步骤与产物保留并标注 `isPartial／completedSteps／totalSteps／outputHash`；禁止整体成功标记 | `onPartial=HOLD_FOR_REVIEW`；输出目标 `requireCompleted／requireReviewed` 继续生效 |
+| 外部副作用 | 已发生的不可逆写不回滚；按 `compensation.mode` 处置，`REQUIRES_MANUAL` 转人工 | UNKNOWN 只对账不重试，复用 SEC-09／SEC-21 语义，不复用 nonce |
+| DSH 资源撤权 | 密钥版本／epoch 推进使 `dsh.resource.attest` 拒绝；池内标记不可调度；不再签发 SessionManifest；已下发 Lease 撤销 | 资源身份与人类身份分离；留证 `attestDigest／keyVersion／leaseState` |
+| 岗位失效（`org-position`） | 离岗／岗位停用即失去新会话与 `mkt.grant.*` 判定；运行中会话按同一时限收敛 | `orgPositionIds`／`membershipVersion` 变化触发重评，沿用 SEC-12 失败关闭 |
+| 不自动终止 | Listing 下架不自动终止既有授权，需显式撤销 | 目录治理动作不等同于撤权事实 |
+| 审计字段 | `termination.requestedAt／reason／reasonRef／deadlineAt／safePoint／safePointReachedAt／terminatedAt／status／partial／sideEffects／evidenceRef／revocationEpoch` | append-only；已完成 TaskRun、工具结果与审计不改写 |
+
+> **SEC-01 对齐注引用（2026-11-13，只追加）**：上表第 80–83 行的终止状态（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`）与安全点分级（`SP0`～`SP3`），对 TaskRun 以对齐注为准：一期终止状态仍为 `CANCELLED`（[decision-log §6「SP3 强杀后的终止码：一期沿用 `CANCELLED`」](../EAAGP-004-v2/decisions/decision-log-2026-11-13.md)）；取消按 H-12 的 SP1→SP2→SP3 映射（[H-12](../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md)）。详见 [task-order.md 末尾「SEC-01 对齐注」](./task-order.md) 第 3 节第 2、3 条（对齐注依据 D-18 / TC-D3-ARC-03）。上表原文未改。
+
+边界：终止是撤权的效果，不新增授权判定；租户停用与 Grant 撤销触发全量收敛；本表不改变判定顺序、默认拒绝与六段幂等键语义。
 
 ## 4. H-SEC-03 发布职责分离、RBR Round 与紧急回滚
 
@@ -150,7 +172,8 @@
 
 - **推荐 A**：普通只读 Decision 缓存 TTL≤30 秒；高风险动作每次重新 PDP；缓存键绑定主体、三类身份版本、资源版本、Action、environment、policyDigest 和执行上下文。
 - 撤权在同一事务更新权威事实、版本、未消费审批／在线租约、Outbox 与审计；不能只清进程缓存。
-- 可暂停运行发送 pause／cancel，但命令已发与实际生效分事件。
+- 可暂停运行发送 pause／cancel，但命令已发与实际生效分事件；运行中会话与 DSH 资源的收敛时限、安全点分级与 partial 口径见 H-SEC-02 的「C-04 落地」参数表（在线 ≤5s、离线 fail-closed、高风险 ≤45s）。
+  > **SEC-01 对齐注引用（2026-11-13，只追加）**：TaskRun 不支持暂停，`/pause` 返回 409 `PAUSE_NOT_SUPPORTED`，「稍后继续」统一为停止后重跑（[H-12](../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md) 落地约束；TC-RUN-04）。上一行中的「pause」对 TaskRun 不适用，cancel 不受影响。详见 [task-order.md 末尾「SEC-01 对齐注」](./task-order.md) 第 3 节第 1 条（对齐注依据 D-18 / TC-D3-ARC-03）。
 - 身份／成员／资源／策略版本无法确认或存储不可用时，敏感动作失败关闭。
 - **暂不接受 B**：不放宽缓存；版本不明继续默认拒绝。
 
@@ -240,3 +263,69 @@ Human 总决定（与八项选择一致，并更正此前不批准记录）：
 4. 已批准设计中的安全不变量不得降低：禁止自审、R3 永不离线、raw／export 分权、版本不明失败关闭、UNKNOWN 不盲重试。
 5. DESIGN-E0 历史结果只保留为参考模型证据；E1～E3、QA、INTEGRATION、ACCEPTED 在实际完成前全部保持 NOT RUN。
 6. 本文件保留“先不批准、随后明确批准”的更正痕迹；若后续变更决策，必须创建新的决策版本并逐项重新签批。
+
+## SEC-01 引用注更正（2026-11-13）
+
+> 只追加，不改上文：第 91 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正第 91 行「SEC-01 对齐注引用」的适用范围。
+
+1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+   - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+   - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+   - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+   - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+   - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+   - 第 39–42 行：C3 的 8 个权威运行态。
+   - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+
+   因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+
+## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+
+> 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+
+依据：
+- decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+- H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+- H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+- RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+
+1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+3. **第 80、83 行终止状态**：
+   - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+   - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+   - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+   - 第 83 行的 10000ms 宽限保留。
+   - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+4. **与本文件已有 SEC 注的冲突**：
+   - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+   - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+   - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+
+## SEC-01 更正注二（2026-11-13，Manager 裁定）
+
+> 只追加，不改上文：第 266–282 行的「SEC-01 引用注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 271 行「`CANCELLED` 只适用于 SP3 强杀后的终止码」的表述**：那句话把范围写小了，上一条更正注的其余内容不变。本条与上文「ARC-04 更正注」第 3 条一致，回应该注第 4 条中对第 271 行的更正请求。
+
+1. **`CANCELLED` 覆盖两条路径**：
+   - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+   - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+   - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+   - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+
+## 补充注（D-20，2026-11-13 17:31 UTC+8）
+
+> 只追加，不改上文；第 81、82 行原文仍未改。追加人：Architect。
+
+依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」，`:288`“修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s……SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）”。
+
+- 两段宽限已由 Human（li）采纳，修改了 H-12:38 的单段写法。
+- 上方「ARC-04 更正注」中以下两条据此有效：
+  - 第 294 行（第 81 行改引用 **10s 停止宽限 + 10s 终止宽限（OQ-50）+ 30s 证据截止（OQ-51）**）
+  - 第 295 行（第 82 行 SP1 改为 **10s**）
+- 第 305 行“第 82 行的 SP1 时限按第 2 条改为 10s”同样有效。
+- CANCELLED 覆盖取消路径和 SP3 路径一条，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认（`:284`）。
+- 第 271 行 SEC 注“`CANCELLED` 只适用于 SP3 强杀后的终止码”已由 SEC 在第 307–317 行「SEC-01 更正注二（2026-11-13，Manager 裁定）」更正（第 311 行“**`CANCELLED` 覆盖两条路径**”），与本注一致。

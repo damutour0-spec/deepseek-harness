@@ -276,3 +276,25 @@ sequenceDiagram
     end
     Note over DB,B: 不支持查询／幂等的 R2／R3 不盲重试；补偿是新审批／新业务动作，不改原审计；RECONCILED 不属于 Execution.state
 ```
+
+## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+
+> 只追加，不改上文；第 166、167 行原文未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；`human-decision-checklist.md` 的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」第 3 节。
+
+依据：
+- decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+- H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:39`“`/pause` 返回 409”）
+- OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`）
+- RUN 说明 `./run-oq-arc04-2026-11-13.md`
+
+- **第 166 行**“P->>R: 按策略发 pause／cancel commandId”：改读为 P 只发 **cancel** commandId，不发 pause。
+- **第 167 行**“R-->>P: 实际 PAUSED／CANCELLED 另事件；命令已发≠已生效”：改读为 R 回报实际 `CANCELLED`（取消/SP3 路径）作为另一事件，“命令已发 ≠ 已生效”保留。若任务已在 `AWAITING_REVIEW`，则走 TERMINATED 链，记 `TERMINATED`。TaskRun 不再有 `PAUSED`。
+- 第 168 行离线租约无法即时撤回的情形，其 TaskRun 终态另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+
+## 补充注（D-20，2026-11-13 17:31 UTC+8）
+
+> 只追加，不改上文。追加人：Architect。
+
+- 依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」。
+- 两段宽限（SP1 后等 10s → SP2 `shutdown` 后等 10s（OQ-50）→ SP3；证据 30s 截止（OQ-51））已由 Human（li）采纳，修改了 H-12:38 的单段写法。上方「ARC-04 更正注」未写宽限数值，本条只作同步。
+- 第 167 行取消后终态记 `CANCELLED`（取消/SP3 路径）的口径，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」。
