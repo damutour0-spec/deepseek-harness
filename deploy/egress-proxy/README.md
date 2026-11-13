@@ -62,3 +62,27 @@ nft add rule inet eaagp_egress out ct state established,related accept
 - 真实 DNS rebinding 攻击与代理 pinnedIp 行为；
 - 真实 DSH MCP 客户端端到端（PEP hook 单测通过）；
 - 多节点/多租户网络策略验收。
+
+## 6. 强制出站代理 gw-egress-proxy.mjs（2026-11-13 追加，TC-GW-02）
+
+- 状态：**PROPOSED**；E0 单测 + E1 本机冒烟已过，真实节点/防火墙/企业 CA 部署 **NOT RUN**。
+- 上文 §1 的 Squid 样例**不调用** `/gateway/egress/check`、**不使用** `pinnedIp`，不能单独作为一期强制点。新增 `gw-egress-proxy.mjs`（Node 原生，无依赖）补齐：
+  1. 每个 HTTP 绝对 URL / CONNECT 目标先 `POST /gateway/egress/check`；
+  2. 只在网关放行时转发，且**只连接网关返回的 `pinnedIp`**（HTTP 保留 Host，CONNECT 由客户端保持 SNI）；
+  3. 网关不可达/超时/401/5xx/缺 `pinnedIp`/审计失败 → **503 拒绝（fail-closed）**；网关 400/403 → 403，响应头 `x-eaagp-egress: <原因码>`；
+  4. 端口白名单：CONNECT 仅 443，HTTP 仅 80；
+  5. 不转发客户端自报 tenantId（租户由网关按代理身份推导）；`x-eaagp-session-id` 作为 sessionId 转给网关，并在转发上游前剥离。
+- 启动示例：
+
+```bash
+GW_EGRESS_GATEWAY_URL=https://governance:3000 \
+GW_EGRESS_CLIENT_CERT_FILE=/run/secrets/gw-proxy.crt \
+GW_EGRESS_CLIENT_KEY_FILE=/run/secrets/gw-proxy.key \
+GW_EGRESS_CA_FILE=/run/secrets/enterprise-ca.pem \
+GW_EGRESS_LISTEN_HOST=10.0.0.10 GW_EGRESS_LISTEN_PORT=3128 \
+node deploy/egress-proxy/gw-egress-proxy.mjs
+```
+
+- 环境变量、代理身份（服务身份/节点证书/令牌的取舍与待 FLT/SEC 对齐项）、fail-closed 对照表、“防火墙只放代理”要求、单实例部署约束：见 `.tasks/review/EAAGP-004-v2/gw/GW-deploy-notes-2026-11-13.md`。
+- 测试：`governance/test/gw02-egress-proxy.test.mjs`（12 项）；冒烟证据 `.tasks/review/EAAGP-004-v2/gw/evidence-gw02-proxy-smoke-20261113.txt`（`.log` 为同内容原件，被 `.gitignore` 的 `*.log` 忽略）。
+- 实环境验收方案：`.tasks/review/EAAGP-004-v2/gw/GW-D15-live-env-test-plan-2026-11-13.md`。

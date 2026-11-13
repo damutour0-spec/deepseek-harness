@@ -124,3 +124,48 @@ MCP hook 覆盖：
 - GW-02 三项要求：网络层配置说明、DNS 二次校验、MCP 强制 hook 均已提供代码/配置/测试证据。
 - 网络层真实强制与 DSH MCP 端到端仍 **NOT RUN**，按 lead 指示在证据中明确标注。
 - 未 commit/push；等待 QA 复验。
+
+## 7. 追加（2026-11-13 第二轮，GW 执行人）：强制代理 + D-15 实测方案
+
+> 本节为追加内容，上文 §1–§6 保持原样。
+
+### 7.1 本轮发现与处理
+
+- 发现：§1.2 的 Squid 样例只做域名 ACL，**不调用** `/gateway/egress/check`、**不使用** `pinnedIp`；§5 所述“`pinnedIp` 需调用方/代理遵守”在仓库内没有执行点。
+- 处理：新增强制出站代理 `deploy/egress-proxy/gw-egress-proxy.mjs`（PROPOSED）：每个目标先调用 `/gateway/egress/check`，只连 `pinnedIp`，网关异常一律 fail-closed，端口白名单 CONNECT 443 / HTTP 80，不转发客户端自报 tenantId。
+- 未改 `governance/src/gateway.ts`（本轮未产生 `.bak-20261113-gw02`）；未改 TC-GW-01 策略与审计格式；无跨模块契约变更；无 Migration。
+
+### 7.2 新增文件
+
+| 文件 | 说明 |
+|---|---|
+| `deploy/egress-proxy/gw-egress-proxy.mjs` | 强制出站代理（新增） |
+| `governance/test/gw02-egress-proxy.test.mjs` | 代理 12 项测试（新增） |
+| `.tasks/review/EAAGP-004-v2/gw/GW-D15-live-env-test-plan-2026-11-13.md` | D-15 实环境测试方案（部署层强制 + 企业 CA mTLS） |
+| `.tasks/review/EAAGP-004-v2/gw/GW-deploy-notes-2026-11-13.md` | 一期单实例 / 代理部署要点 / tenant: 前缀约定 |
+| `.tasks/review/EAAGP-004-v2/gw/evidence-gw02-proxy-smoke-20261113.txt` | E1 冒烟证据（待提交版本；同内容 `.log` 被 `.gitignore` 忽略） |
+
+### 7.3 验证（实际执行，Windows 11 / Node v24，`governance` 目录）
+
+```powershell
+& 'C:\Program Files\nodejs\node.exe' node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+# exit 0
+
+& 'C:\Program Files\nodejs\node.exe' --import tsx --test test/gw02-egress-proxy.test.mjs test/gateway-tenant-isolation.test.mjs test/gateway-rules-authz.test.mjs test/gateway-enforcement.test.mjs test/gateway-policy.test.mjs test/dsh-version-lock.test.mjs
+# tests 99 / pass 99 / fail 0（P1 网关 87 + 代理 12）
+
+# 全量（必须串行，见 governance/README.md 测试说明）
+& 'C:\Program Files\nodejs\node.exe' --import tsx --test --test-concurrency=1 (Get-ChildItem test -Filter *.test.mjs | ForEach-Object { "test/" + $_.Name })
+# tests 254 / pass 254 / fail 0
+```
+
+代理测试覆盖（E0/E1，本机动态端口，治理面审计为内存假实现）：允许 HTTP（审计 actor/tenant/claimedSessionId）、拒绝域名、DNS 解析到私网、DNS rebinding（代理只连 `pinnedIp`，DNS 只由网关解析一次）、CONNECT 允许/拒绝/非 443、HTTP 非 80、审计失败 503、缺令牌 503、网关不可达 503、非绝对 URL 400、缺 gatewayUrl 启动失败。
+
+本机冒烟（2026-11-13 17:49 UTC+8，真实公网 DNS 与出站）：白名单域名 HTTP/CONNECT 200 且连 `pinnedIp`；未授权域名 403 `EGRESS_DOMAIN_DENIED`；解析到回环的域名 403 `EGRESS_DNS_PRIVATE_IP_DENIED`；8443 CONNECT 403 `GW_EGRESS_PORT_DENIED`；审计 `tenantSource=identity`。证据：`./evidence-gw02-proxy-smoke-20261113.txt`。
+
+### 7.4 结论
+
+- 证据级别：**E0（单测）+ E1（本机隔离集成/冒烟）**。§4 中“代理实际按 `pinnedIp` 连接的行为”在 E1 层面已覆盖。
+- **部署层 NOT RUN**：真实节点/DSH 主机防火墙“只放代理”、真实 DSH MCP 客户端绕过验证、企业 CA mTLS、真实 `authz_log` 表、多实例计数。按 D-15，在 90 天试点前须按 `./GW-D15-live-env-test-plan-2026-11-13.md` 实测（E2/E3）。
+- 待对齐：代理调用网关的服务身份（`SERVICE_PRINCIPALS` 仅 `sec|flt`，`SERVICE_TENANT_ID` 单值）、节点→代理认证、MCP server 侧认证、PEP mTLS——见 D-15 方案 §8（F1–F8 / S1–S10）。
+- 未 commit/push；等待 QA 复验。
