@@ -1,0 +1,5 @@
+﻿start 2026-11-13T17:14:26.2447498+08:00
+automation-dispatch :: pgPort=49421 :: tests 27 | pass 27 | fail 0 :: ECONNRESET/EADDRINUSE=0 :: start 2026-11-13T17:14:26.7566051+08:00 :: exit=0 end 2026-11-13T17:15:20.3208180+08:00
+flt-auto-toolstate :: pgPort=49422 :: tests 8 | pass 8 | fail 0 :: ECONNRESET/EADDRINUSE=0 :: start 2026-11-13T17:14:26.8356622+08:00 :: exit=0 end 2026-11-13T17:15:19.4032863+08:00
+sec-resource-revocation :: pgPort=49423 :: tests 15 | pass 15 | fail 0 :: ECONNRESET/EADDRINUSE=0 :: start 2026-11-13T17:14:26.9255811+08:00 :: exit=0 end 2026-11-13T17:15:19.4032863+08:00
+market-listing :: pgPort=49424 :: tests 10 | pass 10 | fail 0 :: ECONNRESET/EADDRINUSE=0 :: start 2026-11-13T17:14:27.0268606+08:00 :: exit=0 end 2026-11-13T17:15:19.4032863+08:00
