@@ -28,3 +28,14 @@
 | 编号 | 标题 | 状态 |
 |---|---|---|
 | 0001 | 工具边界采用 MCP、数据访问走数仓 ADS/DWS | accepted |
+| 0002 | 工具命名空间 | accepted |
+| 0003 | 五层资产模型 | accepted |
+| 0004 | 详细设计路线图 | accepted |
+| 0005 | Assignment 权威 | accepted |
+| 0006 | Session/Event 双模式与 UsageGrant/AutomationSubscription（平台 ADR-8） | accepted |
+| 0007 | 自动化与调度板块（平台 ADR-9） | accepted |
+| 0008 | DSH 资源注册与 attestation 门禁（平台 ADR-10） | accepted |
+| 0009 | 会话资源交付（平台 ADR-11） | accepted |
+| 0010 | Tool Gateway / ToolGrant / 本地执行（平台 ADR-12） | accepted |
+| 0011 | market-install 退役与历史迁移（平台 ADR-13） | accepted |
+| 0012 | 立即终止安全点与离线 fail-closed（平台 ADR-14） | accepted |

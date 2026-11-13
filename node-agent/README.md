@@ -58,9 +58,12 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `DSH_CLI` | 是 | dsh 可执行文件路径；Windows 下支持含空格的 `.cmd` 路径 |
 | `DSH_PROVIDER` / `DSH_MODEL` | 否 | DSH 模型路由（SDK initialize） |
 | `DSH_CWD` | 否 | SDK initialize 必需的工作目录，默认代理当前目录 |
-| `DSH_RUNTIME_VERSION` | 否 | 上报的 DSH 版本，默认 `0.2.1-rc.3` |
+| `DSH_RUNTIME_VERSION` | 否 | 上报的 DSH 版本，默认 `0.2.2-rc.1` |
 | `DSH_BUNDLE_ROOT` | 否 | 本地 DSH bundle 根目录，默认 `../bundles` |
 | `HEARTBEAT_MS` / `RECONCILE_MS` / `POLL_MS` | 否 | 心跳/收敛/任务轮询间隔 |
+| `MAX_CONCURRENT_TASKS` | 否 | 任务并发上限（默认 16；实际取 `min(配置, 16, 空闲内存/300MB)`） |
+| `DSH_SP1_STOP_GRACE_MS` | 否 | SP1 停止标志后等待进入 SP2 的宽限，默认 10000ms |
+| `DSH_TERMINATION_GRACE_MS` | 否 | SP2 `shutdown` 后等待退出、超时升级 SP3 的宽限，默认 10000ms |
 | `ARTIFACT_ROOT` | 否 | 本地 artifact 存储目录（默认 ./artifacts） |
 
 ## 与治理面的协作
@@ -70,7 +73,8 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 3. 激活时把 artifact 物化为 `cordis.patch.yml`，本地 `@mfg/*` 插件转换为 file URL，SDK 使用 `--patch` 启动；`sdk-preset-binding` 在 Agent 创建钩子中选择下发岗位 preset。
 4. PEP 在 preset 绑定后安装真实工具白名单、黑名单和写门禁；策略证据通过 `MFG_POLICY_EVENT` stderr 带外输出，不写入 DSH Session 日志。节点收到匹配岗位的 `plugin:mfg/permission-pep/activated` 后才开放共享 RPC 和任务执行，证据超时保持 drift。
 5. 任务执行按 rc3 契约 initialize → prompt → wait，并收集 `session.event` 与带外 PEP 证据；TaskRun 保存真实 `messageId`、事件列表、激活证据或错误信息。带外设计避免未知自定义事件导致 `session/resume` 拒绝加载。
-6. 治理面 UI 自动显示心跳、实际 digest、漂移、任务状态。
+6. **TC-FLT-01 工具事件**：`session.event` 的 `tool/call`/`tool/result` 到达即采集；先写本地 `tool-event-outbox`（WAL，含 `sequence/prevEventHash`），再 ≤1s 上报 `/api/v1/market/dsh/tool-events`；断线/强杀后按 `eventId` 幂等 replay；服务端返回 `gap` 时节点记录 `TOOL_EVENT_GAP`。无 STARTED = 未调用；有 STARTED 无 FINISHED = 已调用·结果未知。
+7. 治理面 UI 自动显示心跳、实际 digest、漂移、任务状态。
 
 ## 依赖
 
@@ -83,7 +87,7 @@ node --check node-agent.mjs
 npm test
 ```
 
-当前 25 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏，以及常驻配置解析和指数退避。JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
+当前 51 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避。JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
 
 ### 真实 DSH 只读联调
 
@@ -91,7 +95,7 @@ npm test
 
 ```powershell
 $env:DSH_CLI = 'C:\Users\<用户>\AppData\Local\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$env:DSH_RUNTIME_VERSION = '0.2.1-rc.3'
+$env:DSH_RUNTIME_VERSION = '0.2.2-rc.1'
 node scripts/formal-connectivity-check.mjs
 ```
 

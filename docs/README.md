@@ -17,11 +17,15 @@
 
 ## 3. 架构与详细设计
 
-- **[《企业 Agent 平台详细方案设计 v3.1》](./architecture/企业Agent平台详细方案设计-v3.1.md)** — 项目核心技术方案：数据模型、接口、状态机、对象存储、Outbox、mTLS 和完整业务链。
-- [架构蓝图](./architecture/架构蓝图.md) — v2.0 已锁定历史基线。
-- [技术方案](./architecture/技术方案.md) — 落地技术设计与 orca 借鉴。
-- [架构图 Mermaid](./architecture/架构图.md) · [架构图 SVG](./architecture/架构图.svg)。
+> **文档分层与权威**见 [架构文档体系与变更管理](./架构文档体系与变更管理.md)。
+
+- **[架构蓝图 v2.1](./architecture/架构蓝图.md)** — 目标态架构、板块关系、v2.1 集成图、ADR 索引（**已锁定基线**）。
+- [技术方案 v1.2](./architecture/技术方案.md) — 落地技术设计与 orca 借鉴。
+- **[《企业 Agent 平台详细方案设计 v3.2（增量）》](./architecture/企业Agent平台详细方案设计-v3.2.md)** — v2.1 增量：MKT/自动化与调度/会话资源交付/Tool Gateway/9 张表/双流程/新增 API/P15~P22/T0~T5。
+- [《企业 Agent 平台详细方案设计 v3.1》](./architecture/企业Agent平台详细方案设计-v3.1.md) — v3.2 的基础版（模块级数据模型、接口、状态机、Runtime、安全、控制台、NFR、部署）。
+- [架构影响分析 v2.1](./architecture/架构影响分析-v2.1.md) — 平台级架构变更影响与板块影响矩阵。
 - [系统交互与时序图 v3.1](./系统交互与时序图-v3.1.md) · [渲染版](./系统交互与时序图-v3.1-渲染版.md) — 总交互、发布、节点收敛、TaskRun、恢复、回滚与偏差决策。
+- [架构图 Mermaid](./architecture/架构图.md) · [架构图 SVG](./architecture/架构图.svg) — **历史参考，以蓝图 §3.1 为准**。
 
 ## 4. 协作与项目治理
 
@@ -38,6 +42,7 @@
 
 ## 5. 交付、测试与上线
 
+- [结果投递闸门与 ReviewHold（TC-RUN-03）](./task-run-review-gate.md) — 一期结果投递闸门、复核 API、ReviewHold 释放槽位/租约、按 payloadHash 幂等投递与 D3 终止链的实现说明。
 - [一键回归测试与 CI](./测试与CI.md) — 统一测试入口、隔离环境、端口、证据与 CI 边界。
 - [部署与验证清单](./部署与验证清单.md) — P0–P2 验证及 HTTPS/企业微信部署。
 - [DEMO 功能恢复清单](./DEMO功能恢复清单.md) — 旧页面盘点、真实 API 接回边界与恢复顺序。
@@ -54,6 +59,13 @@
 - [ADR 0003](./adr/0003-five-layer-asset-model.md) — 五层资产模型与中心编译。
 - [ADR 0004](./adr/0004-detailed-design-roadmap.md) — 详细方案 v3.1 落地路线。
 - [ADR 0005](./adr/0005-assignment-authority.md) — Assignment 为发布与调度最小权威单元，TaskRun 冻结执行事实。
+- [ADR 0006](./adr/0006-session-event-dual-mode.md) — Session/Event 双模式与 UsageGrant/AutomationSubscription（平台 ADR-8）。
+- [ADR 0007](./adr/0007-automation-scheduling-module.md) — 自动化与调度板块（平台 ADR-9）。
+- [ADR 0008](./adr/0008-dsh-resource-registration.md) — DSH 资源注册与 attestation 门禁（平台 ADR-10）。
+- [ADR 0009](./adr/0009-session-resource-delivery.md) — 会话资源交付（平台 ADR-11）。
+- [ADR 0010](./adr/0010-tool-gateway-toolgrant.md) — Tool Gateway / ToolGrant / 本地执行（平台 ADR-12）。
+- [ADR 0011](./adr/0011-market-install-retirement.md) — market-install 退役与历史迁移（平台 ADR-13）。
+- [ADR 0012](./adr/0012-immediate-termination.md) — 立即终止安全点与离线 fail-closed（平台 ADR-14）。
 
 ## 7. 历史归档
 
