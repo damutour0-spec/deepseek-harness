@@ -9,6 +9,8 @@ const API_PATHS = [
   '/instances', '/ledger', '/tasks', '/eval', '/roles', '/policy', '/authz',
   '/users', '/spaces', '/dashboard', '/audit', '/usage', '/connectors',
   '/approvals', '/flywheel', '/api',
+  // GW 第二轮：网关页面与租户列表接口（/gateway/*、/auth/*，如 /auth/me、/auth/tenants）
+  '/gateway', '/auth',
 ];
 
 const proxy = Object.fromEntries(

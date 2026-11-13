@@ -127,9 +127,11 @@ test('tenant admin cannot write global (non-tenant) rules', async () => {
 });
 
 test('permission-holder without membership of the rule tenant is rejected', async () => {
+  // 依据方案 C 裁定（Manager 2026-11-13 18:54）：权限点持有者 tenantIds 去重后必须恰好 1 个；0 个同样 fail-closed，
+  // 拒绝码由 TENANT_MEMBERSHIP_REQUIRED 变为 TENANT_ADMIN_SINGLE_TENANT_REQUIRED（仍为 403 + authz_log）。
   const res = await writeRule({ userId: 'p', roles: [], permissions: ['gateway.rules.write'], tenantIds: [] },
     { resource: 'tenant:plant-a:x' });
-  assertDeniedWithAudit(res, 403, 'TENANT_MEMBERSHIP_REQUIRED', 'tenant:plant-a:x');
+  assertDeniedWithAudit(res, 403, 'TENANT_ADMIN_SINGLE_TENANT_REQUIRED', 'tenant:plant-a:x');
 });
 
 test('deny still returns 403 when authz_log write fails (no silent allow)', async () => {
@@ -159,8 +161,18 @@ test('tenant admin may write own tenant rules', async () => {
   assert.equal(JSON.parse(audits()[0].args[3]).dataScope, 'tenant:plant-a');
 });
 
-test('placeholder permission gateway.rules.write grants own-tenant write', async () => {
+test('permission gateway.rules.write held by a multi-tenant user is rejected even for own-tenant rules (option C)', async () => {
+  // 依据方案 C 裁定（Manager 2026-11-13 18:54）：原断言“属于 plant-a、plant-c 两个租户的权限点持有者写 tenant:plant-c:x 允许
+  // （200，reason TENANT_ADMIN）”改为断言拒绝：403 TENANT_ADMIN_SINGLE_TENANT_REQUIRED，写 authz_log，不落库。
   const res = await writeRule({ userId: 'p', roles: [], permissions: ['gateway.rules.write'], tenantIds: ['plant-a', 'plant-c'] },
+    { resource: 'tenant:plant-c:x' });
+  assertDeniedWithAudit(res, 403, 'TENANT_ADMIN_SINGLE_TENANT_REQUIRED', 'tenant:plant-c:x');
+  assert.equal(JSON.parse(audits()[0].args[3]).dataScope, 'tenant:plant-c');
+});
+
+test('permission gateway.rules.write held by a single-tenant user grants own-tenant write', async () => {
+  // 方案 C 正例（Manager 2026-11-13 18:54）：单租户的权限点持有者写本租户规则，允许并写审计。
+  const res = await writeRule({ userId: 'p1', roles: [], permissions: ['gateway.rules.write'], tenantIds: ['plant-c'] },
     { resource: 'tenant:plant-c:x' });
   assertAllowedWithAudit(res, 'tenant:plant-c:x', 'TENANT_ADMIN');
 });

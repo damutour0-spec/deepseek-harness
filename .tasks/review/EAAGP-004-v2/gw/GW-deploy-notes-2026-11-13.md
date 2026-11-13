@@ -129,3 +129,70 @@
 - [ ] PEP `mcpGateway.enforce` 保持默认开启；`DSH_MCP_GATEWAY_URL` 显式配置
 - [ ] 现有规则名符合 `tenant:<tenantId>:<resource>` / 全局约定
 - [ ] D-15 方案中 ENF/MCP/TEN/CA 用例在实环境执行并归档证据（当前 **NOT RUN**）
+
+## 5. 第二轮更新（2026-11-13，只追加，与上文不一致处以本节为准）
+
+### 5.1 限流计数：已加键数上限与过期清理（更正 §1.5）
+
+- §1.5“计数无上限、无清理”已由第二轮修复：
+  - 每个新的自然分钟窗口首次请求时，清理所有上一窗口及更早的计数键；
+  - 计数键数上限默认 `10000`，可用环境变量 `GATEWAY_RATELIMIT_MAX_KEYS`（正整数）覆盖；非法值（非数字、0、负数、小数）回退默认并写告警日志；
+  - 当前窗口内新键数超过上限时 **fail-closed**：`POST /gateway/check` 返回 `503 GATEWAY_RATELIMIT_CAPACITY`，写 `authz_log`（`action=gateway.ratelimit`，allowed=false，data_scope 含 `keys`/`maxKeys`/`tenantId`）；已有键继续正常计数。
+- 运维注意：
+  - 上限按“单个窗口内不同（租户 × resource）组合数”估算，留足余量；被频繁触发说明有调用方在刷不同 resource 名，按审计排查；
+  - 一期单实例、重启清零（§1.1–§1.4）不变；多实例共享计数（Redis）仍是二期 OQ。
+
+### 5.2 出站代理只能部署在节点本地或受控网段（补充 §2）
+
+- **代理不认证调用方。** 任何能连到代理端口的进程都会以代理自身的身份调用网关、并按代理身份的租户放行。
+- 部署要求：
+  1. 默认、也是推荐方式：每个节点本地一个代理，监听 `127.0.0.1`；
+  2. 共享代理只允许放在受控网段：必须显式设置 `GW_EGRESS_ALLOW_NON_LOOPBACK=true`（否则启动拒绝），并用防火墙把代理端口限定为指定节点；启动日志会写告警；
+  3. 不得把代理端口暴露到办公网或公网。
+- 对齐项：D-15 方案 F3/F4（节点到代理的认证、证书与网段边界）仍待 FLT/SEC 确认；在定论前按上面 1、2 执行。
+- `GW_EGRESS_TIMEOUT_MS` 非法值回落默认 2000 并告警；日志字段见 `deploy/egress-proxy/README.md` §7.3。
+
+### 5.3 方案 C 已在网关使用侧实现
+
+- 持有 `tenant-gateway-admin` / `tenant-admin` 的用户，去重后的 `tenantIds` 数量 `!== 1` 时，写规则一律 `403 TENANT_ADMIN_SINGLE_TENANT_REQUIRED`（写 `authz_log`），`defaultTenantId` 和规则前缀都不放宽；平台管理员不受影响。
+- 运维影响：多租户运维人员需按租户分别开账号（方案 C 的已知代价）。授予侧校验（`policy.ts`）归 SEC。
+
+### 5.4 GET /gateway/rules 改为 SQL 层按租户前缀过滤
+
+- 非平台管理员只查询两类行：不含 `tenant:` 的全局规则候选，以及 `left(resource, 前缀长度) = 'tenant:<本租户>:'` 的行（参数化、逐字等值比较，`tenant:1:` 不会匹配 `tenant:10:`）；结果再经 `parseRuleResource` 复核，不合规的旧规则名对非管理员隐藏。
+- 前缀解析加固：资源名含 Unicode 格式字符（零宽空格等，`\p{Cf}`）一律 400；全局规则名经 NFKC 归一化和百分号解码后若含 `tenant:`，400 `GATEWAY_RULE_TENANT_INVALID`。已知限制：同形异体字（如西里尔字母）不在 NFKC 归一化范围内，二期随 tenant_id 列（§3 OQ）根治。
+
+### 5.5 一期已知限制（不改代码，部署须知）
+
+1. **规则写入的 allow 审计与规则落库不在同一事务。** `POST /gateway/rules` 先写 `authz_log`（allowed=true），成功后再 `INSERT … ON CONFLICT` 写 `gateway_rule`；若落库失败，会留下一条“允许”审计而规则未变。审计核对时以 `gateway_rule.updated_at` 与审计时间对照；二期考虑同事务或补偿记录。
+2. **`AUTH_DISABLED=true` 会绕过全部鉴权。** 网关规则写入、租户隔离、方案 C 在该模式下都不生效（审计 reason 记为 `AUTH_DISABLED`）。**生产环境禁止开启**；部署检查清单增加一项：确认生产环境未设置 `AUTH_DISABLED`（TC-D3-SEC-05 已要求强制设置 `DEPLOYMENT_ENV`，只有开发环境允许 `AUTH_DISABLED`）。
+
+### 5.6 检查清单补充
+
+- [ ] 生产环境未设置 `AUTH_DISABLED=true`
+- [ ] `GATEWAY_RATELIMIT_MAX_KEYS` 已按规模评估（或使用默认 10000）
+- [ ] 代理监听 `127.0.0.1`；如为共享代理，已设置 `GW_EGRESS_ALLOW_NON_LOOPBACK=true` 并完成防火墙限定
+- [ ] 代理日志（stdout JSON 行）已接入日志采集并按审计保留口径保存
+- [ ] 持有租户网关管理角色的账号均只属于一个租户
+
+### 5.7 `/gateway/egress/check` 响应新增字段：`tenantId`、`tenantSource`（2026-11-13 第二轮补充，Manager 18:54）
+
+> 只追加，不改上文。与 `deploy/egress-proxy/README.md` §8 内容一致。
+
+- 适用接口：`POST /gateway/egress/check`（第二轮新增字段，原有字段不变；调用方可忽略未知字段）。
+- `tenantId`（string 或 `null`）：网关按**调用方认证身份**判定的租户，不取请求体自报值作权威。代理身份为服务主体时是 `SERVICE_TENANT_ID` 对应的服务租户，为节点证书时是证书登记的租户；多租户用户未选择、无租户成员资格或未注入身份时为 `null`。出站代理把它写进日志的 `tenant` 字段。
+- `tenantSource`（string）：`tenantId` 的来源，取值：
+
+| 取值 | 含义 |
+|---|---|
+| `identity` | 由身份唯一确定（单租户用户、节点证书、服务身份；或平台管理员未选择时取其 `defaultTenantId`，没有则为 `null`） |
+| `identity-verified` | 请求体带了 `tenantId`，且已校验属于调用方 |
+| `identity-multi` | 多租户用户未选择租户，`tenantId=null` |
+| `identity-none` | 调用方没有租户成员资格，`tenantId=null` |
+| `platform-admin-selector` | 平台管理员用请求体 `tenantId` 选择的租户（未做成员校验） |
+| `unauthenticated-unverified` | 未注入身份（仅进程内嵌入 / 测试；生产认证钩子已对 `/gateway/*` 强制认证），`tenantId=null` |
+| `auth-disabled-unverified` | `AUTH_DISABLED=true` 开发模式，`tenantId` 为请求体自报值、未校验（生产禁止） |
+
+- 哪些响应带这两个字段：
+  - **带**：放行 `200`（`allowed:true`）；策略拒绝 `403`（域名拒绝、私网 DNS、DNS 解析失败等，`error.code` 为 `EGRESS_*`）；审计写入失败 `503 GATEWAY_AUDIT_UNAVAILABLE`。
+  - **不带**：缺目标 `400 EGRESS_TARGET_REQUIRED`；租户校验失败 `403 TENANT_ACCESS_DENIED` / `400 TENANT_ID_INVALID`（此时尚未确定租户，代理日志 `tenant` 记 `null`）；认证钩子返回的 `401`。

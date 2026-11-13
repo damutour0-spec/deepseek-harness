@@ -33,6 +33,10 @@ interface GatewayOptions {
   dshVersionLock?: DshVersionLock;
   /** 测试注入；生产使用 node:dns/promises.lookup。 */
   dnsLookup?: DnsLookupFn;
+  /** 测试注入：限流窗口时钟（毫秒）；生产使用 Date.now。 */
+  now?: () => number;
+  /** 限流计数键数上限；未提供时读环境变量 GATEWAY_RATELIMIT_MAX_KEYS，非法值回退默认。 */
+  rateLimitMaxKeys?: number;
 }
 
 interface AuditDecision {
@@ -70,8 +74,13 @@ function requestIdOf(req: any): string {
 /**
  * TC-GW-P1-01 / TC-GW-P1-02：网关规则（脱敏字段 / 限流）的管理权限与租户隔离。
  * 租户网关管理员角色已定名：`tenant-gateway-admin`（旧名 `tenant-admin` 作为 alias 继续兼容，两者等价）。
- * 权限点 `gateway.rules.write` 仍为占位（待 SEC-03 登记）；权限点映射尚未接入（认证钩子不填 auth.permissions，
- * 生产中该路径恒为 false），鉴权以角色为准，权限点路径仅保留、不是唯一通路。
+ * 权限点 `gateway.rules.write` 已登记于 SEC-03（canonical 为 `sec.gatewayrules.manage`，`gateway.rules.write` 为其 alias）；
+ * 权限点映射尚未接入（TC-D3-SEC-05；认证钩子不填 auth.permissions，生产中该路径恒为 false），当前只按角色生效，
+ * 权限点路径仅保留、不是唯一通路。
+ * 方案 C（Manager 裁定 2026-11-13 17:37，SEC-03 §11 第 2 条，TC-D3-SEC-05；18:54 扩到权限点路径）：持有租户级管理角色
+ * （tenant-gateway-admin / tenant-admin）或权限点 gateway.rules.write 的用户，一期只能属于一个租户；使用时 tenantIds 去重后
+ * 数量 !== 1（含 0 个）即 fail-closed（403 TENANT_ADMIN_SINGLE_TENANT_REQUIRED，写 authz_log），不因 defaultTenantId 或
+ * 规则前缀放宽。平台管理员不受此限。授予侧校验归 SEC（policy.ts）。
  *
  * 【一期约定（Manager 裁定 2026-11-13）】gateway_rule 表没有 tenant_id 列，一期不改 schema：
  *   - 租户规则用资源名前缀表示：`tenant:<tenantId>:<resource>`；不带前缀的是全局规则（所有租户共用，只有平台管理员能写）。
@@ -88,13 +97,43 @@ function requestIdOf(req: any): string {
  *   - 平台管理员可见全部；其他主体只可见全局规则和本租户（认证上下文中的租户）前缀规则；跨租户 403 TENANT_ACCESS_DENIED。
  * 审计：拒绝总写 authz_log（allowed=false；写失败不吞掉原始拒绝）；规则写入允许时先写 authz_log（allowed=true），写失败 fail-closed 503。
  */
-export const GATEWAY_RULES_WRITE_PERMISSION = 'gateway.rules.write'; // 占位权限点，待 SEC-03 登记；映射未接入，生产不生效
+export const GATEWAY_RULES_WRITE_PERMISSION = 'gateway.rules.write'; // 已登记于 SEC-03（canonical sec.gatewayrules.manage）；映射未接入（SEC-05），当前只按角色生效
 const GATEWAY_PLATFORM_ADMIN_ROLES = ['admin'];
 /** 租户网关管理员：正式名 tenant-gateway-admin；tenant-admin 为旧名 alias，继续兼容。 */
 const GATEWAY_TENANT_ADMIN_ROLES = ['tenant-gateway-admin', 'tenant-admin'];
 const TENANT_RULE_PREFIX = 'tenant:';
 const TENANT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const RESOURCE_FORBIDDEN_CHARS = /[\s\u0000-\u001f\u007f]/;
+/** Unicode 格式字符（零宽空格 U+200B、零宽连接符、BOM、双向控制符等），一律拒绝。 */
+const RESOURCE_FORMAT_CHARS = /\p{Cf}/u;
+
+/**
+ * 检查名称在“规范化后”是否含保留前缀 tenant:（第二轮加固）：
+ * NFKC 归一化（全角 ｔｅｎａｎｔ： → tenant:）+ 百分号解码（最多 3 层，%74enant%3A → tenant:）+ 再 NFKC + 小写。
+ * 解码失败的片段保留原样继续检查。同形异体字（如西里尔字母 е）NFKC 不处理，见部署说明已知限制。
+ */
+function containsReservedTenantMarker(name: string): boolean {
+  const variants = new Set<string>();
+  let cur = name;
+  for (let i = 0; i < 4; i++) {
+    const norm = cur.normalize('NFKC');
+    variants.add(cur.toLowerCase());
+    variants.add(norm.toLowerCase());
+    let decoded = norm;
+    try {
+      decoded = decodeURIComponent(norm);
+    } catch {
+      decoded = norm.replace(/%([0-9a-fA-F]{2})/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)));
+    }
+    if (decoded === cur) break;
+    cur = decoded;
+  }
+  variants.add(cur.normalize('NFKC').toLowerCase());
+  for (const v of variants) {
+    if (v.replace(/\p{Cf}/gu, '').includes(TENANT_RULE_PREFIX)) return true;
+  }
+  return false;
+}
 
 export type RuleResource =
   | { kind: 'global'; resource: string }
@@ -106,9 +145,12 @@ export function parseRuleResource(resource: string): RuleResource {
   const invalid = (reason: string): RuleResource => ({ kind: 'invalid', resource, reason });
   if (typeof resource !== 'string' || !resource) return invalid('resource is required');
   if (RESOURCE_FORBIDDEN_CHARS.test(resource)) return invalid('resource must not contain whitespace or control characters');
+  if (RESOURCE_FORMAT_CHARS.test(resource)) return invalid('resource must not contain Unicode format characters (e.g. zero-width space)');
   const lower = resource.toLowerCase();
   if (!lower.startsWith(TENANT_RULE_PREFIX)) {
-    if (lower.includes(TENANT_RULE_PREFIX)) return invalid('global rule names must not contain the reserved tenant: prefix');
+    if (containsReservedTenantMarker(resource)) {
+      return invalid('global rule names must not contain the reserved tenant: prefix (checked after NFKC normalization and percent-decoding)');
+    }
     return { kind: 'global', resource };
   }
   if (!resource.startsWith(TENANT_RULE_PREFIX)) return invalid('tenant prefix must be lowercase tenant:');
@@ -119,7 +161,7 @@ export function parseRuleResource(resource: string): RuleResource {
   const name = rest.slice(idx + 1);
   if (!TENANT_ID_PATTERN.test(tenantId)) return invalid('tenantId must match [A-Za-z0-9][A-Za-z0-9._-]*');
   if (!name) return invalid('tenant rules must use tenant:<tenantId>:<resource>');
-  if (name.toLowerCase().includes(TENANT_RULE_PREFIX)) return invalid('nested tenant: prefix is not allowed');
+  if (containsReservedTenantMarker(name)) return invalid('nested tenant: prefix is not allowed');
   return { kind: 'tenant', resource, tenantId, name };
 }
 
@@ -185,6 +227,20 @@ function decideRuleWrite(req: any, resource: string): RuleWriteDecision {
     || permissions.includes(GATEWAY_RULES_WRITE_PERMISSION);
   if (!tenantAdmin) {
     return { allowed: false, status: 403, reason: 'AUTHZ_DENIED', message: `${GATEWAY_RULES_WRITE_PERMISSION} is required`, scope };
+  }
+  // 方案 C 使用侧拒绝：租户级管理角色或权限点 gateway.rules.write 的持有者（到这里 tenantAdmin 必为 true），
+  // 必须恰好属于一个租户（去重后），否则 fail-closed（Manager 2026-11-13 18:54 扩到权限点路径）。
+  {
+    const memberTenants = Array.isArray(auth.tenantIds)
+      ? [...new Set(auth.tenantIds.filter((item: unknown) => typeof item === 'string' && item))]
+      : [];
+    if (memberTenants.length !== 1) {
+      return {
+        allowed: false, status: 403, reason: 'TENANT_ADMIN_SINGLE_TENANT_REQUIRED',
+        message: `tenant-level gateway rule admins (role or ${GATEWAY_RULES_WRITE_PERMISSION}) require exactly one tenant membership (found ${memberTenants.length}); phase-1 rule (SEC-05 option C)`,
+        scope,
+      };
+    }
   }
   if (parsed.kind === 'invalid') {
     return { allowed: false, status: 400, reason: 'GATEWAY_RULE_TENANT_INVALID', message: parsed.reason, scope };
@@ -292,6 +348,19 @@ function resolveCheckScope(req: any, body: any): CheckScope {
   return { ...base, tenantId: null, tenantIds: tenants, tenantSource: 'identity-multi' };
 }
 
+/** 限流计数键数上限默认值；可用环境变量 GATEWAY_RATELIMIT_MAX_KEYS 覆盖（正整数），非法值回退默认并告警。 */
+export const GATEWAY_RATELIMIT_DEFAULT_MAX_KEYS = 10000;
+
+export function resolveRateLimitMaxKeys(option: unknown, envValue: string | undefined, warn?: (message: string) => void): number {
+  const valid = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+  if (valid(option)) return option;
+  if (envValue === undefined || envValue === '') return GATEWAY_RATELIMIT_DEFAULT_MAX_KEYS;
+  const parsed = /^\d+$/.test(envValue.trim()) ? Number(envValue.trim()) : NaN;
+  if (valid(parsed)) return parsed;
+  warn?.(`GATEWAY_RATELIMIT_MAX_KEYS=${JSON.stringify(envValue)} is invalid; falling back to ${GATEWAY_RATELIMIT_DEFAULT_MAX_KEYS}`);
+  return GATEWAY_RATELIMIT_DEFAULT_MAX_KEYS;
+}
+
 async function denyWithAudit(
   pool: Pool,
   req: any,
@@ -327,8 +396,25 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
         resource: 'gateway_rule:*', action: 'gateway.rules.read', dataScope: 'list', failure: authzFailureOf(error, 401),
       });
     }
-    const { rows } = await pool.query('SELECT * FROM gateway_rule ORDER BY resource');
-    if (visibility.all) return rows;
+    if (visibility.all) {
+      const { rows } = await pool.query('SELECT * FROM gateway_rule ORDER BY resource');
+      return rows;
+    }
+    // 第二轮：在 SQL 层按租户前缀过滤（参数化）。只取两类行：
+    //   1. 不含 tenant:（大小写不敏感）的行——全局规则候选；
+    //   2. 前缀与 `tenant:<本租户>:` 逐字等值（left(resource, 前缀长度) = 前缀）的行——精确到冒号，不用 LIKE，
+    //      因此 tenant:1: 不会匹配 tenant:10:，租户 ID 中的 % / _ 也不需要转义。
+    // SQL 结果再经 parseRuleResource 复核：不合规的旧规则名（大写前缀、全角/百分号编码的 tenant: 等）继续对非管理员隐藏。
+    const prefixes = visibility.tenants
+      .filter((tenantId) => TENANT_ID_PATTERN.test(tenantId))
+      .map((tenantId) => `${TENANT_RULE_PREFIX}${tenantId}:`);
+    const { rows } = await pool.query(
+      `SELECT * FROM gateway_rule
+        WHERE strpos(lower(resource), 'tenant:') = 0
+           OR EXISTS (SELECT 1 FROM unnest($1::text[]) AS p(prefix) WHERE left(resource, char_length(p.prefix)) = p.prefix)
+        ORDER BY resource`,
+      [prefixes],
+    );
     return rows.filter((row: any) => canAccessRule(visibility, parseRuleResource(String(row?.resource ?? ''))));
   });
 
@@ -354,9 +440,14 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
         error: { code: decision.reason, message: decision.message, requestId },
       });
     }
-    if (!b.resource) return reply.code(400).send({ error: 'resource_required' });
+    if (!b.resource) {
+      // 第二轮：已通过鉴权（如平台管理员）但参数非法时，同样写 deny 审计。
+      await auditDecision(pool, { ...audit, allowed: false, reason: 'resource_required' }).catch(() => {});
+      return reply.code(400).send({ error: 'resource_required' });
+    }
     const parsed = parseRuleResource(resource);
     if (parsed.kind === 'invalid') {
+      await auditDecision(pool, { ...audit, allowed: false, reason: 'GATEWAY_RULE_TENANT_INVALID', dataScope: 'invalid' }).catch(() => {});
       return reply.code(400).send({
         error: { code: 'GATEWAY_RULE_TENANT_INVALID', message: parsed.reason, requestId },
       });
@@ -410,9 +501,18 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
     return { resource, payload: masked };
   });
 
-  // 限流检查（进程内计数，简单版；生产换 Redis 计数）
+  // 限流检查（进程内计数，简单版；生产换 Redis 计数——二期 OQ，一期单实例部署）
   // TC-GW-P1-02：租户前缀资源只允许本租户（或平台管理员）计数；全局资源按租户分桶计数，防止跨租户耗尽配额。
+  // 第二轮：计数键数上限 + 按窗口过期清理；新键超过上限时 fail-closed（503 GATEWAY_RATELIMIT_CAPACITY，写审计）。
   const counters = new Map<string, { window: number; count: number }>();
+  const clock = options.now ?? Date.now;
+  const rateLimitMaxKeys = resolveRateLimitMaxKeys(options.rateLimitMaxKeys, process.env.GATEWAY_RATELIMIT_MAX_KEYS, (message) => app.log?.warn?.(message));
+  let lastSweepWindow = -1;
+  const sweepExpired = (window: number) => {
+    if (lastSweepWindow === window) return;
+    for (const [key, entry] of counters) if (entry.window < window) counters.delete(key);
+    lastSweepWindow = window;
+  };
   app.post('/gateway/check', async (req, reply) => {
     const b = (req.body ?? {}) as any;
     const requestId = requestIdOf(req);
@@ -453,8 +553,16 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
     }
     const { rows } = await pool.query('SELECT rate_limit FROM gateway_rule WHERE resource=$1', [resource]);
     const limit = rows[0]?.rate_limit ?? 60;
-    const now = Math.floor(Date.now() / 60000);
+    const now = Math.floor(clock() / 60000);
     const key = `${counterTenant}\u0000${resource}`;
+    sweepExpired(now);
+    if (!counters.has(key) && counters.size >= rateLimitMaxKeys) {
+      return denyWithAudit(pool, req, reply, {
+        resource: auditResource, action: 'gateway.ratelimit',
+        dataScope: JSON.stringify({ scope: scopeOfRule(parsed), tenantId: counterTenant, keys: counters.size, maxKeys: rateLimitMaxKeys }),
+        failure: { status: 503, code: 'GATEWAY_RATELIMIT_CAPACITY', message: 'rate-limit counter capacity exhausted; request denied (fail-closed)' },
+      });
+    }
     const c = counters.get(key) ?? { window: now, count: 0 };
     if (c.window !== now) {
       c.window = now;
@@ -510,6 +618,8 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
     } catch {
       return reply.code(503).send({
         error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
+        tenantId: scope.tenantId,
+        tenantSource: scope.tenantSource,
       });
     }
     if (!decision.allowed) {
@@ -522,8 +632,11 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
         host: decision.host,
         resolvedIps: decision.resolvedIps,
         blockedIp: decision.blockedIp,
+        tenantId: scope.tenantId,
+        tenantSource: scope.tenantSource,
       });
     }
+    // TC-GW-02-LOG：返回按身份判定的租户，供出站代理写日志（与 authz_log 用 requestId 关联）；新增字段，不改原有字段。
     return {
       allowed: true,
       host: decision.host,
@@ -531,6 +644,8 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
       resolvedIps: decision.resolvedIps,
       pinnedIp: decision.pinnedIp,
       requestId,
+      tenantId: scope.tenantId,
+      tenantSource: scope.tenantSource,
     };
   });
 

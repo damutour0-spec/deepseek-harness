@@ -86,3 +86,68 @@ node deploy/egress-proxy/gw-egress-proxy.mjs
 - 环境变量、代理身份（服务身份/节点证书/令牌的取舍与待 FLT/SEC 对齐项）、fail-closed 对照表、“防火墙只放代理”要求、单实例部署约束：见 `.tasks/review/EAAGP-004-v2/gw/GW-deploy-notes-2026-11-13.md`。
 - 测试：`governance/test/gw02-egress-proxy.test.mjs`（12 项）；冒烟证据 `.tasks/review/EAAGP-004-v2/gw/evidence-gw02-proxy-smoke-20261113.txt`（`.log` 为同内容原件，被 `.gitignore` 的 `*.log` 忽略）。
 - 实环境验收方案：`.tasks/review/EAAGP-004-v2/gw/GW-D15-live-env-test-plan-2026-11-13.md`。
+
+## 7. 更正与补充（2026-11-13 第二轮，TC-GW-02-LOG / QA 条件②③④）
+
+> 只追加，不改上文；与上文不一致之处以本节为准。
+
+### 7.1 监听地址（更正 §6 启动示例）
+
+- §6 启动示例中的 `GW_EGRESS_LISTEN_HOST=10.0.0.10` 作废。**代理不认证调用方**：任何能连到监听端口的进程都能借用代理自身调用网关的身份。
+- 默认只监听 `127.0.0.1`（节点本地部署）。代码文件头示例已从 `0.0.0.0` 改为 `127.0.0.1`。
+- 监听非回环地址（含 `0.0.0.0`、`::`、内网地址）时，必须显式设置 `GW_EGRESS_ALLOW_NON_LOOPBACK=true`，否则**启动拒绝**（退出码 1，stderr 写 `level=error` 的 JSON 行）；允许时启动日志写 `level=warn` 告警，且必须用防火墙限定只有指定节点能访问代理端口（D-15 方案 F3/F4）。
+- `GW_EGRESS_LISTEN_PORT` 非法（非整数或不在 0–65535）时启动拒绝；端口被占用 / 地址不可绑定时写 `listen failed` 错误行并退出 1。
+
+### 7.2 `GW_EGRESS_TIMEOUT_MS`（QA 条件④）
+
+- 取值：正整数毫秒，范围 1–60000；未设置用默认 `2000`。
+- 非法值（非数字、0 或负数、小数、科学计数法、超过 60000）：**回落默认值 2000，并在 stderr 写一行告警**，代理照常启动。
+- 选择回落而不是退出的理由：超时值只影响可用性；网关超时一律按拒绝处理（503 `GW_EGRESS_GATEWAY_UNAVAILABLE`），fail-closed 语义不变。
+
+### 7.3 日志字段（TC-GW-02-LOG，SEC-05 §13(b) 接受条件）
+
+每个允许 / 拒绝 / 失败分支都写一行 JSON 到 stdout，字段固定：
+
+| 字段 | 含义 |
+|---|---|
+| `ts` | ISO 时间（UTC） |
+| `kind` | `http` 或 `connect` |
+| `host` / `port` | 目标；无法解析时为 `null` |
+| `allowed` | 是否放行 |
+| `code` | `EGRESS_ALLOWED`、网关原因码（如 `EGRESS_DOMAIN_DENIED`、`GATEWAY_AUDIT_UNAVAILABLE`）、`GATEWAY_HTTP_<status>` 或代理本地码 `GW_EGRESS_*` |
+| `tenant` | 网关按代理身份判定的租户（网关响应新增的 `tenantId` 字段）；未到达网关或网关未返回时为 `null` |
+| `principal` | 代理自身调用网关的身份：`GW_EGRESS_PRINCIPAL`（显式），否则 mTLS 证书 `mtls:sha256:<DER 指纹>`，否则开发令牌 `token:sha256:<前 16 位>`；**不记录令牌本身** |
+| `requestId` | 网关返回的 requestId（与 `authz_log.data_scope.requestId` 一致，可关联）；网关不可用 / 无响应 / 未调用网关的本地拒绝分支由代理生成 `proxy-<uuid>` |
+
+覆盖的分支：HTTP 非绝对 URL（400）、HTTP 端口拒绝、HTTP 网关判定（放行 / 拒绝 / 网关不可用 / 缺 `pinnedIp`）、HTTP 上游失败（502）、CONNECT 目标非法（400）、CONNECT 端口拒绝、CONNECT 网关判定、CONNECT 上游失败（502）。上游失败时会有两行：先是放行行，再是 `GW_EGRESS_UPSTREAM_FAILED` 行，二者 `requestId` 相同。拒绝响应头带 `x-request-id`，与日志一致。
+
+- 新增环境变量 `GW_EGRESS_PRINCIPAL`（可选）：日志中的身份标识，例如 `svc:gw-proxy-plant-a`。
+- 网关侧配合：`POST /gateway/egress/check` 的放行、拒绝（403）和审计失败（503）响应新增 `tenantId`、`tenantSource` 字段，原有字段不变。
+- 一期这些 `GW_EGRESS_*` 只写代理日志，不回写 `authz_log`（18:11 裁定 (b)）；日志需按 H-SEC-05 口径纳入审计保留。
+- 测试：`governance/test/gw02-egress-proxy-log.test.mjs`。
+
+## 8. `/gateway/egress/check` 响应新增字段登记（2026-11-13 第二轮补充，Manager 18:54）
+
+> 只追加，不改上文；补全 §7.3 中“网关侧配合”一条的字段含义、取值和出现范围。
+
+- 适用接口：`POST /gateway/egress/check`（第二轮新增字段，原有字段不变；调用方可忽略未知字段）。
+- `tenantId`（string 或 `null`）：网关按**调用方认证身份**判定的租户，不取请求体自报值作权威。代理身份为服务主体时是 `SERVICE_TENANT_ID` 对应的服务租户，为节点证书时是证书登记的租户；多租户用户未选择、无租户成员资格或未注入身份时为 `null`。出站代理把它写进日志的 `tenant` 字段。
+- `tenantSource`（string）：`tenantId` 的来源，取值：
+
+| 取值 | 含义 |
+|---|---|
+| `identity` | 由身份唯一确定（单租户用户、节点证书、服务身份；或平台管理员未选择时取其 `defaultTenantId`，没有则为 `null`） |
+| `identity-verified` | 请求体带了 `tenantId`，且已校验属于调用方 |
+| `identity-multi` | 多租户用户未选择租户，`tenantId=null` |
+| `identity-none` | 调用方没有租户成员资格，`tenantId=null` |
+| `platform-admin-selector` | 平台管理员用请求体 `tenantId` 选择的租户（未做成员校验） |
+| `unauthenticated-unverified` | 未注入身份（仅进程内嵌入 / 测试；生产认证钩子已对 `/gateway/*` 强制认证），`tenantId=null` |
+| `auth-disabled-unverified` | `AUTH_DISABLED=true` 开发模式，`tenantId` 为请求体自报值、未校验（生产禁止） |
+
+- 哪些响应带这两个字段：
+  - **带**：放行 `200`（`allowed:true`）；策略拒绝 `403`（域名拒绝、私网 DNS、DNS 解析失败等，`error.code` 为 `EGRESS_*`）；审计写入失败 `503 GATEWAY_AUDIT_UNAVAILABLE`。
+  - **不带**：缺目标 `400 EGRESS_TARGET_REQUIRED`；租户校验失败 `403 TENANT_ACCESS_DENIED` / `400 TENANT_ID_INVALID`（此时尚未确定租户，代理日志 `tenant` 记 `null`）；认证钩子返回的 `401`。
+
+### 8.1 已知变更：返回码（Manager 2026-11-13 19:07 裁定）
+
+- 持有 `gateway.rules.write` 权限点、但不属于任何租户（`tenantIds` 为空）的用户写规则时，返回码由 `TENANT_MEMBERSHIP_REQUIRED` 改为 `TENANT_ADMIN_SINGLE_TENANT_REQUIRED`（仍为 403，仍写 `authz_log`），与角色路径及 SEC 授予侧使用的错误码一致（方案 C：租户级管理身份去重后必须恰好 1 个租户）。

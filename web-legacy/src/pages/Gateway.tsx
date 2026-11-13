@@ -5,6 +5,7 @@ import { toast } from '../toast';
 import {
   checkRuleResource,
   describeError,
+  GatewayApiError,
   gatewayRequest,
   loadMyTenants,
   TENANT_RULE_PREFIX,
@@ -14,6 +15,14 @@ import {
 // TC-GW-FE-01：适配 P1-01（规则写入权限）/ P1-02（租户隔离、tenant: 前缀、新错误体）。
 // 前端只做提示与基本校验，权限与租户判定以后端为准。
 const TENANT_GATEWAY_ADMIN_ROLES = ['tenant-gateway-admin', 'tenant-admin'];
+
+/** 租户列表加载失败提示：用 gatewayApi.ts 的错误解析，始终带 code 与 requestId（服务端未返回时显示“无”）。 */
+function tenantsErrorText(err: unknown): string {
+  let text = describeError(err);
+  if (!(err instanceof GatewayApiError) || !err.code) text += '；code=无';
+  if (!(err instanceof GatewayApiError) || !err.requestId) text += '；requestId=无';
+  return text;
+}
 
 export default function Gateway() {
   const { isAdmin, roles } = useAuth();
@@ -33,7 +42,7 @@ export default function Gateway() {
   useEffect(() => {
     loadMyTenants()
       .then(setTenants)
-      .catch((err) => setTenantsError(describeError(err)));
+      .catch((err) => setTenantsError(tenantsErrorText(err)));
   }, []);
 
   const defaultTenant = tenants.find((t) => t.isDefault) ?? null;
@@ -194,7 +203,7 @@ export default function Gateway() {
             {checkIsTenantRule && multiTenant && (
               <p className="hint">租户规则按前缀中的租户计数，无需选择租户。</p>
             )}
-            {tenantsError && <p className="hint">租户列表加载失败：{tenantsError}</p>}
+            {tenantsError && <p className="hint" style={{ color: '#c0392b' }}>租户列表加载失败：{tenantsError}</p>}
             {checkResult !== null && <pre>{JSON.stringify(checkResult, null, 2)}</pre>}
           </div>
         </div>
