@@ -380,3 +380,10 @@
   - ② 停用路径一期不加 advisory lock，记为已知项。
   - ③ 读取成员资格失败时 fail-closed，返回 403 AUTHZ_DENIED；同时写服务端日志（带原因和 requestId），审计可用时写拒绝审计，并补测试。
   - ④ 自授判断只比较 userId，识别不出同一个人的多个账号，记为已知限制，二期与身份源打通一并处理。
+
+## 19:26 裁定（Manager，TC-SEC-06 在 AUTH_DISABLED 下的口径）
+- QA 在核对 19:18–19:23 补记时提示：auth.ts:102 的 requireTenantAdmin 在 AUTH_DISABLED=true 时会直接放行。口径定为两条：
+  - 调用者身份校验跟 requireTenantAdmin 保持一致，AUTH_DISABLED 下不做。该模式没有真实身份，而且禁止在生产启用。
+  - 以下校验在 AUTH_DISABLED 下仍然生效：单租户校验（即 19:07 的口径）、禁止自授（包括 dev 身份）、目标用户有效性、审计与事务。
+- 在 SEC-05 §14 和代码注释中写明上述两条，并各补一条 AUTH_DISABLED=true 的测试。
+- 授予侧补条件（AUTH_DISABLED 的注释、文档和测试）先单独补完送 QA，该批提交之后再把 TC-SEC-06 写入仓库。
