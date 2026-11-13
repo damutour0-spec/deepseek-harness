@@ -337,3 +337,10 @@
   - AUTH_DISABLED 禁止在生产环境开启；
   - allow 审计和规则 INSERT 不在同一事务，二期作为 OQ。
 - 18:55 TC-RUN-11 采用方案 Y：web-legacy 的 Tasks.tsx 改成静态下线说明页，不调用任何旧 /tasks 接口，引导用户改用新 console 的 Task / TaskRun 视图；侧栏入口保留，标注「（已下线）」。这次不改 vite.config.ts，/tasks 代理登记为已知项，避免和 GW 第二轮冲突。
+
+## 19:07 裁定（Manager）
+- GW：0 个租户的 gateway.rules.write 权限点持有者，返回码由 TENANT_MEMBERSHIP_REQUIRED 改为 403 TENANT_ADMIN_SINGLE_TENANT_REQUIRED，与角色路径一致（“恰好 1 个”）；GW 在 README §8 注明。
+- SEC 授予侧方案 C（policy.ts POST /roles/assign）：沿用错误码 TENANT_ADMIN_SINGLE_TENANT_REQUIRED；AUTH_DISABLED 下同样生效，在 SEC-05 注明；作为独立一批，QA 通过后单独提交，不并入 GW 第二轮。
+- 新开 TC-SEC-06（P0）：(a) POST /roles/assign 校验调用者，只有平台管理员或目标租户的 tenant-admin 可以授予，禁止给自己授予 admin 类角色；(b) PUT /auth/users/:userId/tenants/:tenantId 加成员资格侧检查，持有 admin 类角色的用户加入后若 ≥2 个 active 租户则 403 并写审计；(c) 授予和加入成员两条路径放在事务内，对 userId 加 pg_advisory_xact_lock，消除竞态；(d) 允许授予时也写 authz_log（sec.role.grant，R3）。GW 使用侧继续兜底。
+- 已知项：auth.permissions 尚未接线，权限点没有授予入口；接入权限点映射时，要同步扩充授予侧的拦截列表（登记到 SEC-05）。
+- 持久风险提示：在 TC-SEC-06 修复前，任何已认证用户都能调用 POST /roles/assign，包括给自己授予 admin，属于上线阻断项。
