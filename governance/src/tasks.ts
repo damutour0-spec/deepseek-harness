@@ -63,10 +63,10 @@ export function registerTasks(app: FastifyInstance, pool: Pool) {
     return reply.code(409).send({ error: 'PAUSE_NOT_SUPPORTED', message: 'task pause is not supported; stop and re-run instead' });
   });
 
-  // 恢复
-  app.post('/tasks/:id/resume', async (req, reply) => {
-    const { id } = req.params as { id: string };
-    return transition(id, 'running', undefined, reply);
+  // 项目计划 §6 RUN / TC-RUN-09b：legacy /resume 与 /pause 同口径。一期无暂停即无恢复；不进入状态迁移、不查库，
+  // 未认证与已认证请求一律 409 PAUSE_NOT_SUPPORTED，避免借 /resume 探测对象是否存在。
+  app.post('/tasks/:id/resume', async (_req, reply) => {
+    return reply.code(409).send({ error: { code: 'PAUSE_NOT_SUPPORTED', message: 'task pause/resume is not supported; stop and re-run instead' } });
   });
 
   // 归档
