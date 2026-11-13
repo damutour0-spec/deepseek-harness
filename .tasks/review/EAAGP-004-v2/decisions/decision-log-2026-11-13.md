@@ -325,3 +325,15 @@
 - 本卡范围：只改 governance/src/tasks.ts 和相关测试、文档，不改 web-legacy 的 Tasks.tsx，也不改 governance/src/index.ts。web-legacy 的 Tasks 页登录后会收到 410，这是事先列明的已知影响。
 - 18:46 新开卡 TC-RUN-11（低优先级，归 RUN）：把 web-legacy 的 Tasks.tsx 改为调用 /api/v1/task-runs，或者把这一页标为已下线。开工时间排在 TC-RUN-10 提交之后。
 - 18:40 记账口径：今后文档里的测试计数一律写成「HEAD 已跟踪测试 + 提交号 + 命令」，例如 bec2b40 147/147（--test-concurrency=1）。证据日志一律用 UTF-8 无 BOM，不用 PowerShell 的 `>` 重定向。
+
+## Manager 裁定补记 2026-11-13 18:54–18:56（GW 第二轮、SEC-05、RUN-11）
+- 18:54 方案 C 的使用侧校验同时适用于两条路径：角色路径（tenant-gateway-admin，别名 tenant-admin），以及 gateway.rules.write 权限点路径。一期只认单租户管理员：持有该权限点、但属于多个租户的用户写规则时，一律 fail-closed 拒绝。P1-01 里原来断言允许的那条用例（持权限点、属于 2 个租户、写本租户规则）改为断言拒绝，测试注释写明依据本裁定。auth.permissions 映射接通后，权限点路径按同样口径执行。
+- 18:54 方案 C 的授予侧校验（policy.ts:26）归 SEC，纳入 SEC-05：授予 tenant-gateway-admin、tenant-admin 或 gateway.rules.write 时，要校验被授予者只属于一个租户，否则 fail-closed 拒绝授予。
+- 18:54 新开卡 TC-GW-03（归 GW）：网关 requestId 现在用的是 Fastify 默认的 req-N，进程重启后会重复，跨重启和代理日志关联时会撞号。改成 UUID，或者带上进程启动标识。只改 index.ts 的 genReqId，排在 GW 第二轮提交之后。
+- 18:54 /gateway/egress/check 响应新增 tenantId 和 tenantSource 两个字段，先登记在 deploy/egress-proxy/README §7 和 GW-deploy-notes §5，架构师下次更新时收录进 data-contracts。
+- 18:54 一期已知限制：
+  - 代理 mTLS principal 还没用真实证书测过，部署层 E2/E3 要等 li 提供 D-15 真实节点环境（li 18:37 已确认由他提供）；
+  - 同形异体字可以绕过前缀，二期随 gateway_rule.tenant_id 列根治；
+  - AUTH_DISABLED 禁止在生产环境开启；
+  - allow 审计和规则 INSERT 不在同一事务，二期作为 OQ。
+- 18:55 TC-RUN-11 采用方案 Y：web-legacy 的 Tasks.tsx 改成静态下线说明页，不调用任何旧 /tasks 接口，引导用户改用新 console 的 Task / TaskRun 视图；侧栏入口保留，标注「（已下线）」。这次不改 vite.config.ts，/tasks 代理登记为已知项，避免和 GW 第二轮冲突。
