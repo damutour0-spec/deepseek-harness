@@ -1,5 +1,5 @@
 // src/fleet-v1.ts —— Node / RuntimeInstance / TaskRun（v3.1 §7，/api/v1 前缀）
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { peerCertificateFingerprint } from './tls.js';
@@ -68,6 +68,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       } else if (/^\/api\/v1\/task-runs\/[^/]+\/(dispatch|start|complete|fail|cancel|cancelled|archive)$/.test(path)) {
         const action = path.split('/').at(-1)!;
         if (['start', 'complete', 'fail', 'cancelled'].includes(action)) await authorizeTask(pool, req, id, { nodeOnly: true });
+        else if (action === 'cancel' && (req as any).auth?.serviceId) await authorizeTask(pool, req, id);
         else { requireUser(req); await authorizeTask(pool, req, id); }
       } else if (path === '/api/v1/runtime-assignments' && req.method === 'POST') {
         requireUser(req);
@@ -497,7 +498,51 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/task-runs/:id/resume', wrapRun((req) => transitionTaskRun(req.params.id, 'RESUMING', (req.body as any)?.checkpointRef)));
   app.post('/api/v1/task-runs/:id/complete', wrapRun((req) => transitionTaskRun(req.params.id, 'COMPLETED', undefined, (req.body as any)?.result)));
   app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));
-  app.post('/api/v1/task-runs/:id/cancel', wrapRun((req) => transitionTaskRun(req.params.id, 'CANCEL_REQUESTED')));
+  app.post('/api/v1/task-runs/:id/cancel', wrapRun(async (req) => {
+    // TC-FLT-02：取消请求必须记录发起人 + 原因；服务身份只来自已验证 mTLS（req.auth.serviceId），
+    // 不接受请求体/请求头自报。人工原因仅 MANUAL/SAFETY_POLICY；服务身份不得使用 MANUAL。
+    const body = (req.body ?? {}) as any;
+    const auth = (req as any).auth ?? {};
+    const serviceId = auth.serviceId as string | undefined;
+    const userId = auth.userId as string | undefined;
+    if (!serviceId && !userId) throw { status: 401, code: 'HUMAN_OR_SERVICE_IDENTITY_REQUIRED', message: 'cancel requires an authenticated user or service principal' };
+    const actor = serviceId
+      ? { type: 'SERVICE', id: `service.${serviceId}` }
+      : { type: 'USER', id: userId! };
+    if (body.requestedBy) {
+      const requested = body.requestedBy as any;
+      const requestedId = String(requested.id ?? '');
+      const matches = requested.type === actor.type && (requestedId === actor.id || requestedId === serviceId);
+      if (!matches) throw { status: 403, code: 'CANCEL_FORBIDDEN', message: 'requestedBy does not match the authenticated principal' };
+    }
+    const reason = body.reason;
+    if (reason !== 'MANUAL' && reason !== 'SAFETY_POLICY') {
+      throw { status: 400, code: 'TERMINATION_REASON_NOT_ALLOWED', message: 'cancel reason must be MANUAL or SAFETY_POLICY' };
+    }
+    if (actor.type === 'SERVICE' && reason === 'MANUAL') {
+      throw { status: 400, code: 'TERMINATION_REASON_NOT_ALLOWED', message: 'service principals may only cancel with SAFETY_POLICY' };
+    }
+    const idempotencyKey = typeof body.idempotencyKey === 'string' && body.idempotencyKey ? body.idempotencyKey : null;
+    if (idempotencyKey) {
+      const existing = await pool.query('SELECT * FROM task_cancel_request WHERE task_run_id=$1 AND idempotency_key=$2', [req.params.id, idempotencyKey]);
+      if (existing.rows[0]) return { requestId: existing.rows[0].request_id, status: 'CANCEL_REQUESTED', requestedBy: { type: existing.rows[0].requested_by_type, id: existing.rows[0].requested_by_id }, reason: existing.rows[0].reason, duplicated: true };
+    }
+    await authorizeTask(pool, req, req.params.id);
+    const requestId = `cancel.${randomUUID()}`;
+    const via = serviceId ? `mTLS(service.${serviceId})` : 'SSO';
+    await pool.query(
+      `INSERT INTO task_cancel_request (request_id,task_run_id,requested_by_type,requested_by_id,reason,via,outcome,idempotency_key)
+       VALUES ($1,$2,$3,$4,$5,$6,'ACCEPTED',$7)`,
+      [requestId, req.params.id, actor.type, actor.id, reason, via, idempotencyKey],
+    );
+    await pool.query(
+      `INSERT INTO authz_log (user_id,resource,action,data_scope,allowed) VALUES ($1,$2,'task.cancel',$3,true)`,
+      [actor.id, `task_run:${req.params.id}`, reason],
+    );
+    const task = await transitionTaskRun(req.params.id, 'CANCEL_REQUESTED');
+    return { requestId, status: task.status, task, requestedBy: actor, reason, via, duplicated: false };
+  }));
+
   app.post('/api/v1/task-runs/:id/cancelled', wrapRun((req) => transitionTaskRun(req.params.id, 'CANCELLED')));
   app.post('/api/v1/task-runs/:id/archive', wrapRun((req) => transitionTaskRun(req.params.id, 'ARCHIVED')));
 

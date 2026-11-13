@@ -15,6 +15,14 @@ governance/
 
 - `DATABASE_URL` — PostgreSQL 连接串
 - `PORT` — 监听端口（默认 3000）
+- `SERVICE_PRINCIPALS` — 服务间 mTLS 证书指纹 → 服务身份映射，JSON：`{"<sha256-fingerprint>":"sec"|"flt"}`；仅用于 SEC/FLT 取消通道，不接受请求体/请求头自报
+- `SERVICE_TENANT_ID` — 服务 Principal 的权威租户（默认 `default`）
+
+## TC-FLT-01 / TC-FLT-02（2026-11-13）
+
+- **工具事件**：`POST /api/v1/market/dsh/tool-events`（节点 mTLS，幂等 `eventId`；`sequence` 缺口返回 `gap:true` → `TOOL_EVENT_GAP`）；`GET /api/v1/market/dsh/tool-events?taskRunId=`（租户/节点范围只读）返回事件与推导状态 `NOT_INVOKED / INVOKED_RESULT_UNKNOWN / COMPLETED|FAILED`。
+- **取消请求**：`POST /api/v1/task-runs/{id}/cancel` 接收 `reason`（仅 `MANUAL`/`SAFETY_POLICY`）+ 可选 `requestedBy`/`idempotencyKey`；发起人取自 SSO 用户或已验证服务证书；服务身份只能 `SAFETY_POLICY`；写入 `task_cancel_request` + `authz_log`。
+- 迁移：`db/migration-v31-resource-tool-events.sql`（已在 `db/migrations.mjs` 注册）。
 
 ## 启动
 

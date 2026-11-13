@@ -4,6 +4,8 @@ type Db = Pick<Pool, 'query'>;
 type Identity = {
   userId?: string;
   nodeId?: string;
+  serviceId?: string;
+  serviceTenantId?: string;
   tenantId?: string;
   tenantIds?: string[];
   defaultTenantId?: string;
@@ -32,6 +34,11 @@ export function tenantScope(req: any, requested?: unknown): string[] {
   if (requested !== undefined && (typeof requested !== 'string' || !requested)) deny('TENANT_ID_INVALID', 'tenantId must be a non-empty string', 400);
   const requestedTenant = requested as string | undefined;
   const auth = identity(req);
+  if (auth.serviceId) {
+    const serviceTenant = auth.serviceTenantId ?? process.env.SERVICE_TENANT_ID ?? 'default';
+    if (requestedTenant && requestedTenant !== serviceTenant) deny('TENANT_ACCESS_DENIED', 'service principal cannot select another tenant');
+    return [serviceTenant];
+  }
   if (auth.nodeId) {
     const nodeTenant = auth.tenantId;
     if (!nodeTenant) deny('NODE_TENANT_REQUIRED', 'enrolled node has no authoritative tenant');
@@ -57,6 +64,11 @@ export function singleTenant(req: any, requested?: unknown): string {
 function assertRowAccess(req: any, row: any, nodeId: string, tenantId: string): void {
   if (disabled()) return;
   const auth = identity(req);
+  if (auth.serviceId) {
+    const serviceTenant = auth.serviceTenantId ?? process.env.SERVICE_TENANT_ID ?? 'default';
+    if (serviceTenant !== tenantId) deny('TENANT_ACCESS_DENIED', 'service principal is not authorized for this tenant');
+    return;
+  }
   if (auth.nodeId) {
     if (auth.nodeId !== nodeId) deny('NODE_OBJECT_ACCESS_DENIED', 'verified node identity does not own the target object');
     return;

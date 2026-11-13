@@ -10,6 +10,7 @@ import { freemem } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createEventOutbox } from './event-outbox.mjs';
+import { createToolEventReporter } from './tool-events.mjs';
 import { contextSecrets, decryptContextDelivery, loadOrCreateContextIdentity, redactContextSecrets } from './context-delivery.mjs';
 import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest as requestWithMtls } from './transport.mjs';
 
@@ -157,6 +158,19 @@ async function reportEvent(event) {
   const result = await evidenceOutbox().flush();
   if (result.pending) console.warn(`[node-agent] 证据补传待处理 ${result.pending} 条（已持久化）`);
 }
+// TC-FLT-01：工具事件 WAL + 实时上报（先落盘再发送；断线由 outbox replay）。
+let toolEventReporter = null;
+const toolEvents = () => toolEventReporter ??= createToolEventReporter({
+  directory: join(ARTIFACT_ROOT, INSTANCE_ID ?? 'unassigned', 'tool-event-outbox'),
+  send: async (event) => {
+    const result = await api('/market/dsh/tool-events', 'POST', event);
+    // 服务端按 sequence 检测缺口；节点侧保留告警，不静默。
+    if (result?.gap) console.warn(`[node-agent] TOOL_EVENT_GAP ${event.runtimeInstanceId ?? INSTANCE_ID} taskRunId=${event.taskRunId ?? '-'} sequence=${event.sequence}`);
+    return result;
+  },
+  instanceId: INSTANCE_ID,
+  nodeId: NODE_ID,
+});
 export const canonicalJson = (value) => {
   const normalize = (input) => {
     if (Array.isArray(input)) return input.map((item) => item === undefined ? null : normalize(item));
@@ -341,6 +355,8 @@ async function ensureDsh(taskKey = '__activation__') {
     } else if (msg.method === 'session.event' && typeof msg.params?.sessionId === 'string') {
       if (!sessionEvents.has(msg.params.sessionId)) sessionEvents.set(msg.params.sessionId, []);
       sessionEvents.get(msg.params.sessionId).push(msg.params);
+      // TC-FLT-01：工具事件在到达时立即采集（WAL → 上报），不等任务结束。
+      if (key !== '__activation__') toolEvents().capture(msg.params, key);
     }
   });
   const client = {
@@ -548,6 +564,8 @@ async function heartbeat() {
     await api(`/runtime-instances/${INSTANCE_ID}/heartbeat`, 'POST', observed);
     const outbox = await evidenceOutbox().flush();
     if (outbox.sent) console.log(`[node-agent] 已补传 ${outbox.sent} 条持久化证据`);
+    const toolOutbox = await toolEvents().flush();
+    if (toolOutbox.sent) console.log(`[node-agent] 已补传 ${toolOutbox.sent} 条工具事件`);
     console.log(`[node-agent] 心跳 ${new Date().toLocaleTimeString()} · observed=${observed.observedArtifactId ?? '无'} · ${observed.status}`);
   } catch (e) { console.error('[node-agent] 心跳失败（治理面不可达）:', e.message); }
 }

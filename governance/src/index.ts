@@ -38,6 +38,7 @@ import { registerSkillStudio } from './skill-studio.js';
 import { registerKnowledgeStudio } from './knowledge-studio.js';
 import { registerFleetV1 } from './fleet-v1.js';
 import { registerEventsV1 } from './events-v1.js';
+import { registerFltToolEvents } from './flt-tool-events.js';
 import { registerLeaseV1 } from './lease-v1.js';
 import { registerEvalLevels } from './eval-levels.js';
 import { registerSamplesV1 } from './samples-v1.js';
@@ -65,6 +66,15 @@ app.addHook('onRequest', async (req, reply) => {
   if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
   const fingerprint = peerCertificateFingerprint(req.raw.socket);
   if (fingerprint) {
+    // TC-FLT-02：服务间 mTLS 身份。SERVICE_PRINCIPALS = {"<cert-sha256>":"sec|flt"}；
+    // 仅由已验证的 peer certificate 指纹映射，绝不接受请求体/请求头自报。
+    let servicePrincipals: Record<string, string> = {};
+    try { servicePrincipals = JSON.parse(process.env.SERVICE_PRINCIPALS ?? '{}'); } catch { servicePrincipals = {}; }
+    const serviceId = servicePrincipals[fingerprint];
+    if (serviceId === 'sec' || serviceId === 'flt') {
+      (req as any).auth = { serviceId, serviceTenantId: process.env.SERVICE_TENANT_ID ?? 'default', fingerprint };
+      return;
+    }
     if (req.method === 'POST' && req.url === '/api/v1/nodes') { (req as any).auth = { nodeEnrollment: true, fingerprint }; return; }
     const enrolled = await pool.query('SELECT id,tenant_id FROM node WHERE certificate_fingerprint=$1 AND enrollment_status=$2', [fingerprint, 'enrolled']);
     if (!enrolled.rows[0]) return reply.code(401).send({ error: 'node_certificate_not_enrolled' });
@@ -121,6 +131,7 @@ registerSkillStudio(app, pool);     // v3.1 Skill Studio: triggers, regression, 
 registerKnowledgeStudio(app, pool); // v3.1 Knowledge Studio: documents, parser, ACL, search
 registerFleetV1(app, pool);      // v3.1 Node/实例/任务（/api/v1）
 registerEventsV1(app, pool);     // v3.1 统一运行证据（/api/v1）
+registerFltToolEvents(app, pool); // TC-FLT-01 工具事件实时上报（/api/v1）
 registerLeaseV1(app, pool);      // v3.1 离线授权租约（/api/v1）
 registerEvalLevels(app, pool);   // v3.1 L0/L2 评估聚合（/api/v1）
 registerSamplesV1(app, pool);    // v3.1 回归样本沉淀（/api/v1）
