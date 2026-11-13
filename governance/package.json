@@ -12,6 +12,7 @@
     "migrate": "psql \"$DATABASE_URL\" -f db/schema.sql",
     "pretest": "node scripts/assert-node-runtime.mjs",
     "test": "node --import tsx --test test/*.test.mjs",
+    "test:dsh-version": "node --import tsx scripts/assert-dsh-version.mjs",
     "pretest:runtime": "node scripts/assert-node-runtime.mjs",
     "test:runtime": "node scripts/test-runtime.mjs",
     "pretest:mtls": "node scripts/assert-node-runtime.mjs",

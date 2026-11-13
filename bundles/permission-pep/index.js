@@ -8,6 +8,7 @@
 // 外部插件不得写未知 SessionEvent；策略证据走 stderr 带外通道，由节点持久化到 TaskRun。
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { createMcpGatewayGuard } from './mcp-gateway-guard.js';
 
 export const POLICY_EVENT_PREFIX = 'MFG_POLICY_EVENT ';
 export function emitPolicyRecord(session, kind, data, recordWriter) {
@@ -38,6 +39,15 @@ export function apply(ctx, config) {
   const activatedAgents = new WeakSet();
   const disposers = [];
   const stopFlagDir = config?.stopFlagDir || process.env.DSH_STOP_FLAG_DIR || null;
+  const mcpGateway = config?.mcpGateway ?? {};
+  const configuredGatewayUrl = mcpGateway.url
+    || process.env.DSH_MCP_GATEWAY_URL
+    || process.env.CONTROL_PLANE
+    || 'http://localhost:3000';
+  // 去掉可能存在的 /api/v1 后缀；网关检查端点稳定为 /gateway/mcp/check。
+  const mcpGatewayUrl = String(configuredGatewayUrl).replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '');
+  // GW-02 默认强制；显式 enforce:false 才关闭（灰度/非 MCP 环境）。
+  const enforceMcpGateway = mcpGateway.enforce !== false;
   const stopFlagFor = (sessionId) => {
     if (!stopFlagDir || !sessionId) return null;
     // sessionId 由节点生成（run.evt.* / run.ses.* / SDK session id），仅作文件名，不含路径分隔符。
@@ -94,6 +104,19 @@ export function apply(ctx, config) {
         }
         return reason;
     });
+
+    // GW-02：MCP 工具强制调用治理面 /gateway/mcp/check；失败/超时/拒绝一律 fail-closed。
+    // 非 MCP 工具不触发网络调用。原生 MCP 客户端不可改，这里以 PEP pre-execute 作为统一强制点。
+    if (enforceMcpGateway) {
+      disposers.push(agent.ctx.on('tools/pre-execute', createMcpGatewayGuard({
+        gatewayUrl: mcpGatewayUrl,
+        token: mcpGateway.token || process.env.DSH_MCP_GATEWAY_TOKEN || null,
+        timeoutMs: Number(mcpGateway.timeoutMs ?? process.env.DSH_MCP_GATEWAY_TIMEOUT_MS ?? 2000),
+        fetchImpl: mcpGateway.fetchImpl,
+        emit: (data) => emitPolicyRecord(agent.session, 'decision', data, config?.recordWriter),
+      })));
+    }
+
     const visibleTools = tools.schemas(agent)
       .map((schema) => schema.name)
       .filter((name) => !isForbiddenTriggerTool(name))
@@ -103,6 +126,7 @@ export function apply(ctx, config) {
       toolAllow: config?.toolAllow ?? [],
       toolDeny: effectiveDeny,
       guardWrites: config?.guardWrites !== false,
+      mcpGatewayEnforcement: enforceMcpGateway,
       visibleTools,
     }, config?.recordWriter);
     activatedAgents.add(agent);

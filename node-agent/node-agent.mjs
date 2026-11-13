@@ -536,7 +536,7 @@ async function register() {
   await api('/nodes', 'POST', { id: NODE_ID, name: NODE_ID, enrollmentToken: TOKEN, certificateFingerprint: null });
   await api('/runtime-instances', 'POST', {
     id: INSTANCE_ID, nodeId: NODE_ID, runtimeType: 'dsh',
-    runtimeVersion: process.env.DSH_RUNTIME_VERSION ?? '0.2.1-rc.2',
+    runtimeVersion: process.env.DSH_RUNTIME_VERSION ?? '0.2.2-rc.1',
     contextPublicKey: contextIdentity.publicKey, contextKeyId: contextIdentity.keyId,
   });
   console.log(`[node-agent] 已注册 node=${NODE_ID} instance=${INSTANCE_ID}（enrollment token，context key ${contextIdentity.keyId.slice(0, 19)}…）`);

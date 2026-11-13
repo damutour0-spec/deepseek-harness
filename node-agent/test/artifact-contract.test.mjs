@@ -38,14 +38,14 @@ test('artifact payload uses the compiler contract and full digest', () => {
     dependency_manifest: { patch: [{ id: 'preset-quality' }] },
     profile_bundle_refs: ['@deepseek-ai/dsh-base'],
     compiler_version: 'dsh-compiler-1.0.0',
-    runtime_version: '0.2.1-rc.2',
+    runtime_version: '0.2.2-rc.1',
   };
   const payload = artifactPayload(artifact);
   assert.deepEqual(payload, {
     patch: [{ id: 'preset-quality' }],
     profileBundleRefs: ['@deepseek-ai/dsh-base'],
     compilerVersion: 'dsh-compiler-1.0.0',
-    runtimeVersion: '0.2.1-rc.2',
+    runtimeVersion: '0.2.2-rc.1',
   });
   assert.match(digestOf(payload), /^sha256:[0-9a-f]{64}$/);
 });
@@ -197,7 +197,7 @@ test('PEP emits actual activation evidence and persistable write-denial evidence
     sessionId: 'session.test',
     type: 'plugin:mfg/permission-pep/activated',
     data: {
-      presetId: 'role.test', toolAllow: ['read'], toolDeny: ['edit', 'schedule', 'tool-schedule', 'webhook'], guardWrites: true, visibleTools: ['read'],
+      presetId: 'role.test', toolAllow: ['read'], toolDeny: ['edit', 'schedule', 'tool-schedule', 'webhook'], guardWrites: true, mcpGatewayEnforcement: true, visibleTools: ['read'],
     },
   });
   assert.match(guards[0]({ name: 'write', agent }), /blocked by policy/);

@@ -10,6 +10,7 @@
           - id: pep
             name: '@mfg/permission-pep'
             config:
+              presetId: pmc-planning
               toolAllow:
                 - tool.mes.read_workorder
                 - tool.mes.read_schedule
@@ -17,3 +18,6 @@
               toolDeny:
                 - tool.mes.write_workorder
               guardWrites: true
+              mcpGateway:
+                url: 'http://localhost:3000'
+                enforce: true

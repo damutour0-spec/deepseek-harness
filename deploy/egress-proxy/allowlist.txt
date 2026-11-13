@@ -1,0 +1,5 @@
+# GW-02 egress allowlist（示例，禁止直接用于生产）
+# 每行一个域名；以 . 开头匹配该域的子域（Squid dstdomain 语义）。
+# 实际部署必须替换为企业审批过的出站域名，并与 governance/config 策略文件保持一致。
+api.example.com
+.partner.example.com
