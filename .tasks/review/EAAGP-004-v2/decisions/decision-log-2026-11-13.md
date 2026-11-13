@@ -187,3 +187,82 @@
 | **D-16** | 后续各批（TC-SEC-02、T4-ASSET/skill-manifest、T4-CGATE、EAAGP-001～003 等）各自先过 QA 复验，再单独提交 | 避免并行改动混提交；沿用本批「QA → 授权 → 拆分提交」流程 | Manager、QA | CONFIRMED |
 
 - 仍待 Human：`开发计划-v3.2` 是否批准、DD-31 是否确认、EAAGP-001～003 目标设计验收与 EAAGP-101 验收（计划 §4 第 5～7 项）。
+
+## 9. 补充记录（2026-11-13 15:30，UTC+8，Manager 追加）
+
+### D-17：允许 MKT 在 mock 下先做 S1（Human CONFIRMED）
+
+- 来源：Human 2026-11-13 14:54「同意，按你的条件让 MKT 先用 mock 做 S1」。
+- 条件：
+  1. 只做 Listing / Revision 后端骨架，不碰 Grant / Subscription。
+  2. SEC 审批和撤权接口用 mock，代码集中在 `governance/src/market/`。
+  3. 不提交、不合并；等 T4-SEC 与 T4-FLT 通过后，换成真接口重测，经 QA 复验通过，才能提交。
+  4. 验收项含 MKT Human 评审的 6 个 P1，服务端一律 fail-closed。
+- 主责：MKT。状态：**CONFIRMED**。
+
+### Manager 决定：S3 双人复核放到二期
+
+- replay 与人工改 tool-state 的双人复核放到二期。一期只记审计，并受 AUTO「INVOKED 不可回退」约束。
+- 依据：一期是 90 天只读试点。
+- 状态：Manager 已指示 SEC / AUTO 执行；非正式 Human CONFIRMED，如需可补签。
+
+### TC-D3-MKT-01 与 OQ 入账（MGR-03 部分）
+
+- 编号口径：MKT 对照表中的 D1–D3 指 `decision-log.md` §A 的阶段一决策（上架对象、单租户目录、market-listing-review），不是本日志的 D-13 之前条目；M-05 指 §B（三种审批 kind，market-install 退役）。
+- **OQ-14：关闭。** 已由 D3 + M-05 取代，现行 MKT 路由已对齐三类 kind。原台账仍写 OPEN，属入账手续，不是设计分歧。
+- **OQ-26：关闭。** 实质即已确认的 M-05。`open-questions.md` 中 L38 OPEN 与 L93 PROPOSED 为一号两行漂移，后续对账时合并后标 RESOLVED。
+- **OQ-13：部分关闭。** C-01 已批准新增 `mkt.*`。整项仍不能关，剩余归 SEC：注册表仍为 proposed（ADR-0011 要求 SEC 冻结）；handoff 使用的 `mkt.listing.read` 不在已登记 42 条中；H-3 要求的 owner 字段不在 JSON 中；`package.*` 与 `mkt.task.start` 仍为 active，和现行模型 / F2 冲突。
+- 本轮不改 `open-questions.md`，只在本日志入账。证据：`../pd-mkt/11-mkt-oq-disposition.md`、`../pd-mkt/13-tc-d3-mkt-01-action-route-reconciliation.md`。
+
+### 仍待 Human
+
+- S4：admin 在 AUTO 端点是否按租户级处理，一期是否不开跨租户运维通道（SEC 倾向不开，已向 Human 请示，尚未答复）。
+
+### D-18：R3 动作执行前审批与二期工具调用闸门的边界（PROPOSED）
+
+- 来源：TC-D3-ARC-03，文件 `../../tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md`。SEC 尚未复核。
+- 问题：D-SEC-04 的 R3 动作执行前审批是否属于二期「工具调用闸门」？
+- 选项：A 不属于：执行前同步审批一期生效，二期只新增挂起/恢复式工具调用复核 / B 属于：R3 执行前审批整体推迟到二期。
+- 推荐：A。依据 H-13 原文（一期保留 PR-41 同步逐次审批）、p1-review-gate「复核≠执行前审批」、D-2 只推迟执行中副作用阻断。选 B 会把治理面 R3 审批一起推迟，降低已签批的安全不变量。
+- 影响：不改 ADR-0010/0012，不改 H-12/H-13/D-2；需 SEC 在 003 追加口径注；PR-41 的 Action 归属转 TC-D3-SEC-03。
+- 是否改已批准文件：否（只追加口径注）。
+- 状态：**PROPOSED**（待 SEC 复核后，再请 Human 确认）。
+
+### S6 错误码分场景（Manager 入账）
+
+- 来源：SEC 对 D-14 的契约答复 S6；AUTO 已按此实现。交接文件：`auto-d14-sec-flt-handoff-2026-11-13.md`。
+- 规则：
+  1. 路径寻址（含 `dispatchKey`）跨租户 → 404 `DISPATCH_NOT_FOUND`（防止枚举；本条登记为「不向调用方暴露资源是否存在」的例外）。
+  2. 显式选择器不匹配（调用方不属于目标租户） → 403 `TENANT_ACCESS_DENIED`。
+- 状态：Manager 已记录 SEC/AUTO 已对齐的契约；非正式 Human CONFIRMED。
+
+### D-18 确认（2026-11-13 15:34，UTC+8，Human CONFIRMED）
+
+- 来源：Human 2026-11-13 15:34「确认 D-18（含 SEC 两条补充）」。SEC 已核对引文并同意选项 A。
+- 确认内容：D-SEC-04 的 R3 动作执行前审批不属于二期「工具调用闸门」，一期即生效；二期只新增运行中挂起、复核后按 payloadHash 恢复。
+- 一并确认的两条补充（SEC 提出，不是反对 A）：
+  1. 一期 fail-closed：若运行期 R3 工具在二期本应走 `gatePoint=TOOL_CALL`，一期不得因闸门未建而无审批放行。应走边界表第 2 行（PR-41 同步逐次审批，TaskRun 保持 RUNNING、PEP 阻塞），或拒绝该次调用。
+  2. PR-41 的 canonical Action 不应复用 `mkt.automation.review`（注册表中 domain=mkt、resource=ReviewTask、risk=R2）。逐次审批是 SEC 执行前审批，应走已登记的 `sec.approval.request` / `sec.approval.decide` / `sec.approval.consume`（consume 为 R3），不新增第 5 类 kind。正式判定放在 TC-D3-SEC-03；建议将 `p1-review-gate.md:255` 的复用写法改为提案更正。
+- 003 口径注由 SEC 在 F1 之后随 SEC-01 追加。
+- 状态：由 PROPOSED 改为 **CONFIRMED**。
+
+### S9 终止入口租户口径（Manager 入账，对齐 S6）
+
+- 来源：SEC 对 RUN S9 五个契约问题的答复；Manager 2026-11-13 15:45（UTC+8）采纳。
+- 规则：
+  1. 路径寻址跨租户对外返回 404 `RUN_NOT_FOUND`（防枚举，同 S6）；`authz_log` 仍记 `TENANT_ACCESS_DENIED` / `TENANT_MISMATCH`。
+  2. `TENANT_MEMBERSHIP_REQUIRED` 不与其他错误码合并；必须先校成员资格再查 run，避免无成员时用 403/404 泄露对象是否存在。
+  3. 不新建 outbox；成功路径补 `authz_log allowed=true`，口径同 `task.cancel`。
+  4. `/terminate` 一并传入 `allowedTenantIds` 做事务内钉住，对外 404 与审计口径与上相同。
+  5. 身份契约：HTTP 人工通道仍为 `requireUser()` + `SYSTEM_TERMINATION_ROLES`；进程内调用走 `requestTermination(..., allowedTenantIds)`；若 HTTP 跨模块回调，允许 `serviceId`（与 `/cancel` 一致），租户取 `serviceTenantId`，拒绝节点证书。
+- 状态：Manager 已记录 SEC/RUN 已对齐的契约；非正式 Human CONFIRMED。第 5 条入账后由 RUN 实施。
+
+### S4 / G2 / SEC F1 / 归属 / 提交授权（2026-11-13 16:44，UTC+8，Human CONFIRMED）
+
+- 来源：Human（li）2026-11-13 16:44 在 Manager 会话回复「都同意」「4我改的你合并」。
+- **S4：CONFIRMED。** 一期 AUTO 端点上的 admin 按租户级处理，不开跨租户运维通道。由 AUTO 在 G2 之后实施，错误码按 S6，并补测试；经 QA 复验后再提交。
+- **AUTO G2 只改测试的拆法：CONFIRMED。** 不改生产代码。
+- **SEC F1：CONFIRMED。** li 另于 16:43 在 SEC 会话确认。范围 F1–F3，F4 延后。
+- **归属：** `governance/src/skill-studio.ts` 的 126 行未提交改动，以及 14:18–14:22 对 `dispatch.ts` / `flt-tool-events.ts` / 测试的改动，均为 li 本人所改；并入各自批次提交。
+- **提交授权（D-16）：** 16:44 授权提交已过 QA 复验的批次，每批单独提交。未授权推送。
+- 本节「仍待 Human」中的 S4 至此关闭。
