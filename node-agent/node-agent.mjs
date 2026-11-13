@@ -183,6 +183,11 @@ export const dshSecurityPatch = () => [
   { id: 'session-persistence-jsonl', name: '@deepseek-ai/dsh-session-persistence-jsonl', disabled: true },
   { id: 'session-projection-cache', name: '@deepseek-ai/dsh-session-projection-cache', disabled: true },
   { id: 'session-telemetry-otel', name: '@deepseek-ai/dsh-session-telemetry-otel', config: { mode: 'DISABLED' } },
+  // TC-SEC-01：节点不得自带 schedule / tool-schedule 触发器；webhook 无同名 DSH 插件包，
+  // 由 permission-pep 的工具 deny 兜底（见 bundles/permission-pep/index.js）。
+  // DSH 升级若重新带入以下插件，本覆盖仍会禁用；升级断言测试会校验这些行存在。
+  { id: 'schedule', name: '@deepseek-ai/dsh-schedule', disabled: true },
+  { id: 'tool-schedule', name: '@deepseek-ai/dsh-tool-schedule', disabled: true },
 ];
 
 // Cordis patch 是 insert 操作列表。JSON 是合法 YAML，可避免节点引入额外 YAML 依赖。

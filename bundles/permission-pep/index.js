@@ -19,6 +19,13 @@ export function emitPolicyRecord(session, kind, data, recordWriter) {
 
 export const inject = [];
 
+// TC-SEC-01：DSH 自带触发能力不得在节点暴露。即使 DSH 升级重新带入 schedule /
+// tool-schedule 插件，或无同名插件包的 webhook 工具，也必须由本地 PEP 兜底拒绝。
+export const FORBIDDEN_TRIGGER_TOOLS = ['schedule', 'tool-schedule', 'webhook'];
+export function isForbiddenTriggerTool(name) {
+  return FORBIDDEN_TRIGGER_TOOLS.includes(String(name ?? ''));
+}
+
 // DSH 内置文件工具使用精确名称 write/edit；shell 与 run_code 可绕过文件门禁，
 // 因此在写保护模式下整体拒绝。其它 MCP 写工具继续兼容动词命名约定。
 export function isWriteTool(name) {
@@ -43,11 +50,13 @@ export function apply(ctx, config) {
 
     // 所有限制在 Agent 发布后立即安装，早于首个模型轮次和任何工具调用。
     const filter = {};
+    // 禁止触发器同时进入 restrict.deny：不仅 guard 拒绝，模型侧的可见工具列表也不暴露。
+    const effectiveDeny = [...new Set([...(Array.isArray(config?.toolDeny) ? config.toolDeny : []), ...FORBIDDEN_TRIGGER_TOOLS])];
     if (Array.isArray(config?.toolAllow) && config.toolAllow.length) filter.allow = config.toolAllow;
-    if (Array.isArray(config?.toolDeny) && config.toolDeny.length) filter.deny = config.toolDeny;
+    if (effectiveDeny.length) filter.deny = effectiveDeny;
     if (filter.allow || filter.deny) tools.restrict(filter);
     const guardWrites = config?.guardWrites !== false;
-    // SP1 停止标志必须始终安装，写门禁仍受 guardWrites 控制。
+    // 禁止触发器是节点级硬约束：无论 guardWrites 配置如何都必须安装。
     tools.guard((execution) => {
         const name = execution.name ?? '';
         const sessionId = execution.agent?.session?.id ?? execution.session?.id;
@@ -64,6 +73,15 @@ export function apply(ctx, config) {
           }
           return reason;
         }
+        if (isForbiddenTriggerTool(name)) {
+          const reason = `trigger tool "${name}" blocked by node security baseline (schedule/webhook disabled)`;
+          try {
+            emitPolicyRecord(execution.agent?.session, 'decision', {
+              decision: 'deny', policy: 'forbiddenTrigger', tool: name, reason,
+            }, config?.recordWriter);
+          } catch {}
+          return reason;
+        }
         if (!guardWrites) return undefined;
         if (!isWriteTool(name)) return undefined;
         const reason = `write tool "${name}" blocked by policy (requires approval)`;
@@ -76,11 +94,14 @@ export function apply(ctx, config) {
         }
         return reason;
     });
-    const visibleTools = tools.schemas(agent).map((schema) => schema.name).sort();
+    const visibleTools = tools.schemas(agent)
+      .map((schema) => schema.name)
+      .filter((name) => !isForbiddenTriggerTool(name))
+      .sort();
     emitPolicyRecord(agent.session, 'activated', {
       presetId: config?.presetId ?? null,
       toolAllow: config?.toolAllow ?? [],
-      toolDeny: config?.toolDeny ?? [],
+      toolDeny: effectiveDeny,
       guardWrites: config?.guardWrites !== false,
       visibleTools,
     }, config?.recordWriter);

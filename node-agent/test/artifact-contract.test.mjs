@@ -191,13 +191,13 @@ test('PEP emits actual activation evidence and persistable write-denial evidence
   assert.equal(events.length, 0);
   listeners.get('sdk-preset/bound')(agent, 'role.test');
   listeners.get('agent/status')({ agent });
-  assert.deepEqual(restrictions, [{ allow: ['read'], deny: ['edit'] }]);
+  assert.deepEqual(restrictions, [{ allow: ['read'], deny: ['edit', 'schedule', 'tool-schedule', 'webhook'] }]);
   assert.equal(events.length, 1, 'activation is reported only once per agent');
   assert.deepEqual(events[0], {
     sessionId: 'session.test',
     type: 'plugin:mfg/permission-pep/activated',
     data: {
-      presetId: 'role.test', toolAllow: ['read'], toolDeny: ['edit'], guardWrites: true, visibleTools: ['read'],
+      presetId: 'role.test', toolAllow: ['read'], toolDeny: ['edit', 'schedule', 'tool-schedule', 'webhook'], guardWrites: true, visibleTools: ['read'],
     },
   });
   assert.match(guards[0]({ name: 'write', agent }), /blocked by policy/);
@@ -234,8 +234,10 @@ test('node security overlay closes session persistence and secondary Provider ex
   assert.equal(effective.get('session-persistence-jsonl').disabled, true);
   assert.equal(effective.get('session-projection-cache').disabled, true);
   assert.deepEqual(effective.get('session-telemetry-otel').config, { mode: 'DISABLED' });
-  assert.equal(rows.at(-1).id, 'session-telemetry-otel');
-  assert.equal(dshSecurityPatch().length, 5);
+  assert.equal(effective.get('schedule').disabled, true);
+  assert.equal(effective.get('tool-schedule').disabled, true);
+  assert.equal(rows.at(-1).id, 'tool-schedule');
+  assert.equal(dshSecurityPatch().length, 7);
   assert.equal(dshSpawnOptions('dsh', 'linux').env.DSH_TELEMETRY_MODE, 'DISABLED');
 });
 
