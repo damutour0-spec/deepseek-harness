@@ -98,3 +98,5 @@ node --import tsx --test --test-concurrency=1 test/*.test.mjs
 - 类型检查：`node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit`。
 
 - **下线注（2026-11-13，TC-RUN-10）**：旧 `/tasks` 系列接口已下线，统一返回 410 `DEPRECATED_ENDPOINT`，请改用 `/api/v1/task-runs`。原条目见本文件 README:69。
+
+- **更正（2026-11-13，RUN）**：上方 TC-RUN-10 下线注所写原条目位置「README:69」，因 AUTO 在其前插入 4 行，现应为第 73 行。
