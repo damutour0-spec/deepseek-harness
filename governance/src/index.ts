@@ -42,6 +42,7 @@ import { registerFltToolEvents } from './flt-tool-events.js';
 import { registerLeaseV1 } from './lease-v1.js';
 import { registerEvalLevels } from './eval-levels.js';
 import { registerSamplesV1 } from './samples-v1.js';
+import { registerAutomationDispatch } from './automation/dispatch.js';
 import { startOutboxRelay } from './outbox.js';
 import { peerCertificateFingerprint, tlsServerOptions } from './tls.js';
 import { assertProductionConfig } from './production-config.js';
@@ -135,6 +136,7 @@ registerFltToolEvents(app, pool); // TC-FLT-01 工具事件实时上报（/api/v
 registerLeaseV1(app, pool);      // v3.1 离线授权租约（/api/v1）
 registerEvalLevels(app, pool);   // v3.1 L0/L2 评估聚合（/api/v1）
 registerSamplesV1(app, pool);    // v3.1 回归样本沉淀（/api/v1）
+registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
 
 // Outbox Relay：轮询待发布事件 → NATS（保证写操作与消息一致性）
 startOutboxRelay(pool);

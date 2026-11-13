@@ -25,4 +25,5 @@ export const migrations = [
   'migration-v31-studio-backends.sql',
   'migration-p2-tool-dependencies.sql',
   'migration-v31-resource-tool-events.sql',
+  'migration-v31-automation-dispatch.sql',
 ];
