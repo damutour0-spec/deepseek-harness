@@ -3,6 +3,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { authorizeInstance, authorizeTask, tenantScope } from './fleet-auth.js';
+import { syncToolStateForTaskRun as defaultSyncToolStateForTaskRun } from './automation/dispatch.js';
+import type { ToolStateSyncResult } from './automation/dispatch.js';
 
 const SCHEMA = 'eaagp.resource-tool-event/v1';
 const PHASES = new Set(['STARTED', 'FINISHED']);
@@ -11,6 +13,14 @@ const RESULT_CODES = new Set(['SUCCESS', 'FAILED', 'TIMEOUT', 'TERMINATED', 'DEN
 function fail(reply: any, code: number, ecode: string, message: string) {
   return reply.code(code).send({ error: { code: ecode, message } });
 }
+
+export type SyncToolStateForTaskRun = (
+  pool: Pool,
+  taskRunId: string,
+  fltState: string,
+  tenantId?: string,
+  options?: { eventId?: string | null },
+) => Promise<ToolStateSyncResult | null>;
 
 export function deriveToolState(events: any[]): { state: string; toolCallId: string | null; lastEvent: any } {
   const ordered = [...events].sort((a, b) => new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime());
@@ -30,7 +40,34 @@ export function deriveToolState(events: any[]): { state: string; toolCallId: str
   return { state: finished.result_code === 'SUCCESS' ? 'COMPLETED' : 'FAILED', toolCallId: latestCallId, lastEvent: finished };
 }
 
-export function registerFltToolEvents(app: FastifyInstance, pool: Pool) {
+/** 本次运行已有事件时，不把 NOT_INVOKED 传给 AUTO，避免乱序推导造成状态回退。 */
+export function shouldSyncDerivedState(state: { state: string; lastEvent: any } | null): boolean {
+  if (!state) return false;
+  if (state.state === 'NOT_INVOKED' && state.lastEvent) return false;
+  return true;
+}
+
+async function markToolStateSyncFailed(pool: Pool, eventId: string, error: unknown): Promise<void> {
+  const message = String((error as any)?.message ?? error).slice(0, 500);
+  try {
+    await pool.query(
+      `UPDATE flt_resource_tool_event
+          SET tool_state_sync_failed_at = now(), tool_state_sync_error = $2
+        WHERE event_id = $1`,
+      [eventId, message],
+    );
+  } catch (markError: any) {
+    console.warn(`[flt-tool-events] 写入 tool_state 同步失败标记失败: ${String(markError?.message ?? markError).slice(0, 300)}`);
+  }
+}
+
+export function registerFltToolEvents(
+  app: FastifyInstance,
+  pool: Pool,
+  options: { syncToolStateForTaskRun?: SyncToolStateForTaskRun } = {},
+) {
+  const syncToolState = options.syncToolStateForTaskRun ?? defaultSyncToolStateForTaskRun;
+
   app.post('/api/v1/market/dsh/tool-events', async (req, reply) => {
     const b = (req.body ?? {}) as any;
     if (!b.eventId || !b.runtimeInstanceId || !b.toolCallId || !PHASES.has(b.phase) || !b.sequence || !b.occurredAt) {
@@ -38,12 +75,14 @@ export function registerFltToolEvents(app: FastifyInstance, pool: Pool) {
     }
     if (b.phase === 'FINISHED' && !RESULT_CODES.has(b.resultCode)) return fail(reply, 400, 'TOOL_EVENT_RESULT_REQUIRED', 'FINISHED requires a valid resultCode');
     try {
+      let instanceTenantId: string | undefined;
       if (process.env.AUTH_DISABLED !== 'true') {
         const instance = await authorizeInstance(pool, req, b.runtimeInstanceId, { nodeOnly: true });
         if (b.taskRunId) {
           const task = await authorizeTask(pool, req, b.taskRunId, { nodeOnly: true });
           if (task.runtime_instance_id !== b.runtimeInstanceId) throw { status: 403, code: 'TOOL_EVENT_TASK_INSTANCE_MISMATCH', message: 'task and runtime instance do not match' };
         }
+        instanceTenantId = instance.tenant_id;
         b.nodeId = instance.node_id;
         b.tenantId = instance.tenant_id;
       }
@@ -67,6 +106,20 @@ export function registerFltToolEvents(app: FastifyInstance, pool: Pool) {
       );
       const duplicate = !inserted.rows[0];
       const state = await stateFor(pool, b.taskRunId ?? null, b.runtimeInstanceId);
+      // TC-FLT-01 → TC-AUTO-01：工具事件入库后自动同步派发表；租户只取已认证实例的 tenant_id（S5）。
+      if (b.taskRunId && shouldSyncDerivedState(state)) {
+        try {
+          const result = await syncToolState(pool, b.taskRunId, state.state, instanceTenantId, { eventId: b.eventId });
+          if (result && result.applied === false && result.reason === 'TOOL_STATE_REGRESSION') {
+            console.info(
+              `[flt-tool-events] tool_state 回退已忽略 eventId=${b.eventId} dispatchKey=${result.dispatchKey} current=${result.current} attempted=${result.attempted}`,
+            );
+          }
+        } catch (error: any) {
+          console.warn(`[flt-tool-events] AUTO tool_state 同步失败（不影响事件落库）: ${String(error?.message ?? error).slice(0, 300)}`);
+          await markToolStateSyncFailed(pool, b.eventId, error);
+        }
+      }
       if (gap) console.warn(`[flt-tool-events] TOOL_EVENT_GAP runtimeInstanceId=${b.runtimeInstanceId} taskRunId=${b.taskRunId ?? '-'} last=${last} got=${b.sequence}`);
       return { accepted: true, duplicate, gap, state };
     } catch (error: any) {

@@ -28,4 +28,5 @@ export const migrations = [
   'migration-v31-resource-tool-events.sql',
   'migration-v31-automation-dispatch.sql',
   'migration-v31-automation-dispatch-tenant-key.sql',
+  'migration-v31-flt-tool-state-sync-failed.sql',
 ];

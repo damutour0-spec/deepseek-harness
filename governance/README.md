@@ -21,6 +21,7 @@ governance/
 ## TC-FLT-01 / TC-FLT-02（2026-11-13）
 
 - **工具事件**：`POST /api/v1/market/dsh/tool-events`（节点 mTLS，幂等 `eventId`；`sequence` 缺口返回 `gap:true` → `TOOL_EVENT_GAP`）；`GET /api/v1/market/dsh/tool-events?taskRunId=`（租户/节点范围只读）返回事件与推导状态 `NOT_INVOKED / INVOKED_RESULT_UNKNOWN / COMPLETED|FAILED`。
+- **FLT→AUTO 自动接线**：事件入库后按 `taskRunId` 更新 `market_trigger_dispatch.tool_state`（`COMPLETED/FAILED → INVOKED`；`INVOKED_RESULT_UNKNOWN` 仅在该派发已 `REJECTED` 时补死信，运行中 STARTED 不提前死信），AUTO `classifyRetry` 据此判定：`NOT_INVOKED` 可重试、`INVOKED`/`INVOKED_RESULT_UNKNOWN` 永不自动重试。
 - **取消请求**：`POST /api/v1/task-runs/{id}/cancel` 接收 `reason`（仅 `MANUAL`/`SAFETY_POLICY`）+ 可选 `requestedBy`/`idempotencyKey`；发起人取自 SSO 用户或已验证服务证书；服务身份只能 `SAFETY_POLICY`；写入 `task_cancel_request` + `authz_log`。
 - 迁移：`db/migration-v31-resource-tool-events.sql`（已在 `db/migrations.mjs` 注册）。
 
