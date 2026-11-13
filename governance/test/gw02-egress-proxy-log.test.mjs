@@ -262,9 +262,9 @@ test('网关 401（代理凭据错误）：503，日志 GATEWAY_HTTP_401，不�
 });
 
 for (const [label, body] of [
-  ['缺失', { allowed: true, requestId: 'gw-req-1', tenantId: 'plant-a' }],
-  ['非法（非 IP）', { allowed: true, pinnedIp: 'not-an-ip', requestId: 'gw-req-2', tenantId: 'plant-a' }],
-  ['非法（主机名）', { allowed: true, pinnedIp: 'evil.example', requestId: 'gw-req-3', tenantId: 'plant-a' }],
+  ['缺失', { allowed: true, requestId: '00000000-0000-4000-8000-000000000001', tenantId: 'plant-a' }],
+  ['非法（非 IP）', { allowed: true, pinnedIp: 'not-an-ip', requestId: '00000000-0000-4000-8000-000000000002', tenantId: 'plant-a' }],
+  ['非法（主机名）', { allowed: true, pinnedIp: 'evil.example', requestId: '00000000-0000-4000-8000-000000000003', tenantId: 'plant-a' }],
 ]) {
   test(`QA 条件③：网关放行但 pinnedIp ${label} → HTTP 与 CONNECT 都 503 拒绝，不连上游，日志 GW_EGRESS_PINNED_IP_MISSING`, async () => {
     stub.body = body;

@@ -177,6 +177,15 @@ test('permission gateway.rules.write held by a single-tenant user grants own-ten
   assertAllowedWithAudit(res, 'tenant:plant-c:x', 'TENANT_ADMIN');
 });
 
+test('permission gateway.rules.write held by a single-tenant user cannot write another tenant rule (cross-tenant)', async () => {
+  // TC-GW-03 补充（Manager 2026-11-13 19:21）：只属于 plant-c 的权限点持有者写 plant-a 的规则 → 403 TENANT_ACCESS_DENIED，写 authz_log，不落库。
+  const res = await writeRule({ userId: 'p2', roles: [], permissions: ['gateway.rules.write'], tenantIds: ['plant-c'] },
+    { resource: 'tenant:plant-a:x', maskFields: [] });
+  assertDeniedWithAudit(res, 403, 'TENANT_ACCESS_DENIED', 'tenant:plant-a:x');
+  assert.equal(audits()[0].args[0], 'p2');
+  assert.equal(JSON.parse(audits()[0].args[3]).dataScope, 'tenant:plant-a');
+});
+
 test('allowed write fails closed (503, no rule write) when authz_log is unavailable', async () => {
   pool.failAudit = true;
   try {

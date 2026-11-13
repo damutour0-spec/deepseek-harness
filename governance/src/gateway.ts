@@ -109,7 +109,7 @@ const RESOURCE_FORMAT_CHARS = /\p{Cf}/u;
 
 /**
  * 检查名称在“规范化后”是否含保留前缀 tenant:（第二轮加固）：
- * NFKC 归一化（全角 ｔｅｎａｎｔ： → tenant:）+ 百分号解码（最多 3 层，%74enant%3A → tenant:）+ 再 NFKC + 小写。
+ * NFKC 归一化（全角 ｔｅｎａｎｔ： → tenant:）+ 百分号解码（循环 4 次、每次解一层，能拦住最多 4 层编码，5 层及以上不再识别；%74enant%3A → tenant:）+ 再 NFKC + 小写。
  * 解码失败的片段保留原样继续检查。同形异体字（如西里尔字母 е）NFKC 不处理，见部署说明已知限制。
  */
 function containsReservedTenantMarker(name: string): boolean {

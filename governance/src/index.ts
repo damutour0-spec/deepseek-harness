@@ -4,6 +4,7 @@
  */
 import Fastify from 'fastify';
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { registerAssets } from './assets.js';
 import { registerSemantics } from './semantics.js';
@@ -50,7 +51,9 @@ import { peerCertificateFingerprint, tlsServerOptions } from './tls.js';
 import { assertProductionConfig } from './production-config.js';
 
 assertProductionConfig();
-const app = Fastify({ logger: true, https: tlsServerOptions() as any });
+// TC-GW-03：requestId 改用 crypto.randomUUID()（替换 Fastify 默认的进程内自增 req-N，进程重启后不再重复）。
+// 不设 requestIdHeader（Fastify 5 默认 false）：不从请求头透传 requestId。
+const app = Fastify({ logger: true, https: tlsServerOptions() as any, genReqId: () => randomUUID() });
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 // 健康检查

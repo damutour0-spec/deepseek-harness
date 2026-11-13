@@ -151,3 +151,5 @@ node deploy/egress-proxy/gw-egress-proxy.mjs
 ### 8.1 已知变更：返回码（Manager 2026-11-13 19:07 裁定）
 
 - 持有 `gateway.rules.write` 权限点、但不属于任何租户（`tenantIds` 为空）的用户写规则时，返回码由 `TENANT_MEMBERSHIP_REQUIRED` 改为 `TENANT_ADMIN_SINGLE_TENANT_REQUIRED`（仍为 403，仍写 `authz_log`），与角色路径及 SEC 授予侧使用的错误码一致（方案 C：租户级管理身份去重后必须恰好 1 个租户）。
+
+> 响应头白名单（TC-GW-03，2026-11-13）：代理写进响应头的 `x-request-id` 只允许 UUID、`proxy-<uuid>` 或过渡期旧格式 `req-<base36>`（≤7 位），`x-eaagp-egress` 只允许 `^[A-Z0-9_]{1,64}$`；网关返回值不合规时分别替换为本地 `proxy-<uuid>` 和 `GATEWAY_RESPONSE_INVALID`，并另写一行 `code=GW_EGRESS_GATEWAY_VALUE_REPLACED`、`replaced=true` 的日志（只记原值长度和 SHA-256 前 16 位，不记原值）。

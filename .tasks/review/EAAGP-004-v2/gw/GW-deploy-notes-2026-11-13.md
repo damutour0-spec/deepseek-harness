@@ -196,3 +196,10 @@
 - 哪些响应带这两个字段：
   - **带**：放行 `200`（`allowed:true`）；策略拒绝 `403`（域名拒绝、私网 DNS、DNS 解析失败等，`error.code` 为 `EGRESS_*`）；审计写入失败 `503 GATEWAY_AUDIT_UNAVAILABLE`。
   - **不带**：缺目标 `400 EGRESS_TARGET_REQUIRED`；租户校验失败 `403 TENANT_ACCESS_DENIED` / `400 TENANT_ID_INVALID`（此时尚未确定租户，代理日志 `tenant` 记 `null`）；认证钩子返回的 `401`。
+
+### 5.8 限流计数键上限由所有租户共用（TC-GW-03 补充，Manager 2026-11-13 19:21）
+
+> 只追加，不改上文。
+
+1. **一期已知限制：** 限流计数键上限 `GATEWAY_RATELIMIT_MAX_KEYS`（默认 10000）是网关进程内**所有租户共用**的一个总数，不按租户分配。一个租户在同一分钟窗口内刷大量不同的 resource 名，就可能占满上限；此后其他租户的**新**计数键会被 fail-closed 拒绝（`POST /gateway/check` 返回 `503 GATEWAY_RATELIMIT_CAPACITY`，写 `authz_log`，`action=gateway.ratelimit`，allowed=false），已有键不受影响，下一个窗口开始时过期键被清理后恢复。排查时按审计里的 `tenantId` / `keys` / `maxKeys` 定位占用方。
+2. **二期 OQ：** 按租户分配计数键配额（每租户上限 + 总上限），与 Redis 多实例共享限流（§5.1 已列二期 OQ）一起做。

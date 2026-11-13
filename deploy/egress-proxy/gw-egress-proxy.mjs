@@ -50,8 +50,43 @@ const HOP_BY_HOP = new Set([
 export const DEFAULT_TIMEOUT_MS = 2000;
 const MAX_TIMEOUT_MS = 60000;
 
-/** 本地生成的 requestId（网关不可用 / 未调用网关时使用）。 */
+/** 本地生成的 requestId（网关不可用 / 未调用网关时使用）；格式 proxy-<uuid>，符合下方 requestId 白名单。 */
 export const localRequestId = () => `proxy-${randomUUID()}`;
+
+/**
+ * TC-GW-03：写进响应头（x-request-id / x-eaagp-egress）的网关返回值做字符白名单，防止回车换行注入和原样回显。
+ *   - requestId：UUID（小写）、proxy-<uuid>；过渡期另允许 Fastify 旧默认格式 req-<base36 序号>（只含 [0-9a-z]，最长 7 位，
+ *     不可能注入；网关升级到 randomUUID 前仍可与 authz_log 关联，全部升级后可删除这一分支）。
+ *   - code：^[A-Z0-9_]{1,64}$。
+ *   不合规：requestId 换成本地 proxy-<uuid>，code 换成 GATEWAY_RESPONSE_INVALID；另写一行替换日志（统一字段 +
+ *   replaced=true + replacedFields[{field,length,sha256}]，sha256 为原值 UTF-8 的 SHA-256 前 16 位十六进制），原值不入日志。
+ */
+const UUID_SRC = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+export const REQUEST_ID_PATTERN = new RegExp(`^(?:(?:proxy-)?${UUID_SRC}|req-[0-9a-z]{1,7})$`);
+export const CODE_PATTERN = /^[A-Z0-9_]{1,64}$/;
+export const INVALID_CODE_REPLACEMENT = 'GATEWAY_RESPONSE_INVALID';
+export const VALUE_REPLACED_CODE = 'GW_EGRESS_GATEWAY_VALUE_REPLACED';
+export const isSafeRequestId = (value) => typeof value === 'string' && REQUEST_ID_PATTERN.test(value);
+export const isSafeCode = (value) => typeof value === 'string' && CODE_PATTERN.test(value);
+const fingerprintOf = (field, value) => {
+  const text = typeof value === 'string' ? value : String(value);
+  return { field, length: text.length, sha256: createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16) };
+};
+
+/** 对网关返回的 requestId / code 做白名单替换；返回替换后的结果和替换记录（只含长度与哈希，不含原值）。 */
+export function sanitizeGatewayValues(result) {
+  const replacedFields = [];
+  let { requestId, code } = result;
+  if (requestId !== null && requestId !== undefined && !isSafeRequestId(requestId)) {
+    replacedFields.push(fingerprintOf('requestId', requestId));
+    requestId = localRequestId();
+  }
+  if (!isSafeCode(code)) {
+    replacedFields.push(fingerprintOf('code', code));
+    code = INVALID_CODE_REPLACEMENT;
+  }
+  return { result: { ...result, requestId, code }, replacedFields };
+}
 
 /**
  * 解析超时：正整数毫秒（1–60000）。非法值回落 DEFAULT_TIMEOUT_MS，并通过 warn 回调告警。
@@ -186,7 +221,7 @@ export function createEgressProxy(options = {}) {
   const gateway = { gatewayUrl, token, tls, timeoutMs };
 
   /** 每个分支统一写一行日志；字段固定，缺失填 null。 */
-  const record = ({ kind, host = null, port = null, allowed, code, tenant = null, requestId = null }) => {
+  const record = ({ kind, host = null, port = null, allowed, code, tenant = null, requestId = null, extra = null }) => {
     const entry = {
       ts: new Date().toISOString(),
       kind,
@@ -197,6 +232,7 @@ export function createEgressProxy(options = {}) {
       tenant: tenant ?? null,
       principal,
       requestId: requestId || localRequestId(),
+      ...(extra ?? {}),
     };
     try { log?.(entry); } catch { /* 日志失败不影响判定 */ }
     try { onDecision?.(entry); } catch { /* 回调失败不影响判定 */ }
@@ -206,6 +242,15 @@ export function createEgressProxy(options = {}) {
   async function decide(kind, host, port, url, sessionId) {
     const target = { ...(url ? { url } : { host }), ...(sessionId ? { sessionId } : {}) };
     let result = await checkEgress(gateway, target);
+    // TC-GW-03：网关返回值进响应头前先过白名单；不合规即替换并单独记一行日志（不记原值）。
+    const sanitized = sanitizeGatewayValues(result);
+    result = sanitized.result;
+    if (sanitized.replacedFields.length) {
+      record({
+        kind, host, port, allowed: false, code: VALUE_REPLACED_CODE, tenant: result.tenant, requestId: result.requestId,
+        extra: { replaced: true, replacedFields: sanitized.replacedFields },
+      });
+    }
     if (result.ok && (!result.pinnedIp || net.isIP(result.pinnedIp) === 0)) {
       result = { ...result, ok: false, status: 0, code: 'GW_EGRESS_PINNED_IP_MISSING' };
     }
