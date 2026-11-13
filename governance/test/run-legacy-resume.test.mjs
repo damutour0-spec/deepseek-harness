@@ -1,5 +1,5 @@
-// TC-RUN-09b：legacy /tasks/:id/resume 与 /pause 同口径，统一 409 PAUSE_NOT_SUPPORTED（真实 PostgreSQL，动态端口）
-// 覆盖：匿名 / 同租户 / 跨租户 / 不存在 id 一律 409；不查库、不把 pending/paused 改为 running。
+// TC-RUN-10：旧 /tasks/:id/resume 与其它旧 /tasks 路由同口径，统一 410 DEPRECATED_ENDPOINT（真实 PostgreSQL，动态端口）
+// 覆盖：任意调用者一律 410；不查库、不改预置任务状态。TC-RUN-09b 的 409 口径已被 410 取代。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
@@ -12,6 +12,7 @@ let PORT;
 const DB = 'mfg_run_legacy_resume_test';
 const USER = 'mfg';
 const PASS = 'mfg';
+const MESSAGE = '旧 /tasks 接口已下线，请改用 /api/v1/task-runs';
 
 let epg;
 let pool;
@@ -85,30 +86,34 @@ async function loadStatus(id) {
   return (await pool.query('SELECT status FROM task WHERE id=$1', [id])).rows[0]?.status;
 }
 
-test('TC-RUN-09b: legacy /tasks/:id/resume returns 409 PAUSE_NOT_SUPPORTED for any caller and does not change status or query the db', async () => {
-  const created = await inject({ method: 'POST', url: '/tasks', payload: { id: 'task.resume.pending', instanceId: 'inst.a', post: 'role.a' } });
-  assert.equal(created.statusCode, 200, created.body);
-  assert.equal(created.json().status, 'pending');
+function assertGone(res, label) {
+  assert.equal(res.statusCode, 410, `${label} status ${res.body}`);
+  const body = res.json();
+  assert.equal(body.error?.code, 'DEPRECATED_ENDPOINT', `${label} code`);
+  assert.equal(body.error?.message, MESSAGE, `${label} message`);
+  assert.equal(typeof body.error?.requestId, 'string', `${label} requestId type`);
+  assert.ok(body.error.requestId.length > 0, `${label} requestId`);
+}
 
+test('TC-RUN-10：旧 /tasks/:id/resume 对任意调用者返回 410 DEPRECATED_ENDPOINT，且不查库、不改状态', async () => {
+  await pool.query(`INSERT INTO task (id, instance_id, post, status) VALUES ('task.resume.pending','inst.a','role.a','pending')`);
   await pool.query(`INSERT INTO task (id, instance_id, post, status) VALUES ('task.resume.paused','inst.a','role.a','paused')`);
   assert.equal(await loadStatus('task.resume.pending'), 'pending');
   assert.equal(await loadStatus('task.resume.paused'), 'paused');
 
   const queriesBefore = queryCount;
   const cases = [
-    ['anonymous-pending', { 'x-anonymous': '1' }, 'task.resume.pending'],
-    ['same-tenant-paused', { 'x-principal': 'u.owner-a', 'x-roles': 'admin', 'x-tenants': 'tenant-a' }, 'task.resume.paused'],
-    ['cross-tenant-pending', { 'x-principal': 'u.admin-b', 'x-roles': 'admin', 'x-tenants': 'tenant-b' }, 'task.resume.pending'],
-    ['anonymous-unknown', { 'x-anonymous': '1' }, 'task.does-not-exist'],
-    ['same-tenant-unknown', { 'x-principal': 'u.owner-a', 'x-roles': 'admin', 'x-tenants': 'tenant-a' }, 'task.does-not-exist'],
+    ['匿名-pending', { 'x-anonymous': '1' }, 'task.resume.pending'],
+    ['同租户-paused', { 'x-principal': 'u.owner-a', 'x-roles': 'admin', 'x-tenants': 'tenant-a' }, 'task.resume.paused'],
+    ['跨租户-pending', { 'x-principal': 'u.admin-b', 'x-roles': 'admin', 'x-tenants': 'tenant-b' }, 'task.resume.pending'],
+    ['匿名-不存在', { 'x-anonymous': '1' }, 'task.does-not-exist'],
+    ['同租户-不存在', { 'x-principal': 'u.owner-a', 'x-roles': 'admin', 'x-tenants': 'tenant-a' }, 'task.does-not-exist'],
   ];
   for (const [label, headers, id] of cases) {
     const res = await inject({ method: 'POST', url: `/tasks/${id}/resume`, headers, payload: { checkpointRef: 'cp.1' } });
-    assert.equal(res.statusCode, 409, `${label} status`);
-    assert.equal(res.json().error?.code, 'PAUSE_NOT_SUPPORTED', `${label} code`);
-    assert.equal(res.json().error?.message, 'task pause/resume is not supported; stop and re-run instead', `${label} message`);
+    assertGone(res, label);
   }
-  assert.equal(await loadStatus('task.resume.pending'), 'pending', 'pending task must not become running');
-  assert.equal(await loadStatus('task.resume.paused'), 'paused', 'paused task must not become running');
-  assert.equal(queryCount, queriesBefore, '/resume must not query the database');
+  assert.equal(await loadStatus('task.resume.pending'), 'pending', 'pending 任务不得变为 running');
+  assert.equal(await loadStatus('task.resume.paused'), 'paused', 'paused 任务不得变为 running');
+  assert.equal(queryCount, queriesBefore, '/resume 不得查询数据库');
 });

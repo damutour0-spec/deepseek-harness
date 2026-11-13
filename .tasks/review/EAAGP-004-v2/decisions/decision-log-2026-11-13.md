@@ -319,3 +319,9 @@
   - update 命中 0 行时，先重新读取再判定，方式同 sync（状态相同返回 NO_CHANGE，推进得更远才算回退），并补单测。
   - 改完重新送 QA。提交时不带 migrations.mjs 里 skill-manifest 那一行。
 - 18:13 li 指示：所有 bot 输出一律用中文，已通知 9 个模块。
+
+## Manager 裁定补记 2026-11-13 TC-RUN-10（补记 18:03 第 297 行的「待 Manager 裁定」）
+- 18:11 Manager 裁定 TC-RUN-10 走方案 B：一期下线全部旧 /tasks 路由（共 5 条），一律返回 410 DEPRECATED_ENDPOINT，错误体为 {error:{code,message,requestId}}，提示改用 /api/v1/task-runs。全局鉴权钩子先执行，所以匿名请求返回 401，已认证请求返回 410。不查库，不读 body，不改状态。原 09b 的 409 测试改为断言 410。README:69 和 技术方案.md:233 在文末追加下线说明。上面第 297 行的「待 Manager 裁定」以本条为准。
+- 本卡范围：只改 governance/src/tasks.ts 和相关测试、文档，不改 web-legacy 的 Tasks.tsx，也不改 governance/src/index.ts。web-legacy 的 Tasks 页登录后会收到 410，这是事先列明的已知影响。
+- 18:46 新开卡 TC-RUN-11（低优先级，归 RUN）：把 web-legacy 的 Tasks.tsx 改为调用 /api/v1/task-runs，或者把这一页标为已下线。开工时间排在 TC-RUN-10 提交之后。
+- 18:40 记账口径：今后文档里的测试计数一律写成「HEAD 已跟踪测试 + 提交号 + 命令」，例如 bec2b40 147/147（--test-concurrency=1）。证据日志一律用 UTF-8 无 BOM，不用 PowerShell 的 `>` 重定向。
