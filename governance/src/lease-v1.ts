@@ -27,6 +27,7 @@ export function registerLeaseV1(app: FastifyInstance, pool: Pool) {
       tenantId: b.tenantId ?? 'default',
       nodeId: b.nodeId ?? null,
       runtimeInstanceId: b.runtimeInstanceId,
+      taskRunId: b.taskRunId ?? null,
       role: b.role ?? null,
       action: b.action,
       dataScope: b.dataScope ?? {},
@@ -34,8 +35,8 @@ export function registerLeaseV1(app: FastifyInstance, pool: Pool) {
     };
     const signature = signLease(payload);
     const { rows } = await pool.query(
-      'INSERT INTO policy_lease (id, tenant_id, node_id, runtime_instance_id, role, action, data_scope, expires_at, signature) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
-      [id, payload.tenantId, payload.nodeId, payload.runtimeInstanceId, payload.role, payload.action, payload.dataScope, expiresAt, signature],
+      'INSERT INTO policy_lease (id, tenant_id, node_id, runtime_instance_id, task_run_id, role, action, data_scope, expires_at, signature) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
+      [id, payload.tenantId, payload.nodeId, payload.runtimeInstanceId, payload.taskRunId, payload.role, payload.action, payload.dataScope, expiresAt, signature],
     );
     return rows[0];
   });

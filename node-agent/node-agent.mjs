@@ -741,7 +741,18 @@ async function executeTask(task, deps = {}) {
     await reportEvent({ eventId: `evt.${task.id}.cancelled`, eventType: 'task.cancelled', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
     return;
   }
-  await api(`/task-runs/${task.id}/complete`, 'POST', { result: result ?? null });
+  // TC-RUN-03：有输出目标的运行必须走结果投递闸门（PDP 高危 → AWAITING_REVIEW，复核前不投递）。
+  // 无输出目标的运行保持既有完成语义（无外部投递）。
+  if (task.output_target) {
+    const submitted = await api(`/task-runs/${task.id}/result`, 'POST', { payload: result ?? null, runtimeInstanceId: INSTANCE_ID });
+    if (submitted?.status === 'AWAITING_REVIEW') {
+      console.log(`[node-agent] TaskRun ${task.id} 结果已提交复核（${submitted.reviewTaskId ?? 'review-task'}），复核前不投递`);
+    } else {
+      console.log(`[node-agent] TaskRun ${task.id} 结果已按投递闸门投递（payloadHash=${submitted?.payloadHash ?? 'n/a'}）`);
+    }
+  } else {
+    await api(`/task-runs/${task.id}/complete`, 'POST', { result: result ?? null });
+  }
   await reportEvent({ eventId: `evt.${task.id}.completed`, eventType: 'task.completed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, buildDigest: observed.observedDigest, occurredAt: new Date().toISOString() });
   console.log(`[node-agent] TaskRun ${task.id} 完成并上报证据`);
 }

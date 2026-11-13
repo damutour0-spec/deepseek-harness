@@ -7,6 +7,8 @@ import { digestContent } from './compiler.js';
 import { composeGovernedContext } from './context-service.js';
 import { sealContextDelivery, validateContextPublicKey } from './context-delivery.js';
 import { authorizeAssignment, authorizeInstance, authorizeNode, authorizeSnapshot, authorizeTask, requireUser, singleTenant, tenantScope } from './fleet-auth.js';
+import { TASKRUN_TRANSITIONS, SLOT_OCCUPYING_STATUSES } from './task-run-state.js';
+import { normalizeOutputTarget } from './result-delivery-pdp.js';
 
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
@@ -288,6 +290,11 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
 
       const id = typeof b.id === 'string' && b.id.startsWith('run.') ? b.id : `run.${Date.now()}`;
       const snapshotId = `ctx.${id}`;
+      // TC-RUN-03：输出目标在派发时冻结（来源订阅/模板决定），结果投递闸门据此判定。
+      if (b.outputTarget !== undefined && b.outputTarget !== null && (typeof b.outputTarget !== 'object' || Array.isArray(b.outputTarget))) {
+        return fail(reply, 400, 'OUTPUT_TARGET_INVALID', 'outputTarget must be an object');
+      }
+      const outputTarget = b.outputTarget ? normalizeOutputTarget(b.outputTarget) : null;
       const contextInput = b.contextComposition ?? {};
       let principal = contextInput.principal ?? { roles: ['admin'], scopes: [] };
       if (process.env.AUTH_DISABLED !== 'true') {
@@ -331,10 +338,11 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       await client.query(
         `INSERT INTO task_run
          (id,runtime_instance_id,assignment_id,package_release_id,role_package_id,artifact_id,
-          runtime_type,runtime_version,input,status,context_delivery_required)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10)`,
+          runtime_type,runtime_version,input,status,context_delivery_required,output_target)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10,$11)`,
         [id, a.runtime_instance_id, assignmentId, a.desired_release_id, a.role_package_id, a.artifact_id,
-          a.artifact_runtime_type, a.artifact_runtime_version ?? a.instance_runtime_version, b.input, deliveryRequired],
+          a.artifact_runtime_type, a.artifact_runtime_version ?? a.instance_runtime_version, b.input, deliveryRequired,
+          outputTarget ? JSON.stringify(outputTarget) : null],
       );
       await client.query(
         `INSERT INTO context_snapshots
@@ -452,30 +460,29 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     };
   });
 
-  // TaskRun 状态机（§3.6.1）
-  const TASKRUN_TRANSITIONS: Record<string, string[]> = {
-    DISPATCHING: ['PENDING'],
-    RUNNING: ['DISPATCHING', 'RESUMING'],
-    PAUSE_REQUESTED: ['RUNNING'],
-    PAUSED: ['PAUSE_REQUESTED'],
-    RESUMING: ['PAUSED'],
-    COMPLETED: ['RUNNING', 'PAUSED'],
-    FAILED: ['RUNNING', 'PAUSED'],
-    CANCEL_REQUESTED: ['RUNNING', 'PAUSED'],
-    CANCELLED: ['CANCEL_REQUESTED'],
-    ARCHIVED: ['COMPLETED', 'FAILED', 'CANCELLED'],
-  };
+  // TaskRun 状态机（§3.6.1，TC-RUN-03 按 C3 接入复核与终止链；见 task-run-state.ts）
+  const TASKRUN_TRANSITIONS_GUARD = TASKRUN_TRANSITIONS;
 
   async function transitionTaskRun(id: string, to: string, checkpointRef?: string, result?: unknown): Promise<any> {
     const cur = await pool.query('SELECT * FROM task_run WHERE id=$1', [id]);
     if (!cur.rows[0]) throw { status: 404, code: 'RUN_NOT_FOUND', message: 'task run not found' };
     const task = cur.rows[0];
     const from = task.status as string;
-    if (!(TASKRUN_TRANSITIONS[to] ?? []).includes(from)) {
+    if (!(TASKRUN_TRANSITIONS_GUARD[to] ?? []).includes(from)) {
       throw { status: 409, code: 'RUN_INVALID_TRANSITION', message: `cannot ${to.toLowerCase()} from ${from}` };
     }
     if (to === 'DISPATCHING' && task.assignment_id) {
       assertAssignmentReady(await loadAssignment(task.assignment_id), task.package_release_id);
+    }
+    // H-1=A 槽位口径：AWAITING_REVIEW 不占执行槽位；上限默认 0=不限制（既有行为不变）。
+    if (to === 'DISPATCHING') {
+      const limit = Number(process.env.TASK_RUN_MAX_CONCURRENT_PER_INSTANCE ?? '0');
+      if (limit > 0) {
+        const active = await pool.query('SELECT count(*)::int AS n FROM task_run WHERE runtime_instance_id=$1 AND status = ANY($2::text[]) AND id<>$3', [task.runtime_instance_id, SLOT_OCCUPYING_STATUSES, id]);
+        if (Number(active.rows[0]?.n ?? 0) >= limit) {
+          throw { status: 409, code: 'TASK_RUN_CAPACITY_EXHAUSTED', message: `runtime instance reached max concurrent runs (${limit}); awaiting-review runs do not occupy a slot` };
+        }
+      }
     }
     const r = await pool.query(
       'UPDATE task_run SET status=$2, checkpoint_ref=COALESCE($3, checkpoint_ref), result=COALESCE($4, result), updated_at=now() WHERE id=$1 AND status=$5 RETURNING *',
@@ -496,7 +503,18 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/task-runs/:id/pause', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
   app.post('/api/v1/task-runs/:id/paused', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
   app.post('/api/v1/task-runs/:id/resume', wrapRun((req) => transitionTaskRun(req.params.id, 'RESUMING', (req.body as any)?.checkpointRef)));
-  app.post('/api/v1/task-runs/:id/complete', wrapRun((req) => transitionTaskRun(req.params.id, 'COMPLETED', undefined, (req.body as any)?.result)));
+  // TC-RUN-03：带 outputTarget 的运行必须走结果投递闸门，`/complete` 不得绕道投递。
+  app.post('/api/v1/task-runs/:id/complete', wrapRun(async (req) => {
+    const body = (req.body ?? {}) as any;
+    if (body.outputTarget !== undefined) {
+      throw { status: 400, code: 'RESULT_DELIVERY_VIA_GATE_REQUIRED', message: 'result delivery must go through POST /api/v1/task-runs/:id/result so the delivery gate applies' };
+    }
+    const current = await pool.query('SELECT output_target FROM task_run WHERE id=$1', [req.params.id]);
+    if (current.rows[0]?.output_target) {
+      throw { status: 409, code: 'RESULT_DELIVERY_REQUIRED', message: 'this TaskRun has a frozen outputTarget; submit its result through POST /api/v1/task-runs/:id/result (delivery gate)' };
+    }
+    return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result);
+  }));
   app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));
   app.post('/api/v1/task-runs/:id/cancel', wrapRun(async (req) => {
     // TC-FLT-02：取消请求必须记录发起人 + 原因；服务身份只来自已验证 mTLS（req.auth.serviceId），
@@ -542,7 +560,6 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     const task = await transitionTaskRun(req.params.id, 'CANCEL_REQUESTED');
     return { requestId, status: task.status, task, requestedBy: actor, reason, via, duplicated: false };
   }));
-
   app.post('/api/v1/task-runs/:id/cancelled', wrapRun((req) => transitionTaskRun(req.params.id, 'CANCELLED')));
   app.post('/api/v1/task-runs/:id/archive', wrapRun((req) => transitionTaskRun(req.params.id, 'ARCHIVED')));
 
