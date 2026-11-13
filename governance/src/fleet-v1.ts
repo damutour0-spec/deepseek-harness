@@ -502,7 +502,9 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   // H-12 / TC-RUN-04：一期不提供暂停；任何入口都不得发起暂停，统一 409。
   app.post('/api/v1/task-runs/:id/pause', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
   app.post('/api/v1/task-runs/:id/paused', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
-  app.post('/api/v1/task-runs/:id/resume', wrapRun((req) => transitionTaskRun(req.params.id, 'RESUMING', (req.body as any)?.checkpointRef)));
+  // 项目计划 §6 RUN（2026-11-13）：/resume 与 /pause 同口径。一期无暂停即无恢复；不进入状态迁移、不查库，
+  // 未认证与已认证请求一律 409 PAUSE_NOT_SUPPORTED，避免借 /resume 探测对象是否存在。
+  app.post('/api/v1/task-runs/:id/resume', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause/resume is not supported; stop and re-run instead'));
   // TC-RUN-03：带 outputTarget 的运行必须走结果投递闸门，`/complete` 不得绕道投递。
   app.post('/api/v1/task-runs/:id/complete', wrapRun(async (req) => {
     const body = (req.body ?? {}) as any;

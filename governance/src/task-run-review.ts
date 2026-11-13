@@ -661,6 +661,8 @@ export async function requestTermination(pool: Pool, input: {
   scope: 'human' | 'system';
   reasonRef?: string | null;
   now?: Date;
+  /** D-14 / SEC S9：请求方可访问的租户集合（来自认证上下文）；提供时在事务内钉住目标 run 的租户，不匹配即拒绝。 */
+  allowedTenantIds?: string[];
 }): Promise<Record<string, unknown>> {
   const reason = String(input.reason ?? '').trim().toUpperCase();
   if (!reason) throw fail(400, 'TERMINATION_REASON_REQUIRED', 'reason is required');
@@ -679,6 +681,18 @@ export async function requestTermination(pool: Pool, input: {
     const current = await client.query('SELECT * FROM task_run WHERE id=$1 FOR UPDATE', [input.taskRunId]);
     const run = current.rows[0];
     if (!run) throw fail(404, 'RUN_NOT_FOUND', 'task run not found');
+    if (input.allowedTenantIds) {
+      // D-14 / SEC S9：默认拒绝。租户以 node 归属为准（与 fleet-auth.authorizeTask 同源），在加锁事务内复核，
+      // 防止路由层校验与写入之间对象归属变化，也约束不经 HTTP 的内部调用方。
+      const owner = await client.query(
+        'SELECT n.tenant_id FROM task_run t JOIN runtime_instance ri ON ri.id=t.runtime_instance_id JOIN node n ON n.id=ri.node_id WHERE t.id=$1',
+        [input.taskRunId],
+      );
+      const runTenant = owner.rows[0]?.tenant_id as string | undefined;
+      if (!runTenant || !input.allowedTenantIds.includes(runTenant)) {
+        throw fail(403, 'TENANT_ACCESS_DENIED', 'requester is not a member of the task run tenant');
+      }
+    }
     if (['TERMINATED', 'TERMINATED_UNCERTAIN'].includes(run.status)) {
       const existingReason = run.termination?.reason ?? null;
       if (existingReason === reason) {
@@ -794,6 +808,81 @@ async function reviewSnapshot(pool: Db, taskRunId: string): Promise<Record<strin
   };
 }
 
+const CROSS_TENANT_DENY_CODES = new Set(['TENANT_ACCESS_DENIED', 'TENANT_MISMATCH']);
+
+async function writeAuthzLog(
+  pool: Pool,
+  input: { userId: string; resource: string; action: string; dataScope: string | null; allowed: boolean },
+): Promise<void> {
+  await pool.query(
+    'INSERT INTO authz_log (user_id,resource,action,data_scope,allowed) VALUES ($1,$2,$3,$4,$5)',
+    [input.userId, input.resource, input.action, input.dataScope, input.allowed],
+  );
+}
+
+/**
+ * D-14 / SEC S9 第 5 条（Manager 已入账）：
+ * - 人工通道保留 requireUser()（/terminate 不用 service 冒充用户）。
+ * - 跨模块回调允许已认证 serviceId（与 /cancel 一致）；租户只取 serviceTenantId。
+ * - 节点证书拒绝。
+ */
+function requireTerminationPrincipal(req: FastifyRequest, kind: 'human' | 'system'): { actor: string; auth: any } {
+  const auth = authOf(req);
+  if (process.env.AUTH_DISABLED === 'true') {
+    return { actor: String(auth?.userId ?? 'dev'), auth };
+  }
+  if (kind === 'system' && auth?.serviceId) {
+    return { actor: `service.${auth.serviceId}`, auth };
+  }
+  if (kind === 'system' && !auth?.userId) {
+    throw fail(401, 'HUMAN_OR_SERVICE_IDENTITY_REQUIRED', 'termination-request requires an authenticated user or service principal');
+  }
+  requireUser(req);
+  if (kind === 'system' && !hasAnyRole(auth, SYSTEM_TERMINATION_ROLES)) {
+    throw fail(403, 'AUTHZ_DENIED', `system termination requires one of roles: ${SYSTEM_TERMINATION_ROLES.join(',')}`);
+  }
+  return { actor: String(auth.userId), auth };
+}
+
+/**
+ * D-14 / SEC S9：先用 tenantScope 无参校验成员资格，再 authorizeTask / 查 run。
+ * 跨租户对外 404 RUN_NOT_FOUND，authz_log 仍记 TENANT_ACCESS_DENIED / TENANT_MISMATCH。
+ * 无成员资格对外和审计都是 403 TENANT_MEMBERSHIP_REQUIRED，不泄露 run 是否存在。
+ */
+async function authorizeTerminationTenant(
+  pool: Pool,
+  req: FastifyRequest,
+  taskRunId: string,
+  action: 'task.terminate' | 'task.termination_request',
+  actor: string,
+): Promise<string[] | undefined> {
+  const resource = `task_run:${taskRunId}`;
+  const logDeny = async (dataScope: string) => {
+    await writeAuthzLog(pool, { userId: actor, resource, action, dataScope, allowed: false }).catch(() => {});
+  };
+
+  let allowedTenantIds: string[] | undefined;
+  try {
+    allowedTenantIds = process.env.AUTH_DISABLED === 'true' ? undefined : tenantScope(req);
+  } catch (error) {
+    const code = isFailure(error) ? error.code : 'AUTHZ_ERROR';
+    await logDeny(code);
+    throw error;
+  }
+
+  try {
+    await authorizeTask(pool, req, taskRunId);
+  } catch (error) {
+    const code = isFailure(error) ? error.code : 'AUTHZ_ERROR';
+    await logDeny(code);
+    if (CROSS_TENANT_DENY_CODES.has(code)) {
+      throw fail(404, 'RUN_NOT_FOUND', 'task run not found');
+    }
+    throw error;
+  }
+  return allowedTenantIds;
+}
+
 export function registerTaskRunReview(app: FastifyInstance, pool: Pool) {
   // 节点提交执行结果：PDP 判定 → ALLOW 直接幂等投递；REVIEW 挂起并释放槽位/Lease。
   app.post('/api/v1/task-runs/:id/result', wrap(async (req, reply) => {
@@ -888,38 +977,56 @@ export function registerTaskRunReview(app: FastifyInstance, pool: Pool) {
   }));
 
   // 人工终止：原因只允许 MANUAL / SAFETY_POLICY（D2）。
+  // HTTP 人工通道保留 requireUser()，不用 service 角色冒充用户，亦拒绝节点证书。
+  // D-14 / SEC S9：先校验成员资格再查 run；跨租户对外 404 RUN_NOT_FOUND，authz_log 记真实原因；成功补 allowed=true。
   app.post('/api/v1/task-runs/:id/terminate', wrap(async (req) => {
-    requireUser(req);
-    const auth = authOf(req);
+    const { actor } = requireTerminationPrincipal(req, 'human');
     const taskRunId = (req.params as any).id as string;
-    await authorizeTask(pool, req, taskRunId);
+    const allowedTenantIds = await authorizeTerminationTenant(pool, req, taskRunId, 'task.terminate', actor);
     const body = (req.body ?? {}) as any;
-    return requestTermination(pool, {
+    const result = await requestTermination(pool, {
       taskRunId,
       reason: String(body.reason ?? ''),
-      actor: auth.userId!,
+      actor,
       scope: 'human',
       reasonRef: body.reasonRef ?? null,
+      allowedTenantIds,
     });
+    await writeAuthzLog(pool, {
+      userId: actor,
+      resource: `task_run:${taskRunId}`,
+      action: 'task.terminate',
+      dataScope: null,
+      allowed: true,
+    });
+    return result;
   }));
 
   // 系统终止事件入口（订阅 STOPPED/EXPIRED、撤权、资源安全失败等，D3）。
-  // 说明：MKT/SEC → RUN 的内部回调鉴权属于跨域契约；本期以 admin/automation-operator/system 角色收口。
+  // 身份契约（D-14 / SEC S9 第 5 条，Manager 已入账）：
+  // - HTTP 人工通道：requireUser() + SYSTEM_TERMINATION_ROLES，不用 system 角色冒充用户。
+  // - HTTP 跨模块回调：允许已认证 serviceId（与 /cancel 一致），租户只取 serviceTenantId，不取 body；节点证书拒绝。
+  // - 进程内调用继续走 requestTermination(..., allowedTenantIds)。
   app.post('/api/v1/task-runs/:id/termination-request', wrap(async (req) => {
-    requireUser(req);
-    const auth = authOf(req);
-    if (!hasAnyRole(auth, SYSTEM_TERMINATION_ROLES)) {
-      throw fail(403, 'AUTHZ_DENIED', `system termination requires one of roles: ${SYSTEM_TERMINATION_ROLES.join(',')}`);
-    }
+    const { actor } = requireTerminationPrincipal(req, 'system');
     const taskRunId = (req.params as any).id as string;
-    await authorizeTask(pool, req, taskRunId);
+    const allowedTenantIds = await authorizeTerminationTenant(pool, req, taskRunId, 'task.termination_request', actor);
     const body = (req.body ?? {}) as any;
-    return requestTermination(pool, {
+    const result = await requestTermination(pool, {
       taskRunId,
       reason: String(body.reason ?? ''),
-      actor: auth.userId!,
+      actor,
       scope: 'system',
       reasonRef: body.reasonRef ?? null,
+      allowedTenantIds,
     });
+    await writeAuthzLog(pool, {
+      userId: actor,
+      resource: `task_run:${taskRunId}`,
+      action: 'task.termination_request',
+      dataScope: null,
+      allowed: true,
+    });
+    return result;
   }));
 }
