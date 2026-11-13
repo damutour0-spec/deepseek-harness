@@ -81,17 +81,99 @@ async function denyGrant(pool: Pool, reply: any, audit: GrantAudit, status: numb
   return reply.code(status).send({ error: { code, message, requestId: audit.requestId } });
 }
 
+const POLICY_WRITE_AUDIT_ACTION = 'sec.policy.write';
+
+type PolicyWriteAudit = { actor: string; requestId: string; subject: unknown; resource: unknown; action: unknown; effect: unknown };
+
+function policyWriteAuditRow(audit: PolicyWriteAudit, reason: string, allowed: boolean, extra: Record<string, unknown> = {}) {
+  const policyId = extra.policyId;
+  return [
+    audit.actor,
+    typeof policyId === 'number' || (typeof policyId === 'string' && policyId) ? `policy:${policyId}` : 'policy',
+    POLICY_WRITE_AUDIT_ACTION,
+    JSON.stringify({
+      requestId: audit.requestId,
+      reason,
+      dataScope: {
+        subject: typeof audit.subject === 'string' ? audit.subject : null,
+        resource: typeof audit.resource === 'string' ? audit.resource : null,
+        action: typeof audit.action === 'string' ? audit.action : null,
+        effect: typeof audit.effect === 'string' ? audit.effect : null,
+        ...extra,
+      },
+    }),
+    allowed,
+  ];
+}
+
+async function denyPolicyWrite(pool: Pool, reply: any, audit: PolicyWriteAudit, status: number, code: string, message: string, extra: Record<string, unknown> = {}) {
+  await pool.query(AUTHZ_LOG_INSERT, policyWriteAuditRow(audit, code, false, extra)).catch(() => {});
+  return reply.code(status).send({ error: { code, message, requestId: audit.requestId } });
+}
+
+
 
 export function registerPolicy(app: FastifyInstance, pool: Pool) {
   // 添加权限策略（subject=角色）
-  app.post('/policy', async (req) => {
+  // TC-SEC-07（P0，Manager 2026-11-13 19:18）：POST /policy 一期只允许平台 admin 写入；允许和拒绝都写
+  // authz_log（action=sec.policy.write）；允许审计与 INSERT 同一事务，审计写失败整体回滚，503 AUTHZ_AUDIT_UNAVAILABLE。
+  // AUTH_DISABLED 下调用者身份检查跳过（跟随 auth.ts requireTenantAdmin / TC-SEC-06）；审计与 fail-closed 仍然生效。
+  // 策略行不以某个 userId 为对象，不使用授予路径的 pg_advisory_xact_lock。
+  app.post('/policy', async (req, reply) => {
     const b = req.body as any;
-    const { rows } = await pool.query(
-      `INSERT INTO policy (subject, resource, action, data_scope, effect)
-       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [b.subject, b.resource, b.action, b.dataScope ?? null, b.effect ?? 'allow'],
-    );
-    return rows[0];
+    const auth = (req as any).auth ?? {};
+    const effect = typeof b?.effect === 'string' && b.effect.trim() ? b.effect.trim() : 'allow';
+    const audit: PolicyWriteAudit = {
+      actor: String(auth.userId ?? auth.serviceId ?? auth.nodeId ?? 'anonymous'),
+      requestId: String((req as any).id ?? 'policy'),
+      subject: b?.subject, resource: b?.resource, action: b?.action, effect,
+    };
+    const authDisabled = process.env.AUTH_DISABLED === 'true';
+    if (!authDisabled) {
+      if (auth.nodeId || auth.serviceId || auth.nodeEnrollment) {
+        return denyPolicyWrite(pool, reply, audit, 403, 'POLICY_WRITE_HUMAN_ONLY', 'node or service principals cannot write policy');
+      }
+      if (!auth.userId) {
+        return denyPolicyWrite(pool, reply, audit, 401, 'HUMAN_IDENTITY_REQUIRED', 'policy write requires an authenticated user');
+      }
+      const callerRoles: string[] = Array.isArray(auth.roles) ? auth.roles : [];
+      if (!callerRoles.some((r) => PLATFORM_ADMIN_ROLES.includes(String(r).trim().toLowerCase()))) {
+        return denyPolicyWrite(pool, reply, audit, 403, 'AUTHZ_DENIED', 'sec.policy.write requires a platform admin (phase 1)');
+      }
+    }
+    const subject = typeof b?.subject === 'string' ? b.subject.trim() : '';
+    const resource = typeof b?.resource === 'string' ? b.resource.trim() : '';
+    const action = typeof b?.action === 'string' ? b.action.trim() : '';
+    if (!subject || !resource || !action) {
+      return denyPolicyWrite(pool, reply, audit, 400, 'POLICY_WRITE_INVALID', 'subject, resource and action are required');
+    }
+    let client: any;
+    try {
+      client = await pool.connect();
+    } catch {
+      throw new Error('policy write database client unavailable');
+    }
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO policy (subject, resource, action, data_scope, effect)
+         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [subject, resource, action, b.dataScope ?? null, effect],
+      );
+      try {
+        await client.query(AUTHZ_LOG_INSERT, policyWriteAuditRow(audit, 'PLATFORM_ADMIN', true, { policyId: rows[0]?.id }));
+      } catch {
+        await client.query('ROLLBACK').catch(() => {});
+        return reply.code(503).send({ error: { code: 'AUTHZ_AUDIT_UNAVAILABLE', message: 'audit persistence failed; policy write rolled back', requestId: audit.requestId } });
+      }
+      await client.query('COMMIT');
+      return rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   });
 
   // 用户 → 角色 分配

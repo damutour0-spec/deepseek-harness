@@ -428,3 +428,21 @@ GW 在 17:24（UTC+8）修改了 `governance/src/gateway.ts`（SHA256 前缀 `69
 - 调用者身份检查在 `AUTH_DISABLED` 下跳过、以及禁止自授（含 `dev`）、目标用户有效性、审计与事务、单租户、成员侧拦截：由本卡新测试 `governance/test/sec-role-grant-caller.test.mjs` 各设一条 `AUTH_DISABLED=true` 用例覆盖。
 - 单租户在 `AUTH_DISABLED` 下仍然生效的已提交独立测试 `governance/test/sec-role-grant-single-tenant-auth-disabled.test.mjs`（`08EFC53E…`）本卡未改。
 - 14.1–14.2 的口径正文未改。
+
+## 15. TC-SEC-07 落地（P0，SEC，2026-11-13；Manager 19:18 裁定，写入时口径已定）
+
+> 只追加，不改上文（第 1–430 行，含 §14 全部已提交正文）。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。写入基准：本地 HEAD `9122ed6`（父提交 `dd1cbb4`，TC-SEC-06 已入库；本卡不包含 9122ed6 的决策日志补记）。本段不改决策日志和独立说明。本轮未改 `action-registry.json`。
+
+### 15.1 已落地的 `POST /policy` 调用者校验
+
+1. **一期只允许平台管理员（角色 `admin`）写入策略。** 非平台 admin 返回 403 `AUTHZ_DENIED`；未认证返回 401 `HUMAN_IDENTITY_REQUIRED`（与授予路径惯例一致）；节点 / 服务身份返回 403 `POLICY_WRITE_HUMAN_ONLY`。
+2. **允许和拒绝都写 `authz_log`。** 审计 action 使用已有登记项 `sec.policy.write`（`action-registry.json:94`，R2，alias `policy.write`，resource 字段为 `PolicyVersion`）。本卡不新增独立权限点，不改登记表（Manager 已裁定）。
+3. **允许审计与 `INSERT INTO policy` 写在同一事务里**；审计写失败整体回滚，返回 503 `AUTHZ_AUDIT_UNAVAILABLE`，策略表无残留。拒绝审计在事务外写，写失败不吞掉拒绝。不加授予路径的 `pg_advisory_xact_lock`（策略行不以某个 `userId` 为对象，表上也没有按 (subject, resource, action) 的唯一约束）。
+4. **缺 `subject` / `resource` / `action`**：在通过调用者校验之后返回 400 `POLICY_WRITE_INVALID` 并写拒绝审计（`policy` 表这三列是 NOT NULL，见 `db/schema.sql:55-61`）。判定顺序与 TC-SEC-06 相同：先身份，后参数。
+5. **本卡登记的新错误码（将并入 §7 错误码统一提案）：** `POLICY_WRITE_HUMAN_ONLY`（403）、`POLICY_WRITE_INVALID`（400）。沿用已有码：`AUTHZ_DENIED`（403）、`HUMAN_IDENTITY_REQUIRED`（401）、`AUTHZ_AUDIT_UNAVAILABLE`（503）。
+
+### 15.2 AUTH_DISABLED 口径（与 TC-SEC-06 / `requireTenantAdmin` / 19:26 裁定对齐）
+
+1. **调用者身份检查在 `AUTH_DISABLED=true` 下跳过**（跟随 `auth.ts` 的 `requireTenantAdmin`）。该模式会注入 `dev`/`admin`（`index.ts:72`），且生产环境禁止启用（N3）。
+2. **允许 / 拒绝审计和 fail-closed 在 `AUTH_DISABLED` 下仍然生效**：审计失败仍返回 503 并回滚策略写入。
+3. 上述两条由新测试 `governance/test/sec-policy-write-caller.test.mjs` 各设一条 `AUTH_DISABLED=true` 用例覆盖。
