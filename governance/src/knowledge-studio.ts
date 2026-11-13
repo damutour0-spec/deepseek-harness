@@ -625,6 +625,23 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
     return rows[0];
   }));
 
+  // ==================== Document List ====================
+
+  app.get('/api/v1/knowledge-studio/drafts/:draftId/documents', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId);
+    requireKind(draft, 'knowledge');
+    const { rows } = await pool.query(
+      `SELECT d.id, d.draft_id, d.title, d.source_uri, d.source_generation, d.content_digest,
+              d.metadata, d.acl, d.created_by, d.created_at,
+              (SELECT count(*)::int FROM knowledge_document_chunks c WHERE c.document_id = d.id) AS chunk_count
+       FROM knowledge_documents d
+       WHERE d.draft_id = $1
+       ORDER BY d.created_at, d.id`,
+      [req.params.draftId],
+    );
+    return { items: rows, total: rows.length };
+  }));
+
   // ==================== Document Delete ====================
 
   app.delete('/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId', wrap(async (req) => {

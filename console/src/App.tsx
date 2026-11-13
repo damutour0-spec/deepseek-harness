@@ -13,7 +13,7 @@ type NavGroup = { id: string; label: string; english: string; icon: typeof Boxes
 const navGroups: NavGroup[] = [
   { id: 'overview', label: '总览', english: 'OVERVIEW', icon: LayoutDashboard, defaultView: 'overview', items: [{ id: 'overview', label: '平台运行总览', icon: LayoutDashboard }] },
   { id: 'assets', label: '资产中心', english: 'ASSET CENTER', icon: Boxes, defaultView: 'connectors', items: [
-    { id: 'connectors', label: '资产目录与版本', icon: Boxes }, { id: 'tool-studio', label: 'Tool Studio', icon: Wrench },
+    { id: 'connectors', label: '资产目录与版本', icon: Boxes }, { id: 'connector-studio', label: 'Connector Studio', icon: Database }, { id: 'schema-studio', label: 'Schema Studio', icon: Layers3 }, { id: 'tool-studio', label: 'Tool Studio', icon: Wrench },
     { id: 'skill-studio', label: 'Skill Studio', icon: FileCheck2 }, { id: 'ontology-studio', label: 'Ontology Studio', icon: Network },
     { id: 'modeling-studio', label: 'AI Modeling Studio', icon: Braces },
   ] },
