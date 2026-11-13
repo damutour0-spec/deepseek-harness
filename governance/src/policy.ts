@@ -16,11 +16,11 @@ import type { Pool } from 'pg';
  *   - 拒绝写 authz_log（action 为注册表 canonical sec.role.grant，data_scope 为 {requestId, reason, dataScope} JSON，
  *     写法同 gateway.ts auditDecision）；审计写失败不吞掉原始拒绝。
  * 权限点 gateway.rules.write（canonical sec.gatewayrules.manage）目前没有授予入口：认证钩子不填 auth.permissions，
- * role_assignment 只产生 auth.roles，所以本处只校验角色授予。成员资格在授予后变化由 gateway.ts 使用侧兜底。
+ * role_assignment 只产生 auth.roles，所以本处只校验角色授予。成员资格在授予后变化：auth.ts PUT 成员加入侧拦截（TC-SEC-06），gateway.ts 使用侧兜底。
  * AUTH_DISABLED 口径（Manager 2026-11-13 19:26；SEC-05 §14）：
  *   - 本段单租户校验不读取 AUTH_DISABLED，授予路径没有按该开关绕过检查的分支，因此 AUTH_DISABLED=true 时同样生效（本文件已实现）。
  *   - 调用者身份检查跟随 auth.ts:102 requireTenantAdmin：AUTH_DISABLED 下跳过。该模式没有真实身份，生产环境禁止启用。
- *   - 禁止自授（包括 AUTH_DISABLED 注入的 dev 身份，见 index.ts:72）、目标用户有效性、审计与事务在 AUTH_DISABLED 下仍然生效。这三项的代码实现属 TC-SEC-06，不在本文件本期改动范围内。
+ *   - 禁止自授（包括 AUTH_DISABLED 注入的 dev 身份，见 index.ts:72）、目标用户有效性、审计与事务在 AUTH_DISABLED 下仍然生效。这三项已由 TC-SEC-06 落地（见下方注释与 POST /roles/assign）。
  */
 export const SINGLE_TENANT_GRANT_ROLES = ['tenant-gateway-admin', 'tenant-admin'];
 export const SINGLE_TENANT_GRANT_CODE = 'TENANT_ADMIN_SINGLE_TENANT_REQUIRED';
@@ -29,36 +29,58 @@ const ROLE_GRANT_AUDIT_ACTION = 'sec.role.grant';
 export const isSingleTenantGrantRole = (role: unknown): boolean =>
   typeof role === 'string' && SINGLE_TENANT_GRANT_ROLES.includes(role.trim().toLowerCase());
 
-async function singleTenantGrantDenial(pool: Pool, req: any, userId: unknown, role: string) {
-  const requestId = String(req?.id ?? 'policy');
-  let memberTenantCount: number | null = null;
-  let message: string;
-  if (typeof userId !== 'string' || !userId.trim()) {
-    message = 'target userId is required; tenant membership cannot be determined (fail-closed)';
-  } else {
-    try {
-      const { rows } = await pool.query(`SELECT ut.tenant_id FROM user_tenants ut
-        JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'`, [userId]);
-      memberTenantCount = new Set(rows.map((row: any) => row?.tenant_id).filter((id: unknown) => typeof id === 'string' && id)).size;
-      if (memberTenantCount === 1) return null;
-      message = `role ${role} requires the target user to belong to exactly one tenant (found ${memberTenantCount}); phase-1 rule (SEC-05 option C)`;
-    } catch {
-      message = 'tenant membership lookup failed; grant denied (fail-closed)';
-    }
-  }
-  const auth = req?.auth ?? {};
-  await pool.query(
-    'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
-    [
-      String(auth.userId ?? auth.serviceId ?? auth.nodeId ?? 'anonymous'),
-      `role_assignment:${typeof userId === 'string' && userId ? userId : 'unknown'}`,
-      ROLE_GRANT_AUDIT_ACTION,
-      JSON.stringify({ requestId, reason: SINGLE_TENANT_GRANT_CODE, dataScope: { targetUserId: typeof userId === 'string' ? userId : null, role, memberTenantCount } }),
-      false,
-    ],
-  ).catch(() => {});
-  return { error: { code: SINGLE_TENANT_GRANT_CODE, message, requestId } };
+/**
+ * TC-SEC-06（P0，Manager 2026-11-13 19:18 / 19:23 / 19:26）：POST /roles/assign 校验调用者。
+ *   - 一期只允许平台管理员授予角色（角色 admin）。tenant-admin 是 tenant-gateway-admin 的旧名，不具备授予权；
+ *     租户级授予人与可授予角色白名单（operator / sec-responder / automation-operator）是二期草案。
+ *   - 任何角色都不能自授（平台管理员与 AUTH_DISABLED 下的 dev 也不例外）：403 ROLE_SELF_GRANT_FORBIDDEN；
+ *     主体比较只对 userId 去空白、转小写（同一自然人多账号无法识别，已知限制，二期与身份源打通）。
+ *   - 判定顺序：调用者身份（AUTH_DISABLED 下跳过，跟随 auth.ts:102 requireTenantAdmin）→ 参数（缺 userId / role
+ *     一律 400 ROLE_GRANT_INVALID，方案 C 角色也一样；返回码变更，原缺 userId 为 403 TENANT_ADMIN_SINGLE_TENANT_REQUIRED）
+ *     → 自授 → 锁内目标用户（不存在或非 active 也是 400 ROLE_GRANT_INVALID）。
+ *   - 读取目标用户 / 成员资格失败：fail-closed 403 AUTHZ_DENIED，服务端 error 日志写明原因并带 requestId，
+ *     审计可写时同样写拒绝审计。停用用户等收缩路径一期不加 advisory lock（已知项）。
+ *   - 拒绝：401/403/400 均写 authz_log（action sec.role.grant，allowed=false；写失败不吞掉拒绝）。
+ *   - 允许：授予与 allow 审计在同一事务内（R3）；审计写失败整体回滚，503 AUTHZ_AUDIT_UNAVAILABLE（fail-closed）。
+ *     INSERT 使用去掉首尾空白后的角色名，不转小写（下游角色匹配区分大小写）。
+ *   - 授予与成员加入（auth.ts PUT /auth/users/:userId/tenants/:tenantId）对同一 userId 取 pg_advisory_xact_lock。
+ *   - AUTH_DISABLED 口径见上方第 20–23 行（19:26）：身份检查跳过；单租户、禁止自授、目标有效性、审计与事务仍生效。
+ */
+export const PLATFORM_ADMIN_ROLES = ['admin'];
+/** advisory lock 命名空间（两参数形式第一键），与 auth.ts 成员加入共用。 */
+export const ROLE_TENANT_LOCK_NAMESPACE = 61306;
+
+const normalizeId = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+
+export async function lockRoleTenantSubject(db: { query: Pool['query'] }, userId: string): Promise<void> {
+  await db.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [ROLE_TENANT_LOCK_NAMESPACE, userId]);
 }
+
+export async function activeTenantsOf(db: { query: Pool['query'] }, userId: string): Promise<string[]> {
+  const { rows } = await db.query(`SELECT ut.tenant_id FROM user_tenants ut
+    JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'`, [userId]);
+  return [...new Set(rows.map((row: any) => row?.tenant_id).filter((id: unknown): id is string => typeof id === 'string' && Boolean(id)))];
+}
+
+type GrantAudit = { actor: string; userId: unknown; role: string; requestId: string };
+
+const AUTHZ_LOG_INSERT = 'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)';
+
+function grantAuditRow(audit: GrantAudit, reason: string, allowed: boolean, extra: Record<string, unknown>) {
+  return [
+    audit.actor,
+    `role_assignment:${typeof audit.userId === 'string' && audit.userId ? audit.userId : 'unknown'}`,
+    ROLE_GRANT_AUDIT_ACTION,
+    JSON.stringify({ requestId: audit.requestId, reason, dataScope: { targetUserId: typeof audit.userId === 'string' ? audit.userId : null, role: audit.role, ...extra } }),
+    allowed,
+  ];
+}
+
+async function denyGrant(pool: Pool, reply: any, audit: GrantAudit, status: number, code: string, message: string, extra: Record<string, unknown> = {}) {
+  await pool.query(AUTHZ_LOG_INSERT, grantAuditRow(audit, code, false, extra)).catch(() => {});
+  return reply.code(status).send({ error: { code, message, requestId: audit.requestId } });
+}
+
 
 export function registerPolicy(app: FastifyInstance, pool: Pool) {
   // 添加权限策略（subject=角色）
@@ -75,16 +97,83 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
   // 用户 → 角色 分配
   app.post('/roles/assign', async (req, reply) => {
     const b = req.body as any;
-    // TC-D3-SEC-05 方案 C 授予侧：租户级网关管理角色只能授予恰好属于一个租户的用户（fail-closed）。
-    if (isSingleTenantGrantRole(b?.role)) {
-      const denial = await singleTenantGrantDenial(pool, req, b?.userId, String(b.role).trim());
-      if (denial) return reply.code(403).send(denial);
+    const auth = (req as any).auth ?? {};
+    const role = typeof b?.role === 'string' ? b.role.trim() : '';
+    const targetUserId: unknown = b?.userId;
+    const audit: GrantAudit = {
+      actor: String(auth.userId ?? auth.serviceId ?? auth.nodeId ?? 'anonymous'),
+      userId: targetUserId, role, requestId: String((req as any).id ?? 'policy'),
+    };
+    // TC-SEC-06 调用者校验：人员身份 → 平台管理员。AUTH_DISABLED 下跳过（跟随 auth.ts:102 requireTenantAdmin）。
+    const authDisabled = process.env.AUTH_DISABLED === 'true';
+    if (!authDisabled) {
+      if (auth.nodeId || auth.serviceId || auth.nodeEnrollment) {
+        return denyGrant(pool, reply, audit, 403, 'ROLE_GRANT_HUMAN_ONLY', 'node or service principals cannot grant roles');
+      }
+      if (!auth.userId) {
+        return denyGrant(pool, reply, audit, 401, 'HUMAN_IDENTITY_REQUIRED', 'role grant requires an authenticated user');
+      }
+      const callerRoles: string[] = Array.isArray(auth.roles) ? auth.roles : [];
+      if (!callerRoles.some((r) => PLATFORM_ADMIN_ROLES.includes(String(r).trim().toLowerCase()))) {
+        return denyGrant(pool, reply, audit, 403, 'AUTHZ_DENIED', 'sec.role.grant requires a platform admin (phase 1)');
+      }
     }
-    const { rows } = await pool.query(
-      'INSERT INTO role_assignment (user_id, role) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING *',
-      [b.userId, b.role],
-    );
-    return rows[0] ?? { note: 'already-assigned' };
+    // 参数校验在调用者校验之后（Manager 19:23）：缺 userId / role 一律 400，方案 C 角色也一样。
+    if (typeof targetUserId !== 'string' || !targetUserId.trim() || !role) {
+      return denyGrant(pool, reply, audit, 400, 'ROLE_GRANT_INVALID', 'userId and role are required');
+    }
+    if (normalizeId(targetUserId) === normalizeId(auth.userId)) {
+      return denyGrant(pool, reply, audit, 403, 'ROLE_SELF_GRANT_FORBIDDEN', 'principals cannot grant roles to themselves');
+    }
+    const lookupFailure = (stage: string, error: unknown) => {
+      req.log.error({ requestId: audit.requestId, reason: 'ROLE_GRANT_LOOKUP_FAILED', stage, targetUserId, role, err: error instanceof Error ? error.message : String(error) },
+        'sec.role.grant denied (fail-closed): target user / tenant membership lookup failed');
+      return denyGrant(pool, reply, audit, 403, 'AUTHZ_DENIED', 'target user / tenant membership lookup failed; grant denied (fail-closed)', { lookupFailed: stage, memberTenantCount: null });
+    };
+    let client: any;
+    try {
+      client = await pool.connect();
+    } catch (error) {
+      return lookupFailure('connect', error);
+    }
+    try {
+      await client.query('BEGIN');
+      let userStatus: unknown;
+      let memberTenants: string[];
+      try {
+        await lockRoleTenantSubject(client, targetUserId);
+        userStatus = (await client.query('SELECT status FROM users WHERE id=$1', [targetUserId])).rows[0]?.status;
+        memberTenants = await activeTenantsOf(client, targetUserId);
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        return lookupFailure('lookup', error);
+      }
+      if (userStatus !== 'active') {
+        await client.query('ROLLBACK').catch(() => {});
+        return denyGrant(pool, reply, audit, 400, 'ROLE_GRANT_INVALID', userStatus === undefined ? 'target user does not exist' : 'target user is not active', { userStatus: userStatus ?? null });
+      }
+      if (isSingleTenantGrantRole(role) && memberTenants.length !== 1) {
+        await client.query('ROLLBACK').catch(() => {});
+        return denyGrant(pool, reply, audit, 403, SINGLE_TENANT_GRANT_CODE, `role ${role} requires the target user to belong to exactly one tenant (found ${memberTenants.length}); phase-1 rule (SEC-05 option C)`, { memberTenantCount: memberTenants.length });
+      }
+      const { rows } = await client.query(
+        'INSERT INTO role_assignment (user_id, role) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING *',
+        [targetUserId, role],
+      );
+      try {
+        await client.query(AUTHZ_LOG_INSERT, grantAuditRow(audit, 'PLATFORM_ADMIN', true, { memberTenantCount: memberTenants.length, alreadyAssigned: !rows[0] }));
+      } catch {
+        await client.query('ROLLBACK').catch(() => {});
+        return reply.code(503).send({ error: { code: 'AUTHZ_AUDIT_UNAVAILABLE', message: 'audit persistence failed; grant rolled back', requestId: audit.requestId } });
+      }
+      await client.query('COMMIT');
+      return rows[0] ?? { note: 'already-assigned' };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   });
 
   // 查询用户角色

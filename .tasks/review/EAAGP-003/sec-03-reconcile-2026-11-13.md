@@ -386,3 +386,45 @@ GW 在 17:24（UTC+8）修改了 `governance/src/gateway.ts`（SHA256 前缀 `69
 2. **以下检查在 `AUTH_DISABLED` 下仍然生效**：单租户校验（沿 19:07 口径，见 14.1，当前 policy.ts 已实现）、禁止自授（包括 `index.ts:72` 注入的 `dev` 身份）、目标用户有效性、审计与事务。
 
 第 1 条，以及第 2 条中除单租户校验以外的三项，其代码实现和对应的 `AUTH_DISABLED=true` 测试属 TC-SEC-06，等本批（授予侧注释与本节）经 QA 核对、随授予侧提交之后再写入仓库。本段只登记口径，不提前落地该卡。
+
+### 14.3 TC-SEC-06 落地（P0，SEC，2026-11-13；按 19:18 / 19:23 / 19:26 裁定写入仓库）
+
+> 只追加，不改上文（第 1–388 行，含 §14.1–14.2）。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。写入基准：本地 HEAD `2689d49`（授予侧 AUTH_DISABLED 注释与 §14.1–14.2 已入库；push 当时尚未成功，以本地 HEAD 为准）。本段登记本卡已落地的实现与返回码变更；不改独立说明 `sec-05-auth-disabled-note-2026-11-13.md`。TC-SEC-07（`POST /policy` 调用者校验）本轮不做。
+
+#### 14.3.1 已落地的授予与成员路径
+
+1. **一期只允许平台管理员（角色 `admin`）授予角色。** `tenant-admin` 是 `tenant-gateway-admin` 的旧名，不具备授予权；以二者之一作为调用者访问 `POST /roles/assign`，返回 403 `AUTHZ_DENIED`。
+2. **白名单** `operator` / `sec-responder` / `automation-operator` 本期不实现，只在 14.3.4 登记为二期草案。
+3. **所有角色都不能自授**，平台管理员和 `AUTH_DISABLED` 下的 `dev` 身份也不例外，返回 403 `ROLE_SELF_GRANT_FORBIDDEN`。breakglass 不在本卡范围。
+4. **允许审计与授予写在同一事务里**；审计写失败整体回滚，返回 503 `AUTHZ_AUDIT_UNAVAILABLE`。测试核实回滚后 `role_assignment` 无残留。
+5. **加入成员被拒**时，审计 action 用 `sec.membership.manage`（不是 `sec.role.grant`）。
+6. **目标用户不存在或不是 active**：400 `ROLE_GRANT_INVALID`，并写拒绝审计。
+7. **授予与加入**都放进事务，并对该 `userId` 取 `pg_advisory_xact_lock`（命名空间常量 `ROLE_TENANT_LOCK_NAMESPACE=61306`）。
+8. **成功授予也写审计**（`sec.role.grant`，`allowed=true`，reason `PLATFORM_ADMIN`）。
+9. **四个新错误码**保留：`ROLE_SELF_GRANT_FORBIDDEN`（403）、`ROLE_GRANT_HUMAN_ONLY`（403）、`ROLE_GRANT_INVALID`（400）、`AUTHZ_AUDIT_UNAVAILABLE`（503），纳入 §7 错误码统一提案。
+10. **角色名归一化**：`INSERT` 使用去掉首尾空白后的值，不转小写（现有角色匹配区分大小写，转小写等于扩权）。
+
+#### 14.3.2 返回码变更（Manager 19:23）
+
+- **缺 `userId` 或 `role`**：一律 400 `ROLE_GRANT_INVALID` 并写拒绝审计，方案 C 角色也一样。这是相对授予侧待提交/已入库版（缺 userId 且为方案 C 角色时返回 403 `TENANT_ADMIN_SINGLE_TENANT_REQUIRED`）的返回码变更。`sec-role-grant-single-tenant.test.mjs` 第 7 例已同步修改。
+- **判定顺序**：先查调用者身份，不是平台 admin 先返回 403（或未认证 401、节点/服务身份 403 `ROLE_GRANT_HUMAN_ONLY`）；再校验参数，参数不对返回 400。`AUTH_DISABLED=true` 时跳过调用者身份检查（见 14.2），参数与后续检查照常。
+- **读取成员资格 / 目标用户查询失败**：fail-closed，403 `AUTHZ_DENIED`（同样是返回码变更：授予侧旧实现对此返回 `TENANT_ADMIN_SINGLE_TENANT_REQUIRED`）。服务端打 error 日志，写明原因并带 `requestId`；审计还能写时也写拒绝审计。
+
+#### 14.3.3 已知项与已知限制
+
+- **停用用户等收缩路径一期不加 advisory lock**（DELETE 成员、`/auth/revoke` 等只收缩权限）。记为已知项。
+- **自授判断只比较 userId**（去空白、转小写）。同一自然人使用多个账号时识别不出来，记为已知限制；识别同一自然人的多个账号放到二期，和身份源打通一起做。
+- **权限点映射接入时须同步扩充拦截列表**（沿 19:07 第 6 条）。授予侧（`SINGLE_TENANT_GRANT_ROLES`）与成员侧（auth.ts PUT）除角色名外，还要覆盖 `gateway.rules.write`、`sec.gatewayrules.manage` 等权限点，以及能推导出这些权限点的角色。当前权限点没有授予入口，一期只拦角色。
+
+#### 14.3.4 二期草案（本期不实现）
+
+- 租户级授予人：二期再定专门的授予人角色（不复用 `tenant-admin` / `tenant-gateway-admin`），只能给恰好只属于本租户的用户授权。
+- 租户级可授予角色白名单草案：`operator`、`sec-responder`、`automation-operator`（fail-closed 白名单，不用黑名单）。
+- 前置：二期方案 A（`role_assignment` 加 `tenant_id`，§11 第 2 条）落地后再评估。
+- 同一自然人多账号识别：与身份源打通一起做（见 14.3.3）。
+
+#### 14.3.5 AUTH_DISABLED 测试（19:26；补充 14.2）
+
+- 调用者身份检查在 `AUTH_DISABLED` 下跳过、以及禁止自授（含 `dev`）、目标用户有效性、审计与事务、单租户、成员侧拦截：由本卡新测试 `governance/test/sec-role-grant-caller.test.mjs` 各设一条 `AUTH_DISABLED=true` 用例覆盖。
+- 单租户在 `AUTH_DISABLED` 下仍然生效的已提交独立测试 `governance/test/sec-role-grant-single-tenant-auth-disabled.test.mjs`（`08EFC53E…`）本卡未改。
+- 14.1–14.2 的口径正文未改。

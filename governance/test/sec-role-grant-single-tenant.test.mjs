@@ -64,11 +64,17 @@ before(async () => {
       ('u-single','t1',true), ('u-multi','t1',true), ('u-multi','t2',false),
       ('u-inactive-extra','t1',true), ('u-inactive-extra','t9',false), ('u-alias-single','t2',true)`);
     // 包装 pool：按开关注入成员资格查询失败、审计写入失败。
+    const faulty = (target) => async (sql, args) => {
+      if (faults.membership && /FROM user_tenants/.test(sql)) throw new Error('membership lookup down');
+      if (faults.audit && /^INSERT INTO authz_log/.test(sql)) throw new Error('audit down');
+      return target.query(sql, args);
+    };
+    // TC-SEC-06：授予路径改为事务内执行（pool.connect），客户端查询同样注入故障。
     const pool = {
-      query: async (sql, args) => {
-        if (faults.membership && /FROM user_tenants/.test(sql)) throw new Error('membership lookup down');
-        if (faults.audit && /^INSERT INTO authz_log/.test(sql)) throw new Error('audit down');
-        return rawPool.query(sql, args);
+      query: faulty(rawPool),
+      connect: async () => {
+        const client = await rawPool.connect();
+        return { query: faulty(client), release: () => client.release() };
       },
     };
     app = Fastify({ logger: false });
@@ -171,6 +177,7 @@ test('别名 tenant-admin（含大小写、空白变体）同样被拦', async (
 
 test('其他角色不受影响：多租户 / 无租户用户仍可授予 operator 等角色', async () => {
   const before = await rawPool.query('SELECT count(*)::int AS n FROM authz_log');
+  const beforeDeny = await rawPool.query('SELECT count(*)::int AS n FROM authz_log WHERE allowed=false');
   for (const [userId, role] of [['u-multi', 'operator'], ['u-none', 'security-approver'], ['u-multi', 'admin']]) {
     const res = await assign({ userId, role });
     assert.equal(res.status, 200, JSON.stringify(res.body));
@@ -178,7 +185,10 @@ test('其他角色不受影响：多租户 / 无租户用户仍可授予 operato
   assert.deepEqual(await rolesOf('u-multi'), ['admin', 'operator']);
   assert.deepEqual(await rolesOf('u-none'), ['security-approver']);
   const afterCount = await rawPool.query('SELECT count(*)::int AS n FROM authz_log');
-  assert.equal(afterCount.rows[0].n, before.rows[0].n, '其他角色的授予路径不新增审计');
+  // TC-SEC-06 第 4 条：允许授予也写审计（sec.role.grant，allowed=true），3 次授予各 1 条，无拒绝审计。
+  assert.equal(afterCount.rows[0].n, before.rows[0].n + 3);
+  const afterDeny = await rawPool.query('SELECT count(*)::int AS n FROM authz_log WHERE allowed=false');
+  assert.equal(afterDeny.rows[0].n, beforeDeny.rows[0].n);
 });
 
 test('非 active 租户不计入：1 个 active + 1 个 suspended 视为单租户，授予成功', async () => {
@@ -188,14 +198,18 @@ test('非 active 租户不计入：1 个 active + 1 个 suspended 视为单租�
 });
 
 test('无法判定：userId 缺失、成员资格查询失败，一律 fail-closed', async () => {
+  // TC-SEC-06（Manager 19:23）：缺 userId 改为 400 ROLE_GRANT_INVALID（返回码变更，原为 403 TENANT_ADMIN_SINGLE_TENANT_REQUIRED）。
   const missing = await assign({ role: 'tenant-gateway-admin' });
-  assertDenied(missing);
+  assert.equal(missing.status, 400, JSON.stringify(missing.body));
+  assert.equal(missing.body.error.code, 'ROLE_GRANT_INVALID');
   assert.equal((await denyLogsFor('unknown')).length, 1);
 
+  // TC-SEC-06（Manager 19:23）：成员资格查询失败改为 403 AUTHZ_DENIED（原为 TENANT_ADMIN_SINGLE_TENANT_REQUIRED）。
   faults.membership = true;
   try {
     const res = await assign({ userId: 'u-single', role: 'tenant-admin' });
-    assertDenied(res);
+    assert.equal(res.status, 403, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'AUTHZ_DENIED');
     assert.match(res.body.error.message, /lookup failed/);
   } finally { faults.membership = false; }
   assert.deepEqual(await rolesOf('u-single'), ['tenant-gateway-admin']);

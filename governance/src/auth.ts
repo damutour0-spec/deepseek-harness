@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { issueToken } from './auth-tokens.js';
+import { SINGLE_TENANT_GRANT_ROLES, SINGLE_TENANT_GRANT_CODE, lockRoleTenantSubject, activeTenantsOf } from './policy.js';
 
 export { verifyToken } from './auth-tokens.js';
 
@@ -117,6 +118,24 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // TC-SEC-06 / SEC-05 方案 C 成员侧：持租户级管理角色的用户加入后若有 2 个及以上 active 租户，fail-closed 拒绝。
+      // 与 policy.ts POST /roles/assign 对同一 userId 取 pg_advisory_xact_lock，锁内读取角色和成员资格。
+      await lockRoleTenantSubject(client, userId);
+      const held = await client.query('SELECT role FROM role_assignment WHERE user_id=$1 AND lower(btrim(role)) = ANY($2)', [userId, SINGLE_TENANT_GRANT_ROLES]);
+      if (held.rows.length) {
+        const after = new Set([...(await activeTenantsOf(client, userId)), tenantId]);
+        if (after.size >= 2) {
+          await client.query('ROLLBACK').catch(() => {});
+          const auth = (req as any).auth ?? {};
+          const requestId = String((req as any).id ?? 'auth');
+          await pool.query('INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)', [
+            String(auth.userId ?? 'anonymous'), `user_tenants:${userId}:${tenantId}`, 'sec.membership.manage',
+            JSON.stringify({ requestId, reason: SINGLE_TENANT_GRANT_CODE, dataScope: { targetUserId: userId, tenantId, heldRoles: held.rows.map((r: any) => r.role), activeTenantCountAfter: after.size } }),
+            false,
+          ]).catch(() => {});
+          return reply.code(403).send({ error: { code: SINGLE_TENANT_GRANT_CODE, message: `user holds a tenant-level admin role and would belong to ${after.size} active tenants; phase-1 rule (SEC-05 option C)`, requestId } });
+        }
+      }
       if (isDefault) await client.query('UPDATE user_tenants SET is_default=false WHERE user_id=$1', [userId]);
       const { rows } = await client.query(`INSERT INTO user_tenants (user_id,tenant_id,is_default) VALUES ($1,$2,$3)
         ON CONFLICT (user_id,tenant_id) DO UPDATE SET is_default=EXCLUDED.is_default RETURNING *`, [userId, tenantId, isDefault]);
