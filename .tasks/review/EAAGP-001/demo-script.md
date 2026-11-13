@@ -17,6 +17,8 @@
 # 推荐用仓库 deploy/docker-compose.yml 启动治理面 + Postgres + NATS（治理面默认 http://localhost:3000）。
 cd deploy
 docker compose up -d --build
+# 请使用 --build，以便新镜像带上 db/，并在治理容器启动时对现有 pgdata 补齐待执行迁移（只追加表和列，不删除数据卷）。
+# 不要使用 docker compose down -v，那会清空演示数据。
 
 # 该 Compose 不含前端。前端开发服务器默认 http://localhost:5173：
 cd console && npm run dev

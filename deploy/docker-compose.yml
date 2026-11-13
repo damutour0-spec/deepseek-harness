@@ -1,5 +1,8 @@
 # 本地开发环境（治理面 + Postgres + NATS）
 # 用法：docker compose up -d --build
+# 治理容器镜像含 db/，启动时按 governance/db/migrations.mjs 对现有 pgdata 补齐待执行迁移（只追加，不重建卷），账本表为 schema_migrations。
+# 演示与升级不要使用 docker compose down -v 或 docker volume rm，否则会清空 pgdata。
+# ../governance/db/schema.sql 挂到 initdb 只在空数据目录首次初始化时生效；已有卷靠治理容器启动迁移补齐。
 services:
   postgres:
     image: postgres:16

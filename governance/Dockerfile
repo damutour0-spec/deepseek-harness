@@ -14,4 +14,6 @@ RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/config ./config
 COPY public ./public
-CMD ["node", "dist/index.js"]
+COPY db ./db
+COPY scripts/migrate-up.mjs scripts/migrate-and-start.mjs ./scripts/
+CMD ["node", "scripts/migrate-and-start.mjs"]

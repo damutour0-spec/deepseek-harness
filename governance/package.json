@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "prestart": "node scripts/assert-node-runtime.mjs",
     "start": "node dist/index.js",
-    "migrate": "psql \"$DATABASE_URL\" -f db/schema.sql",
+    "migrate": "node scripts/migrate-up.mjs",
     "pretest": "node scripts/assert-node-runtime.mjs",
     "test": "node --import tsx --test test/*.test.mjs",
     "test:dsh-version": "node --import tsx scripts/assert-dsh-version.mjs",

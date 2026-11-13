@@ -48,7 +48,7 @@ governance/
 
 ```bash
 npm install
-npm run migrate      # 初始化表
+npm run migrate      # 按 db/migrations.mjs 为当前库补齐待执行迁移（需 DATABASE_URL；只追加，不删库）
 npm run dev          # 开发热加载
 ```
 
