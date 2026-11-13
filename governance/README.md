@@ -39,6 +39,10 @@ governance/
   - 唯一键改为 `(tenant_id, dispatch_key)`，不同租户同 key 可共存，原跨租户撞键 409 取消；迁移 `db/migration-v31-automation-dispatch-tenant-key.sql`。
   - 人工端点拒绝节点证书与服务身份（403 `AUTOMATION_HUMAN_ONLY`）；`/replay`、`/tool-state` 必填 `reason`（400 `REASON_REQUIRED`），写审计。
   - `tool_state` 单调 `NOT_INVOKED → INVOKED_RESULT_UNKNOWN → INVOKED`（可跳级、不可回退；新 attempt 重新从 `NOT_INVOKED` 起算）：HTTP 回退 409 `TOOL_STATE_REGRESSION`；FLT 进程内 `syncToolStateForTaskRun` 返回 `{applied,from,to}` / `NO_CHANGE` / `TOOL_STATE_REGRESSION`，并写审计 `automation.dispatch.tool_state_synced` / `tool_state_sync_failed`。对接说明：`.tasks/review/EAAGP-004-v2/decisions/auto-d14-sec-flt-handoff-2026-11-13.md`。
+- **错误码登记（TC-AUTO-02b，2026-11-13 AUTO）**：
+  - `TOOL_STATE_AUDIT_FAILED`：HTTP `POST /api/v1/automation/dispatches/:key/tool-state` 回退被拒（含条件 UPDATE 命中 0 行、重读后判定为回退的并发路径）时，`REJECTED_REGRESSION` 审计（`automation.dispatch.tool_state_synced`）写入失败。状态码 **500**；**fail-closed**：整个事务回滚，派发记录不变、不返回 409。错误体与 GW 拒绝路径同结构：`{"error":{"code":"TOOL_STATE_AUDIT_FAILED","message":"...","requestId":"<Fastify req.id>"}}`。
+  - `TOOL_STATE_CONFLICT`：同一路径条件 UPDATE 命中 0 行、重读后当前值仍落后于尝试值，按当前值重试一次仍未生效。状态码 **409**，事务回滚，错误体沿用 AUTO 既有扁平结构 `{"error":"TOOL_STATE_CONFLICT","message":"..."}`。
+  - 并发路径其余判定同进程内 sync：记录已不存在 → 404 `DISPATCH_NOT_FOUND`；当前已等于尝试值 → 200 `NO_CHANGE`（不写回退审计）；当前已更远 → 409 `TOOL_STATE_REGRESSION` 并写 `REJECTED_REGRESSION` 审计。既有 409 `TOOL_STATE_REGRESSION` 等错误体不变。
 
 ## 启动
 
@@ -67,3 +71,30 @@ npm run dev          # 开发热加载
 - [x] M2-5 团队空间（`src/spaces.ts`）
 - [x] M3-3 权限下发 PEP（`bundles/permission-pep/`）
 - [x] M2-4 任务生命周期（`src/tasks.ts`）
+
+## 测试
+
+- 单文件 / 网关相关（可并发）：
+
+```powershell
+& 'C:\Program Files\nodejs\node.exe' --import tsx --test test/gateway-tenant-isolation.test.mjs test/gateway-rules-authz.test.mjs test/gateway-enforcement.test.mjs test/gateway-policy.test.mjs test/dsh-version-lock.test.mjs test/gw02-egress-proxy.test.mjs
+```
+
+- **全量测试必须加 `--test-concurrency=1`（串行）。**
+  - 原因：多个测试文件（automation-dispatch、flt-auto-toolstate、flt-tool-cancel、market-listing、run-legacy-resume、run-tenant-termination、sec-resource-revocation 等）各自用 `embedded-postgres` 启动临时 PostgreSQL。默认并发时它们同时执行 `initdb`，互相卡死，钩子约 190 秒超时，导致大批用例失败（2026-11-13 实测：默认并发 254 项中 95 项失败；串行 254/254 通过，约 200 秒），并会留下孤儿 `initdb` 进程。
+  - 完整命令（Windows PowerShell，在 `governance` 目录）：
+
+```powershell
+& 'C:\Program Files\nodejs\node.exe' --import tsx --test --test-concurrency=1 (Get-ChildItem test -Filter *.test.mjs | ForEach-Object { "test/" + $_.Name })
+```
+
+  - bash 等价：
+
+```bash
+node --import tsx --test --test-concurrency=1 test/*.test.mjs
+```
+
+  - 若曾以并发方式跑失败，先确认没有残留的 `initdb` / `postgres` 进程（Windows：`Get-Process initdb,postgres -ErrorAction SilentlyContinue`）再重跑。
+- 类型检查：`node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit`。
+
+- **下线注（2026-11-13，TC-RUN-10）**：旧 `/tasks` 系列接口已下线，统一返回 410 `DEPRECATED_ENDPOINT`，请改用 `/api/v1/task-runs`。原条目见本文件 README:69。
