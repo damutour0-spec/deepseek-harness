@@ -24,6 +24,21 @@ governance/
 - **取消请求**：`POST /api/v1/task-runs/{id}/cancel` 接收 `reason`（仅 `MANUAL`/`SAFETY_POLICY`）+ 可选 `requestedBy`/`idempotencyKey`；发起人取自 SSO 用户或已验证服务证书；服务身份只能 `SAFETY_POLICY`；写入 `task_cancel_request` + `authz_log`。
 - 迁移：`db/migration-v31-resource-tool-events.sql`（已在 `db/migrations.mjs` 注册）。
 
+## TC-AUTO-01 / TC-AUTO-02（2026-11-13）
+
+- **派发表**：`POST/GET /api/v1/automation/dispatches`；`dispatch_key` 唯一，重复投递返回 `duplicate:true`，不建第二个 Task；`/dispatch` 重复调用不重复建 TaskRun。
+- **TTL**：`POST /api/v1/automation/dispatches/ttl-sweep`；QUEUED 超时 → `REJECTED(EVT_QUEUE_TTL_EXCEEDED)`；PAUSED 冻结 TTL；DRAINING/CLOSED 拒绝。
+- **重试分类**：仅 `tool_state=NOT_INVOKED` 可重试（最多 3 次，每次新 attempt + 新 TaskRun）；`INVOKED`、`INVOKED_RESULT_UNKNOWN`（结果待核实）不重试；结果待核实不重放。
+- **死信**：归 AUTO、不可关闭；`/dead-letter/close` 返回 409；非结果待核实可重放。
+- **租户级角色（D-14）**：`automation-operator` 为**租户级**角色。所有变更端点（`/dispatch`、`/retry`、`/replay`、`/tool-state`、`/ttl-sweep`）从认证上下文取唯一/default tenant，**不得由请求体/查询参数自报**；跨租户对象返回 404；`ttl-sweep` 只处理本租户。
+- 迁移：`db/migration-v31-automation-dispatch.sql`（已在 `db/migrations.mjs` 注册）；测试：`test/automation-dispatch.test.mjs`。
+- **D-14 追加（2026-11-13 AUTO，按 SEC 答复 S2/S3/S5～S8）**：
+  - 作用租户改为复用 `fleet-auth.singleTenant`：`?tenantId=` 仅作选择器，必须属于 `auth.tenantIds`，否则 403 `TENANT_ACCESS_DENIED`（写 `authz_log`）；请求体 `tenantId` 仍忽略。
+  - 路径寻址跨租户仍 404 `DISPATCH_NOT_FOUND`（防枚举），对象属于其他租户时写 `authz_log`（`allowed=false`，`data_scope` 含 `DENY / TENANT_MISMATCH`、调用方租户、实际租户）。
+  - 唯一键改为 `(tenant_id, dispatch_key)`，不同租户同 key 可共存，原跨租户撞键 409 取消；迁移 `db/migration-v31-automation-dispatch-tenant-key.sql`。
+  - 人工端点拒绝节点证书与服务身份（403 `AUTOMATION_HUMAN_ONLY`）；`/replay`、`/tool-state` 必填 `reason`（400 `REASON_REQUIRED`），写审计。
+  - `tool_state` 单调 `NOT_INVOKED → INVOKED_RESULT_UNKNOWN → INVOKED`（可跳级、不可回退；新 attempt 重新从 `NOT_INVOKED` 起算）：HTTP 回退 409 `TOOL_STATE_REGRESSION`；FLT 进程内 `syncToolStateForTaskRun` 返回 `{applied,from,to}` / `NO_CHANGE` / `TOOL_STATE_REGRESSION`，并写审计 `automation.dispatch.tool_state_synced` / `tool_state_sync_failed`。对接说明：`.tasks/review/EAAGP-004-v2/decisions/auto-d14-sec-flt-handoff-2026-11-13.md`。
+
 ## 启动
 
 ```bash
