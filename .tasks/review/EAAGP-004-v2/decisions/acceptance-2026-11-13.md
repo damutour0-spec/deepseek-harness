@@ -144,3 +144,46 @@ QA 终验 PASS，可提交（代码级，无阻断项）。
 按方案拆分为 7 个提交已获授权并执行。提交哈希见本节完成后的仓库日志；拆分时 `permission-pep/index.js` 按 SP1 停止标志、SEC-01 禁止触发器、GW-02 MCP 强制接入三次入账，互不混入。未将 TC-SEC-02、skill-manifest 及其他并行任务的迁移与实现纳入本批提交。
 
 本文件此节为验收记录追加，不覆盖既有第 1–4 节。
+
+## 6. 终验后状态更新（2026-11-13 13:50，UTC+8）
+
+- 性质：Manager 汇总，依据 §5 QA 终验（`../qa/final-acceptance.md`）、`decision-log-2026-11-13.md` §6 与本轮只读核对；**不替代独立 QA**，§1–§4 原文保留不改。
+- 测试基线（7 个提交后全量）：governance **118/118**，node-agent **51/51**，`tsc --noEmit` **0**，`assert-dsh-version` PASS（0.2.2-rc.1）。
+- 合计 30 张：**通过 28**，有条件通过 2（TC-MGR-04、TC-PD-RUN-01），不通过 0，无证据 0，证据不足 0。
+
+| 卡号 | 主责 | §1 首轮 | 终验后 | 依据 / 残留 | 入库 |
+|---|---|---|---|---|---|
+| TC-MGR-01 | Manager | 通过 | 通过 | 不变 | `6a7b208` |
+| TC-RUN-01 | RUN | 通过 | 通过 | 不变 | `6a7b208` |
+| TC-RUN-02 | RUN | 通过 | 通过 | 不变 | `6a7b208` |
+| TC-RUN-03 | RUN | 不通过 | **通过** | §4.1；QA 终验 TC-RUN-03 11/11 | `e7482dd` |
+| TC-RUN-04 | RUN | 有条件通过 | **通过** | QA 终验 #7：WHITELIST/路由正则已无 pause/resume。残留：`/resume` 仍注册（QA 非阻断 #3） | `e6ddc93` |
+| TC-RUN-05 | RUN | 有条件通过 | **通过** | QA 终验 #5：`sensitiveContextTasks` 按任务记录，残留 0 | `e6ddc93` |
+| TC-RUN-06 | RUN | 通过 | 通过 | 不变 | `e6ddc93`、`1e0e1cf` |
+| TC-RUN-07 | RUN | 通过 | 通过 | Windows 已测；Linux 分支 NOT RUN | `e6ddc93` |
+| TC-RUN-08 | RUN | 有条件通过 | **通过** | decision-log §6：一期 SP3 沿用 `CANCELLED` | `e6ddc93` |
+| TC-RUN-09 | RUN | 有条件通过 | **通过** | 取消链/并行测试入全量 51/51；fake DSH 隔离复跑 4/4（QA #6） | `e6ddc93` |
+| TC-AUTO-01 | AUTO | 不通过 | **通过** | QA 终验 #1：8/8 + 探针 8 项。残留：FLT→AUTO tool_state 未自动接线、变更端点未按 tenant 过滤（非阻断 #1/#2） | `b0ff2b0` |
+| TC-AUTO-02 | AUTO | 通过 | 通过 | 不变 | 既有文档 |
+| TC-SEC-01 | SEC | 通过 | 通过 | 不变 | `1e0e1cf` |
+| TC-SEC-02 | SEC | 通过 | 通过（**未入库**） | 代码与测试在工作树，未纳入本批提交；入库前须 QA 复验 | 未提交 |
+| TC-GW-01 | GW | 通过 | 通过 | 证据版本号已改 0.2.2-rc.1（§4.1） | `d594e71` |
+| TC-GW-02 | GW | 无证据 | **通过（代码与配置侧）** | QA 终验 #4；部署层代理/防火墙、真实 DNS rebinding、真实 DSH MCP 端到端 NOT RUN | `d594e71` |
+| TC-FLT-01 | FLT | 不通过 | **通过** | QA 终验 #2 | `690b952` |
+| TC-FLT-02 | FLT | 不通过 | **通过** | QA 终验 #3（测试 CA mTLS 5/5）；企业 CA NOT RUN | `690b952` |
+| TC-MGR-02 | Manager | 通过 | 通过 | 不变 | `6a7b208` |
+| TC-ARC-01 | Architect | 通过（抽查） | 通过（抽查） | 不变 | `6a7b208` |
+| TC-ARC-02 | Architect | 通过（抽查） | 通过（抽查） | 不变 | `6a7b208` |
+| TC-MGR-03 | Manager | 证据不足 | **通过** | `docs/adr/0007-automation-scheduling-module.md` L33「解释注」；decision-log §6 | `6a7b208` |
+| TC-MGR-04 | Manager | 有条件通过 | 有条件通过 | 卡标 L112/L148→OQ-45；`open-questions.md` 仍有重复编号行（OQ-25、27、36、38、39、40、41 各出现两次），未逐处核对 | `6a7b208` |
+| TC-PD-01 | 各 PD | 通过（沿用） | 通过（沿用） | 本轮未复查 | `6a7b208` |
+| TC-PD-RUN-01 | RUN PD | 有条件通过 | 有条件通过 | 复核相关截图已于 11-13 重截；01、03–06、08–10、12–18、26–35 仍为 11-12 版本，未确认是否需重截 | `6a7b208` |
+| TC-PD-RUN-02 | RUN PD | 有条件通过 | **通过** | `pd-run/wireframe.md` L64 已改为「复核期**释放槽位** H-1」 | `6a7b208` |
+| TC-PD-AUTO-01 | AUTO PD | 通过 | 通过 | 不变 | `6a7b208` |
+| TC-PD-MKT-01 | MKT PD | 通过 | 通过 | 不变 | `6a7b208` |
+| TC-PD-SEC-01 | SEC PD | 通过 | 通过 | 整包仍 DRAFT | `6a7b208` |
+| TC-PD-FLT-01 | FLT PD | 通过 | 通过 | 不变 | `6a7b208` |
+
+仍开放（不影响上表结论）：§5 的 4 项非阻断发现；NOT RUN 5 项（GW 部署层、真实 DNS rebinding、真实 DSH MCP 端到端、企业 CA mTLS、Linux 进程树）；push / PR 待 Human 授权。
+
+本节为验收记录追加，不覆盖既有第 1–5 节。

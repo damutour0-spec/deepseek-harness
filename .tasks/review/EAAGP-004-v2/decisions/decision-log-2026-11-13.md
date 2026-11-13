@@ -155,3 +155,35 @@
 ### 未关闭项（1 项）
 
 1. **提交拆分**：`permission-pep/index.js` 的 SP1（stop-flag）与 SEC-01（forbidden-trigger）需拆开；`fleet-v1.ts` 依赖的 `task-run-state.ts`/`result-delivery-pdp.ts` 同批提交。
+
+## 7. 补充记录（2026-11-13 13:50，UTC+8，Manager 追加）
+
+### 提交拆分：已关闭
+
+- 关闭对象：§6「未关闭项（1 项）· 提交拆分」。
+- 前提：QA 终验 **PASS，可提交（代码级，无阻断项）**（`../qa/final-acceptance.md`；`acceptance-2026-11-13.md` §5）。
+- 授权：Human 2026-11-13「授权按方案提交」。
+- 结果：分支 `feat/eaagp001-ontology-skill` 新增 7 个本地提交：`e6ddc93`（RUN-04/09）、`1e0e1cf`（SEC-01）、`d594e71`（GW-01/02）、`690b952`（FLT-01/02）、`b0ff2b0`（AUTO-01）、`e7482dd`（RUN-03）、`6a7b208`（文档）。`permission-pep/index.js` 按 SP1 停止标志、SEC-01 触发器拒绝、GW-02 MCP 强制接入分三次入账，互不混入。
+- **未 push**；push / PR 须 Human 另行明确授权。
+- 备份引用：`refs/heads/backup/pre-split-commits-20261113`（= `b65b784`）、`refs/backup/wip-pre-commits-20261113`（拆分前完整工作树快照）。
+- 不含：TC-SEC-02、skill-manifest、EAAGP-001～003 评审改动、`.tasks/approved/T4-*`，仍为未提交并行工作。
+
+### Manager 接任
+
+- Human 2026-11-13 指示「后面你来接管这个项目」「你继续接手整个项目，帮我做整体项目管理和规划及推进」：**Grok Bot 接任本项目 Manager**（项目管理、规划与推进）。
+- 交接手册：`manager-handover-2026-11-13.md`；总体计划：`../../project-plan-2026-11-13.md`。
+- 权限边界不变：决策须 Human 确认后才写 CONFIRMED；提交与 push 仍须 Human 逐次明确授权。
+
+## 8. Human 拍板（2026-11-13 13:58，UTC+8）
+
+- 来源：Human 2026-11-13 13:58 答复「1 授权，2 租户级，3 同意，4 同意」，对应 `../../project-plan-2026-11-13.md` §4 第 1～4 项。
+- 编号说明：仓库内 D-5～D-12 已在 `architect/contract-rework/*`、`pd-auto/06-design-handoff.md` 等处另作他用，为避免撞号，本节从 **D-13** 起编。
+
+| ID | 决策 | 理由 | 主责 | 状态 |
+|---|---|---|---|---|
+| **D-13** | 授权 push `feat/eaagp001-ontology-skill` 并开 PR（不 force-push、不合并） | QA 终验 PASS，可提交（代码级）；分支领先 origin 的提交需进入评审 | Manager | CONFIRMED |
+| **D-14** | `automation-operator` 为**租户级**角色；AUTO 变更端点必须按 tenant 过滤 | 落实只读试点的租户隔离；关闭 QA 终验非阻断发现 #2 的口径问题 | AUTO（实现）、SEC（确认契约） | CONFIRMED |
+| **D-15** | 90 天只读试点启动前，GW 部署层强制与企业 CA mTLS 必须完成实环境测试 | 两项都是试点安全边界，目前为 NOT RUN，不能只凭代码级验收 | GW、FLT + SEC | CONFIRMED |
+| **D-16** | 后续各批（TC-SEC-02、T4-ASSET/skill-manifest、T4-CGATE、EAAGP-001～003 等）各自先过 QA 复验，再单独提交 | 避免并行改动混提交；沿用本批「QA → 授权 → 拆分提交」流程 | Manager、QA | CONFIRMED |
+
+- 仍待 Human：`开发计划-v3.2` 是否批准、DD-31 是否确认、EAAGP-001～003 目标设计验收与 EAAGP-101 验收（计划 §4 第 5～7 项）。
