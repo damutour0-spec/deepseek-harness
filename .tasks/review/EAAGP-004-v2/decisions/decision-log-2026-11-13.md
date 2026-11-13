@@ -399,3 +399,29 @@
 - 因此：S1（由谁签发）一期定为平台 CA，不再等待企业 PKI 才能继续一期工作。S7（测试子 CA / 生产企业 CA 是否算 E3）随企业 CA 导入放到二期，不作为一期试点准入条件。
 - 现有 enrollment token 与「从 TLS 连接提取指纹」可以沿用，但含义从「绑定一张已由企业 CA 签发的证书」改为「凭令牌向平台 CA 申请签发」。
 - 本裁定只追加，不改写既有条目（含 18:54、19:20 关于 D-15 / E2/E3 的原文）。签发与试点准入以本条为准。
+
+## 21:15 确认（li 2026-11-13 21:15 在聊天中确认，Manager 23:23 补记）— 开发计划 v3.2、DD-31、TC-MGR-04
+
+- 本条只追加，不改写 :189、`.tasks/review/project-plan-2026-11-13.md:111` 及 `docs/开发计划-v3.2.md:5` 的原文；有效口径以本条为准。
+- **开发计划 v3.2**：批准 `docs/开发计划-v3.2.md` 作为板块路线；执行状态以 `.tasks/review/project-plan-2026-11-13.md` 与本决策日志为准。
+- **DD-31（失败与部分装载）**：按 `.tasks/review/EAAGP-004-v2/decision-log.md:43` 的原建议确认。原文：「失败与部分装载：强制项失败不 Ready；可选降级需显式记录；禁止部分启动后补装」。
+- **TC-MGR-04（OQ-37 撞号修正）**：确认为有条件通过，残留条件仍开放：`open-questions.md` 重复编号与状态冲突；OQ-37 尚未逐处核对。本条不含 TC-D3-MGR-04（001/002 Human 签批卡）。
+- 本条不代替 EAAGP-001～003 目标设计验收，也不代替 EAAGP-101 验收（:189 其余待办仍在）。
+- 依 li 23:20 范围：EAAGP-001～003 与七模块 PD 汇总本次不冻结，仍为 REVIEW / DRAFT，待独立 QA 与 Human 验收。
+
+## OQ-52 收口（节点离线 / Lease 到期与终止码，追加，不改写原行）
+
+- 依据：:277-284、:299；原 DRAFT-ARC-OQ-01。本条只追加，不改写 :281、:299 原文。
+- **Q1–Q3，与 CANCELLED 范围不变**：
+  - CANCELLED 终态只覆盖取消路径（RUNNING→CANCEL_REQUESTED→节点 POST /cancelled）与 SP3 强杀路径。
+  - 不含复核到期、复核驳回、AWAITING_REVIEW 下的外部终止（仍走 TERMINATED 链）。
+  - 不含节点离线 / Lease 到期收口（该收口仍属 OQ-52 议题本身，不并入 CANCELLED）。
+  - 一期不新增 OFFLINE_HALTED。
+  - TERMINATED_PARTIAL 是标志位，不是状态。
+- **Q4（li 在聊天中的更正）**：只替换 :281 中「TERMINATED_UNCERTAIN 一期不写入」这一分句，有效口径改为「TERMINATED_UNCERTAIN 一期写入」（方案 3）。:281 其余分句（一期不新增 OFFLINE_HALTED；TERMINATED_PARTIAL 是标志不是状态）不变。原行不改写，以本条为准。
+
+## :333 澄清（2026-11-13，只追加，不改写 18:54 原文）
+
+- 18:54 原文（:333）写：`/gateway/egress/check` 响应新增 tenantId 和 tenantSource 两个字段，先登记在 deploy/egress-proxy/README §7 和 GW-deploy-notes §5。
+- 澄清：完整字段定义实际落在 `deploy/egress-proxy/README.md` §8；§7.3 仅有配合说明（网关侧响应新增这两个字段，原有字段不变）。GW-deploy-notes 对应小节为 §5.7，并写明与 README §8 内容一致。:333 的「§7 / §5」应以现文 §8 / §5.7 为准解读，18:54 原行不改写。
+- 依据：`.tasks/review/EAAGP-004-v2/gw/data-contracts.md`；QA `gw-data-contracts-cite-check-2026-11-13.md`。
