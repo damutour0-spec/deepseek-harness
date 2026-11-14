@@ -622,3 +622,208 @@ POST /api/v1/approvals/{approvalId}/decision-nonce
 - 未修改 `governance/src/v1.ts`/`approvals.ts`、Migration、SEC 注册表、PD 文件；未新增表/端点/Action。
 - 未执行创建/决策/撤回/nonce/SoD/payloadHash/过期/批量双人；未做 E1/E2/E3。
 - 未 commit / push；未伪造 Human 确认。
+
+---
+
+## 勘误注（TC-P1-IMPL-ARC-02，2026-11-14 追加）
+
+- 来源：TC-P1-IMPL-ARC-02（Manager 2026-11-14 10:26 下发）；架构评审依据 `/workspace/impl-sec01/arc-review-sec01.md`（box，sha256 `73e72f786d232bb2047d227519748964d1bc6a58b44d1d2b36b5bab09c5811d8`）。
+- 本节为追加勘误注，不改原行；原行保留作历史，阅读与实施以本节为准。不构成 ACCEPTED/FROZEN，也不代替任何 li 勾选。
+
+### E-1 决策时 payloadHash 不一致的处理（对应原 :453-456、:607 T-06；评审 Q-06）
+
+- 决定来源：**li 2026-11-14 10:25 定（经 Manager 转达）**，选方案 B。
+- 原 :455-456「expected != current → 409 … → 审批 INVALIDATED」改按以下两种情形区分：
+  - (a) **存储被篡改**：服务端复算 `hash(已存 payload)` 与已存 `payload_hash` 不一致 → 审批置 `INVALIDATED`，写审计与 outbox（SEC 实施方案拟用 `approval.invalidated.v1`），**先 COMMIT 再返回** `409 APPROVAL_PAYLOAD_MISMATCH`（grant 用 `GRANT_APPROVAL_PAYLOAD_MISMATCH`）。业务对象回 `DRAFT` 由 MKT 消费该事件完成，SEC 不写 MKT 表（见本文件 :32）。
+  - (b) **提交方期望值不符**：复算一致，但请求的 `expectedPayloadHash` 与已存 `payload_hash` 不一致 → 只返回 `409 APPROVAL_PAYLOAD_MISMATCH`，**审批状态不变**；决策事务回滚，nonce 不消费；在事务外写拒绝审计（`payloadHashResult=MISMATCH`）。
+- 理由摘要：本文件 :57 规定 payload 创建后不可变，所以未篡改时 (b) 只可能是客户端错误或恶意调用；若照原文一律作废，任何持有决策权的非申请人传一个错 hash 就能作废他人审批。
+- T-06（:607）对应情形 (a)，原期望不变；另应补一条测试向量：「(b) expected 不符 → 409，status 仍为 PENDING，无 decision 行，nonce 未消费」。
+
+### E-2 subjectRef 前缀（对应原 :217、:226、:231、:333、:359、:433 示例；评审 Q-08 第 1 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述），按架构评审结论执行。
+- 只认规则 :265 的前缀：`agr.` / `sub.` / `lst_` / `bkr.`。上述示例中的 `agr_001` 一律读作 `agr.<ulid>`（如 `agr.01J...`），例如 `Idempotency-Key: grant-submit:agr.01J...:1`。
+- 依据：本文件 :265；`approvals-schema-migration.md:237-240`；`../usage-grant-contract.md:41`（`agr.<ulid>`）；`activation-receipt-contract.md:157`。不同时接受 `agr_` 形态（尚无 Grant 存量数据，无兼容需求）。
+
+### E-3 grant proposal 的评估字段（对应原 :160；评审 Q-08 第 3 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）。
+- `evaluationRunId`、`evaluationDigest` 为 **必含键，值为 `string | null`**，不得省略；与 :205「`null` 与缺失字段视为不同」一致。`usage-grant-contract.md` §5.1 的 proposal 同步补这两个键（见该文件末尾勘误注）。
+
+### E-4 创建 Action 名（对应原 :56、:271；评审 Q-08 第 4 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）。
+- 以注册表为准：创建 Action 为 **`sec.approval.request`**（`.tasks/review/EAAGP-003/action-registry.json:96`，`status: active`，alias `approval.request`）。原文 `sec.approval.create` 注册表中不存在，一律读作 `sec.approval.request`。
+
+### E-5 payloadHash 的字符串规范化（对应原 :52 与 :203-205 的矛盾；评审 Q-08 第 5 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）。
+- `governance/src/compiler.ts:14-25` 的 `canonicalJson` 不做 NFC，且同时用于发布 digest，**不改它**。
+- 审批 payloadHash 改用 SEC 新建并导出的 `approvalPayloadHash(payload)`：先按 :203 去掉顶层排除字段 → 对所有键与字符串值做 Unicode NFC → 调用 `digestContent`（`compiler.ts:27-29`）。
+- 创建时把 payload 规范化为 NFC 后再入库，使「已存 payload」与「参与哈希的 payload」为同一份。
+- MKT 一律 import SEC 导出的函数，不自行实现（MKT S1 的 `listingReviewPayloadHash` 的改造归 MKT 后续卡）。
+- :52 读作「键排序、无空白等沿用 `canonicalJson`；NFC 由 `approvalPayloadHash` 前置完成」。
+
+### E-6 决策后的业务状态（确认 §10 与 §14 :592-593；评审 Q-08 第 6 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）。
+- 以本文件 :169、:184、:529-536 为准：决策通过后 `activationState=ACTIVATION_PENDING`，决策事务内不得把业务对象置 `ACTIVE`。
+- `../usage-grant-contract.md:206` 已追加同口径勘误注；`../automation-subscription-contract.md:279` 同样以本契约为准，但该文件工作区有他方未提交修改，本轮未在该文件追加注。
+
+### E-7 批量撤权的决策 Action（对应原 :444；评审 Q-08 第 9 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）。
+- `sec.revocation.approve` 目前**不在** `.tasks/review/EAAGP-003/action-registry.json` 中；按 `adr-bulk-revoke-draft.md:175` 属 `PROPOSED_NOT_REGISTERED`，ADR-15 批准并登记前不得使用。
+- 不得用 `sec.resourcerevocation.approve`（`action-registry.json:113`，资源对象为 `ResourceRevocation`）替代。一期 `market-grant-bulk-revoke` 保持 `PROPOSED_NOT_REGISTERED`，不受影响。
+
+### E-8 实现路径映射（对应原 :589；评审 Q-02a）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述），按架构评审结论执行（平铺，无异议）。
+- 设计包中的路径提法映射到实际平铺文件如下：
+
+| 设计提法 | 出处 | 实际文件 |
+|---|---|---|
+| `routes/sec-approvals.ts` | 本文件 :589 | `governance/src/sec-approvals.ts`（服务函数、路由、sweep 端点） |
+| `governance/src/sec/enums.ts` | `approvals-schema-migration.md:215` | `governance/src/sec-approval-kinds.ts`（枚举、kind 注册表、payload 校验器、`approvalPayloadHash`） |
+| `governance/src/modules/security/approval/**`（W06C） | `.tasks/review/cross-domain-implementation-sequence.json:104` | 上面两个平铺文件 |
+
+- 「MKT 不直接写 SEC 表」由边界测试守住：除上述两个文件外，`governance/src` 下不得出现写 `approvals` / `approval_decisions` / `approval_nonce` 的 SQL；白名单精确到这两个文件，不放宽为 `sec-*`。
+- 序列文件是 JSON，不能加注，W06C 的路径映射记录在本节。migration 文件名仍按 Q-02b（Manager）另定。
+
+### E-9 订阅 proposal 的版本号（对应原 :171；评审 Q-08 第 2 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:32，TC-P1-IMPL-ARC-02b）。
+- 原 :171 写的是「`market-automation-subscribe` — `eaagp.subscription-proposal/v1`」，应为 **`eaagp.subscription-proposal/v1.1`**。
+- 依据：:173 已写明「字段沿用 `automation-subscription-contract.md` §5」，而该处是 v1.1（`../automation-subscription-contract.md:264`）。:176-177 的字段表缺 `owner`、`priorityClass`、`allowedCapabilities` 等字段，是旧摘要，字段以该文件 :264-270 为准。
+- `../automation-subscription-contract.md:279` 不在本节处理（Manager 已列为挂起项）。
+
+### E-10 决策校验顺序（对应原 §7.2 :440-462；评审 Q-05）
+
+- 决定来源：Manager 裁定（2026-11-14 10:32，TC-P1-IMPL-ARC-02b），具体顺序以架构评审 `/workspace/impl-sec01/arc-review-sec01.md` 的 Q-05 结论为准。
+- 原顺序的问题：
+  - 原第 2 步「权限：kind → decision_action」（:444）排在第 3 步「读取审批」（:445）之前，但 kind 只能从审批行读出，所以按原文无法实现；
+  - 原文也没有区分人和机器身份。
+- 决策端点的校验顺序改为以下各步（先失败先返回）：
+
+| 新序号 | 检查 | 失败返回 | 对应原行 |
+|---|---|---|---|
+| 1 | 身份类型：节点或服务身份不得决策（HUMAN_ONLY） | 403（码名按 Q-07 另定，SEC 方案草案为 `APPROVAL_DECIDE_HUMAN_ONLY`） | 新增；原 :443 第 1 步的一部分 |
+| 2 | 未认证 | 401 `HUMAN_IDENTITY_REQUIRED` | 原 :443 第 1 步 |
+| 3 | 粗粒度权限：调用者至少持有任一 kind 的审批角色或权限点；**在读审批行之前**判定，避免从 404 与 403 的差别推断审批是否存在 | 403 `AUTHZ_DENIED` | 新增；把原 :444 拆成两段中的第一段 |
+| 4 | 无锁预读审批行，取 `tenant_id` 与 kind；不存在或跨租户一律返回 404，跨租户时写拒绝审计 `TENANT_ACCESS_DENIED` | 404 `APPROVAL_NOT_FOUND` | 原 :445 的读取与 404 部分（加锁读改到第 8 步） |
+| 5 | 按 kind 校验决策 Action 和角色 | 403 `AUTHZ_DENIED` | 原 :444（拆成两段中的第二段） |
+| 6 | 参数：decision 取值、`expectedPayloadHash` 必填、`nonce` 必填、REJECT 的 reason | 400 `APPROVAL_DECISION_INVALID`（新码，按 Q-07）/ `APPROVAL_PAYLOAD_HASH_REQUIRED` / `APPROVAL_NONCE_REQUIRED` | 原 :418-420、:454 |
+| 7 | 取事务连接失败 | 503 `AUTHZ_AUDIT_UNAVAILABLE` | 新增 |
+| 8 | 事务内 `SELECT … FOR UPDATE` | 404（并发删除） | 原 :445 的加锁部分 |
+| 9 | **重复 nonce 识别**：按 `nonce_hash` 查 `approval_decisions`，若已由同一 nonce 决策过，返回首次结果 200（幂等）。**必须先于第 10 步状态检查**，否则会落到 409 | 200（首次结果） | 原 :448、:519 |
+| 10 | 状态 CAS：`status` 必须为 `PENDING` | 409 `APPROVAL_NOT_PENDING` | 原 :446-447 |
+| 11 | 时效：`now > expiresAt` → 事务内置 `EXPIRED` 并写审计，**先 COMMIT 再返回错误** | 409 `APPROVAL_EXPIRED` | 原 :449（并按 E-11） |
+| 12 | 职责分离：申请人不得审批，APPROVE 与 REJECT 都检查，主体比较前做规范化；订阅另查 `approver ≠ payload.owner.userId` | 403 `APPROVAL_SOD_VIOLATION` | 原 :450-451；`../automation-subscription-contract.md:275` |
+| 13 | nonce：存在、绑定本审批和本审批人、未过期、未消费 | 409 `APPROVAL_NONCE_INVALID` / `_EXPIRED` / `_CONSUMED` | 原 :452 |
+| 14 | payloadHash：按本节 E-1 的 (a)/(b) 处理 | 409 `APPROVAL_PAYLOAD_MISMATCH` 等 | 原 :453-456（已由 E-1 勘误） |
+| 15 | 写入 decision、状态（满足人数）、nonce consumed、`decided_at` | 23505 → 409 `APPROVAL_ALREADY_DECIDED` | 原 :457 |
+| 16 | 激活移交（按 kind 设 `activationState`，决策事务内不得置业务对象 `ACTIVE`） | — | 原 :458；§10 :529-536 |
+| 17 | 放行审计与 outbox，与第 15、16 步在同一事务；审计写失败则整体回滚 | 503 `AUTHZ_AUDIT_UNAVAILABLE` | 原 :459 |
+
+- 事务边界：原 :462「步骤 3–11 在同一事务」改读作「新序号 8–17 在同一事务；第 11 步的过期分支单独提交」。
+- AUTH_DISABLED 下跳过新序号 1、2、3、5 的身份和角色检查；租户、SoD、nonce、payloadHash、过期、审计与 fail-closed 照常生效。
+- 拒绝审计在事务外写，写失败不吞掉原拒绝码。
+
+### E-11 过期处理（对应原 :388 与 :392-394 的矛盾；评审 Q-09）
+
+- 决定来源：Manager 裁定（2026-11-14 10:32，TC-P1-IMPL-ARC-02b）。
+- 原文矛盾：
+  - :388 写「`GET` 不改变状态；不因读取触发 EXPIRED」，同一句又写「惰性过期在写操作与**列表查询**时处理」，而列表本身就是 GET；
+  - :392 写「详情读取：… 在同一事务内 CAS 置 `EXPIRED` 并写审计」，:393 写列表批量 UPDATE。
+  - 一律以本节为准。
+- **读路径（列表、详情）一律不写库。** 对「`status=PENDING` 且 `expiresAt<=now`」的行，响应中按 `EXPIRED` 显示，同时 `capabilities.canDecide=false`。列表按 `status=PENDING` 筛选时，同时加 `expires_at > now()` 条件。原 :392、:393 的读时写库作废。
+- **写路径惰性过期。** 决策、下发 nonce、撤回遇到已过期的审批时：事务内用 `UPDATE … WHERE status='PENDING'` CAS 置 `EXPIRED`，写审计和 outbox（`approval.expired.v1`），**先 COMMIT，再返回** 409 `APPROVAL_EXPIRED`。不得让 EXPIRED 随错误一起回滚。
+- **sweeper（对应原 :394）改为 POST 端点，由部署方每 60 秒调用一次：**
+  - 不在进程内 `setInterval`，不用 DSH 定时触发器。依据：`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:464`（B3：sweep 用 POST 端点，不用进程内 `setInterval`）、同文件 :90（禁用 DSH 定时和 webhook）。
+  - 端点路径由 SEC 实施时确定，例如 `POST /api/v1/approvals/expiry/sweep`。
+  - 允许调用的角色为 `admin` / `automation-operator`。
+  - 鉴权口径同 `decision-log-2026-11-13.md:479-486`（N2）：节点身份和服务身份返回 403；未认证或缺 userId 返回 401；所有 401/403 都写拒绝审计；作用租户经 `singleTenant` 确定；忽略请求体中的 `now`。
+  - 每批最多处理 200 行，`UPDATE … WHERE status='PENDING' AND expires_at<=$now` CAS，逐行写审计和 outbox `approval.expired.v1`，并与状态更新在同一事务；剩余的由下一次调用继续。写法参照 `governance/src/task-run-offline-sweep.ts`（RUN-01）。
+  - 过期不发送「已通过」通知（保留原 :394 后半句）。
+
+### E-12 SEC-01 实施问题勘误（对应 TC-P1-IMPL-SEC-01 第二步报告第 11 节；ARC-04 裁定第 1、3、4、6、7、8 条）
+
+- 决定来源：Manager 采纳（2026-11-14 11:42，TC-P1-IMPL-ARC-05，依据 ARC-04 裁定 a110d644…de04）。
+- ARC-04 裁定全文：共享 box 上 `/workspace/impl-sec01/arc-04-ruling.md`（sha256 `a110d64452ec070704739a46e0ae924378886588c245ce2455f7057144a8de04`），不在仓库内。
+- 本节为追加勘误，不改原行；原行保留作历史，阅读与实施以本节为准。不构成 ACCEPTED/FROZEN，也不代替任何 li 勾选。
+- 下文引用的 `governance/src/*` 行号来自 SEC 工作区版本（未提交），以 SEC 交付为准。
+
+#### E-12-1 AUTH_DISABLED 下的租户检查（更正 E-10 :729）
+
+- :729 改读作：AUTH_DISABLED 下跳过新序号 1、2、3、5 的身份和角色检查，并跳过第 4 步中「调用者是否属于审批所在租户」的比较（与 `governance/src/fleet-auth.ts:33`、`:57` 一致，dev 身份没有 tenantIds）。
+- 以下照常生效：第 4 步的存在性判断（404）、`payload.tenantId` 与审批 `tenantId` 一致、SoD（含 dev 自审，DB CHECK 兜底）、nonce、payloadHash、过期、审计与 fail-closed。
+- AUTH_DISABLED 只用于本地开发，生产禁止开启（`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:337`）。
+
+#### E-12-2 创建幂等的业务唯一键（对应 :54、§5.2 :266-270、§5.4 :305、§11 :544、T-02 :603）
+
+- 业务唯一键 `(tenantId, kind, subjectRef, payloadHash)` 只在 `status ∈ {PENDING, APPROVED}` 范围内唯一（部分唯一索引，以 `approvals-schema-migration.md:129-145` 为准）。
+- REJECTED/EXPIRED/INVALIDATED/WITHDRAWN 之后，同一 payload 可以再提交并生成新审批。
+- 「同键异载荷 → 409 `IDEMPOTENT_CONFLICT`」只适用于 `Idempotency-Key`（同一个 key、不同请求体）。
+- 创建时命中一条已超期但尚未扫掉的 PENDING：按 E-11 写路径惰性过期，先在同一事务内把旧行 CAS 置 `EXPIRED`（写审计和 `approval.expired.v1`），再创建新审批；不得把超期行作为 PENDING 返回。
+
+#### E-12-3 `revisionNo` 的类型（对应 §4.1 :125、§4.2 :158；另见 `../usage-grant-contract.md:52`、`:232`，`../automation-subscription-contract.md:114`）
+
+- `revisionNo`（含 `listingRef.revisionNo`）的类型以 MKT 权威列 `market_listing_revision.revision_no`（TEXT，例如 `lrev_002`）为准。
+- 一期 SEC 对 grant、订阅、listing 三类 kind 统一接受「整数或非空字符串」；MKT 必须原样透传 DB 值。
+- payloadHash 对 JSON 类型敏感，同一 revision 不得混用两种类型。
+- OQ-12 关闭后再决定是否收紧为只收字符串。
+- listing payload 的 `visibility` 可缺省，`capabilityManifestDigest` / `riskProfileDigest` 可为 null；OQ-05 关闭后收紧。
+
+#### E-12-4 撤回（对应 §8 :495-499）
+
+- 一期 flag `sec.approval.withdraw` 关闭（环境变量 `SEC_APPROVAL_WITHDRAW_ENABLED`，默认 false）。
+- HTTP 撤回只允许 `requester_principal_id` 本人；:495「其服务身份」一期不适用，MKT 不得代用户撤回。
+- MKT 需要放弃待审审批时，调用进程内 `invalidateApproval`（reason 写明来源），审批进入 `INVALIDATED`。
+- 打开撤回开关之前，「谁可以撤回」**待 li 裁定**，选项：
+  - A：只有申请人本人可以撤回；
+  - B：同租户内持 `mkt.*.manage` 的用户可以经 MKT 代撤回，审计记录操作者与申请人（onBehalfOf）。
+  - li 裁定后另行追加勘误。
+- 经 HTTP 由服务身份创建的 kind 上线之前，必须先记录真实发起人；否则申请人记为服务身份，SoD 对真实发起人无效。
+
+#### E-12-5 `decision_round` 的语义（对应 §7.3 :467；另见 `approvals-schema-migration.md:152`）
+
+- `decision_round` 是同一条审批上的决策轮次。
+- 参数变化一律新建审批（:57），所以一期恒为 1。
+- 两名审批人的先后以 `decided_at` 区分，不递增 `decision_round`。
+- :467 的 `approval_round` 读作 `decision_round`。
+
+#### E-12-6 订阅 `poolSelector`（对应 §4.3 :183）
+
+- `poolSelector.poolId` 在 `POOL` 和 `TAGS` 两种模式下都必填（软引用，SEC 只校验非空与格式）。
+- `mode ∈ {POOL, TAGS}`；`TAGS` 模式还要求 `fleetTags` 为非空字符串数组，标签只在该池内筛选节点（依据 `../scheduling-and-capacity.md:185`，一期不跨池）。
+- `../automation-subscription-contract.md:279` 仍按 Manager 挂起项处理，本条不涉及。
+
+#### E-12-4a 撤回权限已定（补充 E-12-4）
+
+- 决定来源：li 2026-11-14 11:47 裁定（经 Manager 转达，TC-P1-IMPL-ARC-05b）。
+- 本条为追加勘误，不改 E-12-4 原行；与 E-12-4 不一致之处，以本条为准。
+
+1. li 11:47 裁定撤回权限为 **B**：撤回开关打开后，同租户内持有 `mkt.*.manage` 的人可以经 MKT 代申请人撤回，审计同时记录操作人和申请人。本条取代 E-12-4 中「谁可以撤回」待 li 裁定的表述及其 A/B 选项。
+2. E-12-4 中「HTTP 撤回只允许 `requester_principal_id` 本人」描述的是一期代码现状，不是裁定。一期撤回开关默认关闭，代撤留到打开开关时再实现。
+
+#### E-11a sweep 调用角色已确认（补充 E-11）
+
+- 决定来源：li 2026-11-14 11:47 确认（经 Manager 转达，TC-P1-IMPL-ARC-05c）。
+- 本条为追加勘误，不改原行。
+- 正文：E-11（:744）中 sweep 端点允许 admin 和 automation-operator 调用，已经 li 11:47 确认；:744 的定值措辞以此为依据。
+
+#### E-12-3a payload 数值规则（澄清 arc-review-sec01 :98，回应 QA N1）
+
+- 决定来源：架构师裁定，Manager 2026-11-14 11:53 采纳。
+- 本条为追加勘误，不改原行。
+
+1. 范围：三类 kind 的 payload，递归到所有嵌套对象和数组。
+   - JSON number 接受有限数，包括小数，例如订阅 payload `failurePolicy.alert.onFailureRate: 0.2`（`automation-subscription-contract.md:88`）。
+   - 以下一律 400 拒绝：非有限数、超出 `Number.isSafeInteger` 范围的整数、`-0`。
+   - 需要更大整数时，用字符串传。
+2. 理由：按 Q-06 B，复算 hash 不一致即判为存储篡改。只要 `payload_hash` 是对 JS 解析后的值做 canonicalJson，并且写入 JSONB 的也是同一份序列化结果，有限 double 经 JSONB 往返后会还原为同一个值（推断）。`-0` 会被序列化成 `0`，所以拒绝。
+3. 验证：SEC 补单测。
+   - 含 `onFailureRate: 0.2` 的订阅 payload，经真实 JSONB 写读后复算 hash，结果必须为 MATCH。
+   - `-0` 被拒绝。
+   - 测试不过时报架构师再定，不自行改规则。
+4. arc-review-sec01 :98 所说「浮点数……拒绝」的表述作废，以本条为准。

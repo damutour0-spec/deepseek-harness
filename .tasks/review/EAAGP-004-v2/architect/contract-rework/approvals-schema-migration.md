@@ -357,3 +357,33 @@ M0 预检/备份
 - 未编写/执行任何 Migration；未创建表/列/索引/约束；未修改生产代码、SEC 注册表、PD 文件。
 - 未跑验证 SQL；未做 E1/E2/E3；未 commit / push；未伪造 Human 确认。
 - DDL 为草案，字段类型/索引名需 SEC/DB 负责人在 Task Order 中确认。
+
+---
+
+## 勘误注（TC-P1-IMPL-ARC-02，2026-11-14 追加；评审 Q-03、Q-02a）
+
+- 来源：TC-P1-IMPL-ARC-02（Manager 2026-11-14 10:26 下发）；架构评审依据 `/workspace/impl-sec01/arc-review-sec01.md`（box，sha256 `73e72f786d232bb2047d227519748964d1bc6a58b44d1d2b36b5bab09c5811d8`）。
+- 本节为追加勘误注，不改原行；原行保留作历史，阅读与实施以本节为准。不构成 ACCEPTED/FROZEN，也不代替任何 li 勾选。
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）。
+- :202、:348「`sec_approval_kind` / `sec_action_registry` 必须先于创建 API」：一期改用代码静态注册表，不建这两张表。偏离说明、三个条件和 M0 结果见 `approval-migration-order.md` 末尾勘误注。
+- :215 `governance/src/sec/enums.ts` 的实际文件为平铺的 `governance/src/sec-approval-kinds.ts`。路径映射见 `sec-approval-api-contract.md` 末尾勘误注 E-8。
+- :221 的一致性单测：测试文件名以 SEC 实施交付为准。测试不读取 `.tasks`，期望枚举在测试中写死并注明出处行号（同上勘误注条件 2）。
+
+## 勘误注（TC-P1-IMPL-ARC-05，2026-11-14 追加；ARC-04 裁定第 2、7 条）
+
+- 决定来源：Manager 采纳（2026-11-14 11:42，TC-P1-IMPL-ARC-05，依据 ARC-04 裁定 a110d644…de04）。
+- ARC-04 裁定全文：共享 box 上 `/workspace/impl-sec01/arc-04-ruling.md`（sha256 `a110d64452ec070704739a46e0ae924378886588c245ce2455f7057144a8de04`），不在仓库内。
+- 本节为追加勘误注，不改原行；原行保留作历史，阅读与实施以本节为准。不构成 ACCEPTED/FROZEN，也不代替任何 li 勾选。
+- §3.3 `approval_decisions` 扩展补一列：
+
+| 列 | 类型 | 空/默认 | 约束 | 用途 |
+|---|---|---|---|---|
+| `requester_principal_id` | TEXT | NULL | 见下 | 申请人主体冗余（从 `approvals.requester_principal_id` 复制），供 SoD 的 DB 兜底 |
+
+- 约束：
+  - `approval_decisions_sod_chk CHECK (approver_id IS NULL OR requester_principal_id IS NULL OR lower(btrim(approver_id)) <> lower(btrim(requester_principal_id)))`；
+  - `approval_decisions_requester_present_chk CHECK (decision_source <> 'API' OR requester_principal_id IS NOT NULL)`；
+  - 两条都按「DROP IF EXISTS → ADD … NOT VALID → VALIDATE」写，可重跑。
+- 规范化口径与应用层 `samePrincipal`（去首尾空白、小写）一致；应用层检查在前，DB 只作兜底。订阅 `owner.userId` 的 SoD 只在应用层。
+- 实施见 `governance/db/migration-v32-sec-approvals.sql:62-63`、`:75-77`（SEC 工作区版本，未提交）；`requester_present_chk` 由 SEC 按 ARC-04 第 2 条追加。
+- :152 `decision_round`：同一条审批上的决策轮次；参数变化一律新建审批，一期恒为 1；两名审批人的先后以 `decided_at` 区分，不递增。见 `sec-approval-api-contract.md` 末尾勘误 E-12-5。
