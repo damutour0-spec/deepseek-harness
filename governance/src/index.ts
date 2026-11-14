@@ -44,6 +44,7 @@ import { registerLeaseV1 } from './lease-v1.js';
 import { registerEvalLevels } from './eval-levels.js';
 import { registerSamplesV1 } from './samples-v1.js';
 import { registerSecResourceRevocation } from './sec-resource-revocation.js';
+import { registerSecApprovals } from './sec-approvals.js';
 import { registerTaskRunReview } from './task-run-review.js';
 import { registerTaskRunOfflineSweep } from './task-run-offline-sweep.js';
 import { registerAutomationDispatch } from './automation/dispatch.js';
@@ -143,6 +144,7 @@ registerLeaseV1(app, pool);      // v3.1 离线授权租约（/api/v1）
 registerEvalLevels(app, pool);   // v3.1 L0/L2 评估聚合（/api/v1）
 registerSamplesV1(app, pool);    // v3.1 回归样本沉淀（/api/v1）
 registerSecResourceRevocation(app, pool); // TC-SEC-02 资源吊销双人复核/R-05 202
+registerSecApprovals(app, pool); // TC-P1-IMPL-SEC-01 SEC 审批接口（创建/查询/nonce/决策/撤回/过期 sweep）
 registerTaskRunReview(app, pool);    // TC-RUN-03 结果投递闸门 + ReviewHold（H-13 一期）
 registerTaskRunOfflineSweep(app, pool); // TC-P1-CLOSE-RUN-01 OQ-52 离线 Lease 到期收口 sweep（TERMINATED_UNCERTAIN）
 registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信

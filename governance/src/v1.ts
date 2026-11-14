@@ -362,17 +362,5 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   });
 
   // ==================== Approvals（通用审批 + 决策，双人可扩展）====================
-  app.get('/api/v1/approvals', async () => {
-    const { rows } = await pool.query('SELECT * FROM approvals ORDER BY created_at DESC LIMIT 200');
-    return { items: rows, nextCursor: null };
-  });
-  app.post('/api/v1/approvals/:id/decide', async (req, reply) => {
-    const { id } = req.params as any;
-    const b = req.body as any;
-    if (!b.decision || !['approve', 'reject'].includes(b.decision)) return fail(reply, 400, 'DECISION_REQUIRED', 'decision must be approve|reject');
-    await pool.query('INSERT INTO approval_decisions (id, approval_id, approver_id, decision, reason) VALUES ($1,$2,$3,$4,$5)', [`ad.${Date.now()}`, id, b.approverId ?? null, b.decision, b.reason ?? null]);
-    await pool.query('UPDATE approvals SET status=$2 WHERE id=$1', [id, b.decision === 'approve' ? 'approved' : 'rejected']);
-    const { rows } = await pool.query('SELECT * FROM approvals WHERE id=$1', [id]);
-    return rows[0];
-  });
+  // TC-P1-IMPL-SEC-01：/api/v1/approvals 全部路由已迁到 sec-approvals.ts（registerSecApprovals），此处不再注册，避免重复路由。
 }
