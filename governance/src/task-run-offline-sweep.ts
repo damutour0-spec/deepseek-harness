@@ -1,5 +1,6 @@
 /**
- * TC-P1-CLOSE-RUN-01：OQ-52 Q4 —— 节点离线且 Lease 到期时，由控制面系统 sweep 收口为 TERMINATED_UNCERTAIN。
+ * TC-P1-CLOSE-RUN-01：OQ-52 Q4 —— 节点离线时，由控制面系统 sweep 收口为 TERMINATED_UNCERTAIN。
+ * TC-P1-CLOSE-RUN-02（2026-11-14）：候选判定按 li 2026-11-14 09:29 裁定改为 node.last_seen 超过 300 秒，不再要求任务级 Lease。
  *
  * 口径来源：decision-log-2026-11-13.md:412-421（b7d5de4，Q4 一期写入 TERMINATED_UNCERTAIN，方案 3）；
  * 草案 .tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md 选项 3；Manager 裁定第 3–7 项。
@@ -16,9 +17,11 @@
  *   （调用角色与 AUTO ttl-sweep 一致：admin / automation-operator，仅 SSO 用户）。
  * - 一期不新增 OFFLINE_HALTED；TERMINATED_PARTIAL 仍只是 termination.partial 标记。
  *
- * 【待 li 拍板第 1–2 项：离线判定、无任务级 Lease】
- * 候选判定由 OfflineCandidateSelector 提供，可通过参数注入替换；默认实现
- * defaultOfflineLeaseCandidateSelector 是保守口径（宁可不选中，也不误杀），不是最终口径。
+ * 【触发条件：li 裁定 2026-11-14 09:29，decision-log-2026-11-13.md L503–542 第 2 条】
+ * - 以 node.last_seen 超过 300 秒判定节点离线并收口（阈值 OFFLINE_NODE_THRESHOLD_SECONDS，可配置）；
+ * - 不新增任务级 Lease，候选判定不要求 Lease；
+ * - 有绑定 Lease 的运行，收口时一并吊销（releaseLeases）。
+ * 候选判定仍由 OfflineCandidateSelector 提供，可通过参数注入替换；默认实现见 defaultOfflineNodeCandidateSelector。
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -59,53 +62,75 @@ export interface CandidateSelectorContext {
 /** 候选判定：可替换。返回仍应被收口的运行。 */
 export type OfflineCandidateSelector = (db: Db, ctx: CandidateSelectorContext) => Promise<OfflineSweepCandidate[]>;
 
+/** li 2026-11-14 09:29 裁定的离线阈值：node.last_seen 超过 300 秒判定离线。 */
+export const OFFLINE_NODE_THRESHOLD_SECONDS = 300;
+/** 部署可用环境变量覆盖阈值（正数秒）；未设或非法时取 OFFLINE_NODE_THRESHOLD_SECONDS。 */
+export const OFFLINE_NODE_THRESHOLD_ENV = 'RUN_OFFLINE_NODE_THRESHOLD_SECONDS';
+
+/** 生效阈值：参数注入 > 环境变量 > 默认 300 秒。 */
+export function offlineNodeThresholdSeconds(override?: number): number {
+  const positive = (value: unknown): number | undefined => {
+    if (value === undefined || value === null || value === '') return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  };
+  return positive(override) ?? positive(process.env[OFFLINE_NODE_THRESHOLD_ENV]) ?? OFFLINE_NODE_THRESHOLD_SECONDS;
+}
+
 /**
- * 默认候选判定（保守口径，【待 li 拍板第 1–2 项】）：
- * - Lease：只认绑定到该 TaskRun 的 policy_lease（task_run_id = run.id）。没有任务级 Lease 的运行一律不选中
- *   （一期派发路径不签发任务级 Lease，因此默认实现在现网基本不会选中任何运行）。
- * - Lease 到期：该运行所有 Lease 的最晚 expires_at 已早于 now（任何未到期 Lease，无论是否吊销，都不选中）。
- * - 节点离线：node.last_seen 与 runtime_instance.last_heartbeat 中较新者早于最晚 Lease 到期时间，
- *   即 Lease 到期后再没收到任何心跳；两者都为空（从未心跳）不选中。
+ * 候选判定（li 裁定 2026-11-14 09:29，decision-log-2026-11-13.md L503–542 第 2 条）：
+ * - 状态是 RUNNING / DISPATCHING / CANCEL_REQUESTED 之一；
+ * - 所在节点 node.last_seen 早于「now − 阈值」（严格早于，默认阈值 300 秒）即判定离线；
+ * - 不要求任务级 Lease，也不看 runtime_instance.last_heartbeat；
+ * - node.last_seen 为 NULL（从未心跳）：裁定原文未写，暂按保守处理，不收口（待 Manager / li 确认）；
  * - 只在调用方租户内（node.tenant_id）。
  */
-export const defaultOfflineLeaseCandidateSelector: OfflineCandidateSelector = async (db, ctx) => {
-  const { rows } = await db.query(
-    `SELECT t.id AS task_run_id, t.status, l.lease_expires_at, l.lease_count,
-            n.last_seen AS node_last_seen, ri.last_heartbeat AS instance_last_heartbeat
-       FROM task_run t
-       JOIN runtime_instance ri ON ri.id=t.runtime_instance_id
-       JOIN node n ON n.id=ri.node_id
-       JOIN (SELECT task_run_id, max(expires_at) AS lease_expires_at, count(*)::int AS lease_count
-               FROM policy_lease WHERE task_run_id IS NOT NULL GROUP BY task_run_id) l ON l.task_run_id=t.id
-      WHERE n.tenant_id=$1
-        AND t.status = ANY($2::text[])
-        AND l.lease_expires_at < $3
-        AND GREATEST(n.last_seen, ri.last_heartbeat) IS NOT NULL
-        AND GREATEST(n.last_seen, ri.last_heartbeat) < l.lease_expires_at
-        AND ($4::text[] IS NULL OR t.id = ANY($4::text[]))
-      ORDER BY t.id
-      LIMIT ${OFFLINE_SWEEP_BATCH_LIMIT}`,
-    [ctx.tenantId, OFFLINE_SWEEP_FROM_STATUSES, ctx.now, ctx.taskRunIds ?? null],
-  );
-  return rows.map((row) => ({
-    taskRunId: row.task_run_id,
-    basis: {
-      selector: 'default-conservative',
-      pendingDecision: '待 li 拍板第 1–2 项（离线判定、无任务级 Lease）',
-      leaseExpiresAt: new Date(row.lease_expires_at).toISOString(),
-      leaseCount: row.lease_count,
-      nodeLastSeen: row.node_last_seen ? new Date(row.node_last_seen).toISOString() : null,
-      instanceLastHeartbeat: row.instance_last_heartbeat ? new Date(row.instance_last_heartbeat).toISOString() : null,
-    },
-  }));
-};
+export function createNodeOfflineCandidateSelector(options: { thresholdSeconds?: number } = {}): OfflineCandidateSelector {
+  return async (db, ctx) => {
+    const thresholdSeconds = offlineNodeThresholdSeconds(options.thresholdSeconds);
+    const cutoff = new Date(ctx.now.getTime() - thresholdSeconds * 1000);
+    const { rows } = await db.query(
+      `SELECT t.id AS task_run_id, t.status, n.id AS node_id, n.last_seen AS node_last_seen
+         FROM task_run t
+         JOIN runtime_instance ri ON ri.id=t.runtime_instance_id
+         JOIN node n ON n.id=ri.node_id
+        WHERE n.tenant_id=$1
+          AND t.status = ANY($2::text[])
+          AND n.last_seen IS NOT NULL
+          AND n.last_seen < $3
+          AND ($4::text[] IS NULL OR t.id = ANY($4::text[]))
+        ORDER BY t.id
+        LIMIT ${OFFLINE_SWEEP_BATCH_LIMIT}`,
+      [ctx.tenantId, OFFLINE_SWEEP_FROM_STATUSES, cutoff, ctx.taskRunIds ?? null],
+    );
+    return rows.map((row) => ({
+      taskRunId: row.task_run_id,
+      basis: {
+        selector: 'node-last-seen',
+        decision: 'li 2026-11-14 09:29（decision-log-2026-11-13.md L503–542 第 2 条）',
+        thresholdSeconds,
+        cutoff: cutoff.toISOString(),
+        nodeId: row.node_id,
+        nodeLastSeen: new Date(row.node_last_seen).toISOString(),
+        fromStatus: row.status,
+      },
+    }));
+  };
+}
+
+/** 默认候选判定：阈值在每次调用时按「环境变量 > 默认 300 秒」取值。 */
+export const defaultOfflineNodeCandidateSelector: OfflineCandidateSelector = createNodeOfflineCandidateSelector();
+/** 兼容 RUN-01（52463e1）导出名；口径已按 li 2026-11-14 09:29 裁定改为节点离线判定，不再要求 Lease。 */
+export const defaultOfflineLeaseCandidateSelector: OfflineCandidateSelector = defaultOfflineNodeCandidateSelector;
 
 export interface OfflineSweepOptions {
   tenantId: string;
   actor: string;
   now?: Date;
-  /** 候选判定注入点（测试或后续口径替换）；默认 defaultOfflineLeaseCandidateSelector。 */
+  /** 候选判定注入点（测试或后续口径替换）；默认按节点离线判定（createNodeOfflineCandidateSelector）。 */
   selectCandidates?: OfflineCandidateSelector;
+  /** 离线阈值（秒）注入；只在未注入 selectCandidates 时生效。默认取环境变量或 300 秒。 */
+  offlineThresholdSeconds?: number;
   /** 证据截止，默认 OQ-51 的 30s。 */
   evidenceDeadlineMs?: number;
 }
@@ -152,7 +177,7 @@ async function beginOfflineTermination(
     if (!run) return await skip('RUN_NOT_FOUND');
     if (run.tenant_id !== ctx.tenantId) return await skip('TENANT_MISMATCH');
     if (!(OFFLINE_SWEEP_FROM_STATUSES as readonly string[]).includes(run.status)) return await skip(`STATUS_${run.status}`);
-    // 行锁内复核：Lease 已续租或心跳已恢复则放弃，不误杀。
+    // 行锁内复核：节点心跳已恢复（node.last_seen 已更新）则放弃，不误杀。
     const still = await ctx.selector(client, { tenantId: ctx.tenantId, now: ctx.now, taskRunIds: [run.id] });
     const current = still.find((item) => item.taskRunId === run.id);
     if (!current) return await skip('CANDIDATE_NO_LONGER_VALID');
@@ -278,7 +303,10 @@ export async function sweepOfflineLeaseExpiry(pool: Pool, options: OfflineSweepO
   const tenantId = options.tenantId;
   if (!tenantId) throw fail(400, 'TENANT_REQUIRED', 'tenantId is required');
   const now = options.now ?? new Date();
-  const selector = options.selectCandidates ?? defaultOfflineLeaseCandidateSelector;
+  const selector = options.selectCandidates
+    ?? (options.offlineThresholdSeconds !== undefined
+      ? createNodeOfflineCandidateSelector({ thresholdSeconds: options.offlineThresholdSeconds })
+      : defaultOfflineNodeCandidateSelector);
   const deadlineMs = Number(options.evidenceDeadlineMs ?? TERMINATION_EVIDENCE_DEADLINE_MS);
   if (!Number.isFinite(deadlineMs) || deadlineMs < 0) throw fail(400, 'INVALID_EVIDENCE_DEADLINE', 'evidenceDeadlineMs must be a non-negative number');
   const result: OfflineSweepResult = { tenantId, checked: 0, terminating: [], uncertain: [], skipped: [] };
@@ -340,7 +368,8 @@ function requireSweepOperator(req: FastifyRequest): any {
 
 export function registerTaskRunOfflineSweep(app: FastifyInstance, pool: Pool) {
   // 部署方按固定间隔调用（见 governance/README.md「离线 Lease 到期收口 sweep」）；进程内不起定时器。
-  // 端点不接受 now / 候选注入，防止调用方快进证据截止或指定收口对象。
+  // 端点不接受 now / 候选 / 阈值注入，防止调用方快进证据截止或指定收口对象；
+  // 候选判定固定为 li 2026-11-14 09:29 裁定的节点离线判定（阈值可由环境变量 RUN_OFFLINE_NODE_THRESHOLD_SECONDS 配置）。
   app.post(OFFLINE_SWEEP_PATH, async (req: FastifyRequest, reply: FastifyReply) => {
     try {
       const auth = requireSweepOperator(req);

@@ -1,7 +1,8 @@
 // TC-P1-CLOSE-RUN-01：OQ-52 Q4 一期写入 TERMINATED_UNCERTAIN（节点离线且 Lease 到期的系统 sweep 收口，真实 PostgreSQL）
 // 覆盖：两段收口（TERMINATING → 证据截止后 TERMINATED_UNCERTAIN）/ 三种来源状态 / CANCEL_REQUESTED 新边仅 sweep 可走 /
 //       迟到上报 409 + 证据 + 审计且终态不变 / 终态不可回退 / 并发与乱序不倒退 / 默认候选判定保守 / sweep 端点鉴权。
-// 注意：默认候选判定（离线 + 任务级 Lease 到期）待 li 拍板第 1–2 项，本文件对它只验证「保守、不误杀」。
+// TC-P1-CLOSE-RUN-02（2026-11-14）：默认候选判定按 li 2026-11-14 09:29 裁定（decision-log L503–542）改为 node.last_seen 超过 300 秒，
+//       不要求任务级 Lease；补 299/301 秒边界、无 Lease 收口、绑定 Lease 吊销、非来源状态不收口。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -20,8 +21,13 @@ import {
   canTransition,
 } from '../src/task-run-state.ts';
 import {
+  OFFLINE_NODE_THRESHOLD_ENV,
+  OFFLINE_NODE_THRESHOLD_SECONDS,
   OFFLINE_SWEEP_PATH,
+  createNodeOfflineCandidateSelector,
   defaultOfflineLeaseCandidateSelector,
+  defaultOfflineNodeCandidateSelector,
+  offlineNodeThresholdSeconds,
   registerTaskRunOfflineSweep,
   sweepOfflineLeaseExpiry,
 } from '../src/task-run-offline-sweep.ts';
@@ -32,6 +38,7 @@ const USER = 'mfg';
 const PASS = 'mfg';
 const TENANT_A = 'tenant-a';
 const TENANT_B = 'tenant-b';
+const TENANT_C = 'tenant-c';
 const DEADLINE_MS = 30_000;
 
 let epg;
@@ -115,33 +122,35 @@ before(async () => {
        (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
      VALUES ('asg.a','dsh-a','role.a','rel.a','ba.a','sha256:artifact','ready',true,true)`,
   );
-  // 租户 B：默认候选判定与端点用例（离线 / 在线 / 从未心跳三类节点）
+  // 租户 B：默认候选判定与端点用例（li 2026-11-14 09:29 裁定：node.last_seen 超过 300 秒判定离线）
+  // node-b-off：10 分钟前心跳（离线），实例 last_heartbeat 刚刚更新（证明不再看实例心跳）；
+  // node-b-on：刚心跳（在线）；node-b-never：last_seen 为 NULL（从未心跳，保守不收口）。
   await client.query(`INSERT INTO node (id, name, tenant_id, status, last_seen) VALUES ('node-b-off','b-off',$1,'registered', now() - interval '10 minutes')`, [TENANT_B]);
   await client.query(`INSERT INTO node (id, name, tenant_id, status, last_seen) VALUES ('node-b-on','b-on',$1,'registered', now())`, [TENANT_B]);
   await client.query(`INSERT INTO node (id, name, tenant_id, status, last_seen) VALUES ('node-b-never','b-never',$1,'registered', NULL)`, [TENANT_B]);
-  await client.query(`INSERT INTO runtime_instance (id, node_id, status, accept_new_tasks) VALUES ('dsh-b-off','node-b-off','ready',true)`);
+  await client.query(`INSERT INTO runtime_instance (id, node_id, status, accept_new_tasks, last_heartbeat) VALUES ('dsh-b-off','node-b-off','ready',true, now())`);
   await client.query(`INSERT INTO runtime_instance (id, node_id, status, accept_new_tasks) VALUES ('dsh-b-on','node-b-on','ready',true)`);
   await client.query(`INSERT INTO runtime_instance (id, node_id, status, accept_new_tasks) VALUES ('dsh-b-never','node-b-never','ready',true)`);
   const runsB = [
-    ['run.b.off.expired', 'dsh-b-off', 'RUNNING'],
     ['run.b.off.nolease', 'dsh-b-off', 'RUNNING'],
-    ['run.b.off.future', 'dsh-b-off', 'RUNNING'],
-    ['run.b.off.mixed', 'dsh-b-off', 'RUNNING'],
+    ['run.b.off.lease', 'dsh-b-off', 'RUNNING'],
+    ['run.b.off.dispatching', 'dsh-b-off', 'DISPATCHING'],
+    ['run.b.off.cancelreq', 'dsh-b-off', 'CANCEL_REQUESTED'],
+    ['run.b.off.pending', 'dsh-b-off', 'PENDING'],
+    ['run.b.off.awaiting', 'dsh-b-off', 'AWAITING_REVIEW'],
     ['run.b.off.done', 'dsh-b-off', 'COMPLETED'],
-    ['run.b.on.expired', 'dsh-b-on', 'RUNNING'],
-    ['run.b.never.expired', 'dsh-b-never', 'RUNNING'],
+    ['run.b.off.terminated', 'dsh-b-off', 'TERMINATED'],
+    ['run.b.on.running', 'dsh-b-on', 'RUNNING'],
+    ['run.b.never.running', 'dsh-b-never', 'RUNNING'],
   ];
   for (const [id, instance, status] of runsB) {
     await client.query('INSERT INTO task_run (id, runtime_instance_id, status) VALUES ($1,$2,$3)', [id, instance, status]);
   }
+  // 绑定 Lease：lease.b.1 未到期、未吊销，收口时应被一并吊销；其余用于证明 Lease 不再影响候选判定。
   const leasesB = [
-    ['lease.b.1', 'run.b.off.expired', 'dsh-b-off', "now() - interval '5 minutes'", false],
-    ['lease.b.2', 'run.b.off.future', 'dsh-b-off', "now() + interval '10 minutes'", false],
-    ['lease.b.3', 'run.b.off.mixed', 'dsh-b-off', "now() - interval '5 minutes'", false],
-    ['lease.b.4', 'run.b.off.mixed', 'dsh-b-off', "now() + interval '10 minutes'", true],
-    ['lease.b.5', 'run.b.off.done', 'dsh-b-off', "now() - interval '5 minutes'", false],
-    ['lease.b.6', 'run.b.on.expired', 'dsh-b-on', "now() - interval '5 minutes'", false],
-    ['lease.b.7', 'run.b.never.expired', 'dsh-b-never', "now() - interval '5 minutes'", false],
+    ['lease.b.1', 'run.b.off.lease', 'dsh-b-off', "now() + interval '10 minutes'", false],
+    ['lease.b.2', 'run.b.on.running', 'dsh-b-on', "now() - interval '5 minutes'", false],
+    ['lease.b.3', 'run.b.off.done', 'dsh-b-off', "now() + interval '10 minutes'", false],
   ];
   for (const [id, run, instance, expires, revoked] of leasesB) {
     await client.query(
@@ -149,6 +158,12 @@ before(async () => {
        VALUES ($1,$2,$3,$4,'run.execute',${expires},$5)`,
       [id, TENANT_B, instance, run, revoked],
     );
+  }
+  // 租户 C：300 秒阈值边界用例（last_seen 在用例里按固定 now 设置）
+  for (const suffix of ['299', '301']) {
+    await client.query(`INSERT INTO node (id, name, tenant_id, status) VALUES ($1,$1,$2,'registered')`, [`node-c-${suffix}`, TENANT_C]);
+    await client.query(`INSERT INTO runtime_instance (id, node_id, status, accept_new_tasks) VALUES ($1,$2,'ready',true)`, [`dsh-c-${suffix}`, `node-c-${suffix}`]);
+    await client.query('INSERT INTO task_run (id, runtime_instance_id, status) VALUES ($1,$2,$3)', [`run.c.${suffix}`, `dsh-c-${suffix}`, 'RUNNING']);
   }
   await client.end();
 
@@ -470,14 +485,53 @@ test('并发与乱序不倒退：sweep 与迟到 complete 竞争、并发 sweep�
   assert.equal((await lateEvents(ooo)).length, 1);
 });
 
-test('默认候选判定保守（待 li 拍板第 1–2 项）：只选中有任务级 Lease 且全部到期、到期后再无心跳的运行', async () => {
-  const found = await defaultOfflineLeaseCandidateSelector(pool, { tenantId: TENANT_B, now: new Date() });
-  assert.deepEqual(found.map((c) => c.taskRunId), ['run.b.off.expired']);
-  assert.equal(found[0].basis.selector, 'default-conservative');
-  assert.equal(found[0].basis.leaseCount, 1);
+test('默认候选判定（li 2026-11-14 09:29 裁定）：node.last_seen 超过 300 秒即选中，不要求 Lease、不看实例心跳、last_seen 为空不选中', async () => {
+  assert.equal(OFFLINE_NODE_THRESHOLD_SECONDS, 300);
+  assert.equal(offlineNodeThresholdSeconds(), 300);
+  assert.equal(defaultOfflineLeaseCandidateSelector, defaultOfflineNodeCandidateSelector); // 兼容旧导出名
+  const found = await defaultOfflineNodeCandidateSelector(pool, { tenantId: TENANT_B, now: new Date() });
+  assert.deepEqual(found.map((c) => c.taskRunId), ['run.b.off.cancelreq', 'run.b.off.dispatching', 'run.b.off.lease', 'run.b.off.nolease']);
+  assert.ok(found.every((c) => c.basis.selector === 'node-last-seen' && c.basis.thresholdSeconds === 300 && c.basis.nodeId === 'node-b-off'));
   // 租户隔离：租户 A 下看不到租户 B 的运行
-  const crossTenant = await defaultOfflineLeaseCandidateSelector(pool, { tenantId: TENANT_A, now: new Date() });
+  const crossTenant = await defaultOfflineNodeCandidateSelector(pool, { tenantId: TENANT_A, now: new Date() });
   assert.ok(!crossTenant.some((c) => c.taskRunId.startsWith('run.b.')));
+});
+
+test('300 秒阈值边界：离线 299 秒不收口，301 秒收口；阈值可由参数与环境变量配置', async () => {
+  const now = new Date();
+  await pool.query('UPDATE node SET last_seen=$2 WHERE id=$1', ['node-c-299', new Date(now.getTime() - 299_000)]);
+  await pool.query('UPDATE node SET last_seen=$2 WHERE id=$1', ['node-c-301', new Date(now.getTime() - 301_000)]);
+
+  const ids = async (selector) => (await selector(pool, { tenantId: TENANT_C, now })).map((c) => c.taskRunId);
+  assert.deepEqual(await ids(defaultOfflineNodeCandidateSelector), ['run.c.301']);
+  // 参数注入：阈值 600 秒时两者都不算离线；阈值 200 秒时两者都算离线
+  assert.deepEqual(await ids(createNodeOfflineCandidateSelector({ thresholdSeconds: 600 })), []);
+  assert.deepEqual(await ids(createNodeOfflineCandidateSelector({ thresholdSeconds: 200 })), ['run.c.299', 'run.c.301']);
+  // 环境变量：非法值回落默认 300
+  const saved = process.env[OFFLINE_NODE_THRESHOLD_ENV];
+  try {
+    process.env[OFFLINE_NODE_THRESHOLD_ENV] = '200';
+    assert.equal(offlineNodeThresholdSeconds(), 200);
+    assert.deepEqual(await ids(defaultOfflineNodeCandidateSelector), ['run.c.299', 'run.c.301']);
+    process.env[OFFLINE_NODE_THRESHOLD_ENV] = 'abc';
+    assert.equal(offlineNodeThresholdSeconds(), 300);
+    assert.equal(offlineNodeThresholdSeconds(120), 120); // 参数注入优先于环境变量
+  } finally {
+    if (saved === undefined) delete process.env[OFFLINE_NODE_THRESHOLD_ENV];
+    else process.env[OFFLINE_NODE_THRESHOLD_ENV] = saved;
+  }
+
+  // sweep 用默认判定：先用 600 秒阈值注入，不收口；再用默认 300 秒，只收口 301 秒那条
+  const none = await sweepOfflineLeaseExpiry(pool, { tenantId: TENANT_C, actor: 'u.sweeper', now, offlineThresholdSeconds: 600 });
+  assert.deepEqual(none.terminating, []);
+  const swept = await sweepOfflineLeaseExpiry(pool, { tenantId: TENANT_C, actor: 'u.sweeper', now });
+  assert.deepEqual(swept.terminating, ['run.c.301']);
+  assert.equal(await statusOf('run.c.301'), 'TERMINATING');
+  assert.equal(await statusOf('run.c.299'), 'RUNNING');
+  const row = await runRow('run.c.301');
+  assert.equal(row.termination.reason, 'LEASE_EXPIRED');
+  assert.equal(row.termination.candidateBasis.thresholdSeconds, 300);
+  assert.deepEqual(row.termination.releasedLeaseIds, []); // 没有任务级 Lease 也照样收口
 });
 
 test('sweep 端点鉴权：未认证 401、节点 / 服务身份 403、角色不对 403、跨租户 403，均不改状态并留拒绝审计', async () => {
@@ -495,34 +549,47 @@ test('sweep 端点鉴权：未认证 401、节点 / 服务身份 403、角色不
   const cross = await inject({ method: 'POST', url: `${OFFLINE_SWEEP_PATH}?tenantId=${TENANT_A}`, headers: operatorB });
   assert.equal(cross.statusCode, 403, cross.body);
   assert.equal(cross.json().error.code, 'TENANT_ACCESS_DENIED');
-  assert.equal(await statusOf('run.b.off.expired'), 'RUNNING');
+  assert.equal(await statusOf('run.b.off.nolease'), 'RUNNING');
   const denies = (await pool.query("SELECT * FROM authz_log WHERE action='task.offline_lease_sweep' AND allowed=false AND user_id='u.reviewer-b'")).rows;
   assert.equal(denies.length, 1);
   assert.equal(JSON.parse(denies[0].data_scope).reason, 'RUN_SWEEP_FORBIDDEN');
 });
 
-test('sweep 端点：automation-operator 按默认候选判定推进到 TERMINATING，截止前再调不落终态；admin 也可调用', async () => {
+test('sweep 端点：没有 Lease 的离线运行被收口，绑定的 Lease 被吊销，不在三种来源状态的不收口；截止前再调不落终态', async () => {
   const res = await inject({ method: 'POST', url: OFFLINE_SWEEP_PATH, headers: operatorB, payload: { now: '2099-01-01T00:00:00Z' } });
   assert.equal(res.statusCode, 200, res.body);
   const body = res.json();
   assert.equal(body.tenantId, TENANT_B);
-  assert.deepEqual(body.terminating, ['run.b.off.expired']);
-  const row = await runRow('run.b.off.expired');
-  assert.equal(row.status, 'TERMINATING');
-  assert.equal(row.termination.candidateBasis.selector, 'default-conservative');
-  assert.equal((await pool.query('SELECT revoked FROM policy_lease WHERE id=$1', ['lease.b.1'])).rows[0].revoked, true);
-  for (const id of ['run.b.off.nolease', 'run.b.off.future', 'run.b.off.mixed', 'run.b.on.expired', 'run.b.never.expired']) {
-    assert.equal(await statusOf(id), 'RUNNING', id);
-  }
-  assert.equal(await statusOf('run.b.off.done'), 'COMPLETED');
+  assert.deepEqual([...body.terminating].sort(), ['run.b.off.cancelreq', 'run.b.off.dispatching', 'run.b.off.lease', 'run.b.off.nolease']);
 
-  // 请求体里的 now 被忽略：截止前再次调用不会落终态
+  // 没有 Lease 的离线运行被收口
+  const noLease = await runRow('run.b.off.nolease');
+  assert.equal(noLease.status, 'TERMINATING');
+  assert.equal(noLease.termination.candidateBasis.selector, 'node-last-seen');
+  assert.deepEqual(noLease.termination.releasedLeaseIds, []);
+  // 有绑定 Lease 时一并吊销（Lease 本身尚未到期）
+  const withLease = await runRow('run.b.off.lease');
+  assert.equal(withLease.status, 'TERMINATING');
+  assert.deepEqual(withLease.termination.releasedLeaseIds, ['lease.b.1']);
+  assert.equal((await pool.query('SELECT revoked FROM policy_lease WHERE id=$1', ['lease.b.1'])).rows[0].revoked, true);
+  // 不在三种来源状态的不收口，其绑定 Lease 也不动
+  for (const [id, status] of [['run.b.off.pending', 'PENDING'], ['run.b.off.awaiting', 'AWAITING_REVIEW'], ['run.b.off.done', 'COMPLETED'], ['run.b.off.terminated', 'TERMINATED']]) {
+    assert.equal(await statusOf(id), status, id);
+    assert.equal((await runRow(id)).termination, null, id);
+  }
+  assert.equal((await pool.query('SELECT revoked FROM policy_lease WHERE id=$1', ['lease.b.3'])).rows[0].revoked, false);
+  // 在线节点、last_seen 为空的节点不收口
+  assert.equal(await statusOf('run.b.on.running'), 'RUNNING');
+  assert.equal(await statusOf('run.b.never.running'), 'RUNNING');
+
+  // 请求体里的 now 被忽略：截止前再次调用不会落终态；admin 也可调用
   const again = await inject({ method: 'POST', url: OFFLINE_SWEEP_PATH, headers: adminB });
   assert.equal(again.statusCode, 200, again.body);
   assert.deepEqual(again.json().uncertain, []);
-  assert.equal(await statusOf('run.b.off.expired'), 'TERMINATING');
+  assert.deepEqual(again.json().terminating, []);
+  assert.equal(await statusOf('run.b.off.nolease'), 'TERMINATING');
 
-  const audits = await auditRows('run.b.off.expired', 'task.offline_lease_sweep');
+  const audits = await auditRows('run.b.off.nolease', 'task.offline_lease_sweep');
   assert.equal(audits.length, 1);
   assert.equal(audits[0].user_id, 'u.operator-b');
 });
