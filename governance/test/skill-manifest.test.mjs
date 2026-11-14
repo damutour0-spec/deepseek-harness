@@ -245,6 +245,7 @@ function readyRelease() {
   const db = releaseFixtureDb();
   db.state.artifacts.push({ id: 'ba.1', role_package_id: 'rp@1.0.0', runtime_type: 'dsh', runtime_version: '0.2.1', compiler_version: 'dsh-compiler-0.2.0', content_digest: fixtureArtifactDigest, dependency_manifest: { patch: [] } });
   db.state.releases[0].content_digest = fixtureArtifactDigest;
+  db.state.releases[0].evaluation_run_id = 'evr.1'; // R-2 A+：审批时固定的评估
   db.state.evaluationRuns.push({ id: 'evr.1', artifact_id: 'ba.1', content_digest: fixtureArtifactDigest, release_id: 'rel.1', release_content_digest: fixtureArtifactDigest, dataset_version: 'ds.2026-11', gate_version: 'artifact-technical-gate-v1', status: 'passed', checks: [], finished_at: new Date().toISOString() });
   return db;
 }
@@ -379,7 +380,6 @@ function fakeReply() {
 
 test('artifact evaluation can bind to a release with its exact digest (AC-3)', async () => {
   const db = readyRelease();
-  db.state.evaluationRuns.length = 0;
   const evaluation = await runArtifactEvaluation(db, { body: { artifactId: 'ba.1', datasetVersion: 'ds.2026-11', releaseId: 'rel.1', id: 'evr.9' } }, fakeReply());
   assert.equal(evaluation.release_id, 'rel.1');
   assert.equal(evaluation.release_content_digest, fixtureArtifactDigest);
@@ -387,7 +387,9 @@ test('artifact evaluation can bind to a release with its exact digest (AC-3)', a
   assert.equal(evaluation.gateDecision, 'passed');
   const binding = await loadBoundEvaluation(db, db.state.releases[0]);
   assert.equal(binding.bound, true);
-  assert.equal(binding.run.id, 'evr.9');
+  // R-2 A+：审批后补跑的带 release 评估只作记录，不替换审批时固定的 evaluation_run_id
+  assert.equal(binding.run.id, 'evr.1');
+  assert.equal(db.state.releases[0].evaluation_run_id, 'evr.1');
 });
 
 test('evaluation rejects release/artifact mismatch and stale digests fail-closed (INV-02)', async () => {
@@ -486,4 +488,46 @@ test('release manifest routes enforce principal and tenant authorization (P2-2)'
     if (saved.priv === undefined) delete process.env.RELEASE_SIGNING_PRIVATE_KEY; else process.env.RELEASE_SIGNING_PRIVATE_KEY = saved.priv;
     if (saved.pub === undefined) delete process.env.RELEASE_SIGNING_PUBLIC_KEY; else process.env.RELEASE_SIGNING_PUBLIC_KEY = saved.pub;
   }
+});
+
+// ==================== TC-P1-IMPL-RBR-00 R-1：可签发状态与 002 状态机 / Fleet 对齐 ====================
+// 依据：EAAGP-002/tc-d3-arc-02-v21-diff-2026-11-13.md:14、:66；release-state-machine.md:75；fleet-v1.ts:249,618。
+
+test('ReleaseManifest issues from every dispatchable release status incl. ONLINE_EVALUATING (R-1)', async () => {
+  for (const status of ['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE']) {
+    const db = readyRelease();
+    db.state.releases[0].status = status;
+    const envelope = await issueReleaseManifest(db, { releaseId: 'rel.1', createdBy: 'svc.test' });
+    assert.equal(envelope.manifest.releaseId, 'rel.1', `status ${status} must be publishable`);
+  }
+  for (const status of ['PENDING_APPROVAL', 'REJECTED', 'PAUSED', 'SUPERSEDED', 'FAILED', 'CANCELLED']) {
+    const db = readyRelease();
+    db.state.releases[0].status = status;
+    await assert.rejects(issueReleaseManifest(db, { releaseId: 'rel.1', createdBy: 'svc.test' }), (error) => error.status === 409 && error.code === 'RELEASE_NOT_PUBLISHABLE', `status ${status} must stay non-publishable`);
+  }
+});
+
+// ==================== TC-P1-IMPL-RBR-00 R-2：只认审批固定的 evaluation_run_id（架构口径 A+，TC-P1-IMPL-ARC-03） ====================
+
+test('R-2: unpinned release is not bound even when a passed release-bound evaluation exists', async () => {
+  const db = readyRelease();
+  db.state.releases[0].evaluation_run_id = null;
+  assert.equal(db.state.evaluationRuns.some((run) => run.release_id === 'rel.1' && run.status === 'passed'), true);
+  assert.equal(await loadBoundEvaluation(db, db.state.releases[0]), null);
+  await assert.rejects(issueReleaseManifest(db, { releaseId: 'rel.1', createdBy: 'svc.test' }), (error) => error.status === 409 && error.code === 'EVALUATION_NOT_BOUND');
+});
+
+test('R-2: pinned evaluation must belong to this release and artifact', async () => {
+  const otherRelease = readyRelease();
+  otherRelease.state.evaluationRuns[0].release_id = 'rel.other';
+  assert.equal((await loadBoundEvaluation(otherRelease, otherRelease.state.releases[0])).bound, false);
+  await assert.rejects(issueReleaseManifest(otherRelease, { releaseId: 'rel.1', createdBy: 'svc.test' }), (error) => error.status === 409 && error.code === 'EVALUATION_STALE');
+
+  const otherArtifact = readyRelease();
+  otherArtifact.state.evaluationRuns[0].artifact_id = 'ba.99';
+  assert.equal((await loadBoundEvaluation(otherArtifact, otherArtifact.state.releases[0])).bound, false);
+
+  const approvalOnly = readyRelease();
+  approvalOnly.state.evaluationRuns[0].release_id = null;
+  assert.equal((await loadBoundEvaluation(approvalOnly, approvalOnly.state.releases[0])).bound, true, 'approval-time evaluation without release_id stays valid');
 });

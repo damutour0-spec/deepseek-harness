@@ -244,7 +244,7 @@ async function impact(pool: Pool, req: any, reply: any) {
 // ==================== T4-ASSET：ReleaseManifest（契约 §2.1/§2.2/§3）与评估绑定 ====================
 
 export const RELEASE_MANIFEST_SCHEMA_VERSION = 'eaagp.release-manifest/v1';
-const PUBLISHABLE_RELEASE_STATUSES = new Set(['APPROVED', 'CANARY', 'ROLLOUT', 'ACTIVE']);
+const PUBLISHABLE_RELEASE_STATUSES = new Set(['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE']);
 const MANIFEST_ENTRY_LIMIT = 512;
 const MANIFEST_SIZE_LIMIT_BYTES = 256 * 1024;
 const USAGE_TYPE_TO_ENTRY: Record<string, 'TOOL' | 'SKILL' | 'KB' | 'MEMORY'> = { tools: 'TOOL', skills: 'SKILL', knowledge: 'KB', contexts: 'MEMORY' };
@@ -277,11 +277,12 @@ export function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys
   return { digestBound, signatureValid };
 }
 
-export async function loadBoundEvaluation(db: Db, release: { id: string; content_digest: string; evaluation_run_id?: string | null }): Promise<{ run: any; bound: boolean } | null> {
-  const direct = (await db.query('SELECT * FROM evaluation_runs WHERE release_id=$1 ORDER BY finished_at DESC NULLS LAST LIMIT 1', [release.id])).rows[0];
-  const run = direct ?? (release.evaluation_run_id ? (await db.query('SELECT * FROM evaluation_runs WHERE id=$1', [release.evaluation_run_id])).rows[0] : null);
+export async function loadBoundEvaluation(db: Db, release: { id: string; content_digest: string; artifact_id?: string | null; evaluation_run_id?: string | null }): Promise<{ run: any; bound: boolean } | null> {
+  // R-2（TC-P1-IMPL-RBR-00，架构口径 A+）：只认审批时固定的 package_release.evaluation_run_id；带 releaseId 的补跑评估只作记录，不参与绑定。
+  if (!release.evaluation_run_id) return null;
+  const run = (await db.query('SELECT * FROM evaluation_runs WHERE id=$1', [release.evaluation_run_id])).rows[0];
   if (!run) return null;
-  const bound = run.status === 'passed' && run.content_digest === release.content_digest;
+  const bound = run.status === 'passed' && run.content_digest === release.content_digest && run.artifact_id === release.artifact_id && (run.release_id == null || run.release_id === release.id);
   return { run, bound };
 }
 
