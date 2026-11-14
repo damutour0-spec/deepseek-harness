@@ -118,3 +118,5 @@
 | 会话资源交付流程 | 采纳 **8 步流程**（选择 Agent → 创建 Session → 解析 RoleDefinition → 解析依赖 → 权限计算 → SessionManifest → DSH 装载 → Ready）；并细化为“两级 Manifest + 类型化交付” | 同上 §4 |
 
 > 决策人：Human；日期：2026-11-11。Manager 需写入正式 Decision Log；新增未决项 OQ-36～OQ-43 见 [open-questions](./open-questions.md)。
+
+> **编号注（2026-11-14 追加，TC-MGR-04 收口；不改写上文）**：L96 的「OQ-37 Session 执行位置」是 Manager 后加口径的旧号，按 Manager 裁定 2026-11-14 00:24（裁定 1）读作 **OQ-45**；Human 已于 2026-11-11 按 A 批准（`open-questions.md` L148）。同表 L95 OQ-36、L97 OQ-38、L98 OQ-39、L99 OQ-40 同属 Manager 口径，分别读作 **OQ-44、OQ-46、OQ-47、OQ-48**。L114「强制清单边界见 OQ-36」和 L120「OQ-36～OQ-43」指 Architect 口径，按原号读。只改编号，不改内容。依据：`decisions/decision-log-2026-11-13.md` L428–L444；`open-questions.md` L209–L256。

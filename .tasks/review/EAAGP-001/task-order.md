@@ -111,3 +111,58 @@ git diff --check
 | 2026-11-06 | REVIEW | Manager Agent | Architect A 七份设计交付物已回收；设计清单已完成，待 Developer／QA／Human 评审 | task-completion-report.md；[Manager 集成审查](../manager-integration-review.md) |
 | 2026-11-09 | REVIEW（实施已授权） | Human / Manager Agent | Human 按 M-4 对 EAAGP-001 Studio 编码合规化，另建实施 Task Order [EAAGP-101](../../approved/EAAGP-101-STUDIO-IMPL/task-order.md)；本设计任务仍保持 REVIEW，W00 跨域门禁未退出 | 本文件；EAAGP-101 task-order.md |
 | 2026-11-10 | REVIEW（跨域门禁已关闭，待 Human 设计验收） | Manager Agent | 跨域 C-01～C-07 全部 PASS（DESIGN_ALIGNED，open=0）；Architect A 完成 R1–R5 返工（Action canonical 化、Principal／Decision、六段键、权威闭包、ShareGrant）；Manager 固化共享幂等向量并修正共享文件顺序。独立 QA、Human 目标设计验收、实施 Task Order 与生产实施仍未执行 | [跨域评审 §10](../cross-domain-joint-review.md)；[复用结果](../cross-domain-joint-review-results.json) |
+
+## 追加注（TC-D3-ARC-01，2026-11-13，Architect）
+
+> 只追加，不改上文任何原文（含头部 Status 行与 `[ ]` 标记）。依据：`.tasks/review/eaagp-001-003-audit-retro-2026-11-13.md:194-199`；差分正文：`.tasks/review/EAAGP-001/tc-d3-arc-01-v21-diff-2026-11-13.md`（DRAFT，待 SEC-03 定稿）。
+
+- **头部状态更新（追加注）**：当前状态应读作“REVIEW（跨域门禁已关闭；v2.1 差分草案已提交，待 SEC-03 定稿与独立 QA）”。DESIGN-E0 当前为 4/4 数据检查、14/14 核心场景 PASS（2026-11-13 在只读副本复跑），上文 `:18` 的 8/8 为历史值。
+- **checklist `:58` 实施切片**：设计交付物闭环 ✅。S1～S8 均含范围（UI/API/Service/DB/权限/测试/文档）、精确文件边界、Migration 顺序、Demo、依赖、回滚、完成判据（`implementation-slices.md:42-666`），唯一主责 Full-stack Developer A（`:10`），需求覆盖 9/9（`:678-690`）。Developer 可实施性评审（AC-6 验证方法）未发生，归 `:60`。v2.1 增量切片见差分 DRAFT-ARC-10，其 S3/Tool 部分待 SEC-03。
+- **checklist `:59` 验收用例与 E0–E3**：设计交付物闭环 ✅。`acceptance-plan.md` 覆盖 E0～E3（`:12-17`）、正常（§3）、异常（§4）、越权（§5）、并发（§6）、持久化/Migration/回滚（§7）、退出条件（§12）。计划仍为 NOT RUN（`:6`），QA 独立评审（AC-7）归 `:60`。
+- **checklist `:60` 分层评审**：未闭环 ❌。无 `qa-review-report.md`，Independent Reviewer 待分配（`:14`）。阻塞：TC-D3-QA-02、TC-D3-MGR-04、TC-D3-MGR-06。
+- **v2.1 差分要点**：ADR-0009/0010 对资产中心有直接影响（交付元数据、Tool 执行模式）；已实现的 ReleaseManifest（`governance/src/asset-production.ts:244-443`）读取的资产字段在本设计包对象模型中未定义；MODEL 条目未实现也未设计。详见差分 §2～§4。
+- 本注未提交（D-16）。§10 状态记录表的 11-13 状态行由 Manager 按 TC-D3-MGR-01 统一追加（单一状态真源），本注不代写。
+
+## 当前有效状态（2026-11-14，TC-P1-CLOSE-ARC-01）
+
+> 只追加，不改上文任何原行（含第 5 行 Status、第 18 行、第 58–60 行 `[ ]` 标记和第 103–113 行状态表）。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8），基线 HEAD `1fa4a3f`。本节不是 §10 状态表的状态行（状态行由 Manager 按 TC-D3-MGR-01 追加，`../eaagp-001-003-audit-retro-2026-11-13.md:113-117`），不标 ACCEPTED／FROZEN。
+
+### 1. 被取代的旧行与以哪条为准
+
+| 旧行 | 原文要点 | 被哪条更晚记录取代 | 以哪条为准 |
+|---|---|---|---|
+| 第 5 行 | 「REVIEW（Architect 设计包已提交，待 Full-stack 可实施性评审和独立 QA）」 | 第 113 行（2026-11-10 状态行「REVIEW（跨域门禁已关闭，待 Human 设计验收）」）；`../cross-domain-joint-review.md:216-232`「Architect A 五项跨域返工复审」 | 第 113 行。该行没有写可实施性评审，但第 60 行「Developer 可实施性评审」仍未完成，所以第 5 行所列的「可实施性评审、独立 QA」两项仍然有效。 |
+| 第 18 行 | DESIGN-E0「4/4 数据检查、8/8 核心场景 PASS」 | `./scenario-validation-report.md:8`「场景结果：14/14 PASS」（工作区，未提交，执行时间 2026-11-12T10:30:21+08:00） | 14/14。2026-11-14 在 box 只读副本复跑 `run_validation.py --domain all`，结果为 `schema=4/4 scenarios=14/14 overall=PASS`（DESIGN-E0，不是实现验收）。 |
+| 第 112 行 | 「REVIEW（实施已授权）」（EAAGP-101） | 第 113 行 | 第 113 行。EAAGP-101 实施授权不等于本设计任务验收。 |
+| 第 113 行 | 2026-11-10 状态行 | 无更晚的状态行 | 现行状态行。另依 `../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:410`（li 23:20 范围）：EAAGP-001～003 本次不冻结，仍为 REVIEW／DRAFT，待独立 QA 与 Human 验收。 |
+| 第 119 行 | TC-D3-ARC-01 追加注中的「头部状态更新」 | — | 该注未提交（见第 3 节），只作参考；现行状态以第 113 行和本节为准。 |
+
+### 2. 当前仍缺
+
+- 独立 QA：没有 `./qa-review-report.md`；TC-D3-QA-02 未开始（`../eaagp-001-003-audit-retro-2026-11-13.md:231-235`）。
+- Developer 可实施性评审：第 60 行仍为 `[ ]`；第 58–59 行 `[ ]` 的设计交付物核对见第 120–121 行（未提交注）。
+- 001 待决政策签批卡（TC-D3-MGR-04，审计复盘第 225–229 行）：未产出（决策日志第 408 行「本条不含 TC-D3-MGR-04」）。
+- Human 目标设计验收（TC-D3-MGR-06，审计复盘第 243–247 行）：未进行。验收清单见 `../EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md`（只列判断点，不代 li 勾选）。
+
+### 3. TC-D3-ARC-01 未提交材料是否纳入本次验收基线（建议，是否纳入由 Manager／li 决定）
+
+- **提交状态（2026-11-14 核实）**：`./tc-d3-arc-01-v21-diff-2026-11-13.md` 未跟踪（`git status` 为 `??`，`git log` 无记录）；本文件第 114–124 行「追加注（TC-D3-ARC-01）」未提交（`git diff` +11 行）。
+- **依赖现状**：差分第 5 行写「待 SEC-03 定稿」「仓库内无产出」，此句已过时。SEC-03 已有产出 `../EAAGP-003/sec-03-reconcile-2026-11-13.md`（第 3 行「Manager 2026-11-13 17:19（UTC+8）裁定，属实施口径」，提交 `611a0b8` 及其后）。但 SEC-03 对账文档和 `../EAAGP-003/action-registry.json` 中检索不到 `manifest`，所以差分里标【待 SEC-03】的几项仍然开放：manifest 签发／读取／校验的 canonical Action（差分第 89 行）、DRAFT-ARC-05 Tool 字段与风险词表（第 100 行）、DRAFT-ARC-10 的 S3 部分（第 105 行）。另外，差分行号取自 2026-11-13 15:20 快照（第 9 行），`governance/src/asset-production.ts` 至今仍是未提交修改，行号可能漂移。
+- **建议**：纳入本次验收基线，身份是「v2.1 差分草案（DRAFT）」，不是设计包正文，也不作为 ACCEPTED 依据。理由：① TC-D3-QA-02 依赖 TC-D3-ARC-01（审计复盘第 235 行）；② 审计复盘把「未吸收平台 v2.1」列为 001 NOT READY 的缺口②（第 36 行），不纳入的话 li 验收时看不到这部分差距。前提：先随 QA-02 做独立 QA；纳入前由 Architect 追加注，更新「SEC-03 未产出」的过时表述并逐项标明仍开放的条目；提交需 li 单独授权（D-16）。
+
+## 更新注（2026-11-14，TC-P1-CLOSE-ARC-01 第二轮）
+
+> 只追加，不改上文任何原行。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8），基线 HEAD `1fa4a3f`。下文「Manager 2026-11-14 00:22 处理意见」是 Manager 转述，不是 li 已确认。
+
+1. **过时表述（原行不改，以本注为准）**：
+   - 第 117 行「差分正文：……（DRAFT，待 SEC-03 定稿）」、第 119 行「待 SEC-03 定稿与独立 QA」、第 120 行「v2.1 增量切片见差分 DRAFT-ARC-10，其 S3/Tool 部分待 SEC-03」：SEC-03 已有产出 `../EAAGP-003/sec-03-reconcile-2026-11-13.md`（首次提交 `21591e0`，2026-11-13 18:26:11，UTC+8；第 3 行「Manager 2026-11-13 17:19（UTC+8）裁定，属实施口径」），但其中检索 `manifest` 为 0 处，所以差分第 89 行、DRAFT-ARC-05（差分第 100 行）、DRAFT-ARC-10 的 S3 部分（差分第 105 行）仍然开放。详见差分文件末尾「更新注（2026-11-14，TC-P1-CLOSE-ARC-01 第二轮）」。
+   - 第 150 行「提交 `611a0b8` 及其后」**有误**：`sec-03-reconcile-2026-11-13.md` 的首次提交是 `21591e0`，之后是 `2689d49`、`dd1cbb4`、`65d2f6f`（`git log --diff-filter=A` 核实）。同一行其余内容（第 3 行出处、检索不到 `manifest`、三项仍开放）不变。
+   - 第 122 行、第 144 行的「TC-D3-MGR-04」：按 Manager 2026-11-14 00:22 处理意见，MGR-04 签批卡以 `../EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md` 代替。
+2. **纳入基线（更新第 147 行标题中的「是否纳入由 Manager／li 决定」和第 151 行「建议」）**：按 Manager 2026-11-14 00:22 处理意见，TC-D3-ARC-01 差分以 DRAFT 身份纳入 001 验收基线，仍待独立 QA（TC-D3-QA-02）与 li 验收。本文件第 115–124 行的 TC-D3-ARC-01 追加注随之作为参考材料纳入。二者都未提交，提交须 li 单独授权（D-16）。
+
+## 更正注（2026-11-14，TC-P1-CLOSE-ARC-02）：00:22 意见的引用
+
+> 只追加，不改写上文任何原行。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8）。
+
+1. **涉及的行**：:155（第二轮更新注说明行）、:160（MGR-04 签批卡以验收包代替）、:161（TC-D3-ARC-01 差分以 DRAFT 身份纳入基线）都引用「Manager 2026-11-14 00:22 处理意见」。这三处都不涉及离线判定，Manager 2026-11-14 01:47 更正（TC-P1-CLOSE-ARC-02，Manager 转述，不是 li 确认）不改变其含义。
+2. **补充**：另：决策日志中检索不到 00:22 意见的书面记录（`.tasks/review/EAAGP-003/qa-review-report.md:133`；`.tasks/review/EAAGP-001/qa-review-report.md:77` 条件 (b)），凡引用 00:22 意见的地方，仍只是 Manager 转述，待 Manager 补登或 li 确认。

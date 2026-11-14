@@ -96,3 +96,20 @@ P1 订阅 §6/调度 §2 复核闸门；P2 AS-INV-03 表述+dispatchKey；P3 证
 | **H-11** | 采用 AUTO 权限草案；池的暂停/排空/关闭由平台运维，AUTO 只读 |
 | **H-12** | 每个 TaskRun 一个**独立 DSH 进程**；取消按 SP1→SP2→SP3 升级；**ACP 为备选，一期不采用** |
 | **H-13** | 一期复核**只做结果投递闸门**（沿用 C2）；工具调用前复核放**二期**，先实测会话续接 |
+
+## 注（2026-11-14，TC-P1-CLOSE-ARC-01 第三轮）：D2 中 SP3 终态的一期读法
+
+> 只追加，不改写上文任何原行。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8），经 Manager 授权在本文件追加。本文件不是决策日志本身；本注不改决策日志。
+
+- **:17（D2）**原文：「| **D2** | 一期人工终止**不提供选择**；实际 = `max(SP1, 工具声明级别)`；超 grace 自动升级 SP3 + `TERMINATED_UNCERTAIN`；原因只允许 MANUAL / SAFETY_POLICY |」。
+- 其中「超 grace 自动升级 SP3 + `TERMINATED_UNCERTAIN`」的终态部分，一期已被 `decision-log-2026-11-13.md:144-148`（§6「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）取代：SP3 强杀路径一期记 `CANCELLED`。「超 grace 自动升级 SP3」本身不变。
+- `TERMINATED_UNCERTAIN` 一期只用于 OQ-52 Q4 的节点离线／Lease 到期路径（`decision-log-2026-11-13.md:412-421`，提交 `b7d5de4`；:421「TERMINATED_UNCERTAIN 一期写入（方案 3）」），触发范围待 li 确认。
+- D2 其余内容（不提供选择、`max(SP1, 工具声明级别)`、原因只允许 MANUAL / SAFETY_POLICY）不受本注影响。原行不改。
+
+## 更正（2026-11-14，TC-P1-CLOSE-ARC-02）：:106 的「只用于」
+
+> 只追加，不改写上文任何原行。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8）。
+
+- **被更正的行**：:106「`TERMINATED_UNCERTAIN` 一期只用于 OQ-52 Q4 的节点离线／Lease 到期路径（`decision-log-2026-11-13.md:412-421`，提交 `b7d5de4`；:421「TERMINATED_UNCERTAIN 一期写入（方案 3）」），触发范围待 li 确认。」
+- **更正**：这句写法超出了 `.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:421`。:421 只把 :281「TERMINATED_UNCERTAIN 一期不写入」改为「一期写入（方案 3）」，没有写「只用于」。应读作：`TERMINATED_UNCERTAIN` 一期**至少**用于 OQ-52 方案 3 的节点离线且 Lease 到期路径；一期触发范围待 li 定，包括 30s 证据截止（OQ-51）到期仍未回传这条路径是否也落 `TERMINATED_UNCERTAIN`（`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:465` B4 为 Manager 裁定，不是 li 确认；验收包 `.tasks/review/EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md:76`、`:153` 待 li 勾选）。依据：`.tasks/review/EAAGP-003/qa-review-report.md:127-131`（§6.2 第 2 条）。
+- :105「SP3 强杀路径一期记 `CANCELLED`」引用的是 `decision-log-2026-11-13.md:144-148`，出处正确，不受本更正影响。原行不改。

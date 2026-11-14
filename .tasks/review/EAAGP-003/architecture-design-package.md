@@ -277,3 +277,24 @@ Security、Developer、QA 尚未因本设计而自动同意；Human 批准任务
 - 两段宽限已由 Human（li）采纳，修改了 H-12:38 的单段写法。
 - 上方「ARC-04 更正注」第 265 行“升级顺序为 SP1 →（10s 停止宽限）→ SP2 `shutdown` →（10s 终止宽限，OQ-50）→ SP3 杀整树；证据截止 30s（OQ-51）”据此有效。
 - 同一注中的 CANCELLED 口径（取消/SP3 路径）已入账于 `../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认。
+
+## OQ-52 Q4 同步注（2026-11-14，TC-P1-CLOSE-ARC-01）
+
+> 只追加，不改上文：第 117 行、第 253–279 行「ARC-04 更正注」「补充注（D-20）」原文均未改。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8）。依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 412–421 行「OQ-52 收口（节点离线 / Lease 到期与终止码，追加，不改写原行）」，入账提交 `b7d5de4`（2026-11-13 23:29:51，UTC+8）。
+
+1. **被取代的原句**：第 267 行末分句「`TERMINATED_UNCERTAIN` 一期不写入」。该分句来自决策日志第 281 行；决策日志第 421 行只替换第 281 行中的这一分句，有效口径改为「TERMINATED_UNCERTAIN 一期写入」（方案 3）。第 267 行前半句（`TERMINATED_PARTIAL` 不是状态，partial 事实以 `termination.partial` 标记保留）不变，与决策日志第 420 行一致。
+2. **方案 3 的内容**（以 OQ-52 方案页 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md` 第 43–52 行「选项 3：控制面终止链 → `TERMINATED_UNCERTAIN`」一列和第 54–59 行「推荐：选项 3」为准）：节点离线且 Lease 到期时，由控制面 sweep 收口（系统原因 `LEASE_EXPIRED`，代码已有该原因码，`governance/src/task-run-state.ts:63`）；`RUNNING`／`DISPATCHING` 走 `TERMINATION_REQUESTED → TERMINATING → TERMINATED_UNCERTAIN`（边已有，`task-run-state.ts:31-34`）；`CANCEL_REQUESTED` 需新增边进入终止链；迟到上报返回 409、终态不变，作为追加证据事件记录（需新增）。
+3. **适用范围**：只对节点离线且 Lease 到期的收口路径生效。以下口径不变：
+   - SP3 强杀路径一期仍记 `CANCELLED`（决策日志第 144–148 行 §6；第 421 行未改 §6）；取消路径记 `CANCELLED`（第 416 行）。
+   - 复核到期、复核驳回、`AWAITING_REVIEW` 下的外部终止仍走 TERMINATED 链（第 417 行）。
+   - 一期不新增 `OFFLINE_HALTED`（第 419 行）；离线到期收口不并入 `CANCELLED`（第 418 行）。
+   - 因此第 117 行原文「超宽限记 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`」仍按第 264–267 行读：超宽限升级 SP3 的记 `CANCELLED`；Q4 不恢复第 117 行这一写法。
+4. **第 269 行「DRAFT-ARC-OQ-01」**：已分配正式号 OQ-52（方案页第 112–120 行「正式编号」），离线 Lease 到期收口口径以决策日志第 412–421 行为准。
+5. **实现状态**：一期代码尚无控制面 Lease 到期 sweep，`CANCEL_REQUESTED` 进入终止链的边和迟到证据事件也未实现（方案页第 13–24 行、第 90–108 行）。本注只同步设计口径，不表示已实现；实现卡由 Manager 另开。
+6. **未由入账原文覆盖、本注不自定的事项**（列为待 li 拍板）：
+   - 方案页 §6 第 1–3 题（第 65–74 行）的勾选框仍为空。决策日志第 415 行的「Q1–Q3」指 `CANCELLED` 范围各条，和方案页题号不是同一组。方案页第 1–3 题是否随「方案 3」一并视为选定（自动收口：是；终态：`TERMINATED_UNCERTAIN`；迟到上报：只作追加证据、不改终态），待 li 确认。
+   - 其他路径（例如 30s 证据截止到期未回传，`../EAAGP-004-v2/architect/immediate-termination.md:160`「到期未回传 → 服务端置 `TERMINATED_UNCERTAIN` + 告警」）一期是否也写入 `TERMINATED_UNCERTAIN`，第 421 行没有涉及，本注不扩展。
+
+## 注（2026-11-14，TC-P1-DSH-01 附带）：:293 的适用范围
+
+:293「`CANCEL_REQUESTED` 进入终止链的边和迟到证据事件也未实现」：本句仅对 HEAD 成立；工作区已有 RUN-01 未提交实现（`governance/src/task-run-offline-sweep.ts` / `governance/src/task-run-late-report.ts`），待 li 授权提交，见验收包勘误（`../EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md`「更正与勘误」二-4，:176）。原行不改。

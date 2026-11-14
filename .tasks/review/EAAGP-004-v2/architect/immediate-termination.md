@@ -325,3 +325,34 @@ sequenceDiagram
 
 - `NOT RUN`：未实现终止/补偿/离线逻辑；未在真实 DSH 上验证工具取消与安全点；未做并发/故障注入测试。
 - 待验证：DSH SDK 是否提供工具调用取消/中断 hook；`run_code`/shell 执行器能否 SIGTERM 取消；node-agent 事件通道能否承载终止推送；现有 `CANCEL_REQUESTED` 语义能否扩展而非新建状态。
+
+> **编号注（2026-11-14 追加，TC-MGR-04 收口；不改写上文）**：§11 L308 的「OQ-37 本地工具/执行器是否可协作取消」**不读作 OQ-45**（OQ-45 是 Session 执行位置）。它属于 Architect 口径原号 OQ-37「本地工具允许范围与执行器形态」（`open-questions.md` L172、L202）的子主题，按原号 OQ-37 读；p6 P-OQ-07 提议的子项写法 `OQ-37.cancel` 仍为 proposed，未采纳。同表 L309、L310 的撞号不在本注范围（见 `architect/contract-rework/final-round/p6-new-oq-and-renumber.md` C2/C3），待核。依据（路径相对 `.tasks/review/EAAGP-004-v2/`）：`decisions/decision-log-2026-11-13.md` L428–L444；QA 盘点 `qa/mgr04-residual-inventory-2026-11-14.md` §2.4、§3.4 #55。
+
+## 过时表述注（2026-11-14，TC-P1-CLOSE-ARC-01 第三轮）
+
+> 只追加，不改写上文任何原行。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8）。下文「Manager 2026-11-14 00:22 处理意见」是 Manager 转述，不是 li 已确认。路径相对本文件所在目录 `.tasks/review/EAAGP-004-v2/architect/`。
+
+1. **:236**（原文「| Lease TTL | 默认 300s；到期未续租 → 停止新工具调用（`OFFLINE_HALTED`） |」）：其中「进入 `OFFLINE_HALTED`」的部分已被 `../decisions/decision-log-2026-11-13.md:281`「一期不新增 OFFLINE_HALTED」取代。一期节点离线且 Lease 到期时，按 OQ-52 方案 3（`../decisions/decision-log-2026-11-13.md:412-421`「OQ-52 收口」，提交 `b7d5de4`；:421 Q4「TERMINATED_UNCERTAIN 一期写入（方案 3）」）由控制面走终止链，原因 `LEASE_EXPIRED`（方案 3 的原因码见 `../../EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md:48`，已有枚举见仓库根 `governance/src/task-run-state.ts:63`），终态 `TERMINATED_UNCERTAIN`。触发范围（是否只限离线且 Lease 到期、离线如何判定）待 li 确认。:236 中「默认 300s」「到期未续租 → 停止新工具调用」不受本注影响。原行不改。
+2. **:267**（原文「- **最大生效窗口**：控制面可达时 ≤ 推送延迟（建议 ≤5s）；不可达时 ≤ Lease TTL（默认 300s）+ 时钟容差；高风险工具 ≤ 离线判定（建议 ≤45s）。」）：其中「高风险工具 ≤ 离线判定（建议 ≤45s）」与 Manager 2026-11-14 00:22 处理意见中「一期按 `node.last_seen` 超过 300s 判离线」如何并存，取决于 li 对 `TERMINATED_UNCERTAIN` 触发条件的裁定。待 li 定，见验收清单 C-04：`../acceptance-pack-001-003-2026-11-14.md:74`（C-04「断线／离线」条）、`:76`（C-04「超期状态与证据截止」条）。本注不写结论。原行不改。
+
+## 过时表述注（续，2026-11-14，TC-P1-CLOSE-ARC-01 第四轮）
+
+> 只追加，不改写上文任何原行。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8）。口径与本文件 :335（第三轮 :236 注）一致。路径相对本文件所在目录 `.tasks/review/EAAGP-004-v2/architect/`。
+
+1. **:43**（§2「证明过期的分类（B7）」，原文「- **时效性过期**（TTL 到期/离线/网络抖动/控制面不可达）→ **只阻断新任务**：不 bump epoch、不失效已有 Lease、不发新 Lease/ToolGrant；运行中任务保持，直到 Lease TTL 到期 → `OFFLINE_HALTED` → 安全点终止（`reason=ATTESTATION_EXPIRED_TIMELINESS`）。」）：受影响的只是其中「离线」情形下「直到 Lease TTL 到期 → `OFFLINE_HALTED` → 安全点终止」这一段：OFFLINE_HALTED 相关部分已被 `../decisions/decision-log-2026-11-13.md:281`「一期不新增 OFFLINE_HALTED」取代；一期节点离线且 Lease 到期时，按 OQ-52 方案 3（`../decisions/decision-log-2026-11-13.md:412-421`，提交 `b7d5de4`；:421 Q4「TERMINATED_UNCERTAIN 一期写入（方案 3）」）由控制面走终止链，原因 `LEASE_EXPIRED`，终态 `TERMINATED_UNCERTAIN`，触发范围待 li 确认。本条其余内容（时效性过期不属撤权、只阻断新任务、不 bump epoch、不失效已有 Lease、不发新 Lease/ToolGrant、运行中任务在 Lease 到期前保持）不受影响。离线且 Lease 到期时，原因码用 `LEASE_EXPIRED` 还是原文的 `ATTESTATION_EXPIRED_TIMELINESS`，以及 TTL 到期、网络抖动、控制面不可达等非离线情形是否也走同一收口，本注不定，待 li 定。原行不改。
+2. **:58**（§3.1 Session 状态机，原文「  ACTIVE --> OFFLINE_HALTED: Lease 过期无法续租」）：受影响的是 `OFFLINE_HALTED` 这一状态和这条边：OFFLINE_HALTED 相关部分已被 `../decisions/decision-log-2026-11-13.md:281`「一期不新增 OFFLINE_HALTED」取代；一期节点离线且 Lease 到期时，按 OQ-52 方案 3（`../decisions/decision-log-2026-11-13.md:412-421`，提交 `b7d5de4`；:421 Q4「TERMINATED_UNCERTAIN 一期写入（方案 3）」）由控制面走终止链，原因 `LEASE_EXPIRED`，终态 `TERMINATED_UNCERTAIN`，触发范围待 li 确认。OQ-52 定的是 TaskRun 终止链；Session 状态机里「Lease 过期」这条边改画成什么，本注不定，待 li 定。同图其余边（:53-57、:60-61）不受影响。原行不改。
+3. **:59**（§3.1 Session 状态机，原文「  OFFLINE_HALTED --> TERMINATED: 恢复后补记」）：受影响的是整条边，包括「恢复后补记」为 `TERMINATED`：OFFLINE_HALTED 相关部分已被 `../decisions/decision-log-2026-11-13.md:281`「一期不新增 OFFLINE_HALTED」取代；一期节点离线且 Lease 到期时，按 OQ-52 方案 3（`../decisions/decision-log-2026-11-13.md:412-421`，提交 `b7d5de4`；:421 Q4「TERMINATED_UNCERTAIN 一期写入（方案 3）」）由控制面走终止链，原因 `LEASE_EXPIRED`，终态 `TERMINATED_UNCERTAIN`，触发范围待 li 确认，不是节点恢复后补记为 `TERMINATED`。原行不改。
+4. **:294**（§10 失败矩阵，原文「| 推送失败（离线） | 等 Lease TTL 兜底；进入 OFFLINE_HALTED | 心跳/续租失败记录 |」）：受影响的只是「进入 OFFLINE_HALTED」：OFFLINE_HALTED 相关部分已被 `../decisions/decision-log-2026-11-13.md:281`「一期不新增 OFFLINE_HALTED」取代；一期节点离线且 Lease 到期时，按 OQ-52 方案 3（`../decisions/decision-log-2026-11-13.md:412-421`，提交 `b7d5de4`；:421 Q4「TERMINATED_UNCERTAIN 一期写入（方案 3）」）由控制面走终止链，原因 `LEASE_EXPIRED`，终态 `TERMINATED_UNCERTAIN`，触发范围待 li 确认。同行「等 Lease TTL 兜底」和证据列「心跳/续租失败记录」不受影响。原行不改。
+
+补充（同时覆盖本节和 :335 第三轮 :236 注）：`LEASE_EXPIRED` 作为原因码为 Manager 裁定（TC-P1-CLOSE-RUN-01 Q3），属于已有枚举 `governance/src/task-run-state.ts:63` 的实现细节；decision-log :421 本身未写该原因码。此为 Manager 裁定，不是 li 确认。
+
+## 更正注（2026-11-14，TC-P1-CLOSE-ARC-02）：00:22 意见中的离线判定
+
+> 只追加，不改写上文任何原行。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8）。
+
+1. **被更正的行**：
+   - :333（第三轮注说明行）「下文「Manager 2026-11-14 00:22 处理意见」是 Manager 转述，不是 li 已确认」：说明本身不变，补充下述定性。
+   - :336（第三轮 :267 注）「与 Manager 2026-11-14 00:22 处理意见中「一期按 `node.last_seen` 超过 300s 判离线」如何并存」：此处「300s 判离线」应读作 Manager 给 li 的建议，不是裁定；与 :267「高风险工具 ≤ 离线判定（建议 ≤45s）」如何并存，仍待 li 定。
+2. **定性**：按 Manager 2026-11-14 01:47 更正（TC-P1-CLOSE-ARC-02，Manager 转述，不是 li 确认）：「Manager 2026-11-14 00:22 处理意见」中的「一期按 `node.last_seen` 超过 300s 判离线」只是 Manager 给 li 的**建议**，不是裁定；离线判定待 li 定。口径以 `.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:445-473`「Manager 裁定补登 2026-11-14 01:30」B6（`:467`「候选判定与离线阈值待 li 定……目前是可替换的保守默认实现；由于一期不签发任务级 Lease，实际基本不会收口」）为准。现有实现 `governance/src/task-run-offline-sweep.ts:62-84`（未跟踪，只读核实）的默认判定是：只认绑定该 TaskRun 的 `policy_lease`；最晚 Lease 已到期（`:82` `l.lease_expires_at < $3`）；`GREATEST(n.last_seen, ri.last_heartbeat)` 早于最晚 Lease 到期时间（`:84`），即「Lease 到期后再无心跳」，代码中没有 300s 常量；`:63` 自标「保守口径，【待 li 拍板第 1–2 项】」。这是保守默认实现，不是最终口径。
+3. **已查、无需更正**：:338-347（第四轮注）没有引用 00:22 意见或 `last_seen` 300s，只写「触发范围待 li 确认」，与 B6 一致；:347 的 `LEASE_EXPIRED` 出处句与 `.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:462`（B1，Manager 裁定）一致。
+4. 另：决策日志中检索不到 00:22 意见的书面记录（`.tasks/review/EAAGP-003/qa-review-report.md:133`；`.tasks/review/EAAGP-001/qa-review-report.md:77` 条件 (b)），凡引用 00:22 意见的地方，仍只是 Manager 转述，待 Manager 补登或 li 确认。

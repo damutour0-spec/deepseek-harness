@@ -425,3 +425,78 @@
 - 18:54 原文（:333）写：`/gateway/egress/check` 响应新增 tenantId 和 tenantSource 两个字段，先登记在 deploy/egress-proxy/README §7 和 GW-deploy-notes §5。
 - 澄清：完整字段定义实际落在 `deploy/egress-proxy/README.md` §8；§7.3 仅有配合说明（网关侧响应新增这两个字段，原有字段不变）。GW-deploy-notes 对应小节为 §5.7，并写明与 README §8 内容一致。:333 的「§7 / §5」应以现文 §8 / §5.7 为准解读，18:54 原行不改写。
 - 依据：`.tasks/review/EAAGP-004-v2/gw/data-contracts.md`；QA `gw-data-contracts-cite-check-2026-11-13.md`。
+
+## Manager 裁定 2026-11-14 00:24 — TC-MGR-04 遗留收口（追加，不改写原行）
+
+- 依据：QA 只读盘点 `.tasks/review/EAAGP-004-v2/qa/mgr04-residual-inventory-2026-11-14.md`（sha256 `8b4853bf59772876a3243c871be507575963a45b1d8e3d94e9f94274af063828`，43692 B）§2、§3、§4、§7；:403-408（21:15 确认，TC-MGR-04 有条件通过）。
+- **裁定 1（OQ-36～41 撞号）**：`open-questions.md` 中 OQ-36～41 两套口径撞号，统一按 OQ-37 已有先例处理：Architect 契约口径（§5.5、§6.2）保留原号；Manager 后加口径（§5.1、§5.3、§5.4）改用新号 OQ-36→OQ-44、OQ-37→OQ-45、OQ-38→OQ-46、OQ-39→OQ-47、OQ-40→OQ-48、OQ-41→OQ-49。只更名，不改内容；`decision-log.md` L111–L114（§J）按旧号记录的 Manager 关闭与 Human 批准，内容不变，只是编号映射到新号。执行前已核实：OQ-44、OQ-46～49 在仓库中只用于上述 Manager 口径主题，无他用。
+- **裁定 2（OQ-closure 直接改写）**：`OQ-closure-and-parallel-plan.md` 的未提交直接改写（L31、L48 的 OQ-37 改为 OQ-45）违反 `decisions/adopted-decisions.md` L62「不直接改」，恢复为 HEAD 内容后再追加更名说明。
+- **执行（2026-11-14，均为只追加；备份后缀 `.bak-20261114-mgr04`；未 add/commit）**：
+  - `OQ-closure-and-parallel-plan.md`：恢复为 HEAD blob `cd2bdc1`（9270 B），追加 §8「编号更名说明（2026-11-14）」L144–L179，逐行对照 L17–L20、L31、L32、L48、L49、L85。
+  - `open-questions.md`：追加 §7「OQ 编号更名对照（2026-11-14）」L209–L256，含更名对照、同号重复登记/状态矛盾（OQ-02/03/18/22–27、28–35、45、42/43）各以哪一行为准、L180 节号疑点；判断不了的标「待核」。
+  - `human-decision-card.md`：追加编号注 L121–L122（L96 OQ-37 读作 OQ-45；同表 L95/L97–L99 读作 OQ-44/46/47/48）。
+  - `architect/immediate-termination.md`：追加编号注 L328–L329（L308 OQ-37 是 Architect 原号的子主题，按原号读，不是 OQ-45）。
+  - 本条：L428–L444。
+- **未执行，留待后续**：
+  - `architect/scheduling-and-capacity.md:289`（OQ-37 高风险专用资源池，Architect 原号子主题）：该文件工作区有未提交修改（git status M），按规则未写，待该文件改动方入库或确认后再补注。
+  - `decisions/task-cards-2026-11-13.md:133` 标 TC-MGR-04「✅ 已完成（L112/L148 → OQ-45）」与现场不符，需更正为「有条件通过，待 QA 复验」；该文件有未提交修改，本次未动。
+  - QA 盘点 U4（final-round/README.md:141「OQ-37.38/43」）、U5（14 处子主题是否改写为 `OQ-37.cancel` / `.secure-pool`）、U6（斜杠简写 7 行）、L180 节号，以及 OQ-42/43 与 immediate-termination §11 的撞号，仍开放。
+- **状态**：TC-MGR-04 仍为**有条件通过**；待 QA 复验本次追加（恢复后哈希 = HEAD blob、各文件 = 备份 + 追加段、对照行号与内容）通过后再关闭。
+
+## Manager 裁定补登 2026-11-14 01:30 — TC-SEC-08 与 TC-P1-CLOSE-RUN-01（追加，不改写原行）
+
+- 本节各条均为 **Manager 裁定**（Manager 补登），不是 li 确认。本节只追加，不改写上文任何原行。
+
+### A. TC-SEC-08（`POST /policy` 后续收口）
+
+- **A1（Manager 裁定 A）**：拒绝审计写入失败时，接口仍返回原拒绝码，不返回 503。依据：已入库的 `.tasks/review/EAAGP-003/sec-03-reconcile-2026-11-13.md` §15.1 第 3 条（:440「拒绝审计在事务外写，写失败不吞掉拒绝」）。Manager 最初的 TC-SEC-08 卡写成 503，是误写，在此更正。
+- **A2（Manager 裁定，补登）**：`pool.connect` 失败时返回 503 `AUTHZ_AUDIT_UNAVAILABLE`，不写策略行。依据：TC-SEC-08 卡第 2 项；reconcile §15.1 原文（:440）只写了允许审计与 `INSERT INTO policy` 同事务、审计写失败回滚返回 503，未写连接失败的情形，在此补登。
+- **A3（Manager 裁定）**：`effect` 只接受 `allow` / `deny`；trim 后大小写敏感；缺省、null 或空白时仍默认 `allow`；其他取值返回 400 `POLICY_WRITE_INVALID`（并写拒绝审计，判定顺序仍为先调用者、后参数，同 reconcile §15.1 第 4 条 :441）。来源：TC-SEC-08 卡第 5 项（2026-11-14 约 00:03）。
+- **A4（已知项与后续）**：
+  - `smoke.mjs:103` 与 `admin.html:276` 调用 `POST /policy` 时不带平台管理员身份，只在 `AUTH_DISABLED=true` 开发模式下可用。只登记，不改。依据：SEC TC-SEC-08 第 6 项只读核查。
+  - 拒绝审计写入失败、`pool.connect` 失败两条路径缺服务端日志，记为后续小卡。
+- **QA**：`.tasks/review/EAAGP-004-v2/qa/sec08-reverify-2026-11-14.md`（sha256 `35ba6f5334230abf17deb05ee81a3d1d8ef837a6880df553aad0bba5cd217fcb`，19575 B），结论 PASS（无条件）。
+
+### B. TC-P1-CLOSE-RUN-01（OQ-52 方案 3：`TERMINATED_UNCERTAIN` 一期写入）
+
+- **B1（Q3，Manager 裁定）**：原因码用 `LEASE_EXPIRED`。依据：`governance/src/task-run-state.ts:63` 已有该枚举。验收包 `acceptance-pack-001-003-2026-11-14.md:152` 的对应项仍待 li 勾选，本条不代替。
+- **B2（Q4，Manager 裁定）**：完整实现 OQ-52 方案 3（依据：本文件 :412-421）。新增状态边 `CANCEL_REQUESTED→TERMINATION_REQUESTED`，只有系统 sweep 能走。迟到上报仍返回 409，证据写入 `normalized_run_event`，并写一条 `authz_log`。方案页依据：`.tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md` :47（需新增边）、:49（迟到上报 409、作追加证据）；方案页第 3 题（:72-74）与验收包 :44 仍待 li 勾选，本条不代替。
+- **B3（Q5，Manager 裁定）**：sweep 用 POST 端点 `/api/v1/task-runs/offline-lease-expiry/sweep`，不用进程内 `setInterval`。参照 AUTO 的 ttl-sweep：`governance/src/automation/dispatch.ts:752`（`POST /api/v1/automation/dispatches/ttl-sweep`，函数 `sweepQueueTtl` 在 :331；RUN 回报所引的 :714 是旧版行号）。扫描间隔建议 10s，不超过 30s；Manager 确认采用 RUN 提出的值。
+- **B4（Q6，Manager 裁定）**：两段收口。先到 `TERMINATING`；超过 30s 证据截止（OQ-51，D-20 已确认的宽限数值）后，由下一次 sweep 落 `TERMINATED_UNCERTAIN`。
+- **B5（Q7，Manager 裁定）**：单独写一个系统 sweep 函数，不改 `requestTermination`（其人工入口仍只接受 `AWAITING_REVIEW`）。收口时调用 `releaseLeases`；状态更新带 `WHERE status=` 条件，并做并发测试。**本条取代** `.tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md:51`「放宽 `requestTermination` 的状态限制」的写法（任务卡原写作 `arc-draft-003-h12-diff-2026-11-13.md:51`，经核对该行不含此句，实际出处为方案页 :51；QA `run01-reverify-2026-11-14.md:79` 同此）。
+- **B6（Q1–Q2，待 li 定）**：候选判定与离线阈值待 li 定。目前是可替换的保守默认实现；由于一期不签发任务级 Lease，实际基本不会收口。对应验收包 :44 与 C-04（验收包 :148 起「C-04 补充待 li 定项」）。
+- **B7（后续项，均记为后续卡）**：
+  - V1 测试缺口：单独去掉 `WHERE status=` 或 `FOR UPDATE`，都不会把测试打红。
+  - 迟到证据的审计写入失败，会连证据一起回滚。
+  - README 末行缺换行。
+  - 人工 `/cancel` 会先写 ACCEPTED 记录再返回 409（既有行为）。
+- **QA**：`.tasks/review/EAAGP-004-v2/qa/run01-reverify-2026-11-14.md`（sha256 `4c1d5c62443b8443273912986eb2604ceff03e7c904379f0a31a0ce5dc17ff5b`，27867 B），结论 PASS（附 7 项非阻断登记，见该报告 §9）。
+
+## TC-MGR-04 关闭记录与 01:30 补登补充（2026-11-14 02:05，Manager 追加，不改写原行）
+
+- 依据：QA-04 独立复验报告 `.tasks/review/EAAGP-004-v2/qa/mgr04-close-reverify-2026-11-14.md`（sha256 `ccc1892af3a13891caa71f48966649df3a8acbee601a4c998789995a733f1e12`，21918 B），结论为有条件 PASS，条件 C1、C2，另有轻微不符 N2。
+
+### N2：B3 补充（sweep 端点鉴权，Manager 补登）
+
+- 补充 :464 B3：离线 sweep 端点 `POST /api/v1/task-runs/offline-lease-expiry/sweep` 的鉴权与 AUTO ttl-sweep 一致。
+  - 未认证都返回 401 `UNAUTHORIZED`。
+  - 节点身份、服务身份都返回 403，只是错误码名不同：离线 sweep 用 `RUN_SWEEP_HUMAN_ONLY`，ttl-sweep 用 `AUTOMATION_HUMAN_ONLY`。
+  - 允许的角色都是 `admin` / `automation-operator`。
+  - 作用租户都经 `singleTenant` 确定，请求体中的 tenantId 都被忽略。
+- 离线 sweep 有两处比 ttl-sweep 更严：缺 userId 返回 401；所有 401/403 都写 `authz_log` 拒绝审计。请求体中的 `now` 被忽略（ttl-sweep 接受 `input.now`），这是按裁定有意的不同。
+- 依据：`.tasks/review/EAAGP-004-v2/qa/run01-reverify-2026-11-14.md` §6.2「端点鉴权」对照表，及 :14「端点鉴权，均与 Manager 转述的裁定一致」。
+
+### TC-MGR-04 关闭记录
+
+- **结论：TC-MGR-04 关闭。** QA-04 有条件 PASS 的条件已满足：C1 见下文第 1 条；C2 见下文第 2 条；N2 已在上文补登。
+- **关闭范围**：OQ-36～41 撞号更名（Manager 口径改用 OQ-44～49）与批准记录同步，以及 OQ-closure 恢复为 HEAD 后追加说明。见本文件 :429–:444（Manager 裁定 2026-11-14 00:24）。:408、:444 的「有条件通过」由本条接续为关闭。
+- **1. task-cards :133 更正（C1 / N1）**：已按 N1 在 `decisions/task-cards-2026-11-13.md` 末尾追加更正注（L280–L281），未改 :133 原行。更正后读作「有条件通过（见 decision-log :444），关闭见 decision-log 新增 TC-MGR-04 关闭记录」，即本条。
+- **2. 遗留项转后续卡 TC-MGR-07（C2 / N5）**：以下各项不随 TC-MGR-04 一并关闭，转入 TC-MGR-07。U4～U6 的含义取自本文件 :443 与 QA 盘点 `qa/mgr04-residual-inventory-2026-11-14.md` §6；QA-04 C2 与 N5 原样引用了这些编号。
+  - `architect/scheduling-and-capacity.md:289`（OQ-37 高风险专用资源池，Architect 原号子主题）：补读号注。该文件工作区有他方未提交修改，待其入库或确认后处理。
+  - U4：`architect/contract-rework/final-round/README.md:141`「OQ-37.38/43」，疑为 OQ-37/38/43 笔误。
+  - U5：子主题归属。immediate-termination.md:308、scheduling-and-capacity.md:289 等 14 处是否改写为 `OQ-37.cancel` / `OQ-37.secure-pool`；p6 仅为 proposed，未见裁定。
+  - U6：斜杠简写 7 行（decision-log.md:84/109、T4-task-order-index.md:50、docs/方案冲突与差距清单.md:138、architecture-design-package.md:469/521、runtime-dsh.md:66），编号集合混合两种口径。
+  - `open-questions.md` L180「以 §5.1 表为准」节号疑点（疑为 §6.2），见该文件 §7.3。
+  - OQ-42 / OQ-43 的状态冲突与撞号：open-questions L150 对 L177/L207，L136 对 L178/L208，见该文件 §7.2。
+  - `architect/immediate-termination.md` §11 的两处撞号：L309（OQ-38 高风险离线策略）、L310（OQ-43 终止宽限）。
+- 本条不代替提交授权。提交仍按 D-16，由 Manager 与 li 授权后执行。

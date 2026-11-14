@@ -329,3 +329,18 @@ Human 总决定（与八项选择一致，并更正此前不批准记录）：
 - 第 305 行“第 82 行的 SP1 时限按第 2 条改为 10s”同样有效。
 - CANCELLED 覆盖取消路径和 SP3 路径一条，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认（`:284`）。
 - 第 271 行 SEC 注“`CANCELLED` 只适用于 SP3 强杀后的终止码”已由 SEC 在第 307–317 行「SEC-01 更正注二（2026-11-13，Manager 裁定）」更正（第 311 行“**`CANCELLED` 覆盖两条路径**”），与本注一致。
+
+## OQ-52 Q4 同步注（2026-11-14，TC-P1-CLOSE-ARC-01）
+
+> 只追加，不改上文：第 80–83 行、第 91 行、第 267–331 行各条注的原文均未改。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8）。依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 412–421 行「OQ-52 收口（节点离线 / Lease 到期与终止码，追加，不改写原行）」，入账提交 `b7d5de4`（2026-11-13 23:29:51，UTC+8）。
+
+1. **被取代的原句**：第 299 行末分句「`TERMINATED_UNCERTAIN` 一期不写入」。该分句来自决策日志第 281 行；决策日志第 421 行把这一分句替换为「TERMINATED_UNCERTAIN 一期写入」（方案 3）。第 299 行前半句（`TERMINATED_PARTIAL` 不是状态，partial 记为标记）不变，与决策日志第 420 行一致。
+2. **第 80 行「断线／离线」**：fail-closed 保留；「恢复后补记 `OFFLINE_HALTED→TERMINATED`」中的终态，对节点离线且 Lease 到期的收口改按方案 3 读：控制面走终止链，原因 `LEASE_EXPIRED`，终态 `TERMINATED_UNCERTAIN`（OQ-52 方案页 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md` 第 43–52 行选项 3 一列、第 54–59 行推荐）；不新增 `OFFLINE_HALTED`（决策日志第 419 行，与第 301 行一致）。第 301 行「另见 DRAFT-ARC-OQ-01」所指事项即 OQ-52（方案页第 112–120 行），口径以决策日志第 412–421 行为准。第 281 行「待 RUN 确认」中关于第 80 行离线终态的部分，由本条按入账口径闭合。
+3. **第 81、83 行「超期转 `TERMINATED_UNCERTAIN`」／「超期→`TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`」**：超宽限升级 SP3 的路径一期仍记 `CANCELLED`（决策日志第 144–148 行 §6，第 421 行未改 §6）。第 294–300 行、第 319–331 行的读法继续有效，Q4 不恢复这两行原写法。
+4. **其余不变**：`CANCELLED` 覆盖取消路径与 SP3 路径（第 311–313 行；决策日志第 416 行）；复核到期、复核驳回、`AWAITING_REVIEW` 下外部终止走 TERMINATED 链（第 314–316 行；决策日志第 417 行）；两段 10s 宽限与 30s 证据截止（第 319–329 行；决策日志第 286–289 行 D-20）。
+5. **实现状态**：控制面 Lease 到期 sweep、`CANCEL_REQUESTED` 进入终止链的新边和迟到证据事件一期均未实现（方案页第 13–24 行、第 90–108 行），本注不表示已实现。
+6. **待 li 拍板（本注不自定）**：方案页 §6 第 1–3 题（第 65–74 行）勾选框仍为空，是否随「方案 3」一并视为选定；其他路径（如 30s 证据截止到期未回传，`../EAAGP-004-v2/architect/immediate-termination.md:160`）一期是否也写入 `TERMINATED_UNCERTAIN`。决策日志第 415 行的「Q1–Q3」指 `CANCELLED` 范围各条，与方案页题号不是同一组。
+
+## 注（2026-11-14，TC-P1-DSH-01 附带）：:341 的适用范围
+
+:341「`CANCEL_REQUESTED` 进入终止链的新边和迟到证据事件一期均未实现」：本句仅对 HEAD 成立；工作区已有 RUN-01 未提交实现（`governance/src/task-run-offline-sweep.ts` / `governance/src/task-run-late-report.ts`），待 li 授权提交，见验收包勘误（`../EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md`「更正与勘误」二-4，:176）。原行不改。

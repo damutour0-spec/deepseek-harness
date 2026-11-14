@@ -206,3 +206,51 @@
 | OQ-41 | Memory 同意、租户边界、清除与审计 | 隐私与会话上下文 | Human + SEC | OPEN（Blocker） |
 | OQ-42 | SessionManifest 签名密钥、验证、防重放与时钟偏差 | 会话信任链 | Architect + SEC | OPEN（Blocker） |
 | OQ-43 | 装载超时/重试/PARTIAL 策略；可选资源降级如何呈现 | Ready 语义 | Human + Architect | OPEN（Major） |
+
+## 7. OQ 编号更名对照（2026-11-14，追加；不改写上文）
+
+> 本节只追加，上文原行一律不改。依据：Manager 裁定 2026-11-14 00:24（`decisions/decision-log-2026-11-13.md` L428–L444，裁定 1）；QA 只读盘点 `qa/mgr04-residual-inventory-2026-11-14.md`（sha256 `8b4853bf59772876a3243c871be507575963a45b1d8e3d94e9f94274af063828`）§2。只改编号，不改内容；`decision-log.md` §J L111–L114 按旧号记录的 Manager 关闭与 Human 批准，内容不变，编号按下表映射。
+
+### 7.1 更名对照（OQ-36～41 撞号）
+
+Architect 契约口径保留原号，Manager 后加口径改用新号。核对：OQ-44、OQ-46～49 在仓库中只被用于下表 Manager 口径主题（§5.5 L160–L165 映射、`architect/contract-rework/final-round/p6-new-oq-and-renumber.md`、`pd-run/` 下 OQ-46 引用），无他用。
+
+| 旧号 | 新号 | 原登记位置（节号 + 行号） | 标题 | 口径归属 |
+|---|---|---|---|---|
+| OQ-36 | **OQ-44** | §5.1 L111（定义）；§5.3 L132（RESOLVED，Manager）；§5.5 L160（映射） | 制品分发方式：池级预分发 / 按需拉取 / 混合 | Manager 后加 → 新号 |
+| OQ-37 | **OQ-45** | §5.1 L112（定义，已写为 OQ-45）；§5.4 L148（RESOLVED，Human，已写为 OQ-45）；§5.5 L161（映射） | Session 执行位置 | Manager 后加 → 新号 |
+| OQ-38 | **OQ-46** | §5.1 L113（定义）；§5.4 L149（RESOLVED，Human）；§5.5 L162（映射） | 离线会话与立即终止 | Manager 后加 → 新号 |
+| OQ-39 | **OQ-47** | §5.1 L114（定义）；§5.3 L133（RESOLVED，Manager）；§5.5 L163（映射） | 池级部署技术映射 | Manager 后加 → 新号 |
+| OQ-40 | **OQ-48** | §5.1 L115（定义）；§5.3 L134（RESOLVED，Manager）；§5.5 L164（映射） | 启动可用性判定 | Manager 后加 → 新号 |
+| OQ-41 | **OQ-49** | §5.1 L116（定义）；§5.3 L135（RESOLVED，Manager）；§5.5 L165（映射） | 会话版本解析权威 | Manager 后加 → 新号 |
+| OQ-36 | OQ-36（不变） | §5.5 L171；§6.2 L201 | 强制/可选最终清单 | Architect 契约 → 原号 |
+| OQ-37 | OQ-37（不变） | §5.5 L172；§6.2 L202 | 本地工具允许范围与执行器形态 | Architect 契约 → 原号 |
+| OQ-38 | OQ-38（不变） | §5.5 L173；§6.2 L203 | 本地工具参数约束/证据粒度/离线 | Architect 契约 → 原号 |
+| OQ-39 | OQ-39（不变） | §5.5 L174；§6.2 L204 | KB connector 过滤契约/检索审计/数据边界 | Architect 契约 → 原号 |
+| OQ-40 | OQ-40（不变） | §5.5 L175；§6.2 L205 | Model profile/端点/密钥/数据外发 | Architect 契约 → 原号 |
+| OQ-41 | OQ-41（不变） | §5.5 L176；§6.2 L206 | Memory 同意/租户边界/清除 | Architect 契约 → 原号 |
+
+补充：L138 的简写「B 类（OQ-28/29/30/33/37/38/42）」中，37 读作 **OQ-45**，38 读作 **OQ-46**，其余不变。
+
+### 7.2 同号重复登记 / 状态矛盾（编号不改，只写明当前以哪一行为准）
+
+| 编号 | 出现行 | 当前有效状态以哪一行为准 | 说明 |
+|---|---|---|---|
+| OQ-02 | §1 L14 OPEN；§5 L95 SUPERSEDED（待确认） | **L95**（L7 声明 §5 优先） | L95 写明由 OQ-26 取代；OQ-26 已关闭（见下），OQ-02 的 SUPERSEDED 是否随之正式成立：**待核** |
+| OQ-03 | §1 L15 OPEN；§5 L96 PROPOSED（语义） | **待核**（L7 的「以 §5 为准」未列 OQ-03；按同节惯例倾向 L96） | 是否已有 Human 确认：**待核** |
+| OQ-18 | §1 L30 OPEN；§5 L88 PROPOSED | **L88**（L7） | 内容与 `decision-log.md` L29 M-07（CONFIRMED）一致，但决策日志未写明 OQ-18 关闭：**待核** |
+| OQ-22 | §1 L34 OPEN；§5 L89 PROPOSED | **L89**（L7） | 内容对应 `decision-log.md` L23 M-01（CONFIRMED），未见 OQ 号入账：**待核** |
+| OQ-23 | §1 L35 OPEN；§5 L90 PROPOSED | **L90**（L7） | 内容对应 `decision-log.md` L24 M-02（CONFIRMED），未见 OQ 号入账：**待核** |
+| OQ-24 | §1 L36 OPEN；§5 L91 PROPOSED | **L91**（L7） | 内容对应 `decision-log.md` L25 M-03（CONFIRMED），未见 OQ 号入账：**待核** |
+| OQ-25 | §1 L37 OPEN；§5 L92 PROPOSED/部分 OPEN | **L92**（L7） | 绑定粒度对应 M-04（`decision-log.md` L26）；无容量部分见 OQ-34（L130 RESOLVED）。整体是否关闭：**待核** |
+| OQ-26 | §1 L38 OPEN；§5 L93 PROPOSED | **已关闭**：`decisions/decision-log-2026-11-13.md` L213（实质即 M-05） | L38/L93 均未回写 |
+| OQ-27 | §1 L39 OPEN；§5 L94 PROPOSED/部分 OPEN | **L94**（L7） | 原则对应 M-06（`decision-log.md` L28）；判定/复核人/SLA 见 OQ-33（L147 RESOLVED）。整体是否关闭：**待核** |
+| OQ-28、29、30、33 | §5.1 L103、L104、L105、L108 OPEN；§5.4 L144–L147 RESOLVED（Human） | **L144–L147** | 定义行状态未回写；OQ-29 实现细节仍待 SEC/Architect（L152） |
+| OQ-31、32、34、35 | §5.1 L106、L107、L109、L110 OPEN；§5.3 L128–L131 RESOLVED（Manager） | **L128–L131** | 定义行状态未回写；OQ-32/34 具体参数待 SEC/Architect（`OQ-closure-and-parallel-plan.md` L38） |
+| OQ-45 | §5.1 L112 OPEN（Major）；§5.4 L148 RESOLVED（Human） | **L148** | 定义行状态未回写 |
+| OQ-42 | §5.4 L150 RESOLVED（Human）；§5.5 L177、§6.2 L207 OPEN（Blocker） | **L150**（签名密钥体系：A. 复用 Release Ed25519） | L152 写明实现细节仍待 SEC/Architect；L207 所列验签/防重放/时钟偏差是否全部被 L150 覆盖：**待核** |
+| OQ-43 | §5.3 L136 RESOLVED（Manager）；§5.5 L178、§6.2 L208 OPEN（Major） | **L136** | 具体超时值待 SEC/Architect（`OQ-closure-and-parallel-plan.md` L38）。另：`architect/immediate-termination.md` §11 的 OQ-43（终止宽限）与此撞号，不在本节范围：**待核** |
+
+### 7.3 L180 节号疑点
+
+L180 写「上述 OQ-36～43 状态以 §5.1 表为准」。但 §5.1（L111–L116）放的是 Manager 后加口径行（已更名为 OQ-44～49）；Architect 口径 OQ-36～43 带状态的定义表在 §6.2（L201–L208）。疑为「§6.2」之误：**待核**（由 Architect/Manager 确认，L180 原文不改）。在确认之前，按裁定 1，Architect 口径 OQ-36～41 的状态读 §6.2 L201–L206，OQ-42、OQ-43 按 7.2 表读。

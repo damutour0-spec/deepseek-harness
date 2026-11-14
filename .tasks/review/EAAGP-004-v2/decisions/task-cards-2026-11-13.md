@@ -261,3 +261,21 @@
 - `index.js` 混入的其他任务改动（注释写「移除了 `agent/status` 兜底」但代码还在）必须先隔离；
 - **TC-RUN-05/06/08 不标完成**，由 TC-RUN-09 补齐。
 - T4-RUN-03 任务单写法没问题，依赖 SEC PDP，排在 SEC 之后。
+
+---
+
+## F. 跟进卡（2026-11-13，Manager 下达）
+
+### TC-RUN-09b 旧 `/tasks/:id/resume` 统一 409　✅ QA PASS
+
+- 主责：RUN
+- 来源：架构师发现旧路由 `governance/src/tasks.ts` 的 `POST /tasks/:id/resume` 仍会把任务置为 `running`（同文件 `/pause` 已返回 409）；Manager 下达，作为 **TC-RUN-09 的跟进**（不并入已提交的 TC-RUN-09 范围）。
+- 依据：项目计划 §6 RUN；H-12；`fleet-v1.ts:505-507` 对 `/api/v1/task-runs/:id/resume` 的既有口径
+- 内容：只改 `governance/src/tasks.ts` 的旧 `POST /tasks/:id/resume`。对任何调用者（匿名 / 同租户 / 跨租户 / 不存在 id）统一返回 409 `PAUSE_NOT_SUPPORTED`，不查库、不改状态。响应形状与 `fleet-v1.ts:507` 一致：`{ error: { code: 'PAUSE_NOT_SUPPORTED', message: 'task pause/resume is not supported; stop and re-run instead' } }`。新增测试 `governance/test/run-legacy-resume.test.mjs`（Embedded Postgres，动态端口）。
+- 不做：不改 `fleet-v1.ts`、`task-run-review.ts` 及其它模块；本卡不处理旧 `/pause` 的错误形状、全局鉴权钩子用例、以及 `tasks.ts` 里已不可达的 paused/running 状态表与过时注释（上述非阻断项并入 **TC-RUN-10**）。
+- 完成标准：governance `tsc --noEmit` 0 错误；新测试与 `run-tenant-termination.test.mjs` 通过；governance 全量无回归；QA 独立复验 PASS。
+- QA：报告 `.tasks/review/EAAGP-004-v2/qa/run-09b-legacy-resume-reverify-2026-11-13.md`，结论 **PASS**；证据目录 `.tasks/review/EAAGP-004-v2/qa/evidence-run09b-20261113/`。
+- 状态：**QA PASS**，由 Manager 单独提交（D-16）。QA 的非阻断注记已并入 **TC-RUN-10**。
+- 估算：0.3 人日（已完成）
+
+> **更正注（2026-11-14，Manager 追加；不改写 :133 原行）**：:133 TC-MGR-04 的「✅ 已完成（L112/L148 → OQ-45）」应读作「有条件通过（见 decision-log :444），关闭见 decision-log 新增 TC-MGR-04 关闭记录」。decision-log 指 `.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md`，关闭记录在该文件 L489–L502。实际完成范围不止 L112/L148：OQ-36～41 撞号统一更名（Manager 口径改用 OQ-44～49）并同步批准记录，见同文件 :429–:444。遗留项转后续卡 TC-MGR-07。依据：QA-04 `qa/mgr04-close-reverify-2026-11-14.md`（N1 / C1）。

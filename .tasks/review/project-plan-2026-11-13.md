@@ -119,3 +119,14 @@
 - §4 第 5 项（EAAGP-001～003 目标设计验收与 EAAGP-101 验收）：仍待定。EAAGP-001～003 与七模块 PD 汇总本次不冻结，仍为 REVIEW / DRAFT，待独立 QA 与 Human 验收。
 - 第 111 行「仍待拍板」中第 6、7 项以本节为准，第 5 项仍待拍板；第 111 行原文不改。
 - 第 5 行所写 HEAD `6a7b208` 已过期；本节写入时 HEAD 为 `65d2f6f`（TC-SEC-07，已 push）。第 5 行原文不改。
+
+## 10. 平台 CA 一期口径（依 2026-11-13 22:08 裁定，TC-P1-CLOSE-CA-01 追加）
+
+- 本节于 2026-11-14（Asia/Shanghai）由任务卡 TC-P1-CLOSE-CA-01 追加，只追加，不改上文；第 45 行（M4「企业 CA mTLS」）、第 56 行（§4 第 3 项）、第 109 行（D-15）原文不改。签发方与试点准入以本节及裁定原文为准。
+- 裁定位置：`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 391～401 行「22:08 裁定（li 22:05 提出，Manager 记录：平台 CA 一期产品口径）」，入库提交 `9122ed6`。
+- 口径：一期把平台 CA 当产品做完，不再是 PLANNED。节点本机生成 CSR 与私钥（钥匙串或 TPM，私钥不出节点）；凭一次性 enrollment token 向 SEC 申请，平台 CA 自动签发并登记指纹；第 60 天自动轮换、保留 7 天双证并行；吊销走 SEC 广播，一期不上完整企业 CRL/OCSP；企业 CA import 放二期。
+- S1（由谁签发）一期定为平台 CA；S7（测试子 CA / 生产企业 CA 是否算 E3）随企业 CA 导入放二期，不作为一期试点准入条件。
+- **试点准入（M5）**：「申请—签发—登记—轮换—吊销」链路跑通之前，不把人工配 PEM、配 `MTLS_CA_FILE` 当作试点准入。M4 中「企业 CA mTLS」一项就签发方与准入而言按本节理解；GW 部署层强制、真实 DNS rebinding、真实 DSH MCP、Linux 进程树等其它 M4 项不受影响。
+- 现状（按 HEAD `1fa4a3f` 只读盘点）：已有一次性 enrollment token（`governance/src/fleet-v1.ts:88-104`）与从 TLS 连接取指纹登记（`fleet-v1.ts:107-133`、`governance/src/index.ts:85`）；节点 CSR 生成、平台 CA 签发、证书记录、自动轮换与双证并行、节点证书吊销与 SEC 广播均未实现，`ENROLLMENT_CA` purpose 仍为 PLANNED。
+- 任务卡：TC-P1-CLOSE-CA-01 第一步（盘点与文档追加）已做；实现切片待 Manager 与 li 确认范围后另行开工。D-15 实环境测试仍暂停，等 li 说环境就绪。
+- 待 li 拍板：D-15 实环境测试是否改为对平台 CA 链路取证；证书有效期（契约建议 90 天）；私钥无钥匙串/TPM 时是否允许降级；平台 CA 根私钥托管方式；吊销广播的传播时限与节点离线时的处理；节点 Ed25519 身份（`NODE_IDENTITY`）是否随本卡一期落地。
