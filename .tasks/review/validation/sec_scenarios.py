@@ -19,7 +19,7 @@ DESIGN = HERE.parent / "EAAGP-003"
 REGISTRY_PATH = DESIGN / "action-registry.json"
 VECTOR_PATH = DESIGN / "idempotency-vector-draft.json"
 EXAMPLE_PATH = DESIGN / "data-examples.json"
-ACTION_PATTERN = re.compile(r"^(ast|rbr|sec|mkt|fleet|run|kcx)\.[a-z0-9]+\.[a-z0-9]+$")
+ACTION_PATTERN = re.compile(r"^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\.[a-z0-9]+\.[a-z0-9]+$")
 
 SCENARIO_TRACE = {
     "SEC-01": {"requirements": ["REQ-SEC-002"], "design": "permission-matrix.md §1；architecture-design-package.md §4"},
@@ -746,7 +746,7 @@ def scenario_sec19():
     unknown = copy.deepcopy(REGISTRY_DOCUMENT)
     unknown["ambiguousAliases"]["other"] = ["ast.version.consume", "ast.notregistered.read"]
     expect_error("ACTION_NOT_REGISTERED", load_registry, unknown)
-    return "132 个 Action 从同一 JSON 加载；重复 canonical、重复 alias、非法 camelCase、未注册歧义目标均启动拒绝"
+    return f"{len(CANONICAL_ACTIONS)} 个 Action 从同一 JSON 加载；重复 canonical、重复 alias、非法 camelCase、未注册歧义目标均启动拒绝"
 
 
 def scenario_sec20():

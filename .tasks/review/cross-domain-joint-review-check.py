@@ -54,7 +54,7 @@ def add(cid, title, passed, actual, evidence, exit_gate=True):
     })
 
 
-canonical_pattern = re.compile(r"^(?:ast|rbr|sec|mkt|fleet|run|kcx)\.[a-z0-9]+\.[a-z0-9]+$")
+canonical_pattern = re.compile(r"^(?:ast|rbr|sec|mkt|fleet|run|kcx|dsh)\.[a-z0-9]+\.[a-z0-9]+$")
 registry_path = SEC / "action-registry.json"
 registry_schema_path = SEC / "action-registry.schema.json"
 registry = load(registry_path) if registry_path.is_file() else {"actions": []}

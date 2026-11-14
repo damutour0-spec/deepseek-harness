@@ -10,7 +10,7 @@ from common import canonical, digest, expect_error, require
 HERE = Path(__file__).resolve().parent
 SEC_REGISTRY = HERE.parent / "EAAGP-003" / "action-registry.json"
 
-CANONICAL_PATTERN = re.compile(r"^(?:ast|rbr|sec|mkt|fleet|run|kcx)\.[a-z0-9]+\.[a-z0-9]+$")
+CANONICAL_PATTERN = re.compile(r"^(?:ast|rbr|sec|mkt|fleet|run|kcx|dsh)\.[a-z0-9]+\.[a-z0-9]+$")
 SHAREABLE_READ_ACTIONS = {"ast.version.read", "ast.content.read"}
 MAX_SHARE_TTL_SECONDS = 90 * 86400
 

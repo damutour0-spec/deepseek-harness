@@ -17,6 +17,11 @@
 | SEC-ADR-07 | secretRef、单用途 Resolver、统一 Egress PEP | Human／Security |
 | SEC-ADR-08 | BFF／治理中心／UI 状态与错误呈现 | Manager／Security |
 | SEC-ADR-09 | expand／backfill／shadow／enforce／quarantine 与六段幂等键 | Human／Manager／DB／Security |
+| SEC-ADR-10 | Principal／Decision v2 向后兼容扩展（T4-CGATE C-02，提案） | Human／Manager／Security／MKT |
+| SEC-ADR-11 | 三类市场审批 kind、payload 分派与 `market-install` 退役（T4-CGATE C-01／C-03，提案） | Human／Security／业务 Owner |
+| SEC-ADR-12 | `dsh` Action 域与 DSH 资源主体身份（T4-CGATE C-01，提案） | Human／Manager／Security |
+| SEC-ADR-13 | Manifest／Grant 的 RBR／AST 权威 digest 双绑定（T4-CGATE C-06，消费方扩展提案） | Manager／Security／AST／RBR |
+| SEC-ADR-14 | v2.1 Migration 顺序扩展 V01S～V07S 与 W14M 依赖收口（T4-CGATE C-07，提案） | Manager／各域 Owner／DB |
 
 生效前需 Manager 编号与跨任务协调、Security 安全审查、Developer 可实施性评审、QA 可重复验收设计及 Human 重大决策批准。任何草案不得写成 accepted／已实现。
 
@@ -92,6 +97,10 @@ IdempotencyRecord 唯一键：
 
 处理前原子 IN_PROGRESS；同键同载荷完成返回首响应，进行中 409 IN_PROGRESS，异载荷 409 REUSED；不同主体／租户不共享。外部 UNKNOWN 保留 executionId 对账。历史全局 key 标 LEGACY_QUARANTINED，不回放旧响应。
 
+MKT／DSH 向量扩展（T4-CGATE C-05 提案）：`actor_kind` 随 Principal v2 增补 `org-position`／`dsh-resource` 后，六段唯一键的段数与语义不变，但新主体类型必须各自成键、不共享首响应。[MKT／DSH 幂等向量草案](./idempotency-vector-mkt-draft.json)登记 9 个 requestHash 实算向量，覆盖岗位／资源主体隔离、`/api/v1/market/*` 新路由模板归一、DSH 资源注册重试、订阅参数变更重审与退役 `market-install` 全局 key 隔离。该草案与 SEC 草案一样须由 Manager 冻结进共享权威文件后才算跨域采用；SEC 侧不自行合并，也不改写既有 8 个 `IDEM-*` 向量。
+
+顺序扩展（T4-CGATE C-07 提案）：既有 19-wave 关键链（W00→W15M）结论不变；[顺序扩展提案](./migration-sequence-extension-proposal.json)追加 V01S～V07S 七个 v2.1 wave，插入在 W13C／W10F 之后、W14M 之前，并把 W14M 的 `dependsOn` 扩展为包含全部 V* wave——即 MKT／DSH 的 Migration 必须先由各域审查、再由唯一合并人登记 `migrations.mjs`，不得抢跑。SEC 侧只提交提案：共享顺序文件由 Manager（唯一集成人）持有，本任务未修改。
+
 ## 11. HTTP 错误合同
 
 | 条件 | HTTP | 对外 code |
@@ -110,3 +119,17 @@ IdempotencyRecord 唯一键：
 | 外部结果未知 | 202 | execution.state=UNKNOWN；不代表业务成功 |
 
 安全审计可记录 OBJECT_TENANT_DENIED 等真实原因，但跨租户详情响应不泄露归属。新 reasonCode 可向后添加，不改旧义。
+
+## 12. T4-CGATE 跨域增量提案（状态 `PROPOSED_NOT_REGISTERED`）
+
+本节只登记设计层增量：未修改共享 `docs/adr/`，未分配正式 ADR 编号，不构成实施授权。
+
+| 提案 | 变更 | 机读落点 | 生效条件 | 回滚 |
+|---|---|---|---|---|
+| SEC-ADR-10 | Principal 增 `org-position`／`dsh-resource` kind 与 `subjectRef`／`orgPositionIds`／`resourceDigest` 可选字段；Decision 增 `decisionType`／`subjectKind`／`subjectId`／`action`／`reasonCodes` 可选字段；两侧 `schemaVersion` 由 `const` 放宽为 `enum` | [data-contracts.schema.json](./data-contracts.schema.json) `$defs.principal`／`$defs.decision`；[字段契约](./data-structures.md) §2／§2.2 | Manager 编号＋Security 审查＋MKT／AST／RBR 消费者确认 | 撤销可选字段声明与枚举成员、`schemaVersion` 收窄回 `const`；v1 文档与数据零影响 |
+| SEC-ADR-11 | 新增 `market-listing-review`／`market-agent-grant`／`market-automation-subscribe` 三个审批 kind 及其 payload 契约；`market-install` 降为只读回放 | `$defs.approvalRequest.kind`＋三个 `$defs.approvalPayload*`；[字段契约](./data-structures.md) §3.1.1；注册表 `retirements` | Human 批准退役口径＋MKT 契约冻结＋QA 反例（参数变更 STALE、自审 409） | 删除三个 kind 与 payload `$defs`，kind 回到四值集合 |
+| SEC-ADR-12 | 注册表新增 `dsh` 域（`dsh.resource.register`／`attest`／`heartbeat`）与 v2.1 的 `mkt.*` 目标 Action；`dsh-resource` 主体认证方法 `dsh-resource-attestation` | [action-registry.json](./action-registry.json)＋[注册表 Schema](./action-registry.schema.json) 的 domain／pattern；[权限矩阵](./permission-matrix.md) §1／§2.1／§3.4.1；参考模型与跨域检查脚本的 canonical 模式 | Manager 确认跨域模式同步＋各域路由登记（登记前无路由即默认拒绝） | 移除 `dsh` 枚举与模式成员；未注册的 `mkt`／`dsh` 条目不产生任何生产写入路径 |
+| SEC-ADR-13 | ReleaseManifest／SessionManifest／ToolGrant／市场类审批的 canonicalPayload 同时绑定 RBR 版本事实（`releaseId／releaseContentDigest／artifactId／contentDigest`）与 AST 闭包事实（`dependencyClosureSnapshotId／dependencyDigest`） | [字段契约](./data-structures.md) §3.3；payloadHash 单点锁住两侧事实 | AST 闭包契约冻结（`closure-v1`）＋RBR 投影字段确认＋QA 反例（缺任一侧、`partial／truncated` 当真、digest 漂移） | 关闭双绑定校验，保留既有 payloadHash／RBR Round 对账；v1 审批事实不受影响 |
+| SEC-ADR-14 | 追加 V01S～V07S 七个 v2.1 wave（SEC 契约→MKT Listing→Grant／订阅→DSH 注册→终止扩展→Console→SEC enforce），并把 W14M 的依赖收口到全部 V* wave | [顺序扩展提案](./migration-sequence-extension-proposal.json)；§10 顺序扩展段 | Manager 确认 owner 命名与目录归属＋各域 Owner 复核共享文件写入＋DB 审查 additive Migration | 删除提案文件即回到既有 19-wave 顺序；未应用任何 wave，未产生 Migration 或代码变更 |
+
+共同不变量：不新增 `approvalRequest` 必填字段；六段幂等唯一键与 canonical 化算法不变；`registryId` 保持 `eaagp-action-registry-2026-11-06`，版本只由 `schemaVersion`／`aliasVersion` 表达；历史 v1 记录不回填新 kind 或新域。

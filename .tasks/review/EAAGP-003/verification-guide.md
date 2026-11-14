@@ -8,15 +8,16 @@
 
 | 顺序 | 交付物 | 你要验证的问题 |
 |---|---|---|
-| 1 | [机读 Action 注册表](./action-registry.json)＋[注册表 Schema](./action-registry.schema.json)＋[权限矩阵同步视图](./permission-matrix.md) | 132 个 canonical Action、旧名映射、资源／对象／PEP／错误／审计是否同源；未知、重复和别名冲突是否拒绝 |
+| 1 | [机读 Action 注册表](./action-registry.json)＋[注册表 Schema](./action-registry.schema.json)＋[权限矩阵同步视图](./permission-matrix.md) | 171 个 canonical Action（v2：新增 `mkt.*`／`dsh.*`，`mkt.install.*` 标记 `deprecated`，退役映射见 `retirements`）、旧名映射、资源／对象／PEP／错误／审计是否同源；未知、重复和别名冲突是否拒绝 |
 | 2 | [核心时序图](./sequence-diagrams.md) | SSO／节点认证到 PDP／PEP、事务、外部结果和审计是否连续，并发和恢复是否闭合 |
 | 3 | [数据结构](./data-structures.md)＋[JSON Schema](./data-contracts.schema.json)＋[完整正例](./data-examples.json) | Request／Round／Execution 双向关系、ResourceRef、digest、nonce、幂等、租约用量、Checkpoint／Export 能否机读检查 |
 | 4 | [界面预览](./ui-preview.md) | 六个工作区是否呈现权限、拒绝、撤权、恢复、导出和 UNKNOWN，字段是否与 Schema 一致 |
 | 5 | [核心场景验证报告](./scenario-validation-report.md) | 22 个场景是否通过；SEC-07／12 是否真实计算，SEC-16～22 是否覆盖跨对象、恢复和共享向量反例 |
-| 6 | [共享幂等向量 SEC 草案](./idempotency-vector-draft.json) | 六段唯一键、route_template、8 个向量和历史 key 隔离是否可执行；草案不得冒充跨域共享权威文件 |
+| 6 | [共享幂等向量 SEC 草案](./idempotency-vector-draft.json)＋[MKT／DSH 向量草案](./idempotency-vector-mkt-draft.json) | 六段唯一键、route_template、SEC 8 个向量与 MKT 9 个向量的 requestHash 是否按同一 canonical 算法实算；历史 key 隔离是否有效；两份草案是否都明确标注"待 Manager 冻结、不得冒充共享权威" |
 | 7 | [后续实施验收计划](./acceptance-plan.md) | REQ-SEC-001～009 是否均有 E1～E3、UI／无 UI 理由和证据边界 |
 | 8 | [Manager 返工响应](./manager-rework-response.md)＋[设计优化报告](./design-optimization-report.md) | MGR-SEC-01～07／09 是否有变更证据；C-01～C-07 是否区分 SEC 对齐与跨域关闭 |
 | 9 | [Human 决策签批清单](./human-decision-checklist.md) | H-SEC-01～08 的方向批准是否被误当作具体参数、技术验收或实施授权 |
+| 10 | [T4-CGATE 增量提案](./adr-contract-drafts.md) §12＋[Migration 顺序扩展提案](./migration-sequence-extension-proposal.json) | C-01～C-07 的 v2.1 增量是否全部标注 `PROPOSED_*` 且未越权改写共享权威文件（顺序 JSON、共享向量）；171 个 Action 与 4 条退役映射是否同源；V01S～V07S 是否保证 MKT／DSH Migration 不抢跑 W14M |
 
 ## 2. 一键复现
 

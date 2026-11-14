@@ -1828,7 +1828,7 @@
         },
         "action": {
           "type": "string",
-          "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx)\\.[a-z0-9]+\\.[a-z0-9]+$"
+          "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"
         },
         "resourceRef": {
           "$ref": "#/$defs/resourceRef"
