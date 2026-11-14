@@ -9,6 +9,7 @@ import { sealContextDelivery, validateContextPublicKey } from './context-deliver
 import { authorizeAssignment, authorizeInstance, authorizeNode, authorizeSnapshot, authorizeTask, requireUser, singleTenant, tenantScope } from './fleet-auth.js';
 import { TASKRUN_TRANSITIONS, SLOT_OCCUPYING_STATUSES } from './task-run-state.js';
 import { normalizeOutputTarget } from './result-delivery-pdp.js';
+import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
 
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
@@ -492,9 +493,23 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     return r.rows[0];
   }
 
+  // TC-P1-CLOSE-RUN-01（OQ-52 Q4，Manager 裁定第 4(c) 项）：离线 sweep 收口后的迟到上报
+  // 仍回原 409、终态不变，只追加证据（normalized_run_event）与审计（authz_log）。
+  const LATE_REPORT_ACTIONS: Record<string, string> = { start: 'RUNNING', complete: 'COMPLETED', fail: 'FAILED', cancelled: 'CANCELLED' };
   const wrapRun = (handler: (req: any) => Promise<any>) => async (req: any, reply: any) => {
     try { return await handler(req); }
-    catch (e: any) { return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error'); }
+    catch (e: any) {
+      if (e?.status === 409 && (e.code === 'RUN_INVALID_TRANSITION' || e.code === 'RUN_CONFLICT')) {
+        const action = new URL(req.url, 'http://fleet.local').pathname.split('/').at(-1) ?? '';
+        if (LATE_REPORT_ACTIONS[action]) {
+          await recordLateReportIfSwept(pool, {
+            taskRunId: req.params?.id, action, attemptedStatus: LATE_REPORT_ACTIONS[action],
+            actor: lateReportActorOf(req), errorCode: e.code,
+          }).catch((evidenceError) => req.log?.warn?.({ err: evidenceError, taskRunId: req.params?.id }, 'late report evidence write failed'));
+        }
+      }
+      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error');
+    }
   };
 
   app.post('/api/v1/task-runs/:id/dispatch', wrapRun((req) => transitionTaskRun(req.params.id, 'DISPATCHING')));

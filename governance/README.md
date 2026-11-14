@@ -100,3 +100,10 @@ node --import tsx --test --test-concurrency=1 test/*.test.mjs
 - **下线注（2026-11-13，TC-RUN-10）**：旧 `/tasks` 系列接口已下线，统一返回 410 `DEPRECATED_ENDPOINT`，请改用 `/api/v1/task-runs`。原条目见本文件 README:69。
 
 - **更正（2026-11-13，RUN）**：上方 TC-RUN-10 下线注所写原条目位置「README:69」，因 AUTO 在其前插入 4 行，现应为第 73 行。
+
+## 离线 Lease 到期收口 sweep（2026-11-14，TC-P1-CLOSE-RUN-01，OQ-52 Q4）
+
+- 端点：`POST /api/v1/task-runs/offline-lease-expiry/sweep`（`src/task-run-offline-sweep.ts`）。调用角色与 AUTO `ttl-sweep` 一致：`admin` / `automation-operator`，仅 SSO 用户；节点证书与服务身份返回 403。作用租户取认证上下文，`?tenantId=` 只作选择器。请求体不接受 `now` 或候选注入。
+- 两段收口：第一次 sweep 把候选运行（`RUNNING` / `DISPATCHING` / `CANCEL_REQUESTED`）推到 `TERMINATING`，原因码 `LEASE_EXPIRED`，并释放该运行的 Lease；OQ-51 的 30s 证据截止过后，由下一次 sweep 落 `TERMINATED_UNCERTAIN`。迟到的 start/complete/fail/cancelled/result 仍返回 409，终态不变，证据写 `normalized_run_event`（`TASK_RUN_LATE_REPORT`）并记 `authz_log`。
+- **部署要求（扫描间隔）**：治理服务进程内不起定时器，必须由部署方（cron / 调度器）按租户定时调用上述端点。建议间隔 **10s**，不得超过 **30s**；从 Lease 到期到落 `TERMINATED_UNCERTAIN` 的最长时延约为「候选判定条件成立的时刻 + 1 个间隔 + 30s 证据截止 + 1 个间隔」。每次调用每段最多处理 200 条，积压由后续调用继续处理。调用身份使用该租户的 `automation-operator` 账号。
+- 候选判定（离线判定、任务级 Lease）**待 li 拍板 OQ-52 第 1–2 项**。当前默认实现是保守口径，宁可不选中也不误杀：只选中绑定了任务级 Lease、所有 Lease 都已到期、且到期后节点和实例都再无心跳的运行。一期派发路径不签发任务级 Lease，所以在口径确定前，该端点在现网基本不会收口任何运行。

@@ -81,6 +81,32 @@ export function assertTaskRunTransition(from: string, to: string): void {
   }
 }
 
+/**
+ * TC-P1-CLOSE-RUN-01（OQ-52 Q4，Manager 裁定第 4(b) 项）：只允许系统离线 sweep 使用的边。
+ * 不并入 TASKRUN_TRANSITIONS：人工入口（requestTermination）与节点回调（fleet-v1 transitionTaskRun）
+ * 仍按 TASKRUN_TRANSITIONS 校验，因而走不了这些边；只有 task-run-offline-sweep.ts 调用
+ * assertSystemSweepTransition。
+ */
+export const SYSTEM_SWEEP_ONLY_TRANSITIONS: Record<string, readonly string[]> = {
+  TERMINATION_REQUESTED: ['CANCEL_REQUESTED'],
+};
+
+/** 系统 sweep 可走的边 = 通用边 + sweep 专用边。 */
+export function canSystemSweepTransition(from: string, to: string): boolean {
+  return canTransition(from, to) || (SYSTEM_SWEEP_ONLY_TRANSITIONS[to] ?? []).includes(from);
+}
+
+/** 仅供系统离线 sweep 使用；非法流转同样抛 409 RUN_INVALID_TRANSITION。 */
+export function assertSystemSweepTransition(from: string, to: string): void {
+  if (!canSystemSweepTransition(from, to)) {
+    throw {
+      status: 409,
+      code: 'RUN_INVALID_TRANSITION',
+      message: `system sweep cannot transition TaskRun to ${to} from ${from}`,
+    };
+  }
+}
+
 export function occupiesExecutionSlot(status: string): boolean {
   return (SLOT_OCCUPYING_STATUSES as readonly string[]).includes(status);
 }

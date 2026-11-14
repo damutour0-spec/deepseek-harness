@@ -31,6 +31,7 @@ import {
   isSystemTerminationReason,
   SLOT_OCCUPYING_STATUSES,
 } from './task-run-state.js';
+import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -48,7 +49,8 @@ export const REVIEWER_ROLES = ['admin', 'automation-reviewer', 'reviewer', 'sec-
 export const SYSTEM_TERMINATION_ROLES = ['admin', 'automation-operator', 'system'];
 
 const TERMINATION_GRACE_MS = 10_000;
-const TERMINATION_EVIDENCE_DEADLINE_MS = 30_000;
+/** OQ-51 证据截止 30s；TC-P1-CLOSE-RUN-01 离线 sweep 第二段复用。 */
+export const TERMINATION_EVIDENCE_DEADLINE_MS = 30_000;
 
 function nowIso(now?: Date): string {
   return (now ?? new Date()).toISOString();
@@ -202,7 +204,8 @@ export function mapOutputDelivery(row: any): Record<string, unknown> {
   };
 }
 
-function terminationRecord(input: {
+/** TC-P1-CLOSE-RUN-01：导出供离线 sweep 落 TERMINATED_UNCERTAIN 复用。 */
+export function terminationRecord(input: {
   reason: string;
   requestedBy: string;
   now?: Date;
@@ -267,7 +270,8 @@ async function deliverExactlyOnce(client: PoolClient, input: {
   return { delivery: existing.rows[0], duplicate: true };
 }
 
-async function releaseLeases(client: PoolClient, taskRunId: string): Promise<string[]> {
+/** TC-P1-CLOSE-RUN-01：导出供离线 sweep 释放该运行的 Lease 复用。 */
+export async function releaseLeases(client: PoolClient, taskRunId: string): Promise<string[]> {
   const { rows } = await client.query(
     'UPDATE policy_lease SET revoked=true WHERE task_run_id=$1 AND revoked=false RETURNING id',
     [taskRunId],
@@ -894,13 +898,24 @@ export function registerTaskRunReview(app: FastifyInstance, pool: Pool) {
     await authorizeTask(pool, req, taskRunId, { nodeOnly: true });
     const body = (req.body ?? {}) as any;
     if (body.payload === undefined) throw fail(400, 'RESULT_PAYLOAD_REQUIRED', 'payload is required');
-    const submitted = await submitResult(pool, {
-      taskRunId,
-      payload: body.payload,
-      outputTarget: body.outputTarget,
-      riskProfile: body.riskProfile ?? null,
-      reviewPolicy: body.reviewPolicy ?? null,
-    });
+    let submitted: Record<string, unknown>;
+    try {
+      submitted = await submitResult(pool, {
+        taskRunId,
+        payload: body.payload,
+        outputTarget: body.outputTarget,
+        riskProfile: body.riskProfile ?? null,
+        reviewPolicy: body.reviewPolicy ?? null,
+      });
+    } catch (error) {
+      // TC-P1-CLOSE-RUN-01（OQ-52 Q4）：离线 sweep 收口后迟到的结果仍回 409、终态不变，只追加证据与审计。
+      if (isFailure(error) && error.code === 'RESULT_SUBMIT_INVALID_STATE') {
+        await recordLateReportIfSwept(pool, {
+          taskRunId, action: 'result', attemptedStatus: 'COMPLETED', actor: lateReportActorOf(req), errorCode: error.code,
+        }).catch((evidenceError) => req.log?.warn?.({ err: evidenceError, taskRunId }, 'late report evidence write failed'));
+      }
+      throw error;
+    }
     return reply.code(submitted.status === 'AWAITING_REVIEW' ? 202 : 200).send(submitted);
   }));
 
