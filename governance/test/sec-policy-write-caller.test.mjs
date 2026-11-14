@@ -23,7 +23,7 @@ let epg;
 let rawPool;
 let app;
 let baseUrl;
-const faults = { allowAudit: false };
+const faults = { allowAudit: false, connect: false };
 const POLICY_WRITE_ACTION = 'sec.policy.write';
 
 async function freePort() {
@@ -36,6 +36,7 @@ async function freePort() {
 
 const wrap = (target) => async (sql, args) => {
   if (faults.allowAudit && /^INSERT INTO authz_log/.test(sql) && Array.isArray(args) && args[4] === true) throw new Error('audit down');
+  if (faults.denyAudit && /^INSERT INTO authz_log/.test(sql) && Array.isArray(args) && args[4] === false) throw new Error('deny audit down');
   return target.query(sql, args);
 };
 
@@ -60,6 +61,7 @@ before(async () => {
     const pool = {
       query: wrap(rawPool),
       connect: async () => {
+        if (faults.connect) throw new Error('connect down');
         const client = await rawPool.connect();
         return { query: wrap(client), release: () => client.release() };
       },
@@ -88,6 +90,8 @@ after(async () => {
 beforeEach(() => {
   process.env.AUTH_DISABLED = 'false';
   faults.allowAudit = false;
+  faults.connect = false;
+  faults.denyAudit = false;
 });
 
 const platform = { userId: 'root', roles: ['admin'] };
@@ -139,7 +143,7 @@ test('平台管理员：允许写入策略，写 allow 审计（sec.policy.write
   assert.equal(last.resource, `policy:${res.body.id}`);
   const scope = JSON.parse(last.data_scope);
   assert.equal(scope.reason, 'PLATFORM_ADMIN');
-  assert.equal(scope.requestId, res.body.error?.requestId ?? scope.requestId);
+  assert.match(scope.requestId, /^req-[0-9a-z]+$/, 'allow 审计应记录 Fastify 分配的 requestId（非空，且不是兜底值 policy）');
   assert.equal(scope.dataScope.subject, 'operator');
   assert.equal(scope.dataScope.policyId, res.body.id);
 });
@@ -225,4 +229,82 @@ test('AUTH_DISABLED=true：审计与 fail-closed 仍然生效（allow 审计失�
   assert.equal(res.status, 503, JSON.stringify(res.body));
   assert.equal(res.body.error.code, 'AUTHZ_AUDIT_UNAVAILABLE');
   assert.equal(await policyCount(), before);
+});
+
+// TC-SEC-08（Manager 2026-11-14 00:03）
+test('pool.connect() 失败：503 AUTHZ_AUDIT_UNAVAILABLE（fail-closed），不写策略行、不写 allow 审计；AUTH_DISABLED 下同样生效', async () => {
+  for (const authDisabled of ['false', 'true']) {
+    process.env.AUTH_DISABLED = authDisabled;
+    const before = await policyCount();
+    const allowsBefore = (await logsForPolicy()).filter((l) => l.allowed === true).length;
+    faults.connect = true;
+    const res = await writePolicy(platform, { subject: 'op', resource: `connect-fail-${authDisabled}`, action: 'read' });
+    faults.connect = false;
+    assert.equal(res.status, 503, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'AUTHZ_AUDIT_UNAVAILABLE');
+    assert.match(res.body.error.requestId, /^req-[0-9a-z]+$/);
+    assert.equal(await policyCount(), before);
+    assert.equal((await logsForPolicy()).filter((l) => l.allowed === true).length, allowsBefore);
+  }
+});
+
+test('effect 只允许 allow / deny（trim 后）；缺省 / null / 空白默认 allow', async () => {
+  const cases = [
+    [undefined, 'allow'], [null, 'allow'], ['', 'allow'], ['   ', 'allow'],
+    ['allow', 'allow'], ['deny', 'deny'], [' deny ', 'deny'], ['\tallow\n', 'allow'],
+  ];
+  for (const [i, [input, expected]] of cases.entries()) {
+    const body = { subject: 'op', resource: `effect-ok-${i}`, action: 'read' };
+    if (input !== undefined) body.effect = input;
+    const res = await writePolicy(platform, body);
+    assert.equal(res.status, 200, `${JSON.stringify(input)} → ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.effect, expected);
+    const row = (await rawPool.query('SELECT effect FROM policy WHERE id=$1', [res.body.id])).rows[0];
+    assert.equal(row.effect, expected);
+  }
+});
+
+test('effect 非 allow / deny：400 POLICY_WRITE_INVALID，写拒绝审计，不写策略行；调用者校验仍先于参数校验', async () => {
+  const before = await policyCount();
+  for (const effect of ['maybe', 'ALLOW', 'Deny', 'allow,deny', 0, 1, true, ['allow'], { v: 'allow' }]) {
+    const last = await assertDeny(await writePolicy(platform, { subject: 'op', resource: 'effect-bad', action: 'read', effect }), 400, 'POLICY_WRITE_INVALID');
+    assert.equal(last.user_id, 'root');
+  }
+  // 判定顺序：非平台 admin / 未认证 / 节点身份带非法 effect，仍先得调用者错误码
+  await assertDeny(await writePolicy({ userId: 'op', roles: ['operator'] }, { subject: 'op', resource: 'r', action: 'read', effect: 'maybe' }), 403, 'AUTHZ_DENIED');
+  await assertDeny(await writePolicy(null, { subject: 'op', resource: 'r', action: 'read', effect: 'maybe' }), 401, 'HUMAN_IDENTITY_REQUIRED');
+  await assertDeny(await writePolicy({ nodeId: 'n1', tenantId: 't1' }, { subject: 'op', resource: 'r', action: 'read', effect: 'maybe' }), 403, 'POLICY_WRITE_HUMAN_ONLY');
+  // AUTH_DISABLED：跳过调用者校验，但参数校验与拒绝审计仍然生效
+  process.env.AUTH_DISABLED = 'true';
+  await assertDeny(await writePolicy(null, { subject: 'op', resource: 'r', action: 'read', effect: 'maybe' }), 400, 'POLICY_WRITE_INVALID');
+  process.env.AUTH_DISABLED = 'false';
+  assert.equal(await policyCount(), before);
+});
+
+// TC-SEC-08（Manager 2026-11-14 00:19 裁定 A）：拒绝审计在事务外写，写失败不吞掉拒绝，仍返回原拒绝码，且不写策略行。
+test('拒绝审计写入失败：仍返回原拒绝码（403 / 401 / 400），不写策略行、不写审计行；AUTH_DISABLED 下参数拒绝同样如此', async () => {
+  const cases = [
+    [{ nodeId: 'n1', tenantId: 't1' }, { subject: 'op', resource: 'deny-audit-node', action: 'read' }, 403, 'POLICY_WRITE_HUMAN_ONLY', 'false'],
+    [{ serviceId: 'sec', serviceTenantId: 't1' }, { subject: 'op', resource: 'deny-audit-svc', action: 'read' }, 403, 'POLICY_WRITE_HUMAN_ONLY', 'false'],
+    [{ userId: 'op', roles: ['operator'] }, { subject: 'op', resource: 'deny-audit-op', action: 'read' }, 403, 'AUTHZ_DENIED', 'false'],
+    [null, { subject: 'op', resource: 'deny-audit-anon', action: 'read' }, 401, 'HUMAN_IDENTITY_REQUIRED', 'false'],
+    [platform, { resource: 'deny-audit-missing', action: 'read' }, 400, 'POLICY_WRITE_INVALID', 'false'],
+    [platform, { subject: 'op', resource: 'deny-audit-effect', action: 'read', effect: 'maybe' }, 400, 'POLICY_WRITE_INVALID', 'false'],
+    [null, { subject: 'op', resource: 'deny-audit-ad', action: 'read', effect: 'maybe' }, 400, 'POLICY_WRITE_INVALID', 'true'],
+  ];
+  for (const [auth, body, status, code, authDisabled] of cases) {
+    process.env.AUTH_DISABLED = authDisabled;
+    const before = await policyCount();
+    const logsBefore = (await logsForPolicy()).length;
+    faults.denyAudit = true;
+    const res = await writePolicy(auth, body);
+    faults.denyAudit = false;
+    assert.equal(res.status, status, `${code}: ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.error.code, code);
+    assert.match(res.body.error.requestId, /^req-[0-9a-z]+$/);
+    assert.equal(await policyCount(), before, `${code}: policy 表不得出现新行`);
+    assert.equal((await rawPool.query('SELECT count(*)::int AS n FROM policy WHERE resource=$1', [body.resource])).rows[0].n, 0);
+    assert.equal((await logsForPolicy()).length, logsBefore, `${code}: 拒绝审计写失败，不应有审计行`);
+  }
+  process.env.AUTH_DISABLED = 'false';
 });

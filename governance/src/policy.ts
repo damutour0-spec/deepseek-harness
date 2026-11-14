@@ -111,8 +111,6 @@ async function denyPolicyWrite(pool: Pool, reply: any, audit: PolicyWriteAudit, 
   return reply.code(status).send({ error: { code, message, requestId: audit.requestId } });
 }
 
-
-
 export function registerPolicy(app: FastifyInstance, pool: Pool) {
   // 添加权限策略（subject=角色）
   // TC-SEC-07（P0，Manager 2026-11-13 19:18）：POST /policy 一期只允许平台 admin 写入；允许和拒绝都写
@@ -122,7 +120,10 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
   app.post('/policy', async (req, reply) => {
     const b = req.body as any;
     const auth = (req as any).auth ?? {};
-    const effect = typeof b?.effect === 'string' && b.effect.trim() ? b.effect.trim() : 'allow';
+    // TC-SEC-08：effect 只允许 allow / deny（trim 后，区分大小写）；缺省 / null / 空白仍默认 'allow'（TC-SEC-07 口径），其他值 400 POLICY_WRITE_INVALID。
+    const rawEffect = b?.effect;
+    const effectBlank = rawEffect === undefined || rawEffect === null || (typeof rawEffect === 'string' && !rawEffect.trim());
+    const effect = effectBlank ? 'allow' : typeof rawEffect === 'string' ? rawEffect.trim() : rawEffect;
     const audit: PolicyWriteAudit = {
       actor: String(auth.userId ?? auth.serviceId ?? auth.nodeId ?? 'anonymous'),
       requestId: String((req as any).id ?? 'policy'),
@@ -144,14 +145,15 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
     const subject = typeof b?.subject === 'string' ? b.subject.trim() : '';
     const resource = typeof b?.resource === 'string' ? b.resource.trim() : '';
     const action = typeof b?.action === 'string' ? b.action.trim() : '';
-    if (!subject || !resource || !action) {
-      return denyPolicyWrite(pool, reply, audit, 400, 'POLICY_WRITE_INVALID', 'subject, resource and action are required');
+    if (!subject || !resource || !action || (effect !== 'allow' && effect !== 'deny')) {
+      return denyPolicyWrite(pool, reply, audit, 400, 'POLICY_WRITE_INVALID', 'subject, resource and action are required; effect must be allow or deny');
     }
     let client: any;
     try {
       client = await pool.connect();
     } catch {
-      throw new Error('policy write database client unavailable');
+      // TC-SEC-08：拿不到事务连接即无法保证审计落库，按审计不可用 fail-closed：503 AUTHZ_AUDIT_UNAVAILABLE，不写策略。
+      return reply.code(503).send({ error: { code: 'AUTHZ_AUDIT_UNAVAILABLE', message: 'audit persistence unavailable; policy not written', requestId: audit.requestId } });
     }
     try {
       await client.query('BEGIN');
