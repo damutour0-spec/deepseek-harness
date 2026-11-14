@@ -500,3 +500,364 @@
   - OQ-42 / OQ-43 的状态冲突与撞号：open-questions L150 对 L177/L207，L136 对 L178/L208，见该文件 §7.2。
   - `architect/immediate-termination.md` §11 的两处撞号：L309（OQ-38 高风险离线策略）、L310（OQ-43 终止宽限）。
 - 本条不代替提交授权。提交仍按 D-16，由 Manager 与 li 授权后执行。
+
+## li 裁定 2026-11-14 09:29（li 在卡片上选定，Manager 记录；追加，不改写原行）
+
+- 本节三条均为 **li 裁定**，由 li 在卡片上选定，Manager 只做记录；本节只追加，不改写上文任何原行。
+
+### 1. 平台 CA 一期范围（收窄 22:08 裁定的一期内容）
+
+- **一期只做核心**：契约、根与签发、签发接口、多证书登记、节点密钥和 CSR，约 10 人日。
+- **放二期**：轮换、吊销广播、服务身份。
+- 关系：:391-401（22:08 裁定）把「第 60 天自动轮换、7 天双证并行」和「吊销走 SEC 广播」写在一期；就一期范围而言，以本条为准，:391-401 原文不改。
+- 对应 `.tasks/review/project-plan-2026-11-13.md:131` 待定的 CA 切片范围，本条关闭该项。
+- 待核：`project-plan-2026-11-13.md:129` 的试点准入写的是「申请—签发—登记—轮换—吊销」链路跑通。轮换、吊销放二期后，试点准入链路是否同步收窄，本裁定没有写明，待 li 确认。
+
+### 2. TERMINATED_UNCERTAIN 一期触发条件（OQ-52 Q4 触发范围）
+
+- **触发条件**：以 `node.last_seen` 超过 300 秒判定节点离线并收口。
+- **不新增**任务级 Lease。
+- 有绑定 Lease 的运行，收口时一并吊销。
+- 对应 :467（B6，Q1–Q2 候选判定与离线阈值待 li 定），本条关闭 B6；也对应验收包 `acceptance-pack-001-003-2026-11-14.md:44` 与 C-04 中的离线判定项。
+- **与已提交代码的差异**：RUN-01（`52463e1`）`governance/src/task-run-offline-sweep.ts` 的默认候选判定与本裁定不一致，需另开实现卡跟进（见下）。只读核对结论：
+  - 不一致：`defaultOfflineLeaseCandidateSelector`（:62-101）通过 :78-79 `JOIN … policy_lease … task_run_id` 要求运行有任务级 Lease，无任务级 Lease 的运行一律不选中（注释 :64-65）；离线判定是「`GREATEST(node.last_seen, runtime_instance.last_heartbeat)` 早于最晚 Lease 到期」且「Lease 已到期」（:82-84），没有 300 秒阈值，也同时看了 `runtime_instance.last_heartbeat`。
+  - HTTP 端点 :348 只用默认判定，不能注入；候选注入点（:108、:281）只在进程内调用时可用。
+  - 一致：来源状态 RUNNING / DISPATCHING / CANCEL_REQUESTED（:35）；收口时调用 `releaseLeases`（:163），它对该运行绑定的 `policy_lease` 置 `revoked=true`（`task-run-review.ts:274-279`），即「有绑定 Lease 的一并吊销」；两段收口与 30s 证据截止（:8-11、:165）不受本裁定影响。
+  - 头注释 :19-21 与 :94 仍写「待 li 拍板第 1–2 项」，已被本条取代。
+
+### 3. MKT Grant/Subscription 与 DELIV 后端
+
+- **先只出开工准备**（接口与依赖清单等），正式实施等 EAAGP-001～003 验收之后再开。
+
+### 4. 本日已完成的提交（均经 li 授权，D-16）
+
+| 提交 | 内容 | 文件数 | 授权 |
+|---|---|---|---|
+| `ec085ac` | 文档批（P1 收尾文档、TC-MGR-04 关闭、验收包、GW-D15 勘误及 QA-04/07/08 报告） | 20 | li 2026-11-14 09:22 |
+| `dda3c6d` | dsh / cgate 批（含 QA-09 报告） | 11 | li 2026-11-14 09:22 |
+| `f15ea48` | skill-manifest（TC-P1-CLOSE-AST-01） | 7 | li 2026-11-14 09:28 |
+| `d73e178` | TC-SEC-08 | 2 | li 2026-11-14 09:28 |
+| `52463e1` | RUN-01（TC-P1-CLOSE-RUN-01） | 8 | li 2026-11-14 09:28 |
+
+- 均已 push 到 `origin/feat/eaagp001-ontology-skill`；本节写入时 HEAD = `52463e1`。
+
+## QA-10 勘误（Manager，2026-11-14 09:40，追加，不改写原行）
+
+- 依据：QA-10 报告 `.tasks/review/EAAGP-004-v2/qa/mgr08-rulings-append-2026-11-14.md`（sha256 `ed6fb120f898c1918c491f900239970e1ac1a1f1f0cd774079ef094b6baf34a2`，15285 B），结论为有条件 PASS。本节针对上一节「li 裁定 2026-11-14 09:29」（L503–L542）。
+- **C1**：:510 的「约 10 人日」是 Manager 在审批卡片选项标题里写的估算，li 选中的裁定值里没有这一项，应读作「约 10 人日（Manager 估算，非 li 裁定）」。`project-plan-2026-11-13.md:137` 同此。
+- **N2**：:530「（接口与依赖清单等）」是 Manager 举的例子，不是 li 原话。li 裁定原文只到「先只出开工准备，正式实施等 001～003 验收后」。
+- **N3**：:523 把「同时看了 `runtime_instance.last_heartbeat`」列为与裁定不一致，这是 Manager 对 li 裁定「以 `node.last_seen` 判定」的实现解读，属于按既有裁定确定实现细节，不是 li 原话。该口径已写入 TC-RUN-11；如 li 另有意见，再调整。
+- **N4**：验收包 `acceptance-pack-001-003-2026-11-14.md:153`（C-04 第 14 条，架构师建议「统一以 Lease 到期未续租为唯一触发条件」）已被 li 2026-11-14 09:29 裁定②取代：一期以 `node.last_seen` 超过 300 秒判定离线并收口，不新增任务级 Lease，有绑定 Lease 的一并吊销。验收包已在文末 L179–L180 追加取代说明（未勾选，未改原行）。
+- **N1**：`project-plan-2026-11-13.md:137`「第 132 行其余待拍板项不受影响」一句不准确，勘误见 `project-plan-2026-11-13.md` §12（L141–L149）。
+
+## li 裁定 2026-11-14 09:47 与 TC-P1-CLOSE-RUN-02 状态（Manager 追加，不改写原行）
+
+### 1. li 裁定（09:47，卡片原文）
+
+- 「试点准入收窄为申请—签发—登记跑通，轮换和吊销随二期验证」
+- 处理：`project-plan-2026-11-13.md` 第 129 行的试点准入（M5）链路，就一期而言按本裁定收窄为「申请—签发—登记」；§11 第 137 行「第 129 行试点准入链路是否随之收窄：待 li 确认」随本裁定关闭。原行不改，见 project-plan §13。
+
+### 2. 卡号勘误（TC-RUN-11 撞号）
+
+- 本日志 :549（QA-10 勘误 N3）写的「该口径已写入 TC-RUN-11」与已入库的 TC-RUN-11 撞号。已入库的 TC-RUN-11 是 web-legacy 方案 Y（见 :326、:339，提交 `728fa8e`）。离线收口实现卡正式名称为 **TC-P1-CLOSE-RUN-02**，:549 的「TC-RUN-11」应读作「TC-P1-CLOSE-RUN-02」。:326、:339 指的是 web-legacy 那张卡，不受影响。
+- 本日志其余各处没有同样的误写（按「TC-RUN-11」全文检索核对）。
+- TC-P1-CLOSE-RUN-02 的代码备份后缀沿用 `.bak-20261114-run11`，不改名。
+
+### 3. TC-P1-CLOSE-RUN-02 状态
+
+- RUN 于 09:46 完成，已转 QA-11，未提交。RUN 自报 3 个文件：
+  - `governance/src/task-run-offline-sweep.ts`：`0b9d2b20…719f`，20262 B
+  - `governance/test/run-offline-lease-sweep.test.mjs`：`50a4751f…610d`，34347 B
+  - `governance/README.md`：`1b65547d…5206`，10967 B
+  - `tsc` 退出码 0，测试 398/398 通过。
+- Manager 写本节前只读核对过上述 3 个文件的哈希前后缀与字节数，均一致。
+- Manager 按既有裁定确定的实现细节如下，已报 li，均不是 li 原话：
+  - ① `last_seen` 为 NULL 的节点一期不收口，列为待办。
+  - ② 原因码一期维持 `LEASE_EXPIRED`，避免改动契约；是否改为离线类原因码列为待办。
+  - ③ 阈值默认 300 秒，只能由环境变量 `RUN_OFFLINE_NODE_THRESHOLD_SECONDS` 配置，HTTP 端点不开放。
+  - ④ `governance/.pgdata-test-*` 遗留目录暂不删除，清理另行安排。
+
+## li 2026-11-14 09:53「001-003 同意实施」（Manager 记录，追加，不改写原行）
+
+### 1. 原话与 Manager 理解
+
+- **li 原话（09:53）**：「001-003同意实施」
+- **Manager 理解（非 li 原话，已向 li 说明；如有出入再调整）**：EAAGP-001～003 验收通过，同意进入实施。
+- 据上文「li 裁定 2026-11-14 09:29」第 3 条（「先只出开工准备…正式实施等 EAAGP-001～003 验收之后再开」），MKT Grant/Subscription 与 DELIV 后端由开工准备转为正式实施。:530 括注「接口与依赖清单等」是 Manager 举例，见 QA-10 勘误 N2。
+
+### 2. 未逐项勾选与遗留项
+
+- li 原话未逐项勾选验收包（`acceptance-pack-001-003-2026-11-14.md`）的各条；写入本节时该文件 78 条 `- [ ]` 要点均未勾选，Manager 不代为勾选。验收包文末另有验收结论记录（验收包 L182–L189）。
+- 以下已知未关闭项如实记为遗留，不因本条视为已定：
+  - **OQ-52 Q1–Q2（B6，候选判定与离线阈值）**：已由 li 09:29 裁定②关闭（:521），实现见 TC-P1-CLOSE-RUN-02（已转 QA-11，未提交）。但验收包 :44（OQ-52 方案页 §6 第 1–3 题）勾选框仍空；:45（30s 证据截止未回传是否也写 `TERMINATED_UNCERTAIN`）、:152（离线收口原因码）、:154（Session 状态机「Lease 过期」边）li 未单独表态。其中 :45 现按 Manager 裁定 B4 实现，:152 现按 Manager 裁定 B1 维持 `LEASE_EXPIRED`（是否改离线类为待办，见 :553 起一节），均不是 li 裁定。
+  - **CANCELLED 范围**：:415-420 已入账「Q1–Q3 与 CANCELLED 范围不变」，并写明「li 在 001–003 验收时一并确认」（:284）。验收包 :43 未勾选，li 09:53 原话没有单独提到；Manager 暂按 :415-420 执行，仍记为待 li 明示的遗留项。
+  - **U+FFFD 与混合换行**：`.tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md:286` 仍含 U+FFFD（写入本节前只读核对；该文件已随 `ec085ac` 入库）。QA 报告 `.tasks/review/EAAGP-003/qa-review-report.md:73`、`:170` 要求提交前处理或经 li 接受；验收包 :55、:177 仍待 li 定。仍开放。
+  - 其余：验收包 :9-16「验收前提」、H-SEC 签批栏空白参数（:86 起）、C-04 第 13～15 条（:148 起）、跨包 DRAFT 差分纳入基线等条目，li 均未逐项表态，一并保留为遗留。
+
+### 3. MKT / DELIV 状态
+
+- `project-plan-2026-11-13.md` 第 30、32 行的 T4-MKT、T4-DELIV 改按「正式实施（READY → 实施中）」理解，见 project-plan §14；原行不改。
+- 实施前提与卡片拆分由 Manager 另出（建议卡号 TC-P1-IMPL-MKT-01、TC-P1-IMPL-DELIV-01，写入本节时已全文检索 `.tasks/`、`docs/`、`governance/`，未见重号）。本节不代替任务卡，也不授权提交。
+
+## li 2026-11-14 10:03「先只做 SEC 审批接口」与 001～003 实施范围梳理（Manager 记录，追加，不改写原行）
+
+### 1. li 原话与效果
+
+- **li 原话（10:03）**：「MKT 和 DELIV 等 SEC 审批接口交付后再开工，先只做 SEC 审批接口」
+- **效果（Manager 执行安排）**：
+  - MKT Grant/Subscription 与 DELIV 的实施卡（:580 起一节建议的 TC-P1-IMPL-MKT-01、TC-P1-IMPL-DELIV-01 等）暂缓，等 SEC 审批接口交付后再开工。上文 :580 起一节「由开工准备转为正式实施」的口径，就开工时点而言以本条为准，原行不改。
+  - **TC-P1-IMPL-SEC-01**（对应 EAAGP-003 实施切片 S4，`.tasks/review/EAAGP-003/implementation-slices.md:96-106`）：审批创建 API、kind 注册、payloadHash/SoD 决策端点、撤回。已于 10:03 派给 SEC，SEC 先交实施方案，Manager 确认后才写代码。
+
+### 2. 001～003 实施范围梳理结论摘要（Manager 只读梳理，2026-11-14 10:02，HEAD `e1a4dec`）
+
+- **002 实施尚未安排**：
+  - 仓库没有 002 实施任务单；切片 S0～S5 均为 `proposed`（`.tasks/review/EAAGP-002/implementation-slices.md:3`）。
+  - 唯一建议主责 Full-stack Developer B（同文件 :4）未登记。
+  - `docs/开发计划-v3.2.md:30` 中 RBR 为 P2，范围只写「ReleaseManifest 生成、Grant 引用」。
+- **R-1/R-2 仍在 HEAD**：
+  - R-1：`governance/src/asset-production.ts:247` 可签发状态集合不含 `ONLINE_EVALUATING`。
+  - R-2：`:281` 评估绑定仍按 `release_id` 取最近一次 `evaluation_runs`，未用 `evaluationBindingDigest`。
+  - 依据：`.tasks/review/EAAGP-002/tc-d3-arc-02-v21-diff-2026-11-13.md:14-15`、`:93`。
+- **003 S4（统一审批）是全局卡点**：T4-SEC 任务单清单（`.tasks/approved/T4-SEC/task-order.md:26-33`）全部未勾选。002 S2、MKT Grant/Subscription、Listing 换真接口都依赖它。
+- **001**：
+  - 六个 Studio 已由 EAAGP-101 实施，QA 复验为有条件 PASS（`.tasks/approved/EAAGP-101-STUDIO-IMPL/qa-review-report-ast02-2026-11-13.md:17`），Human Demo 验收未做。
+  - 差分切片 S1～S8 无实施任务单。
+- **建议卡号（Manager 建议，尚待 li 定；除 TC-P1-IMPL-SEC-01 外均未派发）**。写入前全文检索 `.tasks/`、`docs/`、`governance/`、`console/`，以下卡号均未被占用：
+  - TC-P1-IMPL-RBR-00：R-1/R-2 实现修正。
+  - TC-P1-IMPL-RBR-01～06：002 S0～S5。其中 05/06（S4/S5）建议列二期候选。
+  - TC-P1-IMPL-AST-01～03：001 S1、S2，以及资产交付元数据（DRAFT-ARC-03）。
+  - TC-P1-IMPL-SEC-01～03：003 S4（已派）、S1 剩余部分、S2。
+
+### 3. 待 li 定的问题
+
+1. 002 是否进一期，优先级如何。v3.2 现为 P2，且范围窄于 S0～S5。
+2. 002 主责（Developer B）由谁担任、何时登记。
+3. 002 七项待决（`.tasks/review/EAAGP-002/gap-analysis.md:135-141`；验收包 `acceptance-pack-001-003-2026-11-14.md` 「EAAGP-002 岗位与发布中心」节）：
+   - 紧急回滚能否简化审批。
+   - 职责分离与双人审批。
+   - 灰度阈值、样本、观察窗：未定前设计为 null 且失败关闭，S4 不能启动。
+   - 回滚后旧 PENDING 是否保持失败关闭。
+   - 证据保留期限与 E3 准入。
+   - additive Migration 与旧 API 弃用窗口。
+   - 签名密钥轮换责任方。
+4. TC-D3-ARC-02 差分（`.tasks/review/EAAGP-002/tc-d3-arc-02-v21-diff-2026-11-13.md`，未跟踪）是否以 DRAFT 身份纳入 002 验收基线（验收包 :53）。
+
+## QA-12 处理与 RUN-02 提交记录（Manager，2026-11-14 10:10，追加，不改写原行）
+
+- **QA-12 结论**：报告 `.tasks/review/EAAGP-004-v2/qa/mgr09-10-appends-2026-11-14.md`（sha256 `2d529d97c60c8a9551f417acf09644385134355aa09e458bacbf5d2b7aa834aa`，16326 B）判定 mgr09、mgr10 两次追加为**有条件 PASS**。QA-10 的 C1 已解除，N1–N4 已处理。QA-12 的条件 C1 和非阻断项 N1–N4 由本节及 project-plan §16 处理。
+- **C1（li 已确认两项实现细节）**：
+  - li 2026-11-14 10:00 原话：「提交 RUN-02 这 3 个文件并 push，两个实现细节按现状确认」。
+  - 据此，:575 ①「`last_seen` 为 NULL 的节点一期不收口」由 li 按现状确认，不再列为待办。
+  - :577 ③「阈值默认 300 秒，只能由环境变量 `RUN_OFFLINE_NODE_THRESHOLD_SECONDS` 配置，HTTP 端点不开放」也由 li 按现状确认。
+  - :576 ②「原因码一期维持 `LEASE_EXPIRED`」仍是 Manager 按既有裁定确定，不是 li 原话；是否改为离线类原因码仍列为待办。
+  - :578 ④「`governance/.pgdata-test-*` 遗留目录暂不删除，清理另行安排」仍为待办。
+- **N1（状态已过时）**：
+  - :568「已转 QA-11，未提交」、:592「（已转 QA-11，未提交）」，以及 project-plan :159「未提交」都已过时。
+  - TC-P1-CLOSE-RUN-02 已于 2026-11-14 10:01 提交并推送：提交号 `e1a4dec3d85d5041d9b4a4b0f13b83ef9f5e054b`（父提交 `52463e1`），3 个文件，+177/−79。3 个文件为 `governance/src/task-run-offline-sweep.ts`、`governance/test/run-offline-lease-sweep.test.mjs`、`governance/README.md`。
+  - 授权来源：li 10:00 上述原话（D-16）；由 Manager 的提交执行器提交。写入本节时 HEAD 与 `origin/feat/eaagp001-ontology-skill` 均为 `e1a4dec`。
+- **N2（22:08 链路与待核项）**：li 2026-11-14 09:47 裁定「试点准入收窄为申请—签发—登记跑通，轮换和吊销随二期验证」对下面两行的作用不同：
+  - :398（22:08 裁定，「申请—签发—登记—轮换—吊销」链路跑通前不把人工配 PEM、配 `MTLS_CA_FILE` 当作试点准入）：**收窄**。一期准入链路收窄为「申请—签发—登记」，轮换和吊销随二期验证；「不把人工配 PEM、配 `MTLS_CA_FILE` 当作试点准入」这一要求仍然有效。原行不改。
+  - :514（09:29 裁定节「待核：…试点准入链路是否同步收窄…待 li 确认」）：**关闭**。09:47 裁定已经回答了这个问题。原行不改。
+- **N3、N4**：只涉及 project-plan，见 project-plan §16。
+
+## QA-13 处理、li 10:17 TC-P1-IMPL-SEC-01 方案裁定、li 10:19 / 10:20 原话（Manager，2026-11-14 10:24，追加，不改写原行）
+
+### A. QA-13 结论与处理
+
+- **QA-13 结论**：报告 `.tasks/review/EAAGP-004-v2/qa/mgr11-13-appends-2026-11-14.md`（sha256 `4ef2c8392c76084e8d866e0129d7c685c1c499981a38182df626c9b1cee1a1e3`，14860 B，未跟踪）判定 mgr11–mgr13 三次追加为**有条件 PASS**。条件 C1 和非阻断项 N1–N5 由本节及 project-plan §17 处理。
+- **C1（「两个实现细节」的指代）**：
+  - 补注 :650–651（及 project-plan :195）：li 10:00 原话「两个实现细节按现状确认」没有逐项点名。
+  - Manager 理解（非 li 原话）：这两项指 QA-11 报告 `.tasks/review/EAAGP-004-v2/qa/run02-offline-node-reverify-2026-11-14.md:13-14` 的条件 C1、C2。C1 对应 :577 ③（阈值可由环境变量 `RUN_OFFLINE_NODE_THRESHOLD_SECONDS` 配置），C2 对应 :575 ①（`last_seen` 为 NULL 不收口）。
+  - Manager 所述：当时发给 li 的确认卡片写明了这两项。卡片不在仓库内，写入本节时无法在仓库核对。
+  - :650–651 原写「由 li 按现状确认」，应读作「由 li 按现状确认（对应关系为 Manager 理解）」。原行不改。
+- **N1（标题多一个空格）**：:580 标题里的「001-003 同意实施」比原话多一个空格。li 原话是「001-003同意实施」，正文 :584 的引用是逐字的。project-plan :166 同此。原行不改。
+- **N2（MKT / DELIV 卡状态）**：:600、:608 及 project-plan :172 提到的 TC-P1-IMPL-MKT-01、TC-P1-IMPL-DELIV-01 补标：**Manager 建议卡号，尚待 li 定开工时点，未派发**。按 li 10:03 原话「MKT 和 DELIV 等 SEC 审批接口交付后再开工，先只做 SEC 审批接口」，等 SEC 审批接口交付。
+- **N3（卡号引用）**：此后本日志引用新卡一律写全名，如 TC-P1-IMPL-SEC-01，以便与已有的 TC-SEC-01～08、TC-P1-CLOSE-AST-01 等区分。project-plan :185「除 SEC-01 外」应读作「除 TC-P1-IMPL-SEC-01 外」。
+- **N4（引用的文件不在 HEAD）**：已于写入前核实（`git cat-file -e HEAD:<path>` 失败，`git ls-files` 为空，工作区存在）。以下两个文件只在工作区，未跟踪，不在 HEAD `e1a4dec`：
+  - :621 引用的 `.tasks/approved/T4-SEC/task-order.md`。
+  - :594 引用的 `.tasks/review/EAAGP-003/qa-review-report.md`。
+  - :611 写的「HEAD `e1a4dec`」只适用于已跟踪的文件。:620 引用的 `tc-d3-arc-02-v21-diff` 已在 :643 注明未跟踪。
+- **N5（测试数）**：:572（及 project-plan :159）的「398/398」是 RUN 自报。QA-11 在隔离树中实测为 388/388，多出的 10 条来自未跟踪的 `governance/test/market-listing.test.mjs`。依据：QA-11 报告 :10、:129。应以 388/388 为准。原行不改。
+
+### B. li 2026-11-14 10:17 对 TC-P1-IMPL-SEC-01 实施方案的裁定
+
+- **方案文件**：共享 box 上的 `/workspace/impl-sec01/plan-TC-P1-IMPL-SEC-01.md`，sha256 `74a3c1b455bad056475c94baa5283391b5686e22421f7191ca2e5e0ce1fdddf2`（写入前在 box 上复算一致），51098 B。不在仓库内。
+- **li 原话（逐字）**：
+  - Q-01：「平台 admin 也可以批，职责分离照常校验」
+  - Q-01b：「审批人必须属于被审批对象所在的租户」
+  - Q-02：「上架审核这次一起注册，待决问题关闭后再收紧」
+  - Q-10：「一期裁剪同意，回执、桥接双写、独立审计表、批量都推迟」
+  - Q-11：「还没有生产库」
+- **Q-12（li 跳过，按 Manager 默认值执行）**：审批 24 小时过期，nonce 5 分钟。两者都做成可配置常量，li 可以改。这是 Manager 定的默认值，不是 li 裁定。
+- **Manager 定（非 li 原话）**：
+  - Q-02a：代码平铺为 `governance/src/sec-approvals.ts`。
+  - Q-02b：新增独立的 `governance/db/migration-v32-sec-approvals.sql`，由 SEC 在 `governance/db/migrations.mjs` 追加 1 行登记。
+  - Q-04：HTTP 创建接口 `POST /api/v1/approvals` 只放行 `sec` 服务身份，主路径是进程内调用。
+  - Q-07：错误码按 `POLICY_WRITE_*` 风格命名。
+  - Q-13：不为旧接口代发 nonce。
+- **SEC 只读统计（开发库）**：`approvals`、`approval_decisions`、`approval` 三张表都是 0 行。这一条是 SEC 自报，Manager 未复核。
+- **未定项**：Q-03、Q-05、Q-06、Q-08、Q-09 已交架构师评审，尚未定。这几项定下来、Manager 确认后，TC-P1-IMPL-SEC-01 才写代码。写入本节时，`governance/src/sec-approvals.ts` 与 `governance/db/migration-v32-sec-approvals.sql` 在工作区都不存在。
+
+### C. li 2026-11-14 10:20：002 只开 R-1/R-2 修正小卡
+
+- **li 原话（逐字）**：「002 先只开 R-1/R-2 修正小卡交给 AST，其余等 SEC 审批接口交付后再排」。
+- **派发（Manager 执行）**：TC-P1-IMPL-RBR-00 已于 10:20 派给 AST，范围为 `governance/src/asset-production.ts:247`（R-1，`PUBLISHABLE_RELEASE_STATUSES`）和 `:281`（R-2，`loadBoundEvaluation` 按 `release_id` 取最新评测）。写入本节时，HEAD 上这两行仍是原样。
+- TC-P1-IMPL-RBR-01～06 暂缓，等 SEC 审批接口交付后再排。:625–:629「均未派发」的口径中，TC-P1-IMPL-RBR-00 自此改为已派发。原行不改。
+
+### D. li 2026-11-14 10:19：协作方式
+
+- **li 原话（逐字）**：「选择不合理的地方可以跟我讨论」。
+- 记作协作方式：方案或裁定中有不合理之处时，各方可以直接与 li 讨论。本条不改变任何已有裁定。
+
+## QA-14 处理、li 10:25 裁定、TC-P1-IMPL-ARC-01 评审采纳与 10:25 后派发（Manager，2026-11-14 10:35，追加，不改写原行）
+
+### A. QA-14 结论与处理
+
+- **QA-14 结论**：报告 `.tasks/review/EAAGP-004-v2/qa/mgr14-appends-2026-11-14.md`（sha256 `e85101e644f7333354aa6562c32fac3ad81f43a945f02412e36258754df16247`，13630 B，未跟踪）判定 mgr14 追加为**有条件 PASS**。条件 C1 和非阻断项 N1–N3 由本节及 project-plan §18 处理。
+- **C1（Q-01 / Q-01b 的未答部分与两句关系）**：
+  - **li 已答（10:17 卡片选项）**：
+    - Q-01 卡片有两个选项：「新建三个专门的审批角色，平台 admin 默认不能批」和「平台 admin 也可以批，职责分离照常校验」。li 选了后者。
+    - Q-01b 卡片有两个选项：「审批人必须属于被审批对象所在的租户」和「更严：审批人只能属于一个租户」。li 选了前者，所以**不要求审批人只属一个租户**。
+    - :686–687 照录的原话就是 li 选中的选项文字。
+  - **Manager 定**：角色名沿用 SEC 方案的建议（方案 :467），即 `mkt-grant-approver`、`mkt-automation-approver`、`mkt-listing-reviewer`。这三个角色加上平台 `admin` 都能审批对应 kind。
+  - **Manager 理解（非 li 原话；SEC 已按此确认）**：两句并存。平台 `admin` 审批时，同样须属于审批对象所在租户，并通过职责分离校验。
+- **N1（Q-06 的决定方）**：SEC 方案 :475 写 Q-06 的决定方为「架构师 / li」。现已由 li 在 10:25 裁定，见下文 B。:699 未定项清单中的 Q-06 自此关闭。原行不改。
+- **N2（上架审核注册与 MKT 暂缓的关系）**：li 10:17 Q-02「上架审核这次一起注册」与 10:03「MKT 和 DELIV 等 SEC 审批接口交付后再开工」不矛盾。理由如下：
+  - `market-listing-review` 的 kind 注册本来就在 T4-SEC 清单里（`.tasks/approved/T4-SEC/task-order.md:26`，未跟踪），属于 SEC 审批接口的一部分。
+  - MKT 侧的实施仍暂缓（:608、:674）。
+- **N3**：project-plan :218「只记入决策日志」措辞不准，project-plan 该行本身也照录了 li 10:19 原话。应读作「li 原话在决策日志与 project-plan 均有照录；协作方式只在决策日志展开」。原行不改。
+
+### B. li 2026-11-14 10:25 原话（逐字）
+
+- Q-06：「校验值不一致选 B：存储被篡改才作废，提交方传的值不符只返回 409、审批状态不变」
+- Q-08 第 7、8 条：「payload 格式选 B：以 contract-rework 和两份 MKT 契约为准，旧 schema 定义补注已被取代」
+- 第 7 条是 `.tasks/review/EAAGP-003/data-contracts.schema.json` 三个 payload 定义与 contract-rework 冲突；第 8 条是状态枚举不一致。两条都出自架构师评审，见下文 C。
+
+### C. 架构师评审 TC-P1-IMPL-ARC-01（Manager 采纳）
+
+- **评审文件**：共享 box 上的 `/workspace/impl-sec01/arc-review-sec01.md`，sha256 `73e72f786d232bb2047d227519748964d1bc6a58b44d1d2b36b5bab09c5811d8`，32794 B，写入前在 box 上复算一致，不在仓库内。评审对象是 SEC 方案（`74a3c1b4…ddf2`）。
+- 以下各条为**架构师结论，Manager 采纳**；标「Manager 定」的除外。
+- **Q-03（kind 注册）**：
+  - 一期用代码静态注册表，DB 侧用 CHECK 兜底。
+  - **偏差登记**：这偏离了 `.tasks/review/EAAGP-004-v2/architect/contract-rework/approval-migration-order.md:48-55` 中 M1「建 `sec_action_registry` 与 `sec_approval_kind`」的建表要求。静态注册表只满足 allowlist 校验语义，二期再建表。
+  - 一致性单测写死期望枚举，不在运行时读取 `.tasks`。
+  - `approval_type` 的 CHECK 可以上线。架构师的前提是「M0 只读统计之后再定」，依据有两条：SEC 自报开发库 `approvals`、`approval_decisions`、`approval` 三表 0 行（SEC 自报，Manager 未复核）；li 10:17 原话「还没有生产库」。
+- **Q-05（决策判定顺序）**：
+  - 加 HUMAN_ONLY，放在第 1 位。
+  - 读行之前，先检查调用方是否持有任一审批角色（粗粒度权限）。
+  - 重复 nonce 要在 CAS 之前识别。
+- **Q-09（过期处理）**：
+  - GET 不写库，只做只读投影。
+  - 写路径惰性过期。
+  - sweeper 做成 POST 端点，由部署方每 60 秒调用一次。
+  - **Manager 定**：sweeper 端点允许 `admin`、`automation-operator` 调用，口径与 RUN、AUTO 的 sweep 一致。
+  - 不用进程内 `setInterval`，也不用 DSH 定时触发器。这与 :90（禁用 DSH 定时）和 :464（B3，sweep 用 POST 端点、不用 `setInterval`）的口径一致。
+- **Q-02a（路径映射）**：代码平铺为 `governance/src/sec-approvals.ts`。它对应 W06C 的 `src/modules/security/approval/**`，以及契约里的 `routes/sec-approvals.ts` 和 schema 文档里的 `src/sec/` 提法。
+- **Q-08 第 1–6、9、10 条**：
+  - ① subjectRef 只收 `agr.` 前缀，示例 `agr_001` 按勘误处理。
+  - ② subscribe 用 `eaagp.subscription-proposal/v1.1`。
+  - ③ grant proposal 必须含 `evaluationRunId/evaluationDigest` 两个键，值可以为 null。
+  - ④ 创建 Action 用 `sec.approval.request`（以注册表为准）。
+  - ⑤ 新增带 NFC 规范化的 payload 哈希函数，不改 `canonicalJson`。
+  - ⑥ 决策通过后进入 `ACTIVATION_PENDING`，决策事务内不把业务对象置 ACTIVE。
+  - ⑨ bulk 的决策 Action 与注册表不一致，按架构师口径处理；bulk 一期已随 Q-10 推迟。
+  - ⑩ `allowedCapabilities` 中的 `skills/tools/contexts` 用对象数组，修正 SEC 方案 :213 的笔误。
+  - 第 7、8 条由 li 10:25 裁定，见上文 B。
+- **方案待决项现状**：Q-03、Q-05、Q-08、Q-09 已由本节采纳；Q-06 已由 li 10:25 裁定。:699 所列未定项均已定，满足「Manager 确认后才写代码」的前提。
+
+### D. 10:25 之后的派发（Manager 发出）
+
+- **TC-P1-IMPL-SEC-01**：SEC 开始第二步编码。备份后缀 `.bak-20261114-impl-sec01`；不提交；不在开发库跑 migration。
+- **TC-P1-IMPL-ARC-02**：派给架构师，内容是契约勘误追加。备份后缀 `.bak-20261114-arc02`。
+- **TC-P1-IMPL-ARC-03**：派给架构师，定 002 R-2 的口径。
+
+### E. TC-P1-IMPL-RBR-00 现状（AST 自报，QA 未复验）
+
+- **R-1 已改**：
+  - `governance/src/asset-production.ts:247` 加了 `ONLINE_EVALUATING`。写入本节前实测该行为 `new Set(['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'])`，文件 sha256 `55bcbffcef2a8b1b14e8f0151f4f39a33eaf32cda32ecdf555cdb69594ca8c97`，44673 B。
+  - `governance/test/skill-manifest.test.mjs` 末尾追加了 1 个测试，文件 sha256 `2818cf735569904a35c178d541e2b233778a31d576934179612dba121dfa21fe`，34053 B。
+  - 以上两个文件都是工作区未提交修改。
+- **测试（AST 自报）**：变异测试、`tsc`、全量测试都通过。全量 399 条，去掉 MKT 未跟踪的 `market-listing.test.mjs` 10 条后是 389 条。
+- **R-2 暂停**：设计没有写清 `loadBoundEvaluation`（:281）的绑定口径。AST 给出 A/B/C 三种口径，已交 TC-P1-IMPL-ARC-03。
+
+## QA-15 处理、TC-P1-IMPL-ARC-03（R-2）口径、TC-P1-IMPL-ARC-02/02b 契约勘误登记（Manager，2026-11-14 10:46，追加，不改写原行）
+
+### A. QA-15 结论与处理
+
+- **QA-15 结论**：报告 `.tasks/review/EAAGP-004-v2/qa/mgr15-appends-2026-11-14.md`（sha256 `006a294582785d1a29764f8030a8f8ccfc1faec43631fff998b1a0094dc63f50`，20145 B，未跟踪）判定 mgr15 追加为**有条件 PASS**。条件 C1、C2，非阻断项 N1–N7，以及已知缺口（Q-03 CHECK），由本节及 project-plan §19 处理。
+- **行号说明**：架构师评审 `/workspace/impl-sec01/arc-review-sec01.md`（`73e72f78…11d8`）写入前在 box 上复算一致。本节按该文件实测行号引用。实测行号与 QA-15、任务转述中的几处行号不同，以下对应各条另行注明。
+- **C1（sweeper 调用角色）**：
+  - :753 写的「**Manager 定**：sweeper 端点允许 `admin`、`automation-operator` 调用」，应读作「**Manager 按架构师建议值暂定，待 li 确认**」。
+  - 架构师评审把这一项列为「待 li 定」，建议随 Q-01 一起定，建议值为 `admin/automation-operator`，见评审实测 :190、:232、:238。任务转述中的「:206」，实测是 Q-02a 理由第 2 条，与此项无关。
+  - Manager 已于 10:43 把这一项发给 li 确认。
+  - :766「:699 所列未定项均已定」**不含**这一项。project-plan :234 同此。原行不改。
+- **C2（卡片选项文字与「不要求单租户」）**：
+  - :719–720 及 project-plan :223 的卡片选项文字是 **Manager 转述**，卡片不在仓库内，无法核对。
+  - li 原话只有 :686–687 两句：Q-01「平台 admin 也可以批，职责分离照常校验」，Q-01b「审批人必须属于被审批对象所在的租户」。
+  - 「不要求审批人只属一个租户」是 **Manager 理解**，不是 li 原话。依据是 li 没有选「更严：审批人只能属于一个租户」这一项。:721「照录的原话就是 li 选中的选项文字」同样是 Manager 所述。原行不改。
+- **N1（一致性单测）**：:743「一致性单测写死期望枚举，不在运行时读取 `.tasks`」应标为 **Manager 定**。它虽然列在 :739「架构师结论」下，但偏离了评审 :32–35 的建议：
+  - 评审的建议：一致性单测在测试期读取 `.tasks`，覆盖两个源，即 (a) `.tasks/review/EAAGP-003/data-contracts.schema.json` 的 kind enum，(b) `.tasks/review/EAAGP-003/action-registry.json` 中各决策 Action 为 `status=active`。评审 :35 写明是否允许测试读取 `.tasks` 由 Manager 定。
+  - 偏离理由（Manager 定）：代码与测试在运行时都不依赖 `.tasks` 目录。期望枚举按上述两源当前内容写死在单测里；两源变化时，由改动方同步更新单测。
+- **N2 与已知缺口（Q-03 的 CHECK）**：
+  - :744「`approval_type` 的 CHECK 可以上线」是 **Manager 定**（Manager 判断前提已满足），不是评审结论。:744 引号内「M0 只读统计之后再定」也不是逐字引用。
+  - 评审原文（转述，非引用）：:25 说 CHECK 值必须等 M0 预检之后再定；:36 说 CHECK 不能只写 5 个 kind，schema enum 里还有 `action/release/break-glass` 等历史值，要在 M0 只读统计之后确定，并先用 NOT VALID。
+  - Manager 判断前提已满足的依据有两条：SEC 自报开发库三表 0 行；li 10:17 原话「还没有生产库」。
+  - **补记架构师给 Q-03 附的两个条件（Manager 采纳）**：
+    - ① CHECK 要包含 `action`、`release`、`break-glass` 三个历史值，共 8 个值。
+    - ② 先以 `NOT VALID` 建约束，再执行 `VALIDATE`。
+  - Manager 已于 10:33 通知 SEC 照做。
+- **N3（Q-02a 两个文件）**：:755 只写了一个文件。按评审 Q-02a 结论（实测 :196–198、:233；QA-15 与任务转述引作 :213–216，实测这几行是出处清单），代码平铺为两个文件：`governance/src/sec-approvals.ts` 和 `governance/src/sec-approval-kinds.ts`。边界测试白名单精确到这两个文件，再加 migration 文件，不放宽成 `sec-*`。**Manager 采纳。**
+- **N4**：:754「不用进程内 `setInterval`，也不用 DSH 定时触发器……」补标为 **Manager 澄清**。评审要求澄清「DSH 原生能力」的提法（出处 project-plan :11），以及 :90（MKT 行）是否适用于 SEC。本条澄清：SEC 的 sweep 同样不用 DSH 定时触发器。
+- **N5（三项评审补充，Manager 采纳）**：
+  - **Q-06 的两条实现约束**（评审实测 :96–98；QA-15 引作 :103–105，实测 :103 是出处、:105 是「待 li 定」）：
+    - ①「业务对象回 DRAFT」由 MKT 消费 outbox 事件完成，SEC 不写 MKT 表。
+    - ② 创建时的结构校验拒绝超出 JS 安全整数范围的整数和浮点数，避免 JSONB 往返改变精度后，复算被误判为篡改。架构师标注这一条是推断。
+  - **Q-08 ⑤ 存储规范化**（评审 :121）：创建时就把 payload 规范化成 NFC 后再存库，让「存的」和「哈希的」是同一份。`approvalPayloadHash` 由 SEC 导出，MKT 直接 import。
+  - **M1 回滚开关**（评审 :31）：M1 的回滚开关 `sec.actionRegistry.enforce` 和契约的 `sec.approval.allowProposed` 一期都不提供运行时开关。交付报告写明「一期不提供，生产本来也禁止放开 PROPOSED」。
+- **N6**：:723 与 project-plan :225 的「SEC 已按此确认」应标为 **SEC 自报**。原行不改。
+- **N7（备份后缀复用）**：`.bak-20261114-arc02` 被两张卡复用，写入前实测如下。
+  - 凌晨一张卡生成 6 个：`EAAGP-001/task-order.md`、`EAAGP-001/tc-d3-arc-01-v21-diff-2026-11-13.md`、`EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md`、`acceptance-pack-001-003-2026-11-14.md`、`architect/immediate-termination.md`、`decisions/adopted-decisions.md`。
+  - TC-P1-IMPL-ARC-02（10:30）生成 6 个：`architect/usage-grant-contract.md`，以及 `contract-rework/` 下的 `adr-bulk-revoke-draft.md`、`approval-migration-order.md`、`approvals-schema-migration.md`、`sec-approval-api-contract.md`、`sec-read-models.md`。
+  - 两组文件名不重叠，没有覆盖。后 6 个备份的内容哈希与各自 HEAD blob 一致。
+  - **Manager 定**：今后备份后缀须带卡号和时间，例如 `.bak-20261114-1030-impl-arc02`。
+
+### B. TC-P1-IMPL-ARC-03（002 R-2）架构口径：A+
+
+- **产出**：共享 box 上的 `/workspace/impl-rbr00/arc-r2-ruling.md`，sha256 `09d7aa76839917e59f08644dbc5dcd93c8a6b3a01fd7cc5a78f06821cb2ac7dc`，17502 B，写入前在 box 上复算一致，不在仓库内。
+- **架构师结论（Manager 采纳）**：
+  - `loadBoundEvaluation` 的绑定判定只认 `package_release.evaluation_run_id`。为空时返回 `409 EVALUATION_NOT_BOUND`，不再按 `release_id` 取「最近一次」。
+  - 被固定的那次评估要另做校验：`status='passed'`，`content_digest`、`artifact_id` 与本 release 一致，`release_id` 为空或等于本 release。
+  - 审批后补跑的评估（带 `releaseId`）只作记录，不替换被固定的那次。
+  - AC-3 的产品契约不变（裁定文件 §4），不需要 li 定；实现语义和 QA 证据描述需要复验。
+- **过渡期缺口（Manager 采纳，已于 10:40 告知 li）**：现有实现下，审批后补跑出一条 failed 的评估，会让签发返回 `EVALUATION_STALE`。A+ 下不再如此，审批后补跑失败不再挡签发。这一缺口要等 `applicability=STALE` 落地后补上。
+- **证据描述的语义收窄（登记，原文不改）**：
+  - QA 旧报告 `.tasks/approved/T4-ASSET/qa-review-report.md:103`（未跟踪）写的是「`loadBoundEvaluation` 兼容审批链 `evaluation_run_id`」。该行不改，在此登记语义收窄：一期只认 `evaluation_run_id`。
+  - 完成报告 `.tasks/approved/T4-ASSET/completion-report.md:14`（未跟踪）由 AST 追加勘误。写入前实测该文件 :78 已有「## 9. 勘误追加（2026-11-14，AST模块，TC-P1-IMPL-RBR-00 R-2，依据架构口径 TC-P1-IMPL-ARC-03 A+）」，QA 观测到时间为 10:41。
+- **TC-P1-IMPL-RBR-03**：
+  - 负责 `evaluationBindingDigest` 和 `applicability` 的迁移，归 002 S2，等 TC-P1-IMPL-SEC-01 交付后再开。
+  - **Manager 定**：由 AST 单独写，跨 W01B（RBR 独立 additive SQL）和 W03A（`asset-production.ts`）。架构师把 `asset-production.ts` 的写入主责交由 Manager 指定（裁定 §7）。
+- **只读统计（AST 将做）**：开发库中可签发但 `evaluation_run_id` 为空的 release 有多少条（裁定 §6 第 6 条）。结果写进交付报告。
+- **RBR-00 哈希已过时**：:777–778 记的 RBR-00 文件哈希已过时，AST 正在按 A+ 做 R-2。写入本节前实测：`asset-production.ts` 为 `ed5eedd1…f694`（44827 B），`skill-manifest.test.mjs` 为 `8d9eb376…980d`（35930 B），仍在变动中，以 RBR 复验卡为准。
+
+### C. TC-P1-IMPL-ARC-02 / 02b 契约勘误（架构师自报，未提交，QA 未复验）
+
+写入前在仓库实测，以下哈希全部一致。「前」为 HEAD blob，且等于对应备份；「后」为工作区当前文件；`git diff --numstat` 均为纯新增。
+
+| 文件 | 前（HEAD） | 后（工作区） | 新增行 |
+|---|---|---|---|
+| `architect/contract-rework/sec-approval-api-contract.md` | `A920A0F0…420C` / 31510 | E-1～E-8 后 `0D711824…1A3C` / 38119（L625–691，中间态见 `.bak-20261114-arc02b`）；E-9～E-11 后 `FB45738D50286FF2F97DDDC80974F4F7B6B5DC339B869AD0B4701BBEB783467B` / 44823（L692–747） | +123 |
+| `architect/usage-grant-contract.md` | `417D5793…DEDE63` / 19368 | `0BFAF8FC403904C7E07B4C7E061149B3CE0F63DCE658EFDF25BC9A73B2AE4E51` / 20879 | +19 |
+| `architect/contract-rework/adr-bulk-revoke-draft.md` | `CE89DA53…6132` / 18806 | `02E1D9C34666B85CFF252BC014BAE9FE846C50B5D1353B2161CB44C96727873F` / 19621 | +9 |
+| `architect/contract-rework/sec-read-models.md` | `B1D4C294…7FFB` / 28623 | `6EC094BB7BC83FEDFE8FCAFBEE3AFD81F86D22586231A20FAA82FF2B05BDE512` / 29452 | +9 |
+| `architect/contract-rework/approval-migration-order.md` | `07AFED1C…8FB7` / 14310 | `D229C08F46760E32D443EC1825BDE1F74BC31E110E801732E50B9128E744617E` / 16775 | +23 |
+| `architect/contract-rework/approvals-schema-migration.md` | `D73B8B31…7019` / 18785 | `71220214A4A26B33457EF89AB5FB50839D58668B927873C51ADFC2F16B60E8BC` / 19931 | +11 |
+| `.tasks/review/EAAGP-003/data-contracts-schema-errata-2026-11-14.md`（新建，未跟踪） | — | `F5FCE69C32B7F1BC0FEEE2D1A5DC32EFB509648FA17C7EACF693CB6C516C2403` / 4237 | 新文件 |
+
+- **路径更正**：`usage-grant-contract.md` 实际位于 `.tasks/review/EAAGP-004-v2/architect/`，不在 `contract-rework/` 下。`contract-rework/` 下实际是另外 5 个文件。
+- **只是架构师实施建议、由 SEC 定的三处**：
+  - 401 与 `AUTH_DISABLED` 时跳过哪几步。
+  - sweep 每批 200 条。
+  - 端点路径示例。
+- **挂起项**：`architect/automation-subscription-contract.md:279`（「审批通过 → 订阅 ACTIVE」，与 ACTIVATION_PENDING 口径不一致）挂起，等他人对该文件的改动提交后再处理。该文件工作区已有他人未提交的 +2 行。
+- **schema 本体**：`.tasks/review/EAAGP-003/data-contracts.schema.json` 已随 `dda3c6d` 提交，工作区无改动。本批只新增 errata 文件，不改 schema 本体（li 10:25「旧 schema 定义补注已被取代」）。
+- **送 QA 时点**：契约这一批等 TC-P1-IMPL-SEC-01 交付后，与代码一起送 QA。
