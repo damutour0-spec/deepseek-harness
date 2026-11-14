@@ -9,10 +9,110 @@ import { createHash } from 'node:crypto';
 import { nowId, actor, wrap, loadDraft, requireKind, updateDraftContent, paginated } from './studio-helpers.js';
 import { aiGenerateSkill, aiOptimizeSkill, aiValidateSkillSyntax } from './ai-service.js';
 import { validateStudioContent, runFixtureValidation, type StudioContent } from './studio-validation.js';
+import { canonicalJson, digestContent } from './compiler.js';
+import { putObject, getObject } from './storage.js';
 
 function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
+
+// ==================== Skill 内容寻址（TG-12 / 契约 §2.1、§3.3 SKILL）====================
+
+export interface SkillBundleFile {
+  path: string;
+  mediaType: string;
+  content: string;
+  digest: string;
+  size: number;
+}
+
+export interface SkillBundle {
+  contentDigest: string;
+  filesDigest: string;
+  entry: string;
+  mediaType: string;
+  size: number;
+  files: SkillBundleFile[];
+}
+
+export type SkillContentPayload = {
+  description: string;
+  whenToUse: string;
+  skillMarkdown: string;
+  outputSchema: unknown;
+};
+
+function fileDigest(content: string): string {
+  return 'sha256:' + createHash('sha256').update(content, 'utf8').digest('hex');
+}
+
+// canonical digest 语义与契约 INV-09 对齐：键排序、排除 volatile 字段（updatedAt 等），
+// 相同内容在任何编译器/数据库往返后得到同一 contentDigest。
+export function buildSkillBundle(skill: SkillContentPayload): SkillBundle {
+  const metaJson = canonicalJson({
+    description: skill.description ?? '',
+    whenToUse: skill.whenToUse ?? '',
+    outputSchema: skill.outputSchema ?? null,
+  });
+  const rawFiles = [
+    { path: 'SKILL.md', mediaType: 'text/markdown', content: String(skill.skillMarkdown ?? '') },
+    { path: 'skill.json', mediaType: 'application/json', content: metaJson },
+  ].sort((a, b) => a.path.localeCompare(b.path));
+  const files: SkillBundleFile[] = rawFiles.map((file) => ({
+    ...file,
+    digest: fileDigest(file.content),
+    size: Buffer.byteLength(file.content, 'utf8'),
+  }));
+  const filesDigest = digestContent(files.map((file) => ({ path: file.path, mediaType: file.mediaType, digest: file.digest, size: file.size })));
+  const contentDigest = digestContent({ description: skill.description ?? '', whenToUse: skill.whenToUse ?? '', skillMarkdown: String(skill.skillMarkdown ?? ''), outputSchema: skill.outputSchema ?? null });
+  return {
+    contentDigest,
+    filesDigest,
+    entry: 'SKILL.md',
+    mediaType: 'text/markdown',
+    size: files.reduce((total, file) => total + file.size, 0),
+    files,
+  };
+}
+
+export function skillContentPayloadFromSchema(schema: any): SkillContentPayload {
+  return {
+    description: schema?.description ?? '',
+    whenToUse: schema?.whenToUse ?? '',
+    skillMarkdown: schema?.skillMarkdown ?? '',
+    outputSchema: schema?.outputSchema ?? null,
+  };
+}
+
+// 不可变绑定：同一 AssetVersion 只允许同一 filesDigest 幂等重写；内容变化必须新版本（INV-03）。
+export async function freezeSkillBundle(db: any, input: { assetVersionId: string; skill: SkillContentPayload; createdBy: string | null }): Promise<any> {
+  const bundle = buildSkillBundle(input.skill);
+  const existing = (await db.query('SELECT * FROM skill_bundle WHERE asset_version_id=$1', [input.assetVersionId])).rows[0];
+  if (existing) {
+    if (existing.files_digest === bundle.filesDigest && existing.content_digest === bundle.contentDigest) return existing;
+    throw { status: 409, code: 'IMMUTABLE_SKILL_VERSION', message: `asset version ${input.assetVersionId} already binds digest ${existing.content_digest}; freezing different content requires a new version` };
+  }
+  const object = putObject(`skill-bundle.${bundle.filesDigest.slice(7)}`, canonicalJson(bundle.files));
+  const inserted = (await db.query(
+    `INSERT INTO skill_bundle (asset_version_id, content_digest, files_digest, entry, media_type, size, bundle, object_uri, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [input.assetVersionId, bundle.contentDigest, bundle.filesDigest, bundle.entry, bundle.mediaType, bundle.size, JSON.stringify(bundle), object.uri, input.createdBy],
+  )).rows[0];
+  return inserted;
+}
+
+// 内容寻址校验：从对象存储取回 bundle 文件并按 bytes 重算 digest（存储即索引，损坏即失败）。
+export async function verifySkillBundle(db: any, assetVersionId: string): Promise<{ passed: boolean; expected: string; actual: string; files: Array<{ path: string; digest: string }> }> {
+  const row = (await db.query('SELECT * FROM skill_bundle WHERE asset_version_id=$1', [assetVersionId])).rows[0];
+  if (!row) throw { status: 404, code: 'SKILL_BUNDLE_NOT_FOUND', message: `no content-addressed bundle for ${assetVersionId}` };
+  const stored = row.bundle as SkillBundle;
+  const files = stored.files.map((file) => ({ path: file.path, mediaType: file.mediaType, content: String(file.content), digest: fileDigest(file.content), size: Number(file.size) }));
+  const storedBlob = row.object_uri ? getObject(row.object_uri) : null;
+  const blobMatches = storedBlob ? canonicalJson(stored.files) === storedBlob.toString('utf8') : false;
+  const actualFilesDigest = digestContent(files.map((file) => ({ path: file.path, mediaType: file.mediaType, digest: file.digest, size: file.size })));
+  return { passed: actualFilesDigest === row.files_digest && blobMatches, expected: row.files_digest, actual: actualFilesDigest, files };
+}
+
 
 function getSkillContent(draft: any) {
   const schema = draft.content?.schema ?? {};
@@ -462,6 +562,32 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
     return { ...rows[0], checks: allChecks, contentDigest, statistics: { scenarioCount, fixtureCount, mutexCount } };
   }));
+
+  // ==================== Content-addressed bundle（AC-1）====================
+
+  app.get('/api/v1/skill-studio/versions/:versionId/bundle', wrap(async (req) => {
+    const row = (await pool.query(
+      `SELECT sb.*, av.asset_id, av.version FROM skill_bundle sb
+       JOIN asset_version av ON av.id=sb.asset_version_id WHERE sb.asset_version_id=$1`,
+      [req.params.versionId],
+    )).rows[0];
+    if (!row) throw { status: 404, code: 'SKILL_BUNDLE_NOT_FOUND', message: `no content-addressed bundle for ${req.params.versionId}` };
+    return {
+      assetVersionId: row.asset_version_id,
+      assetId: row.asset_id,
+      version: row.version,
+      contentDigest: row.content_digest,
+      filesDigest: row.files_digest,
+      entry: row.entry,
+      mediaType: row.media_type,
+      size: Number(row.size),
+      objectUri: row.object_uri,
+      files: (row.bundle as SkillBundle).files,
+      createdAt: row.created_at,
+    };
+  }));
+
+  app.post('/api/v1/skill-studio/versions/:versionId/verify-bundle', wrap(async (req) => verifySkillBundle(pool, req.params.versionId)));
 }
 
 function topologicalSort(graph: Map<string, { deps: string[] }>): { order: string[]; hasCycle: boolean; cycleMembers: string[] } {

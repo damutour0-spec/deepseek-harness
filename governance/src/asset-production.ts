@@ -1,8 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { compileDshPackage, digestContent, loadDshToolBindings } from './compiler.js';
+import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle } from './skill-studio.js';
+import { keyIdForPublicKey, loadReleaseSigningConfig } from './release-signing.js';
+import { nowId } from './studio-helpers.js';
 
-type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
+type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>; connect?: () => Promise<{ query: Db['query']; release?: () => void }> };
 type DependencyInput = { versionId: string; relationType?: string; sourcePath?: string; required?: boolean; reviewStatus?: string };
 type VersionContent = { schema: unknown; deps: DependencyInput[]; acl: Record<string, unknown>; source?: Record<string, unknown> };
 
@@ -80,6 +84,10 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
       [`dep.${digestContent([versionId, dependency.versionId, dependency.relationType ?? 'uses', dependency.sourcePath ?? '', index]).slice(7)}`, asset.tenant_id, versionId, dependency.versionId, dependency.relationType ?? 'uses', dependency.sourcePath ?? null, dependency.required ?? true, dependency.reviewStatus ?? 'confirmed', digestContent(dependency), { frozenFrom: versionId }, input.createdBy],
     );
   }
+  // AC-1：skill 冻结同步产出内容寻址 bundle（同一事务；digest 语义见契约 §2.1）
+  if (asset.kind === 'skill') {
+    await freezeSkillBundle(db, { assetVersionId: versionId, skill: skillContentPayloadFromSchema(input.content.schema), createdBy: input.createdBy });
+  }
   await db.query('UPDATE asset_definition SET current_version=$2, updated_at=now() WHERE id=$1', [input.assetId, input.version]);
   return inserted.rows[0];
 }
@@ -145,10 +153,22 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
     { key: 'plaintextSecretScan', passed: secretFindings(artifact.dependency_manifest).length === 0 },
   ];
   const passed = checks.every((check) => check.passed);
+  // AC-3：评估绑定 release —— 固定 release 的精确 content_digest（INV-02 版本固定，digest 不符即拒绝记录绑定）。
+  let releaseBinding: { id: string; content_digest: string } | null = null;
+  if (body.releaseId) {
+    const release = (await pool.query('SELECT * FROM package_release WHERE id=$1', [body.releaseId])).rows[0];
+    if (!release) return fail(reply, 404, 'RELEASE_NOT_FOUND', 'release not found');
+    // P2-2：release 绑定评估同样按租户治理动作鉴权，防止跨租户写入绑定评估记录。
+    const releaseTenant = (await pool.query('SELECT rd.tenant_id FROM role_definition rd JOIN role_package rp ON rp.role_id=rd.id WHERE rp.id=$1', [rolePackage.id])).rows[0];
+    requireReleaseManagementAccess(req, releaseTenant?.tenant_id ?? 'default');
+    if (release.artifact_id !== artifact.id) return fail(reply, 409, 'RELEASE_ARTIFACT_MISMATCH', `release ${release.id} points at artifact ${release.artifact_id}`);
+    if (release.content_digest !== artifact.content_digest) return fail(reply, 409, 'RELEASE_DIGEST_MISMATCH', 'release digest differs from artifact digest; publish the release from this artifact before evaluating');
+    releaseBinding = release;
+  }
   const evaluation = (await pool.query(
-    `INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, status, checks, started_at, finished_at)
-     VALUES ($1,'default',$2,$3,$4,$5,$6,$7,now(),now()) RETURNING *`,
-    [body.id ?? `evr.${Date.now()}`, artifact.id, artifact.content_digest, body.datasetVersion, body.gateVersion ?? 'artifact-technical-gate-v1', passed ? 'passed' : 'failed', JSON.stringify(checks)],
+    `INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, status, checks, started_at, finished_at, release_id, release_content_digest)
+     VALUES ($1,'default',$2,$3,$4,$5,$6,$7,now(),now(),$8,$9) RETURNING *`,
+    [body.id ?? `evr.${Date.now()}`, artifact.id, artifact.content_digest, body.datasetVersion, body.gateVersion ?? 'artifact-technical-gate-v1', passed ? 'passed' : 'failed', JSON.stringify(checks), releaseBinding?.id ?? null, releaseBinding?.content_digest ?? null],
   )).rows[0];
   await pool.query('INSERT INTO gate_decisions (id, evaluation_run_id, decision, reasons) VALUES ($1,$2,$3,$4)', [`gate.${Date.now()}`, evaluation.id, passed ? 'passed' : 'failed', { checks }]);
   return { ...evaluation, gateDecision: passed ? 'passed' : 'failed' };
@@ -221,6 +241,207 @@ async function impact(pool: Pool, req: any, reply: any) {
   return { rootVersionId: versionId, snapshotAt: new Date().toISOString(), assets: assets.map((asset) => ({ ...asset, ...impacted.get(asset.version_id) })), packages, artifacts, releases, assignments };
 }
 
+// ==================== T4-ASSET：ReleaseManifest（契约 §2.1/§2.2/§3）与评估绑定 ====================
+
+export const RELEASE_MANIFEST_SCHEMA_VERSION = 'eaagp.release-manifest/v1';
+const PUBLISHABLE_RELEASE_STATUSES = new Set(['APPROVED', 'CANARY', 'ROLLOUT', 'ACTIVE']);
+const MANIFEST_ENTRY_LIMIT = 512;
+const MANIFEST_SIZE_LIMIT_BYTES = 256 * 1024;
+const USAGE_TYPE_TO_ENTRY: Record<string, 'TOOL' | 'SKILL' | 'KB' | 'MEMORY'> = { tools: 'TOOL', skills: 'SKILL', knowledge: 'KB', contexts: 'MEMORY' };
+
+// 域分隔签名输入，防跨用途重放（契约 §2.2）
+export function manifestSignatureInput(schemaVersion: string, purpose: string, bodyDigest: string): string {
+  return `EAAGP/${schemaVersion}/${purpose}\n${bodyDigest}`;
+}
+
+export function signManifestBody(bodyDigest: string, env: NodeJS.ProcessEnv = process.env): Record<string, unknown> {
+  const config = loadReleaseSigningConfig(env);
+  const value = edSign(null, Buffer.from(manifestSignatureInput(RELEASE_MANIFEST_SCHEMA_VERSION, 'release-manifest', bodyDigest), 'utf8'), config.privateKey).toString('base64url');
+  return { alg: 'ed25519', keyId: config.keyId, purpose: 'release-manifest', signedAt: new Date().toISOString(), value };
+}
+
+// 两级 digest 绑定校验：L1 contentDigest 覆盖条目（含每个 entry digest 与 RolePackage/Release/Evaluation digest）；
+// L2 Ed25519 签名覆盖 contentDigest。计算 contentDigest 时排除 digest/signature 自身（§2.1）。
+export function computeManifestContentDigest(manifestBody: Record<string, unknown>): string {
+  const { contentDigest: _omit, signature: _omitSignature, ...body } = manifestBody;
+  return digestContent(body);
+}
+
+export function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys: Array<{ keyId: string; publicKey: string }>): { digestBound: boolean; signatureValid: boolean } {
+  const digestBound = computeManifestContentDigest(manifest) === manifest.contentDigest;
+  const envelope = manifest.signature;
+  if (!envelope || envelope.purpose !== 'release-manifest') throw { status: 422, code: 'MF_SIGNATURE_MISSING', message: 'release manifest signature envelope is missing or mis-purposed' };
+  const trusted = trustedKeys.find((key) => key.keyId === envelope.keyId);
+  if (!trusted) throw { status: 401, code: 'MF_KEY_UNTRUSTED', message: `unknown release-manifest signing key ${envelope.keyId}` };
+  const signatureValid = edVerify(null, Buffer.from(manifestSignatureInput(manifest.schemaVersion, 'release-manifest', manifest.contentDigest), 'utf8'), createPublicKey(trusted.publicKey), Buffer.from(envelope.value, 'base64url'));
+  return { digestBound, signatureValid };
+}
+
+export async function loadBoundEvaluation(db: Db, release: { id: string; content_digest: string; evaluation_run_id?: string | null }): Promise<{ run: any; bound: boolean } | null> {
+  const direct = (await db.query('SELECT * FROM evaluation_runs WHERE release_id=$1 ORDER BY finished_at DESC NULLS LAST LIMIT 1', [release.id])).rows[0];
+  const run = direct ?? (release.evaluation_run_id ? (await db.query('SELECT * FROM evaluation_runs WHERE id=$1', [release.evaluation_run_id])).rows[0] : null);
+  if (!run) return null;
+  const bound = run.status === 'passed' && run.content_digest === release.content_digest;
+  return { run, bound };
+}
+
+async function collectManifestEntries(db: Db, rolePackage: any, artifact: any): Promise<any[]> {
+  const entries: any[] = [];
+  entries.push({
+    type: 'ROLE', ref: rolePackage.role_id, version: rolePackage.version_label, digest: rolePackage.content_digest,
+    delivery: 'CONFIG', mandatory: true,
+    metadata: {
+      roleSpecDigest: digestContent({ roleId: rolePackage.role_id, versionLabel: rolePackage.version_label, runtimeRequirements: rolePackage.runtime_requirements ?? {} }),
+      behaviorRulesDigest: digestContent(rolePackage.policies ?? {}),
+      ioConstraintsDigest: digestContent(rolePackage.assets ?? {}),
+    },
+  });
+  const refs = (await db.query('SELECT asset_version_id, usage_type FROM role_package_assets WHERE role_package_id=$1', [rolePackage.id])).rows;
+  const seen = new Set<string>();
+  const toolBindings = await loadDshToolBindings(db, rolePackage.id);
+  for (const ref of refs) {
+    if (seen.has(ref.asset_version_id)) continue;
+    seen.add(ref.asset_version_id);
+    const av = (await db.query(
+      `SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema, ad.kind FROM asset_version av
+       JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`,
+      [ref.asset_version_id],
+    )).rows[0];
+    if (!av) throw { status: 422, code: 'MF_ENTRY_UNRESOLVED', message: `${ref.asset_version_id} cannot be resolved` };
+    const entryType = USAGE_TYPE_TO_ENTRY[ref.usage_type];
+    if (!entryType) throw { status: 422, code: 'MF_ENTRY_TYPE_UNSUPPORTED', message: `usage_type ${ref.usage_type ?? '<null>'} has no typed delivery mapping (INV-01)` };
+    if (entryType === 'SKILL') {
+      const bundle = buildSkillBundle(skillContentPayloadFromSchema(av.schema));
+      entries.push({ type: 'SKILL', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: bundle.contentDigest, delivery: 'ARTIFACT', mandatory: true, metadata: { contentDigest: bundle.contentDigest, entry: bundle.entry, filesDigest: bundle.filesDigest, mediaType: bundle.mediaType, size: bundle.size } });
+    } else if (entryType === 'TOOL') {
+      entries.push({ type: 'TOOL', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: av.content_digest, delivery: av.schema?.executionMode === 'connector' ? 'CONNECTOR' : 'GATEWAY', mandatory: true, metadata: { runtimeToolName: toolBindings[av.id] ?? null, schemaDigest: av.content_digest, executionMode: av.schema?.executionMode ?? 'gateway', riskClass: av.schema?.riskClass ?? 'unknown', namespace: av.schema?.namespace ?? 'mfg', paramConstraintsDigest: digestContent(av.schema?.paramConstraints ?? {}) } });
+    } else if (entryType === 'KB') {
+      entries.push({ type: 'KB', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: av.content_digest, delivery: 'CONNECTOR', mandatory: Boolean(av.schema?.required), metadata: { connectorRef: av.schema?.connectorRef ?? null, kbId: av.schema?.kbId ?? av.asset_id, retrievalFilter: av.schema?.retrievalFilter ?? null, secretRef: av.schema?.secretRef ?? null, connectorVersion: av.schema?.connectorVersion ?? null } });
+    } else {
+      entries.push({ type: 'MEMORY', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: av.content_digest, delivery: 'REFERENCE', mandatory: false, metadata: { memoryScope: av.schema?.memoryScope ?? 'tenant', consentRef: av.schema?.consentRef ?? null, retentionPolicy: av.schema?.retentionPolicy ?? null } });
+    }
+  }
+  const policies = rolePackage.policies ?? {};
+  entries.push({ type: 'POLICY', ref: `policy.${rolePackage.role_id}`, version: policies.policyVersion ?? null, digest: digestContent(policies), delivery: 'CONFIG', mandatory: true, metadata: { policyRef: `policy.${rolePackage.role_id}`, policyVersion: policies.policyVersion ?? null, grantId: null, pdpPoints: policies.pdpPoints ?? ['*'] } });
+  const runtimeRequirements = rolePackage.runtime_requirements ?? {};
+  entries.push({ type: 'RUNTIME', ref: artifact.runtime_type, version: artifact.runtime_version, digest: digestContent({ runtimeType: artifact.runtime_type, runtimeVersion: artifact.runtime_version, runtimeRequirements }), delivery: 'CONFIG', mandatory: true, metadata: { runtimeConfigDigest: digestContent(runtimeRequirements), timeoutMs: runtimeRequirements.timeoutMs ?? null, maxConcurrency: runtimeRequirements.maxConcurrency ?? null, resourceLimits: runtimeRequirements.resourceLimits ?? null, offlinePolicy: runtimeRequirements.offlinePolicy ?? null } });
+  if (entries.length > MANIFEST_ENTRY_LIMIT) throw { status: 422, code: 'MF_TOO_MANY_ENTRIES', message: `${entries.length} entries exceed the ${MANIFEST_ENTRY_LIMIT} limit` };
+  return entries;
+}
+
+async function loadReleaseGraph(db: Db, releaseId: string): Promise<{ release: any; artifact: any; rolePackage: any; tenantId: string }> {
+  const release = (await db.query('SELECT * FROM package_release WHERE id=$1', [releaseId])).rows[0];
+  if (!release) throw { status: 404, code: 'RELEASE_NOT_FOUND', message: `release ${releaseId} not found` };
+  const artifact = (await db.query('SELECT * FROM build_artifact WHERE id=$1', [release.artifact_id])).rows[0];
+  if (!artifact) throw { status: 422, code: 'MF_ARTIFACT_UNRESOLVED', message: `artifact ${release.artifact_id} missing` };
+  const rolePackage = (await db.query('SELECT * FROM role_package WHERE id=$1', [artifact.role_package_id])).rows[0];
+  if (!rolePackage) throw { status: 422, code: 'MF_ROLE_PACKAGE_UNRESOLVED', message: `role package ${artifact.role_package_id} missing` };
+  const roleDefinition = (await db.query('SELECT tenant_id FROM role_definition WHERE id=$1', [rolePackage.role_id])).rows[0];
+  return { release, artifact, rolePackage, tenantId: roleDefinition?.tenant_id ?? 'default' };
+}
+
+// P2-2：ReleaseManifest 签发/读取/校验属治理面管理动作——节点证书主体一律拒绝；
+// 人侧主体要求 admin 角色或 manifest 归属租户成员；AUTH_DISABLED 隔离开发环境放行。
+export function requireReleaseManagementAccess(req: any, tenantId: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (env.AUTH_DISABLED === 'true') return req.auth?.userId ?? 'dev';
+  const auth = req.auth;
+  if (!auth || (!auth.userId && !auth.nodeId)) throw { status: 401, code: 'AUTH_REQUIRED', message: 'authenticated principal is required' };
+  if (auth.nodeId) throw { status: 403, code: 'NODE_PRINCIPAL_FORBIDDEN', message: 'node certificates cannot manage release manifests' };
+  const admin = (auth.roles ?? []).includes('admin');
+  if (!admin && !(auth.tenantIds ?? []).includes(tenantId)) throw { status: 403, code: 'TENANT_FORBIDDEN', message: `principal has no access to tenant ${tenantId}` };
+  return auth.userId;
+}
+
+export async function issueReleaseManifest(db: Db, input: { releaseId: string; createdBy: string | null; manifestId?: string; env?: NodeJS.ProcessEnv }): Promise<any> {
+  const env = input.env ?? process.env;
+  const { release, artifact, rolePackage, tenantId } = await loadReleaseGraph(db, input.releaseId);
+  if (!PUBLISHABLE_RELEASE_STATUSES.has(release.status)) throw { status: 409, code: 'RELEASE_NOT_PUBLISHABLE', message: `release status ${release.status} is not publishable; ReleaseManifest issues only from ${[...PUBLISHABLE_RELEASE_STATUSES].join('/')}` };
+  // INV-06 fail-closed：无通过且 digest 精确绑定的评估，不签发（AC-3）。
+  const binding = await loadBoundEvaluation(db, release);
+  if (!binding) throw { status: 409, code: 'EVALUATION_NOT_BOUND', message: 'release has no evaluation run; run the evaluation bound to this release first' };
+  if (!binding.bound) throw { status: 409, code: 'EVALUATION_STALE', message: `evaluation ${binding.run.id} is ${binding.run.status} against digest ${binding.run.content_digest}, release is ${release.content_digest}` };
+  const entries = await collectManifestEntries(db, rolePackage, artifact);
+  const buildBody = (releaseManifestId: string, createdAt: string, createdBy: string | null, signingKeyId: string): Record<string, unknown> => ({
+    schemaVersion: RELEASE_MANIFEST_SCHEMA_VERSION,
+    releaseManifestId,
+    tenantId,
+    roleId: rolePackage.role_id,
+    roleRevision: rolePackage.version_label,
+    rolePackageId: rolePackage.id,
+    rolePackageDigest: rolePackage.content_digest,
+    releaseId: release.id,
+    releaseContentDigest: release.content_digest,
+    artifactId: artifact.id,
+    artifactDigest: artifact.content_digest,
+    compilerVersion: artifact.compiler_version,
+    runtimeRequirements: rolePackage.runtime_requirements ?? {},
+    entries,
+    policyRef: { policyVersion: rolePackage.policies?.policyVersion ?? null, digest: digestContent(rolePackage.policies ?? {}) },
+    evaluationRunId: binding.run.id,
+    evaluationDigest: digestContent({ id: binding.run.id, contentDigest: binding.run.content_digest, datasetVersion: binding.run.dataset_version, gateVersion: binding.run.gate_version, status: binding.run.status, checks: binding.run.checks ?? [] }),
+    createdAt,
+    createdBy,
+    signingKeyId,
+  });
+  const active = (await db.query("SELECT * FROM release_manifest WHERE tenant_id=$1 AND release_id=$2 AND status='ACTIVE'", [tenantId, release.id])).rows[0];
+  // P1-1：幂等分支必须可达——复用现存 ACTIVE 的身份字段（releaseManifestId/createdAt/createdBy/signingKeyId）
+  // 重建 body 后比对 digest；语义等价则原样返回，不产生新行（随机 id/时间戳不再破坏幂等）。
+  if (active) {
+    const reused = buildBody(active.manifest.releaseManifestId, active.manifest.createdAt, active.manifest.createdBy, active.manifest.signingKeyId);
+    if (digestContent(reused) === active.content_digest) return manifestEnvelope(active, { unchanged: true });
+  }
+  const signingKeyId = loadReleaseSigningConfig(env).keyId;
+  const body = buildBody(input.manifestId ?? nowId('rmf'), new Date().toISOString(), input.createdBy, signingKeyId);
+  const contentDigest = digestContent(body);
+  const signature = signManifestBody(contentDigest, env);
+  const manifest: Record<string, any> = { ...body, contentDigest, signature };
+  if (Buffer.byteLength(JSON.stringify(manifest), 'utf8') > MANIFEST_SIZE_LIMIT_BYTES) throw { status: 422, code: 'MF_TOO_LARGE', message: 'serialized ReleaseManifest exceeds 256 KiB' };
+  const demoteActive = async (runner: Pick<Db, 'query'>) => {
+    if (active) await runner.query('UPDATE release_manifest SET status=$2, superseded_by=$3 WHERE id=$1 AND status=$4', [active.id, 'SUPERSEDED', manifest.releaseManifestId, 'ACTIVE']);
+  };
+  const insertSql = `INSERT INTO release_manifest (id, schema_version, tenant_id, release_id, role_id, role_package_id, role_package_digest, release_content_digest, artifact_id, compiler_version, runtime_requirements, entries, evaluation_run_id, evaluation_digest, content_digest, manifest, signature, signing_key_id, status, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'ACTIVE',$19)`;
+  const insertParams = [
+    manifest.releaseManifestId, RELEASE_MANIFEST_SCHEMA_VERSION, tenantId, release.id, rolePackage.role_id, rolePackage.id, rolePackage.content_digest,
+    release.content_digest, artifact.id, artifact.compiler_version, rolePackage.runtime_requirements ?? {}, JSON.stringify(entries), binding.run.id, manifest.evaluationDigest,
+    contentDigest, JSON.stringify(manifest), JSON.stringify(signature), (signature as any).keyId, input.createdBy,
+  ];
+  // P1-1：部分唯一索引 (tenant_id, release_id) WHERE status='ACTIVE' 要求先 UPDATE 旧 ACTIVE 再 INSERT；
+  // 有连接池时置于事务内，避免唯一索引冲突与半程状态。
+  if (db.connect) {
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await demoteActive(client);
+      await client.query(insertSql, insertParams);
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; } finally { client.release?.(); }
+  } else {
+    await demoteActive(db);
+    await db.query(insertSql, insertParams);
+  }
+  return manifestEnvelope({ manifest, content_digest: contentDigest, status: 'ACTIVE', superseded_by: null, created_by: input.createdBy, created_at: manifest.createdAt }, { supersededManifestId: active?.id ?? null });
+}
+
+// P2-1：v1 严格模式下签名对象不得掺入未签名字段——签名 manifest 原样置于 manifest 字段，
+// status/supersededBy 等存储元数据放信封外层，下游复算 contentDigest 不会 mismatch。
+function manifestEnvelope(stored: any, extra: Record<string, unknown> = {}): any {
+  return {
+    manifest: stored.manifest,
+    contentDigest: stored.content_digest,
+    status: stored.status,
+    supersededBy: stored.superseded_by ?? null,
+    createdAt: stored.created_at ? new Date(stored.created_at).toISOString() : null,
+    createdBy: stored.created_by ?? null,
+    ...extra,
+  };
+}
+
+export async function getActiveReleaseManifest(db: Db, releaseId: string): Promise<any> {
+  const row = (await db.query("SELECT * FROM release_manifest WHERE release_id=$1 AND status='ACTIVE' ORDER BY created_at DESC LIMIT 1", [releaseId])).rows[0];
+  return row ? manifestEnvelope(row) : null;
+}
+
 export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
   const wrap = (handler: (req: any, reply: any) => Promise<any>) => async (req: any, reply: any) => {
     try { return await handler(req, reply); } catch (error: any) { return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error'); }
@@ -279,5 +500,48 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
       await client.query('COMMIT');
       return { ...version, materializationReport: { parentVersionId: parent.id, variantId: variant.id, appliedFields: Object.keys(overlay), materializerVersion: 'restricted-overlay-v1' } };
     } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; } finally { client.release(); }
+  }));
+
+  // ==================== ReleaseManifest 签发与评估绑定（AC-2/AC-3）====================
+
+  app.post('/api/v1/releases/:releaseId/release-manifests', wrap(async (req) => {
+    const graph = await loadReleaseGraph(pool, req.params.releaseId);
+    requireReleaseManagementAccess(req, graph.tenantId);
+    return issueReleaseManifest(pool, { releaseId: req.params.releaseId, createdBy: actor(req, req.body), manifestId: (req.body as any)?.manifestId });
+  }));
+  app.get('/api/v1/releases/:releaseId/release-manifest', wrap(async (req) => {
+    const graph = await loadReleaseGraph(pool, req.params.releaseId);
+    requireReleaseManagementAccess(req, graph.tenantId);
+    const row = await getActiveReleaseManifest(pool, req.params.releaseId);
+    if (!row) throw { status: 404, code: 'RELEASE_MANIFEST_NOT_FOUND', message: 'no ACTIVE ReleaseManifest for this release' };
+    return row;
+  }));
+  app.get('/api/v1/release-manifests/:id', wrap(async (req) => {
+    const row = (await pool.query('SELECT * FROM release_manifest WHERE id=$1', [req.params.id])).rows[0];
+    if (!row) throw { status: 404, code: 'RELEASE_MANIFEST_NOT_FOUND', message: 'release manifest not found' };
+    requireReleaseManagementAccess(req, row.tenant_id);
+    return manifestEnvelope(row);
+  }));
+  app.post('/api/v1/release-manifests/:id/verify', wrap(async (req) => {
+    const row = (await pool.query('SELECT * FROM release_manifest WHERE id=$1', [req.params.id])).rows[0];
+    if (!row) throw { status: 404, code: 'RELEASE_MANIFEST_NOT_FOUND', message: 'release manifest not found' };
+    requireReleaseManagementAccess(req, row.tenant_id);
+    const config = loadReleaseSigningConfig(process.env);
+    const trusted = [{ keyId: keyIdForPublicKey(config.publicKey), publicKey: config.publicKey }];
+    return { manifestId: row.id, status: row.status, ...verifyReleaseManifest(row.manifest, trusted) };
+  }));
+  app.get('/api/v1/releases/:releaseId/evaluation', wrap(async (req) => {
+    const graph = await loadReleaseGraph(pool, req.params.releaseId);
+    requireReleaseManagementAccess(req, graph.tenantId);
+    const release = graph.release;
+    const binding = await loadBoundEvaluation(pool, release);
+    if (!binding) return { releaseId: release.id, releaseContentDigest: release.content_digest, binding: 'unevaluated', evaluationRun: null };
+    const stale = binding.run.content_digest !== release.content_digest;
+    return {
+      releaseId: release.id,
+      releaseContentDigest: release.content_digest,
+      binding: binding.bound ? 'bound' : stale ? 'stale' : 'failed',
+      evaluationRun: binding.run,
+    };
   }));
 }
