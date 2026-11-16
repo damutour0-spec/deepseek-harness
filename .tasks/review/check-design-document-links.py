@@ -1,4 +1,10 @@
-"""Check local Markdown links in the EAAGP task-design directories."""
+"""Check local Markdown links in the EAAGP task-design directories.
+
+Evidence sandbox / temp-tree copies (e.g. `evidence-*`, `sandbox-*`, `tmp-tree`)
+are snapshots of a historical tree, not the current design-doc set. Links inside
+them resolve against the snapshot, so scanning them produces thousands of
+irrelevant "broken" links. Skip those directories (X4 tool card A).
+"""
 from __future__ import annotations
 
 import re
@@ -7,11 +13,15 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
+EXCLUDE_DIR_MARKERS = ("evidence", "sandbox", "tmp-tree", ".tmp")
 checked = 0
 broken: list[tuple[str, int, str]] = []
 
 for directory in (ROOT / ".tasks/approved", ROOT / ".tasks/review"):
     for document in sorted(directory.rglob("*.md")):
+        relative = document.relative_to(ROOT).as_posix()
+        if any(marker in relative for marker in EXCLUDE_DIR_MARKERS):
+            continue
         for line_number, line in enumerate(document.read_text(encoding="utf-8").splitlines(), 1):
             for match in LINK.finditer(line):
                 raw = match.group(1).strip()
@@ -27,7 +37,7 @@ for directory in (ROOT / ".tasks/approved", ROOT / ".tasks/review"):
                 resolved = Path(target) if Path(target).is_absolute() else document.parent / target
                 checked += 1
                 if not resolved.exists():
-                    broken.append((document.relative_to(ROOT).as_posix(), line_number, raw))
+                    broken.append((relative, line_number, raw))
 
 print(f"checkedLinks={checked} broken={len(broken)}")
 for document, line_number, target in broken:
