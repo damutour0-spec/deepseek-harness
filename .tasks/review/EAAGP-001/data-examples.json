@@ -15,6 +15,46 @@
       "body": "approved example"
     }
   },
+  "principal": {
+    "schemaVersion": "principal-v1",
+    "kind": "human",
+    "subjectId": "user_001",
+    "tenantIds": ["tenant_a"],
+    "selectedTenantId": "tenant_a",
+    "roles": ["role_asset_owner"],
+    "attributes": {"department": "pilot", "clearance": "internal"},
+    "statusVersion": 3,
+    "membershipVersion": 5,
+    "roleVersion": 7,
+    "authn": {
+      "method": "sso",
+      "strength": "STRONG",
+      "credentialId": "cred_001",
+      "authenticatedAt": "2026-11-06T09:55:00Z"
+    },
+    "runtimeBinding": null
+  },
+  "decision": {
+    "schemaVersion": "decision-v1",
+    "effect": "PERMIT",
+    "reasonCode": "OWNER_SAME_TENANT",
+    "decisionId": "dec_001",
+    "policyVersion": "pol_v1",
+    "policyDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    "evaluatedAt": "2026-11-06T09:59:59Z",
+    "resourceDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
+    "requestHash": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+    "cacheKey": null,
+    "cacheExpiresAt": null,
+    "obligations": {
+      "approvalRequired": false,
+      "onlineRequired": true,
+      "leaseRequired": false,
+      "mfaRequired": false,
+      "auditProfile": "metadata",
+      "redactionProfile": "none"
+    }
+  },
   "shareGrant": {
     "id": "grant_001",
     "versionId": "av_001",
@@ -94,24 +134,30 @@
     "truncated": false
   },
   "assetAuditEvent": {
-    "id": "audit_001",
-    "principalKind": "human",
-    "principalSubjectId": "user_001",
-    "principalTenantIdsDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
-    "selectedTenantId": "tenant_a",
+    "eventId": "event_001",
+    "schemaVersion": "audit-event-v1",
+    "chainId": "tenant_a:2026-11-06:a",
+    "sequence": 1,
+    "tenantId": "tenant_a",
+    "occurredAt": "2026-11-06T10:00:00Z",
+    "actorType": "human",
+    "actorId": "user_001",
     "action": "ast.version.freeze",
-    "objectType": "asset_version",
-    "objectId": "av_001",
-    "versionId": "av_001",
-    "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
-    "effect": "PERMIT",
-    "reasonCode": "OWNER_SAME_TENANT",
+    "resourceType": "asset_version",
+    "resourceId": "av_001",
+    "outcome": "PERMIT",
+    "safeReasonCode": "OWNER_SAME_TENANT",
+    "requestId": "req_001",
+    "traceId": "trace_001",
     "decisionId": "dec_001",
     "policyVersion": "pol_v1",
     "policyDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
-    "requestId": "req_001",
-    "revision": 1,
-    "metadataDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-    "createdAt": "2026-11-06T10:00:00Z"
+    "payloadHash": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "executionId": null,
+    "classification": "internal",
+    "prevEventHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "eventHash": "sha256:c26809beb7c2901b8aee8772ba65a18c02d4e05f8f3e0aba86a4e13a218abdbc",
+    "checkpointId": null,
+    "correctsEventId": null
   }
 }

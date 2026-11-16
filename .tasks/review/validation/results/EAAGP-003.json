@@ -3,15 +3,15 @@
   "taskId": "EAAGP-003",
   "domain": "权限与审计",
   "evidenceLevel": "DESIGN-E0",
-  "executedAt": "2026-11-09T09:33:13+08:00",
-  "durationMs": 25.684,
+  "executedAt": "2026-11-16T12:56:36+08:00",
+  "durationMs": 13.96,
   "workingDirectory": "E:\\work\\deepseek harness",
   "command": "python .tasks/review/validation/run_validation.py --domain EAAGP-003",
-  "python": "3.12.16",
+  "python": "3.15.1",
   "scriptSha256": {
     "common.py": "cfe4ea30f7e4912e44f595f15f405a6b1d17228fd472adadf56ec8e066f1899e",
-    "run_validation.py": "efe77a85083edadb42683c0fe7b18a50fb4185715a1574ddb50d17b168a8b57d",
-    "sec_scenarios.py": "c9d98f0cdf28c7075e3af3b9aeb974610b49094d5ea97740a851de3a5fa01daf"
+    "run_validation.py": "6e7403e260763d14c80e14902d2ed2a52188f8225b3d40a9173feef1908b04db",
+    "sec_scenarios.py": "efa8db415984a016be7ce8cdc79d4a5c3a1d65289aa2d988508a15dc3b975e75"
   },
   "overallStatus": "PASS",
   "schemaChecks": [
@@ -141,9 +141,9 @@
     },
     {
       "id": "SEC-17",
-      "title": "RBR Round 双向关联与 digest 对账",
+      "title": "RBR Round 双向关联、两阶段投影与 digest 对账",
       "status": "PASS",
-      "actual": "双向 ID／release／round／五类 digest／payloadHash／nonce 全对账；错回指、跨 Round 与摘要变化均拒绝"
+      "actual": "双向 ID／release／round／五类 digest／payloadHash／nonce 全对账；两阶段投影：receipt 未核实为 CONSUME_PENDING、核实后才 CONSUMED；错回指、跨 Round、摘要变化与单阶段 CONSUMED 均拒绝"
     },
     {
       "id": "SEC-18",
@@ -155,7 +155,7 @@
       "id": "SEC-19",
       "title": "Action 注册表重复、冲突与跨域映射",
       "status": "PASS",
-      "actual": "132 个 Action 从同一 JSON 加载；重复 canonical、重复 alias、非法 camelCase、未注册歧义目标均启动拒绝"
+      "actual": "180 个 Action 从同一 JSON 加载；重复 canonical、重复 alias、非法 camelCase、未注册歧义目标均启动拒绝"
     },
     {
       "id": "SEC-20",

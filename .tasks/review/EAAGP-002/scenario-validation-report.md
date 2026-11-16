@@ -1,7 +1,7 @@
 # 岗位和发布中心核心场景验证报告
 
 - 任务：`EAAGP-002`
-- 实际执行时间：2026-11-09T09:33:13+08:00
+- 实际执行时间：2026-11-16T12:56:36+08:00
 - 证据级别：**DESIGN-E0（目标契约参考模型，不是生产实现测试）**
 - 执行命令：`python .tasks/review/validation/run_validation.py --domain EAAGP-002`
 - 总体结果：**PASS**
@@ -30,7 +30,7 @@
 | RBR-07 | 新 rollback Release 与补偿边界 [REQ-RBR-008; RUN-002/004; §20] | PASS | RBR-07 / REQ-RBR-008, REQ-RUN-002/004 / §20: new rollback lineage, pinned RUNNING, old PENDING fails closed, compensation separate |
 | RBR-08 | 操作幂等作用域与同键异载荷 [C-05; §12] | PASS | RBR-08 / C-05 / §12.5: scoped idempotency returns first operation, same key with changed payload is 409 |
 | RBR-09 | Digest 关系与完整性输入 [REQ-RBR-002/004/005/006; §17] | PASS | RBR-09 / REQ-RBR-002/004/005/006 / §17 digest graph: package, file-complete Artifact, evaluation binding and approval payload are distinct |
-| RBR-10 | SEC 审批映射与 nonce 原子消费 [REQ-RBR-006; SEC-004/008; §18] | PASS | RBR-10 / REQ-RBR-006, REQ-SEC-004/008 / §18.3, SEQ-RBR-02: SEC request is sole decision/nonce truth; abort is clean; two consumers yield one ActionExecution and one side effect |
+| RBR-10 | SEC 审批映射、两阶段投影与 nonce 原子消费 [REQ-RBR-006; SEC-004/008; §18] | PASS | RBR-10 / REQ-RBR-006, REQ-SEC-004/008 / §18.2–18.4, SEQ-RBR-02: SEC request is the sole decision/nonce truth; abort is clean; one ActionExecution and one side effect; Round stays CONSUME_PENDING until the unique business receipt and Release CAS are verified, and a single-phase CONSUMED is rejected |
 | RBR-11 | 灰度并发扩量、部分失败与恢复 [REQ-RBR-007; FLT-003/004; EVA-005; §19] | PASS | RBR-11 / REQ-RBR-007, REQ-FLT-003/004, REQ-EVA-005 / §19.1–19.4, SEQ-RBR-03: concurrent expansion linearizes once, partial failure pauses, null Human thresholds fail closed, repair plus fresh gate is required before next batch |
 | RBR-12 | 重复回滚与 Assignment 不收敛 [REQ-RBR-008; FLT-003/005; RUN-002/004; §20] | PASS | RBR-12 / REQ-RBR-008, REQ-FLT-003/005, REQ-RUN-002/004 / §20.1–20.4, SEQ-RBR-05: same-key retry reuses one rollback; another active pair conflicts; drift blocks completion; source stays paused until target digest converges |
 | RBR-13 | RoleDefinition 并发冻结与 AST 闭包授权 [REQ-RBR-001/002; AST-002/003/004; §16] | PASS | RBR-13 / REQ-RBR-001/002, REQ-AST-002/003/004 / §16 steps 1–2, SEQ-RBR-01, data §2.1–2.2: update/freeze CAS cannot create a torn snapshot; frozen digest is immutable; unauthorized closure creates no package |

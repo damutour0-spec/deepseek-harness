@@ -3,15 +3,15 @@
   "taskId": "EAAGP-002",
   "domain": "岗位和发布中心",
   "evidenceLevel": "DESIGN-E0",
-  "executedAt": "2026-11-09T09:33:13+08:00",
-  "durationMs": 47.627,
+  "executedAt": "2026-11-16T12:56:36+08:00",
+  "durationMs": 11.596,
   "workingDirectory": "E:\\work\\deepseek harness",
   "command": "python .tasks/review/validation/run_validation.py --domain EAAGP-002",
-  "python": "3.12.16",
+  "python": "3.15.1",
   "scriptSha256": {
     "common.py": "cfe4ea30f7e4912e44f595f15f405a6b1d17228fd472adadf56ec8e066f1899e",
-    "run_validation.py": "efe77a85083edadb42683c0fe7b18a50fb4185715a1574ddb50d17b168a8b57d",
-    "rbr_scenarios.py": "01b5e59fbef66060456cbcb144c727c41c7079c94e9acb0a14c1ca794681abb2"
+    "run_validation.py": "6e7403e260763d14c80e14902d2ed2a52188f8225b3d40a9173feef1908b04db",
+    "rbr_scenarios.py": "2652d6ba12460bc4a4ebe00b0bcdc74bd194537ec898c342a7dcef2982bc09fd"
   },
   "overallStatus": "PASS",
   "schemaChecks": [
@@ -99,9 +99,9 @@
     },
     {
       "id": "RBR-10",
-      "title": "SEC 审批映射与 nonce 原子消费 [REQ-RBR-006; SEC-004/008; §18]",
+      "title": "SEC 审批映射、两阶段投影与 nonce 原子消费 [REQ-RBR-006; SEC-004/008; §18]",
       "status": "PASS",
-      "actual": "RBR-10 / REQ-RBR-006, REQ-SEC-004/008 / §18.3, SEQ-RBR-02: SEC request is sole decision/nonce truth; abort is clean; two consumers yield one ActionExecution and one side effect"
+      "actual": "RBR-10 / REQ-RBR-006, REQ-SEC-004/008 / §18.2–18.4, SEQ-RBR-02: SEC request is the sole decision/nonce truth; abort is clean; one ActionExecution and one side effect; Round stays CONSUME_PENDING until the unique business receipt and Release CAS are verified, and a single-phase CONSUMED is rejected"
     },
     {
       "id": "RBR-11",
