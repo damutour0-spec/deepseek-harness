@@ -1,4 +1,4 @@
-﻿# 治理面（governance）
+# 治理面（governance）
 
 中心控制服务（TypeScript + Fastify + PostgreSQL + Casbin），承担资产仓库、语义注册表、策略中心、舰队注册、运行台账、评估门禁。
 
@@ -121,3 +121,16 @@ node --import tsx --test --test-concurrency=1 test/*.test.mjs
 - **DELIV S3 上游接口**：`grantSnapshotForSession(db,{tenantId,grantId})` 输出与 `delivery/session-manifest.ts::UsageGrantSnapshot` 兼容的权威快照（含 `releaseId`/`releaseContentDigest`/`allowedCapabilities`/`expiresAt`/`revision`/`revocationEpoch`）；REVOKED/EXPIRED 一律 403，DELIV 不得再把请求体当 Grant。
 - **测试**：`test/market-grant.test.mjs`（13 项，真实 PG + 真实 SEC 审批，含 Listing→SEC→发布→Grant 与 DELIV SessionManifest 集成）；`test/market-listing.test.mjs`（10 项）。
 - **NOT RUN**：事件消费者、SUPERSEDED 自动取代、到期扫描器、批量撤权、G-07/G-08/G-09、组织岗位投影同步、运行中会话立即终止。
+
+## DELIV：会话路由与持久化（2026-11-16，S3.2/S3.3）
+
+- **迁移**：`db/migration-v32-deliv-session.sql`（已登记 `db/migrations.mjs`）纯增量新增 `market_session` / `market_session_manifest` / `market_lease` / `market_ready_evidence`；不修改任何既有表。
+- **唯一入口（OQ-PD-DLV-16）**：`POST /api/v1/market/sessions`（E-01，Action `mkt.session.create`，人类 SSO + 资源门禁）。请求必填 `tenantId`/`orgPositionId`（恰好一个）/`grantId`/`purpose`/`Idempotency-Key`；`resourceId` 可来自 body 或 `X-DSH-Resource-Id`（参考字段）。响应 **202** `{sessionId,taskId,status,resolvedVersion,manifestRef,lease,expiresAt}`；同键同载荷 200 重放（`Idempotent-Replay: true`），同键异载荷 409 `IDEMPOTENT_CONFLICT`。
+- **E-02**：`GET /api/v1/market/sessions/{sessionId}/manifest` 返回完整签名 SessionManifest，响应头 `X-EAAGP-Manifest-Digest`；资源首次取件触发 `MANIFEST_READY → LOADING`；资源身份由会话记录解析，客户端自报 `resourceId` 不一致返回 409 `SES_RESOURCE_MISMATCH`；治理面管理员可只读（`mkt.session.read`）。
+- **E-03**：`POST /api/v1/market/sessions/{sessionId}/ready` 接收签名 Ready 证据；`Idempotency-Key` 缺省按 `(sessionId, manifestDigest, nonce)` 派生；11 步校验通过后 Lease `ISSUED→ACTIVE` 与证据写入同事务；失败写 FAILED 证据、会话 `LOAD_FAILED`、Lease 保持 `ISSUED` 可重试；资源身份公钥取 FLT 注册时登记的 `node_public_key`（`getDshResourceTrustedKey`）。
+- **节点发现**：`GET /api/v1/market/sessions?status=&resourceId=`（资源身份）供 node-agent `listPending()` 使用；不属于 E-01～E-06 契约表，是节点轮询的必要支撑。
+- **权威输入**：Grant 取 MKT `grantSnapshotForSession`、资源取 FLT `getDshResourceSnapshot`、ReleaseManifest 取 T4-ASSET `getActiveReleaseManifest`；请求体不作为 Grant/资源/Release 的权威。Release 信任库为 `RELEASE_TRUSTED_PUBLIC_KEYS` / `RELEASE_TRUSTED_PUBLIC_KEYS_FILE`，缺失时 E-01 fail-closed `DELIV_RELEASE_TRUST_MISSING`。
+- **会话签名密钥（OQ-42 提案）**：`DELIV_SESSION_MANIFEST_PRIVATE_KEY`/`_PUBLIC_KEY`、`DELIV_SESSION_LEASE_PRIVATE_KEY`/`_PUBLIC_KEY`；`AUTH_DISABLED=true` 的隔离环境生成进程内临时密钥，生产必须显式配置。
+- **DD-31 开关**：`DELIV_ALLOW_DEGRADED_READY`（默认 `true`，显式 DEGRADED 可进入 `DEGRADED_READY` 并激活 Lease）；`DELIV_READY_TIMEOUT_SECONDS` 默认 120（OQ-43 未冻结）。
+- **测试**：`test/deliv-session-e2.test.mjs`（8 项，隔离 PostgreSQL + 真实 Fastify HTTP + node-agent `createNodeSessionProtocol`：E-01→E-02→装载→E-03、DEGRADED、E-01/E-03 幂等、篡改签名拒绝、LOAD_FAILED 重试、资源暂停门禁）；S3.1 纯函数 16 项与跨层协议 5 项回归保持通过。
+- **NOT RUN**：E-01 的 RUN `Task(mode=SESSION)` 绑定（响应 `taskId=null`，需 RUN 内部命令 + 跨域 TaskOrder）；E-04 heartbeat/续租、E-05 终止、E-06 管理面查询/证据列表；Revocation 事件消费者；真实 DSH 装载与 PEP/runtimeConfig 探针（V-01/V-02）；OQ-42 生产 KMS/轮换/信任分发。

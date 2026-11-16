@@ -277,7 +277,10 @@ export function validateReadyEvidence(input: ValidateReadyEvidenceInput): ReadyE
       fail(400, 'READY_UNSUPPORTED_VERSION', `unsupported ready evidence schemaVersion ${String(input.evidence.schemaVersion)}`);
     }
     if (!OPEN_SESSION_STATUSES.has(input.session.status)) {
-      const code = input.session.status === 'ACTIVE' ? 'READY_REPLAY' : 'SESSION_TERMINATED';
+      // READY/DEGRADED_READY 表示已经完成过一次 Ready：按重放处理，而不是"已终止"。
+      const code = ['ACTIVE', 'READY', 'DEGRADED_READY'].includes(input.session.status)
+        ? 'READY_REPLAY'
+        : 'SESSION_TERMINATED';
       fail(409, code, `session status ${input.session.status} cannot accept Ready evidence`);
     }
   });

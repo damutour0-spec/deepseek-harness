@@ -38,4 +38,6 @@ export const migrations = [
   // 此前 market-listing 未登记在共享顺序里，仅由 market-listing 测试手动追加；本期一并登记。
   'migration-v31-market-listing.sql',
   'migration-v31-market-grant.sql',
+  // T4-DELIV S3.2/S3.3：会话 / SessionManifest / SessionLease / Ready 证据（E-01～E-03 持久化）。
+  'migration-v32-deliv-session.sql',
 ];

@@ -3,6 +3,7 @@
 // 本文件只做纯函数/密钥装载，不触库、不注册路由。契约状态为 proposed，
 // 字段名以 .tasks/review/EAAGP-004-v2/architect/resource-manifest-contract.md 为准。
 import { createPublicKey, generateKeyPairSync, sign as edSign, verify as edVerify } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { canonicalJson, digestContent } from '../compiler.js';
 import { keyIdForPublicKey } from '../release-signing.js';
 
@@ -41,8 +42,8 @@ export interface SignatureEnvelope {
 }
 
 /** 统一的结构化错误；与项目其他模块一致，路由层再映射 HTTP。 */
-export function fail(status: number, code: string, message: string): never {
-  throw { status, code, message };
+export function fail(status: number, code: string, message: string, details?: unknown): never {
+  throw { status, code, message, ...(details === undefined ? {} : { details }) };
 }
 
 export function nowMs(value?: Date | string | number): number {
@@ -119,6 +120,49 @@ export function loadDeliverySigningConfig(purpose: ServerSigningPurpose, env: No
   }
   if (!publicKey) publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString();
   return { privateKey, publicKey, keyId: keyIdForPublicKey(publicKey) };
+}
+
+function parseTrustedKeys(text: string, source: string): TrustedKey[] {
+  let parsed: any;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    fail(500, 'DELIV_RELEASE_TRUST_INVALID', `${source} is not valid JSON`);
+  }
+  const items = Array.isArray(parsed) ? parsed : parsed?.items;
+  if (!Array.isArray(items)) fail(500, 'DELIV_RELEASE_TRUST_INVALID', `${source} must be an array or { items }`);
+  return items.map((item: any, index: number) => {
+    if (!item?.keyId || !item?.publicKey) {
+      fail(500, 'DELIV_RELEASE_TRUST_INVALID', `${source} entry ${index} requires keyId/publicKey`);
+    }
+    createPublicKey(item.publicKey);
+    return { keyId: String(item.keyId), publicKey: String(item.publicKey) };
+  });
+}
+
+/**
+ * ReleaseManifest 验签信任库（OQ-42 的信任分发仍是提案；本切片只做 env/文件带外装载）。
+ *
+ * 来源优先级：
+ *   1. `RELEASE_TRUSTED_PUBLIC_KEYS`（JSON 数组或 `{ items }`）；
+ *   2. `RELEASE_TRUSTED_PUBLIC_KEYS_FILE`（JSON 文件）。
+ * 隔离开发环境（AUTH_DISABLED=true）允许从 `RELEASE_SIGNING_PRIVATE_KEY` 派生公钥自签自验，
+ * 生产环境必须显式配置信任库，否则 E-01 fail-closed（INV-06）。
+ */
+export function loadReleaseTrustedKeys(env: NodeJS.ProcessEnv = process.env): TrustedKey[] {
+  // 注意：内联 JSON 里的 PEM 换行是 `\n` 转义序列，不能在这里做 PEM 反转义（会破坏 JSON）。
+  const inline = String(env.RELEASE_TRUSTED_PUBLIC_KEYS ?? '').trim();
+  const file = String(env.RELEASE_TRUSTED_PUBLIC_KEYS_FILE ?? env.RELEASE_TRUSTED_KEYS_FILE ?? '').trim();
+  const text = inline || (file && existsSync(file) ? readFileSync(file, 'utf8') : null);
+  if (text) return parseTrustedKeys(text, 'release trusted keys');
+  if (env.AUTH_DISABLED === 'true') {
+    const privateKey = readKey(env.RELEASE_SIGNING_PRIVATE_KEY);
+    if (privateKey) {
+      const publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString();
+      return [{ keyId: keyIdForPublicKey(publicKey), publicKey }];
+    }
+  }
+  return [];
 }
 
 export function signDetached(

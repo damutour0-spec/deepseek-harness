@@ -189,7 +189,8 @@ export function validateReadyEvidenceLocal(input = {}) {
       return { delegated: true, detail: 'session status is authoritative on E-03' };
     }
     if (!OPEN_SESSION_STATUSES.has(session.status)) {
-      const code = session.status === 'ACTIVE' ? 'READY_REPLAY' : 'SESSION_TERMINATED';
+      // READY/DEGRADED_READY 表示已经完成过一次 Ready：按重放处理，而不是"已终止"。
+      const code = ['ACTIVE', 'READY', 'DEGRADED_READY'].includes(session.status) ? 'READY_REPLAY' : 'SESSION_TERMINATED';
       fail(code, `session status ${session.status} cannot accept Ready evidence`);
     }
     return undefined;

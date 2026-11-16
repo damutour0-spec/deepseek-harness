@@ -65,7 +65,7 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `DSH_SP1_STOP_GRACE_MS` | 否 | SP1 停止标志后等待进入 SP2 的宽限，默认 10000ms |
 | `DSH_TERMINATION_GRACE_MS` | 否 | SP2 `shutdown` 后等待退出、超时升级 SP3 的宽限，默认 10000ms |
 | `ARTIFACT_ROOT` | 否 | 本地 artifact 存储目录（默认 ./artifacts） |
-| `SESSION_PROTOCOL_ENABLED` | 否 | 开启 DELIV 会话装载/Ready 轮询（默认关闭；E-02/E-03 路由需同时冻结） |
+| `SESSION_PROTOCOL_ENABLED` | 否 | 开启 DELIV 会话装载/Ready 轮询（默认关闭；治理面 E-01～E-03 路由已在 S3.2/S3.3 实现，开启前需带外交付会话信任库） |
 | `SESSION_RESOURCE_ID` | 会话协议必填 | 本资源 `resourceId`；Manifest audience 校验必需，未配置时协议 fail-closed |
 | `SESSION_TENANT_ID` | 否 | 本资源 tenant 绑定；配置后强制校验 Manifest tenant |
 | `SESSION_API_BASE` | 否 | 会话 API 基路径，默认 `/market/sessions`（契约 E-02/E-03） |
@@ -111,7 +111,7 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 
 ### 身份、信任与本地状态
 
-- **资源身份密钥**：Ed25519。未配置 `SESSION_RESOURCE_PRIVATE_KEY` 时落盘 `ARTIFACT_ROOT/<INSTANCE_ID>/resource-key.ed25519.pkcs8`（base64url DER，0600）；`keyId = key.<sha256(公钥 PEM)[0:16]>`。该公钥必须在资源注册时登记为 `resource.nodeKeyId`（FLT S1b 未实现，见 NOT RUN）。
+- **资源身份密钥**：Ed25519。未配置 `SESSION_RESOURCE_PRIVATE_KEY` 时落盘 `ARTIFACT_ROOT/<INSTANCE_ID>/resource-key.ed25519.pkcs8`（base64url DER，0600）；`keyId = key.<sha256(公钥 PEM)[0:16]>`。该公钥在 FLT S1b 资源注册（R-01）时登记为 `resource.nodeKeyId`，E-03 用登记公钥验签（`getDshResourceTrustedKey`）。
 - **Manifest 信任库**：`session-trusted-public-keys.json` 或 `SESSION_TRUSTED_PUBLIC_KEYS`，带外分发；不得通过 Manifest 自证公钥。
 - **nonce 单次存储**：`ARTIFACT_ROOT/<INSTANCE_ID>/session-nonces/`（一个 nonce 一个文件，`wx` 原子创建）；服务端 nonce 库仍是权威。
 - **PEP 证据**：只取真实 `plugin:mfg/permission-pep/activated` 数据 —— 安装即 `LOCAL_PEP`，`mcpGatewayEnforcement=true` 才声明 `GATEWAY_PEP`；没有激活证据就声明 `guardInstalled=false`，Ready 必然失败。
@@ -129,10 +129,10 @@ node --import tsx --test test/deliv-node-agent-protocol.test.mjs
 
 ### NOT RUN / 未验证
 
-- 治理面 **E-02/E-03 路由尚未实现**（S3.2/S3.3）：默认路径为契约提案（GAP-15 命名未统一），`SESSION_PROTOCOL_ENABLED` 默认关闭。
-- **FLT DSHResource/attestation**、**MKT UsageGrant** 无权威存储：资源/Grant 快照只能由 E-02 返回，缺失时第 4/10 步委托 E-03。
-- **会话级 runtimeConfig 应用未实现**：本代理没有会话 runtime 配置应用路径，因此 RUNTIME 强制项会如实失败；完整 READY 需要后续切片提供 `applyConfig` 探针。
+- 治理面 E-01～E-03 路由与持久化已实现（`governance/src/delivery/session-api.ts` / `session-store.ts` / `db/migration-v32-deliv-session.sql`）；E2 由 `governance/test/deliv-session-e2.test.mjs` 覆盖（隔离 PG + 真实 HTTP + 本模块 `createNodeSessionProtocol`）。`SESSION_PROTOCOL_ENABLED` 仍默认关闭。
+- **会话级 runtimeConfig 应用未实现**：本代理没有会话 runtime 配置应用路径，因此 RUNTIME 强制项会如实失败；完整 READY 需要后续切片提供 `applyConfig` 探针。E2 用测试探针验证协议与治理面校验。
 - 未在真实 DSH 上验证会话装载、PEP/executor 版本与 Ready 回传（V-01/V-02）。
+- E-04 heartbeat/续租、E-05 终止（`immediate-termination`）与 E-06 管理面查询不在 S3.2/S3.3 范围，NOT RUN。
 - OQ-42 密钥归属/轮换、企业 CA/mTLS 信任链、生产信任库分发未验收。
 
 ## 依赖

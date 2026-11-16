@@ -1545,6 +1545,45 @@ export async function getDshResourceSnapshot(db: Queryable, input: {
   };
 }
 
+/**
+ * DELIV E-03 消费接口：读取资源注册/复证时登记的身份公钥（Ready 证据验签信任源）。
+ *
+ * 这不是"节点自证"：公钥在 R-01 注册时经 challenge 签名绑定，并由 FLT 权威存储；
+ * 治理面只读该登记事实。资源不存在/跨租户返回 null（调用方必须 fail-closed）。
+ * OQ-42 的密钥轮换/信任分发策略仍未定，本函数不负责信任锚新鲜度。
+ */
+export async function getDshResourceTrustedKey(db: Queryable, input: {
+  tenantId: string; resourceId: string;
+}): Promise<{ keyId: string; publicKey: string } | null> {
+  const { rows } = await db.query(
+    'SELECT node_key_id, node_public_key FROM flt_dsh_resource WHERE resource_id=$1 AND tenant_id=$2',
+    [input.resourceId, input.tenantId],
+  );
+  const row = rows[0];
+  if (!row?.node_public_key) return null;
+  return {
+    keyId: row.node_key_id ?? keyIdForPublicKey(String(row.node_public_key)),
+    publicKey: String(row.node_public_key),
+  };
+}
+
+/**
+ * DELIV E-01/E-02/E-03 的资源门禁 + R-19 `resource_access` 审计。
+ *
+ * 与 `evaluateRequestResourceGate` 的差别：resourceId 由 DELIV 从会话记录解析后传入，
+ * 客户端自报值只做一致性校验（F1/N8），不进入本函数作为权威。
+ */
+export async function evaluateSessionResourceAccess(db: Queryable, req: FastifyRequest, identity: ResourceIdentity, options: {
+  mode: GateMode; now?: Date; policy?: FltPolicy;
+} = { mode: 'ACTION' }): Promise<ResourceGateDecision> {
+  const decision = await evaluateDshResourceGate(db, identity, options);
+  await recordAccessEvent(db, decision, {
+    req, tenantId: identity.tenantId ?? identity.tenantIds?.[0] ?? null,
+    nodeId: identity.nodeId ?? null, fingerprint: identity.certificateFingerprint ?? null,
+  });
+  return decision;
+}
+
 /** L1 容量投影：slots/maxConcurrentRuns/activeRunsGlobal/sessionReserved/freeGlobal；缺失为 null（UNKNOWN≠0）。 */
 export async function projectResourceCapacity(db: Queryable, input: {
   tenantId: string; resourceId: string; now?: Date; policy?: FltPolicy;

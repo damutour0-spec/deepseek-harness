@@ -1,0 +1,533 @@
+// DELIV S3.2/S3.3：E-01/E-02/E-03 HTTP 路由（唯一入口 `/api/v1/market/sessions`，OQ-PD-DLV-16）。
+//
+// 依据：
+//   - ready-evidence-schema.md §4（E-01～E-06 API 与错误码）
+//   - resource-manifest-contract.md §4.3/§6.1（Manifest 可见性、X-EAAGP-Manifest-Digest）
+//   - contract-rework/final-round/p8-session-entry.md §2/§3/§4（路径收口、资源门禁、E-01 字段）
+//
+// 认证/授权：
+//   - E-01 人类 SSO + 资源门禁；Action `mkt.session.create`。
+//   - E-02/E-03 资源身份（节点证书/服务身份）；resourceId 由会话记录解析，客户端自报只做一致性校验。
+//   - E-02 允许治理面管理员只读（`mkt.session.read`）。
+//   - E-03 只接受资源身份：管理员不能代替资源提交 Ready 证据。
+//
+// 错误包络与 market/grant-api.ts 一致：{ error: { code, message, requestId, details? } }。
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
+import { digestContent } from '../compiler.js';
+import {
+  evaluateSessionResourceAccess,
+  getDshResourceSnapshot,
+  type ResourceIdentity,
+} from '../flt-dsh-resource.js';
+import { grantSnapshotForSession, isGrantFailure } from '../market/grant.js';
+import {
+  createSession,
+  getSessionWithManifest,
+  listSessionsForResource,
+  loadSession,
+  markSessionLoading,
+  PENDING_SESSION_STATUSES,
+  submitReady,
+  type SessionView,
+} from './session-store.js';
+
+export const SESSION_ACTIONS = {
+  create: 'mkt.session.create',
+  read: 'mkt.session.read',
+  ready: 'mkt.session.ready',
+} as const;
+
+export const SESSION_PATHS = {
+  base: '/api/v1/market/sessions',
+  manifest: (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}/manifest`,
+  ready: (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}/ready`,
+  detail: (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}`,
+} as const;
+
+type SessionAuth = {
+  userId?: string;
+  roles?: string[];
+  permissions?: string[];
+  actions?: string[];
+  tenantIds?: string[];
+  defaultTenantId?: string | null;
+  nodeId?: string;
+  tenantId?: string;
+  serviceId?: string;
+  serviceTenantId?: string;
+  fingerprint?: string;
+};
+
+type ApiFailure = { status: number; code: string; message: string; details?: unknown };
+
+const authDisabled = () => process.env.AUTH_DISABLED === 'true';
+const authOf = (req: FastifyRequest): SessionAuth => ((req as FastifyRequest & { auth?: SessionAuth }).auth ?? {});
+const requestIdOf = (req: FastifyRequest): string => String((req as any).id ?? req.headers['x-request-id'] ?? randomUUID());
+
+function isApiFailure(value: unknown): value is ApiFailure {
+  return Boolean(value && typeof value === 'object' && 'status' in value && 'code' in value);
+}
+
+function fail(status: number, code: string, message: string, details?: unknown): never {
+  throw { status, code, message, ...(details === undefined ? {} : { details }) } as ApiFailure;
+}
+
+function sendFailure(reply: FastifyReply, req: FastifyRequest, error: ApiFailure) {
+  const body: { error: { code: string; message: string; requestId: string; details?: unknown } } = {
+    error: { code: error.code, message: error.message, requestId: requestIdOf(req) },
+  };
+  if (error.details !== undefined) body.error.details = error.details;
+  return reply.code(error.status).send(body);
+}
+
+function respondFailure(reply: FastifyReply, req: FastifyRequest, error: unknown) {
+  if (isApiFailure(error)) return sendFailure(reply, req, error);
+  if (isGrantFailure(error)) return sendFailure(reply, req, error);
+  throw error;
+}
+
+function hasAction(req: FastifyRequest, action: string): boolean {
+  if (authDisabled()) return true;
+  const auth = authOf(req);
+  if ((auth.roles ?? []).includes('admin')) return true;
+  const held = [...(auth.actions ?? []), ...(auth.permissions ?? [])];
+  return held.includes(action);
+}
+
+function requireAction(req: FastifyRequest, action: string): void {
+  if (!hasAction(req, action)) fail(403, 'AUTHZ_DENIED', `missing action ${action}`);
+}
+
+function requireHumanActor(req: FastifyRequest): string {
+  if (authDisabled()) return 'dev';
+  const auth = authOf(req);
+  if (auth.serviceId || auth.nodeId) {
+    fail(403, 'HUMAN_ONLY', 'E-01 requires a human SSO principal; service/node identities are rejected');
+  }
+  if (!auth.userId) fail(401, 'HUMAN_IDENTITY_REQUIRED', 'an authenticated human principal is required');
+  return auth.userId;
+}
+
+function resolveTenant(req: FastifyRequest, requested: unknown): string {
+  if (authDisabled()) return typeof requested === 'string' && requested ? requested : 'default';
+  const auth = authOf(req);
+  const allowed = Array.isArray(auth.tenantIds) ? auth.tenantIds.filter((item) => typeof item === 'string' && item) : [];
+  const candidate = typeof requested === 'string' && requested ? requested : auth.defaultTenantId ?? allowed[0] ?? null;
+  if (!candidate || !allowed.includes(candidate)) {
+    fail(403, 'AUTHZ_DENIED', 'tenant is missing or not in the caller\'s membership');
+  }
+  return candidate;
+}
+
+function headerOf(req: FastifyRequest, name: string): string | null {
+  const value = req.headers[name.toLowerCase()];
+  const first = Array.isArray(value) ? value[0] : value;
+  return typeof first === 'string' && first.trim() ? first.trim() : null;
+}
+
+function bodyOf(req: FastifyRequest): Record<string, any> {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'INVALID_BODY', 'request body must be a JSON object');
+  return body as Record<string, any>;
+}
+
+function idempotencyKeyOf(req: FastifyRequest, body: Record<string, any>, required: boolean): string | null {
+  const fromHeader = headerOf(req, 'idempotency-key');
+  const fromBody = typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim() ? body.idempotencyKey.trim() : null;
+  if (fromHeader && fromBody && fromHeader !== fromBody) {
+    fail(400, 'IDEMPOTENCY_KEY_CONFLICT', 'Idempotency-Key header and body.idempotencyKey differ');
+  }
+  const key = fromHeader ?? fromBody;
+  if (!key) {
+    if (required) fail(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key is required for E-01');
+    return null;
+  }
+  return key;
+}
+
+function sessionResourceIdInput(req: FastifyRequest, body: Record<string, any>): string | null {
+  const fromBody = typeof body.resourceId === 'string' && body.resourceId.trim() ? body.resourceId.trim() : null;
+  const fromHeader = headerOf(req, 'x-dsh-resource-id');
+  if (fromBody && fromHeader && fromBody !== fromHeader) {
+    fail(409, 'SES_RESOURCE_MISMATCH', 'body.resourceId and X-DSH-Resource-Id disagree; client self-report is not authoritative');
+  }
+  return fromBody ?? fromHeader;
+}
+
+function claimedResourceId(req: FastifyRequest): string | null {
+  const body = (req.body && typeof req.body === 'object') ? req.body as Record<string, any> : {};
+  const fromBody = body?.resource?.resourceId ?? body?.resourceId;
+  const candidate = typeof fromBody === 'string' && fromBody.trim()
+    ? fromBody.trim()
+    : headerOf(req, 'x-dsh-resource-id') ?? (typeof (req.query as any)?.resourceId === 'string' ? (req.query as any).resourceId : null);
+  return candidate && String(candidate).trim() ? String(candidate).trim() : null;
+}
+
+function assertClaimedResourceMatches(req: FastifyRequest, session: SessionView): void {
+  const claimed = claimedResourceId(req);
+  if (claimed && claimed !== session.resourceId) {
+    fail(409, 'SES_RESOURCE_MISMATCH', 'client-reported resourceId does not match the server-resolved session resource (F1/N8)');
+  }
+}
+
+function resourceIdentityForSession(req: FastifyRequest, session: SessionView): ResourceIdentity | null {
+  const auth = authOf(req);
+  if (auth.nodeId) {
+    return {
+      resourceId: session.resourceId,
+      tenantId: auth.tenantId ?? session.tenantId,
+      nodeId: auth.nodeId,
+      certificateFingerprint: auth.fingerprint ?? null,
+    };
+  }
+  if (auth.serviceId) {
+    return {
+      resourceId: session.resourceId,
+      tenantId: auth.serviceTenantId ?? process.env.SERVICE_TENANT_ID ?? session.tenantId,
+      serviceId: auth.serviceId,
+      certificateFingerprint: auth.fingerprint ?? null,
+    };
+  }
+  if (authDisabled() && auth.userId) {
+    return {
+      resourceId: session.resourceId,
+      tenantId: session.tenantId,
+      userId: auth.userId,
+      certificateFingerprint: auth.fingerprint ?? null,
+    };
+  }
+  return null;
+}
+
+function e01ResourceIdentity(req: FastifyRequest, tenantId: string, resourceId: string): ResourceIdentity {
+  const auth = authOf(req);
+  if (auth.nodeId) {
+    return { resourceId, tenantId, nodeId: auth.nodeId, certificateFingerprint: auth.fingerprint ?? null };
+  }
+  if (auth.serviceId) {
+    return { resourceId, tenantId, serviceId: auth.serviceId, certificateFingerprint: auth.fingerprint ?? null };
+  }
+  return {
+    resourceId,
+    tenantId,
+    tenantIds: Array.isArray(auth.tenantIds) ? auth.tenantIds : [],
+    userId: auth.userId ?? null,
+    certificateFingerprint: auth.fingerprint ?? null,
+  };
+}
+
+async function assertResourceGate(
+  pool: Pool,
+  req: FastifyRequest,
+  identity: ResourceIdentity,
+  now: Date,
+): Promise<void> {
+  const decision = await evaluateSessionResourceAccess(pool, req, identity, { mode: 'ACTION', now });
+  if (!decision.allowed) {
+    fail(decision.httpStatus || 403, decision.reasonCode ?? 'SHR_RESOURCE_GATE_DENIED', 'DSHResource gate denied this session operation', {
+      retryable: decision.retryable,
+      checks: decision.checks,
+      attestation: decision.attestation,
+    });
+  }
+}
+
+function readyHttpStatus(code: string | null): number {
+  if (!code) return 422;
+  if ([
+    'READY_RESOURCE_NOT_ELIGIBLE', 'SHR_RESOURCE_NOT_REGISTERED', 'SHR_RESOURCE_SUSPENDED', 'SHR_RESOURCE_REVOKED',
+    'SHR_ATTESTATION_EXPIRED', 'SHR_ATTESTATION_INVALID', 'SHR_TENANT_MISMATCH', 'GRANT_NOT_ACTIVE', 'GRANT_EXPIRED',
+  ].includes(code)) return 403;
+  if ([
+    'READY_MANIFEST_MISMATCH', 'READY_NONCE_INVALID', 'READY_LEASE_SEQUENCE_MISMATCH', 'READY_REPLAY',
+    'READY_TIME_INVALID', 'READY_TIMEOUT', 'READY_CLOCK_SKEW', 'READY_SESSION_REVOKED', 'SM_SUPERSEDED',
+    'SESSION_TERMINATED', 'READY_EVIDENCE_FAILED',
+  ].includes(code)) return 409;
+  if (['READY_UNSUPPORTED_VERSION'].includes(code)) return 400;
+  return 422;
+}
+
+function manifestSummary(session: SessionView) {
+  return {
+    sessionId: session.sessionId,
+    status: session.status,
+    tenantId: session.tenantId,
+    manifestRef: SESSION_PATHS.manifest(session.sessionId),
+    expiresAt: session.expiresAt,
+  };
+}
+
+function readyTimeoutSeconds(): number {
+  const value = Number(process.env.DELIV_READY_TIMEOUT_SECONDS ?? 120);
+  return Number.isFinite(value) && value > 0 ? value : 120;
+}
+
+function allowDegradedReady(): boolean {
+  const raw = String(process.env.DELIV_ALLOW_DEGRADED_READY ?? 'true').trim().toLowerCase();
+  return !['false', '0', 'off', 'no'].includes(raw);
+}
+
+export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void {
+  // E-01：唯一会话启动入口。
+  app.post(SESSION_PATHS.base, async (req, reply) => {
+    try {
+      requireAction(req, SESSION_ACTIONS.create);
+      const actor = requireHumanActor(req);
+      const body = bodyOf(req);
+      const tenantId = resolveTenant(req, body.tenantId);
+      const idempotencyKey = idempotencyKeyOf(req, body, true)!;
+
+      const orgPositionId = typeof body.orgPositionId === 'string' ? body.orgPositionId.trim() : '';
+      if (!orgPositionId) {
+        fail(403, 'SES_ORG_POSITION_INVALID', 'orgPositionId is required and must be exactly one position (B2)');
+      }
+      const grantId = typeof body.grantId === 'string' ? body.grantId.trim() : '';
+      if (!grantId) fail(400, 'SES_GRANT_REQUIRED', 'grantId is required on the Session line');
+      const purpose = typeof body.purpose === 'string' ? body.purpose.trim() : '';
+      if (!purpose) fail(400, 'SES_PURPOSE_REQUIRED', 'purpose is required');
+      const resourceId = sessionResourceIdInput(req, body);
+      if (!resourceId) fail(400, 'SES_RESOURCE_REQUIRED', 'resourceId (body) or X-DSH-Resource-Id (reference) is required');
+
+      const listingId = typeof body.listingId === 'string' && body.listingId.trim() ? body.listingId.trim() : null;
+      const requestedReleaseId = typeof body.requestedReleaseId === 'string' && body.requestedReleaseId.trim()
+        ? body.requestedReleaseId.trim()
+        : null;
+      const dataScopeRequests = Array.isArray(body.dataScopeRequests)
+        ? body.dataScopeRequests.filter((item: unknown) => typeof item === 'string').map((item: string) => item.trim()).filter(Boolean)
+        : [];
+
+      const now = new Date();
+      await assertResourceGate(pool, req, e01ResourceIdentity(req, tenantId, resourceId), now);
+
+      const requestDigest = digestContent({
+        tenantId,
+        orgPositionId,
+        listingId,
+        grantId,
+        purpose,
+        requestedReleaseId,
+        dataScopeRequests,
+        resourceId,
+      });
+
+      const result = await createSession(pool, {
+        tenantId,
+        principalUserId: actor,
+        orgPositionId,
+        listingId,
+        grantId,
+        purpose,
+        requestedReleaseId,
+        dataScopeRequests,
+        resourceId,
+        idempotencyKey,
+        requestDigest,
+        now,
+      });
+
+      if (result.replay) reply.header('Idempotent-Replay', 'true');
+      reply.header('Location', SESSION_PATHS.detail(result.session.sessionId));
+      return reply.code(result.replay ? 200 : 202).send({
+        sessionId: result.session.sessionId,
+        taskId: null,
+        status: result.session.status,
+        resolvedVersion: result.session.resolvedVersion,
+        manifestRef: SESSION_PATHS.manifest(result.session.sessionId),
+        lease: null,
+        expiresAt: result.session.expiresAt,
+      });
+    } catch (error) {
+      return respondFailure(reply, req, error);
+    }
+  });
+
+  // 节点侧轮询：只返回绑定到该资源、未过期且仍可装载的会话。
+  // 不在 ready-evidence-schema §4 的 E-01～E-06 表内；为 node-agent `listPending()` 提供发现能力。
+  app.get(SESSION_PATHS.base, async (req, reply) => {
+    try {
+      const auth = authOf(req);
+      const query = req.query as Record<string, any>;
+      const requestedResourceId = typeof query.resourceId === 'string' && query.resourceId.trim() ? query.resourceId.trim() : null;
+      const claimed = requestedResourceId ?? headerOf(req, 'x-dsh-resource-id');
+      if (!claimed) fail(400, 'SES_RESOURCE_REQUIRED', 'resourceId is required to list pending sessions');
+
+      let tenantId: string;
+      if (authDisabled()) {
+        tenantId = typeof query.tenantId === 'string' && query.tenantId ? query.tenantId : 'default';
+      } else if (auth.nodeId) {
+        tenantId = auth.tenantId ?? '';
+        if (!tenantId) fail(403, 'AUTHZ_DENIED', 'node identity has no tenant binding');
+      } else if (auth.serviceId) {
+        tenantId = auth.serviceTenantId ?? process.env.SERVICE_TENANT_ID ?? '';
+        if (!tenantId) fail(403, 'AUTHZ_DENIED', 'service identity has no tenant binding');
+      } else {
+        fail(403, 'NODE_IDENTITY_REQUIRED', 'listing sessions requires a resource identity');
+      }
+
+      const statuses = typeof query.status === 'string' && query.status.trim()
+        ? query.status.split(',').map((item) => item.trim()).filter(Boolean)
+        : [...PENDING_SESSION_STATUSES];
+      const now = new Date();
+      const identity: ResourceIdentity = auth.nodeId
+        ? { resourceId: claimed, tenantId, nodeId: auth.nodeId, certificateFingerprint: auth.fingerprint ?? null }
+        : auth.serviceId
+          ? { resourceId: claimed, tenantId, serviceId: auth.serviceId, certificateFingerprint: auth.fingerprint ?? null }
+          : { resourceId: claimed, tenantId, userId: auth.userId ?? 'dev', certificateFingerprint: auth.fingerprint ?? null };
+      await assertResourceGate(pool, req, identity, now);
+
+      const sessions = await listSessionsForResource(pool, {
+        tenantId,
+        resourceId: claimed,
+        statuses,
+        limit: Number(query.limit ?? 50),
+        now,
+      });
+      return {
+        items: sessions.map((session) => ({ ...manifestSummary(session), resourceId: session.resourceId })),
+        nextCursor: null,
+      };
+    } catch (error) {
+      return respondFailure(reply, req, error);
+    }
+  });
+
+  // E-02：返回完整签名 SessionManifest + `X-EAAGP-Manifest-Digest`。
+  app.get(`${SESSION_PATHS.base}/:sessionId/manifest`, async (req, reply) => {
+    try {
+      const { sessionId } = req.params as { sessionId: string };
+      const loaded = await getSessionWithManifest(pool, sessionId);
+      if (!loaded || loaded.session.tenantId !== loaded.session.resourceTenantId) {
+        fail(404, 'SESSION_NOT_FOUND', 'session not found');
+      }
+      const { session, manifest, manifestRow, lease, leaseRow } = loaded;
+      assertClaimedResourceMatches(req, session);
+
+      const auth = authOf(req);
+      const humanRead = Boolean(auth.userId) && !auth.nodeId && !auth.serviceId && hasAction(req, SESSION_ACTIONS.read);
+      if (!humanRead) {
+        const identity = resourceIdentityForSession(req, session);
+        if (!identity) {
+          fail(403, 'NODE_IDENTITY_REQUIRED', 'E-02 requires the session-bound resource identity');
+        }
+        await assertResourceGate(pool, req, identity, new Date());
+        // 资源首次取 Manifest 即进入 LOADING（ready-evidence-schema §3 状态机）。
+        if (await markSessionLoading(pool, sessionId)) session.status = 'LOADING';
+      }
+
+      const resource = await getDshResourceSnapshot(pool, {
+        tenantId: session.tenantId,
+        resourceId: session.resourceId,
+      });
+      let grant: { grantId: string; status: string; expiresAt: string | null } | null = null;
+      try {
+        const grantSnapshot = await grantSnapshotForSession(pool, { tenantId: session.tenantId, grantId: session.grantId });
+        grant = { grantId: grantSnapshot.grantId, status: grantSnapshot.status, expiresAt: grantSnapshot.expiresAt ?? null };
+      } catch (error) {
+        if (!isGrantFailure(error)) throw error;
+        grant = {
+          grantId: session.grantId,
+          status: error.code === 'GRANT_REVOKED' ? 'REVOKED' : error.code === 'GRANT_EXPIRED' ? 'EXPIRED' : 'UNKNOWN',
+          expiresAt: null,
+        };
+      }
+
+      reply.header('X-EAAGP-Manifest-Digest', String(manifestRow.digest));
+      reply.header('Cache-Control', 'no-store');
+      return {
+        manifest,
+        session: {
+          sessionId: session.sessionId,
+          tenantId: session.tenantId,
+          status: session.status,
+          sessionManifestDigest: session.manifestDigest,
+          revocationEpoch: session.revocationEpoch,
+          manifestStatus: manifestRow.status,
+          lease: {
+            leaseId: lease.leaseId ?? leaseRow.lease_id,
+            nonce: lease.nonce ?? leaseRow.nonce,
+            sequence: lease.sequence ?? leaseRow.sequence,
+            status: leaseRow.status,
+            issuedAt: lease.issuedAt ?? null,
+            expiresAt: lease.expiresAt ?? null,
+            renewAfter: lease.renewAfter ?? null,
+          },
+          grant,
+          resource: resource ?? null,
+        },
+        lease: {
+          leaseId: lease.leaseId ?? leaseRow.lease_id,
+          nonce: lease.nonce ?? leaseRow.nonce,
+          sequence: lease.sequence ?? leaseRow.sequence,
+          status: leaseRow.status,
+        },
+        serverTime: new Date().toISOString(),
+      };
+    } catch (error) {
+      return respondFailure(reply, req, error);
+    }
+  });
+
+  // E-03：接收签名 Ready 证据；幂等键 (sessionId, manifestDigest, nonce)。
+  app.post(`${SESSION_PATHS.base}/:sessionId/ready`, async (req, reply) => {
+    try {
+      const { sessionId } = req.params as { sessionId: string };
+      const session = await loadSession(pool, sessionId);
+      if (!session) fail(404, 'SESSION_NOT_FOUND', 'session not found');
+      assertClaimedResourceMatches(req, session);
+
+      const identity = resourceIdentityForSession(req, session);
+      if (!identity) {
+        fail(403, 'NODE_IDENTITY_REQUIRED', 'E-03 requires the session-bound resource identity; human principals cannot submit Ready evidence');
+      }
+      const now = new Date();
+      await assertResourceGate(pool, req, identity, now);
+
+      const body = bodyOf(req);
+      const evidence = body.evidence && typeof body.evidence === 'object'
+        ? body.evidence as Record<string, any>
+        : body;
+      const nonce = String((evidence as any)?.lease?.nonce ?? '');
+      const manifestDigest = String((evidence as any)?.sessionManifestDigest ?? session.manifestDigest);
+      let idempotencyKey = idempotencyKeyOf(req, body, false);
+      if (!idempotencyKey) {
+        // 契约要求：Idempotency-Key=(sessionId, manifestDigest, nonce)。
+        idempotencyKey = digestContent({ sessionId, manifestDigest, nonce });
+      }
+
+      const result = await submitReady(pool, {
+        sessionId,
+        evidence,
+        idempotencyKey,
+        now,
+        readyTimeoutSeconds: readyTimeoutSeconds(),
+        allowDegradedReady: allowDegradedReady(),
+      });
+
+      if (!result.ok) {
+        const code = result.validation?.errorCode ?? 'READY_INVALID';
+        return reply.code(readyHttpStatus(code)).send({
+          error: {
+            code,
+            message: 'Ready evidence validation failed; lease stays ISSUED and the session is LOAD_FAILED',
+            requestId: requestIdOf(req),
+            details: { steps: result.validation?.steps ?? [], sessionStatus: result.sessionStatus },
+          },
+        });
+      }
+
+      if (result.replay) reply.header('Idempotent-Replay', 'true');
+      return reply.code(200).send({
+        status: result.status,
+        sessionId,
+        manifestDigest,
+        lease: result.lease,
+        leaseToken: null,
+        sessionStatus: result.sessionStatus,
+      });
+    } catch (error) {
+      return respondFailure(reply, req, error);
+    }
+  });
+}
