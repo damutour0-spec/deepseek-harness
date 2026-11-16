@@ -13,6 +13,9 @@ import { createEventOutbox } from './event-outbox.mjs';
 import { createToolEventReporter } from './tool-events.mjs';
 import { contextSecrets, decryptContextDelivery, loadOrCreateContextIdentity, redactContextSecrets } from './context-delivery.mjs';
 import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest as requestWithMtls } from './transport.mjs';
+import { createNonceStore, loadOrCreateResourceIdentity, loadSessionTrustedKeys } from './session-protocol.mjs';
+import { buildPepEvidence } from './session-ready.mjs';
+import { DEFAULT_SESSION_PATHS, createSessionProtocol } from './session-client.mjs';
 
 export { assertNodeProductionConfig, nodeMtlsOptions } from './transport.mjs';
 
@@ -131,13 +134,116 @@ const TRUSTED_RELEASE_KEYS = loadTrustedReleaseKeys({
 });
 const REQUIRE_RELEASE_SIGNATURE = process.env.REQUIRE_RELEASE_SIGNATURE !== 'false';
 
+// ==================== DELIV 会话装载 / Ready 回传（S3 客户端） ====================
+// E-02/E-03 路由尚未冻结（GAP-15），默认关闭；开启前必须与治理面路由一起验证。
+const SESSION_PROTOCOL_ENABLED = process.env.SESSION_PROTOCOL_ENABLED === 'true';
+const SESSION_POLL_MS = Number(process.env.SESSION_POLL_MS ?? 15000);
+const SESSION_READY_TIMEOUT_S = Number(process.env.SESSION_READY_TIMEOUT_S ?? 120);
+const NODE_AGENT_VERSION = '1.0.0';
+const DEFAULT_TRUSTED_SESSION_KEYS_FILE = join(__dirname, 'session-trusted-public-keys.json');
+
 const observed = { status: 'ready', observedArtifactId: null, observedDigest: null, acceptNewTasks: false };
 let activeArtifact = null;
 let previousArtifact = null;
 let runtimeArtifact = null;
 let runtimeEvidence = null;
 let contextIdentity = null;
+let sessionProtocolClient = null;
 const sensitiveContextTasks = new Set();
+
+/**
+ * 构造节点侧会话协议客户端（DELIV S3）。
+ *
+ * 安全输入：资源身份私钥（Ready 证据签名）、会话 Manifest 信任库（带外）、
+ * 单次 nonce 存储。未配置 `SESSION_RESOURCE_ID` 时 audience 无法校验，协议会 fail-closed。
+ * RUNTIME entry 需要会话运行时真实应用配置后由 `applyConfig` 探针确认；本代理当前没有
+ * 会话级 runtimeConfig 应用实现，因此不注入该探针（RUNTIME 强制项会如实失败，见 README NOT RUN）。
+ */
+export function createNodeSessionProtocol(overrides = {}) {
+  const {
+    instanceId = INSTANCE_ID,
+    artifactRoot = ARTIFACT_ROOT,
+    resourceId = process.env.SESSION_RESOURCE_ID ?? null,
+    tenantId = process.env.SESSION_TENANT_ID ?? null,
+    sessionBase = process.env.SESSION_API_BASE ?? DEFAULT_SESSION_PATHS.base,
+    readyTimeoutSeconds = SESSION_READY_TIMEOUT_S,
+    identity = null,
+    trustedKeys = null,
+    nonceStore = null,
+    request = null,
+    ...rest
+  } = overrides;
+  if (!instanceId) throw new Error('INSTANCE_ID is required for the session protocol');
+  const resolvedIdentity = identity ?? loadOrCreateResourceIdentity(artifactRoot, instanceId);
+  const resolvedTrustedKeys = trustedKeys ?? loadSessionTrustedKeys({
+    ...process.env,
+    SESSION_TRUSTED_PUBLIC_KEYS_FILE: process.env.SESSION_TRUSTED_PUBLIC_KEYS_FILE
+      ?? (existsSync(DEFAULT_TRUSTED_SESSION_KEYS_FILE) ? DEFAULT_TRUSTED_SESSION_KEYS_FILE : undefined),
+  });
+  return createSessionProtocol({
+    request: request ?? ((path, init) => transportRequest(`${CONTROL}${path}`, init)),
+    identity: resolvedIdentity,
+    trustedKeys: resolvedTrustedKeys,
+    nonceStore: nonceStore ?? createNonceStore({ directory: join(artifactRoot, instanceId, 'session-nonces') }),
+    resourceId,
+    tenantId,
+    artifactRoot: join(artifactRoot, instanceId, 'sessions'),
+    sessionBase,
+    readyTimeoutSeconds,
+    // PEP 证据只取真实激活事件（plugin:mfg/permission-pep/activated）；没有激活证据就声明未安装。
+    pep: (context) => (runtimeEvidence
+      ? buildPepEvidence(runtimeEvidence.policy, { policyVersion: context?.manifest?.authorization?.policyVersion ?? null })
+      : null),
+    executorVersions: { dsh: process.env.DSH_RUNTIME_VERSION ?? '0.2.2-rc.1', nodeAgent: NODE_AGENT_VERSION },
+    now: () => new Date(),
+    ...rest,
+  });
+}
+
+async function pollSessions() {
+  if (!SESSION_PROTOCOL_ENABLED || observed.status !== 'ready') return;
+  let client;
+  try {
+    client = sessionProtocolClient ??= createNodeSessionProtocol();
+  } catch (error) {
+    console.error('[node-agent] 会话协议初始化失败:', error.message);
+    return;
+  }
+  let pending;
+  try {
+    pending = await client.listPending();
+  } catch (error) {
+    console.error('[node-agent] 会话清单拉取失败:', error.message);
+    return;
+  }
+  for (const item of pending) {
+    const sessionId = item?.sessionId ?? item?.id;
+    if (!sessionId) continue;
+    try {
+      const result = await client.runSession(sessionId);
+      if (result.ok) {
+        console.log(`[node-agent] 会话 ${sessionId} Ready 已回传（${result.submission?.status ?? 'READY'}）`);
+      } else {
+        console.error(`[node-agent] 会话 ${sessionId} 未 Ready（${result.phase}/${result.errorCode}）`);
+      }
+    } catch (error) {
+      console.error(`[node-agent] 会话 ${sessionId} 协议失败:`, error.message);
+    }
+  }
+}
+
+let sessionsPolling = false;
+async function pollSessionsExclusive() {
+  if (sessionsPolling) return;
+  sessionsPolling = true;
+  try {
+    await pollSessions();
+  } catch (error) {
+    console.error('[node-agent] 会话协议异常:', error.message);
+  } finally {
+    sessionsPolling = false;
+  }
+}
 
 async function api(path, method = 'GET', body) {
   const res = await transportRequest(`${CONTROL}${path}`, {
@@ -869,6 +975,12 @@ async function main() {
   setInterval(heartbeat, HEARTBEAT_MS);
   setInterval(() => runExclusiveLoop('reconcile', reconcile), RECONCILE_MS);
   setInterval(() => runExclusiveLoop('pollTasks', pollTasks), POLL_MS);
+  // DELIV 会话协议默认关闭；开启后与任务执行并行，但自身不可重入。
+  if (SESSION_PROTOCOL_ENABLED) {
+    console.log(`[node-agent] DELIV 会话协议已启用（轮询 ${SESSION_POLL_MS}ms；E-02/E-03 路由需同步冻结）`);
+    await pollSessionsExclusive();
+    setInterval(pollSessionsExclusive, SESSION_POLL_MS);
+  }
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 }

@@ -65,6 +65,13 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `DSH_SP1_STOP_GRACE_MS` | 否 | SP1 停止标志后等待进入 SP2 的宽限，默认 10000ms |
 | `DSH_TERMINATION_GRACE_MS` | 否 | SP2 `shutdown` 后等待退出、超时升级 SP3 的宽限，默认 10000ms |
 | `ARTIFACT_ROOT` | 否 | 本地 artifact 存储目录（默认 ./artifacts） |
+| `SESSION_PROTOCOL_ENABLED` | 否 | 开启 DELIV 会话装载/Ready 轮询（默认关闭；E-02/E-03 路由需同时冻结） |
+| `SESSION_RESOURCE_ID` | 会话协议必填 | 本资源 `resourceId`；Manifest audience 校验必需，未配置时协议 fail-closed |
+| `SESSION_TENANT_ID` | 否 | 本资源 tenant 绑定；配置后强制校验 Manifest tenant |
+| `SESSION_API_BASE` | 否 | 会话 API 基路径，默认 `/market/sessions`（契约 E-02/E-03） |
+| `SESSION_POLL_MS` / `SESSION_READY_TIMEOUT_S` | 否 | 会话轮询间隔（默认 15000ms）/Ready 装载超时（默认 120s，OQ-43 未冻结） |
+| `SESSION_TRUSTED_PUBLIC_KEYS_FILE` / `SESSION_TRUSTED_PUBLIC_KEYS` | 会话协议是 | 会话 Manifest 信任库（`{items:[{keyId,publicKey}]}`）；未配置则拒绝所有 Manifest |
+| `SESSION_RESOURCE_PRIVATE_KEY` | 否 | 资源身份 Ed25519 私钥（PEM）；不配置时使用 `ARTIFACT_ROOT/<INSTANCE_ID>/resource-key.ed25519.pkcs8` |
 
 ## 与治理面的协作
 
@@ -75,6 +82,58 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 5. 任务执行按 rc3 契约 initialize → prompt → wait，并收集 `session.event` 与带外 PEP 证据；TaskRun 保存真实 `messageId`、事件列表、激活证据或错误信息。带外设计避免未知自定义事件导致 `session/resume` 拒绝加载。
 6. **TC-FLT-01 工具事件**：`session.event` 的 `tool/call`/`tool/result` 到达即采集；先写本地 `tool-event-outbox`（WAL，含 `sequence/prevEventHash`），再 ≤1s 上报 `/api/v1/market/dsh/tool-events`；断线/强杀后按 `eventId` 幂等 replay；服务端返回 `gap` 时节点记录 `TOOL_EVENT_GAP`。无 STARTED = 未调用；有 STARTED 无 FINISHED = 已调用·结果未知。
 7. 治理面 UI 自动显示心跳、实际 digest、漂移、任务状态。
+
+## 会话装载与 Ready 回传（DELIV S3 客户端）
+
+`session-protocol.mjs` / `session-loader.mjs` / `session-ready.mjs` / `session-client.mjs` 实现 DELIV 的节点侧协议，与治理面 `governance/src/delivery/` 纯函数层共用同一 wire 契约（canonical JSON、`EAAGP/<schemaVersion>/<purpose>\n<digest>` 域分隔 Ed25519 签名、`eaagp.session-manifest/v1` 与 `eaagp.ready-evidence/v1`）。
+
+### 流程
+
+1. **取 Manifest**（契约 E-02）：`GET {SESSION_API_BASE}/{sessionId}/manifest`，比对响应头 `X-EAAGP-Manifest-Digest`，复算 `contentDigest` 并验签，校验 schemaVersion / audience(resourceId) / tenant / lease 有效期 / nonce 未用 / lease sequence / entries。任一失败停止装载（`LOAD_FAILED`，不进入 LOADING）。
+2. **装载**：按 Manifest entries 逐项执行（下表）。
+3. **构造 Ready 证据**：绑定 `sessionId + sessionManifestId + sessionManifestDigest + tenantId + lease.{leaseId,sequence,nonce} + resource.attestationDigest`，由资源身份密钥签名（purpose=`ready-evidence`）。
+4. **11 步本地预检**：与治理面 `validateReadyEvidence` 逐步对应。节点可判定的步骤必须本地通过；仅会话状态、attestation 权威状态、Grant 状态、Lease 激活标记 `delegated`（交给 E-03）。
+5. **回传**（契约 E-03）：`POST {SESSION_API_BASE}/{sessionId}/ready`，带 `Idempotency-Key=(sessionId,manifestDigest,nonce)`。nonce 在发送前写入本地单次存储；同一 Manifest 不能重复 Ready（重试必须换取新 nonce，OQ-43）。
+6. **失败也留痕**：强制项装载失败时回传签名 `result=FAILED` 证据；治理面据此记录逐项失败，Lease 保持 ISSUED。
+
+### 装载语义
+
+| delivery | 节点行为 | 失败码（强制项） |
+|---|---|---|
+| `CONFIG`（ROLE/POLICY） | 签名 Manifest 本身就是配置快照；验签通过即装载 | — |
+| `CONFIG`（RUNTIME） | 必须由会话运行时应用探针确认 `applied=true` 且 digest 匹配（DD-25） | `LOAD_RUNTIME_CONFIG_UNAVAILABLE` / `LOAD_RUNTIME_CONFIG_FAILED` |
+| `ARTIFACT`（SKILL） | 下载内容、按原始字节复算 sha256、落盘到 `ARTIFACT_ROOT/<INSTANCE_ID>/sessions/<sessionId>/artifacts/` | `LOAD_ARTIFACT_UNAVAILABLE` / `LOAD_DIGEST_MISMATCH` / `LOAD_ARTIFACT_TOO_LARGE` |
+| `GATEWAY`（TOOL） | 仅注册信息；可选探针确认运行时可调用，不落地内容 | `LOAD_TOOL_NOT_REGISTERED` |
+| `CONNECTOR`（TOOL/KB） | 连接探针必须返回 `CONNECTED`；结果写入证据 `connectors[]` | `LOAD_CONNECTOR_UNAVAILABLE` |
+| `REFERENCE`（MODEL/MEMORY） | 只按引用解析，不传内容；可选解析探针 | `LOAD_REFERENCE_UNRESOLVED` |
+
+可选项失败必须显式进入证据 `degraded[]`（DD-31），禁止静默；强制项失败只进 `failures`，不会伪造 `LOADED`。
+
+### 身份、信任与本地状态
+
+- **资源身份密钥**：Ed25519。未配置 `SESSION_RESOURCE_PRIVATE_KEY` 时落盘 `ARTIFACT_ROOT/<INSTANCE_ID>/resource-key.ed25519.pkcs8`（base64url DER，0600）；`keyId = key.<sha256(公钥 PEM)[0:16]>`。该公钥必须在资源注册时登记为 `resource.nodeKeyId`（FLT S1b 未实现，见 NOT RUN）。
+- **Manifest 信任库**：`session-trusted-public-keys.json` 或 `SESSION_TRUSTED_PUBLIC_KEYS`，带外分发；不得通过 Manifest 自证公钥。
+- **nonce 单次存储**：`ARTIFACT_ROOT/<INSTANCE_ID>/session-nonces/`（一个 nonce 一个文件，`wx` 原子创建）；服务端 nonce 库仍是权威。
+- **PEP 证据**：只取真实 `plugin:mfg/permission-pep/activated` 数据 —— 安装即 `LOCAL_PEP`，`mcpGatewayEnforcement=true` 才声明 `GATEWAY_PEP`；没有激活证据就声明 `guardInstalled=false`，Ready 必然失败。
+
+### 与 DELIV 纯函数层的对接
+
+节点安装包自包含（仅 Node 内置模块），不 import 治理面 TypeScript 构建产物，因此 `session-protocol.mjs` 移植了**客户端侧**契约原语。两端一致性由治理面测试 `governance/test/deliv-node-agent-protocol.test.mjs` 作为漂移哨兵：
+
+```powershell
+cd governance
+node --import tsx --test test/deliv-node-agent-protocol.test.mjs
+```
+
+该用例用真实 Ed25519 覆盖：治理面 `buildSessionManifest` 签发 → 节点验签/装载/签名 Ready → 治理面 `validateReadyEvidence` 11 步通过并激活 Lease；DEGRADED 两端一致；篡改 Manifest、非资源身份签名、nonce 重放被双方拒绝。用例中的密钥为测试生成，不代表生产信任链。
+
+### NOT RUN / 未验证
+
+- 治理面 **E-02/E-03 路由尚未实现**（S3.2/S3.3）：默认路径为契约提案（GAP-15 命名未统一），`SESSION_PROTOCOL_ENABLED` 默认关闭。
+- **FLT DSHResource/attestation**、**MKT UsageGrant** 无权威存储：资源/Grant 快照只能由 E-02 返回，缺失时第 4/10 步委托 E-03。
+- **会话级 runtimeConfig 应用未实现**：本代理没有会话 runtime 配置应用路径，因此 RUNTIME 强制项会如实失败；完整 READY 需要后续切片提供 `applyConfig` 探针。
+- 未在真实 DSH 上验证会话装载、PEP/executor 版本与 Ready 回传（V-01/V-02）。
+- OQ-42 密钥归属/轮换、企业 CA/mTLS 信任链、生产信任库分发未验收。
 
 ## 依赖
 
@@ -87,7 +146,7 @@ node --check node-agent.mjs
 npm test
 ```
 
-当前 51 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避。JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
+当前 96 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避；其中 45 项覆盖 DELIV 会话协议（Manifest 验签、按 delivery 装载、签名 Ready 证据与 11 步预检、E-02/E-03 编排、nonce 重放、节点装配）。跨层 wire 契约由治理面 `governance/test/deliv-node-agent-protocol.test.mjs` 覆盖；JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
 
 ### 真实 DSH 只读联调
 

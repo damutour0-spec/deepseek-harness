@@ -34,6 +34,7 @@ export function transportRequest(url, opts = {}, mtlsOptions = nodeMtlsOptions()
       res.on('end', () => resolve({
         ok: res.statusCode >= 200 && res.statusCode < 300,
         status: res.statusCode,
+        headers: res.headers,
         text: async () => data,
         json: async () => JSON.parse(data || 'null'),
       }));

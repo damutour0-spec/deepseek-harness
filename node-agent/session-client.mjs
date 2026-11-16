@@ -1,0 +1,355 @@
+// 会话装载 / Ready 回传的节点侧编排（DELIV S3 客户端，E-02 → 装载 → E-03）。
+//
+// 流程（resource-manifest-contract §6.1 / ready-evidence-schema §5）：
+//   1. E-02 取签名 SessionManifest → 复算 digest（含 X-EAAGP-Manifest-Digest）→ 验签 → 校验
+//      schema/audience/tenant/lease/nonce/entries（fail-closed，任一项失败停止装载）；
+//   2. 按 entries 逐项装载（session-loader.mjs），记录 loaded/degraded/connectors/失败码；
+//   3. 构造签名 Ready 证据（session-ready.mjs）并做 11 步本地预检；
+//   4. E-03 回传证据；nonce 在回传前落本地单次记录，重复使用同一 Manifest 直接拒绝。
+//
+// 传输、时钟、运行时探针与信任库全部注入，生产由 node-agent.mjs 提供 mTLS transport。
+import {
+  SessionProtocolError,
+  SESSION_MANIFEST_SCHEMA_VERSION,
+  assertManifestDigestHeader,
+  assertSessionManifest,
+  digestOf,
+  fail,
+  nowMs,
+} from './session-protocol.mjs';
+import { loadSessionEntries } from './session-loader.mjs';
+import { buildReadyEvidence, validateReadyEvidenceLocal } from './session-ready.mjs';
+
+export const DEFAULT_SESSION_PATHS = {
+  base: '/market/sessions',
+  manifest: (sessionId, base = '/market/sessions') => `${base}/${encodeURIComponent(sessionId)}/manifest`,
+  ready: (sessionId, base = '/market/sessions') => `${base}/${encodeURIComponent(sessionId)}/ready`,
+  pending: (base = '/market/sessions') => `${base}?status=MANIFEST_READY`,
+};
+
+function headerValue(headers, name) {
+  if (!headers) return null;
+  if (typeof headers.get === 'function') return headers.get(name);
+  const lower = String(name).toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== lower) continue;
+    return Array.isArray(value) ? value[0] : value;
+  }
+  return null;
+}
+
+async function readJson(response) {
+  try {
+    return await response?.json();
+  } catch {
+    return null;
+  }
+}
+
+async function resolveOption(value, context) {
+  return typeof value === 'function' ? value(context) : value;
+}
+
+/**
+ * @param {object} options
+ * @param {(path:string, init:object)=>Promise<{ok:boolean,status:number,headers?:any,json:()=>Promise<any>}>} options.request
+ * @param {{privateKey:any,publicKey:string,keyId:string}} options.identity 资源身份密钥
+ * @param {Array<{keyId:string,publicKey:string}>} options.trustedKeys 会话 Manifest 信任库
+ * @param {object} options.nonceStore createNonceStore() 结果
+ * @param {string} options.resourceId 本资源 resourceId（audience 校验必需）
+ * @param {string} [options.tenantId] 本资源 tenant 绑定（可选加强）
+ */
+export function createSessionProtocol(options = {}) {
+  const {
+    request,
+    identity,
+    trustedKeys = [],
+    nonceStore,
+    resourceId = null,
+    tenantId = null,
+    artifactRoot = null,
+    sessionBase = DEFAULT_SESSION_PATHS.base,
+    paths: pathOverrides = null,
+    readyTimeoutSeconds = 120,
+    allowDegradedReady,
+    runtimeRequirements = null,
+    loadDurationMs = 0,
+    logger = console,
+    now,
+  } = options;
+
+  if (typeof request !== 'function') throw new Error('session protocol requires a request(path, init) transport');
+  if (!identity?.privateKey) throw new Error('session protocol requires a resource identity');
+  if (!nonceStore?.remember) throw new Error('session protocol requires a nonce store');
+
+  const paths = {
+    manifest: pathOverrides?.manifest ?? ((sessionId) => DEFAULT_SESSION_PATHS.manifest(sessionId, sessionBase)),
+    ready: pathOverrides?.ready ?? ((sessionId) => DEFAULT_SESSION_PATHS.ready(sessionId, sessionBase)),
+    pending: pathOverrides?.pending ?? ((query = '') => `${DEFAULT_SESSION_PATHS.pending(sessionBase)}${query}`),
+  };
+  const clock = () => (typeof now === 'function' ? now() : now ?? new Date());
+
+  function assertResourceBinding() {
+    if (!resourceId) {
+      fail('SM_RESOURCE_ID_UNCONFIGURED', 'SESSION_RESOURCE_ID is required: manifest audience cannot be verified without the registered resourceId');
+    }
+  }
+
+  async function fetchManifest(sessionId) {
+    if (typeof sessionId !== 'string' || !sessionId) fail('SESSION_FETCH_FAILED', 'sessionId is required to fetch a SessionManifest');
+    assertResourceBinding();
+    const response = await request(paths.manifest(sessionId), {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+    });
+    const payload = await readJson(response);
+    if (!response?.ok) {
+      const code = payload?.error?.code ?? payload?.code ?? null;
+      fail(
+        'SESSION_FETCH_FAILED',
+        `fetch SessionManifest ${sessionId} failed: HTTP ${response?.status ?? 'unknown'}${code ? ` ${code}` : ''}`,
+      );
+    }
+    const manifest = payload?.manifest ?? payload;
+    if (!manifest || typeof manifest !== 'object' || manifest.schemaVersion !== SESSION_MANIFEST_SCHEMA_VERSION) {
+      fail('SESSION_FETCH_FAILED', 'E-02 response does not contain a supported SessionManifest');
+    }
+    const headerDigest = headerValue(response.headers, 'x-eaagp-manifest-digest');
+    assertManifestDigestHeader(manifest, headerDigest ?? null);
+    const verification = assertSessionManifest(manifest, {
+      trustedKeys,
+      now: clock(),
+      expectedResourceId: resourceId,
+      expectedTenantId: tenantId ?? undefined,
+      usedNonces: nonceStore.all(),
+    });
+    return {
+      manifest,
+      verification,
+      session: payload?.session ?? null,
+      lease: payload?.lease ?? null,
+      serverTime: payload?.serverTime ?? null,
+      headerDigest,
+    };
+  }
+
+  function sessionFrom(fetched, sessionId) {
+    const manifest = fetched.manifest;
+    const serverSession = fetched.session ?? {};
+    const lease = serverSession.lease ?? fetched.lease ?? {
+      leaseId: manifest.lease.leaseId,
+      nonce: manifest.lease.nonce,
+      sequence: manifest.lease.sequence,
+      status: 'ISSUED',
+    };
+    return {
+      sessionId,
+      tenantId: serverSession.tenantId ?? manifest.tenantId,
+      status: serverSession.status ?? 'MANIFEST_READY',
+      sessionManifestDigest: serverSession.sessionManifestDigest ?? manifest.contentDigest,
+      revocationEpoch: serverSession.revocationEpoch ?? manifest.revocationEpoch,
+      lease: {
+        leaseId: lease.leaseId,
+        nonce: lease.nonce,
+        sequence: lease.sequence,
+        status: lease.status ?? 'ISSUED',
+      },
+      manifestStatus: serverSession.manifestStatus ?? 'ACTIVE',
+      grant: serverSession.grant ?? null,
+      resource: serverSession.resource ?? null,
+    };
+  }
+
+  async function loadSession(manifest, session = null) {
+    return loadSessionEntries({
+      manifest,
+      now: clock(),
+      durationMs: loadDurationMs,
+      artifactRoot,
+      fetchArtifact: options.fetchArtifact ?? null,
+      probeConnector: options.probeConnector ?? null,
+      probeTool: options.probeTool ?? null,
+      probeReference: options.probeReference ?? null,
+      applyConfig: options.applyConfig ?? null,
+      maxArtifactBytes: options.maxArtifactBytes,
+      expectedNonce: session?.lease?.nonce,
+    });
+  }
+
+  async function buildEvidence({ manifest, loadReport, session = null, serverTime = null, lease = null }) {
+    const context = { manifest, loadReport, session };
+    const moment = clock();
+    const clockSkewMs = options.clockSkewMs !== undefined
+      ? options.clockSkewMs
+      : (serverTime ? Date.parse(serverTime) - nowMs(moment) : undefined);
+    const pep = await resolveOption(options.pep, context);
+    const runtimeConfigApplied = await resolveOption(options.runtimeConfigApplied, context);
+    const executorVersions = await resolveOption(options.executorVersions, context);
+    return buildReadyEvidence({
+      manifest,
+      loadReport,
+      identity,
+      resource: session?.resource ?? null,
+      pep: pep ?? null,
+      runtimeConfigApplied: runtimeConfigApplied ?? null,
+      executorVersions: executorVersions ?? {},
+      clockSkewMs,
+      now: moment,
+      lease,
+    });
+  }
+
+  function preflight({ evidence, session, manifest, now: at = clock() }) {
+    return validateReadyEvidenceLocal({
+      evidence,
+      session,
+      manifest,
+      resource: session?.resource ?? null,
+      grant: session?.grant ?? null,
+      manifestStatus: session?.manifestStatus ?? 'ACTIVE',
+      trustedKeys: [{ keyId: identity.keyId, publicKey: identity.publicKey }],
+      now: at,
+      usedNonces: nonceStore.all(),
+      readyTimeoutSeconds,
+      allowDegradedReady,
+      runtimeRequirements,
+    });
+  }
+
+  async function submitReady(sessionId, evidence) {
+    const nonce = evidence?.lease?.nonce;
+    // 先落本地单次记录再发送：网络失败后同一 Manifest 不可重试（契约要求换新 nonce）。
+    nonceStore.remember(nonce, {
+      sessionId,
+      manifestDigest: evidence?.sessionManifestDigest ?? null,
+      readyEvidenceId: evidence?.readyEvidenceId ?? null,
+      result: evidence?.result ?? null,
+    });
+    const idempotencyKey = digestOf({
+      sessionId,
+      manifestDigest: evidence?.sessionManifestDigest ?? null,
+      nonce,
+    });
+    const response = await request(paths.ready(sessionId), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
+      body: JSON.stringify(evidence),
+    });
+    const body = await readJson(response);
+    if (response?.ok) {
+      return { ok: true, httpStatus: response.status, status: body?.status ?? null, lease: body?.lease ?? null, body };
+    }
+    return {
+      ok: false,
+      httpStatus: response?.status ?? null,
+      errorCode: body?.error?.code ?? body?.code ?? 'READY_REJECTED',
+      error: body?.error ?? body ?? null,
+      body,
+    };
+  }
+
+  /**
+   * 完整跑一次会话：取 Manifest → 验签 → 装载 → 生成证据 → 本地预检 → E-03。
+   * 返回值区分失败阶段，便于节点日志/证据回查；不会把验证失败的 Manifest 用于装载。
+   */
+  async function runSession(sessionId) {
+    const fetched = await fetchManifest(sessionId);
+    const manifest = fetched.manifest;
+    const session = sessionFrom(fetched, sessionId);
+    const loadReport = await loadSession(manifest, session);
+    const evidence = await buildEvidence({
+      manifest,
+      loadReport,
+      session,
+      serverTime: fetched.serverTime,
+      lease: null,
+    });
+    const check = preflight({ evidence, session, manifest });
+
+    if (loadReport.status === 'FAILED') {
+      let submission = null;
+      try {
+        submission = await submitReady(sessionId, evidence);
+      } catch (error) {
+        submission = { ok: false, errorCode: error?.code ?? 'READY_SUBMIT_FAILED', error: error?.message ?? String(error) };
+      }
+      if (!submission.ok) {
+        logger.error?.(`[node-agent] session ${sessionId} Ready 拒绝/未确认：${submission.errorCode ?? 'unknown'}`);
+      }
+      return {
+        ok: false,
+        phase: 'load',
+        errorCode: loadReport.failures[0]?.code ?? 'LOAD_FAILED',
+        fetched,
+        session,
+        manifest,
+        loadReport,
+        evidence,
+        preflight: check,
+        submission,
+      };
+    }
+
+    if (!check.ok) {
+      logger.error?.(`[node-agent] session ${sessionId} Ready 本地预检失败：${check.errorCode}`);
+      return {
+        ok: false,
+        phase: 'preflight',
+        errorCode: check.errorCode,
+        fetched,
+        session,
+        manifest,
+        loadReport,
+        evidence,
+        preflight: check,
+        submission: null,
+      };
+    }
+
+    const submission = await submitReady(sessionId, evidence);
+    return {
+      ok: submission.ok,
+      phase: 'submitted',
+      errorCode: submission.ok ? null : submission.errorCode,
+      fetched,
+      session,
+      manifest,
+      loadReport,
+      evidence,
+      preflight: check,
+      submission,
+    };
+  }
+
+  async function listPending(extraQuery = '') {
+    assertResourceBinding();
+    const base = paths.pending('');
+    const separator = base.includes('?') ? '&' : '?';
+    const response = await request(`${base}${separator}resourceId=${encodeURIComponent(resourceId)}${extraQuery}`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+    });
+    const payload = await readJson(response);
+    if (!response?.ok) {
+      const code = payload?.error?.code ?? payload?.code ?? null;
+      fail('SESSION_FETCH_FAILED', `list pending sessions failed: HTTP ${response?.status ?? 'unknown'}${code ? ` ${code}` : ''}`);
+    }
+    return Array.isArray(payload?.items) ? payload.items : [];
+  }
+
+  return {
+    fetchManifest,
+    loadSession,
+    buildEvidence,
+    preflight,
+    submitReady,
+    runSession,
+    listPending,
+    identity,
+    resourceId,
+    tenantId,
+    paths,
+  };
+}
+
+export { SessionProtocolError };
