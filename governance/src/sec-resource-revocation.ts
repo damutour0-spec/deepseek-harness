@@ -18,6 +18,15 @@ export const SEC_BREAK_GLASS_REVIEW_MS = 24 * 60 * 60 * 1000;
 /** F3：break-glass 只能引用 24h 内开立的安全事件；超时 fail-closed（与 CRL 24h 口径一致）。 */
 export const SEC_BREAK_GLASS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * K1：过期路径的 UPDATE 影响行数异常时，用于记日志/告警。
+ * 路由传 Fastify 的 req.log；直接调用服务函数时可注入，缺省回退 console.error。
+ */
+export interface RevocationLogger {
+  warn?: (details: Record<string, unknown>, message: string) => void;
+  error?: (details: Record<string, unknown>, message: string) => void;
+}
+
 /** 本模块权限点（一期按角色或 auth.permissions 映射；registry 登记见交付报告遗留项）。 */
 export const SEC_RESOURCE_REVOCATION_PERMISSIONS = {
   request: 'mkt.resource.revoke.request',
@@ -260,8 +269,23 @@ export function samePrincipal(a: unknown, b: unknown): boolean {
   return norm(a) !== '' && norm(a) === norm(b);
 }
 
+/** K1：影响行数异常时记日志/告警；日志失败不得掩盖原始失败。 */
+function reportExpiryAnomaly(logger: RevocationLogger | undefined, details: Record<string, unknown>): void {
+  const message = 'sec_resource_revocation EXPIRED update affected an unexpected number of rows';
+  if (logger?.error) {
+    try {
+      logger.error(details, message);
+      return;
+    } catch {
+      // fall through to console.error
+    }
+  }
+  console.error(`[sec-resource-revocation] ${message}`, details);
+}
+
 export async function decideResourceRevocation(pool: Pool, input: {
   tenantId: string; id: string; approver: string; decision: 'APPROVE' | 'REJECT'; reason?: string | null; now?: Date;
+  logger?: RevocationLogger;
 }): Promise<Record<string, unknown>> {
   if (input.decision !== 'APPROVE' && input.decision !== 'REJECT') throw fail(400, 'BAD_DECISION', 'decision must be APPROVE or REJECT');
   const client: PoolClient = await pool.connect();
@@ -275,7 +299,17 @@ export async function decideResourceRevocation(pool: Pool, input: {
     const now = input.now ?? new Date();
     if (new Date(row.expires_at).getTime() <= now.getTime()) {
       // QA P1-3：EXPIRED 必须持久化，不能随 410 一起被回滚。
-      await client.query("UPDATE sec_resource_revocation SET status='EXPIRED', updated_at=now() WHERE tenant_id=$1 AND id=$2", [input.tenantId, input.id]);
+      // K1：UPDATE 必须恰好命中 1 行；影响行数异常说明 EXPIRED 没有落库，记日志/告警后 fail-closed，不得返回 410 冒充已持久化。
+      const expired = await client.query(
+        "UPDATE sec_resource_revocation SET status='EXPIRED', updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='REQUESTED'",
+        [input.tenantId, input.id],
+      );
+      const affectedRows = expired.rowCount ?? 0;
+      if (affectedRows !== 1) {
+        const details = { tenantId: input.tenantId, revocationRequestId: input.id, affectedRows, expectedRows: 1 };
+        reportExpiryAnomaly(input.logger, details);
+        throw fail(500, 'REVOCATION_EXPIRE_PERSIST_FAILED', 'EXPIRED status was not persisted; the revocation request is unchanged', details);
+      }
       await client.query('COMMIT');
       committed = true;
       throw fail(410, 'REVOCATION_REQUEST_EXPIRED', 'revocation request TTL expired; request again');
@@ -536,7 +570,7 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
     if (decision !== 'APPROVE' && decision !== 'REJECT') throw fail(400, 'BAD_DECISION', 'decision must be APPROVE or REJECT');
     const tenantId = await resolveRevocationTenant(pool, req, target, id, body.tenantId);
     const row = await audited(pool, target, tenantId, () => decideResourceRevocation(pool, {
-      tenantId, id, approver: auth.userId!, decision, reason: body.reason ?? null,
+      tenantId, id, approver: auth.userId!, decision, reason: body.reason ?? null, logger: req.log,
     }));
     return { status: row.status, revocationRequestId: row.revocationRequestId, approvedBy: row.approvedBy, rejectedBy: row.rejectedBy, decidedAt: row.approvedAt ?? row.rejectedAt };
   }));

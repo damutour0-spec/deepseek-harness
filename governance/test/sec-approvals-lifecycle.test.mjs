@@ -1,8 +1,8 @@
 // TC-P1-IMPL-SEC-01：读（GET 不写库，E-11）、撤回、invalidate、过期 sweep（Q-09 / E-11）。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { APPROVAL_SWEEP_ROLES, SEC_APPROVAL_SWEEP_BATCH_LIMIT, SEC_APPROVAL_SWEEP_PATH, invalidateApproval, getApprovalForSubject, sweepExpiredApprovals } from '../src/sec-approvals.ts';
-import { authzRows, createGrantHttp, makeApp, nonceFor, startDb, user } from './sec-approvals-fixture.mjs';
+import { APPROVAL_SWEEP_ROLES, SEC_APPROVAL_SWEEP_BATCH_LIMIT, SEC_APPROVAL_SWEEP_PATH, createApproval, invalidateApproval, getApprovalForSubject, sweepExpiredApprovals } from '../src/sec-approvals.ts';
+import { authzRows, createGrantHttp, grantPayload, grantRef, makeApp, nonceFor, startDb, user } from './sec-approvals-fixture.mjs';
 
 let env; let pool; let app;
 before(async () => { env = await startDb('lifecycle'); pool = env.pool; app = await makeApp(pool); });
@@ -12,6 +12,22 @@ const reader = user('u.reader', 'mkt-listing-reviewer');
 async function fresh() { const r = await createGrantHttp(app); assert.equal(r.statusCode, 201, r.body); return r.json(); }
 const status = async (id) => (await pool.query('SELECT status FROM approvals WHERE id=$1', [id])).rows[0].status;
 const expire = (id) => pool.query("UPDATE approvals SET expires_at = now() - interval '1 second' WHERE id=$1", [id]);
+/** 进程内创建一条“申请人记为人”的审批（HTTP 创建只放行 sec 服务身份，见 Q-04）。 */
+async function freshFor(requester) {
+  const payload = grantPayload();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const created = await createApproval(client, { principalId: requester, tenantIds: ['tenant-a'], requestId: 'delegation-test' }, {
+      kind: 'market-agent-grant', tenantId: 'tenant-a', subjectType: 'USAGE_GRANT', subjectRef: grantRef(), payload,
+    });
+    await client.query('COMMIT');
+    return created;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { client.release(); }
+}
 
 test('APPROVAL_SWEEP_ROLES 暂定 admin / automation-operator（li 待确认，改动只改常量）', () => {
   assert.deepEqual([...APPROVAL_SWEEP_ROLES], ['admin', 'automation-operator']);
@@ -89,6 +105,72 @@ test('撤回：开关默认关 409；打开后只有申请人能撤回，幂等'
     assert.equal(again.json().idempotentReplay, true);
   } finally { delete process.env.SEC_APPROVAL_WITHDRAW_ENABLED; }
   assert.equal(await status(a.approvalId), 'WITHDRAWN');
+});
+
+test('E-12-4a 方案 B：同租户 mkt.*.manage 代申请人撤回，审计记录操作人与申请人', async () => {
+  process.env.SEC_APPROVAL_WITHDRAW_ENABLED = 'true';
+  const withPerm = (headers, permissions) => ({ ...headers, 'x-permissions': permissions });
+  try {
+    const a = await freshFor('u.applicant');
+    // 能力投影：代撤人在详情里能看到 canWithdraw（默认角色可读审批）。
+    const detail = await app.inject({ method: 'GET', url: `/api/v1/approvals/${a.approvalId}`, headers: withPerm(user('u.manager'), 'mkt.grant.manage') });
+    assert.equal(detail.statusCode, 200, detail.body);
+    assert.equal(detail.json().capabilities.canWithdraw, true);
+
+    // 同租户但只有读权限（mkt.grant.read）→ 403，审批保持 PENDING。
+    const denied = await app.inject({
+      method: 'POST', url: `/api/v1/approvals/${a.approvalId}/withdraw`,
+      headers: withPerm(user('u.other', 'viewer'), 'mkt.grant.read'), payload: { reason: '越权尝试' },
+    });
+    assert.equal(denied.statusCode, 403, denied.body);
+    assert.equal(denied.json().error.code, 'AUTHZ_DENIED');
+    assert.equal(await status(a.approvalId), 'PENDING');
+
+    // 跨租户即使持有 mkt.*.manage → 404（preRead 防枚举）。
+    const cross = await app.inject({
+      method: 'POST', url: `/api/v1/approvals/${a.approvalId}/withdraw`,
+      headers: withPerm(user('u.other', 'mkt-grant-approver', 'tenant-b'), 'mkt.automation.manage'), payload: { reason: '跨租户' },
+    });
+    assert.equal(cross.statusCode, 404, cross.body);
+
+    // 同租户持 mkt.automation.manage（任意 mkt.<domain>.manage 均可）→ 代撤成功。
+    const ok = await app.inject({
+      method: 'POST', url: `/api/v1/approvals/${a.approvalId}/withdraw`,
+      headers: withPerm(user('u.manager'), 'mkt.automation.manage'), payload: { reason: '申请人已离职' },
+    });
+    assert.equal(ok.statusCode, 200, ok.body);
+    assert.equal(ok.json().status, 'WITHDRAWN');
+    assert.equal(ok.json().withdrawnBy, 'u.manager');
+    assert.equal(ok.json().onBehalfOf, 'u.applicant');
+    assert.equal(ok.json().withdrawMode, 'DELEGATED');
+    assert.equal(await status(a.approvalId), 'WITHDRAWN');
+
+    // 审计：user_id 是操作人，data_scope.onBehalfOf 是申请人。
+    const audit = (await authzRows(pool, `approval:${a.approvalId}`)).find((r) => r.allowed && r.scope.reason === 'APPROVAL_WITHDRAWN');
+    assert.ok(audit, 'withdrawal audit row must exist');
+    assert.equal(audit.user_id, 'u.manager');
+    assert.equal(audit.scope.dataScope.onBehalfOf, 'u.applicant');
+    assert.equal(audit.scope.dataScope.withdrawMode, 'DELEGATED');
+    assert.equal(audit.scope.dataScope.delegatePermission, 'mkt.automation.manage');
+    assert.equal(audit.scope.dataScope.kind, 'market-agent-grant');
+    const event = (await pool.query("SELECT payload FROM outbox_events WHERE aggregate_id=$1 AND event_type='approval.withdrawn.v1'", [a.approvalId])).rows[0];
+    assert.equal(event.payload.actor, 'u.manager');
+    assert.equal(event.payload.onBehalfOf, 'u.applicant');
+    assert.equal(event.payload.withdrawMode, 'DELEGATED');
+
+    // 同一代撤人重复调用 → 幂等回放（鉴权先于状态判断）。
+    const again = await app.inject({ method: 'POST', url: `/api/v1/approvals/${a.approvalId}/withdraw`, headers: withPerm(user('u.manager'), 'mkt.grant.manage') });
+    assert.equal(again.statusCode, 200, again.body);
+    assert.equal(again.json().idempotentReplay, true);
+
+    // 申请人本人撤回保持原行为，响应标 SELF。
+    const b = await freshFor('u.applicant');
+    const self = await app.inject({ method: 'POST', url: `/api/v1/approvals/${b.approvalId}/withdraw`, headers: user('u.applicant', 'viewer'), payload: { reason: '本人撤回' } });
+    assert.equal(self.statusCode, 200, self.body);
+    assert.equal(self.json().withdrawMode, 'SELF');
+    assert.equal(self.json().withdrawnBy, 'u.applicant');
+    assert.equal(self.json().onBehalfOf, 'u.applicant');
+  } finally { delete process.env.SEC_APPROVAL_WITHDRAW_ENABLED; }
 });
 
 test('invalidateApproval：PENDING → INVALIDATED；APPROVED+ACTIVATION_PENDING → INVALIDATED+PARAM_CHANGED；getApprovalForSubject', async () => {

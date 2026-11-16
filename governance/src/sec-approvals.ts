@@ -9,7 +9,8 @@
  *   - 进程内 createApproval(tx, ctx, input)（主路径；MKT 与 SEC 同一 DSH 运行时、同一 PG，不走 HTTP 自调用，契约 :287-288）；
  *   - HTTP POST /api/v1/approvals（只放行 serviceId==='sec'，契约 :56「浏览器不得直连创建 API」；不新增 mkt 服务身份）；
  *   - GET 列表 / 详情（读权限点 sec.approval.read；GET 不写库，超期 PENDING 只在响应中投影为 EXPIRED，Q-09）；
- *   - POST decision-nonce / decide / withdraw（withdraw 由 SEC_APPROVAL_WITHDRAW_ENABLED 控制，默认关）；
+ *   - POST decision-nonce / decide / withdraw（withdraw 由 SEC_APPROVAL_WITHDRAW_ENABLED 控制，默认关；
+ *     打开后按契约勘误 E-12-4a 方案 B：申请人本人撤回，或同租户内持有 mkt.*.manage 的真人经 MKT 代撤，审计记操作人与申请人）；
  *   - POST /api/v1/approvals/expiry/sweep（部署方每 60s 调用；进程内不起定时器，写法沿用 RUN-01 task-run-offline-sweep.ts）；
  *   - 进程内 invalidateApproval / getApprovalForSubject（供 MKT 后续卡调用）。
  * 一期不做（Q-10）：激活回执与 RECEIPT_LOST、legacy approval 桥接与双写、独立审计表 sec_audit_event（审计写 authz_log）、批量撤权。
@@ -69,6 +70,12 @@ export const defaultExpiryMs = () => envMs('SEC_APPROVAL_DEFAULT_EXPIRY_MS', SEC
 export const nonceTtlMs = () => envMs('SEC_APPROVAL_NONCE_TTL_MS', SEC_APPROVAL_NONCE_TTL_MS);
 /** 撤回开关 sec.approval.withdraw，默认关。 */
 export const withdrawEnabled = () => process.env.SEC_APPROVAL_WITHDRAW_ENABLED === 'true';
+/**
+ * E-12-4a 方案 B：撤回开关打开后，同租户内持有 `mkt.*.manage` 的人可经 MKT 代申请人撤回。
+ * 只匹配单段通配 `mkt.<domain>.manage`（如 mkt.grant.manage / mkt.automation.manage / mkt.pool.manage），
+ * 不接受 mkt.grant.read 之类的读权限，也不接受无 domain 的 mkt.manage。
+ */
+export const WITHDRAW_DELEGATE_PERMISSION_PATTERN = /^mkt\.[a-z0-9][a-z0-9_-]*\.manage$/i;
 
 /**
  * 过期 sweep 端点调用角色（Q-09；契约勘误 E-11 :744）。暂定 admin / automation-operator，li 仍在确认；
@@ -91,6 +98,37 @@ const hasAnyRole = (auth: Auth, roles: readonly string[]) => { const set = roleS
 const hasPermission = (auth: Auth, permission: string | null) => Boolean(permission) && Array.isArray(auth.permissions) && auth.permissions.includes(permission!);
 const actorOf = (auth: Auth) => String(auth.userId ?? (auth.serviceId ? `service:${auth.serviceId}` : auth.nodeId ? `node:${auth.nodeId}` : 'anonymous'));
 const requestIdOf = (req: FastifyRequest) => String((req as any).id ?? 'approval');
+
+// ============================ E-12-4a 撤回鉴权（方案 B） ============================
+
+/** 代撤只允许真人用户；节点、服务身份只能撤回自己作为申请人的审批。 */
+const isHumanUser = (auth: Auth) => Boolean(auth.userId) && !auth.serviceId && !auth.nodeId && !auth.nodeEnrollment;
+
+/** 返回调用者持有的第一个 `mkt.*.manage` 权限串（大小写不敏感，原样返回）；没有则 null。 */
+export function delegatedWithdrawPermission(auth: Pick<Auth, 'permissions'>): string | null {
+  const permissions = Array.isArray(auth.permissions) ? auth.permissions : [];
+  const found = permissions.find((p) => typeof p === 'string' && WITHDRAW_DELEGATE_PERMISSION_PATTERN.test(p.trim()));
+  return found ? found.trim() : null;
+}
+
+/** 同租户判断；AUTH_DISABLED 与 E-12-1 一致跳过租户成员资格比较（权限点仍须满足）。 */
+function sameTenantOf(auth: Auth, tenantId: string): boolean {
+  if (authDisabled()) return true;
+  return Array.isArray(auth.tenantIds) && auth.tenantIds.includes(tenantId);
+}
+
+interface WithdrawAuthorization { mode: 'SELF' | 'DELEGATED'; permission: string | null }
+
+/**
+ * E-12-4a：申请人本人可撤回；否则须为同租户内持有 `mkt.*.manage` 的真人用户（代撤）。
+ * 返回 null 表示无权撤回；调用方统一回 403，避免泄露对象细节（跨租户已由 preRead 一律 404）。
+ */
+function authorizeWithdraw(auth: Auth, row: any): WithdrawAuthorization | null {
+  if (samePrincipal(row.requester_principal_id, actorOf(auth))) return { mode: 'SELF', permission: null };
+  if (!isHumanUser(auth) || !sameTenantOf(auth, row.tenant_id)) return null;
+  const permission = delegatedWithdrawPermission(auth);
+  return permission ? { mode: 'DELEGATED', permission } : null;
+}
 
 const AUTHZ_LOG_INSERT = 'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)';
 type Db = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>;
@@ -662,20 +700,31 @@ export async function withdrawApproval(pool: Pool, req: FastifyRequest, entry: A
   }
   await preRead(pool, req, approvalId);
   if (!withdrawEnabled()) throw fail(409, 'APPROVAL_WITHDRAWAL_DISABLED', 'approval withdrawal is disabled (sec.approval.withdraw)');
-  const actor = auth.userId ?? (auth.serviceId ? `service:${auth.serviceId}` : 'dev');
+  const actor = actorOf(auth);
   const body = (req.body ?? {}) as any;
   const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : null;
   return inTransaction(pool, async (client) => {
     const row = (await client.query('SELECT * FROM approvals WHERE id=$1 FOR UPDATE', [approvalId])).rows[0];
     if (!row) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
-    if (!samePrincipal(row.requester_principal_id, actor)) throw fail(403, 'AUTHZ_DENIED', 'only the requester can withdraw this approval');
-    if (row.status === 'WITHDRAWN') return { approvalId: row.id, status: row.status, idempotentReplay: true };
+    // E-12-4a 方案 B：申请人本人，或同租户内持有 mkt.*.manage 的人（经 MKT 代撤）。
+    // 先鉴权再判幂等/状态：未授权者不能通过 409/200 的差异探测审批状态。
+    const authz = authorizeWithdraw(auth, row);
+    if (!authz) throw fail(403, 'AUTHZ_DENIED', 'only the requester or a same-tenant holder of mkt.*.manage can withdraw this approval');
+    const onBehalfOf = row.requester_principal_id ?? null;
+    const outcome = { withdrawnBy: actor, onBehalfOf, withdrawMode: authz.mode };
+    if (row.status === 'WITHDRAWN') return { approvalId: row.id, status: row.status, idempotentReplay: true, ...outcome };
     if (row.status !== 'PENDING') throw fail(409, 'APPROVAL_NOT_PENDING', `status ${row.status} cannot be withdrawn`);
     if (ms(row.expires_at) <= now.getTime()) await expireAndCommit(client, row, actor, entry, now);
     await client.query("UPDATE approvals SET status='WITHDRAWN', invalid_reason=$2, updated_at=$3 WHERE id=$1 AND status='PENDING'", [row.id, reason, now.toISOString()]);
-    await auditAllow(client, { ...entry, resource: `approval:${row.id}`, reason: 'APPROVAL_WITHDRAWN', dataScope: { kind: row.approval_type, withdrawReason: reason } });
-    await enqueueOutbox(client, 'approval', row.id, 'approval.withdrawn.v1', { approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectRef: row.subject_ref, actor, reason });
-    return { approvalId: row.id, status: 'WITHDRAWN', idempotentReplay: false };
+    // 审计（authz_log.user_id）记操作人，data_scope 记申请人（onBehalfOf）与撤回模式。
+    await auditAllow(client, { ...entry, resource: `approval:${row.id}`, reason: 'APPROVAL_WITHDRAWN',
+      dataScope: { kind: row.approval_type, withdrawReason: reason, onBehalfOf, withdrawMode: authz.mode,
+        ...(authz.mode === 'DELEGATED' ? { delegatePermission: authz.permission } : {}) } });
+    await enqueueOutbox(client, 'approval', row.id, 'approval.withdrawn.v1', {
+      approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectRef: row.subject_ref,
+      actor, onBehalfOf, withdrawMode: authz.mode, reason,
+    });
+    return { approvalId: row.id, status: 'WITHDRAWN', idempotentReplay: false, ...outcome };
   });
 }
 
@@ -786,6 +835,8 @@ export async function getApprovalDetail(pool: Pool, req: FastifyRequest, now: Da
   const caller = String(auth.userId ?? (auth.serviceId ? `service:${auth.serviceId}` : 'dev'));
   const human = authDisabled() || (!auth.serviceId && !auth.nodeId);
   const canDecide = Boolean(def) && status === 'PENDING' && human && canDecideKind(auth, def!) && !sodPrincipalsOf(def, row).some((x) => samePrincipal(x, caller));
+  // E-12-4a：canWithdraw 同时覆盖申请人本人与同租户 mkt.*.manage 代撤。
+  const canWithdraw = withdrawEnabled() && status === 'PENDING' && authorizeWithdraw(auth, row) !== null;
   return {
     ...summary(row, now),
     payload: row.payload ?? null,
@@ -797,7 +848,7 @@ export async function getApprovalDetail(pool: Pool, req: FastifyRequest, now: Da
     riskChange: null,
     diff: null,
     auditRefs: null,
-    capabilities: { canDecide, canWithdraw: withdrawEnabled() && status === 'PENDING' && samePrincipal(row.requester_principal_id, caller), requiresNonce: true },
+    capabilities: { canDecide, canWithdraw, requiresNonce: true },
   };
 }
 

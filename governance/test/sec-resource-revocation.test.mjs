@@ -12,6 +12,7 @@ import { Client, Pool } from 'pg';
 import {
   SEC_BREAK_GLASS_WINDOW_MS,
   SEC_RESOURCE_REVOCATION_TTL_MS,
+  decideResourceRevocation,
   registerSecResourceRevocation,
 } from '../src/sec-resource-revocation.ts';
 
@@ -184,6 +185,76 @@ test('expired request cannot be approved', async () => {
   // QA P1-3：410 不得回滚 EXPIRED；查询必须持久化为 EXPIRED（不是 REQUESTED）。
   const persisted = await inject({ method: 'GET', url: `/api/v1/sec/resource-revocations/${id}`, headers: { 'x-principal': 'u.auditor' } });
   assert.equal(persisted.json().status, 'EXPIRED', persisted.body);
+});
+
+test('K1: expired path updates exactly the addressed row (affected-row-count assertion)', async () => {
+  const expiredId = await requestRevocation('dsh-res.k1.expired');
+  const untouchedId = await requestRevocation('dsh-res.k1.untouched');
+  await pool.query(
+    "UPDATE sec_resource_revocation SET expires_at=now()-interval '1 minute' WHERE id=ANY($1::text[])",
+    [[expiredId, untouchedId]],
+  );
+  const decided = await inject({
+    method: 'POST', url: `/api/v1/sec/resource-revocations/${expiredId}/decide`,
+    headers: { 'x-principal': 'u.approver' }, payload: { decision: 'APPROVE' },
+  });
+  assert.equal(decided.statusCode, 410, decided.body);
+  assert.equal(decided.json().error.code, 'REVOCATION_REQUEST_EXPIRED');
+
+  const rows = (await pool.query(
+    'SELECT id, status, approved_by, rejected_by FROM sec_resource_revocation WHERE id=ANY($1::text[])',
+    [[expiredId, untouchedId]],
+  )).rows;
+  assert.equal(rows.length, 2);
+  const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
+  assert.deepEqual(byId[expiredId], { id: expiredId, status: 'EXPIRED', approved_by: null, rejected_by: null });
+  // 影响行数断言：同一批两条超期记录里只有被寻址的那一条被更新。
+  assert.deepEqual(byId[untouchedId], { id: untouchedId, status: 'REQUESTED', approved_by: null, rejected_by: null });
+  const affected = await pool.query(
+    "SELECT count(*)::int AS n FROM sec_resource_revocation WHERE id=ANY($1::text[]) AND status='EXPIRED'",
+    [[expiredId, untouchedId]],
+  );
+  assert.equal(affected.rows[0].n, 1);
+  const decisions = await pool.query(
+    'SELECT count(*)::int AS n FROM sec_resource_revocation_decision WHERE revocation_id=ANY($1::text[])',
+    [[expiredId, untouchedId]],
+  );
+  assert.equal(decisions.rows[0].n, 0);
+});
+
+test('K1: EXPIRED update affecting 0 rows is logged/warned and fails closed instead of returning 410', async () => {
+  const id = await requestRevocation('dsh-res.k1.anomaly');
+  await pool.query("UPDATE sec_resource_revocation SET expires_at=now()-interval '1 minute' WHERE id=$1", [id]);
+  // 用 BEFORE UPDATE 触发器让 EXPIRED 更新命中 0 行，模拟“状态没有真正写进去”。
+  await pool.query('CREATE OR REPLACE FUNCTION sec_revocation_block_expire() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$');
+  await pool.query(`CREATE TRIGGER sec_revocation_block_expire_trg BEFORE UPDATE ON sec_resource_revocation
+    FOR EACH ROW WHEN (OLD.status='REQUESTED' AND NEW.status='EXPIRED') EXECUTE FUNCTION sec_revocation_block_expire()`);
+  const logged = [];
+  const logger = { error: (details, message) => logged.push({ details, message }) };
+  try {
+    await assert.rejects(
+      decideResourceRevocation(pool, { tenantId: 'tenant-a', id, approver: 'u.approver', decision: 'APPROVE', logger }),
+      (error) => error?.status === 500 && error?.code === 'REVOCATION_EXPIRE_PERSIST_FAILED',
+    );
+  } finally {
+    await pool.query('DROP TRIGGER IF EXISTS sec_revocation_block_expire_trg ON sec_resource_revocation');
+    await pool.query('DROP FUNCTION IF EXISTS sec_revocation_block_expire()');
+  }
+  assert.equal(logged.length, 1, 'anomaly must be logged exactly once');
+  assert.equal(logged[0].details.revocationRequestId, id);
+  assert.equal(logged[0].details.affectedRows, 0);
+  assert.equal(logged[0].details.expectedRows, 1);
+  assert.match(logged[0].message, /unexpected number of rows/);
+  const unchanged = await pool.query('SELECT status, approved_by FROM sec_resource_revocation WHERE id=$1', [id]);
+  assert.deepEqual(unchanged.rows[0], { status: 'REQUESTED', approved_by: null });
+
+  // 触发器移除后同一请求可正常过期落库，证明异常路径只影响该次写入。
+  const retry = await inject({
+    method: 'POST', url: `/api/v1/sec/resource-revocations/${id}/decide`,
+    headers: { 'x-principal': 'u.approver' }, payload: { decision: 'APPROVE' },
+  });
+  assert.equal(retry.statusCode, 410, retry.body);
+  assert.equal((await pool.query('SELECT status FROM sec_resource_revocation WHERE id=$1', [id])).rows[0].status, 'EXPIRED');
 });
 
 test('break-glass executes immediately, requires incident, and post-review cannot be the same principal', async () => {
