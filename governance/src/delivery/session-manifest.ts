@@ -1,0 +1,550 @@
+// SessionManifest 生成、签发与客户端侧验签（resource-manifest-contract §4/§6.1）。
+//
+// 本切片只做"签发前的解析/裁剪/不变量校验 + 签名 + 验签"纯函数层：
+//   - ReleaseManifest 由 T4-ASSET 已实现（governance/src/asset-production.ts），此处只消费并复算 digest；
+//   - UsageGrant / DSHResource 的权威数据源（S2 / S1b）尚未实现，调用方以快照传入，
+//     本模块对快照做 fail-closed 校验，不代替 MKT/FLT 存储。
+import { randomUUID } from 'node:crypto';
+import { digestContent } from '../compiler.js';
+import {
+  RELEASE_MANIFEST_SCHEMA_VERSION,
+  SESSION_MANIFEST_SCHEMA_VERSION,
+  assertDigest,
+  assertNoLatest,
+  bodyDigest,
+  fail,
+  iso,
+  nowMs,
+  satisfiesRuntimeRequirements,
+  signDetached,
+  verifyDetached,
+  type SignatureEnvelope,
+  type SigningConfig,
+  type TrustedKey,
+} from './schema.js';
+import { buildSessionLease, type SessionLease } from './session-lease.js';
+
+export type EntryType = 'ROLE' | 'SKILL' | 'TOOL' | 'KB' | 'POLICY' | 'MODEL' | 'MEMORY' | 'RUNTIME';
+export type DeliveryChannel = 'CONFIG' | 'ARTIFACT' | 'GATEWAY' | 'CONNECTOR' | 'REFERENCE';
+
+export interface ManifestEntry {
+  type: EntryType;
+  ref: string;
+  version: string;
+  digest: string;
+  delivery: DeliveryChannel;
+  mandatory: boolean;
+  metadata?: Record<string, any>;
+}
+
+export interface CapabilitySet {
+  skills: string[];
+  tools: string[];
+  contexts: string[];
+  dataScopes: string[];
+}
+
+export interface UsageGrantSnapshot {
+  grantId: string;
+  tenantId: string;
+  status: string;
+  subject: { userId?: string | null; orgPositionIds?: string[] };
+  releaseId: string;
+  releaseContentDigest: string;
+  allowedCapabilities: Partial<CapabilitySet>;
+  expiresAt?: string | null;
+  revision?: number | string;
+}
+
+export interface DshResourceSnapshot {
+  resourceId: string;
+  tenantId: string;
+  status: string;
+  attestationDigest: string;
+  attestationExpiresAt: string;
+  runtimeVersion: string;
+  nodeKeyId?: string | null;
+}
+
+export interface SessionPrincipal {
+  userId: string;
+  orgPositionIds: string[];
+  subjectType?: string;
+  displayRef?: string;
+}
+
+export interface BuildSessionManifestInput {
+  principal: SessionPrincipal;
+  grant: UsageGrantSnapshot;
+  resource: DshResourceSnapshot;
+  releaseManifest: Record<string, any>;
+  releaseTrustedKeys?: TrustedKey[];
+  sessionId?: string;
+  sessionManifestId?: string;
+  policyVersion?: string;
+  dataFlowPolicy?: Record<string, unknown> | null;
+  offlinePolicy?: { mode?: string; maxOfflineSeconds?: number; highRiskToolsAllowed?: boolean } | null;
+  runtimeConfig?: Record<string, unknown> | null;
+  leaseTtlSeconds?: number;
+  maxLeaseTtlSeconds?: number;
+  revocationEpoch?: number;
+  resolvedVersionReason?: string;
+  now?: Date | string | number;
+  signing: SigningConfig;
+  /** 契约 §2.2 用途隔离：Lease 应与 Manifest 使用不同密钥；未提供时回退到 signing（仅隔离开发环境）。 */
+  leaseSigning?: SigningConfig;
+}
+
+export interface BuildSessionManifestResult {
+  manifest: Record<string, any>;
+  contentDigest: string;
+  lease: SessionLease;
+  resolvedVersion: { releaseId: string; revision: number | string; digest: string; reason: string };
+  capabilities: CapabilitySet;
+  limitations: string[];
+}
+
+const MAX_SESSION_ENTRIES = 256;
+const MAX_MANIFEST_BYTES = 256 * 1024;
+const ENTRY_TYPES = new Set<EntryType>(['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME']);
+const DELIVERY_BY_TYPE: Record<EntryType, DeliveryChannel[]> = {
+  ROLE: ['CONFIG'],
+  SKILL: ['ARTIFACT'],
+  // TOOL 的 LOCAL 工具 delivery 取值尚未冻结（handoff GAP-04）；仅允许 CONFIG + executionMode=local。
+  TOOL: ['GATEWAY', 'CONNECTOR', 'CONFIG'],
+  KB: ['CONNECTOR'],
+  POLICY: ['CONFIG'],
+  MODEL: ['REFERENCE'],
+  MEMORY: ['REFERENCE'],
+  RUNTIME: ['CONFIG'],
+};
+const DEFAULT_MANDATORY: Record<EntryType, boolean> = {
+  ROLE: true,
+  SKILL: false,
+  TOOL: true,
+  KB: false,
+  POLICY: true,
+  MODEL: false,
+  MEMORY: false,
+  RUNTIME: true,
+};
+
+function newId(prefix: string): string {
+  return `${prefix}.${Date.now()}.${randomUUID().slice(0, 8)}`;
+}
+
+function normalizeEntry(raw: any, index: number): ManifestEntry {
+  if (!raw || typeof raw !== 'object') fail(422, 'MF_INVALID_ENTRY', `entries[${index}] must be an object`);
+  const type = raw.type as EntryType;
+  if (!ENTRY_TYPES.has(type)) fail(422, 'MF_ENTRY_TYPE_UNSUPPORTED', `entries[${index}].type ${String(raw.type)} is not a typed delivery type (INV-01)`);
+  if (typeof raw.ref !== 'string' || !raw.ref.trim()) fail(422, 'MF_INVALID_ENTRY', `entries[${index}].ref is required`);
+  if (typeof raw.version !== 'string' || !raw.version.trim()) fail(422, 'MF_INVALID_ENTRY', `entries[${index}].version is required`);
+  assertNoLatest(raw.version, `entries[${index}].version`);
+  const digest = assertDigest(raw.digest);
+  const delivery = raw.delivery as DeliveryChannel;
+  if (!DELIVERY_BY_TYPE[type].includes(delivery)) {
+    fail(422, 'MF_INVALID_DELIVERY', `entries[${index}] type ${type} cannot use delivery ${String(raw.delivery)}`);
+  }
+  const executionMode = raw.metadata?.executionMode;
+  if (type === 'TOOL') {
+    const mode = String(executionMode ?? '').toUpperCase();
+    if (!['GATEWAY', 'LOCAL', 'CONNECTOR'].includes(mode)) {
+      fail(422, 'SM_MODE_MISMATCH', `TOOL entry ${raw.ref} must declare executionMode GATEWAY/LOCAL/CONNECTOR`);
+    }
+    if (delivery === 'CONFIG' && mode !== 'LOCAL') {
+      fail(422, 'MF_INVALID_DELIVERY', 'TOOL delivery CONFIG is only valid for LOCAL executionMode (handoff GAP-04, unfrozen)');
+    }
+  }
+  const mandatory = raw.mandatory === undefined ? DEFAULT_MANDATORY[type] : raw.mandatory;
+  if (typeof mandatory !== 'boolean') fail(422, 'MF_INVALID_ENTRY', `entries[${index}].mandatory must be boolean`);
+  return {
+    type,
+    ref: raw.ref,
+    version: raw.version,
+    digest,
+    delivery,
+    mandatory,
+    ...(raw.metadata && typeof raw.metadata === 'object' ? { metadata: raw.metadata } : {}),
+  };
+}
+
+export function normalizeManifestEntries(rawEntries: unknown): ManifestEntry[] {
+  if (!Array.isArray(rawEntries)) fail(422, 'MF_INVALID_ENTRIES', 'entries must be an array');
+  if (rawEntries.length > 512) fail(422, 'MF_TOO_MANY_ENTRIES', `${rawEntries.length} entries exceed the 512 limit`);
+  const seen = new Set<string>();
+  const entries = rawEntries.map((raw, index) => {
+    const entry = normalizeEntry(raw, index);
+    const key = `${entry.type}|${entry.ref}`;
+    if (seen.has(key)) fail(422, 'MF_DUPLICATE_ENTRY', `duplicate session entry ${key}`);
+    seen.add(key);
+    return entry;
+  });
+  if (entries.length > MAX_SESSION_ENTRIES) {
+    fail(409, 'SES_MANIFEST_ENTRY_LIMIT', `${entries.length} entries exceed the per-session limit ${MAX_SESSION_ENTRIES}`);
+  }
+  return entries;
+}
+
+function capabilityIndex(entries: ManifestEntry[]): { skills: Set<string>; tools: Set<string>; contexts: Set<string> } {
+  const skills = new Set<string>();
+  const tools = new Set<string>();
+  const contexts = new Set<string>();
+  for (const entry of entries) {
+    const cap = `${entry.ref}@${entry.version}`;
+    if (entry.type === 'SKILL') skills.add(cap);
+    else if (entry.type === 'TOOL') tools.add(cap);
+    else if (entry.type === 'MEMORY') contexts.add(cap);
+  }
+  return { skills, tools, contexts };
+}
+
+function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys?: TrustedKey[]): string {
+  if (manifest?.schemaVersion !== RELEASE_MANIFEST_SCHEMA_VERSION) {
+    fail(400, 'MF_UNSUPPORTED_VERSION', `unsupported ReleaseManifest schemaVersion ${String(manifest?.schemaVersion)}`);
+  }
+  const digest = bodyDigest(manifest);
+  if (manifest.contentDigest !== digest) fail(409, 'MF_DIGEST_MISMATCH', 'ReleaseManifest contentDigest does not bind its body');
+  if (!trustedKeys || trustedKeys.length === 0) {
+    fail(422, 'MF_SIGNATURE_INVALID', 'ReleaseManifest must be verified against a trust store before session issuance (INV-06)');
+  }
+  let valid = false;
+  try {
+    valid = verifyDetached(manifest.signature, 'release-manifest', manifest.schemaVersion, manifest.contentDigest, trustedKeys);
+  } catch {
+    fail(422, 'MF_SIGNATURE_INVALID', 'ReleaseManifest signature envelope is missing, malformed or untrusted');
+  }
+  if (!valid) fail(422, 'MF_SIGNATURE_INVALID', 'ReleaseManifest signature is invalid');
+  return digest;
+}
+
+function assertResourceEligible(resource: DshResourceSnapshot, tenantId: string, now: number): void {
+  if (!resource || typeof resource !== 'object') fail(403, 'READY_RESOURCE_NOT_ELIGIBLE', 'resource snapshot is required');
+  if (resource.tenantId !== tenantId) fail(403, 'READY_RESOURCE_NOT_ELIGIBLE', 'resource tenant does not match session tenant');
+  if (resource.status !== 'REGISTERED') fail(403, 'SHR_RESOURCE_NOT_REGISTERED', `resource status ${resource.status} is not REGISTERED`);
+  assertDigest(resource.attestationDigest);
+  const expires = Date.parse(resource.attestationExpiresAt);
+  if (!Number.isFinite(expires) || expires <= now) fail(403, 'SHR_ATTESTATION_EXPIRED', 'resource attestation is expired; new sessions are denied (fail-closed)');
+}
+
+function assertGrantEligible(grant: UsageGrantSnapshot, principal: SessionPrincipal, releaseManifest: Record<string, any>, now: number): void {
+  if (!grant || typeof grant !== 'object') fail(403, 'GRANT_NOT_ACTIVE', 'grant snapshot is required');
+  if (grant.status !== 'ACTIVE') fail(403, 'GRANT_NOT_ACTIVE', `grant status ${grant.status} is not ACTIVE`);
+  if (grant.expiresAt) {
+    const grantExpiry = Date.parse(grant.expiresAt);
+    if (!Number.isFinite(grantExpiry)) fail(400, 'GRANT_EXPIRY_INVALID', 'grant expiresAt is not a valid timestamp');
+    if (grantExpiry <= now) fail(403, 'GRANT_EXPIRED', 'grant expired; new sessions are denied');
+  }
+  if (grant.tenantId !== releaseManifest.tenantId) fail(403, 'GRANT_TENANT_MISMATCH', 'grant tenant does not match ReleaseManifest tenant');
+  const subject = grant.subject ?? {};
+  const subjectPositions = Array.isArray(subject.orgPositionIds) ? subject.orgPositionIds : [];
+  if (subject.userId && subject.userId !== principal.userId) fail(403, 'GRANT_SUBJECT_MISMATCH', 'grant subject user does not match principal');
+  if (subjectPositions.length === 0 && !subject.userId) fail(403, 'GRANT_SUBJECT_MISMATCH', 'grant subject is empty');
+  if (subjectPositions.length > 0 && !subjectPositions.some((position) => principal.orgPositionIds.includes(position))) {
+    fail(403, 'GRANT_SUBJECT_MISMATCH', 'principal does not hold any org position bound by the grant');
+  }
+  if (grant.releaseId !== releaseManifest.releaseId) {
+    fail(409, 'GRANT_VERSION_MISMATCH', `grant pins release ${grant.releaseId}, ReleaseManifest is ${releaseManifest.releaseId}`);
+  }
+  if (grant.releaseContentDigest !== releaseManifest.releaseContentDigest) {
+    fail(409, 'GRANT_VERSION_MISMATCH', 'grant releaseContentDigest does not match ReleaseManifest');
+  }
+}
+
+function effectiveCapabilities(grant: UsageGrantSnapshot, entries: ManifestEntry[], limitations: string[]): CapabilitySet {
+  const allowed = grant.allowedCapabilities ?? {};
+  const releaseIndex = capabilityIndex(entries);
+  const dimensions: Array<['skills' | 'tools' | 'contexts', Set<string>]> = [
+    ['skills', releaseIndex.skills],
+    ['tools', releaseIndex.tools],
+    ['contexts', releaseIndex.contexts],
+  ];
+  const result: CapabilitySet = { skills: [], tools: [], contexts: [], dataScopes: [] };
+  for (const [dimension, releaseSet] of dimensions) {
+    const requested = Array.isArray(allowed[dimension]) ? allowed[dimension] : [];
+    for (const capability of requested) {
+      if (typeof capability !== 'string' || !capability.includes('@')) {
+        fail(409, 'SM_CAPABILITY_ESCALATION', `grant capability ${String(capability)} is not an exact ref@version`);
+      }
+      if (!releaseSet.has(capability)) {
+        fail(409, 'SM_CAPABILITY_ESCALATION', `${dimension} capability ${capability} is not declared by ReleaseManifest`);
+      }
+    }
+    result[dimension] = [...requested];
+  }
+  result.dataScopes = Array.isArray(allowed.dataScopes) ? [...allowed.dataScopes] : [];
+  // ReleaseManifest v1 没有冻结 capabilityManifest/dataScope 清单；数据范围只能取 Grant，
+  // 不能声称完成了 release ∩ tenantPolicy 交集。该限制写入结果并在评审中登记。
+  limitations.push('dataScopeIntersection: ReleaseManifest v1 has no frozen capabilityManifest/dataScopes; effective dataScopes are grant-only');
+  limitations.push('tenantPolicyIntersection: tenant policy source is not implemented in this slice');
+  return result;
+}
+
+function runtimeView(entries: ManifestEntry[]): {
+  runtimeConfig: Record<string, unknown>;
+  offlinePolicy: { mode: string; maxOfflineSeconds: number; highRiskToolsAllowed: boolean };
+  toolExecutionModes: string[];
+  scope: string;
+} {
+  const runtime = entries.find((entry) => entry.type === 'RUNTIME');
+  const metadata = runtime?.metadata ?? {};
+  const toolModes = [...new Set(
+    entries.filter((entry) => entry.type === 'TOOL')
+      .map((entry) => String(entry.metadata?.executionMode ?? 'unknown').toUpperCase()),
+  )];
+  return {
+    runtimeConfig: {
+      timeoutMs: metadata.timeoutMs ?? null,
+      maxConcurrency: metadata.maxConcurrency ?? null,
+      resourceLimits: metadata.resourceLimits ?? null,
+      digest: metadata.runtimeConfigDigest ?? null,
+    },
+    offlinePolicy: metadata.offlinePolicy ?? { mode: 'TTL_ONLY', maxOfflineSeconds: 900, highRiskToolsAllowed: false },
+    toolExecutionModes: toolModes,
+    scope: String(runtime?.ref ?? 'runtime'),
+  };
+}
+
+export function buildSessionManifest(input: BuildSessionManifestInput): BuildSessionManifestResult {
+  const now = nowMs(input.now);
+  const limitations: string[] = [];
+  const releaseManifest = input.releaseManifest;
+  const releaseDigest = verifyReleaseManifest(releaseManifest, input.releaseTrustedKeys);
+  assertNoLatest(releaseManifest.releaseId, 'releaseManifest.releaseId');
+
+  const tenantId = releaseManifest.tenantId;
+  if (!tenantId) fail(422, 'MF_TENANT_MISSING', 'ReleaseManifest tenantId is required');
+  assertResourceEligible(input.resource, tenantId, now);
+  assertGrantEligible(input.grant, input.principal, releaseManifest, now);
+  if (!satisfiesRuntimeRequirements(releaseManifest.runtimeRequirements, input.resource.runtimeVersion)) {
+    fail(409, 'RUNTIME_VERSION_NOT_SUPPORTED', `resource runtime ${input.resource.runtimeVersion} does not satisfy release requirements`);
+  }
+
+  const entries = normalizeManifestEntries(releaseManifest.entries);
+  const capabilities = effectiveCapabilities(input.grant, entries, limitations);
+  const runtime = runtimeView(entries);
+
+  if (input.policyVersion === undefined && !releaseManifest.policyRef?.policyVersion) {
+    fail(409, 'SM_POLICY_VERSION_MISSING', 'policyVersion is mandatory for session issuance (DD-25)');
+  }
+  const policyVersion = input.policyVersion ?? releaseManifest.policyRef.policyVersion;
+
+  const leaseTtlSeconds = input.leaseTtlSeconds ?? 300;
+  const maxLeaseTtlSeconds = input.maxLeaseTtlSeconds ?? 900;
+  if (!Number.isInteger(leaseTtlSeconds) || leaseTtlSeconds <= 0) fail(400, 'LEASE_TTL_INVALID', 'leaseTtlSeconds must be a positive integer');
+  if (leaseTtlSeconds > maxLeaseTtlSeconds) fail(400, 'LEASE_TTL_INVALID', `leaseTtlSeconds ${leaseTtlSeconds} exceeds max ${maxLeaseTtlSeconds}`);
+  let leaseExpiresMs = now + leaseTtlSeconds * 1000;
+  if (input.grant.expiresAt) leaseExpiresMs = Math.min(leaseExpiresMs, Date.parse(input.grant.expiresAt));
+  const effectiveTtlSeconds = Math.floor((leaseExpiresMs - now) / 1000);
+  if (effectiveTtlSeconds < 1) fail(403, 'GRANT_EXPIRED', 'grant expires before any lease TTL can be issued');
+
+  const sessionId = input.sessionId ?? newId('ses');
+  const sessionManifestId = input.sessionManifestId ?? newId('sman');
+  const leaseSigning = input.leaseSigning ?? input.signing;
+  const lease = buildSessionLease({
+    sessionId,
+    tenantId,
+    resourceId: input.resource.resourceId,
+    // 先占位，拿到 Manifest digest 后回填签名（Manifest 内嵌 Lease 摘要，两者相互绑定）。
+    sessionManifestDigest: 'sha256:' + '0'.repeat(64),
+    issuedAt: now,
+    ttlSeconds: effectiveTtlSeconds,
+    sequence: 1,
+    revocationEpoch: input.revocationEpoch ?? 1,
+    signing: leaseSigning,
+  });
+
+  const resolvedVersion = {
+    releaseId: releaseManifest.releaseId,
+    revision: input.grant.revision ?? releaseManifest.roleRevision,
+    digest: releaseManifest.releaseContentDigest,
+    reason: input.resolvedVersionReason ?? 'GRANT_PINNED',
+  };
+  assertNoLatest(resolvedVersion.reason, 'resolvedVersion.reason');
+
+  const body: Record<string, any> = {
+    schemaVersion: SESSION_MANIFEST_SCHEMA_VERSION,
+    sessionManifestId,
+    sessionId,
+    tenantId,
+    principal: {
+      userId: input.principal.userId,
+      orgPositionIds: [...input.principal.orgPositionIds],
+      subjectType: input.principal.subjectType ?? 'ORG_POSITION',
+      ...(input.principal.displayRef ? { displayRef: input.principal.displayRef } : {}),
+    },
+    resource: {
+      resourceId: input.resource.resourceId,
+      attestationDigest: input.resource.attestationDigest,
+      runtimeVersion: input.resource.runtimeVersion,
+    },
+    roleId: releaseManifest.roleId,
+    roleRevision: releaseManifest.roleRevision,
+    releaseId: releaseManifest.releaseId,
+    releaseManifestId: releaseManifest.releaseManifestId,
+    releaseManifestDigest: releaseDigest,
+    resolvedVersion,
+    entries,
+    authorization: {
+      grantId: input.grant.grantId,
+      grantDigest: digestContent(input.grant),
+      allowedCapabilities: capabilities,
+      policyVersion,
+      toolExecutionModes: runtime.toolExecutionModes,
+      dataFlowPolicy: input.dataFlowPolicy ?? { mode: 'DENY_BY_DEFAULT', rulesRef: null },
+      offlinePolicy: input.offlinePolicy ?? runtime.offlinePolicy,
+    },
+    runtimeConfig: input.runtimeConfig ?? runtime.runtimeConfig,
+    modelProfile: modelProfileFrom(entries),
+    memoryRefs: memoryRefsFrom(entries),
+    kbRefs: kbRefsFrom(entries),
+    lease: {
+      leaseId: lease.leaseId,
+      issuedAt: lease.issuedAt,
+      expiresAt: lease.expiresAt,
+      renewAfter: lease.renewAfter,
+      nonce: lease.nonce,
+      audience: input.resource.resourceId,
+      sequence: lease.sequence,
+    },
+    revocationEpoch: input.revocationEpoch ?? 1,
+    createdAt: iso(now),
+    signingKeyId: input.signing.keyId,
+  };
+
+  const contentDigest = bodyDigest(body);
+  const manifest: Record<string, any> = {
+    ...body,
+    contentDigest,
+    signature: signDetached('session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, contentDigest, input.signing),
+  };
+  if (Buffer.byteLength(JSON.stringify(manifest), 'utf8') > MAX_MANIFEST_BYTES) {
+    fail(422, 'MF_TOO_LARGE', 'serialized SessionManifest exceeds 256 KiB');
+  }
+
+  const signedLease = buildSessionLease({
+    sessionId,
+    tenantId,
+    resourceId: input.resource.resourceId,
+    sessionManifestDigest: contentDigest,
+    issuedAt: now,
+    ttlSeconds: effectiveTtlSeconds,
+    sequence: 1,
+    revocationEpoch: input.revocationEpoch ?? 1,
+    leaseId: lease.leaseId,
+    nonce: lease.nonce,
+    status: 'ISSUED',
+    signing: leaseSigning,
+  });
+
+  return { manifest, contentDigest, lease: signedLease, resolvedVersion, capabilities, limitations };
+}
+
+function modelProfileFrom(entries: ManifestEntry[]): Record<string, unknown> | null {
+  const entry = entries.find((candidate) => candidate.type === 'MODEL');
+  if (!entry) return null;
+  const metadata = entry.metadata ?? {};
+  return {
+    modelProfileId: metadata.modelProfileId ?? entry.ref,
+    endpointRef: metadata.endpointRef ?? null,
+    paramsDigest: metadata.paramsDigest ?? entry.digest,
+    secretRef: metadata.secretRef ?? null,
+    dataEgressPolicy: metadata.dataEgressPolicy ?? null,
+  };
+}
+
+function memoryRefsFrom(entries: ManifestEntry[]): Array<Record<string, unknown>> {
+  return entries.filter((entry) => entry.type === 'MEMORY').map((entry) => ({
+    ref: entry.ref,
+    version: entry.version,
+    memoryScope: entry.metadata?.memoryScope ?? 'tenant',
+    consentRef: entry.metadata?.consentRef ?? null,
+    retentionPolicy: entry.metadata?.retentionPolicy ?? null,
+  }));
+}
+
+function kbRefsFrom(entries: ManifestEntry[]): Array<Record<string, unknown>> {
+  return entries.filter((entry) => entry.type === 'KB').map((entry) => ({
+    kbId: entry.metadata?.kbId ?? entry.ref,
+    connectorRef: entry.metadata?.connectorRef ?? null,
+    filter: entry.metadata?.retrievalFilter ?? null,
+    secretRef: entry.metadata?.secretRef ?? null,
+  }));
+}
+
+export interface VerifySessionManifestOptions {
+  trustedKeys: TrustedKey[];
+  now?: Date | string | number;
+  expectedResourceId?: string;
+  expectedTenantId?: string;
+  usedNonces?: Iterable<string>;
+  clockSkewMs?: number;
+}
+
+export interface SessionManifestVerification {
+  ok: boolean;
+  checks: Record<string, boolean>;
+  failures: Array<{ code: string; message: string }>;
+}
+
+/** 契约 §6.1 DSH 侧装载前校验（1～6 步中可离线判定的部分）。 */
+export function verifySessionManifest(manifest: Record<string, any>, options: VerifySessionManifestOptions): SessionManifestVerification {
+  const now = nowMs(options.now);
+  const skew = options.clockSkewMs ?? 60_000;
+  const usedNonces = new Set(options.usedNonces ?? []);
+  const failures: Array<{ code: string; message: string }> = [];
+  const checks: Record<string, boolean> = {};
+
+  checks.schemaVersion = manifest?.schemaVersion === SESSION_MANIFEST_SCHEMA_VERSION;
+  if (!checks.schemaVersion) failures.push({ code: 'MF_UNSUPPORTED_VERSION', message: `unsupported SessionManifest schemaVersion ${String(manifest?.schemaVersion)}` });
+
+  const computed = manifest?.contentDigest ? bodyDigest(manifest) : null;
+  checks.contentDigest = computed !== null && computed === manifest.contentDigest;
+  if (!checks.contentDigest) failures.push({ code: 'MF_DIGEST_MISMATCH', message: 'SessionManifest contentDigest does not bind its body' });
+
+  checks.signatureValid = false;
+  try {
+    checks.signatureValid = computed !== null && verifyDetached(manifest.signature, 'session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, computed, options.trustedKeys);
+  } catch (error: any) {
+    failures.push({ code: 'SM_SIGNATURE_INVALID', message: error?.message ?? 'SessionManifest signature invalid' });
+  }
+  if (!checks.signatureValid && !failures.some((failure) => failure.code === 'SM_SIGNATURE_INVALID')) {
+    failures.push({ code: 'SM_SIGNATURE_INVALID', message: 'SessionManifest signature is invalid' });
+  }
+
+  checks.audience = options.expectedResourceId === undefined
+    ? true
+    : manifest?.lease?.audience === options.expectedResourceId && manifest?.resource?.resourceId === options.expectedResourceId;
+  if (!checks.audience) failures.push({ code: 'SM_AUDIENCE_MISMATCH', message: 'manifest audience/resource does not match this DSH resource' });
+
+  checks.tenant = options.expectedTenantId === undefined || manifest?.tenantId === options.expectedTenantId;
+  if (!checks.tenant) failures.push({ code: 'SM_TENANT_MISMATCH', message: 'manifest tenant does not match request tenant' });
+
+  const issued = Date.parse(manifest?.lease?.issuedAt);
+  const expires = Date.parse(manifest?.lease?.expiresAt);
+  checks.leaseActive = Number.isFinite(issued) && Number.isFinite(expires) && issued - skew <= now && now <= expires + skew;
+  if (!checks.leaseActive) failures.push({ code: 'LEASE_EXPIRED', message: 'manifest lease is not currently valid' });
+
+  const nonce = manifest?.lease?.nonce;
+  checks.nonceUnused = typeof nonce === 'string' && nonce.length > 0 && !usedNonces.has(nonce);
+  if (!checks.nonceUnused) failures.push({ code: 'SM_NONCE_REPLAYED', message: 'manifest lease nonce is missing or already used' });
+
+  checks.leaseSequence = Number.isInteger(manifest?.lease?.sequence) && manifest.lease.sequence >= 1;
+  if (!checks.leaseSequence) failures.push({ code: 'SM_LEASE_SEQUENCE_INVALID', message: 'manifest lease sequence must be an integer >= 1' });
+
+  checks.entriesValid = true;
+  try {
+    normalizeManifestEntries(manifest?.entries);
+  } catch (error: any) {
+    checks.entriesValid = false;
+    failures.push({ code: error?.code ?? 'MF_INVALID_ENTRY', message: error?.message ?? 'manifest entries are invalid' });
+  }
+
+  return { ok: Object.values(checks).every(Boolean), checks, failures };
+}
+
+/** 供测试/节点侧构造 Ready 证据时复用的 canonical 摘要。 */
+export function sessionManifestDigest(manifest: Record<string, any>): string {
+  return bodyDigest(manifest);
+}
+
+export type { SignatureEnvelope };
