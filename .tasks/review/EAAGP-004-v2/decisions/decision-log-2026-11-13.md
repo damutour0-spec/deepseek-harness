@@ -1022,3 +1022,18 @@
 | 003③ 00:22 | ✅ 本记录 §1 已替代 |
 | 003④ 两处申报与实测不符 | ✅ 本记录 §2 已补 |
 | 003⑤ U+FFFD | ⏳ **待 li 明示**（接受勘误注 or 授权修字节） |
+
+## li 2026-11-16 确认（TC-MGR-07 4 项，Manager 追加）
+
+- **依据**：li 原话「**按你的建议**」。
+- **1. U5** `OQ-37.cancel` / `OQ-37.secure-pool`：**不采纳**（p6 仅 `proposed`，12 处是原文锚点，不改写）。
+- **2. OQ-50 / OQ-51**：**已定**（H-4 = 10s / 30s，`adopted-decisions.md:89`），**无需新开**。
+- **3. `LEASE_EXPIRED`**：**维持**（与 RUN 实现 / OQ-52 方案 3 一致）。
+- **4. D-15**：**NOT RUN**（试点门槛，实环境就绪后另行）。
+
+## DELIV 实施评审（2026-11-16，首个 DELIV agent）
+
+- **条件性 GO**：DELIV 契约核心（S3.1 SessionManifest / SessionLease / ReadyEvidence 纯函数层）可实施；**S3 纵向端到端 + 13 页 UI 在 P0 闭合前 NO-GO**。
+- **已实现 S3.1**：`governance/src/delivery/`（5 文件）+ 3 测试文件；**16/16 PASS**、tsc 0、证据 **E1**。
+- **P0 阻塞 5 项**：① MKT UsageGrant（S2 未实现）；② FLT DSHResource/attestation（S1b 未实现）；③ node-agent 无会话装载/Ready 协议；④ 设计基线未冻结 + DD-31 PENDING；⑤ 管理端 C01/C02/C04 API 未定义。
+- 报告：`.tasks/review/EAAGP-004-v2/deliv/impl-review-2026-11-16.md`。
