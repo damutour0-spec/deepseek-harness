@@ -118,3 +118,72 @@ test('reissue on real PostgreSQL demotes ACTIVE before INSERT and never hits 235
   const config = signing.loadReleaseSigningConfig(process.env);
   assert.deepEqual(asset.verifyReleaseManifest(active.manifest, [{ keyId: config.keyId, publicKey: config.publicKey }]), { digestBound: true, signatureValid: true });
 });
+
+// ==================== TC-P1-IMPL-RBR-03：evaluationBindingDigest / applicability（QA-RBR00 N1、N6） ====================
+// 迁移前历史行没有 evaluation_binding_digest；QA-RBR00 N6 要求 PG 侧覆盖 R-2 负向路径（未固定、固定到别的 release/artifact）。
+
+function legacyBindingDigest(overrides = {}) {
+  return asset.computeEvaluationBindingDigest({
+    artifactId: 'ba.pg', contentDigest: 'sha256:art-pg', datasetVersion: 'ds.pg', gateVersion: 'artifact-technical-gate-v1',
+    runtimeVersion: null, baselineArtifactId: null, ...overrides,
+  });
+}
+
+test('RBR-03 (N6): unpinned release has no binding and cannot issue a manifest', async () => {
+  await pool.query(`INSERT INTO package_release (id, artifact_id, content_digest, status) VALUES ('rel.unpinned', 'ba.pg', 'sha256:art-pg', 'APPROVED')`);
+  const release = (await pool.query("SELECT * FROM package_release WHERE id='rel.unpinned'")).rows[0];
+  assert.equal(await asset.loadBoundEvaluation(pool, release), null);
+  await assert.rejects(
+    asset.issueReleaseManifest(pool, { releaseId: 'rel.unpinned', createdBy: 'svc.pg' }),
+    (error) => error.status === 409 && error.code === 'EVALUATION_NOT_BOUND',
+  );
+});
+
+test('RBR-03 (N6): pinned evaluation belonging to another release is STALE on real PostgreSQL', async () => {
+  await pool.query(`INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, runtime_version, status, checks, finished_at, release_id, release_content_digest, evaluation_binding_digest)
+    VALUES ('evr.other.release', 'tenant-a', 'ba.pg', 'sha256:art-pg', 'ds.pg', 'artifact-technical-gate-v1', NULL, 'passed', '[]'::jsonb, now() + interval '1 minute', 'rel.other', 'sha256:art-pg', $1)`, [legacyBindingDigest()]);
+  await pool.query(`INSERT INTO package_release (id, artifact_id, content_digest, status) VALUES ('rel.pinned.other', 'ba.pg', 'sha256:art-pg', 'APPROVED')`);
+  await pool.query(`UPDATE package_release SET evaluation_run_id='evr.other.release' WHERE id='rel.pinned.other'`);
+  const release = (await pool.query("SELECT * FROM package_release WHERE id='rel.pinned.other'")).rows[0];
+  const binding = await asset.loadBoundEvaluation(pool, release);
+  assert.equal(binding.bound, false);
+  assert.equal(binding.applicability, 'STALE');
+  assert.ok(binding.staleReasons.includes('RELEASE_MISMATCH'));
+  await assert.rejects(
+    asset.issueReleaseManifest(pool, { releaseId: 'rel.pinned.other', createdBy: 'svc.pg' }),
+    (error) => error.status === 409 && error.code === 'EVALUATION_STALE',
+  );
+});
+
+test('RBR-03 (N6): pinned evaluation belonging to another artifact is STALE on real PostgreSQL', async () => {
+  await pool.query(`INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, runtime_version, status, checks, finished_at, release_id, release_content_digest, evaluation_binding_digest)
+    VALUES ('evr.other.artifact', 'tenant-a', 'ba.other', 'sha256:art-pg', 'ds.pg', 'artifact-technical-gate-v1', NULL, 'passed', '[]'::jsonb, now(), NULL, NULL, $1)`, [legacyBindingDigest({ artifactId: 'ba.other' })]);
+  await pool.query(`INSERT INTO package_release (id, artifact_id, content_digest, status) VALUES ('rel.pinned.artifact', 'ba.pg', 'sha256:art-pg', 'APPROVED')`);
+  await pool.query(`UPDATE package_release SET evaluation_run_id='evr.other.artifact' WHERE id='rel.pinned.artifact'`);
+  const release = (await pool.query("SELECT * FROM package_release WHERE id='rel.pinned.artifact'")).rows[0];
+  const binding = await asset.loadBoundEvaluation(pool, release);
+  assert.equal(binding.bound, false);
+  assert.equal(binding.applicability, 'STALE');
+  assert.ok(binding.staleReasons.includes('ARTIFACT_MISMATCH'));
+});
+
+test('RBR-03: runArtifactEvaluation persists evaluation_binding_digest and runtime_version on real PostgreSQL', async () => {
+  // 该条只为验证落库字段：补齐 DSH 编译所需的 Tool runtimeToolName 绑定，不改变既有夹具的其他断言。
+  await pool.query(`UPDATE asset_version SET schema = schema || '{"runtimeToolName":"read"}'::jsonb WHERE id='tool.pg@1.0.0'`);
+  const body = { id: 'evr.bound.pg', artifactId: 'ba.pg', datasetVersion: 'ds.pg', gateVersion: 'artifact-technical-gate-v1' };
+  const created = await asset.runArtifactEvaluation(
+    pool,
+    { body, auth: { userId: 'u.pg', roles: ['admin'], tenantIds: ['tenant-a'] } },
+    { code() { return this; }, send(payload) { this.payload = payload; return payload; } },
+  );
+  const expected = asset.computeEvaluationBindingDigest({
+    artifactId: 'ba.pg', contentDigest: 'sha256:art-pg', datasetVersion: 'ds.pg', gateVersion: 'artifact-technical-gate-v1',
+    runtimeVersion: '0.2.1', baselineArtifactId: null,
+  });
+  assert.equal(created.runtime_version, '0.2.1');
+  assert.equal(created.evaluation_binding_digest, expected);
+  assert.equal(created.applicability, 'CURRENT');
+  const stored = (await pool.query("SELECT evaluation_binding_digest, runtime_version FROM evaluation_runs WHERE id='evr.bound.pg'")).rows[0];
+  assert.equal(stored.evaluation_binding_digest, expected);
+  assert.equal(stored.runtime_version, '0.2.1');
+});

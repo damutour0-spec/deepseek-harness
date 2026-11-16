@@ -45,3 +45,17 @@
 - 单测：`governance/test/skill-manifest.test.mjs` 16 项通过——AC-1/2/3 全路径 fail-closed、幂等 + UPDATE-before-INSERT 语句序断言（mock 模拟部分唯一索引，23505 即失败）、512 entries/256KiB limits、缺签名/不受信密钥、路由级 401/403（节点主体/跨租户/admin）与信封 digest 复算。
 - 真实 PostgreSQL：`governance/test/skill-manifest-pg.test.mjs` 2 项通过（embedded PG 18.4 + 全量迁移）——schema 守护（手工双插 ACTIVE 必 23505）与签发/幂等重签/漂移重签端到端（QA 回归点）。
 - 全量：`npm.cmd --prefix governance test`（61/61 通过）、`npm.cmd --prefix governance run build` 通过、`test:runtime`（smoke 19/0）、`test:mtls`（10/10 checks）通过；证据见 `.tasks/approved/T4-ASSET/evidence/*-r2.log`。
+
+## 6. TC-P1-IMPL-RBR-03：evaluationBindingDigest / applicability（2026-11-16 追加）
+
+本节只追加；与 §3 第 33–34 行冲突时以本节为准（§3 描述的是 RBR-00 修订前的行为）。
+
+- **迁移（W01B，纯增量）**：`governance/db/migration-v32-rbr-evaluation-binding.sql`——`evaluation_runs` 增列 `evaluation_binding_digest`、`runtime_version` 与 `(artifact_id, evaluation_binding_digest)` 索引；登记于 `governance/db/migrations.mjs`。
+- **可签发状态（R-1，已在 RBR-00 修正）**：§2 第 18 行列举的状态集合应含 `ONLINE_EVALUATING`，实现为 `APPROVED/CANARY/ONLINE_EVALUATING/ROLLOUT/ACTIVE`。
+- **绑定 digest**：`computeEvaluationBindingDigest` 用 canonical JSON 覆盖 Artifact/Dataset/Gate/Runtime/Baseline，不覆盖执行时间和结果（002 `architecture-design-package.md:185-187`）。评估创建时写入；迁移前历史行没有该列，读取侧 `evaluationBindingDigestForRun` 按现有字段回算、不改写历史。
+- **applicability**：`evaluateEvaluationApplicability` 查询时计算 `CURRENT/STALE/UNRESOLVED` 与 `staleReasons`，不落列、不改写历史 Run。原因码：`ARTIFACT_MISMATCH`、`CONTENT_DIGEST_MISMATCH`、`RELEASE_MISMATCH`、`BINDING_CHANGED`、`NEWER_FAILED_EVALUATION`、`BINDING_INCOMPLETE`。
+- **pin 选择**：`loadBoundEvaluation` 仍只认 `package_release.evaluation_run_id`；签发要求 `applicability=CURRENT` 且评估 `status='passed'`。`assertArtifactApprovedEvaluation` 在审批时固定“最新且 CURRENT”的通过评估；若同 artifact 最新一条评估绑定变化或同绑定补跑失败，旧证据 fail-closed（`409 EVALUATION_STALE`），不再固定过期证据。
+- **ARC-03 过渡期缺口**：审批后同绑定的补跑失败通过 `NEWER_FAILED_EVALUATION` 重新挡住签发，且不替换审批 pin（R-2 A+ 的固定语义保留）。
+- **QA-RBR00 N1**：`GET /api/v1/releases/:releaseId/evaluation` 返回 `binding: bound | stale | unresolved | failed | unevaluated` 与 `applicability`、`staleReasons`、`evaluationBindingDigest`；artifact/release 不符归 `stale`，只有“绑定 CURRENT 但门禁未通过”才是 `failed`。
+- **QA-RBR00 N6**：`governance/test/skill-manifest-pg.test.mjs` 新增真实 PG 负向用例（未固定、固定到别的 release、固定到别的 artifact）与创建路径落库断言。
+- **诚实边界**：未回填开发库历史行（无写库授权）；历史 pin 在出现新评估后可能因 `runtime_version` 未记录而判 `BINDING_CHANGED`，属 fail-closed，需重新评估/审批。真实部署与浏览器未验证。

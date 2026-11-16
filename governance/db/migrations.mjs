@@ -32,4 +32,5 @@ export const migrations = [
   'migration-v31-automation-dispatch-tenant-key.sql',
   'migration-v31-flt-tool-state-sync-failed.sql',
   'migration-v32-sec-approvals.sql',
+  'migration-v32-rbr-evaluation-binding.sql',
 ];

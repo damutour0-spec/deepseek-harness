@@ -165,23 +165,120 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
     if (release.content_digest !== artifact.content_digest) return fail(reply, 409, 'RELEASE_DIGEST_MISMATCH', 'release digest differs from artifact digest; publish the release from this artifact before evaluating');
     releaseBinding = release;
   }
+  // TC-P1-IMPL-RBR-03（002 S2）：评估创建时固定完整 evaluationBindingDigest（Artifact/Dataset/Gate/Runtime/Baseline），
+  // 运行时间与结果不参与绑定；历史行没有该列时读取侧回算，不改写历史。
+  const gateVersion = body.gateVersion ?? 'artifact-technical-gate-v1';
+  const runtimeVersion = artifact.runtime_version ?? null;
+  const baselineArtifactId = body.baselineArtifactId ?? null;
+  const bindingDigest = computeEvaluationBindingDigest({ artifactId: artifact.id, contentDigest: artifact.content_digest, datasetVersion: body.datasetVersion, gateVersion, runtimeVersion, baselineArtifactId });
   const evaluation = (await pool.query(
-    `INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, status, checks, started_at, finished_at, release_id, release_content_digest)
-     VALUES ($1,'default',$2,$3,$4,$5,$6,$7,now(),now(),$8,$9) RETURNING *`,
-    [body.id ?? `evr.${Date.now()}`, artifact.id, artifact.content_digest, body.datasetVersion, body.gateVersion ?? 'artifact-technical-gate-v1', passed ? 'passed' : 'failed', JSON.stringify(checks), releaseBinding?.id ?? null, releaseBinding?.content_digest ?? null],
+    `INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, runtime_version, baseline_artifact_id, evaluation_binding_digest, status, checks, started_at, finished_at, release_id, release_content_digest)
+     VALUES ($1,'default',$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),now(),$11,$12) RETURNING *`,
+    [body.id ?? `evr.${Date.now()}`, artifact.id, artifact.content_digest, body.datasetVersion, gateVersion, runtimeVersion, baselineArtifactId, bindingDigest, passed ? 'passed' : 'failed', JSON.stringify(checks), releaseBinding?.id ?? null, releaseBinding?.content_digest ?? null],
   )).rows[0];
   await pool.query('INSERT INTO gate_decisions (id, evaluation_run_id, decision, reasons) VALUES ($1,$2,$3,$4)', [`gate.${Date.now()}`, evaluation.id, passed ? 'passed' : 'failed', { checks }]);
-  return { ...evaluation, gateDecision: passed ? 'passed' : 'failed' };
+  // 刚创建的评估按定义就是当前绑定的最新一条；applicability 为查询时结论，此处显式给出 CURRENT。
+  return { ...evaluation, gateDecision: passed ? 'passed' : 'failed', applicability: 'CURRENT' as EvaluationApplicability, staleReasons: [] as string[] };
+}
+
+// ==================== TC-P1-IMPL-RBR-03：评估绑定 digest 与适用性（EAAGP-002 S2） ====================
+
+export type EvaluationApplicability = 'CURRENT' | 'STALE' | 'UNRESOLVED';
+
+export interface EvaluationBindingInput {
+  artifactId?: string | null;
+  contentDigest?: string | null;
+  datasetVersion?: string | null;
+  gateVersion?: string | null;
+  runtimeVersion?: string | null;
+  baselineArtifactId?: string | null;
+}
+
+// 002 architecture-design-package.md:187：evaluationBindingDigest 覆盖 Artifact/Dataset/InputSnapshot/Gate/Runtime/Baseline
+// 的精确绑定，不覆盖执行时间和结果。canonical JSON 保证内存、DB JSONB 往返与节点复算一致。
+export function computeEvaluationBindingDigest(input: EvaluationBindingInput): string {
+  return digestContent({
+    artifactId: input.artifactId ?? null,
+    contentDigest: input.contentDigest ?? null,
+    datasetVersion: input.datasetVersion ?? null,
+    gateVersion: input.gateVersion ?? null,
+    runtimeVersion: input.runtimeVersion ?? null,
+    baselineArtifactId: input.baselineArtifactId ?? null,
+  });
+}
+
+// 迁移前的历史行没有 evaluation_binding_digest：按存储字段回算，不改写历史；缺核心字段时返回 null（UNRESOLVED）。
+export function evaluationBindingDigestForRun(run: any): string | null {
+  if (!run) return null;
+  if (typeof run.evaluation_binding_digest === 'string' && run.evaluation_binding_digest) return run.evaluation_binding_digest;
+  if (!run.artifact_id || !run.content_digest) return null;
+  return computeEvaluationBindingDigest({
+    artifactId: run.artifact_id,
+    contentDigest: run.content_digest,
+    datasetVersion: run.dataset_version,
+    gateVersion: run.gate_version,
+    runtimeVersion: run.runtime_version,
+    baselineArtifactId: run.baseline_artifact_id,
+  });
+}
+
+function evaluationGatePassed(run: any): boolean {
+  return run?.status === 'passed';
+}
+
+// applicability 是查询时计算的 CURRENT/STALE/UNRESOLVED，带结构化 staleReasons，不改写历史 Run。
+// STALE 的三类原因：release 侧绑定不符（artifact/digest/release）、绑定输入变化（BINDING_CHANGED）、
+// ARC-03 过渡期缺口（同绑定补跑失败 NEWER_FAILED_EVALUATION）。
+export function evaluateEvaluationApplicability(
+  run: any,
+  release: { id: string; content_digest?: string | null; artifact_id?: string | null } | null,
+  latest?: any | null,
+): { applicability: EvaluationApplicability; staleReasons: string[] } {
+  const staleReasons: string[] = [];
+  const bindingDigest = evaluationBindingDigestForRun(run);
+  if (!bindingDigest) return { applicability: 'UNRESOLVED', staleReasons: ['BINDING_INCOMPLETE'] };
+  if (release) {
+    if (release.artifact_id && run.artifact_id !== release.artifact_id) staleReasons.push('ARTIFACT_MISMATCH');
+    if (run.content_digest !== release.content_digest) staleReasons.push('CONTENT_DIGEST_MISMATCH');
+    if (run.release_id != null && run.release_id !== release.id) staleReasons.push('RELEASE_MISMATCH');
+  }
+  if (latest && latest.id !== run.id) {
+    const latestDigest = evaluationBindingDigestForRun(latest);
+    if (latestDigest !== bindingDigest) {
+      // 任何绑定输入（dataset/gate/runtime/artifact）变化都让旧评估失效，但不改写历史 Run。
+      staleReasons.push('BINDING_CHANGED');
+    } else if (!evaluationGatePassed(latest)) {
+      // ARC-03 过渡期缺口：审批后同绑定的补跑失败不再被静默忽略，恢复 fail-closed（签发被挡）。
+      staleReasons.push('NEWER_FAILED_EVALUATION');
+    }
+  }
+  return { applicability: staleReasons.length ? 'STALE' : 'CURRENT', staleReasons };
+}
+
+async function latestEvaluationForArtifact(db: Db, artifactId: string | null | undefined): Promise<any | null> {
+  if (!artifactId) return null;
+  const rows = (await db.query(
+    'SELECT * FROM evaluation_runs WHERE artifact_id=$1 ORDER BY finished_at DESC NULLS LAST, created_at DESC NULLS LAST LIMIT 1',
+    [artifactId],
+  )).rows;
+  return rows[0] ?? null;
 }
 
 export async function assertArtifactApprovedEvaluation(db: Db, artifactId: string, digest: string) {
-  const result = await db.query(
-    `SELECT er.id FROM evaluation_runs er JOIN gate_decisions gd ON gd.evaluation_run_id=er.id
-     WHERE er.artifact_id=$1 AND er.content_digest=$2 AND er.status='passed' AND gd.decision='passed'
-     ORDER BY er.finished_at DESC NULLS LAST LIMIT 1`, [artifactId, digest],
-  );
-  if (!result.rows[0]) throw { status: 409, code: 'ARTIFACT_EVALUATION_REQUIRED', message: 'a passed technical evaluation and gate for this exact artifact digest is required before approval' };
-  return result.rows[0].id as string;
+  // pin 选择（RBR-03）：候选 = 精确 artifact+digest 且 gate 通过的评估；按最新优先，只固定 applicability=CURRENT 的一条。
+  // 若同 artifact 更新的一条评估已改变绑定或同绑定补跑失败，旧评估一律 fail-closed，不再把过期证据固定进审批。
+  const candidates = (await db.query(
+    `SELECT er.* FROM evaluation_runs er
+      WHERE er.artifact_id=$1 AND er.content_digest=$2 AND er.status='passed'
+        AND EXISTS (SELECT 1 FROM gate_decisions gd WHERE gd.evaluation_run_id=er.id AND gd.decision='passed')
+      ORDER BY er.finished_at DESC NULLS LAST, er.created_at DESC NULLS LAST`, [artifactId, digest],
+  )).rows;
+  if (!candidates.length) throw { status: 409, code: 'ARTIFACT_EVALUATION_REQUIRED', message: 'a passed technical evaluation and gate for this exact artifact digest is required before approval' };
+  const latest = await latestEvaluationForArtifact(db, artifactId);
+  for (const candidate of candidates) {
+    if (evaluateEvaluationApplicability(candidate, null, latest).applicability === 'CURRENT') return candidate.id as string;
+  }
+  throw { status: 409, code: 'EVALUATION_STALE', message: `no CURRENT evaluation for artifact ${artifactId} at digest ${digest}: binding changed or a newer evaluation superseded it` };
 }
 
 async function graph(pool: Pool, req: any, reply: any) {
@@ -277,13 +374,24 @@ export function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys
   return { digestBound, signatureValid };
 }
 
-export async function loadBoundEvaluation(db: Db, release: { id: string; content_digest: string; artifact_id?: string | null; evaluation_run_id?: string | null }): Promise<{ run: any; bound: boolean } | null> {
-  // R-2（TC-P1-IMPL-RBR-00，架构口径 A+）：只认审批时固定的 package_release.evaluation_run_id；带 releaseId 的补跑评估只作记录，不参与绑定。
+export async function loadBoundEvaluation(
+  db: Db,
+  release: { id: string; content_digest: string; artifact_id?: string | null; evaluation_run_id?: string | null },
+): Promise<{ run: any; bound: boolean; bindingDigest: string | null; applicability: EvaluationApplicability; staleReasons: string[] } | null> {
+  // R-2（TC-P1-IMPL-RBR-00，架构口径 A+）：只认审批时固定的 package_release.evaluation_run_id；带 releaseId 的补跑评估只作记录，不参与 pin 选择。
   if (!release.evaluation_run_id) return null;
   const run = (await db.query('SELECT * FROM evaluation_runs WHERE id=$1', [release.evaluation_run_id])).rows[0];
   if (!run) return null;
-  const bound = run.status === 'passed' && run.content_digest === release.content_digest && run.artifact_id === release.artifact_id && (run.release_id == null || run.release_id === release.id);
-  return { run, bound };
+  // TC-P1-IMPL-RBR-03：被固定的评估按绑定 digest 与 applicability 复核；返回适用的原因码，供签发与只读接口共用。
+  const latest = await latestEvaluationForArtifact(db, run.artifact_id);
+  const verdict = evaluateEvaluationApplicability(run, release, latest);
+  return {
+    run,
+    bound: verdict.applicability === 'CURRENT' && evaluationGatePassed(run),
+    bindingDigest: evaluationBindingDigestForRun(run),
+    applicability: verdict.applicability,
+    staleReasons: verdict.staleReasons,
+  };
 }
 
 async function collectManifestEntries(db: Db, rolePackage: any, artifact: any): Promise<any[]> {
@@ -360,7 +468,7 @@ export async function issueReleaseManifest(db: Db, input: { releaseId: string; c
   // INV-06 fail-closed：无通过且 digest 精确绑定的评估，不签发（AC-3）。
   const binding = await loadBoundEvaluation(db, release);
   if (!binding) throw { status: 409, code: 'EVALUATION_NOT_BOUND', message: 'release has no evaluation run; run the evaluation bound to this release first' };
-  if (!binding.bound) throw { status: 409, code: 'EVALUATION_STALE', message: `evaluation ${binding.run.id} is ${binding.run.status} against digest ${binding.run.content_digest}, release is ${release.content_digest}` };
+  if (!binding.bound) throw { status: 409, code: 'EVALUATION_STALE', message: `evaluation ${binding.run.id} cannot be bound to release ${release.id} (status=${binding.run.status}, applicability=${binding.applicability}, reasons=${binding.staleReasons.join(',') || 'NONE'})` };
   const entries = await collectManifestEntries(db, rolePackage, artifact);
   const buildBody = (releaseManifestId: string, createdAt: string, createdBy: string | null, signingKeyId: string): Record<string, unknown> => ({
     schemaVersion: RELEASE_MANIFEST_SCHEMA_VERSION,
@@ -536,12 +644,19 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
     requireReleaseManagementAccess(req, graph.tenantId);
     const release = graph.release;
     const binding = await loadBoundEvaluation(pool, release);
-    if (!binding) return { releaseId: release.id, releaseContentDigest: release.content_digest, binding: 'unevaluated', evaluationRun: null };
-    const stale = binding.run.content_digest !== release.content_digest;
+    if (!binding) return { releaseId: release.id, releaseContentDigest: release.content_digest, binding: 'unevaluated', applicability: 'UNRESOLVED', evaluationBindingDigest: null, staleReasons: ['EVALUATION_NOT_PINNED'], evaluationRun: null };
+    // QA-RBR00 N1：标签按适用性区分——绑定不符/输入变化是 stale，只有“绑定当前但门禁未通过”才是 failed。
+    const label = binding.bound ? 'bound'
+      : binding.applicability === 'STALE' ? 'stale'
+      : binding.applicability === 'UNRESOLVED' ? 'unresolved'
+      : 'failed';
     return {
       releaseId: release.id,
       releaseContentDigest: release.content_digest,
-      binding: binding.bound ? 'bound' : stale ? 'stale' : 'failed',
+      binding: label,
+      applicability: binding.applicability,
+      evaluationBindingDigest: binding.bindingDigest,
+      staleReasons: binding.staleReasons,
       evaluationRun: binding.run,
     };
   }));

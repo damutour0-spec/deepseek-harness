@@ -12,7 +12,7 @@ process.env.AUTH_DISABLED = 'true';
 
 const { canonicalJson, digestContent } = await import('../src/compiler.ts');
 const { buildSkillBundle, freezeSkillBundle, verifySkillBundle, skillContentPayloadFromSchema } = await import('../src/skill-studio.ts');
-const { issueReleaseManifest, verifyReleaseManifest, computeManifestContentDigest, loadBoundEvaluation, manifestSignatureInput, RELEASE_MANIFEST_SCHEMA_VERSION, runArtifactEvaluation, registerAssetProduction } = await import('../src/asset-production.ts');
+const { issueReleaseManifest, verifyReleaseManifest, computeManifestContentDigest, loadBoundEvaluation, manifestSignatureInput, RELEASE_MANIFEST_SCHEMA_VERSION, runArtifactEvaluation, registerAssetProduction, computeEvaluationBindingDigest, evaluationBindingDigestForRun, evaluateEvaluationApplicability, assertArtifactApprovedEvaluation } = await import('../src/asset-production.ts');
 const { registerSkills } = await import('../src/skills.ts');
 
 // ==================== AC-1：canonical contentDigest ====================
@@ -166,6 +166,17 @@ function releaseFixtureDb() {
       if (sql.startsWith('SELECT tenant_id FROM role_definition')) return { rows: [{ tenant_id: 'tenant-a' }] };
       if (sql.startsWith('SELECT rd.tenant_id FROM role_definition rd JOIN role_package')) return { rows: [{ tenant_id: 'tenant-a' }] };
       if (sql.startsWith('SELECT * FROM evaluation_runs WHERE release_id=$1')) return { rows: state.evaluationRuns.filter((row) => row.release_id === params[0]).slice(-1) };
+      if (sql.startsWith('SELECT * FROM evaluation_runs WHERE artifact_id=$1')) {
+        return { rows: state.evaluationRuns
+          .filter((row) => row.artifact_id === params[0])
+          .sort((left, right) => String(left.finished_at ?? '').localeCompare(String(right.finished_at ?? '')))
+          .slice(-1) };
+      }
+      if (sql.startsWith('SELECT er.* FROM evaluation_runs er')) {
+        return { rows: state.evaluationRuns
+          .filter((row) => row.artifact_id === params[0] && row.content_digest === params[1] && row.status === 'passed')
+          .sort((left, right) => String(right.finished_at ?? '').localeCompare(String(left.finished_at ?? ''))) };
+      }
       if (sql.startsWith('SELECT * FROM evaluation_runs WHERE id=$1')) return { rows: state.evaluationRuns.filter((row) => row.id === params[0]) };
       if (sql.startsWith('SELECT asset_version_id, usage_type FROM role_package_assets')) return { rows: state.rolePackageAssets };
       if (sql.includes('FROM role_package_assets rpa') && sql.includes("usage_type='tools'")) {
@@ -217,7 +228,8 @@ function releaseFixtureDb() {
       if (sql.startsWith('INSERT INTO evaluation_runs')) {
         const row = {
           id: params[0], tenant_id: 'default', artifact_id: params[1], content_digest: params[2], dataset_version: params[3],
-          gate_version: params[4], status: params[5], checks: params[6], release_id: params[7] ?? null, release_content_digest: params[8] ?? null,
+          gate_version: params[4], runtime_version: params[5], baseline_artifact_id: params[6], evaluation_binding_digest: params[7],
+          status: params[8], checks: params[9], release_id: params[10] ?? null, release_content_digest: params[11] ?? null,
           finished_at: new Date().toISOString(),
         };
         state.evaluationRuns.push(row);
@@ -246,7 +258,7 @@ function readyRelease() {
   db.state.artifacts.push({ id: 'ba.1', role_package_id: 'rp@1.0.0', runtime_type: 'dsh', runtime_version: '0.2.1', compiler_version: 'dsh-compiler-0.2.0', content_digest: fixtureArtifactDigest, dependency_manifest: { patch: [] } });
   db.state.releases[0].content_digest = fixtureArtifactDigest;
   db.state.releases[0].evaluation_run_id = 'evr.1'; // R-2 A+：审批时固定的评估
-  db.state.evaluationRuns.push({ id: 'evr.1', artifact_id: 'ba.1', content_digest: fixtureArtifactDigest, release_id: 'rel.1', release_content_digest: fixtureArtifactDigest, dataset_version: 'ds.2026-11', gate_version: 'artifact-technical-gate-v1', status: 'passed', checks: [], finished_at: new Date().toISOString() });
+  db.state.evaluationRuns.push({ id: 'evr.1', artifact_id: 'ba.1', content_digest: fixtureArtifactDigest, release_id: 'rel.1', release_content_digest: fixtureArtifactDigest, dataset_version: 'ds.2026-11', gate_version: 'artifact-technical-gate-v1', runtime_version: '0.2.1', status: 'passed', checks: [], finished_at: new Date().toISOString() });
   return db;
 }
 
@@ -530,4 +542,121 @@ test('R-2: pinned evaluation must belong to this release and artifact', async ()
   const approvalOnly = readyRelease();
   approvalOnly.state.evaluationRuns[0].release_id = null;
   assert.equal((await loadBoundEvaluation(approvalOnly, approvalOnly.state.releases[0])).bound, true, 'approval-time evaluation without release_id stays valid');
+});
+
+// ==================== TC-P1-IMPL-RBR-03：evaluationBindingDigest / applicability（EAAGP-002 S2） ====================
+// 依据：002/architecture-design-package.md:185-187、:231；tc-d3-arc-02-v21-diff-2026-11-13.md:15、:67；
+// QA-RBR00 N1（只读标签）、N6（PG 负向覆盖）、ARC-03 过渡期缺口（审批后同绑定补跑失败须重新挡住签发）。
+
+test('RBR-03: evaluationBindingDigest covers artifact/dataset/gate/runtime/baseline, not time or result', () => {
+  const base = { artifactId: 'ba.1', contentDigest: 'sha256:art', datasetVersion: 'ds.1', gateVersion: 'gate.1', runtimeVersion: '0.2.1', baselineArtifactId: null };
+  const digest = computeEvaluationBindingDigest(base);
+  assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(computeEvaluationBindingDigest({ ...base }), digest, 'canonical: same binding has the same digest');
+  for (const [key, value] of Object.entries({ artifactId: 'ba.2', contentDigest: 'sha256:other', datasetVersion: 'ds.2', gateVersion: 'gate.2', runtimeVersion: '0.2.2', baselineArtifactId: 'ba.base' })) {
+    assert.notEqual(computeEvaluationBindingDigest({ ...base, [key]: value }), digest, `${key} must change the binding digest`);
+  }
+  // 执行时间和结果不参与绑定（002：digest 不覆盖执行时间和结果）
+  assert.equal(computeEvaluationBindingDigest({ ...base, status: 'failed', checks: [{ key: 'x', passed: false }], finished_at: '2026-01-01T00:00:00Z' }), digest);
+});
+
+test('RBR-03: legacy rows without a stored digest are recomputed without rewriting history', () => {
+  const legacy = { id: 'evr.legacy', artifact_id: 'ba.1', content_digest: 'sha256:art', dataset_version: 'ds.1', gate_version: 'gate.1', runtime_version: '0.2.1', baseline_artifact_id: null, status: 'passed' };
+  const digest = evaluationBindingDigestForRun(legacy);
+  assert.equal(digest, computeEvaluationBindingDigest({ artifactId: 'ba.1', contentDigest: 'sha256:art', datasetVersion: 'ds.1', gateVersion: 'gate.1', runtimeVersion: '0.2.1', baselineArtifactId: null }));
+  assert.equal(legacy.evaluation_binding_digest, undefined, 'read-side migration must not mutate the historical run');
+  assert.equal(evaluationBindingDigestForRun({ id: 'evr.incomplete' }), null);
+  assert.deepEqual(evaluateEvaluationApplicability({ id: 'evr.incomplete' }, null, null), { applicability: 'UNRESOLVED', staleReasons: ['BINDING_INCOMPLETE'] });
+  // 存库 digest 不可变，优先于回算
+  const stored = { ...legacy, evaluation_binding_digest: 'sha256:' + 'a'.repeat(64) };
+  assert.equal(evaluationBindingDigestForRun(stored), stored.evaluation_binding_digest);
+});
+
+test('RBR-03: evaluation creation persists the binding digest and runtime version', async () => {
+  const db = readyRelease();
+  const created = await runArtifactEvaluation(db, { body: { artifactId: 'ba.1', datasetVersion: 'ds.2026-11', releaseId: 'rel.1', id: 'evr.bind' } }, fakeReply());
+  const expected = computeEvaluationBindingDigest({ artifactId: 'ba.1', contentDigest: fixtureArtifactDigest, datasetVersion: 'ds.2026-11', gateVersion: 'artifact-technical-gate-v1', runtimeVersion: '0.2.1', baselineArtifactId: null });
+  assert.equal(created.runtime_version, '0.2.1');
+  assert.equal(created.evaluation_binding_digest, expected);
+  assert.equal(created.applicability, 'CURRENT');
+  // 固定 pin 仍是审批时固定的 evr.1；补跑只作记录
+  assert.equal(db.state.releases[0].evaluation_run_id, 'evr.1');
+  const binding = await loadBoundEvaluation(db, db.state.releases[0]);
+  assert.equal(binding.applicability, 'CURRENT');
+  assert.deepEqual(binding.staleReasons, []);
+  assert.equal(binding.bindingDigest, evaluationBindingDigestForRun(db.state.evaluationRuns[0]));
+});
+
+test('RBR-03: a newer failed evaluation with the same binding re-blocks issuance (ARC-03 transition gap)', async () => {
+  const db = readyRelease();
+  // 让补跑的技术检查失败（明文私钥），但不改变 binding 输入
+  db.state.artifacts[0].dependency_manifest = { patch: [], leaked: '-----BEGIN PRIVATE KEY-----' };
+  const rerun = await runArtifactEvaluation(db, { body: { artifactId: 'ba.1', datasetVersion: 'ds.2026-11', releaseId: 'rel.1', id: 'evr.failed' } }, fakeReply());
+  assert.equal(rerun.status, 'failed');
+  assert.equal(rerun.evaluation_binding_digest, evaluationBindingDigestForRun(db.state.evaluationRuns[0]), 'failed rerun keeps the same binding');
+  const binding = await loadBoundEvaluation(db, db.state.releases[0]);
+  assert.equal(binding.applicability, 'STALE');
+  assert.deepEqual(binding.staleReasons, ['NEWER_FAILED_EVALUATION']);
+  assert.equal(binding.bound, false);
+  assert.equal(db.state.releases[0].evaluation_run_id, 'evr.1', 'a failed rerun must not replace the approved pin');
+  await assert.rejects(issueReleaseManifest(db, { releaseId: 'rel.1', createdBy: 'svc.test' }), (error) => error.status === 409 && error.code === 'EVALUATION_STALE');
+});
+
+test('RBR-03: changed dataset/gate/runtime binding marks the pinned evaluation STALE (BINDING_CHANGED)', async () => {
+  const db = readyRelease();
+  await runArtifactEvaluation(db, { body: { artifactId: 'ba.1', datasetVersion: 'ds.2027-01', releaseId: 'rel.1', id: 'evr.newbinding' } }, fakeReply());
+  const binding = await loadBoundEvaluation(db, db.state.releases[0]);
+  assert.equal(binding.applicability, 'STALE');
+  assert.deepEqual(binding.staleReasons, ['BINDING_CHANGED']);
+  await assert.rejects(issueReleaseManifest(db, { releaseId: 'rel.1', createdBy: 'svc.test' }), (error) => error.status === 409 && error.code === 'EVALUATION_STALE');
+});
+
+test('RBR-03: evaluation endpoint labels binding problems as stale and gate failures as failed (QA-RBR00 N1)', async () => {
+  const mismatch = readyRelease();
+  mismatch.state.evaluationRuns[0].artifact_id = 'ba.99';
+  const mismatchApp = Fastify();
+  registerAssetProduction(mismatchApp, mismatch);
+  try {
+    const staleResponse = await mismatchApp.inject({ method: 'GET', url: '/api/v1/releases/rel.1/evaluation' });
+    assert.equal(staleResponse.statusCode, 200);
+    const staleBody = staleResponse.json();
+    assert.equal(staleBody.binding, 'stale', 'artifact mismatch is a stale binding, not a failed gate');
+    assert.equal(staleBody.applicability, 'STALE');
+    assert.ok(staleBody.staleReasons.includes('ARTIFACT_MISMATCH'));
+    assert.equal(staleBody.evaluationBindingDigest, evaluationBindingDigestForRun(mismatch.state.evaluationRuns[0]));
+  } finally { await mismatchApp.close(); }
+
+  const failed = readyRelease();
+  failed.state.evaluationRuns[0].status = 'failed';
+  const failedApp = Fastify();
+  registerAssetProduction(failedApp, failed);
+  try {
+    const failedBody = (await failedApp.inject({ method: 'GET', url: '/api/v1/releases/rel.1/evaluation' })).json();
+    assert.equal(failedBody.binding, 'failed', 'gate failure with a current binding stays failed');
+    assert.equal(failedBody.applicability, 'CURRENT');
+  } finally { await failedApp.close(); }
+});
+
+test('RBR-03: approval pin selection skips superseded evidence and fails closed (pin 选择)', async () => {
+  const current = { id: 'evr.1', artifact_id: 'ba.1', content_digest: 'sha256:art', dataset_version: 'ds.1', gate_version: 'gate.1', runtime_version: '0.2.1', status: 'passed', finished_at: '2026-11-14T01:00:00Z' };
+  const failedLater = { ...current, id: 'evr.2', status: 'failed', finished_at: '2026-11-14T02:00:00Z' };
+  const changedBinding = { ...current, id: 'evr.3', dataset_version: 'ds.2', finished_at: '2026-11-14T03:00:00Z' };
+  const dbWith = (runs) => ({
+    async query(sql) {
+      if (sql.startsWith('SELECT er.* FROM evaluation_runs er')) return { rows: runs.filter((run) => run.status === 'passed') };
+      if (sql.startsWith('SELECT * FROM evaluation_runs WHERE artifact_id=$1')) {
+        return { rows: runs.slice().sort((left, right) => left.finished_at.localeCompare(right.finished_at)).slice(-1) };
+      }
+      throw new Error(`unhandled sql: ${sql}`);
+    },
+  });
+  // 最新的一条通过评估就是当前证据，审批固定它
+  assert.equal(await assertArtifactApprovedEvaluation(dbWith([current]), 'ba.1', 'sha256:art'), 'evr.1');
+  // 新 dataset/gate/runtime 的最新通过评估优先于旧评估
+  assert.equal(await assertArtifactApprovedEvaluation(dbWith([current, changedBinding]), 'ba.1', 'sha256:art'), 'evr.3');
+  // ARC-03：最新一条同绑定补跑失败，旧通过评估已经过期，审批 fail-closed
+  await assert.rejects(assertArtifactApprovedEvaluation(dbWith([current, failedLater]), 'ba.1', 'sha256:art'), (error) => error.status === 409 && error.code === 'EVALUATION_STALE');
+  // 最新一条换了绑定且失败：旧通过评估不再适用，且没有可固定的新证据
+  await assert.rejects(assertArtifactApprovedEvaluation(dbWith([current, { ...changedBinding, status: 'failed' }]), 'ba.1', 'sha256:art'), (error) => error.status === 409 && error.code === 'EVALUATION_STALE');
+  await assert.rejects(assertArtifactApprovedEvaluation(dbWith([]), 'ba.1', 'sha256:art'), (error) => error.status === 409 && error.code === 'ARTIFACT_EVALUATION_REQUIRED');
 });
