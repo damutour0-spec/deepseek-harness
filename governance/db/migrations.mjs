@@ -28,9 +28,14 @@ export const migrations = [
   'migration-v31-sec-resource-revocation.sql',
   'migration-v31-review-hold.sql',
   'migration-v31-resource-tool-events.sql',
+  'migration-v31-flt-dsh-resource.sql',
   'migration-v31-automation-dispatch.sql',
   'migration-v31-automation-dispatch-tenant-key.sql',
   'migration-v31-flt-tool-state-sync-failed.sql',
   'migration-v32-sec-approvals.sql',
   'migration-v32-rbr-evaluation-binding.sql',
+  // T4-MKT：Listing/Revision（S1）与 UsageGrant / 组织岗位投影（S2，TC-P1-IMPL-MKT-01）。
+  // 此前 market-listing 未登记在共享顺序里，仅由 market-listing 测试手动追加；本期一并登记。
+  'migration-v31-market-listing.sql',
+  'migration-v31-market-grant.sql',
 ];

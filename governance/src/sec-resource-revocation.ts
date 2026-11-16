@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { singleTenant, tenantScope } from './fleet-auth.js';
+import { applyApprovedResourceRevocation, checkRevocationPreconditions } from './flt-dsh-resource.js';
 
 export const SEC_RESOURCE_REVOCATION_TTL_MS = 15 * 60 * 1000;
 export const SEC_BREAK_GLASS_REVIEW_MS = 24 * 60 * 60 * 1000;
@@ -324,6 +325,17 @@ export async function decideResourceRevocation(pool: Pool, input: {
       [input.tenantId, input.id, approved ? 'APPROVED' : 'REJECTED', approved ? input.approver : null,
         approved ? isoNow(now) : null, approved ? null : input.approver, approved ? null : isoNow(now)],
     );
+    // FLT S1b：审批通过才把 DSHResource 置 REVOKED（R-05；资源表不存在时由 FLT 返回 TABLE_MISSING，不阻断审批）。
+    const resourceRevocation = approved
+      ? await applyApprovedResourceRevocation(client, {
+        tenantId: input.tenantId,
+        resourceId: row.resource_id,
+        revocationRequestId: input.id,
+        actor: input.approver,
+        reason: input.reason ?? row.reason,
+        now,
+      })
+      : null;
     await client.query(
       `INSERT INTO sec_resource_revocation_decision (id, tenant_id, revocation_id, principal_id, decision, reason, decided_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7)`,
@@ -331,7 +343,7 @@ export async function decideResourceRevocation(pool: Pool, input: {
     );
     await client.query('COMMIT');
     committed = true;
-    return mapRevocationRow(update.rows[0]);
+    return { ...mapRevocationRow(update.rows[0]), resourceRevocation };
   } catch (error) {
     if (!committed) await client.query('ROLLBACK').catch(() => {});
     if ((error as any)?.code === '23505') throw fail(409, 'RESOURCE_REVOCATION_ALREADY_DECIDED', 'this principal already decided this revocation request');
@@ -525,11 +537,19 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
     await requirePermission(pool, target, canRequest(auth), SEC_RESOURCE_REVOCATION_PERMISSIONS.request);
     const body = (req.body ?? {}) as any;
     const tenantId = await resolveTenant(pool, req, target, body.tenantId);
-    const row = await audited(pool, target, tenantId, () => createResourceRevocation(pool, {
-      tenantId, resourceId, expectedRevision: body.expectedRevision ?? null,
-      reason: body.reason, reasonNote: body.reasonNote ?? null, securityIncidentId: body.securityIncidentId,
-      externalIncidentRef: body.externalIncidentRef ?? null, impact: body.impact ?? {}, requestedBy: auth.userId!,
-    }));
+    const row = await audited(pool, target, tenantId, async () => {
+      // FLT S1b：R-05 前置条件（确认串 + 资源 revision CAS）；资源不存在时放行给审批流程。
+      await checkRevocationPreconditions(pool, {
+        tenantId, resourceId,
+        expectedRevision: body.expectedRevision ?? null,
+        confirmResourceId: body.confirmResourceId ?? null,
+      });
+      return createResourceRevocation(pool, {
+        tenantId, resourceId, expectedRevision: body.expectedRevision ?? null,
+        reason: body.reason, reasonNote: body.reasonNote ?? null, securityIncidentId: body.securityIncidentId,
+        externalIncidentRef: body.externalIncidentRef ?? null, impact: body.impact ?? {}, requestedBy: auth.userId!,
+      });
+    });
     return reply.code(202).send({
       status: 'REQUESTED',
       resourceState: 'UNCHANGED',
@@ -572,7 +592,7 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
     const row = await audited(pool, target, tenantId, () => decideResourceRevocation(pool, {
       tenantId, id, approver: auth.userId!, decision, reason: body.reason ?? null, logger: req.log,
     }));
-    return { status: row.status, revocationRequestId: row.revocationRequestId, approvedBy: row.approvedBy, rejectedBy: row.rejectedBy, decidedAt: row.approvedAt ?? row.rejectedAt };
+    return { status: row.status, revocationRequestId: row.revocationRequestId, approvedBy: row.approvedBy, rejectedBy: row.rejectedBy, decidedAt: row.approvedAt ?? row.rejectedAt, resource: (row as any).resourceRevocation ?? null };
   }));
 
   app.post('/api/v1/sec/resource-revocations/break-glass', wrap(async (req, reply) => {
@@ -587,10 +607,20 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
       reasonNote: body.reasonNote ?? null, securityIncidentId: body.securityIncidentId,
       externalIncidentRef: body.externalIncidentRef ?? null, impact: body.impact ?? {}, actor: auth.userId!,
     }));
+    // FLT S1b：break-glass 是已执行的吊销，立即把 DSHResource 置 REVOKED。
+    let resourceRevocation = null;
+    try {
+      resourceRevocation = await applyApprovedResourceRevocation(pool, {
+        tenantId, resourceId: body.resourceId, revocationRequestId: row.revocationRequestId as string,
+        actor: auth.userId!, reason: body.reason, now: new Date(),
+      });
+    } catch (error: any) {
+      req.log.warn({ err: error, resourceId: body.resourceId }, 'FLT resource revocation cascade failed after break-glass');
+    }
     return reply.code(202).send({
       status: row.status, resourceState: 'REVOKED', revocationRequestId: row.revocationRequestId,
       securityIncidentId: row.securityIncidentId, postReviewDeadline: (row.breakGlass as any)?.postReviewDeadline,
-      payloadHash: row.payloadHash,
+      payloadHash: row.payloadHash, resource: resourceRevocation,
     });
   }));
 

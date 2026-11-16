@@ -1,4 +1,4 @@
-# 治理面（governance）
+﻿# 治理面（governance）
 
 中心控制服务（TypeScript + Fastify + PostgreSQL + Casbin），承担资产仓库、语义注册表、策略中心、舰队注册、运行台账、评估门禁。
 
@@ -109,3 +109,15 @@ node --import tsx --test --test-concurrency=1 test/*.test.mjs
 - 候选判定（离线判定、任务级 Lease）**待 li 拍板 OQ-52 第 1–2 项**。当前默认实现是保守口径，宁可不选中也不误杀：只选中绑定了任务级 Lease、所有 Lease 都已到期、且到期后节点和实例都再无心跳的运行。一期派发路径不签发任务级 Lease，所以在口径确定前，该端点在现网基本不会收口任何运行。
 
 - **更正（2026-11-14，TC-P1-CLOSE-RUN-02）**：上一条「候选判定……待 li 拍板 OQ-52 第 1–2 项」已由 li 2026-11-14 09:29 裁定取代（`decision-log-2026-11-13.md` L503–542 第 2 条），以本条为准，原句不改：以 `node.last_seen` 超过 300 秒判定节点离线并收口，状态限 `RUNNING` / `DISPATCHING` / `CANCEL_REQUESTED`；不新增、也不再要求任务级 Lease，不看 `runtime_instance.last_heartbeat`；有绑定 Lease 的运行收口时一并吊销。阈值可用环境变量 `RUN_OFFLINE_NODE_THRESHOLD_SECONDS`（正数秒）覆盖，默认 300。`node.last_seen` 为空（从未心跳）的节点裁定未写明，当前不收口。
+
+
+## MKT：Listing/UsageGrant（2026-11-16，TC-P1-IMPL-MKT-01）
+
+- **迁移**：`db/migration-v31-market-listing.sql`（S1）与 `db/migration-v31-market-grant.sql`（S2）均已登记进 `db/migrations.mjs`；后者新增 `market_grant` 与只读投影 `market_org_position_projection`（OQ-28 方案 A，投影同步作业 NOT RUN）。
+- **Listing API**（`src/market/listing-api.ts`，默认受 `MARKET_LISTING_ENABLED` 控制、fail-closed）：`POST/GET /api/v1/market/listings`、`GET /listings/{id}`、`PUT /listings/{id}/revisions/{no}`、`POST .../submit`、`POST /listings/{id}/unlist`，以及过渡入口 `POST /listings/{id}/publish`（消费 SEC `market-listing-review` 决策事实后发布；`approval.decided.v1` 事件消费者 NOT RUN）。`index.ts` 用 `SecListingReviewClient` 走真实 SEC `createApproval`（同一事务），不再使用 mock。
+- **UsageGrant API**（`src/market/grant-api.ts`，`MARKET_GRANT_ENABLED` 默认开启）：`POST/GET /api/v1/market/agent-grants`、`GET /agent-grants/{grantId}`、`POST .../submit`、`POST .../revoke`、`POST .../expire`、过渡入口 `POST .../activate`。
+- **不变量**（`src/market/grant.ts`）：主体只能是组织岗位且投影里 ACTIVE；只对当前已发布 revision 固定版本（禁 latest/历史）；四维能力必须是 revision `capabilityManifest` 的精确子集、空即无能力；`approvalPayloadHash` 由 SEC 导出函数计算并绑定已存 payload；SEC 决策后不直接 ACTIVE，MKT 复核 payloadHash/能力 digest/岗位后才 CAS 置 ACTIVE；撤销 `REVOKED` + `revocationEpoch+1` + outbox `market.grant.revoked.v1`（会话终止由 DELIV/RUN 消费，NOT RUN）。
+- **K2 幂等**：创建用 `Idempotency-Key`（同键同请求 200 重放、同键异请求 409 `IDEMPOTENT_CONFLICT`）；**每次提交必须用新的 `Idempotency-Key`**，同一 key 重试返回首次审批，已提交后用新 key 返回 409 `GRANT_ALREADY_SUBMITTED`。
+- **DELIV S3 上游接口**：`grantSnapshotForSession(db,{tenantId,grantId})` 输出与 `delivery/session-manifest.ts::UsageGrantSnapshot` 兼容的权威快照（含 `releaseId`/`releaseContentDigest`/`allowedCapabilities`/`expiresAt`/`revision`/`revocationEpoch`）；REVOKED/EXPIRED 一律 403，DELIV 不得再把请求体当 Grant。
+- **测试**：`test/market-grant.test.mjs`（13 项，真实 PG + 真实 SEC 审批，含 Listing→SEC→发布→Grant 与 DELIV SessionManifest 集成）；`test/market-listing.test.mjs`（10 项）。
+- **NOT RUN**：事件消费者、SUPERSEDED 自动取代、到期扫描器、批量撤权、G-07/G-08/G-09、组织岗位投影同步、运行中会话立即终止。

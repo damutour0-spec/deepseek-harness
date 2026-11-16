@@ -40,11 +40,16 @@ import { registerKnowledgeStudio } from './knowledge-studio.js';
 import { registerFleetV1 } from './fleet-v1.js';
 import { registerEventsV1 } from './events-v1.js';
 import { registerFltToolEvents } from './flt-tool-events.js';
+import { registerFltDshResources } from './flt-dsh-resource.js';
 import { registerLeaseV1 } from './lease-v1.js';
 import { registerEvalLevels } from './eval-levels.js';
 import { registerSamplesV1 } from './samples-v1.js';
 import { registerSecResourceRevocation } from './sec-resource-revocation.js';
 import { registerSecApprovals } from './sec-approvals.js';
+import { approvalContextFromRequest } from './sec-approvals.js';
+import { registerListingApi } from './market/listing-api.js';
+import { SecListingReviewClient } from './market/listing-sec-client.js';
+import { registerGrantApi } from './market/grant-api.js';
 import { registerTaskRunReview } from './task-run-review.js';
 import { registerTaskRunOfflineSweep } from './task-run-offline-sweep.js';
 import { registerAutomationDispatch } from './automation/dispatch.js';
@@ -140,11 +145,17 @@ registerKnowledgeStudio(app, pool); // v3.1 Knowledge Studio: documents, parser,
 registerFleetV1(app, pool);      // v3.1 Node/实例/任务（/api/v1）
 registerEventsV1(app, pool);     // v3.1 统一运行证据（/api/v1）
 registerFltToolEvents(app, pool); // TC-FLT-01 工具事件实时上报（/api/v1）
+registerFltDshResources(app, pool); // FLT S1b DSHResource/attestation 存储与资源门禁（/api/v1）
 registerLeaseV1(app, pool);      // v3.1 离线授权租约（/api/v1）
 registerEvalLevels(app, pool);   // v3.1 L0/L2 评估聚合（/api/v1）
 registerSamplesV1(app, pool);    // v3.1 回归样本沉淀（/api/v1）
 registerSecResourceRevocation(app, pool); // TC-SEC-02 资源吊销双人复核/R-05 202
 registerSecApprovals(app, pool); // TC-P1-IMPL-SEC-01 SEC 审批接口（创建/查询/nonce/决策/撤回/过期 sweep）
+// TC-P1-IMPL-MKT-01：Listing/Revision API（S1，真实 SEC 接线）+ UsageGrant API（S2）。
+registerListingApi(app, pool, {
+  reviewClientForRequest: (req) => new SecListingReviewClient(pool, approvalContextFromRequest(req, pool)),
+});
+registerGrantApi(app, pool);
 registerTaskRunReview(app, pool);    // TC-RUN-03 结果投递闸门 + ReviewHold（H-13 一期）
 registerTaskRunOfflineSweep(app, pool); // TC-P1-CLOSE-RUN-01 OQ-52 离线 Lease 到期收口 sweep（TERMINATED_UNCERTAIN）
 registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信

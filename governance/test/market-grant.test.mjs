@@ -1,0 +1,723 @@
+﻿// TC-P1-IMPL-MKT-01：UsageGrant（MKT S2）E2 测试 —— 真实 PostgreSQL（embedded-postgres）+ 真实 SEC 审批接口。
+// 覆盖：组织岗位主体、固定版本、能力只减不增、创建/提交幂等（K2）、SEC payloadHash 绑定、
+//       ACTIVE 只能由事实校验后写入、撤销即终止（revocationEpoch）、到期、租户隔离、DELIV S3.1 上游投影。
+// 运行（在 governance/）：
+//   & "C:\Program Files\nodejs\node.exe" --import tsx --test test/market-grant.test.mjs
+// 数据目录按 pid 唯一；可选 TEST_PG_PORT_MARKET_GRANT 指定端口。
+import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import EmbeddedPostgres from 'embedded-postgres';
+import { Client, Pool } from 'pg';
+import { registerSecApprovals, approvalContextFromRequest, approvalPayloadHash } from '../src/sec-approvals.ts';
+import { registerGrantApi } from '../src/market/grant-api.ts';
+import { registerListingApi } from '../src/market/listing-api.ts';
+import { SecListingReviewClient } from '../src/market/listing-sec-client.ts';
+import { grantSnapshotForSession, isMarketGrantEnabled } from '../src/market/grant.ts';
+import { createDeliveryFixture } from './deliv-fixture.mjs';
+
+const USER = 'mfg';
+const PASS = 'mfg';
+const DB = 'mfg_market_grant_test';
+const TENANT = 'tenant-a';
+const D = (c) => `sha256:${c.repeat(64)}`;
+const ACTIONS = 'mkt.grant.request,mkt.grant.read,mkt.grant.revoke,mkt.grant.manage';
+const LISTING_ACTIONS = 'mkt.listing.create,mkt.listing.update,mkt.listing.submit,mkt.listing.unlist,mkt.catalog.read';
+
+let epg;
+let port;
+let pool;
+let app;
+let dataDir;
+let seq = 0;
+
+const newKey = (prefix = 'key') => `${prefix}-${process.pid}-${seq++}-${randomUUID().slice(0, 8)}`;
+
+function headers(overrides = {}) {
+  return {
+    'x-principal': 'u.requester',
+    'x-roles': '',
+    'x-tenants': TENANT,
+    'x-actions': ACTIONS,
+    ...overrides,
+  };
+}
+
+const approverHeaders = () => headers({ 'x-principal': 'u.approver', 'x-roles': 'mkt-grant-approver' });
+const managerHeaders = () => headers({ 'x-principal': 'u.manager' });
+
+const inject = (options) => app.inject(options);
+
+// ============================ fixtures ============================
+
+const LISTING_ID = 'lst_mktgrant001';
+const PUBLISHED_REVISION = 'lrev_002';
+const OLD_REVISION = 'lrev_001';
+const REVISION_DIGEST = D('1');
+const RELEASE_DIGEST = D('8');
+
+const capabilityManifest = {
+  skills: [{ skillId: 'skill.quality.anomaly-analysis', version: '1.4.0', contentDigest: D('b') }],
+  tools: [{ toolId: 'tool.mes.read_workorder', version: '2.1.0', schemaDigest: D('c'), executionMode: 'GATEWAY' }],
+  contexts: [{ contextRef: 'ctx.quality.workorder', version: '1.0.0' }],
+  dataScopes: ['QMS-READ', 'QMS-WRITE'],
+};
+
+const readySource = {
+  rolePackageId: 'rpkg_001',
+  packageDigest: D('5'),
+  releaseId: 'rel_001',
+  releaseContentDigest: RELEASE_DIGEST,
+  evaluationRunId: 'evr_001',
+  evaluationDigest: D('7'),
+  screenshotRefs: ['asset://screenshots/qa-1.png'],
+  frozen: true,
+  dependenciesClosed: true,
+  evaluationStatus: 'PASSED',
+};
+
+const requestedCapabilities = {
+  skills: ['skill.quality.anomaly-analysis@1.4.0'],
+  tools: ['tool.mes.read_workorder@2.1.0'],
+  dataScopes: ['QMS-READ'],
+};
+
+function draftBody(overrides = {}) {
+  return {
+    listingId: LISTING_ID,
+    revisionNo: PUBLISHED_REVISION,
+    subject: { type: 'ORG_POSITION', orgPositionIds: ['pos.quality.analyst'] },
+    allowedCapabilities: requestedCapabilities,
+    environmentConstraints: { fleetTags: ['plant-shanghai'], allowedExecutionModes: ['GATEWAY', 'CONNECTOR'] },
+    purpose: '质量异常分析',
+    expiresAt: null,
+    ...overrides,
+  };
+}
+
+async function createDraft(overrides = {}) {
+  const response = await inject({
+    method: 'POST',
+    url: '/api/v1/market/agent-grants',
+    headers: headers({ 'idempotency-key': overrides.idempotencyKey ?? newKey('create') }),
+    payload: draftBody(overrides.payload),
+  });
+  return response;
+}
+
+async function createAndSubmit(payloadOverrides = {}) {
+  const created = await createDraft({ payload: payloadOverrides });
+  assert.equal(created.statusCode, 201, created.body);
+  const grant = created.json();
+  const submitKey = newKey('submit');
+  const submitted = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${grant.grantId}/submit`,
+    headers: headers({ 'idempotency-key': submitKey }),
+    payload: {},
+  });
+  assert.equal(submitted.statusCode, 202, submitted.body);
+  const body = submitted.json();
+  return { grant, approvalId: body.approvalId, payloadHash: body.payloadHash, submitKey };
+}
+
+async function approveGrant(approvalId, payloadHash) {
+  const nonceResponse = await inject({
+    method: 'POST',
+    url: `/api/v1/approvals/${approvalId}/decision-nonce`,
+    headers: approverHeaders(),
+  });
+  assert.equal(nonceResponse.statusCode, 200, nonceResponse.body);
+  const { nonce } = nonceResponse.json();
+  const decided = await inject({
+    method: 'POST',
+    url: `/api/v1/approvals/${approvalId}/decide`,
+    headers: approverHeaders(),
+    payload: { decision: 'APPROVE', expectedPayloadHash: payloadHash, nonce },
+  });
+  assert.equal(decided.statusCode, 200, decided.body);
+  return decided.json();
+}
+
+async function activateGrantAsManager(grantId) {
+  return inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${grantId}/activate`,
+    headers: managerHeaders(),
+    payload: {},
+  });
+}
+
+async function activeGrant() {
+  const { grant, approvalId, payloadHash } = await createAndSubmit();
+  await approveGrant(approvalId, payloadHash);
+  const activated = await activateGrantAsManager(grant.grantId);
+  assert.equal(activated.statusCode, 200, activated.body);
+  assert.equal(activated.json().status, 'ACTIVE');
+  return activated.json();
+}
+
+async function seedListing() {
+  const client = await pool.connect();
+  try {
+    await client.query(
+      `INSERT INTO market_listing (id, tenant_id, status, current_revision_no, current_revision_digest, publisher_id, title, cas_version)
+       VALUES ($1,$2,'PUBLISHED',$3,$4,'u.publisher','质量异常分析能力包',1)`,
+      [LISTING_ID, TENANT, PUBLISHED_REVISION, REVISION_DIGEST],
+    );
+    for (const [revisionNo, revisionDigest, status] of [
+      [OLD_REVISION, D('2'), 'SUPERSEDED'],
+      [PUBLISHED_REVISION, REVISION_DIGEST, 'SUBMITTED'],
+    ]) {
+      await client.query(
+        `INSERT INTO market_listing_revision (
+           id, listing_id, tenant_id, revision_no, revision_digest, cas_version, status,
+           title, summary, source_frozen, dependencies_closed, evaluation_status,
+           role_package_id, package_digest, release_id, release_content_digest, evaluation_run_id, evaluation_digest,
+           capability_manifest, data_scopes
+         ) VALUES ($1,$2,$3,$4,$5,1,$6,'质量异常分析能力包','条目：质量异常分析 Agent 能力包',true,true,'PASSED',
+           'rpkg_001',$7,'rel_001',$8,'evr_001',$9,$10::jsonb,$11::jsonb)`,
+        [
+          `lrr_${randomUUID().replace(/-/g, '').slice(0, 16)}`, LISTING_ID, TENANT, revisionNo, revisionDigest, status,
+          D('5'), RELEASE_DIGEST, D('7'), JSON.stringify(capabilityManifest), JSON.stringify(['QMS-READ', 'QMS-WRITE']),
+        ],
+      );
+    }
+    await client.query(
+      `INSERT INTO market_org_position_projection (position_id, tenant_id, status, display_name, position_version, position_digest, source)
+       VALUES ('pos.quality.analyst',$1,'ACTIVE','质量分析岗','2026-11-01',$2,'SEC')`,
+      [TENANT, D('3')],
+    );
+  } finally {
+    client.release();
+  }
+}
+
+// ============================ lifecycle ============================
+
+async function freePort() {
+  if (process.env.TEST_PG_PORT_MARKET_GRANT) return Number(process.env.TEST_PG_PORT_MARKET_GRANT);
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port: allocated } = server.address();
+      server.close(() => resolve(allocated));
+    });
+  });
+}
+
+before(async () => {
+  try {
+    process.env.MARKET_GRANT_ENABLED = 'true';
+    process.env.MARKET_LISTING_ENABLED = 'true';
+    port = await freePort();
+    dataDir = `.pgdata-test-market-grant-${process.pid}-${randomUUID().slice(0, 8)}`;
+    epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
+    await epg.initialise();
+    await epg.start();
+    await epg.createDatabase(DB);
+
+    const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+    await client.connect();
+    const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
+    const { migrations } = await import('../db/migrations.mjs');
+    for (const file of migrations) {
+      const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
+      for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
+        await client.query(statement);
+      }
+    }
+    await client.end();
+
+    pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
+    app = Fastify({ logger: false });
+    app.addHook('onRequest', async (req) => {
+      const list = (value) => String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+      const tenants = list(req.headers['x-tenants'] ?? TENANT);
+      req.auth = {
+        userId: String(req.headers['x-principal'] ?? 'u.requester'),
+        roles: list(req.headers['x-roles']),
+        tenantIds: tenants.length ? tenants : [TENANT],
+        defaultTenantId: tenants[0] ?? TENANT,
+        actions: list(req.headers['x-actions']),
+        permissions: [],
+      };
+    });
+    registerSecApprovals(app, pool);
+    registerGrantApi(app, pool);
+    registerListingApi(app, pool, {
+      reviewClientForRequest: (req) => new SecListingReviewClient(pool, approvalContextFromRequest(req, pool)),
+    });
+    await app.ready();
+    await seedListing();
+  } catch (error) {
+    process.exitCode = 1;
+    throw error;
+  }
+});
+
+after(async () => {
+  await app?.close().catch(() => {});
+  await pool?.end().catch(() => {});
+  await epg?.stop().catch(() => {});
+  if (dataDir) {
+    try {
+      rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    } catch (error) {
+      console.warn(`[market-grant] could not remove ${dataDir}: ${error?.code ?? error}`);
+    }
+  }
+});
+
+// ============================ tests ============================
+
+test('create requires Idempotency-Key and rejects unprojected org positions (GR-INV-01)', async () => {
+  const missingKey = await inject({
+    method: 'POST',
+    url: '/api/v1/market/agent-grants',
+    headers: headers(),
+    payload: draftBody(),
+  });
+  assert.equal(missingKey.statusCode, 400, missingKey.body);
+  assert.equal(missingKey.json().error.code, 'IDEMPOTENCY_KEY_REQUIRED');
+
+  const badSubject = await createDraft({ payload: { subject: { type: 'ORG_POSITION', orgPositionIds: ['pos.unknown'] } } });
+  assert.equal(badSubject.statusCode, 400, badSubject.body);
+  assert.equal(badSubject.json().error.code, 'GRANT_INVALID_SUBJECT');
+  assert.deepEqual(badSubject.json().error.details.invalidOrgPositionIds, ['pos.unknown']);
+
+  const individual = await createDraft({ payload: { subject: { type: 'USER', orgPositionIds: ['pos.quality.analyst'] } } });
+  assert.equal(individual.statusCode, 400, individual.body);
+  assert.equal(individual.json().error.code, 'GRANT_INVALID_SUBJECT');
+
+  const ok = await createDraft();
+  assert.equal(ok.statusCode, 201, ok.body);
+  const grant = ok.json();
+  assert.match(grant.grantId, /^agr\.[A-Za-z0-9._-]+$/);
+  assert.equal(grant.status, 'DRAFT');
+  assert.equal(grant.effectiveStatus, 'DRAFT');
+  assert.equal(grant.subject.type, 'ORG_POSITION');
+  assert.deepEqual(grant.subject.orgPositionIds, ['pos.quality.analyst']);
+  assert.match(grant.subject.orgPositionDigest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(grant.subject.orgPositionSource, 'MKT_PROJECTION');
+  assert.match(grant.capabilityDigest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(grant.environmentConstraints.registeredResourceRequired, true);
+});
+
+test('capabilities are an exact subset of revision capabilityManifest and cannot escalate (GR-INV-02)', async () => {
+  const escalated = await createDraft({
+    payload: { allowedCapabilities: { skills: ['skill.quality.anomaly-analysis@9.9.9'] } },
+  });
+  assert.equal(escalated.statusCode, 409, escalated.body);
+  assert.equal(escalated.json().error.code, 'GRANT_CAPABILITY_NOT_IN_REVISION');
+  assert.equal(escalated.json().error.details.rejected[0].dimension, 'skills');
+
+  const latest = await createDraft({ payload: { allowedCapabilities: { tools: ['tool.mes.read_workorder'] } } });
+  assert.equal(latest.statusCode, 409, latest.body);
+  assert.equal(latest.json().error.code, 'GRANT_CAPABILITY_NOT_IN_REVISION');
+
+  const scope = await createDraft({ payload: { allowedCapabilities: { dataScopes: ['QMS-DELETE'] } } });
+  assert.equal(scope.statusCode, 409, scope.body);
+
+  const subset = await createDraft({
+    payload: {
+      allowedCapabilities: {
+        skills: ['skill.quality.anomaly-analysis@1.4.0'],
+        tools: ['tool.mes.read_workorder@2.1.0'],
+        contexts: ['ctx.quality.workorder@1.0.0'],
+        dataScopes: ['QMS-READ'],
+      },
+    },
+  });
+  assert.equal(subset.statusCode, 201, subset.body);
+  const caps = subset.json().allowedCapabilities;
+  assert.deepEqual(caps.skills.map((item) => `${item.skillId}@${item.version}`), ['skill.quality.anomaly-analysis@1.4.0']);
+  assert.equal(caps.tools[0].executionMode, 'GATEWAY');
+  assert.deepEqual(caps.dataScopes, ['QMS-READ']);
+  // 默认最小集：未申请的维度为空，不隐式补全。
+  assert.deepEqual(caps.contexts.map((item) => `${item.contextRef}@${item.version}`), ['ctx.quality.workorder@1.0.0']);
+});
+
+test('grant pins only the current PUBLISHED revision, never latest or history (GR-INV-03)', async () => {
+  const historical = await createDraft({ payload: { revisionNo: OLD_REVISION } });
+  assert.equal(historical.statusCode, 409, historical.body);
+  assert.equal(historical.json().error.code, 'GRANT_VERSION_NOT_PUBLISHED');
+
+  const wrongDigest = await createDraft({ payload: { revisionDigest: D('f') } });
+  assert.equal(wrongDigest.statusCode, 409, wrongDigest.body);
+
+  const draftListingId = 'lst_mktgrant_draft';
+  await pool.query(
+    `INSERT INTO market_listing (id, tenant_id, status, current_revision_no, current_revision_digest, publisher_id, cas_version)
+     VALUES ($1,$2,'DRAFT','lrev_001',$3,'u.publisher',1)`,
+    [draftListingId, TENANT, D('4')],
+  );
+  await pool.query(
+    `INSERT INTO market_listing_revision (id, listing_id, tenant_id, revision_no, revision_digest, status, capability_manifest)
+     VALUES ($1,$2,$3,'lrev_001',$4,'DRAFT','{}'::jsonb)`,
+    [`lrr_${randomUUID().replace(/-/g, '').slice(0, 16)}`, draftListingId, TENANT, D('4')],
+  );
+  const notPublished = await createDraft({ payload: { listingId: draftListingId, revisionNo: 'lrev_001' } });
+  assert.equal(notPublished.statusCode, 409, notPublished.body);
+  assert.equal(notPublished.json().error.code, 'GRANT_VERSION_NOT_PUBLISHED');
+});
+
+test('create is idempotent per Idempotency-Key; same key with a different request conflicts', async () => {
+  const key = newKey('idem-create');
+  const first = await createDraft({ idempotencyKey: key });
+  assert.equal(first.statusCode, 201, first.body);
+  const replay = await createDraft({ idempotencyKey: key });
+  assert.equal(replay.statusCode, 200, replay.body);
+  assert.equal(replay.headers['idempotent-replay'], 'true');
+  assert.equal(replay.json().grantId, first.json().grantId);
+
+  const conflict = await createDraft({ idempotencyKey: key, payload: { purpose: '另一个用途' } });
+  assert.equal(conflict.statusCode, 409, conflict.body);
+  assert.equal(conflict.json().error.code, 'IDEMPOTENT_CONFLICT');
+
+  const rows = await pool.query('SELECT count(*)::int AS n FROM market_grant WHERE idempotency_key=$1', [key]);
+  assert.equal(rows.rows[0].n, 1);
+});
+
+test('submit creates a real SEC approval whose payloadHash binds every pinned field (K2)', async () => {
+  const { grant, approvalId, payloadHash, submitKey } = await createAndSubmit();
+  assert.ok(approvalId);
+
+  const { rows } = await pool.query('SELECT * FROM approvals WHERE id=$1', [approvalId]);
+  assert.equal(rows.length, 1);
+  const approval = rows[0];
+  assert.equal(approval.tenant_id, TENANT);
+  assert.equal(approval.approval_type, 'market-agent-grant');
+  assert.equal(approval.subject_type, 'USAGE_GRANT');
+  assert.equal(approval.subject_ref, grant.grantId);
+  assert.equal(approval.status, 'PENDING');
+  assert.equal(approval.activation_state, 'N/A');
+  assert.equal(approval.requester_principal_id, 'u.requester');
+  assert.equal(approvalPayloadHash(approval.payload), approval.payload_hash);
+  assert.equal(approval.payload_hash, payloadHash);
+  assert.equal(approval.payload.schemaVersion, 'eaagp.grant-proposal/v1');
+  assert.equal(approval.payload.revisionNo, PUBLISHED_REVISION);
+  assert.equal(approval.payload.revisionDigest, REVISION_DIGEST);
+  assert.equal(approval.payload.releaseId, 'rel_001');
+  assert.equal(approval.payload.releaseContentDigest, RELEASE_DIGEST);
+  assert.equal(approval.payload.evaluationRunId, 'evr_001');
+  assert.equal(approval.payload.evaluationDigest, D('7'));
+  assert.equal(approval.payload.capabilityDigest, grant.capabilityDigest);
+  assert.deepEqual(approval.payload.subject.orgPositionIds, ['pos.quality.analyst']);
+
+  // K2：已提交后用新 key 重试 → 409；用同一个 key 重试 → 幂等重放同一条审批。
+  const newKeyAttempt = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${grant.grantId}/submit`,
+    headers: headers({ 'idempotency-key': newKey('submit-new') }),
+    payload: {},
+  });
+  assert.equal(newKeyAttempt.statusCode, 409, newKeyAttempt.body);
+  assert.equal(newKeyAttempt.json().error.code, 'GRANT_ALREADY_SUBMITTED');
+
+  const replay = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${grant.grantId}/submit`,
+    headers: headers({ 'idempotency-key': submitKey }),
+    payload: {},
+  });
+  assert.equal(replay.statusCode, 202, replay.body);
+  assert.equal(replay.headers['idempotent-replay'], 'true');
+  assert.equal(replay.json().approvalId, approvalId);
+
+  const count = await pool.query(
+    "SELECT count(*)::int AS n FROM approvals WHERE tenant_id=$1 AND subject_ref=$2 AND approval_type='market-agent-grant'",
+    [TENANT, grant.grantId],
+  );
+  assert.equal(count.rows[0].n, 1);
+
+  const outbox = await pool.query(
+    "SELECT count(*)::int AS n FROM outbox_events WHERE aggregate_id=$1 AND event_type='market.grant.submitted.v1'",
+    [grant.grantId],
+  );
+  assert.equal(outbox.rows[0].n, 1);
+
+  const missingKey = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${grant.grantId}/submit`,
+    headers: headers(),
+    payload: {},
+  });
+  // K2 先于状态检查：缺 key 一律 400，不创建审批。
+  assert.equal(missingKey.statusCode, 400, missingKey.body);
+  assert.equal(missingKey.json().error.code, 'IDEMPOTENCY_KEY_REQUIRED');
+
+  const fresh = await createDraft();
+  assert.equal(fresh.statusCode, 201, fresh.body);
+  const missingKeyOnDraft = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${fresh.json().grantId}/submit`,
+    headers: headers(),
+    payload: {},
+  });
+  assert.equal(missingKeyOnDraft.statusCode, 400, missingKeyOnDraft.body);
+  assert.equal(missingKeyOnDraft.json().error.code, 'IDEMPOTENCY_KEY_REQUIRED');
+});
+
+test('SEC decision does not activate the grant; MKT activation verifies payloadHash and pins ACTIVE', async () => {
+  const { grant, approvalId, payloadHash } = await createAndSubmit();
+  const decision = await approveGrant(approvalId, payloadHash);
+  assert.equal(decision.status, 'APPROVED');
+  assert.equal(decision.activationState, 'ACTIVATION_PENDING');
+
+  const beforeActivation = await pool.query('SELECT status FROM market_grant WHERE grant_id=$1', [grant.grantId]);
+  assert.equal(beforeActivation.rows[0].status, 'PENDING_APPROVAL');
+
+  const activated = await activateGrantAsManager(grant.grantId);
+  assert.equal(activated.statusCode, 200, activated.body);
+  const active = activated.json();
+  assert.equal(active.status, 'ACTIVE');
+  assert.equal(active.effectiveStatus, 'ACTIVE');
+  assert.equal(active.approval.status, 'APPROVED');
+  assert.equal(active.approval.activationState, 'ACTIVATION_PENDING'); // SEC 回执尚未实现（Q-10），MKT 侧已 ACTIVE
+  assert.equal(active.revocationEpoch, 0);
+
+  const again = await activateGrantAsManager(grant.grantId);
+  assert.equal(again.statusCode, 200, again.body);
+  assert.equal(again.headers['idempotent-replay'], 'true');
+
+  const outbox = await pool.query(
+    "SELECT payload FROM outbox_events WHERE aggregate_id=$1 AND event_type='market.grant.activated.v1'",
+    [grant.grantId],
+  );
+  assert.equal(outbox.rows.length, 1);
+  assert.equal(outbox.rows[0].payload.payloadHash, payloadHash);
+});
+
+test('tampered approval payload blocks activation and never writes ACTIVE', async () => {
+  const { grant, approvalId } = await createAndSubmit();
+  // 绕过 SEC decide，模拟存储被篡改后仍被错误置为 APPROVED 的事实。
+  await pool.query(
+    `UPDATE approvals SET status='APPROVED', activation_state='ACTIVATION_PENDING', payload = payload || '{"purpose":"tampered"}'::jsonb
+      WHERE id=$1`,
+    [approvalId],
+  );
+  const activated = await activateGrantAsManager(grant.grantId);
+  assert.equal(activated.statusCode, 409, activated.body);
+  assert.equal(activated.json().error.code, 'GRANT_APPROVAL_PAYLOAD_MISMATCH');
+  const row = await pool.query('SELECT status FROM market_grant WHERE grant_id=$1', [grant.grantId]);
+  assert.equal(row.rows[0].status, 'PENDING_APPROVAL');
+});
+
+test('revoke is idempotent, bumps revocationEpoch and denies new sessions (GR-INV-06)', async () => {
+  const active = await activeGrant();
+  const revoked = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${active.grantId}/revoke`,
+    headers: managerHeaders(),
+    payload: { reason: '岗位离岗' },
+  });
+  assert.equal(revoked.statusCode, 200, revoked.body);
+  assert.equal(revoked.json().status, 'REVOKED');
+  assert.ok(revoked.json().revokedAt);
+  assert.equal(revoked.json().revocationEpoch, 1);
+
+  const again = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${active.grantId}/revoke`,
+    headers: managerHeaders(),
+    payload: { reason: '重复撤销' },
+  });
+  assert.equal(again.statusCode, 200, again.body);
+  assert.equal(again.headers['idempotent-replay'], 'true');
+  assert.equal(again.json().revocationEpoch, 1);
+
+  await assert.rejects(
+    () => grantSnapshotForSession(pool, { tenantId: TENANT, grantId: active.grantId }),
+    (error) => error.code === 'GRANT_REVOKED' && error.status === 403,
+  );
+  const outbox = await pool.query(
+    "SELECT payload FROM outbox_events WHERE aggregate_id=$1 AND event_type='market.grant.revoked.v1'",
+    [active.grantId],
+  );
+  assert.equal(outbox.rows.length, 1);
+  assert.equal(outbox.rows[0].payload.revocationEpoch, 1);
+});
+
+test('expiry is projected on reads and only a CAS command persists EXPIRED', async () => {
+  const active = await activeGrant();
+  await pool.query("UPDATE market_grant SET expires_at=now()-interval '1 second' WHERE grant_id=$1", [active.grantId]);
+
+  const detail = await inject({
+    method: 'GET',
+    url: `/api/v1/market/agent-grants/${active.grantId}`,
+    headers: headers(),
+  });
+  assert.equal(detail.statusCode, 200, detail.body);
+  assert.equal(detail.json().status, 'ACTIVE'); // 读路径不写库
+  assert.equal(detail.json().effectiveStatus, 'EXPIRED');
+
+  const expired = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${active.grantId}/expire`,
+    headers: managerHeaders(),
+    payload: {},
+  });
+  assert.equal(expired.statusCode, 200, expired.body);
+  assert.equal(expired.json().status, 'EXPIRED');
+
+  const replay = await inject({
+    method: 'POST',
+    url: `/api/v1/market/agent-grants/${active.grantId}/expire`,
+    headers: managerHeaders(),
+    payload: {},
+  });
+  assert.equal(replay.statusCode, 200, replay.body);
+  assert.equal(replay.headers['idempotent-replay'], 'true');
+
+  await assert.rejects(
+    () => grantSnapshotForSession(pool, { tenantId: TENANT, grantId: active.grantId }),
+    (error) => error.code === 'GRANT_EXPIRED',
+  );
+});
+
+test('grants are tenant-scoped and list supports status / org-position filters', async () => {
+  const active = await activeGrant();
+  const otherTenant = await inject({
+    method: 'GET',
+    url: `/api/v1/market/agent-grants/${active.grantId}`,
+    headers: headers({ 'x-tenants': 'tenant-b', 'x-tenant-id': 'tenant-b' }),
+  });
+  assert.equal(otherTenant.statusCode, 404, otherTenant.body);
+  assert.equal(otherTenant.json().error.code, 'GRANT_NOT_FOUND');
+
+  const list = await inject({
+    method: 'GET',
+    url: '/api/v1/market/agent-grants?status=ACTIVE&subject=pos.quality.analyst&limit=10',
+    headers: headers(),
+  });
+  assert.equal(list.statusCode, 200, list.body);
+  assert.ok(list.json().items.some((item) => item.grantId === active.grantId));
+  assert.ok('nextCursor' in list.json());
+
+  const invalid = await inject({ method: 'GET', url: '/api/v1/market/agent-grants?status=NOPE', headers: headers() });
+  assert.equal(invalid.statusCode, 400, invalid.body);
+});
+
+test('authorization: missing action is denied; feature flag disables writes only', async () => {
+  const denied = await inject({
+    method: 'POST',
+    url: '/api/v1/market/agent-grants',
+    headers: headers({ 'x-actions': 'mkt.grant.read', 'idempotency-key': newKey('deny') }),
+    payload: draftBody(),
+  });
+  assert.equal(denied.statusCode, 403, denied.body);
+  assert.equal(denied.json().error.code, 'AUTHZ_DENIED');
+
+  process.env.MARKET_GRANT_ENABLED = 'false';
+  try {
+    assert.equal(isMarketGrantEnabled(), false);
+    const disabled = await createDraft();
+    assert.equal(disabled.statusCode, 403, disabled.body);
+    assert.equal(disabled.json().error.code, 'FEATURE_DISABLED');
+    const read = await inject({ method: 'GET', url: '/api/v1/market/agent-grants', headers: headers() });
+    assert.equal(read.statusCode, 200, read.body);
+  } finally {
+    process.env.MARKET_GRANT_ENABLED = 'true';
+  }
+});
+
+test('DELIV S3.1 consumes the authoritative grant projection (not a request body)', async () => {
+  const active = await activeGrant();
+  const snapshot = await grantSnapshotForSession(pool, { tenantId: TENANT, grantId: active.grantId });
+  assert.equal(snapshot.grantId, active.grantId);
+  assert.equal(snapshot.status, 'ACTIVE');
+  assert.deepEqual(snapshot.subject.orgPositionIds, ['pos.quality.analyst']);
+  assert.equal(snapshot.releaseId, 'rel_001');
+  assert.equal(snapshot.releaseContentDigest, RELEASE_DIGEST);
+  assert.deepEqual(snapshot.allowedCapabilities.skills, ['skill.quality.anomaly-analysis@1.4.0']);
+  assert.deepEqual(snapshot.allowedCapabilities.tools, ['tool.mes.read_workorder@2.1.0']);
+  assert.deepEqual(snapshot.allowedCapabilities.contexts, []);
+  assert.deepEqual(snapshot.allowedCapabilities.dataScopes, ['QMS-READ']);
+
+  // 用真实 DELIV S3.1 纯函数验证上游快照可直接签发 SessionManifest（E2，非 DSH 联调）。
+  const fixture = createDeliveryFixture();
+  const session = fixture.buildSession({ grant: snapshot });
+  assert.ok(session.manifest.sessionId);
+  assert.equal(session.manifest.authorization.grantId, active.grantId);
+  assert.ok(session.capabilities.skills.includes('skill.quality.anomaly-analysis@1.4.0'));
+  assert.ok(session.capabilities.dataScopes.includes('QMS-READ'));
+  assert.ok(Array.isArray(session.manifest.entries));
+});
+
+test('Listing submit/publish uses the real SEC approval end-to-end (AC-1), then Grant pins it (AC-2)', async () => {
+  const created = await inject({
+    method: 'POST',
+    url: '/api/v1/market/listings',
+    headers: headers({ 'x-actions': LISTING_ACTIONS }),
+    payload: {
+      title: 'MKT 端到端条目',
+      edition: '1.0',
+      summary: 'Listing → SEC 审核 → 发布 → Grant',
+      domain: 'quality',
+      source: readySource,
+      executionModes: 'SESSION',
+      capabilityManifest,
+      dataScopes: ['QMS-READ'],
+    },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const listing = created.json();
+  const draftDigest = listing.currentRevision.revisionDigest;
+
+  const submitted = await inject({
+    method: 'POST',
+    url: `/api/v1/market/listings/${listing.listingId}/revisions/lrev_001/submit`,
+    headers: headers({ 'x-actions': LISTING_ACTIONS }),
+    payload: { expectedRevisionDigest: draftDigest },
+  });
+  assert.equal(submitted.statusCode, 202, submitted.body);
+  const approvalId = submitted.json().currentRevision.approvalId;
+  assert.ok(approvalId);
+
+  const approval = await pool.query('SELECT * FROM approvals WHERE id=$1', [approvalId]);
+  assert.equal(approval.rows.length, 1);
+  assert.equal(approval.rows[0].approval_type, 'market-listing-review');
+  assert.equal(approval.rows[0].subject_type, 'LISTING');
+  assert.equal(approval.rows[0].subject_ref, listing.listingId);
+  assert.equal(approvalPayloadHash(approval.rows[0].payload), approval.rows[0].payload_hash);
+
+  const nonceResponse = await inject({
+    method: 'POST',
+    url: `/api/v1/approvals/${approvalId}/decision-nonce`,
+    headers: headers({ 'x-principal': 'u.listing-reviewer', 'x-roles': 'mkt-listing-reviewer' }),
+  });
+  assert.equal(nonceResponse.statusCode, 200, nonceResponse.body);
+  const decided = await inject({
+    method: 'POST',
+    url: `/api/v1/approvals/${approvalId}/decide`,
+    headers: headers({ 'x-principal': 'u.listing-reviewer', 'x-roles': 'mkt-listing-reviewer' }),
+    payload: { decision: 'APPROVE', expectedPayloadHash: approval.rows[0].payload_hash, nonce: nonceResponse.json().nonce },
+  });
+  assert.equal(decided.statusCode, 200, decided.body);
+  assert.equal(decided.json().activationState, 'ACTIVATION_PENDING');
+
+  const publishedListing = await inject({
+    method: 'POST',
+    url: `/api/v1/market/listings/${listing.listingId}/publish`,
+    headers: headers({ 'x-actions': LISTING_ACTIONS }),
+    payload: {},
+  });
+  assert.equal(publishedListing.statusCode, 200, publishedListing.body);
+  assert.equal(publishedListing.json().status, 'PUBLISHED');
+
+  const publishedRevisionNo = publishedListing.json().currentRevisionNo;
+  const grant = await createDraft({
+    payload: { listingId: listing.listingId, revisionNo: publishedRevisionNo, purpose: '真实链路验证' },
+  });
+  assert.equal(grant.statusCode, 201, grant.body);
+  assert.equal(grant.json().listing.listingId, listing.listingId);
+  assert.equal(grant.json().source.releaseId, 'rel_001');
+  assert.equal(grant.json().source.releaseContentDigest, RELEASE_DIGEST);
+});
