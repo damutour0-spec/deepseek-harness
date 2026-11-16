@@ -254,3 +254,7 @@ python .tasks/review/EAAGP-003/manager-design-acceptance-check.py
 ```
 
 第一条只验证 Python 参考模型与 JSON 示例；第二条是 Manager 编写的跨对象设计检查。两者都不证明真实 DB 隔离级别、Fastify 路由、浏览器、企业 CA／OAuth、企业 Connector、SOC／WORM 或生产 E3。
+
+## 更正注（2026-11-16，RBR 两阶段投影）
+
+- 本文 L155「Round 与 Request 的 CONSUMED 投影一致」应读作**两阶段**：SEC Request=CONSUMED 而业务 receipt 未核实时，Round 只能是 `CONSUME_PENDING`；核实后才 `CONSUMED`。依据：C-03（cross-domain-joint-review §3.3）、002 架构 §18.2-18.4、2026-11-16 QA02-F01 修复。

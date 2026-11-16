@@ -298,3 +298,7 @@ sequenceDiagram
 - 依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」。
 - 两段宽限（SP1 后等 10s → SP2 `shutdown` 后等 10s（OQ-50）→ SP3；证据 30s 截止（OQ-51））已由 Human（li）采纳，修改了 H-12:38 的单段写法。上方「ARC-04 更正注」未写宽限数值，本条只作同步。
 - 第 167 行取消后终态记 `CANCELLED`（取消/SP3 路径）的口径，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」。
+
+## 更正注（2026-11-16，RBR 两阶段投影）
+
+- 本文 L113「RBR Round 同步 CONSUMED」应读作：Round 先 `CONSUME_PENDING`，核实 receipt 后才 `CONSUMED`。依据同上。

@@ -224,6 +224,7 @@
     },
     "rbrApprovalRound": {
       "type": "object",
+      "description": "RBR 对 SEC ApprovalRequest 的业务投影（C-03 两阶段）。SEC 是审批、nonce 与 ActionExecution 的唯一权威：SEC Request=CONSUMED 而业务 receipt 尚未核实时，Round 只能投影 CONSUME_PENDING（禁止重消费、不得显示审批已消费成功）；只有 ActionExecution.state=SUCCEEDED、reconciliationState 已核实、businessReceiptDigest 非空并经 RBR Release CAS 与同一 payloadHash 核实后，Round 才投影 CONSUMED。",
       "additionalProperties": false,
       "required": ["schemaVersion", "rbrRoundId", "rbrReleaseId", "round", "artifactId", "contentDigest", "evaluationDigest", "targetSelectorDigest", "approvalRequestId", "status", "revision"],
       "properties": {
@@ -236,7 +237,10 @@
         "evaluationDigest": {"$ref": "#/$defs/hash"},
         "targetSelectorDigest": {"$ref": "#/$defs/hash"},
         "approvalRequestId": {"type": "string"},
-        "status": {"enum": ["PENDING", "APPROVED", "CONSUMED", "REJECTED", "EXPIRED", "REVOKED", "STALE", "SUPERSEDED", "QUARANTINED"]},
+        "status": {
+          "enum": ["PENDING", "APPROVED", "CONSUME_PENDING", "CONSUMED", "REJECTED", "EXPIRED", "REVOKED", "STALE", "SUPERSEDED", "QUARANTINED"],
+          "description": "CONSUME_PENDING：SEC Request 已原子消费、业务 receipt 未核实（持久化态，不是成功态）；CONSUMED：唯一 business receipt 与 Release CAS 已核实。"
+        },
         "revision": {"type": "integer", "minimum": 1}
       }
     },

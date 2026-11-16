@@ -124,36 +124,69 @@ def operation(store, release_id, key, request, response):
     return response
 
 
-def approval_status_projection(sec_request):
+def approval_status_projection(sec_request, receipt_verified=False):
+    """C-03 两阶段投影：SEC ApprovalRequest 是唯一审批事实，RBR Round 只做业务投影。"""
     mapping = {
         "pending": "PENDING",
         "approved": "APPROVED",
         "rejected": "REJECTED",
         "expired": "EXPIRED",
         "revoked": "STALE" if sec_request.get("revokeReason") == "PAYLOAD_CHANGED" else "SUPERSEDED",
-        "consumed": "CONSUMED",
+        # SEC 请求已消费不等于业务已成功：receipt 未核实前只能投影 CONSUME_PENDING（§18.2／§18.4）。
+        "consumed": "CONSUMED" if receipt_verified else "CONSUME_PENDING",
     }
     if sec_request["status"] not in mapping:
         raise ValueError("APPROVAL_STATUS_UNMAPPED")
     return mapping[sec_request["status"]]
 
 
+def receipt_verified(round_view, sec_request, execution, receipt, release):
+    """§18.4 唯一 business receipt 核实谓词；任一条不成立都返回 False，禁止提升为 CONSUMED。"""
+    if sec_request.get("status") != "consumed" or not execution or not receipt or not release:
+        return False
+    if round_view.get("secApprovalRequestId") != sec_request.get("id"):
+        return False
+    if execution.get("approvalRequestId") != sec_request.get("id"):
+        return False
+    if execution.get("state") != "SUCCEEDED":
+        return False
+    if execution.get("reconciliationState") not in ("NOT_REQUIRED", "RECONCILED_SUCCEEDED"):
+        return False
+    if not execution.get("businessReceiptDigest"):
+        return False
+    if execution.get("payloadHash") != sec_request.get("payloadHash"):
+        return False
+    if round_view.get("secActionExecutionId") is not None:
+        return False
+    if receipt.get("executionId") != execution.get("id"):
+        return False
+    if receipt.get("receiptDigest") != execution.get("businessReceiptDigest"):
+        return False
+    if receipt.get("releaseId") != round_view.get("packageReleaseId"):
+        return False
+    if release.get("id") != round_view.get("packageReleaseId"):
+        return False
+    if release.get("revision") != release.get("expectedRevision"):
+        return False
+    return release.get("contentDigest") == receipt.get("contentDigest")
+
+
 def consume_release_approval(round_view, sec_request, actual_payload, action_store, operation_key,
                              executor, fail_before_commit=False):
-    expected_round_status = approval_status_projection(sec_request)
-    if round_view["status"] != expected_round_status:
-        raise ValueError("APPROVAL_STATE_MAPPING_MISMATCH")
-    if round_view["secApprovalRequestId"] != sec_request["id"]:
-        raise ValueError("APPROVAL_LINK_MISMATCH")
     request_hash = digest({"action": "rbr.release.execute", "payloadHash": sec_request["payloadHash"],
                            "releaseId": round_view["packageReleaseId"]})
     idem = (sec_request["tenantId"], executor, "rbr.release.execute", operation_key)
     with action_store["lock"]:
+        # 幂等重放先返回首个 Execution；投影校验与状态读取在同一临界区，避免读到半更新的两阶段投影。
         if idem in action_store["idempotency"]:
             old_hash, old_exec = action_store["idempotency"][idem]
             if old_hash != request_hash:
                 raise ValueError("IDEMPOTENCY_PAYLOAD_MISMATCH")
             return old_exec
+        if round_view["status"] != approval_status_projection(sec_request):
+            raise ValueError("APPROVAL_STATE_MAPPING_MISMATCH")
+        if round_view["secApprovalRequestId"] != sec_request["id"]:
+            raise ValueError("APPROVAL_LINK_MISMATCH")
         if sec_request["nonceHash"] in action_store["consumedNonces"]:
             raise ValueError("APPROVAL_NONCE_REPLAY")
         if sec_request["status"] != "approved":
@@ -165,7 +198,8 @@ def consume_release_approval(round_view, sec_request, actual_payload, action_sto
         execution = {"id": "exec_" + str(len(action_store["executions"]) + 1),
                      "approvalRequestId": sec_request["id"], "nonceHash": sec_request["nonceHash"],
                      "payloadHash": sec_request["payloadHash"], "operationId": "op_release_start",
-                     "state": "accepted", "executorPrincipalId": executor}
+                     "state": "RUNNING", "reconciliationState": "PENDING",
+                     "executorPrincipalId": executor}
         action_store["consumedNonces"].add(sec_request["nonceHash"])
         action_store["executions"].append(execution)
         action_store["outbox"].append({"event": "release.execution.accepted", "executionId": execution["id"]})
@@ -173,10 +207,47 @@ def consume_release_approval(round_view, sec_request, actual_payload, action_sto
         sec_request["status"] = "consumed"
         sec_request["actionExecutionId"] = execution["id"]
         sec_request["consumedAt"] = "2026-11-06T10:00:00Z"
-        round_view["status"] = "CONSUMED"
-        round_view["secActionExecutionId"] = execution["id"]
+        # 两阶段第一阶段：SEC 已消费但业务 receipt 未核实，Round 只投影 CONSUME_PENDING 且执行 ID 为 null。
+        round_view["status"] = approval_status_projection(sec_request)
+        round_view["secActionExecutionId"] = None
         action_store["idempotency"][idem] = (request_hash, execution)
         return execution
+
+
+def verify_release_receipt(round_view, sec_request, execution, receipt, release):
+    """C-03 第二阶段：核实唯一 business receipt 与 Release CAS 后，Round 才投影为 CONSUMED。"""
+    if round_view["status"] != "CONSUME_PENDING":
+        if (round_view["status"] == "CONSUMED" and receipt is not None
+                and round_view.get("businessReceiptDigest") == receipt.get("receiptDigest")):
+            return {"status": "CONSUMED", "duplicate": True, "receiptDigest": receipt["receiptDigest"]}
+        raise ValueError("APPROVAL_CONFIRM_STATE_CONFLICT")
+    if round_view["secApprovalRequestId"] != sec_request.get("id") or sec_request.get("status") != "consumed":
+        raise ValueError("APPROVAL_LINK_MISMATCH")
+    if round_view.get("secActionExecutionId") is not None:
+        raise ValueError("APPROVAL_EXECUTION_ALREADY_PROJECTED")
+    if execution is None or execution.get("approvalRequestId") != sec_request.get("id"):
+        raise ValueError("APPROVAL_LINK_MISMATCH")
+    if (not execution.get("businessReceiptDigest") or receipt is None
+            or execution.get("state") != "SUCCEEDED"
+            or execution.get("reconciliationState") not in ("NOT_REQUIRED", "RECONCILED_SUCCEEDED")):
+        raise ValueError("APPROVAL_RECEIPT_UNVERIFIED")
+    if (execution.get("payloadHash") != sec_request.get("payloadHash")
+            or receipt.get("executionId") != execution.get("id")
+            or receipt.get("receiptDigest") != execution.get("businessReceiptDigest")
+            or receipt.get("releaseId") != round_view.get("packageReleaseId")
+            or receipt.get("contentDigest") is None):
+        raise ValueError("APPROVAL_RECEIPT_MISMATCH")
+    if (release is None or release.get("id") != round_view.get("packageReleaseId")
+            or release.get("revision") != release.get("expectedRevision")
+            or release.get("contentDigest") != receipt.get("contentDigest")):
+        raise ValueError("APPROVAL_RELEASE_CAS_MISMATCH")
+    if not receipt_verified(round_view, sec_request, execution, receipt, release):
+        raise ValueError("APPROVAL_RECEIPT_UNVERIFIED")
+    round_view["status"] = approval_status_projection(sec_request, receipt_verified=True)
+    round_view["secActionExecutionId"] = execution["id"]
+    round_view["businessReceiptDigest"] = receipt["receiptDigest"]
+    return {"status": round_view["status"], "duplicate": False, "receiptDigest": receipt["receiptDigest"],
+            "executionId": execution["id"]}
 
 
 def decide_online_gate(policy, sample_count, elapsed_seconds, failed_targets, hard_gate_passed):
@@ -465,11 +536,55 @@ def scenario_rbr10():
     require(sum(kind == "error" and value == "APPROVAL_NONCE_REPLAY" for kind, value in outcomes) == 1,
             "losing nonce race was not rejected as replay")
     require(len(request["executions"]) == 1 and request["businessSideEffects"] == 1
-            and len(request["outbox"]) == 1 and round_view["secActionExecutionId"] == request["executions"][0]["id"],
+            and len(request["outbox"]) == 1,
             "nonce, ActionExecution, RBR operation and outbox were not atomic")
-    require(sec_request["status"] == "consumed" and round_view["status"] == "CONSUMED",
-            "RBR and SEC consumed states diverged")
-    return "RBR-10 / REQ-RBR-006, REQ-SEC-004/008 / §18.3, SEQ-RBR-02: SEC request is sole decision/nonce truth; abort is clean; two consumers yield one ActionExecution and one side effect"
+    execution = request["executions"][0]
+    require(sec_request["status"] == "consumed" and sec_request["actionExecutionId"] == execution["id"],
+            "SEC request did not record the consumed nonce and its ActionExecution")
+    # 两阶段第一阶段（C-03）：SEC 已消费但业务 receipt 未核实，Round 只能是 CONSUME_PENDING。
+    require(round_view["status"] == "CONSUME_PENDING",
+            "single-phase model projected CONSUMED before the business receipt was verified")
+    require(round_view["status"] == approval_status_projection(sec_request)
+            and approval_status_projection(sec_request, receipt_verified=True) == "CONSUMED",
+            "consumed request did not split into CONSUME_PENDING versus verified CONSUMED")
+    require(round_view["secActionExecutionId"] is None,
+            "unverified CONSUME_PENDING exposed secActionExecutionId")
+    # CONSUME_PENDING 期间禁止重消费：换幂等键重新消费同一 nonce 必须被拒绝。
+    expect_error("APPROVAL_NONCE_REPLAY", consume_release_approval, round_view, sec_request, payload,
+                 request, "K-reconsume", "release_operator")
+    # 单阶段写法（直接写 CONSUMED）必须在消费入口被拒绝，避免模型只在两阶段下才通过。
+    premature = dict(round_view, status="CONSUMED")
+    expect_error("APPROVAL_STATE_MAPPING_MISMATCH", consume_release_approval, premature, sec_request,
+                 payload, request, "K-premature", "release_operator")
+    # 两阶段第二阶段：未核实 receipt 一律拒绝提升，拒绝后 Round 保持 CONSUME_PENDING。
+    receipt = {"executionId": execution["id"], "receiptDigest": "sha256:" + "aa" * 32,
+               "releaseId": "rel_001", "contentDigest": "sha256:d"}
+    release = {"id": "rel_001", "contentDigest": "sha256:d", "revision": 4, "expectedRevision": 4}
+    expect_error("APPROVAL_RECEIPT_UNVERIFIED", verify_release_receipt, round_view, sec_request,
+                 dict(execution), receipt, release)
+    succeeded = dict(execution, state="SUCCEEDED", reconciliationState="NOT_REQUIRED",
+                     businessReceiptDigest=receipt["receiptDigest"])
+    expect_error("APPROVAL_RECEIPT_UNVERIFIED", verify_release_receipt, round_view, sec_request,
+                 dict(succeeded, businessReceiptDigest=None), receipt, release)
+    expect_error("APPROVAL_RECEIPT_MISMATCH", verify_release_receipt, round_view, sec_request,
+                 succeeded, dict(receipt, receiptDigest="sha256:" + "bb" * 32), release)
+    expect_error("APPROVAL_RELEASE_CAS_MISMATCH", verify_release_receipt, round_view, sec_request,
+                 succeeded, receipt, dict(release, revision=5))
+    require(round_view["status"] == "CONSUME_PENDING" and round_view["secActionExecutionId"] is None,
+            "a rejected receipt verification mutated the Round projection")
+    confirmed = verify_release_receipt(round_view, sec_request, succeeded, receipt, release)
+    require(confirmed["status"] == "CONSUMED" and confirmed["duplicate"] is False
+            and round_view["status"] == "CONSUMED"
+            and round_view["secActionExecutionId"] == execution["id"]
+            and round_view["businessReceiptDigest"] == receipt["receiptDigest"],
+            "verified receipt did not promote the Round from CONSUME_PENDING to CONSUMED")
+    require(round_view["status"] == approval_status_projection(sec_request, receipt_verified=True),
+            "verified Round projection diverged from the SEC truth")
+    require(verify_release_receipt(round_view, sec_request, succeeded, receipt, release)["duplicate"] is True,
+            "repeated confirmation of the same receipt was not idempotent")
+    expect_error("APPROVAL_CONFIRM_STATE_CONFLICT", verify_release_receipt, round_view, sec_request,
+                 succeeded, dict(receipt, receiptDigest="sha256:" + "cc" * 32), release)
+    return "RBR-10 / REQ-RBR-006, REQ-SEC-004/008 / §18.2–18.4, SEQ-RBR-02: SEC request is the sole decision/nonce truth; abort is clean; one ActionExecution and one side effect; Round stays CONSUME_PENDING until the unique business receipt and Release CAS are verified, and a single-phase CONSUMED is rejected"
 
 
 def scenario_rbr11():
@@ -656,7 +771,7 @@ SCENARIOS = [
     ("RBR-07", "新 rollback Release 与补偿边界 [REQ-RBR-008; RUN-002/004; §20]", scenario_rbr07),
     ("RBR-08", "操作幂等作用域与同键异载荷 [C-05; §12]", scenario_rbr08),
     ("RBR-09", "Digest 关系与完整性输入 [REQ-RBR-002/004/005/006; §17]", scenario_rbr09),
-    ("RBR-10", "SEC 审批映射与 nonce 原子消费 [REQ-RBR-006; SEC-004/008; §18]", scenario_rbr10),
+    ("RBR-10", "SEC 审批映射、两阶段投影与 nonce 原子消费 [REQ-RBR-006; SEC-004/008; §18]", scenario_rbr10),
     ("RBR-11", "灰度并发扩量、部分失败与恢复 [REQ-RBR-007; FLT-003/004; EVA-005; §19]", scenario_rbr11),
     ("RBR-12", "重复回滚与 Assignment 不收敛 [REQ-RBR-008; FLT-003/005; RUN-002/004; §20]", scenario_rbr12),
     ("RBR-13", "RoleDefinition 并发冻结与 AST 闭包授权 [REQ-RBR-001/002; AST-002/003/004; §16]", scenario_rbr13),

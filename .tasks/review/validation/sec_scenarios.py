@@ -288,6 +288,18 @@ def projection_errors(request, execution):
     return errors
 
 
+def rbr_round_projection(request, execution):
+    """C-03 两阶段投影：SEC Request=CONSUMED 且业务 receipt 未核实 → CONSUME_PENDING；核实后才 CONSUMED。"""
+    if request["status"] != "CONSUMED":
+        return request["status"]
+    verified = (
+        execution["state"] == "SUCCEEDED"
+        and execution.get("businessReceiptDigest") is not None
+        and execution.get("reconciliationState") in {"NOT_REQUIRED", "RECONCILED_SUCCEEDED"}
+    )
+    return "CONSUMED" if verified else "CONSUME_PENDING"
+
+
 def rbr_link_errors(request, round_projection, execution):
     errors = projection_errors(request, execution)
     payload = request["canonicalPayload"]
@@ -298,7 +310,7 @@ def rbr_link_errors(request, round_projection, execution):
         errors.append("RBR_BIDIRECTIONAL_LINK_MISMATCH")
     if request["round"] != round_projection["round"] or request["resourceRef"]["id"] != round_projection["rbrReleaseId"]:
         errors.append("RBR_ROUND_OR_RELEASE_MISMATCH")
-    if round_projection["status"] != request["status"]:
+    if round_projection["status"] != rbr_round_projection(request, execution):
         errors.append("RBR_STATUS_PROJECTION_MISMATCH")
     for request_field, round_field in (("releaseId", "rbrReleaseId"), ("artifactId", "artifactId"),
                                        ("contentDigest", "contentDigest"), ("evaluationDigest", "evaluationDigest"),
@@ -692,6 +704,34 @@ def scenario_sec17():
     round_projection = copy.deepcopy(EXAMPLE["rbrApprovalRound"])
     execution = copy.deepcopy(EXAMPLE["actionExecution"])
     require(rbr_link_errors(request, round_projection, execution) == [], "valid RBR one-to-one example rejected")
+    # C-03 两阶段第一阶段：Request=CONSUMED 而 receipt 未核实，Round 必须是 CONSUME_PENDING。
+    require(round_projection["status"] == "CONSUME_PENDING"
+            and execution["state"] == "UNKNOWN"
+            and execution["businessReceiptDigest"] is None,
+            "single-phase example projected CONSUMED before the business receipt was verified")
+    require(rbr_round_projection(request, execution) == "CONSUME_PENDING",
+            "consumed request with unverified receipt was projected as CONSUMED")
+    premature = copy.deepcopy(round_projection)
+    premature["status"] = "CONSUMED"
+    require("RBR_STATUS_PROJECTION_MISMATCH" in rbr_link_errors(request, premature, execution),
+            "unverified receipt was accepted as CONSUMED")
+    # 第二阶段：receipt 核实后必须投影 CONSUMED，且 CONSUME_PENDING 不得滞留。
+    verified_execution = copy.deepcopy(execution)
+    verified_execution.update({"state": "SUCCEEDED", "reconciliationState": "NOT_REQUIRED",
+                               "businessReceiptDigest": digest({"receipt": "release_001"}),
+                               "finishedAt": "2026-11-06T06:00:05Z"})
+    verified_round = copy.deepcopy(round_projection)
+    verified_round["status"] = "CONSUMED"
+    require(rbr_round_projection(request, verified_execution) == "CONSUMED",
+            "verified receipt was not projected as CONSUMED")
+    require(rbr_link_errors(request, verified_round, verified_execution) == [],
+            "verified receipt rejected a CONSUMED Round")
+    require("RBR_STATUS_PROJECTION_MISMATCH" in rbr_link_errors(request, round_projection, verified_execution),
+            "verified receipt left the Round in CONSUME_PENDING")
+    unverified_digest = copy.deepcopy(verified_execution)
+    unverified_digest["businessReceiptDigest"] = None
+    require("RBR_STATUS_PROJECTION_MISMATCH" in rbr_link_errors(request, verified_round, unverified_digest),
+            "SUCCEEDED without a receipt digest was projected as CONSUMED")
     wrong_link = copy.deepcopy(round_projection)
     wrong_link["approvalRequestId"] = "approval_other"
     require("RBR_BIDIRECTIONAL_LINK_MISMATCH" in rbr_link_errors(request, wrong_link, execution), "wrong Round backlink accepted")
@@ -704,7 +744,7 @@ def scenario_sec17():
     wrong_nonce = copy.deepcopy(execution)
     wrong_nonce["nonceHash"] = digest("other-nonce")
     require("EXECUTION_nonceHash_MISMATCH" in rbr_link_errors(request, round_projection, wrong_nonce), "cross-object nonce accepted")
-    return "双向 ID／release／round／五类 digest／payloadHash／nonce 全对账；错回指、跨 Round 与摘要变化均拒绝"
+    return "双向 ID／release／round／五类 digest／payloadHash／nonce 全对账；两阶段投影：receipt 未核实为 CONSUME_PENDING、核实后才 CONSUMED；错回指、跨 Round、摘要变化与单阶段 CONSUMED 均拒绝"
 
 
 def scenario_sec18():
@@ -832,7 +872,7 @@ SCENARIOS = [
     ("SEC-14", "审计导出 READY 后撤权与下载再授权", scenario_sec14),
     ("SEC-15", "租约恢复缺 sequence／超配额对账", scenario_sec15),
     ("SEC-16", "ApprovalRequest 与 ActionExecution 同事务投影", scenario_sec16),
-    ("SEC-17", "RBR Round 双向关联与 digest 对账", scenario_sec17),
+    ("SEC-17", "RBR Round 双向关联、两阶段投影与 digest 对账", scenario_sec17),
     ("SEC-18", "ResourceRef 必填、父链、租户与 digest 负例", scenario_sec18),
     ("SEC-19", "Action 注册表重复、冲突与跨域映射", scenario_sec19),
     ("SEC-20", "LeaseUsage 聚合、重复、乱序与超配额", scenario_sec20),

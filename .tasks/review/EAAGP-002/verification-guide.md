@@ -44,3 +44,7 @@ RBR-06 的 Assignment acceptNewTasks 与旧 PENDING dispatch 断言已改为真�
 - 生产源码测试、数据库约束、独立 QA、Manager 集成验收、Human 业务验收。
 
 固定夹具、测试签名和任何历史单节点记录不扩展为当前多节点、长期或生产证明。Task Order、ADR 接受状态和协作阶段不由本验证文件改变。
+
+## 更正注（2026-11-16，RBR 两阶段投影）
+
+- 本文 L27「SEC 与 RBR 状态及关联 ID 一致」应读作**两阶段对应**：SEC Request=CONSUMED ↔ RBR Round=`CONSUME_PENDING`（receipt 未核实）；核实后 Round=`CONSUMED`。依据同上。

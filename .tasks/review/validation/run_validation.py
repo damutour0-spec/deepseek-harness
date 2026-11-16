@@ -126,6 +126,18 @@ def schema_checks(task):
         target = example["releaseTarget"]
         if target["desiredDigest"] != computed_content or target["observedDigest"] != computed_content:
             semantic_errors.append("releaseTarget digest does not match artifact")
+        # C-03 两阶段投影：CONSUME_PENDING 必须没有任何未核实的 Execution/receipt，CONSUMED 必须有核实过的 receipt。
+        round_projection = example["approvalRound"]
+        execution = example["actionExecution"]
+        if round_projection["status"] == "CONSUME_PENDING":
+            if round_projection["secActionExecutionId"] is not None:
+                semantic_errors.append("approvalRound CONSUME_PENDING exposed secActionExecutionId")
+            if execution["state"] == "SUCCEEDED" or execution["businessReceiptDigest"]:
+                semantic_errors.append("approvalRound CONSUME_PENDING conflicts with a verified receipt")
+        elif round_projection["status"] == "CONSUMED":
+            if (round_projection["secActionExecutionId"] != execution["id"]
+                    or execution["state"] != "SUCCEEDED" or not execution["businessReceiptDigest"]):
+                semantic_errors.append("approvalRound CONSUMED without a verified receipt")
     else:
         approval = example["approvalRequest"]
         if approval["payloadHash"] != d(approval["canonicalPayload"]):
@@ -139,6 +151,15 @@ def schema_checks(task):
         lease = example["offlineLease"]
         if lease["usedRuns"] > lease["maxRuns"] or lease["riskCeiling"] == "R3" or "*" in lease["allowedActions"]:
             semantic_errors.append("offlineLease violates quota/risk/action constraints")
+        # C-03 两阶段投影：SEC Request 已消费而业务 receipt 未核实，Round 只能是 CONSUME_PENDING。
+        round_projection = example["rbrApprovalRound"]
+        execution = example["actionExecution"]
+        if round_projection["status"] == "CONSUME_PENDING":
+            if execution["state"] == "SUCCEEDED" or execution["businessReceiptDigest"]:
+                semantic_errors.append("rbrApprovalRound CONSUME_PENDING conflicts with a verified receipt")
+        elif round_projection["status"] == "CONSUMED":
+            if execution["state"] != "SUCCEEDED" or not execution["businessReceiptDigest"]:
+                semantic_errors.append("rbrApprovalRound CONSUMED without a verified receipt")
     checks = [
         {"id": "SCHEMA-POSITIVE", "status": "PASS" if not positive_errors else "FAIL", "details": positive_errors or "正例符合 JSON Schema"},
         {"id": "SCHEMA-NEG-REQUIRED", "status": "PASS" if missing_errors else "FAIL", "details": missing_errors or "缺少必填字段未被识别"},
