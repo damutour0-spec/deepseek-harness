@@ -8,6 +8,7 @@ import { compileDshPackage, digestContent, loadDshToolBindings } from './compile
 import { enqueueOutbox } from './outbox.js';
 import { loadReleaseSigningConfig, signPackageRelease } from './release-signing.js';
 import { assertArtifactApprovedEvaluation, freezeAssetVersion } from './asset-production.js';
+import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from './idempotency.js';
 
 function digest(content: unknown): string {
   return digestContent(content);
@@ -40,9 +41,13 @@ async function list(pool: Pool, table: string, req: any, tenantColumn: string | 
 }
 
 export function registerV1(app: FastifyInstance, pool: Pool) {
-  // 幂等（Idempotency-Key）：POST 且带 key 时，已处理则直接返回首结果
+  // 幂等（Idempotency-Key）：POST 且带 key 时，已处理则直接返回首结果。
+  // 注意：这是全平台旧钩子（request_idempotency，key 全局），按 X-5 / P0-2 **保持原行为**，
+  // 仅把 001 的 /api/v1/assets* 前缀让给 idempotency.ts 的 SEC-ADR-09 六段键记录；
+  // 其他路由（RBR/SEC/MKT/DELIV/RUN…）继续使用旧键空间，直到 003 enforce 波次。
   app.addHook('preHandler', async (req, reply) => {
     if (req.method !== 'POST') return;
+    if (isAssetRoute(req)) return;
     const key = req.headers['idempotency-key'] as string | undefined;
     if (!key) return;
     const { rows } = await pool.query('SELECT response FROM request_idempotency WHERE key=$1', [key]);
@@ -53,6 +58,7 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   });
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method !== 'POST') return payload;
+    if (isAssetRoute(req)) return payload;
     const key = req.headers['idempotency-key'] as string | undefined;
     if (!key) return payload;
     const status = reply.raw.statusCode ?? reply.statusCode;
@@ -62,6 +68,10 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     await pool.query('INSERT INTO request_idempotency (key, response) VALUES ($1,$2) ON CONFLICT (key) DO NOTHING', [key, { status, body }]);
     return payload;
   });
+
+  // 001 资产前缀：canonical IdempotencyRecord（六段键，独立于旧全局键空间）。
+  app.addHook('preHandler', assetIdempotencyPreHandler(pool));
+  app.addHook('onSend', assetIdempotencyOnSend(pool));
 
   // ==================== 资产 Asset + AssetVersion ====================
   app.post('/api/v1/assets', async (req, reply) => {

@@ -6,6 +6,8 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { canonicalRequestHash } from './canonical-request.js';
+import { buildPrincipal, evaluateDecision } from './pdp.js';
 
 /**
  * TC-D3-SEC-05 方案 C 授予侧校验（Manager 2026-11-13 17:37 裁定、18:54 指派；SEC-03 对账 §11 第 2 条）。
@@ -110,6 +112,88 @@ async function denyPolicyWrite(pool: Pool, reply: any, audit: PolicyWriteAudit, 
   await pool.query(AUTHZ_LOG_INSERT, policyWriteAuditRow(audit, code, false, extra)).catch(() => {});
   return reply.code(status).send({ error: { code, message, requestId: audit.requestId } });
 }
+
+/**
+ * SEC PDP 路由（EAAGP-003 SEC-ADR-01／03；Dev 评审 P1-16／§7）：
+ *   - GET  `/authz/check?resource=&action=&scope=&tenantId=&list=`
+ *   - POST `/authz/check` `{ action, resource, scope?, tenantId?, context?, list?, requestId? }`
+ * 身份一律取 `req.auth`（index.ts onRequest 已认证），query/body 中的 user／principal／actor
+ * 一律 400 PRINCIPAL_OVERRIDE_FORBIDDEN，不参与授权；旧的 `allowed`/`user`/`roles` 字段保留为响应投影。
+ * 一次求值同时写 authz_log 与 authorization_decisions（PERMIT／DENY 都写）；无法落库即 503 fail-closed。
+ */
+const AUTHZ_CANONICAL_ROUTE = '/authz/check';
+const AUTHORIZATION_DECISION_INSERT = `INSERT INTO authorization_decisions
+  (id, subject, resource, action, environment, policy_version, decision, reason, decided_at,
+   tenant_id, subject_kind, request_id, policy_digest, request_hash, resource_digest, filter_scope, obligations)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),$9,$10,$11,$12,$13,$14,$15,$16)`;
+
+type AuthzEvaluationAudit = {
+  requestId: string;
+  decisionId?: string;
+  reasonCode?: string;
+  policyVersion?: string;
+  policyDigest?: string;
+  requestHash?: string;
+  resourceDigest?: string;
+  selectedTenantId?: string | null;
+  filterScope?: unknown;
+};
+
+async function denyAuthzCheck(pool: Pool, reply: any, audit: AuthzEvaluationAudit, status: number, code: string, message: string, extra: Record<string, unknown> = {}) {
+  await pool.query(AUTHZ_LOG_INSERT, [
+    String(extra.subjectId ?? 'anonymous'),
+    String(extra.resource ?? ''),
+    String(extra.action ?? ''),
+    JSON.stringify({ ...audit, ...extra }),
+    false,
+  ]).catch(() => {});
+  const { subjectId, resource, action, ...rest } = extra;
+  return reply.code(status).send({ error: { code, message, requestId: audit.requestId, ...rest } });
+}
+
+function authzInput(req: any): {
+  action: string;
+  resource: string;
+  scope: string | null;
+  requestedTenantId: string | null;
+  context: unknown;
+  list: boolean;
+  overrideFields: string[];
+  requestId: string;
+} {
+  const isGet = req.method === 'GET';
+  const query = (req.query ?? {}) as any;
+  const body = (req.body ?? {}) as any;
+  const overrideFields = isGet
+    ? (query.user !== undefined && query.user !== null && String(query.user).trim() !== '' ? ['user'] : [])
+    : ['principal', 'actor', 'user', 'subject'].filter((key) => body[key] !== undefined && body[key] !== null);
+  const rawAction = isGet ? query.action : body.action;
+  const action = typeof rawAction === 'string' ? rawAction.trim() : '';
+  const rawResource = isGet ? query.resource : body.resource;
+  let resource = '';
+  if (typeof rawResource === 'string') {
+    resource = rawResource.trim();
+  } else if (rawResource && typeof rawResource === 'object') {
+    const type = typeof rawResource.type === 'string' ? rawResource.type.trim() : '';
+    const id = typeof rawResource.id === 'string' ? rawResource.id.trim() : '';
+    if (type || id) resource = `${type || 'resource'}:${id || '*'}`;
+  }
+  const rawScope = isGet ? query.scope : body.scope;
+  const scope = typeof rawScope === 'string' && rawScope.trim() ? rawScope.trim() : null;
+  const rawTenant = isGet ? query.tenantId : body.tenantId;
+  const requestedTenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+  return {
+    action,
+    resource,
+    scope,
+    requestedTenantId,
+    context: isGet ? null : (body.context ?? null),
+    list: isGet ? String(query.list ?? '') === 'true' : body.list === true,
+    overrideFields,
+    requestId: String((req as any).id ?? 'authz'),
+  };
+}
+
 
 export function registerPolicy(app: FastifyInstance, pool: Pool) {
   // 添加权限策略（subject=角色）
@@ -267,37 +351,123 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
     return rows.map((r: any) => r.role);
   });
 
-  // 授权检查（RBAC + ABAC）
-  app.get('/authz/check', async (req) => {
-    const { user, resource, action, scope } = req.query as {
-      user?: string; resource?: string; action?: string; scope?: string;
+  // 授权检查（PDP）。身份只取 req.auth；返回 Principal + Decision（PERMIT／DENY）+ filterScope。
+  const authzCheck = async (req: any, reply: any) => {
+    const input = authzInput(req);
+    const principal = buildPrincipal(req.auth, { requestedTenantId: input.requestedTenantId });
+    if (!principal) {
+      return reply.code(401).send({ error: { code: 'AUTHENTICATION_REQUIRED', message: 'an authenticated principal is required', requestId: input.requestId } });
+    }
+    const audit: AuthzEvaluationAudit = {
+      requestId: input.requestId,
+      selectedTenantId: principal.selectedTenantId,
     };
-    if (!user || !resource || !action) {
-      return { allowed: false, reason: 'missing_params', user, resource, action };
-    }
-    const { rows: roleRows } = await pool.query('SELECT role FROM role_assignment WHERE user_id=$1', [user]);
-    const roles = roleRows.map((r: any) => r.role);
+    const denyContext = { subjectId: principal.subjectId, resource: input.resource, action: input.action };
 
-    let allowed = false;
-    if (roles.length > 0) {
-      const { rows } = await pool.query(
-        `SELECT 1 FROM policy
-         WHERE subject = ANY($1)
-           AND $2 LIKE replace(resource, '*', '%')
-           AND (action = '*' OR action = $3)
-           AND (data_scope IS NULL OR data_scope = '*' OR data_scope = $4)
-           AND effect = 'allow'
-         LIMIT 1`,
-        [roles, resource, action, scope ?? null],
-      );
-      allowed = rows.length > 0;
+    if (input.overrideFields.length > 0) {
+      return denyAuthzCheck(pool, reply, { ...audit, reasonCode: 'PRINCIPAL_OVERRIDE_FORBIDDEN' }, 400, 'PRINCIPAL_OVERRIDE_FORBIDDEN',
+        'identity is derived from the authenticated context; caller-supplied identity fields are rejected', { ...denyContext, ignoredFields: input.overrideFields });
+    }
+    if (!input.action || !input.resource) {
+      return denyAuthzCheck(pool, reply, { ...audit, reasonCode: 'AUTHORIZATION_INPUT_INVALID' }, 400, 'AUTHORIZATION_INPUT_INVALID',
+        'action and resource are required', denyContext);
+    }
+    if (input.requestedTenantId && !principal.tenantIds.includes(input.requestedTenantId)) {
+      return denyAuthzCheck(pool, reply, { ...audit, reasonCode: 'TENANT_ACCESS_DENIED' }, 403, 'TENANT_ACCESS_DENIED',
+        'the selected tenant is not an authoritative membership of the principal', denyContext);
     }
 
-    // 审计：记录授权决策（谁/资源/动作/范围/允许与否）
-    await pool.query(
-      'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
-      [user, resource, action, scope ?? null, allowed],
-    );
-    return { allowed, user, roles, resource, action, scope: scope ?? null };
-  });
+    const routeTemplate = (req as any).routeOptions?.url ?? AUTHZ_CANONICAL_ROUTE;
+    const requestHash = canonicalRequestHash({
+      method: req.method,
+      routeTemplate,
+      pathParameters: (req.params as Record<string, unknown>) ?? {},
+      query: req.method === 'GET'
+        ? { action: input.action, resource: input.resource, scope: input.scope, tenantId: principal.selectedTenantId }
+        : {},
+      body: req.method === 'GET'
+        ? null
+        : { action: input.action, resource: input.resource, scope: input.scope, context: input.context, list: input.list },
+    });
+
+    let evaluated;
+    try {
+      evaluated = await evaluateDecision(pool, principal, {
+        action: input.action,
+        resource: input.resource,
+        scope: input.scope,
+        requestHash,
+        selectedTenantId: principal.selectedTenantId,
+        context: input.context,
+        list: input.list,
+      });
+    } catch (error: any) {
+      req.log?.error?.({ err: error?.message ?? String(error), requestId: input.requestId }, 'PDP evaluation failed; authorization unavailable');
+      return reply.code(503).send({ error: { code: 'AUTHORIZATION_UNAVAILABLE', message: 'authorization policy storage is unavailable; decision not issued', requestId: input.requestId } });
+    }
+
+    const { decision, filterScope } = evaluated;
+    const decisionAudit: AuthzEvaluationAudit = {
+      requestId: input.requestId,
+      decisionId: decision.decisionId,
+      reasonCode: decision.reasonCode,
+      policyVersion: decision.policyVersion,
+      policyDigest: decision.policyDigest,
+      requestHash: decision.requestHash,
+      resourceDigest: decision.resourceDigest,
+      selectedTenantId: principal.selectedTenantId,
+      filterScope,
+    };
+    try {
+      await pool.query(AUTHZ_LOG_INSERT, [
+        principal.subjectId,
+        input.resource,
+        input.action,
+        JSON.stringify(decisionAudit),
+        decision.effect === 'PERMIT',
+      ]);
+      await pool.query(AUTHORIZATION_DECISION_INSERT, [
+        decision.decisionId,
+        principal.subjectId,
+        input.resource,
+        input.action,
+        JSON.stringify({ requestId: input.requestId, scope: input.scope, context: input.context, selectedTenantId: principal.selectedTenantId }),
+        decision.policyVersion,
+        decision.effect,
+        decision.reasonCode,
+        principal.selectedTenantId,
+        principal.kind,
+        input.requestId,
+        decision.policyDigest,
+        decision.requestHash,
+        decision.resourceDigest,
+        filterScope ? JSON.stringify(filterScope) : null,
+        JSON.stringify(decision.obligations),
+      ]);
+    } catch (error: any) {
+      req.log?.error?.({ err: error?.message ?? String(error), requestId: input.requestId }, 'authorization audit persistence failed; decision withheld');
+      return reply.code(503).send({ error: { code: 'AUTHORIZATION_UNAVAILABLE', message: 'authorization audit storage is unavailable; decision not issued', requestId: input.requestId } });
+    }
+
+    return {
+      // 旧响应投影（兼容既有调用方；allowed 由 Decision.effect 派生，不再来自 query.user）
+      allowed: decision.effect === 'PERMIT',
+      user: principal.subjectId,
+      roles: principal.roles,
+      resource: input.resource,
+      action: input.action,
+      scope: input.scope,
+      // 新契约字段
+      requestId: input.requestId,
+      principal,
+      decision,
+      decisionId: decision.decisionId,
+      effect: decision.effect,
+      policyVersion: decision.policyVersion,
+      policyDigest: decision.policyDigest,
+      filterScope,
+    };
+  };
+  app.get('/authz/check', authzCheck);
+  app.post('/authz/check', authzCheck);
 }
