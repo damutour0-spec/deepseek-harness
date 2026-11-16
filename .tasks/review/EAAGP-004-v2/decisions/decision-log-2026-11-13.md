@@ -1037,3 +1037,50 @@
 - **已实现 S3.1**：`governance/src/delivery/`（5 文件）+ 3 测试文件；**16/16 PASS**、tsc 0、证据 **E1**。
 - **P0 阻塞 5 项**：① MKT UsageGrant（S2 未实现）；② FLT DSHResource/attestation（S1b 未实现）；③ node-agent 无会话装载/Ready 协议；④ 设计基线未冻结 + DD-31 PENDING；⑤ 管理端 C01/C02/C04 API 未定义。
 - 报告：`.tasks/review/EAAGP-004-v2/deliv/impl-review-2026-11-16.md`。
+
+## li 2026-11-16 确认（Dev 评审 X-1~X-6，Manager 追加）
+
+- **依据**：li 原话「**上述需我决策 按你建议**」。
+- **X-1 `share_grant` 所有权**：**003 单写者，001 只读**。
+- **X-2 审批契约双份（002/003）**：**以 003 为单份事实源**，002 引用。
+- **X-3 Principal/Decision 字段集**：**以 003 的 12 必填字段为准**，001 升级。
+- **X-4 `resolveRoleClosure` 命名**：**统一为 `resolveRoleClosure`**。
+- **X-5 幂等键迁移范围**：**003 按 SEC-ADR-09 统一迁移**，001 只适配资产前缀。
+- **X-6 版本 ID 前缀**：**以代码实际为准**（`assetId@version`），文档修正。
+
+### 实施前置（Dev 评审 4 P0）
+
+- **P0-1** `/assets` 路由冲突：扩展现有路由族 + legacy 独立 deprecate 卡；
+- **P0-2** 幂等钩子：按 X-5 由 003 统一，001 只适配前缀；
+- **P0-3** 002 审批权威：改为 `sec-approvals.ts`（`approvals.ts` 是 M3-1 遗留）；
+- **P0-4** 003 S1 表重复：真需求是 `role_assignment` 租户化（现主键 `(user_id,role)` 无 tenant）；
+- 建议三包各补「**rebase 记录（`22c4d795`→`daed91a`）**」，否则 Task Order 责任/禁止目录无法填写。
+
+### U+FFFD 补记（QA 指出，2026-11-16）
+
+- `.tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md:286` 的 2 个 U+FFFD 已由提交 **`41d48ef`** 修复为「仓库」；
+- 本文件 :594 / :1024 的「U+FFFD 未闭合」记录**已被 `41d48ef` 取代**；
+- 修复方向已由 li 2026-11-16「按你的建议」覆盖；**待 li 追认该记录**。
+
+### Dev 评审结论摘要
+
+- 001：有条件可实施（8 切片需先修订）；
+- **002：当前 0 个切片可开工**（C-06 + AST 闭包契约未接受）；
+- 003：S0 可立即做；
+- 依赖：就绪（SEC/FLT/AUTO/MKT/DELIV）；部分（SEC PEP/PDP、AST、RBR、RUN、GW）；完全缺：无；
+- 001 S8 单一阻塞：`task_run` 无内容列，需 RUN 先开 `task_run_artifact` + `run.task.read`。
+
+## li 2026-11-16 签批 13 张政策卡（TC-D3-MGR-04，Manager 代记）
+
+- 依据：li 原话「全部按你的建议」+ 此前「如没有需要特别注意的，帮我签」。
+- 13 张卡全部签「同意推荐（A）」；签批栏已由 Manager 代记，li 可随时修订/推翻。
+- **6 项特别口径**：
+  - **RBR-P-01**：A（一期不简化），**不采纳** Manager 新增的 B（24h 事后复核）；
+  - **RBR-P-05**：A，**确认关闭 E3 五项并签署**；
+  - **RBR-P-02**：A，**采纳**「审批人 ≠ Release Operator」；quorum 数值延后；
+  - **AST-P-04**：A，**采纳**「具体规则 S8 前补齐，未补齐 fail-closed」；
+  - **AST-P-05**：A，**采纳**「S6 Tool 派生移出/二期」；
+  - **AST-P-06b**：A，**采纳**「暂不转正式 NFR」。
+- 其余 7 张：A，无附加条件。
+- 记录：decision-cards-001-002-2026-11-16.md §6 签批附录。
+- 注意：政策签批**不等于** ADR 批准；D-AST-01/02/03/04/06/07 转 accepted 仍需架构流程。

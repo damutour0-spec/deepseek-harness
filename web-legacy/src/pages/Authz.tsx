@@ -39,7 +39,6 @@ export default function Authz() {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const q = new URLSearchParams({
-      user: String(fd.get('user')),
       resource: String(fd.get('resource')),
       action: String(fd.get('action')),
     });
@@ -74,7 +73,7 @@ export default function Authz() {
       <div className="panel">
         <h2>授权检查</h2>
         <form onSubmit={doCheck}>
-          <input name="user" placeholder="user" required />
+          {/* user 从认证上下文解析，不再由前端传入（PEP/PDP 改为 Principal 权威） */}
           <input name="resource" placeholder="resource" required />
           <input name="action" placeholder="action" required />
           <input name="scope" placeholder="scope（可选）" />
