@@ -142,3 +142,8 @@ PY
 ```
 
 - 2026-11-13 实算结果：MKT-IDEM-01～08 均为 `True`；MKT-IDEM-09 输出 `NO request/requestHash`。所用文件的 SHA256：`idempotency-vector-mkt-draft.json` = `55b6e2c885fc36cfeabb5688e9e7b80a0d5f5ae8fb39bc44e6f520821878440c`，`validation/common.py` = `cfe4ea30f7e4912e44f595f15f405a6b1d17228fd472adadf56ec8e066f1899e`。
+
+## 勘误（2026-11-16，TC-MGR-07；只追加，不改上文）
+
+- §2 表 `action-registry.json` 行（L17）的「132 → **171** Action（新增 36 个 `mkt.*` + 3 个 `dsh.*`）」是本卡交付时点的数字。当前 HEAD 实测 **180 个** Action、**4 个** `dsh.*`（SEC-03 增量与 `dsh` 命名空间对齐批 `dda3c6d` 之后）。同行的 `schemaVersion`／`aliasVersion`／`registryId` 不变、`retirements` 4 条、`mkt.install.*` deprecated 均仍成立。
+- 依据：`../EAAGP-004-v2/qa/dsh-cgate-batch-2026-11-14.md` §2.2、§6 X2；2026-11-16 只读实测 `action-registry.json`。

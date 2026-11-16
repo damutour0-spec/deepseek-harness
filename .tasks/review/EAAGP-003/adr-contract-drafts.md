@@ -133,3 +133,9 @@ MKT／DSH 向量扩展（T4-CGATE C-05 提案）：`actor_kind` 随 Principal v2
 | SEC-ADR-14 | 追加 V01S～V07S 七个 v2.1 wave（SEC 契约→MKT Listing→Grant／订阅→DSH 注册→终止扩展→Console→SEC enforce），并把 W14M 的依赖收口到全部 V* wave | [顺序扩展提案](./migration-sequence-extension-proposal.json)；§10 顺序扩展段 | Manager 确认 owner 命名与目录归属＋各域 Owner 复核共享文件写入＋DB 审查 additive Migration | 删除提案文件即回到既有 19-wave 顺序；未应用任何 wave，未产生 Migration 或代码变更 |
 
 共同不变量：不新增 `approvalRequest` 必填字段；六段幂等唯一键与 canonical 化算法不变；`registryId` 保持 `eaagp-action-registry-2026-11-06`，版本只由 `schemaVersion`／`aliasVersion` 表达；历史 v1 记录不回填新 kind 或新域。
+
+## 勘误（2026-11-16，TC-MGR-07；只追加，不改上文）
+
+- §12 L100 的「登记 **9 个 requestHash 实算向量**」应读作：登记 9 个向量，其中 **8 个为 requestHash 实算**（`MKT-IDEM-01`～`08`），第 9 个 `MKT-IDEM-09`（legacy `market-install` 全局 key 隔离）是隔离断言，没有 requestHash 实算。重算 8/8 一致见 `../EAAGP-004-v2/qa/dsh-cgate-batch-2026-11-14.md` §4。
+- `data-structures.md:197` 写「登记 9 个向量」属实，不需更正。
+- 依据：`../EAAGP-004-v2/qa/dsh-cgate-batch-2026-11-14.md` §4、§6 X3。

@@ -356,3 +356,11 @@ sequenceDiagram
 2. **定性**：按 Manager 2026-11-14 01:47 更正（TC-P1-CLOSE-ARC-02，Manager 转述，不是 li 确认）：「Manager 2026-11-14 00:22 处理意见」中的「一期按 `node.last_seen` 超过 300s 判离线」只是 Manager 给 li 的**建议**，不是裁定；离线判定待 li 定。口径以 `.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:445-473`「Manager 裁定补登 2026-11-14 01:30」B6（`:467`「候选判定与离线阈值待 li 定……目前是可替换的保守默认实现；由于一期不签发任务级 Lease，实际基本不会收口」）为准。现有实现 `governance/src/task-run-offline-sweep.ts:62-84`（未跟踪，只读核实）的默认判定是：只认绑定该 TaskRun 的 `policy_lease`；最晚 Lease 已到期（`:82` `l.lease_expires_at < $3`）；`GREATEST(n.last_seen, ri.last_heartbeat)` 早于最晚 Lease 到期时间（`:84`），即「Lease 到期后再无心跳」，代码中没有 300s 常量；`:63` 自标「保守口径，【待 li 拍板第 1–2 项】」。这是保守默认实现，不是最终口径。
 3. **已查、无需更正**：:338-347（第四轮注）没有引用 00:22 意见或 `last_seen` 300s，只写「触发范围待 li 确认」，与 B6 一致；:347 的 `LEASE_EXPIRED` 出处句与 `.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:462`（B1，Manager 裁定）一致。
 4. 另：决策日志中检索不到 00:22 意见的书面记录（`.tasks/review/EAAGP-003/qa-review-report.md:133`；`.tasks/review/EAAGP-001/qa-review-report.md:77` 条件 (b)），凡引用 00:22 意见的地方，仍只是 Manager 转述，待 Manager 补登或 li 确认。
+
+## 编号注（2026-11-16，TC-MGR-07）：§11 L309／L310 撞号
+
+> 只追加，不改写上文任何原行。追加人：Manager 文档清理 Agent。路径相对 `.tasks/review/EAAGP-004-v2/`。依据：`decisions/decision-log-2026-11-13.md` L428–L444（裁定 1）、L443、L494–L501（TC-MGR-07 范围）；`qa/mgr04-residual-inventory-2026-11-14.md` §2.4、§3.4 #55、§6 U5；`architect/contract-rework/final-round/p6-new-oq-and-renumber.md` §1 C2/C3、§2。
+
+- **L309**（`| OQ-38 | 高风险离线策略 | 高风险 FORBIDDEN；低风险 TTL_ONLY | Human + SEC |`）：内容与 Human 2026-11-11 批准的「OQ-38 离线与立即终止（A. 高风险禁止离线；低风险租约到期 fail-closed）」是同一决定（`open-questions.md` L149，§5.4）；按 Manager 裁定 1，该旧号已更名 **OQ-46**（`open-questions.md` §5.5 L162、§7.1）。它与权威 OQ-38「本地工具参数约束／证据粒度／离线」（`open-questions.md` L173、L203）撞号。**本行按 OQ-46（旧号 OQ-38）读，不读作权威 OQ-38，也不读作 OQ-45。**
+- **L310**（`| OQ-43 | 终止宽限与超时 | grace 默认 10s；终止证据 deadline 30s | Human |`）：与权威 OQ-43「装载超时／重试／PARTIAL」（`open-questions.md` L178、L208，§5.3 L136 已 RESOLVED）撞号；该主题目前**没有有效编号**。p6 §2 提议新开 **OQ-50**（终止宽限 `terminationGraceMs`）与 **OQ-51**（终止证据截止 `terminationEvidenceDeadlineMs`），状态 `proposed`，由 Human 决定。**本卡不改号，待 li 定；在此之前本行只按「终止宽限／证据截止（未编号）」理解，不得读作权威 OQ-43。**
+- L309、L310 原行不改；`architect/scheduling-and-capacity.md:289` 的 OQ-37 子主题注仍待该文件入库或确认后补（`open-questions.md` §7.4 第 4 条）。

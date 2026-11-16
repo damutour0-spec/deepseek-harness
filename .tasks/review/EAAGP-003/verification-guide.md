@@ -49,3 +49,9 @@ python .tasks/review/EAAGP-003/manager-design-acceptance-check.py
 - 不能证明真实 DSH／多节点／Connector／企业微信／企业 CA／外部业务系统通过。
 
 上述系统验证仍须待设计批准后另建实施 Task Order，并由 Developer 和独立 QA 产生 E1～E3 证据。当前状态保持 `REVIEW`，不是 `ACCEPTED`。
+
+## 勘误（2026-11-16，TC-MGR-07；只追加，不改上文）
+
+- 上文 L11、L20 的「**171 个** canonical Action」是 T4-CGATE（2026-11-13/14）时点的数字。当前 `.tasks/review/EAAGP-003/action-registry.json` 实测 `actions` 为 **180 个**（SEC-03 增量入库后；其中 `dsh.*` 4 个）。两行其余表述（新增 `mkt.*`／`dsh.*`、`mkt.install.*` 标记 `deprecated`、`retirements` 4 条、V01S～V07S 不抢跑 W14M）不受影响。
+- 依据：`../EAAGP-004-v2/qa/dsh-cgate-batch-2026-11-14.md` §2.2、§6 X2；2026-11-16 只读实测（`ConvertFrom-Json` 后 `actions.Count=180`，`dsh.*=4`）。
+- 换行说明：本文件工作区原为 CRLF（HEAD blob 为 LF）；本次追加时一并把工作区现文规范化为 LF，全文无 CR，`git diff` 只显示本节新增（同 `../EAAGP-004-v2/qa/qa01-close-2026-11-16.md` §4 对工作区 CRLF 残留的说明）。

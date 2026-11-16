@@ -152,3 +152,9 @@ P1～P11 + S 共 **12 份**契约修订已产出，覆盖四方调和 §6 的全
 - 未创建表/API/Action/事件/消费者；未实现闸门/修订/终止/Lease/池语义/CA/信任锚/双人复核。
 - 未跑 E1/E2/E3、未压测、未做安全测试；所有默认值为**建议值或策略值**，未实测。
 - 未 commit/push；未伪造 Human/SEC/Manager 确认。
+
+## 6. 勘误（2026-11-16，TC-MGR-07；只追加，不改上文）
+
+- §4 第 6 点（L141）的「**P6 OQ-37.38/43**」是「**P6 OQ-37/38/43**」的笔误（`/` 误作 `.`），**不是** `OQ-37` 的子项 `.38`。读作三个撞号：终止契约 §11 的 OQ-37（执行器取消）、OQ-38（高风险离线）、OQ-43（终止宽限）。
+- 同句的收敛目标与 `p6-new-oq-and-renumber.md` 一致：OQ-37 子项 `OQ-37.cancel`（p6 §2.3，`proposed`）、OQ-38→**OQ-46**（`open-questions.md` §5.5 L162）、OQ-43→**OQ-50／51**（p6 §2.1–2.2，`proposed`，待 Human）。因此本句不涉及 OQ-45。
+- 依据：`decisions/decision-log-2026-11-13.md` L443（TC-MGR-04 遗留 U4）；`qa/mgr04-residual-inventory-2026-11-14.md` §3.4 #9、§6 U4；`p6-new-oq-and-renumber.md` §1 C1–C3、§2.3。L141 原文不改，本注为有效读法。
