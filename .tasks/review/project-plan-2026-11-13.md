@@ -268,3 +268,147 @@
   - `automation-subscription-contract.md:279` 挂起。
   - schema 本体已在 `dda3c6d` 提交。
   - 这一批等 TC-P1-IMPL-SEC-01 交付后与代码一起送 QA。
+
+## 20. 暂停状态与交接（Manager 追加，TC-MGR-17，2026-11-14 13:1x，只追加，不改上文）
+
+本节供任何新接手的 Manager 使用。详细经过见决策日志 mgr17 一节（`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md` L864 起）。
+
+### 20.1 暂停时点
+
+- **依据**：li 2026-11-14 11:57 指示（Manager 转述）：做完手上的卡、收尾后，项目暂停，不开新工作。
+- **仓库**：li 电脑 `E:\work\deepseek harness`，分支 `feat/eaagp001-ontology-skill`。HEAD 与 `origin` 都是 `0b43d887a504585d21c0271277784b8a3ef67148`。
+- **当日提交链**：
+  - `e1a4dec`：RUN-02
+  - `567aa21`：决策日志 / 项目计划 mgr08–mgr16
+  - `8a4d94b`：RBR-00
+  - `be4beb7`：SEC-01 代码
+  - `0b43d88`：SEC 契约勘误
+- **在制情况**：各模块 bot 已通知停工。AST 确认没有在制改动。`.tasks/approved/T4-ASSET/completion-report.md`（`fc229819…5533`）未跟踪，按约定不提交。
+- **本卡状态**：本节与决策日志 mgr17 为工作区追加，**尚未提交**，提交须另获 li 授权。工作区里还有其他 bot 未提交的文档改动和大量未跟踪的备份、QA 报告、证据目录，都不属于本卡，也未处理。
+
+### 20.2 工作规则摘要
+
+- **文档只追加**，不改原有行；写前核对哈希，写后报告哈希、字节数和追加行号。
+- **备份**：写前备份，后缀带卡名和时间，形如 `.bak-20261114-HHMM-<卡名>`；备份哈希须等于写前哈希。
+- **编码**：UTF-8 无 BOM，保持原换行（本仓库文档为 LF）；用 Python 或 .NET 写入，不用 PowerShell `>`。
+- **QA 只读**：不改被测文件，测试在隔离树中进行。
+- **D-16 分批提交**：先 QA，再按批次分开提交。
+- **提交须 li 明确授权**，授权原话写进提交说明。只 `git add --` 指定路径；不 force，不用 `--no-verify`，不做 amend、rebase、reset、stash 或 checkout。遇到网络错误原样重试。
+- **测试**：全量测试串行运行（`--test-concurrency=1`）；D-15 live 测试暂停。
+- **不动 `governance/.pgdata-test-*`**。
+
+### 20.3 恢复后的优先队列
+
+1. **AUTH_DISABLED 部署默认值改为开启校验**（平台小卡）：li 13:09 原话「部署配置默认开启登录校验，代码不动」。改 `deploy/docker-compose.yml:40`，本地开发需要时显式关闭。
+2. **TC-P1-IMPL-RBR-03**：`evaluationBindingDigest` / `applicability` 迁移，归 002 S2。含 QA-RBR00 的 N1、N6 和 pin 选择；由 AST 独写，跨 W01B / W03A。补上 ARC-03 过渡期缺口。
+3. **MKT 卡与 DELIV 卡**：TC-P1-IMPL-MKT-01、TC-P1-IMPL-DELIV-01，开工前提是 SEC 审批接口已交付。DELIV bot 尚未创建；MKT 卡要写明 K2（每次提交换新 `Idempotency-Key`）。
+4. **SEC**：
+   - K1：顺带过期的 UPDATE 检查影响行数。
+   - 撤回开关打开前，按 E-12-4a 实现方案 B：同租户 `mkt.*.manage` 经 MKT 代撤，审计记录操作人和申请人。
+5. **契约**：
+   - NB1：E-12-4 :780 与 E-12-4a 之间补交叉引用。
+   - `automation-subscription-contract.md:279` 仍挂起，等其他 agent 的未提交改动先提交。
+
+### 20.4 未决事项与待 li 定
+
+- `governance/.pgdata-test-*` 目录要不要清理。写入本节时实测约 60 个，包括 `sec-approvals-lifecycle` 两个。
+- evidence 目录和 QA 报告长期保留还是删除。目前多数未跟踪。
+- 开发库里 4 行小写的 `'approved'`。
+- CANCELLED 范围，以及验收包里的 78 个验收框（均未勾选）。
+- EAAGP-001～003 验收：li 先看材料。
+- mgr04 遗留清单文件，以及验收包 `acceptance-pack-001-003-2026-11-14.md`（`ddd3fcce…08a`，工作区有追加未提交）是否提交。
+- 其他遗留：TC-MGR-07、X2–X6 勘误、L174、T4-CGATE :91–92、token 测试缺口、U+FFFD、D-15 手册、TC-D3-AST-01、PD 走查、`LEASE_EXPIRED` 原因码。
+
+### 20.5 各 bot 角色与 ID
+
+| 角色 | ID |
+|---|---|
+| QA | `877b5dbb` |
+| SEC | `c139a63b` |
+| AST | `0386f8ea` |
+| 架构师 | `1cefd3aa` |
+| MKT | `33ac9228` |
+| RUN | `04a21d65` |
+| GW | `e2136945` |
+| FLT | `1639c5b4` |
+| AUTO | `61825da0` |
+| CA | `98d74205` |
+| DELIV | 尚未创建 |
+
+### §20 补遗（QA-17 C1）（Manager 追加，TC-MGR-17b，2026-11-14 13:2x，只追加，不改上文）
+
+**依据**：QA-17 报告 `.tasks/review/EAAGP-004-v2/qa/mgr17-appends-2026-11-14.md`（sha256 `A498638B0D4186706ECC9530B7EEE21D2CA52D8BCCA7AB991AC7D68C60E41BA1`，15128 B，未跟踪）的条件 C1：§20 恢复后队列（第 300–310 行）没有列出 QA-01 及补充 2–4、QA-02、QA-04、QA-05。下表全部来自写入前的实测，哈希都是 SHA256。
+
+#### ① QA 卡状态表
+
+| 卡 | 报告路径 | SHA256 / 字节 | 结论 | 遗留条件或非阻断项（实测） | 状态 |
+|---|---|---|---|---|---|
+| TC-P1-CLOSE-QA-01（001） | `.tasks/review/EAAGP-001/qa-review-report.md`（未跟踪） | `8461105D6AFEFF5CFBA082202D67A4AA5DCA6124C3AED0DC926B814E21AB36C0` / 6103 | PASS-WITH-CONDITIONS（:6、:69） | :75–79 条件 (a) 更正 a576fe50 增量段行号（应为 L114–124）；(b) Manager 补登 00:22 处理意见，或由 li 确认差分以 DRAFT 纳入基线；(c) 处理混合换行；(d) §4 第 1–6 项完成前不得标 ACCEPTED/FROZEN。§4（:59–65）未闭合 7 项 | **未关闭**。决策日志中检索不到「00:22」补登；001 `task-order.md:161` 与 `tc-d3-arc-01-v21-diff-2026-11-13.md:151` 引用了 00:22 意见（已随 `ec085ac` 提交），是否满足 (b) 待核实。(a)(c)(d) 未见处理记录 |
+| TC-P1-CLOSE-QA-01（002） | `.tasks/review/EAAGP-002/qa-review-report.md`（未跟踪） | `FF5B0B1585EE1353035C3A678DD0C2E247CC5673E8B5EC2787E6D0738F5C1C26` / 4195 | PASS-WITH-CONDITIONS（:6、:44） | :47 条件：§4 第 1–5 项完成前不得标 ACCEPTED/FROZEN；`dsh` 口径需与 003 注册表统一。§4（:35–40）：TC-D3-AST-01、R-1/R-2 实现卡、7 项 Human 决策、Developer 可实施性评审、ARC-02 差分是否纳入基线、混合换行 | **未关闭**。其中 R-1/R-2 已由 TC-P1-IMPL-RBR-00 提交（`8a4d94b`）；`dsh` 的 schema pattern 已在 `dda3c6d` 统一。其余项仍开放 |
+| TC-P1-CLOSE-QA-01（003，含 ARC-01 追加复核） | `.tasks/review/EAAGP-003/qa-review-report.md`（未跟踪） | `1E484C5682026970B32699105BF839F3A5D388CEB2920411CC2A30AC83BD6C28` / 20500 | PASS-WITH-CONDITIONS（:7、:160） | :165–170 共 5 条条件：① HEAD 中 003 的 DESIGN-E0 崩溃（`sec_scenarios.py` 的 `dsh` 修复）；② `adopted-decisions.md:106`「只用于」；③ 00:22 意见未书面记录、离线判定口径；④ 两处申报与实测不符；⑤ 混合换行与 arc-draft L286 U+FFFD。:171–178 另列未闭合项 | **未关闭**。① 已随 `dda3c6d` 提交 `sec_scenarios.py`；② 已由 `decisions/adopted-decisions.md:109-115` 更正注处理（随 `ec085ac` 提交）；③ 离线判定已由 li 09:29 裁定②定口径（本文件 §11、决策日志 :521），00:22 补登同上待核实；④ 未见处理记录；⑤ 仍开放（决策日志 :594） |
+| QA-01 补充 2–4 | 未找到单独报告 | — | — | 仓库内只在 `qa/mgr04-close-reverify-2026-11-14.md:118`、`:163`、`:174`（N6）、`:183` 提到「QA-01 补充 3/4」：要求复验 `immediate-termination.md` L330–L347，并按现场重取验收包哈希 | **未找到报告，恢复后先核实** |
+| TC-P1-CLOSE-QA-02（GW D-15 文档追加） | `.tasks/review/EAAGP-004-v2/qa/gw-d15-plan-append-check-2026-11-14.md`（未跟踪） | `FBB9CC1AAB262E688DF71B74D90F4061BCADE4132F3625990842C31640E2F26F` / 13043 | PASS（:9） | §8 非阻断 O1（PCA-03 参考错误码，实际返回 `TOKEN_NODE_MISMATCH`）、O2（`MTLS_CA_FILE` 措辞张力，建议日后澄清）、O3（只记录，不需处理） | **已完成**。被验的两个 GW 文件已随 `ec085ac` 提交，后续勘误另有 QA-06、QA-08 复验。O1、O2 未见处理记录，列入恢复后队列（低优先） |
+| TC-P1-CLOSE-QA-04（MGR-04 收口复验） | `.tasks/review/EAAGP-004-v2/qa/mgr04-close-reverify-2026-11-14.md`（已跟踪，`ec085ac`） | `CCC1892AF3A13891CAA71F48966649DF3A8ACBEE601A4C998789995A733F1E12` / 21918 | 有条件 PASS（:12） | §9（:169–175）N1–N7，处置见下文 ② | **已完成**，不需要重做。TC-MGR-04 已关闭（决策日志 :477、:491） |
+| TC-P1-CLOSE-QA-05（RUN-01 第一批） | `.tasks/review/EAAGP-004-v2/qa/run01-reverify-2026-11-14.md`（未跟踪） | `4C1D5C62443B8443273912986EB2604CEFF03E7C904379F0A31A0CE5DC17FF5B` / 27867 | PASS，附 7 项非阻断登记（:10，§9 :209–215） | ① 裁定书面化 → 已由决策日志 :445–473（01:30 补登 B1–B7）处理；② 候选判定 → 已由 li 09:29 裁定②与 RUN-02（`e1a4dec`）处理；③ 迟到证据失败路径无专门测试、是否另行告警 → 未处理；④ AUTH_DISABLED 下 sweep 无测试 → 未处理；⑤ README 末尾无换行 → 现文末字节为 LF，已不成立；⑥、⑦ 说明性 | **已完成**。RUN-01 已提交（`52463e1`）。③、④ 列入恢复后队列 |
+
+#### ② QA-04 澄清
+
+- TC-P1-CLOSE-QA-04 就是 `qa/mgr04-close-reverify-2026-11-14.md`（`ccc1892a…1e12`），结论为有条件 PASS。TC-MGR-04 已关闭（决策日志 :477、:491），**不需要重做**。QA-17 所说的「QA-04 MGR-04 pending」指的就是这张卡，现已澄清。
+- 各项处置（QA-04 §9）：
+  - **N1（条件 C1）**：已处理，见 `decisions/task-cards-2026-11-13.md:281` 更正注，以及决策日志 TC-MGR-04 关闭记录 :489–502。
+  - **N2**：已处理，决策日志 :487 补登「sweep 端点鉴权与 ttl-sweep 一致」。
+  - **N3、N4**：说明性，不需处置。
+  - **N5（条件 C2）**：已转入 TC-MGR-07（决策日志 :494 起），但 TC-MGR-07 尚未执行，**列入恢复后队列**。
+  - **N6**：「QA-01 补充 4 按现场重核验收包哈希」。验收包现为 `ddd3fcce…08a`，补充 4 的报告未找到，**列入恢复后队列**。
+  - **N7**：「`immediate-termination.md` 的 ARC-02 段另行复验」。仓库内未找到对应复验报告，**列入恢复后队列，先核实**。
+
+#### 恢复后队列补充（接 §20.3 第 5 项之后）
+
+6. **QA-01 收口**：核实补充 2–4 的报告是否存在；按 001/002/003 三份报告的条件逐项处理，包括 00:22 意见补登、a576fe50 行号与 immediate-termination 备份名两处申报更正、混合换行与 U+FFFD。条件处理完以前，三包不得标 ACCEPTED/FROZEN。
+7. **QA-04 遗留**：N5（TC-MGR-07）；N6（验收包重核）；N7（ARC-02 段复验）。
+8. **QA-05 遗留**：③ 迟到证据失败路径的测试或告警；④ AUTH_DISABLED 下 sweep 的测试。
+9. **QA-02 遗留（低优先）**：O1、O2 措辞澄清。
+
+#### ③ 完整 bot ID 表（取代 §20.5 的短 ID 表）
+
+| 角色 | 完整 ID |
+|---|---|
+| Manager（Grok Bot） | `d86116a7-3f09-4779-ab36-1f053fe6f07d` |
+| QA | `877b5dbb-0e45-4cb7-b2cd-5759ab2ce73e` |
+| SEC | `c139a63b-850b-4768-8509-3a171daef09e` |
+| AST | `0386f8ea-4118-4596-b56b-d59f8f7282de` |
+| 架构师 | `1cefd3aa-774c-489f-a641-2e40cf480ab9` |
+| RUN | `04a21d65-f69d-4ea1-80c8-d07df2e9620c` |
+| GW | `e2136945-bee3-4915-b71e-3335ba9e1c26` |
+| FLT | `1639c5b4-e48a-4524-8392-27a4c4da3d45` |
+| AUTO | `61825da0-1e58-49e0-9d9d-933b5adbe080` |
+| CA | `98d74205-bdb1-4132-ade0-821a9c829b49` |
+| MKT | 完整 ID 待 Manager 补（前缀 `33ac9228`） |
+| DELIV | 尚未创建 |
+
+### §20 补遗二（mgr17c 更正）（Manager 追加，TC-MGR-17c，2026-11-14 13:3x，只追加，不改上文）
+
+**依据**：QA-17b 报告 `.tasks/review/EAAGP-004-v2/qa/mgr17b-appends-2026-11-14.md`（sha256 `3C1716290FEC6BB08C1E3B86986DA293BEE3F981A8BB8073E04287F45A28C42D`，11001 B，未跟踪），结论为有条件 PASS。以下各项均已在写入前现场核实。
+
+- **C1（更正第 350、370 行，QA-02 的 O1/O2 已有处理）**：
+  - 第 350 行「O1、O2 未见处理记录」**作废**。GW 已追加勘误：
+    - 文件 A `.tasks/review/EAAGP-004-v2/gw/GW-D15-live-env-test-plan-2026-11-13.md`：§10.10 标题在 L297（L296 为空行），内容到 L331，对应 QA-02 §8 的 O1、O2。
+    - 文件 B `.tasks/review/EAAGP-004-v2/gw/GW-deploy-notes-2026-11-13.md`：L219 对应 O2。
+  - **QA-06 的结果**：QA-06 `.tasks/review/EAAGP-004-v2/qa/gw-d15-errata-check-2026-11-14.md`（`6C3D5CEF82C2EEE0A770F91B192A2F8CF023E1AE36D774F8FAB1ABB72AAA2113`，14035 B）复验结论为有条件 PASS（:14）：
+    - O1 通过。
+    - O2 中「CA 切片 CA-7」编号无出处（:18），列为条件 C1（:133）。
+  - **GW 的再次勘误**：GW 随后追加了两处勘误，把「CA-7」更正为有出处的表述。
+    - A 文件：§10.11，L333 起。
+    - B 文件：L220。
+  - **QA-08 的结果**：QA-08 `.tasks/review/EAAGP-004-v2/qa/gw-d15-errata2-check-2026-11-14.md`（`68CB7B62AC51B3A1ED5B45AAEED485EF587676CFF929E8CFE882253A9672701D`，16835 B）复验结论为有条件 PASS（:11），只剩条件 K1（:13）：A、B 须与含 L131 的 project-plan 同一提交入库，或在它之后提交。
+  - **入库情况（实测）**：A、B、QA-06、QA-08 报告都已随 `ec085ac` 入库（决策日志 :536），现均为已跟踪、工作区无改动。
+    - A 现为 `96F593C6…25AD` / 37194 B / 352 行。
+    - B 现为 `B28EDD89…B6D9` / 20860 B / 220 行。
+    - 二者与 QA-08 :181 所列哈希一致。
+    - A、B 在 HEAD 的 blob 等于 `ec085ac` 中的 blob。
+  - **第 370 行恢复队列第 9 项**改为：「核实 QA-08 条件 K1（提交顺序）是否已满足」。
+    - 写入本节时的实测（供核实时参考，不代替正式核实）：`ec085ac` 同时包含 A、B 与 project-plan，其中 project-plan 共 132 行，L131 即 QA-08 :58 所引的 TC-P1-CLOSE-CA-01 一行。按此，A、B 与含 L131 的 project-plan 是同一提交入库。
+- **N2**：第 356 行「QA-17 所说的『QA-04 MGR-04 pending』」更正为：该说法出自 Manager 给 QA-17 的卡面，不是 QA-17 的结论。
+- **N3**：第 359 行「决策日志 :487 补登」更正为「决策日志 :479–486 补登」。实测 :479 是标题「N2：B3 补充（sweep 端点鉴权，Manager 补登）」，:487 是该节的依据行。
+- **N4（Manager 说明）**：QA-01 补充 2–4 是 Manager 追加给 QA-01 的输入，尚未执行，所以没有单独报告（对应第 349 行）。
+- **N5**：第 386 行 MKT 的完整 ID 为 `33ac9228-8884-4096-b33f-dce75078c3ed`（Manager 已与 teammates 列表核对一致）。

@@ -861,3 +861,127 @@
 - **挂起项**：`architect/automation-subscription-contract.md:279`（「审批通过 → 订阅 ACTIVE」，与 ACTIVATION_PENDING 口径不一致）挂起，等他人对该文件的改动提交后再处理。该文件工作区已有他人未提交的 +2 行。
 - **schema 本体**：`.tasks/review/EAAGP-003/data-contracts.schema.json` 已随 `dda3c6d` 提交，工作区无改动。本批只新增 errata 文件，不改 schema 本体（li 10:25「旧 schema 定义补注已被取代」）。
 - **送 QA 时点**：契约这一批等 TC-P1-IMPL-SEC-01 交付后，与代码一起送 QA。
+
+## mgr17：QA-16 处理、10:54–13:10 提交与裁定、项目暂停（Manager，TC-MGR-17，2026-11-14 13:1x，追加，不改写原行）
+
+按时间顺序记录。每条注明出处；li 原话逐字照录；Manager 定、Manager 理解、自报分别标注。
+
+### 1. QA-16 结论与非阻断项处置
+
+- **QA-16 结论**：报告 `.tasks/review/EAAGP-004-v2/qa/mgr16-appends-2026-11-14.md`（sha256 `f47b9dc52b776efe7b81abb9626a8219b8f38478ec1265cb1dbcdab33c347707`，20053 B，未跟踪）判定 mgr16 追加为 **PASS**，附非阻断项 N1–N4（报告 :186–198）。处置如下，原行一律不改：
+  - **N1（报告 :186–188）**：:766「满足『Manager 确认后才写代码』的前提」，就 Q-09 的 sweeper 调用角色而言，当时仍是 Manager 暂定；SEC 按暂定角色编码。该角色已由 li 11:47 确认转正（见下文第 4 条），本项随之关闭。
+  - **N2（报告 :189–192）**：ARC-03 裁定 `/workspace/impl-rbr00/arc-r2-ruling.md`（`09d7aa76…c7dc`）中以下各项未登记，在此补登记：
+    - :126 范围约束：不改 `runArtifactEvaluation`，不改 SQL，不改 `v1.ts`。
+    - :132 两条变异测试：恢复「release_id 优先」、去掉 `release_id` 一致性校验，都应能把测试打红。
+    - :124、:29 由 AST 自定：是否细分「取不到 run」的错误码；是否另返回只读的「最近一次 release 绑定评估」字段。
+  - **N3（报告 :193）**：:859 记「sweep 每批 200 条由 SEC 定」。架构师评审 `/workspace/impl-sec01/arc-review-sec01.md:159` 的 Q-09 结论里写的是「每批不超过 200 行」。两处关系是：200 是评审给出的上限，具体批次大小属于 SEC 自定的实现细节，SEC 取 200。:749–752 采纳 Q-09 时漏记了这一上限，在此补记。
+  - **N4（报告 :194–198）**：
+    - :791 把「:206」说成「任务转述中的」，更正为：该行号出自 QA-15 报告本身（任务转述沿用了它）。
+    - :844 表头措辞「『前』为 HEAD blob」更正为「『前』为 HEAD 版本内容的 SHA256（与对应备份的 SHA256 一致）」。表中数值不变。
+
+### 2. li 10:54 授权，提交 `567aa21`
+
+- li 原话（10:54）：「同意提交决策日志和项目计划这两个文件，并 push」。
+- 提交 `567aa2177442652326a1d1dfdd993bc06950ec44`，父提交 `e1a4dec`。内容是本文件与 `.tasks/review/project-plan-2026-11-13.md` 的 mgr08–mgr16 追加，numstat 为 +361/0、+138/0。10:59:25 普通 push 成功；此前几次失败都是网络重置，不是被拒。由 Manager 的提交执行器提交。
+
+### 3. TC-P1-IMPL-SEC-01 第 2 步与 ARC-04 裁定
+
+- **SEC 第 2 步报告（SEC 自报）**：`/workspace/impl-sec01/report-TC-P1-IMPL-SEC-01-step2.md`，sha256 `9e6a766d7dcc54808dddf7011319a08100b83e5bff09bbb06ac415607e1cca4c`，15720 B，在共享 box 上，不在仓库内。
+- **ARC-04 裁定（Manager 采纳）**：`/workspace/impl-sec01/arc-04-ruling.md`，sha256 `a110d64452ec070704739a46e0ae924378886588c245ce2455f7057144a8de04`，39792 B，不在仓库内。共 9 条，其中第 1 条为：
+  - AUTH_DISABLED 下保持 SEC 现状，即不比较调用者的租户成员资格；数据不变量照常（`payload.tenantId` 必须等于 `tenantId`）。
+  - 要求 SEC 补 AUTH_DISABLED=true 的测试（裁定 :56、:69–73）。
+  - E-10 :729「租户照常」措辞过宽，由 E-12-1 勘误更正。
+  - 生产防线问题列为「待 li 定」（裁定 §1.5，架构师建议方案 B），见下文第 4 条。
+
+### 4. TC-P1-IMPL-RBR-00 提交
+
+- **QA-RBR00 PASS**：报告 `.tasks/review/EAAGP-004-v2/qa/impl-rbr00-2026-11-14.md`（sha256 `2cacf308faaafed2334ab96eeecbf134aa2ed9f322d9f1588498be57ffa58db7`，17915 B，未跟踪）。
+- li 原话（11:47）：「同意提交 RBR-00 这 3 个代码文件并 push」。
+- 提交 `8a4d94bf2858e96e51a122981d8e2cffcdba2423`，父提交 `567aa21`。3 个文件：`governance/src/asset-production.ts`、`governance/test/skill-manifest.test.mjs`、`governance/test/skill-manifest-pg.test.mjs`，+53/−7。12:01:23 普通 push 成功；此前多次失败都是网络重置。
+- **转入 TC-P1-IMPL-RBR-03（Manager 定，暂停恢复后再做）**：QA-RBR00 的 N1、N6，以及 pin 选择。
+- AST 的 `.tasks/approved/T4-ASSET/completion-report.md`（含 §9 勘误，sha256 `fc2298195621e9e994cb1530b013ef4f21cdc8186326e2d4a0e6d0c0cb165533`）未跟踪，按约定不提交。
+
+### 5. li 11:47 三项裁定（13:09 改判一项）
+
+- **① sweep 调用角色**：`admin`、`automation-operator` 由 Manager 暂定转为**正式**（li 11:47 确认；Manager 转述，非逐字）。:753、:790–793 与 project-plan :234、:247 的「暂定 / 待 li 确认」随之关闭。原行不改。
+- **② 撤回权限选 B**：以契约 E-12-4a（`sec-approval-api-contract.md` L800–807）的措辞为准。
+  - 同租户、持有 `mkt.*.manage` 的人可以经 MKT 代为撤回，审计同时记录操作人和申请人。
+  - 一期开关默认关闭，这次不实现。
+  - 注：Manager 向 SEC 转达时简写成了「同租户管理员」，与 E-12-4a 措辞不一，即 QA-SEC01b 非阻断项 NB3。以 E-12-4a 为准。
+- **③ AUTH_DISABLED 生产防误开**：
+  - 11:47 li 先选方案 A（维持现状，靠部署清单写明 `DEPLOYMENT_ENV=production`）。
+  - Manager 提出不同意见：架构师建议方案 B；`deploy/docker-compose.yml:40` 默认 `AUTH_DISABLED: "true"` 且未设 `DEPLOYMENT_ENV`，属于默认放开的防线。
+  - li 13:09 改判，原话：「部署配置默认开启登录校验，代码不动」。即把 `deploy/docker-compose.yml:40` 的默认值改为开启校验，本地开发需要时显式关闭；`production-config.ts` 等代码不改。
+  - 实施列为暂停恢复后的第一张卡（平台小卡）。写入本节时该行仍为 `AUTH_DISABLED: "true"`。
+
+### 6. 架构师对 N1 浮点数结论的改判
+
+- 架构师对浮点数（评审 :98 第 2 条约束，即本文件 mgr16 N5 中的 ②）先是结论「拒绝全部小数」，后改判为「**接受有限小数，拒绝 -0**」。
+- 改判依据：`.tasks/review/EAAGP-004-v2/architect/automation-subscription-contract.md:88` 有 `"onFailureRate": 0.2`。
+- 契约 `sec-approval-api-contract.md:829` 已写明「arc-review-sec01 :98 所说『浮点数……拒绝』的表述作废，以本条为准」。
+
+### 7. 契约勘误 ARC-05 / 05b / 05c（架构师写入；已随 `0b43d88` 提交）
+
+前后哈希都已用 `contract-rework/` 下的备份实测核对。
+
+| 卡 | 文件 | 前 → 后 | 追加行 | 内容 |
+|---|---|---|---|---|
+| TC-P1-IMPL-ARC-05 | `sec-approval-api-contract.md` | `FB45738D…467B` → `1BAA808C…`（49429 B） | L748–799 | E-12-1～6 |
+| TC-P1-IMPL-ARC-05 | `approvals-schema-migration.md` | `71220214…E8BC` → `F1F13805…94A2`（21721 B） | L371–389 | 勘误注（ARC-04 第 2、7 条） |
+| TC-P1-IMPL-ARC-05b | `sec-approval-api-contract.md` | `1BAA808C…` → `4028DCB6…`（50134 B） | L800–807 | E-12-4a |
+| TC-P1-IMPL-ARC-05c | `sec-approval-api-contract.md` | `4028DCB6…` → `AA2950BD24086808CA60D28EAC6D9A6C17E0E7091F3FBCFC2E68DCBA895A6B28`（51696 B） | L808–829 | E-11a、E-12-3a |
+
+- 备份名：
+  - `sec-approval-api-contract.md` 为 `.bak-20261114-1145-impl-arc05`、`-1150-impl-arc05b`、`-1154-impl-arc05c`。
+  - `approvals-schema-migration.md` 为 `.bak-20261114-1146-impl-arc05`。
+
+### 8. QA 中间记录与 SEC 第 3 步
+
+- **QA 暂停时的中间记录**：`/workspace/impl-sec01/qa-sec01-interim-findings.md`，sha256 `e9148e51100cdf648ab19f89003f3bb547f9c5dc2634518adf3e3a5fc79b5c26`，不在仓库内。
+- **SEC 第 3 步报告（SEC 自报）**：`/workspace/impl-sec01/report-TC-P1-IMPL-SEC-01-step3.md`，sha256 `a415d5df34c706662e9d76f7406e5afc2c0308401d6e821e10a079a85c98353d`，27405 B，不在仓库内。
+- **Manager 对 SEC 四个问题的决定（Manager 定）**：
+  - **K1**：顺带过期的 `UPDATE … WHERE status='PENDING'` 不检查影响行数（第 3 步报告 :275）。暂停恢复后处理。
+  - 撤回措辞以 E-12-4a 为准。
+  - SEC 报告里的「807 行」是笔误：报告按旧版本写行数，哈希却是当前版本；契约现为 829 行，即 QA-SEC01b NB2。
+  - **K2**：MKT 卡要写明每次提交都换新的 `Idempotency-Key`（第 3 步报告 :278，ARC-04 §3.2）。
+
+### 9. QA-SEC01b PASS
+
+- 报告 `.tasks/review/EAAGP-004-v2/qa/impl-sec01-2026-11-14.md`（sha256 `7fb1d787b444ad76629febdc660e845ca66ff6c44ed7d7737c67dffbd5206184`，16840 B，未跟踪）判定 **PASS**：
+  - 全量 446/446，fail 0（报告 :20、:83）；用例数 446 = 基线 391 + SEC 55。
+  - 变异 M1–M7 共 7 个，全部先红后绿（:21）。
+  - §8 列出允许提交的 17 个文件。
+- 非阻断项（报告 :166–170）：
+  - **NB1**：E-12-4 :780「MKT 不得代用户撤回」与 E-12-4a 之间缺交叉引用。4a 已取代 :780，恢复后在正文补一句交叉引用。
+  - **NB3**：撤回措辞不一，见上文第 5 条 ②。
+  - **NB4**：SEC 第 2 步自检 HEAD 时一度有误，第 3 步已自行更正。
+  - NB2 见上文第 8 条。NB5 是 QA 侧的隔离树位置问题，已在报告中披露。
+
+### 10. li 13:09 授权，提交 SEC-01 代码与契约
+
+- li 原话（13:09）：「同意提交 SEC-01 的 15 个代码文件和 2 个契约勘误文件（分两次提交）并 push」。
+- 提交前 17 个文件逐个核对 SHA256，与 QA 报告 §8 一致（bad=0）。
+- **代码提交**：`be4beb7265d9c05712e5b6127c96e66ae1cafc27`，父提交 `8a4d94b`。15 个文件，+2444/−13，其中 12 个是新文件。
+- **契约提交**：`0b43d887a504585d21c0271277784b8a3ef67148`，父提交 `be4beb7`。`sec-approval-api-contract.md` +205、`approvals-schema-migration.md` +30，合计 +235/0。
+- 13:10:41 普通 push 成功（`8a4d94b..0b43d88`），`ls-remote` 为 `0b43d88`。由 Manager 的提交执行器提交。
+
+### 11. li 11:57 指示：项目暂停
+
+- li 指示（11:57，Manager 转述，非逐字）：做完手上的卡、收尾后，项目暂停，不开新工作。
+- 手上的卡已全部完成：RBR-00、SEC-01、ARC-05/05b/05c，以及本收尾卡 TC-MGR-17。暂停状态与恢复后的交接见 project-plan §20。
+
+### mgr17b 勘误（Manager，TC-MGR-17b，2026-11-14 13:2x，追加，不改写原行）
+
+依据 QA-17 报告 `.tasks/review/EAAGP-004-v2/qa/mgr17-appends-2026-11-14.md`（sha256 `A498638B0D4186706ECC9530B7EEE21D2CA52D8BCCA7AB991AC7D68C60E41BA1`，15128 B，未跟踪）。B1、B2、B3、B5 见该报告 :211–215。C1 的处理见 project-plan「§20 补遗（QA-17 C1）」。
+
+- **B1（push 时间）**：:885 写「10:59:25 普通 push 成功」。`567aa21` 的 push 时间以本地 reflog 为准：`refs/remotes/origin/feat/eaagp001-ontology-skill@{2026-11-14 10:59:24 +0800}: update by push`，即 10:59:24（UTC+8）。10:59:25 是 push 输出后记录的时间。原行不改。
+- **B2（Manager 转述）**：:907「撤回权限选 B」和 :912「11:47 li 先选方案 A」都是 **Manager 转述**，不是 li 原话；契约 E-12-4a 对同一裁定也标了「经 Manager 转达」。原行不改。
+- **B3（Manager 理解）**：:914 与 project-plan :302 中，13:09 原话「部署配置默认开启登录校验，代码不动」之后的展开都是 **Manager 理解**，不是 li 原话。具体是：:914「即把 `deploy/docker-compose.yml:40` 的默认值改为开启校验，本地开发需要时显式关闭；`production-config.ts` 等代码不改」，以及 project-plan :302「改 `deploy/docker-compose.yml:40`，本地开发需要时显式关闭」。原行不改。
+- **B5（「逐字照录」的含义）**：:867「li 原话逐字照录」的意思是：与 li 在聊天中的原话（经 Manager 转达）以及对应提交说明中的授权行一致（Manager 说明）。本文件之前的段落里没有这些原话的原文，QA 只能核到与提交说明一致。
+
+### mgr17c 勘误（Manager，TC-MGR-17c，2026-11-14 13:3x，追加，不改写原行）
+
+依据 QA-17b 报告 `.tasks/review/EAAGP-004-v2/qa/mgr17b-appends-2026-11-14.md`（sha256 `3C1716290FEC6BB08C1E3B86986DA293BEE3F981A8BB8073E04287F45A28C42D`，11001 B，未跟踪），结论为有条件 PASS。
+
+- **N1**：:977「10:59:25 是 push 输出后记录的时间」是 **Manager 推断**，QA-17 原文写的是「可能是」。以 reflog 的 10:59:24 为准这一结论不变。
+- **C1 更正摘要**：project-plan「§20 补遗」把 QA-02 的 O1/O2 写成「未见处理记录」，这一说法作废。实际情况：GW 已追加勘误（A §10.10、B L219），QA-06 复验后又追加了 A §10.11 和 B L220；QA-06（`6C3D5CEF…`）和 QA-08（`68CB7B62…`）已复验，相关文件随 `ec085ac` 入库（本文件 :536）。恢复队列第 9 项改为核实 QA-08 条件 K1，详见 project-plan「§20 补遗二（mgr17c 更正）」。
