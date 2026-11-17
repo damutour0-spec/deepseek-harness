@@ -40,4 +40,6 @@ export const migrations = [
   'migration-v31-market-grant.sql',
   // T4-DELIV S3.2/S3.3：会话 / SessionManifest / SessionLease / Ready 证据（E-01～E-03 持久化）。
   'migration-v32-deliv-session.sql',
+  // SEC PEP/PDP 补齐 + SEC-ADR-09 六段键 IdempotencyRecord（expand；旧全局键表不动）。
+  'migration-v33-sec-pdp-idempotency.sql',
 ];
