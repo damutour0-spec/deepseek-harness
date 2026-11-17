@@ -174,3 +174,70 @@ git diff --check
    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+
+## 当前有效状态（2026-11-14，TC-P1-CLOSE-ARC-01）
+
+> 只追加，不改上文任何原行（含第 5 行 Status、第 19 行 Manager Acceptance、第 57 行 `[ ]` 标记、第 102–110 行状态表和第 112–176 行 SEC 各注）。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8），基线 HEAD `1fa4a3f`。本节不是 §10 状态表的状态行（状态行由 Manager 按 TC-D3-MGR-01 追加，`../eaagp-001-003-audit-retro-2026-11-13.md:113-117`），不标 ACCEPTED／FROZEN。
+
+### 1. 被取代的旧行与以哪条为准
+
+| 旧行 | 原文要点 | 被哪条更晚记录取代 | 以哪条为准 |
+|---|---|---|---|
+| 第 5 行 | 「REVIEW（Manager 设计验收 `CHANGES_REQUIRED`，待 Architect C 定向修订……）」 | 第 110 行（2026-11-10「REVIEW（跨域门禁已关闭，待 Human 设计验收）」「SEC Manager 复跑 P1=0、P2=0」）；`./manager-design-acceptance.md:9`「2026-11-09 最新复审：PASS，P1=0、P2=0」及 §10 第 150–163 行 | 第 110 行。状态仍为 REVIEW，不是 ACCEPTED。 |
+| 第 19 行 | 「Manager Acceptance：**CHANGES_REQUIRED（P1 × 4，P2 × 4）**」 | 同上；结构化结果 `./manager-design-acceptance-results.json:6-8`「"overallStatus": "PASS"」「"p1Failed": 0」「"p2Failed": 0」（已提交版本见 `a51f879`，executedAt 2026-11-10T09:35:43+08:00；工作区另有 2026-11-12 复跑版本，未提交，结论相同） | P1=0、P2=0（逐条见第 2 节）。 |
+| 第 109 行 | 2026-11-06「REVIEW / CHANGES_REQUIRED」 | 第 110 行 | 第 110 行。 |
+| `./manager-design-acceptance.md:148` | §9「最新 Manager 交叉检查复跑仍为 **CHANGES_REQUIRED，P1=4、P2=4**」 | 同文件 §10 第 150–163 行（2026-11-09 返工复审） | §10。 |
+| 第 141–143 行（SEC-01 对齐注第 3 条） | 一期终止状态仍为 `CANCELLED` | 第 152–164 行、第 166–176 行两条更正注；`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:277-284`、`:412-421` | `CANCELLED` 覆盖取消路径与 SP3 路径；复核到期、复核驳回、`AWAITING_REVIEW` 下外部终止走 TERMINATED 链；离线 Lease 到期按 OQ-52 方案 3（见第 3 节）。 |
+
+另依决策日志第 410 行（li 23:20 范围）：EAAGP-001～003 本次不冻结，仍为 REVIEW／DRAFT，待独立 QA 与 Human 验收。
+
+### 2. P1×4、P2×4 逐条核对（原始清单：`./manager-design-acceptance.md:44-101`）
+
+关闭依据总述：`./manager-design-acceptance.md:150-161` §10「MGR-SEC-01～07、09 全部 PASS」；`./manager-rework-response.md:23-30` 逐项响应；`../cross-domain-joint-review.md:22`。2026-11-14 00:10（UTC+8）在 box 只读副本复跑 `manager-design-acceptance-check.py`：MGR-SEC-01～07、09 共 8 项全部 PASS，P1=0、P2=0。同次 MGR-SEC-08（INFO，相对链接）报 FAIL，原因是副本未包含 `docs/`、`governance/` 等链接目标，与 `./qa-sec03-cancelscope2-reverify-2026-11-13.md:91` 的同类说明一致，不属于 P1／P2。同次 `run_validation.py` 为 `schema=4/4 scenarios=22/22 overall=PASS`。以上均为 DESIGN-E0／Manager 设计交叉检查，不是实现验收或独立 QA。
+
+| # | 编号 | 原问题 | 结论 | 关闭证据 |
+|---|---|---|---|---|
+| 1 | P1-01 / MGR-SEC-01 | 审批与执行正例互相矛盾：`actionExecution` 已引用 `approval_001`，审批仍为 `APPROVED`，`actionExecutionId`／`consumedAt` 为空（`./manager-design-acceptance.md:46-52`） | 已关闭 | `./data-examples.json:93`「"status": "CONSUMED"」、`:98` `consumedAt`、`:99`「"actionExecutionId": "execution_001"」；场景 SEC-16 PASS；结果 JSON `./manager-design-acceptance-results.json:19` MGR-SEC-01 PASS |
+| 2 | P1-02 / MGR-SEC-02 | RBR Round 与 ApprovalRequest 一对一关系在正例中不成立（`:54-60`） | 已关闭 | `./data-examples.json:95`（approvalRequest.`rbrRoundId`=`rbr_round_001`）、`:124`（rbrApprovalRound.`approvalRequestId`=`approval_001`）；场景 SEC-17 PASS；结果 JSON `:35` MGR-SEC-02 PASS |
+| 3 | P1-03 / MGR-SEC-03 | 租约用量快照不一致：`usedRuns=0` 而 `quotaDelta.runs=1`（`:62-68`） | 已关闭 | `./data-examples.json:191`「"usedRuns": 1」、`:205`「"quotaDelta": {"runs": 1, …}」；`./data-structures.md` §6；场景 SEC-20 PASS；结果 JSON `:49` MGR-SEC-03 PASS |
+| 4 | P1-04 / MGR-SEC-04 | 「七段幂等键」实际只有六段（`:70-75`） | 已关闭 | `./data-structures.md:179`「这是**六段唯一键**；requestHash 是独立不可变比较字段，不加入唯一键」、`:244`；`./architecture-design-package.md:149`、`:186`；全包检索「七段」只剩历史描述（`./design-optimization-report.md:45`、`:81`，`./manager-design-acceptance.md:70-75`、`:124`），无残留错误表述；结果 JSON `:61` MGR-SEC-04 PASS |
+| 5 | P2-05 / MGR-SEC-05 | Action 注册表缺少单一机读来源（`:79-83`） | 已关闭 | `./action-registry.json`、`./action-registry.schema.json`；`../validation/sec_scenarios.py:19`「REGISTRY_PATH = DESIGN / "action-registry.json"」；场景 SEC-19 PASS（2026-11-14 复跑：180 个 Action 从同一 JSON 加载）；结果 JSON `:80` MGR-SEC-05 PASS |
+| 6 | P2-06 / MGR-SEC-06 | RECONCILED 状态口径冲突（`:85-89`） | 已关闭 | `./data-contracts.schema.json:260`「"state": {"enum": ["ACCEPTED", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN"]}」；`./data-structures.md:162`、`:165`「`state=UNKNOWN` 是不可变历史事实；对账只更新 reconciliationState」；`./sequence-diagrams.md:270`；场景 SEC-21 PASS；结果 JSON `:92` MGR-SEC-06 PASS |
+| 7 | P2-07 / MGR-SEC-07 | `ApprovalRequest.resourceRef` 约束退化为 `{"type":"object"}`（`:91-95`） | 已关闭 | `./data-contracts.schema.json:130`「"resourceRef": {"$ref": "#/$defs/resourceRef"}」；场景 SEC-18 PASS；结果 JSON `:109` MGR-SEC-07 PASS |
+| 8 | P2-08 / MGR-SEC-09 | 部分反例常量自证（SEC-07 固定目的地、SEC-12 固定 DENY）（`:97-101`） | 已关闭 | `../validation/sec_scenarios.py:458` `scenario_sec07`，`:468` 未批准目的地 `unapproved-soc` 期望 `EGRESS_DENIED`；`:545` `scenario_sec12`，`:588`「真实高风险重评：roleVersion／environment／resourceDigest／runtimeBinding 变化均 DENY」；结果 JSON `:119` MGR-SEC-09 PASS |
+
+结论：8 项均已关闭，证据充分，本卡不需要定向修订。
+
+### 3. OQ-52 Q4 同步
+
+- 入账出处：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:412-421`（提交 `b7d5de4`）。第 421 行把第 281 行「TERMINATED_UNCERTAIN 一期不写入」替换为「TERMINATED_UNCERTAIN 一期写入」（方案 3）。方案 3 即 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md:43-59`：控制面终止链，原因 `LEASE_EXPIRED`。
+- 已同步：
+  - `./architecture-design-package.md` 第 281–296 行「OQ-52 Q4 同步注」：取代第 267 行末分句，第 269 行指向 OQ-52。
+  - `./human-decision-checklist.md` 第 333–342 行「OQ-52 Q4 同步注」：取代第 299 行末分句，改读第 80 行离线终态，第 301 行指向 OQ-52。
+- 未改：`./sequence-diagrams.md`。其中没有「一期不写入」的表述；第 292 行只写「另见 DRAFT-ARC-OQ-01」，不构成冲突；SEQ-SEC-07（第 171 行起）是 OfflineLease 动作租约时序，不涉及 TaskRun 终态。离线 Lease 到期收口目前没有时序图，是否补图由 Manager 决定。
+- 本包内仍写有旧口径、但不在本卡同步范围的文件：`./arc-draft-003-h12-diff-2026-11-13.md:59`、`:205`（「`TERMINATED_UNCERTAIN` 状态保留，一期不写入」），以及 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md:110`、`:124`（Q4 仍写开放、未勾选）。二者都是草稿或方案页，是否追加同步注由 Manager 决定。
+
+### 4. 当前仍缺
+
+- 本包独立设计 QA（按 AC-1～AC-8，TC-D3-QA-02，审计复盘第 231–235 行）：未开始，没有 `./qa-review-report.md`。已有的 QA 报告只覆盖 T4-CGATE 增量与各条对齐注：`./qa-t4-cgate.md:25` 有条件 PASS → `./qa-t4-cgate-cond1-correction-reverify-2026-11-13.md:17` PASS。
+- Security Specialist／Developer 评审：第 57 行仍为 `[ ]`。
+- Human 目标设计验收（TC-D3-MGR-06）：未进行。验收清单见 `../EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md`。
+- 基线注意：本目录仍有未提交的 T4-CGATE 增量，包括已跟踪修改 `./adr-contract-drafts.md`、`./data-contracts.schema.json`、`./data-structures.md`、`./verification-guide.md`、`./scenario-validation-report.md`、`./manager-design-acceptance-results.json`，以及未跟踪 `./qa-t4-cgate.md`、`./idempotency-vector-mkt-draft.json`、`./migration-sequence-extension-proposal.json`（2026-11-14 `git status`）。上文第 2 节的部分证据行（如 `./data-contracts.schema.json:129-130`）取自工作区版本。是否纳入本次验收基线由 Manager／li 决定（审计复盘第 239 行 TC-D3-MGR-05 批 1）。
+
+---
+
+## Dev 可实施性评审（2026-11-16，Full-stack Developer Agent）
+
+> 只追加，不改上文任何原行（含第 5 行 Status、第 19 行 Manager Acceptance、第 57 行 `[ ]` 标记、第 112–176 行 SEC 各注）。评审文件：[EAAGP-001／002／003 三包 Full-stack 可实施性评审](../EAAGP-004-v2/dev-feasibility-001-003-2026-11-16.md)。性质：只读评审 + 文档，未改生产代码、未改 Migration、未 commit。`npm test` 与 DESIGN-E0 复跑均 **NOT RUN**（理由见评审文件 §9）。
+
+- **Dev 部分结论**：**有条件可实施**。S0（契约／路由清单／Human 决策）可立即做；S1 需先改表清单；S2 需先补 PEP 输入契约；S8 属 E3 外部材料，不构成开发切片。本追加注只关闭第 57 行中「Developer」这一项；**Security Specialist、QA、Manager、Human 评审仍未完成**，第 57 行整体不得据本注勾选。
+- [x] Developer 可实施性评审（仅 Dev 部分；Security Specialist／QA／Manager／Human 见原第 57 行，仍开放）
+- **P0-1（阻断）**：`implementation-slices.md:48` 的 S1 写「新增租户化 RoleAssignment、PolicyVersion、ShareGrant、三类身份版本、Approval／Execution／Lease／Audit／Export 初表、新 IdempotencyRecord」，但 `policy_versions`、`approvals`、`approval_decisions`、`approval_nonce`、`market_lease`、`policy_lease`、`authorization_decisions`、`authz_log` **已在库中并有路由**（`sec-approvals.ts` 7 条、`sec-resource-revocation.ts` 7 条、`delivery/*`、`market/*`）。按「初表」实施会重复建表。真正缺的是：`role_assignment` 租户化（现主键 `(user_id, role)`、无 tenant）、ShareGrant、身份版本、IdempotencyRecord、AuditEvent／Checkpoint、ExportJob。替代见评审文件 U-09。
+- **P1 要点**：
+  - 「MKT 当前无路由」已过时：`index.ts:156` `registerListingApi`、`:159` `registerGrantApi` 已注册，`market/*` 12 张表、`mkt.*` 44 个动作已就绪（`adr-contract-drafts.md:40`、`implementation-slices.md:39,90`、`permission-matrix.md:148` 需改写为「已有路由，补 PEP／租户回填」）。
+  - PEP 输入契约缺机读定义：`$defs` 有 `principal`（12 必填）与 `decision`（12 必填），**没有 authorization request**；而 001 自行拟的 5 字段 principal 请求在 003 schema 下必然校验失败。建议 003 增 `$defs.authorizationRequest` 并明确 projection 规则。
+  - shadow 阶段要求「旧／新 Decision 并算」，但 `/authz/check` 是 allow-only、信任 `req.query.user`、无 decisionId／policyDigest，无法产出可对比 Decision；须降级为「旧 allowed 布尔 vs 新 effect」的映射对比。
+  - 审计链要求独立 Audit 键签名 + WORM 锚定，当前无 TRIGGER／FUNCTION／DB 角色基础设施，`migrate-up.mjs` 又按 `;` 切分 SQL，触发器／函数体迁移不可执行，需先修 runner 或先落应用层。
+  - TaskRun 暂停口径：`fleet-v1.ts` 已对 `/pause`、`/paused`、`/resume` 返回 409 `PAUSE_NOT_SUPPORTED`；`human-decision-checklist.md:173`、`permission-matrix.md:238`、`architecture-design-package.md:116`、`sequence-diagrams.md:166-167` 的「可暂停」仍待按上文第 137 行对齐注修订（文档债，不阻断实施但会被 QA 再次打回）。
+- **基线风险（P0 根因）**：设计基线 `22c4d795` 至今 **86 个提交**。T4-SEC 的 Action 注册表／审批／密钥／撤销相关代码与测试已在库（`sec-approvals.ts`、`sec-resource-revocation.ts`；注意 Principal／Decision v2 目前**只有设计契约**，代码中没有统一 Principal 对象），T4-CGATE 的 C-01～C-07 契约增量、T4-RUN／T4-MKT／T4-DELIV 均已落地。S1／S4 的现状描述需按当前代码 rebase。
+- **跨包待裁定**：`share_grant` 与 EAAGP-001 S1 争用同一张表（建议 003 单写者、001 只读视图）；幂等六段键迁移范围（建议 003 全平台主责，001／002 只适配）；Principal／Decision 字段集（建议 003 为权威，其他包用 projection）。见评审文件 §6 X-1、X-3、X-5。

@@ -166,3 +166,19 @@ git diff --check
 
 1. **涉及的行**：:155（第二轮更新注说明行）、:160（MGR-04 签批卡以验收包代替）、:161（TC-D3-ARC-01 差分以 DRAFT 身份纳入基线）都引用「Manager 2026-11-14 00:22 处理意见」。这三处都不涉及离线判定，Manager 2026-11-14 01:47 更正（TC-P1-CLOSE-ARC-02，Manager 转述，不是 li 确认）不改变其含义。
 2. **补充**：另：决策日志中检索不到 00:22 意见的书面记录（`.tasks/review/EAAGP-003/qa-review-report.md:133`；`.tasks/review/EAAGP-001/qa-review-report.md:77` 条件 (b)），凡引用 00:22 意见的地方，仍只是 Manager 转述，待 Manager 补登或 li 确认。
+
+---
+
+## Dev 可实施性评审（2026-11-16，Full-stack Developer Agent）
+
+> 只追加，不改上文任何原行（含第 5 行 Status、第 58–60 行 `[ ]` 标记）。评审文件：[EAAGP-001／002／003 三包 Full-stack 可实施性评审](../EAAGP-004-v2/dev-feasibility-001-003-2026-11-16.md)。性质：只读评审 + 文档，未改生产代码、未改 Migration、未 commit。`npm test` 与 DESIGN-E0 复跑均 **NOT RUN**（理由见评审文件 §9）。
+
+- **Dev 部分结论**：**有条件可实施**（8 个切片均需先修订设计或基线：S1／S2 是架构级边界问题，S3～S8 以 rebase + Action 补登为主）。本追加注只关闭第 60 行中「Developer 可实施性评审」这一项；**QA 独立评审、Manager 集成评审、Human 最终验收仍未完成**，第 60 行整体不得据本注勾选。
+- [x] Developer 可实施性评审（仅 Dev 部分；QA／Manager／Human 见原第 60 行，仍开放）
+- **P0（阻断，实施前必须改设计）**：
+  1. S1 在 `governance/src/v1.ts` 「新增 `/assets`、`/assets/:id`、`/assets/:id/versions`」不可按原文实施：无前缀路由与 `governance/src/assets.ts` 的 `/assets` 同名（`assets.ts:22,36,50`，注册于 `index.ts:116`，早于 `registerV1` 的 `index.ts:136`），Fastify 启动即冲突；若读作 `/api/v1/assets` 则与 `v1.ts` 现有三条路由重复。替代见 U-01。
+  2. S2 「通用幂等」新建 `IdempotencyRecord` 会替换 `v1.ts` 中对**全部 POST** 生效的 `request_idempotency` 钩子（`migration-v31.sql:103`），属 SEC／MKT／DELIV／RUN 全平台行为变更。替代见 U-02（建议由 003 按 SEC-ADR-09 统一迁移，001 只适配资产前缀）。
+- **P1 要点**：全部 `.ts` Migration 不可执行（runner `migrate-up.mjs` 只读 `.sql` 且按 `;` 切分，见 U-03）；测试路径 `src/**/__tests__/*.test.ts` 不被 `governance/test/*.test.mjs` runner 收集（U-04）；DB 触发器 + 最小权限角色当前无基础设施（U-05）；S3／S4／S5／S8 的 5 组新表与 `connector_*`／`ontology_term_mappings`／`schema_import_runs`／`studio_*`／`skill_regression_fixtures` 重复（U-06）；S8 缺 TaskRun 内容与来源撤权接口（U-11）。
+- **契约硬矛盾（实施前必须修正）**：版本 ID 三套前缀（`av_`／`aver_`／代码实际 `assetId@version`）、`version` integer vs semver TEXT、`lifecycleStatus` 大小写、`^tenant_`／`^asset_` vs Demo 的 `tenant-A`／`asset-A`、`canonicalKind` 枚举缺 `knowledge` 等 4 类、`variant.kind` 与「Tool 派生」用例互斥；另 S1／S2／S3／S7／S8 引用了注册表里不存在的动作（`readMetadata`／`readEvaluation`／`readEndpoint`／`readSecretRef`／`highRiskApprove`／`readRuntimeReference`／`readSourceTaskRun`／`attachEvidence`），PEP fail-closed 下会直接 403。详见评审文件 §3.4（C-1～C-10）。
+- **基线风险（P0 根因）**：设计基线 `22c4d795` 至今 **86 个提交**、共享 Migration 由 22 增至 37；`schema-studio.ts`／`ontology-studio.ts`／`tool-studio.ts`／`connector-studio.ts`／`migration-v31-studio-backends.sql` 在基线时**不存在**、现已实现，故 S2／S6／S7 主干与 S3／S4／S5 表／路由已部分落地。实施 Task Order 发出前须按评审文件 §2 补「rebase 记录」，逐切片区分「已有／增量」。
+- **跨包待裁定**：`share_grant` 表与 EAAGP-003 S1 争用同一张表（建议 003 单写者、001 只读）；Principal／Decision 字段集与 003 不一致（5 vs 12）。见评审文件 §6 X-1、X-3。
