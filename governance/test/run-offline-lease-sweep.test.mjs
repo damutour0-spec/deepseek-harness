@@ -268,8 +268,10 @@ test('两段收口：首次 sweep 到 TERMINATING，截止前不变，过了 30s
   assert.deepEqual(row.termination.chain, ['RUNNING', 'TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED_UNCERTAIN']);
   assert.equal(row.termination.partial.isPartial, false); // TERMINATED_PARTIAL 只是标记，不是状态
 
-  const audits = await auditRows(id, 'task.offline_lease_sweep');
+  const audits = await auditRows(id, 'run.task.control');
   assert.deepEqual(audits.map((a) => JSON.parse(a.data_scope).phase), ['TERMINATING', 'TERMINATED_UNCERTAIN']);
+  // D-08：审计写 canonical run.task.control，并用 systemReason 标明系统 sweep 归因。
+  assert.ok(audits.every((a) => JSON.parse(a.data_scope).systemReason === 'OFFLINE_LEASE_EXPIRY_SWEEP'));
   assert.ok(audits.every((a) => a.allowed === true && a.user_id === 'u.sweeper'));
   const events = await outboxTypes(id);
   for (const type of ['TERMINATION_REQUESTED', 'TERMINATION_EVIDENCE_DEADLINE_EXCEEDED', 'TERMINATED_UNCERTAIN']) {
@@ -307,7 +309,7 @@ test('条件不成立时不写入：候选为空、来源状态不符、行锁�
   assert.deepEqual(rechecked.skipped.filter((s) => s.taskRunId === id), [{ taskRunId: id, reason: 'CANDIDATE_NO_LONGER_VALID' }]);
   assert.equal(await statusOf(id), 'RUNNING');
   assert.equal((await runRow(id)).termination, null);
-  assert.equal((await auditRows(id, 'task.offline_lease_sweep')).length, 0);
+  assert.equal((await auditRows(id, 'run.task.control')).length, 0);
 
   // 已完成的运行即使被选中也不收口
   const done = 'run.not-candidate.done';
@@ -460,7 +462,7 @@ test('并发与乱序不倒退：sweep 与迟到 complete 竞争、并发 sweep�
   const t0 = new Date();
   const [a, b] = await Promise.all([sweep(t0, pick(dup)), sweep(t0, pick(dup))]);
   assert.equal([...a.terminating, ...b.terminating].filter((x) => x === dup).length, 1);
-  assert.equal((await auditRows(dup, 'task.offline_lease_sweep')).length, 1);
+  assert.equal((await auditRows(dup, 'run.task.control')).length, 1);
   assert.equal(await statusOf(dup), 'TERMINATING');
 
   // 3) 第二段并发：只落一次终态
@@ -468,7 +470,7 @@ test('并发与乱序不倒退：sweep 与迟到 complete 竞争、并发 sweep�
   const [c, d] = await Promise.all([sweep(later, pick()), sweep(later, pick())]);
   assert.equal([...c.uncertain, ...d.uncertain].filter((x) => x === dup).length, 1);
   assert.equal(await statusOf(dup), 'TERMINATED_UNCERTAIN');
-  assert.deepEqual((await auditRows(dup, 'task.offline_lease_sweep')).map((r) => JSON.parse(r.data_scope).phase), ['TERMINATING', 'TERMINATED_UNCERTAIN']);
+  assert.deepEqual((await auditRows(dup, 'run.task.control')).map((r) => JSON.parse(r.data_scope).phase), ['TERMINATING', 'TERMINATED_UNCERTAIN']);
 
   // 4) 乱序：CANCEL_REQUESTED 被收口后，迟到的 /cancelled 先于第二段到达，也不会落 CANCELLED；心跳恢复不改状态
   const ooo = 'run.race.out-of-order';
@@ -550,7 +552,7 @@ test('sweep 端点鉴权：未认证 401、节点 / 服务身份 403、角色不
   assert.equal(cross.statusCode, 403, cross.body);
   assert.equal(cross.json().error.code, 'TENANT_ACCESS_DENIED');
   assert.equal(await statusOf('run.b.off.nolease'), 'RUNNING');
-  const denies = (await pool.query("SELECT * FROM authz_log WHERE action='task.offline_lease_sweep' AND allowed=false AND user_id='u.reviewer-b'")).rows;
+  const denies = (await pool.query("SELECT * FROM authz_log WHERE action='run.task.control' AND allowed=false AND user_id='u.reviewer-b'")).rows;
   assert.equal(denies.length, 1);
   assert.equal(JSON.parse(denies[0].data_scope).reason, 'RUN_SWEEP_FORBIDDEN');
 });
@@ -589,7 +591,7 @@ test('sweep 端点：没有 Lease 的离线运行被收口，绑定的 Lease 被
   assert.deepEqual(again.json().terminating, []);
   assert.equal(await statusOf('run.b.off.nolease'), 'TERMINATING');
 
-  const audits = await auditRows('run.b.off.nolease', 'task.offline_lease_sweep');
+  const audits = await auditRows('run.b.off.nolease', 'run.task.control');
   assert.equal(audits.length, 1);
   assert.equal(audits[0].user_id, 'u.operator-b');
 });

@@ -22,6 +22,7 @@
  *   - 未拍板事项一律按「批准前的保守边界」fail-closed，不因缺配置而放行。
  */
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { boundaryErrorCode } from './error-codes.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -177,7 +178,8 @@ export const ROUTE_SECURITY = {
   }),
   approvalsSweep: defineRoute({
     id: 'approvals.sweep', family: 'approvals', method: 'POST', path: '/api/v1/approvals/expiry/sweep',
-    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.decide', resourceResolver: 'approval.collection', tenantScope: 'none', audit: 'sensitive', enforcement: 'route-guard', pep: 'requireSweepOperator' },
+    // D-03／D-08：独立 canonical Action；调用者仍为 admin／automation-operator（requireSweepOperator）。
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.sweep', resourceResolver: 'approval.collection', tenantScope: 'none', audit: 'sensitive', enforcement: 'route-guard', pep: 'requireSweepOperator' },
   }),
   approvalsDetail: defineRoute({
     id: 'approvals.detail', family: 'approvals', method: 'GET', path: '/api/v1/approvals/:approvalId',
@@ -193,7 +195,8 @@ export const ROUTE_SECURITY = {
   }),
   approvalsWithdraw: defineRoute({
     id: 'approvals.withdraw', family: 'approvals', method: 'POST', path: '/api/v1/approvals/:approvalId/withdraw',
-    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.request', resourceResolver: 'approval.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeWithdraw' },
+    // D-03：独立 canonical Action（申请人本人／同租户 mkt.*.manage 代撤由 authorizeWithdraw 判定）。
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.withdraw', resourceResolver: 'approval.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeWithdraw' },
   }),
 
   // ---------------- resource revocation（既有专用守卫；registry 仅登记，待 S4 接 PDP） ----------------
@@ -388,8 +391,7 @@ const actionDenied = (message: string): RouteSecurityDenial => ({ status: 403, c
  * - `tenant-admin` 仅平台管理员，或「持租户管理角色且是目标租户 active 成员」的调用者；
  * - `AUTH_DISABLED=true` 跳过调用者校验（目标对象与参数校验由 handler 继续执行）。
  */
-export function checkRouteCaller(
-  security: RouteSecurity,
+export function checkRouteCaller(  security: RouteSecurity,
   auth: RouteCallerIdentity | undefined,
   options: RouteGuardOptions = {},
 ): RouteSecurityDenial | null {
@@ -483,8 +485,16 @@ export async function denyRoute(
       dataScope: options.dataScope,
     });
   }
+  // D-04：对外错误码在 HTTP 边界统一投影（默认 legacy；SEC_ERROR_CODE_CONTRACT=target 时返回目标码）。
+  const boundary = boundaryErrorCode(denial.code);
   reply.code(denial.status).send({
-    error: { code: denial.code, message: denial.message, requestId: routeRequestId(req) },
+    error: {
+      code: boundary.code,
+      message: denial.message,
+      requestId: routeRequestId(req),
+      ...(boundary.legacyCode !== undefined ? { legacyCode: boundary.legacyCode } : {}),
+      ...(boundary.targetCode !== undefined ? { targetCode: boundary.targetCode } : {}),
+    },
   });
 }
 

@@ -294,6 +294,99 @@ test('PDP：策略存储故障 fail-closed 503 AUTHORIZATION_UNAVAILABLE', async
   assert.equal(body.error.code, 'AUTHORIZATION_UNAVAILABLE');
 });
 
+// ============================== D-01 / D-05 / D-07（EAAGP-003 S0 拍板） ==============================
+
+test('D-01：authorizationRequest 只含 action/selector/environment/scope/context/tenant，身份与 tenant 由 Principal 派生', async () => {
+  await addPolicy('operator', 'asset:*', 'ast.asset.read');
+  const res = await postAuthz({
+    action: 'ast.asset.read',
+    selector: { resourceType: 'asset', resourceId: 'asset.object' },
+    environment: 'test',
+    scope: 'QMS-READ',
+    context: { purpose: 'demo' },
+    tenant: 'tenant-a',
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const request = res.body.authorizationRequest;
+  assert.ok(request, 'response must project authorizationRequest');
+  assert.deepEqual(Object.keys(request).sort(), ['action', 'context', 'environment', 'schemaVersion', 'scope', 'selector', 'tenant']);
+  assert.equal(request.schemaVersion, 'authorization-request-v1');
+  assert.equal(request.action, 'ast.asset.read');
+  assert.deepEqual(request.selector, { resourceType: 'asset', resourceId: 'asset.object' });
+  assert.equal(request.environment, 'test');
+  assert.deepEqual(request.scope, ['QMS-READ']);
+  assert.deepEqual(request.context, { purpose: 'demo' });
+  assert.equal(request.tenant, 'tenant-a', 'tenant 来自 Principal.selectedTenantId，不是调用方自报');
+  for (const field of ['principal', 'actor', 'user', 'subject', 'requester', 'approver', 'roles', 'tenantIds']) {
+    assert.ok(!(field in request), `authorizationRequest must not carry identity field ${field}`);
+  }
+  // 自报 tenant 不是成员时仍是 403，且不发放请求投影
+  const cross = await getAuthz('action=ast.asset.read&resource=asset:asset.object&tenant=tenant-b');
+  assert.equal(cross.status, 403);
+  assert.equal(cross.body.error.code, 'TENANT_ACCESS_DENIED');
+});
+
+test('D-01：一期 resource／tenantId 仍被接受；非法 environment 400 AUTHORIZATION_INPUT_INVALID', async () => {
+  await addPolicy('operator', 'asset:*', 'ast.asset.read');
+  const legacy = await getAuthz('action=ast.asset.read&resource=asset:asset.object&tenantId=tenant-a&environment=dev');
+  assert.equal(legacy.status, 200, JSON.stringify(legacy.body));
+  assert.equal(legacy.body.authorizationRequest.selector.resourceType, 'asset');
+  assert.equal(legacy.body.authorizationRequest.selector.resourceId, 'asset.object');
+  assert.equal(legacy.body.authorizationRequest.environment, 'dev');
+
+  const invalid = await getAuthz('action=ast.asset.read&resource=asset:asset.object&environment=staging');
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.error.code, 'AUTHORIZATION_INPUT_INVALID');
+  assert.equal(invalid.body.error.message, 'environment must be dev, test or prod');
+});
+
+test('D-05 shadow（默认）：未注册 Action 不改变一期求值口径，只记录 actionRegistry=unregistered', async () => {
+  await addPolicy('operator', 'asset:*', 'read');
+  const res = await getAuthz('resource=asset:*&action=read');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.allowed, true, 'shadow 期不拦截未注册 Action');
+  assert.equal(res.body.actionRegistry.state, 'unregistered');
+  assert.equal(res.body.canonicalAction, null);
+  assert.equal(res.body.authorizationRequest, null, '未注册 Action 不构造契约投影');
+  const audit = (await rawPool.query("SELECT * FROM authz_log WHERE action='read' ORDER BY id DESC LIMIT 1")).rows[0];
+  assert.equal(JSON.parse(audit.data_scope).actionRegistry.state, 'unregistered');
+});
+
+test('D-05 enforce：未注册 403 ACTION_NOT_REGISTERED；歧义别名 403 ACTION_ALIAS_AMBIGUOUS（审计写真实原因）', async () => {
+  process.env.AUTHZ_ACTION_REGISTRY_ENFORCE = 'true';
+  try {
+    await addPolicy('operator', 'asset:*', 'read');
+    const unregistered = await getAuthz('resource=asset:*&action=read');
+    assert.equal(unregistered.status, 403);
+    assert.equal(unregistered.body.error.code, 'ACTION_NOT_REGISTERED');
+    const denyAudit = (await rawPool.query("SELECT * FROM authz_log WHERE action='read' AND allowed=false ORDER BY id DESC LIMIT 1")).rows[0];
+    assert.equal(JSON.parse(denyAudit.data_scope).reasonCode, 'ACTION_NOT_REGISTERED');
+
+    const ambiguous = await postAuthz({ action: 'execute', resource: 'asset:*' });
+    assert.equal(ambiguous.status, 403);
+    assert.equal(ambiguous.body.error.code, 'ACTION_ALIAS_AMBIGUOUS');
+    assert.deepEqual([...ambiguous.body.error.candidates].sort(), ['rbr.role.execute', 'run.tool.invoke']);
+  } finally {
+    delete process.env.AUTHZ_ACTION_REGISTRY_ENFORCE;
+  }
+});
+
+test('D-07：唯一别名在边界归一到 canonical 后求值，审计只写 canonical', async () => {
+  await addPolicy('operator', 'asset:*', 'ast.asset.read');
+  // asset.metadata.read 是 ast.asset.read 的别名（aliases-v2）。
+  const res = await postAuthz({ action: 'asset.metadata.read', resource: 'asset:asset.object' });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.action, 'asset.metadata.read', '旧响应字段保留调用方原值');
+  assert.equal(res.body.canonicalAction, 'ast.asset.read');
+  assert.equal(res.body.actionRegistry.state, 'alias');
+  assert.equal(res.body.actionRegistry.alias, 'asset.metadata.read');
+  assert.equal(res.body.authorizationRequest.action, 'ast.asset.read');
+  const audit = (await rawPool.query("SELECT * FROM authz_log WHERE resource='asset:asset.object' ORDER BY id DESC LIMIT 1")).rows[0];
+  assert.equal(audit.action, 'ast.asset.read', 'authz_log.action 只能写 canonical');
+  const stored = (await rawPool.query('SELECT action FROM authorization_decisions WHERE id=$1', [res.body.decisionId])).rows[0];
+  assert.equal(stored.action, 'ast.asset.read');
+});
+
 // ============================== Idempotency ==============================
 
 test('资产前缀：同键同载荷返回首响应，写 canonical IdempotencyRecord，不使用旧全局表', async () => {
@@ -319,6 +412,10 @@ test('资产前缀：同键同载荷返回首响应，写 canonical IdempotencyR
   assert.equal(rows[0].response_status, 200);
   assert.match(rows[0].request_hash, /^sha256:/);
   assert.match(rows[0].response_digest, /^sha256:/);
+  // D-06（expand）：legacy_state 不再允许 NULL；expiresAt 必须有写入；responseBodyRef 与正文同步。
+  assert.equal(rows[0].legacy_state, 'NOT_LEGACY');
+  assert.ok(rows[0].expires_at, 'idempotency_record.expires_at must be written');
+  assert.equal(rows[0].response_body_ref, `idempotency_record:${rows[0].id}`);
   assert.deepEqual(await legacyRows('key-replay'), [], 'asset routes must not write the legacy global key table');
 });
 
@@ -361,7 +458,8 @@ test('资产前缀：历史全局 key 标 LEGACY_QUARANTINED，不回放旧响�
   const rows = await idemRows('legacy-asset-key');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].legacy_state, 'LEGACY_QUARANTINED');
-  assert.equal(rows[0].state, 'FAILED');
+  // D-06：历史键隔离是终态失败（FAILED_FINAL），一期 FAILED 只作只读兼容值。
+  assert.equal(rows[0].state, 'FAILED_FINAL');
 });
 
 test('资产前缀：同键 IN_PROGRESS → 409，不第二次执行', async () => {
@@ -412,4 +510,53 @@ test('非资产路由：旧 request_idempotency 钩子保持生效（不被替�
   assert.equal(second.status, 200);
   assert.equal((await legacyRows('role-legacy-key')).length, 1);
   assert.deepEqual(await idemRows('role-legacy-key'), [], 'non-asset routes must keep the legacy key space');
+});
+
+// ============================== D-06 状态词表 expand ==============================
+
+const idemRequestHash = (body) => canonicalRequestHash({ method: 'POST', routeTemplate: '/api/v1/assets', pathParameters: {}, query: {}, body });
+
+test('D-06：FAILED_FINAL 不重新执行（无首响应 409 IDEMPOTENCY_FINAL_FAILURE）', async () => {
+  const body = { id: 'asset.idem.final', kind: 'skill', name: 'Final Failure' };
+  await rawPool.query(
+    `INSERT INTO idempotency_record (tenant_id, actor_kind, actor_id, method, route_template, idempotency_key, request_hash, state, legacy_state)
+     VALUES ('tenant-a','human','u.owner','POST','/api/v1/assets','key-final-failure',$1,'FAILED_FINAL','NOT_LEGACY')`,
+    [idemRequestHash(body)],
+  );
+  const res = await postAsset(authA, 'key-final-failure', body);
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error.code, 'IDEMPOTENCY_FINAL_FAILURE');
+  assert.equal(await assetCount(body.id), 0, '终态失败不得重新执行业务写');
+  const rows = await idemRows('key-final-failure');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].state, 'FAILED_FINAL');
+});
+
+test('D-06：一期 FAILED（只读兼容值）仍按可重试处理，重试成功后记 SUCCEEDED', async () => {
+  const body = { id: 'asset.idem.legacy-failed', kind: 'skill', name: 'Legacy Failed' };
+  await rawPool.query(
+    `INSERT INTO idempotency_record (tenant_id, actor_kind, actor_id, method, route_template, idempotency_key, request_hash, state, legacy_state)
+     VALUES ('tenant-a','human','u.owner','POST','/api/v1/assets','key-legacy-failed',$1,'FAILED','NOT_LEGACY')`,
+    [idemRequestHash(body)],
+  );
+  const res = await postAsset(authA, 'key-legacy-failed', body);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const rows = await idemRows('key-legacy-failed');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].state, 'SUCCEEDED');
+  assert.ok(rows[0].expires_at);
+});
+
+test('D-06：FAILED_FINAL 有首响应时按首响应回放，不重新执行', async () => {
+  const body = { id: 'asset.idem.final-replay', kind: 'skill', name: 'Final Replay' };
+  await rawPool.query(
+    `INSERT INTO idempotency_record (tenant_id, actor_kind, actor_id, method, route_template, idempotency_key, request_hash, state,
+       response_status, response_body, response_digest, legacy_state)
+     VALUES ('tenant-a','human','u.owner','POST','/api/v1/assets','key-final-replay',$1,'FAILED_FINAL',409,$2::jsonb,$3,'NOT_LEGACY')`,
+    [idemRequestHash(body), JSON.stringify({ error: { code: 'UPSTREAM_REJECTED' } }), 'sha256:' + 'a'.repeat(64)],
+  );
+  const res = await postAsset(authA, 'key-final-replay', body);
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error.code, 'UPSTREAM_REJECTED');
+  assert.equal(await assetCount(body.id), 0);
 });

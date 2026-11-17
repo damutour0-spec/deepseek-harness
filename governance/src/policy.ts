@@ -6,8 +6,12 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { ACTION_ALIAS_VERSION, resolveAction } from './action-registry.js';
+import { buildAuthorizationRequest, parseAuthorizationEnvironment, parseResourceSelector } from './authorization-request.js';
 import { canonicalRequestHash } from './canonical-request.js';
+import { boundaryErrorCode } from './error-codes.js';
 import { buildPrincipal, evaluateDecision } from './pdp.js';
+import { ROUTE_SECURITY, authorizeRouteOrDeny, denyRoute } from './route-security.js';
 
 /**
  * TC-D3-SEC-05 方案 C 授予侧校验（Manager 2026-11-13 17:37 裁定、18:54 指派；SEC-03 对账 §11 第 2 条）。
@@ -115,13 +119,25 @@ async function denyPolicyWrite(pool: Pool, reply: any, audit: PolicyWriteAudit, 
 
 /**
  * SEC PDP 路由（EAAGP-003 SEC-ADR-01／03；Dev 评审 P1-16／§7）：
- *   - GET  `/authz/check?resource=&action=&scope=&tenantId=&list=`
- *   - POST `/authz/check` `{ action, resource, scope?, tenantId?, context?, list?, requestId? }`
+ *   - GET  `/authz/check?action=&resource=&scope=&tenantId=&environment=&list=`
+ *   - POST `/authz/check` `{ action, selector|resource, scope?, tenant?, tenantId?, environment?, context?, list?, requestId? }`
  * 身份一律取 `req.auth`（index.ts onRequest 已认证），query/body 中的 user／principal／actor
  * 一律 400 PRINCIPAL_OVERRIDE_FORBIDDEN，不参与授权；旧的 `allowed`/`user`/`roles` 字段保留为响应投影。
  * 一次求值同时写 authz_log 与 authorization_decisions（PERMIT／DENY 都写）；无法落库即 503 fail-closed。
+ *
+ * EAAGP-003 S0 D-01（li 2026-11-17）：请求按 `$defs.authorizationRequest` 投影为
+ *   `{ schemaVersion, action, selector, environment, scope, context, tenant }`，身份与 tenant 由 Principal 派生；
+ *   响应新增 `authorizationRequest`，旧 `resource`／`tenantId` 输入继续接受（边界归一，不破坏调用方）。
+ * EAAGP-003 S0 D-05：Action 必须已注册。`AUTHZ_ACTION_REGISTRY_ENFORCE=true` 时未注册 403
+ *   `ACTION_NOT_REGISTERED`、歧义别名 403 `ACTION_ALIAS_AMBIGUOUS`；默认 shadow：只把解析结果写进
+ *   响应与审计（`actionRegistry`），求值口径不变（S2 起切 enforce，见 D-05「S2 起生效」）。
+ * EAAGP-003 S0 D-07：解析出唯一 canonical（含别名归一）后，审计与 `authorization_decisions.action`
+ *   只写 canonical；无法解析的 Action 才原样记录（并标 `actionRegistry.state=UNREGISTERED`）。
  */
 const AUTHZ_CANONICAL_ROUTE = '/authz/check';
+/** D-05：Action 注册强制的开关（S2 起生效；默认 shadow，不改变一期验收口径）。 */
+export const AUTHZ_ACTION_REGISTRY_ENFORCE_ENV = 'AUTHZ_ACTION_REGISTRY_ENFORCE';
+export const authzActionRegistryEnforced = (): boolean => process.env[AUTHZ_ACTION_REGISTRY_ENFORCE_ENV] === 'true';
 const AUTHORIZATION_DECISION_INSERT = `INSERT INTO authorization_decisions
   (id, subject, resource, action, environment, policy_version, decision, reason, decided_at,
    tenant_id, subject_kind, request_id, policy_digest, request_hash, resource_digest, filter_scope, obligations)
@@ -137,6 +153,9 @@ type AuthzEvaluationAudit = {
   resourceDigest?: string;
   selectedTenantId?: string | null;
   filterScope?: unknown;
+  /** D-05 shadow／enforce 的解析结果（canonical／alias／ambiguous／unregistered）。 */
+  actionRegistry?: unknown;
+  canonicalAction?: string | null;
 };
 
 async function denyAuthzCheck(pool: Pool, reply: any, audit: AuthzEvaluationAudit, status: number, code: string, message: string, extra: Record<string, unknown> = {}) {
@@ -147,8 +166,19 @@ async function denyAuthzCheck(pool: Pool, reply: any, audit: AuthzEvaluationAudi
     JSON.stringify({ ...audit, ...extra }),
     false,
   ]).catch(() => {});
+  // D-04：对外错误码在 HTTP 边界统一投影（默认 legacy；target 模式追加 legacyCode）。
+  const boundary = boundaryErrorCode(code);
   const { subjectId, resource, action, ...rest } = extra;
-  return reply.code(status).send({ error: { code, message, requestId: audit.requestId, ...rest } });
+  return reply.code(status).send({
+    error: {
+      code: boundary.code,
+      message,
+      requestId: audit.requestId,
+      ...(boundary.legacyCode !== undefined ? { legacyCode: boundary.legacyCode } : {}),
+      ...(boundary.targetCode !== undefined ? { targetCode: boundary.targetCode } : {}),
+      ...rest,
+    },
+  });
 }
 
 function authzInput(req: any): {
@@ -156,6 +186,7 @@ function authzInput(req: any): {
   resource: string;
   scope: string | null;
   requestedTenantId: string | null;
+  environment: unknown;
   context: unknown;
   list: boolean;
   overrideFields: string[];
@@ -169,24 +200,29 @@ function authzInput(req: any): {
     : ['principal', 'actor', 'user', 'subject'].filter((key) => body[key] !== undefined && body[key] !== null);
   const rawAction = isGet ? query.action : body.action;
   const action = typeof rawAction === 'string' ? rawAction.trim() : '';
-  const rawResource = isGet ? query.resource : body.resource;
+  // D-01：selector 是新契约名，resource 是一期兼容名；两者都归一到 selector 的字符串投影。
+  const rawResource = isGet ? (query.selector ?? query.resource) : (body.selector ?? body.resource);
   let resource = '';
   if (typeof rawResource === 'string') {
     resource = rawResource.trim();
   } else if (rawResource && typeof rawResource === 'object') {
-    const type = typeof rawResource.type === 'string' ? rawResource.type.trim() : '';
-    const id = typeof rawResource.id === 'string' ? rawResource.id.trim() : '';
+    const type = typeof (rawResource as any).resourceType === 'string' ? (rawResource as any).resourceType.trim()
+      : typeof (rawResource as any).type === 'string' ? (rawResource as any).type.trim() : '';
+    const id = typeof (rawResource as any).resourceId === 'string' ? (rawResource as any).resourceId.trim()
+      : typeof (rawResource as any).id === 'string' ? (rawResource as any).id.trim() : '';
     if (type || id) resource = `${type || 'resource'}:${id || '*'}`;
   }
   const rawScope = isGet ? query.scope : body.scope;
   const scope = typeof rawScope === 'string' && rawScope.trim() ? rawScope.trim() : null;
-  const rawTenant = isGet ? query.tenantId : body.tenantId;
+  // D-01：tenant 是选择器（tenantId 为兼容名）；只作选择，最终 tenant 由 Principal 派生。
+  const rawTenant = isGet ? (query.tenant ?? query.tenantId) : (body.tenant ?? body.tenantId);
   const requestedTenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
   return {
     action,
     resource,
     scope,
     requestedTenantId,
+    environment: isGet ? query.environment : body.environment,
     context: isGet ? null : (body.context ?? null),
     list: isGet ? String(query.list ?? '') === 'true' : body.list === true,
     overrideFields,
@@ -345,8 +381,18 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
   });
 
   // 查询用户角色
-  app.get('/roles/:user', async (req) => {
+  // EAAGP-003 S0 高危补丁：本人或平台管理员（fail-closed）。非管理员无法枚举他人角色；
+  // 授权通过后才查询目标用户，未授权主体拿不到「用户是否存在」的差异（403 先于 404）。
+  app.get('/roles/:user', async (req, reply) => {
     const { user } = req.params as { user: string };
+    const resource = `role_assignment:${user}`;
+    if (!(await authorizeRouteOrDeny(pool, ROUTE_SECURITY.rolesRead, req, reply, { targetUserId: user, resource }))) return;
+    const target = await pool.query('SELECT status FROM users WHERE id=$1', [user]);
+    if (target.rows[0]?.status !== 'active') {
+      return denyRoute(pool, ROUTE_SECURITY.rolesRead, req, reply,
+        { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'user not found' },
+        { targetUserId: user, resource });
+    }
     const { rows } = await pool.query('SELECT role FROM role_assignment WHERE user_id=$1', [user]);
     return rows.map((r: any) => r.role);
   });
@@ -377,23 +423,76 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
         'the selected tenant is not an authoritative membership of the principal', denyContext);
     }
 
+    // ---------------- D-01：authorizationRequest 投影 ----------------
+    const selector = parseResourceSelector(input.resource);
+    const environment = parseAuthorizationEnvironment(input.environment);
+    if (!selector || !environment) {
+      return denyAuthzCheck(pool, reply, { ...audit, reasonCode: 'AUTHORIZATION_INPUT_INVALID' }, 400, 'AUTHORIZATION_INPUT_INVALID',
+        selector ? 'environment must be dev, test or prod' : 'resource selector is invalid', denyContext);
+    }
+
+    // ---------------- D-05／D-07：Action 注册校验与 canonical 化 ----------------
+    const resolution = resolveAction(input.action);
+    const actionRegistry = Object.freeze({
+      state: resolution.kind,
+      aliasVersion: ACTION_ALIAS_VERSION,
+      canonical: resolution.kind === 'canonical' || resolution.kind === 'alias' ? resolution.action : null,
+      ...(resolution.kind === 'alias' ? { alias: resolution.alias } : {}),
+      ...(resolution.kind === 'ambiguous' ? { candidates: resolution.candidates } : {}),
+    });
+    const enforced = authzActionRegistryEnforced();
+    if (resolution.kind === 'unregistered' || resolution.kind === 'ambiguous') {
+      const code = resolution.kind === 'ambiguous' ? 'ACTION_ALIAS_AMBIGUOUS' : 'ACTION_NOT_REGISTERED';
+      const message = resolution.kind === 'ambiguous'
+        ? `action alias is ambiguous; use a canonical action (candidates: ${resolution.candidates.join(', ')})`
+        : 'action is not registered in the canonical action registry';
+      // shadow（默认）：只记录差异，不改变一期求值口径；enforce（S2 起）：直接 403。
+      if (enforced) {
+        return denyAuthzCheck(pool, reply, { ...audit, reasonCode: code, actionRegistry, canonicalAction: null }, 403, code, message,
+          { ...denyContext, actionRegistry, ...(resolution.kind === 'ambiguous' ? { candidates: resolution.candidates } : {}) });
+      }
+      audit.actionRegistry = actionRegistry;
+      audit.canonicalAction = null;
+    } else {
+      audit.actionRegistry = actionRegistry;
+      audit.canonicalAction = resolution.action;
+    }
+    /** 求值／审计用的 Action：可解析时只写 canonical（D-07），否则保持调用方原值供 shadow 记录。 */
+    const effectiveAction = audit.canonicalAction ?? input.action;
+
+    const authorizationRequest = (() => {
+      if (!audit.canonicalAction) return null;
+      try {
+        return buildAuthorizationRequest({
+          action: audit.canonicalAction,
+          selector,
+          environment,
+          scope: input.scope,
+          context: input.context,
+          tenant: principal.selectedTenantId,
+        });
+      } catch {
+        return null;
+      }
+    })();
+
     const routeTemplate = (req as any).routeOptions?.url ?? AUTHZ_CANONICAL_ROUTE;
     const requestHash = canonicalRequestHash({
       method: req.method,
       routeTemplate,
       pathParameters: (req.params as Record<string, unknown>) ?? {},
       query: req.method === 'GET'
-        ? { action: input.action, resource: input.resource, scope: input.scope, tenantId: principal.selectedTenantId }
+        ? { action: effectiveAction, resource: input.resource, scope: input.scope, tenantId: principal.selectedTenantId, environment }
         : {},
       body: req.method === 'GET'
         ? null
-        : { action: input.action, resource: input.resource, scope: input.scope, context: input.context, list: input.list },
+        : { action: effectiveAction, resource: input.resource, scope: input.scope, context: input.context, list: input.list, environment },
     });
 
     let evaluated;
     try {
       evaluated = await evaluateDecision(pool, principal, {
-        action: input.action,
+        action: effectiveAction,
         resource: input.resource,
         scope: input.scope,
         requestHash,
@@ -417,12 +516,14 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
       resourceDigest: decision.resourceDigest,
       selectedTenantId: principal.selectedTenantId,
       filterScope,
+      actionRegistry,
+      canonicalAction: audit.canonicalAction ?? null,
     };
     try {
       await pool.query(AUTHZ_LOG_INSERT, [
         principal.subjectId,
         input.resource,
-        input.action,
+        effectiveAction,
         JSON.stringify(decisionAudit),
         decision.effect === 'PERMIT',
       ]);
@@ -430,8 +531,11 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
         decision.decisionId,
         principal.subjectId,
         input.resource,
-        input.action,
-        JSON.stringify({ requestId: input.requestId, scope: input.scope, context: input.context, selectedTenantId: principal.selectedTenantId }),
+        effectiveAction,
+        JSON.stringify({
+          requestId: input.requestId, scope: input.scope, context: input.context, selectedTenantId: principal.selectedTenantId,
+          environment, authorizationRequest,
+        }),
         decision.policyVersion,
         decision.effect,
         decision.reasonCode,
@@ -466,6 +570,10 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
       policyVersion: decision.policyVersion,
       policyDigest: decision.policyDigest,
       filterScope,
+      // D-01：请求投影（身份从 Principal 派生）；D-05：Action 注册解析结果（shadow 也返回）。
+      authorizationRequest,
+      canonicalAction: audit.canonicalAction ?? null,
+      actionRegistry,
     };
   };
   app.get('/authz/check', authzCheck);

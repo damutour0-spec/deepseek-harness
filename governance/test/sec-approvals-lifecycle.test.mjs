@@ -1,7 +1,7 @@
 // TC-P1-IMPL-SEC-01：读（GET 不写库，E-11）、撤回、invalidate、过期 sweep（Q-09 / E-11）。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { APPROVAL_SWEEP_ROLES, SEC_APPROVAL_SWEEP_BATCH_LIMIT, SEC_APPROVAL_SWEEP_PATH, createApproval, invalidateApproval, getApprovalForSubject, sweepExpiredApprovals } from '../src/sec-approvals.ts';
+import { APPROVAL_SWEEP_ROLES, SEC_APPROVAL_SWEEP_BATCH_LIMIT, SEC_APPROVAL_SWEEP_PATH, consumeApproval, createApproval, invalidateApproval, getApprovalForSubject, sweepExpiredApprovals } from '../src/sec-approvals.ts';
 import { authzRows, createGrantHttp, grantPayload, grantRef, makeApp, nonceFor, startDb, user } from './sec-approvals-fixture.mjs';
 
 let env; let pool; let app;
@@ -100,11 +100,11 @@ test('撤回：开关默认关 409；打开后只有申请人能撤回，幂等'
     assert.equal(notMine.statusCode, 403);
     const ok = await app.inject({ method: 'POST', url: `/api/v1/approvals/${a.approvalId}/withdraw`, headers: { 'x-service': 'sec' }, payload: { reason: '申请人撤回' } });
     assert.equal(ok.statusCode, 200, ok.body);
-    assert.equal(ok.json().status, 'WITHDRAWN');
+    assert.equal(ok.json().status, 'REVOKED');
     const again = await app.inject({ method: 'POST', url: `/api/v1/approvals/${a.approvalId}/withdraw`, headers: { 'x-service': 'sec' } });
     assert.equal(again.json().idempotentReplay, true);
   } finally { delete process.env.SEC_APPROVAL_WITHDRAW_ENABLED; }
-  assert.equal(await status(a.approvalId), 'WITHDRAWN');
+  assert.equal(await status(a.approvalId), 'REVOKED');
 });
 
 test('E-12-4a 方案 B：同租户 mkt.*.manage 代申请人撤回，审计记录操作人与申请人', async () => {
@@ -139,13 +139,14 @@ test('E-12-4a 方案 B：同租户 mkt.*.manage 代申请人撤回，审计记�
       headers: withPerm(user('u.manager'), 'mkt.automation.manage'), payload: { reason: '申请人已离职' },
     });
     assert.equal(ok.statusCode, 200, ok.body);
-    assert.equal(ok.json().status, 'WITHDRAWN');
+    assert.equal(ok.json().status, 'REVOKED');
     assert.equal(ok.json().withdrawnBy, 'u.manager');
     assert.equal(ok.json().onBehalfOf, 'u.applicant');
     assert.equal(ok.json().withdrawMode, 'DELEGATED');
-    assert.equal(await status(a.approvalId), 'WITHDRAWN');
+    assert.equal(await status(a.approvalId), 'REVOKED');
 
-    // 审计：user_id 是操作人，data_scope.onBehalfOf 是申请人。
+    // 审计：user_id 是操作人，data_scope.onBehalfOf 是申请人。状态词表已迁移（REVOKED），
+    // 审计 reason 保留 'APPROVAL_WITHDRAWN'（审计标签不在 D-02 拍板范围，事件类型同）。
     const audit = (await authzRows(pool, `approval:${a.approvalId}`)).find((r) => r.allowed && r.scope.reason === 'APPROVAL_WITHDRAWN');
     assert.ok(audit, 'withdrawal audit row must exist');
     assert.equal(audit.user_id, 'u.manager');
@@ -173,7 +174,7 @@ test('E-12-4a 方案 B：同租户 mkt.*.manage 代申请人撤回，审计记�
   } finally { delete process.env.SEC_APPROVAL_WITHDRAW_ENABLED; }
 });
 
-test('invalidateApproval：PENDING → INVALIDATED；APPROVED+ACTIVATION_PENDING → INVALIDATED+PARAM_CHANGED；getApprovalForSubject', async () => {
+test('invalidateApproval（D-02）：PENDING → STALE；APPROVED+ACTIVATION_PENDING → STALE+PARAM_CHANGED；getApprovalForSubject', async () => {
   const a = await fresh();
   const b = await fresh();
   const approver = user('u.approver');
@@ -188,14 +189,14 @@ test('invalidateApproval：PENDING → INVALIDATED；APPROVED+ACTIVATION_PENDING
     const r2 = await invalidateApproval(client, ctx, { approvalId: b.approvalId, reason: 'PARAM_CHANGED' });
     const r3 = await invalidateApproval(client, ctx, { approvalId: a.approvalId, reason: 'PARAM_CHANGED' });
     await client.query('COMMIT');
-    assert.equal(r1.status, 'INVALIDATED');
+    assert.equal(r1.status, 'STALE');
     assert.equal(r2.activationState, 'PARAM_CHANGED');
     assert.equal(r3.idempotentReplay, true);
   } finally { client.release(); }
   const row = (await pool.query('SELECT subject_ref FROM approvals WHERE id=$1', [b.approvalId])).rows[0];
   const s = await getApprovalForSubject(pool, 'tenant-a', 'market-agent-grant', row.subject_ref);
   assert.equal(s.approvalId, b.approvalId);
-  assert.equal(s.status, 'INVALIDATED');
+  assert.equal(s.status, 'STALE');
 });
 
 test('sweep 鉴权（N2 / RUN-01）：节点、服务 403；未认证 401；非 APPROVAL_SWEEP_ROLES 403；拒绝均写审计', async () => {
@@ -236,4 +237,55 @@ test('sweep：只收超期 PENDING，同事务审计 + outbox；忽略请求体 
   assert.equal(second.count, 5);
   const other = await sweepExpiredApprovals(pool, { tenantId: 'tenant-b', actor: 'u.ops', requestId: 't' });
   assert.equal(other.count, 0);
+});
+
+test('consumeApproval（D-02 CONSUMED）：APPROVED→CONSUMED 幂等、换 executionId 409、审计写 canonical sec.approval.consume', async () => {
+  const a = await fresh();
+  const ctx = { principalId: 'service:sec', tenantIds: ['tenant-a'], requestId: 'consume-test' };
+  // PENDING 不可消费（S4：只有 APPROVED 的审批能被 ActionExecution 原子消费）。
+  const pending = await pool.connect();
+  try {
+    await assert.rejects((async () => {
+      await pending.query('BEGIN');
+      try { await consumeApproval(pending, ctx, { approvalId: a.approvalId, actionExecutionId: 'axe.early' }); } finally { await pending.query('ROLLBACK'); }
+    })(), (error) => error.code === 'APPROVAL_NOT_PENDING');
+  } finally { pending.release(); }
+
+  const approver = user('u.approver');
+  const nonce = (await nonceFor(app, a.approvalId, approver)).json().nonce;
+  const decided = await app.inject({
+    method: 'POST', url: `/api/v1/approvals/${a.approvalId}/decide`, headers: approver,
+    payload: { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce },
+  });
+  assert.equal(decided.statusCode, 200, decided.body);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const first = await consumeApproval(client, ctx, { approvalId: a.approvalId, actionExecutionId: 'axe.1' });
+    const again = await consumeApproval(client, ctx, { approvalId: a.approvalId, actionExecutionId: 'axe.1' });
+    await client.query('COMMIT');
+    assert.equal(first.status, 'CONSUMED');
+    assert.equal(first.idempotentReplay, false);
+    assert.equal(again.idempotentReplay, true);
+    assert.equal(again.actionExecutionId, 'axe.1');
+  } finally { client.release(); }
+
+  const row = (await pool.query('SELECT status, consumed_at, action_execution_id FROM approvals WHERE id=$1', [a.approvalId])).rows[0];
+  assert.equal(row.status, 'CONSUMED');
+  assert.ok(row.consumed_at);
+  assert.equal(row.action_execution_id, 'axe.1');
+  const audits = await authzRows(pool, `approval:${a.approvalId}`);
+  assert.ok(audits.some((r) => r.allowed && r.action === 'sec.approval.consume'), 'consume audit must use the canonical action');
+  const event = (await pool.query("SELECT payload FROM outbox_events WHERE aggregate_id=$1 AND event_type='approval.consumed.v1'", [a.approvalId])).rows[0];
+  assert.equal(event.payload.actionExecutionId, 'axe.1');
+
+  // 换一个 actionExecutionId 重消费 → 409 APPROVAL_ALREADY_CONSUMED（一个 ActorExecution 只能消费一次）。
+  const other = await pool.connect();
+  try {
+    await assert.rejects((async () => {
+      await other.query('BEGIN');
+      try { await consumeApproval(other, ctx, { approvalId: a.approvalId, actionExecutionId: 'axe.2' }); } finally { await other.query('ROLLBACK'); }
+    })(), (error) => error.code === 'APPROVAL_ALREADY_CONSUMED');
+  } finally { other.release(); }
 });

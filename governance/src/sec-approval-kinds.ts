@@ -9,8 +9,26 @@ import { digestContent } from './compiler.js';
 
 // ============================ 枚举（代码为唯一权威；DB CHECK 同值） ============================
 
-/** approvals-schema-migration.md 状态枚举（Q-08：approvals 状态枚举以该文件为准）。 */
-export const APPROVAL_STATUS = ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'INVALIDATED', 'WITHDRAWN', 'UNKNOWN'] as const;
+/**
+ * 审批状态词表（EAAGP-003 S0 D-02，li 2026-11-17 拍板）。目标 8 态是新写的唯一口径：
+ *   - 一期 `INVALIDATED` → `STALE`（同一 Round 的 payload 失效）；
+ *   - 一期 `WITHDRAWN` → `REVOKED`（撤回归因）；
+ *   - 新增 `CONSUMED`（ActionExecution 同事务消费，见 `consumeApproval`）；
+ *   - `SUPERSEDED` 由新建请求产生，一期尚无写路径。
+ * 滚动发布期：库内旧值经 `normalizeApprovalStatus` 在边界归一；历史 `UNKNOWN` 只读隔离，
+ * 代码不再新写（`APPROVAL_STATUS_READ_ONLY_LEGACY`），DB CHECK 仍接受以便取证与回放。
+ */
+export const APPROVAL_STATUS = ['PENDING', 'APPROVED', 'CONSUMED', 'REJECTED', 'EXPIRED', 'REVOKED', 'STALE', 'SUPERSEDED'] as const;
+/** 只读历史状态：新写路径禁止，读路径保留投影（quarantine）。 */
+export const APPROVAL_STATUS_READ_ONLY_LEGACY = ['UNKNOWN'] as const;
+/** 一期词表 → 目标词表（D-02 拍板映射；只做边界归一，不改契约正文）。 */
+export const APPROVAL_STATUS_LEGACY_MAP = Object.freeze({ INVALIDATED: 'STALE', WITHDRAWN: 'REVOKED' } as const);
+/**
+ * approvals.status 的 DB CHECK 允许值 = 目标 8 态 + 只读历史态。
+ * 与 `migration-v34-sec-approval-status.sql` 同值，由 test/sec-approvals-migration.test.mjs 校验。
+ * 迁移已把 INVALIDATED／WITHDRAWN 回填为目标值，因此这两个旧值退出 CHECK（新写即失败）。
+ */
+export const APPROVAL_STATUS_DB_VALUES = [...APPROVAL_STATUS, ...APPROVAL_STATUS_READ_ONLY_LEGACY] as const;
 export const APPROVAL_DECISION = ['APPROVE', 'REJECT'] as const;
 export const ACTIVATION_STATE = ['N/A', 'ACTIVATION_PENDING', 'ACTIVE', 'ACTIVATION_FAILED', 'RECEIPT_LOST', 'PARAM_CHANGED'] as const;
 export const PAYLOAD_HASH_RESULT = ['MATCH', 'MISMATCH', 'UNKNOWN'] as const;
@@ -25,8 +43,29 @@ export const APPROVAL_TYPE_DB_VALUES = [...APPROVAL_KIND, 'action', 'release', '
 export const APPROVAL_DECISION_SOURCE = ['API', 'LEGACY_ADAPTER', 'MIGRATION'] as const;
 
 export type ApprovalStatus = (typeof APPROVAL_STATUS)[number];
+export type LegacyApprovalStatus = (typeof APPROVAL_STATUS_READ_ONLY_LEGACY)[number] | keyof typeof APPROVAL_STATUS_LEGACY_MAP;
 export type ApprovalKindName = (typeof APPROVAL_KIND)[number];
 export type ActivationState = (typeof ACTIVATION_STATE)[number];
+
+/**
+ * 任意库内值／入参 → 目标状态（D-02 边界归一）。
+ * 目标态原样返回；一期旧值按拍板映射转换；其他值返回 null（调用方 fail-closed，不猜测状态）。
+ */
+export function normalizeApprovalStatus(value: unknown): ApprovalStatus | null {
+  const raw = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (!raw) return null;
+  if ((APPROVAL_STATUS as readonly string[]).includes(raw)) return raw as ApprovalStatus;
+  const mapped = (APPROVAL_STATUS_LEGACY_MAP as Readonly<Record<string, ApprovalStatus>>)[raw];
+  return mapped ?? null;
+}
+
+/** 目标状态在库内可能存在的历史值（列表过滤必须同时命中，避免滚动发布期漏行）。 */
+export function approvalStatusStorageValues(status: ApprovalStatus): string[] {
+  const legacy = Object.entries(APPROVAL_STATUS_LEGACY_MAP)
+    .filter(([, target]) => target === status)
+    .map(([from]) => from);
+  return [...new Set([status, ...legacy])];
+}
 
 // ============================ 角色与权限点（Q-01 / Q-01b） ============================
 
@@ -42,11 +81,17 @@ export const SEC_APPROVAL_APPROVER_ROLES = {
   listing: 'mkt-listing-reviewer',
 } as const;
 
-/** 注册表 canonical Action（.tasks/review/EAAGP-003/action-registry.json）。 */
+/** 注册表 canonical Action（.tasks/review/EAAGP-003/action-registry.json）。
+ * D-03（li 2026-11-17）：sweep／withdraw 使用独立 canonical Action，不再挂靠 decide／request；
+ * 名字取自已落地审批契约与注册表，不另起动作名。D-08：sweep 仍由 admin／automation-operator 调用，
+ * 注册独立 Action 不改变调用者口径。 */
 export const SEC_APPROVAL_ACTIONS = {
   request: 'sec.approval.request',
   decide: 'sec.approval.decide',
   read: 'sec.approval.read',
+  consume: 'sec.approval.consume',
+  sweep: 'sec.approval.sweep',
+  withdraw: 'sec.approval.withdraw',
 } as const;
 
 

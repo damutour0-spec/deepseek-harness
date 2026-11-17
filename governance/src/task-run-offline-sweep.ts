@@ -38,7 +38,14 @@ type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }
 export const OFFLINE_SWEEP_FROM_STATUSES = ['RUNNING', 'DISPATCHING', 'CANCEL_REQUESTED'] as const;
 /** 与 AUTO ttl-sweep（automation/dispatch.ts requireAutomation 默认角色）一致。 */
 export const OFFLINE_SWEEP_ROLES = ['admin', 'automation-operator'];
-export const OFFLINE_SWEEP_AUDIT_ACTION = 'task.offline_lease_sweep';
+/**
+ * D-08（li 2026-11-17）：离线 sweep 记 canonical Action `run.task.control`（注册表已登记），
+ * 不再写未注册的事件标签 `task.offline_lease_sweep`；系统归因写 `data_scope.systemReason`，
+ * 便于与人工控制区分。调用者口径不变：admin / automation-operator（requireSweepOperator）。
+ */
+export const OFFLINE_SWEEP_AUDIT_ACTION = 'run.task.control';
+/** 系统 sweep 的归因（写进 authz_log.data_scope.systemReason）。 */
+export const OFFLINE_SWEEP_SYSTEM_REASON = 'OFFLINE_LEASE_EXPIRY_SWEEP';
 export const OFFLINE_SWEEP_PATH = '/api/v1/task-runs/offline-lease-expiry/sweep';
 /** 单次 sweep 每段最多处理的运行数，避免长事务；剩余的由下一次 sweep 继续。 */
 export const OFFLINE_SWEEP_BATCH_LIMIT = 200;
@@ -146,7 +153,7 @@ export interface OfflineSweepResult {
 async function writeSweepAudit(db: Db, actor: string, taskRunId: string, scope: Record<string, unknown>): Promise<void> {
   await db.query(
     'INSERT INTO authz_log (user_id,resource,action,data_scope,allowed) VALUES ($1,$2,$3,$4,true)',
-    [actor, `task_run:${taskRunId}`, OFFLINE_SWEEP_AUDIT_ACTION, JSON.stringify(scope)],
+    [actor, `task_run:${taskRunId}`, OFFLINE_SWEEP_AUDIT_ACTION, JSON.stringify({ systemReason: OFFLINE_SWEEP_SYSTEM_REASON, ...scope })],
   );
 }
 
@@ -348,7 +355,7 @@ async function logSweepDeny(pool: Pool, req: FastifyRequest, code: string): Prom
   const actor = String(auth.userId ?? (auth.nodeId ? `node:${auth.nodeId}` : auth.serviceId ? `service.${auth.serviceId}` : 'anonymous'));
   await pool.query(
     'INSERT INTO authz_log (user_id,resource,action,data_scope,allowed) VALUES ($1,$2,$3,$4,false)',
-    [actor, 'task_run:*', OFFLINE_SWEEP_AUDIT_ACTION, JSON.stringify({ decision: 'DENY', reason: code })],
+    [actor, 'task_run:*', OFFLINE_SWEEP_AUDIT_ACTION, JSON.stringify({ systemReason: OFFLINE_SWEEP_SYSTEM_REASON, decision: 'DENY', reason: code })],
   ).catch(() => {});
 }
 

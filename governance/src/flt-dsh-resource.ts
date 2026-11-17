@@ -14,6 +14,7 @@ import { createPublicKey, randomBytes, randomUUID, verify as edVerify, type KeyO
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { digestContent } from './compiler.js';
+import { permissionGrantsAction } from './action-registry.js';
 import { keyIdForPublicKey } from './release-signing.js';
 import { singleTenant, tenantScope } from './fleet-auth.js';
 import { SLOT_OCCUPYING_STATUSES } from './task-run-state.js';
@@ -418,7 +419,8 @@ function hasRole(auth: FltAuthContext, roles: string[]): boolean {
 }
 
 function hasPermission(auth: FltAuthContext, permission: string): boolean {
-  return (auth.permissions ?? []).includes(permission);
+  // D-07：权限点边界归一（调用方可能持一期别名，如 mkt.resource.revoke.request）。
+  return permissionGrantsAction(auth.permissions, permission);
 }
 
 function requireServiceOrUser(req: FastifyRequest, permission: string, roles: string[]): FltAuthContext {
@@ -1162,7 +1164,9 @@ export async function suspendDshResource(pool: Pool, input: SuspendResourceInput
       [input.resourceId, String(input.reason).trim().slice(0, 500), reasonClass],
     );
     await writeAuthzLog(client, {
-      actor: input.actor, resource: `dsh_resource:${input.resourceId}`, action: 'RESOURCE_SUSPENDED',
+      // D-07：审计只写 canonical Action（mkt.resource.suspend 已在 action-registry 登记）。
+      // 一期事件标签 RESOURCE_SUSPENDED 不再写入 authz_log.action（只写 canonical），状态机语义由资源 registration_status 体现。
+      actor: input.actor, resource: `dsh_resource:${input.resourceId}`, action: 'mkt.resource.suspend',
       allowed: true, dataScope: reasonClass === 'SECURITY' ? `SECURITY:${securityIncidentId}` : 'MAINTENANCE',
     });
     await client.query('COMMIT');
@@ -1270,7 +1274,8 @@ export async function applyApprovedResourceRevocation(db: Queryable, input: {
   if (updated.rows[0]) {
     const row = updated.rows[0];
     await writeAuthzLog(db, {
-      actor: input.actor ?? 'system', resource: `dsh_resource:${input.resourceId}`, action: 'RESOURCE_REVOKED',
+      // D-07：审计只写 canonical Action（mkt.resource.revoke）；资源状态机语义由 registration_status 体现。
+      actor: input.actor ?? 'system', resource: `dsh_resource:${input.resourceId}`, action: 'mkt.resource.revoke',
       allowed: true, dataScope: input.revocationRequestId ? `revocation:${input.revocationRequestId}` : 'BREAK_GLASS',
     });
     return {
@@ -2106,7 +2111,8 @@ export function registerFltDshResources(app: FastifyInstance, pool: Pool) {
     if (!view) throw fail(404, 'FLT_RESOURCE_NOT_FOUND', 'resource not found');
     await writeAuthzLog(pool, {
       actor: auth.userId ?? (auth.serviceId ? `service.${auth.serviceId}` : 'unknown'),
-      resource: `dsh_resource:${resourceId}`, action: 'AUDIT_SENSITIVE_READ', allowed: true, tenantId: view.tenantId,
+      // D-07：敏感读也写 canonical Action（mkt.resource.read），不再写事件标签。
+      resource: `dsh_resource:${resourceId}`, action: 'mkt.resource.read', allowed: true, tenantId: view.tenantId,
     });
     return view;
   }));

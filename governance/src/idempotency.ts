@@ -18,13 +18,41 @@ import { digestContent } from './compiler.js';
 
 export const ASSET_IDEMPOTENCY_PREFIX = '/api/v1/assets';
 export const IDEMPOTENCY_RECORD_TABLE = 'idempotency_record';
-export const IDEMPOTENCY_STATE_CHECK = "state IN ('IN_PROGRESS','SUCCEEDED','FAILED','UNKNOWN')";
+/**
+ * 状态词表（EAAGP-003 S0 D-06，li 2026-11-17 拍板 expand）：
+ *   目标 5 值 `IN_PROGRESS / SUCCEEDED / FAILED_RETRYABLE / FAILED_FINAL / UNKNOWN`；
+ *   一期 `FAILED` 保留为只读兼容值（DB CHECK 仍接受，代码不再新写）。
+ *   `FAILED_RETRYABLE`：上次在成功落库前中断，可用同键重试；
+ *   `FAILED_FINAL`：确定性失败／历史键隔离，重放首响应，不重新执行。
+ */
+export const IDEMPOTENCY_STATES = ['IN_PROGRESS', 'SUCCEEDED', 'FAILED_RETRYABLE', 'FAILED_FINAL', 'UNKNOWN'] as const;
+/** 只读兼容值（DB CHECK 同值；不新写）。 */
+export const IDEMPOTENCY_STATES_READ_ONLY_LEGACY = ['FAILED'] as const;
+/** DB CHECK 允许值 = 目标 5 值 + 一期兼容值（migration-v34-sec-idempotency-expand.sql 同值）。 */
+export const IDEMPOTENCY_STATES_DB = [...IDEMPOTENCY_STATES, ...IDEMPOTENCY_STATES_READ_ONLY_LEGACY] as const;
+export const IDEMPOTENCY_STATE_CHECK = `state IN (${IDEMPOTENCY_STATES_DB.map((state) => `'${state}'`).join(',')})`;
 export const LEGACY_QUARANTINED = 'LEGACY_QUARANTINED';
+/** legacy_state 的目标值：不再允许 NULL（D-06 拍板）。 */
+export const NOT_LEGACY = 'NOT_LEGACY';
+/** 记录保留期（D-06：expiresAt 必须有写入）；环境变量 IDEMPOTENCY_RECORD_TTL_MS 覆盖。 */
+export const IDEMPOTENCY_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
 export const IDEMPOTENCY_REPLAY_HEADER = 'x-idempotency-replayed';
 export const IDEMPOTENCY_IN_PROGRESS_CODE = 'IDEMPOTENCY_IN_PROGRESS';
 export const IDEMPOTENCY_REUSED_CODE = 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD';
 export const IDEMPOTENCY_UNAVAILABLE_CODE = 'IDEMPOTENCY_UNAVAILABLE';
 export const IDEMPOTENCY_ROUTE_TEMPLATE_CODE = 'IDEMPOTENCY_ROUTE_TEMPLATE_UNRESOLVED';
+/** FAILED_FINAL 且无首响应的确定性拒绝（重放不重新执行）。 */
+export const IDEMPOTENCY_FINAL_FAILURE_CODE = 'IDEMPOTENCY_FINAL_FAILURE';
+
+/** 记录保留期：参数 > 环境变量 > 24h。 */
+export function idempotencyRecordTtlMs(override?: number): number {
+  if (typeof override === 'number' && Number.isFinite(override) && override > 0) return override;
+  const raw = Number(process.env.IDEMPOTENCY_RECORD_TTL_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : IDEMPOTENCY_RECORD_TTL_MS;
+}
+
+/** `responseBodyRef`：一期正文内联在 `response_body`，引用按主键稳定生成（D-06 的 expand 列）。 */
+export const responseBodyRefSql = (idExpression: string) => `'idempotency_record:' || ${idExpression}::text`;
 
 type IdempotencyDb = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -43,7 +71,8 @@ export type BeginOutcome =
   | { outcome: 'REPLAY'; row: any }
   | { outcome: 'IN_PROGRESS'; row: any }
   | { outcome: 'REUSED'; row: any }
-  | { outcome: 'LEGACY_QUARANTINED'; row: any };
+  | { outcome: 'LEGACY_QUARANTINED'; row: any }
+  | { outcome: 'FAILED_FINAL'; row: any };
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 
@@ -144,14 +173,15 @@ export function buildIdempotencyScope(req: FastifyRequest, key: string): { scope
 async function quarantineLegacyKey(db: IdempotencyDb, scope: IdempotencyScope): Promise<BeginOutcome> {
   const legacy = await db.query('SELECT 1 FROM request_idempotency WHERE key=$1 LIMIT 1', [scope.idempotencyKey]);
   if (!legacy.rows[0]) return { outcome: 'NEW', row: null };
+  // D-06：历史键隔离是终态失败（FAILED_FINAL），永不用同键重试或回放旧响应。
   const inserted = await db.query(
     `INSERT INTO idempotency_record
-       (tenant_id, actor_kind, actor_id, method, route_template, idempotency_key, request_hash, state, legacy_state)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'FAILED',$8)
+       (tenant_id, actor_kind, actor_id, method, route_template, idempotency_key, request_hash, state, legacy_state, expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'FAILED_FINAL',$8,$9)
      ON CONFLICT ON CONSTRAINT idempotency_record_scope_key DO UPDATE
        SET legacy_state=EXCLUDED.legacy_state, updated_at=now()
      RETURNING *`,
-    [...scopeValues(scope), scope.requestHash, LEGACY_QUARANTINED],
+    [...scopeValues(scope), scope.requestHash, LEGACY_QUARANTINED, new Date(Date.now() + idempotencyRecordTtlMs()).toISOString()],
   );
   return { outcome: 'LEGACY_QUARANTINED', row: inserted.rows[0] };
 }
@@ -160,13 +190,14 @@ export async function beginIdempotency(db: IdempotencyDb, scope: IdempotencyScop
   const legacy = await quarantineLegacyKey(db, scope);
   if (legacy.outcome === 'LEGACY_QUARANTINED') return legacy;
 
+  const expiresAt = new Date(Date.now() + idempotencyRecordTtlMs()).toISOString();
   const inserted = await db.query(
     `INSERT INTO idempotency_record
-       (tenant_id, actor_kind, actor_id, method, route_template, idempotency_key, request_hash, state)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'IN_PROGRESS')
+       (tenant_id, actor_kind, actor_id, method, route_template, idempotency_key, request_hash, state, legacy_state, expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'IN_PROGRESS',$8,$9)
      ON CONFLICT ON CONSTRAINT idempotency_record_scope_key DO NOTHING
      RETURNING *`,
-    [...scopeValues(scope), scope.requestHash],
+    [...scopeValues(scope), scope.requestHash, NOT_LEGACY, expiresAt],
   );
   if (inserted.rows[0]) return { outcome: 'NEW', row: inserted.rows[0] };
 
@@ -179,14 +210,21 @@ export async function beginIdempotency(db: IdempotencyDb, scope: IdempotencyScop
   if (existing.request_hash !== scope.requestHash) return { outcome: 'REUSED', row: existing };
   if (existing.state === 'IN_PROGRESS') return { outcome: 'IN_PROGRESS', row: existing };
   if (existing.state === 'SUCCEEDED' || existing.state === 'UNKNOWN') return { outcome: 'REPLAY', row: existing };
+  // FAILED_FINAL：确定性失败。有首响应就回放（不重新执行）；没有就 409 终态失败。
+  if (existing.state === 'FAILED_FINAL') {
+    return existing.response_status === null || existing.response_status === undefined
+      ? { outcome: 'FAILED_FINAL', row: existing }
+      : { outcome: 'REPLAY', row: existing };
+  }
 
-  // FAILED（非 legacy）说明上次成功落库前中断；允许同键重试，刷新为进行中。
+  // FAILED（一期兼容值）／FAILED_RETRYABLE：上次成功落库前中断；允许同键重试，刷新为进行中。
   const retried = await db.query(
     `UPDATE idempotency_record
-       SET state='IN_PROGRESS', response_status=NULL, response_body=NULL, response_digest=NULL, updated_at=now()
+       SET state='IN_PROGRESS', response_status=NULL, response_body=NULL, response_body_ref=NULL, response_digest=NULL,
+           expires_at=$7, updated_at=now()
      WHERE ${SCOPE_WHERE}
      RETURNING *`,
-    scopeValues(scope),
+    [...scopeValues(scope), expiresAt],
   );
   return { outcome: 'NEW', row: retried.rows[0] ?? existing };
 }
@@ -197,9 +235,10 @@ export async function completeIdempotency(
   status: number,
   body: unknown,
 ): Promise<void> {
+  // D-06：response_body_ref 与 response_body 同步写；expiresAt 建立时已写入（重试刷新）。
   await db.query(
     `UPDATE idempotency_record
-       SET state='SUCCEEDED', response_status=$7, response_body=$8::jsonb, response_digest=$9, updated_at=now()
+       SET state='SUCCEEDED', response_status=$7, response_body=$8::jsonb, response_body_ref=${responseBodyRefSql('id')}, response_digest=$9, updated_at=now()
      WHERE ${SCOPE_WHERE}`,
     [...scopeValues(scope), status, JSON.stringify(body ?? null), digestContent(body ?? null)],
   );
@@ -267,6 +306,12 @@ export function assetIdempotencyPreHandler(db: IdempotencyDb) {
     }
     if (begun.outcome === 'REUSED') {
       return reply.code(409).send(errorBody(req, IDEMPOTENCY_REUSED_CODE, 'the idempotency key was already used with a different payload', { idempotencyKey: key }));
+    }
+    if (begun.outcome === 'FAILED_FINAL') {
+      // D-06：确定性失败不重新执行；没有首响应时返回终态失败（仍用 409，不伪装可重试）。
+      return reply.code(409).send(errorBody(req, IDEMPOTENCY_FINAL_FAILURE_CODE, 'the idempotency key is bound to a final failure; the request will not be re-executed', {
+        idempotencyKey: key,
+      }));
     }
     return reply.code(409).send(errorBody(req, IDEMPOTENCY_REUSED_CODE, 'legacy global idempotency keys are quarantined and never replayed', {
       idempotencyKey: key, legacyState: LEGACY_QUARANTINED,

@@ -164,15 +164,17 @@ test('E-1 (b)：expectedPayloadHash 不符 → 409，状态仍 PENDING、无 dec
   assert.ok(audits.some((x) => !x.allowed && x.scope.dataScope.payloadHashResult === 'MISMATCH'));
 });
 
-test('E-1 (a)：存储 payload 被篡改 → INVALIDATED 先提交再 409，outbox approval.invalidated.v1', async () => {
+test('E-1 (a)：存储 payload 被篡改 → STALE（D-02，原 INVALIDATED）先提交再 409，outbox approval.invalidated.v1', async () => {
   const a = await fresh();
   const n = (await nonceFor(app, a.approvalId, approver)).json().nonce;
   await pool.query(`UPDATE approvals SET payload = jsonb_set(payload, '{purpose}', '"被篡改"') WHERE id=$1`, [a.approvalId]);
   const res = await decide(a.approvalId, approver, { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce: n });
   assert.equal(res.statusCode, 409);
   assert.equal(res.json().error.code, 'GRANT_APPROVAL_PAYLOAD_MISMATCH');
+  assert.equal(res.json().error.details?.status, 'STALE');
   const r = await row(a.approvalId);
-  assert.equal(r.status, 'INVALIDATED');
+  assert.equal(r.status, 'STALE');
+  assert.equal(r.status_raw, null, '新写路径不需要把 STALE 记成历史原值');
   assert.equal(r.invalid_reason, 'PAYLOAD_TAMPERED');
   assert.equal(r.payload_hash_result, 'MISMATCH');
   const events = (await pool.query('SELECT event_type FROM outbox_events WHERE aggregate_id=$1', [a.approvalId])).rows.map((e) => e.event_type);

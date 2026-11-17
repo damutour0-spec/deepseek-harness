@@ -11,6 +11,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
+import { permissionGrantsAction } from './action-registry.js';
 import { singleTenant, tenantScope } from './fleet-auth.js';
 import { applyApprovedResourceRevocation, checkRevocationPreconditions } from './flt-dsh-resource.js';
 
@@ -28,11 +29,26 @@ export interface RevocationLogger {
   error?: (details: Record<string, unknown>, message: string) => void;
 }
 
-/** 本模块权限点（一期按角色或 auth.permissions 映射；registry 登记见交付报告遗留项）。 */
+/**
+ * 一期权限点（历史别名，保留用于调用方权限匹配）。
+ * D-07（li 2026-11-17）：审计只写 canonical；别名只在边界转换。
+ * `permissionGrantsAction` 会把这里的别名归一到 `SEC_RESOURCE_REVOCATION_ACTIONS` 后再比较，
+ * 因此调用方持旧权限点串或 canonical 串都能通过；审计一律写 canonical。
+ */
 export const SEC_RESOURCE_REVOCATION_PERMISSIONS = {
   request: 'mkt.resource.revoke.request',
   approve: 'sec.resource.revoke.approve',
   breakGlass: 'sec.resource.revoke.breakglass',
+} as const;
+
+/** canonical Action（action-registry.json；审计与 authorization_decisions 只用这一组）。 */
+export const SEC_RESOURCE_REVOCATION_ACTIONS = {
+  request: 'mkt.resource.revoke',
+  approve: 'sec.resourcerevocation.approve',
+  breakGlass: 'sec.resourcerevocation.breakglass',
+  read: 'sec.resourcerevocation.read',
+  review: 'sec.resourcerevocation.review',
+  incidentCreate: 'sec.securityincident.create',
 } as const;
 
 const REQUEST_ROLES = ['admin', 'operator', 'sec-responder', 'security-approver'];
@@ -414,19 +430,20 @@ function authOf(req: FastifyRequest): AuthContext | null {
 const authDisabled = () => process.env.AUTH_DISABLED === 'true';
 
 const hasAnyRole = (auth: AuthContext, roles: string[]) => (auth.roles ?? []).some((role) => roles.includes(role));
-const hasPermission = (auth: AuthContext, permission: string) => (auth.permissions ?? []).includes(permission);
+/** D-07 边界转换：调用方权限点可以是别名或 canonical，匹配前统一归一。 */
+const hasPermission = (auth: AuthContext, permission: string) => permissionGrantsAction(auth.permissions, permission);
 
 function canApprove(auth: AuthContext): boolean {
-  return hasAnyRole(auth, APPROVE_ROLES) || hasPermission(auth, SEC_RESOURCE_REVOCATION_PERMISSIONS.approve);
+  return hasAnyRole(auth, APPROVE_ROLES) || hasPermission(auth, SEC_RESOURCE_REVOCATION_ACTIONS.approve);
 }
 
 function canRequest(auth: AuthContext): boolean {
-  return hasAnyRole(auth, REQUEST_ROLES) || hasPermission(auth, SEC_RESOURCE_REVOCATION_PERMISSIONS.request);
+  return hasAnyRole(auth, REQUEST_ROLES) || hasPermission(auth, SEC_RESOURCE_REVOCATION_ACTIONS.request);
 }
 
 /** F3：独立于 canApprove；admin 不隐含 break-glass。 */
 function canBreakGlass(auth: AuthContext): boolean {
-  return hasAnyRole(auth, BREAK_GLASS_ROLES) || hasPermission(auth, SEC_RESOURCE_REVOCATION_PERMISSIONS.breakGlass);
+  return hasAnyRole(auth, BREAK_GLASS_ROLES) || hasPermission(auth, SEC_RESOURCE_REVOCATION_ACTIONS.breakGlass);
 }
 
 async function writeAuthzLog(
@@ -533,8 +550,8 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
   app.post('/api/v1/market/dsh/resources/:resourceId/revoke', wrap(async (req, reply) => {
     const auth = requireAuth(req);
     const resourceId = (req.params as any).resourceId as string;
-    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_PERMISSIONS.request, resource: `dsh_resource:${resourceId}` };
-    await requirePermission(pool, target, canRequest(auth), SEC_RESOURCE_REVOCATION_PERMISSIONS.request);
+    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_ACTIONS.request, resource: `dsh_resource:${resourceId}` };
+    await requirePermission(pool, target, canRequest(auth), SEC_RESOURCE_REVOCATION_ACTIONS.request);
     const body = (req.body ?? {}) as any;
     const tenantId = await resolveTenant(pool, req, target, body.tenantId);
     const row = await audited(pool, target, tenantId, async () => {
@@ -564,7 +581,7 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
   app.get('/api/v1/sec/resource-revocations', wrap(async (req) => {
     const auth = requireAuth(req);
     const query = (req.query ?? {}) as any;
-    const target = { actor: auth.userId!, action: 'sec.resource.revoke.read', resource: 'sec_resource_revocation:*' };
+    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_ACTIONS.read, resource: 'sec_resource_revocation:*' };
     const tenants = await resolveTenantScope(pool, req, target, query.tenantId);
     const scope = tenants ?? [await resolveTenant(pool, req, target, query.tenantId)];
     return { items: await listResourceRevocations(pool, scope, query), nextCursor: null };
@@ -573,7 +590,7 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
   app.get('/api/v1/sec/resource-revocations/:id', wrap(async (req) => {
     const auth = requireAuth(req);
     const id = (req.params as any).id as string;
-    const target = { actor: auth.userId!, action: 'sec.resource.revoke.read', resource: `sec_resource_revocation:${id}` };
+    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_ACTIONS.read, resource: `sec_resource_revocation:${id}` };
     const tenantId = await resolveRevocationTenant(pool, req, target, id, (req.query as any)?.tenantId);
     const row = await getResourceRevocation(pool, tenantId, id);
     if (!row) throw fail(404, 'RESOURCE_REVOCATION_NOT_FOUND', 'resource revocation not found');
@@ -583,8 +600,8 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
   app.post('/api/v1/sec/resource-revocations/:id/decide', wrap(async (req) => {
     const auth = requireAuth(req);
     const id = (req.params as any).id as string;
-    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_PERMISSIONS.approve, resource: `sec_resource_revocation:${id}` };
-    await requirePermission(pool, target, canApprove(auth), SEC_RESOURCE_REVOCATION_PERMISSIONS.approve);
+    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_ACTIONS.approve, resource: `sec_resource_revocation:${id}` };
+    await requirePermission(pool, target, canApprove(auth), SEC_RESOURCE_REVOCATION_ACTIONS.approve);
     const body = (req.body ?? {}) as any;
     const decision = String(body.decision ?? '').toUpperCase();
     if (decision !== 'APPROVE' && decision !== 'REJECT') throw fail(400, 'BAD_DECISION', 'decision must be APPROVE or REJECT');
@@ -598,9 +615,9 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
   app.post('/api/v1/sec/resource-revocations/break-glass', wrap(async (req, reply) => {
     const auth = requireAuth(req);
     const body = (req.body ?? {}) as any;
-    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_PERMISSIONS.breakGlass, resource: `dsh_resource:${body.resourceId ?? ''}` };
+    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_ACTIONS.breakGlass, resource: `dsh_resource:${body.resourceId ?? ''}` };
     // F3：独立权限点，不复用 canApprove。
-    await requirePermission(pool, target, canBreakGlass(auth), SEC_RESOURCE_REVOCATION_PERMISSIONS.breakGlass);
+    await requirePermission(pool, target, canBreakGlass(auth), SEC_RESOURCE_REVOCATION_ACTIONS.breakGlass);
     const tenantId = await resolveTenant(pool, req, target, body.tenantId);
     const row = await audited(pool, target, tenantId, () => breakGlassResourceRevocation(pool, {
       tenantId, resourceId: body.resourceId, reason: body.reason,
@@ -627,8 +644,8 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
   app.post('/api/v1/sec/resource-revocations/:id/post-review', wrap(async (req) => {
     const auth = requireAuth(req);
     const id = (req.params as any).id as string;
-    const target = { actor: auth.userId!, action: 'sec.resource.revoke.post_review', resource: `sec_resource_revocation:${id}` };
-    await requirePermission(pool, target, canApprove(auth), SEC_RESOURCE_REVOCATION_PERMISSIONS.approve);
+    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_ACTIONS.review, resource: `sec_resource_revocation:${id}` };
+    await requirePermission(pool, target, canApprove(auth), SEC_RESOURCE_REVOCATION_ACTIONS.review);
     const body = (req.body ?? {}) as any;
     const tenantId = await resolveRevocationTenant(pool, req, target, id, body.tenantId);
     const row = await audited(pool, target, tenantId, () => postReviewBreakGlass(pool, { tenantId, id, reviewer: auth.userId!, reason: body.reason ?? null }));
@@ -637,8 +654,8 @@ export function registerSecResourceRevocation(app: FastifyInstance, pool: Pool) 
 
   app.post('/api/v1/sec/security-incidents', wrap(async (req, reply) => {
     const auth = requireAuth(req);
-    const target = { actor: auth.userId!, action: 'sec.security_incident.create', resource: 'sec_security_incident:new' };
-    await requirePermission(pool, target, canRequest(auth) || canApprove(auth) || canBreakGlass(auth), 'security incident creation');
+    const target = { actor: auth.userId!, action: SEC_RESOURCE_REVOCATION_ACTIONS.incidentCreate, resource: 'sec_security_incident:new' };
+    await requirePermission(pool, target, canRequest(auth) || canApprove(auth) || canBreakGlass(auth), SEC_RESOURCE_REVOCATION_ACTIONS.incidentCreate);
     const body = (req.body ?? {}) as any;
     const tenantId = await resolveTenant(pool, req, target, body.tenantId);
     const incident = await createSecurityIncident(pool, {

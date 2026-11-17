@@ -42,4 +42,8 @@ export const migrations = [
   'migration-v32-deliv-session.sql',
   // SEC PEP/PDP 补齐 + SEC-ADR-09 六段键 IdempotencyRecord（expand；旧全局键表不动）。
   'migration-v33-sec-pdp-idempotency.sql',
+  // EAAGP-003 S0 D-02：审批状态词表映射（INVALIDATED→STALE、WITHDRAWN→REVOKED、新增 CONSUMED）。
+  'migration-v34-sec-approval-status.sql',
+  // EAAGP-003 S0 D-06：IdempotencyRecord Schema expand（FAILED_RETRYABLE/FAILED_FINAL、response_body_ref、legacy_state、expires_at）。
+  'migration-v34-sec-idempotency-expand.sql',
 ];

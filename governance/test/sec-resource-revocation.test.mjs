@@ -304,7 +304,7 @@ test('F1: body tenantId outside auth.tenantIds is rejected with 403 TENANT_ACCES
   assert.equal(response.json().error.code, 'TENANT_ACCESS_DENIED');
   const persisted = await pool.query("SELECT count(*)::int AS n FROM sec_resource_revocation WHERE resource_id='dsh-res.f1.body'");
   assert.equal(persisted.rows[0].n, 0, 'no row may be written into another tenant');
-  assert.deepEqual(await authzRows('dsh_resource:dsh-res.f1.body', 'mkt.resource.revoke.request'), [
+  assert.deepEqual(await authzRows('dsh_resource:dsh-res.f1.body', 'mkt.resource.revoke'), [
     { user_id: 'u.ops', data_scope: 'TENANT_ACCESS_DENIED', allowed: false },
   ]);
 
@@ -358,11 +358,11 @@ test('F1: path-addressed cross-tenant revocation returns 404 and authz_log recor
   assert.equal(selector.statusCode, 403, selector.body);
   assert.equal(selector.json().error.code, 'TENANT_ACCESS_DENIED');
 
-  assert.deepEqual(await authzRows(`sec_resource_revocation:${id}`, 'sec.resource.revoke.approve'), [
+  assert.deepEqual(await authzRows(`sec_resource_revocation:${id}`, 'sec.resourcerevocation.approve'), [
     { user_id: 'u.approver.a', data_scope: 'TENANT_ACCESS_DENIED', allowed: false },
     { user_id: 'u.approver.a', data_scope: 'TENANT_ACCESS_DENIED', allowed: false },
   ]);
-  assert.deepEqual(await authzRows(`sec_resource_revocation:${id}`, 'sec.resource.revoke.read'), [
+  assert.deepEqual(await authzRows(`sec_resource_revocation:${id}`, 'sec.resourcerevocation.read'), [
     { user_id: 'u.approver.a', data_scope: 'TENANT_ACCESS_DENIED', allowed: false },
   ]);
   const still = await pool.query('SELECT status, approved_by FROM sec_resource_revocation WHERE id=$1', [id]);
@@ -371,7 +371,7 @@ test('F1: path-addressed cross-tenant revocation returns 404 and authz_log recor
   // 同租户另一审批人可以正常处理，并写 allowed=true。
   const ok = await inject({ method: 'POST', url: `/api/v1/sec/resource-revocations/${id}/decide`, headers: { 'x-principal': 'u.approver.b', 'x-tenants': 'tenant-b' }, payload: { decision: 'APPROVE' } });
   assert.equal(ok.statusCode, 200, ok.body);
-  const allowed = (await authzRows(`sec_resource_revocation:${id}`, 'sec.resource.revoke.approve')).filter((row) => row.allowed);
+  const allowed = (await authzRows(`sec_resource_revocation:${id}`, 'sec.resourcerevocation.approve')).filter((row) => row.allowed);
   assert.deepEqual(allowed, [{ user_id: 'u.approver.b', data_scope: 'tenant:tenant-b', allowed: true }]);
 
   // 列表只返回认证上下文内的租户。
@@ -385,7 +385,7 @@ test('F1: principal without tenant membership is rejected before any lookup', as
   const orphan = await inject({ method: 'GET', url: '/api/v1/sec/resource-revocations/rvk.any', headers: { 'x-principal': 'u.orphan', 'x-tenants': ',' } });
   assert.equal(orphan.statusCode, 403, orphan.body);
   assert.equal(orphan.json().error.code, 'TENANT_MEMBERSHIP_REQUIRED');
-  assert.deepEqual(await authzRows('sec_resource_revocation:rvk.any', 'sec.resource.revoke.read'), [
+  assert.deepEqual(await authzRows('sec_resource_revocation:rvk.any', 'sec.resourcerevocation.read'), [
     { user_id: 'u.orphan', data_scope: 'TENANT_MEMBERSHIP_REQUIRED', allowed: false },
   ]);
 });
@@ -401,7 +401,7 @@ test('roles without the permission get 403 AUTHZ_DENIED (request / decide)', asy
   });
   assert.equal(requested.statusCode, 403, requested.body);
   assert.equal(requested.json().error.code, 'AUTHZ_DENIED');
-  assert.deepEqual(await authzRows('dsh_resource:dsh-res.role', 'mkt.resource.revoke.request'), [
+  assert.deepEqual(await authzRows('dsh_resource:dsh-res.role', 'mkt.resource.revoke'), [
     { user_id: 'u.viewer', data_scope: 'AUTHZ_DENIED', allowed: false },
   ]);
 
@@ -433,7 +433,7 @@ test('F2: admin / security-approver cannot self-approve or self-reject their own
     assert.deepEqual(row.rows[0], { status: 'REQUESTED', approved_by: null, rejected_by: null });
     const decisions = await pool.query('SELECT count(*)::int AS n FROM sec_resource_revocation_decision WHERE revocation_id=$1', [id]);
     assert.equal(decisions.rows[0].n, 0);
-    const denies = (await authzRows(`sec_resource_revocation:${id}`, 'sec.resource.revoke.approve')).map((r) => r.data_scope);
+    const denies = (await authzRows(`sec_resource_revocation:${id}`, 'sec.resourcerevocation.approve')).map((r) => r.data_scope);
     assert.deepEqual(denies, ['SOD_VIOLATION', 'SOD_VIOLATION', 'SOD_VIOLATION']);
   }
 });
@@ -450,8 +450,8 @@ test('F3: break-glass without sec.resource.revoke.breakglass is rejected even fo
     });
     assert.equal(response.statusCode, 403, `${roles}: ${response.body}`);
     assert.equal(response.json().error.code, 'AUTHZ_DENIED');
-    assert.match(response.json().error.message, /sec\.resource\.revoke\.breakglass/);
-    assert.deepEqual(await authzRows(`dsh_resource:${resourceId}`, 'sec.resource.revoke.breakglass'), [
+    assert.match(response.json().error.message, /sec\.resourcerevocation\.breakglass/);
+    assert.deepEqual(await authzRows(`dsh_resource:${resourceId}`, 'sec.resourcerevocation.breakglass'), [
       { user_id: 'u.nobg', data_scope: 'AUTHZ_DENIED', allowed: false },
     ]);
   }
@@ -481,7 +481,7 @@ test('F3: break-glass referencing a security incident older than 24h is rejected
   assert.equal(response.json().error.code, 'BREAK_GLASS_WINDOW_EXPIRED');
   const persisted = await pool.query("SELECT count(*)::int AS n FROM sec_resource_revocation WHERE resource_id='dsh-res.bg.stale'");
   assert.equal(persisted.rows[0].n, 0);
-  assert.deepEqual(await authzRows('dsh_resource:dsh-res.bg.stale', 'sec.resource.revoke.breakglass'), [
+  assert.deepEqual(await authzRows('dsh_resource:dsh-res.bg.stale', 'sec.resourcerevocation.breakglass'), [
     { user_id: 'u.sec', data_scope: 'BREAK_GLASS_WINDOW_EXPIRED', allowed: false },
   ]);
 

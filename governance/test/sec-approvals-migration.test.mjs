@@ -1,9 +1,11 @@
-// TC-P1-IMPL-SEC-01：migration-v32-sec-approvals.sql —— DB CHECK 与代码枚举一致（approvals-schema-migration.md:221「强制一致」）、
-// approval_type 8 值（架构师 Q-03 评审条件）、NOT VALID + VALIDATE、可重跑。
+// TC-P1-IMPL-SEC-01 + EAAGP-003 S0 D-02：migration-v32/v34 —— DB CHECK 与代码枚举一致、
+// approval_type 8 值（架构师 Q-03 评审条件）、NOT VALID + VALIDATE、可重跑；
+// D-02 起 approvals.status 目标 8 态（INVALIDATED→STALE、WITHDRAWN→REVOKED、新增 CONSUMED），
+// 只读历史态 UNKNOWN 保留，旧值经 migration-v34 回填后退出 CHECK。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { APPROVAL_KIND, APPROVAL_STATUS, ACTIVATION_STATE, APPROVAL_TYPE_DB_VALUES, PAYLOAD_HASH_RESULT, SUBJECT_TYPE, APPROVAL_DECISION, APPROVAL_DECISION_SOURCE } from '../src/sec-approvals.ts';
+import { APPROVAL_KIND, APPROVAL_STATUS, APPROVAL_STATUS_DB_VALUES, APPROVAL_STATUS_LEGACY_MAP, APPROVAL_STATUS_READ_ONLY_LEGACY, ACTIVATION_STATE, APPROVAL_TYPE_DB_VALUES, PAYLOAD_HASH_RESULT, SUBJECT_TYPE, APPROVAL_DECISION, APPROVAL_DECISION_SOURCE, normalizeApprovalStatus } from '../src/sec-approvals.ts';
 import { runMigrations, startDb } from './sec-approvals-fixture.mjs';
 
 /**
@@ -16,8 +18,8 @@ const EXPECTED_APPROVAL_TYPES = [
   'market-listing-review', 'market-agent-grant', 'market-automation-subscribe', 'market-grant-bulk-revoke', 'market-install',
   'action', 'release', 'break-glass',
 ];
-/** approvals-schema-migration.md:225-230（状态 / 激活 / hash 结论 / subject_type / kind）。 */
-const EXPECTED_STATUS = ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'INVALIDATED', 'WITHDRAWN', 'UNKNOWN'];
+/** D-02 目标词表（data-contracts.schema.json `$defs.approvalRequest.status` 同值）。 */
+const EXPECTED_STATUS = ['PENDING', 'APPROVED', 'CONSUMED', 'REJECTED', 'EXPIRED', 'REVOKED', 'STALE', 'SUPERSEDED'];
 const EXPECTED_ACTIVATION = ['N/A', 'ACTIVATION_PENDING', 'ACTIVE', 'ACTIVATION_FAILED', 'RECEIPT_LOST', 'PARAM_CHANGED'];
 const EXPECTED_KINDS = ['market-listing-review', 'market-agent-grant', 'market-automation-subscribe', 'market-grant-bulk-revoke', 'market-install'];
 
@@ -44,14 +46,28 @@ test('代码枚举 = 写死期望（出处见上）', () => {
   same(ACTIVATION_STATE, EXPECTED_ACTIVATION);
 });
 
+test('D-02 词表映射：INVALIDATED→STALE、WITHDRAWN→REVOKED；UNKNOWN 只读；其他值 fail-closed', () => {
+  assert.deepEqual(APPROVAL_STATUS_LEGACY_MAP, { INVALIDATED: 'STALE', WITHDRAWN: 'REVOKED' });
+  assert.deepEqual([...APPROVAL_STATUS_READ_ONLY_LEGACY], ['UNKNOWN']);
+  assert.equal(normalizeApprovalStatus('INVALIDATED'), 'STALE');
+  assert.equal(normalizeApprovalStatus('withdrawn'), 'REVOKED');
+  assert.equal(normalizeApprovalStatus('CONSUMED'), 'CONSUMED');
+  assert.equal(normalizeApprovalStatus('UNKNOWN'), null, 'UNKNOWN 是只读隔离态，不是可写目标态');
+  assert.equal(normalizeApprovalStatus('NOT_A_STATUS'), null);
+  // DB CHECK 允许值 = 目标 8 态 + 只读 UNKNOWN。
+  same(APPROVAL_STATUS_DB_VALUES, [...EXPECTED_STATUS, 'UNKNOWN']);
+});
+
 test('DB CHECK = 代码枚举，且均已 VALIDATE', async () => {
   same(await checkValues('approvals', 'approvals_approval_type_chk'), EXPECTED_APPROVAL_TYPES);
-  same(await checkValues('approvals', 'approvals_status_chk'), APPROVAL_STATUS);
+  same(await checkValues('approvals', 'approvals_status_chk'), APPROVAL_STATUS_DB_VALUES);
   same(await checkValues('approvals', 'approvals_activation_state_chk'), ACTIVATION_STATE);
   same(await checkValues('approvals', 'approvals_payload_hash_result_chk'), PAYLOAD_HASH_RESULT);
   same(await checkValues('approvals', 'approvals_subject_type_chk'), SUBJECT_TYPE);
   same(await checkValues('approval_decisions', 'approval_decisions_decision_chk'), APPROVAL_DECISION);
   same(await checkValues('approval_decisions', 'approval_decisions_source_chk'), APPROVAL_DECISION_SOURCE);
+  same(await checkValues('idempotency_record', 'idempotency_record_state_check'), ['IN_PROGRESS', 'SUCCEEDED', 'FAILED_RETRYABLE', 'FAILED_FINAL', 'UNKNOWN', 'FAILED']);
+  same(await checkValues('idempotency_record', 'idempotency_record_legacy_check'), ['NOT_LEGACY', 'LEGACY_QUARANTINED']);
 });
 
 test('migration 文本：每个 CHECK 先 NOT VALID 再单独 VALIDATE CONSTRAINT', () => {
@@ -61,6 +77,17 @@ test('migration 文本：每个 CHECK 先 NOT VALID 再单独 VALIDATE CONSTRAIN
   const all = [...sql.matchAll(/ADD CONSTRAINT (\w+)/g)].map((m) => m[1]);
   same(all, added);
   for (const name of added) assert.match(sql, new RegExp(`VALIDATE CONSTRAINT ${name};`));
+  // D-02 迁移同样遵守 NOT VALID + VALIDATE，并先 expand 后 shrink。
+  const v34 = readFileSync(new URL('../db/migration-v34-sec-approval-status.sql', import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
+  assert.match(v34, /ADD CONSTRAINT approvals_status_chk CHECK[^;]*NOT VALID;/);
+  assert.match(v34, /VALIDATE CONSTRAINT approvals_status_chk;/);
+  assert.match(v34, /SET status = 'STALE' WHERE status = 'INVALIDATED';/);
+  assert.match(v34, /SET status = 'REVOKED' WHERE status = 'WITHDRAWN';/);
+  const EXPANDED = "status IN ('PENDING','APPROVED','CONSUMED','REJECTED','EXPIRED','REVOKED','STALE','SUPERSEDED','UNKNOWN','INVALIDATED','WITHDRAWN')";
+  const SHRUNK = "status IN ('PENDING','APPROVED','CONSUMED','REJECTED','EXPIRED','REVOKED','STALE','SUPERSEDED','UNKNOWN')";
+  assert.ok(v34.includes(EXPANDED), '迁移必须先 expand（允许旧值），否则回填会被 CHECK 打断');
+  assert.ok(v34.includes(SHRUNK), '迁移必须 shrink 到目标 9 值（8 目标态 + 只读 UNKNOWN）');
+  assert.ok(v34.indexOf("SET status = 'WITHDRAWN'") < v34.indexOf(SHRUNK), 'backfill 必须早于 shrink');
 });
 
 test('approval_type CHECK 拒绝未登记值；历史值 action 可写入', async () => {
@@ -69,6 +96,20 @@ test('approval_type CHECK 拒绝未登记值；历史值 action 可写入', asyn
   const r = (await env.pool.query("SELECT status, activation_state FROM approvals WHERE id='apr.legacy'")).rows[0];
   assert.equal(r.status, 'PENDING');
   assert.equal(r.activation_state, 'N/A');
+});
+
+test('D-02 DB：旧值 INVALIDATED／WITHDRAWN 被 CHECK 拒绝（回填后新写 fail-closed）；CONSUMED 可写', async () => {
+  await env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type) VALUES ('apr.status','tenant-a','action')");
+  await assert.rejects(env.pool.query("UPDATE approvals SET status='INVALIDATED' WHERE id='apr.status'"), (e) => e.code === '23514');
+  await assert.rejects(env.pool.query("UPDATE approvals SET status='WITHDRAWN' WHERE id='apr.status'"), (e) => e.code === '23514');
+  await env.pool.query("UPDATE approvals SET status='CONSUMED', consumed_at=now(), action_execution_id='axe.1' WHERE id='apr.status'");
+  const r = (await env.pool.query("SELECT status, consumed_at, action_execution_id FROM approvals WHERE id='apr.status'")).rows[0];
+  assert.equal(r.status, 'CONSUMED');
+  assert.ok(r.consumed_at);
+  assert.equal(r.action_execution_id, 'axe.1');
+  // 一个 ActionExecution 只能消费一条审批。
+  await env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type) VALUES ('apr.status2','tenant-a','action')");
+  await assert.rejects(env.pool.query("UPDATE approvals SET action_execution_id='axe.1' WHERE id='apr.status2'"), (e) => e.code === '23505');
 });
 
 test('ARC-04 §2.2 requester_present_chk：decision_source=API 且 requester_principal_id 为 NULL 被拒（23514）；非 API 来源放行', async () => {
