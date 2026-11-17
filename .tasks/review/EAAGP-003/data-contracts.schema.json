@@ -9,6 +9,7 @@
     "principal": {"$ref": "#/$defs/principal"},
     "resourceRef": {"$ref": "#/$defs/resourceRef"},
     "decision": {"$ref": "#/$defs/decision"},
+    "authorizationRequest": {"$ref": "#/$defs/authorizationRequest"},
     "approvalRequest": {"$ref": "#/$defs/approvalRequest"},
     "approvalDecision": {"$ref": "#/$defs/approvalDecision"},
     "rbrApprovalRound": {"$ref": "#/$defs/rbrApprovalRound"},
@@ -114,6 +115,31 @@
         "subjectId": {"type": "string", "minLength": 1},
         "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
         "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      }
+    },
+    "authorizationRequest": {
+      "type": "object",
+      "description": "PEP→PDP authorization request (EAAGP-003 S0 D-01). The request carries only action / selector / environment / scope / context / tenant; identity (and the authoritative tenant) are derived from the authenticated Principal and MUST NOT appear here. The response reuses $defs.decision. Added without changing the 13 required contract families.",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "action", "selector", "environment", "scope", "context", "tenant"],
+      "properties": {
+        "schemaVersion": {"const": "authorization-request-v1"},
+        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "selector": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["resourceType", "resourceId"],
+          "properties": {
+            "resourceType": {"type": "string", "minLength": 1},
+            "resourceId": {"type": "string", "minLength": 1},
+            "parentRefs": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["type", "id"], "properties": {"type": {"type": "string", "minLength": 1}, "id": {"type": "string", "minLength": 1}}}},
+            "selectorDigest": {"$ref": "#/$defs/hash"}
+          }
+        },
+        "environment": {"enum": ["dev", "test", "prod"]},
+        "scope": {"type": ["array", "null"], "items": {"type": "string", "minLength": 1}},
+        "context": {"type": "object"},
+        "tenant": {"type": ["string", "null"], "minLength": 1, "description": "tenant selector; must resolve to one of Principal.tenantIds (null = principal default)"}
       }
     },
     "approvalRequest": {

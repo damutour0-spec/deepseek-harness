@@ -266,5 +266,19 @@
     "expiresAt": "2026-11-06T06:16:00Z",
     "downloadGrantHash": null,
     "deliveryReceiptDigest": null
+  },
+  "authorizationRequest": {
+    "schemaVersion": "authorization-request-v1",
+    "action": "sec.approval.decide",
+    "selector": {
+      "resourceType": "approval",
+      "resourceId": "approval_001"
+    },
+    "environment": "prod",
+    "scope": ["metadata"],
+    "context": {
+      "requestId": "req_example_001"
+    },
+    "tenant": "tenant_a"
   }
 }
