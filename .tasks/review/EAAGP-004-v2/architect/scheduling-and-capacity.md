@@ -104,6 +104,8 @@ market_trigger_dispatch
 
 > 本节为 2026-11-13 补充（`decisions/task-cards-2026-11-13.md` TC-AUTO-01）；**不改表名、不新建 outbox/第二套调度器、不写执行池**。
 
+**权限与租户（D-14）**：`automation-operator` 为**租户级**角色；`/dispatch`、`/retry`、`/replay`、`/tool-state`、`/ttl-sweep` 等变更端点一律从认证上下文取唯一/default tenant，**不得由请求体/查询参数自报**；跨租户对象按 404 处理；`ttl-sweep` 只扫描本租户 QUEUED。
+
 **数据与幂等**
 
 - 一次触发只产生一条 `market_trigger_dispatch`；`dispatch_key` 唯一（PK/UNIQUE），重复投递 `ON CONFLICT DO NOTHING` 并返回既有记录（`DUPLICATE`），**不建 Task**。

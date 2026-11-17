@@ -269,3 +269,12 @@ sec_bulk_revocation_item
 - 未修改 `docs/adr/`、SEC 注册表、Migration、生产代码、PD 文件；未创建 `sec_bulk_revocation` 表或任何 API。
 - 未执行批量撤权、SoD、影响快照复核、逐项执行/重试/关闭；未做 E1/E2/E3。
 - 未 commit / push；未伪造 Human 确认。ADR-15 与 ADR-0011 的扩展关系需 Human 批准后才成立。
+
+---
+
+## 勘误注（TC-P1-IMPL-ARC-02，2026-11-14 追加）
+
+- 来源：TC-P1-IMPL-ARC-02（Manager 2026-11-14 10:26 下发）；架构评审依据 `/workspace/impl-sec01/arc-review-sec01.md`（box，sha256 `73e72f786d232bb2047d227519748964d1bc6a58b44d1d2b36b5bab09c5811d8`）。
+- 本节为追加勘误注，不改原行；原行保留作历史，阅读与实施以本节为准。不构成 ACCEPTED/FROZEN，也不代替任何 li 勾选。
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）（评审 Q-08 第 1 条）。
+- 本文件 :121 示例中的 `agr_001`、`agr_002` 一律读作 `agr.<ulid>` 形态（如 `agr.01J...`）。Grant ID 前缀以 `sec-approval-api-contract.md:265`、`approvals-schema-migration.md:237`、`../usage-grant-contract.md:41` 为准，只认 `agr.`。

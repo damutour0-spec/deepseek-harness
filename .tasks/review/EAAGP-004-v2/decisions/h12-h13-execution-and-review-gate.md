@@ -97,3 +97,11 @@
 ```
 
 同时在 `decisions/adopted-decisions.md` 的 H-1～H-11 表后追加 H-12、H-13 两行。不要修改 ADR 正文。
+
+## 修订注（2026-11-13 17:49）
+
+H-12:38 的单段宽限已由 D-20（li 2026-11-13 17:31，decision-log-2026-11-13.md:286-289）修订为两段 10s（SP1→10s→SP2 shutdown→10s→SP3，与 node-agent.mjs:52-53 一致）；H-12 原文不改。
+
+## 行号补注（2026-11-13 17:59）
+
+上节修订注所引 node-agent.mjs:52-53 的精确位置：`node-agent/node-agent.mjs:51` TERMINATION_GRACE_MS ?? 10000（SP2 shutdown→SP3，OQ-50）；`:53` SP1_STOP_GRACE_MS ?? 10000（SP1→SP2）；`:52` 为注释。修订注原文不改。（依据 QA 报告 .tasks/review/EAAGP-003/qa-arc04-r3-oq01-citation-followup-2026-11-13.md）

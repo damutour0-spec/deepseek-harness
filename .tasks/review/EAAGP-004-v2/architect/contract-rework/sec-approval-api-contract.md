@@ -777,7 +777,7 @@ POST /api/v1/approvals/{approvalId}/decision-nonce
 #### E-12-4 撤回（对应 §8 :495-499）
 
 - 一期 flag `sec.approval.withdraw` 关闭（环境变量 `SEC_APPROVAL_WITHDRAW_ENABLED`，默认 false）。
-- HTTP 撤回只允许 `requester_principal_id` 本人；:495「其服务身份」一期不适用，MKT 不得代用户撤回。
+- HTTP 撤回只允许 `requester_principal_id` 本人；:495「其服务身份」一期不适用，MKT 不得代用户撤回（**但见 E-12-4a：li 11:47 已裁定 B，撤回开关打开后同租户 `mkt.*.manage` 可经 MKT 代撤，以 E-12-4a 为准**）。
 - MKT 需要放弃待审审批时，调用进程内 `invalidateApproval`（reason 写明来源），审批进入 `INVALIDATED`。
 - 打开撤回开关之前，「谁可以撤回」**待 li 裁定**，选项：
   - A：只有申请人本人可以撤回；

@@ -342,3 +342,22 @@ payloadHash = digest(proposal)
 
 - `NOT RUN`：未创建任何表/API/审批 kind；未执行状态机代码；未连接 DB。
 - 待验证：SEC 是否已有"按 kind 查询/创建审批"的扩展计划（design-handoff 标 EXTEND）；`approvals` 表的 `approval_type` 是否就是 kind 字段；组织岗位字段来源。
+
+---
+
+## 勘误注（TC-P1-IMPL-ARC-02，2026-11-14 追加）
+
+- 来源：TC-P1-IMPL-ARC-02（Manager 2026-11-14 10:26 下发）；架构评审依据 `/workspace/impl-sec01/arc-review-sec01.md`（box，sha256 `73e72f786d232bb2047d227519748964d1bc6a58b44d1d2b36b5bab09c5811d8`）。
+- 本节为追加勘误注，不改原行；原行保留作历史，阅读与实施以本节为准。不构成 ACCEPTED/FROZEN，也不代替任何 li 勾选。
+
+### E-1 §5.1 proposal 补评估字段（对应原 :194-196；评审 Q-08 第 3 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）。
+- proposal 增加 `evaluationRunId`、`evaluationDigest` 两个键：**必含，值为 `string | null`**，不得省略。
+- 依据：`contract-rework/sec-approval-api-contract.md:160`（审批契约已含这两个字段）、:205（`null` 与缺失视为不同）；本文件 :61-62（Grant 对象 `source` 已有）、:201（审批待办需展示 Evaluation digest）。
+
+### E-2 §5.2 决策后状态（对应原 :206；评审 Q-08 第 6 条）
+
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）。
+- 原 :206「决策成功 → MKT 将 Grant 置 ACTIVE」已被取代：决策成功后审批 `activationState=ACTIVATION_PENDING`；Grant 只在 MKT 验证激活回执后才置 `ACTIVE`，决策事务内不得置 `ACTIVE`。
+- 依据：`contract-rework/sec-approval-api-contract.md:169`、:529-536；该契约 §14 :592 已把本文件 §5.2 列为待改项。

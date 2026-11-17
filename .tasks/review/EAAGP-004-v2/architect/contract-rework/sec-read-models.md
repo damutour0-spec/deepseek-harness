@@ -712,3 +712,12 @@ GET /api/v1/me/capabilities?tenant=&context=console|dsh
 - 未运行 Principal 同步、Action 查询、审计关联、批量撤权、wave 对账、密钥轮换/吊销；未做 E1/E2/E3。
 - OQ-SEC-10（审计导出/保留）保持 OPEN；OQ-SEC-07/14/15 按 `joint-check-rework-task.md` §3 处置建议，仍需 SEC/Human 确认。
 - 未 commit / push；未伪造 Human 确认。
+
+---
+
+## 勘误注（TC-P1-IMPL-ARC-02，2026-11-14 追加）
+
+- 来源：TC-P1-IMPL-ARC-02（Manager 2026-11-14 10:26 下发）；架构评审依据 `/workspace/impl-sec01/arc-review-sec01.md`（box，sha256 `73e72f786d232bb2047d227519748964d1bc6a58b44d1d2b36b5bab09c5811d8`）。
+- 本节为追加勘误注，不改原行；原行保留作历史，阅读与实施以本节为准。不构成 ACCEPTED/FROZEN，也不代替任何 li 勾选。
+- 决定来源：Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）（评审 Q-08 第 1 条）。
+- 本文件 :382、:419、:422 示例中的 `agr_001`、`agr_002` 一律读作 `agr.<ulid>` 形态（如 `agr.01J...`）。Grant ID 前缀以 `sec-approval-api-contract.md:265`、`approvals-schema-migration.md:237`、`../usage-grant-contract.md:41` 为准，只认 `agr.`。

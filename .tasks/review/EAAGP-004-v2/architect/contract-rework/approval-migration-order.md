@@ -272,3 +272,26 @@ approval_decisions（对已决行）:
 - 未编写/执行 Migration M0–M11；未改 `v1.ts`/`approvals.ts`/`web-legacy`；未创建表/列/索引。
 - 未回填任何历史数据；未跑对账/验证 SQL；未做 E1/E2/E3。
 - 未 commit / push；未伪造 Human 确认；`approval` 退役仍需 Human 批准。
+
+---
+
+## 勘误注：一期偏离 M1 建表（TC-P1-IMPL-ARC-02，2026-11-14 追加；评审 Q-03）
+
+- 来源：TC-P1-IMPL-ARC-02（Manager 2026-11-14 10:26 下发）；架构评审依据 `/workspace/impl-sec01/arc-review-sec01.md`（box，sha256 `73e72f786d232bb2047d227519748964d1bc6a58b44d1d2b36b5bab09c5811d8`）。
+- 本节为追加勘误注，不改原行；原行保留作历史，阅读与实施以本节为准。不构成 ACCEPTED/FROZEN，也不代替任何 li 勾选。
+- 决定来源：**Manager 裁定（2026-11-14 10:26，TC-P1-IMPL-ARC-02 转述）**，同意架构评审的三个条件。本节不是 li 决定。
+- 偏离内容：
+  - M1（本文件 :48-55，动作在 :52）要求建 `sec_action_registry` 与 `sec_approval_kind`；
+  - `approvals-schema-migration.md:202`、:348 要求两表「必须先于创建 API」。
+  - 一期**不建这两张表**，改用代码静态注册表（`as const`，实际文件 `governance/src/sec-approval-kinds.ts`，见 `sec-approval-api-contract.md` 末尾勘误注 E-8），DB 侧用 CHECK 兜底。
+  - `sec-approval-api-contract.md:258` 允许「注册表等价表」；`approvals-schema-migration.md:215` 把代码枚举定为唯一权威。
+- 条件 1：保留 M1 门禁语义。`market-grant-bulk-revoke` 为 `PROPOSED_NOT_REGISTERED`（:54），由变异用例守住，不能在运行时改为 `REGISTERED`。M1 回滚开关 `sec.actionRegistry.enforce`（:55）与 `sec.approval.allowProposed`（`sec-approval-api-contract.md:260`）一期不提供。
+- 条件 2：一致性单测。
+  - **不在运行时读 `.tasks`，测试里也不读**，而是在测试中写死期望枚举，并在注释中注明出处行号：
+    - kind 名对照 `.tasks/review/EAAGP-003/data-contracts.schema.json:126`；
+    - 状态等枚举对照 `approvals-schema-migration.md:225-230`；
+    - Action 名对照 `.tasks/review/EAAGP-003/action-registry.json:96-99`、:124-136；
+    - `market-install` 退役对照 `action-registry.json:202-208`。
+  - 测试断言代码注册表、DB CHECK 与写死的期望值三者一致。
+- 条件 3：`approval_type` CHECK 在 M0 之后确定。M0 结果：据 SEC 自报、经 Manager 核对，开发库审批三表均为 0 行；li 称目前还没有生产库（经 Manager 转达）。因此 `approval_type` CHECK 可以上，仍按「先 `NOT VALID`、后 `VALIDATE`」执行。
+- 二期如果需要后台可配置，再按 M1 建表，并从代码常量种入数据。

@@ -341,6 +341,8 @@ payloadHash = digest(proposal)
 
 > 本节为 2026-11-13 补充（`decisions/task-cards-2026-11-13.md` TC-AUTO-02）；调度侧硬规则见 [scheduling-and-capacity.md](./scheduling-and-capacity.md) §3.8；工具是否已执行以 FLT 工具事件为准（`NOT_INVOKED` / `INVOKED_RESULT_UNKNOWN` / `INVOKED`）。
 
+**租户级角色（D-14）**：`automation-operator` 是**租户级**角色。AUTO 变更端点从认证上下文取唯一/default tenant，不得由请求体/查询参数自报；跨租户对象返回 404；`ttl-sweep` 只处理本租户。
+
 | 场景 | 可否自动重试 | 可否人工重试 | 说明 |
 |---|---|---|---|
 | 派发/执行前失败（`EVT_DISPATCH_FAILED`、`EVT_NODE_LOST`、`EVT_DISPATCH_LEASE_EXPIRED`、`EVT_CANDIDATE_RACE`）且工具未执行 | ✓，最多 3 次 | ✓ | 同 `dispatch_key`、`attempt_no+1`、新 `market_dispatch_attempt` + 新 TaskRun；重新候选；使用当前 ACTIVE revision |
