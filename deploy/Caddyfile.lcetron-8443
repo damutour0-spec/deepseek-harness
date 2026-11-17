@@ -1,0 +1,33 @@
+# EAAGP 反向代理（lcetron.com，非 80/443 端口）
+# 场景：公司只能映射非标端口（如 公网:8443 → 内网:8443），80/443 不可用
+# 用法：caddy run --config Caddyfile.lcetron-8443
+# 证书：因 80 不可达，不能用 Let's Encrypt HTTP-01；用「手动/上传证书」（DNS 验证签发）
+
+eaagp.lcetron.com:8443 {
+    encode zstd gzip
+
+    # 手动证书（DNS 验证签发，如阿里云/腾讯云免费 DV、acme.sh DNS-01）
+    tls /etc/caddy/eaagp.crt /etc/caddy/eaagp.key
+
+    @governance path /api/* /auth/* /authz/* /audit/* /policy* /roles* /gateway/* /healthz
+    handle @governance {
+        reverse_proxy governance:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto https
+            header_up X-Forwarded-Host {host}
+        }
+    }
+
+    handle {
+        root * /srv/console
+        try_files {path} /index.html
+        file_server
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+}
