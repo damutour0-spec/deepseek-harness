@@ -1,0 +1,36 @@
+# EAAGP 反向代理（lcetron.com）
+# 用法：caddy run --config Caddyfile.lcetron
+# 自动申请/续期 Let's Encrypt 证书（需 80/443 可达、DNS 已解析）
+
+# ===== 治理服务 + 管理台 =====
+eaagp.lcetron.com {
+    encode zstd gzip
+
+    # 治理面 API（HTTPS → 治理服务 3000）
+    @governance path /api/* /auth/* /authz/* /audit/* /policy* /roles* /gateway/* /healthz
+    handle @governance {
+        reverse_proxy governance:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto https
+            header_up X-Forwarded-Host {host}
+        }
+    }
+
+    # 管理台（静态构建产物；开发期可改用 console:5173）
+    handle {
+        root * /srv/console
+        try_files {path} /index.html
+        file_server
+    }
+
+    # 安全头
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+}
+
+# ===== 企业微信回调（同一域名，路径已覆盖）=====
+# AUTH_REDIRECT_URI=https://eaagp.lcetron.com/auth/wecom/callback
