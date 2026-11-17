@@ -322,14 +322,16 @@ function InstructionsTab({ content, update, md, showPreview, onTogglePreview, sy
   showPreview: boolean; onTogglePreview: () => void; syntaxIssues: string[]
   onAiGenerate: () => void; onValidateSyntax: () => void; busy: boolean
 }) {
+  // 防御：content.schema 可能缺失（历史/空 Skill），避免白屏
+  const schema = (content && typeof content === 'object' ? content.schema : null) ?? {}
   return (
     <>
       <div className="studio-form-workbench studio-form-workbench--compact">
-        <label>description<input aria-label="Skill description" value={content.schema.description ?? ''} onChange={(e) => update('description', e.target.value)} /></label>
-        <label>whenToUse<input aria-label="Skill whenToUse" value={content.schema.whenToUse ?? ''} onChange={(e) => update('whenToUse', e.target.value)} /></label>
+        <label>description<input aria-label="Skill description" value={schema.description ?? ''} onChange={(e) => update('description', e.target.value)} /></label>
+        <label>whenToUse<input aria-label="Skill whenToUse" value={schema.whenToUse ?? ''} onChange={(e) => update('whenToUse', e.target.value)} /></label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-          <label>displayName<input value={content.schema.displayName ?? ''} onChange={(e) => update('displayName', e.target.value)} /></label>
-          <label>owner<input value={content.schema.owner ?? ''} onChange={(e) => update('owner', e.target.value)} /></label>
+          <label>displayName<input value={schema.displayName ?? ''} onChange={(e) => update('displayName', e.target.value)} /></label>
+          <label>owner<input value={schema.owner ?? ''} onChange={(e) => update('owner', e.target.value)} /></label>
         </div>
       </div>
 
