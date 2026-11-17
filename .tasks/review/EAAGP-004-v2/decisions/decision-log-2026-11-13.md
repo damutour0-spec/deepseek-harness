@@ -1101,3 +1101,25 @@
   - 001/002/003 实施（按 Dev 排期：003 S0 → 003 S1 → 001 S1/S2 → 002 S0）；
   - E3 真实环境（企业 CA/mTLS/DSH/企业微信，NOT RUN）；
   - 验收包回填为 Manager 代填，li 可随时修订。
+
+## 2026-11-17 EAAGP-003 S0 契约/路由/决策清单（Manager）
+
+- 产出：`EAAGP-003/s0-contract-route-decision.md`（368 行）。
+- **关键发现**：
+  - 357 条业务路由中**仅 2 条走 PDP**，341 条仅全局认证，**0 条有 security 元数据**；
+  - 高危路由：`/auth/sync`、`/auth/revoke`、`/roles/:user`、`/auth/sync-runs`、`/audit/*` 无调用者校验；
+  - 12 个契约缺口 G-01~G-12。
+- **Manager 决定 D-01~D-10**：
+  - D-01 补 `authorizationRequest`（P1-13）；
+  - D-02 审批状态词表以目标为准 + 代码映射；
+  - D-03 注册 sweep/withdraw 独立 Action；
+  - D-04 错误码以契约 18 类为准，补缺失 9 类；
+  - D-05 `/authz/check` 加注册校验；
+  - D-06 幂等 Schema 以 DB 为准；
+  - D-07 别名 deprecated + canonical 统一；
+  - D-08 sweep 归 SEC；
+  - D-09 作废「MKT 无路由」（P1-12）；
+  - D-10 先补 D-01~D-08 再出 S1 Task Order。
+- **S0 验收门未通过**；S0 不得 ACCEPTED；S1 待补 D 项后开工。
+- **待 li**：H-SEC-01/03/04/05/06/07/08（33 项）+ H2-1/H2-2。
+- 建议：路由 PEP 覆盖与高危路由调用者校验作为独立安全硬化卡（不归 S1）。
