@@ -17,6 +17,11 @@ import SkillWorkspace from './SkillWorkspace'
 import KnowledgeStudioPage from './KnowledgeStudioPage'
 import AIModelingStudio from './AIModelingStudio'
 import ContextStudio from './ContextStudio'
+import { UsageGrantsPage } from './UsageGrantPages'
+import { DshResourcesPage } from './DshResourcePages'
+import { DeliverySessionsPage } from './DeliverySessionPages'
+import { AutomationDispatchesPage } from './AutomationDispatchPages'
+import { RunReviewQueuePage } from './RunReviewPages'
 
 export default function PlatformPage({ view, focusedRowId, onNavigate, onNotify, onRegister, assetRevision = 0 }: { view: PlatformView; focusedRowId?: string; onNavigate: (view: PlatformView) => void; onNotify: (message: string) => void; onRegister: (type: RegistrationAssetType) => void; onAssetsCreated: (assets: AssetItem[]) => void; assetRevision?: number }) {
   switch (view) {
@@ -35,6 +40,11 @@ export default function PlatformPage({ view, focusedRowId, onNavigate, onNotify,
     case 'role-definitions': return <RoleDefinitionsPage onNotify={onNotify} />
     case 'role-packages': return <TaskPackageStudio onNavigate={onNavigate} onNotify={onNotify} />
     case 'approvals': return <ApprovalsPage onNotify={onNotify} />
+    case 'grants': return <UsageGrantsPage onNotify={onNotify} />
+    case 'dsh-resources': return <DshResourcesPage onNotify={onNotify} />
+    case 'sessions': return <DeliverySessionsPage onNotify={onNotify} />
+    case 'dispatches': return <AutomationDispatchesPage onNotify={onNotify} />
+    case 'review-tasks': return <RunReviewQueuePage onNotify={onNotify} />
     case 'assignments': return <AssignmentsPage onNotify={onNotify} />
     case 'ledger': return <LedgerPage onNotify={onNotify} />
     case 'builds': return <BuildsPage onNavigate={onNavigate} onNotify={onNotify} />

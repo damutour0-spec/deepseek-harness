@@ -164,3 +164,43 @@
   .notification-button { width: 26px; }
   .search-results { left: -38px; right: -96px; }
 }
+
+/* ==================== EAAGP-004-v2 新模块页（UsageGrant / DSHResource / Session / Dispatch / Review） ==================== */
+.filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; padding: 11px 13px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.filter-bar > label { display: flex; flex-direction: column; gap: 5px; color: var(--subtle); font-size: 9px; }
+.filter-bar > label > input:not([type="checkbox"]), .filter-bar > label > select { height: 31px; min-width: 150px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: #fff; color: var(--ink); font-size: 11px; }
+.filter-bar > label.filter-bar__wide > input, .filter-bar > label.filter-bar__wide > select { min-width: 235px; }
+.filter-bar > label.filter-bar__check { flex-direction: row; align-items: center; gap: 6px; height: 31px; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.filter-bar > label.filter-bar__check > input[type="checkbox"] { width: 13px; height: 13px; min-width: 0; margin: 0; accent-color: var(--accent); }
+.filter-bar__actions { display: flex; gap: 7px; margin-left: auto; }
+
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 10px 0; }
+.form-grid > label { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--muted); font-size: 10px; }
+.form-grid input, .form-grid select, .form-grid textarea, .field-input { width: 100%; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: #fff; color: var(--ink); font-size: 11px; }
+.form-grid textarea { resize: vertical; }
+.form-grid__wide { grid-column: 1 / -1; }
+
+.chip-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.ref-chip { padding: 3px 7px; border: 1px solid var(--line-strong); border-radius: 999px; background: #fff; color: #4b535e; font: 9px var(--mono); }
+.ref-chip:hover { border-color: var(--accent); color: var(--accent); }
+.ref-chip.is-on { border-color: var(--accent); background: #e8f2f0; color: var(--accent); }
+
+.kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); overflow: hidden; }
+.kv-grid > div { min-width: 0; padding: 9px 11px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.kv-grid > div > span { color: var(--subtle); font-size: 9px; }
+.kv-grid > div > strong { color: #33473d; font-size: 10px; font-weight: 500; word-break: break-all; }
+.kv-grid > div > strong.mono { font-family: var(--mono); }
+
+.json-view { max-height: 240px; margin: 8px 0; padding: 11px 13px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #151923; color: #dce4eb; font: 9px/1.65 var(--mono); white-space: pre-wrap; word-break: break-all; }
+
+.platform-loading { display: flex; align-items: center; gap: 9px; padding: 28px 16px; color: var(--muted); font-size: 11px; }
+.platform-error { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; padding: 12px 14px; border: 1px solid #ecd4cf; border-radius: 8px; background: #fff8f6; color: #8f3a30; font-size: 11px; }
+.platform-error > div { display: flex; flex-direction: column; gap: 6px; }
+.platform-error p { color: #8f3a30; font-size: 11px; line-height: 1.6; }
+.platform-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 34px 18px; border: 1px dashed var(--line-strong); border-radius: 8px; background: #fbfcfb; color: var(--muted); text-align: center; font-size: 11px; }
+.platform-empty h4, .platform-empty > div > div { color: var(--ink); font-size: 13px; font-weight: 600; }
+.platform-empty > div > div:last-child { max-width: 520px; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.6; }
+
+@media (max-width: 1200px) {
+  .kv-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+}

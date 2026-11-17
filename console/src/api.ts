@@ -1,5 +1,17 @@
 // 真实后端 API 客户端（走 Vite /api 代理 → 治理面 3000）
-// 错误统一提取 { error: { code, message } }
+// 错误统一提取 { error: { code, message, details } }
+
+/** 后端错误包络 {error:{code,message,requestId,details?}} 的类型化错误，便于页面展示 details。 */
+export class ApiError extends Error {
+  code: string;
+  details?: unknown;
+  constructor(message: string, code: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.details = details;
+  }
+}
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
@@ -8,25 +20,30 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let code = `HTTP_${res.status}`;
+    let details: unknown;
     try {
       const body = await res.json();
       if (body?.error?.message) msg = body.error.message;
       else if (body?.error?.code) msg = body.error.code;
+      if (body?.error?.code) code = String(body.error.code);
+      details = body?.error?.details;
     } catch {
       /* ignore parse error */
     }
-    throw new Error(msg);
+    throw new ApiError(msg, code, details);
   }
   return (await res.json()) as T;
 }
 
 export const get = <T = unknown>(path: string) => api<T>(path);
 
-export const post = <T = unknown>(path: string, body?: unknown) =>
-  api<T>(path, { method: 'POST', body: body === undefined ? '{}' : JSON.stringify(body) });
+// 需要额外请求头（如 Idempotency-Key）时传第三参 init。
+export const post = <T = unknown>(path: string, body?: unknown, init: RequestInit = {}) =>
+  api<T>(path, { method: 'POST', body: body === undefined ? '{}' : JSON.stringify(body), ...init });
 
-export const put = <T = unknown>(path: string, body?: unknown) =>
-  api<T>(path, { method: 'PUT', body: body === undefined ? '{}' : JSON.stringify(body) });
+export const put = <T = unknown>(path: string, body?: unknown, init: RequestInit = {}) =>
+  api<T>(path, { method: 'PUT', body: body === undefined ? '{}' : JSON.stringify(body), ...init });
 
 // 列表端点统一返回 { items, nextCursor }
 export interface Page<T> {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, BookOpen, Boxes, Braces, ChevronRight, CircleHelp, Command, Database, FileCheck2, GitBranch, Layers3, LayoutDashboard, Menu, Network, Plus, Server, ShieldCheck, UserRoundCog, Wrench, X } from 'lucide-react'
+import { Activity, BookOpen, Boxes, Braces, ChevronRight, CircleHelp, ClipboardCheck, Command, Database, FileCheck2, GitBranch, KeyRound, Layers3, LayoutDashboard, Menu, Network, Plus, Server, ShieldCheck, UserRoundCog, Wrench, X, Zap } from 'lucide-react'
 import AssetRegistration from '@/components/registration/AssetRegistration'
 import type { RegistrationAssetType } from '@/components/registration/AssetRegistration'
 import PlatformPage from '@/components/platform/PlatformPage'
@@ -24,11 +24,14 @@ const navGroups: NavGroup[] = [
   { id: 'roles', label: '任务、岗位与发布', english: 'TASK, ROLE & RELEASE', icon: UserRoundCog, defaultView: 'role-definitions', items: [
     { id: 'role-definitions', label: 'RoleDefinition', icon: UserRoundCog }, { id: 'role-packages', label: '岗位包工作台', icon: Boxes },
     { id: 'builds', label: 'BuildArtifact', icon: FileCheck2 }, { id: 'releases', label: 'PackageRelease', icon: GitBranch },
-    { id: 'approvals', label: '发布审批', icon: ShieldCheck }, { id: 'deployments', label: '统一部署中心', icon: Server },
+    { id: 'approvals', label: '发布审批', icon: ShieldCheck }, { id: 'grants', label: 'UsageGrant 使用权', icon: KeyRound },
+    { id: 'deployments', label: '统一部署中心', icon: Server },
   ] },
   { id: 'runtime', label: '运行中心', english: 'RUNTIME OPERATIONS', icon: Activity, defaultView: 'fleet', items: [
     { id: 'fleet', label: 'Node 与实例', icon: Server }, { id: 'assignments', label: '岗位 Assignment', icon: UserRoundCog },
     { id: 'tasks', label: 'Task / TaskRun', icon: Activity }, { id: 'ledger', label: '运行台账', icon: FileCheck2 },
+    { id: 'dsh-resources', label: 'DSH 注册资源', icon: ShieldCheck }, { id: 'sessions', label: '交付会话 Session', icon: Layers3 },
+    { id: 'dispatches', label: '派发与死信', icon: Zap }, { id: 'review-tasks', label: '复核队列', icon: ClipboardCheck },
   ] },
 ]
 
