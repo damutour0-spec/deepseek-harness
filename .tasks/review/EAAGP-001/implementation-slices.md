@@ -46,7 +46,7 @@ S3 与 S4／S5 的集成顺序可由 Manager 调整，但若 S3 先实施，只�
 ### 范围
 
 - **UI**：重构目录查询为服务端筛选和游标；补齐 tags/source/license 展示；详情页签权限状态；加载、空、失败、无权限、部分降级和 requestId。
-- **API**：`GET/POST/PATCH /assets`、版本列表／详情、引用、审计读取；统一错误与 canonicalKind。
+- **API**：扩展既有 `/api/v1/assets` 路由族（服务端筛选、游标、canonicalKind、PATCH 元数据）、版本列表／详情、引用、审计读取；新增 `/api/v1/asset-shares`、`/api/v1/asset-audit-events`；统一错误与 canonicalKind。**不新增无前缀 `/assets` 同名族**（P0-1；legacy `/assets` 走独立 deprecate 卡）。
 - **Service**：Identity context、Asset PEP adapter、授权查询 scope、目录 query service、资产审计。
 - **DB／Migration**：canonicalKind 与元数据 expand、ShareGrant、AuditEvent、必要索引；历史 kind 规范化与异常报告。
 - **权限**：list／readMetadata／readContent／updateMetadata／export／audit／share 等动作；列表过滤，详情防存在性泄露，敏感原文独立授权。
@@ -61,7 +61,7 @@ S3 与 S4／S5 的集成顺序可由 Manager 调整，但若 S3 先实施，只�
 - `governance/src/modules/assets/catalog-service.ts`（新增）：服务端筛选与游标分页
 - `governance/src/modules/assets/audit-service.ts`（新增）：审计事件写入与读取
 - `governance/src/modules/assets/share-grant-service.ts`（新增）：ShareGrant CRUD
-- `governance/src/v1.ts`（修改）：新增 `/assets`、`/assets/:id`、`/assets/:id/versions`、`/shares`、`/audit` 路由
+- `governance/src/v1.ts`（修改）：扩展现有 `/api/v1/assets`、`/api/v1/assets/:id`、`/api/v1/assets/:id/versions` 路由族；新增 `/api/v1/asset-shares`、`/api/v1/asset-audit-events`；**不新增无前缀 `/assets` 同名族**（P0-1；legacy `/assets` 见独立 deprecate 卡）
 - `governance/src/index.ts`（修改）：挂载 assets 模块适配器
 - `governance/db/migrations/20261106T000001_expand-assets.ts`（新增）：canonicalKind、metadata JSONB、ShareGrant、AuditEvent 表
 - `governance/db/migrations.mjs`（修改）：注册新 Migration
@@ -124,7 +124,7 @@ AC-AUTH／AC-CAT 用例通过；跨租户和敏感原文无泄露；共享策略
 - **UI**：Draft revision、冻结确认、冲突重取、digest、版本 deprecated／replacedBy、评估历史和不可变提示。
 - **API**：Draft 写、freeze、deprecate、版本详情；scoped Idempotency-Key 和 revision；拒绝 latest／stable。
 - **Service**：规范化、冻结事务、内容／生命周期／评估分离、版本状态机、冻结与通用幂等。
-- **DB／Migration**：AssetVersionContent、Evaluation、IdempotencyRecord、生命周期列、UPDATE／DELETE 触发器、引用 RESTRICT、digest 校验与 backfill。
+- **DB／Migration**：AssetVersionContent、Evaluation、版本生命周期列、UPDATE／DELETE 触发器、引用 RESTRICT、digest 校验与 backfill；**IdempotencyRecord 复用既有 `idempotency_record`（`migration-v33-sec-pdp-idempotency.sql`），不新建表**（P0-2）。
 - **权限**：editDraft／freeze／deprecate／readEvaluation；直接 SQL 的日常数据库身份也不能绕过触发器。
 - **测试**：双写 revision、并发冻结、同键同／异载荷、同内容重复冻结、数据库篡改／删除、版本废弃、新组包拒绝、历史包复现。
 - **文档／Demo**：同一 Draft 两标签页冲突；冻结重复点击只得到一个版本；废弃后新消费被拒、历史 digest 不变。
@@ -138,8 +138,8 @@ AC-AUTH／AC-CAT 用例通过；跨租户和敏感原文无泄露；共享策略
 - `governance/src/modules/assets/idempotency.ts`（新增）：通用幂等键服务
 - `governance/src/modules/assets/content-addressable.ts`（新增）：SHA-256 contentDigest 计算
 - `governance/src/asset-production.ts`（修改）：集成冻结与版本创建
-- `governance/src/v1.ts`（修改）：新增 `/drafts`、`/drafts/:id/freeze`、`/versions/:id`、`/versions/:id/deprecate` 路由
-- `governance/db/migrations/20261106T000002_asset-version-core.ts`（新增）：AssetVersionContent、Evaluation、IdempotencyRecord、生命周期列
+- `governance/src/v1.ts`（修改）：扩展既有 `/api/v1/assets/:id/drafts`（GET／POST）、`/api/v1/assets/:id/drafts/:draftId`（PUT）、`/api/v1/assets/:id/drafts/:draftId/freeze`（POST），新增版本生命周期路由；幂等只适配 `/api/v1/assets*` 前缀，旧全局 `request_idempotency` 钩子保留（P0-2）
+- `governance/db/migrations/20261106T000002_asset-version-core.ts`（新增）：AssetVersionContent、Evaluation、版本生命周期列（IdempotencyRecord 复用既有 `idempotency_record`，不新建）
 - `governance/db/migrations/20261106T000003_immutable-triggers.ts`（新增）：UPDATE/DELETE 触发器
 - `governance/db/migrations.mjs`（修改）：注册新 Migration
 
@@ -167,10 +167,10 @@ AC-AUTH／AC-CAT 用例通过；跨租户和敏感原文无泄露；共享策略
 
 ### Migration 顺序
 
-1. `20261106T000002_asset-version-core.ts`：expand 阶段，新增 AssetVersionContent、Evaluation、IdempotencyRecord 表，添加 lifecycle 列
+1. `20261106T000002_asset-version-core.ts`：expand 阶段，新增 AssetVersionContent、Evaluation 表与版本生命周期列；IdempotencyRecord 复用既有 `idempotency_record`，不新建
 2. 历史版本 backfill：为现有 Artifact/Release 生成兼容 AssetVersion 记录，异常记入 `data_migration_exceptions`
 3. `20261106T000003_immutable-triggers.ts`：创建 UPDATE/DELETE 触发器，冻结后 content 不可改
-4. 约束添加：IdempotencyRecord `(scope, idempotencyKey)` UNIQUE，AssetVersion `contentDigest` CHECK
+4. 约束添加：AssetVersion `contentDigest` CHECK；幂等唯一键已由 `migration-v33-sec-pdp-idempotency.sql` 的 `idempotency_record_scope_key` 固定，不重复添加
 
 ### Demo 脚本
 
@@ -690,3 +690,39 @@ AC-CANDIDATE／AC-STUDIO-CONCURRENCY／权限与交接测试通过；真实来�
 | REQ-AST-009 | S8 | TaskRun 域、S2、EAAGP-002 后续消费 |
 
 没有切片可在依赖契约未批准时自行改变共享 ADR；未完成项应进入完成报告的未覆盖清单，而不是通过文档勾选消除。
+
+## 14. rebase 记录（22c4d795 → daed91a）
+
+- 设计基线：`22c4d79509de3bc2268f8c74bb01fdda362d24a5`（2026-11-06）。
+- Dev 评审基线：`daed91a`；`git rev-list --count 22c4d795..daed91a` = **86**。
+- 本记录复核时工作区 HEAD：`97b9cf0`（`daed91a` 之后 +10 提交，含 `ed86f21`「PEP/PDP Principal+Decision+policyDigest+filterScope，幂等六段键基座」）。
+- 口径：**已有** = 基线之后已在库／已注册路由；**复用** = 已有实现，本切片只补 PEP／契约／UI；**增量** = 本切片真正新增的代码、表列或路由。
+- 总原则：凡本文件前文与本节不一致处，以本节为准。已有路由不得重新注册，已有表不得重建；同一语义禁止出现第二套事实源。完成报告必须分「本轮新增」与「复用已验证」两栏。
+
+### 14.1 逐切片「已有／增量」
+
+| 切片 | 已有（`22c4d795` 之后落地，2026-11-17 复核） | 本切片真正增量 | 处置 |
+|---|---|---|---|
+| S1 资产身份／目录 | `asset_definition`（含 `tenant_id`／`status`／`current_version`）、`asset_version`（`assetId@version`、`content_digest`、`schema`／`deps`／`acl`）、`asset_dependencies`；`v1.ts:77/87/89/100/116/127` 的 `POST/GET /api/v1/assets`、`GET /api/v1/assets/:id`、`POST /api/v1/assets/:id/versions`、`.../publish`、`.../deprecate`；`list()` 已支持 `tenantId` 过滤与 keyset 游标；legacy `/assets` 在 `assets.ts:22/36/50/75`（`index.ts:116`） | PATCH 元数据、canonicalKind 服务端筛选、逐路由 PEP、`share_grant`（单写者归属待 X-1 裁定；建议 003 拥有、001 只读视图）、`asset_audit_event`（与 003 S6 AuditEvent 对齐，不另造语义） | **扩展＋补 PEP＋补契约**；不新增 `/assets` 路由族（P0-1） |
+| S2 Draft／不可变版本／幂等 | `asset_drafts`（`content`／`revision`）；`asset-production.ts:558-574` 的 `/api/v1/assets/:id/drafts`（GET／POST）、`PUT .../:draftId`、`POST .../freeze`；`freezeAssetVersion()` 已做 secret 扫描、精确依赖、跨租户拒绝、环检测与 `content_digest`；`asset_evaluation_runs`；`variant.revision`（`migration-v31-asset-production.sql:13`）；`idempotency_record`（`migration-v33-sec-pdp-idempotency.sql`）与资产前缀钩子 | 版本 deprecated／replacedBy 生命周期、应用层不可变校验（无 TRIGGER 基础设施，见 P1-2）、评估分离与测试夹具 | **复用已实现冻结链＋补生命周期与测试**；不新建 `IdempotencyRecord`（P0-2） |
+| S5 本体术语／映射 | `ontology_term_mappings`；`ontology-studio.ts` 18 条路由（对象类型／关系／术语映射）；`domain-studios.ts`；`knowledge-studio.ts` 23 条路由与 `knowledge_acl_rules` | 术语／关系精确版本与稳定 URI、import 闭包与环检测、映射评审状态机、KCX 原文／检索 PEP | 复用已有表与 Studio 路由，增量补服务与 PEP |
+| S4 Schema 治理 | `schema_import_runs`、`studio_validation_runs`、`studio_review_decisions`；`schema-studio.ts` 9 条路由；`ontology/src/validator.ts` | 方向性兼容（backward／forward／full）、字段到精确 termVersion 绑定、异步／PARTIAL 降级、PEP | 复用已有 import／validation 存储，增量补兼容与绑定 |
+| S3 Tool／Connector | `connector_metadata_snapshots`、`connector_health_snapshots`、`connector_change_proposals`、`tool_connector_bindings`、`tool_test_fixtures`（`migration-v31-studio-backends.sql`）；`connector-studio.ts` 16 条、`tool-studio.ts` 22 条路由 | secretRef 策略与掩码、discovery→proposal 采纳、风险 delta 与重评、C-8 缺失 Action 注册 | 不新建 `tool_details`／`connector_details` 等表；复用＋扩列 |
+| S6 Variant | `variant`（`revision`／`status`）、`asset_version.source_variant_id`／`source_variant_revision`；`/api/v1/variants` POST／GET、`/api/v1/variants/:id/materialize`（`asset-production.ts:596`） | `/variants/:id/rebase`、冲突记录、`materializationKey` 唯一约束与确定性物化键、`variant.kind` CHECK（C-6） | 复用现有派生与物化入口，增量补 rebase／冲突 |
+| S7 依赖图／影响分析 | `asset_dependencies`；`GET /api/v1/asset-dependencies`、`GET /api/v1/assets/:id/impact`；`impact()` 已能反向追溯 role_package→build_artifact→package_release→runtime_assignments | `/dependency-graph`、持久化 `ImpactAnalysis`／`ImpactAnalysisItem`、逐跳授权遍历与 5000 边截断 | 复用现有关联与 impact()，增量补图查询与分析快照 |
+| S8 Candidate | `skill_regression_fixtures`、`skill_bundle`、`release_manifest`；`flywheel.ts` 旧 `/flywheel/promote`；`task_run` **无内容列** | Candidate 状态机、来源校验／脱敏／通用化／评审／回归证据／handoff；`task_run_artifact`＋`run.task.read` 属 RUN 前置卡（U-11） | 旧 flywheel 只做兼容／停用声明；S8 未获 RUN 前置前只能 E0 夹具 |
+
+### 14.2 P0-1 关闭：路由族边界与 legacy 卡
+
+1. 事实：legacy `/assets`（`assets.ts`，`index.ts:116`）与 canonical `/api/v1/assets`（`v1.ts`，`index.ts:136`；`asset-production.ts`，`index.ts:137`）是两套路由族。若按原设计在 `v1.ts` 注册无前缀 `/assets`，Fastify 启动即重复路由错误。
+2. 本设计修订：S1 只扩展 `/api/v1/assets*`，新增共享／审计走 `/api/v1/asset-shares`、`/api/v1/asset-audit-events`；不注册任何无前缀 `/assets`。
+3. 验证：2026-11-17 用项目 Node 临时脚本在同一 `Fastify` 实例依次 `registerAssets`＋`registerV1`＋`registerAssetProduction`，`app.ready()` 通过，路由树同时存在 `/assets` 与 `/api/v1/assets`，无重复路由错误。脚本未入库；结论为 E0 静态验证，未启动真实 PostgreSQL。
+4. legacy `/assets` 单独列卡：[legacy-assets-deprecate-card.md](./legacy-assets-deprecate-card.md)（PROPOSED，不在 S1 实施范围，需另获 Task Order）。
+
+### 14.3 P0-2 关闭：幂等钩子边界
+
+1. `v1.ts:48-70` 保留旧 `request_idempotency` 的 `preHandler`／`onSend`，仅当 `isAssetRoute(req)` 为真（`/api/v1/assets` 或 `/api/v1/assets/*`）时跳过；其他路由保持原全局键空间。
+2. `v1.ts:73-74` 为资产前缀注册 `assetIdempotencyPreHandler`／`assetIdempotencyOnSend`；`idempotency.ts` 使用 SEC-ADR-09 六段键 `(tenant_id, actor_kind, actor_id, method, route_template, idempotency_key)`，`requestHash` 独立比较；历史全局 key 标 `LEGACY_QUARANTINED`、不回放。
+3. `migration-v33-sec-pdp-idempotency.sql` 建 `idempotency_record`，旧 `request_idempotency`（`migration-v31.sql:103`）不改结构、不改读取路径；全平台迁移由 003 统一推进，001 只适配资产前缀（X-5）。
+4. 验证：`governance/test/sec-pdp-idempotency.test.mjs` 16/16 通过（2026-11-17，项目 Node v24.19.0）；覆盖重放、异载荷 409、跨 actor／tenant、legacy 隔离、IN_PROGRESS、4xx 重试、路由模板归一，以及「非资产路由旧钩子保持生效」。
+5. 未完成／不在本卡：003 enforce 波次前非资产路由仍走旧键空间（设计如此）；DB 触发器与最小权限角色属 P1-2，本卡不改。

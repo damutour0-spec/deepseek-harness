@@ -27,7 +27,7 @@ S0 契约批准
 | `v1.ts` | S2 AST／RBR Resolver；S4 Release／审批；S7 旧写禁用 | 同一文件串行；S2 不同时重写审批；S4 不放宽 AST／RBR 动作 |
 | `asset-production.ts`／Release 签名 | S2 构建 PEP；S4 签名 v2 | 先 digest／对象权限，再 approval／round 绑定；v1 只历史回放 |
 | `context-studio.ts`、`domain-studios.ts`、warehouse／MCP | S3 权威 Principal；S4 envelope；S6 出口 | 顺序不可反；禁止匿名旧资产 API 和 body roles／scopes 旁路 |
-| `approvals.ts`／Execution／Outbox | S4 唯一主责 | 同一消费事务、唯一约束和外部 UNKNOWN；不在 DB 事务调用 Connector |
+| `sec-approvals.ts`／`sec-approval-kinds.ts`／Execution／Outbox | S4 唯一主责 | 同一消费事务、唯一约束和外部 UNKNOWN；不在 DB 事务调用 Connector；`approvals.ts` 是 legacy 移动审批，保持不动（P0-3） |
 | `lease-v1.ts`、node-agent、Fleet 恢复 | S5 中心→节点→恢复串行 | 不把 `ctxlease` 冒充授权租约；密钥／证书不入库入仓 |
 | `audit.ts`、ledger、ExportJob、SDK adapter | S1 初表；S4／S5 事件；S6 完整性／raw／export／敏感阻断 | 历史只追加；前期事件不能成为“WORM 已完成”证据 |
 | `console/src/App.tsx`、`api.ts`、共享组件 | 各片最小兼容；S7 唯一收口 | 权限仅投影；拒绝／UNKNOWN／quarantine 同步实现；直接 API 反例不可省 |
@@ -45,10 +45,13 @@ S0 契约批准
 
 ### DB／Migration
 
-1. `expand`：新增租户化 RoleAssignment、PolicyVersion、ShareGrant、三类身份版本、Approval／Execution／Lease／Audit／Export 初表、新 IdempotencyRecord；资源权威 tenant／digest 字段先可空＋索引。
-2. 历史全局幂等 key 复制为 `LEGACY_QUARANTINED` 只读证据，不猜 actor／tenant；新六段唯一键独立。
-3. `backfill` 只根据 User／Membership／Role 权威关系；全局 admin 等待 Human 清单，缺失／冲突 quarantine。
-4. 回滚 Migration 不 DROP；停止新写、回应用，保留事件和隔离记录。
+1. `expand`：**本切片真需求是 `role_assignment` 租户化**。现有 `role_assignment`（`schema.sql:113-117`）主键为 `(user_id, role)` 且无 `tenant_id`；目标唯一键 `(tenant_id, user_id, role)`，按 expand（加列可空）→ backfill → swap 唯一键三步做，不 DROP 旧表。
+2. **真正新增**：ShareGrant、三类身份版本、AuditEvent／AuditCheckpoint、ExportJob。**扩展已有**：`policy_versions`、`approvals`／`approval_decisions`／`approval_nonce`（Round／Execution 绑定）、`market_lease`／`policy_lease`、`authorization_decisions`／`authz_log`。**复用已建**：`idempotency_record`（`migration-v33-sec-pdp-idempotency.sql`）。**不重建**已实现的 8 张表（逐表见 §12.1）。
+3. 历史全局幂等 key 复制为 `LEGACY_QUARANTINED` 只读证据，不猜 actor／tenant；新六段唯一键独立；旧 `request_idempotency` 不改结构、不替换 `v1.ts` 全平台钩子（P0-2）。
+4. `backfill`：`role_assignment.tenant_id` 以 `user_tenants`（`migration-v31-tenant-authz.sql`）为准，一用户多租户展开为多行；全局 admin 等待 Human 清单，缺失／冲突 quarantine。
+5. 回滚 Migration 不 DROP；停止新写、回应用，保留事件和隔离记录。
+
+> P0-4 勘误：原文「新增租户化 RoleAssignment、PolicyVersion、ShareGrant、三类身份版本、Approval／Execution／Lease／Audit／Export 初表、新 IdempotencyRecord」已废止；以上为修订后的表清单，原文保留于 §12.1。S1 的表动作从「新增」改为「role_assignment 租户化 + 真正新增 + 扩展已有 + 复用已建」四组。
 
 ### API／Service／UI
 
@@ -150,3 +153,68 @@ Completion Report 必须包含 Requirement ID、负责目录、接口／Migratio
 2. 允许与拒绝同时断言响应、DB 副作用、Audit、Outbox 和外部调用计数。
 3. 回滚保留新表／事件，不关闭认证／PEP，不恢复全局任意 admin。
 4. 已外发／已写业务不被技术回滚伪装为已撤销；进入独立补偿流程。
+
+## 12. 勘误注与 rebase 记录（22c4d795 → daed91a）
+
+- 设计基线：`22c4d79509de3bc2268f8c74bb01fdda362d24a5`（2026-11-06）。
+- Dev 评审基线：`daed91a`；`git rev-list --count 22c4d795..daed91a` = **86**。
+- 本记录复核时工作区 HEAD：`97b9cf0`（`daed91a` 之后 +10 提交，含 `ed86f21`「PEP/PDP Principal+Decision+policyDigest+filterScope，幂等六段键基座」）。
+- 口径：**已有** = 基线之后已在库／已注册路由；**复用** = 已有实现，本切片只补 PEP／契约／UI；**增量** = 本切片真正新增的代码、表列或路由。
+- 总原则：§1 共享单写者表仍是串行依据；凡本文件前文与本节不一致处，以本节为准。已有路由不得重新注册，已有表不得重建；完成报告分「本轮新增」与「复用已验证」两栏。
+
+### 12.1 P0-4 勘误：S1 不是「新增初表」，真需求是 `role_assignment` 租户化
+
+**原文（已废止）**：§3 S1 的「新增租户化 RoleAssignment、PolicyVersion、ShareGrant、三类身份版本、Approval／Execution／Lease／Audit／Export 初表、新 IdempotencyRecord」。
+
+**事实（2026-11-17 复核）**：下列表已在库并被既有路由使用，S1 不得重建：
+
+| 表 | 建表迁移 | 现状 |
+|---|---|---|
+| `policy_versions` | `migration-v31-detailed2.sql` | 策略版本表已存在 |
+| `approvals` | `migration-v31-detailed.sql`，`migration-v32-sec-approvals.sql` expand | SEC 审批主表已存在 |
+| `approval_decisions` | `migration-v31-detailed.sql`，`migration-v32-sec-approvals.sql` expand | 决策表已存在 |
+| `approval_nonce` | `migration-v32-sec-approvals.sql` | nonce 表已存在 |
+| `market_lease` | `migration-v32-deliv-session.sql` | 市场租约已存在 |
+| `policy_lease` | `migration-v31-lease.sql` | 策略租约已存在 |
+| `authorization_decisions` | `migration-v31-detailed2.sql`，`migration-v33-sec-pdp-idempotency.sql` expand | PDP Decision 已存在 |
+| `authz_log` | `schema.sql` | 授权审计已存在 |
+
+另有 `idempotency_record` 已由 `migration-v33-sec-pdp-idempotency.sql` 建立（六段键），也不得新建。
+
+**真需求**：`role_assignment` 目前是全局 user→role 表（`schema.sql:113-117`，主键 `(user_id, role)`，无 `tenant_id`），必须租户化：
+
+1. `expand`：新增 `tenant_id`／`environment`／`data_scope`（先可空）与索引，保留旧主键。
+2. `backfill`：以 `user_tenants`（`migration-v31-tenant-authz.sql`）为唯一租户权威；一个用户多租户展开为多行；全局 admin 等无租户来源的行走 Human 清单，缺失／冲突进入 quarantine 表并出报告。
+3. `swap`：目标唯一键 `(tenant_id, user_id, role)`；旧 `(user_id, role)` 主键在 shadow 达标后移除，不 DROP 表。
+4. 应用层读取（`index.ts:103` 的 `SELECT role FROM role_assignment WHERE user_id=$1`）改为按选定 tenant 过滤；未选定 tenant 时 fail-closed。
+
+**不重复建表**：原「Approval／Execution／Lease／Audit／Export 初表」拆成「扩展已有」与「真正新增」两组：
+- 扩展已有：`policy_versions`、`approvals`／`approval_decisions`／`approval_nonce`、`market_lease`／`policy_lease`、`authorization_decisions`／`authz_log`。
+- 真正新增：ShareGrant（单写者归属待 X-1 裁定；若 003 拥有则建表，001 只读视图）、三类身份版本、AuditEvent／AuditCheckpoint、ExportJob。
+
+### 12.2 P0-2 对齐：幂等键不由 003 S1 新建
+
+- `idempotency_record` 已在 `migration-v33-sec-pdp-idempotency.sql` 建立；唯一键 `(tenant_id, actor_kind, actor_id, method, route_template, idempotency_key)`，`request_hash` 独立比较。
+- 旧 `request_idempotency`（`migration-v31.sql:103`）不改结构、不改读取路径；`v1.ts:48-70` 的全平台旧钩子保留，仅 `/api/v1/assets*` 前缀跳过并走 `idempotency.ts` 的 canonical 记录。
+- 003 负责的是**全平台迁移波次**（enforce 时把非资产路由迁到六段键），不是重写 001 的资产前缀适配；001 只在资产前缀适配（X-5）。
+- 历史全局 key 标 `LEGACY_QUARANTINED`，不回放旧响应；迁移前不猜 actor／tenant。
+
+### 12.3 逐切片「已有／增量」
+
+| 切片 | 已有（`22c4d795` 之后落地，2026-11-17 复核） | 本切片真正增量 | 处置 |
+|---|---|---|---|
+| S0 契约／路由清单 | `action-registry.json`（180 条，`aliases-v2`）、三包 schema、`implementation-slices.md`；各域路由已存在 | `$defs.authorizationRequest`（P1-13）、路由→Resolver→Action 全量映射、C-01～C-07 闭合 | 文档切片；无代码阻塞 |
+| S1 expand／身份／撤权／幂等 | 8 张表（§12.1）、`sec-approvals.ts` 7 路由、`sec-resource-revocation.ts` 7 路由、`idempotency_record`、`authorization_decisions` expand | `role_assignment` 租户化（§12.1）、ShareGrant、三类身份版本、AuditEvent／AuditCheckpoint、ExportJob | 不重建 8 表；按 expand→backfill→swap |
+| S2 PDP＋AST／RBR 回填与 shadow | `pdp.ts`（`AuthzPrincipal`／`AuthzDecision`／`policyDigest`／`filterScope`／`pushdownFilterScope`）、`/authz/check` 只信 `req.auth`、`authz_log`＋`authorization_decisions` 写入 | 路由 100% Resolver／PEP、AST／RBR tenant／parent／digest 回填、shadow→enforce 逐域门禁 | 复用 PDP 与 Decision 存储；增量补 Resolver 与 backfill |
+| S3 KCX／MKT 数据权限 | `knowledge-studio.ts` 23 路由、`knowledge_acl_rules`／`knowledge_documents`／`knowledge_document_chunks`；`market/listing-api.ts` 7＋`market/grant-api.ts` 7 路由、`market_*` 表、`mkt.*` 44 动作；`index.ts:156/159` 已注册 | KCX／MKT 逐路由 PEP、tenant 回填、Connector Principal 传播、固定双 tenant 夹具 | 文档「MKT 无路由」作废（P1-12 另行修订）；本片复用已有路由 |
+| S4 统一审批／RBR Round／一次性执行 | `sec-approvals.ts` 7 路由＋`approvals`／`approval_decisions`／`approval_nonce`、`sec-approval-kinds.ts` 7 kind、nonce／payloadHash／SoD／过期 sweep | ApprovalRound／ActionExecution／businessReceipt、签名 v2、RBR Round 一对一 | 只改 `sec-approvals.ts`／`sec-approval-kinds.ts`；`approvals.ts` 不动（P0-3） |
+| S5 Fleet／RUN 租约与恢复 | `market_lease`、`policy_lease`、`lease-v1.ts`、`fleet-v1.ts` 27 路由、`task-run-review.ts` 8 路由 | lease-v2 绑定、quota／epoch／sequence、节点本地事务消费、中心对账／quarantine、TOOL_CALL 二期 | 复用现有租约与 Fleet 路由；增量补 v2 与恢复 |
+| S6 审计／秘密／出口 | `audit.ts`、`ledger.ts`、`authz_log`；无 TRIGGER／WORM／`secretVersion`／`EgressPolicy` | AuditEvent 分类、分链／Checkpoint、ExportJob、secretVersion＋SecretResolver、EgressPolicy、SOC 游标 | 真正新增；缺锚点时对外 `PENDING_ANCHOR`，不显示 VERIFIED |
+| S7 共享 UI 收口／分域旧写禁用 | `console/src/api.ts`（Vite 代理＋直接 fetch）、既有各域旧写路由 | BFF／HttpOnly／CSRF／nonce、共享 `DecisionView／ApprovalState／ExecutionState／LeaseState／AuditExportState`、旧写 410／404 | 复用现有 Console 页面与 API；BFF 为新增组件 |
+| S8 E2／E3 | 无企业微信／企业 CA／WORM／SOC 材料 | 仅前置清单与证据口径 | **NOT READY**；不得作为开发切片 |
+
+### 12.4 完成判据调整
+
+1. S1 完成报告必须列「`role_assignment` 租户化」的 expand／backfill／swap 证据与 quarantine 清单；已实现的 8 张表只允许 expand，不得 `CREATE TABLE`。
+2. S2／S4 的 SEC 改动只进 `sec-approvals.ts`／`sec-approval-kinds.ts`；`approvals.ts` 零改动。
+3. 每片区分「本轮新增」与「复用已验证」；路由必须 100% 映射到 Action／Resolver 后才能 enforce。

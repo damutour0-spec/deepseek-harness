@@ -256,7 +256,7 @@ REQ-RBR-008 和 AC-16 的 E1／E2 通过；配置回滚与业务补偿结论分�
 |---|---|---|---|---|
 | 0. 契约冻结 | AST、SEC、EVA、FLT/RUN 的 accepted API/schema/action/event | 各领域 Owner + Manager；本设计草案本身不够 | 固定 resolveRoleClosure、SEC ApprovalRequest/consume receipt、EvaluationBinding、Fleet Assignment generation/ready、TaskRun dispatch 检查字段 | 未 accepted 不进入跨域代码 |
 | 1. DB expand | 每领域独立 additive SQL；建议新增 governance/db/migration-v32-rbr-release.sql，先建 RoleDefinition/Package/Manifest/Evaluation/Release/Batch/Target/Operation/outbox 外键、约束和索引 | Full-stack Developer B 主责 RBR Migration；SEC/AST/Fleet owner 独立交付其表；只加不删 | 空库/旧库 expand 兼容，回填状态明确，legacy digest 标记 LEGACY_LIMITED；不可变和幂等唯一约束 | 暂停新写，保留新表/审计，旧读路径继续 |
-| 2. SEC 审批权威 | governance/src/approvals.ts | SEC Developer 唯一主责；Principal/PDP、Decision、request、nonce、ActionExecution 和 receipt 契约先就绪 | 唯一 nonce 消费、角色分离、same request replay 返回同 receipt、跨服务 outbox | 停止新消费，不删 Decision/Execution/Audit |
+| 2. SEC 审批权威 | `governance/src/sec-approvals.ts` + `governance/src/sec-approval-kinds.ts`（勘误：原写 `governance/src/approvals.ts`，见 §11.1） | SEC Developer 唯一主责；Principal/PDP、Decision、request、nonce、ActionExecution 和 receipt 契约先就绪 | 唯一 nonce 消费、角色分离、same request replay 返回同 receipt、跨服务 outbox | 停止新消费，不删 Decision/Execution/Audit |
 | 3. AST 精确闭包 | governance/src/asset-production.ts | AST Developer 主责；SEC authz 和 AST owner closure receipt 契约就绪 | resolveRoleClosure 精确版本/传递依赖/授权 receipt，给 RolePackage freeze/build 两次复核 | 关闭 freeze/build 写入口，历史版本只读 |
 | 4. Fleet Desired/Observed | governance/src/fleet-v1.ts 与 governance/src/fleet-auth.ts | Fleet Developer 主责；Fleet Assignment generation、Observed 和 readiness owner 契约就绪 | Assignment Desired/Observed 权威、ready 派生、receipt sequence 去重、acceptNewTasks 和 TaskRun 调度检查 | 停止新 Desired，保留最后真实 Observed；不伪造 ready |
 | 5. RBR service / API 注册 | 新增隔离 governance/src/role-release.ts（若代码结构评审确认）；只在 governance/src/v1.ts 注册 RBR routes；governance/src/index.ts 如需装配最后追加 | Developer B 唯一主责；阶段 1–4 contract/API 完成 | RoleDefinition、RolePackage、Workflow、Artifact、Evaluation 引用、Release 状态机、idempotency/outbox/SEC/Fleet receipt 完整服务；v1.ts 仅路由和 schema 注册 | 禁止新建 Workflow/Release/batch；保留查询和审计兼容 |
@@ -288,3 +288,37 @@ REQ-RBR-008 和 AC-16 的 E1／E2 通过；配置回滚与业务补偿结论分�
 - 未覆盖项、风险、回滚步骤和 QA／Manager／Human 分层结论。
 
 通用回退门禁：先停止新写和新发布，保留审计与不可变对象，切回兼容读路径，再评估代码回退；任何数据收缩都需独立批准。后续集成分支按仓库规定执行 `npm test`，本设计任务不执行。
+
+## 11. 勘误注与 rebase 记录（22c4d795 → daed91a）
+
+- 设计基线：`22c4d79509de3bc2268f8c74bb01fdda362d24a5`（2026-11-06）。
+- Dev 评审基线：`daed91a`；`git rev-list --count 22c4d795..daed91a` = **86**。
+- 本记录复核时工作区 HEAD：`97b9cf0`（`daed91a` 之后 +10 提交，含 `ed86f21` PEP/PDP 与幂等六段键基座）。
+- 口径：**已有** = 基线之后已在库／已注册路由；**复用** = 已有实现，本切片只补契约／适配；**增量** = 本切片真正新增的代码、表列或路由。
+- 总原则：§9 共享文件表仍是串行依据；凡本文件前文与本节不一致处，以本节为准。完成报告分「本轮新增」与「复用已验证」两栏。
+
+### 11.1 P0-3 勘误：SEC 审批权威文件
+
+- **原文（已废止）**：§9 阶段 2（本文件第 259 行）写「SEC 审批权威 | `governance/src/approvals.ts`」。
+- **勘误**：SEC 审批权威是 **`governance/src/sec-approvals.ts`**（服务函数、7 条路由、`/expiry/sweep`）与 **`governance/src/sec-approval-kinds.ts`**（7 类 kind、payload 校验、`approvalPayloadHash`）；`sec-approvals.ts:20-21` 明确 `approvals`／`approval_decisions`／`approval_nonce` 的写 SQL 只允许出现在这两个文件，并由 `test/sec-approvals-boundary.test.mjs` 机读校验。
+- **`approvals.ts` 的性质**：仅 50 行，是 M3-1 移动审批遗留（`approval` 表、`BIGSERIAL`、`POST/GET /approvals`、`POST /approvals/:id/decide`），由 `index.ts:134` 的 `registerApprovals` 注册，与 SEC 审批无关。
+- **实施规则**：S2 及后续涉及 SEC 审批的改动只进 `sec-approvals.ts`／`sec-approval-kinds.ts`；`approvals.ts` 保持不动，若要下线另开「legacy 移动审批 → 410／只读」独立卡（本设计不授权修改）。禁止在 `approvals.ts` 上实现 Round／Execution／receipt，避免第二套审批事实源。
+- **依据**：`index.ts:154` 的 `registerSecApprovals`；`migration-v32-sec-approvals.sql`（`approval_nonce` 与 `approvals`／`approval_decisions` expand）；`sec-approval-kinds.ts` 的 `APPROVAL_KINDS`。
+- **验证（2026-11-17）**：静态核对文件与 `index.ts` 注册顺序；本卡未改代码、未跑 SEC 审批测试（NOT RUN，见完成报告的未覆盖清单）。
+
+### 11.2 逐切片「已有／增量」
+
+| 切片 | 已有（`22c4d795` 之后落地，2026-11-17 复核） | 本切片真正增量 | 处置 |
+|---|---|---|---|
+| S0 RoleDefinition／RolePackage | `role_definition`（`tenant_id`／`status`）、`role_package`（`assets`／`policies`／`evaluation`／`content_digest`）、`role_package_assets`；`v1.ts` 的 `POST/GET /api/v1/roles`、`POST /api/v1/roles/:id/packages`、`GET /api/v1/role-packages` | `definitionJson`／`revision`／If-Match、`frozenPayload`＋`packageDigest`＋`frozen`、闭包快照与 digest、不可变校验；`role_package.tenant_id` 回填来源固定为 `role_definition.tenant_id` | 复用现有聚合与精确版本校验，扩列＋冻结语义 |
+| S1 确定性构建／Artifact | `build_artifact`、`compiler.ts` 的 `compileDshPackage`／`digestContent`／`loadDshToolBindings`、`skill_bundle`、`release_manifest`；`v1.ts` 的 `POST/GET /api/v1/build-artifacts`；`asset-production.ts:616-642` 的 ReleaseManifest 路由 | BuildJob／attempt／比较记录、完整 Manifest 与对象回读、秘密扫描、对象存储故障关闭 | 复用编译与内容寻址，增量补构建作业与比较 |
+| S2 评估绑定／审批轮次／签名 | `evaluation_runs` 与 `evaluation_binding_digest`（`migration-v32-rbr-evaluation-binding.sql`）、`release-signing.ts`、`package_release.approve/reject`（`v1.ts:296-338`）；SEC 审批 `sec-approvals.ts` 7 路由＋3 表＋7 kind | ApprovalRound／ActionExecution／businessReceipt、签名 v2（绑定 round／approval／evaluation／selector／scope／risk／policy／payloadHash） | **SEC 侧只改 `sec-approvals.ts`／`sec-approval-kinds.ts`**（§11.1）；RBR 侧只做绑定与签名 |
+| S3 双状态机／单 Assignment | `package_release`（`revision`／`paused_from_status`／`previous_successful_release_id`）、`release_workflows`（`current_step`／`revision`）、`release_targets`、`runtime_assignments`（`accept_new_tasks`／`revision`／`observed_*`）；`v1.ts` 的 8 条 `RELEASE_TRANSITIONS` | `role-release.ts` 唯一状态机归属、Release／Workflow 状态映射表、单 Assignment Desired/Observed／generation、ready 派生 | 先把 `v1.ts` 的 8 条边纳入迁移矩阵，再迁移状态机；`v1.ts` 只保留路由转发 |
+| S4 多节点批次／在线门禁 | `release_targets`（`batch_no`／`desired_action`／`observed_status`／`last_error`）；`market_session*`／`market_lease`／`market_ready_evidence`（T4-DELIV） | `cumulativeTargetBps`／`onlineGate*`／`sample*`、批次 API 与并发 advance、Human 阈值 | 扩列＋服务编排；Human 阈值未定前不得 start |
+| S5 回滚与业务补偿 | `package_release.previous_successful_release_id`、`SUPERSEDED` 边、`release_manifest`；`evaluation_runs.release_id`／`release_content_digest`（`migration-v31-skill-manifest.sql`） | `rollbackOfReleaseId`、rollback lineage、补偿申请／receipt／状态机、同键重试与活动 pair 冲突 | 新建补偿表；回滚不改写 source 历史 |
+
+### 11.3 完成判据调整
+
+1. 每片完成报告必须写明「本轮新增」与「复用已验证」；已有表／路由不得重建或重注册。
+2. S2 的路由与 SQL 归属检查：`approvals`／`approval_decisions`／`approval_nonce` 的写 SQL 只能出现在 `sec-approvals.ts`／`sec-approval-kinds.ts`；`approvals.ts` 零改动。
+3. E2 环境依赖（多节点、旧版恢复、真实 DSH）不阻塞代码合并；代码门禁与切片退出门禁分开记录（P1-11）。
