@@ -1,0 +1,70 @@
+# EAAGP 生产部署（云服务器 + Caddy HTTPS）
+# 用法：cp .env.prod.example .env.prod（填值）→ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# 安全：Postgres/NATS/治理 不暴露公网端口；仅 Caddy 暴露 80/443。
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mfg
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: mfg_governance
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../governance/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    # 不映射端口（仅内网）
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mfg -d mfg_governance"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2.10
+    restart: unless-stopped
+    command: ["-js"]
+    # 不映射端口（仅内网）
+
+  governance:
+    build: ../governance
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://mfg:${POSTGRES_PASSWORD}@postgres:5432/mfg_governance
+      PORT: "3000"
+      NATS_URL: nats://nats:4222
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      AUTH_DISABLED: "false"
+      AUTH_COOKIE_SECURE: "true"
+      WECOM_CORP_ID: ${WECOM_CORP_ID}
+      WECOM_CORP_SECRET: ${WECOM_CORP_SECRET}
+      WECOM_AGENT_ID: ${WECOM_AGENT_ID}
+      AUTH_REDIRECT_URI: ${AUTH_REDIRECT_URI}
+      SERVICE_TENANT_ID: ${SERVICE_TENANT_ID:-default}
+    volumes:
+      - ../.runtime/security:/run/secrets:ro
+    # 不映射端口（仅内网，经 caddy 反代）
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.lcetron:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+      - ../console/dist:/srv/console:ro
+    depends_on:
+      - governance
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:
