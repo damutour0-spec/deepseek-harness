@@ -369,6 +369,6 @@
 
 ## 5. 2026-11-17 补记：S0 验收门已通过（Manager）
 
-- **依据**：li 2026-11-17 确认 H-SEC-01/03/04/05/06/07/08 + H2-1/H2-2 + D-01~D-10（见 \decisions/decision-log-2026-11-13.md\uff09。
+- **依据**：li 2026-11-17 确认 H-SEC-01/03/04/05/06/07/08 + H2-1/H2-2 + D-01~D-10（见 `decisions/decision-log-2026-11-13.md`uff09。
 - **S0 验收门：通过**（K3 Human 参数已拍板；D 项已决；K2 Action 级映射随 D-01/D-05 实施）。
-- **S1 Task Order**：\EAAGP-003/s1-task-order.md\uff08已下发）。
+- **S1 Task Order**：`EAAGP-003/s1-task-order.md`uff08已下发）。
