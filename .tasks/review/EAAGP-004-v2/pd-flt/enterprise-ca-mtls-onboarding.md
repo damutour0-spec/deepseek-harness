@@ -288,3 +288,18 @@ D-15 通过需要：TC-CA-01、TC-CA-02、TC-CA-03、TC-CA-05 步骤 A 在**企�
 | 服务端 TLS/指纹 | `governance/src/tls.ts`、`index.ts`、`production-config.ts`、`fleet-v1.ts` |
 | 节点传输 | `node-agent/transport.mjs`、`config.env.example`、`node-agent.mjs` |
 | 隔离测试（非企业 CA） | `governance/scripts/mtls-live-check.mjs` |
+
+---
+
+## 11. 平台 CA 一期口径（依 2026-11-13 22:08 裁定，TC-P1-CLOSE-CA-01 追加）
+
+> 本节于 2026-11-14（Asia/Shanghai）由任务卡 TC-P1-CLOSE-CA-01 追加，只追加，不改上文任何一行。与本节冲突处，签发方与试点准入以本节及裁定原文为准。
+
+- 裁定位置：`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 391～401 行「22:08 裁定（li 22:05 提出，Manager 记录：平台 CA 一期产品口径）」，入库提交 `9122ed6`。
+- §2.1 第 42 行所写 `ENROLLMENT_CA` 为 `impl_status=PLANNED`：一期改为必须实现 `source=PLATFORM_CA` 的签发链路（「申请—签发—登记—轮换—吊销」），不再停留在 PLANNED。企业 CA import（`source=ENTERPRISE_CA_IMPORT`）仍为二期。
+- §9 第 1 问：一期先用平台 CA；企业 CA import 放二期。把企业 CA 仅作为 `MTLS_CA_FILE` 的文件导入，或任何人工配 PEM 的做法，在链路跑通前都不作为试点准入。
+- §9 第 4 问：一期不上完整企业 CRL/OCSP，吊销走 SEC 广播。
+- §9 第 8 问：第 60 天自动轮换、保留 7 天双证并行，由平台 CA 链路自动执行；应用侧双指纹并行需要改造节点证书登记（现 `node.certificate_fingerprint` 单列），属实现切片。
+- 现有 enrollment token 与「从 TLS 连接提取指纹」沿用，但含义改为「凭令牌向平台 CA 申请签发」；私钥由节点本机生成并进入钥匙串或 TPM，不出节点。
+- §8 第 261 行「D-15 通过需要……在企业 CA 实环境取得 E2 证据」原文不改。就签发方与试点准入而言按本节理解；TC-CA-01～07 是否及如何改为平台 CA 链路取证，需与 GW 的 D-15 实测方案同步，待 Manager 协调、li 拍板。
+- §9 第 6 问（`NODE_IDENTITY` 与 mTLS 的先后）不在 22:08 裁定内，仍待 li 拍板。

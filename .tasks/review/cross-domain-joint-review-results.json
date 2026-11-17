@@ -1,6 +1,6 @@
 {
   "schemaVersion": "eaagp-cross-domain-joint-review-v1",
-  "executedAt": "2026-11-10T09:35:43+08:00",
+  "executedAt": "2026-11-12T11:06:46+08:00",
   "evidenceLevel": "MANAGER-DESIGN-CROSS-DOMAIN-REVIEW",
   "overallStatus": "DESIGN_ALIGNED",
   "closedForImplementation": false,
@@ -12,7 +12,7 @@
       "title": "Action 命名与唯一注册表",
       "status": "PASS",
       "actual": {
-        "registryActionCount": 132,
+        "registryActionCount": 171,
         "registrySchemaPresent": true,
         "astActionCount": 38,
         "astInvalid": [],
@@ -31,8 +31,10 @@
       "status": "PASS",
       "actual": {
         "secPrincipalKinds": [
+          "dsh-resource",
           "human",
           "node",
+          "org-position",
           "runtime",
           "service"
         ],
@@ -174,11 +176,11 @@
     ".tasks\\review\\EAAGP-002\\data-structures.md": "4fc508c7dce64b2106e3d9a8ba3abc045c1256ff55b71066e93c30fc1ac3b649",
     ".tasks\\review\\EAAGP-002\\data-contracts.schema.json": "b08c0b630687ae15506b37fb31e33a129889dfaad63246b79dcf6cb9b164280b",
     ".tasks\\review\\EAAGP-002\\data-examples.json": "5866e90524ec9485eb79babdf17c691e5ca1a7966936480dc5918102f6125391",
-    ".tasks\\review\\EAAGP-003\\permission-matrix.md": "6806fe7c5dd4c723933e089ef8a2d6427977d646329e2529bda850071b80263b",
-    ".tasks\\review\\EAAGP-003\\data-structures.md": "b87b4d55dacebd346d65e012e55329217cb9e2d83fafc39eb69ca7ba9c377990",
-    ".tasks\\review\\EAAGP-003\\data-contracts.schema.json": "b3f0c3a7581b8df4a87e1de499e56037692df49263fc8657a44f882da8bcfea7",
-    ".tasks\\review\\EAAGP-003\\human-decision-checklist.md": "284045df3d69c85b1cd64c8fadbb822327ef022e30d28bdc3d62bfba738f3ec9",
-    ".tasks\\review\\EAAGP-003\\manager-design-acceptance-results.json": "eadce67151e9593cd448ba2dbe981bef86c140cb058e51a69162ccb8201075fd",
+    ".tasks\\review\\EAAGP-003\\permission-matrix.md": "d15a137e06107eeed58e11c05e03c56806c358da4f880aa2c50771e2a4149db9",
+    ".tasks\\review\\EAAGP-003\\data-structures.md": "acf2912352cec4184e25c83829e4b1ac3d2ad99062b40dd6be6e61d8ef6af0b6",
+    ".tasks\\review\\EAAGP-003\\data-contracts.schema.json": "6af27983bb1259b108a412e045622d82f67c088f41dda5a0c5d587962d14686d",
+    ".tasks\\review\\EAAGP-003\\human-decision-checklist.md": "c613c7f420c583a54bb2cc17dbad93beeb900c8e78f4d59b6438e2191088cad0",
+    ".tasks\\review\\EAAGP-003\\manager-design-acceptance-results.json": "71fa4b8de524b4ee47fabd1ac87bce4e8cfd8534fbe4ed144fa176644c56b75c",
     ".tasks\\review\\cross-domain-implementation-sequence.json": "18b245383635809bae3cea8b7cbf3b7fc60f723f44283cfc59cd27eded78c242"
   },
   "notRun": [
