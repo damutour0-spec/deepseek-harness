@@ -1220,3 +1220,31 @@
 
 - `003/human-decision-checklist.md` 的 7 个「决策人／日期」栏由 Manager 按授权代记；
 - 本记录 append-only，不改原行。
+
+## 2026-11-17 li 授权下 EAAGP-002 S0 裁定（Manager）
+
+- **依据**：li 2026-11-17「其他任务同步安排」；002 S0 产出 `EAAGP-002/s0-c06-ast-closure.md`。
+- **关键发现**：
+  - 2026-11-10/12 的 C-06 PASS **已失效**（13 个输入哈希 **7 个漂移**），必须重跑；
+  - **001 无 C-06/AST 闭包生产端实现、无切片归属**（`resolveRoleClosure`/`batch-consume-check` 在代码与 001 切片中 0 命中）——002 E1 的真实阻塞；
+  - 契约 `status=proposed`。
+- **Manager 裁定 D-S0-01~08**：
+
+| # | 裁定 |
+|---|---|
+| **D-S0-01** | **接受 C-06/AST 闭包契约**（`SUBMITTED_FOR_ACCEPTANCE` → 接受），上述缺口作为修订项跟踪 |
+| **D-S0-02** | 命名统一 **`resolveRoleClosure`**（X-4） |
+| **D-S0-03** | 版本 ID 以代码实际为准：**`${assetId}@${version}`**（X-6） |
+| **D-S0-04** | Principal 采用 003 **全量 12 字段**（X-3），服务端派生 |
+| **D-S0-05** | 评估证据**必须进 digest**（评估失效→旧包失效） |
+| **D-S0-06** | 递归口径：**hard 递归，derived 不递归**（与契约文字一致）；更新 001 示例/AST-14 参考模型 |
+| **D-S0-07** | 知识 ACL 使用 **`kcx.snapshot.read`**；001 `aclDecision.action` 正则放行 `kcx.` 与 `ast.` |
+| **D-S0-08** | **001 生产端归属：001 S7（资产域）**，新增切片承载 `/batch-consume-check` 端点 + 快照持久化；001 负责 |
+
+- **执行顺序**：
+  1. 001 owner 补端点 + 快照表 + 契约修订（D-S0-01/05/06/07/08）；
+  2. 002 先做 **B 阶段**（RoleDefinition/If-Match/409/编辑器/审计，mock 闭包 E0）；
+  3. 001 端点上线后 002 做 C 阶段冻结；
+  4. C-06 联合评审**重跑**（哈希已漂移，不能沿用旧 PASS）。
+
+- **C-06 旧 PASS 处理**：**作废**（按联合评审 §7 必须重跑）；重跑后重新登记结果。
