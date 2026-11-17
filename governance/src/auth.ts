@@ -153,7 +153,17 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
       // TC-SEC-06 / SEC-05 方案 C 成员侧：持租户级管理角色的用户加入后若有 2 个及以上 active 租户，fail-closed 拒绝。
       // 与 policy.ts POST /roles/assign 对同一 userId 取 pg_advisory_xact_lock，锁内读取角色和成员资格。
       await lockRoleTenantSubject(client, userId);
-      const held = await client.query('SELECT role FROM role_assignment WHERE user_id=$1 AND lower(btrim(role)) = ANY($2)', [userId, SINGLE_TENANT_GRANT_ROLES]);
+      // EAAGP-003 S1：role_assignment 已租户化。先按租户收窄「持有租户级管理角色」的判定范围：
+      //   - 目标租户（本次要加入的）；
+      //   - 调用方仍为成员的租户（tenant_id IN user_tenants，覆盖回填后的历史行）；
+      //   - global quarantine 与未回填（NULL）行（fail-closed：仍计为持有）。
+      // 不能只按目标租户过滤，否则「在 t1 持 tenant-admin、再加入 t2」的跨租户跨度会漏检。
+      const held = await client.query(
+        `SELECT role FROM role_assignment WHERE user_id=$1 AND lower(btrim(role)) = ANY($2)
+           AND (tenant_id IS NULL OR tenant_id = $3 OR tenant_id = 'global'
+                OR tenant_id IN (SELECT tenant_id FROM user_tenants WHERE user_id=$1))`,
+        [userId, SINGLE_TENANT_GRANT_ROLES, tenantId],
+      );
       if (held.rows.length) {
         const after = new Set([...(await activeTenantsOf(client, userId)), tenantId]);
         if (after.size >= 2) {

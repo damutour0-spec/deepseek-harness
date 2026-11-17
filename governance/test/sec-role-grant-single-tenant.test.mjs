@@ -52,7 +52,7 @@ before(async () => {
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
       is_default BOOLEAN NOT NULL DEFAULT false, PRIMARY KEY (user_id, tenant_id))`);
-    await rawPool.query(`CREATE TABLE role_assignment (user_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (user_id, role))`);
+    await rawPool.query(`CREATE TABLE role_assignment (user_id TEXT NOT NULL, role TEXT NOT NULL, tenant_id TEXT, PRIMARY KEY (user_id, role))`);
     await rawPool.query(`CREATE TABLE authz_log (
       id BIGSERIAL PRIMARY KEY, user_id TEXT NOT NULL, resource TEXT NOT NULL, action TEXT NOT NULL,
       data_scope TEXT, allowed BOOLEAN NOT NULL, when_ts TIMESTAMPTZ NOT NULL DEFAULT now())`);

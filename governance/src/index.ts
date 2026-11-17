@@ -99,16 +99,19 @@ app.addHook('onRequest', async (req, reply) => {
   if (!payload) return reply.code(401).send({ error: 'unauthorized' });
   const user = await pool.query('SELECT status FROM users WHERE id=$1', [payload.sub]);
   if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
-  const [roles, memberships] = await Promise.all([
-    pool.query('SELECT role FROM role_assignment WHERE user_id=$1', [payload.sub]),
-    pool.query(`SELECT ut.tenant_id,ut.is_default FROM user_tenants ut
-      JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'`, [payload.sub]),
-  ]);
+  // 003 S1：角色读取按选定租户过滤（默认租户）；未选定租户 fail-closed 为空。
+  // global 为回填 quarantine 桶，不作为可读租户（与 GET /roles/:user 口径一致）。
+  const memberships = await pool.query(`SELECT ut.tenant_id,ut.is_default FROM user_tenants ut
+    JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'`, [payload.sub]);
+  const defaultTenantId: string | null = memberships.rows.find((row) => row.is_default)?.tenant_id ?? null;
+  const roles = defaultTenantId
+    ? await pool.query('SELECT role FROM role_assignment WHERE user_id=$1 AND tenant_id=$2', [payload.sub, defaultTenantId])
+    : { rows: [] as Array<{ role: string }> };
   (req as any).auth = {
     userId: payload.sub,
     roles: roles.rows.map((row) => row.role),
     tenantIds: memberships.rows.map((row) => row.tenant_id),
-    defaultTenantId: memberships.rows.find((row) => row.is_default)?.tenant_id ?? null,
+    defaultTenantId,
   };
 });
 

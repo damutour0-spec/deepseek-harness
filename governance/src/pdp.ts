@@ -126,6 +126,14 @@ export function buildPrincipal(
       : tenantIds[0] ?? null;
 
   const roles = uniqueStrings(Array.isArray(auth?.roles) ? auth.roles : []);
+  /**
+   * EAAGP-003 S1：`role_assignment` 已租户化，角色必须绑定一个已选租户。
+   * 租户感知的认证上下文（带 `tenantIds` 数组）若解析不出任何 active 租户，
+   * 角色不能落到任何租户 → fail-closed 不授予角色（implementation-slices §12.1.4「未选定 tenant 时 fail-closed」）。
+   * 不带 `tenantIds` 的旧上下文（如 AUTH_DISABLED 注入的开发身份）保持一期行为，避免非租户路径回归。
+   */
+  const tenantAwareContext = Array.isArray(auth?.tenantIds);
+  const resolvedRoles = kind === 'human' && tenantAwareContext && tenantIds.length === 0 ? [] : roles;
   const attributes: Record<string, unknown> = {};
   if (Array.isArray(auth?.orgPositionIds)) attributes.orgPositionIds = uniqueStrings(auth.orgPositionIds);
 
@@ -141,11 +149,11 @@ export function buildPrincipal(
     subjectId,
     tenantIds,
     selectedTenantId,
-    roles,
+    roles: resolvedRoles,
     attributes,
     statusVersion: positiveInt(auth?.statusVersion) ?? 1,
     membershipVersion: nonNegativeInt(auth?.membershipVersion) ?? tenantIds.length,
-    roleVersion: nonNegativeInt(auth?.roleVersion) ?? roles.length,
+    roleVersion: nonNegativeInt(auth?.roleVersion) ?? resolvedRoles.length,
     authn: {
       method,
       strength: kind === 'human' ? 'NORMAL' : 'STRONG',

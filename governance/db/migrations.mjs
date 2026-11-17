@@ -46,4 +46,7 @@ export const migrations = [
   'migration-v34-sec-approval-status.sql',
   // EAAGP-003 S0 D-06：IdempotencyRecord Schema expand（FAILED_RETRYABLE/FAILED_FINAL、response_body_ref、legacy_state、expires_at）。
   'migration-v34-sec-idempotency-expand.sql',
+  // EAAGP-003 S1：role_assignment 租户化（expand tenant_id + 索引 + user_tenants 权威回填 + global quarantine；
+  // 主键 (user_id, role) 保留，swap 二期再切 (tenant_id, user_id, role)）。
+  'migration-v35-role-assignment-tenant.sql',
 ];

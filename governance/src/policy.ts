@@ -30,6 +30,12 @@ import { ROUTE_SECURITY, authorizeRouteOrDeny, denyRoute } from './route-securit
  */
 export const SINGLE_TENANT_GRANT_ROLES = ['tenant-gateway-admin', 'tenant-admin'];
 export const SINGLE_TENANT_GRANT_CODE = 'TENANT_ADMIN_SINGLE_TENANT_REQUIRED';
+/**
+ * EAAGP-003 S1：`role_assignment` 租户化后的 quarantine 桶。
+ * 回填/授予找不到 active `user_tenants` 成员资格时写入（global admin 等全局角色走同一清单，待 Human 复核）；
+ * 租户化读取按 fail-closed 忽略该桶，只有运维证据查询会列出它。
+ */
+export const GLOBAL_TENANT_ID = 'global';
 const ROLE_GRANT_AUDIT_ACTION = 'sec.role.grant';
 
 export const isSingleTenantGrantRole = (role: unknown): boolean =>
@@ -63,8 +69,10 @@ export async function lockRoleTenantSubject(db: { query: Pool['query'] }, userId
 }
 
 export async function activeTenantsOf(db: { query: Pool['query'] }, userId: string): Promise<string[]> {
+  // EAAGP-003 S1：按 is_default DESC 排序，使返回顺序同时可作为「授予/回填优先写默认租户」的确定性依据。
   const { rows } = await db.query(`SELECT ut.tenant_id FROM user_tenants ut
-    JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'`, [userId]);
+    JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'
+    ORDER BY ut.is_default DESC, ut.tenant_id`, [userId]);
   return [...new Set(rows.map((row: any) => row?.tenant_id).filter((id: unknown): id is string => typeof id === 'string' && Boolean(id)))];
 }
 
@@ -360,12 +368,23 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
         await client.query('ROLLBACK').catch(() => {});
         return denyGrant(pool, reply, audit, 403, SINGLE_TENANT_GRANT_CODE, `role ${role} requires the target user to belong to exactly one tenant (found ${memberTenants.length}); phase-1 rule (SEC-05 option C)`, { memberTenantCount: memberTenants.length });
       }
+      // EAAGP-003 S1：role_assignment 租户化（expand，旧主键 (user_id, role) 保留）。
+      //   - 目标用户有 active 成员资格：写默认租户（activeTenantsOf 已按 is_default DESC 排序，取首个）；
+      //     租户级管理角色由上方单租户校验保证 memberTenants 恰好 1 个。
+      //   - 无 active 成员资格：写 global quarantine，读取侧 fail-closed 忽略，等待 Human 清单复核。
+      //   - 多租户展开为多行需要新唯一键 (tenant_id, user_id, role)，留到 swap 二期（本卡不做主键切换）。
+      const grantTenantId = memberTenants[0] ?? GLOBAL_TENANT_ID;
       const { rows } = await client.query(
-        'INSERT INTO role_assignment (user_id, role) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING *',
-        [targetUserId, role],
+        'INSERT INTO role_assignment (user_id, role, tenant_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING *',
+        [targetUserId, role, grantTenantId],
       );
       try {
-        await client.query(AUTHZ_LOG_INSERT, grantAuditRow(audit, 'PLATFORM_ADMIN', true, { memberTenantCount: memberTenants.length, alreadyAssigned: !rows[0] }));
+        await client.query(AUTHZ_LOG_INSERT, grantAuditRow(audit, 'PLATFORM_ADMIN', true, {
+          memberTenantCount: memberTenants.length,
+          alreadyAssigned: !rows[0],
+          tenantId: grantTenantId,
+          tenantSource: memberTenants.length === 0 ? 'global-quarantine' : memberTenants.length === 1 ? 'single-membership' : 'default-membership',
+        }));
       } catch {
         await client.query('ROLLBACK').catch(() => {});
         return reply.code(503).send({ error: { code: 'AUTHZ_AUDIT_UNAVAILABLE', message: 'audit persistence failed; grant rolled back', requestId: audit.requestId } });
@@ -383,17 +402,53 @@ export function registerPolicy(app: FastifyInstance, pool: Pool) {
   // 查询用户角色
   // EAAGP-003 S0 高危补丁：本人或平台管理员（fail-closed）。非管理员无法枚举他人角色；
   // 授权通过后才查询目标用户，未授权主体拿不到「用户是否存在」的差异（403 先于 404）。
+  // EAAGP-003 S1（role_assignment 租户化）：读取必须绑定一个租户——
+  //   选择顺序 ?tenantId= > 身份 defaultTenantId > 唯一 active 成员租户；无法确定 → 403 TENANT_MEMBERSHIP_REQUIRED（fail-closed）。
+  //   非平台管理员只能选择自己 active 成员资格内的租户；global quarantine 桶不是可授权租户，拒绝读取。
+  //   响应仍是一期兼容的 role 数组（只含该租户的行）。
   app.get('/roles/:user', async (req, reply) => {
     const { user } = req.params as { user: string };
     const resource = `role_assignment:${user}`;
     if (!(await authorizeRouteOrDeny(pool, ROUTE_SECURITY.rolesRead, req, reply, { targetUserId: user, resource }))) return;
+    const auth = (req as any).auth ?? {};
+    const rawTenant = (req.query as any)?.tenantId;
+    if (rawTenant !== undefined && rawTenant !== null && (typeof rawTenant !== 'string' || !rawTenant.trim())) {
+      return denyRoute(pool, ROUTE_SECURITY.rolesRead, req, reply,
+        { status: 400, code: 'TENANT_ID_INVALID', message: 'tenantId must be a non-empty string' },
+        { targetUserId: user, resource, dataScope: { targetUserId: user, tenantId: null } });
+    }
+    const requestedTenantId = typeof rawTenant === 'string' ? rawTenant.trim() : null;
+    const tenantIds: string[] = Array.isArray(auth.tenantIds)
+      ? auth.tenantIds.filter((id: unknown): id is string => typeof id === 'string' && Boolean(id.trim()))
+      : [];
+    const callerRoles: string[] = Array.isArray(auth.roles) ? auth.roles : [];
+    const platformAdmin = callerRoles.some((role) => PLATFORM_ADMIN_ROLES.includes(String(role).trim().toLowerCase()));
+    if (requestedTenantId === GLOBAL_TENANT_ID) {
+      return denyRoute(pool, ROUTE_SECURITY.rolesRead, req, reply,
+        { status: 403, code: 'TENANT_MEMBERSHIP_REQUIRED', message: 'the quarantine tenant bucket is not readable through the roles API' },
+        { targetUserId: user, resource, dataScope: { targetUserId: user, tenantId: requestedTenantId } });
+    }
+    if (requestedTenantId && !platformAdmin && !tenantIds.includes(requestedTenantId)) {
+      return denyRoute(pool, ROUTE_SECURITY.rolesRead, req, reply,
+        { status: 403, code: 'TENANT_MEMBERSHIP_REQUIRED', message: 'the caller is not an active member of the requested tenant' },
+        { targetUserId: user, resource, dataScope: { targetUserId: user, tenantId: requestedTenantId } });
+    }
+    const defaultTenantId = typeof auth.defaultTenantId === 'string' && auth.defaultTenantId.trim() ? auth.defaultTenantId.trim() : null;
+    const selectedTenantId = requestedTenantId
+      ?? (defaultTenantId && tenantIds.includes(defaultTenantId) ? defaultTenantId : null)
+      ?? (tenantIds.length === 1 ? tenantIds[0] : null);
+    if (!selectedTenantId) {
+      return denyRoute(pool, ROUTE_SECURITY.rolesRead, req, reply,
+        { status: 403, code: 'TENANT_MEMBERSHIP_REQUIRED', message: 'no active tenant is selected for the roles read; pass tenantId or configure a default tenant' },
+        { targetUserId: user, resource, dataScope: { targetUserId: user, tenantId: null } });
+    }
     const target = await pool.query('SELECT status FROM users WHERE id=$1', [user]);
     if (target.rows[0]?.status !== 'active') {
       return denyRoute(pool, ROUTE_SECURITY.rolesRead, req, reply,
         { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'user not found' },
         { targetUserId: user, resource });
     }
-    const { rows } = await pool.query('SELECT role FROM role_assignment WHERE user_id=$1', [user]);
+    const { rows } = await pool.query('SELECT role FROM role_assignment WHERE user_id=$1 AND tenant_id=$2', [user, selectedTenantId]);
     return rows.map((r: any) => r.role);
   });
 
