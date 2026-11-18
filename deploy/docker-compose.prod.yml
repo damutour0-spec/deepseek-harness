@@ -34,7 +34,7 @@ services:
       PORT: "3000"
       NATS_URL: nats://nats:4222
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
-      AUTH_DISABLED: "false"
+      AUTH_DISABLED: ${AUTH_DISABLED:-false}
       AUTH_COOKIE_SECURE: "true"
       WECOM_CORP_ID: ${WECOM_CORP_ID}
       WECOM_CORP_SECRET: ${WECOM_CORP_SECRET}
@@ -54,10 +54,10 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "4433:4433"
+      - "8080:8080"
     volumes:
-      - ./Caddyfile.lcetron:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.4433:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
       - ../console/dist:/srv/console:ro

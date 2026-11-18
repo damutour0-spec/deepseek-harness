@@ -1,0 +1,42 @@
+# EAAGP 反向代理（内网 + 域名，4433 + 8080）
+# 4433 HTTPS（域名；IP 直连受浏览器 SNI 限制）
+# 8080  HTTP 内网直连（无证书问题，内网测试用）
+
+{
+    servers {
+        protocols h1 h2
+    }
+}
+
+(eaagp-backend) {
+    @governance path /api/* /auth/* /authz/* /audit/* /policy* /roles* /gateway/* /healthz
+    handle @governance {
+        reverse_proxy governance:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Forwarded-Host {host}
+        }
+    }
+    handle {
+        root * /srv/console
+        try_files {path} /index.html
+        file_server
+    }
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+}
+
+# 内网 HTTP 直连（推荐内网验收用）
+:8080 {
+    import eaagp-backend
+}
+
+# 域名 HTTPS（公网/正式用；需受信任书）
+eaagp.lcetron.com:4433 {
+    encode zstd gzip
+    tls internal
+    import eaagp-backend
+}
