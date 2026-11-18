@@ -19,6 +19,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...init,
   });
   if (!res.ok) {
+    // B 方案：未登录（401）→ 跳企业微信登录页（cookie 会话，登录后回跳）
+    if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/')) {
+      const back = encodeURIComponent(window.location.pathname + window.location.search);
+      window.location.href = `/auth/wecom/login?redirect=${back}`;
+      throw new ApiError('redirecting to login', 'UNAUTHORIZED');
+    }
     let msg = `HTTP ${res.status}`;
     let code = `HTTP_${res.status}`;
     let details: unknown;

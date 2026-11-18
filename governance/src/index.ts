@@ -97,7 +97,10 @@ app.addHook('onRequest', async (req, reply) => {
     (req as any).auth = { nodeId: enrolled.rows[0].id, tenantId: enrolled.rows[0].tenant_id, fingerprint };
     return;
   }
-  const payload = verifyToken((req.headers.authorization ?? '').replace(/^Bearer /, ''));
+  const authHeader = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+  const cookieMatch = /(?:^|;\s*)mfg_token=([^;]+)/.exec(req.headers.cookie ?? '');
+  const cookieToken = cookieMatch ? decodeURIComponent(cookieMatch[1]) : '';
+  const payload = verifyToken(authHeader || cookieToken);
   if (!payload) return reply.code(401).send({ error: 'unauthorized' });
   const user = await pool.query('SELECT status FROM users WHERE id=$1', [payload.sub]);
   if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });

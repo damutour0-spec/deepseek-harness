@@ -73,7 +73,6 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
       [hash(state), hash(nonce)],
     );
     if (!consumed.rows[0]) return reply.code(401).send({ error: 'invalid_or_reused_oauth_state' });
-    reply.header('set-cookie', `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0`);
     const at = await wecomAccessToken();
     const uiRes = await fetch(`https://qyapi.weixin.qq.com/cgi-bin/user/getuserinfo?access_token=${at}&code=${code}`);
     const ui = (await uiRes.json()) as { UserId?: string };
@@ -81,7 +80,14 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     await pool.query(`INSERT INTO users (id,name,status) VALUES ($1,$2,'active') ON CONFLICT (id) DO UPDATE SET synced_at=now()`, [ui.UserId, ui.UserId]);
     const user = await pool.query("SELECT status FROM users WHERE id=$1", [ui.UserId]);
     if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
-    return { token: issueToken(ui.UserId), userId: ui.UserId };
+    // 登录成功：写 HttpOnly token cookie 并回跳管理台（B 方案：cookie 会话）
+    const secure = process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : '';
+    reply.header('set-cookie', [
+      `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0`,
+      `mfg_token=${issueToken(ui.UserId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600${secure}`,
+    ]);
+    const redirectTo = typeof req.query === 'object' && req.query && typeof (req.query as any).redirect === 'string' && String((req.query as any).redirect).startsWith('/') ? String((req.query as any).redirect) : '/';
+    return reply.redirect(redirectTo);
   });
 
   app.get('/auth/me', async (req, reply) => {
