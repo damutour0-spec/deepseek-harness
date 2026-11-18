@@ -5,7 +5,8 @@
  *   - 003 拥有统一幂等键语义：唯一键严格为
  *     (tenant_id, actor_kind, actor_id, method, route_template, idempotency_key)，
  *     requestHash 独立比较、不进入唯一键；同键同载荷返回首响应，进行中 409，异载荷 409。
- *   - 001 只适配 `/api/v1/assets` 前缀，使用本文件的 canonical 记录（与旧全局键空间隔离）。
+ *   - 001 只适配 `/api/v1/assets*`（含扩展的 PATCH 元数据）与 S1 新增的 `/api/v1/asset-shares`，
+ *     使用本文件的 canonical 记录（与旧全局键空间隔离）。
  *   - **不替换** `v1.ts` 对全平台 POST 生效的 `request_idempotency` 钩子：非资产路由保持
  *     原行为，直到 003 的 enforce 波次。历史全局 key 不回放，标 LEGACY_QUARANTINED。
  *
@@ -17,6 +18,13 @@ import { canonicalRequestHash } from './canonical-request.js';
 import { digestContent } from './compiler.js';
 
 export const ASSET_IDEMPOTENCY_PREFIX = '/api/v1/assets';
+/**
+ * S1：资产域写路由前缀。`/api/v1/asset-shares` 与 `/api/v1/assets*` 同为资产授权族，
+ * 必须共用 canonical 六段键，不能落回 legacy `request_idempotency` 全局键空间。
+ */
+export const ASSET_IDEMPOTENCY_PREFIXES = Object.freeze([ASSET_IDEMPOTENCY_PREFIX, '/api/v1/asset-shares'] as const);
+/** 资产域写方法：POST 创建 + PATCH 元数据（revision 乐观锁与幂等键并用）。 */
+export const ASSET_IDEMPOTENT_METHODS = Object.freeze(['POST', 'PATCH'] as const);
 export const IDEMPOTENCY_RECORD_TABLE = 'idempotency_record';
 /**
  * 状态词表（EAAGP-003 S0 D-06，li 2026-11-17 拍板 expand）：
@@ -90,7 +98,11 @@ const scopeValues = (scope: IdempotencyScope): unknown[] => [
 
 export function isAssetRoute(req: { url?: string }): boolean {
   const path = String(req.url ?? '').split('?')[0];
-  return path === ASSET_IDEMPOTENCY_PREFIX || path.startsWith(`${ASSET_IDEMPOTENCY_PREFIX}/`);
+  return ASSET_IDEMPOTENCY_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+function isAssetWriteMethod(method: string | undefined): boolean {
+  return ASSET_IDEMPOTENT_METHODS.includes(String(method ?? '').toUpperCase() as (typeof ASSET_IDEMPOTENT_METHODS)[number]);
 }
 
 /** 只认 `Idempotency-Key` 请求头；body.idempotencyKey 留给各域自己的兼容读取。 */
@@ -276,7 +288,7 @@ function errorBody(req: FastifyRequest, code: string, message: string, extra: Re
  */
 export function assetIdempotencyPreHandler(db: IdempotencyDb) {
   return async (req: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
-    if (req.method !== 'POST' || !isAssetRoute(req)) return;
+    if (!isAssetWriteMethod(req.method) || !isAssetRoute(req)) return;
     const key = idempotencyKeyOf(req);
     if (!key) return;
 
@@ -322,7 +334,7 @@ export function assetIdempotencyPreHandler(db: IdempotencyDb) {
 export function assetIdempotencyOnSend(db: IdempotencyDb) {
   return async (req: FastifyRequest, reply: FastifyReply, payload: unknown): Promise<unknown> => {
     const state = (req as any).assetIdempotency as { scope: IdempotencyScope; handled: boolean } | undefined;
-    if (!state || state.handled || req.method !== 'POST' || !isAssetRoute(req)) return payload;
+    if (!state || state.handled || !isAssetWriteMethod(req.method) || !isAssetRoute(req)) return payload;
     const status = Number(reply.statusCode ?? reply.raw?.statusCode ?? 200);
     try {
       if (status >= 200 && status < 300) {

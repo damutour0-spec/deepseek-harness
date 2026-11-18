@@ -49,4 +49,10 @@ export const migrations = [
   // EAAGP-003 S1：role_assignment 租户化（expand tenant_id + 索引 + user_tenants 权威回填 + global quarantine；
   // 主键 (user_id, role) 保留，swap 二期再切 (tenant_id, user_id, role)）。
   'migration-v35-role-assignment-tenant.sql',
+  // EAAGP-001 S1：资产身份／目录 expand（canonical_kind、revision、ShareGrant、AssetAuditEvent）。
+  // 只服务 /api/v1/assets* + /api/v1/asset-shares + /api/v1/asset-audit-events；legacy /assets 不改。
+  'migration-v36-asset-identity-s1.sql',
+  // EAAGP-002 B 阶段（非闭包增量）：RoleDefinition definition_json / revision / 审计 revision 历史。
+  // 不创建闭包、frozen、packageDigest 列；C 阶段闭包冻结另行 expand。
+  'migration-v37-rbr-role-definition.sql',
 ];

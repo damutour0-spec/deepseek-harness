@@ -28,7 +28,9 @@ import { registerConnectors } from './connectors.js';
 import { registerApprovals } from './approvals.js';
 import { registerGateway } from './gateway.js';
 import { registerV1 } from './v1.js';
+import { registerRoleDefinitions } from './role-definitions.js';
 import { registerAssetProduction } from './asset-production.js';
+import { registerAssetIdentityRoutes } from './assets/routes.js';
 import { registerDomainStudios } from './domain-studios.js';
 import { registerContextStudio } from './context-studio.js';
 import { registerConnectorStudio } from './connector-studio.js';
@@ -137,7 +139,9 @@ registerConnectors(app, pool);   // MCP 连接器
 registerApprovals(app, pool);    // 移动审批
 registerGateway(app, pool);      // 数据网关（脱敏/限流）
 registerV1(app, pool);           // v3.1 五层资产模型（/api/v1）
+registerRoleDefinitions(app, pool); // EAAGP-002 B：RoleDefinition definitionJson/revision/If-Match/409/审计（非闭包）
 registerAssetProduction(app, pool); // v3.1 草稿、依赖、评估与 Variant 生产契约
+registerAssetIdentityRoutes(app, pool); // EAAGP-001 S1：/api/v1/assets* 扩展 + asset-shares + asset-audit-events
 registerDomainStudios(app, pool);  // v3.1 Tool/Skill/Ontology/Knowledge/Modeling 专项工作区
 registerContextStudio(app, pool);  // v3.1 ContextProvider 组合、权限与注入预览
 registerConnectorStudio(app, pool); // v3.1 Connector Studio: metadata sync, health, change proposals

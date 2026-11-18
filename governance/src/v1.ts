@@ -9,6 +9,8 @@ import { enqueueOutbox } from './outbox.js';
 import { loadReleaseSigningConfig, signPackageRelease } from './release-signing.js';
 import { assertArtifactApprovedEvaluation, freezeAssetVersion } from './asset-production.js';
 import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from './idempotency.js';
+import { createAssetDefinition, getAssetDetail, queryCatalog } from './assets/catalog-service.js';
+import { assetRouteHandler } from './assets/audit-service.js';
 
 function digest(content: unknown): string {
   return digestContent(content);
@@ -74,27 +76,12 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   app.addHook('onSend', assetIdempotencyOnSend(pool));
 
   // ==================== 资产 Asset + AssetVersion ====================
-  app.post('/api/v1/assets', async (req, reply) => {
-    const b = req.body as any;
-    if (!b.id || !b.kind || !b.name) return fail(reply, 400, 'ASSET_FIELDS_REQUIRED', 'id/kind/name are required');
-    const { rows } = await pool.query(
-      'INSERT INTO asset_definition (id, kind, name, owner, tenant_id) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-      [b.id, b.kind, b.name, b.owner ?? null, b.tenantId ?? 'default'],
-    );
-    return rows[0];
-  });
+  // S1：创建保留 tags/source/license/canonicalKind，租户从认证上下文派生；目录走服务端筛选与稳定游标。
+  app.post('/api/v1/assets', assetRouteHandler(pool, (req) => createAssetDefinition(pool, req)));
 
-  app.get('/api/v1/assets', async (req) => list(pool, 'asset_definition', req));
+  app.get('/api/v1/assets', assetRouteHandler(pool, (req) => queryCatalog(pool, req)));
 
-  app.get('/api/v1/assets/:id', async (req, reply) => {
-    const { id } = req.params as any;
-    const [def, ver] = await Promise.all([
-      pool.query('SELECT * FROM asset_definition WHERE id=$1', [id]),
-      pool.query('SELECT * FROM asset_version WHERE asset_id=$1 ORDER BY created_at DESC', [id]),
-    ]);
-    if (!def.rows[0]) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
-    return { ...def.rows[0], versions: ver.rows };
-  });
+  app.get('/api/v1/assets/:id', assetRouteHandler(pool, (req) => getAssetDetail(pool, req)));
 
   // 兼容入口与 Draft 冻结共用同一不可变版本、秘密扫描和精确依赖校验。
   app.post('/api/v1/assets/:id/versions', async (req, reply) => {
