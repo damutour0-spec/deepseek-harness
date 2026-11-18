@@ -34,9 +34,9 @@
     import eaagp-backend
 }
 
-# 域名 HTTPS（公网/正式用；需受信任书）
+# 域名 HTTPS（正式：*.lcetron.com 通配符证书）
 eaagp.lcetron.com:4433 {
     encode zstd gzip
-    tls internal
+    tls /etc/caddy/certs/lcetron.com.pem /etc/caddy/certs/lcetron.com.key
     import eaagp-backend
 }

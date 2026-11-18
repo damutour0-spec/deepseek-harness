@@ -58,6 +58,7 @@ services:
       - "8080:8080"
     volumes:
       - ./Caddyfile.4433:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
       - caddy-data:/data
       - caddy-config:/config
       - ../console/dist:/srv/console:ro
