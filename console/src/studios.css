@@ -12,7 +12,7 @@
 .registration-stepper button.is-active > span { color: #fff; border-color: var(--accent); background: var(--accent); }
 .registration-stepper button.is-done { color: #407565; }
 .registration-stepper button.is-done > span { border-color: #8db9a8; background: #edf5f1; }
-.registration-body { min-height: 430px; overflow: auto; }
+.registration-body { min-height: 0; flex: 1 1 auto; overflow: auto; }
 .registration-section { padding: 21px 24px 24px; }
 .registration-section-title { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
 .registration-section-title > span { padding-top: 2px; color: var(--accent); font: 10px var(--mono); }
