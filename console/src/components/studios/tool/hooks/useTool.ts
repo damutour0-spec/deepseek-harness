@@ -173,8 +173,8 @@ export function useTool(draftId: string | null) {
     store.setBusy(true);
     try {
       const result = await toolApi.runFixture(draftId, fixtureId);
-      store.addTestRun(result);
-      return result;
+      store.addTestRun(result.testRun);
+      return result.testRun;
     } catch (e) {
       store.setError(e instanceof Error ? e.message : String(e));
       return null;

@@ -544,9 +544,10 @@ function FixtureTestPanel({ draftId, tests, busy, onNotify }: { draftId: string 
   const handleRun = async (fixtureId: string) => {
     if (!draftId) return;
     try {
+      // run-fixture 回执是 { testRun, checks, output }；运行面板绑定的是持久化测试记录本身。
       const result = await toolApi.runFixture(draftId, fixtureId);
-      setActiveRun(result);
-      onNotify(`测试 ${result.status}`);
+      setActiveRun(result.testRun);
+      onNotify(`测试 ${result.testRun.status}`);
     } catch (e) {
       onNotify(`测试失败: ${e instanceof Error ? e.message : String(e)}`);
     }

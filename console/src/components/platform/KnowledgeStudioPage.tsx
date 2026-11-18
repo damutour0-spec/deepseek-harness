@@ -145,23 +145,55 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
   const [content, setContent] = useState('');
   const [url, setUrl] = useState('');
   const [selectedDoc, setSelectedDoc] = useState<KnowledgeDocument | null>(null);
+  const [sourceGeneration, setSourceGeneration] = useState('');
+  const [aclRoles, setAclRoles] = useState('');
+  const [aclDraft, setAclDraft] = useState('');
 
   useEffect(() => {
     if (!draftId) return;
     knowledgeApi.getDocuments(draftId).then((r) => setDocs(r.items)).catch(() => {});
   }, [draftId]);
 
+  const aclRoleList = (value: string) => value.split(',').map((role) => role.trim()).filter(Boolean);
+
+  const selectDocument = (doc: KnowledgeDocument) => {
+    setSelectedDoc(doc);
+    setAclDraft((doc.acl?.roles ?? []).join(', '));
+  };
+
   const handleUpload = async () => {
     if (!draftId || !title.trim() || content.trim().length < 20) return;
     try {
-      const doc = await knowledgeApi.uploadDocument(draftId, { title, content, fileName: `${title}.txt` });
+      const roles = aclRoleList(aclRoles);
+      const doc = await knowledgeApi.uploadDocument(draftId, {
+        title,
+        content,
+        fileName: `${title}.txt`,
+        sourceGeneration: sourceGeneration.trim() || undefined,
+        acl: roles.length ? { roles } : {},
+      });
       setDocs([...docs, doc]);
       setUploadOpen(false);
       setTitle('');
       setContent('');
+      setSourceGeneration('');
+      setAclRoles('');
       onNotify(`${doc.id} 已上传`);
     } catch (e) {
       onNotify(`上传失败: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const handleUpdateAcl = async () => {
+    if (!draftId || !selectedDoc) return;
+    try {
+      const updated = await knowledgeApi.updateDocumentAcl(draftId, selectedDoc.id, { acl: { roles: aclRoleList(aclDraft) } });
+      const next = { ...selectedDoc, acl: updated.acl };
+      setDocs(docs.map((doc) => doc.id === selectedDoc.id ? next : doc));
+      setSelectedDoc(next);
+      onNotify('文档 ACL 已更新，后续快照将使用新规则');
+    } catch (e) {
+      onNotify(`更新 ACL 失败: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -207,7 +239,7 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
           <em>{docs.length}</em>
         </div>
         {docs.map((doc) => (
-          <button key={doc.id} className={selectedDoc?.id === doc.id ? 'is-active' : ''} onClick={() => setSelectedDoc(doc)}>
+          <button key={doc.id} className={selectedDoc?.id === doc.id ? 'is-active' : ''} onClick={() => selectDocument(doc)}>
             <FileText size={15} />
             <span>
               <strong>{doc.title}</strong>
@@ -229,8 +261,12 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
       <div className="document-preview">
         {uploadOpen && (
           <div className="studio-form-workbench">
-            <label>文档标题<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-            <label>文档内容<textarea rows={10} value={content} onChange={(e) => setContent(e.target.value)} placeholder="粘贴文档内容（至少 20 字符）..." /></label>
+            <label>文档标题<input aria-label="上传文档标题" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+            <label>文档内容<textarea aria-label="上传文档内容" rows={10} value={content} onChange={(e) => setContent(e.target.value)} placeholder="粘贴文档内容（至少 20 字符）..." /></label>
+            <div className="form-row">
+              <label>来源代次（可选）<input aria-label="上传文档来源代次" value={sourceGeneration} onChange={(e) => setSourceGeneration(e.target.value)} placeholder="留空则自动生成" /></label>
+              <label>ACL 角色（逗号分隔，可选）<input aria-label="上传文档 ACL 角色" value={aclRoles} onChange={(e) => setAclRoles(e.target.value)} placeholder="quality-expert" /></label>
+            </div>
             <button className="button button--primary" disabled={busy || !title.trim() || content.trim().length < 20} onClick={handleUpload}>
               <Upload size={13} />上传并解析
             </button>
@@ -257,7 +293,16 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
               <div><dt>文档摘要</dt><dd><code>{selectedDoc.contentDigest}</code></dd></div>
               <div><dt>解析状态</dt><dd><span className={`badge badge--${selectedDoc.parseStatus}`}>{selectedDoc.parseStatus}</span></dd></div>
               {selectedDoc.chunkCount !== undefined && <div><dt>分块数</dt><dd>{selectedDoc.chunkCount}</dd></div>}
+              <div><dt>ACL 角色</dt><dd>{selectedDoc.acl?.roles?.join(', ') || '未限制'}</dd></div>
             </dl>
+            <div className="document-acl-editor">
+              <label>更新 ACL 角色（逗号分隔）
+                <input aria-label="更新文档 ACL 角色" value={aclDraft} onChange={(e) => setAclDraft(e.target.value)} placeholder="quality-expert" />
+              </label>
+              <button className="button button--secondary button--small" onClick={handleUpdateAcl}>
+                <ShieldCheck size={12} />保存 ACL
+              </button>
+            </div>
             <div className="document-actions-row">
               <button className="button button--secondary button--small" onClick={() => handleReparse(selectedDoc.id)}>
                 <RefreshCw size={12} />重新解析
@@ -396,9 +441,13 @@ function SnapshotPanel({ draftId, snapshots, revision, busy, onNotify, studioSav
   const handleCreate = async () => {
     if (!draftId) return;
     try {
-      await studioSave();
-      const snapshot = await knowledgeApi.createSnapshot(draftId, { revision, description: description || undefined });
-      if (snapshot) setSnaps([snapshot, ...snaps]);
+      // saveDraft 可能递增 revision；快照必须绑定保存后的最新 revision。
+      const saved = await studioSave() as { revision?: number } | null;
+      const snapshot = await knowledgeApi.createSnapshot(draftId, { revision: saved?.revision ?? revision, description: description || undefined });
+      if (snapshot) {
+        setSnaps([snapshot, ...snaps]);
+        setSelectedSnapshot(snapshot);
+      }
       setDescription('');
       onNotify(`快照 ${snapshot?.id} 已生成`);
     } catch (e) {
@@ -424,7 +473,7 @@ function SnapshotPanel({ draftId, snapshots, revision, busy, onNotify, studioSav
         <label>用途说明
           <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="快照描述..." />
         </label>
-        <button className="button button--primary" disabled={busy || !snaps.length} onClick={handleCreate}>
+        <button className="button button--primary" disabled={busy || !draftId} onClick={handleCreate}>
           <Database size={13} />生成固定快照
         </button>
         <p className="deterministic-note">同一快照只能包含一个外部来源代次。切分、ACL、解析器版本和定位均随快照持久化。</p>
@@ -449,7 +498,7 @@ function SnapshotPanel({ draftId, snapshots, revision, busy, onNotify, studioSav
             </div>
             <dl>
               <div><dt>来源代次</dt><dd>{selectedSnapshot.sourceGeneration}</dd></div>
-              <div><dt>证据块</dt><dd>{selectedSnapshot.documents?.length ?? 0}</dd></div>
+              <div><dt>证据块</dt><dd>{selectedSnapshot.chunkCount ?? selectedSnapshot.documents?.length ?? 0}</dd></div>
               <div><dt>快照摘要</dt><dd><code>{selectedSnapshot.contentDigest}</code></dd></div>
             </dl>
           </div>

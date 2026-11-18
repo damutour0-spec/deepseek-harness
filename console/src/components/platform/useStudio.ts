@@ -12,7 +12,9 @@ export type StudioData = { draft: StudioDraft; validations: ValidationRun[]; tes
 type Page<T> = { items: T[]; nextCursor: string | null }
 
 export function useStudio(kind: string, initialContent: (assetId: string) => any, onNotify: (message: string) => void) {
-  const catalog = useFetch<Page<StudioAsset>>('/api/v1/assets?limit=100')
+  // 治理目录按 id 做 keyset 分页。工作室必须让服务端按 kind 过滤，
+  // 否则资产总数超过一页后，新建资产会从浏览器列表里"消失"（刷新后无法再选中）。
+  const catalog = useFetch<Page<StudioAsset>>(`/api/v1/assets?limit=100&kind=${encodeURIComponent(kind)}`)
   const assets = useMemo(() => (catalog.data?.items ?? []).filter((item) => item.kind.toLowerCase() === kind.toLowerCase()), [catalog.data, kind])
   const [assetId, setAssetId] = useState<string | null>(null)
   const activeAsset = assets.find((item) => item.id === assetId) ?? assets[0] ?? null

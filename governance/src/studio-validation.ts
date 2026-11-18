@@ -49,19 +49,28 @@ export function validateStudioContent(kind: string, content: StudioContent, cont
   const schema = content.schema ?? {};
   const checks = common(content);
   if (kind === 'tool') {
+    // Tool Studio 草稿把运行参数放在 runtimeConfig（riskLevel/timeoutMs）；
+    // 历史夹具与外部调用方可能仍写入顶层 risk/timeoutMs。校验器同时接受两种既有契约，
+    // 避免同一份草稿在通用校验与 Tool 专项校验之间得出相反结论。
+    const runtimeConfig = object(schema.runtimeConfig) ? schema.runtimeConfig : {};
+    const timeoutMs = schema.timeoutMs ?? runtimeConfig.timeoutMs;
+    const risk = schema.risk ?? schema.riskLevel ?? runtimeConfig.riskLevel;
     checks.push(
       check('runtimeToolName', typeof schema.runtimeToolName === 'string' && /^[a-z][a-z0-9_-]{0,62}$/.test(schema.runtimeToolName), 'Tool 必须声明合法且稳定的 DSH runtimeToolName'),
       check('toolDescription', typeof schema.description === 'string' && schema.description.trim().length >= 8, 'Tool 必须提供可读用途说明'),
       check('inputSchema', object(schema.inputSchema) && validateJsonSchema(schema.inputSchema, {}).every((item) => !item.endsWith('schema must be an object')), 'inputSchema 必须是 JSON Schema 对象'),
       check('outputSchema', object(schema.outputSchema), 'outputSchema 必须是 JSON Schema 对象'),
-      check('timeout', Number.isInteger(schema.timeoutMs) && schema.timeoutMs > 0 && schema.timeoutMs <= 120000, 'timeoutMs 必须为 1–120000 的整数'),
-      check('riskDeclared', ['read-only', 'managed-write', 'recommend-only'].includes(schema.risk), '必须声明 read-only、managed-write 或 recommend-only 风险级别'),
+      check('timeout', Number.isInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 120000, 'timeoutMs 必须为 1–120000 的整数'),
+      check('riskDeclared', ['read-only', 'managed-write', 'recommend-only'].includes(risk), '必须声明 read-only、managed-write 或 recommend-only 风险级别'),
     );
   } else if (kind === 'skill') {
+    // SkillWorkspace 以 skillMarkdown 保存 SKILL.md 正文；历史契约使用 instructions。
+    // 两者指向同一份不可变正文，校验器必须统一读取，否则保存成功的 Skill 恒为 FAIL。
+    const instructions = typeof schema.instructions === 'string' ? schema.instructions : schema.skillMarkdown;
     checks.push(
       check('skillDescription', typeof schema.description === 'string' && schema.description.trim().length > 0, 'DSH Skill description 不能为空'),
       check('whenToUse', typeof schema.whenToUse === 'string' && schema.whenToUse.trim().length > 0, '必须声明 whenToUse 触发边界'),
-      check('instructions', typeof schema.instructions === 'string' && schema.instructions.trim().length >= 40, 'SKILL.md 指令正文至少需要 40 个字符'),
+      check('instructions', typeof instructions === 'string' && instructions.trim().length >= 40, 'SKILL.md 指令正文至少需要 40 个字符'),
       check('dependencyClosure', (content.deps ?? []).length > 0, 'Skill 必须显式固定至少一个 Tool、Knowledge 或 Schema 依赖；纯指令 Skill 也须固定输出契约'),
     );
   } else if (kind === 'ontology') {

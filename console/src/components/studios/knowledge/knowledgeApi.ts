@@ -44,6 +44,9 @@ export const knowledgeApi = {
   deleteDocument: (draftId: string, documentId: string) =>
     del(`${base(draftId)}/documents/${encodeURIComponent(documentId)}`),
 
+  updateDocumentAcl: (draftId: string, documentId: string, data: { acl: { roles?: string[]; scopes?: string[] } }) =>
+    put<KnowledgeDocument>(`${base(draftId)}/documents/${encodeURIComponent(documentId)}/acl`, data),
+
   reparseDocument: (draftId: string, documentId: string, configId?: string) =>
     post<{ documentId: string; chunkCount: number }>(
       `${base(draftId)}/documents/${encodeURIComponent(documentId)}/reparse`,

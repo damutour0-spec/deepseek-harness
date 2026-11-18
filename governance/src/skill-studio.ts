@@ -367,7 +367,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
       visited.add(versionId);
 
       const row = (await pool.query(
-        `SELECT av.id, av.asset_id, av.eval_status, ad.kind, av.content AS version_content
+        `SELECT av.id, av.asset_id, av.eval_status, av.deps, ad.kind
          FROM asset_version av JOIN asset_definition ad ON ad.id = av.asset_id
          WHERE av.id = $1`,
         [versionId],
@@ -378,7 +378,11 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
         continue;
       }
 
-      const transitiveDeps: string[] = row.version_content?.deps ?? [];
+      // asset_version 以结构列保存不可变内容（schema/deps/acl/source），没有 content 列。
+      // 历史查询读取不存在的 av.content，导致依赖闭包 500；这里读取冻结时写入的 av.deps。
+      const transitiveDeps: string[] = (Array.isArray(row.deps) ? row.deps : [])
+        .map((item: any) => typeof item === 'string' ? item : item?.versionId)
+        .filter((item: unknown): item is string => typeof item === 'string' && item.length > 0);
       graph.set(versionId, { assetId: row.asset_id, kind: row.kind, status: row.eval_status, deps: transitiveDeps });
       for (const dep of transitiveDeps) {
         if (!visited.has(dep)) queue.push(dep);

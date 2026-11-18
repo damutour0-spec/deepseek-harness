@@ -285,6 +285,99 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
     };
   }));
 
+  // ==================== Draft-scoped Snapshots ====================
+  // KnowledgeStudioPage 以草稿为作用域生成与列出固定快照。此前只注册了全局
+  // /knowledge-studio/snapshots，导致 UI 的 POST/GET /drafts/:draftId/snapshots 直接 404。
+
+  function snapshotView(row: any) {
+    return {
+      id: row.id,
+      draftId: row.draft_id,
+      draftRevision: row.draft_revision,
+      sourceGeneration: row.source_generation,
+      contentDigest: row.content_digest,
+      status: row.status,
+      chunkCount: Number(row.chunk_count ?? 0),
+      documentCount: Number(row.document_count ?? 0),
+      createdBy: row.created_by ?? null,
+      createdAt: row.created_at,
+    };
+  }
+
+  app.get('/api/v1/knowledge-studio/drafts/:draftId/snapshots', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId);
+    requireKind(draft, 'knowledge');
+    const { rows } = await pool.query(
+      `SELECT s.id, s.draft_id, s.draft_revision, s.source_generation, s.content_digest, s.status, s.created_by, s.created_at,
+              jsonb_array_length(s.documents) AS chunk_count,
+              (SELECT count(DISTINCT doc->>'documentId')::int FROM jsonb_array_elements(s.documents) AS doc) AS document_count
+       FROM knowledge_studio_snapshots s
+       WHERE s.draft_id = $1
+       ORDER BY s.created_at DESC, s.id DESC`,
+      [draft.id],
+    );
+    return { items: rows.map(snapshotView), total: rows.length };
+  }));
+
+  app.post('/api/v1/knowledge-studio/drafts/:draftId/snapshots', wrap(async (req) => {
+    const body = req.body as any;
+    const draft = await loadDraft(pool, req.params.draftId);
+    requireKind(draft, 'knowledge');
+    if (body.revision !== draft.revision) {
+      throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'snapshot requires the latest Knowledge draft revision' };
+    }
+
+    const digest = digestContent({
+      schema: draft.content?.schema ?? null,
+      deps: draft.content?.deps ?? [],
+      acl: draft.content?.acl ?? {},
+      source: draft.content?.source ?? {},
+    });
+    const validation = (await pool.query(
+      `SELECT id FROM studio_validation_runs
+       WHERE draft_id = $1 AND draft_revision = $2 AND content_digest = $3 AND status = 'passed'
+       ORDER BY created_at DESC LIMIT 1`,
+      [draft.id, draft.revision, digest],
+    )).rows[0];
+    if (!validation) {
+      throw { status: 409, code: 'KNOWLEDGE_VALIDATION_REQUIRED', message: 'validate the source, parser, chunking and imported documents first' };
+    }
+
+    const documents = (await pool.query(
+      'SELECT * FROM knowledge_documents WHERE draft_id = $1 ORDER BY created_at, id',
+      [draft.id],
+    )).rows;
+    const generations = new Set(documents.map((item: any) => item.source_generation));
+    if (generations.size !== 1) {
+      throw { status: 422, code: 'SOURCE_GENERATION_MISMATCH', message: 'a fixed snapshot must contain exactly one external source generation' };
+    }
+
+    const maxChars = draft.content?.schema?.chunkStrategy?.maxChars ?? 1200;
+    const frozen = documents.flatMap((document: any) => chunkText(document.content, maxChars).map((text, index) => ({
+      chunkId: `${document.id}.chunk.${index + 1}`,
+      documentId: document.id,
+      title: document.title,
+      sourceUri: document.source_uri,
+      sourceGeneration: document.source_generation,
+      text,
+      textDigest: digestContent(text),
+      metadata: document.metadata,
+      acl: document.acl,
+      locator: { parserVersion: draft.content?.schema?.parserVersion, chunk: index + 1 },
+    })));
+    const snapshotDigest = digestContent(frozen);
+
+    const { rows } = await pool.query(
+      `INSERT INTO knowledge_studio_snapshots (id, draft_id, draft_revision, source_generation, content_digest, documents, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [nowId('ksn'), draft.id, draft.revision, [...generations][0], snapshotDigest, JSON.stringify(frozen), actor(req, body)],
+    );
+    return {
+      ...snapshotView({ ...rows[0], chunk_count: frozen.length, document_count: documents.length }),
+      validationRunId: validation.id,
+    };
+  }));
+
   // ==================== Snapshot Diff ====================
 
   app.get('/api/v1/knowledge-studio/snapshots/:snapshotId/diff', wrap(async (req) => {
@@ -657,6 +750,41 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
     await pool.query('DELETE FROM knowledge_document_chunks WHERE document_id = $1', [req.params.documentId]);
     await pool.query('DELETE FROM knowledge_documents WHERE id = $1', [req.params.documentId]);
     return { deleted: true };
+  }));
+
+  // ==================== Document ACL Update ====================
+  // 已导入文档的 ACL 必须在后续快照中生效；此前没有任何更新入口，
+  // 上传后只能删除重建。ACL 变化同时重算文档摘要，保持证据可核验。
+
+  app.put('/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId/acl', wrap(async (req) => {
+    const body = req.body as any;
+    const draft = await loadDraft(pool, req.params.draftId);
+    requireKind(draft, 'knowledge');
+    if (!body?.acl || typeof body.acl !== 'object' || Array.isArray(body.acl)) {
+      throw { status: 400, code: 'ACL_REQUIRED', message: 'acl object is required' };
+    }
+
+    const doc = (await pool.query(
+      'SELECT * FROM knowledge_documents WHERE id = $1 AND draft_id = $2',
+      [req.params.documentId, draft.id],
+    )).rows[0];
+    if (!doc) throw { status: 404, code: 'DOCUMENT_NOT_FOUND', message: 'document not found' };
+
+    const contentDigest = digestContent({
+      title: doc.title,
+      sourceUri: doc.source_uri,
+      sourceGeneration: doc.source_generation,
+      content: doc.content,
+      metadata: doc.metadata ?? {},
+      acl: body.acl,
+    });
+    const { rows } = await pool.query(
+      `UPDATE knowledge_documents SET acl = $3, content_digest = $4
+       WHERE id = $1 AND draft_id = $2
+       RETURNING id, draft_id, title, source_uri, source_generation, content_digest, metadata, acl, created_by, created_at`,
+      [req.params.documentId, draft.id, body.acl, contentDigest],
+    );
+    return rows[0];
   }));
 
   // ==================== Document Reparse ====================

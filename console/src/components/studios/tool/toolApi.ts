@@ -5,6 +5,7 @@ import type {
   ConnectorBinding,
   TestFixture,
   TestRun,
+  RunFixtureResult,
   ValidationResult,
   AvailableConnector,
   JsonSchema,
@@ -63,7 +64,7 @@ export const toolApi = {
     del(`${base(draftId)}/fixtures/${encodeURIComponent(fixtureId)}`),
 
   runFixture: (draftId: string, fixtureId: string, datasetVersion?: string) =>
-    post<TestRun>(`${base(draftId)}/run-fixture`, { fixtureId, datasetVersion }),
+    post<RunFixtureResult>(`${base(draftId)}/run-fixture`, { fixtureId, datasetVersion }),
 
   getTestHistory: (draftId: string) =>
     get<{ items: TestRun[]; total: number }>(`${base(draftId)}/test-history`),

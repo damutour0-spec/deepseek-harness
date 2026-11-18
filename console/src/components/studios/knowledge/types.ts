@@ -13,7 +13,7 @@ export interface KnowledgeDocument {
   fileType?: FileType;
   fileSize?: number;
   metadata?: Record<string, unknown>;
-  acl?: { inheritParent: boolean; customRules?: ACLRule[] };
+  acl?: { inheritParent?: boolean; roles?: string[]; scopes?: string[]; customRules?: ACLRule[] };
   parseStatus: ParseStatus;
   parseError?: string;
   chunkCount?: number;

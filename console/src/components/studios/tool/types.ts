@@ -88,6 +88,12 @@ export interface TestRun {
   createdAt: string;
 }
 
+export interface RunFixtureResult {
+  testRun: TestRun;
+  checks: Array<{ key: string; passed: boolean; message: string; warning?: boolean }>;
+  output: Record<string, unknown>;
+}
+
 export interface ValidationResult {
   id: string;
   draftId: string;

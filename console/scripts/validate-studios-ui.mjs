@@ -126,7 +126,10 @@ try {
     const prototype = kind === 'textarea' ? 'HTMLTextAreaElement' : kind === 'select' ? 'HTMLSelectElement' : 'HTMLInputElement'
     const eventName = kind === 'select' ? 'change' : 'input'
     const changed = await evaluate(`(() => { const item = [...document.querySelectorAll(${JSON.stringify(selector)})][${index}]; if (!item) return false; const setter = Object.getOwnPropertyDescriptor(${prototype}.prototype, 'value').set; setter.call(item, ${JSON.stringify(value)}); item.dispatchEvent(new Event(${JSON.stringify(eventName)}, { bubbles: true })); return true })()`)
-    if (!changed) throw new Error(`Control not found: ${selector}[${index}]`)
+    if (!changed) {
+      const diagnostic = await evaluate(`JSON.stringify({ url: location.href, text: document.body.innerText.slice(0, 600) })`)
+      throw new Error(`Control not found: ${selector}[${index}]; ${diagnostic}`)
+    }
     await sleep(120)
   }
   const textOf = async (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ''`)
@@ -134,6 +137,14 @@ try {
     const started = Date.now()
     while (Date.now() - started < timeout) {
       if (await evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`)) return true
+      await sleep(150)
+    }
+    return false
+  }
+  const waitForText = async (selector, text, timeout = 10000) => {
+    const started = Date.now()
+    while (Date.now() - started < timeout) {
+      if (await evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText.includes(${JSON.stringify(text)}) ?? false`)) return true
       await sleep(150)
     }
     return false
@@ -167,8 +178,11 @@ try {
     await clickText('.studio-inline-create button', '创建')
     await sleep(500)
     check(`${kind} 真实资产已创建`, await evaluate(`document.body.innerText.includes(${JSON.stringify(id)})`))
+    // 目录是 keyset 分页：必须等新资产真正成为 activeAsset，再为它新建草稿。
+    await waitForText('.studio-editor-header', id)
     await clickText('.studio-inline-drafts > div button', '新建')
-    await sleep(500)
+    await waitForText('.studio-editor-header', 'draft.')
+    await sleep(300)
     check(`${kind} AssetDraft 已创建`, await evaluate(`document.querySelector('.studio-editor-header')?.innerText.includes('draft.')`))
   }
 
@@ -205,23 +219,30 @@ try {
   check('Tool 固定夹具已持久化到服务端', Boolean(toolFixtureId))
   const toolRun = await api(`/tool-studio/drafts/${encodeURIComponent(toolDraftId)}/run-fixture`, 'POST', { fixtureId: toolFixtureId })
   check('Tool 固定夹具回执通过且 externalSystemCalled=false', toolRun.testRun?.status === 'passed' && toolRun.output?.externalSystemCalled === false && (toolRun.checks ?? []).some((item) => item.key === 'productionIsolation' && item.passed))
-  notRun('Tool 界面「运行」固定夹具', 'toolApi.runFixture 返回 { testRun, checks, output }，而 FixtureTestPanel 直接读取 activeRun.status / activeRun.checks；点击「运行」会在渲染期抛 TypeError（Cannot read properties of undefined）。修复需改 UI 的数据解包，超出本次仅改脚本/补属性边界。')
+  // 真实点击界面「运行」：run-fixture 回执是 { testRun, checks, output }，运行面板必须解包持久化测试记录。
+  await clickText('.fixture-card .button--primary', '运行')
+  await waitForSelector('.test-result-panel')
+  const toolRunPanel = await textOf('.test-result-panel')
+  check('Tool 界面「运行」固定夹具', toolRunPanel.includes('PASSED') && toolRunPanel.includes('productionIsolation'))
   await clickText('.studio-action-cluster button', '运行校验')
   await sleep(1400)
   check('Tool 夹具测试历史在界面可见', await evaluate(`document.querySelector('.test-history')?.innerText.includes('passed') ?? false`))
   await clickText('.studio-tabs button', '校验证据')
   await waitForSelector('.studio-evidence-list')
   const toolEvidence = await textOf('.studio-evidence-list')
-  check('Tool 专项校验证据已持久化并显示真实 FAIL', toolEvidence.includes('FAIL') && toolEvidence.includes('timeout') && toolEvidence.includes('riskDeclared'))
-  notRun('Tool 专项校验通过并持久化', 'ToolStudioPage 调用通用 /api/v1/studio/drafts/:id/validate，但草稿 schema 只有 runtimeConfig.riskLevel / runtimeConfig.timeoutMs；后端 validateStudioContent 读取 schema.risk / schema.timeoutMs，导致 timeout 与 riskDeclared 恒为 FAIL。修复需改 UI 内容契约或后端校验，超出本次边界。')
+  check('Tool 专项校验证据已持久化并显示真实 PASS', toolEvidence.includes('passed') && toolEvidence.includes('PASS · timeout') && toolEvidence.includes('PASS · riskDeclared'))
+  const toolStudio = await api(`/studio/drafts/${encodeURIComponent(toolDraftId)}`)
+  check('Tool 专项校验通过并持久化', toolStudio.validations?.[0]?.status === 'passed' && (toolStudio.validations?.[0]?.checks ?? []).every((item) => item.passed))
   await screenshot('tool-studio')
 
   // ==================== Skill Studio ====================
   await openView('Skill Studio')
   const skillId = `skill.ui.${suffix}`
   await createAsset('Skill', skillId, '浏览器验收质量 Skill')
+  await waitForSelector('[aria-label="Skill description"]')
   await setValue('[aria-label="Skill description"]', '基于授权证据生成可核验质量分析')
   await setValue('[aria-label="Skill whenToUse"]', '需要分析已授权质量异常时使用')
+  await waitForSelector('[aria-label="Skill 指令编辑器"]', 15000)
   await setValue('[aria-label="Skill 指令编辑器"]', '# 目标\n\n提取业务事实并逐项列出证据。\n\n# 执行步骤\n\n### Step 1: 读取固定事实\n\n### Step 2: 输出可核验结论\n\n# 输出约束\n\n不得虚构缺失信息，不确定项必须单独列示。', 'textarea')
   await clickText('.studio-action-cluster button', '保存')
   await sleep(700)
@@ -243,7 +264,8 @@ try {
   await clickText('.registration-modal .button--primary', '添加')
   await sleep(900)
   check('Skill 精确 AssetVersion 依赖已固定', (await textOf('.studio-editor')).includes(schemaVersion.id))
-  notRun('Skill 依赖闭包可视化', 'GET /api/v1/skill-studio/drafts/:draftId/dependency-closure 查询 asset_version.content，但 schema.sql 与全部 migration 均未创建该列，后端返回 500；属后端 schema 缺陷，超出本次仅改脚本/补属性边界。依赖是否固定改由专项校验的 dependencyClosure 检查项验证。')
+  await waitForText('.studio-editor', '无循环依赖')
+  check('Skill 依赖闭包可视化', await evaluate(`(() => { const text = document.querySelector('.studio-editor')?.innerText ?? ''; return text.includes('闭包分析') && text.includes('已解析') && text.includes('无循环依赖') })()`))
 
   // 固定回归：新建夹具 → 运行
   await clickText('.studio-tabs button', '固定回归')
@@ -264,8 +286,8 @@ try {
   await waitForSelector('.studio-evidence-list')
   const skillEvidence = await textOf('.studio-evidence-list')
   check('Skill 依赖闭包检查项通过', skillEvidence.includes('PASS · dependencyClosure'))
-  check('Skill 专项校验暴露 instructions 契约缺陷', skillEvidence.includes('FAIL · instructions'))
-  notRun('Skill 专项校验通过并持久化', 'generic 与 skill-studio 专项校验都调用 validateStudioContent("skill")，其中 instructions 检查读取 schema.instructions，而 SkillWorkspace 草稿写入 schema.skillMarkdown，导致 instructions 恒 FAIL。修复需统一内容契约，超出本次边界。')
+  check('Skill 专项校验 instructions 契约通过', skillEvidence.includes('PASS · instructions'))
+  check('Skill 专项校验通过并持久化', skillEvidence.includes('passed') && !skillEvidence.includes('FAIL ·'))
   await screenshot('skill-studio')
 
   // ==================== Ontology Studio ====================
@@ -325,48 +347,62 @@ try {
   const knowledgeId = `knowledge.ui.${suffix}`
   await createAsset('Knowledge', knowledgeId, '浏览器验收质量知识库')
   const publicTitle = '公开程序说明'
+  const restrictedTitle = '受限根因案例'
+  const restrictedContent = '受限案例包含质量异常根因与内部处置记录，仅质量专家可以读取。'
+  const sourceGeneration = `gen-ui.${suffix}`
   const filler = '固定验收文本用于验证确定性切分并保留来源定位信息。'.repeat(12)
   const publicContent = `质量异常必须关联原始业务事实。${filler}结论需保留引用。\n\n归档保留十年并仅向授权主体开放。${filler}检索结果不会返回受限内容。`
-  await clickText('.knowledge-document-list .studio-new-asset', '上传文档')
-  await waitForSelector('.document-preview .studio-form-workbench')
-  await setValue('.document-preview .studio-form-workbench input', publicTitle)
-  await setValue('.document-preview .studio-form-workbench textarea', publicContent, 'textarea')
-  await clickText('.document-preview .studio-form-workbench .button--primary', '上传并解析')
-  await sleep(1000)
+  const uploadDocument = async (documentTitle, documentContent, aclRole) => {
+    await clickText('.knowledge-document-list .studio-new-asset', '上传文档')
+    await waitForSelector('.document-preview .studio-form-workbench')
+    await setValue('[aria-label="上传文档标题"]', documentTitle)
+    await setValue('[aria-label="上传文档内容"]', documentContent, 'textarea')
+    await setValue('[aria-label="上传文档来源代次"]', sourceGeneration)
+    if (aclRole) await setValue('[aria-label="上传文档 ACL 角色"]', aclRole)
+    await clickText('.document-preview .studio-form-workbench .button--primary', '上传并解析')
+    await sleep(1000)
+  }
+  await uploadDocument(publicTitle, publicContent)
   const knowledgeDrafts = await api(`/assets/${encodeURIComponent(knowledgeId)}/drafts`)
   const knowledgeDraftId = knowledgeDrafts.items[0]?.id
   if (!knowledgeDraftId) throw new Error('Knowledge draft not found through catalog API')
   const uploadedDocs = await api(`/knowledge-studio/drafts/${encodeURIComponent(knowledgeDraftId)}/documents`)
   const publicDoc = uploadedDocs.items.find((item) => item.title === publicTitle)
-  check('Knowledge 界面真实文本已导入', Boolean(publicDoc))
+  check('Knowledge 界面真实文本已导入', Boolean(publicDoc) && publicDoc.source_generation === sourceGeneration)
 
-  // 当前上传表单不采集 ACL；用真实文档接口建立受限文档，供界面检索验证 ACL 拒绝。
-  await api('/knowledge-studio/documents', 'POST', {
-    draftId: knowledgeDraftId,
-    title: '受限根因案例',
-    sourceUri: `controlled://qms/${suffix}/restricted`,
-    sourceGeneration: publicDoc.source_generation,
-    content: '受限案例包含质量异常根因与内部处置记录，仅质量专家可以读取。',
-    acl: { roles: ['quality-expert'] },
-  })
-  notRun('Knowledge 界面上传受限文档并设置 ACL', 'DocumentManagementPanel 上传表单不采集 ACL，且无更新已导入文档 ACL 的接口；脚本改用真实 /api/v1/knowledge-studio/documents 建立带 acl.roles 的受限文档，用于验证界面检索的 ACL 拒绝。')
+  // 上传表单必须采集 ACL；已导入文档也必须有更新 ACL 的入口。
+  await uploadDocument(restrictedTitle, restrictedContent, 'quality-expert')
+  await clickText('.knowledge-document-list > button', restrictedTitle)
+  await waitForSelector('.document-detail')
+  await setValue('[aria-label="更新文档 ACL 角色"]', 'quality-expert')
+  await clickText('.document-detail button', '保存 ACL')
+  await sleep(600)
+  const uploadedDocsAfterAcl = await api(`/knowledge-studio/drafts/${encodeURIComponent(knowledgeDraftId)}/documents`)
+  const restrictedDoc = uploadedDocsAfterAcl.items.find((item) => item.title === restrictedTitle)
+  check('Knowledge 界面上传受限文档并设置 ACL', (restrictedDoc?.acl?.roles ?? []).includes('quality-expert'))
 
   await clickText('.studio-tabs button', '解析配置')
   await sleep(400)
   await clickText('.studio-tabs button', '文档管理')
   await sleep(900)
   const documentList = await textOf('.knowledge-document-list')
-  check('Knowledge 两份真实文档已导入并可列出', documentList.includes(publicTitle) && documentList.includes('受限根因案例') && await evaluate(`document.querySelectorAll('.knowledge-document-list > button').length >= 2`))
+  check('Knowledge 两份真实文档已导入并可列出', documentList.includes(publicTitle) && documentList.includes(restrictedTitle) && await evaluate(`document.querySelectorAll('.knowledge-document-list > button').length >= 2`))
 
   await clickText('.studio-action-cluster button', '专项校验')
   await sleep(1600)
   check('Knowledge 专项校验通过并持久化', await evaluate(`document.querySelector('.metric-strip')?.innerText.includes('passed') ?? false`))
 
-  const latestDrafts = await api(`/assets/${encodeURIComponent(knowledgeId)}/drafts`)
-  const snapshotDraft = latestDrafts.items[0]
-  const snapshot = await api('/knowledge-studio/snapshots', 'POST', { draftId: snapshotDraft.id, revision: snapshotDraft.revision, description: '浏览器验收固定快照' })
-  check('Knowledge 固定快照已真实生成（单一来源代次）', Boolean(snapshot.id) && snapshot.chunkCount >= 3 && snapshot.documentCount === 2 && Boolean(snapshot.source_generation))
-  notRun('Knowledge 界面「生成固定快照」', 'KnowledgeStudioPage 的「生成固定快照」调用 POST /api/v1/knowledge-studio/drafts/:draftId/snapshots，该路由未注册；GET /drafts/:draftId/snapshots 同缺，且按钮在无快照时 disabled。脚本改用已注册的 /api/v1/knowledge-studio/snapshots 生成真实快照，再用界面检索验证摘要与 ACL 拒绝。')
+  // 快照必须由界面按钮生成，并绑定单一来源代次；POST/GET 走草稿作用域路由。
+  await clickText('.studio-tabs button', '固定快照')
+  await waitForSelector('.chunk-source')
+  await sleep(700)
+  await setValue('.chunk-source input', '浏览器验收固定快照')
+  await clickText('.chunk-source .button--primary', '生成固定快照')
+  const snapshotListed = await waitForSelector('.chunk-metadata select', 15000)
+  const snapshotList = await api(`/knowledge-studio/drafts/${encodeURIComponent(knowledgeDraftId)}/snapshots`)
+  const snapshot = snapshotList.items[0]
+  check('Knowledge 固定快照已真实生成（单一来源代次）', Boolean(snapshot?.id) && snapshot.chunkCount >= 3 && snapshot.documentCount === 2 && snapshot.sourceGeneration === sourceGeneration)
+  check('Knowledge 界面「生成固定快照」', snapshotListed && await evaluate(`[...document.querySelectorAll('.chunk-metadata select option')].some((option) => option.value === ${JSON.stringify(snapshot?.id ?? '')})`))
 
   // 再跑一次专项校验以刷新 studio 数据（快照列表进入检索面板）
   await clickText('.studio-action-cluster button', '专项校验')
@@ -380,7 +416,7 @@ try {
   await clickText('.knowledge-query-input .button--primary', '执行 ACL 检索')
   await sleep(1000)
   const searchText = await textOf('.knowledge-query-results')
-  check('Knowledge 检索结果携带快照摘要', searchText.includes('快照摘要') && searchText.includes(snapshot.content_digest))
+  check('Knowledge 检索结果携带快照摘要', searchText.includes('快照摘要') && searchText.includes(snapshot.contentDigest))
   check('Knowledge ACL 检索不泄露受限标题或正文', searchText.includes('拒绝 1 条') && !searchText.includes('受限根因案例'))
   await screenshot('knowledge-studio')
 
