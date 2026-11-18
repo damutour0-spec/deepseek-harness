@@ -107,7 +107,13 @@ registry 中带 canonical `action` 的敏感路由全部进入 PEP：
 
 相关回归：`sec-pdp-idempotency.test.mjs`（D-05 默认 enforce / 显式 shadow）、`sec-action-registry.test.mjs`
 （D-02 词表、D-04 错误码、D-05 模式）、`route-security-registry.test.mjs`、`route-security-high-risk.test.mjs`、
-`route-security-tenant-scope.test.mjs` 全部 PASS。
+`route-security-tenant-scope.test.mjs` 全部 PASS（安全单测合计 45/45）。
+
+全量（2026-11-18，`--test-concurrency=1`，workdir `governance`）：
+
+- **tests 648 / pass 648 / fail 0，exit 0**（日志 `governance/.tmp/s2-full-test-fresh-20261118.log`）；
+- 首次全量曾因同工作区其它任务并发跑测试出现 `skill-manifest-pg` 端口竞争（`could not bind ... 55441`），
+  该文件单独重跑 6/6 PASS；最终全量无失败。
 
 ## 7. NOT RUN / 遗留
 

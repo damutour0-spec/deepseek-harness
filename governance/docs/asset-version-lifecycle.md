@@ -122,9 +122,16 @@ Migration 只做 expand，不重写冻结正文／`content_digest`，可重复�
 
 ### 4. 全量回归
 
-见 `governance/.tmp/s2-full-test-20261118.log`（本卡执行，`--test-concurrency=1`；默认并发会让 embedded-postgres initdb 互相卡死，禁止使用）。
+2026-11-18 最终一次无并发干扰的完整运行：
+
+- 命令：`node --import tsx --test --test-concurrency=1 test/*.test.mjs`（workdir `governance`，65 个测试文件）
+- 结果：**tests 648 / pass 648 / fail 0，exit 0，duration ≈ 783s**
+- 日志：`governance/.tmp/s2-full-test-fresh-20261118.log`
 
 > 全量为本地 embedded-postgres 隔离运行；不含真实企业 SSO／生产库／浏览器 E2E。
+> 首次全量运行（`s2-full-test-final-20261118.log`）曾出现 `skill-manifest-pg` 端口竞争
+> （同工作区其它任务并发跑测试，`could not bind ... 55441`）；该文件单独重跑 6/6 PASS，
+> 最终全量无失败。
 
 ## 5. 回滚
 
