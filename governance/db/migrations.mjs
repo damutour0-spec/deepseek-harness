@@ -55,4 +55,7 @@ export const migrations = [
   // EAAGP-002 B 阶段（非闭包增量）：RoleDefinition definition_json / revision / 审计 revision 历史。
   // 不创建闭包、frozen、packageDigest 列；C 阶段闭包冻结另行 expand。
   'migration-v37-rbr-role-definition.sql',
+  // EAAGP-001 S2：asset_version 生命周期（ACTIVE/DEPRECATED、replacedBy、deprecatedAt/By/Reason）。
+  // expand only：历史版本按默认 ACTIVE 保留，冻结正文与 content_digest 不改写。
+  'migration-v38-asset-version-lifecycle.sql',
 ];

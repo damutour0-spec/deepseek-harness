@@ -64,10 +64,12 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
   const dependencies = normalizeDependencies(input.content.deps);
   for (const dependency of dependencies) {
     if (!exactVersionId(dependency.versionId)) throw { status: 422, code: 'EXACT_DEPENDENCY_VERSION_REQUIRED', message: 'dependencies must use exact AssetVersion IDs, not latest/stable' };
-    const target = await db.query(`SELECT av.id, av.asset_id, ad.tenant_id, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [dependency.versionId]);
+    const target = await db.query(`SELECT av.id, av.asset_id, av.status AS version_status, ad.tenant_id, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [dependency.versionId]);
     if (!target.rows[0]) throw { status: 422, code: 'DEPENDENCY_VERSION_NOT_FOUND', message: `dependency ${dependency.versionId} not found` };
     if (target.rows[0].tenant_id !== asset.tenant_id) throw { status: 422, code: 'CROSS_TENANT_DEPENDENCY', message: 'cross-tenant dependencies require an explicit governed contract' };
     if (target.rows[0].status === 'deprecated') throw { status: 422, code: 'DEPENDENCY_DEPRECATED', message: `dependency ${dependency.versionId} is deprecated` };
+    // EAAGP-001 S2 引用保护：新冻结不能引用已废弃的精确版本（历史版本仍可读取原 digest）。
+    if (target.rows[0].version_status === 'DEPRECATED') throw { status: 422, code: 'DEPENDENCY_VERSION_DEPRECATED', message: `dependency ${dependency.versionId} is deprecated; new versions must reference its replacement` };
     if (await wouldCycle(db, `${input.assetId}@${input.version}`, dependency.versionId)) throw { status: 422, code: 'DEPENDENCY_CYCLE', message: `dependency cycle through ${dependency.versionId}` };
   }
   const versionId = `${input.assetId}@${input.version}`;
@@ -597,6 +599,9 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
     const variant = (await pool.query('SELECT * FROM variant WHERE id=$1', [req.params.id])).rows[0];
     if (!variant) throw { status: 404, code: 'VARIANT_NOT_FOUND', message: 'variant not found' };
     const parent = (await pool.query('SELECT * FROM asset_version WHERE id=$1', [variant.parent_version_id])).rows[0];
+    if (!parent) throw { status: 422, code: 'ASSET_VERSION_NOT_FOUND', message: `parent version ${variant.parent_version_id} not found` };
+    // EAAGP-001 S2 引用保护：物化属于新消费，parent 已废弃时拒绝。
+    if (parent.status === 'DEPRECATED') throw { status: 409, code: 'ASSET_VERSION_DEPRECATED', message: `parent version ${parent.id} is deprecated${parent.replaced_by_version_id ? `; use ${parent.replaced_by_version_id}` : ''}` };
     const allowed = new Set(['description', 'instructions', 'prompt', 'rules', 'examples', 'metadata']);
     const overlay = variant.overlay && typeof variant.overlay === 'object' && !Array.isArray(variant.overlay) ? variant.overlay : {};
     const forbidden = Object.keys(overlay).filter((key) => !allowed.has(key));

@@ -26,6 +26,7 @@ const DB = 'mfg_sec_pdp_idem_test';
 const USER = 'mfg';
 const PASS = 'mfg';
 const previousAuthDisabled = process.env.AUTH_DISABLED;
+const previousActionRegistryShadow = process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
 
 let epg;
 let rawPool;
@@ -97,6 +98,10 @@ const assetCount = async (id) => (await rawPool.query('SELECT count(*)::int AS n
 before(async () => {
   try {
     process.env.AUTH_DISABLED = 'false';
+    // 本文件验证 PDP／幂等机制，历史用例使用未注册 Action（'read'）模拟通用策略；
+    // D-05 自 S2 起默认 enforce，故这里显式回退 shadow，文件内两个 D-05 用例分别验证
+    // 「显式 shadow」与「默认 enforce」（后者临时清除开关）。
+    process.env.AUTHZ_ACTION_REGISTRY_SHADOW = 'true';
     const port = await freePort();
     epg = new EmbeddedPostgres({ databaseDir: join(HERE, `../.pgdata-test-sec-pdp-idem-${process.pid}`), user: USER, password: PASS, port, persistent: false });
     await epg.initialise();
@@ -129,6 +134,8 @@ after(async () => {
   await rawPool?.end().catch(() => {});
   await epg?.stop().catch(() => {});
   process.env.AUTH_DISABLED = previousAuthDisabled;
+  if (previousActionRegistryShadow === undefined) delete process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
+  else process.env.AUTHZ_ACTION_REGISTRY_SHADOW = previousActionRegistryShadow;
   try { rmSync(join(HERE, `../.pgdata-test-sec-pdp-idem-${process.pid}`), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
 });
 
@@ -340,20 +347,29 @@ test('D-01：一期 resource／tenantId 仍被接受；非法 environment 400 AU
   assert.equal(invalid.body.error.message, 'environment must be dev, test or prod');
 });
 
-test('D-05 shadow（默认）：未注册 Action 不改变一期求值口径，只记录 actionRegistry=unregistered', async () => {
-  await addPolicy('operator', 'asset:*', 'read');
-  const res = await getAuthz('resource=asset:*&action=read');
-  assert.equal(res.status, 200);
-  assert.equal(res.body.allowed, true, 'shadow 期不拦截未注册 Action');
-  assert.equal(res.body.actionRegistry.state, 'unregistered');
-  assert.equal(res.body.canonicalAction, null);
-  assert.equal(res.body.authorizationRequest, null, '未注册 Action 不构造契约投影');
-  const audit = (await rawPool.query("SELECT * FROM authz_log WHERE action='read' ORDER BY id DESC LIMIT 1")).rows[0];
-  assert.equal(JSON.parse(audit.data_scope).actionRegistry.state, 'unregistered');
+test('D-05 shadow（显式回退）：AUTHZ_ACTION_REGISTRY_SHADOW=true 时未注册 Action 只记录不拦截', async () => {
+  const previousShadow = process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
+  process.env.AUTHZ_ACTION_REGISTRY_SHADOW = 'true';
+  try {
+    await addPolicy('operator', 'asset:*', 'read');
+    const res = await getAuthz('resource=asset:*&action=read');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.allowed, true, 'shadow 期不拦截未注册 Action');
+    assert.equal(res.body.actionRegistry.state, 'unregistered');
+    assert.equal(res.body.canonicalAction, null);
+    assert.equal(res.body.authorizationRequest, null, '未注册 Action 不构造契约投影');
+    const audit = (await rawPool.query("SELECT * FROM authz_log WHERE action='read' ORDER BY id DESC LIMIT 1")).rows[0];
+    assert.equal(JSON.parse(audit.data_scope).actionRegistry.state, 'unregistered');
+  } finally {
+    if (previousShadow === undefined) delete process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
+    else process.env.AUTHZ_ACTION_REGISTRY_SHADOW = previousShadow;
+  }
 });
 
-test('D-05 enforce：未注册 403 ACTION_NOT_REGISTERED；歧义别名 403 ACTION_ALIAS_AMBIGUOUS（审计写真实原因）', async () => {
-  process.env.AUTHZ_ACTION_REGISTRY_ENFORCE = 'true';
+test('D-05 enforce（S2 起默认）：未注册 403 ACTION_NOT_REGISTERED；歧义别名 403 ACTION_ALIAS_AMBIGUOUS（审计写真实原因）', async () => {
+  // 本文件 before() 为历史机制用例显式回退 shadow；此处清除开关，验证 S2 的默认 enforce。
+  delete process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
+  delete process.env.AUTHZ_ACTION_REGISTRY_ENFORCE;
   try {
     await addPolicy('operator', 'asset:*', 'read');
     const unregistered = await getAuthz('resource=asset:*&action=read');
@@ -367,7 +383,7 @@ test('D-05 enforce：未注册 403 ACTION_NOT_REGISTERED；歧义别名 403 ACTI
     assert.equal(ambiguous.body.error.code, 'ACTION_ALIAS_AMBIGUOUS');
     assert.deepEqual([...ambiguous.body.error.candidates].sort(), ['rbr.role.execute', 'run.tool.invoke']);
   } finally {
-    delete process.env.AUTHZ_ACTION_REGISTRY_ENFORCE;
+    process.env.AUTHZ_ACTION_REGISTRY_SHADOW = 'true';
   }
 });
 

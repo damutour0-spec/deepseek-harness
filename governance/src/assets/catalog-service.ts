@@ -20,6 +20,7 @@ import {
   actorOf, ASSET_ACTIONS, AssetRouteContext, assetDenialError, assetError, assetTenantScope, isAuditReader,
   normalizeCanonicalKindFilter, normalizeStatusFilter, parseLimit, principalIdOf, requestIdOf, requireHumanActor,
 } from './identity.js';
+import { normalizeVersionLifecycleFilter } from './version-lifecycle.js';
 
 const ASSET_LIST_CONTEXT: AssetRouteContext = { action: ASSET_ACTIONS.assetList, resourceType: 'asset_definition' };
 
@@ -402,8 +403,12 @@ export async function listAssetVersions(pool: Db, req: any): Promise<{ items: Re
   const filters = ['ad.id = $1'];
   const values: unknown[] = [assetId];
   const add = (value: unknown): string => { values.push(value); return `$${values.length}`; };
-  const status = normalizeStatusFilter(query.status ?? query.lifecycleStatus);
+  // S1 兼容：`status` 仍是评估状态（eval_status）；S2 的生命周期用独立 `lifecycleStatus`，
+  // 避免把 DEPRECATED 误当成 eval_status 过滤（两套词表不混用）。
+  const status = normalizeStatusFilter(query.status);
   if (status) filters.push(`av.eval_status = ${add(status)}`);
+  const lifecycleStatus = normalizeVersionLifecycleFilter(query.lifecycleStatus);
+  if (lifecycleStatus) filters.push(`av.status = ${add(lifecycleStatus)}`);
   const limit = parseLimit(query.limit, 50, 100);
   if (typeof query.cursor === 'string' && query.cursor) filters.push(`av.id > ${add(query.cursor)}`);
   else if (query.cursor !== undefined && query.cursor !== null && query.cursor !== '') throw assetError(400, 'ASSET_CURSOR_INVALID', 'cursor must be an opaque string');

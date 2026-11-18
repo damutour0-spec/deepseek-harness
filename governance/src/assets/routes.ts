@@ -21,6 +21,7 @@ import {
 import {
   createShareGrant, getShareGrant, listShareGrants, revokeShareGrant,
 } from './share-grant-service.js';
+import { deprecateAssetVersion } from './version-lifecycle.js';
 
 function denialTenant(req: any): string {
   const auth = req?.auth ?? {};
@@ -36,6 +37,10 @@ export function registerAssetIdentityRoutes(app: FastifyInstance, pool: Pool): v
   app.patch('/api/v1/assets/:id', assetRouteHandler(pool, (req) => patchAssetMetadata(pool, req)));
 
   app.get('/api/v1/assets/:id/versions', assetRouteHandler(pool, (req) => listAssetVersions(pool, req)));
+
+  // S2 版本生命周期：deprecate + replacedBy（历史读取保留 digest，新消费拒绝）。
+  // 路由在 /api/v1/assets 前缀内，POST 自动落到 canonical 六段键幂等记录。
+  app.post('/api/v1/assets/:id/versions/:version/deprecate', assetRouteHandler(pool, (req) => deprecateAssetVersion(pool, req)));
 
   // ==================== 精确版本与引用 ====================
   app.get('/api/v1/asset-versions/:versionId', assetRouteHandler(pool, (req) => getAssetVersionDetail(pool, req)));

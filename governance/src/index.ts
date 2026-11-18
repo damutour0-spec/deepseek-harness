@@ -59,6 +59,7 @@ import { registerAutomationDispatch } from './automation/dispatch.js';
 import { startOutboxRelay } from './outbox.js';
 import { peerCertificateFingerprint, tlsServerOptions } from './tls.js';
 import { assertProductionConfig } from './production-config.js';
+import { assertRouteSecurityRegistry, registerRoutePep } from './pep.js';
 
 assertProductionConfig();
 // TC-GW-03：requestId 改用 crypto.randomUUID()（替换 Fastify 默认的进程内自增 req-N，进程重启后不再重复）。
@@ -121,6 +122,10 @@ app.addHook('onRequest', async (req, reply) => {
 });
 
 // 模块挂载
+// EAAGP-003 S2：路由级 PEP（registry → PDP Principal/Decision）。启动门禁先校验 registry，
+// 再注册全局 preHandler；Fastify 的 hook 只对之后注册的路由生效，因此必须在模块挂载之前。
+assertRouteSecurityRegistry();
+registerRoutePep(app, pool);
 registerAssets(app, pool);       // M1-1 资产 CRUD
 registerSemantics(app, pool);    // M1-2 语义注册表
 registerPresets(app, pool);      // M1-3 岗位档案

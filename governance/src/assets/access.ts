@@ -132,8 +132,15 @@ export function assetView(row: AssetAccessRow, extras: Record<string, unknown> =
 
 /** 版本视图：非 OWNER 且无 `ast.content.read` 时对冻结原文脱敏。 */
 export function versionView(access: ResolvedVersionAccess): Record<string, unknown> {
-  const { tenant_id, kind, effective_canonical_kind, ...version } = access.row;
+  const {
+    tenant_id, kind, effective_canonical_kind,
+    status, replaced_by_version_id, deprecated_at, deprecated_by, deprecation_reason, lifecycle_revision,
+    ...version
+  } = access.row;
   const canReadContent = accessAllows(access, 'ast.content.read');
+  const lifecycleStatus = status === 'DEPRECATED' ? 'DEPRECATED' : 'ACTIVE';
+  const iso = (value: unknown): string | null =>
+    value instanceof Date ? value.toISOString() : typeof value === 'string' && value ? value : null;
   const base: Record<string, unknown> = {
     ...version,
     tenantId: tenant_id,
@@ -141,6 +148,15 @@ export function versionView(access: ResolvedVersionAccess): Record<string, unkno
     canonicalKind: effective_canonical_kind ?? canonicalizeKind(kind),
     accessSource: access.accessSource,
     contentRedacted: !canReadContent,
+    contentDigest: version.content_digest ?? null,
+    // EAAGP-001 S2：生命周期字段与冻结正文分离；历史读取仍返回原 content_digest。
+    lifecycleStatus,
+    consumable: lifecycleStatus === 'ACTIVE',
+    replacedBy: replaced_by_version_id ?? null,
+    deprecatedAt: iso(deprecated_at),
+    deprecatedBy: deprecated_by ?? null,
+    deprecationReason: deprecation_reason ?? null,
+    lifecycleRevision: Number(lifecycle_revision ?? 1),
   };
   if (!canReadContent) {
     delete base.schema;

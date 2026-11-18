@@ -105,6 +105,8 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     const current = await pool.query('SELECT * FROM asset_version WHERE asset_id=$1 AND version=$2', [id, version]);
     const assetVersion = current.rows[0];
     if (!assetVersion) return fail(reply, 404, 'VERSION_NOT_FOUND', 'version not found');
+    // EAAGP-001 S2：已废弃版本不能再发布（生命周期单向 ACTIVE → DEPRECATED）。
+    if (assetVersion.status === 'DEPRECATED') return fail(reply, 409, 'ASSET_VERSION_DEPRECATED', `version ${assetVersion.id} is deprecated${assetVersion.replaced_by_version_id ? `; use ${assetVersion.replaced_by_version_id}` : ''}`);
     const evaluation = await pool.query("SELECT id FROM asset_evaluation_runs WHERE asset_version_id=$1 AND content_digest=$2 AND status='passed' ORDER BY finished_at DESC LIMIT 1", [assetVersion.id, assetVersion.content_digest]);
     if (!evaluation.rows[0] || assetVersion.eval_status !== 'passed') return fail(reply, 409, 'ASSET_EVALUATION_REQUIRED', 'a passed evaluation for this exact asset digest is required before publish');
     await pool.query("UPDATE asset_definition SET status='active', current_version=$2, updated_at=now() WHERE id=$1", [id, version]);
@@ -122,6 +124,13 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/variants', async (req, reply) => {
     const b = req.body as any;
     if (!b.id || !b.assetId || !b.parentVersionId) return fail(reply, 400, 'VARIANT_FIELDS_REQUIRED', 'id/assetId/parentVersionId are required');
+    // EAAGP-001 S2 引用保护：Variant 派生属于新消费，parent 已废弃时拒绝（历史 Variant 仍可读）。
+    const parent = await pool.query('SELECT id, asset_id, status, replaced_by_version_id FROM asset_version WHERE id=$1', [b.parentVersionId]);
+    if (!parent.rows[0]) return fail(reply, 422, 'ASSET_VERSION_NOT_FOUND', `parent version ${b.parentVersionId} not found`);
+    if (parent.rows[0].asset_id !== b.assetId) return fail(reply, 422, 'ASSET_VERSION_MISMATCH', `parent version ${b.parentVersionId} does not belong to ${b.assetId}`);
+    if (parent.rows[0].status === 'DEPRECATED') {
+      return fail(reply, 409, 'ASSET_VERSION_DEPRECATED', `parent version ${b.parentVersionId} is deprecated${parent.rows[0].replaced_by_version_id ? `; use ${parent.rows[0].replaced_by_version_id}` : ''}`);
+    }
     const { rows } = await pool.query(
       'INSERT INTO variant (id, asset_id, parent_version_id, overlay, merge_rules, applicable_scope, owner) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *',
       [b.id, b.assetId, b.parentVersionId, b.overlay ?? {}, b.mergeRules ?? {}, b.applicableScope ?? {}, b.owner ?? null],
@@ -161,9 +170,11 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
         for (const reference of references as any[]) {
           const versionId = typeof reference === 'string' ? reference : reference.versionId;
           if (typeof versionId !== 'string' || !versionId.includes('@') || /@(latest|stable)$/i.test(versionId)) throw { status: 422, code: 'EXACT_ASSET_VERSION_REQUIRED', message: `${usageType} references must use exact AssetVersion IDs` };
-          const target = await client.query(`SELECT av.asset_id, av.eval_status, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [versionId]);
+          const target = await client.query(`SELECT av.asset_id, av.eval_status, av.status AS version_status, av.replaced_by_version_id, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [versionId]);
           if (!target.rows[0]) throw { status: 422, code: 'ASSET_VERSION_NOT_FOUND', message: `${versionId} not found` };
           if (reference.assetId && reference.assetId !== target.rows[0].asset_id) throw { status: 422, code: 'ASSET_VERSION_MISMATCH', message: `${versionId} does not belong to ${reference.assetId}` };
+          // EAAGP-001 S2 引用保护：新组包不能引用已废弃版本；历史 RolePackage 仍保留原 digest。
+          if (target.rows[0].version_status === 'DEPRECATED') throw { status: 409, code: 'ASSET_VERSION_DEPRECATED', message: `${versionId} is deprecated${target.rows[0].replaced_by_version_id ? `; use ${target.rows[0].replaced_by_version_id}` : ''}` };
           if (target.rows[0].eval_status !== 'passed' || target.rows[0].status !== 'active') throw { status: 409, code: 'ASSET_VERSION_NOT_PUBLISHED', message: `${versionId} must pass evaluation and be published before production composition` };
           resolvedReferences.push({ versionId, usageType });
         }

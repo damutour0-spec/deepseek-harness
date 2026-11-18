@@ -136,16 +136,29 @@ async function denyPolicyWrite(pool: Pool, reply: any, audit: PolicyWriteAudit, 
  * EAAGP-003 S0 D-01（li 2026-11-17）：请求按 `$defs.authorizationRequest` 投影为
  *   `{ schemaVersion, action, selector, environment, scope, context, tenant }`，身份与 tenant 由 Principal 派生；
  *   响应新增 `authorizationRequest`，旧 `resource`／`tenantId` 输入继续接受（边界归一，不破坏调用方）。
- * EAAGP-003 S0 D-05：Action 必须已注册。`AUTHZ_ACTION_REGISTRY_ENFORCE=true` 时未注册 403
- *   `ACTION_NOT_REGISTERED`、歧义别名 403 `ACTION_ALIAS_AMBIGUOUS`；默认 shadow：只把解析结果写进
- *   响应与审计（`actionRegistry`），求值口径不变（S2 起切 enforce，见 D-05「S2 起生效」）。
+ * EAAGP-003 S0 D-05：Action 必须已注册。**S2 起默认强制**：未注册 403 `ACTION_NOT_REGISTERED`、
+ *   歧义别名 403 `ACTION_ALIAS_AMBIGUOUS`；需要灰度回退时显式设置
+ *   `AUTHZ_ACTION_REGISTRY_ENFORCE=false` 或 `AUTHZ_ACTION_REGISTRY_SHADOW=true`（只把解析结果写进
+ *   响应与审计 `actionRegistry`，求值口径不变）。
  * EAAGP-003 S0 D-07：解析出唯一 canonical（含别名归一）后，审计与 `authorization_decisions.action`
  *   只写 canonical；无法解析的 Action 才原样记录（并标 `actionRegistry.state=UNREGISTERED`）。
  */
 const AUTHZ_CANONICAL_ROUTE = '/authz/check';
-/** D-05：Action 注册强制的开关（S2 起生效；默认 shadow，不改变一期验收口径）。 */
+/** D-05：Action 注册强制的开关（S2 起默认 enforce；显式 shadow 用于灰度回退）。 */
 export const AUTHZ_ACTION_REGISTRY_ENFORCE_ENV = 'AUTHZ_ACTION_REGISTRY_ENFORCE';
-export const authzActionRegistryEnforced = (): boolean => process.env[AUTHZ_ACTION_REGISTRY_ENFORCE_ENV] === 'true';
+export const AUTHZ_ACTION_REGISTRY_SHADOW_ENV = 'AUTHZ_ACTION_REGISTRY_SHADOW';
+export type AuthzActionRegistryMode = 'shadow' | 'enforce';
+/**
+ * D-05 模式解析（S2 起默认 enforce）：
+ *   - `AUTHZ_ACTION_REGISTRY_SHADOW=true` 或 `AUTHZ_ACTION_REGISTRY_ENFORCE=false` → shadow；
+ *   - 其他（含未设置、true、非法值）→ enforce。非法值不能静默放宽为 shadow（fail-closed）。
+ */
+export function authzActionRegistryMode(): AuthzActionRegistryMode {
+  if (String(process.env[AUTHZ_ACTION_REGISTRY_SHADOW_ENV] ?? '').trim().toLowerCase() === 'true') return 'shadow';
+  if (String(process.env[AUTHZ_ACTION_REGISTRY_ENFORCE_ENV] ?? '').trim().toLowerCase() === 'false') return 'shadow';
+  return 'enforce';
+}
+export const authzActionRegistryEnforced = (): boolean => authzActionRegistryMode() === 'enforce';
 const AUTHORIZATION_DECISION_INSERT = `INSERT INTO authorization_decisions
   (id, subject, resource, action, environment, policy_version, decision, reason, decided_at,
    tenant_id, subject_kind, request_id, policy_digest, request_hash, resource_digest, filter_scope, obligations)

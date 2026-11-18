@@ -324,7 +324,8 @@ export interface RouteGuardOptions {
 }
 
 export interface RouteSecurityDenial {
-  status: 400 | 401 | 403 | 404 | 409;
+  /** 503 仅用于授权存储不可用（AUTHORIZATION_UNAVAILABLE）的 fail-closed 投影。 */
+  status: 400 | 401 | 403 | 404 | 409 | 503;
   code: string;
   message: string;
 }

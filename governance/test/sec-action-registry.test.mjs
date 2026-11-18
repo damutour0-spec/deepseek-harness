@@ -18,6 +18,8 @@ import {
   LEGACY_ERROR_CODE_MAP, TARGET_ERROR_CODES, TARGET_ERROR_STATUS, boundaryErrorCode, errorCodeContract, isTargetErrorCode,
 } from '../src/error-codes.ts';
 import { SEC_APPROVAL_ACTIONS } from '../src/sec-approvals.ts';
+import { APPROVAL_STATUS, APPROVAL_STATUS_DB_VALUES, APPROVAL_STATUS_LEGACY_MAP, normalizeApprovalStatus } from '../src/sec-approval-kinds.ts';
+import { authzActionRegistryMode } from '../src/policy.ts';
 import { IDEMPOTENCY_STATES, IDEMPOTENCY_STATES_DB, IDEMPOTENCY_STATE_CHECK } from '../src/idempotency.ts';
 import { findRouteSecurity } from '../src/route-security.ts';
 
@@ -94,6 +96,46 @@ test('D-07：权限点别名在边界归一（调用方持旧串或 canonical �
   assert.deepEqual([...aliasesOfAction('sec.approval.sweep')], []);
   assert.deepEqual([...aliasesOfAction('sec.approval.withdraw')], ['approval.withdraw']);
   assert.deepEqual(Object.keys(AMBIGUOUS_ALIASES).sort(), ['asset.read', 'execute', 'role.execute']);
+});
+
+test('D-05：/authz/check 自 S2 起默认 enforce；显式 shadow／false 才回退', () => {
+  const previousShadow = process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
+  const previousEnforce = process.env.AUTHZ_ACTION_REGISTRY_ENFORCE;
+  try {
+    delete process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
+    delete process.env.AUTHZ_ACTION_REGISTRY_ENFORCE;
+    assert.equal(authzActionRegistryMode(), 'enforce', 'S2：默认强制 Action 注册校验');
+    process.env.AUTHZ_ACTION_REGISTRY_ENFORCE = 'true';
+    assert.equal(authzActionRegistryMode(), 'enforce');
+    process.env.AUTHZ_ACTION_REGISTRY_ENFORCE = 'false';
+    assert.equal(authzActionRegistryMode(), 'shadow');
+    delete process.env.AUTHZ_ACTION_REGISTRY_ENFORCE;
+    process.env.AUTHZ_ACTION_REGISTRY_SHADOW = 'true';
+    assert.equal(authzActionRegistryMode(), 'shadow', 'shadow 白名单用于灰度回退');
+    delete process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
+    process.env.AUTHZ_ACTION_REGISTRY_ENFORCE = 'ENFORCE-typo';
+    assert.equal(authzActionRegistryMode(), 'enforce', '非法值不能静默放宽为 shadow（fail-closed）');
+  } finally {
+    if (previousShadow === undefined) delete process.env.AUTHZ_ACTION_REGISTRY_SHADOW;
+    else process.env.AUTHZ_ACTION_REGISTRY_SHADOW = previousShadow;
+    if (previousEnforce === undefined) delete process.env.AUTHZ_ACTION_REGISTRY_ENFORCE;
+    else process.env.AUTHZ_ACTION_REGISTRY_ENFORCE = previousEnforce;
+  }
+});
+
+// ============================== D-02：审批状态词表 ==============================
+
+test('D-02：审批目标 8 态；INVALIDATED→STALE、WITHDRAWN→REVOKED；UNKNOWN 只读兼容', () => {
+  assert.deepEqual([...APPROVAL_STATUS], [
+    'PENDING', 'APPROVED', 'CONSUMED', 'REJECTED', 'EXPIRED', 'REVOKED', 'STALE', 'SUPERSEDED',
+  ]);
+  assert.deepEqual({ ...APPROVAL_STATUS_LEGACY_MAP }, { INVALIDATED: 'STALE', WITHDRAWN: 'REVOKED' });
+  assert.deepEqual([...APPROVAL_STATUS_DB_VALUES], [...APPROVAL_STATUS, 'UNKNOWN']);
+  assert.equal(normalizeApprovalStatus('INVALIDATED'), 'STALE');
+  assert.equal(normalizeApprovalStatus('WITHDRAWN'), 'REVOKED');
+  assert.equal(normalizeApprovalStatus('CONSUMED'), 'CONSUMED');
+  assert.equal(normalizeApprovalStatus('UNKNOWN'), null, '历史 UNKNOWN 不再作为新写目标值');
+  assert.equal(normalizeApprovalStatus('made-up'), null);
 });
 
 // ============================== D-04：对外错误码口径 ==============================
