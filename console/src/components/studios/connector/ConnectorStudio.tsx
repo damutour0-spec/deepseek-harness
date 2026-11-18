@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Plug, Database, HeartPulse, FileText,
   Save, Play, CheckCircle2, XCircle, AlertTriangle,
@@ -6,27 +6,49 @@ import {
 } from 'lucide-react';
 import { useConnector } from './hooks/useConnector';
 import { useConnectorStore } from './connectorStore';
+import { connectorCreatePayload } from './defaults';
 import type { Connector } from './types';
 
 type Tab = 'config' | 'metadata' | 'health' | 'proposals';
 
 interface Props {
+  /** AssetDraft id：后端按 Connector 实体 id 或 draft_id 解析。 */
   connectorId: string | null;
+  /** 当前资产名称，用于自动创建 Connector 实体时的默认 name。 */
+  connectorName?: string | null;
+  /** 当前 AssetDraft 内容（connectorInitial），用于自动创建时的默认连接配置。 */
+  draftContent?: unknown;
   onNotify: (message: string) => void;
 }
 
-export function ConnectorStudio({ connectorId, onNotify }: Props) {
-  const connector = useConnector(connectorId);
+export function ConnectorStudio({ connectorId, connectorName, draftContent, onNotify }: Props) {
+  const createDefaults = useCallback(() => connectorCreatePayload({
+    draftId: connectorId ?? '',
+    assetName: connectorName,
+    content: draftContent,
+  }), [connectorId, connectorName, draftContent]);
+  const connector = useConnector(connectorId, createDefaults);
   const { connector: data, snapshots, healthHistory, proposals, testResult, syncResult, diffResult, busy, error } = useConnectorStore();
   const [tab, setTab] = useState<Tab>('config');
 
   useEffect(() => {
-    if (connectorId) {
-      connector.loadConnector();
-      connector.loadSnapshots();
-      connector.loadHealthHistory();
-      connector.loadProposals();
-    }
+    // 切换草稿时清空上一份连接数据，避免旧实体内容串到新草稿。
+    connector.reset();
+    if (!connectorId) return;
+    let cancelled = false;
+    void (async () => {
+      // 先确保实体存在（不存在会自动创建），再加载依赖实体的快照/健康/提案，
+      // 否则三个并发请求会先于创建完成返回 404，覆盖掉真正的错误状态。
+      const loaded = await connector.loadConnector();
+      if (!loaded || cancelled) return;
+      await Promise.all([
+        connector.loadSnapshots(),
+        connector.loadHealthHistory(),
+        connector.loadProposals(),
+      ]);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectorId]);
 
   if (!connectorId) {
@@ -59,7 +81,30 @@ export function ConnectorStudio({ connectorId, onNotify }: Props) {
 
       <div className="studio-tab-content">
         {tab === 'config' && data && (
-          <ConfigTab connector={data} onSave={connector.saveConnector} onTest={connector.testConnection} testResult={testResult} busy={busy} onNotify={onNotify} />
+          <ConfigTab
+            key={data.id}
+            connector={data}
+            onSave={connector.saveConnector}
+            onTest={connector.testConnection}
+            testResult={testResult}
+            busy={busy}
+            onNotify={onNotify}
+          />
+        )}
+        {tab === 'config' && !data && busy && (
+          <div className="studio-test-empty">
+            <RefreshCw size={26} />
+            <p>正在初始化 Connector 配置实体…</p>
+          </div>
+        )}
+        {tab === 'config' && !data && !busy && (
+          <div className="studio-test-empty">
+            <AlertTriangle size={26} />
+            <p>{error ? `连接配置实体加载失败：${error}` : '连接配置实体尚未创建。'}</p>
+            <button className="button button--primary button--small" onClick={() => void connector.loadConnector()}>
+              <Plug size={12} />创建 / 重试
+            </button>
+          </div>
         )}
         {tab === 'metadata' && (
           <MetadataTab snapshots={snapshots} syncResult={syncResult} diffResult={diffResult} onSync={connector.syncMetadata} onDiff={connector.loadDiff} busy={busy} onNotify={onNotify} />
@@ -89,7 +134,7 @@ export function ConnectorStudio({ connectorId, onNotify }: Props) {
 
 function ConfigTab({ connector, onSave, onTest, testResult, busy, onNotify }: {
   connector: Connector;
-  onSave: (data: Partial<Connector>) => void;
+  onSave: (data: Partial<Connector>) => Promise<Connector | null>;
   onTest: () => Promise<unknown>;
   testResult: { status: string; latencyMs: number } | null;
   busy: boolean;
@@ -99,7 +144,7 @@ function ConfigTab({ connector, onSave, onTest, testResult, busy, onNotify }: {
     name: connector.name,
     type: connector.type,
     endpoint: connector.endpoint ?? '',
-    description: connector.description,
+    description: connector.description ?? '',
     authType: connector.authType ?? 'none',
     host: connector.databaseConfig?.host ?? '',
     port: connector.databaseConfig?.port ?? 5432,
@@ -108,8 +153,8 @@ function ConfigTab({ connector, onSave, onTest, testResult, busy, onNotify }: {
     ssl: connector.databaseConfig?.ssl ?? false,
   });
 
-  const handleSave = () => {
-    onSave({
+  const handleSave = async () => {
+    const saved = await onSave({
       name: form.name,
       type: form.type,
       endpoint: form.endpoint || null,
@@ -117,12 +162,12 @@ function ConfigTab({ connector, onSave, onTest, testResult, busy, onNotify }: {
       authType: form.authType,
       databaseConfig: { host: form.host, port: form.port, database: form.database, username: form.username, ssl: form.ssl },
     });
-    onNotify('配置已保存');
+    onNotify(saved ? '配置已保存' : '配置保存失败');
   };
 
   const handleTest = async () => {
-    await onTest();
-    onNotify('连接测试完成');
+    const result = await onTest();
+    onNotify(result ? '连接测试完成' : '连接测试失败');
   };
 
   return (

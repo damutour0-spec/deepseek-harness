@@ -13,7 +13,12 @@ function digest(value: unknown): string {
 }
 
 async function loadConnector(db: Db, connectorId: string) {
-  const { rows } = await db.query('SELECT * FROM connector WHERE id = $1', [connectorId]);
+  // Connector Studio 以 AssetDraft 为入口：优先按实体 id 匹配，其次按 draft_id 解析。
+  const { rows } = await db.query(
+    `SELECT * FROM connector WHERE id = $1 OR draft_id = $1
+     ORDER BY (id = $1) DESC, updated_at DESC LIMIT 1`,
+    [connectorId],
+  );
   if (!rows[0]) throw { status: 404, code: 'CONNECTOR_NOT_FOUND', message: 'connector not found' };
   return rows[0];
 }
@@ -127,7 +132,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
     const connector = await loadConnector(pool, req.params.id);
     const snapshots = await pool.query(
       'SELECT id, snapshot_version, table_count, column_count, content_digest, captured_at FROM connector_metadata_snapshots WHERE connector_id = $1 ORDER BY captured_at DESC LIMIT 5',
-      [req.params.id],
+      [connector.id],
     );
     return { ...connector, recentSnapshots: snapshots.rows };
   }));
@@ -135,17 +140,67 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/connectors', wrap(async (req) => {
     const body = req.body as any;
     requireFields(body, ['name']);
+    const draftId = body.draftId ? String(body.draftId) : null;
+
+    // 无 draftId 的调用保留原有 upsert 语义（连接器注册/演示脚本）。
+    if (!draftId) {
+      const id = body.id ?? `connector.${body.name}`;
+      const { rows } = await pool.query(
+        `INSERT INTO connector (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, connector_version, config)
+         VALUES ($1,$2,$3,$4,'unknown',$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (name) DO UPDATE SET type=EXCLUDED.type, endpoint=EXCLUDED.endpoint, database_config=EXCLUDED.database_config, description=EXCLUDED.description, updated_at=now()
+         RETURNING *`,
+        [
+          id, body.name, body.type ?? 'mcp', body.endpoint ?? null,
+          body.databaseConfig ?? {}, body.authType ?? 'none', body.secretRef ?? null,
+          body.description ?? null, body.tenantId ?? 'default',
+          body.connectorVersion ?? '0.0.0', body.config ?? {},
+        ],
+      );
+      return rows[0];
+    }
+
+    // Connector Studio：一个 AssetDraft 对应一个连接实体，重复调用保持幂等。
+    const draft = await loadDraft(pool, draftId);
+    if (String(draft.kind ?? '').toLowerCase() !== 'connector') {
+      throw { status: 422, code: 'KIND_MISMATCH', message: `connector entities require a connector draft, got ${draft.kind}` };
+    }
+
+    const bound = await pool.query(
+      'SELECT * FROM connector WHERE draft_id = $1 ORDER BY updated_at DESC LIMIT 1',
+      [draftId],
+    );
+    if (bound.rows[0]) return bound.rows[0];
+
+    // 同名实体：同一资产的其他草稿可复用（连接配置属于资产，不在草稿间复制），
+    // 但绝不静默接管其他资产的连接配置。
+    const sameName = await pool.query('SELECT * FROM connector WHERE name = $1', [body.name]);
+    const existing = sameName.rows[0];
+    if (existing) {
+      if (existing.draft_id) {
+        const owner = await pool.query('SELECT asset_id FROM asset_drafts WHERE id = $1', [existing.draft_id]);
+        if (owner.rows[0] && owner.rows[0].asset_id !== draft.asset_id) {
+          throw { status: 409, code: 'CONNECTOR_NAME_CONFLICT', message: `connector name ${body.name} is already bound to another asset` };
+        }
+      }
+      const { rows } = await pool.query(
+        'UPDATE connector SET draft_id=$2, updated_at=now() WHERE id=$1 RETURNING *',
+        [existing.id, draftId],
+      );
+      return rows[0];
+    }
+
     const id = body.id ?? `connector.${body.name}`;
     const { rows } = await pool.query(
-      `INSERT INTO connector (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, connector_version, config)
-       VALUES ($1,$2,$3,$4,'unknown',$5,$6,$7,$8,$9,$10,$11)
-       ON CONFLICT (name) DO UPDATE SET type=EXCLUDED.type, endpoint=EXCLUDED.endpoint, database_config=EXCLUDED.database_config, description=EXCLUDED.description, updated_at=now()
+      `INSERT INTO connector (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, connector_version, config, draft_id)
+       VALUES ($1,$2,$3,$4,'unknown',$5,$6,$7,$8,$9,$10,$11,$12)
+       ON CONFLICT (name) DO UPDATE SET draft_id=EXCLUDED.draft_id, updated_at=now()
        RETURNING *`,
       [
         id, body.name, body.type ?? 'mcp', body.endpoint ?? null,
         body.databaseConfig ?? {}, body.authType ?? 'none', body.secretRef ?? null,
         body.description ?? null, body.tenantId ?? 'default',
-        body.connectorVersion ?? '0.0.0', body.config ?? {},
+        body.connectorVersion ?? '0.0.0', body.config ?? {}, draftId,
       ],
     );
     return rows[0];
@@ -158,7 +213,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
       `UPDATE connector SET name=$2, type=$3, endpoint=$4, database_config=$5, auth_type=$6, secret_ref=$7, description=$8, config=$9, updated_at=now()
        WHERE id=$1 RETURNING *`,
       [
-        req.params.id, body.name ?? existing.name, body.type ?? existing.type,
+        existing.id, body.name ?? existing.name, body.type ?? existing.type,
         body.endpoint ?? existing.endpoint, body.databaseConfig ?? existing.database_config,
         body.authType ?? existing.auth_type, body.secretRef ?? existing.secret_ref,
         body.description ?? existing.description, body.config ?? existing.config,
@@ -168,11 +223,11 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/connectors/:id', wrap(async (req) => {
-    await loadConnector(pool, req.params.id);
-    await pool.query('DELETE FROM connector_change_proposals WHERE connector_id = $1', [req.params.id]);
-    await pool.query('DELETE FROM connector_health_snapshots WHERE connector_id = $1', [req.params.id]);
-    await pool.query('DELETE FROM connector_metadata_snapshots WHERE connector_id = $1', [req.params.id]);
-    await pool.query('DELETE FROM connector WHERE id = $1', [req.params.id]);
+    const connector = await loadConnector(pool, req.params.id);
+    await pool.query('DELETE FROM connector_change_proposals WHERE connector_id = $1', [connector.id]);
+    await pool.query('DELETE FROM connector_health_snapshots WHERE connector_id = $1', [connector.id]);
+    await pool.query('DELETE FROM connector_metadata_snapshots WHERE connector_id = $1', [connector.id]);
+    await pool.query('DELETE FROM connector WHERE id = $1', [connector.id]);
     return { deleted: true };
   }));
 
@@ -187,14 +242,14 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
     await pool.query(
       `INSERT INTO connector_health_snapshots (id, connector_id, status, latency_ms, details, checked_at)
        VALUES ($1,$2,$3,$4,$5,now())`,
-      [nowId('chs'), req.params.id, status, latencyMs, result.details],
+      [nowId('chs'), connector.id, status, latencyMs, result.details],
     );
     await pool.query(
       `UPDATE connector SET status=$2, last_seen=now(), updated_at=now() WHERE id=$1`,
-      [req.params.id, status],
+      [connector.id, status],
     );
 
-    return { connectorId: req.params.id, ...result };
+    return { connectorId: connector.id, ...result };
   }));
 
   // ==================== Metadata Sync ====================
@@ -205,15 +260,15 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
     const existingSnapshots = await pool.query(
       'SELECT content_digest FROM connector_metadata_snapshots WHERE connector_id = $1 ORDER BY snapshot_version DESC LIMIT 1',
-      [req.params.id],
+      [connector.id],
     );
     const lastDigest = existingSnapshots.rows[0]?.content_digest;
     const version = (existingSnapshots.rows.length > 0
-      ? (await pool.query('SELECT MAX(snapshot_version) AS max_ver FROM connector_metadata_snapshots WHERE connector_id = $1', [req.params.id])).rows[0]?.max_ver ?? 0
+      ? (await pool.query('SELECT MAX(snapshot_version) AS max_ver FROM connector_metadata_snapshots WHERE connector_id = $1', [connector.id])).rows[0]?.max_ver ?? 0
       : 0) + 1;
 
     if (lastDigest === captured.digest) {
-      return { connectorId: req.params.id, status: 'unchanged', message: 'metadata has not changed since last sync', snapshotVersion: version - 1 };
+      return { connectorId: connector.id, status: 'unchanged', message: 'metadata has not changed since last sync', snapshotVersion: version - 1 };
     }
 
     const tableCount = captured.tables.length;
@@ -222,18 +277,18 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
     const { rows } = await pool.query(
       `INSERT INTO connector_metadata_snapshots (id, connector_id, snapshot_version, tables, table_count, column_count, content_digest, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [nowId('cms'), req.params.id, version, JSON.stringify(captured.tables), tableCount, columnCount, captured.digest, actor(req, req.body)],
+      [nowId('cms'), connector.id, version, JSON.stringify(captured.tables), tableCount, columnCount, captured.digest, actor(req, req.body)],
     );
 
     await pool.query(
       `UPDATE connector SET last_sync_at=now(), sync_status='completed', updated_at=now() WHERE id=$1`,
-      [req.params.id],
+      [connector.id],
     );
 
     if (lastDigest) {
       const prevSnapshot = (await pool.query(
         'SELECT tables FROM connector_metadata_snapshots WHERE connector_id = $1 AND snapshot_version = $2',
-        [req.params.id, version - 1],
+        [connector.id, version - 1],
       )).rows[0];
       if (prevSnapshot) {
         const changes = computeMetadataDiff(prevSnapshot.tables ?? [], captured.tables);
@@ -241,31 +296,32 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
           await pool.query(
             `INSERT INTO connector_change_proposals (id, connector_id, from_snapshot_id, to_snapshot_id, proposal_type, changes, status, created_by)
              VALUES ($1,$2,$3,$4,'schema_diff',$5,'pending',$6)`,
-            [nowId('ccp'), req.params.id, `cms.prev`, rows[0].id, JSON.stringify(changes), actor(req, req.body)],
+            [nowId('ccp'), connector.id, `cms.prev`, rows[0].id, JSON.stringify(changes), actor(req, req.body)],
           );
         }
       }
     }
 
-    return { connectorId: req.params.id, status: 'synced', snapshot: rows[0], tableCount, columnCount };
+    return { connectorId: connector.id, status: 'synced', snapshot: rows[0], tableCount, columnCount };
   }));
 
   // ==================== Metadata Snapshots ====================
 
   app.get('/api/v1/connectors/:id/metadata-snapshots', wrap(async (req) => {
-    await loadConnector(pool, req.params.id);
+    const connector = await loadConnector(pool, req.params.id);
     const limit = Math.min(Number((req.query as any).limit ?? 20), 100);
     const { rows } = await pool.query(
       'SELECT id, connector_id, snapshot_version, table_count, column_count, content_digest, captured_at, created_by FROM connector_metadata_snapshots WHERE connector_id = $1 ORDER BY captured_at DESC LIMIT $2',
-      [req.params.id, limit + 1],
+      [connector.id, limit + 1],
     );
     return paginated(rows, limit);
   }));
 
   app.get('/api/v1/connectors/:id/metadata-snapshots/:snapshotId', wrap(async (req) => {
+    const connector = await loadConnector(pool, req.params.id);
     const { rows } = await pool.query(
       'SELECT * FROM connector_metadata_snapshots WHERE id = $1 AND connector_id = $2',
-      [req.params.snapshotId, req.params.id],
+      [req.params.snapshotId, connector.id],
     );
     if (!rows[0]) throw { status: 404, code: 'SNAPSHOT_NOT_FOUND', message: 'metadata snapshot not found' };
     return rows[0];
@@ -274,13 +330,14 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Metadata Diff ====================
 
   app.get('/api/v1/connectors/:id/metadata-diff', wrap(async (req) => {
+    const connector = await loadConnector(pool, req.params.id);
     const fromId = (req.query as any).from as string;
     const toId = (req.query as any).to as string;
     if (!fromId || !toId) throw { status: 400, code: 'SNAPSHOT_IDS_REQUIRED', message: 'from and to snapshot IDs are required' };
 
     const [fromSnap, toSnap] = await Promise.all([
-      pool.query('SELECT * FROM connector_metadata_snapshots WHERE id = $1 AND connector_id = $2', [fromId, req.params.id]),
-      pool.query('SELECT * FROM connector_metadata_snapshots WHERE id = $1 AND connector_id = $2', [toId, req.params.id]),
+      pool.query('SELECT * FROM connector_metadata_snapshots WHERE id = $1 AND connector_id = $2', [fromId, connector.id]),
+      pool.query('SELECT * FROM connector_metadata_snapshots WHERE id = $1 AND connector_id = $2', [toId, connector.id]),
     ]);
     if (!fromSnap.rows[0]) throw { status: 404, code: 'FROM_SNAPSHOT_NOT_FOUND', message: 'from snapshot not found' };
     if (!toSnap.rows[0]) throw { status: 404, code: 'TO_SNAPSHOT_NOT_FOUND', message: 'to snapshot not found' };
@@ -308,7 +365,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
       `INSERT INTO connector_health_snapshots (id, connector_id, status, latency_ms, error, details, checked_at)
        VALUES ($1,$2,$3,$4,$5,$6,now()) RETURNING *`,
       [
-        nowId('chs'), req.params.id,
+        nowId('chs'), connector.id,
         testResult.status === 'ok' ? 'healthy' : 'unhealthy',
         testResult.latencyMs,
         testResult.status !== 'ok' ? (testResult.details as any).error ?? null : null,
@@ -318,24 +375,24 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
     await pool.query(
       `UPDATE connector SET status=$2, last_seen=now(), updated_at=now() WHERE id=$1`,
-      [req.params.id, testResult.status === 'ok' ? 'up' : 'down'],
+      [connector.id, testResult.status === 'ok' ? 'up' : 'down'],
     );
 
     return rows[0];
   }));
 
   app.get('/api/v1/connectors/:id/health-history', wrap(async (req) => {
-    await loadConnector(pool, req.params.id);
+    const connector = await loadConnector(pool, req.params.id);
     const hours = Math.min(Number((req.query as any).hours ?? 24), 720);
     const { rows } = await pool.query(
       `SELECT id, status, latency_ms, error, details, checked_at
        FROM connector_health_snapshots
        WHERE connector_id = $1 AND checked_at >= now() - interval '${hours} hours'
        ORDER BY checked_at DESC LIMIT 500`,
-      [req.params.id],
+      [connector.id],
     );
     return {
-      connectorId: req.params.id,
+      connectorId: connector.id,
       hours,
       items: rows,
       summary: {
@@ -350,10 +407,10 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Change Proposals ====================
 
   app.get('/api/v1/connectors/:id/change-proposals', wrap(async (req) => {
-    await loadConnector(pool, req.params.id);
+    const connector = await loadConnector(pool, req.params.id);
     const status = (req.query as any).status as string | undefined;
     const limit = Math.min(Number((req.query as any).limit ?? 20), 100);
-    const args: unknown[] = [req.params.id, limit + 1];
+    const args: unknown[] = [connector.id, limit + 1];
     let sql = 'SELECT * FROM connector_change_proposals WHERE connector_id = $1';
     if (status) { args.push(status); sql += ` AND status = $${args.length}`; }
     sql += ' ORDER BY created_at DESC LIMIT $2';
@@ -362,33 +419,36 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.get('/api/v1/connectors/:id/change-proposals/:proposalId', wrap(async (req) => {
+    const connector = await loadConnector(pool, req.params.id);
     const { rows } = await pool.query(
       'SELECT * FROM connector_change_proposals WHERE id = $1 AND connector_id = $2',
-      [req.params.proposalId, req.params.id],
+      [req.params.proposalId, connector.id],
     );
     if (!rows[0]) throw { status: 404, code: 'PROPOSAL_NOT_FOUND', message: 'change proposal not found' };
     return rows[0];
   }));
 
   app.post('/api/v1/connectors/:id/change-proposals/:proposalId/approve', wrap(async (req) => {
+    const connector = await loadConnector(pool, req.params.id);
     const { rows } = await pool.query(
       `UPDATE connector_change_proposals
        SET status='approved', decided_by=$3, decided_at=now(), reason=$4
        WHERE id=$1 AND connector_id=$2 AND status='pending'
        RETURNING *`,
-      [req.params.proposalId, req.params.id, actor(req, req.body), (req.body as any)?.reason ?? null],
+      [req.params.proposalId, connector.id, actor(req, req.body), (req.body as any)?.reason ?? null],
     );
     if (!rows[0]) throw { status: 404, code: 'PROPOSAL_NOT_FOUND_OR_NOT_PENDING', message: 'proposal not found or not in pending status' };
     return rows[0];
   }));
 
   app.post('/api/v1/connectors/:id/change-proposals/:proposalId/reject', wrap(async (req) => {
+    const connector = await loadConnector(pool, req.params.id);
     const { rows } = await pool.query(
       `UPDATE connector_change_proposals
        SET status='rejected', decided_by=$3, decided_at=now(), reason=$4
        WHERE id=$1 AND connector_id=$2 AND status='pending'
        RETURNING *`,
-      [req.params.proposalId, req.params.id, actor(req, req.body), (req.body as any)?.reason ?? 'rejected'],
+      [req.params.proposalId, connector.id, actor(req, req.body), (req.body as any)?.reason ?? 'rejected'],
     );
     if (!rows[0]) throw { status: 404, code: 'PROPOSAL_NOT_FOUND_OR_NOT_PENDING', message: 'proposal not found or not in pending status' };
     return rows[0];

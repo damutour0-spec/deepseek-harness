@@ -1,34 +1,51 @@
 import { useCallback } from 'react';
 import { useConnectorStore } from '../connectorStore';
-import { connectorApi } from '../connectorApi';
+import { connectorApi, isConnectorNotFoundError } from '../connectorApi';
 import type { Connector } from '../types';
 
-export function useConnector(connectorId: string | null) {
+export type ConnectorCreateDefaults = () => Partial<Connector>;
+
+export function useConnector(connectorId: string | null, createDefaults?: ConnectorCreateDefaults) {
   const store = useConnectorStore();
 
-  const loadConnector = useCallback(async () => {
-    if (!connectorId) return;
+  /**
+   * 加载连接实体；若实体尚未创建（新建 AssetDraft 只创建了草稿），
+   * 用草稿默认配置自动 POST /api/v1/connectors 建立实体后返回。
+   */
+  const loadConnector = useCallback(async (): Promise<Connector | null> => {
+    if (!connectorId) return null;
     store.setBusy(true);
     store.setError(null);
     try {
-      const result = await connectorApi.getById(connectorId);
-      store.setConnector(result as Connector);
+      try {
+        const result = await connectorApi.getById(connectorId);
+        store.setConnector(result as Connector);
+        return result as Connector;
+      } catch (error) {
+        if (!isConnectorNotFoundError(error) || !createDefaults) throw error;
+        const created = await connectorApi.create(createDefaults());
+        store.setConnector(created);
+        return created;
+      }
     } catch (e) {
       store.setError(e instanceof Error ? e.message : String(e));
+      return null;
     } finally {
       store.setBusy(false);
     }
-  }, [connectorId, store]);
+  }, [connectorId, createDefaults, store]);
 
-  const saveConnector = useCallback(async (data: Partial<Connector>) => {
-    if (!connectorId) return;
+  const saveConnector = useCallback(async (data: Partial<Connector>): Promise<Connector | null> => {
+    if (!connectorId) return null;
     store.setBusy(true);
     store.setError(null);
     try {
       const result = await connectorApi.update(connectorId, data);
       store.setConnector(result as Connector);
+      return result as Connector;
     } catch (e) {
       store.setError(e instanceof Error ? e.message : String(e));
+      return null;
     } finally {
       store.setBusy(false);
     }

@@ -4,31 +4,15 @@
  */
 import { useState, useCallback } from 'react';
 import {
-  Save, FileCheck2,
+  Save, FileCheck2, ShieldCheck,
 } from 'lucide-react';
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
 import { StudioAssetBrowser, StudioBoundary } from './studio-shared';
 import { useStudio } from './useStudio';
 import { ConnectorStudio } from '../studios/connector/ConnectorStudio';
+import { connectorInitial } from '../studios/connector/defaults';
 
 type Props = { onNotify: (message: string) => void };
-
-const connectorInitial = (assetId: string) => ({
-  schema: {
-    type: 'database',
-    host: '',
-    port: 5432,
-    database: '',
-    username: '',
-    password: '',
-    displayName: assetId.split('.').at(-1) ?? 'New Connector',
-    owner: '',
-    tags: [],
-  },
-  deps: [],
-  acl: {},
-  source: { studio: 'connector', studioValidationRequired: true },
-});
 
 export function ConnectorStudioPage({ onNotify }: Props) {
   const studio = useStudio('connector', connectorInitial, onNotify);
@@ -42,6 +26,18 @@ export function ConnectorStudioPage({ onNotify }: Props) {
       onNotify('草稿已保存');
     } catch (e) {
       onNotify(`保存失败: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [studio, onNotify]);
+
+  const validateDraft = useCallback(async () => {
+    setBusy(true);
+    try {
+      await studio.validate();
+      onNotify('专项校验完成');
+    } catch (e) {
+      onNotify(`校验失败: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(false);
     }
@@ -62,8 +58,8 @@ export function ConnectorStudioPage({ onNotify }: Props) {
       <Metrics items={[
         { label: 'Connector 资产', value: String(studio.assets.length), note: '治理目录真实记录' },
         { label: '当前 Draft', value: activeDraft ? `rev.${activeDraft.revision}` : '—', note: activeDraft?.id ?? '未选择' },
-        { label: '健康检查', value: String(validations.filter((v) => (v as unknown as { type?: string }).type === 'health').length), note: '最近 24 小时' },
-        { label: '变更提案', value: String(validations.filter((v) => (v as unknown as { type?: string }).type === 'proposal').length), note: '待评审' },
+        { label: '专项校验', value: String(validations.length), note: '冻结前必须通过' },
+        { label: '校验状态', value: validations[0]?.status ?? '未校验', note: '当前草稿最新记录' },
       ]} />
       <div className="studio-workspace">
         <StudioAssetBrowser
@@ -90,15 +86,20 @@ export function ConnectorStudioPage({ onNotify }: Props) {
 
           <ConnectorStudio
             connectorId={activeDraft?.id ?? null}
+            connectorName={activeAsset?.name ?? null}
+            draftContent={studio.content}
             onNotify={onNotify}
           />
 
           {activeDraft && (
             <div className="studio-validation-footer">
-              <span>Connector 配置变更需经过健康检查和变更提案评审。</span>
+              <span>Connector 配置变更需经过健康检查和变更提案评审；冻结前先运行专项校验。</span>
               <div className="studio-action-cluster">
                 <button className="button button--secondary button--small" disabled={busy} onClick={() => void saveDraft()}>
                   <Save size={12} />保存草稿
+                </button>
+                <button className="button button--secondary button--small" disabled={busy} onClick={() => void validateDraft()}>
+                  <ShieldCheck size={12} />运行校验
                 </button>
                 <button className="button button--primary button--small" disabled={busy} onClick={() => void studio.freeze('1.0.0').catch(() => {})}>
                   <FileCheck2 size={12} />冻结版本

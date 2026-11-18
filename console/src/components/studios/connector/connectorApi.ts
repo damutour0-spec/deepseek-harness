@@ -12,6 +12,53 @@ import type {
 
 const base = (id: string) => `/api/v1/connectors/${encodeURIComponent(id)}`;
 
+type ApiRow = Record<string, unknown>;
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function objectOrNull<T>(value: unknown): T | null {
+  return value && typeof value === 'object' ? (value as T) : null;
+}
+
+/**
+ * 治理面返回数据库行（snake_case），Connector Studio 使用 camelCase 视图模型。
+ * 同时兼容 camelCase 夹具，避免 API 形态变化时表单字段再次变空。
+ */
+export function normalizeConnector(row: ApiRow): Connector {
+  return {
+    id: String(row.id ?? ''),
+    name: String(row.name ?? ''),
+    type: String(row.type ?? 'mcp'),
+    endpoint: text(row.endpoint),
+    databaseConfig: objectOrNull<Connector['databaseConfig']>(row.databaseConfig ?? row.database_config),
+    authType: text(row.authType ?? row.auth_type),
+    secretRef: text(row.secretRef ?? row.secret_ref),
+    description: readString(row.description),
+    tenantId: text(row.tenantId ?? row.tenant_id),
+    connectorVersion: text(row.connectorVersion ?? row.connector_version),
+    config: objectOrNull<Record<string, unknown>>(row.config),
+    status: String(row.status ?? 'unknown'),
+    lastSyncAt: text(row.lastSyncAt ?? row.last_sync_at),
+    syncStatus: text(row.syncStatus ?? row.sync_status),
+    draftId: text(row.draftId ?? row.draft_id),
+    createdBy: text(row.createdBy ?? row.created_by),
+    createdAt: String(row.createdAt ?? row.created_at ?? ''),
+    updatedAt: String(row.updatedAt ?? row.updated_at ?? ''),
+  };
+}
+
+function readString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+/** 仅当连接实体尚未创建时返回 true；其他 404 不应触发自动创建。 */
+export function isConnectorNotFoundError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'CONNECTOR_NOT_FOUND' || code === 'HTTP_404';
+}
+
 export const connectorApi = {
   list: (params?: { limit?: number; status?: string }) => {
     const qs = new URLSearchParams();
@@ -20,11 +67,19 @@ export const connectorApi = {
     return get<{ items: Connector[]; nextCursor: string | null }>(`/api/v1/connectors?${qs}`);
   },
 
-  getById: (id: string) => get<Connector & { recentSnapshots?: MetadataSnapshot[] }>(base(id)),
+  getById: async (id: string): Promise<Connector & { recentSnapshots?: MetadataSnapshot[] }> => {
+    const row = await get<ApiRow>(base(id));
+    return {
+      ...normalizeConnector(row),
+      recentSnapshots: Array.isArray(row.recentSnapshots)
+        ? (row.recentSnapshots as MetadataSnapshot[])
+        : undefined,
+    };
+  },
 
-  create: (data: Partial<Connector>) => post<Connector>('/api/v1/connectors', data),
+  create: async (data: Partial<Connector>) => normalizeConnector(await post<ApiRow>('/api/v1/connectors', data)),
 
-  update: (id: string, data: Partial<Connector>) => put<Connector>(base(id), data),
+  update: async (id: string, data: Partial<Connector>) => normalizeConnector(await put<ApiRow>(base(id), data)),
 
   delete: (id: string) => del<{ deleted: boolean }>(base(id)),
 
