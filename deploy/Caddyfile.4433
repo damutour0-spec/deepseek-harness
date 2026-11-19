@@ -37,6 +37,11 @@
 # 域名 HTTPS（正式：*.lcetron.com 通配符证书）
 eaagp.lcetron.com:4433 {
     encode zstd gzip
-    tls /etc/caddy/certs/lcetron.com.pem /etc/caddy/certs/lcetron.com.key
+    tls /etc/caddy/certs/lcetron.com.pem /etc/caddy/certs/lcetron.com.key {
+        client_auth {
+            mode request
+            trust_pool file /etc/caddy/certs/eaagp-ca.pem
+        }
+    }
     import eaagp-backend
 }
