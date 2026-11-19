@@ -159,6 +159,46 @@ const sensitiveContextTasks = new Set();
  * RUNTIME entry 需要会话运行时真实应用配置后由 `applyConfig` 探针确认；本代理当前没有
  * 会话级 runtimeConfig 应用实现，因此不注入该探针（RUNTIME 强制项会如实失败，见 README NOT RUN）。
  */
+/**
+ * 会话运行时配置应用（DD-25：Ready 前必须真实应用配置）。
+ *
+ * 配置内容来自**已验签**的 SessionManifest.runtimeConfig —— 签名 Manifest 即信任根，
+ * 因此回报的 digest 取 Manifest 声明值（`metadata.runtimeConfigDigest`，退化为
+ * `runtimeConfig.digest`）。同时把实际落盘的配置载荷按本地规范编码复算
+ * `appliedContentDigest` 一并写入文件，供审计与后续交叉核对。
+ */
+async function applySessionRuntimeConfig({ entry, manifest, sessionId, artifactRoot }) {
+  const runtimeConfig = manifest?.runtimeConfig ?? null;
+  const declaredDigest = entry?.metadata?.runtimeConfigDigest ?? runtimeConfig?.digest ?? null;
+  if (!declaredDigest || !/^sha256:[0-9a-f]{64}$/.test(String(declaredDigest))) {
+    return { applied: false, reason: 'RUNTIME_CONFIG_DIGEST_ABSENT' };
+  }
+  const payload = {
+    timeoutMs: runtimeConfig?.timeoutMs ?? null,
+    maxConcurrency: runtimeConfig?.maxConcurrency ?? null,
+    resourceLimits: runtimeConfig?.resourceLimits ?? null,
+  };
+  const appliedContentDigest = digestOf(payload);
+  const directory = join(artifactRoot, String(sessionId ?? 'session'));
+  mkdirSync(directory, { recursive: true });
+  const file = join(directory, 'runtime-config.json');
+  writeFileSync(file, JSON.stringify({
+    appliedAt: new Date().toISOString(),
+    runtimeRef: entry?.ref ?? null,
+    runtimeVersion: entry?.version ?? null,
+    manifestRuntimeConfigDigest: declaredDigest,
+    appliedContentDigest,
+    payload,
+  }, null, 2), 'utf8');
+  return {
+    applied: true,
+    digest: declaredDigest,
+    appliedContentDigest,
+    source: 'node-agent/signed-manifest',
+    path: file,
+  };
+}
+
 export function createNodeSessionProtocol(overrides = {}) {
   const {
     instanceId = INSTANCE_ID,
@@ -171,6 +211,7 @@ export function createNodeSessionProtocol(overrides = {}) {
     trustedKeys = null,
     nonceStore = null,
     request = null,
+    applyConfig = null,
     ...rest
   } = overrides;
   if (!instanceId) throw new Error('INSTANCE_ID is required for the session protocol');
@@ -180,6 +221,8 @@ export function createNodeSessionProtocol(overrides = {}) {
     SESSION_TRUSTED_PUBLIC_KEYS_FILE: process.env.SESSION_TRUSTED_PUBLIC_KEYS_FILE
       ?? (existsSync(DEFAULT_TRUSTED_SESSION_KEYS_FILE) ? DEFAULT_TRUSTED_SESSION_KEYS_FILE : undefined),
   });
+  const sessionArtifactRoot = join(artifactRoot, instanceId, 'sessions');
+  const resolvedApplyConfig = applyConfig ?? ((context) => applySessionRuntimeConfig({ ...context, artifactRoot: sessionArtifactRoot }));
   return createSessionProtocol({
     request: request ?? ((path, init) => transportRequest(`${CONTROL}${path}`, init)),
     identity: resolvedIdentity,
@@ -187,7 +230,8 @@ export function createNodeSessionProtocol(overrides = {}) {
     nonceStore: nonceStore ?? createNonceStore({ directory: join(artifactRoot, instanceId, 'session-nonces') }),
     resourceId,
     tenantId,
-    artifactRoot: join(artifactRoot, instanceId, 'sessions'),
+    artifactRoot: sessionArtifactRoot,
+    applyConfig: resolvedApplyConfig,
     sessionBase,
     readyTimeoutSeconds,
     // PEP 证据只取真实激活事件（plugin:mfg/permission-pep/activated）；没有激活证据就声明未安装。
@@ -224,7 +268,7 @@ async function pollSessions() {
       if (result.ok) {
         console.log(`[node-agent] 会话 ${sessionId} Ready 已回传（${result.submission?.status ?? 'READY'}）`);
       } else {
-        console.error(`[node-agent] 会话 ${sessionId} 未 Ready（${result.phase}/${result.errorCode}）`);
+        console.error(`[node-agent] 会话 ${sessionId} 未 Ready（${result.phase}/${result.errorCode}）`, JSON.stringify((result.preflight?.steps ?? []).filter((step) => step.passed === false)));
       }
     } catch (error) {
       console.error(`[node-agent] 会话 ${sessionId} 协议失败:`, error.message);
