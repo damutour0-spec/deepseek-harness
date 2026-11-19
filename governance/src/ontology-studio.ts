@@ -250,10 +250,11 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
       throw { status: 400, code: 'MAPPING_FIELDS_REQUIRED', message: 'sourceField and targetTerm are required' };
     }
 
+    // B6：ontology_term_mappings（v31）无 updated_at 列，冲突更新不得写该列。
     const { rows } = await pool.query(
       `INSERT INTO ontology_term_mappings (id, draft_id, source_schema_id, source_field, target_term, relation_type, confidence, evidence, review_status, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-       ON CONFLICT (draft_id, source_field, target_term) DO UPDATE SET relation_type=EXCLUDED.relation_type, confidence=EXCLUDED.confidence, evidence=EXCLUDED.evidence, updated_at=now()
+       ON CONFLICT (draft_id, source_field, target_term) DO UPDATE SET relation_type=EXCLUDED.relation_type, confidence=EXCLUDED.confidence, evidence=EXCLUDED.evidence
        RETURNING *`,
       [
         nowId('otm'), req.params.draftId, body.sourceSchemaId ?? null,

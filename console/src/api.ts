@@ -14,9 +14,16 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // A10：先解构 init.headers 再合并，避免 ...init 整体覆盖已合并的默认头。
+  // B8：无 body 的请求（如 DELETE）不默认带 Content-Type，以免 Fastify 将空 JSON body 判为 400。
+  const { headers: initHeaders, ...rest } = init;
+  const headers = new Headers(initHeaders);
+  if (rest.body != null && rest.body !== '' && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
   const res = await fetch(path, {
-    headers: { 'content-type': 'application/json', ...(init.headers ?? {}) },
-    ...init,
+    ...rest,
+    headers,
   });
   if (!res.ok) {
     // B 方案：未登录（401）→ 跳企业微信登录页（cookie 会话，登录后回跳）
