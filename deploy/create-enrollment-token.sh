@@ -17,4 +17,4 @@ curl -s -m 10 -X POST "$BASE/api/v1/enrollment-tokens" \
   -d '{"nodeId":"node.win.1","ttlSeconds":86400}'
 echo
 echo "=== 验证 token 已入库 ==="
-echo 'Admin@lce1' | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -c "SELECT token, node_id, expires_at, used FROM enrollment_tokens ORDER BY expires_at DESC LIMIT 2" 2>&1 | tail -6
+echo "$EAAGP_SUDO_PW" | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -c "SELECT token, node_id, expires_at, used FROM enrollment_tokens ORDER BY expires_at DESC LIMIT 2" 2>&1 | tail -6

@@ -21,5 +21,5 @@ curl -sk -X POST "$BASE/api/v1/nodes" --resolve eaagp.lcetron.com:4433:127.0.0.1
   -w '\nstatus=%{http_code}\n' 2>&1 | tail -3
 
 echo "=== 3. 节点表 ==="
-echo 'Admin@lce1' | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance \
+echo "$EAAGP_SUDO_PW" | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance \
   -c "SELECT id, certificate_fingerprint, enrollment_status FROM node WHERE id='node.win.1'" 2>&1 | tail -4

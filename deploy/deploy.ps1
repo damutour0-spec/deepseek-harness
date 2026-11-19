@@ -41,7 +41,7 @@ if (-not $SkipGovernance) {
 
 Write-Host '=== 4/5 重建 governance + 保留 WW_verify ===' -ForegroundColor Cyan
 $rebuild = if ($SkipGovernance) { '' } else { 'docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build governance 2>&1 | tail -3; sleep 10;' }
-Run-Ssh "cd /opt/eaagp/deploy; echo 'Admin@lce1' | sudo -S cp /tmp/WW.txt /opt/eaagp/console/dist/WW_verify_8mUX4AvVtGYmz5pg.txt 2>/dev/null || true; $rebuild curl -s -o /dev/null -w 'healthz=%{http_code}\n' --max-time 10 https://eaagp.lcetron.com:4433/healthz" | Select-Object -Last 6
+Run-Ssh "cd /opt/eaagp/deploy; echo \"$env:EAAGP_SUDO_PW\" | sudo -S cp /tmp/WW.txt /opt/eaagp/console/dist/WW_verify_8mUX4AvVtGYmz5pg.txt 2>/dev/null || true; $rebuild curl -s -o /dev/null -w 'healthz=%{http_code}\n' --max-time 10 https://eaagp.lcetron.com:4433/healthz" | Select-Object -Last 6
 
 Write-Host '=== 5/5 验证 ===' -ForegroundColor Cyan
 $code = (curl.exe -s -o NUL -w "%{http_code}" --max-time 10 https://eaagp.lcetron.com:4433/healthz)

@@ -8,7 +8,7 @@ KEY=/opt/eaagp/deploy/mtls/node.win.1.key
 CA=/opt/eaagp/deploy/mtls/server-ca.pem
 
 echo "=== 清理 node + 重置 token ==="
-echo 'Admin@lce1' | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -c \
+echo "$EAAGP_SUDO_PW" | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -c \
   "DELETE FROM node WHERE id='node.win.1'; UPDATE enrollment_tokens SET used=false WHERE token='$TOKEN';" 2>&1 | tail -2
 
 echo "=== 1. 无证书（应 401）==="
@@ -32,5 +32,5 @@ curl -sk -X POST "$BASE/api/v1/nodes" --resolve eaagp.lcetron.com:4433:127.0.0.1
   -w '\nstatus=%{http_code}\n' 2>&1 | tail -2
 
 echo "=== 4. node 表 ==="
-echo 'Admin@lce1' | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -c \
+echo "$EAAGP_SUDO_PW" | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -c \
   "SELECT id, certificate_fingerprint, enrollment_status FROM node WHERE id='node.win.1'" 2>&1 | tail -4
