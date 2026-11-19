@@ -1,0 +1,79 @@
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory .pgdata-test-fleet-enroll-38196 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-fleet-enroll-38196 -l logfile start
+
+
+2026-11-19 09:31:55.291 CST [29448] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:31:55.294 CST [29448] LOG:  listening on IPv6 address "::1", port 51890
+
+2026-11-19 09:31:55.294 CST [29448] LOG:  listening on IPv4 address "127.0.0.1", port 51890
+
+2026-11-19 09:31:55.657 CST [39612] LOG:  database system was shut down at 2026-11-19 09:31:32 CST
+
+2026-11-19 09:31:55.696 CST [29448] LOG:  database system is ready to accept connections
+
+✔ :117 绑定其它节点的 token → 401 TOKEN_NODE_MISMATCH，节点不落库、token 不被消费 (28363.2652ms)
+✔ :117 先于 :119：已用 token 绑定 node A 时注册 node B 返回 TOKEN_NODE_MISMATCH 而不是 TOKEN_USED (3.1549ms)
+✔ :119 唯一可达路径：legacy 行 used=true 且 node_id IS NULL → 401 TOKEN_USED (7.8106ms)
+✔ :119 对合法场景不生效：已用 token + 同节点 + 同证书重注册 200 幂等，且不重复建节点 (383.7796ms)
+✔ :122-123 换证书必须签发新 token：节点已有指纹与本次证书不一致 → 403 CERTIFICATE_ROTATION_REQUIRES_NEW_TOKEN (2.866ms)
+✔ :120 过期 token → 401 TOKEN_EXPIRED（先于节点落库） (1.6965ms)
+✔ :112/:113/:115 缺 id / 缺 token / 未知 token 的入参分支 (2.3552ms)
+✔ :111 强制 mTLS 且无客户端证书 → 401 CLIENT_CERTIFICATE_REQUIRED，token 保持未消费 (1.7679ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30346.2921
+
+# exit=0（8 tests / 8 pass；HEAD 2e541fd 干净克隆，2026-11-19）

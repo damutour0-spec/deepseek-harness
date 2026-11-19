@@ -70,7 +70,7 @@
 | EAAGP-003/task-order.md | d567d134…7fca / 30044 | ✅ | `.bak-20261114-p1close` = f566cb31…（21106 B）= **HEAD blob**；前缀 ✅ | L177–225 ✅ | ✅ |
 | EAAGP-001/task-order.md | 942ef12c…14c4 / 19012 | ✅ | `.bak-20261114-p1close-2` = 87387adb…（17074 B，151 行），前缀 ✅；`.bak-20261114-p1close` = a576fe50…（12641 B，124 行），前缀 ✅；HEAD = 58389b55…（10424 B，113 行） | 见下注 | ⚠ L1–113 为 CRLF（113 个），L114 起为 LF；无 BOM、无 FFFD、LF 结尾。`autocrlf=true` numstat +48/−0 |
 | EAAGP-001/tc-d3-arc-01-v21-diff-2026-11-13.md | 3c83e642…c6f6 / 22360 | ✅ | 未跟踪（不在 HEAD）；`.bak-20261114-p1close` = 6fc28fcf…（19746 B），前缀 ✅ | L132–151 ✅ | ✅ |
-| EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md | 09ae3932…1fd9 / 43112 | ✅ | `.bak-20261114-p1close` = c2f5fde9…（40935 B）= **HEAD blob**；前缀 ✅ | L293–304 ✅ | ⚠ 全文含 U+FFFD，位于 **L286（HEAD 既有内容，「d��库」）**，不在追加段；其余 ✅ |
+| EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md | 09ae3932…1fd9 / 43112 | ✅ | `.bak-20261114-p1close` = c2f5fde9…（40935 B）= **HEAD blob**；前缀 ✅ | L293–304 ✅ | ⚠ 全文含 U+FFFD，位于 **L286（HEAD 既有内容，「d[U+FFFD]×2库」）**，不在追加段；其余 ✅ |
 | EAAGP-004-v2/architect/immediate-termination.md | da857f74…3468 / 31103 | ✅ | 链路见下注，各级前缀均 ✅ | L328–329、L330–336、L337–347 | ✅ |
 | EAAGP-004-v2/decisions/adopted-decisions.md | 92860548…b7b7 / 12232 | ✅ | 实际备份名为 **`.bak-20261114-p1close3`** = d6d63811…（11014 B）= **HEAD blob**；HEAD 是现文前缀 ✅ | L99–107（98→107 行）✅ | ✅ |
 | EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md | afa0dc35…3532 / 43039 / 154 行 | ✅ | 未跟踪；`.bak-20261114-p1close` = 2bc2c202…（16183 B，65 行），前缀 ✅；`.bak-20261114-p1close4` = dbaf66b6…（37493 B，146 行），前缀 ✅ | L66–146、L147–154 ✅ | ✅ |
@@ -176,3 +176,12 @@
   - 003 平台 CA 同步（decision-log :391-401 与 checklist :217-241）。
   - T4-CGATE 增量是否纳入基线。
   - 本报告和三份 qa-review-report 都未提交。
+
+---
+
+## 2026-11-19 更正注（Manager，只追加，不改写上文）
+
+- **提交状态已变化**：上文 §2 的「未跟踪」与 §5 L178 的「都未提交」，在 2026-11-19 已不成立。`EAAGP-001/qa-review-report.md`、`EAAGP-002/qa-review-report.md`、`EAAGP-003/qa-review-report.md`、`EAAGP-002/task-order.md`、`EAAGP-002/tc-d3-arc-02-v21-diff-2026-11-13.md` 均已随提交 `fe4f5f2`（`docs(review): 提交 QA/Dev 评审报告与 T4-* 任务单`）入库，工作区干净。
+- **U+FFFD 处理**：§5 表格 L73 引文中的 2 个 U+FFFD（原样复述 `arc-draft-003-h12-diff-2026-11-13.md` L286 的既有乱码「d??库」）已改为文字转义 `d[U+FFFD]×2库`。本报告 U+FFFD 计数 2 → 0；无 BOM、CR=0、LF 结尾保持。
+- **源文件现状**：`arc-draft-003-h12-diff-2026-11-13.md` 现文 U+FFFD=0（2026-11-19 复核；该文件 L292 已有同类更正注，说明 L286 的「仓库」写入时损坏为 `d` 加两个替换符）。因此上文 L170「arc-draft L286 的既有 U+FFFD 需在提交前处理」已由该文件自身的更正注闭合，不再另行动作。
+- 除上述两处，本报告正文未改动；统计口径与结论不受影响。

@@ -1248,3 +1248,79 @@
   4. C-06 联合评审**重跑**（哈希已漂移，不能沿用旧 PASS）。
 
 - **C-06 旧 PASS 处理**：**作废**（按联合评审 §7 必须重跑）；重跑后重新登记结果。
+
+## 2026-11-19 遗留项处理记录：X5／X6／T4-CGATE :91–92／token 测试／LEASE_EXPIRED（Manager，追加，不改写原行）
+
+- **依据**：QA 核查报告 `.tasks/review/EAAGP-004-v2/qa/residual-x4-x6-2026-11-16.md` §2–§5；QA 盘点 `.tasks/review/EAAGP-004-v2/qa/mgr04-residual-inventory-2026-11-14.md`；2026-11-19 只读复核（开始 HEAD `b63d73d`；执行中工作区 HEAD 前移至 `2e541fd`，`decisions/` 未被这两笔文档／部署提交改动）。分支 `feat/eaagp001-ontology-skill`。
+- 本节只追加，不改写上文任何原行；不代替 li 裁定、不代替 QA 复验、不代替提交授权（D-16）。下列「已复核」均为 2026-11-19 工作区与 HEAD 的核对结果。
+
+### X5：002 task-order 与 001～003 QA 报告
+
+- **「未跟踪」已过期**：residual 报告 §2.1 列出的 5 份文件均已随 `fe4f5f2`（`docs(review): 提交 QA/Dev 评审报告与 T4-* 任务单`）入库，工作区干净：`EAAGP-002/task-order.md`、`EAAGP-002/tc-d3-arc-02-v21-diff-2026-11-13.md`、`EAAGP-001/qa-review-report.md`、`EAAGP-002/qa-review-report.md`、`EAAGP-003/qa-review-report.md`。
+- **U+FFFD 已修正（未提交）**：`EAAGP-003/qa-review-report.md:73` 的 2 个 U+FFFD（原样复述 arc-draft L286 的既有乱码）已改为文字转义 `d[U+FFFD]×2库`，并在该报告末尾追加 2026-11-19 更正注。该文件现文 U+FFFD=0、无 BOM、CR=0、LF 结尾；源文件 `EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md` 现文 U+FFFD=0（其 L292 已有同类更正注）。
+- **仍开放**：`EAAGP-002/task-order.md:133`「TC-D3-AST-01 仍未完成…不含 `dsh`」是 2026-11-14 的时点表述，`dda3c6d` 后已不成立（`EAAGP-002/data-contracts.schema.json:1831`、`validation/ast_scenarios.py:13` 均已含 `dsh`）。待该文件所有者追加更正注；本卡不改他人正文。
+
+### X6：`cross-domain-joint-review-check.py` 的授权来源
+
+- **复核（HEAD `b63d73d`）**：`~/decisions/` 全目录检索 `cross-domain-joint-review-check` **0 命中**；`确认项 A` 亦 **0 命中**。该说法只见于 `EAAGP-003/t4-cgate-delivery-report.md:21`。
+- **现有唯一书面来源**：`.tasks/approved/T4-CGATE/task-order.md:41`（已随 `fe4f5f2` 入库，此前为未跟踪）：`action-registry.schema.json` 的 domain 枚举与 action.pattern、`cross-domain-joint-review-check.py:57` 的 canonical_pattern **可扩展**以支持 `dsh.*`（属本任务设计层必要改动）。该句标「新增（2026-11-11，Manager 确认）」，属任务单层的一般授权。
+- **不追认**：本条**不追认**「Manager 确认项 A 明确授权」这一表述，也不据交付报告的单句转述认定已有有效书面授权。理由：(1) `decision-log` 此前无该授权记录；(2) 任务单原文是「可扩展以支持 `dsh.*`」，不是「确认项 A」。
+- **待 li 决定（二选一，本卡不执行）**：
+  - **(a) 补记**：本节仅为 Manager 的事实记录。若 li 要使其成为正式授权，需另行写明授权范围（仅 `canonical_pattern` 加 `dsh`）与依据（任务单 `:41` + 2026-11-11 Manager 确认）。
+  - **(b) 撤回表述**：由 `t4-cgate-delivery-report.md` 所有者追加勘误，改为「依据 T4-CGATE 任务单 `:41`（2026-11-11 Manager 确认，见 `fe4f5f2`）；decision-log 无单独授权记录」。
+
+### T4-CGATE `:91`–`:92`：C-05 未并入、C-07 未应用（当前状态登记）
+
+- **共享权威未变（2026-11-19 实测）**：
+  - `validation/cross-domain-idempotency-vectors.json`：`status=SHARED_AUTHORITY_FROZEN_BY_MANAGER`，`vectors=8`（`IDEM-01`…`IDEM-08`），`MKT-IDEM` **0 命中**。
+  - `cross-domain-implementation-sequence.json`：`status=DESIGN_ALIGNED_NOT_IMPLEMENTATION_AUTHORIZATION`，`waves=19`（W00…W15M），**无 `V01S`～`V07S`**，`globalBlockers=[]`。
+- **草案／提案状态未变**：
+  - `EAAGP-003/idempotency-vector-mkt-draft.json`：`status=PROPOSED_MKT_DRAFT_NOT_SHARED_AUTHORITY`，`vectors=9`（`MKT-IDEM-01`…`MKT-IDEM-09`；第 9 个是 legacy 全局 key 隔离断言、无 `requestHash`）。
+  - `EAAGP-003/migration-sequence-extension-proposal.json`：`status=PROPOSED_SEC_EXTENSION_NOT_APPLIED`，`proposedWaves=7`（V01S／V02K／V03K／V04D／V05F／V06K／V07S），`targetFile` 即共享顺序 JSON。
+- **登记**：C-05 = **草案（未并入）**；C-07 = **提案（未应用）**。本节**不并入、不应用、不改两份共享权威 JSON**。`cross-domain-joint-review-check.py` 的 C-05 只校验共享文件存在，并入前后都 PASS，不能用来证明「已并入」。
+- **先决条件（未定，需 li）**：MKT 主责 owner 命名与目录归属；V02K／V03K 与 W01A 的 `governance/src/market/**` 写入是否再拆；9 个向量以何元数据并入；V07S enforce 时点与退役过渡期是否一致（详见 residual 报告 §4.4）。
+- **状态**：等待 li 授权后另开集成卡；本节只记录状态，不构成集成授权。
+
+### token 测试缺口：`fleet-v1.ts:117`／`:119`
+
+- **已补测试（未提交）**：新增 `governance/test/fleet-enrollment-token.test.mjs`（真实 PostgreSQL，8 个用例全 PASS，`node --import tsx --test test/fleet-enrollment-token.test.mjs`）。覆盖：
+  1. token 绑定 node A、enroll node B → 401 `TOKEN_NODE_MISMATCH`（`:117`）；
+  2. 已用 token 绑定 node A、enroll node B → 401 `TOKEN_NODE_MISMATCH`，**不是** `TOKEN_USED`（`:117` 先命中）；
+  3. legacy `used=true AND node_id IS NULL` → 401 `TOKEN_USED`（`:119` 唯一可达路径）；
+  4. 已用 token + 同节点 + 同证书 → 200 幂等，不重复建节点（`:119` 对该场景不生效）；
+  5. 已用 token + 同节点 + 不同证书 → 403 `CERTIFICATE_ROTATION_REQUIRES_NEW_TOKEN`；过期 → 401 `TOKEN_EXPIRED`；缺 id／缺 token／未知 token 与 `MTLS_REQUIRE_CLIENT_CERT` 分支。
+- **未改生产代码**。`:117`／`:119` 的语义顺序问题（正常已用 token 实际走 `:117`，`:119` 对非 legacy 行近死代码）按 residual §5.3 保留，需 SEC/FLT 决定是否调整顺序；若调整，本用例中「117 先于 119」的断言需同步改。本测试按现文顺序断言，**不是**对「`:119` 设计合理」的追认。
+
+### LEASE_EXPIRED：`task-run-offline-sweep.ts` 对 H-SEC-04／OQ-52 的符合性
+
+- **符合项（代码与决策原文均已核对）**：
+  - OQ-52 方案 3（本文件 `:412`–`:421`）：来源状态 RUNNING／DISPATCHING／CANCEL_REQUESTED；两段收口 `→ TERMINATION_REQUESTED → TERMINATING`，30s 证据截止（OQ-51／D-20）后落 `TERMINATED_UNCERTAIN`；原因码 `LEASE_EXPIRED`；不新增 `OFFLINE_HALTED`；`TERMINATED_PARTIAL` 只是标记。见 `task-run-offline-sweep.ts:1-25`、`:174-303`。
+  - li 2026-11-14 09:29（本文件 `:516`–`:526`）：候选判定 = `node.last_seen` 早于 `now − 300s`，不要求任务级 Lease，不看 `runtime_instance.last_heartbeat`；绑定 Lease 在收口时由 `releaseLeases` 吊销。见 `:87-131`、`:195`。
+  - Manager 01:30 补登 B1／B4／B5（本文件 `:462`–`:466`）：原因码 `LEASE_EXPIRED`、30s 两段收口、独立 sweep 函数不改 `requestTermination`、`WHERE status=` 条件与并发测试。
+  - D-08：审计写 canonical `run.task.control`，系统归因写 `dataScope.systemReason`（`:41-48`、`:153-158`）。
+  - 阈值默认 300s（`:73`、`:78-85`），与 H-SEC-04「最大 TTL／runs／toolCalls／bytes：**TTL 300 秒**（与现有离线判定窗口一致）」（本文件 `:1150`）同值。
+- **差异（如实登记，未改代码）**：
+  1. **300s 的对象不同**：H-SEC-04 的 300s 是「离线租约 TTL 上限」；实现用的是「节点心跳间隔（`node.last_seen`）」，且不检查是否存在租约。数值相同、语义不同，而原因码仍写 `LEASE_EXPIRED`，容易被读成「租约到期触发」。
+  2. **阈值可突破上限**：`offlineNodeThresholdSeconds()` 接受任意正数（含环境变量 `RUN_OFFLINE_NODE_THRESHOLD_SECONDS`），无 ≤300s 夹取。H-SEC-04 是「最大」，部署设大于 300 时代码不拦，安全窗口会被放大。
+  3. **无 R1／R2／R3 分级**：sweep 对同一租户内所有节点的运行同一处理，不看风险级别，也没有「R3 永不离线属违规」的标记或差异化告警；对 R3 只体现为 fail-closed 收口。
+  4. **`last_seen IS NULL` 留口**：从未心跳的节点上的运行不进入候选（`n.last_seen IS NOT NULL`，`:106`），会一直停在 RUNNING。代码注释自述「保守处理，待 Manager／li 确认」（`:92`）；OQ-52／H-SEC-04 未覆盖该情形。
+  5. **无时钟容差**：阈值比较用应用侧 `now` 对 DB 侧 `node.last_seen`，未加容差；H-SEC-06「离线 ≤ Lease TTL 300 秒**加时钟容差**」（本文件 `:1164`）在本 sweep 未体现。
+  6. **收口间隔不强制**：进程内不起定时器，由部署方按间隔调用（`:16-17`）；B3 建议 10s、不超过 30s（本文件 `:464`），但代码不校验，离线撤权传播窗口没有硬保证。
+- **范围外观察（只登记，未核实、未改）**：
+  - `governance/src/lease-v1.ts:23` 的 `POST /api/v1/leases` 默认 `ttlSeconds ?? 3600`，未按 H-SEC-04 的 300s 上限约束（legacy 接口）。
+  - `governance/src/delivery/session-lease.ts:230`、`:245`、`:253-254` 仍有 `OFFLINE_HALTED` 作为租约评估结果；与本文件 `:281`／`:419`「一期不新增 `OFFLINE_HALTED`」不是同一层（评估结果 vs TaskRun 状态），但命名易混，建议 DELIV 复核。
+- **结论**：`task-run-offline-sweep.ts` 的**行为**与 OQ-52 方案 3、li 2026-11-14 09:29 裁定一致；与 H-SEC-04 的差异集中在「300s 语义」「阈值上限」「R 级分级」「`last_seen` NULL」「时钟容差」，均属口径待定，本卡不改代码。
+
+### 验证（2026-11-19）
+
+- `tsc -p tsconfig.json --noEmit` → **exit 0**（HEAD `2e541fd` 干净克隆）。
+- 新增 token 测试 → `tests 8 / pass 8 / fail 0`（工作区与干净克隆各跑一次，均 exit 0）。
+- governance 全量 `--test-concurrency=1`（已跟踪 66 个测试文件 + 本卡新增 1 个，共 67 个）→ **exit 0；tests 656 / pass 656 / fail 0**（约 23.2 分钟）。
+- 证据目录：`.tasks/review/EAAGP-004-v2/qa/evidence-mgr19-20261119/`；说明见 `qa/residual-closeout-2026-11-19.md` §6。
+
+### 本节未执行（NOT DO／NOT RUN）
+
+- 未改任何生产代码；未改两份共享权威 JSON；未改 `t4-cgate-delivery-report.md` 正文；未追认 X6 授权。
+- 未 add／commit／push。
+- 未重跑 cross-domain 联合评审或 004 设计验收检查（会写结果文件，见 residual 报告 §1.5）。
+- 未做真实多节点、真实 DSH、企业 CA、浏览器验收。
