@@ -298,3 +298,24 @@ Security、Developer、QA 尚未因本设计而自动同意；Human 批准任务
 ## 注（2026-11-14，TC-P1-DSH-01 附带）：:293 的适用范围
 
 :293「`CANCEL_REQUESTED` 进入终止链的边和迟到证据事件也未实现」：本句仅对 HEAD 成立；工作区已有 RUN-01 未提交实现（`governance/src/task-run-offline-sweep.ts` / `governance/src/task-run-late-report.ts`），待 li 授权提交，见验收包勘误（`../EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md`「更正与勘误」二-4，:176）。原行不改。
+
+## §6.2 勘误注（D-04-E1，2026-11-19）
+
+本条为追加勘误，不改 §6.2 原文表（第 193–205 行）。决定来源：Manager 于 2026-11-19 转达，SEC 已把发布签名缺配从 500 `INTERNAL` 改为 503 / `RELEASE_SIGNING_KEY_REQUIRED`，该码尚未写入本节；经理定了另走契约勘误批次，不与 SEC 代码卡混提。
+
+正式编号：D-04-E1（Manager 2026-11-19 赋予）。原行不改。
+
+### 增补码
+
+| 条件 | HTTP／code |
+|---|---|
+| 发布签名私钥缺配或私钥文件不可读 | 503 RELEASE_SIGNING_KEY_REQUIRED |
+
+含义与触发（据当前工作区 `governance/src/release-signing.ts` 只读核验；本批次未改该文件及任何 `governance/src`）：
+
+- `loadReleaseSigningConfig`（以及调用它的 `signPackageRelease`）在无法得到发布签名私钥时抛出本码：未配置 `RELEASE_SIGNING_PRIVATE_KEY` 且未配置 `RELEASE_SIGNING_PRIVATE_KEY_FILE`，或已配置 `RELEASE_SIGNING_PRIVATE_KEY_FILE` 但文件不可读。错误对象带 `status`／`statusCode` = 503、`code` = `RELEASE_SIGNING_KEY_REQUIRED`。
+- 例外（实现注释已写明）：`AUTH_DISABLED === 'true'` 时，缺私钥会在进程内生成临时开发密钥，不抛本码；「仅隔离开发环境提供便利；正式环境必须显式配置持久私钥」。
+- 适用接口（已看到的调用）：`POST /api/v1/package-releases/:id/approve` 在事务内调用 `signPackageRelease`，其 `wrap` 把 `error.status`／`error.code` 映射为 HTTP 响应，故缺配应返回 503 本码，而不是 500 `INTERNAL`。`GET /api/v1/release-signing-keys` 与 `asset-production.ts` 的 `signManifestBody` 等也调用 `loadReleaseSigningConfig`；这些路径是否同样由边界映射为 503，本注不作未核验的断定。
+- 与相近码的区别：同为 503 的 `AUTHORIZATION_UNAVAILABLE`（§6.2 原表「归属／策略不可用」）指授权／策略子系统不可用，不是发布签名密钥缺配。本码不是 §6.2 原 17 个具名目标码之一；当前实现注释写明「不进入 §6.2 的 17 个目标码」。`governance/src/error-codes.ts` 的 `TARGET_ERROR_CODES`／`TARGET_ERROR_STATUS` 仍只有这 17 个。本勘误批次不同步改 `error-codes.ts`。若要把本码纳入目标码集或 D-04 边界映射，须另开批次并由 Manager 裁定（第 18 类已是 202 + `execution.state=UNKNOWN`）。
+
+正式编号为 **D-04-E1**。依据：本节原表不对 17 个具名码编号；本文件既有追加段为「ARC-04 更正注」「补充注（D-20）」「OQ-52 Q4 同步注」「注（TC-P1-DSH-01 附带）」，均非 §6.2 错误码表序号；本条是 D-04／§6.2 的第一条勘误。不占用 `.tasks/review/EAAGP-004-v2/architect/contract-rework/sec-approval-api-contract.md` 的 E-xx 序列。
