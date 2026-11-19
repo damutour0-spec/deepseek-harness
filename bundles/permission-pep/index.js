@@ -35,6 +35,40 @@ export function isWriteTool(name) {
     || /_(write|delete|edit)$/.test(name);
 }
 
+/**
+ * tools.restrict 会拒绝「未知的全局工具名」并向插件抛错。禁止触发器里的 schedule /
+ * tool-schedule / webhook 在部分 DSH 版本并不存在；限制一个不存在的工具是空操作，
+ * 而执行期 tools.guard 仍会按 isForbiddenTriggerTool 拒绝同名调用。
+ * 因此先按原样 restrict；运行时若缺少这些名称，剔除未知触发器名后重试；
+ * 再不行则跳过可见性限制并记录 —— 绝不因「禁止一个不存在的工具」让 PEP 安装失败。
+ */
+function restrictSafely(tools, filter) {
+  if (!filter?.allow && !filter?.deny) return;
+  try {
+    tools.restrict(filter);
+    return;
+  } catch (firstError) {
+    const remainingDeny = (filter.deny ?? []).filter((name) => !isForbiddenTriggerTool(name));
+    const narrowed = { ...filter };
+    if (remainingDeny.length) narrowed.deny = remainingDeny;
+    else delete narrowed.deny;
+    if (narrowed.allow || narrowed.deny) {
+      try {
+        tools.restrict(narrowed);
+        console.error('MFG_POLICY_EVENT ' + JSON.stringify({
+          type: 'plugin:mfg/permission-pep/restrict-narrowed',
+          data: { dropped: (filter.deny ?? []).filter(isForbiddenTriggerTool), reason: firstError?.message ?? String(firstError) },
+        }));
+        return;
+      } catch { /* fall through to skip */ }
+    }
+    console.error('MFG_POLICY_EVENT ' + JSON.stringify({
+      type: 'plugin:mfg/permission-pep/restrict-skipped',
+      data: { reason: firstError?.message ?? String(firstError), note: 'execution guard still enforces forbidden trigger tools' },
+    }));
+  }
+}
+
 export function apply(ctx, config) {
   const activatedAgents = new WeakSet();
   const disposers = [];
@@ -64,7 +98,7 @@ export function apply(ctx, config) {
     const effectiveDeny = [...new Set([...(Array.isArray(config?.toolDeny) ? config.toolDeny : []), ...FORBIDDEN_TRIGGER_TOOLS])];
     if (Array.isArray(config?.toolAllow) && config.toolAllow.length) filter.allow = config.toolAllow;
     if (effectiveDeny.length) filter.deny = effectiveDeny;
-    if (filter.allow || filter.deny) tools.restrict(filter);
+    restrictSafely(tools, filter);
     const guardWrites = config?.guardWrites !== false;
     // 禁止触发器是节点级硬约束：无论 guardWrites 配置如何都必须安装。
     tools.guard((execution) => {
