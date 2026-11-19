@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 治理面控制 API（技术方案 §1.2）
  * 技术栈：Fastify + PostgreSQL + Casbin
  */
@@ -63,7 +63,7 @@ import { registerTaskRunReview } from './task-run-review.js';
 import { registerTaskRunOfflineSweep } from './task-run-offline-sweep.js';
 import { registerAutomationDispatch } from './automation/dispatch.js';
 import { startOutboxRelay } from './outbox.js';
-import { peerCertificateFingerprint, tlsServerOptions } from './tls.js';
+import { clientCertificateFingerprint, peerCertificateFingerprint, tlsServerOptions } from './tls.js';
 import { assertProductionConfig } from './production-config.js';
 import { assertRouteSecurityRegistry, registerRoutePep } from './pep.js';
 import { registerLegacyWriteGuard } from './legacy-write-guard.js';
@@ -77,18 +77,12 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 // 健康检查
 app.get('/healthz', async () => ({ status: 'ok', ts: Date.now() }));
 
-// 管理控制台（网页 UI）
-app.get('/admin', async (_req, reply) => {
-  const html = readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
-  return reply.type('text/html').send(html);
-});
-
 // 人员身份使用短期 Bearer token；节点身份来自已验证的 TLS peer certificate。
 const PUBLIC_PREFIXES = ['/healthz', '/admin', '/auth/wecom/login', '/auth/wecom/callback'];
 app.addHook('onRequest', async (req, reply) => {
   if (PUBLIC_PREFIXES.some((p) => req.url.startsWith(p))) return;
   if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
-  const fingerprint = peerCertificateFingerprint(req.raw.socket);
+  const fingerprint = clientCertificateFingerprint(req as unknown as { raw?: { socket?: unknown }; headers?: Record<string, string | string[] | undefined> });
   if (fingerprint) {
     // TC-FLT-02：服务间 mTLS 身份。SERVICE_PRINCIPALS = {"<cert-sha256>":"sec|flt"}；
     // 仅由已验证的 peer certificate 指纹映射，绝不接受请求体/请求头自报。

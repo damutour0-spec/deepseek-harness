@@ -2,7 +2,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import { peerCertificateFingerprint } from './tls.js';
+import { clientCertificateFingerprint } from './tls.js';
 import { digestContent } from './compiler.js';
 import { composeGovernedContext } from './context-service.js';
 import { sealContextDelivery, validateContextPublicKey } from './context-delivery.js';
@@ -107,7 +107,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   // 证书身份只从 TLS socket 提取；请求体不能绑定或轮换证书。
   app.post('/api/v1/nodes', async (req, reply) => {
     const b = req.body as any;
-    const certificateFingerprint = peerCertificateFingerprint(req.raw.socket);
+    const certificateFingerprint = clientCertificateFingerprint(req as unknown as { raw?: { socket?: unknown }; headers?: Record<string, string | string[] | undefined> });
     if (process.env.MTLS_REQUIRE_CLIENT_CERT === 'true' && !certificateFingerprint) return fail(reply, 401, 'CLIENT_CERTIFICATE_REQUIRED', 'verified client certificate is required');
     if (!b.id) return fail(reply, 400, 'NODE_ID_REQUIRED', 'id is required');
     if (!b.enrollmentToken) return fail(reply, 401, 'ENROLLMENT_TOKEN_REQUIRED', 'enrollment token is required');
