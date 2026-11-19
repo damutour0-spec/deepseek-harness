@@ -1,0 +1,198 @@
+1|/**
+2| * TC-GW-02：出站代理强制点（egress proxy，Node 原生实现，无第三方依赖）。
+3| *
+4| * 补齐 Squid 样例的两处缺口（deploy/egress-proxy/squid.conf 只做域名 ACL）：
+5| *   1. 代理在转发前强制调用治理面 `POST /gateway/egress/check`；
+6| *   2. 只连接网关返回的 `pinnedIp`（保留 Host / SNI），代理自身不做 DNS 解析，消除 check→connect 的 rebinding 窗口。
+7| *
+8| * 失败即拒绝（fail-closed）：网关不可达 / 超时 / 非 2xx / allowed!==true / pinnedIp 不是 IP → 拒绝，不放行。
+9| * 端口：CONNECT 只允许 443；明文 HTTP 只允许 80（与 squid.conf 的 Safe_ports / SSL_ports 一致，可配置）。
+10| * 租户：不转发调用方自报的 tenantId，由网关按代理自身的认证身份推导（TC-GW-P1-02 口径）；
+11| *       调用方可带 `x-eaagp-session-id`，仅作为 sessionId 线索交给网关（网关记为 claimedSessionId，未校验）。
+12| *
+13| * 状态：PROPOSED。E0/E1 级测试见 governance/test/gw02-egress-proxy.test.mjs；
+14| *       真实节点 + 宿主防火墙 + 企业网络（E2/E3）NOT RUN，方案见 D-15 实环境测试方案。
+15| *
+16| * 运行（示例）：
+17| *   GW_EGRESS_GATEWAY_URL=https://governance:3000 \
+18| *   GW_EGRESS_GATEWAY_TOKEN=<bearer> \            # 或 GW_EGRESS_CLIENT_CERT_FILE / _KEY_FILE / GW_EGRESS_CA_FILE（mTLS）
+19| *   GW_EGRESS_LISTEN_HOST=0.0.0.0 GW_EGRESS_LISTEN_PORT=3128 \
+20| *   node deploy/egress-proxy/gw-egress-proxy.mjs
+21| */
+22|import http from 'node:http';
+23|import https from 'node:https';
+24|import net from 'node:net';
+25|import { readFileSync } from 'node:fs';
+26|import { fileURLToPath } from 'node:url';
+27|
+28|const HOP_BY_HOP = new Set([
+29|  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
+30|  'te', 'trailer', 'transfer-encoding', 'upgrade', 'x-eaagp-session-id',
+31|]);
+32|
+33|/** 调用治理面 /gateway/egress/check；任何异常都返回 { ok:false }（fail-closed）。 */
+34|export async function checkEgress({ gatewayUrl, token, tls, timeoutMs = 2000 }, target) {
+35|  let url;
+36|  try {
+37|    url = new URL('/gateway/egress/check', gatewayUrl);
+38|  } catch {
+39|    return { ok: false, status: 0, code: 'GW_EGRESS_GATEWAY_URL_INVALID' };
+40|  }
+41|  const body = JSON.stringify(target);
+42|  const transport = url.protocol === 'https:' ? https : http;
+43|  return new Promise((resolve) => {
+44|    const req = transport.request(url, {
+45|      method: 'POST',
+46|      headers: {
+47|        'content-type': 'application/json',
+48|        'content-length': Buffer.byteLength(body),
+49|        ...(token ? { authorization: `Bearer ${token}` } : {}),
+50|      },
+51|      timeout: timeoutMs,
+52|      ...(url.protocol === 'https:' && tls ? tls : {}),
+53|    }, (res) => {
+54|      const chunks = [];
+55|      res.on('data', (c) => chunks.push(c));
+56|      res.on('end', () => {
+57|        let json = {};
+58|        try { json = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { json = {}; }
+59|        const ok = res.statusCode >= 200 && res.statusCode < 300 && json?.allowed === true;
+60|        resolve({
+61|          ok,
+62|          status: res.statusCode,
+63|          code: ok ? 'EGRESS_ALLOWED' : (json?.error?.code ?? `GATEWAY_HTTP_${res.statusCode}`),
+64|          pinnedIp: json?.pinnedIp ?? null,
+65|          requestId: json?.requestId ?? json?.error?.requestId ?? null,
+66|        });
+67|      });
+68|      res.on('error', () => resolve({ ok: false, status: 0, code: 'GW_EGRESS_GATEWAY_UNAVAILABLE' }));
+69|    });
+70|    req.on('timeout', () => req.destroy(new Error('timeout')));
+71|    req.on('error', () => resolve({ ok: false, status: 0, code: 'GW_EGRESS_GATEWAY_UNAVAILABLE' }));
+72|    req.end(body);
+73|  });
+74|}
+75|
+76|/**
+77| * 创建代理服务器（未 listen）。
+78| * options:
+79| *   gatewayUrl（必填）、token、tls（{ca,cert,key}，网关为 https 时的 mTLS 客户端身份）、timeoutMs、
+80| *   allowedConnectPorts（默认 [443]）、allowedHttpPorts（默认 [80]）、onDecision(event)、
+81| *   dial(ip, port) → {host, port}：仅测试注入，把 pinnedIp 映射到本地夹具；生产不得配置（CLI 不暴露）。
+82| */
+83|export function createEgressProxy(options = {}) {
+84|  const {
+85|    gatewayUrl, token = null, tls = null, timeoutMs = 2000,
+86|    allowedConnectPorts = [443], allowedHttpPorts = [80],
+87|    onDecision, dial = (ip, port) => ({ host: ip, port }),
+88|  } = options;
+89|  if (!gatewayUrl) throw new Error('gatewayUrl is required (fail-closed)');
+90|  const gateway = { gatewayUrl, token, tls, timeoutMs };
+91|  const emit = (event) => { try { onDecision?.(event); } catch { /* 事件回调失败不影响判定 */ } };
+92|
+93|  async function decide(kind, host, port, url, sessionId) {
+94|    const target = { ...(url ? { url } : { host }), ...(sessionId ? { sessionId } : {}) };
+95|    let result = await checkEgress(gateway, target);
+96|    if (result.ok && (!result.pinnedIp || net.isIP(result.pinnedIp) === 0)) {
+97|      result = { ...result, ok: false, status: 0, code: 'GW_EGRESS_PINNED_IP_MISSING' };
+98|    }
+99|    emit({ kind, host, port, allowed: result.ok, code: result.code, pinnedIp: result.pinnedIp ?? null, requestId: result.requestId ?? null });
+100|    return result;
+101|  }
+102|
+103|  const denyStatus = (result) => (result.status === 403 || result.status === 400 ? 403 : 503);
+104|
+105|  const server = http.createServer(async (req, res) => {
+106|    // 明文 HTTP 正向代理：请求行必须是绝对 URL。
+107|    let target;
+108|    try { target = new URL(req.url); } catch { target = null; }
+109|    if (!target || target.protocol !== 'http:') {
+110|      res.writeHead(400, { 'content-type': 'text/plain', 'x-eaagp-egress': 'GW_EGRESS_ABSOLUTE_HTTP_URL_REQUIRED' });
+111|      return res.end('absolute http:// URL required; use CONNECT for https\n');
+112|    }
+113|    const port = Number(target.port || 80);
+114|    if (!allowedHttpPorts.includes(port)) {
+115|      emit({ kind: 'http', host: target.hostname, port, allowed: false, code: 'GW_EGRESS_PORT_DENIED' });
+116|      res.writeHead(403, { 'content-type': 'text/plain', 'x-eaagp-egress': 'GW_EGRESS_PORT_DENIED' });
+117|      return res.end('port denied\n');
+118|    }
+119|    const sessionId = typeof req.headers['x-eaagp-session-id'] === 'string' ? req.headers['x-eaagp-session-id'] : null;
+120|    const result = await decide('http', target.hostname, port, target.href, sessionId);
+121|    if (!result.ok) {
+122|      res.writeHead(denyStatus(result), { 'content-type': 'text/plain', 'x-eaagp-egress': result.code, ...(result.requestId ? { 'x-request-id': result.requestId } : {}) });
+123|      return res.end(`egress denied: ${result.code}\n`);
+124|    }
+125|    const headers = {};
+126|    for (const [k, v] of Object.entries(req.headers)) if (!HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;
+127|    headers.host = target.host; // 保留原始 Host
+128|    const to = dial(result.pinnedIp, port);
+129|    const upstream = http.request({ host: to.host, port: to.port, method: req.method, path: `${target.pathname}${target.search}`, headers }, (up) => {
+130|      res.writeHead(up.statusCode ?? 502, up.headers);
+131|      up.pipe(res);
+132|    });
+133|    upstream.on('error', () => {
+134|      if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain', 'x-eaagp-egress': 'GW_EGRESS_UPSTREAM_FAILED' });
+135|      res.end();
+136|    });
+137|    req.pipe(upstream);
+138|  });
+139|
+140|  server.on('connect', async (req, socket, head) => {
+141|    // HTTPS 隧道：CONNECT host:port。TLS 端到端由客户端完成，SNI 保留原域名；代理只连 pinnedIp。
+142|    socket.on('error', () => {});
+143|    const m = /^\[?([^\]]+?)\]?:(\d{1,5})$/.exec(String(req.url ?? ''));
+144|    if (!m) {
+145|      socket.end('HTTP/1.1 400 Bad Request\r\nx-eaagp-egress: GW_EGRESS_CONNECT_TARGET_INVALID\r\n\r\n');
+146|      return;
+147|    }
+148|    const host = m[1];
+149|    const port = Number(m[2]);
+150|    if (!allowedConnectPorts.includes(port)) {
+151|      emit({ kind: 'connect', host, port, allowed: false, code: 'GW_EGRESS_PORT_DENIED' });
+152|      socket.end('HTTP/1.1 403 Forbidden\r\nx-eaagp-egress: GW_EGRESS_PORT_DENIED\r\n\r\n');
+153|      return;
+154|    }
+155|    const sessionId = typeof req.headers['x-eaagp-session-id'] === 'string' ? req.headers['x-eaagp-session-id'] : null;
+156|    const result = await decide('connect', host, port, null, sessionId);
+157|    if (!result.ok) {
+158|      const status = denyStatus(result);
+159|      socket.end(`HTTP/1.1 ${status} ${status === 403 ? 'Forbidden' : 'Service Unavailable'}\r\nx-eaagp-egress: ${result.code}\r\n\r\n`);
+160|      return;
+161|    }
+162|    const to = dial(result.pinnedIp, port);
+163|    const upstream = net.connect(to.port, to.host, () => {
+164|      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+165|      if (head?.length) upstream.write(head);
+166|      upstream.pipe(socket);
+167|      socket.pipe(upstream);
+168|    });
+169|    upstream.on('error', () => socket.end('HTTP/1.1 502 Bad Gateway\r\nx-eaagp-egress: GW_EGRESS_UPSTREAM_FAILED\r\n\r\n'));
+170|  });
+171|
+172|  return server;
+173|}
+174|
+175|function fromEnv(env = process.env) {
+176|  const file = (name) => (env[name] ? readFileSync(env[name]) : undefined);
+177|  const cert = file('GW_EGRESS_CLIENT_CERT_FILE');
+178|  const key = file('GW_EGRESS_CLIENT_KEY_FILE');
+179|  if (Boolean(cert) !== Boolean(key)) throw new Error('GW_EGRESS_CLIENT_CERT_FILE and GW_EGRESS_CLIENT_KEY_FILE must be configured together');
+180|  const ca = file('GW_EGRESS_CA_FILE');
+181|  return {
+182|    gatewayUrl: env.GW_EGRESS_GATEWAY_URL,
+183|    token: env.GW_EGRESS_GATEWAY_TOKEN || null,
+184|    tls: cert || ca ? { ...(ca ? { ca } : {}), ...(cert ? { cert, key } : {}) } : null,
+185|    timeoutMs: Number(env.GW_EGRESS_TIMEOUT_MS ?? 2000),
+186|  };
+187|}
+188|
+189|if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+190|  const opts = fromEnv();
+191|  const server = createEgressProxy({
+192|    ...opts,
+193|    onDecision: (e) => process.stdout.write(`${JSON.stringify({ ts: new Date().toISOString(), ...e })}\n`),
+194|  });
+195|  const port = Number(process.env.GW_EGRESS_LISTEN_PORT ?? 3128);
+196|  const host = process.env.GW_EGRESS_LISTEN_HOST ?? '127.0.0.1';
+197|  server.listen(port, host, () => process.stdout.write(`gw-egress-proxy listening on ${host}:${server.address().port}\n`));
+198|}

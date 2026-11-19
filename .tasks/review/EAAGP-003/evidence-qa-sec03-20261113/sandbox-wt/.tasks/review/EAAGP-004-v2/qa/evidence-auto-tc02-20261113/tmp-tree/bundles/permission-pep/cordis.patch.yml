@@ -1,0 +1,9 @@
+- insert:
+    - id: mfg-permission-pep
+      name: '@mfg/permission-pep'
+      config:
+        toolAllow: []
+        toolDeny: []
+        guardWrites: true
+        mcpGateway:
+          enforce: true

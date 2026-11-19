@@ -1,5 +1,10 @@
 // TC-P1-IMPL-SEC-01：「MKT 不直接写 SEC 表」边界（usage-grant-contract.md:200；契约勘误 E-8 白名单精确到两个文件）；
 // v1.ts 旧路由已移除、index.ts 已注册新模块（Q-04）。
+//
+// EAAGP-003 S4：统一审批消费／一次性执行（implementation-slices.md §6「消费：固定锁顺序，重读 Principal／
+// Resource／policy，重算实际 hash，唯一 nonce＋Execution，CONSUMED＋Audit／Outbox；提交后才 Connector」）
+// 的唯一写者是 `action-execution.ts`（approvals→CONSUMED / approval_nonce 原子消费）。因此白名单在
+// S4 起精确到三个文件；`approvals.ts`（legacy 移动审批）仍不得出现，P0-3 不变。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -7,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
-const ALLOWED = new Set(['sec-approvals.ts', 'sec-approval-kinds.ts']);
+const ALLOWED = new Set(['sec-approvals.ts', 'sec-approval-kinds.ts', 'action-execution.ts']);
 const WRITE_RE = /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|ALTER\s+TABLE)\s+(approvals|approval_decisions|approval_nonce)\b/i;
 
 function walk(dir) {
@@ -20,7 +25,7 @@ function walk(dir) {
   return out;
 }
 
-test('governance/src 下只有 sec-approvals.ts / sec-approval-kinds.ts 能写 approvals / approval_decisions / approval_nonce', () => {
+test('governance/src 下只有 sec-approvals.ts / sec-approval-kinds.ts / action-execution.ts（S4 消费）能写 approvals / approval_decisions / approval_nonce', () => {
   const offenders = [];
   for (const file of walk(SRC)) {
     const rel = file.slice(SRC.length).replace(/\\/g, '/');

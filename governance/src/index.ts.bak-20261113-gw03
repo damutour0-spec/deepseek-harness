@@ -1,0 +1,151 @@
+/**
+ * 治理面控制 API（技术方案 §1.2）
+ * 技术栈：Fastify + PostgreSQL + Casbin
+ */
+import Fastify from 'fastify';
+import { readFileSync } from 'node:fs';
+import { Pool } from 'pg';
+import { registerAssets } from './assets.js';
+import { registerSemantics } from './semantics.js';
+import { registerPresets } from './presets.js';
+import { registerInstances } from './instances.js';
+import { registerLedger } from './ledger.js';
+import { registerPolicy } from './policy.js';
+import { registerAuth } from './auth.js';
+import { verifyToken } from './auth.js';
+import { registerSkills } from './skills.js';
+import { registerEval } from './eval.js';
+import { registerDashboard } from './dashboard.js';
+import { registerAudit } from './audit.js';
+import { registerFlywheel } from './flywheel.js';
+import { registerSpaces } from './spaces.js';
+import { registerTasks } from './tasks.js';
+import { registerKnowledge } from './knowledge.js';
+import { registerUsage } from './usage.js';
+import { registerUsers } from './users.js';
+import { registerConnectors } from './connectors.js';
+import { registerApprovals } from './approvals.js';
+import { registerGateway } from './gateway.js';
+import { registerV1 } from './v1.js';
+import { registerAssetProduction } from './asset-production.js';
+import { registerDomainStudios } from './domain-studios.js';
+import { registerContextStudio } from './context-studio.js';
+import { registerConnectorStudio } from './connector-studio.js';
+import { registerSchemaStudio } from './schema-studio.js';
+import { registerOntologyStudio } from './ontology-studio.js';
+import { registerToolStudio } from './tool-studio.js';
+import { registerSkillStudio } from './skill-studio.js';
+import { registerKnowledgeStudio } from './knowledge-studio.js';
+import { registerFleetV1 } from './fleet-v1.js';
+import { registerEventsV1 } from './events-v1.js';
+import { registerFltToolEvents } from './flt-tool-events.js';
+import { registerLeaseV1 } from './lease-v1.js';
+import { registerEvalLevels } from './eval-levels.js';
+import { registerSamplesV1 } from './samples-v1.js';
+import { registerSecResourceRevocation } from './sec-resource-revocation.js';
+import { registerTaskRunReview } from './task-run-review.js';
+import { registerAutomationDispatch } from './automation/dispatch.js';
+import { startOutboxRelay } from './outbox.js';
+import { peerCertificateFingerprint, tlsServerOptions } from './tls.js';
+import { assertProductionConfig } from './production-config.js';
+
+assertProductionConfig();
+const app = Fastify({ logger: true, https: tlsServerOptions() as any });
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+// 健康检查
+app.get('/healthz', async () => ({ status: 'ok', ts: Date.now() }));
+
+// 管理控制台（网页 UI）
+app.get('/admin', async (_req, reply) => {
+  const html = readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
+  return reply.type('text/html').send(html);
+});
+
+// 人员身份使用短期 Bearer token；节点身份来自已验证的 TLS peer certificate。
+const PUBLIC_PREFIXES = ['/healthz', '/admin', '/auth/wecom/login', '/auth/wecom/callback'];
+app.addHook('onRequest', async (req, reply) => {
+  if (PUBLIC_PREFIXES.some((p) => req.url.startsWith(p))) return;
+  if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
+  const fingerprint = peerCertificateFingerprint(req.raw.socket);
+  if (fingerprint) {
+    // TC-FLT-02：服务间 mTLS 身份。SERVICE_PRINCIPALS = {"<cert-sha256>":"sec|flt"}；
+    // 仅由已验证的 peer certificate 指纹映射，绝不接受请求体/请求头自报。
+    let servicePrincipals: Record<string, string> = {};
+    try { servicePrincipals = JSON.parse(process.env.SERVICE_PRINCIPALS ?? '{}'); } catch { servicePrincipals = {}; }
+    const serviceId = servicePrincipals[fingerprint];
+    if (serviceId === 'sec' || serviceId === 'flt') {
+      (req as any).auth = { serviceId, serviceTenantId: process.env.SERVICE_TENANT_ID ?? 'default', fingerprint };
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/v1/nodes') { (req as any).auth = { nodeEnrollment: true, fingerprint }; return; }
+    const enrolled = await pool.query('SELECT id,tenant_id FROM node WHERE certificate_fingerprint=$1 AND enrollment_status=$2', [fingerprint, 'enrolled']);
+    if (!enrolled.rows[0]) return reply.code(401).send({ error: 'node_certificate_not_enrolled' });
+    (req as any).auth = { nodeId: enrolled.rows[0].id, tenantId: enrolled.rows[0].tenant_id, fingerprint };
+    return;
+  }
+  const payload = verifyToken((req.headers.authorization ?? '').replace(/^Bearer /, ''));
+  if (!payload) return reply.code(401).send({ error: 'unauthorized' });
+  const user = await pool.query('SELECT status FROM users WHERE id=$1', [payload.sub]);
+  if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
+  const [roles, memberships] = await Promise.all([
+    pool.query('SELECT role FROM role_assignment WHERE user_id=$1', [payload.sub]),
+    pool.query(`SELECT ut.tenant_id,ut.is_default FROM user_tenants ut
+      JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'`, [payload.sub]),
+  ]);
+  (req as any).auth = {
+    userId: payload.sub,
+    roles: roles.rows.map((row) => row.role),
+    tenantIds: memberships.rows.map((row) => row.tenant_id),
+    defaultTenantId: memberships.rows.find((row) => row.is_default)?.tenant_id ?? null,
+  };
+});
+
+// 模块挂载
+registerAssets(app, pool);       // M1-1 资产 CRUD
+registerSemantics(app, pool);    // M1-2 语义注册表
+registerPresets(app, pool);      // M1-3 岗位档案
+registerInstances(app, pool);    // M2-1 实例注册/心跳
+registerLedger(app, pool);       // M2-2 运行台账
+registerPolicy(app, pool);       // M3-2 RBAC/ABAC 授权
+registerAuth(app, pool);         // M3-1 企业微信 SSO
+registerSkills(app, pool);       // M1-5 中心技能库
+registerEval(app, pool);         // M4-1/2/3 评估 + 门禁
+registerDashboard(app, pool);    // M2-3 运行看板聚合
+registerAudit(app, pool);        // M3-4 审计导出
+registerFlywheel(app, pool);     // M5-1 Skill 沉淀流水线
+registerSpaces(app, pool);       // M2-5 团队空间
+registerTasks(app, pool);        // M2-4 任务生命周期
+registerKnowledge(app, pool);    // 知识库
+registerUsage(app, pool);        // 模型用量/成本
+registerUsers(app, pool);        // 用户/组织
+registerConnectors(app, pool);   // MCP 连接器
+registerApprovals(app, pool);    // 移动审批
+registerGateway(app, pool);      // 数据网关（脱敏/限流）
+registerV1(app, pool);           // v3.1 五层资产模型（/api/v1）
+registerAssetProduction(app, pool); // v3.1 草稿、依赖、评估与 Variant 生产契约
+registerDomainStudios(app, pool);  // v3.1 Tool/Skill/Ontology/Knowledge/Modeling 专项工作区
+registerContextStudio(app, pool);  // v3.1 ContextProvider 组合、权限与注入预览
+registerConnectorStudio(app, pool); // v3.1 Connector Studio: metadata sync, health, change proposals
+registerSchemaStudio(app, pool);    // v3.1 Schema Studio: import, mapping, validation
+registerOntologyStudio(app, pool);  // v3.1 Ontology Studio: object types, relations, term mappings
+registerToolStudio(app, pool);      // v3.1 Tool Studio: bindings, fixtures, runtime contract
+registerSkillStudio(app, pool);     // v3.1 Skill Studio: triggers, regression, mutex, AI
+registerKnowledgeStudio(app, pool); // v3.1 Knowledge Studio: documents, parser, ACL, search
+registerFleetV1(app, pool);      // v3.1 Node/实例/任务（/api/v1）
+registerEventsV1(app, pool);     // v3.1 统一运行证据（/api/v1）
+registerFltToolEvents(app, pool); // TC-FLT-01 工具事件实时上报（/api/v1）
+registerLeaseV1(app, pool);      // v3.1 离线授权租约（/api/v1）
+registerEvalLevels(app, pool);   // v3.1 L0/L2 评估聚合（/api/v1）
+registerSamplesV1(app, pool);    // v3.1 回归样本沉淀（/api/v1）
+registerSecResourceRevocation(app, pool); // TC-SEC-02 资源吊销双人复核/R-05 202
+registerTaskRunReview(app, pool);    // TC-RUN-03 结果投递闸门 + ReviewHold（H-13 一期）
+registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
+
+// Outbox Relay：轮询待发布事件 → NATS（保证写操作与消息一致性）
+startOutboxRelay(pool);
+
+const port = Number(process.env.PORT ?? 3000);
+app.listen({ port, host: '0.0.0.0' }).then(() => {
+  app.log.info(`governance listening on :${port}`);
+});

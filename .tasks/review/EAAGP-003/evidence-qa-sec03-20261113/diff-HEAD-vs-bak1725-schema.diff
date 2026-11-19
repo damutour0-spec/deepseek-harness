@@ -1,0 +1,68 @@
+diff --git "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-action-registry.schema.json" "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725"
+index 61cdead..0d68997 100644
+--- "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-action-registry.schema.json"	
++++ "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725"	
+@@ -1,42 +1,59 @@
+ {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "https://eaagp.local/design/EAAGP-003/action-registry.schema.json",
+   "title": "EAAGP canonical Action registry",
+   "type": "object",
+   "additionalProperties": false,
+   "required": ["schemaVersion", "registryId", "status", "aliasVersion", "actions", "ambiguousAliases"],
+   "properties": {
+-    "schemaVersion": {"const": "action-registry-v1"},
++    "schemaVersion": {"enum": ["action-registry-v1", "action-registry-v2"]},
+     "registryId": {"type": "string", "minLength": 1},
+     "status": {"const": "proposed"},
+     "aliasVersion": {"type": "string", "minLength": 1},
++    "v2Changes": {"type": "string", "minLength": 1},
+     "actions": {
+       "type": "array",
+       "items": {"$ref": "#/$defs/action"}
+     },
++    "retirements": {
++      "type": "object",
++      "additionalProperties": {"$ref": "#/$defs/retirement"}
++    },
+     "ambiguousAliases": {
+       "type": "object",
+       "additionalProperties": {
+         "type": "array",
+         "minItems": 2,
+         "uniqueItems": true,
+-        "items": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx)\\.[a-z0-9]+\\.[a-z0-9]+$"}
++        "items": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"}
+       }
+     }
+   },
+   "$defs": {
++    "retirement": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["kind", "replacedBy", "adr", "scope"],
++      "properties": {
++        "kind": {"enum": ["action", "approvalKind"]},
++        "replacedBy": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
++        "adr": {"type": "string", "minLength": 1},
++        "scope": {"enum": ["newWritesForbidden", "readAndReplayOnly"]},
++        "note": {"type": "string"}
++      }
++    },
+     "action": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": ["action", "domain", "resource", "risk", "aliases", "status"],
+       "properties": {
+-        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+-        "domain": {"enum": ["ast", "rbr", "sec", "mkt", "fleet", "run", "kcx"]},
++        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
++        "domain": {"enum": ["ast", "rbr", "sec", "mkt", "fleet", "run", "kcx", "dsh"]},
+         "resource": {"type": "string", "minLength": 1},
+         "risk": {"enum": ["R0", "R1", "R2", "R3"]},
+         "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+         "status": {"enum": ["active", "deprecated"]}
+       }
+     }
+   }
+ }

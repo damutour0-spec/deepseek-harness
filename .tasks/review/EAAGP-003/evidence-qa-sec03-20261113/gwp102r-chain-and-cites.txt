@@ -1,0 +1,220 @@
+mtime_now 2026-11-13T17:50:43
+
+===== RECONCILE CHAIN =====
+bak-1735: SHA256=FA2EFA406FB485693CACB0C3BB3D6E4232D2DA59CD6ECF3C60EFD036F85B0B70 Size=18014 BOM=False Style=LF CRLF=0 LF=188 Invalid=False Lines=188 mtime=2026-11-13 17:25:56.101121
+bak-sec05: SHA256=A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C Size=23447 BOM=False Style=LF CRLF=0 LF=247 Invalid=False Lines=247 mtime=2026-11-13 17:35:20.085643
+  NUMSTAT bak-1735->bak-sec05: 59	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-sec05"
+  STRICT_APPEND=True prefix_eq_older=True
+  added_lines=59 L189-L247
+bak-gwp102: SHA256=BFA1323B384FA46128CC4F26896001BE3E37D246882ED3F5E6DD0BA0B1EE1588 Size=25854 BOM=False Style=LF CRLF=0 LF=268 Invalid=False Lines=268 mtime=2026-11-13 17:39:42.287590
+  NUMSTAT bak-sec05->bak-gwp102: 21	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-sec05" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-gwp102"
+  STRICT_APPEND=True prefix_eq_older=True
+  added_lines=21 L248-L268
+bak-gwp102r: SHA256=03B0A909779391540AA0388E226CFD858872022EA986B8B8A80DB951775F048F Size=29674 BOM=False Style=LF CRLF=0 LF=307 Invalid=False Lines=307 mtime=2026-11-13 17:46:50.974583
+  NUMSTAT bak-gwp102->bak-gwp102r: 39	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-gwp102" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-gwp102r"
+  STRICT_APPEND=True prefix_eq_older=True
+  added_lines=39 L269-L307
+    +L269 [LF] 
+    +L270 [LF] ## 12. TC-GW-P1-02 增补（2026-11-13 17:44）
+    +L271 [LF] 
+    +L272 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 指示。核对版本（只读）：`governance/src/gateway.ts`，SHA256 `16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308`，17:39（UTC+8）修改，共 662 行；`governance/test/gateway-tenant-isolation.test.mjs`，SHA256 `9C6E682BA72702FC7A08C9F35B5777C106AC1044537478B19D53ED0348740952`。
+    +L273 [LF] 
+    +L274 [LF] ### 12.0 行号变化说明
+    +L275 [LF] 
+    +L276 [LF] `gateway.ts` 在 17:39 又改过一次。§10、§11 和 `./permission-matrix.md` 末尾第 4 小节里引用的 `gateway.ts` 行号已经过期，现版对应如下：
+    +L277 [LF] 
+    +L278 [LF] | 内容 | 上文所引 | 现行 |
+    +L279 [LF] |---|---|---|
+    +L280 [LF] | `GATEWAY_RULES_WRITE_PERMISSION = 'gateway.rules.write'` | :80 | :91 |
+    +L281 [LF] | 租户网关管理员角色常量（现版为 `['tenant-gateway-admin', 'tenant-admin']`，已与 §11 第 1 条一致） | :82 | :94 |
+    +L282 [LF] | 前缀解析 `parseRuleResource` | :83-92 | :105 起 |
+    +L283 [LF] | `decideRuleWrite` | :103-135 | :165-202 |
+    +L284 [LF] | `permissions.includes(GATEWAY_RULES_WRITE_PERMISSION)` | :117、:122 | :180、:185 |
+    +L285 [LF] | 全局规则只有平台 admin 可写 | :126-128 | :192-193 |
+    +L286 [LF] | 前缀格式错误返回 400 `GATEWAY_RULE_TENANT_INVALID` | :170-173 | :190、:361 |
+    +L287 [LF] | `GET /gateway/rules` | :142 | :321 |
+    +L288 [LF] | `POST /gateway/rules` | :148 | :336 |
+    +L289 [LF] | 规则写入的审计 action | :157 | :345 |
+    +L290 [LF] 
+    +L291 [LF] - §10.0 写的「`GET /gateway/rules` 仍然没有读权限校验」：现版已加了租户可见性过滤（`ruleVisibilityOf`，:324），但仍然不查权限点。
+    +L292 [LF] - 代码注释 :73、:91 仍写「`gateway.rules.write` 待 SEC-03 登记」。实际上它已登记为 `sec.gatewayrules.manage` 的别名（`./action-registry.json:112`）。注释归 GW 修改，SEC 未改代码。
+    +L293 [LF] 
+    +L294 [LF] ### 12.1 审计动作名登记
+    +L295 [LF] 
+    +L296 [LF] `gateway.rules.read`（:327）、`gateway.mask`（:391、:402）、`gateway.ratelimit`（:425、:436、:448）登记为**审计动作名，不作为权限点**，写法参照 `auto.dispatch.replay`（§2.4，本文第 81 行）。三个名字在代码中都找到了，只出现在拒绝审计里。明细见 `./permission-matrix.md` 末尾第 6 小节。本轮不改 `./action-registry.json`。
+    +L297 [LF] 
+    +L298 [LF] ### 12.2 TC-D3-SEC-05 已知限制：check 接口的 `sessionId` 只按客户端声称值记录
+    +L299 [LF] 
+    +L300 [LF] - 事实（只读核对）：
+    +L301 [LF]   - `resolveCheckScope`（`gateway.ts:262-293`）把请求体的 `sessionId` 原样转成字符串写入 `claimedSessionId`（:268、:271），并固定 `sessionVerified: false`（:272；类型定义 :258-259）。口径注释在 :250：「治理面目前无法校验会话归属，只以 claimedSessionId 记录」。
+    +L302 [LF]   - `POST /gateway/egress/check`（:471）：租户解析失败时，拒绝审计写入 `claimedSessionId`（:486）；策略判定后的审计通过 `...scope` 写入（:500-501）。
+    +L303 [LF]   - `POST /gateway/mcp/check`（:539）做法相同（:554 拒绝审计；:568 判定审计 `JSON.stringify(scope)`）。
+    +L304 [LF]   - `POST /gateway/version/check`（:608）不读 `sessionId`，但 `resourceId` 同样只作为 `claimedResourceId` 记录、未校验（:612、:619、:629）。
+    +L305 [LF]   - 测试 `test/gateway-tenant-isolation.test.mjs:303`、`:329` 断言了 `claimedSessionId` 会被记录。
+    +L306 [LF] - 已知限制：一期治理面**无法校验 `sessionId` 是否属于调用方或其租户**。`claimedSessionId` 只用于审计追溯，不能作为授权依据，也不能作为会话归属的权威字段。按会话做的出网判定和审计关联，都不能当作已验证的事实。租户以认证上下文为准（:248-249），不受这条限制影响。
+    +L307 [LF] - 处理：列为 TC-D3-SEC-05 的已知限制，本次不改代码。二期方向（SEC 建议，待 Manager 定）：由会话登记方对 `sessionId` 做归属校验后，再置 `sessionVerified=true`。
+current: SHA256=6CAE15AAEC55B5225F8973D554C8EBD0724249B60AD2E6D3182F241FD749258A Size=31142 BOM=False Style=LF CRLF=0 LF=317 Invalid=False Lines=317 mtime=2026-11-13 17:48:41.865642
+  NUMSTAT bak-gwp102r->current: 10	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-gwp102r" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md"
+  STRICT_APPEND=True prefix_eq_older=True
+  added_lines=10 L308-L317
+    +L308 [LF] 
+    +L309 [LF] ### 12.3 Manager 裁定（2026-11-13 17:47）
+    +L310 [LF] 
+    +L311 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。本节是 §12.1、§12.2 待定事项的 Manager 定案，属实施口径。写入前已重新核对 `governance/src/gateway.ts`，SHA256 仍为 `16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308`，下文行号与 §12 相同。
+    +L312 [LF] 
+    +L313 [LF] 1. **审计动作名（定案）**：`gateway.rules.read`（:327）、`gateway.mask`（:391、:402）、`gateway.ratelimit`（:425、:436、:448）**暂不挂到任何 canonical 下**，只作为审计动作名，不作为权限点，不进 `./action-registry.json`。这条替代 `./permission-matrix.md` 第 362 行「由 Manager 决定」的待定状态。
+    +L314 [LF] 2. **`claimedSessionId` 二期方向（定案，二期 OQ）**：由会话登记方校验会话归属，校验通过后再把 `sessionVerified` 置为 `true`。登记为**二期 OQ，不进入一期**；一期仍按 §12.2 的已知限制处理。
+    +L315 [LF] 3. **version check 的 `claimedResourceId`（定案，列为 TC-D3-SEC-05 已知限制）**：
+    +L316 [LF]    - 事实：`POST /gateway/version/check`（:608）的 `resourceId` 未校验，只作为 `claimedResourceId` 记录。口径注释在 :612；租户解析失败时，拒绝审计写入 :619；判定审计写入 :629。
+    +L317 [LF]    - 与 §12.2 的 `claimedSessionId` 属于同一类：只用于审计追溯，不能作为授权依据，也不能作为资源归属的权威字段。
+
+===== PERM-MATRIX CHAIN =====
+bak-1725: SHA256=7ADBF7AA0B00A78A488E2F8015B5AC8C925F7B92BA7F7362ADACDF53893DF00A Size=46063 BOM=False Style=LF CRLF=0 LF=289 Invalid=False Lines=289 mtime=2026-11-13 17:03:38.151667
+bak-1735: SHA256=07455F36D18B5D4F69275CA11ACCC1FEA31D767EE8F2A83EDE3AC637EE0F9197 Size=49155 BOM=False Style=LF CRLF=0 LF=326 Invalid=False Lines=326 mtime=2026-11-13 17:25:55.685797
+  NUMSTAT bak-1725->bak-1735: 37	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1735"
+  STRICT_APPEND=True
+  added_lines=37 L290-L326
+bak-sec05: SHA256=D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D Size=51188 BOM=False Style=LF CRLF=0 LF=341 Invalid=False Lines=341 mtime=2026-11-13 17:35:19.640025
+  NUMSTAT bak-1735->bak-sec05: 15	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-sec05"
+  STRICT_APPEND=True
+  added_lines=15 L327-L341
+bak-gwp102: SHA256=CA90EB121F9CEF8A58BACC33829C93775EA0E11204A57E9491745771715C7809 Size=52186 BOM=False Style=LF CRLF=0 LF=348 Invalid=False Lines=348 mtime=2026-11-13 17:39:42.516587
+  NUMSTAT bak-sec05->bak-gwp102: 7	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-sec05" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-gwp102"
+  STRICT_APPEND=True
+  added_lines=7 L342-L348
+bak-gwp102r: SHA256=7707C8560F268411D12EFFE461A23703BD5E1BC739C0CCE3480B31CD61AF4C3C Size=54042 BOM=False Style=LF CRLF=0 LF=362 Invalid=False Lines=362 mtime=2026-11-13 17:46:50.987082
+  NUMSTAT bak-gwp102->bak-gwp102r: 14	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-gwp102" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-gwp102r"
+  STRICT_APPEND=True
+  added_lines=14 L349-L362
+    +L349 [LF] 
+    +L350 [LF] ### 6. TC-GW-P1-02 审计动作名登记（2026-11-13）
+    +L351 [LF] 
+    +L352 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 指示。核对版本：`governance/src/gateway.ts`，SHA256 `16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308`（17:39 修改）。详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §12。
+    +L353 [LF] 
+    +L354 [LF] | 审计动作名 | 代码出现位置（`gateway.ts`） | 接口 | 实际门禁 | 登记 |
+    +L355 [LF] |---|---|---|---|---|
+    +L356 [LF] | `gateway.rules.read` | :327（拒绝审计） | `GET /gateway/rules`（:321） | `ruleVisibilityOf`（:207-220）：平台 `admin` 看全部；其他主体只看全局规则和本租户前缀规则（:330-332 过滤） | **审计动作名，不作为权限点** |
+    +L357 [LF] | `gateway.mask` | :391、:402（拒绝审计） | `POST /gateway/mask`（:382） | `ruleVisibilityOf` + `canAccessRule`（:222-226）；跨租户前缀资源在查库前拒绝 | **审计动作名，不作为权限点** |
+    +L358 [LF] | `gateway.ratelimit` | :425、:436、:448（拒绝审计） | `POST /gateway/check`（:416） | `ruleVisibilityOf` + `canAccessRule`；全局资源按租户分桶计数（`rateLimitTenantOf`，:232） | **审计动作名，不作为权限点** |
+    +L359 [LF] 
+    +L360 [LF] - 写法参照 `auto.dispatch.replay`（本文件第 257、265 行）：这三个名字只是 `authz_log` 里的 action 名，不单独授予，也不进入角色→权限点映射。门禁是认证加租户可见性，不查权限点，与第 5 小节「当前只按角色生效」的口径一致。
+    +L361 [LF] - 三个名字只出现在拒绝路径（`denyWithAudit`，:295-314）；读取、脱敏、限流放行时不写 `authz_log`。
+    +L362 [LF] - 本轮不改 `./action-registry.json`。是否像 replay 那样作为别名挂到某个 canonical 下（注册表目前没有网关规则读类的 canonical），由 Manager 决定。
+current: SHA256=766F1BDD7BBF577AF90806434723B9EB0ED043DB23788680E74BA9E37CB47032 Size=54371 BOM=False Style=LF CRLF=0 LF=363 Invalid=False Lines=363 mtime=2026-11-13 17:49:34.752309
+  NUMSTAT bak-gwp102r->current: 1	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-gwp102r" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md"
+  STRICT_APPEND=True
+  added_lines=1 L363-L363
+    +L363 [LF] - **定案注（2026-11-13 17:47，Manager 裁定）**：第 362 行的待定项已定案。`gateway.rules.read`、`gateway.mask`、`gateway.ratelimit` 暂不挂到任何 canonical 下，只作为审计动作名，详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §12.3。追加人：SEC（Grok Bot 执行者）。
+
+===== gateway.ts SHA256=16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308 lines=662 =====
+splitlines=662 sha_still_16594F3E=True
+
+----- L600-640 -----
+600:  app.get('/gateway/version-policy', async () => ({
+601:    lockedVersion: dshVersionLock.lockedVersion,
+602:    upgradePolicy: dshVersionLock.upgradePolicy,
+603:    regressionRequired: dshVersionLock.regressionRequired,
+604:    updatedAt: dshVersionLock.updatedAt ?? null,
+605:    note: dshVersionLock.note ?? null,
+606:  }));
+607:
+608:  app.post('/gateway/version/check', async (req, reply) => {
+609:    const b = req.body as any;
+610:    const requestId = requestIdOf(req);
+611:    const actual = typeof b?.version === 'string' ? b.version : null;
+612:    // TC-GW-P1-02：同 egress，tenantId 以认证上下文为准；resourceId 未校验，只作 claimedResourceId 记录。
+613:    let scope: CheckScope;
+614:    try {
+615:      scope = resolveCheckScope(req, b);
+616:    } catch (error) {
+617:      return denyWithAudit(pool, req, reply, {
+618:        actor: checkActorOf(req), resource: `dsh-version:${actual ?? 'unknown'}`, action: 'gateway.dsh-version',
+619:        dataScope: JSON.stringify({ claimedTenantId: b?.tenantId ?? null, claimedResourceId: b?.resourceId ?? null, sessionVerified: false }),
+620:        failure: authzFailureOf(error),
+621:      });
+622:    }
+623:    const decision = evaluateDshVersion(dshVersionLock, actual);
+624:    try {
+625:      await auditDecision(pool, {
+626:        actor: checkActorOf(req),
+627:        resource: `dsh-version:${actual ?? 'unknown'}`,
+628:        action: 'gateway.dsh-version',
+629:        dataScope: JSON.stringify({ claimedResourceId: b?.resourceId ?? null, ...scope }),
+630:        allowed: decision.allowed,
+631:        requestId,
+632:        reason: decision.reason,
+633:      });
+634:    } catch {
+635:      return reply.code(503).send({
+636:        error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
+637:      });
+638:    }
+639:    if (!decision.allowed) {
+640:      const status = decision.reason === 'DSH_VERSION_UNKNOWN' ? 400 : 409;
+
+----- key mapping lines -----
+91:export const GATEWAY_RULES_WRITE_PERMISSION = 'gateway.rules.write'; // 占位权限点，待 SEC-03 登记；映射未接入，生产不生效
+94:const GATEWAY_TENANT_ADMIN_ROLES = ['tenant-gateway-admin', 'tenant-admin'];
+105:export function parseRuleResource(resource: string): RuleResource {
+165:function decideRuleWrite(req: any, resource: string): RuleWriteDecision {
+180:  const permissions: string[] = Array.isArray(auth.permissions) ? auth.permissions : [];
+185:    || permissions.includes(GATEWAY_RULES_WRITE_PERMISSION);
+190:    return { allowed: false, status: 400, reason: 'GATEWAY_RULE_TENANT_INVALID', message: parsed.reason, scope };
+192:  if (parsed.kind === 'global') {
+193:    return { allowed: false, status: 403, reason: 'GATEWAY_RULES_PLATFORM_SCOPE', message: 'global gateway rules require a platform admin; tenant admins may only write tenant:<tenantId>:<resource>', scope };
+202:}
+207:function ruleVisibilityOf(req: any): RuleVisibility {
+220:}
+222:function canAccessRule(visibility: RuleVisibility, parsed: RuleResource): boolean {
+226:}
+232:function rateLimitTenantOf(req: any, visibility: RuleVisibility, requested: unknown): string {
+248: * - tenantId 以认证上下文为准：请求体 tenantId 只作选择器，不属于调用方（用户成员资格 / 节点证书租户 / 服务身份租户）
+249: *   即拒绝（403 TENANT_ACCESS_DENIED，写 authz_log）；未带 tenantId 时由身份推导，不拒绝（兼容现有 PEP 调用方）。
+250: * - sessionId：治理面目前无法校验会话归属，只以 claimedSessionId 记录，并标 sessionVerified=false，不作为权威字段。
+258:  claimedSessionId: string | null;
+259:  sessionVerified: false;
+262:function resolveCheckScope(req: any, body: any): CheckScope {
+268:  const rawSession = body?.sessionId;
+271:    claimedSessionId: rawSession === undefined || rawSession === null ? null : String(rawSession),
+272:    sessionVerified: false as const,
+293:}
+295:async function denyWithAudit(
+314:}
+321:  app.get('/gateway/rules', async (req, reply) => {
+324:      visibility = ruleVisibilityOf(req);
+327:        resource: 'gateway_rule:*', action: 'gateway.rules.read', dataScope: 'list', failure: authzFailureOf(error, 401),
+330:    const { rows } = await pool.query('SELECT * FROM gateway_rule ORDER BY resource');
+332:    return rows.filter((row: any) => canAccessRule(visibility, parseRuleResource(String(row?.resource ?? ''))));
+336:  app.post('/gateway/rules', async (req, reply) => {
+345:      action: GATEWAY_RULES_WRITE_PERMISSION,
+361:        error: { code: 'GATEWAY_RULE_TENANT_INVALID', message: parsed.reason, requestId },
+382:  app.post('/gateway/mask', async (req, reply) => {
+391:        resource: auditResource, action: 'gateway.mask', dataScope: 'unknown', failure: authzFailureOf(error, 401),
+402:        resource: auditResource, action: 'gateway.mask', dataScope: scopeOfRule(parsed),
+416:  app.post('/gateway/check', async (req, reply) => {
+425:        resource: auditResource, action: 'gateway.ratelimit', dataScope: 'unknown', failure: authzFailureOf(error, 401),
+436:        resource: auditResource, action: 'gateway.ratelimit', dataScope: scopeOfRule(parsed),
+448:          resource: auditResource, action: 'gateway.ratelimit',
+471:  app.post('/gateway/egress/check', async (req, reply) => {
+486:        dataScope: JSON.stringify({ claimedTenantId: b.tenantId ?? null, claimedSessionId: b.sessionId ?? null, sessionVerified: false }),
+500:        dataScope: JSON.stringify({
+501:          ...scope,
+539:  app.post('/gateway/mcp/check', async (req, reply) => {
+554:        dataScope: JSON.stringify({ claimedTenantId: b.tenantId ?? null, claimedSessionId: b.sessionId ?? null, sessionVerified: false }),
+568:        dataScope: JSON.stringify(scope),
+608:  app.post('/gateway/version/check', async (req, reply) => {
+612:    // TC-GW-P1-02：同 egress，tenantId 以认证上下文为准；resourceId 未校验，只作 claimedResourceId 记录。
+619:        dataScope: JSON.stringify({ claimedTenantId: b?.tenantId ?? null, claimedResourceId: b?.resourceId ?? null, sessionVerified: false }),
+629:        dataScope: JSON.stringify({ claimedResourceId: b?.resourceId ?? null, ...scope }),
+
+test SHA256=9C6E682BA72702FC7A08C9F35B5777C106AC1044537478B19D53ED0348740952 lines=347
+
+===== files mentioning 17:47 =====
+.tasks\review\EAAGP-003\permission-matrix.md:
+  363:- **定案注（2026-11-13 17:47，Manager 裁定）**：第 362 行的待定项已定案。`gateway.rules.read`、`gateway.mask`、`gateway.ratelimit` 暂不挂到任何 canonical 下，只作为审计动作名，详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §12.3。追加人：SEC（Grok Bot 执行者）。
+.tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md:
+  309:### 12.3 Manager 裁定（2026-11-13 17:47）
+.tasks\review\EAAGP-003\evidence-qa-sec03-20261113\gwp102-and-gateway.txt:
+  57:    +L309 [LF] ### 12.3 Manager 裁定（2026-11-13 17:47）
+.tasks\review\EAAGP-003\evidence-qa-sec03-20261113\snap-sec-03-reconcile-at-qa-gwp102-check.md:
+  309:### 12.3 Manager 裁定（2026-11-13 17:47）

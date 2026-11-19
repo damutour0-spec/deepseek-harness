@@ -1,0 +1,166 @@
+===== NAMES FOUND IN governance/src (quoted dotted) =====
+OK auto.dispatch.create -> alias mkt.automation.trigger risk=R1 status=active  hits=1 e.g. governance\src\automation\dispatch.ts:219:const tenant = await tenantFor(pool, req, 'auto.dispatch.create');
+OK auto.dispatch.dispatch -> alias mkt.automation.manage risk=R2 status=active  hits=2 e.g. governance\src\automation\dispatch.ts:273:const tenant = await tenantFor(pool, req, 'auto.dispatch.dispatch', `automation_dispatch:${dispatchKey}`);
+OK auto.dispatch.list -> alias mkt.automation.read risk=R1 status=active  hits=1 e.g. governance\src\automation\dispatch.ts:707:const args: unknown[] = [await tenantFor(pool, req, 'auto.dispatch.list')];
+OK auto.dispatch.replay -> alias mkt.automation.manage risk=R2 status=active  hits=2 e.g. governance\src\automation\dispatch.ts:582:const tenant = await tenantFor(pool, req, 'auto.dispatch.replay', `automation_dispatch:${dispatchKey}`);
+OK auto.dispatch.retry -> alias mkt.automation.manage risk=R2 status=active  hits=2 e.g. governance\src\automation\dispatch.ts:533:const tenant = await tenantFor(pool, req, 'auto.dispatch.retry', `automation_dispatch:${dispatchKey}`);
+OK auto.dispatch.tool-state -> alias mkt.automation.manage risk=R2 status=active  hits=2 e.g. governance\src\automation\dispatch.ts:633:const tenant = await tenantFor(pool, req, 'auto.dispatch.tool-state', `automation_dispatch:${dispatchKey}`);
+OK auto.dispatch.ttl-sweep -> alias mkt.automation.manage risk=R2 status=active  hits=1 e.g. governance\src\automation\dispatch.ts:316:const tenant = await tenantFor(pool, req, 'auto.dispatch.ttl-sweep');
+UNRESOLVED automation.dispatch.created  (1 hits) e.g. governance\src\automation\dispatch.ts:259:await enqueueOutbox(pool as any, 'market_trigger_dispatch', dispatchKey, 'automation.dispatch.created', {
+UNRESOLVED automation.dispatch.tool_state_sync_failed  (1 hits) e.g. governance\src\automation\dispatch.ts:516:await enqueueOutbox(pool as any, 'market_trigger_dispatch', dispatchKey ?? `task_run:${taskRunId}`, 'automation.dispatch.tool_state_sync_failed', {
+UNRESOLVED cordis.patch.yml  (2 hits) e.g. governance\src\dsh-sdk-adapter.ts:177:let patch = join(artifactRoot, currentTarget, runtimeArtifact.id, 'cordis.patch.yml');
+UNRESOLVED dsh.event  (1 hits) e.g. governance\src\dsh-sdk-adapter.ts:358:eventType: n.eventType ?? 'dsh.event', schemaVersion: '1.0',
+UNRESOLVED eaagp.listing-review-proposal/v1  (1 hits) e.g. governance\src\market\listing-review-client.ts:25:export const LISTING_REVIEW_SCHEMA = 'eaagp.listing-review-proposal/v1';
+UNRESOLVED eaagp.release-manifest/v1  (1 hits) e.g. governance\src\asset-production.ts:246:export const RELEASE_MANIFEST_SCHEMA_VERSION = 'eaagp.release-manifest/v1';
+UNRESOLVED eaagp.resource-revocation.breakglass/v1  (1 hits) e.g. governance\src\sec-resource-revocation.ts:238:schema: 'eaagp.resource-revocation.breakglass/v1', tenantId: input.tenantId, resourceId: input.resourceId,
+UNRESOLVED eaagp.resource-revocation.request/v1  (1 hits) e.g. governance\src\sec-resource-revocation.ts:194:schema: 'eaagp.resource-revocation.request/v1',
+UNRESOLVED eaagp.resource-tool-event/v1  (1 hits) e.g. governance\src\flt-tool-events.ts:9:const SCHEMA = 'eaagp.resource-tool-event/v1';
+UNRESOLVED eaagp.result-delivery.request/v1  (1 hits) e.g. governance\src\result-delivery-pdp.ts:128:schema: 'eaagp.result-delivery.request/v1',
+OK gateway.dsh-version -> alias dsh.version.check risk=R1 status=active  hits=2 e.g. governance\src\gateway.ts:618:actor: checkActorOf(req), resource: `dsh-version:${actual ?? 'unknown'}`, action: 'gateway.dsh-version',
+OK gateway.egress -> alias sec.egress.invoke risk=R3 status=active  hits=2 e.g. governance\src\gateway.ts:485:actor: checkActorOf(req), resource: `egress:${String(b.url ?? b.host)}`, action: 'gateway.egress',
+UNRESOLVED gateway.mask  (2 hits) e.g. governance\src\gateway.ts:391:resource: auditResource, action: 'gateway.mask', dataScope: 'unknown', failure: authzFailureOf(error, 401),
+OK gateway.mcp -> alias run.tool.invoke risk=R3 status=active  hits=2 e.g. governance\src\gateway.ts:553:actor: checkActorOf(req), resource: `mcp:${String(b.server ?? b.runtimeToolName)}:${String(b.tool ?? 'unknown')}`, action: 'gateway.mcp',
+UNRESOLVED gateway.ratelimit  (3 hits) e.g. governance\src\gateway.ts:425:resource: auditResource, action: 'gateway.ratelimit', dataScope: 'unknown', failure: authzFailureOf(error, 401),
+UNRESOLVED gateway.rules.read  (1 hits) e.g. governance\src\gateway.ts:327:resource: 'gateway_rule:*', action: 'gateway.rules.read', dataScope: 'list', failure: authzFailureOf(error, 401),
+OK gateway.rules.write -> alias sec.gatewayrules.manage risk=R3 status=active  hits=1 e.g. governance\src\gateway.ts:91:export const GATEWAY_RULES_WRITE_PERMISSION = 'gateway.rules.write'; // 占位权限点，待 SEC-03 登记；映射未接入，生产不生效
+UNRESOLVED market.listing.enabled  (1 hits) e.g. governance\src\market\listing.ts:42:const raw = (env.MARKET_LISTING_ENABLED ?? env['market.listing.enabled'] ?? '').trim().toLowerCase();
+OK mkt.catalog.read -> canonical mkt.catalog.read risk=R1 status=active  hits=1 e.g. governance\src\market\listing.ts:53:export const MARKET_LISTING_READ_ACTION = 'mkt.catalog.read';
+OK mkt.listing.create -> canonical mkt.listing.create risk=R1 status=active  hits=3 e.g. governance\src\market\listing-api.ts:157:requireAction(req, 'mkt.listing.create');
+OK mkt.listing.submit -> canonical mkt.listing.submit risk=R2 status=active  hits=3 e.g. governance\src\market\listing-api.ts:193:const canManageOwn = isOwner && hasAnyAction(req, ['mkt.listing.create', 'mkt.listing.update', 'mkt.listing.submit', 'mkt.listing.unlist']);
+OK mkt.listing.unlist -> canonical mkt.listing.unlist risk=R2 status=active  hits=3 e.g. governance\src\market\listing-api.ts:193:const canManageOwn = isOwner && hasAnyAction(req, ['mkt.listing.create', 'mkt.listing.update', 'mkt.listing.submit', 'mkt.listing.unlist']);
+OK mkt.listing.update -> canonical mkt.listing.update risk=R1 status=active  hits=3 e.g. governance\src\market\listing-api.ts:193:const canManageOwn = isOwner && hasAnyAction(req, ['mkt.listing.create', 'mkt.listing.update', 'mkt.listing.submit', 'mkt.listing.unlist']);
+OK mkt.resource.revoke.request -> alias mkt.resource.revoke risk=R2 status=active  hits=1 e.g. governance\src\sec-resource-revocation.ts:23:request: 'mkt.resource.revoke.request',
+UNRESOLVED ontology.read  (4 hits) e.g. governance\src\ontology-studio.ts:21:roles: schema.roles ?? [{ name: 'reader', permissions: ['ontology.read'] }],
+UNRESOLVED pol.result-delivery.v1  (1 hits) e.g. governance\src\result-delivery-pdp.ts:115:return process.env.RESULT_REVIEW_POLICY_VERSION ?? 'pol.result-delivery.v1';
+UNRESOLVED releases.approved  (1 hits) e.g. governance\src\v1.ts:302:await enqueueOutbox(client, 'release', upd.rows[0].id, 'releases.approved', upd.rows[0]);
+OK sec.resource.revoke.approve -> alias sec.resourcerevocation.approve risk=R3 status=active  hits=1 e.g. governance\src\sec-resource-revocation.ts:24:approve: 'sec.resource.revoke.approve',
+OK sec.resource.revoke.breakglass -> alias sec.resourcerevocation.breakglass risk=R3 status=active  hits=1 e.g. governance\src\sec-resource-revocation.ts:25:breakGlass: 'sec.resource.revoke.breakglass',
+OK sec.resource.revoke.post_review -> alias sec.resourcerevocation.review risk=R2 status=active  hits=1 e.g. governance\src\sec-resource-revocation.ts:566:const target = { actor: auth.userId!, action: 'sec.resource.revoke.post_review', resource: `sec_resource_revocation:${id}` };
+OK sec.resource.revoke.read -> alias sec.resourcerevocation.read risk=R1 status=active  hits=2 e.g. governance\src\sec-resource-revocation.ts:513:const target = { actor: auth.userId!, action: 'sec.resource.revoke.read', resource: 'sec_resource_revocation:*' };
+OK sec.security_incident.create -> alias sec.securityincident.create risk=R2 status=active  hits=1 e.g. governance\src\sec-resource-revocation.ts:576:const target = { actor: auth.userId!, action: 'sec.security_incident.create', resource: 'sec_security_incident:new' };
+UNRESOLVED session.event  (1 hits) e.g. governance\src\dsh-sdk-adapter.ts:68:} else if (msg.method === 'session.event' && typeof msg.params?.sessionId === 'string') {
+OK task.cancel -> alias run.task.control risk=R2 status=active  hits=1 e.g. governance\src\fleet-v1.ts:559:`INSERT INTO authz_log (user_id,resource,action,data_scope,allowed) VALUES ($1,$2,'task.cancel',$3,true)`,
+UNRESOLVED task.completed  (1 hits) e.g. governance\src\eval-levels.ts:11:COUNT(*) FILTER (WHERE event_type LIKE '%completed%' OR event_type LIKE 'task.completed')::int AS completed,
+OK task.terminate -> alias run.task.control risk=R2 status=active  hits=3 e.g. governance\src\task-run-review.ts:856:action: 'task.terminate' | 'task.termination_request',
+OK task.termination_request -> alias run.task.control risk=R2 status=active  hits=3 e.g. governance\src\task-run-review.ts:856:action: 'task.terminate' | 'task.termination_request',
+
+SUMMARY resolved=25 unresolved=19 unique_names=44
+unresolved list: ['automation.dispatch.created', 'automation.dispatch.tool_state_sync_failed', 'cordis.patch.yml', 'dsh.event', 'eaagp.listing-review-proposal/v1', 'eaagp.release-manifest/v1', 'eaagp.resource-revocation.breakglass/v1', 'eaagp.resource-revocation.request/v1', 'eaagp.resource-tool-event/v1', 'eaagp.result-delivery.request/v1', 'gateway.mask', 'gateway.ratelimit', 'gateway.rules.read', 'market.listing.enabled', 'ontology.read', 'pol.result-delivery.v1', 'releases.approved', 'session.event', 'task.completed']
+
+===== REQUESTED NAME RESOLUTION =====
+  gateway.rules.write -> alias sec.gatewayrules.manage risk=R3 status=active
+  sec.security_incident.create -> alias sec.securityincident.create risk=R2 status=active
+  mkt.resource.revoke.request -> alias mkt.resource.revoke risk=R2 status=active
+  gateway.dsh-version -> alias dsh.version.check risk=R1 status=active
+  auto.dispatch.dispatch -> alias mkt.automation.manage risk=R2 status=active
+  auto.dispatch.retry -> alias mkt.automation.manage risk=R2 status=active
+  auto.dispatch.replay -> alias mkt.automation.manage risk=R2 status=active
+  auto.dispatch.tool-state -> alias mkt.automation.manage risk=R2 status=active
+  auto.dispatch.ttl-sweep -> alias mkt.automation.manage risk=R2 status=active
+  auto.dispatch.list -> alias mkt.automation.read risk=R1 status=active
+  auto.dispatch.create -> alias mkt.automation.trigger risk=R1 status=active
+  task.cancel -> alias run.task.control risk=R2 status=active
+  task.terminate -> alias run.task.control risk=R2 status=active
+  task.termination_request -> alias run.task.control risk=R2 status=active
+  gateway.mcp -> alias run.tool.invoke risk=R3 status=active
+  gateway.egress -> alias sec.egress.invoke risk=R3 status=active
+  mkt.automation.dispatch.read -> alias mkt.automation.read risk=R1 status=active
+  sec.resource.revoke.approve -> alias sec.resourcerevocation.approve risk=R3 status=active
+  sec.resource.revoke.breakglass -> alias sec.resourcerevocation.breakglass risk=R3 status=active
+  sec.resource.revoke.read -> alias sec.resourcerevocation.read risk=R1 status=active
+  sec.resource.revoke.post_review -> alias sec.resourcerevocation.review risk=R2 status=active
+  sec.securityincident.create -> canonical sec.securityincident.create risk=R2 status=active
+
+===== MATRIX vs REGISTRY RISK (new/changed + any mismatch among all canons) =====
+matrix mentioned names 273
+risk mismatches (single-risk lines):
+  (59, 'lease.revoke', 'matrix=R3 registry=R2 canon=sec.lease.revoke')
+  (59, 'lease.read', 'matrix=R3 registry=R1 canon=sec.lease.read')
+  (59, 'sec.lease.revoke', 'matrix=R3 registry=R2 canon=sec.lease.revoke')
+  (59, 'sec.lease.read', 'matrix=R3 registry=R1 canon=sec.lease.read')
+  (313, 'mkt.session.create', 'matrix=R2 registry=R1 canon=mkt.session.create')
+
+-- new canons in matrix? --
+  dsh.version.check risk=R1 hits=1
+    L309:| `gateway.egress` / `gateway.mcp` / `gateway.dsh-version` | `sec.egress.invoke`（:110）/ `run.tool.invoke`（:185）/ `dsh.version.check`（:167，新增） | R3 / R3 / R1 | 别名 |
+  mkt.listing.read risk=R1 hits=2
+    L311:| MKT-03「我的上架」 | `mkt.listing.read`（:127，新增） | R1 | OQ-13 |
+    L312:| `mkt.package.read` / `mkt.package.publish` | 同名（:120–121），改为 `deprecated` | R1 / R3 | 一期替代：`mkt.catalog.read`、`mkt.listing.read` / `mkt.listing.submit`；二期退役 |
+  mkt.resource.revoke risk=R2 hits=4
+    L275:| `mkt.resource.revoke.request` | 提交吊销请求 `POST /api/v1/market/dsh/resources/:resourceId/revoke` → 202 REQUESTED | `admin`、`operator`、`sec-responder`、`security-approver` | 必带 `securityIncidentId`（本租户内存
+    L284:- 请求权限点沿用代码里原有的 `mkt.resource.revoke.request` 命名（`mkt.` 前缀）。它与本文件第 76 行 MKT 清单中的 `mkt.resource.manage` / `mkt.resource.read` 并列，但不在该清单里。
+    L288:- 截至本节追加时，`./action-registry.json` 中**没有** `mkt.resource.revoke.request`、`sec.resource.revoke.approve`、`sec.resource.revoke.breakglass`，也没有任何 `auto.dispatch.*` 条目。
+    L299:| `mkt.resource.revoke.request`（第 2 节、`governance/src/sec-resource-revocation.ts:23`） | `mkt.resource.revoke`（:153） | R2 | 现用名作为别名；**命名债**，二期改名；owner=FLT |
+  sec.gatewayrules.manage risk=R3 hits=2
+    L305:| `/gateway/rules` 写入（无现用名） | `sec.gatewayrules.manage`（:112） | R3 | TC-GW-P1-01 |
+    L332:- **权限点定名**：网关规则写入用 `sec.gatewayrules.manage`（R3，`./action-registry.json:112`）。GW 代码里的占位名 `gateway.rules.write`（`governance/src/gateway.ts:80`；审计 action 在 `:157`）已登记为它的别名。
+  sec.resourcerevocation.approve risk=R3 hits=3
+    L276:| `sec.resource.revoke.approve` | 审批 / 驳回 `POST /api/v1/sec/resource-revocations/:id/decide`；break-glass 事后复核 `…/:id/post-review` 复用此权限 | `admin`、`sec-approver`、`security-approver` | SoD：同一主体不能批准，也不能驳
+    L288:- 截至本节追加时，`./action-registry.json` 中**没有** `mkt.resource.revoke.request`、`sec.resource.revoke.approve`、`sec.resource.revoke.breakglass`，也没有任何 `auto.dispatch.*` 条目。
+    L300:| `sec.resource.revoke.approve` | `sec.resourcerevocation.approve`（:113） | R3 | 别名 |
+  sec.resourcerevocation.breakglass risk=R3 hits=3
+    L277:| `sec.resource.revoke.breakglass` | 紧急吊销 `POST /api/v1/sec/resource-revocations/break-glass` → 202 BREAK_GLASS_EXECUTED | `sec-breakglass`、`security-breakglass`（**SEC 暂定，需身份系统做角色映射**） | **不包含 admin**
+    L288:- 截至本节追加时，`./action-registry.json` 中**没有** `mkt.resource.revoke.request`、`sec.resource.revoke.approve`、`sec.resource.revoke.breakglass`，也没有任何 `auto.dispatch.*` 条目。
+    L301:| `sec.resource.revoke.breakglass` | `sec.resourcerevocation.breakglass`（:114） | R3 | 别名；口径按 D-19（decision-log 第 270–275 行） |
+  sec.resourcerevocation.read risk=R1 hits=2
+    L281:- 读接口（`GET /api/v1/sec/resource-revocations[/:id]`）只要求已登录且属于该租户，没有读权限点；审计 action 名为 `sec.resource.revoke.read`。
+    L303:| `sec.resource.revoke.read` | `sec.resourcerevocation.read`（:116） | R1 | 别名；GET 接口的读权限点在 TC-D3-SEC-05 补 |
+  sec.resourcerevocation.review risk=R2 hits=1
+    L302:| `sec.resource.revoke.post_review` | `sec.resourcerevocation.review`（:115） | R2 | 别名 |
+  sec.securityincident.create risk=R2 hits=1
+    L304:| `sec.security_incident.create` | `sec.securityincident.create`（:117） | R2 | 别名 |
+
+===== retirements / ambiguous =====
+ambiguousAliases= {"asset.read": ["ast.definition.read", "ast.version.read"], "role.execute": ["rbr.role.execute", "rbr.release.execute"], "execute": ["rbr.role.execute", "run.tool.invoke"]}
+retirements= {
+  "market-install": {
+    "kind": "approvalKind",
+    "replacedBy": [
+      "market-agent-grant",
+      "market-automation-subscribe"
+    ],
+    "adr": "ADR-13 (docs/adr/0011-market-install-retirement.md)",
+    "scope": "readAndReplayOnly",
+    "note": "T4-CGATE C-01：M-05 规定 market-install 退役；历史审批/安装快照保留只读并映射到 UsageGrant/AutomationSubscription（迁移方案 OQ-31，待 Human/Manager）。新写一律使用两类替代 kind。"
+  },
+  "mkt.install.execute": {
+    "kind": "action",
+    "replacedBy": [
+      "mkt.grant.request",
+      "mkt.automation.subscribe"
+    ],
+    "adr": "ADR-13 (docs/adr/0011-market-install-retirement.md)",
+    "scope": "newWritesForbidden",
+    "note": "旧安装链降级为 Event／池级部署参考；alias market.install 仅用于历史回放解析，不得进入新写入路径。"
+  },
+  "mkt.install.request": {
+    "kind": "action",
+    "replacedBy": [
+      "mkt.grant.request"
+    ],
+    "adr": "ADR-13 (docs/adr/0011-market-install-retirement.md)",
+    "scope": "newWritesForbidden",
+    "note": "会话使用权申请由 UsageGrant 承担（ADR-8）。"
+  },
+  "mkt.install.approve": {
+    "kind": "action",
+    "replacedBy": [
+      "mkt.grant.approve",
+      "mkt.automation.approve"
+    ],
+    "adr": "ADR-13 (docs/adr/0011-market-install-retirement.md)",
+    "scope": "newWritesForbidden",
+    "note": "审批按 kind 分离（M-05）：会话授权与自动化订阅分别审批。"
+  }
+}
+
+===== JSONSCHEMA 2020-12 =====
+JSONSCHEMA ERROR:
+Traceback (most recent call last):
+  File "E:\work\deepseek harness\.tasks\review\EAAGP-003\evidence-qa-sec03-20261113\_semantics2.py", line 137, in <module>
+    import jsonschema
+ModuleNotFoundError: No module named 'jsonschema'
+
+
+===== governance src/test references to action-registry.json =====
+hits 0

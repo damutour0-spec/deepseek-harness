@@ -1,0 +1,188 @@
+# TC-D3-SEC-03 对账结果：004-v2 实现与 Action 注册表（2026-11-13）
+
+- **状态：Manager 2026-11-13 17:19（UTC+8）裁定，属实施口径。** 本文由 SEC（Grok Bot 执行者）按草稿 `sec-03-reconcile-draft-2026-11-13.md` 和裁定整理。草稿只存在执行者工作区，没有入库。
+- 依据：`../eaagp-001-003-audit-retro-2026-11-13.md` 第 143–148 行（TC-D3-SEC-03 卡：ADR-0010、TC-GW-01/02、TC-RUN-03、H-13）。
+- 基线：HEAD `0b5624f`。行号以 2026-11-13 17:2x（UTC+8）工作区为准。注册表行号是**本次修改后**的行号。
+- 本文不改代码：代码现用名一期照旧写进 `authz_log`，二期再改名（见 §8）。
+- 简称：`reg` = `./action-registry.json`；`regs` = `./action-registry.schema.json`；`DL` = `../EAAGP-004-v2/decisions/decision-log-2026-11-13.md`；`c15` = `../EAAGP-004-v2/architect/contract-rework/third-round/c1-c5-fix.md`；`src/` = `governance/src/`。
+
+## 1. 裁定与落点
+
+| # | 裁定 | 落点 |
+|---|---|---|
+| 1 | canonical 名用拼接名词：`sec.resourcerevocation.{approve,breakglass,review,read}`；发起用 `mkt.resource.revoke`，登记为命名债。代码现用名全部放进 aliases，不用 `sec.revocation.*` | `reg:113-116`、`reg:153`；§2 |
+| 2 | 一期 `authz_log` 仍写代码现用名，通过 aliases 映射到 canonical；代码改名放二期 | §8 命名债登记 |
+| 3 | `gateway.mcp` 作为 `run.tool.invoke` 的别名；`gateway.egress` 作为 `sec.egress.invoke` 的别名；新增 `dsh.version.check`（R1） | `reg:185`、`reg:110`、`reg:167` |
+| 4 | AUTO 方案 A：`auto.dispatch.*` 作为别名挂到 `mkt.automation.manage/read/trigger`；`replay` 记为审计动作名，不单独授予 | `reg:134`、`reg:135`、`reg:139` |
+| 5 | `task.cancel/terminate/termination_request` 作为 `run.task.control` 的别名。`/result` 是否记作 `run.event.append`，以及 `mkt.automation.terminate` 与 `run.task.control` 怎么分工，**待 RUN 确认** | `reg:180`；§3.2 |
+| 6 | schema 的 `status` 改为 `proposed`/`frozen` 枚举，并增加可选的 `owner` 字段。冻结时点：QA-02 通过，且 li 完成 001–003 目标设计验收。现有条目保持 `proposed` | `regs:11`、`regs:55`；`reg:4` 不变 |
+| 7 | 新增 `mkt.listing.read`（R1）；`mkt.package.*` 和 `mkt.task.start` 一期标为 deprecated（`mkt.task.start` → `mkt.session.create`），二期退役 | `reg:127`、`reg:120-121`、`reg:158`；§4 |
+| 8 | PR-41 挂 `kind=action`，复用 `sec.approval.request/decide/consume` | §5；`p1-review-gate.md` 末尾的更正注 |
+| 9 | `/gateway/rules` 权限点由 SEC 登记为 `sec.gatewayrules.manage`（R3），对应 TC-GW-P1-01 | `reg:112`；§3.1 |
+| 10 | 三个新审批 kind 的反例：SEC 提出场景编号，只登记，不写测试 | §6.1 |
+| 11 | D-19 超期复核必须告警；N3：强制设置 `DEPLOYMENT_ENV`，只有开发环境允许 `AUTH_DISABLED`。两项都归 TC-D3-SEC-05，本次不改代码 | §7 |
+
+## 2. 注册表变更（`reg`，171 → 180 条）
+
+### 2.1 新增 9 条（插入，`status` 均为 active，带可选字段 `owner`）
+
+| 行 | canonical | resource | risk | aliases（代码现用名） | owner | 理由 |
+|---|---|---|---|---|---|---|
+| 112 | `sec.gatewayrules.manage` | GatewayRule | R3 | — | SEC | 修改脱敏字段和限流规则，与 `sec.egress.manage` R3 同级（TC-GW-P1-01） |
+| 113 | `sec.resourcerevocation.approve` | ResourceRevocation | R3 | `sec.resource.revoke.approve` | SEC | 批准后资源立即不可调度、租约撤销，与 `sec.approval.decide` R3 同级 |
+| 114 | `sec.resourcerevocation.breakglass` | ResourceRevocation | R3 | `sec.resource.revoke.breakglass` | SEC | 单人即时执行（D-19），是最高风险路径 |
+| 115 | `sec.resourcerevocation.review` | ResourceRevocation | R2 | `sec.resource.revoke.post_review` | SEC | 事后复核不改变吊销结果，但它是 D-19 的强制环节 |
+| 116 | `sec.resourcerevocation.read` | ResourceRevocation | R1 | `sec.resource.revoke.read` | SEC | 元数据读。代码目前没有对应的权限点（TC-D3-SEC-05） |
+| 117 | `sec.securityincident.create` | SecurityIncident | R2 | `sec.security_incident.create` | SEC | 开立事件是 break-glass 的前置条件；代码现用名（`src/sec-resource-revocation.ts:576`）按裁定 1 放进 aliases |
+| 127 | `mkt.listing.read` | Listing | R1 | — | MKT | MKT-03「我的上架」读本人草稿和审核中的条目，`mkt.catalog.read` 只覆盖已上架目录（OQ-13） |
+| 153 | `mkt.resource.revoke` | DSHResource | R2 | `mkt.resource.revoke.request` | FLT | 发起吊销本身不生效，要经审批或 break-glass；与 `mkt.resource.manage` R2 同级。**命名债** |
+| 167 | `dsh.version.check` | DSHVersion | R1 | `gateway.dsh-version` | GW | 只读判定 DSH 版本锁，审计在 `src/gateway.ts:249` |
+
+`sec.resourcerevocation.*` 与 `sec.revocation.*` 分开登记：`c15:927`、`c15:1195` 规定 `sec.revocation.approve` 只用于 Grant/批量撤权，DSH 资源吊销不得混用。
+
+### 2.2 改动的原行（共 9 行，都是最小改动）
+
+| 原行 → 新行 | 条目 | 改动 |
+|---|---|---|
+| 110 → 110 | `sec.egress.invoke` | aliases 追加 `gateway.egress` |
+| 114 → 120 | `mkt.package.read` | status `active` → `deprecated` |
+| 115 → 121 | `mkt.package.publish` | status `active` → `deprecated` |
+| 127 → 134 | `mkt.automation.manage` | aliases `[]` → `auto.dispatch.dispatch/retry/replay/tool-state/ttl-sweep` |
+| 128 → 135 | `mkt.automation.read` | aliases `[]` → `auto.dispatch.list`、`mkt.automation.dispatch.read`（后者来自 `c15:1178`） |
+| 132 → 139 | `mkt.automation.trigger` | aliases `[]` → `auto.dispatch.create` |
+| 150 → 158 | `mkt.task.start` | status `active` → `deprecated` |
+| 171 → 180 | `run.task.control` | aliases 追加 `task.cancel`、`task.terminate`、`task.termination_request` |
+| 176 → 185 | `run.tool.invoke` | aliases 追加 `gateway.mcp` |
+
+- 未改：顶层 `status`（`reg:4` 仍为 `"proposed"`）、`v2Changes`、`ambiguousAliases`、`retirements`。新增条目都插在已有逗号的元素之后，所以没有给任何前一个元素补逗号。
+- 现有条目没有回填 `owner`（为了把原行改动压到最小）。冻结前，`mkt.*` 条目要按 `c15` §5.3 的 owner 列补齐。
+
+### 2.3 schema 变更（`regs`）
+
+- 原行改动 1 处，第 11 行：`"status": {"const": "proposed"}` 改为 `{"enum": ["proposed", "frozen"], "description": "冻结时点……"}`。
+- 插入 1 行，第 55 行（在 `status` 之前）：`"owner"`，可选，枚举值为 `AST/RBR/SEC/MKT/FLT/RUN/KCX/DSH/GW/AUTO/DELIV`。`required` 不变。
+- **冻结时点**：QA-02 通过，且 li 完成 EAAGP-001～003 目标设计验收之后，由 Manager 把 `reg:4` 改为 `frozen`。在此之前保持 `proposed`。三个审批 kind 的冻结（`./data-structures.md:94` 中的 `PROPOSED_NOT_REGISTERED`）走同一道门。
+
+### 2.4 代码现用名 → canonical 解析表（本次核对 19 个全部能解析）
+
+| 代码现用名（出处） | canonical |
+|---|---|
+| `mkt.resource.revoke.request`（`src/sec-resource-revocation.ts:23`） | `mkt.resource.revoke` |
+| `sec.resource.revoke.approve` / `.breakglass`（`:24-25`） | `sec.resourcerevocation.approve` / `.breakglass` |
+| `sec.resource.revoke.post_review`（`:566`） | `sec.resourcerevocation.review` |
+| `sec.resource.revoke.read`（`:513`、`:522`） | `sec.resourcerevocation.read` |
+| `sec.security_incident.create`（`:576`） | `sec.securityincident.create` |
+| `auto.dispatch.create`（`src/automation/dispatch.ts:219`） | `mkt.automation.trigger` |
+| `auto.dispatch.dispatch/ttl-sweep/retry/replay/tool-state`（`:273`、`:316`、`:533`、`:582`、`:633`） | `mkt.automation.manage` |
+| `auto.dispatch.list`（`:685`） | `mkt.automation.read` |
+| `gateway.egress` / `gateway.mcp` / `gateway.dsh-version`（`src/gateway.ts:141`、`:199`、`:249`） | `sec.egress.invoke` / `run.tool.invoke` / `dsh.version.check` |
+| `task.cancel`（`src/fleet-v1.ts:559`）、`task.terminate`、`task.termination_request`（`src/task-run-review.ts:998`、`:1026`） | `run.task.control` |
+
+`auto.dispatch.replay` 是**审计动作名，不单独授予**。一期不拆角色，AUTO 仍按 `admin`/`automation-operator` 判定（`src/automation/dispatch.ts:85-96`）。
+
+## 3. 逐项对照（GW-01/02、TC-RUN-03）
+
+### 3.1 GW（`src/gateway.ts`）
+
+| 路由 | 结论 |
+|---|---|
+| `POST /gateway/egress/check`（:124） | `gateway.egress` 是 `sec.egress.invoke` 的别名 |
+| `POST /gateway/mcp/check`（:182） | `gateway.mcp` 是 `run.tool.invoke` 的别名 |
+| `POST /gateway/version/check`（:240） | `gateway.dsh-version` 是 `dsh.version.check` 的别名（新增） |
+| `GET/POST /gateway/rules`（:74、:80-90） | **代码缺授权**：只有全局认证（`src/index.ts:66-88`），任何已认证主体都能改规则。权限点登记为 `sec.gatewayrules.manage`（R3）；修复归 **TC-GW-P1-01**（GW），本次不改代码 |
+| `POST /gateway/mask`（:93）、`POST /gateway/check`（:105） | 并入 TC-GW-P1-01，由 GW 判定是否需要 canonical Action |
+
+egress 和 mcp 的审计只写 `decision.reason`（:151、:203、:253），归 §7 的原因码统一提案。
+
+### 3.2 RUN（`src/task-run-review.ts`）
+
+| 路由 | 结论 |
+|---|---|
+| 复核读（:908、:915、:936、:966）和决策（:945） | 按 H-3「一期不拆 `run.review.read`」（`../EAAGP-004-v2/decisions/adopted-decisions.md:88`；`c15:917-918`、`:1025`），统一用 `mkt.automation.review`（`reg:137`），不新增 `run.review.*`。H-13 中「复核缺 canonical action」一项据此结案 |
+| `terminate`（:982）、`termination-request`（:1010）、fleet `cancel` | 是 `run.task.control` 的别名（`reg:180`） |
+| `POST /task-runs/:id/result`（:888，节点身份） | 记作 `run.event.append`（`reg:181`）——**待 RUN 确认** |
+| 系统终止（:842）与人工终止的分工 | 订阅/系统发起的终止走 `mkt.automation.terminate`（`reg:138`），人工控制走 `run.task.control`——**待 RUN 确认** |
+
+## 4. OQ-13 剩余项（`../EAAGP-004-v2/pd-mkt/13-tc-d3-mkt-01-action-route-reconciliation.md` 第 172–177 行）
+
+| # | 缺口 | 处理 | 状态 |
+|---|---|---|---|
+| 1 | 注册表仍是 proposed，需要 SEC/Manager 冻结 | schema 已经能表达 `frozen`；冻结时点见 §2.3 | 等待冻结条件 |
+| 2 | `mkt.listing.read` 未登记 | 新增，R1（`reg:127`） | 已登记 |
+| 3 | 没有 `owner` 字段（H-3） | schema 增加可选字段；新增条目已填写 | 现有条目待补 |
+| 4 | `mkt.package.read/publish` 仍是 active | 改为 deprecated（`reg:120-121`）。一期替代口径：publish → `mkt.listing.submit`；read → `mkt.catalog.read`/`mkt.listing.read` | 二期加 retirements 退役 |
+| 5 | `mkt.task.start` 仍是 active，与 F2 冲突 | 改为 deprecated（`reg:158`），替代为 `mkt.session.create`（`reg:142`） | 二期加 retirements 退役 |
+
+第 4、5 项的替代关系一期只记在本文和 `permission-matrix.md`，没有写进 `retirements`。原因是注册表里 retirements 的语义就是退役（参照 `mkt.install.*`），按裁定 7，退役放到二期。
+
+## 5. PR-41 判定
+
+PR-41 同步逐次审批挂在 `ApprovalRequest.kind=action` 下：PEP 在调用前发起 `sec.approval.request`（R2，`reg:96`），然后 `sec.approval.decide`（R3，`reg:97`），最后在调用前原子消费 `sec.approval.consume`（R3，`reg:99`）。不复用 `mkt.automation.review`，也不新增 kind。
+
+理由：
+- 在 7 个 kind（`./data-contracts.schema.json:126`）中，`release` 专用于 `rbr.release.execute`（`./data-structures.md:119`）；`market-*` 绑定市场对象（`./data-structures.md:98-104`）；`break-glass` 是先执行后复核，和「审批通过才调用」正好相反。
+- `mkt.automation.review` 已被 `market-automation-subscribe` 和 ReviewTask 占用。
+- 依据：D-18 补充 2（`DL:245`）。
+
+已在 `p1-review-gate.md` 末尾追加更正注，没有改第 255 行原文。
+
+## 6. 跟踪项
+
+### 6.1 三个新审批 kind 的反例：场景编号（只登记，不写测试）
+
+编号体系核对：`../validation/sec_scenarios.py` 的 `SCENARIOS`（第 818 行起）使用 `SEC-01`～`SEC-22`，`SEC-22` 的计数被交付报告第 100 行锁定（有意不新增 `SEC-23`）。仓库里已经在用的前缀有 `SEC-ADR-`、`SEC-OPT-`、`SEC-JC-`、`SEC-EXT-`。`SEC-KIND-` 前缀目前没有被使用，所以采用它，独立计数，不并入 22 个场景。
+
+| 编号 | kind | 场景 | 期望 |
+|---|---|---|---|
+| SEC-KIND-01 | `market-listing-review` | 审核期间 ListingRevision 的 `revisionDigest` 发生变化 | 请求变为 STALE，决定被拒绝，旧 nonce 不能复用 |
+| SEC-KIND-02 | `market-listing-review` | 发布方审核自己的条目 | `SOD_VIOLATION`，不写决定 |
+| SEC-KIND-03 | `market-listing-review` | canonicalPayload 缺少 `revisionNo`/`revisionDigest`，或 payloadHash 不一致 | 校验拒绝，失败关闭 |
+| SEC-KIND-04 | `market-agent-grant` | 岗位集合、固定版本或能力摘要任一项变化 | STALE（`./data-structures.md:101`） |
+| SEC-KIND-05 | `market-agent-grant` | 申请人审批自己的申请；或拿 Listing 的审核结论代替 Grant 审批 | SoD 拒绝，且不继承 Listing 结论（`./data-structures.md:108`） |
+| SEC-KIND-06 | `market-agent-grant` | payload 缺少 `orgPositionIds`/`releaseContentDigest` | 拒绝 |
+| SEC-KIND-07 | `market-automation-subscribe` | `parameterDigest`/`templateDigest` 变化 | 生成新的 payloadHash 和新请求，旧 nonce 不复用（`./data-structures.md:102`） |
+| SEC-KIND-08 | `market-automation-subscribe` | 订阅人审批自己的订阅 | SoD 拒绝 |
+| SEC-KIND-09 | 三个 kind 通用 | 在 `approval-v1` 中写入新 kind，或写入未知 kind | 拒绝，不静默降级（`./data-structures.md:106`） |
+
+现有覆盖：只有 `governance/test/market-listing.test.mjs:279-313`，而且是 mock 级（kind 断言在 :300，mock 自审 403 在 :312-313）。另外两个 kind 在测试和 validation 中都是 0 处。
+
+### 6.2 dsh 两处未同步（AST-01）
+
+17:1x（UTC+8）实时核对：`../EAAGP-002/data-contracts.schema.json:1831` 和 `../validation/ast_scenarios.py:13` 仍然缺 `dsh`，git 无改动。卡片见 `../eaagp-001-003-audit-retro-2026-11-13.md:183-186`，**尚未开工**。
+
+P1「revoke 不校验 dsh 资源归属」（QA 复验报告 L8）**已并入 AST-01 验收**，接入真实级联吊销前必须修复。
+
+## 7. 跟进卡
+
+### 7.1 TC-D3-SEC-05（SEC；本次不改代码）
+
+依据：QA 复验报告 `../EAAGP-004-v2/qa/sec-f1-f3-resource-revocation-reverify-2026-11-13.md`。
+
+1. N2：break-glass 不校验 `resourceId`/`reason` 是否为空。推断会返回 500，未实测（报告 :120）。
+2. 数据库 SoD 约束是严格相等比较，只约束 `approved_by`，不约束 `rejected_by`（报告 :112；迁移 `:56`）。
+3. break-glass 不强制安全事件为 `BREAK_GLASS` 模式（报告 :111；`src:221-224`）。
+4. GET 接口没有读权限点（报告 :114），应接入 `sec.resourcerevocation.read`。
+5. **D-19 超期复核必须告警**：现在超过 24h 的复核会被接受，只标记 `late`（`src/sec-resource-revocation.ts:322`、`:571`），没有告警。D-19 原文见 `DL:270-275`（第 273 行：复核须在 24h 内由执行人以外的主体完成）。
+6. **N3：生产环境不得开启 `AUTH_DISABLED`**（报告 :121）。`src/production-config.ts:5-7` 只在 `DEPLOYMENT_ENV=production` 时才拒绝；如果没设这个变量，检查会被跳过，`src/index.ts:69` 会把所有请求当作 dev/admin。要求：部署时强制设置 `DEPLOYMENT_ENV`，并加反向检查——只有开发环境白名单才允许 `AUTH_DISABLED=true`，否则启动失败。
+
+### 7.2 其他
+
+- **TC-GW-P1-01**（GW）：`/gateway/rules` 等接口接入 `sec.gatewayrules.manage`（§3.1）。
+- **原因码统一提案**（不阻塞）：参考 S9（`DL:249-258`），对外错误码和 `data_scope` 中的真实原因分开。N1（400/409/410/422 和对象不存在的 404 不写 authz_log，报告 :119）并入本提案。
+- **错误码命名统一提案**（不阻塞）：401 现有 `unauthorized`（`src/index.ts:88`、`src/auth.ts:85`）、`UNAUTHORIZED`（`src/automation/dispatch.ts:87`、`src/market/listing-api.ts:89`）、`AUTH_REQUIRED`（`src/sec-resource-revocation.ts:481`、`src/asset-production.ts:348`）。403 现有 `AUTOMATION_FORBIDDEN`（`dispatch.ts:93`）、`AUTHZ_DENIED`（`listing-api.ts:96`、`sec-resource-revocation.ts:410`、`task-run-review.ts:842,949`）、`CANCEL_FORBIDDEN`（`src/fleet-v1.ts:536`）。租户不符时报的码有 `TENANT_ACCESS_DENIED`、`TENANT_FORBIDDEN`（`asset-production.ts:351`），还有 `listing-api.ts:82` 用的 `AUTHZ_DENIED`（语义混用）。Manager 记录决策后再派。
+- F4（P05、P11）、角色名映射（`sec-breakglass`/`security-breakglass`）、authz_log 尽力写入：按 QA 报告 L1、L3、L6 各自开卡。
+- S4 的 admin 测试由 QA 核对，交接文件状态由 AUTO 更新（Manager 口径 5），本文不处理。
+
+## 8. 二期命名债登记（裁定 1、2）
+
+| 代码现用名 | 一期 | 二期 |
+|---|---|---|
+| `mkt.resource.revoke.request` | 作为 `mkt.resource.revoke` 的别名，`authz_log` 照旧写 | 代码常量改为 canonical |
+| `sec.resource.revoke.*`、`sec.security_incident.create` | 作为别名 | 改为 `sec.resourcerevocation.*`、`sec.securityincident.create` |
+| `auto.dispatch.*` | 作为别名 | 视角色是否拆分，决定是新增 `mkt.autodispatch.*` 还是直接改写 |
+| `gateway.*`、`task.*` | 作为别名 | 改写为 canonical |
+| `mkt.package.*`、`mkt.task.start` | deprecated | 加 retirements，退役 |
+
+## 9. 校验
+
+注册表和 schema 的校验结果、全量回归结果，记录在本次交付回报中，由 QA 复验。

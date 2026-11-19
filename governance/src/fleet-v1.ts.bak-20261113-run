@@ -1,0 +1,654 @@
+// src/fleet-v1.ts —— Node / RuntimeInstance / TaskRun（v3.1 §7，/api/v1 前缀）
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { peerCertificateFingerprint } from './tls.js';
+import { digestContent } from './compiler.js';
+import { composeGovernedContext } from './context-service.js';
+import { sealContextDelivery, validateContextPublicKey } from './context-delivery.js';
+import { authorizeAssignment, authorizeInstance, authorizeNode, authorizeSnapshot, authorizeTask, requireUser, singleTenant, tenantScope } from './fleet-auth.js';
+import { TASKRUN_TRANSITIONS, SLOT_OCCUPYING_STATUSES } from './task-run-state.js';
+import { normalizeOutputTarget } from './result-delivery-pdp.js';
+
+const WHITELIST = [
+  'deployArtifact', 'activateArtifact', 'rollbackArtifact',
+  'pauseNewTasks', 'resumeNewTasks',
+  'cancelTask',
+  'refreshPolicy', 'rotateCredential', 'collectDiagnostics',
+];
+
+function fail(reply: any, code: number, ecode: string, message: string) {
+  return reply.code(code).send({ error: { code: ecode, message } });
+}
+
+export function registerFleetV1(app: FastifyInstance, pool: Pool) {
+  // 统一对象级授权：节点只能写自己的运行对象；人员只能管理 SSO 租户内对象。
+  // 开发模式保持既有冒烟链兼容，生产认证由全局 onRequest 提供权威身份。
+  app.addHook('preHandler', async (req, reply) => {
+    if (process.env.AUTH_DISABLED === 'true') return;
+    const path = new URL(req.url, 'http://fleet.local').pathname;
+    if (!path.startsWith('/api/v1/')) return;
+    const b = (req.body ?? {}) as any;
+    const id = (req.params as any)?.id;
+    try {
+      if (req.method === 'GET' && ['/api/v1/nodes', '/api/v1/runtime-instances', '/api/v1/task-runs', '/api/v1/runtime-assignments'].includes(path)) {
+        (req as any).tenantScope = tenantScope(req, (req.query as any)?.tenantId);
+      } else if (path === '/api/v1/enrollment-tokens' && req.method === 'POST') {
+        const tenantId = singleTenant(req, b.tenantId);
+        if ((req as any).auth?.nodeId && b.nodeId !== (req as any).auth.nodeId) throw { status: 403, code: 'NODE_OBJECT_ACCESS_DENIED', message: 'node can only enroll itself' };
+        if (b.nodeId) {
+          const existing = await pool.query('SELECT 1 FROM node WHERE id=$1', [b.nodeId]);
+          if (existing.rows[0]) {
+            const node = await authorizeNode(pool, req, b.nodeId);
+            if (node.tenant_id !== tenantId) throw { status: 403, code: 'TENANT_ACCESS_DENIED', message: 'enrollment tenant must match the existing node tenant' };
+          }
+        }
+        (req as any).tenantId = tenantId;
+      } else if (path === '/api/v1/nodes' && req.method === 'POST') {
+        if ((req as any).auth?.nodeId && (req as any).auth.nodeId !== b.id) throw { status: 403, code: 'NODE_OBJECT_ACCESS_DENIED', message: 'node can only register itself' };
+      } else if (/^\/api\/v1\/nodes\/[^/]+\/heartbeat$/.test(path)) {
+        await authorizeNode(pool, req, id, { nodeOnly: true });
+      } else if (path === '/api/v1/runtime-instances' && req.method === 'POST') {
+        if (b.nodeId) await authorizeNode(pool, req, b.nodeId);
+        if (b.id) {
+          const existing = await pool.query('SELECT 1 FROM runtime_instance WHERE id=$1', [b.id]);
+          if (existing.rows[0]) await authorizeInstance(pool, req, b.id);
+        }
+      } else if (/^\/api\/v1\/runtime-instances\/[^/]+\/heartbeat$/.test(path)) {
+        await authorizeInstance(pool, req, id, { nodeOnly: true });
+      } else if (/^\/api\/v1\/runtime-instances\/[^/]+\/(desired|commands)$/.test(path)) {
+        requireUser(req);
+        await authorizeInstance(pool, req, id);
+      } else if (path === '/api/v1/task-runs' && req.method === 'POST') {
+        requireUser(req);
+        if (b.assignmentId) await authorizeAssignment(pool, req, b.assignmentId);
+        else if (b.runtimeInstanceId) await authorizeInstance(pool, req, b.runtimeInstanceId);
+      } else if (/^\/api\/v1\/task-runs\/[^/]+\/context-delivery(\/ack)?$/.test(path)) {
+        await authorizeTask(pool, req, id, { nodeOnly: true });
+      } else if (/^\/api\/v1\/context-snapshots\/[^/]+$/.test(path)) {
+        await authorizeSnapshot(pool, req, id);
+      } else if (/^\/api\/v1\/task-runs\/[^/]+\/(dispatch|start|complete|fail|cancel|cancelled|archive)$/.test(path)) {
+        const action = path.split('/').at(-1)!;
+        if (['start', 'complete', 'fail', 'cancelled'].includes(action)) await authorizeTask(pool, req, id, { nodeOnly: true });
+        else if (action === 'cancel' && (req as any).auth?.serviceId) await authorizeTask(pool, req, id);
+        else { requireUser(req); await authorizeTask(pool, req, id); }
+      } else if (path === '/api/v1/runtime-assignments' && req.method === 'POST') {
+        requireUser(req);
+        if (b.runtimeInstanceId) await authorizeInstance(pool, req, b.runtimeInstanceId);
+      } else if (/^\/api\/v1\/runtime-assignments\/[^/]+\/heartbeat$/.test(path)) {
+        await authorizeAssignment(pool, req, id, { nodeOnly: true });
+      }
+    } catch (e: any) {
+      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'authorization failed');
+    }
+  });
+
+  // ==================== Node ====================
+  // 签发 enrollment token（一次性、带有效期）
+  app.post('/api/v1/enrollment-tokens', async (req, reply) => {
+    const b = req.body as any;
+    const tenantId = process.env.AUTH_DISABLED === 'true' ? (b.tenantId ?? 'default') : (req as any).tenantId;
+    // 唯一性：同一节点仅保留一个有效 token——作废旧未使用的 token
+    if (b.nodeId) {
+      await pool.query("UPDATE enrollment_tokens SET expires_at=now() WHERE node_id=$1 AND used=false", [b.nodeId]);
+    }
+    // 密码学强度随机（2^128 空间，几乎不可能碰撞）+ DB 主键唯一约束兜底
+    const token = 'enr.' + randomBytes(16).toString('hex');
+    const ttlSeconds = b.ttlSeconds ?? 3600;
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+    await pool.query(
+      'INSERT INTO enrollment_tokens (token, tenant_id, node_id, expires_at) VALUES ($1,$2,$3,$4) RETURNING *',
+      [token, tenantId, b.nodeId ?? null, expiresAt],
+    );
+    return { token, expiresAt };
+  });
+
+  // 证书身份只从 TLS socket 提取；请求体不能绑定或轮换证书。
+  app.post('/api/v1/nodes', async (req, reply) => {
+    const b = req.body as any;
+    const certificateFingerprint = peerCertificateFingerprint(req.raw.socket);
+    if (process.env.MTLS_REQUIRE_CLIENT_CERT === 'true' && !certificateFingerprint) return fail(reply, 401, 'CLIENT_CERTIFICATE_REQUIRED', 'verified client certificate is required');
+    if (!b.id) return fail(reply, 400, 'NODE_ID_REQUIRED', 'id is required');
+    if (!b.enrollmentToken) return fail(reply, 401, 'ENROLLMENT_TOKEN_REQUIRED', 'enrollment token is required');
+    const t = await pool.query('SELECT * FROM enrollment_tokens WHERE token=$1', [b.enrollmentToken]);
+    if (!t.rows[0]) return fail(reply, 401, 'INVALID_ENROLLMENT_TOKEN', 'enrollment token not found');
+    const token = t.rows[0];
+    if (token.node_id && token.node_id !== b.id) return fail(reply, 401, 'TOKEN_NODE_MISMATCH', 'enrollment token is bound to another node');
+    // 幂等重注册只允许同一节点 + 同一证书；换证书必须签发新的一次性 token。
+    if (token.used && token.node_id !== b.id) return fail(reply, 401, 'TOKEN_USED', 'enrollment token already used by another node');
+    if (new Date(token.expires_at).getTime() < Date.now()) return fail(reply, 401, 'TOKEN_EXPIRED', 'enrollment token expired');
+    const existing = await pool.query('SELECT certificate_fingerprint FROM node WHERE id=$1', [b.id]);
+    if (token.used && existing.rows[0]?.certificate_fingerprint !== certificateFingerprint) {
+      return fail(reply, 403, 'CERTIFICATE_ROTATION_REQUIRES_NEW_TOKEN', 'certificate rotation requires a new enrollment token');
+    }
+    await pool.query('UPDATE enrollment_tokens SET used=true, node_id=$2 WHERE token=$1', [b.enrollmentToken, b.id]);
+    const { rows } = await pool.query(
+      `INSERT INTO node (id, name, tenant_id, certificate_fingerprint, enrollment_status)
+       VALUES ($1,$2,$3,$4,'enrolled')
+       ON CONFLICT (id) DO UPDATE SET last_seen=now(), certificate_fingerprint=EXCLUDED.certificate_fingerprint,
+         name=EXCLUDED.name, tenant_id=EXCLUDED.tenant_id, enrollment_status='enrolled'
+       RETURNING *`,
+      [b.id, b.name ?? null, token.tenant_id, certificateFingerprint],
+    );
+    return rows[0];
+  });
+  app.get('/api/v1/nodes', async (req) => {
+    const requested = (req.query as any).tenantId as string | undefined;
+    const scope = (req as any).tenantScope ?? (requested ? [requested] : []);
+    const args: unknown[] = [];
+    let sql = 'SELECT * FROM node WHERE 1=1';
+    if ((req as any).auth?.nodeId) { args.push((req as any).auth.nodeId); sql += ` AND id = $${args.length}`; }
+    else if (scope.length) { args.push(scope); sql += ` AND tenant_id = ANY($${args.length})`; }
+    sql += ' ORDER BY id LIMIT 200';
+    const { rows } = await pool.query(sql, args);
+    return { items: rows, nextCursor: null };
+  });
+  app.post('/api/v1/nodes/:id/heartbeat', async (req, reply) => {
+    const { id } = req.params as any;
+    const { rows } = await pool.query('UPDATE node SET last_seen=now() WHERE id=$1 RETURNING *', [id]);
+    if (!rows[0]) return fail(reply, 404, 'NODE_NOT_FOUND', 'node not found');
+    return rows[0];
+  });
+
+  // ==================== RuntimeInstance ====================
+  app.post('/api/v1/runtime-instances', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.id || !b.nodeId) return fail(reply, 400, 'INSTANCE_FIELDS_REQUIRED', 'id/nodeId are required');
+    let contextKey: { publicKey: string; keyId: string } | null = null;
+    if (b.contextPublicKey !== undefined || b.contextKeyId !== undefined) {
+      try { contextKey = validateContextPublicKey(b.contextPublicKey, b.contextKeyId); }
+      catch (e: any) { return fail(reply, 422, 'CONTEXT_DELIVERY_KEY_INVALID', e.message); }
+    }
+    const { rows } = await pool.query(
+      `INSERT INTO runtime_instance (id,node_id,runtime_type,runtime_version,context_public_key,context_key_id)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (id) DO UPDATE SET runtime_type=EXCLUDED.runtime_type,runtime_version=EXCLUDED.runtime_version,
+         context_public_key=COALESCE(EXCLUDED.context_public_key,runtime_instance.context_public_key),
+         context_key_id=COALESCE(EXCLUDED.context_key_id,runtime_instance.context_key_id)
+       RETURNING *`,
+      [b.id, b.nodeId, b.runtimeType ?? 'dsh', b.runtimeVersion ?? null, contextKey?.publicKey ?? null, contextKey?.keyId ?? null],
+    );
+    return rows[0];
+  });
+  app.get('/api/v1/runtime-instances', async (req) => {
+    const requested = (req.query as any).tenantId as string | undefined;
+    const scope = (req as any).tenantScope ?? (requested ? [requested] : []);
+    const args: unknown[] = [];
+    let sql = `SELECT ri.*, pr.artifact_id AS desired_artifact_id, pr.content_digest AS desired_content_digest,
+       (ri.desired_release_id IS NOT NULL AND (
+         ri.observed_artifact_id IS DISTINCT FROM pr.artifact_id OR
+         ri.observed_digest IS DISTINCT FROM pr.content_digest
+       )) AS drift
+       FROM runtime_instance ri
+       JOIN node n ON n.id=ri.node_id
+       LEFT JOIN package_release pr ON pr.id = ri.desired_release_id WHERE 1=1`;
+    if ((req as any).auth?.nodeId) { args.push((req as any).auth.nodeId); sql += ` AND ri.node_id = $${args.length}`; }
+    else if (scope.length) { args.push(scope); sql += ` AND n.tenant_id = ANY($${args.length})`; }
+    sql += ' ORDER BY ri.id LIMIT 200';
+    const { rows } = await pool.query(sql, args);
+    return { items: rows, nextCursor: null };
+  });
+
+  // 心跳 + 上报 ObservedState
+  app.post('/api/v1/runtime-instances/:id/heartbeat', async (req, reply) => {
+    const { id } = req.params as any;
+    const b = req.body as any;
+    const { rows } = await pool.query(
+      'UPDATE runtime_instance SET observed_artifact_id=$2, observed_digest=$3, status=$4, accept_new_tasks=$5, last_heartbeat=now() WHERE id=$1 RETURNING *',
+      [id, b.observedArtifactId ?? null, b.observedDigest ?? null, b.status ?? 'ready', b.acceptNewTasks ?? false],
+    );
+    if (!rows[0]) return fail(reply, 404, 'INSTANCE_NOT_FOUND', 'instance not found');
+    return rows[0];
+  });
+
+  // 设置 DesiredState（目标 PackageRelease + 是否接新任务）
+  app.put('/api/v1/runtime-instances/:id/desired', async (req, reply) => {
+    const { id } = req.params as any;
+    const b = req.body as any;
+    const { rows } = await pool.query(
+      'UPDATE runtime_instance SET desired_release_id=$2, accept_new_tasks=$3, updated_at=now() WHERE id=$1 RETURNING *',
+      [id, b.desiredReleaseId ?? null, b.acceptNewTasks ?? false],
+    );
+    if (!rows[0]) return fail(reply, 404, 'INSTANCE_NOT_FOUND', 'instance not found');
+    return rows[0];
+  });
+
+  // 控制命令（白名单；命令带 commandId/签发/有效期/签名由节点验签后执行）
+  app.post('/api/v1/runtime-instances/:id/commands', async (req, reply) => {
+    const { id } = req.params as any;
+    const b = req.body as any;
+    if (!WHITELIST.includes(b.type)) return fail(reply, 400, 'UNSUPPORTED_COMMAND', 'command type not whitelisted');
+    const commandId = b.commandId ?? `cmd.${Date.now()}`;
+    return { commandId, instanceId: id, type: b.type, status: 'queued', issuedAt: new Date().toISOString() };
+  });
+
+  // ==================== RuntimeAssignment 权威解析 ====================
+  async function loadAssignment(id: string, db: any = pool): Promise<any> {
+    const { rows } = await db.query(
+      `SELECT a.*, ri.runtime_type AS instance_runtime_type, ri.runtime_version AS instance_runtime_version,
+         ri.status AS instance_status, ri.accept_new_tasks AS instance_accept_new_tasks,
+         ri.context_public_key, ri.context_key_id,
+         pr.status AS release_status, pr.artifact_id, pr.content_digest,
+         ba.role_package_id, ba.runtime_type AS artifact_runtime_type, ba.runtime_version AS artifact_runtime_version,
+         rp.assets, rp.policies, n.tenant_id
+       FROM runtime_assignments a
+       JOIN runtime_instance ri ON ri.id=a.runtime_instance_id
+       JOIN node n ON n.id=ri.node_id
+       JOIN package_release pr ON pr.id=a.desired_release_id
+       JOIN build_artifact ba ON ba.id=pr.artifact_id
+       JOIN role_package rp ON rp.id=ba.role_package_id
+       WHERE a.id=$1`,
+      [id],
+    );
+    return rows[0] ?? null;
+  }
+
+  function assertAssignmentReady(a: any, expectedReleaseId?: string): void {
+    if (!a) throw { status: 404, code: 'ASSIGNMENT_NOT_FOUND', message: 'runtime assignment not found' };
+    if (!['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'].includes(a.release_status)) {
+      throw { status: 409, code: 'ASSIGNMENT_RELEASE_NOT_DEPLOYABLE', message: `release ${a.desired_release_id} is not deployable` };
+    }
+    if (expectedReleaseId && a.desired_release_id !== expectedReleaseId) {
+      throw { status: 409, code: 'TASK_RELEASE_NO_LONGER_DESIRED', message: 'TaskRun fixed Release is no longer the Assignment desired Release' };
+    }
+    const observedMatches = a.observed_artifact_id === a.artifact_id && a.observed_digest === a.content_digest;
+    if (a.state !== 'ready' || !observedMatches || !a.accept_new_tasks || !a.observed_accept_new_tasks) {
+      throw { status: 409, code: 'ASSIGNMENT_NOT_READY', message: `assignment ${a.id} is not ready to accept tasks` };
+    }
+    if (a.instance_status !== 'ready' || !a.instance_accept_new_tasks) {
+      throw { status: 409, code: 'INSTANCE_NOT_READY', message: `runtime instance ${a.runtime_instance_id} is not ready to accept tasks` };
+    }
+  }
+
+  // ==================== TaskRun ====================
+  app.post('/api/v1/task-runs', async (req, reply) => {
+    const b = req.body as any;
+    if (b.input === undefined || b.input === null) return fail(reply, 400, 'TASK_INPUT_REQUIRED', 'input is required');
+    let assignmentId = b.assignmentId as string | undefined;
+    if (!assignmentId && b.runtimeInstanceId) {
+      const candidates = await pool.query('SELECT id FROM runtime_assignments WHERE runtime_instance_id=$1 ORDER BY id', [b.runtimeInstanceId]);
+      if (candidates.rows.length !== 1) {
+        return fail(reply, 409, 'ASSIGNMENT_REQUIRED', candidates.rows.length
+          ? 'runtimeInstanceId has multiple Assignments; assignmentId is required'
+          : 'create and converge an Assignment before creating a TaskRun');
+      }
+      assignmentId = candidates.rows[0].id;
+    }
+    if (!assignmentId) return fail(reply, 400, 'ASSIGNMENT_REQUIRED', 'assignmentId is required');
+
+    const client = await pool.connect();
+    try {
+      const a = await loadAssignment(assignmentId, client);
+      if (!a) return fail(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found');
+      assertAssignmentReady(a);
+      if (b.packageReleaseId && b.packageReleaseId !== a.desired_release_id) {
+        return fail(reply, 409, 'TASK_RELEASE_MISMATCH', 'TaskRun Release must be derived from the Assignment');
+      }
+      if (b.rolePackageId && b.rolePackageId !== a.role_package_id) {
+        return fail(reply, 409, 'TASK_ROLE_PACKAGE_MISMATCH', 'TaskRun RolePackage must be derived from the Assignment Artifact');
+      }
+
+      const id = typeof b.id === 'string' && b.id.startsWith('run.') ? b.id : `run.${Date.now()}`;
+      const snapshotId = `ctx.${id}`;
+      // TC-RUN-03：输出目标在派发时冻结（来源订阅/模板决定），结果投递闸门据此判定。
+      if (b.outputTarget !== undefined && b.outputTarget !== null && (typeof b.outputTarget !== 'object' || Array.isArray(b.outputTarget))) {
+        return fail(reply, 400, 'OUTPUT_TARGET_INVALID', 'outputTarget must be an object');
+      }
+      const outputTarget = b.outputTarget ? normalizeOutputTarget(b.outputTarget) : null;
+      const contextInput = b.contextComposition ?? {};
+      let principal = contextInput.principal ?? { roles: ['admin'], scopes: [] };
+      if (process.env.AUTH_DISABLED !== 'true') {
+        const userId = (req as any).auth?.userId;
+        const roleRows = await client.query('SELECT role FROM role_assignment WHERE user_id=$1', [userId]);
+        const roles = roleRows.rows.map((row: any) => row.role);
+        const scopeRows = await client.query(`SELECT DISTINCT data_scope FROM policy WHERE effect='allow' AND data_scope IS NOT NULL AND (subject=$1 OR subject=ANY($2))`, [userId, roles]);
+        principal = { userId, tenantId: a.tenant_id, roles, scopes: scopeRows.rows.map((row: any) => row.data_scope).filter(Boolean) };
+      }
+      const stableAssets = (a.assets?.contexts ?? []).map((reference: any) => ({
+        versionId: typeof reference === 'string' ? reference : reference.versionId,
+        section: typeof reference === 'object' && ['enterprise', 'domain', 'role'].includes(reference.section) ? reference.section : 'role',
+      }));
+      const legacyWorkRefs = b.context ?? b.contextRefs ?? [];
+      const additionalWorkContextRefs = Array.isArray(legacyWorkRefs) ? legacyWorkRefs : Object.keys(legacyWorkRefs).length ? [legacyWorkRefs] : [];
+      const composed = await composeGovernedContext(client, {
+        ...contextInput, principal, stableAssets, additionalWorkContextRefs,
+        tokenBudget: contextInput.tokenBudget ?? 8192,
+      });
+      if (composed.status !== 'passed') throw { status: 409, code: 'TASK_CONTEXT_OVER_BUDGET', message: 'stable context exceeds the TaskRun token budget; no task was created' };
+      const runtimeContextHash = digestContent({
+        assignmentId, packageReleaseId: a.desired_release_id, artifactId: a.artifact_id,
+        contentDigest: a.content_digest, runtimeType: a.artifact_runtime_type,
+        runtimeVersion: a.artifact_runtime_version ?? a.instance_runtime_version,
+        policies: a.policies ?? {}, contextHash: composed.contextHash,
+      });
+      const deliveryRequired = composed.injected.length > 0;
+      if (deliveryRequired && (!a.context_public_key || !a.context_key_id)) {
+        throw { status: 409, code: 'CONTEXT_DELIVERY_KEY_REQUIRED', message: 'target runtime instance must register an X25519 context delivery key' };
+      }
+      const deliveryExpiresAt = deliveryRequired
+        ? new Date(Math.min(Date.now() + 300_000, composed.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY))
+        : null;
+      const binding = deliveryExpiresAt ? {
+        taskId: id, assignmentId, snapshotId, runtimeContextHash, expiresAt: deliveryExpiresAt.toISOString(),
+      } : null;
+      const envelope = binding ? sealContextDelivery({
+        schemaVersion: 1, ...binding, contexts: composed.injected,
+      }, a.context_public_key, a.context_key_id, binding) : null;
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO task_run
+         (id,runtime_instance_id,assignment_id,package_release_id,role_package_id,artifact_id,
+          runtime_type,runtime_version,input,status,context_delivery_required,output_target)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10,$11)`,
+        [id, a.runtime_instance_id, assignmentId, a.desired_release_id, a.role_package_id, a.artifact_id,
+          a.artifact_runtime_type, a.artifact_runtime_version ?? a.instance_runtime_version, b.input, deliveryRequired,
+          outputTarget ? JSON.stringify(outputTarget) : null],
+      );
+      await client.query(
+        `INSERT INTO context_snapshots
+         (id,task_run_id,stable_asset_versions,work_context_refs,runtime_context_hash,principal,provider_ids,source_refs,manifest,status,token_budget,estimated_tokens,injected_tokens,denied_count,trimmed_count,conflict_count,stable_tokens,observed_at,expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'passed',$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        [snapshotId, id, JSON.stringify(composed.stableAssetVersions), JSON.stringify(composed.workContextRefs), runtimeContextHash,
+          composed.principal, JSON.stringify(composed.providerIds), JSON.stringify(composed.sourceRefs), JSON.stringify(composed.manifest),
+          composed.tokenBudget, composed.estimatedTokens, composed.injectedTokens, composed.deniedCount, composed.trimmedCount,
+          composed.conflictCount, composed.stableTokens, composed.observedAt, composed.expiresAt],
+      );
+      if (binding && envelope && deliveryExpiresAt) {
+        await client.query(
+          `INSERT INTO task_context_deliveries
+           (task_run_id,assignment_id,context_snapshot_id,runtime_context_hash,key_id,envelope,expires_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [id, assignmentId, snapshotId, runtimeContextHash, a.context_key_id, JSON.stringify(envelope), deliveryExpiresAt],
+        );
+      }
+      const { rows } = await client.query('UPDATE task_run SET context_snapshot_id=$2 WHERE id=$1 RETURNING *', [id, snapshotId]);
+      await client.query('COMMIT');
+      return rows[0];
+    } catch (e: any) {
+      await client.query('ROLLBACK').catch(() => {});
+      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error');
+    } finally {
+      client.release();
+    }
+  });
+  app.get('/api/v1/task-runs', async (req) => {
+    const { runtimeInstanceId, assignmentId, status } = req.query as any;
+    const requested = (req.query as any).tenantId as string | undefined;
+    const scope = (req as any).tenantScope ?? (requested ? [requested] : []);
+    const args: unknown[] = [];
+    let sql = `SELECT t.* FROM task_run t
+      JOIN runtime_instance ri ON ri.id=t.runtime_instance_id
+      JOIN node n ON n.id=ri.node_id WHERE 1=1`;
+    if ((req as any).auth?.nodeId) { args.push((req as any).auth.nodeId); sql += ` AND ri.node_id = $${args.length}`; }
+    else if (scope.length) { args.push(scope); sql += ` AND n.tenant_id = ANY($${args.length})`; }
+    if (runtimeInstanceId) { args.push(runtimeInstanceId); sql += ` AND t.runtime_instance_id = $${args.length}`; }
+    if (assignmentId) { args.push(assignmentId); sql += ` AND t.assignment_id = $${args.length}`; }
+    if (status) { args.push(status); sql += ` AND t.status = $${args.length}`; }
+    sql += ' ORDER BY t.created_at DESC LIMIT 200';
+    const { rows } = await pool.query(sql, args);
+    return { items: rows, nextCursor: null };
+  });
+  async function deliverContext(req: any, reply: any, acknowledge: boolean) {
+    const body = req.body as any;
+    if (!body?.runtimeInstanceId || typeof body.leaseId !== 'string' || !/^[\w.:-]{8,200}$/.test(body.leaseId)) {
+      return fail(reply, 400, 'CONTEXT_DELIVERY_FIELDS_REQUIRED', 'runtimeInstanceId and a valid leaseId are required');
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `SELECT d.*,t.runtime_instance_id,t.status AS task_status,ri.node_id
+         FROM task_context_deliveries d
+         JOIN task_run t ON t.id=d.task_run_id
+         JOIN runtime_instance ri ON ri.id=t.runtime_instance_id
+         WHERE d.task_run_id=$1 FOR UPDATE`,
+        [req.params.id],
+      );
+      const delivery = rows[0];
+      if (!delivery) throw { status: 404, code: 'CONTEXT_DELIVERY_NOT_FOUND', message: 'context delivery not found' };
+      if (delivery.runtime_instance_id !== body.runtimeInstanceId) throw { status: 403, code: 'CONTEXT_DELIVERY_INSTANCE_MISMATCH', message: 'task belongs to another runtime instance' };
+      if (process.env.AUTH_DISABLED !== 'true' && (!req.auth?.nodeId || req.auth.nodeId !== delivery.node_id)) {
+        throw { status: 403, code: 'CONTEXT_DELIVERY_NODE_MISMATCH', message: 'verified node identity does not own this runtime instance' };
+      }
+      if (!['DISPATCHING', 'RUNNING'].includes(delivery.task_status)) throw { status: 409, code: 'CONTEXT_DELIVERY_TASK_NOT_ACTIVE', message: 'context can only be delivered while dispatching or running' };
+      if (Date.parse(delivery.expires_at) <= Date.now()) throw { status: 410, code: 'CONTEXT_DELIVERY_EXPIRED', message: 'context delivery expired' };
+      if (acknowledge) {
+        if (!delivery.envelope || delivery.acknowledged_at || delivery.lease_id !== body.leaseId) throw { status: 409, code: 'CONTEXT_DELIVERY_ACK_REJECTED', message: 'delivery was consumed or belongs to another lease' };
+        await client.query(
+          `UPDATE task_context_deliveries SET acknowledged_at=now(),envelope=NULL,lease_expires_at=now() WHERE task_run_id=$1`,
+          [req.params.id],
+        );
+        await client.query('COMMIT');
+        return { taskRunId: req.params.id, runtimeInstanceId: body.runtimeInstanceId, leaseId: body.leaseId, acknowledged: true };
+      }
+      if (!delivery.envelope || delivery.acknowledged_at) throw { status: 410, code: 'CONTEXT_DELIVERY_CONSUMED', message: 'context delivery was already consumed' };
+      if (delivery.lease_id && delivery.lease_id !== body.leaseId && Date.parse(delivery.lease_expires_at) > Date.now()) {
+        throw { status: 409, code: 'CONTEXT_DELIVERY_LEASE_MISMATCH', message: 'context delivery is held by another lease' };
+      }
+      const leaseExpiresAt = new Date(Math.min(Date.now() + 60_000, Date.parse(delivery.expires_at)));
+      await client.query(
+        `UPDATE task_context_deliveries SET lease_id=$2,lease_expires_at=$3,delivered_at=COALESCE(delivered_at,now()) WHERE task_run_id=$1`,
+        [req.params.id, body.leaseId, leaseExpiresAt],
+      );
+      await client.query('COMMIT');
+      return {
+        taskRunId: req.params.id, runtimeInstanceId: body.runtimeInstanceId,
+        assignmentId: delivery.assignment_id, snapshotId: delivery.context_snapshot_id,
+        runtimeContextHash: delivery.runtime_context_hash,
+        keyId: delivery.key_id, expiresAt: delivery.expires_at, leaseId: body.leaseId,
+        leaseExpiresAt, envelope: delivery.envelope,
+      };
+    } catch (e: any) {
+      await client.query('ROLLBACK').catch(() => {});
+      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error');
+    } finally { client.release(); }
+  }
+  app.post('/api/v1/task-runs/:id/context-delivery', async (req, reply) => deliverContext(req, reply, false));
+  app.post('/api/v1/task-runs/:id/context-delivery/ack', async (req, reply) => deliverContext(req, reply, true));
+
+  app.get('/api/v1/context-snapshots/:id', async (req, reply) => {
+    const { rows } = await pool.query('SELECT * FROM context_snapshots WHERE id=$1', [(req.params as any).id]);
+    if (!rows[0]) return fail(reply, 404, 'CONTEXT_SNAPSHOT_NOT_FOUND', 'context snapshot not found');
+    const delivery = await pool.query(
+      `SELECT key_id,expires_at,lease_id,lease_expires_at,delivered_at,acknowledged_at,(envelope IS NOT NULL) AS available
+       FROM task_context_deliveries WHERE context_snapshot_id=$1`,
+      [(req.params as any).id],
+    );
+    return {
+      ...rows[0], sensitiveTextStored: rows[0].status === 'legacy' ? null : false,
+      contextDelivery: delivery.rows[0] ?? null,
+    };
+  });
+
+  // TaskRun 状态机（§3.6.1，TC-RUN-03 按 C3 接入复核与终止链；见 task-run-state.ts）
+  const TASKRUN_TRANSITIONS_GUARD = TASKRUN_TRANSITIONS;
+
+  async function transitionTaskRun(id: string, to: string, checkpointRef?: string, result?: unknown): Promise<any> {
+    const cur = await pool.query('SELECT * FROM task_run WHERE id=$1', [id]);
+    if (!cur.rows[0]) throw { status: 404, code: 'RUN_NOT_FOUND', message: 'task run not found' };
+    const task = cur.rows[0];
+    const from = task.status as string;
+    if (!(TASKRUN_TRANSITIONS_GUARD[to] ?? []).includes(from)) {
+      throw { status: 409, code: 'RUN_INVALID_TRANSITION', message: `cannot ${to.toLowerCase()} from ${from}` };
+    }
+    if (to === 'DISPATCHING' && task.assignment_id) {
+      assertAssignmentReady(await loadAssignment(task.assignment_id), task.package_release_id);
+    }
+    // H-1=A 槽位口径：AWAITING_REVIEW 不占执行槽位；上限默认 0=不限制（既有行为不变）。
+    if (to === 'DISPATCHING') {
+      const limit = Number(process.env.TASK_RUN_MAX_CONCURRENT_PER_INSTANCE ?? '0');
+      if (limit > 0) {
+        const active = await pool.query('SELECT count(*)::int AS n FROM task_run WHERE runtime_instance_id=$1 AND status = ANY($2::text[]) AND id<>$3', [task.runtime_instance_id, SLOT_OCCUPYING_STATUSES, id]);
+        if (Number(active.rows[0]?.n ?? 0) >= limit) {
+          throw { status: 409, code: 'TASK_RUN_CAPACITY_EXHAUSTED', message: `runtime instance reached max concurrent runs (${limit}); awaiting-review runs do not occupy a slot` };
+        }
+      }
+    }
+    const r = await pool.query(
+      'UPDATE task_run SET status=$2, checkpoint_ref=COALESCE($3, checkpoint_ref), result=COALESCE($4, result), updated_at=now() WHERE id=$1 AND status=$5 RETURNING *',
+      [id, to, checkpointRef ?? null, result === undefined ? null : JSON.stringify(result), from],
+    );
+    if (!r.rows[0]) throw { status: 409, code: 'RUN_CONFLICT', message: 'concurrent update' };
+    return r.rows[0];
+  }
+
+  const wrapRun = (handler: (req: any) => Promise<any>) => async (req: any, reply: any) => {
+    try { return await handler(req); }
+    catch (e: any) { return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error'); }
+  };
+
+  app.post('/api/v1/task-runs/:id/dispatch', wrapRun((req) => transitionTaskRun(req.params.id, 'DISPATCHING')));
+  app.post('/api/v1/task-runs/:id/start', wrapRun((req) => transitionTaskRun(req.params.id, 'RUNNING')));
+  // H-12 / TC-RUN-04：一期不提供暂停；任何入口都不得发起暂停，统一 409。
+  app.post('/api/v1/task-runs/:id/pause', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
+  app.post('/api/v1/task-runs/:id/paused', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
+  app.post('/api/v1/task-runs/:id/resume', wrapRun((req) => transitionTaskRun(req.params.id, 'RESUMING', (req.body as any)?.checkpointRef)));
+  // TC-RUN-03：带 outputTarget 的运行必须走结果投递闸门，`/complete` 不得绕道投递。
+  app.post('/api/v1/task-runs/:id/complete', wrapRun(async (req) => {
+    const body = (req.body ?? {}) as any;
+    if (body.outputTarget !== undefined) {
+      throw { status: 400, code: 'RESULT_DELIVERY_VIA_GATE_REQUIRED', message: 'result delivery must go through POST /api/v1/task-runs/:id/result so the delivery gate applies' };
+    }
+    const current = await pool.query('SELECT output_target FROM task_run WHERE id=$1', [req.params.id]);
+    if (current.rows[0]?.output_target) {
+      throw { status: 409, code: 'RESULT_DELIVERY_REQUIRED', message: 'this TaskRun has a frozen outputTarget; submit its result through POST /api/v1/task-runs/:id/result (delivery gate)' };
+    }
+    return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result);
+  }));
+  app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));
+  app.post('/api/v1/task-runs/:id/cancel', wrapRun(async (req) => {
+    // TC-FLT-02：取消请求必须记录发起人 + 原因；服务身份只来自已验证 mTLS（req.auth.serviceId），
+    // 不接受请求体/请求头自报。人工原因仅 MANUAL/SAFETY_POLICY；服务身份不得使用 MANUAL。
+    const body = (req.body ?? {}) as any;
+    const auth = (req as any).auth ?? {};
+    const serviceId = auth.serviceId as string | undefined;
+    const userId = auth.userId as string | undefined;
+    if (!serviceId && !userId) throw { status: 401, code: 'HUMAN_OR_SERVICE_IDENTITY_REQUIRED', message: 'cancel requires an authenticated user or service principal' };
+    const actor = serviceId
+      ? { type: 'SERVICE', id: `service.${serviceId}` }
+      : { type: 'USER', id: userId! };
+    if (body.requestedBy) {
+      const requested = body.requestedBy as any;
+      const requestedId = String(requested.id ?? '');
+      const matches = requested.type === actor.type && (requestedId === actor.id || requestedId === serviceId);
+      if (!matches) throw { status: 403, code: 'CANCEL_FORBIDDEN', message: 'requestedBy does not match the authenticated principal' };
+    }
+    const reason = body.reason;
+    if (reason !== 'MANUAL' && reason !== 'SAFETY_POLICY') {
+      throw { status: 400, code: 'TERMINATION_REASON_NOT_ALLOWED', message: 'cancel reason must be MANUAL or SAFETY_POLICY' };
+    }
+    if (actor.type === 'SERVICE' && reason === 'MANUAL') {
+      throw { status: 400, code: 'TERMINATION_REASON_NOT_ALLOWED', message: 'service principals may only cancel with SAFETY_POLICY' };
+    }
+    const idempotencyKey = typeof body.idempotencyKey === 'string' && body.idempotencyKey ? body.idempotencyKey : null;
+    if (idempotencyKey) {
+      const existing = await pool.query('SELECT * FROM task_cancel_request WHERE task_run_id=$1 AND idempotency_key=$2', [req.params.id, idempotencyKey]);
+      if (existing.rows[0]) return { requestId: existing.rows[0].request_id, status: 'CANCEL_REQUESTED', requestedBy: { type: existing.rows[0].requested_by_type, id: existing.rows[0].requested_by_id }, reason: existing.rows[0].reason, duplicated: true };
+    }
+    await authorizeTask(pool, req, req.params.id);
+    const requestId = `cancel.${randomUUID()}`;
+    const via = serviceId ? `mTLS(service.${serviceId})` : 'SSO';
+    await pool.query(
+      `INSERT INTO task_cancel_request (request_id,task_run_id,requested_by_type,requested_by_id,reason,via,outcome,idempotency_key)
+       VALUES ($1,$2,$3,$4,$5,$6,'ACCEPTED',$7)`,
+      [requestId, req.params.id, actor.type, actor.id, reason, via, idempotencyKey],
+    );
+    await pool.query(
+      `INSERT INTO authz_log (user_id,resource,action,data_scope,allowed) VALUES ($1,$2,'task.cancel',$3,true)`,
+      [actor.id, `task_run:${req.params.id}`, reason],
+    );
+    const task = await transitionTaskRun(req.params.id, 'CANCEL_REQUESTED');
+    return { requestId, status: task.status, task, requestedBy: actor, reason, via, duplicated: false };
+  }));
+  app.post('/api/v1/task-runs/:id/cancelled', wrapRun((req) => transitionTaskRun(req.params.id, 'CANCELLED')));
+  app.post('/api/v1/task-runs/:id/archive', wrapRun((req) => transitionTaskRun(req.params.id, 'ARCHIVED')));
+
+  // ==================== RuntimeAssignment（实例 × 岗位）====================
+  app.get('/api/v1/runtime-assignments', async (req) => {
+    const { runtimeInstanceId, roleId } = req.query as any;
+    const requested = (req.query as any).tenantId as string | undefined;
+    const scope = (req as any).tenantScope ?? (requested ? [requested] : []);
+    const args: unknown[] = [];
+    let sql = `SELECT a.*, pr.artifact_id AS desired_artifact_id, pr.content_digest AS desired_content_digest,
+      (a.desired_release_id IS NOT NULL AND (
+        a.observed_artifact_id IS DISTINCT FROM pr.artifact_id OR
+        a.observed_digest IS DISTINCT FROM pr.content_digest
+      )) AS drift
+      FROM runtime_assignments a
+      JOIN runtime_instance ri ON ri.id=a.runtime_instance_id
+      JOIN node n ON n.id=ri.node_id
+      LEFT JOIN package_release pr ON pr.id=a.desired_release_id WHERE 1=1`;
+    if ((req as any).auth?.nodeId) { args.push((req as any).auth.nodeId); sql += ` AND ri.node_id = $${args.length}`; }
+    else if (scope.length) { args.push(scope); sql += ` AND n.tenant_id = ANY($${args.length})`; }
+    if (runtimeInstanceId) { args.push(runtimeInstanceId); sql += ` AND a.runtime_instance_id = $${args.length}`; }
+    if (roleId) { args.push(roleId); sql += ` AND a.role_id = $${args.length}`; }
+    sql += ' ORDER BY a.id LIMIT 200';
+    const { rows } = await pool.query(sql, args);
+    return { items: rows, nextCursor: null };
+  });
+  app.post('/api/v1/runtime-assignments', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.runtimeInstanceId || !b.roleId) return fail(reply, 400, 'ASSIGNMENT_FIELDS_REQUIRED', 'runtimeInstanceId/roleId are required');
+    if (b.desiredReleaseId) {
+      const target = await pool.query(
+        `SELECT pr.id, pr.status, rp.role_id, rd.tenant_id FROM package_release pr
+         JOIN build_artifact ba ON ba.id=pr.artifact_id
+         JOIN role_package rp ON rp.id=ba.role_package_id
+         JOIN role_definition rd ON rd.id=rp.role_id WHERE pr.id=$1`,
+        [b.desiredReleaseId],
+      );
+      if (!target.rows[0]) return fail(reply, 404, 'RELEASE_NOT_FOUND', 'package release not found');
+      if (!['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'].includes(target.rows[0].status)) {
+        return fail(reply, 409, 'RELEASE_NOT_DEPLOYABLE', 'package release is not approved for deployment');
+      }
+      if (target.rows[0].role_id !== b.roleId) {
+        return fail(reply, 409, 'ASSIGNMENT_ROLE_RELEASE_MISMATCH', 'Release RolePackage belongs to another role');
+      }
+      if (process.env.AUTH_DISABLED !== 'true') {
+        const instance = await pool.query('SELECT n.tenant_id FROM runtime_instance ri JOIN node n ON n.id=ri.node_id WHERE ri.id=$1', [b.runtimeInstanceId]);
+        if (instance.rows[0]?.tenant_id !== target.rows[0].tenant_id) return fail(reply, 403, 'CROSS_TENANT_ASSIGNMENT', 'release and runtime instance must belong to the same tenant');
+      }
+    }
+    const id = b.id ?? `asg.${Date.now()}`;
+    const { rows } = await pool.query(
+      `INSERT INTO runtime_assignments
+       (id, runtime_instance_id, role_id, desired_release_id, accept_new_tasks, state, observed_accept_new_tasks)
+       VALUES ($1,$2,$3,$4,$5,'pending',false)
+       ON CONFLICT (runtime_instance_id, role_id) DO UPDATE SET
+         desired_release_id=EXCLUDED.desired_release_id,
+         accept_new_tasks=EXCLUDED.accept_new_tasks,
+         state=CASE WHEN runtime_assignments.desired_release_id IS DISTINCT FROM EXCLUDED.desired_release_id
+           THEN 'pending' ELSE runtime_assignments.state END,
+         observed_accept_new_tasks=CASE WHEN runtime_assignments.desired_release_id IS DISTINCT FROM EXCLUDED.desired_release_id
+           THEN false ELSE runtime_assignments.observed_accept_new_tasks END,
+         revision=runtime_assignments.revision+1, updated_at=now()
+       RETURNING *`,
+      [id, b.runtimeInstanceId, b.roleId, b.desiredReleaseId ?? null, b.acceptNewTasks ?? false],
+    );
+    return rows[0];
+  });
+  app.post('/api/v1/runtime-assignments/:id/heartbeat', async (req, reply) => {
+    const { id } = req.params as any;
+    const b = req.body as any;
+    const current = await pool.query(
+      `SELECT a.*, pr.artifact_id, pr.content_digest FROM runtime_assignments a
+       LEFT JOIN package_release pr ON pr.id=a.desired_release_id WHERE a.id=$1`,
+      [id],
+    );
+    const a = current.rows[0];
+    if (!a) return fail(reply, 404, 'ASSIGNMENT_NOT_FOUND', 'runtime assignment not found');
+    const observedMatches = Boolean(a.desired_release_id)
+      && b.observedArtifactId === a.artifact_id && b.observedDigest === a.content_digest;
+    const ready = b.status === 'ready' && observedMatches;
+    const observedAccept = ready && a.accept_new_tasks && b.acceptNewTasks === true;
+    const state = !a.desired_release_id ? 'pending' : ready ? 'ready'
+      : ['deploying', 'paused', 'offline'].includes(b.status) ? b.status : 'drift';
+    const { rows } = await pool.query(
+      `UPDATE runtime_assignments SET observed_artifact_id=$2, observed_digest=$3, state=$4,
+       observed_accept_new_tasks=$5, last_heartbeat=now(), last_error=$6, updated_at=now()
+       WHERE id=$1 RETURNING *`,
+      [id, b.observedArtifactId ?? null, b.observedDigest ?? null, state, observedAccept, b.lastError ?? null],
+    );
+    return { ...rows[0], drift: !ready && Boolean(a.desired_release_id) };
+  });
+}

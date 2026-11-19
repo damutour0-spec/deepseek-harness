@@ -1,0 +1,24 @@
+{
+  "egress": {
+    "default": "deny",
+    "allow": [
+      "api.example.com",
+      "*.partner.example.com"
+    ],
+    "deny": [
+      "*.blocked.example"
+    ],
+    "allowPrivateNetwork": false
+  },
+  "mcp": {
+    "default": "deny",
+    "allow": [
+      "github:read_*",
+      "warehouse:query_*"
+    ],
+    "deny": [
+      "github:delete_*",
+      "*:*.write"
+    ]
+  }
+}

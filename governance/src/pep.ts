@@ -24,7 +24,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { canonicalRequestHash } from './canonical-request.js';
 import { actionEntry } from './action-registry.js';
-import { buildPrincipal, evaluateDecision, type AuthzDecision, type AuthzPrincipal } from './pdp.js';
+import { routeDecisionCacheForMode } from './decision-cache.js';
+import { buildPrincipal, evaluateDecision, type AuthzDecision, type AuthzPrincipal, type DecisionCacheLike } from './pdp.js';
 import {
   ROUTE_RESOURCE_RESOLVERS, ROUTE_SECURITY_REGISTRY, checkRouteCaller, denyRoute, findRouteSecurity,
   resolveRouteResource, routeSecurityKey, type RouteGuardOptions, type RouteSecurityDb,
@@ -51,6 +52,8 @@ export interface RoutePepResult {
   decision: AuthzDecision | null;
   legacy: { allowed: boolean; code: string | null; status: number | null };
   diff: PepDiff;
+  /** D-03／H-SEC-06：本次 Decision 是否复用缓存（仅 R0/R1 普通只读 PERMIT 可命中）。 */
+  cacheHit: boolean;
   failure: { code: string; message: string } | null;
 }
 
@@ -138,7 +141,7 @@ export async function evaluateRoutePep(
   db: RouteSecurityDb,
   entry: RouteSecurityEntry,
   req: FastifyRequest,
-  options: { mode?: EffectivePepMode; resource?: string } = {},
+  options: { mode?: EffectivePepMode; resource?: string; cache?: DecisionCacheLike | null } = {},
 ): Promise<RoutePepResult> {
   const action = String(entry.security.action ?? '');
   const mode: EffectivePepMode = options.mode ?? (pepModeForRoute(entry.id) === 'enforce' ? 'enforce' : 'shadow');
@@ -150,15 +153,15 @@ export async function evaluateRoutePep(
   };
   const resource = options.resource ?? resolveRouteResource(entry, req);
   const principal = buildPrincipal((req as any).auth, { requestedTenantId: requestedTenantOf(req, entry) });
-  const base: Omit<RoutePepResult, 'decision' | 'diff' | 'failure' | 'enforced'> = {
+  const base: Omit<RoutePepResult, 'decision' | 'diff' | 'failure' | 'enforced' | 'cacheHit'> = {
     routeId: entry.id, action, mode, resource, principal, legacy,
   };
 
   if (!principal) {
-    return { ...base, enforced: mode === 'enforce', decision: null, diff: 'UNKNOWN', failure: { code: 'AUTHENTICATION_REQUIRED', message: 'an authenticated principal is required' } };
+    return { ...base, enforced: mode === 'enforce', decision: null, diff: 'UNKNOWN', cacheHit: false, failure: { code: 'AUTHENTICATION_REQUIRED', message: 'an authenticated principal is required' } };
   }
   if (!resource) {
-    return { ...base, enforced: mode === 'enforce', decision: null, diff: 'UNKNOWN', failure: { code: 'RESOURCE_UNRESOLVED', message: 'the route resource cannot be resolved for authorization' } };
+    return { ...base, enforced: mode === 'enforce', decision: null, diff: 'UNKNOWN', cacheHit: false, failure: { code: 'RESOURCE_UNRESOLVED', message: 'the route resource cannot be resolved for authorization' } };
   }
 
   const template = routeTemplateOf(req) ?? entry.path;
@@ -171,17 +174,19 @@ export async function evaluateRoutePep(
     body,
   });
   try {
+    const cache = options.cache !== undefined ? options.cache : routeDecisionCacheForMode();
     const evaluated = await evaluateDecision(db, principal, {
       action,
       resource,
       requestHash,
       selectedTenantId: principal.selectedTenantId,
-    });
+    }, { cache });
     return {
       ...base,
       enforced: mode === 'enforce',
       decision: evaluated.decision,
       diff: diffOf(evaluated.decision.effect === 'PERMIT', legacy.allowed),
+      cacheHit: evaluated.cache?.hit === true,
       failure: null,
     };
   } catch (error: any) {
@@ -190,6 +195,7 @@ export async function evaluateRoutePep(
       enforced: mode === 'enforce',
       decision: null,
       diff: 'UNKNOWN',
+      cacheHit: false,
       failure: { code: AUTHORIZATION_UNAVAILABLE_CODE, message: 'authorization policy storage is unavailable; decision not issued' },
     };
   }
@@ -213,6 +219,8 @@ export async function recordRouteDecision(db: RouteSecurityDb, req: FastifyReque
     enforced: result.enforced,
     legacy: result.legacy,
     diff: result.diff,
+    cacheHit: result.cacheHit,
+    cacheKey: decision.cacheKey,
   };
   await db.query(AUTHORIZATION_DECISION_INSERT, [
     decision.decisionId,
@@ -310,7 +318,7 @@ export function registerRoutePep(
       result = {
         routeId: entry.id, action: entry.security.action, mode: perRoute, enforced: perRoute === 'enforce',
         resource: null, principal: null, decision: null,
-        legacy: { allowed: false, code: null, status: null }, diff: 'UNKNOWN',
+        legacy: { allowed: false, code: null, status: null }, diff: 'UNKNOWN', cacheHit: false,
         failure: { code: AUTHORIZATION_UNAVAILABLE_CODE, message: 'route PEP failed before issuing a decision' },
       };
     }

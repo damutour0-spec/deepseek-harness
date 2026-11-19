@@ -1,0 +1,1183 @@
+========== SEC-05 FILE ATTRS ==========
+sec-03-reconcile-2026-11-13.md.bak-20261113-sec05: SHA256=A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C Size=23447 BOM=False Style=LF CRLF=0 LF=247 CR=0 InvalidUTF8=False Lines=247
+sec-03-reconcile-2026-11-13.md: SHA256=BFA1323B384FA46128CC4F26896001BE3E37D246882ED3F5E6DD0BA0B1EE1588 Size=25854 BOM=False Style=LF CRLF=0 LF=268 CR=0 InvalidUTF8=False Lines=268
+permission-matrix.md.bak-20261113-sec05: SHA256=D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D Size=51188 BOM=False Style=LF CRLF=0 LF=341 CR=0 InvalidUTF8=False Lines=341
+permission-matrix.md: SHA256=CA90EB121F9CEF8A58BACC33829C93775EA0E11204A57E9491745771715C7809 Size=52186 BOM=False Style=LF CRLF=0 LF=348 CR=0 InvalidUTF8=False Lines=348
+
+========== SEC-05 NUMSTAT / PREFIX ==========
+NUMSTAT reconcile bak-sec05 -> current: 21	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-sec05" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md"
+
+===== PREFIX CHECK: reconcile bak-sec05 -> current =====
+  older size=23447 sha=A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C
+  newer size=25854 sha=BFA1323B384FA46128CC4F26896001BE3E37D246882ED3F5E6DD0BA0B1EE1588
+  RESULT: STRICT APPEND
+  suffix bytes=2407
+  added 21 lines L248-L268
+    +L248 [LF] 
+    +L249 [LF] ## 11. Manager 裁定（2026-11-13 17:37）
+    +L250 [LF] 
+    +L251 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。本节是 TC-D3-SEC-05 卡（§7.1、§10.2、§10.3）的 Manager 定案，属实施口径。
+    +L252 [LF] 
+    +L253 [LF] 1. **角色定名（定案）**：正式角色名为 `tenant-gateway-admin`；`tenant-admin`（`governance/src/gateway.ts:82` 占位）记为旧名（alias）。逻辑角色 `tenant_admin`（`./permission-matrix.md:220`）的范围不扩大，不包括网关规则。§10.1 的「SEC 建议」据此定案；`./permission-matrix.md` 末尾已追加定案注，原行未改。
+    +L254 [LF] 2. **`role_assignment`（定案，对应 §10.3）**：
+    +L255 [LF]    - 一期按方案 **C**：持有租户级管理角色的用户只能属于一个租户。授予时（`governance/src/policy.ts:26` 写入 `role_assignment`）校验 `user_tenants` 只有 1 条；使用时（如 `gateway.ts` 的规则写入判定）若 `tenantIds.length !== 1`，fail-closed 拒绝。
+    +L256 [LF]    - 二期按方案 **A**：`role_assignment` 增加 `tenant_id`。
+    +L257 [LF]    - 方案 B 不采用。
+    +L258 [LF] 3. **权限点映射接入（定案，SEC 实现项，列入本卡）**：
+    +L259 [LF]    - 归属 SEC，作为 TC-D3-SEC-05 的实现项。
+    +L260 [LF]    - 范围：生产认证钩子 `governance/src/index.ts:96-101`，以及 `AUTH_DISABLED`（`:69`）、服务 mTLS、节点证书分支，都要填 `auth.permissions`（由角色→权限点映射表经注册表 canonical/aliases 解析生成）。
+    +L261 [LF]    - 接入完成前的统一口径：**当前只按角色生效**。任何文档都不对外宣称「可以按权限点单独授予」。
+    +L262 [LF]    - 已核对到的不符合口径的表述：
+    +L263 [LF]      - `./permission-matrix.md:279`（SEC-01 F1 小节）写「也可以通过 `auth.permissions` 显式授予」。已在该文件末尾追加更正注，原行未改。
+    +L264 [LF]      - QA 报告 `../EAAGP-004-v2/qa/sec-f1-f3-resource-revocation-reverify-2026-11-13.md:110`（L3）写「显式权限点的路径已经可用」。这是 QA 的文档，SEC 未改，提请 QA／Manager 处理。
+    +L265 [LF] 4. **注册表（定案）**：
+    +L266 [LF]    - 认可 `sec.securityincident.create`（R2，`./action-registry.json:117`）及别名 `sec.security_incident.create`。
+    +L267 [LF]    - 认可一期不写 `retirements`（替代关系见 §8）。
+    +L268 [LF]    - **冻结前置项（本卡待办）**：注册表改为 `frozen` 之前，给已有条目补齐 `owner`。本轮只登记，不改 `./action-registry.json`。
+NUMSTAT perm-matrix bak-sec05 -> current: 7	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-sec05" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md"
+
+===== PREFIX CHECK: perm-matrix bak-sec05 -> current =====
+  older size=51188 sha=D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D
+  newer size=52186 sha=CA90EB121F9CEF8A58BACC33829C93775EA0E11204A57E9491745771715C7809
+  RESULT: STRICT APPEND
+  suffix bytes=998
+  added 7 lines L342-L348
+    +L342 [LF] 
+    +L343 [LF] ### 5. Manager 定案与口径更正（2026-11-13 17:37）
+    +L344 [LF] 
+    +L345 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §11。
+    +L346 [LF] 
+    +L347 [LF] - **角色定案**：第 333 行「SEC 建议，待 Manager 确认」已由 Manager 定案。正式角色名为 `tenant-gateway-admin`，`tenant-admin` 记为旧名（alias）；`tenant_admin`（第 220 行）的范围不扩大。
+    +L348 [LF] - **更正第 279 行**：第 279 行「也可以通过 `auth.permissions` 显式授予」与生产链路不符。生产认证钩子 `governance/src/index.ts:96-101`，以及 `AUTH_DISABLED`、服务 mTLS、节点证书分支，都不填 `auth.permissions`，所以这三个权限点**当前只按角色生效**，不能按权限点单独授予。权限点映射接入归 SEC，是 TC-D3-SEC-05 的实现项；接入完成前，本文件各处一律按「当前只按角色生效」理解（第 341 行「生效前提」同此口径）。
+
+bak-sec05 reconcile equals prior current A14B8919...1A0C? A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C
+bak-sec05 perm-matrix equals prior current D8B0C118...661D? D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D
+
+========== CHECKLIST CHAIN ==========
+NUMSTAT bak-1703->bak-1711: 3	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1703" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1711"
+
+===== PREFIX CHECK: bak-1703 -> bak-1711 =====
+  older size=19639 sha=C613C7F420C583A54BB2CC17DBAD93BEEB900C8E78F4D59B6438E2191088CAD0
+  newer size=20827 sha=AED788F5FB8C68D81017C87C3C1ED64D23C2CB30B16035E65637B5AEF238E9B0
+  NOT strict append. common_prefix_bytes=8625 older_tail=11014 newer_tail=12202
+  older_lines=262 newer_lines=265
+  first differing line 1-based=91
+  older[91] CRLF inv=False '边界：终止是撤权的效果，不新增授权判定；租户停用与 Grant 撤销触发全量收敛；本表不改变判定顺序、默认拒绝与六段幂等键语义。'
+  newer[91] CRLF inv=False '> **SEC-01 对齐注引用（2026-11-13，只追加）**：上表第 80–83 行的终止状态（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`）与安全点分级（`SP0`～`SP3`），对 TaskRun 以对齐注为准：一期终止状态仍为 `CANCELLED`（[decision-log §6「SP3 强杀后的终止码：一期沿用 `CANCELLED`」](../EAAGP-004-v2/decisions/decision-log-2026-11-13.md)）；取消按 H-12 的 SP1→SP2→SP3 映射（[H-12](../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md)）。详见 [task-order.md 末尾「SEC-01 对齐注」](./task-order.md) 第 3 节第 2、3 条（对齐注依据 D-18 / TC-D3-ARC-03）。上表原文未改。'
+NUMSTAT bak-1711->bak-1729: 17	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1711" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1729"
+
+===== PREFIX CHECK: bak-1711 -> bak-1729 =====
+  older size=20827 sha=AED788F5FB8C68D81017C87C3C1ED64D23C2CB30B16035E65637B5AEF238E9B0
+  newer size=23025 sha=022FBB08E3D838688B7C55DD15D5CC1E35FE7E4CAEFE8889E242C3B9DF136C0B
+  RESULT: STRICT APPEND
+  suffix bytes=2198
+  added 17 lines L266-L282
+    +L266 [CRLF] 
+    +L267 [CRLF] ## SEC-01 引用注更正（2026-11-13）
+    +L268 [CRLF] 
+    +L269 [CRLF] > 只追加，不改上文：第 91 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正第 91 行「SEC-01 对齐注引用」的适用范围。
+    +L270 [CRLF] 
+    +L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+    +L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+    +L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+    +L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+    +L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+    +L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+    +L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+    +L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+    +L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+    +L280 [CRLF] 
+    +L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+    +L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+NUMSTAT bak-1729->bak-cancelscope: 23	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1729" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-cancelscope"
+
+===== PREFIX CHECK: bak-1729 -> bak-cancelscope =====
+  older size=23025 sha=022FBB08E3D838688B7C55DD15D5CC1E35FE7E4CAEFE8889E242C3B9DF136C0B
+  newer size=25466 sha=87EAC5EF307DFA558B593282E373F53AEFEF08E910B7F88C0E5BE2F8F980D1F9
+  RESULT: STRICT APPEND
+  suffix bytes=2441
+  added 23 lines L283-L305
+    +L283 [LF] 
+    +L284 [LF] ## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+    +L285 [LF] 
+    +L286 [LF] > 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+    +L287 [LF] 
+    +L288 [LF] 依据：
+    +L289 [LF] - decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+    +L290 [LF] - H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+    +L291 [LF] - H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+    +L292 [LF] - RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+    +L293 [LF] 
+    +L294 [LF] 1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+    +L295 [LF] 2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+    +L296 [LF] 3. **第 80、83 行终止状态**：
+    +L297 [LF]    - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+    +L298 [LF]    - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+    +L299 [LF]    - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+    +L300 [LF]    - 第 83 行的 10000ms 宽限保留。
+    +L301 [LF]    - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+    +L302 [LF] 4. **与本文件已有 SEC 注的冲突**：
+    +L303 [LF]    - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+    +L304 [LF]    - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+    +L305 [LF]    - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+NUMSTAT bak-cancelscope->bak-1733: 12	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-cancelscope" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1733"
+
+===== PREFIX CHECK: bak-cancelscope -> bak-1733 =====
+  older size=25466 sha=87EAC5EF307DFA558B593282E373F53AEFEF08E910B7F88C0E5BE2F8F980D1F9
+  newer size=27617 sha=0A17EDF63C28FF4BE992AE7B38252AB3DB8765ADB7B9D86C6DEB324C082203D5
+  RESULT: STRICT APPEND
+  suffix bytes=2151
+  added 12 lines L306-L317
+    +L306 [CRLF] 
+    +L307 [CRLF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+    +L308 [CRLF] 
+    +L309 [CRLF] > 只追加，不改上文：第 266–282 行的「SEC-01 引用注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 271 行「`CANCELLED` 只适用于 SP3 强杀后的终止码」的表述**：那句话把范围写小了，上一条更正注的其余内容不变。本条与上文「ARC-04 更正注」第 3 条一致，回应该注第 4 条中对第 271 行的更正请求。
+    +L310 [CRLF] 
+    +L311 [CRLF] 1. **`CANCELLED` 覆盖两条路径**：
+    +L312 [CRLF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+    +L313 [CRLF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+    +L314 [CRLF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+    +L315 [CRLF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+    +L316 [CRLF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+    +L317 [CRLF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+NUMSTAT bak-1733->current: 14	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1733" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md"
+
+===== PREFIX CHECK: bak-1733 -> current =====
+  older size=27617 sha=0A17EDF63C28FF4BE992AE7B38252AB3DB8765ADB7B9D86C6DEB324C082203D5
+  newer size=28946 sha=DAE57EADF0742F870B20F649E5FBB49C2215ADD507763225843116AFFDF49ECC
+  RESULT: STRICT APPEND
+  suffix bytes=1329
+  added 14 lines L318-L331
+    +L318 [LF] 
+    +L319 [LF] ## 补充注（D-20，2026-11-13 17:31 UTC+8）
+    +L320 [LF] 
+    +L321 [LF] > 只追加，不改上文；第 81、82 行原文仍未改。追加人：Architect。
+    +L322 [LF] 
+    +L323 [LF] 依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」，`:288`“修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s……SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）”。
+    +L324 [LF] 
+    +L325 [LF] - 两段宽限已由 Human（li）采纳，修改了 H-12:38 的单段写法。
+    +L326 [LF] - 上方「ARC-04 更正注」中以下两条据此有效：
+    +L327 [LF]   - 第 294 行（第 81 行改引用 **10s 停止宽限 + 10s 终止宽限（OQ-50）+ 30s 证据截止（OQ-51）**）
+    +L328 [LF]   - 第 295 行（第 82 行 SP1 改为 **10s**）
+    +L329 [LF] - 第 305 行“第 82 行的 SP1 时限按第 2 条改为 10s”同样有效。
+    +L330 [LF] - CANCELLED 覆盖取消路径和 SP3 路径一条，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认（`:284`）。
+    +L331 [LF] - 第 271 行 SEC 注“`CANCELLED` 只适用于 SP3 强杀后的终止码”已由 SEC 在第 307–317 行「SEC-01 更正注二（2026-11-13，Manager 裁定）」更正（第 311 行“**`CANCELLED` 覆盖两条路径**”），与本注一致。
+
+----- bak-1729 tail L260-282 total=282 -----
+  L260 [CRLF] 1. Manager 可据本决策组织 C-01～C-07 联合评审和后续实施规划；Architect 不自行修改 ADR 接受状态或任务状态。
+  L261 [CRLF] 2. 后续编码、Migration、生产权限变更和企业 E3 仍须各自 Task Order、实施条件和责任人；本清单不是直接生产操作授权。
+  L262 [CRLF] 3. 空白的人员清单、TTL／quota、保留制度、外部材料等必须在对应实施切片前补齐；未补齐不得解释为无限范围授权。
+  L263 [CRLF] 4. 已批准设计中的安全不变量不得降低：禁止自审、R3 永不离线、raw／export 分权、版本不明失败关闭、UNKNOWN 不盲重试。
+  L264 [CRLF] 5. DESIGN-E0 历史结果只保留为参考模型证据；E1～E3、QA、INTEGRATION、ACCEPTED 在实际完成前全部保持 NOT RUN。
+  L265 [CRLF] 6. 本文件保留“先不批准、随后明确批准”的更正痕迹；若后续变更决策，必须创建新的决策版本并逐项重新签批。
+  L266 [CRLF] 
+  L267 [CRLF] ## SEC-01 引用注更正（2026-11-13）
+  L268 [CRLF] 
+  L269 [CRLF] > 只追加，不改上文：第 91 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正第 91 行「SEC-01 对齐注引用」的适用范围。
+  L270 [CRLF] 
+  L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+  L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+  L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+  L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+  L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+  L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+  L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+  L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+  L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+  L280 [CRLF] 
+  L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+  L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+
+----- bak-cancelscope from 270 L270-305 total=305 -----
+  L270 [CRLF] 
+  L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+  L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+  L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+  L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+  L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+  L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+  L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+  L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+  L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+  L280 [CRLF] 
+  L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+  L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+  L283 [LF] 
+  L284 [LF] ## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+  L285 [LF] 
+  L286 [LF] > 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+  L287 [LF] 
+  L288 [LF] 依据：
+  L289 [LF] - decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+  L290 [LF] - H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+  L291 [LF] - H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+  L292 [LF] - RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+  L293 [LF] 
+  L294 [LF] 1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+  L295 [LF] 2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+  L296 [LF] 3. **第 80、83 行终止状态**：
+  L297 [LF]    - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+  L298 [LF]    - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+  L299 [LF]    - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+  L300 [LF]    - 第 83 行的 10000ms 宽限保留。
+  L301 [LF]    - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+  L302 [LF] 4. **与本文件已有 SEC 注的冲突**：
+  L303 [LF]    - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+  L304 [LF]    - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+  L305 [LF]    - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+
+----- bak-1733 from 270 L270-317 total=317 -----
+  L270 [CRLF] 
+  L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+  L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+  L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+  L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+  L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+  L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+  L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+  L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+  L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+  L280 [CRLF] 
+  L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+  L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+  L283 [LF] 
+  L284 [LF] ## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+  L285 [LF] 
+  L286 [LF] > 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+  L287 [LF] 
+  L288 [LF] 依据：
+  L289 [LF] - decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+  L290 [LF] - H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+  L291 [LF] - H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+  L292 [LF] - RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+  L293 [LF] 
+  L294 [LF] 1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+  L295 [LF] 2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+  L296 [LF] 3. **第 80、83 行终止状态**：
+  L297 [LF]    - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+  L298 [LF]    - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+  L299 [LF]    - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+  L300 [LF]    - 第 83 行的 10000ms 宽限保留。
+  L301 [LF]    - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+  L302 [LF] 4. **与本文件已有 SEC 注的冲突**：
+  L303 [LF]    - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+  L304 [LF]    - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+  L305 [LF]    - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+  L306 [CRLF] 
+  L307 [CRLF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+  L308 [CRLF] 
+  L309 [CRLF] > 只追加，不改上文：第 266–282 行的「SEC-01 引用注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 271 行「`CANCELLED` 只适用于 SP3 强杀后的终止码」的表述**：那句话把范围写小了，上一条更正注的其余内容不变。本条与上文「ARC-04 更正注」第 3 条一致，回应该注第 4 条中对第 271 行的更正请求。
+  L310 [CRLF] 
+  L311 [CRLF] 1. **`CANCELLED` 覆盖两条路径**：
+  L312 [CRLF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+  L313 [CRLF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+  L314 [CRLF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+  L315 [CRLF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+  L316 [CRLF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+  L317 [CRLF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+
+----- current checklist from 270 L270-331 total=331 -----
+  L270 [CRLF] 
+  L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+  L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+  L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+  L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+  L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+  L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+  L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+  L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+  L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+  L280 [CRLF] 
+  L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+  L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+  L283 [LF] 
+  L284 [LF] ## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+  L285 [LF] 
+  L286 [LF] > 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+  L287 [LF] 
+  L288 [LF] 依据：
+  L289 [LF] - decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+  L290 [LF] - H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+  L291 [LF] - H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+  L292 [LF] - RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+  L293 [LF] 
+  L294 [LF] 1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+  L295 [LF] 2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+  L296 [LF] 3. **第 80、83 行终止状态**：
+  L297 [LF]    - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+  L298 [LF]    - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+  L299 [LF]    - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+  L300 [LF]    - 第 83 行的 10000ms 宽限保留。
+  L301 [LF]    - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+  L302 [LF] 4. **与本文件已有 SEC 注的冲突**：
+  L303 [LF]    - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+  L304 [LF]    - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+  L305 [LF]    - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+  L306 [CRLF] 
+  L307 [CRLF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+  L308 [CRLF] 
+  L309 [CRLF] > 只追加，不改上文：第 266–282 行的「SEC-01 引用注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 271 行「`CANCELLED` 只适用于 SP3 强杀后的终止码」的表述**：那句话把范围写小了，上一条更正注的其余内容不变。本条与上文「ARC-04 更正注」第 3 条一致，回应该注第 4 条中对第 271 行的更正请求。
+  L310 [CRLF] 
+  L311 [CRLF] 1. **`CANCELLED` 覆盖两条路径**：
+  L312 [CRLF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+  L313 [CRLF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+  L314 [CRLF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+  L315 [CRLF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+  L316 [CRLF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+  L317 [CRLF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+  L318 [LF] 
+  L319 [LF] ## 补充注（D-20，2026-11-13 17:31 UTC+8）
+  L320 [LF] 
+  L321 [LF] > 只追加，不改上文；第 81、82 行原文仍未改。追加人：Architect。
+  L322 [LF] 
+  L323 [LF] 依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」，`:288`“修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s……SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）”。
+  L324 [LF] 
+  L325 [LF] - 两段宽限已由 Human（li）采纳，修改了 H-12:38 的单段写法。
+  L326 [LF] - 上方「ARC-04 更正注」中以下两条据此有效：
+  L327 [LF]   - 第 294 行（第 81 行改引用 **10s 停止宽限 + 10s 终止宽限（OQ-50）+ 30s 证据截止（OQ-51）**）
+  L328 [LF]   - 第 295 行（第 82 行 SP1 改为 **10s**）
+  L329 [LF] - 第 305 行“第 82 行的 SP1 时限按第 2 条改为 10s”同样有效。
+  L330 [LF] - CANCELLED 覆盖取消路径和 SP3 路径一条，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认（`:284`）。
+  L331 [LF] - 第 271 行 SEC 注“`CANCELLED` 只适用于 SP3 强杀后的终止码”已由 SEC 在第 307–317 行「SEC-01 更正注二（2026-11-13，Manager 裁定）」更正（第 311 行“**`CANCELLED` 覆盖两条路径**”），与本注一致。
+
+========== CHECKLIST SUSPICIOUS / MOJIBAKE ==========
+  bak-1703 L45 possible-mojibake utf8='- 附加条件：__________________________________________________' gbk='- 闄勫姞鏉′欢锛歘_________________________________________________'
+  bak-1703 L46 possible-mojibake utf8='- 决策人／日期：________________________________________________' gbk='- 鍐崇瓥浜猴紡鏃ユ湡锛歘_______________________________________________'
+  bak-1703 L112 possible-mojibake utf8='- 发布 quorum／职责组：_________________________________________' gbk='- 鍙戝竷 quorum锛忚亴璐ｇ粍锛歘________________________________________'
+  bak-1703 L115 possible-mojibake utf8='- 附加条件：____________________________________________________' gbk='- 闄勫姞鏉′欢锛歘___________________________________________________'
+  bak-1703 L116 possible-mojibake utf8='- 决策人／RBR Owner／日期：_____________________________________' gbk='- 鍐崇瓥浜猴紡RBR Owner锛忔棩鏈燂細_____________________________________'
+  bak-1703 L137 possible-mojibake utf8='- R1 动作白名单：________________________________________________' gbk='- R1 鍔ㄤ綔鐧藉悕鍗曪細________________________________________________'
+  bak-1703 L164 possible-mojibake utf8='- WORM／SOC 责任人与材料：_______________________________________' gbk='- WORM锛廠OC 璐ｄ换浜轰笌鏉愭枡锛歘______________________________________'
+  bak-1703 L191 possible-mojibake utf8='## 8. H-SEC-07 外部 UNKNOWN、重试与业务补偿' gbk='## 8. H-SEC-07 澶栭儴 UNKNOWN銆侀噸璇曚笌涓氬姟琛ュ伩'
+  bak-1703 L211 possible-mojibake utf8='- 补偿责任人／流程：________________________________________________' gbk='- 琛ュ伩璐ｄ换浜猴紡娴佺▼锛歘_______________________________________________'
+  bak-1703 L212 possible-mojibake utf8='- 决策人／业务 Owner／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡涓氬姟 Owner锛忔棩鏈燂細______________________________________'
+  bak-1703 L234 possible-mojibake utf8='- 企业 CA 责任人／材料位置：_____________________________________' gbk='- 浼佷笟 CA 璐ｄ换浜猴紡鏉愭枡浣嶇疆锛歘____________________________________'
+  bak-1703 L236 possible-mojibake utf8='- SOC／WORM Owner／测试实例：____________________________________' gbk='- SOC锛廤ORM Owner锛忔祴璇曞疄渚嬶細____________________________________'
+  bak-1703 L238 possible-mojibake utf8='- 决策人／企业责任人／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡浼佷笟璐ｄ换浜猴紡鏃ユ湡锛歘_____________________________________'
+  bak-1711 L45 possible-mojibake utf8='- 附加条件：__________________________________________________' gbk='- 闄勫姞鏉′欢锛歘_________________________________________________'
+  bak-1711 L46 possible-mojibake utf8='- 决策人／日期：________________________________________________' gbk='- 鍐崇瓥浜猴紡鏃ユ湡锛歘_______________________________________________'
+  bak-1711 L114 possible-mojibake utf8='- 发布 quorum／职责组：_________________________________________' gbk='- 鍙戝竷 quorum锛忚亴璐ｇ粍锛歘________________________________________'
+  bak-1711 L117 possible-mojibake utf8='- 附加条件：____________________________________________________' gbk='- 闄勫姞鏉′欢锛歘___________________________________________________'
+  bak-1711 L118 possible-mojibake utf8='- 决策人／RBR Owner／日期：_____________________________________' gbk='- 鍐崇瓥浜猴紡RBR Owner锛忔棩鏈燂細_____________________________________'
+  bak-1711 L139 possible-mojibake utf8='- R1 动作白名单：________________________________________________' gbk='- R1 鍔ㄤ綔鐧藉悕鍗曪細________________________________________________'
+  bak-1711 L166 possible-mojibake utf8='- WORM／SOC 责任人与材料：_______________________________________' gbk='- WORM锛廠OC 璐ｄ换浜轰笌鏉愭枡锛歘______________________________________'
+  bak-1711 L194 possible-mojibake utf8='## 8. H-SEC-07 外部 UNKNOWN、重试与业务补偿' gbk='## 8. H-SEC-07 澶栭儴 UNKNOWN銆侀噸璇曚笌涓氬姟琛ュ伩'
+  bak-1711 L214 possible-mojibake utf8='- 补偿责任人／流程：________________________________________________' gbk='- 琛ュ伩璐ｄ换浜猴紡娴佺▼锛歘_______________________________________________'
+  bak-1711 L215 possible-mojibake utf8='- 决策人／业务 Owner／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡涓氬姟 Owner锛忔棩鏈燂細______________________________________'
+  bak-1711 L237 possible-mojibake utf8='- 企业 CA 责任人／材料位置：_____________________________________' gbk='- 浼佷笟 CA 璐ｄ换浜猴紡鏉愭枡浣嶇疆锛歘____________________________________'
+  bak-1711 L239 possible-mojibake utf8='- SOC／WORM Owner／测试实例：____________________________________' gbk='- SOC锛廤ORM Owner锛忔祴璇曞疄渚嬶細____________________________________'
+  bak-1711 L241 possible-mojibake utf8='- 决策人／企业责任人／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡浼佷笟璐ｄ换浜猴紡鏃ユ湡锛歘_____________________________________'
+  bak-1729 L45 possible-mojibake utf8='- 附加条件：__________________________________________________' gbk='- 闄勫姞鏉′欢锛歘_________________________________________________'
+  bak-1729 L46 possible-mojibake utf8='- 决策人／日期：________________________________________________' gbk='- 鍐崇瓥浜猴紡鏃ユ湡锛歘_______________________________________________'
+  bak-1729 L114 possible-mojibake utf8='- 发布 quorum／职责组：_________________________________________' gbk='- 鍙戝竷 quorum锛忚亴璐ｇ粍锛歘________________________________________'
+  bak-1729 L117 possible-mojibake utf8='- 附加条件：____________________________________________________' gbk='- 闄勫姞鏉′欢锛歘___________________________________________________'
+  bak-1729 L118 possible-mojibake utf8='- 决策人／RBR Owner／日期：_____________________________________' gbk='- 鍐崇瓥浜猴紡RBR Owner锛忔棩鏈燂細_____________________________________'
+  bak-1729 L139 possible-mojibake utf8='- R1 动作白名单：________________________________________________' gbk='- R1 鍔ㄤ綔鐧藉悕鍗曪細________________________________________________'
+  bak-1729 L166 possible-mojibake utf8='- WORM／SOC 责任人与材料：_______________________________________' gbk='- WORM锛廠OC 璐ｄ换浜轰笌鏉愭枡锛歘______________________________________'
+  bak-1729 L194 possible-mojibake utf8='## 8. H-SEC-07 外部 UNKNOWN、重试与业务补偿' gbk='## 8. H-SEC-07 澶栭儴 UNKNOWN銆侀噸璇曚笌涓氬姟琛ュ伩'
+  bak-1729 L214 possible-mojibake utf8='- 补偿责任人／流程：________________________________________________' gbk='- 琛ュ伩璐ｄ换浜猴紡娴佺▼锛歘_______________________________________________'
+  bak-1729 L215 possible-mojibake utf8='- 决策人／业务 Owner／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡涓氬姟 Owner锛忔棩鏈燂細______________________________________'
+  bak-1729 L237 possible-mojibake utf8='- 企业 CA 责任人／材料位置：_____________________________________' gbk='- 浼佷笟 CA 璐ｄ换浜猴紡鏉愭枡浣嶇疆锛歘____________________________________'
+  bak-1729 L239 possible-mojibake utf8='- SOC／WORM Owner／测试实例：____________________________________' gbk='- SOC锛廤ORM Owner锛忔祴璇曞疄渚嬶細____________________________________'
+  bak-1729 L241 possible-mojibake utf8='- 决策人／企业责任人／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡浼佷笟璐ｄ换浜猴紡鏃ユ湡锛歘_____________________________________'
+  bak-cancelscope L45 possible-mojibake utf8='- 附加条件：__________________________________________________' gbk='- 闄勫姞鏉′欢锛歘_________________________________________________'
+  bak-cancelscope L46 possible-mojibake utf8='- 决策人／日期：________________________________________________' gbk='- 鍐崇瓥浜猴紡鏃ユ湡锛歘_______________________________________________'
+  bak-cancelscope L114 possible-mojibake utf8='- 发布 quorum／职责组：_________________________________________' gbk='- 鍙戝竷 quorum锛忚亴璐ｇ粍锛歘________________________________________'
+  bak-cancelscope L117 possible-mojibake utf8='- 附加条件：____________________________________________________' gbk='- 闄勫姞鏉′欢锛歘___________________________________________________'
+  bak-cancelscope L118 possible-mojibake utf8='- 决策人／RBR Owner／日期：_____________________________________' gbk='- 鍐崇瓥浜猴紡RBR Owner锛忔棩鏈燂細_____________________________________'
+  bak-cancelscope L139 possible-mojibake utf8='- R1 动作白名单：________________________________________________' gbk='- R1 鍔ㄤ綔鐧藉悕鍗曪細________________________________________________'
+  bak-cancelscope L166 possible-mojibake utf8='- WORM／SOC 责任人与材料：_______________________________________' gbk='- WORM锛廠OC 璐ｄ换浜轰笌鏉愭枡锛歘______________________________________'
+  bak-cancelscope L194 possible-mojibake utf8='## 8. H-SEC-07 外部 UNKNOWN、重试与业务补偿' gbk='## 8. H-SEC-07 澶栭儴 UNKNOWN銆侀噸璇曚笌涓氬姟琛ュ伩'
+  bak-cancelscope L214 possible-mojibake utf8='- 补偿责任人／流程：________________________________________________' gbk='- 琛ュ伩璐ｄ换浜猴紡娴佺▼锛歘_______________________________________________'
+  bak-cancelscope L215 possible-mojibake utf8='- 决策人／业务 Owner／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡涓氬姟 Owner锛忔棩鏈燂細______________________________________'
+  bak-cancelscope L237 possible-mojibake utf8='- 企业 CA 责任人／材料位置：_____________________________________' gbk='- 浼佷笟 CA 璐ｄ换浜猴紡鏉愭枡浣嶇疆锛歘____________________________________'
+  bak-cancelscope L239 possible-mojibake utf8='- SOC／WORM Owner／测试实例：____________________________________' gbk='- SOC锛廤ORM Owner锛忔祴璇曞疄渚嬶細____________________________________'
+  bak-cancelscope L241 possible-mojibake utf8='- 决策人／企业责任人／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡浼佷笟璐ｄ换浜猴紡鏃ユ湡锛歘_____________________________________'
+  bak-cancelscope L291 possible-mojibake utf8='- H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）' gbk='- H-4 / OQ-50銆丱Q-51锛坄../EAAGP-004-v2/decisions/adopted-decisions.md:89`鈥淥Q-50=10s / OQ-51=30s鈥濓級'
+  bak-1733 L45 possible-mojibake utf8='- 附加条件：__________________________________________________' gbk='- 闄勫姞鏉′欢锛歘_________________________________________________'
+  bak-1733 L46 possible-mojibake utf8='- 决策人／日期：________________________________________________' gbk='- 鍐崇瓥浜猴紡鏃ユ湡锛歘_______________________________________________'
+  bak-1733 L114 possible-mojibake utf8='- 发布 quorum／职责组：_________________________________________' gbk='- 鍙戝竷 quorum锛忚亴璐ｇ粍锛歘________________________________________'
+  bak-1733 L117 possible-mojibake utf8='- 附加条件：____________________________________________________' gbk='- 闄勫姞鏉′欢锛歘___________________________________________________'
+  bak-1733 L118 possible-mojibake utf8='- 决策人／RBR Owner／日期：_____________________________________' gbk='- 鍐崇瓥浜猴紡RBR Owner锛忔棩鏈燂細_____________________________________'
+  bak-1733 L139 possible-mojibake utf8='- R1 动作白名单：________________________________________________' gbk='- R1 鍔ㄤ綔鐧藉悕鍗曪細________________________________________________'
+  bak-1733 L166 possible-mojibake utf8='- WORM／SOC 责任人与材料：_______________________________________' gbk='- WORM锛廠OC 璐ｄ换浜轰笌鏉愭枡锛歘______________________________________'
+  bak-1733 L194 possible-mojibake utf8='## 8. H-SEC-07 外部 UNKNOWN、重试与业务补偿' gbk='## 8. H-SEC-07 澶栭儴 UNKNOWN銆侀噸璇曚笌涓氬姟琛ュ伩'
+  bak-1733 L214 possible-mojibake utf8='- 补偿责任人／流程：________________________________________________' gbk='- 琛ュ伩璐ｄ换浜猴紡娴佺▼锛歘_______________________________________________'
+  bak-1733 L215 possible-mojibake utf8='- 决策人／业务 Owner／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡涓氬姟 Owner锛忔棩鏈燂細______________________________________'
+  bak-1733 L237 possible-mojibake utf8='- 企业 CA 责任人／材料位置：_____________________________________' gbk='- 浼佷笟 CA 璐ｄ换浜猴紡鏉愭枡浣嶇疆锛歘____________________________________'
+  bak-1733 L239 possible-mojibake utf8='- SOC／WORM Owner／测试实例：____________________________________' gbk='- SOC锛廤ORM Owner锛忔祴璇曞疄渚嬶細____________________________________'
+  bak-1733 L241 possible-mojibake utf8='- 决策人／企业责任人／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡浼佷笟璐ｄ换浜猴紡鏃ユ湡锛歘_____________________________________'
+  bak-1733 L291 possible-mojibake utf8='- H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）' gbk='- H-4 / OQ-50銆丱Q-51锛坄../EAAGP-004-v2/decisions/adopted-decisions.md:89`鈥淥Q-50=10s / OQ-51=30s鈥濓級'
+  current L45 possible-mojibake utf8='- 附加条件：__________________________________________________' gbk='- 闄勫姞鏉′欢锛歘_________________________________________________'
+  current L46 possible-mojibake utf8='- 决策人／日期：________________________________________________' gbk='- 鍐崇瓥浜猴紡鏃ユ湡锛歘_______________________________________________'
+  current L114 possible-mojibake utf8='- 发布 quorum／职责组：_________________________________________' gbk='- 鍙戝竷 quorum锛忚亴璐ｇ粍锛歘________________________________________'
+  current L117 possible-mojibake utf8='- 附加条件：____________________________________________________' gbk='- 闄勫姞鏉′欢锛歘___________________________________________________'
+  current L118 possible-mojibake utf8='- 决策人／RBR Owner／日期：_____________________________________' gbk='- 鍐崇瓥浜猴紡RBR Owner锛忔棩鏈燂細_____________________________________'
+  current L139 possible-mojibake utf8='- R1 动作白名单：________________________________________________' gbk='- R1 鍔ㄤ綔鐧藉悕鍗曪細________________________________________________'
+  current L166 possible-mojibake utf8='- WORM／SOC 责任人与材料：_______________________________________' gbk='- WORM锛廠OC 璐ｄ换浜轰笌鏉愭枡锛歘______________________________________'
+  current L194 possible-mojibake utf8='## 8. H-SEC-07 外部 UNKNOWN、重试与业务补偿' gbk='## 8. H-SEC-07 澶栭儴 UNKNOWN銆侀噸璇曚笌涓氬姟琛ュ伩'
+  current L214 possible-mojibake utf8='- 补偿责任人／流程：________________________________________________' gbk='- 琛ュ伩璐ｄ换浜猴紡娴佺▼锛歘_______________________________________________'
+  current L215 possible-mojibake utf8='- 决策人／业务 Owner／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡涓氬姟 Owner锛忔棩鏈燂細______________________________________'
+  current L237 possible-mojibake utf8='- 企业 CA 责任人／材料位置：_____________________________________' gbk='- 浼佷笟 CA 璐ｄ换浜猴紡鏉愭枡浣嶇疆锛歘____________________________________'
+  current L239 possible-mojibake utf8='- SOC／WORM Owner／测试实例：____________________________________' gbk='- SOC锛廤ORM Owner锛忔祴璇曞疄渚嬶細____________________________________'
+  current L241 possible-mojibake utf8='- 决策人／企业责任人／日期：______________________________________' gbk='- 鍐崇瓥浜猴紡浼佷笟璐ｄ换浜猴紡鏃ユ湡锛歘_____________________________________'
+  current L291 possible-mojibake utf8='- H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）' gbk='- H-4 / OQ-50銆丱Q-51锛坄../EAAGP-004-v2/decisions/adopted-decisions.md:89`鈥淥Q-50=10s / OQ-51=30s鈥濓級'
+
+========== TASK-ORDER CHAIN ==========
+NUMSTAT bak-1659->bak-1715: 38	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-1659" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-1715"
+
+===== PREFIX CHECK: task-order bak-1659->bak-1715 =====
+  older size=9864 sha=3A5C6E17E64C308843C7B856D7EF17A89176E5589AD2C8AECC3BBA995F3B2F3B
+  newer size=16547 sha=3916DEB304FD9B2D3409C1C73625286E6E5E176757F6E7DE88B6FC409DB7A81C
+  RESULT: STRICT APPEND
+  suffix bytes=6683
+  added 38 lines L111-L148
+    +L111 [LF] 
+    +L112 [LF] ## SEC-01 对齐注（2026-11-13，依据 D-18 / TC-D3-ARC-03 CONFIRMED）
+    +L113 [LF] 
+    +L114 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。本节是口径对齐注，不改变上文第 1–10 节，也不改 ADR-0010 / ADR-0012 和 H-12 / H-13 / D-2。行号以 2026-11-13 16:5x（UTC+8）工作区文件为准。
+    +L115 [LF] 
+    +L116 [LF] ### 1. 口径注（D-SEC-04 与二期工具调用闸门）
+    +L117 [LF] 
+    +L118 [LF] 「D-SEC-04 执行前审批为一期范围；二期工具调用闸门只新增挂起/恢复式复核。一期若出现需 TOOL_CALL 闸门的 R3 写工具，走 PR-41 同步逐次审批或拒绝调用，不得无审批放行。」
+    +L119 [LF] 
+    +L120 [LF] - 来源：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 239–247 行「D-18 确认（2026-11-13 15:34，UTC+8，Human CONFIRMED）」：确认内容见第 242 行，补充 1（fail-closed，`gatePoint=TOOL_CALL`，PR-41 同步逐次审批、TaskRun 保持 RUNNING、PEP 阻塞，或拒绝该次调用）见第 244 行，「003 口径注由 SEC 在 F1 之后随 SEC-01 追加」见第 246 行。
+    +L121 [LF] - 判定依据：`../tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md` 第 10 行（结论「不属于」）、第 24–29 行（边界划分表，第 27 行为 PR-41 同步逐次审批一期行，第 28 行为二期 `gatePoint=TOOL_CALL` 行）、第 33 行（要求 SEC 在 003 追加本口径）。
+    +L122 [LF] - 上游原文：`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md` 第 58 行（工具调用前复核放二期）、第 63 行（无法挂起的本地工具仍按 PR-41 同步逐次审批）。
+    +L123 [LF] - 本文件中 D-SEC-04 的定义见第 35 行（「动作审批」：payloadHash、nonce、过期、撤权、重放、参数变化和业务结果核实）。
+    +L124 [LF] 
+    +L125 [LF] ### 2. PR-41 逐次审批的 Action
+    +L126 [LF] 
+    +L127 [LF] - PR-41 逐次审批用已登记的 `sec.approval.request` / `sec.approval.decide` / `sec.approval.consume`（consume 为 R3），不复用 `mkt.automation.review`，也不新增审批 kind。
+    +L128 [LF] - 来源：`decision-log-2026-11-13.md` 第 245 行（D-18 补充 2；原文为「不新增第 5 类 kind」，正式判定放在 TC-D3-SEC-03）。
+    +L129 [LF] - 注册表核对：`./action-registry.json` 第 96–99 行（`sec.approval.request` R2、`sec.approval.decide` R3、`sec.approval.read` R1、`sec.approval.consume` R3，均为 active）；第 130 行 `mkt.automation.review`（domain=mkt、resource=ReviewTask、risk=R2）。
+    +L130 [LF] - 待更正位置（本节不改）：`../EAAGP-004-v2/architect/contract-rework/final-round/p1-review-gate.md` 第 255 行仍写「`mkt.automation.review`（复用）」；该文件第 3 行状态为 `proposed`。按 D-18 补充 2，建议走提案更正，归 TC-D3-SEC-03。
+    +L131 [LF] - 口径出入：`./data-contracts.schema.json` 的 `$defs.approvalRequest.properties.kind` 现有 7 个值（`action`、`release`、`market-install`、`break-glass`，以及 SEC-ADR-11 提案新增的 `market-listing-review`、`market-agent-grant`、`market-automation-subscribe`），所以「第 5 类」只对应原来 4 类的说法。本注统一表述为「PR-41 不新增任何审批 kind」；具体挂在哪个已有 kind 下，由 TC-D3-SEC-03 判定。
+    +L132 [LF] 
+    +L133 [LF] ### 3. 三条对齐（供本文件及 003 其他文档引用）
+    +L134 [LF] 
+    +L135 [LF] 1. **TaskRun 不支持暂停**：对运行中 TaskRun 调 `/pause`（以及 `/paused`）返回 409（`PAUSE_NOT_SUPPORTED`）；「稍后继续」统一为停止后重新运行。
+    +L136 [LF]    - 来源：`h12-h13-execution-and-review-gate.md` 第 39 行（H-12 落地约束，原文是「契约与界面不提供暂停：`/pause` 返回 409」，没有限定「运行中」）；`../EAAGP-004-v2/decisions/task-cards-2026-11-13.md` 第 43–47 行（TC-RUN-04：完成标准「任何入口都不能发起暂停」）；错误码见 `../EAAGP-004-v2/decisions/acceptance-2026-11-13.md` 第 17 行，第 160 行终验「通过」（`e6ddc93`）。
+    +L137 [LF]    - 003 内冲突位置（本节不改原文，以本条为准）：`./human-decision-checklist.md` 第 173 行「可暂停运行发送 pause／cancel」；`./permission-matrix.md` 第 238 行「已批准运行可发 pause／cancel」；`./architecture-design-package.md` 第 116 行「可暂停运行另发命令」；`./sequence-diagrams.md` 第 166–167 行（pause / PAUSED）。对 TaskRun 均按 409 处理。`rbr.release.pause` 是发布（PackageRelease）的状态转换，不属于 TaskRun 暂停，不在本条范围内。
+    +L138 [LF] 2. **SP 分级**：取消按 SP1→SP2→SP3 升级。SP1：权限插件拒绝新工具调用，在途工具跑完；SP2：对本任务 DSH 进程发 `shutdown`；SP3：强杀本任务整棵进程树。宽限 10 秒（OQ-50 / H-4）。
+    +L139 [LF]    - 来源：`h12-h13-execution-and-review-gate.md` 第 16 行（H-12 决策表）、第 34–38 行（落地约束）、第 95 行（回写建议「SP1→SP2→SP3」）。
+    +L140 [LF]    - 003 内冲突位置：`./human-decision-checklist.md` 第 82 行「`SP0`≤1s／`SP1`≤工具 timeout（默认 30s）／`SP2`≤5s＋executor／`SP3`」，以及 `./architecture-design-package.md` 第 117 行的 `SP0`～`SP3`。两处与 H-12 的 DSH 映射语义不一致（QA 已记录，见 `./qa-t4-cgate.md` 第 78 行）。TaskRun 取消以 H-12 映射为准。
+    +L141 [LF] 3. **一期终止状态仍为 `CANCELLED`**：SP3 强杀后一期沿用 `CANCELLED`，不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，二期再评估。
+    +L142 [LF]    - 来源：`decision-log-2026-11-13.md` 第 144–148 行（§6「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）。
+    +L143 [LF]    - 出入：`h12-h13-execution-and-review-gate.md` 第 38 行原文仍写「超过宽限……自动升级 SP3，并记 `TERMINATED_UNCERTAIN`」，已被上述 §6 决定覆盖。003 内冲突位置：`./human-decision-checklist.md` 第 80、81、83 行（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`），以及 `./architecture-design-package.md` 第 117 行的 `TERMINATED_PARTIAL`（QA 记录见 `./qa-t4-cgate.md` 第 79 行）。一期 TaskRun 终止状态按 `CANCELLED` 对齐。
+    +L144 [LF] 
+    +L145 [LF] ### 4. 状态说明
+    +L146 [LF] 
+    +L147 [LF] - D-18 已由 Human 于 2026-11-13 15:34（UTC+8）CONFIRMED（`decision-log-2026-11-13.md` 第 239–247 行）。同一文件第 221 行标题和第 229 行状态仍保留「PROPOSED」字样；`tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md` 第 4 行（SEC 复核「未进行」）、第 5 行和第 49 行状态仍为 PROPOSED。以上均未改动，留给 Manager 处理。
+    +L148 [LF] - QA 在 `./qa-t4-cgate.md` 第 121 行建议把对齐注加在 `human-decision-checklist.md`（第 80–83、173 行）和 `permission-matrix.md`（第 238 行）等处。本次按 SEC-01 任务只在本文件追加，上述位置在第 3 节逐条列出；是否在原位再加引用注，由 Manager 决定。
+NUMSTAT bak-1715->bak-cancelscope: 16	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-1715" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-cancelscope"
+
+===== PREFIX CHECK: task-order bak-1715->bak-cancelscope =====
+  older size=16547 sha=3916DEB304FD9B2D3409C1C73625286E6E5E176757F6E7DE88B6FC409DB7A81C
+  newer size=19016 sha=FC4A0C5DA14E605258A522CCF18B2B96E1F2FED82566873221F6A393B4830D3D
+  RESULT: STRICT APPEND
+  suffix bytes=2469
+  added 16 lines L149-L164
+    +L149 [LF] 
+    +L150 [LF] ## SEC-01 对齐注更正（2026-11-13）
+    +L151 [LF] 
+    +L152 [LF] > 只追加，不改上文：第 141、143 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正本文件「SEC-01 对齐注」第 3 节第 3 条（第 141–143 行）的适用范围，与 `./human-decision-checklist.md` 末尾「SEC-01 引用注更正（2026-11-13）」口径一致。
+    +L153 [LF] 
+    +L154 [LF] 1. **`CANCELLED` 只适用于 SP3 强杀路径**：第 141 行标题「一期终止状态仍为 `CANCELLED`」和第 143 行末句「一期 TaskRun 终止状态按 `CANCELLED` 对齐」把范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀后的终止码：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+    +L155 [LF] 2. **TERMINATED 终止链以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+    +L156 [LF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+    +L157 [LF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+    +L158 [LF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+    +L159 [LF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+    +L160 [LF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+    +L161 [LF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+    +L162 [LF] 
+    +L163 [LF]    因此，第 143 行列出的 `./human-decision-checklist.md` 第 80、81、83 行（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`）和 `./architecture-design-package.md` 第 117 行的 `TERMINATED_PARTIAL`，都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+    +L164 [LF] 3. **其余不变**：第 141 行关于 SP3 强杀沿用 `CANCELLED` 的决定本身，第 142 行的来源，以及第 2 条（SP 分级按 H-12 SP1→SP2→SP3 映射），都维持原样。
+NUMSTAT bak-cancelscope->current: 12	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-cancelscope" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md"
+
+===== PREFIX CHECK: task-order bak-cancelscope->current =====
+  older size=19016 sha=FC4A0C5DA14E605258A522CCF18B2B96E1F2FED82566873221F6A393B4830D3D
+  newer size=21106 sha=F566CB314EE25ADE2C0659FA6CA164462B6B63BD0282071456BFFCE1602D6F8A
+  RESULT: STRICT APPEND
+  suffix bytes=2090
+  added 12 lines L165-L176
+    +L165 [LF] 
+    +L166 [LF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+    +L167 [LF] 
+    +L168 [LF] > 只追加，不改上文：第 149–164 行的「SEC-01 对齐注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 154 行「`CANCELLED` 只适用于 SP3 强杀路径」的表述**：那句话把范围写小了，上一条更正注的其余内容不变，`./human-decision-checklist.md` 末尾已同步追加同名更正注。
+    +L169 [LF] 
+    +L170 [LF] 1. **`CANCELLED` 覆盖两条路径**：
+    +L171 [LF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+    +L172 [LF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+    +L173 [LF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+    +L174 [LF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+    +L175 [LF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+    +L176 [LF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+
+----- task-order current from 140 L140-176 total=176 -----
+  L140 [LF]    - 003 内冲突位置：`./human-decision-checklist.md` 第 82 行「`SP0`≤1s／`SP1`≤工具 timeout（默认 30s）／`SP2`≤5s＋executor／`SP3`」，以及 `./architecture-design-package.md` 第 117 行的 `SP0`～`SP3`。两处与 H-12 的 DSH 映射语义不一致（QA 已记录，见 `./qa-t4-cgate.md` 第 78 行）。TaskRun 取消以 H-12 映射为准。
+  L141 [LF] 3. **一期终止状态仍为 `CANCELLED`**：SP3 强杀后一期沿用 `CANCELLED`，不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，二期再评估。
+  L142 [LF]    - 来源：`decision-log-2026-11-13.md` 第 144–148 行（§6「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）。
+  L143 [LF]    - 出入：`h12-h13-execution-and-review-gate.md` 第 38 行原文仍写「超过宽限……自动升级 SP3，并记 `TERMINATED_UNCERTAIN`」，已被上述 §6 决定覆盖。003 内冲突位置：`./human-decision-checklist.md` 第 80、81、83 行（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`），以及 `./architecture-design-package.md` 第 117 行的 `TERMINATED_PARTIAL`（QA 记录见 `./qa-t4-cgate.md` 第 79 行）。一期 TaskRun 终止状态按 `CANCELLED` 对齐。
+  L144 [LF] 
+  L145 [LF] ### 4. 状态说明
+  L146 [LF] 
+  L147 [LF] - D-18 已由 Human 于 2026-11-13 15:34（UTC+8）CONFIRMED（`decision-log-2026-11-13.md` 第 239–247 行）。同一文件第 221 行标题和第 229 行状态仍保留「PROPOSED」字样；`tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md` 第 4 行（SEC 复核「未进行」）、第 5 行和第 49 行状态仍为 PROPOSED。以上均未改动，留给 Manager 处理。
+  L148 [LF] - QA 在 `./qa-t4-cgate.md` 第 121 行建议把对齐注加在 `human-decision-checklist.md`（第 80–83、173 行）和 `permission-matrix.md`（第 238 行）等处。本次按 SEC-01 任务只在本文件追加，上述位置在第 3 节逐条列出；是否在原位再加引用注，由 Manager 决定。
+  L149 [LF] 
+  L150 [LF] ## SEC-01 对齐注更正（2026-11-13）
+  L151 [LF] 
+  L152 [LF] > 只追加，不改上文：第 141、143 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正本文件「SEC-01 对齐注」第 3 节第 3 条（第 141–143 行）的适用范围，与 `./human-decision-checklist.md` 末尾「SEC-01 引用注更正（2026-11-13）」口径一致。
+  L153 [LF] 
+  L154 [LF] 1. **`CANCELLED` 只适用于 SP3 强杀路径**：第 141 行标题「一期终止状态仍为 `CANCELLED`」和第 143 行末句「一期 TaskRun 终止状态按 `CANCELLED` 对齐」把范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀后的终止码：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+  L155 [LF] 2. **TERMINATED 终止链以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+  L156 [LF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+  L157 [LF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+  L158 [LF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+  L159 [LF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+  L160 [LF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+  L161 [LF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+  L162 [LF] 
+  L163 [LF]    因此，第 143 行列出的 `./human-decision-checklist.md` 第 80、81、83 行（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`）和 `./architecture-design-package.md` 第 117 行的 `TERMINATED_PARTIAL`，都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+  L164 [LF] 3. **其余不变**：第 141 行关于 SP3 强杀沿用 `CANCELLED` 的决定本身，第 142 行的来源，以及第 2 条（SP 分级按 H-12 SP1→SP2→SP3 映射），都维持原样。
+  L165 [LF] 
+  L166 [LF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+  L167 [LF] 
+  L168 [LF] > 只追加，不改上文：第 149–164 行的「SEC-01 对齐注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 154 行「`CANCELLED` 只适用于 SP3 强杀路径」的表述**：那句话把范围写小了，上一条更正注的其余内容不变，`./human-decision-checklist.md` 末尾已同步追加同名更正注。
+  L169 [LF] 
+  L170 [LF] 1. **`CANCELLED` 覆盖两条路径**：
+  L171 [LF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+  L172 [LF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+  L173 [LF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+  L174 [LF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+  L175 [LF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+  L176 [LF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+
+========== SEC-03 MD APPEND (up to pre-sec05 baseline) ==========
+NUMSTAT permission-matrix 1725->1735: 37	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1735"
+
+===== PREFIX CHECK: permission-matrix 1725->1735 =====
+  older size=46063 sha=7ADBF7AA0B00A78A488E2F8015B5AC8C925F7B92BA7F7362ADACDF53893DF00A
+  newer size=49155 sha=07455F36D18B5D4F69275CA11ACCC1FEA31D767EE8F2A83EDE3AC637EE0F9197
+  RESULT: STRICT APPEND
+  suffix bytes=3092
+  added 37 lines L290-L326
+    +L290 [LF] 
+    +L291 [LF] ## SEC-03 对账结果（2026-11-13）
+    +L292 [LF] 
+    +L293 [LF] > 只追加，不改上文；第 69 行起的「2.1 机读注册表同步视图」原表未改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。**Manager 2026-11-13 17:19 裁定，属实施口径。** 详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md)。
+    +L294 [LF] 
+    +L295 [LF] ### 1. 机读注册表同步（`./action-registry.json`，171 → 180 条；顶层 `status` 仍为 `proposed`）
+    +L296 [LF] 
+    +L297 [LF] | 本文件 / 代码现用名 | 注册表 canonical（行） | risk | 说明 |
+    +L298 [LF] |---|---|---|---|
+    +L299 [LF] | `mkt.resource.revoke.request`（第 2 节、`governance/src/sec-resource-revocation.ts:23`） | `mkt.resource.revoke`（:153） | R2 | 现用名作为别名；**命名债**，二期改名；owner=FLT |
+    ... 27 more ...
+    +L323 [LF] ### 3. PR-41
+    +L324 [LF] 
+    +L325 [LF] - PR-41 逐次审批挂在 `kind=action` 下，复用 `sec.approval.request` / `sec.approval.decide` / `sec.approval.consume`。
+    +L326 [LF] - 本文件第 2.1 节的视图不变。
+NUMSTAT permission-matrix 1735->bak-sec05 (SEC-03 final before SEC-05): 15	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-sec05"
+
+===== PREFIX CHECK: permission-matrix 1735->bak-sec05 (SEC-03 final before SEC-05) =====
+  older size=49155 sha=07455F36D18B5D4F69275CA11ACCC1FEA31D767EE8F2A83EDE3AC637EE0F9197
+  newer size=51188 sha=D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D
+  RESULT: STRICT APPEND
+  suffix bytes=2033
+  added 15 lines L327-L341
+    +L327 [LF] 
+    +L328 [LF] ### 4. TC-GW-P1-01 并入（2026-11-13）
+    +L329 [LF] 
+    +L330 [LF] > 只追加，接续本节（SEC-03 对账结果）。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 并入 TC-GW-P1-01 的指示。
+    +L331 [LF] 
+    +L332 [LF] - **权限点定名**：网关规则写入用 `sec.gatewayrules.manage`（R3，`./action-registry.json:112`）。GW 代码里的占位名 `gateway.rules.write`（`governance/src/gateway.ts:80`；审计 action 在 `:157`）已登记为它的别名。
+    +L333 [LF] - **角色定名（SEC 建议，待 Manager 确认）**：正式名为 `tenant-gateway-admin`，旧名 `tenant-admin`（`governance/src/gateway.ts:82` 占位）。理由：
+    +L334 [LF]   1. 沿用代码里现有角色的 kebab-case「范围/领域-职能」风格，与 `automation-operator`、`security-approver`、`sec-breakglass` 一致。
+    +L335 [LF]   2. 不复用 `admin`：`admin` 是平台全局管理员（`gateway.ts:81`、`auth.ts:105`）。
+    +L336 [LF]   3. 不直接复用逻辑角色 `tenant_admin`：本文件第 220 行给 `tenant_admin` 定的授予上限是「本租户 membership／role grant／租约撤销」，不包括网关脱敏和限流规则。这类 R3 变更应单独授予（最小权限）。如果 Manager 决定扩大 `tenant_admin` 的上限，可以改为把 `tenant-gateway-admin` 映射到 `tenant_admin`，权限点不变。
+    ... 5 more ...
+    +L338 [LF]   - 不带前缀的规则是全局规则，只有平台 `admin` 可写（`:126-128`）。
+    +L339 [LF]   - 前缀格式错误时返回 400 `GATEWAY_RULE_TENANT_INVALID`（`:170-173`）。
+    +L340 [LF]   - `gateway_rule` 表一期不加 `tenant_id` 列。
+    +L341 [LF] - **生效前提**：显式权限点这条授权路径在生产链路里目前不起作用，因为 `governance/src/index.ts:96-101` 构造 `auth` 时不填 `permissions`，所以只有角色有效。另外，`role_assignment` 不分租户。这两项已登记到 TC-D3-SEC-05，见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §10。
+NUMSTAT p1-review-gate 1725->current: 13	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-004-v2\\architect\\contract-rework\\final-round\\p1-review-gate.md.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-004-v2\\architect\\contract-rework\\final-round\\p1-review-gate.md"
+
+===== PREFIX CHECK: p1-review-gate 1725->current =====
+  older size=33880 sha=809BC6FBBFF9F83D3DB21A8FD4EBB8633A77ABE6EA7B800777E8B76E068F6669
+  newer size=35016 sha=2F35F002F37BE923DC5620B69FF0B5A023561399A440DAB41A3DD150478C0AED
+  RESULT: STRICT APPEND
+  suffix bytes=1136
+  added 13 lines L472-L484
+    +L472 [LF] 
+    +L473 [LF] ## 更正注：§6 第 255 行 PR-41 逐次审批 Action（2026-11-13）
+    +L474 [LF] 
+    +L475 [LF] > 只追加，不改上文；第 255 行原文保留。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：D-18 补充 2（`../../../decisions/decision-log-2026-11-13.md` 第 245 行）、TC-D3-SEC-03（Manager 2026-11-13 17:19 裁定，属实施口径；见 `../../../../EAAGP-003/sec-03-reconcile-2026-11-13.md` §5）
+    +L476 [LF] 
+    +L477 [LF] 第 255 行原文：「逐次审批的 Action 与审计：`mkt.automation.review`（复用）」。更正如下：
+    +L478 [LF] 
+    +L479 [LF] - 逐次审批走 `ApprovalRequest.kind=action`，按以下顺序：
+    +L480 [LF]   1. `sec.approval.request`（R2）：PEP 在调用前发起。
+    +L481 [LF]   2. `sec.approval.decide`（R3）：审批人不能是发起主体。
+    ... 3 more ...
+    +L481 [LF]   2. `sec.approval.decide`（R3）：审批人不能是发起主体。
+    +L482 [LF]   3. `sec.approval.consume`（R3）：调用前原子消费，payloadHash 绑定本次工具调用参数。
+    +L483 [LF] - 不复用 `mkt.automation.review`（它已用于 `market-automation-subscribe` 和 ReviewTask），也不新增审批 kind。
+    +L484 [LF] - 事件名 `REVIEW_PRE_APPROVAL_REQUESTED/DECIDED` 保留；第 256 行（TaskRun 保持 `RUNNING`，超时返回 `REVIEW_PRE_APPROVAL_TIMEOUT`）不变。
+NUMSTAT t4-cgate 1725->current: 22	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\t4-cgate-delivery-report.md.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\t4-cgate-delivery-report.md"
+
+===== PREFIX CHECK: t4-cgate 1725->current =====
+  older size=15130 sha=378C7AAD4AA1072CEA07F643B0DFDF8E9F338BCE24579482DCFD952708690326
+  newer size=16965 sha=63C11C441BC1E11C48B4090BF202167C1336CBB2F3BD1037AF5BBE67C7EEA2CA
+  RESULT: STRICT APPEND
+  suffix bytes=1835
+  added 22 lines L123-L144
+    +L123 [LF] 
+    +L124 [LF] ## 7. C-05 向量措辞更正（2026-11-13）
+    +L125 [LF] 
+    +L126 [LF] > 只追加，不改上文；第 53、82 行原文保留。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：TC-D3-SEC-03（Manager 2026-11-13 17:19 裁定，属实施口径；见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md)）；`./qa-t4-cgate.md` 第 86 行。
+    +L127 [LF] 
+    +L128 [LF] - 第 53 行「9 个向量……`requestHash` 全部由 `validation/common.py::digest` 实算」、第 82 行「9 向量 `hash_mismatches=[]`」应更正为：**9 个向量中，实算哈希的是 8 个（MKT-IDEM-01～08）。它们带 `request`，`requestHash` 由 `validation/common.py::digest` 实算，复算无不一致。MKT-IDEM-09-LEGACY-INSTALL
+    +L129 [LF] - 实算命令（在仓库根目录执行，只读）：
+    +L130 [LF] 
+    +L131 [LF] ```bash
+    +L132 [LF] cd .tasks/review/validation && python - <<'PY'
+    ... 12 more ...
+    +L141 [LF] PY
+    +L142 [LF] ```
+    +L143 [LF] 
+    +L144 [LF] - 2026-11-13 实算结果：MKT-IDEM-01～08 均为 `True`；MKT-IDEM-09 输出 `NO request/requestHash`。所用文件的 SHA256：`idempotency-vector-mkt-draft.json` = `55b6e2c885fc36cfeabb5688e9e7b80a0d5f5ae8fb39bc44e6f520821878440c`，`validation/common.py` = `cfe4ea30f7e49
+NUMSTAT sec-03-reconcile 1735->bak-sec05 (SEC-03 final before SEC-05): 59	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-sec05"
+
+===== PREFIX CHECK: sec-03-reconcile 1735->bak-sec05 (SEC-03 final before SEC-05) =====
+  older size=18014 sha=FA2EFA406FB485693CACB0C3BB3D6E4232D2DA59CD6ECF3C60EFD036F85B0B70
+  newer size=23447 sha=A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C
+  RESULT: STRICT APPEND
+  suffix bytes=5433
+  added 59 lines L189-L247
+    +L189 [LF] 
+    +L190 [LF] ## 10. TC-GW-P1-01 并入与 TC-D3-SEC-05 增补（2026-11-13，追加）
+    +L191 [LF] 
+    +L192 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 并入 TC-GW-P1-01 的指示。
+    +L193 [LF] 
+    +L194 [LF] ### 10.0 行号变化说明
+    +L195 [LF] 
+    +L196 [LF] GW 在 17:24（UTC+8）修改了 `governance/src/gateway.ts`（SHA256 前缀 `69387A5E`，加入了 TC-GW-P1-01 的鉴权）。上文 §2.4、§3.1 中 gateway.ts 的行号是旧版（`4d8b2e75…`）的行号。现版对应如下：
+    +L197 [LF] 
+    +L198 [LF] | 内容 | 旧行 | 现行 |
+    ... 49 more ...
+    +L244 [LF] | B | 角色名带租户作用域，如 `tenant-gateway-admin@<tenantId>` | 不改表 | 角色名要靠字符串解析，角色数量随租户增长；`includes(role)` 风格的检查容易漏判，审计可读性差。**不建议** |
+    +L245 [LF] | C | 一期限制：持有租户级管理角色的用户只能属于一个租户。授予时（`policy.ts:26`）校验 `user_tenants` 只有 1 条；使用时（如 `gateway.ts` 判定）若 `tenantIds.length !== 1` 则 fail-closed 拒绝 | 改动小，不动表，立即消除跨租户放大 | 多租户运维人员需要多个账号；只是过渡方案 |
+    +L246 [LF] 
+    +L247 [LF] - **SEC 建议**：一期采用 **C**（授予时和使用时双重 fail-closed 检查），二期做 **A**（并入 RoleAssignment 的 role scope 设计），不采用 B。由 Manager 决定，本次不改代码。
+
+========== PERM-MATRIX AROUND L279 / TAIL ==========
+
+----- perm bak-sec05 from 270 L270-341 total=341 -----
+  L270 [LF] 
+  L271 [LF] 代码依据：`governance/src/sec-resource-revocation.ts`（工作区未跟踪文件）导出的 `SEC_RESOURCE_REVOCATION_PERMISSIONS`（第 22–26 行），以及第 28–31 行的角色常量。
+  L272 [LF] 
+  L273 [LF] | 权限点（代码值） | 用途 / 端点 | 默认角色（代码） | 约束 | 状态 |
+  L274 [LF] |---|---|---|---|---|
+  L275 [LF] | `mkt.resource.revoke.request` | 提交吊销请求 `POST /api/v1/market/dsh/resources/:resourceId/revoke` → 202 REQUESTED | `admin`、`operator`、`sec-responder`、`security-approver` | 必带 `securityIncidentId`（本租户内存在）；TTL 15min | proposed |
+  L276 [LF] | `sec.resource.revoke.approve` | 审批 / 驳回 `POST /api/v1/sec/resource-revocations/:id/decide`；break-glass 事后复核 `…/:id/post-review` 复用此权限 | `admin`、`sec-approver`、`security-approver` | SoD：同一主体不能批准，也不能驳回自己发起的请求，与角色无关（admin / security-approver 同样受限）；主体比较前先去空白、转小写；break-glass 执行人不能做自己的事后复核 | proposed |
+  L277 [LF] | `sec.resource.revoke.breakglass` | 紧急吊销 `POST /api/v1/sec/resource-revocations/break-glass` → 202 BREAK_GLASS_EXECUTED | `sec-breakglass`、`security-breakglass`（**SEC 暂定，需身份系统做角色映射**） | **不包含 admin**，也不复用 approve；必带 `securityIncidentId`（缺失 → 422 `SECURITY_INCIDENT_REQUIRED`）；安全事件开立超过 24h → 403 `BREAK_GLASS_WINDOW_EXPIRED`（与 CRL 24h fail-closed 口径一致）；24h 内须由另一主体做事后复核 | proposed |
+  L278 [LF] 
+  L279 [LF] - 三个权限点都可以通过角色获得，也可以通过 `auth.permissions` 显式授予（代码第 371–384 行：`hasPermission`、`canApprove`、`canRequest`、`canBreakGlass`）。
+  L280 [LF] - 租户：只取认证上下文（`fleet-auth.singleTenant` / `tenantScope`）。body / query 的 tenantId 不属于 `auth.tenantIds` → 403 `TENANT_ACCESS_DENIED`；按路径访问其他租户的对象 → 404 `RESOURCE_REVOCATION_NOT_FOUND`。所有拒绝都写 `authz_log`（`data_scope` 记真实原因码），变更类操作成功时写 `allowed=true`。口径与第 1 部分第 7 条的 S6 / S9 一致。
+  L281 [LF] - 读接口（`GET /api/v1/sec/resource-revocations[/:id]`）只要求已登录且属于该租户，没有读权限点；审计 action 名为 `sec.resource.revoke.read`。
+  L282 [LF] - 出入：
+  L283 [LF]   - 本文件第 232 行写「`break_glass` 不是常驻 admin：双人……」。代码满足「不是常驻 admin」，但 break-glass 是单人即时执行，「双人」体现在 24h 内由另一主体做事后复核，不是执行前双人审批。是否满足第 232 行的「双人」，需要 SEC / Manager 判定。
+  L284 [LF]   - 请求权限点沿用代码里原有的 `mkt.resource.revoke.request` 命名（`mkt.` 前缀）。它与本文件第 76 行 MKT 清单中的 `mkt.resource.manage` / `mkt.resource.read` 并列，但不在该清单里。
+  L285 [LF] 
+  L286 [LF] ### 3. 注册表同步
+  L287 [LF] 
+  L288 [LF] - 截至本节追加时，`./action-registry.json` 中**没有** `mkt.resource.revoke.request`、`sec.resource.revoke.approve`、`sec.resource.revoke.breakglass`，也没有任何 `auto.dispatch.*` 条目。
+  L289 [LF] - 同步登记（含 risk 分级、aliases、status）归 **TC-D3-SEC-03**；本节不改 JSON，也不改本文件第 69 行起的「机读注册表同步视图」。
+  L290 [LF] 
+  L291 [LF] ## SEC-03 对账结果（2026-11-13）
+  L292 [LF] 
+  L293 [LF] > 只追加，不改上文；第 69 行起的「2.1 机读注册表同步视图」原表未改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。**Manager 2026-11-13 17:19 裁定，属实施口径。** 详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md)。
+  L294 [LF] 
+  L295 [LF] ### 1. 机读注册表同步（`./action-registry.json`，171 → 180 条；顶层 `status` 仍为 `proposed`）
+  L296 [LF] 
+  L297 [LF] | 本文件 / 代码现用名 | 注册表 canonical（行） | risk | 说明 |
+  L298 [LF] |---|---|---|---|
+  L299 [LF] | `mkt.resource.revoke.request`（第 2 节、`governance/src/sec-resource-revocation.ts:23`） | `mkt.resource.revoke`（:153） | R2 | 现用名作为别名；**命名债**，二期改名；owner=FLT |
+  L300 [LF] | `sec.resource.revoke.approve` | `sec.resourcerevocation.approve`（:113） | R3 | 别名 |
+  L301 [LF] | `sec.resource.revoke.breakglass` | `sec.resourcerevocation.breakglass`（:114） | R3 | 别名；口径按 D-19（decision-log 第 270–275 行） |
+  L302 [LF] | `sec.resource.revoke.post_review` | `sec.resourcerevocation.review`（:115） | R2 | 别名 |
+  L303 [LF] | `sec.resource.revoke.read` | `sec.resourcerevocation.read`（:116） | R1 | 别名；GET 接口的读权限点在 TC-D3-SEC-05 补 |
+  L304 [LF] | `sec.security_incident.create` | `sec.securityincident.create`（:117） | R2 | 别名 |
+  L305 [LF] | `/gateway/rules` 写入（无现用名） | `sec.gatewayrules.manage`（:112） | R3 | TC-GW-P1-01 |
+  L306 [LF] | `auto.dispatch.dispatch/retry/replay/tool-state/ttl-sweep` | `mkt.automation.manage`（:134） | R2 | 别名；`replay` 是审计动作名，不单独授予 |
+  L307 [LF] | `auto.dispatch.list` | `mkt.automation.read`（:135） | R1 | 别名 |
+  L308 [LF] | `auto.dispatch.create` | `mkt.automation.trigger`（:139） | R1 | 别名 |
+  L309 [LF] | `gateway.egress` / `gateway.mcp` / `gateway.dsh-version` | `sec.egress.invoke`（:110）/ `run.tool.invoke`（:185）/ `dsh.version.check`（:167，新增） | R3 / R3 / R1 | 别名 |
+  L310 [LF] | `task.cancel` / `task.terminate` / `task.termination_request` | `run.task.control`（:180） | R2 | 别名 |
+  L311 [LF] | MKT-03「我的上架」 | `mkt.listing.read`（:127，新增） | R1 | OQ-13 |
+  L312 [LF] | `mkt.package.read` / `mkt.package.publish` | 同名（:120–121），改为 `deprecated` | R1 / R3 | 一期替代：`mkt.catalog.read`、`mkt.listing.read` / `mkt.listing.submit`；二期退役 |
+  L313 [LF] | `mkt.task.start` | 同名（:158），改为 `deprecated` | R2 | 替代为 `mkt.session.create`（:142）；二期退役 |
+  L314 [LF] 
+  L315 [LF] - 一期 `authz_log` 仍写代码现用名，通过 aliases 映射到 canonical。
+  L316 [LF] - 待 RUN 确认两项：`/result` 是否记作 `run.event.append`；`mkt.automation.terminate` 与 `run.task.control` 怎么分工。
+  L317 [LF] 
+  L318 [LF] ### 2. schema 与冻结
+  L319 [LF] 
+  L320 [LF] - `./action-registry.schema.json`：`status` 改为 `proposed`/`frozen` 枚举，并增加可选字段 `owner`。
+  L321 [LF] - 冻结时点：QA-02 通过，且 li 完成 EAAGP-001～003 目标设计验收之后，由 Manager 改为 `frozen`。
+  L322 [LF] 
+  L323 [LF] ### 3. PR-41
+  L324 [LF] 
+  L325 [LF] - PR-41 逐次审批挂在 `kind=action` 下，复用 `sec.approval.request` / `sec.approval.decide` / `sec.approval.consume`。
+  L326 [LF] - 本文件第 2.1 节的视图不变。
+  L327 [LF] 
+  L328 [LF] ### 4. TC-GW-P1-01 并入（2026-11-13）
+  L329 [LF] 
+  L330 [LF] > 只追加，接续本节（SEC-03 对账结果）。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 并入 TC-GW-P1-01 的指示。
+  L331 [LF] 
+  L332 [LF] - **权限点定名**：网关规则写入用 `sec.gatewayrules.manage`（R3，`./action-registry.json:112`）。GW 代码里的占位名 `gateway.rules.write`（`governance/src/gateway.ts:80`；审计 action 在 `:157`）已登记为它的别名。
+  L333 [LF] - **角色定名（SEC 建议，待 Manager 确认）**：正式名为 `tenant-gateway-admin`，旧名 `tenant-admin`（`governance/src/gateway.ts:82` 占位）。理由：
+  L334 [LF]   1. 沿用代码里现有角色的 kebab-case「范围/领域-职能」风格，与 `automation-operator`、`security-approver`、`sec-breakglass` 一致。
+  L335 [LF]   2. 不复用 `admin`：`admin` 是平台全局管理员（`gateway.ts:81`、`auth.ts:105`）。
+  L336 [LF]   3. 不直接复用逻辑角色 `tenant_admin`：本文件第 220 行给 `tenant_admin` 定的授予上限是「本租户 membership／role grant／租约撤销」，不包括网关脱敏和限流规则。这类 R3 变更应单独授予（最小权限）。如果 Manager 决定扩大 `tenant_admin` 的上限，可以改为把 `tenant-gateway-admin` 映射到 `tenant_admin`，权限点不变。
+  L337 [LF] - **一期约定：网关租户规则的资源名用前缀 `tenant:<tenantId>:<resource>` 表示**（TC-GW-P1-01；`governance/src/gateway.ts:75-76`、`:83-92`）。
+  L338 [LF]   - 不带前缀的规则是全局规则，只有平台 `admin` 可写（`:126-128`）。
+  L339 [LF]   - 前缀格式错误时返回 400 `GATEWAY_RULE_TENANT_INVALID`（`:170-173`）。
+  L340 [LF]   - `gateway_rule` 表一期不加 `tenant_id` 列。
+  L341 [LF] - **生效前提**：显式权限点这条授权路径在生产链路里目前不起作用，因为 `governance/src/index.ts:96-101` 构造 `auth` 时不填 `permissions`，所以只有角色有效。另外，`role_assignment` 不分租户。这两项已登记到 TC-D3-SEC-05，见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §10。
+
+----- perm current from 270 L270-348 total=348 -----
+  L270 [LF] 
+  L271 [LF] 代码依据：`governance/src/sec-resource-revocation.ts`（工作区未跟踪文件）导出的 `SEC_RESOURCE_REVOCATION_PERMISSIONS`（第 22–26 行），以及第 28–31 行的角色常量。
+  L272 [LF] 
+  L273 [LF] | 权限点（代码值） | 用途 / 端点 | 默认角色（代码） | 约束 | 状态 |
+  L274 [LF] |---|---|---|---|---|
+  L275 [LF] | `mkt.resource.revoke.request` | 提交吊销请求 `POST /api/v1/market/dsh/resources/:resourceId/revoke` → 202 REQUESTED | `admin`、`operator`、`sec-responder`、`security-approver` | 必带 `securityIncidentId`（本租户内存在）；TTL 15min | proposed |
+  L276 [LF] | `sec.resource.revoke.approve` | 审批 / 驳回 `POST /api/v1/sec/resource-revocations/:id/decide`；break-glass 事后复核 `…/:id/post-review` 复用此权限 | `admin`、`sec-approver`、`security-approver` | SoD：同一主体不能批准，也不能驳回自己发起的请求，与角色无关（admin / security-approver 同样受限）；主体比较前先去空白、转小写；break-glass 执行人不能做自己的事后复核 | proposed |
+  L277 [LF] | `sec.resource.revoke.breakglass` | 紧急吊销 `POST /api/v1/sec/resource-revocations/break-glass` → 202 BREAK_GLASS_EXECUTED | `sec-breakglass`、`security-breakglass`（**SEC 暂定，需身份系统做角色映射**） | **不包含 admin**，也不复用 approve；必带 `securityIncidentId`（缺失 → 422 `SECURITY_INCIDENT_REQUIRED`）；安全事件开立超过 24h → 403 `BREAK_GLASS_WINDOW_EXPIRED`（与 CRL 24h fail-closed 口径一致）；24h 内须由另一主体做事后复核 | proposed |
+  L278 [LF] 
+  L279 [LF] - 三个权限点都可以通过角色获得，也可以通过 `auth.permissions` 显式授予（代码第 371–384 行：`hasPermission`、`canApprove`、`canRequest`、`canBreakGlass`）。
+  L280 [LF] - 租户：只取认证上下文（`fleet-auth.singleTenant` / `tenantScope`）。body / query 的 tenantId 不属于 `auth.tenantIds` → 403 `TENANT_ACCESS_DENIED`；按路径访问其他租户的对象 → 404 `RESOURCE_REVOCATION_NOT_FOUND`。所有拒绝都写 `authz_log`（`data_scope` 记真实原因码），变更类操作成功时写 `allowed=true`。口径与第 1 部分第 7 条的 S6 / S9 一致。
+  L281 [LF] - 读接口（`GET /api/v1/sec/resource-revocations[/:id]`）只要求已登录且属于该租户，没有读权限点；审计 action 名为 `sec.resource.revoke.read`。
+  L282 [LF] - 出入：
+  L283 [LF]   - 本文件第 232 行写「`break_glass` 不是常驻 admin：双人……」。代码满足「不是常驻 admin」，但 break-glass 是单人即时执行，「双人」体现在 24h 内由另一主体做事后复核，不是执行前双人审批。是否满足第 232 行的「双人」，需要 SEC / Manager 判定。
+  L284 [LF]   - 请求权限点沿用代码里原有的 `mkt.resource.revoke.request` 命名（`mkt.` 前缀）。它与本文件第 76 行 MKT 清单中的 `mkt.resource.manage` / `mkt.resource.read` 并列，但不在该清单里。
+  L285 [LF] 
+  L286 [LF] ### 3. 注册表同步
+  L287 [LF] 
+  L288 [LF] - 截至本节追加时，`./action-registry.json` 中**没有** `mkt.resource.revoke.request`、`sec.resource.revoke.approve`、`sec.resource.revoke.breakglass`，也没有任何 `auto.dispatch.*` 条目。
+  L289 [LF] - 同步登记（含 risk 分级、aliases、status）归 **TC-D3-SEC-03**；本节不改 JSON，也不改本文件第 69 行起的「机读注册表同步视图」。
+  L290 [LF] 
+  L291 [LF] ## SEC-03 对账结果（2026-11-13）
+  L292 [LF] 
+  L293 [LF] > 只追加，不改上文；第 69 行起的「2.1 机读注册表同步视图」原表未改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。**Manager 2026-11-13 17:19 裁定，属实施口径。** 详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md)。
+  L294 [LF] 
+  L295 [LF] ### 1. 机读注册表同步（`./action-registry.json`，171 → 180 条；顶层 `status` 仍为 `proposed`）
+  L296 [LF] 
+  L297 [LF] | 本文件 / 代码现用名 | 注册表 canonical（行） | risk | 说明 |
+  L298 [LF] |---|---|---|---|
+  L299 [LF] | `mkt.resource.revoke.request`（第 2 节、`governance/src/sec-resource-revocation.ts:23`） | `mkt.resource.revoke`（:153） | R2 | 现用名作为别名；**命名债**，二期改名；owner=FLT |
+  L300 [LF] | `sec.resource.revoke.approve` | `sec.resourcerevocation.approve`（:113） | R3 | 别名 |
+  L301 [LF] | `sec.resource.revoke.breakglass` | `sec.resourcerevocation.breakglass`（:114） | R3 | 别名；口径按 D-19（decision-log 第 270–275 行） |
+  L302 [LF] | `sec.resource.revoke.post_review` | `sec.resourcerevocation.review`（:115） | R2 | 别名 |
+  L303 [LF] | `sec.resource.revoke.read` | `sec.resourcerevocation.read`（:116） | R1 | 别名；GET 接口的读权限点在 TC-D3-SEC-05 补 |
+  L304 [LF] | `sec.security_incident.create` | `sec.securityincident.create`（:117） | R2 | 别名 |
+  L305 [LF] | `/gateway/rules` 写入（无现用名） | `sec.gatewayrules.manage`（:112） | R3 | TC-GW-P1-01 |
+  L306 [LF] | `auto.dispatch.dispatch/retry/replay/tool-state/ttl-sweep` | `mkt.automation.manage`（:134） | R2 | 别名；`replay` 是审计动作名，不单独授予 |
+  L307 [LF] | `auto.dispatch.list` | `mkt.automation.read`（:135） | R1 | 别名 |
+  L308 [LF] | `auto.dispatch.create` | `mkt.automation.trigger`（:139） | R1 | 别名 |
+  L309 [LF] | `gateway.egress` / `gateway.mcp` / `gateway.dsh-version` | `sec.egress.invoke`（:110）/ `run.tool.invoke`（:185）/ `dsh.version.check`（:167，新增） | R3 / R3 / R1 | 别名 |
+  L310 [LF] | `task.cancel` / `task.terminate` / `task.termination_request` | `run.task.control`（:180） | R2 | 别名 |
+  L311 [LF] | MKT-03「我的上架」 | `mkt.listing.read`（:127，新增） | R1 | OQ-13 |
+  L312 [LF] | `mkt.package.read` / `mkt.package.publish` | 同名（:120–121），改为 `deprecated` | R1 / R3 | 一期替代：`mkt.catalog.read`、`mkt.listing.read` / `mkt.listing.submit`；二期退役 |
+  L313 [LF] | `mkt.task.start` | 同名（:158），改为 `deprecated` | R2 | 替代为 `mkt.session.create`（:142）；二期退役 |
+  L314 [LF] 
+  L315 [LF] - 一期 `authz_log` 仍写代码现用名，通过 aliases 映射到 canonical。
+  L316 [LF] - 待 RUN 确认两项：`/result` 是否记作 `run.event.append`；`mkt.automation.terminate` 与 `run.task.control` 怎么分工。
+  L317 [LF] 
+  L318 [LF] ### 2. schema 与冻结
+  L319 [LF] 
+  L320 [LF] - `./action-registry.schema.json`：`status` 改为 `proposed`/`frozen` 枚举，并增加可选字段 `owner`。
+  L321 [LF] - 冻结时点：QA-02 通过，且 li 完成 EAAGP-001～003 目标设计验收之后，由 Manager 改为 `frozen`。
+  L322 [LF] 
+  L323 [LF] ### 3. PR-41
+  L324 [LF] 
+  L325 [LF] - PR-41 逐次审批挂在 `kind=action` 下，复用 `sec.approval.request` / `sec.approval.decide` / `sec.approval.consume`。
+  L326 [LF] - 本文件第 2.1 节的视图不变。
+  L327 [LF] 
+  L328 [LF] ### 4. TC-GW-P1-01 并入（2026-11-13）
+  L329 [LF] 
+  L330 [LF] > 只追加，接续本节（SEC-03 对账结果）。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 并入 TC-GW-P1-01 的指示。
+  L331 [LF] 
+  L332 [LF] - **权限点定名**：网关规则写入用 `sec.gatewayrules.manage`（R3，`./action-registry.json:112`）。GW 代码里的占位名 `gateway.rules.write`（`governance/src/gateway.ts:80`；审计 action 在 `:157`）已登记为它的别名。
+  L333 [LF] - **角色定名（SEC 建议，待 Manager 确认）**：正式名为 `tenant-gateway-admin`，旧名 `tenant-admin`（`governance/src/gateway.ts:82` 占位）。理由：
+  L334 [LF]   1. 沿用代码里现有角色的 kebab-case「范围/领域-职能」风格，与 `automation-operator`、`security-approver`、`sec-breakglass` 一致。
+  L335 [LF]   2. 不复用 `admin`：`admin` 是平台全局管理员（`gateway.ts:81`、`auth.ts:105`）。
+  L336 [LF]   3. 不直接复用逻辑角色 `tenant_admin`：本文件第 220 行给 `tenant_admin` 定的授予上限是「本租户 membership／role grant／租约撤销」，不包括网关脱敏和限流规则。这类 R3 变更应单独授予（最小权限）。如果 Manager 决定扩大 `tenant_admin` 的上限，可以改为把 `tenant-gateway-admin` 映射到 `tenant_admin`，权限点不变。
+  L337 [LF] - **一期约定：网关租户规则的资源名用前缀 `tenant:<tenantId>:<resource>` 表示**（TC-GW-P1-01；`governance/src/gateway.ts:75-76`、`:83-92`）。
+  L338 [LF]   - 不带前缀的规则是全局规则，只有平台 `admin` 可写（`:126-128`）。
+  L339 [LF]   - 前缀格式错误时返回 400 `GATEWAY_RULE_TENANT_INVALID`（`:170-173`）。
+  L340 [LF]   - `gateway_rule` 表一期不加 `tenant_id` 列。
+  L341 [LF] - **生效前提**：显式权限点这条授权路径在生产链路里目前不起作用，因为 `governance/src/index.ts:96-101` 构造 `auth` 时不填 `permissions`，所以只有角色有效。另外，`role_assignment` 不分租户。这两项已登记到 TC-D3-SEC-05，见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §10。
+  L342 [LF] 
+  L343 [LF] ### 5. Manager 定案与口径更正（2026-11-13 17:37）
+  L344 [LF] 
+  L345 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §11。
+  L346 [LF] 
+  L347 [LF] - **角色定案**：第 333 行「SEC 建议，待 Manager 确认」已由 Manager 定案。正式角色名为 `tenant-gateway-admin`，`tenant-admin` 记为旧名（alias）；`tenant_admin`（第 220 行）的范围不扩大。
+  L348 [LF] - **更正第 279 行**：第 279 行「也可以通过 `auth.permissions` 显式授予」与生产链路不符。生产认证钩子 `governance/src/index.ts:96-101`，以及 `AUTH_DISABLED`、服务 mTLS、节点证书分支，都不填 `auth.permissions`，所以这三个权限点**当前只按角色生效**，不能按权限点单独授予。权限点映射接入归 SEC，是 TC-D3-SEC-05 的实现项；接入完成前，本文件各处一律按「当前只按角色生效」理解（第 341 行「生效前提」同此口径）。
+
+========== ACTION-REGISTRY DIFFS ==========
+NUMSTAT 1725->1735: 18	9	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735"
+NUMSTAT 1735->current: 1	1	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"
+1735->current FULL DIFF:
+diff --git "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735" "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"
+index d518c49..7089b19 100644
+--- "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735"	
++++ "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"	
+@@ -104,17 +104,17 @@
+     {"action":"sec.auditraw.read","domain":"sec","resource":"AuditRaw","risk":"R3","aliases":["audit.raw.read","sec.audit.raw.read"],"status":"active"},
+     {"action":"sec.audit.export","domain":"sec","resource":"ExportJob","risk":"R3","aliases":["audit.export"],"status":"active"},
+     {"action":"sec.audit.verify","domain":"sec","resource":"AuditCheckpoint","risk":"R2","aliases":["audit.integrity.verify"],"status":"active"},
+     {"action":"sec.secretref.read","domain":"sec","resource":"SecretRef","risk":"R1","aliases":["secret.reference.read","sec.secret.ref.read"],"status":"active"},
+     {"action":"sec.secret.resolve","domain":"sec","resource":"SecretRef","risk":"R3","aliases":["secret.resolve"],"status":"active"},
+     {"action":"sec.secret.rotate","domain":"sec","resource":"SecretRef","risk":"R3","aliases":["secret.rotate"],"status":"active"},
+     {"action":"sec.egress.invoke","domain":"sec","resource":"Egress","risk":"R3","aliases":["egress.invoke","gateway.egress"],"status":"active"},
+     {"action":"sec.egress.manage","domain":"sec","resource":"EgressPolicy","risk":"R3","aliases":["egress.policy.manage"],"status":"active"},
+-    {"action":"sec.gatewayrules.manage","domain":"sec","resource":"GatewayRule","risk":"R3","aliases":[],"status":"active","owner":"SEC"},
++    {"action":"sec.gatewayrules.manage","domain":"sec","resource":"GatewayRule","risk":"R3","aliases":["gateway.rules.write"],"status":"active","owner":"SEC"},
+     {"action":"sec.resourcerevocation.approve","domain":"sec","resource":"ResourceRevocation","risk":"R3","aliases":["sec.resource.revoke.approve"],"status":"active","owner":"SEC"},
+     {"action":"sec.resourcerevocation.breakglass","domain":"sec","resource":"ResourceRevocation","risk":"R3","aliases":["sec.resource.revoke.breakglass"],"status":"active","owner":"SEC"},
+     {"action":"sec.resourcerevocation.review","domain":"sec","resource":"ResourceRevocation","risk":"R2","aliases":["sec.resource.revoke.post_review"],"status":"active","owner":"SEC"},
+     {"action":"sec.resourcerevocation.read","domain":"sec","resource":"ResourceRevocation","risk":"R1","aliases":["sec.resource.revoke.read"],"status":"active","owner":"SEC"},
+     {"action":"sec.securityincident.create","domain":"sec","resource":"SecurityIncident","risk":"R2","aliases":["sec.security_incident.create"],"status":"active","owner":"SEC"},
+ 
+     {"action":"mkt.catalog.read","domain":"mkt","resource":"Catalog","risk":"R1","aliases":["market.catalog.read"],"status":"active"},
+     {"action":"mkt.package.read","domain":"mkt","resource":"MarketplacePackage","risk":"R1","aliases":["market.package.read"],"status":"deprecated"},
+
+schema FULL DIFF:
+diff --git "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725" "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json"
+index 0d68997..07c7d6f 100644
+--- "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725"	
++++ "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json"	
+@@ -1,31 +1,31 @@
+ {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "$id": "https://eaagp.local/design/EAAGP-003/action-registry.schema.json",
+   "title": "EAAGP canonical Action registry",
+   "type": "object",
+   "additionalProperties": false,
+   "required": ["schemaVersion", "registryId", "status", "aliasVersion", "actions", "ambiguousAliases"],
+   "properties": {
+     "schemaVersion": {"enum": ["action-registry-v1", "action-registry-v2"]},
+     "registryId": {"type": "string", "minLength": 1},
+-    "status": {"const": "proposed"},
++    "status": {"enum": ["proposed", "frozen"], "description": "冻结时点（Manager 2026-11-13 17:19 裁定，TC-D3-SEC-03）：QA-02 通过且 li 完成 EAAGP-001～003 目标设计验收后，由 Manager 改为 frozen；此前保持 proposed。"},
+     "aliasVersion": {"type": "string", "minLength": 1},
+     "v2Changes": {"type": "string", "minLength": 1},
+     "actions": {
+       "type": "array",
+       "items": {"$ref": "#/$defs/action"}
+     },
+     "retirements": {
+       "type": "object",
+       "additionalProperties": {"$ref": "#/$defs/retirement"}
+     },
+     "ambiguousAliases": {
+       "type": "object",
+       "additionalProperties": {
+         "type": "array",
+         "minItems": 2,
+         "uniqueItems": true,
+         "items": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"}
+       }
+     }
+   },
+@@ -35,25 +35,26 @@
+       "additionalProperties": false,
+       "required": ["kind", "replacedBy", "adr", "scope"],
+       "properties": {
+         "kind": {"enum": ["action", "approvalKind"]},
+         "replacedBy": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+         "adr": {"type": "string", "minLength": 1},
+         "scope": {"enum": ["newWritesForbidden", "readAndReplayOnly"]},
+         "note": {"type": "string"}
+       }
+     },
+     "action": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": ["action", "domain", "resource", "risk", "aliases", "status"],
+       "properties": {
+         "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+         "domain": {"enum": ["ast", "rbr", "sec", "mkt", "fleet", "run", "kcx", "dsh"]},
+         "resource": {"type": "string", "minLength": 1},
+         "risk": {"enum": ["R0", "R1", "R2", "R3"]},
+         "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
++        "owner": {"enum": ["AST", "RBR", "SEC", "MKT", "FLT", "RUN", "KCX", "DSH", "GW", "AUTO", "DELIV"], "description": "可选：权威模块（H-3，前缀不代表权威；TC-D3-SEC-03 起新增条目填写）。"},
+         "status": {"enum": ["active", "deprecated"]}
+       }
+     }
+   }
+ }
+
+HEAD .tasks/review/EAAGP-003/action-registry.json sha=1088963425828AA26B3FED6062A84230C528E11800750D8CA87C09D1ABFEC37F size=19342
+HEAD .tasks/review/EAAGP-003/action-registry.schema.json sha=6DBD5E537F924C260407779D21AA61AF74D4F12DE8ECB5FB2AD1D8942BF57854 size=1606
+HEAD .tasks/review/EAAGP-003/permission-matrix.md sha=6806FE7C5DD4C723933E089EF8A2D6427977D646329E2529BDA850071B80263B size=31495
+NUMSTAT HEAD vs bak-1725 action-registry: 76	5	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-action-registry.json" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1725"
+NUMSTAT HEAD vs bak-1725 schema: 21	4	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-action-registry.schema.json" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725"
+NUMSTAT HEAD vs bak-1725 perm-matrix: 82	5	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-permission-matrix.md" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1725"
+
+========== ACTION-REGISTRY SEMANTICS ==========
+types old/mid/new: dict/dict/dict
+counts old/mid/new: 171/180/180
+registry top-level keys: ['schemaVersion', 'registryId', 'status', 'aliasVersion', 'v2Changes', 'actions', 'ambiguousAliases', 'retirements']
+parent keys=['schemaVersion', 'registryId', 'status', 'aliasVersion', 'v2Changes', 'actions', 'ambiguousAliases', 'retirements']
+entry keys: ['action', 'aliases', 'domain', 'resource', 'risk', 'status']
+sample entry: {"action": "ast.definition.create", "domain": "ast", "resource": "AssetDefinition", "risk": "R1", "aliases": ["asset.definition.create"], "status": "active"}
+
+-- uniqueness --
+old-1725: entries=171 canons=171 aliases=136 dups=[]
+mid-1735: entries=180 canons=180 aliases=156 dups=[]
+new-current: entries=180 canons=180 aliases=157 dups=[]
+added canons (9): ['dsh.version.check', 'mkt.listing.read', 'mkt.resource.revoke', 'sec.gatewayrules.manage', 'sec.resourcerevocation.approve', 'sec.resourcerevocation.breakglass', 'sec.resourcerevocation.read', 'sec.resourcerevocation.review', 'sec.securityincident.create']
+removed canons (0): []
+mid->new added: [] removed: []
+mid->new CHANGED sec.gatewayrules.manage:
+  mid={"action": "sec.gatewayrules.manage", "domain": "sec", "resource": "GatewayRule", "risk": "R3", "aliases": [], "status": "active", "owner": "SEC"}
+  new={"action": "sec.gatewayrules.manage", "domain": "sec", "resource": "GatewayRule", "risk": "R3", "aliases": ["gateway.rules.write"], "status": "active", "owner": "SEC"}
+
+-- new entries (full) --
+NEW {"action": "dsh.version.check", "domain": "dsh", "resource": "DSHVersion", "risk": "R1", "aliases": ["gateway.dsh-version"], "status": "active", "owner": "GW"}
+NEW {"action": "mkt.listing.read", "domain": "mkt", "resource": "Listing", "risk": "R1", "aliases": [], "status": "active", "owner": "MKT"}
+NEW {"action": "mkt.resource.revoke", "domain": "mkt", "resource": "DSHResource", "risk": "R2", "aliases": ["mkt.resource.revoke.request"], "status": "active", "owner": "FLT"}
+NEW {"action": "sec.gatewayrules.manage", "domain": "sec", "resource": "GatewayRule", "risk": "R3", "aliases": ["gateway.rules.write"], "status": "active", "owner": "SEC"}
+NEW {"action": "sec.resourcerevocation.approve", "domain": "sec", "resource": "ResourceRevocation", "risk": "R3", "aliases": ["sec.resource.revoke.approve"], "status": "active", "owner": "SEC"}
+NEW {"action": "sec.resourcerevocation.breakglass", "domain": "sec", "resource": "ResourceRevocation", "risk": "R3", "aliases": ["sec.resource.revoke.breakglass"], "status": "active", "owner": "SEC"}
+NEW {"action": "sec.resourcerevocation.read", "domain": "sec", "resource": "ResourceRevocation", "risk": "R1", "aliases": ["sec.resource.revoke.read"], "status": "active", "owner": "SEC"}
+NEW {"action": "sec.resourcerevocation.review", "domain": "sec", "resource": "ResourceRevocation", "risk": "R2", "aliases": ["sec.resource.revoke.post_review"], "status": "active", "owner": "SEC"}
+NEW {"action": "sec.securityincident.create", "domain": "sec", "resource": "SecurityIncident", "risk": "R2", "aliases": ["sec.security_incident.create"], "status": "active", "owner": "SEC"}
+
+-- changed entries 1725->current --
+CHANGED mkt.automation.manage
+  old={"action": "mkt.automation.manage", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R2", "aliases": [], "status": "active"}
+  new={"action": "mkt.automation.manage", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R2", "aliases": ["auto.dispatch.dispatch", "auto.dispatch.retry", "auto.dispatch.replay", "auto.dispatch.tool-state", "auto.dispatch.ttl-sweep"], "status": "active"}
+CHANGED mkt.automation.read
+  old={"action": "mkt.automation.read", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R1", "aliases": [], "status": "active"}
+  new={"action": "mkt.automation.read", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R1", "aliases": ["auto.dispatch.list", "mkt.automation.dispatch.read"], "status": "active"}
+CHANGED mkt.automation.trigger
+  old={"action": "mkt.automation.trigger", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R1", "aliases": [], "status": "active"}
+  new={"action": "mkt.automation.trigger", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R1", "aliases": ["auto.dispatch.create"], "status": "active"}
+CHANGED mkt.package.publish
+  old={"action": "mkt.package.publish", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R3", "aliases": ["market.publish"], "status": "active"}
+  new={"action": "mkt.package.publish", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R3", "aliases": ["market.publish"], "status": "deprecated"}
+CHANGED mkt.package.read
+  old={"action": "mkt.package.read", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R1", "aliases": ["market.package.read"], "status": "active"}
+  new={"action": "mkt.package.read", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R1", "aliases": ["market.package.read"], "status": "deprecated"}
+CHANGED mkt.task.start
+  old={"action": "mkt.task.start", "domain": "mkt", "resource": "Task", "risk": "R2", "aliases": [], "status": "active"}
+  new={"action": "mkt.task.start", "domain": "mkt", "resource": "Task", "risk": "R2", "aliases": [], "status": "deprecated"}
+CHANGED run.task.control
+  old={"action": "run.task.control", "domain": "run", "resource": "TaskRun", "risk": "R2", "aliases": ["run.control"], "status": "active"}
+  new={"action": "run.task.control", "domain": "run", "resource": "TaskRun", "risk": "R2", "aliases": ["run.control", "task.cancel", "task.terminate", "task.termination_request"], "status": "active"}
+CHANGED run.tool.invoke
+  old={"action": "run.tool.invoke", "domain": "run", "resource": "ToolVersion", "risk": "R3", "aliases": ["tool.execute", "tool.invoke"], "status": "active"}
+  new={"action": "run.tool.invoke", "domain": "run", "resource": "ToolVersion", "risk": "R3", "aliases": ["tool.execute", "tool.invoke", "gateway.mcp"], "status": "active"}
+CHANGED sec.egress.invoke
+  old={"action": "sec.egress.invoke", "domain": "sec", "resource": "Egress", "risk": "R3", "aliases": ["egress.invoke"], "status": "active"}
+  new={"action": "sec.egress.invoke", "domain": "sec", "resource": "Egress", "risk": "R3", "aliases": ["egress.invoke", "gateway.egress"], "status": "active"}
+
+-- deprecated without replacement --
+  DEPRECATED ast.draft.write replacedBy=None status=deprecated full={"action": "ast.draft.write", "domain": "ast", "resource": "AssetDraft", "risk": "R1", "aliases": ["asset.draft.write"], "status": "deprecated"}
+  DEPRECATED ast.variant.derive replacedBy=None status=deprecated full={"action": "ast.variant.derive", "domain": "ast", "resource": "AssetVariant", "risk": "R2", "aliases": [], "status": "deprecated"}
+  DEPRECATED rbr.role.write replacedBy=None status=deprecated full={"action": "rbr.role.write", "domain": "rbr", "resource": "RoleDefinition", "risk": "R1", "aliases": ["role.definition.write", "rbr.role-definition.write"], "status": "deprecated"}
+  DEPRECATED rbr.package.compose replacedBy=None status=deprecated full={"action": "rbr.package.compose", "domain": "rbr", "resource": "RolePackage", "risk": "R2", "aliases": ["role.package.compose", "rbr.role-package.compose"], "status": "deprecated"}
+  DEPRECATED mkt.package.read replacedBy=None status=deprecated full={"action": "mkt.package.read", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R1", "aliases": ["market.package.read"], "status": "deprecated"}
+  DEPRECATED mkt.package.publish replacedBy=None status=deprecated full={"action": "mkt.package.publish", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R3", "aliases": ["market.publish"], "status": "deprecated"}
+  DEPRECATED mkt.task.start replacedBy=None status=deprecated full={"action": "mkt.task.start", "domain": "mkt", "resource": "Task", "risk": "R2", "aliases": [], "status": "deprecated"}
+  DEPRECATED mkt.install.request replacedBy=None status=deprecated full={"action": "mkt.install.request", "domain": "mkt", "resource": "InstallRequest", "risk": "R2", "aliases": ["market.install.request"], "status": "deprecated"}
+  DEPRECATED mkt.install.approve replacedBy=None status=deprecated full={"action": "mkt.install.approve", "domain": "mkt", "resource": "InstallRequest", "risk": "R3", "aliases": ["market.install.approve"], "status": "deprecated"}
+  DEPRECATED mkt.install.execute replacedBy=None status=deprecated full={"action": "mkt.install.execute", "domain": "mkt", "resource": "InstallSnapshot", "risk": "R3", "aliases": ["market.install"], "status": "deprecated"}
+
+-- all entries risk/status/aliases --
+  ast.definition.create risk=R1 status=active aliases=['asset.definition.create'] owner=None
+  ast.definition.read risk=R0 status=active aliases=['asset.definition.read'] owner=None
+  ast.definition.update risk=R1 status=active aliases=['asset.definition.update'] owner=None
+  ast.asset.list risk=R0 status=active aliases=['asset.list'] owner=None
+  ast.asset.read risk=R0 status=active aliases=['asset.metadata.read'] owner=None
+  ast.draft.create risk=R1 status=active aliases=['asset.draft.create'] owner=None
+  ast.draft.update risk=R1 status=active aliases=['asset.draft.update', 'asset.write'] owner=None
+  ast.draft.write risk=R1 status=deprecated aliases=['asset.draft.write'] owner=None
+  ast.draft.delete risk=R1 status=active aliases=['asset.draft.delete'] owner=None
+  ast.version.freeze risk=R2 status=active aliases=['asset.version.freeze'] owner=None
+  ast.version.publish risk=R2 status=active aliases=['asset.version.publish'] owner=None
+  ast.version.read risk=R0 status=active aliases=['asset.version.read'] owner=None
+  ast.version.deprecate risk=R2 status=active aliases=['asset.version.deprecate', 'asset.deprecate'] owner=None
+  ast.version.readreferences risk=R0 status=active aliases=['asset.version.readReferences'] owner=None
+  ast.version.consume risk=R1 status=active aliases=['asset.version.consume', 'asset.consume'] owner=None
+  ast.version.export risk=R3 status=active aliases=['asset.version.export', 'asset.export'] owner=None
+  ast.content.read risk=R2 status=active aliases=['asset.content.read', 'asset.version.readContent', 'asset.readContent'] owner=None
+  ast.dependency.update risk=R2 status=active aliases=['asset.dependency.update'] owner=None
+  ast.dependency.readgraph risk=R1 status=active aliases=['asset.dependency.readGraph', 'asset.readGraph'] owner=None
+  ast.share.create risk=R2 status=active aliases=['asset.share.create'] owner=None
+  ast.share.revoke risk=R2 status=active aliases=['asset.share.revoke'] owner=None
+  ast.share.read risk=R1 status=active aliases=['asset.share.read'] owner=None
+  ast.variant.create risk=R2 status=active aliases=['asset.variant.create'] owner=None
+  ast.variant.update risk=R1 status=active aliases=['asset.variant.update'] owner=None
+  ast.variant.rebase risk=R2 status=active aliases=['asset.variant.rebase'] owner=None
+  ast.variant.materialize risk=R2 status=active aliases=['asset.variant.materialize'] owner=None
+  ast.variant.readdiff risk=R1 status=active aliases=['asset.variant.readDiff'] owner=None
+  ast.variant.derive risk=R2 status=deprecated aliases=[] owner=None
+  ast.candidate.create risk=R1 status=active aliases=['asset.candidate.create'] owner=None
+  ast.candidate.transform risk=R2 status=active aliases=['asset.candidate.transform'] owner=None
+  ast.candidate.review risk=R2 status=active aliases=['asset.candidate.review'] owner=None
+  ast.candidate.handoff risk=R2 status=active aliases=['asset.candidate.handoff'] owner=None
+  ast.schema.validate risk=R1 status=active aliases=['asset.schema.validate'] owner=None
+  ast.schema.bindterm risk=R2 status=active aliases=['asset.schema.bindTerm'] owner=None
+  ast.ontology.createterm risk=R2 status=active aliases=['asset.ontology.createTerm', 'asset.createTerm'] owner=None
+  ast.ontology.deprecateterm risk=R2 status=active aliases=['asset.ontology.deprecateTerm'] owner=None
+  ast.ontology.reviewmapping risk=R2 status=active aliases=['asset.ontology.reviewMapping'] owner=None
+  ast.impact.analyze risk=R1 status=active aliases=['asset.impact.analyze'] owner=None
+  ast.impact.read risk=R0 status=active aliases=['asset.impact.read'] owner=None
+  ast.audit.read risk=R1 status=active aliases=['asset.audit.read'] owner=None
+  ast.tool.evaluate risk=R2 status=active aliases=['asset.tool.evaluate'] owner=None
+  ast.evaluation.append risk=R2 status=active aliases=['asset.evaluation.append'] owner=None
+  ast.connector.discover risk=R2 status=active aliases=['asset.connector.discover'] owner=None
+  ast.connector.acceptproposal risk=R2 status=active aliases=['asset.connector.acceptProposal', 'asset.acceptProposal'] owner=None
+  rbr.role.read risk=R0 status=active aliases=['role.metadata.read', 'rbr.role-definition.read'] owner=None
+  rbr.role.create risk=R1 status=active aliases=['rbr.role-definition.create'] owner=None
+  rbr.role.update risk=R1 status=active aliases=['rbr.role-definition.update'] owner=None
+  rbr.role.write risk=R1 status=deprecated aliases=['role.definition.write', 'rbr.role-definition.write'] owner=None
+  rbr.role.execute risk=R2 status=active aliases=[] owner=None
+  rbr.package.read risk=R0 status=active aliases=['rbr.role-package.read'] owner=None
+  rbr.package.create risk=R2 status=active aliases=['rbr.role-package.create'] owner=None
+  rbr.package.consume risk=R1 status=active aliases=['rbr.role-package.consume'] owner=None
+  rbr.package.compose risk=R2 status=deprecated aliases=['role.package.compose', 'rbr.role-package.compose'] owner=None
+  rbr.workflow.create risk=R1 status=active aliases=['rbr.release-workflow.create'] owner=None
+  rbr.workflow.read risk=R0 status=active aliases=['rbr.release-workflow.read'] owner=None
+  rbr.workflow.validate risk=R2 status=active aliases=['rbr.release-workflow.validate'] owner=None
+  rbr.workflow.cancel risk=R2 status=active aliases=['rbr.release-workflow.cancel'] owner=None
+  rbr.workflow.replace risk=R2 status=active aliases=['rbr.release-workflow.replace'] owner=None
+  rbr.artifact.build risk=R2 status=active aliases=['artifact.build'] owner=None
+  rbr.artifact.read risk=R1 status=active aliases=['artifact.read'] owner=None
+  rbr.artifact.download risk=R2 status=active aliases=[] owner=None
+  rbr.artifact.activate risk=R3 status=active aliases=[] owner=None
+  rbr.evaluation.create risk=R2 status=active aliases=[] owner=None
+  rbr.evaluation.read risk=R0 status=active aliases=[] owner=None
+  rbr.approval.create risk=R2 status=active aliases=['rbr.release-approval.create'] owner=None
+  rbr.approval.read risk=R1 status=active aliases=['rbr.release-approval.read'] owner=None
+  rbr.approval.consume risk=R3 status=active aliases=['rbr.release-approval.consume'] owner=None
+  rbr.release.create risk=R2 status=active aliases=['release.create'] owner=None
+  rbr.release.execute risk=R3 status=active aliases=['release.rollout', 'rbr.release.rollout'] owner=None
+  rbr.release.start risk=R3 status=active aliases=[] owner=None
+  rbr.release.pause risk=R2 status=active aliases=[] owner=None
+  rbr.release.resume risk=R3 status=active aliases=[] owner=None
+  rbr.release.rollback risk=R3 status=active aliases=['release.rollback', 'rbr.rollback.create'] owner=None
+  rbr.release.approve risk=R3 status=active aliases=['release.approve'] owner=None
+  rbr.rollout.create risk=R3 status=active aliases=['rbr.release-batch.create'] owner=None
+  rbr.rollout.advance risk=R3 status=active aliases=['rbr.release-batch.advance'] owner=None
+  rbr.target.read risk=R0 status=active aliases=['rbr.release-target.read'] owner=None
+  rbr.target.write risk=R2 status=active aliases=['rbr.release-target.write'] owner=None
+  rbr.assignment.read risk=R0 status=active aliases=[] owner=None
+  sec.identity.sync risk=R2 status=active aliases=['identity.sync'] owner=None
+  sec.membership.read risk=R1 status=active aliases=['membership.read'] owner=None
+  sec.membership.manage risk=R2 status=active aliases=['membership.manage'] owner=None
+  sec.role.grant risk=R3 status=active aliases=['role.assignment.manage'] owner=None
+  sec.policy.read risk=R1 status=active aliases=['policy.read'] owner=None
+  sec.policy.write risk=R2 status=active aliases=['policy.write'] owner=None
+  sec.policy.publish risk=R3 status=active aliases=['policy.publish'] owner=None
+  sec.approval.request risk=R2 status=active aliases=['approval.request'] owner=None
+  sec.approval.decide risk=R3 status=active aliases=['approval.decide'] owner=None
+  sec.approval.read risk=R1 status=active aliases=['approval.read'] owner=None
+  sec.approval.consume risk=R3 status=active aliases=[] owner=None
+  sec.lease.issue risk=R3 status=active aliases=['lease.issue'] owner=None
+  sec.lease.revoke risk=R2 status=active aliases=['lease.revoke'] owner=None
+  sec.lease.read risk=R1 status=active aliases=['lease.read'] owner=None
+  sec.audit.read risk=R1 status=active aliases=['audit.metadata.read'] owner=None
+  sec.auditraw.read risk=R3 status=active aliases=['audit.raw.read', 'sec.audit.raw.read'] owner=None
+  sec.audit.export risk=R3 status=active aliases=['audit.export'] owner=None
+  sec.audit.verify risk=R2 status=active aliases=['audit.integrity.verify'] owner=None
+  sec.secretref.read risk=R1 status=active aliases=['secret.reference.read', 'sec.secret.ref.read'] owner=None
+  sec.secret.resolve risk=R3 status=active aliases=['secret.resolve'] owner=None
+  sec.secret.rotate risk=R3 status=active aliases=['secret.rotate'] owner=None
+  sec.egress.invoke risk=R3 status=active aliases=['egress.invoke', 'gateway.egress'] owner=None
+  sec.egress.manage risk=R3 status=active aliases=['egress.policy.manage'] owner=None
+  sec.gatewayrules.manage risk=R3 status=active aliases=['gateway.rules.write'] owner=SEC
+  sec.resourcerevocation.approve risk=R3 status=active aliases=['sec.resource.revoke.approve'] owner=SEC
+  sec.resourcerevocation.breakglass risk=R3 status=active aliases=['sec.resource.revoke.breakglass'] owner=SEC
+  sec.resourcerevocation.review risk=R2 status=active aliases=['sec.resource.revoke.post_review'] owner=SEC
+  sec.resourcerevocation.read risk=R1 status=active aliases=['sec.resource.revoke.read'] owner=SEC
+  sec.securityincident.create risk=R2 status=active aliases=['sec.security_incident.create'] owner=SEC
+  mkt.catalog.read risk=R1 status=active aliases=['market.catalog.read'] owner=None
+  mkt.package.read risk=R1 status=deprecated aliases=['market.package.read'] owner=None
+  mkt.package.publish risk=R3 status=deprecated aliases=['market.publish'] owner=None
+  mkt.listing.create risk=R1 status=active aliases=[] owner=None
+  mkt.listing.update risk=R1 status=active aliases=[] owner=None
+  mkt.listing.submit risk=R2 status=active aliases=[] owner=None
+  mkt.listing.review risk=R2 status=active aliases=[] owner=None
+  mkt.listing.unlist risk=R2 status=active aliases=[] owner=None
+  mkt.listing.read risk=R1 status=active aliases=[] owner=MKT
+  mkt.grant.request risk=R1 status=active aliases=[] owner=None
+  mkt.grant.read risk=R0 status=active aliases=[] owner=None
+  mkt.grant.approve risk=R2 status=active aliases=[] owner=None
+  mkt.grant.revoke risk=R2 status=active aliases=[] owner=None
+  mkt.grant.manage risk=R2 status=active aliases=[] owner=None
+  mkt.automation.subscribe risk=R2 status=active aliases=[] owner=None
+  mkt.automation.manage risk=R2 status=active aliases=['auto.dispatch.dispatch', 'auto.dispatch.retry', 'auto.dispatch.replay', 'auto.dispatch.tool-state', 'auto.dispatch.ttl-sweep'] owner=None
+  mkt.automation.read risk=R1 status=active aliases=['auto.dispatch.list', 'mkt.automation.dispatch.read'] owner=None
+  mkt.automation.approve risk=R2 status=active aliases=[] owner=None
+  mkt.automation.review risk=R2 status=active aliases=[] owner=None
+  mkt.automation.terminate risk=R3 status=active aliases=[] owner=None
+  mkt.automation.trigger risk=R1 status=active aliases=['auto.dispatch.create'] owner=None
+  mkt.pool.read risk=R1 status=active aliases=[] owner=None
+  mkt.pool.manage risk=R2 status=active aliases=[] owner=None
+  mkt.session.create risk=R1 status=active aliases=[] owner=None
+  mkt.session.read risk=R1 status=active aliases=[] owner=None
+  mkt.session.ready risk=R1 status=active aliases=[] owner=None
+  mkt.session.heartbeat risk=R1 status=active aliases=[] owner=None
+  mkt.session.terminate risk=R3 status=active aliases=[] owner=None
+  mkt.tool.read risk=R0 status=active aliases=[] owner=None
+  mkt.tool.manage risk=R2 status=active aliases=[] owner=None
+  mkt.tool.grant risk=R2 status=active aliases=[] owner=None
+  mkt.tool.execute risk=R3 status=active aliases=[] owner=None
+  mkt.resource.read risk=R1 status=active aliases=[] owner=None
+  mkt.resource.manage risk=R2 status=active aliases=[] owner=None
+  mkt.resource.revoke risk=R2 status=active aliases=['mkt.resource.revoke.request'] owner=FLT
+  mkt.audit.read risk=R1 status=active aliases=[] owner=None
+  mkt.audit.export risk=R3 status=active aliases=[] owner=None
+  mkt.compensation.read risk=R1 status=active aliases=[] owner=None
+  mkt.compensation.manage risk=R2 status=active aliases=[] owner=None
+  mkt.task.start risk=R2 status=deprecated aliases=[] owner=None
+  mkt.install.request risk=R2 status=deprecated aliases=['market.install.request'] owner=None
+  mkt.install.approve risk=R3 status=deprecated aliases=['market.install.approve'] owner=None
+  mkt.install.execute risk=R3 status=deprecated aliases=['market.install'] owner=None
+  mkt.install.read risk=R1 status=active aliases=[] owner=None
+  dsh.resource.register risk=R2 status=active aliases=[] owner=None
+  dsh.resource.attest risk=R2 status=active aliases=[] owner=None
+  dsh.resource.heartbeat risk=R1 status=active aliases=[] owner=None
+  dsh.version.check risk=R1 status=active aliases=['gateway.dsh-version'] owner=GW
+  fleet.node.heartbeat risk=R1 status=active aliases=[] owner=None
+  fleet.node.read risk=R0 status=active aliases=['node.read'] owner=None
+  fleet.node.manage risk=R2 status=active aliases=['node.manage'] owner=None
+  fleet.instance.read risk=R0 status=active aliases=['instance.read'] owner=None
+  fleet.assignment.manage risk=R2 status=active aliases=['assignment.manage'] owner=None
+  fleet.assignment.sync risk=R1 status=active aliases=[] owner=None
+  fleet.desired.write risk=R3 status=active aliases=['release.desired.write'] owner=None
+  fleet.device.control risk=R3 status=active aliases=[] owner=None
+  run.task.create risk=R2 status=active aliases=['run.create'] owner=None
+  run.task.read risk=R0 status=active aliases=['run.read'] owner=None
+  run.task.control risk=R2 status=active aliases=['run.control', 'task.cancel', 'task.terminate', 'task.termination_request'] owner=None
+  run.event.append risk=R1 status=active aliases=[] owner=None
+  run.evidence.read risk=R1 status=active aliases=[] owner=None
+  run.evidenceraw.read risk=R3 status=active aliases=['run.raw.read', 'run.evidence.raw.read'] owner=None
+  run.tool.read risk=R0 status=active aliases=['tool.metadata.read'] owner=None
+  run.tool.invoke risk=R3 status=active aliases=['tool.execute', 'tool.invoke', 'gateway.mcp'] owner=None
+  run.context.confirm risk=R2 status=active aliases=[] owner=None
+  kcx.source.manage risk=R2 status=active aliases=['knowledge.manage'] owner=None
+  kcx.knowledge.search risk=R1 status=active aliases=['knowledge.search'] owner=None
+  kcx.knowledgeraw.read risk=R3 status=active aliases=['knowledge.raw.read', 'kcx.knowledge.raw.read'] owner=None
+  kcx.snapshot.read risk=R2 status=active aliases=['knowledge.snapshot.read', 'context.snapshot.read'] owner=None
+  kcx.context.preview risk=R1 status=active aliases=['context.preview'] owner=None
+  kcx.context.resolve risk=R2 status=active aliases=['context.resolve'] owner=None
+  kcx.contextraw.read risk=R3 status=active aliases=['context.raw.read', 'kcx.context.raw.read'] owner=None

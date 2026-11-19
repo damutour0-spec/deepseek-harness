@@ -1,0 +1,151 @@
+# TC-D3-ARC-01：EAAGP-001 数字资产中心 · 平台 v2.1 差分与 skill-manifest 对齐（草案）
+
+- 卡号：TC-D3-ARC-01（`.tasks/review/eaagp-001-003-audit-retro-2026-11-13.md:194-199`）
+- 编写：Architect（Grok Bot 执行者），2026-11-13（UTC+8）
+- 状态：**DRAFT — 待 SEC-03 定稿**。TC-D3-SEC-03（`eaagp-001-003-audit-retro-2026-11-13.md:143-147`）截至本文编写时仓库内无产出（全仓检索 `TC-D3-SEC-03` 仅命中审核复盘文件本身），受影响条目已逐条标注【待 SEC-03】。
+- 方式：只读调查 + 本新文件；未修改任何已有文件原文；未 git add/commit/push（D-16，`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:187`）。
+- 草案编号：本文新提出的增补项一律用 `DRAFT-ARC-NN`，正式编号由 Manager 发放。
+- 证据级别：DESIGN-E0（文档与代码静态对照）。未运行任何生产测试；场景复跑见 §6。
+- 行号口径：代码与文档行号取自 2026-11-13 15:20（UTC+8）左右的工作区快照；`governance/src/asset-production.ts` 在工作区为已修改未提交状态（`git status` 显示 ` M`），行号以工作区版本为准。
+
+## 0. 结论速览
+
+1. EAAGP-001 设计包冻结于 2026-11-06～11-10，早于 ADR-0006～0012 的 2026-11-11 accepted（`docs/adr/README.md:35-41`），因此资产中心设计对 ReleaseManifest、SessionManifest、DSHResource、UsageGrant、ToolGrant、market-install 退役均无表述（审核复盘 `eaagp-001-003-audit-retro-2026-11-13.md:31`）。
+2. 已实现的 T4-ASSET（skill bundle + ReleaseManifest，`governance/db/migration-v31-skill-manifest.sql:1-55`、`governance/src/asset-production.ts:244-443`）实际上已经成为资产中心对外的**交付侧权威**，但它读取的资产字段（`av.schema.executionMode/riskClass/namespace/paramConstraints/connectorRef/kbId/secretRef/memoryScope` 等，`asset-production.ts:313-321`）在 001 的对象模型里没有定义（`EAAGP-001/architecture-design-package.md:246-254`）。这是本卡最主要的对齐缺口。
+3. ADR-0009/0010/0011 对资产中心有直接影响；ADR-0006/0007/0008/0012 只有间接影响（资产中心不持有使用权、调度、资源注册与终止语义），只需写明边界。
+4. `task-order.md:58-59` 两项在**设计交付物层面**可闭环（§5）；`:60` 不可闭环（四方评审均未发生）。
+
+## 1. 依据清单（均已逐条核对）
+
+| 依据 | 位置 | 本文用到的要点 |
+|---|---|---|
+| ADR-0006 Session/Event 双模式（平台 ADR-8） | `docs/adr/0006-session-event-dual-mode.md:15-17,28` | UsageGrant 主体为组织岗位、固定版本、不产生 per-user 安装；DSH 成为正式消费端需 DSHResource 门禁 |
+| ADR-0007 自动化与调度（平台 ADR-9） | `docs/adr/0007-automation-scheduling-module.md:15-20,24,35-37` | 订阅/执行池/调度；否决“绑定固定 Assignment”；池定义归 FLT |
+| ADR-0008 DSHResource（平台 ADR-10） | `docs/adr/0008-dsh-resource-registration.md:13-16` | resourceId=tenant+node+instance；吊销级联 Lease/ToolGrant；`/api/v1/market/dsh/*` 门禁 |
+| ADR-0009 ReleaseManifest/SessionManifest/Lease（平台 ADR-11） | `docs/adr/0009-session-resource-delivery.md:13-16,26` | 不可变签名、类型化 entries（含 MODEL）、无 secret、内容寻址；会话裁剪；Ready 证据；fail-closed |
+| ADR-0010 Tool Gateway/ToolGrant（平台 ADR-12） | `docs/adr/0010-tool-gateway-toolgrant.md:13-19,30` | GATEWAY/LOCAL/CONNECTOR 三模式；本地工具须声明参数约束、外发策略、证据策略 |
+| ADR-0011 market-install 退役（平台 ADR-13） | `docs/adr/0011-market-install-retirement.md:13-16` | 三类审批 kind；历史只读映射 |
+| ADR-0012 立即终止（平台 ADR-14） | `docs/adr/0012-immediate-termination.md:13-16,31-37` | 安全点终止、partial、离线 fail-closed；OQ-50/51 勘误 |
+| ReleaseManifest 契约 | `.tasks/review/EAAGP-004-v2/architect/resource-manifest-contract.md:79-154` | §3.1 生成时机、§3.2 Schema、§3.3 Entry 表与规则 |
+| skill-manifest 实现说明 | `docs/assets/skill-content-addressing-and-release-manifest.md:8-41` | AC-1/2/3 实现口径 |
+| skill-manifest 实现 | `governance/db/migration-v31-skill-manifest.sql:5-55`；`governance/src/asset-production.ts:244-443`；`governance/src/skill-studio.ts:51-93` | 表结构、签发、entries 映射、鉴权 |
+| H-12 / H-13 | `.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:16-17,32-40,58-63` | 每 TaskRun 一进程；一期只做结果投递闸门 |
+| D-1～D-4、D-13～D-16 | `.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:20-80,184-187` | D-3 现行设计全部保留；D-16 先 QA 再单独提交 |
+| EAAGP-001 设计包 | `.tasks/review/EAAGP-001/architecture-design-package.md:214-254,503-535,908-933` | 对象模型、状态机、跨域契约、开放问题 |
+
+## 2. ADR-0006～0012 对 EAAGP-001 的逐条差分
+
+| # | ADR | 对资产中心的影响 | 001 现状（原文位置） | 差分结论 / 建议增补 | 依赖 |
+|---|---|---|---|---|---|
+| A6 | 0006 UsageGrant/AutomationSubscription | 间接。使用权对象由 MKT 持有；资产中心只需保证被 Grant 引用的 Release 所含 AssetVersion 固定且可追溯 | 001 跨域输入只列 EAAGP-002（`architecture-design-package.md:910-914`） | DRAFT-ARC-01：§12 跨域契约追加“UsageGrant / AutomationSubscription 只经 RolePackage→Release→ReleaseManifest 间接引用 AssetVersion，资产中心不新增使用权字段”。影响分析（S7）的“运行时消费末端”需把 Grant/Subscription 列为只读末端 | 无 |
+| A7 | 0007 自动化与调度 | 间接。调度不读资产 | 无 | 不增补对象；仅在影响分析的消费末端列表中加入 AutomationSubscription（同 A6） | 无 |
+| A8 | 0008 DSHResource | 间接。资产中心不注册资源；但 ReleaseManifest 的 `RUNTIME` 条目和 Tool `LOCAL` 执行依赖资源能力声明 | 无 | DRAFT-ARC-02：在 001 只写边界——“资产版本不得携带资源身份或证书；`requiredCapabilities`/`os`/`arch` 属 RolePackage.runtimeRequirements（RBR），不进 AssetVersion”。仓库 `governance/`、`node-agent/` 未找到 DSHResource 实现（检索 `dshres|dsh_resource` 0 命中） | 无 |
+| A9 | 0009 ReleaseManifest/SessionManifest | **直接**。ReleaseManifest entries 的 digest 与 metadata 全部来自 AssetVersion | 001 仅有 AssetVersion.contentDigest 与 I-01（`architecture-design-package.md:220-226`），无“交付视图”概念 | DRAFT-ARC-03：新增 §4.10“资产交付元数据”——为 SKILL/TOOL/KB/MODEL/MEMORY 五类资产定义进入 ReleaseManifest 所需的冻结字段（见 §3 表），并规定这些字段随版本冻结、参与 contentDigest。DRAFT-ARC-04：I-01 补一句“SKILL 的 bundle contentDigest/filesDigest 与 AssetVersion.contentDigest 的关系须唯一确定”（见 §3 S-2） | TOOL 行【待 SEC-03】 |
+| A10 | 0010 Tool Gateway/ToolGrant | **直接**。Tool 资产需声明执行模式与参数约束 | ToolAssetDetails 只有 runtimeToolName、runtimeBinding、Schema、riskLevel、sideEffectClass（`architecture-design-package.md:250`） | DRAFT-ARC-05：ToolAssetDetails 增补 `executionMode∈{GATEWAY,LOCAL,CONNECTOR}`、`namespace`、`paramConstraints`（路径/命令/域名/设备）、`dataEgressPolicy`、`evidencePolicy`、`reviewTiming`（`SUSPENDABLE`/`PRE_APPROVAL_ONLY`，见 `.tasks/review/EAAGP-004-v2/architect/contract-rework/final-round/p1-review-gate.md:251-253`），并规定变更即触发重评。**riskLevel 词表**需与 SEC 注册表 `risk`（R0～R3，`EAAGP-003/action-registry.json`）及实现 `riskClass` 统一 | 【待 SEC-03】：网关 `server:tool`／egress 判定与 `run.tool.invoke`／`mkt.tool.execute` 的映射未定，字段最终名与枚举需随 SEC-03 定稿 |
+| A11 | 0011 market-install 退役 | 间接。资产中心不发起安装 | 001 文档无 `market-install` 命中；ShareGrant actions 不含 consume/install（`architecture-design-package.md:236`） | 无冲突。DRAFT-ARC-06：在 §12 注明“跨租户使用走 MKT `market-agent-grant`，不是 AssetShareGrant；ShareGrant 只授予 read 类动作（H-SEC-02）” | 无 |
+| A12 | 0012 立即终止 | 间接。版本 deprecated / ShareGrant 撤权不触发 TaskRun 终止 | I-02 版本废弃不改写历史引用（`architecture-design-package.md:228`）；开放问题 3 “撤权/deprecated 后已部署实例处理”仍开放（`:928`） | 不冲突。DRAFT-ARC-07：开放问题 3 补“deprecated 只阻止新消费；运行中实例的终止只由 Grant/Subscription 撤销按 ADR-0012 触发，资产中心不发终止” | 无 |
+
+H-12/H-13、D-1～D-4、D-13～D-16 与资产中心无直接冲突（审核复盘 `eaagp-001-003-audit-retro-2026-11-13.md:32` 结论复核一致）：001 不涉及 TaskRun 执行、暂停或复核。
+
+## 3. 与已实现 skill-manifest（T4-ASSET）的字段 / 语义差异
+
+### 3.1 ReleaseManifest 顶层：契约 vs 实现
+
+| 字段 | 契约 `resource-manifest-contract.md:88-117` | 实现 `asset-production.ts:364-385` | 差异 |
+|---|---|---|---|
+| schemaVersion…compilerVersion、runtimeRequirements、entries、policyRef、contentDigest、createdAt、createdBy、signingKeyId、signature | 有 | 有 | 一致 |
+| `grantPolicyRef` | 有（`:111`） | **无** | 实现缺字段；属 RBR/MKT，不影响 001，但应登记 |
+| `artifactDigest` | 无 | 有（`:375`） | 实现扩展；v1 严格模式下需契约补登（契约 §2.3 兼容规则） |
+| `evaluationRunId`、`evaluationDigest` | 无 | 有（`:380-381`） | 实现扩展（AC-3 评估绑定）；同上 |
+| `runtimeRequirements` 结构 | 规定 runtimeType/min/maxRuntimeVersion/requiredCapabilities/os/arch（`:101-108`） | 原样透传 `rolePackage.runtime_requirements`（`:377`），无结构校验 | 结构约束未在实现中强制 |
+
+### 3.2 Entry 级：契约 vs 实现 vs 001 设计
+
+| type | 契约必填 metadata（`resource-manifest-contract.md:137-146`） | 实现取值（`asset-production.ts`） | 001 设计是否定义该来源字段 | 差异 / 处理 |
+|---|---|---|---|---|
+| ROLE | roleSpecDigest、behaviorRulesDigest、ioConstraintsDigest | `:290-298` 均有 | 不属 001（RBR） | 无 |
+| SKILL | contentDigest、entry、filesDigest、mediaType、size | `:313-315`，由 `buildSkillBundle(skillContentPayloadFromSchema(av.schema))` **现场重算** | AssetVersion 仅 contentDigest（`:220`）；skill bundle 概念不存在 | **S-1**：001 需新增 SKILL 交付元数据（DRAFT-ARC-03）。**S-2**：实现签发时重算 bundle，而非读取冻结时写入的 `skill_bundle` 行（`skill-studio.ts:88-99`、`migration-v31-skill-manifest.sql:5-16`）；若规范化算法升级，二者可能不一致。建议 001 规定“ReleaseManifest SKILL 条目以 `skill_bundle` 冻结行为权威，重算仅作校验”（需 AST 实现确认） |
+| TOOL | runtimeToolName、schemaDigest、executionMode、**executorRef**、riskClass、namespace、paramConstraintsDigest | `:316-317`：无 `executorRef`；`executionMode` 只区分 `connector`→CONNECTOR，其余一律 GATEWAY；`riskClass` 缺省 `unknown`；`namespace` 缺省 `mfg` | ToolAssetDetails 无 executionMode/namespace/paramConstraints（`:250`）；Tool Studio 实际用 `runtimeConfig.riskLevel∈{read-only,managed-write,recommend-only}`（`governance/src/tool-studio.ts:26,354-356`） | **T-1** 缺 executorRef；**T-2** `LOCAL` 工具会被误标为 GATEWAY 交付（与 ADR-0010 `:15` 冲突）；**T-3** 三套风险词表（001 riskLevel / Tool Studio riskLevel 字面值 / 实现 riskClass / SEC R0～R3）未统一；**T-4** 缺省值 `unknown`/`mfg` 属 fail-open 默认，建议改为缺失即 `MF_ENTRY_UNRESOLVED`。全部【待 SEC-03】 |
+| KB | connectorRef、kbId、retrievalFilter、secretRef、connectorVersion | `:318-319` 全部取自 `av.schema`，缺省 null；`mandatory=Boolean(av.schema.required)` | ConnectorAssetDetails 有 endpointRef、secretRef（`:251`），无 connectorRef/kbId/retrievalFilter/connectorVersion；知识检索不在本任务重新设计（`task-order.md:41`） | **K-1**：001 只需声明 KB 资产冻结时须含 `connectorRef`/`kbId`/`connectorVersion`，`secretRef` 只引用；`retrievalFilter` 归 KCX。字段名 endpointRef↔connectorRef 需对齐 |
+| MODEL | modelProfileId、endpointRef、paramsDigest、secretRef、dataEgressPolicy | **未实现**：`USAGE_TYPE_TO_ENTRY` 只映射 tools/skills/knowledge/contexts（`:250`），`models` 用途会 `MF_ENTRY_TYPE_UNSUPPORTED`（`:312`） | 001 资产六类中无 Model 资产定义（未找到 ModelProfile 对象） | **M-1**：ADR-0009 `:13` 明确含 MODEL；001 与实现均缺。建议登记 DRAFT-ARC-08：Model 是否作为资产类型由 Manager/Human 判定（关联 OQ-36，`resource-manifest-contract.md:150`） |
+| MEMORY | memoryScope、consentRef、retentionPolicy | `:320-321`；`contexts` 用途映射为 MEMORY（`:250`） | 001 无 memory 资产定义 | **ME-1**：`contexts`→MEMORY 的映射是实现自定语义，001 与契约均未写；需 RBR/KCX 确认 |
+| POLICY / RUNTIME | 见契约 | `:324-327` | 不属 001 | 无 |
+
+### 3.3 Entry 规则
+
+| 契约规则（`resource-manifest-contract.md:150-154`） | 实现 | 差异 |
+|---|---|---|
+| 非法 delivery 组合 → `MF_INVALID_DELIVERY` | `governance/src` 检索无此错误码 | 未实现 |
+| 同一 `(type, ref)` 只出现一次 → `MF_DUPLICATE_ENTRY` | 按 `asset_version_id` 去重（`:300-304`），同一资产两个版本可同时出现 | 语义不同；001 需回答“一个 RolePackage 能否引用同一资产两个版本”（建议：不能，S2/S7 增加约束） |
+| digest 必须 `sha256:` 64 位小写 → `MF_BAD_DIGEST` | 检索无此错误码 | 未实现 |
+| entries ≤512、≤256KiB | `:248-249,328,398` | 一致 |
+
+### 3.4 状态与鉴权
+
+| 项 | 实现 | 差异 |
+|---|---|---|
+| 可签发状态 | `APPROVED/CANARY/ROLLOUT/ACTIVE`（`asset-production.ts:247`） | 与 Fleet 可下发集合 `APPROVED/CANARY/ONLINE_EVALUATING/ROLLOUT/ACTIVE`（`governance/src/fleet-v1.ts:248,601`）不一致，缺 `ONLINE_EVALUATING`（EAAGP-002 合法状态，`EAAGP-002/release-state-machine.md:75`）。归 ARC-02 处理，此处只登记 |
+| 评估绑定 | `status='passed'` 且 `content_digest` 相等即 bound（`:284`） | 001 AssetEvaluation 为追加式、可失效（`architecture-design-package.md:222`）；资产级评估失效是否应使 Release 级 bound 失效，001 未定义。DRAFT-ARC-09：在 001 §5.1 追加“资产评估失效 → 通知 RBR 判定 Release 评估 STALE”（依赖 002 的 applicability，`EAAGP-002/architecture-design-package.md:187`） |
+| 鉴权 | `requireReleaseManagementAccess`：节点主体 403、非 admin 非租户成员 403（`:345-353`） | 未接入 SEC canonical Action / PDP；001 S1 设计要求经 PEP（`implementation-slices.md:52`）。【待 SEC-03】：manifest 签发/读取/校验应映射到哪个 canonical Action（注册表中无 `rbr.manifest.*` / `ast.manifest.*`） |
+
+## 4. 建议增补清单（DRAFT，待 Manager 编号与 QA）
+
+| 草案号 | 内容 | 落点（建议，追加不改原文） | 是否依赖 SEC-03 |
+|---|---|---|---|
+| DRAFT-ARC-01 | 跨域契约补 UsageGrant/Subscription 只读消费末端 | `architecture-design-package.md` §12 后追加 | 否 |
+| DRAFT-ARC-02 | DSHResource/runtimeRequirements 边界声明 | 同上 | 否 |
+| DRAFT-ARC-03 | §4.10 资产交付元数据（SKILL/KB/MEMORY 部分） | 同上 | 否 |
+| DRAFT-ARC-03T | §4.10 TOOL 部分（executionMode/executorRef/paramConstraints/reviewTiming） | 同上 | **是** |
+| DRAFT-ARC-04 | I-01 补 SKILL bundle 权威关系 | 同上 | 否（需 AST 实现确认） |
+| DRAFT-ARC-05 | ToolAssetDetails 字段与风险词表统一 | 同上 | **是** |
+| DRAFT-ARC-06 | ShareGrant ≠ market-agent-grant 边界声明 | 同上 | 否 |
+| DRAFT-ARC-07 | 开放问题 3 补 ADR-0012 边界 | 同上 | 否 |
+| DRAFT-ARC-08 | MODEL 资产类型与 entry 映射（关联 OQ-36） | 待 Manager/Human 判定 | 否（Human 决策） |
+| DRAFT-ARC-09 | 资产评估失效 → Release 评估 STALE 联动 | 同上 | 否（依赖 ARC-02） |
+| DRAFT-ARC-10 | 实施切片增量：S2 增“冻结写交付元数据”、S3 增“Tool 执行模式/ToolGrant 声明”，验收计划增 3 条（SKILL bundle 权威、LOCAL 工具交付通道、缺字段 fail-closed） | `implementation-slices.md`、`acceptance-plan.md` 末尾追加 | S3 部分**是** |
+
+本文不直接改写设计包原文；上述“落点”只是建议，待 Manager 确认后再按“先备份、只追加”的规则执行。
+
+## 5. `task-order.md:58-60` checklist 核对（闭环口径）
+
+| 行 | 条目 | 核对方法与证据 | 结论 |
+|---|---|---|---|
+| `:58` | 拆出可独立演示的 Full-stack 实施切片，每片含 UI／API／DB／权限／测试／文档／Demo／回滚或不适用理由 | 逐片结构检查 `EAAGP-001/implementation-slices.md`：S1～S8（`:42,118,196,271,350,430,507,588`）全部含“范围（UI/API/Service/DB／Migration/权限/测试/文档）、精确文件边界、Migration 顺序、Demo 脚本、依赖与共享文件顺序、回滚、完成判据”七节（脚本化检查 8/8 无缺项）；唯一主责 Full-stack Developer A（`:10`）；需求覆盖 9/9（`:678-690`） | **设计交付物闭环 ✅**（AC-6 的“Developer 可实施性评审”未发生，归 `:60`）。v2.1 增量切片见 DRAFT-ARC-10，其 S3 部分【待 SEC-03】，不影响原范围闭环 |
+| `:59` | 建立验收用例与 E0–E3 证据计划，覆盖正常、异常、越权、并发和持久化 | `EAAGP-001/acceptance-plan.md`：E0～E3 定义 `:12-17`；正常 §3 `:30`；异常 §4 `:50`；越权 §5 `:96`；并发 §6 `:123`；持久化/Migration/回滚 §7 `:137`；E2 §9 `:189`；E3 §10 `:204`；退出条件 §12 `:226-254` | **设计交付物闭环 ✅**（计划状态 NOT RUN，`:6,256-258`；AC-7 的 QA 独立评审未发生，归 `:60`） |
+| `:60` | 完成 Developer 可实施性评审、QA 独立评审、Manager 集成评审和 Human 最终验收 | 无 `EAAGP-001/qa-review-report.md`；Independent Reviewer 仍“待分配”（`task-order.md:14`）；审核复盘结论 NOT READY（`eaagp-001-003-audit-retro-2026-11-13.md:13`） | **未闭环 ❌**。阻塞：TC-D3-QA-02（依赖本卡、ARC-02、SEC-01、MGR-01）、TC-D3-MGR-04 签批卡、TC-D3-MGR-06 Human 验收 |
+
+原 `[ ]` 标记不改；闭环结论以追加注写入 `task-order.md` 末尾（见该文件“追加注（TC-D3-ARC-01，2026-11-13）”）。
+
+## 6. 校验
+
+- 场景复跑（在仓库只读副本上执行，未写回）：`run_validation.py --domain EAAGP-001` → schema 4/4、scenarios 14/14、overall PASS；与审核复盘一致（完成标准“场景仍 14/14”满足）。本卡只新增本文件并在 `task-order.md` 末尾追加注，不触及验证脚本读取的文件内容。
+- 未运行：生产测试、`npm test`、真实 DSH/节点、SEC-03 对账（未产出）。
+
+## 7. 未闭环与阻塞
+
+| 项 | 阻塞 | 解除条件 |
+|---|---|---|
+| TOOL 交付元数据、风险词表、manifest 管理动作的 canonical Action（§3.2 T-1～T-4、§3.4 鉴权、DRAFT-ARC-03T/05/10-S3） | TC-D3-SEC-03 未产出 | SEC-03 对账表落盘后回填并去掉“待 SEC-03”标记 |
+| MODEL 资产类型（M-1） | OQ-36 / Human | Manager 排入签批卡（TC-D3-MGR-04） |
+| SKILL bundle 权威（S-2）、`contexts`→MEMORY（ME-1） | AST/KCX 实现方确认 | AST 负责人书面确认 |
+| `task-order.md:60` | QA-02、MGR-04、MGR-06 | 见上 |
+
+## 更新注（2026-11-14，TC-P1-CLOSE-ARC-01 第二轮）：SEC-03 状态与纳入基线
+
+> 只追加，不改上文任何原行。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8），基线 HEAD `1fa4a3f`。下文「Manager 2026-11-14 00:22 处理意见」是 Manager 转述，不是 li 已确认。
+
+1. **过时表述（原行不改，以本注为准）**：
+   - 第 5 行「状态：**DRAFT — 待 SEC-03 定稿**。TC-D3-SEC-03……截至本文编写时仓库内无产出……受影响条目已逐条标注【待 SEC-03】」
+   - 第 122 行「未运行：……SEC-03 对账（未产出）」
+   - 第 128 行「| TOOL 交付元数据、风险词表、manifest 管理动作的 canonical Action（§3.2 T-1～T-4、§3.4 鉴权、DRAFT-ARC-03T/05/10-S3） | TC-D3-SEC-03 未产出 | SEC-03 对账表落盘后回填……」
+   - 第 129 行「MODEL 资产类型（M-1）……Manager 排入签批卡（TC-D3-MGR-04）」
+2. **更正**：
+   - SEC-03 已有产出：`../EAAGP-003/sec-03-reconcile-2026-11-13.md`，首次提交 `21591e0`（2026-11-13 18:26:11，UTC+8），之后又经 `2689d49`、`dd1cbb4`、`65d2f6f` 追加。第 1 行标题「TC-D3-SEC-03 对账结果：004-v2 实现与 Action 注册表（2026-11-13）」，第 3 行「状态：Manager 2026-11-13 17:19（UTC+8）裁定，属实施口径」。
+   - 但该文件（448 行）和 `../EAAGP-003/action-registry.json` 在 HEAD 中检索 `manifest` 均为 0 处，`riskLevel`／`executorRef`／`reviewTiming` 也没有命中（2026-11-14 核实）。因此下列标「待 SEC-03」的条目仍然开放，只是阻塞原因改为「SEC-03 对账未覆盖，需 SEC 另行给出」：
+     - 第 89 行：manifest 签发／读取／校验的 canonical Action（注册表中无 `rbr.manifest.*`／`ast.manifest.*`）。
+     - 第 98 行：DRAFT-ARC-03T（§4.10 TOOL 部分）。
+     - 第 100 行：DRAFT-ARC-05（ToolAssetDetails 字段与风险词表）。
+     - 第 105 行：DRAFT-ARC-10 的 S3 部分。
+     - 第 68 行：TOOL 行的 executionMode／executorRef／riskClass 差距。
+   - 第 129 行的 MODEL 资产类型（M-1）：按 Manager 2026-11-14 00:22 处理意见，MGR-04 签批卡以验收清单代替，已列为 `../EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md:21`（001 第 2 条），待 li 勾选。
+3. **纳入基线**：按 Manager 2026-11-14 00:22 处理意见，本差分以 DRAFT 身份纳入 001 验收基线。它不是设计包正文，也不作为 ACCEPTED 依据，仍待独立 QA（TC-D3-QA-02）与 li 验收。本文件未提交，提交须 li 单独授权（D-16）。

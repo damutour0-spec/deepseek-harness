@@ -1,0 +1,1150 @@
+{
+  "generatedAt": "2026-11-13T02:28:26.713Z",
+  "tool": "tools/capture-screenshots.mjs",
+  "browser": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "prototype": "prototype/sec-console.html",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "shotCount": 48,
+  "allScreenshots1440x900": true,
+  "runtimeErrors": [],
+  "selftest": {
+    "total": 32,
+    "passed": 32,
+    "failed": 0,
+    "results": [
+      {
+        "name": "撤销 ACTIVE Grant → REVOKED 且 revocationEpoch+1",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "撤销生成撤权联动批次，覆盖全部运行中会话",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "重复撤销幂等：返回首批次且不新增批次",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "撤销后新工具调用 DENY（PEP：GRANT_REVOKED）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "已完成事实/审计不被撤销改写（批次保留终止计数，审计引用存在）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "职责分离：申请人=当前身份时禁止决策",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "payloadHash 不一致 → 审批 INVALIDATED 且禁止决策",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "审批过期 → 禁止决策",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "审批通过 → nonce 一次性消费",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "审批通过后 Grant 仍待下游二次校验（不直接 ACTIVE）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "重复决策被拒（状态/nonce 校验），无第二次副作用",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "下游 payloadHash 二次校验后 Grant → ACTIVE（演示）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "四类审批 kind 均有独立 payload 摘要（授权/订阅/上架/批量撤权）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "能力裁剪 ⊆ Revision 声明（只减不增）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "密钥轮换：新钥 ACTIVE、旧钥 ROTATING 且均有信任锚",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "验签：信任锚缺失 → FAIL；同步未知 → UNKNOWN（不静默通过）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "TERMINATED_UNCERTAIN 不显示为绿色成功",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "Principal 同步异常 → UNKNOWN（不显示为 ACTIVE）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "Principal 归属缺失 → ORPHANED + 异常可见",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "批量撤权：审批人≠申请人时可决策；申请人自审被 SoD 阻断",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "批量撤权：影响快照/目标状态变化 → 禁止决策（BULK_IMPACT_CHANGED）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "批量执行：逐 Grant 结果（REVOKED/FAILED/SKIPPED）且部分失败不回滚",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "审批通过但激活回执丢失 → RECEIPT_LOST，不显示已生效",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "撤权 fencing：epoch/fencing 证据可见；UNKNOWN 批次证据缺失",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "Action 注册表含 PROPOSED_NOT_REGISTERED 与 DEPRECATED（只读）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "审计关联：缺环显式标注（不推断）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "未实现 purpose：轮换/验签禁用，紧急吊销 NOT RUN",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "R-05：REQUESTED 返回 202，资源状态未变（不显示已吊销）",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "双人复核：request 与 approve 不能同一主体",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "break-glass：必须带事件号，24h 补复核待办可见",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "P11：SECURITY_INCIDENT 关联链含缺环标注",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "8 类状态 × 13 页面均可渲染（104 组合，无 undefined）",
+        "pass": true,
+        "detail": ""
+      }
+    ]
+  },
+  "notes": [
+    "截图来自本地单文件原型（file://），不调用后端；数据为设计演示数据。",
+    "状态/角色为演示切换；无头 Chrome 实际渲染，非手绘概念图。",
+    "本结果不是 QA/验收结论，不产生 E1~E3 环境证据。"
+  ],
+  "captures": [
+    {
+      "index": 1,
+      "id": "grant-list",
+      "file": "assets/01-grant-list.png",
+      "description": "P01 授权管理 · 正常（生效中/待审批/撤销/到期/取代）",
+      "query": "?shot=grant-list",
+      "pageTitle": "授权管理",
+      "documentTitle": "EAAGP 治理中心 · 授权管理（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 991,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 2,
+      "id": "grant-detail",
+      "file": "assets/02-grant-detail.png",
+      "description": "P02 授权详情 · 正常（固定版本/能力裁剪/环境/运行投影/审计）",
+      "query": "?shot=grant-detail",
+      "pageTitle": "质量异常分析 Agent agr.01HQ8ZK4T3",
+      "documentTitle": "EAAGP 治理中心 · 授权详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1048,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 3,
+      "id": "grant-revoke-impact",
+      "file": "assets/03-grant-revoke-impact.png",
+      "description": "M01 撤销影响确认模态 · 正常（原因必填 + 二次确认）",
+      "query": "?shot=grant-revoke-impact",
+      "pageTitle": "质量异常分析 Agent agr.01HQ8ZK4T3",
+      "documentTitle": "EAAGP 治理中心 · 授权详情（设计原型）",
+      "modalOpen": true,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1048,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 4,
+      "id": "grant-list-empty",
+      "file": "assets/04-grant-list-empty.png",
+      "description": "P01 空数据（筛选为空 ≠ 读取失败）",
+      "query": "?shot=grant-list-empty",
+      "pageTitle": "授权管理",
+      "documentTitle": "EAAGP 治理中心 · 授权管理（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 5,
+      "id": "grant-list-loading",
+      "file": "assets/05-grant-list-loading.png",
+      "description": "P01 加载中（骨架，不显示 0 条）",
+      "query": "?shot=grant-list-loading",
+      "pageTitle": "授权管理",
+      "documentTitle": "EAAGP 治理中心 · 授权管理（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 6,
+      "id": "grant-list-error",
+      "file": "assets/06-grant-list-error.png",
+      "description": "P01 读取失败（错误码 + requestId + 重试）",
+      "query": "?shot=grant-list-error",
+      "pageTitle": "",
+      "documentTitle": "EAAGP 治理中心 · 授权管理（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 7,
+      "id": "grant-list-denied",
+      "file": "assets/07-grant-list-denied.png",
+      "description": "P01 无权限（403，不泄露对象存在性）",
+      "query": "?shot=grant-list-denied",
+      "pageTitle": "",
+      "documentTitle": "EAAGP 治理中心 · 授权管理（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 8,
+      "id": "grant-list-stale",
+      "file": "assets/08-grant-list-stale.png",
+      "description": "P01 投影 STALE（越权审计员只读视角）",
+      "query": "?shot=grant-list-stale",
+      "pageTitle": "授权管理",
+      "documentTitle": "EAAGP 治理中心 · 授权管理（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1078,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 9,
+      "id": "revocation-board",
+      "file": "assets/09-revocation-board.png",
+      "description": "P03 撤权联动看板 · 正常（进行中/partial/UNKNOWN 批次）",
+      "query": "?shot=revocation-board",
+      "pageTitle": "撤权联动",
+      "documentTitle": "EAAGP 治理中心 · 撤权联动（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 10,
+      "id": "revocation-board-empty",
+      "file": "assets/10-revocation-board-empty.png",
+      "description": "P03 空数据（近期无联动触发）",
+      "query": "?shot=revocation-board-empty",
+      "pageTitle": "撤权联动",
+      "documentTitle": "EAAGP 治理中心 · 撤权联动（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 11,
+      "id": "revocation-board-unknown",
+      "file": "assets/11-revocation-board-unknown.png",
+      "description": "P03 UNKNOWN 视角（回执缺失，不显示成功）",
+      "query": "?shot=revocation-board-unknown",
+      "pageTitle": "撤权联动",
+      "documentTitle": "EAAGP 治理中心 · 撤权联动（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 12,
+      "id": "revocation-detail",
+      "file": "assets/12-revocation-detail.png",
+      "description": "P04 联动详情 · partial 收尾（安全点 + 补偿）",
+      "query": "?shot=revocation-detail",
+      "pageTitle": "wv_001 组织岗位停用（企业身份同步）",
+      "documentTitle": "EAAGP 治理中心 · 撤权联动详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 930,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 13,
+      "id": "revocation-detail-unknown",
+      "file": "assets/13-revocation-detail-unknown.png",
+      "description": "P04 联动详情 · TERMINATED_UNCERTAIN（不显示绿色成功）",
+      "query": "?shot=revocation-detail-unknown",
+      "pageTitle": "wv_003 安全事件人工撤销（SEC）",
+      "documentTitle": "EAAGP 治理中心 · 撤权联动详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 994,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 14,
+      "id": "revocation-fencing",
+      "file": "assets/14-revocation-fencing.png",
+      "description": "P04 联动详情 · fencing/epoch 与授权失效先于终止",
+      "query": "?shot=revocation-fencing",
+      "pageTitle": "wv_002 DSH 资源 suspended（attestation 过期）",
+      "documentTitle": "EAAGP 治理中心 · 撤权联动详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 832,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 15,
+      "id": "revocation-risk",
+      "file": "assets/15-revocation-risk.png",
+      "description": "P04 联动详情 · 风险处理/关闭条件（STALE 投影）",
+      "query": "?shot=revocation-risk",
+      "pageTitle": "wv_001 组织岗位停用（企业身份同步）",
+      "documentTitle": "EAAGP 治理中心 · 撤权联动详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 992,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 16,
+      "id": "approval-queue",
+      "file": "assets/16-approval-queue.png",
+      "description": "P05 审批中心 · 正常（四类 kind 切换）",
+      "query": "?shot=approval-queue",
+      "pageTitle": "审批中心",
+      "documentTitle": "EAAGP 治理中心 · 审批中心（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 17,
+      "id": "approval-queue-empty",
+      "file": "assets/17-approval-queue-empty.png",
+      "description": "P05 空数据（当前筛选无待办）",
+      "query": "?shot=approval-queue-empty",
+      "pageTitle": "审批中心",
+      "documentTitle": "EAAGP 治理中心 · 审批中心（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 18,
+      "id": "approval-queue-loading",
+      "file": "assets/18-approval-queue-loading.png",
+      "description": "P05 加载中（骨架）",
+      "query": "?shot=approval-queue-loading",
+      "pageTitle": "审批中心",
+      "documentTitle": "EAAGP 治理中心 · 审批中心（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 19,
+      "id": "approval-grant",
+      "file": "assets/19-approval-grant.png",
+      "description": "P06 审批详情 · market-agent-grant（校验项全通过）",
+      "query": "?shot=approval-grant",
+      "pageTitle": "GRANT · 授权审批 财务经营分析 Agent · 组织岗位 pos.finance.analyst",
+      "documentTitle": "EAAGP 治理中心 · 审批详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1143,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 20,
+      "id": "approval-grant-mismatch",
+      "file": "assets/20-approval-grant-mismatch.png",
+      "description": "P06 审批详情 · payloadHash 不一致 → INVALIDATED，禁止决策",
+      "query": "?shot=approval-grant-mismatch",
+      "pageTitle": "GRANT · 授权审批 供应商风险分析 Agent · 组织岗位 pos.supplier.analyst",
+      "documentTitle": "EAAGP 治理中心 · 审批详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1222,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 21,
+      "id": "approval-grant-sod",
+      "file": "assets/21-approval-grant-sod.png",
+      "description": "P06 审批详情 · 职责分离失败（申请人=决策人）",
+      "query": "?shot=approval-grant-sod",
+      "pageTitle": "GRANT · 授权审批 设备诊断 Agent · 组织岗位 pos.equipment.inspector",
+      "documentTitle": "EAAGP 治理中心 · 审批详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1143,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 22,
+      "id": "approval-subscribe",
+      "file": "assets/22-approval-subscribe.png",
+      "description": "P06 审批详情 · market-automation-subscribe",
+      "query": "?shot=approval-subscribe",
+      "pageTitle": "SUBSCRIBE · 订阅审批 质量日报自动化订阅 · 质量部",
+      "documentTitle": "EAAGP 治理中心 · 审批详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1143,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 23,
+      "id": "approval-listing",
+      "file": "assets/23-approval-listing.png",
+      "description": "P06 审批详情 · market-listing-review",
+      "query": "?shot=approval-listing",
+      "pageTitle": "LISTING · 上架审核 供应商风险分析 Agent · rev 1 上架审核",
+      "documentTitle": "EAAGP 治理中心 · 审批详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1121,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 24,
+      "id": "approval-decided",
+      "file": "assets/24-approval-decided.png",
+      "description": "P06 审批详情 · 已决策回执（nonce 已消费 + append-only）",
+      "query": "?shot=approval-decided",
+      "pageTitle": "SUBSCRIBE · 订阅审批 设备点检日报订阅 · 设备部",
+      "documentTitle": "EAAGP 治理中心 · 审批详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1206,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 25,
+      "id": "resource-revocation-view",
+      "file": "assets/25-resource-revocation-view.png",
+      "description": "P05 审批中心 · 资源吊销（双人复核）视图",
+      "query": "?shot=resource-revocation-view",
+      "pageTitle": "审批中心 · 资源吊销",
+      "documentTitle": "EAAGP 治理中心 · 审批中心（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 26,
+      "id": "resource-202",
+      "file": "assets/26-resource-202.png",
+      "description": "P05 资源吊销 · R-05 202 REQUESTED（资源状态不变）",
+      "query": "?shot=resource-202",
+      "pageTitle": "审批中心 · 资源吊销",
+      "documentTitle": "EAAGP 治理中心 · 审批中心（设计原型）",
+      "modalOpen": true,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 27,
+      "id": "resource-sod",
+      "file": "assets/27-resource-sod.png",
+      "description": "P05 资源吊销 · 申请人不可审批（SoD）",
+      "query": "?shot=resource-sod",
+      "pageTitle": "审批中心 · 资源吊销",
+      "documentTitle": "EAAGP 治理中心 · 审批中心（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 28,
+      "id": "resource-request-modal",
+      "file": "assets/28-resource-request-modal.png",
+      "description": "P05 发起吊销（需二次确认）模态",
+      "query": "?shot=resource-request-modal",
+      "pageTitle": "审批中心 · 资源吊销",
+      "documentTitle": "EAAGP 治理中心 · 审批中心（设计原型）",
+      "modalOpen": true,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 29,
+      "id": "resource-breakglass",
+      "file": "assets/29-resource-breakglass.png",
+      "description": "P05 break-glass 立即吊销模态（24h 补复核）",
+      "query": "?shot=resource-breakglass",
+      "pageTitle": "审批中心 · 资源吊销",
+      "documentTitle": "EAAGP 治理中心 · 审批中心（设计原型）",
+      "modalOpen": true,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 30,
+      "id": "activation-receipt",
+      "file": "assets/30-activation-receipt.png",
+      "description": "P06 审批详情 · 跨模块激活回执 RECEIPT_LOST（不显示已生效）",
+      "query": "?shot=activation-receipt",
+      "pageTitle": "GRANT · 授权审批 财务经营分析 Agent · 组织岗位 pos.finance.analyst",
+      "documentTitle": "EAAGP 治理中心 · 审批详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1206,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 31,
+      "id": "bulk-approval",
+      "file": "assets/31-bulk-approval.png",
+      "description": "P06 审批详情 · 批量撤权 kind（影响快照 + 二次审批）",
+      "query": "?shot=bulk-approval",
+      "pageTitle": "BULK · 批量撤权审批 批量撤权 · 质量分析岗/设备运维岗（2 个 Grant）",
+      "documentTitle": "EAAGP 治理中心 · 审批详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1229,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 32,
+      "id": "principal-list",
+      "file": "assets/32-principal-list.png",
+      "description": "P09 身份与主体 · 正常（Principal Registry 查询/同步异常）",
+      "query": "?shot=principal-list",
+      "pageTitle": "身份与主体",
+      "documentTitle": "EAAGP 治理中心 · 身份与主体（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 33,
+      "id": "principal-detail",
+      "file": "assets/33-principal-detail.png",
+      "description": "P09 主体详情 · 岗位与关联授权/同步状态",
+      "query": "?shot=principal-detail",
+      "pageTitle": "质量部 · 质量分析岗 pos.quality.analyst",
+      "documentTitle": "EAAGP 治理中心 · 主体详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 34,
+      "id": "principal-sync-exception",
+      "file": "assets/34-principal-sync-exception.png",
+      "description": "P09 主体详情 · 同步异常 UNKNOWN（不显示为有效）",
+      "query": "?shot=principal-sync-exception",
+      "pageTitle": "财务部 · 财务分析岗 pos.finance.analyst",
+      "documentTitle": "EAAGP 治理中心 · 主体详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 35,
+      "id": "principal-orphaned",
+      "file": "assets/35-principal-orphaned.png",
+      "description": "P09 主体详情 · 归属缺失 ORPHANED + 缺环",
+      "query": "?shot=principal-orphaned",
+      "pageTitle": "数据平台 · 数据平台岗 pos.data.platform",
+      "documentTitle": "EAAGP 治理中心 · 主体详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 36,
+      "id": "bulk-request",
+      "file": "assets/36-bulk-request.png",
+      "description": "P12 批量撤权申请 · 影响快照 + 二次审批（不复用 M01）",
+      "query": "?shot=bulk-request",
+      "pageTitle": "批量撤权申请",
+      "documentTitle": "EAAGP 治理中心 · 批量撤权（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 37,
+      "id": "bulk-execution",
+      "file": "assets/37-bulk-execution.png",
+      "description": "P12 批量撤权执行 · 逐 Grant 结果（部分失败可重试）",
+      "query": "?shot=bulk-execution",
+      "pageTitle": "bkr.01HQBR01 批量撤权执行",
+      "documentTitle": "EAAGP 治理中心 · 批量撤权（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 38,
+      "id": "action-registry",
+      "file": "assets/38-action-registry.png",
+      "description": "P10 Action 注册表 · 只读治理视图",
+      "query": "?shot=action-registry",
+      "pageTitle": "Action 注册表（只读治理视图）",
+      "documentTitle": "EAAGP 治理中心 · Action 注册表（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 962,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 39,
+      "id": "audit-links",
+      "file": "assets/39-audit-links.png",
+      "description": "P11 安全审计关联 · Principal→Termination 链路与缺环",
+      "query": "?shot=audit-links",
+      "pageTitle": "安全审计关联",
+      "documentTitle": "EAAGP 治理中心 · 安全审计关联（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 2105,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 40,
+      "id": "audit-incident-chain",
+      "file": "assets/40-audit-incident-chain.png",
+      "description": "P11 SECURITY_INCIDENT 关联链（含 break-glass 缺复核）",
+      "query": "?shot=audit-incident-chain",
+      "pageTitle": "安全审计关联",
+      "documentTitle": "EAAGP 治理中心 · 安全审计关联（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 41,
+      "id": "keys-overview",
+      "file": "assets/41-keys-overview.png",
+      "description": "P07 密钥与信任库 · 正常（purpose 隔离 / 信任锚 / 验签事件）",
+      "query": "?shot=keys-overview",
+      "pageTitle": "密钥与信任库",
+      "documentTitle": "EAAGP 治理中心 · 密钥与信任库（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1258,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 42,
+      "id": "keys-empty",
+      "file": "assets/42-keys-empty.png",
+      "description": "P07 空数据（未配置密钥，不提供伪造创建）",
+      "query": "?shot=keys-empty",
+      "pageTitle": "密钥与信任库",
+      "documentTitle": "EAAGP 治理中心 · 密钥与信任库（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 43,
+      "id": "key-detail",
+      "file": "assets/43-key-detail.png",
+      "description": "P08 密钥详情 · 正常（公钥指纹 / 轮换历史 / 验签自检）",
+      "query": "?shot=key-detail",
+      "pageTitle": "key.9f2d41c8a7b3",
+      "documentTitle": "EAAGP 治理中心 · 密钥详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 928,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 44,
+      "id": "key-detail-unknown",
+      "file": "assets/44-key-detail-unknown.png",
+      "description": "P08 密钥详情 · 信任锚同步 UNKNOWN",
+      "query": "?shot=key-detail-unknown",
+      "pageTitle": "key.3a7e90b2c4d6",
+      "documentTitle": "EAAGP 治理中心 · 密钥详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1053,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 45,
+      "id": "key-rotate",
+      "file": "assets/45-key-rotate.png",
+      "description": "P08 密钥轮换模态 · 重叠窗口确认",
+      "query": "?shot=key-rotate",
+      "pageTitle": "key.9f2d41c8a7b3",
+      "documentTitle": "EAAGP 治理中心 · 密钥详情（设计原型）",
+      "modalOpen": true,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 928,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 46,
+      "id": "key-target-disabled",
+      "file": "assets/46-key-target-disabled.png",
+      "description": "P08 密钥详情 · 未实现 purpose 禁用轮换/验签",
+      "query": "?shot=key-target-disabled",
+      "pageTitle": "key.3a7e90b2c4d6",
+      "documentTitle": "EAAGP 治理中心 · 密钥详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 990,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 47,
+      "id": "key-emergency",
+      "file": "assets/47-key-emergency.png",
+      "description": "P08 密钥详情 · 紧急吊销（NOT RUN）与正常轮换分离",
+      "query": "?shot=key-emergency",
+      "pageTitle": "key.9f2d41c8a7b3",
+      "documentTitle": "EAAGP 治理中心 · 密钥详情（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 806,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": null
+    },
+    {
+      "index": 48,
+      "id": "selftest",
+      "file": "assets/48-selftest.png",
+      "description": "U01 原型自检（?selftest=1）",
+      "query": "?selftest=1",
+      "pageTitle": "原型自检 · SEC 设计逻辑",
+      "documentTitle": "EAAGP 治理中心 · 原型自检（设计原型）",
+      "modalOpen": false,
+      "scenario": "normal (query default)",
+      "overflowX": false,
+      "viewScrollHeight": 1293,
+      "viewClientHeight": 806,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "errors": [],
+      "selftest": {
+        "total": 32,
+        "passed": 32
+      }
+    }
+  ]
+}

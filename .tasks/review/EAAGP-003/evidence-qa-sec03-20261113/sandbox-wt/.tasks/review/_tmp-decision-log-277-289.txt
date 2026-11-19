@@ -1,0 +1,13 @@
+ 277|## Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围（ARC-04 / RUN OQ）
+ 278|
+ 279|- §6（:144-148）的 CANCELLED 终态适用于：取消路径（RUNNING→CANCEL_REQUESTED→节点 POST /cancelled，fleet-v1.ts:521-565）与 SP3 强杀路径。与现有代码一致。
+ 280|- 复核到期、复核驳回、AWAITING_REVIEW 下外部终止（task-run-review.ts expireReview/驳回/requestTermination）保持 TERMINATED 链。
+ 281|- 一期不新增 OFFLINE_HALTED；TERMINATED_PARTIAL 是标志不是状态；TERMINATED_UNCERTAIN 一期不写入。
+ 282|- 节点离线且 Lease 到期的收口：登记 DRAFT-ARC-OQ-01（`.tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md`），由 li 在 001–003 验收时拍板。
+ 283|- 宽限期口径（单段 vs SP2→SP3 两段 10s）与 H-12:38 冲突，待 li 决定，决定后另行追加。
+ 284|- 本条为 Manager 澄清，li 在 001–003 验收时一并确认。
+ 285|
+ 286|## D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）
+ 287|
+ 288|- D-20（li 2026-11-13 17:31 确认）：修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s（node-agent.mjs SP1_STOP_GRACE_MS），SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）。与现有代码一致，不改代码。上轮“不采用 SP2/SP3”的裁定作废。
+ 289|- 本条取代上节「Manager 裁定 2026-11-13 17:30」中“宽限期口径……待 li 决定”一条。

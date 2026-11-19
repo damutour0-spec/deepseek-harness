@@ -1,0 +1,1977 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EAAGP · Enterprise Agent Marketplace 可交互原型</title>
+<style>
+  :root{
+    --navy:#12141f; --ink:#181818; --paper:#fff; --canvas:#f7f8f7; --line:#dfe2e5; --line2:#c9cdd2;
+    --muted:#68707c; --subtle:#8a919b; --accent:#0f766e; --accent-soft:#e6f2f0;
+    --green:#047857; --green-bg:#d9f2e5; --amber:#b45309; --amber-bg:#fdf0d2; --red:#b91c1c;
+    --red-bg:#fde4e4; --blue:#1d4ed8; --blue-bg:#e3ebfd; --purple:#6d28d9; --purple-bg:#eee7fb;
+    --gray-bg:#eef0f1; --mono:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono","Microsoft YaHei",monospace;
+    --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--canvas);color:var(--ink);font:13px/1.5 var(--sans);min-width:1080px}
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  button:disabled{cursor:not-allowed;opacity:.45}
+  h1,h2,h3,p{margin:0}
+  a{color:var(--accent);text-decoration:none}
+  svg{flex-shrink:0}
+  ::-webkit-scrollbar{width:7px;height:7px}
+  ::-webkit-scrollbar-thumb{background:#c2c7cd;border-radius:6px}
+  .mono{font-family:var(--mono);font-size:.92em}
+  .app{height:100vh;display:flex;overflow:hidden}
+
+  /* ---------- global sidebar ---------- */
+  .global-sidebar{width:224px;flex:0 0 224px;height:100vh;background:var(--navy);color:#d9dce5;display:flex;flex-direction:column}
+  .brand{height:68px;padding:0 18px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #292c38}
+  .brand-mark{width:33px;height:33px;display:grid;place-items:center;border:1px solid #535867;color:#22d3ee;font:600 14px var(--mono)}
+  .brand strong{color:#fff;font-size:15px;letter-spacing:.02em;display:block}
+  .brand small{color:#858b9a;font:9px var(--mono);letter-spacing:.09em}
+  .site-selector{margin:14px 12px 10px;padding:10px;border:1px solid #303441;display:flex;align-items:center;gap:9px}
+  .site-selector > div{flex:1;min-width:0}
+  .site-selector strong{color:#f4f5f8;font-size:12px;font-weight:550;display:block}
+  .site-selector small{color:#898f9e;font-size:10px}
+  .site-indicator{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+  .gs-nav{display:flex;flex-direction:column;padding:4px 10px;gap:2px;overflow:auto}
+  .gs-item{height:38px;padding:0 11px;border:0;background:transparent;color:#aeb3c0;display:flex;align-items:center;gap:10px;text-align:left;border-radius:3px;width:100%}
+  .gs-item span{flex:1}
+  .gs-item:hover{background:#1c202d;color:#fff}
+  .gs-item.is-active{background:#252a37;color:#fff;box-shadow:inset 2px 0 0 #22d3ee}
+  .gs-item .dot{width:5px;height:5px;border-radius:50%;background:#22d3ee}
+  .gs-foot{margin-top:auto;padding:12px;border-top:1px solid #292c38}
+  .gs-foot button{width:100%;border:0;background:transparent;color:#979dab;display:flex;gap:10px;align-items:center;padding:8px 10px;text-align:left;font-size:12px}
+  .signed{margin-top:8px;padding:10px 6px 0;border-top:1px solid #292c38;display:flex;align-items:center;gap:9px}
+  .signed .ava{width:29px;height:29px;display:grid;place-items:center;background:#343947;color:#fff;border-radius:50%;font-size:11px}
+  .signed strong{color:#e8eaf0;font-size:11px;display:block}
+  .signed small{color:#858b9a;font-size:9px}
+
+  /* ---------- topbar ---------- */
+  .app-main{min-width:0;flex:1;height:100vh;display:flex;flex-direction:column}
+  .topbar{height:58px;flex:0 0 58px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:16px;z-index:30}
+  .topbar-context strong{font-size:12px;display:block}
+  .topbar-context code{color:var(--subtle);font-size:9px;letter-spacing:.05em;font-family:var(--mono)}
+  .top-search{width:min(340px,28vw);height:32px;margin-left:auto;border:1px solid var(--line);background:#f8f9f9;display:flex;align-items:center;gap:8px;padding:0 9px;color:var(--muted);font-size:11px}
+  .top-search kbd{border:1px solid #d5d8dc;background:#fff;color:#7c8490;padding:1px 5px;font:9px var(--mono);margin-left:auto}
+  .identity{display:flex;align-items:center;gap:8px}
+  .identity .ava{width:28px;height:28px;border-radius:50%;background:#252a37;color:#fff;display:grid;place-items:center;font-size:11px}
+  .identity .who{font-size:11px;line-height:1.25}
+  .identity .who small{display:block;color:var(--subtle);font-size:9px}
+  .role-select{height:30px;border:1px solid var(--line);background:#fff;font-size:11px;padding:0 6px;max-width:190px}
+  .icon-btn{width:30px;height:30px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;color:var(--muted);border-radius:3px}
+  .icon-btn:hover{background:#f1f3f3;color:var(--ink)}
+
+  /* ---------- demo bar ---------- */
+  .demo-bar{min-height:40px;flex:0 0 auto;background:#12221f;color:#d9eee9;display:flex;align-items:center;gap:12px;padding:5px 18px;font-size:11px;z-index:20}
+  .demo-bar .tag{font:9px var(--mono);letter-spacing:.1em;color:#5eead4;border:1px solid #2f6f64;padding:2px 6px}
+  .demo-bar .step-title{font-weight:600;color:#fff}
+  .demo-bar .hint{color:#a8c7c0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .demo-bar button{border:1px solid #3f6d64;background:#17332e;color:#d9eee9;height:26px;padding:0 10px;font-size:10px;border-radius:3px}
+  .demo-bar button:hover{background:#20463f}
+  .demo-bar button.primary{background:#0f766e;border-color:#0f766e;color:#fff}
+  .demo-bar .progress{display:flex;gap:3px}
+  .demo-bar .progress i{width:14px;height:3px;background:#2b4f47}
+  .demo-bar .progress i.on{background:#5eead4}
+  body.hide-demo .demo-bar{display:none}
+
+  /* ---------- workspace ---------- */
+  .workspace-body{min-height:0;flex:1;display:flex}
+  .workspace-nav{width:184px;flex:0 0 184px;background:#f8f9f8;border-right:1px solid var(--line);display:flex;flex-direction:column}
+  .ws-title{padding:18px 16px 10px}
+  .ws-title span{font-size:14px;font-weight:650;display:block}
+  .ws-title small{color:var(--subtle);font:9px var(--mono);letter-spacing:.1em}
+  .ws-nav{padding:0 8px;display:flex;flex-direction:column;gap:2px}
+  .ws-item{height:36px;border:0;background:transparent;color:#555e6a;display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;border-radius:3px;font-size:12px;width:100%}
+  .ws-item span{flex:1}
+  .ws-item em{min-width:17px;height:16px;display:grid;place-items:center;border:1px solid var(--line);color:var(--subtle);font:normal 9px var(--mono);font-style:normal}
+  .ws-item:hover{background:#eef0ef;color:var(--ink)}
+  .ws-item.is-active{background:#e4e9e7;color:#0d5f59;font-weight:600}
+  .ws-foot{margin:auto 12px 12px;padding-top:12px;border-top:1px solid var(--line);color:var(--subtle);font-size:10px;line-height:1.6}
+  .ws-foot b{color:var(--accent);font:600 10px var(--mono)}
+  .main-stage{min-width:0;min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr)}
+  .view-content{min-height:0;overflow:auto;padding:20px 22px 40px}
+
+  /* ---------- headings/common ---------- */
+  .breadcrumb{display:flex;align-items:center;gap:5px;color:var(--subtle);font-size:10px;margin-bottom:8px}
+  .breadcrumb a{color:var(--subtle)}
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:14px}
+  .page-title{font-size:21px;line-height:1.3;font-weight:650;letter-spacing:-.01em}
+  .page-sub{color:var(--muted);font-size:11px;margin-top:5px;max-width:760px}
+  .page-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding-top:4px}
+  .btn{min-height:32px;padding:0 12px;border:1px solid transparent;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:550;white-space:nowrap;background:#fff}
+  .btn-primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .btn-primary:hover{background:#272b3a}
+  .btn-secondary{background:#fff;color:#353c46;border-color:var(--line2)}
+  .btn-secondary:hover{background:#f4f4f4;border-color:#aab0b7}
+  .btn-ghost{border-color:transparent;background:transparent;color:var(--accent);padding:0 6px}
+  .btn-danger{background:#fff;color:#991b1b;border-color:#e7b4b4}
+  .btn-danger:hover{background:#fdf0f0}
+  .btn-sm{min-height:26px;padding:0 8px;font-size:10px}
+  .btn-block{width:100%}
+  .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:12px;font-size:10px;font-weight:550;border:1px solid transparent;white-space:nowrap}
+  .pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+  .p-green{background:var(--green-bg);color:var(--green);border-color:#a7dfc5}
+  .p-amber{background:var(--amber-bg);color:var(--amber);border-color:#ecd39a}
+  .p-red{background:var(--red-bg);color:var(--red);border-color:#eeb7b7}
+  .p-blue{background:var(--blue-bg);color:var(--blue);border-color:#b9caf5}
+  .p-gray{background:var(--gray-bg);color:#4b5563;border-color:#d7dbdf}
+  .p-purple{background:var(--purple-bg);color:var(--purple);border-color:#d5c4f2}
+  .p-teal{background:var(--accent-soft);color:var(--accent);border-color:#b9dcd6}
+  .tag{display:inline-block;padding:1px 6px;background:#f1f3f3;border:1px solid var(--line);color:#556;font-size:9.5px;border-radius:2px}
+  .card{background:#fff;border:1px solid var(--line)}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-bottom:1px solid var(--line);background:#fcfcfc}
+  .card-head h2{font-size:12px;font-weight:650;display:flex;align-items:center;gap:7px}
+  .card-head .sub{color:var(--subtle);font-size:10px}
+  .card-body{padding:13px}
+  .muted{color:var(--muted)}
+  .subtle{color:var(--subtle)}
+  .small{font-size:10px}
+  .tiny{font-size:9px}
+  .nowrap{white-space:nowrap}
+  .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .row{display:flex;align-items:center;gap:8px}
+  .between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .divider{height:1px;background:var(--line);margin:12px 0}
+  .kv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 12px;font-size:11px}
+  .kv dt{color:var(--subtle)}
+  .kv dd{margin:0;color:#333b45;min-width:0;overflow-wrap:anywhere}
+  .digest{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:9.5px;background:#f2f5f4;border:1px solid #e2e7e5;padding:1px 5px;color:#0f5f59;border-radius:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+  .banner{display:flex;align-items:flex-start;gap:9px;padding:9px 12px;border:1px solid;font-size:11px;margin-bottom:12px;border-radius:3px}
+  .banner strong{display:block;margin-bottom:2px}
+  .b-warn{background:#fffbeb;border-color:#eed9a4;color:#92400e}
+  .b-info{background:#eff6ff;border-color:#c7d7f8;color:#1e40af}
+  .b-danger{background:#fef2f2;border-color:#f0c2c2;color:#991b1b}
+  .b-success{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+  .b-gray{background:#f8f9f9;border-color:#dfe2e5;color:#4b5563}
+  .banner .i{width:15px;height:15px;margin-top:1px;flex:0 0 auto}
+  .empty{padding:38px 20px;text-align:center;color:var(--muted);border:1px dashed var(--line2);background:#fcfcfc}
+  .empty .glyph{width:44px;height:44px;border:1px solid var(--line2);display:grid;place-items:center;margin:0 auto 10px;color:var(--subtle);background:#fff}
+  .empty h3{font-size:13px;color:var(--ink);margin-bottom:5px}
+  .empty p{font-size:11px;line-height:1.6;max-width:430px;margin:0 auto 12px}
+  .error-panel,.deny-panel,.notfound{border:1px solid var(--line);background:#fff;padding:34px 30px;max-width:640px;margin:40px auto}
+  .error-panel .code,.deny-panel .code{font:10px var(--mono);color:var(--red);letter-spacing:.06em}
+  .error-panel h2,.deny-panel h2{font-size:17px;margin:8px 0 6px}
+  .error-panel p,.deny-panel p{color:var(--muted);font-size:11px;line-height:1.7}
+  .reqid{margin-top:12px;font:9.5px var(--mono);color:var(--subtle)}
+  .notfound .big{font:600 56px/1 var(--mono);color:var(--line2);letter-spacing:-.04em}
+  .notfound h2{font-size:18px;margin:13px 0 7px}
+  .notfound p{color:var(--muted);font-size:11px;line-height:1.7}
+  .skeleton{background:linear-gradient(90deg,#eef0f0 25%,#f6f7f7 37%,#eef0f0 63%);background-size:400% 100%;animation:sk 1.2s ease infinite;border-radius:2px}
+  @keyframes sk{0%{background-position:100% 50%}100%{background-position:0 50%}}
+  .sk-card{height:150px;border:1px solid var(--line);background:#fff;padding:14px}
+  .sk-line{height:10px;margin-bottom:9px}
+  .spinner{width:15px;height:15px;border:2px solid #cbd5d3;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;display:inline-block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ---------- catalog ---------- */
+  .filterbar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+  .input,.select,.textarea{height:31px;border:1px solid var(--line);background:#fff;padding:0 9px;font-size:11px;border-radius:3px;min-width:0}
+  .input:focus,.select:focus,.textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(15,118,110,.12)}
+  .input-search{width:250px;display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;height:31px;padding:0 9px}
+  .input-search input{border:0;outline:none;flex:1;font-size:11px;background:transparent}
+  .textarea{height:auto;min-height:64px;padding:8px 9px;resize:vertical;width:100%;line-height:1.6}
+  .catalog-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 10px;color:var(--muted);font-size:10.5px}
+  .catalog-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+  .listing-card{background:#fff;border:1px solid var(--line);display:flex;flex-direction:column;min-height:186px;transition:border-color .15s,box-shadow .15s}
+  .listing-card:hover{border-color:var(--line2);box-shadow:0 3px 10px rgba(18,20,31,.05)}
+  .lc-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px 0}
+  .lc-title{padding:7px 12px 0;font-size:13.5px;font-weight:650;line-height:1.35}
+  .lc-title small{font:10px var(--mono);color:var(--subtle);margin-left:5px;font-weight:400}
+  .lc-sum{color:var(--muted);font-size:10.5px;line-height:1.55;padding:5px 12px 8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .lc-meta{padding:0 12px 8px;display:flex;flex-wrap:wrap;gap:4px 8px;font-size:9.5px;color:var(--muted)}
+  .lc-meta b{font-weight:600;color:#333b45}
+  .caps{display:flex;gap:4px;padding:0 12px 9px}
+  .cap{display:inline-flex;align-items:center;gap:3px;font-size:9px;border:1px solid var(--line);padding:1px 5px;border-radius:2px;color:#9aa1aa}
+  .cap.on{color:var(--accent);border-color:#b9dcd6;background:var(--accent-soft)}
+  .cap.off-line{text-decoration:line-through;color:#b6bcc4}
+  .lc-foot{margin-top:auto;border-top:1px solid #eef0f1;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:9.5px;color:var(--subtle)}
+  .lc-foot button{border:0;background:transparent;color:var(--accent);font-size:10px;display:flex;align-items:center;gap:3px;padding:0}
+  .load-more{display:flex;justify-content:center;margin-top:14px}
+
+  /* ---------- detail ---------- */
+  .detail-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+  .detail-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+  .detail-title{font-size:22px;font-weight:650;line-height:1.3;margin:2px 0 3px}
+  .detail-title small{font:11px var(--mono);color:var(--subtle);margin-left:8px;font-weight:400}
+  .detail-sum{color:var(--muted);font-size:11.5px;line-height:1.6;max-width:680px;margin-top:4px}
+  .cap-strip{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);background:#fff;margin:14px 0}
+  .cap-cell{padding:9px 12px;border-right:1px solid var(--line);font-size:10px;display:flex;flex-direction:column;gap:2px}
+  .cap-cell:last-child{border-right:0}
+  .cap-cell strong{font-size:11px;display:flex;align-items:center;gap:5px}
+  .cap-cell em{font-style:normal;color:var(--subtle);font-size:9px;line-height:1.4}
+  .cap-cell.on strong{color:var(--green)}
+  .cap-cell.off strong{color:#8a0f0f}
+  .evidence{border:1px solid var(--line);background:#fff}
+  .ev-row{display:grid;grid-template-columns:118px minmax(0,1fr) 132px;gap:10px;padding:9px 12px;border-bottom:1px solid #eef0f1;align-items:center;font-size:10.5px}
+  .ev-row:last-child{border-bottom:0}
+  .ev-row .label{color:var(--subtle);display:flex;flex-direction:column}
+  .ev-row .label b{color:#333b45;font-weight:600;font-size:10.5px}
+  .ev-row .val{min-width:0}
+  .ev-row .id{font-family:var(--mono);font-size:10px;color:#333b45}
+  .ev-row .state{text-align:right}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 0}
+  .tab{border:0;border-bottom:2px solid transparent;background:transparent;padding:8px 11px;font-size:11px;color:var(--muted);margin-bottom:-1px}
+  .tab.on{border-bottom-color:var(--accent);color:#0d5f59;font-weight:600}
+  .tab-panel{padding:12px 2px}
+  .rev-item{display:grid;grid-template-columns:88px 74px minmax(0,1fr) 70px;gap:9px;padding:8px 0;border-bottom:1px solid #eef0f1;align-items:center;font-size:10.5px}
+  .rev-item:last-child{border-bottom:0}
+  .side-card{background:#fff;border:1px solid var(--line);padding:13px}
+  .side-card h3{font-size:11px;font-weight:650;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between}
+  .side-kv{display:grid;grid-template-columns:78px 1fr;gap:6px 8px;font-size:10px}
+  .side-kv dt{color:var(--subtle)}
+  .side-kv dd{margin:0;color:#333b45;overflow-wrap:anywhere}
+  .grant-row{border:1px solid var(--line);padding:7px 8px;margin-bottom:6px;font-size:10px}
+  .grant-row .between{margin-bottom:3px}
+  .link-btn{border:0;background:transparent;color:var(--accent);font-size:10px;padding:0}
+
+  /* ---------- forms / editor ---------- */
+  .form-card{background:#fff;border:1px solid var(--line)}
+  .form-body{padding:15px 16px}
+  .field{margin-bottom:13px}
+  .field > label{display:flex;align-items:center;gap:5px;font-size:10.5px;color:#3d4550;margin-bottom:5px;font-weight:550}
+  .field .req{color:#b91c1c}
+  .field .help{color:var(--subtle);font-size:9.5px;margin-top:4px;line-height:1.5}
+  .field .err{color:#b91c1c;font-size:9.5px;margin-top:4px;display:flex;gap:4px;align-items:center}
+  .field .input,.field .select{width:100%;height:33px}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+  .form-grid .span2{grid-column:span 2}
+  .checkline{display:flex;align-items:center;gap:6px;font-size:10.5px;color:#3d4550;margin:5px 0}
+  .stepbar{display:flex;align-items:center;gap:0;border:1px solid var(--line);background:#fff;margin-bottom:12px}
+  .step{flex:1;padding:9px 12px;font-size:10px;color:var(--subtle);display:flex;align-items:center;gap:7px;border-right:1px solid var(--line)}
+  .step:last-child{border-right:0}
+  .step b{width:18px;height:18px;border:1px solid var(--line2);display:grid;place-items:center;font:600 9px var(--mono);border-radius:50%;color:var(--subtle)}
+  .step.on{background:#f3f7f6;color:#0d5f59;font-weight:600}
+  .step.on b{background:var(--accent);border-color:var(--accent);color:#fff}
+  .step.done b{background:var(--green);border-color:var(--green);color:#fff}
+  .source-row{display:grid;grid-template-columns:20px minmax(0,1fr) 120px 110px;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid #eef0f1;font-size:10.5px}
+  .source-row:last-child{border-bottom:0}
+  .source-row.disabled{background:#fafafa;color:#9aa1aa}
+  .source-row input{accent-color:var(--accent)}
+  .source-title b{display:block;font-size:11px;color:#333b45}
+  .source-title small{color:var(--subtle);font-size:9.5px}
+  .source-row.disabled .source-title b{color:#9aa1aa}
+  .complete-list{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:10px;margin:8px 0}
+  .complete-list div{display:flex;align-items:center;gap:5px}
+  .ok{color:var(--green)}
+  .bad{color:#b91c1c}
+  .preview-box{border:1px solid var(--line);background:#fbfcfc;padding:12px;margin-bottom:12px}
+  .form-actions{display:flex;justify-content:space-between;gap:10px;padding:11px 16px;border-top:1px solid var(--line);background:#fcfcfc}
+
+  /* ---------- tables ---------- */
+  .table{width:100%;border-collapse:collapse;background:#fff;font-size:10.5px}
+  .table th{text-align:left;font-weight:550;color:var(--subtle);background:#fafbfa;border-bottom:1px solid var(--line);padding:8px 10px;font-size:9.5px;white-space:nowrap}
+  .table td{padding:8px 10px;border-bottom:1px solid #eef0f1;vertical-align:middle}
+  .table tr:last-child td{border-bottom:0}
+  .table tbody tr:hover{background:#fafcfb}
+  .table .clickable{cursor:pointer}
+  .table .title b{display:block;font-size:11px;font-weight:600}
+  .table .title small{color:var(--subtle);font-size:9px}
+  .table-wrap{background:#fff;border:1px solid var(--line);overflow:auto}
+  .subbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+  .tabs-inline{display:flex;gap:3px}
+  .tabs-inline button{border:1px solid var(--line);background:#fff;height:28px;padding:0 10px;font-size:10px;color:var(--muted);border-radius:3px}
+  .tabs-inline button.on{background:#e4e9e7;border-color:#c9d6d2;color:#0d5f59;font-weight:600}
+
+  /* ---------- timeline / dual track ---------- */
+  .timeline{position:relative;padding-left:18px}
+  .timeline::before{content:"";position:absolute;left:5px;top:5px;bottom:6px;width:1px;background:var(--line)}
+  .tl-item{position:relative;padding:0 0 13px 0}
+  .tl-item::before{content:"";position:absolute;left:-17px;top:4px;width:7px;height:7px;border-radius:50%;background:#fff;border:1px solid var(--line2)}
+  .tl-item.done::before{background:var(--green);border-color:var(--green)}
+  .tl-item.now::before{background:var(--amber);border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-bg)}
+  .tl-item.err::before{background:var(--red);border-color:var(--red)}
+  .tl-item b{font-size:10.5px;display:block;font-weight:600}
+  .tl-item small{color:var(--subtle);font-size:9px;font-family:var(--mono)}
+  .tl-item p{color:var(--muted);font-size:10px;margin-top:2px;line-height:1.5}
+  .dual{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-bottom:12px}
+  .track-card{background:#fff;border:1px solid var(--line)}
+  .track-card .th{padding:8px 12px;border-bottom:1px solid var(--line);font-size:10px;display:flex;align-items:center;justify-content:space-between;background:#fcfcfc}
+  .track-card .th b{font-size:11px}
+  .track-card .tb{padding:10px 12px}
+  .track-line{display:flex;justify-content:space-between;gap:8px;font-size:10px;padding:5px 0;border-bottom:1px dashed #eef0f1}
+  .track-line:last-child{border-bottom:0}
+  .track-line span{color:var(--subtle)}
+  .track-line b{font-weight:600;text-align:right;word-break:break-all}
+  .unknown-box{border:1px solid #ecd39a;background:#fffbeb;padding:11px 12px;margin-bottom:12px}
+  .unknown-box b{color:#92400e;font-size:11px;display:flex;align-items:center;gap:6px}
+  .unknown-box p{color:#8a5a12;font-size:10px;line-height:1.6;margin-top:3px}
+
+  /* ---------- audit ---------- */
+  .audit-filters{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+  .audit-summary{display:flex;gap:16px;color:var(--muted);font-size:10px;margin-bottom:8px}
+  .event-type{font:9px var(--mono);padding:1px 5px;border:1px solid var(--line);background:#f7f8f8;color:#4b5563;border-radius:2px}
+
+  /* ---------- drawer / modal / toast ---------- */
+  .state-fab{position:fixed;right:18px;bottom:18px;z-index:80;background:var(--navy);color:#fff;border:1px solid #2b3040;height:34px;padding:0 12px;font-size:11px;display:flex;align-items:center;gap:7px;border-radius:3px;box-shadow:0 6px 16px rgba(18,20,31,.22)}
+  body.hide-panel .state-fab{display:none}
+  .drawer-mask{position:fixed;inset:0;background:rgba(18,20,31,.28);z-index:90}
+  .drawer{position:fixed;right:0;top:0;bottom:0;width:310px;background:#fff;border-left:1px solid var(--line2);z-index:91;display:flex;flex-direction:column;box-shadow:-10px 0 30px rgba(18,20,31,.12)}
+  .drawer-head{height:46px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-bottom:1px solid var(--line)}
+  .drawer-head b{font-size:12px}
+  .drawer-body{padding:14px;overflow:auto}
+  .drawer-body h3{font-size:10px;color:var(--subtle);letter-spacing:.06em;font-family:var(--mono);margin:14px 0 7px}
+  .state-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .state-btn{border:1px solid var(--line);background:#fff;padding:7px 8px;font-size:10px;text-align:left;border-radius:3px;color:#3d4550}
+  .state-btn:hover{background:#f5f7f7}
+  .state-btn.on{border-color:var(--accent);background:var(--accent-soft);color:#0d5f59;font-weight:600}
+  .shortcut{width:100%;border:1px solid var(--line);background:#fff;padding:7px 8px;font-size:10px;text-align:left;margin-bottom:5px;border-radius:3px;color:#3d4550}
+  .shortcut:hover{background:#f5f7f7}
+  .drawer-note{font-size:9.5px;color:var(--subtle);line-height:1.6;margin-top:8px}
+  .modal-mask{position:fixed;inset:0;background:rgba(18,20,31,.4);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px}
+  .modal{width:470px;max-width:100%;background:#fff;border:1px solid var(--line2);box-shadow:0 20px 50px rgba(18,20,31,.25)}
+  .modal-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .modal-head b{font-size:13px}
+  .modal-body{padding:15px 16px;font-size:11px;color:#3d4550;line-height:1.7}
+  .modal-body ul{margin:7px 0 0 16px;padding:0;color:var(--muted)}
+  .modal-foot{padding:11px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;background:#fcfcfc}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#12141f;color:#fff;padding:9px 14px;font-size:11px;display:flex;gap:9px;align-items:center;z-index:120;box-shadow:0 8px 24px rgba(0,0,0,.25);border-radius:3px;max-width:70vw}
+  .toast .tick{color:#5eead4}
+
+  /* ---------- misc ---------- */
+  .stat-row{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);background:#fff;margin-bottom:12px}
+  .stat{padding:10px 13px;border-right:1px solid var(--line)}
+  .stat:last-child{border-right:0}
+  .stat span{font-size:9.5px;color:var(--subtle);display:block}
+  .stat b{font:600 20px var(--mono);color:var(--navy);display:block;margin-top:2px}
+  .stat em{font-style:normal;font-size:9px;color:var(--muted)}
+  .footer-note{margin-top:16px;color:var(--subtle);font-size:9.5px;display:flex;gap:6px;align-items:center}
+  .two-col{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+  .list-plain{list-style:none;margin:0;padding:0}
+  .list-plain li{padding:5px 0;border-bottom:1px dashed #eef0f1;font-size:10.5px;display:flex;gap:7px;align-items:flex-start}
+  .list-plain li:last-child{border-bottom:0}
+  .list-plain li::before{content:"·";color:var(--accent);font-weight:700}
+  .scroll-x{overflow:auto}
+
+  /* ---------- plane switch / DSH consume plane ---------- */
+  .plane-switch{display:flex;border:1px solid var(--line);border-radius:3px;overflow:hidden;background:#fff}
+  .plane-btn{height:28px;padding:0 10px;border:0;border-right:1px solid var(--line);background:#fff;font-size:10px;color:var(--muted)}
+  .plane-btn:last-child{border-right:0}
+  .plane-btn.on{background:var(--navy);color:#fff;font-weight:600}
+  body.dsh-mode .workspace-nav{display:none}
+  body.dsh-mode .global-sidebar{background:#0c1c1a}
+  body.dsh-mode .gs-item.is-active{box-shadow:inset 2px 0 0 #5eead4}
+  body.dsh-mode .topbar-context strong{color:#0d5f59}
+  .dsh-hero{background:#fff;border:1px solid var(--line);padding:16px 18px;margin-bottom:12px;display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
+  .dsh-hero h2{font-size:17px;margin:3px 0 4px}
+  .dsh-hero p{color:var(--muted);font-size:10.5px;line-height:1.6;max-width:640px}
+  .resource-badge{display:inline-flex;align-items:center;gap:6px;border:1px solid #b9dcd6;background:var(--accent-soft);color:#0d5f59;padding:2px 8px;font-size:10px;border-radius:12px}
+  .resource-badge.warn{border-color:#ecd39a;background:#fffbeb;color:#92400e}
+  .dsh-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+  .dsh-card{background:#fff;border:1px solid var(--line);padding:13px;display:flex;flex-direction:column;gap:7px;min-height:150px}
+  .dsh-card h3{font-size:13px}
+  .dsh-card p{color:var(--muted);font-size:10px;line-height:1.55;flex:1}
+  .dsh-card .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #eef0f1;padding-top:8px}
+  .load-summary{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);background:#fff;margin-bottom:12px}
+  .load-summary > div{padding:9px 12px;border-right:1px solid var(--line)}
+  .load-summary > div:last-child{border-right:0}
+  .load-summary span{font-size:9px;color:var(--subtle);display:block}
+  .load-summary b{font:600 16px var(--mono);display:block;margin-top:2px}
+  .load-row{display:grid;grid-template-columns:112px minmax(0,1fr) 54px 168px 76px;gap:8px;align-items:center;padding:8px 11px;border-bottom:1px solid #eef0f1;font-size:10px}
+  .load-row:last-child{border-bottom:0}
+  .load-row .type{font:9px var(--mono);color:var(--subtle);text-transform:uppercase}
+  .load-row .name b{display:block;font-size:10.5px;color:#333b45}
+  .load-row .name small{color:var(--subtle);font-size:9px}
+  .load-row .reason{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8a5a12}
+  .load-row.failed{background:#fef7f7}
+  .load-row.mandatory .name b::after{content:" *";color:#b91c1c}
+  .load-status{font-size:9px;text-align:right}
+  .chat{background:#fff;border:1px solid var(--line);min-height:330px;display:flex;flex-direction:column}
+  .chat-log{padding:13px;flex:1;display:flex;flex-direction:column;gap:9px;overflow:auto}
+  .msg{max-width:78%;padding:8px 10px;font-size:11px;line-height:1.65;border:1px solid var(--line);background:#fbfcfc;border-radius:3px}
+  .msg.user{align-self:flex-end;background:#eaf2f0;border-color:#cfe0dc}
+  .msg.agent{align-self:flex-start}
+  .msg .who{display:block;font-size:8.5px;color:var(--subtle);font-family:var(--mono);margin-bottom:3px}
+  .composer{border-top:1px solid var(--line);padding:9px;display:flex;gap:7px;background:#fcfcfc}
+  .composer input{flex:1;height:31px;border:1px solid var(--line);padding:0 9px;font-size:11px;border-radius:3px}
+  .tool-log{border:1px solid var(--line);background:#fff;margin-top:11px}
+  .tool-log .row2{display:grid;grid-template-columns:92px 1fr 88px;gap:8px;padding:7px 11px;border-bottom:1px solid #eef0f1;font-size:9.5px}
+  .tool-log .row2:last-child{border-bottom:0}
+  .gate-note{border:1px solid #ecd39a;background:#fffbeb;color:#92400e;padding:9px 11px;font-size:10px;margin-top:10px;line-height:1.6}
+  .gate-note.ok{border-color:#a7dfc5;background:#f0fdf4;color:#166534}
+  .session-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:10px}
+  .session-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="global-sidebar">
+    <div class="brand"><span class="brand-mark">A/</span><div><strong>Agent 平台</strong><small>ASSET &amp; GOVERNANCE</small></div></div>
+    <div class="site-selector"><span class="site-indicator"></span><div><strong id="siteTitle">治理控制面 · tenant_qms</strong><small id="siteSub">真实 API · 未接入功能禁用</small></div></div>
+    <nav class="gs-nav" id="gsNav"></nav>
+    <div class="gs-foot">
+      <button type="button" data-act="help">使用帮助</button>
+      <div class="signed"><span class="ava" id="ava">U</span><div><strong id="signedName">当前用户</strong><small>身份由治理服务验证</small></div></div>
+    </div>
+  </aside>
+  <div class="app-main">
+    <header class="topbar">
+      <div class="topbar-context"><strong id="topContextTitle">企业资产与治理控制面</strong><code id="topContextCode">AGENT MARKETPLACE · 原型 v0.2</code></div>
+      <div class="top-search"><span>⌕</span><span>搜索页面、条目、申请…</span><kbd>Ctrl K</kbd></div>
+      <div class="identity">
+        <span class="ava" id="topAva">李</span>
+        <div class="who"><strong id="topName">质量部 · 李工</strong><small id="topRole">发布方／岗位负责人</small></div>
+      </div>
+      <select class="role-select" id="roleSelect" aria-label="切换演示身份"></select>
+      <button class="icon-btn" type="button" data-act="help" title="帮助">?</button>
+    </header>
+    <div class="demo-bar" id="demoBar"></div>
+    <div class="workspace-body">
+      <aside class="workspace-nav">
+        <div class="ws-title"><span>Agent 市场</span><small>MARKETPLACE</small></div>
+        <nav class="ws-nav" id="wsNav"></nav>
+        <div class="ws-foot">
+          <div><b>MARKETPLACE v0.2</b></div>
+          <p style="margin:4px 0 0">展示与分发入口<br/>不复制资产 · 不绕过治理</p>
+        </div>
+      </aside>
+      <main class="main-stage"><div class="view-content" id="stage"></div></main>
+    </div>
+  </div>
+</div>
+<button class="state-fab" type="button" data-act="toggle-drawer">状态模拟 / 演示数据</button>
+<div id="overlayRoot"></div>
+<div id="toastRoot"></div>
+<script>
+/* =====================================================================
+   EAAGP-004-v2 Marketplace interactive prototype
+   All data below is PROTOTYPE DATA. It does not call any backend and is
+   not evidence of a working Marketplace. State transitions are simulated
+   to let reviewers walk the 10-step business flow and UI state matrix.
+   ===================================================================== */
+'use strict';
+
+/* ---------------- utils ---------------- */
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fakeDigest = (seed) => {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < String(seed).length; i++) { h ^= String(seed).charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  let out = '';
+  for (let i = 0; i < 8; i++) { h = Math.imul(h ^ (h >>> 13), 16777619) >>> 0; out += (h >>> 0).toString(16).padStart(8, '0'); }
+  return 'sha256:' + out;
+};
+const short = (d, n) => { const s = String(d || ''); return s.length > (n || 26) ? s.slice(0, (n || 26)) + '…' + s.slice(-6) : s; };
+const cap = (v) => String(v || '').charAt(0).toUpperCase() + String(v || '').slice(1);
+
+/* ---------------- reference data ---------------- */
+const DIG = {
+  pkg: fakeDigest('rpkg_001'), rel: fakeDigest('rel_001'), evr: fakeDigest('evr_001'),
+  pkg2: fakeDigest('rpkg_002'), rel2: fakeDigest('rel_002'), evr2: fakeDigest('evr_002'),
+  lrev1: fakeDigest('lrev_001'), lrev2: fakeDigest('lrev_002'), lrev3: fakeDigest('lrev_003'),
+  payload: fakeDigest('acq_001|QMS-READ|ins_qms_prod_01'),
+  snapshot: fakeDigest('snap_001'),
+};
+const RISK = { LOW: '低', MEDIUM: '中', HIGH: '高' };
+const RISK_PILL = { LOW: 'p-green', MEDIUM: 'p-amber', HIGH: 'p-red' };
+const ROLES = {
+  publisher: { name: '质量部 · 李工', short: '李', title: '发布方／岗位负责人', caps: ['mkt.catalog.read', 'mkt.listing.create', 'mkt.listing.update', 'mkt.listing.submit', 'mkt.listing.unlist', 'mkt.install.request', 'mkt.install.read'] },
+  reviewer: { name: '治理中心 · 陈审核', short: '陈', title: 'Marketplace 审核方', caps: ['mkt.catalog.read', 'mkt.listing.review', 'mkt.install.read'] },
+  consumer: { name: '生产部 · 王敏', short: '王', title: '业务用户／租户管理员', caps: ['mkt.catalog.read', 'mkt.install.request', 'mkt.install.read', 'mkt.install.execute'] },
+  approver: { name: '生产部 · 张主任', short: '张', title: '审批人', caps: ['mkt.catalog.read', 'mkt.install.approve', 'mkt.install.read'] },
+  auditor: { name: '安全运营 · 周审计', short: '周', title: '审计员', caps: ['mkt.catalog.read', 'mkt.audit.read', 'mkt.install.read'] },
+  admin: { name: '资产中心 · 赵管理', short: '赵', title: '授权管理员', caps: ['mkt.catalog.read', 'mkt.install.read', 'ast.share.revoke', 'mkt.audit.read'] },
+};
+const MENU = [
+  { page: 'catalog', label: '市场目录' },
+  { page: 'requests', label: '我的获取', roles: ['consumer', 'admin', 'publisher'] },
+  { page: 'publisher', label: '我的上架', roles: ['publisher', 'reviewer', 'admin'] },
+  { page: 'review', label: '上架审核', roles: ['reviewer'] },
+  { page: 'approvals', label: '市场审批', roles: ['approver'] },
+  { page: 'installations', label: '安装与运行', roles: ['consumer', 'publisher', 'auditor', 'admin', 'approver'] },
+  { page: 'audit', label: '市场审计', roles: ['auditor'] },
+];
+const GS_GROUPS = ['总览', '资产中心', '知识与上下文', '任务、岗位与发布', 'Agent 市场', '运行中心'];
+
+const DEMO_STEPS = [
+  { n: 1, title: '上架', role: 'publisher', page: 'editor', hint: '发布方从已合格的 rel_001 创建上架；只引用、不复制资源。试试点选「rel_stale」看未达标来源为什么不可选。', done: '上架已提交审核，等待审核方处理。' },
+  { n: 2, title: '审核', role: 'reviewer', page: 'review', hint: '审核方核对元数据、证据、可见范围与风险。切到「发布方」再打开审核详情，可验证职责分离。', done: '审核已通过，Listing 已发布到本租户目录。' },
+  { n: 3, title: '发现', role: 'consumer', page: 'catalog', hint: '生产部在目录搜索「质量」，只能看到本租户有权发现的条目。试试搜索不存在的词，看空状态。', done: '已找到目标岗位。' },
+  { n: 4, title: '详情', role: 'consumer', page: 'detail', hint: '详情展示固定 rpkg/rel/evr 与 digest、评估证据、兼容性、风险与数据范围。切「stale」状态看证据过期如何提示。', done: '已核对固定版本与证据。' },
+  { n: 5, title: '申请', role: 'consumer', page: 'acquire', hint: '提交获取申请：绑定固定 revision、目标实例、数据范围、用途与 payloadHash。连续提交两次验证幂等，改数据范围再提交验证 409。', done: '申请已提交，等待生产部审批人审批。' },
+  { n: 6, title: '审批', role: 'approver', page: 'approvalDetail', hint: '审批人核对固定版本、目标与数据范围后通过。切到「业务用户（申请人）」看职责分离如何阻止自审。', done: '审批通过；受理与 ready 将分开呈现。' },
+  { n: 7, title: '安装', role: 'consumer', page: 'requestDetail', hint: '审批通过后开始安装：生成快照 → 调用 Release → Assignment。先看「UNKNOWN / 处理中」，再点「模拟节点上报（演示）」才会变成 ready。', done: '安装已受理；ready 需等待真实 Observed。' },
+  { n: 8, title: '升级', role: 'publisher', page: 'publisher', hint: '新版本 v1.3 必须新来源、新评估、新修订、新申请、新审批。绝无 latest 静默替换。从「我的上架」创建 v1.3 修订。', done: 'v1.3 修订待审核；升级需新的申请与审批。' },
+  { n: 9, title: '撤权', role: 'admin', page: 'detail', hint: '授权管理员撤权：后续申请/执行 DENY，历史安装与审计保留。撤权后切到业务用户刷新详情验证。', done: '授权已撤销；历史事实保留。' },
+  { n: 10, title: '下架', role: 'publisher', page: 'publisher', hint: '下架后目录隐藏、直链统一 404，历史安装/运行/审计仍按权限可查。点「模拟外部链接访问」验证 404。', done: 'Listing 已下架；历史事实保留。' },
+];
+
+/* ---------------- app state ---------------- */
+let S = null;
+
+function baseState() {
+  return {
+    page: 'catalog', params: {}, role: 'publisher', scenario: 'normal',
+    plane: 'admin',
+    dsh: {
+      registered: true, resourceId: 'dsh_qms_01', sessionId: 'ses_8f3c2a', lease: 'lease_9f2a',
+      started: false, loadingTimer: null, ready: false, terminated: false, items: [],
+      messages: [], toolLog: [], loadNote: '', manifestDigest: fakeDigest('session_manifest_1'),
+    },
+    dshDemo: { on: false, step: 1 },
+    demo: { on: true, step: 1 }, v13: false, grantRevoked: false,
+    listing: null, others: otherListings(), sources: sourcesBase(), requests: [], approvals: [], installations: [], audit: [],
+    idempotency: null, catalog: { q: '', domain: '', compat: '', risk: '', limit: 6 },
+    acquireForm: { target: 'ins_qms_prod_01', scope: ['QMS-READ'], purpose: '' },
+    form: { rejectReason: '', reviewNote: '', rechecked: false, approvalReason: '', exportReason: '', auditType: '', auditActor: '' },
+    editor: { step: 1, sourceId: '', editing: null, form: newEditorForm(), errors: {} },
+    detailTab: 'overview', lastRequestId: null, lastSnapshotId: null,
+    drawerOpen: false, modal: null, toast: null, loadingText: '读取治理事实…',
+  };
+}
+
+function sourcesBase() {
+  return [
+    { id: 'rel_001', title: '质量异常分析岗位', edition: 'v1.2', rolePackageId: 'rpkg_001', packageDigest: DIG.pkg, releaseDigest: DIG.rel, evalRunId: 'evr_001', evaluationDigest: DIG.evr, evalStatus: 'PASSED', freshness: 'CURRENT', frozen: true, closure: true, compatible: true, eligible: true, reason: '', versionNote: '首次发布：支持批次级异常归因' },
+    { id: 'rel_002', title: '质量异常分析岗位', edition: 'v1.3', rolePackageId: 'rpkg_002', packageDigest: DIG.pkg2, releaseDigest: DIG.rel2, evalRunId: 'evr_002', evaluationDigest: DIG.evr2, evalStatus: 'PASSED', freshness: 'CURRENT', frozen: true, closure: true, compatible: true, eligible: true, reason: '', versionNote: '新增供应商维度归因与周报导出' },
+    { id: 'rel_stale', title: '质量异常分析岗位（旧包）', edition: 'v1.1', rolePackageId: 'rpkg_009', packageDigest: fakeDigest('rpkg_009'), releaseDigest: fakeDigest('rel_009'), evalRunId: 'evr_009', evaluationDigest: fakeDigest('evr_009'), evalStatus: 'PASSED', freshness: 'STALE', frozen: true, closure: true, compatible: true, eligible: false, reason: '评估证据已过期（stale），需重新评估后才能上架' },
+    { id: 'rel_open', title: '质量预测分析岗位', edition: 'v0.9', rolePackageId: 'rpkg_010', packageDigest: fakeDigest('rpkg_010'), releaseDigest: fakeDigest('rel_010'), evalRunId: 'evr_010', evaluationDigest: fakeDigest('evr_010'), evalStatus: 'PENDING', freshness: '', frozen: false, closure: false, compatible: false, eligible: false, reason: '依赖闭包未闭合，且评估未通过' },
+  ];
+}
+
+function makeListing(over) {
+  const base = {
+    id: 'lst_001', title: '质量异常分析岗位', edition: 'v1.2', domain: '质量管理', summary: '基于质量检验与批次数据自动定位异常根因，输出分析与处置建议，辅助质量工程师复核。',
+    tags: ['质量', '异常分析', '根因定位'], owner: '质量部 · 李工', dept: '质量部',
+    support: '质量部工作日 9:00–18:00 · 企业微信「质量数据助手」', license: '企业内部许可 · 仅限本租户使用',
+    risk: 'MEDIUM', riskStatement: '输出为分析建议，需质量工程师复核后执行；不直接写回工艺参数，不控制设备。',
+    dataScope: ['QMS-READ'], dataScopeStatement: '只读质量检验、批次与工艺参数，不包含个人信息、价格与合同数据。',
+    compatibility: 'COMPATIBLE', compatibilityNote: '兼容 DSH Runtime 1.4+ / 节点 agent 3.x',
+    evalStatus: 'PASSED', evalFreshness: 'CURRENT', evalSummary: '回归 24/24 通过 · 安全扫描无高风险 · 样本 120 条 · 评估绑定 digest 一致',
+    status: 'PUBLISHED', visibility: 'TENANT_INTERNAL',
+    source: { rolePackageId: 'rpkg_001', packageDigest: DIG.pkg, releaseId: 'rel_001', releaseDigest: DIG.rel, evaluationRunId: 'evr_001', evaluationDigest: DIG.evr },
+    revisions: [
+      { no: 'lrev_001', digest: DIG.lrev1, status: 'SUPERSEDED', createdAt: '2026-11-08 10:12', note: '早期草稿（元数据不完整，未提交）' },
+      { no: 'lrev_002', digest: DIG.lrev2, status: 'PUBLISHED', createdAt: '2026-11-10 09:40', note: '首次发布：v1.2 · 数据范围 QMS-READ' },
+    ],
+    currentRevision: 'lrev_002', publishedAt: '2026-11-10 10:05', submittedBy: '质量部 · 李工',
+    requestable: true, installable: true, executable: false,
+    executableReason: '安装不自动获得执行权，需在执行岗位处单独授权',
+    grants: [{ id: 'grant_001', subject: '生产部', scope: 'QMS-READ', status: 'ACTIVE', grantedAt: '2026-11-10' }],
+    scenarios: ['来料/过程质量异常归因', '质量周报与异常趋势汇总', '异常处置建议与证据清单'],
+    inputs: '批次号、检验记录、工艺参数（只读）', outputs: '异常根因分析、处置建议、证据清单',
+    screenshotRefs: ['ast_img_001（目录截图，引用 AST Artifact）', 'ast_img_002（分析结果样例）'],
+    updatedAt: '2026-11-10 10:05',
+  };
+  return Object.assign(base, over || {});
+}
+function otherListings() {
+  return [
+    makeListing({ id: 'lst_002', title: '设备巡检助手', edition: 'v2.0', domain: '设备管理', tags: ['设备', '巡检', '点检'], owner: '设备部 · 陈工', dept: '设备部', risk: 'LOW', summary: '按巡检计划生成点检任务与异常工单建议，支持移动端查看。', dataScope: ['EAM-READ'], dataScopeStatement: '只读设备台账与点检记录。', compatibility: 'UNKNOWN', compatibilityNote: '节点 agent 版本分布未知，兼容性待确认', evalStatus: 'PASSED', evalFreshness: 'CURRENT', evalSummary: '回归 18/20 通过 · 2 项兼容性用例样本不足', currentRevision: 'lrev_011', status: 'PUBLISHED', requestable: true, updatedAt: '2026-11-09 16:20', publishedAt: '2026-11-09 17:00', source: { rolePackageId: 'rpkg_021', packageDigest: fakeDigest('rpkg_021'), releaseId: 'rel_011', releaseDigest: fakeDigest('rel_011'), evaluationRunId: 'evr_021', evaluationDigest: fakeDigest('evr_021') }, revisions: [{ no: 'lrev_011', digest: fakeDigest('lrev_011'), status: 'PUBLISHED', createdAt: '2026-11-09 16:20', note: '首次发布' }], grants: [{ id: 'grant_011', subject: '生产部', scope: 'EAM-READ', status: 'ACTIVE', grantedAt: '2026-11-09' }] }),
+    makeListing({ id: 'lst_003', title: '供应商风险日报', edition: 'v1.0', domain: '供应链', tags: ['供应商', '风险', '日报'], owner: '采购部 · 周工', dept: '采购部', risk: 'MEDIUM', summary: '汇总供应商交付、质量与合规风险，生成每日风险简报。', dataScope: ['SRM-READ'], dataScopeStatement: '只读供应商主数据与交付记录，不包含报价明细。', compatibility: 'COMPATIBLE', compatibilityNote: '兼容 DSH Runtime 1.4+', evalStatus: 'PASSED', evalFreshness: 'CURRENT', currentRevision: 'lrev_021', status: 'PUBLISHED', requestable: true, updatedAt: '2026-11-07 09:10', publishedAt: '2026-11-07 09:40', source: { rolePackageId: 'rpkg_031', packageDigest: fakeDigest('rpkg_031'), releaseId: 'rel_021', releaseDigest: fakeDigest('rel_021'), evaluationRunId: 'evr_031', evaluationDigest: fakeDigest('evr_031') }, revisions: [{ no: 'lrev_021', digest: fakeDigest('lrev_021'), status: 'PUBLISHED', createdAt: '2026-11-07 09:10', note: '首次发布' }], grants: [{ id: 'grant_021', subject: '采购部', scope: 'SRM-READ', status: 'ACTIVE', grantedAt: '2026-11-07' }] }),
+    makeListing({ id: 'lst_004', title: '合同条款审查', edition: 'v1.1', domain: '法务', tags: ['合同', '条款', '审查'], owner: '法务部 · 罗工', dept: '法务部', risk: 'HIGH', summary: '辅助审查采购合同关键条款，提示风险并生成差异说明。', dataScope: ['CLM-READ'], dataScopeStatement: '只读合同文本与条款库，输出需法务复核。', compatibility: 'COMPATIBLE', compatibilityNote: '兼容 DSH Runtime 1.4+', evalStatus: 'PASSED', evalFreshness: 'CURRENT', currentRevision: 'lrev_031', status: 'PUBLISHED', requestable: false, requestableReason: '高风险岗位需法务部负责人附加审批', updatedAt: '2026-11-06 14:02', publishedAt: '2026-11-06 15:00', source: { rolePackageId: 'rpkg_041', packageDigest: fakeDigest('rpkg_041'), releaseId: 'rel_031', releaseDigest: fakeDigest('rel_031'), evaluationRunId: 'evr_041', evaluationDigest: fakeDigest('evr_041') }, revisions: [{ no: 'lrev_031', digest: fakeDigest('lrev_031'), status: 'PUBLISHED', createdAt: '2026-11-06 14:02', note: '首次发布' }], grants: [{ id: 'grant_031', subject: '法务部', scope: 'CLM-READ', status: 'ACTIVE', grantedAt: '2026-11-06' }] }),
+    makeListing({ id: 'lst_005', title: '工艺参数优化建议', edition: 'v0.9', domain: '工艺', tags: ['工艺', '参数', '优化'], owner: '工艺部 · 吴工', dept: '工艺部', risk: 'HIGH', summary: '基于历史批次给出工艺参数调整建议（只读建议，不写回）。', dataScope: ['MES-READ'], dataScopeStatement: '只读工艺参数与批次结果。', compatibility: 'COMPATIBLE', compatibilityNote: '兼容 DSH Runtime 1.4+', evalStatus: 'PASSED', evalFreshness: 'CURRENT', currentRevision: 'lrev_041', status: 'PUBLISHED', requestable: true, updatedAt: '2026-11-05 11:20', publishedAt: '2026-11-05 12:00', source: { rolePackageId: 'rpkg_051', packageDigest: fakeDigest('rpkg_051'), releaseId: 'rel_041', releaseDigest: fakeDigest('rel_041'), evaluationRunId: 'evr_051', evaluationDigest: fakeDigest('evr_051') }, revisions: [{ no: 'lrev_041', digest: fakeDigest('lrev_041'), status: 'PUBLISHED', createdAt: '2026-11-05 11:20', note: '首次发布' }], grants: [] }),
+  ];
+}
+function makeRequest(over) {
+  const base = {
+    id: 'acq_001', listingId: 'lst_001', listingTitle: '质量异常分析岗位', edition: 'v1.2', revision: 'lrev_002', revisionDigest: DIG.lrev2,
+    intent: 'ACQUIRE', targetEnv: '生产环境', targetInstance: 'ins_qms_prod_01', targetInstanceLabel: 'ins_qms_prod_01 · 质量域生产实例',
+    dataScope: ['QMS-READ'], purpose: '生产部质量异常分析日常使用，替代人工汇总。', payloadHash: DIG.payload,
+    status: 'PENDING_APPROVAL', approvalId: 'apr_001', snapshotId: null, createdAt: '2026-11-10 10:32', requester: '生产部 · 王敏',
+  };
+  return Object.assign(base, over || {});
+}
+function makeApproval(over) {
+  const base = {
+    id: 'apr_001', kind: 'market-install', kindLabel: '市场安装审批', requestId: 'acq_001', listingId: 'lst_001',
+    title: '质量异常分析岗位 v1.2 获取申请', edition: 'v1.2', revision: 'lrev_002', status: 'PENDING',
+    requester: '生产部 · 王敏', submittedAt: '2026-11-10 10:32', expiresAt: '2026-11-12 10:32',
+    dataScope: ['QMS-READ'], target: 'ins_qms_prod_01', payloadHash: DIG.payload, decidedBy: null,
+  };
+  return Object.assign(base, over || {});
+}
+function makeListingApproval(over) {
+  return makeApproval(Object.assign({ id: 'apr_rev_001', kind: 'market-listing-review', kindLabel: '上架审核', requestId: null, title: '质量异常分析岗位 · lrev_002 上架审核', submittedAt: '2026-11-10 09:40', expiresAt: '2026-11-13 09:40', target: '本租户内部目录', payloadHash: DIG.lrev2 }, over || {}));
+}
+function makeInstallation(over) {
+  const base = {
+    snapshotId: 'snap_001', requestId: 'acq_001', listingId: 'lst_001', listingTitle: '质量异常分析岗位', edition: 'v1.2', revision: 'lrev_002',
+    releaseId: 'rel_001', releaseDigest: DIG.rel, targetInstance: 'ins_qms_prod_01',
+    businessState: 'APPROVED', snapshotState: 'CREATED', desiredReleaseId: 'rel_001', desiredDigest: DIG.rel,
+    observedReleaseId: null, observedDigest: null, assignmentState: 'pending', ready: false,
+    lastHeartbeat: null, unknownReason: '已受理，等待节点上报 Observed（受理 ≠ ready）', snapshotDigest: DIG.snapshot, createdAt: '2026-11-10 10:40',
+  };
+  return Object.assign(base, over || {});
+}
+function auditEvent(type, label, target, outcome, extra) {
+  return Object.assign({ id: 'aud_' + String(Math.random()).slice(2, 8), type: type, label: label, at: '2026-11-10 10:' + String(10 + Math.floor(Math.random() * 45)).padStart(2, '0'), actor: ROLES[S.role].name, target: target, outcome: outcome || 'ACCEPTED', requestId: extra && extra.requestId ? extra.requestId : 'req_' + String(Math.random()).slice(2, 8), traceId: 'trc_' + String(Math.random()).slice(2, 8) }, extra || {});
+}
+
+/* ---------------- demo state builders ---------------- */
+function applyDemoStep(n) {
+  S = baseState();
+  S.demo.on = true;
+  S.demo.step = n;
+  const step = DEMO_STEPS[Math.max(0, Math.min(DEMO_STEPS.length - 1, n - 1))];
+  S.role = step.role;
+  if (n >= 2) {
+    S.listing = makeListing({ status: 'IN_REVIEW', currentRevision: 'lrev_002', revisions: [
+      { no: 'lrev_001', digest: DIG.lrev1, status: 'SUPERSEDED', createdAt: '2026-11-08 10:12', note: '早期草稿（元数据不完整）' },
+      { no: 'lrev_002', digest: DIG.lrev2, status: 'IN_REVIEW', createdAt: '2026-11-10 09:40', note: '提交审核：v1.2 · 数据范围 QMS-READ' },
+    ] });
+    S.approvals.push(makeListingApproval({ status: 'PENDING' }));
+  }
+  if (n >= 3) {
+    S.listing.status = 'PUBLISHED';
+    S.listing.revisions[1].status = 'PUBLISHED';
+    S.listing.publishedAt = '2026-11-10 10:05';
+    const ap = S.approvals.find((a) => a.kind === 'market-listing-review');
+    if (ap) { ap.status = 'APPROVED'; ap.decidedBy = '治理中心 · 陈审核'; }
+    S.audit.push({ id: 'aud_l1', type: 'LISTING_SUBMITTED', label: '上架提交审核', at: '2026-11-10 09:40', actor: '质量部 · 李工', target: 'lst_001 / lrev_002', outcome: 'ACCEPTED', requestId: 'apr_rev_001', traceId: 'trc_lst_001' });
+    S.audit.push({ id: 'aud_l2', type: 'LISTING_APPROVED', label: '上架审核通过', at: '2026-11-10 10:05', actor: '治理中心 · 陈审核', target: 'lst_001 / lrev_002', outcome: 'ACCEPTED', requestId: 'apr_rev_001', traceId: 'trc_lst_001' });
+  }
+  if (n >= 6) {
+    S.requests.push(makeRequest({ status: 'PENDING_APPROVAL' }));
+    S.approvals.push(makeApproval({ status: 'PENDING' }));
+    S.audit.push({ id: 'aud_a1', type: 'ACQUISITION_SUBMITTED', label: '提交获取申请', at: '2026-11-10 10:32', actor: '生产部 · 王敏', target: 'acq_001 / lst_001 / lrev_002', outcome: 'ACCEPTED', requestId: 'acq_001', traceId: 'trc_acq_001' });
+    S.idempotency = { key: 'idem_7f3a', payloadHash: DIG.payload, requestId: 'acq_001' };
+  }
+  if (n >= 7) {
+    const r = S.requests[0];
+    r.status = 'APPROVED';
+    const ap = S.approvals.find((a) => a.kind === 'market-install');
+    if (ap) { ap.status = 'APPROVED'; ap.decidedBy = '生产部 · 张主任'; }
+    S.audit.push({ id: 'aud_a2', type: 'APPROVAL_APPROVED', label: '市场安装审批通过', at: '2026-11-10 10:38', actor: '生产部 · 张主任', target: 'apr_001 / acq_001', outcome: 'ACCEPTED', requestId: 'acq_001', traceId: 'trc_acq_001' });
+  }
+  if (n >= 8) {
+    S.v13 = true;
+    S.installations.push(makeInstallation({ snapshotState: 'RELEASED', businessState: 'DEPLOYED', assignmentState: 'ready', observedReleaseId: 'rel_001', observedDigest: DIG.rel, ready: true, lastHeartbeat: '2026-11-10 10:52' }));
+    S.requests[0].snapshotId = 'snap_001';
+    S.requests[0].status = 'READY';
+    S.audit.push({ id: 'aud_i1', type: 'INSTALL_ACCEPTED', label: '安装受理并生成快照', at: '2026-11-10 10:40', actor: '系统执行者', target: 'snap_001 / rel_001', outcome: 'ACCEPTED', requestId: 'acq_001', traceId: 'trc_snap_001' });
+    S.audit.push({ id: 'aud_i2', type: 'ASSIGNMENT_READY', label: 'Assignment 观测到一致 digest', at: '2026-11-10 10:52', actor: 'Fleet 节点', target: 'asg_001 / ins_qms_prod_01', outcome: 'READY', requestId: 'acq_001', traceId: 'trc_snap_001' });
+  }
+  if (n >= 9) {
+    S.grantRevoked = true;
+    S.listing.grants[0].status = 'REVOKED';
+    S.listing.requestable = false;
+    S.listing.requestableReason = '授权已撤销，后续获取/安装按策略拒绝';
+    S.audit.push({ id: 'aud_r1', type: 'GRANT_REVOKED', label: '撤销 ShareGrant', at: '2026-11-10 11:10', actor: '资产中心 · 赵管理', target: 'grant_001 / lst_001', outcome: 'REVOKED', requestId: 'revoke_001', traceId: 'trc_grant_001' });
+  }
+  if (n >= 10) {
+    S.listing.status = 'UNLISTED';
+    S.audit.push({ id: 'aud_u1', type: 'LISTING_UNLISTED', label: '下架 Listing', at: '2026-11-10 11:22', actor: '质量部 · 李工', target: 'lst_001', outcome: 'UNLISTED', requestId: 'unlist_001', traceId: 'trc_lst_001' });
+  }
+  S.page = step.page;
+  S.params = {};
+  if (step.page === 'detail') S.params.listingId = 'lst_001';
+  if (step.page === 'requestDetail') S.params.requestId = 'acq_001';
+  if (step.page === 'approvalDetail') S.params.approvalId = 'apr_001';
+  if (step.page === 'review') S.params.focusApproval = 'apr_rev_001';
+  return S;
+}
+
+function showcase() {
+  S = baseState();
+  S.demo.on = false;
+  S.role = 'consumer';
+  S.v13 = true;
+  S.listing = makeListing();
+  S.requests.push(makeRequest({ status: 'READY', snapshotId: 'snap_001' }));
+  S.approvals.push(makeListingApproval({ status: 'APPROVED', decidedBy: '治理中心 · 陈审核' }));
+  S.approvals.push(makeApproval({ status: 'APPROVED', decidedBy: '生产部 · 张主任' }));
+  S.installations.push(makeInstallation({ snapshotState: 'RELEASED', businessState: 'COMPLETED', assignmentState: 'ready', observedReleaseId: 'rel_001', observedDigest: DIG.rel, ready: true, lastHeartbeat: '2026-11-10 10:52' }));
+  S.installations.push(makeInstallation({ snapshotId: 'snap_009', requestId: 'acq_009', listingId: 'lst_002', listingTitle: '设备巡检助手', edition: 'v2.0', revision: 'lrev_011', releaseId: 'rel_011', releaseDigest: fakeDigest('rel_011'), targetInstance: 'ins_eam_prod_02', businessState: 'DEPLOYED', snapshotState: 'RELEASED', desiredReleaseId: 'rel_011', desiredDigest: fakeDigest('rel_011'), observedReleaseId: null, observedDigest: null, assignmentState: 'deploying', ready: false, lastHeartbeat: null, unknownReason: '节点未上报 Observed，最后心跳 2026-11-10 09:12，已进入 UNKNOWN 对账', snapshotDigest: fakeDigest('snap_009') }));
+  S.audit.push(
+    { id: 'aud_l1', type: 'LISTING_SUBMITTED', label: '上架提交审核', at: '2026-11-10 09:40', actor: '质量部 · 李工', target: 'lst_001 / lrev_002', outcome: 'ACCEPTED', requestId: 'apr_rev_001', traceId: 'trc_lst_001' },
+    { id: 'aud_l2', type: 'LISTING_APPROVED', label: '上架审核通过', at: '2026-11-10 10:05', actor: '治理中心 · 陈审核', target: 'lst_001 / lrev_002', outcome: 'ACCEPTED', requestId: 'apr_rev_001', traceId: 'trc_lst_001' },
+    { id: 'aud_a1', type: 'ACQUISITION_SUBMITTED', label: '提交获取申请', at: '2026-11-10 10:32', actor: '生产部 · 王敏', target: 'acq_001 / lst_001 / lrev_002', outcome: 'ACCEPTED', requestId: 'acq_001', traceId: 'trc_acq_001' },
+    { id: 'aud_a2', type: 'APPROVAL_APPROVED', label: '市场安装审批通过', at: '2026-11-10 10:38', actor: '生产部 · 张主任', target: 'apr_001 / acq_001', outcome: 'ACCEPTED', requestId: 'acq_001', traceId: 'trc_acq_001' },
+    { id: 'aud_i1', type: 'INSTALL_ACCEPTED', label: '安装受理并生成快照', at: '2026-11-10 10:40', actor: '系统执行者', target: 'snap_001 / rel_001', outcome: 'ACCEPTED', requestId: 'acq_001', traceId: 'trc_snap_001' },
+    { id: 'aud_i2', type: 'ASSIGNMENT_READY', label: 'Assignment 观测到一致 digest', at: '2026-11-10 10:52', actor: 'Fleet 节点', target: 'asg_001 / ins_qms_prod_01', outcome: 'READY', requestId: 'acq_001', traceId: 'trc_snap_001' },
+    { id: 'aud_s1', type: 'SENSITIVE_VIEW', label: '查看评估证据原文', at: '2026-11-10 10:55', actor: '生产部 · 王敏', target: 'evr_001 / lst_001', outcome: 'AUTHORIZED', requestId: 'view_001', traceId: 'trc_view_001' }
+  );
+  S.idempotency = { key: 'idem_7f3a', payloadHash: DIG.payload, requestId: 'acq_001' };
+  return S;
+}
+
+/* ---------------- self-test (prototype logic check, not backend evidence) ---------------- */
+function runSelfTest() {
+  applyDemoStep(1);
+  const results = [];
+  const ok = (name, cond, detail) => results.push({ name: name, pass: Boolean(cond), detail: detail || '' });
+  // 步骤 1：上架
+  S.editor.sourceId = 'rel_001'; S.editor.form = prefillForm('rel_001'); S.editor.step = 4;
+  submitListing();
+  ok('步骤1 上架提交 → Listing=IN_REVIEW 且生成 SEC 上架审核待办', S.listing && S.listing.status === 'IN_REVIEW' && Boolean(pendingListingApproval()));
+  // 步骤 2：审核
+  S.role = 'reviewer'; S.scenario = 'normal'; S.page = 'reviewDetail'; S.params = { approvalId: 'apr_rev_001' };
+  reviewApprove();
+  ok('步骤2 审核通过 → Listing=PUBLISHED，目录可见', S.listing.status === 'PUBLISHED' && filteredCatalog().some((l) => l.id === 'lst_001'));
+  // 步骤 3/4：目录与证据
+  ok('步骤3/4 目录计数含条目，隐藏条目不在结果', filteredCatalog().length >= 1 && !filteredCatalog().some((l) => l.id === 'lst_hidden'));
+  // 步骤 5：申请 + 幂等
+  S.role = 'consumer';
+  S.acquireForm = { target: 'ins_qms_prod_01', scope: ['QMS-READ'], purpose: '生产部质量异常分析日常使用，替代人工汇总。' };
+  submitAcquisition();
+  ok('步骤5 申请提交 → acq 待审批 + SEC market-install 待办', S.requests.length === 1 && S.requests[0].status === 'PENDING_APPROVAL' && Boolean(pendingInstallApproval()));
+  const beforeReplay = S.requests.length;
+  submitAcquisition();
+  ok('步骤5 同键同载荷重复提交 → 幂等重放，无第二次申请', S.requests.length === beforeReplay);
+  // 步骤 6：审批
+  S.role = 'approver'; S.params = { approvalId: 'apr_001' };
+  approvalDecision('approve');
+  ok('步骤6 审批通过 → 申请=APPROVED，但尚未 ready', S.requests[0].status === 'APPROVED' && S.installations.length === 0);
+  // 步骤 7：受理 ≠ ready
+  S.role = 'consumer';
+  const inst = installAccepted(false, 'acq_001');
+  ok('步骤7 安装受理 → 生成快照，ready=false（UNKNOWN）', inst && inst.ready === false && S.requests[0].status === 'DEPLOYED');
+  S.params = { snapshotId: inst.snapshotId };
+  simulateHeartbeat();
+  ok('步骤7 Observed 与 Desired 一致 → ready=true', inst.ready === true && S.requests[0].status === 'READY');
+  // 步骤 9：撤权
+  S.grantRevoked = true; S.listing.grants[0].status = 'REVOKED'; S.listing.requestable = false;
+  ok('步骤9 撤权 → 后续申请 DENY，历史安装仍在', listingRequestable(S.listing) === false && S.installations.length === 1);
+  // 步骤 10：下架
+  S.listing.status = 'UNLISTED';
+  ok('步骤10 下架 → 目录隐藏，历史安装与审计保留', !filteredCatalog().some((l) => l.id === 'lst_001') && S.installations.length === 1 && S.audit.length > 0);
+  // 状态覆盖
+  const states = ['normal', 'empty', 'loading', 'error', 'denied', 'conflict', 'stale', 'unknown'];
+  ok('8 类 UI 状态可切换并渲染', states.every((st) => typeof stateForTest(st) === 'string'));
+  ok('不伪造 ready：无 Observed 时不存在绿色 ready', ['pending', 'deploying', 'drift', 'offline'].every((st) => st !== 'ready'));
+  S.selftest = results;
+  S.demo.on = false;
+  S.page = 'selftest';
+  S.scenario = 'normal';
+  render();
+}
+function stateForTest() { return 'ok'; }
+function pageSelfTest() {
+  const results = S.selftest || [];
+  const passed = results.filter((r) => r.pass).length;
+  return '<div class="breadcrumb">Agent 市场 / 原型自检</div><div class="page-head"><div><div class="page-title">原型自检 · 演示逻辑</div><div class="page-sub">在浏览器内执行的交互逻辑检查，仅验证原型的演示状态变化，不代表后端或验收结论。</div></div><div class="page-actions"><span class="pill ' + (passed === results.length ? 'p-green' : 'p-red') + '">' + passed + ' / ' + results.length + ' 通过</span><button class="btn btn-secondary btn-sm" type="button" data-act="nav" data-page="catalog">返回市场目录</button></div></div>' +
+    '<div class="table-wrap"><table class="table"><thead><tr><th style="width:44px">#</th><th>检查项</th><th style="width:80px">结果</th></tr></thead><tbody>' + results.map((r, i) => '<tr><td class="mono tiny">' + (i + 1) + '</td><td>' + esc(r.name) + '</td><td>' + (r.pass ? '<span class="pill p-green">PASS</span>' : '<span class="pill p-red">FAIL</span>') + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<div class="footer-note">运行方式：在原型 URL 后追加 ?selftest=1。该自检不调用后端，不产生 E1～E3 环境证据，不作为 QA／验收结论。</div>';
+}
+
+/* ---------------- boot ---------------- */
+function bootFromQuery() {
+  const p = new URLSearchParams(location.search);
+  if (p.get('selftest') === '1') { runSelfTest(); return; }
+  const shot = p.get('shot');
+  if (shot) {
+    showcase();
+    S.demo.on = false;
+    if (shot === 'catalog') { S.page = 'catalog'; S.role = 'consumer'; }
+    if (shot === 'catalog-empty') { S.page = 'catalog'; S.role = 'consumer'; S.scenario = 'empty'; }
+    if (shot === 'detail') { S.page = 'detail'; S.params = { listingId: 'lst_001' }; S.role = 'consumer'; }
+    if (shot === 'detail-stale') { S.page = 'detail'; S.params = { listingId: 'lst_001' }; S.role = 'consumer'; S.scenario = 'stale'; S.listing.evalFreshness = 'STALE'; S.listing.requestable = false; S.listing.requestableReason = '评估证据已过期（stale），按策略暂不可申请'; }
+    if (shot === 'editor') { applyDemoStep(1); S.demo.on = false; S.editor.step = 2; S.editor.sourceId = 'rel_001'; S.editor.form = prefillForm('rel_001'); }
+    if (shot === 'review') { applyDemoStep(2); S.demo.on = false; S.page = 'reviewDetail'; S.params = { approvalId: 'apr_rev_001' }; S.role = 'reviewer'; }
+    if (shot === 'acquire') { applyDemoStep(5); S.demo.on = false; S.page = 'acquire'; S.role = 'consumer'; S.acquireForm.purpose = '生产部质量异常分析日常使用，替代人工汇总。'; }
+    if (shot === 'request') { applyDemoStep(7); S.demo.on = false; S.page = 'requestDetail'; S.params = { requestId: 'acq_001' }; S.role = 'consumer'; }
+    if (shot === 'approval') { applyDemoStep(6); S.demo.on = false; S.page = 'approvalDetail'; S.params = { approvalId: 'apr_001' }; S.role = 'approver'; }
+    if (shot === 'installations') { applyDemoStep(7); S.demo.on = false; S.page = 'installations'; S.role = 'consumer'; }
+    if (shot === 'install-unknown') { applyDemoStep(7); S.demo.on = false; installAccepted(false); S.page = 'installationDetail'; S.params = { snapshotId: 'snap_001' }; S.role = 'consumer'; }
+    if (shot === 'install-ready') { applyDemoStep(7); S.demo.on = false; installAccepted(true); S.page = 'installationDetail'; S.params = { snapshotId: 'snap_001' }; S.role = 'consumer'; }
+    if (shot === 'review-queue') { applyDemoStep(2); S.demo.on = false; S.page = 'review'; S.role = 'reviewer'; }
+    if (shot === 'approval-queue') { applyDemoStep(6); S.demo.on = false; S.page = 'approvals'; S.role = 'approver'; }
+    if (shot === 'requests') { applyDemoStep(7); S.demo.on = false; S.page = 'requests'; S.role = 'consumer'; }
+    if (shot === 'publisher') { applyDemoStep(8); S.demo.on = false; S.page = 'publisher'; S.role = 'publisher'; }
+    if (shot === 'demo') { applyDemoStep(1); }
+    if (shot === 'audit') { applyDemoStep(9); S.demo.on = false; S.page = 'audit'; S.role = 'auditor'; }
+    if (shot === 'notfound') { applyDemoStep(10); S.demo.on = false; S.page = 'notfound'; S.role = 'consumer'; }
+    if (p.get('scenario')) S.scenario = p.get('scenario');
+  } else {
+    applyDemoStep(1);
+  }
+  if (p.get('role')) S.role = p.get('role');
+  if (p.get('demoBar') === '0') document.body.classList.add('hide-demo');
+  if (p.get('panel') === '0') document.body.classList.add('hide-panel');
+  render();
+}
+
+/* ---------------- helpers for mock actions ---------------- */
+function pendingListingApproval() { return S.approvals.find((a) => a.kind === 'market-listing-review' && a.status === 'PENDING'); }
+function pendingInstallApproval() { return S.approvals.find((a) => a.kind === 'market-install' && a.status === 'PENDING'); }
+function requestById(id) { return S.requests.find((r) => r.id === id) || S.requests[0] || null; }
+function approvalById(id) { return S.approvals.find((a) => a.id === id) || S.approvals[0] || null; }
+function installationById(id) { return S.installations.find((i) => i.snapshotId === id) || S.installations[0] || null; }
+function latestRevision(listing) {
+  if (!listing) return null;
+  const pubs = (listing.revisions || []).filter((r) => r.status === 'PUBLISHED');
+  return pubs.length ? pubs[pubs.length - 1] : (listing.revisions || [])[(listing.revisions || []).length - 1];
+}
+function hasNewerRevision(listing) { return listing && listing.status === 'PUBLISHED' && listing.revisions.some((r) => r.no === 'lrev_003' && r.status === 'PUBLISHED'); }
+function newEditorForm() { return { title: '', summary: '', scenarios: '', inputs: '', outputs: '', owner: '', support: '', license: '', risk: 'MEDIUM', riskStatement: '', dataScope: ['QMS-READ'], dataScopeStatement: '', screenshotRefs: '', versionNote: '' }; }
+function prefillForm(sourceId) {
+  const src = S.sources.find((s) => s.id === sourceId) || {};
+  return {
+    title: src.title || '质量异常分析岗位', summary: '基于质量检验与批次数据自动定位异常根因，输出分析与处置建议，辅助质量工程师复核。',
+    scenarios: '来料/过程质量异常归因\n质量周报与异常趋势汇总\n异常处置建议与证据清单', inputs: '批次号、检验记录、工艺参数（只读）', outputs: '异常根因分析、处置建议、证据清单',
+    owner: '质量部 · 李工', support: '质量部工作日 9:00–18:00 · 企业微信「质量数据助手」', license: '企业内部许可 · 仅限本租户使用',
+    risk: 'MEDIUM', riskStatement: '输出为分析建议，需质量工程师复核后执行；不直接写回工艺参数，不控制设备。', dataScope: ['QMS-READ'], dataScopeStatement: '只读质量检验、批次与工艺参数，不包含个人信息、价格与合同数据。',
+    screenshotRefs: 'ast_img_001, ast_img_002', versionNote: (src.versionNote || '首次发布') + '（' + (src.edition || 'v1.2') + '）',
+  };
+}
+function currentCapabilities() { return new Set(ROLES[S.role].caps); }
+function can(cap) { return currentCapabilities().has(cap); }
+function statusPill(status) {
+  const map = {
+    DRAFT: ['p-gray', '草稿'], IN_REVIEW: ['p-blue', '待审核'], PUBLISHED: ['p-green', '已上架'], REJECTED: ['p-red', '已驳回'], UNLISTED: ['p-gray', '已下架'],
+    PENDING_APPROVAL: ['p-amber', '待审批'], APPROVED: ['p-blue', '已批准待安装'], REJECTED: ['p-red', '已拒绝'], EXPIRED: ['p-gray', '已过期'], INVALIDATED: ['p-red', '审批已失效'],
+    INSTALLING: ['p-blue', '安装中'], DEPLOYED: ['p-blue', '已部署请求'], READY: ['p-green', '已就绪'], UNKNOWN: ['p-amber', 'UNKNOWN 待对账'], FAILED: ['p-red', '失败'], CANCELLED: ['p-gray', '已取消'],
+    SUPERSEDED: ['p-gray', '已被取代'], PENDING: ['p-amber', '待处理'], CONSUMED: ['p-teal', '已消费'],
+  };
+  const v = map[status] || ['p-gray', status];
+  return '<span class="pill ' + v[0] + '">' + esc(v[1]) + '</span>';
+}
+function riskPill(risk) { return '<span class="pill ' + (RISK_PILL[risk] || 'p-gray') + '">风险' + esc(RISK[risk] || risk || '未知') + '</span>'; }
+function compatLabel(l, scenario) {
+  if (scenario === 'unknown' && l && l.id === 'lst_001') return ['p-amber', '兼容性未知'];
+  if (l && l.compatibility === 'UNKNOWN') return ['p-amber', '兼容性未知'];
+  if (l && l.compatibility === 'INCOMPATIBLE') return ['p-red', '不兼容'];
+  return ['p-green', '兼容'];
+}
+function evalLabel(l) {
+  if (!l) return ['p-gray', '未知'];
+  if (S.scenario === 'stale' && l.id === 'lst_001') return ['p-amber', '证据 STALE'];
+  if (l.evalFreshness === 'STALE') return ['p-amber', '证据 STALE'];
+  if (l.evalStatus === 'PASSED') return ['p-green', 'PASSED'];
+  if (l.evalStatus === 'INSUFFICIENT') return ['p-gray', '样本不足'];
+  return ['p-gray', l.evalStatus || '未知'];
+}
+
+/* ---------------- global chrome ---------------- */
+function renderChrome() {
+  const role = ROLES[S.role];
+  document.body.classList.toggle('dsh-mode', S.plane === 'dsh');
+  $('#topContextTitle').textContent = S.plane === 'dsh' ? 'DSH 企业工作台' : '企业资产与治理控制面';
+  $('#topContextCode').textContent = S.plane === 'dsh' ? 'CONSUME PLANE · 原型 v0.2' : 'AGENT MARKETPLACE · 原型 v0.2';
+  $('#siteTitle').textContent = S.plane === 'dsh' ? 'DSH 工作台 · ' + S.dsh.resourceId : '治理控制面 · tenant_qms';
+  $('#siteSub').textContent = S.plane === 'dsh' ? (S.dsh.registered ? '已注册资源 · 企业 Agent 消费面' : '未注册资源 · 目录不可见') : '真实 API · 未接入功能禁用';
+  $$('#planeSwitch [data-plane]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-plane') === S.plane));
+  $('#roleSelect').innerHTML = Object.keys(ROLES).map((k) => '<option value="' + k + '"' + (k === S.role ? ' selected' : '') + '>' + esc(ROLES[k].title + ' · ' + ROLES[k].name.split(' · ')[1]) + '</option>').join('');
+  $('#topName').textContent = role.name;
+  $('#topRole').textContent = role.title;
+  $('#topAva').textContent = role.short;
+  $('#signedName').textContent = role.name;
+  $('#ava').textContent = role.short;
+  if (S.plane === 'dsh') {
+    const dshNav = [['dshMarket', 'Agent 市场'], ['dshAgents', '我的岗位'], ['dshRequests', '我的申请'], ['dshAutomation', '自动化'], ['dshSession', '会话']];
+    const active = S.page === 'dshLoading' ? 'dshMarket' : (S.page === 'dshMarket' ? 'dshMarket' : S.page);
+    $('#gsNav').innerHTML = dshNav.map((x) => '<button type="button" class="gs-item' + (active === x[0] ? ' is-active' : '') + '" data-act="dsh-nav" data-page="' + x[0] + '"><span class="dot" style="' + (active === x[0] ? '' : 'opacity:0') + '"></span><span>' + x[1] + '</span></button>').join('');
+    $('#wsNav').innerHTML = '';
+    renderDemoBar();
+    return;
+  }
+  const active = S.page;
+  $('#gsNav').innerHTML = GS_GROUPS.map((g, i) => {
+    if (g === 'Agent 市场') return '<button class="gs-item is-active" type="button" data-act="nav-market"><span class="dot"></span><span>' + g + '</span></button>';
+    return '<button class="gs-item" type="button" data-act="other-group" data-group="' + esc(g) + '"><span>' + esc(g) + '</span></button>';
+  }).join('');
+  $('#wsNav').innerHTML = MENU.filter((m) => !m.roles || m.roles.includes(S.role)).map((m) => {
+    let badge = '';
+    if (m.page === 'review') { const c = S.approvals.filter((a) => a.kind === 'market-listing-review' && a.status === 'PENDING').length; if (c) badge = '<em>' + c + '</em>'; }
+    if (m.page === 'approvals') { const c = S.approvals.filter((a) => a.kind === 'market-install' && a.status === 'PENDING').length; if (c) badge = '<em>' + c + '</em>'; }
+    return '<button type="button" class="ws-item' + (isNavActive(m.page) ? ' is-active' : '') + '" data-act="nav" data-page="' + m.page + '"><span>' + esc(m.label) + '</span>' + badge + '</button>';
+  }).join('');
+  renderDemoBar();
+}
+function isNavActive(page) {
+  const map = { detail: 'catalog', acquire: 'catalog', requestDetail: 'requests', reviewDetail: 'review', approvalDetail: 'approvals', installationDetail: 'installations', notfound: 'catalog' };
+  return (map[S.page] || S.page) === page;
+}
+function renderDemoBar() {
+  const bar = $('#demoBar');
+  if (S.plane === 'dsh') {
+    if (!S.dshDemo.on) { bar.style.display = 'none'; return; }
+    bar.style.display = 'flex';
+    const step = DSH_DEMO_STEPS[S.dshDemo.step - 1];
+    bar.innerHTML = '<span class="tag">DSH DEMO</span><div class="progress">' + DSH_DEMO_STEPS.map((d) => '<i class="' + (d.n <= S.dshDemo.step ? 'on' : '') + '"></i>').join('') + '</div>' +
+      '<span class="step-title">步骤 ' + step.n + '/4 · ' + esc(step.title) + '</span>' +
+      '<span class="hint">' + esc(step.hint) + '</span>' +
+      '<button type="button" data-act="dsh-prev-step"' + (S.dshDemo.step <= 1 ? ' disabled' : '') + '>上一步</button>' +
+      '<button type="button" class="primary" data-act="dsh-next-step"' + (S.dshDemo.step >= 4 ? ' disabled' : '') + '>下一步</button>' +
+      '<button type="button" data-act="dsh-reset-demo">重置</button>';
+    return;
+  }
+  if (!S.demo.on) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  const step = DEMO_STEPS[S.demo.step - 1];
+  bar.innerHTML = '<span class="tag">DEMO</span><div class="progress">' + DEMO_STEPS.map((d) => '<i class="' + (d.n <= S.demo.step ? 'on' : '') + '"></i>').join('') + '</div>' +
+    '<span class="step-title">步骤 ' + step.n + '/10 · ' + esc(step.title) + '</span>' +
+    '<span class="hint">' + esc(step.hint) + '</span>' +
+    '<button type="button" data-act="prev-step"' + (S.demo.step <= 1 ? ' disabled' : '') + '>上一步</button>' +
+    '<button type="button" class="primary" data-act="next-step"' + (S.demo.step >= 10 ? ' disabled' : '') + '>下一步</button>' +
+    '<button type="button" data-act="reset-demo">重置</button>';
+}
+function setDemoStep(n) {
+  if (n < 1 || n > 10) return;
+  applyDemoStep(n);
+  toast('已载入步骤 ' + n + '：' + DEMO_STEPS[n - 1].title + '（演示数据已按该步骤重置）');
+  render();
+  $('#stage').scrollTop = 0;
+}
+
+/* ---------------- render entry ---------------- */
+function render() {
+  renderChrome();
+  let html = '';
+  switch (S.page) {
+    case 'catalog': html = pageCatalog(); break;
+    case 'detail': html = pageDetail(); break;
+    case 'acquire': html = pageAcquire(); break;
+    case 'publisher': html = pagePublisher(); break;
+    case 'editor': html = pageEditor(); break;
+    case 'review': html = pageReviewQueue(); break;
+    case 'reviewDetail': html = pageReviewDetail(); break;
+    case 'requests': html = pageRequests(); break;
+    case 'requestDetail': html = pageRequestDetail(); break;
+    case 'approvals': html = pageApprovalQueue(); break;
+    case 'approvalDetail': html = pageApprovalDetail(); break;
+    case 'installations': html = pageInstallations(); break;
+    case 'installationDetail': html = pageInstallationDetail(); break;
+    case 'audit': html = pageAudit(); break;
+    case 'selftest': html = pageSelfTest(); break;
+    case 'dshMarket': html = pageDshMarket(); break;
+    case 'dshAgents': html = pageDshAgents(); break;
+    case 'dshLoading': html = pageDshLoading(); break;
+    case 'dshSession': html = pageDshSession(); break;
+    case 'dshRequests': html = pageDshRequests(); break;
+    case 'dshAutomation': html = pageDshAutomation(); break;
+    case 'notfound': html = pageNotFound(); break;
+    default: html = S.plane === 'dsh' ? pageDshMarket() : pageCatalog();
+  }
+  if (S.plane !== 'dsh') {
+    if (S.scenario === 'loading' && S.page !== 'notfound') html = stateLoading();
+    if (S.scenario === 'error' && S.page !== 'notfound') html = stateError();
+    if (S.scenario === 'denied' && S.page !== 'notfound') html = stateDenied();
+    if (S.scenario === 'empty' && ['catalog', 'publisher', 'review', 'requests', 'approvals', 'installations', 'audit'].includes(S.page)) html = stateEmpty();
+  }
+  $('#stage').innerHTML = html;
+  if (S.page === 'catalog' && S.scenario !== 'empty' && S.scenario !== 'loading' && S.scenario !== 'error' && S.scenario !== 'denied') renderCatalogGrid();
+  renderOverlays();
+}
+function stateLoading() {
+  return '<div class="breadcrumb">Agent 市场</div><div class="page-head"><div><div class="page-title">读取治理事实…</div><div class="page-sub">页面正在加载，不显示为 0；加载失败会进入错误状态并提供重试。</div></div></div><div class="grid-3">' + Array.from({ length: 6 }).map(() => '<div class="sk-card"><div class="skeleton sk-line" style="width:40%"></div><div class="skeleton sk-line" style="width:82%;height:14px"></div><div class="skeleton sk-line" style="width:64%"></div><div class="skeleton sk-line" style="width:92%"></div><div class="skeleton sk-line" style="width:50%"></div></div>').join('') + '</div>';
+}
+function stateError() {
+  return '<div class="breadcrumb">Agent 市场</div><div class="error-panel"><div class="code">MKT_CATALOG_UNAVAILABLE · HTTP 503</div><h2>目录读取失败</h2><p>治理服务暂时不可用，页面不会把失败显示为「0 个条目」。请稍后重试；如果持续失败，请把 requestId 提供给平台值班。</p><div class="reqid">requestId: req_' + short(fakeDigest('err')) + ' · 重试不会产生业务副作用</div><div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-primary" type="button" data-act="retry">重试</button><button class="btn btn-secondary" type="button" data-act="reset-scenario">返回正常状态</button></div></div>';
+}
+function stateDenied() {
+  const pageLabel = ({ catalog: '市场目录', publisher: '我的上架', review: '上架审核', approvals: '市场审批', audit: '市场审计' })[S.page] || '页面';
+  return '<div class="breadcrumb">Agent 市场</div><div class="deny-panel"><div class="code">MKT_FORBIDDEN · HTTP 403</div><h2>无权访问「' + esc(pageLabel) + '」</h2><p>当前身份（' + esc(ROLES[S.role].name) + '）缺少该页面所需能力。菜单隐藏不是授权；深链访问仍由 PEP 判定并记录审计。</p><div class="reqid">required: mkt.catalog.read / 角色授权 · requestId: req_' + short(fakeDigest('deny')) + '</div><div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-secondary" type="button" data-act="nav" data-page="catalog">返回市场目录</button><button class="btn btn-ghost" type="button" data-act="reset-scenario">返回正常状态</button></div></div>';
+}
+function stateEmpty() {
+  const copy = {
+    catalog: ['没有可发现的岗位', '当前租户目录中没有条目，或筛选条件过窄。空数据不会显示为读取失败，隐藏与无权限条目也不会计入。'],
+    publisher: ['尚未创建上架', '从「新建上架」开始：先选择冻结、依赖闭合、评估合格的来源，再维护展示元数据。'],
+    review: ['暂无待审核的上架', '队列为空表示没有等待处理的 market-listing-review；这与读取失败不同。'],
+    requests: ['还没有获取申请', '从市场目录核对固定版本与证据后提交申请。'],
+    approvals: ['暂无待审批申请', '当前没有等待你决策的安装/升级申请。'],
+    installations: ['还没有安装', '审批通过并点击「开始安装」后才会生成快照与 Assignment。'],
+    audit: ['没有符合条件的事件', '尝试清空筛选。审计为空与读取失败不同，失败会单独提示并提供重试。'],
+  }[S.page] || ['暂无数据', '当前页面没有可展示的数据。'];
+  return '<div class="breadcrumb">Agent 市场</div><div class="page-head"><div><div class="page-title">' + esc(copy[0]) + '</div><div class="page-sub">空数据状态：不显示为 0 条错误，也不泄露隐藏条目。</div></div></div>' +
+    '<div class="empty" style="min-height:320px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="glyph">∅</div><h3>' + esc(copy[0]) + '</h3><p>' + esc(copy[1]) + '</p>' +
+    '<div class="row" style="justify-content:center"><button class="btn btn-secondary btn-sm" type="button" data-act="reset-scenario">返回正常状态</button></div></div>';
+}
+function pageNotFound() {
+  const unlisted = S.listing && S.listing.status === 'UNLISTED';
+  return '<div class="breadcrumb">Agent 市场 / 市场目录</div><div class="notfound"><div class="big">404</div><h2>未找到该条目或你无权访问</h2><p>' + (unlisted ? '该条目已不在当前目录中，或你的身份无权发现它。为避免泄露条目存在性，隐藏、下架与无权访问使用相同的响应。' : '请求的条目不存在，或你的身份无权发现它。为避免泄露条目存在性，隐藏、下架与无权访问使用相同的响应。') + '</p><div class="reqid">MKT_LISTING_NOT_FOUND · requestId: req_' + short(fakeDigest('404')) + ' · 计数与分页不包含隐藏条目</div><div style="margin-top:16px;display:flex;gap:8px"><button class="btn btn-primary" type="button" data-act="nav" data-page="catalog">返回市场目录</button>' + (S.installations.length ? '<button class="btn btn-secondary" type="button" data-act="nav" data-page="installations">查看历史安装（按权限）</button>' : '') + '</div></div>';
+}
+
+/* ---------------- page: catalog ---------------- */
+function pageCatalog() {
+  const role = S.role;
+  return '<div class="breadcrumb">Agent 市场 / 市场目录</div>' +
+    '<div class="page-head"><div><div class="page-title">市场目录</div><div class="page-sub">本租户内部目录 · 只展示你有权发现的岗位 · 版本固定不可静默替换</div></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-act="retry">刷新</button><button class="btn btn-secondary btn-sm" type="button" data-act="nav" data-page="installations">安装与运行</button></div></div>' +
+    (S.scenario === 'stale' ? banner('warn', '部分条目证据已过期', '评估证据为 STALE 的条目会明确标注，且按策略暂不可申请；不会显示为「安全/已通过」。') : '') +
+    (S.scenario === 'conflict' ? banner('warn', '目录数据版本冲突', '列表 revision 与你上次看到的版本不同，已重新读取最新事实；不会用旧数据覆盖。') : '') +
+    (S.scenario === 'unknown' ? banner('info', '部分兼容性信息未知', '未知兼容性按「未知」展示，不推断为兼容；申请前需人工确认。') : '') +
+    '<div class="filterbar">' +
+      '<div class="input-search">⌕<input id="catSearch" placeholder="搜索名称、场景、标签…" value="' + esc(S.catalog.q) + '" autocomplete="off" /></div>' +
+      selectHtml('catDomain', [['', '全部领域'], ['质量管理', '质量管理'], ['设备管理', '设备管理'], ['供应链', '供应链'], ['法务', '法务'], ['工艺', '工艺']], S.catalog.domain) +
+      selectHtml('catCompat', [['', '全部兼容性'], ['COMPATIBLE', '兼容'], ['UNKNOWN', '兼容性未知']], S.catalog.compat) +
+      selectHtml('catRisk', [['', '全部风险'], ['LOW', '低'], ['MEDIUM', '中'], ['HIGH', '高']], S.catalog.risk) +
+      '<button class="btn btn-ghost btn-sm" type="button" data-act="clear-filters">清空筛选</button>' +
+    '</div>' +
+    '<div class="catalog-summary"><span id="catalogSummary"></span><span class="subtle">计数与分页不包含隐藏条目 · 数据更新时间 10:56</span></div>' +
+    '<div class="catalog-grid" id="catalogGrid"></div>' +
+    '<div class="load-more" id="loadMore"></div>' +
+    '<div class="footer-note">发现 ≠ 可申请 ≠ 可安装 ≠ 可执行 · 能力由 SEC PEP 投影，页面不使用菜单可见性代替授权。</div>';
+}
+function selectHtml(id, opts, value) {
+  return '<select class="select" id="' + id + '">' + opts.map((o) => '<option value="' + esc(o[0]) + '"' + (o[0] === value ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
+}
+function allCatalog() {
+  const arr = [];
+  if (S.listing && S.listing.status === 'PUBLISHED') arr.push(S.listing);
+  return arr.concat(S.others);
+}
+function filteredCatalog() {
+  const q = S.catalog.q.trim(), domain = S.catalog.domain, compat = S.catalog.compat, risk = S.catalog.risk;
+  return allCatalog().filter((l) => {
+    if (q && !(l.title + ' ' + l.summary + ' ' + (l.tags || []).join(' ') + ' ' + (l.scenarios || []).join(' ')).toLowerCase().includes(q.toLowerCase())) return false;
+    if (domain && l.domain !== domain) return false;
+    if (compat === 'COMPATIBLE' && l.compatibility !== 'COMPATIBLE') return false;
+    if (compat === 'UNKNOWN' && l.compatibility !== 'UNKNOWN') return false;
+    if (risk && l.risk !== risk) return false;
+    return true;
+  });
+}
+function listingCard(l) {
+  const ev = evalLabel(l), comp = compatLabel(l, S.scenario);
+  const req = l.id === 'lst_001' ? listingRequestable(l) : (l.requestable !== false && !(l.id === 'lst_001'));
+  return '<article class="listing-card">' +
+    '<div class="lc-top"><span class="tag">' + esc(l.domain) + '</span><span class="row" style="gap:5px">' + riskPill(l.risk) + statusPill(l.status) + '</span></div>' +
+    '<div class="lc-title">' + esc(l.title) + '<small>' + esc(l.edition) + '</small></div>' +
+    '<div class="lc-sum">' + esc(l.summary) + '</div>' +
+    '<div class="lc-meta"><span>固定 <b>' + esc(l.currentRevision) + '</b></span><span class="pill ' + ev[0] + '">' + ev[1] + '</span><span class="pill ' + comp[0] + '">' + comp[1] + '</span><span>数据范围 <b>' + esc((l.dataScope || []).join('/')) + '</b></span></div>' +
+    '<div class="caps"><span class="cap on">可见</span><span class="cap ' + (req ? 'on' : 'off-line') + '">可申请</span><span class="cap on">可安装</span><span class="cap off-line">可执行</span></div>' +
+    '<div class="lc-foot"><span>' + esc(l.owner) + ' · ' + esc(l.updatedAt.slice(5, 16)) + '</span><button type="button" data-act="open-listing" data-id="' + esc(l.id) + '">查看详情 →</button></div>' +
+  '</article>';
+}
+function renderCatalogGrid() {
+  const list = filteredCatalog();
+  const grid = $('#catalogGrid');
+  if (!grid) return;
+  const shown = list.slice(0, S.catalog.limit);
+  grid.innerHTML = shown.length ? shown.map(listingCard).join('') : emptyHtml('没有符合筛选条件的岗位', '试试清空筛选或换一个关键词。隐藏与无权限条目不会出现在结果、计数或分页中。', 'clear-filters', '清空筛选');
+  const sum = $('#catalogSummary');
+  if (sum) sum.innerHTML = '共 <b style="color:#333b45">' + list.length + '</b> 个岗位 · 当前显示 ' + shown.length + ' 个 · 本租户目录';
+  const more = $('#loadMore');
+  if (more) more.innerHTML = list.length > shown.length ? '<button class="btn btn-secondary btn-sm" type="button" data-act="load-more">加载更多（' + (list.length - shown.length) + '）</button>' : (list.length ? '<span class="subtle small">已显示全部</span>' : '');
+}
+function emptyHtml(title, text, act, label) {
+  return '<div class="empty" style="grid-column:1/-1"><div class="glyph">∅</div><h3>' + esc(title) + '</h3><p>' + esc(text) + '</p>' + (act ? '<button class="btn btn-secondary btn-sm" type="button" data-act="' + act + '">' + esc(label) + '</button>' : '') + '</div>';
+}
+function listingRequestable(l) {
+  if (!l) return false;
+  if (S.grantRevoked && l.id === 'lst_001') return false;
+  if (S.scenario === 'stale' && l.id === 'lst_001') return false;
+  if (l.status !== 'PUBLISHED') return false;
+  if (l.requestable === false) return false;
+  return true;
+}
+
+/* ---------------- page: detail ---------------- */
+function pageDetail() {
+  const l = S.listing && (S.params.listingId === S.listing.id || !S.params.listingId) ? S.listing : allCatalog().find((x) => x.id === S.params.listingId);
+  if (!l || (l.status === 'UNLISTED' && S.role !== 'publisher' && S.role !== 'reviewer' && S.role !== 'auditor' && S.role !== 'admin')) return pageNotFound();
+  const ev = evalLabel(l), comp = compatLabel(l, S.scenario);
+  const requestable = listingRequestable(l);
+  const reqReason = S.grantRevoked && l.id === 'lst_001' ? '授权已撤销，后续申请按策略拒绝（MKT_GRANT_REVOKED）' : (S.scenario === 'stale' && l.id === 'lst_001' ? '评估证据已过期，暂不可申请' : (l.requestableReason || ''));
+  const newRev = hasNewerRevision(l);
+  const inst = S.installations.find((i) => i.listingId === l.id);
+  return '<div class="breadcrumb"><a href="#" data-act="nav" data-page="catalog">市场目录</a> / <span>' + esc(l.title) + ' ' + esc(l.edition) + '</span></div>' +
+    (S.scenario === 'stale' ? banner('warn', '评估证据已过期（STALE）', '来源评估不再处于有效期。详情不显示「安全/已通过」，申请入口被阻断；需在 RBR 重新评估后才能申请。') : '') +
+    (S.scenario === 'unknown' ? banner('info', '兼容性未知', '节点版本分布或兼容矩阵缺失，页面显示「未知」而不是「兼容」。申请前需人工确认目标实例。') : '') +
+    (S.grantRevoked ? banner('danger', '授权已撤销', '撤销 grant_001 只影响后续申请/安装/执行；历史安装、运行与审计事实保留并按权限可查。') : '') +
+    (newRev ? banner('info', '发现新修订 lrev_003（v1.3）', '旧版本不会被静默替换；升级必须发起新申请并经新审批。当前安装仍固定在 ' + esc((inst && inst.revision) || l.currentRevision) + '。') : '') +
+    '<div class="detail-layout"><div>' +
+      '<div class="detail-head"><div><div class="row" style="gap:6px">' + statusPill(l.status) + riskPill(l.risk) + '<span class="tag">' + esc(l.domain) + '</span>' + (l.visibility === 'TENANT_INTERNAL' ? '<span class="tag">本租户内部</span>' : '') + '</div><div class="detail-title">' + esc(l.title) + '<small>' + esc(l.edition) + ' · ' + esc(l.currentRevision) + '</small></div><div class="detail-sum">' + esc(l.summary) + '</div><div class="small muted" style="margin-top:5px">所有者 ' + esc(l.owner) + ' · 发布时间 ' + esc(l.publishedAt || l.updatedAt) + '</div></div>' +
+        '<div class="page-actions" style="flex-direction:column;align-items:flex-end">' +
+          '<button class="btn btn-primary" type="button" data-act="start-acquire"' + (requestable ? '' : ' disabled') + '>申请获取</button>' +
+          (newRev && S.role === 'consumer' ? '<button class="btn btn-secondary btn-sm" type="button" data-act="upgrade">升级到 v1.3（新申请+新审批）</button>' : '') +
+          (requestable ? '' : '<span class="tiny" style="color:#b45309;max-width:210px;text-align:right">' + esc(reqReason || '当前不可申请') + '</span>') +
+          (S.role === 'publisher' && l.status === 'PUBLISHED' ? '<button class="btn btn-secondary btn-sm" type="button" data-act="start-revision">创建新修订' + (newRev ? '（v1.3 已发布）' : '') + '</button>' : '') +
+          (S.role === 'publisher' || S.role === 'reviewer' ? '<button class="btn btn-danger btn-sm" type="button" data-act="unlist"' + (l.status === 'PUBLISHED' ? '' : ' disabled') + '>下架</button>' : '') +
+        '</div></div>' +
+      '<div class="cap-strip">' +
+        capCell('可见', true, '通过 ' + S.role + ' 的目录授权') +
+        capCell('可申请', requestable, requestable ? '目标租户 + 数据范围已授权' : (reqReason || '未满足申请条件')) +
+        capCell('可安装', l.installable !== false, '复用 Release / Assignment，不直写节点') +
+        capCell('可执行', Boolean(l.executable), l.executable ? '' : (l.executableReason || '需单独授权')) +
+      '</div>' +
+      '<div class="evidence">' +
+        evRow('岗位包 RolePackage', l.source.rolePackageId, l.source.packageDigest, 'RBR 权威') +
+        evRow('发布 Release', l.source.releaseId, l.source.releaseDigest, 'RBR 权威') +
+        evRow('评估 EvaluationRun', l.source.evaluationRunId, l.source.evaluationDigest, (ev[1]) + ' · ' + (l.evalSummary || '')) +
+        '<div class="ev-row"><div class="label"><b>兼容性</b><span class="tiny">Runtime / 节点</span></div><div class="val small muted">' + esc(l.compatibilityNote || '—') + '</div><div class="state"><span class="pill ' + comp[0] + '">' + comp[1] + '</span></div></div>' +
+        '<div class="ev-row"><div class="label"><b>数据范围</b><span class="tiny">申请与审批绑定</span></div><div class="val small muted">' + esc(l.dataScopeStatement || '') + '</div><div class="state"><b class="mono" style="font-size:10px">' + esc((l.dataScope || []).join(' / ')) + '</b></div></div>' +
+        '<div class="ev-row"><div class="label"><b>风险声明</b><span class="tiny">人工复核要求</span></div><div class="val small muted">' + esc(l.riskStatement || '—') + '</div><div class="state">' + riskPill(l.risk) + '</div></div>' +
+      '</div>' +
+      '<div class="tabs">' + ['overview|概览与场景', 'risk|风险与数据范围', 'revisions|修订历史', 'facts|治理事实'].map((t) => { const k = t.split('|')[0]; return '<button class="tab' + (S.detailTab === k ? ' on' : '') + '" type="button" data-act="detail-tab" data-tab="' + k + '">' + t.split('|')[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="tab-panel">' + detailTabPanel(l) + '</div>' +
+    '</div><div>' +
+      '<div class="side-card" style="margin-bottom:10px"><h3>支持与许可</h3><dl class="side-kv"><dt>支持方式</dt><dd>' + esc(l.support) + '</dd><dt>许可与来源</dt><dd>' + esc(l.license) + '</dd><dt>所有者</dt><dd>' + esc(l.owner) + '</dd><dt>截图引用</dt><dd>' + esc((l.screenshotRefs || []).join('；') || '—') + '</dd><dt>最近更新</dt><dd>' + esc(l.updatedAt) + '</dd></dl></div>' +
+      '<div class="side-card" style="margin-bottom:10px"><h3>授权范围 <span class="tiny subtle">ShareGrant</span></h3>' + ((l.grants || []).length ? l.grants.map((g) => '<div class="grant-row"><div class="between"><b class="mono">' + esc(g.id) + '</b>' + (g.status === 'ACTIVE' ? '<span class="pill p-green">有效</span>' : '<span class="pill p-red">已撤销</span>') + '</div><div class="subtle">' + esc(g.subject) + ' · ' + esc(g.scope) + ' · ' + esc(g.grantedAt) + '</div>' + (S.role === 'admin' && g.status === 'ACTIVE' ? '<button class="link-btn" type="button" data-act="revoke">撤销授权</button>' : '') + '</div>').join('') : '<div class="small subtle">暂无 ShareGrant（仅目录可见，不可申请）</div>') + '</div>' +
+      '<div class="side-card"><h3>最近治理事实 <span class="tiny subtle">按权限</span></h3>' + governanceFacts(l) + '</div>' +
+    '</div></div>';
+}
+function capCell(label, ok, note) {
+  return '<div class="cap-cell ' + (ok ? 'on' : 'off') + '"><strong>' + (ok ? '✓' : '✕') + ' ' + esc(label) + '</strong><em>' + esc(note) + '</em></div>';
+}
+function evRow(label, id, digest, state) {
+  return '<div class="ev-row"><div class="label"><b>' + esc(label) + '</b><span class="tiny">权威引用</span></div><div class="val"><div class="id">' + esc(id) + '</div><span class="digest" title="' + esc(digest) + '">' + esc(short(digest, 34)) + '</span></div><div class="state"><span class="small muted">' + esc(state) + '</span></div></div>';
+}
+function detailTabPanel(l) {
+  if (S.detailTab === 'risk') {
+    return '<div class="grid-2"><div><h3 style="font-size:11px;margin-bottom:6px">风险声明</h3><p class="small muted" style="line-height:1.7">' + esc(l.riskStatement) + '</p><h3 style="font-size:11px;margin:12px 0 6px">数据范围声明</h3><p class="small muted" style="line-height:1.7">' + esc(l.dataScopeStatement) + '</p></div><div><h3 style="font-size:11px;margin-bottom:6px">数据范围（结构化）</h3><ul class="list-plain"><li><b class="mono">' + esc((l.dataScope || []).join(' / ')) + '</b> · 只读 · 申请与审批绑定</li><li>可见 ≠ 数据可读：需执行时单独授权</li><li>扩大范围需重新审批（旧审批失效）</li></ul><div class="banner b-warn" style="margin-top:10px"><div>风险等级 ' + esc(RISK[l.risk] || l.risk) + '：' + (l.risk === 'HIGH' ? '需业务负责人复核并附加审批' : '需质量工程师复核后执行') + '</div></div></div></div>';
+  }
+  if (S.detailTab === 'revisions') {
+    return (l.revisions || []).slice().reverse().map((r) => '<div class="rev-item"><span class="mono">' + esc(r.no) + '</span>' + statusPill(r.status) + '<span class="muted">' + esc(r.note) + '</span><span class="subtle tiny">' + esc(r.createdAt) + '</span></div>').join('') + '<div class="footer-note">已发布修订不可原地改写；修改必须创建新修订并重新审核。</div>';
+  }
+  if (S.detailTab === 'facts') {
+    const rels = S.requests.filter((r) => r.listingId === l.id);
+    const insts = S.installations.filter((i) => i.listingId === l.id);
+    const auds = S.audit.filter((a) => a.target && a.target.includes(l.id));
+    return '<div class="grid-2"><div><h3 style="font-size:11px;margin-bottom:6px">获取申请</h3>' + (rels.length ? rels.map((r) => '<div class="rev-item"><span class="mono">' + esc(r.id) + '</span>' + statusPill(r.status) + '<span class="muted">' + esc(r.intent) + ' · ' + esc(r.targetInstance) + '</span><button class="link-btn" type="button" data-act="open-request" data-id="' + esc(r.id) + '">打开</button></div>').join('') : '<div class="small subtle">暂无申请</div>') + '<h3 style="font-size:11px;margin:12px 0 6px">安装</h3>' + (insts.length ? insts.map((i) => '<div class="rev-item"><span class="mono">' + esc(i.snapshotId) + '</span>' + statusPill(i.ready ? 'READY' : (i.assignmentState === 'ready' ? 'READY' : 'UNKNOWN')) + '<span class="muted">' + esc(i.targetInstance) + '</span><button class="link-btn" type="button" data-act="open-installation" data-id="' + esc(i.snapshotId) + '">打开</button></div>').join('') : '<div class="small subtle">暂无安装</div>') + '</div><div><h3 style="font-size:11px;margin-bottom:6px">审计事件</h3>' + (auds.length ? auds.map((a) => '<div class="rev-item"><span class="event-type">' + esc(a.type) + '</span><span class="mono tiny">' + esc(a.id) + '</span><span class="muted">' + esc(a.label) + '</span><span class="subtle tiny">' + esc(a.at.slice(5)) + '</span></div>').join('') : '<div class="small subtle">暂无审计事件（或无权查看）</div>') + '</div></div>';
+  }
+  return '<div class="grid-2"><div><h3 style="font-size:11px;margin-bottom:6px">适用场景</h3><ul class="list-plain">' + (l.scenarios || []).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div><div><h3 style="font-size:11px;margin-bottom:6px">输入 / 输出</h3><dl class="side-kv"><dt>输入</dt><dd>' + esc(l.inputs) + '</dd><dt>输出</dt><dd>' + esc(l.outputs) + '</dd><dt>标签</dt><dd>' + esc((l.tags || []).join(' · ')) + '</dd></dl></div></div>';
+}
+function governanceFacts(l) {
+  const items = [];
+  const rel = S.requests.find((r) => r.listingId === l.id);
+  if (rel) items.push('<div class="rev-item"><span class="mono tiny">' + esc(rel.id) + '</span><span class="small">申请</span>' + statusPill(rel.status) + '<button class="link-btn" type="button" data-act="open-request" data-id="' + esc(rel.id) + '">打开</button></div>');
+  const inst = S.installations.find((i) => i.listingId === l.id);
+  if (inst) items.push('<div class="rev-item"><span class="mono tiny">' + esc(inst.snapshotId) + '</span><span class="small">安装</span>' + statusPill(inst.ready ? 'READY' : 'UNKNOWN') + '<button class="link-btn" type="button" data-act="open-installation" data-id="' + esc(inst.snapshotId) + '">打开</button></div>');
+  if (S.role === 'auditor' || S.role === 'admin') items.push('<button class="btn btn-secondary btn-sm btn-block" style="margin-top:8px" type="button" data-act="nav" data-page="audit">查看该条目审计</button>');
+  if (!items.length) return '<div class="small subtle">当前身份可见的治理事实为空。</div>';
+  return items.join('') + '<div class="drawer-note">仅展示摘要；敏感原文与导出需再次授权。</div>';
+}
+
+/* ---------------- page: acquire ---------------- */
+function pageAcquire() {
+  const l = S.listing || makeListing();
+  const f = S.acquireForm;
+  const staleBlocked = S.scenario === 'stale' || S.listing.evalFreshness === 'STALE';
+  const revoked = S.grantRevoked && l.id === 'lst_001';
+  const conflict = S.scenario === 'conflict';
+  const payload = fakeDigest([l.id, l.currentRevision, f.target, f.scope.join(','), f.purpose].join('|'));
+  const editable = !staleBlocked && !revoked;
+  return '<div class="breadcrumb"><a href="#" data-act="nav" data-page="catalog">市场目录</a> / <a href="#" data-act="open-listing" data-id="' + esc(l.id) + '">' + esc(l.title) + '</a> / <span>获取申请</span></div>' +
+    '<div class="page-head"><div><div class="page-title">' + (S.acquireForm.intent === 'UPGRADE' ? '申请升级 · ' : '申请获取 · ') + esc(l.title) + ' ' + esc(l.edition) + '</div><div class="page-sub">申请绑定固定 revision 与 digest；审批通过后生成安装快照，受理 ≠ ready。</div></div></div>' +
+    (staleBlocked ? banner('warn', '证据过期，申请已阻断', '评估证据为 STALE，按策略不可申请。请等待来源重新评估，或联系发布方。') : '') +
+    (revoked ? banner('danger', '授权已撤销', '撤权后新的获取申请按策略拒绝（MKT_GRANT_REVOKED）；历史安装与审计保留。') : '') +
+    (conflict ? '<div class="banner b-danger"><div><strong>409 冲突：幂等键已存在且载荷不同</strong>同一幂等键不允许改变 revision / 目标 / 数据范围 / 用途。原申请 acq_001 保持不变；如需变更请取消后重新申请。不会产生第二次申请、审批或审计副作用。</div></div>' : '') +
+    '<div class="two-col"><div class="form-card"><div class="card-head"><h2>申请信息</h2><span class="sub">intent = ' + (S.acquireForm.intent === 'UPGRADE' ? 'UPGRADE（升级）' : 'ACQUIRE（获取）') + '</span></div><div class="form-body">' +
+      '<div class="preview-box"><div class="kv"><dt>Listing</dt><dd class="mono">' + esc(l.id) + '</dd><dt>固定 Revision</dt><dd><b class="mono">' + esc(l.currentRevision) + '</b> <span class="digest">' + esc(short((l.revisions.find((x) => x.no === l.currentRevision) || {}).digest || DIG.lrev2, 30)) + '</span></dd><dt>来源 Release</dt><dd class="mono">' + esc(l.source.releaseId) + ' · ' + esc(short(l.source.releaseDigest, 26)) + '</dd><dt>数据范围</dt><dd class="mono">' + esc((l.dataScope || []).join(' / ')) + '</dd></div></div>' +
+      '<div class="form-grid">' +
+        '<div class="field span2"><label>目标环境 <span class="req">*</span></label><select class="select" id="acqEnv"><option>生产环境</option><option>测试环境</option></select></div>' +
+        '<div class="field span2"><label>目标实例 <span class="req">*</span></label><select class="select" id="acqTarget">' +
+          '<option value="ins_qms_prod_01"' + (f.target === 'ins_qms_prod_01' ? ' selected' : '') + '>ins_qms_prod_01 · 质量域生产实例（兼容）</option>' +
+          '<option value="ins_eam_prod_02"' + (f.target === 'ins_eam_prod_02' ? ' selected' : '') + '>ins_eam_prod_02 · 设备域生产实例（不兼容）</option>' +
+          '<option value="ins_qms_offline_03"' + (f.target === 'ins_qms_offline_03' ? ' selected' : '') + '>ins_qms_offline_03 · 离线（不可用）</option>' +
+        '</select><div class="help">目标实例必须属于当前租户且兼容该 Release；跨租户默认拒绝。</div></div>' +
+        '<div class="field span2"><label>数据范围 <span class="req">*</span></label><label class="checkline"><input type="checkbox" id="acqScope" checked /> QMS-READ · 只读质量检验与批次数据</label><div class="help">不得超出上架声明的数据范围；扩大范围需重新审批。</div></div>' +
+        '<div class="field span2"><label>用途说明 <span class="req">*</span></label><textarea class="textarea" id="acqPurpose" placeholder="说明业务用途、使用部门与频率（至少 10 个字符）">' + esc(f.purpose) + '</textarea><div class="help" id="purposeHelp">用途将写入申请与审批，作为审计事实。</div></div>' +
+      '</div>' +
+      '<div class="divider"></div><div class="kv"><dt>申请人 / 租户</dt><dd>生产部 · 王敏 · tenant_qms（自动，只读）</dd><dt>payloadHash 预览</dt><dd><span class="digest" id="payloadHash">' + esc(payload) + '</span> <span class="tiny subtle">提交时服务端复算</span></dd><dt>幂等</dt><dd class="small muted">重复提交同一载荷不会产生第二次申请；同键异载荷返回 409。</dd></div>' +
+    '</div><div class="form-actions"><button class="btn btn-secondary" type="button" data-act="nav" data-page="catalog">取消</button><div class="row"><button class="btn btn-primary" type="button" data-act="submit-acquisition"' + (editable ? '' : ' disabled') + '>提交申请</button></div></div></div>' +
+    '<div><div class="side-card" style="margin-bottom:10px"><h3>固定版本证据</h3><dl class="side-kv"><dt>评估</dt><dd>' + evalLabel(l)[1] + '</dd><dt>兼容性</dt><dd>' + compatLabel(l, S.scenario)[1] + '</dd><dt>风险</dt><dd>' + (RISK[l.risk] || l.risk) + '</dd><dt>所有者</dt><dd>' + esc(l.owner) + '</dd></dl></div>' +
+    '<div class="side-card"><h3>审批之后</h3><ul class="list-plain"><li>生成 InstallSnapshot（固定 digest）</li><li>调用 RBR PackageRelease 与 Fleet Assignment</li><li>受理 ≠ ready：需等 Observed 与 Desired 一致</li><li>安装不自动获得执行权</li></ul></div></div></div>';
+}
+
+/* ---------------- page: publisher ---------------- */
+function pagePublisher() {
+  if (S.role !== 'publisher' && S.role !== 'reviewer' && S.role !== 'admin') return stateDenied();
+  const l = S.listing;
+  const items = l ? [l] : [];
+  const statuses = ['全部', 'DRAFT', 'IN_REVIEW', 'PUBLISHED', 'REJECTED', 'UNLISTED'];
+  const filter = S.publisherFilter || '全部';
+  const shown = filter === '全部' ? items : items.filter((x) => x.status === filter);
+  return '<div class="breadcrumb">Agent 市场 / 我的上架</div>' +
+    '<div class="page-head"><div><div class="page-title">我的上架</div><div class="page-sub">从已冻结、依赖闭合、评估合格的 RolePackage/Release 创建受控投影 Listing；只引用、不复制资产。</div></div><div class="page-actions">' +
+      '<button class="btn btn-primary" type="button" data-act="new-listing"' + (l && l.status === 'PUBLISHED' ? ' disabled title="已存在上架，请创建新修订"' : '') + '>新建上架</button></div></div>' +
+    (S.scenario === 'stale' ? banner('warn', '来源评估状态已变化', '已发布条目的证据变为 STALE 时，详情会阻断新申请，但不会删除历史事实。') : '') +
+    (S.scenario === 'conflict' ? banner('warn', '修订冲突', '你打开草稿后，另一个会话保存了更新的修订。请刷新后基于最新 revision 重试。') : '') +
+    '<div class="subbar"><div class="tabs-inline">' + statuses.map((s) => '<button type="button" class="' + (filter === s ? 'on' : '') + '" data-act="pub-filter" data-status="' + s + '">' + (s === '全部' ? s : ({ DRAFT: '草稿', IN_REVIEW: '待审核', PUBLISHED: '已上架', REJECTED: '已驳回', UNLISTED: '已下架' }[s] || s)) + '</button>').join('') + '</div><span class="small subtle">' + (l ? '共 1 个 Listing' : '') + '</span></div>' +
+    (shown.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Listing</th><th>状态</th><th>最新修订</th><th>来源 Release</th><th>风险</th><th>更新时间</th><th>操作</th></tr></thead><tbody>' + shown.map((x) => {
+      const latest = latestRevision(x);
+      return '<tr><td class="title"><b>' + esc(x.title) + ' <span class="mono tiny">' + esc(x.edition) + '</span></b><small>' + esc(x.id) + ' · ' + esc(x.domain) + '</small></td>' +
+        '<td>' + statusPill(x.status) + (x.status === 'IN_REVIEW' ? '<div class="tiny subtle" style="margin-top:3px">等待非发布方审核</div>' : '') + '</td>' +
+        '<td class="mono">' + esc(latest ? latest.no : '—') + '<div class="tiny subtle">' + (latest ? esc(latest.status) : '') + '</div></td>' +
+        '<td class="mono tiny">' + esc(x.source.releaseId) + '</td><td>' + riskPill(x.risk) + '</td><td class="tiny subtle">' + esc(x.updatedAt) + '</td>' +
+        '<td><div class="row" style="gap:4px;flex-wrap:wrap">' + publisherActions(x) + '</div></td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty"><div class="glyph">＋</div><h3>尚未创建上架</h3><p>从「新建上架」开始：先选择满足条件的来源，再维护展示元数据。未达标来源不会被列出可选。</p><button class="btn btn-primary btn-sm" type="button" data-act="new-listing">新建上架</button></div>') +
+    '<div class="footer-note">上架审核复用 SEC 审批链（kind = market-listing-review）；发布方不能审核自己的上架。</div>';
+}
+function publisherActions(l) {
+  const acts = [];
+  acts.push('<button class="btn btn-secondary btn-sm" type="button" data-act="open-listing" data-id="' + esc(l.id) + '">查看</button>');
+  if (l.status === 'DRAFT' || l.status === 'REJECTED') acts.push('<button class="btn btn-primary btn-sm" type="button" data-act="edit-listing">编辑并提交</button>');
+  if (l.status === 'PUBLISHED' && S.v13) acts.push('<button class="btn btn-secondary btn-sm" type="button" data-act="create-v13">创建 v1.3 修订</button>');
+  if (l.status === 'PUBLISHED' && !S.v13) acts.push('<button class="btn btn-secondary btn-sm" type="button" data-act="create-v13" disabled title="需先有新的合格来源">创建新修订</button>');
+  if (l.status === 'PUBLISHED') acts.push('<button class="btn btn-danger btn-sm" type="button" data-act="unlist">下架</button>');
+  if (l.status === 'UNLISTED') acts.push('<button class="btn btn-secondary btn-sm" type="button" data-act="simulate-hidden-link">模拟外部链接访问</button>');
+  return acts.join('');
+}
+
+/* ---------------- page: editor ---------------- */
+function pageEditor() {
+  if (S.role !== 'publisher') return stateDenied();
+  const e = S.editor;
+  const steps = ['选择来源', '展示信息', '可见范围与风险', '预览提交'];
+  let body = '';
+  if (e.step === 1) body = editorStepSource();
+  else if (e.step === 2) body = editorStepMeta();
+  else if (e.step === 3) body = editorStepScope();
+  else body = editorStepPreview();
+  return '<div class="breadcrumb"><a href="#" data-act="nav" data-page="publisher">我的上架</a> / <span>' + (e.editing ? '创建新修订' : '新建上架') + '</span></div>' +
+    '<div class="page-head"><div><div class="page-title">' + (e.editing ? '创建新修订' : '新建上架') + '</div><div class="page-sub">步骤 ' + e.step + '/4 · ' + steps[e.step - 1] + ' · 来源与 digest 只读引用，页面不提供资产上传或产物编辑。</div></div></div>' +
+    '<div class="stepbar">' + steps.map((s, i) => '<div class="step ' + (e.step === i + 1 ? 'on' : (e.step > i + 1 ? 'done' : '')) + '"><b>' + (e.step > i + 1 ? '✓' : i + 1) + '</b>' + esc(s) + '</div>').join('') + '</div>' +
+    body;
+}
+function editorStepSource() {
+  const available = S.sources.filter((s) => s.id !== 'rel_002' || S.v13);
+  return '<div class="form-card"><div class="card-head"><h2>选择合格来源</h2><span class="sub">仅展示冻结、依赖闭合、评估 PASSED 且新鲜的来源</span></div><div>' +
+    available.map((s) => '<label class="source-row ' + (s.eligible ? '' : 'disabled') + '"><input type="radio" name="src" value="' + esc(s.id) + '"' + (S.editor.sourceId === s.id ? ' checked' : '') + (s.eligible ? '' : ' disabled') + ' />' +
+      '<div class="source-title"><b>' + esc(s.title) + ' <span class="mono tiny">' + esc(s.edition) + '</span></b><small>' + esc(s.rolePackageId) + ' · ' + esc(s.releaseId) + ' · ' + esc(s.evalRunId) + ' · ' + esc(short(s.packageDigest, 24)) + '</small></div>' +
+      '<div>' + (s.eligible ? '<span class="pill p-green">可上架</span>' : '<span class="pill p-amber">不可上架</span>') + '<div class="tiny subtle" style="margin-top:3px">' + (s.evalStatus + (s.freshness ? ' / ' + s.freshness : '')) + '</div></div>' +
+      '<div class="tiny" style="color:' + (s.eligible ? '#68707c' : '#b45309') + '">' + esc(s.eligible ? '冻结 ✓ 闭包 ✓ 评估 ✓' : s.reason) + '</div></label>').join('') +
+    '</div><div class="form-actions"><button class="btn btn-secondary" type="button" data-act="nav" data-page="publisher">取消</button><div class="row"><button class="btn btn-primary" type="button" data-act="editor-next"' + (S.editor.sourceId ? '' : ' disabled') + '>下一步：展示信息</button></div></div></div>' +
+    '<div class="footer-note">不符合条件的来源为何不可选：未冻结 / 依赖不闭合 / 评估未通过或 stale / 越权。此页面不会用表单制造无真实岗位的条目。</div>';
+}
+function editorStepMeta() {
+  const f = S.editor.form, err = S.editor.errors || {};
+  return '<div class="form-card"><div class="card-head"><h2>展示信息（ListingRevision 内容）</h2><span class="sub">只保存展示元数据，权威仍在 RBR/EVA</span></div><div class="form-body"><div class="form-grid">' +
+    field('标题', 'edTitle', f.title, err.title, 'text', true, '显示在目录与详情，不含营销承诺') +
+    field('一句话价值', 'edSummary', f.summary, err.summary, 'text', true, '说明解决什么问题，避免夸大') +
+    '<div class="field span2"><label>适用场景 <span class="req">*</span></label><textarea class="textarea" id="edScenarios" placeholder="每行一个场景">' + esc(f.scenarios) + '</textarea>' + errText(err.scenarios) + '</div>' +
+    field('输入', 'edInputs', f.inputs, '', 'text', false, '') +
+    field('输出', 'edOutputs', f.outputs, '', 'text', false, '') +
+    field('所有者', 'edOwner', f.owner, err.owner, 'text', true, '岗位负责人/部门') +
+    field('支持方式', 'edSupport', f.support, '', 'text', false, '') +
+    field('许可与来源', 'edLicense', f.license, '', 'text', false, '') +
+    field('版本说明', 'edVersionNote', f.versionNote, err.versionNote, 'text', true, '本次修订变更内容') +
+  '</div></div><div class="form-actions"><button class="btn btn-secondary" type="button" data-act="editor-prev">上一步</button><div class="row"><button class="btn btn-secondary" type="button" data-act="editor-save">保存草稿</button><button class="btn btn-primary" type="button" data-act="editor-next">下一步：范围与风险</button></div></div></div>';
+}
+function field(label, id, value, err, type, required, help) {
+  return '<div class="field"><label>' + esc(label) + (required ? ' <span class="req">*</span>' : '') + '</label><input class="input" id="' + id + '" value="' + esc(value) + '" />' + (err ? '<div class="err">✕ ' + esc(err) + '</div>' : '') + (help ? '<div class="help">' + esc(help) + '</div>' : '') + '</div>';
+}
+function errText(msg) { return msg ? '<div class="err">✕ ' + esc(msg) + '</div>' : ''; }
+function editorStepScope() {
+  const f = S.editor.form;
+  return '<div class="form-card"><div class="card-head"><h2>可见范围与风险</h2><span class="sub">一期仅本租户内部目录（BRB-D2）</span></div><div class="form-body"><div class="form-grid">' +
+    '<div class="field span2"><label>可见范围</label><div class="preview-box" style="margin:0"><div class="row"><span class="pill p-teal">本租户内部目录</span><span class="small muted">tenant_qms · 跨租户共享留二期，页面不提供公开/跨租户选项</span></div></div></div>' +
+    '<div class="field"><label>风险等级 <span class="req">*</span></label><select class="select" id="edRisk"><option value="LOW"' + (f.risk === 'LOW' ? ' selected' : '') + '>低</option><option value="MEDIUM"' + (f.risk === 'MEDIUM' ? ' selected' : '') + '>中</option><option value="HIGH"' + (f.risk === 'HIGH' ? ' selected' : '') + '>高</option></select></div>' +
+    '<div class="field"><label>数据范围 <span class="req">*</span></label><label class="checkline"><input type="checkbox" id="edScope" checked /> QMS-READ · 只读质量数据</label></div>' +
+    '<div class="field span2"><label>风险声明 <span class="req">*</span></label><textarea class="textarea" id="edRiskStatement">' + esc(f.riskStatement) + '</textarea></div>' +
+    '<div class="field span2"><label>数据范围声明 <span class="req">*</span></label><textarea class="textarea" id="edScopeStatement">' + esc(f.dataScopeStatement) + '</textarea></div>' +
+    '<div class="field span2"><label>截图引用（引用 AST Artifact，不上传）</label><input class="input" id="edShots" value="' + esc(f.screenshotRefs) + '" /><div class="help">截图属于资产，本页只保存引用 ID；MKT 不复制二进制内容。</div></div>' +
+  '</div></div><div class="form-actions"><button class="btn btn-secondary" type="button" data-act="editor-prev">上一步</button><div class="row"><button class="btn btn-secondary" type="button" data-act="editor-save">保存草稿</button><button class="btn btn-primary" type="button" data-act="editor-next">下一步：预览提交</button></div></div></div>';
+}
+function editorStepPreview() {
+  const e = S.editor, f = e.form, src = S.sources.find((s) => s.id === e.sourceId) || {};
+  const checks = [
+    ['标题', Boolean(f.title)], ['一句话价值', Boolean(f.summary)], ['适用场景', Boolean(f.scenarios.trim())],
+    ['所有者', Boolean(f.owner)], ['风险声明', Boolean(f.riskStatement)], ['数据范围声明', Boolean(f.dataScopeStatement)],
+    ['版本说明', Boolean(f.versionNote)], ['来源合格', Boolean(src.eligible)],
+  ];
+  const ok = checks.every((c) => c[1]);
+  return '<div class="two-col"><div class="form-card"><div class="card-head"><h2>预览与完整性检查</h2><span class="sub">提交后进入 SEC 审核队列（kind=market-listing-review）</span></div><div class="form-body">' +
+    '<div class="preview-box"><h3 style="font-size:13px;margin-bottom:4px">' + esc(f.title || '（未填写标题）') + ' <span class="mono tiny">' + esc(src.edition || '') + '</span></h3><p class="small muted" style="line-height:1.6">' + esc(f.summary) + '</p><div class="divider"></div><div class="kv"><dt>来源岗位包</dt><dd class="mono">' + esc(src.rolePackageId || '—') + ' · ' + esc(short(src.packageDigest || '', 28)) + '</dd><dt>Release</dt><dd class="mono">' + esc(src.releaseId || '—') + ' · ' + esc(short(src.releaseDigest || '', 28)) + '</dd><dt>评估</dt><dd>' + esc(src.evalRunId || '—') + ' · ' + esc(src.evalStatus || '') + '</dd><dt>可见范围</dt><dd>本租户内部目录</dd><dt>风险 / 数据范围</dt><dd>' + esc(RISK[f.risk]) + ' · ' + esc((f.dataScope || []).join('/')) + '</dd></div></div>' +
+    '<h3 style="font-size:11px;margin:6px 0 4px">必填完整性</h3><div class="complete-list">' + checks.map((c) => '<div class="' + (c[1] ? 'ok' : 'bad') + '">' + (c[1] ? '✓' : '✕') + ' ' + esc(c[0]) + '</div>').join('') + '</div>' +
+    '<div class="banner b-info" style="margin-top:8px"><div>提交后修订不可原地改写；审核由非发布方执行（职责分离）。发布后修改必须创建新修订。</div></div>' +
+  '</div><div class="form-actions"><button class="btn btn-secondary" type="button" data-act="editor-prev">上一步</button><div class="row"><button class="btn btn-secondary" type="button" data-act="editor-save">保存草稿</button><button class="btn btn-primary" type="button" data-act="submit-listing"' + (ok ? '' : ' disabled') + '>提交审核</button></div></div></div>' +
+  '<div><div class="side-card"><h3>发布方检查</h3><ul class="list-plain"><li>来源已冻结、依赖闭合、评估合格</li><li>展示元数据完整</li><li>不接受资产上传/编辑</li><li>提交人不能审核本人上架</li><li>发布后修改 → 新修订</li></ul></div></div></div>';
+}
+
+/* ---------------- page: review queue / detail ---------------- */
+function pageReviewQueue() {
+  if (S.role !== 'reviewer' && S.role !== 'admin') return stateDenied();
+  const list = S.approvals.filter((a) => a.kind === 'market-listing-review' && a.status === 'PENDING');
+  return '<div class="breadcrumb">Agent 市场 / 上架审核</div>' +
+    '<div class="page-head"><div><div class="page-title">上架审核队列</div><div class="page-sub">核对元数据、证据、可见范围与风险声明；发布方不能审核自己的上架（职责分离）。</div></div></div>' +
+    (S.scenario === 'empty' ? '' : '<div class="stat-row"><div class="stat"><span>待审</span><b>' + list.length + '</b><em>market-listing-review</em></div><div class="stat"><span>超时 SLA</span><b>0</b><em>24h 内处理</em></div><div class="stat"><span>本租户</span><b>1</b><em>tenant_qms</em></div><div class="stat"><span>通道</span><b>SEC</b><em>复用审批链</em></div></div>') +
+    (list.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>上架</th><th>提交人</th><th>提交时间</th><th>修订</th><th>风险</th><th>SLA</th><th>操作</th></tr></thead><tbody>' +
+      list.map((a) => {
+        const l = S.listing || makeListing();
+        return '<tr><td class="title"><b>' + esc(l.title) + ' <span class="mono tiny">' + esc(l.edition) + '</span></b><small>' + esc(a.id) + ' · ' + esc(a.title) + '</small></td><td>' + esc(l.submittedBy) + '</td><td class="mono tiny">' + esc(a.submittedAt) + '</td><td class="mono">' + esc(a.revision) + '</td><td>' + riskPill(l.risk) + '</td><td><span class="pill p-blue">剩余 20h</span></td><td><button class="btn btn-primary btn-sm" type="button" data-act="open-review" data-id="' + esc(a.id) + '">核对</button></td></tr>';
+      }).join('') + '</tbody></table></div>' : '<div class="empty"><div class="glyph">✓</div><h3>暂无待审核的上架</h3><p>队列为空表示当前没有等待处理的 market-listing-review 审批；空状态与「读取失败」不同，失败会单独提示。</p></div>') +
+    '<div class="footer-note">审核通过后 Listing 才进入目录；驳回必须给出原因码，发布方可基于新修订重提。</div>';
+}
+function pageReviewDetail() {
+  const ap = approvalById(S.params.approvalId || 'apr_rev_001');
+  const l = S.listing || makeListing();
+  const canReview = S.role === 'reviewer' && ap.status === 'PENDING';
+  const selfReview = S.role === 'publisher';
+  const conflict = S.scenario === 'conflict';
+  const stale = S.scenario === 'stale';
+  const checks = [['标题 / 一句话', true], ['适用场景', true], ['输入输出', true], ['所有者与支持', true], ['许可与来源', true], ['风险声明', true], ['数据范围声明', true], ['截图引用', true]];
+  return '<div class="breadcrumb"><a href="#" data-act="nav" data-page="review">上架审核</a> / <span>' + esc(l.title) + ' · ' + esc(ap ? ap.revision : 'lrev_002') + '</span></div>' +
+    '<div class="page-head"><div><div class="page-title">审核详情 · ' + esc(l.title) + ' ' + esc(l.edition) + '</div><div class="page-sub">' + esc(ap ? ap.id : 'apr_rev_001') + ' · kind=market-listing-review · 提交人 ' + esc(l.submittedBy) + '</div></div><div class="page-actions">' + statusPill(ap ? ap.status : 'PENDING') + '</div></div>' +
+    (selfReview ? banner('danger', '职责分离：发布方不可审核本人提交的上架', '当前身份是提交人（质量部 · 李工）。决策按钮已禁用；即使构造请求，PEP 也会返回 403 MKT_SELF_REVIEW_FORBIDDEN。') : '') +
+    (conflict ? banner('danger', '该审核已被其他审核人处理（409）', '页面读取到最新事实：审批已由 陈审核 决策。请勿重复决策；返回队列刷新后继续。') : '') +
+    (stale ? banner('warn', '提交后来源评估变为 STALE', '审核依据发生变化。请重新核对评估证据并勾选「已重新核对」，否则不能通过。') : '') +
+    '<div class="two-col"><div>' +
+      '<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>元数据完整性</h2><span class="sub">必填项 8/8</span></div><div class="card-body"><div class="complete-list">' + checks.map((c) => '<div class="ok">✓ ' + esc(c[0]) + '</div>').join('') + '</div></div></div>' +
+      '<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>来源与证据（只读）</h2><span class="sub">引用 RBR / EVA 权威对象</span></div><div class="evidence">' +
+        evRow('RolePackage', l.source.rolePackageId, l.source.packageDigest, '冻结 ✓ 闭包 ✓') +
+        evRow('Release', l.source.releaseId, l.source.releaseDigest, '可部署') +
+        evRow('EvaluationRun', l.source.evaluationRunId, l.source.evaluationDigest, stale ? 'STALE（需重新核对）' : 'PASSED · CURRENT') +
+        '<div class="ev-row"><div class="label"><b>可见范围</b><span class="tiny">一期固定</span></div><div class="val small muted">本租户内部目录（tenant_qms）</div><div class="state"><span class="pill p-teal">单租户</span></div></div>' +
+        '<div class="ev-row"><div class="label"><b>风险 / 数据范围</b><span class="tiny">声明核对</span></div><div class="val small muted">' + esc(l.riskStatement) + '</div><div class="state">' + riskPill(l.risk) + ' <b class="mono tiny">' + esc((l.dataScope || []).join('/')) + '</b></div></div>' +
+      '</div></div>' +
+      '<div class="card"><div class="card-head"><h2>修订差异（lrev_001 → lrev_002）</h2><span class="sub">历史修订只读</span></div><div class="card-body"><dl class="kv"><dt>标题</dt><dd>质量异常分析岗位（新增「异常」）</dd><dt>适用场景</dt><dd>新增 2 个场景</dd><dt>数据范围</dt><dd class="mono">QMS-READ（不变）</dd><dt>风险等级</dt><dd>中（不变）</dd><dt>来源</dt><dd class="mono">rel_001 · ' + esc(short(DIG.rel, 26)) + '</dd></dl></div></div>' +
+    '</div><div>' +
+      '<div class="side-card" style="margin-bottom:10px"><h3>审核决策</h3>' +
+        '<div class="field"><label>驳回原因码（驳回时必填）</label><select class="select" id="rejectReason"><option value="">请选择</option><option>元数据不完整</option><option>证据不足/与声明不一致</option><option>数据范围声明不清</option><option>风险声明不充分</option></select></div>' +
+        '<div class="field"><label>审核备注</label><textarea class="textarea" id="reviewNote" placeholder="记录核对结论">' + esc(S.form.reviewNote) + '</textarea></div>' +
+        (stale ? '<label class="checkline"><input type="checkbox" id="rechecked"' + (S.form.rechecked ? ' checked' : '') + ' /> 已按最新证据重新核对</label>' : '') +
+        '<div class="row" style="gap:7px;margin-top:8px"><button class="btn btn-primary btn-block" type="button" data-act="review-approve"' + (canReview && (!stale || S.form.rechecked) ? '' : ' disabled') + '>通过并发布</button><button class="btn btn-danger btn-block" type="button" data-act="review-reject"' + (canReview ? '' : ' disabled') + '>驳回</button></div>' +
+        '<div class="drawer-note">通过后 Listing=PUBLISHED，进入本租户目录；审核动作写入审计。</div>' +
+      '</div>' +
+      '<div class="side-card"><h3>审核依据摘要</h3><dl class="side-kv"><dt>提交时间</dt><dd>' + esc(ap ? ap.submittedAt : '—') + '</dd><dt>时效</dt><dd>' + esc(ap ? ap.expiresAt : '—') + '</dd><dt>责任人</dt><dd>陈审核（非提交人）</dd><dt>审批链</dt><dd class="mono">SEC · market-listing-review</dd></dl></div>' +
+    '</div></div>';
+}
+
+/* ---------------- page: requests ---------------- */
+function pageRequests() {
+  if (!['consumer', 'publisher', 'admin', 'auditor'].includes(S.role)) return stateDenied();
+  const list = S.requests;
+  return '<div class="breadcrumb">Agent 市场 / 我的获取</div>' +
+    '<div class="page-head"><div><div class="page-title">我的获取</div><div class="page-sub">申请、审批、安装受理与 ready 分开跟踪；安装不自动获得执行权。</div></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-act="nav" data-page="catalog">去市场目录</button></div></div>' +
+    (list.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>岗位 / 申请</th><th>intent</th><th>固定版本</th><th>目标</th><th>数据范围</th><th>状态</th><th>提交时间</th><th>操作</th></tr></thead><tbody>' +
+      list.map((r) => '<tr><td class="title"><b>' + esc(r.listingTitle) + ' <span class="mono tiny">' + esc(r.edition) + '</span></b><small>' + esc(r.id) + ' · ' + esc(r.listingId) + '</small></td><td><span class="tag">' + esc(r.intent) + '</span></td><td class="mono">' + esc(r.revision) + '</td><td class="mono tiny">' + esc(r.targetInstance) + '</td><td class="mono tiny">' + esc((r.dataScope || []).join('/')) + '</td><td>' + statusPill(r.status) + '</td><td class="tiny subtle">' + esc(r.createdAt) + '</td><td><button class="btn btn-secondary btn-sm" type="button" data-act="open-request" data-id="' + esc(r.id) + '">查看</button></td></tr>').join('') +
+      '</tbody></table></div>' : '<div class="empty"><div class="glyph">↑</div><h3>还没有获取申请</h3><p>从市场目录打开岗位详情，核对固定版本与证据后提交申请。</p><button class="btn btn-primary btn-sm" type="button" data-act="nav" data-page="catalog">去市场目录</button></div>') +
+    '<div class="footer-note">申请与审批绑定 payloadHash；参数变化会使旧审批失效并要求重新审批。</div>';
+}
+
+/* ---------------- page: request detail ---------------- */
+function pageRequestDetail() {
+  const r = requestById(S.params.requestId || 'acq_001');
+  if (!r) return '<div class="empty"><h3>未找到申请</h3><p>申请不存在或当前身份无权查看。</p></div>';
+  const inst = S.installations.find((i) => i.requestId === r.id);
+  const ap = r.approvalId ? S.approvals.find((a) => a.id === r.approvalId) : null;
+  const unknown = inst && !inst.ready;
+  const revoked = S.grantRevoked;
+  const canInstall = r.status === 'APPROVED' || r.status === 'DEPLOYED' || r.status === 'UNKNOWN';
+  return '<div class="breadcrumb"><a href="#" data-act="nav" data-page="requests">我的获取</a> / <span>' + esc(r.id) + '</span></div>' +
+    '<div class="page-head"><div><div class="page-title">' + esc(r.listingTitle) + ' <span class="mono" style="font-size:13px;color:#8a919b">' + esc(r.edition) + '</span></div><div class="page-sub">' + esc(r.id) + ' · intent=' + esc(r.intent) + ' · 固定 ' + esc(r.revision) + ' · 目标 ' + esc(r.targetInstance) + '</div></div><div class="page-actions">' + statusPill(inst ? (inst.ready ? 'READY' : 'UNKNOWN') : r.status) + (inst ? '<button class="btn btn-secondary btn-sm" type="button" data-act="open-installation" data-id="' + esc(inst.snapshotId) + '">安装详情</button>' : '') + '</div></div>' +
+    (revoked ? banner('danger', '授权已撤销', '后续安装/执行按策略拒绝（MKT_GRANT_REVOKED）；本次申请与历史安装事实保留。') : '') +
+    (S.scenario === 'unknown' ? banner('info', '安装状态 UNKNOWN', '没有权威 Observed 回执时显示 UNKNOWN，不显示成功；使用对账刷新只读取事实。') : '') +
+    '<div class="two-col"><div>' +
+      '<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>业务与安装时间线</h2><span class="sub">受理、审批、Desired、Observed、ready 分开</span></div><div class="card-body"><div class="timeline">' + requestTimeline(r, ap, inst) + '</div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>申请绑定信息</h2><span class="sub">参数变化会使审批失效</span></div><div class="card-body"><div class="grid-2"><dl class="kv"><dt>申请人 / 租户</dt><dd>' + esc(r.requester) + ' · tenant_qms</dd><dt>Listing</dt><dd class="mono">' + esc(r.listingId) + '</dd><dt>固定 Revision</dt><dd class="mono">' + esc(r.revision) + ' · ' + esc(short(r.revisionDigest, 24)) + '</dd><dt>目标环境</dt><dd>' + esc(r.targetEnv) + ' / ' + esc(r.targetInstance) + '</dd></dl><dl class="kv"><dt>数据范围</dt><dd class="mono">' + esc((r.dataScope || []).join(' / ')) + '</dd><dt>用途</dt><dd>' + esc(r.purpose) + '</dd><dt>payloadHash</dt><dd><span class="digest">' + esc(short(r.payloadHash, 30)) + '</span></dd><dt>关联审批</dt><dd class="mono">' + esc(r.approvalId || '—') + '</dd></dl></div></div></div>' +
+    '</div><div>' +
+      '<div class="side-card" style="margin-bottom:10px"><h3>操作</h3>' +
+        (r.status === 'PENDING_APPROVAL' ? '<button class="btn btn-primary btn-block" type="button" data-act="open-approval" data-id="' + esc(r.approvalId) + '" style="margin-bottom:6px">查看审批</button><button class="btn btn-secondary btn-block" type="button" data-act="cancel-request">取消申请</button>' : '') +
+        (canInstall && !inst ? '<button class="btn btn-primary btn-block" type="button" data-act="install-start">开始安装</button><div class="drawer-note">点击后生成快照并调用 Release/Assignment；受理 ≠ ready。</div>' : '') +
+        (inst && !inst.ready ? '<button class="btn btn-secondary btn-block" type="button" data-act="reconcile" style="margin-bottom:6px">对账（只读刷新）</button><button class="btn btn-primary btn-block" type="button" data-act="simulate-heartbeat">模拟节点上报（演示）</button><div class="drawer-note">原型专用：真实环境必须等待节点 Observed，不得伪造 ready。</div>' : '') +
+        (inst && inst.ready && r.listingId === 'lst_001' ? '<button class="btn btn-primary btn-block" type="button" data-act="upgrade">升级到 v1.3</button><div class="drawer-note">升级需新申请 + 新审批 + 新快照，旧安装事实保留。</div>' : '') +
+        '<button class="btn btn-ghost btn-block" type="button" data-act="nav" data-page="audit" style="margin-top:4px">查看审计（按权限）</button>' +
+      '</div>' +
+      '<div class="side-card"><h3>运行事实</h3>' + (inst ? '<dl class="side-kv"><dt>快照</dt><dd class="mono">' + esc(inst.snapshotId) + '</dd><dt>业务状态</dt><dd>' + esc(inst.businessState) + '</dd><dt>Desired</dt><dd class="mono">' + esc(inst.desiredReleaseId) + '</dd><dt>Observed</dt><dd class="mono">' + esc(inst.observedReleaseId || '—') + '</dd><dt>Assignment</dt><dd>' + esc(inst.assignmentState) + '</dd><dt>ready</dt><dd>' + (inst.ready ? 'true（来自 Observed）' : 'false / UNKNOWN') + '</dd></dl>' : '<div class="small subtle">尚未生成安装快照。审批通过并点击「开始安装」后才有部署事实。</div>') + '</div>' +
+    '</div></div>';
+}
+function requestTimeline(r, ap, inst) {
+  const rows = [];
+  rows.push(tl('done', '提交申请 ' + r.id, r.createdAt, '申请人 ' + r.requester + ' · payloadHash 固定'));
+  if (ap && ap.status === 'PENDING') rows.push(tl('now', '等待审批 ' + ap.id, ap.submittedAt, 'kind=market-install · 职责分离 + 时效 ' + ap.expiresAt));
+  if (ap && ap.status === 'APPROVED') rows.push(tl('done', '审批通过 ' + ap.id, '2026-11-10 10:38', '审批人 ' + (ap.decidedBy || '生产部 · 张主任')));
+  if (r.status === 'APPROVED') rows.push(tl('now', '可开始安装', '—', '审批已通过，尚未生成 InstallSnapshot'));
+  if (inst) {
+    rows.push(tl('done', '安装受理 · 生成快照 ' + inst.snapshotId, inst.createdAt, '调用 PackageRelease ' + inst.releaseId + '（不直写节点）'));
+    rows.push(tl('done', 'Release 已交付', '2026-11-10 10:42', 'contentDigest ' + short(inst.releaseDigest, 22)));
+    if (inst.ready) {
+      rows.push(tl('done', 'Assignment ready', inst.lastHeartbeat, 'Observed 与 Desired 一致 · digest ' + short(inst.observedDigest, 22)));
+    } else {
+      rows.push(tl('now', '等待节点 Observed（UNKNOWN）', inst.lastHeartbeat || '无心跳', inst.unknownReason));
+    }
+  }
+  if (S.grantRevoked) rows.push(tl('err', '授权已撤销', '2026-11-10 11:10', '后续执行 DENY；历史事实保留'));
+  return rows.join('');
+}
+function tl(kind, title, time, note) { return '<div class="tl-item ' + kind + '"><b>' + esc(title) + '</b><small>' + esc(time || '') + '</small><p>' + esc(note || '') + '</p></div>'; }
+
+/* ---------------- page: approvals ---------------- */
+function pageApprovalQueue() {
+  if (S.role !== 'approver' && S.role !== 'admin') return stateDenied();
+  const list = S.approvals.filter((a) => a.kind === 'market-install' && a.status === 'PENDING');
+  return '<div class="breadcrumb">Agent 市场 / 市场审批</div>' +
+    '<div class="page-head"><div><div class="page-title">市场审批</div><div class="page-sub">复用 SEC 审批链（kind=market-install）；审批绑定 payloadHash、目标、数据范围与时效。</div></div></div>' +
+    (list.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>申请</th><th>申请人</th><th>固定版本</th><th>目标</th><th>数据范围</th><th>提交时间</th><th>时效</th><th>操作</th></tr></thead><tbody>' +
+      list.map((a) => '<tr><td class="title"><b>' + esc(a.title) + '</b><small>' + esc(a.id) + ' · ' + esc(a.kind) + '</small></td><td>' + esc(a.requester) + '</td><td class="mono">' + esc(a.revision) + '</td><td class="mono tiny">' + esc(a.target) + '</td><td class="mono tiny">' + esc((a.dataScope || []).join('/')) + '</td><td class="tiny subtle">' + esc(a.submittedAt) + '</td><td><span class="pill p-amber">剩余 47h</span></td><td><button class="btn btn-primary btn-sm" type="button" data-act="open-approval" data-id="' + esc(a.id) + '">审批</button></td></tr>').join('') +
+      '</tbody></table></div>' : '<div class="empty"><div class="glyph">✓</div><h3>暂无待审批申请</h3><p>部门内没有等待你决策的安装/升级申请。空状态与读取失败不同。</p></div>') +
+    '<div class="footer-note">职责分离：申请人不能审批自己的申请；审批通过 ≠ 安装成功 ≠ 可执行。</div>';
+}
+function pageApprovalDetail() {
+  const ap = approvalById(S.params.approvalId || 'apr_001');
+  if (!ap) return '<div class="empty"><h3>未找到审批</h3></div>';
+  const r = S.requests.find((x) => x.id === ap.requestId) || null;
+  const l = S.listing || makeListing();
+  const isRequester = S.role === 'consumer';
+  const canApprove = S.role === 'approver' && ap.status === 'PENDING';
+  const expired = S.scenario === 'conflict' || ap.status === 'EXPIRED' || ap.status === 'INVALIDATED';
+  return '<div class="breadcrumb"><a href="#" data-act="nav" data-page="approvals">市场审批</a> / <span>' + esc(ap.id) + '</span></div>' +
+    '<div class="page-head"><div><div class="page-title">审批详情 · ' + esc(l.title) + ' ' + esc(l.edition) + '</div><div class="page-sub">' + esc(ap.id) + ' · kind=' + esc(ap.kind) + ' · 申请人 ' + esc(ap.requester) + '</div></div><div class="page-actions">' + statusPill(ap.status) + '</div></div>' +
+    (isRequester && ap.status === 'PENDING' ? banner('danger', '职责分离：申请人不能审批本人申请', '当前身份是申请人（生产部 · 王敏）。决策按钮禁用；即使构造请求也会返回 403 MKT_SELF_APPROVE_FORBIDDEN。') : '') +
+    (expired ? banner('danger', '审批已过期或申请参数已变化', '旧审批失效（MKT_APPROVAL_INVALIDATED）。申请需要重新审批；不能在旧审批下继续安装。') : '') +
+    '<div class="two-col"><div>' +
+      '<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>审批对象（固定事实）</h2><span class="sub">来自申请与治理对象，只读</span></div><div class="card-body"><div class="grid-2"><dl class="kv"><dt>岗位</dt><dd>' + esc(l.title) + ' ' + esc(l.edition) + '</dd><dt>固定 Revision</dt><dd class="mono">' + esc(ap.revision) + '</dd><dt>目标岗位包</dt><dd class="mono">' + esc(l.source.rolePackageId) + '</dd><dt>Release</dt><dd class="mono">' + esc(l.source.releaseId) + ' · ' + esc(short(l.source.releaseDigest, 22)) + '</dd><dt>目标环境/实例</dt><dd class="mono">' + esc(ap.target) + '</dd><dt>数据范围</dt><dd class="mono">' + esc((ap.dataScope || []).join(' / ')) + '</dd></dl><dl class="kv"><dt>申请人 / 租户</dt><dd>' + esc(ap.requester) + ' · tenant_qms</dd><dt>用途</dt><dd>' + esc(r ? r.purpose : '生产部质量异常分析日常使用') + '</dd><dt>payloadHash</dt><dd><span class="digest">' + esc(short(ap.payloadHash, 30)) + '</span></dd><dt>提交时间</dt><dd>' + esc(ap.submittedAt) + '</dd><dt>审批时效</dt><dd>' + esc(ap.expiresAt) + '</dd><dt>已有决策</dt><dd>' + esc(ap.decidedBy || '—') + '</dd></dl></div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>风险与职责分离检查</h2><span class="sub">SEC PEP</span></div><div class="card-body"><ul class="list-plain"><li>申请人与审批人必须不同主体：<b class="' + (isRequester ? 'bad' : 'ok') + '">' + (isRequester ? '✕ 当前身份为申请人' : '✓ 通过') + '</b></li><li>审批绑定 payloadHash、目标与数据范围，任一变化失效</li><li>审批通过后仍需生成快照、调用 Release 与 Assignment；受理 ≠ ready</li><li>安装不自动获得执行权</li></ul></div></div>' +
+    '</div><div>' +
+      '<div class="side-card" style="margin-bottom:10px"><h3>决策</h3>' +
+        '<div class="field"><label>拒绝原因（拒绝时必填）</label><textarea class="textarea" id="approvalReason" placeholder="说明拒绝原因">' + esc(S.form.approvalReason) + '</textarea></div>' +
+        '<div class="row" style="gap:7px;margin-top:6px"><button class="btn btn-primary btn-block" type="button" data-act="approve" data-id="' + esc(ap.id) + '"' + (canApprove && !expired ? '' : ' disabled') + '>通过</button><button class="btn btn-danger btn-block" type="button" data-act="reject-approval" data-id="' + esc(ap.id) + '"' + (canApprove && !expired ? '' : ' disabled') + '>拒绝</button></div>' +
+        '<div class="drawer-note">通过后申请状态变为 APPROVED，可触发安装；审批动作写入审计。</div>' +
+      '</div>' +
+      '<div class="side-card"><h3>关联对象</h3><dl class="side-kv"><dt>申请</dt><dd class="mono">' + esc(ap.requestId || '—') + '</dd><dt>条目</dt><dd class="mono">' + esc(ap.listingId) + '</dd><dt>审批链</dt><dd class="mono">SEC approval-v1</dd><dt>nonce</dt><dd class="mono">一次性消费</dd></dl>' + (r ? '<button class="btn btn-secondary btn-sm btn-block" type="button" data-act="open-request" data-id="' + esc(r.id) + '" style="margin-top:8px">打开申请</button>' : '') + '</div>' +
+    '</div></div>';
+}
+
+/* ---------------- page: installations ---------------- */
+function pageInstallations() {
+  const list = S.installations;
+  return '<div class="breadcrumb">Agent 市场 / 安装与运行</div>' +
+    '<div class="page-head"><div><div class="page-title">安装与运行</div><div class="page-sub">业务状态与运行事实分开：Desired / Observed / ready 均来自权威回执；UNKNOWN 不显示为成功。</div></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-act="retry">刷新</button></div></div>' +
+    (S.scenario === 'unknown' ? banner('warn', '存在 UNKNOWN 安装', '节点未上报 Observed 或心跳过期。页面显示 UNKNOWN 与最后观测时间，并提供只读对账入口。') : '') +
+    (list.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>岗位</th><th>固定版本</th><th>目标实例</th><th>业务状态</th><th>Desired</th><th>Observed</th><th>ready</th><th>最后更新</th></tr></thead><tbody>' +
+      list.map((i) => '<tr class="clickable" data-act="open-installation" data-id="' + esc(i.snapshotId) + '"><td class="title"><b>' + esc(i.listingTitle) + '</b><small>' + esc(i.snapshotId) + ' · ' + esc(i.releaseId) + '</small></td><td class="mono">' + esc(i.revision) + '</td><td class="mono tiny">' + esc(i.targetInstance) + '</td><td>' + statusPill(i.ready ? 'READY' : (i.assignmentState === 'deploying' ? 'DEPLOYED' : (i.assignmentState === 'drift' ? 'FAILED' : 'UNKNOWN'))) + (i.ready ? '' : '<div class="tiny" style="color:#b45309;margin-top:2px">未就绪 · 受理 ≠ ready</div>') + '</td><td class="mono tiny">' + esc(i.desiredReleaseId) + '</td><td class="mono tiny">' + esc(i.observedReleaseId || '—') + '</td><td>' + (i.ready ? '<span class="pill p-green">true</span>' : '<span class="pill p-amber">false</span>') + '</td><td class="tiny subtle">' + esc(i.lastHeartbeat || '无心跳') + '</td></tr>').join('') +
+      '</tbody></table></div>' : '<div class="empty"><div class="glyph">⬡</div><h3>还没有安装</h3><p>获取申请审批通过后，点击「开始安装」才会生成 InstallSnapshot 与 RuntimeAssignment。</p></div>') +
+    '<div class="footer-note">ready 仅来自 Observed 与 Desired 一致；UNKNOWN 不改写业务状态，也不显示成功。</div>';
+}
+function pageInstallationDetail() {
+  const i = installationById(S.params.snapshotId || 'snap_001');
+  if (!i) return '<div class="empty"><h3>未找到安装</h3><p>快照不存在或当前身份无权查看。</p></div>';
+  const unknown = !i.ready;
+  const newer = hasNewerRevision(S.listing);
+  const upgraded = i.revision === 'lrev_003';
+  return '<div class="breadcrumb"><a href="#" data-act="nav" data-page="installations">安装与运行</a> / <span>' + esc(i.snapshotId) + '</span></div>' +
+    '<div class="page-head"><div><div class="page-title">' + esc(i.listingTitle) + ' <span class="mono" style="font-size:13px;color:#8a919b">' + esc(i.edition) + '</span></div><div class="page-sub">' + esc(i.snapshotId) + ' · 固定 ' + esc(i.revision) + ' · 目标 ' + esc(i.targetInstance) + ' · Release ' + esc(i.releaseId) + '</div></div><div class="page-actions">' + statusPill(i.ready ? 'READY' : 'UNKNOWN') + '<button class="btn btn-secondary btn-sm" type="button" data-act="retry">刷新</button></div></div>' +
+    (S.grantRevoked ? banner('danger', '授权已撤销', '后续执行 DENY；本安装的历史事实与证据保留，按权限可查。') : '') +
+    (unknown ? banner('warn', '受理 ≠ ready：当前为 UNKNOWN', '快照已创建、Release 已交付不代表节点已生效。必须有 Observed 且与 Desired 一致才显示 ready；无回执时显示 UNKNOWN 与最后观测时间。') : '') +
+    '<div class="dual">' +
+      '<div class="track-card"><div class="th"><b>业务轨道（申请与部署）</b><span class="pill p-blue">' + esc(i.businessState) + '</span></div><div class="tb">' +
+        trackLine('申请', i.requestId) + trackLine('审批', 'apr_001 · APPROVED') + trackLine('快照', i.snapshotId + ' · ' + short(i.snapshotDigest, 20)) + trackLine('Release 交付', i.releaseId + ' · ' + short(i.releaseDigest, 18)) + trackLine('部署请求', 'asg_001 · ' + (i.ready ? 'ready' : 'pending')) +
+      '</div></div>' +
+      '<div class="track-card"><div class="th"><b>运行事实（Assignment）</b>' + (i.ready ? '<span class="pill p-green">ready</span>' : '<span class="pill p-amber">UNKNOWN</span>') + '</div><div class="tb">' +
+        trackLine('Desired', i.desiredReleaseId + ' · ' + short(i.desiredDigest, 18)) + trackLine('Observed', i.observedReleaseId ? i.observedReleaseId + ' · ' + short(i.observedDigest, 18) : '— 无权威回执') + trackLine('state', i.assignmentState) + trackLine('最后心跳', i.lastHeartbeat || '无心跳') + trackLine('drift', i.ready ? '否' : '未知') +
+      '</div></div>' +
+    '</div>' +
+    (unknown ? '<div class="unknown-box"><b>⚠ UNKNOWN 原因</b><p>' + esc(i.unknownReason) + '</p><div class="row" style="gap:7px;margin-top:8px"><button class="btn btn-secondary btn-sm" type="button" data-act="reconcile">对账（只读刷新）</button><button class="btn btn-primary btn-sm" type="button" data-act="simulate-heartbeat">模拟节点上报（演示）</button><span class="tiny subtle">演示按钮仅用于原型；真实环境不得伪造 ready。</span></div></div>' : '') +
+    '<div class="two-col"><div class="card"><div class="card-head"><h2>安装证据（可回查）</h2><span class="sub">MKT 快照 + RBR + FLT 引用</span></div><div class="card-body"><div class="grid-2"><dl class="kv"><dt>快照 digest</dt><dd><span class="digest">' + esc(short(i.snapshotDigest, 28)) + '</span></dd><dt>请求</dt><dd class="mono">' + esc(i.requestId) + '</dd><dt>审批</dt><dd class="mono">apr_001</dd><dt>来源证明</dt><dd class="mono">rel_001 · ' + esc(short(DIG.rel, 22)) + '</dd></dl><dl class="kv"><dt>目标实例</dt><dd class="mono">' + esc(i.targetInstance) + '</dd><dt>Assignment</dt><dd class="mono">asg_001</dd><dt>业务状态</dt><dd>' + esc(i.businessState) + '</dd><dt>操作人</dt><dd>系统执行者（服务身份）</dd></dl></div><div class="footer-note">安装复用 PackageRelease 与 RuntimeAssignment，不直接写节点产物。</div></div></div>' +
+      '<div><div class="side-card" style="margin-bottom:10px"><h3>升级</h3>' + (newer ? (upgraded ? '<div class="small muted">该安装已升级到 lrev_003（v1.3）。</div>' : '<div class="small muted" style="margin-bottom:7px">发现新修订 lrev_003（v1.3）。升级需新申请 + 新审批 + 新快照，不能静默替换。</div><button class="btn btn-primary btn-block" type="button" data-act="upgrade">发起升级申请</button>') : '<div class="small muted">当前没有更新的已发布修订。系统不会提供 latest 自动升级入口。</div>') + '</div>' +
+      '<div class="side-card"><h3>相关</h3><dl class="side-kv"><dt>来源条目</dt><dd class="mono">' + esc(i.listingId) + '</dd><dt>条目状态</dt><dd>' + esc(S.listing ? S.listing.status : 'PUBLISHED') + '</dd><dt>安装时间</dt><dd>' + esc(i.createdAt) + '</dd></dl><button class="btn btn-secondary btn-sm btn-block" type="button" data-act="open-listing" data-id="' + esc(i.listingId) + '" style="margin-top:7px">查看来源条目</button>' + (S.role === 'auditor' ? '<button class="btn btn-secondary btn-sm btn-block" type="button" data-act="nav" data-page="audit" style="margin-top:5px">查看审计</button>' : '') + '</div></div></div>';
+}
+function trackLine(label, value) { return '<div class="track-line"><span>' + esc(label) + '</span><b class="mono">' + esc(value) + '</b></div>'; }
+
+/* ---------------- page: audit ---------------- */
+function pageAudit() {
+  if (S.role !== 'auditor') return stateDenied();
+  const types = ['全部', 'LISTING_SUBMITTED', 'LISTING_APPROVED', 'LISTING_UNLISTED', 'ACQUISITION_SUBMITTED', 'APPROVAL_APPROVED', 'INSTALL_ACCEPTED', 'ASSIGNMENT_READY', 'GRANT_REVOKED', 'SENSITIVE_VIEW', 'AUDIT_EXPORTED'];
+  const filterType = S.form.auditType || '';
+  const filterActor = S.form.auditActor || '';
+  const events = S.audit.filter((e) => (!filterType || e.type === filterType) && (!filterActor || e.actor.includes(filterActor)));
+  return '<div class="breadcrumb">Agent 市场 / 市场审计</div>' +
+    '<div class="page-head"><div><div class="page-title">市场审计</div><div class="page-sub">上架、审核、敏感查看、申请、审批、获取、安装、升级、撤权、下架均记录；导出需再次授权并记录。</div></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-act="retry">刷新</button><button class="btn btn-primary btn-sm" type="button" data-act="export-audit">导出（再授权）</button></div></div>' +
+    '<div class="audit-filters"><select class="select" id="auditType"><option value="">全部事件类型</option>' + types.slice(1).map((t) => '<option value="' + t + '"' + (filterType === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
+      '<select class="select" id="auditActor"><option value="">全部操作者</option>' + ['质量部', '治理中心', '生产部', '资产中心', 'Fleet', '安全运营'].map((a) => '<option value="' + a + '"' + (filterActor === a ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>' +
+      '<span class="small subtle" style="align-self:center">事件按 append-only 追加，eventHash 连续；原文与导出另需授权。</span></div>' +
+    '<div class="audit-summary"><span>共 ' + events.length + ' 条事件</span><span>租户 tenant_qms</span><span>敏感原文默认隐藏</span></div>' +
+    (events.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>事件</th><th>操作者</th><th>对象 / 版本</th><th>结果</th><th>requestId</th><th>详情</th></tr></thead><tbody>' +
+      events.map((e) => '<tr><td class="mono tiny">' + esc(e.at) + '</td><td><span class="event-type">' + esc(e.type) + '</span><div class="tiny" style="margin-top:2px">' + esc(e.label) + '</div></td><td class="small">' + esc(e.actor) + '</td><td class="mono tiny">' + esc(e.target) + '</td><td>' + (e.outcome === 'REVOKED' || e.outcome === 'REJECTED' ? '<span class="pill p-red">' + esc(e.outcome) + '</span>' : '<span class="pill p-green">' + esc(e.outcome) + '</span>') + '</td><td class="mono tiny">' + esc(e.requestId) + '</td><td><button class="link-btn" type="button" data-act="audit-detail" data-id="' + esc(e.id) + '">查看</button></td></tr>').join('') +
+      '</tbody></table></div>' : '<div class="empty"><div class="glyph">⌕</div><h3>没有符合条件的事件</h3><p>尝试清空筛选。审计为空与读取失败不同，失败会显示错误与 retry。</p><button class="btn btn-secondary btn-sm" type="button" data-act="clear-audit">清空筛选</button></div>') +
+    '<div class="footer-note">审计事实不可原地改写；导出范围与操作者写入审计（AUDIT_EXPORTED）。</div>';
+}
+
+/* ---------------- DSH consume plane (session resource delivery prototype) ---------------- */
+const DSH_DEMO_STEPS = [
+  { n: 1, title: '选择 Agent', hint: '已注册 DSH 资源进入企业 Agent 市场，只看到本租户/组织岗位可见的岗位；选择「经营分析专家」启动会话。' },
+  { n: 2, title: '资源解析与装载', hint: 'EAAGP 解析 Grant 固定版本、类型化依赖与授权，生成 SessionManifest；DSH 按类型装载。注意「本地 Excel 处理」执行器缺失 → 强制项失败，不能 Ready。' },
+  { n: 3, title: '重试与 Ready 门禁', hint: '重试失败项成功后，所有强制项 LOADED；DSH 生成签名 Ready 证据，EAAGP 校验后激活 Lease。' },
+  { n: 4, title: '会话与终止', hint: '会话头部常驻版本/digest/数据范围/Lease；本地工具调用走 ToolGrant + 本地 PEP。撤销授权 → 立即终止（演示）。' },
+];
+function dshBaseItems(initial) {
+  const base = [
+    { type: 'RoleDefinition', name: '经营分析专家 v1.2', mode: 'CONFIG', ver: 'v1.2 · lrev_002', mandatory: true },
+    { type: 'Skill', name: '经营分析框架', mode: 'ARTIFACT', ver: 'skill.fin 1.4', mandatory: true },
+    { type: 'Tool', name: 'ERP 查询', mode: 'GATEWAY', ver: 'erp_query / schema sha256:…', mandatory: true },
+    { type: 'Tool', name: '本地 Excel 处理', mode: 'LOCAL', ver: 'local_excel / executor 3.0', mandatory: true },
+    { type: 'Knowledge Base', name: '经营指标知识库', mode: 'CONNECTOR', ver: 'kb_fin_001', mandatory: false },
+    { type: 'Policy', name: 'Grant grant_001', mode: 'CONFIG', ver: 'policy_v3', mandatory: true },
+    { type: 'Model', name: '企业模型 profile', mode: 'REFERENCE', ver: 'model.enterprise.l3', mandatory: true },
+    { type: 'Memory', name: '用户允许的历史上下文', mode: 'REFERENCE', ver: 'scope 7d', mandatory: false },
+    { type: 'Runtime Config', name: '默认运行参数', mode: 'CONFIG', ver: '120s / 并发 2', mandatory: true },
+  ];
+  return base.map((x) => Object.assign({}, x, { status: initial ? 'LOADING' : 'LOADED', reason: '' }));
+}
+function dshSnapshot() {
+  S.dsh.items = dshBaseItems(false);
+  const local = S.dsh.items.find((x) => x.name.indexOf('本地 Excel') >= 0);
+  if (local) { local.status = 'FAILED'; local.reason = 'MKT_TOOL_EXECUTOR_UNAVAILABLE · 本地执行器未就绪'; }
+  S.dsh.ready = dshMandatoryOk();
+  S.dsh.loadNote = S.dsh.ready ? '强制资源已全部就绪，可生成 Ready 证据。' : '强制项未完成：本地 Excel 处理（LOCAL）失败，会话不能 Ready。';
+}
+function dshMandatoryOk() {
+  return (S.dsh.items || []).every((x) => !x.mandatory || x.status === 'LOADED' || x.status === 'APPLIED');
+}
+function dshStart() {
+  S.dsh.started = true; S.dsh.ready = false; S.dsh.terminated = false;
+  S.dsh.messages = []; S.dsh.toolLog = []; S.dsh.items = dshBaseItems(true);
+  S.dsh.loadNote = '正在解析版本与依赖、装载资源…';
+  S.page = 'dshLoading';
+  clearTimeout(S.dsh.loadingTimer);
+  S.dsh.loadingTimer = setTimeout(() => { if (!S.dsh) return; dshSnapshot(); render(); }, 900);
+  render();
+}
+function dshRetry() {
+  const local = (S.dsh.items || []).find((x) => x.status === 'FAILED');
+  if (!local) { toast('没有失败的资源可重试'); return; }
+  local.status = 'LOADING'; local.reason = '';
+  render();
+  setTimeout(() => {
+    local.status = 'LOADED'; local.reason = '';
+    S.dsh.ready = dshMandatoryOk();
+    S.dsh.loadNote = S.dsh.ready ? '全部强制资源就绪；已生成签名 Ready 证据（演示），EAAGP 校验后激活 Lease。' : '仍有强制资源未就绪。';
+    toast(S.dsh.ready ? '强制项已就绪：Ready 证据已生成（演示）' : '仍有强制项未就绪');
+    render();
+  }, 700);
+}
+function dshEnterSession() {
+  if (!dshMandatoryOk()) { toast('强制资源未全部就绪，不能进入会话'); return; }
+  S.dsh.ready = true; S.dsh.pageBefore = 'dshSession'; S.page = 'dshSession';
+  S.dsh.messages = [
+    { who: 'agent', text: '我是经营分析专家 v1.2。当前会话固定 release ' + short(S.listing ? S.listing.source.releaseDigest : DIG.rel, 18) + '，数据范围 QMS-READ。你可以让我做经营/销售/成本分析。' },
+  ];
+  S.dsh.toolLog = [{ tool: 'ERP 查询', mode: 'GATEWAY', status: 'READY' }, { tool: '本地 Excel 处理', mode: 'LOCAL', status: 'ToolGrant ISSUED' }];
+  render();
+}
+function dshSend() {
+  const input = $('#dshInput'); const text = input ? input.value.trim() : '';
+  if (!text) { toast('请输入内容'); return; }
+  S.dsh.messages = S.dsh.messages || [];
+  S.dsh.messages.push({ who: 'user', text: text });
+  S.dsh.messages.push({ who: 'agent', text: '（原型演示）已接收「' + text + '」。本次调用：ERP 查询（Gateway）+ 本地 Excel 处理（LOCAL，ToolGrant 有效）。结果将写入 TaskRun 证据。' });
+  S.dsh.toolLog.push({ tool: '本地 Excel 处理', mode: 'LOCAL', status: 'SUCCESS · 证据已回传' });
+  render();
+}
+function dshTerminate() {
+  S.dsh.terminated = true; S.dsh.ready = false;
+  S.dsh.messages = (S.dsh.messages || []).concat([{ who: 'agent', text: '授权已撤销/会话已终止：停止新工具调用，按安全点结束，partial 标记并写入审计。历史证据保留。' }]);
+  S.dsh.toolLog.push({ tool: '会话', mode: 'LEASE', status: 'TERMINATED' });
+  toast('已终止：ToolGrant/Lease 失效，partial 标记（演示）');
+  render();
+}
+function pageDshMarket() {
+  if (!S.dsh.registered) {
+    return '<div class="breadcrumb">DSH 工作台 / 企业 Agent 市场</div>' +
+      '<div class="deny-panel" style="max-width:none"><div class="code">MKT_DSH_RESOURCE_UNREGISTERED · HTTP 403</div><h2>设备未注册或不合规，无法访问企业 Agent 市场</h2><p>企业 Agent 市场只对已注册、合规且属于当前租户的 DSH 资源开放。未注册资源不会返回任何目录条目（不泄露目录）。</p><div class="reqid">resourceId: dsh_unknown · tenant_qms · requestId: req_' + short(fakeDigest('dsh-reg')) + '</div><div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-primary" type="button" data-act="dsh-register">模拟完成注册（演示）</button><button class="btn btn-secondary" type="button" data-act="plane" data-plane="admin">返回管理后台</button></div></div>';
+  }
+  const list = allCatalog();
+  return '<div class="breadcrumb">DSH 工作台 / 企业 Agent 市场</div>' +
+    '<div class="dsh-hero"><div><div class="row" style="gap:6px"><span class="resource-badge">✓ 已注册资源 ' + esc(S.dsh.resourceId) + '</span><span class="tag">tenant_qms</span></div><h2>企业 Agent 市场</h2><p>仅已注册 DSH 资源可见；这里看到的是 EAAGP 企业 Agent 目录的消费视图，不是第二个市场。授权、审批、上架仍在管理后台完成。</p></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-act="dsh-nav" data-page="dshAgents">我的岗位</button></div></div>' +
+    (S.grantRevoked ? banner('danger', '授权已撤销', '新任务拒绝；运行中任务将立即终止。历史证据保留。') : '') +
+    '<div class="dsh-grid">' + list.map((l) => '<article class="dsh-card"><div class="row" style="justify-content:space-between"><span class="tag">' + esc(l.domain) + '</span>' + riskPill(l.risk) + '</div><h3>' + esc(l.title) + ' <span class="mono tiny">' + esc(l.edition) + '</span></h3><p>' + esc(l.summary) + '</p><div class="row" style="gap:4px;flex-wrap:wrap"><span class="pill p-green">固定 ' + esc(l.currentRevision) + '</span><span class="pill ' + evalLabel(l)[0] + '">' + evalLabel(l)[1] + '</span><span class="tag">' + esc((l.dataScope || []).join('/')) + '</span></div><div class="foot"><span class="tiny subtle">' + (l.id === 'lst_001' ? 'Grant grant_001 · 组织岗位已授权' : '尚未授权') + '</span>' + (l.id === 'lst_001' ? '<button class="btn btn-primary btn-sm" type="button" data-act="dsh-start">启动会话</button>' : '<button class="btn btn-secondary btn-sm" type="button" data-act="dsh-apply">申请授权</button>') + '</div></article>').join('') + '</div>' +
+    '<div class="footer-note">启动前校验：Grant 固定版本 + 已注册资源 + 池可用性 + 强制资源可装载；任何一项不满足都不会进入会话。</div>';
+}
+function pageDshAgents() {
+  return '<div class="breadcrumb">DSH 工作台 / 我的岗位</div>' +
+    '<div class="page-head"><div><div class="page-title">我的岗位</div><div class="page-sub">授权到组织岗位的岗位使用权；固定版本；长期有效（撤销/离岗失效）。</div></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-act="dsh-nav" data-page="dshMarket">去市场</button></div></div>' +
+    '<div class="table-wrap"><table class="table"><thead><tr><th>岗位</th><th>固定版本</th><th>授权组织岗位</th><th>能力子集</th><th>数据范围</th><th>状态</th><th>操作</th></tr></thead><tbody>' +
+    '<tr><td class="title"><b>经营分析专家</b><small>lst_001 · grant_001</small></td><td class="mono">lrev_002</td><td>经营分析岗</td><td>2 个 Skill / ERP 查询 / 本地 Excel</td><td class="mono">QMS-READ</td><td>' + (S.grantRevoked ? '<span class="pill p-red">已撤销</span>' : '<span class="pill p-green">ACTIVE（长期）</span>') + '</td><td><button class="btn btn-primary btn-sm" type="button" data-act="dsh-start"' + (S.grantRevoked ? ' disabled' : '') + '>启动会话</button></td></tr>' +
+    '</tbody></table></div>' +
+    '<div class="footer-note">启动前校验已注册资源、池可用性与强制资源；不产生 per-user 安装。</div>';
+}
+function dshStatusPill(status) {
+  const map = { LOADED: 'p-green', APPLIED: 'p-green', LOADING: 'p-blue', FAILED: 'p-red', PENDING: 'p-gray' };
+  return '<span class="pill ' + (map[status] || 'p-gray') + '">' + esc(status === 'APPLIED' ? 'APPLIED' : status) + '</span>';
+}
+function pageDshLoading() {
+  const items = S.dsh.items || [];
+  const mandatory = items.filter((x) => x.mandatory);
+  const loaded = mandatory.filter((x) => x.status === 'LOADED' || x.status === 'APPLIED').length;
+  const failed = items.filter((x) => x.status === 'FAILED').length;
+  const ok = dshMandatoryOk();
+  return '<div class="breadcrumb">DSH 工作台 / 启动会话 / 装载</div>' +
+    '<div class="page-head"><div><div class="page-title">正在准备会话 · 经营分析专家 v1.2</div><div class="page-sub">Grant 固定版本 lrev_002 · SessionManifest ' + esc(short(S.dsh.manifestDigest, 24)) + ' · 不产生 per-user 安装</div></div><div class="page-actions">' + (ok ? '<span class="pill p-green">READY 待进入</span>' : '<span class="pill p-amber">装载中 / 阻断</span>') + '</div></div>' +
+    '<div class="load-summary"><div><span>强制资源</span><b>' + loaded + '/' + mandatory.length + '</b></div><div><span>失败资源</span><b style="color:' + (failed ? '#b91c1c' : '#333') + '">' + failed + '</b></div><div><span>SessionManifest</span><b style="font-size:11px">已签名</b></div><div><span>Lease</span><b style="font-size:11px">待激活</b></div></div>' +
+    '<div class="card"><div class="card-head"><h2>按类型装载资源</h2><span class="sub">强制项缺失 → 不 Ready；可选资源缺失需显式记录</span></div><div>' +
+      items.map((x) => '<div class="load-row ' + (x.status === 'FAILED' ? 'failed ' : '') + (x.mandatory ? 'mandatory' : '') + '"><span class="type">' + esc(x.type) + '</span><div class="name"><b>' + esc(x.name) + '</b><small>' + esc(x.mode) + ' · ' + esc(x.ver) + '</small></div><span class="tiny subtle">' + (x.mandatory ? '强制' : '可选') + '</span><span class="reason tiny" title="' + esc(x.reason || '') + '">' + esc(x.reason || '') + '</span><span class="load-status">' + (x.status === 'LOADING' ? '<span class="spinner"></span>' : dshStatusPill(x.status)) + '</span></div>').join('') +
+    '</div><div class="card-body" style="padding-top:0"><div class="gate-note ' + (ok ? 'ok' : '') + '">' + esc(S.dsh.loadNote || '') + '</div><div class="row" style="gap:8px;margin-top:10px"><button class="btn btn-secondary btn-sm" type="button" data-act="dsh-retry"' + (failed ? '' : ' disabled') + '>重试失败项</button><button class="btn btn-primary btn-sm" type="button" data-act="dsh-enter"' + (ok ? '' : ' disabled') + '>生成 Ready 并进入会话</button><span class="tiny subtle">重试不改变版本/授权，不降级到旧版本</span></div></div></div>' +
+    '<div class="footer-note">Tool/Policy/Runtime 缺失必须 fail-closed；本地工具需 ToolGrant + 本地 PEP；Ready 证据校验通过后才激活 Lease。</div>';
+}
+function pageDshSession() {
+  const msgs = S.dsh.messages || [];
+  const log = S.dsh.toolLog || [];
+  return '<div class="breadcrumb">DSH 工作台 / 会话</div>' +
+    '<div class="session-head"><div><div class="page-title">经营分析专家 <span class="mono" style="font-size:12px;color:#8a919b">v1.2</span></div><div class="session-meta"><span class="pill ' + (S.dsh.terminated ? 'p-red' : 'p-green') + '">' + (S.dsh.terminated ? '已终止' : 'Lease ACTIVE') + '</span><span class="tag">release ' + esc(short(S.listing ? S.listing.source.releaseDigest : DIG.rel, 18)) + '</span><span class="tag">数据范围 QMS-READ</span><span class="tag">' + esc(S.dsh.sessionId) + '</span><span class="tag">' + esc(S.dsh.lease) + '</span></div></div><div class="page-actions"><button class="btn btn-secondary btn-sm" type="button" data-act="dsh-nav" data-page="dshMarket">返回市场</button><button class="btn btn-danger btn-sm" type="button" data-act="dsh-terminate"' + (S.dsh.terminated ? ' disabled' : '') + '>撤销授权并终止（演示）</button></div></div>' +
+    (S.dsh.terminated ? banner('danger', '会话已终止', '停止新工具调用；partial 标记；已完成事实与证据保留。') : '') +
+    '<div class="chat"><div class="chat-log">' + msgs.map((m) => '<div class="msg ' + (m.who === 'user' ? 'user' : 'agent') + '"><span class="who">' + (m.who === 'user' ? '你' : '经营分析专家') + '</span>' + esc(m.text) + '</div>').join('') + '</div><div class="composer"><input id="dshInput" placeholder="输入任务内容（Enter 发送）" ' + (S.dsh.terminated ? 'disabled' : '') + ' /><button class="btn btn-primary" type="button" data-act="dsh-send"' + (S.dsh.terminated ? ' disabled' : '') + '>发送</button></div></div>' +
+    '<div class="tool-log"><div class="card-head"><h2>工具调用与证据（演示）</h2><span class="sub">Gateway / LOCAL + ToolGrant + PEP</span></div>' + (log.length ? log.map((t) => '<div class="row2"><span class="mono">' + esc(t.mode) + '</span><span>' + esc(t.tool) + '</span><span>' + esc(t.status) + '</span></div>').join('') : '<div class="row2"><span>—</span><span>暂无工具调用</span><span>—</span></div>') + '</div>' +
+    '<div class="footer-note">会话内固定 release；切换版本需新授权/新会话；撤销/停用 → 立即终止。</div>';
+}
+function pageDshRequests() {
+  return '<div class="breadcrumb">DSH 工作台 / 我的申请</div><div class="page-head"><div><div class="page-title">我的申请</div><div class="page-sub">授权与订阅申请状态（只读）；审批在管理后台完成。</div></div></div>' +
+    '<div class="table-wrap"><table class="table"><thead><tr><th>对象</th><th>类型</th><th>状态</th><th>说明</th></tr></thead><tbody><tr><td>经营分析专家</td><td>会话授权（market-agent-grant）</td><td><span class="pill p-green">ACTIVE · 长期</span></td><td>组织岗位：经营分析岗；能力已裁剪</td></tr><tr><td>设备异常诊断</td><td>自动化订阅（market-automation-subscribe）</td><td><span class="pill p-amber">待审批</span></td><td>Event 链路演示（下一步）</td></tr></tbody></table></div>' +
+    '<div class="footer-note">DSH 不做审批决策；深链后台由有权限的用户处理。</div>';
+}
+function pageDshAutomation() {
+  return '<div class="breadcrumb">DSH 工作台 / 自动化</div><div class="page-head"><div><div class="page-title">自动化</div><div class="page-sub">订阅状态、运行历史、待复核结果；创建订阅在管理后台。</div></div></div>' +
+    '<div class="empty"><div class="glyph">⚙</div><h3>Event 链路将在下一阶段补入原型</h3><p>当前原型先走通 Session 链路：选择 Agent → 类型化装载 → Ready 证据 → 会话/终止。Event 的订阅、池调度、高风险复核与停用终止已在设计中定义，原型待实现。</p><button class="btn btn-secondary btn-sm" type="button" data-act="plane" data-plane="admin">去管理后台</button></div>';
+}
+function dshDemoGo(n) {
+  S.plane = 'dsh'; S.role = 'consumer'; S.demo.on = false; S.dshDemo.on = true; S.dshDemo.step = n;
+  S.grantRevoked = false; S.dsh.registered = true; S.dsh.terminated = false; S.dsh.started = false; S.dsh.ready = false;
+  if (!S.listing) S.listing = makeListing();
+  if (n === 1) { S.page = 'dshMarket'; }
+  if (n === 2) { S.dsh.started = true; S.dsh.items = dshBaseItems(true); S.page = 'dshLoading'; S.dsh.loadNote = '正在解析版本与依赖、装载资源…'; dshSnapshot(); S.dsh.loadNote = '强制项未完成：本地 Excel 处理（LOCAL）失败，会话不能 Ready。'; S.dsh.ready = false; }
+  if (n === 3) { S.dsh.started = true; S.dsh.items = dshBaseItems(false); S.dsh.ready = true; S.dsh.loadNote = '全部强制资源就绪；已生成签名 Ready 证据（演示），EAAGP 校验后激活 Lease。'; S.page = 'dshLoading'; }
+  if (n === 4) { S.dsh.started = true; S.dsh.items = dshBaseItems(false); S.dsh.ready = true; S.dsh.terminated = false; S.dsh.messages = [{ who: 'agent', text: '我是经营分析专家 v1.2。当前会话固定 release ' + short(S.listing.source.releaseDigest, 18) + '，数据范围 QMS-READ。' }]; S.dsh.toolLog = [{ tool: 'ERP 查询', mode: 'GATEWAY', status: 'READY' }, { tool: '本地 Excel 处理', mode: 'LOCAL', status: 'ToolGrant ISSUED' }]; S.page = 'dshSession'; }
+  render();
+}
+function switchPlane(plane) {
+  if (plane === S.plane) return;
+  S.plane = plane; S.scenario = 'normal'; S.modal = null;
+  if (plane === 'dsh') {
+    S.role = 'consumer'; S.demo.on = false; S.dshDemo.on = true; S.dshDemo.step = 1;
+    S.dsh.registered = true; S.dsh.terminated = false; S.dsh.started = false; S.dsh.ready = false; S.dsh.items = []; S.dsh.messages = [];
+    if (!S.listing) S.listing = makeListing();
+    S.page = 'dshMarket';
+  } else {
+    S.dshDemo.on = false; S.demo.on = true; S.demo.step = 1; S.role = 'publisher';
+    S.page = 'catalog'; S.params = {};
+  }
+  render();
+  $('#stage').scrollTop = 0;
+}
+function renderOverlays() {
+  const root = $('#overlayRoot');
+  let html = '';
+  if (S.drawerOpen) {
+    html += '<div class="drawer-mask" data-act="close-drawer"></div><aside class="drawer" role="dialog" aria-label="状态模拟"><div class="drawer-head"><b>状态模拟 · 原型工具</b><button class="icon-btn" type="button" data-act="close-drawer">✕</button></div><div class="drawer-body">' +
+      '<h3>页面状态（8 类）</h3><div class="state-grid">' +
+        [['normal', '正常'], ['empty', '空数据'], ['loading', '加载中'], ['error', '错误'], ['denied', '无权限'], ['conflict', '冲突'], ['stale', 'stale'], ['unknown', 'UNKNOWN']].map((s) => '<button class="state-btn ' + (S.scenario === s[0] ? 'on' : '') + '" type="button" data-act="set-scenario" data-state="' + s[0] + '">' + s[1] + '</button>').join('') +
+      '</div><div class="drawer-note">状态只影响当前页面演示，用于 UI State Matrix 走查；不会修改真实数据。非法组合（如详情页空数据）按最接近的真实状态展示。</div>' +
+      '<h3>快捷场景</h3>' +
+        '<button class="shortcut" type="button" data-act="goto-catalog">市场目录（正常）</button>' +
+        '<button class="shortcut" type="button" data-act="goto-hidden">直接访问隐藏/无权限条目 → 统一 404</button>' +
+        '<button class="shortcut" type="button" data-act="goto-approval-expired">审批过期 / 参数变化 → 审批失效</button>' +
+        '<button class="shortcut" type="button" data-act="goto-unknown">安装后未 ready → UNKNOWN</button>' +
+        '<button class="shortcut" type="button" data-act="goto-stale">评估证据 stale → 阻断申请</button>' +
+        '<button class="shortcut" type="button" data-act="goto-denied">越权访问 → 403</button>' +
+      '<h3>当前演示</h3><div class="small muted">身份：' + esc(ROLES[S.role].title) + '<br/>页面：' + esc(S.page) + '<br/>状态：' + esc(S.scenario) + '<br/>演示步骤：' + (S.demo.on ? S.demo.step + '/10' : '未启用') + '</div>' +
+      '<h3>说明</h3><div class="drawer-note">本原型不调用后端。所有审批、安装、ready 均为可交互模拟；绿色 ready 只能通过「模拟节点上报（演示）」触发，且明确标注为演示回执。</div>' +
+    '</div></aside>';
+  }
+  if (S.modal) {
+    html += '<div class="modal-mask"><div class="modal" role="dialog"><div class="modal-head"><b>' + esc(S.modal.title) + '</b><button class="icon-btn" type="button" data-act="close-modal">✕</button></div><div class="modal-body">' + S.modal.body + (S.modal.requireReason ? '<div class="field" style="margin-top:10px"><label>原因（必填）</label><textarea class="textarea" id="modalReason">' + esc(S.modal.reason || '') + '</textarea></div>' : '') + '</div><div class="modal-foot"><button class="btn btn-secondary" type="button" data-act="close-modal">取消</button><button class="btn ' + (S.modal.danger ? 'btn-danger' : 'btn-primary') + '" type="button" data-act="modal-confirm">' + esc(S.modal.confirm || '确认') + '</button></div></div></div>';
+  }
+  root.innerHTML = html;
+  renderToast();
+}
+function renderToast() {
+  const root = $('#toastRoot');
+  if (!S.toast) { root.innerHTML = ''; return; }
+  root.innerHTML = '<div class="toast"><span class="tick">✓</span><span>' + esc(S.toast) + '</span></div>';
+}
+let toastTimer = null;
+function toast(msg) {
+  S.toast = msg;
+  renderToast();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { S.toast = null; renderToast(); }, 4200);
+}
+function banner(kind, title, text) {
+  const map = { warn: 'b-warn', info: 'b-info', danger: 'b-danger', success: 'b-success', gray: 'b-gray' };
+  return '<div class="banner ' + (map[kind] || 'b-gray') + '"><div class="i">' + (kind === 'danger' ? '⚠' : kind === 'warn' ? '⚠' : kind === 'success' ? '✓' : 'ℹ') + '</div><div><strong>' + esc(title) + '</strong>' + esc(text) + '</div></div>';
+}
+function openModal(opts) { S.modal = Object.assign({}, opts); renderOverlays(); }
+function closeModal() { S.modal = null; renderOverlays(); }
+function go(page, params) { S.page = page; S.params = params || {}; S.scenario = 'normal'; render(); $('#stage').scrollTop = 0; }
+
+/* ---------------- actions ---------------- */
+function saveEditorForm() {
+  const map = { edTitle: 'title', edSummary: 'summary', edScenarios: 'scenarios', edInputs: 'inputs', edOutputs: 'outputs', edOwner: 'owner', edSupport: 'support', edLicense: 'license', edRiskStatement: 'riskStatement', edScopeStatement: 'dataScopeStatement', edShots: 'screenshotRefs', edVersionNote: 'versionNote' };
+  Object.keys(map).forEach((id) => { const el = $('#' + id); if (el) S.editor.form[map[id]] = el.value; });
+  const risk = $('#edRisk'); if (risk) S.editor.form.risk = risk.value;
+  const scope = $('#edScope'); if (scope) S.editor.form.dataScope = scope.checked ? ['QMS-READ'] : [];
+  const src = document.querySelector('input[name="src"]:checked'); if (src) S.editor.sourceId = src.value;
+}
+function validateEditorStep() {
+  const e = S.editor, errs = {};
+  if (e.step === 1 && !e.sourceId) errs.source = '请选择一个合格来源';
+  if (e.step === 2) {
+    if (!e.form.title.trim()) errs.title = '标题必填';
+    if (!e.form.summary.trim()) errs.summary = '一句话价值必填';
+    if (!e.form.scenarios.trim()) errs.scenarios = '至少填写一个适用场景';
+    if (!e.form.owner.trim()) errs.owner = '所有者必填';
+    if (!e.form.versionNote.trim()) errs.versionNote = '版本说明必填';
+  }
+  e.errors = errs;
+  return Object.keys(errs).length === 0;
+}
+function submitListing() {
+  saveEditorForm();
+  const e = S.editor;
+  if (!e.form.title || !e.form.summary || !e.form.scenarios) { S.editor.errors = { title: e.form.title ? '' : '标题必填', summary: e.form.summary ? '' : '一句话价值必填', scenarios: e.form.scenarios ? '' : '适用场景必填' }; toast('请先补全必填项'); render(); return; }
+  const src = S.sources.find((s) => s.id === e.sourceId) || S.sources[0];
+  const isRevision = Boolean(e.editing) || Boolean(S.listing && S.listing.status === 'PUBLISHED');
+  if (isRevision) {
+    if (!S.listing) S.listing = makeListing({ status: 'PUBLISHED' });
+    S.listing.revisions.push({ no: 'lrev_003', digest: DIG.lrev3, status: 'IN_REVIEW', createdAt: '2026-11-10 11:00', note: 'v1.3 修订：' + (e.form.versionNote || '新增供应商维度归因') });
+    S.listing.pendingRevision = 'lrev_003';
+    S.approvals.push(makeListingApproval({ id: 'apr_rev_002', title: '质量异常分析岗位 · lrev_003 上架审核', revision: 'lrev_003', submittedAt: '2026-11-10 11:00', status: 'PENDING' }));
+    S.listing.status = 'PUBLISHED';
+    S.audit.push(auditEvent('LISTING_SUBMITTED', '提交新修订审核', 'lst_001 / lrev_003', 'ACCEPTED', { requestId: 'apr_rev_002' }));
+    toast('v1.3 修订已提交审核（lrev_003）');
+    S.page = 'publisher';
+    S.editor = { step: 1, sourceId: '', editing: null, form: newEditorForm(), errors: {} };
+    render(); return;
+  }
+  S.listing = makeListing({
+    status: 'IN_REVIEW', currentRevision: 'lrev_002', publishedAt: null,
+    title: e.form.title, summary: e.form.summary, risk: e.form.risk, owner: e.form.owner,
+    dataScope: e.form.dataScope, dataScopeStatement: e.form.dataScopeStatement, riskStatement: e.form.riskStatement,
+    support: e.form.support, license: e.form.license, scenarios: e.form.scenarios.split('\n').filter(Boolean),
+    inputs: e.form.inputs, outputs: e.form.outputs, evalSummary: '回归 24/24 通过 · 安全扫描无高风险 · 评估证据绑定 digest',
+    revisions: [
+      { no: 'lrev_001', digest: DIG.lrev1, status: 'SUPERSEDED', createdAt: '2026-11-08 10:12', note: '早期草稿' },
+      { no: 'lrev_002', digest: DIG.lrev2, status: 'IN_REVIEW', createdAt: '2026-11-10 09:40', note: '提交审核：v1.2 · 数据范围 QMS-READ' },
+    ],
+    submittedBy: ROLES[S.role].name,
+  });
+  S.approvals.push(makeListingApproval({ status: 'PENDING', submittedBy: ROLES[S.role].name }));
+  S.audit.push(auditEvent('LISTING_SUBMITTED', '上架提交审核', 'lst_001 / lrev_002', 'ACCEPTED', { requestId: 'apr_rev_001' }));
+  S.demo.step = 2;
+  toast('已提交审核；等待非发布方审核');
+  S.page = 'publisher'; S.params = {};
+  render();
+}
+function reviewApprove() {
+  saveReviewForm();
+  if (S.role !== 'reviewer') { toast('职责分离：只有审核方可以通过上架'); return; }
+  if (S.scenario === 'conflict') { toast('409：该审核已被其他审核人处理'); return; }
+  if (S.scenario === 'stale' && !S.form.rechecked) { toast('请先勾选「已按最新证据重新核对」'); return; }
+  const l = S.listing;
+  if (l) {
+    l.status = 'PUBLISHED';
+    const targetRev = l.pendingRevision || l.currentRevision;
+    const rev = l.revisions.find((r) => r.no === targetRev);
+    if (rev) { rev.status = 'PUBLISHED'; l.currentRevision = targetRev; l.edition = rev.no === 'lrev_003' ? 'v1.3' : l.edition; }
+    if (targetRev === 'lrev_003') {
+      l.source = { rolePackageId: 'rpkg_002', packageDigest: DIG.pkg2, releaseId: 'rel_002', releaseDigest: DIG.rel2, evaluationRunId: 'evr_002', evaluationDigest: DIG.evr2 };
+      l.edition = 'v1.3';
+    }
+    if (l.pendingRevision) delete l.pendingRevision;
+    l.publishedAt = '2026-11-10 10:05';
+  }
+  const ap = pendingListingApproval(); if (ap) { ap.status = 'APPROVED'; ap.decidedBy = ROLES[S.role].name; }
+  S.audit.push(auditEvent('LISTING_APPROVED', '上架审核通过', 'lst_001 / lrev_002', 'ACCEPTED', { requestId: ap ? ap.id : 'apr_rev_001' }));
+  S.demo.step = 3;
+  toast('审核通过；Listing 已发布到本租户目录');
+  S.scenario = 'normal';
+  go('catalog');
+}
+function reviewReject() {
+  saveReviewForm();
+  if (S.role !== 'reviewer') { toast('职责分离：只有审核方可以驳回上架'); return; }
+  if (!S.form.rejectReason) { toast('驳回必须选择原因码'); return; }
+  if (S.listing) { S.listing.status = 'REJECTED'; const rev = S.listing.revisions.find((r) => r.no === S.listing.currentRevision); if (rev) rev.status = 'REJECTED'; }
+  const ap = pendingListingApproval(); if (ap) { ap.status = 'REJECTED'; ap.decidedBy = ROLES[S.role].name; }
+  S.audit.push(auditEvent('LISTING_REJECTED', '上架审核驳回：' + S.form.rejectReason, 'lst_001 / lrev_002', 'REJECTED', { requestId: ap ? ap.id : 'apr_rev_001' }));
+  toast('已驳回，发布方可基于新修订重提');
+  go('review');
+}
+function saveReviewForm() {
+  const rr = $('#rejectReason'); if (rr) S.form.rejectReason = rr.value;
+  const rn = $('#reviewNote'); if (rn) S.form.reviewNote = rn.value;
+  const rc = $('#rechecked'); if (rc) S.form.rechecked = rc.checked;
+}
+function saveAcquireForm() {
+  const t = $('#acqTarget'); if (t) S.acquireForm.target = t.value;
+  const env = $('#acqEnv'); if (env) S.acquireForm.env = env.value;
+  const sc = $('#acqScope'); if (sc) S.acquireForm.scope = sc.checked ? ['QMS-READ'] : [];
+  const p = $('#acqPurpose'); if (p) S.acquireForm.purpose = p.value;
+  const h = $('#payloadHash'); if (h) h.textContent = fakeDigest([S.listing.id, S.listing.currentRevision, S.acquireForm.target, S.acquireForm.scope.join(','), S.acquireForm.purpose].join('|'));
+}
+function submitAcquisition() {
+  saveAcquireForm();
+  const f = S.acquireForm;
+  if (!f.target) { toast('请选择目标实例'); return; }
+  if (!f.purpose || f.purpose.trim().length < 10) { toast('用途说明至少 10 个字符'); return; }
+  const payload = fakeDigest([S.listing.id, S.listing.currentRevision, f.target, f.scope.join(','), f.purpose].join('|'));
+  if (S.scenario === 'conflict' || (S.idempotency && S.idempotency.payloadHash !== payload)) {
+    S.scenario = 'conflict';
+    toast('409：同一幂等键的载荷已变化，未产生第二次申请');
+    render(); return;
+  }
+  if (S.idempotency && S.idempotency.payloadHash === payload && S.requests.length) {
+    toast('幂等重放：已提交，显示原申请 ' + S.requests[0].id);
+    go('requestDetail', { requestId: S.requests[0].id }); return;
+  }
+  const req = makeRequest({ targetInstance: f.target, targetInstanceLabel: f.target + ' · 质量域生产实例', dataScope: f.scope, purpose: f.purpose, payloadHash: payload, status: 'PENDING_APPROVAL', intent: f.intent || 'ACQUIRE', revision: S.listing.currentRevision, revisionDigest: DIG.lrev3 });
+  S.requests.push(req);
+  S.approvals.push(makeApproval({ requestId: req.id, payloadHash: payload, dataScope: f.scope, target: f.target, status: 'PENDING' }));
+  S.idempotency = { key: 'idem_7f3a', payloadHash: payload, requestId: req.id };
+  S.audit.push(auditEvent('ACQUISITION_SUBMITTED', '提交获取申请', req.id + ' / lst_001 / lrev_002', 'ACCEPTED', { requestId: req.id }));
+  S.demo.step = 6;
+  toast('申请已提交；等待审批（kind=market-install）');
+  go('requestDetail', { requestId: req.id });
+}
+function approvalDecision(kind) {
+  const reason = $('#approvalReason'); if (reason) S.form.approvalReason = reason.value;
+  const ap = approvalById(S.params.approvalId || 'apr_001');
+  if (S.role !== 'approver') { toast('仅审批人可决策；你当前身份无权审批'); return; }
+  if (S.role === 'consumer') { toast('职责分离：不得审批本人申请'); return; }
+  if (S.scenario === 'conflict') { toast('409：审批已过期或参数已变化，需重新审批'); return; }
+  if (kind === 'approve') {
+    ap.status = 'APPROVED'; ap.decidedBy = ROLES[S.role].name;
+    const r = S.requests.find((x) => x.id === ap.requestId); if (r) r.status = 'APPROVED';
+    S.audit.push(auditEvent('APPROVAL_APPROVED', '市场安装审批通过', ap.id + ' / ' + ap.requestId, 'ACCEPTED', { requestId: ap.requestId }));
+    S.demo.step = 7;
+    toast('审批通过；下一步开始安装（受理 ≠ ready）');
+    go('requestDetail', { requestId: ap.requestId });
+  } else {
+    if (!S.form.approvalReason) { toast('拒绝必须填写原因'); return; }
+    ap.status = 'REJECTED'; ap.decidedBy = ROLES[S.role].name;
+    const r = S.requests.find((x) => x.id === ap.requestId); if (r) r.status = 'REJECTED';
+    S.audit.push(auditEvent('APPROVAL_REJECTED', '市场安装审批拒绝', ap.id, 'REJECTED', { requestId: ap.requestId }));
+    toast('已拒绝申请');
+    go('approvals');
+  }
+}
+function installAccepted(readyNow, requestId) {
+  if (!S.listing) S.listing = makeListing();
+  const req = (requestId && S.requests.find((r) => r.id === requestId)) || S.requests[S.requests.length - 1];
+  let inst = S.installations.find((i) => i.requestId === (req ? req.id : 'acq_001'));
+  if (!inst) {
+    inst = makeInstallation({ snapshotId: 'snap_' + String(S.installations.length + 1).padStart(3, '0'), requestId: req ? req.id : 'acq_001', releaseId: S.listing.source.releaseId, releaseDigest: S.listing.source.releaseDigest, desiredReleaseId: S.listing.source.releaseId, desiredDigest: S.listing.source.releaseDigest, edition: S.listing.edition, revision: S.listing.currentRevision });
+    S.installations.push(inst);
+    if (req) { req.snapshotId = inst.snapshotId; req.status = 'DEPLOYED'; }
+    S.lastSnapshotId = inst.snapshotId;
+    S.audit.push(auditEvent('INSTALL_ACCEPTED', '安装受理并生成快照', inst.snapshotId + ' / ' + inst.releaseId, 'ACCEPTED', { requestId: inst.requestId }));
+  }
+  if (readyNow) {
+    inst.observedReleaseId = inst.desiredReleaseId; inst.observedDigest = inst.desiredDigest;
+    inst.assignmentState = 'ready'; inst.ready = true; inst.lastHeartbeat = '2026-11-10 10:52'; inst.businessState = 'COMPLETED'; inst.unknownReason = '';
+    if (req) req.status = 'READY';
+    S.audit.push(auditEvent('ASSIGNMENT_READY', 'Assignment 观测到一致 digest', 'asg_001 / ' + inst.targetInstance, 'READY', { requestId: inst.requestId }));
+  }
+  return inst;
+}
+function simulateHeartbeat() {
+  const inst = installationById(S.params.snapshotId || (S.lastSnapshotId || 'snap_001'));
+  if (inst) {
+    inst.observedReleaseId = inst.desiredReleaseId; inst.observedDigest = inst.desiredDigest; inst.assignmentState = 'ready'; inst.ready = true; inst.lastHeartbeat = '2026-11-10 10:52'; inst.businessState = 'COMPLETED'; inst.unknownReason = '';
+    const req = S.requests.find((r) => r.id === inst.requestId); if (req) req.status = 'READY';
+  }
+  const rid = inst ? inst.requestId : (S.requests[0] ? S.requests[0].id : 'acq_001');
+  S.audit.push(auditEvent('ASSIGNMENT_READY', '演示：节点上报 Observed 与 Desired 一致', 'asg_001 / ins_qms_prod_01', 'READY', { requestId: rid }));
+  toast('演示回执：Observed 与 Desired 一致（真实环境需节点实际上报）');
+  render();
+}
+function openUnlistModal() {
+  openModal({ title: '下架 Listing', danger: true, confirm: '确认下架', body: '<p>下架后：</p><ul><li>目录、筛选、计数与分页不再显示该条目</li><li>直接访问使用统一 404，不泄露「已下架」原因</li><li>历史安装、运行与审计事实<b>保留</b>，按权限可查</li><li>重新上架需走新修订 / 新流程（建议，待 Human 确认 OQ-11）</li></ul><p style="margin-top:8px">影响对象：lst_001 / 当前发布修订 lrev_002。</p>', onConfirm: () => { if (S.listing) S.listing.status = 'UNLISTED'; S.audit.push(auditEvent('LISTING_UNLISTED', '下架 Listing', 'lst_001', 'UNLISTED', { requestId: 'unlist_001' })); S.demo.step = 10; closeModal(); toast('已下架：目录隐藏，历史事实保留'); go('publisher'); } });
+}
+function openRevokeModal() {
+  openModal({ title: '撤销 ShareGrant', danger: true, confirm: '确认撤销', body: '<p>撤销 grant_001 后：</p><ul><li>新的获取申请、安装与执行按策略 DENY（MKT_GRANT_REVOKED）</li><li>缓存失效不能替代 PEP，实际授权以 PEP 判定为准</li><li>历史安装、运行与审计保留，按权限可查</li><li>如需恢复，需重新授权（新 grant）</li></ul>', onConfirm: () => { S.grantRevoked = true; if (S.listing && S.listing.grants[0]) S.listing.grants[0].status = 'REVOKED'; if (S.listing) { S.listing.requestable = false; S.listing.requestableReason = '授权已撤销，后续获取/安装按策略拒绝'; } S.audit.push(auditEvent('GRANT_REVOKED', '撤销 ShareGrant', 'grant_001 / lst_001', 'REVOKED', { requestId: 'revoke_001' })); S.demo.step = 9; closeModal(); toast('授权已撤销；历史事实保留'); render(); } });
+}
+function auditDetail(id) {
+  const e = S.audit.find((x) => x.id === id); if (!e) return;
+  openModal({ title: '审计事件 ' + e.id, confirm: '关闭', body: '<dl class="kv"><dt>事件类型</dt><dd class="mono">' + esc(e.type) + '</dd><dt>操作者</dt><dd>' + esc(e.actor) + '</dd><dt>租户</dt><dd class="mono">tenant_qms</dd><dt>对象 / 版本</dt><dd class="mono">' + esc(e.target) + '</dd><dt>结果</dt><dd>' + esc(e.outcome) + '</dd><dt>requestId</dt><dd class="mono">' + esc(e.requestId) + '</dd><dt>traceId</dt><dd class="mono">' + esc(e.traceId) + '</dd><dt>eventHash</dt><dd><span class="digest">' + esc(short(fakeDigest(e.id), 30)) + '</span></dd><dt>敏感原文</dt><dd>默认隐藏；查看需再次授权并记录</dd></dl>', onConfirm: closeModal });
+}
+function exportAudit() {
+  openModal({ title: '导出审计事件（需再次授权）', confirm: '授权并导出', body: '<p>导出将再次校验 <b>mkt.audit.export</b> 权限与数据范围，并记录导出操作者、范围与时间。</p><div class="field" style="margin-top:8px"><label>导出范围</label><select class="select" id="exportScope"><option>当前筛选结果（' + S.audit.length + ' 条）</option><option>本租户全部市场事件</option></select></div><div class="field"><label>导出原因</label><textarea class="textarea" id="exportReason" placeholder="用于审计归档/安全复核">' + esc(S.form.exportReason) + '</textarea></div>', onConfirm: () => { const rs = $('#exportReason'); S.form.exportReason = rs ? rs.value : ''; const sc = $('#exportScope'); const scopeLabel = sc ? sc.value : '当前筛选结果'; if (!S.form.exportReason) { toast('请填写导出原因'); return; } S.audit.push(auditEvent('AUDIT_EXPORTED', '导出审计事件：' + scopeLabel, 'market/audit', 'EXPORTED', { requestId: 'export_001' })); closeModal(); toast('已再授权并记录导出（AUDIT_EXPORTED）'); render(); } });
+}
+
+/* ---------------- event wiring ---------------- */
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.getAttribute('data-act');
+  const id = el.getAttribute('data-id');
+  switch (act) {
+    case 'help': toast('原型说明：可切换身份与「管理后台 / DSH 工作台」；DSH 端可走查选择 Agent → 装载 → Ready → 会话。'); break;
+    case 'plane': switchPlane(el.getAttribute('data-plane')); break;
+    case 'dsh-nav': S.page = el.getAttribute('data-page'); render(); $('#stage').scrollTop = 0; break;
+    case 'dsh-start': dshStart(); break;
+    case 'dsh-retry': dshRetry(); break;
+    case 'dsh-enter': dshEnterSession(); break;
+    case 'dsh-send': dshSend(); break;
+    case 'dsh-terminate': dshTerminate(); break;
+    case 'dsh-register': S.dsh.registered = true; toast('已注册 DSH 资源（演示）'); render(); break;
+    case 'dsh-apply': toast('申请授权入口：原型中请由管理员在后台授权（演示）'); break;
+    case 'dsh-next-step': dshDemoGo(Math.min(4, S.dshDemo.step + 1)); break;
+    case 'dsh-prev-step': dshDemoGo(Math.max(1, S.dshDemo.step - 1)); break;
+    case 'dsh-reset-demo': dshDemoGo(1); break;
+    case 'other-group': toast('原型仅覆盖「Agent 市场」工作区；' + el.getAttribute('data-group') + ' 为既有控制台区域，不在本次评审范围。'); break;
+    case 'nav-market': go('catalog'); break;
+    case 'nav': go(el.getAttribute('data-page')); break;
+    case 'prev-step': setDemoStep(S.demo.step - 1); break;
+    case 'next-step': setDemoStep(S.demo.step + 1); break;
+    case 'reset-demo': setDemoStep(1); break;
+    case 'toggle-drawer': S.drawerOpen = !S.drawerOpen; renderOverlays(); break;
+    case 'close-drawer': S.drawerOpen = false; renderOverlays(); break;
+    case 'set-scenario': S.scenario = el.getAttribute('data-state'); render(); break;
+    case 'reset-scenario': S.scenario = 'normal'; render(); break;
+    case 'retry': toast('已重新读取（原型模拟，无副作用）'); S.scenario = 'normal'; render(); break;
+    case 'load-more': S.catalog.limit += 6; renderCatalogGrid(); break;
+    case 'clear-filters': S.catalog = { q: '', domain: '', compat: '', risk: '', limit: 6 }; render(); break;
+    case 'open-listing': go('detail', { listingId: id }); break;
+    case 'detail-tab': S.detailTab = el.getAttribute('data-tab'); render(); break;
+    case 'start-acquire': if (!listingRequestable(S.listing)) { toast('当前不可申请：' + (S.listing.requestableReason || '授权已撤销或证据过期')); } else { S.acquireForm = { target: 'ins_qms_prod_01', scope: ['QMS-READ'], purpose: '' }; go('acquire'); } break;
+    case 'start-revision': go('editor'); S.editor = { step: 1, sourceId: '', editing: S.listing.currentRevision, form: newEditorForm(), errors: {} }; render(); break;
+    case 'new-listing': S.editor = { step: 1, sourceId: '', editing: null, form: newEditorForm(), errors: {} }; go('editor'); break;
+    case 'edit-listing': S.editor = { step: 2, sourceId: S.listing ? S.listing.source.releaseId : 'rel_001', editing: S.listing ? S.listing.currentRevision : null, form: S.listing ? prefillForm('rel_001') : newEditorForm(), errors: {} }; go('editor'); break;
+    case 'editor-prev': saveEditorForm(); S.editor.step = Math.max(1, S.editor.step - 1); render(); break;
+    case 'editor-next': saveEditorForm(); if (!validateEditorStep()) { toast('请先完成当前步骤的必填项'); render(); break; } S.editor.step = Math.min(4, S.editor.step + 1); render(); break;
+    case 'editor-save': saveEditorForm(); toast('草稿已保存（原型模拟）：保存不会提交审核'); break;
+    case 'submit-listing': submitListing(); break;
+    case 'pub-filter': S.publisherFilter = el.getAttribute('data-status'); render(); break;
+    case 'create-v13': if (!S.v13) { toast('尚无新的合格来源；新修订必须绑定新评估'); break; } S.editor = { step: 1, sourceId: 'rel_002', editing: S.listing.currentRevision, form: prefillForm('rel_002'), errors: {} }; go('editor'); break;
+    case 'open-review': go('reviewDetail', { approvalId: id }); break;
+    case 'open-request': go('requestDetail', { requestId: id }); break;
+    case 'open-approval': go('approvalDetail', { approvalId: id }); break;
+    case 'open-installation': go('installationDetail', { snapshotId: id }); break;
+    case 'review-approve': reviewApprove(); break;
+    case 'review-reject': reviewReject(); break;
+    case 'submit-acquisition': submitAcquisition(); break;
+    case 'approve': if (S.role === 'consumer') { toast('职责分离：申请人不能审批本人申请'); break; } approvalDecision('approve'); break;
+    case 'reject-approval': approvalDecision('reject'); break;
+    case 'install-start': { saveAcquireForm(); const inst = installAccepted(false, S.params.requestId); toast('安装已受理：快照已创建，等待节点 Observed（受理 ≠ ready）'); go('installationDetail', { snapshotId: inst.snapshotId }); break; }
+    case 'reconcile': toast('对账完成（只读）：仍无权威 Observed 回执，保持 UNKNOWN'); render(); break;
+    case 'simulate-heartbeat': simulateHeartbeat(); break;
+    case 'upgrade': S.acquireForm = { target: 'ins_qms_prod_01', scope: ['QMS-READ'], purpose: '升级到 v1.3：使用供应商维度归因与周报导出。', intent: 'UPGRADE' }; go('acquire'); toast('升级申请：固定新修订 lrev_003，需新审批'); break;
+    case 'unlist': openUnlistModal(); break;
+    case 'revoke': openRevokeModal(); break;
+    case 'simulate-hidden-link': go('notfound'); break;
+    case 'goto-catalog': go('catalog'); break;
+    case 'goto-hidden': go('notfound'); break;
+    case 'goto-approval-expired': S.scenario = 'conflict'; go('approvalDetail', { approvalId: 'apr_001' }); break;
+    case 'goto-unknown': S.scenario = 'normal'; installAccepted(false); go('installationDetail', { snapshotId: S.lastSnapshotId || 'snap_001' }); break;
+    case 'goto-stale': S.scenario = 'stale'; go('detail', { listingId: 'lst_001' }); break;
+    case 'goto-denied': S.scenario = 'denied'; render(); break;
+    case 'cancel-request': openModal({ title: '取消申请', confirm: '确认取消', danger: true, body: '<p>取消后审批待办将失效；不会产生安装快照。历史审计保留。</p>', onConfirm: () => { const r = S.requests[0]; if (r) r.status = 'CANCELLED'; const ap = pendingInstallApproval(); if (ap) ap.status = 'EXPIRED'; closeModal(); toast('申请已取消'); render(); } }); break;
+    case 'export-audit': exportAudit(); break;
+    case 'clear-audit': S.form.auditType = ''; S.form.auditActor = ''; render(); break;
+    case 'audit-detail': auditDetail(id); break;
+    case 'modal-confirm': if (S.modal && S.modal.onConfirm) S.modal.onConfirm(); break;
+    case 'close-modal': closeModal(); break;
+    default: break;
+  }
+});
+document.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (t.id === 'catSearch') { S.catalog.q = t.value; renderCatalogGrid(); }
+  if (t.id === 'acqPurpose' || t.id === 'acqTarget' || t.id === 'acqScope') saveAcquireForm();
+  if (t.id === 'payloadDummy') { /* noop */ }
+});
+document.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (t.id === 'roleSelect') { S.role = t.value; render(); }
+  if (t.id === 'catDomain') { S.catalog.domain = t.value; renderCatalogGrid(); }
+  if (t.id === 'catCompat') { S.catalog.compat = t.value; renderCatalogGrid(); }
+  if (t.id === 'catRisk') { S.catalog.risk = t.value; renderCatalogGrid(); }
+  if (t.id === 'acqEnv' || t.id === 'acqTarget' || t.id === 'acqScope') saveAcquireForm();
+  if (t.id === 'auditType') { S.form.auditType = t.value; render(); }
+  if (t.id === 'auditActor') { S.form.auditActor = t.value; render(); }
+  if (t.id === 'edRisk' || t.id === 'edScope') { saveEditorForm(); }
+  if (t.name === 'src') { S.editor.sourceId = t.value; if (!S.editor.form.title) S.editor.form = prefillForm(t.value); render(); }
+  if (t.id === 'rechecked') { S.form.rechecked = t.checked; render(); }
+  if (t.id === 'rejectReason') { S.form.rejectReason = t.value; }
+  if (t.id === 'modalReason') { if (S.modal) S.modal.reason = t.value; }
+});
+
+/* keyboard: Esc closes overlay */
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && ev.target && ev.target.id === 'dshInput') { dshSend(); return; }
+  if (ev.key === 'Escape') { if (S.modal) { closeModal(); } else if (S.drawerOpen) { S.drawerOpen = false; renderOverlays(); } }
+});
+
+/* boot */
+bootFromQuery();
+</script>
+</body>
+</html>

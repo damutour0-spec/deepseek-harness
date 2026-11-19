@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "LLM Replay (Regression Gate)",
+    "description": "Enables dsh-llm-replay snapshot playback for keyless regression gating."
+  }
+}

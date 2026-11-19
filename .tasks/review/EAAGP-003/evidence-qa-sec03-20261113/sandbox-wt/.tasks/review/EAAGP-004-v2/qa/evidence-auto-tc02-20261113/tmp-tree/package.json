@@ -1,0 +1,14 @@
+{
+  "name": "dsh-enterprise-agent-platform",
+  "version": "3.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node scripts/regression.mjs",
+    "test:core": "node scripts/regression.mjs --core",
+    "test:ui": "node scripts/regression.mjs --ui"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

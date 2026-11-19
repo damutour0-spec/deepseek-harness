@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "eaagp-design-e0-result-v1",
+  "taskId": "EAAGP-001",
+  "domain": "数字资产中心",
+  "evidenceLevel": "DESIGN-E0",
+  "executedAt": "2026-11-10T09:35:43+08:00",
+  "durationMs": 8.054,
+  "workingDirectory": "E:\\work\\deepseek harness",
+  "command": "python .tasks/review/validation/run_validation.py --domain EAAGP-001",
+  "python": "3.15.1",
+  "scriptSha256": {
+    "common.py": "cfe4ea30f7e4912e44f595f15f405a6b1d17228fd472adadf56ec8e066f1899e",
+    "run_validation.py": "efe77a85083edadb42683c0fe7b18a50fb4185715a1574ddb50d17b168a8b57d",
+    "ast_scenarios.py": "a92192a255b8a7f5496d9c799be549981471914c6753fcc5e57bb7ce26e28ed2"
+  },
+  "overallStatus": "PASS",
+  "schemaChecks": [
+    {
+      "id": "SCHEMA-POSITIVE",
+      "status": "PASS",
+      "details": "正例符合 JSON Schema"
+    },
+    {
+      "id": "SCHEMA-NEG-REQUIRED",
+      "status": "PASS",
+      "details": [
+        "$.assetVersion: required property 'id' is missing"
+      ]
+    },
+    {
+      "id": "SCHEMA-NEG-ADDITIONAL",
+      "status": "PASS",
+      "details": [
+        "$.assetVersion: unexpected property 'unexpectedField'"
+      ]
+    },
+    {
+      "id": "SCHEMA-SEMANTIC",
+      "status": "PASS",
+      "details": "示例 digest、跨对象绑定和业务不变量一致"
+    }
+  ],
+  "scenarioCount": 14,
+  "scenarioPassed": 14,
+  "scenarios": [
+    {
+      "id": "AST-01",
+      "title": "规范化冻结与不可变",
+      "status": "PASS",
+      "actual": "规范化键序不改变 digest；冻结内容修改被拒绝"
+    },
+    {
+      "id": "AST-02",
+      "title": "revision 并发冲突",
+      "status": "PASS",
+      "actual": "旧 revision 无版本副作用；匹配 revision 正常冻结"
+    },
+    {
+      "id": "AST-03",
+      "title": "跨租户消费禁止与物化消费",
+      "status": "PASS",
+      "actual": "跨租户 consume 一律 DENY；consume/export/旧名 Grant 创建即拒；90 天上限强制；物化自有版本方可消费 (H-SEC-02)"
+    },
+    {
+      "id": "AST-04",
+      "title": "Variant 确定性物化与禁改字段",
+      "status": "PASS",
+      "actual": "同输入同键、parent 变化新键；秘密字段禁覆盖"
+    },
+    {
+      "id": "AST-05",
+      "title": "Candidate 门禁与草稿边界",
+      "status": "PASS",
+      "actual": "缺回归阻断；成功只创建 Draft；旧评审不覆盖新 revision"
+    },
+    {
+      "id": "AST-06",
+      "title": "部分影响分析禁止安全结论",
+      "status": "PASS",
+      "actual": "partial／truncated 均禁止“全部安全”结论"
+    },
+    {
+      "id": "AST-07",
+      "title": "六段幂等键与作用域隔离",
+      "status": "PASS",
+      "actual": "六段键隔离 actor_kind/actor；IN_PROGRESS 返回首次进行中；路由模板归一化；旧键记录隔离"
+    },
+    {
+      "id": "AST-08",
+      "title": "精确依赖与硬环检测",
+      "status": "PASS",
+      "actual": "精确依赖目标存在；hard 环可检测并阻断"
+    },
+    {
+      "id": "AST-09",
+      "title": "权威闭包缺失/预算检测",
+      "status": "PASS",
+      "actual": "缺失目标失败关闭；预算耗尽标记 partial 且摘要不同；传递 hard 边完整入闭包 (REQ-AST-008, 4.8)"
+    },
+    {
+      "id": "AST-10",
+      "title": "物化幂等与并发一致性",
+      "status": "PASS",
+      "actual": "物化幂等：同键同载荷返回首结果；不同 materializerVersion 新键 (REQ-AST-007, 4.5)"
+    },
+    {
+      "id": "AST-11",
+      "title": "read 撤权级联",
+      "status": "PASS",
+      "actual": "撤权下一请求即时生效；新 read 授权恢复可见性；read 永不隐含 consume (REQ-AST-002, 4.9)"
+    },
+    {
+      "id": "AST-12",
+      "title": "Action 注册表唯一与 fail-closed",
+      "status": "PASS",
+      "actual": "canonical 名全部注册；旧名仅存于 aliases；非法/未注册名 fail-closed；审计映射无 actor 语义 (C-01)"
+    },
+    {
+      "id": "AST-13",
+      "title": "Principal 权威身份与 Decision",
+      "status": "PASS",
+      "actual": "身份只取服务端 Principal；请求体提示不改决策；ownerTenant 与 selectedTenant 不混用；Decision 字段齐备 (C-02)"
+    },
+    {
+      "id": "AST-14",
+      "title": "闭包快照失效与自报不信任",
+      "status": "PASS",
+      "actual": "闭包服务端权威；自报摘要一律 CLOSURE_MISMATCH；节点/边/Grant 变化轮换 digest 与 snapshotId；撤权级联失效 (C-06)"
+    }
+  ],
+  "notRun": [
+    "production source tests",
+    "PostgreSQL and migration",
+    "Fastify/API integration",
+    "browser interaction",
+    "DSH/multi-node/connector",
+    "enterprise WeCom/CA/external business",
+    "independent QA",
+    "Human design acceptance"
+  ],
+  "boundary": "Deterministic JSON Schema and reference-model checks only. This is not an implementation or production acceptance result."
+}

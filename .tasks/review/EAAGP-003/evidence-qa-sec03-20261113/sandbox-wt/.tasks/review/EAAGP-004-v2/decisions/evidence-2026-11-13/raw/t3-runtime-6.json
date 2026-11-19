@@ -1,0 +1,183 @@
+{
+  "run": 6,
+  "mode": "runtime",
+  "cmdPid": 59180,
+  "runtimePid": 45308,
+  "treePids": [
+    {
+      "role": "child",
+      "pid": 14320,
+      "ppid": 51828
+    },
+    {
+      "role": "grand",
+      "pid": 58472,
+      "ppid": 14320
+    }
+  ],
+  "before": {
+    "treeAlive": [
+      {
+        "role": "child",
+        "pid": 14320,
+        "alive": true
+      },
+      {
+        "role": "grand",
+        "pid": 58472,
+        "alive": true
+      }
+    ],
+    "runtimeAlive": true
+  },
+  "kill": "done",
+  "after": {
+    "treeAlive": [
+      {
+        "role": "child",
+        "pid": 14320,
+        "alive": false
+      },
+      {
+        "role": "grand",
+        "pid": 58472,
+        "alive": false
+      }
+    ],
+    "runtimeAlive": false,
+    "cmdAlive": false
+  },
+  "orphans": [],
+  "portBefore": true,
+  "portAfter": false,
+  "notes": [],
+  "killTarget": {
+    "label": "Stop-Process DSH runtime pid",
+    "target": 45308
+  },
+  "eventTypes": [
+    {
+      "at": 2350,
+      "type": "permission/preset"
+    },
+    {
+      "at": 2350,
+      "type": "sandbox/mode"
+    },
+    {
+      "at": 2350,
+      "type": "approval/policy"
+    },
+    {
+      "at": 2351,
+      "type": "agent/inbox/spliced"
+    },
+    {
+      "at": 2352,
+      "type": "turn/start"
+    },
+    {
+      "at": 2352,
+      "type": "agent/inbox/spliced"
+    },
+    {
+      "at": 2918,
+      "type": "step/start"
+    },
+    {
+      "at": 2918,
+      "type": "system/message"
+    },
+    {
+      "at": 2918,
+      "type": "user/message"
+    },
+    {
+      "at": 2918,
+      "type": "user/message"
+    },
+    {
+      "at": 2918,
+      "type": "user/message"
+    },
+    {
+      "at": 2918,
+      "type": "user/message"
+    },
+    {
+      "at": 2918,
+      "type": "user/message"
+    },
+    {
+      "at": 2918,
+      "type": "request/header"
+    },
+    {
+      "at": 2918,
+      "type": "request/context"
+    },
+    {
+      "at": 2918,
+      "type": "session/title"
+    },
+    {
+      "at": 3100,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 4575,
+      "type": "assistant/message"
+    },
+    {
+      "at": 4575,
+      "type": "tool/call"
+    },
+    {
+      "at": 4575,
+      "type": "job/registered"
+    },
+    {
+      "at": 4575,
+      "type": "tool/result"
+    },
+    {
+      "at": 4575,
+      "type": "step/end"
+    },
+    {
+      "at": 4575,
+      "type": "step/start"
+    },
+    {
+      "at": 5004,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 5834,
+      "type": "assistant/message"
+    },
+    {
+      "at": 5834,
+      "type": "tool/call"
+    }
+  ],
+  "toolCalls": [
+    {
+      "at": 4575,
+      "name": "pwsh",
+      "args": "{\"description\": \"Run spawn-tree node script in background\", \"command\": \"node \\\"E:\\\\work\\\\deepseek harness\\\\.tmp\\\\exp-d1-20261113\\\\spawn-tree.mjs\\\"\", \"run_in_background\": true}"
+    },
+    {
+      "at": 5834,
+      "name": "job_output",
+      "args": "{\"job_id\": \"pwsh-b2664ced4abb496a\", \"wait\": true, \"timeout_ms\": 15000}"
+    }
+  ],
+  "toolResults": [
+    {
+      "at": 4575,
+      "text": "started background job pwsh-b2664ced4abb496a"
+    }
+  ],
+  "elapsedMs": 14894
+}

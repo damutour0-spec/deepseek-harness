@@ -1,0 +1,1779 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DELIV · 会话资源交付原型（演示数据）</title>
+<style>
+  :root{
+    --ink:#181818; --muted:#68707c; --subtle:#8a919b; --line:#dfe2e5; --line2:#c9cdd2;
+    --paper:#fff; --canvas:#f4f5f6; --navy:#12141f; --accent:#0f766e; --accent-soft:#e6f2f0;
+    --green:#047857; --green-bg:#d9f2e5; --amber:#b45309; --amber-bg:#fdf0d2; --red:#b91c1c; --red-bg:#fde4e4; --blue:#1d4ed8; --blue-bg:#e3ebfd;
+    --mono:"JetBrains Mono",Consolas,"Microsoft YaHei",monospace;
+    --sans:Inter,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{font:12.5px/1.5 var(--sans);background:#dfe3e6;color:var(--ink);padding:14px;min-width:1180px}
+  .app{display:none;height:calc(100vh - 28px)}
+  .app.active{display:block}
+  .window{height:100%;background:var(--canvas);border:1px solid #c3c9ce;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(18,21,26,.18)}
+  .mono{font-family:var(--mono);font-size:.92em}
+  .tiny{font-size:9.5px}
+  .muted{color:var(--muted)}
+  .subtle{color:var(--subtle)}
+  .row{display:flex;gap:8px;align-items:center}
+  .between{justify-content:space-between}
+  .wrap{flex-wrap:wrap}
+  .grow{flex:1;min-width:0}
+  .ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nowrap{white-space:nowrap}
+  .spacer{flex:1}
+
+  /* ---------- DSH client shell ---------- */
+  .titlebar{height:44px;flex:0 0 44px;background:#f7f8f9;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 14px}
+  .traffic{display:flex;gap:5px}
+  .traffic i{width:9px;height:9px;border-radius:50%;background:#d1d5d9;display:block}
+  .traffic i:nth-child(1){background:#f2b8b5}.traffic i:nth-child(2){background:#f5d48a}.traffic i:nth-child(3){background:#a8d5b5}
+  .app-name{font-weight:650;font-size:12px;letter-spacing:.02em;line-height:1.15}
+  .app-name small{display:block;font:8px var(--mono);color:var(--subtle);letter-spacing:.1em}
+  .workspace{font-size:10px;color:var(--muted);border-left:1px solid var(--line);padding-left:12px}
+  .resource-badge{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;color:#0d5f59;background:var(--accent-soft);border:1px solid #b9dcd6;border-radius:10px;padding:2px 8px}
+  .proto-badge{display:inline-flex;align-items:center;gap:4px;font:8.5px var(--mono);letter-spacing:.08em;color:#6b4e00;background:#fff7df;border:1px solid #ecd39a;border-radius:9px;padding:2px 7px}
+  .user{font-size:10.5px;color:#3d4550;text-align:right}
+  .user small{display:block;color:var(--subtle);font-size:9px}
+  .dsh-body{flex:1;min-height:0;display:flex}
+  .rail{width:218px;flex:0 0 218px;background:#12151a;color:#cfd4da;display:flex;flex-direction:column;padding:12px 10px;overflow:auto}
+  .new-chat{height:34px;border:1px solid #2e3640;border-radius:4px;background:#1a1f26;color:#e8ebee;font-size:11px;display:flex;align-items:center;gap:7px;padding:0 10px;cursor:pointer}
+  .new-chat:hover{background:#232b34}
+  .rail-section{margin:16px 8px 6px;font:9px var(--mono);letter-spacing:.11em;color:#7f8792}
+  .rail-item{border:0;background:transparent;color:#b9c0c8;height:31px;border-radius:4px;padding:0 9px;display:flex;align-items:center;gap:8px;text-align:left;font-size:11.5px;cursor:pointer;width:100%}
+  .rail-item:hover{background:#1c222a;color:#fff}
+  .rail-item.active{background:#232b34;color:#fff;box-shadow:inset 2px 0 0 #5eead4}
+  .rail-item .dot{margin-left:auto;width:5px;height:5px;border-radius:50%;background:#5eead4}
+  .rail-session{font-size:10.5px;color:#8f97a2;padding:6px 9px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+  .rail-session:hover{background:#1c222a;color:#d5dae0}
+  .rail-session.on{color:#e8ebee;background:#1c222a}
+  .rail-session.dim{color:#5f6873;cursor:default}
+  .rail-session.dim:hover{background:transparent;color:#5f6873}
+  .rail-bottom{margin-top:auto;border-top:1px solid #262e37;padding:10px 8px 2px;color:#7f8792;font-size:9.5px;display:flex;flex-direction:column;gap:6px;line-height:1.5}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--canvas)}
+  .main-head{min-height:58px;flex:0 0 auto;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:9px 18px;gap:12px}
+  .main-head h1{font-size:14px;font-weight:650;margin:0;line-height:1.25}
+  .main-head p{margin:2px 0 0;color:var(--muted);font-size:10px;line-height:1.5}
+  .content{flex:1;min-height:0;overflow:auto;padding:14px 18px 18px}
+
+  /* ---------- shared components ---------- */
+  .btn{height:29px;padding:0 11px;border-radius:4px;border:1px solid var(--line);background:#fff;font-size:10.5px;color:#333b45;display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-family:var(--sans)}
+  .btn:hover{background:#f5f6f7}
+  .btn-primary{background:#12151a;border-color:#12151a;color:#fff}
+  .btn-primary:hover{background:#272c34}
+  .btn-danger{color:#991b1b;border-color:#e6b5b5;background:#fff}
+  .btn-danger:hover{background:#fef5f5}
+  .btn-sm{height:26px;padding:0 8px;font-size:9.5px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:9px;border-radius:10px;padding:1px 7px;border:1px solid transparent;white-space:nowrap;font-weight:500}
+  .pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 auto}
+  .p-green{background:var(--green-bg);color:var(--green);border-color:#a7dfc5}
+  .p-amber{background:var(--amber-bg);color:var(--amber);border-color:#ecd39a}
+  .p-red{background:var(--red-bg);color:var(--red);border-color:#eeb7b7}
+  .p-blue{background:var(--blue-bg);color:var(--blue);border-color:#b9caf5}
+  .p-gray{background:#eef0f1;color:#4b5563;border-color:#d7dbdf}
+  .pill.plain::before{display:none}
+  .badge{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;background:#f1f3f3;border:1px solid var(--line);color:#556;font-size:8.5px;border-radius:2px;white-space:nowrap}
+  .badge.mono{font-family:var(--mono)}
+  .tag-m{font-size:9px;color:#991b1b;background:#fdf0f0;border:1px solid #f0cccc;border-radius:2px;padding:0 5px;white-space:nowrap}
+  .tag-o{font-size:9px;color:#6b7280;background:#f4f5f6;border:1px solid #e2e5e8;border-radius:2px;padding:0 5px;white-space:nowrap}
+  .banner{display:flex;gap:9px;padding:9px 11px;border:1px solid;border-radius:4px;font-size:10.5px;margin-bottom:11px;line-height:1.6}
+  .banner .ic{font-size:12px;line-height:1.3;flex:0 0 auto}
+  .banner b{font-weight:650}
+  .b-warn{background:#fffbeb;border-color:#ecd39a;color:#92400e}
+  .b-danger{background:#fef2f2;border-color:#f0c2c2;color:#991b1b}
+  .b-info{background:#eff6ff;border-color:#c7d7f8;color:#1e40af}
+  .b-ok{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+  .b-gray{background:#f7f8f8;border-color:var(--line);color:#4b5563}
+  .banner .sub{display:block;font-size:9.5px;opacity:.88;margin-top:1px}
+  .grid2{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:12px;align-items:start}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+  .card-h{padding:8px 11px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;background:#fcfcfc}
+  .card-h h3{margin:0;font-size:10.5px;font-weight:650;letter-spacing:.01em}
+  .card-h .meta{font-size:9px;color:var(--subtle);margin-left:auto}
+  .card-b{padding:10px 11px}
+  .card-b.tight{padding:8px 11px}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:5px;background:#fff;margin-bottom:11px}
+  .kpi{padding:8px 12px;border-right:1px solid var(--line);min-width:0}
+  .kpi:last-child{border-right:0}
+  .kpi span{font-size:9px;color:var(--subtle);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi b{font:600 16px/1.2 var(--mono);display:block;margin-top:2px;white-space:nowrap}
+  .kpi b em{font:500 9px var(--sans);color:var(--subtle);font-style:normal;margin-left:3px}
+  .steps{display:flex;border:1px solid var(--line);border-radius:5px;background:#fff;margin-bottom:11px;overflow:hidden}
+  .step{flex:1;padding:6px 8px;border-right:1px solid #eef0f1;font-size:9px;color:var(--subtle);line-height:1.35;min-width:0}
+  .step:last-child{border-right:0}
+  .step b{display:block;font-size:9.5px;color:#3d4550;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .step .n{font:8.5px var(--mono)}
+  .step.done{background:#f6fbf8;color:#0f766e}
+  .step.done b{color:#166534}
+  .step.now{background:#fff;box-shadow:inset 0 -2px 0 var(--accent)}
+  .step.now b{color:var(--ink);font-weight:650}
+  .step.fail{background:#fdf7f7;color:#b91c1c}
+  .step.fail b{color:#991b1b}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .chip{height:24px;padding:0 9px;border-radius:12px;border:1px solid var(--line);background:#fff;color:#4b5563;font-size:9.5px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+  .chip.on{background:#eef7f5;border-color:#9fd3ca;color:#0d5f59}
+  .chip .c{font:9px var(--mono);color:var(--subtle)}
+  .chip.on .c{color:#0d5f59}
+  .toggle{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+  .toggle button{border:0;background:#fff;font-size:9px;padding:3px 8px;color:#4b5563;cursor:pointer;font-family:var(--sans)}
+  .toggle button.on{background:#eef7f5;color:#0d5f59;font-weight:600}
+  .tbl{width:100%;border-collapse:collapse;font-size:10px}
+  .tbl th{background:#fafbfa;color:var(--subtle);font-weight:600;font-size:8.5px;letter-spacing:.04em;text-align:left;padding:5px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .tbl td{padding:5px 9px;border-bottom:1px solid #eef0f1;vertical-align:middle}
+  .tbl tr:last-child td{border-bottom:0}
+  .tbl tr.sel{background:#eff8f6}
+  .tbl tr.clickable{cursor:pointer}
+  .tbl tr.clickable:hover{background:#f7fbfa}
+  .tbl .r{text-align:right}
+  .load-table{background:#fff;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+  .load-row{display:grid;grid-template-columns:88px minmax(0,1fr) 78px 42px 92px;gap:7px;align-items:center;padding:7px 10px;border-bottom:1px solid #eef0f1;font-size:9.5px}
+  .load-row:last-child{border-bottom:0}
+  .load-row.head{background:#fafbfa;font-size:8.5px;color:var(--subtle);letter-spacing:.04em;padding:5px 10px}
+  .load-row.failed{background:#fdf7f7}
+  .load-row .type{font:8.5px var(--mono);color:var(--subtle);text-transform:uppercase;letter-spacing:.02em}
+  .load-row .name b{display:block;font-size:10px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .load-row .name small{display:block;color:var(--subtle);font:8.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .load-row .name .dig{display:block;color:#9aa1aa;font:8px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .load-row .name .errline{display:block;color:#a1451c;font:8px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .load-row .deliv{font:8.5px var(--mono);color:#4b5563}
+  .status{text-align:right;white-space:nowrap}
+  .spinner{width:11px;height:11px;border:2px solid #cbd5d3;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;display:inline-block;vertical-align:-1px}
+  body.shot .spinner{animation:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .progress{height:5px;background:#eef0f1;border-radius:3px;overflow:hidden}
+  .progress i{display:block;height:100%;background:var(--accent);border-radius:3px}
+  .progress.warn i{background:var(--amber)}
+  .gate{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 11px;border-top:1px solid var(--line);background:#fcfcfc;font-size:9.5px;line-height:1.5}
+  .gate.ok{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+  .gate.warn{background:#fffbeb;border-color:#ecd39a;color:#92400e}
+  .gate.fail{background:#fef2f2;border-color:#f0c2c2;color:#991b1b}
+  .kv{display:grid;grid-template-columns:78px minmax(0,1fr);gap:4px 8px;font-size:9.5px;line-height:1.5}
+  .kv dt{color:var(--subtle);margin:0}
+  .kv dd{margin:0;color:#2f363f;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chk{display:flex;gap:7px;padding:5px 0;border-bottom:1px dashed #eef0f1;font-size:9.5px;line-height:1.45}
+  .chk:last-child{border-bottom:0}
+  .chk .ic{flex:0 0 auto;width:14px;height:14px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:8.5px;font-weight:700;margin-top:1px}
+  .chk.pass .ic{background:#d9f2e5;color:#047857}
+  .chk.warn .ic{background:#fdf0d2;color:#b45309}
+  .chk.fail .ic{background:#fde4e4;color:#b91c1c}
+  .chk .txt{min-width:0}
+  .chk .txt b{display:block;font-size:9.5px;font-weight:600}
+  .chk .txt small{display:block;color:var(--subtle);font-size:8.5px;line-height:1.45}
+  .chk.fail .txt b{color:#991b1b}
+  .trace{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:8.5px;font-family:var(--mono);color:#4b5563}
+  .trace .n{background:#f4f5f6;border:1px solid var(--line);border-radius:2px;padding:1px 5px}
+  .trace .arw{color:#b3b9bf}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);padding:0 4px;background:#fcfcfc}
+  .tabs button{border:0;background:transparent;padding:7px 9px;font-size:9.5px;color:var(--muted);border-bottom:2px solid transparent;cursor:pointer;font-family:var(--sans)}
+  .tabs button.on{color:var(--ink);border-bottom-color:var(--navy);font-weight:600}
+  .foot{color:var(--subtle);font-size:9px;line-height:1.55;margin-top:8px}
+  details > summary{display:flex;align-items:center;gap:8px;padding:8px 11px;border-bottom:1px solid var(--line);background:#fcfcfc;cursor:pointer;list-style:none}
+  details > summary::-webkit-details-marker{display:none}
+  details > summary h3{margin:0;font-size:10.5px;font-weight:650}
+  details > summary .meta{margin-left:auto;font-size:9px;color:var(--subtle)}
+  details[open] > summary{border-bottom:1px solid var(--line)}
+  .notice{display:block;padding:7px 9px;border:1px dashed #e2b872;background:#fffbf0;border-radius:4px;font-size:9px;color:#8a5a12;line-height:1.5;margin-top:8px}
+  .notice b{font-weight:650}
+  .divider{height:1px;background:#eef0f1;margin:8px 0}
+  .sec-title{font-size:9px;color:var(--subtle);letter-spacing:.06em;margin:9px 0 5px;font-family:var(--mono);text-transform:uppercase}
+  .ev-code{font:8.5px/1.6 var(--mono);background:#f8f9f9;border:1px solid var(--line);border-radius:4px;padding:8px 9px;max-height:190px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#334}
+  .sig{display:flex;gap:7px;flex-wrap:wrap;font:8.5px var(--mono);color:#4b5563}
+  .sig .box{border:1px solid var(--line);background:#fafbfa;border-radius:3px;padding:2px 6px}
+  .chat{background:#fff;border:1px solid var(--line);border-radius:5px;display:flex;flex-direction:column;min-height:480px}
+  .chat-head{padding:8px 11px;border-bottom:1px solid var(--line);display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#fcfcfc}
+  .chat-log{flex:1;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:300px}
+  .msg{max-width:82%;padding:8px 10px;border:1px solid var(--line);background:#fbfcfc;border-radius:5px;font-size:10.5px;line-height:1.65}
+  .msg.user{align-self:flex-end;background:#eaf2f0;border-color:#cfe0dc}
+  .msg .who{display:block;font:8px var(--mono);color:var(--subtle);margin-bottom:3px}
+  .msg .ev{display:block;margin-top:5px;padding-top:4px;border-top:1px dashed #e6e9ea;font:8px var(--mono);color:#7a828b}
+  .composer{border-top:1px solid var(--line);padding:8px;display:flex;gap:7px;background:#fcfcfc}
+  .composer input{flex:1;height:30px;border:1px solid var(--line);border-radius:4px;padding:0 9px;font-size:10.5px;font-family:var(--sans);background:#fff}
+  .composer input:disabled{background:#f4f5f6;color:#9aa1aa}
+  .ttl{height:5px;background:#eef0f1;border-radius:3px;overflow:hidden;margin:4px 0 6px}
+  .ttl i{display:block;height:100%;background:var(--green);border-radius:3px}
+  .ttl.warn i{background:var(--amber)}
+  .ttl.dead i{background:#c9cdd2}
+  .tool-list{border:1px solid var(--line);border-radius:4px;overflow:hidden}
+  .tool-line{display:flex;align-items:center;gap:7px;padding:6px 8px;border-bottom:1px solid #eef0f1;font-size:9.5px}
+  .tool-line:last-child{border-bottom:0}
+  .tool-line .mode{font:8px var(--mono);border-radius:2px;padding:1px 5px;background:#f1f3f3;color:#4b5563;flex:0 0 auto}
+  .tool-line .mode.gw{background:#e3ebfd;color:#1d4ed8}
+  .tool-line .mode.local{background:#fdf0d2;color:#92400e}
+  .tool-line .mode.conn{background:#e6f2f0;color:#0d5f59}
+  .tool-line .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tool-line .gr{font-size:8.5px;color:var(--subtle);flex:0 0 auto}
+  .scope-chips{display:flex;gap:4px;flex-wrap:wrap}
+  .scope{font:8.5px var(--mono);background:#eef7f5;border:1px solid #c2e2dc;color:#0d5f59;border-radius:2px;padding:1px 5px}
+  .mini-tbl{width:100%;border-collapse:collapse;font-size:9px}
+  .mini-tbl th{text-align:left;color:var(--subtle);font-weight:500;font-size:8px;padding:2px 0 3px;border-bottom:1px solid #eef0f1}
+  .mini-tbl td{padding:2px 0;border-bottom:1px dashed #f1f3f4}
+  .mini-tbl tr:last-child td{border-bottom:0}
+  .mini-tbl .r{text-align:right;font-family:var(--mono)}
+  .timeline{position:relative;padding-left:14px}
+  .timeline::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:1px;background:#e3e6e8}
+  .tl{position:relative;padding:0 0 10px 6px;font-size:9.5px;line-height:1.5}
+  .tl:last-child{padding-bottom:0}
+  .tl::before{content:"";position:absolute;left:-13px;top:4px;width:7px;height:7px;border-radius:50%;background:#c9cdd2;border:1px solid #fff}
+  .tl.done::before{background:var(--green)}
+  .tl.now::before{background:var(--amber);box-shadow:0 0 0 2px #fdf0d2}
+  .tl.err::before{background:var(--red)}
+  .tl b{display:block;font-weight:600;font-size:9.5px}
+  .tl small{color:var(--subtle);font-size:8.5px}
+  .empty{border:1px dashed #c9cdd2;background:#fcfcfc;padding:30px 20px;text-align:center;color:var(--muted);border-radius:5px}
+  .empty h3{font-size:12px;color:var(--ink);margin:0 0 4px}
+  .empty p{font-size:10px;line-height:1.6;max-width:470px;margin:0 auto 10px}
+
+  /* ---------- admin console shell ---------- */
+  .ad-titlebar{height:46px;flex:0 0 46px;background:var(--navy);color:#e8ebee;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid #262b36}
+  .ad-titlebar .brand{font-weight:650;font-size:12px;letter-spacing:.02em}
+  .ad-titlebar .brand small{display:block;font:8px var(--mono);color:#8f97a2;letter-spacing:.11em}
+  .ad-titlebar .crumb{font-size:9.5px;color:#9fa7b1;border-left:1px solid #333846;padding-left:12px}
+  .ad-titlebar .crumb b{color:#e8ebee;font-weight:600}
+  .ad-body{flex:1;min-height:0;display:flex}
+  .adnav{width:212px;flex:0 0 212px;background:var(--navy);color:#cfd4da;padding:10px 8px;overflow:auto}
+  .nav-g{margin:12px 9px 5px;font:8.5px var(--mono);letter-spacing:.1em;color:#727b86}
+  .nav-i{display:flex;align-items:center;gap:8px;height:30px;padding:0 9px;border-radius:4px;font-size:11px;color:#b9c0c8;cursor:pointer}
+  .nav-i:hover{background:#1a1f27;color:#fff}
+  .nav-i.on{background:#222a33;color:#fff;box-shadow:inset 2px 0 0 #5eead4}
+  .nav-i.dim{color:#5a626d;cursor:default}
+  .nav-i.dim:hover{background:transparent;color:#5a626d}
+  .nav-i .tag{margin-left:auto;font:7.5px var(--mono);color:#7f8792;border:1px solid #303845;border-radius:2px;padding:0 4px}
+  .ad-main{flex:1;min-width:0;display:flex;flex-direction:column;background:#f7f8f7}
+  .ad-head{min-height:56px;flex:0 0 auto;background:#fff;border-bottom:1px solid var(--line);padding:9px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .ad-head h1{font-size:14px;font-weight:650;margin:0;line-height:1.25}
+  .ad-head p{margin:2px 0 0;color:var(--muted);font-size:9.5px;line-height:1.5}
+  .ad-content{flex:1;min-height:0;overflow:auto;padding:14px 18px 18px}
+  .ad-grid{display:grid;grid-template-columns:minmax(0,1fr) 414px;gap:12px;align-items:start}
+  .ad-grid2{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start}
+  .ad-kpi{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--line);border-radius:5px;background:#fff;margin-bottom:11px}
+  .ad-kpi .kpi{padding:7px 11px}
+  .bar-row{display:grid;grid-template-columns:186px minmax(0,1fr) 40px;gap:8px;align-items:center;font-size:8.5px;padding:4px 0}
+  .bar-row .lbl{font-family:var(--mono);font-size:8px;color:#4b5563;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar-row .b{height:8px;background:#eef0f1;border-radius:2px;overflow:hidden}
+  .bar-row .b i{display:block;height:100%;background:var(--accent)}
+  .bar-row .b i.red{background:#dc7b7b}
+  .bar-row .b i.amber{background:#d9a441}
+  .bar-row .c{text-align:right;font:9px var(--mono);color:#4b5563}
+  .alert{border-left:3px solid var(--amber);background:#fffbf0;padding:7px 9px;border-radius:0 3px 3px 0;font-size:9.5px;line-height:1.55;margin-bottom:7px}
+  .alert.red{border-left-color:var(--red);background:#fdf5f5}
+  .alert b{display:block;font-weight:650}
+  .alert small{color:var(--subtle);font-size:8.5px}
+
+  /* ---------- prototype nav ---------- */
+  .demo{display:none;position:fixed;left:50%;bottom:10px;transform:translateX(-50%);background:#12151a;color:#fff;border-radius:5px;padding:6px 8px;font-size:9px;gap:5px;align-items:center;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.28);max-width:calc(100vw - 40px);flex-wrap:wrap;justify-content:center}
+  body.show-demo .demo{display:flex}
+  .demo .lbl{font:8.5px var(--mono);letter-spacing:.08em;color:#8f97a2;padding:0 3px}
+  .demo .sep{width:1px;height:16px;background:#333a45;margin:0 2px}
+  .demo button{background:#1f2630;border:1px solid #3a4451;color:#dfe5ea;height:22px;padding:0 6px;font-size:8.5px;border-radius:3px;cursor:pointer;font-family:var(--sans)}
+  .demo button:hover{background:#2b3440}
+  .demo button.on{background:#0f766e;border-color:#0f766e;color:#fff}
+  body.shot .demo{display:none !important}
+  .selftest{background:#fff;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+  .selftest table{width:100%;border-collapse:collapse;font-size:10px}
+  .selftest th,.selftest td{text-align:left;padding:7px 10px;border-bottom:1px solid #eef0f1}
+  .selftest th{font-size:8.5px;color:var(--subtle);background:#fafbfa;font-weight:600}
+  .mono-note{font:9px var(--mono);color:var(--subtle);line-height:1.6}
+  .sum-line{display:flex;align-items:center;gap:8px;font-size:9.5px;margin-bottom:4px}
+  .sum-line .lab{width:104px;color:var(--subtle);flex:0 0 auto}
+  .sum-line .bar{flex:1;height:6px;background:#eef0f1;border-radius:3px;overflow:hidden}
+  .sum-line .bar i{display:block;height:100%;background:var(--green)}
+  .sum-line .bar i.warn{background:var(--amber)}
+  .sum-line .bar i.red{background:#dc7b7b}
+  .sum-line .val{font:9px var(--mono);color:#4b5563;width:44px;text-align:right;flex:0 0 auto}
+</style>
+</head>
+<body>
+
+<!-- ======================= DSH CLIENT SURFACE ======================= -->
+<div class="app active" id="dshApp">
+  <div class="window">
+    <div class="titlebar">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <div class="app-name">DeepSeek Harness<small>ENTERPRISE · DSH CLIENT</small></div>
+      <div class="workspace">企业版 · tenant_qms</div>
+      <span class="resource-badge" title="只有已注册且合规的 DSH 资源才能发起会话">已注册资源 dshres.tenant_qms.node-01.dsh-01</span>
+      <span class="proto-badge">PROTOTYPE · 演示数据</span>
+      <div class="spacer"></div>
+      <div class="user">质量部 · 王敏<small>SSO 身份 · 组织岗位：质量部分析岗</small></div>
+      <button class="btn btn-sm" type="button" data-act="toggle-demo">导览</button>
+    </div>
+    <div class="dsh-body">
+      <aside class="rail">
+        <button class="new-chat" type="button" data-act="new-session">＋ 新建会话</button>
+        <div class="rail-section">最近会话</div>
+        <div class="rail-session on" data-act="view" data-view="dv02">质量异常分析 · 装载</div>
+        <div class="rail-session" data-act="view" data-view="dv07">质量异常分析 · 已终止</div>
+        <div class="rail-session dim" title="演示数据，不参与本原型状态机">经营日报 · 昨天</div>
+        <div class="rail-section">会话交付链路（DELIV）</div>
+        <button class="rail-item" type="button" data-act="view" data-view="dv01">① Manifest 校验</button>
+        <button class="rail-item" type="button" data-act="view" data-view="dv02">② 类型化装载清单</button>
+        <button class="rail-item" type="button" data-act="view" data-view="dv03">③ 装载失败（fail-closed）</button>
+        <button class="rail-item" type="button" data-act="view" data-view="dv04">④ 可选降级（DD-31）</button>
+        <button class="rail-item" type="button" data-act="view" data-view="dv05">⑤ Ready 证据与校验</button>
+        <button class="rail-item" type="button" data-act="view" data-view="dv06">⑥ 会话（版本/工具/数据）</button>
+        <button class="rail-item" type="button" data-act="view" data-view="dv07">⑦ 立即终止</button>
+        <button class="rail-item" type="button" data-act="view" data-view="dv08">⑧ 离线挂起</button>
+        <button class="rail-item" type="button" data-act="view" data-view="dv09">⑨ Manifest 被取代</button>
+        <div class="rail-section">其他产品面</div>
+        <div class="rail-session dim" title="由 MKT 模块设计包覆盖">企业 Agent 市场 · 我的岗位</div>
+        <div class="rail-session dim" title="由 MKT/SEC 模块设计包覆盖">授权申请与审批</div>
+        <div class="rail-bottom"><span>DELIV · 会话资源交付（ADR-11）</span><span>原型仅演示 UI 状态；非后端事实</span></div>
+      </aside>
+      <main class="main">
+        <div class="main-head" id="dshHead"></div>
+        <div class="content" id="dshContent"></div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= ADMIN CONSOLE SURFACE ======================= -->
+<div class="app" id="adApp">
+  <div class="window">
+    <div class="ad-titlebar">
+      <div class="brand">EAAGP 治理控制台<small>ENTERPRISE AGENT GOVERNANCE</small></div>
+      <div class="crumb">运行与会话 / <b id="adCrumb">会话证据 P22</b></div>
+      <span class="proto-badge">PROTOTYPE · 演示数据</span>
+      <div class="spacer"></div>
+      <div style="font-size:9.5px;color:#9fa7b1">租户 tenant_qms</div>
+      <div class="user" style="color:#cfd4da">审计员 · 李婷<small style="color:#8f97a2">SSO · mkt.session.read / sec.audit.read</small></div>
+      <button class="btn btn-sm" type="button" data-act="toggle-demo" style="background:#1f2630;border-color:#3a4451;color:#dfe5ea">导览</button>
+    </div>
+    <div class="ad-body">
+      <aside class="adnav">
+        <div class="nav-g">治理</div>
+        <div class="nav-i dim">总览 <span class="tag">SEC</span></div>
+        <div class="nav-g">市场与授权</div>
+        <div class="nav-i dim">Agent 目录 / 上架 <span class="tag">MKT</span></div>
+        <div class="nav-i dim">UsageGrant 授权 <span class="tag">MKT</span></div>
+        <div class="nav-g">执行与调度</div>
+        <div class="nav-i dim">执行池 / 资源 <span class="tag">FLT</span></div>
+        <div class="nav-i dim">运行监控 / 复核 <span class="tag">RUN</span></div>
+        <div class="nav-g">会话交付（DELIV）</div>
+        <div class="nav-i" data-act="view" data-view="a1">会话证据 <span class="tag">P22</span></div>
+        <div class="nav-i" data-act="view" data-view="a2">装载失败诊断</div>
+        <div class="nav-i" data-act="view" data-view="a3">ReleaseManifest</div>
+        <div class="nav-i" data-act="view" data-view="a4">SessionLease 监控</div>
+        <div class="nav-g">安全与审计</div>
+        <div class="nav-i dim">SEC 审批 / 注册表 <span class="tag">SEC</span></div>
+        <div class="nav-i dim">审计与导出 <span class="tag">SEC</span></div>
+      </aside>
+      <main class="ad-main">
+        <div class="ad-head" id="adHead"></div>
+        <div class="ad-content" id="adContent"></div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= PROTOTYPE NAV ======================= -->
+<div class="demo" id="demoBar">
+  <span class="lbl">DELIV 原型</span>
+  <button type="button" data-act="surface" data-surface="dsh">DSH 客户端</button>
+  <button type="button" data-act="surface" data-surface="admin">治理控制台</button>
+  <span class="sep"></span>
+  <button type="button" data-act="view" data-view="dv01">1 准备</button>
+  <button type="button" data-act="view" data-view="dv02">2 装载</button>
+  <button type="button" data-act="view" data-view="dv03">3 失败</button>
+  <button type="button" data-act="view" data-view="dv04">4 降级</button>
+  <button type="button" data-act="view" data-view="dv05">5 证据</button>
+  <button type="button" data-act="view" data-view="dv05b">5b 证据无效</button>
+  <button type="button" data-act="view" data-view="dv06">6 会话</button>
+  <button type="button" data-act="view" data-view="dv07">7 终止</button>
+  <button type="button" data-act="view" data-view="dv08">8 离线</button>
+  <button type="button" data-act="view" data-view="dv09">9 被取代</button>
+  <span class="sep"></span>
+  <button type="button" data-act="view" data-view="a1">A1 证据</button>
+  <button type="button" data-act="view" data-view="a2">A2 诊断</button>
+  <button type="button" data-act="view" data-view="a3">A3 发布清单</button>
+  <button type="button" data-act="view" data-view="a4">A4 Lease</button>
+  <span class="sep"></span>
+  <button type="button" data-act="selftest">自检</button>
+  <button type="button" data-act="reset">重置</button>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+   DELIV 会话资源交付原型 — 单文件 / 无外部依赖 / 无网络请求
+   数据全部为演示数据（PROTOTYPE DATA），不代表后端事实，不构成验收证据。
+   ===================================================================== */
+
+/* ---------- utils ---------- */
+var $ = function (s, r) { return (r || document).querySelector(s); };
+var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+function esc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function hx(seed) {
+  var s = String(seed), h = 2166136261 >>> 0, out = '';
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  for (var j = 0; j < 8; j++) { h = Math.imul(h ^ (h >>> 13), 16777619) >>> 0; out += (h >>> 0).toString(16).padStart(8, '0'); }
+  return out;
+}
+function dg(seed) { return 'sha256:' + hx(seed); }
+function sd(d, n) { var s = String(d || ''); var k = n || 20; return s.length > k + 12 ? s.slice(0, k) + '…' + s.slice(-6) : s; }
+function pill(cls, text) { return '<span class="pill ' + cls + '">' + esc(text) + '</span>'; }
+function kv(rows) {
+  return '<dl class="kv">' + rows.map(function (r) {
+    return '<dt>' + esc(r[0]) + '</dt><dd' + (r[2] ? ' title="' + esc(r[2]) + '"' : '') + '>' + (r[3] ? r[1] : esc(r[1])) + '</dd>';
+  }).join('') + '</dl>';
+}
+function monoLink(id) { return '<span class="mono" title="' + esc(id) + '">' + esc(id) + '</span>'; }
+
+/* ---------- demo data ---------- */
+var RES = {
+  resourceId: 'dshres.tenant_qms.node-01.dsh-01',
+  runtimeVersion: '0.2.1-rc.3',
+  attestationDigest: dg('attestation-dsh-01'),
+  certFingerprint: dg('cert-dsh-01'),
+  nodeKeyId: 'key.node.dsh-01.3ab2'
+};
+var ROLE = { id: 'role.quality-analysis', title: '质量异常分析专家', revision: '1.2.3' };
+var REL = {
+  releaseId: 'rel_quality_analysis_001',
+  manifestId: 'rmf.01JQ8M3K7F2T9W6A4B1A',
+  manifestDigest: dg('release-manifest-1'),
+  contentDigest: dg('release-content-1'),
+  compilerVersion: 'dsh-compiler-0.3.0'
+};
+var SM = {
+  sessionId: 'ses.01JQ8M3K7F2T9W6A4B1C',
+  sessionManifestId: 'sman.01JQ8M3K7F2T9W6A4B1D',
+  digest: dg('session-manifest-1'),
+  releaseManifestId: REL.manifestId,
+  releaseManifestDigest: REL.manifestDigest,
+  releaseId: REL.releaseId,
+  roleId: ROLE.id,
+  roleRevision: ROLE.revision,
+  resolvedVersion: { releaseId: REL.releaseId, revision: 3, digest: dg('release-rev-3'), reason: 'GRANT_PINNED' },
+  lease: {
+    leaseId: 'lease.01JQ8M3K7F2T9W6A4B1E',
+    issuedAt: '2026-11-11 15:00:10', expiresAt: '2026-11-11 15:05:10', renewAfter: '2026-11-11 15:03:40',
+    nonce: 'n0nce_9c41d2ab77e4f013', audience: RES.resourceId, sequence: 1, ttlSeconds: 300, status: 'ISSUED'
+  },
+  revocationEpoch: 42,
+  signingKeyId: 'key.session-manifest.7c41d2ab',
+  signature: { alg: 'ed25519', keyId: 'key.session-manifest.7c41d2ab', purpose: 'session-manifest', signedAt: '2026-11-11 15:00:11', value: 'MEUCIQD4m9Xk2pQ7sV1cT8yLb0aR3nW6fH5jK2eS9uYq8pZo6IgAtLx7vB3nC1dF5gJ8kM0rT2wZ4yA6bE9hN1pQ3sV7uX' },
+  authorization: {
+    grantId: 'agr.ORG_QMS_ANALYST_001',
+    grantDigest: dg('grant-1'),
+    policyVersion: 'pol_20261101',
+    toolExecutionModes: ['GATEWAY', 'CONNECTOR', 'LOCAL'],
+    dataFlowPolicy: { mode: 'REDACT_BEFORE_MODEL', rulesRef: 'dfp.quality.v1' },
+    offlinePolicy: { mode: 'TTL_ONLY', maxOfflineSeconds: 900, highRiskToolsAllowed: false },
+    dataScopes: ['QMS-READ', 'MES-READ'],
+    contexts: ['ctx.quality.workorder', 'ctx.quality.sop'],
+    skills: ['skill.quality.anomaly-analysis@1.4.0'],
+    tools: ['tool.mes.read_workorder@2.1.0', 'tool.local.excel-process@1.0.0']
+  }
+};
+var ENTRY_DEF = [
+  { type: 'ROLE', ref: 'role.quality-analysis', name: '质量异常分析专家 v1.2.3', version: '1.2.3', delivery: 'CONFIG', mandatory: true,
+    meta: { roleSpecDigest: dg('role-spec'), behaviorRulesDigest: dg('behavior-rules'), ioConstraintsDigest: dg('io-constraints') } },
+  { type: 'SKILL', ref: 'skill.quality.anomaly-analysis', name: '质量异常分析 Skill', version: '1.4.0', delivery: 'ARTIFACT', mandatory: true,
+    meta: { contentDigest: dg('skill-content'), entry: 'SKILL.md', filesDigest: dg('skill-files'), mediaType: 'text/markdown', size: '18.3 KB' } },
+  { type: 'TOOL', ref: 'tool.mes.read_workorder', name: 'MES 工单查询', version: '2.1.0', delivery: 'CONNECTOR', mandatory: true,
+    meta: { runtimeToolName: 'mcp__mes__read_workorder', schemaDigest: dg('mes-schema'), executionMode: 'CONNECTOR', riskClass: 'LOW', namespace: 'mcp__mes__read_workorder' } },
+  { type: 'TOOL', ref: 'tool.local.excel-process', name: '本地 Excel 处理', version: '1.0.0', delivery: 'CONFIG', mandatory: true,
+    meta: { runtimeToolName: 'local__excel_process', schemaDigest: dg('excel-schema'), executionMode: 'LOCAL', executorRef: 'local-executor@2.0.0 (要求 ≥3.0.0)', riskClass: 'MEDIUM', paramConstraintsDigest: dg('excel-params') } },
+  { type: 'KB', ref: 'kb.qms.sop', name: '质量 SOP 知识库', version: 'connector.qms@2.0.0', delivery: 'CONNECTOR', mandatory: false,
+    meta: { connectorRef: 'connector.qms', kbId: 'kb.qms.sop', retrievalFilter: 'domain=QMS', secretRef: 'secret://kb/qms', connectorVersion: '2.0.0' } },
+  { type: 'POLICY', ref: 'policy.quality-analysis.v1', name: '质量分析策略快照', version: 'pol_20261101', delivery: 'CONFIG', mandatory: true,
+    meta: { policyRef: 'policy.quality-analysis.v1', policyVersion: 'pol_20261101', grantId: 'agr.ORG_QMS_ANALYST_001', pdpPoints: 'LOCAL_PEP, GATEWAY_PEP' } },
+  { type: 'MODEL', ref: 'model.quality.default', name: '企业模型 profile', version: 'mp.quality.default@1', delivery: 'REFERENCE', mandatory: true,
+    meta: { modelProfileId: 'mp.quality.default', endpointRef: 'ep.ai.internal', paramsDigest: dg('model-params'), secretRef: 'secret://model/ep.ai.internal', dataEgressPolicy: 'REDACT_BEFORE_MODEL' } },
+  { type: 'MEMORY', ref: 'memory.user-consent.7d', name: '用户同意的历史上下文', version: 'scope.7d', delivery: 'REFERENCE', mandatory: false,
+    meta: { memoryScope: '7d', consentRef: 'consent.20261111.014', retentionPolicy: 'SESSION_ONLY' } },
+  { type: 'RUNTIME', ref: 'runtime.config.quality', name: '运行参数（超时/并发/限额）', version: 'v1', delivery: 'CONFIG', mandatory: true,
+    meta: { runtimeConfigDigest: dg('runtime-config'), timeoutMs: '900000', maxConcurrency: '4', resourceLimits: 'cpu 2 / mem 2GiB', offlinePolicy: 'TTL_ONLY / 900s' } }
+];
+var CAP_TRACE = [
+  { k: 'skills', release: 3, grant: 2, session: 1 },
+  { k: 'tools', release: 6, grant: 4, session: 2 },
+  { k: 'contexts', release: 5, grant: 3, session: 2 },
+  { k: 'dataScopes', release: 3, grant: 2, session: 2 }
+];
+var TOOLS = [
+  { name: 'MES 工单查询', mode: 'CONNECTOR', grant: 'ToolGrant ACTIVE · TTL 280s' },
+  { name: '本地 Excel 处理', mode: 'LOCAL', grant: 'ToolGrant ISSUED · 本地 PEP 门禁' }
+];
+var SESSIONS = [
+  { id: 'ses.01JQ8M3K7F2T9W6A4B1C', pos: '质量部分析岗', role: '质量异常分析专家 v1.2.3', res: 'dsh-01', status: 'READY', ready: 'READY', lease: 'ACTIVE', time: '15:02', attempts: 1 },
+  { id: 'ses.01JQ8M3K7F2T9W6A4B2C', pos: '质量部分析岗', role: '质量异常分析专家 v1.2.3', res: 'dsh-02', status: 'DEGRADED_READY', ready: 'DEGRADED', lease: 'ACTIVE', time: '15:03', attempts: 1 },
+  { id: 'ses.01JQ8M3K7F2T9W6A4B3C', pos: '质量部分析岗', role: '质量异常分析专家 v1.2.3', res: 'dsh-03', status: 'LOAD_FAILED', ready: 'FAILED', lease: 'REVOKED', time: '15:04', attempts: 3 },
+  { id: 'ses.01JQ8M3K7F2T9W6A4B4C', pos: '经营分析岗', role: '经营分析专家 v1.2.0', res: 'dsh-05', status: 'ACTIVE', ready: 'READY', lease: 'ACTIVE', time: '15:05', attempts: 1 },
+  { id: 'ses.01JQ8M3K7F2T9W6A4B5C', pos: '质量部分析岗', role: '质量异常分析专家 v1.2.3', res: 'dsh-06', status: 'TERMINATED', ready: 'READY', lease: 'REVOKED', time: '15:06', attempts: 1 },
+  { id: 'ses.01JQ8M3K7F2T9W6A4B6C', pos: '质量部分析岗', role: '质量异常分析专家 v1.2.3', res: 'dsh-07', status: 'OFFLINE_HALTED', ready: 'READY', lease: 'EXPIRED', time: '15:07', attempts: 1 },
+  { id: 'ses.01JQ8M3K7F2T9W6A4B7C', pos: '质量部分析岗', role: '质量异常分析专家 v1.2.3', res: 'dsh-08', status: 'MANIFEST_READY', ready: '—', lease: 'ISSUED', time: '15:08', attempts: 0 },
+  { id: 'ses.01JQ8M3K7F2T9W6A4B8C', pos: '质量部分析岗', role: '质量异常分析专家 v1.2.3', res: 'dsh-09', status: 'LOAD_FAILED', ready: 'FAILED', lease: 'REVOKED', time: '15:09', attempts: 2 },
+  { id: 'ses.01JQ8M3K7F2T9W6A4B9C', pos: '质量部分析岗', role: '质量异常分析专家 v1.2.3', res: 'dsh-10', status: 'READY', ready: 'READY', lease: 'ACTIVE', time: '15:10', attempts: 1 }
+];
+var FAILS = [
+  { code: 'LOAD_MANDATORY_FAILED', item: 'TOOL tool.local.excel-process@1.0.0', detail: 'MKT_TOOL_EXECUTOR_UNAVAILABLE · 本地执行器 2.0.0 < 3.0.0', count: 7, sessions: 3, res: 'dsh-03 / dsh-09 / dsh-12', last: '15:09', hint: '升级本地执行器后重试失败项（不改变版本/授权）' },
+  { code: 'LOAD_MANDATORY_FAILED', item: 'SKILL skill.quality.anomaly-analysis@1.4.0', detail: '内容 digest 复算不符（LOAD_DIGEST_MISMATCH）', count: 2, sessions: 2, res: 'dsh-12 / dsh-15', last: '14:51', hint: '重新拉取内容寻址 blob；不得改用旧版本' },
+  { code: 'READY_TIMEOUT', item: '—', detail: '装载超过 120s（OQ-43 建议值，待 Architect 冻结）', count: 2, sessions: 2, res: 'dsh-03 / dsh-14', last: '14:47', hint: '重试换新 nonce；同 Manifest 不无限重试' },
+  { code: 'SM_SUPERSEDED', item: 'SessionManifest', detail: '装载期间被新 Manifest 取代', count: 1, sessions: 1, res: 'dsh-16', last: '14:39', hint: '拒绝继续装载/续租；必须新建会话' },
+  { code: 'READY_NONCE_INVALID', item: 'ReadyEvidence', detail: 'nonce 已被使用 / 与签发记录不一致', count: 1, sessions: 1, res: 'dsh-17', last: '14:33', hint: '重新上报（新 nonce）；重复上报幂等，不二次激活' },
+  { code: 'READY_PEP_NOT_INSTALLED', item: 'ReadyEvidence', detail: 'guardInstalled=false · 本地 PEP 缺失', count: 1, sessions: 1, res: 'dsh-18', last: '14:28', hint: '修复 PEP 安装后重新 Ready；不得跳过' },
+  { code: 'READY_CLOCK_SKEW', item: 'ReadyEvidence', detail: 'clockSkewMs=82000 > 60000', count: 1, sessions: 1, res: 'dsh-07', last: '14:21', hint: '校时后重新上报；续租同样可能被拒（LEASE_CLOCK_SKEW）' },
+  { code: 'LOAD_OPTIONAL_FAILED', item: 'KB kb.qms.sop（可选）', detail: 'KB_CONNECTOR_UNAVAILABLE · 已显式记录 degraded[]', count: 4, sessions: 4, res: 'dsh-02 / dsh-05 / dsh-11 / dsh-13', last: '15:03', hint: 'DEGRADED_READY（DD-31 待 Human 最终确认）' }
+];
+var LEASES = [
+  { id: 'lease.01JQ8M3K7F2T9W6A4B1E', session: 'ses.…B1C', res: 'dsh-01', status: 'ACTIVE', seq: 3, issued: '14:52:40', expires: '14:57:40', renew: '14:55:40', epoch: 42, skew: 12 },
+  { id: 'lease.01JQ8M3K7F2T9W6A4B2E', session: 'ses.…B2C', res: 'dsh-02', status: 'ACTIVE', seq: 1, issued: '15:03:10', expires: '15:08:10', renew: '15:06:40', epoch: 42, skew: -8 },
+  { id: 'lease.01JQ8M3K7F2T9W6A4B3E', session: 'ses.…B3C', res: 'dsh-03', status: 'REVOKED', seq: 1, issued: '15:04:00', expires: '15:09:00', renew: '—', epoch: 43, skew: 15 },
+  { id: 'lease.01JQ8M3K7F2T9W6A4B4E', session: 'ses.…B4C', res: 'dsh-05', status: 'ACTIVE', seq: 12, issued: '15:05:20', expires: '15:10:20', renew: '15:08:50', epoch: 42, skew: 4 },
+  { id: 'lease.01JQ8M3K7F2T9W6A4B5E', session: 'ses.…B5C', res: 'dsh-06', status: 'REVOKED', seq: 2, issued: '15:06:00', expires: '15:11:00', renew: '—', epoch: 43, skew: 9 },
+  { id: 'lease.01JQ8M3K7F2T9W6A4B6E', session: 'ses.…B6C', res: 'dsh-07', status: 'EXPIRED', seq: 1, issued: '15:07:00', expires: '15:12:00', renew: '15:10:30', epoch: 42, skew: 82000 },
+  { id: 'lease.01JQ8M3K7F2T9W6A4B7E', session: 'ses.…B7C', res: 'dsh-08', status: 'ISSUED', seq: 1, issued: '15:08:10', expires: '15:13:10', renew: '15:11:40', epoch: 42, skew: 6 },
+  { id: 'lease.01JQ8M3K7F2T9W6A4B8E', session: 'ses.…B8C', res: 'dsh-09', status: 'REVOKED', seq: 1, issued: '15:09:00', expires: '15:14:00', renew: '—', epoch: 43, skew: 11 },
+  { id: 'lease.01JQ8M3K7F2T9W6A4B9E', session: 'ses.…B9C', res: 'dsh-10', status: 'ACTIVE', seq: 1, issued: '15:10:20', expires: '15:15:20', renew: '15:13:50', epoch: 42, skew: 3 }
+];
+var EV_CHECK_DEF = [
+  { id: 1, label: '会话状态可接受 Ready', detail: '状态 ∈ {MANIFEST_READY, LOADING}；未过期、未撤销' },
+  { id: 2, label: '绑定信息一致', detail: 'sessionId / manifestDigest / leaseId / nonce / sequence 与签发记录完全一致' },
+  { id: 3, label: '证据签名有效', detail: 'purpose=ready-evidence；keyId 属于该资源的受信公钥' },
+  { id: 4, label: '资源仍合规', detail: 'REGISTERED + attestation 未过期 + tenant 一致 + 未被 suspend' },
+  { id: 5, label: '强制项全部 LOADED', detail: 'manifest.mandatory ⊆ loaded[]，且 digest / version / ref 完全匹配' },
+  { id: 6, label: '可选失败已显式记录', detail: '每条可选失败必须出现在 degraded[]，隐瞒即拒绝' },
+  { id: 7, label: 'PEP 证据有效', detail: 'guardInstalled=true；enforcementPoints 覆盖 manifest 内全部工具模式' },
+  { id: 8, label: 'runtimeConfig 已应用', detail: 'runtimeConfigApplied.applied=true；executorVersions 满足 runtimeRequirements' },
+  { id: 9, label: '时间与时钟校验', detail: 'completedAt 在装载超时内；|clockSkewMs| ≤ 60000' },
+  { id: 10, label: 'Manifest 与授权未失效', detail: '未被 SUPERSEDED；Grant/订阅 ACTIVE；revocationEpoch 未变' },
+  { id: 11, label: 'Lease 激活', detail: '全部通过 → ISSUED → ACTIVE；否则保持 ISSUED/REVOKED，会话 LOAD_FAILED' }
+];
+
+/* ---------- prototype state ---------- */
+var S = {
+  surface: 'dsh', view: 'dv01', shot: false,
+  itemMode: 'loading', evidenceInvalid: false, dd31Allow: true,
+  attempts: 1, maxAttempts: 3, retryNote: '',
+  terminated: false, reason: 'GRANT_REVOKED', leaseSeq: 3, leaseStatus: 'ACTIVE',
+  messages: [], toolLog: [],
+  adminSel: 'ses.01JQ8M3K7F2T9W6A4B1C', adminFilter: 'all', leaseFilter: 'all',
+  selftest: null, adTab: 'evidence'
+};
+function ensureSession() {
+  if (!S.messages.length) {
+    S.messages = [
+      { who: 'agent', text: '我是质量异常分析专家 v1.2.3。本次会话固定 release rel_quality_analysis_001（rev 3，原因 GRANT_PINNED），数据范围 QMS-READ / MES-READ。强制资源 7/7 已装载，Lease 已激活；工具调用受 ToolGrant + PEP 约束。', ev: 'sessionManifestDigest ' + sd(SM.digest, 26) },
+      { who: 'user', text: '分析 3 号线近 7 天工单中的重复缺陷，并给出可能原因。' },
+      { who: 'agent', text: '已通过 CONNECTOR 调用 MES 工单查询（ToolGrant 有效，schema 校验通过），命中 18 条工单、3 组重复缺陷；本地 Excel 处理在 LOCAL 模式生成汇总，结果进入上下文前已按 REDACT_BEFORE_MODEL 脱敏。', ev: 'argsHash ' + sd(dg('args-1'), 20) + ' · resultHash ' + sd(dg('res-1'), 20) }
+    ];
+  }
+  if (!S.toolLog.length) {
+    S.toolLog = [
+      { mode: 'CONNECTOR', tool: 'MES 工单查询', status: 'SUCCESS · 证据已回传', hash: sd(dg('tool-1'), 22) },
+      { mode: 'LOCAL', tool: '本地 Excel 处理', status: 'BLOCKED_WAIT_APPROVAL · 高风险逐次复核', hash: sd(dg('tool-2'), 22) }
+    ];
+  }
+}
+function buildItems(mode) {
+  var order = { ROLE: 0, SKILL: 1, TOOL: 2, KB: 3, POLICY: 4, MODEL: 5, MEMORY: 6, RUNTIME: 7 };
+  return ENTRY_DEF.map(function (e, idx) {
+    var status = 'LOADED';
+    if (mode === 'loading') {
+      status = idx < 3 ? 'LOADED' : idx < 5 ? 'LOADING' : 'PENDING';
+    } else if (mode === 'failed' && e.ref === 'tool.local.excel-process') {
+      status = 'FAILED';
+    } else if (mode === 'degraded' && e.ref === 'kb.qms.sop') {
+      status = 'FAILED';
+    } else if (mode === 'ready' || mode === 'active' || mode === 'terminated' || mode === 'offline' || mode === 'superseded') {
+      status = 'LOADED';
+    }
+    if (e.type === 'RUNTIME' && status === 'LOADED') status = 'APPLIED';
+    var it = Object.assign({}, e, { idx: idx, digest: dg(e.type + e.ref + e.version), status: status, loadedAt: '15:00:3' + (idx % 10) });
+    if (status === 'FAILED') {
+      if (e.ref === 'tool.local.excel-process') {
+        it.errorCode = 'LOAD_MANDATORY_FAILED';
+        it.detail = 'MKT_TOOL_EXECUTOR_UNAVAILABLE · 本地执行器 2.0.0 < 要求 3.0.0';
+      } else {
+        it.errorCode = 'LOAD_OPTIONAL_FAILED';
+        it.detail = 'KB_CONNECTOR_UNAVAILABLE · connector.qms 连接失败';
+      }
+    }
+    if (mode === 'loading' && status === 'LOADING') {
+      it.detail = idx === 3 ? '校验内容 digest / 写入只读 overlay…' : '建立 connector / 健康检查…';
+    }
+    if (mode === 'loading' && status === 'PENDING') it.detail = '排队中';
+    return it;
+  }).sort(function (a, b) { return order[a.type] - order[b.type] || a.idx - b.idx; });
+}
+function mandatoryOk(items) {
+  return items.every(function (x) { return !x.mandatory || x.status === 'LOADED' || x.status === 'APPLIED'; });
+}
+function degradedList(items) {
+  return items.filter(function (x) { return !x.mandatory && (x.status === 'FAILED' || x.status === 'SKIPPED'); }).map(function (x) {
+    return {
+      type: x.type, ref: x.ref, reason: 'optional',
+      impact: x.type === 'KB' ? '检索不可用，降级为无 KB 回答' : x.type === 'MEMORY' ? '不注入历史上下文' : '该可选能力不可用'
+    };
+  });
+}
+function resultOf(items) {
+  if (!mandatoryOk(items)) return 'FAILED';
+  return degradedList(items).length ? 'DEGRADED' : 'READY';
+}
+function buildEvidence(mode) {
+  var items = buildItems(mode);
+  var result = resultOf(items);
+  if (result === 'FAILED') return null;
+  var ev = {
+    schemaVersion: 'eaagp.ready-evidence/v1',
+    readyEvidenceId: 'rev.01JQ8M3K7F2T9W6A4B20',
+    sessionId: SM.sessionId,
+    sessionManifestId: SM.sessionManifestId,
+    sessionManifestDigest: SM.digest,
+    lease: { leaseId: SM.lease.leaseId, nonce: SM.lease.nonce, sequence: SM.lease.sequence },
+    tenantId: 'tenant_qms',
+    resource: { resourceId: RES.resourceId, attestationDigest: RES.attestationDigest, certificateFingerprint: RES.certFingerprint, nodeKeyId: RES.nodeKeyId },
+    loaded: items.map(function (x) {
+      return {
+        type: x.type, ref: x.ref, version: x.version, digest: x.digest,
+        status: x.status === 'APPLIED' ? 'LOADED' : x.status === 'FAILED' ? 'FAILED' : 'LOADED',
+        mandatory: x.mandatory,
+        loadedAt: '2026-11-11 15:00:3' + (x.idx % 10),
+        runtimeToolName: x.meta && x.meta.runtimeToolName,
+        executionMode: x.meta && x.meta.executionMode
+      };
+    }),
+    connectors: [
+      { ref: 'connector.qms', type: 'KB', status: mode === 'degraded' ? 'FAILED' : 'CONNECTED', version: '2.0.0', endpointScope: 'qms.internal' },
+      { ref: 'connector.mes', type: 'TOOL', status: 'CONNECTED', version: '2.1.0', mcpServerVersion: '2.1.0' }
+    ],
+    pep: { policyVersion: 'pol_20261101', toolGrantVerifierVersion: '1.0.0', enforcementPoints: ['LOCAL_PEP', 'GATEWAY_PEP'], sessionOverlayVersion: '1.0.0', evidenceRef: dg('pep-evidence'), guardInstalled: true },
+    runtimeConfigApplied: { applied: true, digest: dg('runtime-applied'), appliedAt: '2026-11-11 15:00:33' },
+    executorVersions: { dsh: RES.runtimeVersion, nodeAgent: '1.8.0', toolExecutors: { LOCAL: '3.0.0', GATEWAY: '1.2.0', CONNECTOR: '2.1.0' }, mcpServers: { mes: '2.1.0', qms: mode === 'degraded' ? 'unavailable' : '2.0.0' } },
+    clockSkewMs: 12,
+    degraded: degradedList(items),
+    result: result,
+    startedAt: '2026-11-11 15:00:25',
+    completedAt: '2026-11-11 15:00:35',
+    error: null,
+    signature: { alg: 'ed25519', keyId: RES.nodeKeyId, purpose: 'ready-evidence', signedAt: '2026-11-11 15:00:35', value: 'MEQCIF9xT2pQ8sV1cT8yLb0aR3nW6fH5jK2eS9uYq8pZo6AiA7Lx7vB3nC1dF5gJ8kM0rT2wZ4yA6bE9hN1pQ3sV7uX' }
+  };
+  if (S.evidenceInvalid) {
+    ev.lease.nonce = 'n0nce_replayed_a1b2c3d4';
+    ev.signature.keyId = 'key.ready-evidence.unknown';
+    ev.clockSkewMs = 82000;
+  }
+  return ev;
+}
+function verifyEvidence(ev, mode) {
+  var items = buildItems(mode);
+  var mandatory = items.filter(function (x) { return x.mandatory; });
+  var pass = function (cond) { return !!cond; };
+  var loadedOk = mandatory.every(function (m) {
+    return ev.loaded.some(function (l) {
+      return l.type === m.type && l.ref === m.ref && l.version === m.version && l.digest === m.digest && l.status === 'LOADED';
+    });
+  });
+  var degradedOk = items.filter(function (x) {
+    return !x.mandatory && (x.status === 'FAILED' || x.status === 'SKIPPED');
+  }).every(function (x) {
+    return ev.degraded.some(function (d) { return d.type === x.type && d.ref === x.ref; });
+  });
+  var checks = [
+    { id: 1, pass: mode !== 'superseded', detail: mode === 'superseded' ? 'Manifest 已被取代，会话不可进入 Ready' : '状态 LOADING，未过期、未撤销' },
+    { id: 2, pass: ev.sessionManifestDigest === SM.digest && ev.lease.leaseId === SM.lease.leaseId && ev.lease.nonce === SM.lease.nonce && ev.lease.sequence === SM.lease.sequence, detail: ev.lease.nonce === SM.lease.nonce ? 'digest / leaseId / nonce / sequence 与签发记录一致' : 'nonce 与签发记录不一致（READY_NONCE_INVALID / READY_REPLAY）' },
+    { id: 3, pass: ev.signature.purpose === 'ready-evidence' && ev.signature.alg === 'ed25519' && ev.signature.keyId === RES.nodeKeyId, detail: ev.signature.keyId === RES.nodeKeyId ? 'purpose=ready-evidence；keyId 为资源受信公钥' : '未知 keyId / 用途不符（READY_SIGNATURE_INVALID）' },
+    { id: 4, pass: true, detail: 'REGISTERED；attestation 未过期；tenant_qms 一致' },
+    { id: 5, pass: loadedOk, detail: loadedOk ? 'manifest.mandatory ' + mandatory.length + ' 项全部 LOADED，digest/version 匹配' : '强制项未全部 LOADED（READY_MANDATORY_MISSING）' },
+    { id: 6, pass: degradedOk, detail: degradedOk ? (ev.degraded.length ? '可选失败 ' + ev.degraded.length + ' 项已显式记录' : '无可选失败') : '可选失败未声明（视为隐瞒，拒绝）' },
+    { id: 7, pass: ev.pep.guardInstalled && ev.pep.enforcementPoints.length >= 2, detail: ev.pep.guardInstalled ? 'guardInstalled=true；LOCAL_PEP + GATEWAY_PEP 覆盖工具模式' : 'PEP 未安装（READY_PEP_NOT_INSTALLED）' },
+    { id: 8, pass: ev.runtimeConfigApplied.applied, detail: ev.runtimeConfigApplied.applied ? 'runtimeConfigApplied=true；executorVersions 满足要求' : 'runtimeConfig 未应用（READY_RUNTIME_CONFIG_FAILED）' },
+    { id: 9, pass: Math.abs(ev.clockSkewMs) <= 60000, detail: Math.abs(ev.clockSkewMs) <= 60000 ? 'clockSkewMs=' + ev.clockSkewMs + '（≤ 60000）' : 'clockSkewMs=' + ev.clockSkewMs + ' > 60000（READY_CLOCK_SKEW）' },
+    { id: 10, pass: mode !== 'superseded' && !S.terminated, detail: mode === 'superseded' ? 'Manifest 已被 SUPERSEDED' : S.terminated ? '会话已撤销，Ready 返回 READY_SESSION_REVOKED' : 'Grant 仍 ACTIVE；revocationEpoch 未变（42）' }
+  ];
+  var allPrev = checks.every(function (c) { return c.pass; });
+  checks.push({ id: 11, pass: allPrev, detail: allPrev ? '全部通过 → Lease 激活 ACTIVE' : '未通过 → Lease 保持 ISSUED/REVOKED，会话 LOAD_FAILED' });
+  checks = checks.map(function (c) {
+    var def = EV_CHECK_DEF.filter(function (d) { return d.id === c.id; })[0];
+    return { id: c.id, label: def.label, detail: c.detail, pass: c.pass };
+  });
+  return { ok: checks.every(function (c) { return c.pass; }), checks: checks, errors: collectErrors(ev, checks, mode) };
+}
+function collectErrors(ev, checks, mode) {
+  var e = [];
+  if (!checks[1].pass) e.push('READY_NONCE_INVALID');
+  if (!checks[2].pass) e.push('READY_SIGNATURE_INVALID');
+  if (!checks[8].pass) e.push('READY_CLOCK_SKEW');
+  if (mode === 'superseded') e.push('SM_SUPERSEDED');
+  return e;
+}
+function statusPill(status) {
+  var map = {
+    READY: ['p-green', 'READY'], DEGRADED_READY: ['p-amber', 'DEGRADED_READY'], LOAD_FAILED: ['p-red', 'LOAD_FAILED'],
+    TERMINATED: ['p-gray', 'TERMINATED'], OFFLINE_HALTED: ['p-red', 'OFFLINE_HALTED'], MANIFEST_READY: ['p-blue', 'MANIFEST_READY'],
+    ACTIVE: ['p-green', 'ACTIVE'], ISSUED: ['p-blue', 'ISSUED'], REVOKED: ['p-red', 'REVOKED'], EXPIRED: ['p-gray', 'EXPIRED'],
+    LOADED: ['p-green', 'LOADED'], APPLIED: ['p-green', 'APPLIED'], LOADING: ['p-blue', 'LOADING'], PENDING: ['p-gray', 'PENDING'],
+    FAILED: ['p-red', 'FAILED'], SKIPPED: ['p-gray', 'SKIPPED'], READY_EVIDENCE: ['p-green', 'READY'], DEGRADED: ['p-amber', 'DEGRADED']
+  };
+  var m = map[status] || ['p-gray', status];
+  return pill(m[0], m[1]);
+}
+function gateFor(items, opts) {
+  opts = opts || {};
+  var ok = mandatoryOk(items);
+  var mand = items.filter(function (x) { return x.mandatory; });
+  var done = mand.filter(function (x) { return x.status === 'LOADED' || x.status === 'APPLIED'; }).length;
+  var deg = degradedList(items);
+  var cls = opts.failClass || (ok ? (deg.length ? 'warn' : 'ok') : 'fail');
+  var txt = opts.note || (ok
+    ? (deg.length ? '强制项 ' + done + '/' + mand.length + ' 就绪；可选降级 ' + deg.length + ' 项已显式记录（DD-31 待 Human 最终确认）' : '强制项 ' + done + '/' + mand.length + ' 全部就绪；可生成签名 Ready 证据')
+    : '强制项 ' + done + '/' + mand.length + ' 完成 · 未完成前不允许输入，不允许“先启动后补装”');
+  var acts = opts.actions || '';
+  return '<div class="gate ' + cls + '"><span>' + esc(txt) + '</span><span class="row">' + acts + '</span></div>';
+}
+
+/* ---------- DSH shell ---------- */
+function setHead(title, sub, actions) {
+  $('#dshHead').innerHTML = '<div style="min-width:0"><h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p></div><div class="row wrap" style="justify-content:flex-end">' + (actions || '') + '</div>';
+}
+function setRail(view) {
+  $$('#dshApp .rail-item').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === view); });
+}
+function progressBar(pct, cls) {
+  return '<div class="progress ' + (cls || '') + '"><i style="width:' + Math.max(0, Math.min(100, pct)) + '%"></i></div>';
+}
+function stepsStrip(current, failed) {
+  var steps = [
+    ['1', '解析版本', 'resolvedVersion / 禁 latest'],
+    ['2', '解析依赖', 'ReleaseManifest entries'],
+    ['3', '权限裁剪', 'Grant ∩ tenantPolicy'],
+    ['4', '签发 Manifest', 'Ed25519 + nonce'],
+    ['5', '验签 / digest', 'audience / tenant / TTL'],
+    ['6', '类型化装载', '9 entries / 5 通道'],
+    ['7', 'Ready 证据', '签名 + 逐项 loaded'],
+    ['8', '激活 Lease', '校验通过才 ACTIVE']
+  ];
+  return '<div class="steps">' + steps.map(function (s, i) {
+    var n = i + 1, cls = '';
+    if (failed && n === current) cls = 'fail';
+    else if (n < current) cls = 'done';
+    else if (n === current) cls = 'now';
+    return '<div class="step ' + cls + '"><span class="n">STEP ' + s[0] + '</span><b>' + esc(s[1]) + '</b><span>' + esc(s[2]) + '</span></div>';
+  }).join('') + '</div>';
+}
+function render() {
+  var isDsh = S.surface === 'dsh';
+  $('#dshApp').classList.toggle('active', isDsh);
+  $('#adApp').classList.toggle('active', !isDsh);
+  if (isDsh) { setRail(S.view); renderDsh(); } else { renderAdmin(); }
+  $$('#demoBar button').forEach(function (b) {
+    var v = b.getAttribute('data-view'), sf = b.getAttribute('data-surface');
+    b.classList.toggle('on', (sf && sf === S.surface) || (v && v === S.view));
+    if (v && v.indexOf('a') === 0) b.classList.toggle('on', !isDsh && v === S.view);
+  });
+}
+function renderDsh() {
+  var v = S.view;
+  if (v === 'dv01') return renderManifestVerify();
+  if (v === 'dv02') return renderLoading();
+  if (v === 'dv03') return renderFailed();
+  if (v === 'dv04') return renderDegraded();
+  if (v === 'dv05' || v === 'dv05b') return renderEvidence();
+  if (v === 'dv06') return renderSession();
+  if (v === 'dv07') return renderTerminated();
+  if (v === 'dv08') return renderOffline();
+  if (v === 'dv09') return renderSuperseded();
+  if (v === 'selftest') return renderSelftest();
+  return renderManifestVerify();
+}
+
+/* ---------- DV-01 Manifest 校验 ---------- */
+function renderManifestVerify() {
+  setHead('正在准备会话 · ' + ROLE.title + ' v' + ROLE.revision,
+    'SESSION_CREATING → MANIFEST_READY · Grant 固定版本 · 资源 ' + RES.resourceId,
+    '<span class="pill p-blue">校验中</span><button class="btn btn-sm" type="button" data-act="view" data-view="dv09">模拟被取代</button><button class="btn btn-primary btn-sm" type="button" data-act="begin-load">开始装载 →</button>');
+  var checks = [
+    ['schemaVersion 受支持', 'eaagp.session-manifest/v1 · 不支持则拒绝，不降级解析', true],
+    ['contentDigest 复算一致', '排除 signature / contentDigest 自身：' + sd(SM.digest, 26), true],
+    ['Ed25519 验签通过', 'purpose=session-manifest · keyId ' + SM.signingKeyId, true],
+    ['audience / tenant 匹配', 'audience = 本资源 resourceId；tenant_qms 一致', true],
+    ['Lease 未过期、nonce 未使用', 'expiresAt ' + SM.lease.expiresAt + '（TTL 300s）· nonce 单次', true],
+    ['entry digest 格式合法', '9 entries：ROLE×1 / SKILL×1 / TOOL×2 / KB×1 / POLICY×1 / MODEL×1 / MEMORY×1 / RUNTIME×1', true],
+    ['版本可解析且非 latest', 'resolvedVersion.revision=3 · reason=' + SM.resolvedVersion.reason + ' · 禁止 latest / 客户端指定 digest', true]
+  ];
+  var done = 7;
+  $('#dshContent').innerHTML =
+    '<div class="banner b-info"><span class="ic">i</span><span><b>会话创建中：</b>EAAGP 正在解析版本、依赖与权限，然后签发 SessionManifest 与短租约。本页展示 DSH 在装载前的验签清单——任一失败直接 LOAD_FAILED（fail-closed），不进入会话。<span class="sub">本原型为演示数据；真实验签由 DSH 资源侧执行，EAAGP 侧不代理验签结论。</span></span></div>' +
+    stepsStrip(5) +
+    '<div class="grid2"><div>' +
+      '<div class="card"><div class="card-h"><h3>Manifest 校验（装载前，DSH 侧）</h3><span class="meta">7 / 7 通过 · 用时 41ms</span></div><div class="card-b">' +
+      checks.map(function (c, i) {
+        return '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>' + esc(c[0]) + '</b><small>' + esc(c[1]) + '</small></span></div>';
+      }).join('') +
+      '</div><div class="gate ok"><span>全部校验通过：进入 LOADING，按 delivery 通道逐项装载（不打包 ZIP）。</span><span class="row"><button class="btn btn-primary btn-sm" type="button" data-act="begin-load">开始装载 →</button></span></div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>解析结果</h3><span class="meta">服务端权威</span></div><div class="card-b">' +
+        kv([
+          ['会话', SM.sessionId],
+          ['SessionManifest', SM.sessionManifestId + '（已签名）'],
+          ['ReleaseManifest', SM.releaseManifestId + ' · ' + sd(SM.releaseManifestDigest, 18)],
+          ['固定版本', SM.releaseId + ' · rev ' + SM.resolvedVersion.revision + ' · ' + SM.resolvedVersion.reason],
+          ['租约', SM.lease.leaseId + ' · ISSUED · ' + SM.lease.expiresAt + ' 到期'],
+          ['能力裁剪', 'skills 3→2→1 · tools 6→4→2 · dataScopes 3→2→2（只减不增）']
+        ]) +
+      '</div></div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>SessionManifest 摘要</h3><span class="meta">签名索引</span></div><div class="card-b">' +
+        kv([
+          ['schemaVersion', 'eaagp.session-manifest/v1'],
+          ['sessionId', SM.sessionId],
+          ['principal', '王敏 · 质量部分析岗（ORG_POSITION）'],
+          ['role', SM.roleId + ' @ ' + SM.roleRevision],
+          ['releaseId', SM.releaseId],
+          ['resolvedVersion', 'rev ' + SM.resolvedVersion.revision + ' · ' + SM.resolvedVersion.reason],
+          ['grantId', SM.authorization.grantId],
+          ['policyVersion', SM.authorization.policyVersion],
+          ['工具执行模式', SM.authorization.toolExecutionModes.join(' / ')],
+          ['数据范围', SM.authorization.dataScopes.join(' / ')],
+          ['revocationEpoch', String(SM.revocationEpoch)],
+          ['签名密钥', SM.signingKeyId + ' · purpose=session-manifest']
+        ]) +
+        '<div class="divider"></div><div class="tiny subtle">Manifest 是索引不是压缩包；不含任何明文凭证（只有 secretRef）。</div>' +
+      '</div></div>' +
+      '<div class="notice"><b>边界：</b>DSH 只接受服务端解析的版本；界面不提供“指定版本/digest”入口，也不回退 latest（DD-24）。</div>' +
+    '</div></div>';
+}
+
+/* ---------- common load list ---------- */
+function loadList(items, withReason) {
+  var head = '<div class="load-row head"><span>类型</span><span>资源 / ref · version · digest</span><span>delivery</span><span>强制</span><span class="status">状态</span></div>';
+  var rows = items.map(function (x) {
+    var st = x.status;
+    var sub;
+    if (x.errorCode) sub = '<span class="errline" title="' + esc(x.detail) + '">' + esc(x.errorCode) + ' · ' + esc(x.detail) + '</span>';
+    else if (st === 'LOADING' && x.detail) sub = '<span class="errline" style="color:#1d4ed8" title="' + esc(x.detail) + '">' + esc(x.detail) + '</span>';
+    else if (x.detail && st === 'PENDING') sub = '<span class="dig" title="' + esc(x.detail) + '">' + esc(x.detail) + '</span>';
+    else sub = '<span class="dig" title="' + esc(x.digest) + '">' + esc(sd(x.digest, 30)) + '</span>';
+    var statusCell = st === 'LOADING'
+      ? '<span class="spinner"></span> <span class="tiny subtle">装载中</span>'
+      : statusPill(st);
+    return '<div class="load-row ' + (st === 'FAILED' ? 'failed' : '') + '">' +
+      '<span class="type">' + esc(x.type) + '</span>' +
+      '<div class="name"><b title="' + esc(x.name) + '">' + esc(x.name) + (x.mandatory ? ' *' : '') + '</b><small>' + esc(x.ref) + ' · ' + esc(x.version) + '</small>' + sub + '</div>' +
+      '<span class="deliv" title="delivery' + (x.meta && x.meta.executionMode ? ' / executionMode' : '') + '">' + esc(x.delivery) + (x.meta && x.meta.executionMode && x.meta.executionMode !== x.delivery ? ' / ' + esc(x.meta.executionMode) : '') + '</span>' +
+      '<span>' + (x.mandatory ? '<span class="tag-m">强制</span>' : '<span class="tag-o">可选</span>') + '</span>' +
+      '<span class="status">' + statusCell + '</span>' +
+    '</div>';
+  }).join('');
+  return '<div class="load-table">' + head + rows + '</div>';
+}
+function summaryCounts(items) {
+  var mand = items.filter(function (x) { return x.mandatory; });
+  var opt = items.filter(function (x) { return !x.mandatory; });
+  var mDone = mand.filter(function (x) { return x.status === 'LOADED' || x.status === 'APPLIED'; }).length;
+  var oDone = opt.filter(function (x) { return x.status === 'LOADED' || x.status === 'APPLIED'; }).length;
+  var failed = items.filter(function (x) { return x.status === 'FAILED'; }).length;
+  return { mand: mand.length, mDone: mDone, opt: opt.length, oDone: oDone, failed: failed, total: items.length };
+}
+function capTraceCard() {
+  return '<div class="card"><div class="card-h"><h3>能力裁剪链（只减不增）</h3><span class="meta">INV-05</span></div><div class="card-b tight">' +
+    '<table class="mini-tbl"><thead><tr><th>维度</th><th class="r">Release</th><th class="r">Grant</th><th class="r">会话生效</th></tr></thead><tbody>' +
+    CAP_TRACE.map(function (r) { return '<tr><td>' + esc(r.k) + '</td><td class="r">' + r.release + '</td><td class="r">' + r.grant + '</td><td class="r" style="color:#0d5f59;font-weight:600">' + r.session + '</td></tr>'; }).join('') +
+    '</tbody></table><div class="tiny subtle" style="margin-top:5px">会话能力 = Release 声明 ∩ Grant 允许 ∩ 租户策略；任一层都不能扩大。</div></div></div>';
+}
+function manifestMiniCard() {
+  return '<div class="card"><div class="card-h"><h3>Manifest 与租约</h3><span class="meta">已签发</span></div><div class="card-b">' +
+    kv([
+      ['manifestDigest', sd(SM.digest, 26), SM.digest],
+      ['ReleaseManifest', SM.releaseManifestId],
+      ['固定版本', 'rev ' + SM.resolvedVersion.revision + ' · ' + SM.resolvedVersion.reason],
+      ['Lease', SM.lease.leaseId, SM.lease.leaseId],
+      ['Lease 状态', 'ISSUED（Ready 校验通过后才 ACTIVE）'],
+      ['租约到期', SM.lease.expiresAt + ' · TTL 300s'],
+      ['nonce', sd(SM.lease.nonce, 18)],
+      ['PEP 要求', 'guardInstalled=true；LOCAL_PEP + GATEWAY_PEP']
+    ]) +
+  '</div></div>';
+}
+
+/* ---------- DV-02 装载清单 ---------- */
+function renderLoading() {
+  var items = buildItems(S.itemMode === 'failed' ? 'failed' : S.itemMode);
+  var c = summaryCounts(items);
+  var pct = Math.round((c.mDone + (c.opt ? c.oDone : 0)) / c.total * 100);
+  setHead('正在装载 · ' + ROLE.title + ' v' + ROLE.revision,
+    'LOADING · SessionManifest ' + sd(SM.digest, 20) + ' · 按类型/通道逐项装载，不打包 ZIP',
+    '<span class="pill p-blue">装载中</span><button class="btn btn-sm" type="button" data-act="sim-fail">模拟强制项失败</button><button class="btn btn-sm" type="button" data-act="sim-degraded">模拟可选降级</button>');
+  $('#dshContent').innerHTML =
+    stepsStrip(6) +
+    '<div class="kpis">' +
+      '<div class="kpi"><span>强制资源</span><b>' + c.mDone + '<em>/ ' + c.mand + '</em></b></div>' +
+      '<div class="kpi"><span>可选资源</span><b>' + c.oDone + '<em>/ ' + c.opt + '</em></b></div>' +
+      '<div class="kpi"><span>失败</span><b style="color:' + (c.failed ? '#b91c1c' : '#333') + '">' + c.failed + '</b></div>' +
+      '<div class="kpi"><span>Lease</span><b style="font-size:12px">ISSUED<em>待 Ready</em></b></div>' +
+    '</div>' +
+    '<div class="row between" style="margin:2px 0 7px"><span class="tiny muted">装载进度 ' + pct + '% · 当前：' + esc((items.filter(function (x) { return x.status === 'LOADING'; })[0] || {}).name || '等待中') + '</span><span class="tiny subtle">本地开关：' + (S.dd31Allow ? 'DD-31 允许显式降级' : 'DD-31 不允许降级') + '</span></div>' +
+    progressBar(pct, c.failed ? 'warn' : '') +
+    '<div class="grid2" style="margin-top:10px"><div>' +
+      loadList(items) +
+      gateFor(items, { actions: '<button class="btn btn-sm" type="button" data-act="sim-degraded">模拟可选失败（演示）</button><button class="btn btn-primary btn-sm" type="button" data-act="sim-ready" ' + (mandatoryOk(items) ? '' : 'disabled') + '>生成 Ready 并进入会话</button>' }) +
+      '<div class="foot">Tool / Policy / Runtime 缺失必须 fail-closed（DD-25）；本地工具需 ToolGrant + 本地 PEP；Ready 证据校验通过后才激活 Lease（DD-28）。强制/可选按 manifest.mandatory 渲染，最终强制边界见 DD-25 与待确认项。</div>' +
+    '</div><div>' + manifestMiniCard() + '<div style="height:11px"></div>' + capTraceCard() +
+    '</div></div>';
+}
+
+/* ---------- DV-03 装载失败 ---------- */
+function renderFailed() {
+  var items = buildItems('failed');
+  var failed = items.filter(function (x) { return x.status === 'FAILED'; });
+  var mand = items.filter(function (x) { return x.mandatory; });
+  var done = mand.filter(function (x) { return x.status === 'LOADED' || x.status === 'APPLIED'; }).length;
+  setHead('装载失败 · ' + ROLE.title + ' v' + ROLE.revision,
+    'LOAD_FAILED · 强制项未完成 → 不 Ready、不启动、不可降级到旧版本',
+    '<span class="pill p-red">LOAD_FAILED</span><button class="btn btn-sm" type="button" data-act="view" data-view="a1">查看诊断</button>');
+  $('#dshContent').innerHTML =
+    '<div class="banner b-danger"><span class="ic">⚠</span><span><b>会话不能 Ready：强制资源 1 项失败（' + done + '/' + mand.length + '）。</b> fail-closed：不进入会话、不“先启动后补装”、不回退旧版本、不静默降级；重试不改变版本与授权。<span class="sub">错误码 LOAD_MANDATORY_FAILED · 第 ' + S.attempts + ' / ' + S.maxAttempts + ' 次尝试 · requestId req_deliv_01JQ8M3K</span></span></div>' +
+    stepsStrip(6, true) +
+    '<div class="grid2"><div>' +
+      '<div class="card"><div class="card-h"><h3>失败资源（强制）</h3><span class="meta">1 / 9 失败</span></div><div class="card-b">' +
+        '<div class="row between" style="align-items:flex-start"><div>' +
+          '<div style="font-weight:650;font-size:11px">本地 Excel 处理 <span class="mono tiny subtle">tool.local.excel-process@1.0.0</span></div>' +
+          '<div class="tiny muted" style="margin-top:2px">TOOL · delivery CONFIG · executionMode LOCAL · riskClass MEDIUM · 强制</div>' +
+        '</div><span class="pill p-red">LOAD_MANDATORY_FAILED</span></div>' +
+        '<div class="errline mono" style="margin-top:7px;color:#a1451c;font-size:9px">MKT_TOOL_EXECUTOR_UNAVAILABLE · 本地执行器 2.0.0 &lt; runtimeRequirements 要求 3.0.0</div>' +
+        '<div class="divider"></div>' + kv([
+          ['entry digest', sd(dg('TOOL' + 'tool.local.excel-process' + '1.0.0'), 30)],
+          ['runtimeToolName', 'local__excel_process'],
+          ['executorRef', 'local-executor@2.0.0（要求 ≥3.0.0）'],
+          ['schemaDigest', sd(dg('excel-schema'), 26)],
+          ['参数约束', sd(dg('excel-params'), 26) + '（路径/命令白名单）'],
+          ['失败阶段', '装载 · 执行器版本校验'],
+          ['是否重试可修复', '是（升级执行器后重试失败项；不换版本、不换 Manifest）']
+        ]) +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><details><summary class="card-h" style="cursor:pointer;list-style:none"><h3>全部资源状态（9 项 · 展开查看）</h3><span class="meta">强制 6/7 · 可选 2/2 · 点此展开</span></summary>' + loadList(items) + '</details></div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>为什么不能 Ready</h3><span class="meta">INV-06 / DD-25</span></div><div class="card-b">' +
+        '<div class="chk fail"><span class="ic">✕</span><span class="txt"><b>强制项 LOADED 校验未通过</b><small>manifest.mandatory ⊆ loaded(LOADED) 是 Ready 的前置条件；缺一项即不 Ready。</small></span></div>' +
+        '<div class="chk fail"><span class="ic">✕</span><span class="txt"><b>Lease 保持 ISSUED</b><small>Ready 校验通过前不激活 Lease；不允许任何工具调用。</small></span></div>' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>其余强制项已就绪（6/7）</b><small>失败项不会被“跳过”成成功状态。</small></span></div>' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>未发生版本切换</b><small>仍然固定 rev 3（GRANT_PINNED）；不存在“降级到旧版本”路径。</small></span></div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>重试与终态</h3><span class="meta">OQ-43</span></div><div class="card-b">' +
+        kv([
+          ['重试上限', '3 次（契约建议值，参数待 Architect 冻结）'],
+          ['本次尝试', S.attempts + ' / ' + S.maxAttempts],
+          ['nonce 处理', '重试换新 nonce；同一 Manifest 不无限重试'],
+          ['装载超时', '120s（建议值，待冻结）'],
+          ['达到上限后', '会话 LOAD_FAILED 终态；返回市场/新建会话'],
+          ['审计', '失败逐项写入证据与审计（不落敏感原文）']
+        ]) +
+        '<div class="divider"></div>' +
+        '<button class="btn btn-primary" type="button" data-act="retry" style="width:100%">重试失败项（不改变版本/授权）</button>' +
+        '<button class="btn" type="button" data-act="refetch" style="width:100%;margin-top:6px">重新获取 Manifest（换 nonce）</button>' +
+        '<button class="btn btn-danger" type="button" data-act="end-failed" style="width:100%;margin-top:6px">放弃本次会话</button>' +
+        '<div class="tiny subtle" style="margin-top:6px">不提供“降级启动 / 跳过强制项”入口。</div>' +
+      '</div></div>' +
+      '<div class="notice"><b>可选失败 ≠ 强制失败：</b>可选失败走显式 DEGRADED（见 ④），不得把强制失败标记为降级。</div>' +
+    '</div></div>';
+}
+
+/* ---------- DV-04 降级就绪 ---------- */
+function renderDegraded() {
+  var items = buildItems('degraded');
+  var c = summaryCounts(items);
+  var deg = degradedList(items);
+  var allow = S.dd31Allow;
+  setHead('降级就绪 · ' + ROLE.title + ' v' + ROLE.revision,
+    'DEGRADED_READY · 强制项全部通过；可选失败已显式记录（DD-31 待 Human 最终确认）',
+    '<span class="pill ' + (allow ? 'p-amber' : 'p-red') + '">' + (allow ? 'DEGRADED_READY' : 'LOAD_FAILED（策略模拟）') + '</span><button class="btn btn-sm" type="button" data-act="view" data-view="dv05">查看 Ready 证据</button>');
+  $('#dshContent').innerHTML =
+    '<div class="banner ' + (allow ? 'b-warn' : 'b-danger') + '"><span class="ic">' + (allow ? '⚠' : '✕') + '</span><span><b>' + (allow ? 'DEGRADED_READY：强制项 7/7 通过，可选资源 1 项失败且已显式记录。' : '策略模拟：DD-31 若定为“不允许降级”，本会话必须 LOAD_FAILED，不得进入 ACTIVE。') + '</b>' + (allow ? '可以进入会话，但必须展示降级影响与审计记录；禁止静默降级。' : '强制项本身已通过，但策略拒绝 DEGRADED → 不激活 Lease、不进入会话。') + '<span class="sub">DD-31（失败与部分装载）状态为 PENDING；本页可按两种策略切换演示，最终以 Human 决策为准。</span></span></div>' +
+    '<div class="row between" style="margin-bottom:9px"><span class="tiny muted">策略开关（原型演示）：<b>' + (allow ? '允许显式降级并进入 ACTIVE' : '不允许降级（DEGRADED → LOAD_FAILED）') + '</b></span>' +
+      '<span class="toggle"><button type="button" data-act="dd31" data-allow="1" class="' + (allow ? 'on' : '') + '">允许（契约建议）</button><button type="button" data-act="dd31" data-allow="0" class="' + (allow ? '' : 'on') + '">不允许</button></span></div>' +
+    stepsStrip(allow ? 7 : 6, !allow) +
+    '<div class="grid2"><div>' +
+      '<div class="card"><div class="card-h"><h3>降级清单（degraded[]）</h3><span class="meta">必须显式、可审计</span></div><div class="card-b">' +
+        '<table class="tbl"><thead><tr><th>类型</th><th>资源</th><th>状态</th><th>影响</th><th>证据</th></tr></thead><tbody>' +
+        deg.map(function (d) {
+          return '<tr><td class="mono tiny">' + esc(d.type) + '</td><td>' + esc(d.ref) + '<div class="tiny subtle">可选资源（mandatory=false）</div></td><td>' + statusPill('FAILED') + '</td><td class="tiny">' + esc(d.impact) + '</td><td class="tiny mono">degraded[] 已写入 Ready 证据</td></tr>';
+        }).join('') +
+        '</tbody></table>' +
+        '<div class="divider"></div><div class="tiny muted">可选失败未在 degraded[] 中声明 → 视为隐瞒，EAAGP 直接拒绝 Ready（不是“降级成功”）。</div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>强制资源（全部就绪）</h3><span class="meta">7 / 7</span></div>' + loadList(items.filter(function (x) { return x.mandatory; })) + '</div>' +
+      gateFor(items, { failClass: allow ? '' : 'fail', note: allow ? '' : '策略模拟（DD-31=不允许）：强制项已通过但拒绝降级 → 不激活 Lease、不进入会话；必须修复可选资源或终止。', actions: '<button class="btn btn-sm" type="button" data-act="view" data-view="dv02">修复可选资源</button><button class="btn btn-primary btn-sm" type="button" data-act="generate-ready" ' + (allow ? '' : 'disabled') + '>生成 Ready 并进入会话</button>' }) +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>Ready 证据预览</h3><span class="meta">result=DEGRADED</span></div><div class="card-b">' +
+        kv([
+          ['result', 'DEGRADED'],
+          ['强制项', '7 / 7 LOADED'],
+          ['可选失败', deg.length + ' 项（已声明）'],
+          ['degraded[0]', 'KB kb.qms.sop · reason=optional'],
+          ['影响', '检索不可用，降级为无 KB'],
+          ['Lease', allow ? '校验通过后 ACTIVE' : '保持 ISSUED（不激活）'],
+          ['审计', '降级清单随证据保留，可回查']
+        ]) +
+        '<div class="divider"></div><div class="mono-note">result 只能是 READY / DEGRADED / FAILED；DEGRADED 不代表“部分启动”，强制项必须全绿。</div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>会话可用能力</h3><span class="meta">降级后</span></div><div class="card-b">' +
+        kv([
+          ['Skill', '质量异常分析 1.4.0（可用）'],
+          ['Tool', 'MES 工单查询（CONNECTOR）、本地 Excel（LOCAL）'],
+          ['KB 检索', '不可用（降级）'],
+          ['Memory', '用户同意的 7d 上下文（可用）'],
+          ['数据范围', SM.authorization.dataScopes.join(' / ') + '（不扩大）']
+        ]) +
+      '</div></div>' +
+      '<div class="notice"><b>DD-31 待确认：</b>“DEGRADED 是否允许进入 ACTIVE”由 Human 最终决策；本页两种策略均可演示，设计不预设结论。</div>' +
+    '</div></div>';
+}
+
+/* ---------- DV-05 Ready 证据 ---------- */
+function renderEvidence() {
+  var mode = S.evidenceInvalid ? 'ready' : (S.view === 'dv05b' ? 'ready' : (S.itemMode === 'degraded' ? 'degraded' : 'ready'));
+  if (S.view === 'dv05b') S.evidenceInvalid = true;
+  var items = buildItems(mode);
+  var ev = buildEvidence(mode);
+  var ver = verifyEvidence(ev, mode);
+  var ok = ver.ok;
+  var result = ok ? ev.result : 'FAILED';
+  setHead('Ready 证据 · ' + (ok ? (result === 'DEGRADED' ? 'DEGRADED_READY' : 'READY') : '证据被拒绝'),
+    'Ready 是证据不是信任：EAAGP 校验通过后才激活 Lease · purpose=ready-evidence',
+    (ok ? '<span class="pill ' + (result === 'DEGRADED' ? 'p-amber' : 'p-green') + '">' + result + '</span>' : '<span class="pill p-red">READY 校验失败</span>') +
+    '<button class="btn btn-sm" type="button" data-act="toggle-evidence">' + (S.evidenceInvalid ? '恢复有效证据' : '模拟证据被拒绝') + '</button>' +
+    (ok ? '<button class="btn btn-primary btn-sm" type="button" data-act="enter-session">进入会话 →</button>' : ''));
+  var loadedRows = ev.loaded.map(function (l) {
+    return '<tr><td class="mono tiny">' + esc(l.type) + '</td><td><span class="mono" style="font-size:9px">' + esc(l.ref) + '</span> <span class="tiny subtle mono">' + esc(l.version) + '</span></td><td class="mono tiny" title="' + esc(l.digest) + '">' + esc(sd(l.digest, 16)) + '</td><td>' + statusPill(l.status) + '</td><td class="tiny mono">' + esc(l.loadedAt) + '</td></tr>';
+  }).join('');
+  $('#dshContent').innerHTML =
+    (ok
+      ? '<div class="banner b-ok"><span class="ic">✓</span><span><b>证据有效：' + (result === 'DEGRADED' ? 'DEGRADED_READY（可选降级已显式记录）' : 'READY') + '，Lease 已由 ISSUED 置为 ACTIVE。</b>会话可接受消息与工具调用；证据（摘要）已写入审计，保留期 ≥180 天（待 SEC 确认）。<span class="sub">绑定：' + sd(SM.digest, 24) + ' · lease seq ' + SM.lease.sequence + ' · nonce ' + sd(SM.lease.nonce, 14) + '</span></span></div>'
+      : '<div class="banner b-danger"><span class="ic">⚠</span><span><b>Ready 证据校验失败：Lease 未激活（保持 ISSUED/REVOKED），会话不可用。</b>错误：' + ver.errors.join(' / ') + '。必须重新上报（新 nonce）；不得“先激活后补证”。<span class="sub">证据仍保留；重复上报幂等，不产生二次激活。</span></span></div>') +
+    '<div class="grid2"><div>' +
+      '<div class="card"><div class="card-h"><h3>证据绑定</h3><span class="meta">' + esc(ev.readyEvidenceId) + '</span></div><div class="card-b">' +
+        kv([
+          ['sessionId', ev.sessionId],
+          ['sessionManifestId', ev.sessionManifestId],
+          ['manifestDigest', sd(ev.sessionManifestDigest, 26)],
+          ['leaseId', ev.lease.leaseId],
+          ['nonce', sd(ev.lease.nonce, 20), ev.lease.nonce],
+          ['sequence', String(ev.lease.sequence)],
+          ['resourceId', ev.resource.resourceId],
+          ['attestationDigest', sd(ev.resource.attestationDigest, 24)],
+          ['certFingerprint', sd(ev.resource.certificateFingerprint, 24)],
+          ['clockSkewMs', String(ev.clockSkewMs)],
+          ['result', ev.result],
+          ['窗口', ev.startedAt + ' → ' + ev.completedAt + '（10s / 超时 120s 待冻结）']
+        ]) +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>loaded[] 逐项回执</h3><span class="meta">' + ev.loaded.filter(function (l) { return l.status === 'LOADED'; }).length + ' LOADED · ' + ev.loaded.filter(function (l) { return l.status === 'FAILED'; }).length + ' FAILED</span></div>' +
+        '<table class="tbl"><thead><tr><th>类型</th><th>ref / version</th><th>digest</th><th>状态</th><th>loadedAt</th></tr></thead><tbody>' + loadedRows + '</tbody></table>' +
+      '</div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>connectors / PEP / runtimeConfig</h3><span class="meta">强制校验项</span></div><div class="card-b">' +
+        '<div class="grid3" style="gap:12px">' +
+          '<div><div class="sec-title">connectors</div>' + ev.connectors.map(function (c) { return '<div class="row between" style="font-size:9px;margin-bottom:3px"><span class="mono">' + esc(c.ref) + '</span>' + statusPill(c.status) + '</div>'; }).join('') + '</div>' +
+          '<div><div class="sec-title">PEP</div>' + kv([['guardInstalled', 'true'], ['enforcement', ev.pep.enforcementPoints.join(' / ')], ['policyVersion', ev.pep.policyVersion]]) + '</div>' +
+          '<div><div class="sec-title">runtimeConfig</div>' + kv([['applied', 'true'], ['digest', sd(ev.runtimeConfigApplied.digest, 14)], ['executor.dsh', ev.executorVersions.dsh]]) + '</div>' +
+        '</div>' +
+        (ev.degraded.length ? '<div class="divider"></div><div class="sec-title">degraded[]（可选失败显式记录）</div>' + ev.degraded.map(function (d) { return '<div class="row between" style="font-size:9px"><span class="mono">' + esc(d.type) + ' ' + esc(d.ref) + '</span><span class="pill p-amber">DEGRADED · ' + esc(d.reason) + '</span></div><div class="tiny muted">影响：' + esc(d.impact) + '</div>'; }).join('') : '') +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>签名信封</h3><span class="meta" style="color:' + (ok ? '#047857' : '#b91c1c') + '">' + (ok ? '验签通过' : '验签/绑定失败') + '</span></div><div class="card-b">' +
+        '<div class="sig"><span class="box">alg ' + esc(ev.signature.alg) + '</span><span class="box">purpose ' + esc(ev.signature.purpose) + '</span><span class="box">keyId ' + esc(ev.signature.keyId) + '</span><span class="box">signedAt ' + esc(ev.signature.signedAt) + '</span></div>' +
+        '<div class="ev-code" style="margin-top:7px">' + esc(ev.signature.value) + '</div>' +
+        '<div class="tiny subtle" style="margin-top:5px">验签输入含 schemaVersion + purpose + bodyDigest（域分隔，防跨用途重放）。</div>' +
+      '</div></div>' +
+      '<div class="foot">证据 vs 信任：本页展示 DSH 回传的签名证据与 EAAGP 校验结果；原型不执行真实密码学运算，也不代表后端已联调。</div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>EAAGP 校验清单</h3><span class="meta">' + ver.checks.filter(function (c) { return c.pass; }).length + ' / 11 通过</span></div><div class="card-b">' +
+        ver.checks.map(function (c) {
+          return '<div class="chk ' + (c.pass ? 'pass' : 'fail') + '"><span class="ic">' + (c.pass ? '✓' : '✕') + '</span><span class="txt"><b>' + c.id + '. ' + esc(c.label) + '</b><small>' + esc(c.detail) + '</small></span></div>';
+        }).join('') +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>校验结论与后续</h3><span class="meta">fail-closed</span></div><div class="card-b">' +
+        (ok
+          ? kv([['结论', result === 'DEGRADED' ? 'DEGRADED_READY → ACTIVE' : 'READY → ACTIVE'], ['Lease', 'ACTIVE · seq ' + SM.lease.sequence], ['续租', 'renewAfter ' + SM.lease.renewAfter + ' 前 heartbeat，sequence+1'], ['撤销', 'revocationEpoch 42；撤销即失效并推送终止']]) +
+            '<button class="btn btn-primary" type="button" data-act="enter-session" style="width:100%;margin-top:8px">进入会话（Lease ACTIVE）</button>'
+          : kv([['结论', 'LOAD_FAILED / 不激活'], ['允许动作', '重新上报（新 nonce）、终止'], ['禁止', '伪造/复用 nonce、跳过 PEP、先激活后补证']]) +
+            '<button class="btn" type="button" data-act="toggle-evidence" style="width:100%;margin-top:8px">重新上报（换 nonce）</button><button class="btn btn-danger" type="button" data-act="view" data-view="dv07" style="width:100%;margin-top:6px">终止会话</button>') +
+      '</div></div>' +
+    '</div></div>';
+}
+
+/* ---------- DV-06 会话 ---------- */
+function renderSession() {
+  ensureSession();
+  var items = buildItems('active');
+  setHead(ROLE.title + ' v' + ROLE.revision,
+    '会话 ACTIVE · Lease ' + S.leaseStatus + ' · 固定 release rev ' + SM.resolvedVersion.revision + ' · 数据范围 ' + SM.authorization.dataScopes.join(' / '),
+    '<span class="pill p-green">会话 ACTIVE</span><button class="btn btn-sm" type="button" data-act="view" data-view="dv05">Ready 证据</button><button class="btn btn-sm" type="button" data-act="offline">模拟租约过期</button><button class="btn btn-danger btn-sm" type="button" data-act="terminate">撤销授权并终止</button>');
+  var msgs = S.messages.map(function (m) {
+    return '<div class="msg ' + (m.who === 'user' ? 'user' : '') + '"><span class="who">' + (m.who === 'user' ? '你' : ROLE.title) + '</span>' + esc(m.text) + (m.ev ? '<span class="ev">' + esc(m.ev) + '</span>' : '') + '</div>';
+  }).join('');
+  var tools = TOOLS.map(function (t) {
+    var cls = t.mode === 'GATEWAY' ? 'gw' : t.mode === 'LOCAL' ? 'local' : 'conn';
+    return '<div class="tool-line"><span class="mode ' + cls + '">' + esc(t.mode) + '</span><span class="nm">' + esc(t.name) + '</span><span class="gr">' + esc(t.grant) + '</span></div>';
+  }).join('');
+  $('#dshContent').innerHTML =
+    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) 344px">' +
+      '<div class="chat"><div class="chat-head">' +
+        '<span class="pill p-green">Lease ACTIVE</span><span class="badge mono">' + esc(SM.sessionId) + '</span><span class="badge mono">' + esc(SM.lease.leaseId) + '</span><span class="badge">release rev ' + SM.resolvedVersion.revision + '</span><span class="badge">' + esc(SM.authorization.dataScopes.join(' · ')) + '</span><span class="badge">GRANT_PINNED</span>' +
+        '<span class="spacer"></span><span class="tiny subtle">会话内不可切换版本</span></div>' +
+        '<div class="chat-log">' + msgs + '</div>' +
+        '<div style="padding:0 12px"><div class="tiny subtle" style="display:flex;justify-content:space-between"><span>Lease 剩余 TTL</span><span>04:12 · renewAfter 15:03:40</span></div><div class="ttl"><i style="width:84%"></i></div></div>' +
+        '<div class="composer"><input id="chatInput" placeholder="输入任务内容（Enter 发送）" /><button class="btn btn-primary" type="button" data-act="send">发送</button></div>' +
+      '</div>' +
+      '<div>' +
+        '<div class="card"><div class="card-h"><h3>会话与 Lease</h3><span class="meta">ACTIVE</span></div><div class="card-b">' +
+          kv([
+            ['sessionId', sd(SM.sessionId, 22)],
+            ['manifestDigest', sd(SM.digest, 20)],
+            ['leaseId', sd(SM.lease.leaseId, 20)],
+            ['sequence', String(S.leaseSeq) + '（续租一次 +1，旧 Lease 立即失效）'],
+            ['Lease TTL', '300s · 到期前续租；到期即停新工具调用'],
+            ['revocationEpoch', String(SM.revocationEpoch)]
+          ]) +
+          '<div class="row between" style="margin-top:6px"><span class="tiny subtle">续租</span><button class="btn btn-sm" type="button" data-act="renew">手动续租（演示）</button></div>' +
+        '</div></div>' +
+        '<div class="card" style="margin-top:9px"><div class="card-h"><h3>固定版本</h3><span class="meta">DD-24</span></div><div class="card-b">' +
+          kv([
+            ['role', SM.roleId + ' @ ' + SM.roleRevision],
+            ['releaseId', SM.releaseId],
+            ['resolvedVersion', 'rev ' + SM.resolvedVersion.revision + ' · ' + SM.resolvedVersion.reason],
+            ['releaseManifest', sd(SM.releaseManifestId, 20)],
+            ['客户端可换版本', '否（界面不提供入口，禁止 latest）']
+          ]) +
+          '<div class="tiny subtle" style="margin-top:4px">升级需新的 Release/授权/会话；会话内版本固定。</div>' +
+        '</div></div>' +
+        '<div class="card" style="margin-top:9px"><div class="card-h"><h3>工具子集</h3><span class="meta">Grant 允许 4 → 会话生效 2</span></div><div class="card-b tight">' + '<div class="tool-list">' + tools + '</div>' +
+          '<div class="tiny subtle" style="margin-top:5px">工具实现不落地；LOCAL 需 ToolGrant + 本地 PEP；GATEWAY/CONNECTOR 由 Gateway 授权与审计。</div>' +
+        '</div></div>' +
+        '<div class="card" style="margin-top:9px"><div class="card-h"><h3>数据范围与策略</h3><span class="meta">只减不增</span></div><div class="card-b">' +
+          '<div class="scope-chips" style="margin-bottom:6px">' + SM.authorization.dataScopes.map(function (s) { return '<span class="scope">' + esc(s) + '</span>'; }).join('') + '</div>' +
+          kv([
+            ['dataFlowPolicy', SM.authorization.dataFlowPolicy.mode + ' · ' + SM.authorization.dataFlowPolicy.rulesRef],
+            ['offlinePolicy', SM.authorization.offlinePolicy.mode + ' · ' + SM.authorization.offlinePolicy.maxOfflineSeconds + 's'],
+            ['高风险离线', SM.authorization.offlinePolicy.highRiskToolsAllowed ? '允许' : '禁止'],
+            ['上下文', SM.authorization.contexts.join(' · ')],
+            ['PEP', 'LOCAL_PEP + GATEWAY_PEP（guardInstalled=true）']
+          ]) +
+        '</div></div>' +
+      '</div>' +
+    '</div>';
+}
+
+/* ---------- DV-07 立即终止 ---------- */
+function renderTerminated() {
+  setHead('会话已终止 · ' + ROLE.title + ' v' + ROLE.revision,
+    'TERMINATION_REQUESTED → TERMINATING → TERMINATED(partial) · 原因 ' + S.reason,
+    '<span class="pill p-gray">TERMINATED · partial</span><button class="btn btn-sm" type="button" data-act="view" data-view="dv05">查看证据</button><button class="btn btn-primary btn-sm" type="button" data-act="new-session">重新启动（新会话）</button>');
+  $('#dshContent').innerHTML =
+    '<div class="banner b-danger"><span class="ic">⚠</span><span><b>会话已终止：停止接受新消息与新工具调用；当前调用完成后到达安全点；partial 标记与终止原因写入证据/审计。</b>已完成的事实与历史证据保留、不被改写；不会显示为“正常完成”。<span class="sub">GRANT_REVOKED · revocationEpoch 42 → 43 · 终止请求 15:06:02 · 安全点 15:06:08 · 完成 15:06:08</span></span></div>' +
+    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) 344px"><div>' +
+      '<div class="chat"><div class="chat-head"><span class="pill p-red">Lease REVOKED</span><span class="badge mono">' + esc(SM.sessionId) + '</span><span class="badge">rev ' + SM.resolvedVersion.revision + '</span><span class="badge">' + esc(SM.authorization.dataScopes.join(' · ')) + '</span><span class="spacer"></span><span class="tiny subtle">输入已禁用</span></div>' +
+        '<div class="chat-log">' +
+          '<div class="msg"><span class="who">' + ROLE.title + '</span>我是质量异常分析专家 v1.2.3……<span class="ev">sessionManifestDigest ' + sd(SM.digest, 26) + '</span></div>' +
+          '<div class="msg user"><span class="who">你</span>分析 3 号线近 7 天工单中的重复缺陷。' + '</div>' +
+          '<div class="msg"><span class="who">' + ROLE.title + '</span>已通过 CONNECTOR 调用 MES 工单查询（ToolGrant 有效）；本地 Excel 处理在 LOCAL 模式执行到安全点后停止。<span class="ev">argsHash ' + sd(dg('args-1'), 20) + ' · resultHash ' + sd(dg('res-1'), 20) + ' · terminal=GRANT_REVOKED</span></div>' +
+          '<div class="msg" style="border-color:#f0c2c2;background:#fef7f7"><span class="who">系统</span>授权已撤销：Lease 已失效，后续工具调用 DENY；本会话以 partial 终止。' + '</div>' +
+        '</div>' +
+        '<div style="padding:0 12px"><div class="tiny subtle">Lease 已终止（无剩余 TTL）</div><div class="ttl dead"><i style="width:0%"></i></div></div>' +
+        '<div class="composer"><input placeholder="会话已终止，无法继续输入" disabled /><button class="btn btn-primary" type="button" disabled>发送</button></div>' +
+      '</div>' +
+      '<div class="card" style="margin-top:10px"><div class="card-h"><h3>终止时刻的工具与证据</h3><span class="meta">哈希证据，不落敏感原文</span></div><div class="card-b">' +
+        '<table class="tbl"><thead><tr><th>工具</th><th>模式</th><th>终止时状态</th><th>证据</th></tr></thead><tbody>' +
+          '<tr><td>MES 工单查询</td><td class="mono tiny">CONNECTOR</td><td>' + statusPill('SUCCESS') + '</td><td class="mono tiny">' + sd(dg('tool-1'), 18) + '</td></tr>' +
+          '<tr><td>本地 Excel 处理</td><td class="mono tiny">LOCAL</td><td><span class="pill p-amber">SAFE_POINT</span></td><td class="mono tiny">' + sd(dg('tool-2'), 18) + '</td></tr>' +
+        '</tbody></table>' +
+        '<div class="tiny subtle" style="margin-top:5px">终止不硬杀；运行中的本地调用在安全点结束，外部副作用按补偿记录。</div>' +
+      '</div></div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>终止时间线</h3><span class="meta">15:06</span></div><div class="card-b"><div class="timeline">' +
+        '<div class="tl done"><b>15:06:02 终止请求</b><small>Grant 撤销（组织岗位离岗）→ revocationEpoch+1</small></div>' +
+        '<div class="tl done"><b>15:06:02 Lease REVOKED</b><small>控制面推送终止；本地 PEP 立即拒绝新工具调用</small></div>' +
+        '<div class="tl now"><b>15:06:05 到达安全点</b><small>当前 MES 调用完成；本地 Excel 停止并回传哈希证据</small></div>' +
+        '<div class="tl done"><b>15:06:08 TERMINATED(partial)</b><small>写入终止证据与审计；历史不改写</small></div>' +
+      '</div></div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>终止事实</h3><span class="meta">不可改写</span></div><div class="card-b">' +
+        kv([
+          ['原因', 'GRANT_REVOKED'],
+          ['Lease 状态', 'REVOKED · sequence ' + S.leaseSeq + ' 失效'],
+          ['revocationEpoch', '42 → 43'],
+          ['会话终态', 'TERMINATED（partial=true）'],
+          ['证据', 'Ready 证据 + 工具哈希证据保留'],
+          ['重新启动', '需重新授权/新会话；不得复用旧 Manifest']
+        ]) +
+      '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>用户可见影响</h3><span class="meta">不误导</span></div><div class="card-b">' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>已完成的分析结论仍可查看</b><small>历史事实不改写；partial 明确标注。</small></span></div>' +
+        '<div class="chk fail"><span class="ic">✕</span><span class="txt"><b>不能继续提问或调用工具</b><small>输入框与发送禁用；不存在“静默继续”。</small></span></div>' +
+        '<div class="chk fail"><span class="ic">✕</span><span class="txt"><b>不能在本会话内恢复授权</b><small>恢复需新建会话/重新授权，产生新 Manifest。</small></span></div>' +
+      '</div></div>' +
+      '<div class="notice"><b>离线差异：</b>租约到期且控制面不可达 → OFFLINE_HALTED（见 ⑧），与主动撤销终止分开呈现。</div>' +
+    '</div></div>';
+}
+
+/* ---------- DV-08 离线挂起 ---------- */
+function renderOffline() {
+  setHead('会话离线挂起 · ' + ROLE.title + ' v' + ROLE.revision,
+    'OFFLINE_HALTED · 控制面不可达且 Lease 已过期（expiresAt + clockSkew ≤60s）',
+    '<span class="pill p-red">OFFLINE_HALTED</span><button class="btn btn-sm" type="button" data-act="reconnect">尝试重新连接</button><button class="btn btn-danger btn-sm" type="button" data-act="view" data-view="dv07">补记终止</button>');
+  $('#dshContent').innerHTML =
+    '<div class="banner b-danger"><span class="ic">⚠</span><span><b>Lease 已过期且无法续租：停止所有新工具调用（fail-closed）。</b>会话转入本地只读；高风险工具即使 TTL 内也不允许（offlinePolicy.highRiskToolsAllowed=false）。<span class="sub">expiresAt 15:05:10 + clockSkew 允许 ≤60s；本地时间 15:06:30 仍无法联系控制面 → OFFLINE_HALTED（LEASE_EXPIRED）</span></span></div>' +
+    '<div class="grid2" style="grid-template-columns:minmax(0,1fr) 344px"><div>' +
+      '<div class="chat"><div class="chat-head"><span class="pill p-red">Lease EXPIRED</span><span class="badge mono">' + esc(SM.sessionId) + '</span><span class="badge">last seq ' + S.leaseSeq + '</span><span class="badge">rev ' + SM.resolvedVersion.revision + '</span><span class="spacer"></span><span class="tiny subtle">离线只读</span></div>' +
+        '<div class="chat-log">' +
+          '<div class="msg"><span class="who">' + ROLE.title + '</span>已完成的分析结论与工具证据仍可查看。' + '</div>' +
+          '<div class="msg user"><span class="who">你</span>继续分析 5 号线。' + '</div>' +
+          '<div class="msg" style="border-color:#f0c2c2;background:#fef7f7"><span class="who">系统</span>拒绝：租约已过期，控制面不可达，禁止新工具调用与模型请求。请等待恢复或新建会话。' + '<span class="ev">LEASE_EXPIRED · 15:06:30 · 无可用 nonce 续租</span></div>' +
+        '</div>' +
+        '<div style="padding:0 12px"><div class="tiny subtle">Lease 已过期（00:00）</div><div class="ttl dead"><i style="width:0%"></i></div></div>' +
+        '<div class="composer"><input placeholder="离线只读，无法继续会话" disabled /><button class="btn btn-primary" type="button" disabled>发送</button></div>' +
+      '</div>' +
+      '<div class="card" style="margin-top:10px"><div class="card-h"><h3>离线期间允许 / 禁止</h3><span class="meta">OQ-38 A</span></div><div class="card-b"><div class="grid3" style="gap:12px">' +
+        '<div><div class="sec-title">允许</div><div class="chk pass"><span class="ic">✓</span><span class="txt"><b>查看已产生的结果</b><small>历史事实与哈希证据只读</small></span></div><div class="chk pass"><span class="ic">✓</span><span class="txt"><b>导出本地证据摘要</b><small>不含敏感原文</small></span></div></div>' +
+        '<div><div class="sec-title">禁止</div><div class="chk fail"><span class="ic">✕</span><span class="txt"><b>新工具调用</b><small>无有效 Lease / ToolGrant</small></span></div><div class="chk fail"><span class="ic">✕</span><span class="txt"><b>高风险工具离线执行</b><small>offlinePolicy 禁止</small></span></div></div>' +
+        '<div><div class="sec-title">恢复</div><div class="chk warn"><span class="ic">!</span><span class="txt"><b>控制面恢复后补记终止</b><small>offline_halted → terminated，需审计</small></span></div><div class="chk warn"><span class="ic">!</span><span class="txt"><b>新建会话需新 Manifest</b><small>不复用过期租约</small></span></div></div>' +
+      '</div></div></div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>Lease 过期事实</h3><span class="meta">LEASE_EXPIRED</span></div><div class="card-b">' +
+        kv([
+          ['leaseId', sd(SM.lease.leaseId, 22)],
+          ['最后状态', 'ACTIVE → EXPIRED'],
+          ['expiresAt', SM.lease.expiresAt],
+          ['renewAfter', SM.lease.renewAfter],
+          ['最后 clockSkew', '12ms（正常）'],
+          ['续租尝试', '3 次失败（控制面不可达）'],
+          ['session 状态', 'OFFLINE_HALTED'],
+          ['恢复后动作', '补记 TERMINATED；审计保留']
+        ]) +
+      '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>与“主动终止”的区别</h3><span class="meta">两个状态</span></div><div class="card-b">' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>主动终止 = TERMINATED(partial)</b><small>撤销/停用/人工触发；已有明确终止原因。</small></span></div>' +
+        '<div class="chk warn"><span class="ic">!</span><span class="txt"><b>离线挂起 = OFFLINE_HALTED</b><small>租约到期且无法续租；恢复后补记终止，不自动复活。</small></span></div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>恢复路径</h3><span class="meta">用户可理解</span></div><div class="card-b">' +
+        '<button class="btn btn-primary" type="button" data-act="reconnect" style="width:100%">重试连接控制面</button>' +
+        '<button class="btn" type="button" data-act="new-session" style="width:100%;margin-top:6px">新建会话（需重新解析版本/授权）</button>' +
+        '<div class="tiny subtle" style="margin-top:6px">恢复后由服务端补记终止并写审计；不提供“离线续租”或本地伪造 Ready。</div>' +
+      '</div></div>' +
+      '<div class="notice"><b>安全边界：</b>本地 PEP 在无有效 Lease 时必须拒绝工具调用；UI 禁用只是反馈，不是安全边界。</div>' +
+    '</div></div>';
+}
+
+/* ---------- DV-09 Manifest 被取代 / 资源不 eligible ---------- */
+function renderSuperseded() {
+  setHead('会话被新 Manifest 取代 · ' + ROLE.title + ' v' + ROLE.revision,
+    'SM_SUPERSEDED · 拒绝继续装载/续租；不得降级到旧版本',
+    '<span class="pill p-red">SM_SUPERSEDED</span><button class="btn btn-sm" type="button" data-act="view" data-view="a1">查看证据</button>');
+  var checks = [
+    ['schemaVersion 受支持', '通过', true],
+    ['contentDigest 复算一致', '通过', true],
+    ['Ed25519 验签通过', '通过', true],
+    ['Manifest 未 SUPERSEDED', '已由 ' + 'sman.01JQ8M3K7F2T9W6A4B1F' + ' 取代（新 digest）', false],
+    ['audience / tenant 匹配', '通过', true],
+    ['Lease 仍有效', 'Lease 仍在 TTL 内，但不得继续装载', false],
+    ['资源仍 eligible', 'REGISTERED / attestation 有效（本页失败主因不是资源）', true]
+  ];
+  $('#dshContent').innerHTML =
+    '<div class="banner b-danger"><span class="ic">⚠</span><span><b>装载期间 SessionManifest 被新件取代（SM_SUPERSEDED）：停止装载、停止续租，不进入会话。</b>Manifest 一经签发不可原地修改；任何变化产生新对象/新 digest。系统不会“回退旧版本”或“继续用旧 Manifest 启动”。<span class="sub">旧 manifestDigest ' + sd(SM.digest, 22) + ' · 新 manifestDigest ' + sd(dg('session-manifest-2'), 22) + ' · 原因：Release 重新签发（rev 3 → rev 4）</span></span></div>' +
+    '<div class="grid2"><div>' +
+      '<div class="card"><div class="card-h"><h3>装载前校验（本次）</h3><span class="meta">5 / 7 通过</span></div><div class="card-b">' +
+        checks.map(function (c) {
+          return '<div class="chk ' + (c[2] ? 'pass' : 'fail') + '"><span class="ic">' + (c[2] ? '✓' : '✕') + '</span><span class="txt"><b>' + esc(c[0]) + '</b><small>' + esc(c[1]) + '</small></span></div>';
+        }).join('') +
+      '</div><div class="gate fail"><span>拒绝继续装载：不得复用旧 Manifest、不得回退旧版本；必须新建会话并获取新 Manifest + 新 nonce。</span></div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>被取代的原因链</h3><span class="meta">不可变索引</span></div><div class="card-b">' +
+        '<div class="trace"><span class="n">rmf…A1A</span><span class="arw">→</span><span class="n">rev 3 · ACTIVE</span><span class="arw">→</span><span class="n">重新签发</span><span class="arw">→</span><span class="n" style="color:#b91c1c">rmf…B2B</span><span class="arw">→</span><span class="n">rev 4 · ACTIVE</span></div>' +
+        '<div class="divider"></div>' + kv([
+          ['旧 sman', SM.sessionManifestId + ' · ' + sd(SM.digest, 18)],
+          ['新 sman', 'sman.01JQ8M3K7F2T9W6A4B1F · ' + sd(dg('session-manifest-2'), 18)],
+          ['取代原因', '源 Release 重新签名/重新构建 → 旧 ReleaseManifest 失效'],
+          ['旧会话', 'LOAD_FAILED 终态；证据保留；需新建会话'],
+          ['不允许', '回退旧版本 / 伪造 digest / 继续续租']
+        ]) +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>同类失败对照</h3><span class="meta">失败矩阵</span></div><div class="card-b">' +
+        '<table class="tbl"><thead><tr><th>失败</th><th>表现</th><th>处理</th></tr></thead><tbody>' +
+          '<tr><td class="mono tiny">SM_SUPERSEDED</td><td>本页</td><td>拒绝装载/续租；新建会话</td></tr>' +
+          '<tr><td class="mono tiny">READY_RESOURCE_NOT_ELIGIBLE</td><td>资源未注册/attestation 过期/suspend</td><td>403；不 Ready；联系资源管理员</td></tr>' +
+          '<tr><td class="mono tiny">MF_UNSUPPORTED_VERSION</td><td>未知 schemaVersion</td><td>拒绝，不降级解析</td></tr>' +
+          '<tr><td class="mono tiny">MF_SIGNATURE_INVALID</td><td>未知 keyId / 用途不符</td><td>fail-closed；审计</td></tr>' +
+        '</tbody></table>' +
+      '</div></div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>下一步</h3><span class="meta">只允许新建</span></div><div class="card-b">' +
+        '<button class="btn btn-primary" type="button" data-act="new-session" style="width:100%">新建会话（新 Manifest / 新 nonce）</button>' +
+        '<button class="btn" type="button" data-act="view" data-view="a1" style="width:100%;margin-top:6px">查看会话证据</button>' +
+        '<div class="tiny subtle" style="margin-top:6px">新会话会重新执行 8 步：解析版本 → 依赖 → 权限 → Manifest 签发 → 装载 → Ready。</div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>资源不 eligible 的界面</h3><span class="meta">相关状态</span></div><div class="card-b">' +
+        kv([
+          ['状态', 'READY_RESOURCE_NOT_ELIGIBLE（403）'],
+          ['显示', '资源未注册 / attestation 过期 / 被 suspend 的原因'],
+          ['动作', '重新注册/合规修复；联系资源管理员'],
+          ['禁止', '显示为“装载失败可重试”或以旧证据绕过']
+        ]) +
+      '</div></div>' +
+      '<div class="notice"><b>审计：</b>取代事件、旧会话失败、资源资格失败都写入审计；不保留“静默忽略验签”开关。</div>' +
+    '</div></div>';
+}
+
+/* ---------- 自检 ---------- */
+function leaseAfterReady(ev, mode) { return verifyEvidence(ev, mode).ok ? 'ACTIVE' : 'ISSUED'; }
+function leaseAfterTerminate() { return 'REVOKED'; }
+function toolsAllowed(leaseStatus) { return leaseStatus === 'ACTIVE'; }
+function runSelftest() {
+  var rs = [];
+  var ok = function (name, cond, detail) { rs.push({ name: name, pass: !!cond, detail: detail || '' }); };
+  var failed = buildItems('failed');
+  var degraded = buildItems('degraded');
+  var ready = buildItems('ready');
+  ok('强制项失败时不可 Ready（fail-closed）', mandatoryOk(failed) === false && resultOf(failed) === 'FAILED');
+  ok('可选失败时强制项全绿、结果 DEGRADED', mandatoryOk(degraded) === true && resultOf(degraded) === 'DEGRADED' && degradedList(degraded).length === 1);
+  ok('全部就绪时结果 READY', resultOf(ready) === 'READY' && mandatoryOk(ready) === true);
+  ok('可选失败必须显式出现在 degraded[]', (function () {
+    var ev = buildEvidence('degraded');
+    return ev.degraded.length === 1 && ev.degraded[0].ref === 'kb.qms.sop';
+  })(), '');
+  var ev = buildEvidence('ready');
+  ok('证据绑定 manifestDigest', ev.sessionManifestDigest === SM.digest);
+  ok('证据绑定 leaseId / nonce / sequence', ev.lease.leaseId === SM.lease.leaseId && ev.lease.nonce === SM.lease.nonce && ev.lease.sequence === SM.lease.sequence);
+  ok('有效证据通过 11 项校验', verifyEvidence(ev, 'ready').ok === true);
+  var tampered = buildEvidence('ready');
+  tampered.sessionManifestDigest = dg('tampered');
+  ok('篡改 manifestDigest 被拒绝', verifyEvidence(tampered, 'ready').ok === false);
+  var replay = buildEvidence('ready');
+  replay.lease.nonce = 'n0nce_replayed';
+  ok('重放 nonce 被拒绝（READY_REPLAY）', verifyEvidence(replay, 'ready').ok === false);
+  var noPep = buildEvidence('ready');
+  noPep.pep.guardInstalled = false;
+  ok('PEP 未安装被拒绝', verifyEvidence(noPep, 'ready').ok === false);
+  var noRt = buildEvidence('ready');
+  noRt.runtimeConfigApplied.applied = false;
+  ok('runtimeConfig 未应用被拒绝', verifyEvidence(noRt, 'ready').ok === false);
+  var skew = buildEvidence('ready');
+  skew.clockSkewMs = 82000;
+  ok('时钟偏差 >60s 被拒绝', verifyEvidence(skew, 'ready').ok === false);
+  var missing = buildEvidence('ready');
+  missing.loaded = missing.loaded.filter(function (l) { return l.ref !== 'tool.local.excel-process'; });
+  ok('强制项缺失被拒绝', verifyEvidence(missing, 'ready').ok === false);
+  ok('Lease 只在证据校验通过后 ACTIVE', leaseAfterReady(ev, 'ready') === 'ACTIVE' && leaseAfterReady(tampered, 'ready') === 'ISSUED');
+  ok('终止 → Lease REVOKED 且工具不可用', leaseAfterTerminate() === 'REVOKED' && toolsAllowed(leaseAfterTerminate()) === false);
+  ok('工具子集 ⊆ Grant 允许（只减不增）', TOOLS.every(function (t) {
+    var ref = t.mode === 'LOCAL' ? 'tool.local.excel-process@1.0.0' : 'tool.mes.read_workorder@2.1.0';
+    return SM.authorization.tools.indexOf(ref) >= 0;
+  }));
+  ok('数据范围只减不增', SM.authorization.dataScopes.every(function (s) { return ['QMS-READ', 'MES-READ'].indexOf(s) >= 0; }));
+  ok('强制/可选由 manifest.mandatory 驱动（不硬编码）', ENTRY_DEF.some(function (e) { return e.mandatory; }) && ENTRY_DEF.some(function (e) { return !e.mandatory; }));
+  ok('SessionManifest 被取代时不可重试/续租', verifyEvidence(ev, 'superseded').ok === false);
+  ok('离线/过期后工具不可用（fail-closed）', toolsAllowed('OFFLINE_HALTED') === false && toolsAllowed('EXPIRED') === false);
+  ok('版本固定：无 latest / 客户端选择入口', SM.resolvedVersion.reason === 'GRANT_PINNED' && S.clientVersionSelectable !== true);
+  S.selftest = rs;
+  S.view = 'selftest';
+}
+function renderSelftest() {
+  var rs = S.selftest || [];
+  var passed = rs.filter(function (r) { return r.pass; }).length;
+  setHead('DELIV 原型自检', '仅验证原型状态逻辑与 UI 规则，不是后端/验收证据',
+    '<span class="pill ' + (passed === rs.length ? 'p-green' : 'p-red') + '">' + passed + ' / ' + rs.length + ' 通过</span>');
+  $('#dshContent').innerHTML = '<div class="selftest"><table><thead><tr><th style="width:38px">#</th><th>检查项</th><th style="width:90px">结果</th></tr></thead><tbody>' +
+    rs.map(function (r, i) {
+      return '<tr><td class="mono">' + (i + 1) + '</td><td>' + esc(r.name) + (r.detail ? '<div class="tiny subtle">' + esc(r.detail) + '</div>' : '') + '</td><td>' + (r.pass ? '<span class="pill p-green">PASS</span>' : '<span class="pill p-red">FAIL</span>') + '</td></tr>';
+    }).join('') + '</tbody></table></div>' +
+    '<div class="foot">运行方式：URL 追加 <span class="mono">?selftest=1</span>；本自检不调用任何签名/网络/后端。未执行项见 pd-deliv/screenshot-evidence.md 的 NOT RUN。</div>';
+}
+
+/* =====================================================================
+   ADMIN / GOVERNANCE CONSOLE
+   ===================================================================== */
+function renderAdmin() {
+  var v = S.view;
+  if (v === 'a2') return renderAdminDiagnosis();
+  if (v === 'a3') return renderAdminRelease();
+  if (v === 'a4') return renderAdminLease();
+  return renderAdminEvidence();
+}
+function adHead(crumb, title, sub, actions) {
+  $('#adCrumb').textContent = crumb;
+  $('#adHead').innerHTML = '<div style="min-width:0"><h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p></div><div class="row wrap" style="justify-content:flex-end">' + (actions || '') + '</div>';
+  $$('#adApp .nav-i').forEach(function (n) { n.classList.toggle('on', n.getAttribute('data-view') === S.view); });
+}
+function renderAdminEvidence() {
+  var sel = SESSIONS.filter(function (s) { return s.id === S.adminSel; })[0] || SESSIONS[0];
+  var filtered = S.adminFilter === 'all' ? SESSIONS : SESSIONS.filter(function (s) {
+    if (S.adminFilter === 'attention') return s.status === 'LOAD_FAILED' || s.status === 'OFFLINE_HALTED' || s.status === 'DEGRADED_READY';
+    return s.status === S.adminFilter;
+  });
+  adHead('会话证据 P22', '会话证据（SessionManifest / ReadyEvidence / Lease）',
+    '本租户会话证据链查询 · 只读 · 原始证据需额外授权（sec.audit.read + 敏感查看审计）',
+    '<button class="btn btn-sm" type="button" data-act="export-evidence">导出证据摘要（再授权）</button>');
+  var rows = filtered.map(function (s) {
+    return '<tr class="clickable ' + (s.id === sel.id ? 'sel' : '') + '" data-act="pick-session" data-id="' + esc(s.id) + '"><td class="mono tiny" title="' + esc(s.id) + '">' + esc(sd(s.id, 14)) + '</td><td>' + esc(s.role) + ' <span class="tiny subtle">· ' + esc(s.pos) + '</span></td><td class="mono tiny">' + esc(s.res) + '</td><td>' + statusPill(s.status) + '</td><td class="tiny">' + esc(s.ready) + '</td><td>' + statusPill(s.lease) + '</td><td class="tiny mono">' + esc(s.time) + '</td></tr>';
+  }).join('');
+  $('#adContent').innerHTML =
+    '<div class="ad-kpi">' +
+      '<div class="kpi"><span>近 24h 会话</span><b>128</b></div>' +
+      '<div class="kpi"><span>Ready / Degraded</span><b>121<em>4 degraded</em></b></div>' +
+      '<div class="kpi"><span>装载失败</span><b style="color:#b91c1c">15</b></div>' +
+      '<div class="kpi"><span>证据链完整率</span><b>94.5<em>%</em></b></div>' +
+      '<div class="kpi"><span>证据保留</span><b style="font-size:11px">≥180d<em>待 SEC 确认</em></b></div>' +
+    '</div>' +
+    '<div class="ad-grid"><div>' +
+      '<div class="card"><div class="card-h"><h3>会话列表</h3><span class="meta">' + filtered.length + ' / ' + SESSIONS.length + ' 条</span></div>' +
+        '<div style="padding:7px 10px;border-bottom:1px solid var(--line)"><div class="chips">' +
+          [['all', '全部'], ['attention', '需关注'], ['READY', 'READY'], ['DEGRADED_READY', 'DEGRADED'], ['LOAD_FAILED', 'LOAD_FAILED'], ['TERMINATED', 'TERMINATED']].map(function (f) {
+            return '<button class="chip ' + (S.adminFilter === f[0] ? 'on' : '') + '" type="button" data-act="ad-filter" data-filter="' + f[0] + '">' + f[1] + '</button>';
+          }).join('') + '</div></div>' +
+        '<table class="tbl"><thead><tr><th>sessionId</th><th>岗位 / 角色</th><th>资源</th><th>会话状态</th><th>Ready</th><th>Lease</th><th>更新</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="foot">点击行切换下方证据链详情；列表按筛选显示（演示 9 / 128 条）。</div>' +
+      '</div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>证据链详情 · ' + esc(sd(sel.id, 18)) + '</h3><span class="meta">' + statusPill(sel.status) + '</span></div>' +
+        '<div class="card-b">' + adEvidenceDetail(sel) + '</div></div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>校验结论</h3><span class="meta">EAAGP 侧</span></div><div class="card-b">' + adVerdict(sel) + '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>审计事件</h3><span class="meta">append-only</span></div><div class="card-b"><div class="timeline">' +
+        '<div class="tl done"><b>15:00:10 SessionManifest 签发</b><small>sman…B1D · digest ' + esc(sd(SM.digest, 14)) + '</small></div>' +
+        '<div class="tl done"><b>15:00:11 签名验签通过</b><small>keyId ' + esc(SM.signingKeyId) + ' · purpose=session-manifest</small></div>' +
+        '<div class="tl done"><b>15:00:35 Ready 证据校验</b><small>' + (sel.status === 'LOAD_FAILED' ? '未通过（强制项缺失）' : '通过 11/11 · ' + (sel.status === 'DEGRADED_READY' ? 'degraded 1' : 'READY')) + '</small></div>' +
+        '<div class="tl ' + (sel.status === 'LOAD_FAILED' ? 'err' : 'done') + '"><b>15:00:35 Lease ' + (sel.status === 'LOAD_FAILED' ? '保持 ISSUED / REVOKED' : '激活 ACTIVE') + '</b><small>' + (sel.status === 'TERMINATED' ? '15:06:02 REVOKED（撤销）' : sel.status === 'OFFLINE_HALTED' ? '租约到期 EXPIRED' : 'sequence ' + (sel.status === 'READY' ? 3 : 1)) + '</small></div>' +
+      '</div></div></div>' +
+      '<div class="notice"><b>只读：</b>证据查询不改写会话状态；原始证据查看/导出需额外授权并写审计（AUDIT_EXPORTED）。</div>' +
+    '</div></div>';
+}
+function adEvidenceDetail(sel) {
+  if (sel.status === 'MANIFEST_READY') {
+    return '<div class="grid3" style="gap:10px">' +
+      '<div><div class="sec-title">SessionManifest</div>' + kv([['manifestId', sd(SM.sessionManifestId, 16)], ['digest', sd(SM.digest, 16)], ['resolvedVersion', 'rev ' + SM.resolvedVersion.revision + ' · ' + SM.resolvedVersion.reason], ['entries', '9（强制 7 / 可选 2）'], ['签名', SM.signingKeyId + ' · 验签 ✓']]) + '</div>' +
+      '<div><div class="sec-title">ReadyEvidence</div><div class="chk warn"><span class="ic">!</span><span class="txt"><b>尚未上报</b><small>会话处于 MANIFEST_READY；DSH 装载中，尚无签名证据。</small></span></div></div>' +
+      '<div><div class="sec-title">SessionLease</div>' + kv([['leaseId', sd(SM.lease.leaseId, 16)], ['status', 'ISSUED'], ['sequence', '1'], ['expiresAt', SM.lease.expiresAt], ['revocationEpoch', '42']]) + '</div>' +
+    '</div><div class="divider"></div><div class="tiny muted">ISSUED 的 Lease 在 Ready 校验通过前不得用于工具调用；界面不得显示为可用会话。</div>';
+  }
+  var failed = sel.status === 'LOAD_FAILED';
+  var degraded = sel.status === 'DEGRADED_READY';
+  var sm = '<div class="grid3" style="gap:10px">' +
+    '<div><div class="sec-title">SessionManifest</div>' + kv([
+      ['manifestId', sd(SM.sessionManifestId, 16)],
+      ['digest', sd(SM.digest, 16)],
+      ['resolvedVersion', 'rev ' + SM.resolvedVersion.revision + ' · ' + SM.resolvedVersion.reason],
+      ['entries', '9（强制 7 / 可选 2）'],
+      ['签名', SM.signingKeyId + ' · 验签 ✓']
+    ]) + '</div>' +
+    '<div><div class="sec-title">ReadyEvidence</div>' + (failed
+      ? '<div class="chk fail"><span class="ic">✕</span><span class="txt"><b>无有效证据</b><small>强制项未全部 LOADED → 不 Ready；证据仅记录失败清单</small></span></div>'
+      : kv([
+        ['result', degraded ? 'DEGRADED' : 'READY'],
+        ['completedAt', '15:00:35'],
+        ['loaded', degraded ? '9 / 9（1 项可选 FAILED）' : '9 / 9 LOADED'],
+        ['degraded[]', degraded ? '1 · KB kb.qms.sop' : '0'],
+        ['签名', 'purpose=ready-evidence ✓']
+      ])) + '</div>' +
+    '<div><div class="sec-title">SessionLease</div>' + kv([
+      ['leaseId', sd(SM.lease.leaseId, 16)],
+      ['status', sel.lease],
+      ['sequence', String(sel.status === 'READY' ? 3 : 1)],
+      ['expiresAt', SM.lease.expiresAt],
+      ['revocationEpoch', sel.status === 'TERMINATED' ? '43' : '42']
+    ]) + '</div>' +
+  '</div>';
+  var failList = failed
+    ? '<div class="divider"></div><div class="sec-title">失败清单（逐项）</div><table class="tbl"><thead><tr><th>类型</th><th>资源</th><th>错误码</th><th>说明</th></tr></thead><tbody><tr><td class="mono tiny">TOOL</td><td>tool.local.excel-process@1.0.0</td><td class="mono tiny">LOAD_MANDATORY_FAILED</td><td class="tiny">MKT_TOOL_EXECUTOR_UNAVAILABLE · 执行器 2.0.0 &lt; 3.0.0</td></tr></tbody></table><div class="tiny subtle" style="margin-top:4px">重试 3 次后仍失败 → 会话 LOAD_FAILED 终态；Lease 不激活。</div>'
+    : '<div class="divider"></div><div class="trace"><span class="n">签发</span><span class="arw">→</span><span class="n">装载</span><span class="arw">→</span><span class="n">Ready 校验</span><span class="arw">→</span><span class="n">Lease ACTIVE</span><span class="arw">→</span><span class="n">续租 seq ' + (sel.status === 'READY' ? '2/3' : '1') + '</span></div>';
+  return sm + failList;
+}
+function adVerdict(sel) {
+  if (sel.status === 'MANIFEST_READY') {
+    return '<div class="banner b-info" style="margin-bottom:7px"><span class="ic">i</span><span><b>会话准备中：Manifest 已签发，等待装载与 Ready</b><span class="sub">Lease=ISSUED，不激活；证据链尚不完整（缺 ReadyEvidence）。</span></span></div>' +
+      kv([['会话状态', 'MANIFEST_READY'], ['Lease', 'ISSUED · 不可用于工具调用'], ['下一步', 'DSH 装载 → 上报 Ready 证据'], ['超时', '装载超时 120s（建议值，待冻结）']]);
+  }
+  if (sel.status === 'LOAD_FAILED') {
+    return '<div class="banner b-danger" style="margin-bottom:7px"><span class="ic">✕</span><span><b>证据链不完整：会话 LOAD_FAILED</b><span class="sub">强制项缺失 → Ready 校验不通过 → Lease 不激活；禁止降级到旧版本。</span></span></div>' +
+      '<button class="btn" type="button" data-act="view" data-view="a2" style="width:100%">查看装载失败诊断</button>';
+  }
+  if (sel.status === 'TERMINATED' || sel.status === 'OFFLINE_HALTED') {
+    return '<div class="banner b-gray" style="margin-bottom:7px"><span class="ic">i</span><span><b>证据保留：' + esc(sel.status) + '</b><span class="sub">终止/离线挂起不改写历史；partial 标记与原因可回查。</span></span></div>' +
+      kv([['终止原因', 'GRANT_REVOKED'], ['安全点', '15:06:08'], ['partial', 'true'], ['Lease', 'REVOKED / EXPIRED']]);
+  }
+  return '<div class="banner b-ok" style="margin-bottom:7px"><span class="ic">✓</span><span><b>证据链完整 → Lease 已激活</b><span class="sub">签名、绑定、强制项、PEP、runtimeConfig 全部通过' + (sel.status === 'DEGRADED_READY' ? '；可选降级 1 项已显式记录' : '') + '。</span></span></div>' +
+    kv([['Ready', sel.ready], ['Lease', sel.lease + ' · seq ' + (sel.status === 'READY' ? 3 : 1)], ['证据保留', '≥180 天（待 SEC 确认）'], ['原始证据', '需 sec.audit.read + 敏感查看审计']]);
+}
+function renderAdminDiagnosis() {
+  adHead('装载失败诊断', '装载失败诊断（按错误码 / 资源 / 执行器）',
+    '近 24h · 演示数据 · 只读聚合；逐会话下钻到证据',
+    '<button class="btn btn-sm" type="button" data-act="export-diagnosis">导出诊断（再授权）</button>');
+  var max = Math.max.apply(null, FAILS.map(function (f) { return f.count; }));
+  var bars = FAILS.map(function (f) {
+    var cls = f.code === 'LOAD_MANDATORY_FAILED' ? 'red' : f.code === 'LOAD_OPTIONAL_FAILED' ? 'amber' : '';
+    var label = f.code === 'LOAD_MANDATORY_FAILED' ? (f.item.indexOf('SKILL') === 0 ? 'LOAD_MANDATORY_FAILED · digest' : 'LOAD_MANDATORY_FAILED · 执行器') : f.code;
+    return '<div class="bar-row"><span class="lbl" title="' + esc(f.code) + '">' + esc(label) + '</span><div class="b"><i class="' + cls + '" style="width:' + Math.round(f.count / max * 100) + '%"></i></div><span class="c">' + f.count + '</span></div>';
+  }).join('');
+  var rows = FAILS.map(function (f) {
+    var parts = f.res.split(' / ');
+    var resShort = parts.length > 1 ? parts[0] + ' 等 ' + parts.length + ' 台' : f.res;
+    return '<tr><td class="mono tiny">' + esc(f.code) + '</td><td>' + esc(f.item) + '</td><td class="tiny">' + esc(f.detail) + '</td><td class="r mono">' + f.count + '</td><td class="tiny mono" title="' + esc(f.res) + '">' + esc(resShort) + '</td><td class="tiny">' + esc(f.hint) + '</td></tr>';
+  }).join('');
+  $('#adContent').innerHTML =
+    '<div class="ad-kpi">' +
+      '<div class="kpi"><span>失败会话</span><b style="color:#b91c1c">15</b></div>' +
+      '<div class="kpi"><span>强制项失败</span><b>11</b></div>' +
+      '<div class="kpi"><span>可选降级</span><b>4</b></div>' +
+      '<div class="kpi"><span>重试后成功</span><b>8</b></div>' +
+      '<div class="kpi"><span>受影响资源</span><b>3</b></div>' +
+    '</div>' +
+    '<div class="ad-grid2"><div>' +
+      '<div class="card"><div class="card-h"><h3>错误码分布</h3><span class="meta">近 24h · 15 次失败</span></div><div class="card-b">' + bars +
+        '<div class="divider"></div><div class="tiny muted">LOAD_MANDATORY_FAILED 占 60%：集中在本地执行器版本（dsh-03 / dsh-09 / dsh-12）。</div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>失败明细</h3><span class="meta">按错误码 → 资源 → 处置建议</span></div>' +
+        '<table class="tbl"><thead><tr><th>错误码</th><th>失败项</th><th>说明</th><th class="r">次数</th><th>资源</th><th>处置建议</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="foot">次数为近 24h 发生次数（同一会话可含多项）；可选降级不计入失败。</div>' +
+      '</div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>执行器与资源健康</h3><span class="meta">FLT/SEC 投影</span></div><div class="card-b">' +
+        '<div class="alert red"><b>本地执行器 2.0.0 不满足 3.0.0</b><small>影响 3 台资源（dsh-03 / dsh-09 / dsh-12）；LOCAL 工具强制项失败</small></div>' +
+        '<div class="alert"><b>connector.qms 连接失败率 12%</b><small>影响可选 KB（DEGRADED）；建议重试或降级显式记录</small></div>' +
+        '<div class="alert"><b>dsh-07 时钟偏差 82,000ms</b><small>&gt; 60,000ms → Ready/续租可能被拒（READY_CLOCK_SKEW / LEASE_CLOCK_SKEW）</small></div>' +
+        '<div class="row between" style="font-size:9px;margin-top:6px"><span class="mono">connector.mes</span><span class="pill p-green">CONNECTED</span></div>' +
+        '<div class="row between" style="font-size:9px;margin-top:4px"><span class="mono">node-agent</span><span class="pill p-green">1.8.0</span></div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>处置建议（只读）</h3><span class="meta">不代操作</span></div><div class="card-b">' +
+        '<div class="chk warn"><span class="ic">!</span><span class="txt"><b>升级本地执行器到 3.0.0</b><small>升级后让用户“重试失败项”，不发新版本/不改 Manifest。</small></span></div>' +
+        '<div class="chk warn"><span class="ic">!</span><span class="txt"><b>dsh-07 校时后重新 Ready</b><small>新 nonce；禁用“忽略时钟偏差”开关。</small></span></div>' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>SM_SUPERSEDED 会话不重试</b><small>必须新建会话并取得新 Manifest。</small></span></div>' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>可选降级写入 degraded[]</b><small>DD-31 策略待 Human 确认，不静默。</small></span></div>' +
+      '</div></div>' +
+      '<div class="notice"><b>边界：</b>管理端只诊断与导出，不提供“强制 Ready / 跳过验签 / 伪造证据”等操作。</div>' +
+    '</div></div>';
+}
+function renderAdminRelease() {
+  adHead('ReleaseManifest', 'ReleaseManifest 详情（发布时签名索引）',
+    '不可变 · 类型化 entries · 不含明文凭证 · 变更产生新对象/新 digest',
+    '<span class="pill p-green">ACTIVE</span>');
+  var rows = ENTRY_DEF.map(function (e) {
+    return '<tr><td class="mono tiny">' + esc(e.type) + '</td><td>' + esc(e.ref) + '<div class="tiny subtle">' + esc(e.name) + '</div></td><td class="mono tiny">' + esc(e.version) + '</td><td class="mono tiny">' + esc(e.delivery) + (e.meta.executionMode ? ' / ' + esc(e.meta.executionMode) : '') + '</td><td>' + (e.mandatory ? '<span class="tag-m">强制</span>' : '<span class="tag-o">可选</span>') + '</td><td class="mono tiny" title="' + esc(dg(e.type + e.ref + e.version)) + '">' + esc(sd(dg(e.type + e.ref + e.version), 18)) + '</td></tr>';
+  }).join('');
+  $('#adContent').innerHTML =
+    '<div class="ad-grid"><div>' +
+      '<div class="card"><div class="card-h"><h3>Manifest 元数据</h3><span class="meta">' + esc(REL.manifestId) + '</span></div><div class="card-b">' +
+        '<div class="grid3" style="gap:12px">' +
+          '<div>' + kv([['schemaVersion', 'eaagp.release-manifest/v1'], ['releaseManifestId', REL.manifestId], ['tenantId', 'tenant_qms'], ['roleId', SM.roleId], ['roleRevision', SM.roleRevision]]) + '</div>' +
+          '<div>' + kv([['releaseId', REL.releaseId], ['releaseContentDigest', sd(REL.contentDigest, 20)], ['contentDigest', sd(REL.manifestDigest, 20)], ['compilerVersion', REL.compilerVersion], ['createdAt', '2026-11-11 14:58:02']]) + '</div>' +
+          '<div>' + kv([['runtimeType', 'dsh'], ['minRuntimeVersion', '0.2.1'], ['requiredCapabilities', 'executable / observable / governable', 'executable / observable / governable'], ['os / arch', 'windows,linux / x64,arm64'], ['签名', 'key.release-manifest.5f3a9c2d · purpose=release-manifest ✓']]) + '</div>' +
+        '</div>' +
+        '<div class="divider"></div><div class="mono-note">Manifest 是索引，不是压缩包：每个 entry 按 delivery 通道分别交付；Manifest digest 覆盖 entries digest 列表。不可原地修改。</div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>类型化 entries（9）</h3><span class="meta">强制 7 · 可选 2 · 禁止 ZIP</span></div>' +
+        '<table class="tbl"><thead><tr><th>类型</th><th>ref / 名称</th><th>version</th><th>delivery</th><th>强制</th><th>digest</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '</div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>取代历史</h3><span class="meta">不覆盖，保留历史</span></div><div class="card-b">' +
+        '<div class="trace"><span class="n">rmf.01JQ8M3K7F2T9W6A4B19</span><span class="arw">→</span><span class="n">rev 2 · SUPERSEDED</span><span class="arw">→</span><span class="n">2026-11-11 14:58 重新签发</span><span class="arw">→</span><span class="n" style="color:#0d5f59">rmf.01JQ8M3K7F2T9W6A4B1A · rev 3 · ACTIVE</span></div>' +
+        '<div class="tiny subtle" style="margin-top:5px">源 Release 的 contentDigest/signature 变化 → 旧 ReleaseManifest 失效并重新签发；旧件保留但不再被新会话引用。</div>' +
+      '</div></div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>关联会话（近 24h）</h3><span class="meta">只读聚合</span></div><div class="card-b">' +
+        kv([['会话总数', '128'], ['Ready / Degraded', '121（4 degraded）'], ['装载失败', '15'], ['当前引用', '9 个活跃会话'], ['被取代引用', '3 个历史会话']]) +
+        '<div class="divider"></div><button class="btn" type="button" data-act="view" data-view="a1" style="width:100%">查看会话证据</button>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>签名信封</h3><span class="meta">release-manifest</span></div><div class="card-b">' +
+        '<div class="sig"><span class="box">alg ed25519</span><span class="box">purpose release-manifest</span><span class="box">keyId key.release-manifest.5f3a9c2d</span></div>' +
+        '<div class="tiny subtle" style="margin-top:6px">发布签名密钥与会话密钥按用途隔离（OQ-42 已批准方向）；信任库带外分发，Manifest 不自证公钥。</div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>类型化交付说明</h3><span class="meta">INV-01</span></div><div class="card-b">' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>CONFIG</b><small>签名 JSON 下发配置快照</small></span></div>' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>ARTIFACT</b><small>内容寻址 blob；下载后复算 digest；只读 overlay</small></span></div>' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>CONNECTOR / GATEWAY</b><small>只下发注册信息/引用，不复制实现</small></span></div>' +
+        '<div class="chk pass"><span class="ic">✓</span><span class="txt"><b>REFERENCE</b><small>model/memory 只带引用，运行时解析</small></span></div>' +
+      '</div></div>' +
+      '<div class="notice"><b>契约状态：</b>本页字段来自 Architect proposed 契约；字段名/状态在 Human 确认与冻结前不视为最终实现。</div>' +
+    '</div></div>';
+}
+function renderAdminLease() {
+  adHead('SessionLease 监控', 'SessionLease 监控（激活 / 续租 / 撤销 / 离线）',
+    '短租约 300s · sequence 单调递增 · revocationEpoch 单调 · 只读监控',
+    '<button class="btn btn-sm" type="button" data-act="export-lease">导出 Lease 报告</button>');
+  var f = S.leaseFilter;
+  var rows = LEASES.filter(function (l) {
+    if (f === 'all') return true;
+    if (f === 'attention') return l.status === 'ISSUED' || l.status === 'REVOKED' || l.status === 'EXPIRED' || l.status === 'OFFLINE_HALTED' || Math.abs(l.skew) > 60000;
+    return l.status === f;
+  }).map(function (l) {
+    var skewCls = Math.abs(l.skew) > 60000 ? 'color:#b91c1c;font-weight:600' : '';
+    return '<tr><td class="mono tiny">' + esc(sd(l.id, 14)) + '</td><td class="mono tiny">' + esc(l.session) + '</td><td class="mono tiny">' + esc(l.res) + '</td><td>' + statusPill(l.status) + '</td><td class="r mono">' + l.seq + '</td><td class="tiny mono">' + esc(l.issued) + '</td><td class="tiny mono">' + esc(l.expires) + '</td><td class="tiny mono">' + esc(l.renew) + '</td><td class="r mono">' + l.epoch + '</td><td class="r mono" style="' + skewCls + '">' + l.skew + 'ms</td></tr>';
+  }).join('');
+  $('#adContent').innerHTML =
+    '<div class="ad-kpi">' +
+      '<div class="kpi"><span>ACTIVE</span><b>96</b></div>' +
+      '<div class="kpi"><span>ISSUED（待 Ready）</span><b>2</b></div>' +
+      '<div class="kpi"><span>60s 内到期</span><b style="color:#b45309">3</b></div>' +
+      '<div class="kpi"><span>撤销待生效</span><b style="color:#b91c1c">1</b></div>' +
+      '<div class="kpi"><span>时钟偏差告警</span><b style="color:#b91c1c">1</b></div>' +
+    '</div>' +
+    '<div class="ad-grid2"><div>' +
+      '<div class="card"><div class="card-h"><h3>Lease 状态机</h3><span class="meta">contract §5 / §6</span></div><div class="card-b">' +
+        '<div class="trace" style="font-size:9px"><span class="n">ISSUED</span><span class="arw">→ Ready 校验通过 →</span><span class="n" style="color:#047857">ACTIVE</span><span class="arw">→ heartbeat seq+1 →</span><span class="n">ACTIVE(新 seq)</span><span class="arw">→ 撤销/到期 →</span><span class="n" style="color:#b91c1c">REVOKED / EXPIRED</span><span class="arw">→</span><span class="n">OFFLINE_HALTED</span></div>' +
+        '<div class="divider"></div><div class="tiny muted">旧 Lease 在续租成功后立即 superseded；同一 (leaseId, sequence) 重复提交幂等；旧 sequence → 409 LEASE_STALE_SEQUENCE。</div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:11px"><div class="card-h"><h3>Lease 列表</h3><span class="meta">' + LEASES.length + ' 条（演示）</span></div>' +
+        '<div style="padding:7px 10px;border-bottom:1px solid var(--line)"><div class="chips">' +
+          [['all', '全部'], ['attention', '需关注'], ['ACTIVE', 'ACTIVE'], ['ISSUED', 'ISSUED'], ['REVOKED', 'REVOKED'], ['EXPIRED', 'EXPIRED']].map(function (x) {
+            return '<button class="chip ' + (S.leaseFilter === x[0] ? 'on' : '') + '" type="button" data-act="lease-filter" data-filter="' + x[0] + '">' + x[1] + '</button>';
+          }).join('') + '</div></div>' +
+        '<table class="tbl"><thead><tr><th>leaseId</th><th>session</th><th>资源</th><th>status</th><th class="r">seq</th><th>issuedAt</th><th>expiresAt</th><th>renewAfter</th><th class="r">epoch</th><th class="r">clockSkew</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="foot">点击筛选可查看；不提供“强制续租 / 忽略时钟偏差 / 手工激活”入口——激活只能由 Ready 校验推导。</div>' +
+      '</div>' +
+    '</div><div>' +
+      '<div class="card"><div class="card-h"><h3>告警与处置</h3><span class="meta">只读</span></div><div class="card-b">' +
+        '<div class="alert red"><b>dsh-07 时钟偏差 82,000ms</b><small>&gt; 60,000ms → 续租被拒（LEASE_CLOCK_SKEW）；需校时后重新 Ready。</small></div>' +
+        '<div class="alert"><b>3 个 Lease 60s 内到期</b><small>续租失败 2 次；到期即停新工具调用并进入 OFFLINE_HALTED。</small></div>' +
+        '<div class="alert"><b>1 个 Lease 撤销已推送</b><small>等待安全点确认；确认后 session → TERMINATED(partial)。</small></div>' +
+        '<div class="alert"><b>1 个 ISSUED 超过 5 分钟未 Ready</b><small>Lease 不激活；会话保持 MANIFEST_READY/LOADING，不产生工具调用。</small></div>' +
+      '</div></div>' +
+      '<div class="card" style="margin-top:9px"><div class="card-h"><h3>续租规则</h3><span class="meta">contract §5.1</span></div><div class="card-b">' +
+        kv([['TTL', '300s（默认，可配置）'], ['续租窗口', 'renewAfter → expiresAt 之间'], ['sequence', '单调递增，旧 Lease 立失效'], ['重放', '(leaseId, sequence) 唯一；重复提交幂等'], ['时钟', '偏差 &gt;60s 可拒绝续租'], ['离线', '到期 + skew 后 → OFFLINE_HALTED']]) +
+      '</div></div>' +
+      '<div class="notice"><b>与 policy_lease 的区别：</b>SessionLease 是会话级、Ed25519、绑定 SessionManifest digest、可续租；不复用既有动作级 HMAC policy_lease。</div>' +
+    '</div></div>';
+}
+
+/* =====================================================================
+   ACTIONS / BOOT
+   ===================================================================== */
+function go(view) {
+  S.view = view;
+  if (view.indexOf('a') === 0) S.surface = 'admin'; else S.surface = 'dsh';
+  if (view === 'dv06' && !S.messages.length) ensureSession();
+  render();
+  var c = S.surface === 'dsh' ? $('#dshContent') : $('#adContent');
+  if (c) c.scrollTop = 0;
+}
+function beginLoad() {
+  S.itemMode = 'loading'; S.view = 'dv02'; S.evidenceInvalid = false; render();
+}
+function retry() {
+  if (S.attempts >= S.maxAttempts) return;
+  S.attempts += 1;
+  S.itemMode = 'loading';
+  S.view = 'dv02';
+  S.retryNote = '重试第 ' + S.attempts + ' 次：换新 nonce，强制项重新校验';
+  render();
+  window.setTimeout(function () {
+    S.itemMode = 'ready';
+    S.retryNote = '';
+    S.view = 'dv02';
+    render();
+  }, 700);
+}
+function generateReady() {
+  S.itemMode = S.view === 'dv04' ? 'degraded' : 'ready';
+  S.evidenceInvalid = false;
+  S.view = 'dv05';
+  S.leaseStatus = 'ACTIVE';
+  render();
+}
+function enterSession() {
+  S.leaseStatus = 'ACTIVE';
+  S.leaseSeq = 3;
+  S.terminated = false;
+  ensureSession();
+  S.view = 'dv06'; render();
+}
+function terminate() {
+  S.terminated = true; S.leaseStatus = 'REVOKED';
+  S.messages.push({ who: 'agent', text: '授权已撤销/会话已终止：停止新工具调用，按安全点结束，partial 标记并写入审计；历史证据保留。' });
+  S.toolLog.push({ mode: 'LEASE', tool: '会话', status: 'TERMINATED', hash: '' });
+  S.view = 'dv07'; render();
+}
+function send() {
+  var i = $('#chatInput'); var t = i ? i.value.trim() : ''; if (!t) return;
+  S.messages.push({ who: 'user', text: t });
+  S.messages.push({ who: 'agent', text: '（原型演示）已接收「' + t + '」。调用 MES 工单查询（CONNECTOR，ToolGrant 有效）并回传哈希证据；本地 Excel 属高风险，需逐次复核后执行。', ev: 'argsHash ' + sd(dg('args-' + S.messages.length), 20) });
+  S.toolLog.push({ mode: 'CONNECTOR', tool: 'MES 工单查询', status: 'SUCCESS · 证据已回传', hash: sd(dg('tool-' + S.messages.length), 22) });
+  render();
+}
+function runSelfTestAndRender() { runSelftest(); render(); }
+
+document.addEventListener('click', function (ev) {
+  var el = ev.target.closest('[data-act]');
+  if (!el) return;
+  var act = el.getAttribute('data-act');
+  if (act === 'view') { go(el.getAttribute('data-view')); return; }
+  if (act === 'surface') { S.surface = el.getAttribute('data-surface'); if (S.surface === 'admin' && S.view.indexOf('a') !== 0) S.view = 'a1'; if (S.surface === 'dsh' && S.view.indexOf('a') === 0) S.view = 'dv01'; render(); return; }
+  if (act === 'toggle-demo') { document.body.classList.toggle('show-demo'); return; }
+  if (act === 'begin-load') { beginLoad(); return; }
+  if (act === 'retry') { retry(); return; }
+  if (act === 'refetch') { S.attempts = Math.min(S.maxAttempts, S.attempts + 1); S.itemMode = 'loading'; S.view = 'dv02'; render(); return; }
+  if (act === 'end-failed') { S.itemMode = 'failed'; S.view = 'dv03'; render(); return; }
+  if (act === 'sim-fail') { S.itemMode = 'failed'; S.attempts = 1; S.view = 'dv03'; render(); return; }
+  if (act === 'sim-degraded') { S.itemMode = 'degraded'; S.view = 'dv04'; render(); return; }
+  if (act === 'sim-ready') { generateReady(); return; }
+  if (act === 'generate-ready') { generateReady(); return; }
+  if (act === 'dd31') { S.dd31Allow = el.getAttribute('data-allow') === '1'; S.itemMode = 'degraded'; S.view = 'dv04'; render(); return; }
+  if (act === 'toggle-evidence') { S.evidenceInvalid = !S.evidenceInvalid; S.view = S.evidenceInvalid ? 'dv05b' : 'dv05'; S.itemMode = 'ready'; render(); return; }
+  if (act === 'enter-session') { enterSession(); return; }
+  if (act === 'send') { send(); return; }
+  if (act === 'terminate') { terminate(); return; }
+  if (act === 'offline') { S.view = 'dv08'; render(); return; }
+  if (act === 'reconnect') { S.view = 'dv07'; S.terminated = true; S.leaseStatus = 'REVOKED'; S.reason = 'OFFLINE_HALTED→补记'; render(); return; }
+  if (act === 'new-session') {
+    S.itemMode = 'loading'; S.view = 'dv01'; S.evidenceInvalid = false; S.terminated = false; S.leaseStatus = 'ISSUED'; S.attempts = 1; S.messages = []; S.toolLog = []; render(); return;
+  }
+  if (act === 'renew') { S.leaseSeq += 1; S.leaseStatus = 'ACTIVE'; render(); return; }
+  if (act === 'ad-filter') { S.adminFilter = el.getAttribute('data-filter'); render(); return; }
+  if (act === 'lease-filter') { S.leaseFilter = el.getAttribute('data-filter'); render(); return; }
+  if (act === 'pick-session') { S.adminSel = el.getAttribute('data-id'); S.adminFilter = 'all'; render(); return; }
+  if (act === 'export-evidence' || act === 'export-diagnosis' || act === 'export-lease') { window.alert('原型：导出需再授权（sec.audit.export + 敏感查看审计），会写入 AUDIT_EXPORTED；演示不产生真实导出。'); return; }
+  if (act === 'selftest') { runSelfTestAndRender(); return; }
+  if (act === 'reset') {
+    S.itemMode = 'loading'; S.view = 'dv01'; S.surface = 'dsh'; S.evidenceInvalid = false; S.dd31Allow = true;
+    S.attempts = 1; S.terminated = false; S.leaseStatus = 'ISSUED'; S.leaseSeq = 3; S.messages = []; S.toolLog = [];
+    S.adminFilter = 'all'; S.leaseFilter = 'all'; S.adminSel = SESSIONS[0].id; render(); return;
+  }
+});
+document.addEventListener('keydown', function (ev) {
+  if (ev.key === 'Enter' && ev.target && ev.target.id === 'chatInput') { send(); }
+});
+function applyShot(shot) {
+  var map = {
+    'dv-01': ['dsh', 'dv01', 'loading'], 'manifest': ['dsh', 'dv01', 'loading'], 'verify': ['dsh', 'dv01', 'loading'],
+    'dv-02': ['dsh', 'dv02', 'loading'], 'loading': ['dsh', 'dv02', 'loading'],
+    'dv-03': ['dsh', 'dv03', 'failed'], 'load-failed': ['dsh', 'dv03', 'failed'], 'failed': ['dsh', 'dv03', 'failed'],
+    'dv-04': ['dsh', 'dv04', 'degraded'], 'degraded': ['dsh', 'dv04', 'degraded'],
+    'dv-05': ['dsh', 'dv05', 'ready'], 'ready-evidence': ['dsh', 'dv05', 'ready'], 'evidence': ['dsh', 'dv05', 'ready'],
+    'dv-05b': ['dsh', 'dv05b', 'ready'], 'evidence-invalid': ['dsh', 'dv05b', 'ready'],
+    'dv-06': ['dsh', 'dv06', 'active'], 'session': ['dsh', 'dv06', 'active'],
+    'dv-07': ['dsh', 'dv07', 'terminated'], 'terminated': ['dsh', 'dv07', 'terminated'],
+    'dv-08': ['dsh', 'dv08', 'offline'], 'offline': ['dsh', 'dv08', 'offline'],
+    'dv-09': ['dsh', 'dv09', 'superseded'], 'superseded': ['dsh', 'dv09', 'superseded'],
+    'a1': ['admin', 'a1', 'loading'], 'admin-session-evidence': ['admin', 'a1', 'loading'],
+    'a2': ['admin', 'a2', 'loading'], 'admin-load-diagnosis': ['admin', 'a2', 'loading'],
+    'a3': ['admin', 'a3', 'loading'], 'admin-release-manifest': ['admin', 'a3', 'loading'],
+    'a4': ['admin', 'a4', 'loading'], 'admin-lease': ['admin', 'a4', 'loading'],
+    'selftest': ['dsh', 'selftest', 'ready']
+  };
+  var m = map[shot];
+  if (!m) return false;
+  S.surface = m[0]; S.view = m[1]; S.itemMode = m[2];
+  if (m[1] === 'dv05b') S.evidenceInvalid = true;
+  if (m[1] === 'dv06' || m[1] === 'dv07') { S.leaseStatus = 'ACTIVE'; S.leaseSeq = 3; ensureSession(); }
+  if (m[1] === 'dv07') S.terminated = true;
+  if (m[1] === 'dv05' || m[1] === 'dv05b') S.leaseStatus = 'ACTIVE';
+  if (m[1] === 'selftest') runSelftest();
+  return true;
+}
+(function boot() {
+  var q = new URLSearchParams(location.search);
+  if (q.get('shot') === '1' || q.get('shots') === '1') { document.body.classList.add('shot'); S.shot = true; }
+  if (q.get('demo') === '1' && !S.shot) document.body.classList.add('show-demo');
+  if (q.get('selftest') === '1') { runSelftest(); S.surface = 'dsh'; render(); return; }
+  var shot = q.get('shot');
+  if (shot && applyShot(shot)) { render(); return; }
+  S.view = 'dv01'; render();
+})();
+</script>
+</body>
+</html>

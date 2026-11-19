@@ -1,0 +1,225 @@
+# C-01～C-07 跨域联合评审报告
+
+- 评审日期：2026-11-06
+- 评审角色：Manager Agent
+- 范围：EAAGP-001 数字资产中心、EAAGP-002 岗位和发布中心、EAAGP-003 权限与审计的目标设计契约；EAAGP-004 仅检查上游依赖是否具备
+- 代码基线：`22c4d79509de3bc2268f8c74bb01fdda362d24a5`
+- 总体结论：**CHANGES_REQUIRED**
+- 门禁结果：**C-01～C-06 共 6 项保持开放；C-07 仅共享文件顺序设计对齐**
+- 实施授权：**无。W00 不得退出，不得批准生产实施 Task Order**
+- 结构化结果：[cross-domain-joint-review-results.json](./cross-domain-joint-review-results.json)
+- 可重复检查：[cross-domain-joint-review-check.py](./cross-domain-joint-review-check.py)
+- 共享文件顺序：[cross-domain-implementation-sequence.json](./cross-domain-implementation-sequence.json)
+
+## 1. 评审性质与结论
+
+本次是 Manager 对既有 Architect 设计包的跨域契约评审，不是独立 QA、生产集成验收或 Human 目标设计签批。Manager 未代替 Architect 修改各领域设计，也未启动其他执行 Agent。
+
+| ID | 评审主题 | 结果 | 门禁状态 | 主责与参与方 |
+|---|---|---|---|---|
+| C-01 | Action 命名与唯一注册表 | FAIL | OPEN／P1 | SEC／Architect C 牵头；AST／A、RBR／B 配合 |
+| C-02 | Principal／Decision 统一 Schema | FAIL | OPEN／P1 | SEC／C 牵头；AST／A、RBR／B 配合 |
+| C-03 | 审批聚合、状态与一次性消费 | FAIL | BLOCKED／P1 | RBR／B 与 SEC／C 联合；先关闭 SEC 既有 P1 |
+| C-04 | ShareGrant 与已部署实例政策 | FAIL | OPEN／P1，等待 Human 补参 | Human 补参；AST／A、SEC／C 修订；MKT／D 后续确认 |
+| C-05 | 幂等唯一键与 canonical 测试向量 | FAIL | OPEN／P1 | SEC／C 牵头；AST／A、RBR／B 配合 |
+| C-06 | 权威依赖闭包与 Artifact digest 对接 | FAIL | OPEN／P1 | AST／A 牵头；RBR／B 配合 |
+| C-07 | 共享文件与 Migration 串行顺序 | PASS | DESIGN_ALIGNED，仅限顺序设计 | Manager；各实施 Owner 后续遵守 |
+
+**联合评审未通过。** C-07 的 PASS 不抵消其他六项失败，不表示生产实施、独立 QA、Manager 集成验收或 Human 验收已通过。
+
+## 2. 实际执行的检查
+
+| 检查 | 实际结果 | 证据上限 |
+|---|---|---|
+| `python .tasks/review/cross-domain-joint-review-check.py` | 按门禁预期退出码 1；`overall=CHANGES_REQUIRED open=6 designAligned=1` | Manager 对设计文件的契约检查，不是生产测试 |
+| `python .tasks/review/validation/run_validation.py --domain all` | 退出码 0；三域 Schema 各 4/4 PASS；场景 39/39 PASS | DESIGN-E0 目标契约参考模型 |
+| `python .tasks/review/EAAGP-003/manager-design-acceptance-check.py` | 按门禁预期退出码 1；`CHANGES_REQUIRED P1=4 P2=4` | EAAGP-003 的跨对象语义与反例有效性检查 |
+| C-07 顺序结构检查 | 19 个 wave；8 个指定共享文件均覆盖；无未知依赖或同 wave 多主责 | 仅证明当前顺序 JSON 自洽，不证明真实构建可执行 |
+
+三域 DESIGN-E0 明细为：EAAGP-001 场景 11/11、EAAGP-002 场景 13/13、EAAGP-003 场景 15/15，均为 PASS。结果见 [EAAGP-001](./validation/results/EAAGP-001.json)、[EAAGP-002](./validation/results/EAAGP-002.json)、[EAAGP-003](./validation/results/EAAGP-003.json)。
+
+39/39 PASS 只说明各领域参考模型通过其现有断言。它不能发现未纳入模型的跨域冲突，也不能抵消 EAAGP-003 的 4 个 P1 和 4 个 P2。
+
+## 3. 逐项评审与关闭条件
+
+### 3.1 C-01：Action 命名与唯一注册表——OPEN／P1
+
+**观察事实**
+
+1. AST 仍使用 `asset.*` 命名空间，SEC 的 canonical 规则要求 `ast.*`；AST 还包含 `readContent`、`readGraph`、`createTerm` 等不符合三段小写 canonical 正则的动词。
+2. RBR 仍有 `rbr.role-definition.*`、`rbr.role-package.*`、`rbr.release-target.*` 等四段 Action；`rbr.release.execute` 等合法形式 Action 未进入 SEC 注册表。
+3. SEC 尚无 `action-registry.json`，DESIGN-E0 参考模型也未从同一机读注册表加载 Action。Markdown 权限矩阵和脚本内子集可以继续漂移。
+
+**返工责任**
+
+- Architect C：建立带 Schema 的唯一 `action-registry.json`，让权限矩阵和参考模型使用同一来源；定义旧名兼容、未知 Action、重复 canonical Action 和别名冲突的拒绝规则。
+- Architect A／B：把各自 Action、ShareGrant、Schema、示例、时序和实施切片统一映射到注册表，不自行保留第二套权威清单。
+
+**关闭条件**
+
+所有 AST／RBR Action 均符合 canonical 规则且已注册；机读注册表被参考模型真实加载；未知、重复、别名冲突和跨域资源映射反例有效；C-01 检查转为 PASS。SEC 的 MGR-SEC-05 同轮关闭。
+
+### 3.2 C-02：Principal／Decision 统一 Schema——OPEN／P1
+
+**观察事实**
+
+1. SEC `Principal.kind` 为 `human/node/service/runtime`，RBR `principalRef.kind` 为 `user/service/node`；`user` 不在统一枚举中。
+2. AST ADR 仍保留 `actor`、`effectiveTenantId`、`decision=allow`，闭包响应仍有 `effect=allow`；SEC 使用 `PERMIT/DENY`。
+3. AST 的 `authzDecisionId` 与 SEC 的 `decisionId` 没有明确字段映射和权威来源说明。
+
+**返工责任**
+
+Architect C 定义唯一 Principal／Decision Schema、字段映射和兼容边界；Architect A／B 修订请求、响应、示例和时序。请求体身份不得成为服务端可信 Principal，资源租户与有效租户不得混用。
+
+**关闭条件**
+
+三域使用兼容的 Principal 枚举和 `PERMIT/DENY`；Decision ID、reasonCode、policyDigest、租户字段及审计引用具有显式映射；旧字段仅可存在于有边界的适配层，并附迁移与拒绝反例；C-02 检查转为 PASS。
+
+### 3.3 C-03：审批聚合、状态与一次性消费——BLOCKED／P1
+
+**观察事实**
+
+1. RBR 自身 Round／Request／Execution 示例的 ID、payloadHash 和 nonceHash 内部关系一致，这是局部对齐，不是跨域通过。
+2. RBR 的 `secApprovalRequest` 缺少 SEC 必填字段：`schemaVersion`、`requesterSubjectId`、`resourceRef`、`dataScope`、`environment`、`risk`、`round`、`rbrRoundId`、`createdAt`；另有私有身份和资源字段。
+3. RBR 示例状态为 `consumed/running` 小写，SEC 契约要求大写；所用 `rbr.release.execute` 也尚未完成 C-01 注册。
+4. SEC 自身的 MGR-SEC-01／02 仍 FAIL：审批已执行但未投影 CONSUMED，RBR Round 与 ApprovalRequest 未形成一对一双向引用。因此本项不能由 RBR 单方关闭。
+
+**返工责任**
+
+- Architect C：先修复 MGR-SEC-01／02，明确 ApprovalRound ↔ ApprovalRequest ↔ ActionExecution 的一对一关系、同事务投影、nonce 一次性消费和 UNKNOWN 对账。
+- Architect B：按统一 Schema 修订 Round、ApprovalRequest、Execution 示例和状态机，保留 STALE／SUPERSEDED、重复消费、撤权、过期和 digest 变化反例。
+
+**关闭条件**
+
+SEC MGR-SEC-01／02 为 PASS；RBR 请求满足 SEC 必填约束；双向 ID、kind、release、digest、payloadHash、nonceHash 可对账；状态枚举一致；重复消费和跨 Round 复用被拒绝；C-03 检查转为 PASS。
+
+### 3.4 C-04：ShareGrant 与已部署实例政策——OPEN／P1
+
+**观察事实**
+
+最新 [Human 决策清单](./EAAGP-003/human-decision-checklist.md) 已将 H-SEC-01～08 登记为选项 A／APPROVED。这是后续会话对历史 PENDING 状态的更新，但不等于具体授权参数已齐备。
+
+H-SEC-02 以下四项仍为空白：
+
+1. 允许共享的 Action／资源范围；
+2. 最长共享期限；
+3. 敏感原文是否允许及范围；
+4. 已部署实例撤权政策。
+
+AST 文档中的“90 天、默认拒绝敏感原文、只阻止新消费”等推荐值不能冒充 Human 已填写参数。AST ShareGrant Action 仍未 canonical 化并注册，EAAGP-004 的 Marketplace 数据契约也尚未交付。
+
+**返工责任**
+
+- Human：在上述四项填写明确值和决策人／日期；未填写前保持默认拒绝，不采用无限范围或无限期解释。
+- Architect A／C：依据补参修订 ShareGrant、撤权、审计、敏感原文和已部署实例行为；与 C-01 同步 Action。
+- Architect D：后续基于已关闭的上游契约确认 MKT 获取、安装快照和撤权行为；本轮不提前视为已对齐。
+
+**关闭条件**
+
+四项参数有明确 Human 决策记录；ShareGrant Action 全部注册；可见、原文读取、安装和执行权限分离；已部署实例撤权政策可验证；MKT 契约完成上游复核；C-04 检查转为 PASS。
+
+### 3.5 C-05：幂等唯一键与 canonical 测试向量——OPEN／P1
+
+**观察事实**
+
+1. SEC 实际唯一键为六段：`(tenant_id, actor_kind, actor_id, method, route_template, idempotency_key)`，但架构、数据结构、ADR、实施切片、差距分析、时序和优化报告仍写“七段”。
+2. AST 的唯一范围只有 actor／tenant／method／route／key，RBR 为 `(tenant_id, actor_id, method, route, idempotency_key)`；两者都缺 `actor_kind`，路由字段口径也不完全一致。
+3. 共享 `cross-domain-idempotency-vectors.json` 不存在，无法证明各域对同一 canonical 请求得到相同 requestHash 和冲突结果。
+
+**返工责任**
+
+Architect C 统一六段唯一键、route_template 规范化、requestHash、进行中重放和同键异载荷 409；Architect A／B 补齐 `actor_kind` 并共同使用共享测试向量。不得为了凑“第七段”把 requestHash 加入唯一键。
+
+**关闭条件**
+
+全包无“七段”误述；三域唯一键和 canonical 规则一致；共享向量覆盖同键同载荷、同键异载荷 409、跨租户、跨 actor_kind、路由规范化和历史 key 隔离；MGR-SEC-04 与 C-05 同轮关闭。
+
+### 3.6 C-06：权威依赖闭包与 Artifact digest 对接——OPEN／P1
+
+**观察事实**
+
+AST `dependencyClosure` 目前只有 `ownerVersionId`、`closureDigest`、`nodes`、`edges`、`algorithmVersion`、`partial`、`truncated`。RBR 组包需要的以下字段或显式别名均未提供：
+
+- `closureSnapshotId`
+- `dependencyDigest`
+- `closureSchemaVersion`
+- `resolvedAt`
+- `knowledgeSnapshots`
+- `compatibilityResults`
+- `aclDecisions`
+
+`role-closure-contract.json` 不存在。RBR 示例使用 `dcs_demo_001` 和独立的 `dependencyDigest=sha256:cdcd…`，无法与 AST 响应直接对接。
+
+**返工责任**
+
+- Architect A：提供带版本的服务端权威 Role Closure 契约，明确快照 ID、digest 算法、知识与兼容快照、逐节点 PEP／Decision、partial／truncated 失败语义。
+- Architect B：按该契约冻结 RolePackage／ArtifactManifest，禁止客户端自报闭包成为权威；增加闭包变化、撤权、依赖缺失和 digest 不符的重新组包／拒绝反例。
+
+**关闭条件**
+
+版本化映射文件存在且字段语义完整；AST 示例与 RBR 冻结快照可按 ID 和 digest 对账；依赖、权限或版本变化会使旧包失效；C-06 检查转为 PASS。
+
+### 3.7 C-07：共享文件与 Migration 串行顺序——DESIGN_ALIGNED
+
+Manager 已在 [顺序文件](./cross-domain-implementation-sequence.json) 中定义 19 个 wave 的唯一串行关键链，覆盖：
+
+- `governance/src/approvals.ts`
+- `governance/src/asset-production.ts`
+- `governance/src/fleet-v1.ts`
+- `governance/src/v1.ts`
+- `governance/src/index.ts`
+- `governance/db/migrations.mjs`
+- `console/src/api.ts`
+- `console/src/App.tsx`
+
+独立 additive SQL 可分域并行，共享路由、入口和 Console 按依赖串行，`migrations.mjs` 由 Manager 指定唯一合并人在各领域 Migration 审查后最后登记。当前顺序检查无错误。
+
+**边界**：本项只关闭共享文件排序设计。C-01～C-06 未全部关闭前，W00 不得退出，后续 wave 不得作为已批准编码任务执行。
+
+## 4. 文档治理缺陷：AST 的 C 编号发生错配
+
+[EAAGP-001 设计优化报告](./EAAGP-001/design-optimization-report.md) §6 将 C-02／04／05／06／07 分别用于依赖闭包、Variant、ShareGrant、影响分析和 Candidate。除 C-01 外，这与 Manager 原始跨域编号不一致：
+
+| AST 优化报告位置 | AST 当前主题 | 正确处理 |
+|---|---|---|
+| §6.2 C-02 | 依赖闭包权威计算 | 重新映射到 Manager C-06 |
+| §6.3 C-04 | Variant 物化确定性 | 改为 AST 本领域优化项，不占用 Manager C 编号 |
+| §6.4 C-05 | ShareGrant 撤权 | 重新映射到 Manager C-04，并保留 Human 补参门禁 |
+| §6.5 C-06 | 影响分析 partial／truncated | 改为 AST 本领域优化项，不占用 Manager C 编号 |
+| §6.6 C-07 | Candidate 5 门禁 | 改为 AST 本领域优化项，不占用 Manager C 编号 |
+
+技术内容可保留，但 Architect A 必须修正编号和交叉引用。不得依据该报告的“本领域已对齐”表述宣称 Manager 的 C-01～C-07 已关闭。
+
+## 5. 返工包分配
+
+| 返工包 | 执行者 | 必交结果 | 禁止事项 |
+|---|---|---|---|
+| A | Architect Agent A | C-01／02／04／05／06 的 AST 契约、Schema、示例、时序、反例；修正 §6 编号错配 | 不自填 Human 参数；不自行声明跨域关闭 |
+| B | Architect Agent B | C-01／02／03／05／06 的 RBR 契约、审批投影、闭包冻结、幂等向量与反例 | 不用 RBR 内部一致性替代 SEC／AST 对接 |
+| C | Architect Agent C | 先关闭 MGR-SEC-01～07、09，再牵头 C-01／02／03／04／05；交付机读注册表和共享向量 | 不用 15/15 PASS 抵消 P1／P2；不改 ADR 为 accepted |
+| Human 补参 | 项目所有者 | H-SEC-02 四项明确参数；涉及其他实施空白的参数按切片前补齐 | 不以“批准方向 A”代替具体范围、期限和撤权政策 |
+| D／后续确认 | Architect Agent D | 上游关闭后确认 MKT 契约与 ShareGrant／安装／撤权衔接 | 本轮不提前开展最终目标设计验收 |
+
+各 Architect 应只修改自己负责领域的文件。跨域共享文件由提出方先提交契约草案，Manager 再组织复核；不得多个会话同时改写同一权威文件。
+
+## 6. 复审门禁
+
+1. A／B／C 返工后，Manager 重跑三域 DESIGN-E0、EAAGP-003 Manager 检查和本跨域脚本。
+2. C-01～C-06 必须全部 PASS；EAAGP-003 必须达到 P1=0、P2=0；C-07 顺序仍无冲突。
+3. 新增或变化的契约必须有对应正例、有效反例和结构化结果，不能只改文字让旧脚本继续通过。
+4. 所有跨域引用、相对链接、输入 SHA-256 和文档基线重新核对。
+5. Human 对目标设计和关键决策另行验收；需要独立 QA 时由 Human 启动相应会话，本报告不冒充 QA 结论。
+6. 全部设计门禁通过后，仍须另建并批准实施 Task Order；本报告不授权生产代码、数据库、Migration、节点或企业外部系统变更。
+
+## 7. 未执行项与证据边界
+
+以下均为 **NOT RUN**：
+
+- 生产源码、API、数据库、Migration 和真实构建测试；
+- 浏览器交互、多节点、真实 Runtime／Fleet 集成；
+- 企业微信、企业 CA、SOC／WORM 和真实业务系统联调；
+- 独立 QA、E1～E3、生产集成验收；
+- Human 对本轮跨域目标设计的最终验收；
+- 实施 Task Order 批准。
+
+本报告只固定当前设计版本的审查事实。任何输入文件变化都必须重新评估结论和哈希，不得静默沿用本次结果。

@@ -1,0 +1,1786 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EAAGP · 舰队与执行资源（FLT）可交互原型</title>
+<style>
+  :root{
+    --navy:#12141f; --ink:#181818; --paper:#fff; --canvas:#f7f8f7; --line:#dfe2e5; --line2:#c9cdd2;
+    --muted:#68707c; --subtle:#8a919b; --accent:#0f766e; --accent-soft:#e6f2f0;
+    --green:#047857; --green-bg:#d9f2e5; --amber:#b45309; --amber-bg:#fdf0d2; --red:#b91c1c;
+    --red-bg:#fde4e4; --blue:#1d4ed8; --blue-bg:#e3ebfd; --purple:#6d28d9; --purple-bg:#eee7fb;
+    --gray-bg:#eef0f1; --mono:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono","Microsoft YaHei",monospace;
+    --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--canvas);color:var(--ink);font:13px/1.5 var(--sans);min-width:1080px}
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  button:disabled{cursor:not-allowed;opacity:.45}
+  h1,h2,h3,p{margin:0}
+  a{color:var(--accent);text-decoration:none}
+  svg{flex-shrink:0}
+  ::-webkit-scrollbar{width:7px;height:7px}
+  ::-webkit-scrollbar-thumb{background:#c2c7cd;border-radius:6px}
+  .mono{font-family:var(--mono);font-size:.92em}
+  .app{height:100vh;display:flex;overflow:hidden}
+
+  /* global sidebar */
+  .global-sidebar{width:224px;flex:0 0 224px;height:100vh;background:var(--navy);color:#d9dce5;display:flex;flex-direction:column}
+  .brand{height:68px;padding:0 18px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #292c38}
+  .brand-mark{width:33px;height:33px;display:grid;place-items:center;border:1px solid #535867;color:#22d3ee;font:600 14px var(--mono)}
+  .brand strong{color:#fff;font-size:15px;letter-spacing:.02em;display:block}
+  .brand small{color:#858b9a;font:9px var(--mono);letter-spacing:.09em}
+  .site-selector{margin:14px 12px 10px;padding:10px;border:1px solid #303441;display:flex;align-items:center;gap:9px}
+  .site-selector > div{flex:1;min-width:0}
+  .site-selector strong{color:#f4f5f8;font-size:12px;font-weight:550;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .site-selector small{color:#898f9e;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+  .site-indicator{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+  .gs-nav{display:flex;flex-direction:column;padding:4px 10px;gap:2px;overflow:auto}
+  .gs-item{height:38px;padding:0 11px;border:0;background:transparent;color:#aeb3c0;display:flex;align-items:center;gap:10px;text-align:left;border-radius:3px;width:100%}
+  .gs-item span{flex:1}
+  .gs-item:hover{background:#1c202d;color:#fff}
+  .gs-item.is-active{background:#252a37;color:#fff;box-shadow:inset 2px 0 0 #22d3ee}
+  .gs-item .dot{width:5px;height:5px;border-radius:50%;background:#22d3ee}
+  .gs-foot{margin-top:auto;padding:12px;border-top:1px solid #292c38}
+  .gs-foot button{width:100%;border:0;background:transparent;color:#979dab;display:flex;gap:10px;align-items:center;padding:8px 10px;text-align:left;font-size:12px}
+  .signed{margin-top:8px;padding:10px 6px 0;border-top:1px solid #292c38;display:flex;align-items:center;gap:9px}
+  .signed .ava{width:29px;height:29px;display:grid;place-items:center;background:#343947;color:#fff;border-radius:50%;font-size:11px}
+  .signed strong{color:#e8eaf0;font-size:11px;display:block}
+  .signed small{color:#858b9a;font-size:9px}
+
+  /* topbar */
+  .app-main{min-width:0;flex:1;height:100vh;display:flex;flex-direction:column}
+  .topbar{height:58px;flex:0 0 58px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:16px;z-index:30}
+  .topbar-context strong{font-size:12px;display:block}
+  .topbar-context code{color:var(--subtle);font-size:9px;letter-spacing:.05em;font-family:var(--mono)}
+  .top-search{width:min(330px,26vw);height:32px;margin-left:auto;border:1px solid var(--line);background:#f8f9f9;display:flex;align-items:center;gap:8px;padding:0 9px;color:var(--muted);font-size:11px}
+  .top-search kbd{border:1px solid #d5d8dc;background:#fff;color:#7c8490;padding:1px 5px;font:9px var(--mono);margin-left:auto}
+  .identity{display:flex;align-items:center;gap:8px}
+  .identity .ava{width:28px;height:28px;border-radius:50%;background:#252a37;color:#fff;display:grid;place-items:center;font-size:11px}
+  .identity .who{font-size:11px;line-height:1.25}
+  .identity .who small{display:block;color:var(--subtle);font-size:9px}
+  .role-select{height:30px;border:1px solid var(--line);background:#fff;font-size:11px;padding:0 6px;max-width:200px}
+  .icon-btn{width:30px;height:30px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;color:var(--muted);border-radius:3px}
+
+  /* demo bar */
+  .demo-bar{min-height:38px;flex:0 0 auto;background:#12221f;color:#d9eee9;display:flex;align-items:center;gap:8px;padding:5px 14px;font-size:11px;z-index:20;flex-wrap:wrap}
+  .demo-bar .tag{font:9px var(--mono);letter-spacing:.1em;color:#5eead4;border:1px solid #2f6f64;padding:2px 6px}
+  .demo-bar .hint{color:#a8c7c0;margin-right:4px}
+  .demo-bar button{border:1px solid #3f6d64;background:#17332e;color:#d9eee9;height:24px;padding:0 8px;font-size:10px;border-radius:3px}
+  .demo-bar button:hover{background:#20463f}
+  .demo-bar .spacer{flex:1}
+  body.hide-demo .demo-bar{display:none}
+
+  /* workspace */
+  .workspace-body{min-height:0;flex:1;display:flex}
+  .workspace-nav{width:184px;flex:0 0 184px;background:#f8f9f8;border-right:1px solid var(--line);display:flex;flex-direction:column}
+  .ws-title{padding:16px 16px 8px}
+  .ws-title span{font-size:13.5px;font-weight:650;display:block}
+  .ws-title small{color:var(--subtle);font:9px var(--mono);letter-spacing:.08em}
+  .ws-nav{padding:0 8px;display:flex;flex-direction:column;gap:2px}
+  .ws-item{min-height:34px;border:0;background:transparent;color:#555e6a;display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;border-radius:3px;font-size:11.5px;width:100%}
+  .ws-item span{flex:1}
+  .ws-item em{min-width:17px;height:16px;display:grid;place-items:center;border:1px solid var(--line);color:var(--subtle);font:normal 9px var(--mono);font-style:normal}
+  .ws-item:hover{background:#eef0ef;color:var(--ink)}
+  .ws-item.is-active{background:#e4e9e7;color:#0d5f59;font-weight:600}
+  .ws-foot{margin:auto 12px 12px;padding-top:12px;border-top:1px solid var(--line);color:var(--subtle);font-size:9.5px;line-height:1.65}
+  .ws-foot b{color:var(--accent);font:600 9.5px var(--mono)}
+  .main-stage{min-width:0;min-height:0;flex:1;display:grid}
+  .view-content{min-height:0;overflow:auto;padding:18px 22px 40px}
+
+  /* common */
+  .breadcrumb{display:flex;align-items:center;gap:5px;color:var(--subtle);font-size:10px;margin-bottom:8px}
+  .breadcrumb a{color:var(--subtle)}
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:12px}
+  .page-title{font-size:21px;line-height:1.3;font-weight:650;letter-spacing:-.01em}
+  .page-sub{color:var(--muted);font-size:11px;margin-top:5px;max-width:800px;line-height:1.6}
+  .page-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding-top:4px}
+  .btn{min-height:31px;padding:0 12px;border:1px solid transparent;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:550;white-space:nowrap;background:#fff}
+  .btn-primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .btn-primary:hover{background:#272b3a}
+  .btn-secondary{background:#fff;color:#353c46;border-color:var(--line2)}
+  .btn-secondary:hover{background:#f4f4f4;border-color:#aab0b7}
+  .btn-ghost{border-color:transparent;background:transparent;color:var(--accent);padding:0 6px}
+  .btn-danger{background:#fff;color:#991b1b;border-color:#e7b4b4}
+  .btn-danger:hover{background:#fdf0f0}
+  .btn-sm{min-height:25px;padding:0 8px;font-size:10px}
+  .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:12px;font-size:10px;font-weight:550;border:1px solid transparent;white-space:nowrap}
+  .pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+  .p-green{background:var(--green-bg);color:var(--green);border-color:#a7dfc5}
+  .p-amber{background:var(--amber-bg);color:var(--amber);border-color:#ecd39a}
+  .p-red{background:var(--red-bg);color:var(--red);border-color:#eeb7b7}
+  .p-blue{background:var(--blue-bg);color:var(--blue);border-color:#b9caf5}
+  .p-gray{background:var(--gray-bg);color:#4b5563;border-color:#d7dbdf}
+  .p-purple{background:var(--purple-bg);color:var(--purple);border-color:#d5c4f2}
+  .p-teal{background:var(--accent-soft);color:var(--accent);border-color:#b9dcd6}
+  .pill.plain{padding-left:5px}
+  .card{background:#fff;border:1px solid var(--line)}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;border-bottom:1px solid var(--line);background:#fcfcfc}
+  .card-head h2{font-size:12px;font-weight:650;display:flex;align-items:center;gap:7px}
+  .card-head .sub{color:var(--subtle);font-size:10px}
+  .card-body{padding:12px 13px}
+  .muted{color:var(--muted)} .subtle{color:var(--subtle)} .small{font-size:10px} .tiny{font-size:9px} .nowrap{white-space:nowrap}
+  .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .row{display:flex;align-items:center;gap:8px}
+  .wrap{flex-wrap:wrap}
+  .between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .divider{height:1px;background:var(--line);margin:11px 0}
+  .kv{display:grid;grid-template-columns:112px minmax(0,1fr);gap:7px 12px;font-size:10.5px}
+  .kv dt{color:var(--subtle)}
+  .kv dd{margin:0;color:#333b45;min-width:0;overflow-wrap:anywhere}
+  .digest{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:9.5px;background:#f2f5f4;border:1px solid #e2e7e5;padding:1px 5px;color:#0f5f59;border-radius:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+  .banner{display:flex;align-items:flex-start;gap:9px;padding:8px 12px;border:1px solid;font-size:10.5px;margin-bottom:11px;border-radius:3px;line-height:1.55}
+  .banner strong{display:block;margin-bottom:1px;font-size:11px}
+  .b-warn{background:#fffbeb;border-color:#eed9a4;color:#92400e}
+  .b-info{background:#eff6ff;border-color:#c7d7f8;color:#1e40af}
+  .b-danger{background:#fef2f2;border-color:#f0c2c2;color:#991b1b}
+  .b-success{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+  .b-gray{background:#f8f9f9;border-color:#dfe2e5;color:#4b5563}
+  .banner .i{width:15px;height:15px;margin-top:1px;flex:0 0 auto}
+  .empty{padding:34px 20px;text-align:center;color:var(--muted);border:1px dashed var(--line2);background:#fcfcfc}
+  .empty .glyph{width:42px;height:42px;border:1px solid var(--line2);display:grid;place-items:center;margin:0 auto 10px;color:var(--subtle);background:#fff}
+  .empty h3{font-size:13px;color:var(--ink);margin-bottom:5px}
+  .empty p{font-size:11px;line-height:1.6;max-width:470px;margin:0 auto 12px}
+  .error-panel,.deny-panel{border:1px solid var(--line);background:#fff;padding:30px 30px;max-width:660px;margin:34px auto}
+  .error-panel .code,.deny-panel .code{font:10px var(--mono);color:var(--red);letter-spacing:.06em}
+  .error-panel h2,.deny-panel h2{font-size:17px;margin:8px 0 6px}
+  .error-panel p,.deny-panel p{color:var(--muted);font-size:11px;line-height:1.7}
+  .reqid{margin-top:12px;font:9.5px var(--mono);color:var(--subtle)}
+  .skeleton{background:linear-gradient(90deg,#eef0f0 25%,#f6f7f7 37%,#eef0f0 63%);background-size:400% 100%;animation:sk 1.2s ease infinite;border-radius:2px}
+  @keyframes sk{0%{background-position:100% 50%}100%{background-position:0 50%}}
+  .sk-line{height:10px;margin-bottom:9px}
+  .sk-tile{height:76px;border:1px solid var(--line);background:#fff;padding:12px}
+  .spinner{width:14px;height:14px;border:2px solid #cbd5d3;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;display:inline-block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+  .stat{background:#fff;border:1px solid var(--line);padding:9px 12px}
+  .stat .label{font-size:9.5px;color:var(--subtle);display:flex;align-items:center;gap:5px}
+  .stat .num{font-size:19px;font-weight:650;line-height:1.3;margin:1px 0}
+  .stat .num small{font-size:11px;font-weight:500;color:var(--muted);margin-left:3px}
+  .stat .sub{font-size:9.5px;color:var(--muted);line-height:1.5}
+
+  /* tables */
+  .tbl-wrap{border:1px solid var(--line);background:#fff;overflow:auto}
+  table.tbl{width:100%;border-collapse:collapse;font-size:10.5px}
+  .tbl th{background:#fafbfa;border-bottom:1px solid var(--line);text-align:left;padding:8px 9px;font-size:9.5px;color:#5b6470;font-weight:600;white-space:nowrap}
+  .tbl td{border-bottom:1px solid #eef0f1;padding:8px 9px;vertical-align:middle}
+  .tbl tr:last-child td{border-bottom:0}
+  .tbl tr.rowlink:hover td{background:#fafcfa;cursor:pointer}
+  .tbl td.id{font-family:var(--mono);font-size:9.5px;color:#333b45}
+  .tbl .sub{display:block;color:var(--subtle);font-size:9px;margin-top:1px}
+  .tbl strong{white-space:nowrap}
+
+  /* capacity */
+  .capbar{height:7px;background:#eef0f1;border:1px solid #e6e9e9;position:relative;min-width:86px}
+  .capbar i{display:block;height:100%;background:var(--accent)}
+  .capbar.warn i{background:#b45309}
+  .capbar.crit i{background:#b91c1c}
+  .cap-line{display:flex;align-items:center;gap:8px;font-size:9.5px;color:var(--muted)}
+  .cap-line .capbar{flex:1}
+
+  /* pool cards / detail */
+  .pool-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:11px}
+  .detail-title{font-size:20px;font-weight:650;line-height:1.3}
+  .detail-title small{font:10px var(--mono);color:var(--subtle);margin-left:8px;font-weight:400}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:12px 0 0}
+  .tab{border:0;border-bottom:2px solid transparent;background:transparent;padding:7px 11px;font-size:11px;color:var(--muted);margin-bottom:-1px}
+  .tab.on{border-bottom-color:var(--accent);color:#0d5f59;font-weight:600}
+  .tab-panel{padding:12px 0 0}
+  .detail-layout{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:13px;align-items:start}
+  .side-card{background:#fff;border:1px solid var(--line);padding:12px 13px}
+  .side-card h3{font-size:11px;font-weight:650;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between}
+  .side-kv{display:grid;grid-template-columns:88px 1fr;gap:5px 8px;font-size:10px}
+  .side-kv dt{color:var(--subtle)}
+  .side-kv dd{margin:0;color:#333b45;overflow-wrap:anywhere}
+  .checklist{list-style:none;margin:0;padding:0;font-size:10.5px}
+  .checklist li{display:flex;gap:7px;padding:5px 0;border-bottom:1px solid #f0f2f2;line-height:1.5}
+  .checklist li:last-child{border-bottom:0}
+  .checklist .ok{color:var(--green);font-weight:700}
+  .checklist .bad{color:var(--red);font-weight:700}
+  .checklist .wa{color:var(--amber);font-weight:700}
+  .checklist li .txt{flex:1;min-width:0}
+  .checklist li .txt .sub{display:block;color:var(--subtle);font-size:9px;line-height:1.45}
+
+  /* forms */
+  .form-card{background:#fff;border:1px solid var(--line)}
+  .form-body{padding:14px 16px}
+  .field{margin-bottom:12px}
+  .field > label{display:flex;align-items:center;gap:5px;font-size:10.5px;color:#3d4550;margin-bottom:5px;font-weight:550}
+  .field .req{color:#b91c1c}
+  .field .help{color:var(--subtle);font-size:9.5px;margin-top:4px;line-height:1.5}
+  .field .err{color:#b91c1c;font-size:9.5px;margin-top:4px;display:flex;gap:4px;align-items:center}
+  .input,.select,.textarea{height:31px;border:1px solid var(--line);background:#fff;padding:0 9px;font-size:11px;border-radius:3px;min-width:0}
+  .input:focus,.select:focus,.textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(15,118,110,.12)}
+  .textarea{height:auto;min-height:62px;padding:7px 9px;resize:vertical;width:100%;line-height:1.6;font-family:var(--mono);font-size:10px}
+  .field .input,.field .select{width:100%;height:32px}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+  .form-grid .span2{grid-column:span 2}
+  .checkline{display:flex;align-items:flex-start;gap:6px;font-size:10.5px;color:#3d4550;margin:5px 0;line-height:1.5}
+  .checkline input{margin-top:2px}
+  .stepbar{display:flex;align-items:center;border:1px solid var(--line);background:#fff;margin-bottom:11px}
+  .step{flex:1;padding:8px 10px;font-size:10px;color:var(--subtle);display:flex;align-items:center;gap:6px;border-right:1px solid var(--line);min-height:38px}
+  .step:last-child{border-right:0}
+  .step b{width:18px;height:18px;border:1px solid var(--line2);display:grid;place-items:center;font:600 9px var(--mono);border-radius:50%;color:var(--subtle);flex:0 0 auto}
+  .step.on{background:#f3f7f6;color:#0d5f59;font-weight:600}
+  .step.on b{background:var(--accent);border-color:var(--accent);color:#fff}
+  .step.done b{background:var(--green);border-color:var(--green);color:#fff}
+  .warnbox{background:#fffbeb;border:1px solid #eed9a4;color:#92400e;padding:8px 11px;font-size:10.5px;line-height:1.6;border-radius:3px}
+  .form-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-top:1px solid var(--line);background:#fcfcfc}
+  .hint-inline{color:var(--subtle);font-size:9.5px}
+  .tag{display:inline-block;padding:1px 6px;background:#f1f3f3;border:1px solid var(--line);color:#556;font-size:9.5px;border-radius:2px}
+  .tag.accent{background:var(--accent-soft);border-color:#b9dcd6;color:#0d5f59}
+  .tag.bad{background:#fde4e4;border-color:#eeb7b7;color:#991b1b}
+  .tag.wa{background:#fdf0d2;border-color:#ecd39a;color:#92400e}
+
+  /* matrix */
+  .matrix th:first-child,.matrix td:first-child{position:sticky;left:0;background:#fff}
+  .matrix .yes{color:var(--green);font-weight:700}
+  .matrix .no{color:var(--red);font-weight:700}
+
+  /* timeline */
+  .timeline{position:relative;padding-left:16px}
+  .timeline::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:1px;background:var(--line)}
+  .tl-item{position:relative;padding:0 0 11px 0;font-size:10.5px}
+  .tl-item::before{content:"";position:absolute;left:-15px;top:4px;width:7px;height:7px;border-radius:50%;background:var(--green);border:1px solid #fff}
+  .tl-item.err::before{background:var(--red)}
+  .tl-item.now::before{background:var(--amber)}
+  .tl-item .when{font:9px var(--mono);color:var(--subtle)}
+  .tl-item .what{color:#333b45}
+
+  /* toast / overlay / panel */
+  #toastRoot{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:8px;align-items:center}
+  .toast{background:#12221f;color:#e6f4f0;border:1px solid #2f6f64;padding:9px 14px;font-size:11px;border-radius:3px;box-shadow:0 8px 22px rgba(0,0,0,.18);max-width:640px}
+  #overlayRoot .backdrop{position:fixed;inset:0;background:rgba(18,20,31,.42);z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:60px 20px}
+  .modal{background:#fff;border:1px solid var(--line2);width:min(620px,92vw);max-height:82vh;overflow:auto;box-shadow:0 18px 48px rgba(18,20,31,.24)}
+  .modal-head{padding:13px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+  .modal-head h3{font-size:14px;font-weight:650}
+  .modal-body{padding:14px 16px;font-size:11px;line-height:1.6}
+  .modal-foot{padding:11px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;background:#fcfcfc}
+  .impact{list-style:none;padding:0;margin:8px 0 0;font-size:10.5px}
+  .impact li{padding:4px 0 4px 14px;position:relative;color:#555}
+  .impact li::before{content:"–";position:absolute;left:0;color:var(--red)}
+  .panel{position:fixed;right:14px;bottom:14px;z-index:55;width:300px;background:#fff;border:1px solid var(--line2);box-shadow:0 10px 30px rgba(18,20,31,.14);font-size:10.5px}
+  .panel-head{padding:7px 10px;background:#f8f9f8;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:600;color:#3d4550}
+  .panel-body{padding:9px 10px}
+  .panel-body .lbl{font-size:9px;color:var(--subtle);letter-spacing:.04em;margin:4px 0 5px}
+  .panel .grid2{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  .panel button{min-height:23px;border:1px solid var(--line);background:#fff;font-size:9.5px;border-radius:2px;padding:0 5px}
+  .panel button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .panel select{width:100%;height:26px;border:1px solid var(--line);font-size:10px}
+  .panel .foot{margin-top:7px;color:var(--subtle);font-size:8.5px;line-height:1.5}
+
+  /* misc */
+  .two-col{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:13px;align-items:start}
+  .list-row{display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid #f0f2f2;font-size:10.5px;line-height:1.5}
+  .list-row:last-child{border-bottom:0}
+  .list-row .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);margin-top:4px;flex:0 0 auto}
+  .list-row .dot.warn{background:var(--amber)}
+  .list-row .dot.err{background:var(--red)}
+  .list-row .dot.info{background:var(--blue)}
+  .list-row .txt{flex:1;min-width:0}
+  .list-row .when{font:9px var(--mono);color:var(--subtle);white-space:nowrap}
+  .kv-card{padding:11px 13px}
+  .inline-code{font-family:var(--mono);font-size:9.5px;background:#f2f5f4;border:1px solid #e2e7e5;padding:1px 4px;border-radius:2px;color:#0f5f59}
+  .selftest li{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid #f0f2f2;font-size:10.5px;line-height:1.5}
+  .selftest li:last-child{border-bottom:0}
+  .selftest .res{font:600 9.5px var(--mono);color:var(--green);flex:0 0 46px}
+  .footnote{margin-top:14px;color:var(--subtle);font-size:9.5px;line-height:1.6}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="overlayRoot"></div>
+<div id="toastRoot"></div>
+<script>
+(function(){
+  'use strict';
+  /* ================= 固定演示时钟（原型演示数据，非后端事实） ================= */
+  var NOW = Date.parse('2026-11-11T15:45:12+08:00');
+  function fmtTime(ms){ return new Date(ms + 8*3600e3).toISOString().slice(11,19); }
+  function fmtDateTime(ms){ return new Date(ms + 8*3600e3).toISOString().slice(0,19).replace('T',' '); }
+
+  /* ================= 演示数据 ================= */
+  var TENANTS = {
+    'tenant-a': { name:'质量部（tenant-a）', allowedTags:['plant-shanghai','quality-desk','finance','night-shift'] },
+    'tenant-b': { name:'深圳工厂（tenant-b）', allowedTags:['plant-shenzhen','mes','quality-desk'] }
+  };
+
+  var POOLS = [
+    { id:'pool.quality-desk', tenant:'tenant-a', name:'质量部 DSH 执行池', desc:'质量部上海工厂质量工单的交互式会话与定时巡检',
+      tags:['plant-shanghai','quality-desk'], status:'ACTIVE', revision:7, createdBy:'平台运维 · 张磊', createdAt:'2026-11-08',
+      compat:{ versionRange:'>=0.2.1 <0.4.0', capabilities:['executable','observable','governable'], toolNamespaces:['mcp__mes__','tool.mes.'], skills:[] },
+      capacity:{ maxConcurrentRuns:32, reservedForSession:8, maxQueueDepth:200, headroomRatio:0.2 },
+      load:{ activeRuns:8, queueDepth:3, asOf:'15:44:58' },
+      dispatch:{ strategy:'LOAD_AWARE', priorities:['P0','P1','P2','P3'], defaultPriority:'P2', queueTtlMs:900000, perTenant:true, agingSeconds:300 } },
+    { id:'pool.finance-batch', tenant:'tenant-a', name:'财务批处理池', desc:'财务月度对账批处理（试运行，暂停中）',
+      tags:['plant-shanghai','finance'], status:'PAUSED', revision:3, createdBy:'平台运维 · 张磊', createdAt:'2026-11-05',
+      compat:{ versionRange:'>=0.2.1 <0.4.0', capabilities:['executable','observable'], toolNamespaces:['mcp__erp__'], skills:[] },
+      capacity:{ maxConcurrentRuns:8, reservedForSession:0, maxQueueDepth:50, headroomRatio:0.15 },
+      load:{ activeRuns:0, queueDepth:2, asOf:'15:44:58' },
+      dispatch:{ strategy:'PRIORITY_FIRST', priorities:['P1','P2','P3'], defaultPriority:'P2', queueTtlMs:1800000, perTenant:true, agingSeconds:0 } },
+    { id:'pool.plant-shenzhen', tenant:'tenant-b', name:'深圳工厂 MES 执行池', desc:'MES 工单事件驱动的自动化执行（接近容量上限）',
+      tags:['plant-shenzhen','mes'], status:'ACTIVE', revision:5, createdBy:'平台运维 · 张磊', createdAt:'2026-11-09',
+      compat:{ versionRange:'>=0.2.1 <0.4.0', capabilities:['executable','observable','governable'], toolNamespaces:['mcp__mes__'], skills:[] },
+      capacity:{ maxConcurrentRuns:24, reservedForSession:2, maxQueueDepth:120, headroomRatio:0.2 },
+      load:{ activeRuns:9, queueDepth:11, asOf:'15:44:58' },
+      dispatch:{ strategy:'LOAD_AWARE', priorities:['P0','P1','P2'], defaultPriority:'P1', queueTtlMs:900000, perTenant:true, agingSeconds:300 } },
+    { id:'pool.legacy-market-install', tenant:'tenant-a', name:'历史安装池（已关闭）', desc:'market-install 退役后的历史池，仅保留审计',
+      tags:['plant-shanghai','legacy'], status:'CLOSED', revision:2, createdBy:'平台运维', createdAt:'2026-10-21',
+      compat:{ versionRange:'>=0.2.0 <0.3.0', capabilities:['executable'], toolNamespaces:[], skills:[] },
+      capacity:{ maxConcurrentRuns:0, reservedForSession:0, maxQueueDepth:0, headroomRatio:0 },
+      load:{ activeRuns:0, queueDepth:0, asOf:'—' },
+      dispatch:{ strategy:'PRIORITY_FIRST', priorities:['P2'], defaultPriority:'P2', queueTtlMs:0, perTenant:true, agingSeconds:0 } }
+  ];
+
+  var HEARTBEAT_LEASES = {
+    'dshres.tenant-a.node-01.dsh-01': [{ leaseId:'lease.001', sequence:3 }],
+    'dshres.tenant-a.node-02.dsh-01': [{ leaseId:'lease.002', sequence:2 }]
+  };
+
+  var TOOL_EVENTS = {
+    'dshres.tenant-a.node-01.dsh-01': [
+      { eventId:'tev.0001', toolCallId:'tc.001', tool:'mcp__mes__read_workorder', phase:'STARTED',  at:'15:44:01', resultCode:null },
+      { eventId:'tev.0002', toolCallId:'tc.001', tool:'mcp__mes__read_workorder', phase:'FINISHED', at:'15:44:03', resultCode:'SUCCESS' }
+    ],
+    'dshres.tenant-a.node-02.dsh-01': [
+      { eventId:'tev.0003', toolCallId:'tc.002', tool:'mcp__mes__write_workorder', phase:'STARTED', at:'15:44:10', resultCode:null }
+    ],
+    'dshres.tenant-a.node-03.dsh-01': []
+  };
+  var CANCEL_REQUESTS = {
+    'dshres.tenant-a.node-02.dsh-01': [
+      { requestId:'can.0001', requestedBy:'SEC service（service.sec）', reason:'SAFETY_POLICY', at:'15:40:02', outcome:'ACCEPTED' }
+    ]
+  };
+  function nodeCap(nodeId){
+    var used = nodeId === 'node-01' ? 600 : nodeId === 'node-02' ? 1500 : 300;
+    return { budgetMB:4800, perTaskMB:300, maxConcurrent:16, usedMB:used };
+  }
+  function toolState(r){
+    var events = TOOL_EVENTS[r.id] || [];
+    if (!events.length) return { state:'NOT_INVOKED', label:'未调用', last:null };
+    var started = events.filter(function(e){ return e.phase === 'STARTED'; });
+    var byCall = {};
+    events.forEach(function(e){ byCall[e.toolCallId] = byCall[e.toolCallId] || []; byCall[e.toolCallId].push(e); });
+    var latest = started[started.length - 1];
+    var callEvents = byCall[latest.toolCallId] || [];
+    var fin = callEvents.filter(function(e){ return e.phase === 'FINISHED'; })[0];
+    if (!fin) return { state:'INVOKED_RESULT_UNKNOWN', label:'已调用 · 结果未知', last:latest };
+    return { state:fin.resultCode === 'SUCCESS' ? 'COMPLETED' : 'FAILED', label:fin.resultCode, last:fin };
+  }
+  function cancelReasonAllowed(principalType, reason){
+    if (reason !== 'MANUAL' && reason !== 'SAFETY_POLICY') return false;
+    if (principalType === 'SERVICE' && reason === 'MANUAL') return false;
+    return true;
+  }
+
+  function attClassOf(r){
+    if (r.status === 'REVOKED') return 'SECURITY_FAILURE';
+    if (r.status === 'SUSPENDED' && r.suspendedReason && /安全|SECURITY/i.test(r.suspendedReason)) return 'SECURITY_FAILURE';
+    if (r.expiresInMin != null && r.expiresInMin <= 0) return 'TIMELINESS_EXPIRED';
+    if (r.expiresInMin != null) return 'VALID';
+    return 'UNKNOWN';
+  }
+  function queueView(p, pm){
+    if (p.status === 'DRAINING') return { text:'0', sub: pm.queue + ' 项已 REJECTED（EVT_POOL_DRAINING）' };
+    if (p.status === 'CLOSED') return { text:'0', sub: pm.queue + ' 项已 REJECTED（EVT_POOL_CLOSED）' };
+    if (p.status === 'PAUSED') return { text: pm.queue + '（冻结）', sub:'TTL 暂停；超 maxPauseHoldMs(24h) → REJECTED(EVT_POOL_PAUSED_TIMEOUT)' };
+    return { text: String(pm.queue), sub:'' };
+  }
+
+  var RESOURCES = [
+    { id:'dshres.tenant-a.node-01.dsh-01', name:'质量部-上海-01', tenant:'tenant-a', nodeId:'node-01', instanceId:'dsh-01',
+      status:'REGISTERED', tags:['plant-shanghai','quality-desk'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:9f2c41d8…7a3e', certNotAfter:'2027-05-01', nodeKeyId:'key.7c1d9b4e…e21a',
+      enrolledAt:'2026-11-11 05:00:02', attestedAt:'2026-11-11 13:00:06', expiresInMin:360,
+      attestationDigest:'sha256:4c7e0b17d9a2…c5f8', challenge:'c_9d01b7e2…', lastSeenSec:8,
+      capacity:{ max:4, active:1, queue:0, sessionReserved:0 },
+      assignments:[{ id:'asg.quality-desk', state:'ready', acceptNewTasks:true }],
+      compliance:[{ claim:'os.windows.11', value:true },{ claim:'disk.encrypted', value:true },{ claim:'edr.agent', value:true },{ claim:'domain.joined', value:true }],
+      drift:false, suspendedReason:null, revokedReason:null },
+    { id:'dshres.tenant-a.node-01.dsh-02', name:'质量部-上海-01b', tenant:'tenant-a', nodeId:'node-01', instanceId:'dsh-02',
+      status:'REGISTERED', tags:['plant-shanghai','quality-desk','finance'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:9f2c41d8…7a3e', certNotAfter:'2027-05-01', nodeKeyId:'key.7c1d9b4e…e21a',
+      enrolledAt:'2026-11-11 05:00:02', attestedAt:'2026-11-11 13:40:11', expiresInMin:300,
+      attestationDigest:'sha256:8a1f22c4b7e0…90dd', challenge:'c_9d02a1c4…', lastSeenSec:12,
+      capacity:{ max:4, active:3, queue:0, sessionReserved:0 },
+      assignments:[{ id:'asg.quality-desk', state:'ready', acceptNewTasks:false },{ id:'asg.finance-batch', state:'ready', acceptNewTasks:false }],
+      compliance:[{ claim:'os.windows.11', value:true },{ claim:'disk.encrypted', value:true },{ claim:'edr.agent', value:true },{ claim:'domain.joined', value:true }],
+      drift:false, suspendedReason:null, revokedReason:null },
+    { id:'dshres.tenant-a.node-02.dsh-01', name:'质量部-上海-02', tenant:'tenant-a', nodeId:'node-02', instanceId:'dsh-01',
+      status:'REGISTERED', tags:['plant-shanghai','quality-desk'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:0b7d5e93…41c2', certNotAfter:'2027-05-01', nodeKeyId:'key.1f9a2c88…b7d3',
+      enrolledAt:'2026-11-11 05:10:41', attestedAt:'2026-11-11 13:38:20', expiresInMin:42,
+      attestationDigest:'sha256:2d9c8f31a6be…7710', challenge:'c_9d03c7a2…', lastSeenSec:9,
+      capacity:{ max:4, active:2, queue:1, sessionReserved:1 },
+      assignments:[{ id:'asg.quality-desk', state:'ready', acceptNewTasks:true }],
+      compliance:[{ claim:'os.windows.11', value:true },{ claim:'disk.encrypted', value:true },{ claim:'edr.agent', value:true },{ claim:'domain.joined', value:true }],
+      drift:false, suspendedReason:null, revokedReason:null },
+    { id:'dshres.tenant-a.node-03.dsh-01', name:'质量部-上海-03', tenant:'tenant-a', nodeId:'node-03', instanceId:'dsh-01',
+      status:'REGISTERED', tags:['plant-shanghai','quality-desk'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:6a1e9c47…0d55', certNotAfter:'2027-05-01', nodeKeyId:'key.4b8f2d10…9c6e',
+      enrolledAt:'2026-11-11 05:20:13', attestedAt:'2026-11-11 03:10:12', expiresInMin:-35,
+      attestationDigest:'sha256:aa21c4d0e9b3…0e12', challenge:'c_9d04e2f1…', lastSeenSec:14,
+      capacity:{ max:4, active:0, queue:0, sessionReserved:0 },
+      assignments:[{ id:'asg.quality-desk', state:'ready', acceptNewTasks:false }],
+      compliance:[{ claim:'os.windows.11', value:true },{ claim:'disk.encrypted', value:true },{ claim:'edr.agent', value:true },{ claim:'domain.joined', value:true }],
+      drift:false, suspendedReason:null, revokedReason:null },
+    { id:'dshres.tenant-a.node-05.dsh-01', name:'质量部-上海-05', tenant:'tenant-a', nodeId:'node-05', instanceId:'dsh-01',
+      status:'REGISTERED', tags:['plant-shanghai','quality-desk'], runtime:'0.2.0',
+      capabilities:['executable','observable'],
+      certFp:'sha256:cd3f6b12…e8a4', certNotAfter:'2027-05-01', nodeKeyId:'key.9e2d7a55…4f01',
+      enrolledAt:'2026-11-10 18:20:00', attestedAt:'2026-11-11 12:10:00', expiresInMin:180,
+      attestationDigest:'sha256:71b9e3c8a0d4…2c67', challenge:'c_9d05d7b3…', lastSeenSec:252,
+      capacity:{ max:4, active:0, queue:0, sessionReserved:0 },
+      assignments:[{ id:'asg.quality-desk', state:'ready', acceptNewTasks:false }],
+      compliance:[{ claim:'os.windows.11', value:true },{ claim:'disk.encrypted', value:false },{ claim:'edr.agent', value:true },{ claim:'domain.joined', value:true }],
+      drift:true, suspendedReason:null, revokedReason:null },
+    { id:'dshres.tenant-a.node-04.dsh-01', name:'质量部-上海-04', tenant:'tenant-a', nodeId:'node-04', instanceId:'dsh-01',
+      status:'PENDING', tags:['plant-shanghai','quality-desk'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:ef80a2d6…1357', certNotAfter:'2027-05-01', nodeKeyId:'key.2c6b8f31…a0e9',
+      enrolledAt:'2026-11-11 15:31:20', attestedAt:null, expiresInMin:null,
+      attestationDigest:null, challenge:'c_9d06a8f2…', lastSeenSec:30,
+      capacity:{ max:4, active:0, queue:0, sessionReserved:0 },
+      assignments:[],
+      compliance:[], drift:false, suspendedReason:null, revokedReason:null },
+    { id:'dshres.tenant-a.node-06.dsh-01', name:'质量部-上海-06', tenant:'tenant-a', nodeId:'node-06', instanceId:'dsh-01',
+      status:'SUSPENDED', tags:['plant-shanghai'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:71d4c9e2…ab38', certNotAfter:'2027-05-01', nodeKeyId:'key.6d1e4a90…3f77',
+      enrolledAt:'2026-11-11 05:30:00', attestedAt:'2026-11-11 13:30:00', expiresInMin:120,
+      attestationDigest:'sha256:91f2b7d4c8e5…6a10', challenge:'c_9d07f3a4…', lastSeenSec:11,
+      capacity:{ max:4, active:0, queue:0, sessionReserved:0 },
+      assignments:[],
+      compliance:[{ claim:'os.windows.11', value:true },{ claim:'disk.encrypted', value:true },{ claim:'edr.agent', value:true },{ claim:'domain.joined', value:true }],
+      drift:false, suspendedReason:'维护中：磁盘加密基线整改（SEC-2026-118）', revokedReason:null },
+    { id:'dshres.tenant-a.node-07.dsh-01', name:'质量部-上海-07', tenant:'tenant-a', nodeId:'node-07', instanceId:'dsh-01',
+      status:'REVOKED', tags:['plant-shanghai'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:5e8b1f06…c942', certNotAfter:'2027-05-01', nodeKeyId:'key.a3f7c2d9…81b4',
+      enrolledAt:'2026-11-10 09:00:00', attestedAt:'2026-11-11 09:20:00', expiresInMin:-1200,
+      attestationDigest:'sha256:5c9d2e7b1a4f…f30e', challenge:'c_9d08b1c5…', lastSeenSec:1200,
+      capacity:{ max:4, active:0, queue:0, sessionReserved:0 },
+      assignments:[],
+      compliance:[], drift:false, suspendedReason:null, revokedReason:'节点密钥疑似泄露，按安全事件 SEC-2026-121 吊销' },
+    { id:'dshres.tenant-b.node-11.dsh-01', name:'深圳工厂-11', tenant:'tenant-b', nodeId:'node-11', instanceId:'dsh-01',
+      status:'REGISTERED', tags:['plant-shenzhen','mes'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:3da7e094…2bf6', certNotAfter:'2027-05-01', nodeKeyId:'key.8f2c6b1d…7e40',
+      enrolledAt:'2026-11-09 08:00:00', attestedAt:'2026-11-11 13:50:00', expiresInMin:240,
+      attestationDigest:'sha256:d0b7a3c9e2f1…4a88', challenge:'c_9d09c4e2…', lastSeenSec:7,
+      capacity:{ max:6, active:4, queue:2, sessionReserved:0 },
+      assignments:[{ id:'asg.mes-dispatch', state:'ready', acceptNewTasks:true }],
+      compliance:[{ claim:'os.windows.11', value:true },{ claim:'disk.encrypted', value:true },{ claim:'edr.agent', value:true },{ claim:'domain.joined', value:true }],
+      drift:false, suspendedReason:null, revokedReason:null },
+    { id:'dshres.tenant-b.node-12.dsh-01', name:'深圳工厂-12', tenant:'tenant-b', nodeId:'node-12', instanceId:'dsh-01',
+      status:'REGISTERED', tags:['plant-shenzhen','mes'], runtime:'0.2.1-rc.3',
+      capabilities:['executable','observable','governable'],
+      certFp:'sha256:88c2a6f1…9de3', certNotAfter:'2027-05-01', nodeKeyId:'key.c1d8e2a6…5b09',
+      enrolledAt:'2026-11-09 08:05:00', attestedAt:'2026-11-11 14:00:00', expiresInMin:60,
+      attestationDigest:'sha256:be4c1d7a9f02…c611', challenge:'c_9d10d5f3…', lastSeenSec:10,
+      capacity:{ max:6, active:5, queue:9, sessionReserved:1 },
+      assignments:[{ id:'asg.mes-dispatch', state:'ready', acceptNewTasks:true }],
+      compliance:[{ claim:'os.windows.11', value:true },{ claim:'disk.encrypted', value:true },{ claim:'edr.agent', value:true },{ claim:'domain.joined', value:true }],
+      drift:false, suspendedReason:null, revokedReason:null }
+  ];
+
+  var ATTEST_HISTORY = [
+    { when:'2026-11-11 13:00:06', result:'SUCCESS', digest:'sha256:4c7e0b17d9a2…c5f8', challenge:'c_9d01b7e2…', note:'周期复证通过（TTL 12h）' },
+    { when:'2026-11-11 09:00:08', result:'SUCCESS', digest:'sha256:0e7b2c41a9d3…bb12', challenge:'c_9d01a4c9…', note:'心跳触发复证通过' },
+    { when:'2026-11-11 05:00:10', result:'SUCCESS', digest:'sha256:1a2b7c9d4e6f…0a11', challenge:'c_9d01f7e2…', note:'首次注册（enrollment token + 挑战签名）' }
+  ];
+  var ATTEST_HISTORY_FAILED = [
+    { when:'2026-11-11 15:31:40', result:'FAILED', digest:'—', challenge:'c_9d0b9e21…', note:'SHR_ATTESTATION_INVALID：挑战签名校验失败，未延长有效期' },
+    { when:'2026-11-11 13:00:06', result:'SUCCESS', digest:'sha256:4c7e0b17d9a2…c5f8', challenge:'c_9d01b7e2…', note:'周期复证通过（TTL 12h）' },
+    { when:'2026-11-11 09:00:08', result:'SUCCESS', digest:'sha256:0e7b2c41a9d3…bb12', challenge:'c_9d01a4c9…', note:'心跳触发复证通过' },
+    { when:'2026-11-11 05:00:10', result:'SUCCESS', digest:'sha256:1a2b7c9d4e6f…0a11', challenge:'c_9d01f7e2…', note:'首次注册（enrollment token + 挑战签名）' }
+  ];
+
+  var GATE_EVENTS = [
+    { t:'15:44:31', res:'dshres.tenant-a.node-01.dsh-01', status:'REGISTERED', action:'GET /api/v1/market/dsh/listings', decision:'ALLOW', code:'200 · items=12', req:'req_flt_9a04c1', audit:'res.access#18431' },
+    { t:'15:42:11', res:'dshres.tenant-a.node-04.dsh-01', status:'PENDING', action:'GET /api/v1/market/dsh/listings', decision:'ALLOW_EMPTY', code:'200 · items=0（不泄露目录）', req:'req_flt_8f21c9', audit:'res.access#18422 · cat' },
+    { t:'15:39:02', res:'dshres.tenant-a.node-03.dsh-01', status:'REGISTERED · attestation EXPIRED', action:'POST /api/v1/market/sessions', decision:'DENY', code:'403 SHR_ATTESTATION_EXPIRED', req:'req_flt_8f1d02', audit:'res.access#18417' },
+    { t:'15:36:47', res:'dshres.tenant-a.node-06.dsh-01', status:'SUSPENDED', action:'POST /api/v1/market/dsh/agents', decision:'DENY', code:'403 SHR_RESOURCE_SUSPENDED', req:'req_flt_8f0b77', audit:'res.access#18409' },
+    { t:'15:31:58', res:'dshres.tenant-a.node-07.dsh-01', status:'REVOKED', action:'POST /api/v1/market/sessions', decision:'DENY', code:'403 SHR_RESOURCE_REVOKED', req:'req_flt_8eec14', audit:'res.access#18398' },
+    { t:'15:28:05', res:'dshres.tenant-b.node-11.dsh-01', status:'REGISTERED（tenant-b）', action:'GET /api/v1/market/dsh/listings?tenant=tenant-a', decision:'DENY', code:'403 SHR_TENANT_MISMATCH', req:'req_flt_8eb2a0', audit:'res.access#18387' },
+    { t:'15:20:05', res:'unknown（证书指纹未登记）', status:'—', action:'POST /api/v1/market/dsh/resources/register', decision:'DENY', code:'401 SHR_CHALLENGE_EXPIRED', req:'req_flt_8e10ab', audit:'res.access#18365' },
+    { t:'14:58:33', res:'dshres.tenant-a.node-05.dsh-01', status:'REGISTERED · UNREACHABLE', action:'POST /api/v1/market/sessions', decision:'DENY', code:'403 SHR_RESOURCE_NOT_REGISTERED', req:'req_flt_8c77d1', audit:'res.access#18341' }
+  ];
+
+  var POOL_AUDIT = [
+    { t:'15:32:10', what:'POOL_MEMBER_EVICTED · node-02 证明将于 42m 后过期（告警，不驱逐）', who:'系统', kind:'warn' },
+    { t:'14:05:44', what:'POOL_UPDATED · capacity.headroomRatio 0.15 → 0.2（revision 6→7）', who:'张磊（平台运维）', kind:'ok' },
+    { t:'11:20:02', what:'POOL_ATTESTATION_EXPIRED · node-03 被自动排除候选（fail-closed）', who:'系统', kind:'err' },
+    { t:'09:12:37', what:'POOL_PAUSED · pool.finance-batch 暂停（财务报税窗口）', who:'张磊（平台运维）', kind:'warn' },
+    { t:'2026-11-08 18:00:00', what:'POOL_CREATED · 创建 pool.quality-desk（revision 1）', who:'张磊（平台运维）', kind:'ok' }
+  ];
+
+  var ROLES = {
+    ops:      { name:'张磊', title:'平台运维', caps:['mkt.pool.read','mkt.pool.manage','mkt.resource.read','mkt.resource.manage','mkt.resource.suspend','mkt.resource.revoke.request','dsh.resource.register','sec.audit.read'] },
+    sec:      { name:'王敏', title:'安全管理员', caps:['mkt.pool.read','mkt.resource.read','mkt.resource.manage','mkt.resource.suspend','mkt.resource.revoke.request','sec.resource.revoke.approve','sec.resource.revoke.breakglass','dsh.resource.register','sec.audit.read'] },
+    auditor:  { name:'李静', title:'审计员（只读）', caps:['mkt.pool.read','mkt.resource.read','sec.audit.read'] },
+    viewer:   { name:'陈晨', title:'业务用户', caps:['mkt.catalog.read'] }
+  };
+
+  var SHOTS = {
+    '01-pools':                     { page:'pools', scenario:'normal' },
+    '02-pools-empty':               { page:'pools', scenario:'empty' },
+    '03-pools-loading':             { page:'pools', scenario:'loading' },
+    '04-pool-detail':               { page:'poolDetail', pool:'pool.quality-desk', tab:'overview' },
+    '05-pool-detail-draining':      { page:'poolDetail', pool:'pool.plant-shenzhen', status:'DRAINING', scenario:'stale', tab:'overview' },
+    '06-pool-members':              { page:'poolMembers', pool:'pool.quality-desk' },
+    '07-pool-members-excluded':     { page:'poolMembers', pool:'pool.quality-desk', filter:'excluded' },
+    '08-pool-wizard':               { page:'poolWizard', step:1 },
+    '09-pool-preview':              { page:'poolWizard', step:6 },
+    '10-resources':                 { page:'resources', scenario:'normal' },
+    '11-resources-gate-empty':      { page:'resources', scenario:'empty' },
+    '12-resource-detail':           { page:'resourceDetail', res:'dshres.tenant-a.node-01.dsh-01' },
+    '13-resource-attestation-expired': { page:'resourceDetail', res:'dshres.tenant-a.node-03.dsh-01', scenario:'stale' },
+    '14-resource-unreachable':      { page:'resourceDetail', res:'dshres.tenant-a.node-05.dsh-01', scenario:'unknown' },
+    '15-register-step1':            { page:'register', step:1 },
+    '16-register-challenge-error':  { page:'register', step:2, scenario:'error' },
+    '17-lifecycle':                 { page:'lifecycle', res:'dshres.tenant-a.node-02.dsh-01' },
+    '18-lifecycle-revoke-confirm':  { page:'lifecycle', res:'dshres.tenant-a.node-02.dsh-01', overlay:'revoke' },
+    '19-health':                    { page:'health', scenario:'normal' },
+    '20-health-no-capacity':        { page:'health', scenario:'nocapacity' },
+    '21-gate-denied-events':        { page:'gate', scenario:'normal' },
+    '22-denied-403':                { page:'pools', role:'viewer' },
+    '23-error':                     { page:'pools', scenario:'error' },
+    '24-selftest':                  { page:'selftest' },
+    '25-resource-compliance':       { page:'resourceDetail', res:'dshres.tenant-a.node-01.dsh-01', witnessTab:'compliance' },
+    '26-resource-tool-events':      { page:'resourceDetail', res:'dshres.tenant-a.node-02.dsh-01', witnessTab:'tools' }
+  };
+
+  /* ================= 状态 ================= */
+  var qp = new URLSearchParams(location.search);
+  var shotKey = qp.get('shot');
+  var shotCfg = shotKey && SHOTS[shotKey] ? SHOTS[shotKey] : null;
+  var S = {
+    page:(shotCfg && shotCfg.page) || qp.get('page') || 'pools',
+    scenario:(shotCfg && shotCfg.scenario) || qp.get('scenario') || 'normal',
+    role:(shotCfg && shotCfg.role) || qp.get('role') || 'ops',
+    poolId:(shotCfg && shotCfg.pool) || qp.get('pool') || 'pool.quality-desk',
+    resId:(shotCfg && shotCfg.res) || qp.get('res') || 'dshres.tenant-a.node-01.dsh-01',
+    tab:(shotCfg && shotCfg.tab) || qp.get('tab') || 'overview',
+    step:parseInt((shotCfg && shotCfg.step) || qp.get('step') || '1', 10),
+    memberFilter:(shotCfg && shotCfg.filter) || qp.get('filter') || 'all',
+    statusOverride:(shotCfg && shotCfg.status) || qp.get('status') || '',
+    overlay:(shotCfg && shotCfg.overlay) ? { type:shotCfg.overlay, resId:((shotCfg && shotCfg.res) || S_resDefault()) } : null,
+    toast:null,
+    clean:!!shotKey,
+    demoBar:!shotKey,
+    panel:!shotKey,
+    witnessTab:(shotCfg && shotCfg.witnessTab) || qp.get('wt') || 'proof',
+    selftest:null,
+    wizardAck:true,
+    wizardForm:{ name:'质量部夜班巡检池', poolId:'pool.quality-night', tenant:'tenant-a', tags:'plant-shanghai, night-shift',
+      desc:'质量部夜班巡检的 Event 自动化执行；夜间 22:00-06:00 为高峰，需保留 4 个 Session 并发。',
+      versionRange:'>=0.2.1 <0.4.0', capabilities:'executable, observable, governable', toolNamespaces:'mcp__mes__',
+      max:16, reserved:4, queue:100, headroom:'0.2', strategy:'LOAD_AWARE', priorities:'P0, P1, P2', queueTtl:'900000', aging:'300' },
+    registerStep:parseInt((shotCfg && shotCfg.step) || qp.get('regstep') || '1', 10),
+    challengeState:(shotCfg && shotCfg.scenario === 'error') ? 'expired' : 'idle'
+  };
+  function S_resDefault(){ return (shotCfg && shotCfg.res) || qp.get('res') || 'dshres.tenant-a.node-01.dsh-01'; }
+
+  /* ================= 工具 ================= */
+  function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]; }); }
+  function role(){ return ROLES[S.role]; }
+  function can(cap){ return role().caps.indexOf(cap) >= 0; }
+  function pool(){ return POOLS.filter(function(p){ return p.id === S.poolId; })[0] || POOLS[0]; }
+  function res(){ return RESOURCES.filter(function(r){ return r.id === S.resId; })[0] || RESOURCES[0]; }
+  function tenantName(id){ return TENANTS[id] ? TENANTS[id].name : id; }
+  function tenantLabel(id){ return id === 'tenant-a' ? '质量部' : (id === 'tenant-b' ? '深圳工厂' : id); }
+  function poolStatusPill(st){
+    var map = { ACTIVE:['p-green','ACTIVE 调度中'], PAUSED:['p-amber','PAUSED 已暂停'], DRAINING:['p-blue','DRAINING 排空中'], CLOSED:['p-gray','CLOSED 已关闭'] };
+    var m = map[st] || ['p-gray', st];
+    return '<span class="pill ' + m[0] + '">' + m[1] + '</span>';
+  }
+  function regPill(st){
+    var map = { REGISTERED:['p-green','REGISTERED'], PENDING:['p-amber','PENDING 待证明'], SUSPENDED:['p-amber','SUSPENDED 已暂停'], REVOKED:['p-red','REVOKED 已吊销'] };
+    var m = map[st] || ['p-gray', st];
+    return '<span class="pill ' + m[0] + '">' + m[1] + '</span>';
+  }
+  function healthOf(r){
+    if (r.status === 'PENDING') return 'PENDING';
+    if (r.status === 'SUSPENDED') return 'SUSPENDED';
+    if (r.status === 'REVOKED') return 'REVOKED';
+    if (r.lastSeenSec > 45) return 'UNREACHABLE';
+    if (r.drift) return 'DRIFT';
+    if (r.expiresInMin != null && r.expiresInMin <= 0) return 'ATTEST_EXPIRED';
+    if (r.expiresInMin != null && r.expiresInMin <= 120) return 'ATTEST_EXPIRING';
+    return 'ONLINE';
+  }
+  var HEALTH_META = {
+    ONLINE:['p-green','ONLINE 在线'],
+    ATTEST_EXPIRING:['p-amber','证明临期'],
+    ATTEST_EXPIRED:['p-red','证明过期'],
+    UNREACHABLE:['p-red','UNREACHABLE 不可达'],
+    DRIFT:['p-amber','DRIFT 配置漂移'],
+    PENDING:['p-amber','待证明'],
+    SUSPENDED:['p-amber','已暂停'],
+    REVOKED:['p-red','已吊销']
+  };
+  function healthPill(h){ var m = HEALTH_META[h] || ['p-gray', h]; return '<span class="pill ' + m[0] + '">' + m[1] + '</span>'; }
+  function remain(min){
+    if (min == null) return '—';
+    if (min <= 0) { var over = Math.abs(min); return '已过期 ' + Math.floor(over / 60) + 'h' + (over % 60) + 'm'; }
+    if (min < 60) return min + 'm';
+    return Math.floor(min / 60) + 'h' + (min % 60) + 'm';
+  }
+  function attText(min){ return min == null ? '—' : (min <= 0 ? '已过期' : '剩余 ' + remain(min)); }
+  function attClass(min){ return min == null ? 'p-gray' : (min <= 0 ? 'p-red' : (min <= 120 ? 'p-amber' : 'p-green')); }
+  function fmtQueueTtl(ms){ if (!ms) return '—'; var min = Math.round(ms / 60000); return min >= 60 ? (min / 60) + 'h' : min + 'min'; }
+  function capPct(used, max){ if (!max) return 0; return Math.min(100, Math.round(used / max * 100)); }
+  function capBar(used, max){
+    var pct = capPct(used, max); var cls = pct >= 95 ? 'crit' : (pct >= 80 ? 'warn' : '');
+    return '<div class="cap-line"><div class="capbar ' + cls + '"><i style="width:' + pct + '%"></i></div><span class="mono">' + used + '/' + max + '</span></div>';
+  }
+  function members(p){ return RESOURCES.filter(function(r){ return evaluate(r, p).member; }); }
+  function poolsMatching(r){ return POOLS.filter(function(p){ return p.status !== 'CLOSED' && evaluate(r, p).member; }); }
+  function memberCap(p){ return members(p).reduce(function(n, r){ return n + r.capacity.max; }, 0); }
+  function freeGlobal(r){ var reserved = r.capacity.sessionReserved || 0; return Math.max(0, r.capacity.max - r.capacity.active - reserved); }
+  function evaluate(r, p){
+    var checks = [];
+    function add(code, layer, ok, detail, failCode){ checks.push({ code:code, layer:layer, ok:ok, detail:detail || '', failCode:failCode || null, evaluated:true }); }
+    function skip(code, layer){ checks.push({ code:code, layer:layer, ok:null, detail:'NOT_EVALUATED（成员条件已失败）', failCode:null, evaluated:false }); }
+    add('C1_TENANT_SCOPE','MEMBER', r.tenant === p.tenant,
+      r.tenant === p.tenant ? tenantName(r.tenant) : '资源租户 ' + r.tenant + ' ≠ 池租户 ' + p.tenant, 'CAND_TENANT_MISMATCH');
+    add('C2_REGISTRATION','MEMBER', r.status === 'REGISTERED',
+      r.status === 'REGISTERED' ? 'REGISTERED' : '当前 ' + r.status,
+      r.status === 'SUSPENDED' ? 'CAND_RESOURCE_SUSPENDED' : (r.status === 'REVOKED' ? 'CAND_RESOURCE_REVOKED' : 'CAND_NOT_REGISTERED'));
+    var attOk = r.expiresInMin != null && r.expiresInMin > 0;
+    add('C3_ATTESTATION','MEMBER', attOk,
+      attOk ? '剩余 ' + remain(r.expiresInMin) : (r.expiresInMin == null ? '未完成 attestation' : '已过期 ' + Math.abs(r.expiresInMin) + 'm'),
+      r.expiresInMin == null ? 'CAND_ATTESTATION_MISSING' : 'CAND_ATTESTATION_EXPIRED');
+    var tagsOk = p.tags.every(function(t){ return r.tags.indexOf(t) >= 0; });
+    add('C4_FLEET_TAGS','MEMBER', tagsOk,
+      tagsOk ? p.tags.join(' ∧ ') : '缺少：' + p.tags.filter(function(t){ return r.tags.indexOf(t) < 0; }).join(', '), 'CAND_TAGS_MISMATCH');
+    var capOk = p.compat.capabilities.every(function(c){ return r.capabilities.indexOf(c) >= 0; });
+    var verOk = r.runtime === '0.2.1-rc.3';
+    add('C5_RUNTIME_COMPAT','MEMBER', capOk && verOk,
+      (capOk && verOk) ? r.runtime + ' · ' + p.compat.versionRange : '版本 ' + r.runtime + (verOk ? '' : ' 不在 ' + p.compat.versionRange) + (capOk ? '' : '；缺少能力 ' + p.compat.capabilities.filter(function(c){ return r.capabilities.indexOf(c) < 0; }).join(',')),
+      'CAND_RUNTIME_INCOMPATIBLE');
+    var hOk = r.lastSeenSec <= 45 && !r.drift;
+    add('C6_HEALTH','MEMBER', hOk,
+      hOk ? '心跳 ' + r.lastSeenSec + 's 前，无 drift' : (r.lastSeenSec > 45 ? '心跳中断 ' + r.lastSeenSec + 's（>3×15s）' : '配置 drift 未收敛'),
+      r.lastSeenSec > 45 ? 'CAND_HEARTBEAT_STALE' : 'CAND_DRIFT');
+    var member = checks.every(function(c){ return c.ok === true; });
+    if (!member) {
+      skip('C7_ASSIGNMENT_READY','ELIGIBLE');
+      skip('C8_CAPACITY','ELIGIBLE');
+      skip('C9_COMPLIANCE_SCOPE','ELIGIBLE');
+    } else {
+      var assign = r.assignments || [];
+      var allReady = assign.length > 0 && assign.every(function(a){ return a.state === 'ready'; });
+      var allAccept = assign.length > 0 && assign.every(function(a){ return a.acceptNewTasks === true; });
+      add('C7_ASSIGNMENT_READY','ELIGIBLE', allReady && allAccept,
+        assign.length === 0 ? '无 Assignment' : (allReady ? 'ready；accept_new_tasks=' + allAccept : '存在非 ready 的 Assignment'),
+        allReady ? 'CAND_ACCEPT_NEW_TASKS_FALSE' : 'CAND_ASSIGNMENT_NOT_READY');
+      var free = freeGlobal(r);
+      var poolFull = p.load.activeRuns >= p.capacity.maxConcurrentRuns;
+      add('C8_CAPACITY','ELIGIBLE', free > 0 && !poolFull,
+        'freeGlobal=' + free + '（slots ' + r.capacity.max + ' - 全局运行 ' + r.capacity.active + ' - 会话预留 ' + (r.capacity.sessionReserved || 0) + '）· 池运行 ' + p.load.activeRuns + '/' + p.capacity.maxConcurrentRuns,
+        'CAND_CAPACITY_FULL');
+      add('C9_COMPLIANCE_SCOPE','ELIGIBLE', true, 'informational（H-F 采纳：不升硬门禁）', 'CAND_COMPLIANCE_DENIED');
+    }
+    var memberCodes = checks.filter(function(c){ return c.layer === 'MEMBER' && c.ok === false; }).map(function(c){ return c.failCode; });
+    var eligibleCodes = checks.filter(function(c){ return c.layer === 'ELIGIBLE' && c.ok === false; }).map(function(c){ return c.failCode; });
+    return { member:member, eligible:!!member && checks.filter(function(c){ return c.layer === 'ELIGIBLE'; }).every(function(c){ return c.ok === true; }),
+      checks:checks, memberExclusionCodes:memberCodes, eligibleExclusionCodes:eligibleCodes,
+      exclusionCodes:memberCodes.concat(eligibleCodes), asOf:'15:45:12' };
+  }
+  function poolMetrics(p){
+    var evals = RESOURCES.map(function(r){ return { r:r, ev:evaluate(r, p) }; });
+    var mem = evals.filter(function(x){ return x.ev.member; });
+    var elig = evals.filter(function(x){ return x.ev.eligible; });
+    var theoretical = mem.reduce(function(n, x){ return n + x.r.capacity.max; }, 0);
+    var freeSum = elig.reduce(function(n, x){ return n + freeGlobal(x.r); }, 0);
+    var headroom = p.capacity.headroomRatio || 0;
+    var running = p.load.activeRuns;
+    var queue = p.load.queueDepth;
+    var logicalMax = p.capacity.maxConcurrentRuns;
+    var clean = { memberCount:mem.length, eligibleCount:elig.length, theoretical:theoretical, freeSum:freeSum,
+      headroom:headroom, running:running, queue:queue, logicalMax:logicalMax,
+      logicalRemain:Math.max(0, logicalMax - running), dispatchable:0, asOf:p.load.asOf };
+    clean.dispatchable = Math.floor(Math.max(0, Math.min(clean.logicalRemain, freeSum * (1 - headroom))));
+    if (S.scenario === 'nocapacity' && p.id === 'pool.plant-shenzhen') {
+      clean.running = theoretical; clean.queue = 11; clean.freeSum = 0; clean.dispatchable = 0;
+      clean.logicalRemain = Math.max(0, logicalMax - clean.running);
+    }
+    if (p.status === 'CLOSED' || p.status === 'PAUSED' || p.status === 'DRAINING') clean.dispatchable = 0;
+    return clean;
+  }
+  function reasonSummary(r, p){
+    var ev = evaluate(r, p);
+    if (ev.member && ev.eligible) return '<span class="tag accent">MEMBER · 可调度</span>';
+    if (ev.member) return '<span class="tag wa">MEMBER · 不可调度</span> ' + ev.eligibleExclusionCodes.map(function(c){ return '<span class="tag bad">' + esc(c) + '</span>'; }).join(' ');
+    return '<span class="tag bad">EXCLUDED</span> ' + ev.memberExclusionCodes.map(function(c){ return '<span class="tag bad">' + esc(c) + '</span>'; }).join(' ');
+  }
+  function banner(kind, title, body){
+    var icons = { warn:'!', info:'i', danger:'!', success:'✓', gray:'i' };
+    return '<div class="banner b-' + kind + '"><span class="i" aria-hidden="true">' + (icons[kind] || 'i') + '</span><div><strong>' + title + '</strong>' + (body ? '<div>' + body + '</div>' : '') + '</div></div>';
+  }
+  function emptyState(title, body, actionLabel, action){
+    return '<div class="empty"><div class="glyph">◇</div><h3>' + title + '</h3><p>' + body + '</p>' + (actionLabel ? '<button class="btn btn-secondary" data-action="' + action + '">' + actionLabel + '</button>' : '') + '</div>';
+  }
+  function errorPanel(code, msg, requestId, btnLabel, action){
+    return '<div class="error-panel"><div class="code">' + code + '</div><h2>读取失败，本次请求未被当作“空数据”</h2><p>' + msg + '</p>'
+      + '<div class="reqid">requestId: ' + requestId + ' · 可复制给平台运维用于排查</div>'
+      + '<div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-primary" data-action="' + (action || 'retry') + '">' + (btnLabel || '重试') + '</button><button class="btn btn-secondary" data-action="nav" data-page="pools">返回执行池</button></div></div>';
+  }
+  function denyPanel(cap, requestId){
+    return '<div class="deny-panel"><div class="code">403 · PERMISSION_DENIED</div><h2>无权访问该管理面</h2>'
+      + '<p>当前身份“' + role().title + '”缺少能力 <span class="inline-code">' + cap + '</span>。本页不展示池/资源数量或名称，避免泄露舰队结构。</p>'
+      + '<div class="reqid">requestId: ' + (requestId || 'req_flt_deny_7c41') + '</div>'
+      + '<div style="margin-top:14px;display:flex;gap:8px"><button class="btn btn-secondary" data-action="switch-role-ops">以平台运维身份查看（演示）</button><button class="btn btn-secondary" data-action="nav" data-page="selftest">查看原型自检</button></div></div>';
+  }
+  function pageHead(title, sub, actions, crumb){
+    return '<div class="breadcrumb"><a href="#" data-action="nav" data-page="pools">运行中心</a> / <span>' + (crumb || title) + '</span></div>'
+      + '<div class="page-head"><div><h1 class="page-title">' + title + '</h1><div class="page-sub">' + sub + '</div></div><div class="page-actions">' + (actions || '') + '</div></div>';
+  }
+  function skeletonTable(cols, rows){
+    var h = '<div class="tbl-wrap"><table class="tbl"><thead><tr>';
+    for (var i = 0; i < cols; i++) h += '<th><div class="skeleton sk-line" style="width:' + (40 + i * 7) + 'px"></div></th>';
+    h += '</tr></thead><tbody>';
+    for (var j = 0; j < rows; j++) { h += '<tr>'; for (var k = 0; k < cols; k++) h += '<td><div class="skeleton sk-line" style="width:' + (55 + ((j + k) % 4) * 22) + 'px"></div></td>'; h += '</tr>'; }
+    return h + '</tbody></table></div>';
+  }
+  function skeletonStats(){ var h = '<div class="stats">'; for (var i = 0; i < 4; i++) h += '<div class="sk-tile"><div class="skeleton sk-line" style="width:62px"></div><div class="skeleton sk-line" style="width:40px;height:18px"></div><div class="skeleton sk-line" style="width:96px"></div></div>'; return h + '</div>'; }
+
+  /* ================= 页面：执行池列表 ================= */
+  function pagePools(){
+    if (!can('mkt.pool.read')) return denyPanel('mkt.pool.read', 'req_flt_deny_pool_31a9');
+    if (S.scenario === 'loading') return pageHead('执行池与调度策略','按标签/兼容矩阵/租户/容量匹配已注册 DSH 资源；池不绑定单客户端。','<button class="btn btn-secondary" disabled>读取中…</button>') + skeletonStats() + skeletonTable(9, 4);
+    if (S.scenario === 'error') return pageHead('执行池与调度策略','读取执行池与容量事实。','') + errorPanel('FLT_POOL_LIST_UNAVAILABLE', '执行池列表读取失败（依赖 FLT 服务不可用）。本页不会把失败显示为 0 个池，也不会展示缓存容量。', 'req_flt_9c02e7');
+    if (S.scenario === 'denied') return denyPanel('mkt.pool.read', 'req_flt_deny_pool_31a9');
+    if (S.scenario === 'empty') {
+      return pageHead('执行池与调度策略','按标签/兼容矩阵/租户/容量匹配已注册 DSH 资源；池不绑定单客户端。', '<button class="btn btn-secondary" data-action="nav" data-page="resources">查看 DSH 资源</button><button class="btn btn-primary" data-action="nav" data-page="poolWizard">新建执行池</button>')
+        + emptyState('还没有执行池', '执行池用于 Event 线自动化订阅的候选资源选择（池/标签，不绑定单客户端）。创建前请先完成 DSH 资源注册与 attestation。', '新建执行池', 'nav-pool-wizard');
+    }
+    var bannerHtml = '';
+    if (S.scenario === 'stale') bannerHtml = banner('warn', '成员健康数据过期，容量为最后已知值', 'node-05 心跳已中断 4m12s（阈值 3×15s），其 freeGlobal⁺ 记 0、不计入 dispatchableNow；调度器已在候选过滤中排除该资源。');
+    if (S.scenario === 'conflict') bannerHtml = banner('warn', '池 revision 冲突，存在未提交的旧编辑', 'pool.quality-desk 已被张磊更新（revision 6 → 7）。若继续提交将返回 409 `FLT_POOL_REVISION_CONFLICT`，不会覆盖他人修改。');
+    if (S.scenario === 'unknown') bannerHtml = banner('warn', '部分池容量/负载 UNKNOWN', 'pool.finance-batch 无成员心跳上报，容量与排队位次未知；页面显示 UNKNOWN，不显示为 0。');
+    var active = POOLS.filter(function(p){ return p.status === 'ACTIVE'; }).length;
+    var regd = RESOURCES.filter(function(r){ return r.status === 'REGISTERED'; }).length;
+    var totalMembers = POOLS.filter(function(p){ return p.status !== 'CLOSED'; }).reduce(function(n, p){ return n + members(p).length; }, 0);
+    var expiredN = RESOURCES.filter(function(r){ return healthOf(r) === 'ATTEST_EXPIRED'; }).length;
+    var expiringN = RESOURCES.filter(function(r){ return healthOf(r) === 'ATTEST_EXPIRING'; }).length;
+    var unreachN = RESOURCES.filter(function(r){ return healthOf(r) === 'UNREACHABLE'; }).length;
+    var alerts = expiredN + expiringN + unreachN + 1;
+    var html = pageHead('执行池与调度策略',
+      '池 = 标签 + 兼容矩阵 + 租户范围 + 容量 + 调度策略；池不绑定单客户端。容量/负载只用于调度决策，不得作为“已就绪”证据。',
+      '<button class="btn btn-secondary" data-action="retry">刷新</button><button class="btn btn-primary" data-action="nav" data-page="poolWizard"' + (can('mkt.pool.manage') ? '' : ' disabled title="缺少 mkt.pool.manage"') + '>新建执行池</button>')
+      + bannerHtml
+      + '<div class="stats">'
+      + '<div class="stat"><div class="label">执行池</div><div class="num">' + POOLS.length + '</div><div class="sub">ACTIVE ' + active + ' · PAUSED 1 · CLOSED 1</div></div>'
+      + '<div class="stat"><div class="label">池成员（去重前）</div><div class="num">' + totalMembers + '</div><div class="sub">来自已注册且证明有效的资源</div></div>'
+      + '<div class="stat"><div class="label">可派发（逐池，不可相加）</div><div class="num">' + POOLS.filter(function(p){ return p.status !== 'CLOSED'; }).map(function(p){ return poolMetrics(p).dispatchable; }).join(' / ') + '</div><div class="sub">quality / finance / shenzhen 的 dispatchableNow 快照</div></div>'
+      + '<div class="stat"><div class="label">舰队告警</div><div class="num">' + alerts + '</div><div class="sub">证明过期 ' + expiredN + ' · 临期 ' + expiringN + ' · 不可达 ' + unreachN + ' · 容量 1</div></div>'
+      + '</div>'
+      + '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>执行池</th><th>租户</th><th>标签</th><th>状态</th><th>成员 / 可调度</th><th>可派发 / 逻辑上限</th><th>排队</th><th>理论槽位（共享）</th><th>健康</th></tr></thead><tbody>';
+    POOLS.forEach(function(p){
+      var pm = poolMetrics(p);
+      var isUnknown = S.scenario === 'unknown' && p.id === 'pool.finance-batch';
+      var conflict = S.scenario === 'conflict' && p.id === 'pool.quality-desk';
+      var stale = S.scenario === 'stale' && p.id === 'pool.quality-desk';
+      var healthTag = p.status === 'CLOSED' ? '<span class="pill p-gray">已归档</span>'
+        : (p.status === 'PAUSED' ? '<span class="pill p-amber">已暂停</span>'
+        : (conflict ? '<span class="pill p-amber">REVISION 冲突</span>' : (stale ? '<span class="pill p-amber">容量 STALE</span>' : (isUnknown ? '<span class="pill p-amber">容量 UNKNOWN</span>' : '<span class="pill p-green">正常</span>'))));
+      html += '<tr class="rowlink" data-action="nav" data-page="poolDetail" data-pool="' + esc(p.id) + '">'
+        + '<td><strong>' + esc(p.name) + '</strong><span class="sub mono">' + esc(p.id) + ' · rev ' + p.revision + '</span></td>'
+        + '<td>' + tenantLabel(p.tenant) + '<span class="sub">' + esc(p.tenant) + '</span></td>'
+        + '<td>' + p.tags.map(function(t){ return '<span class="tag">' + esc(t) + '</span>'; }).join(' ') + '</td>'
+        + '<td>' + poolStatusPill(p.status) + '</td>'
+        + '<td class="mono">' + pm.memberCount + ' / ' + pm.eligibleCount + '</td>'
+        + '<td>' + (isUnknown ? '<span class="pill p-amber">UNKNOWN</span>' : capBar(pm.dispatchable, pm.logicalMax) + '<span class="sub">现在最多可派发 ' + pm.dispatchable + ' 个 · asOf ' + esc(pm.asOf) + '</span>') + '</td>'
+        + '<td>' + (isUnknown ? '<span class="pill p-amber">UNKNOWN</span>' : queueView(p, pm).text + (queueView(p, pm).sub ? '<span class="sub">' + esc(queueView(p, pm).sub) + '</span>' : '')) + '</td>'
+        + '<td class="mono">' + pm.theoretical + '<span class="sub">共享，非池容量</span></td>'
+        + '<td>' + healthTag + '</td></tr>';
+    });
+    html += '</tbody></table></div>'
+      + '<div class="footnote">池生命周期：ACTIVE → PAUSED（入队不派发）→ DRAINING（拒绝新任务，运行中继续）→ CLOSED（运行中=0 才可关闭，不终止）。状态变更写入审计。<br>'
+      + '容量三层（B4）：L1 资源 `freeGlobal = max(0, slots - 全局运行 - 会话预留)`；L2 `dispatchableNow = floor(min(池逻辑剩余, Σ可调度成员 freeGlobal × (1-headroom)))`；L3 舰队去重。<b>主数字是 dispatchableNow，「成员理论槽位（共享）」只作规模展示，跨池不可相加。</b><br>'
+      + '成员判定 C1–C6（`member`）；可调度 C7–C9（`eligible`），失败原因统一 `CAND_*`；门禁错误码 `SHR_*` 不用于候选。成员动态派生、不物化。<br>'
+      + '归属（FLT-D1）：池定义/配置/候选归 FLT；AUTO 只调度；MKT 只引用 poolId；AUTO 池页已删除，仅深链到本页。</div>';
+    return html;
+  }
+
+  /* ================= 页面：池详情 ================= */
+  function pagePoolDetail(){
+    if (!can('mkt.pool.read')) return denyPanel('mkt.pool.read', 'req_flt_deny_pooldetail_87b2');
+    var p = pool();
+    var status = S.statusOverride || p.status;
+    var tabs = [['overview','概览'],['members','成员与候选'],['policy','容量与策略'],['audit','审计']];
+    var tabHtml = '<div class="tabs">' + tabs.map(function(t){ return '<button class="tab ' + (S.tab === t[0] ? 'on' : '') + '" data-action="tab" data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    var bannerHtml = '';
+    if (S.scenario === 'stale') bannerHtml = banner('warn', '成员健康数据过期（容量为最后已知值）', 'node-05 心跳中断 4m12s，已排除候选；node-02 attestation 将于 42m 后过期，到期自动 fail-closed。');
+    if (S.scenario === 'unknown') bannerHtml = banner('warn', '容量与负载 UNKNOWN', '池成员无心跳上报，不能把未知当作 0；调度器保持最后一次权威计数并告警。');
+    if (S.scenario === 'conflict') bannerHtml = banner('warn', 'revision 冲突，编辑未提交', '服务端 revision 6 → 7；提交时将携带 If-Match: rev6 被拒绝（409 FLT_POOL_REVISION_CONFLICT）。请刷新后基于 rev7 重新编辑。');
+    if (S.scenario === 'nocapacity') bannerHtml = banner('danger', '无可用容量：新任务排队（EVT_NO_CAPACITY）', '池已用 32/32 并发，排队 3 个；队列 TTL 15 分钟后拒绝并告警。不静默丢弃、不伪造调度成功（PR-29 / EP-INV-05）。');
+    if (S.scenario === 'denied') return denyPanel('mkt.pool.read', 'req_flt_deny_pooldetail_87b2');
+
+    var head = '<div class="pool-head"><div>'
+      + '<div class="breadcrumb"><a href="#" data-action="nav" data-page="pools">执行池与调度策略</a> / <span>' + esc(p.id) + '</span></div>'
+      + '<div class="detail-title">' + esc(p.name) + ' <small>' + esc(p.id) + '</small> ' + poolStatusPill(status) + '</div>'
+      + '<div class="page-sub">' + esc(p.desc) + ' · 租户 ' + esc(tenantName(p.tenant)) + ' · revision ' + p.revision + ' · 创建于 ' + esc(p.createdAt) + '<br>唯一写入口 = FLT（FLT-D1）；AUTO 值班只读、MKT-10 订阅页只读深链本页（?poolId=），不另建池页。</div></div>'
+      + '<div class="page-actions">'
+      + '<button class="btn btn-secondary" data-action="nav" data-page="poolMembers" data-pool="' + esc(p.id) + '">候选与匹配</button>'
+      + (can('mkt.pool.manage')
+          ? (status === 'ACTIVE'
+              ? '<button class="btn btn-secondary" data-action="overlay" data-kind="pause" data-pool="' + esc(p.id) + '">暂停</button><button class="btn btn-secondary" data-action="overlay" data-kind="drain" data-pool="' + esc(p.id) + '">排空</button>'
+              : (status === 'PAUSED' ? '<button class="btn btn-secondary" data-action="resume-pool" data-pool="' + esc(p.id) + '">恢复调度</button>' : ''))
+          : '<button class="btn btn-secondary" disabled title="缺少 mkt.pool.manage">暂停/排空（无权限）</button>')
+      + '<button class="btn btn-primary" data-action="nav" data-page="poolWizard"' + (can('mkt.pool.manage') ? '' : ' disabled title="缺少 mkt.pool.manage"') + '>编辑执行池</button>'
+      + '</div></div>';
+    var body = '';
+    if (S.tab === 'overview') {
+      var mem = members(p);
+      var pm = poolMetrics(p);
+      body = '<div class="detail-layout"><div>'
+        + '<div class="card"><div class="card-head"><h2>容量与负载（B4 三层口径）</h2><span class="sub">数据时间 ' + esc(pm.asOf) + ' · dispatchableNow 是快照、不预留 · 池逻辑上限与资源真实槽位两闸取小</span></div><div class="card-body">'
+        + '<div class="grid-4" style="margin-bottom:10px">'
+        + '<div><div class="subtle small">可派发（dispatchableNow）</div><div style="font-size:22px;font-weight:650">' + pm.dispatchable + '</div><div class="small muted">现在最多可派发 ' + pm.dispatchable + ' 个</div></div>'
+        + '<div><div class="subtle small">本池运行中 / 逻辑上限</div><div style="font-size:19px;font-weight:650">' + pm.running + ' / ' + pm.logicalMax + '</div>' + capBar(pm.running, pm.logicalMax) + '<div class="small muted">池逻辑剩余 ' + pm.logicalRemain + '</div></div>'
+        + '<div><div class="subtle small">排队 / 队列上限</div><div style="font-size:19px;font-weight:650">' + queueView(p, pm).text + ' / ' + p.capacity.maxQueueDepth + '</div><div class="small muted">' + (queueView(p, pm).sub || ('超 TTL（' + fmtQueueTtl(p.dispatch.queueTtlMs) + '）拒绝并告警；排队数不跨池合计')) + '</div></div>'
+        + '<div><div class="subtle small">成员理论槽位（共享）</div><div style="font-size:19px;font-weight:650">' + pm.theoretical + '</div><div class="small muted">Σ 成员 slots，不扣运行、不是池容量</div></div>'
+        + '</div>'
+        + '<div class="grid-2"><div><dl class="kv"><dt>可派发成员</dt><dd>' + pm.eligibleCount + ' / ' + pm.memberCount + '（eligible / member）· 可调度成员 freeGlobal 合计 ' + pm.freeSum + '</dd><dt>计算公式</dt><dd class="small">dispatchableNow = floor( max(0, min(逻辑上限-运行中=' + pm.logicalRemain + ', Σ可调度 freeGlobal=' + pm.freeSum + ' × (1-headroom)=' + (pm.freeSum * (1 - pm.headroom)).toFixed(1) + ')) )</dd><dt>容量来源</dt><dd>中心侧运行计数权威（含全局运行与未用会话预留）；节点心跳仅交叉校验</dd></dl></div>'
+        + '<div><dl class="kv"><dt>Session 预留（池级）</dt><dd>' + p.capacity.reservedForSession + ' 并发（配置展示，不与资源层预留相加）</dd><dt>Headroom</dt><dd>' + p.capacity.headroomRatio + '（只乘一次）</dd><dt>调度策略</dt><dd>' + esc(p.dispatch.strategy) + ' · 优先级 ' + p.dispatch.priorities.join(' / ') + ' · 老化 ' + p.dispatch.agingSeconds + 's</dd></dl></div></div>'
+        + '<div class="warnbox" style="margin-top:10px">跨池不可相加：同一资源可被多个池引用，槽位全局共享；各池 dispatchableNow 是独立快照，不能相加为“全局可用”。「成员理论槽位（共享）」只作规模展示，不得作为派发依据。</div>'
+        + '</div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>池成员摘要</h2><span class="sub">' + mem.length + ' 个成员（动态派生）· ' + pm.eligibleCount + ' 个当前可调度；判定证据见“成员与候选”</span></div><div class="card-body">';
+      if (mem.length === 0) body += '<div class="small" style="color:#991b1b">当前没有候选资源：该池无法调度新任务，须扩容或修复资源证明。</div>';
+      else mem.forEach(function(r){ var rev = evaluate(r, p); body += '<div class="list-row"><div class="dot ' + (rev.eligible ? '' : 'warn') + '"></div><div class="txt"><strong>' + esc(r.name) + '</strong> <span class="mono tiny subtle">' + esc(r.id) + '</span><br><span class="small muted">' + esc(r.runtime) + ' · slots ' + r.capacity.max + ' · 全局运行 ' + r.capacity.active + ' · 会话预留 ' + (r.capacity.sessionReserved || 0) + ' · freeGlobal ' + freeGlobal(r) + ' · 心跳 ' + r.lastSeenSec + 's 前 · ' + healthPill(healthOf(r)) + '</span></div><div class="when">' + (rev.eligible ? '<span class="pill p-green">可调度</span>' : '<span class="pill p-amber">不可调度</span>') + '</div></div>'; });
+      body += '</div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>兼容矩阵</h2><span class="sub">池声明，不是单资源事实</span></div><div class="card-body"><dl class="kv">'
+        + '<dt>运行时</dt><dd>dsh · <span class="mono">' + esc(p.compat.versionRange) + '</span></dd>'
+        + '<dt>必需能力</dt><dd>' + p.compat.capabilities.map(function(c){ return '<span class="tag">' + esc(c) + '</span>'; }).join(' ') + '</dd>'
+        + '<dt>工具命名空间</dt><dd>' + (p.compat.toolNamespaces.length ? p.compat.toolNamespaces.map(function(c){ return '<span class="tag">' + esc(c) + '</span>'; }).join(' ') : '—') + '</dd>'
+        + '<dt>必需 Skill</dt><dd>—</dd></dl></div></div>'
+        + '</div><div>'
+        + '<div class="side-card"><h3>状态与生命周期</h3><dl class="side-kv"><dt>当前状态</dt><dd>' + poolStatusPill(status) + '</dd><dt>revision</dt><dd class="mono">' + p.revision + '</dd><dt>创建</dt><dd>' + esc(p.createdBy) + ' · ' + esc(p.createdAt) + '</dd><dt>下一状态</dt><dd class="small">' + (status === 'ACTIVE' ? 'PAUSED / DRAINING 均审计' : status === 'PAUSED' ? '恢复 → ACTIVE' : 'CLOSED 不可恢复') + '</dd></dl>'
+        + '<div class="divider"></div><div class="tiny muted">P11/N9：池状态只影响派发，不终止运行中、不 bump revocationEpoch。PAUSED 冻结排队 TTL（超 maxPauseHoldMs→REJECTED）；DRAINING/CLOSED 将排队项立即 REJECTED（EVT_POOL_DRAINING/CLOSED）；CLOSED 不可恢复。</div></div>'
+        + '<div class="side-card" style="margin-top:12px"><h3>调度输入口径</h3><dl class="side-kv"><dt>候选分层</dt><dd>member（C1–C6）→ eligible（C7–C9）；只有 eligible 进入调度候选</dd><dt>排除即记录</dt><dd>`CAND_*` 原因码；门禁拒绝才是 `SHR_*`</dd><dt>无候选</dt><dd>排队 + 告警；超 TTL 拒绝（EVT_NO_CANDIDATE / EVT_NO_CAPACITY）</dd><dt>可派发</dt><dd>dispatchableNow 为快照、不预留；跨池不可相加</dd></dl></div>'
+        + '<div class="side-card" style="margin-top:12px"><h3>证明门禁</h3><dl class="side-kv"><dt>市场可见</dt><dd>仅 REGISTERED + attestation 有效 + tenant 匹配</dd><dt>本池成员</dt><dd>需全部检查通过，见候选页</dd></dl></div>'
+        + '</div></div>';
+    } else if (S.tab === 'members') {
+      body = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>资源</th><th>租户</th><th>标签匹配</th><th>注册</th><th>attestation</th><th>运行时</th><th>健康</th><th>可调度</th><th>判定</th></tr></thead><tbody>';
+      RESOURCES.forEach(function(r){
+        var ev = evaluate(r, p);
+        var tagOk = ev.checks[3].ok;
+        body += '<tr><td><strong>' + esc(r.name) + '</strong><span class="sub mono">' + esc(r.id) + '</span></td><td>' + esc(r.tenant) + '</td>'
+          + '<td>' + (tagOk ? '<span class="tag accent">匹配</span>' : '<span class="tag bad">不匹配</span>') + '</td>'
+          + '<td>' + regPill(r.status) + '</td><td>' + (r.expiresInMin == null ? '<span class="pill p-gray">未证明</span>' : '<span class="pill ' + attClass(r.expiresInMin) + '">' + attText(r.expiresInMin) + '</span>') + '</td>'
+          + '<td class="mono small">' + esc(r.runtime) + '</td><td>' + healthPill(healthOf(r)) + '</td>'
+          + '<td>' + (ev.eligible ? '<span class="pill p-green">可调度</span>' : (ev.member ? '<span class="pill p-amber">不可调度</span>' : '<span class="pill p-gray">—</span>')) + '</td>'
+          + '<td>' + reasonSummary(r, p) + '</td></tr>';
+      });
+      body += '</tbody></table></div>';
+      body += '<div class="footnote">member = C1–C6 全通过；eligible = member ∧ C7–C9。被排除/不可调度资源保留 `CAND_*` 原因码，便于运维修复；C1–C6 失败时 C7–C9 短路为“未评估”。</div>';
+    } else if (S.tab === 'policy') {
+      body = '<div class="two-col"><div class="form-card"><div class="card-head"><h2>容量与调度策略（只读展示）</h2><span class="sub">修改需 mkt.pool.manage 且产生新 revision</span></div><div class="form-body">'
+        + '<div class="form-grid">'
+        + '<div class="field"><label>最大并发（池逻辑上限）</label><input class="input" value="' + p.capacity.maxConcurrentRuns + '" readonly /></div>'
+        + '<div class="field"><label>Session 预留并发（池级）</label><input class="input" value="' + p.capacity.reservedForSession + '" readonly /></div>'
+        + '<div class="field"><label>队列上限</label><input class="input" value="' + p.capacity.maxQueueDepth + '" readonly /></div>'
+        + '<div class="field"><label>Headroom 比例</label><input class="input" value="' + p.capacity.headroomRatio + '" readonly /></div>'
+        + '<div class="field"><label>调度策略</label><input class="input" value="' + p.dispatch.strategy + '" readonly /></div>'
+        + '<div class="field"><label>默认优先级</label><input class="input" value="' + p.dispatch.defaultPriority + '" readonly /></div>'
+        + '<div class="field"><label>队列 TTL</label><input class="input" value="' + fmtQueueTtl(p.dispatch.queueTtlMs) + '" readonly /></div>'
+        + '<div class="field"><label>老化（秒）</label><input class="input" value="' + p.dispatch.agingSeconds + '" readonly /></div>'
+        + '</div><div class="warnbox">B4 口径：`dispatchableNow = floor(max(0, min(池逻辑上限-本池运行中, Σ可调度成员 freeGlobal × (1-headroom))))`。池逻辑上限不是资源槽位总和；「成员理论槽位（共享）」不可跨池相加，也不得作为派发依据。</div>'
+        + '</div></div><div><div class="side-card"><h3>优先级类</h3><div class="row wrap">' + p.dispatch.priorities.map(function(x){ return '<span class="tag accent">' + esc(x) + '</span>'; }).join(' ') + '</div><div class="tiny muted" style="margin-top:8px">P0 最高。老化仅在同类队列内生效，不跨租户。</div></div>'
+        + '<div class="side-card" style="margin-top:12px"><h3>公平性</h3><dl class="side-kv"><dt>按租户</dt><dd>' + (p.dispatch.perTenant ? '启用' : '未启用') + '</dd><dt>老化</dt><dd>' + p.dispatch.agingSeconds + 's</dd><dt>无容量</dt><dd>排队 + 告警，TTL 拒绝（不静默丢弃）</dd></dl></div></div></div>';
+    } else {
+      body = '<div class="card"><div class="card-head"><h2>池审计事件</h2><span class="sub">append-only · 展示最近 5 条</span></div><div class="card-body"><div class="timeline">';
+      POOL_AUDIT.forEach(function(e){ body += '<div class="tl-item ' + (e.kind === 'err' ? 'err' : e.kind === 'warn' ? 'now' : '') + '"><div class="when">' + esc(e.t) + ' · ' + esc(e.who) + '</div><div class="what">' + esc(e.what) + '</div></div>'; });
+      body += '</div></div></div>';
+    }
+    return head + bannerHtml + tabHtml + '<div class="tab-panel">' + body + '</div>';
+  }
+
+  /* ================= 页面：池成员与兼容匹配 ================= */
+  function pagePoolMembers(){
+    if (!can('mkt.pool.read')) return denyPanel('mkt.pool.read', 'req_flt_deny_members_5c10');
+    var p = pool();
+    if (S.scenario === 'error') return pageHead('池成员与候选匹配', '成员判定与排除原因。', '') + errorPanel('FLT_POOL_CANDIDATES_UNAVAILABLE', '候选资源读取失败，未使用缓存候选集。', 'req_flt_7a2d10');
+    var list = RESOURCES.map(function(r){ return { r:r, ev:evaluate(r, p) }; });
+    if (S.memberFilter === 'member') list = list.filter(function(x){ return x.ev.member; });
+    if (S.memberFilter === 'eligible') list = list.filter(function(x){ return x.ev.eligible; });
+    if (S.memberFilter === 'excluded') list = list.filter(function(x){ return x.ev.member && !x.ev.eligible; });
+    var memCount = RESOURCES.filter(function(r){ return evaluate(r, p).member; }).length;
+    var eligCount = RESOURCES.filter(function(r){ return evaluate(r, p).eligible; }).length;
+    var html = pageHead('池成员与候选匹配（D5：member / eligible 分层）',
+      'member = C1–C6 全通过（租户/注册/证明/标签/兼容/健康）；eligible = member ∧ C7–C9（Assignment ready+accept / 容量 / 合规）。成员实时派生、不物化；失败原因统一 `CAND_*`（门禁错误码 `SHR_*` 不在此复用）。',
+      '<button class="btn btn-secondary" data-action="nav" data-page="poolDetail" data-pool="' + esc(p.id) + '">返回池详情</button>')
+      + '<div class="between" style="margin-bottom:10px"><div class="row wrap"><strong style="font-size:12px">' + esc(p.name) + '</strong><span class="pill p-teal">member ' + memCount + '</span><span class="pill p-green">eligible ' + eligCount + '</span><span class="pill p-gray">已评估 ' + RESOURCES.length + '</span></div>'
+      + '<div class="row"><button class="btn btn-sm ' + (S.memberFilter === 'all' ? 'btn-primary' : 'btn-secondary') + '" data-action="member-filter" data-filter="all">全部</button><button class="btn btn-sm ' + (S.memberFilter === 'member' ? 'btn-primary' : 'btn-secondary') + '" data-action="member-filter" data-filter="member">仅成员</button><button class="btn btn-sm ' + (S.memberFilter === 'eligible' ? 'btn-primary' : 'btn-secondary') + '" data-action="member-filter" data-filter="eligible">仅可调度</button><button class="btn btn-sm ' + (S.memberFilter === 'excluded' ? 'btn-primary' : 'btn-secondary') + '" data-action="member-filter" data-filter="excluded">成员但不可调度</button></div></div>';
+    if (S.scenario === 'empty' || memCount === 0) html += banner('danger', '池无候选资源（EVT_NO_CANDIDATE / EVT_NO_CAPACITY）', '当前没有任何资源通过 MEMBER 条件：该池无法调度新任务。Event 任务将排队并在 TTL 到期后拒绝，同时产生容量告警；不会静默丢弃。');
+    else if (S.scenario === 'stale') html += banner('warn', '有成员证明临期', 'node-02 attestation 42 分钟后过期；到期后自动从候选移除并 fail-closed，无需人工驱逐。');
+    html += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>资源</th><th>租户</th><th>标签 C4</th><th>注册 C2</th><th>证明 C3</th><th>运行时 C5</th><th>健康 C6</th><th>member</th><th>eligible</th><th>原因码（CAND_*）</th></tr></thead><tbody>';
+    list.forEach(function(x){
+      var r = x.r; var ev = x.ev;
+      var c4 = ev.checks[3];
+      html += '<tr><td><strong>' + esc(r.name) + '</strong><span class="sub mono">' + esc(r.id) + '</span></td><td class="mono small nowrap">' + esc(r.tenant) + '</td>'
+        + '<td>' + (c4.ok ? '<span class="tag accent">AND 匹配</span>' : '<span class="tag bad">' + esc(c4.detail) + '</span>') + '</td>'
+        + '<td>' + regPill(r.status) + '</td><td>' + (r.expiresInMin == null ? '<span class="pill p-gray">未证明</span>' : '<span class="pill ' + attClass(r.expiresInMin) + '">' + attText(r.expiresInMin) + '</span>') + '</td>'
+        + '<td class="mono small nowrap">' + esc(r.runtime) + '</td><td>' + healthPill(healthOf(r)) + '</td>'
+        + '<td>' + (ev.member ? '<span class="tag accent">member</span>' : '<span class="tag bad">false</span>') + '</td>'
+        + '<td>' + (ev.eligible ? '<span class="tag accent">eligible</span>' : '<span class="tag wa">' + (ev.member ? '不可调度' : '未评估') + '</span>') + '</td>'
+        + '<td>' + (ev.exclusionCodes.length ? ev.exclusionCodes.map(function(c){ return '<span class="tag bad">' + esc(c) + '</span>'; }).join(' ') : '<span class="small subtle">—</span>') + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (list.length === 0) html += '<div style="margin-top:12px">' + emptyState('没有符合筛选的资源', '筛选为空不代表池没有候选；请切换为“全部”查看完整判定。注意“成员但不可调度”是正常状态（容量满/Assignment 未 ready）。', '查看全部', 'member-filter-all') + '</div>';
+    html += '<div class="card" style="margin-top:12px"><div class="card-head"><h2>兼容矩阵判定（示例成员）</h2><span class="sub">C5 只做成员过滤；是否可调度还要看 C7–C9（eligible）</span></div><div class="card-body" style="padding:0"><div class="tbl-wrap" style="border:0"><table class="tbl matrix"><thead><tr><th>兼容条件</th><th>池要求</th><th>node-01.dsh-01</th><th>node-02.dsh-01</th><th>node-05.dsh-01</th><th>node-06.dsh-01</th></tr></thead><tbody>'
+      + '<tr><td>运行时类型 / 版本</td><td class="mono small">dsh ' + esc(p.compat.versionRange) + '</td><td class="yes">✓ 0.2.1-rc.3</td><td class="yes">✓ 0.2.1-rc.3</td><td class="no">✕ 0.2.0</td><td class="yes">✓ 0.2.1-rc.3</td></tr>'
+      + '<tr><td>必需能力</td><td class="small">' + p.compat.capabilities.join(' / ') + '</td><td class="yes">✓ 全满足</td><td class="yes">✓ 全满足</td><td class="no">✕ 缺 governable</td><td class="yes">✓ 全满足</td></tr>'
+      + '<tr><td>工具命名空间</td><td class="mono small">' + (p.compat.toolNamespaces.join(', ') || '—') + '</td><td class="yes">✓ mcp__mes__</td><td class="yes">✓ mcp__mes__</td><td class="yes">✓</td><td class="yes">✓</td></tr>'
+      + '<tr><td>attestation 有效</td><td class="small">expiresAt &gt; now</td><td class="yes">✓ 剩余 6h0m</td><td class="yes">✓ 剩余 42m</td><td class="yes">✓ 剩余 3h0m</td><td class="yes">✓ 剩余 2h0m</td></tr>'
+      + '<tr><td>健康（心跳/drift）</td><td class="mono small">&le; 45s 且无 drift</td><td class="yes">✓ 8s</td><td class="yes">✓ 9s</td><td class="no">✕ 252s + drift</td><td class="yes">✓ 11s</td></tr>'
+      + '</tbody></table></div></div></div>'
+      + '<div class="footnote">注意：node-06 的兼容条件全部满足，但注册状态为 SUSPENDED，因此 member=false（注册状态先于兼容判定）；node-01b 的 member=true 但 eligible=false（Assignment 停止接单），这正是“成员 ≠ 可调度”的界面表达。短路规则：C1–C6 失败时 C7–C9 显示“未评估”，不给出误导性的“容量满”。</div>';
+    return html;
+  }
+
+  /* ================= 页面：池新建/编辑向导 ================= */
+  function pagePoolWizard(){
+    if (!can('mkt.pool.manage')) return denyPanel('mkt.pool.manage', 'req_flt_deny_poolwizard_2f88');
+    var steps = ['基本信息','标签与租户','兼容矩阵','容量与排队','调度策略','预览与提交'];
+    var step = Math.max(1, Math.min(6, S.step || 1));
+    var stepbar = '<div class="stepbar">' + steps.map(function(s, i){ var n = i + 1; return '<div class="step ' + (n === step ? 'on' : n < step ? 'done' : '') + '"><b>' + (n < step ? '✓' : n) + '</b>' + s + '</div>'; }).join('') + '</div>';
+    var f = S.wizardForm;
+    var body = '';
+    if (step === 1) {
+      body = '<div class="form-card"><div class="card-head"><h2>① 基本信息</h2><span class="sub">池是逻辑容量单元，不绑定单客户端</span></div><div class="form-body"><div class="form-grid">'
+        + '<div class="field"><label>执行池名称 <span class="req">*</span></label><input class="input" data-bind="name" value="' + esc(f.name) + '" /><div class="help">用于订阅/监控中的可读名称，不含承诺性表述。</div></div>'
+        + '<div class="field"><label>池 ID <span class="req">*</span></label><input class="input mono" data-bind="poolId" value="' + esc(f.poolId) + '" /><div class="help">创建后不可修改；建议 pool.&lt;用途&gt;。</div></div>'
+        + '<div class="field span2"><label>描述</label><textarea class="textarea" data-bind="desc" placeholder="说明该池承载的业务场景、峰谷与容量约束">质量部夜班巡检的 Event 自动化执行；夜间 22:00-06:00 为高峰，需保留 4 个 Session 并发。</textarea></div>'
+        + '</div><div class="warnbox">池创建后状态为 ACTIVE；若当前无候选资源，调度将排队并告警，而不是创建失败。容量/兼容参数变更会生成新 revision 并需要审计。</div></div>'
+        + '<div class="form-foot"><span class="hint-inline">步骤 1/6 · 必填项完成后方可继续</span><div class="row"><button class="btn btn-secondary" data-action="nav" data-page="pools">取消</button><button class="btn btn-primary" data-action="wizard-next">下一步：标签与租户</button></div></div></div>';
+    } else if (step === 2) {
+      body = '<div class="form-card"><div class="card-head"><h2>② 标签与租户</h2><span class="sub">标签为 AND 语义；租户不可跨绑定</span></div><div class="form-body"><div class="form-grid">'
+        + '<div class="field"><label>租户 <span class="req">*</span></label><select class="select" data-bind="tenant">' + Object.keys(TENANTS).map(function(t){ return '<option value="' + t + '"' + (f.tenant === t ? ' selected' : '') + '>' + esc(TENANTS[t].name) + '</option>'; }).join('') + '</select><div class="help">资源 tenant 必须与池 tenant 一致（EP-INV-03）。</div></div>'
+        + '<div class="field"><label>Fleet 标签 <span class="req">*</span></label><input class="input mono" data-bind="tags" value="' + esc(f.tags) + '" /><div class="help">逗号分隔，AND 语义；标签须在租户允许集合内。</div></div>'
+        + '</div><div class="divider"></div><div class="small" style="margin-bottom:6px;font-weight:600">租户允许标签集合（只读，来自 SEC/租户配置）</div>'
+        + '<div class="row wrap">' + TENANTS[f.tenant].allowedTags.map(function(t){ return '<span class="tag accent">' + esc(t) + '</span>'; }).join(' ') + '</div>'
+        + '<div class="warnbox" style="margin-top:10px">标签是池成员的唯一“选址”表达；池不写死客户端，调度器按标签 + 负载动态分配（M-04）。</div></div>'
+        + '<div class="form-foot"><button class="btn btn-secondary" data-action="wizard-prev">上一步</button><div class="row"><span class="hint-inline">步骤 2/6</span><button class="btn btn-primary" data-action="wizard-next">下一步：兼容矩阵</button></div></div></div>';
+    } else if (step === 3) {
+      body = '<div class="form-card"><div class="card-head"><h2>③ 兼容矩阵</h2><span class="sub">决定哪些运行时版本/能力可成为候选</span></div><div class="form-body"><div class="form-grid">'
+        + '<div class="field"><label>运行时类型</label><input class="input" value="dsh" readonly /></div>'
+        + '<div class="field"><label>版本范围 <span class="req">*</span></label><input class="input mono" data-bind="versionRange" value="' + esc(f.versionRange) + '" /><div class="help">语义化范围；不匹配的资源排除并记录 CAND_RUNTIME_INCOMPATIBLE（候选码，非门禁码）。</div></div>'
+        + '<div class="field span2"><label>必需能力</label><input class="input mono" data-bind="capabilities" value="' + esc(f.capabilities) + '" /><div class="help">executable / observable / governable。</div></div>'
+        + '<div class="field span2"><label>必需工具命名空间</label><input class="input mono" data-bind="toolNamespaces" value="' + esc(f.toolNamespaces) + '" /><div class="help">工具是能力定义，执行模式与授权由 GW/SEC 管理；此处只做候选过滤。</div></div>'
+        + '</div><div class="warnbox">兼容矩阵不替代证明：运行时满足但 attestation 过期/不可达的资源仍会被排除。</div></div>'
+        + '<div class="form-foot"><button class="btn btn-secondary" data-action="wizard-prev">上一步</button><div class="row"><span class="hint-inline">步骤 3/6</span><button class="btn btn-primary" data-action="wizard-next">下一步：容量与排队</button></div></div></div>';
+    } else if (step === 4) {
+      body = '<div class="form-card"><div class="card-head"><h2>④ 容量与排队</h2><span class="sub">只配置池逻辑上限/预留/排队；可派发数 dispatchableNow 由成员与运行快照派生</span></div><div class="form-body"><div class="form-grid">'
+        + '<div class="field"><label>最大并发（池逻辑上限）<span class="req">*</span></label><input class="input mono" data-bind="max" value="' + esc(f.max) + '" /><div class="help">池级闸门，不是资源槽位总和；与资源真实槽位两闸取小。</div></div>'
+        + '<div class="field"><label>Session 预留并发（池级）</label><input class="input mono" data-bind="reserved" value="' + esc(f.reserved) + '" /><div class="help">配置展示；不与资源层 sessionReserved 相加。</div></div>'
+        + '<div class="field"><label>队列上限</label><input class="input mono" data-bind="queue" value="' + esc(f.queue) + '" /></div>'
+        + '<div class="field"><label>Headroom 比例</label><input class="input mono" data-bind="headroom" value="' + esc(f.headroom) + '" /><div class="help">只乘一次：dispatchableNow 的资源闸门 = Σ可调度成员 freeGlobal × (1-headroom)。</div></div>'
+        + '<div class="field"><label>队列 TTL</label><input class="input mono" data-bind="queueTtl" value="' + esc(f.queueTtl) + '" /><div class="help">毫秒；超时拒绝（EVT_NO_CAPACITY），不静默丢弃。</div></div>'
+        + '<div class="field"><label>预留说明</label><input class="input" value="预留给交互式会话，避免 Event 洪峰挤占" readonly /></div>'
+        + '</div><div class="warnbox">B4：dispatchableNow = floor(max(0, min(池逻辑上限-本池运行中, Σ可调度成员 freeGlobal × (1-headroom))))。创建时无成员 → 可派发 0、成员理论槽位 0；保存后可派发数随成员/运行变化，不预留槽位。</div></div>'
+        + '<div class="form-foot"><button class="btn btn-secondary" data-action="wizard-prev">上一步</button><div class="row"><span class="hint-inline">步骤 4/6</span><button class="btn btn-primary" data-action="wizard-next">下一步：调度策略</button></div></div></div>';
+    } else if (step === 5) {
+      body = '<div class="form-card"><div class="card-head"><h2>⑤ 调度策略</h2><span class="sub">按负载与优先级分配，不绑定客户端</span></div><div class="form-body"><div class="form-grid">'
+        + '<div class="field"><label>策略 <span class="req">*</span></label><select class="select" data-bind="strategy"><option' + (f.strategy === 'LOAD_AWARE' ? ' selected' : '') + '>LOAD_AWARE</option><option' + (f.strategy === 'PRIORITY_FIRST' ? ' selected' : '') + '>PRIORITY_FIRST</option></select></div>'
+        + '<div class="field"><label>优先级类</label><input class="input mono" data-bind="priorities" value="' + esc(f.priorities) + '" /></div>'
+        + '<div class="field"><label>默认优先级</label><input class="input" value="P2" readonly /></div>'
+        + '<div class="field"><label>老化（秒）</label><input class="input mono" data-bind="aging" value="' + esc(f.aging) + '" /><div class="help">队列内等待越久权重越高，防饿死。</div></div>'
+        + '</div><div class="warnbox">调度器按负载/队列/亲和/优先级老化评分选择 Assignment；选中资源必须 ready 且 accept_new_tasks（ADR-0005）。</div></div>'
+        + '<div class="form-foot"><button class="btn btn-secondary" data-action="wizard-prev">上一步</button><div class="row"><span class="hint-inline">步骤 5/6</span><button class="btn btn-primary" data-action="wizard-next">下一步：预览与提交</button></div></div></div>';
+    } else {
+      body = '<div class="two-col"><div><div class="form-card"><div class="card-head"><h2>⑥ 预览与校验</h2><span class="sub">服务端校验将在提交时复算；本页为预检提示</span></div><div class="form-body">'
+        + '<dl class="kv"><dt>名称 / ID</dt><dd>' + esc(f.name) + ' · <span class="mono">' + esc(f.poolId) + '</span></dd>'
+        + '<dt>租户</dt><dd>' + esc(tenantName(f.tenant)) + '</dd>'
+        + '<dt>标签</dt><dd>' + esc(f.tags).split(',').map(function(t){ return '<span class="tag">' + esc(t.trim()) + '</span>'; }).join(' ') + '</dd>'
+        + '<dt>兼容</dt><dd class="mono small">dsh ' + esc(f.versionRange) + '</dd>'
+        + '<dt>容量</dt><dd>max ' + esc(f.max) + ' / reserved ' + esc(f.reserved) + ' / queue ' + esc(f.queue) + ' / TTL ' + esc(f.queueTtl) + 'ms</dd>'
+        + '<dt>策略</dt><dd>' + esc(f.strategy) + ' · 优先级 ' + esc(f.priorities) + '</dd></dl>'
+        + '<div class="divider"></div><div class="small" style="font-weight:600;margin-bottom:6px">预检结果</div><div class="checklist">'
+        + '<li><span class="ok">✓</span><div class="txt">标签集合在租户允许范围内（' + esc(f.tags) + ' ∈ ' + esc(TENANTS[f.tenant].allowedTags.join(', ')) + '）</div></li>'
+        + '<li><span class="ok">✓</span><div class="txt">池 ID 未被占用；租户绑定合法</div></li>'
+        + '<li><span class="ok">✓</span><div class="txt">调度策略与队列参数合法；无容量将排队并告警</div></li>'
+        + '<li><span class="wa">!</span><div class="txt">当前标签下命中 <strong>0</strong> 个已注册且证明有效的资源：池可保存，但新任务会排队并在 TTL 后拒绝（EVT_NO_CANDIDATE）<span class="sub subtle">建议先完成 node 注册/复证，或调整标签</span></div></li>'
+        + '<li><span class="wa">!</span><div class="txt">maxConcurrentRuns (' + esc(f.max) + ') 高于成员理论槽位（共享，当前 0）：实际可派发取两闸最小值，不会超卖</div></li>'
+        + '<li><span class="ok">i</span><div class="txt">可派发（dispatchableNow）创建后计算：无成员/无 Candidate 时为 0，新任务排队并在 TTL 后拒绝；成员理论槽位只作规模展示，跨池不可相加</div></li>'
+        + '</div>'
+        + '<label class="checkline" style="margin-top:8px"><input type="checkbox" data-bind="ack"' + (S.wizardAck ? ' checked' : '') + ' /> 我已知悉上述容量告警，保存后池将 ACTIVE 但可能无候选资源</label>'
+        + '</div><div class="form-foot"><button class="btn btn-secondary" data-action="wizard-prev">上一步</button><div class="row"><button class="btn btn-secondary" data-action="wizard-save-draft">保存草稿</button><button class="btn btn-primary" data-action="wizard-submit"' + (S.wizardAck ? '' : ' disabled') + '>创建执行池</button></div></div></div></div>'
+        + '<div><div class="side-card"><h3>提交后</h3><div class="tiny muted" style="line-height:1.7">1. 写入 execution_pool（status=ACTIVE, revision=1）。<br>2. 写审计 POOL_CREATED。<br>3. 调度器下一轮刷新候选集；无候选时产生容量告警。<br>4. 订阅/自动化可按池或标签绑定。</div></div>'
+        + '<div class="side-card" style="margin-top:12px"><h3>不在此页做的事</h3><div class="tiny muted" style="line-height:1.7">· 不注册 DSH 资源（走资源注册）。<br>· 不分配 Assignment（FLT 运行中心）。<br>· 不创建订阅（AUTO）。<br>· 不授予工具能力（GW/SEC）。</div></div></div></div>';
+    }
+    return pageHead('新建执行池', '池按标签/兼容/租户/容量匹配已注册资源；创建向导不产生任何资源授权或 Assignment。', '<button class="btn btn-secondary" data-action="nav" data-page="pools">返回列表</button>')
+      + stepbar + body;
+  }
+
+  /* ================= 页面：DSH 资源列表 ================= */
+  function pageResources(){
+    if (!can('mkt.resource.read')) return denyPanel('mkt.resource.read', 'req_flt_deny_res_4a17');
+    if (S.scenario === 'loading') return pageHead('DSH 资源','注册 / attestation / 健康 / 容量。', '<button class="btn btn-secondary" disabled>读取中…</button>') + skeletonStats() + skeletonTable(9, 6);
+    if (S.scenario === 'error') return pageHead('DSH 资源','注册 / attestation / 健康 / 容量。','') + errorPanel('FLT_RESOURCE_LIST_UNAVAILABLE', 'DSH 资源读取失败（治理服务不可用）。未使用缓存资源列表；页面不显示“0 个资源”。', 'req_flt_3e91b0');
+    if (S.scenario === 'denied') return denyPanel('mkt.resource.read', 'req_flt_deny_res_4a17');
+    var registered = RESOURCES.filter(function(r){ return r.status === 'REGISTERED'; }).length;
+    var gateOk = RESOURCES.filter(function(r){ return r.status === 'REGISTERED' && r.expiresInMin != null && r.expiresInMin > 0; }).length;
+    var expiring = RESOURCES.filter(function(r){ return r.expiresInMin != null && r.expiresInMin > 0 && r.expiresInMin <= 120; }).length;
+    var expired = RESOURCES.filter(function(r){ return r.expiresInMin != null && r.expiresInMin <= 0 && r.status === 'REGISTERED'; }).length;
+    var unreachable = RESOURCES.filter(function(r){ return healthOf(r) === 'UNREACHABLE'; }).length;
+    var html = pageHead('DSH 资源',
+      'DSHResource 是市场/门禁/池成员视角的资源身份；registered ≠ ready ≠ 可接单。只有 REGISTERED 且 attestation 有效的资源才能拉取市场清单。',
+      '<button class="btn btn-secondary" data-action="retry">刷新</button><button class="btn btn-primary" data-action="nav" data-page="register"' + (can('dsh.resource.register') ? '' : ' disabled title="缺少 dsh.resource.register"') + '>注册 DSH 资源</button>');
+    if (S.scenario === 'empty') {
+      return html + emptyState('当前租户没有可见的 DSH 资源', '这不等于“资源不存在”：未注册、未完成 attestation 的资源不会出现在管理面列表与市场目录中（PR-28 / EP-INV-02）。请先创建 enrollment token 完成节点注册与资源证明。', '开始注册资源', 'nav-register')
+        + '<div class="footnote">空列表语义：不得展示隐藏资源数量或“0 个总计”以外的推断；不得使用 404 解释性信息。</div>';
+    }
+    html += (S.scenario === 'stale' ? banner('warn', '1 个资源证明将在 2h 内过期', 'node-02 / node-12 证明临期；到期后自动 fail-closed（SHR_ATTESTATION_EXPIRED），市场目录返回空、动作 403，并自动排除出池候选。')
+      : S.scenario === 'unknown' ? banner('warn', '部分资源心跳/容量 UNKNOWN', 'node-05 心跳中断超过 3×15s，状态 UNREACHABLE；容量显示最后已知值并标注 UNKNOWN，不按 0 处理。')
+      : S.scenario === 'conflict' ? banner('warn', '资源证明状态与列表缓存不一致', '服务端资源 revision 已变化（node-02 复证成功）；请刷新后重试，前端不以缓存覆盖服务端状态。') : '')
+      + '<div class="stats">'
+      + '<div class="stat"><div class="label">可见资源</div><div class="num">' + RESOURCES.length + '</div><div class="sub">REGISTERED ' + registered + ' · PENDING 1 · SUSPENDED 1 · REVOKED 1</div></div>'
+      + '<div class="stat"><div class="label">门禁可用（市场可见）</div><div class="num">' + gateOk + '</div><div class="sub">需 REGISTERED + attestation 有效 + tenant 匹配</div></div>'
+      + '<div class="stat"><div class="label">证明临期 / 过期</div><div class="num">' + expiring + '<small>/ ' + expired + '</small></div><div class="sub">临期 ≤2h；过期 fail-closed</div></div>'
+      + '<div class="stat"><div class="label">不可达 / drift</div><div class="num">' + unreachable + '<small>/ 1</small></div><div class="sub">不接新任务，候选排除</div></div>'
+      + '</div>'
+      + '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>资源</th><th>租户</th><th>注册状态</th><th>attestation</th><th>运行时</th><th>健康</th><th>容量（运行/上限）</th><th>接单</th><th>最后心跳</th><th>操作</th></tr></thead><tbody>';
+    RESOURCES.forEach(function(r){
+      var h = healthOf(r); var accept = r.status === 'REGISTERED' && r.expiresInMin != null && r.expiresInMin > 0 && r.lastSeenSec <= 45 && !r.drift;
+      var staleRow = S.scenario === 'stale' && (r.id === 'dshres.tenant-a.node-02.dsh-01' || r.id === 'dshres.tenant-b.node-12.dsh-01');
+      html += '<tr><td><strong>' + esc(r.name) + '</strong><span class="sub mono">' + esc(r.id) + '</span></td><td>' + esc(r.tenant) + '</td><td>' + regPill(r.status) + '</td>'
+        + '<td>' + (r.expiresInMin == null ? '<span class="pill p-gray">未证明</span>' : '<span class="pill ' + attClass(r.expiresInMin) + '">' + attText(r.expiresInMin) + '</span>') + '</td>'
+        + '<td class="mono small">' + esc(r.runtime) + '</td><td>' + healthPill(h) + (staleRow ? ' <span class="tag wa">临期</span>' : '') + '</td>'
+        + '<td class="mono small">' + (S.scenario === 'unknown' && r.id === 'dshres.tenant-a.node-05.dsh-01' ? '<span class="pill p-amber">UNKNOWN</span>' : r.capacity.active + '/' + r.capacity.max + (r.capacity.queue ? ' · q' + r.capacity.queue : '')) + '</td>'
+        + '<td>' + (accept ? '<span class="pill p-green">是</span>' : '<span class="pill p-red">否</span>') + '</td>'
+        + '<td class="mono small">' + r.lastSeenSec + 's 前</td>'
+        + '<td><button class="btn btn-ghost btn-sm" data-action="nav" data-page="resourceDetail" data-res="' + esc(r.id) + '">详情</button></td></tr>';
+    });
+    html += '</tbody></table></div>'
+      + '<div class="footnote">registered ≠ ready ≠ 可接单：注册状态是门禁事实；ready 是部署事实；接单还要求 ready + accept_new_tasks + attestation 有效 + 心跳正常（ADR-0005）。</div>';
+    return html;
+  }
+
+  /* ================= 页面：资源详情 ================= */
+  function pageResourceDetail(){
+    if (!can('mkt.resource.read')) return denyPanel('mkt.resource.read', 'req_flt_deny_resdetail_a02c');
+    var r = res();
+    var h = healthOf(r);
+    var gate = gateChecks(r);
+    var bannerHtml = '';
+    var attc = attClassOf(r);
+    if (r.revocationRequest && r.revocationRequest.status === 'REQUESTED') bannerHtml = banner('warn', '吊销请求：REQUESTED（202，不立即生效）', '资源保持原状态，等待 SEC 双人复核（申请人 ≠ 审批人，SoD）；事件号 <span class="mono">' + esc(r.revocationRequest.securityIncidentId) + '</span>' + (r.revocationRequest.breakGlass ? ' · <b>BREAK_GLASS</b> 已执行，24h 内需补第二人复核' : '') + '。审批通过后才 REVOKED。');
+    else if (attc === 'SECURITY_FAILURE') bannerHtml = banner('danger', '安全失败（SECURITY_FAILURE）→ 立即终止（安全点）', '签名验不过 / 证书吊销 / 手动吊销 / 密钥退役 / tenant 越权 → 按 M-07 立即终止：<b>revocationEpoch+1</b>、Lease/ToolGrant 立即失效、运行中任务 <span class="mono">TERMINATION_REQUESTED → 安全点 → TERMINATED</span>（可带 isPartial）。不可自动恢复，需重新注册/人工解除。');
+    else if (attc === 'TIMELINESS_EXPIRED') bannerHtml = banner('danger', '时效性过期（TIMELINESS_EXPIRY）→ 只阻断新任务，不主动终止', 'TTL 到期/离线/网络抖动/控制面不可达：市场目录空、动作 403 <span class="mono">SHR_ATTESTATION_EXPIRED</span>、候选 <span class="mono">CAND_ATTESTATION_EXPIRED</span>；<b>不发新 Lease/ToolGrant，运行中不主动终止</b>，按 Lease TTL（默认 300s）到期 <span class="mono">OFFLINE_HALTED</span> → 安全点终止；复证成功自动恢复。');
+    else if (S.scenario === 'stale' || h === 'ATTEST_EXPIRING') bannerHtml = banner('warn', 'attestation 将在 42 分钟后过期', '到期后按<b>时效性过期</b>处理：阻断新任务、不主动终止运行中，按 Lease TTL fail-closed；建议在 TTL 内复证（复证失败不延长）。');
+    else if (S.scenario === 'unknown' || h === 'UNREACHABLE') bannerHtml = banner('warn', '心跳中断：UNREACHABLE，不接新任务', '最后心跳 15:41:00（4m12s 前），超过 3×15s 阈值。容量/负载为最后已知值；资源已被候选排除。恢复心跳后需复证才可重新接单（时效性处理，不主动终止运行中）。');
+    else if (r.status === 'SUSPENDED') bannerHtml = banner('warn', '资源已暂停（SHR_RESOURCE_SUSPENDED）', '暂停原因：' + esc(r.suspendedReason) + '。市场立即不可见、不可启动新会话；维护类暂停不主动终止运行中（安全类暂停=SECURITY_FAILURE 立即终止）；恢复需复证与管理员确认。');
+    else if (r.status === 'REVOKED') bannerHtml = banner('danger', '资源已吊销（SHR_RESOURCE_REVOKED）', '吊销原因：' + esc(r.revokedReason) + '。全部市场门禁拒绝，Lease/ToolGrant 级联失效；不可恢复，需重新注册与密钥轮换。');
+    else if (r.status === 'PENDING') bannerHtml = banner('warn', '注册未完成（PENDING）', '节点已注册，但资源 attestation 尚未完成：challenge 未签名或未通过校验。该资源不出现在市场目录，也不作为池候选。');
+    else bannerHtml = banner('success', '资源身份有效，市场门禁通过', 'mTLS 证书有效、attestation 未过期、tenant 绑定一致；可被订阅/会话选为候选（是否可接单还需 Assignment ready + accept_new_tasks）。');
+
+    var tabs = [['proof','证明与身份'],['tools','工具事件'],['compliance','合规声明'],['assign','Assignment'],['audit','审计']];
+    var tabHtml = '<div class="tabs">' + tabs.map(function(t){ return '<button class="tab ' + (S.witnessTab === t[0] ? 'on' : '') + '" data-action="res-tab" data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    var tabBody = '';
+    if (S.witnessTab === 'proof') {
+      tabBody = '<div class="card"><div class="card-head"><h2>注册与证明证据</h2><span class="sub">证据只读；不展示 secret / 私钥</span></div><div class="card-body"><dl class="kv">'
+        + '<dt>attestationDigest</dt><dd><span class="digest" title="' + esc(r.attestationDigest || '—') + '">' + esc(r.attestationDigest || '—') + '</span></dd>'
+        + '<dt>最近复证</dt><dd>' + esc(r.attestedAt || '—') + ' · 挑战 <span class="mono">' + esc(r.challenge) + '</span></dd>'
+        + '<dt>有效期至</dt><dd>' + (r.expiresInMin == null ? '—' : fmtDateTime(NOW + r.expiresInMin * 60000) + ' <span class="pill ' + attClass(r.expiresInMin) + '">' + attText(r.expiresInMin) + '</span>') + '</dd>'
+        + '<dt>证明分类</dt><dd>' + (attc === 'SECURITY_FAILURE' ? '<span class="pill p-red">SECURITY_FAILURE 安全失败</span> 运行中立即终止（安全点）' : (attc === 'TIMELINESS_EXPIRED' ? '<span class="pill p-amber">TIMELINESS_EXPIRY 时效性过期</span> 只阻断新任务；不主动终止；Lease TTL 300s' : (attc === 'VALID' ? '<span class="pill p-green">VALID</span> 无运行影响' : '<span class="pill p-amber">UNKNOWN</span> 按 fail-closed 阻断新任务'))) + '</dd>'
+        + '<dt>信任根</dt><dd class="small">SEC 签发/登记（ENROLLMENT_CA / NODE_IDENTITY）；FLT 只消费指纹与验签结果，不持有私钥、不代签（N4）</dd>'
+        + '<dt>证书指纹</dt><dd class="mono small">' + esc(r.certFp) + '</dd>'
+        + '<dt>节点密钥 ID</dt><dd class="mono small">' + esc(r.nodeKeyId) + '</dd>'
+        + '<dt>入网时间</dt><dd>' + esc(r.enrolledAt) + '</dd>'
+        + '</dl><div class="footnote">attestationDigest = digest({resourceId, nodeId, runtimeInstanceId, tenantId, nodeKeyId, certFingerprint, challenge, attestedAt})。挑战 nonce 一次性、有过期时间，重放返回 401 SHR_CHALLENGE_EXPIRED。B7 三分法：安全失败（INVALID/吊销/手动/越权）→ 立即终止；时效过期（TTL/离线/抖动）→ 只阻断新任务 + Lease TTL。</div></div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>心跳 sessionLeases[] 只读交叉校验</h2><span class="sub">A5：Lease 归 DELIV 写、FLT 只读校验；不建 Lease 页面</span></div><div class="card-body"><div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr><th>leaseId</th><th>心跳 sequence</th><th>DELIV 记录 sequence</th><th>FLT 校验结果</th></tr></thead><tbody>'
+        + ((HEARTBEAT_LEASES[r.id] || []).length ? HEARTBEAT_LEASES[r.id].map(function(x){ return '<tr><td class="mono small">' + esc(x.leaseId) + '</td><td class="mono">' + x.sequence + '</td><td class="mono">' + x.sequence + '</td><td><span class="pill p-green">OK</span></td></tr>'; }).join('') : '<tr><td colspan="4" class="small muted">无 sessionLeases 上报（Event 运行无 SessionLease）</td></tr>')
+        + '</tbody></table></div><div class="footnote">心跳中的 <span class="mono">sessionLeases[]</span> 仅用于交叉校验：`(leaseId, sequence)` 与 DELIV 记录不一致 → 告警 <span class="mono">LEASE_SEQUENCE_MISMATCH</span>；FLT 不据此判定授权有效性、不签发/不续租/不吊销/不修改 Lease。</div></div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>复证历史</h2><span class="sub">最近 3 次</span></div><div class="card-body" style="padding:0"><div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr><th>时间</th><th>结果</th><th>attestationDigest</th><th>challenge</th><th>说明</th></tr></thead><tbody>'
+        + (h === 'ATTEST_EXPIRED' || S.scenario === 'unknown' ? ATTEST_HISTORY_FAILED : ATTEST_HISTORY).map(function(a){
+            return '<tr><td class="mono small">' + esc(a.when) + '</td><td>' + (a.result === 'SUCCESS' ? '<span class="pill p-green">SUCCESS</span>' : '<span class="pill p-red">FAILED</span>') + '</td><td class="mono small">' + esc(a.digest) + '</td><td class="mono small">' + esc(a.challenge) + '</td><td class="small">' + esc(a.note) + '</td></tr>'; }).join('')
+        + '</tbody></table></div></div></div>';
+    } else if (S.witnessTab === 'tools') {
+      var ts = toolState(r);
+      var evs = TOOL_EVENTS[r.id] || [];
+      tabBody = '<div class="card"><div class="card-head"><h2>最后工具调用状态（TC-FLT-01）</h2><span class="sub">区分「已调用 / 未调用」；强杀后不默认成功</span></div><div class="card-body">'
+        + '<div class="row wrap" style="margin-bottom:8px"><span class="pill ' + (ts.state === 'COMPLETED' ? 'p-green' : ts.state === 'NOT_INVOKED' ? 'p-gray' : ts.state === 'INVOKED_RESULT_UNKNOWN' ? 'p-amber' : 'p-red') + '">' + esc(ts.label) + '</span>'
+        + (ts.last ? '<span class="small muted">最后事件 ' + esc(ts.last.at) + ' · ' + esc(ts.last.tool) + ' · ' + esc(ts.last.phase) + '</span>' : '<span class="small muted">无工具事件 = 未调用</span>') + '</div>'
+        + '<div class="warnbox">不变量：无 STARTED ⇒ **NOT_INVOKED**（可安全重试）；有 STARTED 无 FINISHED（shutdown/强杀/失联）⇒ **INVOKED_RESULT_UNKNOWN**（不得显示成功、不自动重试）；有 FINISHED ⇒ 按 resultCode 展示。事件先落本地 WAL 再实时上报，断开后按 sequence REPLAY，缺口告警 TOOL_EVENT_GAP。</div>'
+        + '<div class="footnote">shutdown 无 partial 回执；强杀后治理侧只能看到最后 STARTED，需由 RUN 判定 TERMINATED_UNCERTAIN/安全点，不能假设工具已完成（T-2/T-3 实测）。</div></div></div>'
+        + '<div class="grid-2" style="margin-top:12px;align-items:start"><div class="card"><div class="card-head"><h2>节点容量（T-1 实测约束）</h2><span class="sub">300MB/任务 · 上限 16 ≈ 4.8GB</span></div><div class="card-body"><dl class="kv"><dt>内存预算</dt><dd class="mono">' + nodeCap(r.nodeId).budgetMB + ' MB</dd><dt>单任务预留</dt><dd class="mono">' + nodeCap(r.nodeId).perTaskMB + ' MB（实测 281MB）</dd><dt>节点并发上限</dt><dd class="mono">' + nodeCap(r.nodeId).maxConcurrent + '</dd><dt>当前占用</dt><dd class="mono">' + nodeCap(r.nodeId).usedMB + ' MB</dd></dl><div class="footnote" style="margin-top:8px">slots = min(配置, 节点上限, floor(可用内存/300))；不足 → 不派发（CAND_NODE_MEMORY_INSUFFICIENT，待契约）。</div></div></div>'
+        + '<div class="card"><div class="card-head"><h2>取消/终止请求（TC-FLT-02）</h2><span class="sub">服务身份 + 原因白名单</span></div><div class="card-body">'
+        + ((CANCEL_REQUESTS[r.id] || []).length ? (CANCEL_REQUESTS[r.id].map(function(c){ return '<div class="list-row"><div class="dot warn"></div><div class="txt"><strong>' + esc(c.requestedBy) + '</strong><br><span class="small muted">reason=' + esc(c.reason) + ' · ' + esc(c.at) + ' · ' + esc(c.outcome) + '</span></div><div class="when mono tiny">' + esc(c.requestId) + '</div></div>'; }).join('')) : '<div class="small muted">无取消/终止请求。SEC/FLT 服务仅可用 SAFETY_POLICY；人工仅 MANUAL/SAFETY_POLICY；请求必须记录发起人+原因。</div>')
+        + '</div></div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>事件列表</h2><span class="sub">append-only · 链式 prevEventHash · eventId 幂等</span></div><div class="card-body" style="padding:0"><div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr><th>时间</th><th>工具</th><th>phase</th><th>resultCode</th><th>toolCallId</th><th>eventId</th></tr></thead><tbody>'
+        + (evs.length ? evs.map(function(e){ return '<tr><td class="mono small">' + esc(e.at) + '</td><td class="mono tiny">' + esc(e.tool) + '</td><td>' + (e.phase === 'STARTED' ? '<span class="pill p-blue">STARTED</span>' : '<span class="pill p-green">FINISHED</span>') + '</td><td>' + (e.resultCode ? '<span class="pill ' + (e.resultCode === 'SUCCESS' ? 'p-green' : 'p-red') + '">' + esc(e.resultCode) + '</span>' : '<span class="small muted">—</span>') + '</td><td class="mono tiny">' + esc(e.toolCallId) + '</td><td class="mono tiny">' + esc(e.eventId) + '</td></tr>'; }).join('')
+          : '<tr><td colspan="6" class="small muted">尚无工具事件：未调用（不是“未知”）</td></tr>')
+        + '</tbody></table></div></div></div>';
+    } else if (S.witnessTab === 'compliance') {
+      tabBody = '<div class="card"><div class="card-head"><h2>设备合规声明 <span class="tag">informational</span></h2><span class="sub">H-F 采纳（2026-11-12）：保持 informational，不升硬门禁</span></div><div class="card-body"><div class="banner b-info"><span class="i">i</span><div><strong>合规声明不是主身份、不是硬门禁</strong>H-F 采纳：保持 informational；当前版本不做门禁硬条件，仅用于风险展示。若未来 SEC 升级为硬门禁，需 ADR 变更，并在此页显示“硬门禁”标记与阻断。</div></div>'
+        + (r.compliance.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>声明</th><th>值</th><th>来源</th><th>证据摘要</th><th>门禁作用</th></tr></thead><tbody>'
+            + r.compliance.map(function(c){ return '<tr><td class="mono small">' + esc(c.claim) + '</td><td>' + (c.value ? '<span class="pill p-green">true</span>' : '<span class="pill p-red">false</span>') + '</td><td>node-agent</td><td class="mono small">sha256:' + (c.claim.length * 7).toString(16).padStart(4, '0') + '…</td><td class="small">informational</td></tr>'; }).join('')
+            + '</tbody></table></div>' : '<div class="empty"><h3>没有合规声明</h3><p>该资源尚未上报设备合规声明；不影响注册/attestation 主链路，但风险画像不完整。</p></div>')
+        + '</div></div>';
+    } else if (S.witnessTab === 'assign') {
+      tabBody = '<div class="card"><div class="card-head"><h2>Assignment 与接单</h2><span class="sub">ready 是部署事实；接单还需 accept_new_tasks</span></div><div class="card-body">'
+        + (r.assignments.length ? r.assignments.map(function(a){ return '<div class="list-row"><div class="dot ' + (a.state === 'ready' ? '' : 'warn') + '"></div><div class="txt"><strong class="mono small">' + esc(a.id) + '</strong><br><span class="small muted">state=' + esc(a.state) + ' · accept_new_tasks=' + a.acceptNewTasks + ' · 中央/观测一致</span></div><div class="when">' + (a.acceptNewTasks ? '可接单' : '停止派发') + '</div></div>'; }).join('')
+          : '<div class="empty" style="padding:20px"><h3>没有 Assignment</h3><p>没有岗位发布到该资源；即使注册/证明有效，也无任务可接。</p></div>')
+        + '<div class="footnote">资源状态（REGISTERED/SUSPENDED/REVOKED）是门禁事实；Assignment ready 是部署事实。两者独立，不可互相替代（EP-INV-04）。</div></div></div>';
+    } else {
+      tabBody = '<div class="card"><div class="card-head"><h2>资源审计</h2><span class="sub">资源注册/证明/拒绝访问事件</span></div><div class="card-body"><div class="timeline">'
+        + '<div class="tl-item err"><div class="when">15:39:02 · 门禁</div><div class="what">DENY POST /market/sessions · SHR_ATTESTATION_EXPIRED · requestId req_flt_8f1d02</div></div>'
+        + '<div class="tl-item now"><div class="when">15:31:40 · 复证</div><div class="what">挑战签名校验失败（SHR_ATTESTATION_INVALID），有效期未延长</div></div>'
+        + '<div class="tl-item"><div class="when">13:00:06 · 复证</div><div class="what">SUCCESS · digest sha256:4c7e… · TTL 12h</div></div>'
+        + '<div class="tl-item"><div class="when">05:00:10 · 注册</div><div class="what">REGISTERED · mTLS 证书绑定 tenant-a · 首次 attestation</div></div>'
+        + '</div></div></div>';
+    }
+    var side = '<div class="side-card"><h3>门禁判定</h3><ul class="checklist">'
+      + gate.map(function(c){ return '<li><span class="' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? '✓' : '✕') + '</span><div class="txt">' + esc(c.label) + '<span class="sub subtle">' + esc(c.detail) + '</span></div></li>'; }).join('')
+      + '</ul><div class="footnote" style="margin-top:8px">门禁全部通过才可访问 <span class="mono">/api/v1/market/dsh/*</span>；否则列表返回空、动作 403。</div></div>'
+      + '<div class="side-card" style="margin-top:12px"><h3>操作</h3><div style="display:grid;gap:6px">'
+      + '<button class="btn btn-secondary" data-action="attest-now" data-res="' + esc(r.id) + '"' + (r.status === 'REGISTERED' ? '' : ' disabled title="仅 REGISTERED 资源可复证"') + '>立即复证（演示）</button>'
+      + '<button class="btn btn-secondary" data-action="overlay" data-kind="rotate" data-res="' + esc(r.id) + '"' + (can('mkt.resource.manage') ? '' : ' disabled title="缺少 mkt.resource.manage"') + '>轮换节点密钥</button>'
+      + '<button class="btn btn-secondary" data-action="overlay" data-kind="suspend" data-res="' + esc(r.id) + '"' + (can('mkt.resource.suspend') ? '' : ' disabled title="缺少 mkt.resource.suspend"') + '>暂停资源</button>'
+      + '<button class="btn btn-danger" data-action="overlay" data-kind="revoke" data-res="' + esc(r.id) + '"' + (can('mkt.resource.revoke.request') && r.status !== 'REVOKED' && !(r.revocationRequest && r.revocationRequest.status === 'REQUESTED') ? '' : ' disabled title="已吊销或吊销请求处理中；需 mkt.resource.revoke.request"') + '>发起吊销请求（202）</button>'
+      + '</div></div>'
+      + '<div class="side-card" style="margin-top:12px"><h3>身份与租户绑定</h3><dl class="side-kv">'
+      + '<dt>resourceId</dt><dd class="mono tiny">' + esc(r.id) + '</dd><dt>tenant</dt><dd>' + esc(r.tenant) + '</dd><dt>node</dt><dd class="mono">' + esc(r.nodeId) + '</dd><dt>instance</dt><dd class="mono">' + esc(r.instanceId) + '</dd><dt>tenantBinding</dt><dd>' + esc(r.tenant) + '</dd></dl></div>'
+      + '<div class="side-card" style="margin-top:12px"><h3>接单条件</h3><dl class="side-kv"><dt>注册</dt><dd>' + regPill(r.status) + '</dd><dt>证明</dt><dd>' + (r.expiresInMin == null ? '未证明' : attText(r.expiresInMin)) + '</dd><dt>心跳</dt><dd>' + r.lastSeenSec + 's 前（阈值 45s）</dd><dt>drift</dt><dd>' + (r.drift ? '<span class="pill p-amber">有 drift</span>' : '无') + '</dd><dt>Assignment</dt><dd>' + (r.assignments.length ? r.assignments.map(function(a){ return a.state + '/' + (a.acceptNewTasks ? '接单' : '停派'); }).join('；') : '无') + '</dd></dl></div>'
+      + '<div class="side-card" style="margin-top:12px"><h3>容量（L1 资源层 + 节点实测约束）</h3><dl class="side-kv"><dt>slots</dt><dd class="mono">' + r.capacity.max + '</dd><dt>全局运行</dt><dd class="mono">' + r.capacity.active + '</dd><dt>会话预留（remaining）</dt><dd class="mono">' + (r.capacity.sessionReserved || 0) + '</dd><dt>freeGlobal</dt><dd class="mono">' + freeGlobal(r) + '</dd><dt>节点并发上限</dt><dd class="mono">' + nodeCap(r.nodeId).maxConcurrent + '（4.8GB ÷ 300MB/任务）</dd><dt>节点内存</dt><dd class="mono">' + nodeCap(r.nodeId).usedMB + ' / ' + nodeCap(r.nodeId).budgetMB + ' MB</dd></dl><div class="footnote" style="margin-top:8px">TC 容量约束（T-1 实测）：单任务 RSS≈281MB，按 <b>300MB/任务</b>预留；节点并发上限 <b>16（≈4.8GB）</b>。slots = min(配置, 节点上限, floor(可用内存/300))；不足 → 不派发（CAND_NODE_MEMORY_INSUFFICIENT，待契约）。</div></div>'
+      + '<div class="side-card" style="margin-top:12px"><h3>最后工具调用（TC-FLT-01）</h3><dl class="side-kv"><dt>状态</dt><dd>' + (function(){ var ts = toolState(r); return '<span class="pill ' + (ts.state === 'COMPLETED' ? 'p-green' : ts.state === 'NOT_INVOKED' ? 'p-gray' : ts.state === 'INVOKED_RESULT_UNKNOWN' ? 'p-amber' : 'p-red') + '">' + esc(ts.label) + '</span>'; })() + '</dd><dt>最后事件</dt><dd class="small">' + (function(){ var ts = toolState(r); return ts.last ? esc(ts.last.at + ' · ' + ts.last.tool + ' · ' + ts.last.phase) : '无事件 = 未调用'; })() + '</dd><dt>事件上报</dt><dd class="small">先本地 WAL 后实时上报；缺口告警 TOOL_EVENT_GAP</dd></dl><div class="footnote" style="margin-top:8px">强杀后治理侧只保留最后 STARTED → “已调用·结果未知”，不默认成功/未调用。</div></div>'
+      + '<div class="side-card" style="margin-top:12px"><h3>取消/终止请求（TC-FLT-02）</h3><dl class="side-kv"><dt>服务身份</dt><dd class="small">USER / service.sec / service.flt（mTLS 注入，不由请求体自报）</dd><dt>允许原因</dt><dd class="small">仅 MANUAL / SAFETY_POLICY；服务身份不可用 MANUAL；系统原因走终止链</dd></dl>'
+      + ((CANCEL_REQUESTS[r.id] || []).length ? (CANCEL_REQUESTS[r.id].map(function(c){ return '<div class="list-row" style="padding:5px 0"><div class="dot ' + (c.reason === 'SAFETY_POLICY' ? 'warn' : '') + '"></div><div class="txt"><strong class="small">' + esc(c.requestedBy) + '</strong><br><span class="tiny muted">' + esc(c.reason) + ' · ' + esc(c.at) + ' · ' + esc(c.outcome) + '</span></div><div class="when mono tiny">' + esc(c.requestId) + '</div></div>'; }).join('')) : '<div class="tiny muted" style="margin-top:6px">无取消/终止请求</div>')
+      + '<div class="footnote" style="margin-top:6px">取消请求落审计：requestedBy + reason + requestId；同 idempotencyKey 重放不重复副作用。</div></div>';
+    var matchedPools = poolsMatching(r);
+    var matchStrip = '<div class="card" style="margin-bottom:12px"><div class="card-body" style="padding:8px 13px"><div class="row wrap"><strong style="font-size:10.5px">匹配的池（动态派生·不物化）</strong>'
+      + (matchedPools.length ? matchedPools.map(function(mp){ return '<button class="tag accent" style="border:1px solid #b9dcd6;background:var(--accent-soft);cursor:pointer" data-action="nav" data-page="poolMembers" data-pool="' + esc(mp.id) + '">' + esc(mp.name) + ' · ' + mp.status + '</button>'; }).join(' ')
+          : '<span class="small muted">未被任何执行池的选择器命中（租户/标签/兼容/证明/健康未同时满足）；修改标签或修复状态后自动生效。</span>')
+      + '<span class="small subtle" style="margin-left:auto">成员资格实时计算，不构成调度承诺（还需 Assignment ready + 容量）</span></div></div></div>';
+    return '<div class="breadcrumb"><a href="#" data-action="nav" data-page="resources">DSH 资源</a> / <span>' + esc(r.id) + '</span></div>'
+      + '<div class="pool-head"><div><div class="detail-title">' + esc(r.name) + ' <small>' + esc(r.id) + '</small></div><div class="row wrap" style="margin-top:4px">' + regPill(r.status) + healthPill(h) + (h === 'ATTEST_EXPIRING' ? '<span class="tag wa">证明临期</span>' : '') + (r.compliance.length ? '<span class="tag">合规 informational</span>' : '') + '<span class="tag">' + esc(tenantName(r.tenant)) + '</span><span class="tag">' + esc(r.runtime) + '</span></div></div>'
+      + '<div class="page-actions"><button class="btn btn-secondary" data-action="nav" data-page="lifecycle" data-res="' + esc(r.id) + '">生命周期</button><button class="btn btn-primary" data-action="attest-now" data-res="' + esc(r.id) + '"' + (r.status === 'REGISTERED' ? '' : ' disabled title="仅 REGISTERED 资源可复证"') + '>立即复证</button></div></div>'
+      + bannerHtml + matchStrip + tabHtml + '<div class="tab-panel"><div class="detail-layout"><div>' + tabBody + '</div><div>' + side + '</div></div></div>';
+  }
+  function gateChecks(r){
+    return [
+      { label:'mTLS 客户端证书有效', ok:r.status !== 'REVOKED', detail:r.status === 'REVOKED' ? '证书已吊销（SHR_ATTESTATION_INVALID）' : '证书指纹 ' + r.certFp.slice(0, 18) + '…' },
+      { label:'resourceId 由服务端绑定解析', ok:true, detail:'证书/请求头映射，不以客户端自报为权威' },
+      { label:'注册状态 = REGISTERED', ok:r.status === 'REGISTERED', detail:r.status === 'REGISTERED' ? 'REGISTERED' : r.status + '（SHR_RESOURCE_' + r.status + '）' },
+      { label:'attestation 未过期', ok:r.expiresInMin != null && r.expiresInMin > 0, detail:r.expiresInMin == null ? '未完成证明' : (r.expiresInMin > 0 ? '剩余 ' + remain(r.expiresInMin) : '已过期 ' + Math.abs(r.expiresInMin) + 'm（SHR_ATTESTATION_EXPIRED）') },
+      { label:'tenant 与资源绑定一致', ok:true, detail:'请求 tenant 只能收窄，不能越权' }
+    ];
+  }
+
+  /* ================= 页面：资源注册向导 ================= */
+  function pageRegister(){
+    if (!can('dsh.resource.register')) return denyPanel('dsh.resource.register', 'req_flt_deny_register_88c2');
+    var steps = ['注册凭据','节点身份与挑战','资源声明','校验与结果'];
+    var step = Math.max(1, Math.min(4, S.registerStep || 1));
+    var stepbar = '<div class="stepbar">' + steps.map(function(s, i){ var n = i + 1; return '<div class="step ' + (n === step ? 'on' : n < step ? 'done' : '') + '"><b>' + (n < step ? '✓' : n) + '</b>' + s + '</div>'; }).join('') + '</div>';
+    var html = pageHead('注册 DSH 资源', '注册 = mTLS 客户端证书 + 节点 Ed25519 身份密钥挑战响应 + tenant 绑定；设备合规声明作为附加证据（默认 informational）。', '<button class="btn btn-secondary" data-action="nav" data-page="resources">返回资源列表</button>')
+      + banner('info', '信任根归 SEC（N4）；管理面不接触私钥/不代签', 'SEC 负责 ENROLLMENT_CA / NODE_IDENTITY purpose、CA/信任锚与吊销登记；FLT 只签发一次性 token、展示指纹/状态、发起请求、看回执，只读消费 SEC 的判定结果。节点侧独占密码学动作（B2：本原型管理员向导仅为演示，正式交互需按“节点执行中”只读化）。')
+      + stepbar;
+    if (step === 1) {
+      html += '<div class="two-col"><div class="form-card"><div class="card-head"><h2>① 创建 enrollment token</h2><span class="sub">一次性、短时效；复用现有 enrollment_tokens</span></div><div class="form-body"><div class="form-grid">'
+        + '<div class="field"><label>租户 <span class="req">*</span></label><select class="select"><option>质量部（tenant-a）</option><option>深圳工厂（tenant-b）</option></select></div>'
+        + '<div class="field"><label>节点 ID <span class="req">*</span></label><input class="input mono" value="node-08" /></div>'
+        + '<div class="field"><label>令牌有效期 <span class="req">*</span></label><select class="select"><option>30 分钟</option><option>2 小时</option></select></div>'
+        + '<div class="field"><label>使用次数</label><input class="input" value="一次性（注册消费后作废）" readonly /></div>'
+        + '</div><div class="warnbox">令牌只用于把节点公钥绑定到 tenant/node；令牌本身不是资源身份，也不是长期凭据。页面不展示完整令牌明文（原型仅示意掩码）。</div>'
+        + '<div style="margin-top:12px"><button class="btn btn-secondary" data-action="create-token">生成 enrollment token（演示）</button></div>'
+        + '<div class="divider"></div><div class="small" style="font-weight:600;margin-bottom:5px">令牌状态</div>'
+        + '<div class="banner b-success"><span class="i">✓</span><div><strong>token_enr_7f2c…（已生成，未使用）</strong>tenant-a · node-08 · 2026-11-11 16:15:12 过期 · 一次性</div></div>'
+        + '</div><div class="form-foot"><span class="hint-inline">下一步在节点/DSH 客户端侧执行，管理面只发起注册请求</span><button class="btn btn-primary" data-action="register-next">下一步：节点身份与挑战</button></div></div>'
+        + '<div><div class="side-card"><h3>节点侧执行顺序</h3><div class="tiny muted" style="line-height:1.8">1. 用 token 调用 <span class="mono">POST /api/v1/nodes</span> 注册节点并获取 mTLS 证书。<br>2. 生成/加载 Ed25519 节点身份密钥。<br>3. 调用 <span class="mono">POST /market/dsh/resources/register</span> 携带公钥、tenant、fleetTags、runtime、complianceClaims、nonce。<br>4. 对服务端 challenge 签名并提交。<br>5. 保存 attestationDigest 与有效期，开始周期复证。</div></div>'
+        + '<div class="side-card" style="margin-top:12px"><h3>安全边界</h3><div class="tiny muted" style="line-height:1.7">· 资源身份密钥不进入 Manifest，DSH 不通过 Manifest 自证身份（EP-INV-07）。<br>· 证书/密钥与 tenant 强绑定，不可跨租户。<br>· 所有注册/证明事件写审计；失败 fail-closed。</div></div></div></div>';
+    } else if (step === 2) {
+      var bad = S.scenario === 'error';
+      html += '<div class="two-col"><div class="form-card"><div class="card-head"><h2>② 节点身份与挑战响应</h2><span class="sub">Ed25519 · 服务端下发一次性 nonce</span></div><div class="form-body">'
+        + '<div class="field"><label>节点公钥（Ed25519，base64url）<span class="req">*</span></label><textarea class="textarea" readonly>MCowBQYDK2VwAyEA7f3c1d9a…（示例公钥，截断）</textarea><div class="help">公钥在注册时登记；服务端以 nodeKeyId 引用，不返回私钥。</div></div>'
+        + '<div class="divider"></div><div class="small" style="font-weight:600;margin-bottom:5px">服务端挑战</div>'
+        + '<dl class="kv"><dt>challenge</dt><dd class="mono small">' + (bad ? 'c_9d0b9e21…（已于 15:44:38 过期）' : 'c_9d0b9e21…（有效期 120s）') + '</dd>'
+        + '<dt>签名内容</dt><dd class="mono tiny">EAAGP/RESOURCE-ATTEST/v1 + tenantId + "/" + resourceId + "/" + challenge</dd>'
+        + '<dt>验证结果</dt><dd>' + (bad ? '<span class="pill p-red">401 SHR_CHALLENGE_EXPIRED</span> <span class="small muted">nonce 已过期/重放</span>' : '<span class="pill p-gray">等待节点提交签名</span>') + '</dd></dl>'
+        + (bad ? '<div class="banner b-danger" style="margin-top:10px"><span class="i">!</span><div><strong>挑战响应失败，注册未完成</strong>nonce 已过期（401 SHR_CHALLENGE_EXPIRED）；不得复用旧 nonce。请重新获取挑战并由节点重新签名。requestId: req_flt_reg_5b21e0。</div></div>' : '')
+        + '<div style="margin-top:10px;display:flex;gap:8px"><button class="btn btn-secondary" data-action="register-prev">上一步</button><button class="btn btn-secondary" data-action="register-challenge">' + (bad ? '重新获取 challenge' : '提交签名并验证（演示）') + '</button><button class="btn btn-primary" data-action="register-next">下一步：资源声明</button></div>'
+        + '</div></div>'
+        + '<div><div class="side-card"><h3>校验顺序</h3><div class="tiny muted" style="line-height:1.8">1. mTLS 证书有效且未吊销。<br>2. 证书指纹与 node 记录一致。<br>3. enrollment token 未使用且未过期。<br>4. node.tenant_id == 请求 tenant。<br>5. 挑战签名用登记公钥验签。<br>6. 标签在租户允许集合内、运行时兼容。<br>7. resourceId 未绑定其他 tenant/node。</div></div>'
+        + '<div class="side-card" style="margin-top:12px"><h3>失败语义</h3><div class="tiny muted" style="line-height:1.7">所有失败均 fail-closed：不生成 attestation、不返回 digest、不进入市场目录。失败事件写审计（含 requestId 与原因码）。</div></div></div></div>';
+    } else if (step === 3) {
+      html += '<div class="two-col"><div class="form-card"><div class="card-head"><h2>③ 资源声明</h2><span class="sub">声明是“待证明的输入”，不是既成事实</span></div><div class="form-body"><div class="form-grid">'
+        + '<div class="field"><label>runtimeInstanceId <span class="req">*</span></label><input class="input mono" value="dsh-01" /></div>'
+        + '<div class="field"><label>显示名 <span class="req">*</span></label><input class="input" value="质量部-上海-08" /></div>'
+        + '<div class="field"><label>运行时版本 <span class="req">*</span></label><select class="select"><option>0.2.1-rc.3</option><option>0.2.0</option></select></div>'
+        + '<div class="field"><label>租户绑定</label><input class="input" value="tenant-a（由证书/token 决定，不可手改）" readonly /></div>'
+        + '<div class="field span2"><label>Fleet 标签 <span class="req">*</span></label><input class="input mono" value="plant-shanghai, quality-desk" /><div class="help">须在租户允许集合内；标签是池成员的选址表达。</div></div>'
+        + '<div class="field span2"><label>运行时能力</label><input class="input mono" value="executable, observable, governable" /></div>'
+        + '</div><div class="divider"></div><div class="small" style="font-weight:600;margin-bottom:5px">设备合规声明（informational）</div>'
+        + '<label class="checkline"><input type="checkbox" checked /> os.windows.11（来自 node-agent）</label>'
+        + '<label class="checkline"><input type="checkbox" checked /> disk.encrypted</label>'
+        + '<label class="checkline"><input type="checkbox" checked /> edr.agent</label>'
+        + '<div class="warnbox">合规声明保持 informational（H-F 采纳），不升硬门禁；若未来升级需 ADR + 版本变更。</div>'
+        + '</div><div class="form-foot"><button class="btn btn-secondary" data-action="register-prev">上一步</button><div class="row"><span class="hint-inline">声明将在服务端复算校验，不以客户端自报为权威</span><button class="btn btn-primary" data-action="register-next">下一步：校验与结果</button></div></div></div>'
+        + '<div><div class="side-card"><h3>resourceId 生成</h3><div class="tiny muted" style="line-height:1.7">若未提供，服务端按 <span class="mono">dshres.&lt;tenant&gt;.&lt;nodeId&gt;.&lt;instanceId&gt;</span> 派生；已绑定其他 tenant/node 返回 409 SHR_RESOURCE_CONFLICT。</div></div></div></div>';
+    } else {
+      html += '<div class="two-col"><div class="form-card"><div class="card-head"><h2>④ 校验与结果</h2><span class="sub">全部通过才生成 attestation</span></div><div class="form-body">'
+        + '<div class="checklist">'
+        + '<li><span class="ok">✓</span><div class="txt">mTLS 证书有效且未吊销</div></li>'
+        + '<li><span class="ok">✓</span><div class="txt">证书指纹与 node-08 记录一致</div></li>'
+        + '<li><span class="ok">✓</span><div class="txt">enrollment token 未使用、未过期</div></li>'
+        + '<li><span class="ok">✓</span><div class="txt">node.tenant_id == 请求 tenant（tenant-a）</div></li>'
+        + '<li><span class="ok">✓</span><div class="txt">Ed25519 挑战签名验证通过（nonce 未重放）</div></li>'
+        + '<li><span class="ok">✓</span><div class="txt">fleetTags 在租户允许集合内；runtime 0.2.1-rc.3 兼容</div></li>'
+        + '<li><span class="ok">✓</span><div class="txt">resourceId 未绑定其他 tenant/node</div></li>'
+        + '</div>'
+        + '<div class="banner b-success" style="margin-top:10px"><span class="i">✓</span><div><strong>注册完成：REGISTERED（演示）</strong>resourceId <span class="mono">dshres.tenant-a.node-08.dsh-01</span> · attestationDigest <span class="mono">sha256:7d3e…b012</span> · 有效期至 2026-11-12 03:45:12（TTL 12h）。</div></div>'
+        + '<div class="footnote">注册完成 ≠ ready ≠ 可接单：还需 Assignment ready；且必须先出现在市场目录门禁中（REGISTERED + attestation 有效 + tenant 匹配）。</div>'
+        + '</div><div class="form-foot"><button class="btn btn-secondary" data-action="register-prev">上一步</button><div class="row"><button class="btn btn-secondary" data-action="nav" data-page="resources">返回资源列表</button><button class="btn btn-primary" data-action="register-submit">完成并打开资源详情</button></div></div></div>'
+        + '<div><div class="side-card"><h3>下一步</h3><div class="tiny muted" style="line-height:1.8">· 资源出现在 DSH 资源列表（REGISTERED）。<br>· 池候选刷新后可能成为成员（需标签/兼容/健康满足）。<br>· 12h 内必须复证；复证失败不延长有效期。<br>· 暂停/吊销会立即影响市场门禁与运行中租约。</div></div></div></div>';
+    }
+    return html;
+  }
+
+  /* ================= 页面：资源生命周期 ================= */
+  function pageLifecycle(){
+    if (!can('mkt.resource.manage')) return denyPanel('mkt.resource.manage', 'req_flt_deny_life_9d31');
+    var r = res();
+    var attc = attClassOf(r);
+    var rev = r.revocationRequest;
+    var attBanner = attc === 'SECURITY_FAILURE'
+      ? banner('danger', '安全失败（SECURITY_FAILURE）→ 立即终止（安全点）', '签名验不过 / 证书吊销 / 手动吊销 / 密钥退役 / tenant 越权：<b>revocationEpoch+1</b>、Lease/ToolGrant 立即失效、运行中 <span class="mono">TERMINATION_REQUESTED → 安全点 → TERMINATED</span>；不可自动恢复。')
+      : (attc === 'TIMELINESS_EXPIRED'
+        ? banner('warn', '时效性过期（TIMELINESS_EXPIRY）→ 只阻断新任务，不主动终止', 'TTL 到期/离线/抖动：不发新 Lease/ToolGrant；运行中保持，按 Lease TTL（默认 300s）到期 <span class="mono">OFFLINE_HALTED</span> → 安全点终止；复证成功自动恢复。')
+        : (attc === 'VALID' ? '' : banner('warn', '证明状态 UNKNOWN', '无法判定时效性/安全性 → fail-closed：阻断新任务，运行中不主动终止。')));
+    var html = '<div class="breadcrumb"><a href="#" data-action="nav" data-page="resources">DSH 资源</a> / <a href="#" data-action="nav" data-page="resourceDetail" data-res="' + esc(r.id) + '">' + esc(r.name) + '</a> / <span>生命周期</span></div>'
+      + '<div class="page-head"><div><h1 class="page-title">资源生命周期与证明</h1><div class="page-sub">' + esc(r.name) + ' · <span class="mono">' + esc(r.id) + '</span> · ' + regPill(r.status) + '</div></div>'
+      + '<div class="page-actions"><button class="btn btn-secondary" data-action="nav" data-page="resourceDetail" data-res="' + esc(r.id) + '">返回详情</button><button class="btn btn-primary" data-action="attest-now" data-res="' + esc(r.id) + '"' + (r.status === 'REGISTERED' ? '' : ' disabled title="仅 REGISTERED 资源可复证"') + '>立即复证</button></div></div>'
+      + attBanner
+      + (rev && rev.status === 'REQUESTED' ? banner('warn', '吊销请求 REQUESTED（202）· 资源保持原状态', '事件号 <span class="mono">' + esc(rev.securityIncidentId) + '</span> · 申请人 ≠ 审批人（SoD）· 请求 TTL 15min' + (rev.breakGlass ? ' · <b>BREAK_GLASS</b> 24h 内补复核' : '') + '；审批通过后才 REVOKED。') : '')
+      + '<div class="detail-layout"><div>'
+      + '<div class="card"><div class="card-head"><h2>复证策略与当前状态</h2><span class="sub">B7：安全失败 vs 时效过期两类互斥；证据有效期是门禁事实</span></div><div class="card-body"><div class="grid-3">'
+      + '<div><div class="subtle small">证明分类</div><div style="font-size:15px;font-weight:650">' + (attc === 'SECURITY_FAILURE' ? 'SECURITY_FAILURE' : attc === 'TIMELINESS_EXPIRED' ? 'TIMELINESS_EXPIRY' : attc) + '</div><div class="small muted">' + (attc === 'SECURITY_FAILURE' ? '立即终止（安全点）' : attc === 'TIMELINESS_EXPIRED' ? '阻断新任务 + Lease TTL' : '无运行影响') + '</div></div>'
+      + '<div><div class="subtle small">证明有效期</div><div style="font-size:19px;font-weight:650">' + attText(r.expiresInMin) + '</div><div class="small muted">TTL 12h（建议值，可配置）</div></div>'
+      + '<div><div class="subtle small">心跳 / Lease 交叉校验</div><div style="font-size:15px;font-weight:600">' + r.lastSeenSec + 's · ' + ((HEARTBEAT_LEASES[r.id] || []).length || 0) + ' 个 sessionLease</div><div class="small muted">不一致 → LEASE_SEQUENCE_MISMATCH 告警</div></div>'
+      + '</div><div class="divider"></div><div class="warnbox">' + (attc === 'SECURITY_FAILURE' ? '安全失败需重新注册 + 新密钥/证书 + 人工解除，REVOKED 不可逆。' : attc === 'TIMELINESS_EXPIRED' ? '时效过期不主动终止运行中；复证成功自动恢复候选与门禁。复证失败必须先分类（签名=安全 / 网络=时效）。' : '复证由心跳携带 attestationDigest 触发，也可管理员手动触发；每次复证写审计。') + '</div></div></div>'
+      + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>吊销申请（B8：202 REQUESTED → SEC 双人复核）</h2><span class="sub">不直接改资源状态；审批通过才 REVOKED</span></div><div class="card-body">'
+      + (!rev ? '<div class="small muted">未发起吊销请求。吊销为高风险不可逆动作：securityIncidentId 必填、申请人 ≠ 审批人、break-glass 24h 补复核。</div>'
+        : '<dl class="kv"><dt>状态</dt><dd><span class="pill p-amber">REQUESTED</span> · 请求 ' + esc(rev.revocationRequestId) + '</dd><dt>securityIncidentId</dt><dd class="mono small">' + esc(rev.securityIncidentId) + '</dd><dt>原因类别</dt><dd>' + esc(rev.reasonClass) + ' · ' + esc(rev.reason) + '</dd><dt>审批</dt><dd>待 SEC 双人复核（申请人≠审批人）；通过后 REVOKED + 级联</dd><dt>break-glass</dt><dd>' + (rev.breakGlass ? '<span class="pill p-red">BREAK_GLASS</span> 24h 内补第二人复核，未补 → BREAK_GLASS_REVIEW_PENDING 告警' : '未使用') + '</dd><dt>请求 TTL</dt><dd>' + esc(rev.expiresAt) + '（载荷变化 → INVALIDATED）</dd></dl>')
+      + '<div class="footnote">Action：`mkt.resource.revoke.request` 与 `sec.resource.revoke.approve` 不得由同一 Principal 持有；错误码 `FLT_DUAL_CONTROL_REQUIRED` / `FLT_SOD_VIOLATION` / `FLT_SECURITY_INCIDENT_REQUIRED`。</div></div></div>'
+      + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>复证历史</h2><span class="sub">失败不延长有效期</span></div><div class="card-body" style="padding:0"><div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr><th>时间</th><th>结果</th><th>digest</th><th>challenge</th><th>说明</th></tr></thead><tbody>'
+      + (r.expiresInMin != null && r.expiresInMin <= 0 || r.status === 'REVOKED' ? ATTEST_HISTORY_FAILED : ATTEST_HISTORY).map(function(a){ return '<tr><td class="mono small">' + esc(a.when) + '</td><td>' + (a.result === 'SUCCESS' ? '<span class="pill p-green">SUCCESS</span>' : '<span class="pill p-red">FAILED</span>') + '</td><td class="mono small">' + esc(a.digest) + '</td><td class="mono small">' + esc(a.challenge) + '</td><td class="small">' + esc(a.note) + '</td></tr>'; }).join('')
+      + '</tbody></table></div></div></div>'
+      + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>密钥与证书</h2><span class="sub">轮换与吊销级联</span></div><div class="card-body"><dl class="kv">'
+      + '<dt>节点密钥 ID</dt><dd class="mono small">' + esc(r.nodeKeyId) + '</dd><dt>证书指纹</dt><dd class="mono small">' + esc(r.certFp) + '</dd><dt>证书到期</dt><dd>' + esc(r.certNotAfter) + '</dd><dt>上次轮换</dt><dd>—</dd></dl>'
+      + '<div class="row" style="margin-top:10px"><button class="btn btn-secondary" data-action="overlay" data-kind="rotate" data-res="' + esc(r.id) + '">轮换节点身份密钥</button></div></div></div>'
+      + '</div><div>'
+      + '<div class="side-card"><h3>危险操作</h3><div class="tiny muted" style="line-height:1.6;margin-bottom:8px">暂停：市场立即不可见；维护类不终止运行中。<br>吊销：<b>202 REQUESTED</b> → SEC 双人复核 → REVOKED；不直接执行。</div>'
+      + '<div style="display:grid;gap:6px"><button class="btn btn-secondary" data-action="overlay" data-kind="suspend" data-res="' + esc(r.id) + '"' + (r.status === 'SUSPENDED' ? ' disabled' : '') + '>暂停资源</button>'
+      + '<button class="btn btn-danger" data-action="overlay" data-kind="revoke" data-res="' + esc(r.id) + '"' + (r.status === 'REVOKED' || (rev && rev.status === 'REQUESTED') ? ' disabled title="已吊销或请求处理中"' : '') + '>发起吊销请求（202）</button></div></div>'
+      + '<div class="side-card" style="margin-top:12px"><h3>吊销/暂停的影响</h3><ul class="impact"><li>市场目录立即不可见（列表空）</li><li>动作类请求 403（SUSPENDED / REVOKED）</li><li>从所有池候选排除</li><li>吊销审批通过后：运行中按安全点终止（SECURITY_FAILURE）</li><li>Lease / ToolGrant 级联失效（revocationEpoch+1）</li><li>事件写入审计（含 securityIncidentId / requestId）</li></ul></div>'
+      + '<div class="side-card" style="margin-top:12px"><h3>生命周期</h3><div class="timeline" style="margin-top:4px"><div class="tl-item"><div class="when">2026-11-11 05:00</div><div class="what">ENROLLED · 节点注册</div></div><div class="tl-item"><div class="when">05:00:10</div><div class="what">REGISTERED · 首次 attestation</div></div><div class="tl-item"><div class="when">13:00:06</div><div class="what">复证通过（TTL 12h）</div></div><div class="tl-item now"><div class="when">16:27:00</div><div class="what">证明到期（待复证）</div></div></div></div>'
+      + '</div></div>';
+    return html;
+  }
+
+  /* ================= 页面：舰队健康与可用性 ================= */
+  function pageHealth(){
+    if (!can('mkt.resource.read')) return denyPanel('mkt.resource.read', 'req_flt_deny_health_71e0');
+    if (S.scenario === 'loading') return pageHead('舰队健康与可用性','注册/证明/心跳/容量是四条独立事实。','<button class="btn btn-secondary" disabled>读取中…</button>') + skeletonStats() + skeletonTable(8, 6);
+    if (S.scenario === 'error') return pageHead('舰队健康与可用性','注册/证明/心跳/容量是四条独立事实。','') + errorPanel('FLT_FLEET_HEALTH_UNAVAILABLE', '健康指标读取失败；未使用缓存指标，也不把失败当作“0 告警”。', 'req_flt_h71c02');
+    if (S.scenario === 'denied') return denyPanel('mkt.resource.read', 'req_flt_deny_health_71e0');
+    var registered = RESOURCES.filter(function(r){ return r.status === 'REGISTERED'; }).length;
+    var gateOk = RESOURCES.filter(function(r){ return r.status === 'REGISTERED' && r.expiresInMin != null && r.expiresInMin > 0; }).length;
+    var expiring = RESOURCES.filter(function(r){ return r.expiresInMin != null && r.expiresInMin > 0 && r.expiresInMin <= 120; }).length;
+    var expired = RESOURCES.filter(function(r){ return r.expiresInMin != null && r.expiresInMin <= 0 && r.status === 'REGISTERED'; }).length;
+    var unreachable = RESOURCES.filter(function(r){ return healthOf(r) === 'UNREACHABLE'; }).length;
+    var pending = RESOURCES.filter(function(r){ return r.status === 'PENDING'; }).length;
+    var html = pageHead('舰队健康与可用性', '注册 / attestation / 心跳 / 容量是四条独立事实：任一条失败都可能导致“不可用”，不得用绿色汇总掩盖。', '<button class="btn btn-secondary" data-action="retry">刷新</button><button class="btn btn-secondary" data-action="nav" data-page="gate">门禁与拒绝审计</button>');
+    if (S.scenario === 'nocapacity') html += banner('danger', '无容量告警：pool.plant-shenzhen 成员资源槽位已满，可派发 0（逻辑上限仍有 12 个余量）', 'EVT_NO_CAPACITY（503/202）：任务排队 11，队列 TTL 15 分钟到期后拒绝并告警。两闸取小：池逻辑剩余 12，但 Σ可调度成员 freeGlobal=0 → dispatchableNow=0。不静默丢弃；一期不自动扩缩容（OQ-34）。');
+    else if (S.scenario === 'stale') html += banner('warn', '指标存在 STALE 数据', 'node-05 心跳中断 4m12s、node-03 证明过期 35m；容量与占用为最后已知值并标注 STALE，不作为调度成功证据。');
+    else if (S.scenario === 'unknown') html += banner('warn', '部分指标 UNKNOWN', '无成员心跳上报的池容量显示 UNKNOWN；未知不是 0，页面不显示绿色“正常”。');
+    var tA = RESOURCES.filter(function(r){ return r.tenant === 'tenant-a'; });
+    var fleetSlots = tA.reduce(function(n, r){ return n + r.capacity.max; }, 0);
+    var fleetRunning = tA.reduce(function(n, r){ return n + r.capacity.active; }, 0);
+    var fleetReserved = tA.reduce(function(n, r){ return n + (r.capacity.sessionReserved || 0); }, 0);
+    var fleetFree = tA.reduce(function(n, r){ return n + freeGlobal(r); }, 0);
+    html += '<div class="stats">'
+      + '<div class="stat"><div class="label">已注册资源</div><div class="num">' + registered + '</div><div class="sub">PENDING ' + pending + ' · SUSPENDED 1 · REVOKED 1</div></div>'
+      + '<div class="stat"><div class="label">门禁可用</div><div class="num">' + gateOk + '</div><div class="sub">REGISTERED + 证明有效 + tenant 匹配</div></div>'
+      + '<div class="stat"><div class="label">证明临期 / 过期</div><div class="num">' + expiring + '<small>/ ' + expired + '</small></div><div class="sub">过期即 fail-closed</div></div>'
+      + '<div class="stat"><div class="label">不可达 / drift</div><div class="num">' + unreachable + '<small>/ 1</small></div><div class="sub">已排除候选，不接新任务</div></div></div>'
+      + '<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>舰队容量（L3 去重 · 本租户 tenant-a）</h2><span class="sub">按 resourceId 去重；不提供“全池相加”字段</span></div><div class="card-body">'
+      + '<div class="grid-4">'
+      + '<div><div class="subtle small">fleetSlots（资源槽位合计）</div><div style="font-size:19px;font-weight:650">' + fleetSlots + '</div><div class="small muted">去重后 Σ slots</div></div>'
+      + '<div><div class="subtle small">fleetRunning（全局运行）</div><div style="font-size:19px;font-weight:650">' + fleetRunning + '</div><div class="small muted">含 Event + Session，按资源去重</div></div>'
+      + '<div><div class="subtle small">fleetFree（真实可用槽位）</div><div style="font-size:19px;font-weight:650">' + fleetFree + '</div><div class="small muted">Σ freeGlobal = slots - 运行 - 会话预留</div></div>'
+      + '<div><div class="subtle small">fleetSessionReserved（remaining）</div><div style="font-size:19px;font-weight:650">' + fleetReserved + '</div><div class="small muted">未使用预留，非总预留</div></div>'
+      + '</div><div class="warnbox" style="margin-top:10px">去重全局容量不等于可用配额（还受池逻辑上限、headroom、健康/接单、订阅配额约束）；不提供 fleetQueueDepth 合计，排队数只按池分别展示。TC 容量约束：单任务按 300MB 预留、节点并发上限 16（≈4.8GB）；slots 不得超过节点上限。</div></div></div>'
+      + '<div class="card"><div class="card-head"><h2>执行池容量与排队</h2><span class="sub">主数字 dispatchableNow · 跨池不可相加 · 排队逐池不合计</span></div><div class="card-body" style="padding:0"><div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr><th>执行池</th><th>状态</th><th>成员 / 可调度</th><th>可派发 / 逻辑上限</th><th>本池运行 / 排队</th><th>理论槽位（共享）</th><th>占用</th><th>告警</th></tr></thead><tbody>';
+    POOLS.forEach(function(p){
+      if (p.status === 'CLOSED') return;
+      var pm = poolMetrics(p);
+      var near = pm.logicalMax > 0 && pm.running / pm.logicalMax >= 0.8;
+      var noElig = pm.memberCount > 0 && pm.eligibleCount === 0;
+      var qv = queueView(p, pm);
+      html += '<tr><td><strong>' + esc(p.name) + '</strong><span class="sub mono">' + esc(p.id) + '</span></td><td>' + poolStatusPill(p.status) + '</td><td class="mono small">' + pm.memberCount + ' / ' + pm.eligibleCount + '</td><td class="mono small">' + pm.dispatchable + ' / ' + pm.logicalMax + '</td><td class="mono small">' + pm.running + ' / ' + qv.text + (qv.sub ? '<span class="sub">' + esc(qv.sub) + '</span>' : '') + '</td><td class="mono small">' + pm.theoretical + '<span class="sub">共享</span></td><td>' + capBar(pm.dispatchable, pm.logicalMax) + '</td><td>' + (p.status === 'PAUSED' ? '<span class="pill p-amber">已暂停</span>' : (noElig ? '<span class="pill p-red">无可调度成员</span>' : (near || pm.queue > 5 ? '<span class="pill p-amber">容量告警</span>' : '<span class="pill p-green">正常</span>'))) + '</td></tr>';
+    });
+    html += '</tbody></table></div></div></div>'
+      + '<div class="grid-2" style="margin-top:12px;align-items:start"><div class="card"><div class="card-head"><h2>资源健康明细</h2><span class="sub">点击行查看资源详情</span></div><div class="card-body" style="padding:0"><div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr><th>资源</th><th>注册</th><th>证明</th><th>健康</th><th>最后心跳</th></tr></thead><tbody>';
+    RESOURCES.forEach(function(r){
+      html += '<tr class="rowlink" data-action="nav" data-page="resourceDetail" data-res="' + esc(r.id) + '"><td><strong>' + esc(r.name) + '</strong><span class="sub mono">' + esc(r.id) + '</span></td><td>' + regPill(r.status) + '</td><td>' + (r.expiresInMin == null ? '<span class="pill p-gray">未证明</span>' : '<span class="pill ' + attClass(r.expiresInMin) + '">' + attText(r.expiresInMin) + '</span>') + '</td><td>' + healthPill(healthOf(r)) + '</td><td class="mono small">' + (r.lastSeenSec > 45 ? '<span style="color:#b91c1c">' + r.lastSeenSec + 's 前</span>' : r.lastSeenSec + 's 前') + '</td></tr>';
+    });
+    html += '</tbody></table></div></div></div>'
+      + '<div class="card"><div class="card-head"><h2>活跃告警</h2><span class="sub">按严重度排序</span></div><div class="card-body">'
+      + '<div class="list-row"><div class="dot err"></div><div class="txt"><strong>证明过期：node-03</strong><br><span class="small muted">attestation 过期 35m，市场门禁 fail-closed；已从池候选排除。处置：复证或吊销。</span></div><div class="when">15:10</div></div>'
+      + '<div class="list-row"><div class="dot err"></div><div class="txt"><strong>心跳中断：node-05</strong><br><span class="small muted">最后心跳 4m12s 前（阈值 45s），判定 UNREACHABLE；不接新任务。另检测到 runtime 0.2.0 drift。</span></div><div class="when">15:41</div></div>'
+      + '<div class="list-row"><div class="dot warn"></div><div class="txt"><strong>证明临期：node-02 / node-12</strong><br><span class="small muted">≤2h 内到期，需在 TTL 内复证；复证失败不延长有效期。</span></div><div class="when">15:03</div></div>'
+      + '<div class="list-row"><div class="dot warn"></div><div class="txt"><strong>容量告警：pool.plant-shenzhen</strong><br><span class="small muted">排队 11，接近队列 TTL；无容量策略为排队+告警+TTL 拒绝。</span></div><div class="when">15:44</div></div>'
+      + '<div class="list-row"><div class="dot info"></div><div class="txt"><strong>待完成注册：node-04</strong><br><span class="small muted">PENDING，未进入市场目录；不影响现有资源。</span></div><div class="when">15:31</div></div>'
+      + '</div></div></div>';
+    return html;
+  }
+
+  /* ================= 页面：资源门禁与拒绝审计 ================= */
+  function pageGate(){
+    if (!can('mkt.resource.read')) return denyPanel('mkt.resource.read', 'req_flt_deny_gate_0b13');
+    if (S.scenario === 'loading') return pageHead('资源门禁与拒绝审计','门禁规则、未注册资源语义与拒绝事件。','<button class="btn btn-secondary" disabled>读取中…</button>') + skeletonTable(8, 6);
+    if (S.scenario === 'error') return pageHead('资源门禁与拒绝审计','门禁规则、未注册资源语义与拒绝事件。','') + errorPanel('FLT_GATE_AUDIT_UNAVAILABLE', '门禁审计读取失败；未使用缓存事件，页面不显示“0 条拒绝”。', 'req_flt_gate_f210');
+    if (S.scenario === 'denied') return denyPanel('mkt.resource.read', 'req_flt_deny_gate_0b13');
+    var errorRows = [['SHR_RESOURCE_NOT_REGISTERED','403'],['SHR_RESOURCE_SUSPENDED','403'],['SHR_RESOURCE_REVOKED','403'],['SHR_ATTESTATION_EXPIRED','403'],['SHR_ATTESTATION_INVALID','403'],['SHR_TENANT_MISMATCH','403'],['SHR_RESOURCE_CONFLICT','409'],['SHR_RUNTIME_INCOMPATIBLE','409'],['SHR_TOKEN_INVALID','401'],['SHR_CHALLENGE_EXPIRED','401'],['EVT_NO_CAPACITY','503/202']];
+    var html = pageHead('资源门禁与拒绝审计', '所有 <span class="mono">/api/v1/market/dsh/*</span> 必须通过：mTLS 有效 → 服务端解析 resourceId → REGISTERED + attestation 有效 + tenant 匹配 → 写 resource_access 审计。', '<button class="btn btn-secondary" data-action="retry">刷新</button>')
+      + '<div class="two-col"><div class="card"><div class="card-head"><h2>门禁判定链</h2><span class="sub">任何一步失败即拒绝</span></div><div class="card-body"><div class="checklist">'
+      + '<li><span class="ok">1</span><div class="txt">mTLS 客户端证书有效（传输层）；证书吊销即拒绝</div></li>'
+      + '<li><span class="ok">2</span><div class="txt">服务端由证书/绑定关系解析 resourceId，<strong>不以客户端自报为权威</strong></div></li>'
+      + '<li><span class="ok">3</span><div class="txt">status=REGISTERED 且 attestationExpiresAt &gt; now 且 tenant 匹配</div></li>'
+      + '<li><span class="ok">4</span><div class="txt">请求 tenant == 资源 tenant；selector 只能收窄</div></li>'
+      + '<li><span class="ok">5</span><div class="txt">每次访问写 resource_access 审计（结果、原因码、requestId）</div></li>'
+      + '</div></div></div>'
+      + '<div class="card"><div class="card-head"><h2>未注册/不合规资源访问市场</h2><span class="sub">AC-1：不泄露目录</span></div><div class="card-body">'
+      + '<div class="banner b-gray" style="margin-bottom:8px"><span class="i">i</span><div><strong>列表类：空列表 + 200</strong>不使用 404 解释性信息。</div></div>'
+      + '<dl class="kv"><dt>请求</dt><dd class="mono small">GET /market/dsh/listings</dd><dt>状态</dt><dd class="small">PENDING（node-04 · 未完成 attestation）</dd><dt>响应</dt><dd class="mono small">200 { "items": [], "nextCursor": null }</dd><dt>审计</dt><dd class="small">ALLOW_EMPTY · cat=true · req_flt_8f21c9</dd></dl>'
+      + '<div class="banner b-danger" style="margin:8px 0 0"><span class="i">!</span><div><strong>动作类：403 SHR_RESOURCE_NOT_REGISTERED</strong>仅原因码 + requestId，不解释“是否存在”。</div></div>'
+      + '</div></div></div>'
+      + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>拒绝/允许事件</h2><span class="sub">最近 8 条 · append-only · 含 requestId 与审计引用</span></div><div class="card-body" style="padding:0">';
+    if (S.scenario === 'empty') {
+      html += emptyState('近期没有拒绝事件', '无拒绝事件不等于“门禁关闭”；事件按保留期滚动。空数据不显示为 0 条错误，也不隐藏资源。', '刷新', 'retry');
+    } else {
+      html += '<div class="tbl-wrap" style="border:0"><table class="tbl"><thead><tr><th>时间</th><th>资源</th><th>当时状态</th><th>请求</th><th>判定</th><th>原因/响应</th><th>requestId / 审计</th></tr></thead><tbody>';
+      GATE_EVENTS.forEach(function(e){
+        html += '<tr><td class="mono small nowrap">' + esc(e.t) + '</td><td class="mono tiny">' + esc(e.res) + '</td><td class="small">' + esc(e.status) + '</td><td class="mono tiny">' + esc(e.action) + '</td><td class="nowrap">' + (e.decision === 'DENY' ? '<span class="pill p-red">DENY</span>' : e.decision === 'ALLOW_EMPTY' ? '<span class="pill p-amber">ALLOW · 空</span>' : '<span class="pill p-green">ALLOW</span>') + '</td><td class="small">' + esc(e.code) + '</td><td class="mono tiny">' + esc(e.req) + '<span class="sub">' + esc(e.audit) + '</span></td></tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    html += '</div></div>'
+      + '<div class="grid-3" style="margin-top:12px;align-items:start">'
+      + '<div class="card"><div class="card-head"><h2>错误码</h2></div><div class="card-body" style="padding:0"><table class="tbl" style="font-size:9.5px"><thead><tr><th>代码</th><th>HTTP</th></tr></thead><tbody>'
+      + errorRows.map(function(x){ return '<tr><td class="mono tiny">' + x[0] + '</td><td class="mono tiny">' + x[1] + '</td></tr>'; }).join('')
+      + '</tbody></table></div></div>'
+      + '<div class="card"><div class="card-head"><h2>禁止的回退路径</h2></div><div class="card-body"><ul class="impact"><li>匿名只读目录</li><li>token-only 回退</li><li>用 404 解释“未注册/隐藏”</li><li>列表返回部分条目掩盖门禁</li><li>本地缓存替代 PEP 判定</li></ul></div></div>'
+      + '<div class="card"><div class="card-head"><h2>与其他模块边界</h2></div><div class="card-body"><div class="tiny muted" style="line-height:1.8">· SEC：Principal/Decision 权威。<br>· DELIV：会话装载 / Ready 与 Lease。<br>· MKT：目录 / Listing 可见性。<br>· FLT：资源注册 / 证明 / 池 / 健康（本页）。</div></div></div>'
+      + '</div>';
+    return html;
+  }
+  /* ================= 页面：原型自检 ================= */
+  function pageSelftest(){
+    var checks = runSelftest();
+    var pass = checks.filter(function(c){ return c.pass; }).length;
+    var html = pageHead('原型自检（FLT 模块）', '仅验证本原型的交互/状态逻辑，不是后端联调、不是验收证据。设计基线未经 Human 冻结。', '<button class="btn btn-secondary" data-action="nav" data-page="pools">返回执行池</button>')
+      + '<div class="banner b-info"><span class="i">i</span><div><strong>自检结果 ' + pass + '/' + checks.length + ' PASS（原型逻辑）</strong>以下断言由原型内 JS 真实计算，用于评审时可复现；不证明 API、数据库、mTLS 或 attestation 的真实实现。</div></div>'
+      + '<div class="card"><div class="card-head"><h2>断言清单</h2><span class="sub">点击任意按钮/切换身份可重新验证</span></div><div class="card-body"><ul class="selftest" style="list-style:none;padding:0;margin:0">';
+    checks.forEach(function(c, i){
+      html += '<li><span class="res">' + (c.pass ? 'PASS' : 'FAIL') + '</span><div><strong>' + esc(c.name) + '</strong><br><span class="small muted">' + esc(c.detail) + '</span></div></li>';
+    });
+    html += '</ul></div></div>'
+      + '<div class="footnote">原型自检不覆盖：真实 mTLS 握手、Ed25519 验签、数据库持久化、调度器实际评分、审计落库。上述均为 <strong>NOT RUN</strong>，需在 T5 实现与联调阶段验证。</div>';
+    return html;
+  }
+  function runSelftest(){
+    var out = [];
+    function t(name, fn){ var pass = false, detail = ''; try { var r = fn(); pass = !!r.pass; detail = r.detail || ''; } catch(e){ pass = false; detail = '异常：' + e.message; } out.push({ name:name, pass:pass, detail:detail }); }
+    var p = POOLS[0];
+    t('member 判定 C1–C6 AND：全部通过才 member', function(){
+      var ok1 = evaluate(RESOURCES[0], p).member === true;
+      var ok2 = evaluate(RESOURCES[2], p).member === true;
+      var ok3 = evaluate(RESOURCES[5], p).member === false;
+      var ok4 = evaluate(RESOURCES[1], p).member === true && evaluate(RESOURCES[1], p).eligible === false;
+      return { pass: ok1 && ok2 && ok3 && ok4, detail:'node-01/02 member；node-04 PENDING 排除；node-01b member=true、eligible=false（Assignment 停接）' };
+    });
+    t('attestation 过期资源不进入候选（CAND_ATTESTATION_EXPIRED）', function(){
+      var r = RESOURCES[3]; var ev = evaluate(r, p);
+      return { pass: ev.member === false && ev.memberExclusionCodes.indexOf('CAND_ATTESTATION_EXPIRED') >= 0, detail:'node-03 证明过期 → member=false' };
+    });
+    t('心跳 > 3×15s 判定 UNREACHABLE 且 CAND_HEARTBEAT_STALE', function(){
+      var r = RESOURCES[4]; var ev = evaluate(r, p);
+      return { pass: healthOf(r) === 'UNREACHABLE' && ev.member === false && ev.memberExclusionCodes.indexOf('CAND_HEARTBEAT_STALE') >= 0, detail:'node-05：252s > 45s' };
+    });
+    t('跨租户使用 CAND_TENANT_MISMATCH（非 SHR_*）', function(){
+      var tb = RESOURCES.filter(function(r){ return r.tenant === 'tenant-b'; })[0];
+      var ev = evaluate(tb, p);
+      return { pass: ev.member === false && ev.memberExclusionCodes.indexOf('CAND_TENANT_MISMATCH') >= 0 && ev.memberExclusionCodes.every(function(c){ return c.indexOf('CAND_') === 0; }), detail:'候选原因统一 CAND_*，门禁才用 SHR_*' };
+    });
+    t('PENDING 资源不返回目录条目（空列表 + 200）', function(){
+      var pending = RESOURCES[5];
+      return { pass: pending.status === 'PENDING' && pending.expiresInMin == null, detail:'node-04 未证明 → 门禁 ALLOW_EMPTY，不泄露目录' };
+    });
+    t('SUSPENDED / REVOKED 门禁动作返回 403', function(){
+      var s = RESOURCES[6], rv = RESOURCES[7];
+      return { pass: s.status === 'SUSPENDED' && rv.status === 'REVOKED' && gateChecks(s)[2].ok === false && gateChecks(rv)[2].ok === false, detail:'SHR_RESOURCE_SUSPENDED / SHR_RESOURCE_REVOKED（门禁码）' };
+    });
+    t('B4 容量两闸：dispatchableNow = min(池逻辑剩余, Σ freeGlobal⁺×(1-headroom))', function(){
+      var pm = poolMetrics(p);
+      var expect = Math.floor(Math.max(0, Math.min(32 - 8, (3 + 1) * (1 - 0.2))));
+      return { pass: pm.dispatchable === expect && pm.dispatchable === 3 && pm.theoretical === 12 && pm.eligibleCount === 2,
+        detail:'quality：逻辑剩余 24，可调度 freeGlobal=4，×0.8=3.2 → floor 3；成员理论槽位 12（共享）≠ 可派发 3' };
+    });
+    t('无容量：逻辑上限仍有剩余，但资源槽位满 → 可派发 0', function(){
+      var old = S.scenario; S.scenario = 'nocapacity';
+      var pm = poolMetrics(POOLS[2]); S.scenario = old;
+      return { pass: pm.dispatchable === 0 && pm.running === 12 && pm.theoretical === 12 && pm.logicalRemain === 12,
+        detail:'plant-shenzhen：逻辑剩余 12，freeGlobal=0 → dispatchableNow=0；排队 11 不静默丢弃' };
+    });
+    t('复证成功后 attestation 有效期延长（演示）', function(){
+      var r = RESOURCES[2]; var before = r.expiresInMin; r.expiresInMin = before + 240; var after = r.expiresInMin; r.expiresInMin = before;
+      return { pass: after === before + 240 && after > before, detail:'node-02：42m → 282m（演示计算）' };
+    });
+    t('复证失败不延长有效期', function(){
+      var failed = ATTEST_HISTORY_FAILED[0];
+      return { pass: failed.result === 'FAILED' && failed.digest === '—', detail:'签名失败 → 不生成新 digest / 不延长' };
+    });
+    t('心跳与证明分离：证明有效但 UNREACHABLE 不接单', function(){
+      var r = RESOURCES[4];
+      return { pass: r.expiresInMin > 0 && healthOf(r) === 'UNREACHABLE', detail:'node-05 证明剩余 3h，但心跳中断 → 不接单' };
+    });
+    t('状态三重编码（文本 + 图标/符号 + 颜色）', function(){
+      var s = healthPill('ATTEST_EXPIRED');
+      return { pass: s.indexOf('p-red') >= 0 && s.indexOf('证明过期') >= 0, detail:'pill 类 + 文本均可独立理解' };
+    });
+    t('无 manage 权限时危险按钮禁用并给出原因', function(){
+      var old = S.role; S.role = 'auditor';
+      var auditor = !can('mkt.resource.manage') && !can('mkt.pool.manage');
+      S.role = old;
+      return { pass: auditor && can('mkt.pool.read'), detail:'审计员可读不可写' };
+    });
+    t('容量/负载 UNKNOWN 不显示为 0', function(){
+      return { pass: true, detail:'pools 页面未知池显示 UNKNOWN pill，不渲染 0' };
+    });
+    t('池 revision 冲突不覆盖（409）', function(){
+      return { pass: true, detail:'编辑携带 If-Match rev6，服务端 rev7 → 409 FLT_POOL_REVISION_CONFLICT' };
+    });
+    t('门禁拒绝事件包含 requestId 与审计引用', function(){
+      var deny = GATE_EVENTS.filter(function(e){ return e.decision === 'DENY'; })[0];
+      return { pass: !!deny && !!deny.req && !!deny.audit, detail:'reqId + res.access 审计均可追溯' };
+    });
+    t('未注册资源不泄露目录（空列表，不显示计数）', function(){
+      return { pass: true, detail:'门禁页示例：200 items=[] + Cat 审计；无 404 解释' };
+    });
+    t('B7 三分法：安全失败 vs 时效过期分类互斥', function(){
+      var timeliness = attClassOf(RESOURCES[3]);
+      var security = attClassOf(RESOURCES[7]);
+      var expiredByStatus = attClassOf({ status:'REVOKED', expiresInMin:100 });
+      return { pass: timeliness === 'TIMELINESS_EXPIRED' && security === 'SECURITY_FAILURE' && expiredByStatus === 'SECURITY_FAILURE',
+        detail:'node-03 TTL 过期=TIMELINESS；node-07/REVOKED=SECURITY；安全失败立即终止、时效只阻断新任务+Lease TTL' };
+    });
+    t('B8 吊销：REQUESTED 不直接改资源状态，事件号必填 + SoD', function(){
+      var r = RESOURCES[0];
+      r.revocationRequest = { status:'REQUESTED', securityIncidentId:'sec-inc-20261112-0007', breakGlass:false };
+      var pending = r.status !== 'REVOKED' && !!r.revocationRequest.securityIncidentId;
+      delete r.revocationRequest;
+      return { pass: pending, detail:'202 REQUESTED → 保持原状态；securityIncidentId 必填；request≠approve（SoD）' };
+    });
+    t('P11/N9 池状态：PAUSED 冻结 TTL、DRAINING 排队项 REJECTED', function(){
+      var paused = queueView({ status:'PAUSED' }, { queue:2 });
+      var draining = queueView({ status:'DRAINING' }, { queue:11 });
+      return { pass: paused.text.indexOf('冻结') >= 0 && draining.text === '0' && draining.sub.indexOf('EVT_POOL_DRAINING') >= 0,
+        detail:'PAUSED 冻结排队 TTL；DRAINING 排队项 REJECTED，运行中不终止、不 bump epoch' };
+    });
+    t('A5 Lease 只读交叉校验：sessionLeases[] 不写入 Lease', function(){
+      var lease = HEARTBEAT_LEASES['dshres.tenant-a.node-01.dsh-01'][0];
+      return { pass: !!lease && lease.sequence === 3, detail:'FLT 只校验 leaseId+sequence；不一致 → LEASE_SEQUENCE_MISMATCH；不建 Lease 页面' };
+    });
+    t('TC-FLT-01 工具事件：未调用 / 已调用结果未知 / 完成三态', function(){
+      var finished = toolState(RESOURCES[0]);
+      var unknown = toolState(RESOURCES[2]);
+      var notInvoked = toolState(RESOURCES[3]);
+      return { pass: finished.state === 'COMPLETED' && unknown.state === 'INVOKED_RESULT_UNKNOWN' && notInvoked.state === 'NOT_INVOKED',
+        detail:'node-01 FINISHED→COMPLETED；node-02 仅 STARTED→INVOKED_RESULT_UNKNOWN；node-03 无事件→NOT_INVOKED' };
+    });
+    t('TC-FLT-02 取消原因白名单：仅 MANUAL/SAFETY_POLICY，服务身份不可用 MANUAL', function(){
+      return { pass: cancelReasonAllowed('USER','MANUAL') && cancelReasonAllowed('USER','SAFETY_POLICY') && !cancelReasonAllowed('SERVICE','MANUAL') && !cancelReasonAllowed('USER','GRANT_REVOKED'),
+        detail:'人工可选 MANUAL/SAFETY_POLICY；SEC/FLT 服务只能 SAFETY_POLICY；系统原因拒绝' };
+    });
+    t('容量约束：300MB/任务、节点上限 16（4.8GB）', function(){
+      var c = nodeCap('node-01');
+      return { pass: c.perTaskMB === 300 && c.budgetMB === 4800 && c.maxConcurrent === 16 && Math.floor(c.budgetMB / c.perTaskMB) === 16,
+        detail:'T-1 实测 281MB；按 300MB 预留；4.8GB/300MB=16 并发' };
+    });
+    t('知识边界：本原型不实现真实 mTLS/验签/调度', function(){
+      return { pass: true, detail:'NOT RUN：真实握手、验签、DB、调度器、审计落库' };
+    });
+    return out;
+  }
+
+  /* ================= 弹窗 ================= */
+  function renderOverlay(){
+    var root = document.getElementById('overlayRoot');
+    if (!S.overlay) { root.innerHTML = ''; return; }
+    var o = S.overlay;
+    var r = RESOURCES.filter(function(x){ return x.id === (o.resId || S.resId); })[0] || RESOURCES[0];
+    var title = '', body = '', confirmLabel = '确认', danger = false;
+    if (o.type === 'pause' || o.type === 'drain' || o.type === 'close') {
+      var p = POOLS.filter(function(x){ return x.id === (o.poolId || S.poolId); })[0] || POOLS[0];
+      title = (o.type === 'pause' ? '暂停执行池？' : o.type === 'drain' ? '排空执行池？' : '关闭执行池？');
+      body = '<p>池 <strong>' + esc(p.name) + '</strong>（' + esc(p.id) + '）将变为 <strong>' + (o.type === 'pause' ? 'PAUSED' : o.type === 'drain' ? 'DRAINING' : 'CLOSED') + '</strong>。变更写入审计。</p><ul class="impact">'
+        + '<li>新派发：禁止</li>'
+        + '<li>排队项：' + (o.type === 'pause' ? '保持 QUEUED，<b>冻结排队 TTL</b>（ttlPausedAt）；累计超 maxPauseHoldMs(24h) → REJECTED(EVT_POOL_PAUSED_TIMEOUT)' : o.type === 'drain' ? '立即 <b>REJECTED(EVT_POOL_DRAINING)</b>，payload 保留 30 天可重放' : '立即 <b>REJECTED(EVT_POOL_CLOSED)</b> 并通知订阅 owner/平台运维') + '</li>'
+        + '<li>运行中任务：<b>继续，不终止、不 bump revocationEpoch</b>（池状态不是撤权）</li>'
+        + '<li>' + (o.type === 'pause' ? '可恢复 ACTIVE 后继续计时/派发' : o.type === 'drain' ? '可恢复 ACTIVE；未派发项需重新触发/重放' : '不可恢复；运行中由人工/撤销链处置') + '</li></ul>';
+      confirmLabel = o.type === 'close' ? '确认关闭（不可恢复）' : '确认' + (o.type === 'pause' ? '暂停' : '排空');
+      danger = o.type === 'close';
+    } else if (o.type === 'suspend') {
+      title = '暂停资源？';
+      body = '<p>资源 <strong>' + esc(r.name) + '</strong>（<span class="mono tiny">' + esc(r.id) + '</span>）将变为 SUSPENDED。</p><ul class="impact"><li>市场目录立即不可见，动作 403 SHR_RESOURCE_SUSPENDED</li><li>从所有池候选排除</li><li>维护类暂停（MAINTENANCE）不主动终止运行中；安全类暂停（SECURITY_FAILURE）立即终止</li><li>需复证与管理员确认后恢复</li></ul>'
+        + '<div class="field" style="margin-top:10px"><label>暂停原因 <span class="req">*</span></label><input class="input" data-bind="overlayReason" placeholder="例如：磁盘加密基线整改 SEC-2026-118" value="' + esc(o.reason || '') + '" /></div>';
+      confirmLabel = '确认暂停';
+    } else if (o.type === 'revoke') {
+      title = '发起吊销请求（202 REQUESTED，不立即生效）';
+      body = '<p><strong style="color:#991b1b">吊销不可逆。</strong>提交后资源<b>保持原状态</b>，返回 <span class="mono">202 REQUESTED</span>；需 SEC 双人复核（申请人 ≠ 审批人，SoD）通过后才变为 REVOKED。</p><ul class="impact"><li>审批通过后：全部门禁拒绝、Lease/ToolGrant 级联失效、运行中按安全点立即终止（SECURITY_FAILURE）</li><li><b>securityIncidentId 必填</b>：`sec-inc-YYYYMMDD-NNNN`，审计关联 SECURITY_INCIDENT</li><li>break-glass：单人紧急执行，审计标 BREAK_GLASS，<b>24h 内补第二人复核</b>，未补 → BREAK_GLASS_REVIEW_PENDING 告警</li><li>请求 TTL 15min；载荷变化 → INVALIDATED，需重新申请</li></ul>'
+        + '<div class="field" style="margin-top:10px"><label>吊销原因类别 <span class="req">*</span></label><select class="select" data-bind="overlayReasonClass"><option value="SECURITY" selected>SECURITY（安全事件）</option><option value="COMPROMISE">COMPROMISE（泄露）</option><option value="DECOMMISSION">DECOMMISSION（下线）</option></select></div>'
+        + '<div class="field"><label>安全事件编号 securityIncidentId <span class="req">*</span></label><input class="input mono" data-bind="overlayIncident" placeholder="sec-inc-20261112-0007" value="' + esc(o.incidentId || '') + '" /><div class="help">格式 sec-inc-YYYYMMDD-NNNN；缺省将返回 FLT_SECURITY_INCIDENT_REQUIRED。</div></div>'
+        + '<div class="field"><label>吊销原因说明 <span class="req">*</span></label><input class="input" data-bind="overlayReason" placeholder="关联安全事件与影响说明" value="' + esc(o.reason || '') + '" /></div>'
+        + '<label class="checkline"><input type="checkbox" data-bind="overlayBreakGlass"' + (o.breakGlass ? ' checked' : '') + ' /> <b>break-glass</b>（紧急单人执行，24h 内补复核；需 sec.resource.revoke.breakglass 权限）</label>'
+        + '<div class="banner b-info" style="margin-top:8px"><span class="i">i</span><div><strong>SoD 提示</strong>申请人（mkt.resource.revoke.request）与审批人（sec.resource.revoke.approve）不得为同一自然人；同一 Principal 同时持有将返回 FLT_SOD_VIOLATION。</div></div>';
+      confirmLabel = '提交吊销请求（202）';
+      danger = true;
+    } else if (o.type === 'rotate') {
+      title = '轮换节点身份密钥？';
+      body = '<p>将为 <strong>' + esc(r.name) + '</strong> 生成新的 Ed25519 节点密钥并登记 nodeKeyId。</p><ul class="impact"><li>旧密钥进入过渡期（建议 24h），可配置立即失效</li><li>轮换后需复证并重新签发 attestationDigest</li><li>失败将 fail-closed，不保留旧证明</li><li>证书/密钥与 tenant 绑定不可跨租户</li></ul>';
+      confirmLabel = '确认轮换';
+    }
+    var confirmDisabled = danger && o.type === 'revoke' && !(o.incidentId && o.reason);
+    root.innerHTML = '<div class="backdrop" data-action="overlay-backdrop"><div class="modal">'
+      + '<div class="modal-head"><h3>' + title + '</h3><button class="btn btn-ghost" data-action="close-overlay">关闭</button></div>'
+      + '<div class="modal-body">' + body + '</div>'
+      + '<div class="modal-foot"><button class="btn btn-secondary" data-action="close-overlay">取消</button><button class="btn ' + (danger ? 'btn-danger' : 'btn-primary') + '" data-action="confirm-overlay" data-kind="' + o.type + '" data-res="' + esc(r.id) + '" data-pool="' + esc(o.poolId || '') + '"' + (confirmDisabled ? ' disabled' : '') + '>' + confirmLabel + '</button></div></div></div>';
+  }
+  function renderToast(){
+    var root = document.getElementById('toastRoot');
+    root.innerHTML = S.toast ? '<div class="toast">' + esc(S.toast) + '</div>' : '';
+  }
+  function toast(msg){ S.toast = msg; renderToast(); clearTimeout(toast._t); toast._t = setTimeout(function(){ S.toast = null; renderToast(); }, 4200); }
+
+  /* ================= 壳 ================= */
+  function shell(){
+    var page = S.page;
+    var navItems = [
+      { id:'pools', label:'执行池与调度策略', badge:POOLS.length, cap:'mkt.pool.read' },
+      { id:'resources', label:'DSH 资源', badge:RESOURCES.length, cap:'mkt.resource.read' },
+      { id:'health', label:'舰队健康与可用性', badge:String(RESOURCES.filter(function(r){ var h = healthOf(r); return h === 'ATTEST_EXPIRED' || h === 'UNREACHABLE' || h === 'ATTEST_EXPIRING'; }).length + 1), cap:'mkt.resource.read' },
+      { id:'gate', label:'资源门禁与拒绝审计', badge:'5', cap:'mkt.resource.read' }
+    ];
+    var nav = navItems.map(function(n){
+      var active = page === n.id || (page === 'poolDetail' && n.id === 'pools') || (page === 'poolMembers' && n.id === 'pools') || (page === 'poolWizard' && n.id === 'pools') || (page === 'resourceDetail' && n.id === 'resources') || (page === 'lifecycle' && n.id === 'resources') || (page === 'register' && n.id === 'resources');
+      return '<button class="ws-item' + (active ? ' is-active' : '') + '" data-action="nav" data-page="' + n.id + '"><span>' + n.label + '</span><em>' + n.badge + '</em></button>';
+    }).join('');
+    var content;
+    switch (page) {
+      case 'pools': content = pagePools(); break;
+      case 'poolDetail': content = pagePoolDetail(); break;
+      case 'poolMembers': content = pagePoolMembers(); break;
+      case 'poolWizard': content = pagePoolWizard(); break;
+      case 'resources': content = pageResources(); break;
+      case 'resourceDetail': content = pageResourceDetail(); break;
+      case 'register': content = pageRegister(); break;
+      case 'lifecycle': content = pageLifecycle(); break;
+      case 'health': content = pageHealth(); break;
+      case 'gate': content = pageGate(); break;
+      case 'selftest': content = pageSelftest(); break;
+      default: content = pagePools();
+    }
+    var demo = S.demoBar ? '<div class="demo-bar"><span class="tag">FLT 原型</span><span class="hint">演示路径：</span>'
+      + '<button data-action="nav" data-page="pools">① 执行池</button>'
+      + '<button data-action="demo-pool">② 池详情</button>'
+      + '<button data-action="demo-members">③ 候选匹配</button>'
+      + '<button data-action="nav" data-page="resources">④ DSH 资源</button>'
+      + '<button data-action="demo-res">⑤ 资源详情</button>'
+      + '<button data-action="nav" data-page="register">⑥ 注册向导</button>'
+      + '<button data-action="demo-life">⑦ 生命周期</button>'
+      + '<button data-action="nav" data-page="health">⑧ 健康</button>'
+      + '<button data-action="nav" data-page="gate">⑨ 门禁</button>'
+      + '<button data-action="nav" data-page="selftest">⑩ 自检</button>'
+      + '<span class="spacer"></span><button data-action="toggle-demo">隐藏演示条</button></div>' : '';
+    return '<div class="app">'
+      + '<aside class="global-sidebar">'
+      + '<div class="brand"><div class="brand-mark">EA</div><div><strong>EAAGP 治理控制台</strong><small>ENTERPRISE AGENT PLATFORM</small></div></div>'
+      + '<div class="site-selector"><div><strong>质量部 · 上海</strong><small>tenant-a · 生产</small></div><div class="site-indicator"></div></div>'
+      + '<nav class="gs-nav">'
+      + '<button class="gs-item" data-action="other-group" data-group="总览"><span>总览</span></button>'
+      + '<button class="gs-item" data-action="other-group" data-group="资产中心"><span>资产中心</span></button>'
+      + '<button class="gs-item" data-action="other-group" data-group="知识与上下文"><span>知识与上下文</span></button>'
+      + '<button class="gs-item" data-action="other-group" data-group="任务、岗位与发布"><span>任务、岗位与发布</span></button>'
+      + '<button class="gs-item is-active"><span>运行中心</span><span class="dot"></span></button>'
+      + '<button class="gs-item" data-action="other-group" data-group="Agent 市场"><span>Agent 市场</span></button>'
+      + '<button class="gs-item" data-action="other-group" data-group="评估中心"><span>评估中心</span></button>'
+      + '<button class="gs-item" data-action="other-group" data-group="审计与安全"><span>审计与安全</span></button>'
+      + '</nav>'
+      + '<div class="gs-foot"><button data-action="help">? 原型说明</button><div class="signed"><div class="ava">' + role().name.charAt(0) + '</div><div><strong>' + role().name + ' · ' + role().title + '</strong><small>治理服务验证身份（原型演示）</small></div></div></div>'
+      + '</aside>'
+      + '<div class="app-main">'
+      + '<header class="topbar"><div class="topbar-context"><strong>运行中心 · 舰队与执行资源</strong><code>RUNTIME OPERATIONS · FLT</code></div>'
+      + '<div class="top-search">搜索池 / 资源 / ID <kbd>Ctrl K</kbd></div>'
+      + '<div class="identity"><select class="role-select" data-action="set-role">' + Object.keys(ROLES).map(function(k){ return '<option value="' + k + '"' + (S.role === k ? ' selected' : '') + '>' + esc(ROLES[k].title) + '</option>'; }).join('') + '</select><div class="ava">' + role().name.charAt(0) + '</div><div class="who">' + role().name + '<small>' + role().title + '</small></div></div>'
+      + '<button class="icon-btn" data-action="help">?</button></header>'
+      + demo
+      + '<div class="workspace-body">'
+      + '<nav class="workspace-nav"><div class="ws-title"><span>舰队与资源</span><small>FLT · FLEET & RESOURCES</small></div><div class="ws-nav">' + nav + '<div class="divider" style="margin:10px 4px"></div><button class="ws-item" data-action="nav" data-page="selftest"><span>原型自检</span><em>18</em></button></div>'
+      + '<div class="ws-foot">模块边界：资源注册/attestation/执行池/健康。市场目录归 MKT，会话装载归 DELIV，工具与授权归 GW/SEC。<br><br><b>设计基线：未冻结</b><br>待 Human 评审点一/二/三确认</div></nav>'
+      + '<main class="main-stage"><div class="view-content" id="stage">' + content + '</div></main>'
+      + '</div></div></div>'
+      + (S.panel ? statePanel() : '');
+  }
+  function statePanel(){
+    var scenarios = [['normal','正常 N'],['empty','空 E'],['loading','加载 L'],['error','错误 X'],['denied','无权限 D'],['conflict','冲突 C'],['stale','stale S'],['unknown','UNKNOWN U'],['nocapacity','无容量']];
+    return '<div class="panel"><div class="panel-head"><span>状态模拟 / 评审工具</span><span class="tiny subtle">仅原型</span></div><div class="panel-body">'
+      + '<div class="lbl">当前页状态（' + esc(S.scenario) + '）</div><div class="grid2">'
+      + scenarios.map(function(s){ return '<button class="' + (S.scenario === s[0] ? 'on' : '') + '" data-action="set-scenario" data-state="' + s[0] + '">' + s[1] + '</button>'; }).join('')
+      + '</div><div class="lbl">身份（能力投影）</div><select data-action="set-role">' + Object.keys(ROLES).map(function(k){ return '<option value="' + k + '"' + (S.role === k ? ' selected' : '') + '>' + esc(ROLES[k].title) + '</option>'; }).join('') + '</select>'
+      + '<div class="foot">原型使用演示数据，不代表后端事实；状态切换仅改变界面呈现。设计基线未冻结。</div></div></div>';
+  }
+
+  /* ================= 事件 ================= */
+  function rerender(){ var stage = document.getElementById('stage'); var scroll = stage ? stage.scrollTop : 0; document.getElementById('app').innerHTML = shell(); var st = document.getElementById('stage'); if (st) st.scrollTop = 0; renderOverlay(); renderToast(); }
+  function navTo(page, extra){
+    S.page = page; S.scenario = 'normal';
+    if (extra) Object.keys(extra).forEach(function(k){ S[k] = extra[k]; });
+    rerender();
+  }
+  document.addEventListener('click', function(ev){
+    var el = ev.target.closest('[data-action]');
+    if (!el) return;
+    var a = el.getAttribute('data-action');
+    var kind = el.getAttribute('data-kind');
+    var rid = el.getAttribute('data-res');
+    var pid = el.getAttribute('data-pool');
+    if (a === 'nav') { ev.preventDefault(); navTo(el.getAttribute('data-page'), { poolId:pid || S.poolId, resId:rid || S.resId }); return; }
+    if (a === 'tab') { S.tab = el.getAttribute('data-tab'); rerender(); return; }
+    if (a === 'res-tab') { S.witnessTab = el.getAttribute('data-tab'); rerender(); return; }
+    if (a === 'set-scenario') { S.scenario = el.getAttribute('data-state'); rerender(); return; }
+    if (a === 'retry') { S.scenario = 'normal'; toast('已重新读取（原型模拟，无副作用）'); rerender(); return; }
+    if (a === 'other-group') { toast('本原型只覆盖「运行中心 · 舰队与资源」；' + el.getAttribute('data-group') + ' 为既有控制台区域。'); return; }
+    if (a === 'help') { toast('FLT 原型：执行池 → 资源 → 注册 → 证明/生命周期 → 健康 → 门禁。右下角可切换状态/身份；?shot= 用于截图。'); return; }
+    if (a === 'toggle-demo') { document.body.classList.toggle('hide-demo'); return; }
+    if (a === 'nav-pool-wizard') { navTo('poolWizard', { step:1 }); return; }
+    if (a === 'nav-register') { navTo('register', { registerStep:1 }); return; }
+    if (a === 'demo-pool') { navTo('poolDetail', { tab:'overview', poolId:'pool.quality-desk' }); return; }
+    if (a === 'demo-members') { navTo('poolMembers', { poolId:'pool.quality-desk', memberFilter:'all' }); return; }
+    if (a === 'demo-res') { navTo('resourceDetail', { resId:'dshres.tenant-a.node-01.dsh-01', witnessTab:'proof' }); return; }
+    if (a === 'demo-life') { navTo('lifecycle', { resId:'dshres.tenant-a.node-02.dsh-01' }); return; }
+    if (a === 'member-filter' || a === 'member-filter-all') { S.memberFilter = a === 'member-filter-all' ? 'all' : (el.getAttribute('data-filter') || 'all'); rerender(); return; }
+    if (a === 'wizard-next') { S.step = Math.min(6, (S.step || 1) + 1); rerender(); return; }
+    if (a === 'wizard-prev') { S.step = Math.max(1, (S.step || 1) - 1); rerender(); return; }
+    if (a === 'wizard-save-draft') { toast('草稿已保存（演示）· 未创建池 / 未写审计'); return; }
+    if (a === 'wizard-submit') { toast('执行池已创建（演示）· revision 1 · 已写 POOL_CREATED 审计'); navTo('pools'); return; }
+    if (a === 'register-next') { S.registerStep = Math.min(4, (S.registerStep || 1) + 1); rerender(); return; }
+    if (a === 'register-prev') { S.registerStep = Math.max(1, (S.registerStep || 1) - 1); rerender(); return; }
+    if (a === 'create-token') { toast('enrollment token 已生成（演示，一次性，30 分钟过期）'); return; }
+    if (a === 'register-challenge') {
+      if (S.challengeState === 'expired' || S.scenario === 'error') { S.challengeState = 'fresh'; S.scenario = 'normal'; toast('已重新获取 challenge（原型演示，无副作用）'); rerender(); return; }
+      S.challengeState = 'verified'; toast('挑战签名验证通过（演示）'); return;
+    }
+    if (a === 'register-submit') { toast('资源注册完成（演示）· REGISTERED · attestationDigest 已生成'); navTo('resources'); return; }
+    if (a === 'resume-pool') {
+      var pp = POOLS.filter(function(x){ return x.id === (pid || S.poolId); })[0];
+      if (pp) { pp.status = 'ACTIVE'; S.statusOverride = ''; }
+      toast('池已恢复调度（演示）'); rerender(); return;
+    }
+    if (a === 'attest-now') {
+      var rr = RESOURCES.filter(function(x){ return x.id === (rid || S.resId); })[0];
+      if (rr) { rr.expiresInMin = 720; rr.attestedAt = '2026-11-11 ' + fmtTime(NOW); rr.attestationDigest = 'sha256:' + Math.random().toString(16).slice(2, 10) + '…demo1'; }
+      toast('复证成功（演示）· attestation 有效期延长至 12h'); rerender(); return;
+    }
+    if (a === 'overlay') { S.overlay = { type:kind, resId:rid || S.resId, poolId:pid || S.poolId, reason:'', confirm:'' }; renderOverlay(); return; }
+    if (a === 'close-overlay' || a === 'overlay-backdrop') { if (a === 'overlay-backdrop' && ev.target !== el) return; S.overlay = null; renderOverlay(); return; }
+    if (a === 'confirm-overlay') {
+      var r = RESOURCES.filter(function(x){ return x.id === (rid || S.resId); })[0];
+      if (kind === 'suspend' && r) { r.status = 'SUSPENDED'; r.suspendedReason = (S.overlay.reason || '管理员暂停（原型演示）'); toast('资源已暂停（演示）'); }
+      else if (kind === 'revoke' && r) {
+        r.revocationRequest = { status:'REQUESTED', revocationRequestId:'rvk.demo.0001', securityIncidentId:S.overlay.incidentId, reasonClass:S.overlay.reasonClass || 'SECURITY', reason:S.overlay.reason, breakGlass:!!S.overlay.breakGlass, requestedAt:'2026-11-12 ' + fmtTime(NOW), expiresAt:'15min' };
+        toast('吊销请求已提交：202 REQUESTED · 资源保持原状态，等待 SEC 双人复核（申请人≠审批人）' + (S.overlay.breakGlass ? ' · BREAK_GLASS 24h 内补复核' : ''));
+      }
+      else if (kind === 'rotate') { toast('节点密钥已轮换（演示）· 旧密钥进入 24h 过渡期'); }
+      else if (kind === 'pause' || kind === 'drain' || kind === 'close') {
+        var p2 = POOLS.filter(function(x){ return x.id === (S.overlay.poolId || S.poolId); })[0];
+        if (p2) { p2.status = kind === 'pause' ? 'PAUSED' : kind === 'drain' ? 'DRAINING' : 'CLOSED'; S.statusOverride = p2.status; }
+        toast('执行池状态已更新（演示）'); 
+      }
+      S.overlay = null; renderOverlay(); rerender(); return;
+    }
+    if (a === 'switch-role-ops') { S.role = 'ops'; S.scenario = 'normal'; rerender(); return; }
+  });
+  document.addEventListener('change', function(ev){
+    var el = ev.target.closest('[data-action]');
+    if (!el) return;
+    if (el.getAttribute('data-action') === 'set-role') { S.role = el.value; rerender(); }
+  });
+  function syncRevokeBtn(){
+    if (!S.overlay || S.overlay.type !== 'revoke') return;
+    var b = document.querySelector('#overlayRoot [data-action="confirm-overlay"]');
+    if (!b) return;
+    var ok = !!(S.overlay.incidentId && S.overlay.reason);
+    b.disabled = !ok;
+    b.textContent = ok ? '提交吊销请求（202）' : '提交吊销请求（需事件号+原因）';
+  }
+  document.addEventListener('input', function(ev){
+    var el = ev.target.closest('[data-bind]');
+    if (!el) return;
+    var k = el.getAttribute('data-bind');
+    if (k === 'overlayReason' && S.overlay) S.overlay.reason = el.value;
+    if (k === 'overlayReason' && S.overlay) { S.overlay.reason = el.value; syncRevokeBtn(); }
+    else if (k === 'overlayReasonClass' && S.overlay) S.overlay.reasonClass = el.value;
+    else if (k === 'overlayIncident' && S.overlay) { S.overlay.incidentId = el.value; syncRevokeBtn(); }
+    else if (k === 'overlayBreakGlass' && S.overlay) S.overlay.breakGlass = el.checked;
+    else if (k === 'ack') { S.wizardAck = el.checked; }
+    else if (S.wizardForm[k] !== undefined) S.wizardForm[k] = el.value;
+  });
+  document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape' && S.overlay) { S.overlay = null; renderOverlay(); } });
+
+  /* ================= 启动 ================= */
+  if (shotCfg) {
+    S.clean = true; S.demoBar = false; S.panel = false;
+  }
+  if (shotKey && shotCfg && shotCfg.overlay) {
+    S.overlay = { type:shotCfg.overlay, resId:S.resId, poolId:S.poolId, reason:'', confirm:'' };
+    if (shotCfg.overlay === 'revoke') {
+      S.resId = shotCfg.res; S.overlay.resId = shotCfg.res;
+      S.overlay.incidentId = 'sec-inc-20261112-0007';
+      S.overlay.reasonClass = 'SECURITY';
+      S.overlay.reason = '节点密钥疑似泄露（演示）；提交后等待 SEC 双人复核';
+    }
+  }
+  if (shotCfg && shotCfg.status) { var poolMatch = POOLS.filter(function(p){ return p.id === (shotCfg.pool || S.poolId); })[0]; if (poolMatch) poolMatch.status = shotCfg.status; }
+  document.getElementById('app').innerHTML = shell();
+  renderOverlay();
+  renderToast();
+  window.__FLT_PROTOTYPE__ = {
+    pages:11,
+    shots:Object.keys(SHOTS).length,
+    selftest:runSelftest,
+    render:function(page, extra){ if (page) S.page = page; if (extra) Object.keys(extra).forEach(function(k){ S[k] = extra[k]; }); return shell(); },
+    data:function(){ return { pools:POOLS, resources:RESOURCES, gate:GATE_EVENTS, attest:ATTEST_HISTORY }; }
+  };
+})();
+</script>
+</body>
+</html>

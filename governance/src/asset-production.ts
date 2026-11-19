@@ -5,6 +5,7 @@ import { compileDshPackage, digestContent, loadDshToolBindings } from './compile
 import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle } from './skill-studio.js';
 import { keyIdForPublicKey, loadReleaseSigningConfig } from './release-signing.js';
 import { nowId } from './studio-helpers.js';
+import { materializeVariant } from './variants/materialization-service.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>; connect?: () => Promise<{ query: Db['query']; release?: () => void }> };
 type DependencyInput = { versionId: string; relationType?: string; sourcePath?: string; required?: boolean; reviewStatus?: string };
@@ -595,26 +596,9 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
   app.get('/api/v1/evaluation-runs', async (req) => ({ items: (await pool.query('SELECT * FROM evaluation_runs ORDER BY created_at DESC LIMIT 200')).rows, nextCursor: null }));
   app.get('/api/v1/asset-dependencies', wrap((req, reply) => graph(pool, req, reply)));
   app.get('/api/v1/assets/:id/impact', wrap((req, reply) => impact(pool, req, reply)));
-  app.post('/api/v1/variants/:id/materialize', wrap(async (req) => {
-    const variant = (await pool.query('SELECT * FROM variant WHERE id=$1', [req.params.id])).rows[0];
-    if (!variant) throw { status: 404, code: 'VARIANT_NOT_FOUND', message: 'variant not found' };
-    const parent = (await pool.query('SELECT * FROM asset_version WHERE id=$1', [variant.parent_version_id])).rows[0];
-    if (!parent) throw { status: 422, code: 'ASSET_VERSION_NOT_FOUND', message: `parent version ${variant.parent_version_id} not found` };
-    // EAAGP-001 S2 引用保护：物化属于新消费，parent 已废弃时拒绝。
-    if (parent.status === 'DEPRECATED') throw { status: 409, code: 'ASSET_VERSION_DEPRECATED', message: `parent version ${parent.id} is deprecated${parent.replaced_by_version_id ? `; use ${parent.replaced_by_version_id}` : ''}` };
-    const allowed = new Set(['description', 'instructions', 'prompt', 'rules', 'examples', 'metadata']);
-    const overlay = variant.overlay && typeof variant.overlay === 'object' && !Array.isArray(variant.overlay) ? variant.overlay : {};
-    const forbidden = Object.keys(overlay).filter((key) => !allowed.has(key));
-    if (forbidden.length) throw { status: 422, code: 'VARIANT_OVERLAY_FORBIDDEN', message: `overlay fields are not allowed: ${forbidden.join(', ')}` };
-    const schema = parent.schema && typeof parent.schema === 'object' && !Array.isArray(parent.schema) ? { ...parent.schema, ...overlay } : parent.schema;
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const version = await freezeAssetVersion(client, { assetId: variant.asset_id, version: req.body?.version, content: { schema, deps: parent.deps ?? [], acl: parent.acl ?? {}, source: { ...(parent.source ?? {}), materializedFrom: variant.id } }, createdBy: actor(req, req.body), variantId: variant.id, variantRevision: variant.revision ?? 1 });
-      await client.query('COMMIT');
-      return { ...version, materializationReport: { parentVersionId: parent.id, variantId: variant.id, appliedFields: Object.keys(overlay), materializerVersion: 'restricted-overlay-v1' } };
-    } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; } finally { client.release(); }
-  }));
+  // EAAGP-001 S6：确定性物化（materializationKey 唯一 + 同输入同 outputVersion）。
+  // 冻结仍走本文件的 freezeAssetVersion，保持秘密扫描、精确依赖与 digest 语义不变。
+  app.post('/api/v1/variants/:id/materialize', wrap((req) => materializeVariant(pool, req, { freezeVersion: freezeAssetVersion })));
 
   // ==================== ReleaseManifest 签发与评估绑定（AC-2/AC-3）====================
 

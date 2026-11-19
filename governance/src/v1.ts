@@ -11,6 +11,7 @@ import { assertArtifactApprovedEvaluation, freezeAssetVersion } from './asset-pr
 import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from './idempotency.js';
 import { createAssetDefinition, getAssetDetail, queryCatalog } from './assets/catalog-service.js';
 import { assetRouteHandler } from './assets/audit-service.js';
+import { createVariant } from './variants/variant-service.js';
 
 function digest(content: unknown): string {
   return digestContent(content);
@@ -121,22 +122,9 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   });
 
   // ==================== Variant 派生 ====================
-  app.post('/api/v1/variants', async (req, reply) => {
-    const b = req.body as any;
-    if (!b.id || !b.assetId || !b.parentVersionId) return fail(reply, 400, 'VARIANT_FIELDS_REQUIRED', 'id/assetId/parentVersionId are required');
-    // EAAGP-001 S2 引用保护：Variant 派生属于新消费，parent 已废弃时拒绝（历史 Variant 仍可读）。
-    const parent = await pool.query('SELECT id, asset_id, status, replaced_by_version_id FROM asset_version WHERE id=$1', [b.parentVersionId]);
-    if (!parent.rows[0]) return fail(reply, 422, 'ASSET_VERSION_NOT_FOUND', `parent version ${b.parentVersionId} not found`);
-    if (parent.rows[0].asset_id !== b.assetId) return fail(reply, 422, 'ASSET_VERSION_MISMATCH', `parent version ${b.parentVersionId} does not belong to ${b.assetId}`);
-    if (parent.rows[0].status === 'DEPRECATED') {
-      return fail(reply, 409, 'ASSET_VERSION_DEPRECATED', `parent version ${b.parentVersionId} is deprecated${parent.rows[0].replaced_by_version_id ? `; use ${parent.rows[0].replaced_by_version_id}` : ''}`);
-    }
-    const { rows } = await pool.query(
-      'INSERT INTO variant (id, asset_id, parent_version_id, overlay, merge_rules, applicable_scope, owner) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *',
-      [b.id, b.assetId, b.parentVersionId, b.overlay ?? {}, b.mergeRules ?? {}, b.applicableScope ?? {}, b.owner ?? null],
-    );
-    return rows[0];
-  });
+  // EAAGP-001 S6：same-asset / kind / 白名单 / parent digest / revision 统一由 variant-service 校验；
+  // 错误码保持 S2 兼容（ASSET_VERSION_DEPRECATED 等）。
+  app.post('/api/v1/variants', assetRouteHandler(pool, (req) => createVariant(pool, req)));
   app.get('/api/v1/variants', async (req) => list(pool, 'variant', req, null));
 
   // ==================== 岗位 RoleDefinition + RolePackage ====================

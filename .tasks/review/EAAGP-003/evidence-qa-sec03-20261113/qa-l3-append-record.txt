@@ -1,0 +1,9 @@
+QA L3 append (rewritten after PowerShell backtick escape corruption; prefix restored from bak)
+bak_sha=3BA64ABA5915F6DCDF9B4B804BC29B9B968718D4AFA0F2B7BA537218A8B858FF
+before_size=15314
+after_sha=94BA33D9496419AD74B0355D76F1DA8EAC6F9EED5DAE7D7FA2CE1D6FDADEF779
+after_size=16599
+prefix_ok=True
+CRLF=0 LF=141
+ends_with_nl=True
+bel_in_append=False

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "LLM 回放（回归门禁）",
+    "description": "启用 dsh-llm-replay 快照回放，用于无密钥回归门禁。"
+  }
+}

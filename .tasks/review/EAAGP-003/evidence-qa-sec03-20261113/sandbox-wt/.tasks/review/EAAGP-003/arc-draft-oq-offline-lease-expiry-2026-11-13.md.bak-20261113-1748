@@ -1,0 +1,74 @@
+# DRAFT-ARC-OQ-01：节点离线且 Lease 到期时 TaskRun 的终态与收口权
+
+- 编号：**DRAFT-ARC-OQ-01**（正式 OQ 号待 Manager 发）。编写：Architect，2026-11-13（UTC+8）。状态：方案草稿，待 li 拍板。
+- 来源：TC-D3-ARC-04（`./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」第 6 节）；RUN 说明 `./run-oq-arc04-2026-11-13.md:117`「4. 需 Manager / 架构师决策的项」第 2 条。
+
+## 1. 问题
+
+节点离线，且该任务的 Lease 到期时：
+- `RUNNING`、`DISPATCHING`、`CANCEL_REQUESTED` 三种 TaskRun 各落什么终态？
+- 谁有权把它转为终态？
+- 节点恢复后迟到上报（`/cancelled`、完成、证据）怎么处理？
+
+## 2. 现状：一期未实现（代码证据）
+
+- **控制面没有离线收口路径**：
+  - 控制面终止只接受 `AWAITING_REVIEW`：`governance/src/task-run-review.ts:704-706`“if (run.status !== 'AWAITING_REVIEW') …409, 'TERMINATION_NOT_APPLICABLE_IN_STATE'”。
+  - `CANCELLED` 只能由节点从 `CANCEL_REQUESTED` 上报：`governance/src/task-run-state.ts:29`“CANCELLED: ['CANCEL_REQUESTED']”，`governance/src/fleet-v1.ts:565`“/api/v1/task-runs/:id/cancelled”。
+- **Lease 到期不触发任何状态变化**：
+  - `governance/src/lease-v1.ts:45-52`“/api/v1/leases/:id/verify……expired = …expires_at… < Date.now()”只在查询时计算是否过期，没有 sweep，也不写 `task_run`。
+  - `node-agent/` 中没有调用 `/api/v1/leases`（检索 `lease` 只命中上下文投递租约 `node-agent/node-agent.mjs:683`“ctxlease.”）。
+- **节点离线只记录在实例/节点层**：
+  - `node-agent/resident.mjs:84`“status: 'offline'”；`governance/src/fleet-v1.ts:647`“['deploying', 'paused', 'offline']”；`governance/src/fleet-v1.ts:148`“UPDATE node SET last_seen=now()”。
+  - 没有按心跳超时把 TaskRun 收口的逻辑（检索 `governance/src` 的 `sweep|setInterval` 只命中 `governance/src/automation/dispatch.ts:314`「sweepQueueTtl」与 `governance/src/outbox.ts:66`，都与 TaskRun 无关）。
+- **后果**：三种状态都在 `governance/src/task-run-state.ts:46-48`「SLOT_OCCUPYING_STATUSES」中，离线后会一直占用执行槽位，不会自动结束。
+
+## 3. 约束
+
+- **离线 fail-closed**：`docs/adr/0012-immediate-termination.md:15`“离线：Lease 到期 fail-closed，不允许无租约继续执行；高风险岗位禁止离线会话。”
+- **R3 永不离线**：`./human-decision-checklist.md:17`「H-SEC-04」“R3 永不离线”。R3 任务一旦离线即属违规，只能按 fail-closed 收口，不存在“离线继续”。
+- **H-12**：取消由节点按 SP1→SP2→SP3 执行（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`）。节点离线时控制面无法执行 SP 链。
+- **decision-log §6 + Manager 2026-11-13 17:22 裁定**：`CANCELLED` 只用于取消和 SP3 路径（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）；TERMINATED 链保持；不加 `OFFLINE_HALTED`。
+- **C3/D3**：外部终止走终止链（`../EAAGP-004-v2/decisions/adopted-decisions.md:15`「C3」；`governance/src/task-run-state.ts:12-13`）。
+  - 现有边：`TERMINATION_REQUESTED: ['RUNNING', 'AWAITING_REVIEW', 'DISPATCHING']`（`:31`）、`TERMINATED_UNCERTAIN: ['TERMINATING']`（`:34`）。
+  - 系统原因已有 `LEASE_EXPIRED`（`:63`）。
+- **证据截止**：`../EAAGP-004-v2/architect/immediate-termination.md:160`“到期未回传 → 服务端置 `TERMINATED_UNCERTAIN` + 告警”；OQ-51=30s（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`）。
+- **Lease 模型**：ADR-0009 规定会话 Lease/TTL（`docs/adr/0009-session-resource-delivery.md:14`）；ADR-0010 把离线列为待决 OQ-38（`docs/adr/0010-tool-gateway-toolgrant.md:30`）。
+- **迟到上报**：现有转移守卫会让迟到的 `/cancelled` 返回 409（`governance/src/fleet-v1.ts:471-472`“RUN_INVALID_TRANSITION”）。目前这类上报被丢弃，不留证据。
+
+## 4. 选项
+
+“收口方”指有权把任务转为终态的一方；“需新增”表示现有代码没有，要新开发。
+
+| | 选项 1：不收口，等节点恢复 | 选项 2：控制面直接 `CANCELLED` | 选项 3：控制面终止链 → `TERMINATED_UNCERTAIN` | 选项 4：控制面终止链 → `TERMINATED` |
+|---|---|---|---|---|
+| RUNNING | 保持；恢复后节点按 SP 链收尾并上报 | → `CANCELLED`（需新增边 RUNNING→CANCELLED） | → TERMINATION_REQUESTED → TERMINATING → `TERMINATED_UNCERTAIN`（边已有） | 同 3，终态 `TERMINATED` |
+| DISPATCHING | 保持 | → `CANCELLED`（需新增边） | 同 RUNNING（DISPATCHING→TERMINATION_REQUESTED 已有） | 同 3，终态 `TERMINATED` |
+| CANCEL_REQUESTED | 保持，等节点 `/cancelled` | → `CANCELLED`（控制面代报，需新增） | → 终止链（**需新增边** CANCEL_REQUESTED→TERMINATION_REQUESTED） | 同 3（需新增该边） |
+| 收口方 | 节点（无限期） | 控制面 sweep（需新增），系统身份 | 控制面 sweep（需新增），系统原因 `LEASE_EXPIRED` | 同 3 |
+| 迟到上报 | 正常转移 | 409，需新增“迟到证据”追加事件 | 409，终态不变；迟到上报作为追加证据事件记录（需新增） | 同 3 |
+| 审计/证据 | 无离线期间记录 | 与用户取消混为一类，原因不可区分 | `termination` 记录（原因 `LEASE_EXPIRED`）+ 30s 证据截止 + 告警 | 同 3，但在缺少证据时也记为确定终止 |
+| 实现代价 | 0 | 中：新边 + sweep | 中：sweep、放宽 `requestTermination` 的状态限制、1 条新边、迟到证据事件 | 同 3 |
+| 风险 | 任务与槽位无限期悬挂；节点不回则永不结束 | 违反 Manager (1) 的范围和 C3“外部终止走终止链” | `TERMINATED_UNCERTAIN` 一期首次写入，界面/报表需支持 | 节点可能仍在跑或已产生副作用，终态失真 |
+
+## 5. 推荐：选项 3
+
+理由：
+- 离线到期是平台 fail-closed（ADR-0012），不是用户取消。走终止链符合 C3/D3，也不越出 §6 / Manager (1) 对 `CANCELLED` 的范围。
+- 控制面看不到节点侧证据。按 `immediate-termination.md:160`，“到期未回传”应记 `TERMINATED_UNCERTAIN`，比 `TERMINATED` 更诚实，并会触发人工补偿。
+- 所用状态和大部分边都已存在，只需新增 1 条边、一个 sweep 和一个迟到证据事件，不新增状态。
+
+关联缺口：撤权命中 `RUNNING` 时的自动取消调用方也未接上（`./run-oq-arc04-2026-11-13.md:34`“入口已具备、调用方待接”），建议与本项同批实现。
+
+## 6. 需 li 拍板
+
+1. 一期是否由控制面自动收口离线且 Lease 到期的 TaskRun？
+   - □ 是（选项 3 或 4）
+   - □ 否，一期维持现状，由人工处置（选项 1）
+2. 收口终态：
+   - □ `TERMINATED_UNCERTAIN`（推荐，选项 3）
+   - □ `TERMINATED`（选项 4）
+   - □ `CANCELLED`（选项 2，需改 Manager 17:22 裁定）
+3. 节点恢复后的迟到上报：
+   - □ 只作追加证据、不改终态，有副作用时转人工补偿（推荐）
+   - □ 允许据此改写终态

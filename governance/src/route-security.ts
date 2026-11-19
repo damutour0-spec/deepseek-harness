@@ -45,7 +45,10 @@ export type RouteAuditClass = 'none' | 'metadata' | 'sensitive' | 'export';
 /** 当前执行点。`route-guard` = 路由内专用守卫；`global-auth` = 仅全局 onRequest 认证；`declared` = 仅登记、无专用 PEP。 */
 export type RouteEnforcement = 'route-guard' | 'global-auth' | 'declared';
 
-export type RouteFamily = 'auth' | 'roles' | 'audit' | 'policy' | 'approvals' | 'resource-revocation';
+export type RouteFamily =
+  | 'auth' | 'roles' | 'audit' | 'policy' | 'approvals' | 'resource-revocation'
+  /** EAAGP-003 S3：KCX／MKT／Connector 数据面。 */
+  | 'kcx' | 'market' | 'connector';
 
 export interface RouteSecurity {
   principal: RoutePrincipalKind;
@@ -228,6 +231,248 @@ export const ROUTE_SECURITY = {
     id: 'security-incident.create', family: 'resource-revocation', method: 'POST', path: '/api/v1/sec/security-incidents',
     security: { principal: 'human', caller: 'authenticated', action: 'sec.securityincident.create', resourceResolver: 'resourcerevocation.collection', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'route-guard', pep: 'requirePermission(any responder role)' },
   }),
+
+  // ============================================================================================
+  // EAAGP-003 S3：KCX／MKT／Connector 数据权限（registry 登记即进入统一 route PEP；
+  // 默认 shadow 只记录 Decision，逐域 enforce 由 AUTHZ_PEP_ENFORCE_ROUTES／全局开关控制）。
+  // Action 必须已注册（启动门禁 assertRouteSecurityRegistry 会校验），字段口径同 §4.2。
+  // ============================================================================================
+
+  // ---------------- KCX：知识源／快照／文档／检索 ----------------
+  kcxUploadDocument: defineRoute({
+    id: 'kcx.draft.upload', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/upload-document',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxImportUrl: defineRoute({
+    id: 'kcx.draft.import-url', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/import-url',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxBatchImport: defineRoute({
+    id: 'kcx.draft.batch-import', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/batch-import',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxParserConfigCreate: defineRoute({
+    id: 'kcx.parser-config.create', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/parser-configs',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxParserConfigUpdate: defineRoute({
+    id: 'kcx.parser-config.update', family: 'kcx', method: 'PUT', path: '/api/v1/knowledge-studio/drafts/:draftId/parser-configs/:configId',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxParserConfigDelete: defineRoute({
+    id: 'kcx.parser-config.delete', family: 'kcx', method: 'DELETE', path: '/api/v1/knowledge-studio/drafts/:draftId/parser-configs/:configId',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxTestParser: defineRoute({
+    id: 'kcx.parser.test', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/test-parser',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxSnapshotCreate: defineRoute({
+    id: 'kcx.snapshot.create', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/snapshots',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxSnapshotList: defineRoute({
+    id: 'kcx.snapshot.list', family: 'kcx', method: 'GET', path: '/api/v1/knowledge-studio/drafts/:draftId/snapshots',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.snapshot.read', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxSnapshotDiff: defineRoute({
+    id: 'kcx.snapshot.diff', family: 'kcx', method: 'GET', path: '/api/v1/knowledge-studio/snapshots/:snapshotId/diff',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.snapshot.read', resourceResolver: 'kcx.snapshot', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxRollback: defineRoute({
+    id: 'kcx.draft.rollback', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/rollback',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxAclList: defineRoute({
+    id: 'kcx.acl.list', family: 'kcx', method: 'GET', path: '/api/v1/knowledge-studio/drafts/:draftId/acl-rules',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxAclCreate: defineRoute({
+    id: 'kcx.acl.create', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/acl-rules',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxAclUpdate: defineRoute({
+    id: 'kcx.acl.update', family: 'kcx', method: 'PUT', path: '/api/v1/knowledge-studio/drafts/:draftId/acl-rules/:ruleId',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxAclDelete: defineRoute({
+    id: 'kcx.acl.delete', family: 'kcx', method: 'DELETE', path: '/api/v1/knowledge-studio/drafts/:draftId/acl-rules/:ruleId',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxTestPermission: defineRoute({
+    id: 'kcx.permission.test', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/test-permission',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxSearch: defineRoute({
+    id: 'kcx.knowledge.search', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/search',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.knowledge.search', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxSearchFeedback: defineRoute({
+    id: 'kcx.search.feedback', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/search-feedback',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.knowledge.search', resourceResolver: 'kcx.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxSearchStatistics: defineRoute({
+    id: 'kcx.search.statistics', family: 'kcx', method: 'GET', path: '/api/v1/knowledge-studio/drafts/:draftId/search-statistics',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.knowledge.search', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxDocumentChunks: defineRoute({
+    id: 'kcx.document.chunks', family: 'kcx', method: 'GET', path: '/api/v1/knowledge-studio/documents/:documentId/chunks',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.knowledgeraw.read', resourceResolver: 'kcx.document', tenantScope: 'resource', audit: 'export', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxDocumentPreview: defineRoute({
+    id: 'kcx.document.preview', family: 'kcx', method: 'GET', path: '/api/v1/knowledge-studio/documents/:documentId/preview',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.knowledgeraw.read', resourceResolver: 'kcx.document', tenantScope: 'resource', audit: 'export', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxDocumentList: defineRoute({
+    id: 'kcx.document.list', family: 'kcx', method: 'GET', path: '/api/v1/knowledge-studio/drafts/:draftId/documents',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.snapshot.read', resourceResolver: 'kcx.draft', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxDocumentRead: defineRoute({
+    id: 'kcx.document.read', family: 'kcx', method: 'GET', path: '/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.snapshot.read', resourceResolver: 'kcx.document', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxDocumentAclUpdate: defineRoute({
+    id: 'kcx.document.acl.update', family: 'kcx', method: 'PUT', path: '/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId/acl',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.document', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  kcxDocumentReparse: defineRoute({
+    id: 'kcx.document.reparse', family: 'kcx', method: 'POST', path: '/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId/reparse',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'kcx.document', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+
+  // ---------------- KCX：Context provider／preview（resolve 与 raw 分权） ----------------
+  contextProviderList: defineRoute({
+    id: 'kcx.context-provider.list', family: 'kcx', method: 'GET', path: '/api/v1/context-providers',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.snapshot.read', resourceResolver: 'context.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  contextProviderCreate: defineRoute({
+    id: 'kcx.context-provider.create', family: 'kcx', method: 'POST', path: '/api/v1/context-providers',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'context.collection', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  contextProviderDescribe: defineRoute({
+    id: 'kcx.context-provider.describe', family: 'kcx', method: 'GET', path: '/api/v1/context-providers/:id/describe',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.snapshot.read', resourceResolver: 'context.provider', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  contextProviderCheckAccess: defineRoute({
+    id: 'kcx.context-provider.check-access', family: 'kcx', method: 'POST', path: '/api/v1/context-providers/:id/check-access',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.context.preview', resourceResolver: 'context.provider', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  contextProviderResolve: defineRoute({
+    id: 'kcx.context-provider.resolve', family: 'kcx', method: 'POST', path: '/api/v1/context-providers/:id/resolve',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.context.resolve', resourceResolver: 'context.provider', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  contextPreviewList: defineRoute({
+    id: 'kcx.context-preview.list', family: 'kcx', method: 'GET', path: '/api/v1/context-previews',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.context.preview', resourceResolver: 'context.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  contextPreviewRead: defineRoute({
+    id: 'kcx.context-preview.read', family: 'kcx', method: 'GET', path: '/api/v1/context-previews/:id',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.context.preview', resourceResolver: 'context.preview', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  contextPreviewCreate: defineRoute({
+    id: 'kcx.context-preview.create', family: 'kcx', method: 'POST', path: '/api/v1/context-previews',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.context.preview', resourceResolver: 'context.collection', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+
+  // ---------------- MKT：listing／grant／session（可见→申请→审批→执行分离） ----------------
+  marketListingCreate: defineRoute({
+    id: 'mkt.listing.create', family: 'market', method: 'POST', path: '/api/v1/market/listings',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.listing.create', resourceResolver: 'market.collection', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.listing.create) + PEP(shadow)', idempotency: 'optional' },
+  }),
+  marketListingList: defineRoute({
+    id: 'mkt.listing.list', family: 'market', method: 'GET', path: '/api/v1/market/listings',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.listing.read', resourceResolver: 'market.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.listing.read) + PEP(shadow)' },
+  }),
+  marketListingDetail: defineRoute({
+    id: 'mkt.listing.detail', family: 'market', method: 'GET', path: '/api/v1/market/listings/:id',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.listing.read', resourceResolver: 'market.listing', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'PEP(shadow) + 详情 404 防枚举' },
+  }),
+  marketListingRevisionUpdate: defineRoute({
+    id: 'mkt.listing.revision.update', family: 'market', method: 'PUT', path: '/api/v1/market/listings/:id/revisions/:no',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.listing.update', resourceResolver: 'market.listing', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.listing.update) + PEP(shadow)' },
+  }),
+  marketListingSubmit: defineRoute({
+    id: 'mkt.listing.revision.submit', family: 'market', method: 'POST', path: '/api/v1/market/listings/:id/revisions/:no/submit',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.listing.submit', resourceResolver: 'market.listing', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.listing.submit) + PEP(shadow)' },
+  }),
+  marketListingPublish: defineRoute({
+    id: 'mkt.listing.publish', family: 'market', method: 'POST', path: '/api/v1/market/listings/:id/publish',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.listing.submit', resourceResolver: 'market.listing', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.listing.submit) + PEP(shadow)' },
+  }),
+  marketListingUnlist: defineRoute({
+    id: 'mkt.listing.unlist', family: 'market', method: 'POST', path: '/api/v1/market/listings/:id/unlist',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.listing.unlist', resourceResolver: 'market.listing', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.listing.unlist) + PEP(shadow)' },
+  }),
+  marketGrantRequest: defineRoute({
+    id: 'mkt.grant.request', family: 'market', method: 'POST', path: '/api/v1/market/agent-grants',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.request', resourceResolver: 'market.collection', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.request) + PEP(shadow)', idempotency: 'optional' },
+  }),
+  marketGrantList: defineRoute({
+    id: 'mkt.grant.list', family: 'market', method: 'GET', path: '/api/v1/market/agent-grants',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.read', resourceResolver: 'market.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.read) + PEP(shadow)' },
+  }),
+  marketGrantDetail: defineRoute({
+    id: 'mkt.grant.detail', family: 'market', method: 'GET', path: '/api/v1/market/agent-grants/:grantId',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.read', resourceResolver: 'market.grant', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'PEP(shadow) + 详情 404 防枚举' },
+  }),
+  marketGrantSubmit: defineRoute({
+    id: 'mkt.grant.submit', family: 'market', method: 'POST', path: '/api/v1/market/agent-grants/:grantId/submit',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.request', resourceResolver: 'market.grant', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.request) + PEP(shadow)' },
+  }),
+  marketGrantRevoke: defineRoute({
+    id: 'mkt.grant.revoke', family: 'market', method: 'POST', path: '/api/v1/market/agent-grants/:grantId/revoke',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.revoke', resourceResolver: 'market.grant', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.revoke) + PEP(shadow)' },
+  }),
+  marketGrantExpire: defineRoute({
+    id: 'mkt.grant.expire', family: 'market', method: 'POST', path: '/api/v1/market/agent-grants/:grantId/expire',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.manage', resourceResolver: 'market.grant', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.manage) + PEP(shadow)' },
+  }),
+  marketGrantActivate: defineRoute({
+    id: 'mkt.grant.activate', family: 'market', method: 'POST', path: '/api/v1/market/agent-grants/:grantId/activate',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.manage', resourceResolver: 'market.grant', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.manage) + PEP(shadow)' },
+  }),
+  marketSessionCreate: defineRoute({
+    id: 'mkt.session.create', family: 'market', method: 'POST', path: '/api/v1/market/sessions',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.create', resourceResolver: 'market.collection', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.session.create) + PEP(shadow)', idempotency: 'optional' },
+  }),
+  marketSessionList: defineRoute({
+    id: 'mkt.session.list', family: 'market', method: 'GET', path: '/api/v1/market/sessions',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.session.read) + PEP(shadow)' },
+  }),
+  marketSessionManifest: defineRoute({
+    id: 'mkt.session.manifest', family: 'market', method: 'GET', path: '/api/v1/market/sessions/:sessionId/manifest',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.session.read) + PEP(shadow)' },
+  }),
+  marketSessionReady: defineRoute({
+    id: 'mkt.session.ready', family: 'market', method: 'POST', path: '/api/v1/market/sessions/:sessionId/ready',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.ready', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.session.ready) + PEP(shadow)' },
+  }),
+
+  // ---------------- Connector：元数据发现／健康检查／变更提议（主体由 envelope 传播） ----------------
+  connectorTest: defineRoute({
+    id: 'connector.test-connection', family: 'connector', method: 'POST', path: '/api/v1/connectors/:id/test-connection',
+    security: { principal: 'human', caller: 'authenticated', action: 'ast.connector.discover', resourceResolver: 'connector.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow) + connector envelope' },
+  }),
+  connectorMetadataSync: defineRoute({
+    id: 'connector.metadata-sync', family: 'connector', method: 'POST', path: '/api/v1/connectors/:id/metadata-sync',
+    security: { principal: 'human', caller: 'authenticated', action: 'ast.connector.discover', resourceResolver: 'connector.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow) + connector envelope' },
+  }),
+  connectorHealthCheck: defineRoute({
+    id: 'connector.health-check', family: 'connector', method: 'POST', path: '/api/v1/connectors/:id/health-check',
+    security: { principal: 'human', caller: 'authenticated', action: 'ast.connector.discover', resourceResolver: 'connector.item', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow) + connector envelope' },
+  }),
+  connectorProposalList: defineRoute({
+    id: 'connector.proposal.list', family: 'connector', method: 'GET', path: '/api/v1/connectors/:id/change-proposals',
+    security: { principal: 'human', caller: 'authenticated', action: 'ast.connector.discover', resourceResolver: 'connector.item', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  connectorProposalApprove: defineRoute({
+    id: 'connector.proposal.approve', family: 'connector', method: 'POST', path: '/api/v1/connectors/:id/change-proposals/:proposalId/approve',
+    security: { principal: 'human', caller: 'authenticated', action: 'ast.connector.acceptproposal', resourceResolver: 'connector.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  connectorProposalReject: defineRoute({
+    id: 'connector.proposal.reject', family: 'connector', method: 'POST', path: '/api/v1/connectors/:id/change-proposals/:proposalId/reject',
+    security: { principal: 'human', caller: 'authenticated', action: 'ast.connector.acceptproposal', resourceResolver: 'connector.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
 } satisfies Record<string, RouteSecurityEntry>;
 
 /** 可枚举注册表（保持声明顺序；重复键由 registry 测试拦截）。 */
@@ -299,6 +544,55 @@ export const ROUTE_RESOURCE_RESOLVERS: Record<string, RouteResourceResolver> = O
     const params = (req.params ?? {}) as Record<string, unknown>;
     const id = stringParam(params.id);
     return id ? `resource-revocation:${id}` : 'resource-revocation:*';
+  },
+  // ---- EAAGP-003 S3：KCX／MKT／Connector（一期字符串投影；目标态由域 Resolver 返回 ResourceRef）----
+  'kcx.collection': () => 'knowledge:*',
+  'kcx.draft': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.draftId);
+    return id ? `knowledge-draft:${id}` : null;
+  },
+  'kcx.document': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.documentId);
+    return id ? `knowledge-document:${id}` : null;
+  },
+  'kcx.snapshot': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.snapshotId);
+    return id ? `knowledge-snapshot:${id}` : null;
+  },
+  'context.collection': () => 'context-provider:*',
+  'context.provider': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.id);
+    return id ? `context-provider:${id}` : null;
+  },
+  'context.preview': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.id);
+    return id ? `context-preview:${id}` : null;
+  },
+  'market.collection': () => 'market:*',
+  'market.listing': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.id);
+    return id ? `market-listing:${id}` : 'market-listing:*';
+  },
+  'market.grant': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.grantId);
+    return id ? `market-grant:${id}` : 'market-grant:*';
+  },
+  'market.session': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.sessionId);
+    return id ? `market-session:${id}` : 'market-session:*';
+  },
+  'connector.item': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.id);
+    return id ? `connector:${id}` : null;
   },
 });
 

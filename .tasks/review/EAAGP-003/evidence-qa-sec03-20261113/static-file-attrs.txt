@@ -1,0 +1,223 @@
+=== FILE ATTRS 2026-11-13 17:39:00 Asia/Shanghai ===
+FILE=.tasks\review\EAAGP-003\action-registry.json
+  SHA256=077142FF66557163F4E719CCBA41A4B74A21BBEBE46CB8941B87215D06B88194
+  Size=27632 BOM=False Style=LF CRLF=0 LF=231 CR=0 InvalidUTF8=False LinesApprox=231 LastWrite=2026-11-13 17:35:19.341
+
+FILE=.tasks\review\EAAGP-003\action-registry.json.bak-20261113-1725
+  SHA256=436D04915E9CA614D390C90F440F3397B059B8E00EC3B683F815147BB4F41F14
+  Size=25823 BOM=False Style=LF CRLF=0 LF=222 CR=0 InvalidUTF8=False LinesApprox=222 LastWrite=2026-11-12 09:37:06.378
+
+FILE=.tasks\review\EAAGP-003\action-registry.json.bak-20261113-1735
+  SHA256=C5E2C094249AB1AD56383285242BB970EE31C47A479CB9F15F0FB71D2BBB49DD
+  Size=27611 BOM=False Style=LF CRLF=0 LF=231 CR=0 InvalidUTF8=False LinesApprox=231 LastWrite=2026-11-13 17:25:55.287
+
+FILE=.tasks\review\EAAGP-003\action-registry.schema.json
+  SHA256=CB50D1DC7C9F90248BB9513700BCC12F04415148ED7902A0879B4F1BFAA3994A
+  Size=2756 BOM=False Style=LF CRLF=0 LF=60 CR=0 InvalidUTF8=False LinesApprox=60 LastWrite=2026-11-13 17:25:55.479
+
+FILE=.tasks\review\EAAGP-003\action-registry.schema.json.bak-20261113-1725
+  SHA256=F4B01E66B1EC809DCB85269321A882E7DA7E688EABA95E503341CCC2C4DFC0AE
+  Size=2320 BOM=False Style=LF CRLF=0 LF=59 CR=0 InvalidUTF8=False LinesApprox=59 LastWrite=2026-11-12 09:36:51.347
+
+FILE=.tasks\review\EAAGP-003\permission-matrix.md
+  SHA256=D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D
+  Size=51188 BOM=False Style=LF CRLF=0 LF=341 CR=0 InvalidUTF8=False LinesApprox=341 LastWrite=2026-11-13 17:35:19.640
+
+FILE=.tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-1702
+  SHA256=D15A137E06107EEED58E11C05E03C56806C358DA4F880AA2C50771E2A4149DB9
+  Size=37032 BOM=False Style=LF CRLF=0 LF=240 CR=0 InvalidUTF8=False LinesApprox=240 LastWrite=2026-11-12 09:49:28.033
+
+FILE=.tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-1703
+  SHA256=EF5EA80BDA50DC7D43007EEFB8A9210D04C39B0D85690CA9EB8CB022D191BB0D
+  Size=45544 BOM=False Style=LF CRLF=0 LF=288 CR=0 InvalidUTF8=False LinesApprox=288 LastWrite=2026-11-13 17:02:23.076
+
+FILE=.tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-1725
+  SHA256=7ADBF7AA0B00A78A488E2F8015B5AC8C925F7B92BA7F7362ADACDF53893DF00A
+  Size=46063 BOM=False Style=LF CRLF=0 LF=289 CR=0 InvalidUTF8=False LinesApprox=289 LastWrite=2026-11-13 17:03:38.151
+
+FILE=.tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-1735
+  SHA256=07455F36D18B5D4F69275CA11ACCC1FEA31D767EE8F2A83EDE3AC637EE0F9197
+  Size=49155 BOM=False Style=LF CRLF=0 LF=326 CR=0 InvalidUTF8=False LinesApprox=326 LastWrite=2026-11-13 17:25:55.685
+
+FILE=.tasks\review\EAAGP-004-v2\architect\contract-rework\final-round\p1-review-gate.md
+  SHA256=2F35F002F37BE923DC5620B69FF0B5A023561399A440DAB41A3DD150478C0AED
+  Size=35016 BOM=False Style=LF CRLF=0 LF=484 CR=0 InvalidUTF8=False LinesApprox=484 LastWrite=2026-11-13 17:25:55.899
+
+FILE=.tasks\review\EAAGP-004-v2\architect\contract-rework\final-round\p1-review-gate.md.bak-20261113-1725
+  SHA256=809BC6FBBFF9F83D3DB21A8FD4EBB8633A77ABE6EA7B800777E8B76E068F6669
+  Size=33880 BOM=False Style=LF CRLF=0 LF=471 CR=0 InvalidUTF8=False LinesApprox=471 LastWrite=2026-11-13 10:08:23.682
+
+FILE=.tasks\review\EAAGP-003\t4-cgate-delivery-report.md
+  SHA256=63C11C441BC1E11C48B4090BF202167C1336CBB2F3BD1037AF5BBE67C7EEA2CA
+  Size=16965 BOM=False Style=LF CRLF=0 LF=144 CR=0 InvalidUTF8=False LinesApprox=144 LastWrite=2026-11-13 17:25:56.098
+
+FILE=.tasks\review\EAAGP-003\t4-cgate-delivery-report.md.bak-20261113-1725
+  SHA256=378C7AAD4AA1072CEA07F643B0DFDF8E9F338BCE24579482DCFD952708690326
+  Size=15130 BOM=False Style=LF CRLF=0 LF=122 CR=0 InvalidUTF8=False LinesApprox=122 LastWrite=2026-11-12 10:35:46.293
+
+FILE=.tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md
+  SHA256=A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C
+  Size=23447 BOM=False Style=LF CRLF=0 LF=247 CR=0 InvalidUTF8=False LinesApprox=247 LastWrite=2026-11-13 17:35:20.085
+
+FILE=.tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md.bak-20261113-1735
+  SHA256=FA2EFA406FB485693CACB0C3BB3D6E4232D2DA59CD6ECF3C60EFD036F85B0B70
+  Size=18014 BOM=False Style=LF CRLF=0 LF=188 CR=0 InvalidUTF8=False LinesApprox=188 LastWrite=2026-11-13 17:25:56.101
+
+FILE=.tasks\review\EAAGP-003\human-decision-checklist.md
+  SHA256=DAE57EADF0742F870B20F649E5FBB49C2215ADD507763225843116AFFDF49ECC
+  Size=28946 BOM=False Style=MIXED-CRLF+LF CRLF=294 LF=37 CR=0 InvalidUTF8=False LinesApprox=331 LastWrite=2026-11-13 17:33:43.906
+
+FILE=.tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1703
+  SHA256=C613C7F420C583A54BB2CC17DBAD93BEEB900C8E78F4D59B6438E2191088CAD0
+  Size=19639 BOM=False Style=CRLF CRLF=262 LF=0 CR=0 InvalidUTF8=False LinesApprox=262 LastWrite=2026-11-12 09:52:31.666
+
+FILE=.tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1711
+  SHA256=AED788F5FB8C68D81017C87C3C1ED64D23C2CB30B16035E65637B5AEF238E9B0
+  Size=20827 BOM=False Style=CRLF CRLF=265 LF=0 CR=0 InvalidUTF8=False LinesApprox=265 LastWrite=2026-11-13 17:03:38.113
+
+FILE=.tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1729
+  SHA256=022FBB08E3D838688B7C55DD15D5CC1E35FE7E4CAEFE8889E242C3B9DF136C0B
+  Size=23025 BOM=False Style=CRLF CRLF=282 LF=0 CR=0 InvalidUTF8=False LinesApprox=282 LastWrite=2026-11-13 17:11:36.259
+
+FILE=.tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1733
+  SHA256=0A17EDF63C28FF4BE992AE7B38252AB3DB8765ADB7B9D86C6DEB324C082203D5
+  Size=27617 BOM=False Style=MIXED-CRLF+LF CRLF=294 LF=23 CR=0 InvalidUTF8=False LinesApprox=317 LastWrite=2026-11-13 17:33:07.693
+
+FILE=.tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-cancelscope
+  SHA256=87EAC5EF307DFA558B593282E373F53AEFEF08E910B7F88C0E5BE2F8F980D1F9
+  Size=25466 BOM=False Style=MIXED-CRLF+LF CRLF=282 LF=23 CR=0 InvalidUTF8=False LinesApprox=305 LastWrite=2026-11-13 17:29:25.494
+
+FILE=.tasks\review\EAAGP-003\task-order.md
+  SHA256=F566CB314EE25ADE2C0659FA6CA164462B6B63BD0282071456BFFCE1602D6F8A
+  Size=21106 BOM=False Style=LF CRLF=0 LF=176 CR=0 InvalidUTF8=False LinesApprox=176 LastWrite=2026-11-13 17:33:08.275
+
+FILE=.tasks\review\EAAGP-003\task-order.md.bak-20261113-1659
+  SHA256=3A5C6E17E64C308843C7B856D7EF17A89176E5589AD2C8AECC3BBA995F3B2F3B
+  Size=9864 BOM=False Style=LF CRLF=0 LF=110 CR=0 InvalidUTF8=False LinesApprox=110 LastWrite=2026-11-10 09:53:42.274
+
+FILE=.tasks\review\EAAGP-003\task-order.md.bak-20261113-1715
+  SHA256=3916DEB304FD9B2D3409C1C73625286E6E5E176757F6E7DE88B6FC409DB7A81C
+  Size=16547 BOM=False Style=LF CRLF=0 LF=148 CR=0 InvalidUTF8=False LinesApprox=148 LastWrite=2026-11-13 16:59:03.152
+
+FILE=.tasks\review\EAAGP-003\task-order.md.bak-20261113-cancelscope
+  SHA256=FC4A0C5DA14E605258A522CCF18B2B96E1F2FED82566873221F6A393B4830D3D
+  Size=19016 BOM=False Style=LF CRLF=0 LF=164 CR=0 InvalidUTF8=False LinesApprox=164 LastWrite=2026-11-13 17:15:11.611
+
+FILE=.tasks\review\EAAGP-004-v2\decisions\decision-log-2026-11-13.md
+  SHA256=A34B1A644E25FC0D62EDCA9B48E76B6F2955E8C0A76F055DA573547DDBB1E3C5
+  Size=23445 BOM=False Style=LF CRLF=0 LF=289 CR=0 InvalidUTF8=False LinesApprox=289 LastWrite=2026-11-13 17:32:02.608
+
+=== git HEAD hashes for tracked current files ===
+HEAD:.tasks/review/EAAGP-003/action-registry.json blob=5b7fc49c2037902e655f86d6b8bafe3110ea7779
+HEAD:.tasks/review/EAAGP-003/action-registry.schema.json blob=61cdeadbec81e3c12d520c20914b54d301f01fc6
+HEAD:.tasks/review/EAAGP-003/permission-matrix.md blob=893997e6171946cc3cddfb071b2ca14497b05d57
+HEAD:.tasks/review/EAAGP-004-v2/architect/contract-rework/final-round/p1-review-gate.md blob=28feedad10b0d2c8382689e5e1a8c982e166b91c
+HEAD:.tasks/review/EAAGP-003/t4-cgate-delivery-report.md blob=HEAD:.tasks/review/EAAGP-003/t4-cgate-delivery-report.md fatal: path '.tasks/review/EAAGP-003/t4-cgate-delivery-report.md' exists on disk, but not in 'HEAD'
+HEAD:.tasks/review/EAAGP-003/human-decision-checklist.md blob=fce6539abb80788f635d36c7e5ba96c86a0e0761
+HEAD:.tasks/review/EAAGP-003/task-order.md blob=807b898a94536d2453aa4b8f9a30d015428b815c
+
+=== NUMSTAT CHAINS (git -c core.autocrlf=false diff --no-index) ===
+--- .tasks\review\EAAGP-003\action-registry.json.bak-20261113-1725  ->  .tasks\review\EAAGP-003\action-registry.json.bak-20261113-1735 ---
+18	9	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735"
+...GP-003\\action-registry.json.bak-20261113-1735" | 27 ++++++++++++++--------
+ 1 file changed, 18 insertions(+), 9 deletions(-)
+
+--- .tasks\review\EAAGP-003\action-registry.json.bak-20261113-1735  ->  .tasks\review\EAAGP-003\action-registry.json ---
+1	1	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"
+...\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json" | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+--- .tasks\review\EAAGP-003\action-registry.json.bak-20261113-1725  ->  .tasks\review\EAAGP-003\action-registry.json ---
+18	9	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"
+...tasks\\review\\EAAGP-003\\action-registry.json" | 27 ++++++++++++++--------
+ 1 file changed, 18 insertions(+), 9 deletions(-)
+
+--- .tasks\review\EAAGP-003\action-registry.schema.json.bak-20261113-1725  ->  .tasks\review\EAAGP-003\action-registry.schema.json ---
+2	1	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json"
+...ek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json" | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+--- .tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-1725  ->  .tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-1735 ---
+37	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1735"
+...GP-003\\permission-matrix.md.bak-20261113-1735" | 37 ++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+--- .tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-1735  ->  .tasks\review\EAAGP-003\permission-matrix.md ---
+15	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md"
+...ness\\.tasks\\review\\EAAGP-003\\permission-matrix.md" | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+--- .tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-1725  ->  .tasks\review\EAAGP-003\permission-matrix.md ---
+52	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md"
+...tasks\\review\\EAAGP-003\\permission-matrix.md" | 52 ++++++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+
+--- .tasks\review\EAAGP-004-v2\architect\contract-rework\final-round\p1-review-gate.md.bak-20261113-1725  ->  .tasks\review\EAAGP-004-v2\architect\contract-rework\final-round\p1-review-gate.md ---
+13	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-004-v2\\architect\\contract-rework\\final-round\\p1-review-gate.md.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-004-v2\\architect\\contract-rework\\final-round\\p1-review-gate.md"
+...hitect\\contract-rework\\final-round\\p1-review-gate.md" | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+--- .tasks\review\EAAGP-003\t4-cgate-delivery-report.md.bak-20261113-1725  ->  .tasks\review\EAAGP-003\t4-cgate-delivery-report.md ---
+22	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\t4-cgate-delivery-report.md.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\t4-cgate-delivery-report.md"
+...review\\EAAGP-003\\t4-cgate-delivery-report.md" | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+--- .tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md.bak-20261113-1735  ->  .tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md ---
+59	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md"
+...iew\\EAAGP-003\\sec-03-reconcile-2026-11-13.md" | 59 ++++++++++++++++++++++
+ 1 file changed, 59 insertions(+)
+
+--- .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1703  ->  .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1711 ---
+3	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1703" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1711"
+...\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1711" | 3 +++
+ 1 file changed, 3 insertions(+)
+
+--- .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1711  ->  .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1729 ---
+17	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1711" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1729"
+...-003\\human-decision-checklist.md.bak-20261113-1729" | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+--- .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1729  ->  .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1733 ---
+35	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1729" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1733"
+...\human-decision-checklist.md.bak-20261113-1733" | 35 ++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+--- .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1733  ->  .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-cancelscope ---
+0	12	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1733" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-cancelscope"
+...03\\human-decision-checklist.md.bak-20261113-cancelscope" | 12 ------------
+ 1 file changed, 12 deletions(-)
+
+--- .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-cancelscope  ->  .tasks\review\EAAGP-003\human-decision-checklist.md ---
+26	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-cancelscope" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md"
+...review\\EAAGP-003\\human-decision-checklist.md" | 26 ++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+--- .tasks\review\EAAGP-003\human-decision-checklist.md.bak-20261113-1733  ->  .tasks\review\EAAGP-003\human-decision-checklist.md ---
+14	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1733" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md"
+....tasks\\review\\EAAGP-003\\human-decision-checklist.md" | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+--- .tasks\review\EAAGP-003\task-order.md.bak-20261113-1659  ->  .tasks\review\EAAGP-003\task-order.md.bak-20261113-1715 ---
+38	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-1659" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-1715"
+...ew\\EAAGP-003\\task-order.md.bak-20261113-1715" | 38 ++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+--- .tasks\review\EAAGP-003\task-order.md.bak-20261113-1715  ->  .tasks\review\EAAGP-003\task-order.md.bak-20261113-cancelscope ---
+16	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-1715" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-cancelscope"
+...w\\EAAGP-003\\task-order.md.bak-20261113-cancelscope" | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+--- .tasks\review\EAAGP-003\task-order.md.bak-20261113-cancelscope  ->  .tasks\review\EAAGP-003\task-order.md ---
+12	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-cancelscope" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md"
+...epseek harness\\.tasks\\review\\EAAGP-003\\task-order.md" | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+=== HEAD vs bak-1725 (should match if bak is pre-change snapshot of then-current) ===
+=== SHA256 of HEAD blob vs earliest bak ===
+action-registry.json: HEAD_SHA256=1088963425828AA26B3FED6062A84230C528E11800750D8CA87C09D1ABFEC37F BAK_SHA256=436D04915E9CA614D390C90F440F3397B059B8E00EC3B683F815147BB4F41F14 EQUAL=False
+schema: HEAD_SHA256=6DBD5E537F924C260407779D21AA61AF74D4F12DE8ECB5FB2AD1D8942BF57854 BAK_SHA256=F4B01E66B1EC809DCB85269321A882E7DA7E688EABA95E503341CCC2C4DFC0AE EQUAL=False
+perm-matrix: HEAD_SHA256=6806FE7C5DD4C723933E089EF8A2D6427977D646329E2529BDA850071B80263B BAK_SHA256=7ADBF7AA0B00A78A488E2F8015B5AC8C925F7B92BA7F7362ADACDF53893DF00A EQUAL=False
+p1-gate: HEAD_SHA256=809BC6FBBFF9F83D3DB21A8FD4EBB8633A77ABE6EA7B800777E8B76E068F6669 BAK_SHA256=809BC6FBBFF9F83D3DB21A8FD4EBB8633A77ABE6EA7B800777E8B76E068F6669 EQUAL=True
+checklist-vs-1703: HEAD_SHA256=B02DBD0F27C29EC31A0BD38E661CA7555A9A7E54F25AD135D8B8C634A6D8AB67 BAK_SHA256=C613C7F420C583A54BB2CC17DBAD93BEEB900C8E78F4D59B6438E2191088CAD0 EQUAL=False
+task-order-vs-1659: HEAD_SHA256=3A5C6E17E64C308843C7B856D7EF17A89176E5589AD2C8AECC3BBA995F3B2F3B BAK_SHA256=3A5C6E17E64C308843C7B856D7EF17A89176E5589AD2C8AECC3BBA995F3B2F3B EQUAL=True
+t4-cgate-delivery-report.md tracked=''

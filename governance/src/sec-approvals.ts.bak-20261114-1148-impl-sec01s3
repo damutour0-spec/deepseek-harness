@@ -1,0 +1,851 @@
+/**
+ * TC-P1-IMPL-SEC-01：SEC 审批接口（一期）。
+ *
+ * 依据：.tasks/review/EAAGP-004-v2/architect/contract-rework/sec-approval-api-contract.md（下称「契约」）、
+ *   approvals-schema-migration.md、approval-migration-order.md；SEC 方案 plan-TC-P1-IMPL-SEC-01.md 与 Manager / li 定案
+ *   （Q-01～Q-13，2026-11-14）。凡与契约字面不同之处，均以定案为准，并在交付报告中登记。
+ *
+ * 一期范围：
+ *   - 进程内 createApproval(tx, ctx, input)（主路径；MKT 与 SEC 同一 DSH 运行时、同一 PG，不走 HTTP 自调用，契约 :287-288）；
+ *   - HTTP POST /api/v1/approvals（只放行 serviceId==='sec'，契约 :56「浏览器不得直连创建 API」；不新增 mkt 服务身份）；
+ *   - GET 列表 / 详情（读权限点 sec.approval.read；GET 不写库，超期 PENDING 只在响应中投影为 EXPIRED，Q-09）；
+ *   - POST decision-nonce / decide / withdraw（withdraw 由 SEC_APPROVAL_WITHDRAW_ENABLED 控制，默认关）；
+ *   - POST /api/v1/approvals/expiry/sweep（部署方每 60s 调用；进程内不起定时器，写法沿用 RUN-01 task-run-offline-sweep.ts）；
+ *   - 进程内 invalidateApproval / getApprovalForSubject（供 MKT 后续卡调用）。
+ * 一期不做（Q-10）：激活回执与 RECEIPT_LOST、legacy approval 桥接与双写、独立审计表 sec_audit_event（审计写 authz_log）、批量撤权。
+ *
+ * 文件划分（契约勘误 E-8）：枚举、kind 注册表、payload 校验器、approvalPayloadHash 在 sec-approval-kinds.ts（无 SQL）；
+ *   服务函数、路由与 sweep 端点在本文件。本模块从本文件再导出 sec-approval-kinds.ts 的全部符号。
+ * 边界：approvals / approval_decisions / approval_nonce 的写 SQL 只允许出现在 sec-approvals.ts / sec-approval-kinds.ts
+ *   （「MKT 不直接写 SEC 表」，usage-grant-contract.md:200；E-8 白名单精确到这两个文件；由 test/sec-approvals-boundary.test.mjs 机读校验）。
+ *
+ * 审计口径（与 POST /policy 一致；reconcile §15.1 第 3 条）：
+ *   - 放行审计与业务写入同一事务；审计写失败整体回滚，503 AUTHZ_AUDIT_UNAVAILABLE；
+ *   - 拒绝审计在事务外写，写失败不吞掉原拒绝码；
+ *   - 拿不到事务连接（pool.connect 失败）按审计不可用 fail-closed：503 AUTHZ_AUDIT_UNAVAILABLE。
+ * AUTH_DISABLED 口径：跳过身份类型与角色检查；租户成员资格检查随 fleet-auth.ts（:33、:57）一并跳过（dev 身份没有 tenantIds）；
+ *   SoD、nonce、payloadHash、过期、审计与 fail-closed 照常生效。生产禁止启用 AUTH_DISABLED。
+ */
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool, PoolClient } from 'pg';
+import { enqueueOutbox } from './outbox.js';
+import { singleTenant, tenantScope } from './fleet-auth.js';
+import { samePrincipal } from './sec-resource-revocation.js';
+import {
+  ACTIVATION_STATE, APPROVAL_KIND, APPROVAL_STATUS, APPROVAL_KINDS, ApprovalError, approvalFail, SEC_APPROVAL_ACTIONS, SEC_APPROVAL_ADMIN_ROLES, anyApproverRoles, approvalKind, approvalPayloadHash, isApprovalError, isNonEmptyString, isObj, normalizeApprovalPayload,
+  type ApprovalKindDefinition, type ApprovalStatus, type Obj,
+} from './sec-approval-kinds.js';
+export * from './sec-approval-kinds.js';
+
+const fail = approvalFail;
+
+// ============================ 可配置常量（Q-12） ============================
+
+/** 缺省决策窗口 24h；可由环境变量 SEC_APPROVAL_DEFAULT_EXPIRY_MS 覆盖。 */
+export const SEC_APPROVAL_DEFAULT_EXPIRY_MS = 24 * 60 * 60 * 1000;
+/** nonce 有效期上限 5min；可由环境变量 SEC_APPROVAL_NONCE_TTL_MS 覆盖。 */
+export const SEC_APPROVAL_NONCE_TTL_MS = 5 * 60 * 1000;
+/** 创建时 expiresAt 至少晚于 now 的时钟偏差（≤60s）。 */
+export const SEC_APPROVAL_CLOCK_SKEW_MS = 60 * 1000;
+/** 同一 (approvalId, approver) 允许并存的未消费 nonce 上限。 */
+export const SEC_APPROVAL_MAX_OPEN_NONCES = 3;
+/** payload 大小上限 256 KiB。 */
+export const SEC_APPROVAL_MAX_PAYLOAD_BYTES = 256 * 1024;
+export const SEC_APPROVAL_LIST_DEFAULT_LIMIT = 50;
+export const SEC_APPROVAL_LIST_MAX_LIMIT = 200;
+/** sweep 每批上限（沿用 RUN-01）。 */
+export const SEC_APPROVAL_SWEEP_BATCH_LIMIT = 200;
+/** REJECT 理由最短长度。 */
+export const SEC_APPROVAL_REJECT_REASON_MIN = 4;
+
+const envMs = (name: string, fallback: number): number => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+export const defaultExpiryMs = () => envMs('SEC_APPROVAL_DEFAULT_EXPIRY_MS', SEC_APPROVAL_DEFAULT_EXPIRY_MS);
+export const nonceTtlMs = () => envMs('SEC_APPROVAL_NONCE_TTL_MS', SEC_APPROVAL_NONCE_TTL_MS);
+/** 撤回开关 sec.approval.withdraw，默认关。 */
+export const withdrawEnabled = () => process.env.SEC_APPROVAL_WITHDRAW_ENABLED === 'true';
+
+/**
+ * 过期 sweep 端点调用角色（Q-09；契约勘误 E-11 :744）。暂定 admin / automation-operator，li 仍在确认；
+ * 改动只改这一处，测试引用本常量。与 RUN-01 OFFLINE_SWEEP_ROLES（task-run-offline-sweep.ts）同值但不共用，避免跨模块耦合。
+ */
+export const APPROVAL_SWEEP_ROLES: readonly string[] = Object.freeze(['admin', 'automation-operator']);
+export const SEC_APPROVALS_PATH = '/api/v1/approvals';
+export const SEC_APPROVAL_SWEEP_PATH = '/api/v1/approvals/expiry/sweep';
+
+// ============================ 身份 / 审计工具 ============================
+
+type Auth = {
+  userId?: string; roles?: string[]; tenantIds?: string[]; defaultTenantId?: string | null; permissions?: string[];
+  serviceId?: string; serviceTenantId?: string; nodeId?: string; tenantId?: string; nodeEnrollment?: boolean;
+};
+const authDisabled = () => process.env.AUTH_DISABLED === 'true';
+const authOf = (req: FastifyRequest): Auth => ((req as any).auth ?? {}) as Auth;
+const roleSet = (auth: Auth) => new Set((Array.isArray(auth.roles) ? auth.roles : []).map((r) => String(r).trim().toLowerCase()));
+const hasAnyRole = (auth: Auth, roles: readonly string[]) => { const set = roleSet(auth); return roles.some((r) => set.has(r)); };
+const hasPermission = (auth: Auth, permission: string | null) => Boolean(permission) && Array.isArray(auth.permissions) && auth.permissions.includes(permission!);
+const actorOf = (auth: Auth) => String(auth.userId ?? (auth.serviceId ? `service:${auth.serviceId}` : auth.nodeId ? `node:${auth.nodeId}` : 'anonymous'));
+const requestIdOf = (req: FastifyRequest) => String((req as any).id ?? 'approval');
+
+const AUTHZ_LOG_INSERT = 'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)';
+type Db = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>;
+
+interface AuditEntry { actor: string; resource: string; action: string; requestId: string; reason: string; dataScope?: Record<string, unknown> }
+
+function auditRow(entry: AuditEntry, allowed: boolean) {
+  return [entry.actor, entry.resource, entry.action, JSON.stringify({ requestId: entry.requestId, reason: entry.reason, dataScope: entry.dataScope ?? {} }), allowed];
+}
+
+/** 放行审计：与业务写入同一事务；失败抛 503 AUTHZ_AUDIT_UNAVAILABLE（调用方必须回滚）。 */
+async function auditAllow(tx: Db, entry: AuditEntry): Promise<void> {
+  try {
+    await tx.query(AUTHZ_LOG_INSERT, auditRow(entry, true));
+  } catch {
+    throw fail(503, 'AUTHZ_AUDIT_UNAVAILABLE', 'audit persistence failed; approval change rolled back');
+  }
+}
+
+/** 拒绝审计：事务外写；写失败不吞掉原拒绝码。 */
+async function auditDeny(pool: Db | undefined, entry: AuditEntry): Promise<void> {
+  if (!pool) return;
+  await pool.query(AUTHZ_LOG_INSERT, auditRow(entry, false)).catch(() => {});
+}
+
+const newId = (prefix: string) => `${prefix}.${Date.now().toString(36)}.${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const iso = (value: unknown) => (value instanceof Date ? value.toISOString() : value == null ? null : new Date(String(value)).toISOString());
+const ms = (value: unknown) => (value instanceof Date ? value.getTime() : new Date(String(value)).getTime());
+
+/** 读路径投影：超期 PENDING 显示为 EXPIRED，不写库（Q-09）。 */
+export function projectedStatus(row: { status: string; expires_at: unknown }, now: Date = new Date()): string {
+  if (row.status === 'PENDING' && row.expires_at != null && ms(row.expires_at) <= now.getTime()) return 'EXPIRED';
+  return row.status;
+}
+
+function summary(row: any, now = new Date()) {
+  return {
+    approvalId: row.id,
+    tenantId: row.tenant_id,
+    kind: row.approval_type,
+    subjectType: row.subject_type ?? null,
+    subjectRef: row.subject_ref ?? null,
+    status: projectedStatus(row, now),
+    activationState: row.activation_state ?? 'N/A',
+    requester: { principalId: row.requester_principal_id ?? null, ...(isObj(row.requester_json) ? row.requester_json : {}) },
+    payloadHashExpected: row.payload_hash ?? null,
+    requiredApproverCount: row.required_approver_count ?? 1,
+    approvalsReceived: row.approvals_received ?? 0,
+    policyVersion: row.policy_version ?? null,
+    expiresAt: iso(row.expires_at),
+    createdAt: iso(row.created_at),
+    decidedAt: iso(row.decided_at),
+  };
+}
+
+// ============================ 进程内：createApproval（Q-04 主路径） ============================
+
+export interface ApprovalCallerContext {
+  /** 服务端身份上下文生成的申请人主体（不接受客户端自报）。 */
+  principalId: string;
+  /** 调用者可见租户；'ANY' 只用于 AUTH_DISABLED 开发模式。 */
+  tenantIds: string[] | 'ANY';
+  requestId?: string;
+  source?: string;
+  /** 申请人展示快照（displayName / orgPositionIds），写入 requester_json。 */
+  requesterJson?: Record<string, unknown>;
+  /** 拒绝审计用的连接池（不写入调用方事务，避免随回滚丢失）。缺省则不写拒绝审计。 */
+  auditPool?: Pick<Pool, 'query'>;
+  now?: Date;
+}
+
+export interface CreateApprovalInput {
+  kind: string;
+  tenantId: string;
+  subjectType: string;
+  subjectRef: string;
+  payload: Record<string, unknown>;
+  payloadHash?: string | null;
+  policyVersion?: string | null;
+  expiresAt?: string | null;
+  idempotencyKey?: string | null;
+  requester?: { principalId?: string } | null;
+}
+
+export interface CreateApprovalResult {
+  approvalId: string;
+  kind: string;
+  status: ApprovalStatus;
+  activationState: string;
+  payloadHash: string;
+  payloadHashExpected: string;
+  expiresAt: string;
+  createdAt: string;
+  idempotentReplay: boolean;
+}
+
+/** 由 Fastify 请求的认证上下文构造进程内调用 ctx（MKT 接线时使用）。 */
+export function approvalContextFromRequest(req: FastifyRequest, pool?: Pick<Pool, 'query'>): ApprovalCallerContext {
+  const auth = authOf(req);
+  const principalId = auth.userId ?? (auth.serviceId ? `service:${auth.serviceId}` : '');
+  const tenantIds: string[] | 'ANY' = authDisabled() ? 'ANY'
+    : auth.serviceId ? [auth.serviceTenantId ?? process.env.SERVICE_TENANT_ID ?? 'default']
+      : Array.isArray(auth.tenantIds) ? auth.tenantIds : [];
+  return { principalId, tenantIds, requestId: requestIdOf(req), source: auth.serviceId ? `service:${auth.serviceId}` : 'user', auditPool: pool };
+}
+
+const inTenants = (tenants: string[] | 'ANY', tenantId: string) => tenants === 'ANY' || tenants.includes(tenantId);
+
+/**
+ * 进程内创建审批（契约 §5.3）。必须在调用方事务 tx 内调用；本函数不做 BEGIN/COMMIT/ROLLBACK。
+ * 失败抛 ApprovalError，调用方必须 ROLLBACK。幂等冲突用 ON CONFLICT DO NOTHING 识别，不在调用方事务里抛 23505。
+ */
+export async function createApproval(tx: Pick<PoolClient, 'query'>, ctx: ApprovalCallerContext, input: CreateApprovalInput): Promise<CreateApprovalResult> {
+  const now = ctx?.now ?? new Date();
+  const kindName = typeof input?.kind === 'string' ? input.kind : '';
+  const tenantId = typeof input?.tenantId === 'string' ? input.tenantId.trim() : '';
+  const subjectRef = typeof input?.subjectRef === 'string' ? input.subjectRef.trim() : '';
+  const entry: AuditEntry = {
+    actor: ctx?.principalId || 'anonymous', resource: `approval:${kindName || 'unknown'}:${subjectRef || 'unknown'}`,
+    action: SEC_APPROVAL_ACTIONS.request, requestId: ctx?.requestId ?? 'approval', reason: 'APPROVAL_CREATED',
+    dataScope: { kind: kindName || null, tenantId: tenantId || null, subjectRef: subjectRef || null, source: ctx?.source ?? null },
+  };
+  try {
+    if (!ctx || !isNonEmptyString(ctx.principalId)) throw fail(401, 'HUMAN_IDENTITY_REQUIRED', 'approval creation requires an authenticated principal');
+    if (!tenantId) throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'tenantId is required');
+    if (!inTenants(ctx.tenantIds, tenantId)) throw fail(403, 'TENANT_ACCESS_DENIED', 'caller is not a member of the requested tenant');
+    if (input.requester && input.requester.principalId !== undefined && !samePrincipal(input.requester.principalId, ctx.principalId)) {
+      throw fail(403, 'AUTHZ_DENIED', 'requester must match the authenticated principal', undefined, 'REQUESTER_MISMATCH');
+    }
+    const def = approvalKind(kindName);
+    if (!def) throw fail(400, 'APPROVAL_KIND_UNKNOWN', `unknown approval kind ${kindName || '(empty)'}`);
+    if (def.status === 'DEPRECATED') throw fail(409, 'APPROVAL_KIND_DEPRECATED', `approval kind ${def.kind} is deprecated`);
+    if (def.status !== 'REGISTERED') throw fail(403, 'ACTION_NOT_REGISTERED', `approval kind ${def.kind} is not registered`);
+    if (input.subjectType !== def.subjectType) throw fail(400, 'APPROVAL_SUBJECT_INVALID', `subjectType must be ${def.subjectType}`);
+    if (!subjectRef || !def.subjectRefPattern.test(subjectRef)) throw fail(400, 'APPROVAL_SUBJECT_INVALID', `subjectRef does not match ${def.subjectRefPattern}`);
+    if (!isObj(input.payload)) throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'payload must be a JSON object');
+    const rawSize = Buffer.byteLength(JSON.stringify(input.payload) ?? '', 'utf8');
+    if (rawSize > SEC_APPROVAL_MAX_PAYLOAD_BYTES) throw fail(413, 'APPROVAL_PAYLOAD_TOO_LARGE', `payload exceeds ${SEC_APPROVAL_MAX_PAYLOAD_BYTES} bytes`);
+    const payload = normalizeApprovalPayload(input.payload) as Obj;
+    const errors = def.validatePayload(payload);
+    if (payload.tenantId !== undefined && payload.tenantId !== tenantId) errors.push('payload.tenantId must equal tenantId');
+    if (errors.length) throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'payload does not match the kind schema', { errors });
+    const pre = def.preconditions?.(payload);
+    if (pre) throw pre;
+    const payloadHash = approvalPayloadHash(payload);
+    if (input.payloadHash !== undefined && input.payloadHash !== null && input.payloadHash !== payloadHash) {
+      throw fail(400, 'APPROVAL_PAYLOAD_HASH_MISMATCH', 'payloadHash does not match the server-side canonical hash', { expected: payloadHash });
+    }
+    let expiresAt: Date;
+    if (input.expiresAt === undefined || input.expiresAt === null || input.expiresAt === '') {
+      expiresAt = new Date(now.getTime() + defaultExpiryMs());
+    } else {
+      if (typeof input.expiresAt !== 'string' || Number.isNaN(Date.parse(input.expiresAt))) throw fail(400, 'APPROVAL_EXPIRES_INVALID', 'expiresAt must be an ISO-8601 timestamp');
+      expiresAt = new Date(input.expiresAt);
+      if (expiresAt.getTime() <= now.getTime() + SEC_APPROVAL_CLOCK_SKEW_MS) throw fail(409, 'APPROVAL_EXPIRED_WINDOW', 'expiresAt is already within the clock-skew window');
+    }
+    if (input.policyVersion !== undefined && input.policyVersion !== null && !isNonEmptyString(input.policyVersion)) {
+      throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'policyVersion must be a non-empty string');
+    }
+    const idempotencyKey = input.idempotencyKey === undefined || input.idempotencyKey === null || input.idempotencyKey === '' ? null : String(input.idempotencyKey);
+
+    const id = newId('apr');
+    const inserted = await tx.query(
+      `INSERT INTO approvals (id, tenant_id, approval_type, subject_type, subject_ref, payload, payload_hash, policy_version,
+         status, activation_state, requester_principal_id, requester_json, required_approver_count, approvals_received,
+         idempotency_key, expires_at, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PENDING','N/A',$9,$10,$11,0,$12,$13,$14,$14)
+       ON CONFLICT DO NOTHING RETURNING *`,
+      [id, tenantId, def.kind, def.subjectType, subjectRef, JSON.stringify(payload), payloadHash, input.policyVersion ?? null,
+        ctx.principalId, JSON.stringify(ctx.requesterJson ?? {}), def.requiredApproverCount, idempotencyKey, expiresAt.toISOString(), now.toISOString()],
+    );
+    let row = inserted.rows[0];
+    let replay = false;
+    if (!row) {
+      if (idempotencyKey) {
+        const existing = (await tx.query('SELECT * FROM approvals WHERE tenant_id=$1 AND idempotency_key=$2', [tenantId, idempotencyKey])).rows[0];
+        if (existing) {
+          if (existing.approval_type !== def.kind || existing.subject_ref !== subjectRef || existing.payload_hash !== payloadHash) {
+            throw fail(409, 'IDEMPOTENT_CONFLICT', 'idempotencyKey was already used with a different request', { approvalId: existing.id });
+          }
+          row = existing;
+        }
+      }
+      if (!row) {
+        row = (await tx.query(
+          `SELECT * FROM approvals WHERE tenant_id=$1 AND approval_type=$2 AND subject_ref=$3 AND payload_hash=$4
+             AND status IN ('PENDING','APPROVED') ORDER BY created_at LIMIT 1`,
+          [tenantId, def.kind, subjectRef, payloadHash],
+        )).rows[0];
+      }
+      if (!row) throw fail(409, 'IDEMPOTENT_CONFLICT', 'approval could not be created because of a concurrent conflicting request');
+      replay = true;
+    }
+    if (!replay) {
+      await auditAllow(tx, { ...entry, resource: `approval:${row.id}`,
+        dataScope: { ...entry.dataScope, approvalId: row.id, payloadHash, policyVersion: row.policy_version ?? null, requester: ctx.principalId } });
+      await enqueueOutbox(tx, 'approval', row.id, 'approval.created.v1', {
+        approvalId: row.id, tenantId, kind: def.kind, subjectType: def.subjectType, subjectRef, payloadHash,
+        status: 'PENDING', expiresAt: iso(row.expires_at), requester: ctx.principalId,
+      });
+    }
+    return {
+      approvalId: row.id, kind: row.approval_type, status: row.status, activationState: row.activation_state ?? 'N/A',
+      payloadHash: row.payload_hash, payloadHashExpected: row.payload_hash, expiresAt: iso(row.expires_at)!, createdAt: iso(row.created_at)!,
+      idempotentReplay: replay,
+    };
+  } catch (error) {
+    if (isApprovalError(error) && error.status !== 503 && !error.audited) {
+      await auditDeny(ctx?.auditPool, { ...entry, reason: error.auditReason ?? error.code });
+      error.audited = true;
+    }
+    throw error;
+  }
+}
+
+// ============================ 进程内：invalidate / 查询 ============================
+
+/**
+ * 激活前参数变化：PENDING → INVALIDATED；APPROVED 且仍 ACTIVATION_PENDING → INVALIDATED + PARAM_CHANGED。
+ * 在调用方事务 tx 内调用；已 INVALIDATED 的幂等返回。
+ */
+export async function invalidateApproval(tx: Pick<PoolClient, 'query'>, ctx: ApprovalCallerContext, input: { approvalId: string; reason: string }) {
+  const now = ctx.now ?? new Date();
+  const row = (await tx.query('SELECT * FROM approvals WHERE id=$1 FOR UPDATE', [input?.approvalId])).rows[0];
+  if (!row || !inTenants(ctx.tenantIds, row.tenant_id)) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+  if (!isNonEmptyString(input.reason)) throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'reason is required');
+  if (row.status === 'INVALIDATED') return { approvalId: row.id, status: row.status, activationState: row.activation_state, idempotentReplay: true };
+  const approvedBeforeActivation = row.status === 'APPROVED' && row.activation_state === 'ACTIVATION_PENDING';
+  if (row.status !== 'PENDING' && !approvedBeforeActivation) throw fail(409, 'APPROVAL_NOT_PENDING', `status ${row.status} cannot be invalidated`);
+  const activation = approvedBeforeActivation ? 'PARAM_CHANGED' : row.activation_state ?? 'N/A';
+  const updated = (await tx.query(
+    `UPDATE approvals SET status='INVALIDATED', activation_state=$2, invalid_reason=$3, updated_at=$4
+      WHERE id=$1 AND status=$5 RETURNING *`,
+    [row.id, activation, input.reason, now.toISOString(), row.status],
+  )).rows[0];
+  await auditAllow(tx, { actor: ctx.principalId, resource: `approval:${row.id}`, action: SEC_APPROVAL_ACTIONS.request, requestId: ctx.requestId ?? 'approval',
+    reason: 'APPROVAL_INVALIDATED', dataScope: { kind: row.approval_type, before: row.status, invalidReason: input.reason } });
+  await enqueueOutbox(tx, 'approval', row.id, 'approval.invalidated.v1', {
+    approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectRef: row.subject_ref, before: row.status, reason: input.reason,
+  });
+  return { approvalId: row.id, status: updated.status, activationState: updated.activation_state, idempotentReplay: false };
+}
+
+/** 只读：某业务对象最新一条审批（MKT 接线用）。 */
+export async function getApprovalForSubject(db: Db, tenantId: string, kind: string, subjectRef: string, now: Date = new Date()) {
+  const { rows } = await db.query(
+    'SELECT * FROM approvals WHERE tenant_id=$1 AND approval_type=$2 AND subject_ref=$3 ORDER BY created_at DESC, id DESC LIMIT 1',
+    [tenantId, kind, subjectRef],
+  );
+  return rows[0] ? summary(rows[0], now) : null;
+}
+
+// ============================ 路由工具 ============================
+
+/** fleet-auth deny() 抛的是普通对象 { status, code, message }，统一转成 ApprovalError。 */
+const toApprovalError = (error: unknown): unknown => {
+  if (isApprovalError(error)) return error;
+  const status = Number((error as any)?.status);
+  const code = (error as any)?.code;
+  if (Number.isInteger(status) && status >= 400 && status < 500 && typeof code === 'string') return fail(status, code, String((error as any)?.message ?? code));
+  return error;
+};
+
+function sendFailure(reply: FastifyReply, req: FastifyRequest, error: unknown) {
+  if (isApprovalError(error)) {
+    return reply.code(error.status).send({ error: { code: error.code, message: error.message, requestId: requestIdOf(req), ...(error.details !== undefined ? { details: error.details } : {}) } });
+  }
+  req.log?.error?.({ err: error, requestId: requestIdOf(req) }, 'sec approvals internal error');
+  return reply.code(500).send({ error: { code: 'INTERNAL', message: 'internal error', requestId: requestIdOf(req) } });
+}
+
+async function connectOr503(pool: Pool): Promise<PoolClient> {
+  try {
+    return await pool.connect();
+  } catch {
+    throw fail(503, 'AUTHZ_AUDIT_UNAVAILABLE', 'audit persistence unavailable; approval not changed');
+  }
+}
+
+/** 决策 / nonce：Q-05 第 1–3 步（HUMAN_ONLY → 401 → 至少一个审批角色，admin 也算）。AUTH_DISABLED 下跳过。 */
+function requireDecider(auth: Auth): void {
+  if (authDisabled()) return;
+  if (auth.nodeId || auth.serviceId || auth.nodeEnrollment) throw fail(403, 'APPROVAL_DECIDE_HUMAN_ONLY', 'node or service principals cannot decide approvals');
+  if (!auth.userId) throw fail(401, 'HUMAN_IDENTITY_REQUIRED', 'approval decision requires an authenticated user');
+  const decideActions = Object.values(APPROVAL_KINDS).map((d) => d.decideAction).filter(Boolean) as string[];
+  if (!hasAnyRole(auth, anyApproverRoles()) && !decideActions.some((a) => hasPermission(auth, a)) && !hasPermission(auth, SEC_APPROVAL_ACTIONS.decide)) {
+    throw fail(403, 'AUTHZ_DENIED', 'an approver role is required');
+  }
+}
+
+function canDecideKind(auth: Auth, def: ApprovalKindDefinition): boolean {
+  if (def.status !== 'REGISTERED') return false;
+  if (authDisabled()) return true;
+  return hasAnyRole(auth, [...SEC_APPROVAL_ADMIN_ROLES, ...def.approverRoles]) || hasPermission(auth, def.decideAction) || hasPermission(auth, SEC_APPROVAL_ACTIONS.decide);
+}
+
+function requireKindDecider(auth: Auth, kind: string): ApprovalKindDefinition {
+  const def = approvalKind(kind);
+  if (!def || def.status !== 'REGISTERED') throw fail(403, 'ACTION_NOT_REGISTERED', `approval kind ${kind} is not open for decisions`);
+  if (!canDecideKind(auth, def)) throw fail(403, 'AUTHZ_DENIED', `${def.decideAction} is required`);
+  return def;
+}
+
+/** 读：sec 服务、admin、任一审批角色或 sec.approval.read（TC-D3-SEC-05 的 GET 读权限点）。 */
+function requireReader(auth: Auth): void {
+  if (authDisabled()) return;
+  if (auth.nodeId || auth.nodeEnrollment) throw fail(403, 'AUTHZ_DENIED', 'node principals cannot read approvals');
+  if (auth.serviceId) {
+    if (auth.serviceId === 'sec') return;
+    throw fail(403, 'AUTHZ_DENIED', `${SEC_APPROVAL_ACTIONS.read} is required`);
+  }
+  if (!auth.userId) throw fail(401, 'HUMAN_IDENTITY_REQUIRED', 'approval read requires an authenticated principal');
+  if (!hasAnyRole(auth, anyApproverRoles()) && !hasPermission(auth, SEC_APPROVAL_ACTIONS.read)) throw fail(403, 'AUTHZ_DENIED', `${SEC_APPROVAL_ACTIONS.read} is required`);
+}
+
+/** 调用者可见租户；null = 不限（仅 AUTH_DISABLED 且未带选择器）。Q-01b：审批对象租户必须在 tenantIds 里（admin 也一样）。 */
+function visibleTenants(req: FastifyRequest, selector?: unknown): string[] | null {
+  const requested = selector === '' || selector === null ? undefined : selector;
+  if (authDisabled()) return typeof requested === 'string' && requested ? [requested] : null;
+  return tenantScope(req, requested);
+}
+
+/** 无锁预读（Q-05 第 4 步）：不存在或跨租户一律 404，真实原因写入拒绝审计。 */
+async function preRead(pool: Pool, req: FastifyRequest, approvalId: string): Promise<{ tenant_id: string; approval_type: string }> {
+  const tenants = visibleTenants(req);
+  const row = (await pool.query('SELECT tenant_id, approval_type FROM approvals WHERE id=$1', [approvalId])).rows[0];
+  if (!row) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+  if (tenants && !tenants.includes(row.tenant_id)) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found', undefined, 'TENANT_ACCESS_DENIED');
+  return row;
+}
+
+type Handler = (req: FastifyRequest, reply: FastifyReply, entry: AuditEntry) => Promise<unknown>;
+
+/** 统一包装：所有 4xx 拒绝写事务外拒绝审计（写失败不吞掉原拒绝码）；503 不追加审计。 */
+function route(pool: Pool, action: string, resourceOf: (req: FastifyRequest) => string, handler: Handler) {
+  return async (req: FastifyRequest, reply: FastifyReply) => {
+    const entry: AuditEntry = { actor: actorOf(authOf(req)), resource: resourceOf(req), action, requestId: requestIdOf(req), reason: 'ALLOW', dataScope: {} };
+    try {
+      return await handler(req, reply, entry);
+    } catch (raw) {
+      const error = toApprovalError(raw);
+      if (isApprovalError(error) && error.status >= 400 && error.status < 500 && !error.audited) {
+        const extra = isObj(error.details) && typeof error.details.payloadHashResult === 'string' ? { payloadHashResult: error.details.payloadHashResult } : {};
+        await auditDeny(pool, { ...entry, reason: error.auditReason ?? error.code, dataScope: { ...(entry.dataScope ?? {}), ...extra, code: error.code } });
+      }
+      return sendFailure(reply, req, error);
+    }
+  };
+}
+
+const approvalIdParam = (req: FastifyRequest) => String((req.params as any)?.approvalId ?? '');
+
+// ============================ 决策 ============================
+
+/** 输入层兼容旧值 approve/reject、approved/rejected（approvals-schema-migration.md §4.4）。 */
+function normalizeDecision(value: unknown): 'APPROVE' | 'REJECT' | null {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (v === 'APPROVE' || v === 'approve' || v === 'approved') return 'APPROVE';
+  if (v === 'REJECT' || v === 'reject' || v === 'rejected') return 'REJECT';
+  return null;
+}
+
+function decisionResponse(row: any, decision: string, decidedAt: unknown, replay: boolean) {
+  return {
+    approvalId: row.id,
+    status: row.status,
+    decision,
+    decidedAt: iso(decidedAt),
+    activationState: row.activation_state ?? 'N/A',
+    approvalsReceived: row.approvals_received ?? 0,
+    requiredApproverCount: row.required_approver_count ?? 1,
+    effect: { kind: row.approval_type, subjectRef: row.subject_ref, next: row.status === 'APPROVED' ? row.activation_state : row.status, activationReceiptId: null },
+    ...(replay ? { idempotentReplay: true } : {}),
+  };
+}
+
+/** 写路径惰性过期：事务内 CAS 置 EXPIRED + outbox，先 COMMIT，再由调用方返回 409（Q-09）。 */
+async function expireAndCommit(client: PoolClient, row: any, actor: string, entry: AuditEntry, now: Date): Promise<never> {
+  await client.query("UPDATE approvals SET status='EXPIRED', updated_at=$2 WHERE id=$1 AND status='PENDING'", [row.id, now.toISOString()]);
+  await auditAllow(client, { ...entry, actor, resource: `approval:${row.id}`, reason: 'APPROVAL_EXPIRED', dataScope: { kind: row.approval_type, source: 'LAZY' } });
+  await enqueueOutbox(client, 'approval', row.id, 'approval.expired.v1', { approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectRef: row.subject_ref, source: 'LAZY' });
+  await client.query('COMMIT');
+  const error = fail(409, 'APPROVAL_EXPIRED', 'approval expired; status persisted as EXPIRED');
+  (error as any).committed = true;
+  throw error;
+}
+
+const sodPrincipalsOf = (def: ApprovalKindDefinition | null, row: any): unknown[] =>
+  [row.requester_principal_id, ...(def?.extraSodPrincipals?.(isObj(row.payload) ? row.payload : {}) ?? [])];
+
+async function inTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await connectOr503(pool);
+  let open = false;
+  try {
+    await client.query('BEGIN');
+    open = true;
+    const result = await work(client);
+    await client.query('COMMIT');
+    open = false;
+    return result;
+  } catch (error) {
+    if (open && !(error as any)?.committed) await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function decideApproval(pool: Pool, req: FastifyRequest, entry: AuditEntry, now: Date = new Date()) {
+  const auth = authOf(req);
+  const approvalId = approvalIdParam(req);
+  requireDecider(auth);
+  const head = await preRead(pool, req, approvalId);
+  const def = requireKindDecider(auth, head.approval_type);
+  const body = (req.body ?? {}) as any;
+  const decision = normalizeDecision(body.decision);
+  entry.dataScope = { kind: head.approval_type, decision };
+  if (!decision) throw fail(400, 'APPROVAL_DECISION_INVALID', 'decision must be APPROVE or REJECT');
+  if (!isNonEmptyString(body.expectedPayloadHash)) throw fail(400, 'APPROVAL_PAYLOAD_HASH_REQUIRED', 'expectedPayloadHash is required');
+  if (!isNonEmptyString(body.nonce)) throw fail(400, 'APPROVAL_NONCE_REQUIRED', 'nonce is required');
+  if (body.reason !== undefined && body.reason !== null && typeof body.reason !== 'string') throw fail(400, 'APPROVAL_DECISION_INVALID', 'reason must be a string');
+  const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  if (decision === 'REJECT' && reason.length < SEC_APPROVAL_REJECT_REASON_MIN) {
+    throw fail(400, 'APPROVAL_DECISION_INVALID', `reason of at least ${SEC_APPROVAL_REJECT_REASON_MIN} characters is required to reject`);
+  }
+  const approver = String(auth.userId ?? 'dev');
+  const nonceHash = sha256Hex(String(body.nonce));
+
+  return inTransaction(pool, async (client) => {
+    // E-10 第 8 步：事务内加锁读（并发删除 → 404）。
+    const row = (await client.query('SELECT * FROM approvals WHERE id=$1 FOR UPDATE', [approvalId])).rows[0];
+    if (!row) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+    // E-10 第 9 步（Q-05）：重复 nonce 先于第 10 步状态检查识别，直接返回首次结果 200。
+    const prior = (await client.query('SELECT * FROM approval_decisions WHERE approval_id=$1 AND nonce_hash=$2', [approvalId, nonceHash])).rows[0];
+    if (prior) {
+      if (!samePrincipal(prior.approver_id, approver)) throw fail(409, 'APPROVAL_NONCE_INVALID', 'nonce is not bound to this approver');
+      return decisionResponse(row, prior.decision, prior.decided_at, true);
+    }
+    // E-10 第 10–17 步。
+    if (row.status !== 'PENDING') throw fail(409, 'APPROVAL_NOT_PENDING', `status ${row.status} cannot be decided`);
+    if (ms(row.expires_at) <= now.getTime()) await expireAndCommit(client, row, approver, entry, now);
+    // SoD：APPROVE 与 REJECT 都查；admin 同样受限（Q-01）。DB 层另有 CHECK 兜底。
+    if (sodPrincipalsOf(def, row).some((p) => samePrincipal(p, approver))) throw fail(403, 'APPROVAL_SOD_VIOLATION', 'requester (or subscription owner) cannot decide this approval');
+    const nonceRow = (await client.query('SELECT * FROM approval_nonce WHERE nonce_hash=$1 FOR UPDATE', [nonceHash])).rows[0];
+    if (!nonceRow || nonceRow.approval_id !== row.id || !samePrincipal(nonceRow.approver_principal_id, approver)) {
+      throw fail(409, 'APPROVAL_NONCE_INVALID', 'nonce is not valid for this approval and approver');
+    }
+    if (nonceRow.consumed_at) throw fail(409, 'APPROVAL_NONCE_CONSUMED', 'nonce was already consumed');
+    if (ms(nonceRow.expires_at) <= now.getTime()) throw fail(409, 'APPROVAL_NONCE_EXPIRED', 'nonce expired; request a new one');
+    // Q-06（li 选 B）：(a) 存储被篡改 → INVALIDATED（先 COMMIT 再 409）；(b) 提交方 expected 与存储不符 → 409，状态不变，nonce 不消费。
+    let current: string | null;
+    try { current = approvalPayloadHash(row.payload); } catch { current = null; }
+    if (current !== row.payload_hash) {
+      await client.query(
+        `UPDATE approvals SET status='INVALIDATED', invalid_reason='PAYLOAD_TAMPERED', payload_hash_current=$2, payload_hash_result='MISMATCH', updated_at=$3
+          WHERE id=$1 AND status='PENDING'`,
+        [row.id, current, now.toISOString()],
+      );
+      await auditAllow(client, { ...entry, resource: `approval:${row.id}`, reason: 'APPROVAL_INVALIDATED', dataScope: { kind: row.approval_type, invalidReason: 'PAYLOAD_TAMPERED', payloadHashResult: 'MISMATCH' } });
+      await enqueueOutbox(client, 'approval', row.id, 'approval.invalidated.v1', {
+        approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectRef: row.subject_ref, before: 'PENDING', reason: 'PAYLOAD_TAMPERED',
+      });
+      await client.query('COMMIT');
+      const error = fail(409, def.mismatchCode, 'stored payload no longer matches its payloadHash; approval invalidated', { payloadHashResult: 'MISMATCH', status: 'INVALIDATED' }, 'PAYLOAD_TAMPERED');
+      (error as any).committed = true;
+      throw error;
+    }
+    if (body.expectedPayloadHash !== row.payload_hash) {
+      throw fail(409, def.mismatchCode, 'expectedPayloadHash does not match the approval', { payloadHashResult: 'MISMATCH' }, 'EXPECTED_PAYLOAD_HASH_MISMATCH');
+    }
+    const already = (await client.query('SELECT 1 FROM approval_decisions WHERE approval_id=$1 AND lower(btrim(approver_id))=lower(btrim($2))', [row.id, approver])).rows[0];
+    if (already) throw fail(409, 'APPROVAL_ALREADY_DECIDED', 'this approver already decided this approval');
+
+    const decidedAt = now.toISOString();
+    const received = decision === 'APPROVE' ? Number(row.approvals_received ?? 0) + 1 : Number(row.approvals_received ?? 0);
+    const required = Number(row.required_approver_count ?? 1);
+    const nextStatus = decision === 'REJECT' ? 'REJECTED' : received >= required ? 'APPROVED' : 'PENDING';
+    const nextActivation = nextStatus === 'APPROVED' ? def.activationOnApprove : 'N/A';
+    await client.query('SAVEPOINT sec_approval_decision');
+    try {
+      await client.query(
+        `INSERT INTO approval_decisions (id, approval_id, approver_id, decision, reason, decided_at, tenant_id, decision_round, nonce_hash, decision_source, requester_principal_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,1,$8,'API',$9)`,
+        [newId('ad'), row.id, approver, decision, reason || null, decidedAt, row.tenant_id, nonceHash, row.requester_principal_id],
+      );
+      await client.query('RELEASE SAVEPOINT sec_approval_decision');
+    } catch (error: any) {
+      await client.query('ROLLBACK TO SAVEPOINT sec_approval_decision').catch(() => {});
+      if (error?.code === '23505') throw fail(409, 'APPROVAL_ALREADY_DECIDED', 'this approver already decided this approval');
+      if (error?.code === '23514') throw fail(403, 'APPROVAL_SOD_VIOLATION', 'requester cannot decide this approval', undefined, 'APPROVAL_SOD_VIOLATION_DB');
+      throw error;
+    }
+    await client.query('UPDATE approval_nonce SET consumed_at=$2 WHERE nonce_hash=$1 AND consumed_at IS NULL', [nonceHash, decidedAt]);
+    const updated = (await client.query(
+      `UPDATE approvals SET status=$2, activation_state=$3, approvals_received=$4, decided_at=$5, payload_hash_current=$6, payload_hash_result='MATCH', updated_at=$7
+        WHERE id=$1 AND status='PENDING' RETURNING *`,
+      [row.id, nextStatus, nextActivation, received, nextStatus === 'PENDING' ? null : decidedAt, current, decidedAt],
+    )).rows[0];
+    if (!updated) throw fail(409, 'APPROVAL_NOT_PENDING', 'approval changed concurrently');
+    await auditAllow(client, { ...entry, resource: `approval:${row.id}`, reason: nextStatus === 'PENDING' ? 'APPROVAL_PARTIALLY_APPROVED' : 'APPROVAL_DECIDED',
+      dataScope: { kind: row.approval_type, decision, sod: 'PASS', payloadHashResult: 'MATCH', approvalsReceived: received, requiredApproverCount: required } });
+    await enqueueOutbox(client, 'approval', row.id, 'approval.decided.v1', {
+      approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectType: row.subject_type, subjectRef: row.subject_ref,
+      decision, status: nextStatus, activationState: nextActivation, payloadHash: row.payload_hash, decidedAt, approver,
+    });
+    return decisionResponse(updated, decision, decidedAt, false);
+  });
+}
+
+// ============================ nonce 下发 ============================
+
+export async function issueDecisionNonce(pool: Pool, req: FastifyRequest, entry: AuditEntry, now: Date = new Date()) {
+  const auth = authOf(req);
+  const approvalId = approvalIdParam(req);
+  requireDecider(auth);
+  const head = await preRead(pool, req, approvalId);
+  const def = requireKindDecider(auth, head.approval_type);
+  const approver = String(auth.userId ?? 'dev');
+  entry.dataScope = { kind: head.approval_type };
+  return inTransaction(pool, async (client) => {
+    const row = (await client.query('SELECT * FROM approvals WHERE id=$1 FOR UPDATE', [approvalId])).rows[0];
+    if (!row) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+    if (row.status !== 'PENDING') throw fail(409, 'APPROVAL_NOT_PENDING', `status ${row.status} cannot be decided`);
+    if (ms(row.expires_at) <= now.getTime()) await expireAndCommit(client, row, approver, entry, now);
+    if (sodPrincipalsOf(def, row).some((p) => samePrincipal(p, approver))) throw fail(403, 'APPROVAL_SOD_VIOLATION', 'requester (or subscription owner) cannot decide this approval');
+    const nonce = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Math.min(ms(row.expires_at), now.getTime() + nonceTtlMs()));
+    await client.query(
+      `INSERT INTO approval_nonce (nonce_hash, tenant_id, approval_id, approver_principal_id, issued_at, expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [sha256Hex(nonce), row.tenant_id, row.id, approver, now.toISOString(), expiresAt.toISOString()],
+    );
+    // 同一 (approvalId, approver) 最多 3 个未消费 nonce，超出淘汰最旧。
+    await client.query(
+      `DELETE FROM approval_nonce WHERE nonce_hash IN (
+         SELECT nonce_hash FROM approval_nonce
+          WHERE approval_id=$1 AND lower(btrim(approver_principal_id))=lower(btrim($2)) AND consumed_at IS NULL
+          ORDER BY issued_at DESC, nonce_hash DESC OFFSET $3)`,
+      [row.id, approver, SEC_APPROVAL_MAX_OPEN_NONCES],
+    );
+    // 审计不记 nonce 明文。
+    await auditAllow(client, { ...entry, resource: `approval:${row.id}`, reason: 'APPROVAL_NONCE_ISSUED',
+      dataScope: { kind: row.approval_type, approverId: approver, expiresAt: expiresAt.toISOString() } });
+    return { approvalId: row.id, nonce, expiresAt: expiresAt.toISOString() };
+  });
+}
+
+// ============================ 撤回（flag sec.approval.withdraw，默认关） ============================
+
+export async function withdrawApproval(pool: Pool, req: FastifyRequest, entry: AuditEntry, now: Date = new Date()) {
+  const auth = authOf(req);
+  const approvalId = approvalIdParam(req);
+  if (!authDisabled()) {
+    if (auth.nodeId || auth.nodeEnrollment) throw fail(403, 'AUTHZ_DENIED', 'node principals cannot withdraw approvals');
+    if (!auth.userId && !auth.serviceId) throw fail(401, 'HUMAN_IDENTITY_REQUIRED', 'withdrawal requires an authenticated principal');
+  }
+  await preRead(pool, req, approvalId);
+  if (!withdrawEnabled()) throw fail(409, 'APPROVAL_WITHDRAWAL_DISABLED', 'approval withdrawal is disabled (sec.approval.withdraw)');
+  const actor = auth.userId ?? (auth.serviceId ? `service:${auth.serviceId}` : 'dev');
+  const body = (req.body ?? {}) as any;
+  const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : null;
+  return inTransaction(pool, async (client) => {
+    const row = (await client.query('SELECT * FROM approvals WHERE id=$1 FOR UPDATE', [approvalId])).rows[0];
+    if (!row) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+    if (!samePrincipal(row.requester_principal_id, actor)) throw fail(403, 'AUTHZ_DENIED', 'only the requester can withdraw this approval');
+    if (row.status === 'WITHDRAWN') return { approvalId: row.id, status: row.status, idempotentReplay: true };
+    if (row.status !== 'PENDING') throw fail(409, 'APPROVAL_NOT_PENDING', `status ${row.status} cannot be withdrawn`);
+    if (ms(row.expires_at) <= now.getTime()) await expireAndCommit(client, row, actor, entry, now);
+    await client.query("UPDATE approvals SET status='WITHDRAWN', invalid_reason=$2, updated_at=$3 WHERE id=$1 AND status='PENDING'", [row.id, reason, now.toISOString()]);
+    await auditAllow(client, { ...entry, resource: `approval:${row.id}`, reason: 'APPROVAL_WITHDRAWN', dataScope: { kind: row.approval_type, withdrawReason: reason } });
+    await enqueueOutbox(client, 'approval', row.id, 'approval.withdrawn.v1', { approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectRef: row.subject_ref, actor, reason });
+    return { approvalId: row.id, status: 'WITHDRAWN', idempotentReplay: false };
+  });
+}
+
+// ============================ 过期 sweep（Q-09） ============================
+
+/** 鉴权同 decision-log-2026-11-13.md N2 / RUN-01（契约勘误 E-11）：不因 AUTH_DISABLED 跳过（AUTH_DISABLED 下钩子注入 dev admin）。 */
+function requireSweepOperator(auth: Auth): void {
+  if (auth.nodeId || auth.serviceId || auth.nodeEnrollment) throw fail(403, 'APPROVAL_SWEEP_HUMAN_ONLY', 'node or service principals cannot run the approval expiry sweep');
+  if (!auth.userId) throw fail(401, 'HUMAN_IDENTITY_REQUIRED', 'approval expiry sweep requires an authenticated user');
+  if (!hasAnyRole(auth, APPROVAL_SWEEP_ROLES)) throw fail(403, 'AUTHZ_DENIED', `approval expiry sweep requires one of: ${APPROVAL_SWEEP_ROLES.join(',')}`);
+}
+
+/** 过期扫描：同一事务内 CAS 置 EXPIRED，逐行写审计与 outbox；每批 ≤200。端点不接受 now 注入。 */
+export async function sweepExpiredApprovals(pool: Pool, input: { tenantId: string; actor: string; requestId: string; now?: Date }) {
+  const now = input.now ?? new Date();
+  return inTransaction(pool, async (client) => {
+    const { rows } = await client.query(
+      `WITH picked AS MATERIALIZED (
+         SELECT id FROM approvals WHERE tenant_id=$1 AND status='PENDING' AND expires_at <= $2
+          ORDER BY expires_at, id LIMIT ${SEC_APPROVAL_SWEEP_BATCH_LIMIT} FOR UPDATE SKIP LOCKED)
+       UPDATE approvals a SET status='EXPIRED', updated_at=$2
+         FROM picked WHERE a.id = picked.id AND a.status='PENDING'
+       RETURNING a.id, a.tenant_id, a.approval_type, a.subject_ref`,
+      [input.tenantId, now.toISOString()],
+    );
+    for (const row of rows) {
+      await auditAllow(client, { actor: input.actor, resource: `approval:${row.id}`, action: SEC_APPROVAL_ACTIONS.decide, requestId: input.requestId,
+        reason: 'APPROVAL_EXPIRED', dataScope: { kind: row.approval_type, source: 'SWEEP' } });
+      await enqueueOutbox(client, 'approval', row.id, 'approval.expired.v1', { approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectRef: row.subject_ref, source: 'SWEEP' });
+    }
+    return { tenantId: input.tenantId, expired: rows.map((r: any) => r.id), count: rows.length };
+  });
+}
+
+// ============================ 列表 / 详情（GET 不写库，Q-09 / E-11） ============================
+
+function parseList(value: unknown, allowed: readonly string[], name: string): string[] | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') throw fail(400, 'APPROVAL_QUERY_INVALID', `${name} must be a comma-separated string`);
+  const items = value.split(',').map((v) => v.trim()).filter(Boolean);
+  for (const item of items) if (!allowed.includes(item)) throw fail(400, 'APPROVAL_QUERY_INVALID', `${name} has an unsupported value ${item}`);
+  return items.length ? items : null;
+}
+
+function decodeCursor(value: unknown): { c: string; i: string } | null {
+  if (value === undefined || value === null || value === '') return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(String(value), 'base64url').toString('utf8'));
+    if (typeof parsed?.c === 'string' && !Number.isNaN(Date.parse(parsed.c)) && typeof parsed?.i === 'string') return parsed;
+  } catch { /* fallthrough */ }
+  throw fail(400, 'APPROVAL_QUERY_INVALID', 'cursor is invalid');
+}
+const encodeCursor = (row: any) => Buffer.from(JSON.stringify({ c: iso(row.created_at), i: row.id }), 'utf8').toString('base64url');
+
+export async function listApprovals(pool: Pool, req: FastifyRequest, now: Date = new Date()) {
+  const auth = authOf(req);
+  requireReader(auth);
+  const q = (req.query ?? {}) as any;
+  const tenants = visibleTenants(req, q.tenantId);
+  const kinds = parseList(q.kind, APPROVAL_KIND, 'kind');
+  const statuses = parseList(q.status, APPROVAL_STATUS, 'status');
+  const activation = parseList(q.activationState, ACTIVATION_STATE, 'activationState');
+  let limit = SEC_APPROVAL_LIST_DEFAULT_LIMIT;
+  if (q.limit !== undefined && q.limit !== '') {
+    const n = Number(q.limit);
+    if (!Number.isInteger(n) || n < 1 || n > SEC_APPROVAL_LIST_MAX_LIMIT) throw fail(400, 'APPROVAL_QUERY_INVALID', `limit must be an integer between 1 and ${SEC_APPROVAL_LIST_MAX_LIMIT}`);
+    limit = n;
+  }
+  const cursor = decodeCursor(q.cursor);
+  for (const key of ['subjectRef', 'requesterId']) if (q[key] !== undefined && typeof q[key] !== 'string') throw fail(400, 'APPROVAL_QUERY_INVALID', `${key} must be a string`);
+  const args: unknown[] = [];
+  const where: string[] = [];
+  const p = (value: unknown) => { args.push(value); return `$${args.length}`; };
+  if (tenants) where.push(`tenant_id = ANY(${p(tenants)}::text[])`);
+  if (kinds) where.push(`approval_type = ANY(${p(kinds)}::text[])`);
+  if (statuses) {
+    // 读投影（E-11）：PENDING 只含未超期；EXPIRED 含已持久化的 EXPIRED 与超期未扫的 PENDING。
+    const parts: string[] = [];
+    const plain = statuses.filter((s) => s !== 'PENDING' && s !== 'EXPIRED');
+    if (plain.length) parts.push(`status = ANY(${p(plain)}::text[])`);
+    const nowRef = `${p(now.toISOString())}::timestamptz`;
+    if (statuses.includes('PENDING')) parts.push(`(status='PENDING' AND expires_at > ${nowRef})`);
+    if (statuses.includes('EXPIRED')) parts.push(`(status='EXPIRED' OR (status='PENDING' AND expires_at <= ${nowRef}))`);
+    where.push(`(${parts.join(' OR ')})`);
+  }
+  if (activation) where.push(`activation_state = ANY(${p(activation)}::text[])`);
+  if (q.subjectRef) where.push(`subject_ref = ${p(q.subjectRef)}`);
+  if (q.requesterId) where.push(`lower(btrim(requester_principal_id)) = lower(btrim(${p(q.requesterId)}))`);
+  if (cursor) where.push(`(created_at, id) < (${p(cursor.c)}::timestamptz, ${p(cursor.i)})`);
+  const sql = `SELECT * FROM approvals ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, id DESC LIMIT ${p(limit + 1)}`;
+  const { rows } = await pool.query(sql, args);
+  const items = rows.slice(0, limit);
+  return { items: items.map((row: any) => summary(row, now)), nextCursor: rows.length > limit ? encodeCursor(items[items.length - 1]) : null };
+}
+
+export async function getApprovalDetail(pool: Pool, req: FastifyRequest, now: Date = new Date()) {
+  const auth = authOf(req);
+  requireReader(auth);
+  const approvalId = approvalIdParam(req);
+  await preRead(pool, req, approvalId);
+  const row = (await pool.query('SELECT * FROM approvals WHERE id=$1', [approvalId])).rows[0];
+  if (!row) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+  const decisions = (await pool.query('SELECT id, approver_id, decision, reason, decided_at FROM approval_decisions WHERE approval_id=$1 ORDER BY decided_at, id', [approvalId])).rows;
+  let current: string | null = null;
+  try { current = row.payload == null ? null : approvalPayloadHash(row.payload); } catch { current = null; }
+  const def = approvalKind(row.approval_type);
+  const status = projectedStatus(row, now);
+  const caller = String(auth.userId ?? (auth.serviceId ? `service:${auth.serviceId}` : 'dev'));
+  const human = authDisabled() || (!auth.serviceId && !auth.nodeId);
+  const canDecide = Boolean(def) && status === 'PENDING' && human && canDecideKind(auth, def!) && !sodPrincipalsOf(def, row).some((x) => samePrincipal(x, caller));
+  return {
+    ...summary(row, now),
+    payload: row.payload ?? null,
+    payloadHashCurrent: current,
+    payloadHashResult: current === null ? 'UNKNOWN' : current === row.payload_hash ? 'MATCH' : 'MISMATCH',
+    invalidReason: row.invalid_reason ?? null,
+    decisions: decisions.map((d: any) => ({ decisionId: d.id, approverId: d.approver_id, decision: d.decision, reason: d.reason, decidedAt: iso(d.decided_at) })),
+    activationReceipt: null,
+    riskChange: null,
+    diff: null,
+    auditRefs: null,
+    capabilities: { canDecide, canWithdraw: withdrawEnabled() && status === 'PENDING' && samePrincipal(row.requester_principal_id, caller), requiresNonce: true },
+  };
+}
+
+// ============================ HTTP 创建（Q-04：只放行 serviceId==='sec'） ============================
+
+function requireSecService(auth: Auth): void {
+  if (authDisabled()) return;
+  if (auth.serviceId === 'sec') return;
+  if (auth.nodeId || auth.nodeEnrollment || auth.serviceId || auth.userId) {
+    throw fail(403, 'AUTHZ_DENIED', 'approval creation over HTTP is limited to the sec service identity', undefined, 'APPROVAL_CREATE_SERVICE_ONLY');
+  }
+  throw fail(401, 'SERVICE_IDENTITY_REQUIRED', 'approval creation requires an authenticated service identity');
+}
+
+// ============================ 注册 ============================
+
+export function registerSecApprovals(app: FastifyInstance, pool: Pool) {
+  // 创建：薄封装，主路径是进程内 createApproval。
+  app.post(SEC_APPROVALS_PATH, route(pool, SEC_APPROVAL_ACTIONS.request, () => 'approval:new', async (req, reply) => {
+    const auth = authOf(req);
+    requireSecService(auth);
+    const body = (req.body ?? {}) as any;
+    const header = req.headers['idempotency-key'];
+    const headerKey = Array.isArray(header) ? header[0] : header;
+    if (headerKey !== undefined && body.idempotencyKey !== undefined && body.idempotencyKey !== null && String(body.idempotencyKey) !== String(headerKey)) {
+      throw fail(400, 'IDEMPOTENCY_KEY_CONFLICT', 'Idempotency-Key header and body.idempotencyKey differ');
+    }
+    const tenantId = authDisabled()
+      ? (typeof body.tenantId === 'string' && body.tenantId ? body.tenantId : 'default')
+      : singleTenant(req, body.tenantId === '' || body.tenantId === null ? undefined : body.tenantId);
+    const ctx = approvalContextFromRequest(req, pool);
+    if (!ctx.principalId) ctx.principalId = 'dev';
+    const result = await inTransaction(pool, (client) => createApproval(client, ctx, {
+      kind: body.kind, tenantId, subjectType: body.subjectType, subjectRef: body.subjectRef, payload: body.payload,
+      payloadHash: body.payloadHash, policyVersion: body.policyVersion, expiresAt: body.expiresAt,
+      idempotencyKey: headerKey ?? body.idempotencyKey ?? null, requester: body.requester ?? null,
+    }));
+    const { idempotentReplay, ...rest } = result;
+    if (idempotentReplay) reply.header('Idempotent-Replay', 'true');
+    return reply.code(idempotentReplay ? 200 : 201).send(rest);
+  }));
+
+  app.get(SEC_APPROVALS_PATH, route(pool, SEC_APPROVAL_ACTIONS.read, () => 'approval:*', async (req) => listApprovals(pool, req)));
+
+  // 过期 sweep：部署方每 60 秒调用一次；进程内不起定时器；不接受 now 注入（E-11）。
+  app.post(SEC_APPROVAL_SWEEP_PATH, route(pool, SEC_APPROVAL_ACTIONS.decide, () => 'approval:*', async (req) => {
+    const auth = authOf(req);
+    requireSweepOperator(auth);
+    const tenantId = singleTenant(req, (req.query as any)?.tenantId);
+    return sweepExpiredApprovals(pool, { tenantId, actor: String(auth.userId ?? 'dev'), requestId: requestIdOf(req) });
+  }));
+
+  app.get(`${SEC_APPROVALS_PATH}/:approvalId`, route(pool, SEC_APPROVAL_ACTIONS.read, (req) => `approval:${approvalIdParam(req)}`, async (req) => getApprovalDetail(pool, req)));
+
+  app.post(`${SEC_APPROVALS_PATH}/:approvalId/decision-nonce`, route(pool, SEC_APPROVAL_ACTIONS.decide, (req) => `approval:${approvalIdParam(req)}`,
+    async (req, _reply, entry) => issueDecisionNonce(pool, req, entry)));
+
+  app.post(`${SEC_APPROVALS_PATH}/:approvalId/decide`, route(pool, SEC_APPROVAL_ACTIONS.decide, (req) => `approval:${approvalIdParam(req)}`,
+    async (req, _reply, entry) => decideApproval(pool, req, entry)));
+
+  app.post(`${SEC_APPROVALS_PATH}/:approvalId/withdraw`, route(pool, SEC_APPROVAL_ACTIONS.request, (req) => `approval:${approvalIdParam(req)}`,
+    async (req, _reply, entry) => withdrawApproval(pool, req, entry)));
+}

@@ -1,0 +1,80 @@
+{
+    "capturedAt":  "2026-11-13T15:36:01+08:00",
+    "role":  "reviewer",
+    "window":  "1440x960",
+    "reason":  "复核详情页需以复核人身份拍摄，默认角色为运行运维，与 11-13 已重截的复核图对齐",
+    "shots":  [
+                  {
+                      "file":  "11-run-detail-review.png",
+                      "url":  "?shot=run-detail-review\u0026role=reviewer\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  146580,
+                      "sha256":  "9c837a8b5988d8cca5d25be40321c767ee5baf396335957f1ddf3ab278b4bbdc",
+                      "identicalToOld":  false,
+                      "identicalToDefaultRoleRecapture":  false
+                  },
+                  {
+                      "file":  "19-review-queue.png",
+                      "url":  "?shot=review-queue\u0026role=reviewer\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  124534,
+                      "sha256":  "6057853c49393ad4b49f61819a9cdc017f9a34bb40f32c4d23281542bb480c33",
+                      "identicalToOld":  false,
+                      "identicalToDefaultRoleRecapture":  false
+                  },
+                  {
+                      "file":  "20-review-queue-escalated.png",
+                      "url":  "?shot=review-queue-escalated\u0026role=reviewer\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  102234,
+                      "sha256":  "6ee1be41a5b84574af92e3b9cfcd09027d881012ced5e0b5abc2354f3536a26f",
+                      "identicalToOld":  false,
+                      "identicalToDefaultRoleRecapture":  false
+                  },
+                  {
+                      "file":  "21-review-queue-cancelled.png",
+                      "url":  "?shot=review-queue-cancelled\u0026role=reviewer\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  98853,
+                      "sha256":  "526be125af5208fc9d6465e1c96567159a9a7822ddddfffad2ab8d0cdbc0bf13",
+                      "identicalToOld":  false,
+                      "identicalToDefaultRoleRecapture":  false
+                  },
+                  {
+                      "file":  "22-review-detail.png",
+                      "url":  "?shot=review-detail\u0026role=reviewer\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  132574,
+                      "sha256":  "32e6d161939651034503f247420109de32fbc9c35c9fd0beaaae79c4da8baa32",
+                      "identicalToOld":  true,
+                      "identicalToDefaultRoleRecapture":  false
+                  },
+                  {
+                      "file":  "23-review-detail-escalated.png",
+                      "url":  "?shot=review-detail-escalated\u0026role=reviewer\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  135385,
+                      "sha256":  "dd8e6e5aa90b3ccaa83babd89d03d8b6dc06ed57d93de6a3097c8ad0c427ae91",
+                      "identicalToOld":  true,
+                      "identicalToDefaultRoleRecapture":  false
+                  },
+                  {
+                      "file":  "24-review-detail-cancelled.png",
+                      "url":  "?shot=review-detail-cancelled\u0026role=reviewer\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  121539,
+                      "sha256":  "4055962972eb676f402fd1ee4ceabd4ec52999d63c4dd39f846a19aa5b51c182",
+                      "identicalToOld":  true,
+                      "identicalToDefaultRoleRecapture":  false
+                  },
+                  {
+                      "file":  "25-review-detail-conflict.png",
+                      "url":  "?shot=state-conflict\u0026role=reviewer\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  129813,
+                      "sha256":  "dee5ce43d5cbb1a2ce41f74cf283c77d3d2ce6258507a0e4e46ff02e54fc7c46",
+                      "identicalToOld":  true,
+                      "identicalToDefaultRoleRecapture":  false
+                  }
+              ]
+}

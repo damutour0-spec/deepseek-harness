@@ -62,8 +62,9 @@ export interface AuthzDecision {
   evaluatedAt: string;
   resourceDigest: string;
   requestHash: string;
-  cacheKey: null;
-  cacheExpiresAt: null;
+  /** D-03：命中缓存时写入缓存键与到期时间；未缓存（默认）为 null。 */
+  cacheKey: string | null;
+  cacheExpiresAt: string | null;
   obligations: AuthzObligations;
 }
 
@@ -79,6 +80,27 @@ export interface FilterScope {
 export interface EvaluationResult {
   decision: AuthzDecision;
   filterScope: FilterScope | null;
+  /** Decision 缓存来源（D-03）：hit=true 表示复用缓存；key 为 cacheKey（未缓存为 null）。 */
+  cache?: { hit: boolean; key: string | null };
+}
+
+/**
+ * Decision 缓存的最小结构化接口（`decision-cache.ts` 实现）。放在 pdp 侧以避免
+ * pdp ⇄ decision-cache 的运行时循环依赖；默认不启用，PEP 显式传入时才缓存。
+ */
+export interface DecisionCacheLike {
+  lookup(input: { principal: AuthzPrincipal; input: EvaluateInput; policyDigest: string }): AuthzDecision | null;
+  store(input: {
+    principal: AuthzPrincipal;
+    input: EvaluateInput;
+    policyDigest: string;
+    decision: AuthzDecision;
+  }): { cacheKey: string; cacheExpiresAt: string } | null;
+}
+
+export interface EvaluateDecisionOptions {
+  /** 缺省／null：一期口径，不缓存（Decision.cacheKey 恒 null）。 */
+  cache?: DecisionCacheLike | null;
 }
 
 type PolicyDb = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
@@ -214,16 +236,40 @@ export type EvaluateInput = {
 
 /**
  * 一次 PDP 求值。deny 优先；读取失败向上抛出，由 PEP 转 503 AUTHORIZATION_UNAVAILABLE。
+ *
+ * Decision 缓存（D-03／H-SEC-06）：仅在调用方显式传入 `options.cache` 时启用；缓存键与
+ * 「哪些决定可缓存」由 `decision-cache.ts` 判定（只缓存 R0/R1 普通只读 PERMIT）。
+ * 缓存命中时**仍加载策略快照**（用 policyDigest 参与缓存键，策略一变即 miss），
+ * 并重签 decisionId／evaluatedAt，保证 `authorization_decisions` 证据逐请求唯一。
  */
 export async function evaluateDecision(
   db: PolicyDb,
   principal: AuthzPrincipal,
   input: EvaluateInput,
+  options: EvaluateDecisionOptions = {},
 ): Promise<EvaluationResult> {
   const action = String(input.action ?? '').trim();
   const resource = String(input.resource ?? '').trim();
   const scope = isNonEmptyString(input.scope) ? input.scope.trim() : null;
   const snapshot = await loadPolicySnapshot(db);
+  const listEvaluation = isListEvaluation(resource, action, input.list === true);
+  const cache = options.cache ?? null;
+
+  if (cache && !listEvaluation) {
+    const cached = cache.lookup({ principal, input, policyDigest: snapshot.digest });
+    if (cached) {
+      // 复用策略结论，但每次请求都是独立 Decision 证据。
+      const reused: AuthzDecision = {
+        ...cached,
+        decisionId: `dec_${randomUUID()}`,
+        evaluatedAt: new Date().toISOString(),
+        requestHash: input.requestHash,
+        cacheKey: cached.cacheKey ?? null,
+        cacheExpiresAt: cached.cacheExpiresAt ?? null,
+      };
+      return { decision: reused, filterScope: null, cache: { hit: true, key: reused.cacheKey } };
+    }
+  }
 
   let matched: any[] = [];
   if (principal.roles.length > 0) {
@@ -255,7 +301,7 @@ export async function evaluateDecision(
   }
 
   const selectedTenantId = input.selectedTenantId ?? principal.selectedTenantId;
-  const filterScope: FilterScope | null = effect === 'PERMIT' && isListEvaluation(resource, action, input.list === true)
+  const filterScope: FilterScope | null = effect === 'PERMIT' && listEvaluation
     ? {
         tenantIds: principal.tenantIds,
         selectedTenantId,
@@ -286,7 +332,16 @@ export async function evaluateDecision(
     obligations: { ...OBLIGATIONS_PHASE_1 },
   };
 
-  return { decision, filterScope };
+  // 只写缓存，不改判定：不可缓存的决定（DENY／R2/R3／列表／有义务）即使传了 cache 也保持 cacheKey=null。
+  const stored = cache && !listEvaluation
+    ? cache.store({ principal, input, policyDigest: snapshot.digest, decision })
+    : null;
+  if (stored) {
+    decision.cacheKey = stored.cacheKey;
+    decision.cacheExpiresAt = stored.cacheExpiresAt;
+  }
+
+  return { decision, filterScope, cache: { hit: false, key: decision.cacheKey } };
 }
 
 const safeIdentifier = (value: string, fallback: string): string =>

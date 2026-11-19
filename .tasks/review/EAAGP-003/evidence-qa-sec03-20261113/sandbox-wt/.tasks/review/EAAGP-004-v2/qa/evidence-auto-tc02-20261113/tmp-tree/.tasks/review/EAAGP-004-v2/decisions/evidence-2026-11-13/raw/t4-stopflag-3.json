@@ -1,0 +1,142 @@
+{
+  "sessionId": "t4.1794534723561",
+  "activated": true,
+  "firstGuardAt": 1794534727165,
+  "flagWrittenAt": 1794534728013,
+  "firstStoppedGuardAt": 1794534735653,
+  "guards": [
+    {
+      "at": 1794534727165,
+      "tool": "pwsh",
+      "stopped": false
+    },
+    {
+      "at": 1794534735653,
+      "tool": "pwsh",
+      "stopped": true
+    }
+  ],
+  "stopLatencyMs": 7640,
+  "allowedAfterFlag": 0,
+  "executedSteps": [
+    {
+      "step": 1,
+      "exists": true
+    },
+    {
+      "step": 2,
+      "exists": false
+    },
+    {
+      "step": 3,
+      "exists": false
+    }
+  ],
+  "eventsTail": [
+    {
+      "at": 3716,
+      "type": "request/context"
+    },
+    {
+      "at": 3718,
+      "type": "session/title"
+    },
+    {
+      "at": 6386,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 7230,
+      "type": "assistant/message"
+    },
+    {
+      "at": 7231,
+      "type": "tool/call"
+    },
+    {
+      "at": 7239,
+      "type": "job/registered"
+    },
+    {
+      "at": 11968,
+      "type": "job/settled"
+    },
+    {
+      "at": 11971,
+      "type": "tool/result"
+    },
+    {
+      "at": 11971,
+      "type": "step/end"
+    },
+    {
+      "at": 11984,
+      "type": "step/start"
+    },
+    {
+      "at": 14744,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 15719,
+      "type": "assistant/message"
+    },
+    {
+      "at": 15719,
+      "type": "tool/call"
+    },
+    {
+      "at": 15721,
+      "type": "tool/result"
+    },
+    {
+      "at": 15721,
+      "type": "step/end"
+    },
+    {
+      "at": 15729,
+      "type": "step/start"
+    },
+    {
+      "at": 17405,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 20241,
+      "type": "assistant/message"
+    },
+    {
+      "at": 20241,
+      "type": "step/end"
+    },
+    {
+      "at": 20242,
+      "type": "turn/end"
+    }
+  ],
+  "stderrTail": "dsh: warning: 1 entry did not activate\norca-agent-hooks (@deepseek-ai/dsh-hooks-claude-code): failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@deepseek-ai/dsh-hooks-claude-code' imported from C:\\Users\\刘国良\\.dsh\\profiles\\sdk\\\n    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:331:9)\n    at packageResolve (node:internal/modules/esm/resolve:797:25)\n    at moduleResolve (node:internal/modules/esm/resolve:886:18)\n    at defaultResolve (node:internal/modules/esm/resolve:1019:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:705:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:725:38)\n    at nextStep (node:internal/modules/customization_hooks:189:26)\n    at resolve (file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/AppData/Local/Programs/DeepSeek%20Harness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js:43:20)\n    at nextStep (node:internal/modules/customization_hooks:189:26)\n    at resolveWithHooks (node:internal/modules/customization_hooks:418:10)\n[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)\n",
+  "activation": [
+    {
+      "event": "apply",
+      "log": "E:\\work\\deepseek harness\\t4-stopflag.log",
+      "flag": "E:\\work\\deepseek harness\\t4-stopflag.flag",
+      "pid": 39280,
+      "at": 1794534721610,
+      "iso": "2026-11-13T01:52:01.610Z"
+    },
+    {
+      "event": "bound",
+      "presetId": "role.exp-stopflag",
+      "expected": "role.exp-stopflag",
+      "hasTools": true,
+      "at": 1794534723578,
+      "iso": "2026-11-13T01:52:03.578Z"
+    },
+    {
+      "event": "guard-installed",
+      "at": 1794534723578,
+      "iso": "2026-11-13T01:52:03.578Z"
+    }
+  ],
+  "elapsedMs": 21257
+}

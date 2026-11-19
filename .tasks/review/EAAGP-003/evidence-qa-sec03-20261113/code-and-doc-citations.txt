@@ -1,0 +1,376 @@
+
+===== governance/src/fleet-v1.ts L510-575 (total 656) =====
+510:    const body = (req.body ?? {}) as any;
+511:    if (body.outputTarget !== undefined) {
+512:      throw { status: 400, code: 'RESULT_DELIVERY_VIA_GATE_REQUIRED', message: 'result delivery must go through POST /api/v1/task-runs/:id/result so the delivery gate applies' };
+513:    }
+514:    const current = await pool.query('SELECT output_target FROM task_run WHERE id=$1', [req.params.id]);
+515:    if (current.rows[0]?.output_target) {
+516:      throw { status: 409, code: 'RESULT_DELIVERY_REQUIRED', message: 'this TaskRun has a frozen outputTarget; submit its result through POST /api/v1/task-runs/:id/result (delivery gate)' };
+517:    }
+518:    return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result);
+519:  }));
+520:  app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));
+521:  app.post('/api/v1/task-runs/:id/cancel', wrapRun(async (req) => {
+522:    // TC-FLT-02：取消请求必须记录发起人 + 原因；服务身份只来自已验证 mTLS（req.auth.serviceId），
+523:    // 不接受请求体/请求头自报。人工原因仅 MANUAL/SAFETY_POLICY；服务身份不得使用 MANUAL。
+524:    const body = (req.body ?? {}) as any;
+525:    const auth = (req as any).auth ?? {};
+526:    const serviceId = auth.serviceId as string | undefined;
+527:    const userId = auth.userId as string | undefined;
+528:    if (!serviceId && !userId) throw { status: 401, code: 'HUMAN_OR_SERVICE_IDENTITY_REQUIRED', message: 'cancel requires an authenticated user or service principal' };
+529:    const actor = serviceId
+530:      ? { type: 'SERVICE', id: `service.${serviceId}` }
+531:      : { type: 'USER', id: userId! };
+532:    if (body.requestedBy) {
+533:      const requested = body.requestedBy as any;
+534:      const requestedId = String(requested.id ?? '');
+535:      const matches = requested.type === actor.type && (requestedId === actor.id || requestedId === serviceId);
+536:      if (!matches) throw { status: 403, code: 'CANCEL_FORBIDDEN', message: 'requestedBy does not match the authenticated principal' };
+537:    }
+538:    const reason = body.reason;
+539:    if (reason !== 'MANUAL' && reason !== 'SAFETY_POLICY') {
+540:      throw { status: 400, code: 'TERMINATION_REASON_NOT_ALLOWED', message: 'cancel reason must be MANUAL or SAFETY_POLICY' };
+541:    }
+542:    if (actor.type === 'SERVICE' && reason === 'MANUAL') {
+543:      throw { status: 400, code: 'TERMINATION_REASON_NOT_ALLOWED', message: 'service principals may only cancel with SAFETY_POLICY' };
+544:    }
+545:    const idempotencyKey = typeof body.idempotencyKey === 'string' && body.idempotencyKey ? body.idempotencyKey : null;
+546:    if (idempotencyKey) {
+547:      const existing = await pool.query('SELECT * FROM task_cancel_request WHERE task_run_id=$1 AND idempotency_key=$2', [req.params.id, idempotencyKey]);
+548:      if (existing.rows[0]) return { requestId: existing.rows[0].request_id, status: 'CANCEL_REQUESTED', requestedBy: { type: existing.rows[0].requested_by_type, id: existing.rows[0].requested_by_id }, reason: existing.rows[0].reason, duplicated: true };
+549:    }
+550:    await authorizeTask(pool, req, req.params.id);
+551:    const requestId = `cancel.${randomUUID()}`;
+552:    const via = serviceId ? `mTLS(service.${serviceId})` : 'SSO';
+553:    await pool.query(
+554:      `INSERT INTO task_cancel_request (request_id,task_run_id,requested_by_type,requested_by_id,reason,via,outcome,idempotency_key)
+555:       VALUES ($1,$2,$3,$4,$5,$6,'ACCEPTED',$7)`,
+556:      [requestId, req.params.id, actor.type, actor.id, reason, via, idempotencyKey],
+557:    );
+558:    await pool.query(
+559:      `INSERT INTO authz_log (user_id,resource,action,data_scope,allowed) VALUES ($1,$2,'task.cancel',$3,true)`,
+560:      [actor.id, `task_run:${req.params.id}`, reason],
+561:    );
+562:    const task = await transitionTaskRun(req.params.id, 'CANCEL_REQUESTED');
+563:    return { requestId, status: task.status, task, requestedBy: actor, reason, via, duplicated: false };
+564:  }));
+565:  app.post('/api/v1/task-runs/:id/cancelled', wrapRun((req) => transitionTaskRun(req.params.id, 'CANCELLED')));
+566:  app.post('/api/v1/task-runs/:id/archive', wrapRun((req) => transitionTaskRun(req.params.id, 'ARCHIVED')));
+567:
+568:  // ==================== RuntimeAssignment（实例 × 岗位）====================
+569:  app.get('/api/v1/runtime-assignments', async (req) => {
+570:    const { runtimeInstanceId, roleId } = req.query as any;
+571:    const requested = (req.query as any).tenantId as string | undefined;
+572:    const scope = (req as any).tenantScope ?? (requested ? [requested] : []);
+573:    const args: unknown[] = [];
+574:    let sql = `SELECT a.*, pr.artifact_id AS desired_artifact_id, pr.content_digest AS desired_content_digest,
+575:      (a.desired_release_id IS NOT NULL AND (
+
+===== governance/src/task-run-state.ts L1-80 (total 98) =====
+1:/**
+2: * TC-RUN-03：TaskRun 状态机（C3 8 态接入）
+3: *
+4: * 一期保留历史状态（PENDING/DISPATCHING/RESUMING/CANCEL_REQUESTED/CANCELLED/ARCHIVED）以兼容
+5: * 既有节点协议与历史数据，同时按 C3 增加复核与终止链状态：
+6: *   RUNNING / AWAITING_REVIEW / TERMINATION_REQUESTED / TERMINATING /
+7: *   TERMINATED / TERMINATED_UNCERTAIN / COMPLETED / FAILED
+8: *
+9: * 硬规则（见 .tasks/review/EAAGP-004-v2/architect/contract-rework/final-round）：
+10: * - `AWAITING_REVIEW → TERMINATED` 直达边**仅**用于复核结论本身
+11: *   （REVIEW_REJECTED / REVIEW_EXPIRED_NOT_EFFECTIVE / OUTPUT_DELIVERY_DENIED）。
+12: * - 一切外部终止事件（订阅 STOPPED/EXPIRED/撤销、Grant/租户撤销、资源安全失败）必须经
+13: *   `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`（C-1 / D3）。
+14: * - **无** `TERMINATED_PARTIAL` 状态；partial 是 `termination.partial` 标记（C3）。
+15: * - **无** TaskRun `EXPIRED` 状态；闸门到期只改 ReviewGate/ReviewTask。
+16: * - 复核期间**不占**执行槽位（H-1=A，方案 A）。
+17: */
+18:
+19:/** 目标状态 → 允许的来源状态（与 fleet-v1 既有语义一致，只做加法）。 */
+20:export const TASKRUN_TRANSITIONS: Record<string, readonly string[]> = {
+21:  DISPATCHING: ['PENDING'],
+22:  RUNNING: ['DISPATCHING', 'RESUMING', 'AWAITING_REVIEW'],
+23:  RESUMING: [],
+24:  // 结果投递闸门：执行完成、结果未投递时进入挂起
+25:  AWAITING_REVIEW: ['RUNNING'],
+26:  COMPLETED: ['RUNNING'],
+27:  FAILED: ['RUNNING'],
+28:  CANCEL_REQUESTED: ['RUNNING'],
+29:  CANCELLED: ['CANCEL_REQUESTED'],
+30:  // 终止链（C3 / D3）
+31:  TERMINATION_REQUESTED: ['RUNNING', 'AWAITING_REVIEW', 'DISPATCHING'],
+32:  TERMINATING: ['TERMINATION_REQUESTED'],
+33:  TERMINATED: ['TERMINATING', 'AWAITING_REVIEW'],
+34:  TERMINATED_UNCERTAIN: ['TERMINATING'],
+35:  ARCHIVED: ['COMPLETED', 'FAILED', 'CANCELLED', 'TERMINATED', 'TERMINATED_UNCERTAIN'],
+36:};
+37:
+38:/** C3 的 8 个权威运行态（历史状态单独保留，不计入 8 态契约）。 */
+39:export const TASKRUN_C3_STATES = [
+40:  'RUNNING', 'AWAITING_REVIEW', 'TERMINATION_REQUESTED', 'TERMINATING',
+41:  'TERMINATED', 'TERMINATED_UNCERTAIN', 'COMPLETED', 'FAILED',
+42:] as const;
+43:
+44:/** 占用执行槽位的状态；`AWAITING_REVIEW` 明确不在其中（H-1=A）。
+45: *  PENDING 只是已建 TaskRun、尚未派发（派发入口做容量判定），不占执行槽位。 */
+46:export const SLOT_OCCUPYING_STATUSES = [
+47:  'DISPATCHING', 'RUNNING', 'RESUMING', 'CANCEL_REQUESTED',
+48:  'TERMINATION_REQUESTED', 'TERMINATING',
+49:] as const;
+50:
+51:/** `AWAITING_REVIEW → TERMINATED` 直达边允许的原因（只允许复核结论本身）。 */
+52:export const REVIEW_DIRECT_TERMINATION_REASONS = [
+53:  'REVIEW_REJECTED', 'REVIEW_EXPIRED_NOT_EFFECTIVE', 'OUTPUT_DELIVERY_DENIED',
+54:] as const;
+55:
+56:/** 人工终止只允许 MANUAL / SAFETY_POLICY（D2）；系统原因不得由人选择。 */
+57:export const HUMAN_TERMINATION_REASONS = ['MANUAL', 'SAFETY_POLICY'] as const;
+58:
+59:/** 系统写入的终止原因（P3 §3 reason 枚举）。 */
+60:export const SYSTEM_TERMINATION_REASONS = [
+61:  'GRANT_REVOKED', 'GRANT_EXPIRED', 'SUBSCRIPTION_STOPPED', 'SUBSCRIPTION_EXPIRED',
+62:  'TENANT_DISABLED', 'RESOURCE_SECURITY_FAILURE', 'ATTESTATION_SECURITY_FAILURE',
+63:  'ATTESTATION_EXPIRED_TIMELINESS', 'LEASE_EXPIRED', 'TIMEOUT', 'QUOTA_EXCEEDED',
+64:  'REVIEW_REJECTED', 'REVIEW_EXPIRED_NOT_EFFECTIVE', 'OUTPUT_DELIVERY_DENIED',
+65:] as const;
+66:
+67:export type TaskRunState = keyof typeof TASKRUN_TRANSITIONS;
+68:
+69:export function canTransition(from: string, to: string): boolean {
+70:  return (TASKRUN_TRANSITIONS[to] ?? []).includes(from);
+71:}
+72:
+73:/** 非法流转抛 409 RUN_INVALID_TRANSITION。 */
+74:export function assertTaskRunTransition(from: string, to: string): void {
+75:  if (!canTransition(from, to)) {
+76:    throw {
+77:      status: 409,
+78:      code: 'RUN_INVALID_TRANSITION',
+79:      message: `cannot transition TaskRun to ${to} from ${from}`,
+80:    };
+
+===== governance/src/task-run-review.ts L470-520 (total 1032) =====
+470:  } finally {
+471:    client.release();
+472:  }
+473:}
+474:
+475:async function expireReview(client: PoolClient, task: any, run: any, actor: string, now: Date): Promise<Record<string, unknown>> {
+476:  await client.query(
+477:    `UPDATE review_task SET status='EXPIRED', decided_by=$2, decided_at=$3,
+478:       decision_note='review gate exceeded reviewMaxHold; result not effective', updated_at=now()
+479:     WHERE id=$1`,
+480:    [task.id, actor, nowIso(now)],
+481:  );
+482:  await client.query("UPDATE review_gate SET status='EXPIRED', updated_at=now() WHERE id=$1", [task.gate_id]);
+483:  await client.query(
+484:    "UPDATE review_hold SET status='EXPIRED', release_reason='REVIEW_EXPIRED_NOT_EFFECTIVE', released_at=$2 WHERE task_run_id=$1 AND status='HELD'",
+485:    [task.task_run_id, nowIso(now)],
+486:  );
+487:  assertTaskRunTransition(run.status, 'TERMINATED');
+488:  const termination = terminationRecord({
+489:    reason: 'REVIEW_EXPIRED_NOT_EFFECTIVE', requestedBy: 'system:review-hold', now,
+490:    chain: ['AWAITING_REVIEW', 'TERMINATED'], finalStatus: 'TERMINATED',
+491:  });
+492:  await client.query(
+493:    `UPDATE task_run SET status='TERMINATED', output_status='DENIED', review_state='EXPIRED',
+494:       termination=$2, updated_at=now() WHERE id=$1`,
+495:    [task.task_run_id, JSON.stringify(termination)],
+496:  );
+497:  await auditEvent(client, task.tenant_id, task.task_run_id, 'REVIEW_GATE_EXPIRED', {
+498:    taskRunId: task.task_run_id, reviewTaskId: task.id, gateId: task.gate_id,
+499:    payloadHash: task.payload_hash, reason: 'REVIEW_EXPIRED_NOT_EFFECTIVE', delivered: false,
+500:  });
+501:  return { taskRunId: task.task_run_id, reviewTaskId: task.id, status: 'TERMINATED', reason: 'REVIEW_EXPIRED_NOT_EFFECTIVE', delivered: false, termination };
+502:}
+503:
+504:/** 复核决策：APPROVE → 按 payloadHash 投递并完成；REJECT → 终止链（不投递）。 */
+505:export async function decideReview(pool: Pool, input: {
+506:  reviewTaskId: string;
+507:  decision: 'APPROVE' | 'REJECT';
+508:  actor: string;
+509:  note?: string | null;
+510:  expectedPayloadHash?: string | null;
+511:  now?: Date;
+512:}): Promise<Record<string, unknown>> {
+513:  const decision = String(input.decision ?? '').toUpperCase();
+514:  if (decision !== 'APPROVE' && decision !== 'REJECT') throw fail(400, 'BAD_DECISION', 'decision must be APPROVE or REJECT');
+515:  const now = input.now ?? new Date();
+516:  const client = await pool.connect();
+517:  let committed = false;
+518:  try {
+519:    await client.query('BEGIN');
+520:    const found = await client.query('SELECT * FROM review_task WHERE id=$1 FOR UPDATE', [input.reviewTaskId]);
+
+===== .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md L250-289 (total 289) =====
+250:
+251:- 来源：SEC 对 RUN S9 五个契约问题的答复；Manager 2026-11-13 15:45（UTC+8）采纳。
+252:- 规则：
+253:  1. 路径寻址跨租户对外返回 404 `RUN_NOT_FOUND`（防枚举，同 S6）；`authz_log` 仍记 `TENANT_ACCESS_DENIED` / `TENANT_MISMATCH`。
+254:  2. `TENANT_MEMBERSHIP_REQUIRED` 不与其他错误码合并；必须先校成员资格再查 run，避免无成员时用 403/404 泄露对象是否存在。
+255:  3. 不新建 outbox；成功路径补 `authz_log allowed=true`，口径同 `task.cancel`。
+256:  4. `/terminate` 一并传入 `allowedTenantIds` 做事务内钉住，对外 404 与审计口径与上相同。
+257:  5. 身份契约：HTTP 人工通道仍为 `requireUser()` + `SYSTEM_TERMINATION_ROLES`；进程内调用走 `requestTermination(..., allowedTenantIds)`；若 HTTP 跨模块回调，允许 `serviceId`（与 `/cancel` 一致），租户取 `serviceTenantId`，拒绝节点证书。
+258:- 状态：Manager 已记录 SEC/RUN 已对齐的契约；非正式 Human CONFIRMED。第 5 条入账后由 RUN 实施。
+259:
+260:### S4 / G2 / SEC F1 / 归属 / 提交授权（2026-11-13 16:44，UTC+8，Human CONFIRMED）
+261:
+262:- 来源：Human（li）2026-11-13 16:44 在 Manager 会话回复「都同意」「4我改的你合并」。
+263:- **S4：CONFIRMED。** 一期 AUTO 端点上的 admin 按租户级处理，不开跨租户运维通道。由 AUTO 在 G2 之后实施，错误码按 S6，并补测试；经 QA 复验后再提交。
+264:- **AUTO G2 只改测试的拆法：CONFIRMED。** 不改生产代码。
+265:- **SEC F1：CONFIRMED。** li 另于 16:43 在 SEC 会话确认。范围 F1–F3，F4 延后。
+266:- **归属：** `governance/src/skill-studio.ts` 的 126 行未提交改动，以及 14:18–14:22 对 `dispatch.ts` / `flt-tool-events.ts` / 测试的改动，均为 li 本人所改；并入各自批次提交。
+267:- **提交授权（D-16）：** 16:44 授权提交已过 QA 复验的批次，每批单独提交。未授权推送。
+268:- 本节「仍待 Human」中的 S4 至此关闭。
+269:
+270:### D-19 break-glass 一期口径（2026-11-13 17:06，UTC+8，Human CONFIRMED）
+271:
+272:- 决定：一期 break-glass（紧急撤权）按「单人即时执行 + 24 小时内另一主体事后复核」。permission-matrix 第 232 行「双人」解释为事后复核的第二主体，而非执行前双人审批。
+273:- 条件：执行须带 securityIncidentId；复核须在 24h 内由执行人以外的主体完成；需执行前双人把关的撤权走普通 approve 路径。
+274:- 依据：SEC-02 报告与 pd-sec break-glass「先执行、后复核」设计；Manager 建议，li 原话「按你的建议」。
+275:- 落地：现有 SEC F1–F3 实现无需改代码；SEC 在 SEC-03 登记该口径（只追加）。
+276:
+277:## Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围（ARC-04 / RUN OQ）
+278:
+279:- §6（:144-148）的 CANCELLED 终态适用于：取消路径（RUNNING→CANCEL_REQUESTED→节点 POST /cancelled，fleet-v1.ts:521-565）与 SP3 强杀路径。与现有代码一致。
+280:- 复核到期、复核驳回、AWAITING_REVIEW 下外部终止（task-run-review.ts expireReview/驳回/requestTermination）保持 TERMINATED 链。
+281:- 一期不新增 OFFLINE_HALTED；TERMINATED_PARTIAL 是标志不是状态；TERMINATED_UNCERTAIN 一期不写入。
+282:- 节点离线且 Lease 到期的收口：登记 DRAFT-ARC-OQ-01（`.tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md`），由 li 在 001–003 验收时拍板。
+283:- 宽限期口径（单段 vs SP2→SP3 两段 10s）与 H-12:38 冲突，待 li 决定，决定后另行追加。
+284:- 本条为 Manager 澄清，li 在 001–003 验收时一并确认。
+285:
+286:## D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）
+287:
+288:- D-20（li 2026-11-13 17:31 确认）：修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s（node-agent.mjs SP1_STOP_GRACE_MS），SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）。与现有代码一致，不改代码。上轮“不采用 SP2/SP3”的裁定作废。
+289:- 本条取代上节「Manager 裁定 2026-11-13 17:30」中“宽限期口径……待 li 决定”一条。
+
+===== decision-log mentions of 17:37 / SEC-05 / auth.permissions =====
+
+===== files mentioning 17:37 =====
+.tasks\review\EAAGP-003\permission-matrix.md:
+  343:### 5. Manager 定案与口径更正（2026-11-13 17:37）
+.tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md:
+  249:## 11. Manager 裁定（2026-11-13 17:37）
+.tasks\review\EAAGP-004-v2\qa\evidence-run09b-20261113\04b-pgdata-after-full.txt:
+  17:.pgdata-test-flt-tool-21340                2026/11/13 17:31:41 2026/11/13 17:37:31
+  21:.pgdata-test-manifest-10108                2026/11/13 17:31:41 2026/11/13 17:37:31
+.tasks\review\EAAGP-003\evidence-qa-sec03-20261113\slice-sec05-added.txt:
+  17:17:    +L249 [LF] ## 11. Manager 裁定（2026-11-13 17:37）
+  46:46:    +L343 [LF] ### 5. Manager 定案与口径更正（2026-11-13 17:37）
+.tasks\review\EAAGP-003\evidence-qa-sec03-20261113\static-analysis.txt:
+  17:    +L249 [LF] ## 11. Manager 裁定（2026-11-13 17:37）
+  46:    +L343 [LF] ### 5. Manager 定案与口径更正（2026-11-13 17:37）
+  824:  L343 [LF] ### 5. Manager 定案与口径更正（2026-11-13 17:37）
+
+===== .tasks/review/EAAGP-003/human-decision-checklist.md L260-331 (total 331) =====
+260:1. Manager 可据本决策组织 C-01～C-07 联合评审和后续实施规划；Architect 不自行修改 ADR 接受状态或任务状态。
+261:2. 后续编码、Migration、生产权限变更和企业 E3 仍须各自 Task Order、实施条件和责任人；本清单不是直接生产操作授权。
+262:3. 空白的人员清单、TTL／quota、保留制度、外部材料等必须在对应实施切片前补齐；未补齐不得解释为无限范围授权。
+263:4. 已批准设计中的安全不变量不得降低：禁止自审、R3 永不离线、raw／export 分权、版本不明失败关闭、UNKNOWN 不盲重试。
+264:5. DESIGN-E0 历史结果只保留为参考模型证据；E1～E3、QA、INTEGRATION、ACCEPTED 在实际完成前全部保持 NOT RUN。
+265:6. 本文件保留“先不批准、随后明确批准”的更正痕迹；若后续变更决策，必须创建新的决策版本并逐项重新签批。
+266:
+267:## SEC-01 引用注更正（2026-11-13）
+268:
+269:> 只追加，不改上文：第 91 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正第 91 行「SEC-01 对齐注引用」的适用范围。
+270:
+271:1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+272:2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+273:   - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+274:   - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+275:   - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+276:   - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+277:   - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+278:   - 第 39–42 行：C3 的 8 个权威运行态。
+279:   - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+280:
+281:   因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+282:3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+283:
+284:## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+285:
+286:> 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+287:
+288:依据：
+289:- decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+290:- H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+291:- H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+292:- RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+293:
+294:1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+295:2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+296:3. **第 80、83 行终止状态**：
+297:   - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+298:   - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+299:   - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+300:   - 第 83 行的 10000ms 宽限保留。
+301:   - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+302:4. **与本文件已有 SEC 注的冲突**：
+303:   - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+304:   - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+305:   - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+306:
+307:## SEC-01 更正注二（2026-11-13，Manager 裁定）
+308:
+309:> 只追加，不改上文：第 266–282 行的「SEC-01 引用注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 271 行「`CANCELLED` 只适用于 SP3 强杀后的终止码」的表述**：那句话把范围写小了，上一条更正注的其余内容不变。本条与上文「ARC-04 更正注」第 3 条一致，回应该注第 4 条中对第 271 行的更正请求。
+310:
+311:1. **`CANCELLED` 覆盖两条路径**：
+312:   - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+313:   - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+314:2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+315:   - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+316:   - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+317:3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+318:
+319:## 补充注（D-20，2026-11-13 17:31 UTC+8）
+320:
+321:> 只追加，不改上文；第 81、82 行原文仍未改。追加人：Architect。
+322:
+323:依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」，`:288`“修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s……SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）”。
+324:
+325:- 两段宽限已由 Human（li）采纳，修改了 H-12:38 的单段写法。
+326:- 上方「ARC-04 更正注」中以下两条据此有效：
+327:  - 第 294 行（第 81 行改引用 **10s 停止宽限 + 10s 终止宽限（OQ-50）+ 30s 证据截止（OQ-51）**）
+328:  - 第 295 行（第 82 行 SP1 改为 **10s**）
+329:- 第 305 行“第 82 行的 SP1 时限按第 2 条改为 10s”同样有效。
+330:- CANCELLED 覆盖取消路径和 SP3 路径一条，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认（`:284`）。
+331:- 第 271 行 SEC 注“`CANCELLED` 只适用于 SP3 强杀后的终止码”已由 SEC 在第 307–317 行「SEC-01 更正注二（2026-11-13，Manager 裁定）」更正（第 311 行“**`CANCELLED` 覆盖两条路径**”），与本注一致。
+
+===== .tasks/review/EAAGP-003/task-order.md L140-176 (total 176) =====
+140:   - 003 内冲突位置：`./human-decision-checklist.md` 第 82 行「`SP0`≤1s／`SP1`≤工具 timeout（默认 30s）／`SP2`≤5s＋executor／`SP3`」，以及 `./architecture-design-package.md` 第 117 行的 `SP0`～`SP3`。两处与 H-12 的 DSH 映射语义不一致（QA 已记录，见 `./qa-t4-cgate.md` 第 78 行）。TaskRun 取消以 H-12 映射为准。
+141:3. **一期终止状态仍为 `CANCELLED`**：SP3 强杀后一期沿用 `CANCELLED`，不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，二期再评估。
+142:   - 来源：`decision-log-2026-11-13.md` 第 144–148 行（§6「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）。
+143:   - 出入：`h12-h13-execution-and-review-gate.md` 第 38 行原文仍写「超过宽限……自动升级 SP3，并记 `TERMINATED_UNCERTAIN`」，已被上述 §6 决定覆盖。003 内冲突位置：`./human-decision-checklist.md` 第 80、81、83 行（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`），以及 `./architecture-design-package.md` 第 117 行的 `TERMINATED_PARTIAL`（QA 记录见 `./qa-t4-cgate.md` 第 79 行）。一期 TaskRun 终止状态按 `CANCELLED` 对齐。
+144:
+145:### 4. 状态说明
+146:
+147:- D-18 已由 Human 于 2026-11-13 15:34（UTC+8）CONFIRMED（`decision-log-2026-11-13.md` 第 239–247 行）。同一文件第 221 行标题和第 229 行状态仍保留「PROPOSED」字样；`tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md` 第 4 行（SEC 复核「未进行」）、第 5 行和第 49 行状态仍为 PROPOSED。以上均未改动，留给 Manager 处理。
+148:- QA 在 `./qa-t4-cgate.md` 第 121 行建议把对齐注加在 `human-decision-checklist.md`（第 80–83、173 行）和 `permission-matrix.md`（第 238 行）等处。本次按 SEC-01 任务只在本文件追加，上述位置在第 3 节逐条列出；是否在原位再加引用注，由 Manager 决定。
+149:
+150:## SEC-01 对齐注更正（2026-11-13）
+151:
+152:> 只追加，不改上文：第 141、143 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正本文件「SEC-01 对齐注」第 3 节第 3 条（第 141–143 行）的适用范围，与 `./human-decision-checklist.md` 末尾「SEC-01 引用注更正（2026-11-13）」口径一致。
+153:
+154:1. **`CANCELLED` 只适用于 SP3 强杀路径**：第 141 行标题「一期终止状态仍为 `CANCELLED`」和第 143 行末句「一期 TaskRun 终止状态按 `CANCELLED` 对齐」把范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀后的终止码：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+155:2. **TERMINATED 终止链以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+156:   - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+157:   - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+158:   - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+159:   - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+160:   - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+161:   - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+162:
+163:   因此，第 143 行列出的 `./human-decision-checklist.md` 第 80、81、83 行（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`）和 `./architecture-design-package.md` 第 117 行的 `TERMINATED_PARTIAL`，都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+164:3. **其余不变**：第 141 行关于 SP3 强杀沿用 `CANCELLED` 的决定本身，第 142 行的来源，以及第 2 条（SP 分级按 H-12 SP1→SP2→SP3 映射），都维持原样。
+165:
+166:## SEC-01 更正注二（2026-11-13，Manager 裁定）
+167:
+168:> 只追加，不改上文：第 149–164 行的「SEC-01 对齐注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 154 行「`CANCELLED` 只适用于 SP3 强杀路径」的表述**：那句话把范围写小了，上一条更正注的其余内容不变，`./human-decision-checklist.md` 末尾已同步追加同名更正注。
+169:
+170:1. **`CANCELLED` 覆盖两条路径**：
+171:   - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+172:   - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+173:2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+174:   - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+175:   - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+176:3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。

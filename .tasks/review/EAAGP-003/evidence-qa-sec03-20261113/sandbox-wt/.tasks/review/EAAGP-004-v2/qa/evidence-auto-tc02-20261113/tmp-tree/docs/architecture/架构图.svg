@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="900" viewBox="0 0 1240 900" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <marker id="arrowdash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c2185b"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1240" height="900" fill="#ffffff"/>
+  <text x="620" y="34" text-anchor="middle" font-size="22" font-weight="bold" fill="#1a1a1a">制造企业数字员工运行平台 · 架构总览</text>
+
+  <!-- 中心治理面 -->
+  <rect x="30" y="55" width="1080" height="190" rx="10" fill="#e3ecf7" stroke="#1f4e79" stroke-width="2"/>
+  <text x="45" y="80" font-size="15" font-weight="bold" fill="#1f4e79">中心治理面（新建 · IT 网络 · K8s 部署）</text>
+  <g font-size="11" fill="#1a1a1a">
+    <rect x="31" y="100" width="168" height="92" rx="6" fill="#ffffff" stroke="#9db8d6"/>
+    <text x="115" y="120" text-anchor="middle" font-weight="bold">① 舰队注册表</text>
+    <text x="115" y="140" text-anchor="middle">身份 / 心跳</text>
+    <text x="115" y="158" text-anchor="middle">运行事件上报</text>
+    <rect x="213" y="100" width="168" height="92" rx="6" fill="#ffffff" stroke="#9db8d6"/>
+    <text x="297" y="120" text-anchor="middle" font-weight="bold">② 资产仓库</text>
+    <text x="297" y="140" text-anchor="middle">Tool / Skill</text>
+    <text x="297" y="158" text-anchor="middle">Ontology / 岗位档案</text>
+    <rect x="395" y="100" width="168" height="92" rx="6" fill="#ffffff" stroke="#9db8d6"/>
+    <text x="479" y="120" text-anchor="middle" font-weight="bold">③ 语义注册表</text>
+    <text x="479" y="140" text-anchor="middle">187 指标 · 主数据</text>
+    <text x="479" y="158" text-anchor="middle">Neo4j 本体</text>
+    <rect x="577" y="100" width="168" height="92" rx="6" fill="#ffffff" stroke="#9db8d6"/>
+    <text x="661" y="120" text-anchor="middle" font-weight="bold">④ 策略中心</text>
+    <text x="661" y="140" text-anchor="middle">RBAC / ABAC</text>
+    <text x="661" y="158" text-anchor="middle">企业微信 OAuth2</text>
+    <rect x="759" y="100" width="168" height="92" rx="6" fill="#ffffff" stroke="#9db8d6"/>
+    <text x="843" y="120" text-anchor="middle" font-weight="bold">⑤ 运行台账 / 审计</text>
+    <text x="843" y="140" text-anchor="middle">Postgres · OTel</text>
+    <text x="843" y="158" text-anchor="middle">接入 SOC</text>
+    <rect x="941" y="100" width="168" height="92" rx="6" fill="#ffffff" stroke="#9db8d6"/>
+    <text x="1025" y="120" text-anchor="middle" font-weight="bold">⑥ 评估 / 优化</text>
+    <text x="1025" y="140" text-anchor="middle">黄金评测集</text>
+    <text x="1025" y="158" text-anchor="middle">回归门禁</text>
+  </g>
+  <text x="45" y="226" font-size="12.5" fill="#555555">共享底座：Postgres · 企业微信 · Casbin/OPA · NATS JetStream · Grafana</text>
+
+  <!-- 消息总线 -->
+  <rect x="30" y="270" width="1080" height="44" rx="8" fill="#d9f2f0" stroke="#0f7d73" stroke-width="2"/>
+  <text x="570" y="297" text-anchor="middle" font-size="14" font-weight="bold" fill="#0f7d73">NATS JetStream 消息总线（跨 IT/OT）</text>
+
+  <!-- 编排执行层：数字员工 + Agent 两区块 -->
+  <rect x="30" y="339" width="1080" height="170" rx="10" fill="#f4faf4" stroke="#2e7d32" stroke-width="2"/>
+  <text x="45" y="364" font-size="15" font-weight="bold" fill="#2e7d32">编排执行层（同一层 · 数字员工 = 岗位，Agent = 任务）</text>
+  <rect x="950" y="350" width="150" height="24" rx="12" fill="#fce4ec" stroke="#c2185b"/>
+  <text x="1025" y="367" text-anchor="middle" font-size="12" font-weight="bold" fill="#c2185b">人：审批 / 复核</text>
+
+  <rect x="40" y="382" width="460" height="116" rx="6" fill="#ffffff" stroke="#2e7d32" stroke-width="2"/>
+  <text x="270" y="402" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#2e7d32">数字员工 · 岗位（对岗位结果负责）</text>
+  <g font-size="11" fill="#1a1a1a" text-anchor="middle">
+    <text x="270" y="424">生产计划员（PMC）· 设备运维工程师</text>
+    <text x="270" y="444">质量工程师（QE）· 工艺工程师（PE）</text>
+    <text x="270" y="464">采购专员 · 工业工程师（IE）</text>
+    <text x="270" y="484">仓储管理员 · 供应链计划员</text>
+  </g>
+
+  <rect x="620" y="382" width="460" height="116" rx="6" fill="#ffffff" stroke="#808000" stroke-width="2"/>
+  <text x="850" y="402" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#808000">Agent · 任务执行单元（可复用）</text>
+  <g font-size="11" fill="#1a1a1a" text-anchor="middle">
+    <text x="850" y="424">PMC 智能体 · 设备诊断 Agent</text>
+    <text x="850" y="444">AI 质检 Agent · AI+求解器排产 Agent</text>
+    <text x="850" y="464">询比价 Agent · 作业指导书 Agent</text>
+    <text x="850" y="484">AI+RPA 巡检 Agent · AI+工艺优化 Agent</text>
+  </g>
+
+  <!-- 数字员工 → Agent 编排关系 -->
+  <line x1="500" y1="440" x2="620" y2="440" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="560" y="428" text-anchor="middle" font-size="10.5" fill="#555">编排/调用</text>
+  <text x="560" y="470" text-anchor="middle" font-size="10" fill="#888888">subagent / workflow</text>
+
+  <!-- MCP 工具连接器 -->
+  <rect x="30" y="534" width="1080" height="100" rx="10" fill="#fdebd0" stroke="#c55a11" stroke-width="2"/>
+  <text x="45" y="558" font-size="15" font-weight="bold" fill="#c55a11">MCP 工具连接器（Python · 统一注册 / 复用）</text>
+  <g font-size="12" fill="#1a1a1a" text-anchor="middle">
+    <rect x="40" y="570" width="200" height="50" rx="6" fill="#ffffff" stroke="#e3b48a"/>
+    <text x="140" y="600">SAP MCP</text>
+    <rect x="254" y="570" width="200" height="50" rx="6" fill="#ffffff" stroke="#e3b48a"/>
+    <text x="354" y="600">MES / PLM / QMS MCP</text>
+    <rect x="468" y="570" width="200" height="50" rx="6" fill="#ffffff" stroke="#e3b48a"/>
+    <text x="568" y="600">SRM / WMS / EAM / LIMS MCP</text>
+    <rect x="682" y="570" width="200" height="50" rx="6" fill="#ffffff" stroke="#e3b48a"/>
+    <text x="782" y="600">数仓 ADS·DWS MCP</text>
+    <rect x="896" y="570" width="200" height="50" rx="6" fill="#ffffff" stroke="#e3b48a"/>
+    <text x="996" y="600">Neo4j MCP</text>
+  </g>
+
+  <!-- 数据源 / 业务系统 + 知识库 -->
+  <rect x="30" y="655" width="660" height="140" rx="10" fill="#f0f0f0" stroke="#7f7f7f" stroke-width="2"/>
+  <text x="45" y="680" font-size="14" font-weight="bold" fill="#404040">数据源 / 业务系统 + 知识库（语义权威源）</text>
+  <g font-size="12.5" fill="#1a1a1a">
+    <text x="45" y="704">业务系统：SAP · MES · PLM · QMS · SRM · WMS · EAM · LIMS</text>
+    <text x="45" y="724">数据仓库：ODS / DWD / DWS / ADS / DIM</text>
+    <text x="45" y="744">187 核心指标 · 26 维度 · 5 大域 · 主数据 · 数据中台</text>
+    <text x="45" y="764">知识图谱：Neo4j</text>
+    <text x="45" y="784">企业知识库：SOP · 手册 · 故障案例</text>
+  </g>
+
+  <!-- 模型基座 -->
+  <rect x="710" y="655" width="400" height="140" rx="10" fill="#efe6f5" stroke="#7030a0" stroke-width="2"/>
+  <text x="725" y="680" font-size="14" font-weight="bold" fill="#7030a0">模型基座</text>
+  <g font-size="12.5" fill="#1a1a1a">
+    <text x="725" y="704">DeepSeek</text>
+    <text x="725" y="726">通义千问</text>
+    <text x="725" y="748">Ollama · 自建算力</text>
+    <text x="725" y="770">云算力：阿里 / 华为 / 腾讯</text>
+  </g>
+
+  <!-- 事件源 -->
+  <rect x="30" y="820" width="1080" height="40" rx="8" fill="#fff2cc" stroke="#bf9000" stroke-width="2"/>
+  <text x="570" y="845" text-anchor="middle" font-size="13" font-weight="bold" fill="#7f6000">事件触发：MQTT / OPC-UA 报警 · MES 工单事件 → webhook → 自动建会话</text>
+
+  <!-- 右侧数据流图例 -->
+  <rect x="1130" y="55" width="95" height="805" rx="8" fill="#fafafa" stroke="#cccccc"/>
+  <text x="1177" y="78" text-anchor="middle" font-size="13" font-weight="bold" fill="#1a1a1a">数据流</text>
+  <g font-size="10.5" fill="#333333" text-anchor="middle">
+    <text x="1177" y="110">↑ 心跳 / 运行事件</text>
+    <text x="1177" y="150">↓ 岗位档案 / 工具 / skill</text>
+    <text x="1177" y="186">↓ 策略 / 语义下发</text>
+    <text x="1177" y="226">→ 数字员工编排 Agent</text>
+    <text x="1177" y="266">↓ 工具调用（MCP）</text>
+    <text x="1177" y="306">↓ LLM 调用</text>
+    <text x="1177" y="346">→ 事件 webhook 建会话</text>
+  </g>
+
+  <!-- 关键流向箭头 -->
+  <line x1="180" y1="314" x2="180" y2="339" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="190" y="330" font-size="11" fill="#555">心跳/运行事件 ↑</text>
+  <line x1="960" y1="314" x2="960" y2="339" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="970" y="330" font-size="11" fill="#555">岗位档案/策略/语义 ↓</text>
+  <line x1="570" y1="498" x2="570" y2="534" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="580" y="520" font-size="11" fill="#555">工具调用（MCP）↓</text>
+  <line x1="570" y1="634" x2="570" y2="655" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="580" y="648" font-size="11" fill="#555">读写 / 指标查询 ↓</text>
+  <line x1="900" y1="498" x2="900" y2="655" stroke="#555" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="912" y="575" font-size="11" fill="#555">LLM 调用 ↓</text>
+</svg>

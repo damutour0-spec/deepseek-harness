@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "eaagp-cross-domain-sequence-extension-v1",
+  "status": "PROPOSED_SEC_EXTENSION_NOT_APPLIED",
+  "taskOrder": "T4-CGATE",
+  "gate": "C-07",
+  "owner": "SEC Full-stack Developer Agent（提案人）",
+  "integrationOwner": "Manager Agent（唯一集成人；只有 Manager 可修改共享顺序文件）",
+  "targetFile": ".tasks/review/cross-domain-implementation-sequence.json",
+  "date": "2026-11-12",
+  "authorityNote": "本文件是 T4-CGATE C-07 的顺序扩展提案，未修改共享顺序文件、未创建任何 Migration、未授权生产实施。既有 19 个 wave（W00→W15M）的结论与顺序不变；应用前须由 Manager 复核 owner 命名与文件归属。",
+  "inheritedRules": [
+    "本顺序只关闭 C-07 的共享文件排序设计，不授权生产代码、Migration 或配置修改。",
+    "同一 wave 内同一文件只能有一个写入主责；跨 wave 修改必须保持兼容并重新验证。",
+    "独立 additive SQL 可并行，migrations.mjs 只能在各领域 Migration 审查后由 Manager 指定人员最后登记。",
+    "globalBlockers 必须等于当前失败的 exit gate；任一 blocker 未关闭时 W00 不得退出。"
+  ],
+  "newRules": [
+    "MKT／DSH 的 Migration 与实现不得抢跑：V02K 及之后的 wave 必须依赖 V01S（SEC 契约 v2）与既有 SEC 基座 wave（W06C／W09C）。",
+    "v2.1 新表与新列一律走 expand→backfill→shadow→enforce→quarantine；V07S 之前禁止把新 kind／新域写成唯一可写路径。",
+    "mkt.*／dsh.* Action 在路由登记前保持默认拒绝；顺序完成不等于 Action 已开放。",
+    "共享文件（console/src/api.ts、governance/src/v1.ts、governance/src/index.ts）在 v2.1 wave 中的每次写入都必须重新运行跨域机读检查。"
+  ],
+  "insertionPoint": "全部 V* wave 插入在 W13C 与 W10F 之后、W14M（migrations.mjs 唯一登记）之前；W15M 继续依赖 W14M。",
+  "proposedWaves": [
+    {
+      "id": "V01S",
+      "name": "SEC 契约 v2：Principal／Decision 可选字段、审批 kind 三值与 payload 表、actor_kind 枚举约束",
+      "owner": "Full-stack Developer C（SEC）",
+      "dependsOn": ["W06C", "W13C"],
+      "writes": [
+        "governance/db/migration-v32-sec-contract-v2.sql",
+        "governance/src/modules/security/**",
+        "governance/src/policy.ts"
+      ],
+      "designRefs": ["EAAGP-003/data-contracts.schema.json §2.2", "EAAGP-003/data-structures.md §3.1.1", "T4-CGATE C-02／C-03"]
+    },
+    {
+      "id": "V02K",
+      "name": "MKT Listing／Revision 与 market-listing-review 审核链",
+      "owner": "Full-stack Developer D（MKT 主责，命名待 Manager 确认）",
+      "dependsOn": ["V01S", "W02C"],
+      "writes": [
+        "governance/db/migration-v32-market-listing.sql",
+        "governance/src/market/**",
+        "governance/src/approvals.ts"
+      ],
+      "designRefs": ["EAAGP-004-v2/architect/implementation-slices.md MKT-S1", "T4-CGATE C-01／C-03"]
+    },
+    {
+      "id": "V03K",
+      "name": "MKT UsageGrant／AutomationSubscription／Pool／Session 表与岗位投影",
+      "owner": "Full-stack Developer D（MKT 主责，命名待 Manager 确认）",
+      "dependsOn": ["V02K", "W04F", "W09C"],
+      "writes": [
+        "governance/db/migration-v32-market-grant-automation.sql",
+        "governance/src/market/**",
+        "governance/src/modules/security/approval/**"
+      ],
+      "designRefs": ["EAAGP-004-v2/architect/usage-grant-contract.md", "EAAGP-004-v2/architect/automation-subscription-contract.md", "T4-CGATE C-03"]
+    },
+    {
+      "id": "V04D",
+      "name": "DSH 资源注册／attestation／heartbeat 与密钥 epoch（mTLS）",
+      "owner": "Full-stack Developer D（MKT 主责）＋ Fleet/Runtime Owner",
+      "dependsOn": ["V03K", "W10F"],
+      "writes": [
+        "governance/db/migration-v32-dsh-resource.sql",
+        "governance/src/market/dsh/**",
+        "governance/src/fleet-auth.ts"
+      ],
+      "designRefs": ["EAAGP-004-v2/architect/execution-pool-and-dsh-registration.md R-01～R-05", "T4-CGATE C-01"]
+    },
+    {
+      "id": "V05F",
+      "name": "Fleet／RUN 立即终止与安全点、partial、补偿扩展",
+      "owner": "Fleet/Runtime Owner",
+      "dependsOn": ["V04D", "W10F"],
+      "writes": [
+        "governance/db/migration-v32-termination.sql",
+        "governance/src/fleet-v1.ts",
+        "governance/src/tasks.ts",
+        "node-agent/**"
+      ],
+      "designRefs": ["EAAGP-004-v2/architect/immediate-termination.md T-01～T-05", "EAAGP-003/human-decision-checklist.md C-04 落地表"]
+    },
+    {
+      "id": "V06K",
+      "name": "MKT Console 读模型与市场工作区",
+      "owner": "Full-stack Developer D（MKT 主责）",
+      "dependsOn": ["V03K", "V04D", "V05F"],
+      "writes": [
+        "console/src/api.ts",
+        "console/src/App.tsx",
+        "console/src/components/market/**"
+      ],
+      "designRefs": ["EAAGP-004-v2/architect/architecture-design-package.md §5.7", "T4-CGATE C-01"]
+    },
+    {
+      "id": "V07S",
+      "name": "SEC enforce v2 与 market-install 新写禁用（quarantine 持续处置）",
+      "owner": "Full-stack Developer C（SEC）",
+      "dependsOn": ["V06K", "W13C"],
+      "writes": [
+        "governance/src/v1.ts",
+        "governance/src/modules/security/**",
+        "governance/db/migration-v32-sec-enforce.sql"
+      ],
+      "designRefs": ["EAAGP-003/action-registry.json retirements", "EAAGP-003/adr-contract-drafts.md §10", "T4-CGATE C-01／C-04"]
+    }
+  ],
+  "amendments": [
+    {
+      "wave": "W14M",
+      "change": "dependsOn 追加全部 V* wave",
+      "value": ["V01S", "V02K", "V03K", "V04D", "V05F", "V06K", "V07S"],
+      "reason": "各领域 v2.1 Migration 审查完成后，才由唯一合并人登记 migrations.mjs；这是 MKT 不抢跑的硬闸。"
+    },
+    {
+      "wave": "W15M",
+      "change": "回归范围追加 mkt.*／dsh.* 路由与 v2 契约",
+      "value": ["tests/integration/cross-domain/**"],
+      "reason": "全量回归必须覆盖新增域，但不改变 W15M 的依赖与主责。"
+    }
+  ],
+  "openItemsForManager": [
+    "MKT 主责 Developer 的 owner 命名与目录归属（本提案使用 Full-stack Developer D）。",
+    "V02K／V03K 与既有 W01A（AST 市场相关）共享 governance/src/market/** 的写入是否需要拆得更细。",
+    "idempotency-vector-mkt-draft.json 的 9 个向量何时并入共享权威文件（C-05）。",
+    "V07S 的 enforce 时点是否与 Human 批准的退役过渡期一致。"
+  ],
+  "rollback": "删除本提案文件即回到 19-wave 既有顺序；未应用任何 wave，未产生 Migration、代码或配置变更。"
+}

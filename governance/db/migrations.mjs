@@ -58,4 +58,25 @@ export const migrations = [
   // EAAGP-001 S2：asset_version 生命周期（ACTIVE/DEPRECATED、replacedBy、deprecatedAt/By/Reason）。
   // expand only：历史版本按默认 ACTIVE 保留，冻结正文与 content_digest 不改写。
   'migration-v38-asset-version-lifecycle.sql',
+  // EAAGP-001 S3：Tool runtimeBinding、Connector 秘密引用元数据、发现运行／建议、分层健康。
+  // 复用既有 connector / connector_metadata_snapshots / connector_change_proposals，不建第二套事实源。
+  'migration-v39-tool-connector-s3.sql',
+  // EAAGP-001 S5：本体精确版本（terms / relations / imports / mappings / review events / candidates）。
+  // 与既有 ontology-studio 草稿级数据并存，不影响旧路由。
+  'migration-v40-ontology-s5.sql',
+  // EAAGP-003 S4：审批 round/rbr_round_id expand，新增 action_execution 与 rbr_approval_round。
+  'migration-v41-sec-action-execution.sql',
+  // EAAGP-003 S5：离线租约 lease-v2（offline_lease / lease_usage / lease_quarantine），policy_lease 只 expand。
+  'migration-v42-offline-lease-v2.sql',
+  // EAAGP-003 S6：AuditEvent 链 / AuditCheckpoint / ExportJob（含缺锚点不得 VERIFIED 的 CHECK）。
+  'migration-v43-audit-export.sql',
+  // EAAGP-001 S4：Schema 精确版本、import 闭包、方向性 validation 与字段术语绑定。
+  // 依赖 S5 的 ontology_terms（termVersionId）与既有 asset_version.schema。
+  'migration-v44-schema-s4.sql',
+  // EAAGP-001 S6：Variant kind/parentDigest、VariantRevision、Conflict 与唯一 materializationKey。
+  'migration-v45-variant-s6.sql',
+  // EAAGP-001 S7：依赖边元数据、持久化 Closure、只读 ImpactAnalysis/Item。
+  'migration-v46-dependency-s7.sql',
+  // EAAGP-001 S8：AssetCandidate、Transformation、Review、RegressionEvidence、Handoff。
+  'migration-v47-candidate-s8.sql',
 ];

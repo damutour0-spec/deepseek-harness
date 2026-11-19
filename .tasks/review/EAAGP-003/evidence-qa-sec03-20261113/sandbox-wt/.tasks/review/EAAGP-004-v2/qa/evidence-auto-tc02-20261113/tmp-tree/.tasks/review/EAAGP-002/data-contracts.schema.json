@@ -1,0 +1,3070 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eaagp.local/design/EAAGP-002/data-contracts.schema.json",
+  "title": "EAAGP-002 proposed field-level RBR and SEC/Fleet contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "roleDefinition",
+    "rolePackage",
+    "releaseWorkflow",
+    "artifactManifest",
+    "evaluationRun",
+    "approvalRound",
+    "secApprovalRequest",
+    "secAuthorizationDecision",
+    "secApprovalDecision",
+    "actionExecution",
+    "releaseSignature",
+    "packageRelease",
+    "releaseBatch",
+    "releaseTarget",
+    "assignment",
+    "calculationVectors"
+  ],
+  "properties": {
+    "roleDefinition": {
+      "$ref": "#/$defs/roleDefinition"
+    },
+    "rolePackage": {
+      "$ref": "#/$defs/rolePackage"
+    },
+    "releaseWorkflow": {
+      "$ref": "#/$defs/releaseWorkflow"
+    },
+    "artifactManifest": {
+      "$ref": "#/$defs/artifactManifest"
+    },
+    "evaluationRun": {
+      "$ref": "#/$defs/evaluationRun"
+    },
+    "approvalRound": {
+      "$ref": "#/$defs/approvalRound"
+    },
+    "secApprovalRequest": {
+      "$ref": "#/$defs/secApprovalRequest"
+    },
+    "secAuthorizationDecision": {
+      "$ref": "#/$defs/secAuthorizationDecision"
+    },
+    "secApprovalDecision": {
+      "$ref": "#/$defs/secApprovalDecision"
+    },
+    "actionExecution": {
+      "$ref": "#/$defs/actionExecution"
+    },
+    "releaseSignature": {
+      "$ref": "#/$defs/releaseSignature"
+    },
+    "packageRelease": {
+      "$ref": "#/$defs/packageRelease"
+    },
+    "releaseBatch": {
+      "$ref": "#/$defs/releaseBatch"
+    },
+    "releaseTarget": {
+      "$ref": "#/$defs/releaseTarget"
+    },
+    "assignment": {
+      "$ref": "#/$defs/assignment"
+    },
+    "calculationVectors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonicalizationVersion",
+        "fileBytesBase64",
+        "packageDigestInput",
+        "datasetDigestInput",
+        "gateDigestInput",
+        "evaluationBindingInput",
+        "selectorDigestInput",
+        "rolloutPolicyDigestInput",
+        "approvalHashPrefix"
+      ],
+      "properties": {
+        "canonicalizationVersion": {
+          "const": "rbr-canonical-v1"
+        },
+        "fileBytesBase64": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "base64",
+              "objectDigest",
+              "size"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "base64": {
+                "type": "string"
+              },
+              "objectDigest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "packageDigestInput": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "frozenPayload"
+          ],
+          "properties": {
+            "schemaVersion": {
+              "const": "rbr-package-v1"
+            },
+            "frozenPayload": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        },
+        "datasetDigestInput": {
+          "type": "object",
+          "required": [
+            "datasetVersionId",
+            "datasetVersionDigest",
+            "inputSnapshotDigest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "datasetVersionId": {
+              "type": "string"
+            },
+            "datasetVersionDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "inputSnapshotDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "gateDigestInput": {
+          "type": "object",
+          "required": [
+            "gateVersionId",
+            "gatePolicyDigest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "gateVersionId": {
+              "type": "string"
+            },
+            "gatePolicyDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "evaluationBindingInput": {
+          "type": "object",
+          "required": [
+            "artifactId",
+            "contentDigest",
+            "datasetDigest",
+            "gateDigest",
+            "runtimeVersion",
+            "baselineDigest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "artifactId": {
+              "type": "string"
+            },
+            "contentDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "datasetDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "gateDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "runtimeVersion": {
+              "type": "string"
+            },
+            "baselineDigest": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "selectorDigestInput": {
+          "type": "object",
+          "required": [
+            "tenantId",
+            "roleId",
+            "rolePackageId",
+            "assignmentIds",
+            "runtimeTypes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tenantId": {
+              "type": "string"
+            },
+            "roleId": {
+              "type": "string"
+            },
+            "rolePackageId": {
+              "type": "string"
+            },
+            "assignmentIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "runtimeTypes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "rolloutPolicyDigestInput": {
+          "type": "object"
+        },
+        "approvalHashPrefix": {
+          "const": "canonical(ApprovalRound.canonicalPayload) as UTF-8 canonical JSON; schemaVersion is included in the payload object"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "principalRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "subjectId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "human",
+            "node",
+            "service",
+            "runtime"
+          ]
+        },
+        "subjectId": {
+          "type": "string"
+        }
+      }
+    },
+    "roleDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "roleKey",
+        "revision",
+        "name",
+        "description",
+        "ownerPrincipalId",
+        "responsibility",
+        "inputSchemaRef",
+        "outputSchemaRef",
+        "assetRequirements",
+        "orchestration",
+        "permissionPolicyRef",
+        "contextPolicy",
+        "modelPolicy",
+        "quotaPolicy",
+        "evaluationPolicy",
+        "acceptancePolicy",
+        "status",
+        "createdAt",
+        "createdBy",
+        "updatedAt",
+        "updatedBy"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "roleKey": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "ownerPrincipalId": {
+          "type": "string"
+        },
+        "responsibility": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "summary",
+            "allowedActivities",
+            "prohibitedActivities"
+          ],
+          "properties": {
+            "summary": {
+              "type": "string"
+            },
+            "allowedActivities": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "prohibitedActivities": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "inputSchemaRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "assetVersionId",
+            "contentDigest"
+          ],
+          "properties": {
+            "assetVersionId": {
+              "type": "string"
+            },
+            "contentDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "outputSchemaRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "assetVersionId",
+            "contentDigest"
+          ],
+          "properties": {
+            "assetVersionId": {
+              "type": "string"
+            },
+            "contentDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "assetRequirements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requirementKey",
+              "assetVersionId",
+              "usageType",
+              "required",
+              "sequence"
+            ],
+            "properties": {
+              "requirementKey": {
+                "type": "string"
+              },
+              "assetVersionId": {
+                "type": "string"
+              },
+              "usageType": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "sequence": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "orchestration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "dslVersion",
+            "steps",
+            "failurePolicy"
+          ],
+          "properties": {
+            "dslVersion": {
+              "type": "string"
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "stepId",
+                  "kind",
+                  "configDigest",
+                  "dependsOn"
+                ],
+                "properties": {
+                  "stepId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "configDigest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  },
+                  "dependsOn": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "failurePolicy": {
+              "type": "string",
+              "enum": [
+                "fail_closed",
+                "bounded_retry",
+                "manual_checkpoint"
+              ]
+            }
+          }
+        },
+        "permissionPolicyRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "policyVersionId",
+            "policyDigest",
+            "allowedActions",
+            "dataScopes"
+          ],
+          "properties": {
+            "policyVersionId": {
+              "type": "string"
+            },
+            "policyDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "allowedActions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "dataScopes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "contextPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "knowledgeSnapshotIds",
+            "allowedSegments",
+            "maxContextTokens",
+            "freshnessSeconds"
+          ],
+          "properties": {
+            "knowledgeSnapshotIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "allowedSegments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "maxContextTokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "freshnessSeconds": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "modelPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "routeVersion",
+            "providerAssetVersionIds",
+            "parameterDigest",
+            "secretRefs"
+          ],
+          "properties": {
+            "routeVersion": {
+              "type": "string"
+            },
+            "providerAssetVersionIds": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "parameterDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "secretRefs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "quotaPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "concurrencyCap",
+            "dailyRunCap",
+            "maxTokensPerRun",
+            "maxCostMicrosPerRun"
+          ],
+          "properties": {
+            "concurrencyCap": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "dailyRunCap": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxTokensPerRun": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxCostMicrosPerRun": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        },
+        "evaluationPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "datasetVersionId",
+            "datasetDigest",
+            "gateVersionId",
+            "gateDigest",
+            "requiredEvaluationTypes"
+          ],
+          "properties": {
+            "datasetVersionId": {
+              "type": "string"
+            },
+            "datasetDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "gateVersionId": {
+              "type": "string"
+            },
+            "gateDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "requiredEvaluationTypes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "technical",
+                  "quality",
+                  "security"
+                ]
+              }
+            }
+          }
+        },
+        "acceptancePolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "criteria",
+            "requiredEvidenceLevels"
+          ],
+          "properties": {
+            "criteria": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "requiredEvidenceLevels": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "E0",
+                  "E1",
+                  "E2",
+                  "E3"
+                ]
+              }
+            }
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "DRAFT",
+            "ACTIVE",
+            "ARCHIVED"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "createdBy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "subjectId"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "human",
+                "node",
+                "service",
+                "runtime"
+              ]
+            },
+            "subjectId": {
+              "type": "string"
+            }
+          }
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "updatedBy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "subjectId"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "human",
+                "node",
+                "service",
+                "runtime"
+              ]
+            },
+            "subjectId": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "rolePackage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "roleId",
+        "roleDefinitionRevision",
+        "versionLabel",
+        "frozenPayload",
+        "packageDigest",
+        "frozen",
+        "createdAt",
+        "createdBy"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "roleId": {
+          "type": "string"
+        },
+        "roleDefinitionRevision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "versionLabel": {
+          "type": "string"
+        },
+        "frozenPayload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "canonicalSchemaVersion",
+            "definitionSnapshotDigest",
+            "assets",
+            "knowledgeSnapshots",
+            "policies",
+            "runtimeScope",
+            "quotaPolicyDigest",
+            "evaluationPolicy",
+            "acceptancePolicyDigest",
+            "dependencyClosureSnapshotId",
+            "dependencyDigest"
+          ],
+          "properties": {
+            "canonicalSchemaVersion": {
+              "type": "string"
+            },
+            "definitionSnapshotDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "assets": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "assetVersionId",
+                  "contentDigest",
+                  "usageType",
+                  "sequence"
+                ],
+                "properties": {
+                  "assetVersionId": {
+                    "type": "string"
+                  },
+                  "contentDigest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  },
+                  "usageType": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "knowledgeSnapshots": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "snapshotId",
+                  "contentDigest",
+                  "aclDigest"
+                ],
+                "properties": {
+                  "snapshotId": {
+                    "type": "string"
+                  },
+                  "contentDigest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  },
+                  "aclDigest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  }
+                }
+              }
+            },
+            "policies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "policyVersionId",
+                  "policyDigest"
+                ],
+                "properties": {
+                  "policyVersionId": {
+                    "type": "string"
+                  },
+                  "policyDigest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  }
+                }
+              }
+            },
+            "runtimeScope": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "runtimeType",
+                "allowedRuntimeVersions",
+                "capabilityDigest"
+              ],
+              "properties": {
+                "runtimeType": {
+                  "type": "string"
+                },
+                "allowedRuntimeVersions": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "capabilityDigest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              }
+            },
+            "quotaPolicyDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "evaluationPolicy": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "datasetVersionId",
+                "datasetDigest",
+                "gateVersionId",
+                "gateDigest",
+                "requiredEvaluationTypes"
+              ],
+              "properties": {
+                "datasetVersionId": {
+                  "type": "string"
+                },
+                "datasetDigest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "gateVersionId": {
+                  "type": "string"
+                },
+                "gateDigest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "requiredEvaluationTypes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "technical",
+                      "quality",
+                      "security"
+                    ]
+                  }
+                }
+              }
+            },
+            "acceptancePolicyDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "dependencyClosureSnapshotId": {
+              "type": "string"
+            },
+            "dependencyDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "packageDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "frozen": {
+          "const": true
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "createdBy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "subjectId"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "human",
+                "node",
+                "service",
+                "runtime"
+              ]
+            },
+            "subjectId": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "releaseWorkflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "rolePackageId",
+        "rolePackageDigest",
+        "status",
+        "buildJobId",
+        "artifactId",
+        "contentDigest",
+        "evaluationRunIds",
+        "packageReleaseId",
+        "revision",
+        "lastErrorCode"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "rolePackageId": {
+          "type": "string"
+        },
+        "rolePackageDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "DRAFT",
+            "VALIDATING",
+            "BUILDING",
+            "OFFLINE_EVALUATING",
+            "AWAITING_APPROVAL",
+            "READY_TO_RELEASE",
+            "FAILED",
+            "CANCELLED",
+            "SUPERSEDED"
+          ]
+        },
+        "buildJobId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "artifactId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contentDigest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "evaluationRunIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "packageReleaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lastErrorCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "artifactManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "artifactId",
+        "tenantId",
+        "rolePackageId",
+        "rolePackageDigest",
+        "buildInputDigest",
+        "compilerVersion",
+        "runtimeVersion",
+        "compatibilityMatrixVersion",
+        "compatibilityMatrixDigest",
+        "dependencyDigest",
+        "normalizationRulesVersion",
+        "entrypoint",
+        "files",
+        "contentDigest"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "artifactId": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "rolePackageId": {
+          "type": "string"
+        },
+        "rolePackageDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "buildInputDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "compilerVersion": {
+          "type": "string"
+        },
+        "runtimeVersion": {
+          "type": "string"
+        },
+        "compatibilityMatrixVersion": {
+          "type": "string"
+        },
+        "compatibilityMatrixDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "dependencyDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "normalizationRulesVersion": {
+          "type": "string"
+        },
+        "entrypoint": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "objectDigest",
+              "size",
+              "mediaType"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "objectDigest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mediaType": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "contentDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "evaluationRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "artifactId",
+        "contentDigest",
+        "datasetVersionId",
+        "datasetVersionDigest",
+        "inputSnapshotDigest",
+        "datasetDigest",
+        "gateVersionId",
+        "gatePolicyDigest",
+        "gateDigest",
+        "runtimeVersion",
+        "baselineArtifactId",
+        "baselineDigest",
+        "evaluationBindingDigest",
+        "evaluationType",
+        "status",
+        "gateDecision",
+        "applicability",
+        "staleReasons",
+        "evidenceLevel",
+        "startedAt",
+        "completedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "artifactId": {
+          "type": "string"
+        },
+        "contentDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "datasetVersionId": {
+          "type": "string"
+        },
+        "datasetVersionDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "inputSnapshotDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "datasetDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "gateVersionId": {
+          "type": "string"
+        },
+        "gatePolicyDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "gateDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "runtimeVersion": {
+          "type": "string"
+        },
+        "baselineArtifactId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "baselineDigest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "evaluationBindingDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "evaluationType": {
+          "type": "string",
+          "enum": [
+            "technical",
+            "quality",
+            "security"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "QUEUED",
+            "RUNNING",
+            "COMPLETED",
+            "FAILED",
+            "CANCELLED"
+          ]
+        },
+        "gateDecision": {
+          "type": "string",
+          "enum": [
+            "PASSED",
+            "FAILED",
+            "INSUFFICIENT_EVIDENCE",
+            "NOT_EVALUATED"
+          ]
+        },
+        "applicability": {
+          "type": "string",
+          "enum": [
+            "CURRENT",
+            "STALE",
+            "UNRESOLVED"
+          ]
+        },
+        "staleReasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidenceLevel": {
+          "type": "string",
+          "enum": [
+            "DESIGN-E0",
+            "E0",
+            "E1",
+            "E2",
+            "E3"
+          ]
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "completedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "approvedScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "roleId",
+        "rolePackageId",
+        "assignmentIds",
+        "runtimeTypes",
+        "allowedActions",
+        "maxAssignmentCount",
+        "selectorDigest"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string"
+        },
+        "roleId": {
+          "type": "string"
+        },
+        "rolePackageId": {
+          "type": "string"
+        },
+        "assignmentIds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "runtimeTypes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowedActions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxAssignmentCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "selectorDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "approvalPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "tenantId",
+        "releaseId",
+        "nonceHash",
+        "requesterSubjectId",
+        "secApprovalRequestId",
+        "approvalRoundId",
+        "rolePackageId",
+        "rolePackageDigest",
+        "artifactId",
+        "contentDigest",
+        "evaluationRunId",
+        "evaluationBindingDigest",
+        "datasetDigest",
+        "gateDigest",
+        "runtimeVersion",
+        "approvedScope",
+        "rolloutPolicyDigest",
+        "riskSummaryDigest",
+        "approvalPolicyVersion",
+        "expiresAt",
+        "action"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "releaseId": {
+          "type": "string"
+        },
+        "rolePackageId": {
+          "type": "string"
+        },
+        "rolePackageDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "artifactId": {
+          "type": "string"
+        },
+        "contentDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "evaluationRunId": {
+          "type": "string"
+        },
+        "evaluationBindingDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "datasetDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "gateDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "runtimeVersion": {
+          "type": "string"
+        },
+        "approvedScope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tenantId",
+            "roleId",
+            "rolePackageId",
+            "assignmentIds",
+            "runtimeTypes",
+            "allowedActions",
+            "maxAssignmentCount",
+            "selectorDigest"
+          ],
+          "properties": {
+            "tenantId": {
+              "type": "string"
+            },
+            "roleId": {
+              "type": "string"
+            },
+            "rolePackageId": {
+              "type": "string"
+            },
+            "assignmentIds": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "runtimeTypes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "allowedActions": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "maxAssignmentCount": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "selectorDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "rolloutPolicyDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "riskSummaryDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "approvalPolicyVersion": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "approvalRoundId": {
+          "type": "string"
+        },
+        "secApprovalRequestId": {
+          "type": "string"
+        },
+        "nonceHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "requesterSubjectId": {
+          "type": "string"
+        }
+      }
+    },
+    "approvalRound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "packageReleaseId",
+        "roundNo",
+        "secApprovalRequestId",
+        "secDecisionIds",
+        "secActionExecutionId",
+        "canonicalPayload",
+        "payloadHash",
+        "nonceHash",
+        "status",
+        "expiresAt",
+        "createdAt",
+        "createdBy"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "packageReleaseId": {
+          "type": "string"
+        },
+        "roundNo": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "secApprovalRequestId": {
+          "type": "string"
+        },
+        "secDecisionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "secActionExecutionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canonicalPayload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schemaVersion",
+            "tenantId",
+            "releaseId",
+            "rolePackageId",
+            "rolePackageDigest",
+            "artifactId",
+            "contentDigest",
+            "evaluationRunId",
+            "evaluationBindingDigest",
+            "datasetDigest",
+            "gateDigest",
+            "runtimeVersion",
+            "approvedScope",
+            "rolloutPolicyDigest",
+            "riskSummaryDigest",
+            "approvalPolicyVersion",
+            "expiresAt",
+            "action",
+            "approvalRoundId",
+            "secApprovalRequestId",
+            "requesterSubjectId",
+            "nonceHash"
+          ],
+          "properties": {
+            "schemaVersion": {
+              "type": "string"
+            },
+            "tenantId": {
+              "type": "string"
+            },
+            "releaseId": {
+              "type": "string"
+            },
+            "rolePackageId": {
+              "type": "string"
+            },
+            "rolePackageDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "artifactId": {
+              "type": "string"
+            },
+            "contentDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "evaluationRunId": {
+              "type": "string"
+            },
+            "evaluationBindingDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "datasetDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "gateDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "runtimeVersion": {
+              "type": "string"
+            },
+            "approvedScope": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tenantId",
+                "roleId",
+                "rolePackageId",
+                "assignmentIds",
+                "runtimeTypes",
+                "allowedActions",
+                "maxAssignmentCount",
+                "selectorDigest"
+              ],
+              "properties": {
+                "tenantId": {
+                  "type": "string"
+                },
+                "roleId": {
+                  "type": "string"
+                },
+                "rolePackageId": {
+                  "type": "string"
+                },
+                "assignmentIds": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "runtimeTypes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "allowedActions": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "maxAssignmentCount": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "selectorDigest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              }
+            },
+            "rolloutPolicyDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "riskSummaryDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "approvalPolicyVersion": {
+              "type": "string"
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "action": {
+              "type": "string"
+            },
+            "approvalRoundId": {
+              "type": "string"
+            },
+            "secApprovalRequestId": {
+              "type": "string"
+            },
+            "nonceHash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "requesterSubjectId": {
+              "type": "string"
+            }
+          }
+        },
+        "payloadHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "nonceHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "APPROVED",
+            "REJECTED",
+            "STALE",
+            "SUPERSEDED",
+            "EXPIRED",
+            "REVOKED",
+            "CONSUME_PENDING",
+            "CONSUMED"
+          ]
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "createdBy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "subjectId"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "human",
+                "node",
+                "service",
+                "runtime"
+              ]
+            },
+            "subjectId": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "secApprovalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "id",
+        "kind",
+        "tenantId",
+        "requesterSubjectId",
+        "action",
+        "resourceRef",
+        "canonicalPayload",
+        "payloadHash",
+        "dataScope",
+        "environment",
+        "risk",
+        "policyVersion",
+        "policyDigest",
+        "requiredDecisionRule",
+        "nonceHash",
+        "status",
+        "round",
+        "rbrRoundId",
+        "createdAt",
+        "expiresAt",
+        "consumedAt",
+        "actionExecutionId",
+        "revision"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": "approval-v1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "action",
+            "release",
+            "market-install",
+            "break-glass"
+          ]
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "requesterSubjectId": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx)\\.[a-z0-9]+\\.[a-z0-9]+$"
+        },
+        "resourceRef": {
+          "$ref": "#/$defs/resourceRef"
+        },
+        "canonicalPayload": {
+          "type": "object"
+        },
+        "payloadHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "dataScope": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "environment": {
+          "enum": [
+            "dev",
+            "test",
+            "prod"
+          ]
+        },
+        "risk": {
+          "enum": [
+            "R0",
+            "R1",
+            "R2",
+            "R3"
+          ]
+        },
+        "policyVersion": {
+          "type": "string"
+        },
+        "policyDigest": {
+          "$ref": "#/$defs/hash"
+        },
+        "requiredDecisionRule": {
+          "type": "object",
+          "required": [
+            "quorum",
+            "separationOfDuty"
+          ],
+          "properties": {
+            "quorum": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "separationOfDuty": {
+              "type": "boolean"
+            }
+          }
+        },
+        "nonceHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "APPROVED",
+            "CONSUMED",
+            "REJECTED",
+            "EXPIRED",
+            "REVOKED",
+            "STALE",
+            "SUPERSEDED"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rbrRoundId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "consumedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "actionExecutionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "secApprovalDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "id",
+        "approvalId",
+        "round",
+        "approverSubjectId",
+        "decision",
+        "reason",
+        "decidedAt",
+        "authnStrength",
+        "payloadHash",
+        "policyDigest"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": "approval-decision-v1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "approvalId": {
+          "type": "string"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "approverSubjectId": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "APPROVE",
+            "REJECT"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "decidedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "authnStrength": {
+          "enum": [
+            "NORMAL",
+            "STRONG"
+          ]
+        },
+        "payloadHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "policyDigest": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    },
+    "actionExecution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "id",
+        "approvalId",
+        "tenantId",
+        "action",
+        "nonceHash",
+        "payloadHash",
+        "requestHash",
+        "executorSubjectId",
+        "connector",
+        "businessReceiptRef",
+        "businessReceiptDigest",
+        "state",
+        "acceptedAt",
+        "startedAt",
+        "finishedAt",
+        "resultDigest",
+        "errorCode",
+        "reconciliationState"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": "action-execution-v1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "approvalId": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "nonceHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "payloadHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "requestHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "executorSubjectId": {
+          "type": "string"
+        },
+        "connector": {
+          "type": "string"
+        },
+        "businessReceiptRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "businessReceiptDigest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "enum": [
+            "ACCEPTED",
+            "RUNNING",
+            "SUCCEEDED",
+            "FAILED",
+            "UNKNOWN"
+          ]
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "startedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "finishedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "resultDigest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "errorCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reconciliationState": {
+          "enum": [
+            "NOT_REQUIRED",
+            "PENDING",
+            "RECONCILED_SUCCEEDED",
+            "RECONCILED_FAILED"
+          ]
+        }
+      }
+    },
+    "rolloutPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policyVersion",
+        "policyDigest",
+        "onlineGateVersionId",
+        "onlineGateDigest",
+        "humanDecisionStatus",
+        "cumulativeStagesBps",
+        "minSampleSize",
+        "observationWindowSeconds",
+        "maxFailureCount",
+        "failureRateThresholdBps",
+        "failClosedByDefault"
+      ],
+      "properties": {
+        "policyVersion": {
+          "type": "string"
+        },
+        "policyDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "onlineGateVersionId": {
+          "type": "string"
+        },
+        "onlineGateDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "humanDecisionStatus": {
+          "type": "string",
+          "enum": [
+            "PENDING_HUMAN_DECISION",
+            "APPROVED"
+          ]
+        },
+        "minSampleSize": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "observationWindowSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "maxFailureCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "failClosedByDefault": {
+          "const": true
+        },
+        "cumulativeStagesBps": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        "failureRateThresholdBps": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 10000
+        }
+      }
+    },
+    "packageRelease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "workflowId",
+        "rolePackageId",
+        "rolePackageDigest",
+        "artifactId",
+        "contentDigest",
+        "evaluationRunId",
+        "evaluationBindingDigest",
+        "approvedScope",
+        "rolloutPolicy",
+        "riskSummaryDigest",
+        "approvalPolicyVersion",
+        "status",
+        "pausedFrom",
+        "blockingReasons",
+        "revision",
+        "activeApprovalRoundId",
+        "signatureId",
+        "operationKind",
+        "rollbackOfReleaseId",
+        "targetReleaseId"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "workflowId": {
+          "type": "string"
+        },
+        "rolePackageId": {
+          "type": "string"
+        },
+        "rolePackageDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "artifactId": {
+          "type": "string"
+        },
+        "contentDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "evaluationRunId": {
+          "type": "string"
+        },
+        "evaluationBindingDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "approvedScope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tenantId",
+            "roleId",
+            "rolePackageId",
+            "assignmentIds",
+            "runtimeTypes",
+            "allowedActions",
+            "maxAssignmentCount",
+            "selectorDigest"
+          ],
+          "properties": {
+            "tenantId": {
+              "type": "string"
+            },
+            "roleId": {
+              "type": "string"
+            },
+            "rolePackageId": {
+              "type": "string"
+            },
+            "assignmentIds": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "runtimeTypes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "allowedActions": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            },
+            "maxAssignmentCount": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "selectorDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "rolloutPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "policyVersion",
+            "policyDigest",
+            "onlineGateVersionId",
+            "onlineGateDigest",
+            "humanDecisionStatus",
+            "cumulativeStagesBps",
+            "minSampleSize",
+            "observationWindowSeconds",
+            "maxFailureCount",
+            "failureRateThresholdBps",
+            "failClosedByDefault"
+          ],
+          "properties": {
+            "policyVersion": {
+              "type": "string"
+            },
+            "policyDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "onlineGateVersionId": {
+              "type": "string"
+            },
+            "onlineGateDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "humanDecisionStatus": {
+              "type": "string",
+              "enum": [
+                "PENDING_HUMAN_DECISION",
+                "APPROVED"
+              ]
+            },
+            "minSampleSize": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "observationWindowSeconds": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "maxFailureCount": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "failClosedByDefault": {
+              "const": true
+            },
+            "cumulativeStagesBps": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              }
+            },
+            "failureRateThresholdBps": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 10000
+            }
+          }
+        },
+        "riskSummaryDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "approvalPolicyVersion": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING_APPROVAL",
+            "APPROVED",
+            "REJECTED",
+            "CANARY",
+            "ONLINE_EVALUATING",
+            "ROLLOUT",
+            "ACTIVE",
+            "PAUSED",
+            "FAILED",
+            "CANCELLED",
+            "SUPERSEDED"
+          ]
+        },
+        "pausedFrom": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blockingReasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "activeApprovalRoundId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signatureId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operationKind": {
+          "type": "string",
+          "enum": [
+            "NORMAL",
+            "ROLLBACK"
+          ]
+        },
+        "rollbackOfReleaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "targetReleaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "releaseSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "packageReleaseId",
+        "approvalRoundId",
+        "payloadHash",
+        "algorithm",
+        "keyId",
+        "signatureRef",
+        "signedAt",
+        "trustStatus"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "packageReleaseId": {
+          "type": "string"
+        },
+        "approvalRoundId": {
+          "type": "string"
+        },
+        "payloadHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "algorithm": {
+          "type": "string"
+        },
+        "keyId": {
+          "type": "string"
+        },
+        "signatureRef": {
+          "type": "string"
+        },
+        "signedAt": {
+          "type": "string"
+        },
+        "trustStatus": {
+          "type": "string",
+          "enum": [
+            "TRUSTED",
+            "EXPIRED",
+            "REVOKED",
+            "UNKNOWN"
+          ]
+        }
+      }
+    },
+    "releaseBatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "packageReleaseId",
+        "batchNo",
+        "algorithmVersion",
+        "onlineGateVersionId",
+        "onlineGateDigest",
+        "candidateAssignmentIds",
+        "candidateSnapshotDigest",
+        "targetAssignmentIds",
+        "plannedTargetCount",
+        "cumulativeTargetBps",
+        "rolloutPolicyDigest",
+        "minSampleSize",
+        "observationWindowSeconds",
+        "maxFailureCount",
+        "sampleCount",
+        "onlineDecision",
+        "policyDecisionStatus",
+        "status",
+        "revision"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "packageReleaseId": {
+          "type": "string"
+        },
+        "batchNo": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "algorithmVersion": {
+          "type": "string"
+        },
+        "onlineGateVersionId": {
+          "type": "string"
+        },
+        "onlineGateDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "candidateAssignmentIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "candidateSnapshotDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "targetAssignmentIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "plannedTargetCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rolloutPolicyDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "minSampleSize": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "observationWindowSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "maxFailureCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "sampleCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "onlineDecision": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "PASSED",
+            "FAILED",
+            "INSUFFICIENT_EVIDENCE",
+            "POLICY_UNDECIDED",
+            "STALE"
+          ]
+        },
+        "policyDecisionStatus": {
+          "type": "string",
+          "enum": [
+            "APPROVED",
+            "PENDING_HUMAN_DECISION"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PLANNED",
+            "DISPATCHING",
+            "CONVERGING",
+            "EVALUATING",
+            "SUCCEEDED",
+            "BLOCKED",
+            "CANCELLED"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cumulativeTargetBps": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10000
+        }
+      }
+    },
+    "releaseTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "packageReleaseId",
+        "batchId",
+        "assignmentId",
+        "runtimeInstanceId",
+        "desiredReleaseId",
+        "desiredArtifactId",
+        "desiredDigest",
+        "observedReleaseId",
+        "observedArtifactId",
+        "observedDigest",
+        "observedState",
+        "assignmentReady",
+        "sourceAssignmentRevision",
+        "readyReasonCodes",
+        "observedAt",
+        "lastErrorCode",
+        "revision"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "packageReleaseId": {
+          "type": "string"
+        },
+        "batchId": {
+          "type": "string"
+        },
+        "assignmentId": {
+          "type": "string"
+        },
+        "runtimeInstanceId": {
+          "type": "string"
+        },
+        "desiredReleaseId": {
+          "type": "string"
+        },
+        "desiredArtifactId": {
+          "type": "string"
+        },
+        "desiredDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "observedReleaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observedArtifactId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observedDigest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "observedState": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "DEPLOYING",
+            "READY",
+            "FAILED",
+            "DRIFT",
+            "OFFLINE",
+            "PAUSED",
+            "STALE"
+          ]
+        },
+        "assignmentReady": {
+          "type": "boolean"
+        },
+        "sourceAssignmentRevision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "readyReasonCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "observedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastErrorCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "assignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tenantId",
+        "roleId",
+        "runtimeInstanceId",
+        "desiredReleaseId",
+        "desiredArtifactId",
+        "desiredDigest",
+        "desiredAcceptNewTasks",
+        "observedReleaseId",
+        "observedArtifactId",
+        "observedDigest",
+        "observedState",
+        "observedAcceptNewTasks",
+        "ready",
+        "readinessReasonCodes",
+        "capabilityDigest",
+        "dependencyDigest",
+        "heartbeatObservedAt",
+        "revision",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "roleId": {
+          "type": "string"
+        },
+        "runtimeInstanceId": {
+          "type": "string"
+        },
+        "desiredReleaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "desiredArtifactId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "desiredDigest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "desiredAcceptNewTasks": {
+          "type": "boolean"
+        },
+        "observedReleaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observedArtifactId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observedDigest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "observedState": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "DEPLOYING",
+            "READY",
+            "FAILED",
+            "DRIFT",
+            "OFFLINE",
+            "PAUSED",
+            "STALE"
+          ]
+        },
+        "observedAcceptNewTasks": {
+          "type": "boolean"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "readinessReasonCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "capabilityDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "dependencyDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "heartbeatObservedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "secAuthorizationDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "effect",
+        "reasonCode",
+        "decisionId",
+        "policyVersion",
+        "policyDigest",
+        "evaluatedAt",
+        "resourceDigest",
+        "requestHash",
+        "cacheKey",
+        "cacheExpiresAt",
+        "obligations"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": "decision-v1"
+        },
+        "effect": {
+          "enum": [
+            "PERMIT",
+            "DENY"
+          ]
+        },
+        "reasonCode": {
+          "type": "string"
+        },
+        "decisionId": {
+          "type": "string"
+        },
+        "policyVersion": {
+          "type": "string"
+        },
+        "policyDigest": {
+          "$ref": "#/$defs/hash"
+        },
+        "evaluatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resourceDigest": {
+          "$ref": "#/$defs/hash"
+        },
+        "requestHash": {
+          "$ref": "#/$defs/hash"
+        },
+        "cacheKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cacheExpiresAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "obligations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "approvalRequired",
+            "onlineRequired",
+            "leaseRequired",
+            "mfaRequired",
+            "auditProfile",
+            "redactionProfile"
+          ],
+          "properties": {
+            "approvalRequired": {
+              "type": "boolean"
+            },
+            "onlineRequired": {
+              "type": "boolean"
+            },
+            "leaseRequired": {
+              "type": "boolean"
+            },
+            "mfaRequired": {
+              "type": "boolean"
+            },
+            "auditProfile": {
+              "enum": [
+                "metadata",
+                "sensitive",
+                "export"
+              ]
+            },
+            "redactionProfile": {
+              "enum": [
+                "none",
+                "metadata-only",
+                "policy-masked"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "resourceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "type",
+        "id",
+        "tenantId",
+        "parentRefs",
+        "attributes",
+        "resourceVersion",
+        "resourceDigest"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": "resource-v1"
+        },
+        "type": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "tenantId": {
+          "type": "string"
+        },
+        "parentRefs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "id"
+            ],
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "attributes": {
+          "type": "object"
+        },
+        "resourceVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resourceDigest": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,353 @@
+831:========== ACTION-REGISTRY DIFFS ==========
+832:NUMSTAT 1725->1735: 18	9	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1725" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735"
+833:NUMSTAT 1735->current: 1	1	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"
+834:1735->current FULL DIFF:
+835:diff --git "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735" "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"
+836:index d518c49..7089b19 100644
+837:--- "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735"	
+838:+++ "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"	
+839:@@ -104,17 +104,17 @@
+840:     {"action":"sec.auditraw.read","domain":"sec","resource":"AuditRaw","risk":"R3","aliases":["audit.raw.read","sec.audit.raw.read"],"status":"active"},
+841:     {"action":"sec.audit.export","domain":"sec","resource":"ExportJob","risk":"R3","aliases":["audit.export"],"status":"active"},
+842:     {"action":"sec.audit.verify","domain":"sec","resource":"AuditCheckpoint","risk":"R2","aliases":["audit.integrity.verify"],"status":"active"},
+843:     {"action":"sec.secretref.read","domain":"sec","resource":"SecretRef","risk":"R1","aliases":["secret.reference.read","sec.secret.ref.read"],"status":"active"},
+844:     {"action":"sec.secret.resolve","domain":"sec","resource":"SecretRef","risk":"R3","aliases":["secret.resolve"],"status":"active"},
+845:     {"action":"sec.secret.rotate","domain":"sec","resource":"SecretRef","risk":"R3","aliases":["secret.rotate"],"status":"active"},
+846:     {"action":"sec.egress.invoke","domain":"sec","resource":"Egress","risk":"R3","aliases":["egress.invoke","gateway.egress"],"status":"active"},
+847:     {"action":"sec.egress.manage","domain":"sec","resource":"EgressPolicy","risk":"R3","aliases":["egress.policy.manage"],"status":"active"},
+848:-    {"action":"sec.gatewayrules.manage","domain":"sec","resource":"GatewayRule","risk":"R3","aliases":[],"status":"active","owner":"SEC"},
+849:+    {"action":"sec.gatewayrules.manage","domain":"sec","resource":"GatewayRule","risk":"R3","aliases":["gateway.rules.write"],"status":"active","owner":"SEC"},
+850:     {"action":"sec.resourcerevocation.approve","domain":"sec","resource":"ResourceRevocation","risk":"R3","aliases":["sec.resource.revoke.approve"],"status":"active","owner":"SEC"},
+851:     {"action":"sec.resourcerevocation.breakglass","domain":"sec","resource":"ResourceRevocation","risk":"R3","aliases":["sec.resource.revoke.breakglass"],"status":"active","owner":"SEC"},
+852:     {"action":"sec.resourcerevocation.review","domain":"sec","resource":"ResourceRevocation","risk":"R2","aliases":["sec.resource.revoke.post_review"],"status":"active","owner":"SEC"},
+853:     {"action":"sec.resourcerevocation.read","domain":"sec","resource":"ResourceRevocation","risk":"R1","aliases":["sec.resource.revoke.read"],"status":"active","owner":"SEC"},
+854:     {"action":"sec.securityincident.create","domain":"sec","resource":"SecurityIncident","risk":"R2","aliases":["sec.security_incident.create"],"status":"active","owner":"SEC"},
+855: 
+856:     {"action":"mkt.catalog.read","domain":"mkt","resource":"Catalog","risk":"R1","aliases":["market.catalog.read"],"status":"active"},
+857:     {"action":"mkt.package.read","domain":"mkt","resource":"MarketplacePackage","risk":"R1","aliases":["market.package.read"],"status":"deprecated"},
+858:
+859:schema FULL DIFF:
+860:diff --git "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725" "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json"
+861:index 0d68997..07c7d6f 100644
+862:--- "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725"	
+863:+++ "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json"	
+864:@@ -1,31 +1,31 @@
+865: {
+866:   "$schema": "https://json-schema.org/draft/2020-12/schema",
+867:   "$id": "https://eaagp.local/design/EAAGP-003/action-registry.schema.json",
+868:   "title": "EAAGP canonical Action registry",
+869:   "type": "object",
+870:   "additionalProperties": false,
+871:   "required": ["schemaVersion", "registryId", "status", "aliasVersion", "actions", "ambiguousAliases"],
+872:   "properties": {
+873:     "schemaVersion": {"enum": ["action-registry-v1", "action-registry-v2"]},
+874:     "registryId": {"type": "string", "minLength": 1},
+875:-    "status": {"const": "proposed"},
+876:+    "status": {"enum": ["proposed", "frozen"], "description": "冻结时点（Manager 2026-11-13 17:19 裁定，TC-D3-SEC-03）：QA-02 通过且 li 完成 EAAGP-001～003 目标设计验收后，由 Manager 改为 frozen；此前保持 proposed。"},
+877:     "aliasVersion": {"type": "string", "minLength": 1},
+878:     "v2Changes": {"type": "string", "minLength": 1},
+879:     "actions": {
+880:       "type": "array",
+881:       "items": {"$ref": "#/$defs/action"}
+882:     },
+883:     "retirements": {
+884:       "type": "object",
+885:       "additionalProperties": {"$ref": "#/$defs/retirement"}
+886:     },
+887:     "ambiguousAliases": {
+888:       "type": "object",
+889:       "additionalProperties": {
+890:         "type": "array",
+891:         "minItems": 2,
+892:         "uniqueItems": true,
+893:         "items": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"}
+894:       }
+895:     }
+896:   },
+897:@@ -35,25 +35,26 @@
+898:       "additionalProperties": false,
+899:       "required": ["kind", "replacedBy", "adr", "scope"],
+900:       "properties": {
+901:         "kind": {"enum": ["action", "approvalKind"]},
+902:         "replacedBy": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+903:         "adr": {"type": "string", "minLength": 1},
+904:         "scope": {"enum": ["newWritesForbidden", "readAndReplayOnly"]},
+905:         "note": {"type": "string"}
+906:       }
+907:     },
+908:     "action": {
+909:       "type": "object",
+910:       "additionalProperties": false,
+911:       "required": ["action", "domain", "resource", "risk", "aliases", "status"],
+912:       "properties": {
+913:         "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+914:         "domain": {"enum": ["ast", "rbr", "sec", "mkt", "fleet", "run", "kcx", "dsh"]},
+915:         "resource": {"type": "string", "minLength": 1},
+916:         "risk": {"enum": ["R0", "R1", "R2", "R3"]},
+917:         "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+918:+        "owner": {"enum": ["AST", "RBR", "SEC", "MKT", "FLT", "RUN", "KCX", "DSH", "GW", "AUTO", "DELIV"], "description": "可选：权威模块（H-3，前缀不代表权威；TC-D3-SEC-03 起新增条目填写）。"},
+919:         "status": {"enum": ["active", "deprecated"]}
+920:       }
+921:     }
+922:   }
+923: }
+924:
+925:HEAD .tasks/review/EAAGP-003/action-registry.json sha=1088963425828AA26B3FED6062A84230C528E11800750D8CA87C09D1ABFEC37F size=19342
+926:HEAD .tasks/review/EAAGP-003/action-registry.schema.json sha=6DBD5E537F924C260407779D21AA61AF74D4F12DE8ECB5FB2AD1D8942BF57854 size=1606
+927:HEAD .tasks/review/EAAGP-003/permission-matrix.md sha=6806FE7C5DD4C723933E089EF8A2D6427977D646329E2529BDA850071B80263B size=31495
+928:NUMSTAT HEAD vs bak-1725 action-registry: 76	5	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-action-registry.json" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1725"
+929:NUMSTAT HEAD vs bak-1725 schema: 21	4	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-action-registry.schema.json" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.schema.json.bak-20261113-1725"
+930:NUMSTAT HEAD vs bak-1725 perm-matrix: 82	5	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-permission-matrix.md" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-1725"
+931:
+932:========== ACTION-REGISTRY SEMANTICS ==========
+933:types old/mid/new: dict/dict/dict
+934:counts old/mid/new: 171/180/180
+935:registry top-level keys: ['schemaVersion', 'registryId', 'status', 'aliasVersion', 'v2Changes', 'actions', 'ambiguousAliases', 'retirements']
+936:parent keys=['schemaVersion', 'registryId', 'status', 'aliasVersion', 'v2Changes', 'actions', 'ambiguousAliases', 'retirements']
+937:entry keys: ['action', 'aliases', 'domain', 'resource', 'risk', 'status']
+938:sample entry: {"action": "ast.definition.create", "domain": "ast", "resource": "AssetDefinition", "risk": "R1", "aliases": ["asset.definition.create"], "status": "active"}
+939:
+940:-- uniqueness --
+941:old-1725: entries=171 canons=171 aliases=136 dups=[]
+942:mid-1735: entries=180 canons=180 aliases=156 dups=[]
+943:new-current: entries=180 canons=180 aliases=157 dups=[]
+944:added canons (9): ['dsh.version.check', 'mkt.listing.read', 'mkt.resource.revoke', 'sec.gatewayrules.manage', 'sec.resourcerevocation.approve', 'sec.resourcerevocation.breakglass', 'sec.resourcerevocation.read', 'sec.resourcerevocation.review', 'sec.securityincident.create']
+945:removed canons (0): []
+946:mid->new added: [] removed: []
+947:mid->new CHANGED sec.gatewayrules.manage:
+948:  mid={"action": "sec.gatewayrules.manage", "domain": "sec", "resource": "GatewayRule", "risk": "R3", "aliases": [], "status": "active", "owner": "SEC"}
+949:  new={"action": "sec.gatewayrules.manage", "domain": "sec", "resource": "GatewayRule", "risk": "R3", "aliases": ["gateway.rules.write"], "status": "active", "owner": "SEC"}
+950:
+951:-- new entries (full) --
+952:NEW {"action": "dsh.version.check", "domain": "dsh", "resource": "DSHVersion", "risk": "R1", "aliases": ["gateway.dsh-version"], "status": "active", "owner": "GW"}
+953:NEW {"action": "mkt.listing.read", "domain": "mkt", "resource": "Listing", "risk": "R1", "aliases": [], "status": "active", "owner": "MKT"}
+954:NEW {"action": "mkt.resource.revoke", "domain": "mkt", "resource": "DSHResource", "risk": "R2", "aliases": ["mkt.resource.revoke.request"], "status": "active", "owner": "FLT"}
+955:NEW {"action": "sec.gatewayrules.manage", "domain": "sec", "resource": "GatewayRule", "risk": "R3", "aliases": ["gateway.rules.write"], "status": "active", "owner": "SEC"}
+956:NEW {"action": "sec.resourcerevocation.approve", "domain": "sec", "resource": "ResourceRevocation", "risk": "R3", "aliases": ["sec.resource.revoke.approve"], "status": "active", "owner": "SEC"}
+957:NEW {"action": "sec.resourcerevocation.breakglass", "domain": "sec", "resource": "ResourceRevocation", "risk": "R3", "aliases": ["sec.resource.revoke.breakglass"], "status": "active", "owner": "SEC"}
+958:NEW {"action": "sec.resourcerevocation.read", "domain": "sec", "resource": "ResourceRevocation", "risk": "R1", "aliases": ["sec.resource.revoke.read"], "status": "active", "owner": "SEC"}
+959:NEW {"action": "sec.resourcerevocation.review", "domain": "sec", "resource": "ResourceRevocation", "risk": "R2", "aliases": ["sec.resource.revoke.post_review"], "status": "active", "owner": "SEC"}
+960:NEW {"action": "sec.securityincident.create", "domain": "sec", "resource": "SecurityIncident", "risk": "R2", "aliases": ["sec.security_incident.create"], "status": "active", "owner": "SEC"}
+961:
+962:-- changed entries 1725->current --
+963:CHANGED mkt.automation.manage
+964:  old={"action": "mkt.automation.manage", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R2", "aliases": [], "status": "active"}
+965:  new={"action": "mkt.automation.manage", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R2", "aliases": ["auto.dispatch.dispatch", "auto.dispatch.retry", "auto.dispatch.replay", "auto.dispatch.tool-state", "auto.dispatch.ttl-sweep"], "status": "active"}
+966:CHANGED mkt.automation.read
+967:  old={"action": "mkt.automation.read", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R1", "aliases": [], "status": "active"}
+968:  new={"action": "mkt.automation.read", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R1", "aliases": ["auto.dispatch.list", "mkt.automation.dispatch.read"], "status": "active"}
+969:CHANGED mkt.automation.trigger
+970:  old={"action": "mkt.automation.trigger", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R1", "aliases": [], "status": "active"}
+971:  new={"action": "mkt.automation.trigger", "domain": "mkt", "resource": "AutomationSubscription", "risk": "R1", "aliases": ["auto.dispatch.create"], "status": "active"}
+972:CHANGED mkt.package.publish
+973:  old={"action": "mkt.package.publish", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R3", "aliases": ["market.publish"], "status": "active"}
+974:  new={"action": "mkt.package.publish", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R3", "aliases": ["market.publish"], "status": "deprecated"}
+975:CHANGED mkt.package.read
+976:  old={"action": "mkt.package.read", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R1", "aliases": ["market.package.read"], "status": "active"}
+977:  new={"action": "mkt.package.read", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R1", "aliases": ["market.package.read"], "status": "deprecated"}
+978:CHANGED mkt.task.start
+979:  old={"action": "mkt.task.start", "domain": "mkt", "resource": "Task", "risk": "R2", "aliases": [], "status": "active"}
+980:  new={"action": "mkt.task.start", "domain": "mkt", "resource": "Task", "risk": "R2", "aliases": [], "status": "deprecated"}
+981:CHANGED run.task.control
+982:  old={"action": "run.task.control", "domain": "run", "resource": "TaskRun", "risk": "R2", "aliases": ["run.control"], "status": "active"}
+983:  new={"action": "run.task.control", "domain": "run", "resource": "TaskRun", "risk": "R2", "aliases": ["run.control", "task.cancel", "task.terminate", "task.termination_request"], "status": "active"}
+984:CHANGED run.tool.invoke
+985:  old={"action": "run.tool.invoke", "domain": "run", "resource": "ToolVersion", "risk": "R3", "aliases": ["tool.execute", "tool.invoke"], "status": "active"}
+986:  new={"action": "run.tool.invoke", "domain": "run", "resource": "ToolVersion", "risk": "R3", "aliases": ["tool.execute", "tool.invoke", "gateway.mcp"], "status": "active"}
+987:CHANGED sec.egress.invoke
+988:  old={"action": "sec.egress.invoke", "domain": "sec", "resource": "Egress", "risk": "R3", "aliases": ["egress.invoke"], "status": "active"}
+989:  new={"action": "sec.egress.invoke", "domain": "sec", "resource": "Egress", "risk": "R3", "aliases": ["egress.invoke", "gateway.egress"], "status": "active"}
+990:
+991:-- deprecated without replacement --
+992:  DEPRECATED ast.draft.write replacedBy=None status=deprecated full={"action": "ast.draft.write", "domain": "ast", "resource": "AssetDraft", "risk": "R1", "aliases": ["asset.draft.write"], "status": "deprecated"}
+993:  DEPRECATED ast.variant.derive replacedBy=None status=deprecated full={"action": "ast.variant.derive", "domain": "ast", "resource": "AssetVariant", "risk": "R2", "aliases": [], "status": "deprecated"}
+994:  DEPRECATED rbr.role.write replacedBy=None status=deprecated full={"action": "rbr.role.write", "domain": "rbr", "resource": "RoleDefinition", "risk": "R1", "aliases": ["role.definition.write", "rbr.role-definition.write"], "status": "deprecated"}
+995:  DEPRECATED rbr.package.compose replacedBy=None status=deprecated full={"action": "rbr.package.compose", "domain": "rbr", "resource": "RolePackage", "risk": "R2", "aliases": ["role.package.compose", "rbr.role-package.compose"], "status": "deprecated"}
+996:  DEPRECATED mkt.package.read replacedBy=None status=deprecated full={"action": "mkt.package.read", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R1", "aliases": ["market.package.read"], "status": "deprecated"}
+997:  DEPRECATED mkt.package.publish replacedBy=None status=deprecated full={"action": "mkt.package.publish", "domain": "mkt", "resource": "MarketplacePackage", "risk": "R3", "aliases": ["market.publish"], "status": "deprecated"}
+998:  DEPRECATED mkt.task.start replacedBy=None status=deprecated full={"action": "mkt.task.start", "domain": "mkt", "resource": "Task", "risk": "R2", "aliases": [], "status": "deprecated"}
+999:  DEPRECATED mkt.install.request replacedBy=None status=deprecated full={"action": "mkt.install.request", "domain": "mkt", "resource": "InstallRequest", "risk": "R2", "aliases": ["market.install.request"], "status": "deprecated"}
+1000:  DEPRECATED mkt.install.approve replacedBy=None status=deprecated full={"action": "mkt.install.approve", "domain": "mkt", "resource": "InstallRequest", "risk": "R3", "aliases": ["market.install.approve"], "status": "deprecated"}
+1001:  DEPRECATED mkt.install.execute replacedBy=None status=deprecated full={"action": "mkt.install.execute", "domain": "mkt", "resource": "InstallSnapshot", "risk": "R3", "aliases": ["market.install"], "status": "deprecated"}
+1002:
+1003:-- all entries risk/status/aliases --
+1004:  ast.definition.create risk=R1 status=active aliases=['asset.definition.create'] owner=None
+1005:  ast.definition.read risk=R0 status=active aliases=['asset.definition.read'] owner=None
+1006:  ast.definition.update risk=R1 status=active aliases=['asset.definition.update'] owner=None
+1007:  ast.asset.list risk=R0 status=active aliases=['asset.list'] owner=None
+1008:  ast.asset.read risk=R0 status=active aliases=['asset.metadata.read'] owner=None
+1009:  ast.draft.create risk=R1 status=active aliases=['asset.draft.create'] owner=None
+1010:  ast.draft.update risk=R1 status=active aliases=['asset.draft.update', 'asset.write'] owner=None
+1011:  ast.draft.write risk=R1 status=deprecated aliases=['asset.draft.write'] owner=None
+1012:  ast.draft.delete risk=R1 status=active aliases=['asset.draft.delete'] owner=None
+1013:  ast.version.freeze risk=R2 status=active aliases=['asset.version.freeze'] owner=None
+1014:  ast.version.publish risk=R2 status=active aliases=['asset.version.publish'] owner=None
+1015:  ast.version.read risk=R0 status=active aliases=['asset.version.read'] owner=None
+1016:  ast.version.deprecate risk=R2 status=active aliases=['asset.version.deprecate', 'asset.deprecate'] owner=None
+1017:  ast.version.readreferences risk=R0 status=active aliases=['asset.version.readReferences'] owner=None
+1018:  ast.version.consume risk=R1 status=active aliases=['asset.version.consume', 'asset.consume'] owner=None
+1019:  ast.version.export risk=R3 status=active aliases=['asset.version.export', 'asset.export'] owner=None
+1020:  ast.content.read risk=R2 status=active aliases=['asset.content.read', 'asset.version.readContent', 'asset.readContent'] owner=None
+1021:  ast.dependency.update risk=R2 status=active aliases=['asset.dependency.update'] owner=None
+1022:  ast.dependency.readgraph risk=R1 status=active aliases=['asset.dependency.readGraph', 'asset.readGraph'] owner=None
+1023:  ast.share.create risk=R2 status=active aliases=['asset.share.create'] owner=None
+1024:  ast.share.revoke risk=R2 status=active aliases=['asset.share.revoke'] owner=None
+1025:  ast.share.read risk=R1 status=active aliases=['asset.share.read'] owner=None
+1026:  ast.variant.create risk=R2 status=active aliases=['asset.variant.create'] owner=None
+1027:  ast.variant.update risk=R1 status=active aliases=['asset.variant.update'] owner=None
+1028:  ast.variant.rebase risk=R2 status=active aliases=['asset.variant.rebase'] owner=None
+1029:  ast.variant.materialize risk=R2 status=active aliases=['asset.variant.materialize'] owner=None
+1030:  ast.variant.readdiff risk=R1 status=active aliases=['asset.variant.readDiff'] owner=None
+1031:  ast.variant.derive risk=R2 status=deprecated aliases=[] owner=None
+1032:  ast.candidate.create risk=R1 status=active aliases=['asset.candidate.create'] owner=None
+1033:  ast.candidate.transform risk=R2 status=active aliases=['asset.candidate.transform'] owner=None
+1034:  ast.candidate.review risk=R2 status=active aliases=['asset.candidate.review'] owner=None
+1035:  ast.candidate.handoff risk=R2 status=active aliases=['asset.candidate.handoff'] owner=None
+1036:  ast.schema.validate risk=R1 status=active aliases=['asset.schema.validate'] owner=None
+1037:  ast.schema.bindterm risk=R2 status=active aliases=['asset.schema.bindTerm'] owner=None
+1038:  ast.ontology.createterm risk=R2 status=active aliases=['asset.ontology.createTerm', 'asset.createTerm'] owner=None
+1039:  ast.ontology.deprecateterm risk=R2 status=active aliases=['asset.ontology.deprecateTerm'] owner=None
+1040:  ast.ontology.reviewmapping risk=R2 status=active aliases=['asset.ontology.reviewMapping'] owner=None
+1041:  ast.impact.analyze risk=R1 status=active aliases=['asset.impact.analyze'] owner=None
+1042:  ast.impact.read risk=R0 status=active aliases=['asset.impact.read'] owner=None
+1043:  ast.audit.read risk=R1 status=active aliases=['asset.audit.read'] owner=None
+1044:  ast.tool.evaluate risk=R2 status=active aliases=['asset.tool.evaluate'] owner=None
+1045:  ast.evaluation.append risk=R2 status=active aliases=['asset.evaluation.append'] owner=None
+1046:  ast.connector.discover risk=R2 status=active aliases=['asset.connector.discover'] owner=None
+1047:  ast.connector.acceptproposal risk=R2 status=active aliases=['asset.connector.acceptProposal', 'asset.acceptProposal'] owner=None
+1048:  rbr.role.read risk=R0 status=active aliases=['role.metadata.read', 'rbr.role-definition.read'] owner=None
+1049:  rbr.role.create risk=R1 status=active aliases=['rbr.role-definition.create'] owner=None
+1050:  rbr.role.update risk=R1 status=active aliases=['rbr.role-definition.update'] owner=None
+1051:  rbr.role.write risk=R1 status=deprecated aliases=['role.definition.write', 'rbr.role-definition.write'] owner=None
+1052:  rbr.role.execute risk=R2 status=active aliases=[] owner=None
+1053:  rbr.package.read risk=R0 status=active aliases=['rbr.role-package.read'] owner=None
+1054:  rbr.package.create risk=R2 status=active aliases=['rbr.role-package.create'] owner=None
+1055:  rbr.package.consume risk=R1 status=active aliases=['rbr.role-package.consume'] owner=None
+1056:  rbr.package.compose risk=R2 status=deprecated aliases=['role.package.compose', 'rbr.role-package.compose'] owner=None
+1057:  rbr.workflow.create risk=R1 status=active aliases=['rbr.release-workflow.create'] owner=None
+1058:  rbr.workflow.read risk=R0 status=active aliases=['rbr.release-workflow.read'] owner=None
+1059:  rbr.workflow.validate risk=R2 status=active aliases=['rbr.release-workflow.validate'] owner=None
+1060:  rbr.workflow.cancel risk=R2 status=active aliases=['rbr.release-workflow.cancel'] owner=None
+1061:  rbr.workflow.replace risk=R2 status=active aliases=['rbr.release-workflow.replace'] owner=None
+1062:  rbr.artifact.build risk=R2 status=active aliases=['artifact.build'] owner=None
+1063:  rbr.artifact.read risk=R1 status=active aliases=['artifact.read'] owner=None
+1064:  rbr.artifact.download risk=R2 status=active aliases=[] owner=None
+1065:  rbr.artifact.activate risk=R3 status=active aliases=[] owner=None
+1066:  rbr.evaluation.create risk=R2 status=active aliases=[] owner=None
+1067:  rbr.evaluation.read risk=R0 status=active aliases=[] owner=None
+1068:  rbr.approval.create risk=R2 status=active aliases=['rbr.release-approval.create'] owner=None
+1069:  rbr.approval.read risk=R1 status=active aliases=['rbr.release-approval.read'] owner=None
+1070:  rbr.approval.consume risk=R3 status=active aliases=['rbr.release-approval.consume'] owner=None
+1071:  rbr.release.create risk=R2 status=active aliases=['release.create'] owner=None
+1072:  rbr.release.execute risk=R3 status=active aliases=['release.rollout', 'rbr.release.rollout'] owner=None
+1073:  rbr.release.start risk=R3 status=active aliases=[] owner=None
+1074:  rbr.release.pause risk=R2 status=active aliases=[] owner=None
+1075:  rbr.release.resume risk=R3 status=active aliases=[] owner=None
+1076:  rbr.release.rollback risk=R3 status=active aliases=['release.rollback', 'rbr.rollback.create'] owner=None
+1077:  rbr.release.approve risk=R3 status=active aliases=['release.approve'] owner=None
+1078:  rbr.rollout.create risk=R3 status=active aliases=['rbr.release-batch.create'] owner=None
+1079:  rbr.rollout.advance risk=R3 status=active aliases=['rbr.release-batch.advance'] owner=None
+1080:  rbr.target.read risk=R0 status=active aliases=['rbr.release-target.read'] owner=None
+1081:  rbr.target.write risk=R2 status=active aliases=['rbr.release-target.write'] owner=None
+1082:  rbr.assignment.read risk=R0 status=active aliases=[] owner=None
+1083:  sec.identity.sync risk=R2 status=active aliases=['identity.sync'] owner=None
+1084:  sec.membership.read risk=R1 status=active aliases=['membership.read'] owner=None
+1085:  sec.membership.manage risk=R2 status=active aliases=['membership.manage'] owner=None
+1086:  sec.role.grant risk=R3 status=active aliases=['role.assignment.manage'] owner=None
+1087:  sec.policy.read risk=R1 status=active aliases=['policy.read'] owner=None
+1088:  sec.policy.write risk=R2 status=active aliases=['policy.write'] owner=None
+1089:  sec.policy.publish risk=R3 status=active aliases=['policy.publish'] owner=None
+1090:  sec.approval.request risk=R2 status=active aliases=['approval.request'] owner=None
+1091:  sec.approval.decide risk=R3 status=active aliases=['approval.decide'] owner=None
+1092:  sec.approval.read risk=R1 status=active aliases=['approval.read'] owner=None
+1093:  sec.approval.consume risk=R3 status=active aliases=[] owner=None
+1094:  sec.lease.issue risk=R3 status=active aliases=['lease.issue'] owner=None
+1095:  sec.lease.revoke risk=R2 status=active aliases=['lease.revoke'] owner=None
+1096:  sec.lease.read risk=R1 status=active aliases=['lease.read'] owner=None
+1097:  sec.audit.read risk=R1 status=active aliases=['audit.metadata.read'] owner=None
+1098:  sec.auditraw.read risk=R3 status=active aliases=['audit.raw.read', 'sec.audit.raw.read'] owner=None
+1099:  sec.audit.export risk=R3 status=active aliases=['audit.export'] owner=None
+1100:  sec.audit.verify risk=R2 status=active aliases=['audit.integrity.verify'] owner=None
+1101:  sec.secretref.read risk=R1 status=active aliases=['secret.reference.read', 'sec.secret.ref.read'] owner=None
+1102:  sec.secret.resolve risk=R3 status=active aliases=['secret.resolve'] owner=None
+1103:  sec.secret.rotate risk=R3 status=active aliases=['secret.rotate'] owner=None
+1104:  sec.egress.invoke risk=R3 status=active aliases=['egress.invoke', 'gateway.egress'] owner=None
+1105:  sec.egress.manage risk=R3 status=active aliases=['egress.policy.manage'] owner=None
+1106:  sec.gatewayrules.manage risk=R3 status=active aliases=['gateway.rules.write'] owner=SEC
+1107:  sec.resourcerevocation.approve risk=R3 status=active aliases=['sec.resource.revoke.approve'] owner=SEC
+1108:  sec.resourcerevocation.breakglass risk=R3 status=active aliases=['sec.resource.revoke.breakglass'] owner=SEC
+1109:  sec.resourcerevocation.review risk=R2 status=active aliases=['sec.resource.revoke.post_review'] owner=SEC
+1110:  sec.resourcerevocation.read risk=R1 status=active aliases=['sec.resource.revoke.read'] owner=SEC
+1111:  sec.securityincident.create risk=R2 status=active aliases=['sec.security_incident.create'] owner=SEC
+1112:  mkt.catalog.read risk=R1 status=active aliases=['market.catalog.read'] owner=None
+1113:  mkt.package.read risk=R1 status=deprecated aliases=['market.package.read'] owner=None
+1114:  mkt.package.publish risk=R3 status=deprecated aliases=['market.publish'] owner=None
+1115:  mkt.listing.create risk=R1 status=active aliases=[] owner=None
+1116:  mkt.listing.update risk=R1 status=active aliases=[] owner=None
+1117:  mkt.listing.submit risk=R2 status=active aliases=[] owner=None
+1118:  mkt.listing.review risk=R2 status=active aliases=[] owner=None
+1119:  mkt.listing.unlist risk=R2 status=active aliases=[] owner=None
+1120:  mkt.listing.read risk=R1 status=active aliases=[] owner=MKT
+1121:  mkt.grant.request risk=R1 status=active aliases=[] owner=None
+1122:  mkt.grant.read risk=R0 status=active aliases=[] owner=None
+1123:  mkt.grant.approve risk=R2 status=active aliases=[] owner=None
+1124:  mkt.grant.revoke risk=R2 status=active aliases=[] owner=None
+1125:  mkt.grant.manage risk=R2 status=active aliases=[] owner=None
+1126:  mkt.automation.subscribe risk=R2 status=active aliases=[] owner=None
+1127:  mkt.automation.manage risk=R2 status=active aliases=['auto.dispatch.dispatch', 'auto.dispatch.retry', 'auto.dispatch.replay', 'auto.dispatch.tool-state', 'auto.dispatch.ttl-sweep'] owner=None
+1128:  mkt.automation.read risk=R1 status=active aliases=['auto.dispatch.list', 'mkt.automation.dispatch.read'] owner=None
+1129:  mkt.automation.approve risk=R2 status=active aliases=[] owner=None
+1130:  mkt.automation.review risk=R2 status=active aliases=[] owner=None
+1131:  mkt.automation.terminate risk=R3 status=active aliases=[] owner=None
+1132:  mkt.automation.trigger risk=R1 status=active aliases=['auto.dispatch.create'] owner=None
+1133:  mkt.pool.read risk=R1 status=active aliases=[] owner=None
+1134:  mkt.pool.manage risk=R2 status=active aliases=[] owner=None
+1135:  mkt.session.create risk=R1 status=active aliases=[] owner=None
+1136:  mkt.session.read risk=R1 status=active aliases=[] owner=None
+1137:  mkt.session.ready risk=R1 status=active aliases=[] owner=None
+1138:  mkt.session.heartbeat risk=R1 status=active aliases=[] owner=None
+1139:  mkt.session.terminate risk=R3 status=active aliases=[] owner=None
+1140:  mkt.tool.read risk=R0 status=active aliases=[] owner=None
+1141:  mkt.tool.manage risk=R2 status=active aliases=[] owner=None
+1142:  mkt.tool.grant risk=R2 status=active aliases=[] owner=None
+1143:  mkt.tool.execute risk=R3 status=active aliases=[] owner=None
+1144:  mkt.resource.read risk=R1 status=active aliases=[] owner=None
+1145:  mkt.resource.manage risk=R2 status=active aliases=[] owner=None
+1146:  mkt.resource.revoke risk=R2 status=active aliases=['mkt.resource.revoke.request'] owner=FLT
+1147:  mkt.audit.read risk=R1 status=active aliases=[] owner=None
+1148:  mkt.audit.export risk=R3 status=active aliases=[] owner=None
+1149:  mkt.compensation.read risk=R1 status=active aliases=[] owner=None
+1150:  mkt.compensation.manage risk=R2 status=active aliases=[] owner=None
+1151:  mkt.task.start risk=R2 status=deprecated aliases=[] owner=None
+1152:  mkt.install.request risk=R2 status=deprecated aliases=['market.install.request'] owner=None
+1153:  mkt.install.approve risk=R3 status=deprecated aliases=['market.install.approve'] owner=None
+1154:  mkt.install.execute risk=R3 status=deprecated aliases=['market.install'] owner=None
+1155:  mkt.install.read risk=R1 status=active aliases=[] owner=None
+1156:  dsh.resource.register risk=R2 status=active aliases=[] owner=None
+1157:  dsh.resource.attest risk=R2 status=active aliases=[] owner=None
+1158:  dsh.resource.heartbeat risk=R1 status=active aliases=[] owner=None
+1159:  dsh.version.check risk=R1 status=active aliases=['gateway.dsh-version'] owner=GW
+1160:  fleet.node.heartbeat risk=R1 status=active aliases=[] owner=None
+1161:  fleet.node.read risk=R0 status=active aliases=['node.read'] owner=None
+1162:  fleet.node.manage risk=R2 status=active aliases=['node.manage'] owner=None
+1163:  fleet.instance.read risk=R0 status=active aliases=['instance.read'] owner=None
+1164:  fleet.assignment.manage risk=R2 status=active aliases=['assignment.manage'] owner=None
+1165:  fleet.assignment.sync risk=R1 status=active aliases=[] owner=None
+1166:  fleet.desired.write risk=R3 status=active aliases=['release.desired.write'] owner=None
+1167:  fleet.device.control risk=R3 status=active aliases=[] owner=None
+1168:  run.task.create risk=R2 status=active aliases=['run.create'] owner=None
+1169:  run.task.read risk=R0 status=active aliases=['run.read'] owner=None
+1170:  run.task.control risk=R2 status=active aliases=['run.control', 'task.cancel', 'task.terminate', 'task.termination_request'] owner=None
+1171:  run.event.append risk=R1 status=active aliases=[] owner=None
+1172:  run.evidence.read risk=R1 status=active aliases=[] owner=None
+1173:  run.evidenceraw.read risk=R3 status=active aliases=['run.raw.read', 'run.evidence.raw.read'] owner=None
+1174:  run.tool.read risk=R0 status=active aliases=['tool.metadata.read'] owner=None
+1175:  run.tool.invoke risk=R3 status=active aliases=['tool.execute', 'tool.invoke', 'gateway.mcp'] owner=None
+1176:  run.context.confirm risk=R2 status=active aliases=[] owner=None
+1177:  kcx.source.manage risk=R2 status=active aliases=['knowledge.manage'] owner=None
+1178:  kcx.knowledge.search risk=R1 status=active aliases=['knowledge.search'] owner=None
+1179:  kcx.knowledgeraw.read risk=R3 status=active aliases=['knowledge.raw.read', 'kcx.knowledge.raw.read'] owner=None
+1180:  kcx.snapshot.read risk=R2 status=active aliases=['knowledge.snapshot.read', 'context.snapshot.read'] owner=None
+1181:  kcx.context.preview risk=R1 status=active aliases=['context.preview'] owner=None
+1182:  kcx.context.resolve risk=R2 status=active aliases=['context.resolve'] owner=None
+1183:  kcx.contextraw.read risk=R3 status=active aliases=['context.raw.read', 'kcx.context.raw.read'] owner=None

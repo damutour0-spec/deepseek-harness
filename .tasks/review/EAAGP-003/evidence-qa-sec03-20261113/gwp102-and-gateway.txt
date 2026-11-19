@@ -1,0 +1,480 @@
+========== GWP102 FILE ATTRS ==========
+.tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md.bak-20261113-gwp102: SHA256=BFA1323B384FA46128CC4F26896001BE3E37D246882ED3F5E6DD0BA0B1EE1588 Size=25854 BOM=False Style=LF CRLF=0 LF=268 CR=0 InvalidUTF8=False Lines=268
+.tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md: SHA256=6CAE15AAEC55B5225F8973D554C8EBD0724249B60AD2E6D3182F241FD749258A Size=31142 BOM=False Style=LF CRLF=0 LF=317 CR=0 InvalidUTF8=False Lines=317
+.tasks\review\EAAGP-003\permission-matrix.md.bak-20261113-gwp102: SHA256=CA90EB121F9CEF8A58BACC33829C93775EA0E11204A57E9491745771715C7809 Size=52186 BOM=False Style=LF CRLF=0 LF=348 CR=0 InvalidUTF8=False Lines=348
+.tasks\review\EAAGP-003\permission-matrix.md: SHA256=7707C8560F268411D12EFFE461A23703BD5E1BC739C0CCE3480B31CD61AF4C3C Size=54042 BOM=False Style=LF CRLF=0 LF=362 CR=0 InvalidUTF8=False Lines=362
+governance\src\gateway.ts: SHA256=16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308 Size=29505 BOM=False Style=LF CRLF=0 LF=662 CR=0 InvalidUTF8=False Lines=662
+governance\src\gateway.ts.bak-20261113-gwp1: SHA256=4D8B2E75F4E3FDC3F89910D5ACBADA39FB2F18FD7AF028FCC6776A9CE756B4BD Size=9943 BOM=False Style=LF CRLF=0 LF=283 CR=0 InvalidUTF8=False Lines=283
+governance\src\gateway.ts.bak-20261113-gwp1b: SHA256=69387A5EF404FF7F917390487BEE632FC723B58E83C0F97BEB1505445B8EDA5C Size=15288 BOM=False Style=LF CRLF=0 LF=382 CR=0 InvalidUTF8=False Lines=382
+
+bak-gwp102 reconcile equals prior SEC-05 current BFA1323B...1588? BFA1323B384FA46128CC4F26896001BE3E37D246882ED3F5E6DD0BA0B1EE1588
+bak-gwp102 perm-matrix equals prior SEC-05 current CA90EB12...7809? CA90EB121F9CEF8A58BACC33829C93775EA0E11204A57E9491745771715C7809
+
+========== GWP102 NUMSTAT / PREFIX ==========
+NUMSTAT reconcile bak-gwp102 -> current: 49	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-gwp102" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md"
+  RESULT: STRICT APPEND suffix_bytes=5288
+  added 49 lines L269-L317
+    +L269 [LF] 
+    +L270 [LF] ## 12. TC-GW-P1-02 增补（2026-11-13 17:44）
+    +L271 [LF] 
+    +L272 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 指示。核对版本（只读）：`governance/src/gateway.ts`，SHA256 `16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308`，17:39（UTC+8）修改，共 662 行；`governance/test/gateway-tenant-isolation.test.mjs`，SHA256 `9C6E682BA72702FC7A08C9F35B5777C106AC1044537478B19D53ED0348740952`。
+    +L273 [LF] 
+    +L274 [LF] ### 12.0 行号变化说明
+    +L275 [LF] 
+    +L276 [LF] `gateway.ts` 在 17:39 又改过一次。§10、§11 和 `./permission-matrix.md` 末尾第 4 小节里引用的 `gateway.ts` 行号已经过期，现版对应如下：
+    +L277 [LF] 
+    +L278 [LF] | 内容 | 上文所引 | 现行 |
+    +L279 [LF] |---|---|---|
+    +L280 [LF] | `GATEWAY_RULES_WRITE_PERMISSION = 'gateway.rules.write'` | :80 | :91 |
+    +L281 [LF] | 租户网关管理员角色常量（现版为 `['tenant-gateway-admin', 'tenant-admin']`，已与 §11 第 1 条一致） | :82 | :94 |
+    +L282 [LF] | 前缀解析 `parseRuleResource` | :83-92 | :105 起 |
+    +L283 [LF] | `decideRuleWrite` | :103-135 | :165-202 |
+    +L284 [LF] | `permissions.includes(GATEWAY_RULES_WRITE_PERMISSION)` | :117、:122 | :180、:185 |
+    +L285 [LF] | 全局规则只有平台 admin 可写 | :126-128 | :192-193 |
+    +L286 [LF] | 前缀格式错误返回 400 `GATEWAY_RULE_TENANT_INVALID` | :170-173 | :190、:361 |
+    +L287 [LF] | `GET /gateway/rules` | :142 | :321 |
+    +L288 [LF] | `POST /gateway/rules` | :148 | :336 |
+    +L289 [LF] | 规则写入的审计 action | :157 | :345 |
+    +L290 [LF] 
+    +L291 [LF] - §10.0 写的「`GET /gateway/rules` 仍然没有读权限校验」：现版已加了租户可见性过滤（`ruleVisibilityOf`，:324），但仍然不查权限点。
+    +L292 [LF] - 代码注释 :73、:91 仍写「`gateway.rules.write` 待 SEC-03 登记」。实际上它已登记为 `sec.gatewayrules.manage` 的别名（`./action-registry.json:112`）。注释归 GW 修改，SEC 未改代码。
+    +L293 [LF] 
+    +L294 [LF] ### 12.1 审计动作名登记
+    +L295 [LF] 
+    +L296 [LF] `gateway.rules.read`（:327）、`gateway.mask`（:391、:402）、`gateway.ratelimit`（:425、:436、:448）登记为**审计动作名，不作为权限点**，写法参照 `auto.dispatch.replay`（§2.4，本文第 81 行）。三个名字在代码中都找到了，只出现在拒绝审计里。明细见 `./permission-matrix.md` 末尾第 6 小节。本轮不改 `./action-registry.json`。
+    +L297 [LF] 
+    +L298 [LF] ### 12.2 TC-D3-SEC-05 已知限制：check 接口的 `sessionId` 只按客户端声称值记录
+    +L299 [LF] 
+    +L300 [LF] - 事实（只读核对）：
+    +L301 [LF]   - `resolveCheckScope`（`gateway.ts:262-293`）把请求体的 `sessionId` 原样转成字符串写入 `claimedSessionId`（:268、:271），并固定 `sessionVerified: false`（:272；类型定义 :258-259）。口径注释在 :250：「治理面目前无法校验会话归属，只以 claimedSessionId 记录」。
+    +L302 [LF]   - `POST /gateway/egress/check`（:471）：租户解析失败时，拒绝审计写入 `claimedSessionId`（:486）；策略判定后的审计通过 `...scope` 写入（:500-501）。
+    +L303 [LF]   - `POST /gateway/mcp/check`（:539）做法相同（:554 拒绝审计；:568 判定审计 `JSON.stringify(scope)`）。
+    +L304 [LF]   - `POST /gateway/version/check`（:608）不读 `sessionId`，但 `resourceId` 同样只作为 `claimedResourceId` 记录、未校验（:612、:619、:629）。
+    +L305 [LF]   - 测试 `test/gateway-tenant-isolation.test.mjs:303`、`:329` 断言了 `claimedSessionId` 会被记录。
+    +L306 [LF] - 已知限制：一期治理面**无法校验 `sessionId` 是否属于调用方或其租户**。`claimedSessionId` 只用于审计追溯，不能作为授权依据，也不能作为会话归属的权威字段。按会话做的出网判定和审计关联，都不能当作已验证的事实。租户以认证上下文为准（:248-249），不受这条限制影响。
+    +L307 [LF] - 处理：列为 TC-D3-SEC-05 的已知限制，本次不改代码。二期方向（SEC 建议，待 Manager 定）：由会话登记方对 `sessionId` 做归属校验后，再置 `sessionVerified=true`。
+    +L308 [LF] 
+    +L309 [LF] ### 12.3 Manager 裁定（2026-11-13 17:47）
+    +L310 [LF] 
+    +L311 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。本节是 §12.1、§12.2 待定事项的 Manager 定案，属实施口径。写入前已重新核对 `governance/src/gateway.ts`，SHA256 仍为 `16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308`，下文行号与 §12 相同。
+    +L312 [LF] 
+    +L313 [LF] 1. **审计动作名（定案）**：`gateway.rules.read`（:327）、`gateway.mask`（:391、:402）、`gateway.ratelimit`（:425、:436、:448）**暂不挂到任何 canonical 下**，只作为审计动作名，不作为权限点，不进 `./action-registry.json`。这条替代 `./permission-matrix.md` 第 362 行「由 Manager 决定」的待定状态。
+    +L314 [LF] 2. **`claimedSessionId` 二期方向（定案，二期 OQ）**：由会话登记方校验会话归属，校验通过后再把 `sessionVerified` 置为 `true`。登记为**二期 OQ，不进入一期**；一期仍按 §12.2 的已知限制处理。
+    +L315 [LF] 3. **version check 的 `claimedResourceId`（定案，列为 TC-D3-SEC-05 已知限制）**：
+    +L316 [LF]    - 事实：`POST /gateway/version/check`（:608）的 `resourceId` 未校验，只作为 `claimedResourceId` 记录。口径注释在 :612；租户解析失败时，拒绝审计写入 :619；判定审计写入 :629。
+    +L317 [LF]    - 与 §12.2 的 `claimedSessionId` 属于同一类：只用于审计追溯，不能作为授权依据，也不能作为资源归属的权威字段。
+NUMSTAT perm-matrix bak-gwp102 -> current: 14	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-gwp102" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md"
+  RESULT: STRICT APPEND suffix_bytes=1856
+  added 14 lines L349-L362
+    +L349 [LF] 
+    +L350 [LF] ### 6. TC-GW-P1-02 审计动作名登记（2026-11-13）
+    +L351 [LF] 
+    +L352 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。依据：Manager 指示。核对版本：`governance/src/gateway.ts`，SHA256 `16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308`（17:39 修改）。详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §12。
+    +L353 [LF] 
+    +L354 [LF] | 审计动作名 | 代码出现位置（`gateway.ts`） | 接口 | 实际门禁 | 登记 |
+    +L355 [LF] |---|---|---|---|---|
+    +L356 [LF] | `gateway.rules.read` | :327（拒绝审计） | `GET /gateway/rules`（:321） | `ruleVisibilityOf`（:207-220）：平台 `admin` 看全部；其他主体只看全局规则和本租户前缀规则（:330-332 过滤） | **审计动作名，不作为权限点** |
+    +L357 [LF] | `gateway.mask` | :391、:402（拒绝审计） | `POST /gateway/mask`（:382） | `ruleVisibilityOf` + `canAccessRule`（:222-226）；跨租户前缀资源在查库前拒绝 | **审计动作名，不作为权限点** |
+    +L358 [LF] | `gateway.ratelimit` | :425、:436、:448（拒绝审计） | `POST /gateway/check`（:416） | `ruleVisibilityOf` + `canAccessRule`；全局资源按租户分桶计数（`rateLimitTenantOf`，:232） | **审计动作名，不作为权限点** |
+    +L359 [LF] 
+    +L360 [LF] - 写法参照 `auto.dispatch.replay`（本文件第 257、265 行）：这三个名字只是 `authz_log` 里的 action 名，不单独授予，也不进入角色→权限点映射。门禁是认证加租户可见性，不查权限点，与第 5 小节「当前只按角色生效」的口径一致。
+    +L361 [LF] - 三个名字只出现在拒绝路径（`denyWithAudit`，:295-314）；读取、脱敏、限流放行时不写 `authz_log`。
+    +L362 [LF] - 本轮不改 `./action-registry.json`。是否像 replay 那样作为别名挂到某个 canonical 下（注册表目前没有网关规则读类的 canonical），由 Manager 决定。
+
+========== gateway.ts ==========
+SHA256=16594F3EAE49A1DEE0418386EC4DC22F68B349C8DA9FE744D39B28AFE550D308
+starts_with_claimed_16594F3E=True equal_full_unknown_until_printed
+lines=662 size=29505 style=LF bom=False mtime will be from fs
+splitlines_count=662 (may differ from LF count if no trailing nl)
+
+----- symbol line hits -----
+  L72: * 租户网关管理员角色已定名：`tenant-gateway-admin`（旧名 `tenant-admin` 作为 alias 继续兼容，两者等价）。
+  L73: * 权限点 `gateway.rules.write` 仍为占位（待 SEC-03 登记）；权限点映射尚未接入（认证钩子不填 auth.permissions，
+  L84: *   - 租户网关管理员：角色 tenant-gateway-admin（alias：tenant-admin），或 auth.permissions 含占位权限点（映射未接入），只能写本租户前缀规则；租户成员资格复用
+  L91:export const GATEWAY_RULES_WRITE_PERMISSION = 'gateway.rules.write'; // 占位权限点，待 SEC-03 登记；映射未接入，生产不生效
+  L93:/** 租户网关管理员：正式名 tenant-gateway-admin；tenant-admin 为旧名 alias，继续兼容。 */
+  L94:const GATEWAY_TENANT_ADMIN_ROLES = ['tenant-gateway-admin', 'tenant-admin'];
+  L161:  const roles: string[] = Array.isArray(auth.roles) ? auth.roles : [];
+  L162:  return Boolean(auth.userId) && roles.some((role) => GATEWAY_PLATFORM_ADMIN_ROLES.includes(role));
+  L179:  const roles: string[] = Array.isArray(auth.roles) ? auth.roles : [];
+  L180:  const permissions: string[] = Array.isArray(auth.permissions) ? auth.permissions : [];
+  L184:  const tenantAdmin = roles.some((role) => GATEWAY_TENANT_ADMIN_ROLES.includes(role))
+  L185:    || permissions.includes(GATEWAY_RULES_WRITE_PERMISSION);
+  L187:    return { allowed: false, status: 403, reason: 'AUTHZ_DENIED', message: `${GATEWAY_RULES_WRITE_PERMISSION} is required`, scope };
+  L250: * - sessionId：治理面目前无法校验会话归属，只以 claimedSessionId 记录，并标 sessionVerified=false，不作为权威字段。
+  L258:  claimedSessionId: string | null;
+  L259:  sessionVerified: false;
+  L262:function resolveCheckScope(req: any, body: any): CheckScope {
+  L271:    claimedSessionId: rawSession === undefined || rawSession === null ? null : String(rawSession),
+  L272:    sessionVerified: false as const,
+  L295:async function denyWithAudit(
+  L326:      return denyWithAudit(pool, req, reply, {
+  L327:        resource: 'gateway_rule:*', action: 'gateway.rules.read', dataScope: 'list', failure: authzFailureOf(error, 401),
+  L345:      action: GATEWAY_RULES_WRITE_PERMISSION,
+  L390:      return denyWithAudit(pool, req, reply, {
+  L391:        resource: auditResource, action: 'gateway.mask', dataScope: 'unknown', failure: authzFailureOf(error, 401),
+  L401:      return denyWithAudit(pool, req, reply, {
+  L402:        resource: auditResource, action: 'gateway.mask', dataScope: scopeOfRule(parsed),
+  L424:      return denyWithAudit(pool, req, reply, {
+  L425:        resource: auditResource, action: 'gateway.ratelimit', dataScope: 'unknown', failure: authzFailureOf(error, 401),
+  L435:      return denyWithAudit(pool, req, reply, {
+  L436:        resource: auditResource, action: 'gateway.ratelimit', dataScope: scopeOfRule(parsed),
+  L447:        return denyWithAudit(pool, req, reply, {
+  L448:          resource: auditResource, action: 'gateway.ratelimit',
+  L482:      scope = resolveCheckScope(req, b);
+  L484:      return denyWithAudit(pool, req, reply, {
+  L486:        dataScope: JSON.stringify({ claimedTenantId: b.tenantId ?? null, claimedSessionId: b.sessionId ?? null, sessionVerified: false }),
+  L550:      scope = resolveCheckScope(req, b);
+  L552:      return denyWithAudit(pool, req, reply, {
+  L554:        dataScope: JSON.stringify({ claimedTenantId: b.tenantId ?? null, claimedSessionId: b.sessionId ?? null, sessionVerified: false }),
+  L615:      scope = resolveCheckScope(req, b);
+  L617:      return denyWithAudit(pool, req, reply, {
+  L619:        dataScope: JSON.stringify({ claimedTenantId: b?.tenantId ?? null, claimedResourceId: b?.resourceId ?? null, sessionVerified: false }),
+
+----- cited slices -----
+
+===== gateway.ts L250-330 =====
+250: * - sessionId：治理面目前无法校验会话归属，只以 claimedSessionId 记录，并标 sessionVerified=false，不作为权威字段。
+251: * - 未注入身份（仅进程内嵌入 / 测试；生产 onRequest 钩子已对 /gateway/* 强制认证）：tenantSource 标为 unverified。
+252: */
+253:type CheckScope = {
+254:  tenantId: string | null;
+255:  tenantIds?: string[];
+256:  tenantSource: string;
+257:  claimedTenantId: unknown;
+258:  claimedSessionId: string | null;
+259:  sessionVerified: false;
+260:};
+261:
+262:function resolveCheckScope(req: any, body: any): CheckScope {
+263:  const rawTenant = body?.tenantId;
+264:  const claimed = rawTenant === undefined || rawTenant === null ? null : rawTenant;
+265:  if (claimed !== null && (typeof claimed !== 'string' || !claimed)) {
+266:    throw { status: 400, code: 'TENANT_ID_INVALID', message: 'tenantId must be a non-empty string' };
+267:  }
+268:  const rawSession = body?.sessionId;
+269:  const base = {
+270:    claimedTenantId: claimed,
+271:    claimedSessionId: rawSession === undefined || rawSession === null ? null : String(rawSession),
+272:    sessionVerified: false as const,
+273:  };
+274:  if (authDisabled()) return { ...base, tenantId: claimed, tenantSource: 'auth-disabled-unverified' };
+275:  const auth = req?.auth ?? {};
+276:  if (!auth.userId && !auth.nodeId && !auth.serviceId) {
+277:    return { ...base, tenantId: null, tenantSource: 'unauthenticated-unverified' };
+278:  }
+279:  if (isPlatformAdmin(req)) {
+280:    if (claimed !== null) return { ...base, tenantId: claimed, tenantSource: 'platform-admin-selector' };
+281:    return { ...base, tenantId: auth.defaultTenantId ?? null, tenantSource: 'identity' };
+282:  }
+283:  let tenants: string[];
+284:  try {
+285:    tenants = tenantScope(req, claimed ?? undefined);
+286:  } catch (error) {
+287:    if (claimed !== null) throw error;
+288:    return { ...base, tenantId: null, tenantSource: 'identity-none' };
+289:  }
+290:  if (claimed !== null) return { ...base, tenantId: claimed, tenantSource: 'identity-verified' };
+291:  if (tenants.length === 1) return { ...base, tenantId: tenants[0]!, tenantSource: 'identity' };
+292:  return { ...base, tenantId: null, tenantIds: tenants, tenantSource: 'identity-multi' };
+293:}
+294:
+295:async function denyWithAudit(
+296:  pool: Pool,
+297:  req: any,
+298:  reply: any,
+299:  input: { actor?: string; resource: string; action: string; dataScope: string; failure: AuthzFailure },
+300:) {
+301:  const requestId = requestIdOf(req);
+302:  await auditDecision(pool, {
+303:    actor: input.actor ?? principalOf(req),
+304:    resource: input.resource,
+305:    action: input.action,
+306:    dataScope: input.dataScope,
+307:    allowed: false,
+308:    requestId,
+309:    reason: input.failure.code,
+310:  }).catch(() => {});
+311:  return reply.code(input.failure.status).send({
+312:    error: { code: input.failure.code, message: input.failure.message, requestId },
+313:  });
+314:}
+315:
+316:export function registerGateway(app: FastifyInstance, pool: Pool, options: GatewayOptions = {}) {
+317:  const policy = options.policy ?? loadGatewayPolicy();
+318:  const dshVersionLock = options.dshVersionLock ?? loadDshVersionLock();
+319:
+320:  // 规则列表（TC-GW-P1-02：非平台管理员只可见全局规则和本租户前缀规则）
+321:  app.get('/gateway/rules', async (req, reply) => {
+322:    let visibility: RuleVisibility;
+323:    try {
+324:      visibility = ruleVisibilityOf(req);
+325:    } catch (error) {
+326:      return denyWithAudit(pool, req, reply, {
+327:        resource: 'gateway_rule:*', action: 'gateway.rules.read', dataScope: 'list', failure: authzFailureOf(error, 401),
+328:      });
+329:    }
+330:    const { rows } = await pool.query('SELECT * FROM gateway_rule ORDER BY resource');
+
+===== gateway.ts L380-460 =====
+380:  // 脱敏：对 payload 按该资源的 mask_fields 打码
+381:  // TC-GW-P1-02：跨租户前缀资源在查库前即拒绝（不暴露别租户的脱敏字段，也不暴露规则是否存在）。
+382:  app.post('/gateway/mask', async (req, reply) => {
+383:    const b = (req.body ?? {}) as any;
+384:    const requestId = requestIdOf(req);
+385:    const auditResource = `gateway_rule:${b.resource ? String(b.resource) : 'unknown'}`;
+386:    let visibility: RuleVisibility;
+387:    try {
+388:      visibility = ruleVisibilityOf(req);
+389:    } catch (error) {
+390:      return denyWithAudit(pool, req, reply, {
+391:        resource: auditResource, action: 'gateway.mask', dataScope: 'unknown', failure: authzFailureOf(error, 401),
+392:      });
+393:    }
+394:    if (!b.resource || b.payload === undefined) return reply.code(400).send({ error: 'resource_payload_required' });
+395:    const resource = String(b.resource);
+396:    const parsed = parseRuleResource(resource);
+397:    if (parsed.kind === 'invalid') {
+398:      return reply.code(400).send({ error: { code: 'GATEWAY_RULE_TENANT_INVALID', message: parsed.reason, requestId } });
+399:    }
+400:    if (!canAccessRule(visibility, parsed)) {
+401:      return denyWithAudit(pool, req, reply, {
+402:        resource: auditResource, action: 'gateway.mask', dataScope: scopeOfRule(parsed),
+403:        failure: { status: 403, code: 'TENANT_ACCESS_DENIED', message: 'principal is not a member of the rule tenant' },
+404:      });
+405:    }
+406:    const { rows } = await pool.query('SELECT mask_fields FROM gateway_rule WHERE resource=$1', [resource]);
+407:    const fields = (rows[0]?.mask_fields ?? []) as string[];
+408:    const masked = JSON.parse(JSON.stringify(b.payload));
+409:    for (const f of fields) maskPath(masked, f);
+410:    return { resource, payload: masked };
+411:  });
+412:
+413:  // 限流检查（进程内计数，简单版；生产换 Redis 计数）
+414:  // TC-GW-P1-02：租户前缀资源只允许本租户（或平台管理员）计数；全局资源按租户分桶计数，防止跨租户耗尽配额。
+415:  const counters = new Map<string, { window: number; count: number }>();
+416:  app.post('/gateway/check', async (req, reply) => {
+417:    const b = (req.body ?? {}) as any;
+418:    const requestId = requestIdOf(req);
+419:    const auditResource = `gateway_rule:${b.resource ? String(b.resource) : 'unknown'}`;
+420:    let visibility: RuleVisibility;
+421:    try {
+422:      visibility = ruleVisibilityOf(req);
+423:    } catch (error) {
+424:      return denyWithAudit(pool, req, reply, {
+425:        resource: auditResource, action: 'gateway.ratelimit', dataScope: 'unknown', failure: authzFailureOf(error, 401),
+426:      });
+427:    }
+428:    if (!b.resource) return reply.code(400).send({ error: 'resource_required' });
+429:    const resource = String(b.resource);
+430:    const parsed = parseRuleResource(resource);
+431:    if (parsed.kind === 'invalid') {
+432:      return reply.code(400).send({ error: { code: 'GATEWAY_RULE_TENANT_INVALID', message: parsed.reason, requestId } });
+433:    }
+434:    if (!canAccessRule(visibility, parsed)) {
+435:      return denyWithAudit(pool, req, reply, {
+436:        resource: auditResource, action: 'gateway.ratelimit', dataScope: scopeOfRule(parsed),
+437:        failure: { status: 403, code: 'TENANT_ACCESS_DENIED', message: 'principal is not a member of the rule tenant' },
+438:      });
+439:    }
+440:    let counterTenant: string;
+441:    if (parsed.kind === 'tenant') {
+442:      counterTenant = parsed.tenantId;
+443:    } else {
+444:      try {
+445:        counterTenant = rateLimitTenantOf(req, visibility, b.tenantId);
+446:      } catch (error) {
+447:        return denyWithAudit(pool, req, reply, {
+448:          resource: auditResource, action: 'gateway.ratelimit',
+449:          dataScope: JSON.stringify({ scope: 'global', claimedTenantId: b.tenantId ?? null }),
+450:          failure: authzFailureOf(error),
+451:        });
+452:      }
+453:    }
+454:    const { rows } = await pool.query('SELECT rate_limit FROM gateway_rule WHERE resource=$1', [resource]);
+455:    const limit = rows[0]?.rate_limit ?? 60;
+456:    const now = Math.floor(Date.now() / 60000);
+457:    const key = `${counterTenant}\u0000${resource}`;
+458:    const c = counters.get(key) ?? { window: now, count: 0 };
+459:    if (c.window !== now) {
+460:      c.window = now;
+
+===== gateway.ts L475-580 =====
+475:      return reply.code(400).send({
+476:        error: { code: 'EGRESS_TARGET_REQUIRED', message: 'url or host is required', requestId },
+477:      });
+478:    }
+479:    // TC-GW-P1-02：tenantId 以认证上下文为准，不一致即拒绝（在 DNS 解析前），sessionId 只作 claimed 记录。
+480:    let scope: CheckScope;
+481:    try {
+482:      scope = resolveCheckScope(req, b);
+483:    } catch (error) {
+484:      return denyWithAudit(pool, req, reply, {
+485:        actor: checkActorOf(req), resource: `egress:${String(b.url ?? b.host)}`, action: 'gateway.egress',
+486:        dataScope: JSON.stringify({ claimedTenantId: b.tenantId ?? null, claimedSessionId: b.sessionId ?? null, sessionVerified: false }),
+487:        failure: authzFailureOf(error),
+488:      });
+489:    }
+490:    const decision = await evaluateEgressWithDns(
+491:      policy,
+492:      String(b.url ?? b.host),
+493:      options.dnsLookup,
+494:    );
+495:    try {
+496:      await auditDecision(pool, {
+497:        actor: checkActorOf(req),
+498:        resource: `egress:${decision.host ?? String(b.url ?? b.host)}`,
+499:        action: 'gateway.egress',
+500:        dataScope: JSON.stringify({
+501:          ...scope,
+502:          resolvedIps: decision.resolvedIps,
+503:          pinnedIp: decision.pinnedIp,
+504:          blockedIp: decision.blockedIp,
+505:        }),
+506:        allowed: decision.allowed,
+507:        requestId,
+508:        reason: decision.reason,
+509:      });
+510:    } catch {
+511:      return reply.code(503).send({
+512:        error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
+513:      });
+514:    }
+515:    if (!decision.allowed) {
+516:      return reply.code(403).send({
+517:        error: {
+518:          code: decision.reason,
+519:          message: `egress to ${decision.host ?? 'unknown host'} denied by gateway policy`,
+520:          requestId,
+521:        },
+522:        host: decision.host,
+523:        resolvedIps: decision.resolvedIps,
+524:        blockedIp: decision.blockedIp,
+525:      });
+526:    }
+527:    return {
+528:      allowed: true,
+529:      host: decision.host,
+530:      matchedRule: decision.matchedRule,
+531:      resolvedIps: decision.resolvedIps,
+532:      pinnedIp: decision.pinnedIp,
+533:      requestId,
+534:    };
+535:  });
+536:
+537:  // MCP Server/Tool 白名单检查（TC-GW-01）
+538:  // 支持 server+tool 或 runtimeToolName（mcp__<server>__<tool>）。
+539:  app.post('/gateway/mcp/check', async (req, reply) => {
+540:    const b = req.body as any;
+541:    const requestId = requestIdOf(req);
+542:    if (!b || (!b.server && !b.runtimeToolName)) {
+543:      return reply.code(400).send({
+544:        error: { code: 'MCP_TOOL_REQUIRED', message: 'server/tool or runtimeToolName is required', requestId },
+545:      });
+546:    }
+547:    // TC-GW-P1-02：同 egress，tenantId 以认证上下文为准；PEP 现有调用只带 sessionId，不受影响。
+548:    let scope: CheckScope;
+549:    try {
+550:      scope = resolveCheckScope(req, b);
+551:    } catch (error) {
+552:      return denyWithAudit(pool, req, reply, {
+553:        actor: checkActorOf(req), resource: `mcp:${String(b.server ?? b.runtimeToolName)}:${String(b.tool ?? 'unknown')}`, action: 'gateway.mcp',
+554:        dataScope: JSON.stringify({ claimedTenantId: b.tenantId ?? null, claimedSessionId: b.sessionId ?? null, sessionVerified: false }),
+555:        failure: authzFailureOf(error),
+556:      });
+557:    }
+558:    const decision = evaluateMcpTool(policy, {
+559:      server: b.server,
+560:      tool: b.tool,
+561:      runtimeToolName: b.runtimeToolName,
+562:    });
+563:    try {
+564:      await auditDecision(pool, {
+565:        actor: checkActorOf(req),
+566:        resource: `mcp:${decision.server ?? 'unknown'}:${decision.tool ?? 'unknown'}`,
+567:        action: 'gateway.mcp',
+568:        dataScope: JSON.stringify(scope),
+569:        allowed: decision.allowed,
+570:        requestId,
+571:        reason: decision.reason,
+572:      });
+573:    } catch {
+574:      return reply.code(503).send({
+575:        error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
+576:      });
+577:    }
+578:    if (!decision.allowed) {
+579:      return reply.code(403).send({
+580:        error: {
+
+===== gateway-tenant-isolation.test.mjs lines=347 =====
+290:      assert.equal(pool.dnsCalls, 0, 'no DNS lookup for rejected caller');
+291:    });
+292:  }
+293:
+294:  test(`${check.name}: matching tenant is verified; audit tenantId is authoritative and sessionId is only claimed`, async () => {
+295:    const res = await call('POST', check.path, nodeA, { ...check.body, tenantId: 'plant-a', sessionId: 'ses_1' });
+296:    assert.notEqual(res.status, 403, JSON.stringify(res.body));
+297:    const logs = audits();
+298:    assert.equal(logs.length, 1);
+299:    assert.equal(logs[0].args[0], 'node-a');
+300:    const scope = JSON.parse(JSON.parse(logs[0].args[3]).dataScope);
+301:    assert.equal(scope.tenantId, 'plant-a');
+302:    assert.equal(scope.tenantSource, 'identity-verified');
+303:    assert.equal(scope.claimedSessionId, 'ses_1');
+304:    assert.equal(scope.sessionVerified, false);
+305:    assert.equal(scope.sessionId, undefined, 'unverified sessionId must not be recorded as authoritative');
+306:  });
+307:
+308:  test(`${check.name}: without tenantId the tenant is derived from identity (no rejection)`, async () => {
+309:    const res = await call('POST', check.path, serviceA, { ...check.body });
+310:    assert.notEqual(res.status, 403, JSON.stringify(res.body));
+311:    const scope = JSON.parse(JSON.parse(audits()[0].args[3]).dataScope);
+312:    assert.equal(scope.tenantId, 'plant-a');
+313:    assert.equal(scope.tenantSource, 'identity');
+314:  });
+315:
+316:  test(`${check.name}: invalid tenantId type is a 400 and audited`, async () => {
+317:    const res = await call('POST', check.path, userA, { ...check.body, tenantId: 42 });
+318:    assertDenyAudit(res, 400, 'TENANT_ID_INVALID', check.action);
+319:  });
+320:}
+321:
+322:test('mcp: PEP-shaped call (Bearer user, sessionId only, no tenantId) still allowed', async () => {
+323:  const res = await call('POST', '/gateway/mcp/check', userA,
+324:    { server: 'github', tool: 'read_file', runtimeToolName: 'mcp__github__read_file', sessionId: 'ses_pep' });
+325:  assert.equal(res.status, 200, JSON.stringify(res.body));
+326:  assert.equal(res.body.allowed, true);
+327:  const scope = JSON.parse(JSON.parse(audits()[0].args[3]).dataScope);
+328:  assert.equal(scope.tenantId, 'plant-a');
+329:  assert.equal(scope.claimedSessionId, 'ses_pep');
+330:});
+331:
+332:test('egress: multi-tenant user without tenantId is recorded with its tenant list, not rejected', async () => {
+333:  const res = await call('POST', '/gateway/egress/check', userAB, { url: 'https://api.example.com/x' });
+334:  assert.equal(res.status, 200, JSON.stringify(res.body));
+335:  const scope = JSON.parse(JSON.parse(audits()[0].args[3]).dataScope);
+336:  assert.equal(scope.tenantId, null);
+337:  assert.deepEqual(scope.tenantIds, ['plant-a', 'plant-b']);
+338:  assert.equal(scope.tenantSource, 'identity-multi');
+339:});
+340:
+341:test('platform admin may select any tenant on check endpoints (recorded as selector)', async () => {
+342:  const res = await call('POST', '/gateway/mcp/check', admin, { server: 'github', tool: 'read_file', tenantId: 'plant-z' });
+343:  assert.equal(res.status, 200);
+344:  const scope = JSON.parse(JSON.parse(audits()[0].args[3]).dataScope);
+345:  assert.equal(scope.tenantId, 'plant-z');
+346:  assert.equal(scope.tenantSource, 'platform-admin-selector');
+347:});
+  HIT L1:// TC-GW-P1-02：网关规则读取 / 脱敏 / 限流的租户隔离，check 接口 tenantId/sessionId 以身份为准，
+  HIT L274:// ---------- egress / mcp / version：tenantId / sessionId 以身份为准 ----------
+  HIT L285:      const res = await call('POST', check.path, principal, { ...check.body, tenantId: 'plant-b', sessionId: 'ses_x' });
+  HIT L289:      assert.equal(scope.sessionVerified, false);
+  HIT L294:  test(`${check.name}: matching tenant is verified; audit tenantId is authoritative and sessionId is only claimed`, async () => {
+  HIT L295:    const res = await call('POST', check.path, nodeA, { ...check.body, tenantId: 'plant-a', sessionId: 'ses_1' });
+  HIT L303:    assert.equal(scope.claimedSessionId, 'ses_1');
+  HIT L304:    assert.equal(scope.sessionVerified, false);
+  HIT L305:    assert.equal(scope.sessionId, undefined, 'unverified sessionId must not be recorded as authoritative');
+  HIT L322:test('mcp: PEP-shaped call (Bearer user, sessionId only, no tenantId) still allowed', async () => {
+  HIT L324:    { server: 'github', tool: 'read_file', runtimeToolName: 'mcp__github__read_file', sessionId: 'ses_pep' });
+  HIT L329:  assert.equal(scope.claimedSessionId, 'ses_pep');

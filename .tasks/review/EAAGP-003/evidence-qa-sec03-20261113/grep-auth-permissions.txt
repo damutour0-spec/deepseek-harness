@@ -1,0 +1,53 @@
+OTHER	dist/index.js:65:        req.auth = { userId: 'dev', roles: ['admin'] };
+OTHER	dist/index.js:71:            req.auth = { nodeEnrollment: true, fingerprint };
+OTHER	dist/index.js:77:        req.auth = { nodeId: enrolled.rows[0].id, tenantId: enrolled.rows[0].tenant_id, fingerprint };
+OTHER	dist/index.js:91:    req.auth = {
+OTHER	dist/knowledge-studio.js:313:       ON CONFLICT (draft_id, role, scope) DO UPDATE SET permissions=EXCLUDED.permissions, document_filter=EXCLUDED.document_filter
+OTHER	dist/knowledge-studio.js:324:       SET permissions=$3, document_filter=$4
+OTHER	dist/ontology-studio.js:12:        roles: schema.roles ?? [{ name: 'reader', permissions: ['ontology.read'] }],
+OTHER	dist/studio-validation.js:71:        const permissions = new Set((schema.roles ?? []).flatMap((role) => role.permissions ?? []));
+OTHER	dist/studio-validation.js:158:    const ontology = { meta: { name: 'modeling_candidate', domain: 'imported', version: '0.1.0', compatibility: 'additive-only' }, roles: [{ name: 'reader', permissions: ['ontology.read'] }], objectTypes, functions: [], actions: [] };
+OTHER	scripts/demo-walkthrough-test.mjs:138:  await expect('Knowledge', 'add acl-rule', 'POST', `/api/v1/knowledge-studio/drafts/${did}/acl-rules`, { role: 'engineer', scope: 'knowledge:*', permissions: ['read'] }, [200, 201, 400, 422]);
+OTHER	scripts/domain-studios-smoke.mjs:63:    const content = { schema: { meta: { name: 'quality', domain: 'qms', compatibility: 'additive-only' }, roles: [{ name: 'reader', permissions: ['quality.read'] }], objectTypes: [{ name: 'QualityAnomaly', source: 'qms.anomaly', identity: 'id', properties: [{ name: 'id', type: 'string' }], links: [], permission: { read: 'quality.read' } }], functions: [], actions: [], mappings: [{ id: 'map-1', source: 'qms.anomaly.id', target: 'quality:QualityAnomaly.id', relation: 'exactMatch', confidence: null, evidence: ['导入映射'] }] }, deps: [], acl: {}, source: { studio: 'ontology', studioValidationRequired: true } };
+SRC	src/gateway.ts:73: * 权限点 `gateway.rules.write` 仍为占位（待 SEC-03 登记）；权限点映射尚未接入（认证钩子不填 auth.permissions，
+SRC	src/gateway.ts:84: *   - 租户网关管理员：角色 tenant-gateway-admin（alias：tenant-admin），或 auth.permissions 含占位权限点（映射未接入），只能写本租户前缀规则；租户成员资格复用
+SRC	src/gateway.ts:180:  const permissions: string[] = Array.isArray(auth.permissions) ? auth.permissions : [];
+SRC	src/index.ts:69:  if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
+SRC	src/index.ts:78:      (req as any).auth = { serviceId, serviceTenantId: process.env.SERVICE_TENANT_ID ?? 'default', fingerprint };
+SRC	src/index.ts:81:    if (req.method === 'POST' && req.url === '/api/v1/nodes') { (req as any).auth = { nodeEnrollment: true, fingerprint }; return; }
+SRC	src/index.ts:84:    (req as any).auth = { nodeId: enrolled.rows[0].id, tenantId: enrolled.rows[0].tenant_id, fingerprint };
+SRC	src/index.ts:96:  (req as any).auth = {
+SRC	src/knowledge-studio.ts:395:       ON CONFLICT (draft_id, role, scope) DO UPDATE SET permissions=EXCLUDED.permissions, document_filter=EXCLUDED.document_filter
+SRC	src/knowledge-studio.ts:410:       SET permissions=$3, document_filter=$4
+SRC	src/ontology-studio.ts:21:    roles: schema.roles ?? [{ name: 'reader', permissions: ['ontology.read'] }],
+SRC	src/sec-resource-revocation.ts:21:/** 本模块权限点（一期按角色或 auth.permissions 映射；registry 登记见交付报告遗留项）。 */
+SRC	src/sec-resource-revocation.ts:371:const hasPermission = (auth: AuthContext, permission: string) => (auth.permissions ?? []).includes(permission);
+SRC	src/studio-validation.ts:72:    const permissions = new Set((schema.roles ?? []).flatMap((role: any) => role.permissions ?? []));
+SRC	src/studio-validation.ts:179:  const ontology = { meta: { name: 'modeling_candidate', domain: 'imported', version: '0.1.0', compatibility: 'additive-only' }, roles: [{ name: 'reader', permissions: ['ontology.read'] }], objectTypes, functions: [], actions: [] };
+TEST	test/automation-dispatch.test.mjs:42:    if (String(req.headers['x-node'] ?? '')) req.auth = { nodeId: 'node.a', tenantId: tenant };
+TEST	test/automation-dispatch.test.mjs:44:      req.auth = { serviceId: String(req.headers['x-service']), serviceTenantId: tenant, roles: ['automation-operator'] };
+TEST	test/automation-dispatch.test.mjs:45:    } else req.auth = { userId: 'u.auto', roles: ['automation-operator'], tenantIds, defaultTenantId: tenant };
+TEST	test/automation-dispatch.test.mjs:549:    req.auth = { userId: 'u.admin', roles: ['admin'], tenantIds: [TENANT], defaultTenantId: TENANT };
+TEST	test/automation-dispatch.test.mjs:674:    req.auth = String(req.headers['x-node'] ?? '')
+TEST	test/fleet-auth.test.mjs:83:  app.addHook('onRequest', async (req) => { req.auth = typeof auth === 'function' ? auth(req) : auth; });
+TEST	test/fleet-auth.test.mjs:171:  app.addHook('onRequest', async (req) => { req.auth = { nodeId: 'node-b', tenantId: 'plant-b' }; });
+TEST	test/fleet-auth.test.mjs:191:  app.addHook('onRequest', async (req) => { req.auth = { nodeId: 'node-a', tenantId: 'plant-a' }; });
+TEST	test/flt-auto-toolstate.test.mjs:41:  instance.addHook('onRequest', async (req) => { req.auth = authFrom(req); });
+TEST	test/flt-tool-cancel.test.mjs:34:  instance.addHook('onRequest', async (req) => { req.auth = authFrom(req); });
+TEST	test/gateway-rules-authz.test.mjs:35:    if (typeof raw === 'string') req.auth = JSON.parse(raw);
+TEST	test/gateway-rules-authz.test.mjs:130:  const res = await writeRule({ userId: 'p', roles: [], permissions: ['gateway.rules.write'], tenantIds: [] },
+TEST	test/gateway-rules-authz.test.mjs:163:  const res = await writeRule({ userId: 'p', roles: [], permissions: ['gateway.rules.write'], tenantIds: ['plant-a', 'plant-c'] },
+TEST	test/gateway-tenant-isolation.test.mjs:45:    if (typeof raw === 'string') req.auth = JSON.parse(raw);
+TEST	test/gateway-tenant-isolation.test.mjs:158:test('role-based path works without any permissions mapping (auth.permissions absent)', async () => {
+TEST	test/market-listing.test.mjs:71:    req.auth = { userId, roles: ['publisher'], tenantIds, defaultTenantId: tenantIds[0] ?? tenantId, actions };
+TEST	test/run-tenant-termination.test.mjs:45:      req.auth = { serviceId: String(serviceId), serviceTenantId: String(req.headers['x-service-tenant'] ?? TENANT_A) };
+TEST	test/run-tenant-termination.test.mjs:50:      req.auth = { nodeId: String(nodeId), tenantId: TENANT_A };
+TEST	test/run-tenant-termination.test.mjs:54:    req.auth = {
+TEST	test/sec-resource-revocation.test.mjs:49:    req.auth = {
+TEST	test/sec-resource-revocation.test.mjs:52:      permissions: list(req.headers['x-permissions'], ''),
+TEST	test/skill-manifest.test.mjs:436:  app.addHook('onRequest', async (req) => { const raw = req.headers['x-mock-auth']; if (raw) req.auth = JSON.parse(String(raw)); });
+TEST	test/skill-manifest.test.mjs:485:    if (saved.auth === undefined) delete process.env.AUTH_DISABLED; else process.env.AUTH_DISABLED = saved.auth;
+TEST	test/studio-validation.test.mjs:23:  const content = { schema: { meta: { name: 'quality', domain: 'qms', compatibility: 'additive-only' }, roles: [{ name: 'reader', permissions: ['quality.read'] }], objectTypes: [{ name: 'Anomaly', source: 'qms.anomaly', identity: 'id', properties: [], links: [], permission: { read: 'quality.read' } }], functions: [], actions: [], mappings: [{ id: 'm1', source: 'qms.anomaly.id', target: 'quality:Anomaly.id', relation: 'exactMatch' }] }, deps: [], acl: {}, source };
+TEST	test/task-run-review.test.mjs:37:      req.auth = { nodeId: String(nodeId), tenantId: TENANT };
+TEST	test/task-run-review.test.mjs:40:    req.auth = {
+TEST	test/tenant-admin-auth.test.mjs:48:    req.auth = typeof auth === 'function' ? auth(req, memberships) : auth;

@@ -1,0 +1,102 @@
+# 治理面（governance）
+
+中心控制服务（TypeScript + Fastify + PostgreSQL + Casbin），承担资产仓库、语义注册表、策略中心、舰队注册、运行台账、评估门禁。
+
+## 目录
+
+```
+governance/
+├── db/schema.sql       # Postgres 表结构（M0-1）
+├── src/index.ts        # API 骨架（M0-5）
+└── package.json
+```
+
+## 环境变量
+
+- `DATABASE_URL` — PostgreSQL 连接串
+- `PORT` — 监听端口（默认 3000）
+- `SERVICE_PRINCIPALS` — 服务间 mTLS 证书指纹 → 服务身份映射，JSON：`{"<sha256-fingerprint>":"sec"|"flt"}`；仅用于 SEC/FLT 取消通道，不接受请求体/请求头自报
+- `SERVICE_TENANT_ID` — 服务 Principal 的权威租户（默认 `default`）
+
+## TC-FLT-01 / TC-FLT-02（2026-11-13）
+
+- **工具事件**：`POST /api/v1/market/dsh/tool-events`（节点 mTLS，幂等 `eventId`；`sequence` 缺口返回 `gap:true` → `TOOL_EVENT_GAP`）；`GET /api/v1/market/dsh/tool-events?taskRunId=`（租户/节点范围只读）返回事件与推导状态 `NOT_INVOKED / INVOKED_RESULT_UNKNOWN / COMPLETED|FAILED`。
+- **FLT→AUTO 自动接线**：事件入库后按 `taskRunId` 更新 `market_trigger_dispatch.tool_state`（`COMPLETED/FAILED → INVOKED`；`INVOKED_RESULT_UNKNOWN` 仅在该派发已 `REJECTED` 时补死信，运行中 STARTED 不提前死信），AUTO `classifyRetry` 据此判定：`NOT_INVOKED` 可重试、`INVOKED`/`INVOKED_RESULT_UNKNOWN` 永不自动重试。
+- **取消请求**：`POST /api/v1/task-runs/{id}/cancel` 接收 `reason`（仅 `MANUAL`/`SAFETY_POLICY`）+ 可选 `requestedBy`/`idempotencyKey`；发起人取自 SSO 用户或已验证服务证书；服务身份只能 `SAFETY_POLICY`；写入 `task_cancel_request` + `authz_log`。
+- 迁移：`db/migration-v31-resource-tool-events.sql`（已在 `db/migrations.mjs` 注册）。
+
+## TC-AUTO-01 / TC-AUTO-02（2026-11-13）
+
+- **派发表**：`POST/GET /api/v1/automation/dispatches`；`dispatch_key` 唯一，重复投递返回 `duplicate:true`，不建第二个 Task；`/dispatch` 重复调用不重复建 TaskRun。
+- **TTL**：`POST /api/v1/automation/dispatches/ttl-sweep`；QUEUED 超时 → `REJECTED(EVT_QUEUE_TTL_EXCEEDED)`；PAUSED 冻结 TTL；DRAINING/CLOSED 拒绝。
+- **重试分类**：仅 `tool_state=NOT_INVOKED` 可重试（最多 3 次，每次新 attempt + 新 TaskRun）；`INVOKED`、`INVOKED_RESULT_UNKNOWN`（结果待核实）不重试；结果待核实不重放。
+- **死信**：归 AUTO、不可关闭；`/dead-letter/close` 返回 409；非结果待核实可重放。
+- **租户级角色（D-14）**：`automation-operator` 为**租户级**角色。所有变更端点（`/dispatch`、`/retry`、`/replay`、`/tool-state`、`/ttl-sweep`）从认证上下文取唯一/default tenant，**不得由请求体/查询参数自报**；跨租户对象返回 404；`ttl-sweep` 只处理本租户。
+- 迁移：`db/migration-v31-automation-dispatch.sql`（已在 `db/migrations.mjs` 注册）；测试：`test/automation-dispatch.test.mjs`。
+- **D-14 追加（2026-11-13 AUTO，按 SEC 答复 S2/S3/S5～S8）**：
+  - 作用租户改为复用 `fleet-auth.singleTenant`：`?tenantId=` 仅作选择器，必须属于 `auth.tenantIds`，否则 403 `TENANT_ACCESS_DENIED`（写 `authz_log`）；请求体 `tenantId` 仍忽略。
+  - 路径寻址跨租户仍 404 `DISPATCH_NOT_FOUND`（防枚举），对象属于其他租户时写 `authz_log`（`allowed=false`，`data_scope` 含 `DENY / TENANT_MISMATCH`、调用方租户、实际租户）。
+  - 唯一键改为 `(tenant_id, dispatch_key)`，不同租户同 key 可共存，原跨租户撞键 409 取消；迁移 `db/migration-v31-automation-dispatch-tenant-key.sql`。
+  - 人工端点拒绝节点证书与服务身份（403 `AUTOMATION_HUMAN_ONLY`）；`/replay`、`/tool-state` 必填 `reason`（400 `REASON_REQUIRED`），写审计。
+  - `tool_state` 单调 `NOT_INVOKED → INVOKED_RESULT_UNKNOWN → INVOKED`（可跳级、不可回退；新 attempt 重新从 `NOT_INVOKED` 起算）：HTTP 回退 409 `TOOL_STATE_REGRESSION`；FLT 进程内 `syncToolStateForTaskRun` 返回 `{applied,from,to}` / `NO_CHANGE` / `TOOL_STATE_REGRESSION`，并写审计 `automation.dispatch.tool_state_synced` / `tool_state_sync_failed`。对接说明：`.tasks/review/EAAGP-004-v2/decisions/auto-d14-sec-flt-handoff-2026-11-13.md`。
+- **错误码登记（TC-AUTO-02b，2026-11-13 AUTO）**：
+  - `TOOL_STATE_AUDIT_FAILED`：HTTP `POST /api/v1/automation/dispatches/:key/tool-state` 回退被拒（含条件 UPDATE 命中 0 行、重读后判定为回退的并发路径）时，`REJECTED_REGRESSION` 审计（`automation.dispatch.tool_state_synced`）写入失败。状态码 **500**；**fail-closed**：整个事务回滚，派发记录不变、不返回 409。错误体与 GW 拒绝路径同结构：`{"error":{"code":"TOOL_STATE_AUDIT_FAILED","message":"...","requestId":"<Fastify req.id>"}}`。
+  - `TOOL_STATE_CONFLICT`：同一路径条件 UPDATE 命中 0 行、重读后当前值仍落后于尝试值，按当前值重试一次仍未生效。状态码 **409**，事务回滚，错误体沿用 AUTO 既有扁平结构 `{"error":"TOOL_STATE_CONFLICT","message":"..."}`。
+  - 并发路径其余判定同进程内 sync：记录已不存在 → 404 `DISPATCH_NOT_FOUND`；当前已等于尝试值 → 200 `NO_CHANGE`（不写回退审计）；当前已更远 → 409 `TOOL_STATE_REGRESSION` 并写 `REJECTED_REGRESSION` 审计。既有 409 `TOOL_STATE_REGRESSION` 等错误体不变。
+
+## 启动
+
+```bash
+npm install
+npm run migrate      # 按 db/migrations.mjs 为当前库补齐待执行迁移（需 DATABASE_URL；只追加，不删库）
+npm run dev          # 开发热加载
+```
+
+## 状态
+
+- [x] M0-1 schema
+- [x] M1-1 资产 CRUD + 版本 + 命名空间（`src/assets.ts`）
+- [x] M1-2 语义注册表（`src/semantics.ts`）
+- [x] M1-3 岗位档案（`src/presets.ts`）
+- [x] 编译验证：`npm install --ignore-scripts` + `tsc --noEmit` 通过
+- [x] M2-1 实例注册/心跳/注销（`src/instances.ts`）
+- [x] M2-2 运行台账（`src/ledger.ts`）
+- [x] M3-2 RBAC/ABAC 授权（`src/policy.ts`，含 role_assignment 表）
+- [x] M3-1 企业微信 OAuth2 SSO（`src/auth.ts`）
+- [x] M1-5 中心技能库（`src/skills.ts`，供远程 SkillProvider 拉取）
+- [x] M4-1/2/3 评估 + 门禁（`src/eval.ts`）
+- [x] M2-3 运行看板聚合（`src/dashboard.ts`）
+- [x] M3-4 审计导出（`src/audit.ts`）
+- [x] M5-1 Skill 沉淀流水线（`src/flywheel.ts`）
+- [x] M2-5 团队空间（`src/spaces.ts`）
+- [x] M3-3 权限下发 PEP（`bundles/permission-pep/`）
+- [x] M2-4 任务生命周期（`src/tasks.ts`）
+
+## 测试
+
+- 单文件 / 网关相关（可并发）：
+
+```powershell
+& 'C:\Program Files\nodejs\node.exe' --import tsx --test test/gateway-tenant-isolation.test.mjs test/gateway-rules-authz.test.mjs test/gateway-enforcement.test.mjs test/gateway-policy.test.mjs test/dsh-version-lock.test.mjs test/gw02-egress-proxy.test.mjs
+```
+
+- **全量测试必须加 `--test-concurrency=1`（串行）。**
+  - 原因：多个测试文件（automation-dispatch、flt-auto-toolstate、flt-tool-cancel、market-listing、run-legacy-resume、run-tenant-termination、sec-resource-revocation 等）各自用 `embedded-postgres` 启动临时 PostgreSQL。默认并发时它们同时执行 `initdb`，互相卡死，钩子约 190 秒超时，导致大批用例失败（2026-11-13 实测：默认并发 254 项中 95 项失败；串行 254/254 通过，约 200 秒），并会留下孤儿 `initdb` 进程。
+  - 完整命令（Windows PowerShell，在 `governance` 目录）：
+
+```powershell
+& 'C:\Program Files\nodejs\node.exe' --import tsx --test --test-concurrency=1 (Get-ChildItem test -Filter *.test.mjs | ForEach-Object { "test/" + $_.Name })
+```
+
+  - bash 等价：
+
+```bash
+node --import tsx --test --test-concurrency=1 test/*.test.mjs
+```
+
+  - 若曾以并发方式跑失败，先确认没有残留的 `initdb` / `postgres` 进程（Windows：`Get-Process initdb,postgres -ErrorAction SilentlyContinue`）再重跑。
+- 类型检查：`node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit`。
+
+- **下线注（2026-11-13，TC-RUN-10）**：旧 `/tasks` 系列接口已下线，统一返回 410 `DEPRECATED_ENDPOINT`，请改用 `/api/v1/task-runs`。原条目见本文件 README:69。
+
+- **更正（2026-11-13，RUN）**：上方 TC-RUN-10 下线注所写原条目位置「README:69」，因 AUTO 在其前插入 4 行，现应为第 73 行。

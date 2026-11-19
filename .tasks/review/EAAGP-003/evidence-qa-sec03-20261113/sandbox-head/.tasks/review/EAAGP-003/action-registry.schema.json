@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eaagp.local/design/EAAGP-003/action-registry.schema.json",
+  "title": "EAAGP canonical Action registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "registryId", "status", "aliasVersion", "actions", "ambiguousAliases"],
+  "properties": {
+    "schemaVersion": {"const": "action-registry-v1"},
+    "registryId": {"type": "string", "minLength": 1},
+    "status": {"const": "proposed"},
+    "aliasVersion": {"type": "string", "minLength": 1},
+    "actions": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/action"}
+    },
+    "ambiguousAliases": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 2,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx)\\.[a-z0-9]+\\.[a-z0-9]+$"}
+      }
+    }
+  },
+  "$defs": {
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "domain", "resource", "risk", "aliases", "status"],
+      "properties": {
+        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "domain": {"enum": ["ast", "rbr", "sec", "mkt", "fleet", "run", "kcx"]},
+        "resource": {"type": "string", "minLength": 1},
+        "risk": {"enum": ["R0", "R1", "R2", "R3"]},
+        "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "status": {"enum": ["active", "deprecated"]}
+      }
+    }
+  }
+}

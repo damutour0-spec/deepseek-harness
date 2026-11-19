@@ -1,0 +1,236 @@
+/**
+ * 认证模块（M3-1）：企业微信 OAuth2 SSO + 账号同步
+ * 环境变量：WECOM_CORP_ID / WECOM_CORP_SECRET / AUTH_REDIRECT_URI / JWT_SECRET
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { issueToken } from './auth-tokens.js';
+
+export { verifyToken } from './auth-tokens.js';
+
+const WECOM_CORP_ID = process.env.WECOM_CORP_ID ?? '';
+const WECOM_SECRET = process.env.WECOM_CORP_SECRET ?? '';
+const REDIRECT_URI = process.env.AUTH_REDIRECT_URI ?? '';
+const OAUTH_COOKIE = 'mfg_oauth_nonce';
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+
+async function wecomAccessToken(): Promise<string> {
+  const url = `https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid=${WECOM_CORP_ID}&corpsecret=${WECOM_SECRET}`;
+  const res = await fetch(url);
+  const data = (await res.json()) as { access_token?: string };
+  if (!data.access_token) throw new Error('wecom gettoken failed');
+  return data.access_token;
+}
+
+// 发企业微信应用消息（文本）；未配 WECOM_AGENT_ID 时返回 false（不推送）
+export async function sendWecomText(touser: string, content: string): Promise<boolean> {
+  const agentId = process.env.WECOM_AGENT_ID;
+  if (!agentId) return false;
+  try {
+    const at = await wecomAccessToken();
+    const res = await fetch(`https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token=${at}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ touser, msgtype: 'text', agentid: Number(agentId), text: { content } }),
+    });
+    const data = (await res.json()) as { errcode?: number };
+    return data.errcode === 0;
+  } catch {
+    return false;
+  }
+}
+
+export function registerAuth(app: FastifyInstance, pool: Pool) {
+  // state 与浏览器 nonce 均只保存散列；回调时一次性消费，阻止重放和登录 CSRF。
+  app.get('/auth/wecom/login', async (_req, reply) => {
+    if (!WECOM_CORP_ID || !WECOM_SECRET || !REDIRECT_URI) return reply.code(503).send({ error: 'wecom_not_configured' });
+    const state = randomBytes(32).toString('base64url');
+    const nonce = randomBytes(32).toString('base64url');
+    await pool.query('DELETE FROM oauth_login_state WHERE expires_at < now() - interval \'1 day\'');
+    await pool.query('INSERT INTO oauth_login_state (state_hash,browser_nonce_hash,expires_at) VALUES ($1,$2,now()+interval \'10 minutes\')', [hash(state), hash(nonce)]);
+    reply.header('set-cookie', `${OAUTH_COOKIE}=${nonce}; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=600${process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
+    const url =
+      `https://open.weixin.qq.com/connect/oauth2/authorize?appid=${WECOM_CORP_ID}` +
+      `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
+      `&response_type=code&scope=snsapi_base&state=${encodeURIComponent(state)}#wechat_redirect`;
+    return reply.redirect(url);
+  });
+
+  app.get('/auth/wecom/callback', async (req, reply) => {
+    const { code, state } = req.query as { code?: string; state?: string };
+    if (!code || !state) return reply.code(400).send({ error: 'missing_code_or_state' });
+    const cookies = Object.fromEntries((req.headers.cookie ?? '').split(';').map((part) => part.trim().split('=')).filter(([key, value]) => key && value));
+    const nonce = cookies[OAUTH_COOKIE];
+    if (!nonce) return reply.code(401).send({ error: 'oauth_browser_binding_missing' });
+    const consumed = await pool.query(
+      'UPDATE oauth_login_state SET consumed_at=now() WHERE state_hash=$1 AND browser_nonce_hash=$2 AND consumed_at IS NULL AND expires_at>now() RETURNING state_hash',
+      [hash(state), hash(nonce)],
+    );
+    if (!consumed.rows[0]) return reply.code(401).send({ error: 'invalid_or_reused_oauth_state' });
+    reply.header('set-cookie', `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0`);
+    const at = await wecomAccessToken();
+    const uiRes = await fetch(`https://qyapi.weixin.qq.com/cgi-bin/user/getuserinfo?access_token=${at}&code=${code}`);
+    const ui = (await uiRes.json()) as { UserId?: string };
+    if (!ui.UserId) return reply.code(401).send({ error: 'wecom_auth_failed' });
+    await pool.query(`INSERT INTO users (id,name,status) VALUES ($1,$2,'active') ON CONFLICT (id) DO UPDATE SET synced_at=now()`, [ui.UserId, ui.UserId]);
+    const user = await pool.query("SELECT status FROM users WHERE id=$1", [ui.UserId]);
+    if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
+    return { token: issueToken(ui.UserId), userId: ui.UserId };
+  });
+
+  app.get('/auth/me', async (req, reply) => {
+    if (process.env.AUTH_DISABLED === 'true') return { userId: 'dev', roles: ['admin'], tenantIds: ['default'], defaultTenantId: 'default' };
+    const identity = (req as any).auth;
+    if (!identity?.userId) return reply.code(401).send({ error: 'unauthorized' });
+    return {
+      userId: identity.userId, roles: identity.roles ?? [], tenantIds: identity.tenantIds ?? [],
+      defaultTenantId: identity.defaultTenantId ?? null,
+    };
+  });
+
+  app.get('/auth/tenants', async (req, reply) => {
+    if (process.env.AUTH_DISABLED === 'true') return { items: [{ tenantId: 'default', isDefault: true }] };
+    const identity = (req as any).auth;
+    if (!identity?.userId) return reply.code(401).send({ error: 'unauthorized' });
+    const { rows } = await pool.query(`SELECT ut.tenant_id,ut.is_default,t.code,t.name FROM user_tenants ut
+      JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active' ORDER BY ut.tenant_id`, [identity.userId]);
+    return { items: rows.map((row: any) => ({ tenantId: row.tenant_id, isDefault: row.is_default, code: row.code, name: row.name })) };
+  });
+
+  const requireTenantAdmin = (req: any, reply: any): boolean => {
+    if (process.env.AUTH_DISABLED === 'true') return true;
+    const identity = req.auth;
+    if (!identity?.userId) { reply.code(401).send({ error: 'unauthorized' }); return false; }
+    if (!(identity.roles ?? []).includes('admin')) { reply.code(403).send({ error: 'tenant_admin_required' }); return false; }
+    return true;
+  };
+  app.put('/auth/users/:userId/tenants/:tenantId', async (req, reply) => {
+    if (!requireTenantAdmin(req, reply)) return;
+    const { userId, tenantId } = req.params as any;
+    const isDefault = (req.body as any)?.isDefault === true;
+    const target = await pool.query(`SELECT
+      (SELECT status FROM users WHERE id=$1) AS user_status,
+      (SELECT status FROM tenants WHERE id=$2) AS tenant_status`, [userId, tenantId]);
+    if (target.rows[0]?.user_status !== 'active') return reply.code(404).send({ error: 'user_not_active' });
+    if (target.rows[0]?.tenant_status !== 'active') return reply.code(404).send({ error: 'tenant_not_active' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      if (isDefault) await client.query('UPDATE user_tenants SET is_default=false WHERE user_id=$1', [userId]);
+      const { rows } = await client.query(`INSERT INTO user_tenants (user_id,tenant_id,is_default) VALUES ($1,$2,$3)
+        ON CONFLICT (user_id,tenant_id) DO UPDATE SET is_default=EXCLUDED.is_default RETURNING *`, [userId, tenantId, isDefault]);
+      await client.query('COMMIT');
+      return rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  });
+  app.delete('/auth/users/:userId/tenants/:tenantId', async (req, reply) => {
+    if (!requireTenantAdmin(req, reply)) return;
+    const { userId, tenantId } = req.params as any;
+    const { rows } = await pool.query('DELETE FROM user_tenants WHERE user_id=$1 AND tenant_id=$2 RETURNING *', [userId, tenantId]);
+    if (!rows[0]) return reply.code(404).send({ error: 'tenant_membership_not_found' });
+    return { userId, tenantId, revoked: true };
+  });
+
+  // 同步单个企业微信用户（增量/回调共用）
+  async function syncOneUser(at: string, userid: string) {
+    const duRes = await fetch(
+      `https://qyapi.weixin.qq.com/cgi-bin/user/get?access_token=${at}&userid=${userid}`,
+    );
+    const du = (await duRes.json()) as {
+      userid?: string; name?: string; status?: number; department?: number[];
+    };
+    const active = (du.status ?? 1) === 1; // 1=已激活；2/4/5=禁用/未激活/退出
+    const dept = du.department?.[0]?.toString() ?? null;
+    await pool.query(
+      `INSERT INTO users (id, name, dept, status) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, dept=EXCLUDED.dept,
+         status=EXCLUDED.status, synced_at=now()`,
+      [userid, du.name ?? userid, dept, active ? 'active' : 'left'],
+    );
+    return { userid, active, dept };
+  }
+
+  // 组织同步：全量（无参数）或增量（userids 数组，来自企业微信变更回调）
+  app.post('/auth/sync', async (req) => {
+    const b = (req.body ?? {}) as any;
+    const userids = Array.isArray(b.userids) ? (b.userids as string[]) : undefined;
+    const mode = userids ? 'incremental' : 'full';
+    const run = await pool.query('INSERT INTO org_sync_run (mode) VALUES ($1) RETURNING id', [mode]);
+    const runId = run.rows[0].id;
+    let departments = 0;
+    let deactivated = 0;
+    const seen = new Set<string>();
+
+    try {
+      const at = await wecomAccessToken();
+
+      if (userids) {
+        // 增量：只同步回调里变化的 userid
+        for (const uid of userids) {
+          const r = await syncOneUser(at, uid);
+          seen.add(r.userid);
+          if (!r.active) {
+            await pool.query('DELETE FROM role_assignment WHERE user_id=$1', [r.userid]);
+            deactivated += 1;
+          }
+        }
+      } else {
+        // 全量：拉部门 → 成员
+        const deptRes = await fetch(
+          `https://qyapi.weixin.qq.com/cgi-bin/department/list?access_token=${at}`,
+        );
+        const deptData = (await deptRes.json()) as { department?: { id: number; name: string }[] };
+        const dl = deptData.department ?? [];
+        departments = dl.length;
+        for (const d of dl) {
+          const ulRes = await fetch(
+            `https://qyapi.weixin.qq.com/cgi-bin/user/simplelist?access_token=${at}&department_id=${d.id}`,
+          );
+          const ul = (await ulRes.json()) as { userlist?: { userid: string }[] };
+          for (const u of ul.userlist ?? []) {
+            seen.add(u.userid);
+            await syncOneUser(at, u.userid);
+          }
+        }
+
+        // 全量离职吊销：本次名单之外的 active 用户置 left 并删角色
+        const { rows: existing } = await pool.query("SELECT id FROM users WHERE status='active'");
+        for (const u of existing as { id: string }[]) {
+          if (!seen.has(u.id)) {
+            await pool.query("UPDATE users SET status='left' WHERE id=$1", [u.id]);
+            await pool.query('DELETE FROM role_assignment WHERE user_id=$1', [u.id]);
+            deactivated += 1;
+          }
+        }
+      }
+
+      await pool.query(
+        'UPDATE org_sync_run SET departments=$2, users=$3, deactivated=$4, finished_at=now() WHERE id=$1',
+        [runId, departments, seen.size, deactivated],
+      );
+      return { runId, mode, departments, users: seen.size, deactivated };
+    } catch (e: any) {
+      await pool.query('UPDATE org_sync_run SET error=$2, finished_at=now() WHERE id=$1', [runId, e.message]);
+      throw e;
+    }
+  });
+
+  // 单用户吊销（配合企业微信「成员删除」回调，实现即时吊销）
+  app.post('/auth/revoke', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.userId) return reply.code(400).send({ error: 'userId_required' });
+    await pool.query("UPDATE users SET status='left' WHERE id=$1", [b.userId]);
+    await pool.query('DELETE FROM role_assignment WHERE user_id=$1', [b.userId]);
+    return { userId: b.userId, revoked: true };
+  });
+
+  // 同步批次记录
+  app.get('/auth/sync-runs', async () => {
+    const { rows } = await pool.query('SELECT * FROM org_sync_run ORDER BY id DESC LIMIT 50');
+    return rows;
+  });
+}

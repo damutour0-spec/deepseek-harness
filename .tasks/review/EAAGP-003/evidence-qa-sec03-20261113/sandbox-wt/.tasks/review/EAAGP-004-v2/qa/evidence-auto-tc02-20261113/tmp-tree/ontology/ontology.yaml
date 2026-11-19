@@ -1,0 +1,150 @@
+# =============================================================================
+# 本体 DSL 模板（v0.1）— 销售履约域示例
+# 用法：复制为你的业务域模型，按注释修改；用 src/validator.ts 校验。
+# 设计原则见《Ontology建设思路与技术路线》2.3：
+#   对象=名词（只放业务属性） 链接=关系 函数=复合查询 动作=最少化写操作
+# =============================================================================
+
+meta:
+  name: sales-fulfillment
+  domain: 销售履约
+  version: 0.1.0
+  # 向后兼容契约：只加不删；删除走废弃期（deprecatedUntil）
+  compatibility: additive-only
+
+# ---------------------------------------------------------------------------
+# 身份与权限域（角色 → 权限点；校验器会检查所有 permission 引用存在性）
+# ---------------------------------------------------------------------------
+roles:
+  - name: order-viewer            # 只读角色
+    permissions: [read:sales, read:production]
+  - name: order-planner           # 可改交期/可审批
+    permissions: [read:sales, read:production, write:sales:reschedule]
+  - name: order-approver          # 二级审批人
+    permissions: [approve:sales:reschedule]
+
+# ---------------------------------------------------------------------------
+# 对象类型：业务名词，属性只放业务属性；source 指向贴源数据/物化视图
+# ---------------------------------------------------------------------------
+objectTypes:
+  - name: SalesOrder
+    description: 销售订单（canonical 视图，非任何单系统表）
+    # canonical 物化视图：由物化管线按 fieldMappings 归一化生成
+    source: ontology_view_sales_order
+    # 全局稳定键：来自实体解析（MDM），禁止直接使用单系统内部键（规则 V-062）
+    identity: orderNo
+    properties:
+      - { name: orderNo,       type: string,   description: 订单号（全局稳定键，实体解析产物） }
+      - { name: customerId,    type: string,   description: 客户 ID（实体解析统一） }
+      - { name: customerName,  type: string,   description: 客户名称 }
+      - { name: amount,        type: number,   description: 订单金额 }
+      - { name: status,        type: string,   enum: [pending, confirmed, in_production, shipped, closed] }
+      - { name: deliveryDate,  type: date,     description: 承诺交期（canonical，多源裁决后值） }
+    # 字段映射表：canonical 属性 ↔ 各源系统字段；primary 标记主源（值归一化裁决用）
+    fieldMappings:
+      - { property: orderNo,      sources: [{ system: ERP, field: orders.order_no }] }
+      - { property: customerId,   sources: [{ system: ERP, field: orders.customer_id }, { system: CRM, field: customers.id }] }
+      - { property: deliveryDate, sources: [{ system: ERP, field: orders.delivery_date, primary: true }, { system: MES, field: work_orders.due_date }] }
+    links:
+      - { name: toWorkOrders,  to: WorkOrder,  cardinality: one-to-many, label: 生成生产工单 }
+    # 对象级权限：查询时行级过滤（Row-Level Security 语义，运行时强制）
+    permission:
+      read: read:sales
+
+  - name: WorkOrder
+    description: 生产工单（canonical 视图，源自 MES）
+    source: ontology_view_work_order
+    identity: woNo
+    properties:
+      - { name: woNo,          type: string,   description: 工单号（全局稳定键） }
+      - { name: salesOrderNo,  type: string,   description: 关联销售订单号（指向 SalesOrder.orderNo） }
+      - { name: lineId,        type: string,   description: 产线 ID }
+      - { name: qty,           type: number,   description: 生产数量 }
+      - { name: dueDate,       type: date,     description: 计划完成日 }
+      - { name: status,        type: string,   enum: [planned, running, done, blocked] }
+    fieldMappings:
+      - { property: woNo,         sources: [{ system: MES, field: work_orders.wo_no }] }
+      - { property: salesOrderNo, sources: [{ system: MES, field: work_orders.sales_order_no }] }
+      - { property: dueDate,      sources: [{ system: MES, field: work_orders.due_date, primary: true }] }
+    links:
+      - { name: toSalesOrder,  to: SalesOrder, cardinality: many-to-one, label: 归属订单 }
+    permission:
+      read: read:production
+
+# ---------------------------------------------------------------------------
+# 函数类型：只读复合查询（把跨系统 join 封装在函数里，模型少绕路）
+# 命名：domain_query；参数必填 + 行数上限（禁止模型全表扫描）
+# ---------------------------------------------------------------------------
+functions:
+  - name: order_overview
+    description: 查询订单全链路状态（订单 + 关联工单 + 产线进度）
+    params:
+      - { name: customerId, type: string, required: true }
+      - { name: status,     type: string, required: false }
+    returns: [SalesOrder]                       # 返回对象类型（含链接）
+    permission: read:sales
+    maxRows: 100
+    impl:
+      kind: sql                                  # sql | api | graphql
+      sql: |
+        SELECT o.*, w.woNo, w.status AS woStatus, w.dueDate AS woDueDate
+        FROM ontology_view_sales_order o
+        LEFT JOIN ontology_view_work_order w ON w.salesOrderNo = o.orderNo
+        WHERE o.customerId = :customerId
+          AND (:status IS NULL OR o.status = :status)
+        LIMIT :maxRows
+        -- 行级权限由视图层注入：WHERE o.customer_id IN (允许域)
+
+  - name: production_line_status
+    description: 查询产线当前负荷（工单数、进行中数量）
+    params:
+      - { name: lineId, type: string, required: true }
+    returns: [{ name: lineId, type: string }, { name: runningWoCount, type: number }]
+    permission: read:production
+    maxRows: 10
+    impl:
+      kind: api
+      api: { method: GET, url: '{{MES_BASE}}/lines/{{lineId}}/status' }   # 经数据网关
+
+# ---------------------------------------------------------------------------
+# 动作类型：受控的写操作（最少化！只建业务真正需要的写）
+# 每次执行走五段管线：鉴权 → 校验/幂等 → 审批 → 执行 → 审计/补偿
+# ---------------------------------------------------------------------------
+actions:
+  - name: reschedule_order
+    description: 调整销售订单承诺交期（发起变更请求，由 ERP 侧执行）
+    target: SalesOrder
+    params:
+      - { name: orderNo,     type: string, required: true }
+      - { name: newDueDate,  type: date,   required: true }
+      - { name: reason,      type: string, required: true, maxLength: 500 }
+    # 权限语义（修正后）：能"发起"该变更请求；执行权限由源系统保证
+    permission: write:sales:reschedule
+    approval:
+      required: true
+      level: L2                                 # L1 自动放行 / L2 部门主管 / L3 双签
+      policyRef: 'approval:sales:reschedule'    # 平台侧审批：管"Agent 发起"，不管源系统执行
+    validations:                                # 发起前校验（业务规则）
+      - 'order.status in ["pending", "confirmed"]'
+      - 'newDueDate > today()'
+      - 'newDueDate <= today() + 90 days'
+    idempotency: orderNo + ':' + newDueDate     # 幂等键（防重复发起）
+    # ── 执行模式（修正后）：变更请求式（模式 A，推荐默认）────────────
+    # Agent 不代执行：生成 change-request → 路由到对应系统人工队列/审批流
+    # → 业务人员在系统内确认执行 → 回执驱动状态 pending→approved→executed/rejected
+    execution:
+      mode: change-request                       # change-request | managed-api | recommend-only
+      routing:
+        targetSystem: ERP
+        queue: order-delivery-change             # ERP 侧人工处理队列
+        handler: erp.order_delivery_change_workflow   # 源系统自身流程（业务规则/事务在系统内）
+      # 模式 B（受管接口式）示例（高频可自动化操作时启用）：
+      # mode: managed-api
+      # api: { method: POST, url: '{{ERP_BASE}}/business/order-delivery-change' }  # 业务服务，非裸表
+    # 补偿 = 撤销/驳回变更请求（不再需要直接回滚源数据）
+    compensation:
+      onRejected: cancel_change_request
+      steps:
+        - { action: cancel_request, api: { method: POST, url: '{{GATEWAY_BASE}}/change-requests/{{requestId}}/cancel' } }
+    audit:
+      recordBeforeAfter: true                   # 发起快照 + 源系统回执结果，双写审计

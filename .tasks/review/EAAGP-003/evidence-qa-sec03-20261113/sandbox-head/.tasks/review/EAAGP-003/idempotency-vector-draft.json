@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "cross-domain-idempotency-vectors-v1",
+  "status": "PROPOSED_SEC_DRAFT_NOT_SHARED_AUTHORITY",
+  "owner": "Architect Agent C / EAAGP-003",
+  "targetSharedPath": ".tasks/review/validation/cross-domain-idempotency-vectors.json",
+  "uniqueKey": ["tenant_id", "actor_kind", "actor_id", "method", "route_template", "idempotency_key"],
+  "canonicalRequestFields": ["method", "routeTemplate", "pathParameters", "query?", "body"],
+  "canonicalization": "UTF-8; recursive object-key sort; no insignificant whitespace; arrays preserve order unless schema declares a set; method uppercase; route template from server route table",
+  "vectors": [
+    {
+      "id": "IDEM-01-SAME-KEY-SAME-PAYLOAD",
+      "scope": {"tenantId":"tenant_a","actorKind":"human","actorId":"user_a","method":"POST","routeTemplate":"/api/v1/tool-executions","idempotencyKey":"K"},
+      "request": {"method":"POST","routeTemplate":"/api/v1/tool-executions","pathParameters":{},"body":{"amount":10,"target":"account:test"}},
+      "expected": {"requestHash":"sha256:71d61816d3597492029e944b83d9b42de0a53a24ad9df771b5ea471ec2d11efe","outcome":"REPLAY_FIRST_RESPONSE","businessCalls":1}
+    },
+    {
+      "id": "IDEM-02-SAME-KEY-DIFFERENT-PAYLOAD",
+      "scope": {"tenantId":"tenant_a","actorKind":"human","actorId":"user_a","method":"POST","routeTemplate":"/api/v1/tool-executions","idempotencyKey":"K"},
+      "request": {"method":"POST","routeTemplate":"/api/v1/tool-executions","pathParameters":{},"body":{"amount":11,"target":"account:test"}},
+      "expected": {"requestHash":"sha256:9e093ad96469888a7d61ac5b2c52dcd107b0cbd892d6d745e264d0f21ae97254","httpStatus":409,"code":"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD","businessCalls":0}
+    },
+    {
+      "id": "IDEM-03-CROSS-TENANT-ISOLATION",
+      "scope": {"tenantId":"tenant_b","actorKind":"human","actorId":"user_a","method":"POST","routeTemplate":"/api/v1/tool-executions","idempotencyKey":"K"},
+      "request": {"method":"POST","routeTemplate":"/api/v1/tool-executions","pathParameters":{},"body":{"amount":10,"target":"account:test"}},
+      "expected": {"requestHash":"sha256:71d61816d3597492029e944b83d9b42de0a53a24ad9df771b5ea471ec2d11efe","outcome":"INDEPENDENT_RECORD"}
+    },
+    {
+      "id": "IDEM-04-CROSS-ACTOR-KIND-ISOLATION",
+      "scope": {"tenantId":"tenant_a","actorKind":"service","actorId":"user_a","method":"POST","routeTemplate":"/api/v1/tool-executions","idempotencyKey":"K"},
+      "request": {"method":"POST","routeTemplate":"/api/v1/tool-executions","pathParameters":{},"body":{"amount":10,"target":"account:test"}},
+      "expected": {"requestHash":"sha256:71d61816d3597492029e944b83d9b42de0a53a24ad9df771b5ea471ec2d11efe","outcome":"INDEPENDENT_RECORD"}
+    },
+    {
+      "id": "IDEM-05-CROSS-ACTOR-ID-ISOLATION",
+      "scope": {"tenantId":"tenant_a","actorKind":"human","actorId":"user_b","method":"POST","routeTemplate":"/api/v1/tool-executions","idempotencyKey":"K"},
+      "request": {"method":"POST","routeTemplate":"/api/v1/tool-executions","pathParameters":{},"body":{"amount":10,"target":"account:test"}},
+      "expected": {"requestHash":"sha256:71d61816d3597492029e944b83d9b42de0a53a24ad9df771b5ea471ec2d11efe","outcome":"INDEPENDENT_RECORD"}
+    },
+    {
+      "id": "IDEM-06-ROUTE-TEMPLATE-NORMALIZATION",
+      "actualPaths": ["/api/v1/releases/release_001/execute", "/api/v1/releases/release_001/execute/"],
+      "request": {"method":"POST","routeTemplate":"/api/v1/releases/:releaseId/execute","pathParameters":{"releaseId":"release_001"},"body":{"approvalId":"approval_001","round":1}},
+      "expected": {"outcome":"SAME_CANONICAL_REQUEST","registeredRouteRequired":true}
+    },
+    {
+      "id": "IDEM-07-METHOD-AND-ROUTE-ISOLATION",
+      "scopes": [
+        {"tenantId":"tenant_a","actorKind":"human","actorId":"user_a","method":"POST","routeTemplate":"/api/v1/tool-executions","idempotencyKey":"K"},
+        {"tenantId":"tenant_a","actorKind":"human","actorId":"user_a","method":"PUT","routeTemplate":"/api/v1/tool-executions","idempotencyKey":"K"},
+        {"tenantId":"tenant_a","actorKind":"human","actorId":"user_a","method":"POST","routeTemplate":"/api/v1/tool-executions/:id","idempotencyKey":"K"}
+      ],
+      "expected": {"outcome":"THREE_INDEPENDENT_RECORDS"}
+    },
+    {
+      "id": "IDEM-08-LEGACY-GLOBAL-KEY-QUARANTINE",
+      "legacy": {"scope":"GLOBAL_LEGACY","idempotencyKey":"K","tenantId":null,"actorId":null,"actorKind":null},
+      "expected": {"outcome":"LEGACY_QUARANTINED","guessPrincipal":false,"replayLegacyResponse":false,"mergeIntoNewScope":false}
+    }
+  ]
+}

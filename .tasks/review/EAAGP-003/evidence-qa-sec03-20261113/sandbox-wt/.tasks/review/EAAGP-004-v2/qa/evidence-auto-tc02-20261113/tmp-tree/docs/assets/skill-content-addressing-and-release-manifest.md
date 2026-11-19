@@ -1,0 +1,47 @@
+# Skill 内容寻址与 ReleaseManifest 实现说明（T4-ASSET）
+
+- Requirement IDs：REQ-AST-002/007、REQ-EVA-*、TG-12
+- 契约依据：`.tasks/review/EAAGP-004-v2/architect/resource-manifest-contract.md` §2.1/§2.2/§3、ADR-0009（会话资源下发）、ADR-0011
+- 实施日期：2026-11-11；QA 修订轮（P1-1/P2-1/P2-2/P2-3）：2026-11-12　Developer：AST/RBR/EVA Full-stack Developer Agent
+- 状态：已实现并通过 governance 包内自动化测试；待 Manager 集成验收
+
+## 1. Skill 内容寻址（AC-1）
+
+- `governance/src/skill-studio.ts::buildSkillBundle`：Skill 内容冻结为两文件 bundle（`SKILL.md` + canonical `skill.json`），逐文件 `sha256:` 摘要；`contentDigest = digestContent({description, whenToUse, skillMarkdown, outputSchema})`、`filesDigest = digestContent(files)`，语义与契约 §2.1/INV-09 一致（键排序、UTF-8、排除 volatile 字段）。
+- `freezeSkillBundle`：AssetVersion 冻结（`kind='skill'`）在同一事务写入 `skill_bundle` 表（新 migration：`migration-v31-skill-manifest.sql`），bundle 文件同步落对象存储（`storage.ts`，key=`skill-bundle.<filesDigest>`）。同一版本重写仅当 digest 完全一致时幂等，否则 `409 IMMUTABLE_SKILL_VERSION`（INV-03）。
+- `verifySkillBundle`：按存储 bytes 重算 digest 并与 `files_digest`/对象存储双重比对。
+- 旧注册表（`/skills`，M1-5）：POST 即计算 canonical `content_digest` 入库；PATCH 内容变化必须显式提升 `version`，否则 `409 IMMUTABLE_SKILL_VERSION`；GET 返回 `contentDigest`。
+- 路由：`GET /api/v1/skill-studio/versions/:versionId/bundle`、`POST /api/v1/skill-studio/versions/:versionId/verify-bundle`。
+
+## 2. ReleaseManifest 生成（AC-2）
+
+- `governance/src/asset-production.ts::issueReleaseManifest`：Release 进入可发布状态（APPROVED/CANARY/ROLLOUT/ACTIVE）时签发 `eaagp.release-manifest/v1`；类型化 entries（ROLE/SKILL/TOOL/KB/POLICY/RUNTIME/MEMORY，禁止整包——INV-01），SKILL 条目携带 §3.3 metadata（contentDigest/entry/filesDigest/mediaType/size）。
+- 两级 digest 绑定：
+  1. `contentDigest = digestContent(对象去掉 contentDigest/signature)`，覆盖 entries 摘要列表及 `rolePackageDigest`/`releaseContentDigest`/`evaluationDigest`；
+  2. Ed25519 签名按域分隔覆盖 contentDigest：`EAAGP/<schemaVersion>/release-manifest\n<contentDigest>`（复用发布签名密钥体系，`release-signing.ts` 未修改，仅导入）。
+- 不可变与替代：签发后整对象存 `release_manifest`（JSONB `manifest` 列保证按签发语义可重算）；同一 `(tenantId, releaseId)` 仅一个 ACTIVE（部分唯一索引 `release_manifest_active_per_release`）。重签在事务内先 `UPDATE` 旧 ACTIVE→`SUPERSEDED + superseded_by`，再 `INSERT` 新 ACTIVE（顺序颠倒会在真实 PG 触发 23505，QA 回归已覆盖）。
+- 幂等：随机 `releaseManifestId/createdAt` 不再破坏幂等分支——重签前先复用现存 ACTIVE 的身份字段（manifestId/createdAt/createdBy/signingKeyId）重建 body 比对 digest，语义等价则原样返回 `{ unchanged: true }`，不写新行。
+- 返回结构（P2-1）：签发/读取接口返回信封 `{ manifest, contentDigest, status, supersededBy, createdAt, createdBy }`；签名的 `manifest` 对象保持 v1 严格模式纯净（无注入 `status` 等未签名字段），下游对 `manifest` 复算 `computeManifestContentDigest` 恒等于信封 `contentDigest`。
+- 鉴权（P2-2）：`requireReleaseManagementAccess` 守护全部 manifest/评估绑定路由——未认证 `401 AUTH_REQUIRED`；节点证书主体 `403 NODE_PRINCIPAL_FORBIDDEN`（节点侧 manifest 消费路径属 T4-DELIV，需另行设计作用域限定读取）；非 admin 且非 manifest 归属租户成员 `403 TENANT_FORBIDDEN`；`AUTH_DISABLED=true` 仅限隔离开发环境放行。
+- 约束：entries≤512、序列化≤256KiB（`MF_TOO_MANY_ENTRIES`/`MF_TOO_LARGE`）。
+- fail-closed（INV-06）：状态不可发布 `409 RELEASE_NOT_PUBLISHABLE`；无绑定评估 `409 EVALUATION_NOT_BOUND`；评估 digest 漂移 `409 EVALUATION_STALE`；条目不可解析 `422 MF_ENTRY_UNRESOLVED`；验签缺签名 `422 MF_SIGNATURE_MISSING`、密钥不受信 `401 MF_KEY_UNTRUSTED`。
+- 路由：`POST /api/v1/releases/:releaseId/release-manifests`、`GET /api/v1/releases/:releaseId/release-manifest`、`GET /api/v1/release-manifests/:id`、`POST /api/v1/release-manifests/:id/verify`。
+
+## 3. 评估绑定 EvalRun ↔ release（AC-3）
+
+- `runArtifactEvaluation` 支持 `body.releaseId`：校验 release 指向同一 artifact 且 `release.content_digest === artifact.content_digest`（INV-02 版本固定，不符 `409 RELEASE_DIGEST_MISMATCH`），EvalRun 持久化 `release_id`/`release_content_digest`；release 绑定路径同样经 `requireReleaseManagementAccess` 按租户鉴权（P2-2），防止跨租户写入绑定评估。
+- `loadBoundEvaluation`：优先按 `evaluation_runs.release_id` 取最近一次；兼容审批链路已写入的 `package_release.evaluation_run_id`。`status='passed'` 且 digest 精确一致才视为 bound。
+- 路由：`GET /api/v1/releases/:releaseId/evaluation` → `binding: bound | stale | failed | unevaluated`。
+- SessionManifest/Loader/Ready 属 T4-DELIV 范围，本任务只交付生成侧。
+
+## 4. 数据模型（migration-v31-skill-manifest.sql，纯增量、幂等）
+
+- 新表 `skill_bundle`、`release_manifest`（含 ACTIVE 部分唯一索引）；
+- `evaluation_runs` 增列 `release_id`、`release_content_digest`；`skill` 增列 `content_digest`。
+- 回滚：停用新表/新列即可，旧 Skill 存储与既有发布链路不受影响。
+
+## 5. 测试证据（2026-11-12 QA 修订轮）
+
+- 单测：`governance/test/skill-manifest.test.mjs` 16 项通过——AC-1/2/3 全路径 fail-closed、幂等 + UPDATE-before-INSERT 语句序断言（mock 模拟部分唯一索引，23505 即失败）、512 entries/256KiB limits、缺签名/不受信密钥、路由级 401/403（节点主体/跨租户/admin）与信封 digest 复算。
+- 真实 PostgreSQL：`governance/test/skill-manifest-pg.test.mjs` 2 项通过（embedded PG 18.4 + 全量迁移）——schema 守护（手工双插 ACTIVE 必 23505）与签发/幂等重签/漂移重签端到端（QA 回归点）。
+- 全量：`npm.cmd --prefix governance test`（61/61 通过）、`npm.cmd --prefix governance run build` 通过、`test:runtime`（smoke 19/0）、`test:mtls`（10/10 checks）通过；证据见 `.tasks/approved/T4-ASSET/evidence/*-r2.log`。

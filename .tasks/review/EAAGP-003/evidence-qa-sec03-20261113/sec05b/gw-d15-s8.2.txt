@@ -1,0 +1,24 @@
+173|### 8.2 与 SEC
+174|
+175|| # | 问题 | 影响用例 | 阻塞 |
+176||---|---|---|---|
+177|| S1 | 企业 PKI 测试子 CA、证书集（含过期 / 吊销 / 轮换）与 CRL/OCSP 端点由谁签发、何时可用（与 FLT 文档 §9 问题 4 同一问题） | CA 全部 | 是 |
+178|| S2 | 治理面 `rejectUnauthorized:false`（兼容浏览器 SSO）是否接受；是否要求节点 / 代理使用独立的强制 TLS 拒证监听端口 | CA-GW-02/04 | 否 |
+179|| S3 | 出站代理作为服务主体的登记与动作映射（`sec.egress.invoke`），以及其租户口径（见 F3） | CA-GW-01、TEN-02 | 是 |
+180|| S4 | Manager 方案 C（租户级管理角色只能属于一个租户，使用时 `tenantIds.length !== 1` fail-closed）在 `gateway.ts` 的实现授权与测试口径；P1 改动已冻结待 QA，需单独开卡 | TEN-08 | 否（登记为已知差异） |
+181|| S5 | `sessionId` 归属校验来源（会话→租户 / 节点映射）；未接入前审计只记 `claimedSessionId`、`sessionVerified=false` 是否接受 | MCP-05、ENF-03 | 否 |
+182|| S6 | 审计 `data_scope` 新字段（`tenantSource`、`claimedTenantId`、`claimedSessionId`、`sessionVerified`）与代理本地错误码 `GW_EGRESS_*` 是否纳入 SEC-03 §7 原因码统一提案 | 全部 | 否 |
+183|| S7 | 企业 PKI 测试子 CA 签发的证书是否算 E3；还是必须用生产 CA 链 | CA 全部 | 是（决定证据等级） |
+184|| S8 | 权限点映射（TC-D3-SEC-05）接入前，实测只按角色；文档不得宣称可按权限点授予（Manager 裁定 §11 第 3 项）——确认 TEN 用例口径 | TEN-03/04 | 否 |
+185|| S9 | N3：测试环境必须显式设置 `DEPLOYMENT_ENV`，并确认 `AUTH_DISABLED` 反向检查是否在 D-15 前落地 | 全部 | 否 |
+186|| S10 | 与 F5 同：MCP Server 侧鉴权由 SEC 定口径（ToolGrant 凭证 / mTLS 白名单） | MCP-03 | 是 |
+187|
+188|## 9. 已知风险与限制
+189|
+190|- `pinnedIp` 依赖代理配合；本方案以 `gw-egress-proxy.mjs` 为出口。若改用 Squid，Squid 自行解析 DNS，check→connect rebinding 窗口仍在，需另行设计（如 Squid 作为前置，`never_direct` + `cache_peer` 指向 gw-egress-proxy）。
+191|- 代理当前对节点无客户端认证（F4），审计归属到代理身份而非节点。
+192|- 限流计数为进程内，多实例不共享（TEN-09）。
+193|- 防火墙规则错误可能切断治理面 / NATS / DB 连接，必须有带外回滚。
+194|- 本网络 `example.com` 不可解析，测试域名必须在执行前在目标网络确认可达。
+195|
+196|> 追加（2026-11-13，UTC+8）：一期单实例部署约束、代理部署要点与 `tenant:` 前缀约定见 `./GW-deploy-notes-2026-11-13.md`；冒烟证据的待提交版本为 `./evidence-gw02-proxy-smoke-20261113.txt`（与上文引用的 `.log` 内容相同，`.log` 被 `.gitignore` 的 `*.log` 忽略）。

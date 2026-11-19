@@ -1,0 +1,245 @@
+time=2026-11-13 18:02:38 Asia/Shanghai
+HEAD=3c1ed6f13e196fb191a02134ed87810a2e46baff
+HEAD_short=3c1ed6f feat(sec): SEC F1-F3 resource revocation (approve/breakglass/review) + D-18/D-19 wiring
+----- git status --short -----
+ M .tasks/review/EAAGP-001/scenario-validation-report.md
+ M .tasks/review/EAAGP-001/task-order.md
+ M .tasks/review/EAAGP-002/adr-contract-drafts.md
+ M .tasks/review/EAAGP-002/scenario-validation-report.md
+ M .tasks/review/EAAGP-003/action-registry.json
+ M .tasks/review/EAAGP-003/action-registry.schema.json
+ M .tasks/review/EAAGP-003/adr-contract-drafts.md
+ M .tasks/review/EAAGP-003/architecture-design-package.md
+ M .tasks/review/EAAGP-003/data-contracts.schema.json
+ M .tasks/review/EAAGP-003/data-structures.md
+ M .tasks/review/EAAGP-003/human-decision-checklist.md
+ M .tasks/review/EAAGP-003/manager-design-acceptance-results.json
+ M .tasks/review/EAAGP-003/permission-matrix.md
+ M .tasks/review/EAAGP-003/scenario-validation-report.md
+ M .tasks/review/EAAGP-003/sequence-diagrams.md
+ M .tasks/review/EAAGP-003/task-order.md
+ M .tasks/review/EAAGP-003/verification-guide.md
+ M .tasks/review/EAAGP-004-v2/OQ-closure-and-parallel-plan.md
+ M .tasks/review/EAAGP-004-v2/architect/automation-subscription-contract.md
+ M .tasks/review/EAAGP-004-v2/architect/contract-rework/final-round/p1-review-gate.md
+ M .tasks/review/EAAGP-004-v2/architect/scheduling-and-capacity.md
+ M .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md
+ M .tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md
+ M .tasks/review/EAAGP-004-v2/pd-auto/tc-auto-2026-11-13.md
+ M .tasks/review/EAAGP-004-v2/pd-flt/tc-flt-2026-11-13.md
+ M .tasks/review/EAAGP-004-v2/qa/sec-f1-f3-resource-revocation-reverify-2026-11-13.md
+ M .tasks/review/cross-domain-joint-review-check.py
+ M .tasks/review/cross-domain-joint-review-results.json
+ M .tasks/review/validation/results/EAAGP-001.json
+ M .tasks/review/validation/results/EAAGP-002.json
+ M .tasks/review/validation/results/EAAGP-003.json
+ M .tasks/review/validation/sec_scenarios.py
+ M governance/db/migrations.mjs
+ M governance/src/asset-production.ts
+ M governance/src/automation/dispatch.ts
+ M governance/src/gateway.ts
+ M governance/src/skill-studio.ts
+ M governance/src/skills.ts
+ M governance/src/tasks.ts
+ M governance/test/automation-dispatch.test.mjs
+?? .tasks/approved/EAAGP-101-STUDIO-IMPL/qa-review-report.md
+?? .tasks/approved/T4-ASSET/
+?? .tasks/approved/T4-AUTO/
+?? .tasks/approved/T4-CGATE/
+?? .tasks/approved/T4-DELIV/
+?? .tasks/approved/T4-FLT/
+?? .tasks/approved/T4-GW/
+?? .tasks/approved/T4-MKT/
+?? .tasks/approved/T4-RUN/
+?? .tasks/approved/T4-SEC/
+?? .tasks/review/EAAGP-001/demo-script-test-report.md
+?? .tasks/review/EAAGP-001/demo-script.md.bak-20261113-ast02
+?? .tasks/review/EAAGP-001/task-order.md.bak-20261113-1529
+?? .tasks/review/EAAGP-001/tc-d3-arc-01-v21-diff-2026-11-13.md
+?? .tasks/review/EAAGP-002/adr-contract-drafts.md.bak-20261113-1529
+?? .tasks/review/EAAGP-002/tc-d3-arc-02-v21-diff-2026-11-13.md
+?? .tasks/review/EAAGP-003/action-registry.json.bak-20261113-1725
+?? .tasks/review/EAAGP-003/action-registry.json.bak-20261113-1735
+?? .tasks/review/EAAGP-003/action-registry.schema.json.bak-20261113-1725
+?? .tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md
+?? .tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md.bak-20261113-1706
+?? .tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md.bak-20261113-1710
+?? .tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md.bak-20261113-1729
+?? .tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md.bak-20261113-1733
+?? .tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md.bak-20261113-1748
+?? .tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md.bak-20261113-1751
+?? .tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md
+?? .tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md.bak-20261113-1748
+?? .tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md.bak-20261113-1749
+?? .tasks/review/EAAGP-003/architecture-design-package.md.bak-20261113-1729
+?? .tasks/review/EAAGP-003/architecture-design-package.md.bak-20261113-1733
+?? .tasks/review/EAAGP-003/evidence-qa-sec03-20261113/
+?? .tasks/review/EAAGP-003/human-decision-checklist.md.bak-20261113-1703
+?? .tasks/review/EAAGP-003/human-decision-checklist.md.bak-20261113-1711
+?? .tasks/review/EAAGP-003/human-decision-checklist.md.bak-20261113-1729
+?? .tasks/review/EAAGP-003/human-decision-checklist.md.bak-20261113-1733
+?? .tasks/review/EAAGP-003/human-decision-checklist.md.bak-20261113-cancelscope
+?? .tasks/review/EAAGP-003/idempotency-vector-mkt-draft.json
+?? .tasks/review/EAAGP-003/migration-sequence-extension-proposal.json
+?? .tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-1702
+?? .tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-1703
+?? .tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-1725
+?? .tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-1735
+?? .tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-gwp102
+?? .tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-gwp102r
+?? .tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-sec05
+?? .tasks/review/EAAGP-003/qa-arc04-r3-oq01-citation-followup-2026-11-13.md
+?? .tasks/review/EAAGP-003/qa-arc04-r3-oq01-design-reverify-2026-11-13.md
+?? .tasks/review/EAAGP-003/qa-t4-cgate-cond1-correction-reverify-2026-11-13.md
+?? .tasks/review/EAAGP-003/qa-t4-cgate-cond1-sec01-sec02-reverify-2026-11-13.md
+?? .tasks/review/EAAGP-003/qa-t4-cgate.md
+?? .tasks/review/EAAGP-003/run-oq-arc04-2026-11-13.md
+?? .tasks/review/EAAGP-003/sec-03-reconcile-2026-11-13.md
+?? .tasks/review/EAAGP-003/sec-03-reconcile-2026-11-13.md.bak-20261113-1735
+?? .tasks/review/EAAGP-003/sec-03-reconcile-2026-11-13.md.bak-20261113-gwp102
+?? .tasks/review/EAAGP-003/sec-03-reconcile-2026-11-13.md.bak-20261113-gwp102r
+?? .tasks/review/EAAGP-003/sec-03-reconcile-2026-11-13.md.bak-20261113-sec05
+?? .tasks/review/EAAGP-003/sequence-diagrams.md.bak-20261113-1729
+?? .tasks/review/EAAGP-003/sequence-diagrams.md.bak-20261113-1733
+?? .tasks/review/EAAGP-003/t4-cgate-delivery-report.md
+?? .tasks/review/EAAGP-003/t4-cgate-delivery-report.md.bak-20261113-1725
+?? .tasks/review/EAAGP-003/task-order.md.bak-20261113-1659
+?? .tasks/review/EAAGP-003/task-order.md.bak-20261113-1715
+?? .tasks/review/EAAGP-003/task-order.md.bak-20261113-cancelscope
+?? .tasks/review/EAAGP-004-v2/architect/contract-rework/final-round/p1-review-gate.md.bak-20261113-1725
+?? .tasks/review/EAAGP-004-v2/decisions/acceptance-2026-11-13.md.bak-20261113-mgr
+?? .tasks/review/EAAGP-004-v2/decisions/acceptance-2026-11-13.md.bak-20261113-r2
+?? .tasks/review/EAAGP-004-v2/decisions/acceptance-2026-11-13.md.bak-20261113-r3
+?? .tasks/review/EAAGP-004-v2/decisions/auto-d14-sec-flt-handoff-2026-11-13.md
+?? .tasks/review/EAAGP-004-v2/decisions/auto-d14-sec-flt-handoff-2026-11-13.md.bak-20261113-auto-s4note
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-arc04
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d13
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d17
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d18
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d18c
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d19
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d20
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d4
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d4v2
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-mgr
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-s4
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-s6
+?? .tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-s9term
+?? .tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md.bak-20261113-1749
+?? .tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md.bak-20261113-1759
+?? .tasks/review/EAAGP-004-v2/decisions/manager-handover-2026-11-13.md.bak-20261113-mgr
+?? .tasks/review/EAAGP-004-v2/decisions/task-cards-2026-11-13.md.bak-20261113
+?? .tasks/review/EAAGP-004-v2/decisions/task-cards-2026-11-13.md.bak-20261113-gw02
+?? .tasks/review/EAAGP-004-v2/gw/GW-D15-live-env-test-plan-2026-11-13.md
+?? .tasks/review/EAAGP-004-v2/pd-auto/10-auto-human-review-3points.md
+?? .tasks/review/EAAGP-004-v2/pd-deliv/deliv-human-review-3points.md
+?? .tasks/review/EAAGP-004-v2/pd-flt/flt-human-review-3points.md
+?? .tasks/review/EAAGP-004-v2/pd-flt/tc-flt-2026-11-13.md.bak-20261113-1800
+?? .tasks/review/EAAGP-004-v2/pd-gw/gw-human-review-3points.md
+?? .tasks/review/EAAGP-004-v2/pd-mkt/10-mkt-human-review-3points.md
+?? .tasks/review/EAAGP-004-v2/pd-mkt/11-mkt-oq-disposition.md
+?? .tasks/review/EAAGP-004-v2/pd-mkt/12-t4-mkt-kickoff-checklist.md
+?? .tasks/review/EAAGP-004-v2/pd-mkt/13-tc-d3-mkt-01-action-route-reconciliation.md
+?? .tasks/review/EAAGP-004-v2/pd-run/run-human-review-3points.md
+?? .tasks/review/EAAGP-004-v2/pd-sec/15-sec-human-review-3points.md
+?? .tasks/review/EAAGP-004-v2/qa/evidence-auto-tc02-20261113/
+?? .tasks/review/EAAGP-004-v2/qa/evidence-gw-p1-01-20261113/
+?? .tasks/review/EAAGP-004-v2/qa/evidence-mkt-t4-s1-port-20261113/
+?? .tasks/review/EAAGP-004-v2/qa/evidence-run09b-20261113/
+?? .tasks/review/EAAGP-004-v2/qa/evidence-sec-f1f3-20261113/
+?? .tasks/review/EAAGP-004-v2/qa/market-listing.test.mjs.before-qa-fix-2026-11-13
+?? .tasks/review/EAAGP-004-v2/qa/mkt-t4-s1-port-coverage-reverify-2026-11-13.md
+?? .tasks/review/EAAGP-004-v2/qa/mkt-t4-s1-reverify-2026-11-13.md
+?? .tasks/review/EAAGP-004-v2/qa/run-09b-legacy-resume-reverify-2026-11-13.md
+?? .tasks/review/EAAGP-004-v2/qa/sec-f1-f3-resource-revocation-reverify-2026-11-13.md.bak-20261113-qa-l3
+?? .tasks/review/eaagp-001-003-audit-retro-2026-11-13.md
+?? .tasks/review/project-plan-2026-11-13.md.bak-20261113-d13
+?? .tasks/review/tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md
+?? .tasks/review/tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md.bak-20261113-1702
+?? console/src/App.tsx.bak-20261113-ast02
+?? deploy/egress-proxy/gw-egress-proxy.mjs
+?? docs/EAAGP-004-v2-进展-2026-11-13.md
+?? governance/README.md.bak-20261113-auto
+?? governance/TC-AUTO-01-completion.md.bak-20261113-auto
+?? governance/db/migration-v31-market-listing.sql
+?? governance/db/migration-v31-skill-manifest.sql
+?? governance/db/migrations.mjs.bak-20261113-auto
+?? governance/db/migrations.mjs.bak-20261113-flt
+?? governance/scripts/demo-walkthrough-test.mjs.bak-20261113-ast02
+?? governance/scripts/dev-demo-test.mjs
+?? governance/src/automation/dispatch.ts.bak-20261113-auto
+?? governance/src/automation/dispatch.ts.bak-20261113-auto-s4
+?? governance/src/automation/dispatch.ts.bak-20261113-auto-tc02
+?? governance/src/fleet-v1.ts.bak-20261113-run
+?? governance/src/flt-tool-events.ts.bak-20261113-flt
+?? governance/src/gateway.ts.bak-20261113-gwp1
+?? governance/src/gateway.ts.bak-20261113-gwp1b
+?? governance/src/knowledge-studio.ts.bak-20261113-ast02
+?? governance/src/market/
+?? governance/src/sec-resource-revocation.ts.bak-20261113-1644
+?? governance/src/task-run-review.ts.bak-20261113-run
+?? governance/src/task-run-review.ts.bak-20261113-s9sec
+?? governance/src/tasks.ts.bak-20261113-run09b
+?? governance/test/automation-dispatch.test.mjs.bak-20261113-auto
+?? governance/test/automation-dispatch.test.mjs.bak-20261113-auto-g2
+?? governance/test/automation-dispatch.test.mjs.bak-20261113-auto-s4
+?? governance/test/automation-dispatch.test.mjs.bak-20261113-auto-tc02
+?? governance/test/gateway-rules-authz.test.mjs
+?? governance/test/gateway-tenant-isolation.test.mjs
+?? governance/test/gw02-egress-proxy.test.mjs
+?? governance/test/market-listing.test.mjs
+?? governance/test/run-legacy-resume.test.mjs
+?? governance/test/run-tenant-termination.test.mjs.bak-20261113-s9fix
+?? governance/test/run-tenant-termination.test.mjs.bak-20261113-s9sec
+?? governance/test/sec-resource-revocation.test.mjs.bak-20261113-1644
+?? governance/test/skill-manifest-pg.test.mjs
+?? governance/test/skill-manifest.test.mjs
+
+----- uncommitted governance -----
+ M governance/db/migrations.mjs
+ M governance/src/asset-production.ts
+ M governance/src/automation/dispatch.ts
+ M governance/src/gateway.ts
+ M governance/src/skill-studio.ts
+ M governance/src/skills.ts
+ M governance/src/tasks.ts
+ M governance/test/automation-dispatch.test.mjs
+?? governance/README.md.bak-20261113-auto
+?? governance/TC-AUTO-01-completion.md.bak-20261113-auto
+?? governance/db/migration-v31-market-listing.sql
+?? governance/db/migration-v31-skill-manifest.sql
+?? governance/db/migrations.mjs.bak-20261113-auto
+?? governance/db/migrations.mjs.bak-20261113-flt
+?? governance/scripts/demo-walkthrough-test.mjs.bak-20261113-ast02
+?? governance/scripts/dev-demo-test.mjs
+?? governance/src/automation/dispatch.ts.bak-20261113-auto
+?? governance/src/automation/dispatch.ts.bak-20261113-auto-s4
+?? governance/src/automation/dispatch.ts.bak-20261113-auto-tc02
+?? governance/src/fleet-v1.ts.bak-20261113-run
+?? governance/src/flt-tool-events.ts.bak-20261113-flt
+?? governance/src/gateway.ts.bak-20261113-gwp1
+?? governance/src/gateway.ts.bak-20261113-gwp1b
+?? governance/src/knowledge-studio.ts.bak-20261113-ast02
+?? governance/src/market/
+?? governance/src/sec-resource-revocation.ts.bak-20261113-1644
+?? governance/src/task-run-review.ts.bak-20261113-run
+?? governance/src/task-run-review.ts.bak-20261113-s9sec
+?? governance/src/tasks.ts.bak-20261113-run09b
+?? governance/test/automation-dispatch.test.mjs.bak-20261113-auto
+?? governance/test/automation-dispatch.test.mjs.bak-20261113-auto-g2
+?? governance/test/automation-dispatch.test.mjs.bak-20261113-auto-s4
+?? governance/test/automation-dispatch.test.mjs.bak-20261113-auto-tc02
+?? governance/test/gateway-rules-authz.test.mjs
+?? governance/test/gateway-tenant-isolation.test.mjs
+?? governance/test/gw02-egress-proxy.test.mjs
+?? governance/test/market-listing.test.mjs
+?? governance/test/run-legacy-resume.test.mjs
+?? governance/test/run-tenant-termination.test.mjs.bak-20261113-s9fix
+?? governance/test/run-tenant-termination.test.mjs.bak-20261113-s9sec
+?? governance/test/sec-resource-revocation.test.mjs.bak-20261113-1644
+?? governance/test/skill-manifest-pg.test.mjs
+?? governance/test/skill-manifest.test.mjs
+
+----- node -----
+v24.19.0
+which_node=C:\Program Files\nodejs\node.exe

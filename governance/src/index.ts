@@ -31,6 +31,12 @@ import { registerV1 } from './v1.js';
 import { registerRoleDefinitions } from './role-definitions.js';
 import { registerAssetProduction } from './asset-production.js';
 import { registerAssetIdentityRoutes } from './assets/routes.js';
+import { registerToolConnectorRoutes } from './tools/routes.js';
+import { registerOntologyGovernanceRoutes } from './ontologies/routes.js';
+import { registerSchemaGovernanceRoutes } from './schemas/routes.js';
+import { registerVariantGovernanceRoutes } from './variants/routes.js';
+import { registerDependencyGovernanceRoutes } from './dependencies/routes.js';
+import { registerCandidateGovernanceRoutes } from './candidates/routes.js';
 import { registerDomainStudios } from './domain-studios.js';
 import { registerContextStudio } from './context-studio.js';
 import { registerConnectorStudio } from './connector-studio.js';
@@ -60,6 +66,7 @@ import { startOutboxRelay } from './outbox.js';
 import { peerCertificateFingerprint, tlsServerOptions } from './tls.js';
 import { assertProductionConfig } from './production-config.js';
 import { assertRouteSecurityRegistry, registerRoutePep } from './pep.js';
+import { registerLegacyWriteGuard } from './legacy-write-guard.js';
 
 assertProductionConfig();
 // TC-GW-03：requestId 改用 crypto.randomUUID()（替换 Fastify 默认的进程内自增 req-N，进程重启后不再重复）。
@@ -126,6 +133,9 @@ app.addHook('onRequest', async (req, reply) => {
 // 再注册全局 preHandler；Fastify 的 hook 只对之后注册的路由生效，因此必须在模块挂载之前。
 assertRouteSecurityRegistry();
 registerRoutePep(app, pool);
+// EAAGP-003 S7：旧写口登记与可切换停用（默认 warn：只登记，不改变响应；LEGACY_WRITE_GUARD_MODE=enforce
+// 才按域返回 410/404）。必须在模块挂载前注册，Fastify hook 只对之后的路由生效。
+registerLegacyWriteGuard(app);
 registerAssets(app, pool);       // M1-1 资产 CRUD
 registerSemantics(app, pool);    // M1-2 语义注册表
 registerPresets(app, pool);      // M1-3 岗位档案
@@ -150,6 +160,12 @@ registerV1(app, pool);           // v3.1 五层资产模型（/api/v1）
 registerRoleDefinitions(app, pool); // EAAGP-002 B：RoleDefinition definitionJson/revision/If-Match/409/审计（非闭包）
 registerAssetProduction(app, pool); // v3.1 草稿、依赖、评估与 Variant 生产契约
 registerAssetIdentityRoutes(app, pool); // EAAGP-001 S1：/api/v1/assets* 扩展 + asset-shares + asset-audit-events
+registerToolConnectorRoutes(app, pool); // EAAGP-001 S3：Tool 绑定/评估 + Connector 秘密引用/发现/建议/健康
+registerOntologyGovernanceRoutes(app, pool); // EAAGP-001 S5：本体精确版本、import 闭包、映射评审与候选
+registerSchemaGovernanceRoutes(app, pool); // EAAGP-001 S4：Schema 精确版本、方向性验证、字段术语绑定
+registerVariantGovernanceRoutes(app, pool); // EAAGP-001 S6：Variant 详情/编辑/diff/rebase（创建与物化沿用既有入口）
+registerDependencyGovernanceRoutes(app, pool); // EAAGP-001 S7：依赖图／闭包／环检测／只读影响分析
+registerCandidateGovernanceRoutes(app, pool); // EAAGP-001 S8：Candidate 脱敏/通用化/评审/回归/Handoff
 registerDomainStudios(app, pool);  // v3.1 Tool/Skill/Ontology/Knowledge/Modeling 专项工作区
 registerContextStudio(app, pool);  // v3.1 ContextProvider 组合、权限与注入预览
 registerConnectorStudio(app, pool); // v3.1 Connector Studio: metadata sync, health, change proposals

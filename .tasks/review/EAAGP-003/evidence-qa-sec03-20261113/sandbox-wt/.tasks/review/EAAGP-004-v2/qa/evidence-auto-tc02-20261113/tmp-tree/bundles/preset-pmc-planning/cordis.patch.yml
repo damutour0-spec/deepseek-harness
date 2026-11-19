@@ -1,0 +1,23 @@
+- insert:
+    - id: preset-pmc-planning
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: pmc-planning
+        name: 生产计划员（PMC）
+        description: 编制/调整生产计划、交期预警；只读 MES 计划与 SAP 计划数据，写操作需审批。
+        order: 10
+        plugins:
+          - id: pep
+            name: '@mfg/permission-pep'
+            config:
+              presetId: pmc-planning
+              toolAllow:
+                - tool.mes.read_workorder
+                - tool.mes.read_schedule
+                - tool.sap.planning
+              toolDeny:
+                - tool.mes.write_workorder
+              guardWrites: true
+              mcpGateway:
+                url: 'http://localhost:3000'
+                enforce: true

@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EAAGP · Tool Gateway 原型</title>
+<style>
+  :root{
+    --navy:#12141f; --ink:#181818; --paper:#fff; --canvas:#f7f8f7; --line:#dfe2e5; --line2:#c9cdd2;
+    --muted:#68707c; --subtle:#8a919b; --accent:#0f766e; --accent-soft:#e6f2f0;
+    --green:#047857; --green-bg:#d9f2e5; --amber:#b45309; --amber-bg:#fdf0d2; --red:#b91c1c; --red-bg:#fde4e4;
+    --blue:#1d4ed8; --blue-bg:#e3ebfd; --purple:#6d28d9; --purple-bg:#eee7fb;
+    --gray-bg:#eef0f1; --mono:"JetBrains Mono",Consolas,"Microsoft YaHei",monospace;
+    --sans:Inter,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{font:13px/1.5 var(--sans);background:var(--canvas);color:var(--ink);min-width:1080px}
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  button:disabled{cursor:not-allowed;opacity:.45}
+  h1,h2,h3,p{margin:0}
+  a{color:var(--accent);text-decoration:none}
+  ::-webkit-scrollbar{width:7px;height:7px}
+  ::-webkit-scrollbar-thumb{background:#c2c7cd;border-radius:6px}
+  .mono{font-family:var(--mono);font-size:.92em}
+  .app{height:100vh;display:flex;overflow:hidden}
+  .sidebar{width:224px;flex:0 0 224px;background:var(--navy);color:#d9dce5;display:flex;flex-direction:column}
+  .brand{height:68px;padding:0 18px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #292c38}
+  .brand-mark{width:33px;height:33px;display:grid;place-items:center;border:1px solid #535867;color:#22d3ee;font:600 14px var(--mono)}
+  .brand strong{color:#fff;font-size:15px;display:block}
+  .brand small{color:#858b9a;font:9px var(--mono);letter-spacing:.09em}
+  .site{margin:14px 12px 10px;padding:10px;border:1px solid #303441;display:flex;align-items:center;gap:9px}
+  .site i{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+  .site strong{color:#f4f5f8;font-size:12px;display:block}
+  .site small{color:#898f9e;font-size:10px}
+  .nav{display:flex;flex-direction:column;padding:4px 10px;gap:2px}
+  .nav button{height:38px;padding:0 11px;border:0;background:transparent;color:#aeb3c0;display:flex;align-items:center;gap:10px;text-align:left;border-radius:3px;font-size:12px}
+  .nav button:hover{background:#1c202d;color:#fff}
+  .nav button.active{background:#252a37;color:#fff;box-shadow:inset 2px 0 0 #22d3ee}
+  .sidebar-foot{margin-top:auto;padding:12px;border-top:1px solid #292c38;color:#979dab;font-size:10px;line-height:1.6}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh}
+  .topbar{height:58px;flex:0 0 58px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 18px}
+  .topbar h1{font-size:12px}
+  .topbar small{display:block;color:var(--subtle);font:9px var(--mono);letter-spacing:.06em}
+  .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .select,.input{height:31px;border:1px solid var(--line);background:#fff;border-radius:3px;padding:0 8px;font-size:11px}
+  .input:focus,.select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(15,118,110,.12)}
+  .btn{height:31px;padding:0 11px;border:1px solid transparent;border-radius:3px;background:#fff;font-size:11px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .btn-primary{background:var(--navy);border-color:var(--navy);color:#fff}
+  .btn-primary:hover{background:#272b3a}
+  .btn-secondary{border-color:var(--line2);color:#353c46}
+  .btn-secondary:hover{background:#f4f5f5}
+  .btn-danger{color:#991b1b;border-color:#e6b5b5}
+  .btn-sm{height:26px;padding:0 8px;font-size:10px}
+  .btn-ghost{border-color:transparent;background:transparent;color:var(--accent);padding:0 5px}
+  .workspace{flex:1;min-height:0;display:flex}
+  .wsnav{width:184px;flex:0 0 184px;background:#f8f9f8;border-right:1px solid var(--line);display:flex;flex-direction:column}
+  .wsnav .title{padding:18px 16px 10px}
+  .wsnav .title span{font-size:14px;font-weight:650;display:block}
+  .wsnav .title small{color:var(--subtle);font:9px var(--mono);letter-spacing:.1em}
+  .wsnav nav{padding:0 8px;display:flex;flex-direction:column;gap:2px}
+  .wsnav nav button{height:36px;border:0;background:transparent;color:#555e6a;display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;border-radius:3px;font-size:12px;width:100%}
+  .wsnav nav button:hover{background:#eef0ef;color:var(--ink)}
+  .wsnav nav button.active{background:#e4e9e7;color:#0d5f59;font-weight:600}
+  .wsnav .foot{margin:auto 12px 12px;padding-top:12px;border-top:1px solid var(--line);color:var(--subtle);font-size:9.5px;line-height:1.6}
+  .stage{flex:1;min-width:0;overflow:auto;padding:20px 22px 40px}
+  .breadcrumb{color:var(--subtle);font-size:10px;margin-bottom:8px}
+  .page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}
+  .page-title{font-size:21px;font-weight:650;line-height:1.3}
+  .page-sub{color:var(--muted);font-size:11px;margin-top:5px;max-width:760px}
+  .actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end;padding-top:2px}
+  .card{background:#fff;border:1px solid var(--line)}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-bottom:1px solid var(--line);background:#fcfcfc}
+  .card-head h2{font-size:12px;font-weight:650}
+  .card-head .sub{color:var(--subtle);font-size:10px}
+  .card-body{padding:13px}
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;border-radius:10px;padding:1px 7px;border:1px solid transparent;white-space:nowrap}
+  .pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+  .p-green{background:var(--green-bg);color:var(--green);border-color:#a7dfc5}
+  .p-amber{background:var(--amber-bg);color:var(--amber);border-color:#ecd39a}
+  .p-red{background:var(--red-bg);color:var(--red);border-color:#eeb7b7}
+  .p-blue{background:var(--blue-bg);color:var(--blue);border-color:#b9caf5}
+  .p-gray{background:var(--gray-bg);color:#4b5563;border-color:#d7dbdf}
+  .p-purple{background:var(--purple-bg);color:var(--purple);border-color:#d5c4f2}
+  .tag{display:inline-block;padding:1px 6px;background:#f1f3f3;border:1px solid var(--line);color:#556;font-size:9px;border-radius:2px}
+  .mono-tag{font:9px var(--mono);padding:1px 5px;border:1px solid var(--line);background:#f7f8f8;color:#4b5563;border-radius:2px}
+  .digest{font:9px var(--mono);background:#f2f5f4;border:1px solid #e2e7e5;padding:1px 5px;color:#0f5f59;border-radius:2px;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+  .metrics{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--line);background:#fff;margin-bottom:12px}
+  .metric{padding:10px 12px;border-right:1px solid var(--line)}
+  .metric:last-child{border-right:0}
+  .metric span{font-size:9.5px;color:var(--subtle);display:block}
+  .metric b{font:600 20px var(--mono);display:block;margin-top:2px}
+  .metric em{font-style:normal;font-size:9px;color:var(--muted)}
+  .grid2{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+  .banner{display:flex;gap:8px;padding:9px 11px;border:1px solid;border-radius:3px;font-size:10.5px;margin-bottom:12px;line-height:1.6}
+  .b-warn{background:#fffbeb;border-color:#ecd39a;color:#92400e}
+  .b-danger{background:#fef2f2;border-color:#f0c2c2;color:#991b1b}
+  .b-info{background:#eff6ff;border-color:#c7d7f8;color:#1e40af}
+  .b-ok{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+  .b-gray{background:#f8f9f9;border-color:#dfe2e5;color:#4b5563}
+  .filterbar{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+  .search{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;height:31px;padding:0 9px;width:280px;border-radius:3px}
+  .search input{border:0;outline:none;flex:1;font-size:11px;background:transparent}
+  .summary{display:flex;justify-content:space-between;color:var(--muted);font-size:10px;margin-bottom:8px}
+  .table-wrap{background:#fff;border:1px solid var(--line);overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:10.5px}
+  th{text-align:left;font-weight:550;color:var(--subtle);background:#fafbfa;border-bottom:1px solid var(--line);padding:8px 10px;font-size:9px;white-space:nowrap}
+  td{padding:8px 10px;border-bottom:1px solid #eef0f1;vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:#fafcfb}
+  .t-title b{display:block;font-size:10.5px;font-weight:600}
+  .t-title small{color:var(--subtle);font-size:9px}
+  .right{text-align:right}
+  .center{text-align:center}
+  .empty{padding:40px 20px;text-align:center;color:var(--muted);border:1px dashed var(--line2);background:#fcfcfc}
+  .empty h3{font-size:13px;color:var(--ink);margin:0 0 5px}
+  .empty p{font-size:10.5px;line-height:1.6;max-width:470px;margin:0 auto 12px}
+  .error-panel,.deny-panel{background:#fff;border:1px solid var(--line);max-width:650px;margin:30px auto;padding:32px 30px}
+  .error-panel .code,.deny-panel .code{font:9.5px var(--mono);color:var(--red);letter-spacing:.05em}
+  .error-panel h2,.deny-panel h2{font-size:17px;margin:8px 0 6px}
+  .error-panel p,.deny-panel p{color:var(--muted);font-size:11px;line-height:1.7}
+  .reqid{margin-top:11px;font:9px var(--mono);color:var(--subtle)}
+  .skeleton{background:linear-gradient(90deg,#eef0f0 25%,#f6f7f7 37%,#eef0f0 63%);background-size:400% 100%;animation:sk 1.2s ease infinite;border-radius:2px}
+  @keyframes sk{0%{background-position:100% 50%}100%{background-position:0 50%}}
+  .sk-row{height:12px;margin-bottom:10px}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 0}
+  .tab{border:0;border-bottom:2px solid transparent;background:transparent;padding:8px 11px;font-size:11px;color:var(--muted);margin-bottom:-1px}
+  .tab.on{border-bottom-color:var(--accent);color:#0d5f59;font-weight:600}
+  .panel{padding:13px 2px}
+  .kv{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px 12px;font-size:10.5px}
+  .kv dt{color:var(--subtle)}
+  .kv dd{margin:0;color:#333b45;overflow-wrap:anywhere}
+  .field{margin-bottom:13px}
+  .field > label{display:flex;gap:5px;align-items:center;font-size:10.5px;color:#3d4550;font-weight:550;margin-bottom:5px}
+  .field .help{color:var(--subtle);font-size:9.5px;margin-top:4px;line-height:1.5}
+  .field .err{color:var(--red);font-size:9.5px;margin-top:4px}
+  .field .input,.field .select{width:100%}
+  .row{display:flex;align-items:center;gap:8px}
+  .between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+  .chip{display:inline-flex;align-items:center;gap:4px;font:9.5px var(--mono);border:1px solid var(--line);background:#f7f8f8;padding:2px 6px;border-radius:2px}
+  .chip button{border:0;background:transparent;color:var(--subtle);padding:0;font-size:10px}
+  .radio-row{display:flex;gap:14px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line);background:#fbfcfc;border-radius:3px}
+  .radio-row label{font-size:10.5px;display:flex;gap:5px;align-items:center}
+  .checklist{list-style:none;margin:0;padding:0}
+  .checklist li{display:flex;gap:7px;align-items:flex-start;padding:5px 0;border-bottom:1px dashed #eef0f1;font-size:10.5px}
+  .checklist li:last-child{border-bottom:0}
+  .ok{color:var(--green)}
+  .bad{color:var(--red)}
+  .side-card{background:#fff;border:1px solid var(--line);padding:13px;margin-bottom:10px}
+  .side-card h3{font-size:11px;margin-bottom:8px}
+  .side-kv{display:grid;grid-template-columns:80px 1fr;gap:6px 8px;font-size:10px}
+  .side-kv dt{color:var(--subtle)}
+  .side-kv dd{margin:0;color:#333b45;overflow-wrap:anywhere}
+  .footer-note{margin-top:14px;color:var(--subtle);font-size:9.5px;line-height:1.6}
+  .drawer-mask{position:fixed;inset:0;background:rgba(18,20,31,.3);z-index:90}
+  .drawer{position:fixed;right:0;top:0;bottom:0;width:460px;background:#fff;border-left:1px solid var(--line2);z-index:91;display:flex;flex-direction:column;box-shadow:-10px 0 30px rgba(18,20,31,.14)}
+  .drawer-head{height:46px;flex:0 0 46px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-bottom:1px solid var(--line)}
+  .drawer-head b{font-size:12px}
+  .drawer-body{padding:14px;overflow:auto}
+  .drawer-body h4{font-size:10px;color:var(--subtle);font-family:var(--mono);letter-spacing:.06em;margin:14px 0 7px}
+  .modal-mask{position:fixed;inset:0;background:rgba(18,20,31,.4);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px}
+  .modal{width:500px;max-width:100%;background:#fff;border:1px solid var(--line2);box-shadow:0 20px 50px rgba(18,20,31,.25)}
+  .modal-head{padding:13px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .modal-head b{font-size:13px}
+  .modal-body{padding:15px 16px;font-size:11px;line-height:1.7;color:#3d4550}
+  .modal-body ul{margin:6px 0 0 16px;padding:0;color:var(--muted)}
+  .modal-foot{padding:11px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;background:#fcfcfc}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#12141f;color:#fff;padding:9px 14px;font-size:11px;border-radius:3px;z-index:120;display:flex;gap:8px;align-items:center;max-width:70vw}
+  .toast .tick{color:#5eead4}
+  .fab{position:fixed;right:18px;bottom:18px;z-index:80;background:var(--navy);color:#fff;border:1px solid #2b3040;height:34px;padding:0 12px;font-size:11px;border-radius:3px}
+  body.hide-panel .fab{display:none}
+  .state-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+  .state-btn{border:1px solid var(--line);background:#fff;padding:7px 8px;font-size:10px;text-align:left;border-radius:3px}
+  .state-btn.on{border-color:var(--accent);background:var(--accent-soft);color:#0d5f59;font-weight:600}
+  .shortcut{width:100%;border:1px solid var(--line);background:#fff;padding:7px 8px;font-size:10px;text-align:left;margin-bottom:5px;border-radius:3px}
+  .note{font-size:9.5px;color:var(--subtle);line-height:1.6;margin-top:8px}
+  .mode{font:9px var(--mono);padding:1px 6px;border-radius:2px;border:1px solid;white-space:nowrap}
+  .mode-GATEWAY{color:#1d4ed8;border-color:#b9caf5;background:#eff6ff}
+  .mode-LOCAL{color:#6d28d9;border-color:#d5c4f2;background:#f6f1fd}
+  .mode-CONNECTOR{color:#0f5f59;border-color:#b9dcd6;background:#eaf4f2}
+  .risk{font-size:9px;font-weight:600;padding:1px 5px;border:1px solid;border-radius:2px}
+  .risk-HIGH{color:#991b1b;background:#fef2f2;border-color:#f0c2c2}
+  .risk-MEDIUM{color:#92400e;background:#fffbeb;border-color:#ecd39a}
+  .risk-LOW{color:#166534;background:#f0fdf4;border-color:#b7e4c7}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">A/</span><div><strong>Agent 平台</strong><small>TOOL GATEWAY · 原型</small></div></div>
+    <div class="site"><i></i><div><strong>治理控制面 · tenant_qms</strong><small>环境 prod · 工具网关</small></div></div>
+    <nav class="nav" id="globalNav"></nav>
+    <div class="sidebar-foot">Tool Gateway 原型 v0.1<br/>DRAFT · 非生产 · 仅设计走查</div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div><h1 id="topTitle">工具网关</h1><small id="topSub">TOOL REGISTRY · TOOLGRANT · EVIDENCE</small></div>
+      <div class="top-actions">
+        <span class="tag">tenant_qms</span><span class="tag">prod</span>
+        <select class="select" id="roleSelect" aria-label="切换演示身份"></select>
+        <button class="btn btn-secondary btn-sm" data-act="refresh">刷新</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside class="wsnav">
+        <div class="title"><span>工具网关</span><small>TOOL GATEWAY</small></div>
+        <nav id="wsNav"></nav>
+        <div class="foot">三模式 · 参数约束 · 风险<br/>ToolGrant · 本地执行器健康</div>
+      </aside>
+      <main class="stage" id="stage"></main>
+    </div>
+  </div>
+</div>
+<button class="fab" data-act="toggle-drawer">状态模拟</button>
+<div id="overlayRoot"></div>
+<div id="toastRoot"></div>
+<script>
+'use strict';
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const short = (d, n) => { const s = String(d || ''); return s.length > (n || 26) ? s.slice(0, n || 26) + '…' + s.slice(-6) : s; };
+const fake = (seed) => { let h = 2166136261 >>> 0; for (let i = 0; i < String(seed).length; i++) { h ^= String(seed).charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } let out = ''; for (let i = 0; i < 8; i++) { h = Math.imul(h ^ (h >>> 13), 16777619) >>> 0; out += (h >>> 0).toString(16).padStart(8, '0'); } return 'sha256:' + out; };
+const ROLES = {
+  toolAdmin: { name: '工具管理员 · 周工', title: '工具管理员', caps: ['read', 'manage', 'activate', 'grantRead', 'evidenceRead', 'healthRead'] },
+  ops: { name: '平台运维 · 陈工', title: '平台运维', caps: ['read', 'healthRead', 'healthManage', 'evidenceRead', 'grantRead'] },
+  security: { name: '安全管理员 · 李工', title: '安全管理员', caps: ['read', 'grantRead', 'grantRevoke', 'evidenceRead', 'healthRead', 'activate'] },
+  auditor: { name: '审计员 · 王审计', title: '审计员（只读）', caps: ['read', 'grantRead', 'evidenceRead', 'healthRead'] },
+  guest: { name: '访客 · 未授权', title: '访客（无工具网关权限）', caps: [] },
+};
+const TOOLS = [
+  { id: 'tool.sap.create_po', version: '1.4.0', runtime: 'tool.sap.create_po', namespace: 'tool.sap.create_po', mode: 'GATEWAY', risk: 'HIGH', status: 'ACTIVE', owner: 'sap-team', schemaDigest: fake('sap-po'), executor: 'GATEWAY · gw-prod-01', constraints: { schema: true, paths: [], cmds: [], deny: 3, bytes: 1048576, timeout: 60000, workdir: '—' }, dataClass: 'RESTRICTED', approval: 'ALWAYS', offline: 'FORBIDDEN', compensation: 'REQUIRES_MANUAL', updated: '11-11 09:20' },
+  { id: 'local.excel_export', version: '0.9.2', runtime: 'local.excel_export', namespace: 'local.excel_export', mode: 'LOCAL', risk: 'MEDIUM', status: 'ACTIVE', owner: 'finance-it', schemaDigest: fake('excel'), executor: 'executor.quality-worker 3.0.1', constraints: { schema: true, paths: ['/data/qms/**'], cmds: ['python'], deny: 1, bytes: 10485760, timeout: 30000, workdir: 'SANDBOX_ONLY' }, dataClass: 'CONFIDENTIAL', approval: 'RISK_BASED', offline: 'TTL_ONLY', compensation: 'NONE', updated: '11-11 10:12' },
+  { id: 'tool.device.control', version: '0.3.0', runtime: 'tool.device.control', namespace: 'tool.device.control', mode: 'LOCAL', risk: 'HIGH', status: 'DRAFT', owner: 'device-team', schemaDigest: fake('device'), executor: 'executor.device-worker 3.0.0', constraints: { schema: false, paths: [], cmds: [], deny: 0, bytes: 0, timeout: 0, workdir: '—' }, dataClass: 'RESTRICTED', approval: 'ALWAYS', offline: 'FORBIDDEN', compensation: 'REQUIRES_MANUAL', updated: '11-11 10:31' },
+  { id: 'mcp__mes__read_workorder', version: '2.1.0', runtime: 'mcp__mes__read_workorder', namespace: 'mcp__mes__read_workorder', mode: 'CONNECTOR', risk: 'LOW', status: 'ACTIVE', owner: 'mes-team', schemaDigest: fake('mes'), executor: 'connector.mes 2.1.0', constraints: { schema: true, paths: [], cmds: [], deny: 1, bytes: 1048576, timeout: 30000, workdir: '—' }, dataClass: 'INTERNAL', approval: 'NEVER', offline: 'FORBIDDEN', compensation: 'NONE', updated: '11-11 08:05' },
+  { id: 'tool.qms.read_batch', version: '1.1.0', runtime: 'tool.qms.read_batch', namespace: 'tool.qms.read_batch', mode: 'GATEWAY', risk: 'LOW', status: 'ACTIVE', owner: 'qms-team', schemaDigest: fake('qms'), executor: 'GATEWAY · gw-prod-02', constraints: { schema: true, paths: [], cmds: [], deny: 0, bytes: 1048576, timeout: 30000, workdir: '—' }, dataClass: 'INTERNAL', approval: 'NEVER', offline: 'FORBIDDEN', compensation: 'NONE', updated: '11-11 10:42' },
+  { id: 'dsh.write', version: '3.0.0', runtime: 'write', namespace: 'write', mode: 'LOCAL', risk: 'HIGH', status: 'ACTIVE', owner: 'platform', schemaDigest: fake('write'), executor: 'DSH base 3.0.1', constraints: { schema: true, paths: ['/workspace/**'], cmds: [], deny: 2, bytes: 0, timeout: 30000, workdir: 'SANDBOX_ONLY' }, dataClass: 'CONFIDENTIAL', approval: 'RISK_BASED', offline: 'TTL_ONLY', compensation: 'NONE', updated: '11-01 12:00' },
+  { id: 'tool.legacy.mes_old', version: '1.0.0', runtime: 'legacy_mes_old', namespace: 'legacy_mes_old', mode: 'CONNECTOR', risk: 'MEDIUM', status: 'DEPRECATED', owner: 'mes-team', schemaDigest: fake('legacy'), executor: 'connector.mes 2.0.0', constraints: { schema: true, paths: [], cmds: [], deny: 0, bytes: 1048576, timeout: 30000, workdir: '—' }, dataClass: 'INTERNAL', approval: 'NEVER', offline: 'FORBIDDEN', compensation: 'NONE', updated: '10-28 15:11' },
+];
+const EXECUTORS = [
+  { id: 'gw-prod-01', kind: 'GATEWAY', version: '2.4.0', digest: fake('gw1'), resources: '—', tools: 9, heartbeat: '8s', status: 'HEALTHY', capacity: '—', reason: '' },
+  { id: 'gw-prod-02', kind: 'GATEWAY', version: '2.4.0', digest: fake('gw2'), resources: '—', tools: 6, heartbeat: '11s', status: 'HEALTHY', capacity: '—', reason: '' },
+  { id: 'executor.quality-worker', kind: 'LOCAL', version: '3.0.1', digest: fake('qw'), resources: '12', tools: 4, heartbeat: '10s', status: 'HEALTHY', capacity: '6/12', reason: '' },
+  { id: 'executor.device-worker', kind: 'LOCAL', version: '3.0.0', digest: fake('dw'), resources: '3', tools: 2, heartbeat: '4m12s', status: 'UNKNOWN', capacity: '—', reason: 'resource heartbeat expired；版本 3.0.0 低于工具要求 3.0.1' },
+  { id: 'executor.analytics-worker', kind: 'LOCAL', version: '2.9.0', digest: fake('aw'), resources: '2', tools: 1, heartbeat: '3m', status: 'DEGRADED', capacity: '2/2', reason: '负载高、版本不匹配；1 个工具装载失败' },
+  { id: 'connector.mes', kind: 'CONNECTOR', version: '2.1.0', digest: fake('mes-c'), resources: '—', tools: 7, heartbeat: '15s', status: 'HEALTHY', capacity: '—', reason: '' },
+  { id: 'connector.qms', kind: 'CONNECTOR', version: '1.8.0', digest: fake('qms-c'), resources: '—', tools: 3, heartbeat: '2m10s', status: 'DEGRADED', capacity: '—', reason: 'mTLS 握手慢；近 10 分钟 2 次重连' },
+  { id: 'connector.plm', kind: 'CONNECTOR', version: '1.2.0', digest: fake('plm-c'), resources: '—', tools: 2, heartbeat: '—', status: 'UNREACHABLE', capacity: '—', reason: 'connect refused；last error ECONNREFUSED' },
+];
+const GRANTS = [
+  { id: 'tg_9f2a', session: 'ses_8f3c', tool: 'local.excel_export', mode: 'LOCAL', resource: 'dsh_qms_01', dataScope: 'QMS-READ', used: 3, max: 20, expires: '4m12s', epoch: 42, status: 'ACTIVE', verify: 'OK' },
+  { id: 'tg_7c11', session: 'ses_8f3c', tool: 'tool.sap.create_po', mode: 'GATEWAY', resource: '—', dataScope: 'SAP-WRITE', used: 0, max: 1, expires: '1m02s', epoch: 42, status: 'ACTIVE', verify: 'OK' },
+  { id: 'tg_3a02', session: 'ses_1d2f', tool: 'mcp__mes__read_workorder', mode: 'CONNECTOR', resource: '—', dataScope: 'QMS-READ', used: 18, max: 20, expires: '已过期', epoch: 41, status: 'EXPIRED', verify: 'OK' },
+  { id: 'tg_5b01', session: 'ses_0c91', tool: 'tool.device.control', mode: 'LOCAL', resource: 'dsh_dev_02', dataScope: 'DEVICE', used: 2, max: 5, expires: '—', epoch: 43, status: 'REVOKED', verify: 'OK' },
+  { id: 'tg_1d90', session: 'ses_8f3c', tool: 'local.excel_export', mode: 'LOCAL', resource: 'dsh_qms_01', dataScope: 'QMS-READ', used: 0, max: 20, expires: '4m58s', epoch: 42, status: 'UNKNOWN', verify: 'PENDING', reason: '验签服务暂不可用，Grant 状态未确认' },
+];
+const EVIDENCE = [
+  { id: 'tev_001', time: '10:52:03', tool: 'local.excel_export', version: '0.9.2', mode: 'LOCAL', session: 'ses_8f3c', resource: 'dsh_qms_01', decision: 'ALLOW', reason: '', argsHash: fake('args1'), resultHash: fake('res1'), sideEffect: '否', chain: '✓', posted: '已回传', grant: 'tg_9f2a', duration: '2333ms' },
+  { id: 'tev_002', time: '10:51:40', tool: 'tool.sap.create_po', version: '1.4.0', mode: 'GATEWAY', session: 'ses_8f3c', resource: '—', decision: 'DENY', reason: 'TOOL_PARAM_DENIED', argsHash: fake('args2'), resultHash: '—', sideEffect: '否', chain: '✓', posted: '已回传', grant: 'tg_7c11', duration: '12ms' },
+  { id: 'tev_003', time: '10:50:11', tool: 'tool.device.control', version: '0.3.0', mode: 'LOCAL', session: 'ses_0c91', resource: 'dsh_dev_02', decision: 'TIMEOUT', reason: 'TOOL_TIMEOUT', argsHash: fake('args3'), resultHash: '—', sideEffect: '未知', chain: '✓', posted: '待补传', grant: 'tg_5b01', duration: '30000ms' },
+  { id: 'tev_004', time: '10:49:02', tool: 'mcp__mes__read_workorder', version: '2.1.0', mode: 'CONNECTOR', session: 'ses_1d2f', resource: '—', decision: 'ALLOW', reason: '', argsHash: fake('args4'), resultHash: fake('res4'), sideEffect: '否', chain: '✓', posted: '已回传', grant: 'tg_3a02', duration: '842ms' },
+  { id: 'tev_005', time: '10:47:55', tool: 'tool.sap.create_po', version: '1.4.0', mode: 'GATEWAY', session: 'ses_8f3c', resource: '—', decision: 'DENY', reason: 'TOOL_GRANT_INVALID', argsHash: fake('args5'), resultHash: '—', sideEffect: '否', chain: '✓', posted: '已回传', grant: 'tg_7c11', duration: '5ms' },
+];
+let S = null;
+function baseState() {
+  return {
+    page: 'overview', role: 'toolAdmin', scenario: 'normal',
+    filters: { q: '', mode: '', risk: '', status: '' },
+    execFilter: { kind: '', status: '' },
+    grantFilter: { status: '' },
+    evidenceFilter: { decision: '' },
+    selectedTool: 'tool.device.control', detailTab: 'exec',
+    drawer: null, modal: null, toast: null,
+    validation: null, localDisabled: false,
+    review: { test: '' },
+  };
+}
+function can(cap) { return ROLES[S.role].caps.includes(cap); }
+function statusPill(status) {
+  const map = { ACTIVE: ['p-green', 'ACTIVE'], DRAFT: ['p-gray', 'DRAFT'], DEPRECATED: ['p-amber', 'DEPRECATED'], REVOKED: ['p-red', 'REVOKED'], HEALTHY: ['p-green', 'HEALTHY'], DEGRADED: ['p-amber', 'DEGRADED'], UNKNOWN: ['p-amber', 'UNKNOWN'], UNREACHABLE: ['p-red', 'UNREACHABLE'], EXPIRED: ['p-gray', 'EXPIRED'], PENDING: ['p-amber', 'PENDING'] };
+  const v = map[status] || ['p-gray', status];
+  return '<span class="pill ' + v[0] + '">' + esc(v[1]) + '</span>';
+}
+const modeTag = (m) => '<span class="mode mode-' + esc(m) + '">' + esc(m) + '</span>';
+const riskTag = (r) => '<span class="risk risk-' + esc(r) + '">' + esc(r === 'HIGH' ? '高风险' : r === 'MEDIUM' ? '中风险' : '低风险') + '</span>';
+function toolById(id) { return TOOLS.find((t) => t.id === id); }
+function filterTools() {
+  const f = S.filters; const q = f.q.trim().toLowerCase();
+  return TOOLS.filter((t) => (!q || (t.id + ' ' + t.runtime + ' ' + t.owner).toLowerCase().includes(q)) && (!f.mode || t.mode === f.mode) && (!f.risk || t.risk === f.risk) && (!f.status || t.status === f.status));
+}
+function renderChrome() {
+  $('#roleSelect').innerHTML = Object.keys(ROLES).map((k) => '<option value="' + k + '"' + (k === S.role ? ' selected' : '') + '>' + esc(ROLES[k].title + ' · ' + ROLES[k].name.split(' · ')[1]) + '</option>').join('');
+  const global = ['总览', '资产中心', '知识与上下文', '任务、岗位与发布', '工具网关', '运行中心'];
+  $('#globalNav').innerHTML = global.map((g) => '<button class="' + (g === '工具网关' ? 'active' : '') + '" data-act="other">' + esc(g) + '</button>').join('');
+  const items = [['overview', '工具网关总览'], ['registry', '工具注册表'], ['executors', '执行器健康'], ['grants', 'ToolGrant'], ['evidence', '调用证据']];
+  const active = S.page === 'detail' ? 'registry' : S.page;
+  $('#wsNav').innerHTML = items.map((x) => '<button class="' + (active === x[0] ? 'active' : '') + '" data-act="nav" data-page="' + x[0] + '">' + x[1] + '</button>').join('');
+  const titles = { overview: ['工具网关总览', 'HEALTH · MODES · CHANGES'], registry: ['工具注册表', 'TOOL REGISTRY'], detail: ['工具详情与注册编辑器', 'TOOL VERSION'], executors: ['执行器与连接器健康', 'EXECUTORS · CONNECTORS'], grants: ['ToolGrant 监视', 'SHORT TTL · SCOPE · REVOCATION'], evidence: ['调用证据与审计', 'ALLOW / DENY / EVIDENCE CHAIN'] };
+  $('#topTitle').textContent = (titles[S.page] || ['工具网关'])[0];
+  $('#topSub').textContent = (titles[S.page] || ['TOOL GATEWAY'])[1];
+}
+function render() {
+  renderChrome();
+  let html = '';
+  if (S.scenario === 'loading') html = stateLoading();
+  else if (S.scenario === 'error') html = stateError();
+  else if (S.scenario === 'denied') html = stateDenied();
+  else {
+    switch (S.page) {
+      case 'overview': html = pageOverview(); break;
+      case 'registry': html = pageRegistry(); break;
+      case 'detail': html = pageDetail(); break;
+      case 'executors': html = pageExecutors(); break;
+      case 'grants': html = pageGrants(); break;
+      case 'evidence': html = pageEvidence(); break;
+      default: html = pageOverview();
+    }
+    if (S.scenario === 'empty' && ['registry', 'grants', 'evidence', 'executors'].includes(S.page)) html = stateEmpty();
+    if (S.scenario === 'unknown' && S.page === 'executors') html = pageExecutors(true);
+    if (S.scenario === 'unknown' && S.page === 'overview') html = pageOverview(true);
+  }
+  $('#stage').innerHTML = html;
+  renderOverlays();
+}
+function stateLoading() {
+  return '<div class="breadcrumb">工具网关</div><div class="page-head"><div><div class="page-title">读取 Tool Gateway 事实…</div><div class="page-sub">加载失败会进入错误状态；不显示为 0。</div></div></div><div class="table-wrap" style="padding:14px">' + Array.from({ length: 8 }).map(() => '<div class="skeleton sk-row" style="width:' + (50 + Math.random() * 40) + '%"></div>').join('') + '</div>';
+}
+function stateError() {
+  return '<div class="breadcrumb">工具网关</div><div class="error-panel"><div class="code">TOOL_GATEWAY_UNAVAILABLE · HTTP 503</div><h2>Tool Gateway 数据读取失败</h2><p>页面不会把失败显示为「0 个工具」。请稍后重试；如持续失败，请把 requestId 提供给平台值班。</p><div class="reqid">requestId: req_' + short(fake('err')) + ' · 重试不产生业务副作用</div><div style="margin-top:13px"><button class="btn btn-primary" data-act="retry">重试</button></div></div>';
+}
+function stateDenied() {
+  return '<div class="breadcrumb">工具网关</div><div class="deny-panel"><div class="code">TOOL_GATEWAY_FORBIDDEN · HTTP 403</div><h2>无权访问「工具网关」</h2><p>当前身份（' + esc(ROLES[S.role].name) + '）缺少该页面所需能力。菜单隐藏不是授权；深链仍由 SEC PEP 判定并审计。</p><div class="reqid">required: mkt.tool.read / mkt.tool.manage · requestId: req_' + short(fake('deny')) + '</div><div style="margin-top:13px"><button class="btn btn-secondary" data-act="retry">返回</button></div></div>';
+}
+function stateEmpty() {
+  const cfg = {
+    registry: ['暂无工具', '当前筛选条件下没有工具。空数据与读取失败不同；可以清空筛选或注册工具。', 'clear-tools', '清空筛选'],
+    grants: ['暂无 ToolGrant', '当前没有符合条件的 ToolGrant。Grant 由会话 READY 后由 Gateway 签发。', 'clear-grants', '清空筛选'],
+    evidence: ['暂无调用证据', '当前没有符合条件的证据。证据由 Gateway/本地 PEP 回传，不是本地伪造。', 'clear-evidence', '清空筛选'],
+    executors: ['暂无执行器/连接器', '当前没有已注册的执行器或连接器；LOCAL/CONNECTOR 工具将无法加载。', 'clear-exec', '清空筛选'],
+  }[S.page] || ['暂无数据', '当前页面没有可展示的数据。', 'retry', '返回'];
+  return '<div class="breadcrumb">工具网关</div><div class="page-head"><div><div class="page-title">' + esc(cfg[0]) + '</div><div class="page-sub">空数据状态：不显示为 0 条错误，也不泄露无权对象。</div></div></div><div class="empty" style="min-height:320px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:34px;color:#c9cdd2">∅</div><h3>' + esc(cfg[0]) + '</h3><p>' + esc(cfg[1]) + '</p><button class="btn btn-secondary btn-sm" data-act="' + cfg[2] + '">' + cfg[3] + '</button></div>';
+}
+function pageOverview(unknown) {
+  const modes = ['GATEWAY', 'LOCAL', 'CONNECTOR'];
+  const healthy = EXECUTORS.filter((e) => e.status === 'HEALTHY').length;
+  const highRisk = TOOLS.filter((t) => t.risk === 'HIGH').length;
+  const activeGrants = GRANTS.filter((g) => g.status === 'ACTIVE').length;
+  const pendingEvidence = EVIDENCE.filter((e) => e.posted !== '已回传').length;
+  return '<div class="breadcrumb">工具网关 / 总览</div><div class="page-head"><div><div class="page-title">工具网关总览</div><div class="page-sub">工具注册、三模式执行、ToolGrant 与调用证据的统一入口；数据来自 Gateway 事实。</div></div><div class="actions"><span class="tag">数据更新时间 10:56</span><button class="btn btn-secondary btn-sm" data-act="refresh">刷新</button></div></div>' +
+    (unknown ? '<div class="banner b-warn"><span>⚠</span><span>部分执行器心跳未知（2 个）；健康度为 UNKNOWN，不按健康计算。LOCAL 工具装载将 fail-closed。</span></div>' : '') +
+    '<div class="metrics"><div class="metric"><span>工具总数</span><b>' + TOOLS.length + '</b><em>GATEWAY ' + TOOLS.filter((t) => t.mode === 'GATEWAY').length + ' / LOCAL ' + TOOLS.filter((t) => t.mode === 'LOCAL').length + ' / CONNECTOR ' + TOOLS.filter((t) => t.mode === 'CONNECTOR').length + '</em></div><div class="metric"><span>高风险工具</span><b style="color:#b91c1c">' + highRisk + '</b><em>HIGH · 需审批/受管设备</em></div><div class="metric"><span>执行器健康</span><b>' + healthy + '/' + EXECUTORS.length + '</b><em>HEALTHY · DEGRADED 2 · UNKNOWN 1 · UNREACHABLE 1</em></div><div class="metric"><span>活跃 Grant</span><b>' + activeGrants + '</b><em>另有 1 UNKNOWN 待验签</em></div><div class="metric"><span>待回传证据</span><b style="color:#b45309">' + pendingEvidence + '</b><em>TOOL_EVIDENCE_PENDING</em></div></div>' +
+    '<div class="grid2"><div><div class="card" style="margin-bottom:12px"><div class="card-head"><h2>需要关注</h2><span class="sub">按风险排序</span></div><div class="card-body"><ul class="checklist">' +
+    '<li><span class="bad">⚠</span><span><b>2 个高风险工具参数约束不完整</b>：tool.device.control v0.3.0（DRAFT）<button class="btn-ghost" data-act="go-tool" data-id="tool.device.control">查看</button></span></li>' +
+    '<li><span class="bad">⚠</span><span><b>LOCAL 执行器 UNKNOWN</b>：executor.device-worker（心跳 4m12s）<button class="btn-ghost" data-act="nav" data-page="executors">诊断</button></span></li>' +
+    '<li><span class="bad">⚠</span><span><b>ToolGrant 验签待确认</b>：tg_1d90（UNKNOWN）<button class="btn-ghost" data-act="nav" data-page="grants">查看</button></span></li>' +
+    '<li><span class="bad">⚠</span><span><b>证据待补传</b>：tev_003（TIMEOUT，sideEffect 未知）<button class="btn-ghost" data-act="nav" data-page="evidence">查看</button></span></li>' +
+    '</ul></div></div>' +
+    '<div class="card"><div class="card-head"><h2>模式分布</h2><span class="sub">工具数 / 健康</span></div><div class="card-body"><div class="metrics" style="grid-template-columns:repeat(3,1fr);margin:0">' + modes.map((m) => '<div class="metric"><span>' + m + '</span><b>' + TOOLS.filter((t) => t.mode === m).length + '</b><em>' + (m === 'GATEWAY' ? '端点 2/2' : m === 'LOCAL' ? '执行器 2 健康 / 1 UNKNOWN' : '连接器 1 健康 / 1 DEGRADED') + '</em></div>').join('') + '</div></div></div></div>' +
+    '<div><div class="side-card"><h3>最近变更</h3><ul class="checklist"><li><span>·</span>注册 tool.qms.read_batch v1.1.0</li><li><span>·</span>激活 tool.sap.create_po v1.4.0（HIGH）</li><li><span>·</span>吊销 tool.legacy.mes_old v1.0.0</li><li><span>·</span>撤销 Grant tg_5b01</li></ul></div><div class="side-card"><h3>数据边界</h3><div class="note">本页只读 Gateway/ToolRegistry 投影；权限与 ToolGrant 判定由 PEP 完成。UNKNOWN 不按健康计算。</div></div></div></div>';
+}
+function pageRegistry() {
+  const list = filterTools();
+  const rows = list.map((t) => '<tr><td class="t-title"><b>' + esc(t.id) + '</b><small>' + esc(t.runtime) + ' · v' + esc(t.version) + '</small></td><td>' + modeTag(t.mode) + '</td><td>' + riskTag(t.risk) + '</td><td class="small">' + esc(t.executor) + '</td><td>' + (t.constraints.schema ? '<span class="pill p-green">完整</span>' : '<span class="pill p-red">缺失</span>') + '</td><td>' + statusPill(t.status) + '</td><td class="small">' + esc(t.owner) + '</td><td class="tiny">' + esc(t.updated) + '</td><td><button class="btn btn-secondary btn-sm" data-act="go-tool" data-id="' + esc(t.id) + '">' + (t.status === 'DRAFT' && can('manage') ? '编辑' : '查看') + '</button></td></tr>').join('');
+  return '<div class="breadcrumb">工具网关 / 工具注册表</div><div class="page-head"><div><div class="page-title">工具注册表</div><div class="page-sub">统一注册 GATEWAY / LOCAL / CONNECTOR；模式、风险、参数约束与状态是运行时判定依据。</div></div><div class="actions">' + (can('manage') ? '<button class="btn btn-primary" data-act="new-tool">注册工具</button>' : '') + '</div></div>' +
+    '<div class="filterbar"><div class="search">⌕<input id="toolSearch" placeholder="搜索 toolId / runtimeToolName / 所有者" value="' + esc(S.filters.q) + '"></div>' + modeSelect('mode') + riskSelect('risk') + statusSelect('status') + '<button class="btn-ghost btn-sm" data-act="clear-tools">清空筛选</button></div>' +
+    '<div class="summary"><span>共 ' + list.length + ' 个工具 · 31 个版本 · 高风险 ' + list.filter((t) => t.risk === 'HIGH').length + ' · 数据更新时间 10:56</span><span>隐藏/无权对象不计入</span></div>' +
+    (list.length ? '<div class="table-wrap"><table><thead><tr><th>工具 / 版本</th><th>模式</th><th>风险</th><th>执行器 / 连接器</th><th>参数约束</th><th>状态</th><th>所有者</th><th>最近变更</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty"><h3>暂无工具</h3><p>当前筛选条件下没有工具；清空筛选或注册工具。</p></div>') +
+    '<div class="footer-note">高风险工具缺少参数约束时不允许激活；激活后执行模式不可原地修改，必须新版本。</div>';
+}
+function modeSelect(id) { return '<select class="select" id="' + id + '"><option value="">全部模式</option>' + ['GATEWAY', 'LOCAL', 'CONNECTOR'].map((m) => '<option value="' + m + '"' + (S.filters.mode === m ? ' selected' : '') + '>' + m + '</option>').join('') + '</select>'; }
+function riskSelect() { return '<select class="select" id="risk"><option value="">全部风险</option>' + ['HIGH', 'MEDIUM', 'LOW'].map((r) => '<option value="' + r + '"' + (S.filters.risk === r ? ' selected' : '') + '>' + r + '</option>').join('') + '</select>'; }
+function statusSelect() { return '<select class="select" id="status"><option value="">全部状态</option>' + ['ACTIVE', 'DRAFT', 'DEPRECATED', 'REVOKED'].map((s) => '<option value="' + s + '"' + (S.filters.status === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select>'; }
+function pageDetail() {
+  const t = toolById(S.selectedTool) || TOOLS[2];
+  const tabs = [['overview', '概览'], ['exec', '执行与约束'], ['risk', '风险与数据'], ['versions', '版本与证据']];
+  return '<div class="breadcrumb"><a href="#" data-act="nav" data-page="registry">工具注册表</a> / ' + esc(t.id) + ' / v' + esc(t.version) + '</div>' +
+    '<div class="page-head"><div><div class="row" style="gap:6px">' + statusPill(t.status) + riskTag(t.risk) + modeTag(t.mode) + '<span class="tag">' + esc(t.dataClass) + '</span></div><div class="page-title" style="margin-top:5px">' + esc(t.id) + ' <span class="mono" style="font-size:13px;color:#8a919b">v' + esc(t.version) + '</span></div><div class="page-sub">runtimeToolName: <b class="mono">' + esc(t.runtime) + '</b> · owner: ' + esc(t.owner) + ' · schemaDigest: ' + esc(short(t.schemaDigest, 30)) + '</div></div><div class="actions">' + (can('manage') ? '<button class="btn btn-secondary btn-sm" data-act="toggle-edit">编辑草稿</button><button class="btn btn-secondary btn-sm" data-act="validate">校验</button><button class="btn btn-primary btn-sm" data-act="activate">激活</button>' : '') + (can('healthRead') ? '<button class="btn btn-secondary btn-sm" data-act="nav" data-page="executors">执行器健康</button>' : '') + '</div></div>' +
+    '<div class="tabs">' + tabs.map((x) => '<button class="tab ' + (S.detailTab === x[0] ? 'on' : '') + '" data-act="detail-tab" data-tab="' + x[0] + '">' + x[1] + '</button>').join('') + '</div><div class="panel">' + detailPanel(t) + '</div>';
+}
+function detailPanel(t) {
+  if (S.detailTab === 'overview') {
+    return '<div class="grid2"><div class="card"><div class="card-head"><h2>身份与版本</h2><span class="sub">单一事实来源</span></div><div class="card-body"><dl class="kv"><dt>toolId</dt><dd class="mono">' + esc(t.id) + '</dd><dt>toolVersion</dt><dd class="mono">' + esc(t.version) + '</dd><dt>runtimeToolName</dt><dd class="mono">' + esc(t.runtime) + '</dd><dt>namespace</dt><dd class="mono">' + esc(t.namespace) + '</dd><dt>schemaDigest</dt><dd><span class="digest">' + esc(t.schemaDigest) + '</span></dd><dt>资产版本</dt><dd class="mono">av_' + short(fake(t.id), 12) + '（Tool Studio 关联）</dd><dt>所有者</dt><dd>' + esc(t.owner) + '</dd></dl></div></div><div class="side-card"><h3>状态与动作</h3><div class="note">DRAFT → 校验 → 激活 → ACTIVE；变更执行模式/约束需新版本。ACTIVE 不可原地改。</div></div></div>';
+  }
+  if (S.detailTab === 'exec') {
+    const c = t.constraints;
+    const complete = c.schema && (t.mode !== 'LOCAL' || (c.paths.length + c.cmds.length + c.deny) > 0) && c.timeout > 0;
+    return '<div class="grid2"><div class="card"><div class="card-head"><h2>执行模式与参数约束</h2><span class="sub">LOCAL 必须参数约束；GATEWAY/CONNECTOR 按策略</span></div><div class="card-body">' +
+      '<div class="field"><label>执行模式</label><div class="radio-row">' + ['GATEWAY', 'LOCAL', 'CONNECTOR'].map((m) => '<label><input type="radio" name="mode" value="' + m + '"' + (t.mode === m ? ' checked' : '') + (t.status === 'ACTIVE' ? ' disabled' : '') + '> ' + m + '</label>').join('') + '</div><div class="help">激活后不可修改；如需变更，创建新版本。</div></div>' +
+      '<div class="field"><label>执行器 / 连接器</label><input class="input" value="' + esc(t.executor) + '" disabled></div>' +
+      '<div class="field"><label>参数约束</label><div class="row" style="justify-content:space-between"><span class="small">' + (complete ? '<span class="ok">✓ 基础约束完整</span>' : '<span class="bad">✕ 约束缺失，不能激活</span>') + '</span>' + (t.status !== 'ACTIVE' && can('manage') ? '<button class="btn btn-secondary btn-sm" data-act="fill-constraints">补全最小约束（演示）</button>' : '') + '</div>' +
+      '<div class="chips">' + (c.paths.length ? c.paths.map((p) => '<span class="chip">path: ' + esc(p) + '</span>').join('') : '<span class="bad tiny">路径白名单缺失</span>') + (c.cmds.length ? c.cmds.map((p) => '<span class="chip">cmd: ' + esc(p) + '</span>').join('') : '<span class="bad tiny">命令白名单缺失</span>') + '<span class="chip">deny: ' + c.deny + '</span><span class="chip">maxBytes: ' + c.bytes + '</span><span class="chip">timeout: ' + c.timeout + 'ms</span><span class="chip">workdir: ' + esc(c.workdir) + '</span></div></div>' +
+      '<div class="field"><label>补偿 / 离线 / 审批</label><dl class="kv"><dt>补偿</dt><dd>' + esc(t.compensation) + '</dd><dt>离线</dt><dd>' + esc(t.offline) + '</dd><dt>审批策略</dt><dd>' + esc(t.approval) + '</dd></dl></div>' +
+      (S.validation ? '<div class="banner ' + (S.validation.ok ? 'b-ok' : 'b-danger') + '"><span>' + (S.validation.ok ? '✓' : '✕') + '</span><span>' + esc(S.validation.text) + '</span></div>' : '') +
+      '</div></div><div class="side-card"><h3>本地 PEP 校验点</h3><ul class="checklist"><li>ToolGrant 签名/TTL/audience</li><li>toolId + schemaDigest 与 Manifest 一致</li><li>路径/命令白名单、拒绝模式</li><li>数据范围 ⊆ Grant</li><li>次数 / 配额</li></ul><div class="note">参数约束在 Gateway 与本地 PEP 双向校验；高风险工具仅受管设备。</div></div></div>';
+  }
+  if (S.detailTab === 'risk') {
+    return '<div class="grid2"><div class="card"><div class="card-head"><h2>风险与数据</h2><span class="sub">HIGH 需审批/受管设备</span></div><div class="card-body"><dl class="kv"><dt>风险等级</dt><dd>' + riskTag(t.risk) + '</dd><dt>数据分类</dt><dd>' + esc(t.dataClass) + '</dd><dt>审批策略</dt><dd>' + esc(t.approval) + '</dd><dt>数据外发</dt><dd>' + (t.risk === 'HIGH' ? '默认禁止进入模型上下文（需策略）' : '按 dataFlowPolicy') + '</dd><dt>补偿</dt><dd>' + esc(t.compensation) + '</dd></dl>' + (t.risk === 'HIGH' ? '<div class="banner b-warn" style="margin-top:10px"><span>⚠</span><span>高风险工具：默认仅受管设备/专用 worker；高风险写操作需逐次审批或短期 token。</span></div>' : '') + '</div></div><div class="side-card"><h3>校验规则</h3><div class="note">高风险无参数约束或审批策略为 NEVER 时禁止 ACTIVE。数据外发/证据粒度按策略与 OQ-38/40 待确认。</div></div></div>';
+  }
+  return '<div class="card"><div class="card-head"><h2>版本历史</h2><span class="sub">已有版本不可变；新变更=新版本</span></div><div class="card-body"><div class="table-wrap"><table><thead><tr><th>版本</th><th>状态</th><th>模式</th><th>风险</th><th>变更</th><th>时间</th></tr></thead><tbody><tr><td class="mono">v' + esc(t.version) + '</td><td>' + statusPill(t.status) + '</td><td>' + modeTag(t.mode) + '</td><td>' + riskTag(t.risk) + '</td><td>当前版本</td><td class="tiny">' + esc(t.updated) + '</td></tr><tr><td class="mono">v0.2.0</td><td>' + statusPill('DEPRECATED') + '</td><td>' + modeTag(t.mode) + '</td><td>' + riskTag(t.risk) + '</td><td>新增本地约束</td><td class="tiny">10-30 09:20</td></tr></tbody></table></div><div class="note">最近证据：见 <a href="#" data-act="nav" data-page="evidence">调用证据</a>；Grant：见 <a href="#" data-act="nav" data-page="grants">ToolGrant</a>。</div></div></div>';
+}
+function pageExecutors(forceUnknown) {
+  const filter = S.execFilter;
+  const list = EXECUTORS.filter((e) => (!filter.kind || e.kind === filter.kind) && (!filter.status || e.status === filter.status));
+  const counts = { HEALTHY: 0, DEGRADED: 0, UNKNOWN: 0, UNREACHABLE: 0 };
+  EXECUTORS.forEach((e) => counts[e.status]++);
+  return '<div class="breadcrumb">工具网关 / 执行器与连接器健康</div><div class="page-head"><div><div class="page-title">执行器与连接器健康</div><div class="page-sub">LOCAL 执行器、CONNECTOR 连接器、GATEWAY 端点；心跳未知时显示 UNKNOWN，不按健康计算。</div></div><div class="actions"><select class="select" id="execKind"><option value="">全部类型</option>' + ['LOCAL', 'CONNECTOR', 'GATEWAY'].map((k) => '<option value="' + k + '"' + (filter.kind === k ? ' selected' : '') + '>' + k + '</option>').join('') + '</select><select class="select" id="execStatus"><option value="">全部状态</option>' + ['HEALTHY', 'DEGRADED', 'UNKNOWN', 'UNREACHABLE'].map((k) => '<option value="' + k + '"' + (filter.status === k ? ' selected' : '') + '>' + k + '</option>').join('') + '</select><button class="btn btn-secondary btn-sm" data-act="refresh">刷新</button></div></div>' +
+    (S.localDisabled ? '<div class="banner b-danger"><span>⚠</span><span>LOCAL 模式已禁用（运维操作，演示）：所有 LOCAL 工具拒绝新调用，现有 Grant 失效；回滚策略为仅 GATEWAY。</span></div>' : '') +
+    (forceUnknown || S.scenario === 'unknown' ? '<div class="banner b-warn"><span>⚠</span><span>UNKNOWN：2 个执行器/连接器心跳或状态未知（executor.device-worker、connector.plm）。健康度不按 HEALTHY 计算；依赖工具在会话装载中 fail-closed，不静默回退版本。</span></div>' : '') +
+    '<div class="metrics" style="grid-template-columns:repeat(4,1fr)"><div class="metric"><span>HEALTHY</span><b>' + counts.HEALTHY + '</b></div><div class="metric"><span>DEGRADED</span><b style="color:#b45309">' + counts.DEGRADED + '</b></div><div class="metric"><span>UNKNOWN</span><b style="color:#b45309">' + counts.UNKNOWN + '</b></div><div class="metric"><span>UNREACHABLE</span><b style="color:#b91c1c">' + counts.UNREACHABLE + '</b></div></div>' +
+    '<div class="table-wrap"><table><thead><tr><th>执行器 / 连接器</th><th>类型</th><th>版本 / digest</th><th>关联资源</th><th>已加载工具</th><th>最后心跳</th><th>容量</th><th>状态</th><th>操作</th></tr></thead><tbody>' + list.map((e) => '<tr><td class="t-title"><b>' + esc(e.id) + '</b><small>' + (e.reason || '—') + '</small></td><td>' + modeTag(e.kind === 'LOCAL' ? 'LOCAL' : e.kind === 'CONNECTOR' ? 'CONNECTOR' : 'GATEWAY') + '</td><td class="mono tiny">' + esc(e.version) + '<br/>' + esc(short(e.digest, 18)) + '</td><td class="tiny">' + esc(e.resources) + '</td><td class="tiny">' + e.tools + '</td><td class="tiny">' + esc(e.heartbeat) + '</td><td class="tiny">' + esc(e.capacity) + '</td><td>' + statusPill(e.status) + '</td><td><button class="btn btn-secondary btn-sm" data-act="exec-detail" data-id="' + esc(e.id) + '">诊断</button></td></tr>').join('') + '</tbody></table></div>' +
+    '<div class="footer-note">UNKNOWN ≠ 健康：心跳超时/版本不匹配会导致工具装载 fail-closed；运维可禁用 LOCAL 模式回滚。</div>';
+}
+function pageGrants() {
+  const filter = S.grantFilter.status;
+  const list = GRANTS.filter((g) => !filter || g.status === filter);
+  return '<div class="breadcrumb">工具网关 / ToolGrant</div><div class="page-head"><div><div class="page-title">ToolGrant 监视</div><div class="page-sub">短 TTL、绑定 session/resource/tool/schema；Grant 由会话 READY 后签发，本页只查看/撤销，不手工创建。</div></div><div class="actions"><select class="select" id="grantStatus"><option value="">全部状态</option>' + ['ACTIVE', 'EXPIRED', 'REVOKED', 'UNKNOWN'].map((s) => '<option value="' + s + '"' + (filter === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></div></div>' +
+    '<div class="table-wrap"><table><thead><tr><th>Grant</th><th>会话 / 任务</th><th>工具 / 版本</th><th>模式</th><th>资源</th><th>数据范围</th><th>次数</th><th>到期</th><th>状态</th><th>操作</th></tr></thead><tbody>' + list.map((g) => '<tr><td class="mono tiny">' + esc(g.id) + '<div class="tiny" style="color:#8a919b">epoch ' + g.epoch + '</div></td><td class="mono tiny">' + esc(g.session) + '</td><td class="t-title"><b>' + esc(g.tool) + '</b><small>v' + esc((toolById(g.tool) || {}).version || '—') + '</small></td><td>' + modeTag(g.mode) + '</td><td class="mono tiny">' + esc(g.resource) + '</td><td class="mono tiny">' + esc(g.dataScope) + '</td><td class="tiny">' + g.used + '/' + g.max + '</td><td class="tiny">' + esc(g.expires) + '</td><td>' + statusPill(g.status) + (g.verify === 'PENDING' ? '<div class="tiny" style="color:#b45309">验签待确认</div>' : '') + '</td><td><button class="btn btn-secondary btn-sm" data-act="grant-detail" data-id="' + esc(g.id) + '">详情</button>' + (can('grantRevoke') && g.status === 'ACTIVE' ? ' <button class="btn btn-danger btn-sm" data-act="grant-revoke" data-id="' + esc(g.id) + '">撤销</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<div class="footer-note">Grant 已过期/撤销后调用立即 DENY；运行中调用按终止策略处理。UNKNOWN 表示验签/状态未确认，不显示为 ACTIVE。</div>';
+}
+function pageEvidence() {
+  const filter = S.evidenceFilter.decision;
+  const list = EVIDENCE.filter((e) => !filter || e.decision === filter);
+  return '<div class="breadcrumb">工具网关 / 调用证据与审计</div><div class="page-head"><div><div class="page-title">调用证据与审计</div><div class="page-sub">ALLOW/DENY/TIMEOUT/TERMINATED；参数/结果默认哈希；证据链连续、回传状态可查。</div></div><div class="actions"><select class="select" id="evDecision"><option value="">全部决策</option>' + ['ALLOW', 'DENY', 'TIMEOUT', 'TERMINATED'].map((d) => '<option value="' + d + '"' + (filter === d ? ' selected' : '') + '>' + d + '</option>').join('') + '</select><button class="btn btn-secondary btn-sm" data-act="export">导出（再授权）</button></div></div>' +
+    '<div class="table-wrap"><table><thead><tr><th>时间</th><th>工具 / 版本</th><th>模式</th><th>会话 / 资源</th><th>决策</th><th>参数 / 结果哈希</th><th>副作用</th><th>证据链</th><th>回传</th><th>操作</th></tr></thead><tbody>' + list.map((e) => '<tr><td class="mono tiny">' + esc(e.time) + '</td><td class="t-title"><b>' + esc(e.tool) + '</b><small>v' + esc(e.version) + '</small></td><td>' + modeTag(e.mode) + '</td><td class="mono tiny">' + esc(e.session) + '<br/>' + esc(e.resource) + '</td><td>' + (e.decision === 'ALLOW' ? '<span class="pill p-green">ALLOW</span>' : e.decision === 'DENY' ? '<span class="pill p-red">DENY</span>' : '<span class="pill p-amber">' + esc(e.decision) + '</span>') + (e.reason ? '<div class="tiny" style="color:#8a919b">' + esc(e.reason) + '</div>' : '') + '</td><td class="tiny"><span class="digest">' + esc(short(e.argsHash, 16)) + '</span><br/><span class="digest">' + esc(short(e.resultHash, 16)) + '</span></td><td class="tiny">' + esc(e.sideEffect) + '</td><td>' + (e.chain === '✓' ? '<span class="ok">✓</span>' : '<span class="bad">✕</span>') + '</td><td>' + (e.posted === '已回传' ? '<span class="pill p-green">已回传</span>' : '<span class="pill p-amber">待补传</span>') + '</td><td><button class="btn btn-secondary btn-sm" data-act="ev-detail" data-id="' + esc(e.id) + '">详情</button></td></tr>').join('') + '</tbody></table></div>' +
+    '<div class="footer-note">证据链用于防篡改/漏报；回传失败不重放副作用。原文/导出需要再授权并记录审计。</div>';
+}
+function renderOverlays() {
+  let html = '';
+  if (S.drawer) {
+    const e = EXECUTORS.find((x) => x.id === S.drawer);
+    html += '<div class="drawer-mask" data-act="close-drawer"></div><aside class="drawer"><div class="drawer-head"><b>执行器诊断</b><button class="btn btn-secondary btn-sm" data-act="close-drawer">关闭</button></div><div class="drawer-body"><h4>' + esc(e.id) + '</h4><dl class="side-kv"><dt>类型</dt><dd>' + esc(e.kind) + '</dd><dt>版本</dt><dd class="mono">' + esc(e.version) + '</dd><dt>digest</dt><dd><span class="digest">' + esc(e.digest) + '</span></dd><dt>状态</dt><dd>' + statusPill(e.status) + '</dd><dt>最后心跳</dt><dd>' + esc(e.heartbeat) + '</dd><dt>容量</dt><dd>' + esc(e.capacity) + '</dd><dt>已加载工具</dt><dd>' + e.tools + '</dd><dt>诊断</dt><dd>' + esc(e.reason || '—') + '</dd></dl><h4>影响</h4><div class="note">UNKNOWN/DEGRADED 时，依赖该执行器的工具在会话装载中 fail-closed；不会静默回退版本。高风险 LOCAL 工具仅受管设备/专用 worker。</div><div class="row" style="margin-top:12px"><button class="btn btn-secondary btn-sm" data-act="retry-heartbeat">重试心跳（只读）</button>' + (can('healthManage') && !S.localDisabled ? '<button class="btn btn-danger btn-sm" data-act="disable-local">禁用 LOCAL 模式</button>' : '') + '</div></div></aside>';
+  }
+  if (S.modal) {
+    html += '<div class="modal-mask"><div class="modal"><div class="modal-head"><b>' + esc(S.modal.title) + '</b><button class="btn btn-secondary btn-sm" data-act="close-modal">✕</button></div><div class="modal-body">' + S.modal.body + '</div><div class="modal-foot"><button class="btn btn-secondary" data-act="close-modal">取消</button><button class="btn ' + (S.modal.danger ? 'btn-danger' : 'btn-primary') + '" data-act="modal-confirm">' + esc(S.modal.confirm || '确认') + '</button></div></div></div>';
+  }
+  $('#overlayRoot').innerHTML = html;
+  const root = $('#toastRoot');
+  root.innerHTML = S.toast ? '<div class="toast"><span class="tick">✓</span><span>' + esc(S.toast) + '</span></div>' : '';
+}
+let toastTimer = null;
+function toast(msg) { S.toast = msg; renderOverlays(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; renderOverlays(); }, 3500); }
+function closeModal() { S.modal = null; renderOverlays(); }
+function openModal(o) { S.modal = o; renderOverlays(); }
+function go(page) { S.page = page; S.scenario = 'normal'; render(); $('#stage').scrollTop = 0; }
+function openTool(id) { S.selectedTool = id; S.page = 'detail'; S.detailTab = 'exec'; S.validation = null; render(); }
+function openGrant(id) {
+  const g = GRANTS.find((x) => x.id === id);
+  openModal({ title: 'ToolGrant ' + g.id, confirm: '关闭', body: '<dl class="kv"><dt>会话</dt><dd class="mono">' + esc(g.session) + '</dd><dt>资源</dt><dd class="mono">' + esc(g.resource) + '</dd><dt>工具</dt><dd class="mono">' + esc(g.tool) + '</dd><dt>数据范围</dt><dd class="mono">' + esc(g.dataScope) + '</dd><dt>次数</dt><dd>' + g.used + '/' + g.max + '</dd><dt>到期</dt><dd>' + esc(g.expires) + '</dd><dt>撤销代次</dt><dd class="mono">' + g.epoch + '</dd><dt>验签</dt><dd>' + (g.verify === 'OK' ? '<span class="ok">✓ 有效</span>' : '<span style="color:#b45309">PENDING / 未确认</span>') + '</dd><dt>状态</dt><dd>' + statusPill(g.status) + '</dd></dl>' + (g.reason ? '<div class="banner b-warn" style="margin-top:10px">' + esc(g.reason) + '</div>' : '') + '<div class="note">撤销将立即拒绝后续调用；运行中调用按终止策略处理。</div>', onConfirm: closeModal });
+}
+function openEvidence(id) {
+  const e = EVIDENCE.find((x) => x.id === id);
+  openModal({ title: '调用证据 ' + e.id, confirm: '关闭', body: '<dl class="kv"><dt>工具</dt><dd class="mono">' + esc(e.tool) + ' v' + esc(e.version) + '</dd><dt>模式</dt><dd>' + esc(e.mode) + '</dd><dt>会话/资源</dt><dd class="mono">' + esc(e.session) + ' / ' + esc(e.resource) + '</dd><dt>Grant</dt><dd class="mono">' + esc(e.grant) + '</dd><dt>决策</dt><dd>' + esc(e.decision) + (e.reason ? ' · ' + esc(e.reason) : '') + '</dd><dt>参数哈希</dt><dd><span class="digest">' + esc(e.argsHash) + '</span></dd><dt>结果哈希</dt><dd><span class="digest">' + esc(e.resultHash) + '</span></dd><dt>副作用</dt><dd>' + esc(e.sideEffect) + '</dd><dt>证据链</dt><dd>' + esc(e.chain) + ' 连续</dd><dt>回传</dt><dd>' + esc(e.posted) + '</dd><dt>时长</dt><dd>' + esc(e.duration) + '</dd></dl><div class="note">参数/结果原文默认脱敏；查看原文需再授权并记录审计。证据链用于防篡改/漏报。</div>', onConfirm: closeModal });
+}
+function renderOverlaysLegacy() {}
+function validateTool() {
+  const t = toolById(S.selectedTool);
+  const c = t.constraints;
+  const errs = [];
+  if (!c.schema) errs.push('参数 JSON Schema 缺失');
+  if (t.mode === 'LOCAL' && c.paths.length + c.cmds.length + c.deny === 0) errs.push('LOCAL 工具缺少路径/命令白名单或拒绝模式');
+  if (c.timeout <= 0) errs.push('timeout 未配置');
+  if (t.risk === 'HIGH' && t.approval === 'NEVER') errs.push('高风险工具审批策略不能为 NEVER');
+  if (errs.length) { S.validation = { ok: false, text: '校验失败：' + errs.join('；') }; toast('校验未通过：' + errs.length + ' 项'); }
+  else { S.validation = { ok: true, text: '校验通过：schema/约束/风险/审批策略满足激活条件（服务端复算 digest）。' }; toast('校验通过'); }
+  render();
+}
+function activateTool() {
+  const t = toolById(S.selectedTool);
+  if (!S.validation || !S.validation.ok) { toast('请先通过校验'); return; }
+  openModal({ title: '激活 ' + t.id + ' v' + t.version, danger: t.risk === 'HIGH', confirm: '提交校验并激活', body: '<p>将 <b>' + esc(t.id) + ' v' + esc(t.version) + '</b> 激活为 <b>ACTIVE</b>？</p><ul><li>模式：' + esc(t.mode) + '；风险：' + esc(t.risk) + '；数据分类：' + esc(t.dataClass) + '</li><li>执行器/连接器：' + esc(t.executor) + '</li><li>参数约束：' + (t.constraints.schema ? '已有基础约束' : '缺失') + '</li><li>审计：记录激活人/时间/版本/digest；不改变其他版本</li></ul><p style="margin-top:7px">激活后执行模式不可原地修改；高风险工具按审批策略逐次/按风险审批。</p>', onConfirm: () => { t.status = 'ACTIVE'; closeModal(); S.validation = { ok: true, text: '已激活：服务端复算 schemaDigest 并写审计（演示）。' }; toast('已激活 ' + t.id + ' v' + t.version); render(); } });
+}
+function revokeGrant(id) {
+  const g = GRANTS.find((x) => x.id === id);
+  openModal({ title: '撤销 ToolGrant ' + g.id, danger: true, confirm: '确认撤销', body: '<p>撤销后将：</p><ul><li>立即拒绝后续调用（DENY）；</li><li>revocationEpoch +1，并推送到资源；</li><li>运行中调用按终止策略处理（安全点/partial）；</li><li>历史证据保留，按权限可查。</li></ul>', onConfirm: () => { g.status = 'REVOKED'; g.epoch += 1; closeModal(); toast('已撤销 ' + g.id + '，revocationEpoch=' + g.epoch + '（演示）'); render(); } });
+}
+function disableLocal() {
+  openModal({ title: '禁用 LOCAL 模式', danger: true, confirm: '确认禁用', body: '<p>影响：</p><ul><li>所有 LOCAL 工具拒绝新调用；</li><li>现有 ToolGrant 失效，相关会话装载 fail-closed；</li><li>GATEWAY/CONNECTOR 不受影响；</li><li>回滚策略：仅 GATEWAY（ADR-12）。</li></ul>', onConfirm: () => { S.localDisabled = true; S.drawer = null; closeModal(); toast('LOCAL 模式已禁用（演示）'); render(); } });
+}
+function exportEvidence() {
+  openModal({ title: '导出证据（再授权）', confirm: '授权并导出', body: '<div class="field"><label>导出范围</label><select class="select"><option>当前筛选结果</option><option>最近 24 小时</option></select></div><div class="field"><label>原因（必填）</label><textarea class="input" style="height:64px;padding:8px" id="exportReason" placeholder="审计归档/安全复核"></textarea></div><div class="note">导出将再次校验权限并记录 AUDIT_EXPORTED；默认仅哈希，不导出敏感原文。</div>', onConfirm: () => { closeModal(); toast('已再授权并记录导出（演示，AUDIT_EXPORTED）'); } });
+}
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-act]'); if (!el) return;
+  const act = el.getAttribute('data-act'); const id = el.getAttribute('data-id');
+  switch (act) {
+    case 'nav': go(el.getAttribute('data-page')); break;
+    case 'other': toast('原型仅覆盖「工具网关」工作区。'); break;
+    case 'refresh': toast('已刷新 Gateway 事实（演示）'); render(); break;
+    case 'retry': S.scenario = 'normal'; render(); break;
+    case 'go-tool': openTool(id); break;
+    case 'new-tool': toast('注册工具向导：原型从简，进入 DRAFT 编辑器（演示）'); openTool('tool.device.control'); break;
+    case 'detail-tab': S.detailTab = el.getAttribute('data-tab'); render(); break;
+    case 'validate': validateTool(); break;
+    case 'activate': activateTool(); break;
+    case 'toggle-edit': toast('编辑草稿：ACTIVE 版本不可原地改，需新版本（演示）'); break;
+    case 'fill-constraints': { const t = toolById(S.selectedTool); t.constraints = { schema: true, paths: ['/data/device/**'], cmds: ['python', 'node'], deny: 2, bytes: 1048576, timeout: 30000, workdir: 'SANDBOX_ONLY' }; S.validation = null; toast('已补全最小约束（演示），请重新校验'); render(); break; }
+    case 'exec-detail': S.drawer = id; renderOverlays(); break;
+    case 'close-drawer': S.drawer = null; renderOverlays(); break;
+    case 'retry-heartbeat': toast('已触发只读心跳重试；状态仍以权威回执为准（演示）'); break;
+    case 'disable-local': disableLocal(); break;
+    case 'grant-detail': openGrant(id); break;
+    case 'grant-revoke': revokeGrant(id); break;
+    case 'ev-detail': openEvidence(id); break;
+    case 'export': exportEvidence(); break;
+    case 'clear-tools': S.filters = { q: '', mode: '', risk: '', status: '' }; render(); break;
+    case 'clear-grants': S.grantFilter = { status: '' }; render(); break;
+    case 'clear-evidence': S.evidenceFilter = { decision: '' }; render(); break;
+    case 'clear-exec': S.execFilter = { kind: '', status: '' }; render(); break;
+    case 'toggle-drawer': S.drawerOpen = !S.drawerOpen; renderStateDrawer(); break;
+    case 'close-state': S.drawerOpen = false; renderStateDrawer(); break;
+    case 'set-scenario': S.scenario = el.getAttribute('data-scenario'); S.drawerOpen = false; render(); renderStateDrawer(); break;
+    case 'modal-confirm': if (S.modal && S.modal.onConfirm) S.modal.onConfirm(); break;
+    case 'close-modal': closeModal(); break;
+    default: break;
+  }
+});
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'toolSearch') { S.filters.q = ev.target.value; render(); const i = $('#toolSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+});
+document.addEventListener('change', (ev) => {
+  const id = ev.target.id;
+  if (id === 'roleSelect') { S.role = ev.target.value; render(); }
+  if (id === 'mode') { S.filters.mode = ev.target.value; render(); }
+  if (id === 'risk') { S.filters.risk = ev.target.value; render(); }
+  if (id === 'status') { S.filters.status = ev.target.value; render(); }
+  if (id === 'execKind') { S.execFilter.kind = ev.target.value; render(); }
+  if (id === 'execStatus') { S.execFilter.status = ev.target.value; render(); }
+  if (id === 'grantStatus') { S.grantFilter.status = ev.target.value; render(); }
+  if (id === 'evDecision') { S.evidenceFilter.decision = ev.target.value; render(); }
+  if (ev.target.name === 'mode' && S.page === 'detail') { const t = toolById(S.selectedTool); t.mode = ev.target.value; render(); }
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { if (S.modal) closeModal(); else if (S.drawer) { S.drawer = null; renderOverlays(); } } });
+function renderStateDrawer() {
+  let root = $('#stateDrawer');
+  if (!S.drawerOpen) { if (root) root.remove(); return; }
+  if (root) root.remove();
+  root = document.createElement('div');
+  root.id = 'stateDrawer';
+  root.innerHTML = '<div class="drawer-mask" data-act="close-state"></div><aside class="drawer" style="width:310px"><div class="drawer-head"><b>状态模拟 · 原型</b><button class="btn btn-secondary btn-sm" data-act="close-state">✕</button></div><div class="drawer-body"><h4>页面状态</h4><div class="state-grid">' + [['normal', '正常'], ['empty', '空'], ['loading', '加载'], ['error', '错误'], ['denied', '无权限'], ['unknown', 'UNKNOWN']].map((s) => '<button class="state-btn ' + (S.scenario === s[0] ? 'on' : '') + '" data-act="set-scenario" data-scenario="' + s[0] + '">' + s[1] + '</button>').join('') + '</div><h4>快捷场景</h4><button class="shortcut" data-act="nav" data-page="registry">工具注册表</button><button class="shortcut" data-act="nav" data-page="executors">执行器健康（含 UNKNOWN）</button><button class="shortcut" data-act="go-tool" data-id="tool.device.control">DRAFT 工具（约束缺失 / 激活）</button><button class="shortcut" data-act="nav" data-page="grants">ToolGrant（撤销）</button><button class="shortcut" data-act="nav" data-page="evidence">调用证据（拒绝/待补传）</button><div class="note">状态只影响当前页面演示，不修改真实数据；UNKNOWN 不显示为健康。</div></div></aside>';
+  document.body.appendChild(root);
+}
+(function boot() {
+  S = baseState();
+  const p = new URLSearchParams(location.search);
+  const shot = p.get('shot');
+  if (p.get('panel') === '0') document.body.classList.add('hide-panel');
+  if (shot === 'overview') S.page = 'overview';
+  if (shot === 'registry') S.page = 'registry';
+  if (shot === 'detail') { S.page = 'detail'; S.selectedTool = 'tool.device.control'; S.detailTab = 'exec'; }
+  if (shot === 'executors') S.page = 'executors';
+  if (shot === 'grants') S.page = 'grants';
+  if (shot === 'evidence') S.page = 'evidence';
+  if (shot === 'registry-empty') { S.page = 'registry'; S.scenario = 'empty'; }
+  if (shot === 'registry-error') { S.page = 'registry'; S.scenario = 'error'; }
+  if (shot === 'denied') { S.page = 'registry'; S.scenario = 'denied'; S.role = 'guest'; }
+  if (shot === 'unknown') { S.page = 'executors'; S.scenario = 'unknown'; }
+  if (p.get('role')) S.role = p.get('role');
+  render();
+})();
+</script>
+</body>
+</html>

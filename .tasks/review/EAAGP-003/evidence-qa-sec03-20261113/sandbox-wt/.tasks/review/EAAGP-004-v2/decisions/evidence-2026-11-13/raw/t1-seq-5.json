@@ -1,0 +1,33 @@
+{
+  "mode": "warm",
+  "n": 1,
+  "started": 1,
+  "failed": 0,
+  "initP50": 2443,
+  "initP95": 2443,
+  "initMin": 2443,
+  "initMax": 2443,
+  "rssAvgMB": 281.9,
+  "rssMaxMB": 281.9,
+  "peakAvgMB": 289.4,
+  "peakMaxMB": 289.4,
+  "privateAvgMB": 215,
+  "totalWallMs": 9347,
+  "rows": [
+    {
+      "index": 1,
+      "cmdPid": 30260,
+      "runtimePid": 46300,
+      "runtimeName": "DeepSeek Harness.exe",
+      "initMs": 2443,
+      "mem": {
+        "ws": 295632896,
+        "priv": 225468416,
+        "peak": 303419392,
+        "handles": 232,
+        "cpu": 2.15625
+      },
+      "stderr": " nextStep (node:internal/modules/customization_hooks:189:26)\n    at resolve (file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/AppData/Local/Programs/DeepSeek%20Harness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js:43:20)\n    at nextStep (node:internal/modules/customization_hooks:189:26)\n    at resolveWithHooks (node:internal/modules/customization_hooks:418:10)\n[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)\n"
+    }
+  ]
+}

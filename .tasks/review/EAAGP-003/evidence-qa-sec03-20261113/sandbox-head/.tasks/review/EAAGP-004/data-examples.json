@@ -1,0 +1,353 @@
+{
+  "schemaVersion": "mkt-examples-v1",
+  "listing": {
+    "id": "lst_001",
+    "tenantId": "tenant_pub",
+    "sourceTenantId": "tenant_pub",
+    "sourceRolePackageId": "rpkg_001",
+    "sourceRolePackageDigest": "sha256:bc1ad323aa5e270629ebb49286e1ef3cc3548dc8d9fbce8f713e44fea2ef347c",
+    "sourceReleaseId": "rel_001",
+    "sourceContentDigest": "sha256:2a3ec29da08e7dc0f25363a2d6c2e82866f489188e055384d8484311f1886ed3",
+    "sourceEvaluationRunId": "evr_001",
+    "sourceEvaluationBindingDigest": "sha256:423b8cb9ac4dd95669a926e514cd05c3d597814d2e3de31e10b6c6ab3b64c0d9",
+    "currentRevisionId": "lrev_002",
+    "status": "PUBLISHED",
+    "visibility": "TENANT_INTERNAL",
+    "revision": 2
+  },
+  "listingRevision": {
+    "id": "lrev_002",
+    "listingId": "lst_001",
+    "tenantId": "tenant_pub",
+    "revisionNo": 2,
+    "title": "质量异常分析岗位",
+    "summary": "只读质量异常分析报告",
+    "description": "从已授权 QMS 数据生成带引用的异常分析报告",
+    "scenarios": [
+      "质量异常分析"
+    ],
+    "tags": [
+      "质量",
+      "QMS"
+    ],
+    "ownerDisplay": "质量部",
+    "supportInfo": "质量部支持台",
+    "licenseSource": "企业内源",
+    "riskStatement": "只读，不写回设备",
+    "dataScopeStatement": "仅 QMS-READ",
+    "screenshotRefs": [
+      {
+        "refId": "shot_001",
+        "objectDigest": "sha256:82e60066a2de261b6653bcdda90d1cb9a7af2f474cecd82e8d371e8384d72315",
+        "mediaType": "image/png",
+        "classification": "internal"
+      }
+    ],
+    "status": "PUBLISHED",
+    "sourceRolePackageId": "rpkg_001",
+    "sourceRolePackageDigest": "sha256:bc1ad323aa5e270629ebb49286e1ef3cc3548dc8d9fbce8f713e44fea2ef347c",
+    "sourceReleaseId": "rel_001",
+    "sourceContentDigest": "sha256:2a3ec29da08e7dc0f25363a2d6c2e82866f489188e055384d8484311f1886ed3",
+    "reviewerNote": "通过",
+    "publishedAt": "2026-11-09T09:00:00+08:00",
+    "createdBy": "human_pub_001",
+    "revisionDigest": "sha256:c8073fea94dd8ae2d5903c8da64c5ceb25276fcc30e658b34d9c5ea91839d15b"
+  },
+  "acquisitionRequest": {
+    "id": "acq_001",
+    "tenantId": "tenant_use",
+    "sourceTenantId": "tenant_pub",
+    "listingId": "lst_001",
+    "listingRevisionId": "lrev_002",
+    "listingRevisionNo": 2,
+    "sourceRolePackageId": "rpkg_001",
+    "sourceRolePackageDigest": "sha256:bc1ad323aa5e270629ebb49286e1ef3cc3548dc8d9fbce8f713e44fea2ef347c",
+    "sourceReleaseId": "rel_001",
+    "sourceContentDigest": "sha256:2a3ec29da08e7dc0f25363a2d6c2e82866f489188e055384d8484311f1886ed3",
+    "sourceEvaluationRunId": "evr_001",
+    "sourceEvaluationBindingDigest": "sha256:423b8cb9ac4dd95669a926e514cd05c3d597814d2e3de31e10b6c6ab3b64c0d9",
+    "requesterSubjectId": "human_use_001",
+    "intent": "ACQUIRE",
+    "targetEnvironment": "prod",
+    "targetInstanceSelector": "factoryA",
+    "dataScope": [
+      "QMS-READ"
+    ],
+    "purpose": "质量分析",
+    "policyVersion": "pol_v3",
+    "policyDigest": "sha256:a8b420ae66c31a62036fb541ec71c398f0360c687cee6e9ac98ed73bee6e9ce3",
+    "canonicalPayload": {
+      "schemaVersion": "mkt-acquisition-payload-v1",
+      "action": "mkt.install.execute",
+      "resource": "AcquisitionRequest:acq_001",
+      "intent": "ACQUIRE",
+      "dataScope": [
+        "QMS-READ"
+      ],
+      "environment": "prod",
+      "target": {
+        "instanceSelector": "factoryA"
+      },
+      "artifact": {
+        "artifactId": "art_001",
+        "contentDigest": "sha256:2a3ec29da08e7dc0f25363a2d6c2e82866f489188e055384d8484311f1886ed3"
+      },
+      "release": {
+        "releaseId": "rel_001"
+      },
+      "policyVersion": "pol_v3",
+      "policyDigest": "sha256:a8b420ae66c31a62036fb541ec71c398f0360c687cee6e9ac98ed73bee6e9ce3",
+      "requesterSubjectId": "human_use_001"
+    },
+    "nonceHash": "sha256:7cd6a0840eba845979bb9e43092b0ee8f0c58e997e93a3724f10299be8409979",
+    "status": "RELEASED",
+    "secApprovalRequestId": "apr_001",
+    "installSnapshotId": "snap_001",
+    "createdAt": "2026-11-09T10:00:00+08:00",
+    "revision": 1,
+    "payloadHash": "sha256:09472e841d36b116a8d4d3a8dc4d7c724bb45a8fce9832c6139996c654d29202"
+  },
+  "installSnapshot": {
+    "id": "snap_001",
+    "tenantId": "tenant_use",
+    "sourceTenantId": "tenant_pub",
+    "acquisitionRequestId": "acq_001",
+    "approvalId": "apr_001",
+    "sourceRolePackageId": "rpkg_001",
+    "sourceRolePackageDigest": "sha256:bc1ad323aa5e270629ebb49286e1ef3cc3548dc8d9fbce8f713e44fea2ef347c",
+    "sourceReleaseId": "rel_001",
+    "sourceContentDigest": "sha256:2a3ec29da08e7dc0f25363a2d6c2e82866f489188e055384d8484311f1886ed3",
+    "sourceEvaluationRunId": "evr_001",
+    "sourceEvaluationBindingDigest": "sha256:423b8cb9ac4dd95669a926e514cd05c3d597814d2e3de31e10b6c6ab3b64c0d9",
+    "targetEnvironment": "prod",
+    "targetInstanceSelector": "factoryA",
+    "dataScope": [
+      "QMS-READ"
+    ],
+    "policyVersion": "pol_v3",
+    "policyDigest": "sha256:a8b420ae66c31a62036fb541ec71c398f0360c687cee6e9ac98ed73bee6e9ce3",
+    "nonceHash": "sha256:7cd6a0840eba845979bb9e43092b0ee8f0c58e997e93a3724f10299be8409979",
+    "provenance": "provenance_ref_001",
+    "targetReleaseId": "rel_001",
+    "targetAssignmentIds": [
+      "asg_001"
+    ],
+    "assignmentReady": true,
+    "state": "RELEASED",
+    "reconciliationState": "RECONCILED_SUCCEEDED",
+    "createdAt": "2026-11-09T10:02:00+08:00",
+    "consumedAt": "2026-11-09T10:03:00+08:00",
+    "revision": 1,
+    "payloadHash": "sha256:09472e841d36b116a8d4d3a8dc4d7c724bb45a8fce9832c6139996c654d29202",
+    "snapshotDigest": "sha256:ab002b1fa4079cb65e8917b84d7db310846724a8ab63f13649cce260a464cc5e"
+  },
+  "secApprovalRequest": {
+    "schemaVersion": "approval-v1",
+    "id": "apr_001",
+    "kind": "market-install",
+    "tenantId": "tenant_use",
+    "requesterSubjectId": "human_use_001",
+    "action": "mkt.install.execute",
+    "resourceRef": {
+      "schemaVersion": "resource-v1",
+      "type": "AcquisitionRequest",
+      "id": "acq_001",
+      "tenantId": "tenant_use",
+      "parentRefs": [
+        {
+          "type": "Listing",
+          "id": "lst_001"
+        }
+      ],
+      "attributes": {
+        "intent": "ACQUIRE"
+      },
+      "resourceVersion": 1,
+      "resourceDigest": "sha256:d0c4abe3982e25113e9b66a51f5181ef6637b203e6f17070c67ffa747d6b0b57"
+    },
+    "canonicalPayload": {
+      "schemaVersion": "mkt-acquisition-payload-v1",
+      "action": "mkt.install.execute",
+      "resource": "AcquisitionRequest:acq_001",
+      "intent": "ACQUIRE",
+      "dataScope": [
+        "QMS-READ"
+      ],
+      "environment": "prod",
+      "target": {
+        "instanceSelector": "factoryA"
+      },
+      "artifact": {
+        "artifactId": "art_001",
+        "contentDigest": "sha256:2a3ec29da08e7dc0f25363a2d6c2e82866f489188e055384d8484311f1886ed3"
+      },
+      "release": {
+        "releaseId": "rel_001"
+      },
+      "policyVersion": "pol_v3",
+      "policyDigest": "sha256:a8b420ae66c31a62036fb541ec71c398f0360c687cee6e9ac98ed73bee6e9ce3",
+      "requesterSubjectId": "human_use_001"
+    },
+    "payloadHash": "sha256:09472e841d36b116a8d4d3a8dc4d7c724bb45a8fce9832c6139996c654d29202",
+    "dataScope": [
+      "QMS-READ"
+    ],
+    "environment": "prod",
+    "risk": "R2",
+    "policyVersion": "pol_v3",
+    "policyDigest": "sha256:a8b420ae66c31a62036fb541ec71c398f0360c687cee6e9ac98ed73bee6e9ce3",
+    "requiredDecisionRule": {
+      "quorum": 1,
+      "separationOfDuty": true
+    },
+    "nonceHash": "sha256:7cd6a0840eba845979bb9e43092b0ee8f0c58e997e93a3724f10299be8409979",
+    "status": "CONSUMED",
+    "round": 1,
+    "rbrRoundId": null,
+    "createdAt": "2026-11-09T10:01:00+08:00",
+    "expiresAt": "2026-11-09T11:01:00+08:00",
+    "consumedAt": "2026-11-09T10:02:00+08:00",
+    "actionExecutionId": "aex_001",
+    "revision": 1
+  },
+  "approvalDecision": {
+    "schemaVersion": "approval-decision-v1",
+    "id": "adc_001",
+    "approvalId": "apr_001",
+    "round": 1,
+    "approverSubjectId": "human_use_approver_001",
+    "decision": "APPROVE",
+    "reason": "目标范围与来源一致",
+    "decidedAt": "2026-11-09T10:01:30+08:00",
+    "authnStrength": "STRONG",
+    "payloadHash": "sha256:09472e841d36b116a8d4d3a8dc4d7c724bb45a8fce9832c6139996c654d29202",
+    "policyDigest": "sha256:a8b420ae66c31a62036fb541ec71c398f0360c687cee6e9ac98ed73bee6e9ce3"
+  },
+  "actionExecution": {
+    "schemaVersion": "action-execution-v1",
+    "id": "aex_001",
+    "approvalId": "apr_001",
+    "tenantId": "tenant_use",
+    "action": "mkt.install.execute",
+    "nonceHash": "sha256:7cd6a0840eba845979bb9e43092b0ee8f0c58e997e93a3724f10299be8409979",
+    "payloadHash": "sha256:09472e841d36b116a8d4d3a8dc4d7c724bb45a8fce9832c6139996c654d29202",
+    "requestHash": "sha256:22af7146348e8beeeece09280cdb74466818736965431711db765dd0a9a25bdb",
+    "executorSubjectId": "svc_mkt_installer",
+    "connector": "rbr-release-adapter",
+    "businessReceiptRef": "rel_001",
+    "businessReceiptDigest": "sha256:d81415e41da46a7f589cff6344ab0cd7cd52fb03623da47e20d1f129c66915df",
+    "state": "SUCCEEDED",
+    "acceptedAt": "2026-11-09T10:02:00+08:00",
+    "startedAt": "2026-11-09T10:02:01+08:00",
+    "finishedAt": "2026-11-09T10:03:00+08:00",
+    "resultDigest": "sha256:a8dbe648647d53fa1c19124a07cff9d9f3c3859cc8285ec6d0de0c2ca4fe600f",
+    "errorCode": null,
+    "reconciliationState": "RECONCILED_SUCCEEDED"
+  },
+  "resourceRef": {
+    "schemaVersion": "resource-v1",
+    "type": "AcquisitionRequest",
+    "id": "acq_001",
+    "tenantId": "tenant_use",
+    "parentRefs": [
+      {
+        "type": "Listing",
+        "id": "lst_001"
+      }
+    ],
+    "attributes": {
+      "intent": "ACQUIRE"
+    },
+    "resourceVersion": 1,
+    "resourceDigest": "sha256:d0c4abe3982e25113e9b66a51f5181ef6637b203e6f17070c67ffa747d6b0b57"
+  },
+  "principal": {
+    "schemaVersion": "principal-v1",
+    "kind": "human",
+    "subjectId": "human_use_001",
+    "tenantIds": [
+      "tenant_use"
+    ],
+    "selectedTenantId": "tenant_use",
+    "roles": [
+      "market_installer"
+    ],
+    "attributes": {},
+    "statusVersion": 1,
+    "membershipVersion": 1,
+    "roleVersion": 1,
+    "authn": {
+      "method": "sso",
+      "strength": "STRONG",
+      "credentialId": "cred_001",
+      "authenticatedAt": "2026-11-09T10:00:00+08:00"
+    },
+    "runtimeBinding": null
+  },
+  "decision": {
+    "schemaVersion": "decision-v1",
+    "effect": "PERMIT",
+    "reasonCode": "POLICY_ALLOW",
+    "decisionId": "dec_001",
+    "policyVersion": "pol_v3",
+    "policyDigest": "sha256:a8b420ae66c31a62036fb541ec71c398f0360c687cee6e9ac98ed73bee6e9ce3",
+    "evaluatedAt": "2026-11-09T10:00:00+08:00",
+    "resourceDigest": "sha256:d0c4abe3982e25113e9b66a51f5181ef6637b203e6f17070c67ffa747d6b0b57",
+    "requestHash": "sha256:22af7146348e8beeeece09280cdb74466818736965431711db765dd0a9a25bdb",
+    "cacheKey": null,
+    "cacheExpiresAt": null,
+    "obligations": {
+      "approvalRequired": true,
+      "onlineRequired": true,
+      "leaseRequired": false,
+      "mfaRequired": false,
+      "auditProfile": "metadata",
+      "redactionProfile": "none"
+    }
+  },
+  "idempotencyRecord": {
+    "schemaVersion": "idempotency-v1",
+    "tenantId": "tenant_use",
+    "actorKind": "human",
+    "actorId": "human_use_001",
+    "method": "POST",
+    "routeTemplate": "/api/v1/marketplace/acquisitions",
+    "idempotencyKey": "key-acq-001",
+    "requestHash": "sha256:22af7146348e8beeeece09280cdb74466818736965431711db765dd0a9a25bdb",
+    "state": "SUCCEEDED",
+    "responseStatus": 202,
+    "responseBodyRef": "acq_001",
+    "responseDigest": "sha256:678252676398a8296519a626ff5ab3ffc6071fa44844ee9fa3b48e1e35975786",
+    "executionId": "aex_001",
+    "createdAt": "2026-11-09T10:00:00+08:00",
+    "expiresAt": "2026-11-09T11:00:00+08:00",
+    "legacyState": "NOT_LEGACY"
+  },
+  "auditEvent": {
+    "eventId": "evt_001",
+    "schemaVersion": "audit-event-v1",
+    "chainId": "tenant_use-2026-11-09",
+    "sequence": 1,
+    "tenantId": "tenant_use",
+    "occurredAt": "2026-11-09T10:00:00+08:00",
+    "actorType": "human",
+    "actorId": "human_use_001",
+    "action": "mkt.install.request",
+    "resourceType": "AcquisitionRequest",
+    "resourceId": "acq_001",
+    "outcome": "ACCEPTED",
+    "safeReasonCode": "ACCEPTED",
+    "requestId": "req_001",
+    "traceId": "trc_001",
+    "decisionId": "dec_001",
+    "policyVersion": "pol_v3",
+    "policyDigest": "sha256:a8b420ae66c31a62036fb541ec71c398f0360c687cee6e9ac98ed73bee6e9ce3",
+    "payloadHash": "sha256:09472e841d36b116a8d4d3a8dc4d7c724bb45a8fce9832c6139996c654d29202",
+    "executionId": null,
+    "classification": "internal",
+    "prevEventHash": "sha256:581e9427e3fffc41c9f513b3cfb16163f4407027e4d13b8ed48838e24bbc7011",
+    "checkpointId": null,
+    "correctsEventId": null,
+    "eventHash": "sha256:20b49137acdea6d7df9abc571e25c1234683f18db5b38cad0b5330bb3eed7840"
+  }
+}

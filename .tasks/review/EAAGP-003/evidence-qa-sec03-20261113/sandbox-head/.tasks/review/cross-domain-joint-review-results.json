@@ -1,0 +1,192 @@
+{
+  "schemaVersion": "eaagp-cross-domain-joint-review-v1",
+  "executedAt": "2026-11-10T09:35:43+08:00",
+  "evidenceLevel": "MANAGER-DESIGN-CROSS-DOMAIN-REVIEW",
+  "overallStatus": "DESIGN_ALIGNED",
+  "closedForImplementation": false,
+  "openCount": 0,
+  "designAlignedCount": 7,
+  "checks": [
+    {
+      "id": "C-01",
+      "title": "Action 命名与唯一注册表",
+      "status": "PASS",
+      "actual": {
+        "registryActionCount": 132,
+        "registrySchemaPresent": true,
+        "astActionCount": 38,
+        "astInvalid": [],
+        "astUnregistered": [],
+        "rbrActionCount": 29,
+        "rbrInvalid": [],
+        "rbrUnregistered": [],
+        "singleMachineRegistryConsumedByReferenceModel": true
+      },
+      "evidence": "AST architecture §4.7；RBR architecture §9.1；SEC action-registry／permission-matrix；SEC manager MGR-SEC-05",
+      "exitGate": true
+    },
+    {
+      "id": "C-02",
+      "title": "Principal／Decision 统一 Schema",
+      "status": "PASS",
+      "actual": {
+        "secPrincipalKinds": [
+          "human",
+          "node",
+          "runtime",
+          "service"
+        ],
+        "rbrPrincipalKinds": [
+          "human",
+          "node",
+          "runtime",
+          "service"
+        ],
+        "unsupportedRbrKinds": [],
+        "astLegacyActorEffectiveTenantAllow": false,
+        "astLowercaseEffect": false,
+        "authzDecisionIdMappingInSecContract": true
+      },
+      "evidence": "AST ADR §3；AST architecture §4.8；RBR schema principalRef；SEC schema principal/decision",
+      "exitGate": true
+    },
+    {
+      "id": "C-03",
+      "title": "审批聚合、状态与一次性消费",
+      "status": "PASS",
+      "actual": {
+        "rbrInternalRoundRequestExecutionConsistent": true,
+        "rbrCommonLinksConsistent": true,
+        "rbrProjectionMode": "CONSUME_PENDING",
+        "rbrRoundStatus": "CONSUME_PENDING",
+        "rbrProjectedExecutionId": null,
+        "secManagerApprovalExamplesPass": true,
+        "rbrSecRequestMissingCanonicalFields": [],
+        "rbrSecRequestStatus": "CONSUMED",
+        "rbrActionExecutionState": "RUNNING",
+        "rbrAction": "rbr.release.execute"
+      },
+      "evidence": "RBR architecture §18、data-examples；SEC data-contracts；SEC manager MGR-SEC-01/02",
+      "exitGate": true
+    },
+    {
+      "id": "C-04",
+      "title": "ShareGrant 与已部署实例政策",
+      "status": "PASS",
+      "actual": {
+        "humanDirectionApproved": true,
+        "blankRequiredPolicyParameters": [],
+        "astShareActions": [
+          "ast.version.read",
+          "ast.content.read"
+        ],
+        "shareActionsCanonicalAndRegistered": true,
+        "marketplaceContractPresent": true,
+        "marketplaceManagerReviewStatus": "PASS",
+        "marketplaceContractReviewed": true
+      },
+      "evidence": "SEC human-decision-checklist H-SEC-02；AST architecture §4.9；AST schema shareGrant；MKT schema 与 Manager 设计评审",
+      "exitGate": true
+    },
+    {
+      "id": "C-05",
+      "title": "幂等唯一键与 canonical 测试向量",
+      "status": "PASS",
+      "actual": {
+        "secActualKeyFields": [
+          "tenant_id",
+          "actor_kind",
+          "actor_id",
+          "method",
+          "route_template",
+          "idempotency_key"
+        ],
+        "secActiveSevenSegmentClaims": [],
+        "secHistoricalSevenSegmentMentions": [
+          "design-optimization-report.md"
+        ],
+        "astActorKindInUniqueScope": true,
+        "rbrActorKindInUniqueScope": true,
+        "sharedCrossDomainVectorsPresent": true
+      },
+      "evidence": "SEC data-structures §5；AST ADR D-AST-01；RBR data-structures §6.1；SEC manager MGR-SEC-04",
+      "exitGate": true
+    },
+    {
+      "id": "C-06",
+      "title": "权威依赖闭包与 Artifact digest 对接",
+      "status": "PASS",
+      "actual": {
+        "astClosureFields": [
+          "aclDecisions",
+          "algorithmVersion",
+          "closureDigest",
+          "closureSchemaVersion",
+          "closureSnapshotId",
+          "compatibilityResults",
+          "dependencyDigest",
+          "edges",
+          "knowledgeSnapshots",
+          "nodes",
+          "ownerVersionId",
+          "partial",
+          "resolvedAt",
+          "truncated"
+        ],
+        "missingRbrRequiredFieldsOrExplicitAliases": [],
+        "versionedRoleClosureMappingPresent": true,
+        "rbrDependencyClosureSnapshotId": "dcs_demo_001",
+        "rbrDependencyDigest": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+      },
+      "evidence": "AST architecture §4.8；AST schema dependencyClosure；RBR architecture §4.2/§15.1；RBR schema rolePackage/artifactManifest",
+      "exitGate": true
+    },
+    {
+      "id": "C-07",
+      "title": "共享文件与 Migration 串行顺序",
+      "status": "PASS",
+      "actual": {
+        "waveCount": 19,
+        "sequenceErrors": [],
+        "requiredSharedFilesCovered": [
+          "console/src/App.tsx",
+          "console/src/api.ts",
+          "governance/db/migrations.mjs",
+          "governance/src/approvals.ts",
+          "governance/src/asset-production.ts",
+          "governance/src/fleet-v1.ts",
+          "governance/src/index.ts",
+          "governance/src/v1.ts"
+        ],
+        "remainingGlobalBlockers": [],
+        "implementationAuthorized": false,
+        "note": "仅共享文件关键链设计对齐；任何跨域 blocker 未关闭时 W00 均不得退出。"
+      },
+      "evidence": "cross-domain-implementation-sequence.json；AST implementation §1；RBR implementation §9；SEC implementation §1",
+      "exitGate": false
+    }
+  ],
+  "inputSha256": {
+    ".tasks\\review\\EAAGP-001\\architecture-design-package.md": "5a9dfa7ee6d1f0197b67df2c5042e70f8f02776621d949dd66c538a4f2579794",
+    ".tasks\\review\\EAAGP-001\\adr-contract-drafts.md": "cb0555789e1976cbdaaa42e09a57fa5c7a8a6af04349abaa3dffda0319322f83",
+    ".tasks\\review\\EAAGP-001\\data-contracts.schema.json": "f41a542e89a3eaa3376ed597735d438d03a1cb150256f6ad35114761613860db",
+    ".tasks\\review\\EAAGP-002\\architecture-design-package.md": "60111665769015daeb33ad4908e34c268b4accb2eaa66258a116256a2771b8a8",
+    ".tasks\\review\\EAAGP-002\\data-structures.md": "4fc508c7dce64b2106e3d9a8ba3abc045c1256ff55b71066e93c30fc1ac3b649",
+    ".tasks\\review\\EAAGP-002\\data-contracts.schema.json": "b08c0b630687ae15506b37fb31e33a129889dfaad63246b79dcf6cb9b164280b",
+    ".tasks\\review\\EAAGP-002\\data-examples.json": "5866e90524ec9485eb79babdf17c691e5ca1a7966936480dc5918102f6125391",
+    ".tasks\\review\\EAAGP-003\\permission-matrix.md": "6806fe7c5dd4c723933e089ef8a2d6427977d646329e2529bda850071b80263b",
+    ".tasks\\review\\EAAGP-003\\data-structures.md": "b87b4d55dacebd346d65e012e55329217cb9e2d83fafc39eb69ca7ba9c377990",
+    ".tasks\\review\\EAAGP-003\\data-contracts.schema.json": "b3f0c3a7581b8df4a87e1de499e56037692df49263fc8657a44f882da8bcfea7",
+    ".tasks\\review\\EAAGP-003\\human-decision-checklist.md": "284045df3d69c85b1cd64c8fadbb822327ef022e30d28bdc3d62bfba738f3ec9",
+    ".tasks\\review\\EAAGP-003\\manager-design-acceptance-results.json": "eadce67151e9593cd448ba2dbe981bef86c140cb058e51a69162ccb8201075fd",
+    ".tasks\\review\\cross-domain-implementation-sequence.json": "18b245383635809bae3cea8b7cbf3b7fc60f723f44283cfc59cd27eded78c242"
+  },
+  "notRun": [
+    "production source/API/DB/Migration tests",
+    "browser and multi-node integration",
+    "independent QA",
+    "Human target-design acceptance",
+    "implementation Task Order approval"
+  ],
+  "boundary": "Manager review of proposed cross-domain designs only. C-07 sequence alignment does not authorize implementation."
+}

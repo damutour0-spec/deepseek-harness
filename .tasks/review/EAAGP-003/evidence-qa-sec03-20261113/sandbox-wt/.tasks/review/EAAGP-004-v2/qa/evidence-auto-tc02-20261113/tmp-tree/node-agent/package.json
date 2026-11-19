@@ -1,0 +1,19 @@
+{
+  "name": "@mfg/node-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Manufacturing enterprise DSH node agent (edge daemon): enrollment, heartbeat, desired reconcile, task execution, evidence reporting",
+  "type": "module",
+  "bin": {
+    "node-agent": "node-agent.mjs"
+  },
+  "scripts": {
+    "start": "node node-agent.mjs",
+    "resident": "node resident.mjs",
+    "resident:stop": "node stop-resident.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "items": [
+    {
+      "keyId": "key.4cc060a0a364db28",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAL2aOw311Bo/ywwbvggm9Z7vzoiOzf9UxaMosNwfG4rE=\n-----END PUBLIC KEY-----",
+      "algorithm": "ed25519"
+    }
+  ]
+}

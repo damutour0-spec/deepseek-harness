@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 平台管理控制台</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --line:#e2e5ea; --ink:#1a1a1a; --muted:#6b7280; --brand:#1f4e79; --ok:#2e7d32; --bad:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Microsoft YaHei",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:12px 20px; background:var(--brand); color:#fff; }
+  header h1 { font-size:17px; margin:0; }
+  #health { font-size:12px; padding:3px 10px; border-radius:12px; background:rgba(255,255,255,.18); }
+  #health.ok { background:#2e7d32; } #health.bad { background:#c0392b; }
+  nav { display:flex; flex-wrap:wrap; gap:4px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; }
+  nav button { border:0; background:none; padding:8px 14px; cursor:pointer; border-radius:6px; font-size:13px; color:var(--muted); }
+  nav button.active { background:var(--brand); color:#fff; }
+  main { padding:16px 20px; max-width:1200px; margin:0 auto; }
+  section { display:none; } section.active { display:block; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .card h3 { margin:0 0 8px; font-size:13px; color:var(--muted); font-weight:600; }
+  .card .num { font-size:26px; font-weight:700; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; }
+  .panel h2 { margin:0 0 12px; font-size:15px; }
+  form { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  input, select, textarea { padding:7px 9px; border:1px solid var(--line); border-radius:6px; font-size:13px; }
+  input[type=text] { min-width:180px; }
+  button.action { background:var(--brand); color:#fff; border:0; padding:8px 14px; border-radius:6px; cursor:pointer; font-size:13px; }
+  button.ghost { background:#fff; color:var(--brand); border:1px solid var(--brand); }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th,td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; background:#fafbfc; }
+  code, .mono { font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .badge { padding:1px 8px; border-radius:10px; font-size:11px; }
+  .badge.ok { background:#e7f4e8; color:var(--ok); } .badge.bad { background:#fbeaea; color:var(--bad); }
+  .badge.dim { background:#eef0f3; color:var(--muted); }
+  .row { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+  .hint { color:var(--muted); font-size:12px; margin:4px 0 0; }
+  pre { background:#0f172a; color:#d7e2f0; padding:12px; border-radius:8px; overflow:auto; font-size:12px; max-height:320px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent 平台管理控制台</h1>
+  <span id="health">检测中…</span>
+</header>
+<nav id="tabs"></nav>
+<main id="content"></main>
+
+<script>
+const API = '';
+async function api(path, opts) {
+  const res = await fetch(API + path, opts);
+  const text = await res.text();
+  let data; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!res.ok) throw new Error(`${res.status} ${text.slice(0,200)}`);
+  return data;
+}
+const post = (p, body) => api(p, { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(body||{}) });
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+const SECTIONS = [
+  { id:'overview', label:'总览' },
+  { id:'assets', label:'资产（创建）' },
+  { id:'presets', label:'岗位档案（创建）' },
+  { id:'skills', label:'技能库（创建）' },
+  { id:'fleet', label:'舰队（检测/运维）' },
+  { id:'ledger', label:'运行台账（运维）' },
+  { id:'eval', label:'评估（评估）' },
+  { id:'authz', label:'授权（检测）' },
+  { id:'spaces', label:'团队空间' },
+];
+
+const nav = document.getElementById('tabs');
+SECTIONS.forEach(s => {
+  const b = document.createElement('button');
+  b.textContent = s.label; b.dataset.id = s.id;
+  b.onclick = () => show(s.id);
+  nav.appendChild(b);
+});
+function show(id) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.id===id));
+  document.querySelectorAll('main > section').forEach(sec => sec.classList.toggle('active', sec.id===id));
+  RENDER[id]?.();
+}
+function el(html) { const d = document.createElement('div'); d.innerHTML = html; return d.firstElementChild; }
+function section(id, title) { const s = document.createElement('section'); s.id = id; s.innerHTML = `<h2 style="margin:0 0 12px">${title}</h2>`; return s; }
+async function tableFrom(url, cols, mapRow) {
+  const rows = await api(url);
+  if (!Array.isArray(rows) || !rows.length) return '<p class="hint">（暂无数据）</p>';
+  const head = cols.map(c=>`<th>${c}</th>`).join('');
+  const body = rows.map(mapRow).join('');
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+const content = document.getElementById('content');
+const RENDER = {};
+
+/* 总览 */
+RENDER.overview = async () => {
+  const sec = section('overview','总览');
+  try {
+    const h = await api('/healthz');
+    const s = await api('/dashboard/summary');
+    const inst = s.instances || {};
+    sec.innerHTML = `
+      <div class="grid">
+        <div class="card"><h3>治理面状态</h3><div class="num">${h.status==='ok'?'<span class="badge ok">健康</span>':'<span class="badge bad">异常</span>'}</div></div>
+        <div class="card"><h3>实例（在线/总）</h3><div class="num">${inst.alive??0} / ${inst.total??0}</div></div>
+        <div class="card"><h3>运行总数 / 用户数</h3><div class="num">${s.totals?.total_runs??0} / ${s.totals?.users??0}</div></div>
+      </div>
+      <div class="panel"><h2>按岗位运行数</h2>${(s.runsByPost||[]).length ? `<table><thead><tr><th>岗位</th><th>运行数</th></tr></thead><tbody>${s.runsByPost.map(r=>`<tr><td>${esc(r.post)}</td><td>${r.runs}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">暂无</p>'}</div>
+      <div class="panel"><h2>最近运行</h2>${(s.recentRuns||[]).length ? `<table><thead><tr><th>时间</th><th>谁</th><th>岗位</th><th>实例</th></tr></thead><tbody>${s.recentRuns.map(r=>`<tr><td>${esc(new Date(r.when_ts).toLocaleString())}</td><td>${esc(r.who)}</td><td>${esc(r.post)}</td><td class="mono">${esc(r.instance_id)}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">暂无</p>'}</div>`;
+  } catch(e) { sec.innerHTML = `<p class="hint">加载失败：${esc(e.message)}</p>`; }
+  return sec;
+};
+
+/* 资产 */
+RENDER.assets = async () => {
+  const sec = section('assets','资产');
+  sec.innerHTML = `
+    <div class="panel"><h2>创建资产</h2>
+      <form id="assetForm">
+        <input name="id" placeholder="id（如 tool.mes.read_workorder）" required>
+        <select name="kind">
+          <option value="tool">tool</option><option value="skill">skill</option>
+          <option value="ontology">ontology</option><option value="knowledge">knowledge</option>
+          <option value="dataProduct">dataProduct(指标)</option>
+        </select>
+        <input name="name" placeholder="名称" required>
+        <input name="version" placeholder="版本 1.0.0" value="1.0.0">
+        <input name="owner" placeholder="owner">
+        <button class="action" type="submit">创建</button>
+      </form></div>
+    <div class="panel"><h2>资产列表</h2><div id="assetList">加载中…</div></div>`;
+  sec.querySelector('#assetForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try { await post('/assets', { id:f.get('id'), kind:f.get('kind'), name:f.get('name'), version:f.get('version'), owner:f.get('owner')||'admin' }); await loadAssets(); e.target.reset(); }
+    catch(err){ alert('创建失败：'+err.message); }
+  };
+  async function loadAssets(){ sec.querySelector('#assetList').innerHTML = await tableFrom('/assets','id / 类型 / 名称 / 版本 / 状态', r => `<tr><td class="mono">${esc(r.id)}</td><td>${esc(r.kind)}</td><td>${esc(r.name)}</td><td>${esc(r.version)}</td><td><span class="badge ${r.status==='active'?'ok':'dim'}">${esc(r.status)}</span></td></tr>`); }
+  await loadAssets();
+  return sec;
+};
+
+/* 岗位档案 */
+RENDER.presets = async () => {
+  const sec = section('presets','岗位档案');
+  sec.innerHTML = `
+    <div class="panel"><h2>创建岗位档案</h2>
+      <form id="presetForm">
+        <input name="id" placeholder="id（preset.quality-inspection）" required>
+        <input name="post" placeholder="岗位名（质检员）" required>
+        <input name="kpi" placeholder="KPI，逗号分隔">
+        <input name="tools" placeholder="tools，逗号分隔">
+        <button class="action" type="submit">创建</button>
+      </form></div>
+    <div class="panel"><h2>岗位列表</h2><div id="presetList">加载中…</div></div>`;
+  sec.querySelector('#presetForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const split = s => String(s||'').split(',').map(x=>x.trim()).filter(Boolean);
+    try { await post('/presets', { id:f.get('id'), post:f.get('post'), kpi:split(f.get('kpi')), tools:split(f.get('tools')) }); await load(); e.target.reset(); }
+    catch(err){ alert('创建失败：'+err.message); }
+  };
+  async function load(){ sec.querySelector('#presetList').innerHTML = await tableFrom('/presets','id / 岗位 / 版本 / 状态', r => `<tr><td class="mono">${esc(r.id)}</td><td>${esc(r.post)}</td><td>${esc(r.version)}</td><td>${esc(r.status)}</td></tr>`); }
+  await load();
+  return sec;
+};
+
+/* 技能库 */
+RENDER.skills = async () => {
+  const sec = section('skills','技能库');
+  sec.innerHTML = `
+    <div class="panel"><h2>创建技能</h2>
+      <form id="skillForm">
+        <input name="name" placeholder="name（sop-inspection）" required>
+        <input name="description" placeholder="描述（非空）" required>
+        <input name="whenToUse" placeholder="whenToUse（可选）">
+        <textarea name="content" placeholder="技能正文（markdown）" rows="3" required></textarea>
+        <button class="action" type="submit">创建</button>
+      </form></div>
+    <div class="panel"><h2>技能列表</h2><div id="skillList">加载中…</div></div>`;
+  sec.querySelector('#skillForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try { await post('/skills', { name:f.get('name'), description:f.get('description'), whenToUse:f.get('whenToUse')||undefined, content:f.get('content') }); await load(); e.target.reset(); }
+    catch(err){ alert('创建失败：'+err.message); }
+  };
+  async function load(){
+    const data = await api('/skills');
+    const rows = data.skills || [];
+    sec.querySelector('#skillList').innerHTML = rows.length ? `<table><thead><tr><th>名称</th><th>描述</th><th>whenToUse</th></tr></thead><tbody>${rows.map(s=>`<tr><td class="mono">${esc(s.name)}</td><td>${esc(s.description)}</td><td>${esc(s.whenToUse||'—')}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">（暂无数据）</p>';
+  }
+  await load();
+  return sec;
+};
+
+/* 舰队 */
+RENDER.fleet = async () => {
+  const sec = section('fleet','舰队');
+  sec.innerHTML = `
+    <div class="panel"><h2>注册实例 / 心跳</h2>
+      <form id="instForm">
+        <input name="id" placeholder="instanceId" required>
+        <input name="tenant" placeholder="tenant（plantA）" required>
+        <input name="post" placeholder="post（PMC）" required>
+        <button class="action" type="submit">注册</button>
+        <button class="action ghost" type="button" id="beatBtn">心跳（首个实例）</button>
+      </form></div>
+    <div class="panel"><h2>实例列表（30s 无心跳判 down）</h2><div id="instList">加载中…</div></div>`;
+  sec.querySelector('#instForm').onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    try { await post('/instances', { instanceId:f.get('id'), tenant:f.get('tenant'), post:f.get('post') }); await load(); }
+    catch(err){ alert('失败：'+err.message); }
+  };
+  sec.querySelector('#beatBtn').onclick = async () => {
+    const list = await api('/instances'); if(!list.length) return alert('先注册一个实例');
+    await post('/instances/'+list[0].instance_id+'/heartbeat', {}); await load();
+  };
+  async function load(){ sec.querySelector('#instList').innerHTML = await tableFrom('/instances','实例 / 租户 / 岗位 / 存活 / 心跳', r => `<tr><td class="mono">${esc(r.instance_id)}</td><td>${esc(r.tenant)}</td><td>${esc(r.post)}</td><td><span class="badge ${r.healthy?'ok':'bad'}">${r.healthy?'healthy':'down'}</span></td><td>${esc(r.last_heartbeat?new Date(r.last_heartbeat).toLocaleString():'—')}</td></tr>`); }
+  await load();
+  return sec;
+};
+
+/* 台账 */
+RENDER.ledger = async () => {
+  const sec = section('ledger','运行台账');
+  sec.innerHTML = `<div class="panel"><h2>运行台账 / 审计</h2><div class="row"><button class="action" id="ledgerRefresh">刷新</button> <a class="action ghost" href="/audit/events?limit=100" target="_blank" style="text-decoration:none;padding:8px 14px;border-radius:6px">审计事件 JSON</a> <a class="action ghost" href="/audit/authz?limit=100" target="_blank">授权日志 JSON</a></div><div id="ledgerList">加载中…</div></div>`;
+  async function load(){ sec.querySelector('#ledgerList').innerHTML = await tableFrom('/ledger?limit=100','时间 / 谁 / 岗位 / 实例 / 工具', r => `<tr><td>${esc(new Date(r.when_ts).toLocaleString())}</td><td>${esc(r.who)}</td><td>${esc(r.post)}</td><td class="mono">${esc(r.instance_id)}</td><td class="mono">${esc(JSON.stringify(r.tools))}</td></tr>`); }
+  sec.querySelector('#ledgerRefresh').onclick = load;
+  await load();
+  return sec;
+};
+
+/* 评估 */
+RENDER.eval = async () => {
+  const sec = section('eval','评估');
+  sec.innerHTML = `
+    <div class="panel"><h2>创建评测用例</h2>
+      <form id="caseForm">
+        <input name="scenario" placeholder="场景（排产）" required>
+        <input name="judge" placeholder="judge（rule/llm-judge）" value="rule">
+        <textarea name="goldenInput" placeholder='goldenInput（JSON，如 {"q":"..."}）' rows="2" required></textarea>
+        <button class="action" type="submit">创建</button>
+      </form></div>
+    <div class="panel"><h2>门禁检查</h2>
+      <form id="gateForm"><input name="assetId" placeholder="assetId" required><input name="version" placeholder="version" required><button class="action" type="submit">检查</button></form>
+      <pre id="gateResult" style="display:none"></pre></div>
+    <div class="panel"><h2>评测用例列表</h2><div id="caseList">加载中…</div></div>`;
+  sec.querySelector('#caseForm').onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    try { await post('/eval/cases', { scenario:f.get('scenario'), judge:f.get('judge'), goldenInput: JSON.parse(f.get('goldenInput')||'{}') }); await load(); }
+    catch(err){ alert('失败：'+err.message); }
+  };
+  sec.querySelector('#gateForm').onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    try { const r = await api(`/eval/gate?assetId=${f.get('assetId')}&version=${f.get('version')}`); sec.querySelector('#gateResult').style.display='block'; sec.querySelector('#gateResult').textContent = JSON.stringify(r,null,2); }
+    catch(err){ alert('失败：'+err.message); }
+  };
+  async function load(){ sec.querySelector('#caseList').innerHTML = await tableFrom('/eval/cases','id / 场景 / judge', r => `<tr><td>${r.id}</td><td>${esc(r.scenario)}</td><td class="mono">${esc(r.judge)}</td></tr>`); }
+  await load();
+  return sec;
+};
+
+/* 授权 */
+RENDER.authz = async () => {
+  const sec = section('authz','授权');
+  sec.innerHTML = `
+    <div class="panel"><h2>用户 → 角色</h2><form id="roleForm"><input name="userId" placeholder="userId" required><input name="role" placeholder="role（pmc）" required><button class="action">分配</button></form></div>
+    <div class="panel"><h2>策略（角色 → 资源:动作）</h2><form id="policyForm"><input name="subject" placeholder="角色 pmc" required><input name="resource" placeholder="资源 tool.mes.*" required><input name="action" placeholder="动作 read" required><button class="action">添加</button></form></div>
+    <div class="panel"><h2>授权检查</h2><form id="checkForm"><input name="user" placeholder="user" required><input name="resource" placeholder="resource" required><input name="action" placeholder="action" required><input name="scope" placeholder="scope（可选）"><button class="action">检查</button></form><pre id="checkResult" style="display:none"></pre></div>`;
+  sec.querySelector('#roleForm').onsubmit = async e => { e.preventDefault(); const f=new FormData(e.target); try{ await post('/roles/assign',{userId:f.get('userId'),role:f.get('role')}); alert('已分配'); }catch(err){alert(err.message);} };
+  sec.querySelector('#policyForm').onsubmit = async e => { e.preventDefault(); const f=new FormData(e.target); try{ await post('/policy',{subject:f.get('subject'),resource:f.get('resource'),action:f.get('action')}); alert('已添加'); }catch(err){alert(err.message);} };
+  sec.querySelector('#checkForm').onsubmit = async e => { e.preventDefault(); const f=new FormData(e.target); try{ const r=await api(`/authz/check?user=${f.get('user')}&resource=${f.get('resource')}&action=${f.get('action')}${f.get('scope')?'&scope='+f.get('scope'):''}`); sec.querySelector('#checkResult').style.display='block'; sec.querySelector('#checkResult').textContent=JSON.stringify(r,null,2); }catch(err){alert(err.message);} };
+  return sec;
+};
+
+/* 团队空间 */
+RENDER.spaces = async () => {
+  const sec = section('spaces','团队空间');
+  sec.innerHTML = `
+    <div class="panel"><h2>创建空间</h2><form id="spaceForm"><input name="name" placeholder="name" required><input name="owner" placeholder="owner" required><button class="action">创建</button></form></div>
+    <div class="panel"><h2>空间列表</h2><div id="spaceList">加载中…</div></div>`;
+  sec.querySelector('#spaceForm').onsubmit = async e => { e.preventDefault(); const f=new FormData(e.target); try{ await post('/spaces',{name:f.get('name'),owner:f.get('owner')}); await load(); }catch(err){alert(err.message);} };
+  async function load(){ sec.querySelector('#spaceList').innerHTML = await tableFrom('/spaces','id / 名称 / owner', r => `<tr><td class="mono">${esc(r.id)}</td><td>${esc(r.name)}</td><td>${esc(r.owner)}</td></tr>`); }
+  await load();
+  return sec;
+};
+
+/* 装配 */
+async function boot() {
+  SECTIONS.forEach(s => { const sec = section(s.id, ''); content.appendChild(sec); });
+  // 健康状态
+  try { const h = await api('/healthz'); const b=document.getElementById('health'); b.textContent = h.status==='ok'?'治理面健康':'治理面异常'; b.className = h.status==='ok'?'ok':'bad'; }
+  catch { const b=document.getElementById('health'); b.textContent='治理面不可达'; b.className='bad'; }
+  show('overview');
+}
+boot();
+</script>
+</body>
+</html>
