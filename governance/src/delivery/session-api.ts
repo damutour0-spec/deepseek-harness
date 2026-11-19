@@ -33,6 +33,11 @@ import {
   type SessionView,
 } from './session-store.js';
 
+/** E-02 终止或关闭中的状态（取自 SESSION_STATUSES，不新增状态名）：不再下发 Manifest。 */
+export const CLOSED_SESSION_STATUSES = Object.freeze([
+  'TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED', 'OFFLINE_HALTED',
+] as const);
+
 export const SESSION_ACTIONS = {
   create: 'mkt.session.create',
   read: 'mkt.session.read',
@@ -412,6 +417,19 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
           fail(403, 'NODE_IDENTITY_REQUIRED', 'E-02 requires the session-bound resource identity');
         }
         await assertResourceGate(pool, req, identity, new Date());
+      }
+
+      // P1-E3-01（li 2026-11-19）：只对终止或关闭中的状态拒绝下发 Manifest；READY / DEGRADED_READY / ACTIVE 等开口。
+      if ((CLOSED_SESSION_STATUSES as readonly string[]).includes(session.status)) {
+        fail(
+          409,
+          'SESSION_TERMINATED',
+          `session status ${session.status} cannot receive a SessionManifest`,
+          { status: session.status },
+        );
+      }
+
+      if (!humanRead) {
         // 资源首次取 Manifest 即进入 LOADING（ready-evidence-schema §3 状态机）。
         if (await markSessionLoading(pool, sessionId)) session.status = 'LOADING';
       }

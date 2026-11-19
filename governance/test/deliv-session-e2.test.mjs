@@ -592,6 +592,55 @@ test('E2-TAMPER: 篡改 Ready 证据被签名校验拒绝；LOAD_FAILED 后可�
   assert.deepEqual(evidenceRows.map((row) => row.status), ['FAILED', 'READY']);
 });
 
+test('E2-OPEN: READY / DEGRADED_READY / ACTIVE 再 GET manifest 返回 200；TERMINATED 仍 409', async () => {
+  const created = await createSessionHttp({}, newKey('open-manifest'));
+  assert.equal(created.status, 202, created.text);
+  const sessionId = created.json.sessionId;
+  const path = `/api/v1/market/sessions/${sessionId}/manifest`;
+
+  const initial = await http('GET', path, { headers: nodeHeaders() });
+  assert.equal(initial.status, 200, initial.text);
+  assert.ok(initial.json?.manifest);
+
+  for (const status of ['READY', 'DEGRADED_READY', 'ACTIVE']) {
+    const updated = await pool.query(
+      'UPDATE market_session SET status=$2, updated_at=now() WHERE session_id=$1 RETURNING status',
+      [sessionId, status],
+    );
+    assert.equal(updated.rows[0].status, status);
+    const response = await http('GET', path, { headers: nodeHeaders() });
+    assert.equal(response.status, 200, `${status}: ${response.text}`);
+    assert.ok(response.json?.manifest, `${status} must still receive a SessionManifest`);
+    assert.notEqual(response.json?.error?.code, 'SESSION_NOT_OPEN');
+    assert.notEqual(response.json?.error?.code, 'SESSION_TERMINATED');
+  }
+
+  await pool.query(
+    "UPDATE market_session SET status='TERMINATED', updated_at=now() WHERE session_id=$1",
+    [sessionId],
+  );
+  const terminated = await http('GET', path, { headers: nodeHeaders() });
+  assert.equal(terminated.status, 409, terminated.text);
+  assert.equal(terminated.json?.error?.code, 'SESSION_TERMINATED');
+  assert.equal(terminated.json?.manifest, undefined);
+});
+
+test('E2-TERMINATED: E-02 对已 TERMINATED 会话返回 409 SESSION_TERMINATED，不下发 Manifest', async () => {
+  const created = await createSessionHttp({}, newKey('terminated-manifest'));
+  assert.equal(created.status, 202, created.text);
+  const sessionId = created.json.sessionId;
+  const updated = await pool.query(
+    "UPDATE market_session SET status='TERMINATED', updated_at=now() WHERE session_id=$1 RETURNING status",
+    [sessionId],
+  );
+  assert.equal(updated.rows[0].status, 'TERMINATED');
+
+  const response = await http('GET', `/api/v1/market/sessions/${sessionId}/manifest`, { headers: nodeHeaders() });
+  assert.equal(response.status, 409, response.text);
+  assert.equal(response.json?.error?.code, 'SESSION_TERMINATED');
+  assert.equal(response.json?.manifest, undefined);
+});
+
 test('E2-GATE: 资源暂停后 E-01 被资源门禁拒绝（SHR_RESOURCE_SUSPENDED）', async () => {
   const suspended = await http('POST', `/api/v1/market/dsh/resources/${RESOURCE_ID}/suspend`, {
     headers: adminHeaders(),
