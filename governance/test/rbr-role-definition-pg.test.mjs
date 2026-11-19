@@ -125,9 +125,11 @@ test('B migration: RoleDefinition gains definition_json/revision/history; no clo
   for (const forbidden of ['definition_json', 'revision', 'frozen_payload', 'package_digest', 'dependency_digest']) {
     assert.equal(rolePackageColumns.includes(forbidden), false, `role_package must not gain ${forbidden} in B stage`);
   }
+  // 001 S7 的 dependency_closures 属资产域依赖图，不属本模块的 role 闭包；按域排除。
   const { rows: closureTables } = await pool.query(`
     SELECT table_name FROM information_schema.tables
-     WHERE table_schema='public' AND (table_name ILIKE '%closure%' OR table_name ILIKE '%frozen%')`);
+     WHERE table_schema='public' AND (table_name ILIKE '%closure%' OR table_name ILIKE '%frozen%')
+       AND table_name NOT LIKE 'dependency%'`);
   assert.deepEqual(closureTables, []);
 
   const historyColumns = rows.filter((row) => row.table_name === 'role_definition_revision').map((row) => row.column_name);
@@ -135,9 +137,10 @@ test('B migration: RoleDefinition gains definition_json/revision/history; no clo
     assert.ok(historyColumns.includes(column), `role_definition_revision.${column} missing`);
   }
 
-  // 本模块不注册冻结/闭包路由；B 阶段没有可调用的冻结入口。
+  // 本模块不注册角色冻结/闭包路由；001 S7 的 /api/v1/dependency-* 属资产域，按域排除。
   assert.equal(app.hasRoute({ method: 'POST', url: '/api/v1/roles/:id/packages' }), false);
-  assert.equal(/closure/i.test(app.printRoutes()), false);
+  const roleClosureRoutes = app.printRoutes().split('\n').filter((line) => line.includes('/roles') && /closure/i.test(line));
+  assert.deepEqual(roleClosureRoutes, [], 'B stage must not expose role closure routes');
 });
 
 test('POST create: revision=1, ETag, canonical definitionDigest, audit and revision history', async () => {
