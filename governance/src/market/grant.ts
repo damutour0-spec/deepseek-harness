@@ -932,7 +932,8 @@ export type RevokeGrantInput = { tenantId: string; grantId: string; reason: stri
 
 /**
  * GR-INV-06：撤销即终止。状态 CAS 到 REVOKED + revocationEpoch+1 + outbox；
- * 运行中会话的终止由 DELIV/RUN 消费 `market.grant.revoked.v1` 执行（本切片 NOT RUN）。
+ * 同一事务内级联终止该 Grant 下的运行中会话（→TERMINATED，epoch+1）与租约（→REVOKED），
+ * 因此终止立即生效，outbox 事件仅用于对外通知与异步对账。
  * 幂等：已 REVOKED 返回首次结果，不重复触发终止。
  */
 export async function revokeGrant(
@@ -967,12 +968,36 @@ export async function revokeGrant(
     );
     const next = revoked.rows[0];
     if (!next) throw grantFail(409, 'GRANT_CONCURRENT_STATE', 'grant changed concurrently during revoke');
+
+    // GR-INV-06 撤销即终止：在同一事务内级联终止该 Grant 下的运行中会话与租约，
+    // 使 E-02/E-03 与租约续期立刻 fail-closed，不依赖 outbox 消费者的投递时延。
+    const terminated = await tx.query(
+      `UPDATE market_session
+          SET status='TERMINATED', revocation_epoch=revocation_epoch+1, updated_at=now()
+        WHERE tenant_id=$1 AND grant_id=$2 AND status <> 'TERMINATED'
+        RETURNING session_id`,
+      [input.tenantId, input.grantId],
+    );
+    const terminatedSessionIds: string[] = terminated.rows.map((row: any) => String(row.session_id));
+    let revokedLeaseCount = 0;
+    if (terminatedSessionIds.length) {
+      const leases = await tx.query(
+        `UPDATE market_lease
+            SET status='REVOKED', revocation_epoch=GREATEST(revocation_epoch, $2)
+          WHERE session_id = ANY($1::text[]) AND status <> 'REVOKED'
+          RETURNING lease_id`,
+        [terminatedSessionIds, Number(next.revocation_epoch ?? 0)],
+      );
+      revokedLeaseCount = leases.rows.length;
+    }
+
     await grantAudit(tx, {
       actor: ctx.principalId, action: 'mkt.grant.revoke', resource: `market:grant:${input.grantId}`,
       requestId: ctx.requestId ?? 'market-grant', reason: 'GRANT_REVOKED',
       dataScope: {
         grantId: input.grantId, tenantId: input.tenantId, reason: input.reason.trim(),
         revocationEpoch: next.revocation_epoch, subjectDigest: next.subject_digest,
+        terminatedSessions: terminatedSessionIds.length, revokedLeases: revokedLeaseCount,
       },
     });
     await enqueueOutbox(tx, 'market_grant', input.grantId, 'market.grant.revoked.v1', {
