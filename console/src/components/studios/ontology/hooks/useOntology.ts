@@ -19,7 +19,7 @@ export function useOntology(draftId: string | null) {
     }
   }, [draftId, store]);
 
-  const createObjectType = useCallback(async (data: { name: string; uri: string; description?: string }) => {
+  const createObjectType = useCallback(async (data: { name: string; uri: string; source: string; description?: string }) => {
     if (!draftId) return null;
     store.setBusy(true);
     try {

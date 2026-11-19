@@ -49,7 +49,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
     const body = req.body as any;
     const draft = await loadDraft(pool, req.params.draftId);
     requireKind(draft, 'ontology');
-    if (!body.name || !body.uri) throw { status: 400, code: 'OBJECT_TYPE_FIELDS_REQUIRED', message: 'name and uri are required' };
+    if (!body.name || !body.uri || !String(body.source ?? '').trim()) throw { status: 400, code: 'OBJECT_TYPE_FIELDS_REQUIRED', message: 'name, uri and source are required' };
     if (!/^[A-Z][A-Za-z0-9]*$/.test(body.name)) throw { status: 422, code: 'INVALID_OBJECT_TYPE_NAME', message: 'object type name must be PascalCase' };
 
     const ontology = getOntologyContent(draft);
@@ -63,7 +63,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
       uri: body.uri,
       description: body.description ?? '',
       parentTypeId: body.parentTypeId ?? null,
-      source: body.source ?? '',
+      source: String(body.source).trim(),
       identity: body.identity ?? 'id',
       properties: body.properties ?? [],
       relations: body.relations ?? [],

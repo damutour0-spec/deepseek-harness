@@ -1,12 +1,12 @@
 // RUN 复核队列：review-tasks 列表/筛选/详情 + 通过/驳回（payloadHash 绑定，过期闸门 410）。
 // 契约：.tasks/review/EAAGP-004-v2/architect/sec-approval-api-contract.md（审批同口径：绑定 payloadHash）
 // 真实 API：/api/v1/review-tasks、/api/v1/task-runs/{id}/review（governance/src/task-run-review.ts）
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, RefreshCw, ShieldCheck, XCircle } from 'lucide-react'
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon'
 import { EmptyBlock, ErrorBlock, Field, FieldGrid, LoadingBlock } from './PlatformStates'
 import { formatDateTime, shortDigest } from './market-utils'
-import { post } from '@/api'
+import { get, post } from '@/api'
 import { useFetch } from '@/hooks'
 
 const REVIEW_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'CANCELLED'] as const
@@ -88,7 +88,8 @@ const decidePath = (reviewTaskId: string) => `/api/v1/review-tasks/${encodeURICo
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export function RunReviewQueuePage({ onNotify }: { onNotify: (message: string) => void }) {
-  const [tenantId, setTenantId] = useState('default')
+  const [tenantId, setTenantId] = useState('')
+  const [tenantReady, setTenantReady] = useState(false)
   const [status, setStatus] = useState('PENDING')
   const [taskRunFilter, setTaskRunFilter] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -97,13 +98,29 @@ export function RunReviewQueuePage({ onNotify }: { onNotify: (message: string) =
   const [busy, setBusy] = useState(false)
   const [lastResult, setLastResult] = useState<string | null>(null)
 
+  useEffect(() => {
+    let cancelled = false
+    get<{ defaultTenantId?: string | null }>('/auth/me')
+      .then((me) => {
+        if (cancelled) return
+        const id = typeof me?.defaultTenantId === 'string' ? me.defaultTenantId.trim() : ''
+        setTenantId(id)
+      })
+      .catch(() => {
+        // 预填失败时保持空值，避免再硬编码 default 触发 403。
+      })
+      .finally(() => { if (!cancelled) setTenantReady(true) })
+    return () => { cancelled = true }
+  }, [])
+
   const listPath = useMemo(() => {
+    if (!tenantReady) return null
     const params = new URLSearchParams({ limit: '100' })
     if (tenantId.trim()) params.set('tenantId', tenantId.trim())
     if (status !== 'ALL') params.set('status', status)
     if (taskRunFilter.trim()) params.set('taskRunId', taskRunFilter.trim())
     return `/api/v1/review-tasks?${params.toString()}`
-  }, [tenantId, status, taskRunFilter])
+  }, [tenantId, status, taskRunFilter, tenantReady])
 
   const list = useFetch<ReviewListResponse>(listPath)
   const items = useMemo(() => list.data?.items ?? [], [list.data])

@@ -244,3 +244,31 @@ test('不同资产复用同名 Connector 时拒绝接管', async () => {
   assert.equal(conflict.status, 409);
   assert.equal(conflict.body.error.code, 'CONNECTOR_NAME_CONFLICT');
 });
+
+test('名称被已删除草稿占用时允许接管，避免同名死锁', async () => {
+  const orphanName = 'orphan-connector-name';
+  await pool.query(
+    `INSERT INTO connector (id, name, type, status, database_config, auth_type, tenant_id, connector_version, config, draft_id)
+     VALUES ('connector.orphan',$1,'postgresql','unknown','{}','none','default','0.0.0','{}','draft.gone')`,
+    [orphanName],
+  );
+  await pool.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status)
+     VALUES ('connector.takeover','connector','Takeover','dev','default','draft')`,
+  );
+  await pool.query(
+    `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by)
+     VALUES ('draft.takeover','connector.takeover',$1,1,'dev')`,
+    [JSON.stringify(connectorContent())],
+  );
+
+  const reused = await call('POST', '/api/v1/connectors', {
+    name: orphanName,
+    draftId: 'draft.takeover',
+    type: 'postgresql',
+    databaseConfig: { host: '', port: 5432, database: '', username: '', ssl: false },
+  });
+  assert.equal(reused.status, 200, JSON.stringify(reused.body));
+  assert.equal(reused.body.draft_id, 'draft.takeover');
+  assert.equal(reused.body.name, orphanName);
+});

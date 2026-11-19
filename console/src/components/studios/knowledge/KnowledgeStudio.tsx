@@ -18,7 +18,7 @@ interface Props {
   onFreeze: (version: string) => void;
 }
 
-export function KnowledgeStudio({ draftId, revision, onFreeze }: Props) {
+export function KnowledgeStudio({ draftId, revision, onNotify, onFreeze }: Props) {
   const knowledge = useKnowledge(draftId);
   const { documents, snapshots, aclRules, parserConfigs, currentSearchRun, searchResults, searchStatistics, busy, error } = useKnowledgeStore();
   const [tab, setTab] = useState<Tab>('documents');
@@ -110,6 +110,7 @@ export function KnowledgeStudio({ draftId, revision, onFreeze }: Props) {
             statistics={searchStatistics}
             onSearch={knowledge.executeSearch}
             onFeedback={knowledge.submitFeedback}
+            onNotify={onNotify}
             busy={busy}
           />
         )}
@@ -521,13 +522,14 @@ function ACLTab({ rules, onAdd, onDelete, onTestPermission, busy }: {
   );
 }
 
-function SearchTestTab({ snapshots, results, currentRun, statistics, onSearch, onFeedback, busy }: {
+function SearchTestTab({ snapshots, results, currentRun, statistics, onSearch, onFeedback, onNotify, busy }: {
   snapshots: KnowledgeSnapshot[];
   results: SearchResult[];
   currentRun: SearchRun | null;
   statistics: SearchStatistics | null;
   onSearch: (data: { snapshotId: string; query: string; mode?: SearchMode; principal?: Record<string, unknown>; limit?: number }) => Promise<SearchRun | undefined>;
   onFeedback: (searchRunId: string, chunkId: string, relevance: number, comment?: string) => Promise<void>;
+  onNotify: (message: string) => void;
   busy: boolean;
 }) {
   const [query, setQuery] = useState('');
@@ -541,8 +543,22 @@ function SearchTestTab({ snapshots, results, currentRun, statistics, onSearch, o
   };
 
   const handleFeedback = async (chunkId: string, relevance: number) => {
-    if (!currentRun?.searchRunId) return;
-    await onFeedback(currentRun.searchRunId, chunkId, relevance);
+    const runId = currentRun?.searchRunId ?? (currentRun as { id?: string } | null)?.id;
+    const resolvedChunk = chunkId || '';
+    if (!runId) {
+      onNotify('请先执行检索后再提交反馈');
+      return;
+    }
+    if (!resolvedChunk) {
+      onNotify('该结果缺少 chunkId，无法提交反馈');
+      return;
+    }
+    try {
+      await onFeedback(runId, resolvedChunk, relevance);
+      onNotify(relevance === 1 ? '已标记为相关' : '已标记为不相关');
+    } catch (e) {
+      onNotify(`反馈失败: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   return (
@@ -615,10 +631,10 @@ function SearchTestTab({ snapshots, results, currentRun, statistics, onSearch, o
                 <button className="icon-button" title="复制" onClick={() => navigator.clipboard.writeText(result.text)}>
                   <Copy size={12} />
                 </button>
-                <button className="icon-button" title="相关" onClick={() => handleFeedback(result.chunkId, 1)}>
+                <button type="button" className="icon-button" title="相关" onClick={() => handleFeedback(result.chunkId || (result as { id?: string }).id || '', 1)}>
                   <CheckCircle2 size={12} />
                 </button>
-                <button className="icon-button" title="不相关" onClick={() => handleFeedback(result.chunkId, 0)}>
+                <button type="button" className="icon-button" title="不相关" onClick={() => handleFeedback(result.chunkId || (result as { id?: string }).id || '', 0)}>
                   <XCircle size={12} />
                 </button>
               </div>

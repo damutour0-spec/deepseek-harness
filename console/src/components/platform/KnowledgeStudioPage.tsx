@@ -103,11 +103,11 @@ export default function KnowledgeStudioPage({ onNotify }: Props) {
             </div>
           ) : (
             <>
-              {tab === 'documents' && <DocumentManagementPanel draftId={draftId} documents={documents} busy={busy} onNotify={onNotify} />}
+              {tab === 'documents' && <DocumentManagementPanel draftId={draftId} documents={documents} busy={busy} onNotify={onNotify} onDataChange={() => void studio.refresh()} />}
               {tab === 'parser' && <ParserConfigPanel draftId={draftId} content={content} busy={busy} onNotify={onNotify} />}
-              {tab === 'snapshots' && <SnapshotPanel draftId={draftId} snapshots={snapshots} revision={activeDraft.revision} busy={busy} onNotify={onNotify} studioSave={studio.saveDraft} />}
+              {tab === 'snapshots' && <SnapshotPanel draftId={draftId} snapshots={snapshots} revision={activeDraft.revision} busy={busy} onNotify={onNotify} studioSave={studio.saveDraft} onDataChange={() => void studio.refresh()} />}
               {tab === 'acl' && <ACLPanel draftId={draftId} busy={busy} onNotify={onNotify} />}
-              {tab === 'search' && <SearchTestPanel draftId={draftId} snapshots={snapshots} busy={busy} onNotify={onNotify} />}
+              {tab === 'search' && <SearchTestPanel draftId={draftId} snapshots={snapshots} busy={busy} onNotify={onNotify} onDataChange={() => void studio.refresh()} />}
             </>
           )}
 
@@ -137,7 +137,7 @@ export default function KnowledgeStudioPage({ onNotify }: Props) {
   );
 }
 
-function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draftId: string | null; documents: KnowledgeDocument[]; busy: boolean; onNotify: (msg: string) => void }) {
+function DocumentManagementPanel({ draftId, documents, busy, onNotify, onDataChange }: { draftId: string | null; documents: KnowledgeDocument[]; busy: boolean; onNotify: (msg: string) => void; onDataChange: () => void }) {
   const [docs, setDocs] = useState<KnowledgeDocument[]>(documents);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -173,6 +173,7 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
         acl: roles.length ? { roles } : {},
       });
       setDocs([...docs, doc]);
+      onDataChange();
       setUploadOpen(false);
       setTitle('');
       setContent('');
@@ -202,6 +203,7 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
     try {
       const result = await knowledgeApi.importFromUrl(draftId, { url });
       if (result.document) setDocs([...docs, result.document]);
+      onDataChange();
       setImportOpen(false);
       setUrl('');
       onNotify(`已从 ${url} 导入`);
@@ -215,6 +217,8 @@ function DocumentManagementPanel({ draftId, documents, busy, onNotify }: { draft
     try {
       await knowledgeApi.deleteDocument(draftId, docId);
       setDocs(docs.filter((d) => d.id !== docId));
+      if (selectedDoc?.id === docId) setSelectedDoc(null);
+      onDataChange();
       onNotify('文档已删除');
     } catch (e) {
       onNotify(`删除失败: ${e instanceof Error ? e.message : String(e)}`);
@@ -419,13 +423,14 @@ function ParserConfigPanel({ draftId, busy, onNotify }: { draftId: string | null
   );
 }
 
-function SnapshotPanel({ draftId, snapshots, revision, busy, onNotify, studioSave }: {
+function SnapshotPanel({ draftId, snapshots, revision, busy, onNotify, studioSave, onDataChange }: {
   draftId: string | null;
   snapshots: KnowledgeSnapshot[];
   revision: number;
   busy: boolean;
   onNotify: (msg: string) => void;
   studioSave: () => Promise<unknown>;
+  onDataChange: () => void;
 }) {
   const [snaps, setSnaps] = useState<KnowledgeSnapshot[]>(snapshots);
   const [description, setDescription] = useState('');
@@ -449,6 +454,7 @@ function SnapshotPanel({ draftId, snapshots, revision, busy, onNotify, studioSav
         setSelectedSnapshot(snapshot);
       }
       setDescription('');
+      onDataChange();
       onNotify(`快照 ${snapshot?.id} 已生成`);
     } catch (e) {
       onNotify(`创建失败: ${e instanceof Error ? e.message : String(e)}`);
@@ -656,7 +662,7 @@ function ACLPanel({ draftId, busy, onNotify }: { draftId: string | null; busy: b
   );
 }
 
-function SearchTestPanel({ draftId, snapshots, busy, onNotify }: { draftId: string | null; snapshots: KnowledgeSnapshot[]; busy: boolean; onNotify: (msg: string) => void }) {
+function SearchTestPanel({ draftId, snapshots, busy, onNotify, onDataChange }: { draftId: string | null; snapshots: KnowledgeSnapshot[]; busy: boolean; onNotify: (msg: string) => void; onDataChange?: () => void }) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<SearchMode>('keyword');
   const [selectedSnapshot, setSelectedSnapshot] = useState('');
@@ -679,18 +685,37 @@ function SearchTestPanel({ draftId, snapshots, busy, onNotify }: { draftId: stri
         limit,
         principal: { roles: ['reader'] },
       });
-      setSearchRun(result);
-      onNotify(`检索完成: ${result.totalCount} 条结果`);
+      const normalized = {
+        ...result,
+        searchRunId: result.searchRunId ?? (result as { id?: string }).id ?? '',
+        results: (result.results ?? []).map((item) => ({
+          ...item,
+          chunkId: item.chunkId || (item as { id?: string }).id || '',
+        })),
+      };
+      setSearchRun(normalized);
+      knowledgeApi.getSearchStatistics(draftId).then(setStatistics).catch(() => {});
+      onDataChange?.();
+      onNotify(`检索完成: ${normalized.totalCount} 条结果`);
     } catch (e) {
       onNotify(`检索失败: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
   const handleFeedback = async (chunkId: string, relevance: number) => {
-    if (!searchRun?.searchRunId) return;
+    const runId = searchRun?.searchRunId;
+    if (!runId) {
+      onNotify('请先执行检索后再提交反馈');
+      return;
+    }
+    if (!chunkId) {
+      onNotify('该结果缺少 chunkId，无法提交反馈');
+      return;
+    }
     try {
-      await knowledgeApi.submitFeedback(searchRun.searchRunId, chunkId, relevance);
-      onNotify('反馈已提交');
+      await knowledgeApi.submitFeedback(runId, chunkId, relevance);
+      knowledgeApi.getSearchStatistics(draftId!).then(setStatistics).catch(() => {});
+      onNotify(relevance === 1 ? '已标记为相关' : '已标记为不相关');
     } catch (e) {
       onNotify(`反馈失败: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -754,10 +779,10 @@ function SearchTestPanel({ draftId, snapshots, busy, onNotify }: { draftId: stri
                 <div className="result-footer">
                   <span className="relevance-score">{((item.score || 0) * 100).toFixed(0)}%</span>
                   <span className="badge">{item.matchType}</span>
-                  <button className="icon-button" title="相关" onClick={() => handleFeedback(item.chunkId, 1)}>
+                  <button type="button" className="icon-button" title="相关" onClick={() => handleFeedback(item.chunkId || (item as { id?: string }).id || '', 1)}>
                     <CheckCircle2 size={12} />
                   </button>
-                  <button className="icon-button" title="不相关" onClick={() => handleFeedback(item.chunkId, 0)}>
+                  <button type="button" className="icon-button" title="不相关" onClick={() => handleFeedback(item.chunkId || (item as { id?: string }).id || '', 0)}>
                     <XCircle size={12} />
                   </button>
                 </div>

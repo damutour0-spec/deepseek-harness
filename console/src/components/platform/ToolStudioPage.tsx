@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon';
 import { StudioAssetBrowser, StudioBoundary, ValidationEvidence } from './studio-shared';
-import { useStudio, type TestRun as StudioTestRun } from './useStudio';
+import { useStudio, deriveRuntimeToolName, type TestRun as StudioTestRun } from './useStudio';
 import { toolApi } from '../studios/tool/toolApi';
 import type { JsonSchema, ConnectorBinding, TestFixture, TestRun, AvailableConnector } from '../studios/tool/types';
 
@@ -19,7 +19,7 @@ type Tab = 'contract' | 'schema' | 'bindings' | 'fixtures' | 'validation';
 
 const toolInitial = (assetId: string) => ({
   schema: {
-    runtimeToolName: assetId.split('.').at(-1)?.replace(/[^a-z0-9_-]/g, '-') ?? 'read',
+    runtimeToolName: deriveRuntimeToolName(assetId),
     description: '',
     displayName: '',
     owner: '',

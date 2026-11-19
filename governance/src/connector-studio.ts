@@ -178,8 +178,17 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
     const existing = sameName.rows[0];
     if (existing) {
       if (existing.draft_id) {
-        const owner = await pool.query('SELECT asset_id FROM asset_drafts WHERE id = $1', [existing.draft_id]);
-        if (owner.rows[0] && owner.rows[0].asset_id !== draft.asset_id) {
+        // B3：仅当占用该名称的草稿仍指向一份仍然存在的其他资产时拒绝。
+        // 草稿或资产已删除时允许接管，避免「列表无记录但再建同名仍冲突」死锁。
+        const owner = await pool.query(
+          `SELECT d.asset_id, a.id AS asset_exists
+             FROM asset_drafts d
+             LEFT JOIN asset_definition a ON a.id = d.asset_id
+            WHERE d.id = $1`,
+          [existing.draft_id],
+        );
+        const row = owner.rows[0];
+        if (row && row.asset_id !== draft.asset_id && row.asset_exists) {
           throw { status: 409, code: 'CONNECTOR_NAME_CONFLICT', message: `connector name ${body.name} is already bound to another asset` };
         }
       }

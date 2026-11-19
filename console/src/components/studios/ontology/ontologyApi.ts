@@ -16,7 +16,7 @@ export const ontologyApi = {
   getObjectTypes: (draftId: string) =>
     get<{ items: ObjectType[]; total: number }>(`${base(draftId)}/object-types`),
 
-  createObjectType: (draftId: string, data: { name: string; uri: string; description?: string; parentTypeId?: string }) =>
+  createObjectType: (draftId: string, data: { name: string; uri: string; source: string; description?: string; parentTypeId?: string }) =>
     post<{ objectType: ObjectType; draft: { revision: number } }>(`${base(draftId)}/object-types`, data),
 
   updateObjectType: (draftId: string, objectTypeId: string, data: Partial<ObjectType>) =>

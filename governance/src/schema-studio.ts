@@ -83,7 +83,19 @@ function applyMappingRules(tables: any[], rules: any) {
 }
 
 export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
-  // ==================== Schema Draft Content Update ====================
+  // ==================== Schema Draft Content ====================
+
+  app.get('/api/v1/schema-studio/drafts/:draftId/content', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId);
+    requireKind(draft, 'schema');
+    const content = draft.content ?? {};
+    return {
+      schema: content.schema ?? {},
+      deps: content.deps ?? [],
+      acl: content.acl ?? {},
+      source: content.source,
+    };
+  }));
 
   app.put('/api/v1/schema-studio/drafts/:draftId/content', wrap(async (req) => {
     const body = req.body as any;

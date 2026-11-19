@@ -44,6 +44,7 @@ export function useKnowledge(draftId: string | null) {
     try {
       await knowledgeApi.deleteDocument(draftId, documentId);
       store.removeDocument(documentId);
+      await loadDocuments();
     } catch (e) {
       store.setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -224,9 +225,23 @@ export function useKnowledge(draftId: string | null) {
     store.setBusy(true);
     try {
       const result = await knowledgeApi.search(draftId, data);
-      store.setCurrentSearchRun(result);
-      store.setSearchResults(result.results);
-      return result;
+      const normalized = {
+        ...result,
+        searchRunId: result.searchRunId ?? (result as { id?: string }).id ?? '',
+        results: (result.results ?? []).map((item) => ({
+          ...item,
+          chunkId: item.chunkId || (item as { id?: string }).id || '',
+        })),
+      };
+      store.setCurrentSearchRun(normalized);
+      store.setSearchResults(normalized.results);
+      try {
+        const stats = await knowledgeApi.getSearchStatistics(draftId);
+        store.setSearchStatistics(stats);
+      } catch {
+        // 统计刷新失败不影响检索结果本身。
+      }
+      return normalized;
     } catch (e) {
       store.setError(e instanceof Error ? e.message : String(e));
     } finally {

@@ -128,7 +128,7 @@ export function OntologyStudio({ draftId, revision, onNotify, onFreeze }: Props)
 
 function ObjectTypesTab({ objectTypes, onCreate, onUpdate, onDelete, onAddProperty, onDeleteProperty, onAddRelation, onDeleteRelation, busy, onNotify }: {
   objectTypes: ObjectType[];
-  onCreate: (data: { name: string; uri: string; description?: string }) => Promise<unknown>;
+  onCreate: (data: { name: string; uri: string; source: string; description?: string }) => Promise<unknown>;
   onUpdate: (id: string, data: Record<string, unknown>) => Promise<unknown>;
   onDelete: (id: string) => void;
   onAddProperty: (typeId: string, data: { name: string; dataType: string; description?: string; isRequired?: boolean }) => Promise<unknown>;
@@ -142,6 +142,7 @@ function ObjectTypesTab({ objectTypes, onCreate, onUpdate, onDelete, onAddProper
   const [newName, setNewName] = useState('');
   const [newUri, setNewUri] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newSource, setNewSource] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [propName, setPropName] = useState('');
   const [propType, setPropType] = useState('string');
@@ -150,11 +151,12 @@ function ObjectTypesTab({ objectTypes, onCreate, onUpdate, onDelete, onAddProper
   const [relType, setRelType] = useState('has');
 
   const handleCreate = async () => {
-    if (!newName || !newUri) return;
-    await onCreate({ name: newName, uri: newUri, description: newDesc || undefined });
+    if (!newName || !newUri || !newSource.trim()) return;
+    await onCreate({ name: newName, uri: newUri, source: newSource.trim(), description: newDesc || undefined });
     setNewName('');
     setNewUri('');
     setNewDesc('');
+    setNewSource('');
     setShowCreate(false);
     onNotify('对象类型已创建');
   };
@@ -192,10 +194,13 @@ function ObjectTypesTab({ objectTypes, onCreate, onUpdate, onDelete, onAddProper
           <label>URI
             <input value={newUri} onChange={(e) => setNewUri(e.target.value)} placeholder="urn:ontology:UserProfile" />
           </label>
+          <label>来源 source *
+            <input value={newSource} onChange={(e) => setNewSource(e.target.value)} placeholder="schema.quality 或 manual" required />
+          </label>
           <label>描述
             <input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
           </label>
-          <button className="button button--primary button--small" disabled={busy || !newName || !newUri} onClick={handleCreate}>
+          <button className="button button--primary button--small" disabled={busy || !newName || !newUri || !newSource.trim()} onClick={handleCreate}>
             创建
           </button>
         </div>

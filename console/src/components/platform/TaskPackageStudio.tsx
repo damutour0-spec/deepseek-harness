@@ -54,6 +54,7 @@ export default function TaskPackageStudio({ onNavigate, onNotify }: { onNavigate
   const [compilerVersion, setCompilerVersion] = useState('dsh-compiler-0.2.0')
   const [acceptNewTasks, setAcceptNewTasks] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState('')
 
   const roles = rolesRequest.data?.items ?? []
   const packages = useMemo(() => packagesRequest.data?.items ?? [], [packagesRequest.data])
@@ -74,7 +75,7 @@ export default function TaskPackageStudio({ onNavigate, onNotify }: { onNavigate
   const loadError = [rolesRequest, packagesRequest, buildsRequest, releasesRequest, instancesRequest, assignmentsRequest].find((request) => request.error)?.error
 
   const refresh = () => {
-    rolesRequest.reload(); packagesRequest.reload(); buildsRequest.reload(); releasesRequest.reload(); assignmentsRequest.reload()
+    rolesRequest.reload(); packagesRequest.reload(); buildsRequest.reload(); releasesRequest.reload(); instancesRequest.reload(); assignmentsRequest.reload()
   }
   const selectRole = (id: string) => {
     setRoleId(id); setPackageId(null); setArtifactId(null); setReleaseId(null)
@@ -84,7 +85,12 @@ export default function TaskPackageStudio({ onNavigate, onNotify }: { onNavigate
   }
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
-    try { await action() } catch (cause) { onNotify(`操作失败：${cause instanceof Error ? cause.message : String(cause)}`) }
+    setActionError('')
+    try { await action() } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      setActionError(message)
+      onNotify(`操作失败：${message}`)
+    }
     finally { setBusy(false) }
   }
   const createPackage = () => run(async () => {
@@ -114,9 +120,9 @@ export default function TaskPackageStudio({ onNavigate, onNotify }: { onNavigate
     onNotify(`BuildArtifact 技术评估 ${result.id}：${result.status}，门禁 ${result.gateDecision}`)
   })
   const transition = (action: string) => run(async () => {
-    if (!release) return
+    if (!release) throw new Error('请先选择待审批的发布')
     const updated = await post<Release>(`/api/v1/package-releases/${encodeURIComponent(release.id)}/${action}`, {})
-    releasesRequest.reload()
+    refresh()
     onNotify(`PackageRelease ${updated.id} 已更新为 ${updated.status}`)
   })
   const saveAssignment = () => run(async () => {
@@ -135,6 +141,7 @@ export default function TaskPackageStudio({ onNavigate, onNotify }: { onNavigate
       { label: '可接单 Assignment', value: String(assignments.filter((item) => item.state === 'ready' && item.observed_accept_new_tasks && !item.drift).length), note: 'Observed 已确认' },
     ]} />
     {loadError && <div className="platform-notice" role="alert">部分治理数据读取失败：{loadError}。页面不会用本地记录替代。</div>}
+    {actionError && <div className="platform-notice" role="alert">操作失败：{actionError}</div>}
     {loading ? <div className="empty-state"><h3>正在读取真实发布链</h3><p>加载 Roles、RolePackages、BuildArtifacts 与 PackageReleases。</p></div> : <>
       <nav className="package-stage-nav" aria-label="岗位包交付阶段">{stages.map((item, index) => <button key={item.id} className={stage === item.id ? 'is-active' : ''} onClick={() => setStage(item.id)}><span>{String(index + 1).padStart(2, '0')}</span><strong>{item.label}</strong><code>{item.object}</code></button>)}</nav>
       <div className="package-studio-layout">

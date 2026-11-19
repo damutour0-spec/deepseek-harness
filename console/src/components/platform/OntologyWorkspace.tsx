@@ -655,16 +655,17 @@ function ModalBackdrop({ onClose, children }: { onClose: () => void; children: R
 function CreateObjectTypeModal({ dId, onClose, onCreated, run }: { dId: string; onClose: () => void; onCreated: () => void; run: any }) {
   const [name, setName] = useState('')
   const [uri, setUri] = useState('')
+  const [source, setSource] = useState('')
   const [description, setDescription] = useState('')
   const [identity, setIdentity] = useState('id')
   const [parentTypeId, setParentTypeId] = useState('')
   const [error, setError] = useState('')
 
   const submit = () => {
-    if (!name || !uri) { setError('名称和 URI 必填'); return }
+    if (!name || !uri || !source.trim()) { setError('名称、URI 和 source 必填'); return }
     if (!/^[A-Z][A-Za-z0-9]*$/.test(name)) { setError('名称必须 PascalCase'); return }
     run(
-      () => post(`/api/v1/ontology-studio/drafts/${encodeURIComponent(dId)}/object-types`, { name, uri, description, identity, parentTypeId: parentTypeId || undefined }),
+      () => post(`/api/v1/ontology-studio/drafts/${encodeURIComponent(dId)}/object-types`, { name, uri, source: source.trim(), description, identity, parentTypeId: parentTypeId || undefined }),
       () => `对象类型 ${name} 已创建`,
     ).then(() => onCreated()).catch((e: Error) => setError(e.message))
   }
@@ -679,6 +680,7 @@ function CreateObjectTypeModal({ dId, onClose, onCreated, run }: { dId: string; 
         <div className="registration-form-grid" style={{ display: 'grid', gap: '10px' }}>
           <label>名称 (PascalCase)<input value={name} onChange={(e) => setName(e.target.value)} placeholder="BusinessObject" /></label>
           <label>URI<input value={uri} onChange={(e) => setUri(e.target.value)} placeholder="domain:BusinessObject" /></label>
+          <label>来源 source *<input value={source} onChange={(e) => setSource(e.target.value)} placeholder="schema.quality 或 manual" required /></label>
           <label>描述<textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
             <label>稳定身份字段<input value={identity} onChange={(e) => setIdentity(e.target.value)} /></label>

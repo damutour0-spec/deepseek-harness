@@ -68,7 +68,10 @@ export function requireFields(body: any, fields: string[]): void {
 }
 
 export function requireKind(draft: any, expectedKind: string): void {
-  if (draft.kind !== expectedKind) {
+  // B2/B5：比较时规范化大小写，不改写已存储的 kind，也不放宽 kind 本身的取值契约。
+  const actual = String(draft.kind ?? '').toLowerCase();
+  const expected = String(expectedKind ?? '').toLowerCase();
+  if (actual !== expected) {
     throw {
       status: 422,
       code: 'KIND_MISMATCH',

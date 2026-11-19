@@ -43,7 +43,7 @@ export default function DeploymentsPage({ onNavigate, onNotify }: { onNavigate: 
         <select value={relId} onChange={(e) => setRelId(e.target.value)}><option value="">选择发布…</option>{deployable.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}</select>
         <select value={instId} onChange={(e) => setInstId(e.target.value)}><option value="">选择实例…</option>{instances.map((i) => <option key={i.id} value={i.id}>{i.id}</option>)}</select>
         <input placeholder="批次 batchNo" value={batchNo} onChange={(e) => setBatchNo(e.target.value)} />
-        <button className="button button--primary" onClick={addTarget}><Rocket size={14} />下发目标</button>
+        <button className="button button--primary" disabled={!relId || !instId} onClick={addTarget} title={!relId || !instId ? '请先选择发布和实例' : undefined}><Rocket size={14} />下发目标</button>
       </div>
     </div>
     <div className="release-layout">
