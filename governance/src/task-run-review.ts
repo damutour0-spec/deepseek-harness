@@ -34,6 +34,11 @@ import {
 import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
 import { turnErrorOf } from './task-run-turn-error.js';
 import { assertCompletionLeaseGate } from './fleet-v1.js';
+// C2-9（task-29）：本文件的三条终态写入路径（/result ALLOW、复核 APPROVE、终止链）原先只写
+// `task_run.status` 而不释放 `task_run_lease_binding`，导致占用计数虚高、Session 释放误判
+// `ACTIVE_BINDINGS_REMAIN`、缺释放审计。以下三个 call site 在**状态写入同一事务**内补释放，
+// 原因映射与 `TASK_TERMINAL_RELEASE_REASONS` 一致，锁序保持 `task_run → binding → lease`。
+import { releaseTaskRunLeaseBinding, TASK_TERMINAL_RELEASE_REASONS } from './delivery/lease-occupancy.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -364,6 +369,9 @@ export async function submitResult(pool: Pool, input: {
         [input.taskRunId, JSON.stringify(input.payload ?? null), verdict.payloadHash, JSON.stringify(verdict.outputTarget)],
       );
       if (!updated.rows[0]) throw fail(409, 'RUN_CONFLICT', 'concurrent update');
+      // C2-9（task-29）：COMPLETED 落库后同一事务释放占用（binding → RELEASED，不删行、不动 lease）。
+      // 幂等：重复上报/并发收口只有一次能命中 ACTIVE；清扫已 REVOKED 时只读跳过（不改写、不新增审计）。
+      await releaseTaskRunLeaseBinding(client, input.taskRunId, TASK_TERMINAL_RELEASE_REASONS.COMPLETED!, { logger: input.log });
       await auditEvent(client, tenantId, input.taskRunId, 'OUTPUT_DELIVERED', {
         taskRunId: input.taskRunId, deliveryId: delivered.delivery.id, payloadHash: verdict.payloadHash,
         outputType: verdict.outputTarget.type, adapter: 'journal',
@@ -614,6 +622,8 @@ export async function decideReview(pool: Pool, input: {
         [task.task_run_id],
       );
       if (!completed.rows[0]) throw fail(409, 'RUN_CONFLICT', 'concurrent update');
+      // C2-9（task-29）：复核通过同样把运行收口为 COMPLETED，必须同一事务释放占用（reason=TASK_COMPLETED）。
+      await releaseTaskRunLeaseBinding(client, task.task_run_id, TASK_TERMINAL_RELEASE_REASONS.COMPLETED!, { logger: input.log });
       await auditEvent(client, task.tenant_id, task.task_run_id, 'REVIEW_APPROVED', {
         taskRunId: task.task_run_id, reviewTaskId: task.id, gateId: gate.id, decidedBy: input.actor,
         payloadHash: task.payload_hash, deliveryId: delivered.delivery.id, duplicateDelivery: delivered.duplicate,
@@ -763,6 +773,10 @@ export async function requestTermination(pool: Pool, input: {
       [input.taskRunId, JSON.stringify(termination)],
     );
     if (!terminated.rows[0]) throw fail(409, 'RUN_CONFLICT', 'concurrent update');
+    // C2-9（task-29）：终止链落 TERMINATED 后同一事务释放占用（reason=TASK_TERMINATED）。
+    // 复核挂起中的运行此前仍持有 ACTIVE binding；不释放会让占用计数虚高、Session 无法按契约释放。
+    // 幂等：重复终止走上方同因幂等返回，不再进入本分支；租约事件已置 REVOKED 时只读跳过。
+    await releaseTaskRunLeaseBinding(client, input.taskRunId, TASK_TERMINAL_RELEASE_REASONS.TERMINATED!);
     await auditEvent(client, run.tenant_id, input.taskRunId, 'REVIEW_GATE_VOIDED', {
       taskRunId: input.taskRunId, cancelledReviewTaskId: pending?.id ?? null,
       reason, actor: input.actor, scope: input.scope, delivered: false,
