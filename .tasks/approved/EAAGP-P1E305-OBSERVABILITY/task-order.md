@@ -296,6 +296,20 @@ QA 记录：`docs/OBS-QA-增量复核-2026-11-23.md`（独立执行，未采信 
 
 **QA NOT RUN（需 Human 认知）**：① 节点离线实测 ② PEP enforce 生产全路径（Manager 已抽测 admin 200）③ `runtime_session_ref` 正向 ④ tenant-b 真实用户 ⑤ 会话级 authorization.decision 正向（设计如此）⑥ 大数组 truncated 真机触发 ⑦ AUTH_DISABLED ⑧ 深链接（无 Router，已登记）
 
+### 10.15 OBS 收尾三卡（2026-11-23 21:25）—— 全部 ACCEPTED + 已部署
+
+| 卡 | 内容 | commit | 验证 |
+|---|---|---|---|
+| OBS-11（task-39） | 含空格路径脱敏不再截断（分隔符才停止；URL/相对路径不误伤） | `629c66a` | 我实跑 tsc=0、**27/27**；真机全量 24 会话扫描 `Program Files`/`DeepSeek Harness`/`dsh.cmd`/`work dir` **0 命中** |
+| OBS-12（task-40） | 契约补登记顶层 `truncated`、`runtimeSession.taskRunId`、`node.runtime.lastHeartbeat`（§4.1.1 + 变更记录） | `af901cb` | 文档，与 QA N-10 对应；差异以代码事实标注 |
+| OBS-13（task-41） | 控制台第 6 段来源标注 `loadReport` → `loaded`（现网，兼容历史） | `0d5da1f` | 我实跑 vite build exit 0；新 dist 已部署，公网资产 200 |
+
+**部署**：治理端镜像重建（容器启动 **13:17:06Z**）；控制台 dist 已替换（`index-CO8vUjn-.js`，973526 bytes，保留目录 inode → caddy 无需重建）。
+
+**OBS 最终状态：PASS**（QA 增量复核 PASS + 收尾三卡闭合 + 真机复扫 0 残留）。
+**E3-7 的 C3（T03 追溯）已关闭**。
+
+
 
 
 
