@@ -4,6 +4,11 @@
       "keyId": "key.4cc060a0a364db28",
       "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAL2aOw311Bo/ywwbvggm9Z7vzoiOzf9UxaMosNwfG4rE=\n-----END PUBLIC KEY-----",
       "algorithm": "ed25519"
+    },
+    {
+      "keyId": "key.00b0ae8b8f0946d0",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEwjdAeNT/SOZTsxiyTbRTro3bjJ0+acH6k9NfaDs43M=\n-----END PUBLIC KEY-----",
+      "algorithm": "ed25519"
     }
   ]
 }
