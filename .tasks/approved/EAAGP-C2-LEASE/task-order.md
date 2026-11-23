@@ -235,6 +235,27 @@ node --test --test-concurrency=1 test/*.test.mjs
 - **残留同类缺口**：`decideReview` REJECT 与 `expireReview` 写终态但不释放 → 已立 **C2-10（task-30）** 派单（同文件 2 处）
 - 接受：基线漂移（父提交为 docs-only）、夹具为直接写入/占位 lease、call site 取 3 个
 
+### 9.13 C2-10 评审（2026-11-23 15:25）：ACCEPTED —— 实现卡全部收口
+
+- 提交 `84ba057`：2 文件（`task-run-review.ts` +21/−4 → 合计 5 处释放 call site；测试 **+211/−0 纯新增**）
+- Manager 独立复核：`git show --name-only` 仅 2 文件；`git diff --numstat` = 211/0（既有断言零改动）；tsc=0；本卡测试 8/8；回归 55/55 + 22/22 ✅
+- 证据：REJECT 与 expireReview 均在同事务释放（`TASK_TERMINATED`）、审计 1 条、不删行、lease/Session 状态不变；幂等（`ALREADY_RELEASED`/`REVIEW_TASK_NOT_PENDING`）；已 REVOKED 时只读跳过、审计 0 条
+- 至此 **C2 实现卡全部 ACCEPTED**：C2-1、C2-1b、C2-2、C2-3、C2-4、C2-5、C2-6、C2-7、C2-8、C2-9、C2-10（+ 契约 task-18）
+
+### 9.14 C2 集成阶段（进行中）
+
+| 步骤 | 状态 |
+|---|---|
+| governance 全量回归（`npm test`） | 运行中（后台 job） |
+| node-agent 全量回归 | 待跑 |
+| 部署（v50 迁移 + 新代码）到 10.0.6.185 | **待 Human 授权**（生产操作） |
+| 真机 Lease 场景复验 | 待部署后 |
+| QA 独立验收（task-26） | 待上述完成 |
+| E3-7 C2 关闭状态更新 | 待 QA 结论 |
+
+**部署前必须确认**：生产影响面（v50 迁移为 expand-only：新表 + 3 列 + 4 索引）、回滚方式（代码回滚 + 保留新表/列）、`LEASE_ENFORCEMENT` 默认 `enforce` 会立即开始拦截无绑定任务（历史任务 dispatch 将被拒，符合预期但需知会使用方）。
+
+
 
 
 
