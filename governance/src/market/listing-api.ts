@@ -5,7 +5,8 @@
  * (06-design-handoff.md §1 / §3; formal contract still proposed).
  *
  * Routes: GET/POST /api/v1/market/listings, GET /listings/{id},
- * PUT /listings/{id}/revisions/{no}, POST .../submit, POST /listings/{id}/unlist.
+ * PUT /listings/{id}/revisions/{no}, PUT /listings/{id}/scheme-a-draft
+ * (scheme A draft alias for lrev_001), POST .../submit, POST /listings/{id}/unlist.
  *
  * Permissions used (pending SEC freeze, registry status=proposed):
  *   mkt.listing.create / mkt.listing.update / mkt.listing.submit / mkt.listing.unlist
@@ -122,8 +123,29 @@ function assertWritesEnabled(enabled: () => boolean): void {
   }
 }
 
+function normalizeDraftAssets(body: any): unknown[] {
+  // B11: UI may send assetRefs while the server historically required assets.
+  // Accept either name (and asset_refs); both missing or null => []. Request
+  // contract only — there is no assets column to persist.
+  if (body == null || typeof body !== 'object') return [];
+  const raw = Object.prototype.hasOwnProperty.call(body, 'assets')
+    ? body.assets
+    : Object.prototype.hasOwnProperty.call(body, 'assetRefs')
+      ? body.assetRefs
+      : Object.prototype.hasOwnProperty.call(body, 'asset_refs')
+        ? body.asset_refs
+        : undefined;
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw listingFail(400, 'VALIDATION_FAILED', `expected array, received ${typeof raw}`);
+  }
+  return raw;
+}
+
 function draftFromBody(body: any): ListingDraftInput {
   if (body == null || typeof body !== 'object') return {};
+  // B11: tolerate assetRefs / assets / asset_refs and default missing to [].
+  normalizeDraftAssets(body);
   // visibility is reserved (OQ-05) and deliberately ignored — no API switch.
   const { visibility: _ignoredVisibility, position: _ignoredPosition, usableInDsh: _ignoredUsable, ...rest } = body;
   return {
@@ -234,6 +256,30 @@ export function registerListingApi(app: FastifyInstance, pool: Pool, options: Li
         tenantId,
         listingId: id,
         revisionNo: no,
+        expectedDigest: expectedDigestOf(req, body),
+        actorId,
+        draft: draftFromBody(body),
+      });
+      return saved;
+    } catch (error) {
+      if (isListingFailure(error)) return sendError(reply, req, error);
+      throw error;
+    }
+  });
+
+  // B11: UI calls scheme-a-draft for the scheme A first draft (lrev_001).
+  app.put('/api/v1/market/listings/:id/scheme-a-draft', async (req, reply) => {
+    try {
+      assertWritesEnabled(enabled);
+      requireAction(req, 'mkt.listing.update');
+      const tenantId = resolveTenant(req);
+      const actorId = requireUser(req);
+      const { id } = req.params as { id: string };
+      const body = req.body as any;
+      const saved = await saveDraftRevision(pool, {
+        tenantId,
+        listingId: id,
+        revisionNo: 'lrev_001',
         expectedDigest: expectedDigestOf(req, body),
         actorId,
         draft: draftFromBody(body),

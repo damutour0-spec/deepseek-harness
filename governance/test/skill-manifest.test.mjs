@@ -152,6 +152,7 @@ function releaseFixtureDb() {
       'kb.a@1.0.0': { id: 'kb.a@1.0.0', asset_id: 'kb.a', version: '1.0.0', content_digest: 'sha256:av-kb', kind: 'knowledge', schema: { connectorRef: 'conn.a', kbId: 'kb-1', required: true }, eval_status: 'passed' },
     },
     evaluationRuns: [],
+    roleDefinitions: [{ id: 'role.quality', tenant_id: 'tenant-a' }],
     manifests: [],
     log: [],
   };
@@ -163,7 +164,9 @@ function releaseFixtureDb() {
       if (sql.startsWith('SELECT * FROM package_release WHERE id=$1')) return { rows: state.releases.filter((row) => row.id === params[0]) };
       if (sql.startsWith('SELECT * FROM build_artifact WHERE id=$1')) return { rows: state.artifacts.filter((row) => row.id === params[0]) };
       if (sql.startsWith('SELECT * FROM role_package WHERE id=$1')) return { rows: state.rolePackages.filter((row) => row.id === params[0]) };
-      if (sql.startsWith('SELECT tenant_id FROM role_definition')) return { rows: [{ tenant_id: 'tenant-a' }] };
+      if (sql.startsWith('SELECT tenant_id FROM role_definition')) {
+        return { rows: state.roleDefinitions.filter((row) => row.id === params[0] && row.tenant_id).map((row) => ({ tenant_id: row.tenant_id })) };
+      }
       if (sql.startsWith('SELECT rd.tenant_id FROM role_definition rd JOIN role_package')) return { rows: [{ tenant_id: 'tenant-a' }] };
       if (sql.startsWith('SELECT * FROM evaluation_runs WHERE release_id=$1')) return { rows: state.evaluationRuns.filter((row) => row.release_id === params[0]).slice(-1) };
       if (sql.startsWith('SELECT * FROM evaluation_runs WHERE artifact_id=$1')) {
@@ -227,9 +230,9 @@ function releaseFixtureDb() {
       if (sql.startsWith('SELECT 1 FROM asset_version WHERE id=$1')) return { rows: state.assetVersions[params[0]] ? [{ '?column?': 1 }] : [] };
       if (sql.startsWith('INSERT INTO evaluation_runs')) {
         const row = {
-          id: params[0], tenant_id: 'default', artifact_id: params[1], content_digest: params[2], dataset_version: params[3],
-          gate_version: params[4], runtime_version: params[5], baseline_artifact_id: params[6], evaluation_binding_digest: params[7],
-          status: params[8], checks: params[9], release_id: params[10] ?? null, release_content_digest: params[11] ?? null,
+          id: params[0], tenant_id: params[1], artifact_id: params[2], content_digest: params[3], dataset_version: params[4],
+          gate_version: params[5], runtime_version: params[6], baseline_artifact_id: params[7], evaluation_binding_digest: params[8],
+          status: params[9], checks: params[10], release_id: params[11] ?? null, release_content_digest: params[12] ?? null,
           finished_at: new Date().toISOString(),
         };
         state.evaluationRuns.push(row);
@@ -393,6 +396,7 @@ function fakeReply() {
 test('artifact evaluation can bind to a release with its exact digest (AC-3)', async () => {
   const db = readyRelease();
   const evaluation = await runArtifactEvaluation(db, { body: { artifactId: 'ba.1', datasetVersion: 'ds.2026-11', releaseId: 'rel.1', id: 'evr.9' } }, fakeReply());
+  assert.equal(evaluation.tenant_id, 'tenant-a');
   assert.equal(evaluation.release_id, 'rel.1');
   assert.equal(evaluation.release_content_digest, fixtureArtifactDigest);
   assert.equal(evaluation.status, 'passed');
@@ -659,4 +663,23 @@ test('RBR-03: approval pin selection skips superseded evidence and fails closed 
   // 最新一条换了绑定且失败：旧通过评估不再适用，且没有可固定的新证据
   await assert.rejects(assertArtifactApprovedEvaluation(dbWith([current, { ...changedBinding, status: 'failed' }]), 'ba.1', 'sha256:art'), (error) => error.status === 409 && error.code === 'EVALUATION_STALE');
   await assert.rejects(assertArtifactApprovedEvaluation(dbWith([]), 'ba.1', 'sha256:art'), (error) => error.status === 409 && error.code === 'ARTIFACT_EVALUATION_REQUIRED');
+});
+
+test('artifact evaluation writes role_definition tenant_id without releaseId (not default)', async () => {
+  const db = readyRelease();
+  const evaluation = await runArtifactEvaluation(db, { body: { artifactId: 'ba.1', datasetVersion: 'ds.2026-11', id: 'evr.tenant-a' } }, fakeReply());
+  assert.equal(evaluation.tenant_id, 'tenant-a');
+  assert.notEqual(evaluation.tenant_id, 'default');
+  const stored = db.state.evaluationRuns.find((row) => row.id === 'evr.tenant-a');
+  assert.ok(stored);
+  assert.equal(stored.tenant_id, 'tenant-a');
+  assert.equal(stored.release_id, null);
+});
+
+test('artifact evaluation fails closed when role_definition tenant_id is missing', async () => {
+  const db = readyRelease();
+  db.state.roleDefinitions = [];
+  const rejected = await runArtifactEvaluation(db, { body: { artifactId: 'ba.1', datasetVersion: 'ds.2026-11', id: 'evr.no-tenant' } }, fakeReply());
+  assert.equal(rejected.error.code, 'ROLE_TENANT_UNRESOLVED');
+  assert.equal(db.state.evaluationRuns.some((row) => row.id === 'evr.no-tenant'), false);
 });

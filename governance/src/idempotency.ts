@@ -22,7 +22,12 @@ export const ASSET_IDEMPOTENCY_PREFIX = '/api/v1/assets';
  * S1：资产域写路由前缀。`/api/v1/asset-shares` 与 `/api/v1/assets*` 同为资产授权族，
  * 必须共用 canonical 六段键，不能落回 legacy `request_idempotency` 全局键空间。
  */
-export const ASSET_IDEMPOTENCY_PREFIXES = Object.freeze([ASSET_IDEMPOTENCY_PREFIX, '/api/v1/asset-shares'] as const);
+export const ASSET_IDEMPOTENCY_PREFIXES = Object.freeze([
+  ASSET_IDEMPOTENCY_PREFIX,
+  '/api/v1/asset-shares',
+  // resolveRoleClosure 生产端：让 POST /api/v1/asset-versions/batch-consume-check 走六段键，而不是旧全局钩子。
+  '/api/v1/asset-versions',
+] as const);
 /** 资产域写方法：POST 创建 + PATCH 元数据（revision 乐观锁与幂等键并用）。 */
 export const ASSET_IDEMPOTENT_METHODS = Object.freeze(['POST', 'PATCH'] as const);
 export const IDEMPOTENCY_RECORD_TABLE = 'idempotency_record';

@@ -71,6 +71,10 @@ function routeHarness(auth, rows = {}) {
     if (sql.startsWith('SELECT * FROM task_run WHERE id=')) return { rows: [{ id: 'run-a', runtime_instance_id: 'dsh-a', status: 'DISPATCHING' }] };
     if (sql.startsWith('UPDATE task_run SET status=')) return { rows: [{ id: 'run-a', status: args[0] }] };
     if (sql.includes('INSERT INTO enrollment_tokens')) return { rows: [{}] };
+    if (sql.includes('FROM package_release WHERE id=')) {
+      if (rows.release === null) return { rows: [] };
+      return { rows: [rows.release ?? { id: args?.[0] ?? 'rel-a', status: 'APPROVED' }] };
+    }
     return { rows: [] };
   } };
   return { calls, pool };
@@ -212,4 +216,42 @@ test('owning node event identity is server-derived and event lists remain tenant
     const query = harness.calls.find((call) => call.sql.includes('FROM normalized_run_event WHERE'));
     assert.deepEqual(query.args, ['node-a']);
   } finally { await app.close(); }
+});
+
+test('DesiredState rejects unknown fields and non-deployable releases', async () => {
+  const { app, calls } = await routeApp(
+    { userId: 'alice', tenantIds: ['plant-a'], defaultTenantId: 'plant-a', roles: ['operator'] },
+    { release: { id: 'rel.rejected', status: 'REJECTED' } },
+  );
+  try {
+    const unknown = await app.inject({
+      method: 'PUT', url: '/api/v1/runtime-instances/dsh-a/desired',
+      payload: { releaseId: 'rel.rejected' },
+    });
+    assert.equal(unknown.statusCode, 400, unknown.body);
+    assert.equal(unknown.json().error.code, 'DESIRED_STATE_UNKNOWN_FIELD');
+    assert.equal(calls.some((call) => call.sql.startsWith('UPDATE runtime_instance SET desired_release_id')), false);
+
+    const rejected = await app.inject({
+      method: 'PUT', url: '/api/v1/runtime-instances/dsh-a/desired',
+      payload: { desiredReleaseId: 'rel.rejected', acceptNewTasks: true },
+    });
+    assert.equal(rejected.statusCode, 409, rejected.body);
+    assert.equal(rejected.json().error.code, 'RELEASE_NOT_DEPLOYABLE');
+    assert.equal(calls.some((call) => call.sql.startsWith('UPDATE runtime_instance SET desired_release_id')), false);
+  } finally { await app.close(); }
+
+  const missing = await routeApp(
+    { userId: 'alice', tenantIds: ['plant-a'], defaultTenantId: 'plant-a', roles: ['operator'] },
+    { release: null },
+  );
+  try {
+    const notFound = await missing.app.inject({
+      method: 'PUT', url: '/api/v1/runtime-instances/dsh-a/desired',
+      payload: { desiredReleaseId: 'rel.missing' },
+    });
+    assert.equal(notFound.statusCode, 404, notFound.body);
+    assert.equal(notFound.json().error.code, 'RELEASE_NOT_FOUND');
+    assert.equal(missing.calls.some((call) => call.sql.startsWith('UPDATE runtime_instance SET desired_release_id')), false);
+  } finally { await missing.app.close(); }
 });

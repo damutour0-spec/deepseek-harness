@@ -164,7 +164,12 @@
 | `test/s3-s6-migrations.test.mjs` | 真实 PG：v41／v42／v43 结构、唯一键、CHECK、幂等 | 7/7 PASS |
 
 命令：`node --import tsx --test --test-concurrency=1 test/<file>`（项目 Node `C:\Program Files\nodejs\node.exe`）。
-全量 `--test-concurrency=1` 结果见 `.tasks/review/EAAGP-003/s3-s8-implementation-report.md`。
+
+全量 `--test-concurrency=1`：**764 tests / 763 pass / 1 fail**（第二次；`.tmp/s3-s8-full-test-20261119-r2.log`）。
+唯一失败 `rbr-role-definition-pg` 由并行工作流的 `migration-v46-dependency-s7.sql`
+（创建 `dependency_closures`）与 EAAGP-002 B 阶段测试断言冲突引起，**不是本切片改动**；
+第一次全量里的 `sec-approvals-boundary` 已由本切片按 S4 单写者更新并 4/4 PASS。
+tsc：`node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` → 0 error。
 
 ## 7. NOT RUN
 

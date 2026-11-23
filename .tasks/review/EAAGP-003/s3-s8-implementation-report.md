@@ -111,17 +111,21 @@
 
 ### 5.1 全量回归（`--test-concurrency=1`）
 
-- 第 1 次全量：**748 tests / 746 pass / 2 fail**（`.tmp/s3-s8-full-test-20261119.log`）。
+- 第 1 次全量：**748 tests / 746 pass / 2 fail**（`governance/.tmp/s3-s8-full-test-20261119.log`）。
   - `sec-approvals-boundary`：本卡 S4 消费写者 `action-execution.ts` 触发既有两文件白名单断言
     → 已按 S4 设计更新白名单并单测 4/4 PASS。
   - `rbr-role-definition-pg`：断言「无 closure 表」，但并行工作流登记的
     `migration-v46-dependency-s7.sql` 创建了 `dependency_closures` → **外部变更导致，非本卡文件**
     （本卡三个迁移不含 closure 表）。
-- 第 2 次全量（边界修复后）：**见 §5.2**。
+- 第 2 次全量（边界修复后，`governance/.tmp/s3-s8-full-test-20261119-r2.log`）：
+  **764 tests / 763 pass / 1 fail**；唯一失败仍是上述 `rbr-role-definition-pg` 外部冲突
+  （并行 `migration-v46-dependency-s7.sql` 与 EAAGP-002 B 阶段测试断言冲突），与本卡改动无关。
 
-### 5.2 第 2 次全量结果
+### 5.2 结论
 
-> 待全量运行结束填入（`.tmp/s3-s8-full-test-20261119-r2.log`）。
+- 本卡新增／修改的测试全部通过；全量中无本卡引起的回归。
+- 剩余 1 条失败需 EAAGP-001 S7 负责人处理（更新 B 阶段测试期望，或将测试限定到 v37 之前的迁移子集），
+  本卡不代为修改他人迁移／测试。
 
 ## 6. 风险与偏差（需 Lead／QA 关注）
 

@@ -131,11 +131,23 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/roles', async (req, reply) => {
     const b = req.body as any;
     if (!b.id || !b.name) return fail(reply, 400, 'ROLE_FIELDS_REQUIRED', 'id/name are required');
-    const { rows } = await pool.query(
-      'INSERT INTO role_definition (id, name, description, owner, tenant_id) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-      [b.id, b.name, b.description ?? null, b.owner ?? null, b.tenantId ?? 'default'],
-    );
-    return rows[0];
+    try {
+      const { rows } = await pool.query(
+        'INSERT INTO role_definition (id, name, description, owner, tenant_id) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+        [b.id, b.name, b.description ?? null, b.owner ?? null, b.tenantId ?? 'default'],
+      );
+      return rows[0];
+    } catch (error: any) {
+      // B9：唯一约束冲突不得冒成 Fastify 500（constraint 名随 23505 返回）。
+      if (error?.code === '23505') {
+        const constraint = String(error?.constraint ?? '');
+        if (constraint.includes('role_definition_tenant_role_key_uq')) {
+          return fail(reply, 409, 'ROLE_KEY_CONFLICT', 'roleKey already exists in this tenant');
+        }
+        return fail(reply, 409, 'ROLE_ALREADY_EXISTS', 'a RoleDefinition with this id already exists');
+      }
+      throw error;
+    }
   });
   app.get('/api/v1/roles', async (req) => list(pool, 'role_definition', req));
 

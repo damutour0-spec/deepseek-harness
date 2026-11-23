@@ -528,6 +528,20 @@ test('非资产路由：旧 request_idempotency 钩子保持生效（不被替�
   assert.deepEqual(await idemRows('role-legacy-key'), [], 'non-asset routes must keep the legacy key space');
 });
 
+test('B9：重复 POST /api/v1/roles 唯一约束冲突返回 409 ROLE_ALREADY_EXISTS', async () => {
+  const body = { id: 'role.b9.dup', name: 'B9 Duplicate Role' };
+  const headers = { 'content-type': 'application/json', ...authHeaders(authA) };
+  const first = await fetch(`${baseUrl}/api/v1/roles`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const firstText = await first.text();
+  assert.equal(first.status, 200, firstText);
+  const second = await fetch(`${baseUrl}/api/v1/roles`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const secondText = await second.text();
+  assert.equal(second.status, 409, secondText);
+  const payload = JSON.parse(secondText);
+  assert.equal(payload.error.code, 'ROLE_ALREADY_EXISTS');
+  assert.notEqual(payload.code, '23505');
+});
+
 // ============================== D-06 状态词表 expand ==============================
 
 const idemRequestHash = (body) => canonicalRequestHash({ method: 'POST', routeTemplate: '/api/v1/assets', pathParameters: {}, query: {}, body });

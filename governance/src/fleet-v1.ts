@@ -10,6 +10,7 @@ import { authorizeAssignment, authorizeInstance, authorizeNode, authorizeSnapsho
 import { TASKRUN_TRANSITIONS, SLOT_OCCUPYING_STATUSES } from './task-run-state.js';
 import { normalizeOutputTarget } from './result-delivery-pdp.js';
 import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
+import { turnErrorOf } from './task-run-turn-error.js';
 
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
@@ -21,6 +22,8 @@ const WHITELIST = [
 function fail(reply: any, code: number, ecode: string, message: string) {
   return reply.code(code).send({ error: { code: ecode, message } });
 }
+
+const DEPLOYABLE_RELEASE_STATUSES = ['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'];
 
 export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   // 统一对象级授权：节点只能写自己的运行对象；人员只能管理 SSO 租户内对象。
@@ -203,9 +206,25 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   });
 
   // 设置 DesiredState（目标 PackageRelease + 是否接新任务）
+  // B12：与 Assignment 共用可部署白名单；未知字段（如 releaseId）必须 400，不得静默忽略。
   app.put('/api/v1/runtime-instances/:id/desired', async (req, reply) => {
     const { id } = req.params as any;
-    const b = req.body as any;
+    const b = (req.body ?? {}) as any;
+    if (b === null || typeof b !== 'object' || Array.isArray(b)) {
+      return fail(reply, 400, 'DESIRED_STATE_INVALID', 'request body must be an object');
+    }
+    const allowed = new Set(['desiredReleaseId', 'acceptNewTasks']);
+    const unknown = Object.keys(b).filter((key) => !allowed.has(key));
+    if (unknown.length) {
+      return fail(reply, 400, 'DESIRED_STATE_UNKNOWN_FIELD', `unknown field(s): ${unknown.join(', ')}`);
+    }
+    if (b.desiredReleaseId) {
+      const target = await pool.query('SELECT id, status FROM package_release WHERE id=$1', [b.desiredReleaseId]);
+      if (!target.rows[0]) return fail(reply, 404, 'RELEASE_NOT_FOUND', 'package release not found');
+      if (!DEPLOYABLE_RELEASE_STATUSES.includes(target.rows[0].status)) {
+        return fail(reply, 409, 'RELEASE_NOT_DEPLOYABLE', 'package release is not approved for deployment');
+      }
+    }
     const { rows } = await pool.query(
       'UPDATE runtime_instance SET desired_release_id=$2, accept_new_tasks=$3, updated_at=now() WHERE id=$1 RETURNING *',
       [id, b.desiredReleaseId ?? null, b.acceptNewTasks ?? false],
@@ -246,7 +265,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
 
   function assertAssignmentReady(a: any, expectedReleaseId?: string): void {
     if (!a) throw { status: 404, code: 'ASSIGNMENT_NOT_FOUND', message: 'runtime assignment not found' };
-    if (!['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'].includes(a.release_status)) {
+    if (!DEPLOYABLE_RELEASE_STATUSES.includes(a.release_status)) {
       throw { status: 409, code: 'ASSIGNMENT_RELEASE_NOT_DEPLOYABLE', message: `release ${a.desired_release_id} is not deployable` };
     }
     if (expectedReleaseId && a.desired_release_id !== expectedReleaseId) {
@@ -530,6 +549,11 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     if (current.rows[0]?.output_target) {
       throw { status: 409, code: 'RESULT_DELIVERY_REQUIRED', message: 'this TaskRun has a frozen outputTarget; submit its result through POST /api/v1/task-runs/:id/result (delivery gate)' };
     }
+    // P1-E3-02：complete 不得把事件流中的 turn/end error 静默标为 COMPLETED。
+    const turnError = turnErrorOf(body?.result?.events);
+    if (turnError) {
+      throw { status: 422, code: 'TURN_ENDED_WITH_ERROR', message: `turn/end.reason.kind=error cannot be completed (${turnError.code}); report failure via POST /api/v1/task-runs/:id/fail` };
+    }
     return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result);
   }));
   app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));
@@ -615,7 +639,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         [b.desiredReleaseId],
       );
       if (!target.rows[0]) return fail(reply, 404, 'RELEASE_NOT_FOUND', 'package release not found');
-      if (!['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'].includes(target.rows[0].status)) {
+      if (!DEPLOYABLE_RELEASE_STATUSES.includes(target.rows[0].status)) {
         return fail(reply, 409, 'RELEASE_NOT_DEPLOYABLE', 'package release is not approved for deployment');
       }
       if (target.rows[0].role_id !== b.roleId) {

@@ -557,3 +557,50 @@ test('caller claiming a tenant outside their membership is rejected with 403', a
   assert.equal(denied.statusCode, 403, denied.body);
   assert.equal(denied.json().error.code, 'AUTHZ_DENIED');
 });
+
+test('B11 scheme-a-draft accepts assetRefs: [], assets: [], or neither field', async () => {
+  const createdRefs = await createDraft({ payload: { title: 'B11 assetRefs' } });
+  const digestRefs = createdRefs.currentRevision.revisionDigest;
+  const putRefs = await inject({
+    method: 'PUT',
+    url: `/api/v1/market/listings/${createdRefs.listingId}/scheme-a-draft`,
+    headers: { ...headers(), 'if-match': digestRefs },
+    payload: { title: 'B11 assetRefs saved', assetRefs: [], expectedRevisionDigest: digestRefs },
+  });
+  assert.equal(putRefs.statusCode, 200, putRefs.body);
+  assert.equal(putRefs.json().currentRevision.title, 'B11 assetRefs saved');
+  assert.equal(putRefs.json().currentRevisionNo, 'lrev_001');
+
+  const createdAssets = await createDraft({ payload: { title: 'B11 assets' } });
+  const digestAssets = createdAssets.currentRevision.revisionDigest;
+  const putAssets = await inject({
+    method: 'PUT',
+    url: `/api/v1/market/listings/${createdAssets.listingId}/scheme-a-draft`,
+    headers: { ...headers(), 'if-match': digestAssets },
+    payload: { title: 'B11 assets saved', assets: [], expectedRevisionDigest: digestAssets },
+  });
+  assert.equal(putAssets.statusCode, 200, putAssets.body);
+  assert.equal(putAssets.json().currentRevision.title, 'B11 assets saved');
+
+  const createdMissing = await createDraft({ payload: { title: 'B11 missing both' } });
+  const digestMissing = createdMissing.currentRevision.revisionDigest;
+  const putMissing = await inject({
+    method: 'PUT',
+    url: `/api/v1/market/listings/${createdMissing.listingId}/scheme-a-draft`,
+    headers: { ...headers(), 'if-match': digestMissing },
+    payload: { title: 'B11 missing both saved', expectedRevisionDigest: digestMissing },
+  });
+  assert.equal(putMissing.statusCode, 200, putMissing.body);
+  assert.equal(putMissing.json().currentRevision.title, 'B11 missing both saved');
+
+  const createdCanon = await createDraft({ payload: { title: 'B11 canonical path' } });
+  const digestCanon = createdCanon.currentRevision.revisionDigest;
+  const putCanon = await inject({
+    method: 'PUT',
+    url: `/api/v1/market/listings/${createdCanon.listingId}/revisions/lrev_001`,
+    headers: { ...headers(), 'if-match': digestCanon },
+    payload: { title: 'B11 canonical saved', assetRefs: [], expectedRevisionDigest: digestCanon },
+  });
+  assert.equal(putCanon.statusCode, 200, putCanon.body);
+  assert.equal(putCanon.json().currentRevision.title, 'B11 canonical saved');
+});
