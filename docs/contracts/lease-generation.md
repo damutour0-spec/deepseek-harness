@@ -44,7 +44,7 @@
 | `sequence` | `sequence` | INTEGER | 租约版本序号（续租/重签均单调 +1，见 §4.3） |
 | `revocationEpoch` | `revocation_epoch` | INTEGER | 撤销纪元；由 DELIV 单调递增 |
 | `ttlSeconds` | `ttl_seconds` | INTEGER | 单次租约 TTL |
-| `issuedAt` | `issued_at` | TIMESTAMPTZ | 本次签发时间 |
+| `issuedAt` | `issued_at` | TIMESTAMPTZ | 首次签发时间（**不可变**；续租不覆写；重签发新 lease 才更新） |
 | `renewAfter` | `renew_after` | TIMESTAMPTZ | 允许续租的起点（现有 = issued + 2/3 TTL） |
 | `status` | `status` | TEXT | `ISSUED｜ACTIVE｜REVOKED｜EXPIRED｜OFFLINE_HALTED`（现有） |
 | `nonce` | `nonce` | TEXT | 防重放 |
@@ -53,6 +53,14 @@
 | `supersededBy` | `superseded_by` | TEXT NULL | 仅用于重签发/轮换指向新 lease_id；普通续租不使用 |
 
 > `lease_expires_at` 是 task-11 的逻辑名；实现**不得**为改名而改列（expand-only/兼容），API 与文档统一映射到 `expires_at`。若后续要改名，需单独 ADR。
+
+### 2.1.1 时间字段语义（N-2 修正，2026-11-23）
+
+- `issuedAt`（`issued_at`）：**不可变**——首次签发写入；普通续租、撤销、过期清扫均**不覆写**；只有重签发（新 `lease_id`）才写新的 `issuedAt`。
+- `lastRenewedAt`（`last_renewed_at`）：每次**成功续租**推进；首次签发后/首次续租前为 NULL；续租失败不推进（仅写 `renewal_grace_until`）。
+- `expiresAt`/`renewAfter`/`sequence`：每次成功续租推进（`sequence+1`、`expiresAt=now+ttl`、`renewAfter=now+2/3ttl`）。
+- `leaseGeneration`：普通续租**不变**（§4.2）；仅代际事件变化。
+- 因此续租 API 响应的 `issuedAt` 保持**首次签发值**；`lastRenewedAt`/`expiresAt`/`renewAfter`/`sequence` 反映本次续租（示例见 [lease-renewal-api.md](./lease-renewal-api.md) §2.2）。
 
 ### 2.2 状态机
 
@@ -337,3 +345,10 @@ if presentedGeneration != currentLease.lease_generation:
 
 - 未改代码/Migration/注册表；未建表、未加列、未实现 binding/续租/清扫；未跑测试/DB/真机。
 - 本契约为 `proposed`，待评审；Task Order 的代码卡在契约落地前**不得动代码**。
+
+## 变更记录
+
+| 日期 | 原因 | 变更 | 影响面 |
+|---|---|---|---|
+| 2026-11-23 | QA 独立复核 **N-2**（`issuedAt` 不可变语义未写明）；C2-12 | §2.1 `issuedAt` 标注不可变；新增 §2.1.1 时间字段语义（`issuedAt` 不覆写、`lastRenewedAt` 推进、`expiresAt`/`renewAfter`/`sequence` 推进、generation 普通续租不变） | **无代码变更**；仅契约措辞 |
+| 2026-11-23 | QA 独立复核 **N-3**（创建阶段校验范围）；C2-12 同批 | 交叉引用 [lease-vs-authz.md](./lease-vs-authz.md) §3.1：创建仅绑定校验，`ACTIVE`/未过期在 RUNNING 前校验；本文件 §3.3 的“创建前置”以该口径为准 | **无代码变更**；仅契约措辞 |

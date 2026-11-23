@@ -31,13 +31,25 @@
 
 | 阶段 | Lease/Generation 要求 | 授权要求 | 失败处理 |
 |---|---|---|---|
-| 创建 TaskRun | 必须绑定 `marketSessionId + leaseId`；lease 同 tenant/session、ACTIVE、未过期；写 binding(generation 快照) | 创建者/主体具备任务创建权限（Action） | 无 lease → 400 `TASK_LEASE_BINDING_REQUIRED`；跨租户/会话 → 403/409（task-12） |
-| `DISPATCHING → RUNNING` | 同事务复核 lease ACTIVE、未过期、binding.generation == lease.generation | 派发/执行权限 + 资源门禁 | `LEASE_EXPIRED`/`LEASE_NOT_ACTIVE`/`LEASE_GENERATION_STALE`/`SHR_*`；不得 RUNNING |
+| 创建 TaskRun | **仅绑定校验**：必须绑定 `marketSessionId + leaseId`；lease 与 task 同 tenant/session、会话未终止、lease 记录存在；写 binding(generation 快照)。**不在创建阶段校验 lease `ACTIVE`/未过期**（Human 定稿 §B.1/§B.2） | 创建者/主体具备任务创建权限（Action） | 无 lease → 400 `TASK_LEASE_BINDING_REQUIRED`；跨租户/会话 → 403/409（task-12） |
+| `DISPATCHING → RUNNING` | 同事务全量校验：lease 属同 tenant/session、`status=ACTIVE`、未过期（`now < expires_at` 或宽限策略允许）、`binding.generation == lease.generation` | 派发/执行权限 + 资源门禁 | `LEASE_EXPIRED`/`LEASE_NOT_ACTIVE`/`LEASE_GENERATION_STALE`/`SHR_*`；不得 RUNNING |
 | 每次 **敏感 Tool Call** | Lease 仍有效（ACTIVE 且未过期/宽限策略允许）；generation 未变 | **必须** PDP/PEP：`permission-pep` `tools.restrict`/`guard`、ToolGrant、风险/复核、数据范围 | 授权拒绝 → PEP/403（`ACTION_DENIED` 等）；**Lease 有效不能放行** |
 | 结果/证据回传 | 携带 `leaseGeneration`；等于当前 lease.generation | 上报主体身份（节点/运行身份）校验 | 不等 → `LEASE_GENERATION_STALE`，不得置成功 |
 | 任务完成 | Lease 未过期（或完成前有效）；generation 当前；binding 未释放 | 完成动作权限 | 过期期间完成 → 非 COMPLETED（`LEASE_EXPIRED`） |
 | 续租 | generation/sequence 校验；ACTIVE/未过期 | 资源门禁 `RENEW` + grant 有效性 | 见 [lease-renewal-api.md](./lease-renewal-api.md) §3 |
 | 终止/释放 | 撤销/过期 → binding REVOKED/RELEASED | 终止动作权限 | 不得因授权通过而保留 Lease；不得因 Lease 有效而拒绝终止 |
+
+### 3.1 创建阶段校验范围（N-3 修正，2026-11-23）
+
+- **Human 定稿语义**（task-11 §B.1/§B.2）：创建**允许**，但必须绑定；`ACTIVE/未过期` 的校验发生在**进入 RUNNING 前**，不在创建阶段。
+- 创建阶段仅校验：
+  1. 绑定存在性：`marketSessionId + leaseId` 必填；
+  2. lease 与 TaskRun 同 `tenant_id`、同 `session_id`；
+  3. 会话未终止（不得绑定已终止会话的 lease）；
+  4. 写入 `task_run_lease_binding(ACTIVE, lease_generation=当前 lease 快照)`。
+- 因此「过期 lease 上创建任务」是**允许**的：任务停在 `DISPATCHING`，不会进入 RUNNING；由清扫按 `DISPATCH_EXPIRED` 超时取消（C2-5 方案 b），终态非 COMPLETED。
+- 若未来要求在创建阶段即校验 lease 有效期，属**语义变更**，必须走 Change Request；不得以本契约/实现现状推导为已批准。
+- 与 [lease-generation.md](./lease-generation.md) §3.3、[lease-renewal-api.md](./lease-renewal-api.md) §4.1 对齐：binding 是创建产物；lease 状态/过期只在 RUNNING 门禁与续租/完成链路校验。
 
 ## 4. 反例清单（对应 task-17，全部必须可执行）
 
@@ -201,3 +213,10 @@
   - `cd governance && node --import tsx --test --test-concurrency=1 test/task-run-completion-lease-gate.test.mjs test/task-run-lease-gate.test.mjs`
   - `cd node-agent && node --check node-agent.mjs && node --test --test-concurrency=1 test/lease-authz.test.mjs test/*.test.mjs`
 - **生产代码需求**：本轮未发现必须修改 `permission-pep` / `fleet-v1.ts` 才能通过 N-1～N-7 的情形；N-4（ToolGrant）属能力缺口而非缺陷修复，已按 NOT RUN 上报。
+
+## 变更记录
+
+| 日期 | 原因 | 变更 | 影响面 |
+|---|---|---|---|
+| 2026-11-23 | QA 独立复核 **N-3**（契约与 Human 定稿语义不一致）；C2-12 | §3 创建 TaskRun 行改为「仅绑定校验」；新增 §3.1 明确创建阶段只校验绑定/租户/session/会话未终止，`ACTIVE`/未过期在 RUNNING 前校验；过期 lease 上创建的任务停在 `DISPATCHING`，由清扫按 `DISPATCH_EXPIRED`（C2-5 方案 b）取消；未来创建阶段校验有效期须走 Change Request | **无代码变更**；仅契约措辞对齐 Human 定稿与 C2-1 实现 |
+| 2026-11-23 | QA 独立复核 **N-2**（`issuedAt` 不可变表述缺失，C2-12 同批） | 与 [lease-generation.md](./lease-generation.md) §2.1、[lease-renewal-api.md](./lease-renewal-api.md) §2.2 同步：`issuedAt` 续租不覆写；`lastRenewedAt` 推进；`expiresAt`/`renewAfter`/`sequence` 推进 | **无代码变更**；仅契约措辞 |

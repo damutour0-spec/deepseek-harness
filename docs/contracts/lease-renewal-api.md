@@ -75,8 +75,8 @@ POST /api/v1/market/sessions/:sessionId/lease/renew
   "sequence": 4,
   "leaseGeneration": 2,
   "issuedAt": "2026-11-23T08:00:00.000Z",
-  "renewAfter": "2026-11-23T08:03:20.000Z",
-  "leaseExpiresAt": "2026-11-23T08:05:00.000Z",
+  "renewAfter": "2026-11-23T08:05:20.000Z",
+  "leaseExpiresAt": "2026-11-23T08:07:00.000Z",
   "lastRenewedAt": "2026-11-23T08:02:00.000Z",
   "renewalGraceUntil": null,
   "revocationEpoch": 3,
@@ -85,7 +85,8 @@ POST /api/v1/market/sessions/:sessionId/lease/renew
 ```
 
 - `leaseExpiresAt` 是 `expires_at` 的 API 别名（见 [lease-generation.md](./lease-generation.md) §2.1）。
-- **普通续租**：`sequence + 1`、`leaseGeneration` 不变、`lastRenewedAt` 更新、`leaseExpiresAt` 延长、`renewalGraceUntil=null`、`status=ACTIVE`。
+- **时间字段（N-2）**：`issuedAt` **保持首次签发值不变**（续租不覆写）；`lastRenewedAt` 每次成功续租推进；`expiresAt`/`renewAfter`/`sequence` 推进；`leaseGeneration` 普通续租不变。示例：`issuedAt=08:00`（首次签发）、`lastRenewedAt=08:02`（本次续租，TTL=300s → `leaseExpiresAt=08:07`、`renewAfter=08:05:20`）。
+- **普通续租**：`sequence + 1`、`leaseGeneration` 不变、`issuedAt` 不变、`lastRenewedAt` 更新、`leaseExpiresAt` 延长、`renewAfter` 推进、`renewalGraceUntil=null`、`status=ACTIVE`。
 - 响应中的签名 Lease 必须覆盖新字段（generation/lastRenewedAt/grace），见 lease-generation §2.3。
 - 若本次续租发生在宽限期内且成功：清空 `renewalGraceUntil`，返回正常 200（不返回"降级"状态）。
 
@@ -241,7 +242,7 @@ POST /api/v1/market/sessions/:sessionId/lease/renew
 
 | 检查项 | task-11/task-17 | 本契约 | 结论 |
 |---|---|---|---|
-| 续租更新字段 | `last_renewed_at`、延长 `lease_expires_at` | §2.2/§5 同行走廊更新 | 一致 |
+| 续租更新字段 | `last_renewed_at`、延长 `lease_expires_at`；`issuedAt` 不变 | §2.2/§2.2（N-2）/§5 同一行更新 | 一致 |
 | generation 普通续租不递增 | 硬规则 | §2.2/§4.2/§8 | 一致 |
 | 续租失败宽限 | `renewal_grace_until`；结束暂停/终止 | §5 表 | 一致 |
 | 必需的 6 个错误码 | 可区分 | §3 表全部覆盖 | 一致 |
@@ -255,3 +256,10 @@ POST /api/v1/market/sessions/:sessionId/lease/renew
 
 - 未实现路由/持久化/幂等表/node 调用；未改 `session-lease.ts`/`market_lease`；未跑测试/DB/真机。
 - 本契约 `proposed`，待评审；task-14 代码卡必须以本契约为准，且遵守 task-11。
+
+## 变更记录
+
+| 日期 | 原因 | 变更 | 影响面 |
+|---|---|---|---|
+| 2026-11-23 | QA 独立复核 **N-2**（`issuedAt` 不可变表述缺失）；C2-12 | §2.2 明确 `issuedAt` 续租不覆写、`lastRenewedAt` 推进、`expiresAt`/`renewAfter`/`sequence` 推进；修正示例时间值（TTL 300s → `leaseExpiresAt=08:07`、`renewAfter=08:05:20`） | **无代码变更**；仅契约措辞与示例 |
+| 2026-11-23 | QA 独立复核 **N-3**（创建阶段校验范围）；C2-12 同批 | 与 [lease-vs-authz.md](./lease-vs-authz.md) §3.1 对齐：创建仅绑定校验，`ACTIVE`/未过期在 RUNNING 前校验；本文件续租不承担创建门禁 | **无代码变更**；仅契约措辞 |
