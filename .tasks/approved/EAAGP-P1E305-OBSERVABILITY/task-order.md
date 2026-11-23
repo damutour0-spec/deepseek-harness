@@ -234,6 +234,24 @@ QA 记录：`docs/OBS-QA-验收记录-2026-11-23.md`（独立自签 JWT/只读 S
 2. 并行写同一文件仍会互相污染工作区（OBS-6/OBS-7 期间 session-observability.ts 被多卡编辑）；**同文件改动必须串行派单**（OBS-9 已按此串行）
 3. 提交前必须核对 `git show --name-only <commit>`，确认只含本卡文件
 
+### 10.11 OBS-9（task-37）handler 授权对齐 PDP —— ACCEPTED（2026-11-23 20:50，commit `6553b9c`）
+
+- 2 文件：`session-observability.ts`（+123/−21）、测试（+296，纯新增 9 用例）；Manager 实跑 **25/25**，回归 5 suite **65/65**
+- **admin 捷径已删除**：源码中 `roles.includes('admin')`/`hasAction`/`held.includes` 仅剩说明性注释；DB 显式 deny 下 admin → 403 `EXPLICIT_DENY`（旧实现会 200）
+- 授权只认 PDP（`req.routePep.decision.effect === 'PERMIT'`）；保留 `tenantIds.includes(tenantId)` → 跨租户 403 不放宽
+- 主体矩阵（测试）：admin / tenant-gateway-admin / tenant-admin → 200；operator → 403；跨租户 → 403；node/service → 403 `HUMAN_ONLY`；无租户成员 → 403；无 token 401；**shadow 与 enforce HTTP 状态逐项一致**
+- 偏差接受：① 路由级 `onRequest` 身份前置（保证 enforce 下仍返回契约 `HUMAN_ONLY`；node/service 拒绝不写 PEP 决策，与旧行为一致）② `req.routePep` 缺失时复用同一 `evaluateRoutePep` 补算（不写审计，非第二套授权）③ operator 错误码随模式不同（`AUTHZ_DENIED` vs `ACTION_DENIED`，状态一致，统一需改 PEP）
+
+#### 真机复验（部署后，2026-11-23 20:52）
+- 部署：镜像重建，容器启动 12:49:04Z；`tsc=0`
+- **PDP 决策落库确认**：`authorization_decisions` 最近记录 `PERMIT / EXPLICIT_ALLOW`（routeId `mkt.tenant.session.list`，environment `pepMode=shadow, diff=MATCH`）
+- **跨租户仍 403** ✅
+- **enforce 抽测**：临时设置 `AUTHZ_PEP_ENFORCE_ROUTES=mkt.tenant.session.list,mkt.tenant.session.detail` → 管理员列表 **200**；随后还原 env 并重启，`/healthz`=200、列表恢复 200 ✅
+- **N-1 仍有残留（1/25 会话）**：泄露路径是 **正斜杠盘符** `C:/eaagp/node-agent/node-agent.mjs#L1053`（在 markdown 链接里），现有脱敏只覆盖反斜杠 → 已立 **OBS-10（task-38）** 补漏（正斜杠盘符 / UNC / `file://`）
+
+**QA 条件进展**：N-2 功能闭合（策略 + handler + enforce 抽测）；N-1 待 OBS-10；N-3/4/7/8 文档已闭合；N-5 指向 task-10。
+
+
 
 
 
