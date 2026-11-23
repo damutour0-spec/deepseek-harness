@@ -58,6 +58,15 @@ const NODE_ARTIFACT_PATH =
 const POSIX_SECRET_PATH = '/opt/eaagp/secrets/tenant.key';
 const SAFE_URL = 'https://example.com/a/b';
 
+// ---- OBS-10（task-38）夹具：生产真实泄露串（正斜杠盘符 markdown 链接）+ UNC / file:// ----
+const TR_OBS10 = 'run.obs.obs10.1';
+const LEAK_MARKDOWN_LINK = '[node-agent.mjs:1053](C:/eaagp/node-agent/node-agent.mjs#L1053)';
+const LEAK_PLAIN_SLASH_PATH = 'C:/eaagp/node-agent/plain.mjs';
+const LEAK_FILE_URL = 'file:///C:/eaagp/node-agent/x';
+const LEAK_UNC_BACKSLASH = '\\\\fileserver\\share\\a'; // 实际字符：\\fileserver\share\a（JSON 存储后为 4 个前导反斜杠）
+const LEAK_UNC_FORWARD = '//fileserver/share/a';
+const OBS10_RELATIVE = './cache/keep.txt';
+
 const D = (char) => `sha256:${char.repeat(64)}`;
 const isoAgo = (minutes) => new Date(Date.now() - minutes * 60_000);
 const isoIn = (minutes) => new Date(Date.now() + minutes * 60_000);
@@ -280,6 +289,62 @@ function edgeEvents() {
     });
   }
   return events;
+}
+
+function obs10Events() {
+  return [
+    {
+      sessionId: TR_OBS10,
+      event: {
+        type: 'tool/call',
+        data: {
+          callId: 'call.obs10.link',
+          name: 'fs.read',
+          arguments: {
+            link: LEAK_MARKDOWN_LINK,
+            file: LEAK_FILE_URL,
+            unc: LEAK_UNC_BACKSLASH,
+            doc: SAFE_URL,
+            relative: OBS10_RELATIVE,
+          },
+        },
+      },
+    },
+    {
+      sessionId: TR_OBS10,
+      event: {
+        type: 'tool/result',
+        data: {
+          callId: 'call.obs10.link',
+          name: 'fs.read',
+          message: {
+            content: [{
+              type: 'text',
+              text: `<link>${LEAK_MARKDOWN_LINK}</link><file>${LEAK_FILE_URL}</file>`
+                + `<unc>${LEAK_UNC_BACKSLASH}</unc><uncfwd>${LEAK_UNC_FORWARD}</uncfwd>`
+                + `<plain>${LEAK_PLAIN_SLASH_PATH}|tail</plain><doc>${SAFE_URL}</doc><rel>${OBS10_RELATIVE}</rel>`,
+            }],
+          },
+        },
+      },
+    },
+    {
+      sessionId: TR_OBS10,
+      event: {
+        type: 'assistant/message',
+        data: {
+          message: {
+            id: 'msg.obs10',
+            content: [{
+              type: 'text',
+              text: `Read ${LEAK_MARKDOWN_LINK}; file ${LEAK_FILE_URL}; unc ${LEAK_UNC_BACKSLASH}; `
+                + `fwd ${LEAK_UNC_FORWARD}; url ${SAFE_URL}; rel ${OBS10_RELATIVE}`,
+            }],
+          },
+        },
+      },
+    },
+  ];
 }
 
 async function seed(client) {
@@ -516,6 +581,19 @@ async function seed(client) {
     [
       TR_EDGE, INST_A, RELEASE_ID, ROLE_PACKAGE_ID, SES_EDGE, ARTIFACT_ID, isoAgo(1), isoAgo(1),
       JSON.stringify({ messageId: 'msg.edge', events: edgeEvents() }),
+    ],
+  );
+
+  // ---- OBS-10 夹具：SES_EDGE 最新任务，执行证据含生产真实泄露串（正斜杠盘符链接/UNC/file://）----
+  await client.query(
+    `INSERT INTO task_run
+       (id,runtime_instance_id,package_release_id,role_package_id,status,session_id,assignment_id,artifact_id,
+        runtime_type,runtime_version,created_at,updated_at,input,result)
+     VALUES ($1,$2,$3,$4,'COMPLETED',$5,'asg.obs.1',$6,'dsh','0.2.1-rc.3',$7,$8,
+        '{"prompt":"obs10 slash unc file-url"}'::jsonb,$9)`,
+    [
+      TR_OBS10, INST_A, RELEASE_ID, ROLE_PACKAGE_ID, SES_EDGE, ARTIFACT_ID, isoAgo(0.5), isoAgo(0.5),
+      JSON.stringify({ messageId: 'msg.obs10', events: obs10Events() }),
     ],
   );
 
@@ -789,6 +867,67 @@ test('OBS-6 N-1 脱敏：执行摘要不含节点本地路径，只出现 [REDAC
   assert.ok(evidence.finalOutput.text.includes('./out/result.json'), '相对路径不得被替换');
   assert.ok(evidence.finalOutput.text.includes('relative'), '普通非路径文本保持不变');
   t.diagnostic(`redacted toolCalls=${evidence.toolCalls.length} finalOutput=${evidence.finalOutput.text.length}chars`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// OBS-10（task-38）/ Manager 真机复验残留：正斜杠盘符 / UNC / file:// 脱敏补漏
+//   真实泄露串（ses.1795419323502.45c89a4e）：`[node-agent.mjs:1053](C:/eaagp/node-agent/node-agent.mjs#L1053)`
+// ---------------------------------------------------------------------------------------------
+test('OBS-10 脱敏：正斜杠盘符 markdown 链接 / file:// / UNC 均脱敏；URL 与相对路径不误伤', async (t) => {
+  const { status, body } = await getJson(detailUrl(TENANT_A, SES_EDGE));
+  assert.equal(status, 200, JSON.stringify(body));
+  const task = body.tasks.find((item) => item.taskRunId === TR_OBS10);
+  assert.ok(task, 'OBS-10 任务必须出现在 tasks[]');
+  const evidence = task.executionEvidence;
+  assert.equal(evidence.available, true);
+  assert.equal(evidence.toolCalls.length, 1);
+
+  const serialized = JSON.stringify(body);
+  for (const leaked of [
+    'C:/eaagp',
+    'C:\\eaagp',
+    'node-agent',
+    'file://',
+    'fileserver',
+    '//fileserver/share',
+    '/opt/eaagp',
+  ]) {
+    assert.equal(serialized.includes(leaked), false, `响应不得出现节点本地路径片段: ${leaked}`);
+  }
+  assert.ok(serialized.includes('[REDACTED_PATH]'), '被脱敏路径必须替换为 [REDACTED_PATH]');
+
+  // 真实泄露串：markdown 展示文本（`node-agent.mjs:1053`）与目标路径都不得回显；行号锚点保留。
+  const finalText = evidence.finalOutput.text;
+  assert.equal(finalText.includes('node-agent'), false, 'markdown 展示文本同样不得回显节点文件名');
+  assert.equal(finalText.includes('C:/eaagp'), false);
+  assert.ok(finalText.includes('[REDACTED_PATH]'));
+  assert.ok(finalText.includes('#L1053'), 'markdown 链接的 #L1053 分隔符必须保留');
+
+  // 工具参数（对象经 JSON 序列化）与工具结果（原始文本）同样脱敏。
+  const call = evidence.toolCalls[0];
+  for (const summary of [call.argsSummary, call.resultSummary]) {
+    assert.ok(summary.includes('[REDACTED_PATH]'));
+    assert.equal(summary.includes('C:/eaagp'), false);
+    assert.equal(summary.includes('node-agent'), false);
+    assert.equal(summary.includes('file://'), false);
+    assert.equal(summary.includes('fileserver'), false);
+  }
+  // 普通正斜杠盘符路径：只替换路径段，`|` 分隔符保留。
+  assert.match(call.resultSummary, /\[REDACTED_PATH\]\|tail/);
+
+  // 未误伤：https URL 与相对路径原样保留（参数 / 结果 / 最终输出三处）。
+  assert.ok(call.argsSummary.includes(SAFE_URL), '参数中的 https URL 必须原样');
+  for (const text of [call.resultSummary, finalText]) {
+    assert.ok(text.includes(SAFE_URL), 'https URL 必须原样');
+    assert.ok(text.includes(OBS10_RELATIVE), '相对路径不得被替换');
+  }
+  assert.match(call.resultSummary, /<doc>https:\/\/example\.com\/a\/b<\/doc>/);
+  assert.match(call.resultSummary, /<rel>\.\/cache\/keep\.txt<\/rel>/);
+  assert.ok(finalText.includes('Read '), '普通非路径文本保持不变');
+  t.diagnostic(`obs10-before=${JSON.stringify(LEAK_MARKDOWN_LINK)}`);
+  t.diagnostic(`obs10-after=${JSON.stringify(finalText)}`);
+  t.diagnostic(`obs10-result-after=${JSON.stringify(call.resultSummary)}`);
+  t.diagnostic(`obs10 final=${finalText.length}chars args=${call.argsSummary.length}chars result=${call.resultSummary.length}chars`);
 });
 
 test('OBS-6 N-6.2 截断：tasks>20 与 toolCalls>100 时回传 truncated', async (t) => {

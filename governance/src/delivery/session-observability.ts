@@ -62,17 +62,38 @@ const MAX_EPISODE_ROWS = 200;
 const NODE_LOCAL_PATH_NOTE = 'node-local-path: evidence note only; not served, not accessible';
 
 /**
- * 执行证据自由文本的节点本地路径脱敏（OBS-6 / QA N-1）：
- *   - Windows 绝对路径 `X:\...` 及其 JSON 转义形式 `X:\\...`；
+ * 执行证据自由文本的节点本地路径脱敏（OBS-6 / QA N-1 + OBS-10 补漏）：
+ *   - Windows 绝对路径反斜杠形式 `X:\...` 及其 JSON 转义形式 `X:\\...`；
+ *   - OBS-10：Windows 正斜杠盘符 `X:/...`（生产会话泄露形态，含 markdown 链接）；
+ *   - OBS-10：UNC `\\\\server\\share\\...`（2/4 个反斜杠，覆盖 JSON 转义）与 `//server/share/...`；
+ *   - OBS-10：`file:///...` 整体替换（file URL 携带本地路径，不得按 URL 豁免）；
+ *   - OBS-10：markdown 链接 `[label](本地路径)` 的展示文本同样可能泄露节点文件名
+ *     （如 `[node-agent.mjs:1053]`），故整条链接脱敏，仅保留 `#L1053` 行号片段；
  *   - 常见 POSIX 绝对路径前缀 `/home/`、`/opt/`、`/var/`、`/srv/`、`/root/`、`/tmp/`；
- *   - 先保护 URL（`https://`/`http://`/`ws://` 等），避免替换 URL 中的 `/` 路径；
+ *   - 先保护 http/https/ws/wss/ftp/ftps URL，避免替换 URL 中的 `/` 路径；
+ *   - 路径候选遇到 `#`、`)`、`|` 等分隔符即停止，只替换路径段、保留分隔符；
  *   - 相对路径（`./tmp/x`、`home/x`）、普通非路径文本不替换。
  */
 const REDACTED_PATH = '[REDACTED_PATH]';
 const URL_SHIELD_PATTERN = /(?:https?|wss?|ftps?):\/\/[^\s"'<>]*/gi;
-const WINDOWS_ABSOLUTE_PATH_PATTERN = /(^|[^A-Za-z0-9_])([A-Za-z]:\\{1,2}[^\s"'<>|\r\n]*)/g;
+// `file:` 不在 URL 保护名单内：file URL 可能指向节点本地路径，必须整体替换。
+const FILE_URL_PATTERN = /file:\/\/[^\s"'<>|#\r\n]*/gi;
+// markdown 链接目标是本地路径时，连展示文本一起脱敏（展示文本常为节点文件名:行号）。
+const MARKDOWN_LOCAL_LINK_PATTERN =
+  /\[([^\]\r\n]*)\]\(((?:[A-Za-z]:[\\/]+|(?:\\\\){1,2}|\/\/|file:\/\/)[^)\r\n]*)\)/gi;
+// OBS-10：分隔符 `[\\/]{1,2}` 同时覆盖 `X:\`、`X:\\`（JSON 转义）与 `X:/`。
+const WINDOWS_ABSOLUTE_PATH_PATTERN = /(^|[^A-Za-z0-9_])([A-Za-z]:[\\/]{1,2}[^\s"'<>|#\r\n]*)/g;
+// OBS-10：UNC 反斜杠形式；`(?:\\\\){1,2}` 匹配 2 或 4 个反斜杠（含 JSON 转义层级）。
+const UNC_BACKSLASH_PATH_PATTERN = /(?<![A-Za-z0-9_])(?:(?:\\\\){1,2}[A-Za-z0-9._$-]+(?:\\|\/)[^\s"'<>|#\r\n]*)/g;
+// OBS-10：UNC 正斜杠形式 `//server/share/...`。
+const UNC_FORWARD_PATH_PATTERN = /(?<![A-Za-z0-9_.:\/-])\/\/[A-Za-z0-9._$-]+\/[^\s"'<>|#\r\n]*/g;
 const POSIX_ABSOLUTE_PATH_PATTERN = /(?<![A-Za-z0-9_.:\/-])\/(?:home|opt|var|srv|root|tmp)\/[^\s"'<>|\r\n]*/g;
 const TRAILING_PUNCTUATION_PATTERN = /[.,;:!?)\]}]+$/;
+
+function redactedPathFor(candidate: string): string {
+  const trailing = candidate.match(TRAILING_PUNCTUATION_PATTERN)?.[0] ?? '';
+  return `${REDACTED_PATH}${trailing}`;
+}
 
 function redactNodeLocalPaths(raw: string): string {
   const urls: string[] = [];
@@ -81,14 +102,17 @@ function redactNodeLocalPaths(raw: string): string {
     return `\u0000URL${urls.length - 1}\u0000`;
   });
   const redacted = shielded
-    .replace(WINDOWS_ABSOLUTE_PATH_PATTERN, (_match, prefix: string, candidate: string) => {
-      const trailing = candidate.match(TRAILING_PUNCTUATION_PATTERN)?.[0] ?? '';
-      return `${prefix}${REDACTED_PATH}${trailing}`;
+    .replace(MARKDOWN_LOCAL_LINK_PATTERN, (_match, _label: string, target: string) => {
+      // 保留 `#L1053` 这类锚点片段；链接文本与目标路径均不再回显。
+      const anchor = target.match(/#[^\s)<>"'|]*/)?.[0] ?? '';
+      return `[${REDACTED_PATH}](${REDACTED_PATH}${anchor})`;
     })
-    .replace(POSIX_ABSOLUTE_PATH_PATTERN, (candidate) => {
-      const trailing = candidate.match(TRAILING_PUNCTUATION_PATTERN)?.[0] ?? '';
-      return `${REDACTED_PATH}${trailing}`;
-    });
+    .replace(FILE_URL_PATTERN, (candidate) => redactedPathFor(candidate))
+    .replace(WINDOWS_ABSOLUTE_PATH_PATTERN, (_match, prefix: string, candidate: string) =>
+      `${prefix}${redactedPathFor(candidate)}`)
+    .replace(UNC_BACKSLASH_PATH_PATTERN, (candidate) => redactedPathFor(candidate))
+    .replace(UNC_FORWARD_PATH_PATTERN, (candidate) => redactedPathFor(candidate))
+    .replace(POSIX_ABSOLUTE_PATH_PATTERN, (candidate) => redactedPathFor(candidate));
   return redacted.replace(/\u0000URL(\d+)\u0000/g, (_match, index: string) => urls[Number(index)] ?? '');
 }
 
