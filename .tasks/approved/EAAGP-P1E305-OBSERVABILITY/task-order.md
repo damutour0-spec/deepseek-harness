@@ -161,6 +161,21 @@ OBS-5（task-24 QA）待 23
 
 **E3-7 的 C3**：追溯只读接口能力已交付并真机可用；待 OBS-5 QA 与 console 页面上线后按证据正式结项。
 
+### 10.4 OBS-4（task-23）控制台 —— ACCEPTED + 已部署（2026-11-23 20:20）
+
+- 提交 `3f5d39a`：7 文件全部在 `console/src/`（页面 831 行 + API 封装 + DTO 类型 + 样式 + 单测 + 接线）
+- Manager 复核：范围无越界；只有 1 处 GET `fetch`（无写请求）；`vite build` exit 0（产物 `index-Dshh8wjb.js` 973KB / `index-DHtU_Lnv.css` 234KB）
+- 9 类信息均有区块；`localPathNote` 仅折叠为「证据附注」，不作数据源；缺失 reason 统一渲染
+- **部署**：产物上传 `/opt/eaagp/console/dist`；公网验证 `GET /`=200、新 JS=200（973433 bytes）、`/healthz`=200、`/api/v1/tenants/...` 无 token=401（API 未被静态接管）
+- **部署踩坑记录**：`rm -rf` 重建 bind-mount 目录会导致容器仍绑定旧 inode（容器看到空目录）→ 正确做法：**保留目录 inode 只替换内容**，或替换后 `docker compose up -d --force-recreate caddy`
+- 偏差：详情为视图内子页（无 URL Router，沿用既有架构）；旧 `DeliverySessionPages.tsx` 保留不路由；401 渲染错误态不自动跳登录；详情不展示 lease；Runtime Profile 用 `node.runtime.runtimeVersion`；`loaded[].delivery` 未返回则显示「未记录」
+
+### 10.5 QA 独立验收（task-24）进行中
+
+- QA 记录目标：`docs/OBS-QA-验收记录-2026-11-23.md`，独立结论 PASS/CONDITIONAL/FAIL
+- 重点：AC-10 主数据源（不得依赖节点本地文件）、AC-8 只读副作用、AC-7 隔离、AC-5 脱敏、AC-9 控制台资产可达
+
+
 
 
 ## 9. 契约基线（task-20，2026-11-23）
