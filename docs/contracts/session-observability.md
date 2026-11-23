@@ -1,0 +1,333 @@
+# 治理会话可观测性契约（OBS-1）
+
+- 文档状态：`proposed`（EAAGP-P1E305-OBSERVABILITY 前置契约；**未授权实施**，代码卡 task-21~23 在契约落地前不动）
+- 日期：2026-11-23
+- 任务：task-20；下游：task-21（模型 v51）、task-22（只读接口）、task-23（控制台页面）
+- 主责：Architect Agent；流程负责人：Manager Agent；实施 Owner：待派发（DELIV/RUN + FLT）
+- 依据：`.tasks/approved/EAAGP-C2-LEASE/task-order.md`、[lease-generation.md](./lease-generation.md)、[session-artifact-content.md](./session-artifact-content.md)、EAAGP-003 §6.2（17 个目标错误码）
+- 代码/数据事实基线：HEAD `755b0eb`；`governance/db/migration-v32-deliv-session.sql`（`market_session*`/`market_lease`/`market_ready_evidence`）、`migration-v50-task-run-lease-binding.sql`、`migration-v31-node.sql`（`task_run`）、`flt_dsh_resource`/`runtime_assignments`；已核实数据事实见 §2.2
+- 边界：只写 `docs/contracts/`；不改代码/Migration/注册表；不 commit/push（lead 统一推送）。
+
+## 1. 目标与范围
+
+为控制台「会话」列表页与详情页提供**人类只读**的治理会话可观测性契约：
+
+1. 两个只读端点 DTO（列表 / 详情）；
+2. 页面 **9 类信息**的字段来源矩阵（以 EAAGP DB 为主数据源，节点回报仅作执行证据）；
+3. 缺失语义：不可得字段返回 `null + reason`，**不得 500**；
+4. 执行证据 DTO：来自 `task_run.result.events` 的摘要；
+5. 权限与租户隔离；
+6. 路径偏差登记：Human 建议 `/api/tenants/...` vs 项目约定 `/api/v1/**`。
+
+**非目标**：不新增写操作；不触发 LOADING/不改变状态机；不读取节点本地文件；不引入 DSH runtime 的实时控制面；不替代 PDP/PEP/Lease（只读观测）。
+
+## 2. 数据源原则（硬约束）
+
+### 2.1 原则
+
+1. **EAAGP DB 为主数据源**：`market_session*`、`market_lease`、`market_ready_evidence`、`task_run`、`task_run_lease_binding`、`flt_dsh_resource`、`runtime_assignments`、`role_package*`、`package_release`、`build_artifact` 等治理面表是权威。
+2. **节点回报仅作执行证据**：Ready 证据（`market_ready_evidence`）与任务结果事件（`task_run.result.events`）由节点上报，服务端**持久化后**作为只读证据返回；不因节点上报而改变治理状态。
+3. **禁止以节点本地文件为唯一来源**：任何字段不得通过读取节点文件系统/本地路径/agent 日志获得；`readyEvidence.loadReport.loaded[].path` 是**节点本地路径**，只能作为「证据附注」折叠展示（`localPathNote`），不得据此读取、校验或拼接 URL。
+4. **不得推断**：DSH runtime session 标识**不得**从事件中的 `sessionId` 推断（实测 `task_run.result.events[*].sessionId` 实为 **taskId**，不是 DSH runtime session）；只能使用显式上报/持久化字段，缺失即 `null + reason`。
+5. **只读**：查询前后 `market_session.status`、`market_lease.status`、`task_run.status` 不变；不得写审计以外的任何表。
+
+### 2.2 已核实的数据事实（可直接引用）
+
+| # | 事实 | 证据 |
+|---|---|---|
+| F1 | `task_run.result.events` 已持久化完整事件流（实测 46 events：assistant/message 6、tool/call 5、tool/result 5、PEP decision、turn/start/end） | `deploy/q-runtime-evidence.sh` 第 6/8 节；实测样本 `run.1795409357754` |
+| F2 | 事件中的 `sessionId` 实为 **taskId**，**无 DSH runtime session 标识** | 同上第 7 节；DISTINCT 值 = taskId |
+| F3 | `task_run.session_id` 历史为 NULL；C2-1 起新任务强制绑定（`task_run_lease_binding`） | `migration-v50-task-run-lease-binding.sql`；C2-1 验收 |
+| F4 | `market_ready_evidence.evidence.loadReport` 已持久化（实测 loaded=4，含 SKILL LOADED/materialized=true），其中 `path` 为节点本地路径 | `q-runtime-evidence.sh` 第 9 节；样本 `ses.1795407766290.9f6b419d` |
+| F5 | `market_session` 保存 `grant_id/release_id/release_manifest_id/digest/resource_id/resource_tenant_id/org_position_id/expires_at` 等 | `migration-v32-deliv-session.sql` §1 |
+| F6 | `market_session_manifest` 保存签名 Manifest 原文 + `digest/status/signing_key_id/issued_at` | 同上 §2 |
+| F7 | `market_lease` 保存 `sequence/status/expires_at/renew_after/revocation_epoch`（C2 后含 generation/last_renewed/grace） | 同上 §3；`migration-v50` |
+| F8 | `task_run` 既有列：`runtime_instance_id/package_release_id/role_package_id/status/checkpoint_ref/session_id`（`migration-v31-node.sql`）+ `result JSONB`（`migration-v31-runtime-hardening.sql`）；尚无 runtime session 关联列 | 两处 migration；task-21 目标 |
+| F9 | `flt_dsh_resource`/`runtime_assignments` 提供 node/instance/assignment/observed 状态 | `migration-v32*`；`flt_dsh_resource` 表 |
+| F10 | `authorization_decisions` 表存在但当前**无写入方**（PDP 决策未落表） | 代码 grep 无 INSERT；见 §5 类4 |
+| F11 | 权限：人类只读复用 `mkt.session.read`；`route-security.ts` 现有 `mkt.session.*` 均为 human 主体 | `action-registry.data.ts`、`route-security.ts` |
+
+## 3. 端点 1：租户会话列表
+
+```http
+GET /api/v1/tenants/:tenantId/sessions?status=&roleId=&resourceId=&cursor=&limit=
+```
+
+**鉴权**：人类身份（SSO/JWT）+ `mkt.session.read`；`tenantId` 必须在调用者租户成员范围内；无 token 401；跨租户 403。
+**只读**：不触发任何状态机。
+**分页**：游标 `cursor` + `limit`（默认 20，上限 100）；返回 `{items, nextCursor}`；排序 `created_at DESC, session_id DESC`。
+
+### 3.1 DTO
+
+```json
+{
+  "items": [
+    {
+      "sessionId": "ses.1795407766290.9f6b419d",
+      "tenantId": "tenant-a",
+      "status": "READY",
+      "createdAt": "2026-11-23T04:22:46.271Z",
+      "updatedAt": "2026-11-23T04:22:52.000Z",
+      "role": { "roleId": "role.quality-analysis", "roleName": "质量异常分析岗", "versionLabel": "1.2" },
+      "release": { "releaseId": "rel.001", "contentDigest": "sha256:…", "status": "ACTIVE" },
+      "node": { "resourceId": "dshres.tenant-a.node-01.dsh-01", "nodeId": "node-01", "runtimeInstanceId": "dsh-01" },
+      "taskCount": 2,
+      "lease": { "leaseId": "lease.…", "status": "ACTIVE", "expiresAt": "2026-11-23T04:27:46.271Z" },
+      "missing": []
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| 字段 | 来源（DB） | 缺失处理 |
+|---|---|---|
+| `sessionId/tenantId/status/createdAt/updatedAt` | `market_session` | 必需，缺失视为数据异常（仍 200 + `missing`，不 500） |
+| `role.roleId/roleName/versionLabel` | `market_grant.role_package_id` → `role_package.role_id/version_label` → `role_definition.name`；回退 `market_session_manifest.manifest.roleId/roleRevision` | 任一不可得 → `role:null` + `ROLE_BASELINE_NOT_RECORDED` |
+| `release.releaseId/contentDigest/status` | `market_session.release_id` → `package_release.id/content_digest/status` | 缺失 → `release:null` + `RELEASE_NOT_RECORDED` |
+| `node.*` | `market_session.resource_id` → `flt_dsh_resource(resource_id,node_id,runtime_instance_id)` | 缺失 → `node:null` + `NODE_BINDING_NOT_RECORDED` |
+| `taskCount` | `count(task_run where session_id=?)`；历史任务无绑定则 0 + `LEGACY_TASK_WITHOUT_SESSION_BINDING` | 0 是合法值，不是错误 |
+| `lease.*` | `market_lease`（同 session，取最新/ACTIVE） | 缺失 → `lease:null` + `LEASE_NOT_RECORDED` |
+| `missing[]` | — | `[{ "field": "role", "reason": "ROLE_BASELINE_NOT_RECORDED" }]` |
+
+**排序/过滤**：`status` 映射 `market_session.status`；`roleId`/`resourceId` 通过 grant/资源关联过滤；不支持的过滤参数忽略并记录（不 500）。
+
+## 4. 端点 2：会话详情
+
+```http
+GET /api/v1/tenants/:tenantId/sessions/:sessionId
+```
+
+**鉴权/只读/租户隔离**同 §3；额外：`sessionId` 必须属于 `tenantId`（不匹配 → 404 `RESOURCE_NOT_FOUND`，不泄露其他租户存在性）。
+
+### 4.1 DTO 骨架
+
+```json
+{
+  "sessionId": "ses.…",
+  "tenantId": "tenant-a",
+  "status": "READY",
+  "createdAt": "…",
+  "updatedAt": "…",
+  "role": { "roleId": "…", "roleName": "…", "rolePackageId": "…", "packageDigest": "sha256:…", "versionLabel": "1.2" },
+  "release": { "releaseId": "rel.001", "contentDigest": "sha256:…", "status": "ACTIVE", "artifactId": "ba.001", "artifactDigest": "sha256:…", "compilerVersion": "…", "runtimeVersion": "…" },
+  "assets": {
+    "assets": [{ "assetId": "skill.…", "assetVersionId": "skill.…@1.0.0", "version": "1.0.0", "contentDigest": "sha256:…", "usageType": "skills", "evaluationStatus": "passed" }],
+    "dependencies": [{ "sourceVersionId": "…", "targetVersionId": "…", "relationType": "…" }]
+  },
+  "manifest": { "sessionManifestId": "…", "digest": "sha256:…", "schemaVersion": "eaagp.session-manifest/v1", "status": "ACTIVE", "signingKeyId": "key.…", "issuedAt": "…", "manifest": { } },
+  "authorization": {
+    "grantId": "agr.…",
+    "grantStatus": "ACTIVE",
+    "orgPositionId": "pos.quality.analyst",
+    "allowedCapabilities": { "skills": [], "tools": [], "contexts": [], "dataScopes": [] },
+    "capabilityDigest": "sha256:…",
+    "environmentConstraints": { },
+    "policyVersion": "pol.…",
+    "toolExecutionModes": ["GATEWAY", "CONNECTOR"],
+    "dataFlowPolicy": { },
+    "decision": null,
+    "decisionMissingReason": "PDP_DECISION_NOT_RECORDED"
+  },
+  "node": {
+    "resourceId": "…", "nodeId": "node-01", "runtimeInstanceId": "dsh-01",
+    "registrationStatus": "REGISTERED", "attestationDigest": "sha256:…",
+    "runtime": { "runtimeVersion": "0.2.1-rc.3", "observedArtifactId": "ba.001", "observedDigest": "sha256:…", "status": "ready", "acceptNewTasks": true },
+    "assignment": { "assignmentId": "asg.…", "state": "ready", "desiredReleaseId": "rel.001", "observedArtifactId": "ba.001", "observedDigest": "sha256:…", "acceptNewTasks": true, "lastHeartbeat": "…" }
+  },
+  "skillLoad": {
+    "status": "READY",
+    "errorCode": null,
+    "receivedAt": "…",
+    "loaded": [{ "type": "SKILL", "ref": "skill.…", "version": "1.0.0", "status": "LOADED", "materialized": true, "contentDigest": "sha256:…", "localPathNote": "<node-local-path:仅供证据附注，不可访问>" }],
+    "degraded": [], "failures": [],
+    "missingReason": null
+  },
+  "runtimeSession": {
+    "runtimeSessionRef": null,
+    "status": null,
+    "startedAt": null,
+    "endedAt": null,
+    "missingReason": "RUNTIME_SESSION_NOT_RECORDED"
+  },
+  "tasks": [
+    {
+      "taskRunId": "run.1795409357754",
+      "status": "COMPLETED",
+      "createdAt": "…", "updatedAt": "…",
+      "leaseBinding": { "leaseId": "…", "leaseGeneration": 1, "status": "RELEASED" },
+      "executionEvidence": {
+        "source": "task_run.result.events",
+        "available": true,
+        "eventCount": 46,
+        "counts": { "assistantMessage": 6, "toolCall": 5, "toolResult": 5, "other": 30 },
+        "finalOutput": { "messageId": "…", "text": "…（截断至 2000 字符）" },
+        "errors": [],
+        "toolCalls": [{ "name": "mcp__mes__read_workorder", "argsSummary": "…", "resultSummary": "…", "success": true }],
+        "truncated": false
+      }
+    }
+  ],
+  "lifecycle": [
+    { "at": "…", "event": "SESSION_CREATED", "source": "market_session.created_at" },
+    { "at": "…", "event": "MANIFEST_ISSUED", "source": "market_session_manifest.issued_at" },
+    { "at": "…", "event": "READY", "source": "market_ready_evidence.received_at" },
+    { "at": "…", "event": "TASK_RUN_COMPLETED", "source": "task_run.updated_at" }
+  ],
+  "missing": [
+    { "field": "runtimeSession", "reason": "RUNTIME_SESSION_NOT_RECORDED" },
+    { "field": "authorization.decision", "reason": "PDP_DECISION_NOT_RECORDED" }
+  ]
+}
+```
+
+### 4.2 9 类信息 ← DB 字段来源矩阵
+
+| # | 9 类信息 | DTO 段 | 主数据源（表/列） | 回退/缺失 |
+|---|---|---|---|---|
+| 1 | RoleDefinition / RolePackage / Release | `role`、`release` | `market_session.release_id` → `package_release(id,content_digest,status)` → `build_artifact(id,content_digest,compiler_version,runtime_version)` → `role_package(id,role_id,version_label,content_digest)` → `role_definition(name)`；`market_grant.role_package_id/package_digest` | 缺失 → `ROLE_BASELINE_NOT_RECORDED` / `RELEASE_NOT_RECORDED` |
+| 2 | AssetVersion 与 Capability Plugin 依赖 | `assets` | `role_package_assets(asset_version_id,usage_type)` → `asset_version(id,version,content_digest,eval_status)` → `asset_definition(id,name,kind)`；`asset_dependencies(source_version_id,target_version_id,relation_type)`；`market_session_manifest.manifest.entries`（SKILL/TOOL/KB/…） | 无行 → `assets:null` + `ASSET_DEPENDENCIES_NOT_RECORDED` |
+| 3 | SessionManifest 完整内容 + digest | `manifest` | `market_session_manifest(manifest,digest,schema_version,status,signing_key_id,issued_at)`（取 ACTIVE） | 缺失 → `MANIFEST_NOT_RECORDED` |
+| 4 | PDP 授权结果 | `authorization` | `market_session_manifest.manifest.authorization`（grantId/allowedCapabilities/policyVersion/toolExecutionModes/dataFlowPolicy）+ `market_grant(status,allowed_capabilities,capability_digest,environment_constraints,approval_id)`；`authorization_decisions`（若未来写入） | 无决策行 → `decision:null` + `PDP_DECISION_NOT_RECORDED`（快照仍返回，不 500） |
+| 5 | 节点部署与激活状态（Assignment/observed） | `node` | `market_session.resource_id` → `flt_dsh_resource(resource_id,node_id,runtime_instance_id,registration_status,attestation_digest,tenant_binding)` → `runtime_instance(runtime_version,observed_artifact_id,observed_digest,status,accept_new_tasks)` → `runtime_assignments(runtime_instance_id,role_id,state,desired_release_id,observed_*,accept_new_tasks,last_heartbeat)` | `NODE_BINDING_NOT_RECORDED` / `ASSIGNMENT_NOT_RECORDED` |
+| 6 | Skill 装载结果与失败原因 | `skillLoad` | `market_ready_evidence(evidence->loadReport.loaded/degraded/failures, status, error_code, received_at)`（取该 session 最近一次） | 无证据 → `READY_EVIDENCE_NOT_RECORDED`；`path` 仅 `localPathNote`，不解析/不读取 |
+| 7 | DSH Runtime Session 关联 | `runtimeSession` | **task-21 v51**：`task_run.runtime_session_ref/runtime_session_status/runtime_started_at/runtime_ended_at`（或等价 link 表，本契约定稿为**列**，见 §6） | 未上报/历史 → `null` + `RUNTIME_SESSION_NOT_RECORDED`；**禁止**用 `events[*].sessionId` 推断 |
+| 8 | 关联 Task 与执行日志摘要 | `tasks[]` | `task_run(session_id,id,status,created_at,updated_at,result)`（C2-1 起 `session_id` 绑定）；`task_run_lease_binding(lease_id,lease_generation,status)`；摘要来自 `task_run.result.events` | 无绑定历史任务 → `tasks:[]` + `LEGACY_TASK_WITHOUT_SESSION_BINDING`；无 result.events → `available:false` + `EXECUTION_EVENTS_NOT_RECORDED` |
+| 9 | 生命周期时间线 | `lifecycle[]` | `market_session.created_at/updated_at/status`、`market_session_manifest.issued_at`、`market_lease.issued_at/expires_at/status`、`market_ready_evidence.received_at/status`、`task_run.created_at/updated_at/status`、`task_run_lease_binding.bound_at/released_at` | 缺段用 `TIMELINE_PARTIAL` 标注；不 500 |
+
+## 5. 执行证据 DTO（来自 `task_run.result.events`）
+
+### 5.1 来源与解析
+
+- 来源：`task_run.result->'events'`（JSONB 数组；事件项形如 `{ "event": { "type": "...", ... }, ... }`）；只读摘要，**不返回原始事件全量**（避免泄漏敏感参数/输出）。
+- 任务选择：`task_run.session_id = :sessionId`（C2-1 绑定）；无绑定历史任务不猜测、不按时间关联。
+- 事件类型映射（实测）：
+  - `assistant/message` → `counts.assistantMessage`；最后一条作为 `finalOutput.text`（截断）。
+  - `tool/call` → `counts.toolCall`；提取工具名与参数摘要。
+  - `tool/result` → `counts.toolResult`；提取结果摘要/成功标志。
+  - 其他（`turn/start`、`turn/end`、PEP decision 等）→ `counts.other`。
+- 错误：事件中 `error`/失败 `tool/result`/任务 `result.error` → `errors[]`（`type/message/at`；message 截断、去敏）。
+- 截断：单摘要 ≤ 500 字符；`finalOutput.text` ≤ 2000 字符；`tasks[]` 最多返回最近 20 条；超出置 `truncated:true`。
+
+### 5.2 缺失语义
+
+| 情况 | 返回 |
+|---|---|
+| 无 `result` 或 `result.events` 为空/非数组 | `executionEvidence.available=false`、`reason="EXECUTION_EVENTS_NOT_RECORDED"`；任务仍返回 |
+| `task_run.result` 为历史格式/无法解析 | 同上（不 500） |
+| 任务无 `session_id` 绑定 | 不出现在 `tasks[]`；`missing` 增加 `LEGACY_TASK_WITHOUT_SESSION_BINDING` |
+| 事件字段缺失（如无最终 assistant 消息） | `finalOutput:null`，不视为错误 |
+| 敏感字段 | 默认仅摘要；不返回完整参数/输出原文；审计/页面按权限展示 |
+
+## 6. 缺失语义（统一规则）
+
+1. **不可得字段一律返回 `null` + `reason`**（段级 null + `missing[]` 条目），HTTP 200；**不得 500**。
+2. 只有基础设施故障（DB 不可用、查询超时、内部异常）才返回 5xx（`INTERNAL`/`AUTHORIZATION_UNAVAILABLE`），并带 `requestId`；**不得把"缺数据"伪装成 5xx**。
+3. 缺失 reason 枚举（建议）：
+
+| reason | 含义 |
+|---|---|
+| `RUNTIME_SESSION_NOT_RECORDED` | 无 DSH runtime session 关联（历史/未上报） |
+| `PDP_DECISION_NOT_RECORDED` | 无独立 PDP 决策记录（仅有授权快照） |
+| `READY_EVIDENCE_NOT_RECORDED` | 无 Ready 证据/loadReport |
+| `MANIFEST_NOT_RECORDED` | 无 SessionManifest 行 |
+| `ROLE_BASELINE_NOT_RECORDED` | 无法解析 RolePackage→RoleDefinition |
+| `RELEASE_NOT_RECORDED` | 无法解析 Release/Artifact |
+| `ASSET_DEPENDENCIES_NOT_RECORDED` | 无 role_package_assets/Manifest entries |
+| `NODE_BINDING_NOT_RECORDED` | 无 flt_dsh_resource |
+| `ASSIGNMENT_NOT_RECORDED` | 无匹配 runtime_assignments |
+| `TASK_NOT_RECORDED` | 无 session 绑定任务 |
+| `EXECUTION_EVENTS_NOT_RECORDED` | 无 result.events |
+| `LEGACY_TASK_WITHOUT_SESSION_BINDING` | 历史任务 `session_id IS NULL`（C2-1 前） |
+| `TIMELINE_PARTIAL` | 时间线缺段 |
+| `NODE_LOCAL_PATH_NOT_SERVED` | 原字段为节点本地路径，仅附注不可访问 |
+
+4. `missing[]` 元素：`{ "field": "<JSON path>", "reason": "<枚举>" }`；同一字段只出现一次；reason 不得用 HTTP 错误码替代。
+
+## 7. 权限、租户隔离与只读保证
+
+| 项 | 规则 |
+|---|---|
+| 认证 | 无 token → 401 `AUTHENTICATION_REQUIRED`；无效/过期 token → 401 |
+| 动作 | `mkt.session.read`（已注册；人类只读复用，不新增 Action） |
+| 租户 | `:tenantId` 必须 ∈ 调用者租户成员；跨租户 → 403 `TENANT_MEMBERSHIP_REQUIRED`/`AUTHORIZATION...`（按 §6.2 目标码；legacy 下 `AUTHZ_DENIED`） |
+| 对象 | `sessionId` 不属于 `tenantId` → 404 `RESOURCE_NOT_FOUND`（不泄露存在性） |
+| 只读 | 不触发 LOADING/不写状态；查询前后 `market_session.status`、`market_lease.status`、`task_run.status` 必须不变（测试断言） |
+| 审计 | 记录只读访问（actor、tenantId、sessionId、outcome、requestId）；敏感原文不落审计 |
+| route-security | 两个端点需登记（principal `human`、action `mkt.session.read`、tenantScope `resource`、audit `metadata`；实现时校验 tenantId 成员） |
+
+## 8. 路径偏差登记
+
+| 项 | 内容 |
+|---|---|
+| Human 建议 | `GET /api/tenants/{tenantId}/sessions`、`.../sessions/{sessionId}` |
+| 项目实现 | `GET /api/v1/tenants/:tenantId/sessions`、`GET /api/v1/tenants/:tenantId/sessions/:sessionId` |
+| 理由 | 项目既有 API 均以 `/api/v1/**` 为版本化前缀（`governance/src/*`、`console/src/api.ts`、`route-security` 全局认证与 Action 注册均按该前缀）；不带版本前缀会绕过/分叉既有路由安全与客户端基址约定；`/api/tenants` 若由网关提供别名，属网关映射，不是 EAAGP 内部契约 |
+| 兼容 | 不提供未版本化别名；如有历史调用方，由 Manager 决定是否在网关加只读代理（不在本契约） |
+
+## 9. 模型补充（交 task-21 v51 定稿）
+
+### 9.1 DSH Runtime Session 关联（推荐：`task_run` 加列，不建独立表）
+
+- 关系：一个 `task_run` 至多关联一个 DSH runtime session（0..1）；用 `task_run` 列即可，避免额外 join。
+- v51（expand-only，示意；task-21 实施）：
+
+```sql
+ALTER TABLE task_run ADD COLUMN IF NOT EXISTS runtime_session_ref TEXT;
+ALTER TABLE task_run ADD COLUMN IF NOT EXISTS runtime_session_status TEXT;
+ALTER TABLE task_run ADD COLUMN IF NOT EXISTS runtime_started_at TIMESTAMPTZ;
+ALTER TABLE task_run ADD COLUMN IF NOT EXISTS runtime_ended_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_task_run_session_created
+  ON task_run (session_id, created_at DESC);
+```
+
+- 上报方：node-agent 在任务开始/结束/结果中显式上报 `runtimeSessionRef`（若 DSH 提供）；历史不回填；缺失 → `RUNTIME_SESSION_NOT_RECORDED`。
+- 禁止：从 `result.events[*].sessionId` 推断（F2）；把节点本地路径当成 runtime session。
+- 若未来需要一 TaskRun 多 runtime session，再升级为 `runtime_session_link` 表（本批不做）。
+
+### 9.2 查询索引
+
+- `market_ready_evidence(session_id, received_at DESC)` 已存在；
+- `task_run(session_id, created_at DESC)` 新增（v51）；
+- `market_session(tenant_id, status, created_at DESC)` 已存在；
+- `task_run_lease_binding(session_id,status)` 已存在（v50）。
+
+## 10. 9 类信息交付对照（当前可完整提供 vs 需 task-21 补模型）
+
+| # | 9 类信息 | 当前可提供 | 说明/缺口 |
+|---|---|---|---|
+| 1 | Role/Release | ✅ 完整 | `market_session`+`market_grant`+release 图；legacy 数据可能缺 grant 快照 → reason |
+| 2 | AssetVersion/依赖 | ✅ 完整（新数据） | `role_package_assets`+`asset_version`+manifest entries；E3-7 前的空包可能无行 → reason |
+| 3 | SessionManifest | ✅ 完整 | `market_session_manifest` |
+| 4 | PDP 授权结果 | ◐ 部分 | 授权快照可给；**独立决策记录缺失**（`authorization_decisions` 无写入）→ `decision:null + PDP_DECISION_NOT_RECORDED`；不在 task-21 范围，建议后续卡片补写或明确"以 manifest authorization 为准" |
+| 5 | 节点部署/激活 | ✅ 完整（有资源） | `flt_dsh_resource`+`runtime_instance`+`runtime_assignments`；无资源/未注册 → reason |
+| 6 | Skill 装载结果 | ✅ 完整 | `market_ready_evidence.evidence.loadReport`；`path` 仅附注 |
+| 7 | DSH Runtime Session | ❌ 需 task-21 | 当前恒 `null + RUNTIME_SESSION_NOT_RECORDED`；v51 加列 + node 上报后完整 |
+| 8 | 关联 Task/执行摘要 | ✅ 完整（C2-1 后新任务） | `task_run.session_id` + `result.events`；C2-1 前历史任务无绑定 → reason |
+| 9 | 生命周期时间线 | ◐ 基本完整 | 主体时间戳齐全；缺段标 `TIMELINE_PARTIAL` |
+
+> 结论：6 类完整、2 类部分（4/9）、1 类需 task-21（7）。task-21 的最小模型改动即 §9.1 的 4 个列 + 一个索引；PDP 决策记录属独立缺口（建议另立卡，不在 OBS 接口卡内伪造）。
+
+## 11. 与 Task Order / lease 契约的一致性自查
+
+| 检查项 | 要求 | 本契约 | 结论 |
+|---|---|---|---|
+| 两个只读端点 | 列表/详情路径与 DTO | §3/§4 | 一致 |
+| 2 个端点均 `/api/v1/tenants/...` | 路径偏差登记 | §8 | 一致 |
+| 9 类信息字段来源 | DB 为主、节点仅证据 | §4.2 | 一致 |
+| 禁止节点本地文件唯一来源 | `loadReport.path` 仅附注 | §2.1/§4.2/§6 | 一致 |
+| 缺失 null+reason、不得 500 | 统一规则 | §6 | 一致 |
+| 执行证据来自 result.events | 计数/最终输出/错误 | §5 | 一致 |
+| 权限/租户隔离 | 401/403、`mkt.session.read` | §7 | 一致 |
+| 只读不改变状态 | 查询前后断言 | §7 | 一致 |
+| 历史任务 `session_id IS NULL` | 只读兼容、不猜测 | §4.2 #8/§6 | 一致 |
+| runtime session 不得由事件 sessionId 推断 | 显式字段/缺失 reason | §2.1/§9.1 | 一致 |
+| task-21 模型最小改动 | v51 列 + 索引 | §9 | 一致（供 task-21 定稿） |
+| lease 契约默认 enforce | task-19/C2 §9.1 | [lease-generation.md](./lease-generation.md) §6.5 已修正 | 一致 |
+| §6.2 17 目标码 | 不放宽 | §7 引用；本契约不新增目标码 | 一致 |
+
+## 12. NOT RUN
+
+- 未改代码/Migration/注册表；未实现两个端点/查询/页面；未建 v51 列；未跑测试/DB/真实 curl。
+- 本契约 `proposed`；task-21~23 在契约评审通过前不得动代码。

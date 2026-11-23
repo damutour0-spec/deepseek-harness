@@ -120,3 +120,30 @@ node ./node_modules/vite/bin/vite.js build
 
 **结论**：升级为「治理会话可观测性」成立；控制台可在 DB 上完整还原执行过程，唯一需补的是 runtime session 关联模型与查询接口。
 
+## 9. 契约基线（task-20，2026-11-23）
+
+**已交付并评审通过**：`docs/contracts/session-observability.md`（新增）+ `docs/contracts/lease-generation.md` §6.5（修正为默认 enforce）。
+
+### 9.1 9 类信息交付能力对照（契约核实结论）
+
+| # | 信息 | 当前能力 | 处置 |
+|---|---|---|---|
+| 1 | RoleDefinition/RolePackage/Release | ✅ 完整 | — |
+| 2 | AssetVersion 与 Capability Plugin 依赖 | ✅ 完整 | — |
+| 3 | SessionManifest 内容 + digest | ✅ 完整 | — |
+| 4 | PDP 授权结果 | ◐ 仅授权快照 | **本 Task Order 以 `manifest.authorization` 为准**；独立决策记录缺口另立 backlog 卡（PDP 决策持久化），详情返回 `decision:null + PDP_DECISION_NOT_RECORDED` |
+| 5 | 节点部署/激活状态 | ✅ 完整 | — |
+| 6 | Skill 装载结果与失败原因 | ✅ 完整 | `path` 仅作 `localPathNote`，禁止作为数据源 |
+| 7 | DSH Runtime Session 关联 | ❌ 缺失 | **task-21（v51 加 4 列 + node 显式上报）**；禁止从 `events.sessionId` 推断（实测为 taskId） |
+| 8 | 关联 Task 与执行摘要 | ✅（C2-1 后新任务） | 历史任务 → reason `LEGACY_TASK_WITHOUT_SESSION_BINDING` |
+| 9 | 生命周期时间线 | ◐ 主体完整 | 缺段标 `TIMELINE_PARTIAL` |
+
+### 9.2 Manager 评审结论
+
+- **契约 ACCEPTED（proposed → 可实施）**
+- 关键约束均已满足：DB 为主数据源、缺失 `null+reason` 不得 500、路径偏差登记、权限（`mkt.session.read` / 401 / 403 / 只读）、不新增/放宽 §6.2 目标码
+- **task-21 模型定稿**：`task_run` 加 4 列（`runtime_session_ref`/`runtime_session_status`/`runtime_started_at`/`runtime_ended_at`）+ `(session_id, created_at DESC)` 索引；**不建独立 link 表**；历史不回填
+- **PDP 缺口处置**：不在 OBS 卡内伪造；已立独立 backlog 卡（PDP 授权决策记录持久化），本单第 4 项按快照 + reason 表达
+- 实施顺序：待 C2-2 合入后派 task-21 → task-22 → task-23 → task-24（QA）
+
+

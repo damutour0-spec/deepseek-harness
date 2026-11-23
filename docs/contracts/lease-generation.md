@@ -276,8 +276,17 @@ if presentedGeneration != currentLease.lease_generation:
 2. **读兼容**：历史 Lease 缺新字段 → `generation=1`、`lastRenewedAt=null`、`graceUntil=null`；读路径不得因 NULL 崩溃；不得据此伪造续租/代际事件。
 3. **历史 `task_run.session_id IS NULL`**：只读可查；无 binding；**不得再次 dispatch**（返回 `TASK_LEASE_BINDING_REQUIRED`，task-12）；不参与 generation 校验（其终态为历史事实，不改写）。
 4. **新任务**：创建必须带 `marketSessionId + leaseId`，写 binding；缺失拒绝。
-5. **灰度**：建议 `LEASE_ENFORCEMENT=shadow`（只记录差异/告警，不阻断）→ `enforce`（阻断）；切换由 Task Order 定义，默认新代码可先 shadow 观察历史任务。
-6. **回滚**：代码回滚即可；新列/新表保留（不 DROP 数据）；清扫器注册可关闭；历史任务不受影响。
+
+### 6.5 灰度与默认值（C2 Task Order §9.1 裁定）
+
+- **默认 enforce（fail-closed）**：`LEASE_ENFORCEMENT` 未设置、为空或未知值一律按 `enforce` 处理；默认模式下创建无绑定任务 → **400 `TASK_LEASE_BINDING_REQUIRED`**。
+- `shadow` **不是默认值**，仅作为**显式兼容分支**用于既有路径/兼容验证；且 **task-19（C2-1b，commit `9878c0a`）已消除 legacy 测试对该分支的依赖**（`fleet-v1.ts` 默认值 = `'shadow' ? 'shadow' : 'enforce'`）。
+- 「显式 shadow 降级」测试可保留，但属**兼容分支行为覆盖**，不是弱化验收；测试名称/注释须标明「仅为兼容分支验证，不是默认行为」（task-19 裁定）。
+- 不得把 shadow 默认当作已通过；若新代码需要 shadow 观察，必须显式设置并单独评审，且不得作为 C2 关闭依据。
+
+### 6.6 回滚
+
+- 代码回滚即可；新列/新表保留（不 DROP 数据）；清扫器注册可关闭；历史任务不受影响。
 
 ## 7. 验收映射（与 Task Order AC）
 
@@ -319,6 +328,7 @@ if presentedGeneration != currentLease.lease_generation:
 | 结束释放 | released_at 不删行；仍有 ACTIVE 不得释放 Session | §3.3 | 一致 |
 | 过期清扫 | generation+1；旧 generation 完成必须拒绝 | §4.2/§4.4 | 一致 |
 | 历史兼容 | expand-only；`session_id IS NULL` 只读 | §6 | 一致 |
+| 默认 enforce / shadow 仅显式兼容 | C2 Task Order §9.1；task-19（C2-1b，`9878c0a`）已消除 legacy 测试依赖 shadow | §6.5：未设置/空/未知均 enforce；shadow 仅显式兼容分支 | 一致 |
 | Lease≠授权 | Lease 不替代 PDP/PEP；敏感工具仍走 PEP | §1.2 + [lease-vs-authz.md](./lease-vs-authz.md) | 一致 |
 | Event 无 Lease | 一期不引入 EventLease | §1.2 | 一致 |
 | §6.2 17 目标码 | 不得放宽范围 | §5.2 不新增/不替换；仅提案映射 | 一致 |
