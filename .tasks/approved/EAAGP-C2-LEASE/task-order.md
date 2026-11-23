@@ -136,6 +136,21 @@ node --test --test-concurrency=1 test/*.test.mjs
 - **契约待修正**：`docs/contracts/lease-generation.md` §6.5 仍写「建议默认 shadow」→ 已并入 `task-20`（OBS-1 契约卡）一并修正
 - C2-2（task-13）已派单
 
+### 9.4 C2-2 评审（2026-11-23 14:05）：ACCEPTED
+
+- 提交 `e06bd5c`：仅 `fleet-v1.ts`(+154/-7) 与新增 `test/task-run-lease-gate.test.mjs`(416 行)；未动 `task-run-state.ts`/其他文件 ✅
+- Manager 独立复核：`tsc=0`；门禁测试 **12/12**；回归（lease-binding + review + offline-sweep + tenant-termination）**47/47** ✅
+- 门禁实现：`assertRunningLeaseGate` 在 `DISPATCHING→RUNNING` 同事务内：`task_run FOR UPDATE` → binding(ACTIVE) → lease(`FOR SHARE`)，校验 tenant/session/status/`expires_at>now()`/generation；失败保持 DISPATCHING、绝不 RUNNING ✅
+- 竞态证据：另一连接持 `expires_at` 排他锁未提交时 start 阻塞，COMMIT 后返回 `LEASE_EXPIRED` → 同事务复核生效 ✅
+- 接受的偏差：
+  - `status=EXPIRED` → `LEASE_EXPIRED`（非 `LEASE_NOT_ACTIVE`），符合契约 §5
+  - `fail()` 增加可选 `details`（仅 LEASE_* 携带），既有响应形状不变
+  - shadow 模式不启用门禁（显式运维回滚路径，与 C2-1 一致）
+  - 宽限期不放行新 RUNNING（D-3）
+- **新发现（已并入 task-16）**：门禁失败后任务停留在 `DISPATCHING`（state machine 无 `DISPATCHING→FAILED` 边），若 lease 永不恢复将永久悬挂 → task-16 必须定义终态处置，并注意锁序（不得反向先锁 lease）与「门禁放行→RUNNING 前过期」窗口
+- C2-5（task-16）已派单
+
+
 
 
 ## 9. Manager 契约评审结论（2026-11-23）
