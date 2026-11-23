@@ -108,6 +108,25 @@ node --test --test-concurrency=1 test/*.test.mjs
 | 2026-11-23 | ASSIGNED | Manager(lead) | Architect 承接 task-18 契约；代码卡待契约完成后派发 | task-18 |
 | 2026-11-23 | CONTRACTS-ACCEPTED | Manager(lead) | 契约评审通过（附 3 条前置条件，见 §9）；契约提交 `976de6d` | docs/contracts/lease-*.md |
 | 2026-11-23 | IN_PROGRESS | Manager(lead) | Developer 已派单实施 C2-1（task-12）；C2-2~C2-6 待 C2-1 评审后逐卡派发 | task-12 派单记录 |
+| 2026-11-23 | C2-1 CONDITIONAL | Manager(lead) | C2-1 提交 `0feff92`（仅 4 个授权文件）；Manager 独立复核 tsc=0、24/24 pass；**未通过项：默认值仍为 shadow** → 派 task-19 纠正 | `0feff92` + 评审记录于 task-12 卡 |
+| 2026-11-23 | C2-1b IN_PROGRESS | Manager(lead) | 派 Developer 实施 task-19：默认改 enforce + 迁移 3 个 legacy 夹具 + 默认断言 | task-19 |
+
+### 9.2 C2-1 Manager 集成评审（2026-11-23）
+
+**结论：CONDITIONALLY ACCEPTED。**
+
+已验（非采信自述）：
+- `git show --name-only 0feff92` 仅含 `migration-v50`、`migrations.mjs`、`fleet-v1.ts`、`task-run-lease-binding.test.mjs`，无越界
+- 工作区只保留他人未提交文件，C2-1 未触碰
+- `tsc --noEmit` exit 0；`task-run-lease-binding` + `task-run-review` = 24/24 pass
+- AC-1（缺字段 400、不落库）、AC-2（跨租户 403 / 跨会话 409 / 终止会话 409 / 不存在 404）、AC-3（ACTIVE binding + generation 快照 + 部分唯一索引）均有真实断言
+
+未通过（转 task-19）：
+- `fleet-v1.ts` L33 `LEASE_ENFORCEMENT` 默认 `'shadow'` → 与「创建即绑定」冲突；裁定默认 `enforce`，shadow 仅显式使用且必须消除
+
+接受项：D2（uuid 前缀，无 ulid 依赖）、D3（额外拒绝 TERMINATION_REQUESTED/TERMINATING，属收紧）、D6（不加冗余列，binding 权威）
+范围外（C2-2）：D4（创建不校验 lease 状态/过期）、D5（dispatch 未校验 generation/未同事务）
+
 
 ## 9. Manager 契约评审结论（2026-11-23）
 
