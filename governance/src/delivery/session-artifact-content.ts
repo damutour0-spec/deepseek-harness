@@ -138,14 +138,14 @@ export function digestOfBytes(bytes: Buffer | string): string {
   return 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 }
 
-function matchingReleaseEntry(manifest: Record<string, any> | null | undefined, entry: Record<string, any>): Record<string, any> | null {
+function matchingManifestEntry(manifest: Record<string, any> | null | undefined, reference: Record<string, any>): Record<string, any> | null {
   const entries = Array.isArray(manifest?.entries) ? manifest.entries : [];
   const found = entries.find((candidate: any) => (
     candidate
-      && candidate.type === entry.type
-      && candidate.ref === entry.ref
-      && candidate.version === entry.version
-      && candidate.digest === entry.digest
+      && candidate.type === reference.type
+      && candidate.ref === reference.ref
+      && candidate.version === reference.version
+      && candidate.digest === reference.digest
   ));
   return found ?? null;
 }
@@ -166,7 +166,7 @@ export async function loadArtifactAssetVersion(
     : null;
   if (!assetVersionId && session.releaseManifestId) {
     const releaseRow = (await pool.query('SELECT manifest FROM release_manifest WHERE id=$1', [session.releaseManifestId])).rows[0];
-    const releaseEntry = matchingReleaseEntry(releaseRow?.manifest, entry);
+    const releaseEntry = matchingManifestEntry(releaseRow?.manifest, entry);
     if (typeof releaseEntry?.assetVersionId === 'string' && releaseEntry.assetVersionId.trim()) {
       assetVersionId = releaseEntry.assetVersionId.trim();
     }
@@ -185,12 +185,32 @@ export async function loadArtifactAssetVersion(
   return fallback ?? null;
 }
 
+/**
+ * 兼容以 `assetVersionId` 作为 `:entryRef` 的调用：在 pinned ReleaseManifest 中按 assetVersionId
+ * 找到条目，再映射回同 (type,ref,version,digest) 的 SessionManifest 条目；仍由该会话条目做门禁。
+ */
+export async function findSessionEntryByAssetVersionId(
+  pool: Pool,
+  session: Pick<SessionView, 'releaseManifestId'>,
+  manifest: Record<string, any> | null | undefined,
+  assetVersionId: string,
+): Promise<Record<string, any> | null> {
+  if (!assetVersionId || !session.releaseManifestId) return null;
+  const releaseRow = (await pool.query('SELECT manifest FROM release_manifest WHERE id=$1', [session.releaseManifestId])).rows[0];
+  const releaseEntries = Array.isArray(releaseRow?.manifest?.entries) ? releaseRow.manifest.entries : [];
+  const releaseEntry = releaseEntries.find((candidate: any) => candidate?.assetVersionId === assetVersionId);
+  if (!releaseEntry) return null;
+  return matchingManifestEntry(manifest, releaseEntry);
+}
+
 export type ResolveArtifactEntryContentInput = {
   sessionStatus: string;
   closedStatuses: readonly string[];
   manifest: Record<string, any> | null | undefined;
   entryRef: string;
   assetVersion: ArtifactAssetVersion | null;
+  /** 路由已解析出的 SessionManifest 条目（支持以 assetVersionId 作为 entryRef 时传入）。 */
+  entry?: Record<string, any> | null;
 };
 
 /**
@@ -206,7 +226,7 @@ export function resolveArtifactEntryContent(input: ResolveArtifactEntryContentIn
       { status: input.sessionStatus },
     );
   }
-  const entry = findManifestEntry(input.manifest, input.entryRef);
+  const entry = input.entry ?? findManifestEntry(input.manifest, input.entryRef);
   if (!entry) {
     fail(404, 'ENTRY_NOT_FOUND', `manifest entry ${input.entryRef} not found`);
   }
@@ -303,7 +323,10 @@ export function registerSessionArtifactContent(app: FastifyInstance, pool: Pool)
         );
       }
 
-      const preview = findManifestEntry(manifest, entryRef);
+      let preview = findManifestEntry(manifest, entryRef);
+      if (!preview) {
+        preview = await findSessionEntryByAssetVersionId(pool, session, manifest, decodeRef(entryRef));
+      }
       const assetVersion = preview ? await loadArtifactAssetVersion(pool, session, preview) : null;
       const resolved = resolveArtifactEntryContent({
         sessionStatus: session.status,
@@ -311,6 +334,7 @@ export function registerSessionArtifactContent(app: FastifyInstance, pool: Pool)
         manifest,
         entryRef,
         assetVersion,
+        entry: preview,
       });
 
       reply.header(ARTIFACT_CONTENT_HEADERS.digest, resolved.digest);

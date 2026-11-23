@@ -392,6 +392,15 @@ test('ARTIFACT 条目：200 + application/octet-stream + digest/version 头与 M
     headers: nodeHeaders({ 'x-dsh-resource-id': RESOURCE_ID }),
   });
   assert.equal(withClaim.statusCode, 200, withClaim.body);
+
+  // entryRef 兼容 assetVersionId：映射回会话 Manifest 条目后仍做同一套门禁。
+  const byAssetVersion = await app.inject({
+    method: 'GET',
+    url: contentUrl(AV_ID),
+    headers: nodeHeaders(),
+  });
+  assert.equal(byAssetVersion.statusCode, 200, byAssetVersion.body);
+  assert.deepEqual(byAssetVersion.rawPayload, CONTENT_BYTES);
 });
 
 test('SessionManifest 丢弃 assetVersionId 时，从 pinned ReleaseManifest 还原 AssetVersion', async () => {
