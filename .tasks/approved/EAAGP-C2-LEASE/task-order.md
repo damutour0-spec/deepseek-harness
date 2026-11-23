@@ -281,6 +281,24 @@ node --test --test-concurrency=1 test/*.test.mjs
 3. 重新部署 + 至少一条「跨会话同键 → 409」真机复验
 4. QA 对修复后版本做**增量复核**（可只复核 N-1/N-2 + 原 NOT RUN 项）
 
+### 9.16 QA 缺陷修复与复验（2026-11-23 16:15）
+
+- **C2-12 契约修正**（`ce9d11d`）：`lease-vs-authz` §3 改为创建仅绑定 + RUNNING 前全量校验（N-3）；`lease-generation`/`lease-renewal-api` 明确 `issuedAt` 不可变（N-2 契约侧）；三份文档均加变更记录
+- **C2-11 代码修复**（`934c2a0`）：续租路由豁免 legacy 全局幂等钩子 + 跨会话同键只读隔离 guard；`issuedAt` 改为 `current.issuedAt`
+- Manager 复核：仅 3 文件、测试 +199/−0、`tsc=0`、`lease-renew`+`sec-pdp-idempotency` **38/38**、6 文件回归 **65/65**
+- **修复后重新部署**（容器启动 08:05:59Z）并真机复验（`deploy/c2-verify-idempotency.sh`）：
+
+| 攻击/检查 | 实测 |
+|---|---|
+| Q1 首响应 2xx 后同键异载荷 | **409 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD`** |
+| Q2 会话 A 的 Key 对会话 B 续租 | **409**「already used to renew another session lease」；B `seq=1/gen=1` 未被续 |
+| Q3 会话创建 Key 复用到续租 | **409**「legacy global idempotency keys are quarantined and never replayed」 |
+| Q4 `request_idempotency` 是否记录续租响应 | 仅 2 条会话创建 key（202），续租响应 **0 条** |
+| N-2 `issuedAt` | 续租后 `08:06:16.442Z` 不变，`lastRenewed=08:09:42.003Z`，seq 1→2、gen 不变 |
+
+→ C2 关闭条件 1/2/3 **已满足**，剩条件 4：QA 增量复核（已派单）。
+
+
 
 
 
