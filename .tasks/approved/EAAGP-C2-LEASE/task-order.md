@@ -1,0 +1,108 @@
+# Task Order：EAAGP-C2-LEASE
+
+## 1. 基本信息
+
+- Task ID：`EAAGP-C2-LEASE`
+- Title：SessionLease 生命周期与 TaskRun 绑定（含 leaseGeneration）
+- Status：APPROVED（Human 已授权实施）→ 下一步 ASSIGNED
+- Priority：高（E3-7 验收关闭条件 C2）
+- Requirement IDs：`REQ-FLT-003`、`REQ-FLT-007`；DELIV 会话租约相关 Requirement 由 Architect 在契约卡核对后补登（如缺失需登记缺口）
+- Background：
+  E3-7 独立 QA 复核发现（C2）：`market_lease.expires_at=04:27:46Z` 已过期，TaskRun `04:29:50Z` 仍创建并 `COMPLETED`；Lease 未续租、未清扫；`task_run.session_id` 无 FK 且从未写入、无 `lease_id`。当前实现违反「Lease 只负责 Session 生命周期」的语义。
+- Objective：
+  按 `task-11` 权威规范实现 `SessionLease` + `TaskRunLeaseBinding` + `leaseGeneration`，使「创建即绑定 / RUNNING 前校验 / 执行期续租与宽限 / 结束释放与引用计数 / 过期清扫且不得误判成功」成立；并以反例测试证明 **Lease 不替代 PDP/PEP 授权**。
+- Human Approver / Approval Date：li / 2026-11-23（会话回复「授权实施」）
+- Manager / Integration Owner：lead
+- Developer / Execution Platform：待指派（Developer 会话或 subagent），**不得与 Manager 混做**
+- Independent Reviewer：QA（独立复核，不得由 Developer 自验代替）
+- Base Commit：`689cf5f`
+- Branch / Worktree：独立 worktree 优先（`feat/c2-lease`），由 Manager 在派单时创建；若在共享分支实施需 Human 同意
+- Contract Baseline（**必须先于代码**）：`docs/contracts/lease-generation.md`、`docs/contracts/lease-renewal-api.md`、`docs/contracts/lease-vs-authz.md`（task-18）
+
+## 2. Demo Scenario
+
+- 用户与前缀条件：节点 `dsh.win.1` 已注册并持有有效资源身份；存在一个 `READY` 会话及其 `market_lease`。
+- 演示步骤：
+  1. 无 `leaseId` 创建 TaskRun → 被拒（400 `TASK_LEASE_BINDING_REQUIRED`）
+  2. 用有效 lease 创建 TaskRun → 创建成功并出现 `task_run_lease_binding(ACTIVE)`
+  3. 把 lease 置为过期后 `dispatch` → 任务不得进入 RUNNING（`LEASE_EXPIRED`）
+  4. 正常 lease 下 dispatch → RUNNING，观察 `last_renewed_at` 推进、`lease_expires_at` 延长
+  5. 注入续租失败 → 进入 `renewal_grace_until` 宽限；宽限结束 → 任务暂停/终止（错误码可区分）
+  6. 同一 lease 两个任务，结束其一 → Session 不得终止；两者结束且过期后 → 可释放
+  7. 过期后新任务被拒；过期期间完成的任务终态非 `COMPLETED`
+  8. 旧 `lease_generation` 回传结果 → `LEASE_GENERATION_STALE`
+  9. Lease 有效但工具未授权 → 仍被 PEP/PDP 拒绝
+- 预期可见结果：上述 9 步均有可区分错误码/状态与审计事件。
+- 需证明的权限、持久化或运行事实：绑定关系持久化；过期/generation 拒绝不可绕过；Lease 与授权正交。
+
+## 3. Task Checklist
+
+- [ ] 契约三份文档（task-18）先落地并评审通过
+- [ ] 迁移（expand-only）：`task_run_lease_binding` 表；`market_lease` 增 `last_renewed_at` / `renewal_grace_until` / `lease_generation`
+- [ ] 创建绑定与校验（task-12）
+- [ ] RUNNING 前 Lease + generation 门禁（task-13）
+- [ ] 自动续租 + 宽限 + 暂停/终止（task-14，含 node-agent 续租与 generation 回传）
+- [ ] 结束释放与引用计数（task-15）
+- [ ] 过期清扫器 + 不得误判成功（task-16）
+- [ ] Lease 与授权正交反例测试（task-17）
+- [ ] 自动化测试：正常 / 异常 / 权限 / 竞态
+- [ ] 文档与 Demo：更新 `docs/contracts/*`、验收记录追加 C2 章节
+
+## 4. 技术边界
+
+- 主责目录：`governance/db/`、`governance/src/fleet-v1.ts`、`governance/src/task-run-state.ts`、`governance/src/delivery/`、`governance/src/index.ts`、`node-agent/node-agent.mjs`、`governance/test/lease-*.test.mjs`、`node-agent/test/lease-*.test.mjs`、`docs/contracts/`
+- 禁止修改目录：`console/**`、`bundles/**`（除契约需要且先报备）、工作区他人未提交文件（`governance/src/asset-production.ts`、`governance/src/delivery/session-access-evaluator.ts`）
+- 允许变化的契约（必须先更新契约文档）：`POST /api/v1/task-runs` 请求体新增 `leaseId`/`marketSessionId`；新增续租端点；`task_run` 结果上报新增 `leaseGeneration`；新增错误码（见契约）
+- 必须先行更新的 ADR/契约：task-18 三份
+- Dependencies：task-18 → task-12 → task-13 → (task-14、task-16) → task-15；task-17 与 12/13 完成后即可并行
+- Environment：Windows 开发机 + 服务器 10.0.6.185；Node `C:\Program Files\nodejs\node.exe`
+
+## 5. Acceptance Criteria
+
+| ID | 关联需求/清单 | 可重复验收条件 | 验证方法 | 必须证据 |
+|---|---|---|---|---|
+| AC-1 | C2-① | 无 leaseId 创建 → 400 `TASK_LEASE_BINDING_REQUIRED` | API 测试 | 测试输出 |
+| AC-2 | C2-① | 跨租户/跨 session lease → 403/409 | API 测试 | 测试输出 |
+| AC-3 | C2-① | 创建成功写入 `task_run_lease_binding(ACTIVE, lease_generation 快照)` | SQL + 测试 | 行内容 |
+| AC-4 | C2-② | 过期 lease dispatch → 不得 RUNNING，`LEASE_EXPIRED` | API 测试 | 状态+错误码 |
+| AC-5 | C2-② | 有效 lease → RUNNING；事务内复核（竞态测试） | 测试 | 输出 |
+| AC-6 | C2-③ | 续租成功：`last_renewed_at` 推进、`lease_expires_at` 延长，generation 不变 | SQL + 测试 | 前后对比 |
+| AC-7 | C2-③ | 续租失败 → `renewal_grace_until`；宽限结束 → 暂停/终止（错误码可区分） | 注入故障测试 | 输出 |
+| AC-8 | C2-④ | 两任务共用 lease，结束其一 Session 不终止；重复释放幂等 | 测试 | 输出 |
+| AC-9 | C2-⑤ | 过期期间完成任务 → 非 `COMPLETED`（`LEASE_EXPIRED`） | 测试 | 状态+错误码 |
+| AC-10 | C2-⑤ | 清扫器幂等、置 `EXPIRED`、generation+1、回收孤立 Session | 测试 + SQL | 输出 |
+| AC-11 | C2 generation | 旧 generation 回传 → `LEASE_GENERATION_STALE` | 测试 | 输出 |
+| AC-12 | C2 非目标 | Lease 有效但工具未授权 → 仍被拒；授权通过但 Lease 过期 → 不得成功 | 反例测试 | 输出 |
+
+## 6. Deliverables 与验证命令
+
+- 代码与 Migration：见 §4
+- 文档与 ADR：task-18 三份契约 + 本 Task Order 状态记录
+- Demo 与报告：Developer 提交 Task Completion Report（含 AC 逐条证据）
+- 验收命令：
+
+```powershell
+cd governance
+node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+node --import tsx --test --test-concurrency=1 test/lease-*.test.mjs
+node --import tsx --test --test-concurrency=1 test/task-run-*.test.mjs
+cd ../node-agent
+node --test --test-concurrency=1 test/*.test.mjs
+```
+
+## 7. 风险、未覆盖项与回滚
+
+- Known Risks：
+  1. `POST /task-runs` 请求体新增必填字段属**破坏性变更**，需评估 console 现有调用（console 不在本任务范围，但必须记录影响面）
+  2. 续租责任方（治理侧 vs node）选择影响 node-agent 改动面
+  3. generation 语义若实现为「每次续租递增」会误杀在跑任务（规范已禁止）
+- Explicitly Out of Scope：console UI；`permission-pep` 安全语义调整；历史 `session_id IS NULL` 任务的数据回填
+- Evidence Limits：真机验证需节点更新 node-agent；未更新前仅仓库内测试
+- Rollback：迁移 expand-only，代码回滚即可；新增表/列保留不删；清除清扫器注册即回到旧行为
+
+## 8. 状态记录
+
+| 日期 | 状态 | 更新人 | 完成项/阻塞/下一步 | 证据 |
+|---|---|---|---|---|
+| 2026-11-23 | APPROVED | Manager(lead) | Human 授权实施；下一步：派契约卡 task-18 | 会话「授权实施」 |
+| 2026-11-23 | ASSIGNED | Manager(lead) | Architect 承接 task-18 契约；代码卡待契约完成后派发 | task-18 |
