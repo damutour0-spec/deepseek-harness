@@ -175,6 +175,34 @@ OBS-5（task-24 QA）待 23
 - QA 记录目标：`docs/OBS-QA-验收记录-2026-11-23.md`，独立结论 PASS/CONDITIONAL/FAIL
 - 重点：AC-10 主数据源（不得依赖节点本地文件）、AC-8 只读副作用、AC-7 隔离、AC-5 脱敏、AC-9 控制台资产可达
 
+### 10.6 OBS-5 QA 独立验收结论（2026-11-23 20:28）：CONDITIONAL
+
+QA 记录：`docs/OBS-QA-验收记录-2026-11-23.md`（独立自签 JWT/只读 SQL，未采信 Manager 证据）
+
+**通过部分**：tsc=0；session-observability 13/13；回归 38/38；console build exit 0；vitest 98/98；部署一致性（5 文件 sha256、v51 12:08:40Z）；AC-1/2/3/4/6/7/8 生产实测通过；AC-9 公网资产 200 且哈希一致；AC-10 历史 TERMINATED 可查、模块无 fs/http
+
+**未通过 / 条件（→ 修复卡）**：
+
+| QA | 内容 | 处置 |
+|---|---|---|
+| **N-1（中）** | 执行摘要回显节点路径 `C:\eaagp\...`（1/25 会话）→ 违反 AC-4/AC-10 | **OBS-6（task-34）**：路径脱敏 + URL 不误伤 |
+| **N-2（中）** | 新端点 PDP `DENY/NO_MATCHING_POLICY`（shadow）；enforce 将 403；handler admin 捷径与 PDP 分叉 | **OBS-7（task-35）**：PDP 显式 allow 规则 + enforce 模式验证 |
+| N-3（低） | 401 body 为 `{"error":"unauthorized"}` 非契约 `AUTHENTICATION_REQUIRED` | **OBS-8（task-36）** 契约澄清 |
+| N-4（低） | 契约写 `evidence.loadReport`，现网落库 `evidence.loaded`（实现兼容） | OBS-8 契约澄清 |
+| N-5（低） | Role 名称落库乱码 `E3-7 ??????`（真实数据） | 记录为已知数据质量问题 → `task-10`（C4 编码） |
+| N-6（低/潜在） | `PDP_DECISION_NOT_RECORDED` 无条件追加；tasks/toolCalls 截断无标志 | 并入 **OBS-6** |
+| **N-7（中/Demo）** | Demo 会话 `9f6b419d` 的 task result=NULL，无执行事件可演示 | **OBS-8**：Demo 改用 `45c89a4e` 等有事件会话并声明预期 |
+| N-8（信息） | 读请求会写 `authorization_decisions` 审计行（业务状态表不变） | **OBS-8**：声明「零业务副作用，允许写审计」 |
+
+**QA NOT RUN（需人工/环境）**：浏览器截图与点击走查；节点离线实测；`runtime_session_ref` 正向（生产 0/13）；tenant-b 用户登录；PDP 决策正向；大数组截断；PEP enforce。
+
+**升级 PASS 的条件**：
+1. OBS-6 修复（N-1/N-6）并真机复验无节点路径
+2. OBS-7 修复（N-2）且 enforce 模式验证
+3. OBS-8 文档修正（N-3/4/7/8）
+4. 浏览器走查 + 节点离线实测（**需 Human 参与或明确接受 NOT RUN**）
+
+
 
 
 
