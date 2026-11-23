@@ -87,4 +87,9 @@ export const migrations = [
   // market_lease 增 last_renewed_at / renewal_grace_until / lease_generation；新增 task_run_lease_binding
   // 与部分唯一索引 (task_run_id) WHERE status='ACTIVE'。依据 docs/contracts/lease-generation.md §2.4/§3.2。
   'migration-v50-task-run-lease-binding.sql',
+  // EAAGP-P1E305-OBSERVABILITY / OBS-2（task-21）：TaskRun ↔ DSH Runtime Session 关联（expand-only）。
+  // task_run 增 runtime_session_ref / runtime_session_status / runtime_started_at / runtime_ended_at
+  // 与 (session_id, created_at DESC) 索引；历史不回填，缺失由读侧 null + reason 表达。
+  // 依据 docs/contracts/session-observability.md §9.1/§9.2。
+  'migration-v51-runtime-session-link.sql',
 ];

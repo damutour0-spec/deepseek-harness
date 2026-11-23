@@ -33,7 +33,7 @@ import {
 } from './task-run-state.js';
 import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
 import { turnErrorOf } from './task-run-turn-error.js';
-import { assertCompletionLeaseGate } from './fleet-v1.js';
+import { assertCompletionLeaseGate, normalizeRuntimeSessionReport, runtimeSessionWriteSql, type RuntimeSessionReport } from './fleet-v1.js';
 // C2-9（task-29）：本文件的三条终态写入路径（/result ALLOW、复核 APPROVE、终止链）原先只写
 // `task_run.status` 而不释放 `task_run_lease_binding`，导致占用计数虚高、Session 释放误判
 // `ACTIVE_BINDINGS_REMAIN`、缺释放审计。C2-9 先在三个 call site（/result ALLOW、复核 APPROVE、
@@ -298,6 +298,8 @@ export async function submitResult(pool: Pool, input: {
   now?: Date;
   /** 仅用于门禁记录历史无绑定任务（C2-7）；生产传 req.log，测试可省略。 */
   log?: { warn?: (info: Record<string, unknown>, message: string) => void };
+  /** OBS-2（task-21 / v51）：节点显式上报的 DSH runtime session（可选，历史节点不传）。 */
+  runtimeSession?: RuntimeSessionReport;
 }): Promise<Record<string, unknown>> {
   const run = await loadRun(pool, input.taskRunId);
   if (!run) throw fail(404, 'RUN_NOT_FOUND', 'task run not found');
@@ -364,11 +366,14 @@ export async function submitResult(pool: Pool, input: {
         tenantId, taskRunId: input.taskRunId, outputTarget: verdict.outputTarget,
         payloadHash: verdict.payloadHash, payload: input.payload, reviewTaskId: null,
       });
+      // OBS-2（task-21）：runtime session 关联与结果落库同一 UPDATE/同一事务；结果上报即执行结束。
+      const runtimeSession = runtimeSessionWriteSql(5, input.runtimeSession, { endedNow: true });
       const updated = await client.query(
         `UPDATE task_run SET status='COMPLETED', result=$2, payload_hash=$3, output_target=$4,
-           output_status='DELIVERED', review_state='NOT_REQUIRED', termination=NULL, updated_at=now()
+           output_status='DELIVERED', review_state='NOT_REQUIRED', termination=NULL, updated_at=now(),
+           ${runtimeSession.sql}
          WHERE id=$1 AND status='RUNNING' RETURNING *`,
-        [input.taskRunId, JSON.stringify(input.payload ?? null), verdict.payloadHash, JSON.stringify(verdict.outputTarget)],
+        [input.taskRunId, JSON.stringify(input.payload ?? null), verdict.payloadHash, JSON.stringify(verdict.outputTarget), ...runtimeSession.values],
       );
       if (!updated.rows[0]) throw fail(409, 'RUN_CONFLICT', 'concurrent update');
       // C2-9（task-29）：COMPLETED 落库后同一事务释放占用（binding → RELEASED，不删行、不动 lease）。
@@ -452,12 +457,16 @@ export async function submitResult(pool: Pool, input: {
     );
     // H-1=A：复核期间释放该运行绑定的 Lease（REVOKED，不 bump revocationEpoch）。
     const releasedLeaseIds = await releaseLeases(client, input.taskRunId);
+    // OBS-2（task-21）：进入复核同样落 runtime session（执行已结束，ended_at 可写）；
+    // 与 AWAITING_REVIEW 状态写入同一 UPDATE/同一事务。
+    const runtimeSession = runtimeSessionWriteSql(7, input.runtimeSession, { endedNow: true });
     const updated = await client.query(
       `UPDATE task_run SET status='AWAITING_REVIEW', result=$2, payload_hash=$3, output_target=$4,
-         output_status='GATED', review_state='PENDING', review_task_id=$5, review_hold_id=$6, updated_at=now()
+         output_status='GATED', review_state='PENDING', review_task_id=$5, review_hold_id=$6, updated_at=now(),
+         ${runtimeSession.sql}
        WHERE id=$1 AND status='RUNNING' RETURNING *`,
       [input.taskRunId, JSON.stringify(input.payload ?? null), verdict.payloadHash,
-        JSON.stringify(verdict.outputTarget), reviewTaskId, holdId],
+        JSON.stringify(verdict.outputTarget), reviewTaskId, holdId, ...runtimeSession.values],
     );
     if (!updated.rows[0]) throw fail(409, 'RUN_CONFLICT', 'concurrent update');
     const slotsAfter = await countSlotOccupyingRuns(client, row.runtime_instance_id);
@@ -954,6 +963,9 @@ export function registerTaskRunReview(app: FastifyInstance, pool: Pool) {
     if (turnError) {
       throw fail(422, 'TURN_ENDED_WITH_ERROR', `turn/end.reason.kind=error cannot be completed (${turnError.code}); report failure via POST /api/v1/task-runs/:id/fail`);
     }
+    // OBS-2（task-21）：/result 接受**可选** runtime session 上报（不改变投递闸门与状态机）。
+    // 只使用请求体显式字段；**不得**从 payload.events[*].sessionId 推断（那是 taskId，契约 §2.1 #4）。
+    const runtimeSession = normalizeRuntimeSessionReport(body, req.log);
     let submitted: Record<string, unknown>;
     try {
       submitted = await submitResult(pool, {
@@ -962,6 +974,7 @@ export function registerTaskRunReview(app: FastifyInstance, pool: Pool) {
         outputTarget: body.outputTarget,
         riskProfile: body.riskProfile ?? null,
         reviewPolicy: body.reviewPolicy ?? null,
+        runtimeSession,
         log: req.log,
       });
     } catch (error) {

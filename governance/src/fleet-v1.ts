@@ -128,7 +128,105 @@ type TransitionGateOptions = {
    */
   releaseLeaseBinding?: string;
   logger?: LeaseGateLogger;
+  /** OBS-2（task-21）：节点显式上报的 DSH runtime session（可选，历史节点不传）。 */
+  runtimeSession?: RuntimeSessionReport;
 };
+
+// ==================== OBS-2（task-21 / v51）：DSH Runtime Session 关联 ====================
+// 契约（权威）：docs/contracts/session-observability.md §9.1。
+// 硬约束：runtime session 标识只能由节点**显式上报**；**不得**从 `result.events[*].sessionId` 推断
+//（实测该字段是 taskId，见契约 §2.1 #4 / F2），也不得用节点本地路径冒充。
+// 字段全部可选：历史节点不传仍可用（列为 NULL，读侧以 null + RUNTIME_SESSION_NOT_RECORDED 表达）。
+
+export type RuntimeSessionReport = {
+  ref?: string;
+  status?: string;
+  startedAt?: Date;
+  endedAt?: Date;
+};
+
+type RuntimeSessionLogger = { warn?: (info: Record<string, unknown>, message: string) => void };
+
+function parseReportTimestamp(value: unknown): Date | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
+function parseReportString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 256) : undefined;
+}
+
+/**
+ * 解析节点上报的可选 runtime session 字段（camelCase，与 v51 列一一对应）：
+ * `runtimeSessionRef` / `runtimeSessionStatus` / `runtimeStartedAt` / `runtimeEndedAt`。
+ * 非法值不新增错误码（§6.2 目标码不放宽）：按「未上报」处理并记录 warn。
+ */
+export function normalizeRuntimeSessionReport(body: unknown, logger?: RuntimeSessionLogger): RuntimeSessionReport | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const source = body as Record<string, unknown>;
+  const ref = parseReportString(source.runtimeSessionRef);
+  if (source.runtimeSessionRef !== undefined && source.runtimeSessionRef !== null && ref === undefined) {
+    logger?.warn?.({ field: 'runtimeSessionRef' }, 'ignored invalid runtimeSessionRef (must be a non-empty string)');
+  }
+  const status = parseReportString(source.runtimeSessionStatus)?.slice(0, 64);
+  const startedAt = parseReportTimestamp(source.runtimeStartedAt);
+  if (source.runtimeStartedAt !== undefined && startedAt === undefined) {
+    logger?.warn?.({ field: 'runtimeStartedAt' }, 'ignored invalid runtimeStartedAt (must be an ISO-8601 timestamp)');
+  }
+  const endedAt = parseReportTimestamp(source.runtimeEndedAt);
+  if (source.runtimeEndedAt !== undefined && endedAt === undefined) {
+    logger?.warn?.({ field: 'runtimeEndedAt' }, 'ignored invalid runtimeEndedAt (must be an ISO-8601 timestamp)');
+  }
+  if (ref === undefined && status === undefined && startedAt === undefined && endedAt === undefined) return undefined;
+  return { ref, status, startedAt, endedAt };
+}
+
+/**
+ * v51 列写入片段：必须与状态/结果落库在**同一 UPDATE、同一事务**内执行。
+ *
+ * 语义（task-21 卡）：
+ * - `runtime_session_ref`：以**首次非空**上报为准（`COALESCE(既有, 新值)`，不覆盖已有非空值）；
+ * - `runtime_session_started_at`：首次写入；进入 RUNNING 时若节点未给值且已上报 ref，则以 now() 记首次开始；
+ * - `runtime_session_ended_at`：终态（COMPLETED/FAILED/CANCELLED/TERMINATED/ARCHIVED）或结果上报时写入，
+ *   已有值不覆盖；无 ref 的任务不写（历史任务保持 NULL，避免伪造结束时间）。
+ *
+ * @param base 本片段首个参数编号（调用方已有 `base - 1` 个参数）。
+ */
+export function runtimeSessionWriteSql(
+  base: number,
+  report: RuntimeSessionReport | undefined,
+  options: { startedNow?: boolean; endedNow?: boolean } = {},
+): { sql: string; values: unknown[] } {
+  const at = (offset: number) => `$${base + offset - 1}`;
+  const ref = at(1);
+  const status = at(2);
+  const startedAt = at(3);
+  const endedAt = at(4);
+  const startedNow = at(5);
+  const endedNow = at(6);
+  const sql = [
+    `runtime_session_ref=COALESCE(runtime_session_ref,${ref})`,
+    `runtime_session_status=COALESCE(${status},runtime_session_status)`,
+    `runtime_started_at=COALESCE(runtime_started_at,${startedAt}::timestamptz,`
+      + `CASE WHEN ${startedNow}::boolean AND COALESCE(runtime_session_ref,${ref}) IS NOT NULL THEN now() END)`,
+    `runtime_ended_at=COALESCE(runtime_ended_at,${endedAt}::timestamptz,`
+      + `CASE WHEN ${endedNow}::boolean AND COALESCE(runtime_session_ref,${ref}) IS NOT NULL THEN now() END)`,
+  ].join(', ');
+  return {
+    sql,
+    values: [
+      report?.ref ?? null,
+      report?.status ?? null,
+      report?.startedAt ?? null,
+      report?.endedAt ?? null,
+      options.startedNow === true,
+      options.endedNow === true,
+    ],
+  };
+}
 
 /** 占用关系行（task_run_lease_binding）在门禁内需要的最小投影。 */
 type LeaseBindingRow = {
@@ -847,6 +945,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     checkpointRef?: string,
     result?: unknown,
     logger?: LeaseGateLogger,
+    runtimeSession?: RuntimeSessionReport,
   ): Promise<any> {
     const runningLeaseGate = to === 'RUNNING' && leaseBindingEnforced();
     const completionLeaseGate = to === 'COMPLETED' && leaseBindingEnforced();
@@ -857,7 +956,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       try {
         await client.query('BEGIN');
         const row = await applyTaskRunTransition(client, id, to, checkpointRef, result, {
-          runningLeaseGate, completionLeaseGate, releaseLeaseBinding, logger,
+          runningLeaseGate, completionLeaseGate, releaseLeaseBinding, logger, runtimeSession,
         });
         await client.query('COMMIT');
         return row;
@@ -868,7 +967,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         client.release();
       }
     }
-    return applyTaskRunTransition(pool, id, to, checkpointRef, result, { logger });
+    return applyTaskRunTransition(pool, id, to, checkpointRef, result, { logger, runtimeSession });
   }
 
   async function applyTaskRunTransition(
@@ -916,9 +1015,14 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         }
       }
     }
+    // OBS-2（task-21）：runtime session 关联与状态迁移同一 UPDATE/同一事务（expand-only，全部可选）。
+    const runtimeSession = runtimeSessionWriteSql(6, options.runtimeSession, {
+      startedNow: to === 'RUNNING',
+      endedNow: options.releaseLeaseBinding !== undefined,
+    });
     const r = await db.query(
-      'UPDATE task_run SET status=$2, checkpoint_ref=COALESCE($3, checkpoint_ref), result=COALESCE($4, result), updated_at=now() WHERE id=$1 AND status=$5 RETURNING *',
-      [id, to, checkpointRef ?? null, result === undefined ? null : JSON.stringify(result), from],
+      `UPDATE task_run SET status=$2, checkpoint_ref=COALESCE($3, checkpoint_ref), result=COALESCE($4, result), updated_at=now(), ${runtimeSession.sql} WHERE id=$1 AND status=$5 RETURNING *`,
+      [id, to, checkpointRef ?? null, result === undefined ? null : JSON.stringify(result), from, ...runtimeSession.values],
     );
     if (!r.rows[0]) throw { status: 409, code: 'RUN_CONFLICT', message: 'concurrent update' };
     // C2-4（task-15）：终态收口占用——同一事务内把该任务 ACTIVE binding 置 RELEASED（不删行）。
@@ -951,7 +1055,11 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   };
 
   app.post('/api/v1/task-runs/:id/dispatch', wrapRun((req) => transitionTaskRun(req.params.id, 'DISPATCHING')));
-  app.post('/api/v1/task-runs/:id/start', wrapRun((req) => transitionTaskRun(req.params.id, 'RUNNING')));
+  // OBS-2（task-21）：start/complete 接受**可选** runtime session 上报（不改变既有状态机行为）。
+  app.post('/api/v1/task-runs/:id/start', wrapRun((req) => transitionTaskRun(
+    req.params.id, 'RUNNING', undefined, undefined, req.log,
+    normalizeRuntimeSessionReport(req.body, req.log),
+  )));
   // H-12 / TC-RUN-04：一期不提供暂停；任何入口都不得发起暂停，统一 409。
   app.post('/api/v1/task-runs/:id/pause', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
   app.post('/api/v1/task-runs/:id/paused', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
@@ -973,7 +1081,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     if (turnError) {
       throw { status: 422, code: 'TURN_ENDED_WITH_ERROR', message: `turn/end.reason.kind=error cannot be completed (${turnError.code}); report failure via POST /api/v1/task-runs/:id/fail` };
     }
-    return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result, req.log);
+    return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result, req.log, normalizeRuntimeSessionReport(body, req.log));
   }));
   app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));
   app.post('/api/v1/task-runs/:id/cancel', wrapRun(async (req) => {

@@ -1159,6 +1159,50 @@ export function turnErrorOf(events = []) {
   return { code: String(code), message: String(message), reason: lastReason };
 }
 
+// OBS-2（task-21 / v51）：DSH Runtime Session 标识的「探测后传递」。
+// 契约：docs/contracts/session-observability.md §9.1 —— 只能由节点**显式上报**；
+// **不得**用 TaskRun id 冒充，也不得把 session.event 包装上的 `sessionId` 当 runtime session
+// （实测那就是 TaskRun id，契约 F2）。DSH 侧当前由本 agent 以 task.id 作为 sessionId 驱动
+// `session/prompt`；事件流是否另带独立 runtime session 标识**真机未验证（NOT RUN）**。
+// 因此这里只接受**显式命名**的标识字段；探测不到就返回 null（保持不传并记录日志），绝不猜测。
+const RUNTIME_SESSION_REF_KEYS = ['runtimeSessionRef', 'runtimeSessionId', 'dshSessionId', 'sessionRef'];
+
+function explicitRuntimeSessionRef(container, taskRunId) {
+  if (!container || typeof container !== 'object') return null;
+  for (const key of RUNTIME_SESSION_REF_KEYS) {
+    const value = container[key];
+    if (typeof value !== 'string') continue;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed === String(taskRunId)) continue;
+    return trimmed;
+  }
+  return null;
+}
+
+/** 从 session.event 事件流探测显式命名的 DSH runtime session 标识；不可得返回 null。 */
+export function runtimeSessionRefOf(events, taskRunId) {
+  for (const item of Array.isArray(events) ? events : []) {
+    const event = item?.event ?? item;
+    for (const container of [event?.data, event?.result, event?.session, item?.data, item]) {
+      const ref = explicitRuntimeSessionRef(container, taskRunId);
+      if (ref) return ref;
+    }
+  }
+  return null;
+}
+
+/** 组装 start/complete/result 上报体；探测不到 ref 时返回 null（调用方保持不传，不伪造）。 */
+export function runtimeSessionReportOf(events, taskRunId, extra = {}) {
+  const runtimeSessionRef = runtimeSessionRefOf(events, taskRunId);
+  if (!runtimeSessionRef) return null;
+  return {
+    runtimeSessionRef,
+    ...(extra.status ? { runtimeSessionStatus: String(extra.status) } : {}),
+    ...(extra.startedAt ? { runtimeStartedAt: String(extra.startedAt) } : {}),
+    ...(extra.endedAt ? { runtimeEndedAt: String(extra.endedAt) } : {}),
+  };
+}
+
 async function executeTask(task, deps = {}) {
   console.log(`[node-agent] 领取 TaskRun ${task.id}`);
   const apiCall = deps.api ?? api;
@@ -1174,7 +1218,12 @@ async function executeTask(task, deps = {}) {
   activeControllers.set(task.id, controller);
   clearTaskStopFlag(task.id);
   try {
-    await apiCall(`/task-runs/${task.id}/start`, 'POST', {});
+    // OBS-2：/start 时事件流尚不存在，探测结果必为 null；按契约保持不传并记录日志（不伪造）。
+    const startRuntimeSession = runtimeSessionReportOf([], task.id);
+    if (!startRuntimeSession) {
+      console.log(`[node-agent] TaskRun ${task.id} 未获得 DSH runtime session 标识（按契约留空，不使用 taskId 冒充）`);
+    }
+    await apiCall(`/task-runs/${task.id}/start`, 'POST', startRuntimeSession ?? {});
     started = true;
     if (task.context_delivery_required) {
       contextIdentity ??= loadOrCreateContextIdentity(ARTIFACT_ROOT, INSTANCE_ID);
@@ -1248,17 +1297,21 @@ async function executeTask(task, deps = {}) {
     await report({ eventId: `evt.${task.id}.failed`, eventType: 'task.failed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
     return;
   }
+  // OBS-2（task-21）：从本次执行事件流探测 DSH runtime session 标识；不可得则保持不传（不伪造）。
+  const completionRuntimeSession = runtimeSessionReportOf(result?.events, task.id, { status: 'COMPLETED' });
   // TC-RUN-03：有输出目标的运行必须走结果投递闸门（PDP 高危 → AWAITING_REVIEW，复核前不投递）。
   // 无输出目标的运行保持既有完成语义（无外部投递）。
   if (task.output_target) {
-    const submitted = await apiCall(`/task-runs/${task.id}/result`, 'POST', { payload: result ?? null, runtimeInstanceId: INSTANCE_ID });
+    const submitted = await apiCall(`/task-runs/${task.id}/result`, 'POST', {
+      payload: result ?? null, runtimeInstanceId: INSTANCE_ID, ...(completionRuntimeSession ?? {}),
+    });
     if (submitted?.status === 'AWAITING_REVIEW') {
       console.log(`[node-agent] TaskRun ${task.id} 结果已提交复核（${submitted.reviewTaskId ?? 'review-task'}），复核前不投递`);
     } else {
       console.log(`[node-agent] TaskRun ${task.id} 结果已按投递闸门投递（payloadHash=${submitted?.payloadHash ?? 'n/a'}）`);
     }
   } else {
-    await apiCall(`/task-runs/${task.id}/complete`, 'POST', { result: result ?? null });
+    await apiCall(`/task-runs/${task.id}/complete`, 'POST', { result: result ?? null, ...(completionRuntimeSession ?? {}) });
   }
   await report({ eventId: `evt.${task.id}.completed`, eventType: 'task.completed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, buildDigest: observed.observedDigest, occurredAt: new Date().toISOString() });
   console.log(`[node-agent] TaskRun ${task.id} 完成并上报证据`);
