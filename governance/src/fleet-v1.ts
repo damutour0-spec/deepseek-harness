@@ -19,8 +19,8 @@ const WHITELIST = [
   'refreshPolicy', 'rotateCredential', 'collectDiagnostics',
 ];
 
-function fail(reply: any, code: number, ecode: string, message: string) {
-  return reply.code(code).send({ error: { code: ecode, message } });
+function fail(reply: any, code: number, ecode: string, message: string, details?: Record<string, unknown>) {
+  return reply.code(code).send({ error: { code: ecode, message, ...(details ? { details } : {}) } });
 }
 
 const DEPLOYABLE_RELEASE_STATUSES = ['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'];
@@ -44,6 +44,9 @@ function leaseBindingEnforced(): boolean {
 const SESSION_NOT_BINDABLE_STATUSES = ['TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED'];
 
 type LeaseBindingTarget = { leaseId: string; sessionId: string; leaseGeneration: number };
+
+/** 既能接 Pool 也能接 PoolClient 的最小查询接口（事务内复用同一连接）。 */
+type LeaseGateDb = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
 /**
  * C2-1 创建前置校验（顺序按 task card §2：租户 → 会话归属 → 会话状态）：
@@ -73,6 +76,116 @@ async function resolveLeaseBindingTarget(
     throw { status: 409, code: 'SESSION_TERMINATED', message: `market session is ${session.status}; new TaskRuns cannot bind to it` };
   }
   return { leaseId, sessionId, leaseGeneration: Number(lease.lease_generation) };
+}
+
+/**
+ * C2-2（task-13 / AC-4 / AC-5）：`DISPATCHING → RUNNING` 前的 Lease 有效性 + generation 门禁。
+ *
+ * 契约依据：docs/contracts/lease-generation.md §3.3（进入 RUNNING 复核 generation 且 lease 有效）、
+ * §4.4（校验点 2：事务内比较 binding.generation == lease.generation，过期/状态失败仍需拒绝）、
+ * §5（错误码归属：LEASE_* 只由 DELIV 产生，RUN/FLT 只消费/透传，不新增目标码）。
+ *
+ * 硬约束：
+ * - 必须在**与状态迁移同一事务**内调用（本函数由 transitionTaskRun 在 RUNNING 事务中调用）；
+ * - 对 ACTIVE binding 行与 market_lease 行 `FOR SHARE`：与并发续租/清扫/撤销的排他写串行化，
+ *   避免「校验通过后、提交前过期」的竞态（校验的可见性延续到事务提交）。
+ * - 失败一律抛结构化错误，任务状态保持不变（DISPATCHING→FAILED 不是 task-run-state 允许的边，
+ *   因此不伪造 FAILED），绝不进入 RUNNING。
+ *
+ * 校验顺序（task card 顺序，错误码可优先状态）：tenant → session → status/expiry → generation。
+ * 其中 status=EXPIRED（已清扫）按契约 §5「LEASE_EXPIRED = 已过期（含清扫后）」返回 LEASE_EXPIRED；
+ * ISSUED/REVOKED/OFFLINE_HALTED 返回 LEASE_NOT_ACTIVE。
+ */
+async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void> {
+  // 1) 占用关系权威：必须有 ACTIVE binding（历史 session_id IS NULL 的无绑定任务在这里被拒）。
+  if (!task.session_id) {
+    throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun predates SessionLease binding (session_id is NULL) and cannot enter RUNNING' };
+  }
+  const binding = (await db.query(
+    `SELECT binding_id,lease_id,tenant_id,session_id,lease_generation
+       FROM task_run_lease_binding WHERE task_run_id=$1 AND status='ACTIVE' FOR SHARE`,
+    [task.id],
+  )).rows[0];
+  if (!binding) {
+    throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun has no ACTIVE task_run_lease_binding and cannot enter RUNNING' };
+  }
+
+  // 2) Lease 行共享锁 + `expires_at <= now()` 由数据库判定（避免应用与数据库时钟偏差）。
+  const lease = (await db.query(
+    `SELECT lease_id,tenant_id,session_id,status,lease_generation,(expires_at <= now()) AS expired
+       FROM market_lease WHERE lease_id=$1 FOR SHARE`,
+    [binding.lease_id],
+  )).rows[0];
+  if (!lease) {
+    // FK 保证 binding 存在时 lease 不会被删；防御性保留契约 §5 的 404 语义。
+    throw { status: 404, code: 'LEASE_NOT_FOUND', message: 'session lease bound to this TaskRun no longer exists' };
+  }
+
+  // 3) 同租户：以节点租户（task_run → runtime_instance → node）为权威，degrade 到 binding 快照。
+  const tenantRow = (await db.query(
+    `SELECT n.tenant_id FROM task_run t
+       JOIN runtime_instance ri ON ri.id=t.runtime_instance_id
+       JOIN node n ON n.id=ri.node_id
+      WHERE t.id=$1`,
+    [task.id],
+  )).rows[0];
+  const taskTenantId = tenantRow?.tenant_id ?? binding.tenant_id;
+  if (lease.tenant_id !== taskTenantId) {
+    throw {
+      status: 403,
+      code: 'LEASE_TENANT_MISMATCH',
+      message: 'session lease bound to this TaskRun belongs to another tenant',
+      details: { leaseId: lease.lease_id, leaseTenantId: lease.tenant_id, taskTenantId },
+    };
+  }
+
+  // 4) 属于绑定的 session（binding 为权威，lease 必须与其一致）。
+  if (lease.session_id !== binding.session_id) {
+    throw {
+      status: 409,
+      code: 'LEASE_SESSION_MISMATCH',
+      message: 'session lease bound to this TaskRun does not belong to the bound market session',
+      details: { leaseId: lease.lease_id, leaseSessionId: lease.session_id, bindingSessionId: binding.session_id },
+    };
+  }
+
+  // 5) 状态 + 有效期：非 ACTIVE 拒绝；ACTIVE 但已过期（含已清扫为 EXPIRED）→ LEASE_EXPIRED。
+  if (lease.status === 'REVOKED' || lease.status === 'ISSUED' || lease.status === 'OFFLINE_HALTED') {
+    throw {
+      status: 409,
+      code: 'LEASE_NOT_ACTIVE',
+      message: `session lease status ${lease.status} cannot enter RUNNING`,
+      details: { leaseId: lease.lease_id, leaseStatus: lease.status },
+    };
+  }
+  if (lease.status === 'EXPIRED' || lease.expired) {
+    throw {
+      status: 409,
+      code: 'LEASE_EXPIRED',
+      message: 'session lease has expired; the TaskRun must not enter RUNNING',
+      details: { leaseId: lease.lease_id, leaseStatus: lease.status },
+    };
+  }
+  if (lease.status !== 'ACTIVE') {
+    throw {
+      status: 409,
+      code: 'LEASE_NOT_ACTIVE',
+      message: `session lease status ${lease.status} cannot enter RUNNING`,
+      details: { leaseId: lease.lease_id, leaseStatus: lease.status },
+    };
+  }
+
+  // 6) generation：绑定时快照必须等于当前 lease 代际（普通续租不变，清扫/撤销/重签才 +1，契约 §4.2）。
+  const bindingGeneration = Number(binding.lease_generation);
+  const currentGeneration = Number(lease.lease_generation);
+  if (!Number.isInteger(bindingGeneration) || bindingGeneration !== currentGeneration) {
+    throw {
+      status: 409,
+      code: 'LEASE_GENERATION_STALE',
+      message: `lease generation ${binding.lease_generation} is stale; current is ${lease.lease_generation}`,
+      details: { leaseId: lease.lease_id, bindingGeneration: binding.lease_generation, currentGeneration: lease.lease_generation },
+    };
+  }
 }
 
 export function registerFleetV1(app: FastifyInstance, pool: Pool) {
@@ -597,8 +710,37 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     }
   }
 
+  /**
+   * C2-2（task-13）：`DISPATCHING → RUNNING` 的 Lease 门禁与状态迁移必须**同一事务**（契约 §4.4 校验点 2）。
+   * 其它目标状态保持既有行为（不引入事务，避免无关行为变化）。
+   */
   async function transitionTaskRun(id: string, to: string, checkpointRef?: string, result?: unknown): Promise<any> {
-    const cur = await pool.query('SELECT * FROM task_run WHERE id=$1', [id]);
+    if (to === 'RUNNING' && leaseBindingEnforced()) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const row = await applyTaskRunTransition(client, id, to, checkpointRef, result, true);
+        await client.query('COMMIT');
+        return row;
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
+    }
+    return applyTaskRunTransition(pool, id, to, checkpointRef, result, false);
+  }
+
+  async function applyTaskRunTransition(
+    db: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+    id: string,
+    to: string,
+    checkpointRef: string | undefined,
+    result: unknown,
+    leaseGateInTransaction: boolean,
+  ): Promise<any> {
+    const cur = await db.query(leaseGateInTransaction ? 'SELECT * FROM task_run WHERE id=$1 FOR UPDATE' : 'SELECT * FROM task_run WHERE id=$1', [id]);
     if (!cur.rows[0]) throw { status: 404, code: 'RUN_NOT_FOUND', message: 'task run not found' };
     const task = cur.rows[0];
     const from = task.status as string;
@@ -606,8 +748,13 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       throw { status: 409, code: 'RUN_INVALID_TRANSITION', message: `cannot ${to.toLowerCase()} from ${from}` };
     }
     // C2-1：进入执行前必须有 ACTIVE binding；同时覆盖历史卡在 DISPATCHING 的无绑定任务（start → RUNNING）。
-    if ((to === 'DISPATCHING' || to === 'RUNNING') && leaseBindingEnforced()) {
+    // RUNNING 的绑定/租约/代际校验已并入同一事务（assertRunningLeaseGate），此处不重复。
+    if ((to === 'DISPATCHING' || to === 'RUNNING') && leaseBindingEnforced() && !leaseGateInTransaction) {
       await assertTaskRunLeaseBound(task);
+    }
+    // C2-2：RUNNING 前门禁——binding ACTIVE、同租户、同 session、status ACTIVE、未过期、generation 一致。
+    if (leaseGateInTransaction && to === 'RUNNING') {
+      await assertRunningLeaseGate(db, task);
     }
     if (to === 'DISPATCHING' && task.assignment_id) {
       assertAssignmentReady(await loadAssignment(task.assignment_id), task.package_release_id);
@@ -616,13 +763,13 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     if (to === 'DISPATCHING') {
       const limit = Number(process.env.TASK_RUN_MAX_CONCURRENT_PER_INSTANCE ?? '0');
       if (limit > 0) {
-        const active = await pool.query('SELECT count(*)::int AS n FROM task_run WHERE runtime_instance_id=$1 AND status = ANY($2::text[]) AND id<>$3', [task.runtime_instance_id, SLOT_OCCUPYING_STATUSES, id]);
+        const active = await db.query('SELECT count(*)::int AS n FROM task_run WHERE runtime_instance_id=$1 AND status = ANY($2::text[]) AND id<>$3', [task.runtime_instance_id, SLOT_OCCUPYING_STATUSES, id]);
         if (Number(active.rows[0]?.n ?? 0) >= limit) {
           throw { status: 409, code: 'TASK_RUN_CAPACITY_EXHAUSTED', message: `runtime instance reached max concurrent runs (${limit}); awaiting-review runs do not occupy a slot` };
         }
       }
     }
-    const r = await pool.query(
+    const r = await db.query(
       'UPDATE task_run SET status=$2, checkpoint_ref=COALESCE($3, checkpoint_ref), result=COALESCE($4, result), updated_at=now() WHERE id=$1 AND status=$5 RETURNING *',
       [id, to, checkpointRef ?? null, result === undefined ? null : JSON.stringify(result), from],
     );
@@ -645,7 +792,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
           }).catch((evidenceError) => req.log?.warn?.({ err: evidenceError, taskRunId: req.params?.id }, 'late report evidence write failed'));
         }
       }
-      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error');
+      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error', e.details);
     }
   };
 
