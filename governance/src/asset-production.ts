@@ -134,6 +134,75 @@ export async function runAssetEvaluation(pool: Pool, req: any, reply: any) {
   return evaluation.rows[0];
 }
 
+// ==================== E3-7 #2：结构化资产闭包 ====================
+
+/** 岗位包声明的资产总数（skills/tools/contexts/knowledge 四个数组长度之和）。 */
+export function declaredAssetTotal(assets: unknown): number {
+  const record = assets && typeof assets === 'object' ? assets as Record<string, unknown> : {};
+  return ['skills', 'tools', 'contexts', 'knowledge'].reduce((sum, key) => {
+    const value = record[key];
+    return sum + (Array.isArray(value) ? value.length : 0);
+  }, 0);
+}
+
+export interface AssetClosureRef {
+  assetVersionId: string;
+  usageType?: string | null;
+  assetId?: string | null;
+  version?: string | null;
+  contentDigest?: string | null;
+  evalStatus?: string | null;
+  evaluationId?: string | null;
+}
+
+/**
+ * 构建结构化资产闭包（E3-7 #2）。
+ *
+ * 与旧实现的区别：不再只存 `{id, passed}`，而是固定
+ * 「精确 assetVersionId + version + contentDigest + 资产评估 id」，
+ * 并校验「声明数量 == 引用行数」，避免声明的资产没被真正引用却照样通过。
+ *
+ * 纯函数，便于单测；DB 读取在调用侧完成。
+ */
+export function buildAssetEvaluationClosure(input: {
+  declaredTotal: number;
+  artifactDigest: string;
+  evaluatedAt: string;
+  refs: AssetClosureRef[];
+}): { closure: Record<string, any>; failures: string[] } {
+  const failures: string[] = [];
+  const assets = input.refs.map((ref) => {
+    if (!ref.assetVersionId || !ref.version || !ref.contentDigest) failures.push('CLOSURE_ASSET_UNRESOLVED');
+    if (ref.evalStatus !== 'passed' || !ref.evaluationId) failures.push('CLOSURE_ASSET_EVALUATION_MISSING');
+    return {
+      assetId: ref.assetId ?? null,
+      assetVersionId: ref.assetVersionId,
+      version: ref.version ?? null,
+      contentDigest: ref.contentDigest ?? null,
+      usageType: ref.usageType ?? null,
+      evaluationId: ref.evaluationId ?? null,
+      evaluationStatus: ref.evalStatus ?? null,
+    };
+  });
+  if (input.refs.length !== input.declaredTotal) failures.push('CLOSURE_DECLARED_ASSETS_MISMATCH');
+  const unique = [...new Set(failures)];
+  const status = unique.length ? 'failed' : 'passed';
+  return {
+    closure: {
+      key: 'assetEvaluationClosure',
+      passed: unique.length === 0,
+      status,
+      evaluatedAt: input.evaluatedAt,
+      artifactDigest: input.artifactDigest,
+      declaredTotal: input.declaredTotal,
+      referencedTotal: input.refs.length,
+      assets,
+      failures: unique,
+    },
+    failures: unique,
+  };
+}
+
 export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
   const body = req.body as any;
   if (!body?.artifactId || !body?.datasetVersion) return fail(reply, 400, 'ARTIFACT_EVALUATION_FIELDS_REQUIRED', 'artifactId/datasetVersion are required');
@@ -142,17 +211,38 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
   const rolePackage = (await pool.query('SELECT * FROM role_package WHERE id=$1', [artifact.role_package_id])).rows[0];
   const toolBindings = await loadDshToolBindings(pool, rolePackage.id);
   const compiled = compileDshPackage(rolePackage, artifact.compiler_version, artifact.runtime_version, toolBindings);
-  const refs = (await pool.query('SELECT asset_version_id FROM role_package_assets WHERE role_package_id=$1', [rolePackage.id])).rows;
-  const assetChecks = [] as Array<{ id: string; passed: boolean }>;
-  for (const ref of refs) {
-    const version = (await pool.query('SELECT eval_status FROM asset_version WHERE id=$1', [ref.asset_version_id])).rows[0];
-    assetChecks.push({ id: ref.asset_version_id, passed: version?.eval_status === 'passed' });
-  }
+  // E3-7 #2：结构化资产闭包。逐项固定精确版本/摘要/资产评估 id，并校验声明与引用一致。
+  const closureRefs = (await pool.query(
+    `SELECT rpa.asset_version_id, rpa.usage_type, av.asset_id, av.version, av.content_digest, av.eval_status,
+            (SELECT aer.id FROM asset_evaluation_runs aer
+              WHERE aer.asset_version_id = av.id AND aer.status = 'passed' AND aer.content_digest = av.content_digest
+              ORDER BY aer.created_at DESC LIMIT 1) AS evaluation_id
+       FROM role_package_assets rpa
+       JOIN asset_version av ON av.id = rpa.asset_version_id
+      WHERE rpa.role_package_id = $1
+      ORDER BY rpa.asset_version_id`,
+    [rolePackage.id],
+  )).rows;
+  const { closure } = buildAssetEvaluationClosure({
+    declaredTotal: declaredAssetTotal(rolePackage.assets),
+    artifactDigest: artifact.content_digest,
+    evaluatedAt: new Date().toISOString(),
+    refs: closureRefs.map((row: any) => ({
+      assetVersionId: row.asset_version_id,
+      usageType: row.usage_type,
+      assetId: row.asset_id,
+      version: row.version,
+      contentDigest: row.content_digest,
+      evalStatus: row.eval_status,
+      evaluationId: row.evaluation_id,
+    })),
+  });
+  const closureDigest = digestContent(closure);
   const checks = [
     { key: 'reproducibleBuild', passed: compiled.contentDigest === artifact.content_digest, evidence: compiled.contentDigest },
     { key: 'runtimePinned', passed: Boolean(artifact.runtime_version && artifact.compiler_version) },
     { key: 'dependencyManifest', passed: Boolean(artifact.dependency_manifest) },
-    { key: 'assetEvaluationClosure', passed: assetChecks.every((check) => check.passed), assets: assetChecks },
+    closure,
     { key: 'plaintextSecretScan', passed: secretFindings(artifact.dependency_manifest).length === 0 },
   ];
   const passed = checks.every((check) => check.passed);
@@ -181,13 +271,13 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
     return fail(reply, 422, 'ROLE_TENANT_UNRESOLVED', `role ${rolePackage.role_id} has no tenant_id`);
   }
   const evaluation = (await pool.query(
-    `INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, runtime_version, baseline_artifact_id, evaluation_binding_digest, status, checks, started_at, finished_at, release_id, release_content_digest)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now(),now(),$12,$13) RETURNING *`,
-    [body.id ?? `evr.${Date.now()}`, tenantId, artifact.id, artifact.content_digest, body.datasetVersion, gateVersion, runtimeVersion, baselineArtifactId, bindingDigest, passed ? 'passed' : 'failed', JSON.stringify(checks), releaseBinding?.id ?? null, releaseBinding?.content_digest ?? null],
+    `INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, runtime_version, baseline_artifact_id, evaluation_binding_digest, status, checks, started_at, finished_at, release_id, release_content_digest, closure, closure_digest)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now(),now(),$12,$13,$14,$15) RETURNING *`,
+    [body.id ?? `evr.${Date.now()}`, tenantId, artifact.id, artifact.content_digest, body.datasetVersion, gateVersion, runtimeVersion, baselineArtifactId, bindingDigest, passed ? 'passed' : 'failed', JSON.stringify(checks), releaseBinding?.id ?? null, releaseBinding?.content_digest ?? null, JSON.stringify(closure), closureDigest],
   )).rows[0];
   await pool.query('INSERT INTO gate_decisions (id, evaluation_run_id, decision, reasons) VALUES ($1,$2,$3,$4)', [`gate.${Date.now()}`, evaluation.id, passed ? 'passed' : 'failed', { checks }]);
   // 刚创建的评估按定义就是当前绑定的最新一条；applicability 为查询时结论，此处显式给出 CURRENT。
-  return { ...evaluation, gateDecision: passed ? 'passed' : 'failed', applicability: 'CURRENT' as EvaluationApplicability, staleReasons: [] as string[] };
+  return { ...evaluation, closureDigest, gateDecision: passed ? 'passed' : 'failed', applicability: 'CURRENT' as EvaluationApplicability, staleReasons: [] as string[] };
 }
 
 // ==================== TC-P1-IMPL-RBR-03：评估绑定 digest 与适用性（EAAGP-002 S2） ====================

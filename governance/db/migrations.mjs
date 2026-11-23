@@ -81,4 +81,6 @@ export const migrations = [
   'migration-v47-candidate-s8.sql',
   // DSH 发起会话（T3）：flt_dsh_resource.owner_user_id，使 E-01 能在服务端校验「用户 ↔ 资源」授权。
   'migration-v48-resource-owner.sql',
+  // E3-7：产物评估的结构化资产闭包（版本/摘要/评估 id），供审批与追溯使用。
+  'migration-v49-artifact-closure.sql',
 ];

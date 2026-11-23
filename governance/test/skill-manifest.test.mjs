@@ -182,6 +182,24 @@ function releaseFixtureDb() {
       }
       if (sql.startsWith('SELECT * FROM evaluation_runs WHERE id=$1')) return { rows: state.evaluationRuns.filter((row) => row.id === params[0]) };
       if (sql.startsWith('SELECT asset_version_id, usage_type FROM role_package_assets')) return { rows: state.rolePackageAssets };
+      // E3-7 #2：结构化资产闭包查询（角色包资产 ⋈ 资产版本 ⋈ 通过的资产评估）。
+      // 夹具以 eval_status='passed' 代表「存在通过的资产评估」，据此合成 evaluation_id。
+      if (sql.startsWith('SELECT rpa.asset_version_id, rpa.usage_type, av.asset_id')) {
+        return {
+          rows: state.rolePackageAssets.map((ref) => {
+            const av = state.assetVersions[ref.asset_version_id] ?? {};
+            return {
+              asset_version_id: ref.asset_version_id,
+              usage_type: ref.usage_type,
+              asset_id: av.asset_id ?? null,
+              version: av.version ?? null,
+              content_digest: av.content_digest ?? null,
+              eval_status: av.eval_status ?? null,
+              evaluation_id: av.eval_status === 'passed' ? `aer.${ref.asset_version_id}` : null,
+            };
+          }),
+        };
+      }
       if (sql.includes('FROM role_package_assets rpa') && sql.includes("usage_type='tools'")) {
         return { rows: state.rolePackageAssets.filter((row) => row.usage_type === 'tools').map((row) => ({ asset_version_id: row.asset_version_id, schema: state.assetVersions[row.asset_version_id].schema })) };
       }
