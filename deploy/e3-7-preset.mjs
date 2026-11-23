@@ -12,6 +12,8 @@
 export const E3_7_PRESET_ID = 'preset.e3-7.artifact-only';
 export const E3_7_ALLOWED_PLUGIN = '@mfg/permission-pep';
 export const E3_7_FORBIDDEN_PLUGIN = '@mfg/skill-registry';
+// task-8：ARTIFACT 交付技能的唯一 provider（只读节点会话产物，不联远程）
+export const E3_7_ARTIFACT_PROVIDER = '@mfg/artifact-skill-provider';
 
 const PRESET_REGISTRY = '@deepseek-ai/dsh-agent-preset-registry';
 const AGENT_PRESET = '@deepseek-ai/dsh-agent-preset';
@@ -78,6 +80,20 @@ export function buildE3_7ArtifactOnlyPatch(patch, { presetId = E3_7_PRESET_ID } 
   binding.config = { ...(binding.config ?? {}), presetId };
 
   assertNoForbiddenPlugin(next);
+  // task-8：允许且仅允许一个 ARTIFACT provider 顶层插入；它必须保持“只读本地会话产物”，
+  // 不得配置任何远程地址（否则又变成第二来源）。
+  const artifactProviders = next.filter((row) => row?.name === E3_7_ARTIFACT_PROVIDER);
+  if (artifactProviders.length > 1) {
+    throw new Error(`E3-7 patch must contain at most one ${E3_7_ARTIFACT_PROVIDER}, got ${artifactProviders.length}`);
+  }
+  for (const row of artifactProviders) {
+    const config = row.config ?? {};
+    for (const remoteKey of ['registryUrl', 'url', 'endpoint']) {
+      if (typeof config[remoteKey] === 'string' && config[remoteKey].trim()) {
+        throw new Error(`E3-7 ${E3_7_ARTIFACT_PROVIDER} must not configure remote ${remoteKey} (single source of truth)`);
+      }
+    }
+  }
   return next;
 }
 

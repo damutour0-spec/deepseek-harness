@@ -92,6 +92,17 @@ export function compileDshPackage(rolePackage: any, compilerVersion: string, run
     },
   ];
 
+  // task-8：ARTIFACT 交付的技能需要 provider 才能被 DSH 发现（E3-7 单一来源）。
+  // 仅在岗位包声明了 skills 时注入；读取目录由节点通过 MFG_ARTIFACT_SKILLS_DIR 提供
+  // （会话产物根 <ARTIFACT_ROOT>/<instanceId>/sessions），因此 config 不需要绝对路径。
+  if (skills.length > 0) {
+    patch.push({
+      id: 'artifact-skill-provider',
+      name: '@mfg/artifact-skill-provider',
+      config: {},
+    });
+  }
+
   const profileBundleRefs = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app'];
 
   const contentDigest = digestContent({ patch, profileBundleRefs, compilerVersion, runtimeVersion });

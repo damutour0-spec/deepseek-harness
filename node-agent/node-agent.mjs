@@ -447,10 +447,10 @@ const writeJsonAtomic = (file, value) => {
 // ==================== DSH SDK stdio JSON-RPC 客户端 ====================
 export const dshCommand = (cli, platform = process.platform) =>
   platform === 'win32' && /\.(cmd|bat)$/i.test(cli) ? `"${cli}"` : cli;
-export const dshSpawnOptions = (cli, platform = process.platform) => ({
+export const dshSpawnOptions = (cli, platform = process.platform, extraEnv = {}) => ({
   stdio: ['pipe', 'pipe', 'pipe'],
   windowsHide: true,
-  env: { ...process.env, DSH_TELEMETRY_MODE: 'DISABLED', DSH_STOP_FLAG_DIR: STOP_FLAG_DIR },
+  env: { ...process.env, DSH_TELEMETRY_MODE: 'DISABLED', DSH_STOP_FLAG_DIR: STOP_FLAG_DIR, ...extraEnv },
   // Windows cannot spawn .cmd/.bat directly on current Node releases.
   shell: platform === 'win32' && /\.(cmd|bat)$/i.test(cli),
 });
@@ -478,7 +478,9 @@ async function ensureDsh(taskKey = '__activation__') {
   const key = String(taskKey);
   if (rpcClients.has(key)) return rpcClients.get(key);
   const cli = resolveDshCli();
-  const child = spawn(dshCommand(cli), dshArguments(runtimeArtifact, cli), dshSpawnOptions(cli));
+  // task-8：把会话产物根传给 DSH 子进程，供 @mfg/artifact-skill-provider 读取已验签落盘的 SKILL。
+  const artifactSkillsDir = join(ARTIFACT_ROOT, INSTANCE_ID, 'sessions');
+  const child = spawn(dshCommand(cli), dshArguments(runtimeArtifact, cli), dshSpawnOptions(cli, process.platform, { MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir }));
   const sessionEvents = new Map();
   let stderr = '';
   let stderrBuffer = '';
