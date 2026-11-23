@@ -132,16 +132,35 @@ node ./node_modules/vite/bin/vite.js build
 - **真机可得性 NOT RUN**：当前 DSH 事件里 `sessionId` 实为 taskId，未发现独立 runtime session 标识；需节点包更新后实测
 - 授权覆盖：Task Order §4 对 `node-agent/**` 的禁改加例外（仅本卡的 ref 探测接线）
 
-### 10.2 时序
+### 10.2 OBS-3（task-22）接口 —— ACCEPTED + 已部署真机验证（2026-11-23 20:15）
+
+- 提交 `8f963ce`：5 文件（新模块 1128 行 + 注册 + route-security 登记 + 测试 816 行 13 用例）
+- Manager 独立复核：仅 5 文件、禁改文件零命中、`tsc=0`、新测试 **13/13**、回归 **55/55**
+- **部署**：上传并重建镜像（容器启动 12:08:39Z），`[migrate] 已应用 migration-v51-runtime-session-link.sql`（applied=1/skipped=56/total=57）
+- **真机验证**（`deploy/obs-verify.sh`）：
+
+| 检查 | 实测 |
+|---|---|
+| v51 结构 | `runtime_session_ref/status/started_at/ended_at` 4 列 + `idx_task_run_session_created` ✅ |
+| 无 token | **401** ✅ |
+| 列表（tenant-a） | **200**，5 条 + `nextCursor`；role/release/node/taskCount 齐全 ✅ |
+| 详情 | **200**，17 个顶层段（9 类信息 + traceability + missing）；manifest digest 与库一致 ✅ |
+| 缺失语义 | `PDP_DECISION_NOT_RECORDED` / `RUNTIME_SESSION_NOT_RECORDED` / `NODE_LOCAL_PATH_NOT_SERVED` / `EXECUTION_EVENTS_NOT_RECORDED` 均 `null+reason`，无 500 ✅ |
+| 跨租户 | **403 `AUTHZ_DENIED`** ✅ |
+| 节点身份 | **403 `HUMAN_ONLY`** ✅ |
+| 只读副作用 | 调用前后 sessions 哈希一致 **UNCHANGED** ✅ |
+
+### 10.3 时序
 
 ```
-OBS-2 ✅ ACCEPTED
-OBS-3（task-22 接口）🔄 实施中
-OBS-4（task-23 控制台）待 OBS-3
-OBS-5（task-24 QA）待 22/23
+OBS-2 ✅ ACCEPTED（真机可得性 NOT RUN）
+OBS-3 ✅ ACCEPTED + 已部署真机验证
+OBS-4（task-23 控制台）🔄 实施中
+OBS-5（task-24 QA）待 23
 ```
 
-部署（v51 迁移 + 新端点）与真实 curl 由 Manager 在 OBS-3 复核后执行。
+**E3-7 的 C3**：追溯只读接口能力已交付并真机可用；待 OBS-5 QA 与 console 页面上线后按证据正式结项。
+
 
 
 ## 9. 契约基线（task-20，2026-11-23）
