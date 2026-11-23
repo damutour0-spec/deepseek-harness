@@ -26,9 +26,10 @@
 - 用户：`tenant-a` 管理员（`00002018`），登录控制台。
 - 演示步骤：
   1. 打开「会话」列表 → 看到 `tenant-a` 全部会话（状态、创建时间、Role、Release、节点、任务数）
-  2. 点开 `ses.1795407766290.9f6b419d` → 详情页展示 9 类信息（RoleDefinition/RolePackage/Release、AssetVersion 与 Capability Plugin 依赖、SessionManifest 完整内容+摘要、PDP 授权结果、节点部署与激活状态、Skill 装载结果及失败原因、DSH Runtime Session 关联、关联 Task 与执行日志、生命周期时间线）
+  2. 点开 `ses.1795419323502.45c89a4e`（**必须使用有执行事件的会话**；见下方 N-7 说明）→ 详情页展示 9 类信息（RoleDefinition/RolePackage/Release、AssetVersion 与 Capability Plugin 依赖、SessionManifest 完整内容+摘要、PDP 授权结果、节点部署与激活状态、Skill 装载结果及失败原因、DSH Runtime Session 关联、关联 Task 与执行日志、生命周期时间线）
   3. 点「执行证据」→ 看到 skill 调用成功、参数摘要、结果摘要、执行日志入口（来自 `task_run.result.events`，**不读取节点文件**）
   4. 用 `tenant-b` 用户访问同一 URL → 403（跨租户隔离）
+- **N-7 Demo 会话说明（2026-11-23，OBS QA）**：原指定会话 `ses.1795407766290.9f6b419d` 的唯一 TaskRun `result=NULL`（历史任务无执行事件），第 3 步无法演示；改用同租户 `ses.1795419323502.45c89a4e`（TaskRun `run.1795419346381`，`result.events` 有 185 events）可完整演示。**历史会话详情展示 `EXECUTION_EVENTS_NOT_RECORDED` 属预期（不是缺陷）**，不作为 Demo 失败。
 - 预期可见结果：页面无需节点在线即可完整还原历史会话；节点离线只影响"实时状态"标注。
 - 需证明的事实：只读无副作用（查前后会话/任务状态不变）；主数据源为 DB。
 
@@ -39,7 +40,7 @@
 - [ ] 只读接口（task-21）：`GET /api/v1/tenants/:tenantId/sessions`、`GET /api/v1/tenants/:tenantId/sessions/:sessionId`
 - [ ] 控制台列表页 + 详情页（task-22），含 9 类信息与「执行证据」区
 - [ ] 权限：人类只读（复用 `mkt.session.read`），跨租户 403，租户管理员可查本租户
-- [ ] 只读副作用测试：查询不得触发 LOADING、不得改状态、不得写审计以外数据（审计为只读访问记录可接受，需声明）
+- [ ] 只读副作用测试：**零业务副作用**——查询不得触发 LOADING、不得修改任何业务状态表（`market_session`/`market_lease`/`task_run` 等）；**允许写审计记录**（如全局 route-PEP 的 `authorization_decisions` 只读决策行，OBS QA N-8 实测），明确这是“零业务副作用”而非“零写入”
 - [ ] 自动化测试（governance + console 构建）+ QA 独立验收（task-23）
 
 ## 4. 技术边界
@@ -59,7 +60,7 @@
 | AC-1 | 列表 | `GET /api/v1/tenants/tenant-a/sessions` 返回本租户会话，含 status/createdAt/role/release/node/taskCount | 测试 + curl | 响应 |
 | AC-2 | 详情 | 详情返回 9 类信息；缺失项以 `null + reason` 表达，不报 500 | 测试 | 响应 |
 | AC-3 | Manifest | 返回 SessionManifest 完整内容与 digest（与 `session_manifest` 表一致） | 测试比对 | 响应 |
-| AC-4 | 装载 | 返回 `loadReport`（loaded/degraded/failures），**不含节点本地 path 作为必需字段**（path 可作 evidence 附注） | 测试 | 响应 |
+| AC-4 | 装载 | 返回装载报告（现网 `evidence.loaded/degraded/failures`；历史/契约 `evidence.loadReport.*`，读取兼容），**不含节点本地 path 作为必需字段**（path 可作 evidence 附注） | 测试 | 响应 |
 | AC-5 | 执行 | 返回关联 TaskRun 列表与执行日志摘要（来自 `task_run.result.events`，含 tool 调用/结果计数） | 测试 | 响应 |
 | AC-6 | 追溯 | task→session→manifest→release→artifact→assetVersion 链路可查（吸收 T03） | 测试 | 响应 |
 | AC-7 | 隔离 | `tenant-b` 用户访问 `tenant-a` → 403；无 token → 401 | 测试 | 响应 |
@@ -113,7 +114,7 @@ node ./node_modules/vite/bin/vite.js build
 
 **已持久化、可在节点离线后完整还原**：
 - `task_run.result.events`：完整执行事件流（实测 46 events = assistant/message×6、tool/call×5、tool/result×5、turn/start+end、PEP decision/activated、request/context）→ Agent 结果、工具调用参数与结果、技能调用证据**均已在库**
-- `market_ready_evidence.evidence.loadReport`：装载报告（loaded=4，SKILL `LOADED` + `materialized=true`，含 degraded/failures 结构）
+- 装载报告已持久化（loaded=4，SKILL `LOADED` + `materialized=true`，含 degraded/failures 结构）。**落库形状（N-4 修正）**：现网为 `market_ready_evidence.evidence.loaded/degraded/failures`（顶层）；历史/契约形状为 `evidence.loadReport.{loaded,degraded,failures}`；实现读取兼容两者（`asObject(evidence.loadReport) ?? evidence`），**写侧维持现状**。
 
 **尚未持久化、构成第 7 项缺口**：
 - **DSH Runtime Session 标识**：事件中的 `sessionId` 实为 taskId，无 runtime session id；`task_run` 无相关列 → 详情页第 7 项只能显示「未记录」（由 task-21 补模型）
@@ -231,5 +232,25 @@ QA 记录：`docs/OBS-QA-验收记录-2026-11-23.md`（独立自签 JWT/只读 S
 - **task-21 模型定稿**：`task_run` 加 4 列（`runtime_session_ref`/`runtime_session_status`/`runtime_started_at`/`runtime_ended_at`）+ `(session_id, created_at DESC)` 索引；**不建独立 link 表**；历史不回填
 - **PDP 缺口处置**：不在 OBS 卡内伪造；已立独立 backlog 卡（PDP 授权决策记录持久化），本单第 4 项按快照 + reason 表达
 - 实施顺序：待 C2-2 合入后派 task-21 → task-22 → task-23 → task-24（QA）
+
+## 11. OBS-8 文档修正记录（2026-11-23，task-36）
+
+依据：OBS QA 独立验收 `docs/OBS-QA-验收记录-2026-11-23.md` 的 N-3/N-4/N-5/N-7/N-8。**只改文档，无代码变更。**
+
+| QA | 处置（本 Task Order / 契约） | 关闭条件 |
+|---|---|---|
+| N-3 401 形状 | 契约 §7：401 由平台全局钩子返回 `{"error":"unauthorized"}`（进入路由前），路由级 `AUTHENTICATION_REQUIRED` 不适用；本卡采用**方案 a（契约澄清）**；方案 b（全局统一）另立卡，不在本 Task Order | 契约已修正 → **文档条件关闭**；全局统一仍 NOT RUN |
+| N-4 loadReport/loaded | 契约 §2.2 F4/§4.2 #6/§10 #6 与 Task Order §8.2/AC-4：现网 `evidence.loaded`（顶层）、历史/契约 `evidence.loadReport`；读取兼容（`asObject(loadReport) ?? evidence`），**写侧维持现状** | **文档条件关闭**；写侧保持现状（无代码变更） |
+| N-5 Role 名称乱码 | 已知数据质量问题：`role.e37.quality` 的 `name='E3-7 ??????'`（落库即乱码，hex `45332d37203f3f3f3f3f3f`）；**不在 OBS 范围修数据**；由 `task-10`（C4 编码修复）处理 | 文档记录完成；数据修复待 task-10，**不阻塞 OBS** |
+| N-7 Demo 会话 | §2 Demo 改用 `ses.1795419323502.45c89a4e`（TaskRun `run.1795419346381`，185 events）；历史会话 `EXECUTION_EVENTS_NOT_RECORDED` 属预期；已在 §2 补充 N-7 说明 | **文档条件关闭**；Demo 浏览器走查仍需人工（NOT RUN） |
+| N-8 只读审计 | §3 与契约 §7：明确**零业务副作用 ≠ 零写入**——允许写 `authorization_decisions` 审计行，不得改业务状态表 | **文档条件关闭**；AC-8 状态断言保持 |
+
+**结论**：N-3/N-4/N-5/N-7/N-8 的**文档侧条件**由本卡关闭；其中 N-3 的全局 401 统一、N-5 的数据乱码修复、N-7 的浏览器 Demo 走查仍需代码卡/人工（见 §10.6 升级 PASS 条件）。
+
+## 变更记录
+
+| 日期 | 原因 | 变更 | 影响面 |
+|---|---|---|---|
+| 2026-11-23 | OBS QA **N-3/N-4/N-7/N-8**（并记录 N-5） | §2 Demo 会话改为 `ses.1795419323502.45c89a4e` 并注明历史会话预期；§3 只读副作用改为“零业务副作用，允许写审计”；§8.2/AC-4 明确 `evidence.loaded`（现网）与 `evidence.loadReport`（历史）兼容；新增 §11 OBS-8 记录与 N-5 数据质量指向 task-10 | **无代码变更**；仅 Task Order 文档 |
 
 

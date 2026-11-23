@@ -27,9 +27,9 @@
 
 1. **EAAGP DB 为主数据源**：`market_session*`、`market_lease`、`market_ready_evidence`、`task_run`、`task_run_lease_binding`、`flt_dsh_resource`、`runtime_assignments`、`role_package*`、`package_release`、`build_artifact` 等治理面表是权威。
 2. **节点回报仅作执行证据**：Ready 证据（`market_ready_evidence`）与任务结果事件（`task_run.result.events`）由节点上报，服务端**持久化后**作为只读证据返回；不因节点上报而改变治理状态。
-3. **禁止以节点本地文件为唯一来源**：任何字段不得通过读取节点文件系统/本地路径/agent 日志获得；`readyEvidence.loadReport.loaded[].path` 是**节点本地路径**，只能作为「证据附注」折叠展示（`localPathNote`），不得据此读取、校验或拼接 URL。
+3. **禁止以节点本地文件为唯一来源**：任何字段不得通过读取节点文件系统/本地路径/agent 日志获得；Ready 证据中的 `loaded[].path`（现网落库为 `evidence.loaded[]`，历史/契约形状为 `evidence.loadReport.loaded[]`，见 §4.2 #6）是**节点本地路径**，只能作为「证据附注」折叠展示（`localPathNote`），不得据此读取、校验或拼接 URL。
 4. **不得推断**：DSH runtime session 标识**不得**从事件中的 `sessionId` 推断（实测 `task_run.result.events[*].sessionId` 实为 **taskId**，不是 DSH runtime session）；只能使用显式上报/持久化字段，缺失即 `null + reason`。
-5. **只读**：查询前后 `market_session.status`、`market_lease.status`、`task_run.status` 不变；不得写审计以外的任何表。
+5. **零业务副作用（允许写审计）**：查询前后 `market_session.status`、`market_lease.status`、`task_run.status` 不变；**不得修改任何业务状态表**。只读接口**允许**写审计记录（如平台 route-PEP 在 `authorization_decisions` 写入的只读决策行），这不是“零写入”，而是“零业务副作用”。
 
 ### 2.2 已核实的数据事实（可直接引用）
 
@@ -38,7 +38,7 @@
 | F1 | `task_run.result.events` 已持久化完整事件流（实测 46 events：assistant/message 6、tool/call 5、tool/result 5、PEP decision、turn/start/end） | `deploy/q-runtime-evidence.sh` 第 6/8 节；实测样本 `run.1795409357754` |
 | F2 | 事件中的 `sessionId` 实为 **taskId**，**无 DSH runtime session 标识** | 同上第 7 节；DISTINCT 值 = taskId |
 | F3 | `task_run.session_id` 历史为 NULL；C2-1 起新任务强制绑定（`task_run_lease_binding`） | `migration-v50-task-run-lease-binding.sql`；C2-1 验收 |
-| F4 | `market_ready_evidence.evidence.loadReport` 已持久化（实测 loaded=4，含 SKILL LOADED/materialized=true），其中 `path` 为节点本地路径 | `q-runtime-evidence.sh` 第 9 节；样本 `ses.1795407766290.9f6b419d` |
+| F4 | `market_ready_evidence.evidence` 已持久化装载报告（实测 loaded=4，含 SKILL LOADED/materialized=true）。**现网落库为 `evidence.loaded/degraded/failures` 顶层字段**；历史/契约形状为 `evidence.loadReport.{loaded,degraded,failures}`；实现读取时 `asObject(evidence.loadReport) ?? evidence` 兼容两者。其中 `path` 为节点本地路径 | `q-runtime-evidence.sh` 第 9 节；OBS QA N-4；样本 `ses.1795407766290.9f6b419d` |
 | F5 | `market_session` 保存 `grant_id/release_id/release_manifest_id/digest/resource_id/resource_tenant_id/org_position_id/expires_at` 等 | `migration-v32-deliv-session.sql` §1 |
 | F6 | `market_session_manifest` 保存签名 Manifest 原文 + `digest/status/signing_key_id/issued_at` | 同上 §2 |
 | F7 | `market_lease` 保存 `sequence/status/expires_at/renew_after/revocation_epoch`（C2 后含 generation/last_renewed/grace） | 同上 §3；`migration-v50` |
@@ -190,7 +190,7 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 | 3 | SessionManifest 完整内容 + digest | `manifest` | `market_session_manifest(manifest,digest,schema_version,status,signing_key_id,issued_at)`（取 ACTIVE） | 缺失 → `MANIFEST_NOT_RECORDED` |
 | 4 | PDP 授权结果 | `authorization` | `market_session_manifest.manifest.authorization`（grantId/allowedCapabilities/policyVersion/toolExecutionModes/dataFlowPolicy）+ `market_grant(status,allowed_capabilities,capability_digest,environment_constraints,approval_id)`；`authorization_decisions`（若未来写入） | 无决策行 → `decision:null` + `PDP_DECISION_NOT_RECORDED`（快照仍返回，不 500） |
 | 5 | 节点部署与激活状态（Assignment/observed） | `node` | `market_session.resource_id` → `flt_dsh_resource(resource_id,node_id,runtime_instance_id,registration_status,attestation_digest,tenant_binding)` → `runtime_instance(runtime_version,observed_artifact_id,observed_digest,status,accept_new_tasks)` → `runtime_assignments(runtime_instance_id,role_id,state,desired_release_id,observed_*,accept_new_tasks,last_heartbeat)` | `NODE_BINDING_NOT_RECORDED` / `ASSIGNMENT_NOT_RECORDED` |
-| 6 | Skill 装载结果与失败原因 | `skillLoad` | `market_ready_evidence(evidence->loadReport.loaded/degraded/failures, status, error_code, received_at)`（取该 session 最近一次） | 无证据 → `READY_EVIDENCE_NOT_RECORDED`；`path` 仅 `localPathNote`，不解析/不读取 |
+| 6 | Skill 装载结果与失败原因 | `skillLoad` | `market_ready_evidence`（取该 session 最近一次）的 `status/error_code/received_at` + 装载报告：**现网写侧为 `evidence.loaded`/`evidence.degraded`/`evidence.failures`（顶层）**；历史/契约形状为 `evidence.loadReport.loaded/degraded/failures`。读取兼容两者：`asObject(evidence.loadReport) ?? evidence`（N-4） | 无证据 → `READY_EVIDENCE_NOT_RECORDED`；`path` 仅 `localPathNote`，不解析/不读取；**写侧维持现状，不在本卡改节点/写路径** |
 | 7 | DSH Runtime Session 关联 | `runtimeSession` | **task-21 v51**：`task_run.runtime_session_ref/runtime_session_status/runtime_started_at/runtime_ended_at`（或等价 link 表，本契约定稿为**列**，见 §6） | 未上报/历史 → `null` + `RUNTIME_SESSION_NOT_RECORDED`；**禁止**用 `events[*].sessionId` 推断 |
 | 8 | 关联 Task 与执行日志摘要 | `tasks[]` | `task_run(session_id,id,status,created_at,updated_at,result)`（C2-1 起 `session_id` 绑定）；`task_run_lease_binding(lease_id,lease_generation,status)`；摘要来自 `task_run.result.events` | 无绑定历史任务 → `tasks:[]` + `LEGACY_TASK_WITHOUT_SESSION_BINDING`；无 result.events → `available:false` + `EXECUTION_EVENTS_NOT_RECORDED` |
 | 9 | 生命周期时间线 | `lifecycle[]` | `market_session.created_at/updated_at/status`、`market_session_manifest.issued_at`、`market_lease.issued_at/expires_at/status`、`market_ready_evidence.received_at/status`、`task_run.created_at/updated_at/status`、`task_run_lease_binding.bound_at/released_at` | 缺段用 `TIMELINE_PARTIAL` 标注；不 500 |
@@ -248,12 +248,12 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 
 | 项 | 规则 |
 |---|---|
-| 认证 | 无 token → 401 `AUTHENTICATION_REQUIRED`；无效/过期 token → 401 |
+| 认证 | 无 token/无效 token → **401**。**401 形状由平台全局钩子决定**：生产实测为 `{"error":"unauthorized"}`，在进入路由前返回；因此路由级 `AUTHENTICATION_REQUIRED` 错误码对本端点**不适用**（N-3，方案 a）。全局 401 形状统一是独立事项（本卡不做，若要做须另立卡，方案 b）。 |
 | 动作 | `mkt.session.read`（已注册；人类只读复用，不新增 Action） |
 | 租户 | `:tenantId` 必须 ∈ 调用者租户成员；跨租户 → 403 `TENANT_MEMBERSHIP_REQUIRED`/`AUTHORIZATION...`（按 §6.2 目标码；legacy 下 `AUTHZ_DENIED`） |
 | 对象 | `sessionId` 不属于 `tenantId` → 404 `RESOURCE_NOT_FOUND`（不泄露存在性） |
-| 只读 | 不触发 LOADING/不写状态；查询前后 `market_session.status`、`market_lease.status`、`task_run.status` 必须不变（测试断言） |
-| 审计 | 记录只读访问（actor、tenantId、sessionId、outcome、requestId）；敏感原文不落审计 |
+| 只读 | **零业务副作用**：不触发 LOADING、不修改任何业务状态表；查询前后 `market_session.status`、`market_lease.status`、`task_run.status` 必须不变（测试断言） |
+| 审计 | **允许写审计**：只读请求可由全局 route-PEP 写 `authorization_decisions` 审计行（OBS QA N-8 实测）；业务状态表不得变。审计记录 actor、tenantId、sessionId、outcome、requestId；敏感原文不落审计 |
 | route-security | 两个端点需登记（principal `human`、action `mkt.session.read`、tenantScope `resource`、audit `metadata`；实现时校验 tenantId 成员） |
 
 ## 8. 路径偏差登记
@@ -302,7 +302,7 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 3 | SessionManifest | ✅ 完整 | `market_session_manifest` |
 | 4 | PDP 授权结果 | ◐ 部分 | 授权快照可给；**独立决策记录缺失**（`authorization_decisions` 无写入）→ `decision:null + PDP_DECISION_NOT_RECORDED`；不在 task-21 范围，建议后续卡片补写或明确"以 manifest authorization 为准" |
 | 5 | 节点部署/激活 | ✅ 完整（有资源） | `flt_dsh_resource`+`runtime_instance`+`runtime_assignments`；无资源/未注册 → reason |
-| 6 | Skill 装载结果 | ✅ 完整 | `market_ready_evidence.evidence.loadReport`；`path` 仅附注 |
+| 6 | Skill 装载结果 | ✅ 完整 | `market_ready_evidence.evidence.loaded`（现网）或 `evidence.loadReport.loaded`（历史/契约），读取兼容；`path` 仅附注 |
 | 7 | DSH Runtime Session | ❌ 需 task-21 | 当前恒 `null + RUNTIME_SESSION_NOT_RECORDED`；v51 加列 + node 上报后完整 |
 | 8 | 关联 Task/执行摘要 | ✅ 完整（C2-1 后新任务） | `task_run.session_id` + `result.events`；C2-1 前历史任务无绑定 → reason |
 | 9 | 生命周期时间线 | ◐ 基本完整 | 主体时间戳齐全；缺段标 `TIMELINE_PARTIAL` |
@@ -316,7 +316,7 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 两个只读端点 | 列表/详情路径与 DTO | §3/§4 | 一致 |
 | 2 个端点均 `/api/v1/tenants/...` | 路径偏差登记 | §8 | 一致 |
 | 9 类信息字段来源 | DB 为主、节点仅证据 | §4.2 | 一致 |
-| 禁止节点本地文件唯一来源 | `loadReport.path` 仅附注 | §2.1/§4.2/§6 | 一致 |
+| 禁止节点本地文件唯一来源 | Ready 证据 `path` 仅附注（兼容 `loaded`/`loadReport` 两种落库形状） | §2.1/§4.2/§6 | 一致 |
 | 缺失 null+reason、不得 500 | 统一规则 | §6 | 一致 |
 | 执行证据来自 result.events | 计数/最终输出/错误 | §5 | 一致 |
 | 权限/租户隔离 | 401/403、`mkt.session.read` | §7 | 一致 |
@@ -331,3 +331,12 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 
 - 未改代码/Migration/注册表；未实现两个端点/查询/页面；未建 v51 列；未跑测试/DB/真实 curl。
 - 本契约 `proposed`；task-21~23 在契约评审通过前不得动代码。
+
+## 变更记录
+
+| 日期 | 原因 | 变更 | 影响面 |
+|---|---|---|---|
+| 2026-11-23 | OBS QA **N-3**（401 形状） | §7 认证：明确 401 由平台全局钩子返回 `{"error":"unauthorized"}`（进入路由前），路由级 `AUTHENTICATION_REQUIRED` 不适用；全局统一另立卡（方案 a，本卡不做方案 b） | **无代码变更**；仅契约措辞 |
+| 2026-11-23 | OBS QA **N-4**（落库字段名） | §2.2 F4、§4.2 #6、§10 #6：现网写侧为 `evidence.loaded/degraded/failures`（顶层），历史/契约为 `evidence.loadReport.*`；读取兼容两者（`asObject(loadReport) ?? evidence`），写侧维持现状 | **无代码变更**；仅契约措辞 |
+| 2026-11-23 | OBS QA **N-8**（只读审计） | §2.1 原则 5、§7 只读/审计：明确“零业务副作用 ≠ 零写入”；只读接口允许写 `authorization_decisions` 审计行，不得改业务状态表 | **无代码变更**；仅契约措辞 |
+| 2026-11-23 | OBS QA **N-7**（Demo 会话） | 契约侧仅交叉引用：历史会话无执行事件时 `EXECUTION_EVENTS_NOT_RECORDED` 属预期；Demo 会话选择在 Task Order §2 修正 | **无代码变更**；仅文档 |
