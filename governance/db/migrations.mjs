@@ -79,4 +79,6 @@ export const migrations = [
   'migration-v46-dependency-s7.sql',
   // EAAGP-001 S8：AssetCandidate、Transformation、Review、RegressionEvidence、Handoff。
   'migration-v47-candidate-s8.sql',
+  // DSH 发起会话（T3）：flt_dsh_resource.owner_user_id，使 E-01 能在服务端校验「用户 ↔ 资源」授权。
+  'migration-v48-resource-owner.sql',
 ];

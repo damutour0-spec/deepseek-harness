@@ -198,6 +198,47 @@ function effectiveGrant(grant: GrantSessionSnapshot, dataScopeRequests: string[]
 }
 
 /**
+ * E-01 授权绑定校验（T2，li 2026-11-19 决策）。
+ *
+ * DSH 以「用户身份」申请会话；服务端必须证明该用户有权使用该资源，
+ * 不能依赖前端固定 resourceId。响应全部 fail-closed。
+ *
+ * 已知边界：一期没有「用户 ↔ 岗位」关系模型，用户对岗位的使用权仍只由
+ * grant 的岗位集与组织投影判定（见 createSession 既有校验）；本函数只补
+ * 「用户 ∈ 租户」与「资源归属该用户」两项。
+ */
+export async function assertPrincipalMayUseResource(
+  db: Queryable,
+  input: {
+    tenantId: string;
+    principalUserId: string;
+    resource: { resourceId: string; tenantId: string; ownerUserId: string | null };
+  },
+): Promise<void> {
+  const { tenantId, principalUserId, resource } = input;
+  if (!principalUserId) {
+    fail(403, 'SES_PRINCIPAL_REQUIRED', 'a human principal is required to create a session');
+  }
+  if (resource.tenantId !== tenantId) {
+    fail(403, 'SES_TENANT_BINDING_MISMATCH', 'DSHResource tenant binding does not match the session tenant');
+  }
+  const membership = await db.query(
+    `SELECT u.status FROM user_tenants ut JOIN users u ON u.id = ut.user_id
+      WHERE ut.user_id = $1 AND ut.tenant_id = $2`,
+    [principalUserId, tenantId],
+  );
+  if (!membership.rows[0] || String(membership.rows[0].status) !== 'active') {
+    fail(403, 'SES_PRINCIPAL_TENANT_DENIED', 'the requesting user is not an active member of this tenant');
+  }
+  if (!resource.ownerUserId) {
+    fail(403, 'SES_RESOURCE_OWNER_REQUIRED', 'DSHResource has no owner; shared resources are not supported yet (fail-closed)');
+  }
+  if (resource.ownerUserId !== principalUserId) {
+    fail(403, 'SES_RESOURCE_NOT_BOUND_TO_PRINCIPAL', 'the requesting user does not own this DSHResource');
+  }
+}
+
+/**
  * E-01 创建会话（唯一入口 `POST /api/v1/market/sessions`，OQ-PD-DLV-16）。
  *
  * 同步完成：Grant/岗位/Release/资源校验 → SessionManifest+Lease 签发 → 会话/Manifest/Lease 落库。
@@ -257,6 +298,13 @@ export async function createSession(pool: Pool, input: CreateSessionInput): Prom
   if (!resource) {
     fail(403, 'SHR_RESOURCE_NOT_REGISTERED', 'DSHResource is not registered for this tenant (or belongs to another tenant)');
   }
+
+  // T2：用户身份只能「申请」，必须经服务端授权绑定后才签发 Manifest。
+  await assertPrincipalMayUseResource(pool, {
+    tenantId: input.tenantId,
+    principalUserId: input.principalUserId,
+    resource,
+  });
 
   const signing = loadDeliverySigningConfig('session-manifest', env);
   const leaseSigning = loadDeliverySigningConfig('session-lease', env);

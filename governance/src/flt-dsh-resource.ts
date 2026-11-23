@@ -112,6 +112,8 @@ export interface DshResourceSnapshot {
   attestationState: AttestationState;
   runtimeVersion: string;
   nodeKeyId: string | null;
+  /** 资源归属用户；NULL 表示共享/服务型资源（一期 E-01 fail-closed 拒绝）。 */
+  ownerUserId: string | null;
 }
 
 export interface ResourceCapacityProjection {
@@ -1547,6 +1549,7 @@ export async function getDshResourceSnapshot(db: Queryable, input: {
     attestationState: computeAttestationState(row, now, policy),
     runtimeVersion: typeof runtime.version === 'string' ? runtime.version : '',
     nodeKeyId: row.node_key_id ?? null,
+    ownerUserId: row.owner_user_id ?? null,
   };
 }
 

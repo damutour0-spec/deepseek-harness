@@ -187,6 +187,8 @@ async function registerResource() {
   assert.equal(registered.json.resourceId, RESOURCE_ID);
   assert.equal(registered.json.nodeKeyId, resourceKeyId);
   resourceRevision = Number(registered.json.revision ?? 1);
+  // T2：资源归属请求用户（zhangsan），否则 E-01 会 fail-closed 拒绝。
+  await pool.query('UPDATE flt_dsh_resource SET owner_user_id=$2 WHERE resource_id=$1', [RESOURCE_ID, 'zhangsan']);
 }
 
 async function seedAuthority() {
@@ -273,6 +275,21 @@ async function seedAuthority() {
       JSON.stringify({ userId: 'zhangsan', orgPositionIds: [POSITION_ID] }),
       D('4'),
     ],
+  );
+  // T2 夹具：E-01 要求请求用户是租户 active 成员，且资源归属于该用户。
+  await client.query(
+    `INSERT INTO tenants (id,code,name,status) VALUES ($1,'tenant-a','试点租户','active')
+     ON CONFLICT (id) DO NOTHING`,
+    [TENANT],
+  );
+  await client.query(
+    `INSERT INTO users (id,name,status) VALUES ('zhangsan','张三','active')
+     ON CONFLICT (id) DO UPDATE SET status='active'`,
+  );
+  await client.query(
+    `INSERT INTO user_tenants (user_id,tenant_id,is_default) VALUES ('zhangsan',$1,true)
+     ON CONFLICT DO NOTHING`,
+    [TENANT],
   );
   await client.end();
 }
