@@ -298,6 +298,52 @@ node --test --test-concurrency=1 test/*.test.mjs
 
 → C2 关闭条件 1/2/3 **已满足**，剩条件 4：QA 增量复核（已派单）。
 
+### 9.17 QA 增量复核（2026-11-23 16:23）：PASS → **C2 关闭**
+
+- QA 记录：`docs/C2-QA-增量复核-2026-11-23.md`（独立自建 JWT/mTLS/Key，不复用 Manager 夹具）
+- 仓库：`tsc=0`；组1 **38/38**；组2（8 文件）**87/87**；node-agent **128/128**
+- 生产一致性：容器启动 08:05:59Z 晚于修复提交 08:01:44Z；镜像 `ec077f5a`→`230604de`；部署源 5 文件与 HEAD 逐行一致；dist 含 `isDeliveryLeaseRenewRoute`(3) 与 `current.issuedAt`；health=200
+- N-1 全部封堵（QA 独立实测）：2xx 后同键异载荷 → 409；同键同载荷 → 200 + `idempotent-replay:true` 且 seq 不再 +1；A key 续 B → 409 不返回 A 租约、B `1/1` 未变；会话创建 key → 409 quarantined；`request_idempotency` 续租响应 0 条；canonical 记录 `NOT_LEGACY` + 1 条 `LEGACY_QUARANTINED`
+- N-2 通过：`issued_at` 08:14:37.724Z 不变、`last_renewed_at` 推进、seq 1→2、gen 1→1；响应/列/签名体一致；审计 `operation=lease.renew`
+- 回归对照：非续租路由 legacy 幂等仍正常回放（豁免按路径）
+- **QA 结论：PASS**；C2 关闭条件 1/2/3/4 全部满足
+
+### 9.18 AC-9 生产闭环（2026-11-23 16:24，Manager 执行，脚本 `deploy/c2-verify-ac9.sh`）
+
+QA 判定「结构性不可达」（TTL 300s + 节点 15s 续租）。Manager 用紧凑时序做到：
+
+```
+session READY → 绑定任务 create 200 → dispatch 200 → start 200 → RUNNING
+立刻 SQL 置 lease 过期 → complete = 409
+{"code":"LEASE_EXPIRED","message":"session lease must not be reported as COMPLETED"}
+task_final = RUNNING（未落 COMPLETED）
+AC9_RESULT=PASS
+```
+
+→ **AC-9 生产证据补齐**。边界：由 Manager 执行（QA 未独立复现），脚本可复跑；节点 agent 抢跑风险已通过「start 后同秒置过期」规避。
+
+### 9.19 QA 新观察处置
+
+| 项 | 处置 |
+|---|---|
+| O-1 2xx 重放 JSON 逐值相等但字节序不同（JSONB 规范化） | 接受：契约「原样」按内容一致判定 |
+| O-2 构建源 CRLF vs 仓库 LF | 记入部署卫生清单（下次构建确保 LF），不影响功能 |
+| O-3 跨会话 guard 非原子（极端并发同 key 可能分别续 A/B，无泄露） | **立 backlog 卡 C2-13（task-33）**，低优先级，未授权实施 |
+
+### 9.20 C2 最终状态（2026-11-23 16:24）
+
+**CLOSED**：C2 五条语义全部实现、验收、部署、真机验证；12 张实现卡 + 1 契约卡 + 2 修复卡 + QA 双轮（CONDITIONAL→修复→增量 PASS）。
+
+**仍明确 NOT RUN（不因关闭而消失）**：
+1. AC-7 宽限→终止的**生产触发**（仅单测 12 例 + 仓库级证据）
+2. AC-12 授权反例真机（仅仓库测试 N-1/N-2/N-3）
+3. node-agent 端到端自动续租真机（Windows 节点仍为旧包，未更新）
+4. D-04 target 错误码映射、ToolGrant 撤销（仓库无实现）
+5. O-3 幂等 guard 原子性（backlog C2-13）
+
+**部署卫生**：`LEASE_ENFORCEMENT` 默认 `enforce`（生产已生效）；旧无绑定任务 dispatch 会被拒（预期）；重建镜像须保证源 LF。
+
+
 
 
 
