@@ -160,6 +160,21 @@ node --test --test-concurrency=1 test/*.test.mjs
 - **跟进 2**：新端点未进 `route-security`（同 offline sweep 口径）→ 并入 C2-3（task-14）一并登记
 - 记录在案：`dispatch` 不校验 lease 有效期（真正门禁在 RUNNING），属 C2-1 D5 范围外
 
+### 9.6 C2-7 评审（2026-11-23 14:35）：ACCEPTED
+
+- 提交 `e98b3d3`：3 文件（`fleet-v1.ts` +170/-17、`task-run-review.ts` +20、新增完成门禁测试 524 行）
+- Manager 独立复核：`tsc=0`；完成门禁测试 **12/12**；回归（sweep+gate+binding+review）**45/45** ✅
+- 实现确认：抽出共用 `assertBoundLeaseValid`（RUNNING 门禁与完成门禁共用，C2-2 错误码/行为不变）；`assertCompletionLeaseGate` 覆盖 `/complete`、`/result`（ALLOW 与 REVIEW 两分支）、以及 `decideReview` APPROVE（复核通过落 COMPLETED 路径）；锁序 `task_run FOR UPDATE → binding FOR SHARE → lease FOR SHARE`；校验与落库同事务
+- 缺口闭合证据（关键）：过期 lease → `/complete` 与 `/result` 均 409 `LEASE_EXPIRED`，状态保持 RUNNING、result 为 null、无投递；真实清扫后迟到 complete → 409 `RUN_INVALID_TRANSITION`；generation 陈旧 → 409 `LEASE_GENERATION_STALE`；竞态（另一连接持 lease 锁）→ 阻塞后 409
+- **接受的偏差**：
+  1. 额外对 `decideReview` APPROVE 加门禁（超出最低三项）→ **接受**：`APPROVE` 是 COMPLETED 写入路径，属必要防御，且不改 API/错误码
+  2. 非 ACTIVE binding 的错误码优先级（lease 已过期→`LEASE_EXPIRED`；lease 仍 ACTIVE 但 binding REVOKED/RELEASED→`LEASE_NOT_ACTIVE` + details）→ 接受
+  3. 无 binding 的历史任务 `SKIPPED_NO_BINDING` + warn、保持既有行为 → 接受（新任务强制绑定，此路径仅历史）
+  4. `assertRunningLeaseGate` 改为共用实现 → 接受（gate 回归 12/12 通过）
+  5. shadow 模式不启用完成门禁（显式回滚路径）→ 接受
+- 未处理 `/fail`、`/cancel`（不产生成功，范围外）→ 记录
+
+
 
 
 
