@@ -259,6 +259,29 @@ node --test --test-concurrency=1 test/*.test.mjs
 
 **副作用知悉**：旧 E3-7 会话 `ses.1795407766290.9f6b419d` 已被清扫回收（TERMINATED，符合第 5 条语义）；E3-7 复跑需新建会话并携带 binding。
 
+### 9.15 QA 独立验收结论（2026-11-23 15:50）：CONDITIONAL
+
+- QA 记录：`docs/C2-QA-验收记录-2026-11-23.md`（QA 自行实跑，不采信 Manager 证据）
+- QA 实跑：governance `tsc=0`；8 个 lease 测试文件 **86/86**；node-agent **128/128**；生产结构/迁移/版本一致性（12 文件 CR 归一化 sha256 12/12 一致）；SQL 抽查全部复核；HTTP 自建夹具复核
+- **AC-1~AC-12 全部通过**，但 QA 判 CONDITIONAL，理由：1 个契约级缺陷 + 2 个语义/证据偏差
+
+| QA 项 | 内容 | Manager 处置 |
+|---|---|---|
+| **N-1（缺陷）** | legacy 全局幂等钩子（`v1.ts`，key 全局）抢先截获续租端点：首响应 2xx 后同键**异载荷**回放 200、跨会话同键 200 + 他会话租约（node-agent 会把任意 2xx 当成功） | **确认缺陷，阻塞 C2 关闭** → 立 **C2-11（task-31）** 修复：续租路由豁免旧钩子 + 会话作用域幂等为唯一权威 + 3 条回归 |
+| **N-2** | 续租覆写 `issued_at`（session-lease.ts ~L223），原始签发时间丢失 | **确认偏差** → 并入 C2-11：`issuedAt` 不可变；契约措辞由 C2-12 补齐 |
+| **N-3** | 创建阶段不校验 lease 状态/过期，与 `lease-vs-authz.md` §3 冲突 | **契约措辞与 Human 定稿语义冲突，修契约为准**（Human 第 1 条只要求绑定，第 2 条才在 RUNNING 前校验）→ 立 **C2-12（task-32）** 修契约 |
+| **N-4** | 镜像内 v50 迁移 CRLF(3063B) vs 源 LF(3012B)，内容一致 | 记录：下次重建镜像须确保源为 LF；属构建卫生，不影响功能 |
+| **N-5** | 生产节点 agent 会自动 start/complete 夹具任务，导致 QA 的「RUNNING+过期→complete 409」组合被抢跑 | 记录：后续真机验证须用专用会话/节点或先停节点 agent；QA 该项如实标 NOT RUN |
+
+**QA 的 NOT RUN（接受）**：AC-7 宽限→终止生产触发（仅单测）；AC-9 RUNNING 中过期→complete 409 生产组合（被节点抢跑，仅见 `RUN_INVALID_TRANSITION`）；AC-12 授权反例真机；node-agent 端到端自动续租真机；D-04 target 映射；ToolGrant 撤销。
+
+**关闭 C2 的条件（更新）**：
+1. C2-11 修复上线并有回归证据（N-1/N-2）
+2. C2-12 契约修正落地（N-3）
+3. 重新部署 + 至少一条「跨会话同键 → 409」真机复验
+4. QA 对修复后版本做**增量复核**（可只复核 N-1/N-2 + 原 NOT RUN 项）
+
+
 
 
 
