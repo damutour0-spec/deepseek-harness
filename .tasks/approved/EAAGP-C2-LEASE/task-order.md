@@ -227,6 +227,15 @@ node --test --test-concurrency=1 test/*.test.mjs
 - **缺口（已派单 C2-9 / task-29）**：`/result` ALLOW、复核 APPROVE、`/terminate` 的写入在 `task-run-review.ts`（本卡禁改），**不释放 binding** → 占用计数虚高、Session 释放误判、审计缺失；C2-9 在该文件 2–3 个 call site 同事务补 `releaseTaskRunLeaseBinding`
 - 接受偏差：额外映射 `TERMINATED_UNCERTAIN`；释放不受 shadow 影响；显式释放不撤销 ACTIVE lease（DELIV 单一写入方）；暂无 HTTP 端点（库函数交付）
 
+### 9.12 C2-9 评审（2026-11-23 15:15）：ACCEPTED + C2-10 收尾
+
+- 提交 `c4294b5`：2 文件（`task-run-review.ts` +14，三处 call site L374/L626/L779；新增测试 529 行 5 用例）
+- Manager 独立复核：`git show --name-only` 仅 2 文件；`tsc=0`；新测试 **5/5**；回归 **55/55** ✅
+- 证据确认：`/result` ALLOW 与复核 APPROVE → RELEASED/`TASK_COMPLETED`；`/terminate` → RELEASED/`TASK_TERMINATED`；AWAITING_REVIEW 期间 binding 保持 ACTIVE（释放只在终态事务）；binding 已 REVOKED 时不改写、审计 0 条；同 lease 两任务：结束其一 Session 不得释放（`ACTIVE_BINDINGS_REMAIN`），lease 有效时仍 `LEASE_STILL_ACTIVE`
+- **残留同类缺口**：`decideReview` REJECT 与 `expireReview` 写终态但不释放 → 已立 **C2-10（task-30）** 派单（同文件 2 处）
+- 接受：基线漂移（父提交为 docs-only）、夹具为直接写入/占位 lease、call site 取 3 个
+
+
 
 
 
