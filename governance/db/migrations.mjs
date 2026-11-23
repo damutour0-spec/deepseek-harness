@@ -83,4 +83,8 @@ export const migrations = [
   'migration-v48-resource-owner.sql',
   // E3-7：产物评估的结构化资产闭包（版本/摘要/评估 id），供审批与追溯使用。
   'migration-v49-artifact-closure.sql',
+  // EAAGP-C2-LEASE / C2-1：TaskRun ↔ SessionLease 绑定（expand-only）。
+  // market_lease 增 last_renewed_at / renewal_grace_until / lease_generation；新增 task_run_lease_binding
+  // 与部分唯一索引 (task_run_id) WHERE status='ACTIVE'。依据 docs/contracts/lease-generation.md §2.4/§3.2。
+  'migration-v50-task-run-lease-binding.sql',
 ];

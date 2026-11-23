@@ -25,6 +25,49 @@ function fail(reply: any, code: number, ecode: string, message: string) {
 
 const DEPLOYABLE_RELEASE_STATUSES = ['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'];
 
+// EAAGP-C2-LEASE / C2-1：TaskRun ↔ SessionLease 绑定（docs/contracts/lease-generation.md）。
+// 灰度（契约 §6.5）：`shadow`（默认）只观测不阻断，保持既有 task-run 链路零回归；
+// `enforce` 才强制创建绑定 + 历史无绑定任务 dispatch 拒绝。切换由 Task Order 决定。
+const LEASE_ENFORCEMENT_ENV = 'LEASE_ENFORCEMENT';
+function leaseBindingEnforced(): boolean {
+  return String(process.env[LEASE_ENFORCEMENT_ENV] ?? 'shadow').trim().toLowerCase() === 'enforce';
+}
+
+/** 已进入终止流程/已终止的会话不允许再绑定新 TaskRun（防止创建永不执行的运行）。 */
+const SESSION_NOT_BINDABLE_STATUSES = ['TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED'];
+
+type LeaseBindingTarget = { leaseId: string; sessionId: string; leaseGeneration: number };
+
+/**
+ * C2-1 创建前置校验（顺序按 task card §2：租户 → 会话归属 → 会话状态）：
+ * lease 必须存在、与 TaskRun 同租户、属于请求的 marketSession、且该会话未终止。
+ * 返回绑定时快照的当前 lease_generation（续租不改变它，见契约 §4.2）。
+ */
+async function resolveLeaseBindingTarget(
+  db: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+  leaseId: string,
+  sessionId: string,
+  taskTenantId: string,
+): Promise<LeaseBindingTarget> {
+  const lease = (await db.query(
+    'SELECT lease_id,tenant_id,session_id,lease_generation FROM market_lease WHERE lease_id=$1 FOR SHARE',
+    [leaseId],
+  )).rows[0];
+  if (!lease) throw { status: 404, code: 'LEASE_NOT_FOUND', message: 'session lease not found' };
+  if (lease.tenant_id !== taskTenantId) {
+    throw { status: 403, code: 'LEASE_TENANT_MISMATCH', message: 'session lease belongs to another tenant' };
+  }
+  if (lease.session_id !== sessionId) {
+    throw { status: 409, code: 'LEASE_SESSION_MISMATCH', message: 'session lease does not belong to the requested market session' };
+  }
+  const session = (await db.query('SELECT status FROM market_session WHERE session_id=$1', [sessionId])).rows[0];
+  if (!session) throw { status: 404, code: 'SESSION_NOT_FOUND', message: 'market session not found' };
+  if (SESSION_NOT_BINDABLE_STATUSES.includes(session.status)) {
+    throw { status: 409, code: 'SESSION_TERMINATED', message: `market session is ${session.status}; new TaskRuns cannot bind to it` };
+  }
+  return { leaseId, sessionId, leaseGeneration: Number(lease.lease_generation) };
+}
+
 export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   // 统一对象级授权：节点只能写自己的运行对象；人员只能管理 SSO 租户内对象。
   // 开发模式保持既有冒烟链兼容，生产认证由全局 onRequest 提供权威身份。
@@ -284,6 +327,22 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/task-runs', async (req, reply) => {
     const b = req.body as any;
     if (b.input === undefined || b.input === null) return fail(reply, 400, 'TASK_INPUT_REQUIRED', 'input is required');
+    // C2-1：新任务必须绑定 SessionLease（marketSessionId 或 sessionId 别名）。
+    const bindingEnforced = leaseBindingEnforced();
+    const requestedLeaseId = typeof b.leaseId === 'string' && b.leaseId.trim() ? b.leaseId.trim() : null;
+    const requestedSessionId = typeof b.marketSessionId === 'string' && b.marketSessionId.trim()
+      ? b.marketSessionId.trim()
+      : typeof b.sessionId === 'string' && b.sessionId.trim() ? b.sessionId.trim() : null;
+    if (bindingEnforced && (!requestedLeaseId || !requestedSessionId)) {
+      return fail(reply, 400, 'TASK_LEASE_BINDING_REQUIRED', 'leaseId and marketSessionId are required to create a TaskRun bound to a SessionLease');
+    }
+    if (!bindingEnforced && (requestedLeaseId || requestedSessionId)) {
+      // shadow 只观测、不写未校验的占用（契约 §6.5：先 shadow 观察历史调用，再切 enforce）。
+      req.log?.warn?.(
+        { leaseId: requestedLeaseId, marketSessionId: requestedSessionId, taskRunId: b.id ?? null, enforcement: 'shadow' },
+        'LEASE_ENFORCEMENT=shadow: lease binding fields observed but not enforced',
+      );
+    }
     let assignmentId = b.assignmentId as string | undefined;
     if (!assignmentId && b.runtimeInstanceId) {
       const candidates = await pool.query('SELECT id FROM runtime_assignments WHERE runtime_instance_id=$1 ORDER BY id', [b.runtimeInstanceId]);
@@ -355,15 +414,29 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         schemaVersion: 1, ...binding, contexts: composed.injected,
       }, a.context_public_key, a.context_key_id, binding) : null;
       await client.query('BEGIN');
+      // C2-1：绑定校验与 binding 写入必须与 task_run 创建同一事务（lease 行加共享锁，防并发撤销/重签）。
+      let leaseBinding: LeaseBindingTarget | null = null;
+      if (bindingEnforced && requestedLeaseId && requestedSessionId) {
+        leaseBinding = await resolveLeaseBindingTarget(client, requestedLeaseId, requestedSessionId, a.tenant_id);
+      }
       await client.query(
         `INSERT INTO task_run
          (id,runtime_instance_id,assignment_id,package_release_id,role_package_id,artifact_id,
-          runtime_type,runtime_version,input,status,context_delivery_required,output_target)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10,$11)`,
+          runtime_type,runtime_version,input,status,context_delivery_required,output_target,session_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10,$11,$12)`,
         [id, a.runtime_instance_id, assignmentId, a.desired_release_id, a.role_package_id, a.artifact_id,
           a.artifact_runtime_type, a.artifact_runtime_version ?? a.instance_runtime_version, b.input, deliveryRequired,
-          outputTarget ? JSON.stringify(outputTarget) : null],
+          outputTarget ? JSON.stringify(outputTarget) : null, leaseBinding?.sessionId ?? null],
       );
+      if (leaseBinding) {
+        // 占用关系权威：binding 的 lease_generation 是创建时的快照，不随续租变化（契约 §3.1/§4.2）。
+        await client.query(
+          `INSERT INTO task_run_lease_binding
+           (binding_id,task_run_id,lease_id,tenant_id,session_id,lease_generation,status)
+           VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE')`,
+          [`trlb.${randomUUID()}`, id, leaseBinding.leaseId, a.tenant_id, leaseBinding.sessionId, leaseBinding.leaseGeneration],
+        );
+      }
       await client.query(
         `INSERT INTO context_snapshots
          (id,task_run_id,stable_asset_versions,work_context_refs,runtime_context_hash,principal,provider_ids,source_refs,manifest,status,token_budget,estimated_tokens,injected_tokens,denied_count,trimmed_count,conflict_count,stable_tokens,observed_at,expires_at)
@@ -483,6 +556,18 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   // TaskRun 状态机（§3.6.1，TC-RUN-03 按 C3 接入复核与终止链；见 task-run-state.ts）
   const TASKRUN_TRANSITIONS_GUARD = TASKRUN_TRANSITIONS;
 
+  // C2-1 历史兼容：`task_run.session_id IS NULL` 的任务只读可查，enforce 下一律不得进入 DISPATCHING/RUNNING，
+  // 避免无 Lease 绑定的任务被执行（AC「历史无绑定任务 dispatch → 409」）。
+  async function assertTaskRunLeaseBound(task: any): Promise<void> {
+    if (!task.session_id) {
+      throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun predates SessionLease binding (session_id is NULL) and cannot be dispatched' };
+    }
+    const active = await pool.query("SELECT 1 FROM task_run_lease_binding WHERE task_run_id=$1 AND status='ACTIVE'", [task.id]);
+    if (!active.rows[0]) {
+      throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun has no ACTIVE task_run_lease_binding and cannot be dispatched' };
+    }
+  }
+
   async function transitionTaskRun(id: string, to: string, checkpointRef?: string, result?: unknown): Promise<any> {
     const cur = await pool.query('SELECT * FROM task_run WHERE id=$1', [id]);
     if (!cur.rows[0]) throw { status: 404, code: 'RUN_NOT_FOUND', message: 'task run not found' };
@@ -490,6 +575,10 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     const from = task.status as string;
     if (!(TASKRUN_TRANSITIONS_GUARD[to] ?? []).includes(from)) {
       throw { status: 409, code: 'RUN_INVALID_TRANSITION', message: `cannot ${to.toLowerCase()} from ${from}` };
+    }
+    // C2-1：进入执行前必须有 ACTIVE binding；同时覆盖历史卡在 DISPATCHING 的无绑定任务（start → RUNNING）。
+    if ((to === 'DISPATCHING' || to === 'RUNNING') && leaseBindingEnforced()) {
+      await assertTaskRunLeaseBound(task);
     }
     if (to === 'DISPATCHING' && task.assignment_id) {
       assertAssignmentReady(await loadAssignment(task.assignment_id), task.package_release_id);
