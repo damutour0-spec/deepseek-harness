@@ -150,6 +150,17 @@ node --test --test-concurrency=1 test/*.test.mjs
 - **新发现（已并入 task-16）**：门禁失败后任务停留在 `DISPATCHING`（state machine 无 `DISPATCHING→FAILED` 边），若 lease 永不恢复将永久悬挂 → task-16 必须定义终态处置，并注意锁序（不得反向先锁 lease）与「门禁放行→RUNNING 前过期」窗口
 - C2-5（task-16）已派单
 
+### 9.5 C2-5 评审（2026-11-23 14:25）：ACCEPTED + 2 项跟进
+
+- 提交 `055b261`：3 文件（`lease-sweep.ts` 新增 843 行、`index.ts` +2、`lease-sweep.test.mjs` 576 行）
+- Manager 独立复核：`tsc=0`；sweep **8/8**；回归 **59/59** ✅
+- 语义确认：`EXPIRED` + **generation+1**（幂等条件更新）；RUNNING/AWAITING_REVIEW → 合法终止链 + `termination.error.code=LEASE_EXPIRED` + binding REVOKED；AWAITING_REVIEW 额外 void 复核链；孤立 Session 回收（`revocation_epoch+1`）；历史 COMPLETED 未改写；锁序与门禁一致、并发无死锁
+- **DISPATCHING 处置方案 b**（不扩状态机）：标记 `DISPATCH_EXPIRED` + 超时审计，超 `LEASE_DISPATCH_TIMEOUT_SECONDS`（默认 60s）后经既有合法边取消 → 不永久悬挂，接受
+- **跟进 1（已派单 C2-7 / task-27）**：完成与结果上报路径缺 lease+generation 门禁 → 「完成上报先于 sweep」竞态未闭合，违反第 5 条的风险仍在，必须补
+- **跟进 2**：新端点未进 `route-security`（同 offline sweep 口径）→ 并入 C2-3（task-14）一并登记
+- 记录在案：`dispatch` 不校验 lease 有效期（真正门禁在 RUNNING），属 C2-1 D5 范围外
+
+
 
 
 
