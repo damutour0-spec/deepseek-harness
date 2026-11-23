@@ -30,7 +30,7 @@ const navGroups: NavGroup[] = [
   { id: 'runtime', label: '运行中心', english: 'RUNTIME OPERATIONS', icon: Activity, defaultView: 'fleet', items: [
     { id: 'fleet', label: 'Node 与实例', icon: Server }, { id: 'assignments', label: '岗位 Assignment', icon: UserRoundCog },
     { id: 'tasks', label: 'Task / TaskRun', icon: Activity }, { id: 'ledger', label: '运行台账', icon: FileCheck2 },
-    { id: 'dsh-resources', label: 'DSH 注册资源', icon: ShieldCheck }, { id: 'sessions', label: '交付会话 Session', icon: Layers3 },
+    { id: 'dsh-resources', label: 'DSH 注册资源', icon: ShieldCheck }, { id: 'sessions', label: '会话可观测性', icon: Layers3 },
     { id: 'dispatches', label: '派发与死信', icon: Zap }, { id: 'review-tasks', label: '复核队列', icon: ClipboardCheck },
   ] },
 ]

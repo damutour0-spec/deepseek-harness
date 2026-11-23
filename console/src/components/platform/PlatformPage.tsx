@@ -19,7 +19,7 @@ import AIModelingStudio from './AIModelingStudio'
 import ContextStudio from './ContextStudio'
 import { UsageGrantsPage } from './UsageGrantPages'
 import { DshResourcesPage } from './DshResourcePages'
-import { DeliverySessionsPage } from './DeliverySessionPages'
+import { SessionObservabilityPage } from './SessionObservabilityPage'
 import { AutomationDispatchesPage } from './AutomationDispatchPages'
 import { RunReviewQueuePage } from './RunReviewPages'
 
@@ -42,7 +42,7 @@ export default function PlatformPage({ view, focusedRowId, onNavigate, onNotify,
     case 'approvals': return <ApprovalsPage onNotify={onNotify} />
     case 'grants': return <UsageGrantsPage onNotify={onNotify} />
     case 'dsh-resources': return <DshResourcesPage onNotify={onNotify} />
-    case 'sessions': return <DeliverySessionsPage onNotify={onNotify} />
+    case 'sessions': return <SessionObservabilityPage onNotify={onNotify} />
     case 'dispatches': return <AutomationDispatchesPage onNotify={onNotify} />
     case 'review-tasks': return <RunReviewQueuePage onNotify={onNotify} />
     case 'assignments': return <AssignmentsPage onNotify={onNotify} />
