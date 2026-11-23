@@ -71,24 +71,29 @@ const NODE_LOCAL_PATH_NOTE = 'node-local-path: evidence note only; not served, n
  *     （如 `[node-agent.mjs:1053]`），故整条链接脱敏，仅保留 `#L1053` 行号片段；
  *   - 常见 POSIX 绝对路径前缀 `/home/`、`/opt/`、`/var/`、`/srv/`、`/root/`、`/tmp/`；
  *   - 先保护 http/https/ws/wss/ftp/ftps URL，避免替换 URL 中的 `/` 路径；
- *   - 路径候选遇到 `#`、`)`、`|` 等分隔符即停止，只替换路径段、保留分隔符；
+ *   - OBS-11（task-39 / QA N-9）：路径**允许含空格**，只有遇到真正分隔符
+ *     （`"`、`'`、换行、`)`、`]`、`}`、`|`、`<`、`>`、`,`、`;`、`#`、行尾）才停止；
+ *     否则含空格路径（如 `C:\Program Files\...`、`E:\work dir\dsh`）只在空格处
+ *     截断前半段，仍泄露节点目录布局。分隔符本身保留，路径整段替换为 `[REDACTED_PATH]`；
+ *   - `\u0000` 是 URL 盾牌的占位符边界，也作为终止符，避免路径吞掉其后受保护的 URL；
  *   - 相对路径（`./tmp/x`、`home/x`）、普通非路径文本不替换。
  */
 const REDACTED_PATH = '[REDACTED_PATH]';
 const URL_SHIELD_PATTERN = /(?:https?|wss?|ftps?):\/\/[^\s"'<>]*/gi;
 // `file:` 不在 URL 保护名单内：file URL 可能指向节点本地路径，必须整体替换。
-const FILE_URL_PATTERN = /file:\/\/[^\s"'<>|#\r\n]*/gi;
+const FILE_URL_PATTERN = /file:\/\/[^"'<>\r\n|#\)\]},;\u0000]*/gi;
 // markdown 链接目标是本地路径时，连展示文本一起脱敏（展示文本常为节点文件名:行号）。
 const MARKDOWN_LOCAL_LINK_PATTERN =
   /\[([^\]\r\n]*)\]\(((?:[A-Za-z]:[\\/]+|(?:\\\\){1,2}|\/\/|file:\/\/)[^)\r\n]*)\)/gi;
 // OBS-10：分隔符 `[\\/]{1,2}` 同时覆盖 `X:\`、`X:\\`（JSON 转义）与 `X:/`。
-const WINDOWS_ABSOLUTE_PATH_PATTERN = /(^|[^A-Za-z0-9_])([A-Za-z]:[\\/]{1,2}[^\s"'<>|#\r\n]*)/g;
+// OBS-11：路径体允许空格，遇到真正分隔符才停止（详见上方说明）。
+const WINDOWS_ABSOLUTE_PATH_PATTERN = /(^|[^A-Za-z0-9_])([A-Za-z]:[\\/]{1,2}[^"'<>\r\n|#\)\]},;\u0000]*)/g;
 // OBS-10：UNC 反斜杠形式；`(?:\\\\){1,2}` 匹配 2 或 4 个反斜杠（含 JSON 转义层级）。
-const UNC_BACKSLASH_PATH_PATTERN = /(?<![A-Za-z0-9_])(?:(?:\\\\){1,2}[A-Za-z0-9._$-]+(?:\\|\/)[^\s"'<>|#\r\n]*)/g;
+const UNC_BACKSLASH_PATH_PATTERN = /(?<![A-Za-z0-9_])(?:(?:\\\\){1,2}[A-Za-z0-9._$-]+(?:\\|\/)[^"'<>\r\n|#\)\]},;\u0000]*)/g;
 // OBS-10：UNC 正斜杠形式 `//server/share/...`。
-const UNC_FORWARD_PATH_PATTERN = /(?<![A-Za-z0-9_.:\/-])\/\/[A-Za-z0-9._$-]+\/[^\s"'<>|#\r\n]*/g;
-const POSIX_ABSOLUTE_PATH_PATTERN = /(?<![A-Za-z0-9_.:\/-])\/(?:home|opt|var|srv|root|tmp)\/[^\s"'<>|\r\n]*/g;
-const TRAILING_PUNCTUATION_PATTERN = /[.,;:!?)\]}]+$/;
+const UNC_FORWARD_PATH_PATTERN = /(?<![A-Za-z0-9_.:\/-])\/\/[A-Za-z0-9._$-]+\/[^"'<>\r\n|#\)\]},;\u0000]*/g;
+const POSIX_ABSOLUTE_PATH_PATTERN = /(?<![A-Za-z0-9_.:\/-])\/(?:home|opt|var|srv|root|tmp)\/[^"'<>\r\n|#\)\]},;\u0000]*/g;
+const TRAILING_PUNCTUATION_PATTERN = /[\s.,;:!?)\]}]+$/;
 
 function redactedPathFor(candidate: string): string {
   const trailing = candidate.match(TRAILING_PUNCTUATION_PATTERN)?.[0] ?? '';

@@ -67,6 +67,14 @@ const LEAK_UNC_BACKSLASH = '\\\\fileserver\\share\\a'; // 实际字符：\\files
 const LEAK_UNC_FORWARD = '//fileserver/share/a';
 const OBS10_RELATIVE = './cache/keep.txt';
 
+// ---- OBS-11（task-39）/ QA N-9：含空格路径必须在真正分隔符处才停止（不再空格截断）----
+const TR_OBS11 = 'run.obs.obs11.1';
+// QA 实测真实串（会话 ses.1795419323502.45c89a4e）。
+const LEAK_PROGRAM_FILES_PATH =
+  'C:\\Program Files\\DeepSeek Harness\\resources\\runtime\\cli\\bin\\dsh.cmd';
+const LEAK_WORK_DIR_PATH = 'E:\\work dir\\dsh';
+const SAFE_SPACED_URL = 'https://example.com/a b';
+
 const D = (char) => `sha256:${char.repeat(64)}`;
 const isoAgo = (minutes) => new Date(Date.now() - minutes * 60_000);
 const isoIn = (minutes) => new Date(Date.now() + minutes * 60_000);
@@ -347,6 +355,60 @@ function obs10Events() {
   ];
 }
 
+function obs11Events() {
+  return [
+    {
+      sessionId: TR_OBS11,
+      event: {
+        type: 'tool/call',
+        data: {
+          callId: 'call.obs11.spaces',
+          name: 'fs.read',
+          arguments: {
+            bin: LEAK_PROGRAM_FILES_PATH,
+            workdir: LEAK_WORK_DIR_PATH,
+            doc: SAFE_SPACED_URL,
+            note: OBS10_RELATIVE,
+          },
+        },
+      },
+    },
+    {
+      sessionId: TR_OBS11,
+      event: {
+        type: 'tool/result',
+        data: {
+          callId: 'call.obs11.spaces',
+          name: 'fs.read',
+          message: {
+            content: [{
+              type: 'text',
+              text: `<bin>${LEAK_PROGRAM_FILES_PATH}</bin><cwd>${LEAK_WORK_DIR_PATH}</cwd>`
+                + `<doc>${SAFE_SPACED_URL}</doc><rel>${OBS10_RELATIVE}</rel>`,
+            }],
+          },
+        },
+      },
+    },
+    {
+      sessionId: TR_OBS11,
+      event: {
+        type: 'assistant/message',
+        data: {
+          message: {
+            id: 'msg.obs11',
+            content: [{
+              type: 'text',
+              text: `Read file ${LEAK_PROGRAM_FILES_PATH}; cwd ${LEAK_WORK_DIR_PATH}; `
+                + `doc ${SAFE_SPACED_URL}; rel ${OBS10_RELATIVE}`,
+            }],
+          },
+        },
+      },
+    },
+  ];
+}
+
 async function seed(client) {
   // ---- 租户 A：节点 / 实例 / 资源 ----
   await client.query(`INSERT INTO node (id, name, tenant_id, status, last_seen) VALUES ($1,$1,$2,'registered',now())`, [NODE_A, TENANT_A]);
@@ -594,6 +656,19 @@ async function seed(client) {
     [
       TR_OBS10, INST_A, RELEASE_ID, ROLE_PACKAGE_ID, SES_EDGE, ARTIFACT_ID, isoAgo(0.5), isoAgo(0.5),
       JSON.stringify({ messageId: 'msg.obs10', events: obs10Events() }),
+    ],
+  );
+
+  // ---- OBS-11（task-39）夹具：SES_EDGE 最新任务，含空格路径（QA N-9 两条真实串）----
+  await client.query(
+    `INSERT INTO task_run
+       (id,runtime_instance_id,package_release_id,role_package_id,status,session_id,assignment_id,artifact_id,
+        runtime_type,runtime_version,created_at,updated_at,input,result)
+     VALUES ($1,$2,$3,$4,'COMPLETED',$5,'asg.obs.1',$6,'dsh','0.2.1-rc.3',$7,$8,
+        '{"prompt":"obs11 space path"}'::jsonb,$9)`,
+    [
+      TR_OBS11, INST_A, RELEASE_ID, ROLE_PACKAGE_ID, SES_EDGE, ARTIFACT_ID, isoAgo(0.25), isoAgo(0.25),
+      JSON.stringify({ messageId: 'msg.obs11', events: obs11Events() }),
     ],
   );
 
@@ -928,6 +1003,63 @@ test('OBS-10 脱敏：正斜杠盘符 markdown 链接 / file:// / UNC 均脱敏�
   t.diagnostic(`obs10-after=${JSON.stringify(finalText)}`);
   t.diagnostic(`obs10-result-after=${JSON.stringify(call.resultSummary)}`);
   t.diagnostic(`obs10 final=${finalText.length}chars args=${call.argsSummary.length}chars result=${call.resultSummary.length}chars`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// OBS-11（task-39）/ QA N-9：含空格路径在空格处截断，只删了前半段，泄露节点目录布局
+//   真实泄露串（ses.1795419323502.45c89a4e）：
+//     C:\Program Files\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd
+//       → [REDACTED_PATH] Files\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd
+//     E:\work dir\dsh → [REDACTED_PATH] dir\dsh
+// ---------------------------------------------------------------------------------------------
+test('OBS-11 N-9 脱敏：含空格路径整段替换 [REDACTED_PATH]，不在空格处截断；URL/相对路径/普通文本不误伤', async (t) => {
+  const { status, body } = await getJson(detailUrl(TENANT_A, SES_EDGE));
+  assert.equal(status, 200, JSON.stringify(body));
+  const task = body.tasks.find((item) => item.taskRunId === TR_OBS11);
+  assert.ok(task, 'OBS-11 任务必须出现在 tasks[]');
+  const evidence = task.executionEvidence;
+  assert.equal(evidence.available, true);
+  assert.equal(evidence.toolCalls.length, 1);
+  const call = evidence.toolCalls[0];
+
+  // 先记录实际输出，便于对照脱敏前后（旧实现会在这里看到空格截断残留）。
+  t.diagnostic(`obs11-input-bin=${JSON.stringify(LEAK_PROGRAM_FILES_PATH)}`);
+  t.diagnostic(`obs11-input-cwd=${JSON.stringify(LEAK_WORK_DIR_PATH)}`);
+  t.diagnostic(`obs11-after-final=${JSON.stringify(evidence.finalOutput.text)}`);
+  t.diagnostic(`obs11-after-result=${JSON.stringify(call.resultSummary)}`);
+  t.diagnostic(`obs11-after-args=${JSON.stringify(call.argsSummary)}`);
+
+  const serialized = JSON.stringify(body);
+  // 两条真实串的任意片段（空格之后的部分同样）都不得回显。
+  for (const leaked of ['Program Files', 'DeepSeek Harness', 'dsh.cmd', 'work dir']) {
+    assert.equal(serialized.includes(leaked), false, `响应不得出现含空格路径片段: ${leaked}`);
+  }
+  // 明确禁止旧实现的空格截断残留。
+  for (const truncated of ['[REDACTED_PATH] Files', '[REDACTED_PATH] dir']) {
+    assert.equal(serialized.includes(truncated), false, `不得在空格处截断路径: ${truncated}`);
+  }
+
+  // 整段路径替换，分隔符保留：参数（JSON 值）、工具结果（标签边界）、最终输出（`;` 边界）。
+  assert.match(call.argsSummary, /"bin":"\[REDACTED_PATH\]"/);
+  assert.match(call.argsSummary, /"workdir":"\[REDACTED_PATH\]"/);
+  assert.match(call.resultSummary, /<bin>\[REDACTED_PATH\]<\/bin>/);
+  assert.match(call.resultSummary, /<cwd>\[REDACTED_PATH\]<\/cwd>/);
+  assert.match(evidence.finalOutput.text, /^Read file \[REDACTED_PATH\]; cwd \[REDACTED_PATH\]; /);
+  for (const text of [call.argsSummary, call.resultSummary, evidence.finalOutput.text]) {
+    assert.ok(text.includes('[REDACTED_PATH]'));
+    assert.equal(text.includes('Program Files'), false);
+    assert.equal(text.includes('DeepSeek Harness'), false);
+    assert.equal(text.includes('dsh.cmd'), false);
+    assert.equal(text.includes('work dir'), false);
+  }
+
+  // 未误伤：含空格的 https URL（URL 不处理）、相对路径、普通文本原样保留。
+  for (const text of [call.argsSummary, call.resultSummary, evidence.finalOutput.text]) {
+    assert.ok(text.includes(SAFE_SPACED_URL), `含空格 https URL 必须原样: ${text}`);
+    assert.ok(text.includes(OBS10_RELATIVE), '相对路径不得被替换');
+  }
+  assert.ok(evidence.finalOutput.text.includes('Read file'), '普通非路径文本保持不变');
+  t.diagnostic(`obs11 checks: leaks=0 truncated=0 url=kept relative=kept`);
 });
 
 test('OBS-6 N-6.2 截断：tasks>20 与 toolCalls>100 时回传 truncated', async (t) => {
