@@ -193,6 +193,32 @@ node --test --test-concurrency=1 test/*.test.mjs
 
 **C2 五条语义当前状态**：①②③④（待）⑤ 已实现；②③⑤ 已 ACCEPTED；①④ 与 ②的 sweep 收口待 C2-4/C2-8。
 
+### 9.8 C2-6 评审（2026-11-23 15:00）：ACCEPTED
+
+- 提交 `fde8360`：3 文件（`governance/test/lease-authz.test.mjs` 558 行 8 用例、`node-agent/test/lease-authz.test.mjs` 195 行 4 用例、`docs/contracts/lease-vs-authz.md` 仅追加 §11 映射表）
+- Manager 独立复核：`git show --name-only` 仅 3 文件 ✅；governance `lease-authz` **8/8**；node-agent 全量 **128/128** ✅
+- N-1~N-7 结论：N-1/N-2/N-3/N-5/N-6/N-7 **COVERED**；N-4 按任务卡口径（绑定校验）COVERED
+- **N-4 契约字面（ToolGrant 已撤销）NOT RUN**：仓库无 `tool_grant` 表/端点/验签实现（仅 ADR-0010 目标态），执行者**拒绝用 mock 冒充**，如实标 NOT RUN —— 接受，记为能力缺口（ToolGrant 撤销属独立 ADR 范围）
+- 未改任何生产代码、未改 `TARGET_ERROR_CODES` ✅
+- 附加价值：确认 `permission-pep`/`pep.ts`/`pdp.ts` 无 lease 引用，且 ACTIVE 与 EXPIRED lease 下 PEP 决策一致（正交性静态+行为双证）
+
+### 9.9 C2-8 评审（2026-11-23 15:05）：ACCEPTED
+
+- 提交 `e09bc4e`：2 文件（`lease-sweep.ts` 增加宽限阶段、`lease-sweep.test.mjs`）
+- Manager 独立复核：`git show --name-only` 仅 2 文件 ✅；`tsc=0`；`lease-sweep` **12/12** ✅
+- 实现确认：宽限阶段位于 expires_at 清扫之前，扫 `status='ACTIVE' AND renewal_grace_until<=now()`（租户隔离 + `ORDER BY` + `LIMIT 200`）→ 复用幂等的 `enforceLeaseRenewalGrace`；计数区分 `graceExpiredLeases`/`graceTerminatedTasks`/`checkedGraceLeases`；与 expires_at 清扫共存不重复处置、generation 只 +1 一次；未新增锁、委托事务锁序保持 `task_run → binding → lease`
+- 证据确认：宽限到期 → 任务 TERMINATED + `termination.reason/error.code=LEASE_RENEW_FAILED` + binding REVOKED；迟到 complete 409；宽限未到不动；二次 sweep 幂等
+
+### 9.10 并行写冲突教训（2026-11-23，必须遵守）
+
+本批出现 **2 次共享工作区并行写竞态**（C2-4 在改 `fleet-v1.ts` 与 C2-7 测试时，C2-6/C2-8 的回归首跑出现瞬时失败）。处理与结论：
+
+1. 两次均由执行者如实在报告中披露、未把瞬时失败算作通过，且最终各自提交只含授权文件
+2. **决策**：剩余卡片（OBS 系列）**不得**再并行写同一文件；`fleet-v1.ts` 为热点，后续对它的改动必须串行
+3. **要求**：任何在共享分支并行实施的卡，提交前必须复跑**同一文件族**的完整测试；Manager 在集成评审时核对 `git show --stat` 与逐文件结果
+4. 后续建议改用独立 worktree（`governance` 需 `node_modules`，可用 `git worktree add` + 复用根依赖或符号链接）
+
+
 
 
 
