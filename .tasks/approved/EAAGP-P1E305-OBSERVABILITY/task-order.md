@@ -269,6 +269,34 @@ QA 记录：`docs/OBS-QA-验收记录-2026-11-23.md`（独立自签 JWT/只读 S
 QA 任务：复核 N-1（绝对路径 0）、N-2（PDP PERMIT/跨租户 403）、AC-8 只读、AC-9 资产、文档一致性；结论 PASS/CONDITIONAL/FAIL。
 仍为人工 NOT RUN（除非 Human 参与）：浏览器点击走查、节点离线实测。
 
+### 10.14 最终 QA 增量复核结论（2026-11-23 21:09）：**PASS**
+
+QA 记录：`docs/OBS-QA-增量复核-2026-11-23.md`（独立执行，未采信 Manager 结论）
+
+**通过证据（QA 自跑）**：
+- 仓库：`tsc=0`；session-observability **26/26**；5 suite **65/65**；`vite build` 产物哈希与生产 dist 逐字节一致
+- 部署一致性：容器启动 12:56:33Z 晚于修复提交 110s；9 个关键文件 CR 归一 sha256 **9/9 = HEAD**
+- **N-1：绝对路径命中 0**（QA 扫 25/25 会话；盘符/file:///POSIX/UNC 正向全 0；`REDACTED_PATH` 71 处；密钥/令牌 0；无 path 原值）
+- **N-2 闭合**：`authorization_decisions` 最近 5 条全 `PERMIT/EXPLICIT_ALLOW`（routeId list/detail，`diff=MATCH`）；`NO_MATCHING_POLICY` 最后出现于 OBS-7 部署前；跨租户 403；无/伪造 token 401；未知 404；真实 node mTLS 403 `HUMAN_ONLY`
+- AC-8：5 次只读调用前后三表 md5 不变，LOADING 0
+- **AC-9 浏览器走查（QA 用 headless Chrome + 自写 CDP 实跑）**：列表 25 条真实数据、详情 9 类信息 + 追溯 + 生命周期全渲染；Demo 会话显示 185 events/已截断/27-42-42-74/errors 3；浏览器侧路径正则 0
+- 文档：N-3/N-4/N-7/N-8 与现网/DB 逐条一致
+
+**PASS 的两处口径前提（QA 明确）**：
+1. 基于 Manager 21:00 脱敏口径；若要求「不得残留任何路径片段」则 N-9 使其降为 CONDITIONAL
+2. 遗留 NOT RUN 需 Human 明确接受（尤其节点离线实测）
+
+**新问题（已立卡）**：
+| QA | 内容 | 处置 |
+|---|---|---|
+| N-9（低） | 脱敏在空格处截断，2 处残留（`Program Files`/`work dir` 片段） | **OBS-11（task-39）** 修复中 |
+| N-10（低/文档） | 契约未登记顶层 `truncated`、`runtimeSession.taskRunId`、`node.runtime.lastHeartbeat` | **OBS-12（task-40）** |
+| N-11（低/UI） | 控制台来源标注仍写 `loadReport` | **OBS-13（task-41）** |
+| N-5 | Role 乱码仍可见 | 已知数据问题 → `task-10`，不阻塞 |
+
+**QA NOT RUN（需 Human 认知）**：① 节点离线实测 ② PEP enforce 生产全路径（Manager 已抽测 admin 200）③ `runtime_session_ref` 正向 ④ tenant-b 真实用户 ⑤ 会话级 authorization.decision 正向（设计如此）⑥ 大数组 truncated 真机触发 ⑦ AUTH_DISABLED ⑧ 深链接（无 Router，已登记）
+
+
 
 
 
