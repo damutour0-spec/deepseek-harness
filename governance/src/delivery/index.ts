@@ -6,4 +6,5 @@ export * from './session-lease.js';
 export * from './ready-evidence.js';
 export * from './session-store.js';
 export * from './session-api.js';
+export * from './lease-renewal.js';
 export * from './session-artifact-content.js';

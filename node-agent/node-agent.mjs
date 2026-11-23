@@ -46,6 +46,9 @@ export const resolveDshCli = (env = process.env) => env.DSH_CLI ?? 'dsh';
 const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS ?? 15000);
 const RECONCILE_MS = Number(process.env.RECONCILE_MS ?? 30000);
 const POLL_MS = Number(process.env.POLL_MS ?? 5000);
+// C2-3（task-14）：执行期 Lease 续租检查周期与本地宽限（服务端默认 300s）。
+const LEASE_RENEW_CHECK_MS = Number(process.env.LEASE_RENEW_CHECK_MS ?? 15000);
+const LEASE_RENEW_GRACE_MS = Number(process.env.LEASE_RENEW_GRACE_MS ?? 300_000);
 const ARTIFACT_ROOT = process.env.ARTIFACT_ROOT ?? join(process.cwd(), 'artifacts');
 const BUNDLE_ROOT = process.env.DSH_BUNDLE_ROOT ?? resolve(__dirname, '../bundles');
 // H-12 / TC-RUN-06：SP1 停止标志目录（按 sessionId 一任务一文件）。
@@ -279,6 +282,10 @@ async function pollSessions() {
     try {
       const result = await client.runSession(sessionId);
       if (result.ok) {
+        // C2-3：Ready 激活返回的签名 Lease 含 generation，登记后由续租循环按 renew_after 续租。
+        try { leaseRenewal.trackFromSession(sessionId, result); } catch (error) {
+          console.warn(`[node-agent] 会话 ${sessionId} Lease 登记失败:`, error.message);
+        }
         console.log(`[node-agent] 会话 ${sessionId} Ready 已回传（${result.submission?.status ?? 'READY'}）`);
       } else {
         console.error(`[node-agent] 会话 ${sessionId} 未 Ready（${result.phase}/${result.errorCode}）`, JSON.stringify((result.preflight?.steps ?? []).filter((step) => step.passed === false)));
@@ -311,6 +318,308 @@ async function api(path, method = 'GET', body) {
   if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error(`${res.status} ${t.slice(0, 200)}`); }
   return res.json();
 }
+
+// ==================== C2-3：执行期 SessionLease 自动续租 ====================
+// 契约：docs/contracts/lease-renewal-api.md §6（node 侧）：
+//   - 在 renew_after 达到时续租，检查周期 min(TTL/3, 60s)；多任务共享同一 Lease 必须**单飞**；
+//   - 请求携带 leaseId / presentedSequence / leaseGeneration / Idempotency-Key；
+//   - 成功：更新本地 sequence/expiresAt/renewAfter/lastRenewedAt，generation 不变；
+//   - 可重试失败（503/网络）：指数退避 + 本地宽限计时，**不得**据此延长超过服务端 TTL；
+//   - 终止类错误（LEASE_GENERATION_STALE/LEASE_EXPIRED/LEASE_NOT_ACTIVE/LEASE_REVOKED/
+//     LEASE_RENEW_FAILED/不匹配）：停止续租并记录告警；
+//   - 全程 fire-and-forget：续租失败绝不能让 agent 退出（P1-E3-07 教训）。
+export const LEASE_RENEW_TERMINAL_CODES = Object.freeze([
+  'LEASE_GENERATION_STALE', 'LEASE_EXPIRED', 'LEASE_NOT_ACTIVE', 'LEASE_REVOKED',
+  'LEASE_RENEW_FAILED', 'LEASE_SESSION_MISMATCH', 'LEASE_TENANT_MISMATCH', 'LEASE_NOT_FOUND',
+  'GRANT_NOT_ACTIVE', 'READY_RESOURCE_NOT_ELIGIBLE', 'SHR_ATTESTATION_INVALID', 'SHR_RESOURCE_SUSPENDED',
+  'SHR_RESOURCE_REVOKED', 'SHR_RESOURCE_NOT_REGISTERED', 'SHR_TENANT_MISMATCH',
+]);
+const LEASE_RENEW_RETRYABLE_HTTP = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+/**
+ * 是否到达续租时点。renewAfter 未知（首次/重启）时按“立即检查一次”处理；已过期也检查，
+ * 由服务端给出确定性错误码。纯函数，便于单测。
+ */
+export function shouldRenewLease({ now, renewAfterMs } = {}) {
+  const at = Number(now);
+  if (!Number.isFinite(at)) return false;
+  const due = Number(renewAfterMs);
+  if (!Number.isFinite(due)) return true;
+  return at >= due;
+}
+
+/**
+ * 单飞 Lease 续租管理器。
+ *
+ * 续租责任方是 node-agent（治理侧只签发/校验/持久化）。同一 Lease 的所有触发（多个任务/多个
+ * 定时 tick）合并为一个 in-flight Promise，绝不并发重复请求；失败不会抛给调用方。
+ *
+ * 所有外部依赖（request/now/logger/instanceId）可注入，便于隔离测试。
+ */
+export function createLeaseRenewalManager(options = {}) {
+  const {
+    request = (url, init) => transportRequest(url, init),
+    control = CONTROL,
+    instanceId = INSTANCE_ID,
+    manifestPath = (sessionId) => DEFAULT_SESSION_PATHS.manifest(sessionId),
+    taskRunsPath = (id) => `/task-runs?runtimeInstanceId=${encodeURIComponent(id)}&status=RUNNING`,
+    renewPath = (sessionId) => `${DEFAULT_SESSION_PATHS.base}/${encodeURIComponent(sessionId)}/lease/renew`,
+    now = () => Date.now(),
+    logger = console,
+    graceMs = LEASE_RENEW_GRACE_MS,
+    maxBackoffMs = 60_000,
+    minBackoffMs = 1_000,
+  } = options;
+  /** @type {Map<string, any>} leaseId → 本地 Lease 状态（仅内存；进程重启由 renewBefore 重新发现）。 */
+  const leases = new Map();
+  /** @type {Map<string, Promise<any>>} leaseId → 单飞 Promise */
+  const inflight = new Map();
+  /** @type {Map<string, number>} leaseId → 尝试序号（幂等键按 sequence+attempt 唯一） */
+  const attempts = new Map();
+
+  function parseMs(value) {
+    const ms = typeof value === 'number' ? value : Date.parse(String(value ?? ''));
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  function normalizeLease(input = {}, sessionId = null) {
+    const leaseId = typeof input.leaseId === 'string' && input.leaseId ? input.leaseId : null;
+    if (!leaseId) return null;
+    const issuedAtMs = parseMs(input.issuedAt);
+    const expiresAtMs = parseMs(input.expiresAt ?? input.leaseExpiresAt);
+    let renewAfterMs = parseMs(input.renewAfter);
+    if (renewAfterMs === null && issuedAtMs !== null && expiresAtMs !== null) {
+      renewAfterMs = issuedAtMs + Math.floor((expiresAtMs - issuedAtMs) * 2 / 3);
+    }
+    return {
+      leaseId,
+      sessionId: sessionId ?? input.sessionId ?? null,
+      sequence: Number(input.sequence ?? 1),
+      leaseGeneration: Number(input.leaseGeneration ?? 1),
+      status: String(input.status ?? 'ACTIVE'),
+      issuedAtMs,
+      expiresAtMs,
+      renewAfterMs,
+      lastRenewedAtMs: parseMs(input.lastRenewedAt),
+      serverGraceUntilMs: parseMs(input.renewalGraceUntil),
+      localGraceUntilMs: null,
+      nextAttemptAtMs: 0,
+      retries: 0,
+      stopped: false,
+      lastError: null,
+      lastRenewedResponse: null,
+    };
+  }
+
+  /** 登记/更新一份 Lease 状态（同一 leaseId 以最新服务端值为准；保留本地重试/停止状态）。 */
+  function track(input, sessionId = null) {
+    const next = normalizeLease(input, sessionId);
+    if (!next) return null;
+    const previous = leases.get(next.leaseId);
+    const merged = {
+      ...(previous ?? {}),
+      ...next,
+      // 本地重试/停止状态由本地维护，不被服务端快照覆盖。
+      nextAttemptAtMs: previous?.nextAttemptAtMs ?? 0,
+      retries: previous?.retries ?? 0,
+      stopped: previous?.stopped ?? false,
+      lastError: previous?.lastError ?? null,
+    };
+    leases.set(merged.leaseId, merged);
+    return merged;
+  }
+
+  /** 从一次 Ready/E-02 结果登记 Lease（session.runSession 的 submission.lease 含 generation）。 */
+  function trackFromSession(sessionId, result = {}) {
+    const lease = result?.submission?.lease ?? result?.session?.lease ?? result?.lease ?? null;
+    if (!lease) return null;
+    return track(lease, sessionId);
+  }
+
+  function stateOf(leaseId) {
+    return leases.get(leaseId) ?? null;
+  }
+
+  /** E-02 发现 RUNNING 会话的当前 Lease（节点身份 mTLS；响应受 mTLS 保护，不在此复验 Manifest）。 */
+  async function resolveLeaseForSession(sessionId) {
+    const response = await request(`${control}${manifestPath(sessionId)}`, {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = new Error(payload?.error?.code ?? `manifest HTTP ${response.status}`);
+      error.code = payload?.error?.code ?? null;
+      throw error;
+    }
+    const lease = payload?.session?.lease ?? payload?.lease ?? null;
+    if (!lease?.leaseId) {
+      const error = new Error('E-02 response has no lease');
+      error.code = 'LEASE_NOT_FOUND';
+      throw error;
+    }
+    return track(lease, sessionId);
+  }
+
+  function scheduleRetry(state, code) {
+    state.retries += 1;
+    state.lastError = code;
+    state.localGraceUntilMs ??= now() + graceMs;
+    const backoff = Math.min(maxBackoffMs, Math.max(minBackoffMs, minBackoffMs * 2 ** Math.min(state.retries - 1, 6)));
+    state.nextAttemptAtMs = now() + backoff;
+    logger.warn?.(
+      `[node-agent] Lease 续租失败（${state.leaseId}：${code}），退避 ${backoff}ms 重试；本地宽限至 ${new Date(state.localGraceUntilMs).toISOString()}`,
+    );
+    return { ok: false, retryable: true, code, graceUntilMs: state.localGraceUntilMs, nextAttemptAtMs: state.nextAttemptAtMs };
+  }
+
+  async function doRenew(leaseId) {
+    const state = leases.get(leaseId);
+    if (!state) return { ok: false, skipped: true, code: 'LEASE_NOT_TRACKED' };
+    if (state.stopped) return { ok: false, skipped: true, code: 'LEASE_RENEW_STOPPED' };
+    const attempt = (attempts.get(leaseId) ?? 0) + 1;
+    attempts.set(leaseId, attempt);
+    const idempotencyKey = `lease-renew.${leaseId}.${state.sequence}.${attempt}`;
+    let response;
+    let payload = null;
+    try {
+      response = await request(`${control}${renewPath(state.sessionId)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
+        body: JSON.stringify({
+          leaseId: state.leaseId,
+          presentedSequence: state.sequence,
+          leaseGeneration: state.leaseGeneration,
+        }),
+      });
+      payload = await response.json().catch(() => null);
+    } catch (error) {
+      // 网络/mTLS 失败 = 可重试；只记录，绝不向外抛（agent 不得因续租失败退出）。
+      return scheduleRetry(state, error?.code ?? 'LEASE_RENEW_NETWORK');
+    }
+    if (response.ok && payload) {
+      const previousGeneration = state.leaseGeneration;
+      state.sequence = Number(payload.sequence ?? state.sequence);
+      state.leaseGeneration = Number(payload.leaseGeneration ?? state.leaseGeneration);
+      state.status = String(payload.status ?? 'ACTIVE');
+      state.issuedAtMs = parseMs(payload.issuedAt) ?? state.issuedAtMs;
+      state.expiresAtMs = parseMs(payload.leaseExpiresAt ?? payload.expiresAt) ?? state.expiresAtMs;
+      state.renewAfterMs = parseMs(payload.renewAfter) ?? state.renewAfterMs;
+      state.lastRenewedAtMs = parseMs(payload.lastRenewedAt) ?? now();
+      state.serverGraceUntilMs = parseMs(payload.renewalGraceUntil);
+      state.localGraceUntilMs = null;
+      state.nextAttemptAtMs = 0;
+      state.retries = 0;
+      state.lastError = null;
+      state.lastRenewedResponse = payload;
+      if (state.leaseGeneration !== previousGeneration) {
+        logger.warn?.(`[node-agent] Lease ${state.leaseId} generation 发生变化（${previousGeneration} → ${state.leaseGeneration}）；按服务端为准`);
+      }
+      logger.log?.(`[node-agent] Lease ${state.leaseId} 续租成功 · sequence=${state.sequence} · generation=${state.leaseGeneration} · expiresAt=${new Date(state.expiresAtMs).toISOString()}`);
+      return { ok: true, leaseId: state.leaseId, sequence: state.sequence, leaseGeneration: state.leaseGeneration, payload };
+    }
+    const code = payload?.error?.code ?? `LEASE_RENEW_HTTP_${response.status}`;
+    if (LEASE_RENEW_RETRYABLE_HTTP.has(response.status) && !LEASE_RENEW_TERMINAL_CODES.includes(code)) {
+      return scheduleRetry(state, code);
+    }
+    // 终止类：停止续租（任务由治理侧终止链收口），agent 继续处理其他任务/心跳。
+    state.stopped = true;
+    state.lastError = code;
+    logger.error?.(`[node-agent] Lease ${state.leaseId} 续租被拒（${code}）；停止续租，等待治理侧终止链`);
+    return { ok: false, terminal: true, code, status: response.status };
+  }
+
+  /** 单飞：同一 Lease 的并发触发只发一次请求，其余复用同一 Promise。 */
+  function renew(leaseId) {
+    const existing = inflight.get(leaseId);
+    if (existing) return existing;
+    const promise = doRenew(leaseId)
+      .catch((error) => ({ ok: false, retryable: true, code: error?.code ?? 'LEASE_RENEW_INTERNAL' }))
+      .finally(() => inflight.delete(leaseId));
+    inflight.set(leaseId, promise);
+    return promise;
+  }
+
+  /** 到达 renew_after 且未停止的 Lease 全部触发续租（fire-and-forget，绝不 reject）。 */
+  async function tick() {
+    const at = now();
+    const launched = [];
+    for (const [leaseId, state] of leases.entries()) {
+      if (state.stopped) continue;
+      if (state.nextAttemptAtMs && at < state.nextAttemptAtMs) continue;
+      if (!shouldRenewLease({ now: at, renewAfterMs: state.renewAfterMs })) continue;
+      launched.push(renew(leaseId));
+    }
+    await Promise.all(launched);
+    return { checked: leases.size, renewed: launched.length };
+  }
+
+  /** 发现本实例 RUNNING 任务所属会话，补登其 Lease（已有跟踪则跳过，避免每次轮询打 E-02）。 */
+  async function pollRunningLeases() {
+    const trackedSessions = new Set([...leases.values()].filter((state) => !state.stopped).map((state) => state.sessionId));
+    let response;
+    try {
+      response = await request(`${control}${taskRunsPath(instanceId)}`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+      });
+    } catch (error) {
+      logger.warn?.(`[node-agent] RUNNING 任务拉取失败（续租发现跳过）: ${error?.message ?? error}`);
+      return { discovered: 0 };
+    }
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) return { discovered: 0 };
+    const sessions = new Set();
+    for (const task of payload?.items ?? []) {
+      if (task?.status === 'RUNNING' && typeof task.session_id === 'string' && task.session_id) sessions.add(task.session_id);
+    }
+    let discovered = 0;
+    for (const sessionId of sessions) {
+      if (trackedSessions.has(sessionId)) continue;
+      try {
+        if (await resolveLeaseForSession(sessionId)) discovered += 1;
+      } catch (error) {
+        logger.warn?.(`[node-agent] 会话 ${sessionId} 的 Lease 发现失败: ${error?.message ?? error}`);
+      }
+    }
+    return { discovered };
+  }
+
+  /** 周期入口：发现 + 续租；任何失败只记录，不向外抛。 */
+  async function pulse() {
+    try {
+      await pollRunningLeases();
+    } catch (error) {
+      logger.warn?.(`[node-agent] Lease 发现异常: ${error?.message ?? error}`);
+    }
+    try {
+      return await tick();
+    } catch (error) {
+      logger.warn?.(`[node-agent] Lease 续租 tick 异常: ${error?.message ?? error}`);
+      return { checked: leases.size, renewed: 0 };
+    }
+  }
+
+  function stop(leaseId) {
+    const state = leases.get(leaseId);
+    if (state) state.stopped = true;
+    return Boolean(state);
+  }
+
+  function reset() {
+    leases.clear();
+    inflight.clear();
+    attempts.clear();
+  }
+
+  return {
+    track, trackFromSession, resolveLeaseForSession, renew, tick, pollRunningLeases, pulse,
+    stateOf, stop, reset, leases, inflight,
+  };
+}
+
+export const leaseRenewal = createLeaseRenewalManager();
+
 let eventOutbox = null;
 const evidenceOutbox = () => eventOutbox ??= createEventOutbox({
   directory: join(ARTIFACT_ROOT, INSTANCE_ID ?? 'unassigned', 'event-outbox'),
@@ -1138,6 +1447,10 @@ async function main() {
   // 必须 fire-and-forget：续期失败绝不能让 agent 启动失败或退出。
   renewAttestation(true).catch(() => {});
   setInterval(() => { renewAttestation().catch(() => {}); }, ATTEST_RENEW_MS);
+  // C2-3（task-14）：RUNNING 会话的 Lease 自动续租。周期发现 + 单飞续租；失败只告警/退避，
+  // 绝不让 agent 退出（与复证续期同口径）。服务端宽限结束由治理侧终止链收口。
+  leaseRenewal.pulse().catch(() => {});
+  setInterval(() => { leaseRenewal.pulse().catch(() => {}); }, LEASE_RENEW_CHECK_MS);
   // DELIV 会话协议默认关闭；开启后与任务执行并行，但自身不可重入。
   if (SESSION_PROTOCOL_ENABLED) {
     console.log(`[node-agent] DELIV 会话协议已启用（轮询 ${SESSION_POLL_MS}ms；E-02/E-03 路由需同步冻结）`);

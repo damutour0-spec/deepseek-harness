@@ -447,6 +447,24 @@ export const ROUTE_SECURITY = {
     id: 'mkt.session.ready', family: 'market', method: 'POST', path: '/api/v1/market/sessions/:sessionId/ready',
     security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.ready', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.session.ready) + PEP(shadow)' },
   }),
+  // EAAGP-C2-LEASE / C2-3（task-14）：执行期 Lease 续租。节点身份 mTLS + 会话绑定资源门禁；
+  // 复用已注册 action `mkt.session.heartbeat`（不新增 SEC 注册表批次），审计以
+  // data_scope.operation='lease.renew' 与既有 heartbeat 区分（Task Order §9 前置条件 1）。
+  marketSessionLeaseRenew: defineRoute({
+    id: 'mkt.session.lease.renew', family: 'market', method: 'POST', path: '/api/v1/market/sessions/:sessionId/lease/renew',
+    security: {
+      principal: 'node',
+      caller: 'authenticated',
+      action: 'mkt.session.heartbeat',
+      resourceResolver: 'market.session',
+      tenantScope: 'resource',
+      audit: 'sensitive',
+      enforcement: 'route-guard',
+      pep: 'node mTLS identity + session-bound resource gate (evaluateSessionResourceAccess)',
+      idempotency: 'required',
+      lease: 'renew',
+    },
+  }),
 
   // ---------------- Connector：元数据发现／健康检查／变更提议（主体由 envelope 传播） ----------------
   connectorTest: defineRoute({

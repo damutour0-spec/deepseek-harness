@@ -35,6 +35,14 @@ export interface SessionLease {
   revocationEpoch: number;
   status: SessionLeaseStatus;
   signingKeyId: string;
+  /**
+   * EAAGP-C2-LEASE（docs/contracts/lease-generation.md §2.1/§2.3）：
+   * 新字段必须同时进入签名体。历史 Lease 缺字段按缺省解释（generation=1、
+   * lastRenewedAt=null、renewalGraceUntil=null），不得因缺字段拒绝历史合法 Lease。
+   */
+  leaseGeneration?: number;
+  lastRenewedAt?: string | null;
+  renewalGraceUntil?: string | null;
   signature?: SignatureEnvelope;
 }
 
@@ -50,6 +58,8 @@ export interface BuildSessionLeaseInput {
   leaseId?: string;
   nonce?: string;
   status?: 'ISSUED' | 'ACTIVE';
+  /** 首签 = 1；重签发/轮换由调用方显式给前代 + 1（契约 §4.2）。 */
+  leaseGeneration?: number;
   signing: SigningConfig;
 }
 
@@ -88,6 +98,9 @@ export function buildSessionLease(input: BuildSessionLeaseInput): SessionLease {
     revocationEpoch: input.revocationEpoch ?? 1,
     status: input.status ?? 'ISSUED',
     signingKeyId: input.signing.keyId,
+    leaseGeneration: input.leaseGeneration ?? 1,
+    lastRenewedAt: null,
+    renewalGraceUntil: null,
   };
   return signLease(body, input.signing);
 }
@@ -161,6 +174,8 @@ export interface RenewLeaseInput {
   grantActive?: boolean;
   resourceEligible?: boolean;
   currentRevocationEpoch?: number;
+  /** 执行者持有的 generation；必须等于当前代际（普通续租不递增，契约 §4.2）。 */
+  leaseGeneration?: number;
   signing: SigningConfig;
 }
 
@@ -172,10 +187,24 @@ export interface RenewLeaseResult {
 /**
  * 契约 §5.1：续租窗口 renewAfter～expiresAt；sequence 单调 +1；旧 Lease 立即失效。
  * 撤销/资源/授权状态由调用方在调用前查询并显式传入，缺失按 fail-closed 处理。
+ *
+ * C2-LEASE（task-14）：普通续租**不递增** `leaseGeneration`（硬规则，契约 lease-generation §4.2）；
+ * 同一行更新语义由持久化层完成，本函数只产出新签名体：`lastRenewedAt=now`、
+ * `renewalGraceUntil=null`、generation 沿用当前值。
  */
 export function renewSessionLease(current: SessionLease, input: RenewLeaseInput): RenewLeaseResult {
   const now = nowMs(input.now);
   if (current.status !== 'ACTIVE') fail(409, 'LEASE_NOT_ACTIVE', `lease status ${current.status} cannot be renewed`);
+  const currentGeneration = Number.isInteger(current.leaseGeneration) && Number(current.leaseGeneration) >= 1
+    ? Number(current.leaseGeneration)
+    : 1;
+  if (input.leaseGeneration !== undefined && input.leaseGeneration !== currentGeneration) {
+    fail(409, 'LEASE_GENERATION_STALE', `presented lease generation ${input.leaseGeneration} is stale; current is ${currentGeneration}`, {
+      leaseId: current.leaseId,
+      presentedGeneration: input.leaseGeneration,
+      currentGeneration,
+    });
+  }
   if (input.presentedSequence !== undefined && input.presentedSequence !== current.sequence) {
     fail(409, 'LEASE_STALE_SEQUENCE', `presented sequence ${input.presentedSequence} is stale; current is ${current.sequence}`);
   }
@@ -196,11 +225,32 @@ export function renewSessionLease(current: SessionLease, input: RenewLeaseInput)
     renewAfter: renewAfterFor(now, ttlSeconds),
     ttlSeconds,
     signingKeyId: input.signing.keyId,
+    leaseGeneration: currentGeneration,
+    lastRenewedAt: iso(now),
+    renewalGraceUntil: null,
   };
   return {
     lease: signLease(body, input.signing),
     superseded: current,
   };
+}
+
+export interface LeaseRenewalGraceInput {
+  now?: Date | string | number;
+  /** 宽限截止时间（通常 now + LEASE_RENEW_GRACE_SECONDS）。 */
+  graceUntil: Date | string | number;
+  signing: SigningConfig;
+}
+
+/**
+ * 续租失败进入宽限（契约 §5）：只写 `renewalGraceUntil`，**不改** expiresAt/sequence/generation。
+ * 签名体必须与列同步更新（契约 §2.3），因此重新签名。
+ */
+export function applySessionLeaseRenewalGrace(lease: SessionLease, input: LeaseRenewalGraceInput): SessionLease {
+  if (lease.status !== 'ACTIVE') fail(409, 'LEASE_NOT_ACTIVE', `lease status ${lease.status} cannot enter renewal grace`);
+  const graceUntil = iso(nowMs(input.graceUntil));
+  const { signature: _signature, ...body } = lease;
+  return signLease({ ...body, renewalGraceUntil: graceUntil, signingKeyId: input.signing.keyId }, input.signing);
 }
 
 export interface RevokeLeaseInput {

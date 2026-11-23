@@ -32,6 +32,7 @@ import {
   submitReady,
   type SessionView,
 } from './session-store.js';
+import { registerLeaseRenewal } from './lease-renewal.js';
 
 /** E-02 终止或关闭中的状态（取自 SESSION_STATUSES，不新增状态名）：不再下发 Manifest。 */
 export const CLOSED_SESSION_STATUSES = Object.freeze([
@@ -470,6 +471,10 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
             issuedAt: lease.issuedAt ?? null,
             expiresAt: lease.expiresAt ?? null,
             renewAfter: lease.renewAfter ?? null,
+            // C2-3：节点续租需要 lease_generation；普通续租不改变它（契约 §4.2）。
+            leaseGeneration: Number(leaseRow.lease_generation ?? 1),
+            lastRenewedAt: leaseRow.last_renewed_at ?? null,
+            renewalGraceUntil: leaseRow.renewal_grace_until ?? null,
           },
           grant,
           resource: resource ?? null,
@@ -479,6 +484,12 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
           nonce: lease.nonce ?? leaseRow.nonce,
           sequence: lease.sequence ?? leaseRow.sequence,
           status: leaseRow.status,
+          issuedAt: lease.issuedAt ?? null,
+          expiresAt: lease.expiresAt ?? null,
+          renewAfter: lease.renewAfter ?? null,
+          leaseGeneration: Number(leaseRow.lease_generation ?? 1),
+          lastRenewedAt: leaseRow.last_renewed_at ?? null,
+          renewalGraceUntil: leaseRow.renewal_grace_until ?? null,
         },
         serverTime: new Date().toISOString(),
       };
@@ -548,4 +559,7 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
       return respondFailure(reply, req, error);
     }
   });
+
+  // C2-3（task-14）：执行期 Lease 续租端点（节点身份 mTLS + 会话资源门禁 + 幂等 + 宽限）。
+  registerLeaseRenewal(app, pool);
 }
