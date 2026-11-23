@@ -15,10 +15,22 @@ const b = Buffer.from(JSON.stringify(p)).toString("base64url");
 process.stdout.write(b+"."+createHmac("sha256", process.env.JWT_SECRET).update(b).digest("base64url"));' 2>/dev/null | tr -d '\r')
 
 PROMPT='只使用 skill-e37-01 这个技能完成任务：严格按该技能正文里写明的步骤执行，并以严格 JSON 输出，其中 ok 字段必须填该技能步骤里要求的标记。不要使用本消息中未出现的任何值。'
+echo '=== C2：选择 READY 会话与有效 lease（创建 TaskRun 必须绑定）==='
+SID=$(q "SELECT session_id FROM market_session WHERE tenant_id='tenant-a' AND status='READY' ORDER BY created_at DESC LIMIT 1")
+LEASE=""
+if [ -n "$SID" ]; then
+  LEASE=$(q "SELECT lease_id FROM market_lease WHERE session_id='$SID' AND status='ACTIVE' AND expires_at > now() ORDER BY created_at DESC LIMIT 1")
+fi
+echo "  session=$SID lease=$LEASE"
+if [ -z "$SID" ] || [ -z "$LEASE" ]; then
+  echo '  [阻断] 需要一个 READY 会话且其 lease 处于 ACTIVE 未过期'
+  exit 1
+fi
+
 echo '=== 创建强化任务 ==='
 curl -sk -X POST "$BASE/api/v1/task-runs" \
   -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -d "{\"assignmentId\":\"asg.e37.001\",\"input\":{\"text\":$(python3 -c "import json,sys;print(json.dumps(sys.argv[1]))" "$PROMPT")}}" \
+  -d "{\"assignmentId\":\"asg.e37.001\",\"marketSessionId\":\"$SID\",\"leaseId\":\"$LEASE\",\"input\":{\"text\":$(python3 -c "import json,sys;print(json.dumps(sys.argv[1]))" "$PROMPT")}}" \
   -o /tmp/e37t2.json -w '  status=%{http_code}\n'
 TID=$(python3 -c "import json;print(json.load(open('/tmp/e37t2.json')).get('id',''))" 2>/dev/null)
 echo "  taskId=$TID"

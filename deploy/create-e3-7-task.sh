@@ -19,9 +19,21 @@ q "SELECT 'asg='||id||' state='||state||' accept='||COALESCE(accept_new_tasks::t
 
 echo '=== 创建 TaskRun ==='
 PROMPT='只使用 skill-e37-01 这个技能完成任务：输出严格 JSON {"ok":"e3-7-pass"}，不要输出其它文字。'
+echo '=== C2: pick READY session + active lease (binding required) ==='
+SID=$(q "SELECT session_id FROM market_session WHERE tenant_id='tenant-a' AND status='READY' ORDER BY created_at DESC LIMIT 1")
+LEASE=""
+if [ -n "$SID" ]; then
+  LEASE=$(q "SELECT lease_id FROM market_lease WHERE session_id='$SID' AND status='ACTIVE' AND expires_at > now() ORDER BY created_at DESC LIMIT 1")
+fi
+echo "  session=$SID lease=$LEASE"
+if [ -z "$SID" ] || [ -z "$LEASE" ]; then
+  echo '  [BLOCKED] need a READY session whose lease is ACTIVE and not expired'
+  exit 1
+fi
+
 curl -sk -X POST "$BASE/api/v1/task-runs" \
   -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -d "{\"assignmentId\":\"asg.e37.001\",\"input\":{\"text\":$(python3 -c "import json,sys;print(json.dumps(sys.argv[1]))" "$PROMPT")}}" \
+  -d "{\"assignmentId\":\"asg.e37.001\",\"marketSessionId\":\"$SID\",\"leaseId\":\"$LEASE\",\"input\":{\"text\":$(python3 -c "import json,sys;print(json.dumps(sys.argv[1]))" "$PROMPT")}}" \
   -o /tmp/e37task.json -w '  status=%{http_code}\n'
 head -c 400 /tmp/e37task.json; echo
 TID=$(python3 -c "import json;print(json.load(open('/tmp/e37task.json')).get('id',''))" 2>/dev/null)
