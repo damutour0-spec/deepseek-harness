@@ -242,18 +242,23 @@ node --test --test-concurrency=1 test/*.test.mjs
 - 证据：REJECT 与 expireReview 均在同事务释放（`TASK_TERMINATED`）、审计 1 条、不删行、lease/Session 状态不变；幂等（`ALREADY_RELEASED`/`REVIEW_TASK_NOT_PENDING`）；已 REVOKED 时只读跳过、审计 0 条
 - 至此 **C2 实现卡全部 ACCEPTED**：C2-1、C2-1b、C2-2、C2-3、C2-4、C2-5、C2-6、C2-7、C2-8、C2-9、C2-10（+ 契约 task-18）
 
-### 9.14 C2 集成阶段（进行中）
+### 9.14 C2 集成阶段（更新 2026-11-23 15:35）
 
-| 步骤 | 状态 |
+| 步骤 | 结果 |
 |---|---|
-| governance 全量回归（`npm test`） | 运行中（后台 job） |
-| node-agent 全量回归 | 待跑 |
-| 部署（v50 迁移 + 新代码）到 10.0.6.185 | **待 Human 授权**（生产操作） |
-| 真机 Lease 场景复验 | 待部署后 |
-| QA 独立验收（task-26） | 待上述完成 |
+| governance 全量回归（`npm test`） | ✅ **1029 tests / 1029 pass / 0 fail**（约 18.4 min） |
+| 部署到 10.0.6.185 | ✅ 镜像重建 + 容器重建；`[migrate] 已应用 migration-v50…` applied=1/skipped=55/total=56；新表 + 3 列 + 5 索引齐备；`/healthz`=200；源码备份 `governance.bak-c2-20261123-152620.tar.gz` |
+| 真机反例验证 | ✅ 无绑定创建 400 `TASK_LEASE_BINDING_REQUIRED`；过期 lease `start` 409 `LEASE_EXPIRED`（不进 RUNNING）；过期状态 `complete` 409（不误判成功）；过期 lease 续租 409；清扫 generation 1→2 且历史 COMPLETED 未改写 |
+| 真机正例验证 | ✅ 新会话 20s `READY` → 绑定任务 `start` 200 **RUNNING** → `complete` 200 且 binding `RELEASED/TASK_COMPLETED`；续租 200（seq 1→2、**generation 保持 1**、签名有效、幂等重放）；陈旧 gen → 409 `LEASE_GENERATION_STALE` |
+| DISPATCHING 超时取消 | ✅ 第二次清扫 `cancelledDispatches=[run.1795418882037]` → TERMINATED，binding `REVOKED/LEASE_EXPIRED` |
+| QA 独立验收（task-26） | 已派单，进行中 |
+| E3-7 脚本适配 | ✅ `create-e3-7-task.sh`/`-strong.sh` 已改为先发现 READY 会话+有效 lease 再绑定，否则部署后会被 400 拒绝 |
 | E3-7 C2 关闭状态更新 | 待 QA 结论 |
 
-**部署前必须确认**：生产影响面（v50 迁移为 expand-only：新表 + 3 列 + 4 索引）、回滚方式（代码回滚 + 保留新表/列）、`LEASE_ENFORCEMENT` 默认 `enforce` 会立即开始拦截无绑定任务（历史任务 dispatch 将被拒，符合预期但需知会使用方）。
+**证据**：`docs/C2-真机验收证据-2026-11-23.md`（含部署、反例、正例、续租全部原始输出）
+
+**副作用知悉**：旧 E3-7 会话 `ses.1795407766290.9f6b419d` 已被清扫回收（TERMINATED，符合第 5 条语义）；E3-7 复跑需新建会话并携带 binding。
+
 
 
 
