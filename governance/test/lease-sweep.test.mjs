@@ -27,6 +27,12 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
 import {
+  LEASE_RENEW_ACTION,
+  LEASE_RENEW_FAILED,
+  LEASE_RENEW_GRACE_SOURCE,
+  LEASE_RENEW_TASK_AUDIT_ACTION,
+} from '../src/delivery/lease-renewal.ts';
+import {
   LEASE_SWEEP_AUDIT_ACTION,
   LEASE_SWEEP_PATH,
   LEASE_SWEEP_SESSION_AUDIT_ACTION,
@@ -56,6 +62,11 @@ const HEALTHY = { sessionId: 'ses.c25.healthy', leaseId: 'lease.c25.healthy', ge
 const BUSY = { sessionId: 'ses.c25.busy', leaseId: 'lease.c25.busy', generation: 1 };
 const CONCURRENT = { sessionId: 'ses.c25.concurrent', leaseId: 'lease.c25.concurrent', generation: 2 };
 const REVIEW = { sessionId: 'ses.c25.review', leaseId: 'lease.c25.review', generation: 1 };
+// C2-8（task-28）：续租宽限到期主动收口夹具。
+const GRACE_FUTURE = { sessionId: 'ses.c28.grace-future', leaseId: 'lease.c28.grace-future', generation: 1 };
+const GRACE_TASK = { sessionId: 'ses.c28.grace-task', leaseId: 'lease.c28.grace-task', generation: 2 };
+const GRACE_COEXIST = { sessionId: 'ses.c28.grace-coexist', leaseId: 'lease.c28.grace-coexist', generation: 3 };
+const GRACE_NOBINDING = { sessionId: 'ses.c28.grace-nobinding', leaseId: 'lease.c28.grace-nobinding', generation: 4 };
 
 let epg;
 let pool;
@@ -85,6 +96,7 @@ function nextRunId(label) {
 async function insertSessionAndLease(client, {
   sessionId, leaseId, tenantId = TENANT, sessionStatus = 'READY',
   leaseStatus = 'ACTIVE', generation = 1, expiresAt = new Date(Date.now() + 10 * 60_000),
+  renewalGraceUntil = null,
 }) {
   await client.query(
     `INSERT INTO market_session
@@ -99,10 +111,11 @@ async function insertSessionAndLease(client, {
   await client.query(
     `INSERT INTO market_lease
        (lease_id,tenant_id,session_id,session_manifest_digest,resource_id,sequence,nonce,status,
-        revocation_epoch,ttl_seconds,issued_at,expires_at,renew_after,signing_key_id,lease,lease_generation)
+        revocation_epoch,ttl_seconds,issued_at,expires_at,renew_after,signing_key_id,lease,lease_generation,
+        renewal_grace_until)
      VALUES ($1,$2,$3,$4,'dshres.c25',1,$5,$6,1,300,now(),$7,now(),
-        'key.session-lease-test','{"schemaVersion":"eaagp.session-lease/v1","fixture":true}'::jsonb,$8)`,
-    [leaseId, tenantId, sessionId, D('7'), `nonce.${sessionId}`, leaseStatus, expiresAt, generation],
+        'key.session-lease-test','{"schemaVersion":"eaagp.session-lease/v1","fixture":true}'::jsonb,$8,$9)`,
+    [leaseId, tenantId, sessionId, D('7'), `nonce.${sessionId}`, leaseStatus, expiresAt, generation, renewalGraceUntil],
   );
 }
 
@@ -443,6 +456,188 @@ test('AC-10：回收孤立 Session（无未终态任务、无有效 lease）；�
   assert.equal(busyAfter.status, 'READY');
   assert.equal((await taskRow(busyId)).status, 'DISPATCHING');
   assert.equal(result.reclaimedSessions.includes(BUSY.sessionId), false);
+});
+
+// ==================== C2-8（task-28）：宽限到期主动收口 ====================
+// C2-3 只在续租请求上惰性执行 enforceLeaseRenewalGrace；本卡把同一处置接入周期 sweep：
+// 节点在宽限内死亡/停止续租时，宽限到期必须被主动收口（LEASE_RENEW_FAILED），不再是语义空窗。
+
+test('C2-8：宽限未到 → sweep 不动 lease / 任务 / generation', async (t) => {
+  await addFixture(GRACE_FUTURE, {
+    expiresAt: new Date(Date.now() + 10 * 60_000),
+    renewalGraceUntil: new Date(Date.now() + 5 * 60_000),
+  });
+  const id = nextRunId('grace-future');
+  await startedRun(id, GRACE_FUTURE);
+
+  const result = await sweepLeaseExpiry(pool, { tenantId: TENANT, actor: 'u.sweeper', now: new Date() });
+  t.diagnostic(`grace future sweep=${JSON.stringify({ checkedGrace: result.checkedGraceLeases, grace: result.graceExpiredLeases })}`);
+  assert.equal(result.graceExpiredLeases.some((item) => item.leaseId === GRACE_FUTURE.leaseId), false,
+    'a lease whose grace window is still open must not be closed by the sweep');
+  assert.equal(result.graceTerminatedTasks.includes(id), false);
+  assert.equal(result.expiredLeases.some((item) => item.leaseId === GRACE_FUTURE.leaseId), false);
+
+  const lease = await leaseRow(GRACE_FUTURE.leaseId);
+  assert.equal(lease.status, 'ACTIVE', 'grace not reached: the lease stays ACTIVE');
+  assert.equal(lease.lease_generation, GRACE_FUTURE.generation, 'grace not reached: generation must not move');
+  assert.equal((await taskRow(id)).status, 'RUNNING');
+  assert.equal((await bindingRow(id))?.status, 'ACTIVE');
+  const leaseAudits = (await auditsOf('LEASE_EXPIRED', LEASE_RENEW_ACTION))
+    .filter((row) => row.scope.leaseId === GRACE_FUTURE.leaseId);
+  assert.equal(leaseAudits.length, 0, 'grace not reached: no expiry audit');
+});
+
+test('C2-8：宽限已过且节点未再续租 → 任务终止、lease EXPIRED + generation+1、LEASE_RENEW_FAILED', async (t) => {
+  await addFixture(GRACE_TASK, {
+    expiresAt: new Date(Date.now() + 10 * 60_000),
+    renewalGraceUntil: new Date(Date.now() - 60_000),
+  });
+  const id = nextRunId('grace-task');
+  await startedRun(id, GRACE_TASK);
+
+  const now = new Date();
+  const result = await sweepLeaseExpiry(pool, { tenantId: TENANT, actor: 'u.sweeper', now });
+  t.diagnostic(`grace task sweep=${JSON.stringify({
+    checkedGrace: result.checkedGraceLeases,
+    grace: result.graceExpiredLeases,
+    terminated: result.graceTerminatedTasks,
+  })}`);
+
+  const event = result.graceExpiredLeases.find((item) => item.leaseId === GRACE_TASK.leaseId);
+  assert.ok(event, 'the grace-expired lease must be reported as graceExpired');
+  assert.equal(event.generationBefore, GRACE_TASK.generation);
+  assert.equal(event.generationAfter, GRACE_TASK.generation + 1);
+  assert.equal(result.expiredLeases.some((item) => item.leaseId === GRACE_TASK.leaseId), false,
+    'grace expiry must be counted separately from expires_at expiry (leaseExpired)');
+  assert.equal(result.graceTerminatedTasks.includes(id), true, 'the bound TaskRun must be terminated by the grace sweep');
+  assert.equal(result.terminatedTasks.includes(id), false, 'grace termination must be counted separately');
+
+  const lease = await leaseRow(GRACE_TASK.leaseId);
+  assert.equal(lease.status, 'EXPIRED', 'grace exhaustion must mark the lease EXPIRED even before expires_at');
+  assert.equal(lease.lease_generation, GRACE_TASK.generation + 1, 'grace exhaustion must bump lease_generation by exactly 1');
+
+  const run = await taskRow(id);
+  assert.equal(run.status, 'TERMINATED', 'a TaskRun bound to a grace-expired lease must not stay RUNNING');
+  assert.equal(run.termination?.reason, LEASE_RENEW_FAILED);
+  assert.equal(run.termination?.error?.code, LEASE_RENEW_FAILED, 'grace exhaustion must be distinguishable from LEASE_EXPIRED');
+  assert.equal(run.termination?.source, LEASE_RENEW_GRACE_SOURCE);
+  assert.deepEqual(run.termination?.chain, ['RUNNING', 'TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED']);
+  assert.equal(run.termination?.leaseGenerationBefore, GRACE_TASK.generation);
+  assert.equal(run.termination?.leaseGenerationAfter, GRACE_TASK.generation + 1);
+
+  assert.equal(await bindingRow(id), null, 'binding must not stay ACTIVE');
+  const revoked = await rowOf("SELECT * FROM task_run_lease_binding WHERE task_run_id=$1 AND status='REVOKED'", [id]);
+  assert.ok(revoked, 'binding must be REVOKED by the grace termination chain');
+  assert.equal(revoked.release_reason, LEASE_RENEW_FAILED);
+
+  const leaseAudits = (await auditsOf('LEASE_EXPIRED', LEASE_RENEW_ACTION))
+    .filter((row) => row.scope.leaseId === GRACE_TASK.leaseId);
+  assert.equal(leaseAudits.length, 1, 'grace exhaustion must write exactly one LEASE_EXPIRED audit');
+  assert.equal(leaseAudits[0].scope.reason, LEASE_RENEW_FAILED);
+  assert.equal(leaseAudits[0].scope.source, LEASE_RENEW_GRACE_SOURCE);
+  const taskAudits = (await auditsOf('LEASE_RENEW_FAILED_TASK_TERMINATED', LEASE_RENEW_TASK_AUDIT_ACTION))
+    .filter((row) => row.scope.taskRunId === id);
+  assert.equal(taskAudits.length, 1, 'the termination chain must be audited exactly once');
+  assert.equal((await auditsOf('LEASE_EXPIRED')).filter((row) => row.scope.leaseId === GRACE_TASK.leaseId).length, 0,
+    'the expires_at sweep must not also expire a lease already closed by the grace sweep');
+
+  // 不得误判成功：已收口的任务再上报完成必须被拒，且状态不被改写。
+  const lateComplete = await completeRun(id);
+  t.diagnostic(`grace task late complete ${lateComplete.statusCode} ${lateComplete.body}`);
+  assert.equal(lateComplete.statusCode, 409, lateComplete.body);
+  assert.equal((await taskRow(id)).status, 'TERMINATED');
+  assert.notEqual((await taskRow(id)).status, 'COMPLETED');
+});
+
+test('C2-8：与 expires_at 清扫共存 → 同一 lease 只收口一次、generation 只 +1、不重复审计', async (t) => {
+  // 先在有效期内启动任务，再把 expires_at 与 renewal_grace_until 同时推进到过去：
+  // 这是一条同时满足两个候选条件（graceExpired 与 leaseExpired）的 lease。
+  await addFixture(GRACE_COEXIST);
+  const id = nextRunId('grace-coexist');
+  await startedRun(id, GRACE_COEXIST);
+  await pool.query(
+    `UPDATE market_lease
+        SET expires_at=now() - interval '5 minutes',
+            renewal_grace_until=now() - interval '2 minutes'
+      WHERE lease_id=$1`,
+    [GRACE_COEXIST.leaseId],
+  );
+
+  const now = new Date();
+  const first = await sweepLeaseExpiry(pool, { tenantId: TENANT, actor: 'u.sweeper', now });
+  t.diagnostic(`grace coexist sweep#1=${JSON.stringify({
+    grace: first.graceExpiredLeases,
+    expired: first.expiredLeases,
+    graceTerminated: first.graceTerminatedTasks,
+    terminated: first.terminatedTasks,
+  })}`);
+  assert.equal(first.graceExpiredLeases.filter((item) => item.leaseId === GRACE_COEXIST.leaseId).length, 1,
+    'a lease that is due by both grace and expires_at must be closed exactly once');
+  assert.equal(first.expiredLeases.some((item) => item.leaseId === GRACE_COEXIST.leaseId), false,
+    'the grace stage must win before the expires_at stage');
+  assert.equal(first.graceTerminatedTasks.filter((taskRunId) => taskRunId === id).length, 1);
+  assert.equal(first.terminatedTasks.includes(id), false);
+
+  const afterFirst = await leaseRow(GRACE_COEXIST.leaseId);
+  assert.equal(afterFirst.status, 'EXPIRED');
+  assert.equal(afterFirst.lease_generation, GRACE_COEXIST.generation + 1, 'generation must move exactly once');
+  const runFirst = await taskRow(id);
+  assert.equal(runFirst.status, 'TERMINATED');
+  assert.equal(runFirst.termination?.reason, LEASE_RENEW_FAILED);
+  assert.equal(runFirst.termination?.error?.code, LEASE_RENEW_FAILED);
+
+  const leaseAudits = (await auditsOf('LEASE_EXPIRED', LEASE_RENEW_ACTION))
+    .filter((row) => row.scope.leaseId === GRACE_COEXIST.leaseId);
+  assert.equal(leaseAudits.length, 1);
+  assert.equal((await auditsOf('LEASE_EXPIRED')).filter((row) => row.scope.leaseId === GRACE_COEXIST.leaseId).length, 0,
+    'the expires_at sweep must not double-expire the same lease');
+
+  // 幂等/可重入：再跑一次 sweep 不重复 +1、不重复终止、不重复审计。
+  // 同一 now（不前移时钟）避免顺带推进其它 DISPATCHING 夹具的取消超时。
+  const second = await sweepLeaseExpiry(pool, { tenantId: TENANT, actor: 'u.sweeper', now });
+  t.diagnostic(`grace coexist sweep#2=${JSON.stringify({ grace: second.graceExpiredLeases, expired: second.expiredLeases })}`);
+  assert.equal(second.graceExpiredLeases.some((item) => item.leaseId === GRACE_COEXIST.leaseId), false);
+  assert.equal(second.expiredLeases.some((item) => item.leaseId === GRACE_COEXIST.leaseId), false);
+  assert.equal(second.graceTerminatedTasks.includes(id), false);
+  assert.equal((await leaseRow(GRACE_COEXIST.leaseId)).lease_generation, GRACE_COEXIST.generation + 1);
+  assert.equal((await taskRow(id)).status, 'TERMINATED');
+  assert.equal((await auditsOf('LEASE_EXPIRED', LEASE_RENEW_ACTION))
+    .filter((row) => row.scope.leaseId === GRACE_COEXIST.leaseId).length, 1,
+  're-running the sweep must not duplicate the grace expiry audit');
+  assert.equal((await auditsOf('LEASE_RENEW_FAILED_TASK_TERMINATED', LEASE_RENEW_TASK_AUDIT_ACTION))
+    .filter((row) => row.scope.taskRunId === id).length, 1);
+});
+
+test('C2-8：无绑定任务的宽限到期 → EXPIRED + generation+1，重复 sweep 幂等', async (t) => {
+  await addFixture(GRACE_NOBINDING, {
+    expiresAt: new Date(Date.now() - 5 * 60_000),
+    renewalGraceUntil: new Date(Date.now() - 60_000),
+  });
+  const before = await leaseRow(GRACE_NOBINDING.leaseId);
+  assert.equal(before.status, 'ACTIVE');
+
+  const now = new Date();
+  const first = await sweepLeaseExpiry(pool, { tenantId: TENANT, actor: 'u.sweeper', now });
+  const event = first.graceExpiredLeases.find((item) => item.leaseId === GRACE_NOBINDING.leaseId);
+  t.diagnostic(`grace no-binding sweep#1=${JSON.stringify({ grace: first.graceExpiredLeases })}`);
+  assert.ok(event, 'a grace-expired lease without bound TaskRuns must still be closed');
+  assert.equal(event.generationBefore, GRACE_NOBINDING.generation);
+  assert.equal(event.generationAfter, GRACE_NOBINDING.generation + 1);
+  assert.equal(first.expiredLeases.some((item) => item.leaseId === GRACE_NOBINDING.leaseId), false);
+
+  const after = await leaseRow(GRACE_NOBINDING.leaseId);
+  assert.equal(after.status, 'EXPIRED');
+  assert.equal(after.lease_generation, GRACE_NOBINDING.generation + 1);
+  assert.equal((await auditsOf('LEASE_EXPIRED', LEASE_RENEW_ACTION))
+    .filter((row) => row.scope.leaseId === GRACE_NOBINDING.leaseId).length, 1);
+  assert.equal((await auditsOf('LEASE_EXPIRED')).filter((row) => row.scope.leaseId === GRACE_NOBINDING.leaseId).length, 0);
+
+  // 幂等：同一 lease 再被扫描也不重复 +1 / 不重复审计（同一 now，避免影响其它夹具的超时窗口）。
+  const second = await sweepLeaseExpiry(pool, { tenantId: TENANT, actor: 'u.sweeper', now });
+  assert.equal(second.graceExpiredLeases.some((item) => item.leaseId === GRACE_NOBINDING.leaseId), false);
+  assert.equal((await leaseRow(GRACE_NOBINDING.leaseId)).lease_generation, GRACE_NOBINDING.generation + 1);
+  assert.equal((await auditsOf('LEASE_EXPIRED', LEASE_RENEW_ACTION))
+    .filter((row) => row.scope.leaseId === GRACE_NOBINDING.leaseId).length, 1);
 });
 
 test('锁序/并发：清扫与 RUNNING 门禁并发不死锁（task_run → binding → lease 同序）', async (t) => {

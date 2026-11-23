@@ -1,17 +1,26 @@
 /**
  * EAAGP-C2-LEASE / C2-5（task-16）：SessionLease 过期清扫 + 不得误判成功。
+ * EAAGP-C2-LEASE / C2-8（task-28）：续租宽限到期主动收口接入本 sweep。
  *
- * 契约依据：docs/contracts/lease-generation.md
+ * 契约依据：docs/contracts/lease-generation.md、docs/contracts/lease-renewal-api.md
  *   - §2.2 状态机：ACTIVE → EXPIRED（到期清扫，task-16）；
  *   - §4.2 generation 语义：到期清扫 **+1（同一行）**，旧 generation 的完成上报必须被拒；
  *   - §3.3 binding 规则：Lease 过期后 binding 不得静默保持 ACTIVE；
  *   - §4.5 代际事件与运行中任务：已绑定且未终态的任务按终止链处理（reason=LEASE_EXPIRED），
  *     不得继续执行成功；清扫器不得把过期期间的结果判为成功；
+ *   - lease-renewal-api §5：续租可重试失败写 `renewal_grace_until`；宽限结束仍失败必须
+ *     `EXPIRED` + `lease_generation+1` 并终止绑定任务，错误码 `LEASE_RENEW_FAILED`
+ *     （与到期清扫的 `LEASE_EXPIRED` 可区分）。C2-3 只在续租请求上惰性执行，本卡把同一处置
+ *     接入周期 sweep：节点在宽限内死亡/停止续租也会被主动收口，不再是语义空窗；
  *   - §6.6 回滚：清扫器注册可关闭（移除 index.ts 注册即回到旧行为）。
  *
  * 每个租户的扫描与动作：
- *   1. `market_lease.status='ACTIVE' AND expires_at <= now` → `EXPIRED`、`lease_generation+1`、写审计；
- *   2. 绑定该 lease 且未终态的任务：
+ *   1. C2-8 宽限到期：`status='ACTIVE' AND renewal_grace_until IS NOT NULL AND renewal_grace_until <= now`
+ *      → 委托 `enforceLeaseRenewalGrace`（EXPIRED + generation+1 + 终止链，reason=LEASE_RENEW_FAILED）。
+ *      必须先于 `expires_at` 清扫执行：宽限到期的 lease 往往也已过 expires_at，先收口保证同一 lease
+ *      只处置一次、generation 只 +1 一次；
+ *   2. `market_lease.status='ACTIVE' AND expires_at <= now` → `EXPIRED`、`lease_generation+1`、写审计；
+ *   3. 绑定该 lease 且未终态的任务：
  *      - RUNNING / CANCEL_REQUESTED / AWAITING_REVIEW → 终止链
  *        `<来源> → TERMINATION_REQUESTED → TERMINATING → TERMINATED`，`termination.reason=LEASE_EXPIRED`、
  *        `termination.error.code=LEASE_EXPIRED`；binding → `REVOKED`/`release_reason=LEASE_EXPIRED`；
@@ -24,21 +33,28 @@
  *        `DISPATCHING → TERMINATION_REQUESTED` 取消（终止链），不会永久卡死。
  *        “重试”语义 = 以新 lease 新建 TaskRun（同一 run 重绑定不在本期范围）；
  *        “取消”语义 = 上述终止链（`termination.cancellable=true`）。
- *   3. 已为 EXPIRED 但仍有未终态绑定的任务（清扫中断、或过期后新建任务）→ 同上兜底（可重入）；
- *   4. 孤立 Session 回收：无未终态任务、无有效 ACTIVE lease（未过期）、且至少有一份已终态 lease 的
+ *   4. 已为 EXPIRED 但仍有未终态绑定的任务（清扫中断、或过期后新建任务）→ 同上兜底（可重入）；
+ *   5. 孤立 Session 回收：无未终态任务、无有效 ACTIVE lease（未过期）、且至少有一份已终态 lease 的
  *      可回收状态会话 → `TERMINATED` + `revocation_epoch+1` + 审计。终态任务（尤其历史 COMPLETED）
  *      **永不改写**。
  *
  * 锁序（硬约束，防死锁）：每个事务固定 **task_run → task_run_lease_binding → market_lease**，
  * 与 fleet-v1.ts `assertRunningLeaseGate` 完全一致；绝不允许“先 lease 排他、后改 task_run”的反向顺序。
  * 一个事务只处理一个 task_run，lease 行只在事务末尾锁定，持锁时长与一次状态迁移同量级。
+ * 宽限到期处置同样委托给 lease-renewal.ts 的 `enforceLeaseRenewalGrace`（其内部事务同序；
+ * 无绑定任务时只锁 lease），本 sweep 不新增任何反向锁序。
  *
  * 定时 / 幂等 / 可重入：与 task-run-offline-sweep.ts 同口径——进程内不起 setInterval，由部署方按间隔
  * 调用 `POST /api/v1/task-runs/lease-expiry/sweep`（调用角色 admin / automation-operator，仅 SSO 用户）。
- * 所有 UPDATE 均带 `status`/`expires_at` 条件；重复执行不重复 +1、不重复审计、不重复迁移状态。
+ * 所有 UPDATE 均带 `status`/`expires_at`/`renewal_grace_until` 条件；重复执行不重复 +1、不重复审计、
+ * 不重复迁移状态。
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
+import {
+  enforceLeaseRenewalGrace,
+  type LeaseRenewalGraceExpired,
+} from './delivery/lease-renewal.js';
 import { singleTenant } from './fleet-auth.js';
 import { enqueueOutbox } from './outbox.js';
 import { assertSystemSweepTransition, assertTaskRunTransition } from './task-run-state.js';
@@ -112,9 +128,18 @@ export interface LeaseSweepSkips {
 export interface LeaseSweepResult {
   tenantId: string;
   now: string;
+  /** 本轮 `expires_at` 到期候选 lease 数（不含宽限候选）。 */
   checkedLeases: number;
+  /** C2-8：本轮 `renewal_grace_until` 到期候选 lease 数（不含 expires_at 候选）。 */
+  checkedGraceLeases: number;
+  /** `expires_at` 到期清扫收口的 lease（leaseExpired / LEASE_EXPIRED），与宽限事件分开计数。 */
   expiredLeases: LeaseExpiredEvent[];
+  /** 续租宽限到期收口的 lease（graceExpired / LEASE_RENEW_FAILED），与 expiredLeases 分开计数。 */
+  graceExpiredLeases: LeaseRenewalGraceExpired[];
+  /** 由 `expires_at` 清扫终止的任务。 */
   terminatedTasks: string[];
+  /** C2-8：由宽限到期终止的任务（与 terminatedTasks 分开计数）。 */
+  graceTerminatedTasks: string[];
   dispatchTimeouts: string[];
   cancelledDispatches: string[];
   dispatchRecovered: string[];
@@ -635,6 +660,64 @@ async function reclaimOrphanSession(
   }
 }
 
+/**
+ * C2-8（task-28）：续租宽限到期的主动收口。
+ *
+ * C2-3 的 `enforceLeaseRenewalGrace` 只在续租请求上惰性执行：节点在宽限内死亡/停止续租时，
+ * 宽限到期不会被主动执行，只能等 `expires_at` 之后以 `LEASE_EXPIRED` 收口（最终一致，但语义
+ * 空窗）。本阶段扫描 `ACTIVE AND renewal_grace_until <= now` 的 lease 并对每个 lease 调用它，
+ * 使宽限结束稳定地产生 `EXPIRED + generation+1 + 终止链`（错误码 `LEASE_RENEW_FAILED`）。
+ *
+ * 位置（关键）：必须在 `expires_at` 清扫**之前**执行。宽限到期的 lease 通常也已过 `expires_at`；
+ * 先走宽限收口，后续 `expires_at` 候选查询只取 `status='ACTIVE'`，因此同一 lease 不会被二次处置，
+ * `lease_generation` 只 +1 一次（两个事务内的条件更新 + 行锁兜底，即便并发 sweep 也成立）。
+ *
+ * 锁序：完全复用 `enforceLeaseRenewalGrace`（任务事务 task_run → binding → market_lease；
+ * 无绑定任务时只锁 lease），本 sweep 不在未锁 task_run 前先锁 lease。
+ *
+ * 幂等/可重入：候选只取未收口的 ACTIVE 行；`enforceLeaseRenewalGrace` 内部再做
+ * `WHERE status='ACTIVE' AND renewal_grace_until <= $now` 条件更新；重复/并发执行不重复 +1、
+ * 不重复写审计（重入时 lease 已 EXPIRED → 不再命中候选）。
+ */
+async function sweepRenewalGrace(
+  pool: Pool,
+  input: { tenantId: string; actor: string; now: Date; result: LeaseSweepResult },
+): Promise<void> {
+  const due = await pool.query(
+    `SELECT lease_id FROM market_lease
+      WHERE tenant_id=$1
+        AND status='ACTIVE'
+        AND renewal_grace_until IS NOT NULL
+        AND renewal_grace_until <= $2
+      ORDER BY renewal_grace_until, lease_id
+      LIMIT ${LEASE_SWEEP_BATCH_LIMIT}`,
+    [input.tenantId, input.now],
+  );
+  input.result.checkedGraceLeases += due.rows.length;
+  const graceSeen = new Set<string>();
+  for (const row of due.rows) {
+    const enforcement = await enforceLeaseRenewalGrace(pool, {
+      tenantId: input.tenantId,
+      actor: input.actor,
+      now: input.now,
+      leaseId: row.lease_id,
+    });
+    for (const event of enforcement.expiredLeases) {
+      if (graceSeen.has(event.leaseId)) continue;
+      graceSeen.add(event.leaseId);
+      input.result.graceExpiredLeases.push(event);
+    }
+    for (const taskRunId of enforcement.terminatedTasks) {
+      if (!input.result.graceTerminatedTasks.includes(taskRunId)) {
+        input.result.graceTerminatedTasks.push(taskRunId);
+      }
+    }
+    for (const skip of enforcement.skipped) {
+      input.result.skipped.push({ target: `grace:${row.lease_id}:${skip.target}`, reason: skip.reason });
+    }
+  }
+}
+
 export interface LeaseSweepOptions {
   tenantId: string;
   actor: string;
@@ -646,7 +729,10 @@ export interface LeaseSweepOptions {
 
 /**
  * 系统 sweep 主入口（独立函数，不经人工终止入口）。
- * 顺序：超时 DISPATCHING 取消 → ACTIVE 过期 lease 清扫 → 已过期 lease 的遗留任务兜底 → 孤立 Session 回收。
+ * 顺序：宽限到期收口（C2-8）→ 超时 DISPATCHING 取消 → ACTIVE 过期 lease 清扫 →
+ *       已过期 lease 的遗留任务兜底 → 孤立 Session 回收。
+ * 宽限阶段必须最先跑：宽限到期的 lease 通常也已过 expires_at，先收口才能保证同一 lease
+ * 只被处置一次、generation 只 +1 一次（见 sweepRenewalGrace 注释）。
  */
 export async function sweepLeaseExpiry(pool: Pool, options: LeaseSweepOptions): Promise<LeaseSweepResult> {
   const tenantId = options.tenantId;
@@ -658,8 +744,11 @@ export async function sweepLeaseExpiry(pool: Pool, options: LeaseSweepOptions): 
     tenantId,
     now: now.toISOString(),
     checkedLeases: 0,
+    checkedGraceLeases: 0,
     expiredLeases: [],
+    graceExpiredLeases: [],
     terminatedTasks: [],
+    graceTerminatedTasks: [],
     dispatchTimeouts: [],
     cancelledDispatches: [],
     dispatchRecovered: [],
@@ -684,7 +773,11 @@ export async function sweepLeaseExpiry(pool: Pool, options: LeaseSweepOptions): 
     }
   };
 
-  // 阶段 1：方案 b 的第二阶段——超时 DISPATCHING 任务经终止链取消。
+  // 阶段 1（C2-8）：续租宽限到期主动收口（LEASE_RENEW_FAILED）。
+  // 必须先于阶段 3 的 expires_at 清扫，否则同一 lease 会先被以 LEASE_EXPIRED 收口（语义空窗）。
+  await sweepRenewalGrace(pool, { tenantId, actor, now, result });
+
+  // 阶段 2：方案 b 的第二阶段——超时 DISPATCHING 任务经终止链取消。
   // 独立于 lease 候选（lease 可能早已 EXPIRED），按 termination 标记里的 dispatchExpiredAt 判定。
   const dueCancels = await pool.query(
     `SELECT t.id AS task_run_id, b.lease_id
@@ -707,7 +800,7 @@ export async function sweepLeaseExpiry(pool: Pool, options: LeaseSweepOptions): 
     recordTaskOutcome(outcome);
   }
 
-  // 阶段 2：ACTIVE 且已过期的 lease → EXPIRED / generation+1；绑定任务按状态收口。
+  // 阶段 3：ACTIVE 且已过期的 lease → EXPIRED / generation+1；绑定任务按状态收口。
   const dueLeases = await pool.query(
     `SELECT lease_id FROM market_lease
       WHERE tenant_id=$1 AND status='ACTIVE' AND expires_at <= $2
@@ -743,7 +836,7 @@ export async function sweepLeaseExpiry(pool: Pool, options: LeaseSweepOptions): 
     }
   }
 
-  // 阶段 3：已 EXPIRED 的 lease 仍有未终态绑定任务（清扫中断 / 过期后新建任务）→ 兜底收口。
+  // 阶段 4：已 EXPIRED 的 lease 仍有未终态绑定任务（清扫中断 / 过期后新建任务）→ 兜底收口。
   const stragglers = await pool.query(
     `SELECT t.id AS task_run_id, b.lease_id
        FROM task_run t
@@ -765,7 +858,7 @@ export async function sweepLeaseExpiry(pool: Pool, options: LeaseSweepOptions): 
     recordTaskOutcome(outcome);
   }
 
-  // 阶段 4：孤立 Session 回收（无未终态任务、无有效 lease、至少一份已终态 lease）。
+  // 阶段 5：孤立 Session 回收（无未终态任务、无有效 lease、至少一份已终态 lease）。
   const orphanSessions = await pool.query(
     `SELECT s.session_id
        FROM market_session s
