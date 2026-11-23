@@ -121,3 +121,17 @@ node --test --test-concurrency=1 test/*.test.mjs
 
 **实施偏差记录**：Task Order §4 原建议「独立 worktree」；因 `governance` 依赖现有 `node_modules`，本轮改为在共享分支按卡片边界实施，**但要求逐条 `git add -- <确切路径>`、且不得触碰他人未提交文件**；Manager 在集成评审时逐条核对 `git show --stat`。
 
+### 9.1 Manager 裁定：LEASE_ENFORCEMENT 默认值（2026-11-23，C2-1 实施中提出）
+
+C2-1 执行者发现既有 3 个测试（`task-run-review`、`run-offline-lease-sweep`、`run-tenant-termination`）依赖「无 session/lease 创建任务」，与「创建即绑定」冲突，提议 `LEASE_ENFORCEMENT` 灰度、默认 `shadow`。
+
+**裁定：机制可接受，但默认值必须是 `enforce`。**
+
+- 依据：C2 缺陷本质就是「无绑定任务照样跑」；默认 shadow = 线上仍不修，等同降低验收标准
+- shadow 只允许**显式**用于个别旧路径测试，且必须立卡 `task-19` 消除
+- 必须新增断言：默认模式（不设环境变量）创建无绑定任务 → 400 `TASK_LEASE_BINDING_REQUIRED`
+- 若 C2-1 已按 shadow 默认提交：由 `task-19` 纠正，并在 Task Order 记录纠正说明；**不得**把 shadow 默认当作已通过
+
+**执行说明**：该裁定通过会议消息下发时，执行实例（subagent）已结束/不可寻址，故作为**评审发现**在 C2-1 集成评审时执行；未落实前 C2-1 不得判 ACCEPTED。
+
+
