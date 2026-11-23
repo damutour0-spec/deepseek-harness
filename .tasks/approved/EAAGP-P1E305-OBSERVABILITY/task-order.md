@@ -46,6 +46,7 @@
 
 - 主责目录：`governance/src/delivery/`、`governance/src/fleet-v1.ts`（仅读侧查询）、`governance/db/`、`governance/test/`、`console/src/`（详情/列表页与 API 封装）、`docs/contracts/`
 - 禁止修改目录：`bundles/**`、`node-agent/**`（本 Task Order 不改节点；节点回报已在库）、`governance/src/asset-production.ts`、`governance/src/delivery/session-access-evaluator.ts`（他人未提交）
+  - **例外（2026-11-23 授权覆盖）**：`node-agent/node-agent.mjs` 允许 **OBS-2（task-21）** 修改，仅限「runtime session ref 探测与上报」接线（契约 `session-observability.md` §7 要求），不得改动其任务/续租语义；其余卡仍禁改。
 - 允许变化的契约（须先更新契约文档）：新增两个租户级只读端点；新增响应 DTO；`task_run` 增加运行时关联列（expand-only）
 - **路径规范偏差（Manager 决定）**：Human 建议 `/api/tenants/{tenantId}/sessions`；项目既有约定为 `/api/v1/**`，故实现为 `/api/v1/tenants/:tenantId/sessions`，并在契约文档记录该偏差与理由
 - Dependencies：task-20（模型）→ task-21（接口）→ task-22（控制台）→ task-23（QA）
@@ -119,6 +120,29 @@ node ./node_modules/vite/bin/vite.js build
 - 装载报告中的 `path` 是**节点本地路径**：只能作证据附注，不得作为控制台数据源（契约已约束）
 
 **结论**：升级为「治理会话可观测性」成立；控制台可在 DB 上完整还原执行过程，唯一需补的是 runtime session 关联模型与查询接口。
+
+## 10. 实施记录
+
+### 10.1 OBS-2（task-21）模型与上报 —— ACCEPTED（2026-11-23 20:00，commit `e733bff`）
+
+- v51 迁移：`task_run` + 4 列（`runtime_session_ref`/`runtime_session_status`/`runtime_started_at`/`runtime_ended_at`）+ `(session_id, created_at DESC)` 索引；expand-only、历史不回填
+- 治理侧 `/start`、`/complete`、`/result`（ALLOW + AWAITING_REVIEW）接收并同事务持久化可选 `runtimeSessionRef`；首次非空 ref 为准，不得从 `events.sessionId` 推断
+- 节点侧「探测后传递」：只接受显式命名标识，探测不到则**不传 + 日志**，不用 taskId 冒充
+- Manager 独立复核：7 文件无越界、`tsc=0`、新测试 7/7、回归 73/73、node-agent 135/135
+- **真机可得性 NOT RUN**：当前 DSH 事件里 `sessionId` 实为 taskId，未发现独立 runtime session 标识；需节点包更新后实测
+- 授权覆盖：Task Order §4 对 `node-agent/**` 的禁改加例外（仅本卡的 ref 探测接线）
+
+### 10.2 时序
+
+```
+OBS-2 ✅ ACCEPTED
+OBS-3（task-22 接口）🔄 实施中
+OBS-4（task-23 控制台）待 OBS-3
+OBS-5（task-24 QA）待 22/23
+```
+
+部署（v51 迁移 + 新端点）与真实 curl 由 Manager 在 OBS-3 复核后执行。
+
 
 ## 9. 契约基线（task-20，2026-11-23）
 
