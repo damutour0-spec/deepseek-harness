@@ -15,9 +15,13 @@
 //   4. DSH runtime session 只取 task_run 的显式列（v51），禁止从
 //      `result.events[*].sessionId` 推断（实测该值是 taskId；契约 F2/§2.1 #4）。
 //   5. 缺失字段一律 `null + missing[{field,reason}]`，HTTP 200；只有基础设施故障才 5xx。
+//   6. OBS-9（task-37）：授权判定只以 PDP 结论为准（见下方「授权」段落），本文件不再持有
+//      任何管理员捷径或 actions/permissions 列表判定。
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import { evaluateRoutePep, routeTemplateOf, type RoutePepResult } from '../pep.js';
+import { findRouteSecurity, type RouteSecurityDb } from '../route-security.js';
 
 export const SESSION_OBSERVABILITY_ACTION = 'mkt.session.read';
 
@@ -96,8 +100,6 @@ const SESSION_STATUS_SET = new Set([
 type ObsAuth = {
   userId?: string;
   roles?: string[];
-  permissions?: string[];
-  actions?: string[];
   tenantIds?: string[];
   defaultTenantId?: string | null;
   nodeId?: string;
@@ -140,34 +142,102 @@ function respondFailure(reply: FastifyReply, req: FastifyRequest, error: unknown
   });
 }
 
-function hasAction(req: FastifyRequest, action: string): boolean {
-  if (authDisabled()) return true;
-  const auth = authOf(req);
-  if ((auth.roles ?? []).includes('admin')) return true;
-  const held = [...(auth.actions ?? []), ...(auth.permissions ?? [])];
-  return held.includes(action);
+// ---------------------------------------------------------------------------------------------
+// 授权（OBS-9 / task-37）：以 PDP 结论为唯一依据
+// ---------------------------------------------------------------------------------------------
+//
+// 背景（OBS-7 新发现，比 QA N-2 更深）：原实现有两处本地授权判定与 PDP 分叉：
+//   1) `roles.includes('admin')` 捷径 —— 与 PDP 无关的第二套管理员判定；
+//   2) `held.includes(action)` 读取 `auth.actions` / `auth.permissions`，但 `index.ts` 的
+//      onRequest 只填 userId/roles/tenantIds/defaultTenantId，从不填 actions →
+//      JWT 人类恒 false，导致 tenant-gateway-admin / tenant-admin 即使被 PDP
+//      EXPLICIT_ALLOW 也 403（违反 Task Order §3「租户管理员可查本租户」）。
+//
+// 现口径：
+//   - 授权只认 PDP 结论，优先读全局 route-PEP 写入的 `req.routePep.decision`
+//     （`pep.ts` 接线：registry → Principal → evaluateDecision）；
+//   - shadow 与 enforce 同口径：`decision.effect === 'PERMIT'` 才放行；shadow 不因
+//     「PEP 不 enforce」放宽，也不会出现「shadow 下管理员 403」；
+//   - PDP PERMIT 之外仍保留 handler 的 JWT 租户成员校验 → 跨租户 403 不放宽；
+//   - 无第二套授权逻辑：admin 捷径与 actions/permissions 判定已删除。node/service 与
+//     未登录属**身份前置**（契约 §7「人类只读」），不是授权判定。
+//
+// 唯一 fallback（条件明确）：`req.routePep` 不存在时（全局 route-PEP 未挂载，
+// 或 `AUTHZ_PEP_MODE=off`），用**同一个** `evaluateRoutePep` 求值函数补算 PDP 结论：
+// registry entry / resourceResolver / Principal / policy snapshot 全部复用，未重新实现策略；
+// 补算不写 `authorization_decisions`（Decision 证据仍由全局 route-PEP 负责）。
+
+type PdpDecisionView = {
+  effect: 'PERMIT' | 'DENY';
+  reasonCode: string;
+};
+
+function routePepOf(req: FastifyRequest): RoutePepResult | null {
+  const value = (req as FastifyRequest & { routePep?: RoutePepResult }).routePep;
+  return value && typeof value === 'object' ? value : null;
+}
+
+/** PEP 求值失败 → 统一 fail-closed 投影（沿用 `pep.ts` 的 AUTHORIZATION_UNAVAILABLE 语义）。 */
+function failFromPepFailure(code: string): never {
+  if (code === 'AUTHORIZATION_UNAVAILABLE') {
+    fail(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization policy storage is unavailable; decision not issued');
+  }
+  if (code === 'AUTHENTICATION_REQUIRED') {
+    fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated human principal is required');
+  }
+  fail(403, 'AUTHZ_DENIED', `authorization decision could not be issued (${code})`);
+}
+
+/** 取本次请求的 PDP 结论；正常路径来自全局 route-PEP，缺失时复用同一求值函数补算。 */
+async function resolvePdpDecision(req: FastifyRequest, db: RouteSecurityDb): Promise<PdpDecisionView> {
+  const pep = routePepOf(req);
+  if (pep) {
+    if (pep.failure) failFromPepFailure(pep.failure.code);
+    if (!pep.decision) fail(403, 'AUTHZ_DENIED', 'route PEP did not issue a policy decision');
+    return { effect: pep.decision.effect, reasonCode: pep.decision.reasonCode };
+  }
+  const template = routeTemplateOf(req);
+  const entry = template ? findRouteSecurity(req.method, template) : undefined;
+  // 本端点已在 route-security 登记；未登记即 fail-closed，不回退到任何角色判定。
+  if (!entry || !entry.security.action) fail(403, 'AUTHZ_DENIED', 'this route is not registered for policy evaluation');
+  const evaluated = await evaluateRoutePep(db, entry, req, { mode: 'shadow' });
+  if (evaluated.failure) failFromPepFailure(evaluated.failure.code);
+  if (!evaluated.decision) fail(403, 'AUTHZ_DENIED', 'route PEP did not issue a policy decision');
+  return { effect: evaluated.decision.effect, reasonCode: evaluated.decision.reasonCode };
 }
 
 /**
- * 人类只读调用者校验（契约 §7）：
- *   无 token → 401；node/service 身份 → 403（人类只读）；缺 action → 403；跨租户 → 403。
- * AUTH_DISABLED 仅用于本地/测试（与既有 session-api 一致），生产由 production-config 禁止。
+ * 身份前置（契约 §7「人类只读」）：不属于授权判定，故与 PDP 分开。
+ * `AUTH_DISABLED` 仅用于本地/测试（与既有 session-api 一致），生产由 production-config 禁止。
  */
-function authorizeTenantRead(req: FastifyRequest, tenantId: string): string {
-  if (authDisabled()) return 'dev';
+function assertHumanIdentity(req: FastifyRequest): void {
+  if (authDisabled()) return;
   const auth = authOf(req);
   if (auth.nodeId || auth.serviceId) {
     fail(403, 'HUMAN_ONLY', 'session observability is a human read-only surface; node/service identities are rejected');
   }
   if (!auth.userId) fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated human principal is required');
-  if (!hasAction(req, SESSION_OBSERVABILITY_ACTION)) {
-    fail(403, 'AUTHZ_DENIED', `missing action ${SESSION_OBSERVABILITY_ACTION}`);
+}
+
+/**
+ * 人类只读调用者校验（契约 §7）：
+ *   无 token → 401；node/service → 403 HUMAN_ONLY；PDP 非 PERMIT → 403；跨租户 → 403。
+ * 授权结论只来自 PDP（`resolvePdpDecision`）；shadow／enforce 同口径。
+ */
+async function authorizeTenantRead(req: FastifyRequest, tenantId: string, db: RouteSecurityDb): Promise<string> {
+  if (authDisabled()) return 'dev';
+  assertHumanIdentity(req);
+  const decision = await resolvePdpDecision(req, db);
+  if (decision.effect !== 'PERMIT') {
+    fail(403, 'AUTHZ_DENIED', `policy decision point denied this request (${decision.reasonCode})`);
   }
+  const auth = authOf(req);
+  // PDP 不按路径 tenantId 授权（资源解析不含 tenant 参数），租户隔离仍由 handler 执行。
   const allowed = Array.isArray(auth.tenantIds) ? auth.tenantIds.filter((item) => typeof item === 'string' && item) : [];
   if (!tenantId || !allowed.includes(tenantId)) {
     fail(403, 'AUTHZ_DENIED', 'tenant is missing or not in the caller\'s membership');
   }
-  return auth.userId;
+  return String(auth.userId);
 }
 
 function asObject(value: unknown): Row | null {
@@ -1044,15 +1114,26 @@ async function detailResponse(pool: Pool, tenantId: string, sessionId: string) {
   };
 }
 
-/** Fastify 只读路由注册（人类身份 + 租户成员 + `mkt.session.read`；零写操作）。 */
+/** Fastify 只读路由注册（人类身份 + PDP 授权 + 租户成员；零写操作）。 */
 export function registerSessionObservability(app: FastifyInstance, pool: Pool): void {
   const listPath = '/api/v1/tenants/:tenantId/sessions';
   const detailPath = '/api/v1/tenants/:tenantId/sessions/:sessionId';
 
-  app.get(listPath, async (req, reply) => {
+  // 身份前置放在路由级 onRequest：它先于全局 route-PEP 的 preHandler 执行，保证 enforce
+  // 模式下 node/service 仍按契约返回 403 HUMAN_ONLY（否则会被 PEP 的 ACTION_DENIED 抢先），
+  // 且 shadow／enforce 的身份行为一致。授权判定仍全部在 PDP（见 resolvePdpDecision）。
+  const humanOnlyGuard = async (req: FastifyRequest, reply: FastifyReply) => {
+    try {
+      assertHumanIdentity(req);
+    } catch (error) {
+      return respondFailure(reply, req, error);
+    }
+  };
+
+  app.get(listPath, { onRequest: [humanOnlyGuard] }, async (req, reply) => {
     try {
       const { tenantId } = req.params as { tenantId: string };
-      authorizeTenantRead(req, tenantId);
+      await authorizeTenantRead(req, tenantId, pool);
       const query = req.query as Record<string, unknown>;
 
       const rawStatus = str(query.status);
@@ -1155,10 +1236,10 @@ export function registerSessionObservability(app: FastifyInstance, pool: Pool): 
     }
   });
 
-  app.get(detailPath, async (req, reply) => {
+  app.get(detailPath, { onRequest: [humanOnlyGuard] }, async (req, reply) => {
     try {
       const { tenantId, sessionId } = req.params as { tenantId: string; sessionId: string };
-      authorizeTenantRead(req, tenantId);
+      await authorizeTenantRead(req, tenantId, pool);
       const payload = await detailResponse(pool, tenantId, sessionId);
       return payload;
     } catch (error) {

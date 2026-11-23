@@ -18,6 +18,7 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 import { registerSessionObservability, SESSION_OBSERVABILITY_PATHS } from '../src/delivery/session-observability.ts';
 import { findRouteSecurity } from '../src/route-security.ts';
+import { PEP_ENFORCE_ROUTES_ENV, PEP_MODE_ENV, PEP_SHADOW_ROUTES_ENV, registerRoutePep } from '../src/pep.ts';
 
 const DB_USER = 'mfg';
 const DB_PASS = 'mfg';
@@ -1004,4 +1005,299 @@ test('route-security：两个只读端点已登记（human / mkt.session.read / 
   assert.equal(SESSION_OBSERVABILITY_PATHS.list('tenant-a'), '/api/v1/tenants/tenant-a/sessions');
   assert.equal(SESSION_OBSERVABILITY_PATHS.detail('tenant-a', 'ses.x'), '/api/v1/tenants/tenant-a/sessions/ses.x');
   t.diagnostic('route-security entries registered for both tenant session endpoints');
+});
+
+// =============================================================================================
+// OBS-9（task-37）：handler 授权对齐 PDP
+//   背景（OBS-7 新发现）：handler 曾用 `roles.includes('admin')` 捷径放行，且 `held.includes(action)`
+//   依赖 `auth.actions`（`index.ts` 从不填充）→ tenant-gateway-admin / tenant-admin 虽被 PDP
+//   EXPLICIT_ALLOW 仍 403。本组用例证明：
+//     1) 授权只认 PDP（真实全局 route-PEP + 真实 handler），admin 捷径已移除；
+//     2) shadow 与 enforce（AUTHZ_PEP_ENFORCE_ROUTES）对同一主体矩阵行为一致；
+//     3) PDP PERMIT 之外仍保留 JWT 租户成员校验（跨租户 403 不放宽）。
+// 真实性边界：真实 embedded-postgres 数据 + 真实 PEP/PDP（`registerRoutePep`）与真实 handler；
+// 身份仅用 HTTP 头注入（生产为 SSO/JWT 的全局 onRequest 投影）。
+// =============================================================================================
+
+const PEP_ROUTE_IDS = 'mkt.tenant.session.list,mkt.tenant.session.detail';
+
+/** 主体矩阵：管理员 / 两类租户管理员 / 普通成员 / 跨租户管理员 / 无租户 / node / service。 */
+const OBS9_AUTH = {
+  admin: { userId: 'u.obs9.admin', roles: ['admin'], tenantIds: [TENANT_A], defaultTenantId: TENANT_A },
+  gatewayAdmin: { userId: 'u.obs9.gateway-admin', roles: ['tenant-gateway-admin'], tenantIds: [TENANT_A], defaultTenantId: TENANT_A },
+  tenantAdmin: { userId: 'u.obs9.tenant-admin', roles: ['tenant-admin'], tenantIds: [TENANT_A], defaultTenantId: TENANT_A },
+  operator: { userId: 'u.obs9.operator', roles: ['operator'], tenantIds: [TENANT_A], defaultTenantId: TENANT_A },
+  crossTenantAdmin: { userId: 'u.obs9.admin-b', roles: ['admin'], tenantIds: [TENANT_B], defaultTenantId: TENANT_B },
+  adminNoTenant: { userId: 'u.obs9.admin-none', roles: ['admin'], tenantIds: [] },
+  node: { nodeId: NODE_A, tenantId: TENANT_A },
+  service: { serviceId: 'flt', serviceTenantId: TENANT_A },
+};
+
+/**
+ * 挂真实 route-PEP + 真实 handler 的临时 Fastify 实例。
+ * mode: 'shadow' | 'enforce' | 'off'；enforce 走 AUTHZ_PEP_ENFORCE_ROUTES 逐路由白名单。
+ */
+async function withPepApp(mode, fn) {
+  const saved = {
+    AUTH_DISABLED: process.env.AUTH_DISABLED,
+    PEP_MODE: process.env[PEP_MODE_ENV],
+    PEP_ENFORCE_ROUTES: process.env[PEP_ENFORCE_ROUTES_ENV],
+    PEP_SHADOW_ROUTES: process.env[PEP_SHADOW_ROUTES_ENV],
+  };
+  process.env.AUTH_DISABLED = 'false';
+  delete process.env[PEP_SHADOW_ROUTES_ENV];
+  process.env[PEP_MODE_ENV] = mode === 'enforce' ? 'shadow' : mode;
+  if (mode === 'enforce') process.env[PEP_ENFORCE_ROUTES_ENV] = PEP_ROUTE_IDS;
+  else delete process.env[PEP_ENFORCE_ROUTES_ENV];
+
+  const pepApp = Fastify({ logger: false });
+  pepApp.addHook('onRequest', async (req) => {
+    const raw = req.headers['x-test-auth'];
+    if (typeof raw === 'string') req.auth = JSON.parse(raw);
+  });
+  // 与 index.ts 的挂载顺序一致：PEP 必须在路由注册之前（Fastify hook 只对之后注册的路由生效）。
+  registerRoutePep(pepApp, pool);
+  registerSessionObservability(pepApp, pool);
+  await pepApp.ready();
+  try {
+    return await fn(pepApp);
+  } finally {
+    await pepApp.close();
+    if (saved.AUTH_DISABLED === undefined) delete process.env.AUTH_DISABLED;
+    else process.env.AUTH_DISABLED = saved.AUTH_DISABLED;
+    if (saved.PEP_MODE === undefined) delete process.env[PEP_MODE_ENV];
+    else process.env[PEP_MODE_ENV] = saved.PEP_MODE;
+    if (saved.PEP_ENFORCE_ROUTES === undefined) delete process.env[PEP_ENFORCE_ROUTES_ENV];
+    else process.env[PEP_ENFORCE_ROUTES_ENV] = saved.PEP_ENFORCE_ROUTES;
+    if (saved.PEP_SHADOW_ROUTES === undefined) delete process.env[PEP_SHADOW_ROUTES_ENV];
+    else process.env[PEP_SHADOW_ROUTES_ENV] = saved.PEP_SHADOW_ROUTES;
+  }
+}
+
+async function getAs(pepApp, url, auth) {
+  const response = await pepApp.inject({
+    method: 'GET',
+    url,
+    headers: auth === undefined ? {} : { 'x-test-auth': JSON.stringify(auth) },
+  });
+  return { status: response.statusCode, body: response.body ? response.json() : null };
+}
+
+/** 读 route-PEP 落库的 PDP 决策证据（`authorization_decisions`，OBS QA N-8 允许的审计写入）。 */
+async function latestPepDecision(subject, routeId, mode) {
+  const { rows } = await pool.query(
+    `SELECT resource, action, decision, reason, environment
+       FROM authorization_decisions
+      WHERE subject=$1 AND environment->>'routeId'=$2 AND environment->>'pepMode'=$3
+      ORDER BY decided_at DESC
+      LIMIT 1`,
+    [subject, routeId, mode],
+  );
+  return rows[0] ?? null;
+}
+
+test('OBS-9 shadow：admin/tenant-gateway-admin/tenant-admin 本租户列表与详情 200（PDP EXPLICIT_ALLOW，非 admin 捷径）', async (t) => {
+  await withPepApp('shadow', async (pepApp) => {
+    for (const [label, auth] of [
+      ['admin', OBS9_AUTH.admin],
+      ['tenant-gateway-admin', OBS9_AUTH.gatewayAdmin],
+      ['tenant-admin', OBS9_AUTH.tenantAdmin],
+    ]) {
+      const list = await getAs(pepApp, sessionsUrl(TENANT_A), auth);
+      assert.equal(list.status, 200, `${label} list: ${JSON.stringify(list.body)}`);
+      assert.ok(list.body.items.some((item) => item.sessionId === SES_FULL), `${label} 应能查到本租户会话`);
+      assert.equal(list.body.items.some((item) => item.sessionId === SES_B), false);
+      const detail = await getAs(pepApp, detailUrl(TENANT_A, SES_FULL), auth);
+      assert.equal(detail.status, 200, `${label} detail: ${JSON.stringify(detail.body)}`);
+      assert.equal(detail.body.sessionId, SES_FULL);
+
+      // 决策证据：放行来自 PDP EXPLICIT_ALLOW（基线 allow 行），不是 handler 的角色捷径。
+      const listDecision = await latestPepDecision(auth.userId, 'mkt.tenant.session.list', 'shadow');
+      assert.ok(listDecision, `${label} 必须有 route-PEP 落库的 PDP 决策`);
+      assert.equal(listDecision.decision, 'PERMIT');
+      assert.equal(listDecision.reason, 'EXPLICIT_ALLOW');
+      assert.equal(listDecision.action, 'mkt.session.read');
+      const detailDecision = await latestPepDecision(auth.userId, 'mkt.tenant.session.detail', 'shadow');
+      assert.equal(detailDecision.decision, 'PERMIT');
+      assert.equal(detailDecision.reason, 'EXPLICIT_ALLOW');
+      t.diagnostic(`${label} list=${list.status} detail=${detail.status} pdp=${listDecision.decision}/${listDecision.reason}`);
+    }
+  });
+});
+
+test('OBS-9 shadow：operator 普通成员 → 403 AUTHZ_DENIED（PDP DENY NO_MATCHING_POLICY，handler 不再看 roles/actions）', async (t) => {
+  await withPepApp('shadow', async (pepApp) => {
+    const list = await getAs(pepApp, sessionsUrl(TENANT_A), OBS9_AUTH.operator);
+    assert.equal(list.status, 403, JSON.stringify(list.body));
+    assert.equal(list.body.error.code, 'AUTHZ_DENIED');
+    assert.match(list.body.error.message, /NO_MATCHING_POLICY/, '拒绝理由必须来自 PDP');
+    assert.ok(list.body.error.requestId);
+
+    const detail = await getAs(pepApp, detailUrl(TENANT_A, SES_FULL), OBS9_AUTH.operator);
+    assert.equal(detail.status, 403, JSON.stringify(detail.body));
+    assert.equal(detail.body.error.code, 'AUTHZ_DENIED');
+
+    const decision = await latestPepDecision(OBS9_AUTH.operator.userId, 'mkt.tenant.session.list', 'shadow');
+    assert.ok(decision);
+    assert.equal(decision.decision, 'DENY');
+    assert.equal(decision.reason, 'NO_MATCHING_POLICY');
+    t.diagnostic(`operator list=${list.status} detail=${detail.status} pdp=${decision.decision}/${decision.reason}`);
+  });
+});
+
+test('OBS-9 shadow：PDP PERMIT 但跨租户（admin-b 访问 tenant-a）→ 403 AUTHZ_DENIED（租户成员校验不放宽）', async (t) => {
+  await withPepApp('shadow', async (pepApp) => {
+    const list = await getAs(pepApp, sessionsUrl(TENANT_A), OBS9_AUTH.crossTenantAdmin);
+    assert.equal(list.status, 403, JSON.stringify(list.body));
+    assert.equal(list.body.error.code, 'AUTHZ_DENIED');
+    assert.match(list.body.error.message, /tenant/, '跨租户必须由 handler 的 JWT 租户成员校验拒绝');
+
+    const detail = await getAs(pepApp, detailUrl(TENANT_A, SES_FULL), OBS9_AUTH.crossTenantAdmin);
+    assert.equal(detail.status, 403, JSON.stringify(detail.body));
+    assert.equal(detail.body.error.code, 'AUTHZ_DENIED');
+
+    // 证据：PDP 侧确实是 PERMIT（资源投影不含路径 tenantId），403 只能来自租户成员校验。
+    const decision = await latestPepDecision(OBS9_AUTH.crossTenantAdmin.userId, 'mkt.tenant.session.list', 'shadow');
+    assert.ok(decision);
+    assert.equal(decision.decision, 'PERMIT', 'PDP 允许后仍必须由 handler 拦住跨租户');
+    t.diagnostic(`cross-tenant list=${list.status} detail=${detail.status} pdp=${decision.decision}`);
+  });
+});
+
+test('OBS-9 shadow：admin 但无 JWT 租户成员 → 403（PDP NO_ROLE_ASSIGNMENT / 租户成员校验）', async (t) => {
+  await withPepApp('shadow', async (pepApp) => {
+    const list = await getAs(pepApp, sessionsUrl(TENANT_A), OBS9_AUTH.adminNoTenant);
+    assert.equal(list.status, 403, JSON.stringify(list.body));
+    assert.equal(list.body.error.code, 'AUTHZ_DENIED');
+    t.diagnostic(`no-tenant list=${list.status} code=${list.body.error.code}`);
+  });
+});
+
+test('OBS-9 shadow：node/service 身份 → 403 HUMAN_ONLY（身份前置先于 PEP）', async (t) => {
+  await withPepApp('shadow', async (pepApp) => {
+    for (const [label, auth] of [['node', OBS9_AUTH.node], ['service', OBS9_AUTH.service]]) {
+      const list = await getAs(pepApp, sessionsUrl(TENANT_A), auth);
+      assert.equal(list.status, 403, `${label}: ${JSON.stringify(list.body)}`);
+      assert.equal(list.body.error.code, 'HUMAN_ONLY', `${label} 必须是 HUMAN_ONLY（人类只读）`);
+      const detail = await getAs(pepApp, detailUrl(TENANT_A, SES_FULL), auth);
+      assert.equal(detail.status, 403, `${label} detail`);
+      assert.equal(detail.body.error.code, 'HUMAN_ONLY');
+    }
+  });
+});
+
+test('OBS-9 enforce：同一主体矩阵与 shadow 行为一致（PDP PERMIT 200 / DENY 403 / 跨租户 403 / node HUMAN_ONLY）', async (t) => {
+  await withPepApp('enforce', async (pepApp) => {
+    for (const [label, auth] of [
+      ['admin', OBS9_AUTH.admin],
+      ['tenant-gateway-admin', OBS9_AUTH.gatewayAdmin],
+      ['tenant-admin', OBS9_AUTH.tenantAdmin],
+    ]) {
+      const list = await getAs(pepApp, sessionsUrl(TENANT_A), auth);
+      assert.equal(list.status, 200, `${label} list: ${JSON.stringify(list.body)}`);
+      const detail = await getAs(pepApp, detailUrl(TENANT_A, SES_FULL), auth);
+      assert.equal(detail.status, 200, `${label} detail: ${JSON.stringify(detail.body)}`);
+      const decision = await latestPepDecision(auth.userId, 'mkt.tenant.session.list', 'enforce');
+      assert.ok(decision, `${label} 必须有 enforced Decision 证据`);
+      assert.equal(decision.decision, 'PERMIT');
+      assert.equal(decision.reason, 'EXPLICIT_ALLOW');
+      assert.equal(JSON.parse(JSON.stringify(decision.environment)).enforced, true);
+      t.diagnostic(`${label} enforce list=${list.status} detail=${detail.status} pdp=${decision.decision}/${decision.reason}`);
+    }
+
+    // 普通成员：PEP 先于 handler 拒绝（ACTION_DENIED），状态与 shadow 一致（403）。
+    const operator = await getAs(pepApp, sessionsUrl(TENANT_A), OBS9_AUTH.operator);
+    assert.equal(operator.status, 403, JSON.stringify(operator.body));
+    assert.equal(operator.body.error.code, 'ACTION_DENIED');
+
+    // 跨租户：PDP PERMIT，handler 仍 403 AUTHZ_DENIED（与 shadow 完全一致）。
+    const cross = await getAs(pepApp, sessionsUrl(TENANT_A), OBS9_AUTH.crossTenantAdmin);
+    assert.equal(cross.status, 403, JSON.stringify(cross.body));
+    assert.equal(cross.body.error.code, 'AUTHZ_DENIED');
+
+    // node/service：身份前置（路由级 onRequest）先于 PEP，仍为 HUMAN_ONLY（与 shadow 一致）。
+    for (const [label, auth] of [['node', OBS9_AUTH.node], ['service', OBS9_AUTH.service]]) {
+      const res = await getAs(pepApp, sessionsUrl(TENANT_A), auth);
+      assert.equal(res.status, 403, `${label} enforce`);
+      assert.equal(res.body.error.code, 'HUMAN_ONLY', `${label} enforce 必须仍是 HUMAN_ONLY`);
+    }
+  });
+});
+
+test('OBS-9 shadow/enforce 一致性矩阵：全部主体（含无 token）HTTP 状态一致', async (t) => {
+  const matrix = [
+    ['admin', OBS9_AUTH.admin], ['gatewayAdmin', OBS9_AUTH.gatewayAdmin], ['tenantAdmin', OBS9_AUTH.tenantAdmin],
+    ['operator', OBS9_AUTH.operator], ['crossTenantAdmin', OBS9_AUTH.crossTenantAdmin],
+    ['adminNoTenant', OBS9_AUTH.adminNoTenant], ['node', OBS9_AUTH.node], ['service', OBS9_AUTH.service],
+    ['anonymous', undefined],
+  ];
+  const runMode = async (mode) => {
+    const rows = [];
+    await withPepApp(mode, async (pepApp) => {
+      for (const [label, auth] of matrix) {
+        const list = await getAs(pepApp, sessionsUrl(TENANT_A), auth);
+        const detail = await getAs(pepApp, detailUrl(TENANT_A, SES_FULL), auth);
+        rows.push({ label, list: list.status, detail: detail.status, listCode: list.body?.error?.code ?? null });
+      }
+    });
+    return rows;
+  };
+  const shadow = await runMode('shadow');
+  const enforce = await runMode('enforce');
+  assert.deepEqual(enforce.map((row) => [row.label, row.list, row.detail]), shadow.map((row) => [row.label, row.list, row.detail]),
+    'shadow 与 enforce 的准入结果必须一致（仅错误码来源可不同）');
+  // 状态语义固化：管理员/租户管理员 200；operator/跨租户/无租户 403；node/service 403；无 token 401。
+  const statusOf = (rows, label) => rows.find((row) => row.label === label);
+  for (const label of ['admin', 'gatewayAdmin', 'tenantAdmin']) {
+    assert.equal(statusOf(shadow, label).list, 200, label);
+    assert.equal(statusOf(shadow, label).detail, 200, label);
+  }
+  for (const label of ['operator', 'crossTenantAdmin', 'adminNoTenant', 'node', 'service']) {
+    assert.equal(statusOf(shadow, label).list, 403, label);
+    assert.equal(statusOf(shadow, label).detail, 403, label);
+  }
+  assert.equal(statusOf(shadow, 'anonymous').list, 401);
+  assert.equal(statusOf(shadow, 'anonymous').detail, 401);
+  t.diagnostic(`matrix=${shadow.map((row) => `${row.label}:${row.list}/${row.detail}`).join(',')}`);
+});
+
+test('OBS-9 fallback（AUTHZ_PEP_MODE=off，无 req.routePep）：仍按同一 PDP 判定，不回退角色捷径', async (t) => {
+  const before = Number((await pool.query('SELECT count(*)::int AS count FROM authorization_decisions')).rows[0].count);
+  await withPepApp('off', async (pepApp) => {
+    // 租户管理员：PDP 基线 allow → 200（旧实现因 auth.actions 恒空会 403）。
+    const tenantAdmin = await getAs(pepApp, sessionsUrl(TENANT_A), OBS9_AUTH.tenantAdmin);
+    assert.equal(tenantAdmin.status, 200, JSON.stringify(tenantAdmin.body));
+    // 普通成员：PDP DENY → 403，理由仍是 PDP 的 NO_MATCHING_POLICY。
+    const operator = await getAs(pepApp, sessionsUrl(TENANT_A), OBS9_AUTH.operator);
+    assert.equal(operator.status, 403, JSON.stringify(operator.body));
+    assert.equal(operator.body.error.code, 'AUTHZ_DENIED');
+    assert.match(operator.body.error.message, /NO_MATCHING_POLICY/);
+    // node：身份前置仍生效。
+    const node = await getAs(pepApp, sessionsUrl(TENANT_A), OBS9_AUTH.node);
+    assert.equal(node.status, 403);
+    assert.equal(node.body.error.code, 'HUMAN_ONLY');
+    t.diagnostic(`fallback tenantAdmin=${tenantAdmin.status} operator=${operator.status} node=${node.status}`);
+  });
+  const after = Number((await pool.query('SELECT count(*)::int AS count FROM authorization_decisions')).rows[0].count);
+  assert.equal(after, before, 'PEP off 时的 handler 补算不得写 Decision 审计（证据仍由全局 PEP 负责）');
+});
+
+test('OBS-9 admin 捷径移除：DB 显式 deny 下 admin 角色不再放行 → 403 EXPLICIT_DENY', async (t) => {
+  // 旧实现 `roles.includes('admin')` 会直接 true；现实现必须由 PDP 拒绝。
+  await pool.query(
+    `INSERT INTO policy (subject,resource,action,data_scope,effect) VALUES ('admin','market:*','mkt.session.read',NULL,'deny')`,
+  );
+  try {
+    const res = await getJson(sessionsUrl(TENANT_A), {
+      'x-principal': 'u.obs9.admin', 'x-tenants': TENANT_A, 'x-roles': 'admin',
+    });
+    assert.equal(res.status, 403, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'AUTHZ_DENIED');
+    assert.match(res.body.error.message, /EXPLICIT_DENY/, '管理员的放行必须来自 PDP，而不是角色捷径');
+    t.diagnostic(`admin-with-db-deny=${res.status} reason=EXPLICIT_DENY`);
+  } finally {
+    await pool.query(
+      `DELETE FROM policy WHERE subject='admin' AND resource='market:*' AND action='mkt.session.read' AND effect='deny'`,
+    );
+  }
 });
