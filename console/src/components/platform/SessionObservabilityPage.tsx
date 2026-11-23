@@ -9,7 +9,8 @@
 // 硬约束：
 //   1. 只读：页面不提供任何创建/装载/终止/写操作入口。
 //   2. 不伪造：缺失字段显示「未记录」+ 后端 reason；无数据不补默认值。
-//   3. loadReport 的节点本地路径只折叠为「证据附注」（localPathNote），不作为数据来源或主字段。
+//   3. 装载报告（现网 evidence.loaded，兼容历史 evidence.loadReport）中的节点本地路径只折叠为
+//      「证据附注」（localPathNote），不作为数据来源或主字段。
 //   4. 执行证据只渲染 task_run.result.events 的摘要，不请求原始事件全量；DSH runtime session
 //      不从 events.sessionId 推断（实测该值为 taskId）。
 import { Fragment, useEffect, useMemo, useState } from 'react'
@@ -267,7 +268,7 @@ function SkillLoadSection({ skillLoad, missing }: { skillLoad: SessionSkillLoad;
       <span>missingReason <code>{skillLoad.missingReason ?? '—'}</code></span>
     </div>
     {skillLoad.missingReason && <MissingNote reason={skillLoad.missingReason} />}
-    {!hasReport && <p className="hint">装载报告为空：后端 readyEvidence.loadReport 没有 loaded / degraded / failures 条目。</p>}
+    {!hasReport && <p className="hint">装载报告为空：后端 Ready 证据的 evidence.loaded（兼容历史 evidence.loadReport）没有 loaded / degraded / failures 条目。</p>}
     {skillLoad.loaded.length > 0 && <div className="data-table-wrap obs-table-wrap">
       <table className="data-table obs-table">
         <thead><tr><th>type</th><th>ref</th><th>version</th><th>delivery（DTO 未返回）</th><th>status</th><th>materialized</th><th>contentDigest</th></tr></thead>
@@ -587,7 +588,7 @@ function SessionDetailBody({ data }: { data: SessionDetail }) {
         : <NullSection label="节点绑定" reason={reasonOf(data.missing, 'node', 'NODE_BINDING_NOT_RECORDED')} />}
     </ObsSection>
 
-    <ObsSection number={6} eyebrow="SKILL LOAD REPORT" title="Skill 装载结果与失败原因" aside="market_ready_evidence.evidence.loadReport">
+    <ObsSection number={6} eyebrow="SKILL LOAD REPORT" title="Skill 装载结果与失败原因" aside="market_ready_evidence.evidence.loaded（现网顶层，兼容历史 evidence.loadReport）">
       <SkillLoadSection skillLoad={skillLoad} missing={data.missing} />
     </ObsSection>
 
