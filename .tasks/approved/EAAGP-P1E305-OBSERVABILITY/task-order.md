@@ -217,6 +217,24 @@ QA 记录：`docs/OBS-QA-验收记录-2026-11-23.md`（独立自签 JWT/只读 S
 
 依赖 OBS-6（同一文件），避免并行写冲突；完成后 OBS 才能进入升级 PASS 的复验。
 
+### 10.9 OBS-6（task-34）脱敏与截断 —— ACCEPTED（2026-11-23 20:45，合入 `4ba29ab`）
+
+- 改动：`session-observability.ts`（+50/−6）+ 测试（+193）；Manager 实跑 **16/16**
+- **N-1**：`redactNodeLocalPaths()` — 先屏蔽 https/http/ws/wss/ftp/ftps，再替换 Windows 绝对路径（含 `X:\\` JSON 转义）与 POSIX 前缀（`/home /opt /var /srv /root /tmp`）为 `[REDACTED_PATH]`；统一出口覆盖 args/result/errors/finalOutput
+  - 实测：`C:\eaagp\node-agent\artifacts\...` → `[REDACTED_PATH]`；URL 与相对路径未误伤；响应全文无 `node-agent`/`/opt/eaagp`
+- **N-6.1**：仅当确实无决策时追加 `PDP_DECISION_NOT_RECORDED`（有行时输出 `decision.decision=ALLOW` + `decisionId`）
+- **N-6.2**：tasks 21→20、toolCalls 104→100，分别输出顶层 `truncated=true` 与 `executionEvidence.truncated=true`
+- **偏差**：`file://` 未豁免（故意，防止本地路径逃逸）；控制台类型未加新字段（增量忽略）
+- **提交归属事故**：并行会话裸 `git commit` 把本卡暂存文件带入 `4ba29ab` → 内容以 blob 哈希核验（src `b82d918` / test `55e2ce3`）；**已记录教训：并行实施一律 `git commit -- <确切路径>`，禁止裸 commit**
+- 真机/浏览器复验 NOT RUN → 部署后由 Manager 验证
+
+### 10.10 流程教训（必须遵守）
+
+1. **禁止裸 `git commit`**：本批两次把他人/他卡暂存内容带走（一次 OBS-6 被带入 4ba29ab）。所有提交必须 `git commit -- <确切路径>` 或 `git commit -o <paths>`
+2. 并行写同一文件仍会互相污染工作区（OBS-6/OBS-7 期间 session-observability.ts 被多卡编辑）；**同文件改动必须串行派单**（OBS-9 已按此串行）
+3. 提交前必须核对 `git show --name-only <commit>`，确认只含本卡文件
+
+
 
 
 
