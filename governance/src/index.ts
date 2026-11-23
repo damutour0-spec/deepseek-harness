@@ -60,6 +60,7 @@ import { SecListingReviewClient } from './market/listing-sec-client.js';
 import { registerGrantApi } from './market/grant-api.js';
 import { registerDeliverySessions } from './delivery/session-api.js';
 import { registerSessionArtifactContent } from './delivery/session-artifact-content.js';
+import { registerSessionObservability } from './delivery/session-observability.js';
 import { registerTaskRunReview } from './task-run-review.js';
 import { registerTaskRunOfflineSweep } from './task-run-offline-sweep.js';
 import { registerLeaseSweep } from './lease-sweep.js';
@@ -188,6 +189,8 @@ registerGrantApi(app, pool);
 registerDeliverySessions(app, pool);
 // E3-7 P0 #3：ARTIFACT 条目内容下载（节点身份 + 会话绑定资源 + 会话未终止）。
 registerSessionArtifactContent(app, pool);
+// OBS-3（task-22）：租户级会话可观测性只读接口（人类只读 `mkt.session.read`，零写操作）。
+registerSessionObservability(app, pool);
 registerTaskRunReview(app, pool);    // TC-RUN-03 结果投递闸门 + ReviewHold（H-13 一期）
 registerTaskRunOfflineSweep(app, pool); // TC-P1-CLOSE-RUN-01 OQ-52 离线 Lease 到期收口 sweep（TERMINATED_UNCERTAIN）
 registerLeaseSweep(app, pool); // EAAGP-C2-LEASE C2-5(task-16) SessionLease 过期清扫（EXPIRED + generation+1，禁止误判成功）

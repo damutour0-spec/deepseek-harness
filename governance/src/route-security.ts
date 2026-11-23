@@ -465,6 +465,16 @@ export const ROUTE_SECURITY = {
       lease: 'renew',
     },
   }),
+  // EAAGP-P1E305-OBSERVABILITY / OBS-3（task-22）：租户级会话可观测性只读接口。
+  // 人类只读复用 `mkt.session.read`（不新增 Action）；tenantId 成员校验与只读语义由 handler 执行。
+  marketTenantSessionList: defineRoute({
+    id: 'mkt.tenant.session.list', family: 'market', method: 'GET', path: '/api/v1/tenants/:tenantId/sessions',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.collection', tenantScope: 'resource', audit: 'metadata', enforcement: 'route-guard', pep: 'requireAction(mkt.session.read) + tenant membership' },
+  }),
+  marketTenantSessionDetail: defineRoute({
+    id: 'mkt.tenant.session.detail', family: 'market', method: 'GET', path: '/api/v1/tenants/:tenantId/sessions/:sessionId',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'metadata', enforcement: 'route-guard', pep: 'requireAction(mkt.session.read) + tenant membership + 404 anti-enumeration' },
+  }),
 
   // ---------------- Connector：元数据发现／健康检查／变更提议（主体由 envelope 传播） ----------------
   connectorTest: defineRoute({

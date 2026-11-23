@@ -8,3 +8,6 @@ export * from './session-store.js';
 export * from './session-api.js';
 export * from './lease-renewal.js';
 export * from './session-artifact-content.js';
+// OBS-3（task-22）：租户级会话可观测性只读接口（列表 + 详情 + Task 追溯），
+// 依据 docs/contracts/session-observability.md；零写操作。
+export * from './session-observability.js';
