@@ -174,6 +174,26 @@ node --test --test-concurrency=1 test/*.test.mjs
   5. shadow 模式不启用完成门禁（显式回滚路径）→ 接受
 - 未处理 `/fail`、`/cancel`（不产生成功，范围外）→ 记录
 
+### 9.7 C2-3 评审（2026-11-23 14:50）：ACCEPTED（附 4 项裁定）
+
+- 提交 `d047314`：8 个授权路径（新增 `delivery/lease-renewal.ts` 1058 行；`session-lease.ts` 签名体增 generation/lastRenewedAt/grace；`session-api.ts` E-02 响应补字段并在末尾注册续租路由；`delivery/index.ts`；`route-security.ts` 登记 `mkt.session.lease.renew`；`node-agent.mjs` 单飞续租管理器 + 周期接线；两份新增测试）
+- Manager 独立复核：`tsc=0`；`lease-renew` **9/9**；回归（sweep+gate+binding+deliv-session-e2）**44/44**；node-agent `--check` OK 且全量 **124/124** ✅
+- AC-6 证据确认：续租后 `sequence+1`、`last_renewed_at` 推进、`expires_at` 延长、grace 清空、**`lease_generation` 不变**（有反例断言）；签名 Lease 复验通过；幂等重放返回首响应
+- AC-7 证据确认：可重试失败 → `LEASE_RENEW_UNAVAILABLE`(503) + grace 写入；宽限结束仍失败 → `LEASE_RENEW_FAILED`(409) + Lease `EXPIRED`(generation+1) + TaskRun 走合法终止链 + binding `REVOKED`；与 `LEASE_EXPIRED` 可区分
+- node-agent 单飞确认：并发 `renew×2 + tick` 仅 1 次请求；网络失败不退出、指数退避；`LEASE_GENERATION_STALE` 后停止；全程 mTLS
+
+**偏差裁定**：
+1. **资源门禁 `mode:'ACTION'` 而非 `phase=RENEW`** → **接受**：`evaluateDshResourceAccess` 只有 LIST/ACTION（RENEW 仅在未提交且禁改的 evaluator 内），额外补 Grant ACTIVE 校验，AC 不受影响
+2. **宽限到期未接入周期 sweep**（仅惰性触发）→ **接受现状 + 立卡 `C2-8`** 补齐（节点死亡时「宽限→终止」有语义空窗，虽最终由 expires_at 清扫收口）
+3. **TaskRun 结果回传未携带 `leaseGeneration`** → **不再需要单独卡**：C2-7 的完成路径门禁已在服务端以「binding.generation vs lease.generation」达成同等防陈旧效果
+4. **legacy `request_idempotency` 钩子可能掩盖「同键异载荷 409」** → **记录为集成风险**，要求 QA 在真实环境验证（已并入 C2-QA 检查项）
+5. **重复续租失败不无限延长宽限**（保留首次截止）→ **接受**（防永久续命，符合「不得静默继续」）
+6. `LEASE_RENEW_FAILED` / `LEASE_RENEW_UNAVAILABLE` 为租约域细码、不进 `TARGET_ERROR_CODES` → 接受
+7. `route-security` 已登记续租路由（principal node / tenantScope resource / audit sensitive，action 复用 `mkt.session.heartbeat` 且 `operation='lease.renew'` 审计区分）→ **接受，同时闭合 C2-5 跟进项 2**
+
+**C2 五条语义当前状态**：①②③④（待）⑤ 已实现；②③⑤ 已 ACCEPTED；①④ 与 ②的 sweep 收口待 C2-4/C2-8。
+
+
 
 
 
