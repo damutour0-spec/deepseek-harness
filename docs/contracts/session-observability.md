@@ -132,7 +132,7 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
   "node": {
     "resourceId": "…", "nodeId": "node-01", "runtimeInstanceId": "dsh-01",
     "registrationStatus": "REGISTERED", "attestationDigest": "sha256:…",
-    "runtime": { "runtimeVersion": "0.2.1-rc.3", "observedArtifactId": "ba.001", "observedDigest": "sha256:…", "status": "ready", "acceptNewTasks": true },
+    "runtime": { "runtimeVersion": "0.2.1-rc.3", "observedArtifactId": "ba.001", "observedDigest": "sha256:…", "status": "ready", "acceptNewTasks": true, "lastHeartbeat": "2026-11-23T04:22:40.000Z" },
     "assignment": { "assignmentId": "asg.…", "state": "ready", "desiredReleaseId": "rel.001", "observedArtifactId": "ba.001", "observedDigest": "sha256:…", "acceptNewTasks": true, "lastHeartbeat": "…" }
   },
   "skillLoad": {
@@ -144,6 +144,7 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
     "missingReason": null
   },
   "runtimeSession": {
+    "taskRunId": null,
     "runtimeSessionRef": null,
     "status": null,
     "startedAt": null,
@@ -168,6 +169,7 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
       }
     }
   ],
+  "truncated": false,
   "lifecycle": [
     { "at": "…", "event": "SESSION_CREATED", "source": "market_session.created_at" },
     { "at": "…", "event": "MANIFEST_ISSUED", "source": "market_session_manifest.issued_at" },
@@ -181,6 +183,18 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 }
 ```
 
+### 4.1.1 补充字段登记（OBS QA N-10，2026-11-23）
+
+以下 3 个字段**实现已输出**，此前 DTO 骨架未登记；以代码事实为准补登记（类型/语义/缺失表现）：
+
+| 字段 | 类型 | 语义（代码事实） | 缺失/边界 |
+|---|---|---|---|
+| `truncated`（详情顶层） | boolean | 详情响应顶层字段；`task_run` 总数 > `MAX_TASKS=20` 时为 `true`，`tasks[]` 只返回最近 20 条；**仅表示 tasks 列表截断**。⚠️ QA N-10 表格写“tasks>20 或 toolCalls>100 时为 true”，但代码事实（`session-observability.ts` L1063/L1134）**只按 tasks 数量**；toolCalls/摘要截断由各任务 `executionEvidence.truncated` 表示（§5.1）。本契约以代码事实为准 | 始终存在（`false`/`true`），不缺失 |
+| `runtimeSession.taskRunId` | string \| null | 提供 `runtimeSessionRef` 的**首个** task 的 `task_run.id`（`buildRuntimeSession` 遍历 tasks，取第一个非空 `runtime_session_ref`）；与同段 `runtimeSessionRef` 同源 | 无任何 task 有 ref → `null` + `missingReason=RUNTIME_SESSION_NOT_RECORDED`；不会出现 `ref` 非空而 `taskRunId` 为 null |
+| `node.runtime.lastHeartbeat` | ISO string \| null | 来自 `runtime_instance.last_heartbeat`（DB 快照，**不是实时探测节点**）；仅当资源通过 `flt_dsh_resource.runtime_instance_id` LEFT JOIN 到 `runtime_instance` 时 `node.runtime` 存在 | `node` 缺失 → `node:null`；`node.runtime=null`（无 runtime_instance）时字段不存在，无独立 reason；`last_heartbeat` 为 NULL → `null` |
+
+> 已有但易混淆的字段：`node.assignment.lastHeartbeat` 来自 `runtime_assignments.last_heartbeat`（Assignment 心跳），**与 `node.runtime.lastHeartbeat`（RuntimeInstance 心跳）不同源**，不要混用。
+
 ### 4.2 9 类信息 ← DB 字段来源矩阵
 
 | # | 9 类信息 | DTO 段 | 主数据源（表/列） | 回退/缺失 |
@@ -189,9 +203,9 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 | 2 | AssetVersion 与 Capability Plugin 依赖 | `assets` | `role_package_assets(asset_version_id,usage_type)` → `asset_version(id,version,content_digest,eval_status)` → `asset_definition(id,name,kind)`；`asset_dependencies(source_version_id,target_version_id,relation_type)`；`market_session_manifest.manifest.entries`（SKILL/TOOL/KB/…） | 无行 → `assets:null` + `ASSET_DEPENDENCIES_NOT_RECORDED` |
 | 3 | SessionManifest 完整内容 + digest | `manifest` | `market_session_manifest(manifest,digest,schema_version,status,signing_key_id,issued_at)`（取 ACTIVE） | 缺失 → `MANIFEST_NOT_RECORDED` |
 | 4 | PDP 授权结果 | `authorization` | `market_session_manifest.manifest.authorization`（grantId/allowedCapabilities/policyVersion/toolExecutionModes/dataFlowPolicy）+ `market_grant(status,allowed_capabilities,capability_digest,environment_constraints,approval_id)`；`authorization_decisions`（若未来写入） | 无决策行 → `decision:null` + `PDP_DECISION_NOT_RECORDED`（快照仍返回，不 500） |
-| 5 | 节点部署与激活状态（Assignment/observed） | `node` | `market_session.resource_id` → `flt_dsh_resource(resource_id,node_id,runtime_instance_id,registration_status,attestation_digest,tenant_binding)` → `runtime_instance(runtime_version,observed_artifact_id,observed_digest,status,accept_new_tasks)` → `runtime_assignments(runtime_instance_id,role_id,state,desired_release_id,observed_*,accept_new_tasks,last_heartbeat)` | `NODE_BINDING_NOT_RECORDED` / `ASSIGNMENT_NOT_RECORDED` |
+| 5 | 节点部署与激活状态（Assignment/observed） | `node` | `market_session.resource_id` → `flt_dsh_resource(resource_id,node_id,runtime_instance_id,registration_status,attestation_digest,tenant_binding)` → `runtime_instance(runtime_version,observed_artifact_id,observed_digest,status,accept_new_tasks,last_heartbeat)` → `runtime_assignments(runtime_instance_id,role_id,state,desired_release_id,observed_*,accept_new_tasks,last_heartbeat)` | `NODE_BINDING_NOT_RECORDED` / `ASSIGNMENT_NOT_RECORDED`；`node.runtime.lastHeartbeat` 为 DB 快照，不是实时探测 |
 | 6 | Skill 装载结果与失败原因 | `skillLoad` | `market_ready_evidence`（取该 session 最近一次）的 `status/error_code/received_at` + 装载报告：**现网写侧为 `evidence.loaded`/`evidence.degraded`/`evidence.failures`（顶层）**；历史/契约形状为 `evidence.loadReport.loaded/degraded/failures`。读取兼容两者：`asObject(evidence.loadReport) ?? evidence`（N-4） | 无证据 → `READY_EVIDENCE_NOT_RECORDED`；`path` 仅 `localPathNote`，不解析/不读取；**写侧维持现状，不在本卡改节点/写路径** |
-| 7 | DSH Runtime Session 关联 | `runtimeSession` | **task-21 v51**：`task_run.runtime_session_ref/runtime_session_status/runtime_started_at/runtime_ended_at`（或等价 link 表，本契约定稿为**列**，见 §6） | 未上报/历史 → `null` + `RUNTIME_SESSION_NOT_RECORDED`；**禁止**用 `events[*].sessionId` 推断 |
+| 7 | DSH Runtime Session 关联 | `runtimeSession` | **task-21 v51**：`task_run.runtime_session_ref/runtime_session_status/runtime_started_at/runtime_ended_at`（或等价 link 表，本契约定稿为**列**，见 §6）；`runtimeSession.taskRunId` 取首个非空 ref 的 `task_run.id` | 未上报/历史 → `null` + `RUNTIME_SESSION_NOT_RECORDED`（`taskRunId` 同为 null）；**禁止**用 `events[*].sessionId` 推断 |
 | 8 | 关联 Task 与执行日志摘要 | `tasks[]` | `task_run(session_id,id,status,created_at,updated_at,result)`（C2-1 起 `session_id` 绑定）；`task_run_lease_binding(lease_id,lease_generation,status)`；摘要来自 `task_run.result.events` | 无绑定历史任务 → `tasks:[]` + `LEGACY_TASK_WITHOUT_SESSION_BINDING`；无 result.events → `available:false` + `EXECUTION_EVENTS_NOT_RECORDED` |
 | 9 | 生命周期时间线 | `lifecycle[]` | `market_session.created_at/updated_at/status`、`market_session_manifest.issued_at`、`market_lease.issued_at/expires_at/status`、`market_ready_evidence.received_at/status`、`task_run.created_at/updated_at/status`、`task_run_lease_binding.bound_at/released_at` | 缺段用 `TIMELINE_PARTIAL` 标注；不 500 |
 
@@ -207,7 +221,10 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
   - `tool/result` → `counts.toolResult`；提取结果摘要/成功标志。
   - 其他（`turn/start`、`turn/end`、PEP decision 等）→ `counts.other`。
 - 错误：事件中 `error`/失败 `tool/result`/任务 `result.error` → `errors[]`（`type/message/at`；message 截断、去敏）。
-- 截断：单摘要 ≤ 500 字符；`finalOutput.text` ≤ 2000 字符；`tasks[]` 最多返回最近 20 条；超出置 `truncated:true`。
+- 截断（两个层级，勿混用）：
+  1. **详情顶层 `truncated`**：仅表示 `tasks[]` 被截断（总数 > 20 时 `true`，只返回最近 20 条）；见 §4.1.1。
+  2. **`tasks[].executionEvidence.truncated`**：该任务的摘要（单摘要 ≤500 字符、`finalOutput.text` ≤2000 字符）或 `toolCalls` 超过 100 条时置 `true`。
+  - 代码事实：顶层 `truncated` 只按 tasks 数量，`toolCalls` 截断不升级为顶层 `truncated`（与 QA N-10 表述差异已在 §4.1.1 标注）。
 
 ### 5.2 缺失语义
 
@@ -340,3 +357,4 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 2026-11-23 | OBS QA **N-4**（落库字段名） | §2.2 F4、§4.2 #6、§10 #6：现网写侧为 `evidence.loaded/degraded/failures`（顶层），历史/契约为 `evidence.loadReport.*`；读取兼容两者（`asObject(loadReport) ?? evidence`），写侧维持现状 | **无代码变更**；仅契约措辞 |
 | 2026-11-23 | OBS QA **N-8**（只读审计） | §2.1 原则 5、§7 只读/审计：明确“零业务副作用 ≠ 零写入”；只读接口允许写 `authorization_decisions` 审计行，不得改业务状态表 | **无代码变更**；仅契约措辞 |
 | 2026-11-23 | OBS QA **N-7**（Demo 会话） | 契约侧仅交叉引用：历史会话无执行事件时 `EXECUTION_EVENTS_NOT_RECORDED` 属预期；Demo 会话选择在 Task Order §2 修正 | **无代码变更**；仅文档 |
+| 2026-11-23 | OBS QA **N-10**（未登记字段） | §4.1 DTO 补 3 字段：详情顶层 `truncated`（boolean，仅 tasks>20）、`runtimeSession.taskRunId`（string\|null）、`node.runtime.lastHeartbeat`（ISO\|null）；新增 §4.1.1 类型/语义/缺失表，§5.1 区分顶层/任务级截断；标注 QA N-10 表“toolCalls>100 也置顶层 truncated”与代码事实不一致（以代码为准） | **无代码变更**；仅契约文档补登记 |
