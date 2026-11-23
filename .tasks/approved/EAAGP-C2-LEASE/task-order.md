@@ -218,6 +218,16 @@ node --test --test-concurrency=1 test/*.test.mjs
 3. **要求**：任何在共享分支并行实施的卡，提交前必须复跑**同一文件族**的完整测试；Manager 在集成评审时核对 `git show --stat` 与逐文件结果
 4. 后续建议改用独立 worktree（`governance` 需 `node_modules`，可用 `git worktree add` + 复用根依赖或符号链接）
 
+### 9.11 C2-4 评审（2026-11-23 15:20）：ACCEPTED + C2-9 跟进
+
+- 提交 `823130f`：4 文件（`delivery/lease-occupancy.ts` 新增 405 行、`fleet-v1.ts` +32/−7、`lease-release.test.mjs` 603 行 11 用例、C2-7 测试 1 处断言更新）
+- Manager 独立复核：`git show --name-only` 无越界（基线因并行卡推进到 `fdd6b0b`，diff 无他人文件）；`tsc=0`；`lease-release` **11/11**；6 文件回归 **70/70** ✅
+- **断言变更确认为加强**：C2-7 测试改为断言 `RELEASED + TASK_COMPLETED + released_at 非空 + 无 ACTIVE 残留`（契约 §3.3），非削弱
+- AC-8 关键：两任务共用 lease 时结束其一 → 另一仍 ACTIVE、Session 不得释放（`ACTIVE_BINDINGS_REMAIN`）；两者结束但 lease 有效 → `LEASE_STILL_ACTIVE`；lease 结算后才释放 Session；幂等三态（`ALREADY_RELEASED`/`REVOKED_BY_LEASE_EVENT`/`SESSION_NOT_RELEASABLE`）
+- **缺口（已派单 C2-9 / task-29）**：`/result` ALLOW、复核 APPROVE、`/terminate` 的写入在 `task-run-review.ts`（本卡禁改），**不释放 binding** → 占用计数虚高、Session 释放误判、审计缺失；C2-9 在该文件 2–3 个 call site 同事务补 `releaseTaskRunLeaseBinding`
+- 接受偏差：额外映射 `TERMINATED_UNCERTAIN`；释放不受 shadow 影响；显式释放不撤销 ACTIVE lease（DELIV 单一写入方）；暂无 HTTP 端点（库函数交付）
+
+
 
 
 
