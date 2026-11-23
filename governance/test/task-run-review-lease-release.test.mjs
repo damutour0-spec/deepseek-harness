@@ -527,3 +527,214 @@ test('幂等（ALREADY_RELEASED）与「清扫已 REVOKED」跳过（REVOKED_BY_
   assert.equal(skip.auditWritten, false);
   assert.equal((await releaseAuditsOf(sweptRun)).length, 0);
 });
+
+// ============================================================================================
+// C2-10（task-30）：补齐 C2-9 遗留的两处同类缺陷 —— 复核 REJECT 与复核过期 expireReview。
+// 二者都把 TaskRun 收口为 TERMINATED 却不释放占用；本卡在状态写入的同一事务内补释放，
+// 原因映射沿用 `TASK_TERMINAL_RELEASE_REASONS`（TERMINATED → TASK_TERMINATED），锁序
+// `task_run → binding → lease`。以下用例只新增，不改动上方 C2-9 既有断言。
+// ============================================================================================
+
+// 每个场景独立 session/lease（C2-10），避免与上方 C2-9 夹具交叉。
+const REJECT = { sessionId: 'ses.c210.reject', leaseId: 'lease.c210.reject', generation: 1 };
+const EXPIRE = { sessionId: 'ses.c210.expire', leaseId: 'lease.c210.expire', generation: 2 };
+const REJECT_REVOKED = { sessionId: 'ses.c210.reject-revoked', leaseId: 'lease.c210.reject-revoked', generation: 2 };
+const EXPIRE_REVOKED = { sessionId: 'ses.c210.expire-revoked', leaseId: 'lease.c210.expire-revoked', generation: 1 };
+
+/** A-3 到期：把复核任务保留期限推到过去，再由真实 /decide 路由触发 expireReview。 */
+async function expireReviewTask(reviewTaskId) {
+  await pool.query("UPDATE review_task SET expires_at=now()-interval '1 minute' WHERE id=$1", [reviewTaskId]);
+}
+
+/** 模拟 C2-5/DELIV 的租约事件先收口占用（binding ACTIVE → REVOKED，released_at/reason 由租约事件写入）。 */
+async function settleBindingByLeaseEvent(taskRunId, reason) {
+  await pool.query(
+    "UPDATE task_run_lease_binding SET status='REVOKED', release_reason=$2, released_at=now() WHERE task_run_id=$1 AND status='ACTIVE'",
+    [taskRunId, reason],
+  );
+}
+
+test('C2-10 复核 REJECT → binding RELEASED + TASK_TERMINATED + released_at（同事务，审计 1 条）', async (t) => {
+  await addFixture(REJECT);
+  const id = nextRunId('review-reject');
+  await startedRun(id, REJECT, HIGH_RISK_TARGET);
+
+  const submitted = await submitResult(id, { output: 'rejected candidate result' });
+  assert.equal(submitted.statusCode, 202, submitted.body);
+  const { reviewTaskId } = submitted.json();
+
+  const held = await latestBindingOf(id);
+  t.diagnostic(`[${id}] SQL while AWAITING_REVIEW: ${JSON.stringify(bindingEvidence(held))}`);
+  assert.equal(held.status, 'ACTIVE', 'AWAITING_REVIEW must keep the binding until a terminal state');
+  assert.equal((await releaseAuditsOf(id)).length, 0, 'no release audit before the rejection');
+
+  const rejected = await decideReview(reviewTaskId, 'REJECT');
+  t.diagnostic(`REJECT ${rejected.statusCode} ${rejected.body}`);
+  assert.equal(rejected.statusCode, 200, rejected.body);
+  assert.equal(rejected.json().decision, 'REJECT');
+  assert.equal(rejected.json().taskRunStatus, 'TERMINATED');
+  assert.equal(rejected.json().reason, 'REVIEW_REJECTED');
+  assert.equal(rejected.json().delivered, false);
+
+  const binding = await latestBindingOf(id);
+  t.diagnostic(`[${id}] SQL after REJECT: ${JSON.stringify(bindingEvidence(binding))}`);
+  assert.equal(binding.status, 'RELEASED', 'REJECT writes TERMINATED and must release the occupancy');
+  assert.equal(binding.release_reason, 'TASK_TERMINATED', 'terminal TERMINATED must map to TASK_TERMINATED');
+  assert.ok(binding.released_at, 'released_at must be written on release');
+  assert.equal(binding.lease_generation, REJECT.generation, 'release must not rewrite the binding generation snapshot');
+  assert.equal(await activeBindingOf(id), null, 'no ACTIVE binding may remain after REJECT');
+  assert.equal((await bindingRowsOf(id)).length, 1, 'release must not delete the binding row');
+  assert.equal((await taskRow(id)).status, 'TERMINATED');
+  assert.equal((await taskRow(id)).review_state, 'REJECTED');
+  assert.equal((await leaseRow(REJECT.leaseId)).status, 'ACTIVE', 'REJECT must not write market_lease');
+  assert.equal((await sessionRow(REJECT.sessionId)).status, 'READY');
+
+  const audits = await releaseAuditsOf(id);
+  t.diagnostic(`[${id}] release audits: ${JSON.stringify(audits.map((row) => row.scope))}`);
+  assert.equal(audits.length, 1, 'the REJECT release must be audited exactly once');
+  assert.equal(audits[0].action, LEASE_RELEASE_AUDIT_ACTION);
+  assert.equal(audits[0].scope.releaseReason, 'TASK_TERMINATED');
+  assert.equal(audits[0].scope.activeBindingsBefore, 1);
+  assert.equal(audits[0].scope.activeBindingsAfter, 0);
+  assert.equal(audits[0].scope.occupancy, 'IDLE');
+  assert.equal(audits[0].scope.leaseGeneration, REJECT.generation);
+
+  // 幂等：重复决策被 PENDING 校验拦下（409），不再释放、不再审计。
+  const replay = await decideReview(reviewTaskId, 'REJECT');
+  t.diagnostic(`REJECT replay ${replay.statusCode} ${replay.body}`);
+  assert.equal(replay.statusCode, 409, replay.body);
+  assert.equal(replay.json().error.code, 'REVIEW_TASK_NOT_PENDING');
+  assert.equal(iso((await latestBindingOf(id)).released_at), iso(binding.released_at));
+  assert.equal((await releaseAuditsOf(id)).length, 1);
+
+  // 补偿任务直接重放同一释放：ALREADY_RELEASED，不改写、不重复审计。
+  const repeat = await releaseTaskRunLeaseBinding(pool, id, 'TASK_TERMINATED');
+  t.diagnostic(`repeat release after REJECT=${JSON.stringify(repeat)}`);
+  assert.equal(repeat.action, 'ALREADY_RELEASED');
+  assert.equal(repeat.releaseReason, 'TASK_TERMINATED');
+  assert.equal(repeat.releasedAt, iso(binding.released_at));
+  assert.equal(repeat.auditWritten, false);
+  assert.equal((await releaseAuditsOf(id)).length, 1);
+});
+
+test('C2-10 复核过期 expireReview → binding RELEASED + TASK_TERMINATED + released_at（同事务，审计 1 条）', async (t) => {
+  await addFixture(EXPIRE);
+  const id = nextRunId('review-expire');
+  await startedRun(id, EXPIRE, HIGH_RISK_TARGET);
+
+  const submitted = await submitResult(id, { output: 'expired review candidate' });
+  assert.equal(submitted.statusCode, 202, submitted.body);
+  const { reviewTaskId } = submitted.json();
+
+  const held = await latestBindingOf(id);
+  t.diagnostic(`[${id}] SQL while AWAITING_REVIEW: ${JSON.stringify(bindingEvidence(held))}`);
+  assert.equal(held.status, 'ACTIVE');
+  assert.equal((await releaseAuditsOf(id)).length, 0, 'no release audit before expiry');
+
+  await expireReviewTask(reviewTaskId);
+  const expired = await decideReview(reviewTaskId, 'APPROVE');
+  t.diagnostic(`expireReview via /decide ${expired.statusCode} ${expired.body}`);
+  assert.equal(expired.statusCode, 410, expired.body);
+  assert.equal(expired.json().error.code, 'REVIEW_GATE_EXPIRED');
+
+  const binding = await latestBindingOf(id);
+  t.diagnostic(`[${id}] SQL after expireReview: ${JSON.stringify(bindingEvidence(binding))}`);
+  assert.equal(binding.status, 'RELEASED', 'expireReview writes TERMINATED and must release the occupancy');
+  assert.equal(binding.release_reason, 'TASK_TERMINATED');
+  assert.ok(binding.released_at, 'released_at must be written on release');
+  assert.equal(binding.lease_generation, EXPIRE.generation, 'release must not rewrite the binding generation snapshot');
+  assert.equal(await activeBindingOf(id), null);
+  assert.equal((await bindingRowsOf(id)).length, 1, 'release must not delete the binding row');
+
+  const run = await taskRow(id);
+  assert.equal(run.status, 'TERMINATED', 'expiry must not auto-approve');
+  assert.equal(run.review_state, 'EXPIRED');
+  assert.equal(run.termination.reason, 'REVIEW_EXPIRED_NOT_EFFECTIVE');
+  assert.equal((await rowOf('SELECT * FROM review_task WHERE id=$1', [reviewTaskId])).status, 'EXPIRED');
+  assert.equal((await leaseRow(EXPIRE.leaseId)).status, 'ACTIVE', 'expireReview must not write market_lease');
+  assert.equal((await sessionRow(EXPIRE.sessionId)).status, 'READY');
+
+  const audits = await releaseAuditsOf(id);
+  t.diagnostic(`[${id}] release audits: ${JSON.stringify(audits.map((row) => row.scope))}`);
+  assert.equal(audits.length, 1, 'the expireReview release must be audited exactly once');
+  assert.equal(audits[0].action, LEASE_RELEASE_AUDIT_ACTION);
+  assert.equal(audits[0].scope.releaseReason, 'TASK_TERMINATED');
+  assert.equal(audits[0].scope.activeBindingsBefore, 1);
+  assert.equal(audits[0].scope.activeBindingsAfter, 0);
+  assert.equal(audits[0].scope.occupancy, 'IDLE');
+  assert.equal(audits[0].scope.leaseGeneration, EXPIRE.generation);
+
+  // 幂等：已 EXPIRED 的复核不可再次决策；直接重放释放也不改写、不新增审计。
+  const replay = await decideReview(reviewTaskId, 'APPROVE');
+  t.diagnostic(`expireReview replay ${replay.statusCode} ${replay.body}`);
+  assert.equal(replay.statusCode, 409, replay.body);
+  assert.equal(replay.json().error.code, 'REVIEW_TASK_NOT_PENDING');
+  assert.equal(iso((await latestBindingOf(id)).released_at), iso(binding.released_at));
+  assert.equal((await releaseAuditsOf(id)).length, 1);
+
+  const repeat = await releaseTaskRunLeaseBinding(pool, id, 'TASK_TERMINATED');
+  t.diagnostic(`repeat release after expireReview=${JSON.stringify(repeat)}`);
+  assert.equal(repeat.action, 'ALREADY_RELEASED');
+  assert.equal(repeat.releaseReason, 'TASK_TERMINATED');
+  assert.equal(repeat.releasedAt, iso(binding.released_at));
+  assert.equal(repeat.auditWritten, false);
+  assert.equal((await releaseAuditsOf(id)).length, 1);
+});
+
+test('C2-10 binding 已被租约事件置 REVOKED → REJECT/expireReview 只读跳过（不改写、不新增审计）', async (t) => {
+  // --- A：REJECT 路径。
+  await addFixture(REJECT_REVOKED);
+  const rejectId = nextRunId('reject-revoked');
+  await startedRun(rejectId, REJECT_REVOKED, HIGH_RISK_TARGET);
+  const rejectedSubmit = await submitResult(rejectId, { output: 'lease settled before rejection' });
+  assert.equal(rejectedSubmit.statusCode, 202, rejectedSubmit.body);
+  const rejectedReviewTaskId = rejectedSubmit.json().reviewTaskId;
+
+  await settleBindingByLeaseEvent(rejectId, 'LEASE_REVOKED');
+  const revokedBefore = await latestBindingOf(rejectId);
+  const revokedAt = iso(revokedBefore.released_at);
+  t.diagnostic(`[${rejectId}] SQL before REJECT (lease event settled binding): ${JSON.stringify(bindingEvidence(revokedBefore))}`);
+  assert.equal(revokedBefore.status, 'REVOKED');
+  assert.equal(revokedBefore.release_reason, 'LEASE_REVOKED');
+
+  const rejected = await decideReview(rejectedReviewTaskId, 'REJECT');
+  t.diagnostic(`REJECT with REVOKED binding ${rejected.statusCode} ${rejected.body}`);
+  assert.equal(rejected.statusCode, 200, rejected.body);
+  assert.equal(rejected.json().taskRunStatus, 'TERMINATED');
+
+  const rejectedAfter = await latestBindingOf(rejectId);
+  t.diagnostic(`[${rejectId}] SQL after REJECT: ${JSON.stringify(bindingEvidence(rejectedAfter))}`);
+  assert.equal(rejectedAfter.status, 'REVOKED', 'REJECT must not rewrite a lease-event-settled binding');
+  assert.equal(rejectedAfter.release_reason, 'LEASE_REVOKED', 'the lease event reason must be preserved');
+  assert.equal(iso(rejectedAfter.released_at), revokedAt, 'the lease event released_at must be preserved');
+  assert.equal(await activeBindingOf(rejectId), null);
+  assert.equal((await releaseAuditsOf(rejectId)).length, 0, 'a skipped release must not write an audit event');
+
+  // --- B：expireReview 路径。
+  await addFixture(EXPIRE_REVOKED);
+  const expireId = nextRunId('expire-revoked');
+  await startedRun(expireId, EXPIRE_REVOKED, HIGH_RISK_TARGET);
+  const expiredSubmit = await submitResult(expireId, { output: 'lease settled before expiry' });
+  assert.equal(expiredSubmit.statusCode, 202, expiredSubmit.body);
+  const expiredReviewTaskId = expiredSubmit.json().reviewTaskId;
+
+  await settleBindingByLeaseEvent(expireId, 'LEASE_EXPIRED');
+  const expiredRevokedBefore = await latestBindingOf(expireId);
+  const expiredRevokedAt = iso(expiredRevokedBefore.released_at);
+  t.diagnostic(`[${expireId}] SQL before expireReview (lease event settled binding): ${JSON.stringify(bindingEvidence(expiredRevokedBefore))}`);
+  assert.equal(expiredRevokedBefore.status, 'REVOKED');
+
+  await expireReviewTask(expiredReviewTaskId);
+  const expired = await decideReview(expiredReviewTaskId, 'APPROVE');
+  t.diagnostic(`expireReview with REVOKED binding ${expired.statusCode} ${expired.body}`);
+  assert.equal(expired.statusCode, 410, expired.body);
+  assert.equal(expired.json().error.code, 'REVIEW_GATE_EXPIRED');
+
+  const expiredAfter = await latestBindingOf(expireId);
+  t.diagnostic(`[${expireId}] SQL after expireReview: ${JSON.stringify(bindingEvidence(expiredAfter))}`);
+  assert.equal(expiredAfter.status, 'REVOKED', 'expireReview must not rewrite a lease-event-settled binding');
+  assert.equal(expiredAfter.release_reason, 'LEASE_EXPIRED', 'the lease event reason must be preserved');
+  assert.equal(iso(expiredAfter.released_at), expiredRevokedAt, 'the lease event released_at must be preserved');
+  assert.equal(await activeBindingOf(expireId), null);
+  assert.equal((await releaseAuditsOf(expireId)).length, 0, 'a skipped release must not write an audit event');
+});

@@ -36,8 +36,10 @@ import { turnErrorOf } from './task-run-turn-error.js';
 import { assertCompletionLeaseGate } from './fleet-v1.js';
 // C2-9（task-29）：本文件的三条终态写入路径（/result ALLOW、复核 APPROVE、终止链）原先只写
 // `task_run.status` 而不释放 `task_run_lease_binding`，导致占用计数虚高、Session 释放误判
-// `ACTIVE_BINDINGS_REMAIN`、缺释放审计。以下三个 call site 在**状态写入同一事务**内补释放，
-// 原因映射与 `TASK_TERMINAL_RELEASE_REASONS` 一致，锁序保持 `task_run → binding → lease`。
+// `ACTIVE_BINDINGS_REMAIN`、缺释放审计。C2-9 先在三个 call site（/result ALLOW、复核 APPROVE、
+// 终止链）与**状态写入同一事务**内补释放；C2-10（task-30）补齐同类残留的另外两处（复核 REJECT、
+// 复核过期 expireReview），合计五个 call site。原因映射与 `TASK_TERMINAL_RELEASE_REASONS` 一致
+// （落库终态均为 TERMINATED → `TASK_TERMINATED`），锁序保持 `task_run → binding → lease`。
 import { releaseTaskRunLeaseBinding, TASK_TERMINAL_RELEASE_REASONS } from './delivery/lease-occupancy.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
@@ -498,7 +500,14 @@ export async function submitResult(pool: Pool, input: {
   }
 }
 
-async function expireReview(client: PoolClient, task: any, run: any, actor: string, now: Date): Promise<Record<string, unknown>> {
+async function expireReview(
+  client: PoolClient,
+  task: any,
+  run: any,
+  actor: string,
+  now: Date,
+  log?: { warn?: (info: Record<string, unknown>, message: string) => void },
+): Promise<Record<string, unknown>> {
   await client.query(
     `UPDATE review_task SET status='EXPIRED', decided_by=$2, decided_at=$3,
        decision_note='review gate exceeded reviewMaxHold; result not effective', updated_at=now()
@@ -520,6 +529,10 @@ async function expireReview(client: PoolClient, task: any, run: any, actor: stri
        termination=$2, updated_at=now() WHERE id=$1`,
     [task.task_run_id, JSON.stringify(termination)],
   );
+  // C2-10（task-30）：复核过期同样把运行收口为 TERMINATED，必须在其状态写入的同一事务内释放占用
+  // （落库终态 TERMINATED → reason=TASK_TERMINATED，与终止链/REJECT 同口径）。
+  // 复用 C2-4 幂等实现：清扫器已置 REVOKED 时只读跳过（REVOKED_BY_LEASE_EVENT），不改写、不重复审计。
+  await releaseTaskRunLeaseBinding(client, task.task_run_id, TASK_TERMINAL_RELEASE_REASONS.TERMINATED!, { logger: log });
   await auditEvent(client, task.tenant_id, task.task_run_id, 'REVIEW_GATE_EXPIRED', {
     taskRunId: task.task_run_id, reviewTaskId: task.id, gateId: task.gate_id,
     payloadHash: task.payload_hash, reason: 'REVIEW_EXPIRED_NOT_EFFECTIVE', delivered: false,
@@ -557,7 +570,7 @@ export async function decideReview(pool: Pool, input: {
 
     // A-3：超过 reviewMaxHoldMs 未决 → 闸门到期、结果不生效（不自动通过）。
     if (new Date(task.expires_at).getTime() <= now.getTime()) {
-      const expired = await expireReview(client, task, run, input.actor, now);
+      const expired = await expireReview(client, task, run, input.actor, now, input.log);
       await client.query('COMMIT');
       committed = true;
       throw { status: 410, code: 'REVIEW_GATE_EXPIRED', message: 'review gate expired; result is not effective', details: expired };
@@ -664,6 +677,10 @@ export async function decideReview(pool: Pool, input: {
       [task.task_run_id, JSON.stringify(termination)],
     );
     if (!terminated.rows[0]) throw fail(409, 'RUN_CONFLICT', 'concurrent update');
+    // C2-10（task-30）：REJECT 落 TERMINATED 后同一事务释放占用（落库终态 TERMINATED → TASK_TERMINATED）。
+    // 此前 REJECT 只写终态不释放，占用会永久留在 ACTIVE，Session 释放被判 ACTIVE_BINDINGS_REMAIN。
+    // 幂等：重复决策在 PENDING 校验处 409 拦截；租约事件已置 REVOKED 时只读跳过（不改写、不新增审计）。
+    await releaseTaskRunLeaseBinding(client, task.task_run_id, TASK_TERMINAL_RELEASE_REASONS.TERMINATED!, { logger: input.log });
     await auditEvent(client, task.tenant_id, task.task_run_id, 'REVIEW_REJECTED', {
       taskRunId: task.task_run_id, reviewTaskId: task.id, gateId: gate.id, decidedBy: input.actor,
       payloadHash: task.payload_hash, reason: 'REVIEW_REJECTED', delivered: false,
