@@ -33,6 +33,7 @@ import {
 } from './task-run-state.js';
 import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
 import { turnErrorOf } from './task-run-turn-error.js';
+import { assertCompletionLeaseGate } from './fleet-v1.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -288,6 +289,8 @@ export async function submitResult(pool: Pool, input: {
   riskProfile?: { riskClass?: string | null } | null;
   reviewPolicy?: { mode?: string | null } | null;
   now?: Date;
+  /** 仅用于门禁记录历史无绑定任务（C2-7）；生产传 req.log，测试可省略。 */
+  log?: { warn?: (info: Record<string, unknown>, message: string) => void };
 }): Promise<Record<string, unknown>> {
   const run = await loadRun(pool, input.taskRunId);
   if (!run) throw fail(404, 'RUN_NOT_FOUND', 'task run not found');
@@ -343,6 +346,12 @@ export async function submitResult(pool: Pool, input: {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // C2-7：先锁 task_run（锁序 task_run → binding → lease），在同一事务内复核 lease + generation，
+      // 过期/撤销/陈旧 generation 一律 409，绝不落 COMPLETED（契约 lease-generation.md §4.4 校验点 3）。
+      const lockedRow = (await client.query('SELECT * FROM task_run WHERE id=$1 FOR UPDATE', [input.taskRunId])).rows[0];
+      if (!lockedRow) throw fail(404, 'RUN_NOT_FOUND', 'task run not found');
+      if (lockedRow.status !== 'RUNNING') throw fail(409, 'RUN_CONFLICT', 'concurrent update');
+      await assertCompletionLeaseGate(client, lockedRow, input.log);
       assertTaskRunTransition('RUNNING', 'COMPLETED');
       const delivered = await deliverExactlyOnce(client, {
         tenantId, taskRunId: input.taskRunId, outputTarget: verdict.outputTarget,
@@ -393,6 +402,10 @@ export async function submitResult(pool: Pool, input: {
       };
     }
     if (row.status !== 'RUNNING') throw fail(409, 'RESULT_SUBMIT_INVALID_STATE', `result can only be submitted while RUNNING; current status ${row.status}`);
+
+    // C2-7：进入复核（RUNNING → AWAITING_REVIEW）同样不得绕过 lease + generation 门禁，
+    // 否则过期/撤销/陈旧 generation 的结果会在复核通过后被误判成功（契约 §4.4 校验点 3/§4.5）。
+    await assertCompletionLeaseGate(client, row, input.log);
 
     const pendingCount = await countPendingReviews(client, tenantId);
     if (pendingCount >= config.maxPendingReviews) {
@@ -514,6 +527,8 @@ export async function decideReview(pool: Pool, input: {
   note?: string | null;
   expectedPayloadHash?: string | null;
   now?: Date;
+  /** 仅用于门禁记录历史无绑定任务（C2-7）；生产传 req.log，测试可省略。 */
+  log?: { warn?: (info: Record<string, unknown>, message: string) => void };
 }): Promise<Record<string, unknown>> {
   const decision = String(input.decision ?? '').toUpperCase();
   if (decision !== 'APPROVE' && decision !== 'REJECT') throw fail(400, 'BAD_DECISION', 'decision must be APPROVE or REJECT');
@@ -560,6 +575,9 @@ export async function decideReview(pool: Pool, input: {
     }
 
     if (decision === 'APPROVE') {
+      // C2-7：复核通过会把运行收尾为 COMPLETED，必须与完成路径同样过 lease + generation 门禁：
+      // 复核期间 lease 过期/被撤销/代际推进 → 409，结果不投递、运行保持 AWAITING_REVIEW（不误判成功）。
+      await assertCompletionLeaseGate(client, run, input.log);
       await client.query(
         `UPDATE review_task SET status='APPROVED', decided_by=$2, decided_at=$3, decision_note=$4, updated_at=now()
          WHERE id=$1`,
@@ -913,6 +931,7 @@ export function registerTaskRunReview(app: FastifyInstance, pool: Pool) {
         outputTarget: body.outputTarget,
         riskProfile: body.riskProfile ?? null,
         reviewPolicy: body.reviewPolicy ?? null,
+        log: req.log,
       });
     } catch (error) {
       // TC-P1-CLOSE-RUN-01（OQ-52 Q4）：离线 sweep 收口后迟到的结果仍回 409、终态不变，只追加证据与审计。
@@ -980,6 +999,7 @@ export function registerTaskRunReview(app: FastifyInstance, pool: Pool) {
       actor: auth.userId!,
       note: body.reason ?? body.note ?? null,
       expectedPayloadHash: body.expectedPayloadHash ?? body.payloadHash ?? null,
+      log: req.log,
     });
     return reply.code(200).send(decided);
   }));

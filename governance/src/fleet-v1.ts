@@ -110,7 +110,46 @@ async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void>
     throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun has no ACTIVE task_run_lease_binding and cannot enter RUNNING' };
   }
 
-  // 2) Lease 行共享锁 + `expires_at <= now()` 由数据库判定（避免应用与数据库时钟偏差）。
+  // 2) Lease 有效性 + generation（与 C2-7 完成门禁共用同一实现，锁序 task_run → binding → lease）。
+  await assertBoundLeaseValid(db, task, binding, 'enter RUNNING');
+}
+
+type LeaseGateLogger = { warn?: (info: Record<string, unknown>, message: string) => void };
+
+/** 与状态迁移同事务执行的门禁开关（C2-2 RUNNING 门禁 / C2-7 完成门禁）。 */
+type TransitionGateOptions = {
+  runningLeaseGate?: boolean;
+  completionLeaseGate?: boolean;
+  logger?: LeaseGateLogger;
+};
+
+/** 占用关系行（task_run_lease_binding）在门禁内需要的最小投影。 */
+type LeaseBindingRow = {
+  binding_id: string;
+  lease_id: string;
+  tenant_id: string;
+  session_id: string;
+  lease_generation: number;
+};
+
+/**
+ * RUNNING 门禁与完成/结果上报门禁共用的「绑定 Lease 有效性 + generation」校验。
+ *
+ * 调用方约束（与契约 §4.4 一致）：
+ * - 必须在**与状态/结果落库同一事务**内调用；
+ * - 调用前必须已按 `task_run → task_run_lease_binding → market_lease` 顺序持有行锁，
+ *   本函数只补 `FOR SHARE` lease 锁，绝不反向先锁 lease；
+ * - 失败一律抛结构化 409/403/404，调用方事务回滚，状态/结果不变。
+ *
+ * @param attempt 动作短语，用于错误消息（如 `enter RUNNING`、`be reported as COMPLETED`）
+ */
+async function assertBoundLeaseValid(
+  db: LeaseGateDb,
+  task: any,
+  binding: LeaseBindingRow,
+  attempt: string,
+): Promise<void> {
+  // Lease 行共享锁 + `expires_at <= now()` 由数据库判定（避免应用与数据库时钟偏差）。
   const lease = (await db.query(
     `SELECT lease_id,tenant_id,session_id,status,lease_generation,(expires_at <= now()) AS expired
        FROM market_lease WHERE lease_id=$1 FOR SHARE`,
@@ -121,7 +160,7 @@ async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void>
     throw { status: 404, code: 'LEASE_NOT_FOUND', message: 'session lease bound to this TaskRun no longer exists' };
   }
 
-  // 3) 同租户：以节点租户（task_run → runtime_instance → node）为权威，degrade 到 binding 快照。
+  // 同租户：以节点租户（task_run → runtime_instance → node）为权威，degrade 到 binding 快照。
   const tenantRow = (await db.query(
     `SELECT n.tenant_id FROM task_run t
        JOIN runtime_instance ri ON ri.id=t.runtime_instance_id
@@ -139,7 +178,7 @@ async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void>
     };
   }
 
-  // 4) 属于绑定的 session（binding 为权威，lease 必须与其一致）。
+  // 属于绑定的 session（binding 为权威，lease 必须与其一致）。
   if (lease.session_id !== binding.session_id) {
     throw {
       status: 409,
@@ -149,12 +188,12 @@ async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void>
     };
   }
 
-  // 5) 状态 + 有效期：非 ACTIVE 拒绝；ACTIVE 但已过期（含已清扫为 EXPIRED）→ LEASE_EXPIRED。
+  // 状态 + 有效期：非 ACTIVE 拒绝；ACTIVE 但已过期（含已清扫为 EXPIRED）→ LEASE_EXPIRED。
   if (lease.status === 'REVOKED' || lease.status === 'ISSUED' || lease.status === 'OFFLINE_HALTED') {
     throw {
       status: 409,
       code: 'LEASE_NOT_ACTIVE',
-      message: `session lease status ${lease.status} cannot enter RUNNING`,
+      message: `session lease status ${lease.status} cannot ${attempt}`,
       details: { leaseId: lease.lease_id, leaseStatus: lease.status },
     };
   }
@@ -162,7 +201,7 @@ async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void>
     throw {
       status: 409,
       code: 'LEASE_EXPIRED',
-      message: 'session lease has expired; the TaskRun must not enter RUNNING',
+      message: `session lease has expired; the TaskRun must not ${attempt}`,
       details: { leaseId: lease.lease_id, leaseStatus: lease.status },
     };
   }
@@ -170,12 +209,12 @@ async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void>
     throw {
       status: 409,
       code: 'LEASE_NOT_ACTIVE',
-      message: `session lease status ${lease.status} cannot enter RUNNING`,
+      message: `session lease status ${lease.status} cannot ${attempt}`,
       details: { leaseId: lease.lease_id, leaseStatus: lease.status },
     };
   }
 
-  // 6) generation：绑定时快照必须等于当前 lease 代际（普通续租不变，清扫/撤销/重签才 +1，契约 §4.2）。
+  // generation：绑定时快照必须等于当前 lease 代际（普通续租不变，清扫/撤销/重签才 +1，契约 §4.2）。
   const bindingGeneration = Number(binding.lease_generation);
   const currentGeneration = Number(lease.lease_generation);
   if (!Number.isInteger(bindingGeneration) || bindingGeneration !== currentGeneration) {
@@ -186,6 +225,85 @@ async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void>
       details: { leaseId: lease.lease_id, bindingGeneration: binding.lease_generation, currentGeneration: lease.lease_generation },
     };
   }
+}
+
+/**
+ * C2-7（task-order C2-7 / AC-9 / AC-11）：完成与结果上报（`→ COMPLETED` / `→ AWAITING_REVIEW`）前的
+ * SessionLease + generation 门禁，与 `assertRunningLeaseGate` 同风格、同锁序。
+ *
+ * 契约依据：docs/contracts/lease-generation.md §3.3（任务终态前复核占用）、§4.4 校验点 3
+ * （complete/fail/late-report/termination evidence 回传 generation，陈旧执行者 `LEASE_GENERATION_STALE`）、
+ * §5（错误码归属：LEASE_* 由 DELIV 产生，RUN/FLT 只消费/透传，不新增目标码）。
+ *
+ * 行为：
+ * - **有 ACTIVE binding**：复核租户/session/status/有效期/generation（与 RUNNING 门禁同一实现），
+ *   失败 → 409/403/404；绝不落 COMPLETED、绝不进入 AWAITING_REVIEW。
+ * - **存在但非 ACTIVE 的 binding**（C2-5 清扫置 `REVOKED`，或生命周期释放置 `RELEASED`）：一律拒绝；
+ *   lease 已过期/已清扫 → `LEASE_EXPIRED`，否则 → `LEASE_NOT_ACTIVE`（卡片要求「binding REVOKED → 409」）。
+ * - **没有任何 binding**（C2 之前的历史任务，`session_id` 多为 NULL）：保持既有完成行为并记录一条
+ *   warn，**不得凭空 400/409 破坏历史任务**；历史 COMPLETED 记录永不改写（契约 §6.3）。
+ *
+ * 锁序（硬约束）：调用方已锁 `task_run`，本函数再锁 `task_run_lease_binding` → `market_lease`，
+ * 与 `assertRunningLeaseGate`、`lease-sweep.ts` 完全一致，避免与清扫/续租并发形成死锁环。
+ */
+export async function assertCompletionLeaseGate(
+  db: LeaseGateDb,
+  task: any,
+  logger?: LeaseGateLogger,
+): Promise<'ENFORCED' | 'SKIPPED_NO_BINDING'> {
+  // 1) 占用关系权威：只认 ACTIVE binding；与清扫/续租的排他写串行化（共享锁延续到事务提交）。
+  const binding: LeaseBindingRow | undefined = (await db.query(
+    `SELECT binding_id,lease_id,tenant_id,session_id,lease_generation
+       FROM task_run_lease_binding WHERE task_run_id=$1 AND status='ACTIVE' FOR SHARE`,
+    [task.id],
+  )).rows[0];
+  if (binding) {
+    await assertBoundLeaseValid(db, task, binding, 'be reported as COMPLETED');
+    return 'ENFORCED';
+  }
+
+  // 2) 没有 ACTIVE binding：区分「历史从未绑定」与「占用已被收口（REVOKED/RELEASED）」。
+  const settled: (LeaseBindingRow & { status: string; release_reason: string | null }) | undefined = (await db.query(
+    `SELECT binding_id,lease_id,tenant_id,session_id,lease_generation,status,release_reason
+       FROM task_run_lease_binding WHERE task_run_id=$1
+      ORDER BY bound_at DESC, binding_id DESC LIMIT 1`,
+    [task.id],
+  )).rows[0];
+  if (!settled) {
+    logger?.warn?.(
+      { taskRunId: task.id, sessionId: task.session_id ?? null, reason: 'NO_LEASE_BINDING' },
+      '[lease] completion without task_run_lease_binding: historical TaskRun keeps its pre-C2 behavior (not blocked)',
+    );
+    return 'SKIPPED_NO_BINDING';
+  }
+
+  // 3) 占用已 REVOKED/RELEASED：先按同一锁序锁住其 lease 行，再按契约 §5 给出最精确的错误码。
+  const lease = (await db.query(
+    `SELECT lease_id,status,lease_generation,(expires_at <= now()) AS expired
+       FROM market_lease WHERE lease_id=$1 FOR SHARE`,
+    [settled.lease_id],
+  )).rows[0];
+  const details = {
+    bindingId: settled.binding_id,
+    bindingStatus: settled.status,
+    releaseReason: settled.release_reason ?? null,
+    leaseId: settled.lease_id,
+    leaseStatus: lease?.status ?? null,
+  };
+  if (lease && (lease.status === 'EXPIRED' || lease.expired)) {
+    throw {
+      status: 409,
+      code: 'LEASE_EXPIRED',
+      message: 'session lease has expired; the TaskRun must not be reported as COMPLETED',
+      details,
+    };
+  }
+  throw {
+    status: 409,
+    code: 'LEASE_NOT_ACTIVE',
+    message: `task_run_lease_binding status ${settled.status} no longer allows a successful result`,
+    details,
+  };
 }
 
 export function registerFleetV1(app: FastifyInstance, pool: Pool) {
@@ -712,14 +830,25 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
 
   /**
    * C2-2（task-13）：`DISPATCHING → RUNNING` 的 Lease 门禁与状态迁移必须**同一事务**（契约 §4.4 校验点 2）。
+   * C2-7（本卡）：`→ COMPLETED` 的完成门禁同样与状态落库同一事务（契约 §4.4 校验点 3）。
    * 其它目标状态保持既有行为（不引入事务，避免无关行为变化）。
    */
-  async function transitionTaskRun(id: string, to: string, checkpointRef?: string, result?: unknown): Promise<any> {
-    if (to === 'RUNNING' && leaseBindingEnforced()) {
+  async function transitionTaskRun(
+    id: string,
+    to: string,
+    checkpointRef?: string,
+    result?: unknown,
+    logger?: LeaseGateLogger,
+  ): Promise<any> {
+    const runningLeaseGate = to === 'RUNNING' && leaseBindingEnforced();
+    const completionLeaseGate = to === 'COMPLETED' && leaseBindingEnforced();
+    if (runningLeaseGate || completionLeaseGate) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const row = await applyTaskRunTransition(client, id, to, checkpointRef, result, true);
+        const row = await applyTaskRunTransition(client, id, to, checkpointRef, result, {
+          runningLeaseGate, completionLeaseGate, logger,
+        });
         await client.query('COMMIT');
         return row;
       } catch (e) {
@@ -729,7 +858,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         client.release();
       }
     }
-    return applyTaskRunTransition(pool, id, to, checkpointRef, result, false);
+    return applyTaskRunTransition(pool, id, to, checkpointRef, result, { logger });
   }
 
   async function applyTaskRunTransition(
@@ -738,9 +867,11 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     to: string,
     checkpointRef: string | undefined,
     result: unknown,
-    leaseGateInTransaction: boolean,
+    options: TransitionGateOptions = {},
   ): Promise<any> {
-    const cur = await db.query(leaseGateInTransaction ? 'SELECT * FROM task_run WHERE id=$1 FOR UPDATE' : 'SELECT * FROM task_run WHERE id=$1', [id]);
+    // 门禁要求与写入同事务，且先锁 task_run（锁序 task_run → binding → lease）。
+    const lockTaskRun = options.runningLeaseGate === true || options.completionLeaseGate === true;
+    const cur = await db.query(lockTaskRun ? 'SELECT * FROM task_run WHERE id=$1 FOR UPDATE' : 'SELECT * FROM task_run WHERE id=$1', [id]);
     if (!cur.rows[0]) throw { status: 404, code: 'RUN_NOT_FOUND', message: 'task run not found' };
     const task = cur.rows[0];
     const from = task.status as string;
@@ -749,12 +880,17 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     }
     // C2-1：进入执行前必须有 ACTIVE binding；同时覆盖历史卡在 DISPATCHING 的无绑定任务（start → RUNNING）。
     // RUNNING 的绑定/租约/代际校验已并入同一事务（assertRunningLeaseGate），此处不重复。
-    if ((to === 'DISPATCHING' || to === 'RUNNING') && leaseBindingEnforced() && !leaseGateInTransaction) {
+    if ((to === 'DISPATCHING' || to === 'RUNNING') && leaseBindingEnforced() && !options.runningLeaseGate) {
       await assertTaskRunLeaseBound(task);
     }
     // C2-2：RUNNING 前门禁——binding ACTIVE、同租户、同 session、status ACTIVE、未过期、generation 一致。
-    if (leaseGateInTransaction && to === 'RUNNING') {
+    if (options.runningLeaseGate && to === 'RUNNING') {
       await assertRunningLeaseGate(db, task);
+    }
+    // C2-7：完成路径门禁——过期/撤销/陈旧 generation 一律 409，绝不落 COMPLETED；
+    // 历史无绑定任务保持既有行为（门禁内部记录 warn 后返回 SKIPPED_NO_BINDING）。
+    if (options.completionLeaseGate && to === 'COMPLETED') {
+      await assertCompletionLeaseGate(db, task, options.logger);
     }
     if (to === 'DISPATCHING' && task.assignment_id) {
       assertAssignmentReady(await loadAssignment(task.assignment_id), task.package_release_id);
@@ -819,7 +955,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     if (turnError) {
       throw { status: 422, code: 'TURN_ENDED_WITH_ERROR', message: `turn/end.reason.kind=error cannot be completed (${turnError.code}); report failure via POST /api/v1/task-runs/:id/fail` };
     }
-    return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result);
+    return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result, req.log);
   }));
   app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));
   app.post('/api/v1/task-runs/:id/cancel', wrapRun(async (req) => {
