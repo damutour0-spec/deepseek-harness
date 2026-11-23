@@ -191,6 +191,10 @@ export interface RenewLeaseResult {
  * C2-LEASE（task-14）：普通续租**不递增** `leaseGeneration`（硬规则，契约 lease-generation §4.2）；
  * 同一行更新语义由持久化层完成，本函数只产出新签名体：`lastRenewedAt=now`、
  * `renewalGraceUntil=null`、generation 沿用当前值。
+ *
+ * C2-11（QA N-2）：`issuedAt` 是**首次签发时刻，不可变**——续租只推进
+ * `sequence`/`expiresAt`/`renewAfter`/`lastRenewedAt`，由 `lastRenewedAt` 表达续租时刻；
+ * 签名体与 `market_lease.issued_at` 列都保留原值（禁止续租覆写签发时间）。
  */
 export function renewSessionLease(current: SessionLease, input: RenewLeaseInput): RenewLeaseResult {
   const now = nowMs(input.now);
@@ -220,7 +224,8 @@ export function renewSessionLease(current: SessionLease, input: RenewLeaseInput)
   const body: Omit<SessionLease, 'signature'> = {
     ...currentBody,
     sequence: current.sequence + 1,
-    issuedAt: iso(now),
+    // C2-11（QA N-2）：issuedAt 保留首次签发时刻（不可变）；续租时刻记在 lastRenewedAt。
+    issuedAt: current.issuedAt,
     expiresAt: iso(now + ttlSeconds * 1000),
     renewAfter: renewAfterFor(now, ttlSeconds),
     ttlSeconds,

@@ -26,6 +26,7 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 import { registerDeliverySessions } from '../src/delivery/session-api.ts';
 import { verifySessionLease } from '../src/delivery/session-lease.ts';
+import { registerV1 } from '../src/v1.ts';
 import {
   LEASE_RENEW_FAILED,
   LEASE_RENEW_UNAVAILABLE,
@@ -554,4 +555,202 @@ test('审计口径：续租事件不得与既有 heartbeat 混为一谈（operat
     assert.equal(scope?.operation, 'lease.renew');
     assert.ok(['LEASE_RENEWED', 'LEASE_GRACE_ENTERED', 'LEASE_RENEW_FAILED', 'LEASE_EXPIRED', 'LEASE_GRACE_CLEARED', 'LEASE_GENERATION_STALE'].includes(scope?.event));
   }
+});
+
+// ==================== EAAGP-C2-LEASE / C2-11（QA N-1/N-2）回归 ====================
+//
+// N-1（阻塞缺陷）：`v1.ts` 的 legacy 全局幂等钩子（`request_idempotency`，key 全局非租户隔离）
+// 曾抢先截获续租端点，导致「首响应 2xx 后同键异载荷」被 200 回放、跨会话同键返回他会话租约、
+// 会话创建 Key 回放 202 会话 body。以下用例在**同时注册 registerV1（旧钩子）+ registerDeliverySessions**
+// 的真实组合应用上执行（既有用例的 app 只注册 delivery，无法复现该缺陷）。
+//
+// N-2：续租必须保留原始 issuedAt（不可变），只推进 lastRenewedAt/expiresAt/renewAfter/sequence。
+
+const D1 = {
+  payload: { sessionId: 'ses.c23.d1.payload', leaseId: 'lease.c23.d1.payload' },
+  sessionKey: { sessionId: 'ses.c23.d1.session-key', leaseId: 'lease.c23.d1.session-key' },
+  crossA: { sessionId: 'ses.c23.d1.cross-a', leaseId: 'lease.c23.d1.cross-a' },
+  crossB: { sessionId: 'ses.c23.d1.cross-b', leaseId: 'lease.c23.d1.cross-b' },
+  issuedAt: { sessionId: 'ses.c23.d1.issued-at', leaseId: 'lease.c23.d1.issued-at' },
+};
+
+/** 组合应用：先装 v1.ts 旧全局钩子，再装 delivery 续租路由（与 index.ts 注册顺序一致）。 */
+function makeLegacyV1App(instancePool) {
+  const instance = Fastify({ logger: false });
+  instance.addHook('onRequest', async (req) => {
+    const nodeId = req.headers['x-node'];
+    if (nodeId) {
+      const tenant = String(req.headers['x-tenant'] ?? TENANT);
+      req.auth = { nodeId: String(nodeId), tenantId: tenant };
+      return;
+    }
+    req.auth = {};
+  });
+  registerV1(instance, instancePool);
+  registerDeliverySessions(instance, instancePool);
+  return instance;
+}
+
+const renewUrl = (sessionId) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}/lease/renew`;
+
+function renewOn(instance, sessionId, payload, { nodeId = NODE_ID, key, tenant = TENANT } = {}) {
+  return instance.inject({
+    method: 'POST',
+    url: renewUrl(sessionId),
+    headers: { ...nodeHeaders(nodeId, tenant), 'idempotency-key': key },
+    payload,
+  });
+}
+
+async function seedLeaseFixture(fixture, options = {}) {
+  const client = await pool.connect();
+  try {
+    await insertSessionAndLease(client, { ...fixture, ...options });
+  } finally {
+    client.release();
+  }
+}
+
+const legacyRows = async (key) => (await pool.query('SELECT * FROM request_idempotency WHERE key=$1', [key])).rows;
+
+test('C2-11 D1：首响应 2xx 后同键异载荷 → 409（legacy 钩子不得回放 200）', async (t) => {
+  await seedLeaseFixture(D1.payload);
+  const instance = makeLegacyV1App(pool);
+  await instance.ready();
+  try {
+    const key = 'idem.c23.d1.reused-after-2xx';
+    const firstPayload = { leaseId: D1.payload.leaseId, presentedSequence: 1, leaseGeneration: 1, ttlSeconds: 300 };
+    const first = await renewOn(instance, D1.payload.sessionId, firstPayload, { key });
+    t.diagnostic(`D1 first ${first.statusCode} ${first.body}`);
+    assert.equal(first.statusCode, 200, first.body);
+    const firstBody = first.json();
+    assert.equal(firstBody.sequence, 2);
+
+    // 关键回归（QA Q9）：首响应是 2xx，同键异载荷必须由路由级会话作用域幂等判 409，
+    // 而不是被 legacy 全局钩子 200 回放首次响应。
+    const conflictPayload = { ...firstPayload, presentedSequence: 2 };
+    const conflict = await renewOn(instance, D1.payload.sessionId, conflictPayload, { key });
+    t.diagnostic(`D1 conflict ${conflict.statusCode} ${conflict.body}`);
+    assert.equal(conflict.statusCode, 409, conflict.body);
+    assert.equal(errorCodeOf(conflict), 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD');
+    assert.equal(conflict.json().leaseId, undefined, 'a 409 conflict body must not carry a replayed lease');
+
+    // 旧全局键空间不得再记录续租 Key（否则同键重放/跨会话会被旧钩子再次污染）。
+    assert.equal((await legacyRows(key)).length, 0, 'legacy request_idempotency must not store renewal keys');
+
+    // 同键同载荷仍须重放首响应，且带路由级幂等头（证明续租回归 canonical 幂等）。
+    const replay = await renewOn(instance, D1.payload.sessionId, firstPayload, { key });
+    t.diagnostic(`D1 replay ${replay.statusCode} ${replay.body}`);
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal(replay.headers['idempotent-replay'], 'true');
+    assert.deepEqual(replay.json(), firstBody);
+    const after = await leaseRow(D1.payload.leaseId);
+    assert.equal(after.sequence, 2, 'replay/conflict must not renew again');
+  } finally {
+    await instance.close();
+  }
+});
+
+test('C2-11 D1：用「会话创建」的 Idempotency-Key 调续租 → 409，不得回放会话 body', async () => {
+  await seedLeaseFixture(D1.sessionKey);
+  // 生产缺陷现场：会话创建经旧钩子在其全局表写入 202 + 会话创建 body（QA Q10）。
+  const key = 'idem.c23.d1.session-create';
+  const sessionCreateBody = {
+    sessionId: 'ses.c23.d1.session-created',
+    taskId: null,
+    status: 'MANIFEST_READY',
+    lease: null,
+  };
+  await pool.query('INSERT INTO request_idempotency (key, response) VALUES ($1,$2) ON CONFLICT (key) DO NOTHING', [
+    key, { status: 202, body: sessionCreateBody },
+  ]);
+  const instance = makeLegacyV1App(pool);
+  await instance.ready();
+  try {
+    const response = await renewOn(instance, D1.sessionKey.sessionId, {
+      leaseId: D1.sessionKey.leaseId, presentedSequence: 1, leaseGeneration: 1,
+    }, { key });
+    assert.equal(response.statusCode, 409, response.body);
+    assert.equal(errorCodeOf(response), 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD');
+    assert.notEqual(response.statusCode, 202, 'must not replay the session-creation response');
+    assert.notEqual(response.json().sessionId, sessionCreateBody.sessionId);
+    // 未执行续租：不得产生任何副作用。
+    const after = await leaseRow(D1.sessionKey.leaseId);
+    assert.equal(after.sequence, 1);
+  } finally {
+    await instance.close();
+  }
+});
+
+test('C2-11 D1：用会话 A 的续租 Key 对会话 B 的 lease 续租 → 409，不得 200 返回 A 的租约', async (t) => {
+  await seedLeaseFixture(D1.crossA);
+  await seedLeaseFixture(D1.crossB);
+  const instance = makeLegacyV1App(pool);
+  await instance.ready();
+  try {
+    const key = 'idem.c23.d1.cross-session';
+    const first = await renewOn(instance, D1.crossA.sessionId, {
+      leaseId: D1.crossA.leaseId, presentedSequence: 1, leaseGeneration: 1,
+    }, { key });
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(first.json().leaseId, D1.crossA.leaseId);
+
+    // QA Q11：同 Key 跨会话 → 必须 409，不得 200 回放 A 的租约（旧钩子缺陷）。
+    const crossed = await renewOn(instance, D1.crossB.sessionId, {
+      leaseId: D1.crossB.leaseId, presentedSequence: 1, leaseGeneration: 1,
+    }, { key });
+    t.diagnostic(`D1 cross ${crossed.statusCode} ${crossed.body}`);
+    assert.equal(crossed.statusCode, 409, crossed.body);
+    assert.equal(errorCodeOf(crossed), 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD');
+    assert.notEqual(crossed.json().leaseId, D1.crossA.leaseId);
+
+    // 拒绝必须发生在副作用之前：A 保持首次续租结果，B 的 sequence 不得推进。
+    const aAfter = await leaseRow(D1.crossA.leaseId);
+    const bAfter = await leaseRow(D1.crossB.leaseId);
+    assert.equal(aAfter.sequence, 2);
+    assert.equal(bAfter.sequence, 1, 'cross-session key reuse must not renew session B');
+    assert.notEqual(aAfter.lease_id, bAfter.lease_id);
+  } finally {
+    await instance.close();
+  }
+});
+
+test('C2-11 D2：续租保留 issuedAt（不可变），推进 lastRenewedAt/sequence，generation 不变', async (t) => {
+  await seedLeaseFixture(D1.issuedAt);
+  const before = await leaseRow(D1.issuedAt.leaseId);
+  const startedAt = Date.now();
+  const response = await renew(D1.issuedAt.sessionId, {
+    leaseId: D1.issuedAt.leaseId,
+    presentedSequence: Number(before.sequence),
+    leaseGeneration: Number(before.lease_generation),
+    ttlSeconds: 300,
+  }, { key: 'idem.c23.d1.issued-at' });
+  t.diagnostic(`D2 ${response.statusCode} ${response.body}`);
+  assert.equal(response.statusCode, 200, response.body);
+  const body = response.json();
+  const after = await leaseRow(D1.issuedAt.leaseId);
+  const issuedBefore = before.issued_at.toISOString();
+
+  // issuedAt 是首次签发时刻：续租不得覆写（QA N-2）；列与签名体必须一致。
+  assert.equal(after.issued_at.toISOString(), issuedBefore, 'issued_at must be immutable across renewal');
+  assert.equal(body.issuedAt, issuedBefore);
+  assert.equal(after.lease.issuedAt, issuedBefore);
+  // 续租时刻改由 lastRenewedAt 表达。
+  assert.ok(after.last_renewed_at, 'last_renewed_at must advance');
+  assert.ok(after.last_renewed_at.getTime() >= startedAt - 2_000);
+  assert.equal(body.lastRenewedAt, after.last_renewed_at.toISOString());
+  assert.equal(after.lease.lastRenewedAt, after.last_renewed_at.toISOString());
+  assert.notEqual(body.issuedAt, body.lastRenewedAt);
+  // 其余推进项与 generation 规则保持。
+  assert.equal(after.sequence, Number(before.sequence) + 1);
+  assert.equal(body.sequence, Number(before.sequence) + 1);
+  assert.equal(Number(after.lease_generation), Number(before.lease_generation));
+  assert.equal(after.lease.leaseGeneration, Number(before.lease_generation));
+  assert.ok(after.expires_at.getTime() > before.expires_at.getTime());
+  assert.ok(Date.parse(after.renew_after) > before.renew_after.getTime());
+  assert.equal(verifySessionLease(after.lease, {
+    trustedKeys: [{ keyId: after.lease.signature?.keyId, publicKey: leasePublicPem }],
+    now: new Date(),
+    requireActive: true,
+  }).ok, true);
 });

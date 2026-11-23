@@ -44,12 +44,68 @@ async function list(pool: Pool, table: string, req: any, tenantColumn: string | 
 }
 
 export function registerV1(app: FastifyInstance, pool: Pool) {
+  // C2-11（QA N-1）：续租端点路径判定（参考 idempotency.ts 的 isAssetRoute 写法）。
+  // 续租幂等的作用域是 (tenantId, sessionId, key)，唯一权威在 delivery/lease-renewal.ts 的
+  // 路由级 canonical 六段键；v1.ts 的旧全局钩子对该端点必须既不回放也不记账。
+  const delivLeaseRenewPath = /^\/api\/v1\/market\/sessions\/[^/]+\/lease\/renew$/;
+  const isDeliveryLeaseRenewRoute = (req: { url?: string }): boolean => {
+    const path = String(req.url ?? '').split('?')[0];
+    return delivLeaseRenewPath.test(path);
+  };
+
+  // C2-11（QA N-1/Q11）：续租 Key 跨会话复用必须确定性 409。
+  // 路由级作用域含 sessionId，同一 Key 换 session 会被视为新作用域而“正常续租另一会话”；
+  // 旧缺陷则是回放他会话响应。这里只读 canonical `idempotency_record` 做隔离判定，
+  // 不回放、不写入、不参与同作用域的 REPLAY/REUSED 裁决（那些仍完全由路由负责）。
+  const rejectLeaseRenewKeyFromOtherSession = async (req: any, reply: any) => {
+    const rawKey = req.headers['idempotency-key'];
+    const key = Array.isArray(rawKey) ? rawKey[0] : rawKey;
+    if (typeof key !== 'string' || !key.trim()) return;
+    const sessionId = typeof req.params?.sessionId === 'string' ? req.params.sessionId : '';
+    if (!sessionId) return;
+    const auth = req.auth ?? {};
+    const actorId = typeof auth.nodeId === 'string' && auth.nodeId ? auth.nodeId : `dev:${auth.userId ?? 'local'}`;
+    const tenantId = typeof auth.tenantId === 'string' && auth.tenantId ? auth.tenantId : null;
+    const routeTemplate = `/api/v1/market/sessions/${sessionId}/lease/renew`;
+    // tenant 通常来自 mTLS 节点身份；以 (tenant_id, actor_kind, actor_id, method) 为索引前缀
+    // （idempotency_record_scope_key）避免全表扫描。仅本机 AUTH_DISABLED 缺 tenant 时退化为
+    // 按 actor+key 过滤（开发模式，数据量小）。
+    const { rows } = tenantId
+      ? await pool.query(
+        `SELECT 1 FROM idempotency_record
+          WHERE tenant_id=$1 AND actor_kind='node' AND actor_id=$2 AND method='POST' AND idempotency_key=$3
+            AND route_template LIKE '/api/v1/market/sessions/%/lease/renew'
+            AND route_template <> $4
+          LIMIT 1`,
+        [tenantId, actorId, key.trim(), routeTemplate],
+      )
+      : await pool.query(
+        `SELECT 1 FROM idempotency_record
+          WHERE actor_kind='node' AND actor_id=$1 AND method='POST' AND idempotency_key=$2
+            AND route_template LIKE '/api/v1/market/sessions/%/lease/renew'
+            AND route_template <> $3
+          LIMIT 1`,
+        [actorId, key.trim(), routeTemplate],
+      );
+    if (!rows[0]) return;
+    return reply.code(409).send({
+      error: {
+        code: 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD',
+        message: 'the Idempotency-Key was already used to renew another session lease',
+        requestId: String(req.id ?? 'lease-renew'),
+        details: { idempotencyKey: key.trim() },
+      },
+    });
+  };
+
   // 幂等（Idempotency-Key）：POST 且带 key 时，已处理则直接返回首结果。
   // 注意：这是全平台旧钩子（request_idempotency，key 全局），按 X-5 / P0-2 **保持原行为**，
-  // 仅把 001 的 /api/v1/assets* 前缀让给 idempotency.ts 的 SEC-ADR-09 六段键记录；
+  // 仅把 001 的 /api/v1/assets* 前缀让给 idempotency.ts 的 SEC-ADR-09 六段键记录，
+  // 以及把 DELIV 续租端点让给路由级会话作用域幂等（C2-11）；
   // 其他路由（RBR/SEC/MKT/DELIV/RUN…）继续使用旧键空间，直到 003 enforce 波次。
   app.addHook('preHandler', async (req, reply) => {
     if (req.method !== 'POST') return;
+    if (isDeliveryLeaseRenewRoute(req)) return rejectLeaseRenewKeyFromOtherSession(req, reply);
     if (isAssetRoute(req)) return;
     const key = req.headers['idempotency-key'] as string | undefined;
     if (!key) return;
@@ -61,6 +117,7 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   });
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method !== 'POST') return payload;
+    if (isDeliveryLeaseRenewRoute(req)) return payload;
     if (isAssetRoute(req)) return payload;
     const key = req.headers['idempotency-key'] as string | undefined;
     if (!key) return payload;
