@@ -59,6 +59,7 @@ import { registerListingApi } from './market/listing-api.js';
 import { SecListingReviewClient } from './market/listing-sec-client.js';
 import { registerGrantApi } from './market/grant-api.js';
 import { registerDeliverySessions } from './delivery/session-api.js';
+import { registerSessionArtifactContent } from './delivery/session-artifact-content.js';
 import { registerTaskRunReview } from './task-run-review.js';
 import { registerTaskRunOfflineSweep } from './task-run-offline-sweep.js';
 import { registerAutomationDispatch } from './automation/dispatch.js';
@@ -184,6 +185,8 @@ registerListingApi(app, pool, {
 registerGrantApi(app, pool);
 // T4-DELIV S3.2/S3.3：E-01 创建会话 / E-02 取 Manifest / E-03 Ready 回传（market_session* 持久化）。
 registerDeliverySessions(app, pool);
+// E3-7 P0 #3：ARTIFACT 条目内容下载（节点身份 + 会话绑定资源 + 会话未终止）。
+registerSessionArtifactContent(app, pool);
 registerTaskRunReview(app, pool);    // TC-RUN-03 结果投递闸门 + ReviewHold（H-13 一期）
 registerTaskRunOfflineSweep(app, pool); // TC-P1-CLOSE-RUN-01 OQ-52 离线 Lease 到期收口 sweep（TERMINATED_UNCERTAIN）
 registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
