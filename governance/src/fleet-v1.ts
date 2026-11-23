@@ -11,6 +11,8 @@ import { TASKRUN_TRANSITIONS, SLOT_OCCUPYING_STATUSES } from './task-run-state.j
 import { normalizeOutputTarget } from './result-delivery-pdp.js';
 import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
 import { turnErrorOf } from './task-run-turn-error.js';
+// C2-4（task-15）：任务终态释放占用（契约 lease-generation.md §3.1/§3.3）。
+import { releaseTaskRunLeaseBinding, TASK_TERMINAL_RELEASE_REASONS } from './delivery/lease-occupancy.js';
 
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
@@ -116,10 +118,15 @@ async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void>
 
 type LeaseGateLogger = { warn?: (info: Record<string, unknown>, message: string) => void };
 
-/** 与状态迁移同事务执行的门禁开关（C2-2 RUNNING 门禁 / C2-7 完成门禁）。 */
+/** 与状态迁移同事务执行的门禁开关（C2-2 RUNNING 门禁 / C2-7 完成门禁 / C2-4 终态释放）。 */
 type TransitionGateOptions = {
   runningLeaseGate?: boolean;
   completionLeaseGate?: boolean;
+  /**
+   * C2-4（task-15）：任务进入终态时，同一事务内释放占用所用的 `release_reason`
+   * （取值见 `TASK_TERMINAL_RELEASE_REASONS`）；未设置 = 不释放。
+   */
+  releaseLeaseBinding?: string;
   logger?: LeaseGateLogger;
 };
 
@@ -830,8 +837,9 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
 
   /**
    * C2-2（task-13）：`DISPATCHING → RUNNING` 的 Lease 门禁与状态迁移必须**同一事务**（契约 §4.4 校验点 2）。
-   * C2-7（本卡）：`→ COMPLETED` 的完成门禁同样与状态落库同一事务（契约 §4.4 校验点 3）。
-   * 其它目标状态保持既有行为（不引入事务，避免无关行为变化）。
+   * C2-7（task-27）：`→ COMPLETED` 的完成门禁同样与状态落库同一事务（契约 §4.4 校验点 3）。
+   * C2-4（task-15）：**终态**（COMPLETED/FAILED/CANCELLED/ARCHIVED）占用释放与状态落库同一事务
+   * （契约 §3.3「任务终态 → RELEASED」）；其它目标状态保持既有行为（不引入事务）。
    */
   async function transitionTaskRun(
     id: string,
@@ -842,12 +850,14 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   ): Promise<any> {
     const runningLeaseGate = to === 'RUNNING' && leaseBindingEnforced();
     const completionLeaseGate = to === 'COMPLETED' && leaseBindingEnforced();
-    if (runningLeaseGate || completionLeaseGate) {
+    // C2-4：终态必须释放占用（即使 LEASE_ENFORCEMENT=shadow——释放是生命周期收口，不是门禁）。
+    const releaseLeaseBinding = TASK_TERMINAL_RELEASE_REASONS[to];
+    if (runningLeaseGate || completionLeaseGate || releaseLeaseBinding !== undefined) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
         const row = await applyTaskRunTransition(client, id, to, checkpointRef, result, {
-          runningLeaseGate, completionLeaseGate, logger,
+          runningLeaseGate, completionLeaseGate, releaseLeaseBinding, logger,
         });
         await client.query('COMMIT');
         return row;
@@ -869,8 +879,9 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     result: unknown,
     options: TransitionGateOptions = {},
   ): Promise<any> {
-    // 门禁要求与写入同事务，且先锁 task_run（锁序 task_run → binding → lease）。
-    const lockTaskRun = options.runningLeaseGate === true || options.completionLeaseGate === true;
+    // 门禁/释放要求与写入同事务，且先锁 task_run（锁序 task_run → binding → lease）。
+    const lockTaskRun = options.runningLeaseGate === true || options.completionLeaseGate === true
+      || options.releaseLeaseBinding !== undefined;
     const cur = await db.query(lockTaskRun ? 'SELECT * FROM task_run WHERE id=$1 FOR UPDATE' : 'SELECT * FROM task_run WHERE id=$1', [id]);
     if (!cur.rows[0]) throw { status: 404, code: 'RUN_NOT_FOUND', message: 'task run not found' };
     const task = cur.rows[0];
@@ -910,6 +921,13 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
       [id, to, checkpointRef ?? null, result === undefined ? null : JSON.stringify(result), from],
     );
     if (!r.rows[0]) throw { status: 409, code: 'RUN_CONFLICT', message: 'concurrent update' };
+    // C2-4（task-15）：终态收口占用——同一事务内把该任务 ACTIVE binding 置 RELEASED（不删行）。
+    // 幂等/异常路径：无 ACTIVE binding（已释放/被清扫置 REVOKED/历史无绑定）时只读不写。
+    // 注意：这里**不**终止 Session、**不**写 market_lease；Session 释放只能经
+    // `releaseSessionLeaseIfUnoccupied`（要求 ACTIVE 绑定数为 0，见契约 §3.3）。
+    if (options.releaseLeaseBinding !== undefined) {
+      await releaseTaskRunLeaseBinding(db, id, options.releaseLeaseBinding, { logger: options.logger });
+    }
     return r.rows[0];
   }
 

@@ -266,7 +266,7 @@ after(async () => {
   }
 });
 
-test('有效 lease → POST /complete 成功 COMPLETED，result 落库，binding 保持 ACTIVE', async (t) => {
+test('有效 lease → POST /complete 成功 COMPLETED，result 落库，binding 释放为 RELEASED（C2-4）', async (t) => {
   const id = nextRunId('ok-complete');
   await startedRun(id, OK_COMPLETE);
 
@@ -278,7 +278,13 @@ test('有效 lease → POST /complete 成功 COMPLETED，result 落库，binding
   const row = await runRow(id);
   assert.equal(row.status, 'COMPLETED');
   assert.deepEqual(row.result, { ok: true, marker: 'c2-7-complete' });
-  assert.equal((await activeBindingOf(id)).status, 'ACTIVE', 'completion must not fabricate a binding release');
+  // C2-4（task-15）取代 C2-7 当时的「binding 保持 ACTIVE」断言：任务终态必须同一事务内释放占用
+  // （契约 lease-generation.md §3.3：RELEASED + released_at，不删行）。
+  const settled = await latestBindingOf(id);
+  assert.equal(settled.status, 'RELEASED', 'completion must release the occupancy binding');
+  assert.equal(settled.release_reason, 'TASK_COMPLETED');
+  assert.ok(settled.released_at, 'released_at must be written on release');
+  assert.equal(await activeBindingOf(id), null, 'no ACTIVE binding may remain after a successful completion');
   const lease = await leaseRow(OK_COMPLETE.leaseId);
   assert.equal(lease.status, 'ACTIVE');
   assert.equal(lease.lease_generation, 1);
