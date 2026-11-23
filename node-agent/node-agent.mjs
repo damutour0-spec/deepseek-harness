@@ -4,7 +4,7 @@
 // 配置：见 config.env.example；用法：node node-agent.mjs（或 npm start）
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { createHash, createPublicKey, randomUUID, verify as verifyEd25519 } from 'node:crypto';
+import { createHash, createPublicKey, randomUUID, sign as edSign, verify as verifyEd25519 } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -813,9 +813,33 @@ export const cancellation = {
   controllers: activeControllers,
 };
 
+
+// P1-E3-02：从 session.event 或扁平事件里取出最后一次 turn/end。
+// 仅当该回合 reason.kind=error 时视为任务失败；后续成功回合会覆盖先前错误。
+export function turnErrorOf(events = []) {
+  let lastReason = null;
+  for (const item of Array.isArray(events) ? events : []) {
+    const event = item?.event ?? item;
+    const type = event?.type ?? item?.type;
+    if (type !== 'turn/end') continue;
+    const reason = event?.data?.reason ?? event?.reason ?? item?.data?.reason ?? null;
+    if (reason && typeof reason === 'object') lastReason = reason;
+  }
+  if (!lastReason || lastReason.kind !== 'error') return null;
+  const failure = lastReason.error && typeof lastReason.error === 'object' ? lastReason.error : {};
+  const code = failure.code ?? lastReason.code ?? 'UNKNOWN';
+  const message = failure.message
+    ?? lastReason.message
+    ?? (typeof lastReason.error === 'string' ? lastReason.error : null)
+    ?? (code !== 'UNKNOWN' ? `turn ended with error: ${code}` : 'turn ended with error');
+  return { code: String(code), message: String(message), reason: lastReason };
+}
+
 async function executeTask(task, deps = {}) {
   console.log(`[node-agent] 领取 TaskRun ${task.id}`);
   const apiCall = deps.api ?? api;
+  const report = deps.reportEvent ?? reportEvent;
+  const startDsh = deps.ensureDsh ?? ensureDsh;
   let result;
   let contexts = [];
   let secrets = [];
@@ -845,7 +869,7 @@ async function executeTask(task, deps = {}) {
       sensitiveContextTasks.add(String(task.id));
       await api(`/task-runs/${task.id}/context-delivery/ack`, 'POST', { runtimeInstanceId: INSTANCE_ID, leaseId });
     }
-    dsh = await ensureDsh(task.id);
+    dsh = await startDsh(task.id);
     controller.client = dsh;
     if (controller.cancelRequested && controller.sp2Pending) dsh.close().catch(() => {});
     dsh.beginEvents(task.id);
@@ -868,13 +892,13 @@ async function executeTask(task, deps = {}) {
     if (controller.cancelRequested) {
       cancelled = true;
       console.log(`[node-agent] TaskRun ${task.id} 已按取消链路停止`);
-      await api(`/task-runs/${task.id}/cancelled`, 'POST', {});
-      await reportEvent({ eventId: `evt.${task.id}.cancelled`, eventType: 'task.cancelled', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
+      await apiCall(`/task-runs/${task.id}/cancelled`, 'POST', {});
+      await report({ eventId: `evt.${task.id}.cancelled`, eventType: 'task.cancelled', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
       return;
     }
     console.error(`[node-agent] DSH 执行失败（${task.id}）:`, message);
-    await api(`/task-runs/${task.id}/fail`, 'POST', { result: { error: message } });
-    await reportEvent({ eventId: `evt.${task.id}.failed`, eventType: 'task.failed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
+    await apiCall(`/task-runs/${task.id}/fail`, 'POST', { result: { error: message } });
+    await report({ eventId: `evt.${task.id}.failed`, eventType: 'task.failed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
     return;
   } finally {
     if (controller.sp1Timer) clearTimeout(controller.sp1Timer);
@@ -887,23 +911,32 @@ async function executeTask(task, deps = {}) {
     secrets = [];
   }
   if (cancelled) {
-    await api(`/task-runs/${task.id}/cancelled`, 'POST', {});
-    await reportEvent({ eventId: `evt.${task.id}.cancelled`, eventType: 'task.cancelled', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
+    await apiCall(`/task-runs/${task.id}/cancelled`, 'POST', {});
+    await report({ eventId: `evt.${task.id}.cancelled`, eventType: 'task.cancelled', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
+    return;
+  }
+  // P1-E3-02：session/prompt 与 session/wait 成功返回时，仍须检查 turn/end 是否以 error 结束。
+  const turnError = turnErrorOf(result?.events);
+  if (turnError) {
+    const failResult = { ...(result ?? {}), error: turnError.message, code: turnError.code };
+    console.error(`[node-agent] TaskRun ${task.id} 回合失败（${turnError.code}）:`, turnError.message);
+    await apiCall(`/task-runs/${task.id}/fail`, 'POST', { result: failResult });
+    await report({ eventId: `evt.${task.id}.failed`, eventType: 'task.failed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, occurredAt: new Date().toISOString() });
     return;
   }
   // TC-RUN-03：有输出目标的运行必须走结果投递闸门（PDP 高危 → AWAITING_REVIEW，复核前不投递）。
   // 无输出目标的运行保持既有完成语义（无外部投递）。
   if (task.output_target) {
-    const submitted = await api(`/task-runs/${task.id}/result`, 'POST', { payload: result ?? null, runtimeInstanceId: INSTANCE_ID });
+    const submitted = await apiCall(`/task-runs/${task.id}/result`, 'POST', { payload: result ?? null, runtimeInstanceId: INSTANCE_ID });
     if (submitted?.status === 'AWAITING_REVIEW') {
       console.log(`[node-agent] TaskRun ${task.id} 结果已提交复核（${submitted.reviewTaskId ?? 'review-task'}），复核前不投递`);
     } else {
       console.log(`[node-agent] TaskRun ${task.id} 结果已按投递闸门投递（payloadHash=${submitted?.payloadHash ?? 'n/a'}）`);
     }
   } else {
-    await api(`/task-runs/${task.id}/complete`, 'POST', { result: result ?? null });
+    await apiCall(`/task-runs/${task.id}/complete`, 'POST', { result: result ?? null });
   }
-  await reportEvent({ eventId: `evt.${task.id}.completed`, eventType: 'task.completed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, buildDigest: observed.observedDigest, occurredAt: new Date().toISOString() });
+  await report({ eventId: `evt.${task.id}.completed`, eventType: 'task.completed', nodeId: NODE_ID, runtimeInstanceId: INSTANCE_ID, taskRunId: task.id, packageReleaseId: task.package_release_id, buildDigest: observed.observedDigest, occurredAt: new Date().toISOString() });
   console.log(`[node-agent] TaskRun ${task.id} 完成并上报证据`);
 }
 
@@ -999,6 +1032,72 @@ async function shutdown(signal) {
   process.exit(0);
 }
 
+// ==================== P1-E3-07：资源复证自动续期 ====================
+// 治理面 FLT_ATTESTATION_TTL_SECONDS 默认 12h。复证过期后 E-01 建会话与 E-02 取 Manifest
+// 全部 fail-closed（SHR_ATTESTATION_EXPIRED），因此节点必须在到期前重新 challenge → 签名 → attest。
+const ATTEST_RENEW_MS = Number(process.env.ATTEST_RENEW_MS ?? 3600_000);
+let attestationExpiresAtMs = null;
+
+/**
+ * 是否需要续期：没有已知到期时间（首次/重启）或剩余寿命不足两个检查周期时续期。
+ * 纯函数，便于单测。expiresAtMs 非有限值视为“未知”，按需要续期处理。
+ */
+export function shouldRenewAttestation({ now, expiresAtMs, intervalMs } = {}) {
+  const at = Number(now);
+  const expires = Number(expiresAtMs);
+  const every = Number(intervalMs);
+  if (!Number.isFinite(at) || !Number.isFinite(every) || every <= 0) return false;
+  if (!Number.isFinite(expires)) return true;
+  return expires - at <= every * 2;
+}
+
+async function renewAttestation(force = false) {
+  const resourceId = process.env.SESSION_RESOURCE_ID;
+  // 未声明资源（例如仅跑任务的节点）不续期。
+  if (!resourceId) return;
+  if (!force && !shouldRenewAttestation({ now: Date.now(), expiresAtMs: attestationExpiresAtMs, intervalMs: ATTEST_RENEW_MS })) return;
+  const tenantId = process.env.SESSION_TENANT_ID ?? undefined;
+  try {
+    const identity = loadOrCreateResourceIdentity(ARTIFACT_ROOT, INSTANCE_ID);
+    const challengeResponse = await transportRequest(
+      `${CONTROL}/market/dsh/resources/${encodeURIComponent(resourceId)}/attest/challenge`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ tenantId }),
+      },
+    );
+    const challenge = await challengeResponse.json().catch(() => null);
+    if (!challengeResponse.ok || !challenge?.signatureInput || !challenge?.challengeId) {
+      throw new Error(challenge?.error?.code ?? `challenge HTTP ${challengeResponse.status}`);
+    }
+    // 服务端直接给出待签名的 signatureInput（含域分隔），节点只负责用资源身份私钥签名。
+    const signature = edSign(
+      null,
+      Buffer.from(String(challenge.signatureInput), 'utf8'),
+      identity.privateKey,
+    ).toString('base64url');
+    const attestResponse = await transportRequest(
+      `${CONTROL}/market/dsh/resources/${encodeURIComponent(resourceId)}/attest`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ tenantId, challengeId: challenge.challengeId, signature }),
+      },
+    );
+    const attested = await attestResponse.json().catch(() => null);
+    if (!attestResponse.ok) {
+      throw new Error(attested?.error?.code ?? `attest HTTP ${attestResponse.status}`);
+    }
+    const expiresAt = Date.parse(String(attested?.attestationExpiresAt ?? ''));
+    attestationExpiresAtMs = Number.isFinite(expiresAt) ? expiresAt : Date.now() + ATTEST_RENEW_MS * 4;
+    console.log(`[node-agent] 复证续期成功，有效期至 ${new Date(attestationExpiresAtMs).toISOString()}`);
+  } catch (error) {
+    // 续期失败不退出进程：下一周期重试，且资源门禁会如实拒绝会话操作。
+    console.error('[node-agent] 复证续期失败:', error.message);
+  }
+}
+
 async function main() {
   if (!NODE_ID || !INSTANCE_ID || !TOKEN) { console.error('缺少 NODE_ID / INSTANCE_ID / ENROLLMENT_TOKEN 环境变量'); process.exit(1); }
   if (existsSync(activeFile())) {
@@ -1019,6 +1118,9 @@ async function main() {
   setInterval(heartbeat, HEARTBEAT_MS);
   setInterval(() => runExclusiveLoop('reconcile', reconcile), RECONCILE_MS);
   setInterval(() => runExclusiveLoop('pollTasks', pollTasks), POLL_MS);
+  // P1-E3-07：启动即尝试续期（修复重启前已过期的情况），之后按周期检查。
+  await renewAttestation(true);
+  setInterval(() => { renewAttestation().catch(() => {}); }, ATTEST_RENEW_MS);
   // DELIV 会话协议默认关闭；开启后与任务执行并行，但自身不可重入。
   if (SESSION_PROTOCOL_ENABLED) {
     console.log(`[node-agent] DELIV 会话协议已启用（轮询 ${SESSION_POLL_MS}ms；E-02/E-03 路由需同步冻结）`);

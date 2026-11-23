@@ -32,6 +32,7 @@ import {
   SLOT_OCCUPYING_STATUSES,
 } from './task-run-state.js';
 import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
+import { turnErrorOf } from './task-run-turn-error.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -898,6 +899,12 @@ export function registerTaskRunReview(app: FastifyInstance, pool: Pool) {
     await authorizeTask(pool, req, taskRunId, { nodeOnly: true });
     const body = (req.body ?? {}) as any;
     if (body.payload === undefined) throw fail(400, 'RESULT_PAYLOAD_REQUIRED', 'payload is required');
+    // P1-E3-02：/result 与 /complete 相同，不得把 turn/end error 写成成功或送入复核。
+    // 节点实际把事件放在 payload.events；同时兼容误传到 result.events 的请求体。
+    const turnError = turnErrorOf(body?.payload?.events ?? body?.result?.events);
+    if (turnError) {
+      throw fail(422, 'TURN_ENDED_WITH_ERROR', `turn/end.reason.kind=error cannot be completed (${turnError.code}); report failure via POST /api/v1/task-runs/:id/fail`);
+    }
     let submitted: Record<string, unknown>;
     try {
       submitted = await submitResult(pool, {
