@@ -251,6 +251,25 @@ QA 记录：`docs/OBS-QA-验收记录-2026-11-23.md`（独立自签 JWT/只读 S
 
 **QA 条件进展**：N-2 功能闭合（策略 + handler + enforce 抽测）；N-1 待 OBS-10；N-3/4/7/8 文档已闭合；N-5 指向 task-10。
 
+### 10.12 OBS-10（task-38）路径脱敏补漏 —— ACCEPTED（2026-11-23 21:00，commit `da3f328`）
+
+- 2 文件（`session-observability.ts` +46/−11；测试 +139，纯新增 1 用例）；Manager 实跑 **26/26**、`tsc=0`
+- 覆盖：正斜杠盘符 `X:/`、反斜杠 `X:\`/JSON 转义、UNC（`\\server\share` 与 `//server/share`）、`file://` 整段、markdown 本地链接整条（保留 `#L1053` 锚点）
+- 未误伤：https/http/ws/wss/ftp/ftps、`./`/`../`、普通文本
+- **真机部署 + 精确扫描**（JSON 遍历 + 严格正则，全部 24 个可访问会话）：盘符路径 **0**、`file://` **0**、POSIX 绝对前缀 **0**；仅 1 处相对片段 `dir\dsh`（env 内容 `DSH_CWD=[REDACTED_PATH] dir\dsh`）
+- 重点会话：`REDACTED_PATH` 71 处、绝对路径 0
+
+**脱敏口径裁定（Manager，写入本 Task Order）**：
+- **必须脱敏**：绝对路径（盘符/UNC/POSIX 常用前缀）、`file://`、密钥/令牌类敏感值
+- **允许保留**：工具结果中的**文件名、代码片段、相对路径片段** —— 这些属执行证据内容本身，不是"节点本地绝对路径"
+- 理由：同时满足「不泄露节点绝对路径」与「执行证据可读」；契约措辞后续对齐
+
+### 10.13 最终 QA 增量复核进行中
+
+QA 任务：复核 N-1（绝对路径 0）、N-2（PDP PERMIT/跨租户 403）、AC-8 只读、AC-9 资产、文档一致性；结论 PASS/CONDITIONAL/FAIL。
+仍为人工 NOT RUN（除非 Human 参与）：浏览器点击走查、节点离线实测。
+
+
 
 
 
