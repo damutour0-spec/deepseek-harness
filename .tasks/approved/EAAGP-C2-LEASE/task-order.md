@@ -106,3 +106,18 @@ node --test --test-concurrency=1 test/*.test.mjs
 |---|---|---|---|---|
 | 2026-11-23 | APPROVED | Manager(lead) | Human 授权实施；下一步：派契约卡 task-18 | 会话「授权实施」 |
 | 2026-11-23 | ASSIGNED | Manager(lead) | Architect 承接 task-18 契约；代码卡待契约完成后派发 | task-18 |
+| 2026-11-23 | CONTRACTS-ACCEPTED | Manager(lead) | 契约评审通过（附 3 条前置条件，见 §9）；契约提交 `976de6d` | docs/contracts/lease-*.md |
+| 2026-11-23 | IN_PROGRESS | Manager(lead) | Developer 已派单实施 C2-1（task-12）；C2-2~C2-6 待 C2-1 评审后逐卡派发 | task-12 派单记录 |
+
+## 9. Manager 契约评审结论（2026-11-23）
+
+**结论：通过（CONDITIONAL-ACCEPT）**，允许进入代码实施，但必须满足以下 3 条前置条件：
+
+1. **续租入口与审计**：接受「方案 B 新增 `POST /api/v1/market/sessions/:sessionId/lease/renew`」；接受复用已注册 action `mkt.session.heartbeat`（避免 SEC 注册表批次），**但**必须：
+   - 在 `route-security` 登记该路由（principal `node`、tenantScope `resource`、audit `sensitive`）
+   - 审计事件必须能区分 `operation='lease.renew'` 与既有 heartbeat，禁止两者混为一谈
+2. **错误码边界**：6 个租约域错误码只归 DELIV 产生、RUN 消费/透传；**不得修改 `TARGET_ERROR_CODES`（§6.2 的 17 个目标码）**；target 模式映射只作为 D-04 批次提案，本 Task Order 内不实施。
+3. **generation 反例测试**：必须存在「普通续租不递增 generation」的反例测试；以及过期清扫 +1 后旧 generation 上报被拒（`LEASE_GENERATION_STALE`）。
+
+**实施偏差记录**：Task Order §4 原建议「独立 worktree」；因 `governance` 依赖现有 `node_modules`，本轮改为在共享分支按卡片边界实施，**但要求逐条 `git add -- <确切路径>`、且不得触碰他人未提交文件**；Manager 在集成评审时逐条核对 `git show --stat`。
+
