@@ -7,7 +7,8 @@
 //     不代表生产签发；本卡只验证绑定关系与校验顺序，不验证签名与续租。
 //
 // 覆盖：AC-1 无 leaseId → 400；AC-2 跨租户 → 403 / 跨 session → 409；AC-3 成功写 ACTIVE binding + generation 快照；
-//       历史无绑定任务 dispatch/start → 409（只读可查）；ACTIVE 部分唯一索引；灰度 shadow 默认零回归。
+//       历史无绑定任务 dispatch/start → 409（只读可查）；ACTIVE 部分唯一索引；
+//       强制模式默认值 = enforce（不设 LEASE_ENFORCEMENT）回归防护；显式 shadow 仅作为回滚路径仍可降级。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -159,7 +160,7 @@ async function createRun(payload) {
 }
 
 before(async () => {
-  // 默认灰度 shadow（零回归）；本卡 AC 要求强制模式，文件内显式使用 enforce。
+  // 默认已是 enforce（task-order §9.1）；文件内仍显式声明，避免本文件其余用例受外部环境影响。
   process.env.LEASE_ENFORCEMENT = 'enforce';
   delete process.env.AUTH_DISABLED;
 
@@ -206,6 +207,31 @@ test('AC-1：两个字段都缺失 → 400 TASK_LEASE_BINDING_REQUIRED', async (
   const response = await createRun(createBody({ id: nextRunId('no-binding') }));
   assert.equal(response.statusCode, 400, response.body);
   assert.equal(errorCodeOf(response), 'TASK_LEASE_BINDING_REQUIRED');
+});
+
+// task-19 回归防护（task-order §9.1 Manager 裁定）：默认值必须是 enforce，不得再被悄悄改回 shadow。
+// 不设 LEASE_ENFORCEMENT（以及空值）时，创建无绑定任务必须被拒。
+test('默认模式（未设置 LEASE_ENFORCEMENT）= enforce：无绑定创建 → 400 TASK_LEASE_BINDING_REQUIRED', async () => {
+  const saved = process.env.LEASE_ENFORCEMENT;
+  try {
+    for (const [label, apply] of [
+      ['unset', () => { delete process.env.LEASE_ENFORCEMENT; }],
+      ['empty', () => { process.env.LEASE_ENFORCEMENT = ''; }],
+    ]) {
+      apply();
+      const id = nextRunId(`default-${label}`);
+      const response = await createRun(createBody({ id }));
+      assert.equal(response.statusCode, 400, `${label} ${response.body}`);
+      assert.equal(errorCodeOf(response), 'TASK_LEASE_BINDING_REQUIRED', label);
+      assert.equal(
+        (await pool.query('SELECT 1 FROM task_run WHERE id=$1', [id])).rowCount, 0,
+        `${label}: rejected creation must not persist a task_run`,
+      );
+    }
+  } finally {
+    if (saved === undefined) delete process.env.LEASE_ENFORCEMENT;
+    else process.env.LEASE_ENFORCEMENT = saved;
+  }
 });
 
 test('AC-2：跨租户 lease → 403 LEASE_TENANT_MISMATCH，且不写 binding', async () => {
@@ -340,7 +366,7 @@ test('释放后的 binding 不再满足执行门禁（RELEASED ≠ ACTIVE）', a
   assert.equal(errorCodeOf(dispatched), 'TASK_LEASE_BINDING_REQUIRED');
 });
 
-test('灰度 shadow（默认）：不强制绑定，既有 task-run 链路零回归', async () => {
+test('显式 shadow（运维回滚路径）：不强制绑定，既有 task-run 链路零回归', async () => {
   process.env.LEASE_ENFORCEMENT = 'shadow';
   try {
     const id = nextRunId('shadow');

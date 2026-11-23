@@ -26,11 +26,18 @@ function fail(reply: any, code: number, ecode: string, message: string) {
 const DEPLOYABLE_RELEASE_STATUSES = ['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'];
 
 // EAAGP-C2-LEASE / C2-1：TaskRun ↔ SessionLease 绑定（docs/contracts/lease-generation.md）。
-// 灰度（契约 §6.5）：`shadow`（默认）只观测不阻断，保持既有 task-run 链路零回归；
-// `enforce` 才强制创建绑定 + 历史无绑定任务 dispatch 拒绝。切换由 Task Order 决定。
+// 强制模式（task-order §9.1 Manager 裁定）：**默认 enforce**——未设置环境变量时新任务必须绑定
+// SessionLease，历史无绑定任务不得 dispatch；仅显式 `LEASE_ENFORCEMENT=shadow` 才降级为只观测不阻断。
+// 空值/未知值一律按 fail-closed 视为 enforce，shadow 只保留给运维回滚与个别旧路径测试。
 const LEASE_ENFORCEMENT_ENV = 'LEASE_ENFORCEMENT';
+type LeaseEnforcementMode = 'enforce' | 'shadow';
+
+function leaseEnforcementMode(): LeaseEnforcementMode {
+  return String(process.env[LEASE_ENFORCEMENT_ENV] ?? '').trim().toLowerCase() === 'shadow' ? 'shadow' : 'enforce';
+}
+
 function leaseBindingEnforced(): boolean {
-  return String(process.env[LEASE_ENFORCEMENT_ENV] ?? 'shadow').trim().toLowerCase() === 'enforce';
+  return leaseEnforcementMode() === 'enforce';
 }
 
 /** 已进入终止流程/已终止的会话不允许再绑定新 TaskRun（防止创建永不执行的运行）。 */
@@ -69,12 +76,34 @@ async function resolveLeaseBindingTarget(
 }
 
 export function registerFleetV1(app: FastifyInstance, pool: Pool) {
+  // 运维可观测（task-19）：启动即打印当前强制模式；模式显式切换后，首个 /api/v1 请求再次打印，
+  // 便于确认默认值没有被悄悄改回 shadow。
+  let loggedLeaseMode: LeaseEnforcementMode | null = null;
+  const logLeaseEnforcementMode = (log: any): void => {
+    const mode = leaseEnforcementMode();
+    if (loggedLeaseMode === mode) return;
+    loggedLeaseMode = mode;
+    const configured = process.env[LEASE_ENFORCEMENT_ENV] ?? null;
+    log?.info?.(
+      { enforcementMode: mode, envVar: LEASE_ENFORCEMENT_ENV, configured },
+      `[lease] TaskRun SessionLease enforcement mode: ${mode}`,
+    );
+    const normalized = String(configured ?? '').trim().toLowerCase();
+    if (mode === 'shadow') {
+      log?.warn?.({ enforcementMode: mode }, '[lease] LEASE_ENFORCEMENT=shadow: binding is observed but NOT enforced (rollback path only)');
+    } else if (normalized && normalized !== 'enforce') {
+      log?.warn?.({ configured }, `[lease] unrecognized ${LEASE_ENFORCEMENT_ENV} value; fail-closed as enforce`);
+    }
+  };
+  logLeaseEnforcementMode(app.log);
+
   // 统一对象级授权：节点只能写自己的运行对象；人员只能管理 SSO 租户内对象。
   // 开发模式保持既有冒烟链兼容，生产认证由全局 onRequest 提供权威身份。
   app.addHook('preHandler', async (req, reply) => {
-    if (process.env.AUTH_DISABLED === 'true') return;
     const path = new URL(req.url, 'http://fleet.local').pathname;
     if (!path.startsWith('/api/v1/')) return;
+    logLeaseEnforcementMode(req.log);
+    if (process.env.AUTH_DISABLED === 'true') return;
     const b = (req.body ?? {}) as any;
     const id = (req.params as any)?.id;
     try {

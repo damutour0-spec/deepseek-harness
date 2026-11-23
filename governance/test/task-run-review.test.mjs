@@ -29,6 +29,33 @@ const reviewer = { 'x-principal': 'u.reviewer', 'x-roles': 'automation-reviewer'
 const systemOperator = { 'x-principal': 'u.scheduler', 'x-roles': 'admin' };
 const node = { 'x-node-id': 'node-a' };
 
+// C2（task-19）：默认 enforce 下创建 TaskRun 必须绑定真实的 market_session + market_lease。
+// 本文件只补测试夹具（占位签名 lease 原文，不代表生产签发），不改变任何既有断言。
+const SESSION_ID = 'ses.run.review';
+const MARKET_LEASE_ID = 'lease.run.review';
+const fixtureDigest = (char) => `sha256:${char.repeat(64)}`;
+
+async function insertSessionAndLease(client) {
+  await client.query(
+    `INSERT INTO market_session
+       (session_id,tenant_id,status,principal_user_id,org_position_id,listing_id,grant_id,release_id,
+        release_manifest_id,release_manifest_digest,resolved_version,runtime_requirements,resource_id,
+        resource_tenant_id,attestation_digest,purpose,idempotency_key,create_request_digest,
+        session_manifest_id,manifest_digest,lease_id,revocation_epoch)
+     VALUES ($1,$2,'READY','u.owner','pos.fixture',NULL,'grant.fixture','rel.a','rm.fixture',$3,'{}'::jsonb,'{}'::jsonb,
+        'dshres.fixture',$2,$4,'task-19 fixture',$5,$6,'sm.fixture',$7,$8,1)`,
+    [SESSION_ID, TENANT, fixtureDigest('4'), fixtureDigest('5'), `idem.${SESSION_ID}`, fixtureDigest('6'), fixtureDigest('7'), MARKET_LEASE_ID],
+  );
+  await client.query(
+    `INSERT INTO market_lease
+       (lease_id,tenant_id,session_id,session_manifest_digest,resource_id,sequence,nonce,status,
+        revocation_epoch,ttl_seconds,issued_at,expires_at,renew_after,signing_key_id,lease,lease_generation)
+     VALUES ($1,$2,$3,$4,'dshres.fixture',1,$5,'ACTIVE',1,300,now(),now() + interval '10 minutes',now(),
+        'key.session-lease-test','{"schemaVersion":"eaagp.session-lease/v1","fixture":true}'::jsonb,1)`,
+    [MARKET_LEASE_ID, TENANT, SESSION_ID, fixtureDigest('7'), `nonce.${SESSION_ID}`],
+  );
+}
+
 async function makeApp(pool) {
   const instance = Fastify({ logger: false });
   instance.addHook('onRequest', async (req) => {
@@ -79,6 +106,8 @@ before(async () => {
        (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
      VALUES ('asg.a','dsh-a','role.a','rel.a','ba.a','sha256:artifact','ready',true,true)`,
   );
+  // C2（task-19）：合法的会话 + 租约夹具，供 createRun 绑定。
+  await insertSessionAndLease(client);
   await client.end();
 
   pool = new Pool({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB, max: 4 });
@@ -96,7 +125,8 @@ const inject = (options) => app.inject(options);
 const HIGH_RISK_TARGET = { type: 'WEBHOOK', uri: 'https://example.test/hook', dataScope: 'QMS-READ' };
 
 async function createRun(id, outputTarget) {
-  const payload = { id, assignmentId: 'asg.a', input: { prompt: `TC-RUN-03 ${id}` } };
+  // 夹具：每个 TaskRun 绑定同一个合法 market_session/market_lease（默认 enforce）。
+  const payload = { id, assignmentId: 'asg.a', marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: `TC-RUN-03 ${id}` } };
   if (outputTarget !== undefined) payload.outputTarget = outputTarget;
   const response = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: owner, payload });
   assert.equal(response.statusCode, 200, response.body);

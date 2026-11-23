@@ -53,6 +53,33 @@ const anonymous = { 'x-anonymous': '1' };
 const node = { 'x-node-id': 'node-a' };
 const serviceB = { 'x-service-principal': 'sec', 'x-service-tenant': TENANT_B };
 
+// C2（task-19）：默认 enforce 下通过 HTTP 创建 TaskRun 必须绑定真实的 market_session + market_lease。
+// 本文件只补测试夹具（占位签名 lease 原文，不代表生产签发），不改变任何既有断言。
+const SESSION_A = 'ses.run.offline';
+const MARKET_LEASE_A = 'lease.run.offline';
+const fixtureDigest = (char) => `sha256:${char.repeat(64)}`;
+
+async function insertSessionAndLease(client) {
+  await client.query(
+    `INSERT INTO market_session
+       (session_id,tenant_id,status,principal_user_id,org_position_id,listing_id,grant_id,release_id,
+        release_manifest_id,release_manifest_digest,resolved_version,runtime_requirements,resource_id,
+        resource_tenant_id,attestation_digest,purpose,idempotency_key,create_request_digest,
+        session_manifest_id,manifest_digest,lease_id,revocation_epoch)
+     VALUES ($1,$2,'READY','u.owner-a','pos.fixture',NULL,'grant.fixture','rel.a','rm.fixture',$3,'{}'::jsonb,'{}'::jsonb,
+        'dshres.fixture',$2,$4,'task-19 fixture',$5,$6,'sm.fixture',$7,$8,1)`,
+    [SESSION_A, TENANT_A, fixtureDigest('4'), fixtureDigest('5'), `idem.${SESSION_A}`, fixtureDigest('6'), fixtureDigest('7'), MARKET_LEASE_A],
+  );
+  await client.query(
+    `INSERT INTO market_lease
+       (lease_id,tenant_id,session_id,session_manifest_digest,resource_id,sequence,nonce,status,
+        revocation_epoch,ttl_seconds,issued_at,expires_at,renew_after,signing_key_id,lease,lease_generation)
+     VALUES ($1,$2,$3,$4,'dshres.fixture',1,$5,'ACTIVE',1,300,now(),now() + interval '10 minutes',now(),
+        'key.session-lease-test','{"schemaVersion":"eaagp.session-lease/v1","fixture":true}'::jsonb,1)`,
+    [MARKET_LEASE_A, TENANT_A, SESSION_A, fixtureDigest('7'), `nonce.${SESSION_A}`],
+  );
+}
+
 async function makeApp(db) {
   const instance = Fastify({ logger: false });
   instance.addHook('onRequest', async (req) => {
@@ -122,6 +149,8 @@ before(async () => {
        (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
      VALUES ('asg.a','dsh-a','role.a','rel.a','ba.a','sha256:artifact','ready',true,true)`,
   );
+  // C2（task-19）：合法的会话 + 租约夹具，供 makeRun 通过 HTTP 创建任务时绑定。
+  await insertSessionAndLease(client);
   // 租户 B：默认候选判定与端点用例（li 2026-11-14 09:29 裁定：node.last_seen 超过 300 秒判定离线）
   // node-b-off：10 分钟前心跳（离线），实例 last_heartbeat 刚刚更新（证明不再看实例心跳）；
   // node-b-on：刚心跳（在线）；node-b-never：last_seen 为 NULL（从未心跳，保守不收口）。
@@ -180,7 +209,10 @@ after(async () => {
 const inject = (options) => app.inject(options);
 
 async function makeRun(id, target) {
-  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id, assignmentId: 'asg.a', input: { prompt: id } } });
+  const created = await inject({
+    method: 'POST', url: '/api/v1/task-runs', headers: ownerA,
+    payload: { id, assignmentId: 'asg.a', marketSessionId: SESSION_A, leaseId: MARKET_LEASE_A, input: { prompt: id } },
+  });
   assert.equal(created.statusCode, 200, created.body);
   const dispatched = await inject({ method: 'POST', url: `/api/v1/task-runs/${id}/dispatch`, headers: ownerA });
   assert.equal(dispatched.statusCode, 200, dispatched.body);

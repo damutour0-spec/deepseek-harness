@@ -35,6 +35,33 @@ const node = { 'x-node-id': 'node-a' };
 const serviceA = { 'x-service-principal': 'sec', 'x-service-tenant': TENANT_A };
 const serviceB = { 'x-service-principal': 'sec', 'x-service-tenant': TENANT_B };
 
+// C2（task-19）：默认 enforce 下通过 HTTP 创建 TaskRun 必须绑定真实的 market_session + market_lease。
+// 本文件只补测试夹具（占位签名 lease 原文，不代表生产签发），不改变任何既有断言。
+const SESSION_ID = 'ses.run.tenant';
+const MARKET_LEASE_ID = 'lease.run.tenant';
+const fixtureDigest = (char) => `sha256:${char.repeat(64)}`;
+
+async function insertSessionAndLease(client) {
+  await client.query(
+    `INSERT INTO market_session
+       (session_id,tenant_id,status,principal_user_id,org_position_id,listing_id,grant_id,release_id,
+        release_manifest_id,release_manifest_digest,resolved_version,runtime_requirements,resource_id,
+        resource_tenant_id,attestation_digest,purpose,idempotency_key,create_request_digest,
+        session_manifest_id,manifest_digest,lease_id,revocation_epoch)
+     VALUES ($1,$2,'READY','u.owner-a','pos.fixture',NULL,'grant.fixture','rel.a','rm.fixture',$3,'{}'::jsonb,'{}'::jsonb,
+        'dshres.fixture',$2,$4,'task-19 fixture',$5,$6,'sm.fixture',$7,$8,1)`,
+    [SESSION_ID, TENANT_A, fixtureDigest('4'), fixtureDigest('5'), `idem.${SESSION_ID}`, fixtureDigest('6'), fixtureDigest('7'), MARKET_LEASE_ID],
+  );
+  await client.query(
+    `INSERT INTO market_lease
+       (lease_id,tenant_id,session_id,session_manifest_digest,resource_id,sequence,nonce,status,
+        revocation_epoch,ttl_seconds,issued_at,expires_at,renew_after,signing_key_id,lease,lease_generation)
+     VALUES ($1,$2,$3,$4,'dshres.fixture',1,$5,'ACTIVE',1,300,now(),now() + interval '10 minutes',now(),
+        'key.session-lease-test','{"schemaVersion":"eaagp.session-lease/v1","fixture":true}'::jsonb,1)`,
+    [MARKET_LEASE_ID, TENANT_A, SESSION_ID, fixtureDigest('7'), `nonce.${SESSION_ID}`],
+  );
+}
+
 async function makeApp(db) {
   const instance = Fastify({ logger: false });
   instance.addHook('onRequest', async (req) => {
@@ -103,6 +130,8 @@ before(async () => {
        (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
      VALUES ('asg.a','dsh-a','role.a','rel.a','ba.a','sha256:artifact','ready',true,true)`,
   );
+  // C2（task-19）：合法的会话 + 租约夹具，供 runAwaitingReview / run.resume 创建任务时绑定。
+  await insertSessionAndLease(client);
   await client.end();
 
   pool = new Pool({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB, max: 4 });
@@ -119,7 +148,8 @@ const inject = (options) => app.inject(options);
 const HIGH_RISK_TARGET = { type: 'WEBHOOK', uri: 'https://example.test/hook', dataScope: 'QMS-READ' };
 
 async function runAwaitingReview(id) {
-  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id, assignmentId: 'asg.a', input: { prompt: id }, outputTarget: HIGH_RISK_TARGET } });
+  // 夹具：绑定同一个合法 market_session/market_lease（默认 enforce），断言语义不变。
+  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id, assignmentId: 'asg.a', marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: id }, outputTarget: HIGH_RISK_TARGET } });
   assert.equal(created.statusCode, 200, created.body);
   const dispatched = await inject({ method: 'POST', url: `/api/v1/task-runs/${id}/dispatch`, headers: ownerA });
   assert.equal(dispatched.statusCode, 200, dispatched.body);
@@ -316,7 +346,7 @@ test('S9: node certificate cannot call termination-request or terminate', async 
 });
 
 test('plan §6 RUN: /resume returns 409 PAUSE_NOT_SUPPORTED for anonymous, same-tenant, cross-tenant and unknown ids', async () => {
-  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id: 'run.resume', assignmentId: 'asg.a', input: { prompt: 'resume' } } });
+  const created = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: ownerA, payload: { id: 'run.resume', assignmentId: 'asg.a', marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: 'resume' } } });
   assert.equal(created.statusCode, 200, created.body);
   const before = await loadStatus('run.resume');
   const results = [];
