@@ -174,10 +174,16 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
   const runtimeVersion = artifact.runtime_version ?? null;
   const baselineArtifactId = body.baselineArtifactId ?? null;
   const bindingDigest = computeEvaluationBindingDigest({ artifactId: artifact.id, contentDigest: artifact.content_digest, datasetVersion: body.datasetVersion, gateVersion, runtimeVersion, baselineArtifactId });
+  // 产物评估必须写入岗位所属租户；有无 releaseId 都要解析，禁止回退 default。
+  const roleTenant = (await pool.query('SELECT tenant_id FROM role_definition WHERE id=$1', [rolePackage.role_id])).rows[0];
+  const tenantId = roleTenant?.tenant_id;
+  if (typeof tenantId !== 'string' || tenantId.length === 0) {
+    return fail(reply, 422, 'ROLE_TENANT_UNRESOLVED', `role ${rolePackage.role_id} has no tenant_id`);
+  }
   const evaluation = (await pool.query(
     `INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, runtime_version, baseline_artifact_id, evaluation_binding_digest, status, checks, started_at, finished_at, release_id, release_content_digest)
-     VALUES ($1,'default',$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),now(),$11,$12) RETURNING *`,
-    [body.id ?? `evr.${Date.now()}`, artifact.id, artifact.content_digest, body.datasetVersion, gateVersion, runtimeVersion, baselineArtifactId, bindingDigest, passed ? 'passed' : 'failed', JSON.stringify(checks), releaseBinding?.id ?? null, releaseBinding?.content_digest ?? null],
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now(),now(),$12,$13) RETURNING *`,
+    [body.id ?? `evr.${Date.now()}`, tenantId, artifact.id, artifact.content_digest, body.datasetVersion, gateVersion, runtimeVersion, baselineArtifactId, bindingDigest, passed ? 'passed' : 'failed', JSON.stringify(checks), releaseBinding?.id ?? null, releaseBinding?.content_digest ?? null],
   )).rows[0];
   await pool.query('INSERT INTO gate_decisions (id, evaluation_run_id, decision, reasons) VALUES ($1,$2,$3,$4)', [`gate.${Date.now()}`, evaluation.id, passed ? 'passed' : 'failed', { checks }]);
   // 刚创建的评估按定义就是当前绑定的最新一条；applicability 为查询时结论，此处显式给出 CURRENT。
