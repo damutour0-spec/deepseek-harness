@@ -57,6 +57,37 @@ const MAX_EPISODE_ROWS = 200;
 /** 节点本地路径仅作证据附注，不返回原值、不读取、不拼接 URL（契约 §2.1 #3）。 */
 const NODE_LOCAL_PATH_NOTE = 'node-local-path: evidence note only; not served, not accessible';
 
+/**
+ * 执行证据自由文本的节点本地路径脱敏（OBS-6 / QA N-1）：
+ *   - Windows 绝对路径 `X:\...` 及其 JSON 转义形式 `X:\\...`；
+ *   - 常见 POSIX 绝对路径前缀 `/home/`、`/opt/`、`/var/`、`/srv/`、`/root/`、`/tmp/`；
+ *   - 先保护 URL（`https://`/`http://`/`ws://` 等），避免替换 URL 中的 `/` 路径；
+ *   - 相对路径（`./tmp/x`、`home/x`）、普通非路径文本不替换。
+ */
+const REDACTED_PATH = '[REDACTED_PATH]';
+const URL_SHIELD_PATTERN = /(?:https?|wss?|ftps?):\/\/[^\s"'<>]*/gi;
+const WINDOWS_ABSOLUTE_PATH_PATTERN = /(^|[^A-Za-z0-9_])([A-Za-z]:\\{1,2}[^\s"'<>|\r\n]*)/g;
+const POSIX_ABSOLUTE_PATH_PATTERN = /(?<![A-Za-z0-9_.:\/-])\/(?:home|opt|var|srv|root|tmp)\/[^\s"'<>|\r\n]*/g;
+const TRAILING_PUNCTUATION_PATTERN = /[.,;:!?)\]}]+$/;
+
+function redactNodeLocalPaths(raw: string): string {
+  const urls: string[] = [];
+  const shielded = raw.replace(URL_SHIELD_PATTERN, (url) => {
+    urls.push(url);
+    return `\u0000URL${urls.length - 1}\u0000`;
+  });
+  const redacted = shielded
+    .replace(WINDOWS_ABSOLUTE_PATH_PATTERN, (_match, prefix: string, candidate: string) => {
+      const trailing = candidate.match(TRAILING_PUNCTUATION_PATTERN)?.[0] ?? '';
+      return `${prefix}${REDACTED_PATH}${trailing}`;
+    })
+    .replace(POSIX_ABSOLUTE_PATH_PATTERN, (candidate) => {
+      const trailing = candidate.match(TRAILING_PUNCTUATION_PATTERN)?.[0] ?? '';
+      return `${REDACTED_PATH}${trailing}`;
+    });
+  return redacted.replace(/\u0000URL(\d+)\u0000/g, (_match, index: string) => urls[Number(index)] ?? '');
+}
+
 const SESSION_STATUS_SET = new Set([
   'SESSION_CREATING', 'MANIFEST_READY', 'LOADING', 'READY', 'DEGRADED_READY', 'LOAD_FAILED',
   'ACTIVE', 'TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED', 'OFFLINE_HALTED',
@@ -158,10 +189,12 @@ function isoOf(value: unknown): string | null {
 }
 
 function sanitizeText(raw: string): string {
-  return raw
+  const secretRedacted = raw
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]')
     .replace(/(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|client[_-]?secret|authorization)"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[REDACTED]')
     .replace(/sk-[A-Za-z0-9]{10,}/g, '[REDACTED]');
+  // OBS-6 / QA N-1：执行摘要里的工具参数、工具结果、最终输出不得回显节点本地绝对路径。
+  return redactNodeLocalPaths(secretRedacted);
 }
 
 function clip(raw: unknown, limit: number): { text: string; truncated: boolean } | null {
@@ -409,6 +442,7 @@ function buildExecutionEvidence(result: unknown) {
   }
 
   const other = Math.max(0, events.length - assistantMessage - toolCall - toolResult);
+  const toolCalls = calls.slice(0, TOOL_CALL_LIMIT);
   return {
     source: 'task_run.result.events',
     available: true,
@@ -416,8 +450,9 @@ function buildExecutionEvidence(result: unknown) {
     counts: { assistantMessage, toolCall, toolResult, other },
     finalOutput: finalText === null ? null : { messageId: finalMessageId, text: finalText },
     errors,
-    toolCalls: calls.slice(0, TOOL_CALL_LIMIT).map(({ callId: _callId, ...rest }) => rest),
-    truncated,
+    toolCalls: toolCalls.map(({ callId: _callId, ...rest }) => rest),
+    // 摘要截断或 toolCalls 超过 100 条上限都置 truncated（契约 §5.1；QA N-6）。
+    truncated: truncated || calls.length > TOOL_CALL_LIMIT,
   };
 }
 
@@ -721,7 +756,8 @@ function buildAuthorization(session: Row, manifest: Row | null, grant: Row | nul
         decisionId: str(decisionRow.id),
       }
     : null;
-  pushMissing(missing, 'authorization.decision', OBSERVABILITY_REASONS.PDP_DECISION_NOT_RECORDED);
+  // 仅当确实取不到决策行时才标记缺失；有决策行时不得再追加 PDP_DECISION_NOT_RECORDED（QA N-6）。
+  if (!decision) pushMissing(missing, 'authorization.decision', OBSERVABILITY_REASONS.PDP_DECISION_NOT_RECORDED);
   return {
     grantId: str(snapshot?.grantId) ?? str(grant?.grant_id) ?? str(session.grant_id),
     grantStatus: str(grant?.status),
@@ -933,7 +969,7 @@ async function detailResponse(pool: Pool, tenantId: string, sessionId: string) {
   const truncatedByCount = taskRowsAll.length > MAX_TASKS;
   const taskRows = taskRowsAll.slice(0, MAX_TASKS);
   const bindings = await loadBindings(pool, taskRows.map((row) => String(row.id)));
-  const { tasks } = buildTasks(taskRows, bindings, truncatedByCount, missing);
+  const { tasks, truncated: tasksTruncated } = buildTasks(taskRows, bindings, truncatedByCount, missing);
   if (!taskRows.length) {
     pushMissing(missing, 'tasks', OBSERVABILITY_REASONS.TASK_NOT_RECORDED);
     const legacy = await pool.query(
@@ -998,6 +1034,10 @@ async function detailResponse(pool: Pool, tenantId: string, sessionId: string) {
     skillLoad,
     runtimeSession,
     tasks,
+    // 契约 §5.1 要求 `tasks[]` 超过 20 条时置 `truncated:true`，但未定义承载字段名；
+    // 按 OBS-6 任务卡约定用详情顶层 `truncated` 表示「tasks 列表被截断」
+    // （toolCalls 截断仍由各自的 executionEvidence.truncated 表示）。
+    truncated: tasksTruncated,
     lifecycle,
     traceability,
     missing: orderedMissing,

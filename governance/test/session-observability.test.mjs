@@ -30,10 +30,12 @@ const RES_A = 'dshres.tenant-a.node-a.dsh-a';
 const SES_FULL = 'ses.obs.full';
 const SES_LEGACY = 'ses.obs.legacy';
 const SES_NOTASK = 'ses.obs.notask';
+const SES_EDGE = 'ses.obs.edge';
 const SES_B = 'ses.obs.b';
 const LEASE_FULL = 'lease.obs.full';
 const LEASE_LEGACY = 'lease.obs.legacy';
 const LEASE_NOTASK = 'lease.obs.notask';
+const LEASE_EDGE = 'lease.obs.edge';
 const MANIFEST_ID = 'sm.obs.full';
 const RELEASE_ID = 'rel.obs.1';
 const ARTIFACT_ID = 'ba.obs.1';
@@ -45,6 +47,15 @@ const TR_LEGACY = 'run.obs.legacy.1';
 const TR_UNBOUND = 'run.obs.unbound.1';
 const RUNTIME_REF = 'dsh.runtime.ses.obs.full';
 const NODE_LOCAL_PATH = 'C:\\eaagp-node\\sessions\\ses.obs.full\\skill.md';
+
+// ---- OBS-6 / QA N-1 & N-6 夹具：节点路径脱敏 + 截断上限 ----
+const TR_EDGE = 'run.obs.edge.1';
+const EDGE_TASK_COUNT = 21; // > MAX_TASKS(20)，触发 tasks[] 截断
+const EDGE_TOOL_CALL_COUNT = 104; // > TOOL_CALL_LIMIT(100)，触发 toolCalls 截断
+const NODE_ARTIFACT_PATH =
+  'C:\\eaagp\\node-agent\\artifacts\\dsh.win.1\\sessions\\ses.obs.edge\\artifacts\\SKILL.skill.e37.01@1.0.0';
+const POSIX_SECRET_PATH = '/opt/eaagp/secrets/tenant.key';
+const SAFE_URL = 'https://example.com/a/b';
 
 const D = (char) => `sha256:${char.repeat(64)}`;
 const isoAgo = (minutes) => new Date(Date.now() - minutes * 60_000);
@@ -211,6 +222,65 @@ function fullEvents() {
   ];
 }
 
+function edgeEvents() {
+  const events = [
+    {
+      sessionId: TR_EDGE,
+      event: {
+        type: 'tool/call',
+        data: {
+          callId: 'call.edge.path',
+          name: 'fs.read',
+          // 对象参数经 JSON 序列化后路径为转义形式 `C:\\eaagp\\...`。
+          arguments: { file_path: NODE_ARTIFACT_PATH, note: 'relative ./cache/keep.txt', endpoint: SAFE_URL },
+        },
+      },
+    },
+    {
+      sessionId: TR_EDGE,
+      event: {
+        type: 'tool/result',
+        data: {
+          callId: 'call.edge.path',
+          name: 'fs.read',
+          message: {
+            content: [{
+              type: 'text',
+              text: `<path>${NODE_ARTIFACT_PATH}</path><key>${POSIX_SECRET_PATH}</key><doc>${SAFE_URL}</doc>`,
+            }],
+          },
+        },
+      },
+    },
+    {
+      sessionId: TR_EDGE,
+      event: {
+        type: 'assistant/message',
+        data: {
+          message: {
+            id: 'msg.edge',
+            content: [{
+              type: 'text',
+              text: `Wrote ${NODE_ARTIFACT_PATH}; fetched ${SAFE_URL}; relative ./out/result.json`,
+            }],
+          },
+        },
+      },
+    },
+  ];
+  // 超过 100 条 tool/call，验证 toolCalls 截断时回传 truncated。
+  for (let index = 0; index < EDGE_TOOL_CALL_COUNT - 1; index += 1) {
+    events.push({
+      sessionId: TR_EDGE,
+      event: {
+        type: 'tool/call',
+        data: { callId: `call.edge.${index}`, name: 'noop', arguments: { index } },
+      },
+    });
+  }
+  return events;
+}
+
 async function seed(client) {
   // ---- 租户 A：节点 / 实例 / 资源 ----
   await client.query(`INSERT INTO node (id, name, tenant_id, status, last_seen) VALUES ($1,$1,$2,'registered',now())`, [NODE_A, TENANT_A]);
@@ -313,6 +383,11 @@ async function seed(client) {
     sessionId: SES_NOTASK, sessionManifestId: 'sm.obs.notask', manifestDigest: D('n'), leaseId: LEASE_NOTASK,
     createdAt: isoAgo(30), updatedAt: isoAgo(29),
   });
+  // OBS-6 夹具：21 个任务（触发 tasks 截断）+ 含节点路径/超 100 toolCalls 的执行证据 + 已落库 PDP 决策。
+  await insertSession(client, {
+    sessionId: SES_EDGE, sessionManifestId: 'sm.obs.edge', manifestDigest: D('0'), leaseId: LEASE_EDGE,
+    createdAt: isoAgo(2), updatedAt: isoAgo(1),
+  });
   await insertSession(client, {
     sessionId: SES_B, tenantId: TENANT_B, grantId: 'grant.obs.b', releaseId: 'rel.obs.b',
     resourceId: 'dshres.tenant-b.node-b.dsh-b', sessionManifestId: 'sm.obs.b', manifestDigest: D('b'),
@@ -321,6 +396,7 @@ async function seed(client) {
   await insertLease(client, { leaseId: LEASE_FULL, sessionId: SES_FULL, nonce: 'nonce.obs.full' });
   await insertLease(client, { leaseId: LEASE_LEGACY, sessionId: SES_LEGACY, nonce: 'nonce.obs.legacy' });
   await insertLease(client, { leaseId: LEASE_NOTASK, sessionId: SES_NOTASK, nonce: 'nonce.obs.notask' });
+  await insertLease(client, { leaseId: LEASE_EDGE, sessionId: SES_EDGE, nonce: 'nonce.obs.edge' });
 
   // ---- SessionManifest（仅 FULL）：完整内容 + digest 与库一致 ----
   const issuedAt = isoAgo(9);
@@ -414,6 +490,41 @@ async function seed(client) {
       [bindingId, taskRunId, leaseId, TENANT_A, sessionId, isoAgo(6), releasedAt],
     );
   }
+
+  // ---- OBS-6 夹具：SES_EDGE 的 21 个 TaskRun（最新一条带路径 / 104 toolCalls）----
+  for (let index = 0; index < EDGE_TASK_COUNT - 1; index += 1) {
+    await client.query(
+      `INSERT INTO task_run
+         (id,runtime_instance_id,package_release_id,role_package_id,status,session_id,assignment_id,artifact_id,
+          runtime_type,runtime_version,created_at,updated_at,input,result)
+       VALUES ($1,$2,$3,$4,'COMPLETED',$5,'asg.obs.1',$6,'dsh','0.2.1-rc.3',$7,$8,
+          '{"prompt":"obs edge filler"}'::jsonb,$9)`,
+      [
+        `run.obs.edge.filler.${index}`, INST_A, RELEASE_ID, ROLE_PACKAGE_ID, SES_EDGE, ARTIFACT_ID,
+        isoAgo(10 + index), isoAgo(9 + index),
+        JSON.stringify({ messageId: `msg.edge.filler.${index}` }),
+      ],
+    );
+  }
+  await client.query(
+    `INSERT INTO task_run
+       (id,runtime_instance_id,package_release_id,role_package_id,status,session_id,assignment_id,artifact_id,
+        runtime_type,runtime_version,created_at,updated_at,input,result)
+     VALUES ($1,$2,$3,$4,'COMPLETED',$5,'asg.obs.1',$6,'dsh','0.2.1-rc.3',$7,$8,
+        '{"prompt":"obs edge path"}'::jsonb,$9)`,
+    [
+      TR_EDGE, INST_A, RELEASE_ID, ROLE_PACKAGE_ID, SES_EDGE, ARTIFACT_ID, isoAgo(1), isoAgo(1),
+      JSON.stringify({ messageId: 'msg.edge', events: edgeEvents() }),
+    ],
+  );
+
+  // 已落库的 PDP 决策行（仅 SES_EDGE）：验证有决策时不得再标 PDP_DECISION_NOT_RECORDED。
+  await client.query(
+    `INSERT INTO authorization_decisions
+       (id,subject,resource,action,environment,policy_version,decision,reason,decided_at)
+     VALUES ('ad.obs.edge.1',NULL,$1,'mkt.session.read','{}'::jsonb,'pol.quality.v3','ALLOW','POLICY_MATCH',now())`,
+    [SES_EDGE],
+  );
 }
 
 before(async () => {
@@ -471,7 +582,7 @@ test('AC-1 列表：返回本租户会话且 status/createdAt/role/release/node/
   assert.equal(status, 200, JSON.stringify(body));
   assert.ok(Array.isArray(body.items));
   const ids = body.items.map((item) => item.sessionId);
-  assert.deepEqual(ids.sort(), [SES_FULL, SES_LEGACY, SES_NOTASK].sort(), '只返回 tenant-a 的会话');
+  assert.deepEqual(ids.sort(), [SES_FULL, SES_LEGACY, SES_NOTASK, SES_EDGE].sort(), '只返回 tenant-a 的会话');
   assert.equal(ids.includes(SES_B), false, '不得泄露 tenant-b 会话');
 
   const full = body.items.find((item) => item.sessionId === SES_FULL);
@@ -636,6 +747,86 @@ test('AC-5 执行摘要：从 task_run.result.events 计数/最终输出/工具�
   assert.deepEqual(evidence.errors, []);
   assert.equal(evidence.truncated, false);
   t.diagnostic(`events=${evidence.eventCount} counts=${JSON.stringify(evidence.counts)}`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// OBS-6 / QA N-1：执行证据路径脱敏（契约 §2.1 #3 “响应不得含节点本地路径”）
+// ---------------------------------------------------------------------------------------------
+test('OBS-6 N-1 脱敏：执行摘要不含节点本地路径，只出现 [REDACTED_PATH]；URL/相对路径不被误伤', async (t) => {
+  // DB 侧夹具必须真的含节点路径，测试结论才有意义（响应侧再断言“不出现”）。
+  const stored = (await pool.query('SELECT result FROM task_run WHERE id=$1', [TR_EDGE])).rows[0].result;
+  assert.ok(JSON.stringify(stored).includes('eaagp'), '夹具必须含节点本地路径');
+
+  const { status, body } = await getJson(detailUrl(TENANT_A, SES_EDGE));
+  assert.equal(status, 200, JSON.stringify(body));
+  const edgeTask = body.tasks.find((task) => task.taskRunId === TR_EDGE);
+  assert.ok(edgeTask, '边缘任务必须出现在 tasks[]');
+  const evidence = edgeTask.executionEvidence;
+  assert.equal(evidence.available, true);
+
+  const serialized = JSON.stringify(body);
+  for (const leaked of [NODE_ARTIFACT_PATH, NODE_ARTIFACT_PATH.replace(/\\/g, '\\\\'), POSIX_SECRET_PATH]) {
+    assert.equal(serialized.includes(leaked), false, `响应不得出现节点本地路径: ${leaked}`);
+  }
+  // 任意转义层级的路径片段都不得出现（`eaagp-compiler` 属正常版本号，不在检查范围）。
+  assert.equal(serialized.includes('node-agent'), false, '响应任何字段都不得出现节点路径片段');
+  assert.equal(serialized.includes('/opt/eaagp'), false, '响应任何字段都不得出现 POSIX 节点路径');
+  assert.ok(serialized.includes('[REDACTED_PATH]'), '被脱敏路径必须替换为 [REDACTED_PATH]');
+
+  // 三条路径都覆盖：工具参数（JSON 转义形式 X:\\...）、工具结果（X:\... 与 POSIX）、最终输出。
+  const pathCall = evidence.toolCalls.find((call) => call.name === 'fs.read');
+  assert.ok(pathCall, 'toolCalls 必须包含路径夹具调用');
+  assert.match(pathCall.argsSummary, /\[REDACTED_PATH\]/);
+  assert.match(pathCall.resultSummary, /\[REDACTED_PATH\]/);
+  assert.match(evidence.finalOutput.text, /\[REDACTED_PATH\]/);
+
+  // 不得误伤 URL / 相对路径 / 普通文本。
+  assert.ok(pathCall.argsSummary.includes(SAFE_URL), 'tool 参数中的 https URL 必须保持原样');
+  assert.match(pathCall.resultSummary, /<doc>https:\/\/example\.com\/a\/b<\/doc>/);
+  assert.ok(evidence.finalOutput.text.includes(SAFE_URL), '最终输出中的 https URL 必须保持原样');
+  assert.ok(pathCall.argsSummary.includes('./cache/keep.txt'), '相对路径不得被替换');
+  assert.ok(evidence.finalOutput.text.includes('./out/result.json'), '相对路径不得被替换');
+  assert.ok(evidence.finalOutput.text.includes('relative'), '普通非路径文本保持不变');
+  t.diagnostic(`redacted toolCalls=${evidence.toolCalls.length} finalOutput=${evidence.finalOutput.text.length}chars`);
+});
+
+test('OBS-6 N-6.2 截断：tasks>20 与 toolCalls>100 时回传 truncated', async (t) => {
+  const { status, body } = await getJson(detailUrl(TENANT_A, SES_EDGE));
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.tasks.length, 20, 'tasks[] 最多返回最近 20 条');
+  assert.equal(body.truncated, true, 'tasks 超过 20 条必须置 truncated:true');
+  const edgeTask = body.tasks.find((task) => task.taskRunId === TR_EDGE);
+  assert.ok(edgeTask);
+  assert.equal(edgeTask.executionEvidence.toolCalls.length, 100, 'toolCalls 最多返回 100 条');
+  assert.equal(edgeTask.executionEvidence.truncated, true, 'toolCalls 超过 100 条必须置 truncated:true');
+
+  const full = await getJson(detailUrl(TENANT_A, SES_FULL));
+  assert.equal(full.status, 200, JSON.stringify(full.body));
+  assert.equal(full.body.truncated, false, '未超过 20 条时 truncated=false');
+  assert.equal(full.body.tasks[0].executionEvidence.truncated, false);
+  t.diagnostic(`edge tasks=${body.tasks.length} toolCalls=${edgeTask.executionEvidence.toolCalls.length} truncated=${body.truncated}`);
+});
+
+test('OBS-6 N-6.1 缺失：有 PDP 决策行时不再追加 PDP_DECISION_NOT_RECORDED', async (t) => {
+  const { status, body } = await getJson(detailUrl(TENANT_A, SES_EDGE));
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.authorization.decision.decision, 'ALLOW');
+  assert.equal(body.authorization.decision.decisionId, 'ad.obs.edge.1');
+  assert.equal(body.authorization.decisionMissingReason, null);
+  assert.equal(
+    body.missing.some((item) => item.field === 'authorization.decision' && item.reason === 'PDP_DECISION_NOT_RECORDED'),
+    false,
+    '有决策行时不得再标 PDP_DECISION_NOT_RECORDED',
+  );
+
+  // 回归：无决策行的会话仍保持 null + reason。
+  const full = await getJson(detailUrl(TENANT_A, SES_FULL));
+  assert.equal(full.body.authorization.decision, null);
+  assert.equal(full.body.authorization.decisionMissingReason, 'PDP_DECISION_NOT_RECORDED');
+  assert.ok(full.body.missing.some(
+    (item) => item.field === 'authorization.decision' && item.reason === 'PDP_DECISION_NOT_RECORDED',
+  ));
+  t.diagnostic(`edge decision=${body.authorization.decision.decision} missingReason=${body.authorization.decisionMissingReason}`);
 });
 
 test('AC-6 追溯：task→session→manifest→release→artifact→assetVersion 链路 id+digest 可查', async (t) => {

@@ -203,6 +203,21 @@ QA 记录：`docs/OBS-QA-验收记录-2026-11-23.md`（独立自签 JWT/只读 S
 3. OBS-8 文档修正（N-3/4/7/8）
 4. 浏览器走查 + 节点离线实测（**需 Human 参与或明确接受 NOT RUN**）
 
+### 10.7 OBS-7（task-35）PDP 授权基线 —— ACCEPTED（2026-11-23 20:35，commit `456751c`）
+
+- 3 文件：`pdp.ts`（+115，`BUILTIN_POLICY_ROWS` policy-as-code 基线）、`route-security.ts`（pep 对齐）、`route-pep.test.mjs`（+199，8 用例）
+- Manager 复核：仅 3 文件、`tsc=0`、指定回归 **57/57**
+- PDP 决策实测：admin / tenant-admin → `PERMIT EXPLICIT_ALLOW`；operator 普通成员 → `DENY NO_MATCHING_POLICY`；admin 无租户成员 → `DENY NO_ROLE_ASSIGNMENT`；node 身份 → `DENY`（符合契约「人类只读」）
+- shadow：管理员 200 + `diff=MATCH`（不再分叉）；enforce：管理员 200、operator 403 `ACTION_DENIED`、跨租户 admin 仍 handler 403
+- 基线纳入 `policyDigest` → 首次部署 policyVersion 变更、Decision 缓存失效一次（预期）
+
+**OBS-7 新发现（比 QA N-2 更深）**：handler 的 `held.includes(action)` 依赖 `auth.actions`，但 `index.ts` 从未填充该字段 → **tenant-gateway-admin / tenant-admin 虽 PDP allow，handler 仍 403**；且存在 `roles.includes('admin')` 捷径。→ 已立 **OBS-9（task-37）**，待 OBS-6 合入后串行修复（安全语义变更已由 Manager 批准：handler 以 PDP 结论为准 + tenant-admin 按本 Task Order §3 放行 + 跨租户 403 保持）。
+
+### 10.8 OBS-9（task-37）待派发
+
+依赖 OBS-6（同一文件），避免并行写冲突；完成后 OBS 才能进入升级 PASS 的复验。
+
+
 
 
 
