@@ -1052,12 +1052,13 @@ export function shouldRenewAttestation({ now, expiresAtMs, intervalMs } = {}) {
 }
 
 async function renewAttestation(force = false) {
-  const resourceId = process.env.SESSION_RESOURCE_ID;
-  // 未声明资源（例如仅跑任务的节点）不续期。
-  if (!resourceId) return;
-  if (!force && !shouldRenewAttestation({ now: Date.now(), expiresAtMs: attestationExpiresAtMs, intervalMs: ATTEST_RENEW_MS })) return;
-  const tenantId = process.env.SESSION_TENANT_ID ?? undefined;
+  // 辅助能力：任何失败都只记录日志，绝不向外抛错（续期不能影响心跳/任务/会话主循环）。
   try {
+    const resourceId = process.env.SESSION_RESOURCE_ID;
+    // 未声明资源（例如仅跑任务的节点）不续期。
+    if (!resourceId) return;
+    if (!force && !shouldRenewAttestation({ now: Date.now(), expiresAtMs: attestationExpiresAtMs, intervalMs: ATTEST_RENEW_MS })) return;
+    const tenantId = process.env.SESSION_TENANT_ID ?? undefined;
     const identity = loadOrCreateResourceIdentity(ARTIFACT_ROOT, INSTANCE_ID);
     const challengeResponse = await transportRequest(
       `${CONTROL}/market/dsh/resources/${encodeURIComponent(resourceId)}/attest/challenge`,
@@ -1094,7 +1095,7 @@ async function renewAttestation(force = false) {
     console.log(`[node-agent] 复证续期成功，有效期至 ${new Date(attestationExpiresAtMs).toISOString()}`);
   } catch (error) {
     // 续期失败不退出进程：下一周期重试，且资源门禁会如实拒绝会话操作。
-    console.error('[node-agent] 复证续期失败:', error.message);
+    console.error('[node-agent] 复证续期失败:', errorMessage(error));
   }
 }
 
@@ -1119,7 +1120,8 @@ async function main() {
   setInterval(() => runExclusiveLoop('reconcile', reconcile), RECONCILE_MS);
   setInterval(() => runExclusiveLoop('pollTasks', pollTasks), POLL_MS);
   // P1-E3-07：启动即尝试续期（修复重启前已过期的情况），之后按周期检查。
-  await renewAttestation(true);
+  // 必须 fire-and-forget：续期失败绝不能让 agent 启动失败或退出。
+  renewAttestation(true).catch(() => {});
   setInterval(() => { renewAttestation().catch(() => {}); }, ATTEST_RENEW_MS);
   // DELIV 会话协议默认关闭；开启后与任务执行并行，但自身不可重入。
   if (SESSION_PROTOCOL_ENABLED) {
