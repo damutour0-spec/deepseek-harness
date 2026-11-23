@@ -1,0 +1,122 @@
+# Task Order：EAAGP-P1E305-OBSERVABILITY
+
+## 1. 基本信息
+
+- Task ID：`EAAGP-P1E305-OBSERVABILITY`
+- Title：治理会话可观测性（会话列表/详情 + 执行证据可还原 + 控制台）
+- Status：APPROVED（Human 2026-11-23 明确要求「补齐 EAAGP 控制台」，并把 P1-E3-05 扩为治理会话可观测性）→ ASSIGNED
+- Priority：高（一期控制台可用性；E3-7 验收的 C3 条件）
+- Requirement IDs：`REQ-FLT-003`、`REQ-FLT-007`；会话可观测性 Requirement 缺口由 Architect 在契约卡登记（若无 `REQ-DELIV-*` 可观测条目则新增）
+- Background：
+  1) 控制台目前无法通过人类身份查看交付会话（`GET /api/v1/market/sessions` 对人为 403 `NODE_IDENTITY_REQUIRED`），E3-2/E3-5/E3-7 的成果在页面上不可见；
+  2) `task_run.session_id` 历史上为 NULL（C2-1 起新任务已强制绑定）、无 DSH Runtime Session 关联标识；
+  3) 核实结论（2026-11-23，只读）：`task_run.result.events` **已持久化完整执行事件流**（46 events：assistant/message ×6、tool/call ×5、tool/result ×5、permission-pep decision/activated、turn/start/end），`market_ready_evidence.evidence.loadReport` **已持久化装载报告**（loaded=4，含 SKILL LOADED/materialized=true）；但事件内 `sessionId` 实为 taskId，**无 DSH runtime session 标识**，`messageId` 有值但未建模，装载报告里的 `path` 是**节点本地路径**（控制台不得依赖）。
+- Objective：
+  以 **EAAGP 数据库为唯一主数据源**、节点回报为**执行证据**，提供租户级会话只读查询（列表 + 详情），使下列 9 类信息可在控制台完整展示并追溯；**不修改 DSH 桌面版、不把节点 SDK Profile 改为桌面 Profile**。
+- Human Approver / Approval Date：li / 2026-11-23（会话要求「补齐 EAAGP 控制台」）
+- Manager / Integration Owner：lead
+- Developer / Execution Platform：待指派（Developer 会话/subagent），与 C2 批次**不同实例**
+- Independent Reviewer：QA
+- Base Commit：`d1ba92c`
+- Contract Baseline（先行）：`docs/contracts/session-observability.md`（列表/详情响应契约、字段来源与缺失语义）
+- 关联/吸收：`task-9`（T03 追溯只读接口）并入本 Task Order 的 task-21 范围，不另起实现
+
+## 2. Demo Scenario
+
+- 用户：`tenant-a` 管理员（`00002018`），登录控制台。
+- 演示步骤：
+  1. 打开「会话」列表 → 看到 `tenant-a` 全部会话（状态、创建时间、Role、Release、节点、任务数）
+  2. 点开 `ses.1795407766290.9f6b419d` → 详情页展示 9 类信息（RoleDefinition/RolePackage/Release、AssetVersion 与 Capability Plugin 依赖、SessionManifest 完整内容+摘要、PDP 授权结果、节点部署与激活状态、Skill 装载结果及失败原因、DSH Runtime Session 关联、关联 Task 与执行日志、生命周期时间线）
+  3. 点「执行证据」→ 看到 skill 调用成功、参数摘要、结果摘要、执行日志入口（来自 `task_run.result.events`，**不读取节点文件**）
+  4. 用 `tenant-b` 用户访问同一 URL → 403（跨租户隔离）
+- 预期可见结果：页面无需节点在线即可完整还原历史会话；节点离线只影响"实时状态"标注。
+- 需证明的事实：只读无副作用（查前后会话/任务状态不变）；主数据源为 DB。
+
+## 3. Task Checklist
+
+- [ ] 契约文档 `docs/contracts/session-observability.md`（字段来源矩阵：DB 表/列 ↔ 页面字段；缺失时返回 `null` + `reason`）
+- [ ] 迁移 v51（expand-only）：会话↔运行时执行关联（见 task-20）
+- [ ] 只读接口（task-21）：`GET /api/v1/tenants/:tenantId/sessions`、`GET /api/v1/tenants/:tenantId/sessions/:sessionId`
+- [ ] 控制台列表页 + 详情页（task-22），含 9 类信息与「执行证据」区
+- [ ] 权限：人类只读（复用 `mkt.session.read`），跨租户 403，租户管理员可查本租户
+- [ ] 只读副作用测试：查询不得触发 LOADING、不得改状态、不得写审计以外数据（审计为只读访问记录可接受，需声明）
+- [ ] 自动化测试（governance + console 构建）+ QA 独立验收（task-23）
+
+## 4. 技术边界
+
+- 主责目录：`governance/src/delivery/`、`governance/src/fleet-v1.ts`（仅读侧查询）、`governance/db/`、`governance/test/`、`console/src/`（详情/列表页与 API 封装）、`docs/contracts/`
+- 禁止修改目录：`bundles/**`、`node-agent/**`（本 Task Order 不改节点；节点回报已在库）、`governance/src/asset-production.ts`、`governance/src/delivery/session-access-evaluator.ts`（他人未提交）
+- 允许变化的契约（须先更新契约文档）：新增两个租户级只读端点；新增响应 DTO；`task_run` 增加运行时关联列（expand-only）
+- **路径规范偏差（Manager 决定）**：Human 建议 `/api/tenants/{tenantId}/sessions`；项目既有约定为 `/api/v1/**`，故实现为 `/api/v1/tenants/:tenantId/sessions`，并在契约文档记录该偏差与理由
+- Dependencies：task-20（模型）→ task-21（接口）→ task-22（控制台）→ task-23（QA）
+- 与 C2 批次的关系：**文件基本不重叠**（C2 改 `fleet-v1.ts` 写侧 + `task-run-state`；本单改读侧聚合 + console），但 `fleet-v1.ts` 有交集 → 串行：C2-2 合入后再动 `fleet-v1.ts`，或本单把读接口放新文件避免冲突
+
+## 5. Acceptance Criteria
+
+| ID | 关联 | 条件 | 验证 | 证据 |
+|---|---|---|---|---|
+| AC-1 | 列表 | `GET /api/v1/tenants/tenant-a/sessions` 返回本租户会话，含 status/createdAt/role/release/node/taskCount | 测试 + curl | 响应 |
+| AC-2 | 详情 | 详情返回 9 类信息；缺失项以 `null + reason` 表达，不报 500 | 测试 | 响应 |
+| AC-3 | Manifest | 返回 SessionManifest 完整内容与 digest（与 `session_manifest` 表一致） | 测试比对 | 响应 |
+| AC-4 | 装载 | 返回 `loadReport`（loaded/degraded/failures），**不含节点本地 path 作为必需字段**（path 可作 evidence 附注） | 测试 | 响应 |
+| AC-5 | 执行 | 返回关联 TaskRun 列表与执行日志摘要（来自 `task_run.result.events`，含 tool 调用/结果计数） | 测试 | 响应 |
+| AC-6 | 追溯 | task→session→manifest→release→artifact→assetVersion 链路可查（吸收 T03） | 测试 | 响应 |
+| AC-7 | 隔离 | `tenant-b` 用户访问 `tenant-a` → 403；无 token → 401 | 测试 | 响应 |
+| AC-8 | 只读 | 查询前后 `market_session.status`、`market_lease.status`、`task_run.status` 不变；未触发 LOADING | 测试 | 前后对比 |
+| AC-9 | 控制台 | 列表/详情页可按 Demo 展示；构建通过 | build + 手工 Demo | 截图/日志 |
+| AC-10 | 主数据源 | 节点离线时详情仍可完整返回（除实时在线状态标注） | 断网测试或模拟 | 记录 |
+
+## 6. Deliverables 与验证命令
+
+- 代码/Migration：见 §4
+- 契约与文档：`docs/contracts/session-observability.md`、更新 `docs/一期增补任务-2026-11-19.md`（P1-E3-05 状态）
+- Demo：控制台页面截图 + 一条真实 curl 证据
+- 验收命令：
+
+```powershell
+cd governance
+node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+node --import tsx --test --test-concurrency=1 test/session-observability*.test.mjs
+cd ../console
+node ./node_modules/vite/bin/vite.js build
+```
+
+## 7. 风险、未覆盖项与回滚
+
+- Known Risks：
+  1. `fleet-v1.ts` 与 C2 写侧改动重叠 → 需串行或把读接口放新文件
+  2. DSH Runtime Session **历史标识未持久化**（当前事件里的 `sessionId` 是 taskId）→ 需 task-20 补模型；若不补，第 7 项「DSH Runtime Session 关联信息」只能显示"未记录"
+  3. 审计写入 vs 只读：若只读访问写审计，需声明并接受
+- Out of Scope：修改 DSH 桌面版；改节点 SDK Profile；节点本地文件读取；实时推送（SSE/WebSocket）
+- Evidence Limits：节点离线时的「实时状态」只能显示最后心跳时间
+- Rollback：expand-only 迁移；新增端点与页面可整体移除；不改既有写路径
+
+## 8. 状态记录
+
+| 日期 | 状态 | 更新人 | 完成项/阻塞/下一步 | 证据 |
+|---|---|---|---|---|
+| 2026-11-23 | APPROVED | Manager(lead) | Human 要求补齐控制台并扩大 P1-E3-05 范围；核实执行证据持久化现状 | 会话记录 + `deploy/q-runtime-evidence.sh` 输出 |
+| 2026-11-23 | PLANNED | Manager(lead) | 待 C2-2 合入后派发 task-20；优先契约 task-24 | — |
+
+### 8.1 卡片映射（2026-11-23 建立）
+
+| 卡 | 内容 | 依赖 | 状态 |
+|---|---|---|---|
+| task-20 | OBS-1 契约：`session-observability.md` + 修正 lease §6.5 默认值 | — | 已派 Architect |
+| task-21 | OBS-2 模型：会话↔DSH Runtime Session 关联 + 证据索引（迁移 v51） | task-20 | 未授权实施 |
+| task-22 | OBS-3 接口：`/api/v1/tenants/:tenantId/sessions[/:id]` + Task 追溯（吸收 task-9） | task-20/21 | 未授权实施 |
+| task-23 | OBS-4 控制台：列表页 + 详情页（9 类信息） | task-22 | 未授权实施 |
+| task-24 | OBS-5 QA：独立验收（含节点离线仍可查、只读副作用、跨租户） | task-22/23 | 未授权实施 |
+
+### 8.2 关键核实结论（2026-11-23，只读，回答 Human 点名的持久化问题）
+
+**已持久化、可在节点离线后完整还原**：
+- `task_run.result.events`：完整执行事件流（实测 46 events = assistant/message×6、tool/call×5、tool/result×5、turn/start+end、PEP decision/activated、request/context）→ Agent 结果、工具调用参数与结果、技能调用证据**均已在库**
+- `market_ready_evidence.evidence.loadReport`：装载报告（loaded=4，SKILL `LOADED` + `materialized=true`，含 degraded/failures 结构）
+
+**尚未持久化、构成第 7 项缺口**：
+- **DSH Runtime Session 标识**：事件中的 `sessionId` 实为 taskId，无 runtime session id；`task_run` 无相关列 → 详情页第 7 项只能显示「未记录」（由 task-21 补模型）
+- 装载报告中的 `path` 是**节点本地路径**：只能作证据附注，不得作为控制台数据源（契约已约束）
+
+**结论**：升级为「治理会话可观测性」成立；控制台可在 DB 上完整还原执行过程，唯一需补的是 runtime session 关联模型与查询接口。
+

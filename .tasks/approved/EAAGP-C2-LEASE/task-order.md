@@ -127,6 +127,16 @@ node --test --test-concurrency=1 test/*.test.mjs
 接受项：D2（uuid 前缀，无 ulid 依赖）、D3（额外拒绝 TERMINATION_REQUESTED/TERMINATING，属收紧）、D6（不加冗余列，binding 权威）
 范围外（C2-2）：D4（创建不校验 lease 状态/过期）、D5（dispatch 未校验 generation/未同事务）
 
+### 9.3 C2-1b 评审与 C2-1 转 ACCEPTED（2026-11-23 13:55）
+
+- 提交 `9878c0a`（5 文件）：`fleet-v1.ts` 默认值改为 **enforce**（未设置/空/未知均 fail-closed 到 enforce，仅显式 `shadow` 降级并打印模式）；3 个 legacy 测试仅改夹具
+- Manager 独立复核：`git show --name-only` 无越界；`assert.` 删除=0/新增=0（纯夹具）；grep 显示 legacy 文件 **0 引用 shadow**；`tsc=0`；定向回归 **47/47 pass**
+- **C2-1 转 ACCEPTED**；C2-1b ACCEPTED
+- **裁定**：保留“显式 shadow 降级”测试（属兼容分支行为覆盖，非弱化）；验收判据定为「无 legacy 测试依赖 shadow」
+- **契约待修正**：`docs/contracts/lease-generation.md` §6.5 仍写「建议默认 shadow」→ 已并入 `task-20`（OBS-1 契约卡）一并修正
+- C2-2（task-13）已派单
+
+
 
 ## 9. Manager 契约评审结论（2026-11-23）
 
