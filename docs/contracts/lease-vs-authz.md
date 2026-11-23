@@ -163,3 +163,41 @@
 
 - 未改代码/测试/PEP/注册表；未实现 Lease 门/续租/清扫；未执行任何反例测试。
 - 本契约 `proposed`，待评审；task-17 代码卡必须以本契约为准，并遵守 task-11。
+
+## 11. 实现与测试映射（task-17 / C2-6，2026-11-23）
+
+> 执行基线：分支 `feat/eaagp001-ontology-skill`、HEAD `d047314`；本轮只新增两份测试并追加本表，
+> 未改 `bundles/permission-pep`、`governance/src/fleet-v1.ts` 及 `TARGET_ERROR_CODES`。测试先于实现固定断言，
+> 未放宽任何既有 PEP/PDP 断言。
+
+### 11.1 映射表
+
+| 反例 | 测试文件 | 用例名（node:test） | 实现/判定点（代码事实） | 结论 |
+|---|---|---|---|---|
+| **N-1** Lease 有效 ≠ 授权通过 | `governance/test/lease-authz.test.mjs` | `N-1：Lease 有效且任务 RUNNING，未授权敏感工具仍被 PEP/PDP 拒绝（403 ACTION_DENIED）` | `pep.ts` `evaluateRoutePep` → `pdp.ts` `evaluateDecision`（Action `run.tool.invoke`）；lease 保持 ACTIVE/未过期、任务保持 RUNNING | **COVERED** |
+| **N-1**（toolDeny / 节点 PEP） | `node-agent/test/lease-authz.test.mjs` | `N-1：会话与 Lease 正常，但 toolDeny 命中 → 工具受限、执行 guard 拒绝并记 deny 决策`；`N-1：Lease 有效但工具授权门（MCP gateway check）拒绝 → pre-execute 拒绝，不执行` | `bundles/permission-pep` `tools.restrict`（toolDeny）、`tools.guard`、`tools/pre-execute`（MCP gateway） | **COVERED** |
+| **N-2** 授权通过 ≠ 可绕过 Lease | `governance/test/lease-authz.test.mjs` | `N-2：工具授权链通过但 Lease 过期 → /complete、/result 均 409 LEASE_EXPIRED，不得成功` | C2-7 `assertCompletionLeaseGate`（`fleet-v1.ts` / `task-run-review.ts`） | **COVERED** |
+| **N-3** generation 陈旧 ≠ 授权 | `governance/test/lease-authz.test.mjs` | `N-3：binding generation 陈旧（授权链通过）→ /complete、/result 均 409 LEASE_GENERATION_STALE` | C2-7 完成门禁 generation 比较（binding 快照 vs 当前 lease） | **COVERED** |
+| **N-4** 绑定不符（任务卡口径：tenant/session） | `governance/test/lease-authz.test.mjs` | `N-4：Lease 有效但绑定跨 session → 409 LEASE_SESSION_MISMATCH（授权不替代绑定校验）`；`N-4：Lease 有效但绑定跨租户 → 403 LEASE_TENANT_MISMATCH（授权不替代绑定校验）` | C2-2 `assertRunningLeaseGate`（`fleet-v1.ts`） | **COVERED** |
+| **N-4**（契约 §4 字面：ToolGrant 已撤销） | — | — | 仓库尚无 `tool_grant` 表/端点/ToolGrant 验签实现（仅 ADR-0010 目标态）；node 侧以 MCP gateway check 拒绝作为工具授权门的现网替身（见 N-1 第二条用例） | **NOT RUN**（原因见 §11.2） |
+| **N-5** 资源门禁失败 | `governance/test/lease-authz.test.mjs` | `N-5：Lease 有效 + 授权放行，但资源门禁失败 → SHR_RESOURCE_SUSPENDED / SHR_ATTESTATION_EXPIRED` | `flt-dsh-resource.ts` `evaluateDshResourceGate`（`SHR_*`） | **COVERED** |
+| **N-6** Lease 当 capability（反模式） | `governance/test/lease-authz.test.mjs`；`node-agent/test/lease-authz.test.mjs` | `N-6：Lease 不得被当作 capability —— PEP/PDP 源码不得读取 lease`；`N-6：PEP 不读取 Lease —— ACTIVE 与 EXPIRED Lease 会话下工具决策完全一致` | 静态回归：`permission-pep`/`pep.ts`/`pdp.ts` 无 lease 引用；行为回归：Lease 状态不改变 PEP 决策 | **COVERED** |
+| **N-7** 授权不能延长 Lease | `governance/test/lease-authz.test.mjs` | `N-7：节点身份（授权）通过不能延长 Lease —— EXPIRED/REVOKED 续租被拒，generation/sequence 不变` | C2-3 `delivery/lease-renewal.ts`（状态/代际校验，`LEASE_EXPIRED`/`LEASE_NOT_ACTIVE`） | **COVERED** |
+
+### 11.2 证据边界与未覆盖说明
+
+- **真实性边界**：`governance` 用例使用 embedded-postgres 真实实例 + `db/migrations.mjs` 全量迁移、真实 Fastify 路由与真实 PEP/PDP；
+  节点身份以 HTTP 头注入等价替代生产 mTLS；`market_session` / `market_lease` / `market_grant` / `flt_dsh_resource`
+  为直接写入的测试夹具（lease JSONB 为占位原文），**不代表生产签发、企业 CA 或真实授权**。
+- **node 用例边界**：使用 `permission-pep` 真实 `apply()` 与最小 agent/ctx 替身（与既有 `dsh-trigger-guard` /
+  `mcp-gateway-guard` 测试同口径），不启动 DSH 进程、不连接治理面。
+- **N-4（契约 §4 字面）NOT RUN**：`tool_grant` 仅在 ADR-0010 设计态，仓库无表、无 Gateway 签发/撤销端点、
+  无 ToolGrant 验签实现；无法构造“ToolGrant 已撤销 → `TOOL_GRANT_INVALID`”的真实反例。不得以 mock 冒充。
+  现网可执行的工具授权门替代证据是 node 侧 MCP gateway check 拒绝（N-1 第二条用例），其错误码来自网关响应，
+  **不声称等于 ToolGrant 语义**。
+- **未验证项**：真机 node-agent 进程、企业 PDP/Gateway 策略、mTLS 证书链、多节点并发；均标记 **NOT RUN**。
+- **执行命令（本轮实跑）**：
+  - `cd governance && node --import tsx --test --test-concurrency=1 test/lease-authz.test.mjs`
+  - `cd governance && node --import tsx --test --test-concurrency=1 test/task-run-completion-lease-gate.test.mjs test/task-run-lease-gate.test.mjs`
+  - `cd node-agent && node --check node-agent.mjs && node --test --test-concurrency=1 test/lease-authz.test.mjs test/*.test.mjs`
+- **生产代码需求**：本轮未发现必须修改 `permission-pep` / `fleet-v1.ts` 才能通过 N-1～N-7 的情形；N-4（ToolGrant）属能力缺口而非缺陷修复，已按 NOT RUN 上报。
