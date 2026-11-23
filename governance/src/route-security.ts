@@ -467,13 +467,17 @@ export const ROUTE_SECURITY = {
   }),
   // EAAGP-P1E305-OBSERVABILITY / OBS-3（task-22）：租户级会话可观测性只读接口。
   // 人类只读复用 `mkt.session.read`（不新增 Action）；tenantId 成员校验与只读语义由 handler 执行。
+  // OBS-7（task-35）／QA N-2：两条路由的 PDP 判定由 `pdp.ts` 的**内置基线显式 allow**
+  // （`BUILTIN_POLICY_ROWS`：human + JWT 租户成员 + 管理员角色 → `mkt.session.read` 允许读
+  // `market:*` / `market-session:*`）提供，不再依赖 handler 的 admin 捷径；
+  // 普通成员仍需 DB `policy` 显式 allow，跨租户 403 仍由 handler 的 tenantId 成员校验保证。
   marketTenantSessionList: defineRoute({
     id: 'mkt.tenant.session.list', family: 'market', method: 'GET', path: '/api/v1/tenants/:tenantId/sessions',
-    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.collection', tenantScope: 'resource', audit: 'metadata', enforcement: 'route-guard', pep: 'requireAction(mkt.session.read) + tenant membership' },
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.collection', tenantScope: 'resource', audit: 'metadata', enforcement: 'route-guard', pep: 'requireAction(mkt.session.read) + tenant membership + PDP baseline allow (human tenant member, shadow/enforce)' },
   }),
   marketTenantSessionDetail: defineRoute({
     id: 'mkt.tenant.session.detail', family: 'market', method: 'GET', path: '/api/v1/tenants/:tenantId/sessions/:sessionId',
-    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'metadata', enforcement: 'route-guard', pep: 'requireAction(mkt.session.read) + tenant membership + 404 anti-enumeration' },
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'metadata', enforcement: 'route-guard', pep: 'requireAction(mkt.session.read) + tenant membership + 404 anti-enumeration + PDP baseline allow (human tenant member, shadow/enforce)' },
   }),
 
   // ---------------- Connector：元数据发现／健康检查／变更提议（主体由 envelope 传播） ----------------

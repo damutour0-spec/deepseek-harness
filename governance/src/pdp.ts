@@ -107,6 +107,89 @@ type PolicyDb = { query: (text: string, values?: unknown[]) => Promise<{ rows: a
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 
+/**
+ * 内置基线策略（policy-as-code，OBS-7／QA N-2 修复）。
+ *
+ * 背景（QA N-2）：`pepMode=shadow` 下，两个租户会话只读端点
+ * （`mkt.tenant.session.list` / `mkt.tenant.session.detail`）的 PDP 判定为
+ * `DENY / NO_MATCHING_POLICY`；当前 200 全靠 `delivery/session-observability.ts` 的
+ * handler admin 捷径（`roles.includes('admin')`），与 PDP 分叉 —— 一旦切 `enforce` 即 403。
+ *
+ * 处置（本卡只做策略侧，不改 handler）：
+ *   - 为 `mkt.session.read` 在「市场集合 / 市场会话」资源上登记**显式 allow** 基线行，
+ *     主体沿用既有 PDP 角色语义里的管理员角色：平台管理员 `admin` + 租户管理员
+ *     `tenant-gateway-admin` / `tenant-admin`（与 `route-security.ts` 的同名常量一致，
+ *     测试断言两处不漂移）（Task Order §3「租户管理员可查本租户」）；
+ *   - 基线只在 `kind === 'human'` 且调用者带 JWT 租户成员（`tenantIds.length > 0`）时参与匹配；
+ *     node/service 身份、无租户成员资格的主体都不会命中（契约 §7「人类只读」）；
+ *   - **普通成员不因本基线获得授权**：他们仍需 DB `policy` 中的显式 allow（既有 PDP 语义），
+ *     管理员与普通成员由角色主体区分，不新增「任意已认证即可读」的默认放行；
+ *   - **显式 deny 优先不变**：DB `policy` 的 deny 行仍优先于基线 allow；
+ *   - 不写 DB、不加迁移：数据库仍是策略的常规来源，基线只覆盖这两个只读端点所需的读取动作；
+ *     若后续要求把该策略放回 DB 管理，由 Manager 单独安排迁移/种子（见 OBS-7 报告）。
+ *
+ * 基线行以稳定合成 id 进入 `policyDigest`：基线代码变更会改变 policyVersion，并让 Decision 缓存自然失效。
+ */
+export const BUILTIN_POLICY_SUBJECTS: readonly string[] = Object.freeze([
+  'admin',
+  'tenant-gateway-admin',
+  'tenant-admin',
+]);
+
+/** 人类只读复用已注册 Action `mkt.session.read`（契约 §7；不新增 Action）。 */
+export const BUILTIN_SESSION_READ_ACTION = 'mkt.session.read';
+
+/** `route-security.ts` 既有 resolver 的资源投影：列表 `market:*`、详情/manifest `market-session:<id>`。 */
+export const BUILTIN_SESSION_READ_RESOURCES: readonly string[] = Object.freeze(['market:*', 'market-session:*']);
+
+/** 与 DB `policy` 行同形（snake_case）：便于与 SQL 匹配结果合并，`data_scope` 语义一致。 */
+export interface BuiltinPolicyRow {
+  subject: string;
+  resource: string;
+  action: string;
+  data_scope: string | null;
+  effect: 'allow';
+}
+
+export const BUILTIN_POLICY_ROWS: readonly BuiltinPolicyRow[] = Object.freeze(
+  BUILTIN_POLICY_SUBJECTS.flatMap((subject) => BUILTIN_SESSION_READ_RESOURCES.map((resource) => Object.freeze({
+    subject,
+    resource,
+    action: BUILTIN_SESSION_READ_ACTION,
+    data_scope: null,
+    effect: 'allow' as const,
+  }))),
+);
+
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * 基线行只用 `*` 通配（与 DB 匹配 SQL 的 `replace(resource,'*','%')` 约定一致），其余字面匹配；
+ * 基线行是代码常量、不含 `%`/`_`，因此不会引入第二套通配语义。
+ */
+const policyResourceMatches = (pattern: string, resource: string): boolean =>
+  new RegExp(`^${String(pattern).split('*').map(escapeRegExp).join('.*')}$`).test(resource);
+
+const builtinRowMatches = (row: BuiltinPolicyRow, roles: string[], resource: string, action: string, scope: string | null): boolean => {
+  if (!roles.includes(row.subject)) return false;
+  if (!policyResourceMatches(row.resource, resource)) return false;
+  if (row.action !== '*' && row.action !== action) return false;
+  return row.data_scope === null || row.data_scope === '*' || row.data_scope === scope;
+};
+
+/**
+ * 求本次请求命中的基线 allow 行（只返回 allow；deny 仍只能来自 DB `policy`）。
+ * 非人类主体或无 JWT 租户成员资格时返回空 —— 基线不放宽 node/service 与无租户主体。
+ */
+export const builtinPolicyRowsFor = (
+  principal: AuthzPrincipal,
+  input: { resource: string; action: string; scope?: string | null },
+): readonly BuiltinPolicyRow[] => {
+  if (principal.kind !== 'human' || principal.tenantIds.length === 0) return [];
+  const scope = isNonEmptyString(input.scope) ? input.scope.trim() : null;
+  return BUILTIN_POLICY_ROWS.filter((row) => builtinRowMatches(row, principal.roles, input.resource, input.action, scope));
+};
+
 const uniqueStrings = (values: unknown[]): string[] => [
   ...new Set(values.filter(isNonEmptyString).map((value) => (value as string).trim())),
 ].sort();
@@ -194,14 +277,26 @@ export async function loadPolicySnapshot(db: PolicyDb): Promise<{ digest: string
   const { rows } = await db.query(
     'SELECT id, subject, resource, action, data_scope, effect FROM policy ORDER BY id',
   );
-  const digest = digestContent(rows.map((row: any) => ({
-    id: typeof row.id === 'bigint' ? String(row.id) : row.id,
-    subject: row.subject,
-    resource: row.resource,
-    action: row.action,
-    dataScope: row.data_scope ?? null,
-    effect: row.effect,
-  })));
+  // OBS-7：基线（policy-as-code）与 DB 行共同构成**生效**策略快照，因此基线代码变更会改变
+  // policyDigest／policyVersion，并让 Decision 缓存自然失效（见 BUILTIN_POLICY_ROWS 注释）。
+  const digest = digestContent([
+    ...BUILTIN_POLICY_ROWS.map((row) => ({
+      id: `builtin:${row.subject}:${row.action}:${row.resource}`,
+      subject: row.subject,
+      resource: row.resource,
+      action: row.action,
+      dataScope: row.data_scope,
+      effect: row.effect,
+    })),
+    ...rows.map((row: any) => ({
+      id: typeof row.id === 'bigint' ? String(row.id) : row.id,
+      subject: row.subject,
+      resource: row.resource,
+      action: row.action,
+      dataScope: row.data_scope ?? null,
+      effect: row.effect,
+    })),
+  ]);
   return { digest, version: `pol_${digest.slice('sha256:'.length, 'sha256:'.length + 16)}`, rows };
 }
 
@@ -283,6 +378,10 @@ export async function evaluateDecision(
     );
     matched = rows;
   }
+  // OBS-7：内置基线 allow 行与 DB 行同池参与匹配。它们只可能产出 allow，deny 仍只能来自
+  // DB `policy`，因此「显式 deny 优先、无匹配默认拒绝」两条既有语义都不变。
+  const builtinRows = builtinPolicyRowsFor(principal, { resource, action, scope });
+  if (builtinRows.length > 0) matched = [...matched, ...builtinRows];
 
   // 显式 deny 优先（契约：SEC-ADR-01）。effect 不是 allow 的旧脏值按 deny 处理。
   const denyRows = matched.filter((row) => String(row.effect ?? '').trim().toLowerCase() !== 'allow');
