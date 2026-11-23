@@ -62,6 +62,7 @@ import { registerDeliverySessions } from './delivery/session-api.js';
 import { registerSessionArtifactContent } from './delivery/session-artifact-content.js';
 import { registerTaskRunReview } from './task-run-review.js';
 import { registerTaskRunOfflineSweep } from './task-run-offline-sweep.js';
+import { registerLeaseSweep } from './lease-sweep.js';
 import { registerAutomationDispatch } from './automation/dispatch.js';
 import { startOutboxRelay } from './outbox.js';
 import { clientCertificateFingerprint, peerCertificateFingerprint, tlsServerOptions } from './tls.js';
@@ -189,6 +190,7 @@ registerDeliverySessions(app, pool);
 registerSessionArtifactContent(app, pool);
 registerTaskRunReview(app, pool);    // TC-RUN-03 结果投递闸门 + ReviewHold（H-13 一期）
 registerTaskRunOfflineSweep(app, pool); // TC-P1-CLOSE-RUN-01 OQ-52 离线 Lease 到期收口 sweep（TERMINATED_UNCERTAIN）
+registerLeaseSweep(app, pool); // EAAGP-C2-LEASE C2-5(task-16) SessionLease 过期清扫（EXPIRED + generation+1，禁止误判成功）
 registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
 
 // Outbox Relay：轮询待发布事件 → NATS（保证写操作与消息一致性）
