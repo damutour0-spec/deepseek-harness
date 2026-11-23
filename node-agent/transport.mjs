@@ -29,15 +29,21 @@ export function transportRequest(url, opts = {}, mtlsOptions = nodeMtlsOptions()
   const { method = 'GET', headers = {}, body } = opts;
   return new Promise((resolve, reject) => {
     const req = mod.request(u, { method, headers, ...mtlsOptions }, (res) => {
-      let data = '';
-      res.on('data', (chunk) => { data += chunk; });
-      res.on('end', () => resolve({
-        ok: res.statusCode >= 200 && res.statusCode < 300,
-        status: res.statusCode,
-        headers: res.headers,
-        text: async () => data,
-        json: async () => JSON.parse(data || 'null'),
-      }));
+      // 按 Buffer 收流：ARTIFACT 内容下载必须保留原始字节（默认字符串拼接会破坏非 UTF-8）。
+      const chunks = [];
+      res.on('data', (chunk) => { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
+      res.on('error', reject);
+      res.on('end', () => {
+        const bytes = Buffer.concat(chunks);
+        resolve({
+          ok: res.statusCode >= 200 && res.statusCode < 300,
+          status: res.statusCode,
+          headers: res.headers,
+          bytes: async () => bytes,
+          text: async () => bytes.toString('utf8'),
+          json: async () => JSON.parse(bytes.toString('utf8') || 'null'),
+        });
+      });
     });
     req.setTimeout(10000, () => req.destroy(new Error('control plane request timeout')));
     req.on('error', reject);

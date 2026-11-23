@@ -15,7 +15,7 @@ import { contextSecrets, decryptContextDelivery, loadOrCreateContextIdentity, re
 import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest as requestWithMtls } from './transport.mjs';
 import { createNonceStore, loadOrCreateResourceIdentity, loadSessionTrustedKeys } from './session-protocol.mjs';
 import { buildPepEvidence } from './session-ready.mjs';
-import { DEFAULT_SESSION_PATHS, createSessionProtocol } from './session-client.mjs';
+import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
 
 export { assertNodeProductionConfig, nodeMtlsOptions } from './transport.mjs';
 
@@ -211,6 +211,7 @@ export function createNodeSessionProtocol(overrides = {}) {
     trustedKeys = null,
     nonceStore = null,
     request = null,
+    fetchArtifact = undefined,
     applyConfig = null,
     ...rest
   } = overrides;
@@ -223,8 +224,19 @@ export function createNodeSessionProtocol(overrides = {}) {
   });
   const sessionArtifactRoot = join(artifactRoot, instanceId, 'sessions');
   const resolvedApplyConfig = applyConfig ?? ((context) => applySessionRuntimeConfig({ ...context, artifactRoot: sessionArtifactRoot }));
+  const resolvedRequest = request ?? ((path, init) => transportRequest(`${CONTROL}${path}`, init));
+  // E3-7 P0 #3：生产接线默认注入内容下载 fetcher（mTLS transportRequest → 治理面内容路由）。
+  // 构造本身不发起网络请求；只有装载 ARTIFACT 条目时才调用，失败由 session-loader 记为
+  // LOAD_ARTIFACT_UNAVAILABLE（强制项 → 不 Ready），不会影响 agent 启动/主循环。
+  // 显式传 null 可关闭注入（测试/无内容来源节点），显式函数则完全覆盖。
+  const resolvedFetchArtifact = fetchArtifact === undefined
+    ? createGovernanceArtifactFetcher({
+      request: resolvedRequest,
+      contentPath: (sid, entryRef) => DEFAULT_SESSION_PATHS.content(sid, entryRef, sessionBase),
+    })
+    : fetchArtifact;
   return createSessionProtocol({
-    request: request ?? ((path, init) => transportRequest(`${CONTROL}${path}`, init)),
+    request: resolvedRequest,
     identity: resolvedIdentity,
     trustedKeys: resolvedTrustedKeys,
     nonceStore: nonceStore ?? createNonceStore({ directory: join(artifactRoot, instanceId, 'session-nonces') }),
@@ -234,6 +246,7 @@ export function createNodeSessionProtocol(overrides = {}) {
     applyConfig: resolvedApplyConfig,
     sessionBase,
     readyTimeoutSeconds,
+    fetchArtifact: resolvedFetchArtifact,
     // PEP 证据只取真实激活事件（plugin:mfg/permission-pep/activated）；没有激活证据就声明未安装。
     pep: (context) => (runtimeEvidence
       ? buildPepEvidence(runtimeEvidence.policy, { policyVersion: context?.manifest?.authorization?.policyVersion ?? null })

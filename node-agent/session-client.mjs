@@ -24,8 +24,70 @@ export const DEFAULT_SESSION_PATHS = {
   base: '/market/sessions',
   manifest: (sessionId, base = '/market/sessions') => `${base}/${encodeURIComponent(sessionId)}/manifest`,
   ready: (sessionId, base = '/market/sessions') => `${base}/${encodeURIComponent(sessionId)}/ready`,
+  content: (sessionId, entryRef, base = '/market/sessions') => `${base}/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(entryRef)}/content`,
   pending: (base = '/market/sessions') => `${base}?status=MANIFEST_READY`,
 };
+
+async function readResponseBytes(response) {
+  if (!response) return null;
+  // transportRequest 提供 bytes()；测试/其它适配器可用 arrayBuffer()/buffer()。
+  if (typeof response.bytes === 'function') return Buffer.from(await response.bytes());
+  if (typeof response.arrayBuffer === 'function') {
+    const buf = await response.arrayBuffer();
+    return Buffer.from(buf);
+  }
+  if (typeof response.buffer === 'function') return Buffer.from(await response.buffer());
+  if (Buffer.isBuffer(response.body)) return response.body;
+  // 不提供 text() 兜底：二进制 artifact 被 utf8 解码后再复算 digest 会静默改变字节。
+  return null;
+}
+
+function errorCodeOf(payload) {
+  return typeof payload?.error?.code === 'string' ? payload.error.code : null;
+}
+
+/** 治理面 ARTIFACT 内容下载的单一来源 fetcher。 */
+export function createGovernanceArtifactFetcher({ request, contentPath } = {}) {
+  const pathOf = contentPath ?? ((sessionId, entryRef) => DEFAULT_SESSION_PATHS.content(sessionId, entryRef));
+  return async ({ entry, sessionId } = {}) => {
+    if (typeof request !== 'function') {
+      fail('LOAD_ARTIFACT_UNAVAILABLE', 'artifact content request transport is required');
+    }
+    if (!sessionId || !entry?.ref) {
+      fail('LOAD_ARTIFACT_UNAVAILABLE', 'sessionId and entry.ref are required to fetch artifact content');
+    }
+    const label = `${entry.ref}@${entry.version ?? '?'}`;
+    const path = pathOf(sessionId, entry.ref);
+    let response;
+    try {
+      response = await request(path, {
+        method: 'GET',
+        headers: { accept: 'application/octet-stream' },
+      });
+    } catch (error) {
+      // 网络/mTLS 失败与 HTTP 失败同属“内容不可用”，但绝不允许回退到 /skills 来源。
+      fail('LOAD_ARTIFACT_UNAVAILABLE', `fetch artifact ${label} failed: ${error?.message ?? String(error)}`);
+    }
+    if (!response?.ok) {
+      let serverCode = null;
+      try { serverCode = errorCodeOf(await response?.json?.()); } catch { /* body 不是 JSON */ }
+      fail(
+        'LOAD_ARTIFACT_UNAVAILABLE',
+        `fetch artifact ${label} failed: HTTP ${response?.status ?? 'unknown'}${serverCode ? ` ${serverCode}` : ''}`,
+      );
+    }
+    let bytes;
+    try {
+      bytes = await readResponseBytes(response);
+    } catch (error) {
+      fail('LOAD_ARTIFACT_UNAVAILABLE', `read artifact ${label} failed: ${error?.message ?? String(error)}`);
+    }
+    if (!bytes || bytes.length === 0) {
+      fail('LOAD_ARTIFACT_UNAVAILABLE', `artifact ${label} has no content`);
+    }
+    return bytes;
+  };
+}
 
 function headerValue(headers, name) {
   if (!headers) return null;

@@ -1,7 +1,8 @@
 // E3 真实产物 seed：用 governance 自己的 compileDshPackage 生成真实 bundle，
 // 写入 build_artifact / package_release，并建立 runtime assignment 驱动节点部署激活。
 import pg from 'pg';
-import { compileDshPackage } from '/app/dist/compiler.js';
+import { compileDshPackage, digestContent } from '/app/dist/compiler.js';
+import { assertE3_7ArtifactOnlyPatch, buildE3_7ArtifactOnlyPatch } from './e3-7-preset.mjs';
 
 const REL = 'rel.e3.001';
 const ART = 'art.001';
@@ -26,13 +27,24 @@ try {
     policies: pkg.policies ?? {},
   };
 
-  // 真实编译：产出 patch（含 @mfg/permission-pep + preset + sdk-preset-binding）
-  const out = compileDshPackage(rolePackage, COMPILER, RUNTIME, {});
-  if (!Array.isArray(out.patch) || !out.patch.length) throw new Error('compileDshPackage returned empty patch');
-  const hasRegistry = out.patch.some((row) => row.name === '@deepseek-ai/dsh-agent-preset-registry');
-  const hasPep = out.patch.some((row) => Array.isArray(row.config?.plugins)
-    && row.config.plugins.some((p) => p.name === '@mfg/permission-pep'));
-  if (!hasRegistry || !hasPep) throw new Error('compiled patch missing preset-registry or permission-pep');
+  // 真实编译：产出 patch（含 @mfg/permission-pep + preset + sdk-preset-binding）。
+  // E3-7 单一来源：收紧为专用 preset，只保留 permission-pep，移除远程 skill-registry；
+  // ARTIFACT 装载由节点 session-loader 按 SessionManifest digest 完成。
+  const compiled = compileDshPackage(rolePackage, COMPILER, RUNTIME, {});
+  if (!Array.isArray(compiled.patch) || !compiled.patch.length) throw new Error('compileDshPackage returned empty patch');
+  const patch = buildE3_7ArtifactOnlyPatch(compiled.patch);
+  const e3_7 = assertE3_7ArtifactOnlyPatch(patch);
+  // patch 已改变，digest 必须用治理面同一 canonical 算法按新 patch 复算。
+  const out = {
+    ...compiled,
+    patch,
+    contentDigest: digestContent({
+      patch,
+      profileBundleRefs: compiled.profileBundleRefs,
+      compilerVersion: COMPILER,
+      runtimeVersion: RUNTIME,
+    }),
+  };
 
   await client.query('BEGIN');
 
@@ -73,6 +85,8 @@ try {
   await client.query('COMMIT');
   console.log('ARTIFACT_DIGEST=' + out.contentDigest);
   console.log('PATCH_ENTRIES=' + out.patch.length);
+  console.log('E3_7_PRESET_ID=' + e3_7.presetId);
+  console.log('E3_7_PRESET_PLUGINS=' + JSON.stringify(e3_7.plugins));
   console.log('PROFILE_BUNDLE_REFS=' + JSON.stringify(out.profileBundleRefs));
 } catch (error) {
   try { await client.query('ROLLBACK'); } catch {}

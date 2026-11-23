@@ -6,6 +6,8 @@ ENVF=/opt/eaagp/deploy/.env.prod
 PGPW=$(echo "$PW" | sudo -S grep '^POSTGRES_PASSWORD=' "$ENVF" 2>/dev/null | cut -d= -f2- | tr -d '\r')
 
 echo "$PW" | sudo -S docker cp /tmp/seed-e3-artifact.mjs deploy-governance-1:/app/seed-artifact.mjs
+# E3-7 专用 preset 构造模块（seed 的本地 import）
+echo "$PW" | sudo -S docker cp /tmp/e3-7-preset.mjs deploy-governance-1:/app/e3-7-preset.mjs
 echo "$PW" | sudo -S docker exec -e PGHOST=postgres -e PGUSER=mfg -e PGDATABASE=mfg_governance -e PGPASSWORD="$PGPW" \
   deploy-governance-1 node /app/seed-artifact.mjs
 

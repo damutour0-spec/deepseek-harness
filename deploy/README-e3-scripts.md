@@ -37,10 +37,12 @@ export EAAGP_SUDO_PW='<your sudo password>'
 | `run-e3-5.sh` | E3-5 完整重跑（含夹具复位） |
 | `e3-6-baseline.sh` / `e3-6-heartbeat-gap.sh` / `e3-6-verify.sh` | E3-6 断网前后取证 |
 | `seed-e3-authority.mjs` / `seed-e3-artifact.mjs` / `seed-sign-release.mjs` | E3 夹具与真实产物/签名准备 |
+| `e3-7-preset.mjs` | **E3-7 专用 preset 构造**：`compileDshPackage` 产物收紧为只装 `@mfg/permission-pep`，移除远程 `@mfg/skill-registry`（`/skills` 来源）；SKILL 只从 SessionManifest ARTIFACT 装载 |
 | `deploy-grant-cascade.sh` | 部署撤销级联修复（重建容器 + 热替换产物） |
 
 ## 已知注意事项
 
 - `seed-e3-*` 脚本需 `docker cp` 到 governance 容器内执行（依赖容器内 `/app/dist`）。
+- `seed-e3-artifact.mjs` 现在会应用 `e3-7-preset.mjs` 的 E3-7 专用 preset（只装 `permission-pep`，不启用远程 `skill-registry`），因此 `run-seed-artifact.sh` 必须同时把两个文件复制进容器；patch 改变后 contentDigest 也会按新 patch 复算。**seed 之后必须再执行 `run-sign-release.sh` 重新签名**，否则节点 `verifyReleaseSignature` 会拒绝已变化的 digest。
 - `grant.e3.001` 在 E3-5 验证后处于 `REVOKED`，重跑 E3-2/E3-3 前需执行
   `run-e3-5.sh` 第 1 步的夹具复位。
