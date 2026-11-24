@@ -6,6 +6,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { basename } from 'node:path';
 import { Pool } from 'pg';
 import { registerAssets } from './assets.js';
 import { registerSemantics } from './semantics.js';
@@ -211,14 +212,32 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   return app;
 }
 
-function isEntryPoint(): boolean {
-  const entry = process.argv[1];
+/**
+ * 生产入口判定。
+ *
+ * 生产有两条启动路径：
+ *   1. `node dist/index.js`（npm start）：argv[1] 就是本模块，URL 相等成立；
+ *   2. 容器 CMD `node scripts/migrate-and-start.mjs`： migrate 后由该脚本 `await import('../dist/index.js')`，
+ *      此时 argv[1] 仍是 `.../scripts/migrate-and-start.mjs`，URL 相等恒不成立。
+ *      P0-4b 只保留 URL 判定，导致主进程（Pool/listen/outbox）不启动、容器 exit 0、生产重启循环。
+ *      该脚本是容器唯一入口，因此按 basename 识别为生产启动。
+ *
+ * 测试 `import('../src/index.ts')` 时 argv[1] 是测试文件/测试运行器，两条判定都不成立，
+ * 因此不会创建连接池、不会监听端口（既有测试依赖该行为）。
+ *
+ * 方案选择：用 basename 而非 `EAAGP_START_AS_MAIN=1` 环境变量。硬约束只允许改本文件与测试，
+ * 环境变量方案必须同步改 `scripts/migrate-and-start.mjs`；basename 判定不新增启动开关，
+ * 也不会出现"环境变量漏设 → 生产静默不启动"的新失败模式。
+ */
+export function isEntryPoint(entry: string | undefined = process.argv[1]): boolean {
   if (!entry) return false;
   try {
-    return pathToFileURL(entry).href === import.meta.url;
+    if (pathToFileURL(entry).href === import.meta.url) return true;
   } catch {
-    return false;
+    // 非法路径不提前返回：仍按 basename 兜底，保持原有"不抛错"语义。
   }
+  // 归一化分隔符，使 Windows 开发机（C:\...\scripts\migrate-and-start.mjs）与 Linux 容器（/app/scripts/...）判定一致。
+  return basename(entry.replace(/\\/g, '/')) === 'migrate-and-start.mjs';
 }
 
 // 生产入口：模块被测试 import 时不创建连接池、不监听端口。
