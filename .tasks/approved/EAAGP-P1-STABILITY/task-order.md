@@ -1,0 +1,80 @@
+# Task Order：EAAGP-P1-STABILITY
+
+## 1. 基本信息
+
+- Task ID：`EAAGP-P1-STABILITY`
+- Title：一期稳定性收口（节点注册令牌健壮性 + PDP 会话级授权决策持久化）
+- Status：APPROVED（Human 2026-11-24「按建议继续」）→ ASSIGNED
+- Priority：中（E3-7 PASS 后的稳定性/可审计性收口，不阻塞业务）
+- Requirement IDs：`REQ-FLT-003`、`REQ-FLT-007`、`REQ-SEC-001~004`（PDP/PEP 审计）；缺口由 Architect 核对后补登
+- Background：
+  1. **P1-E3-08**：节点启动依赖 `ENROLLMENT_TOKEN`（默认 TTL 3600s），过期后节点重启在 `register()` 阶段 401 `TOKEN_EXPIRED` 直接退出；2026-11-23 已因此重新签发 30 天令牌临时绕过。
+  2. **PDP 会话级决策**：治理面路由级 PDP 决策已落 `authorization_decisions`（pep.ts/policy.ts），但**E-01 建会话的授权决策未持久化/未与 session 关联**，导致 OBS 详情第 4 项长期显示 `PDP_DECISION_NOT_RECORDED`。
+- Objective：消除「令牌过期导致节点无法启动」的单点；让会话级授权决策可审计、可在观测页展示。
+- Human Approver / Date：li / 2026-11-24
+- Manager / Integration Owner：lead
+- Developer：subagent（逐卡派单）；QA：独立 subagent
+- Base Commit：`aa5222c`
+- 主责目录：`node-agent/`、`governance/src/fleet-v1.ts`、`governance/src/delivery/`、`governance/src/`（PDP/E-01 相关）、`governance/db/`（expand-only）、测试
+- 禁止修改：`console/**`（本次无 UI 改动）、`bundles/**`、`governance/src/asset-production.ts`、`governance/src/delivery/session-access-evaluator.ts`（他人未提交）
+- 契约先行：会话级决策字段/语义若需变更，先更新 `docs/contracts/session-observability.md`（OBS 第 4 项）再改代码
+
+## 2. Demo Scenario
+
+- **SC-1（节点令牌）**：模拟令牌过期后重启节点 → 节点不再 `process.exit`，而是按选定策略恢复注册/续期并通过心跳上报；日志可解释。
+- **SC-2（会话决策）**：新建一个会话 → 观测页详情第 4 项返回真实决策（allow/deny、reason、policyVersion、决策时间），不再是 `PDP_DECISION_NOT_RECORDED`；未授权会话创建被拒且记录 deny。
+
+## 3. Task Checklist
+
+- [ ] P1-E3-08：过期令牌下的节点启动策略（见卡 task-5）
+- [ ] P1-E3-08：自动化测试（模拟过期令牌/已 enrolled 重启/服务端幂等重注册）
+- [ ] PDP 会话决策：E-01 决策落库并关联 session（见卡 task-43）
+- [ ] OBS 详情第 4 项读取真实决策（契约一致）
+- [ ] 全量回归（governance + node-agent）
+- [ ] 文档/契约更新 + 真机验证（节点重启需 Human 窗口 → 可 NOT RUN）
+
+## 4. 技术边界
+
+- 允许变化：`node-agent` 启动/注册流程；`fleet-v1.ts` enrollment 校验语义（**不得放宽安全性**：过期令牌不得变成无限期凭据）；`authorization_decisions` 写入路径（仅新增 E-01 决策，不改既有路由决策语义）
+- 必须收敛的原则：**安全优先** —— 过期令牌的恢复路径必须仍能证明节点身份（mTLS/已 enrolled 状态），不得引入「无凭证即可注册」
+- 迁移：如需要 DB 变更，一律 expand-only
+- 回滚：代码级回滚；无不可逆数据变更
+
+## 5. Acceptance Criteria
+
+| ID | 条件 | 验证 | 证据 |
+|---|---|---|---|
+| AC-1 | 过期令牌 + 已 enrolled 节点重启 → 节点能恢复工作（不退出） | node-agent 单测 + 模拟 | 日志/单测输出 |
+| AC-2 | 过期令牌 + 未 enrolled 节点 → 仍然 fail-closed（不得绕过） | 负向测试 | 测试输出 |
+| AC-3 | 服务端对「已 enrolled 同节点」重注册有明确语义（幂等或 409 可解释） | 治理端测试 | 测试输出 |
+| AC-4 | 新建会话后 `authorization_decisions` 有对应记录并与 session 关联 | SQL + API | 行内容 |
+| AC-5 | OBS 详情第 4 项返回真实决策（allow/deny/reason/policyVersion/时间），不再是 null+reason | 接口测试 | 响应样例 |
+| AC-6 | 未授权创建会话 → 拒绝且记录 deny 决策 | 负向测试 | 测试输出 |
+| AC-7 | 既有测试不回归（governance 全量 + node-agent 全量） | 全量回归 | 输出 |
+
+## 6. 验收命令与证据
+
+```powershell
+cd governance
+node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+node --import tsx --test --test-concurrency=1 test/<新增测试>.test.mjs
+cd ../node-agent
+node --check node-agent.mjs
+node --test --test-concurrency=1 test/*.test.mjs
+```
+
+- 真机：节点重启验证需 Human 提供 Windows 节点窗口（否则 NOT RUN 并说明）
+- 证据：commit、测试输出、SQL/API 样例、Not-Run 清单
+
+## 7. 风险 / 回滚
+
+- 风险：令牌恢复策略若实现不当会削弱安全性 → 由 QA 独立验证 AC-2（未 enrolled 仍 fail-closed）
+- 风险：E-01 决策写入若与现有 PEP 写入重复 → 需唯一性约束/幂等，避免审计爆炸
+- 回滚：代码回滚；DB 新增列/表可保留
+
+## 8. 状态记录
+
+| 日期 | 状态 | 更新人 | 完成项/下一步 | 证据 |
+|---|---|---|---|---|
+| 2026-11-24 | APPROVED | Manager(lead) | Human「按建议继续」；先派 P1-E3-08（task-5），后派 PDP 会话决策（task-43） | 会话记录 |
+| 2026-11-24 | ASSIGNED | Manager(lead) | P1-E3-08 派单实施中 | task-5 |
