@@ -148,6 +148,15 @@ function bodyOf(req: FastifyRequest): Record<string, any> {
   return body as Record<string, any>;
 }
 
+/**
+ * E-01 幂等键来源（task-46 契约，唯一权威在本函数 + session-store.createSession）：
+ *   - `Idempotency-Key` 请求头是权威来源；`body.idempotencyKey` 是兼容别名；
+ *   - 两者都传且值相等 → 同一个键；两者都传但值不同 → 400 `IDEMPOTENCY_KEY_CONFLICT`
+ *     （不猜测优先级，避免“按哪个键重放”歧义）；
+ *   - 两处最终进入同一 canonical 作用域 `(tenantId, idempotencyKey)`，重放（200 +
+ *     `Idempotent-Replay`）与异载荷（409 `IDEMPOTENT_CONFLICT`）完全由
+ *     `session-store.createSession` 判定；`v1.ts` 的旧全局钩子对 E-01 已豁免。
+ */
 function idempotencyKeyOf(req: FastifyRequest, body: Record<string, any>, required: boolean): string | null {
   const fromHeader = headerOf(req, 'idempotency-key');
   const fromBody = typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim() ? body.idempotencyKey.trim() : null;

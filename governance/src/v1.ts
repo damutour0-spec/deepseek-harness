@@ -53,6 +53,19 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     return delivLeaseRenewPath.test(path);
   };
 
+  // task-46（QA N-2，与 C2-11 同类）：E-01 建会话端点（POST /api/v1/market/sessions）。
+  // 该端点的幂等唯一权威是 delivery/session-api.ts 的 canonical 会话幂等：
+  //   market_session (tenant_id, idempotency_key) + create_request_digest ——
+  //   同键同载荷 200 + Idempotent-Replay 重放，同键异载荷 409 IDEMPOTENT_CONFLICT。
+  // 旧全局钩子（key 全局、不比较载荷/路由）不得抢先回放或记账，否则会把首响应
+  // 跨载荷/跨路由返回给客户端。只按**完整路径**精确匹配这一个端点，不放宽全局；
+  // E-03 ready、续租等其它路由的幂等归属保持不变（续租见上方 C2-11）。
+  const delivSessionCreatePath = '/api/v1/market/sessions';
+  const isDeliverySessionCreateRoute = (req: { url?: string }): boolean => {
+    const path = String(req.url ?? '').split('?')[0];
+    return path === delivSessionCreatePath;
+  };
+
   // C2-11（QA N-1/Q11）：续租 Key 跨会话复用必须确定性 409。
   // 路由级作用域含 sessionId，同一 Key 换 session 会被视为新作用域而“正常续租另一会话”；
   // 旧缺陷则是回放他会话响应。这里只读 canonical `idempotency_record` 做隔离判定，
@@ -101,11 +114,13 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   // 幂等（Idempotency-Key）：POST 且带 key 时，已处理则直接返回首结果。
   // 注意：这是全平台旧钩子（request_idempotency，key 全局），按 X-5 / P0-2 **保持原行为**，
   // 仅把 001 的 /api/v1/assets* 前缀让给 idempotency.ts 的 SEC-ADR-09 六段键记录，
-  // 以及把 DELIV 续租端点让给路由级会话作用域幂等（C2-11）；
+  // 把 DELIV 续租端点让给路由级会话作用域幂等（C2-11），
+  // 以及把 E-01 建会话端点让给 canonical 会话幂等（task-46）；
   // 其他路由（RBR/SEC/MKT/DELIV/RUN…）继续使用旧键空间，直到 003 enforce 波次。
   app.addHook('preHandler', async (req, reply) => {
     if (req.method !== 'POST') return;
     if (isDeliveryLeaseRenewRoute(req)) return rejectLeaseRenewKeyFromOtherSession(req, reply);
+    if (isDeliverySessionCreateRoute(req)) return;
     if (isAssetRoute(req)) return;
     const key = req.headers['idempotency-key'] as string | undefined;
     if (!key) return;
@@ -118,6 +133,7 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method !== 'POST') return payload;
     if (isDeliveryLeaseRenewRoute(req)) return payload;
+    if (isDeliverySessionCreateRoute(req)) return payload;
     if (isAssetRoute(req)) return payload;
     const key = req.headers['idempotency-key'] as string | undefined;
     if (!key) return payload;
