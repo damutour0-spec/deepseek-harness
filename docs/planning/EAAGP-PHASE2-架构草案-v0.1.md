@@ -768,7 +768,7 @@ rules:
           "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,62}$" },
           "from": { "type": "string" },
           "to": { "type": "string" },
-          "type": { "enum": ["belongs_to", "has_many", "has_one", "depends_on", "related_to"] },
+          "type": { "enum": ["belongs_to", "has_many", "has_one", "depends_on", "related_to", "refers_to", "stocked_in", "in"] },
           "cardinality": { "enum": ["one_to_one", "one_to_many", "many_to_one", "many_to_many"] }
         }
       }
@@ -952,6 +952,61 @@ contextRefs: [...]
 3. **安全**：Ontology 注入后无 Tool Grant/PDP 时仍不能访问 MES；Action 仅声明不执行；节点不能从本地路径伪造 digest。
 4. **兼容**：旧 OWL Ontology 资产仍可查看/回放，不被改写；旧节点不会收到不支持的 entry。
 5. **证据**：compile diagnostics、digest 对照、Manifest、ready evidence/loadReport、OBS 详情、真实任务截图/日志。
+
+### 5.11 P0-7 场景映射：ERP 工单齐套检查（设计输入，待 Q1~Q3 确认）
+
+> 来源：[P0-7 ERP 齐套检查场景 v0.1](./P0-7-ERP齐套检查场景-v0.1.md)（2026-11-24，DRAFT）+ [GP5.1 表结构摘录](./P0-7-ERP表结构摘录-GP51.md)。范围**仅 ERP 鼎捷 GP5.1，MES 本场景不用**；本场景作为 P0-3 Validator 与 P0-4 交付的**验收数据**，不是生产写授权。
+> 细化设计输入：[P0-3 Validator 场景输入](./P0-3-Ontology-Validator-场景输入.md)、[P0-4 交付设计输入](./P0-4-Ontology-交付设计输入.md)。
+
+#### 5.11.1 Ontology 对象/关系/动作/Rule（映射自场景 §4）
+
+| ObjectType | 关键属性（来源字段） | 备注 |
+|---|---|---|
+| `WorkOrder` | `workOrderNo(sfb01)`、`status(sfb04)`、`productCode(sfb05)`、`qty(sfb08)`、`plannedStart(sfb13)`、`sourceOrderNo(sfb22)` | 生产工单/生产订单主对象（Q1 待确认是否等同 sfb） |
+| `WorkOrderMaterial` | `workOrderNo(sfa01)`、`materialCode(sfa03)`、`requiredQty(sfa05)`、`issuedQty(sfa06)`、`unpreparedQty(sfa25)`、`warehouse(sfa30)` | 备料行；`availableQty`/`shortQty` 为 `eaagp.check_kitting` 计算的派生属性（见 §5.11.3） |
+| `Material` | `materialCode(ima01)`、`name(ima02)`、`unit(ima25)`、`availableQty(ima262)` | 料件主档；聚合口径待 Q3 |
+| `Inventory` | `materialCode(img01)`、`warehouse(img02)`、`location(img03)`、`lot(img04)`、`qty(img10)`、`availableFlag(img23)` | 库存明细；`img23='Y'` 过滤待确认 |
+| `Warehouse` | `warehouseCode`（`img02` 去重；仓档待补） | M1 最小对象 |
+
+关系：`WorkOrder --has_materials--> WorkOrderMaterial`、`WorkOrderMaterial --belongs_to--> WorkOrder`、`WorkOrderMaterial --refers_to--> Material`、`Material --stocked_in--> Inventory`、`Inventory --in--> Warehouse`。
+
+动作（声明 `toolRef`，不执行）：
+
+| Action | toolRef | 类型 | 授权边界 |
+|---|---|---|---|
+| `query_work_order` | `erp.query_work_order` | 读 | 会话/工具授权 + PDP/PEP |
+| `query_work_order_materials` | `erp.query_work_order_materials` | 读 | 同上 |
+| `query_inventory_availability` | `erp.query_inventory_availability` | 读 | 同上 |
+| `check_kitting` | `eaagp.check_kitting` | 内部计算 | 同上（不访问 ERP 写） |
+| `release_work_order` | `erp.update_work_order_status` | **写** | **PDP/PEP + 审批**；幂等键/前后状态/审计 |
+
+Rule：`kitting_full`（逐行 `availableQty >= requiredQty`）、`no_shortage`（`sum(shortQty) == 0` 或等价派生属性为 0）；状态前置/目标值待 Q2 确认。
+
+#### 5.11.2 P0-3 Validator 输入（详见 P0-3 设计输入）
+
+- 正向 fixture：上述 5 个 ObjectType + 5 条 Relation + 5 个 Action（toolRef 与 Tool 依赖/白名单一致）+ 2 条 Rule；四层校验全部 PASS，编译 digest 稳定。
+- 负向 fixture：无效 `toolRef`（如 `erp.unknown_tool`）/ 未绑定 Tool 依赖、Rule 引用不存在属性、Relation `from/to` 不存在、跨租户 import/依赖、重复 id、非法 status enum → 422 + 稳定诊断码/路径，不产生可冻结版本。
+- **Rule 语法缺口**：M1 表达式若只支持 `Object.property`，无法表达 `sum(shortQty)`/跨行聚合；P0-3 需按设计输入采用“**派生属性**”（`availableQty`/`shortQty` 由 `check_kitting` 计算）或显式扩展聚合语法（需 ADR），不得用脚本绕过。
+- P0-3 不做：ERP 查询/状态变更、Manifest、节点、UI；只做纯函数校验/编译。
+
+#### 5.11.3 P0-4 交付输入（详见 P0-4 设计输入）
+
+- `ONTOLOGY` Entry 的 compiled JSON 承载对象/关系/动作/Rule；`metadata` 可携带 `toolRefs[]`、counts、`schemaVersion`、`compilerVersion`、`sourceDigest`；**不得**携带 ERP 凭证/连接串。
+- RolePackage 必须同时固定 Ontology 与 Tool 的精确 AssetVersion；Action.toolRef 在冻结时解析到 Tool 依赖；BuildArtifact `dependency_manifest` 包含 ontology + tool 版本/digest；Manifest 同时包含 `ONTOLOGY`(ARTIFACT) 与 `TOOL`(GATEWAY/CONNECTOR)。
+- **Ontology 注入 ≠ 授权**：provider 只读语义；`update_work_order_status` 必须经 Tool Gateway → PDP/PEP；写操作需 Approval 策略；无授权/审批时 403 且不产生状态变更；读工具同样不能绕过会话/工具授权。
+- **MCP adapter 边界**：ERP API → MCP 的字段映射、鉴权、超时/重试、限流、错误映射由 Adapter 承担；EAAGP 只掌握 Tool 定义、版本、授权决策与审计；写操作必须 `idempotencyKey` + 变更前后状态 + 审计，失败默认不自动重试（人工介入）。
+- 场景 E2E：读工单/备料/库存 → 判定齐套/缺料 → 齐套时经授权/审批写状态 → 幂等重放 unchanged → 审计；负向：工单不存在/无效码/未备料/缺料/目标状态非法/无写权限/同幂等键。
+- P0-4 不实现 node consumer（P0-5）；不连接生产 ERP；写操作仅在测试库/显式授权下。
+
+#### 5.11.4 3 个待 Human 确认点（阻塞 P0-7 生产写）
+
+| # | 问题 | 建议默认 | 设计影响 |
+|---|---|---|---|
+| Q1 | “生产订单”= 工单 `sfb_file(sfb01)`，还是另有订单表作为父对象？ | M1 以 `WorkOrder(sfb)` 为主对象；订单仅 `sourceOrderNo(sfb22)` 关联 | ObjectType/Relation；若另建 `Order`，P0-3 fixture 与 P0-4 Manifest 需加对象 |
+| Q2 | “可开工”的目标 `sfb04` 值？ | 候选 3=已发放(料表已列印)/4=已发料；M1 白名单可配置，待指定 | Action 目标状态白名单/Rule 前置；写操作验收 |
+| Q3 | 库存可用口径？ | `img_file SUM(img10) WHERE img23='Y'`；是否扣 `ima27` 安全库存、仅 `img24` MRP 仓待定 | `query_inventory_availability` 工具口径/Unit test；不一致会导致齐套误判 |
+
+> 在 Q1~Q3 确认前：P0-7 只做**测试环境/只读/写白名单可配置**验证；不得写生产 ERP，不把场景结论当生产验收。
 
 ---
 
