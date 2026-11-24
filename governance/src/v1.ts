@@ -12,6 +12,14 @@ import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from
 import { createAssetDefinition, getAssetDetail, queryCatalog } from './assets/catalog-service.js';
 import { assetRouteHandler } from './assets/audit-service.js';
 import { createVariant } from './variants/variant-service.js';
+import {
+  ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE,
+  buildOntologyDependencyManifest,
+  isExactOntologyAssetVersionId,
+  isNativeExactOntologyVersionId,
+  loadOntologyVersionForPackage,
+  loadToolBindingsForRolePackage,
+} from './ontology-delivery.js';
 
 function digest(content: unknown): string {
   return digestContent(content);
@@ -231,6 +239,9 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   app.get('/api/v1/roles', async (req) => list(pool, 'role_definition', req));
 
   // 组装岗位包：所有非空生产引用必须固定到已评估、已发布的精确 AssetVersion。
+  // P0-4b：`assets.ontologies` 走原生路径（严格 P0-3 精确 ID：assetv.../UUID；拒绝 @ 形态），
+  // 校验 frozen/evaluated/published、类型、租户、compiledDigest 自洽与 toolRefs 绑定；
+  // 无 ontologies 时行为与基线完全一致（不增加任何字段/行）。
   app.post('/api/v1/roles/:id/packages', async (req, reply) => {
     const { id } = req.params as any;
     const b = req.body as any;
@@ -238,9 +249,17 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const role = await client.query('SELECT 1 FROM role_definition WHERE id=$1', [id]);
+      const role = await client.query('SELECT tenant_id FROM role_definition WHERE id=$1', [id]);
       if (!role.rows[0]) throw { status: 404, code: 'ROLE_NOT_FOUND', message: 'role not found' };
-      const assets = {
+      const roleTenantId = String(role.rows[0].tenant_id ?? 'default');
+      const rawOntologies = b.assets?.ontologies;
+      if (rawOntologies !== undefined && !Array.isArray(rawOntologies)) {
+        throw { status: 422, code: 'ONTOLOGY_REFERENCES_INVALID', message: 'assets.ontologies must be an array of {assetId, assetVersionId, required?}' };
+      }
+      // P0-4b：只有“携带 ontologies 的组包”才放宽四个既有数组的精确版本形态（P0-3 assetv/UUID），
+      // 因为 Ontology 的 L3 toolRefs 闭包按 P0-3 精确工具版本固定；无 ontologies 时保持既有 @ 语义不变。
+      const ontologyAwareComposition = Array.isArray(rawOntologies) && rawOntologies.length > 0;
+      const assets: Record<string, any> = {
         skills: b.assets?.skills ?? [], tools: b.assets?.tools ?? [],
         knowledge: b.assets?.knowledge ?? [], contexts: b.assets?.contexts ?? [],
       };
@@ -248,7 +267,10 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
       for (const [usageType, references] of Object.entries(assets)) {
         for (const reference of references as any[]) {
           const versionId = typeof reference === 'string' ? reference : reference.versionId;
-          if (typeof versionId !== 'string' || !versionId.includes('@') || /@(latest|stable)$/i.test(versionId)) throw { status: 422, code: 'EXACT_ASSET_VERSION_REQUIRED', message: `${usageType} references must use exact AssetVersion IDs` };
+          const exactVersion = ontologyAwareComposition
+            ? isExactOntologyAssetVersionId(versionId)
+            : typeof versionId === 'string' && versionId.includes('@');
+          if (!exactVersion || (typeof versionId === 'string' && /@(latest|stable)$/i.test(versionId))) throw { status: 422, code: 'EXACT_ASSET_VERSION_REQUIRED', message: `${usageType} references must use exact AssetVersion IDs` };
           const target = await client.query(`SELECT av.asset_id, av.eval_status, av.status AS version_status, av.replaced_by_version_id, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [versionId]);
           if (!target.rows[0]) throw { status: 422, code: 'ASSET_VERSION_NOT_FOUND', message: `${versionId} not found` };
           if (reference.assetId && reference.assetId !== target.rows[0].asset_id) throw { status: 422, code: 'ASSET_VERSION_MISMATCH', message: `${versionId} does not belong to ${reference.assetId}` };
@@ -258,6 +280,42 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
           resolvedReferences.push({ versionId, usageType });
         }
       }
+
+      // P0-4b：ontology 精确版本（assetv.../UUID）。未提供/空数组 → 不写 assets.ontologies，保持基线 digest。
+      if (Array.isArray(rawOntologies) && rawOntologies.length) {
+        const { boundToolRefs } = await loadToolBindingsForRolePackage(client, assets);
+        const resolvedOntologies: Array<Record<string, unknown>> = [];
+        const seenOntologyVersions = new Set<string>();
+        for (const raw of rawOntologies) {
+          const versionId = typeof raw === 'string' ? raw : (raw?.assetVersionId ?? raw?.versionId);
+          if (!isNativeExactOntologyVersionId(versionId)) {
+            throw { status: 422, code: 'ONT_EXACT_DEPENDENCY_REQUIRED', message: 'assets.ontologies[].assetVersionId must be an exact P0-3 AssetVersion ID (assetv.../UUID); assetId@version is not accepted' };
+          }
+          if (seenOntologyVersions.has(versionId)) {
+            throw { status: 422, code: 'ASSET_VERSION_MISMATCH', message: `duplicate ontology reference ${versionId}` };
+          }
+          seenOntologyVersions.add(versionId);
+          // 复用 P0-4 校验：类型/租户/未废弃/frozen（compiled_digest+ontology_spec）/digest 自洽/evaluated/published。
+          const ontology = await loadOntologyVersionForPackage(client, {
+            ...(raw && typeof raw === 'object' ? raw : {}),
+            versionId,
+          }, roleTenantId);
+          const unbound = ontology.toolRefs.filter((toolRef) => !boundToolRefs.has(toolRef));
+          if (unbound.length) {
+            throw { status: 422, code: 'ONT_TOOL_REF_UNBOUND', message: `ontology ${versionId} declares toolRefs not bound by RolePackage tools: ${unbound.join(', ')}` };
+          }
+          resolvedOntologies.push({
+            assetId: ontology.assetId,
+            versionId: ontology.versionId,
+            compiledDigest: ontology.compiledDigest,
+            schemaVersion: ontology.schemaVersion,
+            ...(raw && typeof raw === 'object' && raw.required === false ? { required: false } : {}),
+          });
+        }
+        resolvedOntologies.sort((left, right) => String(left.assetId).localeCompare(String(right.assetId)));
+        assets[ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE] = resolvedOntologies;
+      }
+
       const policies = b.policies ?? {};
       const evaluation = b.evaluation ?? {};
       const d = digest({ assets, policies, evaluation });
@@ -269,6 +327,12 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
       for (const reference of resolvedReferences) {
         await client.query('INSERT INTO role_package_assets (role_package_id, asset_version_id, usage_type) VALUES ($1,$2,$3)', [inserted.rows[0].id, reference.versionId, reference.usageType]);
       }
+      // P0-4b 已知偏差（契约 §8.1(5)）：ontology 只固定进 role_package.assets.ontologies（声明式），
+      // 暂不写 role_package_assets 行——asset-production.ts 的 declaredAssetTotal 不统计 ontologies，
+      // 且 USAGE_TYPE_TO_ENTRY 无 ontologies 映射（该文件本卡禁止修改）；写入行会让
+      // runArtifactEvaluation 闭包 CLOSURE_DECLARED_ASSETS_MISMATCH，并让 ReleaseManifest 基础签发
+      // 422 MF_ENTRY_TYPE_UNSUPPORTED。因此 declaredAssetTotal 与 role_package_assets 行数保持一致
+      // （都排除 ontologies）；待 asset-production.ts 放开后补行写入 + 计数维度 + usage type 映射。
       await client.query('COMMIT');
       return inserted.rows[0];
     } catch (error: any) {
@@ -279,6 +343,9 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   app.get('/api/v1/role-packages', async (req) => list(pool, 'role_package', req, null));
 
   // ==================== BuildArtifact ====================
+  // P0-4b：RolePackage 声明了 assets.ontologies 时，dependency_manifest 追加 ontology + tool 的精确
+  // 版本/digest/executionMode（P0-4 契约 §6.2 形状 + closureDigest，闭包校验失败即拒绝构建）；
+  // 无 ontologies 时 dependency_manifest 保持基线 `{ patch }`，构建行为/摘要完全不变。
   app.post('/api/v1/build-artifacts', async (req, reply) => {
     const b = req.body as any;
     if (!b.rolePackageId) return fail(reply, 400, 'ROLE_PACKAGE_REQUIRED', 'rolePackageId is required');
@@ -286,17 +353,22 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     if (!rp.rows[0]) return fail(reply, 404, 'ROLE_PACKAGE_NOT_FOUND', 'role package not found');
     const compilerVersion = b.compilerVersion ?? 'dsh-compiler-0.2.0';
     const runtimeVersion = b.runtimeVersion ?? '0.2.1-rc.2';
+    const declaredOntologies = Array.isArray(rp.rows[0].assets?.ontologies) ? rp.rows[0].assets.ontologies : [];
     let out;
+    let dependencyManifest: Record<string, unknown>;
     try {
       const toolBindings = await loadDshToolBindings(pool, rp.rows[0].id);
       out = compileDshPackage(rp.rows[0], compilerVersion, runtimeVersion, toolBindings);
+      dependencyManifest = declaredOntologies.length
+        ? { patch: out.patch, ...(await buildOntologyDependencyManifest(pool, rp.rows[0].id)) }
+        : { patch: out.patch };
     } catch (error: any) {
       return fail(reply, error.status ?? 500, error.code ?? 'BUILD_FAILED', error.message ?? 'artifact compilation failed');
     }
     const { rows } = await pool.query(
       `INSERT INTO build_artifact (id, role_package_id, runtime_type, runtime_version, compiler_version, profile_bundle_refs, dependency_manifest, content_digest)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [b.id ?? `ba.${Date.now()}`, b.rolePackageId, out.runtimeType, runtimeVersion, compilerVersion, JSON.stringify(out.profileBundleRefs), JSON.stringify({ patch: out.patch }), out.contentDigest],
+      [b.id ?? `ba.${Date.now()}`, b.rolePackageId, out.runtimeType, runtimeVersion, compilerVersion, JSON.stringify(out.profileBundleRefs), JSON.stringify(dependencyManifest), out.contentDigest],
     );
     return rows[0];
   });

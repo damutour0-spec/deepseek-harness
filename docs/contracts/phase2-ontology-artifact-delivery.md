@@ -1,7 +1,7 @@
 # P0-4 Ontology 冻结到交付契约（`eaagp.ontology/v1` / Manifest `ONTOLOGY`）
 
-- 状态：**P0-4 实施契约（additive；不改变 P0-2/P0-3 已冻结语义，不进入 `TARGET_ERROR_CODES`）**
-- 日期：2026-11-24
+- 状态：**P0-4/P0-4b 实施契约（additive；不改变 P0-2/P0-3 已冻结语义，不进入 `TARGET_ERROR_CODES`）**
+- 日期：2026-11-24（P0-4b 生产接线同日补记）
 - 负责卡：`EAAGP-PHASE2-P0` / P0-4（Ontology 冻结到交付）
 - 输入（FROZEN）：
   - [P0-4 Ontology 交付设计输入](../planning/P0-4-Ontology-交付设计输入.md)（ONTOLOGY Entry / RolePackage / BuildArtifact / 注入≠授权 / MCP 边界）
@@ -12,6 +12,8 @@
 - 实现：`governance/src/ontology-delivery.ts`、`governance/src/delivery/session-manifest.ts`、
   `governance/src/delivery/session-artifact-content.ts`、`governance/src/delivery/ontology-load-report.ts`、
   `governance/src/delivery/session-store.ts`
+- 生产接线（P0-4b）：`governance/src/index.ts`（`buildGovernanceApp` 注册 `registerOntologyDelivery`）、
+  `governance/src/v1.ts`（原生 RolePackage `assets.ontologies` + 原生 BuildArtifact `dependency_manifest`）
 - 迁移：`governance/db/migration-v54-phase2-ontology-delivery.sql`（expand-only、可重入；见 §9）
 
 ---
@@ -97,6 +99,7 @@
 ```json
 {
   "version": "0.1.0",
+  "assetVersionId": "assetv_ontology_erp_kitting_20261124",
   "source": "apiVersion: eaagp.io/v1\n...",
   "draftId": "ontdraft....",
   "dependencies": { "tenantId": "tenant-a", "tools": [], "ontologies": [] },
@@ -105,6 +108,10 @@
   "reason": "M1 freeze"
 }
 ```
+
+`assetVersionId` 为 **P0-4b 可选字段**：不传时保持 P0-4 既有语义 `assetId@version`（历史/兼容）；
+传入时必须匹配 P0-3 L3 精确形态（`assetv...` 或 UUID），否则 422 `ONT_EXACT_DEPENDENCY_REQUIRED`。
+提供它是为了让人工绑定的原生 RolePackage（见 §6.1，拒绝 `@` 形态）能引用冻结产物。
 
 语义（单事务）：
 
@@ -185,10 +192,44 @@ governance 语义（`delivery/ontology-load-report.ts`）：
 
 ### 6.1 RolePackage（`assets.ontologies`）
 
-写入入口：`POST /api/v1/role-packages/:rolePackageId/ontology-bindings`
+**权威入口（P0-4b，生产原生）**：`POST /api/v1/roles/:id/packages`。
+
+body 摘录：
+
+```json
+{
+  "versionLabel": "wiring-1.0.0",
+  "assets": {
+    "tools": [{ "assetId": "tool.erp.query_work_order", "versionId": "assetv_erp_query_work_order_20261124" }],
+    "ontologies": [{ "assetId": "ontology.erp-kitting", "assetVersionId": "assetv_ontology_erp_kitting_20261124", "required": true }]
+  },
+  "policies": { "policyVersion": "pol.kitting" },
+  "evaluation": {}
+}
+```
+
+- `assets.ontologies[].assetVersionId` 只接受 P0-3 精确形态（`assetv...` / UUID）；
+  `assetId@version`、`@latest`、`@stable` → 422 `ONT_EXACT_DEPENDENCY_REQUIRED`（与 P0-3 L3 对齐）；
+- 版本必须：同角色租户、类型 `ontology`、未废弃、已 frozen（`compiled_digest` + `ontology_spec` +
+  `sha256(canonicalJson(compiled_json))` 与两处 digest 自洽）、已 evaluated、已 published；
+  错误码复用既有（`ASSET_VERSION_NOT_FOUND`/`ONT_BUILD_DEPENDENCY_UNRESOLVED`/`ASSET_VERSION_NOT_PUBLISHED`）；
+- Ontology compiled `toolRefs` 必须逐一绑定到本 RolePackage 声明的 Tool 精确版本（`ONT_TOOL_REF_UNBOUND`）；
+  携带 ontologies 的组包允许四个既有数组使用 P0-3 精确 ID（`assetv...`/UUID），使 Tool 版本与
+  Ontology L3 闭包是同一批版本；**无 ontologies 时保持既有 `assetId@version` 语义不变**（P0-2 行为）；
+- 固定进 `assets.ontologies` 的元素形状：`{assetId, versionId, compiledDigest, schemaVersion, required?}`。
+  其中 `versionId` 与请求的 `assetVersionId` 同值（P0-4 loader 读取 `versionId`）；`required` 缺省为 true；
+- 写入后重算 `content_digest = digestContent({assets, policies, evaluation})`；
+- **已知偏差**：当前不写 `role_package_assets` 行（原因见 §8.1(5)）。因此
+  `declaredAssetTotal(assets)` 与 `role_package_assets` 行数一致（两者都排除 ontologies），
+  `runArtifactEvaluation` 的资产闭包通过。
+
+**兼容入口（P0-4 additive，保留）**：`POST /api/v1/role-packages/:rolePackageId/ontology-bindings`
+
 body：`{ "ontologies": [{ "assetId": "ontology.erp-kitting", "versionId": "ontology.erp-kitting@0.1.0", "compiledDigest": "sha256:..." }] }`
 
-- 只允许**精确 assetVersionId**；`latest/stable/current/head/main/*/any` → `ONT_EXACT_DEPENDENCY_REQUIRED`；
+- 对已存在的 RolePackage 追加 ontologies（不改其在 `POST /api/v1/roles/:id/packages` 时已冻结的 Tool 集合）；
+- 只允许**精确 assetVersionId**；`latest/stable/current/head/main/*/any` → `ONT_EXACT_DEPENDENCY_REQUIRED`
+  （该兼容入口同时接受 P0-3 `assetv...` 与历史 `assetId@version`，与原生入口不同）；
 - 跨租户/不存在 → `ASSET_VERSION_NOT_FOUND`；已废弃 → `ASSET_VERSION_DEPRECATED`；
 - 未冻结（无 `ontology_spec`/`compiled_digest`）/digest 自洽失败 → `ONT_BUILD_DEPENDENCY_UNRESOLVED` / `ONT_COMPILED_DIGEST_MISMATCH`；
 - 未评估/未发布 → `ASSET_VERSION_NOT_PUBLISHED`（与既有 RolePackage 生产组包门禁一致）；
@@ -200,7 +241,15 @@ body：`{ "ontologies": [{ "assetId": "ontology.erp-kitting", "versionId": "onto
 
 ### 6.2 BuildArtifact
 
-入口：`POST /api/v1/role-packages/:rolePackageId/ontology-build-artifacts`
+**权威入口（P0-4b，生产原生）**：`POST /api/v1/build-artifacts`。
+
+- RolePackage 声明了 `assets.ontologies` 时，`dependency_manifest` = `{ patch, ...下述依赖清单 }`，
+  闭包校验失败即拒绝构建（`ONT_BUILD_CLOSURE_INVALID`）；
+- 无 ontologies 时 `dependency_manifest` 仍为 `{ patch }`，`content_digest`/可复现构建判据与基线完全不变。
+
+**兼容入口（P0-4 additive）**：`POST /api/v1/role-packages/:rolePackageId/ontology-build-artifacts`
+（要求已声明 ontologies，直接创建 artifact；默认 compiler/runtime 为 `dsh-compiler-0.3.0` / `0.2.2-rc.1`。
+原生入口沿用既有默认 `dsh-compiler-0.2.0` / `0.2.1-rc.2`，两者都可由请求覆盖。）
 
 `dependency_manifest`：
 
@@ -227,6 +276,21 @@ body：`{ "ontologies": [{ "assetId": "ontology.erp-kitting", "versionId": "onto
 - 在其 body 上追加 `ONTOLOGY` Entry 并复算 `contentDigest`、重签；旧 ACTIVE 置 `SUPERSEDED`（不删除，保留审计链）；
 - 幂等：当前 ACTIVE 已含 ONTOLOGY 且 digest/签名自洽 → 原样返回 `unchanged:true`；
 - `entries` 仍按 `(type, ref)` 唯一；Entry 数量/大小上限沿用既有（256 KiB/512/256）。
+- P0-4b 说明：该入口仍是 ONTOLOGY Entry 的**权威路径**；原生 `POST /api/v1/releases/:releaseId/release-manifests`
+  受 §8.1(1) 偏差限制（`collectManifestEntries`/`USAGE_TYPE_TO_ENTRY` 在 `asset-production.ts`）。
+
+### 6.4 API 权威性（P0-4b 接线后）
+
+| 动作 | 权威路径（生产原生） | 兼容路径（P0-4 additive，保留） |
+|---|---|---|
+| Ontology 冻结/评估/类型快照 | `POST /api/v1/assets/:assetId/ontology-versions`、`POST /api/v1/ontology-versions/:versionId/evaluate`、`GET /api/v1/ontology-versions/:versionId/ontology-spec` | —（同一路由，已由 `src/index.ts` 注册） |
+| RolePackage ontology 绑定 | `POST /api/v1/roles/:id/packages`（`assets.ontologies`，严格 `assetv...`/UUID） | `POST /api/v1/role-packages/:rolePackageId/ontology-bindings` |
+| BuildArtifact 依赖清单 | `POST /api/v1/build-artifacts`（有 ontologies 时写 dependency_manifest） | `POST /api/v1/role-packages/:rolePackageId/ontology-build-artifacts` |
+| ReleaseManifest ONTOLOGY Entry | `POST /api/v1/releases/:releaseId/ontology-release-manifests`（见 §8.1(1)） | 同（additive 包装，暂为权威） |
+| loadReport ONTOLOGY 只读查询 | `GET /api/v1/sessions/:sessionId/ontology-loads` | —（同一路由） |
+
+> 原生路径与兼容路径共享同一套校验/闭包语义；新集成方应使用原生路径。兼容路径不会在
+> P0-4 契约内被移除，但不再新增能力（例如不负责写 `role_package_assets` 行）。
 
 ---
 
@@ -278,18 +342,29 @@ P0-4 **不新增事件名**，复用 P0-2 已冻结词表（`docs/contracts/asse
    additive 包装 `issueOntologyAwareReleaseManifest`：先走既有签发（全部门禁/签名/幂等），再在同一 DB 事务内追加
    ONTOLOGY Entry、复算 digest/重签、旧行 SUPERSEDED。**偏差**：会多一条中间 `SUPERSEDED` Manifest 行。
    待 `asset-production.ts` 可改后，应改为 `collectManifestEntries` 原生 ONTOLOGY 分支并删除包装。
-2. **BuildArtifact / RolePackage 写入入口**：`v1.ts` 的 `POST /api/v1/roles/:id/packages` 与
-   `POST /api/v1/build-artifacts` 不识别 `assets.ontologies`/ontology 闭包；P0-4 以独立 additive 路由提供
-   ontology 绑定与 ontology 构建。生产拼接需在 `v1.ts` 增加两个分支（或让既有路由调用本模块），属跨卡协调项。
-3. **`registerOntologyDelivery` 未接入 `src/index.ts`**：生产启动注册需一行改动；本卡按允许目录未改 `index.ts`，
-   测试直接注册（Phase 2 集成时由 Manager 接线）。
+2. **RolePackage / BuildArtifact 原生入口（P0-4b 已接线）**：`v1.ts` 的
+   `POST /api/v1/roles/:id/packages` 已接受 `assets.ontologies`（严格 P0-3 `assetv...`/UUID），
+   `POST /api/v1/build-artifacts` 已把 ontology + tool 精确版本/digest/executionMode 写进
+   `dependency_manifest`。仅当组包**携带 ontologies** 时，四个既有数组才放宽为 P0-3 精确 ID
+   （否则保持既有 `assetId@version` 语义）；无 ontologies 的组包/Build 行为与基线完全一致。
+   兼容路由 §6.1/§6.2 保留。
+3. **`registerOntologyDelivery` 生产注册（P0-4b 已完成）**：`src/index.ts` 抽出
+   `buildGovernanceApp(pool, app?)`，生产入口与测试使用同一装配并注册全部 ontology delivery 路由；
+   `main` 仍创建连接池、启动 Outbox Relay 与 `listen`。生产注册 smoke 见
+   `governance/test/phase2-ontology-wiring.test.mjs`。
 4. **资产评估口径**：既有 `runAssetEvaluation` 以 `digestContent(schema,deps,acl,source)` 为 `content_digest`，
    与 P0-3 `content_digest=compiledDigest` 不兼容；P0-4 提供 `POST /api/v1/ontology-versions/:versionId/evaluate`
    作为 Ontology 评估门（复用 `asset_evaluation_runs` 表，不新增评估语义）。
-5. **工具资产评估**：`runArtifactEvaluation` 的 `declaredAssetTotal` 不统计 `assets.ontologies`，
-   若把 ontologies 作为 `role_package_assets` 行写入会使产物评估闭包失配；P0-4 暂以
-   `role_package.assets.ontologies`（声明式）+ 本模块 manifest 收集实现，待 `asset-production.ts` 放开后
-   增加 `declaredAssetTotal` 的 ontologies 维度和 `USAGE_TYPE_TO_ENTRY.ontologies`。
+5. **`role_package_assets` 的 ONTOLOGY 行仍未写入（P0-4b 保留）**：`runArtifactEvaluation` 的
+   `declaredAssetTotal` 只统计 `skills/tools/contexts/knowledge`；`collectManifestEntries` 的
+   `USAGE_TYPE_TO_ENTRY` 也没有 `ontologies` 映射。把 ontologies 写成 `role_package_assets` 行会同时导致
+   `CLOSURE_DECLARED_ASSETS_MISMATCH` 与 ReleaseManifest 基础签发 422 `MF_ENTRY_TYPE_UNSUPPORTED`。
+   `asset-production.ts` 本卡禁止修改，因此原生与兼容入口都只把 ontology 固定进
+   `role_package.assets.ontologies`（声明式）。**结果是 `declaredAssetTotal` 与 `role_package_assets` 行数
+   天然一致（两者都排除 ontologies），产物评估闭包通过**；ontology 的正式依赖清单由
+   BuildArtifact `dependency_manifest.ontologies` + `closureDigest` 承载。
+   待 `asset-production.ts` 放开后，应一次性补：ONTOLOGY 行写入、`declaredAssetTotal` 的 ontologies 维度、
+   `USAGE_TYPE_TO_ENTRY.ontologies = 'ONTOLOGY'`，并新增「行写入后闭包/Manifest 仍通过」的回归测试。
 
 ---
 
@@ -309,11 +384,14 @@ P0-4 **不新增事件名**，复用 P0-2 已冻结词表（`docs/contracts/asse
 
 ---
 
-## 10. NOT RUN / 边界（P0-4）
+## 10. NOT RUN / 边界（P0-4 / P0-4b）
 
 - 未连接 ERP/MCP，未执行任何 ERP 查询/状态变更；P0-7 Q1~Q3 仍待 Human 确认；生产写 NOT RUN。
 - node-agent 侧 ONTOLOGY ARTIFACT 装载/provider/loadReport 上报与按节点 capability 判定 NOT RUN（P0-5）。
 - 未做 console UI（P0-6）。
 - 未把 P0-3 正式 JSON Schema 写入 Registry（见 §9）。
-- 未改 `src/index.ts` / `src/v1.ts` / `src/asset-production.ts`（见 §8.1 偏差）。
-- 测试证据：`governance/test/phase2-ontology-delivery*.test.mjs`（E2E/负向/gate/loadReport/事务回滚）。
+- 未改 `src/asset-production.ts`；ONTOLOGY `role_package_assets` 行写入按 §8.1(5) 延后（未做）。
+- P0-4b 已改 `src/index.ts`（生产注册 + `buildGovernanceApp`）与 `src/v1.ts`（RolePackage/Build 原生集成）。
+- 生产环境真实部署/灰度、真实 ERP 工具执行 NOT RUN（本卡不部署、不 push）。
+- 测试证据：`governance/test/phase2-ontology-delivery*.test.mjs`（E2E/负向/gate/loadReport/事务回滚）与
+  `governance/test/phase2-ontology-wiring.test.mjs`（生产注册 smoke / HTTP 端到端 / 无 ontologies 基线 / 闭包）。

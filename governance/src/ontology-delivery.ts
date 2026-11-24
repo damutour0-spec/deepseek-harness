@@ -82,6 +82,18 @@ export const ONTOLOGY_DELIVERY_ERROR_CODES = Object.freeze({
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const EXACT_VERSION_FORBIDDEN = new Set(['latest', 'stable', 'current', 'head', 'main', '*', 'any', '']);
 const P0_3_EXACT_VERSION_PATTERN = /^assetv[._-][A-Za-z0-9][A-Za-z0-9._-]{2,127}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * P0-4b 原生 RolePackage 的严格精确版本形态（与 P0-3 L3 对齐）：
+ * 只接受 `assetv...` 或 UUID，**不接受** `assetId@version` 历史形态。
+ * P0-4 additive 绑定路由仍用 `isExactOntologyAssetVersionId`（兼容既有 @ 夹具）。
+ */
+export function isNativeExactOntologyVersionId(value: unknown): value is string {
+  if (!isNonEmptyString(value)) return false;
+  const trimmed = value.trim();
+  return P0_3_EXACT_VERSION_PATTERN.test(trimmed) || UUID_PATTERN.test(trimmed);
+}
 
 function sha256Hex(payload: string | Buffer): string {
   return `sha256:${createHash('sha256').update(payload).digest('hex')}`;
@@ -195,6 +207,12 @@ function compileFailure(report: any): never {
 export interface OntologyFreezeInput {
   assetId: string;
   version: string;
+  /**
+   * P0-4b：可选的不可变 AssetVersion ID（`assetv...` 或 UUID）。
+   * 不传时保持 P0-4 既有语义 `assetId@version`（历史/测试兼容）。
+   * 传入时必须已是 P0-3 L3 精确形态，用于让原生 RolePackage 能引用（其拒绝 @ 形态）。
+   */
+  assetVersionId?: string;
   source?: string;
   draftId?: string;
   dependencies?: OntologyDependencySnapshot;
@@ -270,6 +288,12 @@ export async function freezeOntologyVersion(pool: Pool, input: OntologyFreezeInp
   if (!assetId) throw assetError(422, 'ASSET_ID_REQUIRED', 'assetId is required');
   if (!version || /^(latest|stable)$/i.test(version)) {
     throw assetError(400, 'IMMUTABLE_VERSION_REQUIRED', 'an explicit immutable version is required');
+  }
+  const requestedVersionId = isNonEmptyString(input.assetVersionId) ? input.assetVersionId.trim() : '';
+  if (requestedVersionId && !isNativeExactOntologyVersionId(requestedVersionId)) {
+    throw assetError(422, ONTOLOGY_ERROR_CODES.EXACT_DEPENDENCY_REQUIRED, 'assetVersionId must be an exact P0-3 AssetVersion ID (assetv.../UUID)', {
+      assetVersionId: requestedVersionId,
+    });
   }
 
   const definition = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [assetId])).rows[0];
@@ -367,7 +391,7 @@ export async function freezeOntologyVersion(pool: Pool, input: OntologyFreezeInp
     }
   }
 
-  const versionId = `${assetId}@${version}`;
+  const versionId = requestedVersionId || `${assetId}@${version}`;
   const descriptor = buildOntologyDescriptor({
     assetId,
     versionId,
@@ -677,7 +701,7 @@ export async function evaluateOntologyVersion(pool: Pool, input: OntologyEvaluat
 
 // ==================== 3. RolePackage：ontologies 精确版本 + Tool 绑定 ====================
 
-interface RolePackageOntologyRef {
+export interface RolePackageOntologyRef {
   assetId: string;
   versionId: string;
   compiledDigest: string;
@@ -706,7 +730,7 @@ async function loadRolePackageContext(db: Db, rolePackageId: string): Promise<{ 
   return { rolePackage, tenantId: String(role.tenant_id), assets };
 }
 
-async function loadToolBindingsForRolePackage(db: Db, assets: Record<string, any>): Promise<{
+export async function loadToolBindingsForRolePackage(db: Db, assets: Record<string, any>): Promise<{
   tools: Array<{ assetId: string; versionId: string; version: string; digest: string; executionMode: string; runtimeToolName: string | null; toolRefs: string[] }>;
   boundToolRefs: Set<string>;
 }> {
@@ -744,7 +768,7 @@ async function loadToolBindingsForRolePackage(db: Db, assets: Record<string, any
   return { tools, boundToolRefs };
 }
 
-async function loadOntologyVersionForPackage(db: Db, ref: any, tenantId: string): Promise<RolePackageOntologyRef> {
+export async function loadOntologyVersionForPackage(db: Db, ref: any, tenantId: string): Promise<RolePackageOntologyRef> {
   const versionId = typeof ref === 'string' ? ref : String(ref?.versionId ?? '');
   const declaredDigest = typeof ref === 'object' && ref ? (ref.compiledDigest ?? ref.digest ?? null) : null;
   if (!isExactOntologyAssetVersionId(versionId)) {
@@ -895,27 +919,62 @@ export interface CreateOntologyBuildArtifactInput {
   actorId: string;
 }
 
-export async function createOntologyBuildArtifact(pool: Pool, input: CreateOntologyBuildArtifactInput): Promise<Record<string, unknown>> {
-  const contexts = await loadRolePackageContext(pool, input.rolePackageId);
+export interface RolePackageToolDependency {
+  assetId: string;
+  assetVersionId: string;
+  version: string;
+  digest: string;
+  executionMode: string;
+  runtimeToolName: string | null;
+}
+
+export interface RolePackageDependencyManifest {
+  schemaVersion: string;
+  rolePackageId: string;
+  ontologies: Array<Record<string, unknown>>;
+  tools: RolePackageToolDependency[];
+  closureDigest: string;
+}
+
+export interface RolePackageDependencyClosure {
+  rolePackage: any;
+  tenantId: string;
+  assets: Record<string, any>;
+  ontologies: Array<Record<string, unknown>>;
+  toolDependencies: RolePackageToolDependency[];
+  toolRefs: string[];
+  dependencyManifest: RolePackageDependencyManifest;
+}
+
+/**
+ * P0-4b：解析 RolePackage 的 ontology + tool 精确依赖闭包（不写库）。
+ *
+ * 供两条路径共用：
+ *   - P0-4 additive `createOntologyBuildArtifact`（自己插 build_artifact）；
+ *   - 原生 `POST /api/v1/build-artifacts`（v1.ts；插入由既有路由完成）。
+ * 闭包校验口径与 P0-4 契约 §6.2 一致：未声明/未冻结/未评估/未发布/ToolRef 未绑定 → 失败。
+ */
+export async function resolveRolePackageDependencyClosure(db: Db, rolePackageId: string): Promise<RolePackageDependencyClosure> {
+  const contexts = await loadRolePackageContext(db, rolePackageId);
   const declared = Array.isArray(contexts.assets[ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE]) ? contexts.assets[ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE] : [];
   if (!declared.length) {
-    throw assetError(422, ONTOLOGY_DELIVERY_ERROR_CODES.ROLE_PACKAGE_ONTOLOGY_REQUIRED, `role package ${input.rolePackageId} declares no ontologies; bind exact ontology versions first`, {
-      rolePackageId: input.rolePackageId,
+    throw assetError(422, ONTOLOGY_DELIVERY_ERROR_CODES.ROLE_PACKAGE_ONTOLOGY_REQUIRED, `role package ${rolePackageId} declares no ontologies; bind exact ontology versions first`, {
+      rolePackageId,
     });
   }
-  const { tools, boundToolRefs } = await loadToolBindingsForRolePackage(pool, contexts.assets);
+  const { tools, boundToolRefs } = await loadToolBindingsForRolePackage(db, contexts.assets);
 
   const ontologies: Array<Record<string, unknown>> = [];
   const failures: string[] = [];
   for (const reference of declared) {
     try {
-      const ontology = await loadOntologyVersionForPackage(pool, reference, contexts.tenantId);
+      const ontology = await loadOntologyVersionForPackage(db, reference, contexts.tenantId);
       const unbound = ontology.toolRefs.filter((toolRef) => !boundToolRefs.has(toolRef));
       if (unbound.length) {
         failures.push(`${ontology.versionId}:TOOL_REF_UNBOUND(${unbound.join(',')})`);
         continue;
       }
-      const spec = (await pool.query('SELECT dependency_closure, counts FROM ontology_spec WHERE asset_version_id=$1', [ontology.versionId])).rows[0];
+      const spec = (await db.query('SELECT dependency_closure, counts FROM ontology_spec WHERE asset_version_id=$1', [ontology.versionId])).rows[0];
       ontologies.push({
         assetId: ontology.assetId,
         assetVersionId: ontology.versionId,
@@ -934,17 +993,12 @@ export async function createOntologyBuildArtifact(pool: Pool, input: CreateOntol
   }
   if (failures.length) {
     throw assetError(422, ONTOLOGY_DELIVERY_ERROR_CODES.BUILD_CLOSURE_INVALID, 'BuildArtifact dependency closure is invalid', {
-      rolePackageId: input.rolePackageId, failures,
+      rolePackageId, failures,
     });
   }
   ontologies.sort((left, right) => String(left.assetId).localeCompare(String(right.assetId)));
 
-  const compilerVersion = input.compilerVersion?.trim() || 'dsh-compiler-0.3.0';
-  const runtimeVersion = input.runtimeVersion?.trim() || '0.2.2-rc.1';
-  const toolBindings = await loadDshToolBindings(pool, input.rolePackageId);
-  const compiled = compileDshPackage(contexts.rolePackage, compilerVersion, runtimeVersion, toolBindings);
-
-  const toolDependencies = tools
+  const toolDependencies: RolePackageToolDependency[] = tools
     .map((tool) => ({
       assetId: tool.assetId,
       assetVersionId: tool.versionId,
@@ -954,13 +1008,37 @@ export async function createOntologyBuildArtifact(pool: Pool, input: CreateOntol
       runtimeToolName: tool.runtimeToolName,
     }))
     .sort((left, right) => left.assetId.localeCompare(right.assetId));
-  const dependencyManifest = {
-    schemaVersion: ONTOLOGY_BUILD_DEPENDENCY_MANIFEST_VERSION,
-    rolePackageId: input.rolePackageId,
+
+  return {
+    rolePackage: contexts.rolePackage,
+    tenantId: contexts.tenantId,
+    assets: contexts.assets,
     ontologies,
-    tools: toolDependencies,
-    closureDigest: digestContent({ ontologies, tools: toolDependencies }),
+    toolDependencies,
+    toolRefs: [...boundToolRefs].sort(),
+    dependencyManifest: {
+      schemaVersion: ONTOLOGY_BUILD_DEPENDENCY_MANIFEST_VERSION,
+      rolePackageId,
+      ontologies,
+      tools: toolDependencies,
+      closureDigest: digestContent({ ontologies, tools: toolDependencies }),
+    },
   };
+}
+
+/** 原生 BuildArtifact 使用：只计算/校验 `dependency_manifest`，不写 `build_artifact`。 */
+export async function buildOntologyDependencyManifest(pool: Pool, rolePackageId: string): Promise<RolePackageDependencyManifest> {
+  return (await resolveRolePackageDependencyClosure(pool, rolePackageId)).dependencyManifest;
+}
+
+export async function createOntologyBuildArtifact(pool: Pool, input: CreateOntologyBuildArtifactInput): Promise<Record<string, unknown>> {
+  const closure = await resolveRolePackageDependencyClosure(pool, input.rolePackageId);
+  const compilerVersion = input.compilerVersion?.trim() || 'dsh-compiler-0.3.0';
+  const runtimeVersion = input.runtimeVersion?.trim() || '0.2.2-rc.1';
+  const toolBindings = await loadDshToolBindings(pool, input.rolePackageId);
+  const compiled = compileDshPackage(closure.rolePackage, compilerVersion, runtimeVersion, toolBindings);
+  const dependencyManifest = closure.dependencyManifest;
+
   const artifactId = input.buildArtifactId?.trim() || `ba.ont.${randomUUID()}`;
   const rows = await pool.query(
     `INSERT INTO build_artifact
@@ -978,9 +1056,9 @@ export async function createOntologyBuildArtifact(pool: Pool, input: CreateOntol
     dependencyManifest,
     compilerVersion,
     runtimeVersion,
-    ontologyCount: ontologies.length,
-    toolCount: toolDependencies.length,
-    toolRefs: [...boundToolRefs].sort(),
+    ontologyCount: closure.ontologies.length,
+    toolCount: closure.toolDependencies.length,
+    toolRefs: closure.toolRefs,
   };
 }
 
@@ -1171,6 +1249,7 @@ export function registerOntologyDelivery(app: FastifyInstance, pool: Pool): void
     return freezeOntologyVersion(pool, {
       assetId,
       version: String(body.version ?? ''),
+      assetVersionId: isNonEmptyString(body.assetVersionId) ? body.assetVersionId.trim() : undefined,
       source: typeof body.source === 'string' ? body.source : undefined,
       draftId: isNonEmptyString(body.draftId) ? body.draftId.trim() : undefined,
       dependencies: body.dependencies ?? body.dependencySnapshot ?? undefined,
