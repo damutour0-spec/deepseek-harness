@@ -255,15 +255,23 @@ E-01 `POST /api/v1/market/sessions` 在既有会话创建流程中**额外记录
 | `tenant_id`/`subject_kind` | 会话请求租户/主体类型 | 同左（主体缺失时**不写**，避免匿名拒绝无法归属） |
 | `policy_version`/`policy_digest` | 当前策略快照；读取失败置 NULL（不阻断） | 同左 |
 | `request_id` | **必写**：请求标识（`requestIdOf(req)`），早期拒绝也有值 | 同左 |
-| `request_hash` | **最小保证（N-1）**：可计算 E-01 请求摘要时**必须写**（关键参数已解析：tenant/orgPosition/listing/grant/purpose/requestedRelease/dataScope/resource）；在摘要可计算前的早期 403（如 `SHR_*`/`AUTHZ_DENIED`/`HUMAN_ONLY`/动作/body 校验）允许为 `NULL` | 同左；`NULL` 时用 `request_id` + 请求级 `resource`（`market-session-request:*`）+ `subject`/`tenant_id` 追溯 |
+| `request_hash` | **完整口径（task-47 起）**：E-01 完整 requestDigest 在 **handler 入口、Fastify body 解析后、`requireAction`/`requireHumanActor`/`resolveTenant`/资源门禁之前**计算（`earlyRequestDigestOf`，`session-api.ts` L367–384/L429）；只要 body 含任一 E-01 字段（tenantId/orgPositionId/listingId/grantId/purpose/requestedReleaseId/dataScopeRequests/resourceId），**早期 403（动作/主体/租户/岗位/资源门禁）也写完整 hash**，与 allow 行、`create_request_digest` 同一算法/同一值；**仅 body 无任何 E-01 字段**（如无 body 的 HUMAN_ONLY 拒绝）为 `NULL` | 同左；`NULL` 时用 `request_id` + 请求级 `resource`（`market-session-request:*`）+ `subject`/`tenant_id` 追溯 |
 | `session_id` 列 | **不存在**（该表无此列）；用 `resource` + `environment.sessionId` 关联 | 同左（deny 无 sessionId） |
 
-> **`request_hash` 语义边界（N-1）**：E-01 的 requestDigest 在 `assertResourceGate` 之后才计算（`session-api.ts` L403–415），因此资源门禁/租户/动作/主体等早期 403 的 deny 行 `request_hash=NULL`。契约**不要求早期拒绝伪造哈希**（无关键参数时写占位哈希会误导审计）；替代追溯键：① `request_id` 必写且唯一；② deny 行的 `resource=market-session-request:<digest>`（digest 的 stable 优先 Idempotency-Key，其次 requestHash，最后 requestId）；③ `subject`/`tenant_id`/`environment.reasonCode`；④ allow 行走 `resource=market-session:<sessionId>` + `environment.sessionId`。代码侧若把摘要计算前移（在参数解析后、资源门禁前），可减少 NULL，但不改变“早期不可计算时允许 NULL”的契约。
+> **`request_hash` code-fact（task-47 校正，取代 task-45 的“门禁后计算”表述）**：完整 E-01 requestDigest 由 [session-api.ts](../../../governance/src/delivery/session-api.ts) `e01RequestDigestOf` 计算（字段列表见 `E01_REQUEST_DIGEST_FIELDS`，tenant 取请求租户候选值，与 allow 路径 `resolveTenant` 结果恒等），在 handler 入口 `earlyRequestDigestOf` 即写入 `decisionContext.requestHash`；`requestDigest` 也在 `assertResourceGate` 之前确定（L480–484）。因此：
+> - **早期 403**（`requireAction`/`HUMAN_ONLY`/租户/岗位/资源门禁等）只要 body 有任一 E-01 字段，就写与 allow 行相同的完整 hash；不再存在“部分参数摘要”；
+> - **仅 body 无任何 E-01 字段**时 `earlyRequestDigestOf` 返回 `null` → deny 行 `request_hash=NULL`，用 `request_id` + 请求级 `resource` + `subject`/`tenant_id` 追溯；
+> - [session-authz-decision.ts](../../../governance/src/delivery/session-authz-decision.ts) **不再生成任何部分参数兜底摘要**（task-47 删除兜底），只接受调用方完整摘要或 NULL。
 
 #### 4.3.2 resource 约定与 route-PEP 区分
 
 - **allow**：`resource = market-session:<sessionId>`，同时 `environment.sessionId = sessionId`；OBS 查询 `resource` 或 `environment->>'sessionId'` 均可命中。
-- **deny**：`resource = market-session-request:<digest>`；`digest = digestContent({stable}).slice(7,31)`（`sha256:` 后 24 hex），`stable = idempotencyKey || requestHash || requestId`（优先幂等键，保证同请求重放稳定）；**不带 sessionId**，事后用 `request_id` / `request_hash`（可计算时；早期拒绝可为 NULL）/ 请求级 `resource` 追溯（N-1）。
+- **deny**：`resource = market-session-request:<digest>`；`digest = digestContent({stable}).slice(7,31)`（`sha256:` 后 24 hex），`stable = idempotencyKey || requestHash || requestId`（**task-47 起**：body 有 E-01 字段且无 Idempotency-Key 时取**完整 requestHash**，而非 requestId）；**不带 sessionId**，事后用 `request_id` / `request_hash` / 请求级 `resource` 追溯。
+  - **审计去重影响（code-fact，需注意与任务卡措辞的差异）**：
+    - 同一 payload（body 有 E-01 字段、**无** Idempotency-Key）多次拒绝 → 同一 `requestHash` → **同一 `resource`**；但决策 id 的 `scope=request:<requestId>`，每次 HTTP 请求 `requestId` 不同 → **id 不同**（不会自动去重，每次拒绝仍是独立审计行）；
+    - 带**同一 Idempotency-Key** 的重放 → 同 `resource` + 同 `id`（`scope=idem:<key>`）→ `ON CONFLICT DO NOTHING` 去重；
+    - body 无任何 E-01 字段（`requestHash=NULL`）→ `stable=requestId` → **resource 每次不同**，按 `request_id` 追溯。
+  - 因此“同 payload 多次拒绝命中同一 resource”成立；“同一决策 id”仅在**同 Idempotency-Key** 时成立，不能仅凭同 payload 断言 id 相同。
 - **与 route-PEP 行并存**：route-PEP 也会对同一 E-01 请求写 shadow 决策行（`action=mkt.session.create`、`resource=market:*`、`decision=DENY/NO_MATCHING_POLICY`）；详情/Manifest 路由另有 `action=mkt.session.read`、`resource=market-session:<sessionId>` 的行。E-01 行的 `resource` 是 `market-session:<sessionId>` / `market-session-request:<digest>`。二者靠 `action + resource` 区分（详见 §4.3.6），不覆盖。
 
 #### 4.3.3 决策 id 与幂等
@@ -467,7 +475,8 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | lease 契约默认 enforce | task-19/C2 §9.1 | [lease-generation.md](./lease-generation.md) §6.5 已修正 | 一致 |
 | E-01 会话级决策落库 | task-42 实现；OBS 第 4 项 | §4.1.2/§4.3：`reasonCode` additive、allow/deny resource 约定、id 幂等、审计 warn、route-PEP 区分 | 一致（代码事实） |
 | enforce route-PEP DENY 不写决策行 | 既有语义；task-43 边界声明 | §4.3.4 明确 NOT RUN，需另立卡覆盖 | 一致 |
-| E-01 deny `request_hash` 最小保证 | P1-STABILITY QA N-1 | §4.3.1：可计算时必写；早期拒绝 NULL + 替代追溯键 | 一致（与代码侧对齐） |
+| E-01 deny `request_hash` 口径 | P1-STABILITY QA N-1 → task-47 前移 | §4.3.1：完整摘要 handler 入口/门禁前计算；早期 403 写完整 hash；仅 body 无 E-01 字段为 NULL；不再有部分参数兜底 | 一致（代码事实 `7f8cabe`） |
+| E-01 deny `resource` stable 优先级 | task-47：idemKey → 完整 requestHash → requestId | §4.3.2：同 payload 无 idemKey 时同 resource、id 因 request scope 不同；同 idemKey 才同 id 去重 | 一致（代码事实） |
 | route-PEP shadow 与 E-01 行并存 | P1-STABILITY QA N-3 | §4.3.6：action+resource 区分、request_id 非唯一、正确查询示例 | 一致 |
 | §6.2 17 目标码 | 不放宽 | §7 引用；本契约不新增目标码 | 一致 |
 
@@ -487,3 +496,4 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 2026-11-23 | OBS QA **N-10**（未登记字段） | §4.1 DTO 补 3 字段：详情顶层 `truncated`（boolean，仅 tasks>20）、`runtimeSession.taskRunId`（string\|null）、`node.runtime.lastHeartbeat`（ISO\|null）；新增 §4.1.1 类型/语义/缺失表，§5.1 区分顶层/任务级截断；标注 QA N-10 表“toolCalls>100 也置顶层 truncated”与代码事实不一致（以代码为准） | **无代码变更**；仅契约文档补登记 |
 | 2026-11-24 | **task-42 / OBS 第 4 项**（E-01 会话级决策落库） | 新增 §4.1.2 `authorization.decision` 形状（补登记 `reasonCode`，`reason` 保留；含 decision/policyVersion/decidedAt/decisionId/选择优先级）；新增 §4.3 E-01 会话创建决策语义（allow `market-session:<sessionId>`+`environment.sessionId`、deny `market-session-request:<digest>` 不伪造 sessionId、内容寻址 id + `ON CONFLICT DO NOTHING`、审计失败仅 warn、与 route-PEP 行区分）；更新 §4.2 #4/§6/§10 #4/结论；记录边界（enforce route-PEP DENY 不写决策行）与索引建议（另卡） | **无代码变更**；仅契约文档补登记 |
 | 2026-11-24 | **P1-STABILITY QA N-1/N-3**（task-45，契约收口） | §4.3.1 `request_id`/`request_hash` 拆分并明确最小保证：可计算时必写、早期 403 允许 NULL（替代追溯：request_id/请求级 resource/subject/tenant/environment.reasonCode）；新增 §4.3.6「与 route-PEP 决策行的并存语义」（按 action+resource 区分、`request_id` 非唯一、正确 SQL 查询示例、shadow DENY 不等于会话拒绝） | **无代码变更**；仅契约文档 |
+| 2026-11-24 | **task-47**（E-01 requestDigest 前移 + 移除部分参数兜底，commit `7f8cabe`） | §4.3.1 更新 code-fact：完整 requestDigest 在 handler 入口/资源门禁前计算（`e01RequestDigestOf`/`earlyRequestDigestOf`），早期 403 写完整 hash，仅 body 无 E-01 字段为 NULL；`session-authz-decision` 不再生成兜底摘要；§4.3.2 更新 deny `resource` stable 优先级（idemKey → 完整 requestHash → requestId）及审计去重影响；§11 一致性表同步 | **无代码变更**；仅契约文档 |
