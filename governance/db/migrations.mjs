@@ -92,4 +92,9 @@ export const migrations = [
   // 与 (session_id, created_at DESC) 索引；历史不回填，缺失由读侧 null + reason 表达。
   // 依据 docs/contracts/session-observability.md §9.1/§9.2。
   'migration-v51-runtime-session-link.sql',
+  // EAAGP-PHASE1-CLOSURE / task-44：authorization_decisions 查询索引（expand-only）。
+  // 新增 (resource) / ((environment->>'sessionId')) / (subject) 三个索引，服务 OBS 详情
+  // loadAuthorizationDecision 的 OR 查询；仅索引，不改列/约束/语义。
+  // 依据 docs/contracts/session-observability.md §4.3.5（含 EXPLAIN 评估结论）。
+  'migration-v52-authz-decision-indexes.sql',
 ];
