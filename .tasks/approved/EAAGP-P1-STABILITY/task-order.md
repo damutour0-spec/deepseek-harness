@@ -114,8 +114,9 @@ node --test --test-concurrency=1 test/*.test.mjs
 - 节点重启后恢复工作：attestation 续期、新会话被节点装载为 `READY`、`market_ready_evidence.status=READY`、`loadReport loaded=4`
 - **窗口实测（无效 token）**：节点先升级到 HEAD `0da7ef9` 节点包（`node-agent.mjs` 84966 B、`ENROLLMENT_RETRY_MS` 标记 2 处、attestation ver 5→6），把 `ENROLLMENT_TOKEN` 临时改为无效值后重启：
   - ✅ 日志「已 enrolled（mTLS 证书身份由治理面确认）→ 跳过一次性 enrollment token 注册」→「启动完成」→ 心跳 → 收敛
-  - ❌ 随后进程 `exit code=0`，stderr 仅 Windows 原生消息（DSH 子进程转发）→ **新发现，立 task-51**（实验室复现/修复）
-  - ✅ 恢复真实令牌重启后 `proc_running=1` 并稳定运行
+  - ❌ 随后进程 `exit code=0`，stderr 仅 Windows 原生消息（DSH 子进程转发）→ **新发现，立 task-51**
+  - ✅ **task-51 已修复并真机复测（`63a6d76`）**：修复后同一场景 `proc_alive_after_90s=1`（进程不退出）、日志显式记录 DSH 失败上下文、进入 drift 降级并每 30s 收敛重试；恢复真实令牌后 `proc_after_restore=1`
+  - ✅ 恢复真实令牌重启后 `proc_running=1` 并稳定运行（节点包 2026-11-24b：`node-agent.mjs` 95957 B、keepalive 标记 5 处）
 - 详见 `docs/节点维护窗口-记录-2026-11-24.md`
 
 **task-42 真机（allow 路径补齐 ✅）**：
