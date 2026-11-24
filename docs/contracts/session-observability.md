@@ -252,16 +252,19 @@ E-01 `POST /api/v1/market/sessions` 在既有会话创建流程中**额外记录
 | `resource` | `market-session:<sessionId>` | `market-session-request:<24hex digest>`（会话尚未创建，**不伪造 sessionId**） |
 | `environment.sessionId` | `<sessionId>`（与 resource 双关联） | `null`（`sessionCreated=false`） |
 | `environment` 其他 | `source=e01.session.create, routeId=mkt.session.create, resourceId, grantId, orgPositionId, reasonCode, sessionCreated` | 同左（sessionId=null） |
-| `tenant_id`/`subject_kind` | 会话请求租户/主体类型 | 同左（主体缺失时**不写**，避免匿名拒绝无法归属） |
+| `tenant_id` | **调用者租户（code-fact，N-2）**：`auditTenantOf`（`session-api.ts` L386–396）优先用已解析租户（`resolveTenant` 成功时）；解析失败/早期 403 回退**调用者** `defaultTenantId → tenantIds[0] → auth.tenantId → serviceTenantId`；仅 AUTH_DISABLED 且无鉴权租户时才回退 body `tenantId`；**不伪造请求声明租户**（跨租户 403：body `tenantId=tenant-b`，行 `tenant_id=调用者 tenant-a`） | 同左（allow/deny 均按此） |
+| `subject_kind` | 主体类型（`human`/`node`/`service`） | 同左（主体缺失时**不写**，避免匿名拒绝无法归属） |
 | `policy_version`/`policy_digest` | 当前策略快照；读取失败置 NULL（不阻断） | 同左 |
 | `request_id` | **必写**：请求标识（`requestIdOf(req)`），早期拒绝也有值 | 同左 |
 | `request_hash` | **完整口径（task-47 起）**：E-01 完整 requestDigest 在 **handler 入口、Fastify body 解析后、`requireAction`/`requireHumanActor`/`resolveTenant`/资源门禁之前**计算（`earlyRequestDigestOf`，`session-api.ts` L367–384/L429）；只要 body 含任一 E-01 字段（tenantId/orgPositionId/listingId/grantId/purpose/requestedReleaseId/dataScopeRequests/resourceId），**早期 403（动作/主体/租户/岗位/资源门禁）也写完整 hash**，与 allow 行、`create_request_digest` 同一算法/同一值；**仅 body 无任何 E-01 字段**（如无 body 的 HUMAN_ONLY 拒绝）为 `NULL` | 同左；`NULL` 时用 `request_id` + 请求级 `resource`（`market-session-request:*`）+ `subject`/`tenant_id` 追溯 |
 | `session_id` 列 | **不存在**（该表无此列）；用 `resource` + `environment.sessionId` 关联 | 同左（deny 无 sessionId） |
 
-> **`request_hash` code-fact（task-47 校正，取代 task-45 的“门禁后计算”表述）**：完整 E-01 requestDigest 由 [session-api.ts](../../../governance/src/delivery/session-api.ts) `e01RequestDigestOf` 计算（字段列表见 `E01_REQUEST_DIGEST_FIELDS`，tenant 取请求租户候选值，与 allow 路径 `resolveTenant` 结果恒等），在 handler 入口 `earlyRequestDigestOf` 即写入 `decisionContext.requestHash`；`requestDigest` 也在 `assertResourceGate` 之前确定（L480–484）。因此：
+> **`request_hash` code-fact（task-47 校正，取代 task-45 的“门禁后计算”表述）**：完整 E-01 requestDigest 由 [session-api.ts](../../../governance/src/delivery/session-api.ts) `e01RequestDigestOf` 计算（字段列表见 `E01_REQUEST_DIGEST_FIELDS`，tenant 取请求租户候选值；**同一 payload 成功时**与 allow 路径 `resolveTenant` 结果恒等，跨租户失败时 allow 不成立，该值仅用于请求指纹/deny-allow 比较），在 handler 入口 `earlyRequestDigestOf` 即写入 `decisionContext.requestHash`；`requestDigest` 也在 `assertResourceGate` 之前确定（L480–484）。因此：
 > - **早期 403**（`requireAction`/`HUMAN_ONLY`/租户/岗位/资源门禁等）只要 body 有任一 E-01 字段，就写与 allow 行相同的完整 hash；不再存在“部分参数摘要”；
 > - **仅 body 无任何 E-01 字段**时 `earlyRequestDigestOf` 返回 `null` → deny 行 `request_hash=NULL`，用 `request_id` + 请求级 `resource` + `subject`/`tenant_id` 追溯；
 > - [session-authz-decision.ts](../../../governance/src/delivery/session-authz-decision.ts) **不再生成任何部分参数兜底摘要**（task-47 删除兜底），只接受调用方完整摘要或 NULL。
+>
+> **`tenant_id` 与 `request_hash` 内 tenant 的区别（N-2）**：`request_hash` 的 tenant 是 `e01RequestDigestOf` 使用的**请求声明候选值**（`tenantCandidateOf(req, body.tenantId)`：body tenantId → 调用者 defaultTenantId/tenantIds[0]），用于让同一 payload 的 deny 行与 allow 行可直接比较；而 `tenant_id` 列是**审计归属（调用者租户）**，解析失败时回退调用者，不取 body 请求值。因此跨租户 403 行可能出现「`tenant_id=tenant-a`（调用者）+ `request_hash` 按 tenant-b 计算」的组合，这不是矛盾，**不要用 `tenant_id` 去复算或对齐 `request_hash`**。
 
 #### 4.3.2 resource 约定与 route-PEP 区分
 
@@ -272,7 +275,7 @@ E-01 `POST /api/v1/market/sessions` 在既有会话创建流程中**额外记录
     - 带**同一 Idempotency-Key** 的重放 → 同 `resource` + 同 `id`（`scope=idem:<key>`）→ `ON CONFLICT DO NOTHING` 去重；
     - body 无任何 E-01 字段（`requestHash=NULL`）→ `stable=requestId` → **resource 每次不同**，按 `request_id` 追溯。
   - 因此“同 payload 多次拒绝命中同一 resource”成立；“同一决策 id”仅在**同 Idempotency-Key** 时成立，不能仅凭同 payload 断言 id 相同。
-- **与 route-PEP 行并存**：route-PEP 也会对同一 E-01 请求写 shadow 决策行（`action=mkt.session.create`、`resource=market:*`、`decision=DENY/NO_MATCHING_POLICY`）；详情/Manifest 路由另有 `action=mkt.session.read`、`resource=market-session:<sessionId>` 的行。E-01 行的 `resource` 是 `market-session:<sessionId>` / `market-session-request:<digest>`。二者靠 `action + resource` 区分（详见 §4.3.6），不覆盖。
+- **与 route-PEP 行并存**：route-PEP 也会对同一 E-01 请求写 shadow 决策行（`action=mkt.session.create`、`resource=market:*`、`decision=DENY` + reason 依主体/策略为 `NO_MATCHING_POLICY`/`NO_ROLE_ASSIGNMENT`/`EXPLICIT_DENY` 等）；详情/Manifest 路由另有 `action=mkt.session.read`、`resource=market-session:<sessionId>` 的行。E-01 行的 `resource` 是 `market-session:<sessionId>` / `market-session-request:<digest>`。二者靠 `action + resource` 区分（详见 §4.3.6），不覆盖。
 
 #### 4.3.3 决策 id 与幂等
 
@@ -306,10 +309,15 @@ CREATE INDEX IF NOT EXISTS idx_authz_decisions_env_session ON authorization_deci
 |---|---|---|---|---|---|
 | E-01 allow | `mkt.session.create` | `market-session:<sessionId>` | `ALLOW` / `SESSION_CREATE_ALLOWED` | `source=e01.session.create`, `sessionCreated=true` | **会话级授权证据**（OBS 第 4 项取此） |
 | E-01 deny | `mkt.session.create` | `market-session-request:<digest>` | `DENY` / E-01 错误码 | `source=e01.session.create`, `sessionId=null` | E-01 拒绝审计证据 |
-| route-PEP shadow（E-01 路由） | `mkt.session.create` | `market:*` | `DENY`/`NO_MATCHING_POLICY`（或依策略 `PERMIT`） | `pepMode=shadow`, `routeId`, `enforced`, `diff`, `cacheHit`（无 `source`） | **路由级 PDP 影子观测，不是会话最终结论**；shadow 不拦截 |
+| route-PEP shadow（E-01 路由） | `mkt.session.create` | `market:*` | `DENY` + reason ∈ {`NO_MATCHING_POLICY`, `NO_ROLE_ASSIGNMENT`, `EXPLICIT_DENY`}；策略允许时 `PERMIT`/`EXPLICIT_ALLOW` | `pepMode=shadow`, `routeId`, `enforced`, `diff`, `cacheHit`（无 `source`） | **路由级 PDP 影子观测，不是会话最终结论**；shadow 不拦截 |
 | route-PEP 读路径（详情/Manifest） | `mkt.session.read` 等 | `market-session:<sessionId>` | `PERMIT`/`DENY` | `pepMode` | 路由级读取决策 |
 
 - **N-3 实测**：同一成功请求可有 route-PEP shadow `DENY(NO_MATCHING_POLICY, resource=market:*)` + E-01 `ALLOW` 各一条；header-key 重放还会额外产生 shadow 行。`request_id` 聚合会同时看到 DENY/ALLOW，属预期。
+- **shadow reason 不是单一值（PHASE1-CLOSURE QA Info）**：PDP 依主体/策略返回，常见：
+  - `NO_MATCHING_POLICY`：主体有角色但无匹配策略（如 human 用户）；
+  - `NO_ROLE_ASSIGNMENT`：主体无角色归属（生产 node 身份场景实测）；
+  - `EXPLICIT_DENY` / `EXPLICIT_ALLOW`：显式规则命中（PERMIT 时）；
+  - 消费方**不得只按 `reason='NO_MATCHING_POLICY'` 过滤 shadow 行**；应按 `action='mkt.session.create' AND resource='market:*' AND environment->>'pepMode'='shadow'` 过滤，reason 仅作展示/归因。
 - **OBS 不受影响**：`loadAuthorizationDecision` 按 `resource`/`environment.sessionId`/`subject` 命中，且优先 `action=mkt.session.create`；shadow 行 `resource=market:*` 不匹配会话查询。
 - **审计消费方正确查询示例**：
 
@@ -478,6 +486,8 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | E-01 deny `request_hash` 口径 | P1-STABILITY QA N-1 → task-47 前移 | §4.3.1：完整摘要 handler 入口/门禁前计算；早期 403 写完整 hash；仅 body 无 E-01 字段为 NULL；不再有部分参数兜底 | 一致（代码事实 `7f8cabe`） |
 | E-01 deny `resource` stable 优先级 | task-47：idemKey → 完整 requestHash → requestId | §4.3.2：同 payload 无 idemKey 时同 resource、id 因 request scope 不同；同 idemKey 才同 id 去重 | 一致（代码事实） |
 | route-PEP shadow 与 E-01 行并存 | P1-STABILITY QA N-3 | §4.3.6：action+resource 区分、request_id 非唯一、正确查询示例 | 一致 |
+| E-01 `tenant_id` 口径 | PHASE1-CLOSURE QA N-2 | §4.3.1：`tenant_id` 为调用者租户（`auditTenantOf`），与 `request_hash` 的请求声明 tenant 区分；跨租户 403 不伪造请求租户 | 一致（代码事实） |
+| route-PEP shadow `reason` 示例 | PHASE1-CLOSURE QA Info | §4.3.6：`NO_MATCHING_POLICY`/`NO_ROLE_ASSIGNMENT`/`EXPLICIT_DENY`/`EXPLICIT_ALLOW`；按 action+resource+pepMode 过滤，不按单一 reason | 一致（PDP code-fact） |
 | §6.2 17 目标码 | 不放宽 | §7 引用；本契约不新增目标码 | 一致 |
 
 ## 12. NOT RUN
@@ -497,3 +507,4 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 2026-11-24 | **task-42 / OBS 第 4 项**（E-01 会话级决策落库） | 新增 §4.1.2 `authorization.decision` 形状（补登记 `reasonCode`，`reason` 保留；含 decision/policyVersion/decidedAt/decisionId/选择优先级）；新增 §4.3 E-01 会话创建决策语义（allow `market-session:<sessionId>`+`environment.sessionId`、deny `market-session-request:<digest>` 不伪造 sessionId、内容寻址 id + `ON CONFLICT DO NOTHING`、审计失败仅 warn、与 route-PEP 行区分）；更新 §4.2 #4/§6/§10 #4/结论；记录边界（enforce route-PEP DENY 不写决策行）与索引建议（另卡） | **无代码变更**；仅契约文档补登记 |
 | 2026-11-24 | **P1-STABILITY QA N-1/N-3**（task-45，契约收口） | §4.3.1 `request_id`/`request_hash` 拆分并明确最小保证：可计算时必写、早期 403 允许 NULL（替代追溯：request_id/请求级 resource/subject/tenant/environment.reasonCode）；新增 §4.3.6「与 route-PEP 决策行的并存语义」（按 action+resource 区分、`request_id` 非唯一、正确 SQL 查询示例、shadow DENY 不等于会话拒绝） | **无代码变更**；仅契约文档 |
 | 2026-11-24 | **task-47**（E-01 requestDigest 前移 + 移除部分参数兜底，commit `7f8cabe`） | §4.3.1 更新 code-fact：完整 requestDigest 在 handler 入口/资源门禁前计算（`e01RequestDigestOf`/`earlyRequestDigestOf`），早期 403 写完整 hash，仅 body 无 E-01 字段为 NULL；`session-authz-decision` 不再生成兜底摘要；§4.3.2 更新 deny `resource` stable 优先级（idemKey → 完整 requestHash → requestId）及审计去重影响；§11 一致性表同步 | **无代码变更**；仅契约文档 |
+| 2026-11-24 | **PHASE1-CLOSURE QA N-2 + Info** | §4.3.1 `tenant_id` 改为**调用者租户**口径（`auditTenantOf`；解析失败回退调用者，不伪造 body 请求租户），并说明与 `request_hash` 请求声明 tenant 的区别（跨租户 403 可同时出现 tenant-a 列 + tenant-b hash）；§4.3.6 补全 route-PEP shadow reason 示例集合（`NO_MATCHING_POLICY`/`NO_ROLE_ASSIGNMENT`/`EXPLICIT_DENY`/`EXPLICIT_ALLOW`），明确不得只按单一 reason 过滤；§11 同步 | **无代码变更**；仅契约文档 |
