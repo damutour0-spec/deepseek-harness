@@ -42,8 +42,12 @@
 约束：
 
 - `asset_lifecycle_event.idempotency_key` 唯一；同键同事实 → 幂等回放（不重复写事件/审计），同键异事实 → `409 ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`。
-- 历史行（迁移前创建、无事件）不伪造历史：读取按 P0-1 §2.1.2 兼容规则**推导**（`stateSource=DERIVED`）；
-  首次显式迁移到同一状态时记一条 `from_state=null` 的“采纳”事件（`stateSource` 转为 `PROJECTION`）。
+- 历史行（迁移前创建、无事件）不伪造历史：读取按 P0-1 §2.1.2 兼容规则**推导**；
+  v53 迁移 §7.3 已按同一规则回填 `asset_version.lifecycle_state`（幂等、只填 NULL），因此**迁移后**历史行
+  读取为 `stateSource=PROJECTION` + `events=[]`（`replayedFromEvents=null`，不伪造事件）——这是生产实测事实
+  （QA P0 F-08：v53 回填后 `GET /asset-versions/:id/lifecycle` 返回 `PROJECTION`/`events=[]`）。
+  `stateSource=DERIVED` 只适用于回填前或回填后被置 NULL 的行（兼容兜底）；首次显式迁移到同一状态时仍记一条
+  `from_state=null` 的“采纳”事件，此后 `stateSource` 恒为 `PROJECTION`。
 - 事件不可更新/删除；`lifecycle_state` 由事件投影，`asset_version.lifecycle_revision` 每笔真实迁移 +1。
 
 ## 3. 审计事件名（`asset_audit_event.action`）
@@ -70,7 +74,7 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 | 方法/路径 | 权限 | 说明 |
 |---|---|---|
 | `GET /api/v1/asset-types` | 认证 | 类型列表（不含大 JSON Schema）：`code/displayName/schemaVersion/contentModel/manifestType/deliveryChannels/schemaVersions/evaluators/adapters` |
-| `GET /api/v1/asset-types/:code` | 认证 | 类型详情（含各 schema 版本 `jsonSchema`，≤1 MiB） |
+| `GET /api/v1/asset-types/:code` | 认证 | 类型详情（键 **`schemas`**，含各 schema 版本 `jsonSchema`，≤1 MiB；列表同数据键名为 `schemaVersions`，见下表后登记） |
 | `POST /api/v1/asset-types` | platform admin | 注册类型/追加 schema 版本（不覆盖旧版本）；写 `ast.type.register` |
 | `POST /api/v1/asset-types/:code/validate` | 认证 | **校验入口骨架**（结构诊断；P0-3 用真 Compiler/Validator 扩展，HTTP 形状不变） |
 | `GET /api/v1/asset-versions/:versionId/lifecycle` | `VIEW` | 状态投影 + 允许迁移 + 事件历史 |
@@ -112,3 +116,6 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
    打开后发布必须绑定 SEC `approvalId`。P0-2 只做门禁，不创建/校验 SEC Approval 内容（SEC 权威）。
 5. **`asset_artifact` 无写入 API**：表与有界约束已就绪，写入路径由 P0-4 编译/打包产物落库时提供。
 6. **`ontology_spec` / `knowledge_version` 等类型详情版本快照**不在 P0-2（P0-4）。
+7. **`asset-types` 列表/详情 schema 数组键名不一致（QA P0 F-09，登记现状）**：列表用 `schemaVersions`、
+   详情用 `schemas`（元素形状相同，详情多 `jsonSchema`）。契约未规定详情键名；本轮只登记、不改 API，
+   统一方案见 §4 表后说明。
