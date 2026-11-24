@@ -4,12 +4,19 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import {
+
+// C5-2 测试可复现性：干净检出没有 gitignored 的 node-agent/config.env，node-agent.mjs
+// 在模块级从 process.env 读取 INSTANCE_ID；缺省时 ensureDsh() 的
+// join(ARTIFACT_ROOT, INSTANCE_ID, 'sessions') 会抛 ERR_INVALID_ARG_TYPE（QA P0 F-04b）。
+// 这里显式固定测试所需 env（优先于 config.env：后者只填充 undefined），不再依赖本机文件。
+// 必须放在动态导入之前——静态 import 会被提升到赋值之前执行。
+process.env.INSTANCE_ID = 'test-instance';
+const {
   computeTaskConcurrency,
   killProcessTree,
   terminateClient,
   taskProcess,
-} from '../node-agent.mjs';
+} = await import('../node-agent.mjs');
 
 const MB = 1024 * 1024;
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };

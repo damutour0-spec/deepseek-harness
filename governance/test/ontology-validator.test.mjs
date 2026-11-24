@@ -13,7 +13,11 @@ import { compileOntology } from '../src/ontology-compiler.ts';
 import { parseOntologyYaml } from '../src/ontology-yaml.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BASE = readFileSync(join(HERE, 'fixtures/ontology/p0-7-kitting.positive.yaml'), 'utf8');
+// C5-1 测试可复现性：夹具以 LF 版本化（.gitattributes），这里再归一化一次作为防御。
+// 本文件用含 "\n" 的字符串做变异匹配；CRLF 检出（core.autocrlf=true）下若不归一化，
+// 模块级 `mutation did not apply` 断言会直接失败（QA P0 F-04a）。
+const readFixture = (relativePath) => readFileSync(join(HERE, relativePath), 'utf8').replace(/\r\n?/g, '\n');
+const BASE = readFixture('fixtures/ontology/p0-7-kitting.positive.yaml');
 
 function mutate(source, search, replacement) {
   const next = source.replace(search, replacement);

@@ -28,7 +28,9 @@ import { TARGET_ERROR_CODES } from '../src/error-codes.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(HERE, 'fixtures/ontology/p0-7-kitting.positive.yaml');
-const SOURCE = readFileSync(FIXTURE, 'utf8');
+// C5-1 测试可复现性：夹具以 LF 版本化（.gitattributes）；这里归一化换行，保证 CRLF 检出下
+// sourceDigest 仍等于契约 §6 的固定向量（sha256:0236aea8…），不随本机 core.autocrlf 漂移。
+const SOURCE = readFileSync(FIXTURE, 'utf8').replace(/\r\n?/g, '\n');
 
 const sha256 = (payload) => 'sha256:' + createHash('sha256').update(payload).digest('hex');
 

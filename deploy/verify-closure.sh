@@ -5,7 +5,18 @@ PW="${EAAGP_SUDO_PW:?}"
 ENVF=/opt/eaagp/deploy/.env.prod
 BASE=https://eaagp.lcetron.com:4433
 CT=deploy-governance-1
-q() { echo "$PW" | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -t -A -c "$1" 2>/dev/null | tr -d '\r'; }
+q() {
+  # QA P0 C4-1：schema_migrations 的列是 filename；psql 错误不再被 2>/dev/null 吞掉。
+  local out rc
+  out=$(echo "$PW" | sudo -S -p '' docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -t -A -v ON_ERROR_STOP=1 -c "$1" 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "DB_CHECK_FAILED rc=$rc sql=$1" >&2
+    printf '%s\n' "$out" | tr -d '\r' >&2
+    return 0
+  fi
+  printf '%s\n' "$out" | tr -d '\r'
+}
 JWT=$(echo "$PW" | sudo -S grep '^JWT_SECRET=' "$ENVF" 2>/dev/null | cut -d= -f2- | tr -d '\r')
 TOKEN=$(echo "$PW" | sudo -S docker exec -e JWT_SECRET="$JWT" $CT node -e '
 const { createHmac } = require("crypto");
@@ -17,7 +28,7 @@ process.stdout.write(b+"."+createHmac("sha256", process.env.JWT_SECRET).update(b
 echo '=== [1] 迁移列 ==='
 q "SELECT 'closure col: '||count(1) FROM information_schema.columns WHERE table_name='evaluation_runs' AND column_name='closure'"
 q "SELECT 'closure_digest col: '||count(1) FROM information_schema.columns WHERE table_name='evaluation_runs' AND column_name='closure_digest'"
-q "SELECT 'schema_migrations v49: '||count(1) FROM schema_migrations WHERE name LIKE '%v49%'"
+q "SELECT 'schema_migrations v49: '||count(1) FROM schema_migrations WHERE filename LIKE '%v49%'"
 
 echo '=== [2] 有资产的岗位包是否存在产物 ==='
 q "SELECT 'pkg='||rp.id||' artifact='||COALESCE((SELECT id FROM build_artifact b WHERE b.role_package_id=rp.id ORDER BY created_at DESC LIMIT 1),'(none)') FROM role_package rp WHERE rp.id='role.e37.quality@1.0.0'"

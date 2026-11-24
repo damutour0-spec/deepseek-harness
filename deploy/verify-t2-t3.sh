@@ -9,7 +9,18 @@ RID='dshres.tenant-a.node.win.1.dsh.win.1'
 OWNER='00002018'
 OTHER='00001509'
 
-q() { echo "$PW" | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -t -A -c "$1" 2>/dev/null | tr -d '\r'; }
+q() {
+  # QA P0 C4-1：schema_migrations 的列是 filename；psql 错误不再被 2>/dev/null 吞掉。
+  local out rc
+  out=$(echo "$PW" | sudo -S -p '' docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -t -A -v ON_ERROR_STOP=1 -c "$1" 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "DB_CHECK_FAILED rc=$rc sql=$1" >&2
+    printf '%s\n' "$out" | tr -d '\r' >&2
+    return 0
+  fi
+  printf '%s\n' "$out" | tr -d '\r'
+}
 JWT=$(echo "$PW" | sudo -S grep '^JWT_SECRET=' "$ENVF" 2>/dev/null | cut -d= -f2- | tr -d '\r')
 tok() {
   echo "$PW" | sudo -S docker exec -e JWT_SECRET="$JWT" -e SUB="$1" $CT node -e '
@@ -22,7 +33,7 @@ process.stdout.write(body+"."+createHmac("sha256", process.env.JWT_SECRET).updat
 }
 
 echo '=== [1] 迁移校验 ==='
-q "SELECT 'schema_migrations has v48: '||count(1) FROM schema_migrations WHERE name LIKE '%v48%'"
+q "SELECT 'schema_migrations has v48: '||count(1) FROM schema_migrations WHERE filename LIKE '%v48%'"
 q "SELECT 'owner_user_id column: '||count(1) FROM information_schema.columns WHERE table_name='flt_dsh_resource' AND column_name='owner_user_id'"
 
 echo '=== [2] 回填 E3 资源归属 ==='

@@ -79,11 +79,16 @@
     "ruleCount": 2,
     "toolRefs": ["eaagp.check_kitting", "erp.query_inventory_availability", "erp.query_work_order", "erp.query_work_order_materials", "erp.update_work_order_status"],
     "mediaType": "application/vnd.eaagp.ontology+json",
-    "size": 5321,
+    "size": 5685,
     "descriptorVersion": "eaagp.ontology-spec/v1"
   }
 }
 ```
+
+> `metadata.size` 必须等于 `compiledDigest` 所对应的 canonical JSON 字节长度。上面 `5685` 是按
+> `phase2-ontology-contract.md` §6 P-01 测试向量（`compiledDigest=sha256:e7c617d9…60017`，
+> fixture `governance/test/fixtures/ontology/p0-7-kitting.positive.yaml`）实测的 canonical 字节数；
+> 替换 fixture 或改变 canonical 规则时必须同步更新本示例（QA P0 F-07：原示例 `5321` 已校正为 `5685`）。
 
 规则：
 

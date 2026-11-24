@@ -1,11 +1,25 @@
 #!/bin/bash
 # P0 生产冒烟：新端点 + console + 既有回归
+# QA P0 C4-1：schema_migrations 的实际列是 filename（不是 version）；错误不得被 2>/dev/null 吞掉。
+# DB 断言失败会打印原始错误并让脚本以非零退出（不再出现"检查输出为空却像通过"）。
 set -u
 PW="${EAAGP_SUDO_PW:?}"
 ENVF=/opt/eaagp/deploy/.env.prod
 BASE=https://eaagp.lcetron.com:4433
 CT=deploy-governance-1
-q() { echo "$PW" | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -t -A -c "$1" 2>/dev/null | tr -d '\r'; }
+FAILED=0
+q() {
+  local sql="$1" out rc
+  out=$(echo "$PW" | sudo -S -p '' docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -t -A -v ON_ERROR_STOP=1 -c "$sql" 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "DB_CHECK_FAILED rc=$rc sql=$sql" >&2
+    printf '%s\n' "$out" | tr -d '\r' >&2
+    FAILED=1
+    return 0
+  fi
+  printf '%s\n' "$out" | tr -d '\r'
+}
 JWT=$(echo "$PW" | sudo -S grep '^JWT_SECRET=' "$ENVF" 2>/dev/null | cut -d= -f2- | tr -d '\r')
 # prod compose 的 JWT_SECRET 可能来自 prod 文件；若容器 env 与之不同，用容器内值
 CID_JWT=$(echo "$PW" | sudo -S docker exec $CT sh -c 'printenv JWT_SECRET' 2>/dev/null | tr -d '\r')
@@ -33,6 +47,7 @@ echo "$HTML" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -2
 JS=$(echo "$HTML" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1)
 [ -n "$JS" ] && curl -sk -o /dev/null -w "  $JS=%{http_code} size=%{size_download}\n" "$BASE/$JS"
 echo '=== 4) DB 迁移与表 ==='
-q "SELECT 'migrations='||string_agg(version,',' ORDER BY version) FROM schema_migrations WHERE version LIKE '%v5%'"
-q "SELECT 'asset_types='||string_agg(code,',') FROM asset_type"
-echo 'SMOKE_DONE'
+q "SELECT 'migrations='||COALESCE(string_agg(filename,',' ORDER BY filename),'(none)') FROM schema_migrations WHERE filename LIKE '%v5%'"
+q "SELECT 'asset_types='||COALESCE(string_agg(code,','),'(none)') FROM asset_type"
+echo "SMOKE_DONE failed=$FAILED"
+exit "$FAILED"

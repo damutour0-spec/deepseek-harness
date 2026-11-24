@@ -1,0 +1,9 @@
+# 测试夹具按 LF 版本化/检出。
+# 背景（QA P0 F-04a / C5-1）：governance/test/ontology-validator.test.mjs 用含 "\n" 的
+# 字符串对夹具做文本变异（mutate），Windows 上 core.autocrlf=true 检出为 CRLF 时模块级
+# `mutation did not apply` 断言会直接失败；本规则保证任何机器/clone 都得到 LF 夹具。
+governance/test/fixtures/ontology/*.yaml text eol=lf
+
+# 部署/冒烟脚本是 bash（在 Linux 上以 #!/bin/bash 执行）；CRLF 会破坏 shebang 与
+# 命令解析。固定 LF，避免 core.autocrlf=true 的检出把脚本变成不可执行。
+deploy/*.sh text eol=lf
