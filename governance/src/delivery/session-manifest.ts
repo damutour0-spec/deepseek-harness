@@ -23,24 +23,19 @@ import {
   type TrustedKey,
 } from './schema.js';
 import { buildSessionLease, type SessionLease } from './session-lease.js';
+import {
+  ontologyDeliveryForNode,
+  ontologyDeliveryLimitation,
+} from './capabilities.js';
 
 export type EntryType = 'ROLE' | 'SKILL' | 'TOOL' | 'KB' | 'POLICY' | 'MODEL' | 'MEMORY' | 'RUNTIME' | 'ONTOLOGY';
 export type DeliveryChannel = 'CONFIG' | 'ARTIFACT' | 'GATEWAY' | 'CONNECTOR' | 'REFERENCE';
 
 /**
- * P0-4：ONTOLOGY 交付的 capability gate（v1 additive）。
- *
- * 旧节点没有 ONTOLOGY ARTIFACT 装载能力；默认 **不下发** ONTOLOGY Entry（gate off），
- * 显式开启（`EAAGP_ONTOLOGY_DELIVERY=1/true/on/enabled` 或调用方显式传 `ontologyDelivery: true`）
- * 才把 ReleaseManifest 中的 ONTOLOGY Entry 透传到 SessionManifest。节点能力上报/按节点判定由 P0-5 实现；
- * 本卡只提供 governance 侧开关与确定性过滤，避免旧节点因未知 mandatory entry 装载失败。
+ * P0-5b：ONTOLOGY 下发 gate 的既有环境变量开关从 `capabilities.ts` 重导出（兼容既有导入方）。
+ * 判定优先级：显式 `ontologyDelivery` > 节点上报 capability > 环境变量。
  */
-export const ONTOLOGY_DELIVERY_GATE_ENV = 'EAAGP_ONTOLOGY_DELIVERY';
-
-export function ontologyDeliveryEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = String(env[ONTOLOGY_DELIVERY_GATE_ENV] ?? '').trim().toLowerCase();
-  return ['1', 'true', 'on', 'enabled', 'yes', 'v1', 'v2'].includes(raw);
-}
+export { ONTOLOGY_DELIVERY_GATE_ENV, ontologyDeliveryEnabled } from './capabilities.js';
 
 export interface ManifestEntry {
   type: EntryType;
@@ -106,8 +101,14 @@ export interface BuildSessionManifestInput {
   resolvedVersionReason?: string;
   now?: Date | string | number;
   /**
-   * P0-4：ONTOLOGY Entry 下发开关。缺省按环境变量 `EAAGP_ONTOLOGY_DELIVERY`（默认 false）。
-   * true=透传 ReleaseManifest 中的 ONTOLOGY Entry；false=从 SessionManifest 中过滤并记录 limitation。
+   * P0-5b：节点上报的 capability（来自 node.capabilities / 节点心跳）。
+   * - 数组（含空数组）= 已上报：只有 `ontology.artifact.v1` 才下发 ONTOLOGY；
+   * - undefined/null = 未上报：回退环境变量 `EAAGP_ONTOLOGY_DELIVERY`（默认关闭）。
+   */
+  nodeCapabilities?: string[] | null;
+  /**
+   * P0-4：ONTOLOGY Entry 下发开关（显式覆盖，优先级最高）。
+   * 未传时按节点 capability → 环境变量 `EAAGP_ONTOLOGY_DELIVERY` 判定。
    */
   ontologyDelivery?: boolean;
   signing: SigningConfig;
@@ -359,18 +360,16 @@ export function buildSessionManifest(input: BuildSessionManifestInput): BuildSes
     fail(409, 'RUNTIME_VERSION_NOT_SUPPORTED', `resource runtime ${input.resource.runtimeVersion} does not satisfy release requirements`);
   }
 
-  // P0-4 capability gate：默认不向旧节点下发 ONTOLOGY（v1 additive）。过滤只减不增，
+  // P0-5b capability gate：显式开关 > 节点 capability > 环境变量。过滤只减不增，
   // 且被过滤的 Entry 必须在 limitations 中可见，避免“静默丢弃 mandatory”。
   const releaseEntries = normalizeManifestEntries(releaseManifest.entries);
-  const ontologyDelivery = input.ontologyDelivery ?? ontologyDeliveryEnabled();
+  const ontologyDelivery = input.ontologyDelivery ?? ontologyDeliveryForNode(input.nodeCapabilities, process.env);
   const withheldOntology = ontologyDelivery ? [] : releaseEntries.filter((entry) => entry.type === 'ONTOLOGY');
   const entries = withheldOntology.length
     ? releaseEntries.filter((entry) => entry.type !== 'ONTOLOGY')
     : releaseEntries;
   if (withheldOntology.length) {
-    limitations.push(
-      `ontologyDelivery: capability gate is OFF (${ONTOLOGY_DELIVERY_GATE_ENV} unset); withheld ${withheldOntology.length} ONTOLOGY entr${withheldOntology.length === 1 ? 'y' : 'ies'} from this session (v1 additive, P0-5 owns node capability)`,
-    );
+    limitations.push(ontologyDeliveryLimitation(withheldOntology.length, input.nodeCapabilities));
   }
   const capabilities = effectiveCapabilities(input.grant, entries, limitations);
   const runtime = runtimeView(entries);

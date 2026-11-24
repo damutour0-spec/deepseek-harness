@@ -111,4 +111,8 @@ export const migrations = [
   // 依据 docs/planning/P0-4-Ontology-交付设计输入.md §1/§2/§7；
   // 契约见 docs/contracts/phase2-ontology-artifact-delivery.md。
   'migration-v54-phase2-ontology-delivery.sql',
+  // EAAGP-PHASE2-P0 / P0-5b：节点 capability 上报（expand-only）。
+  // node 增 capabilities JSONB（默认 '[]'），heartbeat 写入；DELIV 按节点能力 gate ONTOLOGY 下发。
+  // 依据 docs/contracts/phase2-ontology-artifact-delivery.md §2.2/§5。
+  'migration-v55-phase2-node-capabilities.sql',
 ];

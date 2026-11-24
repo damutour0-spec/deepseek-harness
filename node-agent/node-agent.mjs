@@ -146,6 +146,11 @@ const SESSION_PROTOCOL_ENABLED = process.env.SESSION_PROTOCOL_ENABLED === 'true'
 const SESSION_POLL_MS = Number(process.env.SESSION_POLL_MS ?? 15000);
 const SESSION_READY_TIMEOUT_S = Number(process.env.SESSION_READY_TIMEOUT_S ?? 120);
 const NODE_AGENT_VERSION = '1.0.0';
+// P0-5b：节点能力声明（additive）。治理面按 node.capabilities 决定是否下发 ONTOLOGY Entry；
+// 旧节点不发送该字段 → 治理面视为不支持（默认不下发）。能力名一旦发布不得改变语义。
+export const NODE_CAPABILITIES = Object.freeze(['ontology.artifact.v1']);
+/** 节点心跳请求体；每次返回新数组，避免调用方修改共享常量。 */
+export const nodeHeartbeatPayload = () => ({ capabilities: [...NODE_CAPABILITIES] });
 const DEFAULT_TRUSTED_SESSION_KEYS_FILE = join(__dirname, 'session-trusted-public-keys.json');
 
 const observed = { status: 'ready', observedArtifactId: null, observedDigest: null, acceptNewTasks: false };
@@ -1389,7 +1394,8 @@ async function startRuntimeLoops() {
 
 async function heartbeat() {
   try {
-    await api(`/nodes/${NODE_ID}/heartbeat`, 'POST', {});
+    // P0-5b：上报节点能力（治理面据此 gate ONTOLOGY 下发；不携带任何内容/秘密）。
+    await api(`/nodes/${NODE_ID}/heartbeat`, 'POST', nodeHeartbeatPayload());
     await api(`/runtime-instances/${INSTANCE_ID}/heartbeat`, 'POST', observed);
     const outbox = await evidenceOutbox().flush();
     if (outbox.sent) console.log(`[node-agent] 已补传 ${outbox.sent} 条持久化证据`);

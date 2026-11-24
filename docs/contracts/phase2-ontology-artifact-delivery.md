@@ -1,7 +1,8 @@
 # P0-4 Ontology 冻结到交付契约（`eaagp.ontology/v1` / Manifest `ONTOLOGY`）
 
-- 状态：**P0-4/P0-4b 实施契约（additive；不改变 P0-2/P0-3 已冻结语义，不进入 `TARGET_ERROR_CODES`）**
-- 日期：2026-11-24（P0-4b 生产接线同日补记）
+- 状态：**P0-4/P0-4b 实施契约（additive；不改变 P0-2/P0-3 已冻结语义，不进入 `TARGET_ERROR_CODES`）**；
+  P0-5b 补记 DSH provider 接线与按节点 capability 的 gate
+- 日期：2026-11-24（P0-4b 生产接线同日补记；P0-5b 补记）
 - 负责卡：`EAAGP-PHASE2-P0` / P0-4（Ontology 冻结到交付）
 - 输入（FROZEN）：
   - [P0-4 Ontology 交付设计输入](../planning/P0-4-Ontology-交付设计输入.md)（ONTOLOGY Entry / RolePackage / BuildArtifact / 注入≠授权 / MCP 边界）
@@ -14,7 +15,15 @@
   `governance/src/delivery/session-store.ts`
 - 生产接线（P0-4b）：`governance/src/index.ts`（`buildGovernanceApp` 注册 `registerOntologyDelivery`）、
   `governance/src/v1.ts`（原生 RolePackage `assets.ontologies` + 原生 BuildArtifact `dependency_manifest`）
-- 迁移：`governance/db/migration-v54-phase2-ontology-delivery.sql`（expand-only、可重入；见 §9）
+- 节点消费（P0-5）：`node-agent/ontology-artifact.mjs`、`node-agent/ontology-provider.mjs`、
+  `node-agent/session-loader.mjs`、`node-agent/node-agent.mjs`（`MFG_ONTOLOGY_DIR` 注入）
+- provider 接线 + capability 上报（P0-5b）：`bundles/ontology-provider/`（`@mfg/ontology-provider`）、
+  `node-agent/node-agent.mjs`（`NODE_CAPABILITIES` / 节点心跳 `capabilities`）、
+  `governance/src/delivery/capabilities.ts`、`governance/src/delivery/node-capabilities.ts`、
+  `governance/src/fleet-v1.ts`（心跳落库）、`governance/src/delivery/session-manifest.ts`（gate）、
+  `governance/src/delivery/session-store.ts`（资源→节点能力解析）
+- 迁移：`governance/db/migration-v54-phase2-ontology-delivery.sql`（P0-4）、
+  `governance/db/migration-v55-phase2-node-capabilities.sql`（P0-5b，expand-only、可重入；见 §9）
 
 ---
 
@@ -34,7 +43,7 @@
 **明确不做**：
 
 - 不接 ERP/MCP、不执行 Action/Rule、不实现 MCP Adapter（P0-7）；
-- 不实现 node-agent 装载/ONTOLOGY provider/loadReport 上报（P0-5）；
+- 不实现 node-agent 装载/ONTOLOGY provider/loadReport 上报（P0-5；P0-5b 已补 provider bundle 与节点 capability 上报，见 §2.2/§2.3）；
 - 不做 console UI（P0-6）；
 - 不新增 PDP/PEP、不把 Ontology 注入当授权；不改 `TARGET_ERROR_CODES`。
 
@@ -81,14 +90,55 @@
 - **Entry 不是授权**：`toolRefs` 只声明绑定关系；实际调用必须经 Tool Gateway/PDP/PEP（P0-7）；
   不得在 Entry/metadata 中写 ERP endpoint/账号/secret。
 
-### 2.2 capability gate（v1 additive）
+### 2.2 capability gate（v1 additive；P0-5b 按节点能力）
 
-- 开关：环境变量 `EAAGP_ONTOLOGY_DELIVERY`（`1/true/on/enabled/yes/v1/v2` 为开），**默认关闭**；
-  `buildSessionManifest({ ontologyDelivery })` 可显式覆盖（测试/后续按节点能力）。
+**判定优先级**：调用方显式 `ontologyDelivery` > 节点已上报 capability > 环境变量 `EAAGP_ONTOLOGY_DELIVERY`。
+
+**节点能力上报（P0-5b）**：
+
+- node-agent 在每个节点心跳 `POST /api/v1/nodes/:id/heartbeat` 上报
+  `{ "capabilities": ["ontology.artifact.v1"] }`（additive 字段，不携带内容/秘密）；
+- governance 规范化后写入 `node.capabilities`（`JSONB`，默认 `[]`）：只接受数组，过滤非字符串/超长/非法字符，
+  去重并排序，上限 64 项；未知能力名保留（向前兼容），gate 只识别 `ontology.artifact.v1`；
+- 旧节点不发送该字段 → 心跳语义不变（不清空已有能力）；已 enrolled 节点首次心跳前为默认 `[]`（未声明）。
+
+**gate 语义**：
+
+- 节点已上报（数组，含空数组）：只有包含 `ontology.artifact.v1` 才透传 ONTOLOGY Entry；
+  **已上报但未声明该能力时，即使 `EAAGP_ONTOLOGY_DELIVERY=on` 也不下发**（旧节点不被破坏）。
+  历史节点 `node.capabilities` 默认 `[]`，即“行存在但未声明能力”，按本规则不下发；
+- 资源→节点映射不可解析（无 `flt_dsh_resource`/`node` 行，例如历史夹具或未注册资源）：视为“未知”，
+  回退 `EAAGP_ONTOLOGY_DELIVERY`（`1/true/on/enabled/yes/v1/v2` 为开，**默认关闭**），
+  保留 P0-4 的部署级开关与兼容路径；
+- 资源→节点映射只取 FLT 权威行（`flt_dsh_resource.node_id`），不接受客户端自报；
 - gate off：SessionManifest **不含** ONTOLOGY Entry，并在 `limitations` 记录
-  `ontologyDelivery: capability gate is OFF (...); withheld N ONTOLOGY entries ...`；ReleaseManifest 仍是完整事实。
+  `ontologyDelivery: capability gate is OFF (...)`（原因：节点未声明 / env unset）；ReleaseManifest 仍是完整事实。
 - gate on：透传 ReleaseManifest 中 ONTOLOGY Entry（不新增/不改 digest）。
-- 过滤只减不增：不得静默丢弃未在 `limitations` 中说明的 mandatory Entry。节点能力上报与按节点判定属 P0-5。
+- 过滤只减不增：不得静默丢弃未在 `limitations` 中说明的 mandatory Entry。
+
+### 2.3 ONTOLOGY provider（P0-5b，DSH 读取桥）
+
+节点侧 P0-5 已把已校验 compiled JSON 落盘到 `<MFG_ONTOLOGY_DIR>/<assetId>/<version>/ontology.json`，
+本切片新增 DSH 侧只读 provider（与 `bundles/artifact-skill-provider` 同模式）：
+
+- 包：`bundles/ontology-provider`（`@mfg/ontology-provider`）；`cordis.patch.yml` 插入
+  `mfg-ontology-provider` 行，根目录来自 DSH 子进程环境变量 `MFG_ONTOLOGY_DIR`（P0-5 注入）；
+- 契约：`{ name: 'mfg-ontologies', list(), get() }`；只读
+  `<root>/<assetId>/<version>/ontology.json` + 同目录 `entry.json`（装载事实 sidecar）；
+- 读取时复核：UTF-8/无 BOM/JSON 对象、**字节必须等于 `canonicalJson(compiled)`**（§4.1）、
+  `sha256(bytes) === entry.json.digest`、`size`、`schemaVersion`（仅 `eaagp.ontology/v1`）、`assetId/version`；
+  任一不一致 → `get()` 返回 `undefined` 并记录 `lastError`，**不返回被替换/重排的内容**；
+- 异常不外抛：未配置/目录不存在 → `list()` 返回 `{candidates:[],complete:true}`；扫描/读取异常 →
+  `list()` 返回 `complete:false`、`get()` 返回 `undefined`；
+- **注册点**：DSH 当前没有 `ctx.ontologies` 服务。插件只在宿主真实暴露
+  `ctx.ontologies.registerProvider` 时注册；否则记录一次性诊断日志并返回 no-op disposer，
+  **不向 `ctx.skills`/`ctx.tools` 或其它服务伪造注册**；
+- **注入 ≠ 授权**：provider 只暴露语义（compiled JSON），不注册工具、不改变 PDP/PEP；
+  `toolRefs[]` 仍是绑定声明，不进入 `authorization.allowedCapabilities`。
+
+> 已知偏差：治理面编译器尚未把该 bundle 行注入 BuildArtifact `dependency_manifest.patch`
+> （`governance/src/compiler.ts` 不在 P0-5b 授权改动范围），且 DSH 缺少真实注册点；
+> 因此**真机 Agent 读取 Ontology 仍 NOT RUN**，见 §8.1(6) 与 §10。
 
 ---
 
@@ -185,6 +235,10 @@ governance 语义（`delivery/ontology-load-report.ts`）：
 - Ready 通过后**同一事务**写入 `session_ontology_load`（`(session_id, session_manifest_digest, entry_ref)` 幂等 upsert），
   持久化 version/digest/schemaVersion/sourceDigest/compilerVersion；失败则整笔 Ready 回滚；
 - 只读查询：`GET /api/v1/sessions/:sessionId/ontology-loads`（治理面租户校验；节点上报属 P0-5）。
+
+P0-5b 补充：节点 capability 只决定 **是否下发** ONTOLOGY Entry；loadReport 仍逐条校验并持久化
+（未下发时节点不应上报该条目，governance 会以 `ONT_LOAD_REPORT_INVALID` 拒绝 Manifest 未声明的条目）。
+节点侧 `session-loader.mjs` 的 `ontologies[]` 汇总不回传为“授权”，只作装载事实。
 
 ---
 
@@ -320,6 +374,10 @@ body：`{ "ontologies": [{ "assetId": "ontology.erp-kitting", "versionId": "onto
 `ENTRY_NOT_FOUND`、`ENTRY_NOT_DELIVERABLE`、`ENTRY_CONTENT_UNRESOLVED`、`SESSION_TERMINATED`、`SESSION_NOT_FOUND`、
 `MF_INVALID_ENTRY`、`MF_INVALID_DELIVERY`、`MF_BAD_DIGEST`。
 
+P0-5b **不新增治理面错误码**：节点心跳的非法 capability 项被规范化丢弃（心跳保持 200，不因能力字段失败）；
+provider 的读取失败码（`LOAD_ONTOLOGY_*` / `ONTOLOGY_PROVIDER_TARGET_INVALID`）只存在于节点/bundle 侧，
+不进入 governance `TARGET_ERROR_CODES`。
+
 ---
 
 ## 8. 事件 / 审计
@@ -365,6 +423,16 @@ P0-4 **不新增事件名**，复用 P0-2 已冻结词表（`docs/contracts/asse
    BuildArtifact `dependency_manifest.ontologies` + `closureDigest` 承载。
    待 `asset-production.ts` 放开后，应一次性补：ONTOLOGY 行写入、`declaredAssetTotal` 的 ontologies 维度、
    `USAGE_TYPE_TO_ENTRY.ontologies = 'ONTOLOGY'`，并新增「行写入后闭包/Manifest 仍通过」的回归测试。
+6. **P0-5b：provider 与 BuildArtifact patch 接线（本卡部分完成）**：
+   - `bundles/ontology-provider` 已交付，但 **DSH 当前没有 `ctx.ontologies` 服务**：插件在真实宿主中
+     只会输出一次性诊断并 no-op；Agent 实际读取 Ontology 需 DSH 侧新增注册点（跨卡，NOT DONE）。
+   - `governance/src/compiler.ts` 未把 `@mfg/ontology-provider` 行注入 `dependency_manifest.patch`
+     （不属于本卡允许的 capability/gate 最小改动范围）。因此节点即使安装了 bundle，也不会由签名 Artifact
+     自动挂载；需要后续在 compiler 中按 `assets.ontologies` 非空追加 provider 行（与 task-8 skill provider 同模式）。
+   - `deploy/node-pkg/node-agent` 安装包快照未同步（`deploy/**` 不在本卡授权范围），发版时需重新生成。
+   - 节点 capability 事实源为 `node.capabilities`；历史节点默认 `[]`（未声明能力）。这会使
+     “老节点 + `EAAGP_ONTOLOGY_DELIVERY=on`” 从 P0-4 的强制下发变为不下发（符合 P0-5 目标），
+     运维如需临时强制可用调用方显式 `ontologyDelivery: true`（测试/灰度）或让节点升级后心跳上报。
 
 ---
 
@@ -382,16 +450,31 @@ P0-4 **不新增事件名**，复用 P0-2 已冻结词表（`docs/contracts/asse
   必须新增 schemaVersion 或受控迁移（P0-4 **NOT DONE**，不在本卡授权范围）。
 - 回滚：仅需停用/删除这两张新表（先停 P0-4 路由）；不影响既有资产/Manifest。
 
+`governance/db/migration-v55-phase2-node-capabilities.sql`（P0-5b，登记于 `db/migrations.mjs`）：
+
+- `ALTER TABLE node ADD COLUMN IF NOT EXISTS capabilities JSONB NOT NULL DEFAULT '[]'::jsonb;`（expand-only、可重入）；
+- 历史节点不回填、不推断能力；`[]` 表示“行存在但未声明能力”，DELIV 按“已上报但未声明”处理
+  （不下发 ONTOLOGY，即使 `EAAGP_ONTOLOGY_DELIVERY=on`）；仅当资源→节点映射不可解析时才回退 env；
+- 回滚：停用按节点 gate（回退 env）后可删除该列；不影响既有资产/Manifest/会话。
+
 ---
 
-## 10. NOT RUN / 边界（P0-4 / P0-4b）
+## 10. NOT RUN / 边界（P0-4 / P0-4b / P0-5b）
 
 - 未连接 ERP/MCP，未执行任何 ERP 查询/状态变更；P0-7 Q1~Q3 仍待 Human 确认；生产写 NOT RUN。
-- node-agent 侧 ONTOLOGY ARTIFACT 装载/provider/loadReport 上报与按节点 capability 判定 NOT RUN（P0-5）。
+- P0-5 节点侧 ONTOLOGY ARTIFACT 装载/校验/落盘/loadReport 与 provider 读取已实现并有单元测试；
+  **真机端到端（治理面下发 → 节点落盘 → DSH provider 读取 → Agent 使用）NOT RUN（需窗口）**。
+- provider 真实注册点 NOT RUN：DSH 无 `ctx.ontologies` 服务；bundle 只能诊断并 no-op（§2.3 / §8.1(6)）。
+- BuildArtifact patch 未注入 provider 行（`compiler.ts` 超出本卡范围）；节点侧 `deploy/node-pkg` 快照未同步。
+- P0-5b capability gate 已实现（heartbeat `capabilities` → `node.capabilities` → SessionManifest gate），
+  但真实治理面 + 真实节点心跳的联调 NOT RUN；测试使用假 Pool / 纯函数夹具，不代表生产验收。
 - 未做 console UI（P0-6）。
 - 未把 P0-3 正式 JSON Schema 写入 Registry（见 §9）。
 - 未改 `src/asset-production.ts`；ONTOLOGY `role_package_assets` 行写入按 §8.1(5) 延后（未做）。
 - P0-4b 已改 `src/index.ts`（生产注册 + `buildGovernanceApp`）与 `src/v1.ts`（RolePackage/Build 原生集成）。
 - 生产环境真实部署/灰度、真实 ERP 工具执行 NOT RUN（本卡不部署、不 push）。
-- 测试证据：`governance/test/phase2-ontology-delivery*.test.mjs`（E2E/负向/gate/loadReport/事务回滚）与
-  `governance/test/phase2-ontology-wiring.test.mjs`（生产注册 smoke / HTTP 端到端 / 无 ontologies 基线 / 闭包）。
+- 测试证据：`governance/test/phase2-ontology-delivery*.test.mjs`（E2E/负向/gate/loadReport/事务回滚）、
+  `governance/test/phase2-ontology-wiring.test.mjs`（生产注册 smoke / HTTP 端到端 / 无 ontologies 基线 / 闭包）、
+  `governance/test/phase2-ontology-node-capability.test.mjs`（P0-5b capability 规范化/gate/心跳落库/资源映射）、
+  `bundles/ontology-provider/test/provider.test.mjs`（provider 读取/fail-closed/注册点 no-op）、
+  `node-agent/test/ontology-*.test.mjs`（节点消费/provider/capability 上报）。

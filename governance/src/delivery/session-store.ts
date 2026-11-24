@@ -22,6 +22,7 @@ import {
   getDshResourceTrustedKey,
 } from '../flt-dsh-resource.js';
 import { buildSessionManifest, type UsageGrantSnapshot } from './session-manifest.js';
+import { getNodeCapabilitiesForResource } from './node-capabilities.js';
 import { extractOntologyLoads, persistOntologyLoads } from './ontology-load-report.js';
 import { validateReadyEvidence, type ReadyEvidenceValidation } from './ready-evidence.js';
 import {
@@ -309,6 +310,12 @@ export async function createSession(pool: Pool, input: CreateSessionInput): Prom
 
   const signing = loadDeliverySigningConfig('session-manifest', env);
   const leaseSigning = loadDeliverySigningConfig('session-lease', env);
+  // P0-5b：ONTOLOGY 下发按节点 capability 判定（资源→FLT 权威 node 映射）。
+  // 资源/节点未知 → null（回退 EAAGP_ONTOLOGY_DELIVERY 既有开关）；已上报但未声明 → 不下发。
+  const nodeCapabilities = await getNodeCapabilitiesForResource(pool, {
+    tenantId: input.tenantId,
+    resourceId: input.resourceId,
+  });
   const built = buildSessionManifest({
     principal: { userId: input.principalUserId, orgPositionIds: [input.orgPositionId] },
     grant: effectiveGrant(grant, input.dataScopeRequests),
@@ -316,6 +323,7 @@ export async function createSession(pool: Pool, input: CreateSessionInput): Prom
     releaseManifest,
     releaseTrustedKeys: trustedKeys,
     policyVersion: releaseManifest.policyRef?.policyVersion ?? undefined,
+    nodeCapabilities,
     now,
     signing,
     leaseSigning,

@@ -13,6 +13,8 @@ import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-repo
 import { turnErrorOf } from './task-run-turn-error.js';
 // C2-4（task-15）：任务终态释放占用（契约 lease-generation.md §3.1/§3.3）。
 import { releaseTaskRunLeaseBinding, TASK_TERMINAL_RELEASE_REASONS } from './delivery/lease-occupancy.js';
+// P0-5b：节点 capability 上报规范化（ONTOLOGY gate 事实源；见 delivery/capabilities.ts）。
+import { normalizeNodeCapabilities } from './delivery/capabilities.js';
 
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
@@ -559,7 +561,16 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   });
   app.post('/api/v1/nodes/:id/heartbeat', async (req, reply) => {
     const { id } = req.params as any;
-    const { rows } = await pool.query('UPDATE node SET last_seen=now() WHERE id=$1 RETURNING *', [id]);
+    const b = (req.body ?? {}) as any;
+    // P0-5b：capabilities 是 additive 字段；旧节点不发送时保持既有心跳语义（不清空历史记录）。
+    // 只接受数组；非数组/非法项被规范化丢弃（未知能力名保留，gate 只识别已知名）。
+    const capabilities = normalizeNodeCapabilities(b.capabilities);
+    const { rows } = capabilities === null
+      ? await pool.query('UPDATE node SET last_seen=now() WHERE id=$1 RETURNING *', [id])
+      : await pool.query(
+        'UPDATE node SET last_seen=now(), capabilities=$2::jsonb WHERE id=$1 RETURNING *',
+        [id, JSON.stringify(capabilities)],
+      );
     if (!rows[0]) return fail(reply, 404, 'NODE_NOT_FOUND', 'node not found');
     return rows[0];
   });
