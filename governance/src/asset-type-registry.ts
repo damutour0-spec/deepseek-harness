@@ -22,6 +22,7 @@ import { digestContent } from './compiler.js';
 import { auditAssetAllow, assetRouteHandler } from './assets/audit-service.js';
 import { actorOf, assetDenialError, assetError, requestIdOf } from './assets/identity.js';
 import { ASSET_V2_ACTIONS } from './asset-permission.js';
+import { registerOntologyRoutes } from './ontology-api.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -479,4 +480,9 @@ export function registerAssetTypeRegistry(app: FastifyInstance, pool: Pool): voi
 
   // 校验入口骨架（纯函数语义；P0-3 用真 compiler/validator 扩展）。
   app.post('/api/v1/asset-types/:code/validate', assetRouteHandler(pool, (req: any) => validateAssetTypeContent(pool, req)));
+
+  // P0-3 接入点：Ontology Compiler/Validator API（独立模块，复用本 Registry 的类型/schema 断言与 limits；
+  // 不改变 P0-2 的 HTTP 契约/diagnostics 形状，也不覆盖已注册 schema）。契约：
+  // docs/contracts/phase2-ontology-contract.md §11。
+  registerOntologyRoutes(app, pool);
 }
