@@ -44,7 +44,7 @@
 | F7 | `market_lease` 保存 `sequence/status/expires_at/renew_after/revocation_epoch`（C2 后含 generation/last_renewed/grace） | 同上 §3；`migration-v50` |
 | F8 | `task_run` 既有列：`runtime_instance_id/package_release_id/role_package_id/status/checkpoint_ref/session_id`（`migration-v31-node.sql`）+ `result JSONB`（`migration-v31-runtime-hardening.sql`）；尚无 runtime session 关联列 | 两处 migration；task-21 目标 |
 | F9 | `flt_dsh_resource`/`runtime_assignments` 提供 node/instance/assignment/observed 状态 | `migration-v32*`；`flt_dsh_resource` 表 |
-| F10 | `authorization_decisions` 表存在但当前**无写入方**（PDP 决策未落表） | 代码 grep 无 INSERT；见 §5 类4 |
+| F10 | `authorization_decisions` 表存在；route-PEP（`pep.ts`/`policy.ts`）写路由级决策行；**task-42 起 E-01 会话创建也写会话级决策行**（allow `market-session:<sessionId>` / deny `market-session-request:<digest>`，见 §4.3） | `session-authz-decision.ts`；`session-api.ts` L432–489；`session-observability.ts` L831–846 |
 | F11 | 权限：人类只读复用 `mkt.session.read`；`route-security.ts` 现有 `mkt.session.*` 均为 human 主体 | `action-registry.data.ts`、`route-security.ts` |
 
 ## 3. 端点 1：租户会话列表
@@ -183,6 +183,8 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 }
 ```
 
+> 说明：`authorization.decision` 在示例中为 `null`（表示无决策行）；存在决策行时为对象，形状见 §4.1.2（task-42 新增 `reasonCode`，`reason` 保留）。
+
 ### 4.1.1 补充字段登记（OBS QA N-10，2026-11-23）
 
 以下 3 个字段**实现已输出**，此前 DTO 骨架未登记；以代码事实为准补登记（类型/语义/缺失表现）：
@@ -195,6 +197,33 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 
 > 已有但易混淆的字段：`node.assignment.lastHeartbeat` 来自 `runtime_assignments.last_heartbeat`（Assignment 心跳），**与 `node.runtime.lastHeartbeat`（RuntimeInstance 心跳）不同源**，不要混用。
 
+### 4.1.2 `authorization.decision` 形状（task-42 补登记，additive）
+
+`authorization.decision` 为对象或 `null`（无决策行时）。对象形状（代码事实 `buildAuthorization`，`session-observability.ts` L848–883）：
+
+```json
+{
+  "decision": "ALLOW",
+  "reason": "SESSION_CREATE_ALLOWED",
+  "reasonCode": "SESSION_CREATE_ALLOWED",
+  "policyVersion": "policy.20261123.1",
+  "decidedAt": "2026-11-24T01:45:00.000Z",
+  "decisionId": "ad_ses_0123456789abcdef0123456789abcdef"
+}
+```
+
+| 字段 | 类型 | 语义 | 缺失/边界 |
+|---|---|---|---|
+| `decision` | string | `authorization_decisions.decision` 原值。E-01 会话创建行：`ALLOW` / `DENY`；route-PEP 行：`PERMIT` / `DENY`（以实际写入值为准，不强制归一） | 对象存在时必有值 |
+| `reason` | string \| null | 原字段（保留）。E-01 allow=`SESSION_CREATE_ALLOWED`；E-01 deny=当次 403 的 E-01 错误码；route-PEP=`decision.reasonCode` | 行内可能为 NULL（route-PEP/历史），保留 null |
+| `reasonCode` | string \| null | **task-42 新增（additive）**：与 `reason` 同值，供新调用方使用；不删除/不改写 `reason` | 与 `reason` 同源；行内 reason 为 NULL 时同为 NULL |
+| `policyVersion` | string \| null | `authorization_decisions.policy_version`（决策时策略版本快照） | 快照读取失败时可为 NULL（不阻断会话创建） |
+| `decidedAt` | ISO \| null | `authorization_decisions.decided_at` | 行必有值（DB 默认 now()），历史异常可为 NULL |
+| `decisionId` | string | `authorization_decisions.id`；E-01 为内容寻址 `ad_ses_<32hex>`（§4.3） | 对象存在时必有值 |
+
+- **决策行选择优先级（代码事实）**：`loadAuthorizationDecision` 先按 `resource = market-session:<sessionId>` / `resource = <sessionId>` / `environment->>'sessionId' = sessionId` / `subject = grantId` 匹配，再按 `(action = 'mkt.session.create') DESC, decided_at DESC` 取第一条。因此会话创建后通常取 E-01 行；无 E-01 行时可能取同资源的 route-PEP 读决策行。
+- **无决策行时**：`decision=null`、`decisionMissingReason=PDP_DECISION_NOT_RECORDED`，并在 `missing[]` 追加 `{field:"authorization.decision", reason:"PDP_DECISION_NOT_RECORDED"}`；不 500。
+
 ### 4.2 9 类信息 ← DB 字段来源矩阵
 
 | # | 9 类信息 | DTO 段 | 主数据源（表/列） | 回退/缺失 |
@@ -202,12 +231,61 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 | 1 | RoleDefinition / RolePackage / Release | `role`、`release` | `market_session.release_id` → `package_release(id,content_digest,status)` → `build_artifact(id,content_digest,compiler_version,runtime_version)` → `role_package(id,role_id,version_label,content_digest)` → `role_definition(name)`；`market_grant.role_package_id/package_digest` | 缺失 → `ROLE_BASELINE_NOT_RECORDED` / `RELEASE_NOT_RECORDED` |
 | 2 | AssetVersion 与 Capability Plugin 依赖 | `assets` | `role_package_assets(asset_version_id,usage_type)` → `asset_version(id,version,content_digest,eval_status)` → `asset_definition(id,name,kind)`；`asset_dependencies(source_version_id,target_version_id,relation_type)`；`market_session_manifest.manifest.entries`（SKILL/TOOL/KB/…） | 无行 → `assets:null` + `ASSET_DEPENDENCIES_NOT_RECORDED` |
 | 3 | SessionManifest 完整内容 + digest | `manifest` | `market_session_manifest(manifest,digest,schema_version,status,signing_key_id,issued_at)`（取 ACTIVE） | 缺失 → `MANIFEST_NOT_RECORDED` |
-| 4 | PDP 授权结果 | `authorization` | `market_session_manifest.manifest.authorization`（grantId/allowedCapabilities/policyVersion/toolExecutionModes/dataFlowPolicy）+ `market_grant(status,allowed_capabilities,capability_digest,environment_constraints,approval_id)`；`authorization_decisions`（若未来写入） | 无决策行 → `decision:null` + `PDP_DECISION_NOT_RECORDED`（快照仍返回，不 500） |
+| 4 | PDP 授权结果 | `authorization` | `market_session_manifest.manifest.authorization`（grantId/allowedCapabilities/policyVersion/toolExecutionModes/dataFlowPolicy）+ `market_grant(status,allowed_capabilities,capability_digest,environment_constraints,approval_id)` + `authorization_decisions`：**task-42 起 E-01 会话创建写会话级决策**（allow `market-session:<sessionId>` / deny `market-session-request:<digest>`；见 §4.3），route-PEP 路由级行同时存在 | 无任何决策行 → `decision:null` + `PDP_DECISION_NOT_RECORDED`（授权快照仍返回，不 500）；决策对象形状见 §4.1.2 |
 | 5 | 节点部署与激活状态（Assignment/observed） | `node` | `market_session.resource_id` → `flt_dsh_resource(resource_id,node_id,runtime_instance_id,registration_status,attestation_digest,tenant_binding)` → `runtime_instance(runtime_version,observed_artifact_id,observed_digest,status,accept_new_tasks,last_heartbeat)` → `runtime_assignments(runtime_instance_id,role_id,state,desired_release_id,observed_*,accept_new_tasks,last_heartbeat)` | `NODE_BINDING_NOT_RECORDED` / `ASSIGNMENT_NOT_RECORDED`；`node.runtime.lastHeartbeat` 为 DB 快照，不是实时探测 |
 | 6 | Skill 装载结果与失败原因 | `skillLoad` | `market_ready_evidence`（取该 session 最近一次）的 `status/error_code/received_at` + 装载报告：**现网写侧为 `evidence.loaded`/`evidence.degraded`/`evidence.failures`（顶层）**；历史/契约形状为 `evidence.loadReport.loaded/degraded/failures`。读取兼容两者：`asObject(evidence.loadReport) ?? evidence`（N-4） | 无证据 → `READY_EVIDENCE_NOT_RECORDED`；`path` 仅 `localPathNote`，不解析/不读取；**写侧维持现状，不在本卡改节点/写路径** |
 | 7 | DSH Runtime Session 关联 | `runtimeSession` | **task-21 v51**：`task_run.runtime_session_ref/runtime_session_status/runtime_started_at/runtime_ended_at`（或等价 link 表，本契约定稿为**列**，见 §6）；`runtimeSession.taskRunId` 取首个非空 ref 的 `task_run.id` | 未上报/历史 → `null` + `RUNTIME_SESSION_NOT_RECORDED`（`taskRunId` 同为 null）；**禁止**用 `events[*].sessionId` 推断 |
 | 8 | 关联 Task 与执行日志摘要 | `tasks[]` | `task_run(session_id,id,status,created_at,updated_at,result)`（C2-1 起 `session_id` 绑定）；`task_run_lease_binding(lease_id,lease_generation,status)`；摘要来自 `task_run.result.events` | 无绑定历史任务 → `tasks:[]` + `LEGACY_TASK_WITHOUT_SESSION_BINDING`；无 result.events → `available:false` + `EXECUTION_EVENTS_NOT_RECORDED` |
 | 9 | 生命周期时间线 | `lifecycle[]` | `market_session.created_at/updated_at/status`、`market_session_manifest.issued_at`、`market_lease.issued_at/expires_at/status`、`market_ready_evidence.received_at/status`、`task_run.created_at/updated_at/status`、`task_run_lease_binding.bound_at/released_at` | 缺段用 `TIMELINE_PARTIAL` 标注；不 500 |
+
+### 4.3 E-01 会话创建决策语义（task-42，登记规则）
+
+E-01 `POST /api/v1/market/sessions` 在既有会话创建流程中**额外记录**会话级授权结论，供 OBS 第 4 项追溯；**不参与放行/拒绝判定**（判定仍由路由 PEP/PDP + E-01 业务校验完成，见 `session-authz-decision.ts` 头注释）。
+
+#### 4.3.1 记录字段（代码事实）
+
+| `authorization_decisions` 列 | allow 路径 | deny 路径 |
+|---|---|---|
+| `action` | `mkt.session.create` | `mkt.session.create` |
+| `decision` | `ALLOW` | `DENY`（仅 403 拒绝时写；400/409 不写） |
+| `reason` | `SESSION_CREATE_ALLOWED` | 当次 403 的 E-01 错误码（如 `AUTHZ_DENIED`/`SHR_*`/`NODE_IDENTITY_REQUIRED`） |
+| `resource` | `market-session:<sessionId>` | `market-session-request:<24hex digest>`（会话尚未创建，**不伪造 sessionId**） |
+| `environment.sessionId` | `<sessionId>`（与 resource 双关联） | `null`（`sessionCreated=false`） |
+| `environment` 其他 | `source=e01.session.create, routeId=mkt.session.create, resourceId, grantId, orgPositionId, reasonCode, sessionCreated` | 同左（sessionId=null） |
+| `tenant_id`/`subject_kind` | 会话请求租户/主体类型 | 同左（主体缺失时**不写**，避免匿名拒绝无法归属） |
+| `policy_version`/`policy_digest` | 当前策略快照；读取失败置 NULL（不阻断） | 同左 |
+| `request_id`/`request_hash` | 请求级追溯 | 同左 |
+| `session_id` 列 | **不存在**（该表无此列）；用 `resource` + `environment.sessionId` 关联 | 同左（deny 无 sessionId） |
+
+#### 4.3.2 resource 约定与 route-PEP 区分
+
+- **allow**：`resource = market-session:<sessionId>`，同时 `environment.sessionId = sessionId`；OBS 查询 `resource` 或 `environment->>'sessionId'` 均可命中。
+- **deny**：`resource = market-session-request:<digest>`；`digest = digestContent({stable}).slice(7,31)`（`sha256:` 后 24 hex），`stable = idempotencyKey || requestHash || requestId`（优先幂等键，保证同请求重放稳定）；**不带 sessionId**，事后用 `request_id`/`request_hash` 追溯。
+- **与 route-PEP 行并存**：route-PEP 写 `resource = market:*` / `market-session:<sessionId>`（详情/Manifest 路由），action 为 `mkt.session.read` 等；E-01 行 action 固定 `mkt.session.create`，OBS 取数时**优先 `mkt.session.create`**（§4.1.2 选择优先级），二者靠 `resource + action` 区分，不覆盖。
+
+#### 4.3.3 决策 id 与幂等
+
+- `id = ad_ses_<32hex>`，由 `digestContent({tenantId, subject, action, resource, decision, reason, scope})` 内容寻址；`scope = idem:<idempotencyKey>` 或 `request:<requestId>`。
+- 插入 `ON CONFLICT (id) DO NOTHING`（复用主键唯一约束，不新增唯一索引）；
+- 每请求至多 1 条 E-01 决策：allow 重放（同 Idempotency-Key/同会话）得到同一 id 并去重；deny 有幂等键时重放去重，无幂等键时按 requestId 各自成行（每次拒绝是独立审计事件，符合“每请求至多 1 条”）。
+- allow 在会话提交后写入；若“会话已建、决策未写”中断，重放会再调用一次并按 id 补齐；若写入失败仅 warn，**不改变会话请求结果**（不 fail-closed）。
+
+#### 4.3.4 审计失败与边界（NOT RUN）
+
+- E-01 决策写入失败：`recordCreateDecisionSafely` 捕获 DB 错误并 `log.warn`，**会话创建结果不变**（与 route-PEP enforce 审计失败 503 fail-closed 不同）。
+- **enforce 模式下 route-PEP 的 DENY 不写 `authorization_decisions` 行**（`pep.ts` L327–347：DENY 走 `denyRoute` 后直接返回，不调用 `recordRouteDecision`）；shadow 模式 PERMIT/DENY 都写。若需覆盖 enforce DENY 的决策行，必须另立卡改 route-PEP 拒绝路径（不在本契约范围）。
+- 只读 OBS 请求本身可由 route-PEP 写入 `mkt.session.read` 决策行（见 §7“零业务副作用≠零写入”）。
+
+#### 4.3.5 索引建议（另卡，expand-only）
+
+`authorization_decisions` 增长后，`loadAuthorizationDecision` 的 `WHERE resource=$1 OR resource=$2 OR (environment->>'sessionId')=$1 OR subject=$3` 可能退化；建议**另立卡**评估（expand-only，不改本契约语义）：
+
+```sql
+-- 建议评估（不在本卡实施）
+CREATE INDEX IF NOT EXISTS idx_authz_decisions_resource ON authorization_decisions (resource);
+CREATE INDEX IF NOT EXISTS idx_authz_decisions_env_session ON authorization_decisions ((environment->>'sessionId'));
+-- 视 EXPLAIN 结果再评估 subject 索引（查询含 OR subject=$grantId）
+```
 
 ## 5. 执行证据 DTO（来自 `task_run.result.events`）
 
@@ -245,7 +323,7 @@ GET /api/v1/tenants/:tenantId/sessions/:sessionId
 | reason | 含义 |
 |---|---|
 | `RUNTIME_SESSION_NOT_RECORDED` | 无 DSH runtime session 关联（历史/未上报） |
-| `PDP_DECISION_NOT_RECORDED` | 无独立 PDP 决策记录（仅有授权快照） |
+| `PDP_DECISION_NOT_RECORDED` | **无任何决策行**（E-01 会话级 `mkt.session.create` 与 route-PEP 路由级均未命中）；仅有授权快照。E-01 正常会话创建后通常不应再出现该 reason（task-42） |
 | `READY_EVIDENCE_NOT_RECORDED` | 无 Ready 证据/loadReport |
 | `MANIFEST_NOT_RECORDED` | 无 SessionManifest 行 |
 | `ROLE_BASELINE_NOT_RECORDED` | 无法解析 RolePackage→RoleDefinition |
@@ -317,14 +395,14 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 1 | Role/Release | ✅ 完整 | `market_session`+`market_grant`+release 图；legacy 数据可能缺 grant 快照 → reason |
 | 2 | AssetVersion/依赖 | ✅ 完整（新数据） | `role_package_assets`+`asset_version`+manifest entries；E3-7 前的空包可能无行 → reason |
 | 3 | SessionManifest | ✅ 完整 | `market_session_manifest` |
-| 4 | PDP 授权结果 | ◐ 部分 | 授权快照可给；**独立决策记录缺失**（`authorization_decisions` 无写入）→ `decision:null + PDP_DECISION_NOT_RECORDED`；不在 task-21 范围，建议后续卡片补写或明确"以 manifest authorization 为准" |
+| 4 | PDP 授权结果 | ✅（task-42 后） | 授权快照 + **E-01 会话创建决策行**（allow `market-session:<sessionId>` / deny `market-session-request:<digest>`；§4.3）；OBS `decision` 对象含 `decision/reason/reasonCode/policyVersion/decidedAt/decisionId`；无任何命中行时才 `null + PDP_DECISION_NOT_RECORDED`；enforce route-PEP DENY 不写行（§4.3.4 边界） |
 | 5 | 节点部署/激活 | ✅ 完整（有资源） | `flt_dsh_resource`+`runtime_instance`+`runtime_assignments`；无资源/未注册 → reason |
 | 6 | Skill 装载结果 | ✅ 完整 | `market_ready_evidence.evidence.loaded`（现网）或 `evidence.loadReport.loaded`（历史/契约），读取兼容；`path` 仅附注 |
 | 7 | DSH Runtime Session | ❌ 需 task-21 | 当前恒 `null + RUNTIME_SESSION_NOT_RECORDED`；v51 加列 + node 上报后完整 |
 | 8 | 关联 Task/执行摘要 | ✅ 完整（C2-1 后新任务） | `task_run.session_id` + `result.events`；C2-1 前历史任务无绑定 → reason |
 | 9 | 生命周期时间线 | ◐ 基本完整 | 主体时间戳齐全；缺段标 `TIMELINE_PARTIAL` |
 
-> 结论：6 类完整、2 类部分（4/9）、1 类需 task-21（7）。task-21 的最小模型改动即 §9.1 的 4 个列 + 一个索引；PDP 决策记录属独立缺口（建议另立卡，不在 OBS 接口卡内伪造）。
+> 结论：**7 类完整（含 task-42 补齐的 #4）、1 类部分（#9 时间线缺段标 `TIMELINE_PARTIAL`）、1 类需 task-21（#7 runtime session）**。task-21 的最小模型改动即 §9.1 的 4 个列 + 一个索引；E-01 决策记录已由 task-42 补齐（§4.3），剩余边界为 **enforce 模式 route-PEP DENY 不写决策行**（需另立卡改 route-PEP 拒绝路径）与 `authorization_decisions` 索引评估（另卡，§4.3.5）。
 
 ## 11. 与 Task Order / lease 契约的一致性自查
 
@@ -342,6 +420,8 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | runtime session 不得由事件 sessionId 推断 | 显式字段/缺失 reason | §2.1/§9.1 | 一致 |
 | task-21 模型最小改动 | v51 列 + 索引 | §9 | 一致（供 task-21 定稿） |
 | lease 契约默认 enforce | task-19/C2 §9.1 | [lease-generation.md](./lease-generation.md) §6.5 已修正 | 一致 |
+| E-01 会话级决策落库 | task-42 实现；OBS 第 4 项 | §4.1.2/§4.3：`reasonCode` additive、allow/deny resource 约定、id 幂等、审计 warn、route-PEP 区分 | 一致（代码事实） |
+| enforce route-PEP DENY 不写决策行 | 既有语义；task-43 边界声明 | §4.3.4 明确 NOT RUN，需另立卡覆盖 | 一致 |
 | §6.2 17 目标码 | 不放宽 | §7 引用；本契约不新增目标码 | 一致 |
 
 ## 12. NOT RUN
@@ -358,3 +438,4 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 2026-11-23 | OBS QA **N-8**（只读审计） | §2.1 原则 5、§7 只读/审计：明确“零业务副作用 ≠ 零写入”；只读接口允许写 `authorization_decisions` 审计行，不得改业务状态表 | **无代码变更**；仅契约措辞 |
 | 2026-11-23 | OBS QA **N-7**（Demo 会话） | 契约侧仅交叉引用：历史会话无执行事件时 `EXECUTION_EVENTS_NOT_RECORDED` 属预期；Demo 会话选择在 Task Order §2 修正 | **无代码变更**；仅文档 |
 | 2026-11-23 | OBS QA **N-10**（未登记字段） | §4.1 DTO 补 3 字段：详情顶层 `truncated`（boolean，仅 tasks>20）、`runtimeSession.taskRunId`（string\|null）、`node.runtime.lastHeartbeat`（ISO\|null）；新增 §4.1.1 类型/语义/缺失表，§5.1 区分顶层/任务级截断；标注 QA N-10 表“toolCalls>100 也置顶层 truncated”与代码事实不一致（以代码为准） | **无代码变更**；仅契约文档补登记 |
+| 2026-11-24 | **task-42 / OBS 第 4 项**（E-01 会话级决策落库） | 新增 §4.1.2 `authorization.decision` 形状（补登记 `reasonCode`，`reason` 保留；含 decision/policyVersion/decidedAt/decisionId/选择优先级）；新增 §4.3 E-01 会话创建决策语义（allow `market-session:<sessionId>`+`environment.sessionId`、deny `market-session-request:<digest>` 不伪造 sessionId、内容寻址 id + `ON CONFLICT DO NOTHING`、审计失败仅 warn、与 route-PEP 行区分）；更新 §4.2 #4/§6/§10 #4/结论；记录边界（enforce route-PEP DENY 不写决策行）与索引建议（另卡） | **无代码变更**；仅契约文档补登记 |
