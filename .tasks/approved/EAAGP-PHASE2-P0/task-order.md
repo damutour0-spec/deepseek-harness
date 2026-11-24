@@ -76,3 +76,5 @@
 | 2026-11-24 | RUNNING | Manager(lead) | P0-4（Ontology 冻结→Manifest/loadReport/事务内审计/gate）与 P0-6（M1 UI 六页）并行派单；P0-5 待 P0-4 |
 | 2026-11-24 | DONE | Manager(lead) | P0-4/P0-4b 通过（0edd918+47feae7+热修 0a3cee3）。部署中发生生产中断（入口判定缺陷，约 7 分钟），已恢复并记录 `docs/incidents/2026-11-24-governance-entrypoint-outage.md`；正式 CMD 恢复、healthz 200、ontology API/asset-types 冒烟通过 |
 | 2026-11-24 | DONE | Manager(lead) | P0-5 通过（610259a，179/179）；task-62（provider+capability）已立；P0-6 通过（fc8c476+b003fdb，148/148、构建 exit 0） |
+| 2026-11-24 | DONE | Manager(lead) | task-62（P0-5b）通过：provider 7/7、capability 8/8、node-agent 181/181、v55 迁移；旧节点不下发（capability gate）。偏差：DSH 无 ontologies 注册点（no-op）→ task-64；patch 未注入 → task-64 |
+| 2026-11-24 | DONE | Manager(lead) | task-64 通过（3f0d5d6）：方案 A — Agent 按 prompt 注入的路径读取 Ontology（digest 自证、fail-closed）；compiler patch 注入 provider 行（参与 content_digest）；tsc=0、新测试 18/18、node-agent 186/186。旧含-ontologies artifact 需用新 compiler 重建（契约 §8.1(7)）。P0 代码前置全部完成 |
