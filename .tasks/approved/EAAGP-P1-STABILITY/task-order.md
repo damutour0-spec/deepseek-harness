@@ -128,5 +128,30 @@ OBS 详情 200：authorization.decision={decision:ALLOW, reason/reasonCode:SESSI
 
 **结论**：task-42 的 allow/deny 两条路径均已在生产验证；OBS 第 4 项对**新会话**展示真实决策。P1-E3-08 代码级闭合 + 重启后运行正常，真机「过期 token」恢复场景仍待构造。
 
+### 9.5 QA 独立验收（2026-11-24 09:59）：**PASS**
+
+QA 记录：`docs/P1-STABILITY-QA-验收记录-2026-11-24.md`（独立采集，未采信 Manager）
+
+**通过证据**：
+- 仓库：node-agent `--check` OK、全量 **143/143**；governance `tsc=0`、指定 6 文件 **96/96**（governance 全量 NOT RUN）
+- **P1-E3-08 安全红线（QA 用真实节点证书 + DB 只读独立验证）**：
+  - `GET /nodes` 节点身份**只返回本节点**；跨租户 403 `TENANT_ACCESS_DENIED`；无证书/伪造 `X-Client-Cert-Fingerprint` → **401**（自报身份不被信任）→ enrolled 判定确由服务端
+  - 过期 token 两次实测均 **401 `TOKEN_EXPIRED`**：① 真实节点证书 + 节点过期 token（状态/指纹不变）；② 新建「创建即过期、未使用」token 被拒后 `used=false`、node/runtime_instance 0 行 → **拒绝且不消费、无副作用**
+  - DB：node enrolled、心跳 ≤15s；当前 token 有效期至 2026-12-23；attestation VALID（至 13:48:27Z）
+- **task-42**：QA 自建会话 → 决策行 `mkt.session.create/ALLOW/SESSION_CREATE_ALLOWED/market-session:<sid>`，`environment.sessionId` 一致；OBS 详情 6 字段齐全、`missing[]` 无该字段；deny 两条（未注册资源 403、跨租户 403）`resource=market-session-request:<24hex>`、`request_id` 一致；无 token 401、跨租户详情 403
+
+**QA 新发现（已立卡）**：
+| ID | 级别 | 内容 | 处置 |
+|---|---|---|---|
+| N-1 | Low | 早期 403 的 E-01 deny 行 `request_hash=NULL`，与契约 §4.3.1 登记不完全一致 | **task-45** |
+| N-2 | Low（既有） | header-only `Idempotency-Key` 被旧全局 `request_idempotency` 钩子短路；**Manager 先前用 header key 的"重放"证据实际验证的是旧钩子** | **task-46**（同 C2-11 类问题） |
+| N-3 | Info | route-PEP shadow 对每次成功建会话也写 `mkt.session.create DENY`；OBS 选行不受影响，按 `request_id` 审计需知晓 | 并入 task-45 文档要求 |
+| N-4 | Info | 无法独立确认 Windows 节点运行的是 P1-E3-08 新代码（验证缺口） | 记录，需节点侧确认 |
+
+**QA NOT RUN（如实）**：真机 token 过期重启、真机未 enrolled + 过期 token、真机新 token 幂等重注册、节点二进制/日志确认、governance 全量、审计写失败降级、enforce route-PEP DENY 不写行、完整 mTLS+PG 端到端。
+
+**结论**：PASS。两张卡（P1-E3-08、task-42）与契约（task-43）收口完成。
+
+
 
 
