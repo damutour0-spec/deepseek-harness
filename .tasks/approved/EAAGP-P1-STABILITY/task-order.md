@@ -97,3 +97,13 @@ node --test --test-concurrency=1 test/*.test.mjs
 - 现状澄清：路由级 PDP 决策已落库（`pep.ts`/`policy.ts`）；缺的是 **E-01 建会话决策未持久化/未与 session 关联**（OBS 第 4 项恒 `PDP_DECISION_NOT_RECORDED`）
 - 已派单：E-01 allow/deny 决策写入（含 session 关联与幂等）+ OBS 读取真实决策 + 拒绝路径 deny + 测试
 
+### 9.3 task-42 —— ACCEPTED（2026-11-24 09:50，commit `dcfcd4c`）
+
+- 4 文件：`session-authz-decision.ts`（新）、`session-api.ts`（E-01 接线）、`session-observability.ts`（第 4 项）、新增测试 5 用例；**无迁移**
+- Manager 复核：仅 4 文件、`tsc=0`、新测试 **5/5**
+- 设计：allow `resource=market-session:<sid>` + `environment.sessionId`；deny `resource=market-session-request:<digest>`（不伪造 sessionId）；内容寻址 id + `ON CONFLICT DO NOTHING` 幂等；仅 handler 403 写 deny
+- **真机（部署后）**：deny 路径 ✅（403 `SHR_ATTESTATION_EXPIRED` → deny 行 46→48，action/resource/request_id 正确）；列表 200
+- **allow 路径 NOT RUN（环境）**：唯一资源 attestation 于 2026-11-23 16:21Z 过期 → 资源门禁 403，非代码问题；解除条件=节点 agent 重启完成重新 attestation
+- 偏差：`reasonCode` additive → task-43 契约补登记；审计写失败仅 warn（接受并写入契约）；enforce 路由级 DENY 不写决策行（既有语义，限制写入契约）；索引建议另卡
+
+
