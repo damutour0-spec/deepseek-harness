@@ -125,11 +125,20 @@ function requireHumanActor(req: FastifyRequest): string {
   return auth.userId;
 }
 
-function resolveTenant(req: FastifyRequest, requested: unknown): string {
-  if (authDisabled()) return typeof requested === 'string' && requested ? requested : 'default';
+/** 请求租户的唯一解析规则（不校验成员资格，供「解析前」的请求摘要使用）。 */
+function tenantCandidateOf(req: FastifyRequest, requested: unknown): string | null {
+  const explicit = typeof requested === 'string' && requested ? requested : null;
+  if (authDisabled()) return explicit ?? 'default';
   const auth = authOf(req);
   const allowed = Array.isArray(auth.tenantIds) ? auth.tenantIds.filter((item) => typeof item === 'string' && item) : [];
-  const candidate = typeof requested === 'string' && requested ? requested : auth.defaultTenantId ?? allowed[0] ?? null;
+  return explicit ?? auth.defaultTenantId ?? allowed[0] ?? null;
+}
+
+function resolveTenant(req: FastifyRequest, requested: unknown): string {
+  const candidate = tenantCandidateOf(req, requested);
+  if (authDisabled()) return candidate ?? 'default';
+  const auth = authOf(req);
+  const allowed = Array.isArray(auth.tenantIds) ? auth.tenantIds.filter((item) => typeof item === 'string' && item) : [];
   if (!candidate || !allowed.includes(candidate)) {
     fail(403, 'AUTHZ_DENIED', 'tenant is missing or not in the caller\'s membership');
   }
@@ -302,6 +311,10 @@ function allowDegradedReady(): boolean {
 //   - deny：403 被拒时写 deny，`resource=market-session-request:<digest>`（会话尚未创建）；
 //   - 写失败只记 warn，不改变 E-01 的既有响应（与 route-PEP shadow 审计容忍度一致）。
 // 幂等由 `session-authz-decision.ts` 的内容寻址 id + `ON CONFLICT (id)` 保证。
+//
+// request_hash（task-47）：完整 E-01 requestDigest 在 handler 入口 / body 解析后即计算
+// （见下方 `earlyRequestDigestOf`），因此动作/主体/租户/岗位/资源门禁等早期 403 的 deny 行
+// 与 allow 行写同一算法、同一覆盖字段的摘要；只有 body 无任何 E-01 字段时才为 NULL。
 
 type CreateDecisionContext = {
   tenantId: string | null;
@@ -320,6 +333,54 @@ function trimmedString(value: unknown): string | null {
 function rawBodyObject(req: FastifyRequest): Record<string, any> {
   const body = req.body;
   return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, any>) : {};
+}
+
+// ---------------------------------------------------------------------------------------------
+// E-01 请求摘要（EAAGP-PHASE1-CLOSURE / task-47：统一 request_hash 口径）
+// ---------------------------------------------------------------------------------------------
+//
+// E-01 的 requestDigest 只依赖「已解析 body + 鉴权上下文 + 资源 header」，因此可以在任何 403
+// 之前计算（纯计算、不抛错、无副作用）。task-47 把它前移到 handler 入口 / body 解析后，
+// 使 **所有** deny 行与 allow 行、route-PEP 行写同一算法、同一覆盖字段的 `request_hash`：
+//   - allow 行与 `session-store.createSession` 的 `create_request_digest` 用同一个值；
+//   - 早期 403（动作/主体/租户/岗位/资源门禁）也写该值，不再用部分参数摘要冒充；
+//   - 只有 body 连一个 E-01 关键字段都没有（例如无 body 的 HUMAN_ONLY 拒绝）时才写 NULL，
+//     按契约 `session-observability.md` §4.3.1 的最小保证用 request_id + 请求级 resource 追溯。
+const E01_REQUEST_DIGEST_FIELDS = [
+  'tenantId', 'orgPositionId', 'listingId', 'grantId', 'purpose', 'requestedReleaseId', 'dataScopeRequests', 'resourceId',
+] as const;
+
+function hasE01RequestField(body: Record<string, any>): boolean {
+  return E01_REQUEST_DIGEST_FIELDS.some((key) => body[key] !== undefined && body[key] !== null);
+}
+
+function stringListOf(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+    : [];
+}
+
+/**
+ * 完整 E-01 requestDigest（唯一算法）。`tenant` 缺省取请求租户候选值：
+ * allow 路径 `resolveTenant` 的结果与候选值恒等，因此 deny 行与 allow 行可直接比较。
+ */
+function e01RequestDigestOf(req: FastifyRequest, body: Record<string, any>, tenant?: string | null): string {
+  return digestContent({
+    tenantId: tenant === undefined ? tenantCandidateOf(req, body.tenantId) : tenant,
+    orgPositionId: trimmedString(body.orgPositionId),
+    listingId: trimmedString(body.listingId),
+    grantId: trimmedString(body.grantId),
+    purpose: trimmedString(body.purpose),
+    requestedReleaseId: trimmedString(body.requestedReleaseId),
+    dataScopeRequests: stringListOf(body.dataScopeRequests),
+    resourceId: trimmedString(body.resourceId) ?? headerOf(req, 'x-dsh-resource-id'),
+  });
+}
+
+/** 早期 403（`bodyOf` 之前）的摘要；没有 E-01 关键字段时不写占位哈希（契约最小保证）。 */
+function earlyRequestDigestOf(req: FastifyRequest): string | null {
+  const body = rawBodyObject(req);
+  return hasE01RequestField(body) ? e01RequestDigestOf(req, body) : null;
 }
 
 function auditTenantOf(req: FastifyRequest, resolved: string | null): string | null {
@@ -361,6 +422,11 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
       idempotencyKey: null,
       requestHash: null,
     };
+    // task-47：完整 E-01 requestDigest 前移。Fastify 在进入 handler 前已完成 body 解析，
+    // 摘要只依赖请求参数 + 鉴权上下文（纯计算、不抛错、无副作用），因此这里就在
+    // requireAction / requireHumanActor / resolveTenant / 资源门禁之前计算，供所有
+    // 403 deny 行与 allow 行共用同一口径；无 E-01 字段的请求保持 NULL。
+    decisionContext.requestHash = earlyRequestDigestOf(req);
     let decisionSubject = trimmedString(authOf(req).userId);
     let decisionSubjectKind: 'human' | 'node' | 'service' = 'human';
     if (!decisionSubject) {
@@ -408,20 +474,14 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
         ? body.dataScopeRequests.filter((item: unknown) => typeof item === 'string').map((item: string) => item.trim()).filter(Boolean)
         : [];
 
+      // task-47：完整 requestDigest 在资源门禁之前确定。handler 入口已按 allow 行同一算法/
+      // 同一覆盖字段计算（body 有 E-01 字段时必非空），此处优先复用；仅在入口留空时用同一
+      // 完整算法补齐。deny 行（早期 403）与 allow 行、create_request_digest 因此同值。
+      const requestDigest = decisionContext.requestHash ?? e01RequestDigestOf(req, body, tenantId);
+      decisionContext.requestHash = requestDigest;
+
       const now = new Date();
       await assertResourceGate(pool, req, e01ResourceIdentity(req, tenantId, resourceId), now);
-
-      const requestDigest = digestContent({
-        tenantId,
-        orgPositionId,
-        listingId,
-        grantId,
-        purpose,
-        requestedReleaseId,
-        dataScopeRequests,
-        resourceId,
-      });
-      decisionContext.requestHash = requestDigest;
 
       const result = await createSession(pool, {
         tenantId,

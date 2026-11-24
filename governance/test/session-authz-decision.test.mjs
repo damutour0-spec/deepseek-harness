@@ -7,11 +7,13 @@
 //   - ReleaseManifest/Grant/岗位投影/DSHResource 为真实表写入；签名密钥为测试生成
 //     （`deliv-fixture.mjs`），不代表生产 KMS。
 //
-// 覆盖（只新增用例，不改既有测试）：
+// 覆盖：
 //   AC-4：成功建会话 → `authorization_decisions` 有 `mkt.session.create` 行且按 session 可查；
 //   AC-5：OBS 详情第 4 项返回真实决策（不再 PDP_DECISION_NOT_RECORDED）；
 //   AC-6：未授权建会话 → 403 + deny 决策行（不泄漏 purpose/dataScope 等敏感原文）；
 //   幂等：同 Idempotency-Key 重放 allow/deny 都只写一行；无决策行时保持 null + reason。
+//   task-47：早期 403 deny 行与 allow 行写同一算法/同一覆盖字段的完整 requestDigest；
+//            无 body（无 E-01 字段）时保持 NULL；部分参数兜底摘要已删除（grep 无引用）。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { readFileSync, rmSync } from 'node:fs';
@@ -22,7 +24,6 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 import { registerDeliverySessions } from '../src/delivery/session-api.ts';
 import { registerSessionObservability } from '../src/delivery/session-observability.ts';
-import { fallbackRequestHashOf } from '../src/delivery/session-authz-decision.ts';
 import { digestContent } from '../src/compiler.ts';
 import { createDeliveryFixture } from './deliv-fixture.mjs';
 
@@ -375,6 +376,11 @@ test('AC-6：未授权建会话被拒并写 deny 决策（不泄漏敏感上下�
   assert.equal(environment.grantId, GRANT_ID);
   assert.equal(environment.orgPositionId, POSITION_ID);
   assert.ok(row.policy_version, 'deny 决策也记录 policy_version');
+  assert.equal(
+    row.request_hash,
+    fullRequestDigestOf(createBody()),
+    '动作缺失的早期 403 也写与 allow 行同一算法/同一字段的完整 requestDigest（task-47 前移）',
+  );
 
   const serialized = JSON.stringify(row);
   assert.equal(serialized.includes('质量异常'), false, '不得把 purpose 原文写入决策审计');
@@ -453,27 +459,38 @@ test('缺失语义：无决策行的会话仍返回 decision:null + PDP_DECISION
 });
 
 // ---------------------------------------------------------------------------------------------
-// EAAGP-PHASE1-CLOSURE / task-45（P1-STABILITY QA N-1）：E-01 早期 403 deny 行的 request_hash
+// EAAGP-PHASE1-CLOSURE / task-47（承接 task-45 / P1-STABILITY QA N-1）：统一 request_hash 口径
 // ---------------------------------------------------------------------------------------------
 //
 // 契约 `session-observability.md` §4.3.1：request_hash 是请求级追溯手段；可计算 E-01 请求摘要时
-// 必须写，摘要可计算之前的早期 403 允许 NULL（替代追溯键：request_id + 请求级 resource）。
-// 只新增用例，不改既有用例；下面用 `fallbackRequestHashOf`（生产同一导出函数）校验摘要稳定。
+// 必须写，连 E-01 关键字段都拿不到的早期 403 允许 NULL（替代追溯键：request_id + 请求级 resource）。
+//
+// task-47：完整 requestDigest 前移到 `assertResourceGate` 之前（handler 入口 / body 解析后），
+// 早期 403 deny 行与 allow 行写**同一算法、同一覆盖字段**的摘要；部分参数兜底摘要函数
+// 已删除（grep 无引用），不再存在「部分参数摘要」。下面的 `fullRequestDigestOf` 独立复算
+// 同一字段集合（tenant / orgPosition / listing / grant / purpose / requestedRelease / dataScope / resource）。
 
 const UNREGISTERED_RESOURCE_ID = 'dshres.tenant-a.node-authz.dsh-unregistered';
 const REQUEST_HASH_RE = /^sha256:[0-9a-f]{64}$/;
 
+function trimmedOrNull(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 function fullRequestDigestOf(body) {
-  // 与 `session-api.ts` 的 requestDigest 同序同字段（digestContent 内部按 key 排序，顺序无关）。
+  // 与 `session-api.ts#e01RequestDigestOf` 同字段（digestContent 内部按 key 排序，顺序无关）；
+  // 缺失/空串按 null 归一（production 的 `trimmedString` 同样返回 null）。
   return digestContent({
-    tenantId: body.tenantId,
-    orgPositionId: body.orgPositionId,
-    listingId: body.listingId ?? null,
-    grantId: body.grantId,
-    purpose: body.purpose,
-    requestedReleaseId: body.requestedReleaseId ?? null,
-    dataScopeRequests: body.dataScopeRequests ?? [],
-    resourceId: body.resourceId,
+    tenantId: body.tenantId ?? null,
+    orgPositionId: trimmedOrNull(body.orgPositionId),
+    listingId: trimmedOrNull(body.listingId),
+    grantId: trimmedOrNull(body.grantId),
+    purpose: trimmedOrNull(body.purpose),
+    requestedReleaseId: trimmedOrNull(body.requestedReleaseId),
+    dataScopeRequests: Array.isArray(body.dataScopeRequests)
+      ? body.dataScopeRequests.filter((item) => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+      : [],
+    resourceId: trimmedOrNull(body.resourceId),
   });
 }
 
@@ -487,10 +504,11 @@ async function denyRowsForSubject(subject) {
   return rows;
 }
 
-test('N-1：未注册资源早期 403 的 deny 行写入 request_hash，且同请求重放/换幂等键摘要稳定', async (t) => {
+test('task-47：未注册资源早期 403 的 deny 行写入完整 requestDigest，且同请求重放/换幂等键摘要稳定', async (t) => {
   const principal = 'n1-unregistered';
   const h = headers({ 'x-principal': principal });
   const overrides = { resourceId: UNREGISTERED_RESOURCE_ID };
+  const expected = fullRequestDigestOf(createBody(overrides));
 
   const denied = await createSessionHttp({ key: 'authz-n1-unregistered-1', h, overrides });
   assert.equal(denied.status, 403, denied.text);
@@ -503,8 +521,7 @@ test('N-1：未注册资源早期 403 的 deny 行写入 request_hash，且同�
   assert.equal(row.request_id, denied.json.error.requestId);
   assert.match(String(row.resource), /^market-session-request:[0-9a-f]{24}$/);
   assert.match(String(row.request_hash), REQUEST_HASH_RE, '早期 403 deny 行的 request_hash 必须非空（N-1）');
-  const expected = fallbackRequestHashOf({ orgPositionId: POSITION_ID, grantId: GRANT_ID, resourceId: UNREGISTERED_RESOURCE_ID });
-  assert.equal(row.request_hash, expected, '应复用既有 digestContent 对已解析请求参数求摘要');
+  assert.equal(row.request_hash, expected, '早期 403 必须写与 allow 行同一算法/同一覆盖字段的完整摘要');
 
   // 同请求重放（同 Idempotency-Key）：内容寻址 id 命中原行，不新增、不改写。
   const replay = await createSessionHttp({ key: 'authz-n1-unregistered-1', h, overrides });
@@ -525,9 +542,9 @@ test('N-1：未注册资源早期 403 的 deny 行写入 request_hash，且同�
   t.diagnostic(`unregistered requestId=${row.request_id} request_hash=${row.request_hash} rows=${afterOtherKey.length}`);
 });
 
-test('N-1：跨租户早期 403 的 deny 行写入 request_hash，且同请求重放/换幂等键摘要稳定', async (t) => {
+test('task-47：跨租户早期 403 的 deny 行写入完整 requestDigest，且同请求重放/换幂等键摘要稳定', async (t) => {
   const principal = 'n1-cross-tenant';
-  // 调用者只有 tenant-b 成员资格，却请求 tenant-a → resolveTenant 在完整摘要计算前 403。
+  // 调用者只有 tenant-b 成员资格，却请求 tenant-a → resolveTenant 在任何资源门禁前 403。
   const h = headers({ 'x-principal': principal, 'x-tenants': 'tenant-b' });
 
   const denied = await createSessionHttp({ key: 'authz-n1-cross-tenant-1', h });
@@ -541,7 +558,8 @@ test('N-1：跨租户早期 403 的 deny 行写入 request_hash，且同请求�
   assert.equal(row.tenant_id, 'tenant-b', '审计租户取调用者自身租户（不伪造请求租户）');
   assert.equal(row.request_id, denied.json.error.requestId);
   assert.match(String(row.request_hash), REQUEST_HASH_RE, '跨租户 403 deny 行的 request_hash 必须非空（N-1）');
-  const expected = fallbackRequestHashOf({ orgPositionId: POSITION_ID, grantId: GRANT_ID, resourceId: RESOURCE_ID });
+  // 摘要覆盖请求声明的 tenant（tenant-a），与同一 payload 的 allow 行一致；审计 tenant_id 仍是调用者租户。
+  const expected = fullRequestDigestOf(createBody());
   assert.equal(row.request_hash, expected);
 
   const replay = await createSessionHttp({ key: 'authz-n1-cross-tenant-1', h });
@@ -559,10 +577,57 @@ test('N-1：跨租户早期 403 的 deny 行写入 request_hash，且同请求�
   t.diagnostic(`cross-tenant requestId=${row.request_id} request_hash=${row.request_hash} rows=${afterOtherKey.length}`);
 });
 
-test('N-1 最小保证：无可计算请求摘要的早期 403 仍写 NULL（契约 §4.3.1 允许）', async (t) => {
-  // 无请求体：动作/主体校验在 body 解析前就 403，模块拿不到 orgPosition/grant/resource，
-  // 无法计算请求摘要；此时按契约最小保证保持 request_hash=NULL，用 request_id +
-  // 请求级 resource（market-session-request:*）追溯，不得写占位哈希。
+test('task-47 同口径：同一 E-01 请求的 allow 行与跨租户 deny 行写相同 request_hash', async (t) => {
+  const body = createBody();
+  const created = await createSessionHttp({ key: 'authz-n1-same-caliber-allow-1' });
+  assert.equal(created.status, 202, created.text);
+  const allowRows = await sessionDecisionRows(created.json.sessionId);
+  assert.equal(allowRows.length, 1);
+  const allowRow = allowRows[0];
+  assert.equal(allowRow.decision, 'ALLOW');
+  assert.equal(allowRow.request_hash, fullRequestDigestOf(body), 'allow 行写完整 requestDigest');
+
+  const principal = 'n1-same-caliber';
+  const denied = await createSessionHttp({
+    key: 'authz-n1-same-caliber-deny-1',
+    h: headers({ 'x-principal': principal, 'x-tenants': 'tenant-b' }),
+  });
+  assert.equal(denied.status, 403, denied.text);
+  const denyRows = await denyRowsForSubject(principal);
+  assert.equal(denyRows.length, 1);
+  const denyRow = denyRows[0];
+  assert.equal(denyRow.reason, 'AUTHZ_DENIED');
+  assert.equal(
+    denyRow.request_hash,
+    allowRow.request_hash,
+    '同一请求 payload 的早期 403 deny 行与 allow 行必须同口径（可直接跨行比较）',
+  );
+  assert.equal(denyRow.tenant_id, 'tenant-b');
+  assert.equal(allowRow.tenant_id, TENANT);
+  t.diagnostic(`same-payload allow_hash=${allowRow.request_hash} deny_hash=${denyRow.request_hash} allow_session=${created.json.sessionId}`);
+});
+
+test('task-47：业务字段缺失的早期 403（SES_ORG_POSITION_INVALID）写完整口径摘要而非 NULL', async (t) => {
+  const principal = 'n1-orgpos';
+  const h = headers({ 'x-principal': principal });
+  const denied = await createSessionHttp({ key: 'authz-n1-orgpos-1', h, overrides: { orgPositionId: undefined } });
+  assert.equal(denied.status, 403, denied.text);
+  assert.equal(denied.json.error.code, 'SES_ORG_POSITION_INVALID');
+
+  const rows = await denyRowsForSubject(principal);
+  assert.equal(rows.length, 1, `应恰好一条 deny 决策行，实际 ${rows.length}`);
+  const row = rows[0];
+  const expected = fullRequestDigestOf(createBody({ orgPositionId: undefined }));
+  assert.match(String(row.request_hash), REQUEST_HASH_RE, '字段缺失的早期 403 在 body 已解析时也必须写摘要');
+  assert.equal(row.request_hash, expected, '缺失字段按 null 归一，字段集合仍与 allow 行一致');
+  assert.equal(row.tenant_id, TENANT);
+  t.diagnostic(`orgpos-invalid requestId=${row.request_id} request_hash=${row.request_hash}`);
+});
+
+test('task-47 最小保证：无任何 E-01 字段的早期 403 仍写 NULL（契约 §4.3.1 允许）', async (t) => {
+  // 无请求体：动作/主体校验在 bodyOf 之前就 403，入口拿不到任何 E-01 关键字段，
+  // 无法计算可复算的请求摘要；按契约最小保证保持 request_hash=NULL，用 request_id +
+  // 请求级 resource（market-session-request:*）追溯，不得写占位/部分摘要。
   const denied = await request('POST', '/api/v1/market/sessions', {
     headers: {
       'x-node': 'node-n1-no-body',
@@ -577,13 +642,13 @@ test('N-1 最小保证：无可计算请求摘要的早期 403 仍写 NULL（契
   assert.equal(rows.length, 1, `应恰好一条 deny 决策行，实际 ${rows.length}`);
   const row = rows[0];
   assert.equal(row.subject_kind, 'node');
-  assert.equal(row.request_hash, null, '无可计算请求参数时必须保持 NULL（契约 §4.3.1）');
+  assert.equal(row.request_hash, null, '无 E-01 关键字段时必须保持 NULL（契约 §4.3.1）');
   assert.ok(row.request_id, 'NULL 场景必须仍写 request_id 作为追溯键');
   assert.match(String(row.resource), /^market-session-request:[0-9a-f]{24}$/);
   t.diagnostic(`no-body deny requestId=${row.request_id} request_hash=${row.request_hash} resource=${row.resource}`);
 });
 
-test('N-1：allow 行仍写完整 E-01 requestDigest（不被兜底摘要替换）', async (t) => {
+test('task-47：allow 行写完整 E-01 requestDigest（与 create_request_digest 同值）', async (t) => {
   const body = createBody();
   const created = await createSessionHttp({ key: 'authz-n1-allow-digest-1' });
   assert.equal(created.status, 202, created.text);
@@ -591,8 +656,12 @@ test('N-1：allow 行仍写完整 E-01 requestDigest（不被兜底摘要替换�
   assert.equal(rows.length, 1);
   const row = rows[0];
   assert.equal(row.decision, 'ALLOW');
-  assert.equal(row.request_hash, fullRequestDigestOf(body), 'allow 行必须写完整 requestDigest');
-  const fallback = fallbackRequestHashOf({ orgPositionId: POSITION_ID, grantId: GRANT_ID, resourceId: RESOURCE_ID });
-  assert.notEqual(row.request_hash, fallback, 'allow 行不得被兜底摘要覆盖');
-  t.diagnostic(`allow request_hash=${row.request_hash} fallback=${fallback}`);
+  const expected = fullRequestDigestOf(body);
+  assert.equal(row.request_hash, expected, 'allow 行必须写完整 requestDigest');
+  const { rows: sessionRows } = await pool.query(
+    'SELECT create_request_digest FROM market_session WHERE session_id=$1',
+    [created.json.sessionId],
+  );
+  assert.equal(sessionRows[0].create_request_digest, expected, 'allow 行与 create_request_digest 必须同值');
+  t.diagnostic(`allow request_hash=${row.request_hash} create_request_digest=${sessionRows[0].create_request_digest}`);
 });
