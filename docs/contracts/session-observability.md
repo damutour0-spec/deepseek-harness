@@ -254,14 +254,17 @@ E-01 `POST /api/v1/market/sessions` 在既有会话创建流程中**额外记录
 | `environment` 其他 | `source=e01.session.create, routeId=mkt.session.create, resourceId, grantId, orgPositionId, reasonCode, sessionCreated` | 同左（sessionId=null） |
 | `tenant_id`/`subject_kind` | 会话请求租户/主体类型 | 同左（主体缺失时**不写**，避免匿名拒绝无法归属） |
 | `policy_version`/`policy_digest` | 当前策略快照；读取失败置 NULL（不阻断） | 同左 |
-| `request_id`/`request_hash` | 请求级追溯 | 同左 |
+| `request_id` | **必写**：请求标识（`requestIdOf(req)`），早期拒绝也有值 | 同左 |
+| `request_hash` | **最小保证（N-1）**：可计算 E-01 请求摘要时**必须写**（关键参数已解析：tenant/orgPosition/listing/grant/purpose/requestedRelease/dataScope/resource）；在摘要可计算前的早期 403（如 `SHR_*`/`AUTHZ_DENIED`/`HUMAN_ONLY`/动作/body 校验）允许为 `NULL` | 同左；`NULL` 时用 `request_id` + 请求级 `resource`（`market-session-request:*`）+ `subject`/`tenant_id` 追溯 |
 | `session_id` 列 | **不存在**（该表无此列）；用 `resource` + `environment.sessionId` 关联 | 同左（deny 无 sessionId） |
+
+> **`request_hash` 语义边界（N-1）**：E-01 的 requestDigest 在 `assertResourceGate` 之后才计算（`session-api.ts` L403–415），因此资源门禁/租户/动作/主体等早期 403 的 deny 行 `request_hash=NULL`。契约**不要求早期拒绝伪造哈希**（无关键参数时写占位哈希会误导审计）；替代追溯键：① `request_id` 必写且唯一；② deny 行的 `resource=market-session-request:<digest>`（digest 的 stable 优先 Idempotency-Key，其次 requestHash，最后 requestId）；③ `subject`/`tenant_id`/`environment.reasonCode`；④ allow 行走 `resource=market-session:<sessionId>` + `environment.sessionId`。代码侧若把摘要计算前移（在参数解析后、资源门禁前），可减少 NULL，但不改变“早期不可计算时允许 NULL”的契约。
 
 #### 4.3.2 resource 约定与 route-PEP 区分
 
 - **allow**：`resource = market-session:<sessionId>`，同时 `environment.sessionId = sessionId`；OBS 查询 `resource` 或 `environment->>'sessionId'` 均可命中。
-- **deny**：`resource = market-session-request:<digest>`；`digest = digestContent({stable}).slice(7,31)`（`sha256:` 后 24 hex），`stable = idempotencyKey || requestHash || requestId`（优先幂等键，保证同请求重放稳定）；**不带 sessionId**，事后用 `request_id`/`request_hash` 追溯。
-- **与 route-PEP 行并存**：route-PEP 写 `resource = market:*` / `market-session:<sessionId>`（详情/Manifest 路由），action 为 `mkt.session.read` 等；E-01 行 action 固定 `mkt.session.create`，OBS 取数时**优先 `mkt.session.create`**（§4.1.2 选择优先级），二者靠 `resource + action` 区分，不覆盖。
+- **deny**：`resource = market-session-request:<digest>`；`digest = digestContent({stable}).slice(7,31)`（`sha256:` 后 24 hex），`stable = idempotencyKey || requestHash || requestId`（优先幂等键，保证同请求重放稳定）；**不带 sessionId**，事后用 `request_id` / `request_hash`（可计算时；早期拒绝可为 NULL）/ 请求级 `resource` 追溯（N-1）。
+- **与 route-PEP 行并存**：route-PEP 也会对同一 E-01 请求写 shadow 决策行（`action=mkt.session.create`、`resource=market:*`、`decision=DENY/NO_MATCHING_POLICY`）；详情/Manifest 路由另有 `action=mkt.session.read`、`resource=market-session:<sessionId>` 的行。E-01 行的 `resource` 是 `market-session:<sessionId>` / `market-session-request:<digest>`。二者靠 `action + resource` 区分（详见 §4.3.6），不覆盖。
 
 #### 4.3.3 决策 id 与幂等
 
@@ -286,6 +289,48 @@ CREATE INDEX IF NOT EXISTS idx_authz_decisions_resource ON authorization_decisio
 CREATE INDEX IF NOT EXISTS idx_authz_decisions_env_session ON authorization_decisions ((environment->>'sessionId'));
 -- 视 EXPLAIN 结果再评估 subject 索引（查询含 OR subject=$grantId）
 ```
+
+#### 4.3.6 与 route-PEP 决策行的并存语义（N-3）
+
+同一 E-01 请求可能写**多条** `authorization_decisions`（task-42 E-01 行 + route-PEP 决策行）；消费方**不得假设 `request_id` 唯一**：
+
+| 行类型 | `action` | `resource` | `decision` / `reason` | `environment` 特征 | 语义 |
+|---|---|---|---|---|---|
+| E-01 allow | `mkt.session.create` | `market-session:<sessionId>` | `ALLOW` / `SESSION_CREATE_ALLOWED` | `source=e01.session.create`, `sessionCreated=true` | **会话级授权证据**（OBS 第 4 项取此） |
+| E-01 deny | `mkt.session.create` | `market-session-request:<digest>` | `DENY` / E-01 错误码 | `source=e01.session.create`, `sessionId=null` | E-01 拒绝审计证据 |
+| route-PEP shadow（E-01 路由） | `mkt.session.create` | `market:*` | `DENY`/`NO_MATCHING_POLICY`（或依策略 `PERMIT`） | `pepMode=shadow`, `routeId`, `enforced`, `diff`, `cacheHit`（无 `source`） | **路由级 PDP 影子观测，不是会话最终结论**；shadow 不拦截 |
+| route-PEP 读路径（详情/Manifest） | `mkt.session.read` 等 | `market-session:<sessionId>` | `PERMIT`/`DENY` | `pepMode` | 路由级读取决策 |
+
+- **N-3 实测**：同一成功请求可有 route-PEP shadow `DENY(NO_MATCHING_POLICY, resource=market:*)` + E-01 `ALLOW` 各一条；header-key 重放还会额外产生 shadow 行。`request_id` 聚合会同时看到 DENY/ALLOW，属预期。
+- **OBS 不受影响**：`loadAuthorizationDecision` 按 `resource`/`environment.sessionId`/`subject` 命中，且优先 `action=mkt.session.create`；shadow 行 `resource=market:*` 不匹配会话查询。
+- **审计消费方正确查询示例**：
+
+```sql
+-- 1) 某会话的 E-01 授权结论（推荐）
+SELECT * FROM authorization_decisions
+ WHERE action = 'mkt.session.create'
+   AND resource = 'market-session:' || :sessionId
+ ORDER BY decided_at DESC;
+
+-- 2) 某请求的 E-01 deny（早期拒绝 request_hash 可能为 NULL，用 request_id + resource 前缀）
+SELECT * FROM authorization_decisions
+ WHERE action = 'mkt.session.create'
+   AND resource LIKE 'market-session-request:%'
+   AND request_id = :requestId;
+
+-- 3) route-PEP shadow 行（用于对账/观测；不是会话拒绝）
+SELECT * FROM authorization_decisions
+ WHERE action = 'mkt.session.create'
+   AND resource = 'market:*'
+   AND environment->>'pepMode' = 'shadow';
+
+-- 4) 只取 E-01 行（排除 route-PEP）
+SELECT * FROM authorization_decisions
+ WHERE action = 'mkt.session.create'
+   AND environment->>'source' = 'e01.session.create';
+```
+
+- 不建议 `WHERE request_id=:rid ORDER BY decided_at LIMIT 1` 作为“该请求的授权结论”；同一请求可能有多行，且 shadow DENY 不代表会话被拒。应按 `action + resource`（或 `environment->>'source'`）过滤后再聚合。
 
 ## 5. 执行证据 DTO（来自 `task_run.result.events`）
 
@@ -422,6 +467,8 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | lease 契约默认 enforce | task-19/C2 §9.1 | [lease-generation.md](./lease-generation.md) §6.5 已修正 | 一致 |
 | E-01 会话级决策落库 | task-42 实现；OBS 第 4 项 | §4.1.2/§4.3：`reasonCode` additive、allow/deny resource 约定、id 幂等、审计 warn、route-PEP 区分 | 一致（代码事实） |
 | enforce route-PEP DENY 不写决策行 | 既有语义；task-43 边界声明 | §4.3.4 明确 NOT RUN，需另立卡覆盖 | 一致 |
+| E-01 deny `request_hash` 最小保证 | P1-STABILITY QA N-1 | §4.3.1：可计算时必写；早期拒绝 NULL + 替代追溯键 | 一致（与代码侧对齐） |
+| route-PEP shadow 与 E-01 行并存 | P1-STABILITY QA N-3 | §4.3.6：action+resource 区分、request_id 非唯一、正确查询示例 | 一致 |
 | §6.2 17 目标码 | 不放宽 | §7 引用；本契约不新增目标码 | 一致 |
 
 ## 12. NOT RUN
@@ -439,3 +486,4 @@ CREATE INDEX IF NOT EXISTS idx_task_run_session_created
 | 2026-11-23 | OBS QA **N-7**（Demo 会话） | 契约侧仅交叉引用：历史会话无执行事件时 `EXECUTION_EVENTS_NOT_RECORDED` 属预期；Demo 会话选择在 Task Order §2 修正 | **无代码变更**；仅文档 |
 | 2026-11-23 | OBS QA **N-10**（未登记字段） | §4.1 DTO 补 3 字段：详情顶层 `truncated`（boolean，仅 tasks>20）、`runtimeSession.taskRunId`（string\|null）、`node.runtime.lastHeartbeat`（ISO\|null）；新增 §4.1.1 类型/语义/缺失表，§5.1 区分顶层/任务级截断；标注 QA N-10 表“toolCalls>100 也置顶层 truncated”与代码事实不一致（以代码为准） | **无代码变更**；仅契约文档补登记 |
 | 2026-11-24 | **task-42 / OBS 第 4 项**（E-01 会话级决策落库） | 新增 §4.1.2 `authorization.decision` 形状（补登记 `reasonCode`，`reason` 保留；含 decision/policyVersion/decidedAt/decisionId/选择优先级）；新增 §4.3 E-01 会话创建决策语义（allow `market-session:<sessionId>`+`environment.sessionId`、deny `market-session-request:<digest>` 不伪造 sessionId、内容寻址 id + `ON CONFLICT DO NOTHING`、审计失败仅 warn、与 route-PEP 行区分）；更新 §4.2 #4/§6/§10 #4/结论；记录边界（enforce route-PEP DENY 不写决策行）与索引建议（另卡） | **无代码变更**；仅契约文档补登记 |
+| 2026-11-24 | **P1-STABILITY QA N-1/N-3**（task-45，契约收口） | §4.3.1 `request_id`/`request_hash` 拆分并明确最小保证：可计算时必写、早期 403 允许 NULL（替代追溯：request_id/请求级 resource/subject/tenant/environment.reasonCode）；新增 §4.3.6「与 route-PEP 决策行的并存语义」（按 action+resource 区分、`request_id` 非唯一、正确 SQL 查询示例、shadow DENY 不等于会话拒绝） | **无代码变更**；仅契约文档 |
