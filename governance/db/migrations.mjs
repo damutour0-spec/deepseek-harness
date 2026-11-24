@@ -97,4 +97,11 @@ export const migrations = [
   // loadAuthorizationDecision 的 OR 查询；仅索引，不改列/约束/语义。
   // 依据 docs/contracts/session-observability.md §4.3.5（含 EXPLAIN 评估结论）。
   'migration-v52-authz-decision-indexes.sql',
+  // EAAGP-PHASE2-P0 / P0-2：Asset Model V2（expand-only）。
+  // 新增 asset_type / asset_type_schema / asset_type_evaluator / asset_type_adapter / asset_artifact /
+  // asset_permission / asset_lifecycle_event；asset_version/asset_definition/asset_drafts/asset_dependencies
+  // 加可空列；首批类型（Ontology/Tool/Knowledge/Skill）种子 + 旧数据回填（只填 NULL，不改写冻结内容）。
+  // 依据 docs/planning/P0-1-对象边界与契约冻结.md §2.1/§5.2/§9.1/§13；
+  // 事件名见 docs/contracts/asset-lifecycle-events.md。
+  'migration-v53-phase2-asset-v2.sql',
 ];

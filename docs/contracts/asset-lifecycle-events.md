@@ -1,0 +1,114 @@
+# Asset 生命周期与权限事件契约（P0-2 冻结）
+
+- 状态：**FROZEN（P0-2 交付，2026-11-24）**
+- 归属：ASSET（资产生产与治理）。本文只登记 P0-2 新增/复用的**事件名**与最小 API 契约，不改既有 `TARGET_ERROR_CODES`、不改 EAAGP-003 `action-registry` 语义。
+- 依据：
+  - [`docs/planning/P0-1-对象边界与契约冻结.md`](../planning/P0-1-对象边界与契约冻结.md) §2.1（Asset 生命周期）、§3.1（HF-01）、§5.2、§9.1、§13（Manager 裁定：审计缺口必须补齐、事件名进 `docs/contracts`）
+  - [`docs/planning/EAAGP-PHASE2-架构草案-v0.1.md`](../planning/EAAGP-PHASE2-架构草案-v0.1.md) §2.4.3（`asset_lifecycle_event`）、§2.6（生命周期）、§3（Registry）、§6（权限）
+- 实现：`governance/src/asset-lifecycle.ts`、`governance/src/asset-permission.ts`、`governance/src/asset-type-registry.ts`
+- 迁移：`governance/db/migration-v53-phase2-asset-v2.sql`（expand-only、可重入）
+
+## 1. 状态词表（AssetVersion 生命周期）
+
+`DRAFT → VALIDATED → FROZEN → EVALUATED → [APPROVED] → PUBLISHED → DEPRECATED`
+
+- 权威历史是 **`asset_lifecycle_event`（追加写）**；`asset_version.lifecycle_state` 是投影。
+- 旧字段 `asset_version.status`（`ACTIVE`/`DEPRECATED`）与 `asset_definition.status`（`draft`/`active`/`deprecated`）**保留为兼容投影**：生命周期词表不得写入旧 `status`。唯一例外是 `DEPRECATED`：该语义点同步旧 `status='DEPRECATED'`（既有引用保护按 `status` 生效）。
+- 合法迁移表（其余一律 `409 ASSET_LIFECYCLE_TRANSITION_INVALID`）：
+
+| from | 允许的 to |
+|---|---|
+| `DRAFT` | `VALIDATED` |
+| `VALIDATED` | `FROZEN`, `DRAFT` |
+| `FROZEN` | `EVALUATED`, `DEPRECATED` |
+| `EVALUATED` | `APPROVED`, `PUBLISHED`, `FROZEN`, `DEPRECATED` |
+| `APPROVED` | `PUBLISHED`, `EVALUATED`, `DEPRECATED` |
+| `PUBLISHED` | `DEPRECATED` |
+| `DEPRECATED` | —（终态） |
+
+- `DRAFT`/`VALIDATED` 属于 Draft/校验投影，不由版本级 API 设置；版本级 API 目标为
+  `FROZEN`/`EVALUATED`/`APPROVED`/`PUBLISHED`/`DEPRECATED`。
+
+## 2. 生命周期事件名（`asset_lifecycle_event.event_type`）
+
+| event_type | to_state | 触发 | 审计 action | 幂等键（默认） |
+|---|---|---|---|---|
+| `ASSET_VERSION_FROZEN` | `FROZEN` | 既有冻结路由（`POST /api/v1/assets/:id/versions`、`POST /api/v1/assets/:id/drafts/:draftId/freeze`） | `ast.version.freeze` | `asset-lifecycle:freeze:<versionId>:<contentDigest>` |
+| `ASSET_VERSION_EVALUATED` | `EVALUATED` | 既有评估路由（`POST /api/v1/asset-evaluation-runs`，status=passed 且绑定同一 `content_digest`） | `ast.version.evaluate` | `asset-lifecycle:evaluate:<versionId>:<contentDigest>:<evaluationRunId>` |
+| `ASSET_VERSION_APPROVED` | `APPROVED` | 显式生命周期迁移（策略要求审批时） | `ast.version.approve` | `asset-lifecycle:<versionId>:<from>->APPROVED` |
+| `ASSET_VERSION_PUBLISHED` | `PUBLISHED` | 既有发布路由（`POST /api/v1/assets/:id/versions/:version/publish`）或显式迁移 | `ast.version.publish` | `asset-lifecycle:publish:<versionId>:<contentDigest>` |
+| `ASSET_VERSION_DEPRECATED` | `DEPRECATED` | 显式迁移 / 既有 `deprecate` 路由（S2 已冻结的事件语义） | `ast.version.deprecate` | `asset-lifecycle:<versionId>:<from>->DEPRECATED` |
+
+约束：
+
+- `asset_lifecycle_event.idempotency_key` 唯一；同键同事实 → 幂等回放（不重复写事件/审计），同键异事实 → `409 ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`。
+- 历史行（迁移前创建、无事件）不伪造历史：读取按 P0-1 §2.1.2 兼容规则**推导**（`stateSource=DERIVED`）；
+  首次显式迁移到同一状态时记一条 `from_state=null` 的“采纳”事件（`stateSource` 转为 `PROJECTION`）。
+- 事件不可更新/删除；`lifecycle_state` 由事件投影，`asset_version.lifecycle_revision` 每笔真实迁移 +1。
+
+## 3. 审计事件名（`asset_audit_event.action`）
+
+P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `asset_audit_event`）：
+
+| action | 触发 | outcome | safe_reason_code 示例 | resource_type |
+|---|---|---|---|---|
+| `ast.version.freeze` | 冻结 | `SUCCEEDED` | `ASSET_VERSION_FROZEN` | `asset_version` |
+| `ast.version.evaluate` | 评估（成功或失败都留痕） | `SUCCEEDED` | `ASSET_EVALUATION_PASSED` / `ASSET_EVALUATION_FAILED` / `ASSET_EVALUATION_ALREADY_CURRENT` | `asset_version` |
+| `ast.version.approve` | 审批通过的生命周期事实 | `SUCCEEDED` | `ASSET_VERSION_APPROVED` | `asset_version` |
+| `ast.version.publish` | 发布 | `SUCCEEDED` | `ASSET_VERSION_PUBLISHED` | `asset_version` |
+| `ast.version.deprecate` | 废弃（既有 S2 事件名，复用） | `SUCCEEDED` | `ASSET_VERSION_DEPRECATED` | `asset_version` |
+| `ast.permission.grant` | 资产授权 | `SUCCEEDED` | `ASSET_PERMISSION_GRANTED` | `asset_permission` |
+| `ast.permission.revoke` | 撤销资产授权 | `SUCCEEDED` | `ASSET_PERMISSION_REVOKED` | `asset_permission` |
+| `ast.type.register` | 注册/追加资产类型或 schema 版本 | `SUCCEEDED` | `ASSET_TYPE_REGISTERED` | `asset_type` |
+
+- 拒绝路径（跨租户/权限不足）沿用既有本地 scope 守卫：`outcome='DENY'` + 合适 action + `decisionId`（`asset-local-scope-guard-v1`，**不是** EAAGP-003 PDP 的 Decision）。
+- 事件名只在本文件登记；**不**写入 `.tasks/review/EAAGP-003/action-registry.json`，**不**进入 `TARGET_ERROR_CODES`（P0-1 §13）。
+- `asset_audit_event` 仍是 ASSET 唯一审计链（链 `tenantId:yyyy-mm-dd:a`，`prev_event_hash`/`event_hash`）。
+
+## 4. P0-2 新增 API（additive，`/api/v1`）
+
+| 方法/路径 | 权限 | 说明 |
+|---|---|---|
+| `GET /api/v1/asset-types` | 认证 | 类型列表（不含大 JSON Schema）：`code/displayName/schemaVersion/contentModel/manifestType/deliveryChannels/schemaVersions/evaluators/adapters` |
+| `GET /api/v1/asset-types/:code` | 认证 | 类型详情（含各 schema 版本 `jsonSchema`，≤1 MiB） |
+| `POST /api/v1/asset-types` | platform admin | 注册类型/追加 schema 版本（不覆盖旧版本）；写 `ast.type.register` |
+| `POST /api/v1/asset-types/:code/validate` | 认证 | **校验入口骨架**（结构诊断；P0-3 用真 Compiler/Validator 扩展，HTTP 形状不变） |
+| `GET /api/v1/asset-versions/:versionId/lifecycle` | `VIEW` | 状态投影 + 允许迁移 + 事件历史 |
+| `POST /api/v1/asset-versions/:versionId/lifecycle` | `MAINTAIN` + human | 显式生命周期迁移（同一事务写事件 + 投影 + 审计） |
+| `GET /api/v1/assets/:id/permissions` | `VIEW` | 授权列表 + 调用方有效权限 |
+| `POST /api/v1/assets/:id/permissions` | `MAINTAIN` + human | 授权（`VIEW`/`EDIT`/`MAINTAIN`，`ALLOW`/`DENY`，可选 `versionId`） |
+| `DELETE /api/v1/assets/:id/permissions/:permissionId` | `MAINTAIN` + human | 逻辑撤销（`revoked_at`） |
+
+权限语义（最小实现，非深度 ABAC）：
+
+- 层级 `VIEW < EDIT < MAINTAIN`；`MAINTAIN` 蕴含 `EDIT` 蕴含 `VIEW`。
+- 默认：同租户人类主体 `VIEW`；资产 Owner / `admin` 角色 `MAINTAIN`；**显式 `DENY` 优先**（可覆盖默认）。
+- 主体 `user`/`role`/`team`/`tenant`；M1 的 `team`/`tenant` 按租户成员集合匹配（无组织目录，P1 再做组织投影）。
+- 租户：跨租户统一 `404 ASSET_NOT_FOUND`（不泄露存在性）并写拒绝审计。
+- `AssetPermission ≠ Grant ≠ Approval ≠ PolicyDecision`：不替代 MKT/SEC 语义，不绕过 PDP/PEP。
+
+## 5. 新增错误码（域内，不改既有语义）
+
+`ASSET_TYPE_NOT_FOUND`、`ASSET_TYPE_INVALID`、`ASSET_TYPE_CONFLICT`、`ASSET_TYPE_SCHEMA_CONFLICT`、
+`ASSET_TYPE_SCHEMA_VERSION_UNKNOWN`、`ASSET_TYPE_SCHEMA_VERSION_INVALID`、`ASSET_TYPE_FORBIDDEN`、
+`ASSET_TYPE_CONTENT_INVALID`、`ASSET_TYPE_CONTENT_TOO_LARGE`、
+`ASSET_LIFECYCLE_TRANSITION_INVALID`、`ASSET_LIFECYCLE_TARGET_INVALID`、`ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`、
+`ASSET_LIFECYCLE_REASON_INVALID`、`ASSET_APPROVAL_REQUIRED`、`ASSET_APPROVAL_ID_REQUIRED`、
+`ASSET_PERMISSION_DENIED`、`ASSET_PERMISSION_CONFLICT`、`ASSET_PERMISSION_INVALID`、
+`ASSET_PERMISSION_TENANT_MISMATCH`、`ASSET_PERMISSION_VERSION_INVALID`、`ASSET_PERMISSION_NOT_FOUND`。
+
+复用既有错误码：`ASSET_EVALUATION_REQUIRED`、`ASSET_VERSION_DEPRECATED`、`ASSET_NOT_FOUND`、`ASSET_VERSION_NOT_FOUND`（语义不变）。
+
+## 6. 已知偏差与后续卡（NOT RUN / P0-4）
+
+1. **观察器非原子**：既有冻结/评估/发布路由不在 P0-2 可改范围（`governance/src/asset-*` 之外），
+   P0-2 用 Fastify `onSend` 观察器在响应成功后补齐事件 + 审计（独立事务、best-effort，失败只告警）。
+   P0-4 在其冻结/发布事务内直接调用 `recordLifecycleEvent` 后，本观察器仅作兼容兜底（幂等，不重复记账）。
+2. **既有 `/api/v1/assets*` 读/写路由未全面接入 AssetPermission**：P0-2 的最小强制点为本文件 §4 的新 API。
+   对既有资产路由的统一强制需要改 `v1.ts`/`catalog-service.ts`，超出 P0-2 允许修改目录，列为 P0-4/P1 跟进。
+3. **类型 Schema 是骨架**：`asset_type_schema.json_schema` 当前只有 `required`/`const`/顶级 `type` 等最小契约，
+   由 P0-3 用 `eaagp.ontology/v1` 等正式 JSON Schema 替换/追加（旧版本只读保留）。
+4. **APPROVED 策略**：`asset_type.lifecycle_policy.requiresApproval` 默认 `false`（`EVALUATED→PUBLISHED`）；
+   打开后发布必须绑定 SEC `approvalId`。P0-2 只做门禁，不创建/校验 SEC Approval 内容（SEC 权威）。
+5. **`asset_artifact` 无写入 API**：表与有界约束已就绪，写入路径由 P0-4 编译/打包产物落库时提供。
+6. **`ontology_spec` / `knowledge_version` 等类型详情版本快照**不在 P0-2（P0-4）。

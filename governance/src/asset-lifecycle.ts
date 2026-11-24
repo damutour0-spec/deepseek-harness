@@ -1,0 +1,698 @@
+/**
+ * EAAGP-PHASE2-P0 / P0-2：AssetVersion 生命周期投影（事件 → 状态）+ 审计补齐。
+ *
+ * 依据（FROZEN 输入）：
+ *   docs/planning/P0-1-对象边界与契约冻结.md §2.1（目标状态/迁移/与现有实现映射）、
+ *     §2.3（交付投影）、§13（Manager 裁定 C1/C4：事件可回放、迁移可重入、投影与旧 status 不互相覆盖写；
+ *     冻结/评估/发布/权限变更必须写 asset_audit_event）。
+ *   docs/planning/EAAGP-PHASE2-架构草案-v0.1.md §2.6（生命周期）、§2.4.3（asset_lifecycle_event）。
+ *
+ * 语义：
+ *   - 权威历史 = `asset_lifecycle_event`（追加写、不更新、幂等键唯一）；
+ *     `asset_version.lifecycle_state` 只是**投影**，由事件推导并落库，供 UI/HF-01 查询。
+ *   - 旧字段 `asset_version.status`（ACTIVE/DEPRECATED）与 `asset_definition.status`（draft/active/deprecated）
+ *     **保留为兼容投影**：生命周期只会在 PUBLISHED/DEPRECATED 两个语义点上把旧字段同步到既有含义，
+ *     绝不把 DRAFT/VALIDATED/FROZEN/EVALUATED/APPROVED 写进旧 status（P0-1 C7）。
+ *   - 旧行（迁移前创建、无事件）由 `deriveLifecycleState` 按 P0-1 §2.1.2 规则推导，
+ *     迁移同时把同一规则回填进 `lifecycle_state`（幂等、只填 NULL）。
+ *   - 冻结/评估/发布由既有路由（`/api/v1/assets/:id/versions`、`/assets/:id/drafts/:draftId/freeze`、
+ *     `/api/v1/asset-evaluation-runs`、`/versions/:version/publish`）产生。这些路由不在 P0-2 的可改范围，
+ *     因此本模块用 Fastify `onSend` 观察器在**响应成功之后**补齐生命周期事件 + 审计（非同一事务）。
+ *     真正的原子写路径在 P0-4 冻结/发布事务内（P0-1 §2.1.2）；本卡显式在报告中标注该偏差。
+ *   - 显式生命周期迁移 API（POST /api/v1/asset-versions/:versionId/lifecycle）在**同一事务**内写
+ *     事件 + 投影 + 审计，且只接受本文件的合法迁移表。
+ *
+ * 审计事件名（冻结并登记在 docs/contracts/asset-lifecycle-events.md）：
+ *   ast.version.freeze / ast.version.evaluate / ast.version.approve / ast.version.publish /
+ *   ast.version.deprecate（既有 S2）/ ast.permission.grant / ast.permission.revoke / ast.type.register。
+ */
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { digestContent } from './compiler.js';
+import { auditAssetAllow, assetRouteHandler } from './assets/audit-service.js';
+import { actorOf, assetDenialError, assetError, requestIdOf } from './assets/identity.js';
+import { ASSET_V2_ACTIONS, requireAssetPermission } from './asset-permission.js';
+
+type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
+
+export const ASSET_LIFECYCLE_STATES = Object.freeze([
+  'DRAFT', 'VALIDATED', 'FROZEN', 'EVALUATED', 'APPROVED', 'PUBLISHED', 'DEPRECATED',
+] as const);
+export type AssetLifecycleState = (typeof ASSET_LIFECYCLE_STATES)[number];
+
+/** P0-1 §2.1.1 迁移表：其余迁移一律 409。 */
+export const ASSET_LIFECYCLE_TRANSITIONS: Record<AssetLifecycleState, readonly AssetLifecycleState[]> = Object.freeze({
+  DRAFT: Object.freeze(['VALIDATED'] as const),
+  VALIDATED: Object.freeze(['FROZEN', 'DRAFT'] as const),
+  FROZEN: Object.freeze(['EVALUATED', 'DEPRECATED'] as const),
+  EVALUATED: Object.freeze(['APPROVED', 'PUBLISHED', 'FROZEN', 'DEPRECATED'] as const),
+  APPROVED: Object.freeze(['PUBLISHED', 'EVALUATED', 'DEPRECATED'] as const),
+  PUBLISHED: Object.freeze(['DEPRECATED'] as const),
+  DEPRECATED: Object.freeze([] as const),
+});
+
+/** 版本级 API 允许请求的目标状态（DRAFT/VALIDATED 属于 draft 投影，不由版本 API 设置）。 */
+export const VERSION_LIFECYCLE_TARGETS = Object.freeze(['FROZEN', 'EVALUATED', 'APPROVED', 'PUBLISHED', 'DEPRECATED'] as const);
+export type VersionLifecycleTarget = (typeof VERSION_LIFECYCLE_TARGETS)[number];
+
+export const ASSET_LIFECYCLE_EVENT_TYPES: Record<AssetLifecycleState, string> = Object.freeze({
+  DRAFT: 'ASSET_VERSION_DRAFT',
+  VALIDATED: 'ASSET_VERSION_VALIDATED',
+  FROZEN: 'ASSET_VERSION_FROZEN',
+  EVALUATED: 'ASSET_VERSION_EVALUATED',
+  APPROVED: 'ASSET_VERSION_APPROVED',
+  PUBLISHED: 'ASSET_VERSION_PUBLISHED',
+  DEPRECATED: 'ASSET_VERSION_DEPRECATED',
+});
+
+/** 目标状态 → 审计 action（既有 S2 已冻结的情况复用既有名字，不发明同义事件）。 */
+export const ASSET_LIFECYCLE_AUDIT_ACTIONS: Record<AssetLifecycleState, string> = Object.freeze({
+  DRAFT: 'ast.version.freeze',
+  VALIDATED: 'ast.version.freeze',
+  FROZEN: 'ast.version.freeze',
+  EVALUATED: ASSET_V2_ACTIONS.lifecycleEvaluate,
+  APPROVED: ASSET_V2_ACTIONS.lifecycleApprove,
+  PUBLISHED: 'ast.version.publish',
+  DEPRECATED: 'ast.version.deprecate',
+});
+
+export const LIFECYCLE_TRANSITION_INVALID_CODE = 'ASSET_LIFECYCLE_TRANSITION_INVALID';
+export const LIFECYCLE_TARGET_INVALID_CODE = 'ASSET_LIFECYCLE_TARGET_INVALID';
+export const LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE = 'ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT';
+export const LIFECYCLE_APPROVAL_REQUIRED_CODE = 'ASSET_APPROVAL_REQUIRED';
+export const LIFECYCLE_APPROVAL_ID_REQUIRED_CODE = 'ASSET_APPROVAL_ID_REQUIRED';
+export const LIFECYCLE_EVALUATION_REQUIRED_CODE = 'ASSET_EVALUATION_REQUIRED';
+export const LIFECYCLE_VERSION_DEPRECATED_CODE = 'ASSET_VERSION_DEPRECATED';
+
+const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const iso = (value: unknown): string | null =>
+  value instanceof Date ? value.toISOString() : typeof value === 'string' && value ? value : null;
+
+export function isAssetLifecycleState(value: unknown): value is AssetLifecycleState {
+  return typeof value === 'string' && (ASSET_LIFECYCLE_STATES as readonly string[]).includes(value);
+}
+
+export function isLegalLifecycleTransition(from: unknown, to: unknown): boolean {
+  if (!isAssetLifecycleState(from) || !isAssetLifecycleState(to)) return false;
+  return ASSET_LIFECYCLE_TRANSITIONS[from].includes(to);
+}
+
+/**
+ * 事件回放：取最后一条事件的 to_state（事件按 occurred_at/event_id 升序传入）。
+ * 无事件时返回 null，由调用方回退到兼容投影推导（历史行没有事件，不伪造历史）。
+ */
+export function projectLifecycleState(events: Array<{ to_state?: unknown; toState?: unknown }>): AssetLifecycleState | null {
+  let state: AssetLifecycleState | null = null;
+  for (const event of events) {
+    const value = event?.to_state ?? event?.toState;
+    if (isAssetLifecycleState(value)) state = value;
+  }
+  return state;
+}
+
+/**
+ * 兼容投影推导（P0-1 §2.1.2 冻结规则）：
+ *   DEPRECATED（旧 status）→ DEPRECATED；definition active+current+eval passed → PUBLISHED；
+ *   eval passed → EVALUATED；其余 → FROZEN。
+ */
+export function deriveLifecycleState(
+  version: any,
+  definition: any,
+): { state: AssetLifecycleState; source: 'PROJECTION' | 'DERIVED' } {
+  if (isAssetLifecycleState(version?.lifecycle_state)) return { state: version.lifecycle_state, source: 'PROJECTION' };
+  if (version?.status === 'DEPRECATED') return { state: 'DEPRECATED', source: 'DERIVED' };
+  if (
+    definition?.status === 'active'
+    && definition?.current_version === version?.version
+    && version?.eval_status === 'passed'
+  ) return { state: 'PUBLISHED', source: 'DERIVED' };
+  if (version?.eval_status === 'passed') return { state: 'EVALUATED', source: 'DERIVED' };
+  return { state: 'FROZEN', source: 'DERIVED' };
+}
+
+export function eventView(row: any): Record<string, unknown> {
+  return {
+    eventId: row.event_id,
+    eventType: row.event_type,
+    tenantId: row.tenant_id,
+    assetId: row.asset_id,
+    assetVersionId: row.asset_version_id ?? null,
+    fromState: row.from_state ?? null,
+    toState: row.to_state,
+    actorType: row.actor_type,
+    actor: row.actor ?? null,
+    reason: row.reason ?? null,
+    approvalId: row.approval_id ?? null,
+    contentDigest: row.content_digest ?? null,
+    idempotencyKey: row.idempotency_key,
+    occurredAt: iso(row.occurred_at),
+  };
+}
+
+export function versionLifecycleView(input: {
+  version: any;
+  definition: any;
+  events: any[];
+  effective?: { state: AssetLifecycleState; source: 'PROJECTION' | 'DERIVED' };
+}): Record<string, unknown> {
+  const effective = input.effective ?? deriveLifecycleState(input.version, input.definition);
+  const replayed = projectLifecycleState(input.events);
+  return {
+    versionId: input.version.id,
+    assetId: input.version.asset_id,
+    version: input.version.version,
+    contentDigest: input.version.content_digest ?? null,
+    typeSchemaVersion: input.version.type_schema_version ?? null,
+    assetTypeCode: input.version.asset_type_code ?? null,
+    state: effective.state,
+    stateSource: effective.source,
+    replayedFromEvents: replayed,
+    allowedTransitions: (ASSET_LIFECYCLE_TRANSITIONS[effective.state] ?? [])
+      .filter((state) => (VERSION_LIFECYCLE_TARGETS as readonly string[]).includes(state)),
+    terminal: effective.state === 'DEPRECATED',
+    approvalId: input.version.approval_id ?? null,
+    legacy: {
+      versionStatus: input.version.status ?? null,
+      definitionStatus: input.definition?.status ?? null,
+      currentVersion: input.definition?.current_version ?? null,
+      evalStatus: input.version.eval_status ?? null,
+    },
+    lifecycleRevision: Number(input.version.lifecycle_revision ?? 1),
+    lifecycleStateAt: iso(input.version.lifecycle_state_at),
+    events: input.events.map(eventView),
+  };
+}
+
+async function loadLifecycleContext(db: Db, versionId: string): Promise<{ version: any; definition: any } | null> {
+  const row = (await db.query(
+    `SELECT av.*, ad.id AS definition_id, ad.status AS definition_status, ad.current_version,
+            ad.owner AS definition_owner, ad.tenant_id AS definition_tenant_id
+       FROM asset_version av JOIN asset_definition ad ON ad.id = av.asset_id
+      WHERE av.id=$1`,
+    [versionId],
+  )).rows[0];
+  if (!row) return null;
+  const definition = {
+    id: row.definition_id,
+    status: row.definition_status,
+    current_version: row.current_version,
+    owner: row.definition_owner,
+    tenant_id: row.definition_tenant_id,
+  };
+  return { version: row, definition };
+}
+
+async function withTransaction<T>(pool: Pool, work: (client: any) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export interface LifecycleTransitionRecord {
+  assetId: string;
+  versionId: string;
+  toState: AssetLifecycleState;
+  fromState: AssetLifecycleState | null;
+  eventType?: string;
+  action?: string;
+  actorType: string;
+  actorId: string;
+  requestId: string;
+  tenantId: string;
+  reason?: string | null;
+  approvalId?: string | null;
+  contentDigest?: string | null;
+  idempotencyKey: string;
+  safeReasonCode?: string;
+}
+
+/**
+ * 写一条生命周期事实（事件 + 投影 + 审计），幂等。
+ *
+ * 调用方必须已开启事务（`client`）；本函数只做追加写与投影更新，不做迁移合法性判断
+ * （合法性由 `transitionAssetVersionLifecycle` 在锁内判定；观察器只记录既有事实）。
+ */
+export async function recordLifecycleEvent(
+  client: any,
+  input: LifecycleTransitionRecord,
+): Promise<{ event: any; replayed: boolean }> {
+  const existing = (await client.query('SELECT * FROM asset_lifecycle_event WHERE idempotency_key=$1', [input.idempotencyKey])).rows[0];
+  if (existing) {
+    if (existing.asset_version_id !== input.versionId || existing.to_state !== input.toState) {
+      throw assetError(409, LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'the lifecycle idempotency key was used for a different transition', {
+        idempotencyKey: input.idempotencyKey,
+        existing: { versionId: existing.asset_version_id, toState: existing.to_state },
+        requested: { versionId: input.versionId, toState: input.toState },
+      });
+    }
+    return { event: existing, replayed: true };
+  }
+
+  const eventId = `ale.${randomUUID()}`;
+  const occurredAt = new Date().toISOString();
+  const inserted = (await client.query(
+    `INSERT INTO asset_lifecycle_event
+       (event_id, idempotency_key, tenant_id, asset_id, asset_version_id, event_type, from_state, to_state,
+        actor_type, actor, reason, approval_id, content_digest, occurred_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+     ON CONFLICT (idempotency_key) DO NOTHING
+     RETURNING *`,
+    [
+      eventId, input.idempotencyKey, input.tenantId, input.assetId, input.versionId,
+      input.eventType ?? ASSET_LIFECYCLE_EVENT_TYPES[input.toState], input.fromState, input.toState,
+      input.actorType, input.actorId, input.reason ?? null, input.approvalId ?? null,
+      input.contentDigest ?? null, occurredAt,
+    ],
+  )).rows[0];
+  if (!inserted) {
+    const current = (await client.query('SELECT * FROM asset_lifecycle_event WHERE idempotency_key=$1', [input.idempotencyKey])).rows[0];
+    if (!current || current.to_state !== input.toState || current.asset_version_id !== input.versionId) {
+      throw assetError(409, LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'concurrent lifecycle write with a conflicting fact', {
+        idempotencyKey: input.idempotencyKey,
+      });
+    }
+    return { event: current, replayed: true };
+  }
+
+  // 投影：只写 lifecycle_state，绝不把生命周期词表写进旧 status（P0-1 C7）。
+  // DEPRECATED 是唯一需要同步旧 status 的语义点（引用保护继续按 asset_version.status 生效）；
+  // 已有 deprecated_by/deprecation_reason 不被覆盖（COALESCE），lifecycle_revision 每笔真实迁移只 +1。
+  const legacyDeprecation = input.toState === 'DEPRECATED';
+  await client.query(
+    `UPDATE asset_version
+        SET lifecycle_state=$2,
+            lifecycle_state_at=$3::timestamptz,
+            lifecycle_revision = lifecycle_revision + CASE
+              WHEN lifecycle_state IS DISTINCT FROM $2 OR ($4::boolean AND status <> 'DEPRECATED') THEN 1 ELSE 0 END,
+            status = CASE WHEN $4::boolean AND status <> 'DEPRECATED' THEN 'DEPRECATED' ELSE status END,
+            deprecated_at = CASE WHEN $4::boolean AND status <> 'DEPRECATED' THEN COALESCE(deprecated_at, now()) ELSE deprecated_at END,
+            deprecated_by = CASE WHEN $4::boolean AND status <> 'DEPRECATED' THEN COALESCE(deprecated_by, $5) ELSE deprecated_by END,
+            deprecation_reason = CASE WHEN $4::boolean AND status <> 'DEPRECATED' THEN COALESCE(deprecation_reason, $6) ELSE deprecation_reason END
+      WHERE id=$1`,
+    [input.versionId, input.toState, occurredAt, legacyDeprecation, input.actorId, input.reason ?? null],
+  );
+  if (input.toState === 'APPROVED' && isNonEmptyString(input.approvalId)) {
+    await client.query('UPDATE asset_version SET approval_id=$2 WHERE id=$1', [input.versionId, input.approvalId]);
+  }
+  // PUBLISHED：definition 的兼容投影（现有 publish 路由同样维护 current_version/status）。
+  if (input.toState === 'PUBLISHED') {
+    await client.query(
+      `UPDATE asset_definition ad
+          SET status='active', current_version=av.version, updated_at=now()
+         FROM asset_version av
+        WHERE av.id=$1 AND ad.id=av.asset_id`,
+      [input.versionId],
+    );
+  }
+
+  const payload = {
+    assetId: input.assetId,
+    assetVersionId: input.versionId,
+    fromState: input.fromState,
+    toState: input.toState,
+    eventId: inserted.event_id,
+    approvalId: input.approvalId ?? null,
+    contentDigest: input.contentDigest ?? null,
+    reason: input.reason ?? null,
+  };
+  await auditAssetAllow(client, {
+    tenantId: input.tenantId,
+    action: input.action ?? ASSET_LIFECYCLE_AUDIT_ACTIONS[input.toState],
+    resourceType: 'asset_version',
+    resourceId: input.versionId,
+    safeReasonCode: input.safeReasonCode ?? `ASSET_VERSION_${input.toState}`,
+    actorType: input.actorType,
+    actorId: input.actorId,
+    requestId: input.requestId,
+    payload,
+    payloadHash: digestContent(payload),
+    classification: 'internal',
+  });
+  return { event: inserted, replayed: false };
+}
+
+/** 单独的审计写入（用于评估失败等“没有生命周期迁移但必须留痕”的事实）。 */
+export async function writeLifecycleAudit(
+  client: any,
+  input: { tenantId: string; action: string; resourceId: string; actorType: string; actorId: string; requestId: string; safeReasonCode: string; payload: unknown },
+): Promise<void> {
+  await auditAssetAllow(client, {
+    tenantId: input.tenantId,
+    action: input.action,
+    resourceType: 'asset_version',
+    resourceId: input.resourceId,
+    safeReasonCode: input.safeReasonCode,
+    actorType: input.actorType,
+    actorId: input.actorId,
+    requestId: input.requestId,
+    payload: input.payload,
+    payloadHash: digestContent(input.payload),
+    classification: 'internal',
+  });
+}
+
+/** 评估通过且绑定同一 content_digest 才允许 EVALUATED / PUBLISHED（复用一期同 digest 门禁）。 */
+async function passedEvaluationForVersion(db: Db, version: any): Promise<any | null> {
+  if (!version?.content_digest) return null;
+  return (await db.query(
+    `SELECT id FROM asset_evaluation_runs
+      WHERE asset_version_id=$1 AND content_digest=$2 AND status='passed'
+      ORDER BY finished_at DESC NULLS LAST, created_at DESC LIMIT 1`,
+    [version.id, version.content_digest],
+  )).rows[0] ?? null;
+}
+
+function normalizeTarget(value: unknown): VersionLifecycleTarget {
+  if (typeof value !== 'string' || !(VERSION_LIFECYCLE_TARGETS as readonly string[]).includes(value.trim().toUpperCase())) {
+    throw assetError(422, LIFECYCLE_TARGET_INVALID_CODE, `lifecycle target must be one of ${VERSION_LIFECYCLE_TARGETS.join('/')}`, {
+      field: 'to', allowed: [...VERSION_LIFECYCLE_TARGETS],
+    });
+  }
+  return value.trim().toUpperCase() as VersionLifecycleTarget;
+}
+
+async function requiresApproval(db: Db, assetTypeCode: unknown): Promise<boolean> {
+  if (!isNonEmptyString(assetTypeCode)) return false;
+  const row = (await db.query('SELECT lifecycle_policy FROM asset_type WHERE code=$1', [assetTypeCode.trim()])).rows[0];
+  return row?.lifecycle_policy?.requiresApproval === true;
+}
+
+/** GET /api/v1/asset-versions/:versionId/lifecycle —— 状态投影 + 事件历史（需要 VIEW）。 */
+export async function getAssetVersionLifecycle(pool: Pool, req: any): Promise<Record<string, unknown>> {
+  const versionId = String(req.params.versionId);
+  const ctx = await loadLifecycleContext(pool, versionId);
+  if (!ctx) {
+    throw assetDenialError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found', {
+      action: 'ast.version.read', resourceType: 'asset_version', resourceId: versionId,
+    }, 'unknown');
+  }
+  const assetRow = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [ctx.version.asset_id])).rows[0];
+  await requireAssetPermission(pool, req, {
+    assetId: ctx.version.asset_id,
+    versionId,
+    level: 'VIEW',
+    action: 'ast.version.read',
+    resourceType: 'asset_version',
+    resourceId: versionId,
+    requestedTenant: (req.query as any)?.tenantId,
+    assetRow,
+  });
+  const events = (await pool.query(
+    'SELECT * FROM asset_lifecycle_event WHERE asset_version_id=$1 ORDER BY occurred_at, event_id',
+    [versionId],
+  )).rows;
+  return versionLifecycleView({ version: ctx.version, definition: ctx.definition, events });
+}
+
+/**
+ * POST /api/v1/asset-versions/:versionId/lifecycle —— 显式生命周期迁移（需要 MAINTAIN，human）。
+ * body：`{ to, reason?, approvalId?, idempotencyKey?, tenantId? }`
+ * 同一事务内：锁定版本行 → 校验合法迁移与门禁 → 写事件 → 更新投影 → 写审计。
+ */
+export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Promise<Record<string, unknown>> {
+  const versionId = String(req.params.versionId);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const target = normalizeTarget(body.to ?? body.state ?? body.lifecycleState);
+  const ctx = await loadLifecycleContext(pool, versionId);
+  if (!ctx) {
+    throw assetDenialError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found', {
+      action: ASSET_LIFECYCLE_AUDIT_ACTIONS[target], resourceType: 'asset_version', resourceId: versionId,
+    }, 'unknown');
+  }
+  const assetRow = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [ctx.version.asset_id])).rows[0];
+  const { tenantId, actor } = await requireAssetPermission(pool, req, {
+    assetId: ctx.version.asset_id,
+    versionId,
+    level: 'MAINTAIN',
+    action: ASSET_LIFECYCLE_AUDIT_ACTIONS[target],
+    resourceType: 'asset_version',
+    resourceId: versionId,
+    requestedTenant: body.tenantId,
+    assetRow,
+    requireHuman: true,
+  });
+  const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 500) : null;
+  if (body.reason !== undefined && body.reason !== null && typeof body.reason !== 'string') {
+    throw assetError(422, 'ASSET_LIFECYCLE_REASON_INVALID', 'reason must be a string');
+  }
+  const approvalId = isNonEmptyString(body.approvalId) ? body.approvalId.trim() : null;
+
+  if (target === 'APPROVED' && !approvalId) {
+    throw assetError(422, LIFECYCLE_APPROVAL_ID_REQUIRED_CODE, 'APPROVED requires the SEC approvalId bound to this version', { field: 'approvalId' });
+  }
+  if (target === 'PUBLISHED' && ctx.version.status === 'DEPRECATED') {
+    throw assetError(409, LIFECYCLE_VERSION_DEPRECATED_CODE, `version ${versionId} is deprecated and cannot be published`);
+  }
+  if (target === 'EVALUATED' || target === 'PUBLISHED') {
+    if (ctx.version.eval_status !== 'passed' && !(await passedEvaluationForVersion(pool, ctx.version))) {
+      throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'a passed evaluation for this exact asset digest is required before EVALUATED/PUBLISHED');
+    }
+  }
+  if (target === 'PUBLISHED' && (await requiresApproval(pool, ctx.version.asset_type_code ?? assetRow?.asset_type_code))) {
+    if (!approvalId) throw assetError(409, LIFECYCLE_APPROVAL_REQUIRED_CODE, 'this asset type requires an approval before PUBLISHED', { field: 'approvalId' });
+  }
+
+  const effective = deriveLifecycleState(ctx.version, ctx.definition);
+  const transitionKey = effective.state === target
+    ? `asset-lifecycle:${versionId}:adopt:${target}`
+    : `asset-lifecycle:${versionId}:${effective.state}->${target}`;
+  const idempotencyKey = isNonEmptyString(body.idempotencyKey) ? body.idempotencyKey.trim() : transitionKey;
+
+  const result = await withTransaction(pool, async (client) => {
+    // 锁行后重算，避免并发下用过期状态做判定。
+    const locked = (await client.query('SELECT * FROM asset_version WHERE id=$1 FOR UPDATE', [versionId])).rows[0];
+    if (!locked) throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+    const definition = (await client.query('SELECT * FROM asset_definition WHERE id=$1', [locked.asset_id])).rows[0];
+    const current = deriveLifecycleState(locked, definition);
+    if (current.state !== target && !isLegalLifecycleTransition(current.state, target)) {
+      throw assetError(409, LIFECYCLE_TRANSITION_INVALID_CODE, `illegal lifecycle transition ${current.state} -> ${target}`, {
+        from: current.state, to: target, allowed: [...(ASSET_LIFECYCLE_TRANSITIONS[current.state] ?? [])],
+      });
+    }
+    // 已处于目标状态：若事件历史里已有该事实 → 幂等回放（不重复写事件/审计）；
+    // 否则是历史行/既有路由留下的状态（无事件）→ 记一条 fromState=null 的“采纳”事件，不伪造迁移。
+    if (current.state === target) {
+      const existingEvent = (await client.query(
+        'SELECT 1 FROM asset_lifecycle_event WHERE asset_version_id=$1 AND to_state=$2 LIMIT 1',
+        [versionId, target],
+      )).rows[0];
+      if (existingEvent) {
+        const replayedEvents = (await client.query(
+          'SELECT * FROM asset_lifecycle_event WHERE asset_version_id=$1 ORDER BY occurred_at, event_id',
+          [versionId],
+        )).rows;
+        return {
+          ...versionLifecycleView({ version: locked, definition, events: replayedEvents }),
+          idempotentReplay: true,
+        };
+      }
+    }
+    const written = await recordLifecycleEvent(client, {
+      assetId: locked.asset_id,
+      versionId,
+      toState: target,
+      fromState: current.state === target ? null : current.state,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId: requestIdOf(req),
+      tenantId,
+      reason,
+      approvalId,
+      contentDigest: locked.content_digest ?? null,
+      idempotencyKey,
+      safeReasonCode: `ASSET_VERSION_${target}`,
+    });
+    const fresh = (await client.query('SELECT * FROM asset_version WHERE id=$1', [versionId])).rows[0];
+    const events = (await client.query(
+      'SELECT * FROM asset_lifecycle_event WHERE asset_version_id=$1 ORDER BY occurred_at, event_id',
+      [versionId],
+    )).rows;
+    return {
+      ...versionLifecycleView({ version: fresh, definition, events }),
+      idempotentReplay: written.replayed,
+    };
+  });
+  return result;
+}
+
+// ==================== 既有路由的生命周期/审计观察器 ====================
+
+const FREEZE_ASSET_VERSION_PATH = /^\/api\/v1\/assets\/[^/]+\/versions$/;
+const FREEZE_DRAFT_PATH = /^\/api\/v1\/assets\/[^/]+\/drafts\/[^/]+\/freeze$/;
+const PUBLISH_PATH = /^\/api\/v1\/assets\/[^/]+\/versions\/[^/]+\/publish$/;
+const EVALUATION_PATH = /^\/api\/v1\/asset-evaluation-runs$/;
+
+function parsePayload(payload: unknown): any | null {
+  if (payload === null || payload === undefined) return null;
+  if (typeof payload === 'object' && !Buffer.isBuffer(payload)) return payload;
+  const text = Buffer.isBuffer(payload) ? payload.toString('utf8') : String(payload);
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function observeFreeze(pool: Pool, req: any, version: any): Promise<void> {
+  if (!isNonEmptyString(version?.id)) return;
+  const ctx = await loadLifecycleContext(pool, version.id);
+  if (!ctx) return;
+  const effective = deriveLifecycleState(ctx.version, ctx.definition);
+  // 新冻结版本必须是 FROZEN；其它状态说明已有更强事实，观察器不回调历史。
+  if (effective.state !== 'FROZEN') return;
+  const actor = actorOf(req);
+  await withTransaction(pool, async (client) => {
+    await recordLifecycleEvent(client, {
+      assetId: ctx.version.asset_id,
+      versionId: ctx.version.id,
+      toState: 'FROZEN',
+      fromState: null,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId: requestIdOf(req),
+      tenantId: ctx.definition.tenant_id,
+      reason: 'asset version frozen via existing freeze route',
+      contentDigest: ctx.version.content_digest ?? null,
+      idempotencyKey: `asset-lifecycle:freeze:${ctx.version.id}:${ctx.version.content_digest ?? 'no-digest'}`,
+      safeReasonCode: 'ASSET_VERSION_FROZEN',
+    });
+  });
+}
+
+async function observeEvaluation(pool: Pool, req: any, run: any): Promise<void> {
+  if (!isNonEmptyString(run?.asset_version_id)) return;
+  const ctx = await loadLifecycleContext(pool, run.asset_version_id);
+  if (!ctx) return;
+  const actor = actorOf(req);
+  const passed = run.status === 'passed';
+  const payload = {
+    evaluationRunId: run.id ?? null,
+    assetVersionId: ctx.version.id,
+    status: run.status ?? null,
+    datasetVersion: run.dataset_version ?? null,
+    gateVersion: run.gate_version ?? null,
+    contentDigest: run.content_digest ?? null,
+  };
+  await withTransaction(pool, async (client) => {
+    const effective = deriveLifecycleState(ctx.version, ctx.definition);
+    if (passed && effective.state === 'FROZEN') {
+      await recordLifecycleEvent(client, {
+        assetId: ctx.version.asset_id,
+        versionId: ctx.version.id,
+        toState: 'EVALUATED',
+        fromState: 'FROZEN',
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        requestId: requestIdOf(req),
+        tenantId: ctx.definition.tenant_id,
+        reason: 'typed evaluation passed and bound to the frozen content digest',
+        contentDigest: ctx.version.content_digest ?? null,
+        idempotencyKey: `asset-lifecycle:evaluate:${ctx.version.id}:${ctx.version.content_digest ?? 'no-digest'}:${run.id ?? 'latest'}`,
+        safeReasonCode: 'ASSET_EVALUATION_PASSED',
+      });
+      return;
+    }
+    // 评估失败 / 已评估后重跑 / 已废弃：不迁移生命周期，但评估事实必须留痕（Manager C4）。
+    await writeLifecycleAudit(client, {
+      tenantId: ctx.definition.tenant_id,
+      action: ASSET_V2_ACTIONS.lifecycleEvaluate,
+      resourceId: ctx.version.id,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId: requestIdOf(req),
+      safeReasonCode: passed ? 'ASSET_EVALUATION_ALREADY_CURRENT' : 'ASSET_EVALUATION_FAILED',
+      payload,
+    });
+  });
+}
+
+async function observePublish(pool: Pool, req: any, version: any): Promise<void> {
+  if (!isNonEmptyString(version?.id)) return;
+  const ctx = await loadLifecycleContext(pool, version.id);
+  if (!ctx) return;
+  const effective = deriveLifecycleState(ctx.version, ctx.definition);
+  if (effective.state === 'DEPRECATED') return;
+  const actor = actorOf(req);
+  await withTransaction(pool, async (client) => {
+    let from = effective.state;
+    if (from === 'FROZEN') {
+      // 现有 publish 路由要求同 digest 的 passed 评估；把这条既有事实补记为 EVALUATED 事件，
+      // 使事件序列保持合法（FROZEN→EVALUATED→PUBLISHED），不伪造评估结果。
+      await recordLifecycleEvent(client, {
+        assetId: ctx.version.asset_id,
+        versionId: ctx.version.id,
+        toState: 'EVALUATED',
+        fromState: 'FROZEN',
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        requestId: requestIdOf(req),
+        tenantId: ctx.definition.tenant_id,
+        reason: 'evaluation observed while publishing (publish requires a passed digest-bound evaluation)',
+        contentDigest: ctx.version.content_digest ?? null,
+        idempotencyKey: `asset-lifecycle:evaluate:${ctx.version.id}:${ctx.version.content_digest ?? 'no-digest'}:publish-observed`,
+        safeReasonCode: 'ASSET_EVALUATION_PASSED',
+      });
+      from = 'EVALUATED';
+    }
+    if (from !== 'EVALUATED' && from !== 'APPROVED' && from !== 'PUBLISHED') return;
+    await recordLifecycleEvent(client, {
+      assetId: ctx.version.asset_id,
+      versionId: ctx.version.id,
+      toState: 'PUBLISHED',
+      fromState: from === 'PUBLISHED' ? null : from,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId: requestIdOf(req),
+      tenantId: ctx.definition.tenant_id,
+      reason: 'asset version published via existing publish route',
+      contentDigest: ctx.version.content_digest ?? null,
+      idempotencyKey: `asset-lifecycle:publish:${ctx.version.id}:${ctx.version.content_digest ?? 'no-digest'}`,
+      safeReasonCode: 'ASSET_VERSION_PUBLISHED',
+    });
+  });
+}
+
+/**
+ * 在既有冻结/评估/发布路由成功响应后补齐生命周期事件与审计。
+ * 偏差：观察器在 onSend 中运行，与业务写不同事务（既有路由不在 P0-2 可改范围）；
+ * P0-4 把发布/冻结审计并入其事务后，本观察器只作为兼容兜底（幂等，不会重复记账）。
+ */
+export function installAssetVersionLifecycleObserver(app: FastifyInstance, pool: Pool): void {
+  app.addHook('onSend', async (req: any, reply: any, payload: unknown) => {
+    try {
+      if (req.method !== 'POST') return payload;
+      const status = Number(reply?.statusCode ?? reply?.raw?.statusCode ?? 200);
+      if (!Number.isFinite(status) || status < 200 || status >= 300) return payload;
+      const path = String(req.url ?? '').split('?')[0];
+      if (FREEZE_ASSET_VERSION_PATH.test(path) || FREEZE_DRAFT_PATH.test(path)) {
+        const body = parsePayload(payload);
+        if (body) await observeFreeze(pool, req, body);
+      } else if (PUBLISH_PATH.test(path)) {
+        const body = parsePayload(payload);
+        if (body) await observePublish(pool, req, body);
+      } else if (EVALUATION_PATH.test(path)) {
+        const body = parsePayload(payload);
+        if (body) await observeEvaluation(pool, req, body);
+      }
+    } catch (error) {
+      req.log?.warn?.({ err: error }, 'asset lifecycle observer skipped');
+    }
+    return payload;
+  });
+}
+
+/** 显式生命周期 API（查询 + 迁移）。 */
+export function registerAssetLifecycleRoutes(app: FastifyInstance, pool: Pool): void {
+  app.get('/api/v1/asset-versions/:versionId/lifecycle', assetRouteHandler(pool, (req) => getAssetVersionLifecycle(pool, req)));
+  app.post('/api/v1/asset-versions/:versionId/lifecycle', assetRouteHandler(pool, (req) => transitionAssetVersionLifecycle(pool, req)));
+}

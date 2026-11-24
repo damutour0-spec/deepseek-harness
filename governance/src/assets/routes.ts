@@ -22,6 +22,7 @@ import {
   createShareGrant, getShareGrant, listShareGrants, revokeShareGrant,
 } from './share-grant-service.js';
 import { deprecateAssetVersion } from './version-lifecycle.js';
+import { registerAssetV2 } from '../asset-v2.js';
 
 function denialTenant(req: any): string {
   const auth = req?.auth ?? {};
@@ -65,4 +66,9 @@ export function registerAssetIdentityRoutes(app: FastifyInstance, pool: Pool): v
     }
     return listAssetAuditEvents(pool, req, { tenantIds: scope });
   }));
+
+  // ==================== EAAGP-PHASE2-P0 / P0-2：Asset Model V2 ====================
+  // 类型注册/查询/校验入口 + 最小 AssetPermission + AssetVersion 生命周期投影/审计补齐。
+  // 只新增族与事件，不改既有资产路由语义（P0-1 §9.1）。
+  registerAssetV2(app, pool);
 }
