@@ -10,7 +10,7 @@
 ## 0. 结论摘要
 
 1. **路线正确，建议按 A（Asset Center V2 + Ontology M1 优先）推进**，MKT 产品层后置；一期已具备“资产→版本→组合→构建→发布→分配→会话→执行”闭环，二期缺口集中在**类型化资产**与**语义深度**，不是重做平台。
-2. **Asset Model V2 = 统一元数据 + 类型化详情 + 有界 JSONB**：保留 `asset_definition/asset_version` 作为身份与不可变版本，新增 `asset_type/asset_type_schema/asset_artifact/asset_permission/asset_lifecycle_event` 与各类型详情表；禁止把整份文档/图谱塞进单个 `content` JSONB。
+2. **Asset Model V2 = 统一元数据 + 类型化详情 + 有界 JSONB**：保留 `asset_definition/asset_version` 作为身份与不可变版本；**一期已有多类类型化细节表（Ontology/Knowledge/Tool/Schema/Context/Skill，见 §1.3）**，V2 是在其上补“版本快照桥接 + 类型注册 + 编译契约”，不是另造第二套；新增 `asset_type/asset_type_schema/asset_artifact/asset_permission/asset_lifecycle_event`；禁止把整份文档/图谱塞进单个 `content` JSONB。
 3. **Ontology M1 采用声明式 YAML + 编译产物（JSON）+ PostgreSQL**：六类结构（Domain/ObjectType/Property/Relation/Action/Rule）；`sourceDigest` 与 `compiledDigest` 分离；通过 `SessionManifest` 的 **`ONTOLOGY` + `ARTIFACT`** 交付；节点 `loadReport` 回报版本/digest；M1 **不**引入图数据库、Studio、语义查询引擎。
 4. **两个兼容性关键点必须先决**：① 现有 Ontology Studio 是 OWL 风格的 JSON 草稿，和新 M1 声明式 YAML 是**两种 schema version**，不能互相改写；② 旧节点会拒绝未知 Manifest entry，`ONTOLOGY` 必须走**能力协商/版本门禁**，不能直接默认下发。
 5. **权限四层不能混**：AssetPermission（ASSET，资产维护）、Grant（MKT，产品使用关系）、Approval（SEC，一次性审批事实）、PolicyDecision（SEC，逐次访问/工具调用）；Ontology 注入 ≠ 数据访问授权。
@@ -37,7 +37,7 @@
 | 会话交付 | `SessionManifest` `ENTRY_TYPES`：ROLE/SKILL/TOOL/KB/POLICY/MODEL/MEMORY/RUNTIME；`DELIVERY_BY_TYPE`（SKILL→ARTIFACT，TOOL→GATEWAY/CONNECTOR/CONFIG 等）（`delivery/session-manifest.ts` L109–130；`node-agent/session-protocol.mjs` L19–30） | ✅ 已实现 |
 | 节点装载 | 节点装载器对任意 `delivery=ARTIFACT` 条目走通用 artifact fetch/写盘/摘要校验；`ready-evidence.ts` 校验 loaded 条目 version/digest | ✅ 已实现（通用路径已存在） |
 | ARTIFACT 内容 | `GET /api/v1/market/sessions/:sessionId/entries/:entryRef/content`；**当前字节生成硬编码 SKILL payload**（`session-artifact-content.ts` L132–135/L220–259） | ⚠️ 仅 SKILL |
-| 类型化 Studio（草稿层） | Ontology Studio（OWL 风格 `objectTypes/functions/actions/mappings` + 校验 `studio-validation.ts` L76–92；`modeling_sessions`）；Knowledge（documents/chunks/parser/acl/search runs/snapshots）；Tool（connector/bindings/fixtures）；Context（provider/preview/snapshot）；Schema import；Skill bundle | ◐ 草稿/辅助表，**未绑定 AssetVersion 的类型化详情** |
+| 类型化 Studio / 细节表 | **已存在**（见 §1.3）：Ontology（`ontology_details/terms/relations/imports/mappings/mapping_reviews/candidate_suggestions` + `modeling_sessions`/OWL 草稿）；Knowledge（`knowledge_sources/snapshots/documents/chunks/parser_configs/acl_rules/search_runs/search_feedback`、`knowledge_studio_snapshots`）；Tool（`tool_dependencies`、`tool_connector_bindings`、`tool_runtime_bindings`、`tool_test_fixtures`、`connector*`）；Schema（`schema_details/imports/validations/schema_field_bindings`）；Context（`context_provider_definitions/preview_runs/snapshots`）；Skill（`skill_bundle/trigger_scenarios/regression_fixtures/mutex_rules`） | ◐ **已实现但多为 draft/当前态/辅助表**；未统一绑定 AssetVersion 冻结，Studio 与 Freeze/Build/Manifest 尚未闭环 |
 | MKT（一期） | `market_listing/market_listing_revision/market_grant/market_session`；Listing 状态 DRAFT/IN_REVIEW/PUBLISHED/REJECTED/UNLISTED；Grant 引用 listing/revision/role_package/release | ◐ 有 Listing/Grant，**无 AgentPackage/Application/Subscription** |
 | 安全 | PDP `evaluateDecision` + Principal/Policy/Decision 模型（`pdp.ts`）；PEP shadow/enforce 按路由（`pep.ts`）；`authorization_decisions`、`policy_versions/policy`、`approval/approvals/approval_decisions` | ✅ 已实现（资产级权限未落地） |
 
@@ -46,7 +46,7 @@
 | 缺口 | 现状 | 二期目标 | 标签 |
 |---|---|---|---|
 | AssetType Registry | `kind` 自由文本；`docs/assets/asset.schema.json` 的 enum 与代码实际 kind 已漂移（tool/skill/ontology/knowledge/schema/mapping/sourcemodel） | 注册表 + 类型 schema 版本 + compiler/evaluator/adapter 注册 | 🧭 计划 |
-| 类型化详情 | 内容全在 `asset_version.schema/source`；Studio 辅助表不随 AssetVersion 冻结 | `ontology_*`/`knowledge_*`/`tool_*`/`context_*` 详情表 | 🧭 计划 |
+| 类型化详情 | 细节表已存在（§1.3），但多数按 `draft_id`/`asset_id` 存当前态，不是版本快照；通用 freeze 不读它们 | 版本快照桥接（`ontology_spec` 等）+ freeze adapter；保留现有表做 authoring | 🧭 计划 |
 | Ontology 交付 | 无 `ONTOLOGY` Manifest type；artifact 路由只服务 SKILL；无 YAML compiler / sourceDigest / compiledDigest | M1 声明式 Ontology + ARTIFACT 交付 + loadReport | 🧭 计划 |
 | 依赖类型语义 | 仅通用边，无按类型的允许关系/兼容策略 | 类型感知依赖 + 闭包规则 | 🧭 计划 |
 | 资产权限 | 仅 `asset_version.acl` JSONB，无 `asset_permission` 表/统一强制点 | 最小 AssetPermission（读/编辑/维护/发布） | 🧭 计划 |
@@ -54,6 +54,167 @@
 | 外部引擎 | `governance/package.json` 仅 casbin/fastify/nats/pg；无 YAML/JSON Schema 库，无 RAGFlow/OpenMetadata/ContextForge/Kong/Vault/OTel 依赖 | 选型 + Adapter 契约，不绑死实现 | 🧭 计划 |
 
 > 结论：二期不是“从零建 Asset Center”，而是把一期已有的**资产/版本/依赖/构建/交付**底座**类型化、契约化、可扩展化**。
+
+### 1.3 现有实现盘点 → V2 目标 → 差距/复用/改造（2026-11-24 补充）
+
+> 本节回应 Manager 补充盘点，作为 §2~§8 的“现状约束”。**原则：已有表/模块优先复用；新增只做“版本快照桥接/类型注册/编译交付”，不并行造第二套资产目录或第二套 Studio。**
+
+#### 1.3.1 统一资产底座：保留 + 扩展（不重建）
+
+| 既有表/模块 | 现状要点 | V2 处理 |
+|---|---|---|
+| `asset_definition` | 身份、`kind`、owner、tenant、current_version、status | **保留**；加 `asset_type_code`/`labels`（可选）；`kind` 降为兼容别名，不再作为类型 SoT |
+| `asset_version` | 不可变内容、`content_digest/schema/deps/acl/source`、draft/variant 溯源 | **保留**；加 `type_schema_version/source_digest/compiled_digest/compiler_version`（§2.4.1）；旧字段不回填/不改写 |
+| `variant` | 父版本 + overlay/merge_rules | **保留**；V2 类型详情随父版本快照，不单独复制 |
+| `asset_drafts` | draft 内容/name/revision/optimistic lock | **保留**；加 `asset_type_code/schema_version/validation`；作为 Studio 编辑入口 |
+| `asset_dependencies` | 精确版本边、relation/path/required/compat/review | **保留为版本图权威**；加 `target_type_code/relation_class/declared_digest`；Studio 的 draft 依赖冻结时必须汇入这里 |
+| `asset_evaluation_runs` | 技术评估 checks/status/dataset/gate | **保留**；加 evaluator set/version/binding；评估绑定 digest 复用 |
+| `asset_audit_event` | 审计链/序列/actor/resource/outcome/safe_reason_code/request_id | **保留为唯一审计链**；扩展 resource_type/action，不建第二套审计 |
+| `asset_health_snapshots` | tool/connector/runtime × config/connectivity/auth/capability/runtime 健康 | **保留**；V2 复用为 Tool/Connector 健康；Ontology/Knowledge M1 不扩 health |
+| `asset_candidates` | 从 TaskRun 收集候选资产（sanitize/generalize/review/regression 门禁） | **保留**；可作为 Agent 辅助生成 Ontology/Knowledge 候选的入口，不另造候选管道 |
+| `role_package`/`role_package_assets`/`build_artifact`/`package_release`/`release_manifest` | 组合、闭包、构建、签名发布 | **保留**；扩展 `usage_type='ontologies'`、BuildArtifact 闭包含新类型、ReleaseManifest entry 映射 |
+| `market_session*`/`market_lease`/`task_run*` | 运行时会话/租约/任务 | **保留**；只加 `ONTOLOGY` 交付，不改 C2 语义 |
+
+#### 1.3.2 类型化细节表：已存在，按“authoring / version snapshot”分层
+
+| 域 | 既有表（代码事实） | 现状语义 | V2 处理（复用/加列/新桥接） |
+|---|---|---|---|
+| **Ontology** | `ontology_details(asset_id PK, namespace, version, status, revision)`；`ontology_terms(stable_uri, version_uri, label, data_type, replaced_by)`；`ontology_relations(from/to/cardinality)`；`ontology_imports(imported_ontology_id, imported_version)`；`ontology_mappings`/`ontology_mapping_reviews`/`ontology_candidate_suggestions`（`migration-v40-ontology-s5.sql`） | **当前态/authoring**，按 `asset_id`/`ontology_id` 存；`terms` 有术语版本，但表本身不是 AssetVersion 快照 | **保留 authoring**；新增 `ontology_spec` 作为**版本快照**（§2.4.4）；`ontology_imports` 冻结时映射为 `asset_dependencies`（relation_class=`imports`）；`terms/mappings/reviews` M1 不要求，作为 OWL/术语治理能力保留 |
+| **Knowledge** | `knowledge_sources`/`knowledge_snapshots`（source/snapshot/digest）；`knowledge_documents`/`knowledge_document_chunks`/`knowledge_parser_configs`/`knowledge_acl_rules`/`knowledge_search_runs`/`knowledge_search_feedback`；`knowledge_studio_snapshots`（`draft_id` scope） | **draft/current 或外部索引快照**；documents/chunks 按 `draft_id`，不是 AssetVersion | **保留**；新增薄桥接 `knowledge_version(asset_version_id, snapshot_id, parser_digest, acl_digest, index_build_ref)`（P1，见 §2.4）；不把文档/chunk 搬进 AssetVersion |
+| **Tool** | `tool_dependencies(draft_id, asset_id, version_id, relation_type)`；`tool_connector_bindings`；`tool_runtime_bindings(tool_asset_id, tool_version_id, connector_id, runtime_binding, risk...)`；`tool_test_fixtures`；`connector*`（`migration-p2-tool-dependencies.sql`、`migration-v39-tool-connector-s3.sql`、`migration-v31-studio-backends.sql`） | draft 依赖 + 运行绑定；`tool_runtime_bindings` 已带 `tool_version_id` | **保留**；冻结时把 `tool_dependencies` 汇入 `asset_dependencies`；`tool_runtime_bindings` 作为 Tool 版本执行配置（version-scoped）；`connector` 复用为 external instance |
+| **Schema** | `schema_details(asset_id, dialect/version)`；`schema_imports(schema_version_id, imported_version_id)`；`schema_validations`；`schema_field_bindings`（`migration-v44-schema-s4.sql`） | `details` 当前态；`imports/validations/bindings` 已 version-scoped | **保留**；`schema_imports` 与 `asset_dependencies` 双向一致性在冻结时校验；`schema_details` 继续 authoring |
+| **Context** | `context_provider_definitions`（全局 provider）；`context_preview_runs`；`context_snapshots(task_run_id)`（`migration-v31-context-studio.sql`/`migration-v31-detailed.sql`） | provider 全局配置；preview/snapshot 运行态 | **保留**；新增 `context_version(asset_version_id, provider_id, config_digest, acl_digest)` 薄桥接（P2）；provider 定义复用，不另造 Context 引擎 |
+| **Skill** | `skill_bundle(asset_version_id)`；`skill_trigger_scenarios`/`skill_regression_fixtures`/`skill_mutex_rules` | **已是 AssetVersion-oriented** | **保留**；Skill 是 V2 的现成范式（bundle + version + artifact） |
+| **Studio 基础设施** | `studio_validation_runs`/`studio_test_runs`/`studio_review_decisions`（draft scope）；`modeling_sessions`/`domain-studios` OWL 产物 | 校验/测试/评审证据在 draft 层 | **保留**；V2 把 compiler/validator 结果也写入 `asset_evaluation_runs.checks`，Studio 证据继续作为 draft 证据 |
+
+> **关键判断**：这些“类型化细节表”不是 V2 要新建的东西；V2 缺的是 **“draft/current 详情 → AssetVersion 不可变快照”的桥接**，以及 **freeze/Build/Manifest 的读取路径**。因此不复制一套 `*_v2` 资产表。
+
+#### 1.3.3 后端 Studio + 控制台：保留，改“冻结/交付”路径
+
+**后端已存在**（`governance/src/`）：
+
+- `ontology-studio.ts`、`knowledge-studio.ts`、`tool-studio.ts`、`schema-studio.ts`、`context-studio.ts`、`skill-studio.ts`、`connector-studio.ts`，均导出 `registerXxxStudio(app,pool)`；
+- `domain-studios.ts`（OWL/领域建模）、`studio-helpers.ts`、`studio-validation.ts`（`validateStudioContent` 已支持 tool/skill/ontology/knowledge/mapping/sourcemodel）；
+- 路由已包含 draft、validate、test、snapshot/freeze 辅助、review 等能力（以各 `*-studio.ts` 实际注册为准）。
+
+**控制台已存在**（`console/src/`）：`AssetPages`、`OntologyWorkspace`、`KnowledgeStudio(+Page)`、`ToolStudioPage`、`SchemaStudioPage`、`ContextStudio`、`SkillWorkspace`、`TaskPackageStudio`、`ConnectorStudioPage`、`AIModelingStudio`、`UsageGrantPages`、`RoleReleasePages`，以及 `components/studios/*` 的专用 API/store。
+
+**V2 处理**：**不重写 Studio**；增加“类型感知”的冻结/校验/版本对比入口：
+
+- 冻结按钮从“通用 draft freeze”改为调用 `AssetTypeFreezeAdapter`（见 §1.3.4）；
+- Ontology 增加“YAML M1 编辑器/导入”与“OWL 旧资产只读/兼容视图”两个入口（按 schema_version 区分，不双写同一资产的两套格式）；
+- Asset 详情增加“冻结版本/编译产物/source+compiled digest/类型 schema 版本”；
+- Studio 草稿仍可编辑；已冻结版本只读。
+
+#### 1.3.4 Studio 数据如何接入 AssetVersion 冻结 / Build / Release / Manifest
+
+**现状缺口（代码事实）**：
+
+1. 通用 `freezeAssetVersion` 接收调用方传入的 `VersionContent {schema,deps,acl,source}`，**不读取 `ontology_details/terms/...`、`knowledge_documents`、`schema_details` 等类型表**；
+2. Studio 的类型表多为 `draft_id`/`asset_id` 当前态；`asset_version.schema` 只存序列化内容，没有“类型详情版本快照”概念；
+3. `collectManifestEntries` 的 `USAGE_TYPE_TO_ENTRY` 只有 tools/skills/knowledge/contexts，无 `ontologies`；`SessionManifest` 无 `ONTOLOGY`；
+4. `session-artifact-content` 的字节生成只支持 SKILL payload，不能服务 Ontology；
+5. BuildArtifact/ReleaseManifest 不会自动包含 Ontology 依赖。
+
+**接入设计（M1 最小闭环）**：
+
+```text
+Studio 编辑 (draft/current 类型表)
+  └─ POST /assets/:id/drafts/:draftId/freeze
+      └─ AssetTypeFreezeAdapter (按 asset_type_code)
+          ├─ 读取 draft + 类型详情（draft_id/asset_id），加 draft revision 乐观锁
+          ├─ SnapshotBuilder：生成 VersionContent
+          │   ├─ schema: 类型描述符（bounded）
+          │   ├─ deps: 精确 AssetVersion 依赖（来自 ontology_imports/工具依赖/...）
+          │   ├─ acl: 版本 ACL 快照
+          │   └─ source: 源文件引用/摘要（YAML/文档 URI）
+          ├─ Compiler：validate → compiled JSON（sourceDigest/compiledDigest）
+          ├─ freezeAssetVersion（现有事务）：写 asset_version + asset_dependencies
+          └─ 写桥接快照：ontology_spec / knowledge_version / tool_spec / context_version
+  └─ BuildArtifact：读取冻结版本闭包，dependency_manifest 记录 type/versionId/digest
+  └─ ReleaseManifest：entry 映射（ONTOLOGY/KB/TOOL/...）
+  └─ SessionManifest：ONTOLOGY entry（ARTIFACT）+ 节点能力门禁
+```
+
+**补哪段、是否双写**：
+
+| 段 | 现状 | 补法 | 双写策略 |
+|---|---|---|---|
+| 类型 → `VersionContent` | 缺 | `SnapshotBuilder` per type；读 draft/类型表 | `shadow`：旧 freeze 仍权威，adapter 生成快照并 diff 记录；`on`：adapter 权威 |
+| 编译/校验 | 缺（只有 Studio validation） | `AssetCompiler` + validator 分层；结果写 `asset_evaluation_runs.checks` | `shadow` 只记录，`on` 作为冻结门禁 |
+| 类型详情版本快照 | 缺 | 薄桥接表（ontology_spec 等），不复制全部作者数据 | 单写：只在新 freeze 写；旧数据不回填（除显式迁移） |
+| 依赖图 | draft 依赖分散 | freeze 时汇入 `asset_dependencies`；类型依赖规则校验 | 同事务写；旧表保留 authoring |
+| Build/Release | 不含新类型 | 扩展 usage mapping、dependency_manifest、release entry | 新 Release 才含；旧 Release 不变 |
+| Manifest/ARTIFACT | 无 ONTOLOGY | 添加 entry/内容路由/节点能力门禁 | 节点升级后开启；旧节点不下发 |
+| UI | 只有 draft/通用版本页 | 冻结版本详情/类型 schema/digest/只读 OWL 兼容视图 | 不双编辑两套格式 |
+
+#### 1.3.5 Ontology 现状与 M1 的关系：**新增并行 schema，不替换**
+
+| 维度 | 现状（OWL/Studio） | M1 目标（声明式 YAML） | 关系 |
+|---|---|---|---|
+| 入口 | `ontology-studio.ts` + `OntologyWorkspace` + `modeling_sessions`/OWL 产物；`studio-validation.ts` 校验 `objectTypes/links/functions/actions/mappings` | YAML 六类（Domain/ObjectType/Property/Relation/Action/Rule）+ JSON Schema | **新增**；两套 schema version 共存 |
+| 存储 | `ontology_details/terms/relations/imports/mappings/...`（asset-scoped 当前态）+ `asset_version.schema`（OWL JSON） | `ontology_spec`（version snapshot）+ `asset_artifact`（compiled JSON） | **复用资产身份/版本/依赖/评估/审计**；新增版本快照 |
+| 校验 | `validateStudioContent('ontology')`（OWL 结构/映射 review） | L0 语法 + L1 Schema + L2 Semantic + L3 Dependency/L4 Ready | **并存**；M1 不依赖 OWL 校验器 |
+| 依赖 | `ontology_imports`（精确 imported_version）、`asset_dependencies` 通用边 | YAML/AssetVersion 依赖 → `asset_dependencies`（relation_class=imports/uses） | **复用并汇入**；`ontology_imports` 作为 authoring 依赖源 |
+| 交付 | 无 `ONTOLOGY` Manifest；不进入 Session | `ONTOLOGY` + `ARTIFACT` + loadReport | **新增**；M1 才可交付 |
+| 旧资产 | 已冻结 OWL 版本可查看/回放 | 不自动转换、不重写 digest；如需 Session 交付，**新建 M1 版本** | 旧 `owl/v0` 只读；新 `eaagp.ontology/v1` 新写 |
+
+**结论**：
+
+- **不替换** OWL Studio/typed tables；它们继续作为 legacy authoring/read（`eaagp.ontology.owl/v0`）。
+- M1 **新增** `ontology_spec` + YAML compiler + `eaagp.ontology/v1`；`ontology_details/terms` 可在 P1 做“M1 投影/术语映射”扩展，但 M1 不依赖它们。
+- 不自动做 OWL↔YAML 转换；若后续需要，另立“迁移/转换工具”卡（有损转换需人工评审），避免冻结时隐式生成第二套语义。
+- UI 按 `schema_version` 分支：旧资产显示 OWL/只读；新资产显示 YAML 编辑器/编译结果；**同一资产禁止 OWL/YAML 双写**。
+
+#### 1.3.6 MKT 现状与目标产品层：**扩展 Listing/Grant，不并行建第二套**
+
+**现状**：
+
+- `market_listing` + `market_listing_revision`：Listing 状态 `DRAFT/IN_REVIEW/PUBLISHED/REJECTED/UNLISTED`；revision 状态 `DRAFT/SUBMITTED/SUPERSEDED`；revision 已带 `role_package_id/package_digest/release_id/release_content_digest/evaluation_* /capability_manifest/...`；
+- `governance/src/market/listing*.ts`：`createListing/saveDraftRevision/submitListingRevision/publishListingFromApproval/unlist` + SEC 审核客户端/`registerListingApi`；
+- `market_grant`：Grant 状态 `DRAFT/PENDING_APPROVAL/ACTIVE/REJECTED/REVOKED/EXPIRED/SUPERSEDED`，引用 listing/revision/role_package/release；`grant-api.ts`/`grant.ts`；
+- `market_org_position_projection`：组织岗位投影；`market_session/market_lease` 是运行时对象，不是产品版本。
+
+**目标 vs 映射**：
+
+| 目标对象 | 与既有关系 | 新增/扩展 | 说明 |
+|---|---|---|---|
+| `AgentPackage` | 产品身份（非 Asset） | **新增** | 一个产品可引用多个 RolePackage/Release（Human doc3） |
+| `AgentPackageRelease` | 产品可交付版本 | **新增** | 固定 role_package/release + capability manifest + eval digest；不能替代 `PackageRelease` |
+| `Listing` | 市场展示 | **扩展现有 `market_listing`** | 加 `agent_package_id/agent_package_release_id`（nullable）；现有 revision 的 role_package/release 可用于回填；不新建 Listing 表 |
+| `Application` | 用户申请记录 | **新增** | Approval 仍在 SEC（`approvals`），Application 只是 MKT 业务请求 |
+| `Subscription` | 订阅关系 | **新增** | 只做关系/周期/状态，**不做计费**；不复用 automation dispatch 的 subscription |
+| `Grant` | 使用授权关系 | **扩展现有 `market_grant`** | 加 `agent_package_release_id`（nullable）；旧 Grant 保持兼容；Grant 仍归 MKT |
+
+**迁移/回填建议**：
+
+- 现有 Listing/Revision 保持不变；新增 `agent_package`/`agent_package_release`，用确定性 ID（如 `agentpkg.<listing_id>` / `agentrel.<listing_id>.<revision_digest>`）从 revision 回填，幂等；
+- 现有 `market_grant` 加 nullable release 引用；旧 Grant 继续可用，新 Grant 带产品版本；
+- **不做**第二套 `market_listing_v2`/`catalog`；Catalog 查询用现有 Listing + 新 package 视图；
+- `market_listing` 的 `status` 与 `AgentPackageRelease.status` 分离：Listing 重新上架不应改变产品版本；产品版本冻结不应自动上架。
+
+#### 1.3.7 迁移与回滚（针对既有表）
+
+| 步骤 | 操作 | 兼容/回滚 |
+|---|---|---|
+| M1 | 新增 `asset_type*`、`asset_artifact`、`asset_permission`、`asset_lifecycle_event`、`ontology_spec` 等表；`asset_version`/`asset_dependencies`/`asset_drafts` 加可空列 | 旧代码忽略新表/列；回滚不删 |
+| M2 | 种子 `asset_type` + schema versions；`asset_definition.kind → asset_type_code` 回填（可空/幂等）；旧 `kind` 保留 | 视图/兼容查询；回滚只关 flag |
+| M3 | 新 freeze adapter 上线（`shadow`→`on`）；旧数据不回填类型快照 | shadow 阶段只写影子/日志；rollback 关 flag 回旧 freeze |
+| M4 | `ONTOLOGY` Manifest/ARTIFACT 上线（capability gate）；先升级节点，再按能力下发 | 关闭 gate/flag；已生成版本保留但不注入 |
+| M5 | MKT 回填 AgentPackage/Release（从 Listing revision）；Listing/Grant 加引用列 | 回填幂等；旧 Listing/Grant 路径不变；回滚保留新表为 dormant |
+| 数据校验 | 计数/摘要抽样/依赖边比对/旧版本 digest 不变 | 任何回填不修改历史 `content_digest` |
+
+- 所有迁移 expand-only、幂等；不重命名/不删除一期表；不为回填改写旧版本内容。
+- 旧 Studio 继续写 draft/current 表；新类型冻结才写桥接表；过渡期双读（旧字段优先/新字段补充）由 feature flag 控制。
+
+#### 1.3.8 二期真正要“造”的清单（相对既有实现）
+
+| 类别 | 清单 | 标签 |
+|---|---|---|
+| **必须新造（P0/M1）** | 1. AssetType Registry（表+API+schema 版本）<br>2. YAML parser + Ontology Compiler（source/compiled digest）<br>3. 分层 Validator + 稳定错误码<br>4. `ontology_spec`/`asset_artifact` + freeze adapter 框架<br>5. `ONTOLOGY` SessionManifest entry + artifact 内容路由 + 节点 ontology provider<br>6. capability gate（节点 entryTypes 握手）<br>7. AssetPermission 表+资产 API 强制<br>8. 迁移/回填/双写开关 + E2E/负向测试 | 🧭 计划 |
+| **改造既有（不重写）** | 1. `asset_version`/`asset_definition`/`asset_drafts`/`asset_dependencies` 加列<br>2. `ontology_details/terms/imports` 等作为 authoring 保留，接 freeze 快照<br>3. `knowledge_*`/`schema_*`/`tool_*`/`context_*` 加薄桥接；`tool_dependencies` 汇入资产依赖<br>4. `USAGE_TYPE_TO_ENTRY`/`collectManifestEntries`/`release manifest` 扩展<br>5. `session-artifact-content` 从 SKILL-only 扩展为类型分派<br>6. `market_listing`/`market_grant` 加产品版本引用；`market_listing` 演进为 Listing 层<br>7. Studio UI 增加冻结版本/编译产物/YAML 编辑器（旧 OWL 只读） | 🔧 改造 |
+| **直接复用（不造）** | `asset_definition/version/variant`、`asset_drafts`、`asset_dependencies`、`asset_evaluation_runs`、`asset_audit_event`、`asset_health_snapshots`、`asset_candidates`、`role_package*`、`build_artifact`、`package_release`、`release_manifest`、Studio 模块/类型表、控制台 Studio 页面、PDP/PEP/`approval*`、`market_listing/revision/grant`、`market_session/lease` | ♻️ 复用 |
+| **不做（保留边界）** | 图数据库/Studio M3；第二套 Asset Catalog/Registry；第二套 MKT Listing；计费；任意脚本 Rule；把外部 RAG/Gateway/Vault/OTel 当治理系统；OWL↔YAML 自动转换；自动发布 | 🚫 不做 |
 
 ---
 
