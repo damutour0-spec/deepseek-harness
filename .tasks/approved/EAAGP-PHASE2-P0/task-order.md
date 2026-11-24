@@ -1,0 +1,71 @@
+# Task Order：EAAGP-PHASE2-P0
+
+## 1. 基本信息
+
+- Task ID：`EAAGP-PHASE2-P0`
+- Title：二期 P0 —— 对象契约 + Asset Model V2 + Ontology M1（含首批 Skill/Tool/Knowledge 类型）
+- Status：APPROVED（Human 2026-11-24 方向确认：主线 A；首批 Ontology+Tool+Knowledge+Skill；M1=ARTIFACT+PostgreSQL；P0 验收结合 ERP/MES 真实场景）→ ASSIGNED
+- 设计基线：`docs/planning/EAAGP-PHASE2-方向决策稿-v1.0.md`（FROZEN）
+- Priority：P0（二期主线）
+- Requirement IDs：`REQ-ASSET-*`（待 Architect 在 P0-1 补齐映射）、`REQ-ONT-*`；不新增错误码族
+- Human Approver / Date：li / 2026-11-24
+- Manager / Integration Owner：lead
+- Base Commit：`a6b9728`
+- 主责目录：`governance/db/`（expand-only）、`governance/src/asset-*`、`governance/src/ontology-*`、`governance/src/delivery/`、`console/src/components/platform/`、`docs/contracts/`、`docs/adr/`
+- 禁止修改：`TARGET_ERROR_CODES` 语义、SEC PDP/PEP 既有语义、`node-agent/**` 既有协议（除 capability gate 兼容）、`bundles/**` 语义
+
+## 2. 目标（可验收）
+
+1. **对象契约冻结**：ASSET/MKT/SEC/RUN/GW 对象归属、两套状态机、8 个交接契约（HF-01~08）、首批类型（Ontology/Tool/Knowledge/Skill）的 Type Definition
+2. **Asset Model V2**：类型注册 + 类型化详情 + 有界 JSONB + 最小 AssetPermission；与既有 `asset_definition/asset_version/...` 复用收敛，**不造第二套 Catalog**
+3. **Ontology M1 端到端**：YAML(SoT)→Compiler→compiled JSON→四层校验→AssetVersion 冻结（sourceDigest/compiledDigest）→RolePackage 依赖→BuildArtifact 固定→Release/Assignment→SessionManifest `ONTOLOGY` Entry（ARTIFACT）→节点 loadReport 回报 version/digest/schemaVersion→真实任务使用
+4. **节点兼容**：capability gate —— 旧节点不默认下发 ONTOLOGY；新节点可真消费
+5. **M1 UI**：Asset Overview/Registry/Detail 六 Tab/Ontology Editor+Validation/Evaluation/Publication；Skill/Tool/Knowledge 类型详情最小可用
+6. **真实场景验收（依赖 Human 场景清单）**：链接 ERP/MES 的 Ontology + Ontology skill + 真实任务验证
+
+## 3. 卡片（7 张）
+
+| 卡 | 内容 | 依赖 |
+|---|---|---|
+| P0-1 | 对象边界与契约冻结（ADR + HF-01~08 + Type Definition + 迁移映射 + capability gate 决策） | — |
+| P0-2 | Asset Model V2（asset_type/asset_type_schema/asset_artifact/asset_permission/asset_lifecycle_event + 有界 JSONB） | P0-1 |
+| P0-3 | Ontology Compiler + 四层 Validator（YAML 六类、JSON Schema、双 digest、负向用例） | P0-2 |
+| P0-4 | Ontology 冻结到交付（AssetVersion/BuildArtifact/Manifest ONTOLOGY/loadReport/Skill·Tool·Knowledge 类型接入） | P0-3 |
+| P0-5 | 节点消费 + capability gate（旧节点兜底、升级路径、不破坏既有 SKILL 交付） | P0-4 |
+| P0-6 | M1 类型化 UI（六页 + 类型详情最小；空/加载/错误/无权限/校验失败/冲突断言） | P0-2 |
+| P0-7 | 真实场景端到端验收（ERP/MES + Ontology skill + 真实任务；需 Human 场景清单） | P0-4、P0-5、P0-6 |
+
+## 4. 验收标准（AC）
+
+| ID | 条件 |
+|---|---|
+| AC-1 | 对象契约/ADR 评审通过；与现有表/API 映射完整；无第二套 Catalog |
+| AC-2 | 迁移 expand-only 且可重入；旧数据兼容；回滚=代码回退（表保留） |
+| AC-3 | Ontology 负向用例全部可报错（引用缺失/类型错误/循环依赖/ToolRef 无效/跨租户引用） |
+| AC-4 | 端到端 Demo：YAML→…→Session→loadReport(version/digest)→任务使用；证据可复现 |
+| AC-5 | 旧节点不被破坏（不默认下发 ONTOLOGY）；新节点可真消费 |
+| AC-6 | 每张卡：`tsc=0` + 相关测试绿 + Manager 集成验收 + QA 独立验收 |
+| AC-7 | 真实场景：按 Human 提供的 ERP/MES 场景清单完成 Ontology + skill + 真实任务，证据归档 |
+
+## 5. 约束与禁止
+
+- 先契约后实现；每卡不跨范围（跨卡依赖通过 Task Order 协调）
+- 不做图数据库/Ontology Studio/RAG 自研；Ontology M1 仅 PostgreSQL + ARTIFACT
+- 不改变 PDP/PEP 既有语义；Ontology 注入≠授权（必须保留工具调用鉴权）
+- 不 push、不部署；提交必须 `git commit -- <确切路径>`；**禁止 amend**
+- 不伪造数据/截图；NOT RUN 必须标注
+
+## 6. 节奏与门禁
+
+1. P0-1 先行（Architect）→ Manager 评审 → Human 知会
+2. P0-2 → P0-3 → P0-4 → P0-5 串行；P0-6 在 P0-2 后并行
+3. 每卡：Developer 自测报告 → Manager 集成验收 → QA 独立验收 → 状态 record
+4. P0-7 在 Human 场景清单到位后启动
+5. 全部 P0 完成后：二期 P1 排期评估 + Human 中期验收
+
+## 7. 状态记录
+
+| 日期 | 状态 | 更新人 | 内容 |
+|---|---|---|---|
+| 2026-11-24 | APPROVED | Manager(lead) | Human 方向确认（10 条决定 + ERP/MES 真实场景要求）；创建 P0 七卡 |
+| 2026-11-24 | ASSIGNED | Manager(lead) | P0-1 派 Architect；P0-2..P0-6 待 P0-1 契约后派单 |
