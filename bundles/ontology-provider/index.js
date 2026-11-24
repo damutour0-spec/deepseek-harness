@@ -327,12 +327,19 @@ function warnOnce(kind, message, ctx, config) {
   if (emittedDiagnostics.has(kind)) return false;
   emittedDiagnostics.add(kind);
   try {
-    const logger = config?.logger ?? ctx?.logger;
-    if (logger && typeof logger.warn === 'function') logger.warn(message);
-    else if (logger && typeof logger === 'function') logger(message);
-    else console.warn(message);
+    const configured = config?.logger;
+    if (configured && typeof configured.warn === 'function') { configured.warn(message); return true; }
+    if (typeof configured === 'function') { configured(message); return true; }
+    const logger = ctx?.logger;
+    if (logger && typeof logger.warn === 'function') { logger.warn(message); return true; }
+    // Cordis 的 ctx.logger 是工厂（ctx.logger(name) → Logger），不能直接当输出函数调用。
+    if (typeof logger === 'function') {
+      const scoped = logger('mfg-ontology-provider');
+      if (scoped && typeof scoped.warn === 'function') { scoped.warn(message); return true; }
+    }
+    console.warn(message);
   } catch {
-    // 诊断失败不得影响宿主。
+    // 诊断失败不得影响宿主；也不重复注入日志通道。
   }
   return true;
 }
