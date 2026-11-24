@@ -829,12 +829,18 @@ function normalizeCapabilities(authorization: Row | null, grant: Row | null) {
 }
 
 async function loadAuthorizationDecision(pool: Pool, sessionId: string, grantId: string | null) {
+  // task-42：E-01 决策行以 `market-session:<sessionId>` 落库，并在 `environment.sessionId` 重复登记；
+  // 同时兼容历史/夹具中以裸 sessionId 作为 resource 的行（OBS-6 N-6.1 回归）。
+  // `mkt.session.create` 行优先于同资源的读取决策（详情页只读请求也会由 route-PEP 写 read 行）。
   const { rows } = await pool.query(
     `SELECT * FROM authorization_decisions
-      WHERE resource=$1 OR ($2::text IS NOT NULL AND subject=$2::text)
-      ORDER BY decided_at DESC
+      WHERE resource = $1
+         OR resource = $2
+         OR (environment->>'sessionId') = $1
+         OR ($3::text IS NOT NULL AND subject = $3::text)
+      ORDER BY (action = $4) DESC, decided_at DESC
       LIMIT 1`,
-    [sessionId, grantId],
+    [sessionId, `market-session:${sessionId}`, grantId, 'mkt.session.create'],
   );
   return (rows[0] as Row | undefined) ?? null;
 }
@@ -846,10 +852,14 @@ function buildAuthorization(session: Row, manifest: Row | null, grant: Row | nul
     return null;
   }
   const capabilities = normalizeCapabilities(snapshot, grant);
+  const reason = decisionRow ? str(decisionRow.reason) : null;
   const decision = decisionRow
     ? {
         decision: str(decisionRow.decision),
-        reason: str(decisionRow.reason),
+        reason,
+        // task-42：契约 §4.2 #4 的「reasonCode」在既有 DTO 中叫 `reason`；两个键同值返回，
+        // 不删除旧键（向后兼容），消费方可任选其一。
+        reasonCode: reason,
         policyVersion: str(decisionRow.policy_version),
         decidedAt: isoOf(decisionRow.decided_at),
         decisionId: str(decisionRow.id),

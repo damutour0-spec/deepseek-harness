@@ -7,6 +7,8 @@
 //
 // 认证/授权：
 //   - E-01 人类 SSO + 资源门禁；Action `mkt.session.create`。
+//   - E-01 的授权结论（allow 与 deny）经 `session-authz-decision.ts` 写入
+//     `authorization_decisions` 并与 session 关联（task-42 / OBS 第 4 项）。
 //   - E-02/E-03 资源身份（节点证书/服务身份）；resourceId 由会话记录解析，客户端自报只做一致性校验。
 //   - E-02 允许治理面管理员只读（`mkt.session.read`）。
 //   - E-03 只接受资源身份：管理员不能代替资源提交 Ready 证据。
@@ -33,6 +35,13 @@ import {
   type SessionView,
 } from './session-store.js';
 import { registerLeaseRenewal } from './lease-renewal.js';
+import {
+  recordSessionAuthorizationDecision,
+  requestDecisionResource,
+  sessionDecisionResource,
+  SESSION_CREATE_ACTION,
+  SESSION_CREATE_ALLOW_REASON,
+} from './session-authz-decision.js';
 
 /** E-02 终止或关闭中的状态（取自 SESSION_STATUSES，不新增状态名）：不再下发 Manifest。 */
 export const CLOSED_SESSION_STATUSES = Object.freeze([
@@ -275,25 +284,111 @@ function allowDegradedReady(): boolean {
   return !['false', '0', 'off', 'no'].includes(raw);
 }
 
+// ---------------------------------------------------------------------------------------------
+// E-01 会话级授权决策（EAAGP-P1-STABILITY / task-42）
+// ---------------------------------------------------------------------------------------------
+//
+// 只记录 E-01 的实际执行结论（allow 或 deny），不参与判定：
+//   - allow：会话创建/重放成功后写 `mkt.session.create`，`resource=market-session:<sessionId>`；
+//   - deny：403 被拒时写 deny，`resource=market-session-request:<digest>`（会话尚未创建）；
+//   - 写失败只记 warn，不改变 E-01 的既有响应（与 route-PEP shadow 审计容忍度一致）。
+// 幂等由 `session-authz-decision.ts` 的内容寻址 id + `ON CONFLICT (id)` 保证。
+
+type CreateDecisionContext = {
+  tenantId: string | null;
+  orgPositionId: string | null;
+  grantId: string | null;
+  resourceId: string | null;
+  idempotencyKey: string | null;
+  requestHash: string | null;
+};
+
+function trimmedString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/** 只读原始 body，用于拒绝路径的审计上下文；不替代 bodyOf 的校验。 */
+function rawBodyObject(req: FastifyRequest): Record<string, any> {
+  const body = req.body;
+  return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, any>) : {};
+}
+
+function auditTenantOf(req: FastifyRequest, resolved: string | null): string | null {
+  if (resolved) return resolved;
+  const auth = authOf(req);
+  const fromAuth = trimmedString(auth.defaultTenantId)
+    ?? (Array.isArray(auth.tenantIds)
+      ? auth.tenantIds.find((item) => typeof item === 'string' && item.trim()) ?? null
+      : null)
+    ?? trimmedString(auth.tenantId)
+    ?? trimmedString(auth.serviceTenantId);
+  return fromAuth ?? trimmedString(rawBodyObject(req).tenantId);
+}
+
+async function recordCreateDecisionSafely(
+  req: FastifyRequest,
+  pool: Pool,
+  input: Parameters<typeof recordSessionAuthorizationDecision>[1],
+): Promise<void> {
+  try {
+    await recordSessionAuthorizationDecision(pool, input);
+  } catch (error: any) {
+    (req as any).log?.warn?.(
+      { err: error?.message ?? String(error), requestId: input.requestId, action: SESSION_CREATE_ACTION },
+      'E-01 authorization decision audit failed; the session request outcome is unchanged',
+    );
+  }
+}
+
 export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void {
   // E-01：唯一会话启动入口。
   app.post(SESSION_PATHS.base, async (req, reply) => {
+    const decisionRequestId = requestIdOf(req);
+    const decisionContext: CreateDecisionContext = {
+      tenantId: null,
+      orgPositionId: null,
+      grantId: null,
+      resourceId: null,
+      idempotencyKey: null,
+      requestHash: null,
+    };
+    let decisionSubject = trimmedString(authOf(req).userId);
+    let decisionSubjectKind: 'human' | 'node' | 'service' = 'human';
+    if (!decisionSubject) {
+      // E-01 只接受人类身份；但 node/service 被 HUMAN_ONLY 拒绝时也要留下可归属的 deny 证据。
+      const nodeId = trimmedString(authOf(req).nodeId);
+      const serviceId = trimmedString(authOf(req).serviceId);
+      if (nodeId) {
+        decisionSubject = nodeId;
+        decisionSubjectKind = 'node';
+      } else if (serviceId) {
+        decisionSubject = serviceId;
+        decisionSubjectKind = 'service';
+      }
+    }
     try {
       requireAction(req, SESSION_ACTIONS.create);
       const actor = requireHumanActor(req);
+      decisionSubject = actor;
+      decisionSubjectKind = 'human';
       const body = bodyOf(req);
       const tenantId = resolveTenant(req, body.tenantId);
+      decisionContext.tenantId = tenantId;
       const idempotencyKey = idempotencyKeyOf(req, body, true)!;
+      decisionContext.idempotencyKey = idempotencyKey;
 
       const orgPositionId = typeof body.orgPositionId === 'string' ? body.orgPositionId.trim() : '';
+      decisionContext.orgPositionId = orgPositionId || null;
       if (!orgPositionId) {
         fail(403, 'SES_ORG_POSITION_INVALID', 'orgPositionId is required and must be exactly one position (B2)');
       }
       const grantId = typeof body.grantId === 'string' ? body.grantId.trim() : '';
+      decisionContext.grantId = grantId || null;
       if (!grantId) fail(400, 'SES_GRANT_REQUIRED', 'grantId is required on the Session line');
       const purpose = typeof body.purpose === 'string' ? body.purpose.trim() : '';
       if (!purpose) fail(400, 'SES_PURPOSE_REQUIRED', 'purpose is required');
       const resourceId = sessionResourceIdInput(req, body);
+      decisionContext.resourceId = resourceId;
       if (!resourceId) fail(400, 'SES_RESOURCE_REQUIRED', 'resourceId (body) or X-DSH-Resource-Id (reference) is required');
 
       const listingId = typeof body.listingId === 'string' && body.listingId.trim() ? body.listingId.trim() : null;
@@ -317,6 +412,7 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
         dataScopeRequests,
         resourceId,
       });
+      decisionContext.requestHash = requestDigest;
 
       const result = await createSession(pool, {
         tenantId,
@@ -333,6 +429,24 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
         now,
       });
 
+      // AC-4/AC-5：allow 决策与会话绑定（resource=market-session:<sessionId>，environment.sessionId 同值）。
+      // 重放也调用一次，用内容寻址 id 去重；首次请求若在会话提交后、决策写入前中断，重放可补齐。
+      await recordCreateDecisionSafely(req, pool, {
+        tenantId,
+        subject: actor,
+        subjectKind: 'human',
+        decision: 'ALLOW',
+        reason: SESSION_CREATE_ALLOW_REASON,
+        resource: sessionDecisionResource(result.session.sessionId),
+        sessionId: result.session.sessionId,
+        resourceId,
+        orgPositionId,
+        grantId,
+        idempotencyKey,
+        requestId: decisionRequestId,
+        requestHash: requestDigest,
+      });
+
       if (result.replay) reply.header('Idempotent-Replay', 'true');
       reply.header('Location', SESSION_PATHS.detail(result.session.sessionId));
       return reply.code(result.replay ? 200 : 202).send({
@@ -345,6 +459,34 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
         expiresAt: result.session.expiresAt,
       });
     } catch (error) {
+      // AC-6：403 拒绝（含资源门禁/Grant/归属/动作缺失）写 deny 决策，供审计追溯。
+      // 只写 403；400/409 属于请求/并发语义，不伪装成授权拒绝。
+      if (isApiFailure(error) && error.status === 403 && decisionSubject) {
+        const raw = rawBodyObject(req);
+        const idempotencyKey = decisionContext.idempotencyKey
+          ?? headerOf(req, 'idempotency-key')
+          ?? trimmedString(raw.idempotencyKey);
+        await recordCreateDecisionSafely(req, pool, {
+          tenantId: auditTenantOf(req, decisionContext.tenantId),
+          subject: decisionSubject,
+          subjectKind: decisionSubjectKind,
+          decision: 'DENY',
+          reason: error.code,
+          // 会话未创建：用请求级资源（不伪造 sessionId），事后可用 request_id/request_hash 追溯。
+          resource: requestDecisionResource({
+            idempotencyKey,
+            requestHash: decisionContext.requestHash,
+            requestId: decisionRequestId,
+          }),
+          sessionId: null,
+          resourceId: decisionContext.resourceId ?? trimmedString(raw.resourceId) ?? headerOf(req, 'x-dsh-resource-id'),
+          orgPositionId: decisionContext.orgPositionId ?? trimmedString(raw.orgPositionId),
+          grantId: decisionContext.grantId ?? trimmedString(raw.grantId),
+          idempotencyKey,
+          requestId: decisionRequestId,
+          requestHash: decisionContext.requestHash,
+        });
+      }
       return respondFailure(reply, req, error);
     }
   });
