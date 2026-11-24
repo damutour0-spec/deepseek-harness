@@ -72,3 +72,5 @@
 | 2026-11-24 | DONE | Manager(lead) | P0-1 契约冻结通过（FROZEN，ADR-P2-001..016 accepted）；Requirement 映射 `docs/requirements/EAAGP-PHASE2-REQ-MAPPING.md`（64 条，新增 REQ-ONT-001~006）；HF 契约文件规划（1 总+3 专项）；P0-2 实施中 |
 | 2026-11-24 | DONE | Manager(lead) | P0-2 Asset Model V2 通过（07d9db8，12 文件；tsc=0；新增 32/32；asset 回归 93/93）。偏差：既有路由审计 onSend 观察器（P0-4 改为事务内写，观察器降兜底）；AssetPermission 仅新 API → 立 task-59 跟进（P1 前）；asset_artifact 写入与 SEC Approval 内容校验留 P0-4 |
 | 2026-11-24 | RUNNING | Manager(lead) | P0-3 Ontology Compiler + 分层 Validator 派单（fixture：P0-3-Ontology-Validator-场景输入；Manager 裁定 Rule 走 M1-A 派生属性，不扩聚合语法） |
+| 2026-11-24 | DONE | Manager(lead) | P0-3 通过（8b1b82c，14 文件；tsc=0；ontology 45/45 + asset-v2 14/14；双 digest 稳定；Rule M1-A；域内 ONT_* 38 码登记）。偏差：YAML 有界子集（零依赖）、N-08 enum 仅合法性、compilerVersion 在 descriptor、P0-2 种子 Schema 不覆盖 → 均接受 |
+| 2026-11-24 | RUNNING | Manager(lead) | P0-4（Ontology 冻结→Manifest/loadReport/事务内审计/gate）与 P0-6（M1 UI 六页）并行派单；P0-5 待 P0-4 |
