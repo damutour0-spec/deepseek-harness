@@ -76,12 +76,19 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 | `GET /api/v1/asset-types` | 认证 | 类型列表（不含大 JSON Schema）：`code/displayName/schemaVersion/contentModel/manifestType/deliveryChannels/schemaVersions/evaluators/adapters` |
 | `GET /api/v1/asset-types/:code` | 认证 | 类型详情（键 **`schemas`**，含各 schema 版本 `jsonSchema`，≤1 MiB；列表同数据键名为 `schemaVersions`，见下表后登记） |
 | `POST /api/v1/asset-types` | platform admin | 注册类型/追加 schema 版本（不覆盖旧版本）；写 `ast.type.register` |
-| `POST /api/v1/asset-types/:code/validate` | 认证 | **校验入口骨架**（结构诊断；P0-3 用真 Compiler/Validator 扩展，HTTP 形状不变） |
+| `POST /api/v1/asset-types/:code/validate` | 认证 | 校验入口（**P0-3 已接入**，C1/QA F-01）：`ontology` → 真 Compiler/Validator 四层报告 + `ONT_*` diagnostics（失败 422，稳定 code/path）；`tool`/`knowledge`/`skill` → 结构骨架（响应显式 `validatorId` + `skeleton:true`）。P0-2 的 `valid`/`diagnostics`/HTTP 形状保持，新增字段均为 additive |
 | `GET /api/v1/asset-versions/:versionId/lifecycle` | `VIEW` | 状态投影 + 允许迁移 + 事件历史 |
 | `POST /api/v1/asset-versions/:versionId/lifecycle` | `MAINTAIN` + human | 显式生命周期迁移（同一事务写事件 + 投影 + 审计） |
 | `GET /api/v1/assets/:id/permissions` | `VIEW` | 授权列表 + 调用方有效权限 |
 | `POST /api/v1/assets/:id/permissions` | `MAINTAIN` + human | 授权（`VIEW`/`EDIT`/`MAINTAIN`，`ALLOW`/`DENY`，可选 `versionId`） |
 | `DELETE /api/v1/assets/:id/permissions/:permissionId` | `MAINTAIN` + human | 逻辑撤销（`revoked_at`） |
+
+- **schema 版本数组的字段名（登记现状，非缺陷）**：列表 `GET /api/v1/asset-types` 的键为 **`schemaVersions`**
+  （元素 = `schemaVersion/status/validatorId/compilerId/compilerVersion`，**不含** `jsonSchema`）；
+  详情 `GET /api/v1/asset-types/:code` 的键为 **`schemas`**（同一元素形状 + `jsonSchema`）。
+  两者语义相同，仅键名与是否内联 `jsonSchema` 不同。为避免破坏 P0-2 已冻结契约与既有调用方，本轮
+  **只登记现状、不改 API**（QA P0 F-09）；若后续统一，按 additive 变更（如详情追加 `schemaVersions` 别名）
+  修订本契约并补契约测试。
 
 权限语义（最小实现，非深度 ABAC）：
 
@@ -103,6 +110,10 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 
 复用既有错误码：`ASSET_EVALUATION_REQUIRED`、`ASSET_VERSION_DEPRECATED`、`ASSET_NOT_FOUND`、`ASSET_VERSION_NOT_FOUND`（语义不变）。
 
+校验入口的失败码：HTTP 层仍是 `422 ASSET_TYPE_CONTENT_INVALID`（P0-2 语义不变）；`ontology` 的稳定域内码
+（`ONT_*`）在 `error.details.diagnostics[].code/path`，并 additively 提供 `error.details.firstError`。这些 `ONT_*`
+码登记于 [`phase2-ontology-contract.md`](./phase2-ontology-contract.md) §7，不进入 `TARGET_ERROR_CODES`。
+
 ## 6. 已知偏差与后续卡（NOT RUN / P0-4）
 
 1. **观察器非原子**：既有冻结/评估/发布路由不在 P0-2 可改范围（`governance/src/asset-*` 之外），
@@ -112,6 +123,9 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
    对既有资产路由的统一强制需要改 `v1.ts`/`catalog-service.ts`，超出 P0-2 允许修改目录，列为 P0-4/P1 跟进。
 3. **类型 Schema 是骨架**：`asset_type_schema.json_schema` 当前只有 `required`/`const`/顶级 `type` 等最小契约，
    由 P0-3 用 `eaagp.ontology/v1` 等正式 JSON Schema 替换/追加（旧版本只读保留）。
+   **已收口（C1/QA F-01）**：`POST /api/v1/asset-types/ontology/validate` 不再依赖该骨架行，改为直接调用 P0-3
+   Compiler/Validator；Registry 中的骨架行仍按只读历史保留，正式 Schema 若要写入 Registry 仍须新增 schemaVersion
+   或受控迁移（不得覆盖已注册版本）。
 4. **APPROVED 策略**：`asset_type.lifecycle_policy.requiresApproval` 默认 `false`（`EVALUATED→PUBLISHED`）；
    打开后发布必须绑定 SEC `approvalId`。P0-2 只做门禁，不创建/校验 SEC Approval 内容（SEC 权威）。
 5. **`asset_artifact` 无写入 API**：表与有界约束已就绪，写入路径由 P0-4 编译/打包产物落库时提供。
@@ -119,3 +133,9 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 7. **`asset-types` 列表/详情 schema 数组键名不一致（QA P0 F-09，登记现状）**：列表用 `schemaVersions`、
    详情用 `schemas`（元素形状相同，详情多 `jsonSchema`）。契约未规定详情键名；本轮只登记、不改 API，
    统一方案见 §4 表后说明。
+
+## 7. 变更记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-11-24 | C1 / QA F-01：`POST /api/v1/asset-types/ontology/validate` 由结构骨架改为 P0-3 真 Compiler/Validator（四层报告 + `ONT_*`）；非 ontology 类型保留骨架并显式 `skeleton:true`。P0-2 响应字段语义与 HTTP 形状不变，仅新增 additive 字段。 |

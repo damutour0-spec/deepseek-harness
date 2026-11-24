@@ -10,9 +10,11 @@
  *   - 类型是**数据**（asset_type + asset_type_schema，多版本只读共存），不是路由里的 if/else；
  *     `asset_definition.kind` 保留为兼容别名，新写入/查询用 `asset_type_code`。
  *   - schemaVersion 必须显式；禁止 "latest"/"stable"（架构 §3.3.2）。
- *   - 本卡的校验入口只做**结构性骨架**（JSON Schema 的 required/const/enum/type/minItems + 有界检查），
- *     不实现 Ontology Compiler、YAML parser、四层 Validator（P0-3）。骨架结果稳定、可测试，
- *     由 P0-3 用真正的 compiler/validator 替换/扩展，本文件的 HTTP 契约与 diagnostics 形状保持不变。
+ *   - 校验入口（`POST /api/v1/asset-types/:code/validate`）：
+ *     - `ontology` 类型已接入 P0-3 真 Compiler/Validator（四层报告 + `ONT_*` diagnostics，QA F-01）；
+ *     - 其他类型（tool/knowledge/skill）仍是**结构性骨架**（JSON Schema 的 required/const/enum/type/minItems
+ *       + 有界检查），响应以 `validatorId` + `skeleton:true` 明示，不冒充真校验；
+ *     - 两条路径的 P0-2 响应形状（`valid`/`report` 语义与 HTTP 状态）保持不变，新增字段均为 additive。
  *   - 注册是治理写操作：需要 platform admin（AUTH_DISABLED 本地开发视为 dev admin），写 `ast.type.register` 审计。
  *   - 不新建第二套类型目录；不覆盖已注册的 schema 版本（只追加）。
  */
@@ -23,6 +25,10 @@ import { auditAssetAllow, assetRouteHandler } from './assets/audit-service.js';
 import { actorOf, assetDenialError, assetError, requestIdOf } from './assets/identity.js';
 import { ASSET_V2_ACTIONS } from './asset-permission.js';
 import { registerOntologyRoutes } from './ontology-api.js';
+import { compileOntology } from './ontology-compiler.js';
+import { ONTOLOGY_ERROR_CODES } from './ontology-diagnostics.js';
+import { ONTOLOGY_COMPILER_VERSION } from './ontology-schema.js';
+import type { OntologyDependencySnapshot } from './ontology-types.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -439,12 +445,111 @@ export async function registerAssetType(pool: Pool, req: any): Promise<Record<st
   }
 }
 
-/** POST /api/v1/asset-types/:code/validate —— 校验入口骨架（纯结构校验，不落库、不写审计）。 */
+// ==================== Ontology P0-3 真校验接入（QA F-01） ====================
+
+interface ResolvedTypeSchema {
+  type: any;
+  schema: any;
+  schemaVersion: string;
+}
+
+function positiveLimit(value: unknown): number | undefined {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/** 依赖快照与 `/api/v1/ontologies/*` 同形；显式非法时 fail-closed（422），不静默丢弃。 */
+function normalizeOntologyDependencySnapshot(value: unknown): OntologyDependencySnapshot | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw assetError(422, ONTOLOGY_ERROR_CODES.DEPENDENCY_INVALID, 'dependencies must be an object', { field: 'dependencies' });
+  }
+  const snapshot = value as Record<string, unknown>;
+  if (snapshot.tools !== undefined && !Array.isArray(snapshot.tools)) {
+    throw assetError(422, ONTOLOGY_ERROR_CODES.DEPENDENCY_INVALID, 'dependencies.tools must be an array', { field: 'dependencies.tools' });
+  }
+  if (snapshot.ontologies !== undefined && !Array.isArray(snapshot.ontologies)) {
+    throw assetError(422, ONTOLOGY_ERROR_CODES.DEPENDENCY_INVALID, 'dependencies.ontologies must be an array', { field: 'dependencies.ontologies' });
+  }
+  return {
+    tenantId: isNonEmptyString(snapshot.tenantId) ? snapshot.tenantId.trim() : undefined,
+    tools: Array.isArray(snapshot.tools) ? snapshot.tools as any : [],
+    ontologies: Array.isArray(snapshot.ontologies) ? snapshot.ontologies as any : [],
+  };
+}
+
+/**
+ * P0-3 真校验：ontology 内容（结构化 document 或 YAML source）走 Compiler/Validator 四层流水线。
+ * P0-2 响应字段语义保留：`code/schemaVersion/valid/diagnostics/contentDigest`；
+ * `validatorId` 改为 P0-3 validator；`report/layers/readyForBuild/counts/...` 为 additive 字段。
+ * 失败仍返回 422 + `ASSET_TYPE_CONTENT_INVALID`（P0-2 契约），稳定 `ONT_*` 码/路径在 diagnostics，
+ * 并 additively 提供 `firstError`，避免“假阳性”。
+ */
+function validateOntologyAssetTypeContent(
+  resolved: ResolvedTypeSchema,
+  content: unknown,
+  body: Record<string, unknown>,
+  req: any,
+): Record<string, unknown> {
+  const limits = resolved.type?.limits ?? {};
+  const allowlist = Array.isArray(body.toolRefAllowlist)
+    ? body.toolRefAllowlist.filter(isNonEmptyString).map((item) => item.trim())
+    : undefined;
+  const options = {
+    compilerVersion: ONTOLOGY_COMPILER_VERSION,
+    tenantId: callerTenantId(req),
+    assetId: isNonEmptyString(body.assetId) ? String(body.assetId).trim() : undefined,
+    dependencySnapshot: normalizeOntologyDependencySnapshot(body.dependencies ?? body.dependencySnapshot),
+    toolRefAllowlist: allowlist,
+    sourceBytesLimit: positiveLimit(limits.sourceBytes),
+    compiledBytesLimit: positiveLimit(limits.compiledBytes),
+    maxObjects: Number.isInteger(limits.maxObjects) ? Number(limits.maxObjects) : undefined,
+    maxRules: Number.isInteger(limits.maxRules) ? Number(limits.maxRules) : undefined,
+  };
+  // 字符串按 YAML source 处理（P0-3 SoT）；对象按已解析 document 处理（内部/测试路径）。
+  const result = typeof content === 'string'
+    ? compileOntology({ source: content }, options)
+    : compileOntology({ document: content }, options);
+  const report = result.report;
+  const response: Record<string, unknown> = {
+    code: resolved.type.code,
+    schemaVersion: resolved.schemaVersion,
+    validatorId: report.validatorId,
+    valid: report.valid,
+    diagnostics: report.diagnostics,
+    // P0-2 语义：提交内容的摘要（不是 compiledDigest）；compiledDigest 见 additive 字段。
+    contentDigest: content === null || content === undefined ? null : digestContent(content),
+    skeleton: false,
+    readyForBuild: report.readyForBuild,
+    layers: report.layers,
+    counts: report.counts,
+    compilerId: report.compilerId,
+    compilerVersion: report.compilerVersion,
+    sourceDigest: report.sourceDigest,
+    compiledDigest: report.compiledDigest,
+    toolRefs: report.toolRefs,
+    dependencyClosure: report.dependencyClosure,
+    report,
+  };
+  if (!response.valid) {
+    const firstError = report.diagnostics.find((item) => item.severity === 'ERROR') ?? null;
+    throw assetError(422, ASSET_TYPE_CONTENT_INVALID_CODE, 'asset content failed ontology compile/validation', {
+      ...response,
+      firstError,
+    });
+  }
+  return response;
+}
+
+/** POST /api/v1/asset-types/:code/validate —— 校验入口（ontology=P0-3 真校验；其余=结构骨架）。纯计算，不落库、不写审计。 */
 export async function validateAssetTypeContent(pool: Pool, req: any): Promise<Record<string, unknown>> {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const code = normalizeAssetTypeCode(req.params.code);
   const resolved = await resolveTypeSchemaVersion(pool, code, body.schemaVersion ?? body.schema_version);
   const content = body.content ?? body.value ?? body.source ?? null;
+  if (resolved.type.code === 'ontology') {
+    return validateOntologyAssetTypeContent(resolved, content, body, req);
+  }
   const diagnostics = structuralValidate(resolved.schema.json_schema, content, resolved.type.limits ?? {});
   const response = {
     code: resolved.type.code,
@@ -453,6 +558,8 @@ export async function validateAssetTypeContent(pool: Pool, req: any): Promise<Re
     valid: diagnostics.every((item) => item.severity !== 'ERROR'),
     diagnostics,
     contentDigest: content === null || content === undefined ? null : digestContent(content),
+    // 非 ontology 类型仍是结构骨架：显式标识，调用方不得把 valid=true 当作真校验通过。
+    skeleton: true,
   };
   if (!response.valid) {
     const error = assetError(422, ASSET_TYPE_CONTENT_INVALID_CODE, 'asset content failed structural validation', response);
@@ -478,7 +585,7 @@ export function registerAssetTypeRegistry(app: FastifyInstance, pool: Pool): voi
   // 治理写：注册/追加类型（platform admin；写 ast.type.register 审计）。
   app.post('/api/v1/asset-types', assetRouteHandler(pool, (req: any) => registerAssetType(pool, req)));
 
-  // 校验入口骨架（纯函数语义；P0-3 用真 compiler/validator 扩展）。
+  // 校验入口：ontology 走 P0-3 真 Compiler/Validator（四层报告 + ONT_*）；其余类型为结构骨架（skeleton:true）。
   app.post('/api/v1/asset-types/:code/validate', assetRouteHandler(pool, (req: any) => validateAssetTypeContent(pool, req)));
 
   // P0-3 接入点：Ontology Compiler/Validator API（独立模块，复用本 Registry 的类型/schema 断言与 limits；

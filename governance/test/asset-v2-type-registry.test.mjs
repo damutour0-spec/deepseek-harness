@@ -3,7 +3,8 @@
 //   1) 首批类型种子查询（列表/详情/未知 404）；
 //   2) 注册（platform admin）+ `ast.type.register` 审计 + 幂等回放不重复记账；
 //   3) 冲突：同名不同类型定义 409、同 schema 版本不改写 409、schemaVersion=latest 422；
-//   4) 校验入口骨架：必填/常量/枚举/类型/minItems diagnostics + 未注册 schema 版本 fail-closed。
+//   4) 校验入口：ontology 已接入 P0-3 真 Compiler/Validator（四层 + ONT_* 诊断；C1/QA F-01），
+//      其余类型保持结构骨架；未注册 schema 版本 fail-closed。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
@@ -67,7 +68,13 @@ const ONTOLOGY_CONTENT = Object.freeze({
   apiVersion: 'eaagp.io/v1',
   kind: 'Ontology',
   metadata: { name: 'manufacturing', version: '1.0.0' },
-  objects: [{ id: 'WorkOrder', primaryKey: 'id', properties: [{ name: 'id', type: 'string' }] }],
+  domain: { id: 'manufacturing', name: 'Manufacturing' },
+  objects: [{
+    id: 'WorkOrder',
+    name: 'Work Order',
+    primaryKey: 'workOrderNo',
+    properties: [{ name: 'workOrderNo', type: 'string', required: true }],
+  }],
 });
 
 before(async () => {
@@ -207,10 +214,13 @@ test('P0-2 Registry：冲突与非法 schemaVersion', async () => {
   assert.equal(latest.body.error.code, 'ASSET_TYPE_SCHEMA_VERSION_INVALID');
 });
 
-test('P0-2 校验入口：合法内容通过，缺必填/常量不符返回结构化 diagnostics', async () => {
+test('P0-2/P0-3 校验入口：ontology 走真校验；tool 骨架仍返回结构化 diagnostics', async () => {
   const valid = await call('POST', '/api/v1/asset-types/ontology/validate', { body: { content: ONTOLOGY_CONTENT } });
   assert.equal(valid.status, 200, JSON.stringify(valid.body));
   assert.equal(valid.body.valid, true);
+  assert.equal(valid.body.skeleton, false);
+  assert.equal(valid.body.validatorId, 'ontology-compiler-validator/0.1.0');
+  assert.equal(valid.body.readyForBuild, true);
   assert.deepEqual(valid.body.diagnostics, []);
   assert.match(valid.body.contentDigest, /^sha256:[0-9a-f]{64}$/);
 
@@ -219,15 +229,16 @@ test('P0-2 校验入口：合法内容通过，缺必填/常量不符返回结�
   });
   assert.equal(missing.status, 422, JSON.stringify(missing.body));
   assert.equal(missing.body.error.code, 'ASSET_TYPE_CONTENT_INVALID');
+  assert.equal(missing.body.error.details.valid, false);
   const codes = missing.body.error.details.diagnostics.map((item) => item.code);
-  assert.ok(codes.includes('ASSET_TYPE_SCHEMA_FIELD_REQUIRED'));
+  assert.ok(codes.includes('ONT_SCHEMA_INVALID'));
   assert.ok(missing.body.error.details.diagnostics.some((item) => item.path === '/apiVersion'));
 
   const mismatch = await call('POST', '/api/v1/asset-types/ontology/validate', {
     body: { content: { ...ONTOLOGY_CONTENT, apiVersion: 'eaagp.io/v2' } },
   });
   assert.equal(mismatch.status, 422);
-  assert.ok(mismatch.body.error.details.diagnostics.some((item) => item.code === 'ASSET_TYPE_SCHEMA_FIELD_CONST_MISMATCH'));
+  assert.ok(mismatch.body.error.details.diagnostics.some((item) => item.code === 'ONT_SCHEMA_INVALID' && item.path === '/apiVersion'));
 
   const enumMismatch = await call('POST', '/api/v1/asset-types/tool/validate', {
     body: {
@@ -237,6 +248,7 @@ test('P0-2 校验入口：合法内容通过，缺必填/常量不符返回结�
     },
   });
   assert.equal(enumMismatch.status, 422);
+  assert.equal(enumMismatch.body.error.details.skeleton, true);
   assert.ok(enumMismatch.body.error.details.diagnostics.some((item) => item.code === 'ASSET_TYPE_SCHEMA_FIELD_ENUM_MISMATCH'));
 
   const unknownVersion = await call('POST', '/api/v1/asset-types/ontology/validate', {

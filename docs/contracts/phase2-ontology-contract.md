@@ -182,6 +182,11 @@ dependencies:
 - P0-2 迁移种子的 `asset_type_schema`（`eaagp.ontology/v1`）仍是**结构骨架**（`x-p02-skeleton`），P0-3 **不覆盖**；
 - P0-3 API 通过 `assertAssetTypeRegistered('ontology')` + `resolveTypeSchemaVersion('ontology','eaagp.ontology/v1')` 复用 P0-2 的**注册状态与 limits**（sourceBytes=524288 / compiledBytes=1048576 / maxObjects=500 / maxRules=200）；
 - P0-3 的正式 JSON Schema 随本契约文件与代码常量发布；P0-4 若要把正式 schema 写入 Registry，必须新增 schemaVersion 或走受控迁移（不得覆盖已注册版本）。
+- **P0-2 校验入口已接入本卡（C1 / QA F-01）**：`POST /api/v1/asset-types/:code/validate` 对 `code='ontology'`
+  不再使用骨架 `structuralValidate`，而是调用 `compileOntology` 产出四层报告 + `ONT_*` diagnostics；
+  其他类型（`tool`/`knowledge`/`skill`）仍为结构骨架，响应显式携带 `skeleton:true`。
+  P0-2 的响应字段（`code`/`schemaVersion`/`validatorId`/`valid`/`diagnostics`/`contentDigest`）与 HTTP 形状保持不变，
+  `report`/`layers`/`readyForBuild`/`compiledDigest`/`firstError` 等为 additive 字段。
 
 ---
 
@@ -415,6 +420,7 @@ Manager 裁定：Rule 表达力走 M1-A，**不扩展聚合语法**。
 | 方法/路径 | 说明 |
 |---|---|
 | `POST /api/v1/ontologies/validate` | 校验 YAML；返回 `{ valid, readyForBuild, report }`（**始终 200**，失败在 report.diagnostics） |
+| `POST /api/v1/asset-types/ontology/validate` | P0-2 校验入口的 ontology 实现（C1/QA F-01）：body `{ content \| value \| source }` 为已解析 document 或 YAML source，走同一 `compileOntology` 四层流水线；成功 200（含 `valid`/`report`/`layers`/`compiledDigest`），失败 **422** `ASSET_TYPE_CONTENT_INVALID` + `error.details`（`valid=false`、`diagnostics`、`firstError`） |
 | `POST /api/v1/ontologies/compile` | 编译 YAML；READY 时 200 返回 `{ report, compiled, compiledJson }`；否则 **422** + `error.details.report`/`firstError` |
 
 请求：
@@ -485,7 +491,8 @@ P0-4 freeze adapter 从草稿/编译结果读取：`sourceDigest`、`compiledDig
 ## 12. 兼容与约束
 
 - 不修改 `TARGET_ERROR_CODES`、`LEGACY_ERROR_CODE_MAP`（P0-3 全部使用新 `ONT_*` 域内码）；
-- 不修改 P0-2 的 `asset_type*` 种子/已注册 schema；不改 `structuralValidate`/`validateAssetTypeContent` 的既有 HTTP 契约；
+- 不修改 P0-2 的 `asset_type*` 种子/已注册 schema；不改 `structuralValidate`/`validateAssetTypeContent` 的既有 HTTP 契约与响应字段语义；
+  其中 `code='ontology'` 的实现按 P0-3 契约改走真 Compiler/Validator（QA F-01），骨架仅保留给非 ontology 类型并显式 `skeleton:true`；
 - 不修改 P0-2 `asset-*` 测试语义；`registerAssetTypeRegistry` 仅新增 ontology 路由注册；
 - 旧 OWL Ontology（`eaagp.ontology.owl/v0`）不受影响；M1 只接受 `eaagp.ontology/v1`；
 - Rule/Action 仅声明，不执行；Ontology 注入 ≠ 授权。
@@ -507,3 +514,4 @@ P0-4 freeze adapter 从草稿/编译结果读取：`sourceDigest`、`compiledDig
 | 日期 | 变更 |
 |---|---|
 | 2026-11-24 | P0-3 首次冻结：YAML 子集/Schema/Compiler/四层 Validator/双 digest/域内错误码/最小 API；M1-A 派生属性；P-01~P-05 / N-01~N-13 验收数据 |
+| 2026-11-24 | C1 / QA F-01：`POST /api/v1/asset-types/ontology/validate` 接入 P0-3 真 Compiler/Validator（消除“缺 objects/primaryKey 仍 valid=true”的假阳性）；非 ontology 类型保留骨架并显式 `skeleton:true` |
