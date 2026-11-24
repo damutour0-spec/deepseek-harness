@@ -22,6 +22,13 @@
 //     内容寻址；同一请求重放（同 Idempotency-Key / 同一会话）得到同一 id；
 //   - `ON CONFLICT (id) DO NOTHING` 复用主键唯一约束做去重，不新增唯一索引；
 //   - 未提供幂等键的拒绝尝试按 `requestId` 各自成行（每次拒绝是独立审计事件）。
+//
+// request_hash（EAAGP-PHASE1-CLOSURE / task-45，QA N-1）：
+//   - allow 行写调用方传入的完整 E-01 requestDigest；
+//   - deny 行若调用方尚未计算完整摘要（资源门禁 / 租户 / 主体等早期 403），
+//     用 `fallbackRequestHashOf` 对已解析的请求参数生成同源摘要（复用 `digestContent`）；
+//   - 仍无请求体关键参数时保持 NULL，按契约 §4.3.1 最小保证用 request_id + 请求级
+//     resource 追溯；兜底只影响 `request_hash` 列，不改变决策 id / resource 的幂等。
 import { digestContent } from '../compiler.js';
 import { loadPolicySnapshot } from '../pdp.js';
 
@@ -70,6 +77,45 @@ export function requestDecisionResource(input: {
   const stable = input.idempotencyKey || input.requestHash || input.requestId;
   const digest = digestContent({ stable });
   return `${SESSION_DECISION_REQUEST_RESOURCE_PREFIX}${digest.slice('sha256:'.length, 'sha256:'.length + 24)}`;
+}
+
+/**
+ * E-01 deny 行的请求级摘要兜底（EAAGP-PHASE1-CLOSURE / task-45，P1-STABILITY QA N-1）。
+ *
+ * 为什么需要兜底：调用方（`session-api.ts`）的完整 E-01 requestDigest 在
+ * `assertResourceGate` 之后才计算，因此资源未注册 / 跨租户 / 主体 / 动作等早期 403
+ * 的 deny 行拿不到完整摘要（`request_hash` 曾恒为 NULL）。本模块只负责决策写入、
+ * 不改变 E-01 判定，也读不到原始请求，因此用 deny 行已经解析到的请求级 body 参数
+ * 生成**同源**摘要：
+ *   - 同源：复用 `digestContent`（`canonicalRequestHash` 内部也调用它，即
+ *     `sha256(canonicalJson(...))`），不另造哈希算法；
+ *   - 范围：只含服务端业务参数（orgPositionId / grantId / resourceId）。
+ *     按 SEC-ADR-09，自报身份 / 租户与 Idempotency-Key 不进入请求摘要，
+ *     所以同一请求重放（换 requestId、换幂等键）摘要不变；
+ *   - 无请求体关键参数时返回 null：动作 / 主体 / body 校验之前的早期 403
+ *     按契约 `session-observability.md` §4.3.1 的最小保证允许 NULL，
+ *     改用 `request_id` + 请求级 `resource`（`market-session-request:*`）追溯。
+ *
+ * 注意：该值**不是**完整 E-01 requestDigest（缺 listing / purpose /
+ * requestedRelease / dataScope），不得与 allow 行或 route-PEP 行的 `request_hash`
+ * 跨行比较；allow 行仍写调用方传入的完整摘要。
+ */
+export function fallbackRequestHashOf(input: {
+  orgPositionId?: string | null;
+  grantId?: string | null;
+  resourceId?: string | null;
+}): string | null {
+  const orgPositionId = input.orgPositionId ?? null;
+  const grantId = input.grantId ?? null;
+  const resourceId = input.resourceId ?? null;
+  // 没有任何请求体关键参数时不写占位哈希：占位值会让审计误以为请求可复算。
+  if (!orgPositionId && !grantId && !resourceId) return null;
+  return digestContent({
+    action: SESSION_CREATE_ACTION,
+    orgPositionId,
+    grantId,
+    resourceId,
+  });
 }
 
 export function sessionDecisionIdOf(input: {
@@ -138,6 +184,11 @@ export async function recordSessionAuthorizationDecision(
   if (!subject) return null;
   const tenantId = input.tenantId ?? null;
   const policy = await loadPolicySnapshotSafe(db);
+  // N-1：完整 requestDigest 尚未计算时（早期 403）按已解析的请求参数写兜底摘要；
+  // 仍无关键参数时保持 NULL（契约 §4.3.1 最小保证）。注意：决策 id 与 deny 行的
+  // `resource` 仍由调用方给的幂等键 / requestId / 原始 requestHash 决定，这里的兜底
+  // 只影响 `request_hash` 列，不改变既有内容寻址幂等与 `ON CONFLICT DO NOTHING` 语义。
+  const requestHash = input.requestHash ?? fallbackRequestHashOf(input);
   const decisionId = sessionDecisionIdOf({
     tenantId,
     subject,
@@ -160,7 +211,7 @@ export async function recordSessionAuthorizationDecision(
     input.subjectKind ?? 'human',
     input.requestId,
     policy?.digest ?? null,
-    input.requestHash ?? null,
+    requestHash,
     digestContent({
       action: SESSION_CREATE_ACTION,
       resource: input.resource,
