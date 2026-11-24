@@ -1,0 +1,117 @@
+# EAAGP node window diagnose script (2026-11-24) -- ASCII only on purpose
+#
+# HOW TO RUN (on the node machine, PowerShell):
+#   1) save this file as  C:\eaagp\node-window-diagnose.ps1
+#   2) run:
+#      powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\node-window-diagnose.ps1
+#
+# The script will:
+#   1) collect facts (node version, key paths, config state, log files)
+#   2) stop current node-agent
+#   3) run with --trace-uncaught for 45s: capture stack if it crashes, or mark STABLE
+#   4) restore config.env backup (invalid probe token -> real token)
+#   5) restart agent normally and verify it stays alive
+#   6) write everything to C:\eaagp\node-window-diagnose-report.txt
+#
+# No token / cert values are printed (only line presence and probe flag).
+
+$ErrorActionPreference = 'Continue'
+$report   = 'C:\eaagp\node-window-diagnose-report.txt'
+$agentDir = 'C:\eaagp\node-agent'
+$envFile  = Join-Path $agentDir 'config.env'
+$envBak   = Join-Path $agentDir 'config.env.bak-node-window-20261124'
+$probeVal = 'ENROLLMENT_TOKEN=expired-probe-20261124'
+$lines    = New-Object System.Collections.Generic.List[string]
+function Say([string]$s) { $lines.Add($s); Write-Host $s }
+
+Say ("==== EAAGP node window diagnose " + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + " ====")
+
+Say '---- 1) facts ----'
+try { Say ("node_version=" + (& "C:\Program Files\nodejs\node.exe" -v)) } catch { Say ("node_version=ERROR " + $_.Exception.Message) }
+Say ("dsh_cli_exists=" + (Test-Path "C:\Program Files\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"))
+Say ("artifacts_instance_exists=" + (Test-Path (Join-Path $agentDir 'artifacts\dsh.win.1')))
+Say ("artifacts_sessions_exists=" + (Test-Path (Join-Path $agentDir 'artifacts\dsh.win.1\sessions')))
+Say ("bundles_exists=" + (Test-Path 'C:\eaagp\bundles'))
+Say ("config_env_exists=" + (Test-Path $envFile))
+Say ("config_env_backup_exists=" + (Test-Path $envBak))
+if (Test-Path $envFile) {
+  $tok = @(Get-Content $envFile | Where-Object { $_ -match '^ENROLLMENT_TOKEN=' })
+  Say ("config_token_line_count=" + $tok.Count)
+  $isProbe = $false
+  if ($tok.Count -eq 1 -and $tok[0].Trim() -eq $probeVal) { $isProbe = $true }
+  Say ("config_token_is_probe=" + $isProbe)
+}
+Say '---- log files ----'
+Get-ChildItem $agentDir -Filter 'agent*' -ErrorAction SilentlyContinue | ForEach-Object {
+  Say ("file=" + $_.Name + " size=" + $_.Length + " mtime=" + $_.LastWriteTime)
+}
+
+Say '---- 2) stop current node-agent ----'
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like '*node-agent.mjs*' } |
+  ForEach-Object { Say ("killing=" + $_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Seconds 2
+Say ("proc_after_kill=" + @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*node-agent.mjs*' }).Count)
+
+Say '---- 3) run with --trace-uncaught for 45s ----'
+$traceLog = Join-Path $agentDir 'agent6.log'
+if (Test-Path $traceLog) { Remove-Item $traceLog -Force -ErrorAction SilentlyContinue }
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = 'C:\Program Files\nodejs\node.exe'
+$psi.Arguments = '--trace-uncaught node-agent.mjs'
+$psi.WorkingDirectory = $agentDir
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$psi.UseShellExecute = $false
+$psi.CreateNoWindow = $true
+$p = [System.Diagnostics.Process]::Start($psi)
+$deadline = (Get-Date).AddSeconds(45)
+while ((Get-Date) -lt $deadline -and -not $p.HasExited) { Start-Sleep -Milliseconds 500 }
+if ($p.HasExited) {
+  Say ("child_exited=true exit_code=" + $p.ExitCode)
+} else {
+  Say 'child_exited=false (STABLE for 45s)'
+  try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}
+  Start-Sleep -Seconds 2
+}
+$out = ''
+$err = ''
+try { $out = $p.StandardOutput.ReadToEnd() } catch {}
+try { $err = $p.StandardError.ReadToEnd() } catch {}
+Set-Content -Path $traceLog -Value ($out + $err) -Encoding UTF8
+Say '---- stdout tail ----'
+($out -split "`r?`n" | Select-Object -Last 12) | ForEach-Object { Say $_ }
+Say '---- stderr tail (stack trace) ----'
+($err -split "`r?`n" | Select-Object -Last 25) | ForEach-Object { Say $_ }
+
+Say '---- 4) restore config.env backup ----'
+if (Test-Path $envBak) {
+  Copy-Item $envBak $envFile -Force
+  Say 'config_env_restored=true'
+  $tok2 = @(Get-Content $envFile | Where-Object { $_ -match '^ENROLLMENT_TOKEN=' })
+  $stillProbe = $false
+  if ($tok2.Count -eq 1 -and $tok2[0].Trim() -eq $probeVal) { $stillProbe = $true }
+  Say ("restored_token_is_probe=" + $stillProbe)
+} else {
+  Say 'config_env_restored=false (backup missing!)'
+}
+
+Say '---- 5) restart agent normally ----'
+$normalLog = Join-Path $agentDir 'agent7.log'
+$normalErr = Join-Path $agentDir 'agent7.err.log'
+Start-Process -FilePath "C:\Program Files\nodejs\node.exe" -ArgumentList "node-agent.mjs" -WorkingDirectory $agentDir -RedirectStandardOutput $normalLog -RedirectStandardError $normalErr -WindowStyle Hidden
+Start-Sleep -Seconds 20
+Say ("proc_running_after_restart=" + @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*node-agent.mjs*' }).Count)
+if (Test-Path $normalLog) {
+  Say '---- agent7.log tail ----'
+  (Get-Content $normalLog -Tail 12) | ForEach-Object { Say $_ }
+}
+if ((Test-Path $normalErr) -and ((Get-Item $normalErr).Length -gt 0)) {
+  Say '---- agent7.err.log tail ----'
+  (Get-Content $normalErr -Tail 20) | ForEach-Object { Say $_ }
+}
+
+Say ("==== DONE, report written to " + $report + " ====")
+Set-Content -Path $report -Value $lines -Encoding UTF8
+Write-Host ''
+Write-Host ("report: " + $report)

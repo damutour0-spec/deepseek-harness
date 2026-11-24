@@ -110,9 +110,13 @@ node --test --test-concurrency=1 test/*.test.mjs
 
 **前置事实**：唯一资源 `dshres.tenant-a.node.win.1.dsh.win.1` 的 attestation 曾于 2026-11-23 16:21Z 过期（导致 9:47 的 allow 验证被 403 拦截）。Human 重启 Windows 节点后：attestation 续期至 **2026-11-24 13:48:27Z（valid=true）**。
 
-**P1-E3-08 真机（部分验证）**：
+**P1-E3-08 真机（2026-11-24 12:3x 节点维护窗口补齐）**：
 - 节点重启后恢复工作：attestation 续期、新会话被节点装载为 `READY`、`market_ready_evidence.status=READY`、`loadReport loaded=4`
-- **限制**：当前 enrollment token 仍有效（30 天），无法在真机复现「token 过期」场景；该场景由仓库测试（已 enrolled+过期 token → 不退出、跳过 POST /nodes）覆盖 → 真机 token 过期恢复仍 **NOT RUN**（需等 token 接近过期或构造过期令牌）
+- **窗口实测（无效 token）**：节点先升级到 HEAD `0da7ef9` 节点包（`node-agent.mjs` 84966 B、`ENROLLMENT_RETRY_MS` 标记 2 处、attestation ver 5→6），把 `ENROLLMENT_TOKEN` 临时改为无效值后重启：
+  - ✅ 日志「已 enrolled（mTLS 证书身份由治理面确认）→ 跳过一次性 enrollment token 注册」→「启动完成」→ 心跳 → 收敛
+  - ❌ 随后进程 `exit code=0`，stderr 仅 Windows 原生消息（DSH 子进程转发）→ **新发现，立 task-51**（实验室复现/修复）
+  - ✅ 恢复真实令牌重启后 `proc_running=1` 并稳定运行
+- 详见 `docs/节点维护窗口-记录-2026-11-24.md`
 
 **task-42 真机（allow 路径补齐 ✅）**：
 ```
@@ -126,7 +130,7 @@ OBS 详情 200：authorization.decision={decision:ALLOW, reason/reasonCode:SESSI
 同一 session 其他决策行：route-PEP mkt.session.read PERMIT（OBS 调用）、mkt.session.read/ready DENY(NO_ROLE_ASSIGNMENT)（node 身份，shadow 不拦截）
 ```
 
-**结论**：task-42 的 allow/deny 两条路径均已在生产验证；OBS 第 4 项对**新会话**展示真实决策。P1-E3-08 代码级闭合 + 重启后运行正常，真机「过期 token」恢复场景仍待构造。
+**结论**：task-42 的 allow/deny 两条路径均已在生产验证；OBS 第 4 项对**新会话**展示真实决策。P1-E3-08 真机「跳过一次性注册」行为成立（见 §9.4 窗口实测）；后续 exit 0 异常 → task-51。
 
 ### 9.5 QA 独立验收（2026-11-24 09:59）：**PASS**
 
