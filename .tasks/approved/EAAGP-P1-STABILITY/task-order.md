@@ -78,3 +78,22 @@ node --test --test-concurrency=1 test/*.test.mjs
 |---|---|---|---|---|
 | 2026-11-24 | APPROVED | Manager(lead) | Human「按建议继续」；先派 P1-E3-08（task-5），后派 PDP 会话决策（task-43） | 会话记录 |
 | 2026-11-24 | ASSIGNED | Manager(lead) | P1-E3-08 派单实施中 | task-5 |
+
+## 9. 实施记录
+
+### 9.1 P1-E3-08（task-5）—— ACCEPTED（2026-11-24 09:35，commit `69863ee`）
+
+- **方案 A**：启动先 `GET /api/v1/nodes`（服务端按 mTLS 指纹映射身份），确认 `id===NODE_ID && enrollment_status==='enrolled'` → 跳过 `POST /nodes`（不用/不消费 token），幂等 upsert `runtime_instance` 后进入心跳/收敛/复证；未确认则必须 token 首注册
+- **安全论证（Manager 逐条确认）**：enrolled 判定只在服务端；跳过注册不授予任何权限（后续仍逐请求 mTLS 校验）；过期 token 仍 401 且不被消费；未 enrolled 不注册/不心跳/不写实例（降级+指数退避，不退出进程）；撤销/指纹变更使恢复路径失效
+- **拒绝 B/C 的理由成立**：B 会把过期一次性令牌变成永久重注册凭据（可复活已撤销节点）；C 新增特权端点扩大攻击面且入网后本不需要 token
+- 交付 6 文件（node-agent 状态机 + 8 测试、README、fleet-v1 注释、治理端 +3 测试、部署清单）
+- Manager 独立复核：仅 6 文件；`tsc=0`；node-agent **143/143**；治理端 enroll/fleet **23/23**
+- 行为：已 enrolled + 过期 token → `POST /nodes` 0 次、心跳到达、进程存活；未 enrolled + 过期 token → 401 `TOKEN_EXPIRED`、0 心跳、0 实例写入、进程不退出
+- 接受偏差：`ENROLLMENT_TOKEN` 由「启动必填」改为「首注册必填」（目标行为）；治理端仅注释
+- **真机 NOT RUN**：节点重启恢复（需 Human 窗口）、真实 mTLS+PG 端到端、governance 全量 `npm test`
+
+### 9.2 PDP 会话级授权决策（task-42）—— 实施中
+
+- 现状澄清：路由级 PDP 决策已落库（`pep.ts`/`policy.ts`）；缺的是 **E-01 建会话决策未持久化/未与 session 关联**（OBS 第 4 项恒 `PDP_DECISION_NOT_RECORDED`）
+- 已派单：E-01 allow/deny 决策写入（含 session 关联与幂等）+ OBS 读取真实决策 + 拒绝路径 deny + 测试
+
