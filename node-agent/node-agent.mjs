@@ -49,6 +49,9 @@ const POLL_MS = Number(process.env.POLL_MS ?? 5000);
 // C2-3（task-14）：执行期 Lease 续租检查周期与本地宽限（服务端默认 300s）。
 const LEASE_RENEW_CHECK_MS = Number(process.env.LEASE_RENEW_CHECK_MS ?? 15000);
 const LEASE_RENEW_GRACE_MS = Number(process.env.LEASE_RENEW_GRACE_MS ?? 300_000);
+// P1-E3-08：注册未完成时的后台重试（指数退避）；失败不退出进程，由重试/降级状态兜底。
+const ENROLLMENT_RETRY_MS = Number(process.env.ENROLLMENT_RETRY_MS ?? 60_000);
+const ENROLLMENT_RETRY_MAX_MS = Number(process.env.ENROLLMENT_RETRY_MAX_MS ?? 30 * 60_000);
 const ARTIFACT_ROOT = process.env.ARTIFACT_ROOT ?? join(process.cwd(), 'artifacts');
 const BUNDLE_ROOT = process.env.DSH_BUNDLE_ROOT ?? resolve(__dirname, '../bundles');
 // H-12 / TC-RUN-06：SP1 停止标志目录（按 sessionId 一任务一文件）。
@@ -153,6 +156,12 @@ let runtimeEvidence = null;
 let contextIdentity = null;
 let sessionProtocolClient = null;
 const sensitiveContextTasks = new Set();
+// P1-E3-08：注册状态机。registered = 本次进程已完成注册（含服务端 mTLS 身份确认后跳过令牌注册）；
+// degraded = 注册失败，进程保持存活并后台重试（不接任务）。
+let registrationState = 'pending';
+let registrationRetryTimer = null;
+let registrationRetryAttempts = 0;
+let runtimeLoopsStarted = false;
 
 /**
  * 构造节点侧会话协议客户端（DELIV S3）。
@@ -315,7 +324,14 @@ async function api(path, method = 'GET', body) {
     headers: { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error(`${res.status} ${t.slice(0, 200)}`); }
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    const error = new Error(`${res.status} ${t.slice(0, 200)}`);
+    // P1-E3-08：保留状态码与响应体，便于启动恢复路径分类失败（TOKEN_EXPIRED / 证书不匹配 / 治理面不可达）。
+    error.status = res.status;
+    error.body = t;
+    throw error;
+  }
   return res.json();
 }
 
@@ -1021,15 +1037,198 @@ async function reportAssignmentHeartbeats(status, lastError = null) {
 }
 
 // ==================== 主流程 ====================
-async function register() {
+// P1-E3-08：节点启动身份恢复。
+// 背景：enrollment token 是一次性短期凭据（默认 TTL 3600s）。旧启动流程每次都 POST /nodes，
+// 令牌过期后 401 TOKEN_EXPIRED 直接退出，即使节点早已 enrolled 且持有效 mTLS 证书。
+// 方案 A：启动时先用「服务端按 mTLS 证书指纹映射出的节点身份」确认已 enrolled，若确认则跳过
+// 一次性令牌注册，直接进入实例 upsert → 心跳/复证。安全性不依赖本地文件：
+//   - 是否 enrolled 只由治理面判定（GET /nodes 在 node 身份下只返回本节点，且证书指纹在服务端绑定）；
+//   - 过期令牌不会因此变成可用凭据：未 enrolled 节点仍走 POST /nodes，服务端 401 拒绝；
+//   - 跳过 POST /nodes 本身不授予任何权限，后续心跳/收敛/任务仍逐请求校验 mTLS 身份。
+// 失败路径：注册/实例 upsert 失败只记录可解释日志并进入 degraded 状态，后台指数退避重试，
+// 绝不 process.exit（与 P1-E3-07 复证续期同口径）。
+export const enrollmentErrorCode = (error) => {
+  const body = typeof error?.body === 'string' ? error.body : '';
+  if (body) {
+    try {
+      const parsed = JSON.parse(body);
+      if (typeof parsed?.error?.code === 'string') return parsed.error.code;
+      if (typeof parsed?.error === 'string') return parsed.error;
+      if (typeof parsed?.code === 'string') return parsed.code;
+    } catch {}
+  }
+  const match = /"(?:code|error)"\s*:\s*"([A-Za-z0-9_]+)"/.exec(body || String(error?.message ?? ''));
+  return match?.[1] ?? (typeof error?.code === 'string' ? error.code : null);
+};
+
+/** 把注册失败翻译为可解释类别；纯函数，便于单测。 */
+export const classifyEnrollmentFailure = (error) => {
+  const status = Number(error?.status) || null;
+  const code = enrollmentErrorCode(error);
+  if (code === 'ENROLLMENT_TOKEN_MISSING') {
+    return {
+      category: 'enrollment_token_missing', code, status,
+      hint: '未配置 enrollment token，且治理面无法用 mTLS 身份确认已 enrolled：保持降级（不会无凭证注册）。已 enrolled 节点请检查 MTLS_CLIENT_CERT_FILE/KEY/CA；未 enrolled 节点需管理员签发 token。',
+    };
+  }
+  if (!status || [408, 425, 429, 500, 502, 503, 504].includes(status)) {
+    return {
+      category: 'control_plane_unavailable', code, status,
+      hint: '治理面暂不可达：保持降级并在后台重试注册；进程不退出，期间不接任务。',
+    };
+  }
+  if (['TOKEN_EXPIRED', 'INVALID_ENROLLMENT_TOKEN', 'TOKEN_USED'].includes(code)) {
+    return {
+      category: 'enrollment_token_rejected', code, status,
+      hint: '一次性 enrollment token 已过期/失效，不能作为长期凭据（fail-closed）。已 enrolled 节点应由 mTLS 证书身份恢复；未 enrolled 节点必须重新签发 token。',
+    };
+  }
+  if (code === 'CERTIFICATE_ROTATION_REQUIRES_NEW_TOKEN') {
+    return {
+      category: 'certificate_binding_mismatch', code, status,
+      hint: '客户端证书指纹与已登记不一致：证书轮换必须由管理员签发新 token，旧 token 不能直接换绑。',
+    };
+  }
+  if (status === 401 || status === 403) {
+    return {
+      category: 'identity_rejected', code, status,
+      hint: '节点身份未被治理面接受（fail-closed）：检查 mTLS 客户端证书是否已 enrolled，或重新签发 enrollment token。',
+    };
+  }
+  if (status >= 400 && status < 500) {
+    return {
+      category: 'enrollment_request_invalid', code, status,
+      hint: '治理面拒绝了注册请求：检查 NODE_ID / INSTANCE_ID 与 token 绑定关系。',
+    };
+  }
+  return {
+    category: 'unknown', code, status,
+    hint: '注册失败原因未分类：保持降级并后台重试注册；进程不退出。',
+  };
+};
+
+/** 已 enrolled 判定只看服务端返回的节点记录（id + enrollment_status）。 */
+export const findEnrolledNode = (items, nodeId) => (Array.isArray(items) ? items : [])
+  .find((item) => item?.id === nodeId && item.enrollment_status === 'enrolled') ?? null;
+
+/** 重试间隔：base 起指数退避，封顶 max。 */
+export const enrollmentRetryDelay = (attempt, baseMs = ENROLLMENT_RETRY_MS, maxMs = ENROLLMENT_RETRY_MAX_MS) => {
+  const base = Number(baseMs) > 0 ? Number(baseMs) : 60_000;
+  const cap = Number(maxMs) >= base ? Number(maxMs) : base;
+  const count = Math.max(1, Math.floor(Number(attempt) || 1));
+  return Math.min(cap, base * 2 ** Math.min(count - 1, 30));
+};
+
+async function registerRuntimeInstance() {
   contextIdentity ??= loadOrCreateContextIdentity(ARTIFACT_ROOT, INSTANCE_ID);
-  await api('/nodes', 'POST', { id: NODE_ID, name: NODE_ID, enrollmentToken: TOKEN, certificateFingerprint: null });
   await api('/runtime-instances', 'POST', {
     id: INSTANCE_ID, nodeId: NODE_ID, runtimeType: 'dsh',
     runtimeVersion: process.env.DSH_RUNTIME_VERSION ?? '0.2.2-rc.1',
     contextPublicKey: contextIdentity.publicKey, contextKeyId: contextIdentity.keyId,
   });
-  console.log(`[node-agent] 已注册 node=${NODE_ID} instance=${INSTANCE_ID}（enrollment token，context key ${contextIdentity.keyId.slice(0, 19)}…）`);
+  return contextIdentity;
+}
+
+async function registerWithEnrollmentToken() {
+  await api('/nodes', 'POST', { id: NODE_ID, name: NODE_ID, enrollmentToken: TOKEN, certificateFingerprint: null });
+  const identity = await registerRuntimeInstance();
+  console.log(`[node-agent] 已注册 node=${NODE_ID} instance=${INSTANCE_ID}（enrollment token，context key ${identity.keyId.slice(0, 19)}…）`);
+  return identity;
+}
+
+/** 只读确认：治理面是否已把当前 mTLS 身份映射到本节点且状态为 enrolled。 */
+async function fetchEnrolledNode() {
+  try {
+    const data = await api('/nodes');
+    return { node: findEnrolledNode(data?.items, NODE_ID), error: null };
+  } catch (error) {
+    return { node: null, error };
+  }
+}
+
+function scheduleRegistrationRetry() {
+  if (registrationRetryTimer || registrationState === 'registered') return;
+  registrationRetryAttempts += 1;
+  const delay = enrollmentRetryDelay(registrationRetryAttempts);
+  registrationRetryTimer = setTimeout(() => {
+    registrationRetryTimer = null;
+    void (async () => {
+      // 重试路径同样不允许抛错穿透：任何意外都把“可重试”状态继续下去，而不是变成 unhandled rejection。
+      try {
+        const registered = await ensureRegistration();
+        if (registered) await startRuntimeLoops();
+      } catch (error) {
+        console.error(`[node-agent] 重试注册路径异常（保持降级，继续下一轮）: ${errorMessage(error, [TOKEN])}`);
+        scheduleRegistrationRetry();
+      }
+    })();
+  }, delay);
+  console.error(`[node-agent] ${delay}ms 后重试注册（第 ${registrationRetryAttempts} 次）`);
+}
+
+function failRegistration(stage, error) {
+  const info = classifyEnrollmentFailure(error);
+  registrationState = 'degraded';
+  observed.status = 'enrollment_required';
+  observed.acceptNewTasks = false;
+  console.error(`[node-agent] 注册未完成（${stage} · ${info.category}${info.code ? `/${info.code}` : ''}）：${errorMessage(error, [TOKEN])}`);
+  console.error(`[node-agent] ${info.hint}`);
+  console.error('[node-agent] 进入降级状态：不注册、不接任务、不退出进程；后台重试注册。');
+  scheduleRegistrationRetry();
+  return false;
+}
+
+/**
+ * 启动/重试时的注册入口：
+ *   1) 服务端确认已 enrolled → 跳过一次性令牌注册，只 upsert 实例（mTLS 授权的幂等操作）；
+ *   2) 否则必须用 enrollment token 完成注册；令牌缺失/过期/证书不匹配一律 fail-closed（降级，不伪造身份）。
+ * 任何失败都返回 false 并调度后台重试，绝不抛错杀死进程。
+ */
+async function ensureRegistration() {
+  if (registrationState === 'registered') return true;
+  const { node, error: checkError } = await fetchEnrolledNode();
+  if (node) {
+    try {
+      const identity = await registerRuntimeInstance();
+      registrationState = 'registered';
+      registrationRetryAttempts = 0;
+      console.log(`[node-agent] 已 enrolled（mTLS 证书身份由治理面确认；fingerprint=${node.certificate_fingerprint ?? 'unknown'}）→ 跳过一次性 enrollment token 注册，直接进入心跳/复证（context key ${identity.keyId.slice(0, 19)}…）`);
+      return true;
+    } catch (error) {
+      return failRegistration('runtime-instance', error);
+    }
+  }
+  if (checkError) {
+    // 401/403 是“证书尚未绑定本节点”的正常首注册路径，不当作异常；其它情况补充可解释日志。
+    if (checkError.status !== 401 && checkError.status !== 403) {
+      console.error(`[node-agent] 无法确认已 enrolled 状态（${errorMessage(checkError, [TOKEN])}），回退到一次性令牌注册。`);
+    }
+  }
+  if (!TOKEN) {
+    const error = new Error('ENROLLMENT_TOKEN 未配置，且无法用 mTLS 身份确认已 enrolled');
+    error.code = 'ENROLLMENT_TOKEN_MISSING';
+    return failRegistration('enrollment-token', error);
+  }
+  try {
+    await registerWithEnrollmentToken();
+    registrationState = 'registered';
+    registrationRetryAttempts = 0;
+    return true;
+  } catch (error) {
+    return failRegistration('node-registration', error);
+  }
+}
+
+async function startRuntimeLoops() {
+  if (runtimeLoopsStarted) return;
+  runtimeLoopsStarted = true;
+  console.log(`[node-agent] 启动完成 · 心跳 ${HEARTBEAT_MS}ms · 收敛 ${RECONCILE_MS}ms · 任务轮询 ${POLL_MS}ms`);
+  await heartbeat();
+  await reconcile();
+  await pollTasks();
+  setInterval(heartbeat, HEARTBEAT_MS);
+  setInterval(() => runExclusiveLoop('reconcile', reconcile), RECONCILE_MS);
+  setInterval(() => runExclusiveLoop('pollTasks', pollTasks), POLL_MS);
 }
 
 async function heartbeat() {
@@ -1405,6 +1604,7 @@ async function shutdown(signal) {
   console.log(`[node-agent] 收到 ${signal}，优雅退出...`);
   for (const c of activeControllers.values()) { if (c.sp1Timer) clearTimeout(c.sp1Timer); }
   activeControllers.clear();
+  if (registrationRetryTimer) clearTimeout(registrationRetryTimer);
   await closeAllDsh();
   process.exit(0);
 }
@@ -1477,7 +1677,10 @@ async function renewAttestation(force = false) {
 }
 
 async function main() {
-  if (!NODE_ID || !INSTANCE_ID || !TOKEN) { console.error('缺少 NODE_ID / INSTANCE_ID / ENROLLMENT_TOKEN 环境变量'); process.exit(1); }
+  if (!NODE_ID || !INSTANCE_ID) { console.error('缺少 NODE_ID / INSTANCE_ID 环境变量'); process.exit(1); }
+  // P1-E3-08：ENROLLMENT_TOKEN 不再是启动硬门槛——已 enrolled 节点用 mTLS 身份恢复；
+  // 未 enrolled 节点缺 token 时进入降级并后台重试（fail-closed，不会无凭证注册）。
+  if (!TOKEN) console.error('[node-agent] 未配置 ENROLLMENT_TOKEN：已 enrolled 节点将走 mTLS 恢复；未 enrolled 节点无法注册（fail-closed）。');
   if (existsSync(activeFile())) {
     try {
       activeArtifact = JSON.parse(readFileSync(activeFile(), 'utf8'));
@@ -1488,14 +1691,9 @@ async function main() {
     } catch {}
   }
   if (existsSync(previousFile())) { try { previousArtifact = JSON.parse(readFileSync(previousFile(), 'utf8')); } catch {} }
-  await register();
-  console.log(`[node-agent] 启动完成 · 心跳 ${HEARTBEAT_MS}ms · 收敛 ${RECONCILE_MS}ms · 任务轮询 ${POLL_MS}ms`);
-  await heartbeat();
-  await reconcile();
-  await pollTasks();
-  setInterval(heartbeat, HEARTBEAT_MS);
-  setInterval(() => runExclusiveLoop('reconcile', reconcile), RECONCILE_MS);
-  setInterval(() => runExclusiveLoop('pollTasks', pollTasks), POLL_MS);
+  // 注册失败不抛出：进入 degraded 并调度后台重试；成功后由重试路径启动主循环。
+  const registered = await ensureRegistration();
+  if (registered) await startRuntimeLoops();
   // P1-E3-07：启动即尝试续期（修复重启前已过期的情况），之后按周期检查。
   // 必须 fire-and-forget：续期失败绝不能让 agent 启动失败或退出。
   renewAttestation(true).catch(() => {});

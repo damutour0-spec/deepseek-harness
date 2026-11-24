@@ -213,3 +213,58 @@ test(':111 强制 mTLS 且无客户端证书 → 401 CLIENT_CERTIFICATE_REQUIRED
     else process.env.MTLS_REQUIRE_CLIENT_CERT = saved;
   }
 });
+
+// ==================== P1-E3-08（task-5）：节点启动恢复的重注册语义 ====================
+// 节点侧改用「mTLS 已 enrolled → 跳过 POST /nodes」。治理端必须保证：
+//   1. GET /nodes 在节点身份下只返回本节点（恢复信号按身份收敛，不能枚举/冒用其他节点）；
+//   2. 已 enrolled 节点用过期 token 重注册仍 401 TOKEN_EXPIRED（过期令牌不会复活成长期凭据）；
+//   3. 已 enrolled 同节点用新签发 token 重注册语义明确（200 幂等，不重复建节点）。
+
+test('P1-E3-08 AC-3：GET /nodes 在节点身份下只返回本节点，其他节点/未知身份不可见', async () => {
+  await pool.query(
+    `INSERT INTO node (id, name, tenant_id, certificate_fingerprint, enrollment_status)
+     VALUES ('node-e308-own','node-e308-own',$1,'sha256:OWN-FP','enrolled'),
+            ('node-e308-other','node-e308-other',$1,'sha256:OTHER-FP','enrolled')`,
+    [TENANT],
+  );
+  const own = await inject({ method: 'GET', url: '/api/v1/nodes', headers: { 'x-node-id': 'node-e308-own' } });
+  assert.equal(own.statusCode, 200, own.body);
+  assert.deepEqual(own.json().items.map((item) => item.id), ['node-e308-own']);
+  assert.equal(own.json().items[0].enrollment_status, 'enrolled');
+
+  const unknown = await inject({ method: 'GET', url: '/api/v1/nodes', headers: { 'x-node-id': 'node-e308-unknown' } });
+  assert.equal(unknown.statusCode, 200, unknown.body);
+  assert.deepEqual(unknown.json().items, []);
+});
+
+test('P1-E3-08 AC-3：已 enrolled 节点 + 过期 token → 仍 401 TOKEN_EXPIRED，证书指纹/状态不被改写', async () => {
+  await pool.query(
+    `INSERT INTO node (id, name, tenant_id, certificate_fingerprint, enrollment_status)
+     VALUES ('node-e308-expired','node-e308-expired',$1,'sha256:ENROLLED-FP','enrolled')`,
+    [TENANT],
+  );
+  await seedToken({ token: 'enr.e308-expired', nodeId: 'node-e308-expired', expiresInMs: -60_000 });
+  const res = await enroll('node-e308-expired', 'enr.e308-expired');
+  assert.equal(res.statusCode, 401, res.body);
+  assert.equal(res.json().error.code, 'TOKEN_EXPIRED');
+
+  const [row] = await nodeRows('node-e308-expired');
+  assert.equal(row.certificate_fingerprint, 'sha256:ENROLLED-FP');
+  assert.equal(row.enrollment_status, 'enrolled');
+  // 过期 token 不因节点已 enrolled 而被消费/复活。
+  assert.equal((await tokenRow('enr.e308-expired')).used, false);
+});
+
+test('P1-E3-08 AC-3：已 enrolled 同节点 + 新签发 token → 200 幂等重注册，不重复建节点', async () => {
+  await pool.query(
+    `INSERT INTO node (id, name, tenant_id, certificate_fingerprint, enrollment_status)
+     VALUES ('node-e308-renew','node-e308-renew',$1,NULL,'enrolled')`,
+    [TENANT],
+  );
+  await seedToken({ token: 'enr.e308-renew', nodeId: 'node-e308-renew' });
+  const res = await enroll('node-e308-renew', 'enr.e308-renew');
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(res.json().id, 'node-e308-renew');
+  assert.equal((await nodeRows('node-e308-renew')).length, 1);
+  assert.equal((await tokenRow('enr.e308-renew')).used, true);
+});

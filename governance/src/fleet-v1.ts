@@ -544,6 +544,8 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     );
     return rows[0];
   });
+  // P1-E3-08：node-agent 的启动恢复依赖本端点的身份收敛语义：node 身份只返回本节点，
+  // 证书指纹 → 节点的映射由全局 onRequest（index.ts）完成；不要改成按租户返回全部节点。
   app.get('/api/v1/nodes', async (req) => {
     const requested = (req.query as any).tenantId as string | undefined;
     const scope = (req as any).tenantScope ?? (requested ? [requested] : []);

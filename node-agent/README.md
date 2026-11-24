@@ -54,7 +54,8 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `REQUIRE_RELEASE_SIGNATURE` | 否 | 默认强制发布验签；生产禁止设为 `false` |
 | `NODE_ID` | 是 | 节点 id |
 | `INSTANCE_ID` | 是 | 实例 id（DSH 进程/部署单元） |
-| `ENROLLMENT_TOKEN` | 是 | 从治理面签发的 enrollment token，启动时必填 |
+| `ENROLLMENT_TOKEN` | 首注册是 | 从治理面签发的**一次性** enrollment token（默认 TTL 3600s）。已 enrolled 节点重启时不再需要（见「启动身份恢复」）；未 enrolled 节点必须提供，否则保持降级并后台重试（fail-closed） |
+| `ENROLLMENT_RETRY_MS` / `ENROLLMENT_RETRY_MAX_MS` | 否 | 注册未完成时的后台重试退避：默认 60000ms 起、指数增长、30 分钟封顶 |
 | `DSH_CLI` | 是 | dsh 可执行文件路径；Windows 下支持含空格的 `.cmd` 路径 |
 | `DSH_PROVIDER` / `DSH_MODEL` | 否 | DSH 模型路由（SDK initialize） |
 | `DSH_CWD` | 否 | SDK initialize 必需的工作目录，默认代理当前目录 |
@@ -82,6 +83,16 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 5. 任务执行按 rc3 契约 initialize → prompt → wait，并收集 `session.event` 与带外 PEP 证据；TaskRun 保存真实 `messageId`、事件列表、激活证据或错误信息。带外设计避免未知自定义事件导致 `session/resume` 拒绝加载。
 6. **TC-FLT-01 工具事件**：`session.event` 的 `tool/call`/`tool/result` 到达即采集；先写本地 `tool-event-outbox`（WAL，含 `sequence/prevEventHash`），再 ≤1s 上报 `/api/v1/market/dsh/tool-events`；断线/强杀后按 `eventId` 幂等 replay；服务端返回 `gap` 时节点记录 `TOOL_EVENT_GAP`。无 STARTED = 未调用；有 STARTED 无 FINISHED = 已调用·结果未知。
 7. 治理面 UI 自动显示心跳、实际 digest、漂移、任务状态。
+
+## 启动身份恢复（P1-E3-08）
+
+enrollment token 是一次性短期凭据（默认 1h），不能作为长期启动凭据。节点启动时按以下顺序恢复：
+
+1. **已 enrolled 恢复（首选）**：先 `GET /api/v1/nodes`，由治理面按 mTLS 客户端证书指纹映射出本节点；若返回记录为 `id === NODE_ID && enrollment_status === 'enrolled'`，跳过 `POST /api/v1/nodes`（不消费/不依赖 `ENROLLMENT_TOKEN`），只幂等 upsert `runtime_instance`，随后进入心跳/收敛/复证。判断依据只来自服务端（本地文件或请求体自报都不能作为 enrolled 证据）。
+2. **首注册**：确认未 enrolled 时，必须用 `ENROLLMENT_TOKEN` 调用 `POST /api/v1/nodes`；缺 token、token 过期/失效、证书指纹不匹配一律 **fail-closed**，不会无凭证注册。
+3. **失败降级**：注册失败只记录可解释日志（类别/错误码/处置建议）并置为 `enrollment_required`，不接任务、**不退出进程**；按 `ENROLLMENT_RETRY_MS`～`ENROLLMENT_RETRY_MAX_MS` 指数退避后台重试，恢复成功后自动进入心跳。
+
+安全边界：跳过 `POST /nodes` 本身不授予任何权限；心跳、收敛、任务与证据接口仍逐请求校验 mTLS 身份。过期 token 不会因此变成可用凭据；节点被撤销（`enrollment_status != enrolled` 或证书指纹变更）时恢复路径失效，只能由管理员重新签发 token。
 
 ## 会话装载与 Ready 回传（DELIV S3 客户端）
 
