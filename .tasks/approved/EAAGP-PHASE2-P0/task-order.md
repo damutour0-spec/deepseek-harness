@@ -74,3 +74,5 @@
 | 2026-11-24 | RUNNING | Manager(lead) | P0-3 Ontology Compiler + 分层 Validator 派单（fixture：P0-3-Ontology-Validator-场景输入；Manager 裁定 Rule 走 M1-A 派生属性，不扩聚合语法） |
 | 2026-11-24 | DONE | Manager(lead) | P0-3 通过（8b1b82c，14 文件；tsc=0；ontology 45/45 + asset-v2 14/14；双 digest 稳定；Rule M1-A；域内 ONT_* 38 码登记）。偏差：YAML 有界子集（零依赖）、N-08 enum 仅合法性、compilerVersion 在 descriptor、P0-2 种子 Schema 不覆盖 → 均接受 |
 | 2026-11-24 | RUNNING | Manager(lead) | P0-4（Ontology 冻结→Manifest/loadReport/事务内审计/gate）与 P0-6（M1 UI 六页）并行派单；P0-5 待 P0-4 |
+| 2026-11-24 | DONE | Manager(lead) | P0-4/P0-4b 通过（0edd918+47feae7+热修 0a3cee3）。部署中发生生产中断（入口判定缺陷，约 7 分钟），已恢复并记录 `docs/incidents/2026-11-24-governance-entrypoint-outage.md`；正式 CMD 恢复、healthz 200、ontology API/asset-types 冒烟通过 |
+| 2026-11-24 | DONE | Manager(lead) | P0-5 通过（610259a，179/179）；task-62（provider+capability）已立；P0-6 通过（fc8c476+b003fdb，148/148、构建 exit 0） |
