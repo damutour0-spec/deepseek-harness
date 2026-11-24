@@ -69,3 +69,4 @@
 |---|---|---|---|
 | 2026-11-24 | APPROVED | Manager(lead) | Human 方向确认（10 条决定 + ERP/MES 真实场景要求）；创建 P0 七卡 |
 | 2026-11-24 | ASSIGNED | Manager(lead) | P0-1 派 Architect；P0-2..P0-6 待 P0-1 契约后派单 |
+| 2026-11-24 | DONE | Manager(lead) | P0-1 契约冻结通过（FROZEN，ADR-P2-001..016 accepted）；Requirement 映射 `docs/requirements/EAAGP-PHASE2-REQ-MAPPING.md`（64 条，新增 REQ-ONT-001~006）；HF 契约文件规划（1 总+3 专项）；P0-2 实施中 |
