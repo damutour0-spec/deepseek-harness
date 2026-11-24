@@ -309,6 +309,23 @@ QA 记录：`docs/OBS-QA-增量复核-2026-11-23.md`（独立执行，未采信 
 **OBS 最终状态：PASS**（QA 增量复核 PASS + 收尾三卡闭合 + 真机复扫 0 残留）。
 **E3-7 的 C3（T03 追溯）已关闭**。
 
+### 10.16 OBS 第 4 项生产生效（2026-11-24 09:49）
+
+由 `EAAGP-P1-STABILITY` 的 task-42 补齐 E-01 会话级授权决策后，新会话详情第 4 项已返回真实决策（不再是 `PDP_DECISION_NOT_RECORDED`）：
+
+```
+session ses.1795484937570.308168b9（READY，节点已装载 loaded=4）
+authorization.decision = {decision: ALLOW, reason/reasonCode: SESSION_CREATE_ALLOWED,
+  policyVersion: pol_9b7af5593095eb7f, decidedAt: 2026-11-24T01:48:57.587Z,
+  decisionId: ad_ses_b172bd04…}
+missing[] 中不再包含 authorization.decision
+```
+
+历史会话（task-42 之前创建）仍显示 `null + PDP_DECISION_NOT_RECORDED` —— 属预期（不回填历史）。
+
+契约：`session-observability.md` §4.1.2/§4.3（task-43 补登记）。
+
+
 
 
 

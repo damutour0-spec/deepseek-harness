@@ -106,4 +106,27 @@ node --test --test-concurrency=1 test/*.test.mjs
 - **allow 路径 NOT RUN（环境）**：唯一资源 attestation 于 2026-11-23 16:21Z 过期 → 资源门禁 403，非代码问题；解除条件=节点 agent 重启完成重新 attestation
 - 偏差：`reasonCode` additive → task-43 契约补登记；审计写失败仅 warn（接受并写入契约）；enforce 路由级 DENY 不写决策行（既有语义，限制写入契约）；索引建议另卡
 
+### 9.4 真机复验（2026-11-24 09:49，Human 重启节点后由 Manager 执行）
+
+**前置事实**：唯一资源 `dshres.tenant-a.node.win.1.dsh.win.1` 的 attestation 曾于 2026-11-23 16:21Z 过期（导致 9:47 的 allow 验证被 403 拦截）。Human 重启 Windows 节点后：attestation 续期至 **2026-11-24 13:48:27Z（valid=true）**。
+
+**P1-E3-08 真机（部分验证）**：
+- 节点重启后恢复工作：attestation 续期、新会话被节点装载为 `READY`、`market_ready_evidence.status=READY`、`loadReport loaded=4`
+- **限制**：当前 enrollment token 仍有效（30 天），无法在真机复现「token 过期」场景；该场景由仓库测试（已 enrolled+过期 token → 不退出、跳过 POST /nodes）覆盖 → 真机 token 过期恢复仍 **NOT RUN**（需等 token 接近过期或构造过期令牌）
+
+**task-42 真机（allow 路径补齐 ✅）**：
+```
+建会话 202 → sessionId=ses.1795484937570.308168b9（READY）
+决策行：action=mkt.session.create | ALLOW | SESSION_CREATE_ALLOWED
+        resource=market-session:<sid> | environment.sessionId=<sid> | pv=pol_9b7af5593095eb7f
+OBS 详情 200：authorization.decision={decision:ALLOW, reason/reasonCode:SESSION_CREATE_ALLOWED,
+        policyVersion, decidedAt:2026-11-24T01:48:57.587Z, decisionId:ad_ses_b172bd04…}
+        decisionMissingReason=null；missing[] 无 authorization.decision
+重放同 Idempotency-Key：决策行数 2→2（不重复）
+同一 session 其他决策行：route-PEP mkt.session.read PERMIT（OBS 调用）、mkt.session.read/ready DENY(NO_ROLE_ASSIGNMENT)（node 身份，shadow 不拦截）
+```
+
+**结论**：task-42 的 allow/deny 两条路径均已在生产验证；OBS 第 4 项对**新会话**展示真实决策。P1-E3-08 代码级闭合 + 重启后运行正常，真机「过期 token」恢复场景仍待构造。
+
+
 
