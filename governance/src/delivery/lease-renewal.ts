@@ -11,6 +11,8 @@
 //     状态 → sequence → 窗口 → Grant/资源门禁 → 事务内复核 expires_at/grace → 同行走廊更新。
 //   - 成功：last_renewed_at=now、expires_at 延长、sequence+1、renewal_grace_until=NULL、generation **不变**。
 //   - 幂等：Idempotency-Key 作用域含 sessionId；同键同载荷重放首次响应（不重复递增 sequence）。
+//   - 跨会话：同一 (tenant, actor, key) 只允许绑定一个 session；判定与 canonical 首记录写入
+//     在同一把键级 `pg_advisory_xact_lock` 内完成（C2-13 / QA O-3），并发下恰好一个成功。
 //   - 报错复用已注册 action `mkt.session.heartbeat`，但审计 `data_scope.operation='lease.renew'`
 //     与既有 heartbeat 明确区分（Task Order §9 前置条件 1）。
 //
@@ -711,12 +713,64 @@ function idempotencyScopeFor(input: {
   };
 }
 
-async function beginRenewalIdempotency(pool: Pool, scope: IdempotencyScope): Promise<BeginOutcome> {
+/**
+ * 跨会话 Key 隔离判定：同一 (tenant, actor, method, key) 是否已落在**其它 session** 的续租作用域。
+ * 只读 canonical `idempotency_record`，与 v1.ts preHandler guard 的判定口径一致（LIKE 限定续租路由）。
+ */
+async function hasRenewalRecordForOtherSession(db: Db, scope: IdempotencyScope): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM idempotency_record
+      WHERE tenant_id=$1 AND actor_kind='node' AND actor_id=$2 AND method='POST' AND idempotency_key=$3
+        AND route_template LIKE '/api/v1/market/sessions/%/lease/renew'
+        AND route_template <> $4
+      LIMIT 1`,
+    [scope.tenantId, scope.actorId, scope.idempotencyKey, scope.routeTemplate],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * 幂等准入（C2-13 / QA O-3）：在**同一把键级 advisory lock** 内完成「跨会话判定 + 写 canonical 首记录」。
+ *
+ * 缺陷：v1.ts 的跨会话 guard 是 preHandler 里的「先读后判」；两个会话用同一 Key 并发续租时，
+ * 两个请求都可能读到“无记录”，随后各自写入自己 routeTemplate（含 sessionId）的作用域记录——
+ * 六段唯一键互不冲突，于是两边都通过并各自续租成功。
+ *
+ * 修复：把判定与首记录写入放进同一事务，并用 `pg_advisory_xact_lock` 串行化同一
+ * (tenant, actor, key)。后到者在前者 COMMIT 释放锁后才能进入临界区，其判定必然看到
+ * 已提交的跨会话记录 → REUSED（上层映射 409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD）。
+ * 同作用域（同 session 同载荷）的重放/进行中裁决仍完全交给 `beginIdempotency`，语义不变。
+ *
+ * 锁边界：锁**只包住这条短事务**（BEGIN → 跨会话判定 → INSERT canonical → COMMIT），
+ * 不覆盖 session/lease 校验、资源门禁、签名与 lease 更新，也不跨 HTTP 请求。因此等待上限
+ * ≈ 一次 canonical 写入事务；同 Key 的其它事务还会在本锁上排队，无需额外 `lock_timeout`
+ * （未来若把更多逻辑移入该临界区，必须补 `SET LOCAL lock_timeout`）。
+ *
+ * 为什么不在 lease 更新事务里加锁：canonical 首记录在 lease 更新事务之前就已提交，两个并发
+ * 请求都能看到对方的 IN_PROGRESS 记录；若在 lease 事务里“见到任何跨会话记录就拒绝”，
+ * 双方会互相拒绝（0 成功）。真正的临界区是「判定 + 首记录写入」。
+ */
+export async function beginLeaseRenewalIdempotency(pool: Pool, scope: IdempotencyScope): Promise<BeginOutcome> {
+  const client = await pool.connect();
   try {
-    return await beginIdempotency(pool, scope);
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `lease-renew:${scope.tenantId}:${scope.actorId}:${scope.idempotencyKey}`,
+    ]);
+    if (await hasRenewalRecordForOtherSession(client, scope)) {
+      // 拒绝方不写 canonical 记录、不产生任何续租副作用（与 preHandler guard 口径一致）。
+      await client.query('ROLLBACK');
+      return { outcome: 'REUSED', row: null };
+    }
+    const begun = await beginIdempotency(client, scope);
+    await client.query('COMMIT');
+    return begun;
   } catch (error: any) {
+    await client.query('ROLLBACK').catch(() => {});
     console.warn(`[lease-renew] idempotency store unavailable: ${String(error?.message ?? error).slice(0, 200)}`);
     fail(503, LEASE_RENEW_UNAVAILABLE, 'idempotency store is unavailable; the renewal request was not executed', { retryable: true });
+  } finally {
+    client.release();
   }
 }
 
@@ -781,7 +835,7 @@ async function handleLeaseRenew(req: FastifyRequest, reply: FastifyReply, pool: 
 
   // 幂等：先判定重放（不重新校验 sequence，避免“首响应成功后 sequence+1 → 重放变 stale”）。
   const scope = idempotencyScopeFor({ tenantId: session.tenantId, nodeId: auth.nodeId ?? nodeActor, sessionId, key: idempotencyKey, body });
-  const begun = await beginRenewalIdempotency(pool, scope);
+  const begun = await beginLeaseRenewalIdempotency(pool, scope);
   if (begun.outcome === 'REPLAY') {
     reply.header('Idempotent-Replay', 'true');
     return reply.code(Number(begun.row?.response_status ?? 200)).send(begun.row?.response_body ?? null);

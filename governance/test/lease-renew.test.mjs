@@ -28,6 +28,7 @@ import { registerDeliverySessions } from '../src/delivery/session-api.ts';
 import { verifySessionLease } from '../src/delivery/session-lease.ts';
 import { registerV1 } from '../src/v1.ts';
 import {
+  beginLeaseRenewalIdempotency,
   LEASE_RENEW_FAILED,
   LEASE_RENEW_UNAVAILABLE,
   leaseRenewGraceSeconds,
@@ -754,3 +755,115 @@ test('C2-11 D2：续租保留 issuedAt（不可变），推进 lastRenewedAt/seq
     requireActive: true,
   }).ok, true);
 });
+
+// ==================== EAAGP-PHASE1-CLOSURE / task-33（C2-13 / QA O-3） ====================
+//
+// 缺陷：v1.ts preHandler 的跨会话 guard 是「先读后判」。两个会话用同一 Idempotency-Key
+// 并发续租时，两个请求都可能读到“无记录”，随后各自写入含自己 sessionId 的 canonical 作用域
+// （六段唯一键互不冲突）→ 两边都成功，违反「同一 key 全局唯一」。
+//
+// 修复：delivery/lease-renewal.ts 的 beginLeaseRenewalIdempotency 在键级
+// `pg_advisory_xact_lock` 内完成「跨会话判定 + canonical 首记录写入」。
+// 以下两条证据：
+//   1) 准入层：两个作用域（不同 session、同 key）并发 → 恰好一个 NEW、一个 REUSED（确定性，
+//      不依赖 HTTP 调度；去掉锁/判定即会双双 NEW）。
+//   2) HTTP 层：真实 embedded-postgres + 组合应用（registerV1 guard + delivery 路由）上两请求
+//      同时发起 → 恰好一个 200，另一个 409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD，
+//      且失败会话的 lease 未被续租、无跨会话响应回放。
+const C13 = {
+  a: { sessionId: 'ses.c23.c13.a', leaseId: 'lease.c23.c13.a' },
+  b: { sessionId: 'ses.c23.c13.b', leaseId: 'lease.c23.c13.b' },
+};
+
+const admissionScope = (sessionId, key) => ({
+  tenantId: TENANT,
+  actorKind: 'node',
+  actorId: NODE_ID,
+  method: 'POST',
+  routeTemplate: `/api/v1/market/sessions/${sessionId}/lease/renew`,
+  idempotencyKey: key,
+  requestHash: `sha256:${sessionId}`,
+});
+
+test('C2-13：同一 Key 跨会话并发准入 → 恰好一个 NEW、另一个 REUSED（键级锁内判定+写入）', async (t) => {
+  const key = 'idem.c23.c13.admission';
+  const results = await Promise.all([
+    beginLeaseRenewalIdempotency(pool, admissionScope(C13.a.sessionId, key)),
+    beginLeaseRenewalIdempotency(pool, admissionScope(C13.b.sessionId, key)),
+  ]);
+  const outcomes = results.map((result) => result.outcome).sort();
+  t.diagnostic(`C2-13 admission outcomes=${outcomes.join(',')}`);
+  assert.deepEqual(outcomes, ['NEW', 'REUSED'], 'exactly one admission may create the key');
+
+  // 失败方不写 canonical 记录：该 Key 全局只有一条续租作用域记录。
+  const rows = (await pool.query(
+    "SELECT route_template FROM idempotency_record WHERE idempotency_key=$1 AND route_template LIKE '/api/v1/market/sessions/%/lease/renew'",
+    [key],
+  )).rows;
+  assert.equal(rows.length, 1, 'the rejected session must not create a canonical record');
+});
+
+test('C2-13：两连接并发同 Key 跨会话续租 → 恰好一个 200，另一个 409 且无续租副作用', async (t) => {
+  await seedLeaseFixture(C13.a);
+  await seedLeaseFixture(C13.b);
+  const instance = makeLegacyV1App(pool);
+  await instance.ready();
+  try {
+    const key = 'idem.c23.c13.concurrent';
+    const payloadFor = (fixture) => ({ leaseId: fixture.leaseId, presentedSequence: 1, leaseGeneration: 1 });
+    // 两个请求同时发起（各自取一条真实 pg 连接），不 await 第一个完成再发第二个。
+    const [first, second] = await Promise.all([
+      renewOn(instance, C13.a.sessionId, payloadFor(C13.a), { key }),
+      renewOn(instance, C13.b.sessionId, payloadFor(C13.b), { key }),
+    ]);
+    t.diagnostic(`C2-13 HTTP A=${first.statusCode} ${first.body}; B=${second.statusCode} ${second.body}`);
+
+    const responses = [first, second];
+    const successes = responses.filter((response) => response.statusCode === 200);
+    const conflicts = responses.filter((response) => response.statusCode === 409);
+    assert.equal(successes.length, 1, `exactly one renewal may succeed, got ${responses.map((r) => r.statusCode).join(',')}`);
+    assert.equal(conflicts.length, 1);
+
+    const conflict = conflicts[0];
+    assert.equal(errorCodeOf(conflict), 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD');
+    assert.equal(conflict.headers['idempotent-replay'], undefined, 'a cross-session conflict must not be a replay');
+    assert.equal(conflict.json()?.leaseId, undefined, 'a 409 must not carry another session lease');
+    assert.equal(successes[0].headers['idempotent-replay'], undefined);
+
+    const winnerBody = successes[0].json();
+    const winner = winnerBody.sessionId === C13.a.sessionId ? C13.a : C13.b;
+    const loser = winner === C13.a ? C13.b : C13.a;
+    assert.equal(winnerBody.leaseId, winner.leaseId);
+
+    const winnerLease = await leaseRow(winner.leaseId);
+    const loserLease = await leaseRow(loser.leaseId);
+    assert.equal(winnerLease.sequence, 2, 'the winner must be renewed exactly once');
+    assert.equal(loserLease.sequence, 1, 'the rejected session lease must not be renewed');
+    assert.equal(loserLease.status, 'ACTIVE');
+
+    // canonical：该 Key 只有一条记录（失败方在准入阶段被拒，不写记录）；胜者为 SUCCEEDED。
+    const records = (await pool.query(
+      "SELECT state,response_status FROM idempotency_record WHERE idempotency_key=$1 AND route_template LIKE '/api/v1/market/sessions/%/lease/renew'",
+      [key],
+    )).rows;
+    assert.equal(records.length, 1);
+    assert.equal(records[0].state, 'SUCCEEDED');
+    assert.equal(records[0].response_status, 200);
+
+    // 既有幂等语义不回归：胜者同键同载荷重放 → 200 + Idempotent-Replay，且不重复递增。
+    const replay = await renewOn(instance, winner.sessionId, payloadFor(winner), { key });
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal(replay.headers['idempotent-replay'], 'true');
+    assert.deepEqual(replay.json(), winnerBody);
+    assert.equal((await leaseRow(winner.leaseId)).sequence, 2);
+
+    // 跨会话顺序复用仍 409（preHandler 快速失败路径保持），且不产生副作用。
+    const sequential = await renewOn(instance, loser.sessionId, payloadFor(loser), { key });
+    assert.equal(sequential.statusCode, 409, sequential.body);
+    assert.equal(errorCodeOf(sequential), 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD');
+    assert.equal((await leaseRow(loser.leaseId)).sequence, 1);
+  } finally {
+    await instance.close();
+  }
+});
+

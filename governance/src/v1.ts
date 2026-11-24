@@ -70,6 +70,12 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   // 路由级作用域含 sessionId，同一 Key 换 session 会被视为新作用域而“正常续租另一会话”；
   // 旧缺陷则是回放他会话响应。这里只读 canonical `idempotency_record` 做隔离判定，
   // 不回放、不写入、不参与同作用域的 REPLAY/REUSED 裁决（那些仍完全由路由负责）。
+  //
+  // C2-13（QA O-3）：本 guard 只是顺序复用请求的**快速失败**路径，其「先读后判」在并发下
+  // 不是权威。权威判定在 delivery/lease-renewal.ts 的 beginLeaseRenewalIdempotency：
+  // 「跨会话判定 + canonical 首记录写入」在同一把键级 `pg_advisory_xact_lock` 内完成，
+  // 并发同 Key 的两会话由数据库串行化，恰好一个成功、另一个 409。
+  // 两处判定口径必须保持一致（续租路由 LIKE + route_template 排除自身）。
   const rejectLeaseRenewKeyFromOtherSession = async (req: any, reply: any) => {
     const rawKey = req.headers['idempotency-key'];
     const key = Array.isArray(rawKey) ? rawKey[0] : rawKey;
