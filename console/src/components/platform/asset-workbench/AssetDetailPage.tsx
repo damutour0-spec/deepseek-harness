@@ -287,9 +287,30 @@ export function AssetDetailPage({
               <Field label="定义状态" value={<StatusTag value={asset?.status ?? '—'} />} />
               <Field label="当前版本（兼容字段）" value={asset?.current_version ?? '未发布'} mono />
               <Field label="版本生命周期" value={<StatusTag value={lifecycle.data?.state ?? '数据不可用'} />} />
-              <Field label="引用边数" value={String(detail.data?.references?.length ?? 0)} />
-              <Field label="审计可读" value={detail.data?.auditAvailable ? '是（auditor/admin）' : '否'} />
-              <Field label="可见性来源" value={asset?.accessSource === 'SHARE' ? 'ShareGrant 只读共享' : '同租户 Owner'} />
+              <Field
+                label="引用边数"
+                value={detail.data?.references ? String(detail.data.references.length) : '—（服务端未返回）'}
+              />
+              <Field
+                label="审计可读"
+                value={
+                  detail.data?.auditAvailable === undefined
+                    ? '—（服务端未返回）'
+                    : detail.data.auditAvailable
+                      ? '是（auditor/admin）'
+                      : '否'
+                }
+              />
+              <Field
+                label="可见性来源"
+                value={
+                  asset?.accessSource === 'SHARE'
+                    ? 'ShareGrant 只读共享'
+                    : asset?.accessSource === 'OWNER'
+                      ? '同租户 Owner'
+                      : '—（服务端未返回 accessSource）'
+                }
+              />
               <Field label="版本数" value={String(versions.length)} />
               <Field label="最近更新" value={formatTime(asset?.updated_at)} />
             </FieldGrid>
@@ -636,20 +657,28 @@ export function AssetDetailPage({
             <code>来自 /api/v1/assets/:id 的 references 投影</code>
           </div>
           {(() => {
-            const edges = detail.data?.references ?? []
-            const outgoing = edges.filter((edge) => edge.sourceVersionId === selectedVersion?.id)
-            const incoming = edges.filter((edge) => edge.targetVersionId === selectedVersion?.id)
+            const edges = detail.data?.references
             if (!selectedVersion) {
               return <EmptyBlock title="无版本依赖" description="依赖绑定精确 AssetVersion；请先冻结版本。" />
+            }
+            if (!edges) {
+              return (
+                <EmptyBlock
+                  title="依赖数据不可用"
+                  description="该治理进程的资产详情没有返回 references 字段；不显示「无依赖」，也不推断依赖已闭合。"
+                />
+              )
             }
             if (!edges.length) {
               return (
                 <EmptyBlock
                   title="没有依赖或引用"
-                  description="治理 API 返回的 references 为空；这不代表依赖校验通过。"
+                  description="治理 API 返回的 references 为空数组；这不代表依赖校验通过。"
                 />
               )
             }
+            const outgoing = edges.filter((edge) => edge.sourceVersionId === selectedVersion.id)
+            const incoming = edges.filter((edge) => edge.targetVersionId === selectedVersion.id)
             return (
               <>
                 <div className="section-heading">
