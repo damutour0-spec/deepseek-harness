@@ -1,5 +1,11 @@
 export type PlatformView =
   | 'overview'
+  | 'asset-overview'
+  | 'asset-registry'
+  | 'asset-detail'
+  | 'ontology-editor'
+  | 'asset-evaluation'
+  | 'asset-publication'
   | 'connectors'
   | 'connector-studio'
   | 'schema-studio'

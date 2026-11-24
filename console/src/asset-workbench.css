@@ -1,0 +1,111 @@
+/* EAAGP-PHASE2-P0 / P0-6：Asset Workbench（M1 六页）专用样式。
+ * 只补充新结构所需的少量类；颜色/边框/字号全部取自 App.css 既有 :root 变量，
+ * 不复用「已发布」单一绿标，不让颜色单独承载状态语义（§4.7）。 */
+
+.aw-page { display: flex; flex-direction: column; gap: 14px; }
+.aw-page > .platform-heading { margin-bottom: 0; }
+
+/* ---------- 对象边界说明（四个「不等于」） ---------- */
+.aw-boundary { display: grid; gap: 8px; }
+.aw-boundary--compact { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.aw-boundary__item { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 9px; padding: 10px 12px; border: 1px solid #eadfbf; background: #fffaf0; color: #76591d; }
+.aw-boundary__item svg { margin-top: 1px; }
+.aw-boundary__item strong { display: block; font: 600 10px var(--mono); letter-spacing: .02em; }
+.aw-boundary__item p { margin-top: 4px; font-size: 9.5px; line-height: 1.7; }
+.aw-boundary__item[data-boundary='PUBLICATION'] { border-color: #d8dfe6; background: #f6f8fa; color: #3d4b5a; }
+.aw-boundary__item[data-boundary='GRANT'] { border-color: #dcd9ea; background: #f7f5fb; color: #473f63; }
+.aw-boundary__item[data-boundary='ONTOLOGY'] { border-color: #cfe2dc; background: #f0f7f5; color: #245b4d; }
+
+/* ---------- 生命周期步进器（只读投影） ---------- */
+.aw-lifecycle { display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border: 1px solid var(--line); background: var(--paper); }
+.aw-lifecycle__track { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.aw-lifecycle__track > span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--line); color: var(--subtle); font-size: 9px; white-space: nowrap; }
+.aw-lifecycle__track > span i { width: 6px; height: 6px; border-radius: 50%; background: #c9cdd2; }
+.aw-lifecycle__track > span.is-done { color: var(--accent); border-color: #cfe2dc; background: #f0f7f5; }
+.aw-lifecycle__track > span.is-done i { background: var(--accent); }
+.aw-lifecycle__track > span.is-current { color: var(--ink); border-color: var(--accent); background: #eaf2ef; font-weight: 600; }
+.aw-lifecycle__track > span.is-current i { background: var(--accent); box-shadow: 0 0 0 3px rgba(15, 118, 110, .16); }
+.aw-lifecycle > small { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 9px; }
+
+/* ---------- 类型徽标 ---------- */
+.aw-type { display: inline-flex; align-items: center; padding: 2px 7px; border: 1px solid var(--line-strong); background: #f7f8f7; color: #3d4b5a; font: 9px var(--mono); text-transform: lowercase; white-space: nowrap; }
+.aw-type[data-type='ontology'] { border-color: #cfe2dc; background: #edf5f1; color: #245b4d; }
+.aw-type[data-type='tool'] { border-color: #d6deea; background: #f0f4fb; color: #2f4a72; }
+.aw-type[data-type='skill'] { border-color: #e6dfc9; background: #fbf7ec; color: #6b5723; }
+.aw-type[data-type='knowledge'] { border-color: #e2d8e9; background: #f8f3fb; color: #5b3a70; }
+.aw-type--unknown { color: var(--subtle); }
+
+/* ---------- digest / 只读 / 警示 ---------- */
+.aw-digest { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; }
+.aw-digest > span { color: var(--subtle); font-size: 8px; }
+.aw-digest code { color: var(--muted); font-size: 9px; white-space: nowrap; }
+.aw-digest--empty { color: var(--subtle); font-size: 9px; }
+.aw-locked, .aw-readonly, .aw-alertline { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 9px; }
+.aw-locked { padding: 6px 8px; border-left: 2px solid var(--line-strong); background: #f7f8f7; }
+.aw-readonly { padding: 2px 6px; border: 1px solid var(--line-strong); background: #f7f8f7; color: var(--subtle); }
+.aw-alertline { color: #966415; }
+.aw-link { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; border: 0; background: transparent; color: var(--accent); font-size: 9px; }
+
+/* ---------- 发布/冻结门禁 ---------- */
+.aw-gate-list { margin: 8px 0 0; padding-left: 16px; color: #966415; font-size: 9.5px; line-height: 1.8; }
+.aw-gate-ok { margin-top: 8px; color: var(--accent); font-size: 9.5px; }
+
+/* ---------- 布局 ---------- */
+.aw-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.aw-toolbar__filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aw-field { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 9px; }
+.aw-field input, .aw-field select { height: 31px; min-width: 150px; padding: 0 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-size: 10px; }
+.aw-pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line); background: #fff; color: var(--subtle); font-size: 9px; }
+.aw-pager button { height: 27px; padding: 0 11px; border: 1px solid var(--line-strong); background: #fff; color: var(--muted); font-size: 9px; }
+.aw-attention { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.aw-attention > li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 9px; padding: 9px 11px; border: 1px solid var(--line); background: var(--paper); font-size: 9.5px; }
+.aw-attention > li > svg { margin-top: 1px; color: var(--subtle); }
+.aw-attention > li strong { display: block; color: var(--ink); font-size: 10px; }
+.aw-attention > li p { margin-top: 3px; color: var(--muted); line-height: 1.6; }
+.aw-attention > li button { border: 0; background: transparent; color: var(--accent); font-size: 9px; }
+.aw-overview-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 14px; align-items: start; }
+.aw-panel { border: 1px solid var(--line); background: var(--paper); padding: 15px; }
+.aw-panel > .section-heading { padding: 0 0 10px; margin-bottom: 11px; border-bottom: 1px solid var(--line); }
+.aw-panel h3 { font-size: 13px; }
+.aw-dist { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.aw-dist > li { display: grid; grid-template-columns: 96px minmax(0, 1fr) 40px; align-items: center; gap: 9px; font-size: 9.5px; }
+.aw-dist__bar { height: 7px; background: #eef1f0; }
+.aw-dist__bar > span { display: block; height: 100%; background: var(--accent); }
+.aw-dist code { color: var(--muted); font-size: 9px; }
+.aw-events { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.aw-events > li { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 9px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 9px; color: var(--muted); }
+.aw-events > li:last-child { border-bottom: 0; }
+.aw-events strong { color: var(--ink); font-size: 10px; }
+
+/* ---------- Ontology 编辑与校验 ---------- */
+.aw-editor-split { display: grid; grid-template-columns: 232px minmax(0, 1fr) 250px; gap: 0; border: 1px solid var(--line); background: var(--paper); }
+.aw-editor-split > .studio-asset-list { border-right: 1px solid var(--line); }
+.aw-editor-split > .studio-ai-panel { border-left: 1px solid var(--line); }
+.aw-editor-main { min-width: 0; display: flex; flex-direction: column; }
+.aw-editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 11px; border-bottom: 1px solid var(--line); background: #fbfcfb; }
+.aw-editor-toolbar code { color: var(--muted); font-size: 9px; }
+.aw-editor-body { padding: 12px; }
+.aw-code-editor { width: 100%; min-height: 380px; border: 1px solid var(--line-strong); background: #fbfcfc; color: var(--ink); padding: 10px; font: 10px/1.7 var(--mono); resize: vertical; tab-size: 2; }
+.aw-code-editor[readonly] { background: #f4f6f5; color: #4b535e; }
+.aw-preview { max-height: 460px; overflow: auto; margin: 0; padding: 10px 12px; border: 1px solid var(--line); background: #fbfcfc; color: #33473d; font: 9.5px/1.7 var(--mono); white-space: pre; }
+.aw-layer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 11px; }
+.aw-layer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border: 1px solid var(--line); background: #fbfcfb; font: 9px var(--mono); }
+.aw-layer[data-state='PASS'] { border-color: #cfe2dc; background: #edf5f1; color: #245b4d; }
+.aw-layer[data-state='FAIL'] { border-color: #e8c9c5; background: #fff1ef; color: #a43b35; }
+.aw-layer[data-state='SKIPPED'] { color: var(--subtle); }
+.aw-diag { width: 100%; border-collapse: collapse; font-size: 9px; }
+.aw-diag th { padding: 6px 8px; background: #f6f7f7; border-bottom: 1px solid var(--line); color: #6d7580; font-size: 8.5px; text-align: left; white-space: nowrap; }
+.aw-diag td { padding: 7px 8px; border-bottom: 1px solid #eceeef; vertical-align: top; color: #3e454e; }
+.aw-diag code { color: #4b535e; font-size: 8.5px; overflow-wrap: anywhere; }
+.aw-diag tr[data-severity='ERROR'] td:first-child { color: #a43b35; font-weight: 600; }
+.aw-diag tr[data-severity='WARNING'] td:first-child { color: #966415; font-weight: 600; }
+.aw-diff { margin-top: 10px; border-top: 1px solid var(--line); }
+.aw-diff > div { display: grid; grid-template-columns: minmax(160px, .9fr) 1fr 1fr; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 9px; }
+.aw-diff > div > code { overflow-wrap: anywhere; color: var(--muted); }
+.aw-diff > div:first-child { color: var(--subtle); font-size: 8.5px; }
+
+@media (max-width: 1280px) {
+  .aw-overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .aw-editor-split { grid-template-columns: 200px minmax(0, 1fr); }
+  .aw-editor-split > .studio-ai-panel { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, BookOpen, Boxes, Braces, ChevronRight, CircleHelp, ClipboardCheck, Command, Database, FileCheck2, GitBranch, KeyRound, Layers3, LayoutDashboard, Menu, Network, Plus, Server, ShieldCheck, UserRoundCog, Wrench, X, Zap } from 'lucide-react'
+import { Activity, BookOpen, Boxes, Braces, ChevronRight, CircleHelp, ClipboardCheck, Command, Database, FileCheck2, GitBranch, KeyRound, Layers3, LayoutDashboard, Menu, Network, Plus, Rocket, Server, ShieldCheck, UserRoundCog, Wrench, X, Zap } from 'lucide-react'
 import AssetRegistration from '@/components/registration/AssetRegistration'
 import type { RegistrationAssetType } from '@/components/registration/AssetRegistration'
 import PlatformPage from '@/components/platform/PlatformPage'
@@ -7,12 +7,16 @@ import type { PlatformView } from '@/types/platform'
 import './App.css'
 import './studios.css'
 import './merge.css'
+import './asset-workbench.css'
 
 type NavItem = { id: PlatformView; label: string; icon: React.ComponentType<{ size?: number; strokeWidth?: number }> }
 type NavGroup = { id: string; label: string; english: string; icon: typeof Boxes; defaultView: PlatformView; items: NavItem[] }
 const navGroups: NavGroup[] = [
   { id: 'overview', label: '总览', english: 'OVERVIEW', icon: LayoutDashboard, defaultView: 'overview', items: [{ id: 'overview', label: '平台运行总览', icon: LayoutDashboard }] },
-  { id: 'assets', label: '资产中心', english: 'ASSET CENTER', icon: Boxes, defaultView: 'connectors', items: [
+  { id: 'assets', label: '资产中心', english: 'ASSET CENTER', icon: Boxes, defaultView: 'asset-overview', items: [
+    { id: 'asset-overview', label: '资产总览', icon: LayoutDashboard }, { id: 'asset-registry', label: '资产注册表', icon: Boxes },
+    { id: 'asset-detail', label: '资产详情（六 Tab）', icon: Layers3 }, { id: 'ontology-editor', label: 'Ontology 编辑与校验', icon: Network },
+    { id: 'asset-evaluation', label: '评估中心', icon: Activity }, { id: 'asset-publication', label: '资产发布', icon: Rocket },
     { id: 'connectors', label: '资产目录与版本', icon: Boxes }, { id: 'connector-studio', label: 'Connector Studio', icon: Database }, { id: 'schema-studio', label: 'Schema Studio', icon: Layers3 }, { id: 'tool-studio', label: 'Tool Studio', icon: Wrench },
     { id: 'skill-studio', label: 'Skill Studio', icon: FileCheck2 }, { id: 'ontology-studio', label: 'Ontology Studio', icon: Network },
     { id: 'modeling-studio', label: 'AI Modeling Studio', icon: Braces },
@@ -41,6 +45,8 @@ export default function App() {
   const [searchFocused, setSearchFocused] = useState(false)
   const [registrationType, setRegistrationType] = useState<RegistrationAssetType | null>(null)
   const [assetRevision, setAssetRevision] = useState(0)
+  // P0-6：六 Tab 详情需要当前选中的资产 ID；App 是唯一持有 view 状态的地方，因此在此保存。
+  const [focusedAssetId, setFocusedAssetId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
   const [navOpen, setNavOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -60,6 +66,7 @@ export default function App() {
   }, [])
   const pageResults = useMemo(() => globalSearch.trim() ? navGroups.flatMap((group) => group.items).filter((item) => item.label.toLowerCase().includes(globalSearch.toLowerCase())) : [], [globalSearch])
   const changeView = (next: PlatformView) => { setView(next); setNavOpen(false); setGlobalSearch('') }
+  const openAsset = (assetId: string) => { setFocusedAssetId(assetId); setView('asset-detail'); setNavOpen(false); setGlobalSearch('') }
   const openRegistration = (type: RegistrationAssetType) => setRegistrationType(type)
   const topAction = () => {
     if (currentGroup.id === 'assets') openRegistration('Schema')
@@ -84,7 +91,7 @@ export default function App() {
       <div className="workspace-body"><aside className="workspace-nav"><div className="workspace-nav__title"><span>{currentGroup.label}</span><small>{currentGroup.english}</small></div><nav aria-label={`${currentGroup.label}二级导航`}>{currentGroup.items.map((item) => { const Icon = item.icon; return <button key={item.id} className={view === item.id ? 'is-active' : ''} onClick={() => changeView(item.id)}><Icon size={16} strokeWidth={1.8} /><span>{item.label}</span></button> })}</nav>
         <div className="workspace-nav__health"><div><span>数据原则</span><strong>真实来源</strong></div><p>无后端能力的动作保持禁用</p><button onClick={() => changeView('overview')}>返回平台总览<ChevronRight size={13} /></button></div>
       </aside>
-        <main className="main-stage" data-current-view={view}><div className="view-content platform-view-content"><PlatformPage view={view} onNavigate={changeView} onNotify={notify} onRegister={openRegistration} onAssetsCreated={() => {}} assetRevision={assetRevision} /></div></main>
+        <main className="main-stage" data-current-view={view}><div className="view-content platform-view-content"><PlatformPage view={view} focusedAssetId={focusedAssetId} onOpenAsset={openAsset} onNavigate={changeView} onNotify={notify} onRegister={openRegistration} onAssetsCreated={() => {}} assetRevision={assetRevision} /></div></main>
       </div>
     </div>
     {registrationType && <AssetRegistration key={registrationType} initialType={registrationType} onClose={() => setRegistrationType(null)} onComplete={(asset) => { setRegistrationType(null); setAssetRevision((revision) => revision + 1); notify(`AssetDefinition ${asset.id} 已创建，尚未生成 AssetVersion`) }} onNotify={notify} />}
