@@ -124,6 +124,28 @@
 - `no_shortage`: `sum(shortQty) == 0`
 - 状态前置规则：`workOrder.status IN (candidate set per business)`（候选值待确认）
 
+### 4.5 Agent 读取方式（P0-7 前置，task-64 方案 A）
+
+本场景的 Ontology 通过**签名 Manifest `ARTIFACT` 通道**下发并由节点校验落盘，Agent 读取方式为：
+
+1. 治理面构建岗位产物时，RolePackage `assets.ontologies` 非空 → BuildArtifact `dependency_manifest`
+   固定 `{assetId, version, compiledDigest, schemaVersion}`，`patch` 追加 `@mfg/ontology-provider` 行
+   （参与 `content_digest`；无 ontologies 时 patch/摘要逐字节不变）；
+2. 节点装载后落盘到 `<ARTIFACT_ROOT>/<INSTANCE_ID>/ontologies/<assetId>/<version>/ontology.json`
+   （canonical JSON，同目录 `entry.json` 记录 digest/size/schemaVersion 等装载事实）；
+3. 每次 TaskRun 的 mission prompt 追加**只读 Ontology 索引块**，每条含
+   `assetId / version / path / digest / schemaVersion / sourceDigest / compilerVersion / mediaType`；
+   `path` 即 `ontology.json` 绝对路径（= loadReport `path`）；
+4. Agent 用自带文件读取工具打开 `path`，据块内 `digest`（`sha256(bytes)`）自证内容未被替换；
+   `toolRefs` 只是语义绑定声明，**不授予**任何 ERP 工具权限；
+5. 工具调用仍走 Tool Gateway/PDP/PEP：`query_work_order`/`query_inventory_availability` 为读，
+   `release_work_order`（`erp.update_work_order_status`）为写，必须授权/审批。
+
+边界：索引块只含路径与元数据（不注入 compiled 正文）；缺装载事实、digest/schema 复核失败或与
+BuildArtifact 声明不一致的条目不注入（fail-closed）；DSH 尚无 `ctx.ontologies` 宿主注册点，
+因此本机制不依赖宿主 provider。真机“Agent 在 DSH 会话内按 path 读取”仍待节点窗口验证（NOT RUN）。
+
+
 ## 5. MCP 工具契约（建议）
 
 | 工具 | 类型 | 输入 | 输出 | 授权 |

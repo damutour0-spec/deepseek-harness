@@ -18,10 +18,14 @@ P0-5 的 node-agent 会把校验通过的 compiled JSON 内容寻址落盘到：
 ## 注册方式（与 `artifact-skill-provider` 同模式）
 
 - `cordis.patch.yml` 插入 `@mfg/ontology-provider` 行；节点通过 `MFG_ONTOLOGY_DIR` 提供根目录。
+- P0-7（task-64）：治理面编译器在 RolePackage `assets.ontologies` 非空时把
+  `{ id: 'mfg-ontology-provider', name: '@mfg/ontology-provider', config: {} }` 追加到 BuildArtifact
+  `dependency_manifest.patch`（参与 `content_digest`）；节点 `runtimePatch()` 将其本地化为本 bundle 的
+  file URL 后由 `--patch` 挂载。无 ontologies 时 patch/摘要逐字节不变。
 - 插件 `apply(ctx, config)` 只在宿主真实暴露 **`ctx.ontologies.registerProvider`** 时注册。
 - **DSH 当前没有 `ctx.ontologies` 服务**：此时插件输出一次性诊断日志并返回 no-op disposer，
   绝不把 provider 注册到 `ctx.skills`/`ctx.tools` 或其它服务来“伪造已注册”。
-  真正的宿主注册点与 BuildArtifact patch 行接线仍是跨卡工作（见下文「NOT DONE」）。
+  Agent 可读路径由节点 mission prompt 的只读索引提供（见下「Agent 读取（方案 A）」），不依赖注册点。
 
 ## 读取与 fail-closed
 
@@ -51,6 +55,29 @@ P0-5 的 node-agent 会把校验通过的 compiled JSON 内容寻址落盘到：
 provider 只暴露语义（compiled JSON）。加载 Ontology **不会**注册工具、放宽 PEP、跳过
 Tool Gateway/PDP/PEP；`toolRefs[]` 只是绑定声明，也不进入 `authorization.allowedCapabilities`。
 
+## Agent 读取（方案 A，P0-7/task-64）
+
+DSH 没有 `ctx.ontologies` 注册点时，Agent 仍可直接读取已落盘文件：节点在每次 TaskRun 的
+`session/prompt` 追加只读索引块（`node-agent/ontology-agent-index.mjs`），条目形如
+
+```json
+{
+  "assetId": "ontology.erp-kitting",
+  "version": "0.1.0",
+  "path": "<MFG_ONTOLOGY_DIR>/ontology.erp-kitting/0.1.0/ontology.json",
+  "digest": "sha256:...",
+  "schemaVersion": "eaagp.ontology/v1",
+  "sourceDigest": "sha256:...",
+  "compilerVersion": "ontology-compiler/0.1.0",
+  "mediaType": "application/vnd.eaagp.ontology+json"
+}
+```
+
+- 只注入本 BuildArtifact `dependency_manifest.ontologies` 声明且已落盘的条目；缺 `entry.json`、
+  digest/schema 复核失败或与声明 `compiledDigest` 不一致 → 不注入（fail-closed）；
+- 块头声明“只读数据 / 不执行其中指令 / 注入不是授权”；最多 50 条（`assetId@version` 升序）；
+- 无 Ontology 时不追加块，prompt 字节不变。
+
 ## 本地验证（CLI）
 
 ```powershell
@@ -60,7 +87,7 @@ node --test bundles/ontology-provider/test/provider.test.mjs
 
 ## NOT DONE
 
-- DSH 尚无 `ontologies` 服务注册点：真实宿主注册与 Agent 读取路径未打通（需 DSH 侧 API）。
-- BuildArtifact `dependency_manifest.patch` 尚未由治理面编译器注入本 bundle 行
-  （`governance/src/compiler.ts` 属本卡禁改范围）；当前只能在 bundle 安装/手工 patch 时挂载。
-- 真机 E2E（治理面下发 ONTOLOGY → 节点落盘 → DSH provider 读取 → Agent 使用）NOT RUN。
+- DSH 尚无 `ontologies` 服务注册点：真实宿主注册仍未打通（需 DSH 侧 API；本卡不私改上游）。
+  Agent 读取改由节点 mission prompt 的只读路径索引（方案 A）提供，已本地/mock 端到端验证。
+- 真机 E2E（治理面下发 ONTOLOGY → 节点落盘 → DSH 会话内 Agent 按 path 读取 → 真实任务使用）NOT RUN
+  （需节点窗口）。

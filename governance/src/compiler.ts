@@ -63,6 +63,10 @@ export function compileDshPackage(rolePackage: any, compilerVersion: string, run
   // 2. 技能引用：来自 assets.skills
   const skills = (assets.skills ?? []).map((s: any) => s.assetId);
 
+  // P0-7：岗位包声明的 Ontology 依赖（P0-4b 固定形状 {assetId, versionId, compiledDigest, schemaVersion}）。
+  // 空数组/缺省必须与基线字节级一致（下面不追加任何行）。
+  const ontologies = Array.isArray(assets.ontologies) ? assets.ontologies : [];
+
   // 3. 生成 DSH 岗位档案。SDK 没有 Web 的自动选择流程，必须由绑定插件在创建钩子中显式 select。
   // registry.default 仍保留给会主动选择 preset 的宿主，SDK 则以 sdk-preset-binding 为准。
   const patch: Record<string, unknown>[] = [
@@ -99,6 +103,19 @@ export function compileDshPackage(rolePackage: any, compilerVersion: string, run
     patch.push({
       id: 'artifact-skill-provider',
       name: '@mfg/artifact-skill-provider',
+      config: {},
+    });
+  }
+
+  // P0-7（task-64）：ONTOLOGY 交付的岗位包必须挂载只读 ontology provider（与 task-8 SKILL provider 同模式）。
+  // 根目录由节点注入 DSH 子进程的 MFG_ONTOLOGY_DIR（P0-5）提供，config 留空：
+  //   - 不把节点绝对路径写进 patch，避免同一角色在不同节点上产生不同 content_digest；
+  //   - patch 参与 content_digest（见下），因此“有 ontologies”的新构建摘要会随本行变化，
+  //     而“无 ontologies”的既有构建 patch/digest 逐字节不变。
+  if (ontologies.length > 0) {
+    patch.push({
+      id: 'mfg-ontology-provider',
+      name: '@mfg/ontology-provider',
       config: {},
     });
   }
