@@ -814,6 +814,8 @@ function usageTypeOf(type: string | null): string | null {
   const map: Record<string, string> = {
     SKILL: 'skills', TOOL: 'tools', KB: 'knowledge', CONTEXT: 'contexts',
     MODEL: 'models', MEMORY: 'memory', RUNTIME: 'runtime', CONNECTOR: 'connectors',
+    // P0-4：ONTOLOGY ARTIFACT 条目在 OBS 侧归入 ontologies 维度（只读投影，不是授权）。
+    ONTOLOGY: 'ontologies',
   };
   return map[type.toUpperCase()] ?? type.toLowerCase();
 }

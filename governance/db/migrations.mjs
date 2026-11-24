@@ -104,4 +104,11 @@ export const migrations = [
   // 依据 docs/planning/P0-1-对象边界与契约冻结.md §2.1/§5.2/§9.1/§13；
   // 事件名见 docs/contracts/asset-lifecycle-events.md。
   'migration-v53-phase2-asset-v2.sql',
+  // EAAGP-PHASE2-P0 / P0-4：Ontology 冻结到交付（expand-only）。
+  // 新增 ontology_spec（AssetVersion 的类型详情快照：compiled JSON + source/compiled/content digest + toolRefs 闭包）
+  // 与 session_ontology_load（loadReport 的 ONTOLOGY 条目持久化）。
+  // 不覆盖 P0-2 已注册的 asset_type_schema（eaagp.ontology/v1 仍为骨架；正式 JSON Schema 见 P0-3 契约与代码常量）。
+  // 依据 docs/planning/P0-4-Ontology-交付设计输入.md §1/§2/§7；
+  // 契约见 docs/contracts/phase2-ontology-artifact-delivery.md。
+  'migration-v54-phase2-ontology-delivery.sql',
 ];

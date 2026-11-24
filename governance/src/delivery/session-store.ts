@@ -22,6 +22,7 @@ import {
   getDshResourceTrustedKey,
 } from '../flt-dsh-resource.js';
 import { buildSessionManifest, type UsageGrantSnapshot } from './session-manifest.js';
+import { extractOntologyLoads, persistOntologyLoads } from './ontology-load-report.js';
 import { validateReadyEvidence, type ReadyEvidenceValidation } from './ready-evidence.js';
 import {
   fail,
@@ -633,6 +634,26 @@ export async function submitReady(pool: Pool, input: SubmitReadyInput): Promise<
           }),
         ],
       );
+    }
+
+    // P0-4：Ready 通过后在同一事务内持久化 loadReport 的 ONTOLOGY 装载事实
+    // （version/digest/schemaVersion）。失败 → 整笔 Ready 回滚（不产生“已 ACTIVE 但无装载证据”）。
+    if (validation.ok) {
+      const ontologyLoads = extractOntologyLoads({
+        manifest: asObject(manifestRow.manifest) ?? {},
+        evidence,
+      });
+      if (ontologyLoads.length) {
+        await persistOntologyLoads(client, {
+          tenantId: sessionRow.tenant_id,
+          sessionId: input.sessionId,
+          sessionManifestId: manifestRow.session_manifest_id,
+          sessionManifestDigest: String(manifestRow.digest),
+          evidenceRowId,
+          loads: ontologyLoads,
+          now,
+        });
+      }
     }
 
     await client.query('COMMIT');

@@ -32,7 +32,11 @@ export const ARTIFACT_CONTENT_PATH = '/api/v1/market/sessions/:sessionId/entries
 export const ARTIFACT_CONTENT_HEADERS = {
   digest: 'X-EAAGP-Content-Digest',
   version: 'X-EAAGP-Entry-Version',
+  entryType: 'X-EAAGP-Entry-Type',
 } as const;
+
+/** P0-4：ONTOLOGY compiled JSON 的内容类型（`delivery=ARTIFACT`）。 */
+export const ONTOLOGY_ARTIFACT_MEDIA_TYPE = 'application/vnd.eaagp.ontology+json';
 
 export type ArtifactAssetVersion = {
   id: string;
@@ -42,11 +46,25 @@ export type ArtifactAssetVersion = {
   schema: unknown;
 };
 
+/** ONTOLOGY 条目的字节源：不可变 AssetVersion 的类型快照（compiled JSON + 双 digest）。 */
+export type ArtifactOntologyVersion = {
+  assetVersionId: string;
+  assetId: string;
+  version: string;
+  compiledDigest: string;
+  compiledJson: unknown;
+  schemaVersion: string;
+  sourceDigest: string | null;
+  compilerVersion: string | null;
+  mediaType: string;
+};
+
 export type ArtifactContent = {
   bytes: Buffer;
   digest: string;
   version: string;
-  mediaType: 'application/octet-stream';
+  mediaType: string;
+  entryType: string;
 };
 
 type RequestAuth = {
@@ -151,26 +169,37 @@ function matchingManifestEntry(manifest: Record<string, any> | null | undefined,
 }
 
 /**
+ * 解析 Manifest 条目对应的 assetVersionId。
+ *
+ * SessionManifest 会丢弃 assetVersionId，因此优先从会话 pinned 的 ReleaseManifest 还原；
+ * 再退化为不可变唯一键 (asset_id, version)。两条路径都不会把客户端输入当作权威。
+ */
+export async function resolveArtifactAssetVersionId(
+  pool: Pool,
+  session: Pick<SessionView, 'releaseManifestId'>,
+  entry: Record<string, any>,
+): Promise<string | null> {
+  if (typeof entry.assetVersionId === 'string' && entry.assetVersionId.trim()) return entry.assetVersionId.trim();
+  if (session.releaseManifestId) {
+    const releaseRow = (await pool.query('SELECT manifest FROM release_manifest WHERE id=$1', [session.releaseManifestId])).rows[0];
+    const releaseEntry = matchingManifestEntry(releaseRow?.manifest, entry);
+    if (typeof releaseEntry?.assetVersionId === 'string' && releaseEntry.assetVersionId.trim()) return releaseEntry.assetVersionId.trim();
+  }
+  return null;
+}
+
+/**
  * 解析 Manifest 条目对应的 asset_version。
  *
  * SessionManifest 会丢弃 assetVersionId，因此优先从会话 pinned 的 ReleaseManifest 还原；
- * 再退化为不可变版本唯一键 (asset_id, version)。两条路径都不会把客户端输入当作权威。
+ * 再退化为不可变版本唯一键 (asset_version.id 或 asset_id+version)。两条路径都不会把客户端输入当作权威。
  */
 export async function loadArtifactAssetVersion(
   pool: Pool,
   session: Pick<SessionView, 'releaseManifestId'>,
   entry: Record<string, any>,
 ): Promise<ArtifactAssetVersion | null> {
-  let assetVersionId = typeof entry.assetVersionId === 'string' && entry.assetVersionId.trim()
-    ? entry.assetVersionId.trim()
-    : null;
-  if (!assetVersionId && session.releaseManifestId) {
-    const releaseRow = (await pool.query('SELECT manifest FROM release_manifest WHERE id=$1', [session.releaseManifestId])).rows[0];
-    const releaseEntry = matchingManifestEntry(releaseRow?.manifest, entry);
-    if (typeof releaseEntry?.assetVersionId === 'string' && releaseEntry.assetVersionId.trim()) {
-      assetVersionId = releaseEntry.assetVersionId.trim();
-    }
-  }
+  const assetVersionId = await resolveArtifactAssetVersionId(pool, session, entry);
   if (assetVersionId) {
     const row = (await pool.query(
       'SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema FROM asset_version av WHERE av.id=$1',
@@ -178,11 +207,32 @@ export async function loadArtifactAssetVersion(
     )).rows[0];
     return row ?? null;
   }
+  // 退化路径：asset_version 的不可变唯一键是 (asset_id, version) 或 id。
+  const byId = (await pool.query(
+    'SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema FROM asset_version av WHERE av.id=$1',
+    [entry.ref],
+  )).rows[0];
+  if (byId && byId.version === entry.version) return byId;
   const fallback = (await pool.query(
     'SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema FROM asset_version av WHERE av.asset_id=$1 AND av.version=$2',
     [entry.ref, entry.version],
   )).rows[0];
   return fallback ?? null;
+}
+
+/** ONTOLOGY 条目的 assetVersionId 解析（与 SKILL 共用 pinned ReleaseManifest 还原规则）。 */
+export async function loadOntologyArtifactForEntry(
+  pool: Pool,
+  session: Pick<SessionView, 'releaseManifestId'>,
+  entry: Record<string, any>,
+): Promise<ArtifactOntologyVersion | null> {
+  const assetVersionId = await resolveArtifactAssetVersionId(pool, session, entry);
+  if (assetVersionId) return loadOntologyArtifactVersion(pool, assetVersionId);
+  const version = (await pool.query(
+    'SELECT id FROM asset_version WHERE asset_id=$1 AND version=$2',
+    [entry.ref, entry.version],
+  )).rows[0];
+  return version ? loadOntologyArtifactVersion(pool, version.id) : null;
 }
 
 /**
@@ -203,12 +253,55 @@ export async function findSessionEntryByAssetVersionId(
   return matchingManifestEntry(manifest, releaseEntry);
 }
 
+/**
+ * 解析 ONTOLOGY 条目的不可变字节源（`ontology_spec` + `asset_artifact` 交叉校验）。
+ *
+ * 与 SKILL 的差异：ONTOLOGY 的资产身份 = compiledDigest（P0-3 契约 §6），不是 `digestContent(schema,...)`。
+ * 因此这里显式读类型快照，并同时要求：
+ *   `asset_version.content_digest = ontology_spec.compiled_digest`、
+ *   `asset_artifact(digest=compiledDigest)` 存在且 inline_json 与 spec 一致。
+ * 任一不成立即 fail-closed（`ENTRY_CONTENT_UNRESOLVED`），不降级、不回退到 schema 复算。
+ */
+export async function loadOntologyArtifactVersion(
+  pool: Pool,
+  assetVersionId: string,
+): Promise<ArtifactOntologyVersion | null> {
+  if (!assetVersionId || !assetVersionId.trim()) return null;
+  const row = (await pool.query(
+    `SELECT spec.asset_version_id, spec.tenant_id, spec.schema_version, spec.compiler_version, spec.source_digest,
+            spec.compiled_digest, spec.compiled_json, spec.media_type,
+            av.asset_id, av.version, av.content_digest
+       FROM ontology_spec spec JOIN asset_version av ON av.id = spec.asset_version_id
+      WHERE spec.asset_version_id = $1`,
+    [assetVersionId],
+  )).rows[0];
+  if (!row) return null;
+  const artifact = (await pool.query(
+    "SELECT digest, inline_json FROM asset_artifact WHERE asset_version_id=$1 AND kind='COMPILED' AND digest=$2",
+    [assetVersionId, row.compiled_digest],
+  )).rows[0];
+  if (!artifact) return null;
+  return {
+    assetVersionId: row.asset_version_id,
+    assetId: row.asset_id,
+    version: row.version,
+    compiledDigest: row.compiled_digest,
+    compiledJson: row.compiled_json,
+    schemaVersion: row.schema_version,
+    sourceDigest: row.source_digest ?? null,
+    compilerVersion: row.compiler_version ?? null,
+    mediaType: ONTOLOGY_ARTIFACT_MEDIA_TYPE,
+  };
+}
+
 export type ResolveArtifactEntryContentInput = {
   sessionStatus: string;
   closedStatuses: readonly string[];
   manifest: Record<string, any> | null | undefined;
   entryRef: string;
   assetVersion: ArtifactAssetVersion | null;
+  /** ONTOLOGY 条目的类型快照（由 `loadOntologyArtifactVersion` 解析；SKILL/TOOL 传 null）。 */
+  ontologyArtifact?: ArtifactOntologyVersion | null;
   /** 路由已解析出的 SessionManifest 条目（支持以 assetVersionId 作为 entryRef 时传入）。 */
   entry?: Record<string, any> | null;
 };
@@ -216,6 +309,7 @@ export type ResolveArtifactEntryContentInput = {
 /**
  * 下载内容解析（无 I/O，便于单测）：
  * 终止会话 409 → 未知条目 404 → 非 ARTIFACT 409 → 内容无法解析/摘要不一致 422。
+ * P0-4 起按 `entry.type` 分派：SKILL 复算 bundle；ONTOLOGY 返回 compiled JSON 字节；TOOL 不下发字节。
  */
 export function resolveArtifactEntryContent(input: ResolveArtifactEntryContentInput): ArtifactContent {
   if ((input.closedStatuses as readonly string[]).includes(input.sessionStatus)) {
@@ -235,7 +329,29 @@ export function resolveArtifactEntryContent(input: ResolveArtifactEntryContentIn
       409,
       'ENTRY_NOT_DELIVERABLE',
       `entry ${String(entry.ref)} delivery is ${String(entry.delivery ?? 'unset')}, not ARTIFACT`,
-      { ref: entry.ref, delivery: entry.delivery ?? null },
+      { ref: entry.ref, delivery: entry.delivery ?? null, entryType: entry.type ?? null },
+    );
+  }
+  const entryType = String(entry.type ?? '');
+  // TOOL 最小支持：TOOL 走 GATEWAY/CONNECTOR（由 Tool Gateway/PDP/PEP 执行），
+  // 治理面不把工具定义当作可下载字节下发；显式 409 而不是 404/422，便于节点区分“类型不支持”。
+  if (entryType === 'TOOL') {
+    fail(
+      409,
+      'ENTRY_NOT_DELIVERABLE',
+      `entry ${String(entry.ref)} is a TOOL entry; tools execute through the Tool Gateway (PDP/PEP), not artifact content`,
+      { ref: entry.ref, entryType, delivery: entry.delivery },
+    );
+  }
+  if (entryType === 'ONTOLOGY') {
+    return resolveOntologyEntryContent(entry, input.ontologyArtifact ?? null);
+  }
+  if (entryType !== 'SKILL') {
+    fail(
+      409,
+      'ENTRY_NOT_DELIVERABLE',
+      `entry ${String(entry.ref)} type ${entryType || '<unset>'} has no artifact content provider in this slice`,
+      { ref: entry.ref, entryType },
     );
   }
   const assetVersion = input.assetVersion;
@@ -275,6 +391,61 @@ export function resolveArtifactEntryContent(input: ResolveArtifactEntryContentIn
     digest,
     version: String(entry.version ?? ''),
     mediaType: 'application/octet-stream',
+    entryType: 'SKILL',
+  };
+}
+
+/** ONTOLOGY 内容解析：bytes = canonicalJson(compiled)，sha256 = compiledDigest = Entry digest。 */
+function resolveOntologyEntryContent(entry: Record<string, any>, artifact: ArtifactOntologyVersion | null): ArtifactContent {
+  if (!artifact) {
+    fail(
+      422,
+      'ENTRY_CONTENT_UNRESOLVED',
+      `entry ${String(entry.ref)} has no resolvable ontology AssetVersion (ontology_spec/asset_artifact missing)`,
+      { ref: entry.ref, entryType: 'ONTOLOGY' },
+    );
+  }
+  const bytes = Buffer.from(canonicalJson(artifact.compiledJson), 'utf8');
+  const digest = digestOfBytes(bytes);
+  if (digest !== artifact.compiledDigest) {
+    fail(
+      422,
+      'ENTRY_CONTENT_UNRESOLVED',
+      'compiled bytes disagree with the frozen compiledDigest; refusing to serve unverifiable ontology bytes',
+      { expected: artifact.compiledDigest, computed: digest, assetVersionId: artifact.assetVersionId },
+    );
+  }
+  if (String(entry.version ?? '') !== artifact.version) {
+    fail(
+      422,
+      'ENTRY_CONTENT_UNRESOLVED',
+      `manifest entry version does not match the frozen ontology version`,
+      { ref: entry.ref, manifest: entry.version ?? null, frozen: artifact.version },
+    );
+  }
+  if (digest !== entry.digest) {
+    fail(
+      422,
+      'ENTRY_CONTENT_UNRESOLVED',
+      `recomputed compiled digest does not match manifest entry ${String(entry.ref)}`,
+      { expected: entry.digest, computed: digest, assetVersionId: artifact.assetVersionId },
+    );
+  }
+  const declaredSchema = entry.metadata?.schemaVersion;
+  if (typeof declaredSchema === 'string' && declaredSchema && declaredSchema !== artifact.schemaVersion) {
+    fail(
+      422,
+      'ENTRY_CONTENT_UNRESOLVED',
+      'manifest entry schemaVersion does not match the frozen ontology schemaVersion',
+      { ref: entry.ref, manifest: declaredSchema, frozen: artifact.schemaVersion },
+    );
+  }
+  return {
+    bytes,
+    digest,
+    version: artifact.version,
+    mediaType: artifact.mediaType || ONTOLOGY_ARTIFACT_MEDIA_TYPE,
+    entryType: 'ONTOLOGY',
   };
 }
 
@@ -327,18 +498,26 @@ export function registerSessionArtifactContent(app: FastifyInstance, pool: Pool)
       if (!preview) {
         preview = await findSessionEntryByAssetVersionId(pool, session, manifest, decodeRef(entryRef));
       }
-      const assetVersion = preview ? await loadArtifactAssetVersion(pool, session, preview) : null;
+      const entryType = String(preview?.type ?? '');
+      const assetVersion = preview && entryType !== 'ONTOLOGY'
+        ? await loadArtifactAssetVersion(pool, session, preview)
+        : null;
+      const ontologyArtifact = preview && entryType === 'ONTOLOGY'
+        ? await loadOntologyArtifactForEntry(pool, session, preview)
+        : null;
       const resolved = resolveArtifactEntryContent({
         sessionStatus: session.status,
         closedStatuses: CLOSED_SESSION_STATUSES,
         manifest,
         entryRef,
         assetVersion,
+        ontologyArtifact,
         entry: preview,
       });
 
       reply.header(ARTIFACT_CONTENT_HEADERS.digest, resolved.digest);
       reply.header(ARTIFACT_CONTENT_HEADERS.version, resolved.version);
+      reply.header(ARTIFACT_CONTENT_HEADERS.entryType, resolved.entryType);
       reply.header('Cache-Control', 'no-store');
       return reply.code(200).type(resolved.mediaType).send(resolved.bytes);
     } catch (error) {

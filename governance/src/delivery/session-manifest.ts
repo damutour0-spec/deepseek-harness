@@ -24,8 +24,23 @@ import {
 } from './schema.js';
 import { buildSessionLease, type SessionLease } from './session-lease.js';
 
-export type EntryType = 'ROLE' | 'SKILL' | 'TOOL' | 'KB' | 'POLICY' | 'MODEL' | 'MEMORY' | 'RUNTIME';
+export type EntryType = 'ROLE' | 'SKILL' | 'TOOL' | 'KB' | 'POLICY' | 'MODEL' | 'MEMORY' | 'RUNTIME' | 'ONTOLOGY';
 export type DeliveryChannel = 'CONFIG' | 'ARTIFACT' | 'GATEWAY' | 'CONNECTOR' | 'REFERENCE';
+
+/**
+ * P0-4：ONTOLOGY 交付的 capability gate（v1 additive）。
+ *
+ * 旧节点没有 ONTOLOGY ARTIFACT 装载能力；默认 **不下发** ONTOLOGY Entry（gate off），
+ * 显式开启（`EAAGP_ONTOLOGY_DELIVERY=1/true/on/enabled` 或调用方显式传 `ontologyDelivery: true`）
+ * 才把 ReleaseManifest 中的 ONTOLOGY Entry 透传到 SessionManifest。节点能力上报/按节点判定由 P0-5 实现；
+ * 本卡只提供 governance 侧开关与确定性过滤，避免旧节点因未知 mandatory entry 装载失败。
+ */
+export const ONTOLOGY_DELIVERY_GATE_ENV = 'EAAGP_ONTOLOGY_DELIVERY';
+
+export function ontologyDeliveryEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = String(env[ONTOLOGY_DELIVERY_GATE_ENV] ?? '').trim().toLowerCase();
+  return ['1', 'true', 'on', 'enabled', 'yes', 'v1', 'v2'].includes(raw);
+}
 
 export interface ManifestEntry {
   type: EntryType;
@@ -90,6 +105,11 @@ export interface BuildSessionManifestInput {
   revocationEpoch?: number;
   resolvedVersionReason?: string;
   now?: Date | string | number;
+  /**
+   * P0-4：ONTOLOGY Entry 下发开关。缺省按环境变量 `EAAGP_ONTOLOGY_DELIVERY`（默认 false）。
+   * true=透传 ReleaseManifest 中的 ONTOLOGY Entry；false=从 SessionManifest 中过滤并记录 limitation。
+   */
+  ontologyDelivery?: boolean;
   signing: SigningConfig;
   /** 契约 §2.2 用途隔离：Lease 应与 Manifest 使用不同密钥；未提供时回退到 signing（仅隔离开发环境）。 */
   leaseSigning?: SigningConfig;
@@ -106,7 +126,7 @@ export interface BuildSessionManifestResult {
 
 const MAX_SESSION_ENTRIES = 256;
 const MAX_MANIFEST_BYTES = 256 * 1024;
-const ENTRY_TYPES = new Set<EntryType>(['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME']);
+const ENTRY_TYPES = new Set<EntryType>(['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY']);
 const DELIVERY_BY_TYPE: Record<EntryType, DeliveryChannel[]> = {
   ROLE: ['CONFIG'],
   SKILL: ['ARTIFACT'],
@@ -117,6 +137,8 @@ const DELIVERY_BY_TYPE: Record<EntryType, DeliveryChannel[]> = {
   MODEL: ['REFERENCE'],
   MEMORY: ['REFERENCE'],
   RUNTIME: ['CONFIG'],
+  // P0-4：Ontology compiled JSON 只经 ARTIFACT 下发（GATEWAY/CONNECTOR 是工具通道，不是语义交付）。
+  ONTOLOGY: ['ARTIFACT'],
 };
 const DEFAULT_MANDATORY: Record<EntryType, boolean> = {
   ROLE: true,
@@ -127,7 +149,10 @@ const DEFAULT_MANDATORY: Record<EntryType, boolean> = {
   MODEL: false,
   MEMORY: false,
   RUNTIME: true,
+  ONTOLOGY: true,
 };
+
+const ONTOLOGY_SCHEMA_VERSION_PATTERN = /^eaagp\.ontology\/v[0-9]+$/;
 
 function newId(prefix: string): string {
   return `${prefix}.${Date.now()}.${randomUUID().slice(0, 8)}`;
@@ -153,6 +178,21 @@ function normalizeEntry(raw: any, index: number): ManifestEntry {
     }
     if (delivery === 'CONFIG' && mode !== 'LOCAL') {
       fail(422, 'MF_INVALID_DELIVERY', 'TOOL delivery CONFIG is only valid for LOCAL executionMode (handoff GAP-04, unfrozen)');
+    }
+  }
+  if (type === 'ONTOLOGY') {
+    // P0-4：ONTOLOGY Entry 只承载 compiled JSON（delivery=ARTIFACT），metadata 必须可追溯；
+    // 不在这里判断授权（注入 ≠ 授权，见 docs/contracts/phase2-ontology-artifact-delivery.md §6）。
+    const metadata = raw.metadata && typeof raw.metadata === 'object' ? raw.metadata as Record<string, any> : {};
+    if (typeof metadata.schemaVersion !== 'string' || !ONTOLOGY_SCHEMA_VERSION_PATTERN.test(metadata.schemaVersion)) {
+      fail(422, 'MF_INVALID_ENTRY', `ONTOLOGY entry ${raw.ref} must declare metadata.schemaVersion matching eaagp.ontology/vN`);
+    }
+    assertDigest(metadata.sourceDigest);
+    if (typeof metadata.compilerVersion !== 'string' || !metadata.compilerVersion.trim()) {
+      fail(422, 'MF_INVALID_ENTRY', `ONTOLOGY entry ${raw.ref} must declare metadata.compilerVersion`);
+    }
+    if (!Array.isArray(metadata.toolRefs)) {
+      fail(422, 'MF_INVALID_ENTRY', `ONTOLOGY entry ${raw.ref} must declare metadata.toolRefs[] (binding declaration, not authorization)`);
     }
   }
   const mandatory = raw.mandatory === undefined ? DEFAULT_MANDATORY[type] : raw.mandatory;
@@ -319,7 +359,19 @@ export function buildSessionManifest(input: BuildSessionManifestInput): BuildSes
     fail(409, 'RUNTIME_VERSION_NOT_SUPPORTED', `resource runtime ${input.resource.runtimeVersion} does not satisfy release requirements`);
   }
 
-  const entries = normalizeManifestEntries(releaseManifest.entries);
+  // P0-4 capability gate：默认不向旧节点下发 ONTOLOGY（v1 additive）。过滤只减不增，
+  // 且被过滤的 Entry 必须在 limitations 中可见，避免“静默丢弃 mandatory”。
+  const releaseEntries = normalizeManifestEntries(releaseManifest.entries);
+  const ontologyDelivery = input.ontologyDelivery ?? ontologyDeliveryEnabled();
+  const withheldOntology = ontologyDelivery ? [] : releaseEntries.filter((entry) => entry.type === 'ONTOLOGY');
+  const entries = withheldOntology.length
+    ? releaseEntries.filter((entry) => entry.type !== 'ONTOLOGY')
+    : releaseEntries;
+  if (withheldOntology.length) {
+    limitations.push(
+      `ontologyDelivery: capability gate is OFF (${ONTOLOGY_DELIVERY_GATE_ENV} unset); withheld ${withheldOntology.length} ONTOLOGY entr${withheldOntology.length === 1 ? 'y' : 'ies'} from this session (v1 additive, P0-5 owns node capability)`,
+    );
+  }
   const capabilities = effectiveCapabilities(input.grant, entries, limitations);
   const runtime = runtimeView(entries);
 
