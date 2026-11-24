@@ -163,6 +163,79 @@ let registrationRetryTimer = null;
 let registrationRetryAttempts = 0;
 let runtimeLoopsStarted = false;
 
+// ==================== task-51：启动期健壮性（节点绝不因启动异常退出） ====================
+// 真机证据（HEAD 0da7ef9）：ENROLLMENT_TOKEN 改为无效值后，启动日志、心跳、收敛都正常，
+// 但进程紧接着 exit code=0，stderr 只有 DSH 子进程转发的 Windows 原生消息。
+// 根因方向：某个 await 不落地 + 此期间没有活动句柄 → Node 事件循环清空即静默 exit 0。
+// 以下加固与 P1-E3-08「绝不 process.exit」同口径：任何启动期异常都不得让进程退出。
+export const nodeAgentDebugEnabled = (env = process.env) => env.NODE_AGENT_DEBUG === '1';
+// 诊断只输出白名单事实：绝不打印 ENROLLMENT_TOKEN / 证书 / 私钥内容。
+export const debugSafeEnv = (env = process.env) => ({
+  DSH_TELEMETRY_MODE: env.DSH_TELEMETRY_MODE ?? null,
+  DSH_STOP_FLAG_DIR: env.DSH_STOP_FLAG_DIR ?? null,
+  MFG_ARTIFACT_SKILLS_DIR: env.MFG_ARTIFACT_SKILLS_DIR ?? null,
+});
+const redactForLog = (value) => redactContextSecrets(String(value ?? ''), [TOKEN].filter((item) => typeof item === 'string' && item));
+/** task-51：诊断日志默认静默；NODE_AGENT_DEBUG=1 才输出。 */
+export const debugLog = (message, env = process.env) => {
+  if (!nodeAgentDebugEnabled(env)) return false;
+  try { console.error(`[node-agent][debug] ${redactForLog(message)}`); } catch {}
+  return true;
+};
+
+// task-51：事件循环保底。常驻引用定时器从 main() 第一步就持有事件循环：
+// 即使注册/首次收敛/激活中的某个 await 永不落地，进程也不会被静默 exit 0（且没有栈可查）。
+export const STARTUP_KEEPALIVE_MS = 60_000;
+let processKeepaliveTimer = null;
+export function startProcessKeepalive(intervalMs = STARTUP_KEEPALIVE_MS) {
+  if (processKeepaliveTimer) return false;
+  processKeepaliveTimer = setInterval(() => {}, Math.max(1000, Number(intervalMs) || STARTUP_KEEPALIVE_MS));
+  return true;
+}
+export function stopProcessKeepalive() {
+  if (!processKeepaliveTimer) return false;
+  clearInterval(processKeepaliveTimer);
+  processKeepaliveTimer = null;
+  return true;
+}
+
+let unexpectedErrorCount = 0;
+const processStateForLog = () => `pid=${process.pid} uptime=${Math.round(process.uptime() * 1000)}ms status=${observed.status} registration=${registrationState}`;
+/**
+ * task-51：全局兜底日志。记录可解释错误 + 脱敏上下文，然后保持进程存活。
+ * 注意：处理器返回后事件循环若已无其它句柄仍会退出，因此这里保证保底定时器在持有。
+ */
+function reportUnexpectedError(kind, reason) {
+  unexpectedErrorCount += 1;
+  try {
+    console.error(`[node-agent] ${kind}（第 ${unexpectedErrorCount} 次 · ${processStateForLog()}）：${errorMessage(reason, [TOKEN])}`);
+    const stack = reason instanceof Error && typeof reason.stack === 'string' ? redactForLog(reason.stack).split('\n').slice(0, 6).join(' | ') : '';
+    if (stack) console.error(`[node-agent] ${kind}位置：${stack}`);
+    console.error('[node-agent] 按“启动/运行期异常不得退出”口径保持进程存活；启动阶段故障由收敛/注册循环继续重试。');
+    debugLog(`${kind} detail=${JSON.stringify({ name: reason?.name ?? null, code: reason?.code ?? null, message: errorMessage(reason, [TOKEN]) })}`);
+  } catch {
+    try { process.stderr.write(`[node-agent] ${kind}：错误详情无法格式化（保持进程存活）\n`); } catch {}
+  }
+  startProcessKeepalive();
+}
+/**
+ * task-51：注册 uncaughtException / unhandledRejection 兜底。
+ * 不拦截 SIGINT/SIGTERM —— 正常退出仍由 shutdown() 显式执行。
+ */
+export function installProcessGuards({ target = process } = {}) {
+  const onUncaught = (error) => reportUnexpectedError('未捕获异常（uncaughtException）', error);
+  const onRejection = (reason) => reportUnexpectedError('未处理的 Promise 拒绝（unhandledRejection）', reason);
+  target.on('uncaughtException', onUncaught);
+  target.on('unhandledRejection', onRejection);
+  return {
+    uninstall: () => {
+      target.removeListener('uncaughtException', onUncaught);
+      target.removeListener('unhandledRejection', onRejection);
+    },
+    count: () => unexpectedErrorCount,
+  };
+}
+
 /**
  * 构造节点侧会话协议客户端（DELIV S3）。
  *
@@ -789,8 +862,24 @@ const waitExit = (child, timeoutMs) => new Promise((resolveWait) => {
   child.once('exit', () => { clearTimeout(timer); resolveWait(true); });
 });
 // 独立可测的 SP2→SP3 终止链：先 shutdown，grace 内未退则强杀整树。
-export async function terminateClient({ requestShutdown, waitExited, kill, graceMs = TERMINATION_GRACE_MS, label = 'dsh' } = {}) {
-  try { await requestShutdown(); } catch {}
+// task-51：shutdown 应答本身必须有界。真机故障中 DSH 启动即退出后应答永不返回，
+// `await requestShutdown()` 不落地且此时无活动句柄 → 进程 exit 0。
+// 应答超时后仍按原 SP2→SP3 宽限链收敛，不改变“grace 内未退则强杀”的语义。
+export async function terminateClient({
+  requestShutdown, waitExited, kill, graceMs = TERMINATION_GRACE_MS,
+  ackTimeoutMs = Math.min(Math.max(0, Number(graceMs) || TERMINATION_GRACE_MS), 2000),
+  label = 'dsh',
+} = {}) {
+  if (typeof requestShutdown === 'function') {
+    let ackTimer = null;
+    try {
+      await Promise.race([
+        Promise.resolve().then(() => requestShutdown()).catch(() => {}),
+        new Promise((resolveAck) => { ackTimer = setTimeout(resolveAck, ackTimeoutMs); }),
+      ]);
+    } catch {}
+    finally { if (ackTimer) clearTimeout(ackTimer); }
+  }
   const exited = await waitExited(graceMs);
   if (!exited) {
     console.error(`[node-agent] SP2 shutdown 超宽限 ${graceMs}ms（${label}），升级 SP3 杀整树`);
@@ -805,10 +894,19 @@ async function ensureDsh(taskKey = '__activation__') {
   const cli = resolveDshCli();
   // task-8：把会话产物根传给 DSH 子进程，供 @mfg/artifact-skill-provider 读取已验签落盘的 SKILL。
   const artifactSkillsDir = join(ARTIFACT_ROOT, INSTANCE_ID, 'sessions');
-  const child = spawn(dshCommand(cli), dshArguments(runtimeArtifact, cli), dshSpawnOptions(cli, process.platform, { MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir }));
+  const args = dshArguments(runtimeArtifact, cli);
+  const spawnOptions = dshSpawnOptions(cli, process.platform, { MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir });
+  // task-51：诊断默认静默；NODE_AGENT_DEBUG=1 只输出命令/路径/白名单 env（不含令牌或证书内容）。
+  debugLog(`spawn DSH key=${key} command=${cli} cwd=${process.cwd()} args=${JSON.stringify(args)} env=${JSON.stringify(debugSafeEnv(spawnOptions.env))}`);
+  const child = spawn(dshCommand(cli), args, spawnOptions);
+  debugLog(`DSH 子进程已创建 key=${key} pid=${child.pid ?? 'pending（等待 error 事件确认）'}`);
   const sessionEvents = new Map();
   let stderr = '';
   let stderrBuffer = '';
+  // task-51：子进程管道自身的错误（EPIPE/写已销毁流）必须有监听，否则会升级为未捕获异常。
+  child.stdin.on('error', (error) => debugLog(`DSH stdin 写入失败 key=${key} code=${error?.code ?? 'null'} message=${error?.message ?? ''}`));
+  child.stdout.on('error', (error) => debugLog(`DSH stdout 读取失败 key=${key} code=${error?.code ?? 'null'} message=${error?.message ?? ''}`));
+  child.stderr.on('error', (error) => debugLog(`DSH stderr 读取失败 key=${key} code=${error?.code ?? 'null'} message=${error?.message ?? ''}`));
   child.stderr.on('data', (d) => {
     const text = d.toString();
     // 上下文激活期间不转发或累积原始 stderr，避免模型分块回显敏感事实；PEP 结构化事件仍解析并脱敏。
@@ -830,9 +928,23 @@ async function ensureDsh(taskKey = '__activation__') {
     for (const p of pending.values()) p.reject(error);
     pending.clear();
   };
-  child.on('error', rejectPending);
-  child.on('exit', (code) => {
-    const detail = stderr.trim();
+  let ready = false;
+  let startupError = null;
+  child.on('error', (error) => {
+    startupError ??= error;
+    console.error(`[node-agent] DSH 子进程启动失败（key=${key} command=${cli} cwd=${process.cwd()}）：${errorMessage(error, [TOKEN])}${error?.code ? `（code=${error.code}）` : ''}；本次激活/任务按失败处理，进程保持存活并等待收敛重试。`);
+    debugLog(`DSH spawn error key=${key} code=${error?.code ?? 'null'} errno=${error?.errno ?? 'null'} syscall=${error?.syscall ?? 'null'} path=${error?.path ?? 'null'}`);
+    rejectPending(error);
+  });
+  child.on('exit', (code, signal) => {
+    const detail = redactForLog(stderr.trim()).slice(-600);
+    // “启动即退出”：尚未完成 initialize/激活登记就退出，必须显式给出可解释原因（不退出主进程）。
+    if (!ready) {
+      startupError ??= new Error(`DSH exited before replying (code ${code ?? signal ?? 'unknown'})`);
+      console.error(`[node-agent] DSH 子进程启动即退出（key=${key} command=${cli} cwd=${process.cwd()} code=${code ?? 'null'} signal=${signal ?? 'null'}）${detail ? `；stderr 摘要: ${detail}` : '；stderr 无输出'}；本次激活/任务按失败处理，进程保持存活并等待收敛重试。`);
+    } else {
+      debugLog(`DSH 子进程退出 key=${key} command=${cli} code=${code ?? 'null'} signal=${signal ?? 'null'}`);
+    }
     rejectPending(new Error(`DSH exited before replying (code ${code})${detail ? `: ${detail}` : ''}`));
     if (rpcClients.get(key)?.child === child) rpcClients.delete(key);
   });
@@ -849,10 +961,25 @@ async function ensureDsh(taskKey = '__activation__') {
       if (key !== '__activation__') toolEvents().capture(msg.params, key);
     }
   });
+  const childGone = () => child.exitCode !== null || child.signalCode !== null;
   const client = {
     child,
     closed: false,
-    request: (method, params = {}) => new Promise((resolve, reject) => { const id = ++idc; pending.set(id, { resolve, reject }); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); }),
+    request: (method, params = {}) => new Promise((resolve, reject) => {
+      // task-51：子进程已退出时立即拒绝，绝不留下永不落地的 await（事件循环清空 → exit 0）。
+      if (childGone()) {
+        reject(startupError ?? new Error(`DSH process unavailable (exited code ${child.exitCode ?? 'null'})`));
+        return;
+      }
+      const id = ++idc;
+      pending.set(id, { resolve, reject });
+      try {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+      } catch (error) {
+        pending.delete(id);
+        reject(error);
+      }
+    }),
     beginEvents: (sessionId) => sessionEvents.set(sessionId, []),
     takeEvents: (sessionId) => { const events = sessionEvents.get(sessionId) ?? []; sessionEvents.delete(sessionId); return events; },
     discardEvents: (sessionId) => sessionEvents.delete(sessionId),
@@ -861,7 +988,8 @@ async function ensureDsh(taskKey = '__activation__') {
       client.closed = true;
       if (rpcClients.get(key)?.child === child) rpcClients.delete(key);
       const exited = await terminateClient({
-        requestShutdown: () => client.request('shutdown'),
+        // task-51：已退出的子进程不再等待 shutdown 应答（应答永不返回是 exit 0 的直接触发点）。
+        requestShutdown: () => (childGone() ? Promise.resolve() : client.request('shutdown')),
         waitExited: (graceMs) => waitExit(child, graceMs),
         kill: () => killProcessTree(child.pid),
         graceMs: opts.graceMs ?? TERMINATION_GRACE_MS,
@@ -902,9 +1030,11 @@ async function ensureDsh(taskKey = '__activation__') {
       };
     }
     // 只有初始化及激活验证全部完成后，才允许其他流程取得该任务的客户端。
+    ready = true;
     rpcClients.set(key, client);
     return client;
   } catch (e) {
+    debugLog(`DSH 初始化/激活失败 key=${key} command=${cli}: ${errorMessage(e, [TOKEN])}`);
     await client.close();
     runtimeEvidence = null;
     throw e;
@@ -1219,16 +1349,31 @@ async function ensureRegistration() {
   }
 }
 
+// task-51：辅助周期循环（复证续期 / Lease 续租）的幂等注册入口。
+// main() 第一步与 startRuntimeLoops() 都会调用，确保在任何 await 之前事件循环已有活动句柄；
+// 用定时器句柄去重，重复调用不会产生第二份周期任务。
+let attestationLoopTimer = null;
+let leaseRenewalLoopTimer = null;
+function startAuxRuntimeLoops() {
+  if (!attestationLoopTimer) attestationLoopTimer = setInterval(() => { renewAttestation().catch(() => {}); }, ATTEST_RENEW_MS);
+  if (!leaseRenewalLoopTimer) leaseRenewalLoopTimer = setInterval(() => { leaseRenewal.pulse().catch(() => {}); }, LEASE_RENEW_CHECK_MS);
+  return Boolean(attestationLoopTimer && leaseRenewalLoopTimer);
+}
+
 async function startRuntimeLoops() {
   if (runtimeLoopsStarted) return;
   runtimeLoopsStarted = true;
+  // task-51：先把全部周期定时器注册好，再执行首轮 await。
+  // 否则首轮收敛/激活里任何一个 await 不落地，事件循环就没有活动句柄 → 进程静默 exit 0。
+  startProcessKeepalive();
+  startAuxRuntimeLoops();
+  setInterval(heartbeat, HEARTBEAT_MS);
+  setInterval(() => runExclusiveLoop('reconcile', reconcile), RECONCILE_MS);
+  setInterval(() => runExclusiveLoop('pollTasks', pollTasks), POLL_MS);
   console.log(`[node-agent] 启动完成 · 心跳 ${HEARTBEAT_MS}ms · 收敛 ${RECONCILE_MS}ms · 任务轮询 ${POLL_MS}ms`);
   await heartbeat();
   await reconcile();
   await pollTasks();
-  setInterval(heartbeat, HEARTBEAT_MS);
-  setInterval(() => runExclusiveLoop('reconcile', reconcile), RECONCILE_MS);
-  setInterval(() => runExclusiveLoop('pollTasks', pollTasks), POLL_MS);
 }
 
 async function heartbeat() {
@@ -1287,6 +1432,9 @@ async function reconcile() {
     observed.status = 'drift';
     observed.acceptNewTasks = false;
     console.error('[node-agent] 收敛失败:', e.message);
+    // task-51：失败显式降级，不退出主流程；周期收敛会继续重试（DSH 启动失败亦同）。
+    console.error(`[node-agent] 收敛失败 → 保持降级（不接新任务、不退出进程），等待下一次收敛重试（${RECONCILE_MS}ms 周期）。`);
+    debugLog(`reconcile failure detail: ${e instanceof Error ? e.stack : String(e)}`);
     await reportAssignmentHeartbeats('drift', e.message);
     await heartbeat();
   }
@@ -1605,7 +1753,15 @@ async function shutdown(signal) {
   for (const c of activeControllers.values()) { if (c.sp1Timer) clearTimeout(c.sp1Timer); }
   activeControllers.clear();
   if (registrationRetryTimer) clearTimeout(registrationRetryTimer);
-  await closeAllDsh();
+  // task-51：SIGINT/SIGTERM 仍必须能正常退出；closeAllDsh 的应答等待有界，
+  // 这里再兜一个总超时，避免保底定时器让进程在收到信号后无限期滞留。
+  try {
+    await Promise.race([
+      closeAllDsh(),
+      new Promise((resolveWait) => setTimeout(resolveWait, TERMINATION_GRACE_MS + 2000)),
+    ]);
+  } catch {}
+  stopProcessKeepalive();
   process.exit(0);
 }
 
@@ -1678,9 +1834,16 @@ async function renewAttestation(force = false) {
 
 async function main() {
   if (!NODE_ID || !INSTANCE_ID) { console.error('缺少 NODE_ID / INSTANCE_ID 环境变量'); process.exit(1); }
+  // task-51：启动第一步就锁定事件循环并安装全局兜底——后续任何 await 挂起或异常
+  // 都不会再让进程以 exit code 0 静默退出（真机故障的退出方式）。
+  startProcessKeepalive();
+  installProcessGuards();
+  // task-51：复证续期 / Lease 续租周期也在首个 await 之前注册（幂等；startRuntimeLoops 会复用）。
+  startAuxRuntimeLoops();
   // P1-E3-08：ENROLLMENT_TOKEN 不再是启动硬门槛——已 enrolled 节点用 mTLS 身份恢复；
   // 未 enrolled 节点缺 token 时进入降级并后台重试（fail-closed，不会无凭证注册）。
   if (!TOKEN) console.error('[node-agent] 未配置 ENROLLMENT_TOKEN：已 enrolled 节点将走 mTLS 恢复；未 enrolled 节点无法注册（fail-closed）。');
+  debugLog(`startup node=${NODE_ID} instance=${INSTANCE_ID} control=${CONTROL} heartbeat=${HEARTBEAT_MS}ms reconcile=${RECONCILE_MS}ms poll=${POLL_MS}ms dshCli=${resolveDshCli()} dshCwd=${DSH_CWD} artifactRoot=${ARTIFACT_ROOT}`);
   if (existsSync(activeFile())) {
     try {
       activeArtifact = JSON.parse(readFileSync(activeFile(), 'utf8'));
@@ -1697,11 +1860,11 @@ async function main() {
   // P1-E3-07：启动即尝试续期（修复重启前已过期的情况），之后按周期检查。
   // 必须 fire-and-forget：续期失败绝不能让 agent 启动失败或退出。
   renewAttestation(true).catch(() => {});
-  setInterval(() => { renewAttestation().catch(() => {}); }, ATTEST_RENEW_MS);
   // C2-3（task-14）：RUNNING 会话的 Lease 自动续租。周期发现 + 单飞续租；失败只告警/退避，
   // 绝不让 agent 退出（与复证续期同口径）。服务端宽限结束由治理侧终止链收口。
   leaseRenewal.pulse().catch(() => {});
-  setInterval(() => { leaseRenewal.pulse().catch(() => {}); }, LEASE_RENEW_CHECK_MS);
+  // task-51：周期注册已由 main() 开头的 startAuxRuntimeLoops() 幂等完成；此处再兜一次（无副作用）。
+  startAuxRuntimeLoops();
   // DELIV 会话协议默认关闭；开启后与任务执行并行，但自身不可重入。
   if (SESSION_PROTOCOL_ENABLED) {
     console.log(`[node-agent] DELIV 会话协议已启用（轮询 ${SESSION_POLL_MS}ms；E-02/E-03 路由需同步冻结）`);
@@ -1713,4 +1876,13 @@ async function main() {
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) main().catch((e) => { console.error('[node-agent] 启动失败:', e.message); process.exit(1); });
+if (isMain) main().catch((e) => {
+  // task-51：启动流程本身异常也不退出进程 —— 记录可解释原因，保持常驻并继续后台重试。
+  // 唯一例外是上面的配置校验（缺 NODE_ID/INSTANCE_ID），那是显式配置错误而非启动异常。
+  console.error(`[node-agent] 启动流程异常（保持进程存活，不退出）: ${errorMessage(e, [TOKEN])}`);
+  debugLog(`main rejected: ${e instanceof Error ? e.stack : String(e)}`);
+  startProcessKeepalive();
+  try { if (registrationState !== 'registered') scheduleRegistrationRetry(); } catch (retryError) {
+    console.error(`[node-agent] 启动异常后的重试调度失败（仍保持进程存活）: ${errorMessage(retryError, [TOKEN])}`);
+  }
+});
