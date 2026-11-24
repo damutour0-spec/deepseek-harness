@@ -1,0 +1,94 @@
+# EAAGP node update + task-51 retest (2026-11-24b) -- ASCII only
+# Save as: C:\eaagp\node-update-retest-task51.ps1
+# Run   : powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\node-update-retest-task51.ps1
+#
+# Steps: download+verify package -> stop agent -> backup -> update files ->
+#        start normally -> invalid-token retest (90s alive check) -> restore token -> restart
+# Writes report: C:\eaagp\node-retest-report.txt
+# Does NOT print token/cert values.
+
+$ErrorActionPreference = 'Continue'
+$report = 'C:\eaagp\node-retest-report.txt'
+$agentDir = 'C:\eaagp\node-agent'
+$zip = 'C:\eaagp\node-pkg-20261124b.zip'
+$tmp = 'C:\eaagp\nodepkg-b'
+$envFile = Join-Path $agentDir 'config.env'
+$envBak = Join-Path $agentDir 'config.env.bak-retest-20261124'
+$probeVal = 'ENROLLMENT_TOKEN=expired-probe-20261124'
+$expectSha = 'de877eb60f274668e78022c2830893f72935599a302b02cec296ec220f0f2689'
+$lines = New-Object System.Collections.Generic.List[string]
+function Say([string]$s) { $lines.Add($s); Write-Host $s }
+function StopAgent {
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*node-agent.mjs*' } |
+    ForEach-Object { Say ("killing=" + $_.ProcessId); Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 2
+}
+function StartAgent([string]$logName) {
+  Start-Process -FilePath "C:\Program Files\nodejs\node.exe" -ArgumentList "node-agent.mjs" -WorkingDirectory $agentDir -RedirectStandardOutput (Join-Path $agentDir $logName) -RedirectStandardError (Join-Path $agentDir ($logName -replace '\.log$', '.err.log')) -WindowStyle Hidden
+}
+function CountAgent { return @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*node-agent.mjs*' }).Count }
+
+Say ("==== EAAGP node update/retest " + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + " ====")
+
+Say '---- 1) download + verify ----'
+try { Invoke-WebRequest -Uri "https://eaagp.lcetron.com:4433/node-pkg-20261124b.zip" -OutFile $zip } catch { Say ("download_error=" + $_.Exception.Message) }
+$sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+Say ("sha256=" + $sha)
+Say ("sha_ok=" + ($sha -eq $expectSha))
+
+Say '---- 2) stop agent ----'
+StopAgent
+Say ("proc_after_stop=" + (CountAgent))
+
+Say '---- 3) backup + update ----'
+Copy-Item -Recurse -Force $agentDir ($agentDir + '.bak-20261124b')
+if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+Expand-Archive -Path $zip -DestinationPath $tmp -Force
+Copy-Item -Force (Join-Path $tmp 'node-agent\*') $agentDir
+if (Test-Path 'C:\eaagp\bundles') { Copy-Item -Recurse -Force (Join-Path $tmp 'bundles\artifact-skill-provider') 'C:\eaagp\bundles\' }
+Say ("size=" + (Get-Item (Join-Path $agentDir 'node-agent.mjs')).Length)
+Say ("keepalive_marker=" + (Select-String -Path (Join-Path $agentDir 'node-agent.mjs') -Pattern 'startProcessKeepalive').Count)
+
+Say '---- 4) start normally (real token) ----'
+StartAgent 'agent9.log'
+Start-Sleep -Seconds 20
+Say ("proc_running=" + (CountAgent))
+if (Test-Path (Join-Path $agentDir 'agent9.log')) { Say 'agent9.log tail:'; (Get-Content (Join-Path $agentDir 'agent9.log') -Tail 8) | ForEach-Object { Say $_ } }
+if ((Test-Path (Join-Path $agentDir 'agent9.err.log')) -and ((Get-Item (Join-Path $agentDir 'agent9.err.log')).Length -gt 0)) {
+  Say 'agent9.err.log tail:'; (Get-Content (Join-Path $agentDir 'agent9.err.log') -Tail 8) | ForEach-Object { Say $_ }
+}
+
+Say '---- 5) invalid-token retest ----'
+Copy-Item -Force $envFile $envBak
+# IMPORTANT: config.env is UTF-8 and contains non-ASCII (Chinese user name inside DSH_CLI).
+# PowerShell 5.1 Get-Content defaults to ANSI and WOULD CORRUPT IT. Always read UTF-8 explicitly.
+$text = [IO.File]::ReadAllText($envFile, [Text.Encoding]::UTF8)
+$newLines = ($text -split "`r?`n") | ForEach-Object { if ($_ -match '^ENROLLMENT_TOKEN=') { $probeVal } else { $_ } }
+[IO.File]::WriteAllText($envFile, ($newLines -join "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+$tok = @([IO.File]::ReadAllText($envFile, [Text.Encoding]::UTF8) -split "`r?`n" | Where-Object { $_ -match '^ENROLLMENT_TOKEN=' })
+Say ("probe_set=" + ($tok.Count -eq 1 -and $tok[0].Trim() -eq $probeVal))
+StopAgent
+StartAgent 'agent10.log'
+Say 'waiting 90s for liveness check...'
+Start-Sleep -Seconds 90
+Say ("proc_alive_after_90s=" + (CountAgent))
+if (Test-Path (Join-Path $agentDir 'agent10.log')) { Say 'agent10.log tail:'; (Get-Content (Join-Path $agentDir 'agent10.log') -Tail 20) | ForEach-Object { Say $_ } }
+if ((Test-Path (Join-Path $agentDir 'agent10.err.log')) -and ((Get-Item (Join-Path $agentDir 'agent10.err.log')).Length -gt 0)) {
+  Say 'agent10.err.log tail:'; (Get-Content (Join-Path $agentDir 'agent10.err.log') -Tail 10) | ForEach-Object { Say $_ }
+}
+
+Say '---- 6) restore token + restart ----'
+Copy-Item -Force $envBak $envFile
+$tok2 = @(Get-Content $envFile | Where-Object { $_ -match '^ENROLLMENT_TOKEN=' })
+Say ("restored_is_probe=" + ($tok2.Count -eq 1 -and $tok2[0].Trim() -eq $probeVal))
+StopAgent
+StartAgent 'agent11.log'
+Start-Sleep -Seconds 15
+Say ("proc_after_restore=" + (CountAgent))
+if (Test-Path (Join-Path $agentDir 'agent11.log')) { Say 'agent11.log tail:'; (Get-Content (Join-Path $agentDir 'agent11.log') -Tail 8) | ForEach-Object { Say $_ } }
+
+Say ("==== DONE, report: " + $report + " ====")
+Set-Content -Path $report -Value $lines -Encoding UTF8
+Write-Host ''
+Write-Host ("report: " + $report)

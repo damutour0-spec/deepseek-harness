@@ -1,0 +1,93 @@
+# EAAGP node config.env safe editor (2026-11-24) -- ASCII only
+# Save as: C:\eaagp\node-config-env-edit.ps1
+#
+# WHY: Windows PowerShell 5.1 Get-Content/Set-Content default to ANSI (GBK on zh-CN).
+#      node-agent's config.env is UTF-8 and contains non-ASCII (e.g. user name "刘国良"
+#      inside DSH_CLI). Rewriting it with default encoding corrupts the path and makes
+#      DSH fail with "系统找不到指定的路径" (the system cannot find the path specified).
+#      Always read/write with explicit UTF-8 (no BOM).
+#
+# USAGE (run in node machine PowerShell):
+#   # 1) verify current config (no secret values printed)
+#   powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\node-config-env-edit.ps1 -Action verify
+#
+#   # 2) set a value safely (auto backup, UTF-8 preserved)
+#   powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\node-config-env-edit.ps1 -Action set -Key ENROLLMENT_TOKEN -Value "expired-probe-20261124"
+#
+#   # 3) restore a backup (byte copy; preserves original bytes exactly)
+#   powershell -NoProfile -ExecutionPolicy Bypass -File C:\eaagp\node-config-env-edit.ps1 -Action restore -Backup C:\eaagp\node-agent\config.env.bak-20261124-132859
+
+param(
+  [ValidateSet('verify','set','restore')][string]$Action = 'verify',
+  [string]$Key = '',
+  [string]$Value = '',
+  [string]$Backup = '',
+  [string]$Path = 'C:\eaagp\node-agent\config.env'
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Read-Utf8([string]$p) {
+  # Explicit UTF-8 read (no BOM guessing); works in PS 5.1 and 7+
+  return [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
+}
+function Write-Utf8NoBom([string]$p, [string]$text) {
+  [IO.File]::WriteAllText($p, $text, (New-Object Text.UTF8Encoding($false)))
+}
+function Backup-File([string]$p) {
+  $b = $p + '.bak-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+  Copy-Item -LiteralPath $p -Destination $b -Force
+  Write-Host ("backup=" + $b)
+  return $b
+}
+function Verify {
+  Write-Host '---- verify (values redacted) ----'
+  if (-not (Test-Path $Path)) { Write-Host 'config_env_exists=False'; return }
+  Write-Host 'config_env_exists=True'
+  $text = Read-Utf8 $Path
+  $lines = $text -split "`r?`n"
+  foreach ($k in @('DSH_CLI','CONTROL_PLANE','NODE_ID','INSTANCE_ID','MTLS_CLIENT_CERT_FILE','MTLS_CLIENT_KEY_FILE','MTLS_CA_FILE','ENROLLMENT_TOKEN')) {
+    $line = $lines | Where-Object { $_ -match ('^' + [regex]::Escape($k) + '=') } | Select-Object -First 1
+    if ($null -eq $line) { Write-Host ($k + '=<missing>'); continue }
+    $v = $line.Substring($k.Length + 1).Trim().Trim('"')
+    if ($k -eq 'ENROLLMENT_TOKEN') { Write-Host ($k + '=<redacted len=' + $v.Length + '>'); continue }
+    $exists = if ([string]::IsNullOrWhiteSpace($v)) { 'empty' } else { (Test-Path -LiteralPath $v) }
+    # also check with node (same UTF-8 semantics as node-agent)
+    Write-Host ($k + '=' + $v)
+    Write-Host ('  exists=' + $exists)
+  }
+  Write-Host '---- node-based check (same semantics as agent) ----'
+  $js = "const fs=require('fs');const t=fs.readFileSync('" + ($Path -replace '\\','/') + "','utf8');const g=k=>{const l=t.split(String.fromCharCode(10)).filter(x=>x.indexOf(k+'=')===0)[0]||'';return l.slice(k.length+1).trim().replace(/^[`"']|[`"']$/g,'')};const c=g('DSH_CLI');console.log('DSH_CLI='+c);console.log('DSH_CLI_exists='+fs.existsSync(c));"
+  node -e $js
+}
+
+try {
+  switch ($Action) {
+    'verify' { Verify }
+    'set' {
+      if (-not $Key) { throw 'set requires -Key and -Value' }
+      if (-not (Test-Path $Path)) { throw ('config env not found: ' + $Path) }
+      $null = Backup-File $Path
+      $text = Read-Utf8 $Path
+      $lines = $text -split "`r?`n"
+      $found = $false
+      $newLines = foreach ($l in $lines) {
+        if ($l -match ('^' + [regex]::Escape($Key) + '=')) { $found = $true; ($Key + '=' + $Value) } else { $l }
+      }
+      if (-not $found) { $newLines = @($newLines) + ($Key + '=' + $Value) }
+      Write-Utf8NoBom $Path (($newLines) -join "`r`n")
+      Write-Host ("set_ok key=" + $Key + " found=" + $found)
+      Verify
+    }
+    'restore' {
+      if (-not $Backup) { throw 'restore requires -Backup <file>' }
+      if (-not (Test-Path $Backup)) { throw ('backup not found: ' + $Backup) }
+      Copy-Item -LiteralPath $Backup -Destination $Path -Force
+      Write-Host 'restore_ok (byte copy)'
+      Verify
+    }
+  }
+} catch {
+  Write-Host ("ERROR: " + $_.Exception.Message)
+  exit 1
+}
