@@ -66,6 +66,7 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `DSH_SP1_STOP_GRACE_MS` | 否 | SP1 停止标志后等待进入 SP2 的宽限，默认 10000ms |
 | `DSH_TERMINATION_GRACE_MS` | 否 | SP2 `shutdown` 后等待退出、超时升级 SP3 的宽限，默认 10000ms |
 | `ARTIFACT_ROOT` | 否 | 本地 artifact 存储目录（默认 ./artifacts） |
+| `MFG_ONTOLOGY_DIR` | 否 | ONTOLOGY compiled JSON 内容寻址根；节点默认 `ARTIFACT_ROOT/<INSTANCE_ID>/ontologies` 并传入 DSH 子进程（只读） |
 | `SESSION_PROTOCOL_ENABLED` | 否 | 开启 DELIV 会话装载/Ready 轮询（默认关闭；治理面 E-01～E-03 路由已在 S3.2/S3.3 实现，开启前需带外交付会话信任库） |
 | `SESSION_RESOURCE_ID` | 会话协议必填 | 本资源 `resourceId`；Manifest audience 校验必需，未配置时协议 fail-closed |
 | `SESSION_TENANT_ID` | 否 | 本资源 tenant 绑定；配置后强制校验 Manifest tenant |
@@ -114,11 +115,67 @@ enrollment token 是一次性短期凭据（默认 1h），不能作为长期启
 | `CONFIG`（ROLE/POLICY） | 签名 Manifest 本身就是配置快照；验签通过即装载 | — |
 | `CONFIG`（RUNTIME） | 必须由会话运行时应用探针确认 `applied=true` 且 digest 匹配（DD-25） | `LOAD_RUNTIME_CONFIG_UNAVAILABLE` / `LOAD_RUNTIME_CONFIG_FAILED` |
 | `ARTIFACT`（SKILL） | 下载内容、按原始字节复算 sha256、落盘到 `ARTIFACT_ROOT/<INSTANCE_ID>/sessions/<sessionId>/artifacts/` | `LOAD_ARTIFACT_UNAVAILABLE` / `LOAD_DIGEST_MISMATCH` / `LOAD_ARTIFACT_TOO_LARGE` |
+| `ARTIFACT`（ONTOLOGY，P0-5） | 下载 compiled JSON、校验 schemaVersion/size/canonical 字节、内容寻址落盘到 `ARTIFACT_ROOT/<INSTANCE_ID>/ontologies/<assetId>/<version>/` | `LOAD_ONTOLOGY_*`（见下文「Ontology 交付消费」） |
 | `GATEWAY`（TOOL） | 仅注册信息；可选探针确认运行时可调用，不落地内容 | `LOAD_TOOL_NOT_REGISTERED` |
 | `CONNECTOR`（TOOL/KB） | 连接探针必须返回 `CONNECTED`；结果写入证据 `connectors[]` | `LOAD_CONNECTOR_UNAVAILABLE` |
 | `REFERENCE`（MODEL/MEMORY） | 只按引用解析，不传内容；可选解析探针 | `LOAD_REFERENCE_UNRESOLVED` |
 
 可选项失败必须显式进入证据 `degraded[]`（DD-31），禁止静默；强制项失败只进 `failures`，不会伪造 `LOADED`。
+
+### Ontology 交付消费（P0-5）
+
+治理面 P0-4 已能在 SessionManifest 中下发 `ONTOLOGY` Entry（`delivery=ARTIFACT`，`digest=compiledDigest`）；
+本切片实现节点侧消费与 capability gate 兼容。契约见
+[`docs/contracts/phase2-ontology-artifact-delivery.md`](../docs/contracts/phase2-ontology-artifact-delivery.md)（§2/§4/§5）。
+
+**消费流程**：E-02 取签名 SessionManifest → 识别 `type=ONTOLOGY` Entry → 按 `delivery=ARTIFACT` 从
+`GET {SESSION_API_BASE}/:sessionId/entries/:entryRef/content` 下载 compiled JSON 字节 → 校验
+`sha256(bytes)=Entry.digest`、`metadata.contentDigest/size`、`schemaVersion`、canonical JSON 形状 →
+原子写入 `ARTIFACT_ROOT/<INSTANCE_ID>/ontologies/<assetId>/<version>/ontology.json`（同目录 `entry.json`
+记录装载事实）→ `loaded[]`/`ontologies[]` 上报。
+
+**fail-closed 校验（任一不一致即拒绝装载，不静默继续）**：
+
+| 码 | 触发 |
+|---|---|
+| `LOAD_ONTOLOGY_SCHEMA_UNSUPPORTED` | `metadata.schemaVersion` 缺失/非 `eaagp.ontology/vN`/非本节点支持的 `eaagp.ontology/v1`；或 compiled 文档 `schemaVersion` 不受支持/与 Entry 不一致 |
+| `LOAD_ONTOLOGY_METADATA_INVALID` | `delivery≠ARTIFACT`、`sourceDigest` 非 sha256、缺 `compilerVersion`/`toolRefs[]`、`mediaType` 非 `application/vnd.eaagp.ontology+json`、`size` 非非负整数 |
+| `LOAD_ONTOLOGY_DIGEST_MISMATCH` | 字节 sha256 ≠ `Entry.digest`；或 `metadata.contentDigest ≠ Entry.digest`；或内容路由 `X-EAAGP-Content-Digest` 与 Entry 不一致 |
+| `LOAD_ONTOLOGY_SIZE_MISMATCH` | `metadata.size` 与交付字节长度不一致 |
+| `LOAD_ONTOLOGY_CONTENT_INVALID` | 非法 UTF-8 / UTF-8 BOM / 非 JSON 对象 / 非 canonical JSON（契约 §4.1） |
+| `LOAD_ONTOLOGY_TOO_LARGE` | compiled 字节 > 1 MiB（P0-3 Registry limits.compiledBytes） |
+| `LOAD_ONTOLOGY_STORE_CONFLICT` | 同一 `assetId@version` 已存在不同 digest（内容寻址不可变，拒绝覆盖） |
+| `LOAD_ONTOLOGY_STORE_FAILED` | 原子写/读取落盘失败 |
+| `LOAD_ARTIFACT_UNAVAILABLE` / `LOAD_ARTIFACT_TOO_LARGE` | 内容路由 404/网络失败/空内容；超过 `maxArtifactBytes` |
+
+强制 `ONTOLOGY` 失败只进 `failures`（Ready `FAILED`）；可选 `ONTOLOGY` 失败必须进 `degraded[]`。
+manifest 层（`session-protocol.mjs`）另有形状校验：`MF_INVALID_ENTRY` / `MF_BAD_DIGEST` / `MF_INVALID_DELIVERY`，
+与治理面 `normalizeEntry` 同口径。
+
+**loadReport**：`loaded[]` 的 ONTOLOGY 记录携带
+`{ type, ref, version, digest, status, size, schemaVersion, sourceDigest, compilerVersion, metadata:{schemaVersion,sourceDigest,compilerVersion,mediaType,toolRefs} }`，
+governance `delivery/ontology-load-report.ts`（P0-4）从 `metadata` 读取并写入 `session_ontology_load`；
+装载报告另附 `ontologies[]`（`assetId/version/digest/schemaVersion/status`）供节点侧排障。
+
+**DSH 读取（provider）**：`ontology-provider.mjs` 与 `bundles/artifact-skill-provider` 同模式，只读已校验落盘文件；
+读取时重新校验 `sha256(canonical bytes)` 与装载记录，异常不冒泡（`list()` → `{candidates:[],complete:false}`，
+`get()` → `undefined` 并记录 `lastError`）。节点通过 `MFG_ONTOLOGY_DIR` 把内容寻址根传给 DSH 子进程。
+**注册点缺失**：DSH 当前没有 ontology provider 注册点，`apply(ctx)` 在没有 `ctx.ontologies.registerProvider`
+时是 no-op（不伪造已注册）；真正接线需要 `bundles/**`/治理面 patch 变更（跨卡，NOT DONE）。
+
+**注入 ≠ 授权**：ONTOLOGY 只提供语义（对象/关系/动作/Rule/toolRefs 绑定声明）。节点不会因为加载 Ontology
+而注册工具、放宽 PEP 或跳过 Tool Gateway/PDP/PEP；`toolRefs[]` 不进入 capabilityIndex，也不会改变
+`authorization.allowedCapabilities`。
+
+**capability gate 兼容矩阵（v1 additive）**：
+
+| 治理面 gate | 旧节点（无 P0-5 代码） | 新节点（本切片） |
+|---|---|---|
+| off（默认） | Manifest 不含 ONTOLOGY → 行为不变 | Manifest 不含 ONTOLOGY → 行为与基线一致（`ontologies=[]`，无额外 artifact） |
+| on（`EAAGP_ONTOLOGY_DELIVERY=1/true/on/enabled/yes/v1/v2`） | 收到未知 `ONTOLOGY` Entry → 旧包 fail-closed（`MF_ENTRY_TYPE_UNSUPPORTED`），不静默忽略 | 下载/校验/落盘/上报；版本/digest/schema/size 任一不符 → fail-closed |
+
+**节点能力上报**：heartbeat `capabilities` 字段需要治理面同步解析（本卡不改 `governance/**`），故 **NOT DONE**；
+当前以治理面环境变量 gate 控制是否下发，新节点对两种 manifest 都能正确处理。
 
 ### 身份、信任与本地状态
 
@@ -143,6 +200,7 @@ node --import tsx --test test/deliv-node-agent-protocol.test.mjs
 - 治理面 E-01～E-03 路由与持久化已实现（`governance/src/delivery/session-api.ts` / `session-store.ts` / `db/migration-v32-deliv-session.sql`）；E2 由 `governance/test/deliv-session-e2.test.mjs` 覆盖（隔离 PG + 真实 HTTP + 本模块 `createNodeSessionProtocol`）。`SESSION_PROTOCOL_ENABLED` 仍默认关闭。
 - **会话级 runtimeConfig 应用未实现**：本代理没有会话 runtime 配置应用路径，因此 RUNTIME 强制项会如实失败；完整 READY 需要后续切片提供 `applyConfig` 探针。E2 用测试探针验证协议与治理面校验。
 - 未在真实 DSH 上验证会话装载、PEP/executor 版本与 Ready 回传（V-01/V-02）。
+- **P0-5 ONTOLOGY 未做真机联调（NOT RUN，需要窗口）**：真实治理面 `EAAGP_ONTOLOGY_DELIVERY=1` + 冻结 ontology 资产 + E-02/E-03 的端到端下载/Ready/`session_ontology_load`；DSH 侧 ontology provider 注册点（`bundles/**` 与治理面 patch 接线）未实现/未验证；heartbeat capability 上报未实现（需治理面配合）。
 - E-04 heartbeat/续租、E-05 终止（`immediate-termination`）与 E-06 管理面查询不在 S3.2/S3.3 范围，NOT RUN。
 - OQ-42 密钥归属/轮换、企业 CA/mTLS 信任链、生产信任库分发未验收。
 
@@ -157,7 +215,7 @@ node --check node-agent.mjs
 npm test
 ```
 
-当前 96 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避；其中 45 项覆盖 DELIV 会话协议（Manifest 验签、按 delivery 装载、签名 Ready 证据与 11 步预检、E-02/E-03 编排、nonce 重放、节点装配）。跨层 wire 契约由治理面 `governance/test/deliv-node-agent-protocol.test.mjs` 覆盖；JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
+当前 179 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避；其中 72 项覆盖 DELIV 会话协议（Manifest 验签、按 delivery 装载、签名 Ready 证据与 11 步预检、E-02/E-03 编排、nonce 重放、节点装配），含 27 项 P0-5 ONTOLOGY 消费/校验/provider/兼容矩阵用例（`test/ontology-*.test.mjs`）。跨层 wire 契约由治理面 `governance/test/deliv-node-agent-protocol.test.mjs` 覆盖；JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
 
 ### 真实 DSH 只读联调
 

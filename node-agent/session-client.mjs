@@ -18,6 +18,11 @@ import {
   nowMs,
 } from './session-protocol.mjs';
 import { loadSessionEntries } from './session-loader.mjs';
+import {
+  ONTOLOGY_ARTIFACT_MEDIA_TYPE,
+  ONTOLOGY_ENTRY_TYPE,
+  ONTOLOGY_LOAD_ERRORS,
+} from './ontology-artifact.mjs';
 import { buildReadyEvidence, validateReadyEvidenceLocal } from './session-ready.mjs';
 
 export const DEFAULT_SESSION_PATHS = {
@@ -62,7 +67,13 @@ export function createGovernanceArtifactFetcher({ request, contentPath } = {}) {
     try {
       response = await request(path, {
         method: 'GET',
-        headers: { accept: 'application/octet-stream' },
+        headers: {
+          // ONTOLOGY 的媒体类型是 `application/vnd.eaagp.ontology+json`（P0-4 §4.2）；
+          // 旧 SKILL 通道仍请求 octet-stream。
+          accept: entry.type === ONTOLOGY_ENTRY_TYPE
+            ? `${ONTOLOGY_ARTIFACT_MEDIA_TYPE}, application/octet-stream`
+            : 'application/octet-stream',
+        },
       });
     } catch (error) {
       // 网络/mTLS 失败与 HTTP 失败同属“内容不可用”，但绝不允许回退到 /skills 来源。
@@ -75,6 +86,22 @@ export function createGovernanceArtifactFetcher({ request, contentPath } = {}) {
         'LOAD_ARTIFACT_UNAVAILABLE',
         `fetch artifact ${label} failed: HTTP ${response?.status ?? 'unknown'}${serverCode ? ` ${serverCode}` : ''}`,
       );
+    }
+    if (entry.type === ONTOLOGY_ENTRY_TYPE) {
+      // P0-4 §4.2 响应头：存在时必须与 Entry 一致（不一致 = 内容分派错误，fail-closed）。
+      // 头部缺失不降级为“跳过校验”，字节 sha256/schemaVersion 仍由 session-loader 强制校验。
+      const headerDigest = headerValue(response.headers, 'x-eaagp-content-digest');
+      const headerType = headerValue(response.headers, 'x-eaagp-entry-type');
+      const headerVersion = headerValue(response.headers, 'x-eaagp-entry-version');
+      if (headerType && headerType !== ONTOLOGY_ENTRY_TYPE) {
+        fail(ONTOLOGY_LOAD_ERRORS.METADATA_INVALID, `artifact ${label} served as ${headerType}, expected ONTOLOGY`);
+      }
+      if (headerVersion && headerVersion !== entry.version) {
+        fail(ONTOLOGY_LOAD_ERRORS.METADATA_INVALID, `artifact ${label} served version ${headerVersion}, expected ${entry.version}`);
+      }
+      if (headerDigest && headerDigest !== entry.digest) {
+        fail(ONTOLOGY_LOAD_ERRORS.DIGEST_MISMATCH, `artifact ${label} served digest ${headerDigest}, expected ${entry.digest}`);
+      }
     }
     let bytes;
     try {
@@ -130,6 +157,8 @@ export function createSessionProtocol(options = {}) {
     resourceId = null,
     tenantId = null,
     artifactRoot = null,
+    // P0-5：ONTOLOGY 落盘根（实例级）。缺省由 session-loader 从 artifactRoot 推导。
+    ontologyRoot = null,
     sessionBase = DEFAULT_SESSION_PATHS.base,
     paths: pathOverrides = null,
     readyTimeoutSeconds = 120,
@@ -228,6 +257,7 @@ export function createSessionProtocol(options = {}) {
       now: clock(),
       durationMs: loadDurationMs,
       artifactRoot,
+      ontologyRoot,
       fetchArtifact: options.fetchArtifact ?? null,
       probeConnector: options.probeConnector ?? null,
       probeTool: options.probeTool ?? null,

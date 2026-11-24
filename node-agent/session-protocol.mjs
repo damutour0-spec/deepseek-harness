@@ -16,12 +16,14 @@ export const SESSION_MANIFEST_SCHEMA_VERSION = 'eaagp.session-manifest/v1';
 export const SESSION_LEASE_SCHEMA_VERSION = 'eaagp.session-lease/v1';
 export const READY_EVIDENCE_SCHEMA_VERSION = 'eaagp.ready-evidence/v1';
 
-export const ENTRY_TYPES = ['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME'];
+// P0-5：`ONTOLOGY` 为 P0-4 新增的 ARTIFACT 交付类型（旧包/旧节点不含）。
+// 未知类型仍然 fail-closed（MF_ENTRY_TYPE_UNSUPPORTED），不静默忽略。
+export const ENTRY_TYPES = ['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY'];
 export const DELIVERY_CHANNELS = ['CONFIG', 'ARTIFACT', 'GATEWAY', 'CONNECTOR', 'REFERENCE'];
 
 // 与 governance/src/delivery/session-manifest.ts 的 delivery 矩阵一致；TOOL 的 LOCAL 组合
 // 尚未冻结（handoff GAP-04），这里只接受 CONFIG + executionMode=LOCAL。
-const DELIVERY_BY_TYPE = {
+export const DELIVERY_BY_TYPE = {
   ROLE: ['CONFIG'],
   SKILL: ['ARTIFACT'],
   TOOL: ['GATEWAY', 'CONNECTOR', 'CONFIG'],
@@ -30,10 +32,17 @@ const DELIVERY_BY_TYPE = {
   MODEL: ['REFERENCE'],
   MEMORY: ['REFERENCE'],
   RUNTIME: ['CONFIG'],
+  // P0-4 §2.1：Ontology compiled JSON 只经 ARTIFACT 下发；GATEWAY/CONNECTOR 是工具通道。
+  ONTOLOGY: ['ARTIFACT'],
 };
-const DEFAULT_MANDATORY = {
+export const DEFAULT_MANDATORY = {
   ROLE: true, SKILL: false, TOOL: true, KB: false, POLICY: true, MODEL: false, MEMORY: false, RUNTIME: true,
+  ONTOLOGY: true,
 };
+
+// P0-4 §2.1：manifest 层只校验形状（schemaVersion 形如 eaagp.ontology/vN），
+// 具体版本是否被本节点支持由装载阶段判定（SESSION-ONTOLOGY §3，fail-closed）。
+export const ONTOLOGY_SCHEMA_VERSION_PATTERN = /^eaagp\.ontology\/v[0-9]+$/;
 const MAX_ENTRIES = 512;
 const MAX_SESSION_ENTRIES = 256;
 
@@ -224,6 +233,21 @@ function normalizeEntry(raw, index) {
     }
     if (raw.delivery === 'CONFIG' && mode !== 'LOCAL') {
       fail('MF_INVALID_DELIVERY', 'TOOL delivery CONFIG is only valid for LOCAL executionMode (handoff GAP-04, unfrozen)');
+    }
+  }
+  if (type === 'ONTOLOGY') {
+    // P0-4 §2.1：Entry 只承载 compiled JSON（delivery=ARTIFACT），metadata 必须可追溯。
+    // 与 governance normalizeEntry 同口径 fail-closed；这里不做授权判定（注入 ≠ 授权）。
+    const metadata = raw.metadata && typeof raw.metadata === 'object' && !Array.isArray(raw.metadata) ? raw.metadata : {};
+    if (typeof metadata.schemaVersion !== 'string' || !ONTOLOGY_SCHEMA_VERSION_PATTERN.test(metadata.schemaVersion)) {
+      fail('MF_INVALID_ENTRY', `ONTOLOGY entry ${raw.ref} must declare metadata.schemaVersion matching eaagp.ontology/vN`);
+    }
+    assertDigest(metadata.sourceDigest, `entries[${index}].metadata.sourceDigest`);
+    if (typeof metadata.compilerVersion !== 'string' || !metadata.compilerVersion.trim()) {
+      fail('MF_INVALID_ENTRY', `ONTOLOGY entry ${raw.ref} must declare metadata.compilerVersion`);
+    }
+    if (!Array.isArray(metadata.toolRefs)) {
+      fail('MF_INVALID_ENTRY', `ONTOLOGY entry ${raw.ref} must declare metadata.toolRefs[] (binding declaration, not authorization)`);
     }
   }
   const mandatory = raw.mandatory === undefined ? DEFAULT_MANDATORY[type] : raw.mandatory;

@@ -174,6 +174,8 @@ export const debugSafeEnv = (env = process.env) => ({
   DSH_TELEMETRY_MODE: env.DSH_TELEMETRY_MODE ?? null,
   DSH_STOP_FLAG_DIR: env.DSH_STOP_FLAG_DIR ?? null,
   MFG_ARTIFACT_SKILLS_DIR: env.MFG_ARTIFACT_SKILLS_DIR ?? null,
+  // P0-5：ONTOLOGY 内容寻址根（仅路径，非秘密）；供 DSH 侧 ontology provider 读取。
+  MFG_ONTOLOGY_DIR: env.MFG_ONTOLOGY_DIR ?? null,
 });
 const redactForLog = (value) => redactContextSecrets(String(value ?? ''), [TOKEN].filter((item) => typeof item === 'string' && item));
 /** task-51：诊断日志默认静默；NODE_AGENT_DEBUG=1 才输出。 */
@@ -298,6 +300,7 @@ export function createNodeSessionProtocol(overrides = {}) {
     request = null,
     fetchArtifact = undefined,
     applyConfig = null,
+    ontologyRoot = null,
     ...rest
   } = overrides;
   if (!instanceId) throw new Error('INSTANCE_ID is required for the session protocol');
@@ -308,6 +311,8 @@ export function createNodeSessionProtocol(overrides = {}) {
       ?? (existsSync(DEFAULT_TRUSTED_SESSION_KEYS_FILE) ? DEFAULT_TRUSTED_SESSION_KEYS_FILE : undefined),
   });
   const sessionArtifactRoot = join(artifactRoot, instanceId, 'sessions');
+  // P0-5：ONTOLOGY 落盘根 = `<ARTIFACT_ROOT>/<INSTANCE_ID>/ontologies`（实例级、内容寻址）。
+  const resolvedOntologyRoot = ontologyRoot ?? ontologyStoreDirectory(artifactRoot, instanceId);
   const resolvedApplyConfig = applyConfig ?? ((context) => applySessionRuntimeConfig({ ...context, artifactRoot: sessionArtifactRoot }));
   const resolvedRequest = request ?? ((path, init) => transportRequest(`${CONTROL}${path}`, init));
   // E3-7 P0 #3：生产接线默认注入内容下载 fetcher（mTLS transportRequest → 治理面内容路由）。
@@ -328,6 +333,7 @@ export function createNodeSessionProtocol(overrides = {}) {
     resourceId,
     tenantId,
     artifactRoot: sessionArtifactRoot,
+    ontologyRoot: resolvedOntologyRoot,
     applyConfig: resolvedApplyConfig,
     sessionBase,
     readyTimeoutSeconds,
@@ -783,6 +789,9 @@ export const runtimePatch = (payload, bundleRoot = BUNDLE_ROOT) => {
   return [{ insert: [...localize(payload.patch), ...dshSecurityPatch()] }];
 };
 export const artifactDirectory = (artifactId) => join(ARTIFACT_ROOT, INSTANCE_ID, artifactId);
+// P0-5：ONTOLOGY 内容寻址落盘根（实例级）。消费者：session-loader（写）/ ontology-provider（读）。
+export const ontologyStoreDirectory = (artifactRoot = ARTIFACT_ROOT, instanceId = INSTANCE_ID) =>
+  join(String(artifactRoot), String(instanceId), 'ontologies');
 export const dshArguments = (artifact = null, cli = resolveDshCli(), platform = process.platform) => {
   if (!artifact) return ['--profile', 'sdk'];
   const patch = join(artifactDirectory(artifact.id), 'cordis.patch.yml');
@@ -894,8 +903,10 @@ async function ensureDsh(taskKey = '__activation__') {
   const cli = resolveDshCli();
   // task-8：把会话产物根传给 DSH 子进程，供 @mfg/artifact-skill-provider 读取已验签落盘的 SKILL。
   const artifactSkillsDir = join(ARTIFACT_ROOT, INSTANCE_ID, 'sessions');
+  // P0-5：把 ONTOLOGY 内容寻址根传给 DSH 子进程（provider 只读已校验落盘的 compiled JSON）。
+  const ontologyDir = ontologyStoreDirectory(ARTIFACT_ROOT, INSTANCE_ID);
   const args = dshArguments(runtimeArtifact, cli);
-  const spawnOptions = dshSpawnOptions(cli, process.platform, { MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir });
+  const spawnOptions = dshSpawnOptions(cli, process.platform, { MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir, MFG_ONTOLOGY_DIR: ontologyDir });
   // task-51：诊断默认静默；NODE_AGENT_DEBUG=1 只输出命令/路径/白名单 env（不含令牌或证书内容）。
   debugLog(`spawn DSH key=${key} command=${cli} cwd=${process.cwd()} args=${JSON.stringify(args)} env=${JSON.stringify(debugSafeEnv(spawnOptions.env))}`);
   const child = spawn(dshCommand(cli), args, spawnOptions);

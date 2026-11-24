@@ -55,7 +55,10 @@ test('task-51：NODE_AGENT_DEBUG 默认关闭，诊断白名单不含令牌/证�
     MFG_ARTIFACT_SKILLS_DIR: 'C:/artifacts/sessions',
   };
   const safe = debugSafeEnv(env);
-  assert.deepEqual(Object.keys(safe).sort(), ['DSH_STOP_FLAG_DIR', 'DSH_TELEMETRY_MODE', 'MFG_ARTIFACT_SKILLS_DIR']);
+  assert.deepEqual(
+    Object.keys(safe).sort(),
+    ['DSH_STOP_FLAG_DIR', 'DSH_TELEMETRY_MODE', 'MFG_ARTIFACT_SKILLS_DIR', 'MFG_ONTOLOGY_DIR'],
+  );
   const serialized = JSON.stringify(safe);
   assert.doesNotMatch(serialized, /TOPSECRET-ENROLLMENT-token51|client-key|client-cert|ca\.pem|C:\/secrets/i);
   assert.match(serialized, /DISABLED/);
