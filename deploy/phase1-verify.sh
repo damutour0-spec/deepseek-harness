@@ -49,9 +49,12 @@ print("  authz.decision=", (a.get('decision') or {}).get('decision'), (a.get('de
 print("  missing_authz=", [m for m in (d.get('missing') or []) if 'authorization' in str(m)])
 PY
 
-echo '=== 4) 旧钩子其他路由仍生效（/roles 同键重放）==='
-curl -sk -X POST "$BASE/api/v1/roles" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -H "Idempotency-Key: p1c-role-$TS" -d '{"name":"p1c-probe"}' -o /dev/null -w '  role1=%{http_code}\n'
-curl -sk -X POST "$BASE/api/v1/roles" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
-  -H "Idempotency-Key: p1c-role-$TS" -d '{"name":"p1c-probe"}' -o /dev/null -w '  role_replay=%{http_code}\n'
+echo '=== 4) 旧钩子其他路由行为不变 ==='
+# 说明（QA PHASE1-CLOSURE N-1 修正）：原「POST /roles 缺 id 必 400」探针无效——
+# 旧钩子 onSend 只记 2xx，该探针永远不产生 legacy 行，不能证明"旧钩子其他路由不变"。
+# 该性质由仓库测试覆盖：governance/test/sec-pdp-idempotency.test.mjs
+#   「非资产路由：旧 request_idempotency 钩子保持生效（不被替换）」
+# 本脚本改为只读核对：E-01 header key 未被旧钩子记账（legacy 表 0 行）。
+q "SELECT 'e01_legacy_rows='||count(1) FROM request_idempotency WHERE key='$K'"
+echo '  （旧钩子其他路由行为不变由仓库测试 sec-pdp-idempotency 覆盖；本脚本不再做无效 POST 探针）'
 echo 'PHASE1_VERIFY_DONE'
