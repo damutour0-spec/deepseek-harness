@@ -80,3 +80,5 @@
 | 2026-11-24 | DONE | Manager(lead) | task-64 通过（3f0d5d6）：方案 A — Agent 按 prompt 注入的路径读取 Ontology（digest 自证、fail-closed）；compiler patch 注入 provider 行（参与 content_digest）；tsc=0、新测试 18/18、node-agent 186/186。旧含-ontologies artifact 需用新 compiler 重建（契约 §8.1(7)）。P0 代码前置全部完成 |
 | 2026-11-24 | DONE | Manager(lead) | QA 放行条件闭合：C1 `c03eb42`（Ontology validate 走真 Compiler/Validator，假阳性消除；52/52）；C4/C5 `625afff`+`d906c01`（脚本 filename+硬失败、事故/契约修正、.gitattributes、测试去 config.env/LF 依赖；干净环境 node-agent 186/186）；task-65/task-66 ACCEPTED |
 | 2026-11-24 | BASELINE | Manager(lead) | 冻结 P0 验收基线 `c03eb42`；生产重新部署（v55 + capability 列 + C1 行为），容器 started 08:36:11Z、healthz 200、RestartCount=0；C1 生产：负向 422/ONT_*、正向官方 fixture 200 valid=true 四层 PASS。QA 增量复验已派单 |
+| 2026-11-24 | PASS | QA | P0 增量复验 **PASS**：C1-C5 全部闭合；生产批次=基线（c03eb42，dist 173/173 sha256 相同）；C1 生产负向 422/正向 200；provider 7/7；干净环境 node-agent 186/186；CRLF 夹具 27/27。新问题 N-01（过程·tip 前进至 023cc66 纯文档/脚本）、N-02（verify-closure/verify-t2-t3 未硬失败）、N-03（deploy-c2b 硬门禁未排期，已知）均为低，不阻断 |
+| 2026-11-24 | DONE | Manager(lead) | **P0 代码阶段完成**（P0-1..6 + 5b + task-64 + C1/C4/C5，QA PASS）。P0-7（ERP 真机）待 Human 场景确认 + 节点包窗口；N-02/N-03 并入 task-63（部署加固） |
