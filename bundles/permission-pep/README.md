@@ -42,8 +42,33 @@ POST <gatewayUrl>/gateway/mcp/check
 - 非 MCP 工具不触发网关网络调用。
 - 说明：原生 MCP 客户端不在本仓库；PEP 是所有 DSH 工具调用的统一强制点，因此以 `tools/pre-execute` 作为强制接入 hook。
 
+## 工具白名单与 DSH 工具名映射（task-78 / P0-7 B2）
+
+治理面下发的 `config.toolAllow` 是 Tool AssetVersion 的**逻辑名**（`schema.runtimeToolName`，例如
+`erp.query_work_order`），而 DSH mcp-client 注册的 MCP 工具名是
+`mcp__<server>__<normalized raw>[_<sha256-12>]`（例如 `mcp__erp__erp_query_work_order_0a27ca4f842a`）。
+本插件在 activation 时先映射再限制，避免把逻辑名直接交给 `tools.restrict()` 触发「未知全局工具」错误
+（旧行为：`restrict-skipped`、可见性未收窄）。
+
+- 映射：`mcp-tool-name.js` 内的公共名算法（与 `node-agent/erp-mcp.mjs` 由契约测试交叉锁定）；
+  已注册名原样保留；否则按已注册 MCP server 反查公共名；无命中 → `unresolved`（fail-closed），
+  多命中 → `ambiguous`（同样不进入允许集）。
+- **纯 MCP `toolAllow`（如 5 个 ERP 工具）**：不使用 `restrict.allow`（allow 掩码会连 `read`/`write`
+  等基础工具一起隐藏），改用 `restrict({deny:[未授权的 mcp__*]})` + 调用期 `tools.guard` 动态拒绝；
+  基础工具保持可见，写工具仍由 `guardWrites`/PDP 兜底。
+- **含原生名**（如 `read`）：保持既有 `restrict({allow})` 语义。
+- 空 `toolAllow`：不做 MCP 收窄（节点 `@mfg/erp-mcp-tool-scope` 仍独立执行 5 工具 allowlist）。
+- 未映射名字不再静默：产生 `toolallow-unresolved` 事件（`failClosed:true`）；`restrict` 失败产生
+  `restrict-failed`/`restrict-not-needed`，不再用 `restrict-skipped` 掩盖真实收窄失败。
+- 证据（stderr `MFG_POLICY_EVENT`，节点持久化）：`activated.data.toolAllowResolved` /
+  `toolAllowUnresolved` / `toolAllowAmbiguous` / `toolAllowMappings` / `toolAllowMode` /
+  `restrictApplied` / `restrictFilter` / `visibleTools`。
+
+契约：[`docs/contracts/dsh-tool-name-mapping.md`](../../docs/contracts/dsh-tool-name-mapping.md)。
+
 ## 结构
 
-- `index.js` — `apply(ctx, config)`：restrict + guard（写门禁 + SP1 + 触发器）+ MCP 网关强制 hook
+- `index.js` — `apply(ctx, config)`：restrict + guard（写门禁 + 触发器）+ MCP 网关强制 hook
+- `mcp-tool-name.js` — DSH MCP 公共名算法 + `toolAllow` 逻辑名解析（纯函数）
 - `mcp-gateway-guard.js` — MCP `tools/pre-execute` 网关检查实现
 - `cordis.patch.yml` — 配置 toolAllow/toolDeny/guardWrites

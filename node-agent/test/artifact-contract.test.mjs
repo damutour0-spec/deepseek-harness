@@ -176,7 +176,7 @@ test('PEP emits actual activation evidence and persistable write-denial evidence
       guard: (guard) => { guards.push(guard); return () => {}; },
       schemas: (scope) => {
         assert.equal(scope, agent);
-        return [{ name: 'read' }];
+        return [{ name: 'read' }, { name: 'edit' }];
       },
     },
     on: (type, listener) => { listeners.set(type, listener); return () => {}; },
@@ -197,7 +197,20 @@ test('PEP emits actual activation evidence and persistable write-denial evidence
     sessionId: 'session.test',
     type: 'plugin:mfg/permission-pep/activated',
     data: {
-      presetId: 'role.test', toolAllow: ['read'], toolDeny: ['edit', 'schedule', 'tool-schedule', 'webhook'], guardWrites: true, mcpGatewayEnforcement: true, visibleTools: ['read'],
+      presetId: 'role.test',
+      toolAllow: ['read'],
+      toolAllowResolved: ['read'],
+      toolAllowUnresolved: [],
+      toolAllowAmbiguous: [],
+      toolAllowMappings: { read: 'read' },
+      toolAllowMode: 'allow-mask',
+      restrictApplied: true,
+      restrictFilter: { allow: ['read'], deny: ['edit', 'schedule', 'tool-schedule', 'webhook'] },
+      toolDeny: ['edit', 'schedule', 'tool-schedule', 'webhook'],
+      toolDenyResolved: ['edit'],
+      guardWrites: true,
+      mcpGatewayEnforcement: true,
+      visibleTools: ['edit', 'read'],
     },
   });
   assert.match(guards[0]({ name: 'write', agent }), /blocked by policy/);

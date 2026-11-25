@@ -1,8 +1,8 @@
 # P0-7 ERP MCP Adapter 契约（`eaagp.erp-mcp-adapter/v1`）
 
-- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）+ **task-76 Oracle 直连**（`ERP_BACKEND=oracle-db`）+ **task-80 写门 PDP scope**（见 §6.2）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
+- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）+ **task-76 Oracle 直连**（`ERP_BACKEND=oracle-db`）+ **task-78 工具名映射/最小权限**（见 §4.7.4）+ **task-80 写门 PDP scope**（见 §6.2）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
 - 日期：2026-11-25
-- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包；task-76 Oracle DB 后端；task-80 写门 PDP scope）
+- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包；task-76 Oracle DB 后端；task-78 DSH 工具名映射；task-80 写门 PDP scope）
 - 输入（权威）：
   - [P0-7 真实场景规格 v1.0](../planning/P0-7-ERP齐套检查场景-v1.0.md)（**Q1~Q3 已由 Human 2026-11-25 确认**）
   - [P0-7 ERP 接口准备清单](../planning/P0-7-ERP接口准备清单-2026-11-25.md)
@@ -338,6 +338,16 @@ ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 ad
   但 `tools/call` 必须满足 actor + 决策库，否则 fail-closed；
 - **真实 DSH GUI 内 MCP server 注册 NOT RUN**（需要修改用户 profile/宿主配置，不在本卡授权目录）；
   协议级发现/调用已由 `p07-erp-mcp-decisions-db.test.mjs` 的子进程测试证明。
+
+#### 4.7.4 DSH 工具名映射与最小权限（task-78，P0-7 B2）
+
+岗位 preset 的 `permission-pep.config.toolAllow` 是**逻辑名**（`erp.query_work_order`），DSH 实际注册名是
+`mcp__erp__erp_query_work_order_0a27ca4f842a`。`permission-pep` 在 activation 时按公共名规则把逻辑名
+解析为 DSH 注册名，再从可见性中 deny 掉未授权的 `mcp__*`，并在调用期用 guard 动态拒绝（fail-closed）；
+基础工具（`read`/`write`/…）保持可见，写工具授权语义不变。完整规则、证据字段与 fail-closed 策略见
+[DSH MCP 工具名映射与最小权限契约](./dsh-tool-name-mapping.md)。
+验收证据：`plugin:mfg/permission-pep/activated.data.toolAllowResolved / visibleTools`（runbook §4.6.1）；
+**真机 E2E 复跑 NOT RUN**（本地真实 DSH + mock MCP 已覆盖）。
 
 ### 4.8 工具结果统一模式标注（task-72 / QA F-02）
 
@@ -837,6 +847,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | 2026-11-25 | task-72（QA P0-7 前置）：F-02 所有工具结果（成功/错误/工具门拒绝/未知工具）统一 `_meta.adapterMode`+`fixture`、错误 `details.adapterMode`；F-03 工具门 Decision 透传读/计算工具审计，5 工具 `decision_id ↔ pdpDecisionId` join 成立（读/计算 join=1，写工具 join 写门行）；F-04 新增 `erp-operator` 工具门基线（human/service，node/runtime 不放宽，会话只读基线不变）与 stdio E2E 身份 env；新增 5 个测试用例；空表 policyVersion 变为 `pol_9b4b303d0e2887cd` |
 | 2026-11-25 | task-74：修正 apikey env header 被误判为明文凭证 —— `apiKeyHeader` 是请求头名，允许普通字符串并校验为合法 HTTP token；真实 key（`apiKey`/`password`/`token`）仍必须 SecretRef，basic/oauth2 语义不变；契约/runbook 给出正确 env 配置（值变量不命名为 `ERP_API_KEY`）；新增 `p07-erp-auth-config.test.mjs`（7 用例）；真实 ERP 联调 NOT RUN |
 | 2026-11-25 | task-76：新增 Oracle 直连后端 `ERP_BACKEND=oracle-db`（thick + Instant Client 19.28，目标 Oracle 11g 11.2.0.3/SERVICE_NAME=topprod）：`erp-db-config/sql/oracle/source/kitting`；4 读工具 + `eaagp.check_kitting(workOrderNo)` 绑定参数 SQL、NUMBER/DATE 规范化、唯一 UPDATE（目标白名单 '4'）+ rowcount 分支；SecretRef JSON（user/password）与明文拒绝；新增 `ERP_DB_*` 错误码；Dockerfile `libaio1`、compose Instant Client 挂载/env、runbook §10；新增 `p07-erp-db-oracle.test.mjs`（11 用例）；服务器 sqlplus 只读验证（齐套/缺料/读工具各一次）；**真实 UPDATE/容器部署 NOT RUN** |
+| 2026-11-25 | task-78（P0-7 B2）：`permission-pep` 在 activation 把治理面逻辑名（`schema.runtimeToolName`）解析为 DSH 公共名（`mcp__erp__<normalized>_<hash12>`），纯 MCP `toolAllow` 改用 deny 收窄（保留 `read` 等基础工具，避免 allow 掩码隐藏 Ontology 读取路径）+ 调用期 `toolAllow` guard（fail-closed）；未解析/歧义名字 → `toolallow-unresolved` warn（不再静默 skip）；新增 §4.7.4 与独立契约 `dsh-tool-name-mapping.md`；新增映射/最小权限单测（8 用例）与真实 DSH e2e 用例（第 6 个 ERP 工具不可见）；**真机 E2E 复跑 NOT RUN**（写授权语义未改） |
 | 2026-11-25 | task-80（E2E-2 修复）：写门 `createPdpErpWriteAuthorizer` 调用 `evaluateDecision` 时补 `scope=principal.selectedTenantId`（与工具门同口径），`data_scope=<tenant>` 的写门 allow 恢复按租户命中、跨租户 `NO_MATCHING_POLICY`；主体租户为空 → DENY `NO_TENANT_SELECTED`（fail-closed，不读策略）；`data_scope IS NULL/'*'` 保持部署级兼容语义（未收紧）；新增 `p07-erp-write-scope.test.mjs`（6 用例，假策略库 + mock 写链）；**真实 ERP 写 NOT RUN** |
 
 ---

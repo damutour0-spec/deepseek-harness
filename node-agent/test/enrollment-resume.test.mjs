@@ -269,7 +269,10 @@ test('P1-E3-08：治理面不可达 → 注册降级并后台重试，进程不�
   // 端口 1 必然无人监听；连接拒绝应立即失败（不是 10s 请求超时）。
   const agent = spawnAgent(1);
   try {
-    const degraded = await waitFor(() => /control_plane_unavailable/.test(agent.output.stderr), { timeoutMs: 8000 });
+    // task-78：stderr 是管道，`注册未完成` 与 `治理面暂不可达` 两行可能落在不同 chunk；
+    // 等两行都出现再断言，避免全量并行时的偶发竞态（单独运行/全量运行语义一致）。
+    const degraded = await waitFor(() => /control_plane_unavailable/.test(agent.output.stderr)
+      && /治理面暂不可达/.test(agent.output.stderr), { timeoutMs: 8000 });
     assert.ok(degraded, `治理面不可达应进入可解释的降级状态${detailed(agent)}`);
     assert.match(agent.output.stderr, /治理面暂不可达/);
     assert.match(agent.output.stderr, /进入降级状态/);

@@ -20,6 +20,7 @@ import test from 'node:test';
 import {
   ERP_MCP_PUBLIC_TOOL_NAMES,
   ERP_MCP_TOOL_NAMES,
+  mcpPublicToolName,
   resolveErpMcpRegistration,
 } from '../erp-mcp.mjs';
 import {
@@ -115,7 +116,7 @@ function startDsh(patchFile, extraEnv) {
   return { child, events, policyEvents, request, close, stderr: () => stderr };
 }
 
-const presetRows = (presetId) => [
+const presetRows = (presetId, pepConfig = {}) => [
   {
     id: 'agent-preset-registry',
     name: '@deepseek-ai/dsh-agent-preset-registry',
@@ -133,7 +134,7 @@ const presetRows = (presetId) => [
         name: '@mfg/permission-pep',
         // 本测试只验证 MCP 注册/调用；网关强制（GW-02）由 permission-pep 单测覆盖，
         // 这里关闭以避免依赖本地治理面。
-        config: { presetId, toolAllow: [], toolDeny: [], guardWrites: true, mcpGateway: { enforce: false } },
+        config: { presetId, toolAllow: [], toolDeny: [], guardWrites: true, mcpGateway: { enforce: false }, ...pepConfig },
       }],
     },
   },
@@ -283,6 +284,75 @@ test('task-75：MCP 端点不可达时 DSH 会话仍然启动（fail-open）', {
     assert.equal(dsh.child.exitCode, null, 'DSH must stay alive after the MCP connection failure');
   } finally {
     if (dsh) await dsh.close();
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+// task-78 / P0-7 B2：治理面 toolAllow 是逻辑名（`erp.query_work_order`），DSH 注册名是
+// `mcp__erp__erp_query_work_order_<hash>`。本用例用真实 DSH + mock MCP（额外暴露第 6 个 ERP 工具）
+// 证明 PEP 先映射再 restrict：模型可见工具 = 基础工具 + 5 个白名单 `mcp__erp__*`，第 6 个不可见。
+test('task-78：PEP 把逻辑 toolAllow 映射为 DSH 公共名并收窄 MCP 可见性', { skip, timeout: 180000 }, async () => {
+  const workDir = mkdtempSync(join(tmpdir(), 'erp-mcp-allow-'));
+  const EXTRA_TOOL = 'erp.drop_work_order';
+  const EXTRA_PUBLIC = mcpPublicToolName('erp', EXTRA_TOOL);
+  const mcp = await startMockErpMcpServer({ token: TOKEN, toolNames: [...ERP_MCP_TOOL_NAMES, EXTRA_TOOL] });
+  const llm = await startMockOpenAiServer({ toolName: PUBLIC_TOOL, toolArguments: { workOrderNo: 'WO-MOCK-KITTED-001' } });
+  let dsh = null;
+  try {
+    const erpMcp = resolveErpMcpRegistration({
+      ERP_MCP_ENABLED: 'true',
+      ERP_MCP_URL: mcp.url,
+      ERP_MCP_TOKEN: TOKEN,
+      DEPLOYMENT_ENV: 'development',
+    });
+    assert.equal(erpMcp.state, 'registered');
+    const presetId = 'e2e-erp-tool-allow';
+    // 刻意不追加 erp-mcp-tool-scope 行（scopeRow: null），隔离验证 permission-pep 自身的映射与收窄。
+    const document = runtimePatch({
+      patch: [llmRow(llm.url), ...presetRows(presetId, { toolAllow: [...ERP_MCP_TOOL_NAMES] })],
+    }, BUNDLE_ROOT, { erpMcp: { ...erpMcp, scopeRow: null } });
+    const patchFile = join(workDir, 'cordis.patch.yml');
+    writeFileSync(patchFile, JSON.stringify(document, null, 2));
+
+    dsh = startDsh(patchFile, {
+      ERP_MCP_TOKEN: TOKEN,
+      MOCK_LLM_API_KEY: LLM_KEY,
+      DSH_TELEMETRY_MODE: 'DISABLED',
+    });
+    await dsh.request('initialize', { cwd: workDir, provider: 'mock', model: 'mock-model' });
+    await dsh.request('session/working-directory/get', { sessionId: `e2e.erp.allow.${Date.now()}` });
+
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline
+      && !dsh.policyEvents.some((entry) => entry.event?.type === 'plugin:mfg/permission-pep/activated')) {
+      await sleep(100);
+    }
+    const pep = dsh.policyEvents.find((entry) => entry.event?.type === 'plugin:mfg/permission-pep/activated');
+    assert.ok(pep, `permission-pep activation evidence must be emitted (stderr tail=${dsh.stderr().slice(-2000)})`);
+    const data = pep.event.data;
+
+    // 1) 5 个逻辑名全部映射为 DSH 公共名；没有未解析/歧义。
+    assert.deepEqual([...data.toolAllowResolved].sort(), [...ERP_MCP_PUBLIC_TOOL_NAMES].sort());
+    assert.deepEqual(data.toolAllowUnresolved, []);
+    assert.deepEqual(data.toolAllowAmbiguous, []);
+    assert.equal(data.toolAllowMode, 'mcp-narrowing');
+    assert.equal(data.toolAllowMappings[ERP_MCP_TOOL_NAMES[3]], ERP_MCP_PUBLIC_TOOL_NAMES[3]);
+
+    // 2) restrict 实际生效：未授权的第 6 个 ERP 工具进入 deny（可见性不再被跳过）。
+    assert.equal(data.restrictApplied, true);
+    assert.deepEqual(data.restrictFilter?.deny ?? [], [EXTRA_PUBLIC]);
+    assert.ok(!(data.restrictFilter?.deny ?? []).includes(ERP_MCP_PUBLIC_TOOL_NAMES[0]));
+
+    // 3) 可见工具 = 预期基础工具 + 恰好 5 个 mcp__erp__*；无其他 ERP 工具。
+    const visibleErp = (data.visibleTools ?? []).filter((name) => name.startsWith('mcp__erp__')).sort();
+    assert.deepEqual(visibleErp, [...ERP_MCP_PUBLIC_TOOL_NAMES].sort(), 'only the 5 allowlisted ERP tools may be visible');
+    assert.ok(!(data.visibleTools ?? []).includes(EXTRA_PUBLIC), 'unlisted ERP tool must not be visible');
+    assert.ok((data.visibleTools ?? []).includes('read'), 'DSH base tools must stay visible (ontology read path)');
+    assert.ok((data.visibleTools ?? []).includes('write'), 'DSH base tools must stay visible; write is still gated by guardWrites/PDP');
+  } finally {
+    if (dsh) await dsh.close();
+    await mcp.close();
+    await llm.close();
     rmSync(workDir, { recursive: true, force: true });
   }
 });

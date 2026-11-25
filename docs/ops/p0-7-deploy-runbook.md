@@ -398,6 +398,65 @@ node --test test/erp-mcp.e2e.test.mjs   # 真实 DSH + mock MCP server + mock LL
 `adapterMode=mock`、token 只经 DSH 子进程 env、MCP 不可达时会话仍启动。
 **NOT RUN**：真实节点窗口 + 真实 JWT + 真实 ERP；gateway 放行与租户策略需在部署窗口按上述前置登记。
 
+### 4.6.1 DSH 工具名映射与最小权限（task-78 / P0-7 B2）
+
+**背景**：治理面 `toolAllow` 是逻辑名（`erp.query_work_order`），DSH 注册名是
+`mcp__erp__erp_query_work_order_0a27ca4f842a`。2026-11-25 E2E-1 实测旧节点包的 `restrict-skipped`
+即两者不一致导致可见工具未收窄。本卡由 `permission-pep` 在 activation 映射（契约
+[`dsh-tool-name-mapping.md`](../contracts/dsh-tool-name-mapping.md)）。
+
+**部署包要求**（`node-pkg` 解压到 `C:\eaagp` 后必须同时存在）：
+
+```text
+node-agent\erp-mcp.mjs                     # 已在 task-75 包内
+bundles\permission-pep\index.js             # 由 runtimePatch 以 file URL 装载
+bundles\permission-pep\mcp-tool-name.js     # task-78 新增；缺失时 PEP 装载失败 → 会话不启动
+bundles\erp-mcp-tool-scope\index.js
+```
+
+发版打包时 **必须包含 `bundles/permission-pep/mcp-tool-name.js`**（`package.json` 的 `files` 已声明）；
+旧包（`node-pkg-20261125b` 及更早）没有该文件，不能直接复用。
+
+**会话内期望证据**（stderr `MFG_POLICY_EVENT`，节点持久化到 TaskRun）：
+
+```text
+plugin:mfg/permission-pep/activated.data:
+  toolAllow           = ["erp.query_work_order", ..., "erp.update_work_order_status"]
+  toolAllowMode       = "mcp-narrowing"           # 纯 MCP 岗位（role.p07.kitting）
+  toolAllowResolved   = 5 个 mcp__erp__* 公共名
+  toolAllowUnresolved = []
+  restrictApplied     = true / false   # 见下
+  visibleTools        = 基础工具(read/write/...) + 恰好 5 个 mcp__erp__*
+
+# restrictApplied 语义：
+#  - 网关注册了白名单之外的 mcp__erp__*（异常/漂移）→ true，restrictFilter.deny 恰为该工具；
+#  - MVP 端点只注册 5 个工具 → false + 事件 restrict-not-needed（没有可隐藏的工具，不是失败）。
+```
+
+- 若 `toolAllowUnresolved` 非空：先核对 Tool AssetVersion `schema.runtimeToolName` 是否与 DSH
+  `tools/list` 的 raw name 一致；未解析名字按 fail-closed 处理（对应工具不可见/被 guard 拒绝），
+  **不会**静默放宽。历史 `dsh-compiler-0.1.0`（assetId 形态）需重编译为 0.2.0+。
+- 若出现 `restrict-failed`（不是 `restrict-not-needed`）：说明 DSH 拒绝了含已解析名字的 filter，
+  需按 reason 排查；此时 `toolAllow` guard 仍会拒绝不在允许集的 `mcp__*`（fail-closed）。
+- 调用期：不在允许集内的 `mcp__*` 返回 `policy=toolAllow` deny；写工具仍由 `guardWrites` + PDP 兜底
+  （本卡未改授权语义）。
+- `@mfg/erp-mcp-tool-scope` 的 `activated.data.visibleErpTools` 仍应为 5、`deniedErpTools=[]`
+  （纵深防御，两处都应成立）。
+
+**本地验证（本卡实跑，非真机）**：
+
+```powershell
+cd node-agent
+node --check node-agent.mjs
+node --test --test-concurrency=1 test/erp-mcp-tool-allow-map.test.mjs
+node --test --test-concurrency=1 test/erp-mcp.e2e.test.mjs
+node --test --test-concurrency=1 test/*.test.mjs
+```
+
+`erp-mcp.e2e.test.mjs` 的 task-78 用例让 mock MCP 额外暴露第 6 个 ERP 工具（`erp.drop_work_order`），
+断言 `restrictFilter.deny` 恰好为该工具、`visibleTools` 只含 5 个白名单 `mcp__erp__*` 且保留 `read`。
+**真机 E2E 复跑 NOT RUN**（需先发版含 `mcp-tool-name.js` 的节点包 + `DSH_MCP_GATEWAY_TOKEN` 配置）。
+
 ---
 
 ### 5.1 行样例

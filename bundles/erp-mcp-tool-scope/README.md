@@ -23,6 +23,17 @@ Agent 作用域执行 allowlist，避免端点未来新增工具或配置漂移�
   - `plugin:mfg/erp-mcp-tool-scope/decision`
   - `plugin:mfg/erp-mcp-tool-scope/restrict-failed`
 
+## 与 permission-pep 的关系（task-78 / P0-7 B2）
+
+岗位级 `toolAllow`（治理面下发的逻辑名）由 `permission-pep` 映射为 DSH 公共名后收窄可见性并 guard；
+本插件是**节点级**纵深防御：即使岗位配置缺失/漂移，节点也只允许这 5 个 ERP 工具。二者都应成立：
+
+- `permission-pep` activation：`toolAllowResolved` = 5 个公共名，`visibleTools` 只含 5 个 `mcp__erp__*`；
+- 本插件 activation：`visibleErpTools` = 5，`deniedErpTools = []`（端点未新增工具时）。
+
+公共名规则（含 `.` 归一化与 12 位 sha256 后缀）见
+[`docs/contracts/dsh-tool-name-mapping.md`](../../docs/contracts/dsh-tool-name-mapping.md)。
+
 ## 配置
 
 ```yaml
