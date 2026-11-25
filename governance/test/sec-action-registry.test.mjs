@@ -22,6 +22,9 @@ import { APPROVAL_STATUS, APPROVAL_STATUS_DB_VALUES, APPROVAL_STATUS_LEGACY_MAP,
 import { authzActionRegistryMode } from '../src/policy.ts';
 import { IDEMPOTENCY_STATES, IDEMPOTENCY_STATES_DB, IDEMPOTENCY_STATE_CHECK } from '../src/idempotency.ts';
 import { findRouteSecurity } from '../src/route-security.ts';
+import { assertRouteSecurityRegistry } from '../src/pep.ts';
+import { APPLICATION_AUDIT_ACTIONS } from '../src/market/application.ts';
+import { SUBSCRIPTION_AUDIT_ACTIONS } from '../src/market/subscription.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REGISTRY_PATH = join(HERE, '../../.tasks/review/EAAGP-003/action-registry.json');
@@ -121,6 +124,54 @@ test('D-05：/authz/check 自 S2 起默认 enforce；显式 shadow／false 才�
     if (previousEnforce === undefined) delete process.env.AUTHZ_ACTION_REGISTRY_ENFORCE;
     else process.env.AUTHZ_ACTION_REGISTRY_ENFORCE = previousEnforce;
   }
+});
+
+// ========================= P1-6 / task-94：MKT Application／Subscription Action 决议 =========================
+
+test('P1-6／task-94：Application/Subscription 复用 mkt.grant.*，P2 前不新增 Action kind（含路由登记）', () => {
+  // 决议（docs/contracts/phase2-p1-mkt-application-subscription-impl-notes.md §4 D-2）：
+  // Action 注册表是 SEC 设计包 `.tasks/review/EAAGP-003/action-registry.json` 的生成快照，
+  // 新增 kind 属安全边界变更，P2 前不做。本测试锁定「不新增」与「路由已登记且指向已注册 Action」。
+  for (const prefix of ['mkt.application.', 'mkt.subscription.']) {
+    assert.equal(
+      ACTION_REGISTRY_DATA.actions.some((item) => item.action.startsWith(prefix)),
+      false,
+      `${prefix}* must not be registered before P2 (reuse mkt.grant.*)`,
+    );
+  }
+  assert.deepEqual({ ...APPLICATION_AUDIT_ACTIONS }, {
+    request: 'mkt.grant.request', read: 'mkt.grant.read', manage: 'mkt.grant.manage',
+  });
+  assert.deepEqual({ ...SUBSCRIPTION_AUDIT_ACTIONS }, {
+    request: 'mkt.grant.request', read: 'mkt.grant.read', manage: 'mkt.grant.manage',
+  });
+
+  const registered = [
+    ['POST', '/api/v1/market/applications', 'mkt.grant.request'],
+    ['GET', '/api/v1/market/applications', 'mkt.grant.read'],
+    ['GET', '/api/v1/market/applications/:applicationId', 'mkt.grant.read'],
+    ['POST', '/api/v1/market/applications/:applicationId/submit', 'mkt.grant.request'],
+    ['POST', '/api/v1/market/applications/:applicationId/withdraw', 'mkt.grant.request'],
+    ['POST', '/api/v1/market/applications/:applicationId/project', 'mkt.grant.manage'],
+    ['POST', '/api/v1/market/subscriptions', 'mkt.grant.manage'],
+    ['GET', '/api/v1/market/subscriptions', 'mkt.grant.read'],
+    ['GET', '/api/v1/market/subscriptions/:subscriptionId', 'mkt.grant.read'],
+    ['POST', '/api/v1/market/subscriptions/:subscriptionId/suspend', 'mkt.grant.manage'],
+    ['POST', '/api/v1/market/subscriptions/:subscriptionId/resume', 'mkt.grant.manage'],
+    ['POST', '/api/v1/market/subscriptions/:subscriptionId/cancel', 'mkt.grant.manage'],
+  ];
+  for (const [method, path, action] of registered) {
+    const entry = findRouteSecurity(method, path);
+    assert.ok(entry, `missing route-security entry ${method} ${path}`);
+    assert.equal(entry.security.action, action, `${method} ${path} action`);
+    assert.equal(entry.security.principal, 'human');
+    assert.equal(entry.security.caller, 'authenticated');
+    assert.ok(entry.security.resourceResolver, `${method} ${path} must declare a resourceResolver`);
+    assert.equal(isRegisteredAction(action), true, `${action} must be registered`);
+    assert.equal(isDeprecatedAction(action), false, `${action} must stay active`);
+  }
+  // 启动门禁（Action 未注册/Resolver 缺失会直接失败）对本决议同样成立。
+  assert.doesNotThrow(() => assertRouteSecurityRegistry());
 });
 
 // ============================== D-02：审批状态词表 ==============================

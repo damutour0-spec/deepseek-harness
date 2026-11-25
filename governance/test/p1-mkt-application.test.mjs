@@ -23,6 +23,8 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 import { registerSecApprovals, approvalContextFromRequest } from '../src/sec-approvals.ts';
 import { registerGrantApi } from '../src/market/grant-api.ts';
+import { registerApplicationApi } from '../src/market/application-api.ts';
+import { registerSubscriptionApi } from '../src/market/subscription-api.ts';
 import { registerListingApi } from '../src/market/listing-api.ts';
 import { SecListingReviewClient } from '../src/market/listing-sec-client.ts';
 import { isMarketApplicationEnabled } from '../src/market/application.ts';
@@ -293,8 +295,11 @@ before(async () => {
     };
   });
   registerSecApprovals(app, pool);
-  // P1-6：registerGrantApi 是生产装配入口，Application/Subscription 路由由它链式挂载（lifecycle-api.ts）。
+  // task-94：与生产装配（`buildGovernanceApp`）一致，Grant / Application / Subscription 各自显式注册；
+  // 原 `registerGrantApi` 末尾的链式挂载已移除，测试不得再依赖它。
   registerGrantApi(app, pool);
+  registerApplicationApi(app, pool);
+  registerSubscriptionApi(app, pool);
   registerListingApi(app, pool, {
     reviewClientForRequest: (req) => new SecListingReviewClient(pool, approvalContextFromRequest(req, pool)),
   });
@@ -338,6 +343,49 @@ test('P1-6 开关默认值：Application/Subscription 写 API 默认开启，sub
     isSubscriptionRequired(OTHER_TENANT, { MARKET_SUBSCRIPTION_REQUIRED: 'true', MARKET_SUBSCRIPTION_REQUIRED_TENANTS: OTHER_TENANT }),
     true,
   );
+});
+
+// ============================ 生产装配（task-94 路由注册收口） ============================
+
+test('task-94：生产装配 buildGovernanceApp 显式注册 Application/Subscription 路由（不再依赖 Grant 链式挂载）', async () => {
+  // 生产入口与测试共用 `buildGovernanceApp`（P0-4b 防假阳性约定）。stub pool 不会真正连库：
+  // 这里只断言路由集合，验证「生产装配」里确实有 P1-6 的 12 条路由。
+  const { buildGovernanceApp } = await import('../src/index.ts');
+  const stubPool = {
+    query: async () => ({ rows: [] }),
+    connect: async () => { throw new Error('p1-mkt-application: no database connection in the assembly test'); },
+  };
+  const PROD_ROUTES = [
+    ['POST', '/api/v1/market/applications'],
+    ['GET', '/api/v1/market/applications'],
+    ['GET', '/api/v1/market/applications/:applicationId'],
+    ['POST', '/api/v1/market/applications/:applicationId/submit'],
+    ['POST', '/api/v1/market/applications/:applicationId/withdraw'],
+    ['POST', '/api/v1/market/applications/:applicationId/project'],
+    ['POST', '/api/v1/market/subscriptions'],
+    ['GET', '/api/v1/market/subscriptions'],
+    ['GET', '/api/v1/market/subscriptions/:subscriptionId'],
+    ['POST', '/api/v1/market/subscriptions/:subscriptionId/suspend'],
+    ['POST', '/api/v1/market/subscriptions/:subscriptionId/resume'],
+    ['POST', '/api/v1/market/subscriptions/:subscriptionId/cancel'],
+  ];
+  const prodApp = buildGovernanceApp(stubPool, Fastify({ logger: false }));
+  const grantOnly = Fastify({ logger: false });
+  try {
+    await prodApp.ready();
+    for (const [method, url] of PROD_ROUTES) {
+      assert.equal(prodApp.hasRoute({ method, url }), true, `production app missing ${method} ${url}`);
+    }
+    // 反证链式挂载已移除：只装配 Grant API 时不得到达 Application/Subscription 路由。
+    registerGrantApi(grantOnly, stubPool);
+    await grantOnly.ready();
+    for (const [method, url] of PROD_ROUTES) {
+      assert.equal(grantOnly.hasRoute({ method, url }), false, `registerGrantApi must not mount ${method} ${url} anymore`);
+    }
+  } finally {
+    await prodApp.close();
+    await grantOnly.close();
+  }
 });
 
 // ============================ 全链 ============================

@@ -22,6 +22,8 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 import { registerSecApprovals } from '../src/sec-approvals.ts';
 import { registerGrantApi } from '../src/market/grant-api.ts';
+import { registerApplicationApi } from '../src/market/application-api.ts';
+import { registerSubscriptionApi } from '../src/market/subscription-api.ts';
 import { createSession } from '../src/delivery/session-store.ts';
 import {
   effectiveSubscriptionStatus,
@@ -253,7 +255,10 @@ before(async () => {
     };
   });
   registerSecApprovals(app, pool);
-  registerGrantApi(app, pool); // 链式挂载 Application/Subscription 路由（lifecycle-api.ts）
+  // task-94：与生产装配（`buildGovernanceApp`）一致，各模块显式注册（Grant 不再链式挂载生命周期路由）。
+  registerGrantApi(app, pool);
+  registerApplicationApi(app, pool);
+  registerSubscriptionApi(app, pool);
   await app.ready();
   await seedListing();
 });

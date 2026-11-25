@@ -23,7 +23,6 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { approvalContextFromRequest, isApprovalError } from '../sec-approvals.js';
 import { projectApplicationFromGrant } from './application.js';
-import { registerMarketLifecycleApi } from './lifecycle-api.js';
 import {
   activateGrant,
   createGrant,
@@ -301,10 +300,9 @@ export function registerGrantApi(app: FastifyInstance, pool: Pool, options: Gran
       return respondFailure(reply, req, error);
     }
   });
-
-  // P1-6：Application / Subscription 路由（契约 §6）在同一装配点挂载；幂等，重复调用不会重复注册。
-  // index.ts 属本卡禁改面，因此把新路由的装配放在既有 MKT 装配函数末尾（见 lifecycle-api.ts 说明）。
-  registerMarketLifecycleApi(app, pool);
+  // 注意：P1-6 的 Application / Subscription 路由已由 `index.ts::buildGovernanceApp` 显式注册
+  // （task-94 收口，原链式挂载已移除）。本函数只负责 Grant 路由，测试应同样单独调用
+  // `registerApplicationApi` / `registerSubscriptionApi`，避免生产装配与测试装配漂移。
 }
 
 function respondFailure(reply: FastifyReply, req: FastifyRequest, error: unknown) {

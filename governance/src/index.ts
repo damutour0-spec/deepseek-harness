@@ -62,6 +62,10 @@ import { approvalContextFromRequest } from './sec-approvals.js';
 import { registerListingApi } from './market/listing-api.js';
 import { SecListingReviewClient } from './market/listing-sec-client.js';
 import { registerGrantApi } from './market/grant-api.js';
+// task-94（P1-6 收口）：Application / Subscription 路由与 Grant 在同一装配函数内显式注册，
+// 不再由 `registerGrantApi` 末尾链式挂载（生产装配 = 测试装配，见 P0-4b 防假阳性约定）。
+import { registerApplicationApi } from './market/application-api.js';
+import { registerSubscriptionApi } from './market/subscription-api.js';
 import { registerDeliverySessions } from './delivery/session-api.js';
 import { registerSessionArtifactContent } from './delivery/session-artifact-content.js';
 import { registerSessionObservability } from './delivery/session-observability.js';
@@ -258,6 +262,11 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
     reviewClientForRequest: (req) => new SecListingReviewClient(pool, approvalContextFromRequest(req, pool)),
   });
   registerGrantApi(app, pool);
+  // P1-6 / task-94：Application（申请→审批→Grant 闭环）与 Subscription（持续使用关系）显式两行装配。
+  // 权限动作沿用已登记的 mkt.grant.request/read/manage（决议见 impl-notes §4 D-2），
+  // 路由 security 元数据登记在 route-security.ts，PEP 默认 shadow 记录。
+  registerApplicationApi(app, pool);
+  registerSubscriptionApi(app, pool);
   // T4-DELIV S3.2/S3.3：E-01 创建会话 / E-02 取 Manifest / E-03 Ready 回传（market_session* 持久化）。
   registerDeliverySessions(app, pool);
   // E3-7 P0 #3：ARTIFACT 条目内容下载（节点身份 + 会话绑定资源 + 会话未终止）。

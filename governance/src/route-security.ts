@@ -361,6 +361,15 @@ export const ROUTE_SECURITY = {
     id: 'kcx.context-provider.resolve', family: 'kcx', method: 'POST', path: '/api/v1/context-providers/:id/resolve',
     security: { principal: 'human', caller: 'authenticated', action: 'kcx.context.resolve', resourceResolver: 'context.provider', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
   }),
+  // P1-4：Context Provider 资产化（追加版本 / 历史 provider 受控回填绑定）。两者只改资产与注册投影，不解析内容。
+  contextProviderVersionCreate: defineRoute({
+    id: 'kcx.context-provider.version.create', family: 'kcx', method: 'POST', path: '/api/v1/context-providers/:id/versions',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'context.provider', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
+  contextProviderBindAsset: defineRoute({
+    id: 'kcx.context-provider.bind-asset', family: 'kcx', method: 'POST', path: '/api/v1/context-providers/:id/bind-asset',
+    security: { principal: 'human', caller: 'authenticated', action: 'kcx.source.manage', resourceResolver: 'context.provider', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
+  }),
   contextPreviewList: defineRoute({
     id: 'kcx.context-preview.list', family: 'kcx', method: 'GET', path: '/api/v1/context-previews',
     security: { principal: 'human', caller: 'authenticated', action: 'kcx.context.preview', resourceResolver: 'context.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
@@ -430,6 +439,58 @@ export const ROUTE_SECURITY = {
   marketGrantActivate: defineRoute({
     id: 'mkt.grant.activate', family: 'market', method: 'POST', path: '/api/v1/market/agent-grants/:grantId/activate',
     security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.manage', resourceResolver: 'market.grant', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.manage) + PEP(shadow)' },
+  }),
+  // ---------------- MKT：P1-6 Application／Subscription（task-94 登记） ----------------
+  // Action 决议：**复用**已登记的 mkt.grant.request / mkt.grant.read / mkt.grant.manage，
+  // P2 前不新增 `mkt.application.*` / `mkt.subscription.*` kind（见 impl-notes §4 D-2）。
+  // 因此这里的 route id 是**路由身份**（端点语义），不是 canonical Action；审计只写 Action 字段。
+  marketApplicationCreate: defineRoute({
+    id: 'mkt.application.create', family: 'market', method: 'POST', path: '/api/v1/market/applications',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.request', resourceResolver: 'market.collection', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.request) + PEP(shadow)', idempotency: 'required' },
+  }),
+  marketApplicationList: defineRoute({
+    id: 'mkt.application.list', family: 'market', method: 'GET', path: '/api/v1/market/applications',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.read', resourceResolver: 'market.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.read) + PEP(shadow)' },
+  }),
+  marketApplicationDetail: defineRoute({
+    id: 'mkt.application.detail', family: 'market', method: 'GET', path: '/api/v1/market/applications/:applicationId',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.read', resourceResolver: 'market.application', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'PEP(shadow) + 详情 404 防枚举' },
+  }),
+  marketApplicationSubmit: defineRoute({
+    id: 'mkt.application.submit', family: 'market', method: 'POST', path: '/api/v1/market/applications/:applicationId/submit',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.request', resourceResolver: 'market.application', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.request) + PEP(shadow)', idempotency: 'required' },
+  }),
+  marketApplicationWithdraw: defineRoute({
+    id: 'mkt.application.withdraw', family: 'market', method: 'POST', path: '/api/v1/market/applications/:applicationId/withdraw',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.request', resourceResolver: 'market.application', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.request) + PEP(shadow)' },
+  }),
+  marketApplicationProject: defineRoute({
+    id: 'mkt.application.project', family: 'market', method: 'POST', path: '/api/v1/market/applications/:applicationId/project',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.manage', resourceResolver: 'market.application', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.manage) + PEP(shadow)' },
+  }),
+  marketSubscriptionCreate: defineRoute({
+    id: 'mkt.subscription.create', family: 'market', method: 'POST', path: '/api/v1/market/subscriptions',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.manage', resourceResolver: 'market.collection', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.manage) + PEP(shadow)', idempotency: 'required' },
+  }),
+  marketSubscriptionList: defineRoute({
+    id: 'mkt.subscription.list', family: 'market', method: 'GET', path: '/api/v1/market/subscriptions',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.read', resourceResolver: 'market.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.read) + PEP(shadow)' },
+  }),
+  marketSubscriptionDetail: defineRoute({
+    id: 'mkt.subscription.detail', family: 'market', method: 'GET', path: '/api/v1/market/subscriptions/:subscriptionId',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.read', resourceResolver: 'market.subscription', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'PEP(shadow) + 详情 404 防枚举' },
+  }),
+  marketSubscriptionSuspend: defineRoute({
+    id: 'mkt.subscription.suspend', family: 'market', method: 'POST', path: '/api/v1/market/subscriptions/:subscriptionId/suspend',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.manage', resourceResolver: 'market.subscription', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.manage) + PEP(shadow)' },
+  }),
+  marketSubscriptionResume: defineRoute({
+    id: 'mkt.subscription.resume', family: 'market', method: 'POST', path: '/api/v1/market/subscriptions/:subscriptionId/resume',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.manage', resourceResolver: 'market.subscription', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.manage) + PEP(shadow)' },
+  }),
+  marketSubscriptionCancel: defineRoute({
+    id: 'mkt.subscription.cancel', family: 'market', method: 'POST', path: '/api/v1/market/subscriptions/:subscriptionId/cancel',
+    security: { principal: 'human', caller: 'authenticated', action: 'mkt.grant.manage', resourceResolver: 'market.subscription', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'requireAction(mkt.grant.manage) + PEP(shadow)' },
   }),
   marketSessionCreate: defineRoute({
     id: 'mkt.session.create', family: 'market', method: 'POST', path: '/api/v1/market/sessions',
@@ -615,6 +676,17 @@ export const ROUTE_RESOURCE_RESOLVERS: Record<string, RouteResourceResolver> = O
     const params = (req.params ?? {}) as Record<string, unknown>;
     const id = stringParam(params.grantId);
     return id ? `market-grant:${id}` : 'market-grant:*';
+  },
+  // P1-6（task-94）：Application／Subscription 的资源标识（RouteResourceResolver 的字符串投影）。
+  'market.application': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.applicationId);
+    return id ? `market-application:${id}` : 'market-application:*';
+  },
+  'market.subscription': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.subscriptionId);
+    return id ? `market-subscription:${id}` : 'market-subscription:*';
   },
   'market.session': (req) => {
     const params = (req.params ?? {}) as Record<string, unknown>;

@@ -7,9 +7,11 @@
  *   - 租户必须是调用方成员（AUTH_DISABLED 时取请求值或 'default'）；
  *   - 错误包络 `{error:{code,message,requestId,details?}}`，列表 `{items,nextCursor}`。
  *
- * 动作口径（P1-6 偏差，见交付报告）：契约 §6 要求「审计 action 先登记 SEC registry」，
- * 但 `action-registry.data.ts` / `route-security.ts` 不在本卡授权面内（P0 FROZEN）。
- * 因此 Application/Subscription 复用**已登记**的 `mkt.grant.*` 动作，不新增 kind、不动 SEC 注册表。
+ * 动作口径（P1-6 偏差决议，task-94 收口）：契约 §6 要求「审计 action 先登记 SEC registry」，
+ * 但 Action 注册表是 SEC 设计包（`.tasks/review/EAAGP-003/action-registry.json`）的生成快照，
+ * 新增 kind 属安全边界变更。决议：P1 复用**已登记**的 `mkt.grant.*`，P2 前不新增
+ * `mkt.application.*` / `mkt.subscription.*`（见 `docs/contracts/
+ * phase2-p1-mkt-application-subscription-impl-notes.md` §4 D-2）。路由已在 route-security 登记。
  */
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';

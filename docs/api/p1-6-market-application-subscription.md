@@ -15,6 +15,7 @@
 | 幂等 | 所有**写** API 需要 `Idempotency-Key` 头（或 `body.idempotencyKey`）；两处不一致 → `400 IDEMPOTENCY_KEY_CONFLICT` |
 | 幂等重放 | 同 key 同载荷 → 首次结果（`Idempotent-Replay: true`）；同 key 异载荷 → `409 IDEMPOTENT_CONFLICT` |
 | 权限动作 | 复用已登记动作：`mkt.grant.request`（申请创建/提交/撤回）、`mkt.grant.read`（读全租户）、`mkt.grant.manage`（订阅命令/代提/投影） |
+| 路由安全元数据 | 12 条路由已在 `governance/src/route-security.ts` 登记（`principal=human` / `caller=authenticated` / `global-auth`）；PEP 默认 shadow 记录 Decision，准入仍由 handler `requireAction` 决定（task-94） |
 | 审计 | 写 `authz_log`；事件写 `outbox_events`（`market.application.*` / `market.subscription.*`） |
 | 状态字段 | 响应同时给 `status`（落库）与 `effectiveStatus`（按 Grant/Approval/窗口实时派生） |
 

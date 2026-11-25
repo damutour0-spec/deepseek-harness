@@ -44,7 +44,7 @@ export const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = Object.freez
 
 export const SUBSCRIPTION_TERMINAL_STATUSES: readonly SubscriptionStatus[] = Object.freeze(['EXPIRED', 'CANCELLED', 'REVOKED']);
 
-/** 审计动作：复用已登记的 mkt.grant.*（不新增 SEC action registry 条目，见文档偏差）。 */
+/** 审计动作：复用已登记的 mkt.grant.*（P2 前不新增 kind，决议见 impl-notes §4 D-2）。 */
 export const SUBSCRIPTION_AUDIT_ACTIONS = Object.freeze({
   request: 'mkt.grant.request',
   read: 'mkt.grant.read',

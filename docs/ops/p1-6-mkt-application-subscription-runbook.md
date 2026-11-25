@@ -4,7 +4,7 @@
 - 日期：2026-11-25
 - 契约：`docs/contracts/phase2-p1-mkt-sec-run.md`；实施注记：`docs/contracts/phase2-p1-mkt-application-subscription-impl-notes.md`
 - 迁移：`governance/db/migration-v61-p1-mkt-application-subscription.sql`（expand-only，已登记 `governance/db/migrations.mjs`）
-- 代码：`governance/src/market/{application,application-api,subscription,subscription-api,lifecycle-api,tx}.ts`；接入点 `market/grant.ts` / `market/grant-api.ts` / `delivery/session-store.ts`
+- 代码：`governance/src/market/{application,application-api,subscription,subscription-api,tx}.ts`；接入点 `governance/src/index.ts`（`buildGovernanceApp` 显式注册，task-94 起不再经 Grant 链式挂载）/ `market/grant.ts` / `market/grant-api.ts` / `delivery/session-store.ts`
 - 部署：**NOT RUN**（本卡只交付代码/迁移/文档，未在任何真实环境执行）
 
 > 一句话：v61 只**加表加列**；回滚先关写开关，再删两张新表与两列反向投影。

@@ -26,7 +26,7 @@
 | §2.5 Subscription 状态机与字段 | `governance/src/market/subscription.ts` + 表 `market_subscription`（`auto_renew CHECK (auto_renew=false)`，无能力列） |
 | §2.5 不变量 3（Grant 撤销/到期 → Subscription 终止） | `market/grant.ts` 的 `revokeGrant`（→ REVOKED）与 `expireGrant`（→ EXPIRED）在**同一事务**内级联写 `market_subscription` |
 | §2.6 S2 检查点（`market.subscription.required`，默认 false） | `assertSubscriptionForSession`；在 `delivery/session-store.ts::createSession` 的 Grant/岗位校验之后、Release 校验之前调用 |
-| §6 API | `market/application-api.ts`、`market/subscription-api.ts`，由 `market/lifecycle-api.ts` 幂等装配 |
+| §6 API | `market/application-api.ts`、`market/subscription-api.ts`；由 `governance/src/index.ts::buildGovernanceApp` 显式注册（task-94 收口），测试调用同一对注册函数 |
 | §7 错误码 | 见 §3；`APPLICATION_*` / `SUBSCRIPTION_*` / `SESSION_SUBSCRIPTION_*` 全部为域内新码，**不进入** `TARGET_ERROR_CODES` |
 
 ## 2. 事务边界（关键设计）
@@ -90,8 +90,8 @@ market_application 行锁 (FOR UPDATE, status=DRAFT)
 
 | # | 偏差 | 原因 | 影响/后续 |
 |---|---|---|---|
-| D-1 | **route 装配位置**：`registerApplicationApi` / `registerSubscriptionApi` 由 `registerGrantApi` 末尾链式调用（`market/lifecycle-api.ts`，幂等守卫），未改 `governance/src/index.ts` | 本卡硬约束禁止改 `index.ts`；`registerGrantApi` 已是 index.ts 与全部 MKT 测试的同一装配点（P0-4b 防假阳性约定） | 生产/测试路由集合一致；若后续允许改 index.ts，可改为显式两行注册并删除链式调用 |
-| D-2 | **审计动作复用 `mkt.grant.request/read/manage`**，未新增 `mkt.application.*` / `mkt.subscription.*` 条目 | 契约 §6 要求审计 action 先登记，但 `action-registry.data.ts` / `route-security.ts` 不在本卡授权面（P0 FROZEN），且并行任务密集 | 新增动作 + route-security 条目列入 P1-9；当前 PEP 对未登记路由不拦截（handler 内 `requireAction` 仍生效） |
+| D-1 | **route 装配位置**（task-94 已收口）：`registerApplicationApi` / `registerSubscriptionApi` 在 `governance/src/index.ts::buildGovernanceApp` 内显式两行注册；原 `registerGrantApi` 末尾的 `market/lifecycle-api.ts` 幂等链式挂载已删除 | P1-6 当时禁止改 `index.ts`，故以链式挂载保持生产/测试同点；task-94 授权在 `buildGovernanceApp` 内注册 | 生产装配与测试装配同源：`test/p1-mkt-application.test.mjs` 用 `buildGovernanceApp` 断言 12 条路由存在，并反证只调 `registerGrantApi` 不再挂载生命周期路由 |
+| D-2 | **审计动作复用 `mkt.grant.request/read/manage`**（task-94 决议确认），P2 前不新增 `mkt.application.*` / `mkt.subscription.*` kind | Action 注册表是 SEC 设计包 `.tasks/review/EAAGP-003/action-registry.json` 的生成快照（`sec-action-registry.test.mjs` 逐项校验）；新增 kind 属跨模块安全边界变更，需先经 SEC 评审并改契约 | 12 条路由已在 `route-security.ts` 登记（`enforcement=global-auth`，PEP 默认 shadow 记录 Decision，准入仍由 handler `requireAction` 决定）；`sec-action-registry.test.mjs` 锁定「无新 kind + 路由映射指向已注册 Action」；P2 若新增 kind，须先改注册表 → 重生成快照 → 迁移授权/审计调用点与 route-security 映射 |
 | D-3 | **申请人只支持 `ORG_POSITION`**（契约 §2.2 允许 `USER`） | P1 Grant 主体固定 `ORG_POSITION`（`market_grant_subject_type_chk`），个人申请无法派生可用 Grant | 以 `403 APPLICATION_APPLICANT_INVALID`（`reason=P1_APPLICANT_TYPE_ORG_POSITION_ONLY`）显式拒绝；个人授权待 Grant 主体扩展 |
 | D-4 | **撤回把审批置 `STALE`（不是 `REVOKED`）**，Grant 置 `REJECTED`（不是 `REVOKED`） | SEC 仅导出事务内 `invalidateApproval`（PENDING/ACTIVATION_PENDING→STALE）；P0 Grant 撤销只允许 `ACTIVE→REVOKED` | 语义等价（两者都不能再激活）；`activateGrant` 对 REJECTED 幂等返回 REJECTED，不会 ACTIVE |
 | D-5 | **Application 投影非原子**（Grant 命令事务先提交，投影为随后幂等补偿） | `activateGrant` 位于 P0 `grant.ts`，未让 Grant 依赖 Application（避免循环依赖） | 读模型实时派生，无越权窗口；`POST /applications/:id/project` 可补偿；一致性测试覆盖 |
@@ -112,7 +112,7 @@ market_application 行锁 (FOR UPDATE, status=DRAFT)
 1. **`approval.decided.v1` / `approval.invalidated.v1` 事件消费者**：Application 投影仍是 API 同步调用 + 运维补偿端点。
 2. **Application/Subscription 独立到期扫描器**：读路径派生 `EXPIRED`；落库由 Grant 到期级联或显式命令触发。
 3. **E-02/Resolve 时的订阅二次门**（D-7）：`createSession` 已覆盖，Resolve 路径未加。
-4. **`mkt.application.*` / `mkt.subscription.*` 动作注册与 route-security 条目**（D-2）。
+4. **`mkt.application.*` / `mkt.subscription.*` 新 Action kind**：task-94 决议 P2 前不新增（复用 `mkt.grant.*`；12 条路由已在 route-security 登记，见 D-2）。P2 新增 kind 的注册表/快照/授权迁移 NOT RUN。
 5. **个人（USER）申请**（D-3）；**knowledge 能力维度**（D-6）。
 6. **真实浏览器截图**：UI 仅有 vitest + jsdom 渲染证据（见 UI 文档 §5）。
 7. **生产部署与迁移执行**：未在任何真实环境执行 v61；仅在隔离 embedded PostgreSQL 上验证。
@@ -123,8 +123,10 @@ market_application 行锁 (FOR UPDATE, status=DRAFT)
 ```powershell
 # 在 governance/
 & "C:\Program Files\nodejs\node.exe" .\node_modules\typescript\bin\tsc -p tsconfig.json --noEmit      # tsc=0
-& "C:\Program Files\nodejs\node.exe" --import tsx --test test/p1-mkt-application.test.mjs            # 10/10 pass
+& "C:\Program Files\nodejs\node.exe" --import tsx --test test/index-entrypoint.test.mjs                  # task-94：生产入口/装配
+& "C:\Program Files\nodejs\node.exe" --import tsx --test test/p1-mkt-application.test.mjs            # 11/11 pass（含生产装配路由断言）
 & "C:\Program Files\nodejs\node.exe" --import tsx --test test/p1-mkt-subscription.test.mjs           # 15/15 pass
+& "C:\Program Files\nodejs\node.exe" --import tsx --test test/sec-action-registry.test.mjs           # task-94：Action 决议 + 路由登记
 & "C:\Program Files\nodejs\node.exe" --import tsx --test test/market-grant.test.mjs                  # 回归
 & "C:\Program Files\nodejs\node.exe" --import tsx --test test/market-listing.test.mjs                # 回归
 & "C:\Program Files\nodejs\node.exe" --import tsx --test test/sec-approvals-boundary.test.mjs        # MKT 不写 approvals*
