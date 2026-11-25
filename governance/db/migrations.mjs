@@ -153,4 +153,11 @@ export const migrations = [
   // 依据 docs/contracts/phase2-p1-mkt-sec-run.md §2.2/§2.5/§6、ADR-0017。
   // 部署/回滚见 docs/ops/p1-6-mkt-application-subscription-runbook.md。
   'migration-v61-p1-mkt-application-subscription.sql',
+  // EAAGP-PHASE2-P1 / P1-4：Context Provider 资产化（expand-only）。
+  // context_provider_definitions 追加可空列 asset_id / asset_version_id / provider_ref / delivery；
+  // source_kind 允许值追加 ragflow-index；新增资产/版本/ref 索引。历史 provider 行保持 NULL（不自动回填，
+  // 新 Session fail-closed CONTEXT_PROVIDER_ASSET_UNBOUND；受控回填走治理 API）。
+  // 依据 docs/contracts/phase2-p1-asset-unified-contract.md §5.1、ADR-0019。
+  // 部署/回滚见 docs/ops/p1-4-context-provider-runbook.md。
+  'migration-v62-p1-context-provider-assets.sql',
 ];

@@ -1,9 +1,15 @@
 import { composeContext, type ContextItem, type ContextSection } from './context-composition.js';
 import { digestContent } from './compiler.js';
+import { assertProviderBindingForSession, loadContextProviderBinding } from './context/context-provider-version.js';
+import { resolveRagflowIndexProvider } from './context/context-ragflow-provider.js';
 
 export type QueryDb = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 const validSection = (value: any): value is ContextSection => ['enterprise', 'domain', 'role', 'work', 'realtime'].includes(value);
 
+/**
+ * P1-4 ACL 合并：`context-studio.ts` 原先复制了同名实现，现统一由本函数提供（行为逐字不变）。
+ * 语义：roles / scopes / requiredRoles 均「为空即不限制」，provider 的 supported_scopes 同样「为空即不限制」。
+ */
 export function principalAllowed(acl: any, principal: any, providerScopes: string[] = []) {
   const roles = acl?.roles ?? [];
   const scopes = acl?.scopes ?? [];
@@ -41,6 +47,25 @@ export async function resolveContextProvider(db: QueryDb, provider: any, body: a
   const auth = { ...(provider.auth_requirements ?? {}), requiredRoles: provider.auth_requirements?.roles ?? [] };
   if (!principalAllowed(auth, principal, provider.supported_scopes)) return { items: [] as ContextItem[], deniedCount: 1, providerDenied: true };
   let deniedCount = 0;
+  if (provider.source_kind === 'ragflow-index') {
+    // P1-3 RAGFlow Adapter Provider：版本/来源/digest 来自绑定资产版本；Session 语义下 fail-closed。
+    const binding = await loadContextProviderBinding(db, provider);
+    assertProviderBindingForSession(binding, { providerId: provider.id });
+    const resolved = await resolveRagflowIndexProvider({
+      provider,
+      binding,
+      body,
+      principalTenantId: typeof body?.principal?.tenantId === 'string' ? body.principal.tenantId.trim() : binding.tenantId,
+    });
+    return {
+      items: resolved.items,
+      deniedCount: resolved.deniedCount,
+      providerDenied: false,
+      assetVersionId: resolved.assetVersionId,
+      providerRef: resolved.providerRef,
+      engineIndexVersion: resolved.engineIndexVersion,
+    };
+  }
   if (provider.source_kind === 'knowledge-snapshot') {
     const snapshotId = provider.config?.snapshotId;
     const snapshot = (await db.query('SELECT * FROM knowledge_studio_snapshots WHERE id=$1', [snapshotId])).rows[0];
