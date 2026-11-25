@@ -1,0 +1,165 @@
+# P1-3 Knowledge 契约实施注记（Asset / Version / Index Build + RAGFlow Adapter）
+
+- 状态：**IMPLEMENTED（P1-3，mock 全链；真实 RAGFlow NOT RUN）**
+- 日期：2026-11-25
+- 归属：ASSET（资产/版本/权限/审计）+ KCX（知识语义）+ Adapter（外部引擎）
+- 依据（FROZEN 输入）：
+  - [`phase2-p1-knowledge-model.md`](./phase2-p1-knowledge-model.md)（三层模型、四类 digest、Index Build 状态机）
+  - [`phase2-p1-asset-unified-contract.md`](./phase2-p1-asset-unified-contract.md)（C1/C2，复用 Asset V2）
+  - [`phase2-p1-manifest-knowledge-context.md`](./phase2-p1-manifest-knowledge-context.md)（P1-5 消费，本卡只对齐字段）
+  - [`../adr/0015-knowledge-version-index-build-separation.md`](../adr/0015-knowledge-version-index-build-separation.md)
+- 实现基线：`governance/db/migration-v60-knowledge-index-build.sql`、
+  `governance/src/knowledge/**`、`governance/src/integrations/ragflow-*.ts`
+- 测试：`governance/test/p1-knowledge-asset.test.mjs`、`p1-knowledge-index-build.test.mjs`、
+  `p1-knowledge-ragflow-adapter.test.mjs`、夹具 `p1-knowledge-fixtures.mjs`
+
+> 本文件是**实施注记**，不修改契约。任何与契约的偏差都列在 §7，需 P1-5/P1-9/Architect 复核后收敛。
+
+## 1. 三层对象落地
+
+| 契约对象 | 落地位置 | 说明 |
+|---|---|---|
+| Knowledge Asset | `asset_definition`（`kind/canonical_kind/asset_type_code='knowledge'`） | 复用既有 `POST /api/v1/assets`；本卡不新增资产创建 API。`asset_type_code` 在首个 Knowledge Version 冻结时投影。 |
+| Knowledge Version | `asset_version`（`type_schema_version='eaagp.knowledge/v2'`） | 不可变内容事实；`content_digest` 权威；`schema` 承载 `eaagp.knowledge/v2` 元数据（正文/chunk/向量禁止）。 |
+| Document Manifest | `asset_artifact`（`kind='COMPILED'`, media `application/vnd.eaagp.knowledge-document-manifest+json`） | 版本行只存 `artifactId/artifactDigest/documentCount/chunkCount`；artifact 内联 NDJSON（≤1 MiB），`digest=sha256(NDJSON bytes)`。 |
+| Knowledge Index Build | `knowledge_index_build`（v60 新建） | Version 1:N Build；固定 content/manifest/buildSpec/engineConfig digest、provider/engine、dataset/index version、状态、验证探针与证据。 |
+| Build 生命周期事件 | `knowledge_index_build_event`（v60 新建） | append-only；投影与事件同事务写；`idempotency_key` 唯一。 |
+
+基数与不变量（实现点）：
+
+- 1 Asset → N Version；1 Version → N Build；每个 Build 只属于 1 Version（`asset_version_id NOT NULL + FK`）。
+- 同 Version 的**不同** Build 由 `buildSpecDigest` 区分；同 spec 重复创建幂等返回既有 `indexBuildId`（冻结选择，见 §5）。
+- 重建索引**不写** `asset_version`：测试锁定 `asset_version` 行数/digest/schema 不变。
+- 已 `DEPRECATED` 的 Version 拒绝新建 Build（409 `KNOWLEDGE_VERSION_DEPRECATED`）。
+
+## 2. Version 创建（原子写入顺序）
+
+路径（同一服务，两个入口）：
+
+- 契约路径：`POST /api/v1/knowledge/assets/:assetId/versions`（领域包装）；
+- 兼容路径：既有 `POST /api/v1/assets/:id/versions`，当 `body.schema.schemaVersion='eaagp.knowledge/v2'` 时由 preHandler 交给同一服务。
+
+服务实现 `governance/src/knowledge/knowledge-version.ts`：
+
+1. 内容归一（`normalizeKnowledgeContent`：字段/长度/digest 格式/禁止正文与 ACL 内联/未知键拒绝）；
+2. Document Manifest 归一 + 排序 + NDJSON 序列化（固定字段序、`(sourceId, documentId)` 升序、`\n` 结尾、UTF-8 无 BOM）；
+3. 复算 `documentManifestDigest`（`sha256(bytes)`）与客户端 `artifactDigest/documentCount/chunkCount` 逐字比对；
+4. 复算 `sourceDigest`（逐文档 contentDigest，documentId 字典序）并比对；
+5. 复算 `contentDigest`（契约 §4.3；`artifactId` 不入 digest，`artifactDigest` 入 digest）；
+6. **同一事务**：
+   - 调用 P0 `freezeAssetVersion`（版本 id 唯一、依赖精确、秘密扫描、`definition.current_version`）；
+   - 将 `asset_version.content_digest/compiled_digest` 对齐为契约 `contentDigest`，写 `source_digest`、
+     `asset_type_code='knowledge'`、`type_schema_version='eaagp.knowledge/v2'`；
+   - 写 `asset_artifact(kind='COMPILED')`；
+   - 写 `asset_lifecycle_event(FROZEN)` + `asset_audit_event(ast.version.freeze)`（复用 P0-2 `recordLifecycleEvent`）；
+7. 任一步失败整体 `ROLLBACK`：不会出现「版本存在但 artifact 缺失」或 digest 不一致的行。
+
+幂等/不可变：同 `assetId@version` 重复创建 → 409 `ASSET_VERSION_ALREADY_EXISTS`（P0 既有语义，KC 资产兼容检查要求「同内容幂等、异内容 409」；本卡沿用 P0 冲突口径并在测试锁定）。改内容必须新建 Version，旧行 `schema/content_digest` 不被改写。
+
+## 3. 四类 Digest（可复算）
+
+统一复用 `governance/src/compiler.ts` 的 `digestContent`（`canonicalJson`：键序无关、undefined 丢弃、数组保序）。
+
+```text
+sourceDigest            = digestContent({ sourceId, sourceKind, generation, uriRef, aclRef,
+                                          documents: [{documentId, contentDigest}]  // documentId 字典序
+                                        })
+documentManifestDigest  = 'sha256:' + sha256(NDJSON bytes)
+contentDigest           = digestContent({ schemaVersion, description,
+                                          sourceSnapshot:{sourceId, sourceKind, generation, uriRef, sourceDigest, aclRef},
+                                          documentManifest:{artifactDigest, documentCount, chunkCount},
+                                          parser, chunking, acl, retrieval, required })
+engineConfigDigest      = digestContent({ engine, engineVersion?, embeddingModelRef, indexParams,
+                                          similarityMetric, chunkTableSchemaVersion })
+buildSpecDigest         = digestContent({ assetVersionId, contentDigest, documentManifestDigest,
+                                          providerRef, engineConfigDigest })
+```
+
+- `asset_version.content_digest` = `contentDigest`（契约 §4.3）；`asset_version.source_digest` = `sourceDigest`；
+  `documentManifestDigest` = `asset_artifact.digest`；
+- `knowledge_index_build.content_digest/document_manifest_digest` 是构建时快照，必须等于 Version 权威值；
+- `indexBuildDigest`（供 P1-5 Entry `metadata.indexBuildDigest`）= `verification_digest ?? build_spec_digest`；
+- 测试独立复算（不经产品 helper）并锁定 NDJSON 字节 digest、JSONB 往返后 `digestContent` 不变。
+
+## 4. API 与权限（契约 §8）
+
+| 方法/路径 | 权限 | 说明 |
+|---|---|---|
+| `POST /api/v1/knowledge/assets/:assetId/versions` | `EDIT` | 创建 `eaagp.knowledge/v2` + Document Manifest artifact（整体事务） |
+| `GET /api/v1/knowledge/assets/:assetId/versions` | `VIEW` | 版本列表（digest 复算/artifact 绑定视图） |
+| `GET /api/v1/knowledge/versions/:versionId` | `VIEW` | 版本详情；含 `contentDigestRecomputed/digestMatches` |
+| `POST /api/v1/knowledge/versions/:versionId/index-builds` | `MAINTAIN` + human，`Idempotency-Key` 必填 | 创建构建（同 spec 幂等） |
+| `GET /api/v1/knowledge/versions/:versionId/index-builds` | `VIEW` | 构建列表 |
+| `GET /api/v1/knowledge/index-builds/:indexBuildId` | `VIEW` | 构建详情（evidence 摘要，不含正文） |
+| `POST /api/v1/knowledge/index-builds/:indexBuildId/verify` | `MAINTAIN` | 验证探针 |
+| `POST /api/v1/knowledge/index-builds/:indexBuildId/publish` | `MAINTAIN` + human | 发布 |
+| `POST /api/v1/knowledge/index-builds/:indexBuildId/deprecate` | `MAINTAIN` + human，`reason` 必填 | 废弃 |
+| `POST /api/v1/knowledge/index-builds/:indexBuildId/retrieve` | 资产 `VIEW` + 租户一致 | **仅 Adapter/内部/测试**；P1-5 起统一走 Runtime Resolve（PDP + runtime_audit_event） |
+
+- 跨租户一律 404（`ASSET_NOT_FOUND` / 不泄露存在性），拒绝路径写 `asset_audit_event` DENY；
+- 写成功写 `asset_audit_event`：`ast.knowledge.index.build|verify|publish|deprecate`（与 `knowledge_index_build_event` 同事务）；
+- 读接口不写审计（P1-5 runtime 侧另写 runtime_audit_event）。
+
+## 5. Index Build 状态机与幂等
+
+```text
+PENDING → BUILDING → BUILT → VERIFYING → VERIFIED → PUBLISHED → DEPRECATED
+               ↘ FAILED        ↘ VERIFY_FAILED
+```
+
+- 合法迁移表：`KNOWLEDGE_INDEX_BUILD_TRANSITIONS`（纯函数 `isLegalKnowledgeIndexBuildTransition` 可单测）；
+- 非法迁移 → 409 `KNOWLEDGE_INDEX_BUILD_TRANSITION_INVALID`；
+- 状态更新 `WHERE index_build_id=$1 AND revision=$n`（`FOR UPDATE` + revision 检查），冲突 → 409 `KNOWLEDGE_INDEX_BUILD_CONFLICT`；
+- 终态 `FAILED/VERIFY_FAILED/DEPRECATED` 不可再迁移；重试必须新 `indexBuildId`（失败行不占用 spec 唯一索引）。
+
+幂等（KC-04 冻结选择：**幂等返回同一 indexBuildId**，非 409）：
+
+| 场景 | 行为 |
+|---|---|
+| 同 Version + provider + `buildSpecDigest`（非失败） | 返回既有 build（`idempotentReplay:true`，HTTP 200） |
+| 同 `Idempotency-Key` + 同事实 | canonical 六段键回放首响应（HTTP 200/201，`x-idempotency-replayed:true`） |
+| 同 `Idempotency-Key` + 异事实 | 409（canonical：`IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD`；若到达服务层：`KNOWLEDGE_INDEX_BUILD_CONFLICT`） |
+| 同 spec 已有 `DEPRECATED` 终态 build | 409 `KNOWLEDGE_INDEX_BUILD_DUPLICATE`（不得静默复用终态） |
+| `FAILED/VERIFY_FAILED` 后同 spec 重试 | 新 `indexBuildId`（成功） |
+
+> 为使知识写路由具备 canonical（比较 payload）幂等语义，`governance/src/idempotency.ts` 的
+> `ASSET_IDEMPOTENCY_PREFIXES` 追加 `/api/v1/knowledge`（避免落到 v1.ts 旧全局 `request_idempotency`，
+> 该缓存不比较 payload，会把异事实回放成 200）。这是本卡唯一一处知识前缀之外的共享文件改动。
+
+## 6. 验证探针（verify）
+
+- 探针在创建 Build 时归一存入 `verification_probe`：`{schemaVersion:'eaagp.knowledge-verify/v1', query, topK, expectDocumentIds, expectMinChunks, engineIndexVersionExpect}`；
+- 通过判据（全部满足）：返回 chunk ≥ `expectMinChunks`；命中集合包含 `expectDocumentIds`；每条 `contentDigest` 与该文档 manifest `chunkingDigest` 一致；`engineIndexVersion` 与构建值一致；
+- 失败 → `VERIFY_FAILED`，`verification_probe.failures[]`（`CHUNK_COUNT_BELOW_MIN / EXPECTED_DOCUMENT_MISSING / CHUNK_DIGEST_MISMATCH / UNKNOWN_DOCUMENT / ENGINE_INDEX_VERSION_MISMATCH`），
+  `verification_digest = digestContent({probe, observed})` 供 QA 复核；不可发布（409 `KNOWLEDGE_INDEX_BUILD_NOT_VERIFIED`）；
+- Provider 异常（不可用/ACL 全拒）→ `VERIFY_FAILED`（`fail-closed`），reason 截断 ≤500 且不含 secret/正文。
+
+## 7. 偏差与 NOT RUN（必须随验收保留）
+
+| # | 偏差/未覆盖 | 影响 | 收口 |
+|---|---|---|---|
+| D1 | P0 `freezeAssetVersion` 先按信封 `{schema,deps,acl,source}` 计算 `content_digest`；本服务在同一事务内对齐为契约 §4.3 `contentDigest` | 既有 `runAssetEvaluation` 的 `expected` 仍按信封公式，knowledge 版本的**类型化评估/版本发布**未接线 | P1-9（与 `knowledge.digest` evaluator 一起）；本卡测试用评估夹具推进生命周期并标注 |
+| D2 | `retrieve` 路由只做资产权限 + 租户/ACL mock 校验，**未接 PDP `knowledge.retrieve`**、未写 `runtime_audit_event` | 不能作为运行侧对外检索通道 | P1-5 `POST /api/v1/runtime/resolve`（10 检查点） |
+| D3 | 真实 RAGFlow 仅预留 `RemoteRagFlowAdapter`（所有方法 503 `RAGFLOW_REMOTE_NOT_IMPLEMENTED`，零网络调用） | 真实引擎 dataset/document/index/retrieve 未验收 | O-02 + 后续实现卡（runbook §4 清单） |
+| D4 | mock 检索文本为 `[mock-fixture] ...` 合成占位，score 为确定性 fixture 计算 | 不是检索质量/内容证据 | 真实 RAGFlow 验收时替换 |
+| D5 | Knowledge Asset 创建复用 `POST /api/v1/assets`；`asset_type_code` 在首个版本冻结时投影 | 未冻结版本的资产 `asset_type_code` 可能为 NULL（读取用 `COALESCE`） | 可接受；如需要可在资产创建时投影（需改 catalog-service，本卡未做） |
+| D6 | 既有 freeze 路径被 preHandler 拦截，返回 Knowledge 版本视图（而非原始 `asset_version` 行） | 响应形状与 P0 不同，字段为超集（含 digest 复算/artifact 绑定） | 语义等价；P1-5 若有消费者依赖原始行需对齐 |
+| D7 | `engineConfig` 原文存 `build_evidence.engineConfig`（契约表无 engine_config 列） | 重建/复核需要读取 evidence；权威仍是 `engine_config_digest` | 可接受；如需列则后续 expand |
+| D8 | 异步引擎构建（pollStatus=BUILDING）只保留 BUILDING 并返回，GET 轮询；mock 立即 BUILT | 真实异步时序未验收 | O-02 真实适配时补 |
+| D9 | `knowledge_index_build_event` 在契约 §6.1 之外补充创建事件（`from_status=null,to_status=PENDING`） | additive，便于追溯 | 可接受 |
+| D10 | Manifest `KNOWLEDGE` Entry / `collectManifestEntries` / Session 签发未改动 | KC-07..KC-10 不在本卡范围 | P1-5 |
+| D11 | 历史 `eaagp.knowledge/v1`（P0 骨架）资产不能建 Index Build（内容校验 409/422） | 需先升级为 v2 版本（契约 §6.3 允许的兼容口径） | 资产统一契约已声明 |
+
+验收映射（本卡可执行）：
+
+- **KC-01 / KC-02**：`p1-knowledge-asset.test.mjs`（digest 复算、描述变更新版本、manifest 篡改 422、无半成品行）；
+- **KC-03 / KC-04**：`p1-knowledge-index-build.test.mjs`（同 Version 多 Build、digest 不同、同 spec 幂等、异 key 409）；
+- **KC-05 / KC-06**：状态机表 + 跳步 409 + 验证失败 `failures[]` + 不可发布；
+- **KC-07..KC-10**：**NOT RUN**（P1-5 Manifest/Runtime + P1-9 真机验收）。
+
+## 8. 安全与证据
+
+- 不同步、不提交真实 RAGFlow 凭证；只接受 `RAGFLOW_API_KEY_SECRET_REF`（SecretRef 名称），部署侧注入实际密钥；
+- 版本内容/artifact/evidence **不存正文、chunk、向量、用户清单、endpoint 密码**；`asset_version.schema` 禁止字段有递归扫描（422）；
+- 审计/事件不含正文；失败 reason 截断 ≤500；
+- 测试使用合成文档与确定性 mock；P1-3 不产生真实 RAGFlow 验收结论。

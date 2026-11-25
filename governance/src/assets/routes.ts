@@ -24,6 +24,7 @@ import {
 import { deprecateAssetVersion } from './version-lifecycle.js';
 import { registerAssetV2 } from '../asset-v2.js';
 import { registerToolAssetGovernanceRoutes } from '../tools/tool-governance.js';
+import { registerKnowledgeRoutes } from '../knowledge/routes.js';
 
 function denialTenant(req: any): string {
   const auth = req?.auth ?? {};
@@ -77,4 +78,9 @@ export function registerAssetIdentityRoutes(app: FastifyInstance, pool: Pool): v
   // 复用既有 Asset V2 freeze 路由（不新建资产体系）：freeze 前跑 Tool v2 / MCP Server v1 契约校验，
   // freeze 后补齐类型投影；另加 tools-only BuildArtifact 与 Tool 版本只读视图。
   registerToolAssetGovernanceRoutes(app, pool);
+
+  // ==================== EAAGP-PHASE2-P1 / P1-3：Knowledge Version / Index Build ====================
+  // 复用既有 Asset V2（同一 asset_definition/asset_version/asset_artifact），不新建资产体系：
+  // 版本创建包装既有 freeze 语义（artifact + digest 同事务），Index Build 是 Version 的 1:N 派生投影。
+  registerKnowledgeRoutes(app, pool);
 }

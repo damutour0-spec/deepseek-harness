@@ -140,4 +140,11 @@ export const migrations = [
   // 不修改 migration-v53 已注册的 P0 骨架 schema 行。依据 docs/contracts/phase2-p1-tool-model.md、
   // docs/contracts/phase2-p1-asset-unified-contract.md §2/§6。
   'migration-v58-p1-asset-types.sql',
+  // EAAGP-PHASE2-P1 / P1-3：Knowledge Index Build 派生投影（expand-only）。
+  // 新增 knowledge_index_build（Version 1:N Build；content/manifest/buildSpec/engineConfig digest、
+  // 状态机 PENDING..PUBLISHED/DEPRECATED/FAILED/VERIFY_FAILED、幂等键、验证探针/证据）与
+  // knowledge_index_build_event（append-only 生命周期事件）。不改 v53/v58 的资产类型与版本表语义。
+  // 依据 docs/contracts/phase2-p1-knowledge-model.md §5/§6、ADR-0015；
+  // 部署与回滚见 docs/ops/p1-knowledge-v60-migration.md。
+  'migration-v60-knowledge-index-build.sql',
 ];

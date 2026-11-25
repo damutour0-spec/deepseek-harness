@@ -27,6 +27,10 @@ export const ASSET_IDEMPOTENCY_PREFIXES = Object.freeze([
   '/api/v1/asset-shares',
   // resolveRoleClosure 生产端：让 POST /api/v1/asset-versions/batch-consume-check 走六段键，而不是旧全局钩子。
   '/api/v1/asset-versions',
+  // P1-3 Knowledge 写路由（版本/Index Build verify/publish/deprecate）：与资产族同一 canonical 六段键语义，
+  // 避免落到 v1.ts 的旧全局 request_idempotency（该缓存不比较 payload，会把「同键异事实」错误回放为 200）。
+  // 契约：docs/contracts/phase2-p1-knowledge-model.md §8；实现注记见 docs/contracts/phase2-p1-knowledge-implementation-notes.md。
+  '/api/v1/knowledge',
 ] as const);
 /** 资产域写方法：POST 创建 + PATCH 元数据（revision 乐观锁与幂等键并用）。 */
 export const ASSET_IDEMPOTENT_METHODS = Object.freeze(['POST', 'PATCH'] as const);
