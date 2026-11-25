@@ -129,10 +129,10 @@ outputDigest = digestContent(outputSchema)
 `contentDigest` 复算公式：
 
 ```text
-contentDigest = digestContent(整个 eaagp.tool/v2 JSON，去除 provider.assetVersionId 以外的运行时字段)
+contentDigest = digestContent(整个 eaagp.tool/v2 JSON)
 ```
 
-> 实现要求：P1-2 在 freeze 路径调用 `digestContent(schema)`（DB 列由既有 freeze 逻辑写入），本契约只要求「同内容可复算、异内容必不同」，并在测试中锁定一个固定向量。
+> 实现要求：P1-2 在 freeze 路径对 `asset_version.schema` 整体调用 `digestContent`，与 DB 列 `asset_version.content_digest` 逐字比较；本契约只要求「同内容可复算、异内容必不同」，并在测试中锁定一个固定向量。
 
 ## 4. `permissionRef` → PDP 映射（与 P0 ERP 完全兼容）
 
