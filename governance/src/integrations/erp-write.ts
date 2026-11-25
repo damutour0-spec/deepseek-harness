@@ -25,10 +25,13 @@ import type {
   ErpActor,
   ErpActorKind,
   ErpAdapterMode,
-  ErpAuditRecord,
-  ErpAuditSink,
   ErpApprovalInput,
   ErpApprovalPolicy,
+  ErpApprovalRecord,
+  ErpApprovalValidation,
+  ErpApprovalValidator,
+  ErpAuditRecord,
+  ErpAuditSink,
   ErpIdempotencyBeginResult,
   ErpIdempotencyRecord,
   ErpIdempotencyStore,
@@ -36,6 +39,7 @@ import type {
   ErpWriteAuthorizationDecision,
   ErpWriteAuthorizationRequest,
   ErpWriteAuthorizer,
+  ErpWriteDb,
 } from './erp-types.js';
 
 export const ERP_DEFAULT_RELEASE_REASON = 'ERP kitting check passed; set sfb04=4 (released)';
@@ -172,40 +176,172 @@ export function createDenyAllErpWriteAuthorizer(reasonCode = 'NO_WRITE_AUTHORIZE
   return { authorize: async () => denyDecision(reasonCode) };
 }
 
-/* ==================== 审批策略钩子 ==================== */
+/* ==================== 审批策略钩子（task-81：默认 join approval 表校验） ==================== */
+
+/**
+ * 写门审批单表（legacy `approval`，见 `governance/src/approvals.ts` 与 migration-p2）：
+ *   `id BIGSERIAL / requester / tool / reason / status / decided_by / created_at / decided_at`
+ *
+ * 该表**没有**撤销/过期列（无 `revoked_at`/`expires_at`）：撤销只能通过 `status` 变更表达，
+ * 因此本实现要求 `status='approved'` 且 `decided_by` 非空；任何其它状态
+ * （`pending`/`rejected`/`revoked`/`expired`/…）一律拒绝，不实现 TTL。
+ * 如后续需要显式撤销/过期字段，按 expand-only 迁移扩展并在此加入判定（本卡 NOT RUN）。
+ */
+export const ERP_APPROVAL_TABLE = 'approval';
+
+const APPROVAL_SELECT = `SELECT id, requester, tool, status, decided_by, decided_at, created_at
+  FROM ${ERP_APPROVAL_TABLE} WHERE id::text = $1 LIMIT 1`;
+
+const isoOrNull = (value: unknown): string | null => {
+  if (value === null || value === undefined || value === '') return null;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+};
+
+/**
+ * 纯函数审批判定（DB 实现与测试共用同一口径；不发起 IO）：
+ *   1. 审批单必须存在；
+ *   2. `status` 必须为 `approved`（大小写/空白归一；无撤销/过期列，其它状态即拒绝）；
+ *   3. `tool` 必须等于写 Action `erp.update_work_order_status`（不能拿其它工具的审批单）；
+ *   4. `requester` 非空且 `decided_by` 非空；
+ *   5. SoD：`decided_by` ≠ `requester`（不能自审）。
+ */
+export function evaluateApprovalRecord(
+  record: ErpApprovalRecord | null | undefined,
+  options: { tool?: string } = {},
+): ErpApprovalValidation {
+  const tool = options.tool ?? ERP_WRITE_ACTION;
+  if (!record) return { approved: false, reasonCode: 'APPROVAL_NOT_FOUND' };
+  const status = String(record.status ?? '').trim().toLowerCase();
+  if (status !== 'approved') {
+    return { approved: false, reasonCode: 'APPROVAL_NOT_APPROVED', details: { status: String(record.status ?? '') } };
+  }
+  const recordTool = String(record.tool ?? '').trim();
+  if (recordTool !== tool) {
+    return { approved: false, reasonCode: 'APPROVAL_TOOL_MISMATCH', details: { approvalTool: recordTool } };
+  }
+  const requester = String(record.requester ?? '').trim();
+  if (!requester) return { approved: false, reasonCode: 'APPROVAL_REQUESTER_MISSING' };
+  const decidedBy = String(record.decidedBy ?? '').trim();
+  if (!decidedBy) return { approved: false, reasonCode: 'APPROVAL_DECIDER_MISSING' };
+  if (decidedBy.toLowerCase() === requester.toLowerCase()) {
+    return {
+      approved: false,
+      reasonCode: 'APPROVAL_SOD_VIOLATION',
+      details: { requester, decidedBy },
+    };
+  }
+  return { approved: true, reasonCode: 'APPROVAL_ACCEPTED' };
+}
+
+/**
+ * 默认审批校验器：join `approval` 表。`db` 可显式注入（测试/嵌入），否则用
+ * `ErpApprovalInput.approvalDb`（写服务从 DB 审计 sink 解析的同一治理 DB）。
+ * 任何 DB 异常 / 无 DB → fail-closed（`APPROVAL_STORE_UNAVAILABLE`），不放行。
+ */
+export function createDbErpApprovalValidator(
+  db?: ErpWriteDb | null,
+  options: { tool?: string } = {},
+): ErpApprovalValidator {
+  return async (approvalId, input) => {
+    const approvalDb = db ?? input?.approvalDb ?? null;
+    if (!approvalDb || typeof approvalDb.query !== 'function') {
+      return { approved: false, reasonCode: 'APPROVAL_STORE_UNAVAILABLE' };
+    }
+    const id = typeof approvalId === 'string' ? approvalId.trim() : '';
+    if (!id) return { approved: false, reasonCode: 'APPROVAL_NOT_FOUND' };
+    try {
+      const { rows } = await approvalDb.query(APPROVAL_SELECT, [id]);
+      const row = rows[0] as Record<string, unknown> | undefined;
+      const record: ErpApprovalRecord | null = row
+        ? {
+            id: String(row.id ?? id),
+            requester: String(row.requester ?? ''),
+            tool: String(row.tool ?? ''),
+            status: String(row.status ?? ''),
+            decidedBy: row.decided_by === null || row.decided_by === undefined ? null : String(row.decided_by),
+            decidedAt: isoOrNull(row.decided_at),
+            createdAt: isoOrNull(row.created_at),
+          }
+        : null;
+      return evaluateApprovalRecord(record, options);
+    } catch {
+      // 查询失败/类型不匹配（如非法 id）→ 不区分“不存在”和“存储不可用”以外的事实，统一 fail-closed。
+      return { approved: false, reasonCode: 'APPROVAL_STORE_UNAVAILABLE' };
+    }
+  };
+}
 
 export interface ErpObligationApprovalPolicyOptions {
   /** 部署级要求审批（`ERP_REQUIRE_WRITE_APPROVAL`，默认 true）。 */
   requireApproval: boolean;
-  /** 审批单校验（生产接 EAAGP Approval 服务；默认只校验非空）。 */
+  /**
+   * 可注入的完整审批校验器（返回稳定 reasonCode）。
+   * 缺省 = `createDbErpApprovalValidator(db ?? input.approvalDb)`。
+   */
+  validator?: ErpApprovalValidator;
+  /**
+   * 兼容旧接口：布尔校验器（true=通过）。显式注入时优先于默认 DB 校验。
+   * 生产环境不应再用它替代 DB 校验。
+   */
   validateApprovalId?: (approvalId: string, input: ErpApprovalInput) => boolean | Promise<boolean>;
+  /** 显式注入治理 DB；缺省使用评估输入里的 `approvalDb`（来自 DB 审计 sink）。 */
+  db?: ErpWriteDb | null;
 }
 
 export function createObligationApprovalPolicy(options: ErpObligationApprovalPolicyOptions): ErpApprovalPolicy {
-  const validate = options.validateApprovalId ?? ((approvalId: string) => approvalId.trim().length > 0);
   return {
     async evaluate(input: ErpApprovalInput) {
       const required = options.requireApproval || input.decision.obligations.approvalRequired;
       if (!required) return { required: false, approved: true, approvalId: null, reasonCode: 'APPROVAL_NOT_REQUIRED' };
       const approvalId = typeof input.approvalId === 'string' ? input.approvalId.trim() : '';
       if (!approvalId) return { required: true, approved: false, approvalId: null, reasonCode: 'APPROVAL_REQUIRED' };
-      const approved = await validate(approvalId, input);
+      let outcome: ErpApprovalValidation;
+      try {
+        if (options.validator) {
+          outcome = await options.validator(approvalId, input);
+        } else if (options.validateApprovalId) {
+          const approved = await options.validateApprovalId(approvalId, input);
+          outcome = { approved: approved === true, reasonCode: 'APPROVAL_INJECTED_VALIDATOR' };
+        } else {
+          outcome = await createDbErpApprovalValidator(options.db ?? null)(approvalId, input);
+        }
+      } catch {
+        // 校验器异常 → fail-closed（不把“校验失败”当成通过）。
+        outcome = { approved: false, reasonCode: 'APPROVAL_STORE_UNAVAILABLE' };
+      }
       return {
         required: true,
-        approved: approved === true,
+        approved: outcome.approved === true,
         approvalId,
-        reasonCode: approved === true ? 'APPROVAL_ACCEPTED' : 'APPROVAL_INVALID',
+        reasonCode: outcome.approved === true ? 'APPROVAL_ACCEPTED' : outcome.reasonCode,
+        details: outcome.details,
       };
     },
   };
 }
 
-/* ==================== 幂等存储（内存实现；接口可替换为 DB/Redis） ==================== */
+/* ==================== 幂等存储（DB 持久化 + 内存降级） ==================== */
+
+/**
+ * 写幂等表（expand-only migration-v57）：跨进程/重启/多实例保持同一幂等事实。
+ *   idempotency_key PK（全局唯一；不同租户/工单复用同键 = 异载荷 → 409）；
+ *   payload_hash = 首次请求的 `digestContent({workOrderNo,targetStatus,reason})`；
+ *   result_json = 首次成功结果（重放原样返回）；
+ *   state = IN_PROGRESS / SUCCEEDED / FAILED（FAILED 需人工对账后换新键）。
+ */
+export const ERP_IDEMPOTENCY_TABLE = 'erp_write_idempotency';
 
 export interface ErpMemoryIdempotencyStore extends ErpIdempotencyStore {
+  /** task-81：标记“非持久化实现”；写服务在治理 DB 可用时会升级为 DB 存储。 */
+  readonly durability: 'memory';
   size(): number;
   get(storeKey: string): ErpIdempotencyRecord | null;
   prune(): number;
+}
+
+export function isMemoryErpIdempotencyStore(store: ErpIdempotencyStore | null | undefined): store is ErpMemoryIdempotencyStore {
+  return !!store && (store as { durability?: unknown }).durability === 'memory';
 }
 
 const DEFAULT_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -251,6 +387,7 @@ export function createMemoryErpIdempotencyStore(options: { ttlMs?: number; now?:
   }
 
   return {
+    durability: 'memory',
     prune,
     size: () => records.size,
     get(storeKey) {
@@ -286,8 +423,169 @@ export function createMemoryErpIdempotencyStore(options: { ttlMs?: number; now?:
   };
 }
 
-/* ==================== 写服务 ==================== */
+const IDEMPOTENCY_INSERT = `INSERT INTO ${ERP_IDEMPOTENCY_TABLE}
+  (idempotency_key, tenant_id, work_order_no, target_status, payload_hash, state, result_json, error_code, created_at, expires_at)
+  VALUES ($1,$2,$3,$4,$5,'IN_PROGRESS',NULL,NULL,$6,$7)
+  ON CONFLICT (idempotency_key) DO NOTHING
+  RETURNING idempotency_key, tenant_id, work_order_no, target_status, payload_hash, state, result_json, error_code, created_at, expires_at`;
 
+const IDEMPOTENCY_SELECT = `SELECT idempotency_key, tenant_id, work_order_no, target_status, payload_hash,
+    state, result_json, error_code, created_at, expires_at
+  FROM ${ERP_IDEMPOTENCY_TABLE} WHERE idempotency_key = $1 LIMIT 1`;
+
+const IDEMPOTENCY_REAP = `DELETE FROM ${ERP_IDEMPOTENCY_TABLE} WHERE expires_at <= $1`;
+
+const IDEMPOTENCY_SUCCEED = `UPDATE ${ERP_IDEMPOTENCY_TABLE}
+  SET state = 'SUCCEEDED', result_json = $2, error_code = NULL
+  WHERE idempotency_key = $1`;
+
+const IDEMPOTENCY_FAIL = `UPDATE ${ERP_IDEMPOTENCY_TABLE}
+  SET state = 'FAILED', result_json = NULL, error_code = $2
+  WHERE idempotency_key = $1`;
+
+const IDEMPOTENCY_RELEASE = `DELETE FROM ${ERP_IDEMPOTENCY_TABLE}
+  WHERE idempotency_key = $1 AND state = 'IN_PROGRESS'`;
+
+function idempotencyResultOf(value: unknown): ErpStatusUpdateResult | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return parsed && typeof parsed === 'object' ? (parsed as ErpStatusUpdateResult) : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof value === 'object' ? (value as ErpStatusUpdateResult) : null;
+}
+
+function idempotencyRecordOfRow(row: Record<string, unknown>): ErpIdempotencyRecord {
+  const state = String(row.state ?? 'IN_PROGRESS').trim().toUpperCase();
+  return {
+    storeKey: String(row.idempotency_key ?? ''),
+    tenantId: String(row.tenant_id ?? ''),
+    workOrderNo: String(row.work_order_no ?? ''),
+    targetStatus: String(row.target_status ?? ''),
+    idempotencyKey: String(row.idempotency_key ?? ''),
+    requestHash: String(row.payload_hash ?? ''),
+    state: state === 'SUCCEEDED' || state === 'FAILED' ? state : 'IN_PROGRESS',
+    result: idempotencyResultOf(row.result_json),
+    errorCode: row.error_code === null || row.error_code === undefined ? null : String(row.error_code),
+    createdAt: isoOrNull(row.created_at) ?? new Date().toISOString(),
+    expiresAt: isoOrNull(row.expires_at) ?? new Date().toISOString(),
+  };
+}
+
+const idempotencyUnavailable = (operation: string, cause: unknown): ErpError =>
+  new ErpError(ERP_ERROR_CODES.UNAVAILABLE, 'ERP write idempotency store is unavailable', {
+    details: { store: ERP_IDEMPOTENCY_TABLE, operation },
+    cause,
+  });
+
+/**
+ * DB 幂等存储（task-81 推荐实现）：
+ *   - `begin` = `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING`，天然处理多实例并发；
+ *   - 同键**异载荷**（payload_hash/租户/工单/目标状态任一不同）→ `REUSED`（写服务映射 409）；
+ *   - 同键同载荷：SUCCEEDED → `REPLAY`（返回首次 `result_json`）；IN_PROGRESS → 409；
+ *     FAILED → 409（人工对账后换新键）；
+ *   - `succeed/fail/release` 是**状态清理**：失败时保留原错误不吞业务结论（IN_PROGRESS 残留 → 409 fail-closed）。
+ */
+export function createDbErpIdempotencyStore(
+  db: ErpWriteDb,
+  options: { ttlMs?: number; now?: () => Date } = {},
+): ErpIdempotencyStore {
+  if (!db || typeof db.query !== 'function') {
+    throw new ErpError(ERP_ERROR_CODES.CONFIG_INVALID, 'createDbErpIdempotencyStore requires a query-capable db');
+  }
+  const ttlMs = options.ttlMs && options.ttlMs > 0 ? options.ttlMs : DEFAULT_IDEMPOTENCY_TTL_MS;
+  const now = options.now ?? (() => new Date());
+
+  const read = async (key: string): Promise<ErpIdempotencyRecord | null> => {
+    const { rows } = await db.query(IDEMPOTENCY_SELECT, [key]);
+    const row = rows[0] as Record<string, unknown> | undefined;
+    return row ? idempotencyRecordOfRow(row) : null;
+  };
+
+  return {
+    async begin(input): Promise<ErpIdempotencyBeginResult> {
+      const createdAt = now();
+      const expiresAt = new Date(createdAt.getTime() + ttlMs);
+      try {
+        // 只清理已过期的键；未过期记录永不被覆盖（expand-only 事实）。
+        await db.query(IDEMPOTENCY_REAP, [createdAt.toISOString()]);
+        const inserted = await db.query(IDEMPOTENCY_INSERT, [
+          input.idempotencyKey,
+          input.tenantId,
+          input.workOrderNo,
+          input.targetStatus,
+          input.requestHash,
+          createdAt.toISOString(),
+          expiresAt.toISOString(),
+        ]);
+        if (inserted.rows.length > 0) {
+          return { outcome: 'NEW', record: idempotencyRecordOfRow(inserted.rows[0] as Record<string, unknown>) };
+        }
+        const existing = await read(input.idempotencyKey);
+        if (!existing) {
+          // 并发删除/极端竞态：不重复写 ERP，按进行中处理（客户端退避后可重试）。
+          return {
+            outcome: 'IN_PROGRESS',
+            record: {
+              storeKey: input.idempotencyKey,
+              tenantId: input.tenantId,
+              workOrderNo: input.workOrderNo,
+              targetStatus: input.targetStatus,
+              idempotencyKey: input.idempotencyKey,
+              requestHash: input.requestHash,
+              state: 'IN_PROGRESS',
+              result: null,
+              errorCode: null,
+              createdAt: createdAt.toISOString(),
+              expiresAt: expiresAt.toISOString(),
+            },
+          };
+        }
+        if (
+          existing.requestHash !== input.requestHash
+          || existing.tenantId !== input.tenantId
+          || existing.workOrderNo !== input.workOrderNo
+          || existing.targetStatus !== input.targetStatus
+        ) {
+          return { outcome: 'REUSED', record: existing };
+        }
+        if (existing.state === 'SUCCEEDED') return { outcome: 'REPLAY', record: existing };
+        if (existing.state === 'IN_PROGRESS') return { outcome: 'IN_PROGRESS', record: existing };
+        return { outcome: 'FAILED', record: existing };
+      } catch (error) {
+        throw idempotencyUnavailable('begin', error);
+      }
+    },
+    async succeed(storeKey, result) {
+      try {
+        await db.query(IDEMPOTENCY_SUCCEED, [storeKey, JSON.stringify(result)]);
+      } catch (error) {
+        throw idempotencyUnavailable('succeed', error);
+      }
+    },
+    async fail(storeKey, errorCode) {
+      // 状态清理 best-effort：失败不覆盖调用方的业务错误（残留 IN_PROGRESS → 重试 409，安全）。
+      try {
+        await db.query(IDEMPOTENCY_FAIL, [storeKey, errorCode]);
+      } catch {
+        /* 保留原始错误 */
+      }
+    },
+    async release(storeKey) {
+      try {
+        await db.query(IDEMPOTENCY_RELEASE, [storeKey]);
+      } catch {
+        /* 保留原始错误 */
+      }
+    },
+  };
+}
+
+/* ==================== 写服务 ==================== */
 export interface ErpStatusUpdateInput {
   actor: ErpActor;
   workOrderNo: string;
@@ -320,14 +618,34 @@ const decisionView = (decision: ErpWriteAuthorizationDecision) => ({
   policyDigest: decision.policyDigest,
 });
 
+/**
+ * task-81：从审计 sink 解析治理 DB（`ErpDbAuditSink.db`）。
+ * 审批校验与幂等持久化都复用**同一个池**，避免第二套连接/端口；内存 sink 无 `db`
+ * → 审批 fail-closed、幂等退回内存（单实例，见契约 §6.4）。
+ */
+const erpDbOfSink = (sink: ErpAuditSink): ErpWriteDb | null => {
+  const candidate = (sink as { db?: unknown } | null | undefined)?.db;
+  return candidate && typeof (candidate as { query?: unknown }).query === 'function'
+    ? (candidate as ErpWriteDb)
+    : null;
+};
+
 /** 拒绝类错误 → 审计 outcome DENIED；其余 FAILED。 */
 const isDenialCode = (code: string): boolean =>
   code === ERP_ERROR_CODES.WRITE_DENIED
   || code === ERP_ERROR_CODES.WRITE_APPROVAL_REQUIRED
+  || code === ERP_ERROR_CODES.WRITE_APPROVAL_INVALID
   || code === ERP_ERROR_CODES.STATUS_TRANSITION_DENIED
+  || code === ERP_ERROR_CODES.TARGET_STATUS_INVALID
   || code === ERP_ERROR_CODES.AUTHORIZATION_UNAVAILABLE;
 
 export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteService {
+  // 治理 DB 可用 → 幂等事实落 `erp_write_idempotency`（多实例/重启一致）；
+  // 内存实现只是无 DB 时的降级（单实例、重启失效），见契约 §6.4。
+  const writeDb = erpDbOfSink(deps.auditSink);
+  const idempotencyStore: ErpIdempotencyStore = writeDb && isMemoryErpIdempotencyStore(deps.idempotencyStore)
+    ? createDbErpIdempotencyStore(writeDb)
+    : deps.idempotencyStore;
   const audit = async (event: {
     input: ErpStatusUpdateInput;
     workOrderNo: string;
@@ -361,12 +679,33 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
     async updateWorkOrderStatus(input: ErpStatusUpdateInput): Promise<ErpStatusUpdateResult> {
       const actor = assertErpActor(input.actor);
       const workOrderNo = assertWorkOrderNo(input.workOrderNo);
-      const targetStatus = assertAllowedTargetStatus(input.targetStatus ?? '4');
+      const rawIdempotencyKey = typeof input.idempotencyKey === 'string' ? input.idempotencyKey.trim() : '';
+      let targetStatus: '4';
+      try {
+        targetStatus = assertAllowedTargetStatus(input.targetStatus ?? '4');
+      } catch (error) {
+        // W5（task-81）：非法 target 是入参拒绝，但仍必须留审计（此前直接抛错 → 无审计行）。
+        // actor/workOrderNo 已通过校验，具备归属事实；审计失败 → fail-closed（不静默吞错）。
+        const erpError = toErpError(error, ERP_ERROR_CODES.TARGET_STATUS_INVALID);
+        try {
+          await audit({
+            input,
+            workOrderNo,
+            outcome: 'DENIED',
+            reasonCode: erpError.code,
+            idempotencyKey: rawIdempotencyKey,
+            detail: { validation: 'targetStatus', targetStatus: input.targetStatus ?? null },
+          });
+        } catch (auditError) {
+          throw toErpError(auditError, ERP_ERROR_CODES.AUDIT_UNAVAILABLE);
+        }
+        throw erpError;
+      }
       const reason = typeof input.reason === 'string' && input.reason.trim() ? input.reason.trim() : ERP_DEFAULT_RELEASE_REASON;
       const idempotencyKey = assertIdempotencyKey(input.idempotencyKey);
       const requestHash = digestContent({ workOrderNo, targetStatus, reason });
 
-      const begin = await deps.idempotencyStore.begin({
+      const begin = await idempotencyStore.begin({
         tenantId: actor.tenantId,
         workOrderNo,
         targetStatus,
@@ -401,7 +740,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
         const current = await deps.client.getWorkOrder(workOrderNo);
         const fromStatus = current.workOrder.status;
 
-        // 2) 已是目标状态 → unchanged（不写、不再要求授权）
+        // 2) 已是目标状态 → unchanged（成功包络 + changed=false + 明确语义码；不写、不要求授权/审批）
         if (fromStatus === targetStatus) {
           const result: ErpStatusUpdateResult = {
             adapterMode: deps.adapterMode,
@@ -413,6 +752,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
             reason,
             idempotencyKey,
             replayed: false,
+            reasonCode: 'ALREADY_AT_TARGET_STATUS',
             decision: null,
             auditEventIds,
           };
@@ -422,7 +762,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           });
           auditEventIds.push(record.eventId);
           result.auditEventIds = auditEventIds;
-          await deps.idempotencyStore.succeed(storeKey, result);
+          await idempotencyStore.succeed(storeKey, result);
           return result;
         }
 
@@ -456,7 +796,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           });
         }
 
-        // 5) 审批策略钩子（默认要求审批；无审批单不写）
+        // 5) 审批策略钩子（默认要求审批；默认校验器 join `approval` 表 + SoD，见 task-81）
         const approval = await deps.approvalPolicy.evaluate({
           actor,
           workOrderNo,
@@ -465,10 +805,19 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           reason,
           approvalId: typeof input.approvalId === 'string' ? input.approvalId : null,
           decision,
+          // 同一治理 DB（审计 sink 暴露的池）；无 DB → 默认校验器 fail-closed。
+          approvalDb: writeDb,
         });
         if (approval.required && !approval.approved) {
-          throw new ErpError(ERP_ERROR_CODES.WRITE_APPROVAL_REQUIRED, `work order release requires approval (${approval.reasonCode})`, {
-            details: { workOrderNo, reasonCode: approval.reasonCode, approvalId: approval.approvalId },
+          const missing = approval.reasonCode === 'APPROVAL_REQUIRED';
+          const code = missing ? ERP_ERROR_CODES.WRITE_APPROVAL_REQUIRED : ERP_ERROR_CODES.WRITE_APPROVAL_INVALID;
+          throw new ErpError(code, `work order release requires a valid approval (${approval.reasonCode})`, {
+            details: {
+              workOrderNo,
+              reasonCode: approval.reasonCode,
+              approvalId: approval.approvalId,
+              ...(approval.details ?? {}),
+            },
           });
         }
 
@@ -503,6 +852,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           reason,
           idempotencyKey,
           replayed: false,
+          reasonCode: 'STATUS_CHANGED',
           decision: decisionView(decision),
           auditEventIds,
         };
@@ -513,7 +863,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
         });
         auditEventIds.push(succeeded.eventId);
         result.auditEventIds = auditEventIds;
-        await deps.idempotencyStore.succeed(storeKey, result);
+        await idempotencyStore.succeed(storeKey, result);
         return result;
       } catch (error) {
         const erpError = toErpError(error);
@@ -528,12 +878,12 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           });
           auditEventIds.push(record.eventId);
         } catch (auditError) {
-          if (writeAttempted) await deps.idempotencyStore.fail(storeKey, erpError.code);
-          else await deps.idempotencyStore.release(storeKey);
+          if (writeAttempted) await idempotencyStore.fail(storeKey, erpError.code);
+          else await idempotencyStore.release(storeKey);
           throw toErpError(auditError, ERP_ERROR_CODES.AUDIT_UNAVAILABLE);
         }
-        if (writeAttempted) await deps.idempotencyStore.fail(storeKey, erpError.code);
-        else await deps.idempotencyStore.release(storeKey);
+        if (writeAttempted) await idempotencyStore.fail(storeKey, erpError.code);
+        else await idempotencyStore.release(storeKey);
         throw isErpError(error) ? error : erpError;
       }
     },

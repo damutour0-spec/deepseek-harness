@@ -182,6 +182,12 @@ export interface ErpAuditEventRow {
 export interface ErpDbAuditSink extends ErpAuditSink {
   readonly chainId: string;
   /**
+   * task-81：调用方注入的治理 DB（`pg.Pool`/`pg.Client`/假 DB）。
+   * 写服务据此复用**同一连接池**做写门审批校验（join `approval` 表）与幂等持久化
+   * （`erp_write_idempotency`），不新增第二套 DB 端口/连接。
+   */
+  readonly db: ErpAuditDb;
+  /**
    * 按租户/工单/事件类型/决策 id 读取（默认按 sequence 升序，最多 1000 条）。
    * 不命名为 `list`：`ErpAdapter.auditView()` 只识别同步的 `list/verify`（内存链视图），
    * DB 读取必须是异步的，避免 sync 端口被误用。
@@ -443,6 +449,7 @@ export function createDbErpAuditSink(
 
   return {
     chainId,
+    db,
     read: (filter = {}) => listErpAuditEvents(db, filter, { chainId }),
     verifyChain: () => verifyErpAuditChain(db, { chainId }),
     async append(event: ErpAuditEventInput): Promise<ErpAuditRecord> {

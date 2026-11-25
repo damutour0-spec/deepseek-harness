@@ -24,11 +24,15 @@ import {
   ERP_TOOL_ACTION,
   ERP_MOCK_FIXTURE_IDS,
   ERP_ERROR_CODES,
+  createErpAdapter,
   createErpMcpRuntime,
   createErpMcpServer,
   createErpMockDataSource,
   createDenyAllErpToolAuthorizer,
+  createObligationApprovalPolicy,
   createPdpErpToolAuthorizer,
+  createPdpErpWriteAuthorizer,
+  createRecordingErpWriteAuthorizer,
   erpDecisionIdOf,
   erpMcpToolListings,
   erpToolResource,
@@ -94,14 +98,29 @@ function createFakeDecisionDb() {
 function setup(options = {}) {
   const dataSource = createErpMockDataSource();
   const decisionDb = createFakeDecisionDb();
+  const runtimeOptions = options.runtimeOptions ?? {};
+  // task-81：默认审批校验器 join 真实 `approval` 表；本文件是假 DB（无该表），
+  // 因此写链用例显式注入审批校验器，保持工具门/写门/审批钩子三段语义可测。
+  // 默认 DB 校验的负向矩阵见 `p07-erp-write-approval-idempotency.test.mjs`。
+  const adapter = runtimeOptions.adapter ?? createErpAdapter({
+    dataSource,
+    env: { ERP_ADAPTER_MODE: 'mock', ERP_REQUIRE_WRITE_APPROVAL: 'true', NODE_ENV: 'test' },
+    nodeEnv: 'test',
+    authorizer: createRecordingErpWriteAuthorizer(
+      createPdpErpWriteAuthorizer({ db: decisionDb }),
+      { db: decisionDb },
+    ),
+    approvalPolicy: createObligationApprovalPolicy({ requireApproval: true, validateApprovalId: () => true }),
+  });
   const runtime = createErpMcpRuntime({
     db: decisionDb,
     dataSource,
     env: { ERP_ADAPTER_MODE: 'mock', ERP_REQUIRE_WRITE_APPROVAL: 'true', NODE_ENV: 'test' },
     nodeEnv: 'test',
-    ...options.runtimeOptions,
+    adapter,
+    ...runtimeOptions,
   });
-  return { runtime, decisionDb, dataSource };
+  return { runtime, decisionDb, dataSource, adapter };
 }
 
 let requestCounter = 0;

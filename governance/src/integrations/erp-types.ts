@@ -128,6 +128,13 @@ export interface ErpStatusUpdateResult extends ErpResultEnvelope {
   idempotencyKey: string;
   /** true = 命中幂等记录，未再次调用 ERP 写接口 */
   replayed: boolean;
+  /**
+   * task-81：结果语义码（additive，不是错误）。
+   *   - `STATUS_CHANGED`：本次真的把状态写成目标值；
+   *   - `ALREADY_AT_TARGET_STATUS`：已是目标状态（`changed=false`，未写 ERP、未要求授权/审批）；
+   *   - 幂等重放返回首次结果里的同一个码（配合 `replayed=true` 区分）。
+   */
+  reasonCode: string;
   decision: ErpWriteDecisionView | null;
   auditEventIds: string[];
 }
@@ -201,6 +208,40 @@ export interface ErpWriteAuthorizer {
   authorize(request: ErpWriteAuthorizationRequest): Promise<ErpWriteAuthorizationDecision>;
 }
 
+/** 治理 DB 最小查询面（审批校验 / 幂等持久化共用；`pg.Pool`/`pg.Client` 均满足）。 */
+export interface ErpWriteDb {
+  query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[]; rowCount?: number | null }>;
+}
+
+/** `approval`（legacy，migration-p2）审批单快照（task-81 写门审批校验用）。 */
+export interface ErpApprovalRecord {
+  id: string;
+  requester: string;
+  tool: string;
+  status: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string | null;
+}
+
+/**
+ * 审批校验结果：`approved=false` 时 `reasonCode` 是稳定失败原因
+ * （`APPROVAL_NOT_FOUND` / `APPROVAL_NOT_APPROVED` / `APPROVAL_TOOL_MISMATCH` /
+ *   `APPROVAL_REQUESTER_MISSING` / `APPROVAL_DECIDER_MISSING` / `APPROVAL_SOD_VIOLATION` /
+ *   `APPROVAL_STORE_UNAVAILABLE`），由写服务映射为 `ERP_WRITE_APPROVAL_INVALID.details.reasonCode`。
+ */
+export interface ErpApprovalValidation {
+  approved: boolean;
+  reasonCode: string;
+  details?: Record<string, unknown>;
+}
+
+/** 审批单校验器（可注入；默认实现 join `approval` 表，见 `createDbErpApprovalValidator`）。 */
+export type ErpApprovalValidator = (
+  approvalId: string,
+  input: ErpApprovalInput,
+) => ErpApprovalValidation | Promise<ErpApprovalValidation>;
+
 export interface ErpApprovalInput {
   actor: ErpActor;
   workOrderNo: string;
@@ -209,6 +250,11 @@ export interface ErpApprovalInput {
   reason: string;
   approvalId: string | null;
   decision: ErpWriteAuthorizationDecision;
+  /**
+   * task-81：写服务从 `ErpDbAuditSink.db` 解析出的治理 DB（同一连接池）。
+   * 默认审批校验器据此 join `approval` 表；为 null 时 fail-closed（`APPROVAL_STORE_UNAVAILABLE`）。
+   */
+  approvalDb?: ErpWriteDb | null;
 }
 
 export interface ErpApprovalDecision {
@@ -216,6 +262,7 @@ export interface ErpApprovalDecision {
   approved: boolean;
   approvalId: string | null;
   reasonCode: string;
+  details?: Record<string, unknown>;
 }
 
 /** 审批策略钩子：PDP obligation 或部署级策略要求审批时必须放行才写。 */

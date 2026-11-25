@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createErpAdapter,
+  createObligationApprovalPolicy,
   ERP_MCP_TOOL_NAMES,
   ERP_MOCK_FIXTURE_IDS,
   ERP_ERROR_CODES,
@@ -250,7 +251,18 @@ test('写越权：默认无授权器 / PDP deny / 无匹配策略 → 403 且状
 });
 
 test('审批策略钩子：默认要求审批；缺审批单拒绝且不改状态；补审批单后成功', async () => {
-  const { adapter, dataSource } = setup({ requireWriteApproval: true });
+  // task-81：默认审批校验器 join `approval` 表（无 DB → fail-closed）。本用例是纯 mock
+  // （不连 DB），因此显式注入审批校验器来验证“钩子可替换”；默认 DB 校验的负向矩阵见
+  // `p07-erp-write-approval-idempotency.test.mjs`（真实 embedded PostgreSQL）。
+  const { adapter, dataSource } = setup({
+    requireWriteApproval: true,
+    adapterOptions: {
+      approvalPolicy: createObligationApprovalPolicy({
+        requireApproval: true,
+        validateApprovalId: (approvalId) => approvalId === 'appr-approved-1',
+      }),
+    },
+  });
   const withoutApproval = await adapter.callTool('erp.update_work_order_status', {
     workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED,
     targetStatus: '4',

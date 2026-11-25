@@ -121,4 +121,9 @@ export const migrations = [
   // 依据 docs/contracts/phase2-erp-mcp-adapter.md §6.5 / §14.5；
   // 部署与回滚见 docs/ops/p0-7-deploy-runbook.md。
   'migration-v56-p07-erp-audit-persistence.sql',
+  // EAAGP-PHASE2-P0 / P0-7 E2E-2（task-81）：ERP 写幂等持久化（expand-only）。
+  // 新增 erp_write_idempotency（幂等键主键 + payload_hash + 首次 result_json + 过期清理）；
+  // 写服务在治理 DB 可用时默认使用，替代进程内内存（重启/多实例一致性）。
+  // 依据 docs/contracts/phase2-erp-mcp-adapter.md §6.4、E2E-2 记录 D11。
+  'migration-v57-p07-erp-write-idempotency.sql',
 ];

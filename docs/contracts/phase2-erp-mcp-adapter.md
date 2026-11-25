@@ -1,8 +1,8 @@
 # P0-7 ERP MCP Adapter 契约（`eaagp.erp-mcp-adapter/v1`）
 
-- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）+ **task-76 Oracle 直连**（`ERP_BACKEND=oracle-db`）+ **task-78 工具名映射/最小权限**（见 §4.7.4）+ **task-80 写门 PDP scope**（见 §6.2）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
+- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）+ **task-76 Oracle 直连**（`ERP_BACKEND=oracle-db`）+ **task-78 工具名映射/最小权限**（见 §4.7.4）+ **task-80 写门 PDP scope**（见 §6.2）+ **task-81 写门审批强校验/幂等持久化/W4·W5 语义**（见 §4.6/§6.3/§6.4）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
 - 日期：2026-11-25
-- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包；task-76 Oracle DB 后端；task-78 DSH 工具名映射；task-80 写门 PDP scope）
+- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包；task-76 Oracle DB 后端；task-78 DSH 工具名映射；task-80 写门 PDP scope；task-81 审批强校验与幂等持久化）
 - 输入（权威）：
   - [P0-7 真实场景规格 v1.0](../planning/P0-7-ERP齐套检查场景-v1.0.md)（**Q1~Q3 已由 Human 2026-11-25 确认**）
   - [P0-7 ERP 接口准备清单](../planning/P0-7-ERP接口准备清单-2026-11-25.md)
@@ -252,22 +252,26 @@ kitted = 所有组 shortQty == 0
 // output
 { "adapterMode": "mock", "fixture": "kitted", "workOrderNo": "WO20261124001",
   "changed": true, "fromStatus": "2", "toStatus": "4", "reason": "...",
-  "idempotencyKey": "...", "replayed": false,
+  "idempotencyKey": "...", "replayed": false, "reasonCode": "STATUS_CHANGED",
   "decision": { "effect": "PERMIT", "reasonCode": "EXPLICIT_ALLOW", "decisionId": "dec_...", "policyVersion": "pol_...", "policyDigest": "sha256:..." },
   "auditEventIds": ["audit_...", "audit_..."] }
 ```
 
-状态语义（Q2）：
+状态语义（Q2 / task-81 明确）：
 
 | 当前 `sfb04` | 行为 |
 |---|---|
-| `1` / `2` / `3` | 授权+审批通过后写为 `4`，`changed:true` |
-| `4` | `changed:false`（unchanged），**不写 ERP、不要求授权** |
+| `1` / `2` / `3` | 授权+审批通过后写为 `4`，`changed:true`、`reasonCode:"STATUS_CHANGED"` |
+| `4` | **成功包络** `changed:false` + `reasonCode:"ALREADY_AT_TARGET_STATUS"`（**不是错误**）：不写 ERP、不要求授权/审批，审计 `UNCHANGED / ALREADY_AT_TARGET_STATUS`；同键重放见 §6.4 |
 | `5` / `6` / `7` / `8` | `ERP_STATUS_TRANSITION_DENIED`（409），不改状态 |
 | 其他/缺失 | `ERP_INVALID_RESPONSE`（fail-closed） |
 
-目标状态白名单：仅 `'4'`；其他 → `ERP_TARGET_STATUS_INVALID`。
+目标状态白名单：仅 `'4'`；其他 → `ERP_TARGET_STATUS_INVALID`（422）。
+**W5（task-81）**：非法 target 是入参拒绝，但**必须先留审计**（`erp.work_order.status_change`，`outcome=DENIED`，
+`reasonCode=ERP_TARGET_STATUS_INVALID`，`detail.validation="targetStatus"`）；审计不可用 → `ERP_AUDIT_UNAVAILABLE`（fail-closed）。
+actor/工单号本身非法时无法归属审计（无租户/无工单）——这是唯一“无审计行”的入参拒绝口径。
 幂等键必填：`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`；缺失 → `ERP_IDEMPOTENCY_KEY_REQUIRED`。
+写门审批：默认 join `approval` 表强校验（存在/approved/tool/SoD），见 §6.3；失败码 `ERP_WRITE_APPROVAL_INVALID`。
 
 ### 4.7 MCP 传输与工具级授权（task-68）
 
@@ -526,21 +530,45 @@ env: ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json
 - `toolRefs`/Ontology 注入**不是授权**：每次工具调用都重新求值（读工具同样要授权）；
 - 既有路由 PEP/PDP 语义不变；ERP MCP 路由不登记 `route-security` 白名单，授权在 handler 内按工具调用求值。
 
-### 6.3 审批策略钩子
+### 6.3 审批策略钩子（task-81 强校验）
 
-- `ErpApprovalPolicy` 端口；默认 `createObligationApprovalPolicy({ requireApproval })`；
+- 端口 `ErpApprovalPolicy`；默认 `createObligationApprovalPolicy({ requireApproval })`；
 - required = 部署策略（`ERP_REQUIRE_WRITE_APPROVAL`，默认 true）∨ PDP `obligations.approvalRequired`；
 - 未提供 `approvalId` → `ERP_WRITE_APPROVAL_REQUIRED`（403）；
-- 默认校验器只校验审批单号非空；**真实 EAAGP Approval 服务对接 NOT RUN**（替换 `validateApprovalId` 即可接入）。
+- **默认校验器 join `approval` 表**（legacy，migration-p2；字段见 `governance/src/approvals.ts`）：
+  | 校验 | 规则 | 失败 `details.reasonCode` |
+  |---|---|---|
+  | 存在 | `approval.id::text = approvalId` 命中一行 | `APPROVAL_NOT_FOUND` |
+  | 状态 | `status='approved'`（trim/大小写归一）；`pending/rejected/revoked/expired/...` 全拒绝 | `APPROVAL_NOT_APPROVED`（`details.status`） |
+  | 工具 | `approval.tool` 必须等于 `erp.update_work_order_status` | `APPROVAL_TOOL_MISMATCH` |
+  | 申请人 | `requester` 非空 | `APPROVAL_REQUESTER_MISSING` |
+  | 决策人 | `decided_by` 非空 | `APPROVAL_DECIDER_MISSING` |
+  | SoD | `lower(trim(decided_by)) ≠ lower(trim(requester))`（**不能自审**） | `APPROVAL_SOD_VIOLATION` |
+  | 存储 | 必须有可查询的治理 DB；无 DB/查询失败 → fail-closed | `APPROVAL_STORE_UNAVAILABLE` |
+- 任一失败 → `ERP_WRITE_APPROVAL_INVALID`（403，`details.reasonCode` 为上表稳定原因，另带 `approvalId`）；不写 ERP、幂等键释放、审计 `DENIED`；
+- **撤销/过期字段**：legacy `approval` 表没有 `revoked_at`/`expires_at`，撤销只能通过 `status` 变更表达；
+  因此实现按现有字段判定（非 `approved` 一律拒绝），**不实现 TTL**。如后续需要显式撤销/过期列，按 expand-only 迁移扩展；
+- 审批 DB 复用 `ErpDbAuditSink.db`（同一连接池）；`approvalPolicy` 仍可注入 `validator` / `validateApprovalId`
+  （测试或接入真实 EAAGP Approval 服务时替换；注入 `validateApprovalId` 的布尔实现仅用于 mock/测试，生产不得用它替代 DB 校验）；
+- **真实 EAAGP Approval 服务对接（新 `/api/v1/approvals` 审批单作为写门凭据）NOT RUN**：本卡只解析 legacy `approval` 表。
+  注意 E2E-2 的 `approval id=1` 是 `requester=decided_by=00002018` 的**自审**，按本卡规则会被 `APPROVAL_SOD_VIOLATION` 拒绝；
+  生产写操作必须由第二人审批（该测试单已不再可用，sfb04 保持 '4'）。
 
-### 6.4 幂等
+### 6.4 幂等（task-81：DB 持久化）
 
-- 键：`tenantId|workOrderNo|targetStatus|idempotencyKey`，载荷哈希覆盖 `{workOrderNo,targetStatus,reason}`；
-- 成功重放：返回首结果并 `replayed:true`，**不再次调用 ERP**；
-- 同键异载荷 → `ERP_IDEMPOTENCY_KEY_REUSED`；进行中 → `ERP_IDEMPOTENCY_IN_PROGRESS`；
-- 失败语义：**已尝试 ERP 写**（含超时/网络失败/写后校验失败）→ `FAILED`，同键重放返回 `ERP_IDEMPOTENCY_FAILED`（人工对账后换新键）；
-  **未尝试写**（读失败/授权拒绝/审批拒绝/状态前置拒绝）→ 释放键，允许修正后同键重试；
-- 默认内存实现；生产应替换为 DB/Redis 唯一约束实现（接口已定义，NOT RUN）。
+- 载荷哈希覆盖 `{workOrderNo,targetStatus,reason}`；`idempotencyKey` 必填（格式见 §4.6）；
+- **持久化表 `erp_write_idempotency`**（expand-only migration-v57）：
+  `idempotency_key TEXT PRIMARY KEY / tenant_id / work_order_no / target_status / payload_hash / state / result_json / error_code / created_at / expires_at`；
+  - 写服务在治理 DB 可用时默认使用 `createDbErpIdempotencyStore(db)`（`db` 来自 `ErpDbAuditSink`），
+    **跨进程/重启/多实例**保持一致；内存实现 `createMemoryErpIdempotencyStore()` 仅作为无 DB 时的降级
+    （单实例、重启失效；`durability:'memory'` 标记）；
+  - 同键同载荷、`state=SUCCEEDED` → `REPLAY`：返回首次 `result_json` 且 `replayed:true`，**不再次调用 ERP、不重复审计**；
+  - 同键异载荷（租户/工单/目标状态/理由任一不同）→ `ERP_IDEMPOTENCY_KEY_REUSED`（409）；DB 主键是**全局** `idempotency_key`
+    （内存实现按 `tenant|workOrder|target|key` 分键；跨工单复用同键在 DB 实现下属异载荷，拒绝）；
+  - 进行中 → `ERP_IDEMPOTENCY_IN_PROGRESS`（409）；过期键由 `begin` 清理（`expires_at <= now`，默认 TTL 24h）；
+- 失败语义：**已尝试 ERP 写**（含超时/网络失败/写后校验失败）→ `state=FAILED`，同键重放返回 `ERP_IDEMPOTENCY_FAILED`（人工对账后换新键）；
+  **未尝试写**（读失败/授权拒绝/审批拒绝/状态前置拒绝/非法 target）→ 释放键（DB 删除 `IN_PROGRESS` 行），允许修正后同键重试；
+- `succeed/fail/release` 是状态清理：DB 写失败不覆盖业务结论；残留 `IN_PROGRESS` → 重试 409（fail-closed，不致重复写）。
 
 ### 6.5 审计
 
@@ -645,7 +673,8 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 | `ERP_WRITE_FAILED` | 502 | 上游写失败 |
 | `ERP_WRITE_DENIED` | 403 | 写门 PDP DENY/无授权器 |
 | `ERP_TOOL_DENIED` | 403 | **task-68**：工具门 PDP DENY（读/写工具共用） |
-| `ERP_WRITE_APPROVAL_REQUIRED` | 403 | 审批要求未满足 |
+| `ERP_WRITE_APPROVAL_REQUIRED` | 403 | 审批要求未满足（未提供 `approvalId`） |
+| `ERP_WRITE_APPROVAL_INVALID` | 403 | **task-81**：审批单存在但未通过写门校验（不存在/非 approved/tool 不符/自审/decider 缺失/无审批存储）；`details.reasonCode` 给出稳定原因 |
 | `ERP_AUTHORIZATION_UNAVAILABLE` | 503 | PDP 不可用/未认证（fail-closed） |
 | `ERP_TARGET_STATUS_INVALID` | 422 | 目标状态不在白名单（仅 `'4'`） |
 | `ERP_STATUS_TRANSITION_DENIED` | 409 | 当前状态 5+，不可变更到 4 |
@@ -754,8 +783,10 @@ prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Ski
 - **SSE 长连接传输：未实现**（task-68 只提供 MCP HTTP JSON 响应分支 + stdio；server 不推送通知，`GET`→405）；
 - **真实 DSH GUI/profile 内 MCP server 注册：NOT RUN**（需修改用户 DSH profile，不在本卡授权目录）；
   协议级发现/调用（stdio 子进程 + 真 DB 决策落库）已由 `p07-erp-mcp-decisions-db.test.mjs` 证明；
-- **真实 EAAGP Approval 服务对接：NOT RUN**（审批策略钩子已留，默认只校验审批单号非空）；
-- **真实 DB/Redis 幂等存储：NOT RUN**（接口已定义，默认内存实现）；
+- **真实 EAAGP Approval 服务对接：NOT RUN**（task-81 已实现 legacy `approval` 表强校验：存在/approved/tool/SoD；
+  新 `/api/v1/approvals`（SEC v2）审批单作为写门凭据、撤销/过期列扩展仍 NOT RUN）；
+- **真实 DB/Redis 幂等存储：** task-81 已实现治理 PG 表 `erp_write_idempotency`（embedded PG 验证）；
+  **生产库/多实例实网验证 NOT RUN**；Redis 实现未做；无 DB 时仍降级内存（单实例、重启失效）。
 - **OAuth2 refresh/authorization-code 流程：未实现**（仅静态 bearer token）；
 - **容器构建/部署：NOT RUN**（Dockerfile 已加硬门禁；本地 `npm run build` + dist 资产已验证，容器需部署窗口）；
 - 未改 `src/asset-production.ts` / `src/v1.ts` / `TARGET_ERROR_CODES` / 既有 SKILL provider 语义 / P0-1..P0-6 契约；
@@ -764,6 +795,10 @@ prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Ski
   `erp-decisions.ts`（工具门 PDP `scope`）、`erp-types.ts`（如类型需要）、`erp-mcp-http.ts`（`ErpMcpRuntimeOptions.auditSink`
   可选参数 + 默认 DB sink 接线，纯 additive）、`governance/db/migration-v56*`、`governance/db/migrations.mjs`、测试与文档；
   P0-1..P0-6 冻结语义与本卡 P0-7 既有写链不变。
+- task-81 仅在这些文件做增量：`governance/src/integrations/erp-write.ts`（审批强校验 / DB 幂等 / W4/W5 语义）、
+  `erp-types.ts`（审批/幂等/W4 类型）、`erp-audit.ts`（`ErpDbAuditSink.db` 暴露，additive）、`erp-errors.ts`
+  （`ERP_WRITE_APPROVAL_INVALID`，不进 `TARGET_ERROR_CODES`）、`governance/db/migration-v57*` + `migrations.mjs`、测试与文档；
+  `asset-production.ts` / `v1.ts` / `index.ts` / `TARGET_ERROR_CODES` 未改。
 
 ### 11.1 已知偏差
 
@@ -791,6 +826,14 @@ prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Ski
     无工具门的直接 Adapter 调用仍为空（不伪造 Decision）。
 11. **E2E 身份（task-72/F-04）**：`erp-operator` 是 E2E/Agent 专用**工具门**角色（human/service 均可），不是通用管理员；
     node/runtime 仍需 DB `policy` 显式 allow；会话只读基线不变；租户隔离沿用 actor 租户 + `data_scope` 语义。
+12. **写门审批强校验（task-81 / E2E-2 D9）**：原默认只校验审批单号非空 → 现 join `approval` 表校验
+    status/tool/SoD；**伪造任意非空 approvalId 的路径关闭**。副作用（已评估、可接受）：E2E-2 创建的 `approval id=1`
+    （`requester=decided_by=00002018` 自审）会被 `APPROVAL_SOD_VIOLATION` 拒绝，后续生产写需第二人审批单；
+    无治理 DB 的部署写门 fail-closed（审批无法验证，不写）。测试中用 `validateApprovalId: () => true` 显式注入的用例
+    仅验证钩子形状，不代表生产审批语义。
+13. **W4 语义**：已是目标状态仍返回**成功包络**（`changed:false`）而非错误码，这是幂等语义的明确选择：
+    `reasonCode=ALREADY_AT_TARGET_STATUS` + 审计 `UNCHANGED` 提供机器可读判定；契约 §4.6 已写明并测试
+    （`p07-erp-write-approval-idempotency.test.mjs`）。
 
 ---
 
@@ -815,6 +858,8 @@ node --import tsx --test --test-concurrency=1 test/p07-erp-auth-config.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-db-oracle.test.mjs
 # task-80（写门 PDP scope / data_scope 租户隔离；假策略库 + mock 写链）
 node --import tsx --test --test-concurrency=1 test/p07-erp-write-scope.test.mjs
+# task-81（写门审批强校验 + 幂等持久化 + W4/W5；真实 embedded PG + 真实迁移）
+node --import tsx --test --test-concurrency=1 test/p07-erp-write-approval-idempotency.test.mjs
 node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/p07-ontology-agent-read.test.mjs
 ```
 
@@ -831,6 +876,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | `p07-erp-auth-config.test.mjs`（7，task-74） | apikey env header（默认/自定义/空）配置通过且请求头正确、配置视图不含 key、真实 key 明文仍拒绝、header 写成 SecretRef/非法 token 拒绝、SecretRef 守卫单元、basic/oauth2 回归 |
 | `p07-erp-db-oracle.test.mjs`（11，task-76） | fake oracledb：后端/mode 自洽与显式选择、明文 `ERP_DB_PASSWORD`/非 SecretRef 拒绝、SecretRef JSON user/password 与 user 一致性、SQL 中央映射（唯一 UPDATE/只读 SELECT/绑定参数/源码级无第二处 UPDATE）、thick init+连接池只建一次、NUMBER/DATE 规范化、库存 `img23='Y'` 与仓库绑定、按工单号齐套（全齐/4 缺料/无效行）、写工具 rowcount=1/0/>1 分支、写链 2→4 成功（`adapterMode=real`）、连接/驱动/查询/SecretRef 失败 fail-closed 且不泄凭证 |
 | `p07-erp-write-scope.test.mjs`（6，task-80） | 写门 `scope`=主体租户（`data_scope=tenant-a` 对 tenant-a PERMIT 且 PDP 绑定参数为 tenant-a）；tenant-b → `NO_MATCHING_POLICY` + 写链 403/不写/状态不变/幂等键释放/拒绝审计；NULL 与 `*` 部署级行兼容；无租户 `NO_TENANT_SELECTED` fail-closed、PDP 异常 `AUTHORIZATION_UNAVAILABLE`；写链 PDP+审批+幂等重放/同键异载荷+审计 ATTEMPTED/SUCCEEDED 共享 decisionId |
+| `p07-erp-write-approval-idempotency.test.mjs`（8，task-81） | 真实 embedded PostgreSQL + 全量迁移：审批矩阵（不存在/非 approved/tool 不符/自审 SoD/撤销/decider 缺失/非法 id）→ `ERP_WRITE_APPROVAL_INVALID` + DENIED 审计 + 不写 + 幂等键释放；缺 approvalId → `REQUIRED`；无治理 DB → `APPROVAL_STORE_UNAVAILABLE` fail-closed；approved 且 requester≠decider → 写成功；W4 已是目标状态成功包络 `changed=false`/`ALREADY_AT_TARGET_STATUS` + UNCHANGED 审计；W5 非法 target → `ERP_TARGET_STATUS_INVALID` + DENIED 审计行；幂等跨实例重放（模拟重启）/异载荷 409/失败键 FAILED→`IDEMPOTENCY_FAILED`/换新键重试；`erp_write_idempotency` 行可查 |
 
 > 以上 ERP 数据均为 **mock/fake transport/fake oracledb/假策略库** 证据；决策落库用例使用真实 Postgres + 真实迁移。
 > **Oracle 真实只读 SQL 由服务器 sqlplus 验证（runbook §10）；真实 UPDATE、真实 DSH GUI 内 MCP 注册、容器构建/部署 NOT RUN。**
@@ -849,6 +895,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | 2026-11-25 | task-76：新增 Oracle 直连后端 `ERP_BACKEND=oracle-db`（thick + Instant Client 19.28，目标 Oracle 11g 11.2.0.3/SERVICE_NAME=topprod）：`erp-db-config/sql/oracle/source/kitting`；4 读工具 + `eaagp.check_kitting(workOrderNo)` 绑定参数 SQL、NUMBER/DATE 规范化、唯一 UPDATE（目标白名单 '4'）+ rowcount 分支；SecretRef JSON（user/password）与明文拒绝；新增 `ERP_DB_*` 错误码；Dockerfile `libaio1`、compose Instant Client 挂载/env、runbook §10；新增 `p07-erp-db-oracle.test.mjs`（11 用例）；服务器 sqlplus 只读验证（齐套/缺料/读工具各一次）；**真实 UPDATE/容器部署 NOT RUN** |
 | 2026-11-25 | task-78（P0-7 B2）：`permission-pep` 在 activation 把治理面逻辑名（`schema.runtimeToolName`）解析为 DSH 公共名（`mcp__erp__<normalized>_<hash12>`），纯 MCP `toolAllow` 改用 deny 收窄（保留 `read` 等基础工具，避免 allow 掩码隐藏 Ontology 读取路径）+ 调用期 `toolAllow` guard（fail-closed）；未解析/歧义名字 → `toolallow-unresolved` warn（不再静默 skip）；新增 §4.7.4 与独立契约 `dsh-tool-name-mapping.md`；新增映射/最小权限单测（8 用例）与真实 DSH e2e 用例（第 6 个 ERP 工具不可见）；**真机 E2E 复跑 NOT RUN**（写授权语义未改） |
 | 2026-11-25 | task-80（E2E-2 修复）：写门 `createPdpErpWriteAuthorizer` 调用 `evaluateDecision` 时补 `scope=principal.selectedTenantId`（与工具门同口径），`data_scope=<tenant>` 的写门 allow 恢复按租户命中、跨租户 `NO_MATCHING_POLICY`；主体租户为空 → DENY `NO_TENANT_SELECTED`（fail-closed，不读策略）；`data_scope IS NULL/'*'` 保持部署级兼容语义（未收紧）；新增 `p07-erp-write-scope.test.mjs`（6 用例，假策略库 + mock 写链）；**真实 ERP 写 NOT RUN** |
+| 2026-11-25 | task-81（E2E-2 加固）：写门审批默认 join `approval` 表强校验（存在/`approved`/tool=`erp.update_work_order_status`/requester≠decided_by SoD；无撤销/过期列按 status 判定），失败 `ERP_WRITE_APPROVAL_INVALID`（appended，不进 `TARGET_ERROR_CODES`），无 DB fail-closed；新增 `erp_write_idempotency`（migration-v57，expand-only）持久化幂等（跨重启/实例重放原结果、异载荷 409、失败键 FAILED），内存实现降级为无 DB 兜底；W4 明确成功包络 `changed=false`+`reasonCode=ALREADY_AT_TARGET_STATUS`，W5 非法 target 补 DENIED 审计行；新增 `p07-erp-write-approval-idempotency.test.mjs`（8 用例，真实 embedded PG）；**生产库/真实 ERP 写 NOT RUN** |
 
 ---
 

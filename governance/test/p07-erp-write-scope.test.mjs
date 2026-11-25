@@ -192,7 +192,10 @@ test('写链回归：PDP(scope) + 审批 + 幂等 + 审计（无审批不写；2
   const adapter = createErpAdapter({
     dataSource,
     authorizer: createPdpErpWriteAuthorizer({ db: createFakePolicyDb([scopedRow('tenant-a')]) }),
-    approvalPolicy: createObligationApprovalPolicy({ requireApproval: true }),
+    // task-81：默认审批校验器 join 真实 `approval` 表；本用例是假 DB/内存 sink（无该表），
+    // 故显式注入审批校验器以保持“写门 scope + 审批 + 幂等 + 审计”链可测；
+    // 默认 DB 校验的负向矩阵见 `p07-erp-write-approval-idempotency.test.mjs`。
+    approvalPolicy: createObligationApprovalPolicy({ requireApproval: true, validateApprovalId: () => true }),
     idempotencyStore,
     auditSink,
     settings: { requireWriteApproval: false },

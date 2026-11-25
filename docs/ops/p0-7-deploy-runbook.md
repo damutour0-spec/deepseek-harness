@@ -22,6 +22,8 @@
 | **部署 env 显式化**（task-71） | `deploy/docker-compose.prod.yml` 的 `NODE_ENV` / `ERP_ADAPTER_MODE` / `ERP_ALLOW_MOCK_IN_PRODUCTION` | 重建并重建容器（`docker compose ... up -d governance`） | 缺 `NODE_ENV=production` → 守卫不生效（F-01 根因，禁止再依赖“未设置=非生产”的隐性默认） |
 | **Oracle 直连后端**（task-76） | `governance/src/integrations/erp-db-*.ts`、`governance/Dockerfile`（libaio1 + oracledb 门禁）、`deploy/docker-compose.prod.yml`（Instant Client 只读挂载 + `ERP_DB_*` env） | 重建镜像；`.env.prod` 设 `ERP_ADAPTER_MODE=real` + `ERP_BACKEND=oracle-db` + `ERP_DB_*`；**先按 §10.1 修复 `libclntsh.so` 软链** | 配置/驱动/客户端/连接失败 → 工具调用 `ERP_DB_CONFIG_INVALID` / `ERP_DB_DRIVER_UNAVAILABLE` / `ERP_DB_CLIENT_UNAVAILABLE` / `ERP_DB_CONNECT_FAILED`（fail-closed，**不返回空数据、不降级 mock**） |
 | 构建阶段脚本 | `governance/Dockerfile` build 阶段 `COPY scripts ./scripts` | 重新构建镜像 | 缺 → 容器内 `npm run build` 报 `Cannot find module '/app/scripts/copy-erp-assets.mjs'`（部署阻塞；见 §6.1/§6.2） |
+| **写门审批强校验**（task-81） | `erp-write.ts` 默认 join legacy `approval` 表（存在/approved/tool/SoD） | 随应用发布；无需新 env | 审批单非法/自审 → `ERP_WRITE_APPROVAL_INVALID` 403（不写）；无治理 DB → 审批无法验证，fail-closed |
+| **幂等持久化**（task-81） | `governance/db/migration-v57-p07-erp-write-idempotency.sql` + `erp-write.ts` DB 幂等 store | `npm run migrate`（**先于应用**） | 缺表/DB 不可用 → 写操作 `ERP_UNAVAILABLE`（fail-closed）；无 DB 时降级内存（单实例、重启失效） |
 
 `policyDigest` 变化（空 DB `policy` 表下）：`pol_9b7af5593095eb7f` → `pol_3bf27f1124c14219`
 （task-69）→ **`pol_9b4b303d0e2887cd`**（task-72 新增 `erp-operator` 工具门基线行后；
@@ -75,10 +77,13 @@ SELECT indexname FROM pg_indexes WHERE tablename = 'erp_audit_event' ORDER BY in
 -- 期望：erp_audit_event_chain_sequence_uq / _chain_hash_uq / _tenant_idx / _work_order_idx / _decision_idx / _pkey（共 6 个）
 SELECT conname FROM pg_constraint WHERE conrelid = 'erp_audit_event'::regclass ORDER BY conname;
 -- 期望：sequence/actor/outcome/type/mode/hash/policy_digest 等 CHECK
+SELECT to_regclass('public.erp_write_idempotency') AS erp_write_idempotency;   -- task-81，非 NULL
+SELECT indexname FROM pg_indexes WHERE tablename = 'erp_write_idempotency' ORDER BY indexname;
+-- 期望：erp_write_idempotency_pkey / _expiry_idx / _tenant_wo_idx
 ```
 
-迁移可重入：重复执行 `migration-v56` 不报错、不清空既有行（测试
-`p07-erp-audit-db.test.mjs`「migration-v56 可重入」用例覆盖）。
+迁移可重入：重复执行 `migration-v56` / `migration-v57` 不报错、不清空既有行（测试
+`p07-erp-audit-db.test.mjs`「migration-v56 可重入」、`p07-erp-write-approval-idempotency.test.mjs` 覆盖）。
 
 ---
 
@@ -148,10 +153,52 @@ VALUES ('kitting-operator', 'erp.work-order:*', 'erp.update_work_order_status', 
 - 租户 A 的该角色 → `PERMIT / EXPLICIT_ALLOW`；
 - 租户 B 的同角色 → `DENY / NO_MATCHING_POLICY`（不继承 A 的 `data_scope`）。
 
-### 3.4 写门（保持 task-67）
+### 3.4 写门（task-67 保留）
 
 - 工具门 PERMIT **不等于**写门 PERMIT：写工具还需 `erp.update_work_order_status` 的 DB allow + 审批单（默认要求）；
 - 缺审批 → `ERP_WRITE_APPROVAL_REQUIRED`，ERP 不写；缺写门 allow → `ERP_WRITE_DENIED`。
+
+### 3.5 写门审批强校验与幂等持久化（task-81 / E2E-2 D9·D11）
+
+**审批单强校验**（默认实现；契约 §6.3）：写门 join legacy `approval` 表（`governance/src/approvals.ts` 的
+`POST /approvals` + `POST /approvals/:id/decide` 流程），逐项校验：
+
+```sql
+SELECT id, requester, tool, status, decided_by, decided_at
+  FROM approval WHERE id = $1;   -- 例：id='1'
+-- 必须同时满足：status='approved' AND tool='erp.update_work_order_status'
+--               AND decided_by IS NOT NULL AND lower(btrim(decided_by)) <> lower(btrim(requester))
+```
+
+失败 → `ERP_WRITE_APPROVAL_INVALID`（403），`error.details.reasonCode` ∈
+`APPROVAL_NOT_FOUND / APPROVAL_NOT_APPROVED / APPROVAL_TOOL_MISMATCH / APPROVAL_REQUESTER_MISSING /
+APPROVAL_DECIDER_MISSING / APPROVAL_SOD_VIOLATION / APPROVAL_STORE_UNAVAILABLE`；不写 ERP、幂等键释放、审计 `DENIED`。
+
+- 无治理 DB（内存审计 sink / `DATABASE_URL` 缺失）→ 审批无法验证，**fail-closed**（不是“跳过审批”）；
+- legacy `approval` 表无撤销/过期列：非 `approved` 一律拒绝；显式撤销/过期列扩展 NOT RUN；
+- **E2E-2 的 `approval id=1` 是自审**（`requester=decided_by=00002018`），按 task-81 规则会被
+  `APPROVAL_SOD_VIOLATION` 拒绝；生产写必须由**第二人**创建并批准审批单。
+
+**幂等持久化**（migration-v57，契约 §6.4）：
+
+```sql
+SELECT to_regclass('public.erp_write_idempotency') AS erp_write_idempotency;   -- 非 NULL
+SELECT idempotency_key, work_order_no, target_status, state, error_code, created_at
+  FROM erp_write_idempotency ORDER BY created_at DESC LIMIT 10;
+-- 成功写：state='SUCCEEDED' 且 result_json 非空；失败写：state='FAILED'（同键重放 409，人工对账后换新键）
+```
+
+- 写服务在 DB 审计 sink 可用时默认使用 `erp_write_idempotency`：**跨进程/重启/多实例**一致；
+  同键同载荷重放返回首次结果（`replayed:true`）且不重复写；同键异载荷 → `ERP_IDEMPOTENCY_KEY_REUSED`（409）；
+- 无治理 DB 时降级为内存幂等（单实例、重启失效）；**生产必须保持 DB 可用**，否则重启后同键可被重复执行；
+- 迁移未执行时写操作会因缺表返回 `ERP_UNAVAILABLE`（fail-closed），修复方式是补跑迁移，不是绕过幂等。
+
+**W4 / W5 语义**（契约 §4.6）：
+
+- W4 已是目标状态：返回成功包络 `changed:false` + `reasonCode:"ALREADY_AT_TARGET_STATUS"`，审计 `UNCHANGED`，不写 ERP、
+  不要求授权/审批；该结果同样进入幂等表（同键重放返回同一 `changed:false`）；
+- W5 非法 target：`ERP_TARGET_STATUS_INVALID`（422），并**先落一条 `DENIED` 审计事件**
+  （`detail.validation="targetStatus"`），不写 ERP、不占幂等键。
 
 ---
 
@@ -594,6 +641,8 @@ docker run --rm --entrypoint sh eaagp-governance:buildcheck \
 |---|---|---|
 | 应用回归问题 | 回退到 task-68 版本（基线/DB sink 随之停用） | `erp_audit_event` / `authorization_decisions` 保留，不删表不删行 |
 | 审计表故障 | 先回退应用（内存 sink），再评估表 | 迁移记录保留；不提供 DROP 迁移 |
+| 审批强校验误拒 | 核对 `approval` 行（`status='approved'`、`tool`、`decided_by<>requester`）；应用回退会让默认校验退回“仅非空”（不安全，需审批） | `approval` 行不删；生产回退需安全评审 |
+| 幂等表故障 | 写操作会因缺表/查询失败返回 `ERP_UNAVAILABLE`（fail-closed）；补跑 v57 迁移，不要关闭幂等 | `erp_write_idempotency` 保留（含失败键，人工对账后换新键） |
 | 策略基线回退 | 回退代码（基线行消失，管理员回到默认拒绝） | DB 登记的普通角色 allow 需审批后 `DELETE FROM policy` |
 | mock 守卫/可观测回退 | **不建议单独回退**（会把生产退回“NODE_ENV 未设 → 守卫不生效”的不安全态）；如必须回退，至少保持 `NODE_ENV=production` 并切 `ERP_ADAPTER_MODE=real` + SecretRef | 无数据影响 |
 | dist 资产异常 | 按旧提交重新 `npm run build` | 纯文件替换 |
@@ -614,6 +663,7 @@ node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
 node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-mode-guard.test.mjs   # task-71：守卫矩阵/端点/401→405
 node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-mock.test.mjs test/p07-erp-adapter-negative.test.mjs test/p07-erp-kitting-skill.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-mcp-transport.test.mjs test/p07-erp-mcp-decisions-db.test.mjs test/p07-erp-tool-policy.test.mjs test/p07-erp-audit-db.test.mjs
+node --import tsx --test --test-concurrency=1 test/p07-erp-write-approval-idempotency.test.mjs   # task-81：审批矩阵/幂等/W4/W5（真实 embedded PG）
 node --import tsx --test --test-concurrency=1 test/index-entrypoint.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-dist-assets.test.mjs   # 真实跑 npm run build + dist 资产/入口校验
 node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/phase2-ontology-delivery-gate.test.mjs test/phase2-ontology-node-capability.test.mjs test/phase2-ontology-wiring.test.mjs test/p07-ontology-agent-read.test.mjs
@@ -657,6 +707,11 @@ E2E-1 通过后按 §4.4 移除并切 real。
   `DSH_MCP_GATEWAY_TOKEN(_FILE)` 注入修复 PEP `/gateway/mcp/check` 401，单测/回归已跑；真实 JWT、
   gateway 放行、ERP 读写与节点窗口仍待 E2E-1 执行）；
 - **外部审计系统 / WORM 锚点：NOT RUN**（链验证在治理面库内完成，未接 `audit_checkpoint` 外部锚点）；
+- **task-81 写门审批强校验 / 幂等持久化的生产验证：NOT RUN**（`approval` 表 join + `erp_write_idempotency`
+  已在 embedded PostgreSQL + 全量迁移下验证，见 `p07-erp-write-approval-idempotency.test.mjs`；
+  生产库迁移、真实审批单（第二人）与真实写窗口仍需 Manager 按 §10.6 协调）；
+- **E2E-2 `approval id=1` 已不可用于写**：该单 `requester=decided_by` 属自审，task-81 起返回
+  `APPROVAL_SOD_VIOLATION`（`ERP_WRITE_APPROVAL_INVALID`）；生产写需重新创建审批单并由第二人批准。
 - **真实 mock 例外移除后的真机窗口：NOT RUN**（E2E-1 通过后按 §4.4 执行）；
 - **开发机只读容器构建已验证**：`docker build -f Dockerfile .` exit 0，`COPY scripts` → `npm run build` →
   dist 资产门禁全通过；该镜像**未推送**，不作为生产验收；

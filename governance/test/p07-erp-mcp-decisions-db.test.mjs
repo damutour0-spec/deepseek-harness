@@ -88,6 +88,21 @@ async function seedPolicy(client) {
   }
 }
 
+/**
+ * task-81：写门审批默认 join legacy `approval` 表（status/tool/SoD）。
+ * 种子：id=901 已批准（requester≠decider）；id=902 自审（应被 SoD 拒绝）。
+ */
+async function seedApprovals(client) {
+  await client.query(
+    `INSERT INTO approval (id, requester, tool, reason, status, decided_by, decided_at)
+     VALUES (901, 'u-mcp-db', 'erp.update_work_order_status', 'task-81 seed', 'approved', 'u-mcp-approver', now())`,
+  );
+  await client.query(
+    `INSERT INTO approval (id, requester, tool, reason, status, decided_by, decided_at)
+     VALUES (902, 'u-mcp-db', 'erp.update_work_order_status', 'task-81 self-approval seed', 'approved', 'u-mcp-db', now())`,
+  );
+}
+
 const decisionRows = (requestId) => pool.query(
   `SELECT id, subject, resource, action, decision, reason, tenant_id, subject_kind, request_id,
           policy_version, policy_digest, environment, obligations
@@ -113,6 +128,7 @@ before(async () => {
   try {
     await applyMigrations(client);
     await seedPolicy(client);
+    await seedApprovals(client);
   } finally {
     await client.end();
   }
@@ -236,7 +252,7 @@ test('写工具 allow → 工具门 + 写门两行 PERMIT（真库），写门 d
     workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED,
     targetStatus: '4',
     idempotencyKey: 'db-write-allow-1',
-    approvalId: 'appr-db-1',
+    approvalId: '901',
   }, { actor: ACTOR, requestId });
   assert.equal(result.result.isError, false, JSON.stringify(result.result.structuredContent));
   assert.equal(result.result.structuredContent.changed, true);

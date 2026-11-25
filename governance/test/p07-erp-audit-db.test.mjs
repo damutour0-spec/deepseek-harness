@@ -90,6 +90,11 @@ async function seedPolicy(client) {
       [subject, resource, action, effect],
     );
   }
+  // task-81：写门审批默认 join legacy `approval` 表（approved + requester≠decider）。
+  await client.query(
+    `INSERT INTO approval (id, requester, tool, reason, status, decided_by, decided_at)
+     VALUES (903, 'u-audit-db', 'erp.update_work_order_status', 'task-81 audit seed', 'approved', 'u-audit-approver', now())`,
+  );
 }
 
 const auditEvent = (overrides = {}) => ({
@@ -278,11 +283,11 @@ test('写工具全链：工具门/写门决策行与 ERP 审计以 decisionId �
             workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED,
             targetStatus: '4',
             idempotencyKey: 'audit-flow-write-key-1',
-            approvalId: 'appr-audit-1',
+            approvalId: '903',
           },
         },
       },
-      { actor: ACTOR, requestId, approvalId: 'appr-audit-1' },
+      { actor: ACTOR, requestId, approvalId: '903' },
     );
     assert.equal(response.result.isError, false, JSON.stringify(response.result.structuredContent));
 
