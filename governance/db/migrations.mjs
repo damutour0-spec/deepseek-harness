@@ -126,13 +126,6 @@ export const migrations = [
   // 写服务在治理 DB 可用时默认使用，替代进程内内存（重启/多实例一致性）。
   // 依据 docs/contracts/phase2-erp-mcp-adapter.md §6.4、E2E-2 记录 D11。
   'migration-v57-p07-erp-write-idempotency.sql',
-  // EAAGP-PHASE2-P1 / P1-7：Runtime Identity（RIT）+ 双撤销 + 审计 actor 六字段（expand-only）。
-  // node 增 revocation_epoch（默认 1）；新增 runtime_identity_revocation / runtime_audit_event；
-  // erp_audit_event 补 runtime_identity/session_id/task_id/grant_id/delegated_by。
-  // 依据 docs/contracts/phase2-p1-runtime-identity-audit.md §3.3/§5、ADR-0018；
-  // 部署与回滚见 docs/ops/p1-7-runtime-identity-runbook.md。
-  // 注意：P1-2 的 asset-type 迁移为 v58，与本文件无依赖；合并顺序不改变本迁移语义。
-  'migration-v59-phase2-runtime-identity.sql',
   // EAAGP-PHASE2-P1 / P1-2（tool-asset-v2）：Tool 资产统一治理链路（expand-only）。
   // 追加 asset_type context/mcp-server、asset_type_schema eaagp.tool/v2 + knowledge/v2 + context/v1 +
   // mcp-server/v1、P1 evaluator/adapter；knowledge.manifest_type KB→KNOWLEDGE（数据更新，可回滚）；

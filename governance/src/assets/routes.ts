@@ -23,6 +23,7 @@ import {
 } from './share-grant-service.js';
 import { deprecateAssetVersion } from './version-lifecycle.js';
 import { registerAssetV2 } from '../asset-v2.js';
+import { registerToolAssetGovernanceRoutes } from '../tools/tool-governance.js';
 
 function denialTenant(req: any): string {
   const auth = req?.auth ?? {};
@@ -71,4 +72,9 @@ export function registerAssetIdentityRoutes(app: FastifyInstance, pool: Pool): v
   // 类型注册/查询/校验入口 + 最小 AssetPermission + AssetVersion 生命周期投影/审计补齐。
   // 只新增族与事件，不改既有资产路由语义（P0-1 §9.1）。
   registerAssetV2(app, pool);
+
+  // ==================== EAAGP-PHASE2-P1 / P1-2：Tool 资产治理 ====================
+  // 复用既有 Asset V2 freeze 路由（不新建资产体系）：freeze 前跑 Tool v2 / MCP Server v1 契约校验，
+  // freeze 后补齐类型投影；另加 tools-only BuildArtifact 与 Tool 版本只读视图。
+  registerToolAssetGovernanceRoutes(app, pool);
 }

@@ -29,6 +29,10 @@ import { compileOntology } from './ontology-compiler.js';
 import { ONTOLOGY_ERROR_CODES } from './ontology-diagnostics.js';
 import { ONTOLOGY_COMPILER_VERSION } from './ontology-schema.js';
 import type { OntologyDependencySnapshot } from './ontology-types.js';
+import {
+  MCP_SERVER_SCHEMA_VERSION, MCP_SERVER_VALIDATOR_ID, TOOL_SCHEMA_VERSION, TOOL_VALIDATOR_ID,
+  validateMcpServerV1Content, validateToolV2Content,
+} from './tools/tool-contract.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -541,6 +545,89 @@ function validateOntologyAssetTypeContent(
   return response;
 }
 
+/**
+ * P1-2 Tool v2 校验：内容契约 + provider 版本/类型/生命周期 + 两个 schema digest 复算。
+ * 校验失败时保持 P0-2 的 422 `ASSET_TYPE_CONTENT_INVALID` 响应形状，域内码放在 `details.code`。
+ */
+async function validateToolAssetTypeContent(
+  pool: Pool,
+  resolved: ResolvedTypeSchema,
+  content: unknown,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const assetId = isNonEmptyString(body.assetId) ? String(body.assetId).trim() : null;
+  try {
+    const normalized = await validateToolV2Content(pool, { assetId, content });
+    return {
+      code: resolved.type.code,
+      schemaVersion: resolved.schemaVersion,
+      validatorId: TOOL_VALIDATOR_ID,
+      valid: true,
+      diagnostics: [],
+      contentDigest: content === null || content === undefined ? null : digestContent(content),
+      toolContractDigest: normalized.contractDigest,
+      assetId: assetId ?? normalized.assetId,
+      inputDigest: normalized.inputDigest,
+      outputDigest: normalized.outputDigest,
+      permissionRef: normalized.permissionRef,
+      pdp: {
+        action: normalized.permissionRef,
+        resource: `${normalized.namespace}-tool:${normalized.runtimeToolName}`,
+      },
+      skeleton: false,
+    };
+  } catch (error: any) {
+    const response = {
+      code: resolved.type.code,
+      schemaVersion: resolved.schemaVersion,
+      validatorId: TOOL_VALIDATOR_ID,
+      valid: false,
+      domainCode: error?.code ?? null,
+      diagnostics: [{ stage: 'SEMANTIC', code: error?.code ?? ASSET_TYPE_CONTENT_INVALID_CODE, path: '/', message: error?.message ?? 'tool content is invalid', severity: 'ERROR' }],
+      contentDigest: content === null || content === undefined ? null : digestContent(content),
+      skeleton: false,
+    };
+    throw assetError(422, ASSET_TYPE_CONTENT_INVALID_CODE, 'asset content failed tool v2 validation', {
+      ...response, domainDetails: error?.details ?? null,
+    });
+  }
+}
+
+/** P1-2 MCP Server v1 校验：serverName/transport/引用/白名单/协议版本/secret 扫描。 */
+function validateMcpServerAssetTypeContent(
+  resolved: ResolvedTypeSchema,
+  content: unknown,
+): Record<string, unknown> {
+  try {
+    const normalized = validateMcpServerV1Content(content);
+    return {
+      code: resolved.type.code,
+      schemaVersion: resolved.schemaVersion,
+      validatorId: MCP_SERVER_VALIDATOR_ID,
+      valid: true,
+      diagnostics: [],
+      contentDigest: content === null || content === undefined ? null : digestContent(normalized),
+      serverName: normalized.serverName,
+      transport: normalized.transport,
+      skeleton: false,
+    };
+  } catch (error: any) {
+    const response = {
+      code: resolved.type.code,
+      schemaVersion: resolved.schemaVersion,
+      validatorId: MCP_SERVER_VALIDATOR_ID,
+      valid: false,
+      domainCode: error?.code ?? null,
+      diagnostics: [{ stage: 'SEMANTIC', code: error?.code ?? ASSET_TYPE_CONTENT_INVALID_CODE, path: '/', message: error?.message ?? 'mcp-server content is invalid', severity: 'ERROR' }],
+      contentDigest: content === null || content === undefined ? null : digestContent(content),
+      skeleton: false,
+    };
+    throw assetError(422, ASSET_TYPE_CONTENT_INVALID_CODE, 'asset content failed mcp-server v1 validation', {
+      ...response, domainDetails: error?.details ?? null,
+    });
+  }
+}
+
 /** POST /api/v1/asset-types/:code/validate —— 校验入口（ontology=P0-3 真校验；其余=结构骨架）。纯计算，不落库、不写审计。 */
 export async function validateAssetTypeContent(pool: Pool, req: any): Promise<Record<string, unknown>> {
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -549,6 +636,12 @@ export async function validateAssetTypeContent(pool: Pool, req: any): Promise<Re
   const content = body.content ?? body.value ?? body.source ?? null;
   if (resolved.type.code === 'ontology') {
     return validateOntologyAssetTypeContent(resolved, content, body, req);
+  }
+  if (resolved.type.code === 'tool' && resolved.schemaVersion === TOOL_SCHEMA_VERSION) {
+    return validateToolAssetTypeContent(pool, resolved, content, body);
+  }
+  if (resolved.type.code === 'mcp-server' && resolved.schemaVersion === MCP_SERVER_SCHEMA_VERSION) {
+    return validateMcpServerAssetTypeContent(resolved, content);
   }
   const diagnostics = structuralValidate(resolved.schema.json_schema, content, resolved.type.limits ?? {});
   const response = {

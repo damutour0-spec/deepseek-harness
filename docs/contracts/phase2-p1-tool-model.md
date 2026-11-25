@@ -9,6 +9,11 @@
 
 > **一句话**：Tool 是 Agent 可调用的**操作契约**，它引用一个 MCP Server 资产版本；MCP Server 是工具提供者；Connector 是到外部系统的连接与秘密引用。三者可组合但不可合并。
 
+> **实施注记（P1-2，2026-11-25）**：本契约的落地实现、digest 存储口径（`content_digest` vs `compiled_digest`）、
+> freeze 钩子、QMS mock 全链、`tool_invocations` 接线与偏差见
+> [`phase2-p1-tool-implementation-notes.md`](./phase2-p1-tool-implementation-notes.md)；
+> 切换真实 QMS 见 [`docs/ops/p1-tool-qms-runbook.md`](../ops/p1-tool-qms-runbook.md)。
+
 ## 1. 三个对象的边界（P1 冻结）
 
 | 对象 | 定义 | 权威 | 存什么 | 不存什么 |

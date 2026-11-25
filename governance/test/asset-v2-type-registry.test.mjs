@@ -108,16 +108,20 @@ after(async () => {
   try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
 });
 
-test('P0-2 Registry：首批四类型可查询，列表不含大 JSON Schema', async () => {
+test('P0-2 Registry：首批四类型 + P1 追加类型可查询，列表不含大 JSON Schema', async () => {
   const list = await call('GET', '/api/v1/asset-types');
   assert.equal(list.status, 200, JSON.stringify(list.body));
-  assert.deepEqual(list.body.items.map((item) => item.code), ['knowledge', 'ontology', 'skill', 'tool']);
-  assert.ok(list.body.items.every((item) => item.schemaVersions.length === 1));
+  // P0-2 四类型 + P1-2 v58 追加的 context / mcp-server（只追加、不覆盖 P0 行）。
+  assert.deepEqual(list.body.items.map((item) => item.code), ['context', 'knowledge', 'mcp-server', 'ontology', 'skill', 'tool']);
+  assert.ok(list.body.items.every((item) => item.schemaVersions.length >= 1));
   assert.ok(list.body.items.every((item) => item.jsonSchema === undefined));
   assert.deepEqual(list.body.items.find((item) => item.code === 'ontology').deliveryChannels, ['ARTIFACT']);
+  // P1-2：tool/knowledge 在 v1 骨架之上追加 v2；P0 指针仍指向 v1（历史解析口径不变）。
+  assert.deepEqual(list.body.items.find((item) => item.code === 'tool').schemaVersions.map((item) => item.schemaVersion), ['eaagp.tool/v1', 'eaagp.tool/v2']);
+  assert.equal(list.body.items.find((item) => item.code === 'knowledge').manifestType, 'KNOWLEDGE');
 
   const active = await call('GET', '/api/v1/asset-types?status=active');
-  assert.equal(active.body.items.length, 4);
+  assert.equal(active.body.items.length, 6);
   const invalid = await call('GET', '/api/v1/asset-types?status=retired');
   assert.equal(invalid.status, 400);
   assert.equal(invalid.body.error.code, 'ASSET_TYPE_INVALID');
@@ -156,28 +160,28 @@ test('P0-2 Registry：注册需要 platform admin（403 + 拒绝审计）', asyn
 
 test('P0-2 Registry：admin 注册新类型写 ast.type.register，重复注册幂等不重复记账', async () => {
   const body = {
-    code: 'context',
-    displayName: 'Context',
-    schemaVersion: 'eaagp.context/v1',
+    code: 'demo-type',
+    displayName: 'Demo Type',
+    schemaVersion: 'eaagp.demo-type/v1',
     contentModel: 'hybrid',
     manifestType: 'CONFIG',
     deliveryChannels: ['CONFIG'],
     lifecyclePolicy: { requiresApproval: false },
     limits: { sourceBytes: 262144, compiledBytes: 262144 },
     jsonSchema: { type: 'object', required: ['providerId'], properties: { providerId: { type: 'string' } } },
-    evaluators: [{ id: 'context.provider-check', version: '1' }],
-    adapters: [{ id: 'context-resolver', protocol: 'internal', capabilities: ['CONFIG'] }],
+    evaluators: [{ id: 'demo.provider-check', version: '1' }],
+    adapters: [{ id: 'demo-resolver', protocol: 'internal', capabilities: ['CONFIG'] }],
   };
   const created = await call('POST', '/api/v1/asset-types', { body });
   assert.equal(created.status, 200, JSON.stringify(created.body));
-  assert.equal(created.body.type.code, 'context');
+  assert.equal(created.body.type.code, 'demo-type');
   assert.equal(created.body.idempotentReplay, false);
   assert.equal(created.body.type.schemas.length, 1);
-  assert.deepEqual(created.body.type.evaluators.map((item) => item.evaluatorId), ['context.provider-check']);
-  assert.deepEqual(created.body.type.adapters.map((item) => item.adapterId), ['context-resolver']);
+  assert.deepEqual(created.body.type.evaluators.map((item) => item.evaluatorId), ['demo.provider-check']);
+  assert.deepEqual(created.body.type.adapters.map((item) => item.adapterId), ['demo-resolver']);
 
   const audits = (await rawPool.query(
-    "SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.type.register' AND outcome='SUCCEEDED' AND resource_id='context'",
+    "SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.type.register' AND outcome='SUCCEEDED' AND resource_id='demo-type'",
   )).rows[0].n;
   assert.equal(audits, 1);
 
@@ -185,21 +189,21 @@ test('P0-2 Registry：admin 注册新类型写 ast.type.register，重复注册�
   assert.equal(replay.status, 200, JSON.stringify(replay.body));
   assert.equal(replay.body.idempotentReplay, true);
   const afterReplay = (await rawPool.query(
-    "SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.type.register' AND outcome='SUCCEEDED' AND resource_id='context'",
+    "SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.type.register' AND outcome='SUCCEEDED' AND resource_id='demo-type'",
   )).rows[0].n;
   assert.equal(afterReplay, 1, 'idempotent replay must not write a second audit fact');
 });
 
 test('P0-2 Registry：冲突与非法 schemaVersion', async () => {
   const conflict = await call('POST', '/api/v1/asset-types', {
-    body: { code: 'context', displayName: 'Context Renamed', schemaVersion: 'eaagp.context/v1' },
+    body: { code: 'demo-type', displayName: 'Demo Renamed', schemaVersion: 'eaagp.demo-type/v1' },
   });
   assert.equal(conflict.status, 409, JSON.stringify(conflict.body));
   assert.equal(conflict.body.error.code, 'ASSET_TYPE_CONFLICT');
 
   const schemaConflict = await call('POST', '/api/v1/asset-types', {
     body: {
-      code: 'context', displayName: 'Context', schemaVersion: 'eaagp.context/v1',
+      code: 'demo-type', displayName: 'Demo Type', schemaVersion: 'eaagp.demo-type/v1',
       contentModel: 'hybrid', manifestType: 'CONFIG',
       jsonSchema: { type: 'object', required: ['differentField'] },
     },

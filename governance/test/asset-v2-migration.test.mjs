@@ -83,8 +83,11 @@ before(async () => {
 
   const { migrations } = await import('../db/migrations.mjs');
   assert.ok(migrations.includes(V53), 'P0-2 migration must be registered in db/migrations.mjs');
+  // P1-2 的 v58 依赖 v53 已建立的 asset_type* 表，不能在 v53 之前应用；本测试只验证 v53，
+  // 因此先排除 v53 及其后置 P1 迁移（v58 的注册/回填由 p1-tool-asset-v2.test.mjs 覆盖）。
+  const P1_MIGRATIONS = new Set(['migration-v58-p1-asset-types.sql']);
   // 1. 先应用 P0-2 之前的全量迁移（模拟生产存量库）。
-  await applyFiles(client, migrations.filter((file) => file !== V53));
+  await applyFiles(client, migrations.filter((file) => file !== V53 && !P1_MIGRATIONS.has(file)));
 
   // 2. 旧数据夹具（迁移前形态：只有 kind/eval_status/status，没有 lifecycle_state）。
   await client.query(`INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, current_version)

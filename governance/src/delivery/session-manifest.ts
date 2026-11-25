@@ -128,6 +128,24 @@ export interface BuildSessionManifestResult {
 const MAX_SESSION_ENTRIES = 256;
 const MAX_MANIFEST_BYTES = 256 * 1024;
 const ENTRY_TYPES = new Set<EntryType>(['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY']);
+/** P0 历史 Entry 类型：只读兼容（历史 Manifest 仍可验签），P1 新构建禁止产出。 */
+export const LEGACY_ENTRY_TYPES = Object.freeze(['KB', 'MEMORY'] as const);
+export const LEGACY_ENTRY_TYPE_FORBIDDEN = 'MF_LEGACY_ENTRY_TYPE_FORBIDDEN';
+
+/**
+ * P1 新产物门：KB/MEMORY 只允许出现在历史 Manifest（由 `verifySessionManifest` 读取），
+ * 新构建（RolePackage→BuildArtifact→ReleaseManifest）不得产出。
+ * P1-2 只提供可执行断言；接线点是 P1-5 的构建映射（`asset-production.ts` 当前禁止修改，O-03）。
+ */
+export function assertNoLegacyEntryTypes(entries: unknown): void {
+  if (!Array.isArray(entries)) return;
+  for (const [index, entry] of entries.entries()) {
+    if (entry && typeof entry === 'object' && (LEGACY_ENTRY_TYPES as readonly string[]).includes(String((entry as any).type))) {
+      fail(422, LEGACY_ENTRY_TYPE_FORBIDDEN,
+        `entries[${index}].type ${String((entry as any).type)} is a legacy-only alias (KB/MEMORY); new builds must emit KNOWLEDGE/CONTEXT`);
+    }
+  }
+}
 const DELIVERY_BY_TYPE: Record<EntryType, DeliveryChannel[]> = {
   ROLE: ['CONFIG'],
   SKILL: ['ARTIFACT'],
