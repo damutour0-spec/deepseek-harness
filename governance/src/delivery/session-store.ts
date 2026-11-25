@@ -24,6 +24,7 @@ import {
   getDshResourceTrustedKey,
 } from '../flt-dsh-resource.js';
 import { buildSessionManifest, type UsageGrantSnapshot } from './session-manifest.js';
+import { attachGrantKnowledgeCapabilities } from './grant-knowledge.js';
 import { getNodeCapabilitiesForResource } from './node-capabilities.js';
 import { extractOntologyLoads, persistOntologyLoads } from './ontology-load-report.js';
 import { validateReadyEvidence, type ReadyEvidenceValidation } from './ready-evidence.js';
@@ -262,6 +263,9 @@ export async function createSession(pool: Pool, input: CreateSessionInput): Prom
     if (isGrantFailure(error)) throw error;
     throw error;
   }
+  // P1-5：Grant 第 5 维 knowledge 由 DELIV 只读投影补充（market/grant.ts 的所有权与投影在 MKT 侧，
+  // 见 delivery/grant-knowledge.ts 头注释）。无 knowledge 的历史 Grant 保持快照形状不变。
+  grant = await attachGrantKnowledgeCapabilities(pool, grant);
 
   const grantPositions = grant.subject?.orgPositionIds ?? [];
   if (!grantPositions.includes(input.orgPositionId)) {

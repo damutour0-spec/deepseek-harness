@@ -35,6 +35,7 @@ import {
   type SessionView,
 } from './session-store.js';
 import { registerLeaseRenewal } from './lease-renewal.js';
+import { registerRuntimeResolve } from './runtime-resolve.js';
 import {
   recordSessionAuthorizationDecision,
   requestDecisionResource,
@@ -773,4 +774,8 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
 
   // C2-3（task-14）：执行期 Lease 续租端点（节点身份 mTLS + 会话资源门禁 + 幂等 + 宽限）。
   registerLeaseRenewal(app, pool);
+  // P1-5：Manifest KNOWLEDGE/CONTEXT REFERENCE 的运行期解析（10 检查点，RIT-only）。
+  // 注册点放在既有 `registerDeliverySessions` 内，避免改 `src/index.ts` 的装配（该文件不在本卡可改范围）；
+  // 路由安全登记（src/route-security.ts）同属所有权边界，见实施注记 §8。
+  registerRuntimeResolve(app, pool);
 }

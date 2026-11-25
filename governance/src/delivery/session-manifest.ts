@@ -24,12 +24,20 @@ import {
 } from './schema.js';
 import { buildSessionLease, type SessionLease } from './session-lease.js';
 import {
+  CONTEXT_PROVIDER_NODE_CAPABILITY,
+  KNOWLEDGE_REFERENCE_NODE_CAPABILITY,
+  contextProviderDeliveryForNode,
+  contextProviderDeliveryLimitation,
+  knowledgeReferenceDeliveryForNode,
+  knowledgeReferenceDeliveryLimitation,
   ontologyDeliveryForNode,
   ontologyDeliveryLimitation,
 } from './capabilities.js';
 
-export type EntryType = 'ROLE' | 'SKILL' | 'TOOL' | 'KB' | 'POLICY' | 'MODEL' | 'MEMORY' | 'RUNTIME' | 'ONTOLOGY';
+export type EntryType = 'ROLE' | 'SKILL' | 'TOOL' | 'KB' | 'POLICY' | 'MODEL' | 'MEMORY' | 'RUNTIME' | 'ONTOLOGY' | 'KNOWLEDGE' | 'CONTEXT';
 export type DeliveryChannel = 'CONFIG' | 'ARTIFACT' | 'GATEWAY' | 'CONNECTOR' | 'REFERENCE';
+/** P1-5：REFERENCE 通道的 Entry 类型（无正文，只固定「哪份资产的哪个版本/构建/Provider」）。 */
+export type ReferenceEntryType = 'KNOWLEDGE' | 'CONTEXT';
 
 /**
  * P0-5b：ONTOLOGY 下发 gate 的既有环境变量开关从 `capabilities.ts` 重导出（兼容既有导入方）。
@@ -44,6 +52,17 @@ export interface ManifestEntry {
   digest: string;
   delivery: DeliveryChannel;
   mandatory: boolean;
+  /**
+   * P1-5（契约 §1.1）：REFERENCE Entry 的冻结字段。KNOWLEDGE/CONTEXT 必填；
+   * 历史 Entry（ROLE/SKILL/TOOL/POLICY/MODEL/RUNTIME/ONTOLOGY）不要求。
+   * `ref`/`version`/`mandatory` 仍是权威 P0 字段，P1 只做「超集 + 等值约束」。
+   */
+  assetId?: string;
+  assetVersionId?: string;
+  indexBuildId?: string | null;
+  providerRef?: string;
+  accessScope?: string;
+  required?: boolean;
   metadata?: Record<string, any>;
 }
 
@@ -52,6 +71,11 @@ export interface CapabilitySet {
   tools: string[];
   contexts: string[];
   dataScopes: string[];
+  /**
+   * P1-5 第 5 维：`<assetId>@<version>` 形式的 KNOWLEDGE 能力。
+   * **仅当 Grant 声明了 knowledge 能力时输出**（历史 Grant / SessionManifest 逐字节不变）。
+   */
+  knowledge?: string[];
 }
 
 export interface UsageGrantSnapshot {
@@ -111,6 +135,14 @@ export interface BuildSessionManifestInput {
    * 未传时按节点 capability → 环境变量 `EAAGP_ONTOLOGY_DELIVERY` 判定。
    */
   ontologyDelivery?: boolean;
+  /**
+   * P1-5：KNOWLEDGE / CONTEXT Entry 下发开关（显式覆盖，优先级最高）。
+   * 未传时按节点 capability（`knowledge.reference.v1` / `context.provider.v1`）→ 环境变量（默认关闭）判定。
+   */
+  knowledgeDelivery?: boolean;
+  contextProviderDelivery?: boolean;
+  /** 环境变量来源（默认 process.env；测试可注入，避免污染进程环境）。 */
+  env?: NodeJS.ProcessEnv;
   signing: SigningConfig;
   /** 契约 §2.2 用途隔离：Lease 应与 Manifest 使用不同密钥；未提供时回退到 signing（仅隔离开发环境）。 */
   leaseSigning?: SigningConfig;
@@ -127,10 +159,41 @@ export interface BuildSessionManifestResult {
 
 const MAX_SESSION_ENTRIES = 256;
 const MAX_MANIFEST_BYTES = 256 * 1024;
-const ENTRY_TYPES = new Set<EntryType>(['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY']);
+const ENTRY_TYPES = new Set<EntryType>([
+  'ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY', 'KNOWLEDGE', 'CONTEXT',
+]);
 /** P0 历史 Entry 类型：只读兼容（历史 Manifest 仍可验签），P1 新构建禁止产出。 */
 export const LEGACY_ENTRY_TYPES = Object.freeze(['KB', 'MEMORY'] as const);
 export const LEGACY_ENTRY_TYPE_FORBIDDEN = 'MF_LEGACY_ENTRY_TYPE_FORBIDDEN';
+
+/** 契约 §1.1：`providerRef` 冻结正则（name 不含点；版本部分逐字 `major.minor.patch`）。 */
+export const MANIFEST_PROVIDER_REF_PATTERN = /^[a-z][a-z0-9-]{1,63}@[0-9]+\.[0-9]+\.[0-9]+$/;
+/** 契约 §1.4：`accessScope` 语法（声明性，不是授权）。 */
+export const MANIFEST_ACCESS_SCOPE_PATTERN = /^(tenant|data-scope|org-position|user):[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
+/** 契约 §1.5：`metadata` 体量上限（>8 KiB → MF_INVALID_ENTRY）。 */
+export const MAX_REFERENCE_ENTRY_METADATA_BYTES = 8 * 1024;
+/** 契约 §1.5：允许的 metadata 键（白名单；其它键忽略且不参与 digest 语义）。 */
+export const REFERENCE_ENTRY_METADATA_KEYS: Readonly<Record<ReferenceEntryType, readonly string[]>> = Object.freeze({
+  KNOWLEDGE: Object.freeze(['schemaVersion', 'indexBuildDigest', 'retrievalMode', 'aclRef', 'contentLanguage', 'note']),
+  CONTEXT: Object.freeze(['schemaVersion', 'supportedSections', 'freshnessSeconds', 'sourceKind', 'note']),
+});
+/** 契约 §1.5 禁止项：正文 / chunk / endpoint / secret / 用户清单。命中即拒绝（fail-closed）。 */
+const FORBIDDEN_METADATA_KEYS = new Set([
+  'text', 'content', 'body', 'chunks', 'chunk', 'endpoint', 'secret', 'secrets', 'credential', 'credentials',
+  'users', 'userlist', 'documenttext',
+]);
+
+/** `accessScope` 解析（语法已由 normalize 校验；不可解析 → null，调用方 fail-closed）。 */
+export function parseAccessScope(scope: string): { kind: 'tenant' | 'data-scope' | 'org-position' | 'user'; value: string } | null {
+  const match = MANIFEST_ACCESS_SCOPE_PATTERN.exec(String(scope ?? '').trim());
+  if (!match) return null;
+  const kind = match[1] as 'tenant' | 'data-scope' | 'org-position' | 'user';
+  return { kind, value: String(scope).trim().slice(kind.length + 1) };
+}
+
+export function isReferenceEntryType(type: unknown): type is ReferenceEntryType {
+  return type === 'KNOWLEDGE' || type === 'CONTEXT';
+}
 
 /**
  * P1 新产物门：KB/MEMORY 只允许出现在历史 Manifest（由 `verifySessionManifest` 读取），
@@ -158,6 +221,9 @@ const DELIVERY_BY_TYPE: Record<EntryType, DeliveryChannel[]> = {
   RUNTIME: ['CONFIG'],
   // P0-4：Ontology compiled JSON 只经 ARTIFACT 下发（GATEWAY/CONNECTOR 是工具通道，不是语义交付）。
   ONTOLOGY: ['ARTIFACT'],
+  // P1-5：KNOWLEDGE/CONTEXT 只经 REFERENCE 下发（无正文；正文由 Provider 在运行期按授权解析）。
+  KNOWLEDGE: ['REFERENCE'],
+  CONTEXT: ['REFERENCE'],
 };
 const DEFAULT_MANDATORY: Record<EntryType, boolean> = {
   ROLE: true,
@@ -169,9 +235,99 @@ const DEFAULT_MANDATORY: Record<EntryType, boolean> = {
   MEMORY: false,
   RUNTIME: true,
   ONTOLOGY: true,
+  KNOWLEDGE: false,
+  CONTEXT: true,
 };
 
 const ONTOLOGY_SCHEMA_VERSION_PATTERN = /^eaagp\.ontology\/v[0-9]+$/;
+
+function referenceEntryErrorCode(type: ReferenceEntryType): string {
+  return type === 'KNOWLEDGE' ? 'MF_INVALID_KNOWLEDGE_ENTRY' : 'MF_INVALID_CONTEXT_ENTRY';
+}
+
+/**
+ * 契约 §1.1/§2：KNOWLEDGE/CONTEXT Entry 的**纯结构**校验（无 DB）。
+ * 数据库事实（版本存在性/租户一致/构建状态/Provider 绑定）由生产者与签发前检查在 §7 错误码上完成；
+ * 本函数只保证形状与等值约束，pure function 单测可离线覆盖（契约 MF-15）。
+ */
+function normalizeReferenceEntry(
+  raw: any,
+  index: number,
+  type: ReferenceEntryType,
+  mandatory: boolean,
+): { assetId: string; assetVersionId: string; indexBuildId: string | null; providerRef: string; accessScope: string; required: boolean; metadata?: Record<string, any> } {
+  const code = referenceEntryErrorCode(type);
+  const assetId = typeof raw.assetId === 'string' ? raw.assetId.trim() : '';
+  if (!assetId) fail(422, code, `entries[${index}].assetId is required for ${type} entries`);
+  if (assetId !== raw.ref) {
+    fail(422, 'MF_ASSET_ID_REF_MISMATCH', `entries[${index}].assetId ${assetId} must equal ref ${String(raw.ref)} (P0 compatibility field)`);
+  }
+  const assetVersionId = typeof raw.assetVersionId === 'string' ? raw.assetVersionId.trim() : '';
+  if (!assetVersionId) fail(422, code, `entries[${index}].assetVersionId is required for ${type} entries`);
+  const expectedVersionId = `${raw.ref}@${raw.version}`;
+  if (assetVersionId !== expectedVersionId) {
+    fail(422, 'MF_ENTRY_VERSION_LABEL_MISMATCH',
+      `entries[${index}].assetVersionId ${assetVersionId} must equal <ref>@<version> (${expectedVersionId})`);
+  }
+  // CONTEXT 必须显式声明 indexBuildId:null（键必须存在），KNOWLEDGE 必须非空：默认值会掩盖生产端漏填。
+  if (!Object.prototype.hasOwnProperty.call(raw, 'indexBuildId')) {
+    fail(422, code, `entries[${index}].indexBuildId key is required (${type === 'CONTEXT' ? 'must be null' : 'knowledge index build id'})`);
+  }
+  let indexBuildId: string | null;
+  if (type === 'KNOWLEDGE') {
+    if (typeof raw.indexBuildId !== 'string' || !raw.indexBuildId.trim()) {
+      fail(422, code, `KNOWLEDGE entry ${raw.ref} requires a non-null indexBuildId (knowledge_index_build reference)`);
+    }
+    indexBuildId = raw.indexBuildId.trim();
+  } else {
+    if (raw.indexBuildId !== null) {
+      fail(422, code, `CONTEXT entry ${raw.ref} must declare indexBuildId=null (context providers are not index built)`);
+    }
+    indexBuildId = null;
+  }
+  const providerRef = typeof raw.providerRef === 'string' ? raw.providerRef.trim() : '';
+  if (!providerRef) fail(422, code, `entries[${index}].providerRef is required for ${type} entries`);
+  if (!MANIFEST_PROVIDER_REF_PATTERN.test(providerRef)) {
+    fail(422, 'MF_PROVIDER_REF_INVALID', `entries[${index}].providerRef ${providerRef} must match <name>@<major.minor.patch>`);
+  }
+  const accessScope = typeof raw.accessScope === 'string' ? raw.accessScope.trim() : '';
+  if (!accessScope) fail(422, code, `entries[${index}].accessScope is required for ${type} entries`);
+  if (!MANIFEST_ACCESS_SCOPE_PATTERN.test(accessScope)) {
+    fail(422, 'MF_ACCESS_SCOPE_INVALID',
+      `entries[${index}].accessScope must match tenant:|data-scope:|org-position:|user:<id> (declaration, not authorization)`);
+  }
+  const required = raw.required === undefined ? DEFAULT_MANDATORY[type] : raw.required;
+  if (typeof required !== 'boolean') fail(422, code, `entries[${index}].required must be boolean when present`);
+  if (required !== mandatory) {
+    fail(422, 'MF_REQUIRED_ENTRY_MISMATCH',
+      `entries[${index}].required ${required} must equal the P0 compatibility field mandatory ${mandatory}`);
+  }
+
+  // metadata（有界、非权威、白名单）：未知键丢弃；禁止正文/秘密；>8 KiB 拒绝。
+  let metadata: Record<string, any> | undefined;
+  if (raw.metadata !== undefined && raw.metadata !== null) {
+    if (typeof raw.metadata !== 'object' || Array.isArray(raw.metadata)) {
+      fail(422, code, `entries[${index}].metadata must be an object for ${type} entries`);
+    }
+    const keys = Object.keys(raw.metadata);
+    for (const key of keys) {
+      if (FORBIDDEN_METADATA_KEYS.has(String(key).toLowerCase())) {
+        fail(422, code, `entries[${index}].metadata.${key} is forbidden (no body/chunk/endpoint/secret/user list may be referenced)`);
+      }
+    }
+    if (Buffer.byteLength(JSON.stringify(raw.metadata), 'utf8') > MAX_REFERENCE_ENTRY_METADATA_BYTES) {
+      fail(422, 'MF_INVALID_ENTRY', `entries[${index}].metadata exceeds the ${MAX_REFERENCE_ENTRY_METADATA_BYTES} byte limit`);
+    }
+    const allowed = REFERENCE_ENTRY_METADATA_KEYS[type];
+    metadata = {};
+    for (const key of keys) {
+      if (allowed.includes(key)) metadata[key] = raw.metadata[key];
+    }
+    if (metadata.indexBuildDigest !== undefined) assertDigest(metadata.indexBuildDigest);
+    if (Object.keys(metadata).length === 0) metadata = undefined;
+  }
+  return { assetId, assetVersionId, indexBuildId, providerRef, accessScope, required, ...(metadata ? { metadata } : {}) };
+}
 
 function newId(prefix: string): string {
   return `${prefix}.${Date.now()}.${randomUUID().slice(0, 8)}`;
@@ -216,6 +372,8 @@ function normalizeEntry(raw: any, index: number): ManifestEntry {
   }
   const mandatory = raw.mandatory === undefined ? DEFAULT_MANDATORY[type] : raw.mandatory;
   if (typeof mandatory !== 'boolean') fail(422, 'MF_INVALID_ENTRY', `entries[${index}].mandatory must be boolean`);
+  // P1-5：KNOWLEDGE/CONTEXT 的冻结字段 + P0 等值约束（assetId=ref / assetVersionId=ref@version / required=mandatory）。
+  const reference = isReferenceEntryType(type) ? normalizeReferenceEntry(raw, index, type, mandatory) : null;
   return {
     type,
     ref: raw.ref,
@@ -223,7 +381,8 @@ function normalizeEntry(raw: any, index: number): ManifestEntry {
     digest,
     delivery,
     mandatory,
-    ...(raw.metadata && typeof raw.metadata === 'object' ? { metadata: raw.metadata } : {}),
+    ...(reference ?? {}),
+    ...(raw.metadata && typeof raw.metadata === 'object' && !reference ? { metadata: raw.metadata } : {}),
   };
 }
 
@@ -244,17 +403,20 @@ export function normalizeManifestEntries(rawEntries: unknown): ManifestEntry[] {
   return entries;
 }
 
-function capabilityIndex(entries: ManifestEntry[]): { skills: Set<string>; tools: Set<string>; contexts: Set<string> } {
+function capabilityIndex(entries: ManifestEntry[]): { skills: Set<string>; tools: Set<string>; knowledge: Set<string>; contexts: Set<string> } {
   const skills = new Set<string>();
   const tools = new Set<string>();
+  const knowledge = new Set<string>();
   const contexts = new Set<string>();
   for (const entry of entries) {
     const cap = `${entry.ref}@${entry.version}`;
     if (entry.type === 'SKILL') skills.add(cap);
     else if (entry.type === 'TOOL') tools.add(cap);
-    else if (entry.type === 'MEMORY') contexts.add(cap);
+    // P1-5：KNOWLEDGE 有独立能力维度；MEMORY 是 CONTEXT 的历史别名（只读兼容）。
+    else if (entry.type === 'KNOWLEDGE') knowledge.add(cap);
+    else if (entry.type === 'MEMORY' || entry.type === 'CONTEXT') contexts.add(cap);
   }
-  return { skills, tools, contexts };
+  return { skills, tools, knowledge, contexts };
 }
 
 function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys?: TrustedKey[]): string {
@@ -309,9 +471,17 @@ function assertGrantEligible(grant: UsageGrantSnapshot, principal: SessionPrinci
   }
 }
 
-function effectiveCapabilities(grant: UsageGrantSnapshot, entries: ManifestEntry[], limitations: string[]): CapabilitySet {
+function effectiveCapabilities(
+  grant: UsageGrantSnapshot,
+  releaseEntries: ManifestEntry[],
+  deliveredEntries: ManifestEntry[],
+  limitations: string[],
+): CapabilitySet {
   const allowed = grant.allowedCapabilities ?? {};
-  const releaseIndex = capabilityIndex(entries);
+  // 越界（escalation）永远对**ReleaseManifest 全量**判定：节点能力门只裁剪会话，
+  // 不能把「Release 已声明但节点装载不了」误判成 Grant 越界。
+  const releaseIndex = capabilityIndex(releaseEntries);
+  const deliveredIndex = capabilityIndex(deliveredEntries);
   const dimensions: Array<['skills' | 'tools' | 'contexts', Set<string>]> = [
     ['skills', releaseIndex.skills],
     ['tools', releaseIndex.tools],
@@ -330,12 +500,64 @@ function effectiveCapabilities(grant: UsageGrantSnapshot, entries: ManifestEntry
     }
     result[dimension] = [...requested];
   }
+  // P1-5 第 5 维（契约 §2.2）：与 skills/tools 同口径做「Grant ⊆ Release」越界检查；
+  // 空 knowledge 不输出该键，保证历史 Grant / SessionManifest 的 canonical 形状逐字节不变。
+  const requestedKnowledge = Array.isArray(allowed.knowledge) ? allowed.knowledge : [];
+  for (const capability of requestedKnowledge) {
+    if (typeof capability !== 'string' || !capability.includes('@')) {
+      fail(409, 'SM_CAPABILITY_ESCALATION', `grant knowledge capability ${String(capability)} is not an exact ref@version`);
+    }
+    if (!releaseIndex.knowledge.has(capability)) {
+      fail(409, 'SM_CAPABILITY_ESCALATION', `knowledge capability ${capability} is not declared by ReleaseManifest`);
+    }
+  }
+  // 输出只包含**本会话实际下发**的 knowledge（能力只减不增）：节点能力门/未授权裁剪后不得回显。
+  const deliveredKnowledge = requestedKnowledge.filter((capability) => deliveredIndex.knowledge.has(capability));
+  if (deliveredKnowledge.length) result.knowledge = deliveredKnowledge;
   result.dataScopes = Array.isArray(allowed.dataScopes) ? [...allowed.dataScopes] : [];
   // ReleaseManifest v1 没有冻结 capabilityManifest/dataScope 清单；数据范围只能取 Grant，
   // 不能声称完成了 release ∩ tenantPolicy 交集。该限制写入结果并在评审中登记。
   limitations.push('dataScopeIntersection: ReleaseManifest v1 has no frozen capabilityManifest/dataScopes; effective dataScopes are grant-only');
   limitations.push('tenantPolicyIntersection: tenant policy source is not implemented in this slice');
   return result;
+}
+
+/**
+ * 契约 §1.4 / 检查点 S3：签发时校验 `accessScope` 声明与 session 上下文一致。
+ * 注意语义——通过本检查不代表授权，运行期每次检索仍过 PDP（Reference ≠ 权限绕过）。
+ */
+function assertReferenceEntryAccessScope(
+  entry: ManifestEntry,
+  context: { tenantId: string; principal: SessionPrincipal; grant: UsageGrantSnapshot },
+): void {
+  const scope = parseAccessScope(String(entry.accessScope ?? ''));
+  if (!scope) fail(422, 'MF_ACCESS_SCOPE_INVALID', `${entry.type} entry ${entry.ref} has an invalid accessScope`);
+  if (scope.kind === 'tenant') {
+    if (scope.value !== context.tenantId) {
+      fail(409, 'MF_ACCESS_SCOPE_MISMATCH',
+        `${entry.type} entry ${entry.ref} declares tenant:${scope.value} but the release tenant is ${context.tenantId}`);
+    }
+    return;
+  }
+  if (scope.kind === 'data-scope') {
+    const granted = (context.grant.allowedCapabilities?.dataScopes ?? []).map(String);
+    if (!granted.includes(scope.value)) {
+      fail(409, 'MF_ACCESS_SCOPE_NOT_GRANTED',
+        `${entry.type} entry ${entry.ref} declares data-scope:${scope.value} which the grant does not allow`);
+    }
+    return;
+  }
+  if (scope.kind === 'org-position') {
+    if (!context.principal.orgPositionIds.includes(scope.value)) {
+      fail(409, 'MF_ACCESS_SCOPE_MISMATCH',
+        `${entry.type} entry ${entry.ref} declares org-position:${scope.value} which the principal does not hold`);
+    }
+    return;
+  }
+  if (scope.kind === 'user' && scope.value !== context.principal.userId) {
+    fail(409, 'MF_ACCESS_SCOPE_MISMATCH',
+      `${entry.type} entry ${entry.ref} declares user:${scope.value} which is not the session principal`);
+  }
 }
 
 function runtimeView(entries: ManifestEntry[]): {
@@ -380,16 +602,73 @@ export function buildSessionManifest(input: BuildSessionManifestInput): BuildSes
 
   // P0-5b capability gate：显式开关 > 节点 capability > 环境变量。过滤只减不增，
   // 且被过滤的 Entry 必须在 limitations 中可见，避免“静默丢弃 mandatory”。
+  const env = input.env ?? process.env;
   const releaseEntries = normalizeManifestEntries(releaseManifest.entries);
-  const ontologyDelivery = input.ontologyDelivery ?? ontologyDeliveryForNode(input.nodeCapabilities, process.env);
+  const ontologyDelivery = input.ontologyDelivery ?? ontologyDeliveryForNode(input.nodeCapabilities, env);
+  // P1-5：KNOWLEDGE/CONTEXT 的节点能力门（knowledge.reference.v1 / context.provider.v1）。
+  const knowledgeDelivery = input.knowledgeDelivery ?? knowledgeReferenceDeliveryForNode(input.nodeCapabilities, env);
+  const contextDelivery = input.contextProviderDelivery ?? contextProviderDeliveryForNode(input.nodeCapabilities, env);
+
   const withheldOntology = ontologyDelivery ? [] : releaseEntries.filter((entry) => entry.type === 'ONTOLOGY');
-  const entries = withheldOntology.length
-    ? releaseEntries.filter((entry) => entry.type !== 'ONTOLOGY')
-    : releaseEntries;
+  const withheldKnowledge = knowledgeDelivery ? [] : releaseEntries.filter((entry) => entry.type === 'KNOWLEDGE');
+  const withheldContext = contextDelivery ? [] : releaseEntries.filter((entry) => entry.type === 'CONTEXT');
+  // 契约 §5.3：KNOWLEDGE/CONTEXT 的 required Entry 在能力门被裁掉时**签发失败**（知识证据是场景 A 的必需输入）；
+  // ONTOLOGY 保持 P0 语义（required 也降级为 limitation），不改变既有会话行为。
+  for (const entry of [...withheldKnowledge, ...withheldContext]) {
+    if (entry.required === true || entry.mandatory === true) {
+      fail(409, 'SM_REQUIRED_ENTRY_UNAVAILABLE',
+        `required ${entry.type} entry ${entry.ref} cannot be delivered: node capability gate is OFF`, {
+          entryRef: entry.ref,
+          entryType: entry.type,
+          assetVersionId: entry.assetVersionId ?? null,
+          requiredCapability: entry.type === 'KNOWLEDGE' ? KNOWLEDGE_REFERENCE_NODE_CAPABILITY : CONTEXT_PROVIDER_NODE_CAPABILITY,
+        });
+    }
+  }
+  const withheldKeys = new Set([...withheldOntology, ...withheldKnowledge, ...withheldContext]
+    .map((entry) => `${entry.type}|${entry.ref}`));
+  let entries = withheldKeys.size ? releaseEntries.filter((entry) => !withheldKeys.has(`${entry.type}|${entry.ref}`)) : releaseEntries;
   if (withheldOntology.length) {
     limitations.push(ontologyDeliveryLimitation(withheldOntology.length, input.nodeCapabilities));
   }
-  const capabilities = effectiveCapabilities(input.grant, entries, limitations);
+  if (withheldKnowledge.length) {
+    limitations.push(knowledgeReferenceDeliveryLimitation(withheldKnowledge.map((entry) => entry.ref), input.nodeCapabilities));
+  }
+  if (withheldContext.length) {
+    limitations.push(contextProviderDeliveryLimitation(withheldContext.map((entry) => entry.ref), input.nodeCapabilities));
+  }
+
+  // 契约 §1.4（检查点 S3）：accessScope 只是「引用声明自己面向谁」，签发时与 tenant/Grant/Principal 比对；
+  // 运行期仍以 PDP + Provider ACL 为准（Reference ≠ 权限绕过）。
+  for (const entry of entries) {
+    if (isReferenceEntryType(entry.type)) {
+      assertReferenceEntryAccessScope(entry, { tenantId, principal: input.principal, grant: input.grant });
+    }
+  }
+
+  // 契约 §2.2（P1-5 能力门）：Grant 未声明该 KNOWLEDGE 能力 → required 签发失败 / 非 required 裁掉并记 limitation。
+  const grantedKnowledge = new Set((input.grant.allowedCapabilities?.knowledge ?? []).map(String));
+  const ungrantedKnowledge = entries.filter((entry) => entry.type === 'KNOWLEDGE' && !grantedKnowledge.has(`${entry.ref}@${entry.version}`));
+  for (const entry of ungrantedKnowledge) {
+    if (entry.required === true || entry.mandatory === true) {
+      fail(409, 'SM_KNOWLEDGE_NOT_GRANTED',
+        `grant ${input.grant.grantId} does not declare knowledge capability ${entry.ref}@${entry.version}; required entries fail closed`, {
+          entryRef: entry.ref,
+          assetId: entry.assetId ?? entry.ref,
+          capability: `${entry.ref}@${entry.version}`,
+          grantId: input.grant.grantId,
+        });
+    }
+  }
+  if (ungrantedKnowledge.length) {
+    const keys = new Set(ungrantedKnowledge.map((entry) => `${entry.type}|${entry.ref}`));
+    entries = entries.filter((entry) => !keys.has(`${entry.type}|${entry.ref}`));
+    limitations.push(
+      `knowledgeGrant: SM_KNOWLEDGE_NOT_GRANTED withheld ${ungrantedKnowledge.length} optional KNOWLEDGE entr${ungrantedKnowledge.length === 1 ? 'y' : 'ies'} `
+      + `(${ungrantedKnowledge.map((entry) => entry.assetId ?? entry.ref).join(', ')}); the grant does not declare these knowledge capabilities`,
+    );
+  }
+  const capabilities = effectiveCapabilities(input.grant, releaseEntries, entries, limitations);
   const runtime = runtimeView(entries);
 
   if (input.policyVersion === undefined && !releaseManifest.policyRef?.policyVersion) {

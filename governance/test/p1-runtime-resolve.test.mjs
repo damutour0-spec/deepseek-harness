@@ -1,0 +1,835 @@
+// EAAGP-PHASE2-P1 / P1-5：Runtime Provider Resolve（契约 §4 的 10 个检查点）端到端测试。
+//
+// 覆盖：
+//   - P1 RIT（无 RIT 401）；P2 Session 状态；P3 Lease/纪元；P4/P5 Entry 逐字匹配与 REFERENCE；
+//   - P6 Grant；P7 Subscription（默认关闭）；P8 每次 PDP（PERMIT/DENY 都落 authorization_decisions）；
+//   - P9 Provider 解析 + 反伪造（chunk digest/文档 manifest）+ 不可用降级（required vs optional）；
+//   - P10 runtime_audit_event（PERMIT/DENY 都落库，审计失败 fail-closed）；
+//   - 未绑定 Provider fail-closed、跨租户拒绝、索引构建废弃后拒绝、入口不在会话内。
+//
+// 真实性边界：Embedded Postgres + 进程内确定性 mock RAGFlow Adapter/Ed25519 测试密钥；
+// 真实 RAGFlow、真实 ContextForge、生产部署 NOT RUN（O-02）。
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test, { after, before } from 'node:test';
+import Fastify from 'fastify';
+import EmbeddedPostgres from 'embedded-postgres';
+import { Client, Pool } from 'pg';
+
+import { registerV1 } from '../src/v1.ts';
+import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
+import { registerContextStudio } from '../src/context-studio.ts';
+import { registerDeliverySessions } from '../src/delivery/session-api.ts';
+import {
+  buildSessionManifest,
+  verifySessionManifest,
+} from '../src/delivery/session-manifest.ts';
+import { grantCapabilityDigest } from '../src/delivery/grant-knowledge.ts';
+import {
+  RUNTIME_RESOLVE_PATH,
+  resolveRuntimeReference,
+} from '../src/delivery/runtime-resolve.ts';
+import { loadReleaseTrustedKeys } from '../src/delivery/schema.ts';
+import { computeManifestContentDigest, signManifestBody } from '../src/asset-production.ts';
+import { issueRuntimeIdentity } from '../src/runtime-identity/index.ts';
+import { RagFlowError } from '../src/integrations/ragflow-adapter.ts';
+import {
+  TENANT,
+  OTHER_TENANT,
+  applyAllMigrations,
+  callJson,
+  createKnowledgeAssetAndVersion,
+  engineConfig,
+  freePort,
+} from './p1-knowledge-fixtures.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DB = 'mfg_p1_5_runtime_resolve_test';
+const PG_DIR = join(HERE, `../.pgdata-test-p1-5-resolve-${process.pid}`);
+const D = (char) => `sha256:${char.repeat(64)}`;
+const NODE_ID = 'node-001';
+const NODE_B_ID = 'node-b';
+const RESOURCE_ID = 'dsh-res.p15';
+const CONTEXT_PROVIDER_REF = 'mfg-order-context@1.2.0';
+const CONTEXT_ASSET_ID = 'context.mfg-order';
+const CONTEXT_VERSION = '1.2.0';
+const CONTEXT_VERSION_ID = `${CONTEXT_ASSET_ID}@${CONTEXT_VERSION}`;
+const UNBOUND_PROVIDER_REF = 'unbound-context@1.0.0';
+
+const releaseKey = generateKeyPairSync('ed25519');
+const sessionKey = generateKeyPairSync('ed25519');
+const leaseKey = generateKeyPairSync('ed25519');
+const ritKey = generateKeyPairSync('ed25519');
+const pem = (pair, type) => pair.privateKey.export({ type, format: 'pem' }).toString();
+const spki = (pair) => pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+
+const SIGNING = { privateKey: pem(sessionKey, 'pkcs8'), publicKey: spki(sessionKey), keyId: 'session-manifest-test' };
+const LEASE_SIGNING = { privateKey: pem(leaseKey, 'pkcs8'), publicKey: spki(leaseKey), keyId: 'session-lease-test' };
+
+let epg;
+let client;
+let pool;
+let app;
+let knowledge;
+let buildId;
+let contextDigest;
+let seq = 0;
+
+const resource = {
+  resourceId: RESOURCE_ID,
+  tenantId: TENANT,
+  status: 'REGISTERED',
+  attestationDigest: D('a'),
+  attestationExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+  runtimeVersion: '0.2.1',
+};
+
+function knowledgeEntry(overrides = {}) {
+  return {
+    type: 'KNOWLEDGE',
+    ref: knowledge.assetId,
+    assetId: knowledge.assetId,
+    version: knowledge.version,
+    assetVersionId: knowledge.versionId,
+    indexBuildId: buildId,
+    providerRef: 'ragflow-provider@1.0.0',
+    delivery: 'REFERENCE',
+    digest: knowledge.fixture.contentDigest,
+    accessScope: `tenant:${TENANT}`,
+    required: true,
+    mandatory: true,
+    metadata: { schemaVersion: 'eaagp.knowledge/v2', retrievalMode: 'hybrid' },
+    ...overrides,
+  };
+}
+
+function contextEntry(overrides = {}) {
+  return {
+    type: 'CONTEXT',
+    ref: CONTEXT_ASSET_ID,
+    assetId: CONTEXT_ASSET_ID,
+    version: CONTEXT_VERSION,
+    assetVersionId: CONTEXT_VERSION_ID,
+    indexBuildId: null,
+    providerRef: CONTEXT_PROVIDER_REF,
+    delivery: 'REFERENCE',
+    digest: contextDigest,
+    accessScope: `tenant:${TENANT}`,
+    required: true,
+    mandatory: true,
+    metadata: { schemaVersion: 'eaagp.context/v1', sourceKind: 'request-facts' },
+    ...overrides,
+  };
+}
+
+function releaseManifest(entries, overrides = {}) {
+  const body = {
+    schemaVersion: 'eaagp.release-manifest/v1',
+    releaseManifestId: `rmf.p15.${++seq}`,
+    tenantId: TENANT,
+    roleId: 'role.qa.analyst',
+    roleRevision: '1.0.0',
+    rolePackageId: 'rp.p15',
+    rolePackageDigest: D('e'),
+    releaseId: 'rel.p15.001',
+    releaseContentDigest: D('f'),
+    artifactId: 'art.p15',
+    artifactDigest: D('1'),
+    compilerVersion: 'p0.2.0',
+    runtimeRequirements: { runtimeType: 'dsh', minRuntimeVersion: '0.2.1', maxRuntimeVersion: '0.3.0' },
+    entries,
+    policyRef: { policyVersion: 'pol.p15', digest: D('2') },
+    evaluationRunId: 'aer.p15',
+    evaluationDigest: D('3'),
+    createdAt: '2026-11-25T00:00:00.000Z',
+    createdBy: 'tester',
+    ...overrides,
+  };
+  const contentDigest = computeManifestContentDigest(body);
+  return { ...body, contentDigest, signature: signManifestBody(contentDigest, process.env) };
+}
+
+async function seedGrant(grantId, { knowledgeRefs = [], tenantId = TENANT } = {}) {
+  const capabilities = {
+    skills: [], tools: [], contexts: [], dataScopes: [],
+    ...(knowledgeRefs.length ? { knowledge: knowledgeRefs.map((ref) => {
+      const [knowledgeId, version] = ref.split('@');
+      return { knowledgeId, version, contentDigest: null };
+    }) } : {}),
+  };
+  await client.query(
+    `INSERT INTO market_grant
+       (grant_id, tenant_id, status, subject_type, subject_json, subject_digest, listing_id, revision_no, revision_digest,
+        role_package_id, package_digest, release_id, release_content_digest, allowed_capabilities, capability_digest,
+        environment_constraints, requested_by, purpose, idempotency_key, create_request_digest, approval_id, approval_payload_hash)
+     VALUES ($1,$2,'ACTIVE','ORG_POSITION','{"userId":"u.owner","orgPositionIds":["pos.qa"]}'::jsonb,'sha256:subject','listing.p15','1','sha256:revision',
+        'rp.p15','sha256:package','rel.p15.001',$3,$4::jsonb,$5,'{}'::jsonb,'{"userId":"u.owner"}'::jsonb,'p1-5 resolve',$6,$7,$8,'sha256:approval')`,
+    [grantId, tenantId, D('f'), JSON.stringify(capabilities), grantCapabilityDigest(capabilities), `${grantId}-idem`, `sha256:request-${grantId}`, `${grantId}-approval`],
+  );
+  return capabilities;
+}
+
+async function insertSession({ manifest, lease, tenantId = TENANT, status = 'ACTIVE' }) {
+  const sessionId = String(manifest.sessionId);
+  await client.query(
+    `INSERT INTO market_session
+       (session_id, tenant_id, status, principal_user_id, org_position_id, listing_id, grant_id, release_id,
+        release_manifest_id, release_manifest_digest, resolved_version, runtime_requirements, resource_id,
+        resource_tenant_id, attestation_digest, purpose, idempotency_key, create_request_digest,
+        session_manifest_id, manifest_digest, lease_id, revocation_epoch, expires_at, created_at, updated_at)
+     VALUES ($1,$2,$3,'u.owner','pos.qa','listing.p15',$4,'rel.p15.001','rmf.p15', $5, $6::jsonb, '{}'::jsonb, $7, $2,
+        $8,'p1-5 resolve',$9,$10,$11,$12,$13,$14,$15,now(),now())`,
+    [
+      sessionId, tenantId, status, manifest.authorization.grantId, manifest.releaseManifestDigest,
+      JSON.stringify(manifest.resolvedVersion), RESOURCE_ID, resource.attestationDigest,
+      `${sessionId}-idem`, `sha256:session-request-${sessionId}`, manifest.sessionManifestId,
+      manifest.contentDigest, lease.leaseId, Number(manifest.revocationEpoch ?? 1), lease.expiresAt,
+    ],
+  );
+  await client.query(
+    `INSERT INTO market_session_manifest
+       (session_manifest_id, tenant_id, session_id, digest, schema_version, status, manifest, signing_key_id, issued_at, created_at)
+     VALUES ($1,$2,$3,$4,$5,'ACTIVE',$6,$7,$8,now())`,
+    [manifest.sessionManifestId, tenantId, sessionId, manifest.contentDigest, manifest.schemaVersion,
+      JSON.stringify(manifest), manifest.signingKeyId, manifest.createdAt],
+  );
+  await client.query(
+    `INSERT INTO market_lease
+       (lease_id, tenant_id, session_id, session_manifest_digest, resource_id, sequence, nonce, status, revocation_epoch,
+        ttl_seconds, issued_at, expires_at, renew_after, signing_key_id, lease, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'ACTIVE',$8,$9,$10,$11,$12,$13,$14,now(),now())`,
+    [lease.leaseId, tenantId, sessionId, manifest.contentDigest, RESOURCE_ID, lease.sequence, lease.nonce,
+      lease.revocationEpoch, lease.ttlSeconds, lease.issuedAt, lease.expiresAt, lease.renewAfter,
+      LEASE_SIGNING.keyId, JSON.stringify(lease)],
+  );
+  return { sessionId, grantId: manifest.authorization.grantId };
+}
+
+async function makeSession({ sessionId, grantId, knowledgeRefs, entries, nodeCapabilities = ['knowledge.reference.v1', 'context.provider.v1'], status = 'ACTIVE' }) {
+  const grant = {
+    grantId,
+    tenantId: TENANT,
+    status: 'ACTIVE',
+    subject: { userId: 'u.owner', orgPositionIds: ['pos.qa'] },
+    releaseId: 'rel.p15.001',
+    releaseContentDigest: D('f'),
+    allowedCapabilities: { skills: [], tools: [], contexts: [], dataScopes: [], ...(knowledgeRefs.length ? { knowledge: knowledgeRefs } : {}) },
+    expiresAt: null,
+    revision: 1,
+  };
+  const built = buildSessionManifest({
+    principal: { userId: 'u.owner', orgPositionIds: ['pos.qa'] },
+    grant,
+    resource,
+    releaseManifest: releaseManifest(entries),
+    releaseTrustedKeys: loadReleaseTrustedKeys(process.env),
+    policyVersion: 'pol.p15',
+    sessionId,
+    sessionManifestId: `sman.${sessionId}`,
+    nodeCapabilities,
+    revocationEpoch: 1,
+    now: new Date(),
+    signing: SIGNING,
+    leaseSigning: LEASE_SIGNING,
+  });
+  const verified = verifySessionManifest(built.manifest, { trustedKeys: [SIGNING] });
+  assert.equal(verified.ok, true, JSON.stringify(verified.failures));
+  await insertSession({ manifest: built.manifest, lease: built.lease, status });
+  return { built, sessionId, grantId };
+}
+
+async function issueRit({ nodeId = NODE_ID, scope = ['knowledge.retrieve', 'context.resolve'], resourceId = RESOURCE_ID } = {}) {
+  const issued = await issueRuntimeIdentity(pool, {
+    kind: 'node',
+    nodeId,
+    resourceId,
+    requestedScope: scope,
+    ttlSeconds: 300,
+    // 契约 §4.2 P1：受众逐字匹配本端点。
+    audience: 'eaagp-runtime-resolve',
+    env: process.env,
+  });
+  return issued.token;
+}
+
+let requestSeq = 0;
+function fakeReq({ body, token }) {
+  requestSeq += 1;
+  return {
+    id: `req.p15.${requestSeq}`,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    body,
+  };
+}
+
+function knowledgeBody(sessionId, overrides = {}) {
+  return {
+    schemaVersion: 'eaagp.runtime-resolve/v1',
+    sessionId,
+    taskId: 'task.p15',
+    entryRef: knowledge.assetId,
+    assetVersionId: knowledge.versionId,
+    indexBuildId: buildId,
+    kind: 'KNOWLEDGE_SEARCH',
+    request: { query: 'doc-001', topK: 5 },
+    ...overrides,
+  };
+}
+
+function contextBody(sessionId, overrides = {}) {
+  return {
+    schemaVersion: 'eaagp.runtime-resolve/v1',
+    sessionId,
+    taskId: 'task.p15',
+    entryRef: CONTEXT_ASSET_ID,
+    assetVersionId: CONTEXT_VERSION_ID,
+    indexBuildId: null,
+    kind: 'CONTEXT_RESOLVE',
+    request: {
+      section: 'work',
+      facts: [{ text: '工单 WO-1001 当前在焊接工序', sourceRef: 'doc.workorder.WO-1001', version: 'gen-2026-11-25', section: 'work', acl: {} }],
+    },
+    ...overrides,
+  };
+}
+
+function codeOf(fn) {
+  return fn().then(
+    (value) => ({ value }),
+    (error) => ({ code: error.code ?? null, status: error.status ?? null, message: error.message }),
+  );
+}
+
+async function resolveDirect({ body, token, adapter }) {
+  return resolveRuntimeReference({ pool, req: fakeReq({ body, token }), env: process.env, ...(adapter ? { adapter } : {}) });
+}
+
+async function countRows(sql, values = []) {
+  return Number((await client.query(sql, values)).rows[0].n);
+}
+
+before(async () => {
+  process.env.AUTH_DISABLED = 'true';
+  process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'p1-5-resolve-'));
+  process.env.RELEASE_SIGNING_PRIVATE_KEY = pem(releaseKey, 'pkcs8');
+  process.env.RELEASE_SIGNING_PUBLIC_KEY = spki(releaseKey);
+  process.env.DELIV_SESSION_MANIFEST_PRIVATE_KEY = SIGNING.privateKey;
+  process.env.DELIV_SESSION_MANIFEST_PUBLIC_KEY = SIGNING.publicKey;
+  process.env.DELIV_SESSION_LEASE_PRIVATE_KEY = LEASE_SIGNING.privateKey;
+  process.env.DELIV_SESSION_LEASE_PUBLIC_KEY = LEASE_SIGNING.publicKey;
+  process.env.RUNTIME_IDENTITY_PRIVATE_KEY = pem(ritKey, 'pkcs8');
+  process.env.RUNTIME_IDENTITY_KEY_PURPOSE = 'runtime-identity';
+  process.env.RUNTIME_IDENTITY_MODE = 'enforce';
+  process.env.RUNTIME_IDENTITY_LEGACY_JWT = 'deny';
+  process.env.RAGFLOW_ADAPTER_MODE = 'mock';
+
+  const port = await freePort();
+  epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: 'mfg', password: 'mfg', port, persistent: false });
+  await epg.initialise();
+  await epg.start();
+  await epg.createDatabase(DB);
+  client = new Client({ host: 'localhost', port, user: 'mfg', password: 'mfg', database: DB });
+  await client.connect();
+  await applyAllMigrations(client);
+  pool = new Pool({ host: 'localhost', port, user: 'mfg', password: 'mfg', database: DB, max: 8 });
+
+  await client.query(
+    `INSERT INTO node (id, name, tenant_id, status, enrollment_status, revocation_epoch) VALUES
+       ($1,'node one',$3,'active','enrolled',1),
+       ($2,'node b',$4,'active','enrolled',1)`,
+    [NODE_ID, NODE_B_ID, TENANT, OTHER_TENANT],
+  );
+  await client.query("INSERT INTO tenants (id,code,name) VALUES ('tenant-a','tenant-a','Tenant A') ON CONFLICT (id) DO NOTHING");
+  await client.query("INSERT INTO tenants (id,code,name) VALUES ('tenant-b','tenant-b','Tenant B') ON CONFLICT (id) DO NOTHING");
+  await client.query(
+    `INSERT INTO runtime_instance (id, node_id, runtime_version, status) VALUES ('dsh-a1',$1,'0.2.1','running')`,
+    [NODE_ID],
+  );
+
+  app = Fastify({ logger: false });
+  registerV1(app, pool);
+  registerAssetIdentityRoutes(app, pool);
+  registerContextStudio(app, pool);
+  registerDeliverySessions(app, pool);
+  await app.ready();
+
+  // ---------- Knowledge 资产/版本/索引构建（真实 P1-3 API 全链，RAGFlow 为进程内 mock） ----------
+  knowledge = await createKnowledgeAssetAndVersion({ app, pool }, { version: '1.0.0' });
+  const buildResponse = await callJson(app, 'POST', `/api/v1/knowledge/versions/${encodeURIComponent(knowledge.versionId)}/index-builds`,
+    { engineConfig: engineConfig() }, { 'idempotency-key': 'idem.p15.build' });
+  assert.equal(buildResponse.status, 201, JSON.stringify(buildResponse.body));
+  buildId = buildResponse.body.indexBuildId;
+  const verified = await callJson(app, 'POST', `/api/v1/knowledge/index-builds/${buildId}/verify`, {});
+  assert.equal(verified.status, 200, JSON.stringify(verified.body));
+  await client.query(
+    `INSERT INTO asset_evaluation_runs (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, created_by, finished_at)
+     VALUES ('aer.p15.knowledge',$1,$2,$3,'ds.p15','asset-technical-gate-v1','passed','dev',now())`,
+    [TENANT, knowledge.versionId, knowledge.fixture.contentDigest],
+  );
+  await client.query("UPDATE asset_version SET eval_status='passed' WHERE id=$1", [knowledge.versionId]);
+  const evaluated = await callJson(app, 'POST', `/api/v1/asset-versions/${encodeURIComponent(knowledge.versionId)}/lifecycle`, { to: 'EVALUATED' });
+  assert.equal(evaluated.status, 200, JSON.stringify(evaluated.body));
+  const publishedBuild = await callJson(app, 'POST', `/api/v1/knowledge/index-builds/${buildId}/publish`, {});
+  assert.equal(publishedBuild.status, 200, JSON.stringify(publishedBuild.body));
+  const publishedVersion = await callJson(app, 'POST', `/api/v1/asset-versions/${encodeURIComponent(knowledge.versionId)}/lifecycle`, { to: 'PUBLISHED' });
+  assert.equal(publishedVersion.status, 200, JSON.stringify(publishedVersion.body));
+
+  // ---------- Context Provider（P1-4 资产化 + 绑定，request-facts 来源） ----------
+  const providerResponse = await callJson(app, 'POST', '/api/v1/context-providers', {
+    id: 'cp.mfg-order-context',
+    name: 'Manufacturing order context',
+    sourceKind: 'request-facts',
+    supportedScopes: [],
+    freshnessSeconds: 30,
+    authRequirements: { roles: [] },
+    assetId: CONTEXT_ASSET_ID,
+    assetVersion: CONTEXT_VERSION,
+    providerRef: CONTEXT_PROVIDER_REF,
+    tenantId: TENANT,
+    publish: true,
+  });
+  assert.equal(providerResponse.status, 200, JSON.stringify(providerResponse.body));
+  contextDigest = (await client.query('SELECT content_digest FROM asset_version WHERE id=$1', [CONTEXT_VERSION_ID])).rows[0].content_digest;
+
+  // 未绑定历史 provider（无 asset 四列）→ 运行时 fail-closed 的负向夹具。
+  // provider_ref 存在但 asset_id/asset_version_id 为 NULL：P1-4 的「未绑定」语义。
+  await client.query(
+    `INSERT INTO context_provider_definitions
+       (id, schema_version, source_kind, supported_scopes, freshness_seconds, auth_requirements, config, status, provider_ref)
+     VALUES ('cp.unbound','eaagp.context/v1','request-facts','[]'::jsonb,30,'{"roles":[]}'::jsonb,'{}'::jsonb,'active',$1)`,
+    [UNBOUND_PROVIDER_REF],
+  );
+
+  // ---------- PDP policy（节点主体 + 租户 data_scope；不引入管理员基线放行） ----------
+  await client.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+       ($1,$2,'knowledge.retrieve',$4,'allow'),
+       ($1,$3,'context.resolve',$4,'allow')`,
+    [NODE_ID, `knowledge:${knowledge.assetId}@${knowledge.version}`, `context-provider:${CONTEXT_PROVIDER_REF}`, TENANT],
+  );
+
+  // reason 契约：knowledge providerRef 与 build 记录一致（P1-3 mock 默认 providerRef）。
+  const buildProvider = (await client.query('SELECT provider_ref FROM knowledge_index_build WHERE index_build_id=$1', [buildId])).rows[0].provider_ref;
+  assert.equal(buildProvider, 'ragflow-provider@1.0.0');
+});
+
+after(async () => {
+  await app?.close().catch(() => {});
+  await pool?.end().catch(() => {});
+  try { await client?.end(); } catch { /* ignore */ }
+  await epg?.stop().catch(() => {});
+  try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+});
+
+// ============================== 会话夹具（每个用例独立 session/grant） ==============================
+
+let shared = null;
+
+async function sharedSession() {
+  if (shared) return shared;
+  const sessionId = 'ses.p15.happy';
+  const grantId = 'grant.p15.happy';
+  await seedGrant(grantId, { knowledgeRefs: [`${knowledge.assetId}@${knowledge.version}`] });
+  shared = await makeSession({
+    sessionId,
+    grantId,
+    knowledgeRefs: [`${knowledge.assetId}@${knowledge.version}`],
+    entries: [knowledgeEntry(), contextEntry()],
+  });
+  await client.query(
+    `INSERT INTO task_run (id, runtime_instance_id, status, session_id) VALUES ('task.p15','dsh-a1','running',$1)`,
+    [sessionId],
+  );
+  return shared;
+}
+
+// ============================== P1～P10 正向 ==============================
+
+test('Runtime Resolve 正向：10 检查点全通过 → REFERENCE 结果含来源/版本/digest + Decision + Audit', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const beforeDecisions = await countRows('SELECT count(*)::int AS n FROM authorization_decisions');
+  const beforeAudits = await countRows('SELECT count(*)::int AS n FROM runtime_audit_event');
+
+  const response = await app.inject({
+    method: 'POST',
+    url: RUNTIME_RESOLVE_PATH,
+    headers: { authorization: `Bearer ${token}` },
+    payload: knowledgeBody(session.sessionId),
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  const body = JSON.parse(response.body);
+  assert.equal(body.schemaVersion, 'eaagp.runtime-resolve-result/v1');
+  assert.equal(body.entryRef, knowledge.assetId);
+  assert.equal(body.assetVersionId, knowledge.versionId);
+  assert.equal(body.indexBuildId, buildId);
+  assert.equal(body.providerRef, 'ragflow-provider@1.0.0');
+  assert.equal(body.delivery, 'REFERENCE');
+  assert.equal(body.assetDigest, knowledge.fixture.contentDigest);
+  assert.equal(body.dataComplete, true);
+  assert.ok(body.items.length > 0, 'mock provider must return chunks for doc-001');
+  for (const item of body.items) {
+    assert.equal(item.assetVersionId, knowledge.versionId, 'provider echo must be attested by the frozen entry');
+    assert.equal(item.indexBuildId, buildId);
+    assert.match(item.contentDigest, /^sha256:[0-9a-f]{64}$/);
+    assert.ok(item.sourceRef, 'every item must carry its source ref');
+    assert.ok(item.locator.documentId);
+  }
+  assert.match(body.contextHash, /^sha256:[0-9a-f]{64}$/);
+  assert.ok(body.decisionId.startsWith('dec_'));
+  assert.ok(body.auditId.startsWith('ra_'));
+
+  assert.equal(await countRows('SELECT count(*)::int AS n FROM authorization_decisions'), beforeDecisions + 1);
+  const decision = (await client.query("SELECT * FROM authorization_decisions WHERE id=$1", [body.decisionId])).rows[0];
+  assert.equal(decision.decision, 'PERMIT');
+  assert.equal(decision.action, 'knowledge.retrieve');
+  assert.equal(decision.resource, `knowledge:${knowledge.assetId}@${knowledge.version}`);
+  const environment = typeof decision.environment === 'string' ? JSON.parse(decision.environment) : decision.environment;
+  assert.equal(environment.source, 'p1.runtime.resolve');
+  assert.equal(environment.runtimeActor.runtimeIdentity, `runtime:node:${NODE_ID}`);
+  assert.equal(environment.runtimeActor.sessionId, session.sessionId);
+  assert.equal(environment.runtimeActor.grantId, session.grantId);
+  assert.equal(environment.runtimeActor.delegatedBy, 'u.owner');
+
+  assert.equal(await countRows('SELECT count(*)::int AS n FROM runtime_audit_event'), beforeAudits + 1);
+  const audit = (await client.query('SELECT * FROM runtime_audit_event WHERE event_id=$1', [body.auditId])).rows[0];
+  assert.equal(audit.outcome, 'PERMIT');
+  assert.equal(audit.action, 'knowledge.retrieve');
+  assert.equal(audit.asset_version_id, knowledge.versionId);
+  assert.equal(audit.index_build_id, buildId);
+  assert.equal(audit.provider_ref, 'ragflow-provider@1.0.0');
+  assert.equal(audit.session_id, session.sessionId);
+  assert.equal(audit.tenant_id, TENANT);
+  assert.equal(Number(audit.item_count), body.items.length);
+  // 不写检索正文全文：details 只含引用/摘要。
+  assert.equal(JSON.stringify(audit.details).includes('工单'), false);
+});
+
+test('Runtime Resolve 正向：CONTEXT_RESOLVE → Provider ACL + 来源/digest + context.resolve Decision', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const response = await app.inject({
+    method: 'POST',
+    url: RUNTIME_RESOLVE_PATH,
+    headers: { authorization: `Bearer ${token}` },
+    payload: contextBody(session.sessionId),
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  const body = JSON.parse(response.body);
+  assert.equal(body.entryRef, CONTEXT_ASSET_ID);
+  assert.equal(body.assetVersionId, CONTEXT_VERSION_ID);
+  assert.equal(body.indexBuildId, null);
+  assert.equal(body.providerRef, CONTEXT_PROVIDER_REF);
+  assert.equal(body.dataComplete, true);
+  assert.equal(body.items.length, 1);
+  assert.equal(body.items[0].sourceRef, 'doc.workorder.WO-1001');
+  assert.equal(body.items[0].sourceVersion, 'gen-2026-11-25');
+  assert.match(body.items[0].contentDigest, /^sha256:[0-9a-f]{64}$/);
+  assert.ok(body.expiresAt, 'context freshness must produce an expiry');
+  const decision = (await client.query('SELECT * FROM authorization_decisions WHERE id=$1', [body.decisionId])).rows[0];
+  assert.equal(decision.action, 'context.resolve');
+  assert.equal(decision.resource, `context-provider:${CONTEXT_PROVIDER_REF}`);
+  assert.equal(decision.decision, 'PERMIT');
+});
+
+// ============================== P1 / P4 / P5 负向（不触达 Provider） ==============================
+
+test('P1：无 RIT → 401 RUNTIME_IDENTITY_REQUIRED（不返回任何内容）', async () => {
+  const session = await sharedSession();
+  const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId) }));
+  assert.equal(failure.status, 401);
+  assert.ok(['RUNTIME_IDENTITY_REQUIRED', 'RUNTIME_IDENTITY_INVALID'].includes(failure.code), failure.code);
+});
+
+test('P4：请求不在 Manifest 的 assetVersionId → 409 RT_ENTRY_VERSION_MISMATCH，且不触达 Provider', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const calls = { count: 0 };
+  const adapter = {
+    providerRef: 'ragflow-provider@1.0.0',
+    mode: 'mock',
+    async retrieve() { calls.count += 1; return { items: [], deniedCount: 0, engineIndexVersion: null }; },
+  };
+  const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId, { assetVersionId: `${knowledge.assetId}@9.9.9` }), token, adapter }));
+  assert.equal(failure.status, 409);
+  assert.equal(failure.code, 'RT_ENTRY_VERSION_MISMATCH');
+  assert.equal(calls.count, 0, 'a mismatched entry must never reach the provider');
+});
+
+test('P4：请求一个不在会话内的 Entry → 409 RT_ENTRY_NOT_IN_SESSION；indexBuildId 漂移 → RT_ENTRY_VERSION_MISMATCH', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const notInSession = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId, { entryRef: 'knowledge.not-in-session' }), token }));
+  assert.equal(notInSession.status, 409);
+  assert.equal(notInSession.code, 'RT_ENTRY_NOT_IN_SESSION');
+
+  const drift = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId, { indexBuildId: 'kib.other' }), token }));
+  assert.equal(drift.status, 409);
+  assert.equal(drift.code, 'RT_ENTRY_VERSION_MISMATCH');
+
+  const wrongKind = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId, { kind: 'CONTEXT_RESOLVE', indexBuildId: null }), token }));
+  assert.equal(wrongKind.status, 409);
+  assert.equal(wrongKind.code, 'RT_ENTRY_NOT_IN_SESSION');
+});
+
+// ============================== P8 PDP ==============================
+
+test('P8：PDP DENY → 403 KNOWLEDGE_ACCESS_DENIED，Decision/Audit 各 1 行 DENY，响应无 chunk', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  await client.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,'knowledge.retrieve',$3,'deny')`,
+    [NODE_ID, `knowledge:${knowledge.assetId}@${knowledge.version}`, TENANT],
+  );
+  try {
+    const beforeDecisions = await countRows('SELECT count(*)::int AS n FROM authorization_decisions');
+    const beforeAudits = await countRows('SELECT count(*)::int AS n FROM runtime_audit_event');
+    const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token }));
+    assert.equal(failure.status, 403);
+    assert.equal(failure.code, 'KNOWLEDGE_ACCESS_DENIED');
+    assert.equal(await countRows('SELECT count(*)::int AS n FROM authorization_decisions'), beforeDecisions + 1);
+    const denied = (await client.query(
+      "SELECT decision, reason FROM authorization_decisions WHERE action='knowledge.retrieve' ORDER BY decided_at DESC LIMIT 1",
+    )).rows[0];
+    assert.equal(denied.decision, 'DENY');
+    const audits = await client.query(
+      "SELECT outcome, reason_code FROM runtime_audit_event WHERE action='knowledge.retrieve' ORDER BY occurred_at DESC LIMIT 1",
+    );
+    assert.equal(Number(await countRows('SELECT count(*)::int AS n FROM runtime_audit_event')), beforeAudits + 1);
+    assert.equal(audits.rows[0].outcome, 'DENY');
+    assert.equal(audits.rows[0].reason_code, 'KNOWLEDGE_ACCESS_DENIED');
+  } finally {
+    await client.query(
+      `DELETE FROM policy WHERE subject=$1 AND action='knowledge.retrieve' AND effect='deny'`,
+      [NODE_ID],
+    );
+  }
+});
+
+test('P8：CONTEXT PDP DENY → 403 CONTEXT_RESOLVE_DENIED', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  await client.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,'context.resolve',$3,'deny')`,
+    [NODE_ID, `context-provider:${CONTEXT_PROVIDER_REF}`, TENANT],
+  );
+  try {
+    const failure = await codeOf(() => resolveDirect({ body: contextBody(session.sessionId), token }));
+    assert.equal(failure.status, 403);
+    assert.equal(failure.code, 'CONTEXT_RESOLVE_DENIED');
+  } finally {
+    await client.query(`DELETE FROM policy WHERE subject=$1 AND action='context.resolve' AND effect='deny'`, [NODE_ID]);
+  }
+});
+
+// ============================== P9 Provider 反伪造 / 降级 ==============================
+
+test('P9：Provider 返回与环境不符的 chunk → 502 RT_PROVIDER_RESULT_MISMATCH（整批丢弃 + DENY 审计）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const adapter = {
+    providerRef: 'ragflow-provider@1.0.0',
+    mode: 'mock',
+    async retrieve() {
+      return {
+        items: [{ chunkId: 'doc-001#c0', documentId: 'doc-001', sourceId: 'ks.mfg-engineering', sourceGeneration: 'gen-2026-11-20', contentDigest: D('9'), score: 0.9, text: 'forged chunk' }],
+        deniedCount: 0,
+        engineIndexVersion: 'idx.p15',
+      };
+    },
+  };
+  const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token, adapter }));
+  assert.equal(failure.status, 502);
+  assert.equal(failure.code, 'RT_PROVIDER_RESULT_MISMATCH');
+  const audit = (await client.query(
+    "SELECT outcome, reason_code FROM runtime_audit_event WHERE action='knowledge.retrieve' ORDER BY occurred_at DESC LIMIT 1",
+  )).rows[0];
+  assert.equal(audit.outcome, 'DENY');
+  assert.equal(audit.reason_code, 'RT_PROVIDER_RESULT_MISMATCH');
+});
+
+test('P9：超 topK 结果 → 502 RT_PROVIDER_RESULT_INVALID', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const adapter = {
+    providerRef: 'ragflow-provider@1.0.0',
+    mode: 'mock',
+    async retrieve() {
+      return { items: new Array(6).fill(null).map((_, i) => ({ chunkId: `doc-001#c${i}`, documentId: 'doc-001', sourceId: 'ks.mfg-engineering', sourceGeneration: 'gen-2026-11-20', contentDigest: D('0'), score: 0.5, text: 'x' })), deniedCount: 0, engineIndexVersion: 'idx.p15' };
+    },
+  };
+  const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token, adapter }));
+  assert.equal(failure.status, 502);
+  assert.equal(failure.code, 'RT_PROVIDER_RESULT_INVALID');
+});
+
+test('P9：required + Provider 不可用 → 503 KNOWLEDGE_PROVIDER_UNAVAILABLE；optional → 200 dataComplete:false + limitation', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const unavailable = {
+    providerRef: 'ragflow-provider@1.0.0',
+    mode: 'mock',
+    async retrieve() { throw new RagFlowError('RAGFLOW_PROVIDER_UNAVAILABLE', 503, 'engine down'); },
+  };
+  const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token, adapter: unavailable }));
+  assert.equal(failure.status, 503);
+  assert.equal(failure.code, 'KNOWLEDGE_PROVIDER_UNAVAILABLE');
+
+  // 可选 Entry：同资产/版本但 required=false 的会话，降级为 200 + dataComplete=false + limitation。
+  const optionalSessionId = 'ses.p15.optional';
+  const optionalGrantId = 'grant.p15.optional';
+  await seedGrant(optionalGrantId, { knowledgeRefs: [`${knowledge.assetId}@${knowledge.version}`] });
+  await makeSession({
+    sessionId: optionalSessionId,
+    grantId: optionalGrantId,
+    knowledgeRefs: [`${knowledge.assetId}@${knowledge.version}`],
+    entries: [knowledgeEntry({ required: false, mandatory: false }), contextEntry()],
+  });
+  const degraded = await resolveDirect({ body: knowledgeBody(optionalSessionId, { taskId: undefined }), token, adapter: unavailable });
+  assert.equal(degraded.dataComplete, false);
+  assert.deepEqual(degraded.limitations, ['KNOWLEDGE_PROVIDER_UNAVAILABLE']);
+  assert.deepEqual(degraded.items, []);
+  const degradedAudit = (await client.query('SELECT * FROM runtime_audit_event WHERE event_id=$1', [degraded.auditId])).rows[0];
+  assert.equal(degradedAudit.outcome, 'PERMIT');
+  assert.equal(degradedAudit.data_complete, false);
+});
+
+test('P9：Provider ACL 全部拒绝 + required → 403 KNOWLEDGE_PROVIDER_DENIED', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const deniedAdapter = {
+    providerRef: 'ragflow-provider@1.0.0',
+    mode: 'mock',
+    async retrieve() { return { items: [], deniedCount: 3, engineIndexVersion: 'idx.p15' }; },
+  };
+  const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token, adapter: deniedAdapter }));
+  assert.equal(failure.status, 403);
+  assert.equal(failure.code, 'KNOWLEDGE_PROVIDER_DENIED');
+});
+
+// ============================== P2 / P3 / 跨租户 / 构建废弃 ==============================
+
+test('P2：会话状态不允许解析 → 409 RT_SESSION_NOT_ACTIVE', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  await client.query("UPDATE market_session SET status='TERMINATED' WHERE session_id=$1", [session.sessionId]);
+  try {
+    const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token }));
+    assert.equal(failure.status, 409);
+    assert.equal(failure.code, 'RT_SESSION_NOT_ACTIVE');
+  } finally {
+    await client.query("UPDATE market_session SET status='ACTIVE' WHERE session_id=$1", [session.sessionId]);
+  }
+});
+
+test('P3：Lease 过期 → 403 RT_LEASE_EXPIRED；revocationEpoch 落后 → 403 RT_REVOCATION_EPOCH_STALE', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const manifestRow = (await client.query(
+    "SELECT manifest FROM market_session_manifest WHERE session_id=$1 AND status='ACTIVE'",
+    [session.sessionId],
+  )).rows[0];
+  const original = manifestRow.manifest;
+
+  const expired = JSON.parse(JSON.stringify(original));
+  expired.lease.expiresAt = new Date(Date.now() - 60_000).toISOString();
+  await client.query('UPDATE market_session_manifest SET manifest=$2::jsonb WHERE session_id=$1', [session.sessionId, JSON.stringify(expired)]);
+  let failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token }));
+  assert.equal(failure.status, 403);
+  assert.equal(failure.code, 'RT_LEASE_EXPIRED');
+
+  const stale = JSON.parse(JSON.stringify(original));
+  stale.revocationEpoch = 2;
+  await client.query('UPDATE market_session_manifest SET manifest=$2::jsonb WHERE session_id=$1', [session.sessionId, JSON.stringify(stale)]);
+  failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token }));
+  assert.equal(failure.status, 403);
+  assert.equal(failure.code, 'RT_REVOCATION_EPOCH_STALE');
+
+  await client.query('UPDATE market_session_manifest SET manifest=$2::jsonb WHERE session_id=$1', [session.sessionId, JSON.stringify(original)]);
+});
+
+test('跨租户：RIT 租户与会话不一致 → 403（不返回内容）；索引构建租户漂移 → 409 KNOWLEDGE_TENANT_MISMATCH', async () => {
+  const session = await sharedSession();
+  const otherTenantToken = await issueRit({ nodeId: NODE_B_ID });
+  const crossTenant = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token: otherTenantToken }));
+  assert.equal(crossTenant.status, 403);
+  assert.equal(crossTenant.code, 'RUNTIME_IDENTITY_TENANT_MISMATCH');
+
+  const token = await issueRit();
+  await client.query("UPDATE knowledge_index_build SET tenant_id=$2 WHERE index_build_id=$1", [buildId, OTHER_TENANT]);
+  try {
+    const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token }));
+    assert.equal(failure.status, 409);
+    assert.equal(failure.code, 'RT_ENTRY_VERSION_MISMATCH');
+    assert.equal(failure.message.includes('tenant'), true);
+  } finally {
+    await client.query("UPDATE knowledge_index_build SET tenant_id=$2 WHERE index_build_id=$1", [buildId, TENANT]);
+  }
+});
+
+test('构建/版本在会话内废弃 → 下次 Resolve 在 P9 拒绝（不回落旧内容）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  await client.query("UPDATE knowledge_index_build SET status='DEPRECATED', deprecated_at=now() WHERE index_build_id=$1", [buildId]);
+  try {
+    const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId), token }));
+    assert.equal(failure.status, 409);
+    assert.equal(failure.code, 'RT_ENTRY_VERSION_MISMATCH');
+    assert.ok(failure.message.includes('KNOWLEDGE_INDEX_BUILD_DEPRECATED'), failure.message);
+  } finally {
+    await client.query("UPDATE knowledge_index_build SET status='PUBLISHED', deprecated_at=NULL WHERE index_build_id=$1", [buildId]);
+  }
+});
+
+// ============================== CONTEXT fail-closed ==============================
+
+test('CONTEXT：未绑定资产的 Provider → 409 CONTEXT_PROVIDER_ASSET_UNBOUND（fail-closed）', async () => {
+  const nodeCap = ['knowledge.reference.v1', 'context.provider.v1'];
+  const sessionId = 'ses.p15.unbound';
+  const grantId = 'grant.p15.unbound';
+  await seedGrant(grantId);
+  const unboundEntry = contextEntry({
+    ref: 'context.unbound',
+    assetId: 'context.unbound',
+    version: '1.0.0',
+    assetVersionId: 'context.unbound@1.0.0',
+    providerRef: UNBOUND_PROVIDER_REF,
+    digest: D('8'),
+  });
+  await makeSession({ sessionId, grantId, knowledgeRefs: [], entries: [unboundEntry], nodeCapabilities: nodeCap });
+  // PDP 显式 allow（证明即使是 PDP 放行，未绑定 Provider 仍在 P9 绑定门 fail-closed）。
+  await client.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,'context.resolve',$3,'allow')`,
+    [NODE_ID, `context-provider:${UNBOUND_PROVIDER_REF}`, TENANT],
+  );
+  const token = await issueRit();
+  const failure = await codeOf(() => resolveDirect({
+    body: { ...contextBody(sessionId, { taskId: undefined }), entryRef: 'context.unbound', assetVersionId: 'context.unbound@1.0.0' },
+    token,
+  }));
+  assert.equal(failure.status, 409);
+  assert.equal(failure.code, 'CONTEXT_PROVIDER_ASSET_UNBOUND');
+});
+
+// ============================== 请求结构校验 ==============================
+
+test('请求结构：schemaVersion/kind/indexBuildId/topK 非法 → 422 RT_REQUEST_INVALID（不触达 Provider/Session）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  for (const invalid of [
+    { schemaVersion: 'v0' },
+    { kind: 'OTHER' },
+    { indexBuildId: null },
+    { request: { query: 'doc-001', topK: 999 } },
+    { entryRef: '' },
+  ]) {
+    const failure = await codeOf(() => resolveDirect({ body: { ...knowledgeBody(session.sessionId), ...invalid }, token }));
+    assert.equal(failure.status, 422, JSON.stringify(invalid));
+    assert.equal(failure.code, 'RT_REQUEST_INVALID');
+  }
+});

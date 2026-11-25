@@ -78,3 +78,77 @@ export function ontologyDeliveryLimitation(
   const noun = withheldCount === 1 ? 'entry' : 'ies';
   return `ontologyDelivery: capability gate is OFF (${reason}); withheld ${withheldCount} ONTOLOGY entr${noun} from this session (v1 additive, P0-5b node capability)`;
 }
+
+// ==================== P1-5：KNOWLEDGE / CONTEXT REFERENCE 下发 gate ====================
+//
+// 契约：docs/contracts/phase2-p1-manifest-knowledge-context.md §5（会话签发时的 Entry 处理）。
+// 语义与 P0-4 ONTOLOGY gate 同口径（只减不增、判定优先级 显式覆盖 > 节点 capability > 环境变量），
+// 差异：required Entry 被裁掉时**签发失败**（SM_REQUIRED_ENTRY_UNAVAILABLE），而不是静默降级。
+
+/** 节点能力：能按 REFERENCE 语义装载 KNOWLEDGE（运行期走 Runtime Resolve）。 */
+export const KNOWLEDGE_REFERENCE_NODE_CAPABILITY = 'knowledge.reference.v1';
+/** 节点能力：能按 REFERENCE 语义装载 CONTEXT。 */
+export const CONTEXT_PROVIDER_NODE_CAPABILITY = 'context.provider.v1';
+/** 过渡环境变量（未上报 capability 的旧节点）；默认关闭。 */
+export const KNOWLEDGE_REFERENCE_DELIVERY_GATE_ENV = 'EAAGP_KNOWLEDGE_REFERENCE_DELIVERY';
+export const CONTEXT_PROVIDER_DELIVERY_GATE_ENV = 'EAAGP_CONTEXT_PROVIDER_DELIVERY';
+
+function capabilityEnabled(env: NodeJS.ProcessEnv, name: string): boolean {
+  return ENABLED_VALUES.includes(String(env[name] ?? '').trim().toLowerCase());
+}
+
+function nodeReportsCapability(capabilities: unknown, name: string): boolean {
+  try {
+    const normalized = normalizeNodeCapabilities(capabilities);
+    return Array.isArray(normalized) && normalized.includes(name);
+  } catch {
+    return false;
+  }
+}
+
+/** KNOWLEDGE 下发判定：已上报 capability → 由能力决定；未上报 → 环境变量（默认关闭）。 */
+export function knowledgeReferenceDeliveryForNode(
+  nodeCapabilities: string[] | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (Array.isArray(nodeCapabilities)) return nodeReportsCapability(nodeCapabilities, KNOWLEDGE_REFERENCE_NODE_CAPABILITY);
+  return capabilityEnabled(env, KNOWLEDGE_REFERENCE_DELIVERY_GATE_ENV);
+}
+
+/** CONTEXT 下发判定（同上）。 */
+export function contextProviderDeliveryForNode(
+  nodeCapabilities: string[] | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (Array.isArray(nodeCapabilities)) return nodeReportsCapability(nodeCapabilities, CONTEXT_PROVIDER_NODE_CAPABILITY);
+  return capabilityEnabled(env, CONTEXT_PROVIDER_DELIVERY_GATE_ENV);
+}
+
+function referenceGateLimitation(
+  label: string,
+  capability: string,
+  envName: string,
+  entryRefs: string[],
+  nodeCapabilities: string[] | null | undefined,
+): string {
+  const reason = Array.isArray(nodeCapabilities) ? `node did not report ${capability}` : `${envName} unset`;
+  const noun = entryRefs.length === 1 ? 'entry' : 'ies';
+  return `${label}: capability gate is OFF (${reason}); withheld ${entryRefs.length} ${label === 'knowledgeDelivery' ? 'KNOWLEDGE' : 'CONTEXT'} ${noun} `
+    + `(${entryRefs.join(', ')}) from this session (P1-5 node capability; optional entries only)`;
+}
+
+export function knowledgeReferenceDeliveryLimitation(
+  entryRefs: string[],
+  nodeCapabilities: string[] | null | undefined,
+): string {
+  return referenceGateLimitation('knowledgeDelivery', KNOWLEDGE_REFERENCE_NODE_CAPABILITY,
+    KNOWLEDGE_REFERENCE_DELIVERY_GATE_ENV, entryRefs, nodeCapabilities);
+}
+
+export function contextProviderDeliveryLimitation(
+  entryRefs: string[],
+  nodeCapabilities: string[] | null | undefined,
+): string {
+  return referenceGateLimitation('contextDelivery', CONTEXT_PROVIDER_NODE_CAPABILITY,
+    CONTEXT_PROVIDER_DELIVERY_GATE_ENV, entryRefs, nodeCapabilities);
+}
