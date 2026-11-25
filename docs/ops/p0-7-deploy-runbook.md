@@ -383,8 +383,8 @@ console.log(JSON.stringify({ valid: c.report.valid, readyForBuild: c.report.read
 ```
 
 容器：Dockerfile 在 `RUN npm run build` 后硬门禁上述资产存在。**开发机已执行只读
-`docker build`（镜像 `eaagp-governance:p07-hotfix-c824969`，exit 0）**；生产部署已于
-`2026-11-25T02:14:40Z` 完成（见 §9），本卡（task-71）不含生产部署。
+`docker build`（镜像 `eaagp-governance:p07-hotfix-c824969`，exit 0）**；生产部署已完成（见 §9，
+最新为 `2026-11-25T03:12:40Z` task-74 批次，生产 = HEAD），部署由 Manager 执行并复核。
 
 ### 6.1 构建前置（Dockerfile 必须 COPY scripts）
 
@@ -482,8 +482,17 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
   实测 `NODE_ENV=production`、`ERP_ADAPTER_MODE=mock`、`ERP_ALLOW_MOCK_IN_PRODUCTION=true`；
   `adapter-status` → `guardState=mock_exception / productionSource=NODE_ENV`；守卫反证
   `ERP_MOCK_FORBIDDEN_IN_PRODUCTION` 通过；读工具 200 + `_meta.adapterMode=mock`。
-- `2026-11-25T11:xxZ`：task-74（apikey header 修复）随下一次统一部署上线（本轮 C2 要求，部署后
-  生产批次 = HEAD；验证方式见 §6/§9 末条）。
+- `2026-11-25T03:12:40Z`：task-74（apikey header 修复）随统一部署上线（QA 复验 #2 的 C2）；
+  容器 `StartedAt=03:12:40.995Z`、`RestartCount=0`、healthz 200；env `NODE_ENV=production` /
+  `ERP_ADAPTER_MODE=mock` / `ERP_ALLOW_MOCK_IN_PRODUCTION=true`（`.env.prod` 显式登记 E2E-1 例外）；
+  生产批次 = HEAD（`git archive HEAD:governance` 干净构建 vs 容器 `/app/dist` **194/194 文件 sha256 全一致**）；
+  task-74 标记 `parseApiKeyHeader=2 / HEADER_NAME_PATTERN=2 / NON_CREDENTIAL_FIELD_NAMES=2`（旧字面量 0）；
+  `adapter-status` → `guardState=mock_exception / productionSource=NODE_ENV`；读工具 200 + `_meta.adapterMode=mock`；
+  审计 13 行、读事件 `decision_id` 与 `authorization_decisions` join=1、`verifyErpAuditChain valid:true`。
+
+**当前生产（2026-11-25T03:12:40Z 起）**：治理面运行 HEAD 批次 + E2E-1 mock 显式例外；
+`ERP_ADAPTER_MODE` 默认 real、mock 豁免默认 false（fail-closed），本窗口的 mock/true 仅来自 `.env.prod` 显式登记，
+E2E-1 通过后按 §4.4 移除并切 real。
 
 **NOT RUN（本轮交付边界）**：
 
