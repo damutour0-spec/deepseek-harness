@@ -1,6 +1,7 @@
 # P1 契约勘误决议（D1–D4：providerRef / freeze 幂等 / Context Studio PDP / validate）
 
 - 状态：**ACCEPTED（Architect 决议；P1-11）**
+- 版本：v1.0（2026-11-25，P1-11 初版）
 - 决议日期：2026-11-25
 - 归属：ASSET（资产生产）+ DELIV（Manifest）+ KCX（Provider）+ SEC（PDP）
 - 适用范围：P1（Tool / Knowledge / Context）；不改变 P0 已冻结语义，P0-3 Ontology 先例继续有效
@@ -226,7 +227,7 @@ VALUES ('studio.context-runner',
 | 维度 | 影响 |
 |---|---|
 | 历史 providerRef / Manifest | **无破坏**：新正则是旧正则超集；历史 `providerRef`、`context_provider_definitions.provider_ref`、已签发 Manifest 均不变 |
-| freez 行为 | 与 P0-3 一致；HEAD 未提交的 409 映射需由 O-03 提交后才与契约一致（BLOCKER-2 仍开放） |
+| freeze 行为 | 与 P0-3 一致；HEAD 未提交的 409 映射需由 O-03 提交后才与契约一致（BLOCKER-2 仍开放） |
 | Studio 调试 | **行为变化**（未种子 policy 由 200 → 403）；已追认，历史租户需 §3.3 回填 |
 | validate | 当前 HEAD 仍 `skeleton:true` + 宽松 schema；本决议只冻结目标，P1-10 落地前 QA 该项继续记 NOT PASS |
 | 数据库 | D1/D2/D3 无迁移；D4 由 P1-10 追加 additive migration 纠正 P1 schema 行 |
