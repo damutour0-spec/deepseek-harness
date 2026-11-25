@@ -5,6 +5,8 @@
 > 契约依据：`docs/contracts/phase2-erp-mcp-adapter.md` §6.2 / §6.5 / §14；
 > 实测依据：`docs/PHASE2-P0-7-QA-验收记录-2026-11-25.md`（F-01/F-05/F-06）。
 > 真实 ERP（鼎捷 GP5.1）联调、真实 DSH GUI 内 MCP 注册、外部 WORM 锚点：**NOT RUN**（见 §9）。
+> task-82（2026-11-25）：新增 **§11 Caddy /approvals 路由与 bind-mount 生效规则**（生产已由 Manager
+> restart 生效）；节点 token/config 卫生见 [node-token-hygiene.md](./node-token-hygiene.md)（建议与模板，NOT RUN）。
 
 ---
 
@@ -24,6 +26,8 @@
 | 构建阶段脚本 | `governance/Dockerfile` build 阶段 `COPY scripts ./scripts` | 重新构建镜像 | 缺 → 容器内 `npm run build` 报 `Cannot find module '/app/scripts/copy-erp-assets.mjs'`（部署阻塞；见 §6.1/§6.2） |
 | **写门审批强校验**（task-81） | `erp-write.ts` 默认 join legacy `approval` 表（存在/approved/tool/SoD） | 随应用发布；无需新 env | 审批单非法/自审 → `ERP_WRITE_APPROVAL_INVALID` 403（不写）；无治理 DB → 审批无法验证，fail-closed |
 | **幂等持久化**（task-81） | `governance/db/migration-v57-p07-erp-write-idempotency.sql` + `erp-write.ts` DB 幂等 store | `npm run migrate`（**先于应用**） | 缺表/DB 不可用 → 写操作 `ERP_UNAVAILABLE`（fail-closed）；无 DB 时降级内存（单实例、重启失效） |
+| **Caddy `/approvals` 路由**（task-82） | `deploy/Caddyfile.{4433,lcetron,lcetron-8443}`：`@governance` 路径增加 `/approvals*` | 修改 bind-mount 文件后**必须 `docker restart deploy-caddy-1`**；`caddy reload` 对换了 inode 的 bind-mount **不生效**（见 §11.3） | 未 restart → `/approvals` 仍落到 SPA（POST/GET 均非治理路由），审批接口不可达；ERP 写门只能容器内直连 3000 |
+| **节点 token/config 卫生**（task-82） | `docs/ops/node-token-hygiene.md`（目录迁移/ACL/轮换/停用开关/历史事件模板） | 纯文档与模板；**未改生产** | 不适用（治理建议） |
 
 `policyDigest` 变化（空 DB `policy` 表下）：`pol_9b7af5593095eb7f` → `pol_3bf27f1124c14219`
 （task-69）→ **`pol_9b4b303d0e2887cd`**（task-72 新增 `erp-operator` 工具门基线行后；
@@ -646,6 +650,7 @@ docker run --rm --entrypoint sh eaagp-governance:buildcheck \
 | 策略基线回退 | 回退代码（基线行消失，管理员回到默认拒绝） | DB 登记的普通角色 allow 需审批后 `DELETE FROM policy` |
 | mock 守卫/可观测回退 | **不建议单独回退**（会把生产退回“NODE_ENV 未设 → 守卫不生效”的不安全态）；如必须回退，至少保持 `NODE_ENV=production` 并切 `ERP_ADAPTER_MODE=real` + SecretRef | 无数据影响 |
 | dist 资产异常 | 按旧提交重新 `npm run build` | 纯文件替换 |
+| Caddy `/approvals` 路由异常 | 还原 Caddyfile 备份并 `docker restart deploy-caddy-1`（§11.4）；只影响 HTTP 路由 | 无数据变更；`approval` 行保留 |
 
 注意：
 - **不要**在故障处置中清理 `erp_audit_event`（只追加证据；清理会破坏链并触发 `brokenAt`）；
@@ -878,3 +883,218 @@ tools/call erp.update_work_order_status
 2. `docker compose ... up -d --force-recreate governance`；
 3. 保留 `erp_audit_event` / `authorization_decisions`（追加证据，不删行）；
 4. Instant Client 挂载与 SecretRef 文件可保留；**不要**为回滚删除/改写 ERP 数据。
+
+---
+
+## 11. Caddy 反向代理与 `/approvals` 路由（task-82）
+
+> 背景：E2E-2 偏差 **D1**（`/approvals` 未纳入 Caddy 代理，公网 POST 落到 SPA 返回 405）已由 Manager
+> 在 2026-11-25 修复并 **restart 生效**；本节把路由语义、bind-mount 生效规则、验证与回滚固化。
+> 生产实测：`POST /approvals`（未认证）→ **401** `{"error":"unauthorized"}`（Manager 记录）。
+> 本卡**未再次访问服务器**；下列命令为模板，`caddy validate` / inode 对照在生产属 **NOT RUN**。
+
+### 11.1 变更与生效范围
+
+| 文件 | 变更 | 实际部署方式 |
+|---|---|---|
+| `deploy/Caddyfile.4433` | `@governance` 路径增加 `/approvals*` | **生产 compose 唯一挂载**：`./Caddyfile.4433:/etc/caddy/Caddyfile:ro`，容器 `deploy-caddy-1`，端口 `4433`/`8080` |
+| `deploy/Caddyfile.lcetron` | 同上 | 域名 + Let's Encrypt 的独立部署变体；不由 `docker-compose.prod.yml` 自动加载 |
+| `deploy/Caddyfile.lcetron-8443` | 同上 | 非标端口 8443 + 手动证书的独立部署变体；不由 prod compose 自动加载 |
+
+生效前后：
+
+```text
+修复前：/approvals 不匹配 @governance → 落到 handle { root /srv/console; try_files ... }
+        POST /approvals → 405（file_server 不接受 POST）；GET → SPA index.html
+修复后：POST /approvals（无 Authorization）→ 401（全局认证钩子在路由之前拒绝）
+```
+
+> 认证先于路由：未认证的 401 只证明"请求到达治理面并被认证钩子拒绝"，**不证明业务授权正确**。
+> 授权语义见 §11.2；生产是否对外网开放、是否需要额外角色门，由 Manager/Human 决定。
+
+### 11.2 接口语义与安全边界（不要让"路由通了"等于"可安全暴露"）
+
+| 方法/路径 | 语义 | 认证/授权 |
+|---|---|---|
+| `POST /approvals` | 创建 legacy `approval` 单（`requester`/`tool`/`reason`） | 任何通过全局认证的主体（含已 enrolled 节点证书身份）即可调用；legacy 路由**无角色/租户校验** |
+| `GET /approvals?status=` | 读取 legacy `approval` 表（最近 200 条） | 同上；`approval` 表**无 tenant_id**，任何已认证主体可读全部记录 |
+| `POST /approvals/:id/decide` | 决策 legacy 单（`decision=approved\|rejected`） | 同上；无 SoD 校验，SoD 在 ERP 写门侧再次校验 |
+| `POST/GET /api/v1/approvals` 等 | SEC v2 审批（`approvals`/`approval_decisions`） | 创建仅 `serviceId==='sec'`；决策仅人类用户（节点/服务主体 403 `APPROVAL_DECIDE_HUMAN_ONLY`） |
+
+关键事实（源码位置）：
+
+- `governance/src/legacy-write-guard.ts` 已登记 `POST /approvals`、`POST /approvals/:id/decide` 为
+  legacy write port，替代路由 `/api/v1/approvals`。`LEGACY_WRITE_GUARD_MODE` 默认 `warn`（**放行**并告警），
+  仅 `enforce` 时返回 **410 `LEGACY_WRITE_DISABLED`**。当前生产若未设 `enforce`，**已认证主体仍能写 legacy 表**。
+- ERP 写门（task-81）join 的是 **legacy `approval` 表**：要求 `status='approved'`、`tool` 匹配、
+  `decided_by <> requester`（SoD）等；E2E-2 的 `approval id=1` 因 requester=decided_by 自审，
+  已不可用于写（会 `APPROVAL_SOD_VIOLATION` / `ERP_WRITE_APPROVAL_INVALID`）。
+- 因此 `/approvals*` 的定位是**兼容/业务过渡口**：新集成应使用 `/api/v1/approvals`；legacy 写口的目标态是
+  410（S7 既定方向），不应长期作为"能过认证就能写"的公开写口。
+
+审批调用示例（token 从控制台登录获取；不要写进仓库/日志/命令历史）：
+
+```bash
+# 读取（人工确认身份/租户后再执行）
+BASE=https://eaagp.lcetron.com:4433
+read -r -s -p 'JWT: ' TOKEN; echo
+curl -sk -H "Authorization: Bearer $TOKEN" "$BASE/approvals?status=pending" | head -c 2000
+
+# 创建 legacy 审批单（写门用；E2E 窗口才执行）
+curl -sk -X POST "$BASE/approvals" \
+  -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"requester":"<工号>","tool":"erp.update_work_order_status","reason":"<工单/变更号>"}'
+
+# 第二人决策（requester 不能自审）
+APPROVAL_ID='<审批单 id>'
+curl -sk -X POST "$BASE/approvals/$APPROVAL_ID/decide" \
+  -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"decision":"approved","decidedBy":"<第二人工号>"}'
+```
+
+> 不要把真实 JWT 直接写在命令行（会进 shell history / 进程列表）；用 `read -s` 或从受控文件读取后
+> 立即 `unset`。示例中的 `<id>` 以实际返回为准，本文不固化生产审批单号。
+
+### 11.3 bind-mount 生效规则（**关键教训**）
+
+`docker-compose.prod.yml` 把**单个文件**挂进容器：
+
+```yaml
+caddy:
+  volumes:
+    - ./Caddyfile.4433:/etc/caddy/Caddyfile:ro
+```
+
+Docker 的 bind mount 绑定的是**启动时的 inode**。以下编辑方式会创建新文件（inode 变化），
+容器内 `/etc/caddy/Caddyfile` 仍指向旧 inode：
+
+- `sed -i`（GNU sed 用临时文件 + rename）；
+- 编辑器"原子保存"（VS Code/vim 默认写临时文件再替换）；
+- `cp`/`mv` 覆盖、`git checkout` 等替换操作。
+
+**此时 `caddy reload` 会重新读取容器内路径，读到的仍是旧 inode → 可能返回 success 但不生效。**
+必须让 Docker 重新解析 bind mount：
+
+```bash
+# 在部署服务器（docker 权限；路径以现场为准：本文按 /opt/eaagp/deploy）
+cd /opt/eaagp/deploy
+
+# 0) 先确认 compose 实际挂载源与容器名（不要猜）
+sudo docker inspect deploy-caddy-1 \
+  --format '{{range .Mounts}}{{println .Source " -> " .Destination}}{{end}}'
+stat -c 'host inode=%i %n' Caddyfile.4433
+sudo docker exec deploy-caddy-1 stat -c 'container inode=%i %n' /etc/caddy/Caddyfile
+#   编辑后未 restart：两者会不一致（restart 后应一致）
+
+# 1) 备份后修改（示例：确认 /approvals* 已存在，不要重复添加）
+sudo cp -a Caddyfile.4433 "Caddyfile.4433.bak-$(date +%Y%m%d-%H%M%S)"
+grep -n 'approvals' Caddyfile.4433
+
+# 2) 改完先做宿主机侧语法校验（用一次性容器，不碰运行中的 Caddy）
+sudo docker run --rm \
+  -v /opt/eaagp/deploy/Caddyfile.4433:/etc/caddy/Caddyfile:ro \
+  caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+#   期望：Valid configuration
+
+# 3) 必须 restart（reload 不够）
+sudo docker restart deploy-caddy-1
+sleep 2
+
+# 4) 重启后容器内校验（这才是生效配置）
+sudo docker exec deploy-caddy-1 sh -c "grep -n 'approvals' /etc/caddy/Caddyfile"
+sudo docker exec deploy-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo docker ps --filter name=deploy-caddy-1 --format '{{.Names}} {{.Status}}'
+sudo docker logs --since 3m deploy-caddy-1 2>&1 | tail -20
+
+# 5) 路由验证（未认证必须 401；修复前是 405/SPA）
+curl -sk -o /dev/null -w 'POST /approvals unauth = %{http_code}\n' \
+  -X POST https://eaagp.lcetron.com:4433/approvals \
+  -H 'content-type: application/json' -d '{}'
+#   期望 401；同时确认健康检查仍 200
+curl -sk -o /dev/null -w 'GET /healthz = %{http_code}\n' https://eaagp.lcetron.com:4433/healthz
+```
+
+补充：
+
+- 若使用 `docker compose ... up -d caddy` 重建容器，效果等价于 restart（会重新解析 bind mount）；
+  单纯 `docker compose ... restart caddy` 也会重启容器进程，但**是否重新解析 bind mount 取决于 Docker 实现，
+  不要依赖**；统一用 `docker restart` 并做 inode 对照最稳。
+- `docker restart` 只影响 Caddy（4433/8080）约 1–2 秒；`caddy-data`/`caddy-config` 卷保留，TLS 证书不丢。
+- 只改 `Caddyfile.lcetron*` 不会影响生产 `deploy-caddy-1`（未被 prod compose 挂载）；若某环境用这些变体，
+  按同一"备份 → 校验 → restart → inode/401 验证"流程执行。
+
+### 11.4 回滚（备份文件 + 原配置）
+
+备份在 §11.3 第 1 步产生（`Caddyfile.4433.bak-<timestamp>`）；也可从 git 取本次变更前版本：
+
+```bash
+# 修复提交为 faaa52b（2026-11-25）；变更前内容 = 其父提交
+git show faaa52b^:deploy/Caddyfile.4433 > /tmp/Caddyfile.4433.pre-approvals
+```
+
+回滚步骤（只影响 Caddy 路由，不涉及 DB/审批数据/节点）：
+
+```bash
+cd /opt/eaagp/deploy
+STAMP=$(date +%Y%m%d-%H%M%S)
+
+# 1) 先保存"当前"文件，避免回滚后无法再前进
+sudo cp -a Caddyfile.4433 "Caddyfile.4433.before-rollback-$STAMP"
+
+# 2) 用备份（或 git 导出文件）恢复；install 会替换目标 inode，随后必须 restart
+#    先把 BACKUP 设为真实备份文件名（例如 ls -l Caddyfile.4433.bak-*）
+BACKUP=''
+: "${BACKUP:?set BACKUP to the backup file path}"   # 未设置会中止，避免误操作
+sudo install -m 644 "$BACKUP" Caddyfile.4433
+
+# 3) 语法校验 + 重启 + 生效校验
+sudo docker run --rm -v /opt/eaagp/deploy/Caddyfile.4433:/etc/caddy/Caddyfile:ro \
+  caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo docker restart deploy-caddy-1
+sleep 2
+sudo docker exec deploy-caddy-1 sh -c "grep -n 'approvals' /etc/caddy/Caddyfile || echo 'approvals-absent'"
+curl -sk -o /dev/null -w 'POST /approvals after rollback = %{http_code}\n' \
+  -X POST https://eaagp.lcetron.com:4433/approvals \
+  -H 'content-type: application/json' -d '{}'
+curl -sk -o /dev/null -w 'GET /healthz = %{http_code}\n' https://eaagp.lcetron.com:4433/healthz
+```
+
+期望与边界：
+
+| 项 | 回滚后 |
+|---|---|
+| `POST /approvals` | 回到修复前行为（落到 SPA → **405**；以现场实测为准） |
+| `/healthz` | 仍 200 |
+| 审批数据 | `approval` / `approvals` 行全部保留；回滚不改 DB |
+| 节点 / ERP | 无影响；ERP 写门读 DB，不依赖 Caddy 路由 |
+| 影响面 | 控制台/移动端若通过公网 `/approvals` 调审批，回滚后会失败（需一起评估）；E2E-2 写作只能容器内直连 `governance:3000` |
+
+回滚后记录：时间、操作人、备份文件名、401→405 实测、恢复原因；**不要删除备份**，待下一次变更覆盖后再清理。
+
+### 11.5 验收、加固与 NOT RUN
+
+**本卡实际执行（静态/仓库）**：
+
+- `grep -n 'approvals' deploy/Caddyfile.4433 deploy/Caddyfile.lcetron deploy/Caddyfile.lcetron-8443`
+  → 三份均命中 `@governance path ... /approvals* ...`；
+- 核对 `deploy/docker-compose.prod.yml` 仅挂载 `Caddyfile.4433`（`lcetron*` 为独立变体）；
+- `bash -n deploy/caddy-approvals-verify.sh`、`bash -n deploy/caddy-approvals-rollback.template.sh`；
+- 未改生产 Caddy / 未 restart / 未访问服务器。
+
+**生产证据（Manager，2026-11-25）**：`/approvals` 路由已加、restart 后未认证 401；三个 `deploy/Caddyfile.*`
+已随 `faaa52b` 提交。
+
+**后续加固（P1，建议，未执行）**：
+
+1. 设置 `LEGACY_WRITE_GUARD_MODE=enforce`，让 legacy 写口按 S7 返回 410，业务迁移到 `/api/v1/approvals`；
+2. 给 `/approvals*` 增加角色/租户门（当前仅全局认证；legacy `approval` 表无 tenant 字段）；
+3. 评价是否需要在 Caddy 层直接屏蔽 `/approvals*` 公网访问、仅内网/控制台可用；
+4. 审批调用改用服务身份/短 TTL token，不把 admin JWT 放节点或命令行。
+
+**NOT RUN**：
+
+- 生产 `caddy validate`、inode 对照、`docker restart`、401 复测：本卡无服务器访问，未执行；
+- `deploy/Caddyfile.lcetron*` 的独立部署环境验证；
+- 回滚演练（§11.4 为模板，未实跑）。
+
+> 节点侧 token/config 暴露与 MCP 停用开关见 [node-token-hygiene.md](./node-token-hygiene.md)。

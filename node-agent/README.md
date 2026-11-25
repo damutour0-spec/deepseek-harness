@@ -79,6 +79,21 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `SESSION_TRUSTED_PUBLIC_KEYS_FILE` / `SESSION_TRUSTED_PUBLIC_KEYS` | 会话协议是 | 会话 Manifest 信任库（`{items:[{keyId,publicKey}]}`）；未配置则拒绝所有 Manifest |
 | `SESSION_RESOURCE_PRIVATE_KEY` | 否 | 资源身份 Ed25519 私钥（PEM）；不配置时使用 `ARTIFACT_ROOT/<INSTANCE_ID>/resource-key.ed25519.pkcs8` |
 
+## 凭据与配置卫生（task-82）
+
+- 密钥文件**不得放在 `DSH_CWD` / `C:\eaagp\node-agent`** 等 Agent 可读目录：历史 E2E 中 Agent 用 `read`
+  读取过 `erp-mcp.jwt`，明文进入了生产 `task_run.result.events`。
+- 推荐 `C:\eaagp\secrets\` + ACL 收紧，并由 supervisor 注入（`RESIDENT_CONFIG` 指向该目录的
+  `resident.env`）；`config.env` 只留非密配置。注意 `*_FILE` 的**路径本身**也是线索，需与密钥一起移出。
+- 已 enrolled 后从 `config.env` 删除 `ENROLLMENT_TOKEN`；`resident.mjs` 会按需签发短期 token。
+- E2E 结束停用 MCP：`ERP_MCP_ENABLED=false`，**同时清空 `DSH_MCP_GATEWAY_TOKEN` /
+  `DSH_MCP_GATEWAY_TOKEN_FILE`**（gateway token 的解析/注入与 `ERP_MCP_ENABLED` 无关），再重启节点代理；
+  确认日志不再出现 `erp MCP registration enabled`。
+- 改 `config.env` 必须 UTF-8 无 BOM：优先用 `deploy/node-config-env-edit.txt`（保存为 `.ps1`）；
+  PowerShell 5.1 默认 ANSI 会把 `DSH_CLI` 中的中文路径写坏（见 `docs/节点维护窗口-记录-2026-11-24.md` §5.1）。
+- 完整迁移 / ACL / 轮换 / 历史事件清理模板 / 残余风险与 NOT RUN 边界：
+  [docs/ops/node-token-hygiene.md](../docs/ops/node-token-hygiene.md)。
+
 ## ERP MCP 注册（P0-7 E2E-1 / task-75）
 
 节点启动 DSH 会话时，把治理面 ERP MCP 端点注册为**原生 MCP server**，让 Agent 在会话内直接发现/调用
