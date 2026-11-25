@@ -118,3 +118,16 @@ S2 待 Human 输入：O-01（QMS 真实环境）、O-02（RAGFlow 部署/数据�
 | P1-8a/8b、P1-2 真机、P1-9 | ⏳ 待 | O-01/QMS、O-02/RAGFlow |
 
 迁移：v58/v59/v60/v61 已入库；v62（Context Provider）在建。
+
+## 8. S2 完成记录（2026-11-25 21:35）
+| 卡 | 状态 | 提交/证据 |
+|---|---|---|
+| P1-3 Knowledge 三层 + Index Build + RAGFlow mock | ✅ ACCEPTED | `b370478`（v60）；30/30 |
+| P1-6 MKT Application/Subscription + UI | ✅ ACCEPTED | `a98b04a`（v61）；25/25；console 155/155 |
+| task-94 P1-6 收口（显式注册 + SEC action 决议） | ✅ ACCEPTED | `6414dd7`；43/43 |
+| P1-4 Context Provider 资产化 + 治理 API + mock | ✅ ACCEPTED | `1c0e437`（v62）；18/18 |
+| P1-5 Manifest KNOWLEDGE/CONTEXT + Runtime Resolve | ✅ ACCEPTED | `979ad22`；35/35（无迁移） |
+
+迁移：v58–v62（Tool 类型 / RIT / Knowledge / MKT / Context）。
+S2 出口：Tool mock 全链；Knowledge 三层+Index Build；Context Provider 治理；Manifest REFERENCE+Runtime Resolve（10 检查点）；MKT 闭环。
+S3 待：O-01（QMS）、O-02（RAGFlow）真机；O-03（asset-production 接线）；P1-8a/8b；P1-9 验收。
