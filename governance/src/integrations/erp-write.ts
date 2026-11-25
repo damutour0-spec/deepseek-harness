@@ -8,6 +8,8 @@
  *   - 前置状态 `1/2/3`；已是 `4` → `changed=false`（unchanged，不再写）；
  *   - `5+`（在制/完工/结案）→ `ERP_STATUS_TRANSITION_DENIED`，不改状态；
  *   - 每次写都必须：PDP/PEP 授权（`evaluateDecision`）+ 审批策略 + 幂等键 + 审计；
+ *   - PDP `scope` 取主体租户（task-80，与工具门一致）：`data_scope=<tenant>` 的 allow 只在同租户命中，
+ *     跨租户 → `NO_MATCHING_POLICY`；主体租户缺失 → fail-closed（DENY，不写 ERP）；
  *   - 任意失败不得报成功、不得改状态（写失败在 mock 层于状态变更前抛出）。
  *
  * 复用既有授权接口：`createPdpErpWriteAuthorizer` 直接调用 `governance/src/pdp.ts`
@@ -126,6 +128,11 @@ export function createPdpErpWriteAuthorizer(options: ErpPdpAuthorizerOptions): E
     async authorize(request: ErpWriteAuthorizationRequest): Promise<ErpWriteAuthorizationDecision> {
       const principal = buildPrincipal(principalAuthContext(request.actor), { requestedTenantId: request.actor.tenantId });
       if (!principal) return denyDecision('AUTHENTICATION_REQUIRED');
+      // task-80：写门与工具门同口径，用 principal 的已选租户作为 PDP `scope`。
+      // 缺 scope 时 `data_scope=<tenant>` 的 allow 永不匹配（只剩 NULL/`*` 行可放行），
+      // 租户隔离形同失效；租户为空则 fail-closed（DENY，不写 ERP）。
+      const scope = typeof principal.selectedTenantId === 'string' ? principal.selectedTenantId.trim() : '';
+      if (!scope) return denyDecision('NO_TENANT_SELECTED');
       const resource = resourceOf(request.workOrderNo);
       const requestHash = digestContent({
         action,
@@ -143,6 +150,7 @@ export function createPdpErpWriteAuthorizer(options: ErpPdpAuthorizerOptions): E
           resource,
           requestHash,
           selectedTenantId: request.actor.tenantId,
+          scope,
         });
         return {
           effect: decision.effect,

@@ -1,8 +1,8 @@
 # P0-7 ERP MCP Adapter 契约（`eaagp.erp-mcp-adapter/v1`）
 
-- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）+ **task-76 Oracle 直连**（`ERP_BACKEND=oracle-db`）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
+- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）+ **task-76 Oracle 直连**（`ERP_BACKEND=oracle-db`）+ **task-80 写门 PDP scope**（见 §6.2）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
 - 日期：2026-11-25
-- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包；task-76 Oracle DB 后端）
+- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包；task-76 Oracle DB 后端；task-80 写门 PDP scope）
 - 输入（权威）：
   - [P0-7 真实场景规格 v1.0](../planning/P0-7-ERP齐套检查场景-v1.0.md)（**Q1~Q3 已由 Human 2026-11-25 确认**）
   - [P0-7 ERP 接口准备清单](../planning/P0-7-ERP接口准备清单-2026-11-25.md)
@@ -19,7 +19,8 @@
     `erp-db-kitting.ts`（`eaagp.check_kitting(workOrderNo)` 库面读取）
   - 资产：`erp-assets/ontology.erp-kitting.yaml`（`ontology.erp-kitting@0.2.0`）、`erp-assets/skill.erp-kitting.md`
 - 测试：`governance/test/p07-erp-adapter-mock.test.mjs`、`p07-erp-adapter-negative.test.mjs`、`p07-erp-kitting-skill.test.mjs`、
-  **task-68**：`p07-erp-mcp-transport.test.mjs`（传输/工具授权/假决策库）、`p07-erp-mcp-decisions-db.test.mjs`（真实 Postgres 落库 + stdio）、`p07-erp-dist-assets.test.mjs`（构建后 dist 资产）
+  **task-68**：`p07-erp-mcp-transport.test.mjs`（传输/工具授权/假决策库）、`p07-erp-mcp-decisions-db.test.mjs`（真实 Postgres 落库 + stdio）、`p07-erp-dist-assets.test.mjs`（构建后 dist 资产）；
+  **task-80**：`p07-erp-write-scope.test.mjs`（写门 `scope`/`data_scope` 租户隔离 + 写链回归；假策略库）
 - **真实 ERP 联调 NOT RUN**（待 Human 提供测试环境/接口文档/凭证；见 §11）
 
 ---
@@ -315,8 +316,9 @@ tools/call
 - **策略基线（task-69）**：工具门 action `erp.tool.invoke` 已在 `pdp.ts` 登记 policy-as-code 显式 allow
   （`BUILTIN_ERP_TOOL_POLICY_ROWS`：`admin` / `tenant-gateway-admin` / `tenant-admin` → `erp-tool:*`），
   生产不再“默认全拒”；普通成员/其他角色仍需 DB `policy` 显式 allow，未命中仍 DENY（默认拒绝不放宽）；
-- **跨租户（task-69）**：工具门把 actor 租户作为 PDP `scope`，`data_scope` 限定的 DB allow 只在同租户命中，
-  异租户 → `NO_MATCHING_POLICY`；`data_scope IS NULL/'*'` 的部署行与基线行行为不变。
+- **跨租户（task-69 工具门 / task-80 写门）**：两道门都把主体租户作为 PDP `scope`，`data_scope` 限定的 DB allow 只在同租户命中，
+  异租户 → `NO_MATCHING_POLICY`；`data_scope IS NULL/'*'` 的部署行与基线行行为不变；主体租户缺失 → 写门 fail-closed
+  （DENY `NO_TENANT_SELECTED`，不读策略、不写 ERP）。
 
 #### 4.7.3 stdio 配置（DSH 侧接入）
 
@@ -504,8 +506,12 @@ env: ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json
   **管理员（`admin`/`tenant-gateway-admin`/`tenant-admin`）由 `BUILTIN_ERP_TOOL_POLICY_ROWS` 基线 allow**，
   普通角色仍需 DB allow；PDP `scope` = actor 租户（跨租户不继承 `data_scope` 限定的 allow）；
   任何 PDP 异常 → DENY `AUTHORIZATION_UNAVAILABLE`（fail-closed）；未注入授权器/决策库 → 一律 fail-closed；
-- **写门（task-67 保留）**：`createPdpErpWriteAuthorizer({db})`：action=`erp.update_work_order_status`，
+- **写门（task-67 保留；task-80 补 `scope`）**：`createPdpErpWriteAuthorizer({db})`：action=`erp.update_work_order_status`，
   resource=`erp.work-order:<workOrderNo>`；写门 Decision 由 `createRecordingErpWriteAuthorizer` 落到 `authorization_decisions`；
+  PDP `scope` = `principal.selectedTenantId`（即服务端认证得到的 actor 租户），与工具门同口径：
+  `data_scope=<tenant>` 的 DB allow 仅对该租户主体命中，异租户 → `NO_MATCHING_POLICY`（表现为 `ERP_WRITE_DENIED` 403、不写 ERP）；
+  `data_scope IS NULL/'*'` 行保持既有“部署级/全租户”兼容语义（task-80 **未收紧**，收窄需另立契约/决策）；
+  主体租户为空 → DENY `NO_TENANT_SELECTED`（fail-closed，不读策略、不写 ERP）；
 - 两类 Decision 都参与内容寻址 id（tenant/subject/action/resource/decision/reason + idempotencyKey|requestId）；
 - `toolRefs`/Ontology 注入**不是授权**：每次工具调用都重新求值（读工具同样要授权）；
 - 既有路由 PEP/PDP 语义不变；ERP MCP 路由不登记 `route-security` 白名单，授权在 handler 内按工具调用求值。
@@ -797,6 +803,8 @@ node --import tsx --test --test-concurrency=1 test/p07-erp-audit-db.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-auth-config.test.mjs
 # task-76（Oracle 直连后端：fake oracledb 单测；真实 SQL 见 runbook §10）
 node --import tsx --test --test-concurrency=1 test/p07-erp-db-oracle.test.mjs
+# task-80（写门 PDP scope / data_scope 租户隔离；假策略库 + mock 写链）
+node --import tsx --test --test-concurrency=1 test/p07-erp-write-scope.test.mjs
 node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/p07-ontology-agent-read.test.mjs
 ```
 
@@ -812,6 +820,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | `p07-erp-audit-db.test.mjs`（7，task-69） | 真实 Postgres + migration-v56：迁移可重入、哈希链/`payloadHash` 同公式、append 幂等、sink 实例隔离（进程重启）、按租户/工单查询、写工具审计与 `authorization_decisions` decisionId 交叉、篡改检测 |
 | `p07-erp-auth-config.test.mjs`（7，task-74） | apikey env header（默认/自定义/空）配置通过且请求头正确、配置视图不含 key、真实 key 明文仍拒绝、header 写成 SecretRef/非法 token 拒绝、SecretRef 守卫单元、basic/oauth2 回归 |
 | `p07-erp-db-oracle.test.mjs`（11，task-76） | fake oracledb：后端/mode 自洽与显式选择、明文 `ERP_DB_PASSWORD`/非 SecretRef 拒绝、SecretRef JSON user/password 与 user 一致性、SQL 中央映射（唯一 UPDATE/只读 SELECT/绑定参数/源码级无第二处 UPDATE）、thick init+连接池只建一次、NUMBER/DATE 规范化、库存 `img23='Y'` 与仓库绑定、按工单号齐套（全齐/4 缺料/无效行）、写工具 rowcount=1/0/>1 分支、写链 2→4 成功（`adapterMode=real`）、连接/驱动/查询/SecretRef 失败 fail-closed 且不泄凭证 |
+| `p07-erp-write-scope.test.mjs`（6，task-80） | 写门 `scope`=主体租户（`data_scope=tenant-a` 对 tenant-a PERMIT 且 PDP 绑定参数为 tenant-a）；tenant-b → `NO_MATCHING_POLICY` + 写链 403/不写/状态不变/幂等键释放/拒绝审计；NULL 与 `*` 部署级行兼容；无租户 `NO_TENANT_SELECTED` fail-closed、PDP 异常 `AUTHORIZATION_UNAVAILABLE`；写链 PDP+审批+幂等重放/同键异载荷+审计 ATTEMPTED/SUCCEEDED 共享 decisionId |
 
 > 以上 ERP 数据均为 **mock/fake transport/fake oracledb/假策略库** 证据；决策落库用例使用真实 Postgres + 真实迁移。
 > **Oracle 真实只读 SQL 由服务器 sqlplus 验证（runbook §10）；真实 UPDATE、真实 DSH GUI 内 MCP 注册、容器构建/部署 NOT RUN。**
@@ -828,6 +837,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | 2026-11-25 | task-72（QA P0-7 前置）：F-02 所有工具结果（成功/错误/工具门拒绝/未知工具）统一 `_meta.adapterMode`+`fixture`、错误 `details.adapterMode`；F-03 工具门 Decision 透传读/计算工具审计，5 工具 `decision_id ↔ pdpDecisionId` join 成立（读/计算 join=1，写工具 join 写门行）；F-04 新增 `erp-operator` 工具门基线（human/service，node/runtime 不放宽，会话只读基线不变）与 stdio E2E 身份 env；新增 5 个测试用例；空表 policyVersion 变为 `pol_9b4b303d0e2887cd` |
 | 2026-11-25 | task-74：修正 apikey env header 被误判为明文凭证 —— `apiKeyHeader` 是请求头名，允许普通字符串并校验为合法 HTTP token；真实 key（`apiKey`/`password`/`token`）仍必须 SecretRef，basic/oauth2 语义不变；契约/runbook 给出正确 env 配置（值变量不命名为 `ERP_API_KEY`）；新增 `p07-erp-auth-config.test.mjs`（7 用例）；真实 ERP 联调 NOT RUN |
 | 2026-11-25 | task-76：新增 Oracle 直连后端 `ERP_BACKEND=oracle-db`（thick + Instant Client 19.28，目标 Oracle 11g 11.2.0.3/SERVICE_NAME=topprod）：`erp-db-config/sql/oracle/source/kitting`；4 读工具 + `eaagp.check_kitting(workOrderNo)` 绑定参数 SQL、NUMBER/DATE 规范化、唯一 UPDATE（目标白名单 '4'）+ rowcount 分支；SecretRef JSON（user/password）与明文拒绝；新增 `ERP_DB_*` 错误码；Dockerfile `libaio1`、compose Instant Client 挂载/env、runbook §10；新增 `p07-erp-db-oracle.test.mjs`（11 用例）；服务器 sqlplus 只读验证（齐套/缺料/读工具各一次）；**真实 UPDATE/容器部署 NOT RUN** |
+| 2026-11-25 | task-80（E2E-2 修复）：写门 `createPdpErpWriteAuthorizer` 调用 `evaluateDecision` 时补 `scope=principal.selectedTenantId`（与工具门同口径），`data_scope=<tenant>` 的写门 allow 恢复按租户命中、跨租户 `NO_MATCHING_POLICY`；主体租户为空 → DENY `NO_TENANT_SELECTED`（fail-closed，不读策略）；`data_scope IS NULL/'*'` 保持部署级兼容语义（未收紧）；新增 `p07-erp-write-scope.test.mjs`（6 用例，假策略库 + mock 写链）；**真实 ERP 写 NOT RUN** |
 
 ---
 
@@ -899,9 +909,13 @@ VALUES ('kitting-operator', 'erp-tool:*', 'erp.tool.invoke', NULL, 'allow');
 INSERT INTO policy (subject, resource, action, data_scope, effect)
 VALUES ('kitting-operator', 'erp.work-order:*', 'erp.update_work_order_status', NULL, 'allow');
 
--- 租户限定（可选）：data_scope=租户 id 时只对该租户的 actor 生效（工具门 scope=actor 租户）
+-- 租户限定（可选）：data_scope=租户 id 时只对该租户的 actor 生效（工具门/写门 PDP scope=actor 租户，task-69/task-80）
 INSERT INTO policy (subject, resource, action, data_scope, effect)
 VALUES ('kitting-operator', 'erp-tool:*', 'erp.tool.invoke', 'tenant-a', 'allow');
+
+-- 写门同样支持租户限定（task-80）：仅 tenant-a 的 actor 可放行写门；tenant-b → NO_MATCHING_POLICY
+INSERT INTO policy (subject, resource, action, data_scope, effect)
+VALUES ('kitting-operator', 'erp.work-order:*', 'erp.update_work_order_status', 'tenant-a', 'allow');
 
 -- 如需显式拒绝（deny 优先于基线 allow）：
 INSERT INTO policy (subject, resource, action, data_scope, effect)
