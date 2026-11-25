@@ -15,6 +15,7 @@
 | ERP 审计表 | `governance/db/migration-v56-p07-erp-audit-persistence.sql` | `npm run migrate`（**先于应用**） | 应用先上 → 工具调用 `ERP_AUDIT_UNAVAILABLE`（fail-closed） |
 | 审计 DB sink 默认注入 | `erp-mcp-http.ts` `createErpMcpRuntime`（`db` 为 Pool 时） | 随应用发布 | DB 不可用/缺表 → 工具调用 fail-closed |
 | 文档/契约 | `docs/contracts/phase2-erp-mcp-adapter.md` §14 | — | — |
+| 构建阶段脚本 | `governance/Dockerfile` build 阶段 `COPY scripts ./scripts` | 重新构建镜像 | 缺 → 容器内 `npm run build` 报 `Cannot find module '/app/scripts/copy-erp-assets.mjs'`（部署阻塞；见 §6.1/§6.2） |
 
 `policyDigest` 变化：同一份 DB `policy` 内容下，空表摘要
 `pol_9b7af5593095eb7f` → `pol_3bf27f1124c14219`（`sha256:3bf27f1124c14219…`）。
@@ -234,7 +235,58 @@ console.log(c.state, c.compiledDigest);
 # 期望：READY；compiledDigest 与源码树 p07-erp-kitting-skill 证据同值
 ```
 
-容器：Dockerfile 在 `RUN npm run build` 后硬门禁上述资产存在；**容器构建/部署 NOT RUN**。
+容器：Dockerfile 在 `RUN npm run build` 后硬门禁上述资产存在。**开发机已执行只读
+`docker build`（镜像 `eaagp-governance:p07-hotfix-c824969`，exit 0）**；生产部署/生产容器重建仍
+**NOT RUN**（由部署窗口执行），本地构建不等同生产验收。
+
+### 6.1 构建前置（Dockerfile 必须 COPY scripts）
+
+`governance/package.json` 的 `build` 是 `tsc -p tsconfig.json && node scripts/copy-erp-assets.mjs`，
+因此 **build 阶段必须把 `scripts/` 放进镜像**，否则 `npm run build` 在容器内找不到脚本。
+
+```dockerfile
+# governance/Dockerfile（build 阶段）
+COPY tsconfig.json ./
+COPY src ./src
+COPY config ./config
+COPY scripts ./scripts          # 必须：build 会执行 node scripts/copy-erp-assets.mjs
+RUN npm run build
+```
+
+- 用**整个目录** `COPY scripts ./scripts`，不要只列单个脚本：后续 build/test 再引用
+  `scripts/*.mjs` 时不会重复踩坑；
+- `governance/.dockerignore` 不得排除 `scripts/`（当前只排除 `node_modules`/`dist`/缓存/日志）；
+- runtime 阶段**不需要** `scripts/copy-erp-assets.mjs`：资产已在 build 阶段复制进 `dist`，
+  运行期只 `COPY dist` + 迁移脚本（`migrate-up.mjs`、`migrate-and-start.mjs`）即可；
+- 构建顺序不要改成先 `npm run build` 后 `COPY scripts`（Docker 层缓存会让“补了 COPY 仍失败”的假象出现）。
+
+### 6.2 构建失败排查（先看 `Cannot find module .../scripts/...`）
+
+| 现象（`docker build` 输出） | 根因 | 处理 |
+|---|---|---|
+| `Error: Cannot find module '/app/scripts/copy-erp-assets.mjs'` | build 阶段没 `COPY scripts`（本 runbook 对应的部署阻塞） | 补 `COPY scripts ./scripts` 后重建，勿跳过缓存（`--no-cache` 或改动 COPY 层） |
+| `[build] erp-assets copy failed: source directory is missing: /app/src/integrations/erp-assets` | build context 缺源码资产目录 | 确认在 `governance/` 下构建、`.dockerignore` 未排除 `src/integrations/erp-assets` |
+| `[build] erp-assets copy failed: no .yaml/.yml/.md assets found under ...` | `src/integrations/erp-assets` 为空或被忽略 | 检查检出完整性（`git status`/`git ls-files src/integrations/erp-assets`） |
+| `[build] erp-assets copy failed: asset was not copied: ...` | `cpSync` 未落盘/权限问题 | 查看该 `RUN` 前的层；本地复现 `node scripts/copy-erp-assets.mjs` |
+| `RUN test -s dist/integrations/erp-assets/...` 返回非 0 | 构建产物缺资产（复制脚本没跑或失败被忽略） | 同一 `RUN npm run build` 内失败会先于该门禁；确认 build 命令仍是 `tsc && copy-erp-assets` |
+
+本地先复现构建（不依赖 Docker）：
+
+```bash
+cd governance
+npm run build
+test -s dist/integrations/erp-assets/ontology.erp-kitting.yaml
+test -s dist/integrations/erp-assets/skill.erp-kitting.md
+```
+
+只读排查 build 阶段（不进入生产）：
+
+```bash
+cd governance
+docker build --target build -t eaagp-governance:buildcheck .
+docker run --rm --entrypoint sh eaagp-governance:buildcheck \
+  -c 'ls -l /app/scripts/copy-erp-assets.mjs /app/dist/integrations/erp-assets/'
+```
 
 ---
 
@@ -265,6 +317,7 @@ node --import tsx --test --test-concurrency=1 test/p07-erp-audit-db.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-mock.test.mjs test/p07-erp-adapter-negative.test.mjs test/p07-erp-kitting-skill.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-mcp-transport.test.mjs test/p07-erp-mcp-decisions-db.test.mjs
 node --import tsx --test --test-concurrency=1 test/index-entrypoint.test.mjs
+node --import tsx --test --test-concurrency=1 test/p07-erp-dist-assets.test.mjs   # 真实跑 npm run build + dist 资产/入口校验
 node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/phase2-ontology-delivery-gate.test.mjs test/phase2-ontology-node-capability.test.mjs test/phase2-ontology-wiring.test.mjs test/p07-ontology-agent-read.test.mjs
 ```
 
@@ -275,5 +328,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 - **真实 ERP（鼎捷 GP5.1）读写联调：NOT RUN**（缺测试环境/接口文档/A4 测试工单/凭证）；
 - **真实 DSH GUI 内 MCP server 注册：NOT RUN**（协议级 stdio + 真 DB 已测）；
 - **外部审计系统 / WORM 锚点：NOT RUN**（链验证在治理面库内完成，未接 `audit_checkpoint` 外部锚点）；
-- **容器构建/部署 / 生产迁移执行：NOT RUN**（迁移与 smoke 由部署窗口执行；本卡只提供 runbook 与本地证据）；
+- **生产部署 / 生产容器重建 / 生产迁移执行：NOT RUN**（迁移与 smoke 由部署窗口执行；本卡只提供 runbook 与本地证据）；
+- **开发机只读容器构建已验证**：`docker build -f Dockerfile .` exit 0（`eaagp-governance:p07-hotfix-c824969`），
+  build 阶段 `COPY scripts` → `npm run build` → dist 资产门禁全通过；该镜像**未推送、未部署**，不作为生产验收；
 - 本 runbook 的 smoke 示例均需真实身份与服务地址；mock 输出（`adapterMode:"mock"` + `fixture`）**不得**作为真实 ERP 验收。
