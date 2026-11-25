@@ -106,3 +106,15 @@ Tool/Knowledge/Context 逐一验证 9 项：Asset 创建 → 不可变版本 →
 
 S1 出口：Tool mock 全链 PASS；Runtime Identity 可运行（shadow 默认）。
 S2 待 Human 输入：O-01（QMS 真实环境）、O-02（RAGFlow 部署/数据）。
+
+## 7. S2 进度（2026-11-25 21:00）
+| 卡 | 状态 | 提交/证据 |
+|---|---|---|
+| P1-3 Knowledge 三层 + Index Build + RAGFlow mock | ✅ ACCEPTED | `b370478`（v60）；30/30；tsc=0；p07 136/136 |
+| P1-6 MKT Application/Subscription + 最小 UI | ✅ ACCEPTED（待 task-94 收口） | `a98b04a`（v61）；25/25；console 155/155；market 28/28 |
+| P1-4 Context Provider 资产化 + 治理 API（mock） | 🔨 进行中 | v62 |
+| task-94 P1-6 后置（路由注册/SEC action 登记） | 🔨 派单 | 依赖 P1-6 |
+| P1-5 Manifest KNOWLEDGE/CONTEXT + Runtime Resolve | ⏳ 待 P1-4 + O-03/O-02 | — |
+| P1-8a/8b、P1-2 真机、P1-9 | ⏳ 待 | O-01/QMS、O-02/RAGFlow |
+
+迁移：v58/v59/v60/v61 已入库；v62（Context Provider）在建。
