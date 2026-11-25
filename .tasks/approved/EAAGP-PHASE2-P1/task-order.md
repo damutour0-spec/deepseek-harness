@@ -1,0 +1,96 @@
+# Task Order：EAAGP 二期 P1（Tool / Knowledge / Context 统一治理 + RAGFlow/ContextForge PoC + MKT 最小闭环）
+
+- 批准：Human（2026-11-25，有条件批准冻结 v1.0 Baseline）
+- 方向基线：`docs/planning/EAAGP-PHASE2-P1-方向决策稿-v1.0.md`（FROZEN）
+- 上游：`docs/planning/EAAGP-PHASE2-方向决策稿-v1.0.md`、`docs/planning/EAAGP-PHASE2-P0-验收报告-2026-11-25.md`
+- 治理链：Human → Manager（Lead）→ Architect / Product Designer / Developer / QA
+- 分支：`feat/eaagp001-ontology-skill`（延续；如需隔离可建 P1 分支）
+
+## 0. 冻结与变更控制
+- 冻结：G1–G4、范围、C1–C5、§3 核心契约（Knowledge 三层 / Tool 解耦 / Manifest REFERENCE / MKT-SEC-RUN / Runtime Identity）、D1–D6、场景 A/B、验收底线。
+- 不冻结：ContextForge 选型、RAGFlow 长期路线、图数据库方案。
+- 契约变更：Change Request → Manager/Architect/QA 评审 → 版本更新；不得降级安全要求、不得扩大/缩小范围。
+
+## 1. 卡片（P1-1..P1-9）
+
+### P1-1 契约包与 ADR + 场景详细规格（Architect 主责）
+**交付**
+- 契约/ADR 文档：
+  - Asset V2 对 Tool/Knowledge/Context 的复用约束（C1）
+  - Knowledge Asset/Version/Index Build 模型与字段（C2）
+  - Tool Asset schema（provider/schema digest/permissionRef；MCP Server/Connector/Tool 边界）
+  - Manifest KNOWLEDGE/CONTEXT Entry（REFERENCE）字段冻结 + Runtime Resolve 时序
+  - MKT/SEC/RUN 权责与状态机（Listing/Application/Approval/Grant/Subscription/Session）
+  - Runtime Identity + Delegation Context + 审计 actor schema
+- 场景 A/B 详细规格（输入/输出/权限/负向/证据要求），与 P0 ERP 回归边界
+- 与现有 P0 实现差距清单（context-studio 复用、Asset 扩展点、MCP 适配器）
+**依赖**：v1.0 FROZEN
+**验收**：契约评审通过；场景规格可直接开发；P1-2..P1-9 可开工
+**禁止**：改业务代码/部署/真实 ERP 写
+
+### P1-2 第二个非 ERP MCP Tool（QMS 优先）统一资产链路（Developer）
+- QMS 只读工具 `qms.search_quality_records`（真实系统；无则按备选顺序）
+- 完成 Asset→Version→RolePackage→Build→Session Manifest→Runtime→PDP→审计（mock→real）
+- 验收：与 ERP Tool 同一治理模型；schema/permission/审计证据
+- 依赖：P1-1
+
+### P1-3 Knowledge Asset/Version + RAGFlow Index Build（Developer）
+- Knowledge 三层模型落地；RAGFlow Adapter（dataset/document/retrieval）
+- Version/Index Build 分离；Digest；检索 API
+- 依赖：P1-1
+
+### P1-4 Context Provider 治理 + Provider 实现（Developer）
+- Provider 注册/describe/check-access/resolve；至少 1 个真实 Provider（RAGFlow/内部 KB）
+- ContextForge 可选 PoC（不作核心验收依赖）
+- 依赖：P1-1
+
+### P1-5 Manifest KNOWLEDGE/CONTEXT REFERENCE + Runtime Resolve（Developer）
+- Entry 冻结字段；节点加载/解析；授权检索；来源/版本/digest
+- 依赖：P1-3、P1-4
+
+### P1-6 MKT 最小闭环（Developer + Product Designer）
+- Listing/Application/Approval/Grant/Subscription 状态机 + API + 最小 UI
+- 越权/过期/撤销；Grant/Subscription 不替代 PDP
+- 依赖：P1-1
+
+### P1-7 Runtime Identity + Delegation + 审计（Developer）
+- Token 绑定 tenant/node/audience/scope；短 TTL；轮换/撤销；禁 admin JWT
+- 审计 actor 6 字段；PEP 实时授权
+- 依赖：P1-1
+
+### P1-8a Legacy Approval 迁移（Developer）
+- `/api/v1/approvals` + tenant/role/SoD；双写过渡 + enforce
+- 依赖：P1-7
+
+### P1-8b Token/Config 卫生 + 节点包流水线（Developer/ops）
+- `C:\eaagp\secrets` 迁移；轮换流程；一条命令构建/发布节点包
+- 依赖：P1-7
+
+### P1-9 场景 A/B 真机验收（Manager + QA + Human）
+- 两场景真实端到端 + 权限负向 + 审计追溯 + QA 独立终验 + Human 业务验收
+- 依赖：P1-2..P1-8b
+
+## 2. 横向验收：Asset Contract Compatibility（贯穿）
+Tool/Knowledge/Context 逐一验证 9 项：Asset 创建 → 不可变版本 → Digest → RolePackage → BuildArtifact → Manifest → Runtime 加载/解析 → 权限检查 → 使用记录。
+
+## 3. 里程碑
+| Sprint | 卡片 | 出口 |
+|---|---|---|
+| S1 | P1-1、P1-2(mock)、P1-7 方案 | Tool mock 链路；身份方案可运行 |
+| S2 | P1-2 真机、P1-3、P1-4 | Tool 真机 PASS；Knowledge 检索 PoC |
+| S3 | P1-5、P1-6 | Knowledge 真实任务；MKT 闭环 |
+| S4（条件性） | P1-8a/8b、P1-9 | 证据完整、QA/Human 验收 |
+
+## 4. 约束与红线
+- 不新增 ERP 业务功能；ERP 只读回归
+- ContextForge 不作硬依赖；RAGFlow 仅测试环境 + 脱敏/合成数据
+- 任何真实写（ERP/QMS）需 Human 明确确认；写路径已改 SSH 程序（release/issue4）+ Human 确认门
+- 每卡需 QA 独立验收；证据包；NOT RUN 如实标注
+- 提交纪律：`git commit -- <路径>`、禁 amend、不混他人改动
+
+## 5. 当前状态
+| 卡 | 状态 |
+|---|---|
+| v1.0 FROZEN | ✅ 2026-11-25 |
+| P1-1 | 待启动（Architect） |
+| P1-2..P1-9 | 排队 |
