@@ -4,7 +4,7 @@
 - 日期：2026-11-25
 - 契约：[`docs/contracts/phase2-p1-runtime-identity-audit.md`](../contracts/phase2-p1-runtime-identity-audit.md)；ADR：[`docs/adr/0018-runtime-identity-and-delegation.md`](../adr/0018-runtime-identity-and-delegation.md)
 - 迁移：`governance/db/migration-v59-phase2-runtime-identity.sql`（expand-only）
-- 代码：`governance/src/runtime-identity/*`；接入点 `pdp.ts` / `pep.ts` / `auth.ts` / `gateway.ts` / `fleet-v1.ts` / `delivery/session-authz-decision.ts` / `integrations/erp-*`
+- 代码：`governance/src/runtime-identity/*`；接入点 `index.ts`（全局 `onRequest`）/ `pdp.ts` / `pep.ts` / `auth.ts` / `gateway.ts` / `fleet-v1.ts` / `delivery/session-authz-decision.ts` / `integrations/erp-*`
 - 真机节点迁移：**NOT RUN**（需变更窗口，见 §9）
 
 > 一句话：节点/服务用**短期、可撤销、绑定租户与受众**的 EdDSA RIT 证明自己是谁；「代办哪个用户」
@@ -17,7 +17,7 @@
 | 身份 | 凭据 | 校验方 | 备注 |
 |---|---|---|---|
 | Human | `mfg_token`（HMAC，两段） | 控制面 | 只用于人类控制台/审批；**不得**作为节点身份 |
-| Node / Service | **RIT**（EdDSA，三段 compact JWS，`typ=EAAGP-RIT/v1`） | PEP / Gateway / 工具门 / 心跳 | 绑定 `tenantId/nodeId/resourceId/scope/revocationEpoch` |
+| Node / Service | **RIT**（EdDSA，三段 compact JWS，`typ=EAAGP-RIT/v1`） | PEP / Gateway / 工具门 / 心跳 / 控制面 `onRequest` | 绑定 `tenantId/nodeId/resourceId/scope/revocationEpoch`；传输层 mTLS **可选**（见 §3.3） |
 | Delegation | 不是 token，是 SessionManifest 派生字段 | PEP | `delegatedBy = manifest.principal.userId` |
 
 **RIT 禁止携带**：`delegatedBy`、`sessionId`、`taskId`、`roles`、`isAdmin`、任意授权布尔
@@ -93,6 +93,38 @@ POST /api/v1/runtime/identity/revoke
 4. 刷新失败 → **fail-closed**：不续用过期 token、不降级为 admin JWT、不调用工具（告警）。
 5. 当前 `node-agent/gateway-token.mjs` 的 env/file 解析保留，内容替换为 RIT 即可；
    **本轮未修改 node-agent 代码**（见 §9 NOT RUN），刷新循环由 P1-8b/节点迁移窗口落地。
+
+### 3.3 纯 Bearer RIT（无 mTLS，P1-7b / task-89）
+
+`governance/src/index.ts` 的全局 `onRequest` 现在原生识别三段 `EAAGP-RIT/v1`：
+
+1. 形状判定只用 `looksLikeRuntimeIdentityToken()`（**不据形状放行**）；
+2. 立即交给 `authenticateRuntimeIdentity()` 完整校验：验签（kid → 公钥）→ claims（含禁止字段/受众/时间窗）
+   → 节点登记与 `revocation_epoch` → `jti` 黑名单 → 本步可用的 scope 合法性；
+3. 通过后把已验签的运行身份注入 `req.auth`（含 `runtimeIdentity` / `runtimeBinding` / `tenantIds`）与
+   `req.runtimeIdentity`，供 route-PEP / PDP / 租户解析使用；
+4. node 身份的权威租户**以服务端 `node` 行为准**：claims 的 `tenantId` 与之不符 → **403
+   `RUNTIME_IDENTITY_TENANT_MISMATCH`**（防御纵深，跨租户不得进入 handler）；
+5. 失败 fail-closed：非法/过期/撤销/未知 kid → **401**；跨租户/未登记节点 → **403**；
+   存储不可用 → **503**；**不**降级为 human token、不裸解码。
+
+约束与边界：
+
+- 受众逐字匹配 `eaagp-gateway`（与 `/gateway/mcp/check`、ERP 工具门、心跳一致）；跨受众复用 →
+  401 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`。
+- 认证通过不等于授权：每次操作仍由 route-PEP / PDP 求值（`token 不是授权`）。human-only 路由上持有
+  合法 RIT 仍会被 **403**；RIT 不会绕过 PEP/权限检查。
+- 两段 HMAC human token 的解析、`users`/租户/角色装配与失败语义（401 `{error:'unauthorized'}`、
+  403 `user_not_active`）**逐字不变**。
+- mTLS 不再是 RIT **认证**的必需条件；生产仍建议保留 mTLS 作为传输层加固（证书身份与 RIT 身份同时存在时，
+  既有 mTLS 分支优先，行为不变）。
+- **签发端点** `POST /api/v1/runtime/identity/token` 仍要求 mTLS 节点/服务身份（或显式 break-glass admin）；
+  「纯 Bearer」指**携带 RIT 调用受保护资源**，不改变取 token 的传输层要求。
+
+```bash
+# 纯 Bearer RIT（无 cert/key 参数）调用控制面受保护路由
+curl -sS https://gov/api/v1/nodes -H "authorization: Bearer $RIT"
+```
 
 ---
 
@@ -245,7 +277,7 @@ P1-7 的数据库变更是 **expand-only**，不需要 down migration；按「�
 | 项 | 状态 | 说明 |
 |---|---|---|
 | 真机节点迁移 | **NOT RUN** | 需变更窗口；节点侧刷新循环与 `erp-mcp.jwt` 退役不在本卡执行 |
-| 纯 Bearer RIT（无 mTLS） | **NOT WIRED** | `index.ts` 的 `onRequest` 只认两段 HMAC human token，三段 RIT 在进入 PEP 前即 401。当前生产可用路径 = 节点 mTLS + `Authorization: Bearer <RIT>`。若需纯 Bearer，需要 index.ts 增加约 5 行（识别 `looksLikeRuntimeIdentityToken()` 后交 PEP 完整校验）；本卡受硬约束未改 index.ts，等 Owner 决定 |
+| 纯 Bearer RIT（无 mTLS） | **已支持（P1-7b / task-89）** | `index.ts` 全局 `onRequest` 识别三段 `EAAGP-RIT/v1` → `authenticateRuntimeIdentity()` 完整校验（验签/claims/节点纪元/jti 撤销/scope）→ 注入 `req.auth`/`req.runtimeIdentity`；失败 401/403/409/503。**mTLS 不再必需**；真实设备/浏览器纯 Bearer 端到端验证需窗口，**NOT RUN**（自动化证据见 §10 `p1-7b-bearer-rit`） |
 | 密钥进 `C:\eaagp\secrets` | 委派 P1-8b | 本卡只要求 token 不进入 task events/可读目录 |
 | ERP 写门 Decision 的 runtimeActor | 委派 P1-2 | 写门授权请求尚不带 runtimeActor；工具门 Decision 与 `erp_audit_event` 已带六字段 |
 | 任务级（task-level）RIT | 委派 P2 | P1 只做 node/service 级；`taskId` 由请求声明并与 `task_run` 校验 |
@@ -261,6 +293,8 @@ node --import tsx --test test/p17-rit-token.test.mjs        # 签发/claims/TTL/
 node --import tsx --test test/p17-rit-migration.test.mjs    # v59 expand-only + 可重复执行
 node --import tsx --test test/p17-rit-authority.test.mjs    # 撤销/纪元/跨租户/会话绑定/审计六字段
 node --import tsx --test test/p17-rit-pep.test.mjs          # PEP 时序/HTTP 端点/admin JWT/503 fail-closed
+# P1-7b：纯 Bearer RIT（无 mTLS）经生产 onRequest → stub/真实 PEP；负向 401/403；human 行为不变
+node --import tsx --test --test-concurrency=1 test/p1-7b-bearer-rit.test.mjs test/index-entrypoint.test.mjs
 ```
 
 测试密钥与 ERP mock 均为**测试夹具**，不得作为生产验收结论。

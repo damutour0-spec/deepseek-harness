@@ -72,12 +72,27 @@ import { registerAutomationDispatch } from './automation/dispatch.js';
 import { registerOntologyDelivery } from './ontology-delivery.js';
 import { startOutboxRelay } from './outbox.js';
 import { clientCertificateFingerprint, peerCertificateFingerprint, tlsServerOptions } from './tls.js';
+// P1-7b：纯 Bearer RIT（无 mTLS）认证 —— 复用 runtime-identity 的完整校验器与请求挂载。
+import {
+  authenticateRuntimeIdentity,
+  attachRuntimeIdentityToRequest,
+  looksLikeRuntimeIdentityToken,
+  runtimeActorOf,
+  runtimeIdentityMode,
+  toRuntimeIdentityError,
+} from './runtime-identity/index.js';
 import { assertProductionConfig } from './production-config.js';
 import { assertRouteSecurityRegistry, registerRoutePep } from './pep.js';
 import { registerLegacyWriteGuard } from './legacy-write-guard.js';
 
 // 人员身份使用短期 Bearer token；节点身份来自已验证的 TLS peer certificate。
 const PUBLIC_PREFIXES = ['/healthz', '/admin', '/auth/wecom/login', '/auth/wecom/callback'];
+
+/**
+ * P1-7b：治理面接受的 RIT 受众（与 `/gateway/mcp/check`、ERP 工具门、心跳一致）。
+ * 受众逐字匹配，跨受众 token 复用 → 401 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`。
+ */
+const RUNTIME_IDENTITY_AUDIENCE = 'eaagp-gateway';
 
 /**
  * 构建治理面 Fastify 应用（生产入口与测试共用）。
@@ -116,6 +131,44 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
       return;
     }
     const authHeader = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+    // P1-7b：纯 Bearer RIT（无 mTLS）。三段 `EAAGP-RIT/v1` 与两段 HMAC human token 物理区分：
+    // 这里只做形状判定，**不据形状放行**，随后交给 runtime-identity 完整校验
+    //（验签 → claims → 节点登记/纪元 → jti 撤销 → scope）；通过后把已验签的运行身份注入
+    // `req.auth`/`req.runtimeIdentity` 供 route-PEP / PDP / 租户解析使用。
+    // 失败 fail-closed（401/403/409/503），不降级到 human token 路径；下方 human 路径逐字不变。
+    if (looksLikeRuntimeIdentityToken(authHeader)) {
+      try {
+        const identity = await authenticateRuntimeIdentity(pool, authHeader, {
+          db: pool,
+          audience: RUNTIME_IDENTITY_AUDIENCE,
+        });
+        // 防御纵深：node 的权威租户以服务端 `node` 行为准，claims 不得覆盖（跨租户 → 403）。
+        if (identity.kind === 'node' && identity.nodeId) {
+          const node = await pool.query('SELECT tenant_id FROM node WHERE id=$1', [identity.nodeId]);
+          if (!node.rows[0] || String(node.rows[0].tenant_id) !== identity.tenantId) {
+            return reply.code(403).send({
+              error: {
+                code: 'RUNTIME_IDENTITY_TENANT_MISMATCH',
+                message: 'runtime identity tenant does not match the enrolled node tenant',
+              },
+            });
+          }
+        }
+        attachRuntimeIdentityToRequest(req as any, {
+          allowed: true,
+          mode: runtimeIdentityMode(),
+          identity,
+          runtimeActor: runtimeActorOf(identity),
+          legacyIdentity: false,
+          error: null,
+          shadowDeny: null,
+        });
+        return;
+      } catch (error) {
+        const failure = toRuntimeIdentityError(error, 'AUTHORIZATION_UNAVAILABLE');
+        return reply.code(failure.status).send({ error: failure.toJSON() });
+      }
+    }
     const cookieMatch = /(?:^|;\s*)mfg_token=([^;]+)/.exec(req.headers.cookie ?? '');
     const cookieToken = cookieMatch ? decodeURIComponent(cookieMatch[1]) : '';
     const payload = verifyToken(authHeader || cookieToken);
