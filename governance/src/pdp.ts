@@ -125,7 +125,8 @@ const isNonEmptyString = (value: unknown): value is string => typeof value === '
  *   - **普通成员不因本基线获得授权**：他们仍需 DB `policy` 中的显式 allow（既有 PDP 语义），
  *     管理员与普通成员由角色主体区分，不新增「任意已认证即可读」的默认放行；
  *   - **显式 deny 优先不变**：DB `policy` 的 deny 行仍优先于基线 allow；
- *   - 不写 DB、不加迁移：数据库仍是策略的常规来源，基线只覆盖这两个只读端点所需的读取动作；
+ *   - 不写 DB、不加迁移：数据库仍是策略的常规来源；基线只覆盖会话只读端点（本节）
+ *     与 ERP MCP 工具门（见下方 task-69 追加），不覆盖 ERP 写门/其他动作；
  *     若后续要求把该策略放回 DB 管理，由 Manager 单独安排迁移/种子（见 OBS-7 报告）。
  *
  * P0-7 / task-69 追加（工具门策略基线）：
