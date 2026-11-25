@@ -47,6 +47,7 @@ test('task-51：NODE_AGENT_DEBUG 默认关闭，诊断白名单不含令牌/证�
   assert.equal(nodeAgentDebugEnabled({ NODE_AGENT_DEBUG: '1' }), true);
   const env = {
     ENROLLMENT_TOKEN: 'TOPSECRET-ENROLLMENT-token51',
+    DSH_MCP_GATEWAY_TOKEN: 'TOPSECRET-GATEWAY-token51',
     MTLS_CLIENT_CERT_FILE: 'C:/secrets/client-cert.pem',
     MTLS_CLIENT_KEY_FILE: 'C:/secrets/client-key.pem',
     MTLS_CA_FILE: 'C:/secrets/ca.pem',
@@ -57,10 +58,11 @@ test('task-51：NODE_AGENT_DEBUG 默认关闭，诊断白名单不含令牌/证�
   const safe = debugSafeEnv(env);
   assert.deepEqual(
     Object.keys(safe).sort(),
-    ['DSH_STOP_FLAG_DIR', 'DSH_TELEMETRY_MODE', 'MFG_ARTIFACT_SKILLS_DIR', 'MFG_ONTOLOGY_DIR'],
+    ['DSH_MCP_GATEWAY_TOKEN', 'DSH_STOP_FLAG_DIR', 'DSH_TELEMETRY_MODE', 'MFG_ARTIFACT_SKILLS_DIR', 'MFG_ONTOLOGY_DIR'],
   );
+  assert.equal(safe.DSH_MCP_GATEWAY_TOKEN, '<configured>', 'gateway token 只报告已配置，不输出明文');
   const serialized = JSON.stringify(safe);
-  assert.doesNotMatch(serialized, /TOPSECRET-ENROLLMENT-token51|client-key|client-cert|ca\.pem|C:\/secrets/i);
+  assert.doesNotMatch(serialized, /TOPSECRET-ENROLLMENT-token51|TOPSECRET-GATEWAY-token51|client-key|client-cert|ca\.pem|C:\/secrets/i);
   assert.match(serialized, /DISABLED/);
 });
 
@@ -304,7 +306,9 @@ test('task-51：DSH 启动即退出 → 进程不退出、收敛降级并周期�
     assert.match(agent.output.stderr, /进程保持存活并等待收敛重试/);
 
     assert.equal(agent.child.exitCode, null, `DSH 启动失败不得退出进程${detailed(agent)}`);
-    assert.match(agent.output.stderr, /收敛失败/);
+    // 收敛失败日志在 ensureDsh 拒绝后的下一个 await 才写出；必须等待而不是立即断言（全量并发下的时序）。
+    const degraded = await waitFor(() => /收敛失败/.test(agent.output.stderr), { timeoutMs: 5000 });
+    assert.ok(degraded, `收敛失败必须显式记录${detailed(agent)}`);
     assert.match(agent.output.stderr, /保持降级（不接新任务、不退出进程）/, `必须显式降级${detailed(agent)}`);
 
     // 周期收敛重试：同一 Artifact 被再次下载/尝试激活，而不是进程退出后由 supervisor 重启。

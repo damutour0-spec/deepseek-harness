@@ -16,6 +16,7 @@ import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest as reques
 import { createNonceStore, loadOrCreateResourceIdentity, loadSessionTrustedKeys } from './session-protocol.mjs';
 import { buildOntologyAgentIndex, ontologyPromptBlock } from './ontology-agent-index.mjs';
 import { describeErpMcpRegistration, erpMcpPatchRows, probeErpMcpEndpoint, resolveErpMcpRegistration } from './erp-mcp.mjs';
+import { describeGatewayTokenState, gatewayTokenSpawnEnv, resolveGatewayToken } from './gateway-token.mjs';
 import { buildPepEvidence } from './session-ready.mjs';
 import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
 
@@ -185,8 +186,35 @@ export const debugSafeEnv = (env = process.env) => ({
   MFG_ARTIFACT_SKILLS_DIR: env.MFG_ARTIFACT_SKILLS_DIR ?? null,
   // P0-5：ONTOLOGY 内容寻址根（仅路径，非秘密）；供 DSH 侧 ontology provider 读取。
   MFG_ONTOLOGY_DIR: env.MFG_ONTOLOGY_DIR ?? null,
+  // P0-7 / task-77：只报告“是否已配置”，绝不输出 gateway token 明文。
+  DSH_MCP_GATEWAY_TOKEN: env.DSH_MCP_GATEWAY_TOKEN || env.DSH_MCP_GATEWAY_TOKEN_FILE ? '<configured>' : null,
 });
-const redactionSecrets = () => [TOKEN, activeErpMcp?.dshEnv?.ERP_MCP_TOKEN]
+// ==================== P0-7 / task-77：DSH gateway token（PEP /gateway/mcp/check） ====================
+// 解析一次并缓存：启动后轮换 SecretRef 需要重启节点代理（与 ERP MCP token 的部署期解析同口径）。
+// 解析失败绝不抛错/阻塞会话；仅以一次性日志说明“未注入 + PEP fail-closed”。
+let gatewayTokenState = null;
+let gatewayTokenNotice = null;
+export const nodeGatewayTokenState = (env = process.env) => {
+  if (!gatewayTokenState) gatewayTokenState = resolveGatewayToken(env);
+  return gatewayTokenState;
+};
+/** 只含 gateway token 的 DSH 子进程 env 片段；未解析出 token 时为空对象。 */
+export const dshGatewayTokenEnv = (env = process.env) => gatewayTokenSpawnEnv(nodeGatewayTokenState(env));
+/**
+ * 一次性状态日志（ready / not injected 各最多一次）。绝不输出 token；
+ * 由 main() 与 ensureDsh() 幂等调用，保证即使绕过 main 也会在 spawn 前给出原因。
+ */
+export const reportGatewayTokenOnce = (env = process.env) => {
+  const state = nodeGatewayTokenState(env);
+  const notice = state.token ? 'ready' : 'not-injected';
+  if (gatewayTokenNotice === notice) return state;
+  gatewayTokenNotice = notice;
+  const message = `[node-agent] ${describeGatewayTokenState(state)}`;
+  if (state.token) console.log(message);
+  else console.warn(message);
+  return state;
+};
+const redactionSecrets = () => [TOKEN, activeErpMcp?.dshEnv?.ERP_MCP_TOKEN, nodeGatewayTokenState().token]
   .filter((item) => typeof item === 'string' && item);
 const redactForLog = (value) => redactContextSecrets(String(value ?? ''), redactionSecrets());
 /** task-51：诊断日志默认静默；NODE_AGENT_DEBUG=1 才输出。 */
@@ -930,9 +958,15 @@ async function ensureDsh(taskKey = '__activation__') {
   // P0-7 / task-75：ERP MCP token 只通过 DSH 子进程 env 注入（受控 env 或 SecretRef 文件读取），
   // patch 中是 `process.env.ERP_MCP_TOKEN` 表达式，不含明文。
   const erpMcpEnv = activeErpMcp?.state === 'registered' ? activeErpMcp.dshEnv : {};
+  // P0-7 / task-77：permission-pep 的 /gateway/mcp/check Bearer token 只注入 DSH 子进程 env
+  // （受控 env 或 DSH_MCP_GATEWAY_TOKEN_FILE 内容），不落 patch/日志；缺失时一次性告警后继续启动，
+  // 由 PEP fail-closed 拒绝 MCP 工具调用。
+  reportGatewayTokenOnce();
+  const gatewayTokenEnv = dshGatewayTokenEnv();
   const spawnOptions = dshSpawnOptions(cli, process.platform, {
     MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir,
     MFG_ONTOLOGY_DIR: ontologyDir,
+    ...gatewayTokenEnv,
     ...erpMcpEnv,
   });
   // task-51：诊断默认静默；NODE_AGENT_DEBUG=1 只输出命令/路径/白名单 env（不含令牌或证书内容）。
@@ -1926,6 +1960,8 @@ async function main() {
   // 未 enrolled 节点缺 token 时进入降级并后台重试（fail-closed，不会无凭证注册）。
   if (!TOKEN) console.error('[node-agent] 未配置 ENROLLMENT_TOKEN：已 enrolled 节点将走 mTLS 恢复；未 enrolled 节点无法注册（fail-closed）。');
   debugLog(`startup node=${NODE_ID} instance=${INSTANCE_ID} control=${CONTROL} heartbeat=${HEARTBEAT_MS}ms reconcile=${RECONCILE_MS}ms poll=${POLL_MS}ms dshCli=${resolveDshCli()} dshCwd=${DSH_CWD} artifactRoot=${ARTIFACT_ROOT}`);
+  // P0-7 / task-77：启动即解析并一次性报告 gateway token 状态（不阻塞；缺失由 PEP fail-closed）。
+  reportGatewayTokenOnce();
   if (existsSync(activeFile())) {
     try {
       activeArtifact = JSON.parse(readFileSync(activeFile(), 'utf8'));

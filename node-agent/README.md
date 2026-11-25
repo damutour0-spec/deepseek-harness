@@ -64,6 +64,7 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `ERP_MCP_ENABLED` | 否 | 设为 `true`/`1`/`on`/`yes` 时在节点 DSH 会话注册治理面 ERP MCP；默认关闭 |
 | `ERP_MCP_URL` | 否 | ERP MCP HTTP 端点；默认 `<CONTROL_PLANE>/api/v1/integrations/erp/mcp`。production 下非 loopback 必须 HTTPS |
 | `ERP_MCP_TOKEN` / `ERP_MCP_TOKEN_FILE` | 启用时是 | MCP JWT。`ERP_MCP_TOKEN` 优先；`ERP_MCP_TOKEN_FILE` 用于 SecretRef/受控文件挂载。**不得提交仓库或写入日志** |
+| `DSH_MCP_GATEWAY_TOKEN` / `DSH_MCP_GATEWAY_TOKEN_FILE` | 使用 ERP MCP 时是 | permission-pep 调用治理面 `POST /gateway/mcp/check` 的 Bearer token（task-77）。`DSH_MCP_GATEWAY_TOKEN` 优先；`DSH_MCP_GATEWAY_TOKEN_FILE` 用于 SecretRef/受控文件挂载，读取后 trim。**不得提交仓库或写入日志**；缺失时不阻塞会话，但 MCP 工具调用被 PEP fail-closed 拒绝 |
 | `HEARTBEAT_MS` / `RECONCILE_MS` / `POLL_MS` | 否 | 心跳/收敛/任务轮询间隔 |
 | `MAX_CONCURRENT_TASKS` | 否 | 任务并发上限（默认 16；实际取 `min(配置, 16, 空闲内存/300MB)`） |
 | `DSH_SP1_STOP_GRACE_MS` | 否 | SP1 停止标志后等待进入 SP2 的宽限，默认 10000ms |
@@ -169,6 +170,55 @@ MFG_POLICY_EVENT {"type":"plugin:mfg/permission-pep/activated","data":{"visibleT
 MFG_POLICY_EVENT {"type":"plugin:mfg/erp-mcp-tool-scope/activated","data":{
   "visibleErpTools":[5 个],"deniedErpTools":[]}}
 ```
+
+### Gateway token：PEP `/gateway/mcp/check`（task-77）
+
+**E2E-1 现象**：节点内所有 ERP MCP 工具调用 DENY，PEP 请求治理面 `POST /gateway/mcp/check` 返回 401；
+治理面直连（admin JWT）返回 `allowed=true, matchedRule=erp:*`，说明放行策略正常，缺的是节点侧 Bearer token。
+
+**根因**：`bundles/permission-pep` 的 GW-02 guard 对每个 MCP 工具调用强制请求
+`<gatewayUrl>/gateway/mcp/check`，token 取 `config.mcpGateway.token` 或
+`process.env.DSH_MCP_GATEWAY_TOKEN`。node-agent 之前只向 DSH 子进程注入 `ERP_MCP_TOKEN`
+（dsh-mcp-client 连接 ERP MCP 用），没有注入 `DSH_MCP_GATEWAY_TOKEN` → 401 → fail-closed DENY。
+
+**节点侧配置**（`config.env` / `resident.env`；token 不得提交仓库）：
+
+```text
+# 二选一；DSH_MCP_GATEWAY_TOKEN 优先
+DSH_MCP_GATEWAY_TOKEN=<bearer>
+# 或 SecretRef/受控文件：节点读取内容并 trim 后注入
+DSH_MCP_GATEWAY_TOKEN_FILE=C:\mfg\secrets\dsh-mcp-gateway.jwt
+```
+
+- `node-agent/gateway-token.mjs` 在节点启动时解析一次（`env` 优先，其次文件；trim），
+  `node-agent.mjs` 只把结果注入 DSH 子进程 env：**不写 patch、不写日志、不进 artifact digest**。
+- 文件不存在/为空/读失败 → 不注入，并输出一次性明确告警；会话仍启动，PEP 对网关检查
+  fail-closed，MCP 工具调用被拒绝（预期安全行为，不是节点启动故障）。
+- 轮换 token 后需重启节点代理（解析结果在启动时缓存，与 ERP MCP token 的部署期解析同口径）。
+- 与 `GATEWAY_MCP_ALLOW=erp:*`（治理面放行规则）是两个独立前置：本变量是节点请求治理面的身份。
+- 公开名/白名单/ERP MCP 注册均不变；本修复只补 PEP 的网关身份。
+
+期望日志（每次启动最多一次）：
+
+```text
+[node-agent] DSH gateway token ready for permission-pep /gateway/mcp/check (source=env|file)
+```
+
+未配置/不可读时（一次性，不阻塞）：
+
+```text
+[node-agent] DSH gateway token not injected: DSH_MCP_GATEWAY_TOKEN_FILE cannot be read (ENOENT)；DSH 会话仍会启动，但 permission-pep /gateway/mcp/check fail-closed，所有 MCP 工具调用将被拒绝（请配置 DSH_MCP_GATEWAY_TOKEN 或 DSH_MCP_GATEWAY_TOKEN_FILE 后重启节点代理）
+```
+
+**本地验证（本次交付实跑）**：
+
+```powershell
+cd node-agent
+node --test test/gateway-token.test.mjs
+```
+
+覆盖 env/file 注入、换行 trim、缺失/空/不可读、env 优先、状态摘要与调试安全摘要不含 token。
+**真机 E2E NOT RUN**：真实节点窗口 + 真实治理面 JWT + 真实 ERP 调用由 Manager/执行 Agent 验证。
 
 ### 本地端到端证据（2026-11-25，mock）
 
