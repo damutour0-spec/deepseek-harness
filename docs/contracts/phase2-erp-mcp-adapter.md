@@ -1,8 +1,8 @@
 # P0-7 ERP MCP Adapter 契约（`eaagp.erp-mcp-adapter/v1`）
 
-- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
+- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）+ **task-76 Oracle 直连**（`ERP_BACKEND=oracle-db`）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
 - 日期：2026-11-25
-- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包）
+- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包；task-76 Oracle DB 后端）
 - 输入（权威）：
   - [P0-7 真实场景规格 v1.0](../planning/P0-7-ERP齐套检查场景-v1.0.md)（**Q1~Q3 已由 Human 2026-11-25 确认**）
   - [P0-7 ERP 接口准备清单](../planning/P0-7-ERP接口准备清单-2026-11-25.md)
@@ -14,6 +14,9 @@
   - `erp-audit.ts`、`erp-write.ts`、`erp-adapter.ts`、`erp-asset.ts`、`erp-skill.ts`、`erp-index.ts`
   - **task-68**：`erp-decisions.ts`（Decision 落库 + 工具级 PDP 授权）、`erp-mcp-server.ts`（MCP JSON-RPC）、
     `erp-mcp-http.ts`（Fastify 生产路由）、`erp-mcp-stdio.ts`（DSH stdio 入口）；构建脚本 `governance/scripts/copy-erp-assets.mjs`
+  - **task-76**：`erp-db-config.ts`（后端选择 + SecretRef 配置）、`erp-db-sql.ts`（SQL/字段映射单一来源）、
+    `erp-db-oracle.ts`（thick init + 连接池 + 错误收敛）、`erp-db-source.ts`（`ErpDataSource` 实现）、
+    `erp-db-kitting.ts`（`eaagp.check_kitting(workOrderNo)` 库面读取）
   - 资产：`erp-assets/ontology.erp-kitting.yaml`（`ontology.erp-kitting@0.2.0`）、`erp-assets/skill.erp-kitting.md`
 - 测试：`governance/test/p07-erp-adapter-mock.test.mjs`、`p07-erp-adapter-negative.test.mjs`、`p07-erp-kitting-skill.test.mjs`、
   **task-68**：`p07-erp-mcp-transport.test.mjs`（传输/工具授权/假决策库）、`p07-erp-mcp-decisions-db.test.mjs`（真实 Postgres 落库 + stdio）、`p07-erp-dist-assets.test.mjs`（构建后 dist 资产）
@@ -51,12 +54,16 @@
 | 项 | mock（默认） | real |
 |---|---|---|
 | 触发 | `ERP_ADAPTER_MODE` 未设置或 `=mock` | `ERP_ADAPTER_MODE=real` |
-| 数据源 | 内置 fixture（内存） | HTTP（`ERP_BASE_URL` + 认证 SecretRef） |
+| 后端（task-76） | `ERP_BACKEND=mock`（或未设置） | `ERP_BACKEND=oracle-db`（推荐，Oracle 11g 直连）或 `http`（legacy REST） |
+| 数据源 | 内置 fixture（内存） | Oracle：`sfb_file/sfa_file/img_file`（thick + Instant Client）；HTTP：`ERP_BASE_URL` |
 | 输出标记 | 每个工具输出 `adapterMode:'mock'` + `fixture:'kitted'\|...` | `adapterMode:'real'`、`fixture:null` |
-| 网络 | 绝不发起 | 仅访问配置的 base URL |
+| 网络 | 绝不发起 | 仅访问配置的 Oracle 地址 / base URL |
 | 生产守卫 | `NODE_ENV=production` 时拒绝启动，除非显式 `ERP_ALLOW_MOCK_IN_PRODUCTION=true` | 无此限制（需显式配置） |
-| 用途 | 开发/测试/演示；**不得作为真机验收** | 真实联调（NOT RUN） |
+| 用途 | 开发/测试/演示；**不得作为真机验收** | 真实联调（Oracle 只读已服务器验证；写 NOT RUN） |
 
+- 后端与模式必须自洽：`mock` ↔ mock 模式；`http` / `oracle-db` ↔ real 模式；矛盾 → `ERP_CONFIG_INVALID`（fail-closed）；
+- `ERP_BACKEND` 未设置时保持 task-67 兼容：mock 模式 → mock、real 模式 → http（legacy）；
+  生产切 Oracle 必须显式 `ERP_BACKEND=oracle-db`；
 - 模式拼写错误（非 `mock`/`real`）→ `ERP_CONFIG_INVALID`，不静默降级；
 - mock 的写入只改内存 fixture；`erp-fixtures.ts` 的 `writes` 计数用于证据（重复写可见）。
 
@@ -91,6 +98,7 @@
 | `originalQty` | `sfa04` | 原发数量 |
 | `requiredQty` | `sfa05` | **应发数量（齐套需求主口径）** |
 | `issuedQty` | `sfa06` | 已发数量 |
+| `owedQty` | `sfa07` | 欠料数量（task-76 新增映射） |
 | `unpreparedQty` | `sfa25` | 未备料量（参考） |
 | `warehouse` | `sfa30` | 指定仓库（库存查询过滤；空 = 全部可用仓） |
 
@@ -109,6 +117,26 @@ availableQty(material[, warehouse]) = SUM(img10)
 
 - 映射：`materialCode←img01`、`warehouse←img02`、`location←img03`、`lot←img04`、`qty←img10`、`availableFlag←img23`；
 - 输出 `items[]`：`{materialCode, availableQty, warehouse, rowCount, warehouses[]}`（按料件升序）。
+
+### 3.5 Oracle SQL 映射（task-76，`erp-db-sql.ts` 单一来源）
+
+| 工具 / 用途 | SQL（Oracle 11g，绑定参数） | 绑定 | 列映射 |
+|---|---|---|---|
+| `erp.query_work_order` | `SELECT sfb01, sfb02, sfb04, sfb05, sfb07, sfb08, sfb13, sfb22, sfb221, sfb23, sfb102, sfbacti FROM sfb_file WHERE sfb01 = :workOrderNo` | `workOrderNo` | §3.1（+`sfb221`/`sfbacti` 供映射与有效性校验） |
+| `erp.query_work_order_materials` | `SELECT sfa01, sfa03, sfa04, sfa05, sfa06, sfa07, sfa25, sfa30, sfaacti FROM sfa_file WHERE sfa01 = :workOrderNo ORDER BY sfa03, sfa30` | `workOrderNo` | §3.2（含 `sfa07→owedQty`） |
+| `erp.query_inventory_availability` | `SELECT img01, img02, img03, img04, img10, img23 FROM img_file WHERE img01 IN (:material0, ...) AND img23 = 'Y' [AND img02 = :warehouse] ORDER BY img01, img02, img03, img04` | `material0..materialN`、可选 `warehouse` | §3.3 |
+| `eaagp.check_kitting(workOrderNo)` | `SELECT s.sfa01, s.sfa03, s.sfa05, s.sfa30, s.sfaacti, NVL((SELECT SUM(i.img10) FROM img_file i WHERE i.img01 = s.sfa03 AND i.img23 = 'Y' AND (s.sfa30 IS NULL OR i.img02 = s.sfa30)), 0) AS available_qty FROM sfa_file s WHERE s.sfa01 = :workOrderNo ORDER BY s.sfa03, s.sfa30` | `workOrderNo` | `materialCode←sfa03`、`requiredQty←sfa05`、`warehouse←sfa30`、`availableQty←available_qty` |
+| `erp.update_work_order_status`（**唯一 UPDATE**） | `UPDATE sfb_file SET sfb04 = '4' WHERE sfb01 = :workOrderNo AND sfb04 IN ('1', '2', '3')` | `workOrderNo` | `status←sfb04` |
+
+约束：
+
+- **只允许这一条 UPDATE**：`erp-db-*.ts` 中只有 `erp-db-sql.ts` 出现 `UPDATE sfb_file`（测试 `p07-erp-db-oracle.test.mjs` 源码级断言）；
+  目标状态 `'4'` 是 SQL 字面量，`targetStatus` 只做白名单校验、不进入 SQL；
+- 所有值走绑定参数（`:workOrderNo` / `:material0..` / `:warehouse`），不接受调用方传入表名/列名；
+- `img23='Y'` 是可用量唯一口径；`sfa30` 为空（Oracle 空串即 NULL）时统计全部可用仓，否则只统计指定仓；
+- Oracle 11g 用 19.28 Instant Client **thick**（thin 不支持 11.2）；SQL 不使用 12c+ 专有语法（无 `FETCH FIRST`/identity 等）；
+- 规范化：NUMBER → JS number（超出安全整数范围保持 string）、DATE → ISO 字符串（`toISOString()`）、结果列名统一小写后再走 `erp-mapping.ts`；
+- 连接失败/查询失败/驱动缺失一律 `ERP_DB_*` fail-closed，不返回空数据、不降级 mock。
 
 ### 3.4 齐套判定（M1-A）
 
@@ -341,7 +369,8 @@ ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 ad
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `ERP_ADAPTER_MODE` | `mock` | `mock` / `real` |
-| `ERP_BASE_URL` | 无 | real 必填；绝对 http(s) URL |
+| `ERP_BACKEND` | 未设置 → mock↔mock / real↔http | `mock` / `http`（legacy REST） / `oracle-db`（task-76，推荐真机）；显式值时与 mode 必须自洽 |
+| `ERP_BASE_URL` | 无 | http 后端 real 必填；绝对 http(s) URL |
 | `ERP_AUTH_TYPE` | 无 | `apikey` / `basic` / `oauth2`（OAuth2 只支持静态 token；refresh NOT RUN） |
 | `ERP_API_KEY_SECRET` | 无 | 真实 key 的 SecretRef，如 `env:ERP_API_KEY_VALUE` / `file:/etc/eaagp/erp.key`（值变量名不要用 `ERP_API_KEY`，见下） |
 | `ERP_API_KEY_HEADER` | `x-api-key` | API Key 请求头**名**（普通字符串，非 SecretRef；须为合法 HTTP token） |
@@ -355,6 +384,15 @@ ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 ad
 | `ERP_ALLOW_MOCK_IN_PRODUCTION` | `false` | 生产显式允许 mock 的例外开关 |
 | `ERP_TENANT_ID` | 空 | 可选默认租户（调用者 tenant 优先） |
 | `ERP_WORK_ORDER_PATH` 等 4 个 | `/api/erp/...` | 端点模板（含 `{workOrderNo}`），**真实接口形态待 ERP 文档确认（NOT RUN）** |
+| `ERP_DB_CONNECT_STRING` | 无 | oracle-db 必填；EZConnect/TNS（如 `192.168.1.246:1521/topprod`），禁止内嵌 user/password |
+| `ERP_DB_USER` | 无 | oracle-db 必填（`LCCS`）；SecretRef 文件若也含 user 必须一致 |
+| `ERP_DB_PASSWORD_SECRET` | 无 | oracle-db 必填；`env:<NAME>` / `file:<path>`；文件可为纯口令或 `{"user":"...","password":"..."}` |
+| `ERP_DB_CLIENT_LIB_DIR` | `/opt/oracle/instantclient_19_28` | Instant Client 目录（thick init；thin 不支持 11.2） |
+| `ERP_DB_POOL_MIN` / `ERP_DB_POOL_MAX` | `1` / `4` | 连接池大小 |
+| `ERP_DB_POOL_TIMEOUT_S` | `60` | 池内空闲连接回收秒数 |
+| `ERP_DB_QUEUE_TIMEOUT_MS` | `15000` | 获取连接排队超时 |
+| `ERP_DB_QUERY_TIMEOUT_MS` | `15000` | 单次查询 OCI callTimeout |
+| `ERP_DB_PASSWORD` | 禁止 | **明文哨兵**：出现即 `ERP_DB_CONFIG_INVALID`（不区分后端） |
 
 **凭证明文拒绝**：`ERP_API_KEY` / `ERP_PASSWORD` / `ERP_OAUTH_TOKEN` 直接出现 → `ERP_CONFIG_INVALID`；
 配置对象只保存 `SecretRef`（`env:<NAME>` / `file:<path>`），解析值只在请求头构造时短暂存在。
@@ -378,6 +416,66 @@ ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 ad
 - **错误映射**：401/403→`ERP_AUTH_FAILED`；404→`ERP_NOT_FOUND`；409→`ERP_WRITE_CONFLICT`；
   429→`ERP_RATE_LIMITED`；5xx→`ERP_UPSTREAM_ERROR`；非 JSON→`ERP_INVALID_RESPONSE`；网络/中止→`ERP_UNAVAILABLE`/`ERP_TIMEOUT`；
 - **信息最小化**：错误 message 只含操作名/上游状态码，不含凭证/URL/响应正文；配置视图只含引用名。
+
+---
+
+### 5.3 Oracle 直连后端（task-76，`ERP_BACKEND=oracle-db`）
+
+**目标环境（Manager 实测确认）**
+
+| 项 | 值 |
+|---|---|
+| 数据库 | Oracle **11g 11.2.0.3**，`192.168.1.246:1521`，`SERVICE_NAME=topprod` |
+| 账号 / schema | `LCCS`（密码只经 SecretRef；不复述明文） |
+| 客户端 | 服务器 `/opt/oracle/instantclient_19_28`（sqlplus 实测可连）；**thin 不支持 11.2 → 必须 thick** |
+| 驱动 | `governance/package.json` dependencies `oracledb@^6.9.0`（容器 `npm ci --omit=dev` 安装，镜像含 `libaio1`） |
+| 凭证 | 服务器 SecretRef 文件 `/opt/eaagp/.runtime/security/erp-oracle.json`（root 600，`{"user":"LCCS","password":"..."}`），容器只读挂载为 `/run/secrets/erp-oracle.json` |
+
+**实现分层**
+
+```text
+erp-db-config.ts   后端选择（mock/http/oracle-db）+ SecretRef/池参数解析（明文拒绝）
+  → erp-db-oracle.ts   lazy thick init(initOracleClient({libDir})) + createPool + execute 错误收敛
+    → erp-db-source.ts   ErpDataSource（selectWorkOrder/selectMaterials/selectInventory/updateWorkOrderStatus/selectKitting）
+      → erp-client.ts / erp-adapter.ts   与 mock/http 同一映射/工具/写链（PDP+审批+幂等+审计不变）
+erp-db-sql.ts      SQL + 列映射单一来源（契约 §3.5）
+```
+
+- 连接池懒创建：adapter 构造只校验配置；首次工具调用解析 SecretRef → thick init → `createPool`
+  （`poolMin/poolMax/poolTimeout/queueTimeout`），任意失败 → `ERP_DB_*` fail-closed；
+- 每次操作 `getConnection()` → 设置 `callTimeout` → `execute(bindParams, {outFormat:OUT_FORMAT_OBJECT})` → `close()`；
+- **只读工具只有 SELECT**；写工具只有 §3.5 一条 UPDATE，`autoCommit=true`（单语句原子），写后复核 `sfb04='4'`；
+- 连接失败/驱动缺失/Instant Client 初始化失败/查询失败都不会静默返回空数据或 mock。
+
+**写工具 rowcount 分支（不把“没改到”报成功）**
+
+| UPDATE 结果 | 再查当前 `sfb04` | 返回 |
+|---|---|---|
+| `rowsAffected=1` 且复核为 `'4'` | — | `{row, changed:true}`（写链再记审计/幂等） |
+| `rowsAffected=0` | 无行 | `ERP_NOT_FOUND`（`details.reasonCode='NOT_FOUND'`） |
+| `rowsAffected=0` | `'4'` | `ERP_WRITE_CONFLICT`（`ALREADY_AT_TARGET`，并发已变更；不报成功） |
+| `rowsAffected=0` | `'1'/'2'/'3'` | `ERP_WRITE_CONFLICT`（`STATUS_NOT_CHANGED`） |
+| `rowsAffected=0` | 其他（`5+`/空） | `ERP_STATUS_TRANSITION_DENIED`（`STATUS_TRANSITION_DENIED`） |
+| `rowsAffected>1` | — | `ERP_DB_WRITE_ROWCOUNT_ANOMALY` |
+| `targetStatus != '4'` | — | `ERP_TARGET_STATUS_INVALID`（不执行 UPDATE） |
+
+**SecretRef 放置 / 权限 / 轮换（部署侧，见 runbook §10）**
+
+```text
+/opt/eaagp/.runtime/security/erp-oracle.json   root:root 0600（不得进仓库/镜像/.env.prod）
+compose: ../.runtime/security:/run/secrets:ro
+env: ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json
+```
+
+- 轮换：替换文件内容（保持 0600）→ 滚动重建 governance 容器（连接池在进程内，旧连接需重建才使用新口令）；
+- 错误/审计/配置视图只出现 `file:/run/secrets/erp-oracle.json` 引用名，永不出现口令；
+- 配置视图 `adapter.configView.db` 只含 connectString/user/passwordRef/libDir/池参数，`thick:true`。
+
+**验证边界**
+
+- 服务器 `sqlplus` **只读**验证已执行（工单/备料/库存/齐套 SQL；AEMF-21120001 全齐、AEMF-21120022 缺 4）；
+- **真实 UPDATE NOT RUN**（开发不直接改生产 ERP 数据；由 Manager 在变更窗口协调 A4 测试工单执行）；
+- 容器构建/部署 NOT RUN（需 Manager 窗口；Dockerfile 已加 `libaio1` + Instant Client 挂载/env）。
 
 ---
 
@@ -542,6 +640,13 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 | `ERP_AUDIT_UNAVAILABLE` | 503 | 审计写入失败（写前不写 ERP） |
 | `ERP_ONTOLOGY_MISMATCH` | 422 | Ontology 语义/工具绑定不匹配 |
 | `ERP_KITTING_INPUT_INVALID` | 422 | check_kitting 输入非法 |
+| `ERP_DB_CONFIG_INVALID` | 500 | **task-76**：Oracle 后端配置非法（connectString/user/SecretRef/pool），或明文 `ERP_DB_PASSWORD`；后端与 mode 矛盾仍用 `ERP_CONFIG_INVALID` |
+| `ERP_DB_DRIVER_UNAVAILABLE` | 500 | `oracledb` 模块不可用/形状不符 |
+| `ERP_DB_CLIENT_UNAVAILABLE` | 500 | thick 模式 Instant Client 初始化失败（缺失/架构不符/libaio 缺） |
+| `ERP_DB_CONNECT_FAILED` | 503 | 建池/取连接失败（含 ORA-01017 等；只保留稳定码） |
+| `ERP_DB_QUERY_FAILED` | 502 | 只读 SQL 执行失败（如 ORA-00942） |
+| `ERP_DB_WRITE_FAILED` | 502 | UPDATE 执行失败 / 写后复核未达目标状态 |
+| `ERP_DB_WRITE_ROWCOUNT_ANOMALY` | 502 | UPDATE rowcount > 1（主键异常，fail-closed） |
 
 错误 JSON 形状（MCP `structuredContent.error`）：
 
@@ -625,7 +730,10 @@ prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Ski
 
 ## 11. NOT RUN / 边界
 
-- **真实 ERP（鼎捷 GP5.1）读写联调：NOT RUN**（缺测试环境地址/接口文档/A4 测试工单/凭证；见接口准备清单）；
+- **真实 ERP（鼎捷 GP5.1）读写联调：**
+  - **Oracle 11g 只读 SQL：服务器 sqlplus 已执行**（工单/备料/库存/齐套；AEMF-21120001 全齐、AEMF-21120022 缺 4，见 runbook §10/task-76 报告）；
+  - **真实 UPDATE / 生产写入：NOT RUN**（开发不得直接改生产 ERP 数据；由 Manager 在变更窗口协调 A4 测试工单与审批单）；
+  - HTTP real 后端（legacy）联调仍 NOT RUN（缺接口文档/凭证）；
 - **真实 DSH 会话内 Agent 按 path 读取 Ontology 并驱动 Skill：NOT RUN**（需节点窗口）；
 - **SSE 长连接传输：未实现**（task-68 只提供 MCP HTTP JSON 响应分支 + stdio；server 不推送通知，`GET`→405）；
 - **真实 DSH GUI/profile 内 MCP server 注册：NOT RUN**（需修改用户 DSH profile，不在本卡授权目录）；
@@ -687,6 +795,8 @@ node --import tsx --test --test-concurrency=1 test/p07-erp-tool-policy.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-audit-db.test.mjs
 # task-74（apikey env header 非凭证）
 node --import tsx --test --test-concurrency=1 test/p07-erp-auth-config.test.mjs
+# task-76（Oracle 直连后端：fake oracledb 单测；真实 SQL 见 runbook §10）
+node --import tsx --test --test-concurrency=1 test/p07-erp-db-oracle.test.mjs
 node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/p07-ontology-agent-read.test.mjs
 ```
 
@@ -701,9 +811,10 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | `p07-erp-tool-policy.test.mjs`（9，task-69 + task-72/F-04） | 基线行形状与 action 防漂移、管理员读/写工具 allow（空 DB）、写门保持 DB-only、无角色/普通成员/管理员角色 service·node deny、`data_scope` 跨租户 deny、显式 deny 优先、基线进入 policyDigest；F-04 `erp-operator`（human/service）工具门 allow、node/无角色 deny |
 | `p07-erp-audit-db.test.mjs`（7，task-69） | 真实 Postgres + migration-v56：迁移可重入、哈希链/`payloadHash` 同公式、append 幂等、sink 实例隔离（进程重启）、按租户/工单查询、写工具审计与 `authorization_decisions` decisionId 交叉、篡改检测 |
 | `p07-erp-auth-config.test.mjs`（7，task-74） | apikey env header（默认/自定义/空）配置通过且请求头正确、配置视图不含 key、真实 key 明文仍拒绝、header 写成 SecretRef/非法 token 拒绝、SecretRef 守卫单元、basic/oauth2 回归 |
+| `p07-erp-db-oracle.test.mjs`（11，task-76） | fake oracledb：后端/mode 自洽与显式选择、明文 `ERP_DB_PASSWORD`/非 SecretRef 拒绝、SecretRef JSON user/password 与 user 一致性、SQL 中央映射（唯一 UPDATE/只读 SELECT/绑定参数/源码级无第二处 UPDATE）、thick init+连接池只建一次、NUMBER/DATE 规范化、库存 `img23='Y'` 与仓库绑定、按工单号齐套（全齐/4 缺料/无效行）、写工具 rowcount=1/0/>1 分支、写链 2→4 成功（`adapterMode=real`）、连接/驱动/查询/SecretRef 失败 fail-closed 且不泄凭证 |
 
-> 以上 ERP 数据均为 **mock/fake transport/假策略库** 证据；决策落库用例使用真实 Postgres + 真实迁移。
-> **真实 ERP 读写联调、真实 DSH GUI 内 MCP 注册、容器构建/部署 NOT RUN。**
+> 以上 ERP 数据均为 **mock/fake transport/fake oracledb/假策略库** 证据；决策落库用例使用真实 Postgres + 真实迁移。
+> **Oracle 真实只读 SQL 由服务器 sqlplus 验证（runbook §10）；真实 UPDATE、真实 DSH GUI 内 MCP 注册、容器构建/部署 NOT RUN。**
 
 ---
 
@@ -716,6 +827,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | 2026-11-25 | task-69 前置闭合：①工具门策略基线 `BUILTIN_ERP_TOOL_POLICY_ROWS`（admin/tenant-gateway-admin/tenant-admin → `erp.tool.invoke`/`erp-tool:*` allow，默认拒绝与写门语义不变；工具门 `scope`=actor 租户以支持跨租户 `data_scope`）；②ERP 审计持久化 `erp_audit_event`（migration-v56，哈希链 + 幂等 + 按租户/工单查询 + 整链 verify）+ runtime 默认注入 DB sink；③契约 §14.3/§14.4/§14.5 与 `docs/ops/p0-7-deploy-runbook.md`；新增 2 个测试套件（14 用例）；真实 ERP/外部 WORM 锚点 NOT RUN |
 | 2026-11-25 | task-72（QA P0-7 前置）：F-02 所有工具结果（成功/错误/工具门拒绝/未知工具）统一 `_meta.adapterMode`+`fixture`、错误 `details.adapterMode`；F-03 工具门 Decision 透传读/计算工具审计，5 工具 `decision_id ↔ pdpDecisionId` join 成立（读/计算 join=1，写工具 join 写门行）；F-04 新增 `erp-operator` 工具门基线（human/service，node/runtime 不放宽，会话只读基线不变）与 stdio E2E 身份 env；新增 5 个测试用例；空表 policyVersion 变为 `pol_9b4b303d0e2887cd` |
 | 2026-11-25 | task-74：修正 apikey env header 被误判为明文凭证 —— `apiKeyHeader` 是请求头名，允许普通字符串并校验为合法 HTTP token；真实 key（`apiKey`/`password`/`token`）仍必须 SecretRef，basic/oauth2 语义不变；契约/runbook 给出正确 env 配置（值变量不命名为 `ERP_API_KEY`）；新增 `p07-erp-auth-config.test.mjs`（7 用例）；真实 ERP 联调 NOT RUN |
+| 2026-11-25 | task-76：新增 Oracle 直连后端 `ERP_BACKEND=oracle-db`（thick + Instant Client 19.28，目标 Oracle 11g 11.2.0.3/SERVICE_NAME=topprod）：`erp-db-config/sql/oracle/source/kitting`；4 读工具 + `eaagp.check_kitting(workOrderNo)` 绑定参数 SQL、NUMBER/DATE 规范化、唯一 UPDATE（目标白名单 '4'）+ rowcount 分支；SecretRef JSON（user/password）与明文拒绝；新增 `ERP_DB_*` 错误码；Dockerfile `libaio1`、compose Instant Client 挂载/env、runbook §10；新增 `p07-erp-db-oracle.test.mjs`（11 用例）；服务器 sqlplus 只读验证（齐套/缺料/读工具各一次）；**真实 UPDATE/容器部署 NOT RUN** |
 
 ---
 
@@ -731,6 +843,8 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 - 生产资产定位：`erp-asset.ts` 的 `ERP_KITTING_ONTOLOGY_SOURCE_PATH` 基于 `import.meta.url`，dist 下即
   `dist/integrations/erp-assets/ontology.erp-kitting.yaml`；缺资产 → `ERP_CONFIG_INVALID`（fail-closed）；
 - Dockerfile：`RUN npm run build` 后硬门禁 `dist/integrations/erp-assets/*.yaml|*.md` 与 `dist/integrations/erp-mcp-stdio.js` 存在；
+- **task-76 运行镜像**：`node:22-slim` runtime 阶段安装 `libaio1`（thick 必需）并清理 apt 缓存；`npm ci --omit=dev` 后
+  硬门禁 `test -d node_modules/oracledb`；`ENV LD_LIBRARY_PATH=/opt/oracle/instantclient_19_28`；
 - 验证：`p07-erp-dist-assets.test.mjs` 执行真实构建后断言字节一致、并 `import dist/integrations/erp-asset.js`
   编译出与源码树相同的 `compiledDigest`。
 
@@ -739,6 +853,9 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 - `buildGovernanceApp()` 在模块挂载区新增 `registerErpMcpRoutes(app, pool)`：注册 `POST/GET/DELETE /api/v1/integrations/erp/mcp`；
 - runtime **懒构造**（首次请求）：生产 `NODE_ENV=production` 且未 `ERP_ALLOW_MOCK_IN_PRODUCTION=true` 时，
   MCP 调用返回 `ERP_CONFIG_INVALID`/`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`，**不会阻断治理面启动/既有路由**；
+- **Oracle 后端（task-76）**：`ERP_BACKEND=oracle-db` + `ERP_ADAPTER_MODE=real`；Oracle 连接池同样懒创建（首次工具调用），
+  thick init/建池失败只影响 MCP 调用（`ERP_DB_*` fail-closed），治理面启动/既有路由不受影响；
+  compose 只读挂载 `/opt/oracle/instantclient_19_28` 与 `../.runtime/security:/run/secrets:ro`；
 - **启动顺序（task-69）**：先执行 DB 迁移（含 `migration-v56`），再发布/启动应用。`db` 为 Pool（有 `connect`）时
   runtime 默认注入 `createDbErpAuditSink(db)`，ERP 审计写治理面库 `erp_audit_event`；**迁移缺失 → 审计 append 失败 →
   工具调用 `ERP_AUDIT_UNAVAILABLE`（fail-closed，不静默降级为内存）**；

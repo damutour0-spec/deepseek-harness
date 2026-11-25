@@ -19,8 +19,19 @@ RUN test -s dist/integrations/erp-mcp-stdio.js
 
 FROM node:22-slim
 WORKDIR /app
+# task-76：Oracle 11g 直连必须 thick 模式（thin 不支持 11.2）；
+# node-oracledb thick 依赖 Instant Client 的运行时库 libaio（Debian: libaio1）。
+# 只装运行时依赖，安装后清理 apt 索引，避免把包缓存带进镜像。
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libaio1 \
+ && rm -rf /var/lib/apt/lists/*
+# Instant Client 由 deploy/docker-compose.prod.yml 只读挂载；运行期 LD_LIBRARY_PATH
+# 必须指向该目录（compose 同值），thick init 才能加载 libclntsh.so。
+ENV LD_LIBRARY_PATH=/opt/oracle/instantclient_19_28
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
+# 硬门禁：oracle-db 后端依赖必须在运行镜像里（缺失时首次工具调用 ERP_DB_DRIVER_UNAVAILABLE）。
+RUN test -d node_modules/oracledb
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/config ./config
 COPY public ./public

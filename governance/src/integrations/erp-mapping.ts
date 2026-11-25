@@ -119,6 +119,7 @@ export function mapMaterialRow(row: ErpRawRow): ErpWorkOrderMaterial {
     originalQty: optionalQty(row.sfa04, 'sfa04'),
     requiredQty,
     issuedQty: optionalQty(row.sfa06, 'sfa06'),
+    owedQty: optionalQty(row.sfa07, 'sfa07'),
     unpreparedQty: optionalQty(row.sfa25, 'sfa25'),
     warehouse: optionalCode(row.sfa30),
   };

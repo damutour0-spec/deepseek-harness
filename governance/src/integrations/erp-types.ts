@@ -62,6 +62,8 @@ export interface ErpWorkOrderMaterial {
   requiredQty: number;
   /** sfa06 已发数量 */
   issuedQty: number | null;
+  /** sfa07 欠料数量（task-76 新增映射；GP5.1 欠料数量） */
+  owedQty: number | null;
   /** sfa25 未备料量 */
   unpreparedQty: number | null;
   /** sfa30 指定仓库 */
@@ -162,6 +164,8 @@ export interface ErpDataSource {
     reason: string;
     idempotencyKey: string;
   }): Promise<{ row: ErpRawRow; changed: boolean }>;
+  /** 可选：释放数据源资源（Oracle 连接池）；mock/http 可不实现。 */
+  close?(): Promise<void>;
 }
 
 /* ==================== 端口：授权 / 审批 / 幂等 / 审计 ==================== */

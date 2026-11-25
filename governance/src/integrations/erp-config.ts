@@ -285,9 +285,13 @@ export function loadErpEnvSettings(env: NodeJS.ProcessEnv = process.env): ErpEnv
 /**
  * real 模式可用性校验；mock 模式不需要 baseUrl/认证。
  * 返回的视图只含引用名（可安全写日志/审计）。
+ *
+ * task-76：`oracle-db` 后端不使用 HTTP baseUrl/认证，DB 连接参数由
+ * `erp-db-config.ts#assertErpDbConfiguration` 单独校验（这里直接放行）。
  */
-export function assertErpModeConfiguration(settings: ErpEnvSettings): void {
+export function assertErpModeConfiguration(settings: ErpEnvSettings, backend: 'mock' | 'http' | 'oracle-db' = 'http'): void {
   if (settings.mode !== 'real') return;
+  if (backend === 'oracle-db') return;
   if (!settings.baseUrl) {
     throw new ErpError(ERP_ERROR_CODES.CONFIG_INVALID, 'ERP_ADAPTER_MODE=real requires ERP_BASE_URL');
   }

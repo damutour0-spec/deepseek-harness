@@ -28,3 +28,9 @@ export * from './erp-decisions.js';
 export * from './erp-mcp-server.js';
 export * from './erp-mcp-http.js';
 export * from './erp-mcp-stdio.js';
+// task-76：Oracle 直连后端（ERP_BACKEND=oracle-db）。
+export * from './erp-db-config.js';
+export * from './erp-db-sql.js';
+export * from './erp-db-oracle.js';
+export * from './erp-db-source.js';
+export * from './erp-db-kitting.js';

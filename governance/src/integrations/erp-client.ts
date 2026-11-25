@@ -11,6 +11,9 @@
  * 所有输出都带 `adapterMode` 与 `fixture`（real 模式 fixture=null），保证 mock 不冒充真机。
  */
 import { ERP_ERROR_CODES, ErpError } from './erp-errors.js';
+import { loadErpDbSettings, type ErpBackend, type ErpDbSettings } from './erp-db-config.js';
+import { createOracleErpDataSource } from './erp-db-source.js';
+import type { OracleDriver } from './erp-db-oracle.js';
 import { createErpMockDataSource } from './erp-fixtures.js';
 import {
   aggregateAvailability,
@@ -34,6 +37,8 @@ import type {
 
 export interface ErpClient {
   readonly mode: ErpResultEnvelope['adapterMode'];
+  /** 实际后端实现：mock fixtures / legacy HTTP / Oracle 直连。 */
+  readonly backend: ErpBackend;
   readonly source: string;
   getWorkOrder(workOrderNo: string): Promise<ErpWorkOrderResult>;
   getMaterials(workOrderNo: string): Promise<ErpMaterialsResult>;
@@ -45,6 +50,8 @@ export interface ErpClient {
     reason: string;
     idempotencyKey: string;
   }): Promise<{ workOrder: ErpWorkOrder; changed: boolean; fixture: string | null }>;
+  /** 释放数据源资源（Oracle 连接池）；mock/http 为 no-op。 */
+  close(): Promise<void>;
 }
 
 const WORK_ORDER_NO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
@@ -88,9 +95,10 @@ export function rowsFromEnvelope(body: unknown, operation: string): ErpRawRow[] 
 }
 
 /** 原始行 → 域对象的统一收口（读工具共用）。 */
-function buildClient(dataSource: ErpDataSource): ErpClient {
+function buildClient(dataSource: ErpDataSource, backend: ErpBackend): ErpClient {
   return {
     mode: dataSource.mode,
+    backend,
     source: dataSource.source,
     async getWorkOrder(workOrderNo) {
       const normalized = assertWorkOrderNo(workOrderNo);
@@ -144,14 +152,24 @@ function buildClient(dataSource: ErpDataSource): ErpClient {
       });
       return { workOrder: mapWorkOrderRow(row), changed, fixture: fixtureOfRow(row) };
     },
+    async close() {
+      await dataSource.close?.();
+    },
   };
 }
 
 export interface ErpClientOptions {
   settings: ErpEnvSettings;
   secretResolver: SecretResolver;
-  /** 测试注入：自定义数据源（默认按 mode 选择 mock/http） */
+  /** 测试注入：自定义数据源（默认按 backend/mode 选择 mock/http/oracle-db） */
   dataSource?: ErpDataSource;
+  /** 后端选择（缺省按 mode 兼容：mock→mock，real→http）。 */
+  backend?: ErpBackend;
+  /** Oracle 直连设置（backend=oracle-db 时必填；缺省从 env 读取）。 */
+  dbSettings?: ErpDbSettings;
+  /** 测试注入 fake oracledb。 */
+  oracleDriver?: OracleDriver;
+  env?: NodeJS.ProcessEnv;
   fetchImpl?: ErpFetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -237,9 +255,26 @@ export function createHttpErpDataSource(options: ErpClientOptions): ErpDataSourc
   };
 }
 
-/** 创建 Client：默认 mock（fixtures），real 需 baseUrl+auth。 */
+/** 创建 Client：默认按 backend 选择数据源（mock fixtures / HTTP / Oracle 直连）。 */
 export function createErpClient(options: ErpClientOptions): ErpClient {
-  const dataSource = options.dataSource
-    ?? (options.settings.mode === 'real' ? createHttpErpDataSource(options) : createErpMockDataSource());
-  return buildClient(dataSource);
+  const injected = options.dataSource as (ErpDataSource & { backend?: ErpBackend }) | undefined;
+  const backend = options.backend
+    ?? injected?.backend
+    ?? (options.settings.mode === 'real' ? 'http' : 'mock');
+  const dataSource = injected ?? createDefaultErpDataSource(options, backend);
+  return buildClient(dataSource, backend);
+}
+
+/** 数据源选择（不注入 dataSource 时的默认装配）。 */
+export function createDefaultErpDataSource(options: ErpClientOptions, backend: ErpBackend): ErpDataSource {
+  if (backend === 'oracle-db') {
+    const dbSettings = options.dbSettings ?? loadErpDbSettings(options.env ?? process.env);
+    return createOracleErpDataSource({
+      settings: dbSettings,
+      secretResolver: options.secretResolver,
+      ...(options.oracleDriver ? { driver: options.oracleDriver } : {}),
+    });
+  }
+  if (backend === 'http') return createHttpErpDataSource(options);
+  return createErpMockDataSource();
 }

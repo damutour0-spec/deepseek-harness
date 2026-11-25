@@ -20,6 +20,7 @@
 | **mock 守卫显式化**（task-71） | `governance/src/integrations/erp-config.ts` `assertMockAllowedInEnvironment` / `resolveErpAdapterMode` | 随应用发布 | 生产（`NODE_ENV=production` 或 `DEPLOYMENT_ENV=production`）下 mock 未显式 `ERP_ALLOW_MOCK_IN_PRODUCTION=true` → MCP 首次调用 503 `ERP_MOCK_FORBIDDEN_IN_PRODUCTION`（runtime 懒构造，治理面启动不受影响） |
 | **adapterMode 可观测**（task-71） | `erp-mcp-http.ts` 启动日志 + `GET /api/v1/integrations/erp/adapter-status` | 随应用发布 | 缺失 → 只能翻容器 env；端点返回 401/404 即未部署本卡 |
 | **部署 env 显式化**（task-71） | `deploy/docker-compose.prod.yml` 的 `NODE_ENV` / `ERP_ADAPTER_MODE` / `ERP_ALLOW_MOCK_IN_PRODUCTION` | 重建并重建容器（`docker compose ... up -d governance`） | 缺 `NODE_ENV=production` → 守卫不生效（F-01 根因，禁止再依赖“未设置=非生产”的隐性默认） |
+| **Oracle 直连后端**（task-76） | `governance/src/integrations/erp-db-*.ts`、`governance/Dockerfile`（libaio1 + oracledb 门禁）、`deploy/docker-compose.prod.yml`（Instant Client 只读挂载 + `ERP_DB_*` env） | 重建镜像；`.env.prod` 设 `ERP_ADAPTER_MODE=real` + `ERP_BACKEND=oracle-db` + `ERP_DB_*`；**先按 §10.1 修复 `libclntsh.so` 软链** | 配置/驱动/客户端/连接失败 → 工具调用 `ERP_DB_CONFIG_INVALID` / `ERP_DB_DRIVER_UNAVAILABLE` / `ERP_DB_CLIENT_UNAVAILABLE` / `ERP_DB_CONNECT_FAILED`（fail-closed，**不返回空数据、不降级 mock**） |
 | 构建阶段脚本 | `governance/Dockerfile` build 阶段 `COPY scripts ./scripts` | 重新构建镜像 | 缺 → 容器内 `npm run build` 报 `Cannot find module '/app/scripts/copy-erp-assets.mjs'`（部署阻塞；见 §6.1/§6.2） |
 
 `policyDigest` 变化（空 DB `policy` 表下）：`pol_9b7af5593095eb7f` → `pol_3bf27f1124c14219`
@@ -587,7 +588,11 @@ E2E-1 通过后按 §4.4 移除并切 real。
 
 **NOT RUN（本轮交付边界）**：
 
-- **真实 ERP（鼎捷 GP5.1 / Tiptop）读写联调：NOT RUN**（Tiptop Oracle 1521 已连通监听，但 Service Name 待 Human 提供；账号为只读）；
+- **真实 ERP（鼎捷 GP5.1 / Tiptop）读写联调**：
+  - **Oracle 只读 SQL 已在服务器 sqlplus 实测通过**（2026-11-25，task-76；连接串 `192.168.1.246:1521/topprod`，
+    账号 LCCS 只读；工单/备料/库存/齐套查询与 §10.5 输出一致）；
+  - **真实 UPDATE / 生产写：NOT RUN**（开发不直接改生产 ERP 数据；由 Manager 在窗口内按 §10.6 协调 A4 测试工单）；
+  - HTTP real 后端（legacy）联调仍 NOT RUN；
 - **真实 DSH 节点窗口内对真实治理面的 MCP 注册：NOT RUN**（task-75 已实现节点侧 HTTP remote 注册 +
   白名单，并以真实 `dsh --profile sdk` + mock MCP/LLM 完成本地端到端，见 §4.6；task-77 已补节点侧
   `DSH_MCP_GATEWAY_TOKEN(_FILE)` 注入修复 PEP `/gateway/mcp/check` 401，单测/回归已跑；真实 JWT、
@@ -598,3 +603,164 @@ E2E-1 通过后按 §4.4 移除并切 real。
   dist 资产门禁全通过；该镜像**未推送**，不作为生产验收；
 - 本 runbook 的 smoke 示例均需真实身份与服务地址；mock 输出（`adapterMode:"mock"` + `fixture`）**不得**
   作为真实 ERP 验收。
+
+---
+
+## 10. Oracle 直连后端与 E2E-2（task-76）
+
+### 10.1 目标环境与部署前置（含实测阻塞）
+
+| 项 | 值 |
+|---|---|
+| 数据库 | Oracle **11g 11.2.0.3**，`192.168.1.246:1521`，`SERVICE_NAME=topprod` |
+| 账号 / schema | `LCCS`（只读验证用；密码只在 SecretRef 文件，不写 env/仓库/日志） |
+| 客户端 | `/opt/oracle/instantclient_19_28`（sqlplus 实测可连） |
+| 驱动模式 | **thick**（`initOracleClient({libDir})`）；**thin 不支持 11.2** |
+| 运行镜像 | `node:22-slim` + `libaio1`（Dockerfile 已加）+ `node_modules/oracledb@6.9.0`（包依赖门禁） |
+
+**实测阻塞（2026-11-25，必须在部署窗口先修）**：服务器 Instant Client 目录里的 `libclntsh.so` 不是 ELF/软链，
+而是一个 17 字节文本文件（内容 `libclntsh.so.19.1`）。sqlplus 因直接链接 `libclntsh.so.19.1` 仍可工作，但
+node-oracledb thick init 会 `dlopen("libclntsh.so")` 并失败：
+
+```text
+DPI-1047: Cannot locate a 64-bit Oracle Client library: ".../libclntsh.so: file too short"
+```
+
+修复（root，一次性；修复后 `file` 应显示 symbolic link）：
+
+```bash
+sudo ln -sfn libclntsh.so.19.1 /opt/oracle/instantclient_19_28/libclntsh.so
+file /opt/oracle/instantclient_19_28/libclntsh.so
+# expected: symbolic link to 'libclntsh.so.19.1'
+```
+
+> 本次开发**未修改生产 `/opt/oracle`**：用 `cp -a` 到 `/tmp/ic-fixed` 复现并验证修复有效。
+> 在 `node:22-slim` + `libaio1` 的一次性容器中（只读，不属于部署）实测：
+> `init=ok`、`clientVersion=19.28.0.0.0`、`conn=ok sfb_file=49`、`kitting_rows=6`（AEMF-21120022）。
+> 生产目录仍需 Manager 在窗口内执行上述软链修复后再重建治理面。
+
+### 10.2 SecretRef 放置 / 权限 / 轮换
+
+```text
+/opt/eaagp/.runtime/security/erp-oracle.json   root:root 0600
+  {"user":"LCCS","password":"<不写在此处/不提交>"}
+compose: ../.runtime/security:/run/secrets:ro   → 容器内 /run/secrets/erp-oracle.json
+.env.prod: ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json
+```
+
+- 文件不得进入仓库、镜像层、`.env.prod` 或日志；`ERP_DB_PASSWORD`（明文 env）出现即 `ERP_DB_CONFIG_INVALID`；
+- 容器内挂载为只读；`ERP_DB_USER` 必须与 SecretRef JSON 的 `user` 一致（不一致 fail-closed）；
+- **轮换**：`install -m 600 -o root -g root <新文件> /opt/eaagp/.runtime/security/erp-oracle.json`
+  → `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --force-recreate governance`
+  （连接池在进程内，旧连接不会自动换口令）；轮换后按 §10.4 只读 smoke 复核；
+- 回滚：切回旧 SecretRef 文件 + `ERP_BACKEND=mock`（mock 窗口需 `ERP_ADAPTER_MODE=mock` + 显式豁免）或
+  `ERP_BACKEND=http`（legacy，需 `ERP_BASE_URL`/认证）；**不得**通过关闭审计/授权“绕过”连接失败。
+
+### 10.3 compose 配置（真机窗口）
+
+`.env.prod`（不提交）：
+
+```text
+ERP_ADAPTER_MODE=real
+ERP_BACKEND=oracle-db
+ERP_DB_CONNECT_STRING=192.168.1.246:1521/topprod
+ERP_DB_USER=LCCS
+ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json
+ERP_DB_CLIENT_LIB_DIR=/opt/oracle/instantclient_19_28
+# 可选：ERP_DB_POOL_MIN/MAX、ERP_DB_POOL_TIMEOUT_S、ERP_DB_QUEUE_TIMEOUT_MS、ERP_DB_QUERY_TIMEOUT_MS
+```
+
+`deploy/docker-compose.prod.yml` 已包含（默认值见文件）：
+
+```yaml
+environment:
+  ERP_BACKEND: ${ERP_BACKEND:-mock}
+  ERP_DB_CLIENT_LIB_DIR: ${ERP_DB_CLIENT_LIB_DIR:-/opt/oracle/instantclient_19_28}
+  ERP_DB_CONNECT_STRING: ${ERP_DB_CONNECT_STRING:-}
+  ERP_DB_USER: ${ERP_DB_USER:-}
+  ERP_DB_PASSWORD_SECRET: ${ERP_DB_PASSWORD_SECRET:-file:/run/secrets/erp-oracle.json}
+  LD_LIBRARY_PATH: /opt/oracle/instantclient_19_28
+volumes:
+  - ../.runtime/security:/run/secrets:ro
+  - /opt/oracle/instantclient_19_28:/opt/oracle/instantclient_19_28:ro
+```
+
+> 兼容性：未显式 `ERP_BACKEND` 时 mock 模式→mock、real 模式→http（legacy）。**legacy HTTP 部署必须显式
+> `ERP_BACKEND=http`**，否则 real + 默认 mock 会 fail-closed（`ERP_CONFIG_INVALID`）。
+
+### 10.4 E2E-2 步骤（只读先行；写单独窗口）
+
+```bash
+# 0) 修复 §10.1 软链 + 放置/校验 SecretRef 权限
+sudo ls -l /opt/eaagp/.runtime/security/erp-oracle.json   # -rw------- root root
+# 1) 构建并重建（含新依赖 oracledb + libaio1）
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build governance
+# 2) env 证据（不打印口令）
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' deploy-governance-1 \
+  | grep -E '^(NODE_ENV|ERP_ADAPTER_MODE|ERP_BACKEND|ERP_DB_CONNECT_STRING|ERP_DB_USER|ERP_DB_CLIENT_LIB_DIR|ERP_DB_PASSWORD_SECRET|LD_LIBRARY_PATH)='
+# 3) 启动日志/状态端点：backend=oracle-db、adapterMode=real、guardState=real、无 DB 配置错误
+docker logs deploy-governance-1 2>&1 | grep -m1 'ERP adapter runtime initialized'
+curl -sk -H "authorization: Bearer <JWT>" https://<host>:4433/api/v1/integrations/erp/adapter-status
+# 4) MCP 只读 smoke：AEMF-21120001（齐套）/ AEMF-21120022（缺 4）
+#    tools/call erp.query_work_order、erp.query_work_order_materials、erp.query_inventory_availability、eaagp.check_kitting
+#    期望 structuredContent.adapterMode="real"、fixture=null；check_kitting.kitted 与 §10.5 一致
+# 5) 证据：authorization_decisions / erp_audit_event 按 §5.3 join；确认日志不含 SecretRef 解析出的口令
+#    （用受控脚本从 /run/secrets 取值比对，不要把真实口令写进命令/报告）
+docker logs deploy-governance-1 2>&1 | grep -F "<SECRET_PW>"; echo "leak_grep_exit=$?"   # 期望 1（无命中）
+```
+
+### 10.5 服务器只读验证（本次实跑，sqlplus）
+
+凭据从 SecretRef 文件读取（root 600，经 docker 挂载读取，不落命令行/报告）；执行脚本仅 SELECT：
+
+```bash
+IC=/opt/oracle/instantclient_19_28; export LD_LIBRARY_PATH=$IC
+$IC/sqlplus -L -S /nolog @/tmp/<generated>.sql   # CONNECT 行由脚本从 /run/secrets 读取后生成，随用随删
+```
+
+实测结果（2026-11-25；原始输出见 [task-76-oracle-readonly-evidence-2026-11-25.md](./task-76-oracle-readonly-evidence-2026-11-25.md)）：
+
+- 数据量：`sfb_file=49`、`sfa_file=45095`、`img_file=91`、`ima_file=37022`；
+  `sfb04` 分布 `1=26 / 2=9 / 4=6 / 7=4 / 8=4`（与 Manager 提供一致）；
+- **AEMF-21120001**（`sfb04=1`，qty=1000，10 行备料）：**全齐** `lines=10, short=0`；
+- **AEMF-21120022**（`sfb04=1`，qty=10000，6 行备料）：**4 条缺料** `short=4, short_qty=18821`：
+
+| 料件 | 需求 sfa05 | 可用 | 缺口 |
+|---|---:|---:|---:|
+| `01-3-001-1157001` | 10000 | 200 | 9800 |
+| `01-5-006-0802031` | 120 | 0 | 120 |
+| `01-5-006-1157011` | 9000 | 100 | 8900 |
+| `01-5-013-0000001` | 1 | 0 | 1 |
+
+- **AEMF-21110001**：6 行，**2 条缺料** `short=2, short_qty=3`：`01-5-006-0802031`（需 2/可用 0）、
+  `01-5-013-0000001`（需 1/可用 0）——与 Manager 样例一致；
+- 读工具 SQL 各跑一次：工单头（AEMF-21120001/21120022）、备料（AEMF-21120022）、
+  库存（`01-3-001-1157001` → `QPTP=200, img23=Y`）；`ERP_DB_KITTING_SQL` 原文执行成功（6 行/10 行）；
+- **偏差（实测纠正）**：Manager 备注中的 `1108-124410050`、`1201-101000011` **不属于 AEMF-21120022**：
+  它们在 `sfa_file` 中属于 `ALMF-26070004`，且 `img_file` 无库存行（可用 0）。AEMF-21120022 的真实缺料是上表 4 项；
+  验收断言请以本表为准（若业务样例必须使用 `1108-...`/`1201-...`，应改用 ALMF-26070004 或确认料号来源）。
+- **真实 UPDATE 未执行（NOT RUN）**：验证 SQL 全部为 SELECT；开发不直接改生产 ERP 数据。
+
+### 10.6 真实 UPDATE（NOT RUN；Manager 窗口）
+
+前置：A4 测试工单（`sfb04 ∈ 1/2/3`）+ 审批单 + 写门 DB policy allow + 唯一幂等键；
+建议先用 `sfb04='1'` 且非生产关键工单。
+
+```text
+tools/call erp.update_work_order_status
+  {workOrderNo, targetStatus:"4", reason, idempotencyKey, approvalId}
+期望：changed=true、fromStatus∈1/2/3、toStatus=4；
+     erp_audit_event 出现 ATTEMPTED/SUCCEEDED 两条，decisionId=写门决策；
+     authorization_decisions 两行（工具门+写门）request_id 相同；
+     rowcount=0 的并发/状态不满足 → ALREADY_AT_TARGET/STATUS_TRANSITION_DENIED/NOT_FOUND（不报成功）。
+```
+
+写后核对（只读）：`SELECT sfb01, sfb04 FROM sfb_file WHERE sfb01='<A4>'` → `4`；重放同一幂等键 → `replayed=true` 且不再次 UPDATE。
+
+### 10.7 回滚
+
+1. `.env.prod` 改回 `ERP_BACKEND=mock` + `ERP_ADAPTER_MODE=mock` + `ERP_ALLOW_MOCK_IN_PRODUCTION=true`（临时登记），
+   或 `ERP_BACKEND=http` + 既有 `ERP_BASE_URL`/认证；
+2. `docker compose ... up -d --force-recreate governance`；
+3. 保留 `erp_audit_event` / `authorization_decisions`（追加证据，不删行）；
+4. Instant Client 挂载与 SecretRef 文件可保留；**不要**为回滚删除/改写 ERP 数据。

@@ -225,6 +225,7 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
             {
               event: 'erp.adapter.runtime',
               erpAdapterMode: created.adapter.mode,
+              erpBackend: created.adapter.backend,
               ...guardForMode(created.adapter.mode),
             },
             'ERP MCP runtime initialized',
@@ -287,6 +288,7 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
     reply.header('cache-control', 'no-store');
     return reply.send({
       adapterMode: effectiveMode,
+      backend: active?.adapter.backend ?? null,
       modeSource: guard?.modeSource ?? null,
       mockAllowed: effectiveGuard?.mockAllowed ?? guard?.mockAllowed ?? null,
       guardState: effectiveGuard?.guardState ?? guard?.guardState ?? null,

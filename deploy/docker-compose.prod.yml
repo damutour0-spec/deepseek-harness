@@ -55,8 +55,22 @@ services:
       # 并在变更记录登记开启时间/原因/移除日期；E2E-1 通过后删除/置 false 并切 real。
       # 不得在非 mock E2E 窗口长期保留 true；详见 docs/ops/p0-7-deploy-runbook.md §4.3/§4.4。
       ERP_ALLOW_MOCK_IN_PRODUCTION: ${ERP_ALLOW_MOCK_IN_PRODUCTION:-false}
+      # task-76：ERP 后端实现。mock（默认，fixture）/ http（legacy REST）/ oracle-db（Oracle 11g 直连）。
+      # 生产真机窗口：ERP_ADAPTER_MODE=real + ERP_BACKEND=oracle-db（thin 不支持 11.2，必须 thick）。
+      # 兼容性：未显式设置时 mock 模式→mock、real 模式→http（见契约 §5.3）；legacy HTTP 部署需显式 http。
+      ERP_BACKEND: ${ERP_BACKEND:-mock}
+      ERP_DB_CLIENT_LIB_DIR: ${ERP_DB_CLIENT_LIB_DIR:-/opt/oracle/instantclient_19_28}
+      ERP_DB_CONNECT_STRING: ${ERP_DB_CONNECT_STRING:-}
+      ERP_DB_USER: ${ERP_DB_USER:-}
+      # 只允许 SecretRef（env:<NAME> / file:<path>）；容器内挂载为 /run/secrets/erp-oracle.json。
+      # 不得把口令写进 .env.prod / compose / 镜像层。
+      ERP_DB_PASSWORD_SECRET: ${ERP_DB_PASSWORD_SECRET:-file:/run/secrets/erp-oracle.json}
+      # node-oracledb thick 加载 libclntsh.so 及其依赖（与 Dockerfile ENV 同值）。
+      LD_LIBRARY_PATH: /opt/oracle/instantclient_19_28
     volumes:
       - ../.runtime/security:/run/secrets:ro
+      # task-76：Oracle Instant Client 19.28（服务器已安装，只读挂载；不在镜像内分发）。
+      - /opt/oracle/instantclient_19_28:/opt/oracle/instantclient_19_28:ro
     # 不映射端口（仅内网，经 caddy 反代）
     depends_on:
       postgres:

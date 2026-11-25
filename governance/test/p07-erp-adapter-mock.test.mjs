@@ -89,6 +89,7 @@ test('字段映射 + 可用量聚合：sfb/sfa/img → 域对象；仅 img23=Y�
     originalQty: 50,
     requiredQty: 50,
     issuedQty: 0,
+    owedQty: null,
     unpreparedQty: 50,
     warehouse: 'W1',
   });

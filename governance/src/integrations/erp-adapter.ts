@@ -20,6 +20,16 @@ import type { AuditEvent } from '../audit-chain.js';
 import { appendErpAudit, createMemoryErpAuditSink } from './erp-audit.js';
 import { assertErpModeConfiguration, assertMockAllowedInEnvironment, erpConfigView, loadErpEnvSettings } from './erp-config.js';
 import { createErpClient, type ErpClient } from './erp-client.js';
+import {
+  assertErpBackendMode,
+  assertErpDbConfiguration,
+  defaultBackendForMode,
+  erpDbConfigView,
+  loadErpBackendSettings,
+  type ErpBackend,
+  type ErpDbSettings,
+} from './erp-db-config.js';
+import type { OracleDriver } from './erp-db-oracle.js';
 import { ERP_ERROR_CODES, ErpError, toErpError } from './erp-errors.js';
 import { computeKitting, type ErpKittingLineInput } from './erp-kitting.js';
 import { assertWorkOrderNo } from './erp-client.js';
@@ -242,6 +252,8 @@ export interface ErpAdapterAuditView {
 
 export interface ErpAdapter {
   readonly mode: ErpAdapterMode;
+  /** 实际后端：mock fixtures / legacy http / oracle-db（task-76）。 */
+  readonly backend: ErpBackend;
   readonly source: string;
   readonly settings: ErpEnvSettings;
   readonly configView: Record<string, unknown>;
@@ -259,6 +271,12 @@ export interface ErpAdapterOptions {
   env?: NodeJS.ProcessEnv;
   /** 覆盖环境变量设置（测试/嵌入方）；`mode` 默认 mock。 */
   settings?: Partial<ErpEnvSettings>;
+  /** 显式后端选择（覆盖 ERP_BACKEND；测试/嵌入方用）。 */
+  backend?: ErpBackend;
+  /** Oracle 直连设置（backend=oracle-db；缺省从 env 读取）。 */
+  dbSettings?: ErpDbSettings;
+  /** 测试注入 fake oracledb 驱动。 */
+  oracleDriver?: OracleDriver;
   dataSource?: ErpDataSource;
   fetchImpl?: ErpFetchLike;
   secretResolver?: SecretResolver;
@@ -348,13 +366,23 @@ const requireArgs = (args: Record<string, unknown> | null | undefined): Record<s
 export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
   const env = options.env ?? process.env;
   const settings: ErpEnvSettings = { ...loadErpEnvSettings(env), ...(options.settings ?? {}) };
-  assertErpModeConfiguration(settings);
+  const backendSettings = loadErpBackendSettings(env);
+  const backend: ErpBackend = options.backend
+    ?? (backendSettings.source === 'explicit' ? backendSettings.backend : defaultBackendForMode(settings.mode));
+  assertErpBackendMode(backend, settings.mode);
+  assertErpModeConfiguration(settings, backend);
+  const dbSettings = options.dbSettings ?? backendSettings.db;
+  if (backend === 'oracle-db') assertErpDbConfiguration(dbSettings);
   assertMockAllowedInEnvironment(settings, options.nodeEnv === undefined ? env : { ...env, NODE_ENV: options.nodeEnv });
 
   const secretResolver = options.secretResolver ?? createDefaultSecretResolver({ env });
   const client = createErpClient({
     settings,
     secretResolver,
+    backend,
+    dbSettings,
+    env,
+    oracleDriver: options.oracleDriver,
     dataSource: options.dataSource,
     fetchImpl: options.fetchImpl,
     sleep: options.sleep,
@@ -508,9 +536,14 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
 
   return {
     mode: settings.mode,
+    backend,
     source: client.source,
     settings,
-    configView: erpConfigView(settings),
+    configView: {
+      ...erpConfigView(settings),
+      backend,
+      db: backend === 'oracle-db' ? erpDbConfigView(dbSettings) : null,
+    },
     client,
     write,
     auditSink,
@@ -533,7 +566,8 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
       return { events, verified: typeof auditChainView.verify === 'function' ? auditChainView.verify() : null };
     },
     async close() {
-      // 无长连接（real 模式为无状态 HTTP；连接池由 fetch 实现管理）。
+      // Oracle 直连需释放连接池；mock/http 为 no-op。
+      await client.close();
     },
   };
 }
