@@ -94,3 +94,15 @@ Tool/Knowledge/Context 逐一验证 9 项：Asset 创建 → 不可变版本 →
 | v1.0 FROZEN | ✅ 2026-11-25 |
 | P1-1 | 待启动（Architect） |
 | P1-2..P1-9 | 排队 |
+
+## 6. S1 完成记录（2026-11-25）
+| 卡 | 状态 | 提交/证据 |
+|---|---|---|
+| P1-1 契约包 + ADR + 场景规格 | ✅ ACCEPTED | `da12c13`/`88fe080`（8 契约 + 6 ADR + 34 差距） |
+| P1-2 Tool 资产链路（v58 + Tool v2 + mock + tool_invocations） | ✅ ACCEPTED | `2013982`/`6a2a449`；tsc=0；P1-2 11/11、p07 136/136、asset 101/101 |
+| P1-7 Runtime Identity（RIT/撤销/审计 6 字段） | ✅ ACCEPTED | `b1b1554`；p17-rit 45/45 |
+| P1-7b 纯 Bearer RIT | ✅ ACCEPTED | `5a5a428`/`79d9112`；13/13；测试篡改缺陷已修复（非认证绕过） |
+| task-90 gw03 预存在测试修复 | ✅ ACCEPTED | `0ba3503`；8/8 |
+
+S1 出口：Tool mock 全链 PASS；Runtime Identity 可运行（shadow 默认）。
+S2 待 Human 输入：O-01（QMS 真实环境）、O-02（RAGFlow 部署/数据）。
