@@ -266,3 +266,4 @@ ListingRevision(PUBLISHED)
 |---|---|
 | 2026-11-25 | P1-1 初版：权责矩阵、六个状态机（Listing/Application/Approval/Grant/Subscription/Session）、三权判定表、越权/过期/撤销行为、API/错误码/验收。 |
 | 2026-11-25 | **P1-6 实施注记**（不改契约语义）：v61 expand-only 迁移、Application/Subscription 领域服务、S2 检查点接线、API/错误码落地与偏差（D-1～D-7）。见 [`phase2-p1-mkt-application-subscription-impl-notes.md`](./phase2-p1-mkt-application-subscription-impl-notes.md)；runbook 见 [`../ops/p1-6-mkt-application-subscription-runbook.md`](../ops/p1-6-mkt-application-subscription-runbook.md)。 |
+| 2026-11-25 | **P1-8a 实施注记**（不改 §2.3 审批语义）：legacy 移动审批（`approval` 单表）迁到 `/api/v1/approvals/legacy*`，补租户/角色/SoD/审计；legacy `/approvals*` 保留为过渡口（`Deprecation` 头 + `LEGACY_WRITE_GUARD_MODE`，enforce → 410 `LEGACY_APPROVAL_WRITE_DISABLED`）；**不新增 kind**、不写 SEC `approvals*` 表。见 [`phase2-p1-legacy-approval-api.md`](./phase2-p1-legacy-approval-api.md)；runbook 见 [`../ops/p1-8a-legacy-approval-migration-runbook.md`](../ops/p1-8a-legacy-approval-migration-runbook.md)。 |

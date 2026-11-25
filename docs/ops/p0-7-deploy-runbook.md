@@ -1094,6 +1094,14 @@ curl -sk -o /dev/null -w 'GET /healthz = %{http_code}\n' https://eaagp.lcetron.c
 3. 评价是否需要在 Caddy 层直接屏蔽 `/approvals*` 公网访问、仅内网/控制台可用；
 4. 审批调用改用服务身份/短 TTL token，不把 admin JWT 放节点或命令行。
 
+> **P1-8a 补充（2026-11-25）**：第 1、2 项已有代码实现与本地测试证据（**未部署、未改生产开关**）：
+> 新 API `/api/v1/approvals/legacy*`（tenant/role/SoD + 审计）、legacy 写口在
+> `LEGACY_WRITE_GUARD_MODE=enforce` 下返回 **410 `LEGACY_APPROVAL_WRITE_DISABLED`**、
+> legacy 响应加 `Deprecation`/`Warning`/`Link` 头；生产仍为默认 `warn`。
+> 迁移步骤/验证/回滚见 [p1-8a-legacy-approval-migration-runbook.md](./p1-8a-legacy-approval-migration-runbook.md)，
+> 接口契约见 [`../contracts/phase2-p1-legacy-approval-api.md`](../contracts/phase2-p1-legacy-approval-api.md)。
+> 第 3、4 项仍为建议（NOT RUN）。
+
 **NOT RUN**：
 
 - 生产 `caddy validate`、inode 对照、`docker restart`、401 复测：本卡无服务器访问，未执行；

@@ -11,6 +11,8 @@ import {
 } from '../src/route-security.ts';
 import { SINGLE_TENANT_GRANT_ROLES } from '../src/policy.ts';
 import { SEC_APPROVALS_PATH, SEC_APPROVAL_SWEEP_PATH } from '../src/sec-approvals.ts';
+// P1-8a：legacy 移动审批迁移路径常量（approvals-store.ts，无 SQL 副作用）。
+import { LEGACY_APPROVAL_V1_PATH } from '../src/approvals-store.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -54,7 +56,8 @@ test('registry：覆盖敏感路由族且无重复键', () => {
     assert.ok(families.has(family), `family ${family} not covered`);
   }
   const countBy = (family) => ROUTE_SECURITY_REGISTRY.filter((entry) => entry.family === family).length;
-  assert.equal(countBy('approvals'), 7);
+  // P1-8a：7 条 SEC v2 审批 + 6 条 legacy 移动审批迁移（/api/v1/approvals/legacy*）= 13。
+  assert.equal(countBy('approvals'), 13);
   assert.equal(countBy('resource-revocation'), 7);
   assert.ok(countBy('auth') >= 9);
 });
@@ -97,6 +100,34 @@ test('registry：SEC 审批路径与 sec-approvals.ts 的常量一致（防路�
   assert.equal(findRouteSecurity('GET', SEC_APPROVALS_PATH)?.id, 'approvals.list');
   assert.equal(findRouteSecurity('POST', SEC_APPROVAL_SWEEP_PATH)?.id, 'approvals.sweep');
   assert.equal(findRouteSecurity('GET', '/api/v1/approvals/:approvalId')?.id, 'approvals.detail');
+});
+
+// P1-8a：legacy 移动审批迁移（approvals-v1.ts）。路径必须与 SEC v2 的 /api/v1/approvals 同前缀但
+// **不与任何 SEC 模板重复**（否则 Fastify 注册期 FST_ERR_DUPLICATED_ROUTE / 或 SEC 详情被静态路由遮蔽）。
+test('registry：P1-8a legacy 审批迁移路由已登记且与 SEC v2 路径不冲突', () => {
+  const legacyRoutes = [
+    ['GET', `${LEGACY_APPROVAL_V1_PATH}`, 'approvals.legacy.list'],
+    ['POST', `${LEGACY_APPROVAL_V1_PATH}`, 'approvals.legacy.create'],
+    ['GET', `${LEGACY_APPROVAL_V1_PATH}/:id`, 'approvals.legacy.detail'],
+    ['POST', `${LEGACY_APPROVAL_V1_PATH}/:id/decide`, 'approvals.legacy.decide'],
+    ['POST', `${LEGACY_APPROVAL_V1_PATH}/:id/approve`, 'approvals.legacy.approve'],
+    ['POST', `${LEGACY_APPROVAL_V1_PATH}/:id/reject`, 'approvals.legacy.reject'],
+  ];
+  for (const [method, path, id] of legacyRoutes) {
+    const entry = findRouteSecurity(method, path);
+    assert.ok(entry, `missing registry entry ${method} ${path}`);
+    assert.equal(entry.id, id);
+    assert.equal(entry.family, 'approvals');
+    assert.equal(entry.security.principal, 'human', `${id} must be human-only`);
+    assert.equal(entry.security.enforcement, 'route-guard');
+    assert.ok(entry.security.action?.startsWith('sec.approval.'), `${id} reuses a registered SEC approval action`);
+    assert.ok(ROUTE_RESOURCE_RESOLVERS[entry.security.resourceResolver], `${id} resolver`);
+  }
+  // 与 SEC v2 模板的 method+path 唯一性（registry 已全局校验，这里再锁一次跨域冲突点）。
+  const keys = ROUTE_SECURITY_REGISTRY.map((entry) => `${entry.method} ${entry.path}`);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(findRouteSecurity('GET', '/api/v1/approvals/:approvalId')?.id, 'approvals.detail');
+  assert.equal(findRouteSecurity('GET', '/api/v1/approvals/legacy')?.id, 'approvals.legacy.list');
 });
 
 test('registry：角色常量与 policy 的授予白名单同值，审计读取角色可从已有角色名找到', () => {

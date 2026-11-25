@@ -202,6 +202,35 @@ export const ROUTE_SECURITY = {
     security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.withdraw', resourceResolver: 'approval.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeWithdraw' },
   }),
 
+  // ---- P1-8a：legacy 移动审批迁移（`approvals-v1.ts`；写 `approval` 单表，与 SEC v2 的
+  // `/api/v1/approvals` 同前缀共存——static `/legacy` 优先于 SEC 的 `/:approvalId`，实测不冲突）。
+  // 调用者口径：仅人类身份（节点/服务 403）；租户 = 整表绑定 `LEGACY_APPROVAL_TENANT_ID`；
+  // 决策额外要求 admin／tenant-admin／tenant-gateway-admin；SoD 在 handler 内判定（403 APPROVAL_SOD_VIOLATION）。
+  approvalsLegacyList: defineRoute({
+    id: 'approvals.legacy.list', family: 'approvals', method: 'GET', path: '/api/v1/approvals/legacy',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.read', resourceResolver: 'approval.collection', tenantScope: 'caller', audit: 'sensitive', enforcement: 'route-guard', pep: 'legacy tenant membership (approvals-v1)' },
+  }),
+  approvalsLegacyCreate: defineRoute({
+    id: 'approvals.legacy.create', family: 'approvals', method: 'POST', path: '/api/v1/approvals/legacy',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.request', resourceResolver: 'approval.new', tenantScope: 'selected-for-create', audit: 'sensitive', enforcement: 'route-guard', pep: 'legacy tenant membership + requester validation (approvals-v1)' },
+  }),
+  approvalsLegacyDetail: defineRoute({
+    id: 'approvals.legacy.detail', family: 'approvals', method: 'GET', path: '/api/v1/approvals/legacy/:id',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.read', resourceResolver: 'approval.legacy-item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'legacy tenant membership + 跨租户 404 (approvals-v1)' },
+  }),
+  approvalsLegacyDecide: defineRoute({
+    id: 'approvals.legacy.decide', family: 'approvals', method: 'POST', path: '/api/v1/approvals/legacy/:id/decide',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.decide', resourceResolver: 'approval.legacy-item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'tenant membership + decider role + SoD (approvals-v1)' },
+  }),
+  approvalsLegacyApprove: defineRoute({
+    id: 'approvals.legacy.approve', family: 'approvals', method: 'POST', path: '/api/v1/approvals/legacy/:id/approve',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.decide', resourceResolver: 'approval.legacy-item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'tenant membership + decider role + SoD (approvals-v1)' },
+  }),
+  approvalsLegacyReject: defineRoute({
+    id: 'approvals.legacy.reject', family: 'approvals', method: 'POST', path: '/api/v1/approvals/legacy/:id/reject',
+    security: { principal: 'human', caller: 'authenticated', action: 'sec.approval.decide', resourceResolver: 'approval.legacy-item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'tenant membership + decider role + SoD (approvals-v1)' },
+  }),
+
   // ---------------- resource revocation（既有专用守卫；registry 仅登记，待 S4 接 PDP） ----------------
   revocationRequest: defineRoute({
     id: 'resource-revocation.request', family: 'resource-revocation', method: 'POST', path: '/api/v1/market/dsh/resources/:resourceId/revoke',
@@ -625,6 +654,12 @@ export const ROUTE_RESOURCE_RESOLVERS: Record<string, RouteResourceResolver> = O
   'approval.item': (req) => {
     const params = (req.params ?? {}) as Record<string, unknown>;
     const id = stringParam(params.approvalId);
+    return id ? `approval:${id}` : 'approval:*';
+  },
+  /** P1-8a：legacy 移动审批条目（路径参数是 `:id`，不是 SEC 的 `:approvalId`，故单列 resolver）。 */
+  'approval.legacy-item': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.id);
     return id ? `approval:${id}` : 'approval:*';
   },
   'dsh-resource.item': (req) => {
