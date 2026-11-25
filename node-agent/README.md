@@ -93,6 +93,29 @@ schtasks /Run /TN MfgDshNodeAgentSystem
   PowerShell 5.1 默认 ANSI 会把 `DSH_CLI` 中的中文路径写坏（见 `docs/节点维护窗口-记录-2026-11-24.md` §5.1）。
 - 完整迁移 / ACL / 轮换 / 历史事件清理模板 / 残余风险与 NOT RUN 边界：
   [docs/ops/node-token-hygiene.md](../docs/ops/node-token-hygiene.md)。
+- **P1-8b 已提供可执行脚本（默认 dry-run，生产执行仍需窗口）**：
+  - 迁移：`deploy/secrets/migrate-node-secrets.ps1`（secrets 目录 + ACL + `RESIDENT_CONFIG` + 回滚）；
+  - 退役：`deploy/secrets/retire-erp-mcp-token.ps1`（`ERP_MCP_ENABLED=false` + 清空 gateway token 指针 + 令牌到期删除）；
+  - 运行手册：[docs/ops/p1-8b-node-pkg-and-token-retirement.md](../docs/ops/p1-8b-node-pkg-and-token-retirement.md)。
+
+## 发布包构建（P1-8b）
+
+节点包由脚本生成，不再手工 zip；同一输入产出相同字节：
+
+```powershell
+# 生成 deploy/dist/eaagp-node-pkg-<version>.zip + .manifest.json + .sha256
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\build-node-pkg.ps1
+
+# 校验清单、逐文件 sha256、无凭证扫描、确定性元数据
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\verify-node-pkg.ps1 -Zip deploy\dist\eaagp-node-pkg-1.0.0.zip
+
+# 可选：版本号覆盖 / 附带测试
+... deploy\build-node-pkg.ps1 -Version 1.0.0-20261126 -IncludeTests
+```
+
+包内容为 `node-agent/` 运行时文件 + `bundles/{ontology-provider,permission-pep,erp-mcp-tool-scope,...}`
+（完整清单见 `MANIFEST.json` 与 runbook §4）；`config.env`、`resident.env`、`*.jwt`、`*.pem`、`*.key`
+永不打入包内，构建时做文件名与内容双重凭证扫描（命中即失败）。`deploy/dist/` 已被 `.gitignore` 忽略。
 
 ## ERP MCP 注册（P0-7 E2E-1 / task-75）
 

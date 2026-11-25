@@ -452,3 +452,29 @@ Remove-Item -LiteralPath 'C:\eaagp\secrets\erp-mcp.jwt' -Force   # 仅在确认�
 - `docs/节点维护窗口-记录-2026-11-24.md` §5.1（config.env 编码陷阱）；
 - `node-agent/README.md`（`ERP_MCP_*` / `DSH_MCP_GATEWAY_TOKEN*` 语义）；
 - `deploy/node-config-env-edit.txt`（UTF-8 安全编辑工具）、`deploy/publish-p07b.sh`（E2E JWT 签发方式）。
+
+---
+
+## 9. P1-8b 后续落地（脚本化，仍默认 NOT RUN）
+
+本节只补充**可执行脚本与节点包流水线**，不改变 §1.3 的 Human 决定与 §8.2 的 NOT RUN 边界。
+
+| 交付 | 位置 | 说明 |
+|---|---|---|
+| secrets 迁移脚本 | [`deploy/secrets/migrate-node-secrets.ps1`](../../deploy/secrets/migrate-node-secrets.ps1) | 创建 `C:\eaagp\secrets`、ACL 收紧、移动 token/私钥、`config.env` 去密、写 `resident.env`、设置 `RESIDENT_CONFIG`、按字节回滚；**默认 dry-run** |
+| erp-mcp.jwt 退役脚本 | [`deploy/secrets/retire-erp-mcp-token.ps1`](../../deploy/secrets/retire-erp-mcp-token.ps1) | `ERP_MCP_ENABLED=false` + 清空 4 个 token 键 + 过期后删除令牌文件 + 回滚；**默认 dry-run** |
+| 节点包构建/校验 | `deploy/build-node-pkg.ps1` / `deploy/verify-node-pkg.ps1` | 可复现 zip + `MANIFEST.json` + sha256 + 凭证扫描；输出 `deploy/dist/`（gitignored） |
+| 运行手册 | [`p1-8b-node-pkg-and-token-retirement.md`](./p1-8b-node-pkg-and-token-retirement.md) | 迁移/轮换/停用/回滚/D1-C 验证命令与本次证据 |
+
+与本文既有步骤的对应关系：
+
+- §3.1 目录与 ACL → `migrate-node-secrets.ps1`（`icacls /inheritance:r` + 逐文件收紧）；
+- §3.2 配置布局 → 脚本写 `secrets\resident.env` 并从 `config.env` 删除密文与 `*_FILE` 指针；
+  脚本的 `-SetMachineEnv` 只设置 `RESIDENT_CONFIG`，不自动重启；
+- §4 轮换 → 本阶段**不做**（Human 决定暂不轮换）；脚本只迁移，不签发新凭据；
+- §6 停用 MCP → `retire-erp-mcp-token.ps1`（同时处理 `config.env` 与 `resident.env`）。
+
+节点包流水线内容与 `node-pkg-20261125d.zip` 一类手工包的差异：脚本从仓库当前
+`node-agent/` 与 `bundles/` 直接构建，自动包含 `erp-mcp.mjs`、`gateway-token.mjs`、
+`ontology-*.mjs`、`permission-pep`、`erp-mcp-tool-scope`、`ontology-provider` 等；
+不再依赖本机临时目录与手工复制。构建与校验命令见运行手册 §4。
