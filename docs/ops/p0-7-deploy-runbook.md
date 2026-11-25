@@ -22,9 +22,10 @@
 | **部署 env 显式化**（task-71） | `deploy/docker-compose.prod.yml` 的 `NODE_ENV` / `ERP_ADAPTER_MODE` / `ERP_ALLOW_MOCK_IN_PRODUCTION` | 重建并重建容器（`docker compose ... up -d governance`） | 缺 `NODE_ENV=production` → 守卫不生效（F-01 根因，禁止再依赖“未设置=非生产”的隐性默认） |
 | 构建阶段脚本 | `governance/Dockerfile` build 阶段 `COPY scripts ./scripts` | 重新构建镜像 | 缺 → 容器内 `npm run build` 报 `Cannot find module '/app/scripts/copy-erp-assets.mjs'`（部署阻塞；见 §6.1/§6.2） |
 
-`policyDigest` 变化：同一份 DB `policy` 内容下，空表摘要
-`pol_9b7af5593095eb7f` → `pol_3bf27f1124c14219`（`sha256:3bf27f1124c14219…`）。
-缓存按 digest 自然 miss；历史 `authorization_decisions` 行不回填（保留当时策略快照）。
+`policyDigest` 变化（空 DB `policy` 表下）：`pol_9b7af5593095eb7f` → `pol_3bf27f1124c14219`
+（task-69）→ **`pol_9b4b303d0e2887cd`**（task-72 新增 `erp-operator` 工具门基线行后；
+`sha256:9b4b303d0e2887cd…`，生产实测一致）。缓存按 digest 自然 miss；历史
+`authorization_decisions` 行不回填（保留当时策略快照）。
 
 ---
 
@@ -115,7 +116,7 @@ SELECT resource, action, decision, reason, policy_version, tenant_id
  WHERE action = 'erp.tool.invoke'
  ORDER BY decided_at DESC LIMIT 5;
 -- 期望：resource='erp-tool:erp.query_work_order'，decision='PERMIT'，reason='EXPLICIT_ALLOW'
---       policy_version 为新摘要（pol_3bf27f1124c14219…，随 DB policy 内容变化）
+--       policy_version 为新摘要（task-72 起为 pol_9b4b303d0e2887cd…，随 DB policy 内容变化）
 ```
 
 ### 3.2 非管理员 / 无角色 deny（默认拒绝未放宽）
@@ -471,22 +472,26 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 
 ## 9. 生产部署状态 / NOT RUN / 证据边界
 
-**已部署（2026-11-25T02:14:40Z，Manager 记录 `24bdd17`；QA 独立复核）**：
+**生产部署历史（Manager 记录；QA 独立复核）**：
 
-- 容器 `deploy-governance-1` 运行 `Cmd=["node","scripts/migrate-and-start.mjs"]`，`RestartCount=0`；
-- `/healthz` 200；`migration-v56-p07-erp-audit-persistence.sql` 于 `02:14:41Z` 应用；
-- `erp_audit_event` 表/6 索引/约束存在，审计链 `valid:true`；MCP `tools/list` 200（5 工具）；
-- 部署前实测 env：`NODE_ENV=null`、`ERP_ADAPTER_MODE=null`、`ERP_ALLOW_MOCK_IN_PRODUCTION=null`
-  → 这正是 QA **F-01**（守卫未生效）的根因；task-71 已修正代码与 compose，**待 Manager 统一重新部署后生效**。
+- `2026-11-25T02:14:40Z`：P0-7 首批（task-67/68/69 + v56）上线；`RestartCount=0`、`/healthz` 200、
+  v56 于 `02:14:41Z` 应用、`erp_audit_event` 存在、MCP `tools/list` 200（5 工具）、审计链 `valid:true`；
+  当时 env：`NODE_ENV=null` / `ERP_ADAPTER_MODE=null` / `ERP_ALLOW_MOCK_IN_PRODUCTION=null`
+  → 即 QA **F-01** 根因。
+- `2026-11-25T02:42:57Z`：task-71/task-72 上线（mock 守卫显式化 + adapter-status + `erp-operator` 基线）；
+  实测 `NODE_ENV=production`、`ERP_ADAPTER_MODE=mock`、`ERP_ALLOW_MOCK_IN_PRODUCTION=true`；
+  `adapter-status` → `guardState=mock_exception / productionSource=NODE_ENV`；守卫反证
+  `ERP_MOCK_FORBIDDEN_IN_PRODUCTION` 通过；读工具 200 + `_meta.adapterMode=mock`。
+- `2026-11-25T11:xxZ`：task-74（apikey header 修复）随下一次统一部署上线（本轮 C2 要求，部署后
+  生产批次 = HEAD；验证方式见 §6/§9 末条）。
 
-**NOT RUN（本卡 task-71 / 本轮交付边界）**：
+**NOT RUN（本轮交付边界）**：
 
-- **真实 ERP（鼎捷 GP5.1）读写联调：NOT RUN**（缺测试环境/接口文档/A4 测试工单/凭证）；
-- **真实 DSH GUI 内 MCP server 注册：NOT RUN**（协议级 stdio + 真 DB 已测）；
+- **真实 ERP（鼎捷 GP5.1 / Tiptop）读写联调：NOT RUN**（Tiptop Oracle 1521 已连通监听，但 Service Name 待 Human 提供；账号为只读）；
+- **真实 DSH GUI 内 MCP server 注册：NOT RUN**（协议级 stdio + 真 DB 已测；节点 E2E 待节点包窗口）；
 - **外部审计系统 / WORM 锚点：NOT RUN**（链验证在治理面库内完成，未接 `audit_checkpoint` 外部锚点）；
-- **task-71 生产部署 / 容器重建 / 迁移重跑：NOT RUN**（本次只改仓库文件；不 push/不部署，
-  由 Manager 统一部署；部署后必须按 §1/§4.3 复核 `NODE_ENV=production`、启动日志与 adapter-status）；
-- **真实 mock 例外移除后的真机窗口：NOT RUN**（E2E-1 通过后由运维按 §4.4 执行）；
-- **开发机只读容器构建已验证**：`docker build -f Dockerfile .` exit 0（`eaagp-governance:p07-hotfix-c824969`），
-  build 阶段 `COPY scripts` → `npm run build` → dist 资产门禁全通过；该镜像**未推送、未部署**，不作为生产验收；
-- 本 runbook 的 smoke 示例均需真实身份与服务地址；mock 输出（`adapterMode:"mock"` + `fixture`）**不得**作为真实 ERP 验收。
+- **真实 mock 例外移除后的真机窗口：NOT RUN**（E2E-1 通过后按 §4.4 执行）；
+- **开发机只读容器构建已验证**：`docker build -f Dockerfile .` exit 0，`COPY scripts` → `npm run build` →
+  dist 资产门禁全通过；该镜像**未推送**，不作为生产验收；
+- 本 runbook 的 smoke 示例均需真实身份与服务地址；mock 输出（`adapterMode:"mock"` + `fixture`）**不得**
+  作为真实 ERP 验收。

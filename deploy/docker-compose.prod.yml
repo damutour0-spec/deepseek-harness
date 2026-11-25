@@ -46,14 +46,15 @@ services:
       # P0-7 QA F-01：显式声明生产环境。此前容器 NODE_ENV 未设置（=null），
       # 使「生产禁止 mock」守卫（erp-config.ts#assertMockAllowedInEnvironment）形同虚设。
       NODE_ENV: production
-      # ERP 适配器模式：显式声明优先（mock/real）。未设置时按 mock 处理，
-      # 且生产下会被守卫拒绝（fail-closed），而不是静默跑 fixture。
-      ERP_ADAPTER_MODE: ${ERP_ADAPTER_MODE:-mock}
-      # P0-7 / E2E-1 mock 窗口的**显式测试例外**（QA F-01 处置）。
-      # 【移除时机】E2E-1 验收通过、切换真机窗口时：删除本行（或置 false），并设置
-      #   ERP_ADAPTER_MODE=real + ERP_BASE_URL + ERP_AUTH_TYPE + *_SECRET（SecretRef）。
+      # ERP 适配器模式：显式声明优先（mock/real）。**默认 real**（生产语义），
+      # 未配置 BaseURL/SecretRef 时 MCP 调用 fail-closed（ERP_CONFIG_INVALID），
+      # 不会静默跑 fixture。E2E-1 mock 窗口需在 .env.prod 显式设 mock（见下）。
+      ERP_ADAPTER_MODE: ${ERP_ADAPTER_MODE:-real}
+      # 【QA F-01/N-04 修正】默认 **false（fail-closed）**：未显式豁免时生产 mock 被拒绝。
+      # E2E-1 mock 窗口必须在服务器 .env.prod 显式写 ERP_ALLOW_MOCK_IN_PRODUCTION=true
+      # 并在变更记录登记开启时间/原因/移除日期；E2E-1 通过后删除/置 false 并切 real。
       # 不得在非 mock E2E 窗口长期保留 true；详见 docs/ops/p0-7-deploy-runbook.md §4.3/§4.4。
-      ERP_ALLOW_MOCK_IN_PRODUCTION: ${ERP_ALLOW_MOCK_IN_PRODUCTION:-true}
+      ERP_ALLOW_MOCK_IN_PRODUCTION: ${ERP_ALLOW_MOCK_IN_PRODUCTION:-false}
     volumes:
       - ../.runtime/security:/run/secrets:ro
     # 不映射端口（仅内网，经 caddy 反代）
