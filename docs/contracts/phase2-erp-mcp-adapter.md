@@ -343,8 +343,8 @@ ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 ad
 | `ERP_ADAPTER_MODE` | `mock` | `mock` / `real` |
 | `ERP_BASE_URL` | 无 | real 必填；绝对 http(s) URL |
 | `ERP_AUTH_TYPE` | 无 | `apikey` / `basic` / `oauth2`（OAuth2 只支持静态 token；refresh NOT RUN） |
-| `ERP_API_KEY_SECRET` | 无 | SecretRef，如 `env:ERP_API_KEY` / `file:/etc/eaagp/erp.key` |
-| `ERP_API_KEY_HEADER` | `x-api-key` | API Key 请求头 |
+| `ERP_API_KEY_SECRET` | 无 | 真实 key 的 SecretRef，如 `env:ERP_API_KEY_VALUE` / `file:/etc/eaagp/erp.key`（值变量名不要用 `ERP_API_KEY`，见下） |
+| `ERP_API_KEY_HEADER` | `x-api-key` | API Key 请求头**名**（普通字符串，非 SecretRef；须为合法 HTTP token） |
 | `ERP_BASIC_USERNAME` / `ERP_BASIC_PASSWORD_SECRET` | 无 | Basic 认证 |
 | `ERP_OAUTH_TOKEN_SECRET` | 无 | Bearer token |
 | `ERP_TIMEOUT_MS` | `15000` | 100..120000 |
@@ -358,6 +358,15 @@ ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 ad
 
 **凭证明文拒绝**：`ERP_API_KEY` / `ERP_PASSWORD` / `ERP_OAUTH_TOKEN` 直接出现 → `ERP_CONFIG_INVALID`；
 配置对象只保存 `SecretRef`（`env:<NAME>` / `file:<path>`），解析值只在请求头构造时短暂存在。
+
+**API Key 认证（task-74 修正）**：`ERP_AUTH_TYPE=apikey` 时，
+
+- `ERP_API_KEY_HEADER` 是请求头**名**（默认 `x-api-key`；可设 `X-ERP-Api-Key` 等），由 env 以普通字符串提供，
+  **不是**凭证、**不**接受 SecretRef；写成 `env:...` 会 `ERP_CONFIG_INVALID`（避免把引用名当头发送）；
+- 真实 key 值仍只经 `ERP_API_KEY_SECRET`（`env:<NAME>` / `file:<path>`）引用；
+  承载值的环境变量**不要**命名为 `ERP_API_KEY`（该名字是“明文凭证”哨兵，出现即拒绝），
+  例如 `ERP_API_KEY_SECRET=env:ERP_API_KEY_VALUE` + `ERP_API_KEY_VALUE=<真实 key>`；
+- `basic` / `oauth2` 的 `*_SECRET` 语义不变。
 
 ### 5.2 HTTP 语义
 
@@ -459,6 +468,8 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 ```
 
 - 配置/审计/错误/日志**永不**出现解析后的凭证值；
+- 非凭证字段不按 SecretRef 校验：`apiKeyHeader` 是请求头名（`x-api-key` 等普通字符串），
+  只有真实密钥（`apiKey`/`password`/`token`）必须是 SecretRef（task-74）；
 - SecretRef 解析失败 → `ERP_SECRET_UNRESOLVED`（503），不重试、不外泄。
 
 ### 6.7 Mock 诚实性
@@ -674,6 +685,8 @@ node --import tsx --test --test-concurrency=1 test/p07-erp-dist-assets.test.mjs
 # task-69（工具门策略基线 / 审计持久化）
 node --import tsx --test --test-concurrency=1 test/p07-erp-tool-policy.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-audit-db.test.mjs
+# task-74（apikey env header 非凭证）
+node --import tsx --test --test-concurrency=1 test/p07-erp-auth-config.test.mjs
 node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/p07-ontology-agent-read.test.mjs
 ```
 
@@ -687,6 +700,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | `p07-erp-dist-assets.test.mjs`（2） | 真实构建后 dist 资产字节一致、dist 模块定位并编译相同 digest、Dockerfile/package.json 构建契约 |
 | `p07-erp-tool-policy.test.mjs`（9，task-69 + task-72/F-04） | 基线行形状与 action 防漂移、管理员读/写工具 allow（空 DB）、写门保持 DB-only、无角色/普通成员/管理员角色 service·node deny、`data_scope` 跨租户 deny、显式 deny 优先、基线进入 policyDigest；F-04 `erp-operator`（human/service）工具门 allow、node/无角色 deny |
 | `p07-erp-audit-db.test.mjs`（7，task-69） | 真实 Postgres + migration-v56：迁移可重入、哈希链/`payloadHash` 同公式、append 幂等、sink 实例隔离（进程重启）、按租户/工单查询、写工具审计与 `authorization_decisions` decisionId 交叉、篡改检测 |
+| `p07-erp-auth-config.test.mjs`（7，task-74） | apikey env header（默认/自定义/空）配置通过且请求头正确、配置视图不含 key、真实 key 明文仍拒绝、header 写成 SecretRef/非法 token 拒绝、SecretRef 守卫单元、basic/oauth2 回归 |
 
 > 以上 ERP 数据均为 **mock/fake transport/假策略库** 证据；决策落库用例使用真实 Postgres + 真实迁移。
 > **真实 ERP 读写联调、真实 DSH GUI 内 MCP 注册、容器构建/部署 NOT RUN。**
@@ -701,6 +715,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | 2026-11-25 | task-68 前置闭合：MCP HTTP（`POST /api/v1/integrations/erp/mcp`）与 stdio 传输 + 生产注册；读/写工具统一工具门 PDP（`erp.tool.invoke` / `erp-tool:<tool>`）+ 写门 Decision 落 `authorization_decisions`（`ad_erp_*` + `ON CONFLICT`）；`erp-assets/**` 随 dist 打包（build 脚本 + Dockerfile 硬门禁）；新增 `ERP_TOOL_DENIED`；新增 3 个测试套件（21 用例） |
 | 2026-11-25 | task-69 前置闭合：①工具门策略基线 `BUILTIN_ERP_TOOL_POLICY_ROWS`（admin/tenant-gateway-admin/tenant-admin → `erp.tool.invoke`/`erp-tool:*` allow，默认拒绝与写门语义不变；工具门 `scope`=actor 租户以支持跨租户 `data_scope`）；②ERP 审计持久化 `erp_audit_event`（migration-v56，哈希链 + 幂等 + 按租户/工单查询 + 整链 verify）+ runtime 默认注入 DB sink；③契约 §14.3/§14.4/§14.5 与 `docs/ops/p0-7-deploy-runbook.md`；新增 2 个测试套件（14 用例）；真实 ERP/外部 WORM 锚点 NOT RUN |
 | 2026-11-25 | task-72（QA P0-7 前置）：F-02 所有工具结果（成功/错误/工具门拒绝/未知工具）统一 `_meta.adapterMode`+`fixture`、错误 `details.adapterMode`；F-03 工具门 Decision 透传读/计算工具审计，5 工具 `decision_id ↔ pdpDecisionId` join 成立（读/计算 join=1，写工具 join 写门行）；F-04 新增 `erp-operator` 工具门基线（human/service，node/runtime 不放宽，会话只读基线不变）与 stdio E2E 身份 env；新增 5 个测试用例；空表 policyVersion 变为 `pol_9b4b303d0e2887cd` |
+| 2026-11-25 | task-74：修正 apikey env header 被误判为明文凭证 —— `apiKeyHeader` 是请求头名，允许普通字符串并校验为合法 HTTP token；真实 key（`apiKey`/`password`/`token`）仍必须 SecretRef，basic/oauth2 语义不变；契约/runbook 给出正确 env 配置（值变量不命名为 `ERP_API_KEY`）；新增 `p07-erp-auth-config.test.mjs`（7 用例）；真实 ERP 联调 NOT RUN |
 
 ---
 

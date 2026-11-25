@@ -202,11 +202,24 @@ curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
    `false`/空串/未设置/其它拼写一律拒绝（`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`）；
 4. real 模式不受 mock 守卫影响，但仍要求 `ERP_BASE_URL` + `ERP_AUTH_TYPE` + SecretRef。
 
-> **已知限制（task-71 实测发现，未在本卡修复）**：`ERP_AUTH_TYPE=apikey` 经**环境变量**配置时，
-> 默认 `ERP_API_KEY_HEADER='x-api-key'` 会被 `assertNoPlaintextCredentialField` 误判为明文凭证 →
-> `ERP_CONFIG_INVALID: erpConfig.auth.apiKeyHeader must be a SecretRef`。真机窗口在后续修复前
-> 请使用 `basic` / `oauth2`（SecretRef 形态可正常工作），不要把 header 写成 SecretRef 绕过（会发送错误头名）。
-> 该问题不影响 mock 守卫、也不影响本 runbook 的 mock E2E 窗口。
+**API Key 认证配置（task-74 修正）**：`ERP_AUTH_TYPE=apikey` 时，`ERP_API_KEY_HEADER` 是请求头**名**
+（默认 `x-api-key`），按普通 env 字符串配置，**不按** SecretRef 校验；真实 key 仍只走
+`ERP_API_KEY_SECRET`（SecretRef）。承载 key 值的环境变量**不要**命名为 `ERP_API_KEY`
+（该名字是“明文凭证”哨兵，出现即 `ERP_CONFIG_INVALID`）：
+
+```text
+ERP_ADAPTER_MODE=real
+ERP_BASE_URL=https://erp.example.internal
+ERP_AUTH_TYPE=apikey
+ERP_API_KEY_HEADER=x-api-key              # 可选；自定义如 X-ERP-Api-Key
+ERP_API_KEY_SECRET=env:ERP_API_KEY_VALUE  # SecretRef（file:/... 亦可）
+ERP_API_KEY_VALUE=<由 secret 注入，勿提交>
+```
+
+- 不要把 header 名写成 SecretRef（`env:...` / `file:...`）：header 名必须是合法 HTTP token，否则
+  `ERP_CONFIG_INVALID: ERP_API_KEY_HEADER must be a valid HTTP header name ...`；
+- `ERP_API_KEY` / `ERP_PASSWORD` / `ERP_OAUTH_TOKEN` 明文变量仍直接拒绝；`basic` / `oauth2` 配置方式不变；
+- 该修正不影响 mock 守卫，也不改变本 runbook 的 mock E2E 窗口。
 
 **未豁免（标准硬化态）**：治理面仍能启动（runtime 懒构造），首次 MCP 调用返回：
 
@@ -267,8 +280,8 @@ curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
 **移除（E2E-1 通过后 / 切真机前）**：
 
 1. 删除 compose 中 `ERP_ALLOW_MOCK_IN_PRODUCTION` 行（或置 `false`），设置
-   `ERP_ADAPTER_MODE=real`，并按 SecretRef 配置 `ERP_BASE_URL`、`ERP_AUTH_TYPE`、`*_SECRET`
-   （不要提交真实凭证）；
+   `ERP_ADAPTER_MODE=real`，配置 `ERP_BASE_URL`、`ERP_AUTH_TYPE`，并按 SecretRef 配置 `*_SECRET`
+   （apikey 的 `ERP_API_KEY_HEADER` 是普通字符串，见 §4.3；不要提交真实凭证）；
 2. 重新构建镜像并重建容器：`docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build governance`；
 3. 验证：`adapter-status` 应返回 `adapterMode="real"`、`guardState="real"`、`mockAllowed=true`；
    若仍为 mock 且未豁免 → 首次调用 503 `ERP_MOCK_FORBIDDEN_IN_PRODUCTION`（fail-closed，属预期）；

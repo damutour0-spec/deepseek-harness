@@ -10,6 +10,7 @@
  *     （防止把 fixture 当真实 ERP 验收）；
  *   - real 模式必须显式配置 `ERP_BASE_URL` + 认证 SecretRef；凭证明文环境变量直接拒绝；
  *   - 配置对象只保存 SecretRef 引用，不保存解析后的值。
+ *   - `apiKeyHeader` 是请求头**名**（非密钥），允许普通 env 字符串（task-74 修正）。
  */
 import { ERP_ERROR_CODES, ErpError } from './erp-errors.js';
 import { assertNoPlaintextCredentialField, parseSecretRef, secretRefToString } from './erp-secret.js';
@@ -189,8 +190,27 @@ function pathSetting(raw: string | undefined, fallback: string, field: string): 
 }
 
 /**
- * 认证配置：只接受 SecretRef。
+ * API Key 请求头**名**（RFC 9110 token）：不是密钥本身，允许 env 明文配置。
+ * 写成 SecretRef（`env:...` / `file:...`）会被下方字符校验拒绝，避免把引用名当头发送。
+ */
+const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function parseApiKeyHeader(raw: string | undefined): string {
+  if (!isNonEmptyString(raw)) return 'x-api-key';
+  const header = raw.trim();
+  if (!HEADER_NAME_PATTERN.test(header)) {
+    throw new ErpError(
+      ERP_ERROR_CODES.CONFIG_INVALID,
+      'ERP_API_KEY_HEADER must be a valid HTTP header name (plain string such as x-api-key, not a SecretRef)',
+    );
+  }
+  return header;
+}
+
+/**
+ * 认证配置：密钥字段只接受 SecretRef（`apiKey`/`password`/`token`）。
  * 明文变量（`ERP_API_KEY`/`ERP_PASSWORD`/`ERP_OAUTH_TOKEN`）出现即拒绝，并提示改用 `*_SECRET`。
+ * `ERP_API_KEY_HEADER` 是请求头名（默认 `x-api-key`），不是凭证，按普通字符串解析（task-74）。
  */
 function parseAuth(env: NodeJS.ProcessEnv): ErpAuthConfig | null {
   const type = String(env.ERP_AUTH_TYPE ?? '').trim().toLowerCase();
@@ -209,8 +229,7 @@ function parseAuth(env: NodeJS.ProcessEnv): ErpAuthConfig | null {
   if (!type) return null;
   if (type === 'apikey' || type === 'api-key' || type === 'api_key') {
     const apiKey = parseSecretRef(env.ERP_API_KEY_SECRET, 'ERP_API_KEY_SECRET');
-    const header = isNonEmptyString(env.ERP_API_KEY_HEADER) ? env.ERP_API_KEY_HEADER.trim() : 'x-api-key';
-    return { type: 'apiKey', apiKey, apiKeyHeader: header };
+    return { type: 'apiKey', apiKey, apiKeyHeader: parseApiKeyHeader(env.ERP_API_KEY_HEADER) };
   }
   if (type === 'basic') {
     if (!isNonEmptyString(env.ERP_BASIC_USERNAME)) {

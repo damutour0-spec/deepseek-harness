@@ -9,6 +9,7 @@
  *     本卡不实现、不引入依赖（NOT RUN）；
  *   - 配置对象里**只允许** SecretRef；出现 `apiKey/password/token/secret` 明文值一律
  *     `ERP_CONFIG_INVALID` 拒绝（见 `assertNoPlaintextCredentialField`）；
+ *     例外：`apiKeyHeader` 是请求头**名**（如 `x-api-key`），不是密钥本身，允许普通字符串；
  *   - 解析结果只在请求头构造时短暂存在，不写入配置、审计、错误信息或日志。
  */
 import { readFile } from 'node:fs/promises';
@@ -49,8 +50,17 @@ export function secretRefToString(ref: SecretRef): string {
 const CREDENTIAL_FIELD_PATTERN = /(api[-_]?key|password|passwd|token|secret|credential)/i;
 
 /**
+ * 名字命中凭证模式、但值**不是**凭证的字段（task-74）。
+ *
+ * `apiKeyHeader` 是携带密钥的请求头**名**（默认 `x-api-key`），由运维用普通 env 字符串配置；
+ * 真正的密钥仍在 `apiKey` / `password` / `token` 字段，必须为 SecretRef。
+ */
+const NON_CREDENTIAL_FIELD_NAMES: ReadonlySet<string> = new Set(['apiKeyHeader', 'api_key_header']);
+
+/**
  * 配置校验：凭证字段必须是 SecretRef（`env:`/`file:`），任何看似明文的值直接拒绝。
  * 递归检查，覆盖嵌套配置；数组元素若为字符串也按同样规则。
+ * `apiKeyHeader` 等非凭证字段（请求头名）不参与此校验。
  */
 export function assertNoPlaintextCredentialField(value: unknown, path = 'config'): void {
   if (Array.isArray(value)) {
@@ -60,7 +70,8 @@ export function assertNoPlaintextCredentialField(value: unknown, path = 'config'
   if (!value || typeof value !== 'object') return;
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
     const childPath = `${path}.${key}`;
-    if (typeof entry === 'string' && CREDENTIAL_FIELD_PATTERN.test(key) && !REF_PATTERN.test(entry.trim())) {
+    const credentialField = CREDENTIAL_FIELD_PATTERN.test(key) && !NON_CREDENTIAL_FIELD_NAMES.has(key);
+    if (typeof entry === 'string' && credentialField && !REF_PATTERN.test(entry.trim())) {
       throw new ErpError(
         ERP_ERROR_CODES.CONFIG_INVALID,
         `${childPath} must be a SecretRef (env:<NAME> or file:<path>); plaintext credentials are not accepted`,
