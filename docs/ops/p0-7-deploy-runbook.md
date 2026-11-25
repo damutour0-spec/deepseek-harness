@@ -1,7 +1,9 @@
-# P0-7 ERP MCP 部署 Runbook（task-69）
+# P0-7 ERP MCP 部署 Runbook（task-69 + task-71 QA 放行修正）
 
-> 适用版本：`feat/eaagp001-ontology-skill` 上 task-69（工具门策略基线 + ERP 审计持久化 + dist 校验）。
-> 契约依据：`docs/contracts/phase2-erp-mcp-adapter.md` §6.2 / §6.5 / §14。
+> 适用版本：`feat/eaagp001-ontology-skill` 上 task-69（工具门策略基线 + ERP 审计持久化 + dist 校验）
+> 与 **task-71**（P0-7 QA 放行：mock 守卫显式化 + adapterMode 可观测 + 本 runbook 实测修正）。
+> 契约依据：`docs/contracts/phase2-erp-mcp-adapter.md` §6.2 / §6.5 / §14；
+> 实测依据：`docs/PHASE2-P0-7-QA-验收记录-2026-11-25.md`（F-01/F-05/F-06）。
 > 真实 ERP（鼎捷 GP5.1）联调、真实 DSH GUI 内 MCP 注册、外部 WORM 锚点：**NOT RUN**（见 §9）。
 
 ---
@@ -15,6 +17,9 @@
 | ERP 审计表 | `governance/db/migration-v56-p07-erp-audit-persistence.sql` | `npm run migrate`（**先于应用**） | 应用先上 → 工具调用 `ERP_AUDIT_UNAVAILABLE`（fail-closed） |
 | 审计 DB sink 默认注入 | `erp-mcp-http.ts` `createErpMcpRuntime`（`db` 为 Pool 时） | 随应用发布 | DB 不可用/缺表 → 工具调用 fail-closed |
 | 文档/契约 | `docs/contracts/phase2-erp-mcp-adapter.md` §14 | — | — |
+| **mock 守卫显式化**（task-71） | `governance/src/integrations/erp-config.ts` `assertMockAllowedInEnvironment` / `resolveErpAdapterMode` | 随应用发布 | 生产（`NODE_ENV=production` 或 `DEPLOYMENT_ENV=production`）下 mock 未显式 `ERP_ALLOW_MOCK_IN_PRODUCTION=true` → MCP 首次调用 503 `ERP_MOCK_FORBIDDEN_IN_PRODUCTION`（runtime 懒构造，治理面启动不受影响） |
+| **adapterMode 可观测**（task-71） | `erp-mcp-http.ts` 启动日志 + `GET /api/v1/integrations/erp/adapter-status` | 随应用发布 | 缺失 → 只能翻容器 env；端点返回 401/404 即未部署本卡 |
+| **部署 env 显式化**（task-71） | `deploy/docker-compose.prod.yml` 的 `NODE_ENV` / `ERP_ADAPTER_MODE` / `ERP_ALLOW_MOCK_IN_PRODUCTION` | 重建并重建容器（`docker compose ... up -d governance`） | 缺 `NODE_ENV=production` → 守卫不生效（F-01 根因，禁止再依赖“未设置=非生产”的隐性默认） |
 | 构建阶段脚本 | `governance/Dockerfile` build 阶段 `COPY scripts ./scripts` | 重新构建镜像 | 缺 → 容器内 `npm run build` 报 `Cannot find module '/app/scripts/copy-erp-assets.mjs'`（部署阻塞；见 §6.1/§6.2） |
 
 `policyDigest` 变化：同一份 DB `policy` 内容下，空表摘要
@@ -26,17 +31,29 @@
 ## 1. 部署顺序（固定）
 
 ```text
+⓪ 确认治理面 ERP 模式 env：NODE_ENV=production；ERP_ADAPTER_MODE=mock|real；
+   mock E2E 窗口才显式 ERP_ALLOW_MOCK_IN_PRODUCTION=true（见 §4.3；移除时机见 §4.4）
 ① 备份/确认 DATABASE_URL 指向治理面库
 ② 应用迁移（含 v56）           node scripts/migrate-up.mjs
 ③ 校验 erp_audit_event 表/索引/约束存在
 ④ 发布应用（dist 已构建且含 erp-assets）
-⑤ 重启/滚动治理面；确认 ERP MCP 路由可用
+⑤ 重启/滚动治理面；确认 ERP MCP 路由可用，并核对启动日志里的 erpAdapterMode / mockAllowed
 ⑥ 策略基线 + 跨租户 allow/deny 验证（§3）
 ⑦ MCP HTTP smoke（§4）→ 审计落库/链验证（§5）→ dist 资产校验（§6）
 ```
 
 > **顺序不可颠倒**：应用升级后默认用 DB 审计 sink；`erp_audit_event` 不存在时，读/写工具都会因
 > 写前审计失败而返回 `ERP_AUDIT_UNAVAILABLE`（这是有意的 fail-closed，不静默降级到内存）。
+
+启动后先核对模式 env 与启动日志（期望 `NODE_ENV=production`、`ERP_ADAPTER_MODE=mock`、
+`ERP_ALLOW_MOCK_IN_PRODUCTION=true` 仅在 mock E2E 窗口）：
+
+```bash
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' deploy-governance-1 \
+  | grep -E '^(NODE_ENV|ERP_ADAPTER_MODE|ERP_ALLOW_MOCK_IN_PRODUCTION)='
+docker logs deploy-governance-1 2>&1 | grep -m1 'ERP adapter mode resolved at startup'
+# 期望日志字段：erpAdapterMode=mock|real、mockAllowed=true|false、guardState=real|mock_allowed|mock_exception|mock_forbidden
+```
 
 ---
 
@@ -53,7 +70,7 @@ node scripts/migrate-up.mjs        # 幂等：已应用文件跳过
 ```sql
 SELECT to_regclass('public.erp_audit_event') AS erp_audit_event;   -- 非 NULL
 SELECT indexname FROM pg_indexes WHERE tablename = 'erp_audit_event' ORDER BY indexname;
--- 期望：erp_audit_event_chain_sequence_uq / _chain_hash_uq / _tenant_idx / _work_order_idx / _decision_idx
+-- 期望：erp_audit_event_chain_sequence_uq / _chain_hash_uq / _tenant_idx / _work_order_idx / _decision_idx / _pkey（共 6 个）
 SELECT conname FROM pg_constraint WHERE conrelid = 'erp_audit_event'::regclass ORDER BY conname;
 -- 期望：sequence/actor/outcome/type/mode/hash/policy_digest 等 CHECK
 ```
@@ -69,15 +86,27 @@ SELECT conname FROM pg_constraint WHERE conrelid = 'erp_audit_event'::regclass O
 
 主体：`kind=human` + JWT 租户成员 + 角色 `admin` / `tenant-gateway-admin` / `tenant-admin`。
 
+mock 窗口的工单号必须用内置 fixture（`ERP_MOCK_FIXTURE_IDS`）；**`WO-1`、`WO-MOCK-001` 均返回 `ERP_NOT_FOUND`**：
+
+| fixture | 工单号 | 语义 |
+|---|---|---|
+| kitted | `WO-MOCK-KITTED-001` | 齐套（2→4 全链） |
+| shortage | `WO-MOCK-SHORT-002` | 缺料（不写状态） |
+| already-released | `WO-MOCK-RELEASED-003` | 已是状态 4（unchanged） |
+| invalid-status | `WO-MOCK-STATUS5-004` | 状态 5+（写拒绝） |
+| no-material-list | `WO-MOCK-NO-MATERIALS-005` | 未产生备料档 |
+
 ```bash
 # 用管理员 JWT（token 内必须带租户成员；tenantId 不来自请求体）
 curl -sS -i -X POST "$GOV/api/v1/integrations/erp/mcp" \
   -H "authorization: Bearer $ADMIN_JWT" \
   -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"erp.query_work_order","arguments":{"workOrderNo":"WO-1"}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"erp.query_work_order","arguments":{"workOrderNo":"WO-MOCK-KITTED-001"}}}'
 ```
 
-期望：HTTP 200，`result.isError=false`（mock 模式带 `adapterMode:"mock"`）。
+期望（mock E2E 窗口）：HTTP 200，`result.isError=false`，`structuredContent.adapterMode="mock"`、
+`fixture="kitted"`（task-71 起错误结果也带 `_meta.adapterMode`，见 QA F-02/task-72）。
+真机窗口改为真实工单号，且 `adapterMode="real"`、`fixture=null`。
 决策证据：
 
 ```sql
@@ -95,7 +124,7 @@ SELECT resource, action, decision, reason, policy_version, tenant_id
 # 普通成员（例如 member）或没有角色
 curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
   -H "authorization: Bearer $MEMBER_JWT" -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"erp.query_work_order","arguments":{"workOrderNo":"WO-1"}}}'
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"erp.query_work_order","arguments":{"workOrderNo":"WO-MOCK-KITTED-001"}}}'
 ```
 
 期望：`result.isError=true`，`error.code=ERP_TOOL_DENIED`，
@@ -126,18 +155,29 @@ VALUES ('kitting-operator', 'erp.work-order:*', 'erp.update_work_order_status', 
 
 ## 4. MCP HTTP smoke
 
-端点：`POST /api/v1/integrations/erp/mcp`（JSON-RPC 2.0；`GET`/`DELETE` → 405 `allow: POST`）。
+端点：`POST /api/v1/integrations/erp/mcp`（JSON-RPC 2.0）。
+**认证先于路由**（P0-7 QA F-06 实测）：无有效身份时全局 `onRequest` 先返回 401
+`{"error":"unauthorized"}`；**带有效身份**访问 `GET`/`DELETE` 才得到 405 + `allow: POST`
+（本端点不提供 SSE 长连接）。
 
-### 4.1 无租户/未认证 → 401
+### 4.1 未认证 / 已认证但无租户 → 401
 
 ```bash
 curl -sS -i -X POST "$GOV/api/v1/integrations/erp/mcp" \
   -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-# 期望：HTTP 401；error.code=-32001（服务端身份无租户，不猜租户）
+# 实测（HEAD）：HTTP 401，body {"error":"unauthorized"}
+# 这不是 JSON-RPC -32001：全局认证钩子（src/index.ts onRequest）在路由之前就拒绝了。
 ```
 
-`AUTH_DISABLED=true` 的 dev 身份同样 401；本地联调请用真实 JWT/mTLS 身份。
+两种情况都返回 401，但形态不同（不要按旧文档混淆）：
+
+| 场景 | HTTP | body |
+|---|---|---|
+| 无 token / token 无效 | 401 | `{"error":"unauthorized"}`（全局认证钩子） |
+| 已认证但无租户（如 `AUTH_DISABLED=true` 的 dev 身份） | 401 | JSON-RPC `error.code=-32001`，`error.data.code=ERP_AUTHORIZATION_UNAVAILABLE`（路由内 `erpActorFromAuth` 不猜租户） |
+
+本地联调请用带租户成员的真实 JWT/mTLS 身份。
 
 ### 4.2 有租户 → initialize / tools/list
 
@@ -152,22 +192,81 @@ curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
 # 期望：HTTP 200；result.tools.length === 5；tools[*]._meta['eaagp/toolKind'] 为 read/write
 ```
 
-### 4.3 tools/call（读；写需审批）
+### 4.3 适配器模式与 mock 守卫（QA F-01 实测口径）
+
+固定语义（`erp-config.ts`，task-71 显式化）：
+
+1. **模式来源**：显式 `ERP_ADAPTER_MODE=mock|real` 优先；未设置 → 默认 mock（`modeSource=default`）；
+2. **生产**按 `NODE_ENV=production`（或既有生产标记 `DEPLOYMENT_ENV=production`）判定；
+3. 生产下 mock **必须在同一进程显式** `ERP_ALLOW_MOCK_IN_PRODUCTION=true` 才允许；
+   `false`/空串/未设置/其它拼写一律拒绝（`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`）；
+4. real 模式不受 mock 守卫影响，但仍要求 `ERP_BASE_URL` + `ERP_AUTH_TYPE` + SecretRef。
+
+**未豁免（标准硬化态）**：治理面仍能启动（runtime 懒构造），首次 MCP 调用返回：
+
+```json
+{"jsonrpc":"2.0","id":null,"error":{"code":-32002,"message":"ERP MCP server is not available",
+ "data":{"domain":"erp","code":"ERP_MOCK_FORBIDDEN_IN_PRODUCTION","status":500,"retryable":false}}}
+```
+
+即 HTTP 503，而不是“静默跑 fixture”。复现守卫拒绝（容器内只读）：
+
+```bash
+docker exec -e NODE_ENV=production -e ERP_ADAPTER_MODE=mock -e ERP_ALLOW_MOCK_IN_PRODUCTION= \
+  deploy-governance-1 node -e 'import("./dist/integrations/erp-index.js").then(m=>{try{m.createErpAdapter({env:process.env});console.log("ALLOWED")}catch(e){console.log("GUARD="+e.code)}})'
+# 期望：GUARD=ERP_MOCK_FORBIDDEN_IN_PRODUCTION
+```
+
+**E2E-1 mock 窗口（当前显式例外）**：`deploy/docker-compose.prod.yml` 设置
+`NODE_ENV=production` + `ERP_ADAPTER_MODE=mock` + `ERP_ALLOW_MOCK_IN_PRODUCTION=true`。
+此时读工具返回 200 且 mock 标注齐全（不得当作真机验收）：
 
 ```bash
 curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
   -H "authorization: Bearer $ADMIN_JWT" -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"erp.query_work_order","arguments":{"workOrderNo":"WO-1"}}}'
-
-curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
-  -H "authorization: Bearer $ADMIN_JWT" -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"erp.update_work_order_status","arguments":{"workOrderNo":"WO-1","targetStatus":"4","idempotencyKey":"smoke-1","approvalId":"APPR-SMOKE-1"}}}'
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"erp.query_work_order","arguments":{"workOrderNo":"WO-MOCK-KITTED-001"}}}'
+# 期望：HTTP 200；result.isError=false；structuredContent.adapterMode="mock"；fixture="kitted"
 ```
 
-- 生产默认禁止 mock：`NODE_ENV=production` 且未 `ERP_ALLOW_MOCK_IN_PRODUCTION=true` → 503/`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`；
-  P0-7 真机 E2E 前必须配置真实 ERP（`ERP_ADAPTER_MODE=real` + baseUrl + SecretRef）并显式放行；
+**可观测**（只读端点，需认证；不返回 URL/凭证/租户）：
+
+```bash
+curl -sS "$GOV/api/v1/integrations/erp/adapter-status" -H "authorization: Bearer $ADMIN_JWT"
+# 期望：{"adapterMode":"mock","modeSource":"explicit","mockAllowed":true,
+#        "guardState":"mock_exception","production":true,"productionSource":"NODE_ENV",
+#        "allowMockInProduction":true,"runtime":"not_initialized|initialized","configError":null}
+```
+
+`guardState` 取值：`real`（真机）/ `mock_allowed`（非生产 mock）/ `mock_exception`（生产 + 显式豁免）/
+`mock_forbidden`（生产 mock 未豁免，MCP 调用会 503）。启动日志同时输出
+`erpAdapterMode` / `mockAllowed`（`grep 'ERP adapter mode resolved at startup'`）。
+
+写工具示例（**mock 窗口不执行真实写**；真实写需 A4 工单 + 审批 + 写门 allow）：
+
+```bash
+curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
+  -H "authorization: Bearer $ADMIN_JWT" -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"erp.update_work_order_status","arguments":{"workOrderNo":"WO-MOCK-KITTED-001","targetStatus":"4","idempotencyKey":"smoke-1","approvalId":"APPR-SMOKE-1"}}}'
+```
+
 - 真实 ERP 写操作**不在本 runbook 的 smoke 范围**（需 A4 测试工单与审批单；真实写 NOT RUN）；
 - 单次请求体受 Fastify 1MB bodyLimit 约束；生产建议在网关/反代做限流与访问控制。
+
+### 4.4 mock 豁免的登记与移除（必须执行）
+
+**登记（E2E-1 mock 窗口）**：仅在 `ERP_ADAPTER_MODE=mock` 且确需 mock E2E 时，于
+`deploy/docker-compose.prod.yml` 保留 `ERP_ALLOW_MOCK_IN_PRODUCTION=true`，并在变更记录中登记
+开启时间/原因/负责人与移除日期。该开关是**显式测试例外**，不是长期生产配置。
+
+**移除（E2E-1 通过后 / 切真机前）**：
+
+1. 删除 compose 中 `ERP_ALLOW_MOCK_IN_PRODUCTION` 行（或置 `false`），设置
+   `ERP_ADAPTER_MODE=real`，并按 SecretRef 配置 `ERP_BASE_URL`、`ERP_AUTH_TYPE`、`*_SECRET`
+   （不要提交真实凭证）；
+2. 重新构建镜像并重建容器：`docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build governance`；
+3. 验证：`adapter-status` 应返回 `adapterMode="real"`、`guardState="real"`、`mockAllowed=true`；
+   若仍为 mock 且未豁免 → 首次调用 503 `ERP_MOCK_FORBIDDEN_IN_PRODUCTION`（fail-closed，属预期）；
+4. 回退：恢复上一次镜像 + 通过变更记录重新登记临时豁免；不得通过删除守卫代码“解决”503。
 
 ---
 
@@ -206,9 +305,10 @@ await pool.end();
 `valid=false` 时 `brokenAt`/`reason` 指出第一个断点（篡改或缺口），应立即按安全事件处理，
 不得通过改链"修复"；只追加表不做 UPDATE/DELETE。
 
-### 5.3 与授权事实关联
+### 5.3 与授权事实关联（范围有限，按实测）
 
 ```sql
+-- 仅对**写工具**成立：erp_audit_event.decision_id = 写门 PDP 的 dec_* / pdpDecisionId
 SELECT e.event_id, e.event_type, e.outcome, e.decision_id, d.action, d.decision
   FROM erp_audit_event e
   JOIN authorization_decisions d ON d.environment->>'pdpDecisionId' = e.decision_id
@@ -216,6 +316,11 @@ SELECT e.event_id, e.event_type, e.outcome, e.decision_id, d.action, d.decision
  ORDER BY e.sequence;
 -- 期望：写工具的 ATTEMPTED/SUCCEEDED 事件与写门决策行（action='erp.update_work_order_status'）可 join
 ```
+
+读/计算工具（`erp.query_work_order`、`..._materials`、`..._inventory_availability`、
+`eaagp.check_kitting`）的审计 `decision_id` 关联以 QA F-03 / task-72 为准：
+**修复前读事件 `decision_id=''`，不能按上面的 `pdpDecisionId` join**，只能按 `request_id`
+（`authorization_decisions.environment->>'requestId'`，服务端生成且不返回客户端）。
 
 ---
 
@@ -230,14 +335,18 @@ test -s dist/integrations/erp-mcp-stdio.js
 node --input-type=module -e "
 import { compileErpKittingOntology } from './dist/integrations/erp-asset.js';
 const c = compileErpKittingOntology();
-console.log(c.state, c.compiledDigest);
+console.log(JSON.stringify({ valid: c.report.valid, readyForBuild: c.report.readyForBuild,
+  layers: c.report.layers, compiledDigest: c.compiledDigest }));
 "
-# 期望：READY；compiledDigest 与源码树 p07-erp-kitting-skill 证据同值
+# 期望：{"valid":true,"readyForBuild":true,
+#        "layers":{"schema":"PASS","semantic":"PASS","dependency":"PASS","ready":"PASS"},
+#        "compiledDigest":"sha256:6b90eccc…"}
+# 注意（P0-7 QA F-05 实测）：返回对象**没有** `c.state` 字段；READY 体现在 c.report.readyForBuild / layers.ready。
 ```
 
 容器：Dockerfile 在 `RUN npm run build` 后硬门禁上述资产存在。**开发机已执行只读
-`docker build`（镜像 `eaagp-governance:p07-hotfix-c824969`，exit 0）**；生产部署/生产容器重建仍
-**NOT RUN**（由部署窗口执行），本地构建不等同生产验收。
+`docker build`（镜像 `eaagp-governance:p07-hotfix-c824969`，exit 0）**；生产部署已于
+`2026-11-25T02:14:40Z` 完成（见 §9），本卡（task-71）不含生产部署。
 
 ### 6.1 构建前置（Dockerfile 必须 COPY scripts）
 
@@ -297,6 +406,7 @@ docker run --rm --entrypoint sh eaagp-governance:buildcheck \
 | 应用回归问题 | 回退到 task-68 版本（基线/DB sink 随之停用） | `erp_audit_event` / `authorization_decisions` 保留，不删表不删行 |
 | 审计表故障 | 先回退应用（内存 sink），再评估表 | 迁移记录保留；不提供 DROP 迁移 |
 | 策略基线回退 | 回退代码（基线行消失，管理员回到默认拒绝） | DB 登记的普通角色 allow 需审批后 `DELETE FROM policy` |
+| mock 守卫/可观测回退 | **不建议单独回退**（会把生产退回“NODE_ENV 未设 → 守卫不生效”的不安全态）；如必须回退，至少保持 `NODE_ENV=production` 并切 `ERP_ADAPTER_MODE=real` + SecretRef | 无数据影响 |
 | dist 资产异常 | 按旧提交重新 `npm run build` | 纯文件替换 |
 
 注意：
@@ -312,10 +422,9 @@ docker run --rm --entrypoint sh eaagp-governance:buildcheck \
 ```bash
 cd governance
 node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
-node --import tsx --test --test-concurrency=1 test/p07-erp-tool-policy.test.mjs
-node --import tsx --test --test-concurrency=1 test/p07-erp-audit-db.test.mjs
+node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-mode-guard.test.mjs   # task-71：守卫矩阵/端点/401→405
 node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-mock.test.mjs test/p07-erp-adapter-negative.test.mjs test/p07-erp-kitting-skill.test.mjs
-node --import tsx --test --test-concurrency=1 test/p07-erp-mcp-transport.test.mjs test/p07-erp-mcp-decisions-db.test.mjs
+node --import tsx --test --test-concurrency=1 test/p07-erp-mcp-transport.test.mjs test/p07-erp-mcp-decisions-db.test.mjs test/p07-erp-tool-policy.test.mjs test/p07-erp-audit-db.test.mjs
 node --import tsx --test --test-concurrency=1 test/index-entrypoint.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-dist-assets.test.mjs   # 真实跑 npm run build + dist 资产/入口校验
 node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/phase2-ontology-delivery-gate.test.mjs test/phase2-ontology-node-capability.test.mjs test/phase2-ontology-wiring.test.mjs test/p07-ontology-agent-read.test.mjs
@@ -323,12 +432,24 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 
 ---
 
-## 9. NOT RUN / 证据边界
+## 9. 生产部署状态 / NOT RUN / 证据边界
+
+**已部署（2026-11-25T02:14:40Z，Manager 记录 `24bdd17`；QA 独立复核）**：
+
+- 容器 `deploy-governance-1` 运行 `Cmd=["node","scripts/migrate-and-start.mjs"]`，`RestartCount=0`；
+- `/healthz` 200；`migration-v56-p07-erp-audit-persistence.sql` 于 `02:14:41Z` 应用；
+- `erp_audit_event` 表/6 索引/约束存在，审计链 `valid:true`；MCP `tools/list` 200（5 工具）；
+- 部署前实测 env：`NODE_ENV=null`、`ERP_ADAPTER_MODE=null`、`ERP_ALLOW_MOCK_IN_PRODUCTION=null`
+  → 这正是 QA **F-01**（守卫未生效）的根因；task-71 已修正代码与 compose，**待 Manager 统一重新部署后生效**。
+
+**NOT RUN（本卡 task-71 / 本轮交付边界）**：
 
 - **真实 ERP（鼎捷 GP5.1）读写联调：NOT RUN**（缺测试环境/接口文档/A4 测试工单/凭证）；
 - **真实 DSH GUI 内 MCP server 注册：NOT RUN**（协议级 stdio + 真 DB 已测）；
 - **外部审计系统 / WORM 锚点：NOT RUN**（链验证在治理面库内完成，未接 `audit_checkpoint` 外部锚点）；
-- **生产部署 / 生产容器重建 / 生产迁移执行：NOT RUN**（迁移与 smoke 由部署窗口执行；本卡只提供 runbook 与本地证据）；
+- **task-71 生产部署 / 容器重建 / 迁移重跑：NOT RUN**（本次只改仓库文件；不 push/不部署，
+  由 Manager 统一部署；部署后必须按 §1/§4.3 复核 `NODE_ENV=production`、启动日志与 adapter-status）；
+- **真实 mock 例外移除后的真机窗口：NOT RUN**（E2E-1 通过后由运维按 §4.4 执行）；
 - **开发机只读容器构建已验证**：`docker build -f Dockerfile .` exit 0（`eaagp-governance:p07-hotfix-c824969`），
   build 阶段 `COPY scripts` → `npm run build` → dist 资产门禁全通过；该镜像**未推送、未部署**，不作为生产验收；
 - 本 runbook 的 smoke 示例均需真实身份与服务地址；mock 输出（`adapterMode:"mock"` + `fixture`）**不得**作为真实 ERP 验收。

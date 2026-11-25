@@ -23,6 +23,33 @@ import type {
 } from './erp-types.js';
 
 export const ERP_ADAPTER_MODE_ENV = 'ERP_ADAPTER_MODE';
+/** P0-7 QA F-01：生产 mock 的**显式**豁免开关（缺省 false；只有 true 放行）。 */
+export const ERP_ALLOW_MOCK_IN_PRODUCTION_ENV = 'ERP_ALLOW_MOCK_IN_PRODUCTION';
+export const ERP_NODE_ENV = 'NODE_ENV';
+/** 本仓库既有的生产标记（`assertProductionConfig` 使用）；与 `NODE_ENV` 任一为 production 即按生产处理。 */
+export const ERP_DEPLOYMENT_ENV = 'DEPLOYMENT_ENV';
+
+/** 模式来源：显式 `ERP_ADAPTER_MODE` / 未设置时的默认 mock。 */
+export type ErpAdapterModeSource = 'explicit' | 'default';
+
+/** mock 守卫状态（可安全写日志/只读端点）。 */
+export type ErpMockGuardState = 'real' | 'mock_allowed' | 'mock_exception' | 'mock_forbidden';
+
+export type ErpProductionSource = 'NODE_ENV' | 'DEPLOYMENT_ENV' | null;
+
+export interface ErpAdapterModeStatus {
+  adapterMode: ErpAdapterMode;
+  modeSource: ErpAdapterModeSource;
+  /** 是否按生产环境处理（NODE_ENV 或 DEPLOYMENT_ENV = production）。 */
+  production: boolean;
+  productionSource: ErpProductionSource;
+  nodeEnv: string | null;
+  deploymentEnv: string | null;
+  /** 当前模式下 mock 是否被允许（real 恒 true；生产 mock 需显式豁免）。 */
+  mockAllowed: boolean;
+  allowMockInProduction: boolean;
+  guardState: ErpMockGuardState;
+}
 
 /** 默认端点路径（真实 ERP 接口形态待 Human/ERP 侧提供，见 P0-7 接口准备清单 A2；当前为占位）。 */
 export const ERP_DEFAULT_ENDPOINTS: Readonly<ErpEndpointConfig> = Object.freeze({
@@ -67,6 +94,74 @@ function parseMode(raw: string | undefined): ErpAdapterMode {
   if (value === 'mock' || value === 'real') return value;
   // 拼写错误不能静默变 real（会碰真实 ERP），也不能静默变 mock（会假装成功）→ fail-closed。
   throw new ErpError(ERP_ERROR_CODES.CONFIG_INVALID, `${ERP_ADAPTER_MODE_ENV} must be 'mock' or 'real'`);
+}
+
+const envString = (raw: string | undefined): string | null => {
+  const value = String(raw ?? '').trim();
+  return value ? value : null;
+};
+
+/**
+ * 生产判定（fail-closed）：`NODE_ENV=production` 或既有生产标记 `DEPLOYMENT_ENV=production`。
+ * 只认显式 production；大小写不敏感，空串按未设置。
+ */
+function resolveProductionEnv(env: NodeJS.ProcessEnv): {
+  production: boolean;
+  productionSource: ErpProductionSource;
+  nodeEnv: string | null;
+  deploymentEnv: string | null;
+} {
+  const nodeEnv = envString(env[ERP_NODE_ENV]);
+  const deploymentEnv = envString(env[ERP_DEPLOYMENT_ENV]);
+  if (nodeEnv?.toLowerCase() === 'production') {
+    return { production: true, productionSource: 'NODE_ENV', nodeEnv, deploymentEnv };
+  }
+  if (deploymentEnv?.toLowerCase() === 'production') {
+    return { production: true, productionSource: 'DEPLOYMENT_ENV', nodeEnv, deploymentEnv };
+  }
+  return { production: false, productionSource: null, nodeEnv, deploymentEnv };
+}
+
+/**
+ * 解析适配器模式与 mock 守卫状态（纯函数，不抛“守卫拒绝”错误；配置非法才抛 CONFIG_INVALID）。
+ *
+ * 判定顺序（P0-7 QA F-01 显式化）：
+ *   1. 显式 `ERP_ADAPTER_MODE=mock|real` 优先；未设置 → 默认 mock（`modeSource='default'`）；
+ *   2. 生产（`NODE_ENV=production` 或 `DEPLOYMENT_ENV=production`）下 mock **必须**显式
+ *      `ERP_ALLOW_MOCK_IN_PRODUCTION=true`，否则 `assertMockAllowedInEnvironment` 抛
+ *      `ERP_MOCK_FORBIDDEN_IN_PRODUCTION`（fail-closed）；
+ *   3. real 模式不受 mock 守卫影响（其配置由 `assertErpModeConfiguration` 校验）。
+ *
+ * `modeOverride` 只给“调用方已解析出 settings.mode”的场景用（不重新解析 env 模式），
+ * 避免 settings 覆盖与 env 模式不一致时改变守卫语义。
+ */
+export function resolveErpAdapterMode(
+  env: NodeJS.ProcessEnv = process.env,
+  modeOverride?: ErpAdapterMode,
+): ErpAdapterModeStatus {
+  const declaredMode = envString(env[ERP_ADAPTER_MODE_ENV]);
+  const mode = modeOverride ?? parseMode(env[ERP_ADAPTER_MODE_ENV]);
+  const { production, productionSource, nodeEnv, deploymentEnv } = resolveProductionEnv(env);
+  const allowMockInProduction = boolValue(env[ERP_ALLOW_MOCK_IN_PRODUCTION_ENV], false);
+  const mockAllowed = mode === 'real' || !production || allowMockInProduction;
+  const guardState: ErpMockGuardState = mode === 'real'
+    ? 'real'
+    : !production
+      ? 'mock_allowed'
+      : allowMockInProduction
+        ? 'mock_exception'
+        : 'mock_forbidden';
+  return {
+    adapterMode: mode,
+    modeSource: declaredMode ? 'explicit' : 'default',
+    production,
+    productionSource,
+    nodeEnv,
+    deploymentEnv,
+    mockAllowed,
+    allowMockInProduction,
+    guardState,
+  };
 }
 
 function parseBaseUrl(raw: string | undefined): string | null {
@@ -191,14 +286,37 @@ export function assertErpModeConfiguration(settings: ErpEnvSettings): void {
   }
 }
 
-/** 生产环境禁止默认 mock（防止 fixture 冒充真机验收）。 */
+/**
+ * 生产环境禁止默认 mock（防止 fixture 冒充真机验收）。
+ *
+ * P0-7 QA F-01：判定显式化 —— 生产下 mock **只有**显式 `ERP_ALLOW_MOCK_IN_PRODUCTION=true`
+ * 才放行（默认/缺省/空串/false 一律拒绝）。显式 `ERP_ADAPTER_MODE=mock` 也不例外：
+ * “显式选择 mock”不等于“允许在生产使用 mock”，两者必须同时满足才构成可审计例外。
+ * 这里只看 `settings.mode`（settings 可被调用方覆盖），生产/豁免从环境读取，避免相互串味。
+ */
 export function assertMockAllowedInEnvironment(settings: ErpEnvSettings, env: NodeJS.ProcessEnv = process.env): void {
   if (settings.mode !== 'mock') return;
-  if (String(env.NODE_ENV ?? '').trim().toLowerCase() !== 'production') return;
-  if (boolValue(env.ERP_ALLOW_MOCK_IN_PRODUCTION, false) === true) return;
+  const { production, productionSource, nodeEnv, deploymentEnv } = resolveProductionEnv(env);
+  if (!production) return;
+  const allowMockInProduction = boolValue(env[ERP_ALLOW_MOCK_IN_PRODUCTION_ENV], false);
+  if (allowMockInProduction) return;
+  const declaredMode = envString(env[ERP_ADAPTER_MODE_ENV]);
   throw new ErpError(
     ERP_ERROR_CODES.MOCK_FORBIDDEN_IN_PRODUCTION,
-    'ERP mock mode is disabled in production; set ERP_ADAPTER_MODE=real (or ERP_ALLOW_MOCK_IN_PRODUCTION=true for an explicit, audited exception)',
+    `ERP mock mode is forbidden in production (${productionSource}=production, `
+      + `${ERP_ADAPTER_MODE_ENV}=${declaredMode ?? 'unset (default mock)'}); `
+      + `set ${ERP_ADAPTER_MODE_ENV}=real with ERP_BASE_URL + a SecretRef credential, `
+      + `or set ${ERP_ALLOW_MOCK_IN_PRODUCTION_ENV}=true as an explicit, audited mock E2E exception`,
+    {
+      details: {
+        adapterMode: 'mock',
+        mockAllowed: false,
+        productionSource,
+        nodeEnv,
+        deploymentEnv,
+        allowMockInProduction,
+      },
+    },
   );
 }
 

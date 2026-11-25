@@ -25,6 +25,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createErpAdapter, type ErpAdapter } from './erp-adapter.js';
 import { createDbErpAuditSink, createMemoryErpAuditSink, type ErpAuditDb } from './erp-audit.js';
+import { resolveErpAdapterMode, type ErpAdapterModeStatus } from './erp-config.js';
 import {
   createDbErpDecisionRecorder,
   createDenyAllErpToolAuthorizer,
@@ -40,6 +41,12 @@ import { createDenyAllErpWriteAuthorizer, createPdpErpWriteAuthorizer } from './
 import type { ErpActor, ErpAuditSink, ErpDataSource, ErpWriteAuthorizer } from './erp-types.js';
 
 export { ERP_MCP_HTTP_PATH };
+
+/**
+ * P0-7 QA F-01：ERP 适配器模式只读观测端点（需认证；不返回 URL/凭证/租户）。
+ * 生产启动日志同时输出 `erpAdapterMode`/`mockAllowed`（见 `registerErpMcpRoutes`）。
+ */
+export const ERP_ADAPTER_STATUS_HTTP_PATH = '/api/v1/integrations/erp/adapter-status';
 
 /** 进程内 runtime（一个治理面进程一个 ERP MCP server；mock 数据源随之共享）。 */
 export interface ErpMcpRuntime {
@@ -134,6 +141,10 @@ export function erpActorFromAuth(auth: unknown): ErpActor | null {
 
 export interface ErpMcpHttpOptions {
   path?: string;
+  /** 环境变量源（默认 `process.env`；注入便于测试与嵌入方）。 */
+  env?: NodeJS.ProcessEnv;
+  /** 生产 mock 守卫用（默认从 `env.NODE_ENV` 读取）。 */
+  nodeEnv?: string;
   /** 测试注入：替代 env 构建的 runtime（必须仍实现同一授权/落库语义才可当证据）。 */
   createRuntime?: () => ErpMcpRuntime | Promise<ErpMcpRuntime>;
 }
@@ -155,18 +166,69 @@ const unauthorizedBody = (): Record<string, unknown> => ({
  */
 export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, options: ErpMcpHttpOptions = {}): void {
   const path = options.path ?? ERP_MCP_HTTP_PATH;
+  const env = options.env ?? process.env;
   let runtime: ErpMcpRuntime | null = null;
   let runtimeFailure: ErpError | null = null;
   let pending: Promise<ErpMcpRuntime> | null = null;
+
+  /** 只读模式视图（失败收敛为错误码，不把原始异常/值写到日志或端点）。 */
+  function modeReport(): { status: ErpAdapterModeStatus | null; configError: string | null } {
+    try {
+      return { status: resolveErpAdapterMode(env, undefined), configError: null };
+    } catch (error) {
+      return { status: null, configError: toErpError(error, ERP_ERROR_CODES.CONFIG_INVALID).code };
+    }
+  }
+
+  // P0-7 QA F-01：启动即输出 erpAdapterMode / mockAllowed（runtime 仍懒构造：配置非法只影响 MCP 调用）。
+  const startupReport = modeReport();
+  const startupLog = {
+    event: 'erp.adapter.mode',
+    erpAdapterMode: startupReport.status?.adapterMode ?? null,
+    modeSource: startupReport.status?.modeSource ?? null,
+    mockAllowed: startupReport.status?.mockAllowed ?? null,
+    guardState: startupReport.status?.guardState ?? null,
+    production: startupReport.status?.production ?? null,
+    productionSource: startupReport.status?.productionSource ?? null,
+    configError: startupReport.configError,
+    runtime: 'lazy',
+  };
+  if (startupReport.configError) {
+    app.log.warn(startupLog, 'ERP adapter mode configuration is invalid; MCP calls will fail closed');
+  } else if (startupReport.status?.guardState === 'mock_forbidden') {
+    app.log.warn(startupLog, 'ERP mock mode is forbidden in production; MCP calls will fail closed until ERP_ADAPTER_MODE=real or ERP_ALLOW_MOCK_IN_PRODUCTION=true');
+  } else {
+    app.log.info(startupLog, 'ERP adapter mode resolved at startup (runtime is constructed lazily)');
+  }
+
+  /** 指定运行模式的守卫结论（与启动解析共用 production/exception 事实）。 */
+  const guardForMode = (mode: 'mock' | 'real'): { mockAllowed: boolean; guardState: string } => {
+    if (mode === 'real') return { mockAllowed: true, guardState: 'real' };
+    const status = startupReport.status;
+    if (!status?.production) return { mockAllowed: true, guardState: 'mock_allowed' };
+    return status.allowMockInProduction
+      ? { mockAllowed: true, guardState: 'mock_exception' }
+      : { mockAllowed: false, guardState: 'mock_forbidden' };
+  };
 
   async function getRuntime(): Promise<ErpMcpRuntime> {
     if (runtime) return runtime;
     if (runtimeFailure) throw runtimeFailure;
     if (!pending) {
       pending = Promise.resolve()
-        .then(() => (options.createRuntime ? options.createRuntime() : createErpMcpRuntime({ db: pool })))
+        .then(() => (options.createRuntime
+          ? options.createRuntime()
+          : createErpMcpRuntime({ db: pool, env, nodeEnv: options.nodeEnv })))
         .then((created) => {
           runtime = created;
+          app.log.info(
+            {
+              event: 'erp.adapter.runtime',
+              erpAdapterMode: created.adapter.mode,
+              ...guardForMode(created.adapter.mode),
+            },
+            'ERP MCP runtime initialized',
+          );
           return created;
         })
         .catch((error: unknown) => {
@@ -210,7 +272,37 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
     return reply.code(200).send(response);
   });
 
+  /**
+   * P0-7 QA F-01：适配器模式只读观测（认证层由全局 `onRequest` + 本 handler 的 actor 校验共同保证）。
+   * 只暴露模式/守卫状态；**不**返回 baseUrl/host/凭证/租户。
+   */
+  app.get(ERP_ADAPTER_STATUS_HTTP_PATH, async (req: FastifyRequest, reply: FastifyReply) => {
+    const actor = erpActorFromAuth((req as { auth?: unknown }).auth);
+    if (!actor) return reply.code(401).send({ error: 'unauthorized' });
+    const report = modeReport();
+    const guard = report.status;
+    const active = runtime;
+    const effectiveMode = active ? active.adapter.mode : guard?.adapterMode ?? null;
+    const effectiveGuard = effectiveMode ? guardForMode(effectiveMode) : null;
+    reply.header('cache-control', 'no-store');
+    return reply.send({
+      adapterMode: effectiveMode,
+      modeSource: guard?.modeSource ?? null,
+      mockAllowed: effectiveGuard?.mockAllowed ?? guard?.mockAllowed ?? null,
+      guardState: effectiveGuard?.guardState ?? guard?.guardState ?? null,
+      production: guard?.production ?? null,
+      productionSource: guard?.productionSource ?? null,
+      nodeEnv: guard?.nodeEnv ?? null,
+      deploymentEnv: guard?.deploymentEnv ?? null,
+      allowMockInProduction: guard?.allowMockInProduction ?? null,
+      runtime: active ? 'initialized' : runtimeFailure ? 'failed' : 'not_initialized',
+      configError: report.configError,
+    });
+  });
+
   // Streamable HTTP 的 SSE 分支不提供：显式 405，避免客户端误以为有长连接。
+  // 注意（P0-7 QA F-06）：生产全局 `onRequest` 在路由之前执行，**无有效身份时先 401**；
+  // 带有效身份才会到达这里得到 405 + `allow: POST`。
   for (const method of ['GET', 'DELETE'] as const) {
     app.route({
       method,

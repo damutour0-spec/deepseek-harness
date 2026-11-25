@@ -43,6 +43,17 @@ services:
       WECOM_AGENT_ID: ${WECOM_AGENT_ID}
       AUTH_REDIRECT_URI: ${AUTH_REDIRECT_URI}
       SERVICE_TENANT_ID: ${SERVICE_TENANT_ID:-default}
+      # P0-7 QA F-01：显式声明生产环境。此前容器 NODE_ENV 未设置（=null），
+      # 使「生产禁止 mock」守卫（erp-config.ts#assertMockAllowedInEnvironment）形同虚设。
+      NODE_ENV: production
+      # ERP 适配器模式：显式声明优先（mock/real）。未设置时按 mock 处理，
+      # 且生产下会被守卫拒绝（fail-closed），而不是静默跑 fixture。
+      ERP_ADAPTER_MODE: ${ERP_ADAPTER_MODE:-mock}
+      # P0-7 / E2E-1 mock 窗口的**显式测试例外**（QA F-01 处置）。
+      # 【移除时机】E2E-1 验收通过、切换真机窗口时：删除本行（或置 false），并设置
+      #   ERP_ADAPTER_MODE=real + ERP_BASE_URL + ERP_AUTH_TYPE + *_SECRET（SecretRef）。
+      # 不得在非 mock E2E 窗口长期保留 true；详见 docs/ops/p0-7-deploy-runbook.md §4.3/§4.4。
+      ERP_ALLOW_MOCK_IN_PRODUCTION: ${ERP_ALLOW_MOCK_IN_PRODUCTION:-true}
     volumes:
       - ../.runtime/security:/run/secrets:ro
     # 不映射端口（仅内网，经 caddy 反代）
