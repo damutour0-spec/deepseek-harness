@@ -266,7 +266,7 @@ export function normalizeProviderRef(raw: unknown): string {
   const value = isNonEmptyString(raw) ? raw.trim() : 'ragflow-provider@1.0.0';
   if (!KNOWLEDGE_PROVIDER_REF_PATTERN.test(value)) {
     throw assetError(422, 'ASSET_TYPE_CONTENT_INVALID',
-      'providerRef must match ^[a-z][a-z0-9-]{1,63}@[0-9]+[.][0-9]+[.][0-9]+$', {
+      'providerRef must match ^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+[.][0-9]+[.][0-9]+$', {
         domainCode: 'KNOWLEDGE_PROVIDER_REF_INVALID', providerRef: value,
       });
   }

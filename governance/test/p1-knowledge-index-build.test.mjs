@@ -22,6 +22,7 @@ import {
   KNOWLEDGE_BUILD_ELIGIBLE_VERSION_STATES,
   KNOWLEDGE_INDEX_BUILD_ACTIONS,
   KNOWLEDGE_INDEX_BUILD_TRANSITIONS,
+  normalizeProviderRef,
 } from '../src/knowledge/index-build-service.ts';
 import {
   OTHER_TENANT,
@@ -71,6 +72,13 @@ function probeOf(overrides = {}) {
     ...overrides,
   };
 }
+
+test('providerRef 允许点（P1-11 errata D1）：knowledge providerRef 正则与 manifest/context 同口径', () => {
+  assert.equal(normalizeProviderRef('cp.mfg-order-context@1.2.0'), 'cp.mfg-order-context@1.2.0');
+  assert.equal(normalizeProviderRef('ragflow-provider@1.0.0'), 'ragflow-provider@1.0.0');
+  assert.throws(() => normalizeProviderRef('cp.mfg-order-context@1.2'), /providerRef must match/);
+  assert.throws(() => normalizeProviderRef('CP.Dotted@1.2.0'), /providerRef must match/);
+});
 
 test('Version 未 FROZEN：建索引被拒（409 KNOWLEDGE_VERSION_NOT_FROZEN）', async () => {
   const draftVersionId = `${fixtureEnv.assetId}@0.9.0-draft`;

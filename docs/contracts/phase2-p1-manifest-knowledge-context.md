@@ -1,11 +1,19 @@
 # P1 Manifest KNOWLEDGE / CONTEXT Entry（REFERENCE）与 Runtime Provider Resolve
 
-- 状态：**PROPOSED（P1-1 契约，待评审冻结）**
+- 状态：**PROPOSED（P1-1 契约）+ P1-11 勘误 D1/D3 已决议（ACCEPTED）**
+- 版本：**v1.1（2026-11-25，P1-11 契约勘误）**
 - 日期：2026-11-25
 - 归属：DELIV（Manifest）+ KCX（Provider）+ SEC（PDP）
 - 依据：`docs/planning/EAAGP-PHASE2-P1-方向决策稿-v1.0.md` §3.3、§6 D2（FROZEN）；ADR-0016；ADR-0019
 - 上游：[`phase2-p1-knowledge-model.md`](./phase2-p1-knowledge-model.md)、[`phase2-p1-asset-unified-contract.md`](./phase2-p1-asset-unified-contract.md)、[`phase2-ontology-artifact-delivery.md`](./phase2-ontology-artifact-delivery.md) §2、[`session-artifact-content.md`](./session-artifact-content.md)、[`session-observability.md`](./session-observability.md)
 - 实现基线：`governance/src/delivery/session-manifest.ts`（`EntryType`/`DELIVERY_BY_TYPE`/`normalizeManifestEntries`/`buildSessionManifest`/`verifySessionManifest`）、`governance/src/asset-production.ts`（`collectManifestEntries`/`USAGE_TYPE_TO_ENTRY`）、`governance/src/context-service.ts`、`governance/src/context-studio.ts`
+
+## 版本与变更记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| **v1.1** | 2026-11-25 | **P1-11 契约勘误**（[决议全文](./phase2-p1-contract-errata-2026-11-25.md)）：§1.1 `providerRef` name 允许点（D1），与 §1.2 示例一致；新增 §4.6 Studio `check-access`/`resolve` 始终过 PDP 的追认（D3）；§9 变更记录。 |
+| v1.0 | 2026-11-25 | P1-1 初版：ENTRY 字段冻结、P0 兼容映射、生产者映射、Runtime Resolve 10 检查点、节点能力门、ONTOLOGY 对照、错误码与验收。 |
 
 > **一句话**：Manifest 只固定「取哪份知识的哪个版本与哪次索引、用哪个 provider、在什么范围内、是否必需」；正文由 Provider 在 Runtime 按当前 Session/Task 授权解析，每次检索都过 PDP，并返回来源+版本+digest。
 
@@ -19,7 +27,7 @@
 | `assetId` | string | ✅ | ✅ | 资产逻辑 id；必须等于 `ref` |
 | `assetVersionId` | string | ✅ | ✅ | `= <assetId>@<versionLabel>`，必须存在于 `asset_version` 且租户一致 |
 | `indexBuildId` | string\|null | ✅ 非空 | ✅ 必须 `null`（键必须存在） | KNOWLEDGE 指向 `knowledge_index_build`；CONTEXT 显式 null |
-| `providerRef` | string | ✅ | ✅ | `^[a-z][a-z0-9-]{1,63}@[0-9]+\.[0-9]+\.[0-9]+$`；必须与注册的 provider/adapter 一致 |
+| `providerRef` | string | ✅ | ✅ | `^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\.[0-9]+\.[0-9]+$`（P1-11 D1：name 允许点）；独立必填、不从 assetId/provider id 派生；必须与注册的 provider/adapter 一致 |
 | `delivery` | enum | `'REFERENCE'` | `'REFERENCE'` | P1 唯一允许值；其它 → `MF_INVALID_DELIVERY` |
 | `digest` | digest | ✅ | ✅ | `= asset_version.content_digest`（见 §1.3） |
 | `accessScope` | string | ✅ | ✅ | 声明可用范围（非授权），语法见 §1.4 |
@@ -76,6 +84,8 @@
   }
 }
 ```
+
+> 示例中的 `cp.mfg-order-context@1.2.0` 在 **P1-11 D1** 后为合法形态（`name` 允许点）；示例与 §1.1 正则自此一致。历史非点式 ref（如 `ragflow-provider@1.0.0`）继续合法。
 
 ### 1.3 `digest` 语义
 
@@ -304,6 +314,15 @@ Provider 返回的每一项必须满足：
 - 写 `runtime_audit_event`：`{eventId, action: 'knowledge.retrieve'|'context.resolve', entryRef, assetVersionId, indexBuildId, providerRef, digest, itemCount, deniedCount, dataComplete, decisionId, runtimeIdentity, tenantId, sessionId, taskId, grantId, delegatedBy, outcome, occurredAt}`；
 - 不写检索正文全文（只写 digest 与来源引用）；敏感字段按 `redactionProfile` 处理。
 
+### 4.6 Studio `check-access` / `resolve` 的 PDP 口径（P1-11 D3 追认）
+
+`POST /api/v1/context-providers/:id/check-access` 与 `.../resolve` 是 **Studio/调试入口**（ADR-0019 决策 6），不是 Agent 运行路径：
+
+1. **每次**调用都求值 PDP：`action='context.resolve'`、`resource='context-provider:<providerRef>'`、`data_scope=资产租户`；**不启用 Decision 缓存**；PERMIT/DENY 均落 `authorization_decisions`。
+2. **不设管理员基线放行**：无匹配 allow policy → `403 CONTEXT_RESOLVE_DENIED`。这是 P0 → P1 的有意安全收紧（历史 Studio 未种子 policy 会 403）；历史租户必须按租户/角色显式回填 policy（见[勘误 D3 §3.3](./phase2-p1-contract-errata-2026-11-25.md#33-历史租户回填显式可审计)）。
+3. `describe` 不受影响（不返回内容、不触达外部系统）；未绑定历史 provider 的 check-access/resolve 仍受 `CONTEXT_PROVIDER_ASSET_UNBOUND` fail-closed 约束。
+4. **Studio PERMIT 不是运行授权**：Agent 运行必须走 §4 的 `POST /api/v1/runtime/resolve`（RIT + Session Manifest Entry + PDP + 审计）；不得用 Studio 结果替代 P1-9 场景 A/B 的端到端证据。
+
 ## 5. 会话签发时的 Entry 处理（`buildSessionManifest`）
 
 1. ReleaseManifest 中 KNOWLEDGE/CONTEXT Entry 照常进入 `normalizeManifestEntries`；
@@ -383,4 +402,5 @@ Provider 返回的每一项必须满足：
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-25 | **v1.1（P1-11 勘误）**：§1.1 `providerRef` 允许点（D1），§1.2 示例合法化说明；新增 §4.6 Studio `check-access`/`resolve` 始终过 PDP 的追认（D3）与运行路径边界。 |
 | 2026-11-25 | P1-1 初版：ENTRY 字段冻结、P0 兼容映射、生产者映射、Runtime Resolve 10 检查点、节点能力门、ONTOLOGY 对照、错误码与验收。 |

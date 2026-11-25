@@ -28,7 +28,8 @@ export const KNOWLEDGE_ASSET_ID_PATTERN = /^knowledge\.[a-z0-9][a-z0-9._-]{1,120
 export const KNOWLEDGE_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
 export const KNOWLEDGE_ARTIFACT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{1,160}$/;
 export const KNOWLEDGE_DOCUMENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-export const KNOWLEDGE_PROVIDER_REF_PATTERN = /^[a-z][a-z0-9-]{1,63}@[0-9]+\.[0-9]+\.[0-9]+$/;
+/** providerRef（P1-11 errata D1）：`<name>@<major>.<minor>.<patch>`，name 允许点/下划线/连字符。 */
+export const KNOWLEDGE_PROVIDER_REF_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\.[0-9]+\.[0-9]+$/;
 
 /** 版本内容有界（P1 版本只放元数据/引用/digest，不放正文）。 */
 export const MAX_KNOWLEDGE_CONTENT_BYTES = 262144;

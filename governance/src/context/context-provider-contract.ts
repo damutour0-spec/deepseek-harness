@@ -19,8 +19,12 @@ export const CONTEXT_DELIVERY = 'REFERENCE' as const;
 export const CONTEXT_ASSET_TYPE_CODE = 'context';
 export const CONTEXT_PROVIDER_REF_ENV_KEY = 'CONTEXT_PROVIDER_ADAPTER_MODE';
 
-/** 契约 §1.1 / §5.1 冻结正则：`<name>@<major>.<minor>.<patch>`，name 不含点。 */
-export const CONTEXT_PROVIDER_REF_PATTERN = /^[a-z][a-z0-9-]{1,63}@[0-9]+\.[0-9]+\.[0-9]+$/;
+/**
+ * 契约 §1.1 / §5.1 正则（P1-11 errata D1）：`<name>@<major>.<minor>.<patch>`。
+ * name 允许点/下划线/连字符（与 P0 Studio provider id、契约 §1.2 示例 `cp.mfg-order-context@1.2.0` 一致）；
+ * providerRef 仍是独立必填字段，不由 provider id 自动派生。
+ */
+export const CONTEXT_PROVIDER_REF_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\.[0-9]+\.[0-9]+$/;
 /** P0 Studio 既有 provider id 形状（可含点），与 providerRef 是**两个字段**。 */
 export const CONTEXT_PROVIDER_ID_PATTERN = /^cp\.[a-z0-9][a-z0-9.-]{1,120}$/;
 /** context 资产 id 形状（与 knowledge/tool 同族）。 */
@@ -103,7 +107,7 @@ const FORBIDDEN_CONFIG_KEY = /^(secret|apikey|api_key|password|passwd|token|cred
 export function assertProviderRef(value: unknown, field = 'providerRef'): string {
   if (typeof value !== 'string' || !CONTEXT_PROVIDER_REF_PATTERN.test(value.trim())) {
     throw contextError(422, 'MF_PROVIDER_REF_INVALID',
-      `${field} must match ^[a-z][a-z0-9-]{1,63}@[0-9]+\\.[0-9]+\\.[0-9]+$`, { field });
+      `${field} must match ^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\\.[0-9]+\\.[0-9]+$`, { field });
   }
   return value.trim();
 }

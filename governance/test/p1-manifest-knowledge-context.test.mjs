@@ -291,6 +291,11 @@ test('MF-04：indexBuildId 键必须存在（KNOWLEDGE 非空；CONTEXT 显式 n
 test('MF-05：providerRef / accessScope / metadata 结构校验（422）', () => {
   assert.equal(codeOf(() => normalizeManifestEntries([knowledgeEntry({ providerRef: 'RagFlow.Provider@1.0.0' })])).code, 'MF_PROVIDER_REF_INVALID');
   assert.equal(codeOf(() => normalizeManifestEntries([knowledgeEntry({ providerRef: 'ragflow-provider@1.0' })])).code, 'MF_PROVIDER_REF_INVALID');
+  // P1-11 errata D1：providerRef 的 name 允许点（与契约 §1.2 示例 `cp.mfg-order-context@1.2.0` 一致），版本仍须三段式。
+  const dottedProviderRef = 'cp.mfg-order-context@1.2.0';
+  const normalizedDotted = normalizeManifestEntries([knowledgeEntry({ providerRef: dottedProviderRef })]);
+  assert.equal(normalizedDotted[0].providerRef, dottedProviderRef);
+  assert.equal(codeOf(() => normalizeManifestEntries([knowledgeEntry({ providerRef: 'cp.mfg-order-context@1.2' })])).code, 'MF_PROVIDER_REF_INVALID');
   assert.equal(codeOf(() => normalizeManifestEntries([knowledgeEntry({ accessScope: 'tenant:' })])).code, 'MF_ACCESS_SCOPE_INVALID');
   assert.equal(codeOf(() => normalizeManifestEntries([knowledgeEntry({ accessScope: 'world:tenant-a' })])).code, 'MF_ACCESS_SCOPE_INVALID');
   assert.equal(codeOf(() => normalizeManifestEntries([knowledgeEntry({ metadata: { text: 'chunk body must not be referenced' } })])).code,

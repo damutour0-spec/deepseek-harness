@@ -170,9 +170,9 @@ cd governance
 
 ## 8. 偏差与待决（需 Architect / P1-5 复核）
 
-1. **`providerRef` 正则 vs 契约示例不一致**：契约 §1.1/§5.1 冻结正则为 `^[a-z][a-z0-9-]{1,63}@\d+\.\d+\.\d+$`（name 不含点），但 §1.2 示例写 `cp.mfg-order-context@1.2.0`。本卡按**正则**实现（fail-closed），因此 `providerRef` 是独立字段、不默认由 `cp.<domain>` id 派生；注册/绑定必须显式提供 `providerRef`。待契约评审二选一（放宽正则或修订示例）。
+1. **`providerRef` 正则 vs 契约示例不一致（已收口，P1-11 D1）**：原契约 §1.1/§5.1 正则禁止点，但 §1.2 示例写 `cp.mfg-order-context@1.2.0`。P1-11 勘误决议 D1 **允许点**：`^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\.[0-9]+\.[0-9]+$`，并保持 `providerRef` 为独立必填字段、不默认由 `cp.<domain>` id 派生。本卡实现与测试已同步放宽；见[勘误 D1](./phase2-p1-contract-errata-2026-11-25.md#1-d1--providerref-统一口径允许点独立必填)。
 2. **`source_kind` 扩展**：v62 追加 `ragflow-index`（既有两值语义不变）。ADR 背景只列了 P0 两值；本卡为实现「至少 1 个真实可用 Provider」而扩展，需 Architect 追认。
-3. **Studio 路由收紧**：check-access/resolve 现在总是过 PDP（`context.resolve`）。历史 Studio 若未种子 policy 会 403（默认拒绝，符合 SEC「无管理员基线放行」）。route-security 仍把两条路由登记为 human 调用者，Agent 不得用 Studio 绕过会话授权（ADR-0019 决策 2/6）。
+3. **Studio 路由收紧（已追认，P1-11 D3）**：check-access/resolve 现在总是过 PDP（`context.resolve`）。历史 Studio 若未种子 policy 会 403（默认拒绝，符合 SEC「无管理员基线放行」）。route-security 仍把两条路由登记为 human 调用者，Agent 不得用 Studio 绕过会话授权（ADR-0019 决策 2/6）。P1-11 已将该行为变化追认为安全基线，并要求历史租户显式回填 policy、P1-9 console 按[勘误 D3 §3.4 清单](./phase2-p1-contract-errata-2026-11-25.md#34-p1-9-console-使用方确认清单必须逐项确认并留证)适配。
 4. **Publisher 评估门**：`context` 资产 `lifecycle_policy.requiresApproval=false`，但通用生命周期仍要求 passed evaluation；本卡实现真实确定性评估器并写 `asset_evaluation_runs`，未绕过状态机。
 5. **P1-4 与 P1-5 分工**：Runtime Resolve `POST /api/v1/runtime/resolve` 的 P3 Lease / P4 Manifest Entry 逐字匹配 / P10 审计检查点属 P1-5。本卡导出的 `assertProviderBindingForSession` / `loadContextProviderBinding` 是 P1-5 的 Session 引用门依赖；**未**在本卡伪造 Manifest/Lease 事实。
 6. **未执行**：真实 RAGFlow（O-02）、真实 ContextForge（O-02/D1）、生产部署、`npm test` 全量（本轮按模块回归 + 定向套件）。测试中的 RAGFlow 为进程内确定性 mock，不得作为真机验收结论。
@@ -201,4 +201,5 @@ cd governance
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-25 | **P1-11 勘误追认**：§8-1 providerRef 允许点（D1，实现/测试已同步）；§8-3 Studio check-access/resolve 总是过 PDP 已追认（D3），历史租户 policy 回填与 P1-9 清单见勘误决议。 |
 | 2026-11-25 | P1-4 初版：v62、Provider 资产化流水线、describe/check-access/resolve 治理、RAGFlow Provider（mock）、ContextForge 可选 Adapter、ACL 合并、测试与文档。 |

@@ -166,8 +166,11 @@ const ENTRY_TYPES = new Set<EntryType>([
 export const LEGACY_ENTRY_TYPES = Object.freeze(['KB', 'MEMORY'] as const);
 export const LEGACY_ENTRY_TYPE_FORBIDDEN = 'MF_LEGACY_ENTRY_TYPE_FORBIDDEN';
 
-/** 契约 §1.1：`providerRef` 冻结正则（name 不含点；版本部分逐字 `major.minor.patch`）。 */
-export const MANIFEST_PROVIDER_REF_PATTERN = /^[a-z][a-z0-9-]{1,63}@[0-9]+\.[0-9]+\.[0-9]+$/;
+/**
+ * 契约 §1.1：`providerRef` 正则（P1-11 errata D1：name 允许点/下划线/连字符；版本部分逐字 `major.minor.patch`）。
+ * providerRef 是独立必填字段，不从 assetId/provider id 派生。
+ */
+export const MANIFEST_PROVIDER_REF_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\.[0-9]+\.[0-9]+$/;
 /** 契约 §1.4：`accessScope` 语法（声明性，不是授权）。 */
 export const MANIFEST_ACCESS_SCOPE_PATTERN = /^(tenant|data-scope|org-position|user):[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 /** 契约 §1.5：`metadata` 体量上限（>8 KiB → MF_INVALID_ENTRY）。 */
@@ -288,7 +291,7 @@ function normalizeReferenceEntry(
   const providerRef = typeof raw.providerRef === 'string' ? raw.providerRef.trim() : '';
   if (!providerRef) fail(422, code, `entries[${index}].providerRef is required for ${type} entries`);
   if (!MANIFEST_PROVIDER_REF_PATTERN.test(providerRef)) {
-    fail(422, 'MF_PROVIDER_REF_INVALID', `entries[${index}].providerRef ${providerRef} must match <name>@<major.minor.patch>`);
+    fail(422, 'MF_PROVIDER_REF_INVALID', `entries[${index}].providerRef ${providerRef} must match <name>@<major.minor.patch> (name: a-z0-9 . _ -)`);
   }
   const accessScope = typeof raw.accessScope === 'string' ? raw.accessScope.trim() : '';
   if (!accessScope) fail(422, code, `entries[${index}].accessScope is required for ${type} entries`);

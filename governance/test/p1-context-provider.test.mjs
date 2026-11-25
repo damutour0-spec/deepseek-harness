@@ -127,6 +127,28 @@ test('Provider 资产化：context 资产 + eaagp.context/v1 版本 + 冻结/评
   assert.equal(described.body.adapter.kind, 'native');
 });
 
+test('providerRef 允许点（P1-11 errata D1）：cp.<provider>@x.y.z 可绑定、回显且评估通过', async () => {
+  const dottedRef = 'cp.dotted-context@1.2.0';
+  const created = await registerProvider(boundProviderBody({
+    id: 'cp.dotted-context',
+    assetId: 'context.dotted',
+    providerRef: dottedRef,
+  }));
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.assetization.state, 'PUBLISHED');
+
+  const described = await describeProvider('cp.dotted-context');
+  assert.equal(described.status, 200, JSON.stringify(described.body));
+  assert.equal(described.body.binding.bound, true);
+  assert.equal(described.body.binding.providerRef, dottedRef);
+  assert.equal(described.body.binding.assetVersionId, 'context.dotted@1.2.0');
+
+  const version = (await env.pool.query('SELECT * FROM asset_version WHERE id=$1', ['context.dotted@1.2.0'])).rows[0];
+  assert.equal(version.schema.providerRef, dottedRef);
+  const provider = (await env.pool.query('SELECT * FROM context_provider_definitions WHERE id=$1', ['cp.dotted-context'])).rows[0];
+  assert.equal(provider.provider_ref, dottedRef);
+});
+
 test('check-access：无 PDP policy → 403 CONTEXT_RESOLVE_DENIED 且落 DENY decision 行', async () => {
   const seeded = await seedSessionAndGrant(env);
   const denied = await checkAccess('cp.mfg-order-context', {

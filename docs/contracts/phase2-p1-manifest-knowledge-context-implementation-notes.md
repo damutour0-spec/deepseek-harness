@@ -49,7 +49,7 @@ DEFAULT_MANDATORY.CONTEXT   = true
 | `assetVersionId !== ref@version` | `MF_ENTRY_VERSION_LABEL_MISMATCH` | 422 |
 | KNOWLEDGE `indexBuildId` 缺失/空 | `MF_INVALID_KNOWLEDGE_ENTRY` | 422 |
 | CONTEXT 无 `indexBuildId` 键 / 非 `null` | `MF_INVALID_CONTEXT_ENTRY` | 422 |
-| `providerRef` 不匹配 `^[a-z][a-z0-9-]{1,63}@\d+\.\d+\.\d+$` | `MF_PROVIDER_REF_INVALID` | 422 |
+| `providerRef` 不匹配 `^[a-z0-9][a-z0-9._-]{0,127}@\d+\.\d+\.\d+$`（P1-11 D1：name 允许点） | `MF_PROVIDER_REF_INVALID` | 422 |
 | `accessScope` 语法非法 | `MF_ACCESS_SCOPE_INVALID` | 422 |
 | `required !== mandatory` | `MF_REQUIRED_ENTRY_MISMATCH` | 422 |
 | `delivery !== REFERENCE` | `MF_INVALID_DELIVERY`（既有码） | 422 |
@@ -252,6 +252,8 @@ cd governance
    `KNOWLEDGE_INDEX_BUILD_NOT_FOUND/AMBIGUOUS`。这是契约 §3 的 fail-closed 语义，不是缺省降级。
 9. **未执行（NOT RUN）**：真实 RAGFlow / 真实 ContextForge（O-02）、生产部署、`npm test` 全量（本轮按模块回归 + tsc）、
    真实 ERP 写操作、浏览器/控制台联调。
+10. **P1-11 勘误收口（D1/D3）**：`providerRef` 的 name 现允许点（本注记 §1.2 与实现/测试同口径，历史非点式 ref 不变）；Studio
+   `check-access`/`resolve` 始终过 PDP 已追认，见[勘误 D3](./phase2-p1-contract-errata-2026-11-25.md#3-d3--context-studio-pdp-行为追认总是求值-pdp)。
 
 ## 9. 域内新增错误码（不进入 `TARGET_ERROR_CODES`）
 
@@ -289,5 +291,6 @@ cd governance
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-25 | **P1-11 勘误追认**：§1.2 providerRef 允许点（D1）；§8-10 Studio PDP 追认（D3）。 |
 | 2026-11-25 | P1-5 初版：Entry 字段/等值/历史验签、能力门 + required、Grant 第五维、生产者映射与采集、
 Runtime Resolve 10 检查点（RIT-only）、测试与文档。 |
