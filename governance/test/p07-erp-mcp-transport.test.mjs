@@ -180,6 +180,40 @@ test('initialize / notifications / ping / 未知方法 / 非法请求', async ()
   }
 });
 
+/* ==================== F-02：模式标注（成功/错误/拒绝） ==================== */
+
+test('F-02 MCP 成功/错误/工具门拒绝/未知工具结果统一带 _meta.adapterMode 与 fixture', async () => {
+  const { runtime } = setup();
+  try {
+    const ok = await call(runtime, 'erp.query_work_order', { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED }, { requestId: 'req-meta-ok' });
+    assert.deepEqual(ok.result.structuredContent._meta, { adapterMode: 'mock', fixture: 'kitted' });
+
+    const missing = await call(runtime, 'erp.query_work_order', { workOrderNo: 'WO-NOT-EXIST-999' }, { requestId: 'req-meta-missing' });
+    assert.equal(missing.result.isError, true);
+    assert.equal(missing.result.structuredContent._meta.adapterMode, 'mock');
+    assert.equal(missing.result.structuredContent._meta.fixture, null);
+    assert.equal(missing.result.structuredContent.error.details.adapterMode, 'mock');
+
+    const denied = await call(
+      runtime,
+      'erp.query_work_order',
+      { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED },
+      { actor: { ...ACTOR, subjectId: 'u-nobody-meta', roles: [] }, requestId: 'req-meta-denied' },
+    );
+    assert.equal(denied.result.structuredContent.error.code, ERP_ERROR_CODES.TOOL_DENIED);
+    assert.equal(denied.result.structuredContent._meta.adapterMode, 'mock');
+    assert.equal(denied.result.structuredContent._meta.fixture, null);
+    assert.equal(denied.result.structuredContent.error.details.adapterMode, 'mock');
+
+    const unknown = await call(runtime, 'erp.nope', {}, { requestId: 'req-meta-unknown' });
+    assert.equal(unknown.result.structuredContent.error.code, ERP_ERROR_CODES.TOOL_NOT_FOUND);
+    assert.equal(unknown.result.structuredContent._meta.adapterMode, 'mock');
+    assert.equal(unknown.result.structuredContent.error.details.adapterMode, 'mock');
+  } finally {
+    await runtime.close();
+  }
+});
+
 /* ==================== 读工具授权 + 决策落库 ==================== */
 
 test('读工具 allow：PDP 工具门 PERMIT → mock 结果 + authorization_decisions 行', async () => {

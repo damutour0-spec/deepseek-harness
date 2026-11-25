@@ -172,6 +172,64 @@ test('读工具 deny（显式 deny 优先）→ DENY 行；不触达 Adapter', a
   assert.equal(rows[0].tenant_id, 'tenant-a');
 });
 
+test('F-03 读/计算工具审计 decision_id 可 join 工具门决策行（4 工具各 join=1）', async () => {
+  const cases = [
+    {
+      name: 'erp.query_work_order',
+      args: { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED },
+      requestId: 'db-request-join-work-order',
+    },
+    {
+      name: 'erp.query_work_order_materials',
+      args: { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED },
+      requestId: 'db-request-join-materials',
+    },
+    {
+      name: 'erp.query_inventory_availability',
+      args: { materialCodes: ['M-1001'] },
+      requestId: 'db-request-join-inventory',
+    },
+    {
+      name: 'eaagp.check_kitting',
+      args: {
+        workOrderNo: 'WO-JOIN-001',
+        lines: [{ materialCode: 'M-1001', requiredQty: 10 }],
+        availability: [{ materialCode: 'M-1001', availableQty: 100 }],
+      },
+      requestId: 'db-request-join-kitting',
+    },
+  ];
+
+  for (const item of cases) {
+    const result = await toolCall(item.name, item.args, { actor: ACTOR, requestId: item.requestId });
+    assert.equal(result.result.isError, false, `${item.name}: ${JSON.stringify(result.result.structuredContent)}`);
+
+    const decisions = await decisionRows(item.requestId);
+    assert.equal(decisions.length, 1, `${item.name} 应有且仅有一条工具门决策行`);
+    const pdpDecisionId = decisions[0].environment.pdpDecisionId;
+    assert.match(pdpDecisionId, /^dec_/, `${item.name} 工具门决策必须带 PDP decisionId`);
+
+    const auditRows = (await pool.query(
+      `SELECT event_type, decision_id FROM erp_audit_event WHERE request_id = $1`,
+      [item.requestId],
+    )).rows;
+    assert.equal(auditRows.length, 1, `${item.name} 应落一条 ERP 审计事件`);
+    assert.equal(auditRows[0].decision_id, pdpDecisionId, `${item.name} 审计 decision_id 必须来自工具门 Decision`);
+
+    // 契约 §6.5/§14.4 的 join：erp_audit_event.decision_id ↔ authorization_decisions.environment.pdpDecisionId。
+    const joined = await pool.query(
+      `SELECT COUNT(*)::int AS count
+         FROM erp_audit_event e
+         JOIN authorization_decisions d ON d.environment->>'pdpDecisionId' = e.decision_id
+        WHERE e.request_id = $1 AND d.request_id = $1`,
+      [item.requestId],
+    );
+    assert.equal(joined.rows[0].count, 1, `${item.name} join 必须恰好 1 行`);
+  }
+
+  assert.equal((await verifyErpAuditChain(pool)).valid, true);
+});
+
 test('写工具 allow → 工具门 + 写门两行 PERMIT（真库），写门 decisionId 与 ERP 审计事件一致', async () => {
   const requestId = 'db-request-write-allow';
   const result = await toolCall('erp.update_work_order_status', {
@@ -287,6 +345,53 @@ async function waitFor(child, predicate, timeoutMs = 20000) {
   }
   throw new Error('stdio child did not produce the expected frame in time');
 }
+
+test('F-04 E2E 身份：stdio actor = service/erp-operator（无 DB policy）→ 基线 PERMIT 且决策行落库', async () => {
+  const { child, frames, logs } = spawnStdio({
+    DATABASE_URL: databaseUrl,
+    ERP_MCP_ACTOR_KIND: 'service',
+    ERP_MCP_ACTOR_SUBJECT: 'erp-service',
+    ERP_MCP_ACTOR_TENANT: 'tenant-a',
+    ERP_MCP_ACTOR_ROLES: 'erp-operator',
+  });
+  try {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: ERP_MCP_PROTOCOL_VERSION } })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'erp.query_work_order', arguments: { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED } } })}\n`);
+
+    const init = await waitFor(child, () => frames.find((frame) => frame.id === 1));
+    assert.equal(init.result.protocolVersion, ERP_MCP_PROTOCOL_VERSION);
+    const called = await waitFor(child, () => frames.find((frame) => frame.id === 2));
+    assert.equal(called.result.isError, false, JSON.stringify(called.result) + logs.stderr);
+    assert.equal(called.result.structuredContent._meta.adapterMode, 'mock');
+    assert.equal(called.result.structuredContent._meta.fixture, 'kitted');
+
+    const { rows } = await pool.query(
+      `SELECT id, tenant_id, subject_kind, resource, action, decision, reason, request_id, environment
+         FROM authorization_decisions
+        WHERE subject = 'erp-service' AND request_id LIKE 'mcp-stdio:%'
+        ORDER BY decided_at DESC LIMIT 1`,
+    );
+    assert.equal(rows.length, 1, `stdio erp-operator must persist a decision row; stderr=${logs.stderr}`);
+    const [row] = rows;
+    assert.equal(row.tenant_id, 'tenant-a');
+    assert.equal(row.subject_kind, 'service');
+    assert.equal(row.resource, erpToolResource('erp.query_work_order'));
+    assert.equal(row.action, ERP_TOOL_ACTION);
+    assert.equal(row.decision, 'PERMIT');
+    assert.equal(row.reason, 'EXPLICIT_ALLOW', 'erp-operator 走 policy-as-code 基线（无需 DB 种子）');
+    assert.equal(row.environment.toolKind, 'read');
+    assert.match(logs.stderr, /decisions=database/);
+  } finally {
+    if (child.exitCode === null) {
+      child.stdin.end();
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => { child.kill(); resolve(); }, 5000);
+        child.once('exit', () => { clearTimeout(timer); resolve(); });
+      });
+    }
+  }
+});
 
 test('stdio 真入口 + 真 DB：initialize/tools/list 发现 5 工具，tools/call 成功且决策行落库（mcp-stdio request_id）', async () => {
   const { child, frames, logs } = spawnStdio({

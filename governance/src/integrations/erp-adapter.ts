@@ -224,6 +224,15 @@ export interface ErpMcpToolContext {
   actor: ErpActor;
   approvalId?: string | null;
   requestId?: string;
+  /**
+   * F-03（P0-7 QA）：工具门 PDP Decision 透传。读/计算工具把该 decisionId 写入
+   * `erp_audit_event.decision_id`，使审计事实可与
+   * `authorization_decisions.environment->>'pdpDecisionId'` join。
+   * 直接调用 Adapter（无工具门）时为空，审计 decision_id 保持空（不伪造）。
+   */
+  decisionId?: string;
+  policyVersion?: string;
+  policyDigest?: string;
 }
 
 export interface ErpAdapterAuditView {
@@ -263,16 +272,70 @@ export interface ErpAdapterOptions {
   nodeEnv?: string;
 }
 
-const errorResult = (error: ErpError): ErpMcpToolResult => ({
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * F-02（P0-7 QA）：**所有工具结果（成功与错误）**统一携带适配器模式标识。
+ *
+ * 形状（additive，不改既有字段）：
+ *   - `structuredContent._meta = { adapterMode: 'mock'|'real', fixture: string|null }`；
+ *   - 错误结果另在 `structuredContent.error.details.adapterMode` 标注模式；
+ *   - `fixture` 只在**可确定**时给出（成功结果顶层 fixture / 错误 details 里的字符串 fixture），
+ *     否则为 null —— 不把“未命中任何 fixture”伪装成某个内置 fixture。
+ *
+ * MCP server 对工具门拒绝/未知工具等未触达 Adapter 的结果也会调用本函数，
+ * 因此调用方在成功、工具错误、授权拒绝三条路径上都能区分 mock/真机。
+ */
+export function erpToolResultWithMode(result: ErpMcpToolResult, mode: ErpAdapterMode): ErpMcpToolResult {
+  const structuredContent: Record<string, unknown> = { ...result.structuredContent };
+  const rawError = structuredContent.error;
+  const error = isRecord(rawError) ? rawError : null;
+  const errorDetails = error && isRecord(error.details) ? error.details : null;
+  const fixture = typeof structuredContent.fixture === 'string'
+    ? structuredContent.fixture
+    : errorDetails && typeof errorDetails.fixture === 'string'
+      ? errorDetails.fixture
+      : null;
+  structuredContent._meta = {
+    ...(isRecord(structuredContent._meta) ? structuredContent._meta : {}),
+    adapterMode: mode,
+    fixture,
+  };
+  if (result.isError && error) {
+    structuredContent.error = {
+      ...error,
+      details: { ...(errorDetails ?? {}), adapterMode: mode },
+    };
+  }
+  return {
+    isError: result.isError,
+    structuredContent,
+    content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+  };
+}
+
+const errorResult = (error: ErpError, mode: ErpAdapterMode): ErpMcpToolResult => erpToolResultWithMode({
   isError: true,
   content: [{ type: 'text', text: JSON.stringify({ error: error.toJSON() }) }],
   structuredContent: { error: error.toJSON() },
-});
+}, mode);
 
-const successResult = (structuredContent: Record<string, unknown>): ErpMcpToolResult => ({
+const successResult = (structuredContent: Record<string, unknown>, mode: ErpAdapterMode): ErpMcpToolResult => erpToolResultWithMode({
   isError: false,
   content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
   structuredContent,
+}, mode);
+
+/** 读/计算工具审计的决策事实：由 MCP server 传入的工具门 Decision（无则保持空值）。 */
+const auditDecisionOf = (context: ErpMcpToolContext): {
+  decisionId?: string;
+  policyVersion?: string;
+  policyDigest?: string;
+} => ({
+  decisionId: context?.decisionId,
+  policyVersion: context?.policyVersion,
+  policyDigest: context?.policyDigest,
 });
 
 const requireArgs = (args: Record<string, unknown> | null | undefined): Record<string, unknown> =>
@@ -324,16 +387,18 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
         await auditQuery({
           type: 'erp.query_work_order', actor, adapterMode: settings.mode, workOrderNo,
           outcome: 'SUCCEEDED', reasonCode: 'OK', requestId: context?.requestId,
+          ...auditDecisionOf(context),
           detail: { fixture: result.fixture, status: result.workOrder.status },
         });
-        return successResult({ ...result });
+        return successResult({ ...result }, settings.mode);
       } catch (error) {
         const erpError = toErpError(error);
         await auditQuery({
           type: 'erp.query_work_order', actor, adapterMode: settings.mode, workOrderNo,
           outcome: 'FAILED', reasonCode: erpError.code, requestId: context?.requestId,
+          ...auditDecisionOf(context),
         });
-        return errorResult(erpError);
+        return errorResult(erpError, settings.mode);
       }
     }
 
@@ -344,16 +409,18 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
         await auditQuery({
           type: 'erp.query_work_order_materials', actor, adapterMode: settings.mode, workOrderNo,
           outcome: 'SUCCEEDED', reasonCode: 'OK', requestId: context?.requestId,
+          ...auditDecisionOf(context),
           detail: { fixture: result.fixture, lineCount: result.lines.length },
         });
-        return successResult({ ...result });
+        return successResult({ ...result }, settings.mode);
       } catch (error) {
         const erpError = toErpError(error);
         await auditQuery({
           type: 'erp.query_work_order_materials', actor, adapterMode: settings.mode, workOrderNo,
           outcome: 'FAILED', reasonCode: erpError.code, requestId: context?.requestId,
+          ...auditDecisionOf(context),
         });
-        return errorResult(erpError);
+        return errorResult(erpError, settings.mode);
       }
     }
 
@@ -371,17 +438,19 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
           type: 'erp.query_inventory_availability', actor, adapterMode: settings.mode,
           workOrderNo: `materials:${codes.slice().sort().join(',')}`.slice(0, 64),
           outcome: 'SUCCEEDED', reasonCode: 'OK', requestId: context?.requestId,
+          ...auditDecisionOf(context),
           detail: { fixture: result.fixture, itemCount: result.items.length, warehouse },
         });
-        return successResult({ ...result });
+        return successResult({ ...result }, settings.mode);
       } catch (error) {
         const erpError = toErpError(error);
         await auditQuery({
           type: 'erp.query_inventory_availability', actor, adapterMode: settings.mode,
           workOrderNo: `materials:${codes.slice().sort().join(',')}`.slice(0, 64),
           outcome: 'FAILED', reasonCode: erpError.code, requestId: context?.requestId,
+          ...auditDecisionOf(context),
         });
-        return errorResult(erpError);
+        return errorResult(erpError, settings.mode);
       }
     }
 
@@ -404,17 +473,19 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
           type: 'eaagp.check_kitting', actor, adapterMode: settings.mode,
           workOrderNo: kitting.workOrderNo ?? `materials:${lines.map((line) => line.materialCode).slice().sort().join(',')}`.slice(0, 64),
           outcome: 'SUCCEEDED', reasonCode: kitting.kitted ? 'KITTED' : 'SHORTAGE', requestId: context?.requestId,
+          ...auditDecisionOf(context),
           detail: { fixture, lineCount: kitting.lines.length, shortageCount: kitting.shortages.length },
         });
-        return successResult({ ...kitting, adapterMode: settings.mode, fixture });
+        return successResult({ ...kitting, adapterMode: settings.mode, fixture }, settings.mode);
       } catch (error) {
         const erpError = toErpError(error);
         await auditQuery({
           type: 'eaagp.check_kitting', actor, adapterMode: settings.mode,
           workOrderNo: workOrderNo || '(check_kitting)', outcome: 'FAILED', reasonCode: erpError.code,
           requestId: context?.requestId,
+          ...auditDecisionOf(context),
         });
-        return errorResult(erpError);
+        return errorResult(erpError, settings.mode);
       }
     }
 
@@ -430,7 +501,7 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
       approvalId: typeof args.approvalId === 'string' ? args.approvalId : (context?.approvalId ?? null),
       requestId: context?.requestId,
     });
-    return successResult({ ...result });
+    return successResult({ ...result }, settings.mode);
   }
 
   const tools = ERP_MCP_TOOL_DEFINITIONS;
@@ -448,13 +519,13 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
     async callTool(name, rawArgs, context) {
       const toolName = String(name ?? '') as ErpMcpToolName;
       if (!ERP_MCP_TOOL_NAMES.includes(toolName)) {
-        return errorResult(new ErpError(ERP_ERROR_CODES.TOOL_NOT_FOUND, `unknown ERP tool ${name}`));
+        return errorResult(new ErpError(ERP_ERROR_CODES.TOOL_NOT_FOUND, `unknown ERP tool ${name}`), settings.mode);
       }
       try {
         return await invoke(toolName, requireArgs(rawArgs), context);
       } catch (error) {
         // 参数/身份校验等前置错误：仍以 MCP error result 返回，不抛给传输层。
-        return errorResult(toErpError(error));
+        return errorResult(toErpError(error), settings.mode);
       }
     },
     auditView() {

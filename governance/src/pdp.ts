@@ -120,8 +120,9 @@ const isNonEmptyString = (value: unknown): value is string => typeof value === '
  *     主体沿用既有 PDP 角色语义里的管理员角色：平台管理员 `admin` + 租户管理员
  *     `tenant-gateway-admin` / `tenant-admin`（与 `route-security.ts` 的同名常量一致，
  *     测试断言两处不漂移）（Task Order §3「租户管理员可查本租户」）；
- *   - 基线只在 `kind === 'human'` 且调用者带 JWT 租户成员（`tenantIds.length > 0`）时参与匹配；
- *     node/service 身份、无租户成员资格的主体都不会命中（契约 §7「人类只读」）；
+ *   - 基线只在 `kind === 'human'`（会话只读 + 工具门）或 `kind === 'service'` 且角色为
+ *     `erp-operator`（仅工具门，F-04）时参与匹配；node/runtime 身份、无租户成员资格的主体
+ *     都不会命中（契约 §7「人类只读」；service E2E 身份见 §14.3）；
  *   - **普通成员不因本基线获得授权**：他们仍需 DB `policy` 中的显式 allow（既有 PDP 语义），
  *     管理员与普通成员由角色主体区分，不新增「任意已认证即可读」的默认放行；
  *   - **显式 deny 优先不变**：DB `policy` 的 deny 行仍优先于基线 allow；
@@ -144,6 +145,26 @@ export const BUILTIN_POLICY_SUBJECTS: readonly string[] = Object.freeze([
   'admin',
   'tenant-gateway-admin',
   'tenant-admin',
+]);
+
+/**
+ * P0-7 QA F-04：E2E/Agent 运行时专用操作员角色。
+ *
+ * 背景：工具门基线原先只匹配 `kind=human`，DSH/stdio E2E 若用 node/service 身份会全部
+ * `DENY / NO_MATCHING_POLICY`。处置（二选一中的 A）：
+ *   - 只新增一个**工具门专用**角色 `erp-operator` → `erp.tool.invoke` / `erp-tool:*` 显式 allow；
+ *   - 该角色对 **human 与 service** 均生效（E2E stdio actor 常为 service），但：
+ *     · 不进入会话只读基线（`erp-operator` 不会获得 `mkt.session.read`）；
+ *     · 不放宽 node/runtime 身份（仍需 DB `policy` 显式 allow）；
+ *     · `admin`/`tenant-*` 管理员角色仍只对 human 生效（不因本次改动让 service 继承管理员基线）；
+ *   - 租户隔离不变：actor 租户仍是决策租户，`data_scope` 限定的 DB 行仍只在同租户命中。
+ */
+export const BUILTIN_ERP_SERVICE_SUBJECTS: readonly string[] = Object.freeze(['erp-operator']);
+
+/** ERP 工具门基线主体 = 管理员角色（human）+ `erp-operator`（human/service）。 */
+export const BUILTIN_ERP_TOOL_SUBJECTS: readonly string[] = Object.freeze([
+  ...BUILTIN_POLICY_SUBJECTS,
+  ...BUILTIN_ERP_SERVICE_SUBJECTS,
 ]);
 
 /** 人类只读复用已注册 Action `mkt.session.read`（契约 §7；不新增 Action）。 */
@@ -185,7 +206,7 @@ export const BUILTIN_SESSION_READ_POLICY_ROWS: readonly BuiltinPolicyRow[] = bui
 
 /** P0-7 / task-69：ERP MCP 工具门基线（仅 `erp.tool.invoke`；写门仍由 DB policy 决定）。 */
 export const BUILTIN_ERP_TOOL_POLICY_ROWS: readonly BuiltinPolicyRow[] = builtinRowsFor(
-  BUILTIN_POLICY_SUBJECTS,
+  BUILTIN_ERP_TOOL_SUBJECTS,
   BUILTIN_ERP_TOOL_RESOURCES,
   BUILTIN_ERP_TOOL_ACTION,
 );
@@ -214,15 +235,22 @@ const builtinRowMatches = (row: BuiltinPolicyRow, roles: string[], resource: str
 
 /**
  * 求本次请求命中的基线 allow 行（只返回 allow；deny 仍只能来自 DB `policy`）。
- * 非人类主体或无 JWT 租户成员资格时返回空 —— 基线不放宽 node/service 与无租户主体。
+ *   - human：可命中会话只读 + ERP 工具门基线；
+ *   - service：**只**可命中 `erp-operator` 的 ERP 工具门基线（F-04 E2E 身份）；
+ *   - node/runtime 或无 JWT/租户成员资格：返回空（基线不放宽；仍可走 DB `policy`）。
  */
 export const builtinPolicyRowsFor = (
   principal: AuthzPrincipal,
   input: { resource: string; action: string; scope?: string | null },
 ): readonly BuiltinPolicyRow[] => {
-  if (principal.kind !== 'human' || principal.tenantIds.length === 0) return [];
+  if (principal.kind !== 'human' && principal.kind !== 'service') return [];
+  if (principal.tenantIds.length === 0) return [];
   const scope = isNonEmptyString(input.scope) ? input.scope.trim() : null;
-  return BUILTIN_POLICY_ROWS.filter((row) => builtinRowMatches(row, principal.roles, input.resource, input.action, scope));
+  return BUILTIN_POLICY_ROWS.filter((row) => {
+    if (principal.kind === 'service' && !BUILTIN_ERP_SERVICE_SUBJECTS.includes(row.subject)) return false;
+    if (principal.kind !== 'human' && row.action !== BUILTIN_ERP_TOOL_ACTION) return false;
+    return builtinRowMatches(row, principal.roles, input.resource, input.action, scope);
+  });
 };
 
 const uniqueStrings = (values: unknown[]): string[] => [

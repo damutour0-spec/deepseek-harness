@@ -4,7 +4,7 @@
 //   1) `BUILTIN_POLICY_ROWS` 中新增 `erp.tool.invoke` / `erp-tool:*` 显式 allow，主体与 OBS-7 管理员角色一致；
 //   2) 管理员（human + 租户成员）读/写工具 → PERMIT（EXPLICIT_ALLOW），不依赖 DB policy；
 //   3) 无角色 → `NO_ROLE_ASSIGNMENT`；普通成员 → `NO_MATCHING_POLICY`（默认拒绝未被放宽）；
-//   4) node/service 身份不命中人类基线（仍 DENY）；
+//   4) node/service 身份不继承管理员基线；F-04 新增 service/human 的 `erp-operator` 工具门身份；
 //   5) 跨租户：`data_scope` 限定的 DB allow 只在同租户命中，异租户 DENY；
 //   6) 显式 deny 优先于基线 allow；工具门 allow ≠ 写门 allow（task-67 写语义保持）；
 //   7) 基线进入 policyDigest（空 policy 表也有确定性摘要）。
@@ -14,8 +14,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  BUILTIN_ERP_SERVICE_SUBJECTS,
   BUILTIN_ERP_TOOL_ACTION,
   BUILTIN_ERP_TOOL_POLICY_ROWS,
+  BUILTIN_ERP_TOOL_SUBJECTS,
   BUILTIN_POLICY_ROWS,
   BUILTIN_POLICY_SUBJECTS,
   BUILTIN_SESSION_READ_ACTION,
@@ -41,22 +43,25 @@ function toolAuthorizer(rows = []) {
 const authorize = (authorizer, actor, toolName, toolKind, requestId) =>
   authorizer.authorize({ actor, toolName, toolKind, requestId });
 
-test('基线登记：erp.tool.invoke / erp-tool:* 显式 allow，主体与管理员角色常量一致（与 erp-decisions 防漂移）', () => {
+test('基线登记：erp.tool.invoke / erp-tool:* 显式 allow，管理员角色 + erp-operator（F-04）', () => {
   assert.equal(BUILTIN_ERP_TOOL_ACTION, 'erp.tool.invoke');
   assert.equal(BUILTIN_ERP_TOOL_ACTION, ERP_TOOL_ACTION, 'PDP 基线与 ERP 工具门 action 必须同值');
-  assert.equal(BUILTIN_ERP_TOOL_POLICY_ROWS.length, BUILTIN_POLICY_SUBJECTS.length);
+  assert.deepEqual(BUILTIN_ERP_SERVICE_SUBJECTS, ['erp-operator']);
+  assert.deepEqual(BUILTIN_ERP_TOOL_SUBJECTS, [...BUILTIN_POLICY_SUBJECTS, 'erp-operator']);
+  assert.equal(BUILTIN_ERP_TOOL_POLICY_ROWS.length, BUILTIN_ERP_TOOL_SUBJECTS.length);
   for (const row of BUILTIN_ERP_TOOL_POLICY_ROWS) {
-    assert.ok(BUILTIN_POLICY_SUBJECTS.includes(row.subject));
+    assert.ok(BUILTIN_ERP_TOOL_SUBJECTS.includes(row.subject));
     assert.equal(row.action, 'erp.tool.invoke');
     assert.equal(row.resource, 'erp-tool:*');
     assert.equal(row.effect, 'allow');
     assert.equal(row.data_scope, null);
   }
-  // 既有会话只读基线不被改写；总表 = 会话基线 + ERP 工具门基线。
+  // 会话只读基线不被 erp-operator 扩大：仍只覆盖管理员角色；总表 = 会话基线 + ERP 工具门基线。
   assert.equal(BUILTIN_SESSION_READ_POLICY_ROWS.length, BUILTIN_POLICY_SUBJECTS.length * 2);
   for (const row of BUILTIN_SESSION_READ_POLICY_ROWS) {
     assert.equal(row.action, BUILTIN_SESSION_READ_ACTION);
     assert.ok(['market:*', 'market-session:*'].includes(row.resource));
+    assert.ok(!BUILTIN_ERP_SERVICE_SUBJECTS.includes(row.subject), 'erp-operator 不得获得会话只读基线');
   }
   assert.equal(BUILTIN_POLICY_ROWS.length, BUILTIN_SESSION_READ_POLICY_ROWS.length + BUILTIN_ERP_TOOL_POLICY_ROWS.length);
 });
@@ -126,7 +131,7 @@ test('无角色/普通成员/非人类身份：默认拒绝未被基线放宽', 
     'read',
     'req-node',
   );
-  assert.equal(node.effect, 'DENY', '基线只覆盖 human（与 OBS-7 同口径）');
+  assert.equal(node.effect, 'DENY', '管理员基线仍只覆盖 human（node 需 DB policy）');
   assert.equal(node.reasonCode, 'NO_MATCHING_POLICY');
 
   const service = await authorize(
@@ -136,8 +141,73 @@ test('无角色/普通成员/非人类身份：默认拒绝未被基线放宽', 
     'read',
     'req-service',
   );
-  assert.equal(service.effect, 'DENY');
+  assert.equal(service.effect, 'DENY', 'service 不继承管理员基线；只有 erp-operator 工具门角色');
   assert.equal(service.reasonCode, 'NO_MATCHING_POLICY');
+});
+
+test('F-04 E2E 身份：service/human + erp-operator → 工具门 PERMIT（空 DB 基线），node/无角色仍 DENY', async () => {
+  const service = { subjectId: 'erp-service', tenantId: 'tenant-a', kind: 'service', roles: ['erp-operator'] };
+  const readDecision = await authorize(toolAuthorizer([]), service, READ_TOOL, 'read', 'req-erp-service-read');
+  assert.equal(readDecision.effect, 'PERMIT');
+  assert.equal(readDecision.reasonCode, 'EXPLICIT_ALLOW');
+  assert.match(readDecision.decisionId, /^dec_/);
+  assert.match(readDecision.policyVersion, /^pol_[0-9a-f]{16}$/);
+
+  const writeToolDecision = await authorize(toolAuthorizer([]), service, WRITE_TOOL, 'write', 'req-erp-service-write');
+  assert.equal(writeToolDecision.effect, 'PERMIT', 'erp-operator 覆盖工具门（读+写）；写门仍由 DB policy 决定');
+
+  const human = { subjectId: 'u-erp-operator', tenantId: 'tenant-a', kind: 'human', roles: ['erp-operator'] };
+  const humanDecision = await authorize(toolAuthorizer([]), human, READ_TOOL, 'read', 'req-erp-human-read');
+  assert.equal(humanDecision.effect, 'PERMIT');
+
+  const node = await authorize(
+    toolAuthorizer([]),
+    { subjectId: 'node-erp', tenantId: 'tenant-a', kind: 'node', roles: ['erp-operator'] },
+    READ_TOOL,
+    'read',
+    'req-erp-node-read',
+  );
+  assert.equal(node.effect, 'DENY', 'F-04 只放宽 human/service；node 仍需 DB policy');
+  assert.equal(node.reasonCode, 'NO_MATCHING_POLICY');
+
+  const noRoles = await authorize(
+    toolAuthorizer([]),
+    { subjectId: 'erp-service-no-roles', tenantId: 'tenant-a', kind: 'service', roles: [] },
+    READ_TOOL,
+    'read',
+    'req-erp-service-no-roles',
+  );
+  assert.equal(noRoles.effect, 'DENY');
+  assert.equal(noRoles.reasonCode, 'NO_ROLE_ASSIGNMENT');
+});
+
+test('跨租户仍默认 DENY：data_scope=tenant-a 的 DB allow 不被 tenant-b 的 actor 继承', async () => {
+  const authorizer = createPdpErpToolAuthorizer({
+    db: createFakePolicyDb([
+      {
+        id: 1,
+        subject: 'erp-e2e-runner',
+        resource: 'erp-tool:*',
+        action: ERP_TOOL_ACTION,
+        data_scope: 'tenant-a',
+        effect: 'allow',
+      },
+    ]),
+  });
+  const tenantB = {
+    subjectId: 'erp-service-b',
+    tenantId: 'tenant-b',
+    kind: 'service',
+    roles: ['erp-e2e-runner'],
+  };
+  const denied = await authorize(authorizer, tenantB, READ_TOOL, 'read', 'req-erp-cross-tenant');
+  assert.equal(denied.effect, 'DENY');
+  assert.equal(denied.reasonCode, 'NO_MATCHING_POLICY', 'data_scope=tenant-a 不得被 tenant-b actor 继承');
+
+  const tenantA = { ...tenantB, subjectId: 'erp-service-a', tenantId: 'tenant-a' };
+  const permitted = await authorize(authorizer, tenantA, READ_TOOL, 'read', 'req-erp-own-tenant');
+  assert.equal(permitted.effect, 'PERMIT');
+  assert.equal(permitted.reasonCode, 'EXPLICIT_ALLOW');
 });
 
 test('跨租户：data_scope 限定的 DB allow 只在同租户命中，异租户 DENY', async () => {

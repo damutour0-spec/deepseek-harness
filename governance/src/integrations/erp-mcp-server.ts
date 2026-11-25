@@ -26,6 +26,7 @@ import {
   ERP_MCP_SERVER_VERSION,
   ERP_MCP_TOOL_DEFINITIONS,
   ERP_MCP_TOOL_NAMES,
+  erpToolResultWithMode,
   type ErpAdapter,
   type ErpMcpToolDefinition,
   type ErpMcpToolName,
@@ -171,7 +172,10 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
     tool: ErpMcpToolDefinition,
     args: Record<string, unknown>,
     context: ErpMcpCallContext,
-  ): Promise<{ kind: 'denied'; error: ErpError } | { kind: 'permitted'; decisionId: string }> {
+  ): Promise<
+    | { kind: 'denied'; error: ErpError }
+    | { kind: 'permitted'; decisionId: string; policyVersion: string; policyDigest: string }
+  > {
     if (!context.actor) {
       return {
         kind: 'denied',
@@ -240,7 +244,12 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
       };
     }
     if (decision.effect !== 'PERMIT') return { kind: 'denied', error: denialError(tool.name, decision.reasonCode, decision.decisionId) };
-    return { kind: 'permitted', decisionId: decision.decisionId };
+    return {
+      kind: 'permitted',
+      decisionId: decision.decisionId,
+      policyVersion: decision.policyVersion,
+      policyDigest: decision.policyDigest,
+    };
   }
 
   async function callTool(
@@ -251,17 +260,32 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
     const toolName = String(name ?? '') as ErpMcpToolName;
     const tool = toolByName.get(toolName);
     if (!ERP_MCP_TOOL_NAMES.includes(toolName) || !tool) {
-      return errorResult(new ErpError(ERP_ERROR_CODES.TOOL_NOT_FOUND, `unknown ERP tool ${name}`));
+      return erpToolResultWithMode(
+        errorResult(new ErpError(ERP_ERROR_CODES.TOOL_NOT_FOUND, `unknown ERP tool ${name}`)),
+        adapter.mode,
+      );
     }
     const args = isRecord(rawArgs) ? rawArgs : {};
     const gate = await authorizeToolCall(tool, args, context);
-    if (gate.kind === 'denied') return errorResult(gate.error);
-    if (!context.actor) return errorResult(new ErpError(ERP_ERROR_CODES.AUTHORIZATION_UNAVAILABLE, 'no server-side actor is configured'));
-    return adapter.callTool(tool.name, args, {
+    // F-02：工具门拒绝也带 adapterMode/fixture（未触达 Adapter，fixture 恒为 null）。
+    if (gate.kind === 'denied') return erpToolResultWithMode(errorResult(gate.error), adapter.mode);
+    if (!context.actor) {
+      return erpToolResultWithMode(
+        errorResult(new ErpError(ERP_ERROR_CODES.AUTHORIZATION_UNAVAILABLE, 'no server-side actor is configured')),
+        adapter.mode,
+      );
+    }
+    // F-03：把工具门 Decision 透传给读/计算工具审计（写工具仍用写门 Decision 落审计）。
+    const result = await adapter.callTool(tool.name, args, {
       actor: context.actor,
       approvalId: context.approvalId ?? (typeof args.approvalId === 'string' ? args.approvalId : null),
       requestId: context.requestId,
+      decisionId: gate.decisionId,
+      policyVersion: gate.policyVersion,
+      policyDigest: gate.policyDigest,
     });
+    // F-02：成功路径同样统一 `_meta.adapterMode` + `fixture`（Adapter 已带，这里保证幂等/一致）。
+    return erpToolResultWithMode(result, adapter.mode);
   }
 
   async function handleOne(message: unknown, context: ErpMcpCallContext): Promise<ErpMcpJsonRpcResponse | null> {

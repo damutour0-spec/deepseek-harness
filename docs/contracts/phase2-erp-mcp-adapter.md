@@ -275,6 +275,8 @@ tools/call
       · 写失败 → fail-closed（AUTHORIZATION_UNAVAILABLE，工具不执行）
   → DENY → ERP_TOOL_DENIED（403；PDP 不可用/未认证 → ERP_AUTHORIZATION_UNAVAILABLE 503）
   → PERMIT → Adapter.callTool(...)
+      · 工具门 decisionId/policyVersion/policyDigest 作为调用上下文透传；
+        读/计算工具把它们写入自己的 ERP 审计事件（task-72/F-03）
       · 写工具再走写门：action=erp.update_work_order_status、resource=erp.work-order:<workOrderNo>
         （task-67 既有链：PDP + 审批 + 幂等 + 审计；写门 Decision 同样落库）
 ```
@@ -295,14 +297,40 @@ DATABASE_URL=postgres://...                       # 必填：policy + authorizat
 ERP_MCP_ACTOR_KIND=service                        # human|node|service|runtime（默认 service）
 ERP_MCP_ACTOR_SUBJECT=<服务主体 id>               # 必填（否则工具调用 fail-closed）
 ERP_MCP_ACTOR_TENANT=<tenant id>                  # 必填
-ERP_MCP_ACTOR_ROLES=kitting-operator              # 逗号分隔；PDP 以角色 subject 匹配 policy
+ERP_MCP_ACTOR_ROLES=erp-operator                  # F-04 工具门基线角色（human/service）；其他角色需 DB allow
 ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 adapterMode='mock'
 ```
+
+- F-04：`erp-operator` 已由 `pdp.ts` 基线登记为工具门 allow（human/service），E2E 无需 DB 种子；
+  写门仍按 §14.3 登记；node/runtime 身份仍需具体主体的 DB allow。
 
 - DSH/客户端以 MCP stdio server 配置项启动上述命令；`initialize`→`tools/list` 可在无 actor/无数据库时用于发现，
   但 `tools/call` 必须满足 actor + 决策库，否则 fail-closed；
 - **真实 DSH GUI 内 MCP server 注册 NOT RUN**（需要修改用户 profile/宿主配置，不在本卡授权目录）；
   协议级发现/调用已由 `p07-erp-mcp-decisions-db.test.mjs` 的子进程测试证明。
+
+### 4.8 工具结果统一模式标注（task-72 / QA F-02）
+
+所有 `tools/call` 结果（成功、ERP 工具错误、工具门拒绝、未知工具）都带模式标识，additive：
+
+```json
+{
+  "isError": true,
+  "structuredContent": {
+    "error": { "domain": "erp", "code": "ERP_NOT_FOUND", "message": "...", "status": 404, "retryable": false,
+               "details": { "workOrderNo": "WO-...", "adapterMode": "mock" } },
+    "_meta": { "adapterMode": "mock", "fixture": null }
+  },
+  "content": [{ "type": "text", "text": "{...与 structuredContent 相同...}" }]
+}
+```
+
+- `_meta.adapterMode` 恒为 `mock` / `real`（取自 Adapter 实际模式，不是配置猜测）；
+- `_meta.fixture`：成功结果取顶层 `fixture`（如 `kitted`）；错误结果只在错误 `details` 已有字符串 fixture 时回填；
+  未命中任何 fixture，或未触达 Adapter（授权拒绝/未知工具）时为 `null` —— **不伪造 fixture**；
+- 错误结果另在 `error.details.adapterMode` 标注；`details` 其余字段与既有形状兼容；
+- 直接调用库面 `adapter.callTool()` 也返回同样 `_meta`（MCP/嵌入方同一形状）；
+- 该字段用于可观测性，不参与授权/审计判定；审计事实仍以 `erp_audit_event.adapter_mode` 为准。
 
 ---
 
@@ -398,8 +426,16 @@ ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 ad
 - outcome：`SUCCEEDED` / `DENIED` / `FAILED` / `UNCHANGED` / `ATTEMPTED`（映射到既有 `AUDIT_OUTCOMES` 的词表）；
 - `payloadHash=sha256(canonicalJson({type,adapterMode,workOrderNo,idempotencyKey,detail}))`；detail 只含安全事实；
 - **写前审计失败 → 不调用 ERP**；写后审计失败 → 返回 `ERP_AUDIT_UNAVAILABLE`（不报成功；ERP 状态可能已变，需对账）；
-- `PEP Decision` 的 `decisionId/policyVersion/policyDigest` 写入审计事件；
-  **task-68 起同时写 `authorization_decisions`**（§6.8）：ERP 审计链是执行事实，决策表是授权事实，二者用 `decisionId` / `request_id` 交叉可追溯。
+- Decision 事实写入审计事件（task-68 起同时写 `authorization_decisions`，二者用 `decisionId` / `request_id` 交叉可追溯）：
+
+  | 工具 | 审计 `decision_id` 来源 | 可 join 的决策行 |
+  |---|---|---|
+  | 3 个读工具 + `eaagp.check_kitting` | 工具门 `erp.tool.invoke` Decision（task-72/F-03 透传） | `authorization_decisions.environment->>'pdpDecisionId'`，join=1 |
+  | `erp.update_work_order_status` | 写门 `erp.update_work_order_status` Decision（task-67 既有） | 写门决策行；`ATTEMPTED`/`SUCCEEDED` 两条共享同一 decisionId |
+
+  - 读/计算工具一次调用 = 1 条工具门决策行 + 1 条 ERP 审计事件（`decision_id` 非空）；
+  - 工具门拒绝不触达 Adapter → 只有决策行、无 ERP 审计事件；未知工具/前置参数错误同样无决策行/审计；
+  - 直接调用 Adapter（无工具门）时 `decision_id=''`，**不伪造** Decision。
 - **持久化（task-69）**：两个实现共用同一端口与 `payloadHash` 公式：
   | 实现 | 适用 | 事实存放 |
   |---|---|---|
@@ -427,7 +463,8 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 
 ### 6.7 Mock 诚实性
 
-- 工具输出恒带 `adapterMode`；mock 另带 `fixture`；
+- 工具输出（含错误结果）恒带 `adapterMode`，并在 `structuredContent._meta` 统一给出（§4.8）；
+  mock 另带 `fixture`（可确定时；错误路径未命中 fixture 时为 `null`，不伪造）；
 - 生产默认禁止 mock（`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`）；
 - 测试文件/报告明确标注 mock；**mock 结果不作为真实 ERP 验收**。
 
@@ -498,11 +535,12 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 错误 JSON 形状（MCP `structuredContent.error`）：
 
 ```json
-{ "domain": "erp", "code": "ERP_STATUS_TRANSITION_DENIED", "message": "...", "status": 409, "retryable": false, "details": { "workOrderNo": "...", "fromStatus": "5", "targetStatus": "4" } }
+{ "domain": "erp", "code": "ERP_STATUS_TRANSITION_DENIED", "message": "...", "status": 409, "retryable": false, "details": { "workOrderNo": "...", "fromStatus": "5", "targetStatus": "4", "adapterMode": "mock" } }
 ```
 
 - `retryable` 仅表示“只读请求可以自动重试”；写操作不自动重试；
-- `details` 只放安全事实（工单号/状态/操作名/上游状态码），不含凭证或响应正文。
+- `details` 只放安全事实（工单号/状态/操作名/上游状态码 + `adapterMode`），不含凭证或响应正文；
+- 错误结果另带 `structuredContent._meta = { adapterMode, fixture }`（task-72/F-02；fixture 不可确定时为 `null`，见 §4.8）。
 
 ---
 
@@ -596,9 +634,11 @@ prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Ski
 
 1. **PDP Decision 落库已闭合（task-68）**：原“未写 `authorization_decisions`”偏差关闭；决策 id 用 `ad_erp_*`（内容寻址），
    `decision` 采用 PDP effect `PERMIT`/`DENY`（与 route-PEP 行同口径，区别于 E-01 的 `ALLOW`/`DENY`）。
-2. **工具门策略基线已登记（task-69）**：新增工具门 action `erp.tool.invoke`（不在 canonical action-registry，领域内 action 字符串）。
-   `pdp.ts` 的 `BUILTIN_ERP_TOOL_POLICY_ROWS` 为 `admin`/`tenant-gateway-admin`/`tenant-admin` 登记 `erp-tool:*` 显式 allow
+2. **工具门策略基线已登记（task-69 / task-72）**：新增工具门 action `erp.tool.invoke`（不在 canonical action-registry，领域内 action 字符串）。
+   `pdp.ts` 的 `BUILTIN_ERP_TOOL_POLICY_ROWS` 为 `admin`/`tenant-gateway-admin`/`tenant-admin`（human）以及
+   `erp-operator`（human/service，task-72/F-04 E2E 身份）登记 `erp-tool:*` 显式 allow
    （policy-as-code，随代码发布生效）；**普通角色仍默认拒绝**，需按 §14.3 在 DB 登记 allow；显式 deny 仍优先。
+   `erp-operator` 不进入会话只读基线，node/runtime 身份仍不命中基线。
    写门 `erp.update_work_order_status` **不**在该基线内（保持 task-67 语义：DB policy + 审批钩子）。
 3. **ERP 审计 sink 持久化（task-69）**：`createDbErpAuditSink(db)` 写 `erp_audit_event`（migration-v56，哈希链 + 幂等），
    由 `createErpMcpRuntime` 在 `db` 存在时默认为 Adapter 注入；内存 sink 仅保留 mock/测试用途（偏差 #5 关闭）。
@@ -611,6 +651,11 @@ prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Ski
 8. **Mock fixture 为测试数据**：4 个主 fixture（齐套/缺料/已是4/5+）+ 1 个未产生备料档；不代表真实业务数据。
 9. **stdio actor 来自受信环境变量**：stdio 进程由 supervisor（DSH）拉起，actor 只能由进程环境注入；
    不额外做进程内签名校验（受信边界 = 本机进程启动权限），部署时应由 supervisor 控制 env 与可执行路径。
+10. **读/计算工具审计 `decision_id`（task-72/F-03）**：工具门 Decision 经 MCP server 透传到 Adapter 上下文并写入
+    `erp_audit_event.decision_id`；契约 §6.5/§14.4 的 join 对 5 个工具均成立（4 个读/计算工具 join=1；写工具 join 到写门行）。
+    无工具门的直接 Adapter 调用仍为空（不伪造 Decision）。
+11. **E2E 身份（task-72/F-04）**：`erp-operator` 是 E2E/Agent 专用**工具门**角色（human/service 均可），不是通用管理员；
+    node/runtime 仍需 DB `policy` 显式 allow；会话只读基线不变；租户隔离沿用 actor 租户 + `data_scope` 语义。
 
 ---
 
@@ -634,13 +679,13 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 
 | 套件 | 覆盖 |
 |---|---|
-| `p07-erp-adapter-mock.test.mjs`（11） | 工具面/字段映射/img23 过滤/仓库过滤/齐套/缺料/不存在/未产生备料档/5+ 拒绝/已是4 unchanged/写越权（无授权器/显式 deny/无策略）/审批/幂等重放与冲突/审计链自校验/纯计算 |
+| `p07-erp-adapter-mock.test.mjs`（12） | 工具面/字段映射/img23 过滤/仓库过滤/齐套/缺料/不存在/未产生备料档/5+ 拒绝/已是4 unchanged/写越权（无授权器/显式 deny/无策略）/审批/幂等重放与冲突/审计链自校验/纯计算；F-02 mock 错误结果 `_meta.adapterMode`+fixture 标注 |
 | `p07-erp-adapter-negative.test.mjs`（11） | 配置安全（真机缺参/明文凭证/生产 mock 守卫）/SecretRef 与凭证不泄漏/超时/401/读重试/写不重试/写假成功/写失败不改状态/审计 fail-closed（写前/写后）/限流/非 JSON |
 | `p07-erp-kitting-skill.test.mjs`（7） | Ontology 资产 READY/确定性 digest/P0-4 全链（BuildArtifact→落盘→prompt→读取→Skill）/齐套输出/缺料不改状态/5+·未备料·审批·越权负向/Ontology 不匹配 fail-closed |
-| `p07-erp-mcp-transport.test.mjs`（13） | MCP protocol（initialize/tools-list/call/ping/未知/非法/batch）/读工具 allow·deny/写工具工具门+写门+审批/决策 id 内容寻址与 ON CONFLICT/生产装配路由与 401/HTTP inject/GET 405/stdio 发现与无 actor fail-closed |
-| `p07-erp-mcp-decisions-db.test.mjs`（6） | 真实 Postgres：读 allow/deny 落行、写工具两行 PERMIT 且与 ERP 审计 decisionId 交叉、审批缺失不写、`ON CONFLICT` inserted=false、stdio 真入口 + 真 DB 发现/调用/落行 |
+| `p07-erp-mcp-transport.test.mjs`（14） | MCP protocol（initialize/tools-list/call/ping/未知/非法/batch）/读工具 allow·deny/写工具工具门+写门+审批/决策 id 内容寻址与 ON CONFLICT/生产装配路由与 401/HTTP inject/GET 405/stdio 发现与无 actor fail-closed；F-02 成功·错误·拒绝·未知工具统一模式标注 |
+| `p07-erp-mcp-decisions-db.test.mjs`（8） | 真实 Postgres：读 allow/deny 落行、写工具两行 PERMIT 且与 ERP 审计 decisionId 交叉、审批缺失不写、`ON CONFLICT` inserted=false、stdio 真入口 + 真 DB 发现/调用/落行；F-03 4 个读/计算工具审计 `decision_id` join=1；F-04 `service/erp-operator` stdio 身份基线 PERMIT |
 | `p07-erp-dist-assets.test.mjs`（2） | 真实构建后 dist 资产字节一致、dist 模块定位并编译相同 digest、Dockerfile/package.json 构建契约 |
-| `p07-erp-tool-policy.test.mjs`（7，task-69） | 基线行形状与 action 防漂移、管理员读/写工具 allow（空 DB）、写门保持 DB-only、无角色/普通成员/node/service deny、`data_scope` 跨租户 deny、显式 deny 优先、基线进入 policyDigest |
+| `p07-erp-tool-policy.test.mjs`（9，task-69 + task-72/F-04） | 基线行形状与 action 防漂移、管理员读/写工具 allow（空 DB）、写门保持 DB-only、无角色/普通成员/管理员角色 service·node deny、`data_scope` 跨租户 deny、显式 deny 优先、基线进入 policyDigest；F-04 `erp-operator`（human/service）工具门 allow、node/无角色 deny |
 | `p07-erp-audit-db.test.mjs`（7，task-69） | 真实 Postgres + migration-v56：迁移可重入、哈希链/`payloadHash` 同公式、append 幂等、sink 实例隔离（进程重启）、按租户/工单查询、写工具审计与 `authorization_decisions` decisionId 交叉、篡改检测 |
 
 > 以上 ERP 数据均为 **mock/fake transport/假策略库** 证据；决策落库用例使用真实 Postgres + 真实迁移。
@@ -655,6 +700,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | 2026-11-25 | P0-7（task-67）首次落地：5 工具 + mock 默认 + real 基础设施 + PDP/审批/幂等/审计写链 + `ontology.erp-kitting@0.2.0` + 齐套 Skill + 契约/测试/证据；真实 ERP 联调 NOT RUN |
 | 2026-11-25 | task-68 前置闭合：MCP HTTP（`POST /api/v1/integrations/erp/mcp`）与 stdio 传输 + 生产注册；读/写工具统一工具门 PDP（`erp.tool.invoke` / `erp-tool:<tool>`）+ 写门 Decision 落 `authorization_decisions`（`ad_erp_*` + `ON CONFLICT`）；`erp-assets/**` 随 dist 打包（build 脚本 + Dockerfile 硬门禁）；新增 `ERP_TOOL_DENIED`；新增 3 个测试套件（21 用例） |
 | 2026-11-25 | task-69 前置闭合：①工具门策略基线 `BUILTIN_ERP_TOOL_POLICY_ROWS`（admin/tenant-gateway-admin/tenant-admin → `erp.tool.invoke`/`erp-tool:*` allow，默认拒绝与写门语义不变；工具门 `scope`=actor 租户以支持跨租户 `data_scope`）；②ERP 审计持久化 `erp_audit_event`（migration-v56，哈希链 + 幂等 + 按租户/工单查询 + 整链 verify）+ runtime 默认注入 DB sink；③契约 §14.3/§14.4/§14.5 与 `docs/ops/p0-7-deploy-runbook.md`；新增 2 个测试套件（14 用例）；真实 ERP/外部 WORM 锚点 NOT RUN |
+| 2026-11-25 | task-72（QA P0-7 前置）：F-02 所有工具结果（成功/错误/工具门拒绝/未知工具）统一 `_meta.adapterMode`+`fixture`、错误 `details.adapterMode`；F-03 工具门 Decision 透传读/计算工具审计，5 工具 `decision_id ↔ pdpDecisionId` join 成立（读/计算 join=1，写工具 join 写门行）；F-04 新增 `erp-operator` 工具门基线（human/service，node/runtime 不放宽，会话只读基线不变）与 stdio E2E 身份 env；新增 5 个测试用例；空表 policyVersion 变为 `pol_9b4b303d0e2887cd` |
 
 ---
 
@@ -693,6 +739,23 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 `admin` / `tenant-gateway-admin` / `tenant-admin` 登记 `erp.tool.invoke` + `erp-tool:*` 的显式 allow；
 仍只对 `kind=human` 且带 JWT 租户成员的主体生效，普通成员/其他角色/node/service 不继承。
 
+**E2E 服务身份（task-72/F-04，随代码发布生效）**：同一基线为 `erp-operator` 登记 `erp.tool.invoke` + `erp-tool:*` allow，
+对 **human 与 service** 生效；`erp-operator` **不**进入会话只读基线，node/runtime 仍不继承。
+E2E stdio（DSH/本地）按以下 env 指定身份（actor 只来自进程环境，不接受 MCP 请求体自报）：
+
+```text
+DATABASE_URL=postgres://...                       # 必填：policy + authorization_decisions + erp_audit_event
+ERP_MCP_ACTOR_KIND=service
+ERP_MCP_ACTOR_SUBJECT=erp-service
+ERP_MCP_ACTOR_TENANT=tenant-a
+ERP_MCP_ACTOR_ROLES=erp-operator
+ERP_ADAPTER_MODE=mock                             # mock 窗口；真机窗口改 real + ERP_BASE_URL/SecretRef
+```
+
+- 该身份只解决**工具门** allow；写工具仍需 §14.3 的写门 DB allow（`erp.work-order:*`）+ 审批；
+- 租户隔离保持：决策/审计的租户取 actor 租户，`data_scope` 限定的 DB allow 只在同租户命中；
+- E2E 若改用 node mTLS 身份，仍需按下方 SQL 为**具体主体**登记 DB allow（基线不放宽 node）。
+
 **普通角色仍需 DB 登记（示例 SQL，需按真实角色/租户评审后执行）**：
 
 ```sql
@@ -716,9 +779,11 @@ VALUES ('contractor', 'erp-tool:*', 'erp.tool.invoke', NULL, 'deny');
 - 非管理员未登记工具门 allow → 所有工具默认拒绝（含读，`NO_MATCHING_POLICY`）；
   `eaagp.check_kitting` 也是工具（同样需要 `erp-tool:eaagp.check_kitting` 或通配）；
 - 写门 `erp.update_work_order_status` **不在**基线内：DB policy + 审批钩子仍是唯一来源（task-67 语义不变）；
-- **policyDigest 变化（task-69）**：基线行按 `builtin:<subject>:<action>:<resource>` 进入 `policyDigest/policyVersion`。
+- **policyDigest 变化（task-69 / task-72）**：基线行按 `builtin:<subject>:<action>:<resource>` 进入 `policyDigest/policyVersion`。
   同一份 DB `policy` 内容下，空表摘要由 task-68 时代的 `sha256:9b7af5…`（`pol_9b7af5593095eb7f`）
-  变为 `sha256:3bf27f1124c14219d761297b7c3334e3031ace6808797584a8ceeaae1358da27`（`pol_3bf27f1124c14219`）。
+  变为 `sha256:3bf27f1124c14219d761297b7c3334e3031ace6808797584a8ceeaae1358da27`（`pol_3bf27f1124c14219`，task-69）；
+  task-72 新增 `erp-operator` 行后为 `sha256:9b4b303d0e2887cd8a2acbad6d77478f43a4d08313b32984fb314eb390b39832`
+  （`pol_9b4b303d0e2887cd`）。
   影响：Decision 缓存按 digest 失效（自然 miss，无需手工清理）；新写入的 `authorization_decisions.policy_version/policy_digest`
   使用新值；历史决策行**不回填**（追加表，保持当时策略快照）；
 - 决策行落 `authorization_decisions`（治理面库）；ERP 审计落 `erp_audit_event`（§14.4）。
@@ -736,6 +801,7 @@ VALUES ('contractor', 'erp-tool:*', 'erp.tool.invoke', NULL, 'deny');
 - 查询/验证 API：`listErpAuditEvents(db, {tenantId, workOrderNo, eventType, decisionId, limit})`、
   `verifyErpAuditChain(db)`；sink 上对应 `read()` / `verifyChain()`；
 - 与授权事实关联：`erp_audit_event.decision_id`（PDP `dec_*`）↔ `authorization_decisions.environment->>'pdpDecisionId'`；
+  读/计算 4 个工具的 `decision_id` 来自**工具门** Decision（task-72/F-03），写工具来自**写门** Decision；
 - 应用角色只需 INSERT/SELECT（本迁移不授予 UPDATE/DELETE）；**外部审计系统 / WORM 锚点对接 NOT RUN**
   （未写 `audit_checkpoint` 外部锚点，链验证在本库内完成）。
 

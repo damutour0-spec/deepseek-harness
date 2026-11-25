@@ -374,6 +374,25 @@ test('check_kitting 纯计算：缺料/齐套/非法输入（不访问 ERP）', 
   );
 });
 
+test('F-02 mock 错误结果同样带 adapterMode/fixture 标注（成功形态 additive 不变）', async () => {
+  const { adapter } = setup();
+  // 失败路径（生产 QA F-02 复现项：ERP_NOT_FOUND 曾完全不带模式标识）。
+  const missing = await adapter.callTool('erp.query_work_order', { workOrderNo: 'WO-NOT-EXIST-999' }, context());
+  assert.equal(missing.isError, true);
+  assert.equal(missing.structuredContent.error.code, ERP_ERROR_CODES.NOT_FOUND);
+  assert.equal(missing.structuredContent._meta.adapterMode, 'mock');
+  assert.equal(missing.structuredContent._meta.fixture, null, '未命中 fixture 时不得伪造 fixture 名');
+  assert.equal(missing.structuredContent.error.details.adapterMode, 'mock');
+  assert.equal(JSON.parse(missing.content[0].text)._meta.adapterMode, 'mock');
+
+  // 成功路径：既有顶层 adapterMode/fixture 保持，另加统一 _meta（additive）。
+  const ok = await adapter.callTool('erp.query_work_order', { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED }, context());
+  assert.equal(ok.structuredContent.adapterMode, 'mock');
+  assert.equal(ok.structuredContent.fixture, 'kitted');
+  assert.deepEqual(ok.structuredContent._meta, { adapterMode: 'mock', fixture: 'kitted' });
+  assert.deepEqual(JSON.parse(ok.content[0].text)._meta, ok.structuredContent._meta);
+});
+
 test('ERP 负向工具输出仍是 MCP 错误结果（不抛传输层）且 details 有界', async () => {
   const { adapter } = setup();
   const result = await adapter.callTool('erp.query_work_order', { workOrderNo: 'not a valid work order number with spaces' }, context());
