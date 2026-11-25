@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "node scripts/assert-node-runtime.mjs",
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-erp-assets.mjs",
     "prestart": "node scripts/assert-node-runtime.mjs",
     "start": "node dist/index.js",
     "migrate": "node scripts/migrate-up.mjs",

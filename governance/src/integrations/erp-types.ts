@@ -174,6 +174,8 @@ export interface ErpWriteAuthorizationRequest {
   reason: string;
   idempotencyKey: string;
   adapterMode: ErpAdapterMode;
+  /** task-68：调用方 requestId（用于 `authorization_decisions.request_id` 与工具门同源）。 */
+  requestId?: string;
 }
 
 export interface ErpWriteAuthorizationDecision {

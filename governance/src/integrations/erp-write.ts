@@ -82,8 +82,11 @@ export interface ErpPdpAuthorizerOptions {
   resource?: (workOrderNo: string) => string;
 }
 
-/** 把 ERP actor 投影为 PDP 认证上下文（身份只来自服务端，不接受请求体自报）。 */
-function principalAuthContext(actor: ErpActor): Record<string, unknown> {
+/**
+ * 把 ERP actor 投影为 PDP 认证上下文（身份只来自服务端，不接受请求体自报）。
+ * task-68：导出给工具级授权复用，避免两份投影语义漂移。
+ */
+export function principalAuthContext(actor: ErpActor): Record<string, unknown> {
   if (actor.kind === 'node') return { nodeId: actor.subjectId, tenantId: actor.tenantId, roles: actor.roles ?? [] };
   if (actor.kind === 'service') return { serviceId: actor.subjectId, serviceTenantId: actor.tenantId, roles: actor.roles ?? [] };
   if (actor.kind === 'runtime') {
@@ -433,6 +436,8 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           reason,
           idempotencyKey,
           adapterMode: deps.adapterMode,
+          // task-68：写门 Decision 落库需要与工具门同一 request_id（可追溯同一调用）。
+          requestId: input.requestId,
         });
         if (decision.effect !== 'PERMIT') {
           const code = decision.reasonCode === 'AUTHORIZATION_UNAVAILABLE' || decision.reasonCode === 'AUTHENTICATION_REQUIRED'

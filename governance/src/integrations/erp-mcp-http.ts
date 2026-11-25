@@ -1,0 +1,222 @@
+/**
+ * EAAGP-PHASE2-P0 / task-68：ERP MCP HTTP 传输（生产 Fastify 注册）。
+ *
+ * 传输选择（按现有依赖/协议，不引入新 SDK）：
+ *   - MCP Streamable HTTP 的 **JSON 响应** 分支：客户端 `POST`（JSON-RPC 2.0）→ `application/json`
+ *     响应；不提供 server→client SSE（`GET` 返回 405 并声明 `allow: POST`）。
+ *     理由：仓库既有依赖是 Fastify + pg，没有 `@modelcontextprotocol/sdk`；本 server 不主动推送
+ *     通知（`tools.listChanged=false`），JSON 分支即可被 MCP 客户端发现与调用，避免为 SSE 引入
+ *     长连接/心跳/背压的运维面（SSE NOT RUN，见契约 §11）。
+ *   - DSH 本地场景另提供 stdio 传输（`erp-mcp-stdio.ts`），同一协议处理器复用。
+ *
+ * 注册与启动安全：
+ *   - 路由在 `buildGovernanceApp()` 中**始终注册**，但 runtime **懒构造**：生产默认 mock 且未显式
+ *     `ERP_ALLOW_MOCK_IN_PRODUCTION` 时，不能让装配期抛错拖垮整个治理面（task-67 边界）；
+ *     首次调用才构造，配置不合法 → JSON-RPC error（fail-closed），不静默降级。
+ *
+ * 身份（会话/工具授权）：
+ *   - 复用 `index.ts` 全局 `onRequest`（JWT / mTLS node / service）注入的 `req.auth`；
+ *   - 传输层把它投影成 `ErpActor`（tenant 必填）；无租户/未认证 → 401，不接受请求体自报 actor；
+ *   - 每个工具调用再做 PDP 工具门 + 决策落库（见 erp-mcp-server.ts / erp-decisions.ts）。
+ *
+ * 契约：docs/contracts/phase2-erp-mcp-adapter.md §4.7。
+ */
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createErpAdapter, type ErpAdapter } from './erp-adapter.js';
+import {
+  createDbErpDecisionRecorder,
+  createDenyAllErpToolAuthorizer,
+  createPdpErpToolAuthorizer,
+  createRecordingErpWriteAuthorizer,
+  type ErpDecisionDb,
+  type ErpDecisionRecorder,
+  type ErpToolAuthorizer,
+} from './erp-decisions.js';
+import { ERP_MCP_HTTP_PATH, createErpMcpServer, toJsonRpcError, type ErpMcpServer } from './erp-mcp-server.js';
+import { ERP_ERROR_CODES, ErpError, toErpError } from './erp-errors.js';
+import { createDenyAllErpWriteAuthorizer, createPdpErpWriteAuthorizer } from './erp-write.js';
+import type { ErpActor, ErpDataSource, ErpWriteAuthorizer } from './erp-types.js';
+
+export { ERP_MCP_HTTP_PATH };
+
+/** 进程内 runtime（一个治理面进程一个 ERP MCP server；mock 数据源随之共享）。 */
+export interface ErpMcpRuntime {
+  server: ErpMcpServer;
+  adapter: ErpAdapter;
+  close(): Promise<void>;
+}
+
+export interface ErpMcpRuntimeOptions {
+  /** 治理面数据库（`policy` + `authorization_decisions`）；null = 无决策存储（工具调用 fail-closed）。 */
+  db: ErpDecisionDb | null;
+  env?: NodeJS.ProcessEnv;
+  nodeEnv?: string;
+  /** 测试/嵌入方可注入（默认从 env 构建 mock/real Adapter）。 */
+  adapter?: ErpAdapter;
+  authorizer?: ErpToolAuthorizer;
+  decisions?: ErpDecisionRecorder;
+  /** 写门授权器（默认 PDP + 记录写门 Decision）。 */
+  writeAuthorizer?: ErpWriteAuthorizer;
+  dataSource?: ErpDataSource;
+}
+
+/**
+ * 创建 ERP MCP runtime：
+ *   工具门（读+写）：PDP ToolAuthorizer + `authorization_decisions` 记录；
+ *   写门：`createPdpErpWriteAuthorizer`（task-67 既有语义）+ 记录写门 Decision。
+ */
+export function createErpMcpRuntime(options: ErpMcpRuntimeOptions): ErpMcpRuntime {
+  const db = options.db ?? null;
+  const authorizer = options.authorizer
+    ?? (db ? createPdpErpToolAuthorizer({ db }) : createDenyAllErpToolAuthorizer('NO_DECISION_STORE'));
+  const decisions = options.decisions ?? (db ? createDbErpDecisionRecorder(db) : null);
+  const writeAuthorizer = options.writeAuthorizer
+    ?? (db
+      ? createRecordingErpWriteAuthorizer(createPdpErpWriteAuthorizer({ db }), { db })
+      : createDenyAllErpWriteAuthorizer('NO_DECISION_STORE'));
+  const adapter = options.adapter ?? createErpAdapter({
+    env: options.env,
+    nodeEnv: options.nodeEnv,
+    authorizer: writeAuthorizer,
+    dataSource: options.dataSource,
+  });
+  const server = createErpMcpServer({ adapter, authorizer, decisions });
+  return {
+    server,
+    adapter,
+    async close() {
+      await server.close();
+    },
+  };
+}
+
+/**
+ * 服务端认证上下文 → ERP actor。只取 `req.auth`（JWT/mTLS 已认证）；
+ * 无租户（例如 AUTH_DISABLED dev 身份）→ null（调用方 401，不猜租户）。
+ */
+export function erpActorFromAuth(auth: unknown): ErpActor | null {
+  if (!auth || typeof auth !== 'object') return null;
+  const context = auth as Record<string, unknown>;
+  const readString = (key: string): string => (typeof context[key] === 'string' ? String(context[key]).trim() : '');
+  const roles = Array.isArray(context.roles)
+    ? context.roles.filter((role): role is string => typeof role === 'string')
+    : [];
+  const tenantCandidates = [
+    readString('tenantId'),
+    readString('serviceTenantId'),
+    readString('defaultTenantId'),
+    Array.isArray(context.tenantIds) && typeof context.tenantIds[0] === 'string' ? context.tenantIds[0] : '',
+  ];
+  const tenantId = tenantCandidates.find((value) => value.length > 0) ?? '';
+  if (!tenantId) return null;
+  const nodeId = readString('nodeId');
+  if (nodeId) return { subjectId: nodeId, tenantId, kind: 'node', roles };
+  const serviceId = readString('serviceId');
+  if (serviceId) return { subjectId: serviceId, tenantId, kind: 'service', roles };
+  const userId = readString('userId');
+  if (!userId) return null;
+  return { subjectId: userId, tenantId, kind: context.kind === 'runtime' ? 'runtime' : 'human', roles };
+}
+
+export interface ErpMcpHttpOptions {
+  path?: string;
+  /** 测试注入：替代 env 构建的 runtime（必须仍实现同一授权/落库语义才可当证据）。 */
+  createRuntime?: () => ErpMcpRuntime | Promise<ErpMcpRuntime>;
+}
+
+const unauthorizedBody = (): Record<string, unknown> => ({
+  jsonrpc: '2.0',
+  id: null,
+  error: {
+    code: -32001,
+    message: 'an authenticated ERP actor with a tenant is required (server-side identity only)',
+    data: { code: ERP_ERROR_CODES.AUTHORIZATION_UNAVAILABLE },
+  },
+});
+
+/**
+ * 注册 ERP MCP HTTP 路由（生产 `buildGovernanceApp()` 调用）。
+ * 路由不在 `ROUTE_SECURITY_REGISTRY` 中：授权由本模块按工具调用求值（不经过 route-PEP 白名单），
+ * 避免为新增 action 修改 P0-1..P0-6 冻结的 action-registry/route-security 契约。
+ */
+export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, options: ErpMcpHttpOptions = {}): void {
+  const path = options.path ?? ERP_MCP_HTTP_PATH;
+  let runtime: ErpMcpRuntime | null = null;
+  let runtimeFailure: ErpError | null = null;
+  let pending: Promise<ErpMcpRuntime> | null = null;
+
+  async function getRuntime(): Promise<ErpMcpRuntime> {
+    if (runtime) return runtime;
+    if (runtimeFailure) throw runtimeFailure;
+    if (!pending) {
+      pending = Promise.resolve()
+        .then(() => (options.createRuntime ? options.createRuntime() : createErpMcpRuntime({ db: pool })))
+        .then((created) => {
+          runtime = created;
+          return created;
+        })
+        .catch((error: unknown) => {
+          runtimeFailure = toErpError(error, ERP_ERROR_CODES.CONFIG_INVALID);
+          throw runtimeFailure;
+        })
+        .finally(() => {
+          pending = null;
+        });
+    }
+    return pending;
+  }
+
+  app.post(path, async (req: FastifyRequest, reply: FastifyReply) => {
+    const actor = erpActorFromAuth((req as { auth?: unknown }).auth);
+    if (!actor) return reply.code(401).send(unauthorizedBody());
+
+    let active: ErpMcpRuntime;
+    try {
+      active = await getRuntime();
+    } catch (error) {
+      const erpError = toErpError(error);
+      return reply.code(503).send({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32002, message: 'ERP MCP server is not available', data: erpError.toJSON() },
+      });
+    }
+
+    const requestId = typeof (req as { id?: unknown }).id === 'string' && (req as { id: string }).id
+      ? (req as { id: string }).id
+      : randomUUID();
+    let response;
+    try {
+      response = await active.server.handle(req.body, { actor, requestId });
+    } catch (error) {
+      return reply.code(500).send(toJsonRpcError(null, error));
+    }
+    if (response === null) return reply.code(202).send();
+    reply.header('cache-control', 'no-store');
+    return reply.code(200).send(response);
+  });
+
+  // Streamable HTTP 的 SSE 分支不提供：显式 405，避免客户端误以为有长连接。
+  for (const method of ['GET', 'DELETE'] as const) {
+    app.route({
+      method,
+      url: path,
+      handler: async (_req: FastifyRequest, reply: FastifyReply) => reply
+        .code(405)
+        .header('allow', 'POST')
+        .send({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32000, message: 'this ERP MCP endpoint accepts POST JSON-RPC only (no SSE stream)' },
+        }),
+    });
+  }
+
+  app.addHook('onClose', async () => {
+    const active = runtime;
+    runtime = null;
+    runtimeFailure = null;
+    if (active) await active.close();
+  });
+}

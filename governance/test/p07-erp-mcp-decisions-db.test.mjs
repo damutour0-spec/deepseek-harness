@@ -1,0 +1,334 @@
+// P0-7 前置 / task-68 交付 2：ERP MCP 决策「真落库」——真实 Postgres + 真实 PDP + 真实迁移。
+//
+// 覆盖：
+//   1) 读工具 allow/deny → `authorization_decisions` 行（PERMIT / DENY，resource=`erp-tool:<tool>`）；
+//   2) 写工具 → 工具门 + 写门两行（同一 request_id；写门 resource=`erp.work-order:<no>`），
+//      写门 `environment.pdpDecisionId` 与 ERP 审计事件的 decisionId 交叉可追溯；
+//   3) 内容寻址 id + `ON CONFLICT (id) DO NOTHING`：真库上同请求重放不新增行（`inserted=false`）；
+//   4) stdio 真入口 + 真 DATABASE_URL：MCP 客户端可发现 5 工具并调用读工具，
+//      决策行以 MCP stdio request_id（`mcp-stdio:<n>`）落库 —— DSH 侧 MCP 发现/调用的协议级证据。
+//
+// 真实性边界：ERP 仍是 mock fixture（输出 adapterMode='mock'，不是真实 ERP 验收）；
+// 真实 ERP 联调 / 真实 DSH GUI 内 MCP 注册 NOT RUN。
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test, { after, before } from 'node:test';
+import EmbeddedPostgres from 'embedded-postgres';
+import { Client, Pool } from 'pg';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const GOVERNANCE_DIR = join(HERE, '..');
+const STDIO_ENTRY = join(GOVERNANCE_DIR, 'src/integrations/erp-mcp-stdio.ts');
+const DB = 'mfg_p07_erp_mcp_decisions_test';
+const USER = 'mfg';
+const PASS = 'mfg';
+const PG_DIR = join(HERE, `../.pgdata-test-p07-erp-mcp-${process.pid}`);
+
+const {
+  ERP_ERROR_CODES,
+  ERP_MCP_PROTOCOL_VERSION,
+  ERP_MOCK_FIXTURE_IDS,
+  ERP_TOOL_ACTION,
+  createErpMcpRuntime,
+  createErpMockDataSource,
+  erpDecisionIdOf,
+  erpToolResource,
+  erpWorkOrderResource,
+  recordErpDecision,
+} = await import('../src/integrations/erp-index.ts');
+
+const ACTOR = { subjectId: 'u-mcp-db', tenantId: 'tenant-a', kind: 'human', roles: ['kitting-operator'] };
+
+let epg;
+let pool;
+let runtime;
+let dataSource;
+let databaseUrl;
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+}
+
+async function applyMigrations(client) {
+  const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
+  const { migrations } = await import('../db/migrations.mjs');
+  for (const file of migrations) {
+    const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
+    for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) await client.query(statement);
+  }
+}
+
+async function seedPolicy(client) {
+  const rows = [
+    // 工具门：读+写工具都要求显式 allow。
+    ['kitting-operator', 'erp-tool:*', ERP_TOOL_ACTION, 'allow'],
+    // 写门：既有 task-67 写授权（工单资源）。
+    ['kitting-operator', 'erp.work-order:*', 'erp.update_work_order_status', 'allow'],
+    // 显式 deny（deny 优先）。
+    ['blocked-operator', 'erp-tool:*', ERP_TOOL_ACTION, 'deny'],
+  ];
+  for (const [subject, resource, action, effect] of rows) {
+    await client.query(
+      'INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,$3,NULL,$4)',
+      [subject, resource, action, effect],
+    );
+  }
+}
+
+const decisionRows = (requestId) => pool.query(
+  `SELECT id, subject, resource, action, decision, reason, tenant_id, subject_kind, request_id,
+          policy_version, policy_digest, environment, obligations
+     FROM authorization_decisions WHERE request_id = $1 ORDER BY action`,
+  [requestId],
+).then((result) => result.rows);
+
+function toolCall(name, args, context) {
+  return runtime.server.handle(
+    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+    context,
+  );
+}
+
+before(async () => {
+  const port = await freePort();
+  epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
+  await epg.initialise();
+  await epg.start();
+  await epg.createDatabase(DB);
+  const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  await client.connect();
+  try {
+    await applyMigrations(client);
+    await seedPolicy(client);
+  } finally {
+    await client.end();
+  }
+  databaseUrl = `postgres://${USER}:${PASS}@localhost:${port}/${DB}`;
+  pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 8 });
+  dataSource = createErpMockDataSource();
+  runtime = createErpMcpRuntime({
+    db: pool,
+    dataSource,
+    env: { ERP_ADAPTER_MODE: 'mock', ERP_REQUIRE_WRITE_APPROVAL: 'true', NODE_ENV: 'test' },
+    nodeEnv: 'test',
+  });
+});
+
+after(async () => {
+  await runtime?.close().catch(() => {});
+  await pool?.end().catch(() => {});
+  await epg?.stop().catch(() => {});
+  try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+});
+
+test('读工具 allow → authorization_decisions 真库行（PERMIT；tenant/subject/action/reason/policy/requestId）', async () => {
+  const requestId = 'db-request-read-allow';
+  const result = await toolCall('erp.query_work_order', { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED }, { actor: ACTOR, requestId });
+  assert.equal(result.result.isError, false, JSON.stringify(result.result.structuredContent));
+  assert.equal(result.result.structuredContent.adapterMode, 'mock');
+
+  const rows = await decisionRows(requestId);
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.match(row.id, /^ad_erp_[0-9a-f]{32}$/);
+  assert.equal(row.subject, 'u-mcp-db');
+  assert.equal(row.tenant_id, 'tenant-a');
+  assert.equal(row.subject_kind, 'human');
+  assert.equal(row.resource, erpToolResource('erp.query_work_order'));
+  assert.equal(row.action, ERP_TOOL_ACTION);
+  assert.equal(row.decision, 'PERMIT');
+  assert.equal(row.reason, 'EXPLICIT_ALLOW');
+  assert.match(row.policy_version, /^pol_[0-9a-f]{16}$/);
+  assert.match(row.policy_digest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(row.environment.toolName, 'erp.query_work_order');
+  assert.equal(row.environment.toolKind, 'read');
+  assert.equal(row.environment.adapterMode, 'mock');
+  assert.equal(row.environment.source, 'p07.erp.mcp');
+});
+
+test('读工具 deny（显式 deny 优先）→ DENY 行；不触达 Adapter', async () => {
+  const requestId = 'db-request-read-deny';
+  const actor = { ...ACTOR, subjectId: 'u-blocked', roles: ['blocked-operator'] };
+  const result = await toolCall('erp.query_work_order', { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED }, { actor, requestId });
+  assert.equal(result.result.isError, true);
+  assert.equal(result.result.structuredContent.error.code, ERP_ERROR_CODES.TOOL_DENIED);
+  const rows = await decisionRows(requestId);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].decision, 'DENY');
+  assert.equal(rows[0].reason, 'EXPLICIT_DENY');
+  assert.equal(rows[0].tenant_id, 'tenant-a');
+});
+
+test('写工具 allow → 工具门 + 写门两行 PERMIT（真库），写门 decisionId 与 ERP 审计事件一致', async () => {
+  const requestId = 'db-request-write-allow';
+  const result = await toolCall('erp.update_work_order_status', {
+    workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED,
+    targetStatus: '4',
+    idempotencyKey: 'db-write-allow-1',
+    approvalId: 'appr-db-1',
+  }, { actor: ACTOR, requestId });
+  assert.equal(result.result.isError, false, JSON.stringify(result.result.structuredContent));
+  assert.equal(result.result.structuredContent.changed, true);
+  assert.equal(dataSource.writes, 1);
+
+  const rows = await decisionRows(requestId);
+  assert.equal(rows.length, 2);
+  const toolRow = rows.find((row) => row.action === ERP_TOOL_ACTION);
+  const writeRow = rows.find((row) => row.action === 'erp.update_work_order_status');
+  assert.ok(toolRow && writeRow);
+  assert.equal(toolRow.resource, erpToolResource('erp.update_work_order_status'));
+  assert.equal(writeRow.resource, erpWorkOrderResource(ERP_MOCK_FIXTURE_IDS.KITTED));
+  assert.equal(writeRow.decision, 'PERMIT');
+  assert.equal(writeRow.environment.decisionSource, 'write');
+  assert.equal(writeRow.environment.workOrderNo, ERP_MOCK_FIXTURE_IDS.KITTED);
+
+  const audit = runtime.adapter.auditView();
+  assert.equal(audit.verified.valid, true);
+  const accepted = audit.events.find((event) => event.action === 'erp.work_order.status_change' && event.outcome === 'ACCEPTED');
+  assert.ok(accepted, 'write intent must be audited');
+  assert.equal(accepted.decisionId, writeRow.environment.pdpDecisionId);
+});
+
+test('写工具审批缺失：两行 PERMIT 决策已落库，ERP_WRITE_APPROVAL_REQUIRED，不写 ERP', async () => {
+  const requestId = 'db-request-write-no-approval';
+  const beforeWrites = dataSource.writes;
+  const result = await toolCall('erp.update_work_order_status', {
+    workOrderNo: ERP_MOCK_FIXTURE_IDS.SHORTAGE,
+    targetStatus: '4',
+    idempotencyKey: 'db-write-no-approval-1',
+  }, { actor: ACTOR, requestId });
+  assert.equal(result.result.isError, true);
+  assert.equal(result.result.structuredContent.error.code, ERP_ERROR_CODES.WRITE_APPROVAL_REQUIRED);
+  assert.equal(dataSource.writes, beforeWrites);
+  const rows = await decisionRows(requestId);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((row) => row.decision), ['PERMIT', 'PERMIT']);
+});
+
+test('内容寻址 id + ON CONFLICT：同请求重放返回 inserted=false 且不新增行（真库唯一约束）', async () => {
+  const input = {
+    actor: ACTOR,
+    toolName: 'erp.query_inventory_availability',
+    toolKind: 'read',
+    effect: 'PERMIT',
+    reasonCode: 'EXPLICIT_ALLOW',
+    requestId: 'db-request-idempotent-decisions',
+    decisionId: 'dec_db_test',
+    policyVersion: 'pol_db_test',
+    policyDigest: `sha256:${'a'.repeat(64)}`,
+    adapterMode: 'mock',
+  };
+  const first = await recordErpDecision(pool, input);
+  const second = await recordErpDecision(pool, input);
+  assert.ok(first && second);
+  assert.equal(first.inserted, true);
+  assert.equal(second.inserted, false);
+  assert.equal(first.id, second.id);
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM authorization_decisions WHERE id = $1', [first.id]);
+  assert.equal(rows[0].count, 1);
+  assert.equal(first.id, erpDecisionIdOf({
+    tenantId: ACTOR.tenantId, subject: ACTOR.subjectId, action: ERP_TOOL_ACTION,
+    resource: erpToolResource(input.toolName), decision: 'PERMIT', reason: 'EXPLICIT_ALLOW',
+    idempotencyKey: null, requestId: input.requestId,
+  }));
+});
+
+/* ==================== stdio + 真 DATABASE_URL ==================== */
+
+function spawnStdio(env) {
+  const child = spawn(process.execPath, ['--import', 'tsx', STDIO_ENTRY], {
+    cwd: GOVERNANCE_DIR,
+    env: { ...process.env, ERP_ADAPTER_MODE: 'mock', ...env },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const frames = [];
+  const logs = { stderr: '' };
+  let buffer = '';
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk.toString();
+    for (;;) {
+      const index = buffer.indexOf('\n');
+      if (index < 0) break;
+      const line = buffer.slice(0, index).trim();
+      buffer = buffer.slice(index + 1);
+      if (line) frames.push(JSON.parse(line));
+    }
+  });
+  child.stderr.on('data', (chunk) => { logs.stderr += chunk.toString(); });
+  return { child, frames, logs };
+}
+
+async function waitFor(child, predicate, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`stdio child exited early (code=${child.exitCode})`);
+    const found = predicate();
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('stdio child did not produce the expected frame in time');
+}
+
+test('stdio 真入口 + 真 DB：initialize/tools/list 发现 5 工具，tools/call 成功且决策行落库（mcp-stdio request_id）', async () => {
+  const { child, frames, logs } = spawnStdio({
+    DATABASE_URL: databaseUrl,
+    ERP_MCP_ACTOR_KIND: 'service',
+    ERP_MCP_ACTOR_SUBJECT: 'u-stdio-client',
+    ERP_MCP_ACTOR_TENANT: 'tenant-a',
+    ERP_MCP_ACTOR_ROLES: 'kitting-operator',
+    ERP_REQUIRE_WRITE_APPROVAL: 'true',
+  });
+  try {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: ERP_MCP_PROTOCOL_VERSION } })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'erp.query_work_order', arguments: { workOrderNo: ERP_MOCK_FIXTURE_IDS.KITTED } } })}\n`);
+
+    const init = await waitFor(child, () => frames.find((frame) => frame.id === 1));
+    assert.equal(init.result.protocolVersion, ERP_MCP_PROTOCOL_VERSION);
+    const listed = await waitFor(child, () => frames.find((frame) => frame.id === 2));
+    assert.equal(listed.result.tools.length, 5);
+    const called = await waitFor(child, () => frames.find((frame) => frame.id === 3));
+    assert.equal(called.result.isError, false, JSON.stringify(called.result) + logs.stderr);
+    assert.equal(called.result.structuredContent.adapterMode, 'mock');
+    assert.equal(called.result.structuredContent.fixture, 'kitted');
+
+    const { rows } = await pool.query(
+      `SELECT id, subject, tenant_id, resource, action, decision, reason, request_id, environment
+         FROM authorization_decisions
+        WHERE subject = 'u-stdio-client' AND request_id LIKE 'mcp-stdio:%'
+        ORDER BY decided_at DESC LIMIT 1`,
+    );
+    assert.equal(rows.length, 1, `stdio tool call must persist a decision row; stderr=${logs.stderr}`);
+    const [row] = rows;
+    assert.equal(row.tenant_id, 'tenant-a');
+    assert.equal(row.resource, erpToolResource('erp.query_work_order'));
+    assert.equal(row.action, ERP_TOOL_ACTION);
+    assert.equal(row.decision, 'PERMIT');
+    assert.equal(row.reason, 'EXPLICIT_ALLOW');
+    assert.match(row.request_id, /^mcp-stdio:\d+$/);
+    assert.equal(row.environment.toolName, 'erp.query_work_order');
+    assert.match(logs.stderr, /stdio server ready/);
+    assert.match(logs.stderr, /decisions=database/);
+  } finally {
+    if (child.exitCode === null) {
+      child.stdin.end();
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => { child.kill(); resolve(); }, 5000);
+        child.once('exit', () => { clearTimeout(timer); resolve(); });
+      });
+    }
+  }
+});

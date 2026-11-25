@@ -34,6 +34,8 @@ import { registerRoleDefinitions } from './role-definitions.js';
 import { registerAssetProduction } from './asset-production.js';
 import { registerAssetIdentityRoutes } from './assets/routes.js';
 import { registerToolConnectorRoutes } from './tools/routes.js';
+// EAAGP-PHASE2-P0 / task-68：ERP MCP server 传输（JSON-RPC POST；懒构造，不因 ERP 配置阻断治理面启动）。
+import { registerErpMcpRoutes } from './integrations/erp-mcp-http.js';
 import { registerOntologyGovernanceRoutes } from './ontologies/routes.js';
 import { registerSchemaGovernanceRoutes } from './schemas/routes.js';
 import { registerVariantGovernanceRoutes } from './variants/routes.js';
@@ -172,6 +174,10 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   registerOntologyDelivery(app, pool);
   registerAssetIdentityRoutes(app, pool); // EAAGP-001 S1：/api/v1/assets* 扩展 + asset-shares + asset-audit-events
   registerToolConnectorRoutes(app, pool); // EAAGP-001 S3：Tool 绑定/评估 + Connector 秘密引用/发现/建议/健康
+  // EAAGP-PHASE2-P0 / task-68：ERP MCP server（POST /api/v1/integrations/erp/mcp）。
+  // 工具调用在 handler 内做工具级 PDP + `authorization_decisions` 落库；写工具再走 Adapter 写门（PDP+审批+幂等+审计）。
+  // runtime 懒构造：生产默认 mock 被 `ERP_MOCK_FORBIDDEN_IN_PRODUCTION` 拦截时只影响 MCP 调用，不影响治理面启动。
+  registerErpMcpRoutes(app, pool);
   registerOntologyGovernanceRoutes(app, pool); // EAAGP-001 S5：本体精确版本、import 闭包、映射评审与候选
   registerSchemaGovernanceRoutes(app, pool); // EAAGP-001 S4：Schema 精确版本、方向性验证、字段术语绑定
   registerVariantGovernanceRoutes(app, pool); // EAAGP-001 S6：Variant 详情/编辑/diff/rebase（创建与物化沿用既有入口）

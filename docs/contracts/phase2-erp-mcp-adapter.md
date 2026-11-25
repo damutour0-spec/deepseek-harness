@@ -1,8 +1,8 @@
 # P0-7 ERP MCP Adapter 契约（`eaagp.erp-mcp-adapter/v1`）
 
-- 状态：**P0-7（task-67）实施契约**；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
+- 状态：**P0-7（task-67）实施契约 + task-68 前置闭合**（MCP 传输注册 / PDP Decision 落 `authorization_decisions` / dist 资源打包）；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
 - 日期：2026-11-25
-- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67）
+- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67 库面与写链；task-68 传输/落库/打包）
 - 输入（权威）：
   - [P0-7 真实场景规格 v1.0](../planning/P0-7-ERP齐套检查场景-v1.0.md)（**Q1~Q3 已由 Human 2026-11-25 确认**）
   - [P0-7 ERP 接口准备清单](../planning/P0-7-ERP接口准备清单-2026-11-25.md)
@@ -12,8 +12,11 @@
   - `erp-types.ts`、`erp-errors.ts`、`erp-config.ts`、`erp-secret.ts`、`erp-mapping.ts`
   - `erp-fixtures.ts`、`erp-transport.ts`、`erp-client.ts`、`erp-kitting.ts`
   - `erp-audit.ts`、`erp-write.ts`、`erp-adapter.ts`、`erp-asset.ts`、`erp-skill.ts`、`erp-index.ts`
+  - **task-68**：`erp-decisions.ts`（Decision 落库 + 工具级 PDP 授权）、`erp-mcp-server.ts`（MCP JSON-RPC）、
+    `erp-mcp-http.ts`（Fastify 生产路由）、`erp-mcp-stdio.ts`（DSH stdio 入口）；构建脚本 `governance/scripts/copy-erp-assets.mjs`
   - 资产：`erp-assets/ontology.erp-kitting.yaml`（`ontology.erp-kitting@0.2.0`）、`erp-assets/skill.erp-kitting.md`
-- 测试：`governance/test/p07-erp-adapter-mock.test.mjs`、`p07-erp-adapter-negative.test.mjs`、`p07-erp-kitting-skill.test.mjs`
+- 测试：`governance/test/p07-erp-adapter-mock.test.mjs`、`p07-erp-adapter-negative.test.mjs`、`p07-erp-kitting-skill.test.mjs`、
+  **task-68**：`p07-erp-mcp-transport.test.mjs`（传输/工具授权/假决策库）、`p07-erp-mcp-decisions-db.test.mjs`（真实 Postgres 落库 + stdio）、`p07-erp-dist-assets.test.mjs`（构建后 dist 资产）
 - **真实 ERP 联调 NOT RUN**（待 Human 提供测试环境/接口文档/凭证；见 §11）
 
 ---
@@ -29,12 +32,15 @@
 5. 真实模式基础设施：base URL/认证/超时/重试（只读）/限流/错误映射/SecretRef；
 6. Mock 默认模式（诚实标记，不冒充真机）；
 7. Ontology Skill 流程（读 Ontology → 调工具 → 输出 JSON）；
-8. 与 P0-4/task-64 的 Agent 可读机制集成（BuildArtifact → 节点落盘 → prompt 索引 → 按 path 读取）。
+8. 与 P0-4/task-64 的 Agent 可读机制集成（BuildArtifact → 节点落盘 → prompt 索引 → 按 path 读取）；
+9. **task-68**：MCP 传输与服务注册（生产 Fastify `POST /api/v1/integrations/erp/mcp` + stdio 入口）；
+10. **task-68**：读/写工具的工具级 PDP 授权与 PDP Decision 落 `authorization_decisions`（内容寻址 id + `ON CONFLICT`）；
+11. **task-68**：`erp-assets/**` 随 dist 打包（build 脚本 + Dockerfile 硬门禁）。
 
 **明确不做**：
 
-- 不注册 Fastify 路由、不改 `src/index.ts` / `src/v1.ts`（P0-7 授权边界；如后续要接入 HTTP/MCP 网关，需另外授权）；
-- 不改 `src/asset-production.ts`、不进 `TARGET_ERROR_CODES`、不改既有 SKILL provider 语义、不改 P0-1..P0-6 冻结契约；
+- ~~不注册 Fastify 路由、不改 `src/index.ts`~~（**仅 task-67 边界**；task-68 经 Manager 授权，只新增 `integrations/erp-mcp-http.ts` 的注册调用，不改既有路由/入口行为，不动 `src/v1.ts`）；
+- 不改 `src/asset-production.ts`、不进 `TARGET_ERROR_CODES`、不改既有 SKILL provider 语义、不改 P0-1..P0-6 冻结契约（含 `action-registry` / `route-security` 冻结表：ERP MCP 路由走 handler 内 PDP，不登记 route-PEP）；
 - 不注册 DSH 宿主 `ctx.ontologies` 服务（上游无该注册点，沿用 P0-4 §2.3 的 no-op 诊断）；
 - 不调用真实 ERP、不部署、不 push；不实现真实 EAAGP Approval 服务对接（只留钩子）。
 
@@ -128,12 +134,20 @@ kitted = 所有组 shortQty == 0
 
 ### 4.1 传输与调用面
 
-- 工具面：`listTools()` 返回 `name/title/description/inputSchema/annotations/write`；
+- 工具面（库面，task-67）：`listTools()` 返回 `name/title/description/inputSchema/annotations/write`；
   `callTool(name, args, { actor, approvalId?, requestId? })` 返回
   `{ isError, content:[{type:'text',text:JSON}], structuredContent }`；
-- **stdio/SSE/HTTP MCP 传输未接线**（NOT RUN）：P0-7 不注册新宿主/路由；工具可由 MCP 网关、Agent 运行时或测试直接调用；
+- **MCP 传输（task-68）**：
+  - HTTP（生产）：`POST /api/v1/integrations/erp/mcp`，JSON-RPC 2.0，`application/json` 响应；
+    `GET`/`DELETE` 返回 405（`allow: POST`；本 server 不推送通知，不提供 SSE 长连接）；
+  - stdio（DSH / 本地）：`node governance/dist/integrations/erp-mcp-stdio.js`（newline-delimited JSON-RPC）；
+  - 协议子集：`initialize` / `notifications/initialized` / `ping` / `tools/list` / `tools/call`，
+    支持 MCP `2025-06-18` / `2025-03-26` / `2024-11-05`（协商见 §4.7）；
+  - 传输选择理由：现有依赖只有 Fastify + pg（无 `@modelcontextprotocol/sdk`）；server 不主动推送，
+    JSON 响应分支即可被 MCP 客户端发现/调用，避免为 SSE 引入长连接/心跳/背压运维面；
 - 未注册的工具 → `ERP_TOOL_NOT_FOUND`（MCP error 结果，不抛传输层）；
-- `actor` 必须由服务端认证上下文注入（不接受请求体自报 actor/tenant）。
+- `actor` 必须由服务端认证上下文注入（HTTP：`onRequest` 的 JWT/mTLS `req.auth`；
+  stdio：受信 supervisor 通过进程环境注入）；**不接受请求体自报 actor/tenant**。
 
 ### 4.2 `erp.query_work_order`（读）
 
@@ -226,6 +240,65 @@ kitted = 所有组 shortQty == 0
 目标状态白名单：仅 `'4'`；其他 → `ERP_TARGET_STATUS_INVALID`。
 幂等键必填：`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`；缺失 → `ERP_IDEMPOTENCY_KEY_REQUIRED`。
 
+### 4.7 MCP 传输与工具级授权（task-68）
+
+#### 4.7.1 端点与协议
+
+| 项 | HTTP（生产） | stdio（DSH/本地） |
+|---|---|---|
+| 入口 | `POST /api/v1/integrations/erp/mcp` | `node dist/integrations/erp-mcp-stdio.js`（或 `node --import tsx src/integrations/erp-mcp-stdio.ts`） |
+| 帧 | JSON-RPC 2.0（单条或 batch），`application/json` 响应 | newline-delimited JSON-RPC（stdout 只写协议帧，日志走 stderr） |
+| SSE | 不提供：`GET`/`DELETE` → 405 `allow: POST` | 不适用 |
+| 注册 | `src/index.ts` → `buildGovernanceApp()` → `registerErpMcpRoutes(app, pool)` | 独立进程入口（不随治理面启动） |
+| 身份 | `onRequest` 的 JWT/mTLS `req.auth` → `ErpActor`（tenant 必填） | 进程环境 `ERP_MCP_ACTOR_KIND/SUBJECT/TENANT/ROLES`（受信 supervisor 注入） |
+| 决策库 | 治理面 `pool`（`DATABASE_URL`） | `DATABASE_URL`；缺失 → 工具调用 fail-closed |
+
+- 协议版本协商：客户端版本 ∈ `2025-06-18` / `2025-03-26` / `2024-11-05` → 回显；否则返回 server 最新版本；
+- `initialize.capabilities.tools.listChanged=false`（不推送工具变更）；
+- 通知（`notifications/initialized` 等）不产生响应；HTTP 纯通知请求 → 202 空体；
+- 错误：非法请求 `-32600`、未知方法 `-32601`、缺工具名 `-32602`、内部错误 `-32603`；
+  未认证/无租户 → HTTP 401（`-32001`）；runtime 配置不可用 → HTTP 503（`-32002`，如生产默认 mock 被拦截）；
+- runtime **懒构造**：生产默认 mock（未显式 `ERP_ALLOW_MOCK_IN_PRODUCTION=true`）不会阻断治理面启动，
+  只让 MCP 调用返回 `ERP_CONFIG_INVALID` / `ERP_MOCK_FORBIDDEN_IN_PRODUCTION`（fail-closed，不静默降级）。
+
+#### 4.7.2 每个工具调用都先过工具门 PDP
+
+```text
+tools/call
+  → 工具存在性（未知 → ERP_TOOL_NOT_FOUND）
+  → 服务端 actor 存在（HTTP 已由 onRequest 认证；stdio 无 actor → AUTHORIZATION_UNAVAILABLE）
+  → PDP 工具门 evaluateDecision：
+      action   = erp.tool.invoke
+      resource = erp-tool:<toolName>
+      （读/写工具一致；Ontology ToolRef/注入≠授权）
+  → Decision 写 authorization_decisions（内容寻址 id + ON CONFLICT DO NOTHING）
+      · 写失败 → fail-closed（AUTHORIZATION_UNAVAILABLE，工具不执行）
+  → DENY → ERP_TOOL_DENIED（403；PDP 不可用/未认证 → ERP_AUTHORIZATION_UNAVAILABLE 503）
+  → PERMIT → Adapter.callTool(...)
+      · 写工具再走写门：action=erp.update_work_order_status、resource=erp.work-order:<workOrderNo>
+        （task-67 既有链：PDP + 审批 + 幂等 + 审计；写门 Decision 同样落库）
+```
+
+- 一次写调用最多产生 **两行** Decision（工具门 + 写门，`request_id` 相同）；
+- 读工具没有写门行（不写 ERP），但同样有工具门行与 ERP 审计事件；
+- 工具门拒绝时不触达 Adapter（无 ERP 读/写、无 ERP 审计事件）——决策行即证据。
+
+#### 4.7.3 stdio 配置（DSH 侧接入）
+
+```text
+DATABASE_URL=postgres://...                       # 必填：policy + authorization_decisions
+ERP_MCP_ACTOR_KIND=service                        # human|node|service|runtime（默认 service）
+ERP_MCP_ACTOR_SUBJECT=<服务主体 id>               # 必填（否则工具调用 fail-closed）
+ERP_MCP_ACTOR_TENANT=<tenant id>                  # 必填
+ERP_MCP_ACTOR_ROLES=kitting-operator              # 逗号分隔；PDP 以角色 subject 匹配 policy
+ERP_ADAPTER_MODE=mock                             # 默认 mock；mock 输出 adapterMode='mock'
+```
+
+- DSH/客户端以 MCP stdio server 配置项启动上述命令；`initialize`→`tools/list` 可在无 actor/无数据库时用于发现，
+  但 `tools/call` 必须满足 actor + 决策库，否则 fail-closed；
+- **真实 DSH GUI 内 MCP server 注册 NOT RUN**（需要修改用户 profile/宿主配置，不在本卡授权目录）；
+  协议级发现/调用已由 `p07-erp-mcp-decisions-db.test.mjs` 的子进程测试证明。
+
 ---
 
 ## 5. 真实模式基础设施
@@ -286,12 +359,14 @@ kitted = 所有组 shortQty == 0
 
 ### 6.2 PDP/PEP 复用（不新增授权语义）
 
-- `createPdpErpWriteAuthorizer({db})` 调用既有 `buildPrincipal` + `evaluateDecision`（`governance/src/pdp.ts`）：
-  action=`erp.update_work_order_status`，resource=`erp.work-order:<workOrderNo>`；
-  显式 deny 优先、无匹配默认拒绝、策略摘要参与 Decision；
-- PDP 异常 → DENY `AUTHORIZATION_UNAVAILABLE`（fail-closed）；
-- 未注入授权器时默认 `createDenyAllErpWriteAuthorizer()`（一律拒绝）；
-- `toolRefs`/Ontology 注入**不是授权**：每次写都重新求值。
+- **工具门（读+写，task-68）**：`createPdpErpToolAuthorizer({db})` 调用既有 `buildPrincipal` + `evaluateDecision`：
+  action=`erp.tool.invoke`，resource=`erp-tool:<toolName>`；显式 deny 优先、无匹配默认拒绝、策略摘要参与 Decision；
+  任何 PDP 异常 → DENY `AUTHORIZATION_UNAVAILABLE`（fail-closed）；未注入授权器/决策库 → 一律 fail-closed；
+- **写门（task-67 保留）**：`createPdpErpWriteAuthorizer({db})`：action=`erp.update_work_order_status`，
+  resource=`erp.work-order:<workOrderNo>`；写门 Decision 由 `createRecordingErpWriteAuthorizer` 落到 `authorization_decisions`；
+- 两类 Decision 都参与内容寻址 id（tenant/subject/action/resource/decision/reason + idempotencyKey|requestId）；
+- `toolRefs`/Ontology 注入**不是授权**：每次工具调用都重新求值（读工具同样要授权）；
+- 既有路由 PEP/PDP 语义不变；ERP MCP 路由不登记 `route-security` 白名单，授权在 handler 内按工具调用求值。
 
 ### 6.3 审批策略钩子
 
@@ -317,7 +392,8 @@ kitted = 所有组 shortQty == 0
 - outcome：`SUCCEEDED` / `DENIED` / `FAILED` / `UNCHANGED` / `ATTEMPTED`（映射到既有 `AUDIT_OUTCOMES`）；
 - `payloadHash=sha256(canonicalJson({type,adapterMode,workOrderNo,idempotencyKey,detail}))`；detail 只含安全事实；
 - **写前审计失败 → 不调用 ERP**；写后审计失败 → 返回 `ERP_AUDIT_UNAVAILABLE`（不报成功；ERP 状态可能已变，需对账）；
-- `PEP Decision` 的 `decisionId/policyVersion/policyDigest` 写入审计事件；未写 `authorization_decisions` 表（见 §10 偏差 1）。
+- `PEP Decision` 的 `decisionId/policyVersion/policyDigest` 写入审计事件；
+  **task-68 起同时写 `authorization_decisions`**（§6.8）：ERP 审计链是执行事实，决策表是授权事实，二者用 `decisionId` / `request_id` 交叉可追溯。
 
 ### 6.6 SecretRef
 
@@ -335,6 +411,32 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 - 工具输出恒带 `adapterMode`；mock 另带 `fixture`；
 - 生产默认禁止 mock（`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`）；
 - 测试文件/报告明确标注 mock；**mock 结果不作为真实 ERP 验收**。
+
+### 6.8 PDP Decision 落 `authorization_decisions`（task-68）
+
+复用 task-42（`session-authz-decision.ts`）机制：内容寻址 id + `ON CONFLICT (id) DO NOTHING`，不新增列/迁移。
+
+| 列 | 工具门（读+写） | 写门（仅写） |
+|---|---|---|
+| `id` | `ad_erp_<32hex>`（sha256 前 32 位） | 同左（不同 action/resource → 不同 id） |
+| `subject` / `subject_kind` | actor.subjectId / actor.kind | 同左 |
+| `tenant_id` | actor.tenantId | 同左 |
+| `resource` | `erp-tool:<toolName>` | `erp.work-order:<workOrderNo>` |
+| `action` | `erp.tool.invoke` | `erp.update_work_order_status` |
+| `decision` | `PERMIT` / `DENY`（PDP effect，与 route-PEP 行同口径） | 同左 |
+| `reason` | PDP reasonCode（如 `EXPLICIT_ALLOW` / `EXPLICIT_DENY` / `NO_MATCHING_POLICY` / `AUTHORIZATION_UNAVAILABLE`） | 同左 |
+| `policy_version` / `policy_digest` | PDP Decision 的策略快照；PDP 不可用时 NULL | 同左 |
+| `request_id` | HTTP：Fastify request id；stdio：`mcp-stdio:<n>` | 与工具门同一 request_id |
+| `request_hash` | `sha256` 覆盖 toolName/toolKind/action/resource/requestId | 同左（写门覆盖工单资源） |
+| `environment` | `{source:'p07.erp.mcp', routeId, toolName, toolKind, decisionSource:'tool'\|'write', adapterMode, workOrderNo, reasonCode, pdpDecisionId, requestId}` | 同左 |
+| `obligations` | `{approvalRequired}`（JSONB） | 同左 |
+| `filter_scope` | NULL | NULL |
+
+- 幂等：id 覆盖 `tenant+subject+action+resource+decision+reason+scope`，`scope = idem:<idempotencyKey>`（写工具）或 `request:<requestId>`；
+  同一请求重放（同 requestId / 同幂等键）→ 同一 id → `ON CONFLICT DO NOTHING`（测试验证 `rowCount=0`）；
+- fail-closed：决策行写入失败 → 工具不执行（`ERP_AUTHORIZATION_UNAVAILABLE`，details.reasonCode=`DECISION_STORE_UNAVAILABLE`）；
+  写门记录失败 → 写服务按未授权处理（不写 ERP）；
+- 部署必须为工具门登记策略（否则所有工具默认拒绝，见 §14.3）。
 
 ---
 
@@ -360,7 +462,8 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 | `ERP_INVALID_RESPONSE` | 502 | 响应非 JSON/缺字段/状态未达目标 |
 | `ERP_WRITE_CONFLICT` | 409 | 上游 409/并发状态变化 |
 | `ERP_WRITE_FAILED` | 502 | 上游写失败 |
-| `ERP_WRITE_DENIED` | 403 | PDP DENY/无授权器 |
+| `ERP_WRITE_DENIED` | 403 | 写门 PDP DENY/无授权器 |
+| `ERP_TOOL_DENIED` | 403 | **task-68**：工具门 PDP DENY（读/写工具共用） |
 | `ERP_WRITE_APPROVAL_REQUIRED` | 403 | 审批要求未满足 |
 | `ERP_AUTHORIZATION_UNAVAILABLE` | 503 | PDP 不可用/未认证（fail-closed） |
 | `ERP_TARGET_STATUS_INVALID` | 422 | 目标状态不在白名单（仅 `'4'`） |
@@ -456,24 +559,30 @@ prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Ski
 
 - **真实 ERP（鼎捷 GP5.1）读写联调：NOT RUN**（缺测试环境地址/接口文档/A4 测试工单/凭证；见接口准备清单）；
 - **真实 DSH 会话内 Agent 按 path 读取 Ontology 并驱动 Skill：NOT RUN**（需节点窗口）；
-- **MCP stdio/SSE 传输：未接线**（本卡不注册宿主/路由；工具面 `listTools/callTool` 可直接被网关/运行时调用）；
+- **SSE 长连接传输：未实现**（task-68 只提供 MCP HTTP JSON 响应分支 + stdio；server 不推送通知，`GET`→405）；
+- **真实 DSH GUI/profile 内 MCP server 注册：NOT RUN**（需修改用户 DSH profile，不在本卡授权目录）；
+  协议级发现/调用（stdio 子进程 + 真 DB 决策落库）已由 `p07-erp-mcp-decisions-db.test.mjs` 证明；
 - **真实 EAAGP Approval 服务对接：NOT RUN**（审批策略钩子已留，默认只校验审批单号非空）；
-- **PDP Decision 落 `authorization_decisions` 表：NOT RUN**（无路由接入点；`evaluateDecision` 已执行，Decision 事实写入 ERP 审计事件）；
 - **真实 DB/Redis 幂等存储：NOT RUN**（接口已定义，默认内存实现）；
 - **OAuth2 refresh/authorization-code 流程：未实现**（仅静态 bearer token）；
-- **`dist` 打包未同步**：tsc 不复制 `erp-assets/`，发布时需拷贝或显式传 `sourcePath`；
-- 未改 `src/asset-production.ts` / `src/index.ts` / `src/v1.ts` / `TARGET_ERROR_CODES` / 既有 SKILL provider 语义 / P0-1..P0-6 契约。
+- **容器构建/部署：NOT RUN**（Dockerfile 已加硬门禁；本地 `npm run build` + dist 资产已验证，容器需部署窗口）；
+- 未改 `src/asset-production.ts` / `src/v1.ts` / `TARGET_ERROR_CODES` / 既有 SKILL provider 语义 / P0-1..P0-6 契约；
+  `src/index.ts` 仅按 Manager 授权新增 `registerErpMcpRoutes(app, pool)`（入口判定不变，`index-entrypoint` 回归通过）。
 
 ### 11.1 已知偏差
 
-1. **未接入路由/宿主（授权边界）**：Adapter 是库模块，不注册 Fastify/MCP 传输；因此 PDP Decision 未落 `authorization_decisions` 表。
-   接入时应在既有 `registerRoutePep`/MCP 网关层调用 Adapter，并复用 `recordRouteDecision` 持久化 Decision。
-2. **`eaagp.check_kitting` 的便利查询**：未传 `availability` 时工具内部查库存（只读）；显式传入时纯计算。
+1. **PDP Decision 落库已闭合（task-68）**：原“未写 `authorization_decisions`”偏差关闭；决策 id 用 `ad_erp_*`（内容寻址），
+   `decision` 采用 PDP effect `PERMIT`/`DENY`（与 route-PEP 行同口径，区别于 E-01 的 `ALLOW`/`DENY`）。
+2. **工具门策略需部署登记**：新增工具门 action `erp.tool.invoke`（不在 canonical action-registry，领域内 action 字符串）。
+   未登记 allow 时所有工具（含读）默认拒绝——这是“Ontology 注入≠授权”的预期安全默认，需按 §14.3 种子策略。
+3. **`eaagp.check_kitting` 的便利查询**：未传 `availability` 时工具内部查库存（只读）；显式传入时纯计算。
    两者语义等价（同一聚合函数），契约 §4.5 已写明。
-3. **写后审计失败**：ERP 状态可能已变更但返回 `ERP_AUDIT_UNAVAILABLE`（不报成功）；需对账，符合“失败不得报成功”，无法保证“失败不改状态”的原子性（跨系统无 2PC）。
-4. **幂等失败键**：已尝试写的失败键不可复用（人工介入后换新键），避免超时后自动重放造成重复写；未尝试写的失败键会释放。
-5. **HTTP 端点/字段形态是占位**：真实接口（REST/SOAP/DB 视图）未定；`rowsFromEnvelope` 兼容常见信封，实际映射以 ERP 文档为准（NOT RUN）。
-6. **Mock fixture 为测试数据**：4 个主 fixture（齐套/缺料/已是4/5+）+ 1 个未产生备料档；不代表真实业务数据。
+4. **写后审计失败**：ERP 状态可能已变更但返回 `ERP_AUDIT_UNAVAILABLE`（不报成功）；需对账，符合“失败不得报成功”，无法保证“失败不改状态”的原子性（跨系统无 2PC）。
+5. **幂等失败键**：已尝试写的失败键不可复用（人工介入后换新键），避免超时后自动重放造成重复写；未尝试写的失败键会释放。
+6. **HTTP 端点/字段形态是占位**：真实接口（REST/SOAP/DB 视图）未定；`rowsFromEnvelope` 兼容常见信封，实际映射以 ERP 文档为准（NOT RUN）。
+7. **Mock fixture 为测试数据**：4 个主 fixture（齐套/缺料/已是4/5+）+ 1 个未产生备料档；不代表真实业务数据。
+8. **stdio actor 来自受信环境变量**：stdio 进程由 supervisor（DSH）拉起，actor 只能由进程环境注入；
+   不额外做进程内签名校验（受信边界 = 本机进程启动权限），部署时应由 supervisor 控制 env 与可执行路径。
 
 ---
 
@@ -485,6 +594,10 @@ node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
 node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-mock.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-negative.test.mjs
 node --import tsx --test --test-concurrency=1 test/p07-erp-kitting-skill.test.mjs
+# task-68（传输/落库/打包）
+node --import tsx --test --test-concurrency=1 test/p07-erp-mcp-transport.test.mjs
+node --import tsx --test --test-concurrency=1 test/p07-erp-mcp-decisions-db.test.mjs
+node --import tsx --test --test-concurrency=1 test/p07-erp-dist-assets.test.mjs
 node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/p07-ontology-agent-read.test.mjs
 ```
 
@@ -493,8 +606,12 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | `p07-erp-adapter-mock.test.mjs`（11） | 工具面/字段映射/img23 过滤/仓库过滤/齐套/缺料/不存在/未产生备料档/5+ 拒绝/已是4 unchanged/写越权（无授权器/显式 deny/无策略）/审批/幂等重放与冲突/审计链自校验/纯计算 |
 | `p07-erp-adapter-negative.test.mjs`（11） | 配置安全（真机缺参/明文凭证/生产 mock 守卫）/SecretRef 与凭证不泄漏/超时/401/读重试/写不重试/写假成功/写失败不改状态/审计 fail-closed（写前/写后）/限流/非 JSON |
 | `p07-erp-kitting-skill.test.mjs`（7） | Ontology 资产 READY/确定性 digest/P0-4 全链（BuildArtifact→落盘→prompt→读取→Skill）/齐套输出/缺料不改状态/5+·未备料·审批·越权负向/Ontology 不匹配 fail-closed |
+| `p07-erp-mcp-transport.test.mjs`（13） | MCP protocol（initialize/tools-list/call/ping/未知/非法/batch）/读工具 allow·deny/写工具工具门+写门+审批/决策 id 内容寻址与 ON CONFLICT/生产装配路由与 401/HTTP inject/GET 405/stdio 发现与无 actor fail-closed |
+| `p07-erp-mcp-decisions-db.test.mjs`（6） | 真实 Postgres：读 allow/deny 落行、写工具两行 PERMIT 且与 ERP 审计 decisionId 交叉、审批缺失不写、`ON CONFLICT` inserted=false、stdio 真入口 + 真 DB 发现/调用/落行 |
+| `p07-erp-dist-assets.test.mjs`（2） | 真实构建后 dist 资产字节一致、dist 模块定位并编译相同 digest、Dockerfile/package.json 构建契约 |
 
-> 以上均为 **mock/fake transport/假策略库** 证据；真实 ERP 与真实 DSH 会话 NOT RUN。
+> 以上 ERP 数据均为 **mock/fake transport/假策略库** 证据；决策落库用例使用真实 Postgres + 真实迁移。
+> **真实 ERP 读写联调、真实 DSH GUI 内 MCP 注册、容器构建/部署 NOT RUN。**
 
 ---
 
@@ -503,3 +620,49 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | 日期 | 变更 |
 |---|---|
 | 2026-11-25 | P0-7（task-67）首次落地：5 工具 + mock 默认 + real 基础设施 + PDP/审批/幂等/审计写链 + `ontology.erp-kitting@0.2.0` + 齐套 Skill + 契约/测试/证据；真实 ERP 联调 NOT RUN |
+| 2026-11-25 | task-68 前置闭合：MCP HTTP（`POST /api/v1/integrations/erp/mcp`）与 stdio 传输 + 生产注册；读/写工具统一工具门 PDP（`erp.tool.invoke` / `erp-tool:<tool>`）+ 写门 Decision 落 `authorization_decisions`（`ad_erp_*` + `ON CONFLICT`）；`erp-assets/**` 随 dist 打包（build 脚本 + Dockerfile 硬门禁）；新增 `ERP_TOOL_DENIED`；新增 3 个测试套件（21 用例） |
+
+---
+
+## 14. dist 打包与部署注意事项（task-68）
+
+### 14.1 构建
+
+- `package.json`：`build = tsc -p tsconfig.json && node scripts/copy-erp-assets.mjs`；
+  复制 `src/integrations/erp-assets/**` → `dist/integrations/erp-assets/**`（非 TS 资源 tsc 不处理）；
+- `scripts/copy-erp-assets.mjs` 逐文件硬校验（缺失/空文件 → exit 1），不会静默产出缺资产 dist；
+- 生产资产定位：`erp-asset.ts` 的 `ERP_KITTING_ONTOLOGY_SOURCE_PATH` 基于 `import.meta.url`，dist 下即
+  `dist/integrations/erp-assets/ontology.erp-kitting.yaml`；缺资产 → `ERP_CONFIG_INVALID`（fail-closed）；
+- Dockerfile：`RUN npm run build` 后硬门禁 `dist/integrations/erp-assets/*.yaml|*.md` 与 `dist/integrations/erp-mcp-stdio.js` 存在；
+- 验证：`p07-erp-dist-assets.test.mjs` 执行真实构建后断言字节一致、并 `import dist/integrations/erp-asset.js`
+  编译出与源码树相同的 `compiledDigest`。
+
+### 14.2 生产注册与启动顺序
+
+- `buildGovernanceApp()` 在模块挂载区新增 `registerErpMcpRoutes(app, pool)`：注册 `POST/GET/DELETE /api/v1/integrations/erp/mcp`；
+- runtime **懒构造**（首次请求）：生产 `NODE_ENV=production` 且未 `ERP_ALLOW_MOCK_IN_PRODUCTION=true` 时，
+  MCP 调用返回 `ERP_CONFIG_INVALID`/`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`，**不会阻断治理面启动/既有路由**；
+- 路由不登记 `route-security` registry：授权由 handler 内按工具调用求值（不修改冻结的 action-registry/route-security）；
+- `AUTH_DISABLED=true` 的 dev 身份无租户 → MCP 请求 401（不猜租户）；本地联调请用真实 JWT/mTLS 身份；
+- MCP 端点未内置限流/配额：生产建议由网关/反代做请求限流与网络访问控制（`/api/v1/integrations/erp/mcp` 只对受信客户端开放），
+  并以最小权限角色登记 §14.3 策略；单次请求体默认受 Fastify 1MB bodyLimit 约束。
+
+### 14.3 部署时必须登记的策略（示例 SQL，需按真实角色/租户评审后执行）
+
+```sql
+-- 工具门：允许角色执行 5 个 ERP 工具（读+写；resource 为 erp-tool:<toolName>）
+INSERT INTO policy (subject, resource, action, data_scope, effect)
+VALUES ('kitting-operator', 'erp-tool:*', 'erp.tool.invoke', NULL, 'allow');
+
+-- 写门：允许同一角色把工单变更为 4（task-67 既有 action/resource）
+INSERT INTO policy (subject, resource, action, data_scope, effect)
+VALUES ('kitting-operator', 'erp.work-order:*', 'erp.update_work_order_status', NULL, 'allow');
+
+-- 如需显式拒绝（deny 优先）：
+INSERT INTO policy (subject, resource, action, data_scope, effect)
+VALUES ('contractor', 'erp-tool:*', 'erp.tool.invoke', NULL, 'deny');
+```
+
+- 未登记工具门 allow → 所有工具默认拒绝（含读）；`eaagp.check_kitting` 也是工具（同样需要 `erp-tool:eaagp.check_kitting` 或通配）；
+- 决策行落 `authorization_decisions`（治理面库）；ERP 审计 sink 默认内存实现，生产替换点仍在 `ErpAuditSink`（NOT RUN）；
+- 回滚：回退代码即停用 MCP 路由；`authorization_decisions` 为追加表，无需删数据；dist 资产为纯文件，回退构建即可。
