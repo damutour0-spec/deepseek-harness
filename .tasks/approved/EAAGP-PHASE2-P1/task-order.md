@@ -131,3 +131,12 @@ S2 待 Human 输入：O-01（QMS 真实环境）、O-02（RAGFlow 部署/数据�
 迁移：v58–v62（Tool 类型 / RIT / Knowledge / MKT / Context）。
 S2 出口：Tool mock 全链；Knowledge 三层+Index Build；Context Provider 治理；Manifest REFERENCE+Runtime Resolve（10 检查点）；MKT 闭环。
 S3 待：O-01（QMS）、O-02（RAGFlow）真机；O-03（asset-production 接线）；P1-8a/8b；P1-9 验收。
+
+## 9. S4 代码阶段记录（2026-11-25 21:55）
+| 卡 | 状态 | 提交/证据 |
+|---|---|---|
+| P1-8a Legacy Approval 迁移（/api/v1/approvals/legacy + 租户/角色/SoD + enforce） | ✅ ACCEPTED | `8cc9c78`；18/18；tsc=0 |
+| P1-8b Token/Config 卫生 + 节点包流水线 + erp-mcp.jwt 退役准备 | ✅ ACCEPTED | `1518470`；包 sha256 可复现；verify 15/15 |
+| QA 资产契约兼容性（3×9 矩阵） | 🔨 进行中 | — |
+
+S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-01/O-02/O-03 + 节点窗口）。
