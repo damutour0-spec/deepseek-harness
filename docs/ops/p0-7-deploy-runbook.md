@@ -274,9 +274,25 @@ curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
    若仍为 mock 且未豁免 → 首次调用 503 `ERP_MOCK_FORBIDDEN_IN_PRODUCTION`（fail-closed，属预期）；
 4. 回退：恢复上一次镜像 + 通过变更记录重新登记临时豁免；不得通过删除守卫代码“解决”503。
 
----
+### 4.5 E2E stdio 身份与工具门基线（task-72 F-04，MCP stdio 场景）
 
-## 5. 审计落库与链验证
+节点侧若通过 **MCP stdio** 调用 ERP 工具（而非 HTTP），actor 由受信 supervisor env 提供；E2E-1/E2E-2 使用
+`erp-operator` 角色（task-72 新增 builtin 工具门基线，human/service 生效；node/runtime 仍默认拒绝）：
+
+```text
+DATABASE_URL=postgres://...            # 供决策落库/审计
+ERP_MCP_ACTOR_KIND=service
+ERP_MCP_ACTOR_SUBJECT=erp-service
+ERP_MCP_ACTOR_TENANT=tenant-a
+ERP_MCP_ACTOR_ROLES=erp-operator
+ERP_ADAPTER_MODE=mock                  # E2E-1；E2E-2 切 real 并移除 mock 豁免
+```
+
+验证：stdio `tools/list` 可见 5 工具；`erp.query_work_order` 调用后
+`authorization_decisions` 出现 `action='erp.tool.invoke'`、`resource='erp-tool:erp.query_work_order'`、
+`decision='PERMIT'`；`erp_audit_event.decision_id` 与该决策 `environment->>'pdpDecisionId'` 可 join（见 §5.3）。
+
+---
 
 ### 5.1 行样例
 
@@ -323,10 +339,12 @@ SELECT e.event_id, e.event_type, e.outcome, e.decision_id, d.action, d.decision
 -- 期望：写工具的 ATTEMPTED/SUCCEEDED 事件与写门决策行（action='erp.update_work_order_status'）可 join
 ```
 
-读/计算工具（`erp.query_work_order`、`..._materials`、`..._inventory_availability`、
-`eaagp.check_kitting`）的审计 `decision_id` 关联以 QA F-03 / task-72 为准：
-**修复前读事件 `decision_id=''`，不能按上面的 `pdpDecisionId` join**，只能按 `request_id`
-（`authorization_decisions.environment->>'requestId'`，服务端生成且不返回客户端）。
+写工具：`erp_audit_event.decision_id` = **写门** PDP 的 `pdpDecisionId`（`action='erp.update_work_order_status'`），
+ATTEMPTED/SUCCEEDED 两条均可 join。
+
+读/计算工具（`erp.query_work_order`、`..._materials`、`..._inventory_availability`、`eaagp.check_kitting`）：
+task-72/F-03 起审计事件写**工具门** decisionId（`action='erp.tool.invoke'`），5 个工具均可按
+`d.environment->>'pdpDecisionId' = e.decision_id` join；直接调 Adapter（绕过 MCP 工具门）时为 NULL，属预期。
 
 ---
 
