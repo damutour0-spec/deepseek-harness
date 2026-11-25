@@ -115,4 +115,10 @@ export const migrations = [
   // node 增 capabilities JSONB（默认 '[]'），heartbeat 写入；DELIV 按节点能力 gate ONTOLOGY 下发。
   // 依据 docs/contracts/phase2-ontology-artifact-delivery.md §2.2/§5。
   'migration-v55-phase2-node-capabilities.sql',
+  // EAAGP-PHASE2-P0 / P0-7 前置（task-69）：ERP 审计事件持久化（expand-only）。
+  // 新增 erp_audit_event（只追加 + prev_chain_hash/chain_hash 哈希链 + event_id 内容寻址幂等），
+  // 服务读/写工具的审计追溯与整链验证；不改 audit_event / authorization_decisions。
+  // 依据 docs/contracts/phase2-erp-mcp-adapter.md §6.5 / §14.5；
+  // 部署与回滚见 docs/ops/p0-7-deploy-runbook.md。
+  'migration-v56-p07-erp-audit-persistence.sql',
 ];

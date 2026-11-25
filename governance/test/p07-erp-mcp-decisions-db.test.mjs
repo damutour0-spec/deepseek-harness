@@ -39,6 +39,7 @@ const {
   erpToolResource,
   erpWorkOrderResource,
   recordErpDecision,
+  verifyErpAuditChain,
 } = await import('../src/integrations/erp-index.ts');
 
 const ACTOR = { subjectId: 'u-mcp-db', tenantId: 'tenant-a', kind: 'human', roles: ['kitting-operator'] };
@@ -194,11 +195,17 @@ test('写工具 allow → 工具门 + 写门两行 PERMIT（真库），写门 d
   assert.equal(writeRow.environment.decisionSource, 'write');
   assert.equal(writeRow.environment.workOrderNo, ERP_MOCK_FIXTURE_IDS.KITTED);
 
-  const audit = runtime.adapter.auditView();
-  assert.equal(audit.verified.valid, true);
-  const accepted = audit.events.find((event) => event.action === 'erp.work_order.status_change' && event.outcome === 'ACCEPTED');
-  assert.ok(accepted, 'write intent must be audited');
-  assert.equal(accepted.decisionId, writeRow.environment.pdpDecisionId);
+  // task-69：runtime（真 Pool）默认把 ERP 审计写入 `erp_audit_event`（哈希链 + 幂等）。
+  const auditRows = (await pool.query(
+    `SELECT event_type, outcome, decision_id, work_order_no
+       FROM erp_audit_event WHERE request_id = $1 ORDER BY sequence`,
+    [requestId],
+  )).rows;
+  const accepted = auditRows.find((row) => row.event_type === 'erp.work_order.status_change' && row.outcome === 'ATTEMPTED');
+  assert.ok(accepted, 'write intent must be audited in erp_audit_event');
+  assert.equal(accepted.work_order_no, ERP_MOCK_FIXTURE_IDS.KITTED);
+  assert.equal(accepted.decision_id, writeRow.environment.pdpDecisionId);
+  assert.equal((await verifyErpAuditChain(pool)).valid, true);
 });
 
 test('写工具审批缺失：两行 PERMIT 决策已落库，ERP_WRITE_APPROVAL_REQUIRED，不写 ERP', async () => {

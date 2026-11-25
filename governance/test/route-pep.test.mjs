@@ -14,7 +14,8 @@ import {
   evaluateRoutePep, pepMode, pepModeForRoute, registerRoutePep,
 } from '../src/pep.ts';
 import {
-  BUILTIN_POLICY_ROWS, BUILTIN_POLICY_SUBJECTS, BUILTIN_SESSION_READ_ACTION,
+  BUILTIN_ERP_TOOL_POLICY_ROWS, BUILTIN_POLICY_ROWS, BUILTIN_POLICY_SUBJECTS,
+  BUILTIN_SESSION_READ_ACTION, BUILTIN_SESSION_READ_POLICY_ROWS,
   buildPrincipal, evaluateDecision,
 } from '../src/pdp.ts';
 import { registerSessionObservability } from '../src/delivery/session-observability.ts';
@@ -310,19 +311,31 @@ test('/authz/check 与 public 路由不被 route PEP 拦截（无 canonical Acti
 //   本组用例证明 PDP 对 `mkt.session.read` 有显式 allow，且 enforce 下端点行为符合契约。
 // =============================================================================================
 
-test('OBS-7 基线策略：只登记 mkt.session.read 的显式 allow，主体与 route-security 管理员角色常量一致', () => {
+test('OBS-7 基线策略：会话只读部分只登记 mkt.session.read 的显式 allow，主体与 route-security 管理员角色常量一致', () => {
   assert.equal(BUILTIN_SESSION_READ_ACTION, 'mkt.session.read');
   // 主体只来自既有 PDP 角色常量（平台管理员 + 租户管理员），不新增「任意已认证」主体。
   assert.deepEqual(
     [...BUILTIN_POLICY_SUBJECTS].sort(),
     [...new Set([...PLATFORM_ADMIN_ROLES, ...TENANT_ADMIN_ROLES])].sort(),
   );
-  assert.equal(BUILTIN_POLICY_ROWS.length, BUILTIN_POLICY_SUBJECTS.length * 2, '每个主体对应集合/详情两个资源');
-  for (const row of BUILTIN_POLICY_ROWS) {
+  // task-69：BUILTIN_POLICY_ROWS 追加 ERP 工具门基线（erp.tool.invoke）；本组只断言会话只读子集。
+  assert.equal(BUILTIN_SESSION_READ_POLICY_ROWS.length, BUILTIN_POLICY_SUBJECTS.length * 2, '每个主体对应集合/详情两个资源');
+  for (const row of BUILTIN_SESSION_READ_POLICY_ROWS) {
     assert.equal(row.action, 'mkt.session.read');
     assert.equal(row.effect, 'allow');
     assert.equal(row.data_scope, null);
     assert.ok(['market:*', 'market-session:*'].includes(row.resource), `unexpected resource ${row.resource}`);
+  }
+  assert.equal(
+    BUILTIN_POLICY_ROWS.length,
+    BUILTIN_SESSION_READ_POLICY_ROWS.length + BUILTIN_ERP_TOOL_POLICY_ROWS.length,
+    '生效基线 = 会话只读 + ERP 工具门',
+  );
+  for (const row of BUILTIN_ERP_TOOL_POLICY_ROWS) {
+    assert.equal(row.action, 'erp.tool.invoke');
+    assert.equal(row.resource, 'erp-tool:*');
+    assert.equal(row.effect, 'allow');
+    assert.equal(row.data_scope, null);
   }
 });
 

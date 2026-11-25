@@ -241,6 +241,10 @@ const principalAuthContextOf = principalAuthContext;
 /**
  * 生产工具授权实现：复用既有 PDP（deny 优先/无匹配默认拒绝/策略摘要）。
  * 任何 PDP 异常 → DENY + `AUTHORIZATION_UNAVAILABLE`（fail-closed）。
+ *
+ * task-69：`scope` 取 actor 的租户，让 DB `policy.data_scope` 限定的 allow 行只在
+ * **同一租户**命中（跨租户 → `NO_MATCHING_POLICY`）；`data_scope IS NULL/'*'` 的行
+ * （含 §14.3 的部署行与 `BUILTIN_POLICY_ROWS`）行为不变。
  */
 export function createPdpErpToolAuthorizer(options: ErpPdpToolAuthorizerOptions): ErpToolAuthorizer {
   const action = options.action ?? ERP_TOOL_ACTION;
@@ -262,6 +266,7 @@ export function createPdpErpToolAuthorizer(options: ErpPdpToolAuthorizerOptions)
           resource,
           requestHash,
           selectedTenantId: request.actor.tenantId,
+          scope: request.actor.tenantId,
         });
         return {
           effect: decision.effect,

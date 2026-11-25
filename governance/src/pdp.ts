@@ -128,6 +128,15 @@ const isNonEmptyString = (value: unknown): value is string => typeof value === '
  *   - 不写 DB、不加迁移：数据库仍是策略的常规来源，基线只覆盖这两个只读端点所需的读取动作；
  *     若后续要求把该策略放回 DB 管理，由 Manager 单独安排迁移/种子（见 OBS-7 报告）。
  *
+ * P0-7 / task-69 追加（工具门策略基线）：
+ *   - ERP MCP 每个 `tools/call` 都走工具门 action `erp.tool.invoke`（resource=`erp-tool:<toolName>`）。
+ *     task-68 只落了决策，未登记策略 → 生产默认全拒（`NO_MATCHING_POLICY`），真机 E2E 无法调用；
+ *   - 处置与 OBS-7 同口径：为同一组管理员角色登记显式 allow 基线（`erp-tool:*`），
+ *     **不引入“任意已认证即可调用”**，也不放宽 `kind !== 'human'` 的身份；
+ *   - **写门不变**：`erp.update_work_order_status` 仍按 task-67 语义由 DB `policy` + 审批钩子决定，
+ *     本基线只覆盖工具门，不代替写门授权；
+ *   - 未命中基线且无 DB allow → 仍 DENY（默认拒绝）；DB 显式 deny 仍优先。
+ *
  * 基线行以稳定合成 id 进入 `policyDigest`：基线代码变更会改变 policyVersion，并让 Decision 缓存自然失效。
  */
 export const BUILTIN_POLICY_SUBJECTS: readonly string[] = Object.freeze([
@@ -142,6 +151,12 @@ export const BUILTIN_SESSION_READ_ACTION = 'mkt.session.read';
 /** `route-security.ts` 既有 resolver 的资源投影：列表 `market:*`、详情/manifest `market-session:<id>`。 */
 export const BUILTIN_SESSION_READ_RESOURCES: readonly string[] = Object.freeze(['market:*', 'market-session:*']);
 
+/** P0-7 工具门 action（与 `integrations/erp-decisions.ts` 的 `ERP_TOOL_ACTION` 同值；测试防漂移）。 */
+export const BUILTIN_ERP_TOOL_ACTION = 'erp.tool.invoke';
+
+/** 工具门资源投影：`erp-tool:<toolName>`（读/写工具共用；`*` 与既有 DB 通配语义一致）。 */
+export const BUILTIN_ERP_TOOL_RESOURCES: readonly string[] = Object.freeze(['erp-tool:*']);
+
 /** 与 DB `policy` 行同形（snake_case）：便于与 SQL 匹配结果合并，`data_scope` 语义一致。 */
 export interface BuiltinPolicyRow {
   subject: string;
@@ -151,15 +166,34 @@ export interface BuiltinPolicyRow {
   effect: 'allow';
 }
 
-export const BUILTIN_POLICY_ROWS: readonly BuiltinPolicyRow[] = Object.freeze(
-  BUILTIN_POLICY_SUBJECTS.flatMap((subject) => BUILTIN_SESSION_READ_RESOURCES.map((resource) => Object.freeze({
+const builtinRowsFor = (subjects: readonly string[], resources: readonly string[], action: string): readonly BuiltinPolicyRow[] =>
+  Object.freeze(subjects.flatMap((subject) => resources.map((resource) => Object.freeze({
     subject,
     resource,
-    action: BUILTIN_SESSION_READ_ACTION,
+    action,
     data_scope: null,
     effect: 'allow' as const,
-  }))),
+  }))));
+
+/** OBS-7：会话只读基线（保持既有只有 `mkt.session.read` 的语义，供测试单独断言）。 */
+export const BUILTIN_SESSION_READ_POLICY_ROWS: readonly BuiltinPolicyRow[] = builtinRowsFor(
+  BUILTIN_POLICY_SUBJECTS,
+  BUILTIN_SESSION_READ_RESOURCES,
+  BUILTIN_SESSION_READ_ACTION,
 );
+
+/** P0-7 / task-69：ERP MCP 工具门基线（仅 `erp.tool.invoke`；写门仍由 DB policy 决定）。 */
+export const BUILTIN_ERP_TOOL_POLICY_ROWS: readonly BuiltinPolicyRow[] = builtinRowsFor(
+  BUILTIN_POLICY_SUBJECTS,
+  BUILTIN_ERP_TOOL_RESOURCES,
+  BUILTIN_ERP_TOOL_ACTION,
+);
+
+/** 生效基线 = 会话只读 + ERP 工具门；共同参与 `policyDigest` 与 `builtinPolicyRowsFor` 匹配。 */
+export const BUILTIN_POLICY_ROWS: readonly BuiltinPolicyRow[] = Object.freeze([
+  ...BUILTIN_SESSION_READ_POLICY_ROWS,
+  ...BUILTIN_ERP_TOOL_POLICY_ROWS,
+]);
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

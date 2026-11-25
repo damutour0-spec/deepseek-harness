@@ -24,6 +24,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createErpAdapter, type ErpAdapter } from './erp-adapter.js';
+import { createDbErpAuditSink, createMemoryErpAuditSink, type ErpAuditDb } from './erp-audit.js';
 import {
   createDbErpDecisionRecorder,
   createDenyAllErpToolAuthorizer,
@@ -36,7 +37,7 @@ import {
 import { ERP_MCP_HTTP_PATH, createErpMcpServer, toJsonRpcError, type ErpMcpServer } from './erp-mcp-server.js';
 import { ERP_ERROR_CODES, ErpError, toErpError } from './erp-errors.js';
 import { createDenyAllErpWriteAuthorizer, createPdpErpWriteAuthorizer } from './erp-write.js';
-import type { ErpActor, ErpDataSource, ErpWriteAuthorizer } from './erp-types.js';
+import type { ErpActor, ErpAuditSink, ErpDataSource, ErpWriteAuthorizer } from './erp-types.js';
 
 export { ERP_MCP_HTTP_PATH };
 
@@ -59,6 +60,11 @@ export interface ErpMcpRuntimeOptions {
   /** 写门授权器（默认 PDP + 记录写门 Decision）。 */
   writeAuthorizer?: ErpWriteAuthorizer;
   dataSource?: ErpDataSource;
+  /**
+   * 审计 sink（task-69）：缺省时，Pool 形态的 `db`（有 `connect`）→ `erp_audit_event` 持久化；
+   * 否则退化为内存链（mock/嵌入/测试）。测试与嵌入方可显式注入。
+   */
+  auditSink?: ErpAuditSink;
 }
 
 /**
@@ -75,11 +81,18 @@ export function createErpMcpRuntime(options: ErpMcpRuntimeOptions): ErpMcpRuntim
     ?? (db
       ? createRecordingErpWriteAuthorizer(createPdpErpWriteAuthorizer({ db }), { db })
       : createDenyAllErpWriteAuthorizer('NO_DECISION_STORE'));
+  // task-69：Pool 形态的 db（`connect()` 返回可查询 client）→ 默认把 ERP 审计写入
+  // `erp_audit_event`（哈希链 + 幂等）；假 DB/单连接保留内存链（fail-closed 语义不变）。
+  const auditSink = options.auditSink
+    ?? (db && typeof (db as { connect?: unknown }).connect === 'function'
+      ? createDbErpAuditSink(db as ErpAuditDb)
+      : createMemoryErpAuditSink());
   const adapter = options.adapter ?? createErpAdapter({
     env: options.env,
     nodeEnv: options.nodeEnv,
     authorizer: writeAuthorizer,
     dataSource: options.dataSource,
+    auditSink,
   });
   const server = createErpMcpServer({ adapter, authorizer, decisions });
   return {
