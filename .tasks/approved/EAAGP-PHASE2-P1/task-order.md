@@ -140,3 +140,13 @@ S3 待：O-01（QMS）、O-02（RAGFlow）真机；O-03（asset-production 接�
 | QA 资产契约兼容性（3×9 矩阵） | 🔨 进行中 | — |
 
 S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-01/O-02/O-03 + 节点窗口）。
+
+## 10. QA 横向验收（Asset Contract Compatibility）记录（2026-11-25 22:05）
+- 报告：`docs/PHASE2-P1-资产契约兼容性-QA-记录-2026-11-25.md`
+- 判定：**CONDITIONAL**（不得宣布 PASS）
+  - Tool 9/9 PASS；Knowledge/Context 第 5 项 **FAIL**（无法经标准构建进入 ReleaseManifest/SessionManifest）
+- BLOCKER：
+  1. `asset-production.ts` 仍 KB/MEMORY 映射 + `v1.ts` BuildArtifact 无 knowledge/contexts 桶 + 新 producer 无生产调用方 → 场景 A/B 标准路径不可用
+  2. HEAD 缺重复 freeze→409（证据依赖工作区未提交改动）
+- MEDIUM：freeze 幂等语义、providerRef 正则与示例矛盾、Context Studio 总是过 PDP（行为变化）、validate 端点 skeleton:true/宽松 schema
+- 放行：P1-10 接线 + 提交 409 映射 + Architect errata + 追认 PDP 变化 + 干净树复跑
