@@ -1185,44 +1185,59 @@ ssh-keyscan -T 15 -t rsa 192.168.1.246 | ssh-keygen -lf - -E sha256
 `deploy/docker-compose.prod.yml` 通过既有 `env_file: .env.prod` 注入这些变量；`/run/secrets` 挂载沿用 §10.2，
 **无需新增挂载**。`.env.prod.example` 已给出完整块（不含口令）。
 
-### 12.5 程序语义、输出码与映射（失败不得报成功；task-84 修正）
+### 12.5 程序语义、输出码与映射（两阶段 + 强制 Human 确认门；失败不得报成功）
 
-**关键事实（Manager 2026-11-25 授权窗口实测）**：`fglrun ./czzp003.42r AEMF-21120002` →
+**关键事实（Manager 2026-11-25 实测 + 读源码 `c_asf_release.4gl`）**：`fglrun ./czzp003.42r AEMF-21120002` →
 `E000|发放成功 sfb04 1->2, sfb24=N`，exitCode=0，durationMs≈2660；Oracle `AEMF-21120002.sfb04` **1→2**。
-**`czzp003` 是“发放”动作，成功码是 `E000`，目标状态由程序决定（本次 2，不是 4）**。
-task-83 适配器曾把 `E000` 当未知码返回 `ERP_PROGRAM_FAILED`（实际已写成功）——task-84 已修正。
+程序支持**两阶段**（第二个 argv = target；生产模块 `/u1/topprod/topcust/czz/42m/czzp003.42m` 同逻辑）：
+
+| target | 程序 argv | 语义 | 允许写前 `sfb04` | 成功后 `sfb04` | 幂等输出 |
+|---|---|---|---|---|---|
+| `release`（默认） | `release` | 发放（同时 sfb251=TODAY、sfb23='Y'、sfb24 按 ecm_file、sfb87='Y'、sfb43='1'） | 1/2/3/4 | **2** | `E000\|already_released sfb04=2/3/4` |
+| `issue4` | `issue4` | 发料/标记已发料 | 2/3/4 | **4** | `E000\|already_released sfb04=4` |
+
+> **强制 Human 确认门（HIGH-RISK WRITE）**：发放/发料必须在 Human **明确回复“发放/确认发放”**之后才可执行；
+> 齐套结论、缺料清单、系统建议、PDP/审批通过均**不构成**授权。确认之后仍必须 PDP/PEP + **非自审审批** + 幂等键 + 审计，
+> 不存在免确认参数或旁路。
 
 | 程序结果 | EAAGP 返回 |
 |---|---|
-| `E000\|...`，输出含 `sfb04 <from>-><to>`，回读 Oracle `sfb04 == to` | 成功：`changed=true` / `STATUS_CHANGED` / `writeMode=ssh-program`；`fromStatus/toStatus` 为实际值（本次 1→2）；`program.statusFrom/statusTo` 记录程序输出 |
-| `E000\|...`，但输出无法解析 `sfb04 <from>-><to>` | `ERP_PROGRAM_VERIFY_FAILED`（`TRANSITION_UNPARSEABLE`，不猜目标） |
-| `E000\|...`，回读缺失/读失败/`sfb04 != to` | `ERP_PROGRAM_VERIFY_FAILED`（`READBACK_MISSING/READBACK_FAILED/STATUS_MISMATCH`；`details.expected/actual`） |
+| `E000\|发放成功 sfb04 <from>->2`（release）/ `E000\|标记成功 sfb04 <from>->4`（issue4），回读 Oracle `sfb04 == 报告状态` | 成功：`changed=true` / `STATUS_CHANGED` / `writeMode=ssh-program`；`target`/`fromStatus`/`toStatus` 为实际值；`program.statusFrom/statusTo` 记录程序输出 |
+| `E000\|already_released sfb04=<x>`（release 2/3/4；issue4 4），回读 `sfb04 == x` | 幂等成功：`changed=false` + `ALREADY_AT_TARGET_STATUS`（审计 `UNCHANGED`，`statusTransition='x->x'`），不是错误 |
+| `E000\|...` 但输出无法解析目标状态 | `ERP_PROGRAM_VERIFY_FAILED`（`TRANSITION_UNPARSEABLE`，不猜目标） |
+| `E000\|...` 报告状态与 target 契约不符 | `ERP_PROGRAM_VERIFY_FAILED`（`TARGET_MISMATCH`：release 非 2 / issue4 非 4 / already_released 超出集合） |
+| `E000\|...`，回读缺失/读失败/`sfb04 != 报告状态` | `ERP_PROGRAM_VERIFY_FAILED`（`READBACK_MISSING/READBACK_FAILED/STATUS_MISMATCH`；`details.expected/actual`） |
 | `E001\|...`（无论 rc） | `ERP_NOT_FOUND` |
-| `E002\|...`（无论 rc） | `ERP_STATUS_TRANSITION_DENIED` |
+| `E002\|...`（无论 rc，已作废） | `ERP_STATUS_TRANSITION_DENIED` |
+| `E003\|...`（状态不允许或 target 非法；无论 rc） | `ERP_STATUS_TRANSITION_DENIED`（`message` 保留程序中文） |
+| `E004\|...`（无备料，仅 release） | `ERP_MATERIAL_LIST_NOT_GENERATED`（`message` 保留程序中文） |
+| `E009\|...`（SQL 错误） | `ERP_PROGRAM_FAILED`（`reasonCode=SQL_ERROR`） |
 | 其它 `Exxx\|...` | `ERP_PROGRAM_FAILED`（`UNKNOWN_PROGRAM_CODE`，fail-closed） |
-| `rc=0` 但没有 `E000` | `ERP_PROGRAM_FAILED`（`MISSING_SUCCESS_CODE`，不猜是否已发放） |
+| `rc=0` 但没有 `E000` | `ERP_PROGRAM_FAILED`（`MISSING_SUCCESS_CODE`，不猜是否已写） |
 | 非零退出、无成功输出码 | `ERP_PROGRAM_FAILED`（`NONZERO_EXIT`） |
 | 连接/认证/主机密钥/超时/执行失败 | `ERP_PROGRAM_FAILED`（稳定 `details.reasonCode`） |
 
 - **`E000` 与 rc≠0 同时出现属异常**：以程序输出 + Oracle 回读为准，`program.exitCode` 记录在摘要中供对账
   （避免“实际已写却报 FAILED”）；真实程序实测 rc=0。
-- **`targetStatus` 可选/忽略（task-84 决策 A）**：目标由程序决定；旧调用方传 `'4'` 不报 422，
-  结果带 `requestedTargetStatus` 与 `notice='TARGET_STATUS_IGNORED_PROGRAM_DECIDES'`；
-  旧后端（`db-update`）仍只允许 `'4'`。
-- 审计 `erp.work_order.status_change`（注意实际表/事件名以代码为准）的 `detail.writeMode=ssh-program`，
-  程序相关事件带 `detail.program`（exitCode/错误码/`statusFrom`·`statusTo`/单行脱敏 stdout·stderr/truncated/durationMs）；
-  - **ATTEMPTED**：`detail.fromStatus`=写前实际、`detail.toStatus=null`、`detail.targetStatus='program-decided'`；
-  - **SUCCEEDED**：`detail.fromStatus/toStatus`=实际（本次 1→2），`detail.statusTransition='1->2'`；
-  - **回读不一致 FAILED**：`detail.expected/actual/verifyReason` 记录差异；
+- **`targetStatus` 可选/忽略（task-84 决策 A，task-85 不变）**：本次操作由 `target` 决定；旧调用方传 `'4'` 不报 422，
+  结果带 `requestedTargetStatus` 与 `notice='TARGET_STATUS_IGNORED_PROGRAM_DECIDES'`；旧后端（`db-update`）仍只允许 `'4'`。
+- **`target` 非法**（非 release/issue4）：`ERP_TARGET_STATUS_INVALID`（422）+ DENIED 审计，不触达 SSH。
+- 审计 `erp.work_order.status_change` 的 `detail.writeMode=ssh-program`、`detail.target`（release/issue4）、
+  `detail.programCode`（E000 等），程序相关事件带 `detail.program`（exitCode/错误码/`statusFrom`·`statusTo`/单行脱敏 stdout·stderr/truncated/durationMs）；
+  - **ATTEMPTED**：`detail.fromStatus`=写前实际、`detail.toStatus=null`（不伪造）、`detail.targetStatus='program-decided'`；
+  - **SUCCEEDED**：`detail.fromStatus/toStatus`=实际（release 1→2；issue4 2/3→4），`detail.statusTransition`；
+  - **UNCHANGED（already_released）**：`detail.toStatus`=当前状态、`detail.alreadyReleased=true`；
+  - **回读不一致/契约不符 FAILED**：`detail.expected/actual/verifyReason` 记录差异；
   - **不含口令**。
 
-### 12.6 部署后验证步骤
+### 12.6 部署后验证步骤（含 Human 确认模板）
 
 ```bash
 # 0) 单元/回归（开发机，不需要真实 ERP）
 cd governance
 node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
 node --import tsx --test --test-concurrency=1 test/p07-erp-ssh-program.test.mjs
+node --import tsx --test --test-concurrency=1 "test/p07-*.test.mjs"   # 全量 P0-7（16 文件）
 
 # 1) 真实 SSH 只读探测（在能访问 192.168.1.246 的管理机/容器执行；不执行 czzp003）
 #    - 从 /run/secrets/erp-ssh.json 读取口令到进程环境（不落盘、不进命令行）
@@ -1240,18 +1255,43 @@ curl -sk -H "authorization: Bearer <JWT>" https://<host>:4433/api/v1/integration
 # 3) 只读工具 smoke（不触发写）
 #    erp.query_work_order / erp.query_work_order_materials / eaagp.check_kitting(BOM) 仍走 Oracle DB
 
-# 4) 真实程序写（修复后复验 NOT RUN；需 Human 授权测试工单 + 第二人审批后由 Manager 执行）
-#    先用新幂等键（旧键 p07-e2e3-ssh-2 已 FAILED，见 §12.9）
-#    tools/call erp.update_work_order_status {workOrderNo:<A4>, idempotencyKey:<唯一>, approvalId:<第二人审批>}
+# 4) Human 确认门（强制，先做这一步；没有确认不得执行 5/6）
+#    由业务负责人（Human）在对话/工单中明确回复，模板：
+#      “确认发放 <工单号>，target=release，sfb04 <from>→2。
+#        该操作已核对齐套结论与备料，授权 Manager 在本窗口执行。”
+#      “确认发放 <工单号>，target=issue4，sfb04 <from>→4。
+#        该操作已核对上一阶段 release 已完成，授权 Manager 在本窗口执行。”
+#    注意：齐套结论/缺料清单/系统建议不是授权；审批单必须由第二人（非 requester）决定。
+
+# 5) 真实程序写 release（1→2；NOT RUN；Manager 在 Human 确认 + 第二人审批后执行）
+#    用新幂等键（旧键 p07-e2e3-ssh-2 已 FAILED，见 §12.9）
+#    tools/call erp.update_work_order_status
+#      {workOrderNo:<A4, sfb04=1>, target:"release", idempotencyKey:<唯一>, approvalId:<第二人审批>}
 #    （targetStatus 可省略；旧脚本传 "4" 也可，会被忽略并返回 notice）
 #    期望：
-#      - HTTP 200 / isError=false；changed=true、fromStatus=1、toStatus=2、writeMode=ssh-program
-#      - program.code=E000、program.exitCode=0、program.statusFrom=1、program.statusTo=2
-#      - 审计 ATTEMPTED（toStatus=null）→ SUCCEEDED（fromStatus=1/toStatus=2/statusTransition=1->2）
-#      - erp_write_idempotency: state=SUCCEEDED、target_status=program-decided、result_json.fromStatus=1/toStatus=2
+#      - HTTP 200 / isError=false；changed=true、target=release、fromStatus=1、toStatus=2、writeMode=ssh-program
+#      - program.code=E000、program.exitCode=0、program.statusFrom=1、program.statusTo=2、program.expectedTo=2
+#      - 审计 ATTEMPTED（toStatus=null,target=release）→ SUCCEEDED（1->2, programCode=E000）
+#      - erp_write_idempotency: state=SUCCEEDED、target_status=program-decided、result_json.target=release、
+#        result_json.fromStatus=1/toStatus=2
 #      - SELECT sfb01,sfb04 FROM sfb_file WHERE sfb01='<A4>' → 2
-#    负向（E001/E002/无 E000/回读不一致）必须 fail-closed，不得出现 SUCCEEDED；
-#    回读不一致 → 幂等 state=VERIFY_FAILED（DB 行 state=FAILED + error_code=ERP_PROGRAM_VERIFY_FAILED），需人工对账。
+
+# 6) 真实程序写 issue4（2/3→4；NOT RUN；同一工单进入下一阶段时执行）
+#    只有在上一阶段 release 已完成（sfb04=2）且 Human 再次确认“发放”后才执行：
+#    tools/call erp.update_work_order_status
+#      {workOrderNo:<A4, sfb04=2>, target:"issue4", idempotencyKey:<新唯一键>, approvalId:<第二人审批>}
+#    期望：
+#      - changed=true、target=issue4、fromStatus=2、toStatus=4、reasonCode=STATUS_CHANGED
+#      - program.code=E000、stdout 含 “标记成功 sfb04 2->4”、program.statusTo=4、expectedTo=4
+#      - 审计 SUCCEEDED statusTransition='2->4'
+#      - SELECT sfb01,sfb04 → 4
+#    若该工单已 sfb04=4：程序返回 already_released → changed=false + ALREADY_AT_TARGET_STATUS（幂等成功，不报错）。
+
+# 7) 负向（不得出现 SUCCEEDED）
+#    - E003 状态不允许 → ERP_STATUS_TRANSITION_DENIED；E004 无备料 → ERP_MATERIAL_LIST_NOT_GENERATED；
+#      E009 SQL → ERP_PROGRAM_FAILED(SQL_ERROR)；E001/E002 同前
+#    - 回读不一致/契约不符 → ERP_PROGRAM_VERIFY_FAILED：
+#      幂等 state=VERIFY_FAILED（DB 行 state=FAILED + error_code=ERP_PROGRAM_VERIFY_FAILED），需人工对账
 ```
 
 ### 12.7 回滚
@@ -1277,11 +1317,13 @@ READONLY_STDERR=""
   profile 前 `command -v fglrun` 空、profile 后 `/u1/genero/fgl/bin/fglrun`（`. /u1/usr/profile/profile.topprod` 生效）；
   错误 pin 被 `HOST_KEY_MISMATCH` 拒绝（fail-closed 反证）；完整输出见
   [task-83-ssh-readonly-evidence-2026-11-25.md](./task-83-ssh-readonly-evidence-2026-11-25.md)；
-- **fake ssh2 单测 PASS（task-84 修复后）**：`p07-erp-ssh-program.test.mjs` 16/16
-  （E000 成功 + 1→2 回读/回读不一致 VERIFY_FAILED/幂等 SUCCEEDED·VERIFY_FAILED/审计实际 from-to/targetStatus/注入/超时/回滚）；
+- **fake ssh2 单测 PASS（task-85）**：`p07-erp-ssh-program.test.mjs` **23/23**
+  （两阶段 release 1→2 / issue4 2→4、already_released 2/3/4 与 4、E003/E004/E009、TARGET_MISMATCH、target 非法、
+  幂等 hash 区分 target、审计 target/programCode/statusTransition、回读不一致 VERIFY_FAILED、E000 解析、注入/超时/回滚）；
+  `p07-*.test.mjs` **136/136**（16 文件，含 embedded PostgreSQL 真实迁移件）；`tsc --noEmit` exit 0；
 - **真实程序写（czzp003）已执行一次（Manager 2026-11-25 授权窗口）**：
   `AEMF-21120002` → `E000|发放成功 sfb04 1->2`，exit=0，Oracle 1→2；task-83 适配器因此暴露误判（E000→FAILED），
-  task-84 已修正；**修复后的适配器真实写复验 NOT RUN**（由 Manager 在授权窗口执行）；
+  task-84 已修正；**task-85 两阶段真实写（release/issue4）NOT RUN**（由 Manager 在 Human 确认 + 第二人审批后执行）；
 - 容器构建/重建/生产 `.env.prod` 更新均 **NOT RUN**（由 Manager 在部署窗口执行）。
 
 ### 12.9 E2E-3 对账（task-84；`p07-e2e3-ssh-2` 已 FAILED 但实际写入）
@@ -1305,6 +1347,12 @@ READONLY_STDERR=""
    `program.code=E000` 及程序输出 `sfb04 1->2` 一致 → 结论：**该次写实际成功**，task-83 的 FAILED 是适配器误判。
 3. 保留历史行（append-only）：`erp_write_idempotency` / `erp_audit_event` / `authorization_decisions` 均不删改；
    如需在运营台账标记“已对账”，另写台账/工单，不改链上事实。
-4. 复验通过前不要对同一工单再次发放；该工单 sfb04=2（已发放）后，再调用程序应返回 E002（拒绝）或幂等 2→2（unchanged），
-   两种都不得报 STATUS_CHANGED 之外的写成功。
+4. 复验通过前不要对同一工单再次发放；该工单 sfb04=2（已发放）后：
+   - `target=release` 再调用 → 程序应返回 `already_released sfb04=2`，适配器返回 `changed=false + ALREADY_AT_TARGET_STATUS`
+     （不得报 STATUS_CHANGED）；
+   - 下一阶段是 `target=issue4`（`2/3→4`），必须由 Human 再次明确“发放/确认发放”并重新走审批/幂等，不能沿用 release 授权。
 5. 新代码部署后，同一工单的历史失败键不会阻塞新键；若业务要求“同键重放首次成功结果”，只能换键（幂等键是事实键，不复用）。
+6. **task-85 两阶段计划（NOT RUN）**：当前 `AEMF-21120002.sfb04=2`（第一次验证已 release）。
+   Human 已确认下一步执行 `target="issue4"` → `sfb04='4'`（保留 4）；执行时使用**新幂等键**（不得复用 `p07-e2e3-ssh-2`/release 键），
+   由 Manager 在授权窗口按 §12.6 步骤 4/6 执行，并回填审计/幂等/Oracle 对照证据。
+   注意：两阶段是不同操作（幂等 hash 含 `target`），同键跨 target 返回 `ERP_IDEMPOTENCY_KEY_REUSED`（409）。

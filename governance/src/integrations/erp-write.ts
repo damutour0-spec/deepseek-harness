@@ -6,9 +6,13 @@
  * 写语义：
  *   - **旧写后端（`db-update` / HTTP / mock，task-67 §4.5）**：目标状态只允许 `sfb04='4'`（已发料/可开工）；
  *     前置 1/2/3；已是 4 → `changed=false`（unchanged）；5+ → `ERP_STATUS_TRANSITION_DENIED`；
- *   - **task-84 `ssh-program`（生产默认）**：ERP 发放程序 `czzp003` 决定目标状态（实测 sfb04 1→2），
- *     调用方 `targetStatus` **可选/忽略**（不校验 '4'，结果带 `notice`）；成功后以程序输出 + Oracle 回读为准；
+ *   - **task-84/85 `ssh-program`（生产默认）**：ERP 程序 `czzp003` 执行**两阶段写**：
+ *       `target='release'`（默认）发放 `sfb04 1→2`；`target='issue4'` 发料 `2/3→4`；
+ *       调用方旧字段 `targetStatus` **可选/忽略**（不校验 '4'，结果带 `notice`）；
+ *       成功后以程序输出 + Oracle 回读为准；`already_released` → unchanged（`ALREADY_AT_TARGET_STATUS`）；
  *   - 每次写都必须：PDP/PEP 授权（`evaluateDecision`）+ 审批策略 + 幂等键 + 审计；
+ *   - **Human 确认门（task-85）**：发放/发料是高风险写，必须 Human 明确回复“发放/确认发放”才可调用；
+ *     齐套结论不构成授权；该门是调用前置条件，不替代 PDP/审批/幂等/审计，也没有绕过参数；
  *   - PDP `scope` 取主体租户（task-80，与工具门一致）：`data_scope=<tenant>` 的 allow 只在同租户命中，
  *     跨租户 → `NO_MATCHING_POLICY`；主体租户缺失 → fail-closed（DENY，不写 ERP）；
  *   - 任意失败不得报成功、不得改状态（写失败在 mock 层于状态变更前抛出）。
@@ -22,6 +26,7 @@ import { appendErpAudit } from './erp-audit.js';
 import { assertWorkOrderNo, type ErpClient } from './erp-client.js';
 import { ERP_ERROR_CODES, ErpError, isErpError, toErpError } from './erp-errors.js';
 import { assertAllowedTargetStatus, ERP_RELEASABLE_WORK_ORDER_STATUSES } from './erp-mapping.js';
+import { assertErpProgramTarget, ERP_PROGRAM_TARGETS } from './erp-ssh-program.js';
 import { erpProgramSummaryOfError } from './erp-ssh-write.js';
 import type {
   ErpActor,
@@ -38,6 +43,7 @@ import type {
   ErpIdempotencyRecord,
   ErpIdempotencyState,
   ErpIdempotencyStore,
+  ErpProgramTarget,
   ErpStatusUpdateResult,
   ErpWriteAuthorizationDecision,
   ErpWriteAuthorizationRequest,
@@ -47,8 +53,8 @@ import type {
 } from './erp-types.js';
 
 export const ERP_DEFAULT_RELEASE_REASON = 'ERP kitting check passed; set sfb04=4 (released)';
-/** task-84：ssh-program 默认原因（程序=发放，不写死 sfb04='4'）。 */
-export const ERP_DEFAULT_PROGRAM_REASON = 'ERP kitting check passed; invoke czzp003 issue program (sfb04 issued by program)';
+/** task-84：ssh-program 默认原因（程序=发放，不写死 sfb04='4'；task-85 追加 target 供审计）。 */
+export const ERP_DEFAULT_PROGRAM_REASON = 'ERP kitting check passed; invoke czzp003 program (target decides sfb04)';
 /** task-84：ssh-program 的“目标由程序决定”占位值（进幂等键/授权 requestHash，可追溯）。 */
 export const ERP_PROGRAM_DECIDED_TARGET_STATUS = 'program-decided';
 /** task-84：调用方仍传 targetStatus 时的结果提示（值被忽略，程序决定目标）。 */
@@ -157,6 +163,8 @@ export function createPdpErpWriteAuthorizer(options: ErpPdpAuthorizerOptions): E
         reason: request.reason,
         idempotencyKey: request.idempotencyKey,
         adapterMode: request.adapterMode,
+        // task-85：两阶段 target 参与写门请求哈希（release 与 issue4 的决策不可互用）。
+        target: request.target ?? null,
       });
       try {
         const { decision } = await evaluateDecision(options.db, principal, {
@@ -617,6 +625,11 @@ export interface ErpStatusUpdateInput {
   actor: ErpActor;
   workOrderNo: string;
   targetStatus?: string | number;
+  /**
+   * task-85：ssh-program 两阶段写 target（`release` 默认 / `issue4`）。
+   * 与 `targetStatus` 无关：旧字段继续被忽略；`target` 非法 → `ERP_TARGET_STATUS_INVALID`。
+   */
+  target?: ErpProgramTarget | string;
   reason?: string;
   idempotencyKey: string;
   approvalId?: string | null;
@@ -668,6 +681,7 @@ const isDenialCode = (code: string): boolean =>
   || code === ERP_ERROR_CODES.WRITE_APPROVAL_REQUIRED
   || code === ERP_ERROR_CODES.WRITE_APPROVAL_INVALID
   || code === ERP_ERROR_CODES.STATUS_TRANSITION_DENIED
+  || code === ERP_ERROR_CODES.MATERIAL_LIST_NOT_GENERATED
   || code === ERP_ERROR_CODES.TARGET_STATUS_INVALID
   || code === ERP_ERROR_CODES.AUTHORIZATION_UNAVAILABLE;
 
@@ -715,7 +729,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
       const actor = assertErpActor(input.actor);
       const workOrderNo = assertWorkOrderNo(input.workOrderNo);
       const rawIdempotencyKey = typeof input.idempotencyKey === 'string' ? input.idempotencyKey.trim() : '';
-      // task-84：ssh-program（程序=发放）的目标状态由 ERP 程序决定。
+      // task-84/85：ssh-program 的目标状态由 ERP 程序决定（两阶段 target）。
       // 调用方 targetStatus 变为**可选/忽略**（既有调用方仍传 '4' 也接受，不报错；结果带 notice）。
       const isProgramWrite = writeMode === 'ssh-program';
       const requestedTargetStatus = input.targetStatus === undefined || input.targetStatus === null
@@ -724,8 +738,31 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
         : String(input.targetStatus).trim();
       let targetStatus: string;
       let targetStatusNotice: string | undefined;
+      let programTarget: ErpProgramTarget | null = null;
       if (isProgramWrite) {
         targetStatus = ERP_PROGRAM_DECIDED_TARGET_STATUS;
+        // task-85：target 只允许 release/issue4；非法 → 审计 DENIED + ERP_TARGET_STATUS_INVALID（不触达 ERP）。
+        try {
+          programTarget = assertErpProgramTarget(input.target);
+        } catch (error) {
+          const erpError = toErpError(error, ERP_ERROR_CODES.TARGET_STATUS_INVALID);
+          try {
+            await audit({
+              input,
+              workOrderNo,
+              outcome: 'DENIED',
+              reasonCode: erpError.code,
+              idempotencyKey: rawIdempotencyKey,
+              detail: {
+                validation: 'target',
+                target: typeof input.target === 'string' ? input.target : null,
+              },
+            });
+          } catch (auditError) {
+            throw toErpError(auditError, ERP_ERROR_CODES.AUDIT_UNAVAILABLE);
+          }
+          throw erpError;
+        }
         if (requestedTargetStatus !== null) targetStatusNotice = ERP_TARGET_STATUS_IGNORED_NOTICE;
       } else {
         try {
@@ -751,9 +788,15 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
       }
       const reason = typeof input.reason === 'string' && input.reason.trim()
         ? input.reason.trim()
-        : (isProgramWrite ? ERP_DEFAULT_PROGRAM_REASON : ERP_DEFAULT_RELEASE_REASON);
+        : (isProgramWrite
+          ? `${ERP_DEFAULT_PROGRAM_REASON} (target=${programTarget})`
+          : ERP_DEFAULT_RELEASE_REASON);
       const idempotencyKey = assertIdempotencyKey(input.idempotencyKey);
-      const requestHash = digestContent({ workOrderNo, targetStatus, reason });
+      // task-85：两阶段 target 纳入幂等载荷哈希 —— release 与 issue4 是不同操作，
+      // 同键跨 target = 异载荷（409），同键同 target 才重放首次结果。
+      const requestHash = digestContent(isProgramWrite
+        ? { workOrderNo, targetStatus, target: programTarget, reason }
+        : { workOrderNo, targetStatus, reason });
 
       const begin = await idempotencyStore.begin({
         tenantId: actor.tenantId,
@@ -830,14 +873,25 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           return result;
         }
 
-        // 3) 状态前置：只允许 1/2/3（旧后端 → 4；ssh-program → 由程序决定，仍只接受可发放前置）
-        if (!ERP_RELEASABLE_WORK_ORDER_STATUSES.includes(fromStatus)) {
+        // 3) 状态前置：旧后端只允许 1/2/3 → 4；ssh-program 按 target 各自允许的写前状态
+        //    （release 允许 1/2/3/4 —— 2/3/4 由程序返回 already_released；issue4 允许 2/3/4）。
+        const allowedFromStatuses = isProgramWrite && programTarget
+          ? ERP_PROGRAM_TARGETS[programTarget].allowedFromStatuses
+          : ERP_RELEASABLE_WORK_ORDER_STATUSES;
+        if (!allowedFromStatuses.includes(fromStatus)) {
           throw new ErpError(
             ERP_ERROR_CODES.STATUS_TRANSITION_DENIED,
             isProgramWrite
-              ? `work order ${workOrderNo} status ${fromStatus} cannot be issued by the ERP program (allowed from ${ERP_RELEASABLE_WORK_ORDER_STATUSES.join('/')})`
+              ? `work order ${workOrderNo} status ${fromStatus} cannot run ERP program target '${programTarget}' (allowed from ${allowedFromStatuses.join('/')})`
               : `work order ${workOrderNo} status ${fromStatus} cannot be changed to ${targetStatus} (allowed from ${ERP_RELEASABLE_WORK_ORDER_STATUSES.join('/')}; already ${targetStatus} is unchanged)`,
-            { details: { workOrderNo, fromStatus, targetStatus } },
+            {
+              details: {
+                workOrderNo,
+                fromStatus,
+                targetStatus,
+                ...(isProgramWrite ? { target: programTarget, allowedFromStatuses } : {}),
+              },
+            },
           );
         }
 
@@ -852,6 +906,8 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           adapterMode: deps.adapterMode,
           // task-68：写门 Decision 落库需要与工具门同一 request_id（可追溯同一调用）。
           requestId: input.requestId,
+          // task-85：两阶段 target 进入 PDP requestHash（release/issue4 是不同操作）。
+          ...(isProgramWrite ? { target: programTarget } : {}),
         });
         if (decision.effect !== 'PERMIT') {
           const code = decision.reasonCode === 'AUTHORIZATION_UNAVAILABLE' || decision.reasonCode === 'AUTHENTICATION_REQUIRED'
@@ -897,7 +953,9 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
             approvalRequired: approval.required,
             approvalId: approval.approvalId,
             policyVersion: decision.policyVersion,
-            ...(isProgramWrite ? { targetStatus: ERP_PROGRAM_DECIDED_TARGET_STATUS, requestedTargetStatus } : {}),
+            ...(isProgramWrite
+              ? { targetStatus: ERP_PROGRAM_DECIDED_TARGET_STATUS, target: programTarget, requestedTargetStatus }
+              : {}),
           },
         });
         auditEventIds.push(intent.eventId);
@@ -906,12 +964,15 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
         writeAttempted = true;
         const written = await deps.client.updateWorkOrderStatus({
           workOrderNo, fromStatus, targetStatus, reason, idempotencyKey,
+          ...(isProgramWrite && programTarget ? { target: programTarget } : {}),
         });
 
         // 8) 复核写入结果（fail-closed）：旧后端必须变成 targetStatus；
-        //    ssh-program 已由数据源完成“程序输出 to ↔ Oracle 回读”的校验，这里只校验结果自洽。
+        //    ssh-program 已由数据源完成“程序输出 ↔ Oracle 回读”的校验，这里只校验结果自洽。
+        //    task-85：程序 `already_released` 是幂等成功（changed=false），不是协议违约。
         const actualToStatus = written.toStatus ?? written.workOrder.status;
-        if (!written.changed) {
+        const alreadyReleased = isProgramWrite && written.alreadyReleased === true;
+        if (!written.changed && !alreadyReleased) {
           throw new ErpError(ERP_ERROR_CODES.INVALID_RESPONSE, 'ERP reported success but no status change', {
             details: { workOrderNo, expected: isProgramWrite ? 'program-reported-to' : targetStatus, actual: written.workOrder.status },
           });
@@ -919,12 +980,12 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
         if (isProgramWrite) {
           if (!actualToStatus) {
             throw new ErpError(ERP_ERROR_CODES.INVALID_RESPONSE, 'ERP program reported success without a verified target status', {
-              details: { workOrderNo, actual: written.workOrder.status },
+              details: { workOrderNo, actual: written.workOrder.status, target: programTarget },
             });
           }
           if (actualToStatus !== written.workOrder.status) {
             throw new ErpError(ERP_ERROR_CODES.INVALID_RESPONSE, 'ERP program result is inconsistent with the Oracle read-back', {
-              details: { workOrderNo, programTo: actualToStatus, readback: written.workOrder.status },
+              details: { workOrderNo, programTo: actualToStatus, readback: written.workOrder.status, target: programTarget },
             });
           }
         } else if (written.workOrder.status !== targetStatus) {
@@ -934,8 +995,8 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
         }
         observedToStatus = actualToStatus;
 
-        // 8.1) task-84：程序报告成功后状态与写前相同（例如程序对当前状态幂等）→ unchanged 包络。
-        if (isProgramWrite && actualToStatus === fromStatus) {
+        // 8.1) task-84/85：程序报告成功但状态未变（程序对当前状态幂等，或 already_released）→ unchanged 包络。
+        if (isProgramWrite && (actualToStatus === fromStatus || alreadyReleased)) {
           const unchanged: ErpStatusUpdateResult = {
             adapterMode: deps.adapterMode,
             fixture: written.fixture,
@@ -951,13 +1012,22 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
             auditEventIds,
             writeMode,
             program: written.program ?? null,
+            ...(programTarget ? { target: programTarget } : {}),
             ...(requestedTargetStatus !== null ? { requestedTargetStatus } : {}),
             ...(targetStatusNotice ? { notice: targetStatusNotice } : {}),
           };
           const record = await audit({
             input, workOrderNo, outcome: 'UNCHANGED', reasonCode: 'ALREADY_AT_TARGET_STATUS',
             fromStatus, toStatus: actualToStatus, decision, idempotencyKey,
-            detail: { approvalId: approval.approvalId, program: written.program ?? null },
+            detail: {
+              approvalId: approval.approvalId,
+              program: written.program ?? null,
+              // task-85：审计记录 target / 程序 code / 实际状态迁移（already_released 为 from==to）。
+              target: programTarget,
+              programCode: written.program?.code ?? null,
+              alreadyReleased,
+              statusTransition: `${fromStatus}->${actualToStatus}`,
+            },
           });
           auditEventIds.push(record.eventId);
           unchanged.auditEventIds = auditEventIds;
@@ -980,6 +1050,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           auditEventIds,
           writeMode,
           program: written.program ?? null,
+          ...(programTarget ? { target: programTarget } : {}),
           ...(requestedTargetStatus !== null ? { requestedTargetStatus } : {}),
           ...(targetStatusNotice ? { notice: targetStatusNotice } : {}),
         };
@@ -989,7 +1060,9 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           detail: {
             approvalId: approval.approvalId,
             program: written.program ?? null,
-            // task-84：审计写实际状态迁移（实测 1→2），便于与 Oracle 对账。
+            // task-85：审计记录 target / 程序 code / 实际状态迁移（release 1→2；issue4 2/3→4）。
+            target: programTarget,
+            programCode: written.program?.code ?? null,
             statusTransition: `${fromStatus}->${actualToStatus}`,
           },
         });
@@ -1030,6 +1103,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
               writeAttempted,
               errorStatus: erpError.status,
               ...(programSummary ? { program: programSummary } : {}),
+              ...(isProgramWrite ? { target: programTarget, programCode: programSummary?.code ?? null } : {}),
               ...(expectedStatus ? { expected: expectedStatus } : {}),
               ...(actualStatus ? { actual: actualStatus } : {}),
               ...(verifyReason ? { verifyReason } : {}),

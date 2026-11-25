@@ -142,6 +142,11 @@ export interface ErpStatusUpdateResult extends ErpResultEnvelope {
   /** task-83：SSH 程序输出安全摘要（仅 ssh-program；不含口令，stdout/stderr 单行截断）。 */
   program?: ErpProgramSummary | null;
   /**
+   * task-85：本次两阶段 target（仅 ssh-program）。
+   * `release` → 1→2；`issue4` → 2/3→4；`already_released` 时 `changed=false` + `ALREADY_AT_TARGET_STATUS`。
+   */
+  target?: ErpProgramTarget;
+  /**
    * task-84：调用方原文传入的 `targetStatus`（仅诊断）。
    * ssh-program 下目标状态由 ERP 发放程序决定，该值不作为期望（`notice` 提示被忽略）。
    */
@@ -152,6 +157,14 @@ export interface ErpStatusUpdateResult extends ErpResultEnvelope {
 
 /** task-83：写后端模式（审计 `detail.writeMode` 与结果字段共用）。 */
 export type ErpWriteMode = 'ssh-program' | 'db-update' | 'mock' | 'unknown';
+
+/**
+ * task-85：ERP 程序两阶段写目标（映射为程序第二个 argv，语义见契约 §4.6/§5.4）：
+ *   - `release`（默认）：发放，`sfb04 '1'→'2'`；
+ *   - `issue4`：发料，`sfb04 '2'/'3'→'4'`。
+ * 两阶段是**不同操作**：幂等载荷哈希与 PDP requestHash 都纳入 target。
+ */
+export type ErpProgramTarget = 'release' | 'issue4';
 
 /**
  * task-83：Tiptop 程序（czzp003）输出摘要。
@@ -171,6 +184,11 @@ export interface ErpProgramSummary {
    */
   statusFrom?: string | null;
   statusTo?: string | null;
+  /** task-85：本次程序执行的两阶段 target 与预期目标状态（release→2；issue4→4）。 */
+  target?: ErpProgramTarget | null;
+  expectedTo?: string | null;
+  /** task-85：程序返回 `already_released`（幂等，未发生状态变更）。 */
+  alreadyReleased?: boolean;
 }
 
 export interface ErpWriteDecisionView {
@@ -204,6 +222,8 @@ export interface ErpDataSource {
     targetStatus: string;
     reason: string;
     idempotencyKey: string;
+    /** task-85：ssh-program 的两阶段 target（release/issue4）；旧后端忽略。 */
+    target?: ErpProgramTarget;
   }): Promise<{
     row: ErpRawRow;
     changed: boolean;
@@ -216,6 +236,10 @@ export interface ErpDataSource {
      * 缺省时写服务按 `targetStatus`（旧语义）或回读行 `sfb04` 判定。
      */
     toStatus?: string;
+    /** task-85：程序返回 `already_released`（成功包络 `changed=false` + `ALREADY_AT_TARGET_STATUS`）。 */
+    alreadyReleased?: boolean;
+    /** task-85：实际执行的 target。 */
+    target?: ErpProgramTarget;
   }>;
   /** 可选：释放数据源资源（Oracle 连接池）；mock/http 可不实现。 */
   close?(): Promise<void>;
@@ -237,6 +261,8 @@ export interface ErpWriteAuthorizationRequest {
   adapterMode: ErpAdapterMode;
   /** task-68：调用方 requestId（用于 `authorization_decisions.request_id` 与工具门同源）。 */
   requestId?: string;
+  /** task-85：ssh-program 的两阶段 target（release/issue4），参与 PDP requestHash。 */
+  target?: ErpProgramTarget | null;
 }
 
 export interface ErpWriteAuthorizationDecision {

@@ -1,15 +1,16 @@
-// P0-7（task-83 + task-84）：ERP 写路径改为 SSH 程序更新（fglrun czzp003）—— fake SSH 单测。
+// P0-7（task-83 + task-84 + task-85）：ERP 写路径改为 SSH 程序更新（fglrun czzp003）—— fake SSH 单测。
 //
 // 诚实性：
 //   - 本文件**不连接真实 ERP/SSH**：所有 SSH 执行走注入的 fake client；Oracle 回读走 fake 数据源；
 //   - 真实只读 SSH 探测见 task-83 报告 / runbook §12；
 //   - **真实程序写 NOT RUN**（Manager 2026-11-25 已在授权窗口实测 czzp003=发放：E000 / sfb04 1→2 /
-//     exit=0；本卡按该事实修正适配器，复验由 Manager 在授权窗口执行）。
+//     exit=0；task-85 的 release/issue4 两阶段复验同样由 Manager 在 Human 确认 + 审批后执行）。
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
   assertErpSshConfiguration,
+  assertErpProgramTarget,
   assertProgramWorkOrderNo,
   buildCzzp003Command,
   computeHostKeyFingerprint,
@@ -21,8 +22,13 @@ import {
   ERP_CZZP003_PROGRAM,
   ERP_ERROR_CODES,
   ERP_PROGRAM_ACTION,
+  ERP_PROGRAM_DEFAULT_TARGET,
   ERP_PROGRAM_SUCCESS_CODE,
+  ERP_PROGRAM_TARGETS,
+  ERP_PROGRAM_TARGET_VALUES,
+  ERP_MCP_TOOL_DEFINITIONS,
   ERP_TARGET_STATUS_IGNORED_NOTICE,
+  ERP_WRITE_HUMAN_CONFIRMATION_REQUIRED,
   ErpError,
   ErpSshError,
   erpSshConfigView,
@@ -30,6 +36,7 @@ import {
   loadErpWriteBackendSettings,
   normalizeSshHostKeyFingerprint,
   parseErpWriteBackend,
+  parseProgramAlreadyReleased,
   parseProgramErrorCode,
   parseProgramStatusTransition,
   parseSshCredentialPayload,
@@ -42,8 +49,12 @@ const WORK_ORDER = 'AEMF-21120001';
 const SSH_PASSWORD = 'fake-ssh-password-not-a-real-credential';
 const PIN = 'SHA256:q8zx2PV21owhzxreGOI8nfWD96Hotx4GoW8/vKoROyE';
 const CONNECT_STRING = '192.168.1.246:1521/topprod';
-/** task-84：Manager 实测 czzp003 输出（发放：sfb04 1→2，rc=0）。 */
+/** task-84：Manager 实测 czzp003 output（release：sfb04 1→2，rc=0）。 */
 const PROGRAM_ISSUED_STDOUT = 'E000|发放成功 sfb04 1->2, sfb24=N';
+/** task-85：issue4（发料）：sfb04 2→4。 */
+const PROGRAM_ISSUE4_STDOUT = 'E000|标记成功 sfb04 2->4';
+/** task-85：程序幂等输出（release 2/3/4；issue4 4）。 */
+const alreadyReleasedStdout = (status) => `E000|already_released sfb04=${status}`;
 
 const SSH_SETTINGS = Object.freeze({
   host: '192.168.1.246',
@@ -339,8 +350,30 @@ test('SSH SecretRef 负载：纯密码 / JSON {user,password} / user 一致性�
 test('工单号注入防护：固定模板 + 独立 argv + 非法字符一律拒绝（不触达 SSH）', () => {
   assert.equal(
     buildCzzp003Command(WORK_ORDER),
-    `. /u1/usr/profile/profile.topprod >/dev/null 2>&1; cd /u1/topprod/topcust/czz/42r && fglrun ./${ERP_CZZP003_PROGRAM} '${WORK_ORDER}'`,
+    `. /u1/usr/profile/profile.topprod >/dev/null 2>&1; cd /u1/topprod/topcust/czz/42r && fglrun ./${ERP_CZZP003_PROGRAM} '${WORK_ORDER}' 'release'`,
   );
+  // task-85：target 映射为程序第二个 argv；缺省 release。
+  assert.equal(ERP_PROGRAM_DEFAULT_TARGET, 'release');
+  assert.deepEqual([...ERP_PROGRAM_TARGET_VALUES], ['release', 'issue4']);
+  assert.equal(ERP_PROGRAM_TARGETS.release.expectedStatus, '2');
+  assert.deepEqual([...ERP_PROGRAM_TARGETS.release.allowedFromStatuses], ['1', '2', '3', '4']);
+  assert.deepEqual([...ERP_PROGRAM_TARGETS.release.alreadyReleasedStatuses], ['2', '3', '4']);
+  assert.equal(ERP_PROGRAM_TARGETS.issue4.expectedStatus, '4');
+  assert.deepEqual([...ERP_PROGRAM_TARGETS.issue4.allowedFromStatuses], ['2', '3', '4']);
+  assert.deepEqual([...ERP_PROGRAM_TARGETS.issue4.alreadyReleasedStatuses], ['4']);
+  assert.equal(
+    buildCzzp003Command(WORK_ORDER, 'issue4'),
+    `. /u1/usr/profile/profile.topprod >/dev/null 2>&1; cd /u1/topprod/topcust/czz/42r && fglrun ./${ERP_CZZP003_PROGRAM} '${WORK_ORDER}' 'issue4'`,
+  );
+  assert.equal(assertErpProgramTarget(undefined), 'release');
+  assert.equal(assertErpProgramTarget(' ISSUE4 '), 'issue4');
+  for (const badTarget of ['release2', 'issue-4', 'issue5', '4']) {
+    assert.throws(
+      () => assertErpProgramTarget(badTarget),
+      (error) => error.code === ERP_ERROR_CODES.TARGET_STATUS_INVALID,
+      `must reject target ${JSON.stringify(badTarget)}`,
+    );
+  }
   for (const bad of [
     '',
     ' ',
@@ -368,26 +401,62 @@ test('工单号注入防护：固定模板 + 独立 argv + 非法字符一律拒
   ).then(() => assert.equal(ssh.calls.length, 0));
 });
 
+test('task-85 target 非法：不触达 SSH（ERP_TARGET_STATUS_INVALID）', async () => {
+  const ssh = createFakeSsh();
+  const writer = createErpSshProgramWriter({ settings: SSH_SETTINGS, secretResolver: SECRET_RESOLVER, sshClient: ssh });
+  await assert.rejects(
+    writer.execute(WORK_ORDER, 'issue5'),
+    (error) => error.code === ERP_ERROR_CODES.TARGET_STATUS_INVALID
+      && error.details.target === 'issue5',
+  );
+  assert.equal(ssh.calls.length, 0, '非法 target 不得执行程序');
+});
+
 /* ==================== 2) 程序输出映射（fake SSH） ==================== */
 
-test('程序输出映射（task-84）：E000=发放成功候选；E001/E002/未知码/无成功码/非零退出/超时/连接失败 → 失败映射', async () => {
+test('程序输出映射（task-84 + task-85）：release E000 / issue4 E000 / already_released；E001/E002/E003/E004/E009/未知码/无成功码/非零退出/超时/连接失败', async () => {
   const run = (stdout, exitCode = 0) => createFakeSsh(() => sshResult({ stdout, exitCode }));
-  const execute = (ssh) => createErpSshProgramWriter({
+  const execute = (ssh, target) => createErpSshProgramWriter({
     settings: SSH_SETTINGS,
     secretResolver: SECRET_RESOLVER,
     sshClient: ssh,
-  }).execute(WORK_ORDER);
+  }).execute(WORK_ORDER, target);
 
-  // E000 = 发放成功（Manager 实测输出）；解析 sfb04 1→2。
+  // release（缺省）：E000 = 发放成功（Manager 实测输出）；解析 sfb04 1→2。
   const ok = await execute(run(PROGRAM_ISSUED_STDOUT));
   assert.equal(ok.run.exitCode, 0);
   assert.equal(ok.run.code, ERP_PROGRAM_SUCCESS_CODE);
   assert.equal(ok.run.statusFrom, '1');
   assert.equal(ok.run.statusTo, '2');
+  assert.equal(ok.run.target, 'release');
+  assert.equal(ok.run.expectedTo, '2');
+  assert.equal(ok.run.alreadyReleased, false);
+  assert.equal(ok.summary.target, 'release');
+  assert.equal(ok.summary.expectedTo, '2');
   assert.equal(ok.summary.statusFrom, '1');
   assert.equal(ok.summary.statusTo, '2');
   assert.match(ok.run.stdout, /发放成功/);
   assert.equal(ERP_PROGRAM_ACTION, '发放');
+
+  // issue4：E000 = 标记/发料成功；解析 sfb04 2→4，且命令第二 argv 为 issue4。
+  const issue4Ssh = run(PROGRAM_ISSUE4_STDOUT);
+  const issue4 = await execute(issue4Ssh, 'issue4');
+  assert.equal(issue4.run.code, 'E000');
+  assert.equal(issue4.run.target, 'issue4');
+  assert.equal(issue4.run.expectedTo, '4');
+  assert.equal(issue4.run.statusFrom, '2');
+  assert.equal(issue4.run.statusTo, '4');
+  assert.match(issue4Ssh.calls[0].command, /'issue4'$/);
+
+  // already_released（release 2/3/4；issue4 4）：解析当前状态，标记 alreadyReleased。
+  for (const [status, target] of [['2', 'release'], ['3', 'release'], ['4', 'release'], ['4', 'issue4']]) {
+    const already = await execute(run(alreadyReleasedStdout(status)), target);
+    assert.equal(already.run.code, 'E000', `already ${status}`);
+    assert.equal(already.run.alreadyReleased, true, `already ${status}`);
+    assert.equal(already.run.statusFrom, status);
+    assert.equal(already.run.statusTo, status);
+    assert.equal(already.summary.alreadyReleased, true);
+  }
 
   // E000 与 rc≠0 同时出现（异常）：仍以程序输出返回候选成功（rc 记入摘要，回读决定成败）。
   const rcAnomaly = await execute(run(PROGRAM_ISSUED_STDOUT, 2));
@@ -395,7 +464,7 @@ test('程序输出映射（task-84）：E000=发放成功候选；E001/E002/未�
   assert.equal(rcAnomaly.run.exitCode, 2);
   assert.equal(rcAnomaly.run.statusTo, '2');
 
-  // E000 但输出缺少 sfb04 迁移 → 候选成功但 statusTo=null（上层必须 VERIFY_FAILED，不猜目标）。
+  // E000 但输出缺少目标状态 → 候选成功但 statusTo=null（上层必须 VERIFY_FAILED，不猜目标）。
   const noTransition = await execute(run('E000|发放成功', 0));
   assert.equal(noTransition.run.code, 'E000');
   assert.equal(noTransition.run.statusFrom, null);
@@ -411,6 +480,30 @@ test('程序输出映射（task-84）：E000=发放成功候选；E001/E002/未�
     execute(run('E002|工单已作废, 不能变更状态', 1)),
     (error) => error.code === ERP_ERROR_CODES.STATUS_TRANSITION_DENIED
       && error.details.program.code === 'E002',
+  );
+  // task-85 E003：状态不允许/target 非法；message 保留程序中文。
+  await assert.rejects(
+    execute(run('E003|工单状态不允许发放', 1), 'issue4'),
+    (error) => error.code === ERP_ERROR_CODES.STATUS_TRANSITION_DENIED
+      && error.details.reasonCode === 'PROGRAM_E003_STATUS_TRANSITION_DENIED'
+      && error.details.program.code === 'E003'
+      && error.details.target === 'issue4'
+      && /工单状态不允许发放/.test(error.message),
+  );
+  // task-85 E004：无备料（仅 release）。
+  await assert.rejects(
+    execute(run('E004|工单无备料, 无法发放', 1), 'release'),
+    (error) => error.code === ERP_ERROR_CODES.MATERIAL_LIST_NOT_GENERATED
+      && error.details.reasonCode === 'PROGRAM_E004_MATERIAL_LIST_NOT_GENERATED'
+      && error.details.program.code === 'E004'
+      && /工单无备料/.test(error.message),
+  );
+  // task-85 E009：SQL 错误 → PROGRAM_FAILED（reasonCode=SQL_ERROR）。
+  await assert.rejects(
+    execute(run('E009|SQL 执行错误', 1), 'release'),
+    (error) => error.code === ERP_ERROR_CODES.PROGRAM_FAILED
+      && error.details.reasonCode === 'SQL_ERROR'
+      && error.details.program.code === 'E009',
   );
   // rc=0 但输出已知错误码：fail-closed（不信任 rc）。
   await assert.rejects(
@@ -428,7 +521,7 @@ test('程序输出映射（task-84）：E000=发放成功候选；E001/E002/未�
       );
     }
   }
-  // rc=0 但没有成功码 E000（旧实现会当候选成功）→ fail-closed，不猜程序是否已发放。
+  // rc=0 但没有成功码 E000（旧实现会当候选成功）→ fail-closed，不猜程序是否已写。
   await assert.rejects(
     execute(run('I000|状态变更成功', 0)),
     (error) => error.code === ERP_ERROR_CODES.PROGRAM_FAILED
@@ -472,11 +565,16 @@ test('程序输出摘要：单行/去控制符/截断 + 口令赋值脱敏；解
   assert.deepEqual(parseProgramStatusTransition('sfb04 3→4'), { from: '3', to: '4' });
   assert.equal(parseProgramStatusTransition('E000|发放成功'), null);
   assert.equal(parseProgramStatusTransition('sfb24=N'), null);
+  // task-85：already_released 输出解析（release 2/3/4；issue4 4）。
+  assert.deepEqual(parseProgramAlreadyReleased(alreadyReleasedStdout('3')), { status: '3' });
+  assert.deepEqual(parseProgramAlreadyReleased('E000|already_released sfb04:4'), { status: '4' });
+  assert.equal(parseProgramAlreadyReleased(PROGRAM_ISSUED_STDOUT), null);
+  assert.equal(parseProgramAlreadyReleased('E000|发放成功'), null);
 });
 
 /* ==================== 3) 数据源 wrapper：回读 Oracle 校验 ==================== */
 
-test('wrapper 成功（task-84）：E000 解析 sfb04 1->2 + 回读 = 2 → changed=true/toStatus=2（不是 4）', async () => {
+test('wrapper 成功（task-84/85）：release E000 解析 1->2 + 回读 = 2 → changed=true/toStatus=2；issue4 2->4', async () => {
   const source = createFakeReadSource('1');
   const ssh = createFakeSsh(() => {
     source.setStatus('2');
@@ -496,11 +594,60 @@ test('wrapper 成功（task-84）：E000 解析 sfb04 1->2 + 回读 = 2 → chan
   assert.equal(written.writeMode, 'ssh-program');
   assert.equal(String(written.row.sfb04), '2');
   assert.equal(written.toStatus, '2');
+  assert.equal(written.target, 'release');
+  assert.equal(written.alreadyReleased, false);
   assert.equal(written.program.exitCode, 0);
   assert.equal(written.program.statusFrom, '1');
   assert.equal(written.program.statusTo, '2');
   assert.equal(source.writes, 0, '不得调用 Oracle UPDATE');
   assert.equal(ssh.calls.length, 1);
+  assert.match(ssh.calls[0].command, /'release'$/);
+
+  // issue4：2→4。
+  const issueSource = createFakeReadSource('2');
+  const issueSsh = createFakeSsh(() => {
+    issueSource.setStatus('4');
+    return sshResult({ stdout: PROGRAM_ISSUE4_STDOUT });
+  });
+  const issueWritten = await createSshProgramErpDataSource({
+    base: issueSource,
+    writer: createErpSshProgramWriter({ settings: SSH_SETTINGS, secretResolver: SECRET_RESOLVER, sshClient: issueSsh }),
+  }).updateWorkOrderStatus({
+    workOrderNo: WORK_ORDER,
+    fromStatus: '2',
+    targetStatus: '4',
+    target: 'issue4',
+    reason: 'issue',
+    idempotencyKey: 'k2',
+  });
+  assert.equal(issueWritten.changed, true);
+  assert.equal(issueWritten.toStatus, '4');
+  assert.equal(issueWritten.target, 'issue4');
+  assert.equal(issueWritten.program.statusFrom, '2');
+  assert.equal(issueWritten.program.statusTo, '4');
+  assert.match(issueSsh.calls[0].command, /'issue4'$/);
+});
+
+test('wrapper already_released（task-85）：release 2/3/4 与 issue4 4 → changed=false + 回读当前状态', async () => {
+  for (const [status, target] of [['2', 'release'], ['3', 'release'], ['4', 'release'], ['4', 'issue4']]) {
+    const source = createFakeReadSource(status);
+    const ssh = createFakeSsh(() => sshResult({ stdout: alreadyReleasedStdout(status) }));
+    const written = await createSshProgramErpDataSource({
+      base: source,
+      writer: createErpSshProgramWriter({ settings: SSH_SETTINGS, secretResolver: SECRET_RESOLVER, sshClient: ssh }),
+    }).updateWorkOrderStatus({
+      workOrderNo: WORK_ORDER,
+      fromStatus: status,
+      targetStatus: '4',
+      target,
+      reason: 'idempotent',
+      idempotencyKey: `k-already-${status}-${target}`,
+    });
+    assert.equal(written.changed, false, `${target}/${status}`);
+    assert.equal(written.alreadyReleased, true, `${target}/${status}`);
+    assert.equal(written.toStatus, status, `${target}/${status}`);
+    assert.equal(written.program.alreadyReleased, true);
+  }
 });
 
 test('wrapper 回读失败（task-84）：回读值与程序输出 to 不一致 / 迁移不可解析 / 行缺失 / 读失败 → ERP_PROGRAM_VERIFY_FAILED（不报成功）', async () => {
@@ -528,6 +675,36 @@ test('wrapper 回读失败（task-84）：回读值与程序输出 to 不一致 
       && error.details.programFrom === '1'
       && error.details.program.statusTo === '2'
       && error.details.program.stdout.includes('发放成功'),
+  );
+
+  // task-85：程序报告的目标状态与 target 契约不符 → TARGET_MISMATCH（不猜成功）。
+  await assert.rejects(
+    createSshProgramErpDataSource({
+      base: createFakeReadSource('1'),
+      writer: writerFor(createFakeSsh(() => sshResult({ stdout: PROGRAM_ISSUED_STDOUT }))),
+    }).updateWorkOrderStatus({
+      workOrderNo: WORK_ORDER,
+      fromStatus: '1',
+      targetStatus: '4',
+      target: 'issue4',
+      reason: 'issue',
+      idempotencyKey: 'k-mismatch',
+    }),
+    (error) => error.code === ERP_ERROR_CODES.PROGRAM_VERIFY_FAILED
+      && error.details.reasonCode === 'TARGET_MISMATCH'
+      && error.details.target === 'issue4'
+      && error.details.expected === '4'
+      && error.details.actual === '2',
+  );
+  // release 的 already_released 报告 1（不在 2/3/4）→ 矛盾输出，fail-closed。
+  await assert.rejects(
+    call(createSshProgramErpDataSource({
+      base: createFakeReadSource('1'),
+      writer: writerFor(createFakeSsh(() => sshResult({ stdout: alreadyReleasedStdout('1') }))),
+    })),
+    (error) => error.code === ERP_ERROR_CODES.PROGRAM_VERIFY_FAILED
+      && error.details.reasonCode === 'TARGET_MISMATCH'
+      && error.details.alreadyReleased === true,
   );
 
   // 程序报告成功但输出没有 sfb04 迁移 → 不猜目标，fail-closed。
@@ -579,26 +756,29 @@ test('全链成功（task-84）：targetStatus=4 被忽略；程序 E000 + 回�
   assert.equal(result.program.statusTo, '2');
   assert.match(result.program.stdout, /发放成功/);
   assert.equal(result.auditEventIds.length >= 2, true);
+  assert.equal(result.target, 'release');
   assert.equal(ssh.calls.length, 1);
   assert.equal(
     ssh.calls[0].command,
-    `. /u1/usr/profile/profile.topprod >/dev/null 2>&1; cd /u1/topprod/topcust/czz/42r && fglrun ./${ERP_CZZP003_PROGRAM} '${WORK_ORDER}'`,
+    `. /u1/usr/profile/profile.topprod >/dev/null 2>&1; cd /u1/topprod/topcust/czz/42r && fglrun ./${ERP_CZZP003_PROGRAM} '${WORK_ORDER}' 'release'`,
   );
 
   const writes = auditSink.events.filter((event) => event.type === 'erp.work_order.status_change');
   assert.deepEqual(writes.map((event) => event.outcome), ['ATTEMPTED', 'SUCCEEDED']);
   for (const event of writes) {
     assert.equal(event.detail.writeMode, 'ssh-program');
+    assert.equal(event.detail.target, 'release');
   }
   // ATTEMPTED：程序运行前目标未知 → toStatus=null（旧实现写死 4，与 Oracle 实际 2 不一致）。
   assert.equal(writes[0].detail.fromStatus, '1');
   assert.equal(writes[0].detail.toStatus, null);
   assert.equal(writes[0].detail.targetStatus, 'program-decided');
   assert.equal(writes[0].detail.requestedTargetStatus, '4');
-  // SUCCEEDED：实际 1→2（不是 4），并带程序摘要。
+  // SUCCEEDED：实际 1→2（不是 4），并带程序摘要 + 程序 code。
   assert.equal(writes[1].detail.fromStatus, '1');
   assert.equal(writes[1].detail.toStatus, '2');
   assert.equal(writes[1].detail.statusTransition, '1->2');
+  assert.equal(writes[1].detail.programCode, 'E000');
   assert.equal(writes[1].detail.program.exitCode, 0);
   assert.equal(writes[1].detail.program.statusTo, '2');
   assert.match(writes[1].detail.program.stdout, /发放成功/);
@@ -611,6 +791,7 @@ test('全链成功（task-84）：targetStatus=4 被忽略；程序 E000 + 回�
   assert.equal(record.targetStatus, 'program-decided');
   assert.equal(record.result.fromStatus, '1');
   assert.equal(record.result.toStatus, '2');
+  assert.equal(record.result.target, 'release');
   assert.equal(record.result.program.statusFrom, '1');
   assert.equal(record.result.program.statusTo, '2');
 
@@ -618,6 +799,127 @@ test('全链成功（task-84）：targetStatus=4 被忽略；程序 E000 + 回�
   const replay = await writeOnce(adapter);
   assert.equal(replay.replayed, true);
   assert.equal(replay.toStatus, '2');
+  assert.equal(replay.target, 'release');
+  assert.equal(ssh.calls.length, 1);
+});
+
+test('全链 issue4（task-85）：target=issue4、程序 2→4、回读 4；审计 target/statusTransition/程序 code', async () => {
+  const source = createFakeReadSource('2');
+  const ssh = createFakeSsh(() => {
+    source.setStatus('4');
+    return sshResult({ stdout: PROGRAM_ISSUE4_STDOUT });
+  });
+  const { adapter, auditSink } = createSshAdapter({ source, ssh });
+
+  const result = await writeOnce(adapter, { target: 'issue4', idempotencyKey: 'eaagp-issue4:1' });
+  assert.equal(result.changed, true);
+  assert.equal(result.fromStatus, '2');
+  assert.equal(result.toStatus, '4');
+  assert.equal(result.target, 'issue4');
+  assert.equal(result.reasonCode, 'STATUS_CHANGED');
+  assert.equal(result.program.code, 'E000');
+  assert.equal(result.program.statusFrom, '2');
+  assert.equal(result.program.statusTo, '4');
+  assert.equal(ssh.calls.length, 1);
+  assert.match(ssh.calls[0].command, /'issue4'$/);
+
+  const writes = auditSink.events.filter((event) => event.type === 'erp.work_order.status_change');
+  assert.deepEqual(writes.map((event) => event.outcome), ['ATTEMPTED', 'SUCCEEDED']);
+  assert.equal(writes[0].detail.target, 'issue4');
+  assert.equal(writes[0].detail.targetStatus, 'program-decided');
+  assert.equal(writes[0].detail.toStatus, null, 'ATTEMPTED 不伪造目标状态');
+  assert.equal(writes[1].detail.target, 'issue4');
+  assert.equal(writes[1].detail.fromStatus, '2');
+  assert.equal(writes[1].detail.toStatus, '4');
+  assert.equal(writes[1].detail.statusTransition, '2->4');
+  assert.equal(writes[1].detail.programCode, 'E000');
+});
+
+test('全链 already_released（task-85）：release sfb04=3 / issue4 sfb04=4 → changed=false + ALREADY_AT_TARGET_STATUS；审计 UNCHANGED', async () => {
+  for (const [status, target] of [['3', 'release'], ['4', 'issue4']]) {
+    const source = createFakeReadSource(status);
+    const ssh = createFakeSsh(() => sshResult({ stdout: alreadyReleasedStdout(status) }));
+    const { adapter, auditSink, idempotencyStore } = createSshAdapter({ source, ssh });
+    const key = `eaagp-already-${status}-${target}`;
+    const result = await writeOnce(adapter, { target, idempotencyKey: key });
+    assert.equal(result.changed, false, `${target}/${status}`);
+    assert.equal(result.fromStatus, status);
+    assert.equal(result.toStatus, status);
+    assert.equal(result.target, target);
+    assert.equal(result.reasonCode, 'ALREADY_AT_TARGET_STATUS');
+    assert.equal(result.program.alreadyReleased, true);
+    assert.equal(ssh.calls.length, 1);
+
+    const writes = auditSink.events.filter((event) => event.type === 'erp.work_order.status_change');
+    assert.deepEqual(writes.map((event) => event.outcome), ['ATTEMPTED', 'UNCHANGED'], `${target}/${status}`);
+    const unchanged = writes.at(-1);
+    assert.equal(unchanged.detail.target, target);
+    assert.equal(unchanged.detail.toStatus, status);
+    assert.equal(unchanged.detail.statusTransition, `${status}->${status}`);
+    assert.equal(unchanged.detail.programCode, 'E000');
+    assert.equal(unchanged.detail.alreadyReleased, true);
+    assert.equal(idempotencyStore.get(programStoreKey(key)).result.changed, false);
+  }
+});
+
+test('幂等 hash 区分 target（task-85）：同键同 target 重放；同键跨 target 视为异载荷（409，不执行第二次程序）', async () => {
+  const source = createFakeReadSource('1');
+  const ssh = createFakeSsh(() => {
+    source.setStatus(source.status === '1' ? '2' : '4');
+    return sshResult({ stdout: source.status === '2' ? PROGRAM_ISSUED_STDOUT : PROGRAM_ISSUE4_STDOUT });
+  });
+  const { adapter } = createSshAdapter({ source, ssh });
+  const key = 'eaagp-cross-target:1';
+
+  const release = await writeOnce(adapter, { target: 'release', idempotencyKey: key });
+  assert.equal(release.toStatus, '2');
+  assert.equal(release.target, 'release');
+  assert.equal(ssh.calls.length, 1);
+
+  // 同键同 target → 重放首结果，不再执行程序。
+  const replay = await writeOnce(adapter, { target: 'release', idempotencyKey: key });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.toStatus, '2');
+  assert.equal(ssh.calls.length, 1);
+
+  // 同键跨 target → release 与 issue4 是不同操作（载荷哈希含 target）→ 409。
+  await assert.rejects(
+    writeOnce(adapter, { target: 'issue4', idempotencyKey: key }),
+    (error) => error.code === ERP_ERROR_CODES.IDEMPOTENCY_KEY_REUSED,
+  );
+  assert.equal(ssh.calls.length, 1, '异载荷冲突不得执行程序');
+  assert.equal(source.status, '2');
+
+  // 换新键执行 issue4：2→4。
+  const issue = await writeOnce(adapter, { target: 'issue4', idempotencyKey: 'eaagp-cross-target:2' });
+  assert.equal(issue.toStatus, '4');
+  assert.equal(issue.target, 'issue4');
+  assert.equal(ssh.calls.length, 2);
+});
+
+test('target 非法（task-85）：ERP_TARGET_STATUS_INVALID + DENIED 审计 + 不执行程序；修正后可同键重试', async () => {
+  const source = createFakeReadSource('1');
+  const ssh = createFakeSsh(() => {
+    source.setStatus('2');
+    return sshResult({ stdout: PROGRAM_ISSUED_STDOUT });
+  });
+  const { adapter, auditSink } = createSshAdapter({ source, ssh });
+
+  await assert.rejects(
+    writeOnce(adapter, { target: 'issue5', idempotencyKey: 'eaagp-bad-target' }),
+    (error) => error.code === ERP_ERROR_CODES.TARGET_STATUS_INVALID,
+  );
+  assert.equal(ssh.calls.length, 0, '非法 target 不得执行程序');
+  const denied = auditSink.events.filter((event) => event.type === 'erp.work_order.status_change').at(-1);
+  assert.equal(denied.outcome, 'DENIED');
+  assert.equal(denied.reasonCode, ERP_ERROR_CODES.TARGET_STATUS_INVALID);
+  assert.equal(denied.detail.validation, 'target');
+  assert.equal(denied.detail.target, 'issue5');
+
+  // 未进入幂等 begin → 同键修正 target 后可正常执行。
+  const fixed = await writeOnce(adapter, { target: 'release', idempotencyKey: 'eaagp-bad-target' });
+  assert.equal(fixed.changed, true);
+  assert.equal(fixed.toStatus, '2');
   assert.equal(ssh.calls.length, 1);
 });
 
@@ -679,7 +981,7 @@ test('DB 幂等（task-84）：VERIFY_FAILED 以 FAILED+error_code 落库（migr
   assert.equal(replay.record.errorCode, ERP_ERROR_CODES.PROGRAM_VERIFY_FAILED);
 });
 
-test('targetStatus 语义（task-84）：ssh-program 下省略 / \'4\' / \'2\' 均由程序决定，不报 422', async () => {
+test("targetStatus 语义（task-84）：ssh-program 下省略 / '4' / '2' 均由程序决定，不报 422", async () => {
   for (const [label, overrides, expectRequested, expectNotice] of [
     ['omitted', { targetStatus: undefined }, undefined, undefined],
     ["'4'", { targetStatus: '4' }, '4', ERP_TARGET_STATUS_IGNORED_NOTICE],
@@ -693,16 +995,40 @@ test('targetStatus 语义（task-84）：ssh-program 下省略 / \'4\' / \'2\' �
     const { adapter } = createSshAdapter({ source, ssh });
     const result = await writeOnce(adapter, { idempotencyKey: `target-semantics-${label.replace(/'/g, '')}`, ...overrides });
     assert.equal(result.toStatus, '2', `${label}: program decides target`);
+    assert.equal(result.target, 'release', `${label}: two-phase target default release`);
     assert.equal(result.requestedTargetStatus, expectRequested, `${label}: requestedTargetStatus`);
     assert.equal(result.notice, expectNotice, `${label}: notice`);
     assert.equal(ssh.calls.length, 1, `${label}: program executed once`);
   }
 });
 
-test('全链失败：E001/E002/未知码/无成功码/超时 → 错误码映射、审计 FAILED/DENIED、无成功结果、幂等键 FAILED', async () => {
+test('MCP 工具契约（task-85）：写工具暴露 target enum/default + 强制 Human 确认门文案', () => {
+  const write = ERP_MCP_TOOL_DEFINITIONS.find((tool) => tool.name === 'erp.update_work_order_status');
+  assert.ok(write);
+  assert.equal(write.write, true);
+  assert.equal(write.title, 'ERP 工单发放/发料（写）');
+  const target = write.inputSchema.properties.target;
+  assert.equal(target.type, 'string');
+  assert.deepEqual([...target.enum], ['release', 'issue4']);
+  assert.equal(target.default, 'release');
+  assert.deepEqual([...write.inputSchema.required], ['workOrderNo', 'idempotencyKey']);
+  // 强制确认门：齐套结论不构成授权；必须 Human 明确回复“发放/确认发放”。
+  assert.match(write.description, /发放\/确认发放/);
+  assert.match(write.description, /齐套结论.*不构成授权/);
+  assert.match(write.description, /高风险写/);
+  assert.match(write.description, /非自审审批/);
+  assert.match(ERP_WRITE_HUMAN_CONFIRMATION_REQUIRED, /发放\/确认发放/);
+  // 旧字段仍标注为忽略（不新增绕过路径）。
+  assert.match(write.inputSchema.properties.targetStatus.description, /忽略/);
+});
+
+test('全链失败：E001/E002/E003/E004/E009/未知码/无成功码/超时 → 错误码映射、审计 FAILED/DENIED、无成功结果、幂等键 FAILED', async () => {
   for (const item of [
     { stdout: 'E001|工单不存在', exitCode: 1, expected: ERP_ERROR_CODES.NOT_FOUND, outcome: 'FAILED' },
     { stdout: 'E002|工单已作废', exitCode: 1, expected: ERP_ERROR_CODES.STATUS_TRANSITION_DENIED, outcome: 'DENIED' },
+    { stdout: 'E003|状态不允许', exitCode: 1, expected: ERP_ERROR_CODES.STATUS_TRANSITION_DENIED, outcome: 'DENIED' },
+    { stdout: 'E004|无备料', exitCode: 1, expected: ERP_ERROR_CODES.MATERIAL_LIST_NOT_GENERATED, outcome: 'DENIED' },
+    { stdout: 'E009|SQL 错误', exitCode: 1, expected: ERP_ERROR_CODES.PROGRAM_FAILED, outcome: 'FAILED' },
     { stdout: 'E999|未知', exitCode: 0, expected: ERP_ERROR_CODES.PROGRAM_FAILED, outcome: 'FAILED' },
     { stdout: 'I000|ok', exitCode: 0, expected: ERP_ERROR_CODES.PROGRAM_FAILED, outcome: 'FAILED' },
     { stdout: '', exitCode: 9, expected: ERP_ERROR_CODES.PROGRAM_FAILED, outcome: 'FAILED' },
@@ -719,6 +1045,9 @@ test('全链失败：E001/E002/未知码/无成功码/超时 → 错误码映射
     const writes = auditSink.events.filter((event) => event.type === 'erp.work_order.status_change');
     assert.equal(writes.at(-1).outcome, item.outcome);
     assert.equal(writes.at(-1).detail.writeMode, 'ssh-program');
+    assert.equal(writes.at(-1).detail.target, 'release', '审计必须带 target');
+    const expectedProgramCode = /^E\d{1,4}\|/.test(item.stdout) ? item.stdout.slice(0, 4) : null;
+    assert.equal(writes.at(-1).detail.programCode, expectedProgramCode, '审计必须带程序 code');
     assert.equal(writes.at(-1).detail.fromStatus, '2', '失败审计记录实际 fromStatus');
     assert.equal(Boolean(writes.at(-1).detail.program), true, '失败审计必须带程序输出摘要');
     // 已尝试写 → 同键重放 IDEMPOTENCY_FAILED（人工对账后换新键）；不再次执行 SSH。
@@ -749,9 +1078,9 @@ test('超时/SSH 故障：ERP_PROGRAM_FAILED + 脱敏；无程序输出时审计
   assert.equal(JSON.stringify(auditSink.events).includes(SSH_PASSWORD), false);
 });
 
-test('写链前置不触达 SSH：PDP 拒绝 / 4 不在可发放前置 / 程序幂等 2->2 返回 unchanged', async () => {
-  // ssh-program 不再用 targetStatus 做“已是目标”短路：4（已发料）不在可发放前置 1/2/3 → DENIED，不触达 SSH。
-  const blockedSource = createFakeReadSource('4');
+test('写链前置不触达 SSH：PDP 拒绝 / 5+ 不在 target 前置 / issue4 不可从 1 / 程序幂等 2->2 返回 unchanged', async () => {
+  // task-85：release 的写前状态允许 1/2/3/4（2/3/4 由程序返回 already_released）；5+ 才前置拒绝。
+  const blockedSource = createFakeReadSource('5');
   const blockedSsh = createFakeSsh();
   const { adapter: blockedAdapter } = createSshAdapter({ source: blockedSource, ssh: blockedSsh });
   await assert.rejects(
@@ -759,6 +1088,17 @@ test('写链前置不触达 SSH：PDP 拒绝 / 4 不在可发放前置 / 程序�
     (error) => error.code === ERP_ERROR_CODES.STATUS_TRANSITION_DENIED,
   );
   assert.equal(blockedSsh.calls.length, 0, '前置拒绝不得执行程序');
+
+  // task-85：issue4 只允许 2/3/4；sfb04=1 前置拒绝，不执行程序。
+  const issueSource = createFakeReadSource('1');
+  const issueSsh = createFakeSsh();
+  const { adapter: issueAdapter } = createSshAdapter({ source: issueSource, ssh: issueSsh });
+  await assert.rejects(
+    writeOnce(issueAdapter, { target: 'issue4', idempotencyKey: 'issue-from-1' }),
+    (error) => error.code === ERP_ERROR_CODES.STATUS_TRANSITION_DENIED
+      && error.details.target === 'issue4',
+  );
+  assert.equal(issueSsh.calls.length, 0);
 
   const deniedSource = createFakeReadSource('2');
   const deniedSsh = createFakeSsh();
@@ -834,6 +1174,7 @@ test('ERP_WRITE_BACKEND=db-update：不使用 SSH；保留旧数据源 UPDATE �
   const { adapter } = createSshAdapter({ source, ssh, writeBackend: 'db-update' });
   const result = await writeOnce(adapter);
   assert.equal(result.writeMode, 'db-update');
+  assert.equal(result.target, undefined, '旧后端忽略两阶段 target');
   assert.equal(updates, 1);
   assert.equal(ssh.calls.length, 0);
 });

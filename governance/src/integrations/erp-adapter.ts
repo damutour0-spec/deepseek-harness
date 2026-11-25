@@ -8,7 +8,7 @@
  *   2. erp.query_work_order_materials   读  sfa_file
  *   3. erp.query_inventory_availability 读  img_file（img23='Y' 聚合）
  *   4. eaagp.check_kitting              算  内部（不写 ERP）
- *   5. erp.update_work_order_status     写  sfb04 → '4'（PDP/PEP + 审批 + 幂等 + 审计）
+ *   5. erp.update_work_order_status     写  两阶段：release sfb04 1→2（默认）/ issue4 2/3→4（PDP/PEP + 审批 + 幂等 + 审计）
  *
  * MCP 形态：`listTools()` 返回工具定义（name/description/inputSchema/annotations），
  * `callTool()` 返回 `{content, structuredContent, isError}`。stdio/SSE 传输未接线（NOT RUN），
@@ -68,6 +68,14 @@ import {
 
 export const ERP_MCP_SERVER_NAME = 'eaagp-erp-adapter';
 export const ERP_MCP_SERVER_VERSION = '0.1.0';
+
+/**
+ * task-85：Human 确认门（强制流程门，写入工具描述 + 契约 §4.6）。
+ * 工具本身不持有会话状态，授权仍由 PDP + 非自审审批 + 幂等 + 审计强制；
+ * 该文案是**调用前必须满足**的业务前提，齐套结论/建议不构成发放授权。
+ */
+export const ERP_WRITE_HUMAN_CONFIRMATION_REQUIRED =
+  '发放/发料是高风险写：必须在 Human 明确回复“发放/确认发放”后才可调用；齐套结论、缺料清单、系统建议均不构成授权。';
 
 export interface ErpMcpToolDefinition {
   name: string;
@@ -212,10 +220,10 @@ export const ERP_MCP_TOOL_DEFINITIONS: readonly ErpMcpToolDefinition[] = Object.
   },
   {
     name: 'erp.update_work_order_status',
-    title: 'ERP 工单发放（写）',
-    // task-84：czzp003 是“发放”程序（实测 sfb04 1→2，成功码 E000），目标状态由程序决定；
-    // targetStatus 保留为可选兼容参数（传 '4' 会被忽略，结果带 notice），不再作为期望。
-    description: '调用 ERP 发放程序（Tiptop czzp003）执行工单发放（sfb04 由 1 发放为 2，目标状态由程序决定；targetStatus 可选且被忽略）。必须经 PDP/PEP + 审批；前置 1/2/3；程序 E000=发放成功，回读 Oracle 校验程序报告的目标状态；失败不报成功；幂等键必填。',
+    title: 'ERP 工单发放/发料（写）',
+    // task-85：两阶段 target（release 1→2；issue4 2/3→4）+ 强制 Human 确认门；
+    // 旧字段 targetStatus 继续被忽略（task-84 决策 A）。
+    description: `${ERP_WRITE_HUMAN_CONFIRMATION_REQUIRED} 调用 ERP 程序（Tiptop czzp003）执行两阶段写：target="release"（默认）发放 sfb04 1→2；target="issue4" 发料 2/3→4。必须经 PDP/PEP + 非自审审批（approvalId）+ 幂等键；程序 E000=成功，回读 Oracle sfb04 必须等于程序报告的目标状态（release→2 / issue4→4；already_released 返回 changed=false + ALREADY_AT_TARGET_STATUS）；失败不报成功。targetStatus 旧字段可选且被忽略；同键跨 target 视为异载荷（409）。`,
     write: true,
     annotations: WRITE_ANNOTATIONS,
     inputSchema: {
@@ -224,14 +232,20 @@ export const ERP_MCP_TOOL_DEFINITIONS: readonly ErpMcpToolDefinition[] = Object.
       required: ['workOrderNo', 'idempotencyKey'],
       properties: {
         workOrderNo: { type: 'string', minLength: 1, maxLength: 64, description: '工单编号（sfb01）' },
+        target: {
+          type: 'string',
+          enum: ['release', 'issue4'],
+          default: 'release',
+          description: '两阶段写目标：release=发放（sfb04 1→2，默认）；issue4=发料（sfb04 2/3→4）',
+        },
         targetStatus: {
           type: 'string',
           maxLength: 32,
-          description: '可选；程序决定目标状态（兼容旧调用方：传 \'4\' 等值会被忽略，不报错，结果带 notice）',
+          description: '可选旧字段；被忽略（兼容旧调用方，传 \'4\' 等值不报错，结果带 notice）',
         },
         reason: { type: 'string', maxLength: 512, description: '变更原因（审计）' },
-        idempotencyKey: { type: 'string', minLength: 1, maxLength: 128, description: '幂等键（同键同载荷返回首结果）' },
-        approvalId: { type: 'string', maxLength: 128, description: '审批单号（审批策略要求时必填）' },
+        idempotencyKey: { type: 'string', minLength: 1, maxLength: 128, description: '幂等键（同键同 target 返回首结果；跨 target 视为异载荷）' },
+        approvalId: { type: 'string', maxLength: 128, description: '审批单号（非自审；审批策略要求时必填）' },
       },
     },
   },
@@ -551,6 +565,8 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
     const result: ErpStatusUpdateResult = await write.updateWorkOrderStatus({
       actor,
       workOrderNo: assertWorkOrderNo(args.workOrderNo),
+      // task-85：两阶段 target（缺省 release）；非法值由写服务在触达 ERP 前拒绝（ERP_TARGET_STATUS_INVALID）。
+      target: typeof args.target === 'string' ? args.target : undefined,
       // task-84：targetStatus 可选（ssh-program 由程序决定目标；旧后端缺省按 '4'），不再强制字符串化。
       targetStatus: typeof args.targetStatus === 'string' || typeof args.targetStatus === 'number'
         ? String(args.targetStatus)

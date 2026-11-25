@@ -152,7 +152,9 @@ function denialError(name: string, reasonCode: string, decisionId: string): ErpE
 const DEFAULT_INSTRUCTIONS = [
   'EAAGP ERP MCP server（P0-7 / task-68）。',
   '工具：erp.query_work_order / erp.query_work_order_materials / erp.query_inventory_availability（只读）、',
-  'eaagp.check_kitting（内部计算）、erp.update_work_order_status（写；PDP+审批+幂等）。',
+  'eaagp.check_kitting（内部计算）、erp.update_work_order_status（写；PDP+非自审审批+幂等）。',
+  '写入为两阶段：target="release" 发放 sfb04 1→2（默认）；target="issue4" 发料 2/3→4。',
+  '发放/发料是高风险写：必须由 Human 明确回复“发放/确认发放”后才可调用；齐套结论不构成授权。',
   '默认 mock 模式：输出带 adapterMode="mock" + fixture，不得作为真实 ERP 验收。',
   '每次调用都经 PDP 工具授权并落 authorization_decisions；Ontology 注入不是授权。',
 ].join('');

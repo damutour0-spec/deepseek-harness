@@ -36,6 +36,7 @@ import type {
   ErpEnvSettings,
   ErpMaterialsResult,
   ErpProgramSummary,
+  ErpProgramTarget,
   ErpRawRow,
   ErpResultEnvelope,
   ErpWorkOrder,
@@ -58,6 +59,8 @@ export interface ErpClient {
     targetStatus: string;
     reason: string;
     idempotencyKey: string;
+    /** task-85：ssh-program 两阶段 target（release/issue4）；旧后端忽略。 */
+    target?: ErpProgramTarget;
   }): Promise<{
     workOrder: ErpWorkOrder;
     changed: boolean;
@@ -66,6 +69,10 @@ export interface ErpClient {
     program?: ErpProgramSummary | null;
     /** task-84：写后端实际达到的状态（ssh-program 由程序输出 + Oracle 回读确认）。 */
     toStatus?: string;
+    /** task-85：程序返回 already_released（成功包络 changed=false）。 */
+    alreadyReleased?: boolean;
+    /** task-85：实际执行的 target。 */
+    target?: ErpProgramTarget;
   }>;
   /** 释放数据源资源（Oracle 连接池）；mock/http 为 no-op。 */
   close(): Promise<void>;
@@ -160,12 +167,13 @@ function buildClient(dataSource: ErpDataSource, backend: ErpBackend): ErpClient 
     },
     async updateWorkOrderStatus(input) {
       const normalized = assertWorkOrderNo(input.workOrderNo);
-      const { row, changed, writeMode, program, toStatus } = await dataSource.updateWorkOrderStatus({
+      const { row, changed, writeMode, program, toStatus, alreadyReleased, target } = await dataSource.updateWorkOrderStatus({
         workOrderNo: normalized,
         fromStatus: input.fromStatus,
         targetStatus: input.targetStatus,
         reason: input.reason,
         idempotencyKey: input.idempotencyKey,
+        ...(input.target ? { target: input.target } : {}),
       });
       return {
         workOrder: mapWorkOrderRow(row),
@@ -174,6 +182,8 @@ function buildClient(dataSource: ErpDataSource, backend: ErpBackend): ErpClient 
         ...(writeMode ? { writeMode } : {}),
         ...(program ? { program } : {}),
         ...(toStatus ? { toStatus } : {}),
+        ...(alreadyReleased !== undefined ? { alreadyReleased } : {}),
+        ...(target ? { target } : {}),
       };
     },
     async close() {

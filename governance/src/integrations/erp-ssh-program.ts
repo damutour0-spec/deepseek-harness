@@ -8,6 +8,15 @@
  *   Oracle `sfb04` 实际 1→2。**czzp003 是“发放”动作，成功码是 `E000`（不是 '4'）**；
  *   程序输出里的 `sfb04 <from>-><to>` 才是目标状态，由上层回读 Oracle 校验该 `to`。
  *
+ * task-85 两阶段 target（程序第二个 argv；Manager 已读源码 `c_asf_release.4gl`）：
+ *   - `release`（默认）：`sfb04 '1'→'2'`（同时 sfb251=TODAY、sfb23='Y'、sfb24 按 ecm_file、sfb87='Y'、sfb43='1'）；
+ *   - `issue4`：`sfb04 '2'/'3'→'4'`；
+ *   - 输出码：`E000|发放成功 sfb04 <from>-><to>` / `E000|标记成功 sfb04 <from>->4` /
+ *     `E000|already_released sfb04=<2|3|4>`（幂等）；`E001` 不存在 / `E002` 已作废 /
+ *     `E003` 状态不允许或 target 非法 / `E004` 无备料（仅 release）/ `E009` SQL 错误。
+ *   - 成功判定仍由上层（`erp-ssh-write.ts`）回读 Oracle：`sfb04` 必须等于解析出的 `to`
+ *     （release→2；issue4→4；`already_released` 则等于报告中的当前状态，changed=false）。
+ *
  * 设计要点：
  *   - 固定脚本模板（外部不可拼接 shell）：工单号先过 `^[A-Za-z0-9_-]{1,32}$`，再以**单引号独立 argv**
  *     传给 `fglrun ./czzp003.42r`；命令里没有任何来自调用方的其它片段；
@@ -17,8 +26,12 @@
  *   - 旧算法：`serverHostKey=['ssh-rsa','rsa-sha2-256','rsa-sha2-512']`，KEX 列表含 group14-sha1/group1-sha1
  *     （Manager 实测该主机必须允许 `ssh-rsa`）；
  *   - 输出映射（不把未知/失败当成功）：
- *       `E000|...` → 候选成功（程序已执行“发放”）；解析 `sfb04 <from>-><to>`，由上层回读校验 `to`；
- *       `E001|` → ERP_NOT_FOUND；`E002|` → ERP_STATUS_TRANSITION_DENIED；
+ *       `E000|...` → 候选成功（程序已执行）；解析 `sfb04 <from>-><to>`（或 `already_released sfb04=<x>`），
+ *          由上层回读校验目标状态；
+ *       `E001|` → ERP_NOT_FOUND；`E002|` → ERP_STATUS_TRANSITION_DENIED（已作废）；
+ *       `E003|` → ERP_STATUS_TRANSITION_DENIED（状态不允许或 target 非法；message 保留程序中文）；
+ *       `E004|` → ERP_MATERIAL_LIST_NOT_GENERATED（无备料，仅 release）；
+ *       `E009|` → ERP_PROGRAM_FAILED（SQL 错误，reasonCode=SQL_ERROR）；
  *       其它 `Exxx|` / 无成功码 / 超时 / SSH 失败 → ERP_PROGRAM_FAILED；
  *   - E000 与 rc≠0 同时出现属异常：**以程序输出 + Oracle 回读为准**（rc 记入摘要供审计/对账，
  *     避免“实际已写却报 FAILED”的 task-83 缺陷）；
@@ -33,7 +46,7 @@ import {
   parseSshCredentialPayload,
   type ErpSshSettings,
 } from './erp-ssh-config.js';
-import type { ErpProgramSummary, SecretResolver } from './erp-types.js';
+import type { ErpProgramSummary, ErpProgramTarget, SecretResolver } from './erp-types.js';
 
 /* ==================== 固定程序模板 ==================== */
 
@@ -44,10 +57,13 @@ export const ERP_CZZP003_WORKDIR = '/u1/topprod/topcust/czz/42r';
 /** 工单号白名单（Manager 指定）：只允许字母/数字/下划线/连字符，1..32 位。 */
 export const ERP_PROGRAM_WORK_ORDER_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 
-/** 已确认的程序错误码（失败语义，均不报成功）。 */
+/** 已确认的程序错误码（失败语义，均不报成功；task-85 补 E003/E004/E009）。 */
 export const ERP_PROGRAM_ERROR_CODES: Readonly<Record<string, string>> = Object.freeze({
   E001: 'PROGRAM_NOT_FOUND',
-  E002: 'PROGRAM_STATUS_TRANSITION_DENIED',
+  E002: 'PROGRAM_WORK_ORDER_VOID',
+  E003: 'PROGRAM_STATUS_TRANSITION_DENIED',
+  E004: 'PROGRAM_MATERIAL_LIST_MISSING',
+  E009: 'PROGRAM_SQL_ERROR',
 });
 
 /**
@@ -60,8 +76,68 @@ export const ERP_PROGRAM_SUCCESS_CODES: Readonly<Record<string, string>> = Objec
 });
 /** 程序业务语义（审计/结果/文档共用）。 */
 export const ERP_PROGRAM_ACTION = '发放';
+
+/**
+ * task-85：两阶段 target 规格（程序第二个 argv）。
+ *   - `release`：发放 `sfb04 '1'→'2'`；`2/3/4` 时程序返回 `already_released`（幂等未变更）；
+ *   - `issue4` ：发料 `sfb04 '2'/'3'→'4'`；`4` 时程序返回 `already_released`。
+ */
+export interface ErpProgramTargetSpec {
+  /** 程序 argv 取值（= target 本身，显式传参便于审计）。 */
+  readonly argv: ErpProgramTarget;
+  /** 该阶段成功后 Oracle `sfb04` 的期望值。 */
+  readonly expectedStatus: string;
+  /** 业务标签（文档/错误信息用）。 */
+  readonly label: string;
+  /** 适配器允许进入程序的写前状态（程序对已发放状态返回 already_released）。 */
+  readonly allowedFromStatuses: readonly string[];
+  /** `already_released` 时可接受的程序报告状态（防御矛盾输出）。 */
+  readonly alreadyReleasedStatuses: readonly string[];
+}
+
+export const ERP_PROGRAM_TARGETS: Readonly<Record<ErpProgramTarget, ErpProgramTargetSpec>> = Object.freeze({
+  release: Object.freeze({
+    argv: 'release',
+    expectedStatus: '2',
+    label: '发放',
+    allowedFromStatuses: Object.freeze(['1', '2', '3', '4']),
+    alreadyReleasedStatuses: Object.freeze(['2', '3', '4']),
+  }),
+  issue4: Object.freeze({
+    argv: 'issue4',
+    expectedStatus: '4',
+    label: '发料',
+    allowedFromStatuses: Object.freeze(['2', '3', '4']),
+    alreadyReleasedStatuses: Object.freeze(['4']),
+  }),
+});
+
+export const ERP_PROGRAM_TARGET_VALUES = Object.freeze(['release', 'issue4'] as const);
+/** 缺省 target（保持既有调用方行为：发放 1→2）。 */
+export const ERP_PROGRAM_DEFAULT_TARGET: ErpProgramTarget = 'release';
+
+/**
+ * 校验两阶段 target：只接受 `release` / `issue4`（大小写/空白归一）。
+ * 非法值 → `ERP_TARGET_STATUS_INVALID`（422），写服务在触达 ERP 前拒绝。
+ */
+export function assertErpProgramTarget(value: unknown): ErpProgramTarget {
+  if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) {
+    return ERP_PROGRAM_DEFAULT_TARGET;
+  }
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (normalized === 'release' || normalized === 'issue4') return normalized;
+  throw new ErpError(
+    ERP_ERROR_CODES.TARGET_STATUS_INVALID,
+    `ERP program target ${JSON.stringify(value)} is not allowed; expected one of ${ERP_PROGRAM_TARGET_VALUES.join('/')}`,
+    { details: { target: typeof value === 'string' ? value : null } },
+  );
+}
+
+/* ==================== 程序输出解析 ==================== */
 /** 程序输出中的状态迁移（`sfb04 1->2` / `sfb04: 1 => 2` / `sfb04 1→2`）。 */
 const STATUS_TRANSITION_LINE = /sfb04\s*[:=]?\s*([0-9A-Za-z]{1,8})\s*(?:->|=>|→|➜)\s*([0-9A-Za-z]{1,8})/i;
+/** 程序幂等输出：`already_released sfb04=<2|3|4>`。 */
+const ALREADY_RELEASED_LINE = /already_released\s+sfb04\s*[:=]\s*([0-9A-Za-z]{1,8})/i;
 
 /**
  * 解析程序 stdout 中的 `sfb04 <from>-><to>`（取首个匹配）。
@@ -76,6 +152,20 @@ export function parseProgramStatusTransition(
   const to = match[2].trim();
   if (!from || !to) return null;
   return { from, to };
+}
+
+/**
+ * 解析程序幂等输出 `already_released sfb04=<x>`（task-85）。
+ * 解析失败返回 null（上层 fail-closed，不猜当前状态）。
+ */
+export function parseProgramAlreadyReleased(
+  stdout: string | null | undefined,
+): { status: string } | null {
+  const match = ALREADY_RELEASED_LINE.exec(String(stdout ?? ''));
+  if (!match) return null;
+  const status = match[1].trim();
+  if (!status) return null;
+  return { status };
 }
 
 /**
@@ -97,12 +187,16 @@ export function assertProgramWorkOrderNo(value: unknown): string {
 }
 
 /**
- * 固定命令模板；唯一可变部分是已校验工单号的单引号 argv。
+ * 固定命令模板；唯一可变部分是已校验工单号与两阶段 target 的单引号 argv。
  * 不做任何其它插值（profile/程序路径/工作目录都是常量）。
  */
-export function buildCzzp003Command(workOrderNo: string): string {
+export function buildCzzp003Command(
+  workOrderNo: string,
+  target: ErpProgramTarget = ERP_PROGRAM_DEFAULT_TARGET,
+): string {
   const normalized = assertProgramWorkOrderNo(workOrderNo);
-  return `. ${ERP_SSH_TOPPROD_PROFILE} >/dev/null 2>&1; cd ${ERP_CZZP003_WORKDIR} && fglrun ./${ERP_CZZP003_PROGRAM} '${normalized}'`;
+  const programTarget = assertErpProgramTarget(target);
+  return `. ${ERP_SSH_TOPPROD_PROFILE} >/dev/null 2>&1; cd ${ERP_CZZP003_WORKDIR} && fglrun ./${ERP_CZZP003_PROGRAM} '${normalized}' '${programTarget}'`;
 }
 
 /* ==================== SSH 执行端口 ==================== */
@@ -408,6 +502,10 @@ export function parseProgramErrorCode(stdout: string | null | undefined): { code
 
 export interface ErpProgramRun {
   workOrderNo: string;
+  /** task-85：本次执行的两阶段 target（release/issue4）。 */
+  target: ErpProgramTarget;
+  /** task-85：该 target 的预期目标状态（release→2；issue4→4）。 */
+  expectedTo: string;
   exitCode: number | null;
   signal: string | null;
   code: string | null;
@@ -419,6 +517,8 @@ export interface ErpProgramRun {
   /** task-84：程序输出解析出的 sfb04 迁移；不可解析为 null。 */
   statusFrom: string | null;
   statusTo: string | null;
+  /** task-85：程序返回 `already_released`（幂等，未变更）。 */
+  alreadyReleased: boolean;
 }
 
 export interface ErpProgramRunOutcome {
@@ -439,6 +539,9 @@ export function programSummaryOf(run: ErpProgramRun): ErpProgramSummary {
     durationMs: run.durationMs,
     statusFrom: run.statusFrom,
     statusTo: run.statusTo,
+    target: run.target,
+    expectedTo: run.expectedTo,
+    alreadyReleased: run.alreadyReleased,
   };
 }
 
@@ -456,11 +559,14 @@ export interface ErpSshProgramWriter {
   readonly writeMode: 'ssh-program';
   readonly configView: Record<string, unknown>;
   /**
-   * 执行固定程序（czzp003 = 发放）。
-   * `E000`（发放成功）返回候选成功摘要，**由上层回读 Oracle 校验程序输出的 `sfb04 <to>`**；
+   * 执行固定程序（czzp003）两阶段写。
+   *   - `target='release'`（默认）：发放 `sfb04 '1'→'2'`；
+   *   - `target='issue4'`：发料 `sfb04 '2'/'3'→'4'`。
+   * `E000`（成功）返回候选成功摘要，**由上层回读 Oracle 校验程序输出的目标状态**；
+   * `already_released` 返回 `alreadyReleased=true`（上层按 unchanged 包络处理，不报 STATUS_CHANGED）；
    * 错误码 / 无成功码 / 超时 / SSH 失败抛 `ErpError`，绝不返回成功。
    */
-  execute(workOrderNo: string): Promise<ErpProgramRunOutcome>;
+  execute(workOrderNo: string, target?: ErpProgramTarget): Promise<ErpProgramRunOutcome>;
 }
 
 export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): ErpSshProgramWriter {
@@ -477,6 +583,8 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
   ): ErpError => new ErpError(code, message, {
     details: { workOrderNo, reasonCode, ...extra },
   });
+  /** 程序中文消息原样保留（E003/E004 等业务拒绝的 message 需要给调用方看）。 */
+  const programMessageSuffix = (message: string | null): string => (message ? `: ${message}` : '');
 
   return {
     writeMode: 'ssh-program',
@@ -487,9 +595,14 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
       passwordRef: settings.password ? `${settings.password.scheme}:${settings.password.name}` : null,
       hostKeySha256: settings.hostKeySha256,
       program: ERP_CZZP003_PROGRAM_PATH,
+      targets: ERP_PROGRAM_TARGET_VALUES,
+      defaultTarget: ERP_PROGRAM_DEFAULT_TARGET,
     },
-    async execute(workOrderNo) {
+    async execute(workOrderNo, targetInput) {
       const normalized = assertProgramWorkOrderNo(workOrderNo);
+      // task-85：target 非法 → 在触达 SSH 前拒绝（ERP_TARGET_STATUS_INVALID）。
+      const target = assertErpProgramTarget(targetInput);
+      const spec = ERP_PROGRAM_TARGETS[target];
       // 懒校验：读工具不受写配置缺失影响；写配置缺失 → fail-closed，不回落 DB UPDATE。
       assertErpSshConfiguration(settings);
       const owned = injectedClient === null;
@@ -497,7 +610,7 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
       const started = now();
       let result: ErpSshExecResult;
       try {
-        result = await client.exec(buildCzzp003Command(normalized), { timeoutMs: settings.execTimeoutMs });
+        result = await client.exec(buildCzzp003Command(normalized, target), { timeoutMs: settings.execTimeoutMs });
       } catch (error) {
         const reasonCode = error instanceof ErpSshError ? error.reasonCode : 'EXEC_FAILED';
         const observed = error instanceof ErpSshError ? error.details.observedHostKeySha256 ?? null : null;
@@ -508,6 +621,7 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
           ERP_ERROR_CODES.PROGRAM_FAILED,
           {
             reason: reasonCode,
+            target,
             ...(observed ? { observedHostKeySha256: observed } : {}),
           },
         );
@@ -516,10 +630,14 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
       }
 
       const { code, message } = parseProgramErrorCode(result.stdout);
-      const transition = parseProgramStatusTransition(result.stdout);
+      // task-85：幂等输出无 `from->to`，只报告当前状态。
+      const alreadyReleased = parseProgramAlreadyReleased(result.stdout);
+      const transition = alreadyReleased ? null : parseProgramStatusTransition(result.stdout);
       const durationMs = Math.max(0, now() - started);
       const run: ErpProgramRun = {
         workOrderNo: normalized,
+        target,
+        expectedTo: spec.expectedStatus,
         exitCode: result.exitCode,
         signal: result.signal,
         code,
@@ -528,10 +646,12 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
         stderr: sanitizeProgramText(result.stderr),
         truncated: result.truncated,
         durationMs,
-        statusFrom: transition?.from ?? null,
-        statusTo: transition?.to ?? null,
+        statusFrom: transition?.from ?? alreadyReleased?.status ?? null,
+        statusTo: transition?.to ?? alreadyReleased?.status ?? null,
+        alreadyReleased: alreadyReleased !== null,
       };
       const summary = programSummaryOf(run);
+      const baseDetails = { program: summary, exitCode: run.exitCode, target, expectedTo: spec.expectedStatus };
 
       // 1) 已确认的错误码：无论 rc 一律按错误处理（不信任 rc）。
       if (code === 'E001') {
@@ -540,19 +660,49 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
           'PROGRAM_E001_NOT_FOUND',
           `work order ${normalized} was not found by ERP program ${ERP_CZZP003_PROGRAM} (E001)`,
           ERP_ERROR_CODES.NOT_FOUND,
-          { program: summary, exitCode: run.exitCode },
+          baseDetails,
         );
       }
       if (code === 'E002') {
         throw failProgram(
           normalized,
           'PROGRAM_E002_STATUS_TRANSITION_DENIED',
-          `ERP program ${ERP_CZZP003_PROGRAM} denied the status transition (E002)`,
+          `ERP program ${ERP_CZZP003_PROGRAM} denied the status transition (E002)${programMessageSuffix(message)}`,
           ERP_ERROR_CODES.STATUS_TRANSITION_DENIED,
-          { program: summary, exitCode: run.exitCode },
+          baseDetails,
         );
       }
-      // 2) task-84 已确认成功码 E000（发放成功）→ 候选成功；目标状态由程序输出决定，
+      // 1.1) task-85 E003：状态不允许或 target 非法（message 保留程序中文）。
+      if (code === 'E003') {
+        throw failProgram(
+          normalized,
+          'PROGRAM_E003_STATUS_TRANSITION_DENIED',
+          `ERP program ${ERP_CZZP003_PROGRAM} denied target '${target}' (E003)${programMessageSuffix(message)}`,
+          ERP_ERROR_CODES.STATUS_TRANSITION_DENIED,
+          baseDetails,
+        );
+      }
+      // 1.2) task-85 E004：无备料（仅 release）。
+      if (code === 'E004') {
+        throw failProgram(
+          normalized,
+          'PROGRAM_E004_MATERIAL_LIST_NOT_GENERATED',
+          `ERP program ${ERP_CZZP003_PROGRAM} reports no material list (E004)${programMessageSuffix(message)}`,
+          ERP_ERROR_CODES.MATERIAL_LIST_NOT_GENERATED,
+          baseDetails,
+        );
+      }
+      // 1.3) task-85 E009：SQL 错误 → PROGRAM_FAILED（reasonCode=SQL_ERROR）。
+      if (code === 'E009') {
+        throw failProgram(
+          normalized,
+          'SQL_ERROR',
+          `ERP program ${ERP_CZZP003_PROGRAM} failed with an SQL error (E009)${programMessageSuffix(message)}`,
+          ERP_ERROR_CODES.PROGRAM_FAILED,
+          baseDetails,
+        );
+      }
+      // 2) 已确认成功码 E000（release/issue4/already_released）→ 候选成功；目标状态由程序输出决定，
       //    上层必须回读 Oracle 校验 sfb04 === statusTo（不可解析 → VERIFY_FAILED）。
       //    注意：E000 与 rc≠0 同时出现属异常，仍以程序输出 + 回读为准（rc 记录在摘要中）。
       if (code === ERP_PROGRAM_SUCCESS_CODE) {
@@ -565,7 +715,7 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
           'UNKNOWN_PROGRAM_CODE',
           `ERP program ${ERP_CZZP003_PROGRAM} returned an unrecognized output code`,
           ERP_ERROR_CODES.PROGRAM_FAILED,
-          { program: summary, exitCode: run.exitCode },
+          baseDetails,
         );
       }
       // 4) 非零退出且无输出码 → fail-closed。
@@ -575,16 +725,16 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
           'NONZERO_EXIT',
           `ERP program ${ERP_CZZP003_PROGRAM} exited with a non-zero status`,
           ERP_ERROR_CODES.PROGRAM_FAILED,
-          { program: summary, exitCode: run.exitCode },
+          baseDetails,
         );
       }
-      // 5) rc=0 但没有成功码 E000 → fail-closed（不知道程序是否执行了发放，不报成功）。
+      // 5) rc=0 但没有成功码 E000 → fail-closed（不知道程序是否执行了写，不报成功）。
       throw failProgram(
         normalized,
         'MISSING_SUCCESS_CODE',
         `ERP program ${ERP_CZZP003_PROGRAM} did not report success code ${ERP_PROGRAM_SUCCESS_CODE}`,
         ERP_ERROR_CODES.PROGRAM_FAILED,
-        { program: summary, exitCode: run.exitCode },
+        baseDetails,
       );
     },
   };

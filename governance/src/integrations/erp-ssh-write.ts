@@ -1,26 +1,30 @@
 /**
- * EAAGP-PHASE2-P0 / task-83 + task-84：SSH 程序写数据源装饰器。
+ * EAAGP-PHASE2-P0 / task-83 + task-84 + task-85：SSH 程序写数据源装饰器。
  *
- * 契约：docs/contracts/phase2-erp-mcp-adapter.md §5.4 / §6.1。
+ * 契约：docs/contracts/phase2-erp-mcp-adapter.md §4.6 / §5.4 / §6.1。
  *
  * 分层（写链不变：PDP → 审批 → 幂等 → 写前审计 → **程序写** → 回读校验 → 写后审计）：
  *
  *   Oracle/HTTP 读数据源（`selectWorkOrder` 等，原样委托）
- *     + `createErpSshProgramWriter()`（固定 czzp003 模板 + 输出映射）
+ *     + `createErpSshProgramWriter()`（固定 czzp003 模板 + 两阶段 target + 输出映射）
  *       → 本装饰器：仅覆盖 `updateWorkOrderStatus`
- *           · 调程序（E000 = 发放成功）；
- *           · 解析程序输出的 `sfb04 <from>-><to>`；
- *           · **回读** `sfb04`，必须等于解析出的 `to`（task-84 实测 1→2；不是 '4'），
- *             否则 `ERP_PROGRAM_VERIFY_FAILED`（记录 expected/actual，不报成功）。
+ *           · 调程序（target=release / issue4；E000 = 成功）；
+ *           · 解析程序输出的 `sfb04 <from>-><to>` 或 `already_released sfb04=<x>`；
+ *           · **回读** `sfb04`，必须等于解析出的目标状态（release→2；issue4→4；
+ *             already_released→报告中的当前状态），否则 `ERP_PROGRAM_VERIFY_FAILED`
+ *             （记录 expected/actual，不报成功）。
  *
  * task-84 语义修正：czzp003 是“发放”动作（sfb04 1→2），成功码为 `E000`；
  * 旧实现把 E000 当未知码 → 返回 `ERP_PROGRAM_FAILED`，但 Oracle 实际已写成功（幂等误记 FAILED）。
- * 目标状态由程序决定：不再要求/校验 `targetStatus='4'`，`targetStatus` 仅作诊断，不进入判断。
+ * task-85 两阶段：`release`（1→2，默认）与 `issue4`（2/3→4）是**不同操作**；
+ * `already_released` 属幂等成功（`changed=false` + `ALREADY_AT_TARGET_STATUS`），不是错误。
+ * 调用方旧字段 `targetStatus` 仍被忽略，不进入判断。
  *
  * 读工具完全不经过本层（`select*` 直接委托原数据源），因此写配置缺失/SSH 故障不会影响读。
  */
 import { ERP_ERROR_CODES, ErpError, isErpError } from './erp-errors.js';
-import type { ErpDataSource, ErpProgramSummary, ErpRawRow } from './erp-types.js';
+import { ERP_PROGRAM_TARGETS } from './erp-ssh-program.js';
+import type { ErpDataSource, ErpProgramSummary, ErpProgramTarget, ErpRawRow } from './erp-types.js';
 import type { ErpSshProgramWriter } from './erp-ssh-program.js';
 
 /** 程序语义（task-84）：ERP 发放程序决定目标状态，调用方 targetStatus 不再作为期望。 */
@@ -48,19 +52,20 @@ export interface SshProgramErpDataSourceOptions {
 }
 
 /**
- * 包装读数据源：写走 SSH 程序 + Oracle 回读校验。
+ * 包装读数据源：写走 SSH 程序（两阶段 target）+ Oracle 回读校验。
  * 失败语义：
- *   - 程序 E001 → `ERP_NOT_FOUND`；E002 → `ERP_STATUS_TRANSITION_DENIED`；
- *   - 其它程序失败/超时/SSH → `ERP_PROGRAM_FAILED`；
- *   - 程序报告成功（E000）但输出无法解析出 `sfb04 <from>-><to>` / 回读不到 /
- *     回读值 ≠ 解析出的 `to` → `ERP_PROGRAM_VERIFY_FAILED`（`details.reasonCode` 区分）。
+ *   - 程序 E001 → `ERP_NOT_FOUND`；E002 → `ERP_STATUS_TRANSITION_DENIED`（已作废）；
+ *   - E003 → `ERP_STATUS_TRANSITION_DENIED`（状态不允许/target 非法）；E004 → `ERP_MATERIAL_LIST_NOT_GENERATED`；
+ *   - E009 / 其它程序失败/超时/SSH → `ERP_PROGRAM_FAILED`；
+ *   - 程序报告成功（E000）但输出无法解析出目标状态 / 回读不到 / 回读值 ≠ 目标状态 /
+ *     报告状态与该 target 的契约不一致 → `ERP_PROGRAM_VERIFY_FAILED`（`details.reasonCode` 区分）。
  */
 export function createSshProgramErpDataSource(options: SshProgramErpDataSourceOptions): ErpDataSource {
   const { base, writer } = options;
 
   const verifyFailed = (
     workOrderNo: string,
-    reasonCode: 'READBACK_FAILED' | 'READBACK_MISSING' | 'STATUS_MISMATCH' | 'TRANSITION_UNPARSEABLE',
+    reasonCode: 'READBACK_FAILED' | 'READBACK_MISSING' | 'STATUS_MISMATCH' | 'TRANSITION_UNPARSEABLE' | 'TARGET_MISMATCH',
     program: ErpProgramSummary | null,
     extra: Record<string, unknown> = {},
   ): ErpError => new ErpError(
@@ -76,13 +81,29 @@ export function createSshProgramErpDataSource(options: SshProgramErpDataSourceOp
     selectMaterials: (workOrderNo) => base.selectMaterials(workOrderNo),
     selectInventory: (materialCodes, warehouse) => base.selectInventory(materialCodes, warehouse),
     async updateWorkOrderStatus(input) {
-      // task-84：targetStatus 由程序决定；调用方仍传 '4' 时**忽略**（不报错，结果带 notice）。
-      const { summary } = await writer.execute(input.workOrderNo);
+      const target: ErpProgramTarget = input.target ?? 'release';
+      const spec = ERP_PROGRAM_TARGETS[target];
+      // task-85：两阶段 target 作为程序第二个 argv；旧字段 targetStatus 忽略。
+      const { summary } = await writer.execute(input.workOrderNo, target);
 
-      const expectedTo = typeof summary.statusTo === 'string' ? summary.statusTo.trim() : '';
-      if (!expectedTo) {
+      const reportedTo = typeof summary.statusTo === 'string' ? summary.statusTo.trim() : '';
+      if (!reportedTo) {
         throw verifyFailed(input.workOrderNo, 'TRANSITION_UNPARSEABLE', summary, {
+          target,
           stdout: summary.stdout,
+        });
+      }
+      // 报告状态必须与该 target 的契约一致：release→2；issue4→4；
+      // already_released → 该阶段允许的已发放状态（release 2/3/4；issue4 4）。
+      const allowed = summary.alreadyReleased
+        ? spec.alreadyReleasedStatuses
+        : [spec.expectedStatus];
+      if (!allowed.includes(reportedTo)) {
+        throw verifyFailed(input.workOrderNo, 'TARGET_MISMATCH', summary, {
+          target,
+          expected: allowed.join('/'),
+          actual: reportedTo,
+          alreadyReleased: summary.alreadyReleased === true,
         });
       }
 
@@ -91,23 +112,33 @@ export function createSshProgramErpDataSource(options: SshProgramErpDataSourceOp
         row = await base.selectWorkOrder(input.workOrderNo);
       } catch (error) {
         throw verifyFailed(input.workOrderNo, 'READBACK_FAILED', summary, {
-          expected: expectedTo,
+          target,
+          expected: reportedTo,
           causeCode: isErpError(error) ? error.code : null,
         });
       }
       if (!row) {
-        throw verifyFailed(input.workOrderNo, 'READBACK_MISSING', summary, { expected: expectedTo });
+        throw verifyFailed(input.workOrderNo, 'READBACK_MISSING', summary, { target, expected: reportedTo });
       }
       const actualStatus = rowStatusOf(row);
-      if (actualStatus !== expectedTo) {
+      if (actualStatus !== reportedTo) {
         throw verifyFailed(input.workOrderNo, 'STATUS_MISMATCH', summary, {
-          expected: expectedTo,
+          target,
+          expected: reportedTo,
           actual: actualStatus || null,
           programFrom: summary.statusFrom ?? null,
-          programTo: expectedTo,
+          programTo: reportedTo,
         });
       }
-      return { row, changed: true, writeMode: 'ssh-program', program: summary, toStatus: actualStatus };
+      return {
+        row,
+        changed: summary.alreadyReleased !== true,
+        writeMode: 'ssh-program',
+        program: summary,
+        toStatus: actualStatus,
+        target,
+        alreadyReleased: summary.alreadyReleased === true,
+      };
     },
     async close() {
       if (typeof base.close === 'function') await base.close();
