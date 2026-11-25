@@ -320,7 +320,7 @@ Provider 返回的每一项必须满足：
 
 1. **每次**调用都求值 PDP：`action='context.resolve'`、`resource='context-provider:<providerRef>'`、`data_scope=资产租户`；**不启用 Decision 缓存**；PERMIT/DENY 均落 `authorization_decisions`。
 2. **不设管理员基线放行**：无匹配 allow policy → `403 CONTEXT_RESOLVE_DENIED`。这是 P0 → P1 的有意安全收紧（历史 Studio 未种子 policy 会 403）；历史租户必须按租户/角色显式回填 policy（见[勘误 D3 §3.3](./phase2-p1-contract-errata-2026-11-25.md#33-历史租户回填显式可审计)）。
-3. `describe` 不受影响（不返回内容、不触达外部系统）；未绑定历史 provider 的 check-access/resolve 仍受 `CONTEXT_PROVIDER_ASSET_UNBOUND` fail-closed 约束。
+3. `describe` 不受影响（不返回内容、不触达外部系统）；`resolve` 始终要求已绑定资产（未绑定 → 409 `CONTEXT_PROVIDER_ASSET_UNBOUND`），`check-access` 仅在 Session 语义（body 含 `sessionId/taskId/grantId`）下要求绑定。
 4. **Studio PERMIT 不是运行授权**：Agent 运行必须走 §4 的 `POST /api/v1/runtime/resolve`（RIT + Session Manifest Entry + PDP + 审计）；不得用 Studio 结果替代 P1-9 场景 A/B 的端到端证据。
 
 ## 5. 会话签发时的 Entry 处理（`buildSessionManifest`）

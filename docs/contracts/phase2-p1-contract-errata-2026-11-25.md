@@ -165,7 +165,7 @@ VALUES ('studio.context-runner',
 | 1 | `ContextStudio` 调用面 | `console/src/components/platform/ContextStudio.tsx` 调 `describe`、`check-access`、`resolve` | 确认三条路径都存在；`create` 仍只传 provider 基础字段 |
 | 2 | principal 来源 | Studio 调用只传 `{ principal }`（无 session/task/grant），走纯 PDP + Provider ACL 调试语义 | 确认不伪造 principal、不依赖 `AUTH_DISABLED`；生产/演示必须由服务端 `req.auth` 构造 |
 | 3 | 403 呈现 | 未种子 policy 时 check-access/resolve 返回 403 `CONTEXT_RESOLVE_DENIED`（含 `decisionId`） | UI 必须显示「未授权 + decisionId + 配置指引」，不得崩溃或静默重试 |
-| 4 | 历史 provider | 未绑定资产的历史 provider 在 check-access/resolve 受 `CONTEXT_PROVIDER_ASSET_UNBOUND`（409）约束；describe 仍可读 | UI 区分「未绑定」与「未授权」，引导 `bind-asset` |
+| 4 | 历史 provider | 未绑定资产的历史 provider：`resolve` 受 409 `CONTEXT_PROVIDER_ASSET_UNBOUND` 约束；`check-access` 在 Session 语义（含 `sessionId/taskId/grantId`）下同样 409；`describe` 仍可读 | UI 区分「未绑定」与「未授权」，引导 `bind-asset` |
 | 5 | 新建 provider 资产化 | 当前 console 创建表单**未**传 `assetId/assetVersion/providerRef` → 创建的是未绑定 provider，新 Session 不可引用 | P1-9 如需演示标准路径，表单必须补资产化字段（或改为绑定已有 context 资产版本） |
 | 6 | 运行路径区分 | Studio resolve ≠ `POST /api/v1/runtime/resolve` | 场景 A/B 演示必须用 Runtime Resolve（RIT + Session Manifest）；不得拿 Studio 结果当端到端证据 |
 | 7 | policy 种子 | 演示租户需为 `context.resolve` + providerRef 显式种子 | 在演示脚本/种子数据中提供，并记录 tenant/provider/role |
