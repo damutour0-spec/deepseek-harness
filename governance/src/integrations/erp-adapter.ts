@@ -212,17 +212,23 @@ export const ERP_MCP_TOOL_DEFINITIONS: readonly ErpMcpToolDefinition[] = Object.
   },
   {
     name: 'erp.update_work_order_status',
-    title: 'ERP 变更工单状态（写）',
-    description: '将 sfb04 变更为 \'4\'（已发料/可开工）。必须经 PDP/PEP + 审批；前置 1/2/3；已是 4 → unchanged；5+ 拒绝；幂等键必填。',
+    title: 'ERP 工单发放（写）',
+    // task-84：czzp003 是“发放”程序（实测 sfb04 1→2，成功码 E000），目标状态由程序决定；
+    // targetStatus 保留为可选兼容参数（传 '4' 会被忽略，结果带 notice），不再作为期望。
+    description: '调用 ERP 发放程序（Tiptop czzp003）执行工单发放（sfb04 由 1 发放为 2，目标状态由程序决定；targetStatus 可选且被忽略）。必须经 PDP/PEP + 审批；前置 1/2/3；程序 E000=发放成功，回读 Oracle 校验程序报告的目标状态；失败不报成功；幂等键必填。',
     write: true,
     annotations: WRITE_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      required: ['workOrderNo', 'targetStatus', 'idempotencyKey'],
+      required: ['workOrderNo', 'idempotencyKey'],
       properties: {
         workOrderNo: { type: 'string', minLength: 1, maxLength: 64, description: '工单编号（sfb01）' },
-        targetStatus: { type: 'string', enum: ['4'], description: '目标状态（M1 仅允许 \'4\'）' },
+        targetStatus: {
+          type: 'string',
+          maxLength: 32,
+          description: '可选；程序决定目标状态（兼容旧调用方：传 \'4\' 等值会被忽略，不报错，结果带 notice）',
+        },
         reason: { type: 'string', maxLength: 512, description: '变更原因（审计）' },
         idempotencyKey: { type: 'string', minLength: 1, maxLength: 128, description: '幂等键（同键同载荷返回首结果）' },
         approvalId: { type: 'string', maxLength: 128, description: '审批单号（审批策略要求时必填）' },
@@ -545,9 +551,10 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
     const result: ErpStatusUpdateResult = await write.updateWorkOrderStatus({
       actor,
       workOrderNo: assertWorkOrderNo(args.workOrderNo),
+      // task-84：targetStatus 可选（ssh-program 由程序决定目标；旧后端缺省按 '4'），不再强制字符串化。
       targetStatus: typeof args.targetStatus === 'string' || typeof args.targetStatus === 'number'
         ? String(args.targetStatus)
-        : String(args.targetStatus ?? ''),
+        : undefined,
       reason: typeof args.reason === 'string' ? args.reason : undefined,
       idempotencyKey: typeof args.idempotencyKey === 'string' ? args.idempotencyKey : '',
       approvalId: typeof args.approvalId === 'string' ? args.approvalId : (context?.approvalId ?? null),

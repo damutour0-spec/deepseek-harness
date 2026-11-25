@@ -149,7 +149,8 @@ test('MCP tools/list：5 工具、read/write 注解与 inputSchema 与契约 §4
     }
     const write = tools.find((tool) => tool.name === 'erp.update_work_order_status');
     assert.equal(write._meta['eaagp/write'], true);
-    assert.deepEqual(write.inputSchema.required, ['workOrderNo', 'targetStatus', 'idempotencyKey']);
+    // task-84：targetStatus 可选（程序决定目标）。
+    assert.deepEqual(write.inputSchema.required, ['workOrderNo', 'idempotencyKey']);
     assert.equal(runtime.server.serverInfo.name, 'eaagp-erp-adapter');
     // 与库面工具定义同源（不手写第二份 schema）。
     assert.deepEqual(erpMcpToolListings().map((tool) => tool.name), tools.map((tool) => tool.name));

@@ -10,6 +10,7 @@
  *   3. 不齐套 → 输出缺料清单，**不改状态**；
  *   4. 齐套 → 若 sfb04 ∈ 1/2/3 调 update_work_order_status（PDP/PEP + 审批 + 幂等 + 审计）；
  *      已是 4 → unchanged；5+ → 前置拒绝（不写）。
+ *      task-84：ssh-program 由 ERP 发放程序决定目标状态（实测 1→2），Skill 不硬编码 toStatus='4'。
  *
  * 输出（验收形状 + additive 证据字段）：
  *   { workOrderNo, kitted, shortages[{materialCode,requiredQty,availableQty,shortQty}],
@@ -249,19 +250,27 @@ export async function runErpKittingSkill(
   }
 
   // 7) 齐套 → 变更状态（写工具内部：PDP/PEP + 审批 + 幂等 + 审计）
+  // task-84：不再强传 targetStatus='4'——ssh-program 由 ERP 发放程序决定目标状态（实测 1→2）；
+  // 旧后端（db-update/HTTP/mock）缺省仍按 '4' 处理，语义不变。
   const idempotencyKey = input.idempotencyKey ?? `eaagp-kitting:${workOrderNo}:${ERP_TARGET_RELEASED_STATUS}`;
   const updated = await callToolOk(adapter, toolCalls, toolRefOf(ontology, 'release_work_order'), {
     workOrderNo,
-    targetStatus: ERP_TARGET_RELEASED_STATUS,
     reason: input.reason ?? `kitting check passed (${ERP_KITTING_ONTOLOGY_ASSET_ID})`,
     idempotencyKey,
     ...(input.approvalId ? { approvalId: input.approvalId } : {}),
   }, context);
   const changed = updated.changed === true;
-  const toStatus = String(updated.toStatus ?? ERP_TARGET_RELEASED_STATUS);
-  if (changed && toStatus !== ERP_TARGET_RELEASED_STATUS) {
-    throw new ErpError(ERP_ERROR_CODES.INVALID_RESPONSE, 'write tool reported a change to an unexpected status', {
-      details: { workOrderNo, expected: ERP_TARGET_RELEASED_STATUS, actual: toStatus },
+  const toStatus = String(updated.toStatus ?? '');
+  if (!toStatus) {
+    throw new ErpError(ERP_ERROR_CODES.INVALID_RESPONSE, 'write tool reported success without a target status', {
+      details: { workOrderNo, fromStatus },
+    });
+  }
+  // task-84：toStatus 是写后端**实际**达到的状态（旧后端 '4'；ssh-program 由程序决定，实测 '2'），
+  // 不再硬编码 '4'；但“报告 changed 却没离开原状态”仍是协议违约。
+  if (changed && toStatus === fromStatus) {
+    throw new ErpError(ERP_ERROR_CODES.INVALID_RESPONSE, 'write tool reported a change without a status transition', {
+      details: { workOrderNo, fromStatus, toStatus },
     });
   }
   return {

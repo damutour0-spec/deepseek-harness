@@ -49,8 +49,11 @@ test('MCP 工具面：5 个工具名/读写下写注解/输入必填与契约一
   assert.equal(write.write, true);
   assert.equal(write.annotations.readOnlyHint, false);
   assert.equal(write.annotations.idempotentHint, true);
-  assert.deepEqual(write.inputSchema.required, ['workOrderNo', 'targetStatus', 'idempotencyKey']);
-  assert.deepEqual(write.inputSchema.properties.targetStatus.enum, ['4']);
+  // task-84：targetStatus 可选（程序决定目标）；不再有 enum ['4']。
+  assert.deepEqual(write.inputSchema.required, ['workOrderNo', 'idempotencyKey']);
+  assert.equal(write.inputSchema.properties.targetStatus.enum, undefined);
+  assert.match(write.description, /发放程序/);
+  assert.match(write.description, /targetStatus 可选/);
   assert.deepEqual(byName['erp.query_work_order'].inputSchema.required, ['workOrderNo']);
   assert.deepEqual(byName['erp.query_inventory_availability'].inputSchema.required, ['materialCodes']);
   assert.deepEqual(byName['eaagp.check_kitting'].inputSchema.required, ['lines']);

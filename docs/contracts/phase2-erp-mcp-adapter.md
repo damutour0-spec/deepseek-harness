@@ -79,7 +79,7 @@
 |---|---|---|
 | `workOrderNo` | `sfb01` | 主键；格式校验 `^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$` |
 | `type` | `sfb02` | 工单型态（1/5/7/11/13/15） |
-| `status` | `sfb04` | 1 确认 / 2 已发放 / 3 已发放已列印 / **4 已发料（目标，Q2）** / 5 在制 / 6 完工待FQC / 7 完工入库 / 8 结案 |
+| `status` | `sfb04` | 1 确认 / 2 已发放 / 3 已发放已列印 / **4 已发料（旧写后端目标，Q2）** / 5 在制 / 6 完工待FQC / 7 完工入库 / 8 结案；**task-84：ssh-program 的 czzp003=发放，实测 1→2** |
 | `productCode` | `sfb05` | 生产料件 |
 | `version` | `sfb07` | 版本 |
 | `qty` | `sfb08` | 生产数量（必须 > 0 才可齐套检查） |
@@ -249,36 +249,54 @@ kitted = 所有组 shortQty == 0
 ### 4.6 `erp.update_work_order_status`（写）
 
 ```json
-// input
-{ "workOrderNo": "WO20261124001", "targetStatus": "4", "reason": "kitting check passed",
-  "idempotencyKey": "eaagp-kitting:WO20261124001:4", "approvalId": "appr-..." }
-// output
-{ "adapterMode": "mock", "fixture": "kitted", "workOrderNo": "WO20261124001",
-  "changed": true, "fromStatus": "2", "toStatus": "4", "reason": "...",
+// input（task-84：targetStatus 可选；目标状态由 ERP 发放程序决定）
+{ "workOrderNo": "AEMF-21120002", "reason": "kitting check passed",
+  "idempotencyKey": "eaagp-kitting:AEMF-21120002:4", "approvalId": "appr-..." }
+// input（旧调用方兼容：targetStatus='4' 仍接受，但被忽略，结果带 notice）
+{ "workOrderNo": "AEMF-21120002", "targetStatus": "4", "idempotencyKey": "...", "approvalId": "..." }
+// output（ssh-program 实测语义：发放 sfb04 1→2；Manager 2026-11-25）
+{ "adapterMode": "real", "fixture": null, "workOrderNo": "AEMF-21120002",
+  "changed": true, "fromStatus": "1", "toStatus": "2", "reason": "...",
   "idempotencyKey": "...", "replayed": false, "reasonCode": "STATUS_CHANGED",
+  "writeMode": "ssh-program",
+  "program": { "exitCode": 0, "code": "E000", "statusFrom": "1", "statusTo": "2",
+               "stdout": "E000|发放成功 sfb04 1->2, sfb24=N", "stderr": "", "truncated": false, "durationMs": 2660 },
+  "requestedTargetStatus": "4", "notice": "TARGET_STATUS_IGNORED_PROGRAM_DECIDES",
   "decision": { "effect": "PERMIT", "reasonCode": "EXPLICIT_ALLOW", "decisionId": "dec_...", "policyVersion": "pol_...", "policyDigest": "sha256:..." },
   "auditEventIds": ["audit_...", "audit_..."] }
 ```
 
-状态语义（Q2 / task-81 明确）：
+状态语义（task-83/84 起按写后端区分；审计 `fromStatus`/`toStatus` 使用**实际值**）：
 
-| 当前 `sfb04` | 行为 |
-|---|---|
-| `1` / `2` / `3` | 授权+审批通过后写为 `4`，`changed:true`、`reasonCode:"STATUS_CHANGED"` |
-| `4` | **成功包络** `changed:false` + `reasonCode:"ALREADY_AT_TARGET_STATUS"`（**不是错误**）：不写 ERP、不要求授权/审批，审计 `UNCHANGED / ALREADY_AT_TARGET_STATUS`；同键重放见 §6.4 |
-| `5` / `6` / `7` / `8` | `ERP_STATUS_TRANSITION_DENIED`（409），不改状态 |
-| 其他/缺失 | `ERP_INVALID_RESPONSE`（fail-closed） |
+| 写后端 | 当前 `sfb04` | 行为 |
+|---|---|---|
+| `ssh-program`（默认） | `1` / `2` / `3` | 授权+审批后执行 ERP **发放**程序 `czzp003`；目标状态由程序决定（实测 `1→2`），`changed:true`、`reasonCode:"STATUS_CHANGED"` |
+| `ssh-program` | 程序幂等（`to == from`） | 成功包络 `changed:false` + `reasonCode:"ALREADY_AT_TARGET_STATUS"`（审计 UNCHANGED） |
+| `ssh-program` | `4`（已发料，不在可发放前置 1/2/3）或 `5+` | `ERP_STATUS_TRANSITION_DENIED`（409），不执行程序、不改状态 |
+| `ssh-program` | 其他/缺失 | `ERP_INVALID_RESPONSE`（fail-closed） |
+| `db-update` / HTTP / mock（旧） | `1` / `2` / `3` | 授权+审批通过后写为 `4`，`changed:true`、`reasonCode:"STATUS_CHANGED"` |
+| `db-update` / HTTP / mock（旧） | `4` | **成功包络** `changed:false` + `reasonCode:"ALREADY_AT_TARGET_STATUS"`（**不是错误**）：不写 ERP、不要求授权/审批，审计 `UNCHANGED / ALREADY_AT_TARGET_STATUS`；同键重放见 §6.4 |
+| `db-update` / HTTP / mock（旧） | `5` / `6` / `7` / `8` | `ERP_STATUS_TRANSITION_DENIED`（409），不改状态 |
+| `db-update` / HTTP / mock（旧） | 其他/缺失 | `ERP_INVALID_RESPONSE`（fail-closed） |
 
-目标状态白名单：仅 `'4'`；其他 → `ERP_TARGET_STATUS_INVALID`（422）。
-**W5（task-81）**：非法 target 是入参拒绝，但**必须先留审计**（`erp.work_order.status_change`，`outcome=DENIED`，
-`reasonCode=ERP_TARGET_STATUS_INVALID`，`detail.validation="targetStatus"`）；审计不可用 → `ERP_AUDIT_UNAVAILABLE`（fail-closed）。
-actor/工单号本身非法时无法归属审计（无租户/无工单）——这是唯一“无审计行”的入参拒绝口径。
+**`targetStatus` 语义（task-84 决策 A：可选/忽略）**：
+
+- ssh-program 下 `targetStatus` **可选且被忽略**：目标状态由 ERP 发放程序决定（`czzp003` 实测 `sfb04 1→2`，成功码 `E000`）。
+- **既有调用方传 `'4'` 不再被拒绝、也不再作为期望**：值被忽略，输出 `requestedTargetStatus` + `notice='TARGET_STATUS_IGNORED_PROGRAM_DECIDES'`；
+  传 `'2'` 或任意其它值同样忽略（不返回 422）。理由：历史调用方（Skill、runbook、E2E 脚本、已部署客户端）都传 `'4'`，
+  拒绝只会破坏兼容且没有安全收益；防重复写入仍由幂等键 + 程序状态前置 + 审批负责。
+- 旧后端（`db-update` / HTTP / mock）仍只允许 `'4'`；其他值 → `ERP_TARGET_STATUS_INVALID`（422）。
+- **W5（task-81）**：旧后端非法 target 是入参拒绝，但**必须先留审计**（`erp.work_order.status_change`，`outcome=DENIED`，
+  `reasonCode=ERP_TARGET_STATUS_INVALID`，`detail.validation="targetStatus"`）；审计不可用 → `ERP_AUDIT_UNAVAILABLE`（fail-closed）。
+- actor/工单号本身非法时无法归属审计（无租户/无工单）——这是唯一“无审计行”的入参拒绝口径。
+
 幂等键必填：`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`；缺失 → `ERP_IDEMPOTENCY_KEY_REQUIRED`。
 写门审批：默认 join `approval` 表强校验（存在/approved/tool/SoD），见 §6.3；失败码 `ERP_WRITE_APPROVAL_INVALID`。
-**写实现（task-83）**：授权/审批/幂等/写前审计通过后，默认在 ERP 主机执行 Tiptop 程序
-`fglrun /u1/topprod/topcust/czz/42r/czzp003.42r <工单号>`（`ERP_WRITE_BACKEND=ssh-program`），
-**随后回读 Oracle `sfb04` 必须为 `'4'`**；程序/SSH 失败不报成功（§5.4 / §7）。
-`db-update` 为显式回滚开关（保留 task-76 的 Oracle UPDATE）。
+**写实现（task-83 / task-84）**：授权/审批/幂等/写前审计通过后，默认在 ERP 主机执行 Tiptop 程序
+`fglrun /u1/topprod/topcust/czz/42r/czzp003.42r <工单号>`（`ERP_WRITE_BACKEND=ssh-program`）。
+程序 = **发放**：`E000|发放成功 sfb04 <from>-><to>`；适配器解析 `<to>`，**随后回读 Oracle `sfb04` 必须等于 `<to>`**
+（本次实测 1→2，不是 4）；程序/SSH/回读失败不报成功（§5.4 / §7）。
+`db-update` 为显式回滚开关（保留 task-76 的 Oracle UPDATE，目标仍为 `'4'`）。
 
 ### 4.7 MCP 传输与工具级授权（task-68）
 
@@ -509,11 +527,13 @@ env: ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json
 
 ---
 
-### 5.4 SSH 程序写后端（task-83，`ERP_WRITE_BACKEND=ssh-program`，默认）
+### 5.4 SSH 程序写后端（task-83 / task-84，`ERP_WRITE_BACKEND=ssh-program`，默认）
 
-**背景（Human 2026-11-25 决策）**：齐套检查后的工单状态更新改为 **ERP 程序更新**，不再用 Oracle `UPDATE sfb_file`；
+**背景（Human 2026-11-25 决策 + Manager 2026-11-25 实测）**：齐套检查后的工单状态更新改为 **ERP 程序更新**，不再用 Oracle `UPDATE sfb_file`；
 读工具（工单/备料/库存/齐套）仍走 Oracle DB（§5.3 不变）。写链（PDP + 审批 + 幂等 + 审计）不变，
 仅把“执行层”从 DB UPDATE 换成 ERP 主机上的 Tiptop 程序。
+**task-84 语义修正**：`czzp003` 是**发放**程序（`E000|发放成功 sfb04 1->2, sfb24=N`，rc=0），
+Oracle `sfb04` 实测 **1→2**；旧实现把 `E000` 当未知码 → `ERP_PROGRAM_FAILED`（实际已写成功、幂等误记 FAILED），本卡修正。
 
 **目标环境（Manager 实测确认）**
 
@@ -522,7 +542,8 @@ env: ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json
 | ERP 主机 | `192.168.1.246:22`，用户 **`tiptop`**，shell `/bin/ksh`，生产环境 **topprod** |
 | 算法 | **必须允许旧 `ssh-rsa`**（`algorithms.serverHostKey` 显式含 `ssh-rsa`；KEX 含 group14-sha1/group1-sha1） |
 | 运行环境 | `. /u1/usr/profile/profile.topprod >/dev/null 2>&1`；`fglrun` = `/u1/genero/fgl/bin/fglrun`（Genero DVM 2.40.03） |
-| 程序 | `/u1/topprod/topcust/czz/42r/czzp003.42r`（等价 `fglrun c czz czzp003`） |
+| 程序 | `/u1/topprod/topcust/czz/42r/czzp003.42r`（等价 `fglrun c czz czzp003`）；动作 = **发放** |
+| 成功输出（实测） | `E000\|发放成功 sfb04 1->2, sfb24=N`；exitCode=0；durationMs≈2660 |
 | 口令 | SecretRef 文件 `/opt/eaagp/.runtime/security/erp-ssh.json`（root 0600，`{"user":"tiptop","password":"..."}`），容器只读挂载 `/run/secrets/erp-ssh.json` |
 | 主机密钥 pin | `SHA256:q8zx2PV21owhzxreGOI8nfWD96Hotx4GoW8/vKoROyE`（2026-11-25 `ssh-keyscan -t rsa` 实测） |
 
@@ -541,29 +562,38 @@ env: ERP_DB_PASSWORD_SECRET=file:/run/secrets/erp-oracle.json
 
 ```text
 erp-ssh-config.ts    ERP_WRITE_BACKEND + ERP_SSH_* 解析/SecretRef/明文拒绝/pin 规范（不触达网络）
-  → erp-ssh-program.ts  固定模板 + ssh2 客户端 + 输出解析/脱敏 + E001/E002/未知码/超时映射
-    → erp-ssh-write.ts   数据源装饰器：只覆盖 updateWorkOrderStatus；调程序后**回读 Oracle** 校验 sfb04='4'
-      → erp-client.ts / erp-adapter.ts   写链（PDP+审批+幂等+审计）不变，审计增加 writeMode/程序摘要
+  → erp-ssh-program.ts  固定模板 + ssh2 客户端 + 输出解析/脱敏（E000 成功码、E001/E002、sfb04 from->to 解析）
+    → erp-ssh-write.ts   数据源装饰器：只覆盖 updateWorkOrderStatus；调程序后**解析 to + 回读 Oracle** 校验 sfb04==to
+      → erp-client.ts / erp-adapter.ts   写链（PDP+审批+幂等+审计）不变，审计增加 writeMode/程序摘要/实际 from-to
 ```
 
 **结果映射（失败不得报成功）**
 
 | 程序结果 | 返回 |
 |---|---|
-| `rc=0` 且无错误码，回读 `sfb04='4'` | `changed:true`、`reasonCode='STATUS_CHANGED'`、`writeMode='ssh-program'`、`program` 摘要 |
-| `rc=0` 且无错误码，回读缺失/读失败/`sfb04!='4'` | `ERP_PROGRAM_VERIFY_FAILED`（`details.reasonCode=READBACK_MISSING/READBACK_FAILED/STATUS_NOT_TARGET`） |
+| `E000\|...` 且解析出 `sfb04 <from>-><to>`，回读 `sfb04 == to` | `changed:true`、`reasonCode='STATUS_CHANGED'`、`writeMode='ssh-program'`、`fromStatus/toStatus` 为实际值（本次 1→2）、`program.statusFrom/statusTo` 摘要 |
+| `E000\|...` 但输出没有可解析的 `sfb04 <from>-><to>` | `ERP_PROGRAM_VERIFY_FAILED`（`details.reasonCode=TRANSITION_UNPARSEABLE`；不猜目标） |
+| `E000\|...`，回读缺失/读失败/`sfb04 != to` | `ERP_PROGRAM_VERIFY_FAILED`（`details.reasonCode=READBACK_MISSING/READBACK_FAILED/STATUS_MISMATCH`；带 `expected`/`actual`/`programFrom`/`programTo`） |
 | `E001\|...`（无论 rc） | `ERP_NOT_FOUND` |
 | `E002\|...`（无论 rc） | `ERP_STATUS_TRANSITION_DENIED` |
 | 其它 `Exxx\|...` | `ERP_PROGRAM_FAILED`（`details.reasonCode=UNKNOWN_PROGRAM_CODE`） |
-| 非零退出且无错误码 | `ERP_PROGRAM_FAILED`（`details.reasonCode=NONZERO_EXIT`） |
+| `rc=0` 但没有成功码 `E000` | `ERP_PROGRAM_FAILED`（`details.reasonCode=MISSING_SUCCESS_CODE`；不猜程序是否已发放） |
+| 非零退出且无成功输出码 | `ERP_PROGRAM_FAILED`（`details.reasonCode=NONZERO_EXIT`） |
 | 连接/认证/主机密钥/超时/执行失败 | `ERP_PROGRAM_FAILED`（`details.reasonCode` 为稳定原因；含 pin 观测值，供运维比对） |
 
-- **成功输出码待 Human 确认**：确认前按 `rc=0` 视为候选成功，但**必须**回读 Oracle `sfb04='4'`；
-  未知输出码（其它 `Exxx`）一律 fail-closed，不猜测成功码；
+- **`E000` 是已确认成功码**：程序已执行“发放”，目标状态由输出中的 `sfb04` 迁移决定（实测 1→2），
+  适配器**必须回读 Oracle 校验**；未知输出码（其它 `Exxx`）与无成功码一律 fail-closed，不猜测成功；
+- **`E000` 与 rc≠0 同时出现（异常）**：以程序输出 + Oracle 回读为准，`program.exitCode` 保留在摘要供审计/对账；
+  这是刻意避免 task-83 “实际已写却报 FAILED”的缺陷（真实程序实测 rc=0）；
+- **`targetStatus` 被忽略**（§4.6 决策 A）：旧调用方传 `'4'` 时输出 `notice='TARGET_STATUS_IGNORED_PROGRAM_DECIDES'`，
+  不返回 422；目标由程序决定；
 - stdout/stderr 只保留脱敏后的单行摘要（每路上限 16 KiB、超出标记 truncated；`password=` 类赋值脱敏），
   写入错误 `details.program` 与审计 `detail.program`；**永不包含 SSH 口令**；
 - 审计 `erp.work_order.status_change`（ATTEMPTED/SUCCEEDED/FAILED/DENIED/UNCHANGED）均增加
   `detail.writeMode=ssh-program`；程序相关事件另带 `detail.program` 摘要；
+  - **ATTEMPTED**：`fromStatus`=写前实际状态、`toStatus=null`（程序运行前目标未知），`detail.targetStatus='program-decided'`；
+  - **SUCCEEDED**：`fromStatus/toStatus`=实际（本次 1→2），`detail.statusTransition='1->2'`；
+  - **FAILED（回读不一致）**：`fromStatus`=写前实际、`toStatus`=回读实际，`detail.expected/actual/verifyReason` 记录差异；
 - 读工具不经过本层；SSH 配置缺失**不在 adapter 构造期抛错**，首次写才返回 `ERP_CONFIG_INVALID`（读保持可用）；
 - mock 模式绝不触达 SSH（写仍只改 fixture）。
 
@@ -582,8 +612,9 @@ env: ERP_SSH_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json
 **验证边界**
 
 - 真实 **只读** SSH 探测已执行（`hostname` / `command -v fglrun`，见 task-83 报告）；
-- **真实程序写（czzp003）NOT RUN**：等 Human 授权测试工单与第二人审批后由 Manager 在窗口内执行；
-  开发不直接改生产 ERP 状态。
+- **真实程序写（czzp003）已由 Manager 2026-11-25 在授权窗口执行**：`AEMF-21120002` → `E000|发放成功 sfb04 1->2, sfb24=N`，
+  exit=0，Oracle `sfb04` 1→2；证据见 `docs/planning/P0-7-E2E-3-执行记录-2026-11-25.md`；
+- **修复后的适配器真实写复验 NOT RUN**：由 Manager 在授权窗口复验；开发不直接改生产 ERP 状态。
 
 ---
 
@@ -593,16 +624,17 @@ env: ERP_SSH_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json
 
 ```text
 参数/actor 校验
-  → 幂等 begin（同键异载荷 → 409；进行中 → 409；已成功 → REPLAY 首结果；已失败 → 409）
+  → 幂等 begin（同键异载荷 → 409；进行中 → 409；已成功 → REPLAY 首结果；已失败 → 409；VERIFY_FAILED → 409 需人工对账）
   → 读工单当前状态（不存在/无效 → 错误；无写）
-  → 已是 4 → unchanged（不写、不要求授权）
+  → [旧后端] 已是 4 → unchanged（不写、不要求授权）
   → 1/2/3 之外 → STATUS_TRANSITION_DENIED
   → PDP/PEP 授权（复用 evaluateDecision；DENY/不可用 → 不写）
   → 审批策略（要求而未通过 → 不写）
-  → 写前审计（失败 → 不写）
-  → ERP 写（默认 SSH 程序 czzp003；`db-update` 回滚时 Oracle UPDATE；均不自动重试，失败 → 不报成功）
-  → 复核写入结果（默认回读 Oracle `sfb04='4'`，否则 `ERP_PROGRAM_VERIFY_FAILED`；db-update 复核 from→4）
-  → 写后审计 + 幂等 SUCCEEDED
+  → 写前审计（失败 → 不写；ssh-program 的 toStatus=null，目标由程序决定）
+  → ERP 写（默认 SSH 程序 czzp003=发放；`db-update` 回滚时 Oracle UPDATE；均不自动重试，失败 → 不报成功）
+  → 复核写入结果（ssh-program：解析程序输出的 sfb04 <to> 并回读 Oracle == to，否则 ERP_PROGRAM_VERIFY_FAILED；
+     db-update：复核 from→4）
+  → 写后审计 + 幂等 SUCCEEDED（实际 fromStatus/toStatus）
 ```
 
 ### 6.2 PDP/PEP 复用（不新增授权语义）
@@ -649,6 +681,8 @@ env: ERP_SSH_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json
 ### 6.4 幂等（task-81：DB 持久化）
 
 - 载荷哈希覆盖 `{workOrderNo,targetStatus,reason}`；`idempotencyKey` 必填（格式见 §4.6）；
+  - task-84：ssh-program 下 `targetStatus` 归一为 `'program-decided'`（程序决定目标），
+    因此旧调用方传 `'4'` 与省略 targetStatus 得到**相同**载荷哈希（不会因语义升级产生异载荷 409）；
 - **持久化表 `erp_write_idempotency`**（expand-only migration-v57）：
   `idempotency_key TEXT PRIMARY KEY / tenant_id / work_order_no / target_status / payload_hash / state / result_json / error_code / created_at / expires_at`；
   - 写服务在治理 DB 可用时默认使用 `createDbErpIdempotencyStore(db)`（`db` 来自 `ErpDbAuditSink`），
@@ -658,8 +692,16 @@ env: ERP_SSH_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json
   - 同键异载荷（租户/工单/目标状态/理由任一不同）→ `ERP_IDEMPOTENCY_KEY_REUSED`（409）；DB 主键是**全局** `idempotency_key`
     （内存实现按 `tenant|workOrder|target|key` 分键；跨工单复用同键在 DB 实现下属异载荷，拒绝）；
   - 进行中 → `ERP_IDEMPOTENCY_IN_PROGRESS`（409）；过期键由 `begin` 清理（`expires_at <= now`，默认 TTL 24h）；
-- 失败语义：**已尝试 ERP 写**（含超时/网络失败/写后校验失败）→ `state=FAILED`，同键重放返回 `ERP_IDEMPOTENCY_FAILED`（人工对账后换新键）；
-  **未尝试写**（读失败/授权拒绝/审批拒绝/状态前置拒绝/非法 target）→ 释放键（DB 删除 `IN_PROGRESS` 行），允许修正后同键重试；
+- 失败语义：
+  - **已尝试 ERP 写但确定失败**（超时/网络失败/程序错误码/写后校验不通过且未发生状态变更）→ `state=FAILED`，
+    同键重放返回 `ERP_IDEMPOTENCY_FAILED`（人工对账后换新键）；
+  - **程序可能已写、但 Oracle 回读无法确认（task-84 `ERP_PROGRAM_VERIFY_FAILED`）** → `state=VERIFY_FAILED`，
+    同键重放返回 `ERP_PROGRAM_VERIFY_FAILED`（`details.previousErrorCode`），**不得标成普通 FAILED**、也不重复执行程序；
+  - **未尝试写**（读失败/授权拒绝/审批拒绝/状态前置拒绝/旧后端非法 target）→ 释放键（DB 删除 `IN_PROGRESS` 行），允许修正后同键重试；
+  - **DB encoding 限制（task-84，本卡未改 `governance/db/`）**：migration-v57 的 `state` CHECK 只允许
+    `IN_PROGRESS/SUCCEEDED/FAILED`，因此 DB 行以 `state='FAILED' + error_code='ERP_PROGRAM_VERIFY_FAILED'` 落库，
+    读取时还原为 `VERIFY_FAILED`；内存实现直接保存 `VERIFY_FAILED`。如需 DB 字面量 `VERIFY_FAILED`，
+    需追加 expand-only migration（`ALTER ... DROP/ADD CONSTRAINT`），见 E2E-3 记录 §6；
 - `succeed/fail/release` 是状态清理：DB 写失败不覆盖业务结论；残留 `IN_PROGRESS` → 重试 409（fail-closed，不致重复写）。
 
 ### 6.5 审计
@@ -669,9 +711,12 @@ env: ERP_SSH_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json
 - outcome：`SUCCEEDED` / `DENIED` / `FAILED` / `UNCHANGED` / `ATTEMPTED`（映射到既有 `AUDIT_OUTCOMES` 的词表）；
 - `payloadHash=sha256(canonicalJson({type,adapterMode,workOrderNo,idempotencyKey,detail}))`；detail 只含安全事实；
 - **写前审计失败 → 不调用 ERP**；写后审计失败 → 返回 `ERP_AUDIT_UNAVAILABLE`（不报成功；ERP 状态可能已变，需对账）；
-- **写后端事实（task-83）**：`erp.work_order.status_change` 的 `detail` 恒带 `writeMode`（`ssh-program` 默认 / `db-update` / mock），
-  SSH 程序写另带 `detail.program`（exitCode / 已识别错误码 / 单行脱敏 stdout·stderr / truncated / durationMs）；
-  `detail` 只含安全事实，**永不包含 SSH 口令**；结果包络同样带 `writeMode` 与 `program`（additive）。
+- **写后端事实（task-83 / task-84）**：`erp.work_order.status_change` 的 `detail` 恒带 `writeMode`（`ssh-program` 默认 / `db-update` / mock），
+  SSH 程序写另带 `detail.program`（exitCode / 已识别错误码 / 解析出的 `statusFrom`·`statusTo` / 单行脱敏 stdout·stderr / truncated / durationMs）；
+  - task-84：审计 `fromStatus`/`toStatus` 使用**实际值**（本次 `1→2`）——ATTEMPTED 时程序未运行，`toStatus=null` 且
+    `detail.targetStatus='program-decided'`；SUCCEEDED 带 `detail.statusTransition='1->2'`；
+    回读不一致的 FAILED 审计带 `detail.expected/actual/verifyReason`（actual 为 Oracle 回读值）；
+  `detail` 只含安全事实，**永不包含 SSH 口令**；结果包络同样带 `writeMode`、`program` 与 `requestedTargetStatus/notice`（additive）。
 - Decision 事实写入审计事件（task-68 起同时写 `authorization_decisions`，二者用 `decisionId` / `request_id` 交叉可追溯）：
 
   | 工具 | 审计 `decision_id` 来源 | 可 join 的决策行 |
@@ -787,8 +832,8 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 | `ERP_DB_QUERY_FAILED` | 502 | 只读 SQL 执行失败（如 ORA-00942） |
 | `ERP_DB_WRITE_FAILED` | 502 | UPDATE 执行失败 / 写后复核未达目标状态 |
 | `ERP_DB_WRITE_ROWCOUNT_ANOMALY` | 502 | UPDATE rowcount > 1（主键异常，fail-closed） |
-| `ERP_PROGRAM_FAILED` | 502 | **task-83**：SSH 程序（czzp003）非零退出/未知输出码/超时/连接·认证·主机密钥失败；`details.reasonCode` 给出稳定原因，`details.program` 为脱敏输出摘要 |
-| `ERP_PROGRAM_VERIFY_FAILED` | 502 | **task-83**：程序返回 rc=0，但回读 Oracle `sfb04` 缺失/读失败/不为 `'4'`（不报成功） |
+| `ERP_PROGRAM_FAILED` | 502 | **task-83/84**：SSH 程序（czzp003）错误码（E001/E002 以外的 `Exxx`）/ 无成功码 `E000` / 非零退出 / 超时 / 连接·认证·主机密钥失败；`details.reasonCode` 给出稳定原因，`details.program` 为脱敏输出摘要 |
+| `ERP_PROGRAM_VERIFY_FAILED` | 502 | **task-83/84**：程序报告成功（`E000`）但输出无法解析 `sfb04 <from>-><to>`，或回读 Oracle 缺失/读失败/`sfb04 != to`（不报成功；`details.expected/actual` 记录差异；幂等状态 `VERIFY_FAILED`，需人工对账） |
 
 错误 JSON 形状（MCP `structuredContent.error`）：
 
@@ -836,12 +881,14 @@ vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不
 4. 不齐套 → 输出缺料 JSON，`statusChanged:false`，不调用写工具；
 5. 齐套且状态 1/2/3 → 调写工具（PDP/PEP + 审批 + 幂等 + 审计）；
    已是 4 → `ALREADY_AT_TARGET_STATUS`（不再写）；
-6. 输出：
+   **task-84**：Skill 不再强传 `targetStatus`，也不硬编码 `toStatus='4'`——ssh-program 下由 ERP 发放程序决定目标
+   （实测 1→2），Skill 校验“报告 changed 则状态必须实际变化”，并输出实际 `toStatus`（旧后端仍为 '4'）；
+6. 输出（示例为 ssh-program 实测语义；旧后端 `toStatus` 仍为 '4'）：
 
 ```json
 { "workOrderNo": "...", "kitted": true, "shortages": [], "statusChanged": true,
-  "fromStatus": "2", "toStatus": "4",
-  "adapterMode": "mock", "idempotencyKey": "eaagp-kitting:<no>:4",
+  "fromStatus": "1", "toStatus": "2",
+  "adapterMode": "real", "idempotencyKey": "eaagp-kitting:<no>:4",
   "ontology": { "assetId": "ontology.erp-kitting", "version": "0.2.0", "schemaVersion": "eaagp.ontology/v1",
                 "compiledDigest": "sha256:...", "derivedBy": "eaagp.check_kitting" },
   "auditEventIds": ["..."], "toolCalls": ["..."] }
@@ -876,7 +923,9 @@ prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Ski
   - **Oracle 11g 只读 SQL：服务器 sqlplus 已执行**（工单/备料/库存/齐套；AEMF-21120001 全齐、AEMF-21120022 缺 4，见 runbook §10/task-76 报告）；
   - **真实 UPDATE / 生产写入：NOT RUN**（开发不得直接改生产 ERP 数据；由 Manager 在变更窗口协调 A4 测试工单与审批单）；
   - **task-83 真实 SSH 只读探测：已执行**（`hostname` / `command -v fglrun`；pin 指纹已核对）；
-  - **task-83 真实程序写（`fglrun czzp003`）：NOT RUN**（等 Human 授权测试工单 + 第二人审批；开发不直接改生产状态）；
+  - **task-83 真实程序写（`fglrun czzp003`）：已由 Manager 2026-11-25 授权窗口执行一次**
+    （`AEMF-21120002` → `E000|发放成功 sfb04 1->2, sfb24=N`，exit=0，Oracle 1→2）；
+  - **task-84 修复后的适配器真实写复验：NOT RUN**（由 Manager 在授权窗口执行；开发不直接改生产状态）；
   - HTTP real 后端（legacy）联调仍 NOT RUN（缺接口文档/凭证）；
 - **真实 DSH 会话内 Agent 按 path 读取 Ontology 并驱动 Skill：NOT RUN**（需节点窗口）；
 - **SSE 长连接传输：未实现**（task-68 只提供 MCP HTTP JSON 响应分支 + stdio；server 不推送通知，`GET`→405）；
@@ -983,7 +1032,7 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | `p07-erp-db-oracle.test.mjs`（11，task-76） | fake oracledb：后端/mode 自洽与显式选择、明文 `ERP_DB_PASSWORD`/非 SecretRef 拒绝、SecretRef JSON user/password 与 user 一致性、SQL 中央映射（唯一 UPDATE/只读 SELECT/绑定参数/源码级无第二处 UPDATE）、thick init+连接池只建一次、NUMBER/DATE 规范化、库存 `img23='Y'` 与仓库绑定、按工单号齐套（全齐/4 缺料/无效行）、写工具 rowcount=1/0/>1 分支、写链 2→4 成功（`adapterMode=real`）、连接/驱动/查询/SecretRef 失败 fail-closed 且不泄凭证 |
 | `p07-erp-write-scope.test.mjs`（6，task-80） | 写门 `scope`=主体租户（`data_scope=tenant-a` 对 tenant-a PERMIT 且 PDP 绑定参数为 tenant-a）；tenant-b → `NO_MATCHING_POLICY` + 写链 403/不写/状态不变/幂等键释放/拒绝审计；NULL 与 `*` 部署级行兼容；无租户 `NO_TENANT_SELECTED` fail-closed、PDP 异常 `AUTHORIZATION_UNAVAILABLE`；写链 PDP+审批+幂等重放/同键异载荷+审计 ATTEMPTED/SUCCEEDED 共享 decisionId |
 | `p07-erp-write-approval-idempotency.test.mjs`（8，task-81） | 真实 embedded PostgreSQL + 全量迁移：审批矩阵（不存在/非 approved/tool 不符/自审 SoD/撤销/decider 缺失/非法 id）→ `ERP_WRITE_APPROVAL_INVALID` + DENIED 审计 + 不写 + 幂等键释放；缺 approvalId → `REQUIRED`；无治理 DB → `APPROVAL_STORE_UNAVAILABLE` fail-closed；approved 且 requester≠decider → 写成功；W4 已是目标状态成功包络 `changed=false`/`ALREADY_AT_TARGET_STATUS` + UNCHANGED 审计；W5 非法 target → `ERP_TARGET_STATUS_INVALID` + DENIED 审计行；幂等跨实例重放（模拟重启）/异载荷 409/失败键 FAILED→`IDEMPOTENCY_FAILED`/换新键重试；`erp_write_idempotency` 行可查 |
-| `p07-erp-ssh-program.test.mjs`（13，task-83） | fake ssh2：默认 ssh-program/显式 db-update/拼写错误；明文 `ERP_SSH_PASSWORD` 拒绝、SecretRef、pin 规范化/缺失 fail-closed、SecretRef JSON user 一致性；工单号注入字符（引号/分号/`$()`/反引号/空格/超长/`/`）全部拒绝且不触达 SSH；固定模板与独立 argv；rc=0 候选成功、E001/E002、rc=0+E001、未知码（rc0/rc1）、非零退出、超时/认证/连接失败的映射；输出单行/控制符/截断/`password=` 脱敏；wrapper 回读 `sfb04=4` 成功、仍为 1/行缺失/读失败 → `ERP_PROGRAM_VERIFY_FAILED`；全链成功审计 `detail.writeMode=ssh-program` + `detail.program`（不含口令）、失败审计 FAILED/DENIED 与幂等 FAILED、PDP 拒绝/已是 4 不触达 SSH；db-update 回滚不调用 SSH |
+| `p07-erp-ssh-program.test.mjs`（16，task-83 + task-84） | fake ssh2：默认 ssh-program/显式 db-update/拼写错误；明文 `ERP_SSH_PASSWORD` 拒绝、SecretRef、pin 规范化/缺失 fail-closed、SecretRef JSON user 一致性；工单号注入字符（引号/分号/`$()`/反引号/空格/超长/`/`）全部拒绝且不触达 SSH；固定模板与独立 argv；**task-84**：`E000` 成功码 + `sfb04 1->2` 解析（含容错格式/不可解析）、E000+rc≠0 异常、E001/E002/未知码/无成功码/非零退出/超时/认证/连接失败映射；输出单行/控制符/截断/`password=` 脱敏；wrapper 解析 to + 回读 == 2 成功、回读不一致/迁移不可解析/行缺失/读失败 → `ERP_PROGRAM_VERIFY_FAILED`（expected/actual）；全链成功 `targetStatus='4'` 被忽略 + `notice`、审计 ATTEMPTED toStatus=null/SUCCEEDED 实际 1→2、幂等 SUCCEEDED 记录 from/to/程序摘要；回读不一致 → 幂等 `VERIFY_FAILED`（内存 + DB 编码还原）+ 同键不重试程序；targetStatus 省略/'4'/'2' 语义；失败审计 FAILED/DENIED + 幂等 FAILED；PDP 拒绝/4 不在可发放前置/程序幂等 2->2；db-update 回滚不调用 SSH |
 
 > 以上 ERP 数据均为 **mock/fake transport/fake oracledb/假策略库** 证据；决策落库用例使用真实 Postgres + 真实迁移。
 > **Oracle 真实只读 SQL 由服务器 sqlplus 验证（runbook §10）；真实 UPDATE、真实 DSH GUI 内 MCP 注册、容器构建/部署 NOT RUN。**
@@ -1003,7 +1052,8 @@ node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test
 | 2026-11-25 | task-78（P0-7 B2）：`permission-pep` 在 activation 把治理面逻辑名（`schema.runtimeToolName`）解析为 DSH 公共名（`mcp__erp__<normalized>_<hash12>`），纯 MCP `toolAllow` 改用 deny 收窄（保留 `read` 等基础工具，避免 allow 掩码隐藏 Ontology 读取路径）+ 调用期 `toolAllow` guard（fail-closed）；未解析/歧义名字 → `toolallow-unresolved` warn（不再静默 skip）；新增 §4.7.4 与独立契约 `dsh-tool-name-mapping.md`；新增映射/最小权限单测（8 用例）与真实 DSH e2e 用例（第 6 个 ERP 工具不可见）；**真机 E2E 复跑 NOT RUN**（写授权语义未改） |
 | 2026-11-25 | task-80（E2E-2 修复）：写门 `createPdpErpWriteAuthorizer` 调用 `evaluateDecision` 时补 `scope=principal.selectedTenantId`（与工具门同口径），`data_scope=<tenant>` 的写门 allow 恢复按租户命中、跨租户 `NO_MATCHING_POLICY`；主体租户为空 → DENY `NO_TENANT_SELECTED`（fail-closed，不读策略）；`data_scope IS NULL/'*'` 保持部署级兼容语义（未收紧）；新增 `p07-erp-write-scope.test.mjs`（6 用例，假策略库 + mock 写链）；**真实 ERP 写 NOT RUN** |
 | 2026-11-25 | task-81（E2E-2 加固）：写门审批默认 join `approval` 表强校验（存在/`approved`/tool=`erp.update_work_order_status`/requester≠decided_by SoD；无撤销/过期列按 status 判定），失败 `ERP_WRITE_APPROVAL_INVALID`（appended，不进 `TARGET_ERROR_CODES`），无 DB fail-closed；新增 `erp_write_idempotency`（migration-v57，expand-only）持久化幂等（跨重启/实例重放原结果、异载荷 409、失败键 FAILED），内存实现降级为无 DB 兜底；W4 明确成功包络 `changed=false`+`reasonCode=ALREADY_AT_TARGET_STATUS`，W5 非法 target 补 DENIED 审计行；新增 `p07-erp-write-approval-idempotency.test.mjs`（8 用例，真实 embedded PG）；**生产库/真实 ERP 写 NOT RUN** |
-| 2026-11-25 | task-83（Human 决策：写路径改程序更新）：新增 `ERP_WRITE_BACKEND=ssh-program\|db-update`（默认 `ssh-program`）；SSH 密码认证（`ssh2`，旧 `ssh-rsa`、ksh、profile.topprod、固定 `czzp003.42r` 模板、工单号白名单独立 argv）；`hostVerifier` SHA256 pin（未配置/不匹配 fail-closed）；结果映射 E001→`ERP_NOT_FOUND`、E002→`ERP_STATUS_TRANSITION_DENIED`、未知码/非零退出/超时/SSH 失败→`ERP_PROGRAM_FAILED`，rc=0 必须回读 Oracle `sfb04='4'` 否则 `ERP_PROGRAM_VERIFY_FAILED`；写链 PDP/审批/幂等/审计不变，审计新增 `writeMode` 与 `program` 脱敏摘要；新增 §5.4、runbook §12、`p07-erp-ssh-program.test.mjs`（13 用例，fake ssh2）；真实 SSH 只读探测 PASS（hostname/command -v fglrun，pin 核对），**真实程序写 NOT RUN** |
+| 2026-11-25 | task-83（Human 决策：写路径改程序更新）：新增 `ERP_WRITE_BACKEND=ssh-program\|db-update`（默认 `ssh-program`）；SSH 密码认证（`ssh2`，旧 `ssh-rsa`、ksh、profile.topprod、固定 `czzp003.42r` 模板、工单号白名单独立 argv）；`hostVerifier` SHA256 pin（未配置/不匹配 fail-closed）；结果映射 E001→`ERP_NOT_FOUND`、E002→`ERP_STATUS_TRANSITION_DENIED`、未知码/非零退出/超时/SSH 失败→`ERP_PROGRAM_FAILED`，rc=0 必须回读 Oracle `sfb04='4'` 否则 `ERP_PROGRAM_VERIFY_FAILED`；写链 PDP/审批/幂等/审计不变，审计新增 `writeMode` 与 `program` 脱敏摘要；新增 §5.4、runbook §12、`p07-erp-ssh-program.test.mjs`（13 用例，fake ssh2）；真实 SSH 只读探测 PASS（hostname/command -v fglrun，pin 核对），**真实程序写 NOT RUN**（后由 Manager 于 2026-11-25 执行，见 task-84） |
+| 2026-11-25 | task-84（E2E-3 修复，按 czzp003 真实语义）：`czzp003`=**发放**（实测 `E000\|发放成功 sfb04 1->2, sfb24=N`，rc=0，Oracle 1→2）；`E000` 为成功码，解析 `sfb04 <from>-><to>` 并回读 Oracle 必须等于 `<to>`（否则 `ERP_PROGRAM_VERIFY_FAILED`，带 expected/actual/TRANSITION_UNPARSEABLE）；`rc=0` 无 `E000` → `MISSING_SUCCESS_CODE`；`targetStatus` 决策 A **可选/忽略**（旧调用方传 '4' 不报错，结果带 `notice='TARGET_STATUS_IGNORED_PROGRAM_DECIDES'`），旧后端仍只允许 '4'；审计 ATTEMPTED `toStatus=null`/`detail.targetStatus='program-decided'`，SUCCEEDED 使用实际 `fromStatus/toStatus`（1→2）+ `statusTransition`；幂等新增 `VERIFY_FAILED`（内存直接保存；DB 受 migration-v57 CHECK 限制以 `FAILED + error_code` 落库并在读取时还原），同键重放 `ERP_PROGRAM_VERIFY_FAILED`（不重试程序）；Skill 不再硬编码 `toStatus='4'`；`p07-erp-ssh-program.test.mjs` 扩到 16 用例；**修复后真实程序写复验 NOT RUN**（Manager 授权窗口）；对账见 `docs/planning/P0-7-E2E-3-执行记录-2026-11-25.md` |
 
 ---
 

@@ -1185,23 +1185,36 @@ ssh-keyscan -T 15 -t rsa 192.168.1.246 | ssh-keygen -lf - -E sha256
 `deploy/docker-compose.prod.yml` 通过既有 `env_file: .env.prod` 注入这些变量；`/run/secrets` 挂载沿用 §10.2，
 **无需新增挂载**。`.env.prod.example` 已给出完整块（不含口令）。
 
-### 12.5 程序输出码与映射（失败不得报成功）
+### 12.5 程序语义、输出码与映射（失败不得报成功；task-84 修正）
 
-Manager 已实测：`E001|工单 <no> 不存在`（rc=1）、`E002|工单已作废, 不能变更状态`（rc=1）。
-**成功输出码待 Human 确认**；确认前按 rc=0 视为候选成功，但**必须回读 Oracle `sfb04='4'`**。
+**关键事实（Manager 2026-11-25 授权窗口实测）**：`fglrun ./czzp003.42r AEMF-21120002` →
+`E000|发放成功 sfb04 1->2, sfb24=N`，exitCode=0，durationMs≈2660；Oracle `AEMF-21120002.sfb04` **1→2**。
+**`czzp003` 是“发放”动作，成功码是 `E000`，目标状态由程序决定（本次 2，不是 4）**。
+task-83 适配器曾把 `E000` 当未知码返回 `ERP_PROGRAM_FAILED`（实际已写成功）——task-84 已修正。
 
 | 程序结果 | EAAGP 返回 |
 |---|---|
-| `rc=0`、无错误码、回读 `sfb04='4'` | 成功：`changed=true` / `STATUS_CHANGED` / `writeMode=ssh-program` |
-| `rc=0`、无错误码、回读缺失/读失败/`sfb04!='4'` | `ERP_PROGRAM_VERIFY_FAILED`（不报成功） |
+| `E000\|...`，输出含 `sfb04 <from>-><to>`，回读 Oracle `sfb04 == to` | 成功：`changed=true` / `STATUS_CHANGED` / `writeMode=ssh-program`；`fromStatus/toStatus` 为实际值（本次 1→2）；`program.statusFrom/statusTo` 记录程序输出 |
+| `E000\|...`，但输出无法解析 `sfb04 <from>-><to>` | `ERP_PROGRAM_VERIFY_FAILED`（`TRANSITION_UNPARSEABLE`，不猜目标） |
+| `E000\|...`，回读缺失/读失败/`sfb04 != to` | `ERP_PROGRAM_VERIFY_FAILED`（`READBACK_MISSING/READBACK_FAILED/STATUS_MISMATCH`；`details.expected/actual`） |
 | `E001\|...`（无论 rc） | `ERP_NOT_FOUND` |
 | `E002\|...`（无论 rc） | `ERP_STATUS_TRANSITION_DENIED` |
 | 其它 `Exxx\|...` | `ERP_PROGRAM_FAILED`（`UNKNOWN_PROGRAM_CODE`，fail-closed） |
-| 非零退出、无错误码 | `ERP_PROGRAM_FAILED`（`NONZERO_EXIT`） |
+| `rc=0` 但没有 `E000` | `ERP_PROGRAM_FAILED`（`MISSING_SUCCESS_CODE`，不猜是否已发放） |
+| 非零退出、无成功输出码 | `ERP_PROGRAM_FAILED`（`NONZERO_EXIT`） |
 | 连接/认证/主机密钥/超时/执行失败 | `ERP_PROGRAM_FAILED`（稳定 `details.reasonCode`） |
 
-审计 `erp_work_order.status_change` 的 `detail.writeMode=ssh-program`，程序相关事件带 `detail.program`
-（exitCode/错误码/单行脱敏 stdout·stderr/truncated/durationMs）；**不含口令**。
+- **`E000` 与 rc≠0 同时出现属异常**：以程序输出 + Oracle 回读为准，`program.exitCode` 记录在摘要中供对账
+  （避免“实际已写却报 FAILED”）；真实程序实测 rc=0。
+- **`targetStatus` 可选/忽略（task-84 决策 A）**：目标由程序决定；旧调用方传 `'4'` 不报 422，
+  结果带 `requestedTargetStatus` 与 `notice='TARGET_STATUS_IGNORED_PROGRAM_DECIDES'`；
+  旧后端（`db-update`）仍只允许 `'4'`。
+- 审计 `erp.work_order.status_change`（注意实际表/事件名以代码为准）的 `detail.writeMode=ssh-program`，
+  程序相关事件带 `detail.program`（exitCode/错误码/`statusFrom`·`statusTo`/单行脱敏 stdout·stderr/truncated/durationMs）；
+  - **ATTEMPTED**：`detail.fromStatus`=写前实际、`detail.toStatus=null`、`detail.targetStatus='program-decided'`；
+  - **SUCCEEDED**：`detail.fromStatus/toStatus`=实际（本次 1→2），`detail.statusTransition='1->2'`；
+  - **回读不一致 FAILED**：`detail.expected/actual/verifyReason` 记录差异；
+  - **不含口令**。
 
 ### 12.6 部署后验证步骤
 
@@ -1227,11 +1240,18 @@ curl -sk -H "authorization: Bearer <JWT>" https://<host>:4433/api/v1/integration
 # 3) 只读工具 smoke（不触发写）
 #    erp.query_work_order / erp.query_work_order_materials / eaagp.check_kitting(BOM) 仍走 Oracle DB
 
-# 4) 真实程序写（NOT RUN；需 Human 授权测试工单 + 第二人审批后由 Manager 执行）
-#    tools/call erp.update_work_order_status {workOrderNo:<A4>, targetStatus:"4", idempotencyKey:<唯一>, approvalId:<第二人审批>}
-#    期望：changed=true、writeMode=ssh-program、program.exitCode=0、审计 ATTEMPTED/SUCCEEDED 带 program；
-#          SELECT sfb01,sfb04 FROM sfb_file WHERE sfb01='<A4>' → 4
-#    负向（E001/E002）必须在回读/审计中 fail-closed，不得出现 SUCCEEDED。
+# 4) 真实程序写（修复后复验 NOT RUN；需 Human 授权测试工单 + 第二人审批后由 Manager 执行）
+#    先用新幂等键（旧键 p07-e2e3-ssh-2 已 FAILED，见 §12.9）
+#    tools/call erp.update_work_order_status {workOrderNo:<A4>, idempotencyKey:<唯一>, approvalId:<第二人审批>}
+#    （targetStatus 可省略；旧脚本传 "4" 也可，会被忽略并返回 notice）
+#    期望：
+#      - HTTP 200 / isError=false；changed=true、fromStatus=1、toStatus=2、writeMode=ssh-program
+#      - program.code=E000、program.exitCode=0、program.statusFrom=1、program.statusTo=2
+#      - 审计 ATTEMPTED（toStatus=null）→ SUCCEEDED（fromStatus=1/toStatus=2/statusTransition=1->2）
+#      - erp_write_idempotency: state=SUCCEEDED、target_status=program-decided、result_json.fromStatus=1/toStatus=2
+#      - SELECT sfb01,sfb04 FROM sfb_file WHERE sfb01='<A4>' → 2
+#    负向（E001/E002/无 E000/回读不一致）必须 fail-closed，不得出现 SUCCEEDED；
+#    回读不一致 → 幂等 state=VERIFY_FAILED（DB 行 state=FAILED + error_code=ERP_PROGRAM_VERIFY_FAILED），需人工对账。
 ```
 
 ### 12.7 回滚
@@ -1257,6 +1277,34 @@ READONLY_STDERR=""
   profile 前 `command -v fglrun` 空、profile 后 `/u1/genero/fgl/bin/fglrun`（`. /u1/usr/profile/profile.topprod` 生效）；
   错误 pin 被 `HOST_KEY_MISMATCH` 拒绝（fail-closed 反证）；完整输出见
   [task-83-ssh-readonly-evidence-2026-11-25.md](./task-83-ssh-readonly-evidence-2026-11-25.md)；
-- **fake ssh2 单测 PASS**：`p07-erp-ssh-program.test.mjs` 13/13（成功/E001/E002/未知码/超时/连接失败/注入/回读失败/审计/回滚）；
-- **真实程序写（czzp003）NOT RUN**；`ERP_SSH` SecretRef 文件在探测时未放置（见 §12.2 注）；
+- **fake ssh2 单测 PASS（task-84 修复后）**：`p07-erp-ssh-program.test.mjs` 16/16
+  （E000 成功 + 1→2 回读/回读不一致 VERIFY_FAILED/幂等 SUCCEEDED·VERIFY_FAILED/审计实际 from-to/targetStatus/注入/超时/回滚）；
+- **真实程序写（czzp003）已执行一次（Manager 2026-11-25 授权窗口）**：
+  `AEMF-21120002` → `E000|发放成功 sfb04 1->2`，exit=0，Oracle 1→2；task-83 适配器因此暴露误判（E000→FAILED），
+  task-84 已修正；**修复后的适配器真实写复验 NOT RUN**（由 Manager 在授权窗口执行）；
 - 容器构建/重建/生产 `.env.prod` 更新均 **NOT RUN**（由 Manager 在部署窗口执行）。
+
+### 12.9 E2E-3 对账（task-84；`p07-e2e3-ssh-2` 已 FAILED 但实际写入）
+
+事实（勿删改）：
+
+| 事实 | 值 |
+|---|---|
+| 幂等键 | `p07-e2e3-ssh-2` |
+| 工单 | `AEMF-21120002`（Oracle `sfb04` 1→2；程序为发放动作） |
+| 幂等行 | `state=FAILED`、`error_code=ERP_PROGRAM_FAILED`（task-83 误判 E000） |
+| 审计 | seq87 ATTEMPTED（fromStatus 1 → toStatus 4）、seq88 FAILED（program.code=E000、toStatus null） |
+| 审批 | `approval.id=2`（requester=00002018 / decided_by=p07-test-approver / approved）保留作证据 |
+| 测试策略 | 已清理（生产 `policy` 0 行） |
+
+**人工处置（Manager/运维；不要在代码里“修正历史”）**：
+
+1. **不要复用** `p07-e2e3-ssh-2` 重试（同键会返回 `ERP_IDEMPOTENCY_FAILED`；task-84 起 VERIFY_FAILED 键返回
+   `ERP_PROGRAM_VERIFY_FAILED`）。复验使用**新幂等键**（如 `p07-e2e3-ssh-2-rerun`）。
+2. 以 Oracle 为准核对：`SELECT sfb01,sfb04 FROM sfb_file WHERE sfb01='AEMF-21120002'` → **2**；与审计 seq88 的
+   `program.code=E000` 及程序输出 `sfb04 1->2` 一致 → 结论：**该次写实际成功**，task-83 的 FAILED 是适配器误判。
+3. 保留历史行（append-only）：`erp_write_idempotency` / `erp_audit_event` / `authorization_decisions` 均不删改；
+   如需在运营台账标记“已对账”，另写台账/工单，不改链上事实。
+4. 复验通过前不要对同一工单再次发放；该工单 sfb04=2（已发放）后，再调用程序应返回 E002（拒绝）或幂等 2→2（unchanged），
+   两种都不得报 STATUS_CHANGED 之外的写成功。
+5. 新代码部署后，同一工单的历史失败键不会阻塞新键；若业务要求“同键重放首次成功结果”，只能换键（幂等键是事实键，不复用）。

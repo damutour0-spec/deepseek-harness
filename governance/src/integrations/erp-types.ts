@@ -141,6 +141,13 @@ export interface ErpStatusUpdateResult extends ErpResultEnvelope {
   writeMode?: ErpWriteMode;
   /** task-83：SSH 程序输出安全摘要（仅 ssh-program；不含口令，stdout/stderr 单行截断）。 */
   program?: ErpProgramSummary | null;
+  /**
+   * task-84：调用方原文传入的 `targetStatus`（仅诊断）。
+   * ssh-program 下目标状态由 ERP 发放程序决定，该值不作为期望（`notice` 提示被忽略）。
+   */
+  requestedTargetStatus?: string | null;
+  /** task-84：additive 提示（如 `TARGET_STATUS_IGNORED_PROGRAM_DECIDES`）；无提示时缺省。 */
+  notice?: string;
 }
 
 /** task-83：写后端模式（审计 `detail.writeMode` 与结果字段共用）。 */
@@ -158,6 +165,12 @@ export interface ErpProgramSummary {
   stderr: string;
   truncated: boolean;
   durationMs: number;
+  /**
+   * task-84：从程序 stdout 解析出的 `sfb04 <from>-><to>` 迁移（czzp003 = 发放，实测 1->2）。
+   * 不可解析时为 null（写适配器据此 fail-closed，不猜目标状态）。
+   */
+  statusFrom?: string | null;
+  statusTo?: string | null;
 }
 
 export interface ErpWriteDecisionView {
@@ -198,6 +211,11 @@ export interface ErpDataSource {
     writeMode?: ErpWriteMode;
     /** task-83：SSH 程序输出安全摘要。 */
     program?: ErpProgramSummary | null;
+    /**
+     * task-84：写后端实际达到的状态（Oracle 回读值；ssh-program 下由程序输出解析并回读确认）。
+     * 缺省时写服务按 `targetStatus`（旧语义）或回读行 `sfb04` 判定。
+     */
+    toStatus?: string;
   }>;
   /** 可选：释放数据源资源（Oracle 连接池）；mock/http 可不实现。 */
   close?(): Promise<void>;
@@ -209,7 +227,11 @@ export interface ErpWriteAuthorizationRequest {
   actor: ErpActor;
   workOrderNo: string;
   fromStatus: string;
-  targetStatus: '4';
+  /**
+   * task-84：期望目标状态。旧后端为 `'4'`；ssh-program 下为 `'program-decided'`
+   * （目标由 ERP 发放程序决定，PDP `requestHash` 仍覆盖该值以保持请求可追溯）。
+   */
+  targetStatus: string;
   reason: string;
   idempotencyKey: string;
   adapterMode: ErpAdapterMode;
@@ -274,7 +296,8 @@ export interface ErpApprovalInput {
   actor: ErpActor;
   workOrderNo: string;
   fromStatus: string;
-  targetStatus: '4';
+  /** task-84：与 `ErpWriteAuthorizationRequest.targetStatus` 同口径（ssh-program 为 `program-decided`）。 */
+  targetStatus: string;
   reason: string;
   approvalId: string | null;
   decision: ErpWriteAuthorizationDecision;
@@ -298,7 +321,13 @@ export interface ErpApprovalPolicy {
   evaluate(input: ErpApprovalInput): Promise<ErpApprovalDecision>;
 }
 
-export type ErpIdempotencyState = 'IN_PROGRESS' | 'SUCCEEDED' | 'FAILED';
+/**
+ * 幂等状态：
+ *   - `IN_PROGRESS` / `SUCCEEDED` / `FAILED`（task-81）；
+ *   - `VERIFY_FAILED`（task-84）：ERP 程序报告成功（E000）但 Oracle 回读与程序输出的目标状态不一致，
+ *     或无法确认目标状态。**写可能已经发生**，必须人工对账，不能当作普通 FAILED 重试。
+ */
+export type ErpIdempotencyState = 'IN_PROGRESS' | 'SUCCEEDED' | 'FAILED' | 'VERIFY_FAILED';
 
 export interface ErpIdempotencyRecord {
   /** 存储内部键（tenant|workOrder|targetStatus|idempotencyKey） */
@@ -315,7 +344,7 @@ export interface ErpIdempotencyRecord {
   expiresAt: string;
 }
 
-export type ErpIdempotencyBeginOutcome = 'NEW' | 'REPLAY' | 'IN_PROGRESS' | 'REUSED' | 'FAILED';
+export type ErpIdempotencyBeginOutcome = 'NEW' | 'REPLAY' | 'IN_PROGRESS' | 'REUSED' | 'FAILED' | 'VERIFY_FAILED';
 
 export interface ErpIdempotencyBeginResult {
   outcome: ErpIdempotencyBeginOutcome;
@@ -333,7 +362,12 @@ export interface ErpIdempotencyBeginInput {
 export interface ErpIdempotencyStore {
   begin(input: ErpIdempotencyBeginInput): Promise<ErpIdempotencyBeginResult>;
   succeed(storeKey: string, result: ErpStatusUpdateResult): Promise<void>;
-  fail(storeKey: string, errorCode: string): Promise<void>;
+  /**
+   * 失败落库。task-84：`state='VERIFY_FAILED'` 表示“程序可能已写，但回读无法确认/不一致”，
+   * 必须人工对账；缺省 `FAILED`（写尝试后失败）。实现可降级（无 VERIFY_FAILED 列的部署仍记 FAILED + error_code，
+   * 读取时按 error_code 还原状态）。
+   */
+  fail(storeKey: string, errorCode: string, state?: 'FAILED' | 'VERIFY_FAILED'): Promise<void>;
   /**
    * 释放键（仅在**尚未尝试 ERP 写**的失败路径使用：读失败/授权拒绝/审批拒绝/状态前置拒绝），
    * 允许调用方修正后用同一键重试；已尝试写的失败必须 `fail`（人工介入，见契约 §6.4）。

@@ -1,7 +1,12 @@
 /**
- * EAAGP-PHASE2-P0 / task-83：SSH 程序写执行器（Tiptop `czzp003`）。
+ * EAAGP-PHASE2-P0 / task-83 + task-84：SSH 程序写执行器（Tiptop `czzp003`）。
  *
  * 契约：docs/contracts/phase2-erp-mcp-adapter.md §5.4 / §7。
+ *
+ * task-84 语义修正（Manager 2026-11-25 实测）：
+ *   `fglrun ./czzp003.42r AEMF-21120002` → `E000|发放成功 sfb04 1->2, sfb24=N`，rc=0；
+ *   Oracle `sfb04` 实际 1→2。**czzp003 是“发放”动作，成功码是 `E000`（不是 '4'）**；
+ *   程序输出里的 `sfb04 <from>-><to>` 才是目标状态，由上层回读 Oracle 校验该 `to`。
  *
  * 设计要点：
  *   - 固定脚本模板（外部不可拼接 shell）：工单号先过 `^[A-Za-z0-9_-]{1,32}$`，再以**单引号独立 argv**
@@ -12,9 +17,11 @@
  *   - 旧算法：`serverHostKey=['ssh-rsa','rsa-sha2-256','rsa-sha2-512']`，KEX 列表含 group14-sha1/group1-sha1
  *     （Manager 实测该主机必须允许 `ssh-rsa`）；
  *   - 输出映射（不把未知/失败当成功）：
+ *       `E000|...` → 候选成功（程序已执行“发放”）；解析 `sfb04 <from>-><to>`，由上层回读校验 `to`；
  *       `E001|` → ERP_NOT_FOUND；`E002|` → ERP_STATUS_TRANSITION_DENIED；
- *       其它 `Exxx|` / 非零退出 / 超时 / SSH 失败 → ERP_PROGRAM_FAILED；
- *       rc=0 且无错误码 → 返回运行摘要，**由上层回读 Oracle 校验 sfb04='4'**（否则 ERP_PROGRAM_VERIFY_FAILED）；
+ *       其它 `Exxx|` / 无成功码 / 超时 / SSH 失败 → ERP_PROGRAM_FAILED；
+ *   - E000 与 rc≠0 同时出现属异常：**以程序输出 + Oracle 回读为准**（rc 记入摘要供审计/对账，
+ *     避免“实际已写却报 FAILED”的 task-83 缺陷）；
  *   - stdout/stderr 只保留脱敏后的一行摘要（截断），错误信息绝不含口令/原始堆栈。
  */
 import { createHash } from 'node:crypto';
@@ -42,6 +49,34 @@ export const ERP_PROGRAM_ERROR_CODES: Readonly<Record<string, string>> = Object.
   E001: 'PROGRAM_NOT_FOUND',
   E002: 'PROGRAM_STATUS_TRANSITION_DENIED',
 });
+
+/**
+ * task-84：已确认的成功码（Manager 实测 `E000|发放成功 sfb04 1->2, sfb24=N`）。
+ * 程序是“发放”动作：成功后 `sfb04` 由程序决定（实测 1→2），不是固定的 '4'。
+ */
+export const ERP_PROGRAM_SUCCESS_CODE = 'E000';
+export const ERP_PROGRAM_SUCCESS_CODES: Readonly<Record<string, string>> = Object.freeze({
+  E000: 'PROGRAM_ISSUE_SUCCESS',
+});
+/** 程序业务语义（审计/结果/文档共用）。 */
+export const ERP_PROGRAM_ACTION = '发放';
+/** 程序输出中的状态迁移（`sfb04 1->2` / `sfb04: 1 => 2` / `sfb04 1→2`）。 */
+const STATUS_TRANSITION_LINE = /sfb04\s*[:=]?\s*([0-9A-Za-z]{1,8})\s*(?:->|=>|→|➜)\s*([0-9A-Za-z]{1,8})/i;
+
+/**
+ * 解析程序 stdout 中的 `sfb04 <from>-><to>`（取首个匹配）。
+ * 解析失败返回 null（上层 fail-closed：不猜目标状态）。
+ */
+export function parseProgramStatusTransition(
+  stdout: string | null | undefined,
+): { from: string; to: string } | null {
+  const match = STATUS_TRANSITION_LINE.exec(String(stdout ?? ''));
+  if (!match) return null;
+  const from = match[1].trim();
+  const to = match[2].trim();
+  if (!from || !to) return null;
+  return { from, to };
+}
 
 /**
  * 工单号校验：拒绝空白/引号/分号/`$`/反引号/路径分隔符等一切 shell 元字符。
@@ -381,6 +416,9 @@ export interface ErpProgramRun {
   stderr: string;
   truncated: boolean;
   durationMs: number;
+  /** task-84：程序输出解析出的 sfb04 迁移；不可解析为 null。 */
+  statusFrom: string | null;
+  statusTo: string | null;
 }
 
 export interface ErpProgramRunOutcome {
@@ -399,6 +437,8 @@ export function programSummaryOf(run: ErpProgramRun): ErpProgramSummary {
     stderr: run.stderr,
     truncated: run.truncated,
     durationMs: run.durationMs,
+    statusFrom: run.statusFrom,
+    statusTo: run.statusTo,
   };
 }
 
@@ -415,7 +455,11 @@ export interface ErpSshProgramWriterOptions {
 export interface ErpSshProgramWriter {
   readonly writeMode: 'ssh-program';
   readonly configView: Record<string, unknown>;
-  /** 执行固定程序；失败（含未知输出码/非零退出/超时/SSH 失败）抛 ErpError，绝不返回成功。 */
+  /**
+   * 执行固定程序（czzp003 = 发放）。
+   * `E000`（发放成功）返回候选成功摘要，**由上层回读 Oracle 校验程序输出的 `sfb04 <to>`**；
+   * 错误码 / 无成功码 / 超时 / SSH 失败抛 `ErpError`，绝不返回成功。
+   */
   execute(workOrderNo: string): Promise<ErpProgramRunOutcome>;
 }
 
@@ -472,6 +516,7 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
       }
 
       const { code, message } = parseProgramErrorCode(result.stdout);
+      const transition = parseProgramStatusTransition(result.stdout);
       const durationMs = Math.max(0, now() - started);
       const run: ErpProgramRun = {
         workOrderNo: normalized,
@@ -483,10 +528,12 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
         stderr: sanitizeProgramText(result.stderr),
         truncated: result.truncated,
         durationMs,
+        statusFrom: transition?.from ?? null,
+        statusTo: transition?.to ?? null,
       };
       const summary = programSummaryOf(run);
 
-      // 1) 已确认的错误码：无论 rc 一律按错误处理（不信任 rc=0）。
+      // 1) 已确认的错误码：无论 rc 一律按错误处理（不信任 rc）。
       if (code === 'E001') {
         throw failProgram(
           normalized,
@@ -505,7 +552,13 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
           { program: summary, exitCode: run.exitCode },
         );
       }
-      // 2) 未知输出码 → fail-closed（成功输出码待 Human 确认；确认前不猜）。
+      // 2) task-84 已确认成功码 E000（发放成功）→ 候选成功；目标状态由程序输出决定，
+      //    上层必须回读 Oracle 校验 sfb04 === statusTo（不可解析 → VERIFY_FAILED）。
+      //    注意：E000 与 rc≠0 同时出现属异常，仍以程序输出 + 回读为准（rc 记录在摘要中）。
+      if (code === ERP_PROGRAM_SUCCESS_CODE) {
+        return { run, summary };
+      }
+      // 3) 其它/未知输出码 → fail-closed（不猜成功码）。
       if (code) {
         throw failProgram(
           normalized,
@@ -515,7 +568,7 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
           { program: summary, exitCode: run.exitCode },
         );
       }
-      // 3) 非零退出 → fail-closed（即使没有输出码）。
+      // 4) 非零退出且无输出码 → fail-closed。
       if (run.exitCode !== 0) {
         throw failProgram(
           normalized,
@@ -525,8 +578,14 @@ export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): 
           { program: summary, exitCode: run.exitCode },
         );
       }
-      // 4) rc=0 且无错误码 → 候选成功；必须由上层回读 Oracle 校验 sfb04='4'。
-      return { run, summary };
+      // 5) rc=0 但没有成功码 E000 → fail-closed（不知道程序是否执行了发放，不报成功）。
+      throw failProgram(
+        normalized,
+        'MISSING_SUCCESS_CODE',
+        `ERP program ${ERP_CZZP003_PROGRAM} did not report success code ${ERP_PROGRAM_SUCCESS_CODE}`,
+        ERP_ERROR_CODES.PROGRAM_FAILED,
+        { program: summary, exitCode: run.exitCode },
+      );
     },
   };
 }

@@ -64,6 +64,8 @@ export interface ErpClient {
     fixture: string | null;
     writeMode?: ErpWriteMode;
     program?: ErpProgramSummary | null;
+    /** task-84：写后端实际达到的状态（ssh-program 由程序输出 + Oracle 回读确认）。 */
+    toStatus?: string;
   }>;
   /** 释放数据源资源（Oracle 连接池）；mock/http 为 no-op。 */
   close(): Promise<void>;
@@ -158,7 +160,7 @@ function buildClient(dataSource: ErpDataSource, backend: ErpBackend): ErpClient 
     },
     async updateWorkOrderStatus(input) {
       const normalized = assertWorkOrderNo(input.workOrderNo);
-      const { row, changed, writeMode, program } = await dataSource.updateWorkOrderStatus({
+      const { row, changed, writeMode, program, toStatus } = await dataSource.updateWorkOrderStatus({
         workOrderNo: normalized,
         fromStatus: input.fromStatus,
         targetStatus: input.targetStatus,
@@ -171,6 +173,7 @@ function buildClient(dataSource: ErpDataSource, backend: ErpBackend): ErpClient 
         fixture: fixtureOfRow(row),
         ...(writeMode ? { writeMode } : {}),
         ...(program ? { program } : {}),
+        ...(toStatus ? { toStatus } : {}),
       };
     },
     async close() {
