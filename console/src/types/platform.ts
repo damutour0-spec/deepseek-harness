@@ -41,6 +41,8 @@ export type PlatformView =
   | 'policies'
   | 'approvals'
   | 'grants'
+  | 'market-apply'
+  | 'my-subscriptions'
   | 'dsh-resources'
   | 'sessions'
   | 'dispatches'

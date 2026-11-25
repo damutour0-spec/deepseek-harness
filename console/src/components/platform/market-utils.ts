@@ -89,6 +89,19 @@ export function capabilityManifestRefs(manifest: unknown): ManifestRefs {
   }
 }
 
+/**
+ * P1-6：申请页的可用命令（纯函数，页面与测试共用同一判定）。
+ * 只有 DRAFT/SUBMITTED 有申请侧命令；APPROVED/CONVERTED 请去 UsageGrant 页撤销授权。
+ */
+export type ApplicationCommand = 'submit' | 'withdraw'
+
+export function applicationCommands(app: { status?: string | null; effectiveStatus?: string | null }): ApplicationCommand[] {
+  const status = app.effectiveStatus || app.status
+  if (status === 'DRAFT') return ['submit', 'withdraw']
+  if (status === 'SUBMITTED') return ['withdraw']
+  return []
+}
+
 // ==================== AUTO 派发：重试分类（与 governance/src/automation/dispatch.ts classifyRetry 同口径） ====================
 
 export const MAX_AUTO_RETRIES = 3

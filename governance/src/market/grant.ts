@@ -171,6 +171,24 @@ export function capabilityDigestOf(capabilities: AllowedCapabilities): string {
 }
 
 /**
+ * P1-6：把已规范化的能力对象还原成 `ref@version` 形式，供再次走 `resolveRequestedCapabilities`
+ * （Application 落库的是对象形态；Grant 创建入口只接受精确 ref，避免静默丢能力）。
+ */
+export function capabilityRefsOf(capabilities: AllowedCapabilities): {
+  skills: string[];
+  tools: string[];
+  contexts: string[];
+  dataScopes: string[];
+} {
+  return {
+    skills: capabilities.skills.map((item) => `${item.skillId}@${item.version}`),
+    tools: capabilities.tools.map((item) => `${item.toolId}@${item.version}`),
+    contexts: capabilities.contexts.map((item) => `${item.contextRef}@${item.version}`),
+    dataScopes: [...capabilities.dataScopes],
+  };
+}
+
+/**
  * GR-INV-02：把请求的 `ref@version` 能力解析成 revision 清单里的精确条目。
  * 任何未命中/版本不符/executionMode 非法都整体拒绝（不静默补全，不扩展到全量）。
  */
@@ -327,6 +345,10 @@ export type GrantView = {
   tenantId: string;
   status: GrantStatus;
   effectiveStatus: GrantStatus;
+  /** P1-6：派生该 Grant 的 Application（历史 Grant 为 null）。 */
+  applicationId: string | null;
+  /** P1-6：基于该 Grant 的 Subscription（未订阅为 null）。 */
+  subscriptionId: string | null;
   subject: {
     type: 'ORG_POSITION';
     orgPositionIds: string[];
@@ -382,6 +404,8 @@ function mapGrant(row: any, approvalRow: any | null = null, now: Date = new Date
     tenantId: row.tenant_id,
     status: row.status as GrantStatus,
     effectiveStatus: effectiveGrantStatus(row, now),
+    applicationId: row.application_id ?? null,
+    subscriptionId: row.subscription_id ?? null,
     subject: {
       type: 'ORG_POSITION',
       orgPositionIds: asArray(subject.orgPositionIds).filter(nonEmpty),
@@ -488,8 +512,11 @@ type PinnedRevisionRow = {
 /**
  * GR-INV-03：只允许对「当前已发布 revision」签发 Grant；所有版本/来源字段取服务端值。
  * 不接受 latest，也不接受调用方传入的 revisionDigest 覆盖（可作为并发断言）。
+ *
+ * P1-6：导出给 `market/application.ts` 复用（Application 提交必须在同一事务固定 revision，
+ * 不允许 Application 与 Grant 各自重新读一次而出现版本漂移）。
  */
-async function loadPinnedRevision(
+export async function loadPinnedRevision(
   db: GrantDb,
   tenantId: string,
   listingId: string,
@@ -579,13 +606,11 @@ export type CreateGrantInput = {
   expiresAt?: string | null;
   idempotencyKey: string;
   requestedBy: { userId: string; displayName?: string | null; orgPositionIds?: string[] };
+  /** P1-6：由 Application 派生时回填（application.ts 在同一事务内传入）。 */
+  applicationId?: string | null;
 };
 
-export async function createGrant(
-  pool: Pool,
-  ctx: ApprovalCallerContext,
-  input: CreateGrantInput,
-): Promise<{ grant: GrantView; idempotentReplay: boolean }> {
+function assertCreateGrantInput(input: CreateGrantInput): string | null {
   if (!nonEmpty(input.idempotencyKey)) throw grantFail(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key is required to create a UsageGrant');
   if (!nonEmpty(input.listingId)) throw grantFail(400, 'GRANT_INVALID_REQUEST', 'listingId is required');
   if (!nonEmpty(input.revisionNo)) throw grantFail(400, 'GRANT_VERSION_REQUIRED', 'revisionNo is required; latest is never accepted');
@@ -596,122 +621,148 @@ export async function createGrant(
   if (!Array.isArray(input.subject?.orgPositionIds)) {
     throw grantFail(400, 'GRANT_INVALID_SUBJECT', 'subject.orgPositionIds must be an array');
   }
-  let expiresAt: string | null = null;
-  if (input.expiresAt !== undefined && input.expiresAt !== null && input.expiresAt !== '') {
-    const parsed = new Date(String(input.expiresAt));
-    if (Number.isNaN(parsed.getTime())) throw grantFail(400, 'GRANT_EXPIRY_INVALID', 'expiresAt must be an ISO-8601 timestamp or null');
-    if (parsed.getTime() <= Date.now()) throw grantFail(400, 'GRANT_EXPIRY_INVALID', 'expiresAt must be in the future');
-    expiresAt = parsed.toISOString();
-  }
+  if (input.expiresAt === undefined || input.expiresAt === null || input.expiresAt === '') return null;
+  const parsed = new Date(String(input.expiresAt));
+  if (Number.isNaN(parsed.getTime())) throw grantFail(400, 'GRANT_EXPIRY_INVALID', 'expiresAt must be an ISO-8601 timestamp or null');
+  if (parsed.getTime() <= Date.now()) throw grantFail(400, 'GRANT_EXPIRY_INVALID', 'expiresAt must be in the future');
+  return parsed.toISOString();
+}
 
-  return withTransaction(pool, async (tx) => {
-    const pinned = await loadPinnedRevision(tx, input.tenantId, input.listingId, input.revisionNo, input.revisionDigest);
-    const subject = await assertOrgPositions(tx, input.tenantId, asArray(input.subject.orgPositionIds) as string[]);
-    const manifest = normalizeCapabilityManifest(pinned.capability_manifest);
-    const allowedCapabilities = resolveRequestedCapabilities(input.allowedCapabilities ?? {}, manifest);
-    const capabilityDigest = capabilityDigestOf(allowedCapabilities);
-    const environmentConstraints = normalizeEnvironmentConstraints(input.environmentConstraints, input.tenantId);
+/**
+ * 创建 Grant 草稿（**调用方事务内**执行，不做 BEGIN/COMMIT）。
+ * P1-6：`market/application.ts` 需要「Application 提交 + Grant 草稿 + SEC 审批」同一事务，
+ * 因此把事务边界留在外层；`createGrant` 保持原有 `pool` 签名并自行包事务，外部行为不变。
+ */
+export async function createGrantInTx(
+  tx: GrantTx,
+  ctx: ApprovalCallerContext,
+  input: CreateGrantInput,
+): Promise<{ grant: GrantView; idempotentReplay: boolean }> {
+  const expiresAt = assertCreateGrantInput(input);
 
-    const subjectJson = {
-      type: 'ORG_POSITION',
-      orgPositionIds: subject.positionIds,
-      orgPositionSource: 'MKT_PROJECTION',
-      orgPositionDigest: subject.digest,
-    };
-    const requestedBy = {
-      userId: input.requestedBy.userId,
-      displayName: input.requestedBy.displayName ?? null,
-      orgPositionIds: [...new Set((input.requestedBy.orgPositionIds ?? []).filter(nonEmpty))].sort((a, b) => a.localeCompare(b, 'en')),
-    };
-    const createRequestDigest = digestContent({
-      tenantId: input.tenantId,
-      listingId: input.listingId,
-      revisionNo: input.revisionNo,
-      subject: { type: 'ORG_POSITION', orgPositionIds: subject.positionIds },
-      allowedCapabilities,
-      environmentConstraints,
-      purpose: input.purpose,
-      expiresAt,
-    });
+  const pinned = await loadPinnedRevision(tx, input.tenantId, input.listingId, input.revisionNo, input.revisionDigest);
+  const subject = await assertOrgPositions(tx, input.tenantId, asArray(input.subject.orgPositionIds) as string[]);
+  const manifest = normalizeCapabilityManifest(pinned.capability_manifest);
+  const allowedCapabilities = resolveRequestedCapabilities(input.allowedCapabilities ?? {}, manifest);
+  const capabilityDigest = capabilityDigestOf(allowedCapabilities);
+  const environmentConstraints = normalizeEnvironmentConstraints(input.environmentConstraints, input.tenantId);
 
-    const grantId = newGrantId();
-    const inserted = await tx.query(
-      `INSERT INTO market_grant (
-         grant_id, tenant_id, status, subject_type, subject_json, subject_digest,
-         listing_id, listing_status_at_grant, revision_no, revision_digest,
-         role_package_id, package_digest, release_id, release_content_digest, evaluation_run_id, evaluation_digest,
-         allowed_capabilities, capability_digest, environment_constraints,
-         effective_at, expires_at, requested_by, purpose, idempotency_key, create_request_digest
-       ) VALUES (
-         $1,$2,'DRAFT','ORG_POSITION',$3::jsonb,$4,
-         $5,'PUBLISHED',$6,$7,
-         $8,$9,$10,$11,$12,$13,
-         $14::jsonb,$15,$16::jsonb,
-         now(),$17,$18::jsonb,$19,$20,$21
-       )
-       ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
-       RETURNING *`,
-      [
-        grantId, input.tenantId, JSON.stringify(subjectJson), subject.digest,
-        input.listingId, pinned.revision_no, pinned.revision_digest,
-        pinned.role_package_id, pinned.package_digest, pinned.release_id, pinned.release_content_digest,
-        pinned.evaluation_run_id ?? null, pinned.evaluation_digest ?? null,
-        JSON.stringify(allowedCapabilities), capabilityDigest, JSON.stringify(environmentConstraints),
-        expiresAt, JSON.stringify(requestedBy), input.purpose.trim(), input.idempotencyKey, createRequestDigest,
-      ],
-    );
-
-    let row = inserted.rows[0];
-    if (!row) {
-      // 幂等重放：同 key 同请求返回首次结果；同 key 异请求 409（K2 与之无关，K2 管提交）。
-      const existing = await tx.query(
-        'SELECT * FROM market_grant WHERE tenant_id=$1 AND idempotency_key=$2',
-        [input.tenantId, input.idempotencyKey],
-      );
-      const first = existing.rows[0];
-      if (!first || first.create_request_digest !== createRequestDigest) {
-        throw grantFail(409, 'IDEMPOTENT_CONFLICT', 'Idempotency-Key was already used with a different create request', {
-          grantId: first?.grant_id ?? null,
-        });
-      }
-      return { grant: mapGrant(first), idempotentReplay: true };
-    }
-    row = row as any;
-
-    await grantAudit(tx, {
-      actor: ctx.principalId,
-      action: 'mkt.grant.request',
-      resource: `market:grant:${grantId}`,
-      requestId: ctx.requestId ?? 'market-grant',
-      reason: 'GRANT_DRAFT_CREATED',
-      dataScope: {
-        grantId, tenantId: input.tenantId, listingId: input.listingId, revisionNo: pinned.revision_no,
-        subjectDigest: subject.digest, capabilityDigest, expiresAt,
-      },
-    });
-    await enqueueOutbox(tx, 'market_grant', grantId, 'market.grant.draft-created.v1', {
-      grantId, tenantId: input.tenantId, listingId: input.listingId, revisionNo: pinned.revision_no,
-      revisionDigest: pinned.revision_digest, subjectDigest: subject.digest, capabilityDigest,
-      requestedBy: requestedBy.userId,
-    });
-    return { grant: mapGrant(row), idempotentReplay: false };
+  const subjectJson = {
+    type: 'ORG_POSITION',
+    orgPositionIds: subject.positionIds,
+    orgPositionSource: 'MKT_PROJECTION',
+    orgPositionDigest: subject.digest,
+  };
+  const requestedBy = {
+    userId: input.requestedBy.userId,
+    displayName: input.requestedBy.displayName ?? null,
+    orgPositionIds: [...new Set((input.requestedBy.orgPositionIds ?? []).filter(nonEmpty))].sort((a, b) => a.localeCompare(b, 'en')),
+  };
+  const createRequestDigest = digestContent({
+    tenantId: input.tenantId,
+    listingId: input.listingId,
+    revisionNo: input.revisionNo,
+    subject: { type: 'ORG_POSITION', orgPositionIds: subject.positionIds },
+    allowedCapabilities,
+    environmentConstraints,
+    purpose: input.purpose,
+    expiresAt,
   });
+
+  const grantId = newGrantId();
+  const inserted = await tx.query(
+    `INSERT INTO market_grant (
+       grant_id, tenant_id, status, subject_type, subject_json, subject_digest,
+       listing_id, listing_status_at_grant, revision_no, revision_digest,
+       role_package_id, package_digest, release_id, release_content_digest, evaluation_run_id, evaluation_digest,
+       allowed_capabilities, capability_digest, environment_constraints,
+       effective_at, expires_at, requested_by, purpose, idempotency_key, create_request_digest,
+       application_id
+     ) VALUES (
+       $1,$2,'DRAFT','ORG_POSITION',$3::jsonb,$4,
+       $5,'PUBLISHED',$6,$7,
+       $8,$9,$10,$11,$12,$13,
+       $14::jsonb,$15,$16::jsonb,
+       now(),$17,$18::jsonb,$19,$20,$21,
+       $22
+     )
+     ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+     RETURNING *`,
+    [
+      grantId, input.tenantId, JSON.stringify(subjectJson), subject.digest,
+      input.listingId, pinned.revision_no, pinned.revision_digest,
+      pinned.role_package_id, pinned.package_digest, pinned.release_id, pinned.release_content_digest,
+      pinned.evaluation_run_id ?? null, pinned.evaluation_digest ?? null,
+      JSON.stringify(allowedCapabilities), capabilityDigest, JSON.stringify(environmentConstraints),
+      expiresAt, JSON.stringify(requestedBy), input.purpose.trim(), input.idempotencyKey, createRequestDigest,
+      input.applicationId ?? null,
+    ],
+  );
+
+  let row = inserted.rows[0];
+  if (!row) {
+    // 幂等重放：同 key 同请求返回首次结果；同 key 异请求 409（K2 与之无关，K2 管提交）。
+    const existing = await tx.query(
+      'SELECT * FROM market_grant WHERE tenant_id=$1 AND idempotency_key=$2',
+      [input.tenantId, input.idempotencyKey],
+    );
+    const first = existing.rows[0];
+    if (!first || first.create_request_digest !== createRequestDigest) {
+      throw grantFail(409, 'IDEMPOTENT_CONFLICT', 'Idempotency-Key was already used with a different create request', {
+        grantId: first?.grant_id ?? null,
+      });
+    }
+    return { grant: mapGrant(first), idempotentReplay: true };
+  }
+  row = row as any;
+
+  await grantAudit(tx, {
+    actor: ctx.principalId,
+    action: 'mkt.grant.request',
+    resource: `market:grant:${grantId}`,
+    requestId: ctx.requestId ?? 'market-grant',
+    reason: 'GRANT_DRAFT_CREATED',
+    dataScope: {
+      grantId, tenantId: input.tenantId, listingId: input.listingId, revisionNo: pinned.revision_no,
+      subjectDigest: subject.digest, capabilityDigest, expiresAt,
+      applicationId: input.applicationId ?? null,
+    },
+  });
+  await enqueueOutbox(tx, 'market_grant', grantId, 'market.grant.draft-created.v1', {
+    grantId, tenantId: input.tenantId, listingId: input.listingId, revisionNo: pinned.revision_no,
+    revisionDigest: pinned.revision_digest, subjectDigest: subject.digest, capabilityDigest,
+    requestedBy: requestedBy.userId, applicationId: input.applicationId ?? null,
+  });
+  return { grant: mapGrant(row), idempotentReplay: false };
+}
+
+export async function createGrant(
+  pool: Pool,
+  ctx: ApprovalCallerContext,
+  input: CreateGrantInput,
+): Promise<{ grant: GrantView; idempotentReplay: boolean }> {
+  return withTransaction(pool, (tx) => createGrantInTx(tx, ctx, input));
 }
 
 // ============================ 提交（K2：每次提交换新 Idempotency-Key） ============================
 
 export type SubmitGrantInput = { tenantId: string; grantId: string; idempotencyKey: string; actorIsManager?: boolean };
 
-export async function submitGrant(
-  pool: Pool,
+export type SubmitGrantResult = { grant: GrantView; approvalId: string | null; payloadHash: string | null; idempotentReplay: boolean };
+
+/**
+ * 提交 Grant 审批（**调用方事务内**执行；P1-6 的 Application 提交需要与之同事务）。
+ * `submitGrant` 保持原有 `pool` 签名并自行包事务，外部行为不变。
+ */
+export async function submitGrantInTx(
+  tx: GrantTx,
   ctx: ApprovalCallerContext,
   input: SubmitGrantInput,
-): Promise<{ grant: GrantView; approvalId: string | null; payloadHash: string | null; idempotentReplay: boolean }> {
+): Promise<SubmitGrantResult> {
   if (!nonEmpty(input.idempotencyKey)) {
     // K2：每次提交必须带新的 Idempotency-Key；缺失时不创建审批、不改变状态。
     throw grantFail(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key is required on every submit (K2); reuse it only to retry the same submit');
   }
-  return withTransaction(pool, async (tx) => {
     const loaded = await tx.query(
       'SELECT * FROM market_grant WHERE grant_id=$1 AND tenant_id=$2 FOR UPDATE',
       [input.grantId, input.tenantId],
@@ -784,7 +835,14 @@ export async function submitGrant(
       payloadHash, subjectDigest: next.subject_digest, capabilityDigest: next.capability_digest,
     });
     return { grant: mapGrant(next), approvalId: approval.approvalId, payloadHash, idempotentReplay: false };
-  });
+}
+
+export async function submitGrant(
+  pool: Pool,
+  ctx: ApprovalCallerContext,
+  input: SubmitGrantInput,
+): Promise<SubmitGrantResult> {
+  return withTransaction(pool, (tx) => submitGrantInTx(tx, ctx, input));
 }
 
 // ============================ 决策 → 激活（过渡入口，事件消费者 NOT RUN） ============================
@@ -991,6 +1049,19 @@ export async function revokeGrant(
       revokedLeaseCount = leases.rows.length;
     }
 
+    // P1-6 / 契约 §2.5 不变量 3：Grant REVOKED → Subscription REVOKED（P1 冻结选择 REVOKED 而非 SUSPENDED）。
+    // 与上面的会话/租约终止同一事务：撤销即时性优先于可用性，不依赖 outbox 投递。
+    // 直接写 market_subscription（MKT 自有表），因此此处不引入 market/subscription.ts 的反向依赖。
+    const revokedSubscriptions = await tx.query(
+      `UPDATE market_subscription SET
+         status='REVOKED', revoked_at=now(), revoked_by=$3, revoke_reason=$4,
+         revision=revision+1, updated_at=now()
+       WHERE tenant_id=$1 AND grant_id=$2 AND status IN ('PENDING','ACTIVE','SUSPENDED')
+       RETURNING subscription_id`,
+      [input.tenantId, input.grantId, ctx.principalId, `GRANT_REVOKED: ${input.reason.trim()}`],
+    );
+    const revokedSubscriptionIds: string[] = revokedSubscriptions.rows.map((row: any) => String(row.subscription_id));
+
     await grantAudit(tx, {
       actor: ctx.principalId, action: 'mkt.grant.revoke', resource: `market:grant:${input.grantId}`,
       requestId: ctx.requestId ?? 'market-grant', reason: 'GRANT_REVOKED',
@@ -998,6 +1069,7 @@ export async function revokeGrant(
         grantId: input.grantId, tenantId: input.tenantId, reason: input.reason.trim(),
         revocationEpoch: next.revocation_epoch, subjectDigest: next.subject_digest,
         terminatedSessions: terminatedSessionIds.length, revokedLeases: revokedLeaseCount,
+        revokedSubscriptions: revokedSubscriptionIds,
       },
     });
     await enqueueOutbox(tx, 'market_grant', input.grantId, 'market.grant.revoked.v1', {
@@ -1040,10 +1112,20 @@ export async function expireGrant(
     );
     const next = expired.rows[0];
     if (!next) throw grantFail(409, 'GRANT_CONCURRENT_STATE', 'grant changed concurrently during expiry');
+    // P1-6 / 契约 §2.5：Grant 到期 → 其 Subscription 同步 EXPIRED（同事务，读侧不再显示 ACTIVE）。
+    const expiredSubscriptions = await tx.query(
+      `UPDATE market_subscription SET status='EXPIRED', revision=revision+1, updated_at=now()
+        WHERE tenant_id=$1 AND grant_id=$2 AND status IN ('PENDING','ACTIVE','SUSPENDED')
+        RETURNING subscription_id`,
+      [input.tenantId, input.grantId],
+    );
     await grantAudit(tx, {
       actor: ctx.principalId, action: 'mkt.grant.manage', resource: `market:grant:${input.grantId}`,
       requestId: ctx.requestId ?? 'market-grant', reason: 'GRANT_EXPIRED',
-      dataScope: { grantId: input.grantId, tenantId: input.tenantId, expiresAt: toIso(row.expires_at) },
+      dataScope: {
+        grantId: input.grantId, tenantId: input.tenantId, expiresAt: toIso(row.expires_at),
+        expiredSubscriptions: expiredSubscriptions.rows.map((row: any) => String(row.subscription_id)),
+      },
     });
     await enqueueOutbox(tx, 'market_grant', input.grantId, 'market.grant.expired.v1', {
       grantId: input.grantId, tenantId: input.tenantId, expiresAt: toIso(row.expires_at),

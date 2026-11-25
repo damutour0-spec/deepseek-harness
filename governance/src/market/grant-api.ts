@@ -22,6 +22,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { approvalContextFromRequest, isApprovalError } from '../sec-approvals.js';
+import { projectApplicationFromGrant } from './application.js';
+import { registerMarketLifecycleApi } from './lifecycle-api.js';
 import {
   activateGrant,
   createGrant,
@@ -34,6 +36,7 @@ import {
   revokeGrant,
   submitGrant,
   type GrantFailure,
+  type GrantView,
 } from './grant.js';
 
 export const GRANT_ACTIONS = {
@@ -130,6 +133,26 @@ function assertWritesEnabled(enabled: () => boolean): void {
 
 export function registerGrantApi(app: FastifyInstance, pool: Pool, options: GrantApiOptions = {}): void {
   const enabled = options.enabled ?? (() => isMarketGrantEnabled());
+
+  /**
+   * P1-6：Grant 状态迁移后的 Application 投影补偿（幂等）。
+   * 读模型本身按 Grant/Approval 事实派生 effectiveStatus，因此投影失败不会造成越权，
+   * 只影响落库 status 的及时性；失败只记 warn，不改变已提交的 Grant 命令结果。
+   */
+  async function projectApplication(req: FastifyRequest, grant: GrantView): Promise<void> {
+    if (!grant.applicationId) return;
+    try {
+      await projectApplicationFromGrant(pool, approvalContextFromRequest(req, pool), {
+        tenantId: grant.tenantId,
+        grantId: grant.grantId,
+      });
+    } catch (error) {
+      (req as any).log?.warn?.(
+        { err: (error as Error)?.message ?? String(error), grantId: grant.grantId, applicationId: grant.applicationId },
+        'P1-6: application projection after grant command failed; read path derives status from grant facts',
+      );
+    }
+  }
 
   app.post('/api/v1/market/agent-grants', async (req, reply) => {
     try {
@@ -238,6 +261,7 @@ export function registerGrantApi(app: FastifyInstance, pool: Pool, options: Gran
         tenantId, grantId, reason: body.reason ?? body.revokeReason ?? '',
       });
       if (result.idempotentReplay) reply.header('Idempotent-Replay', 'true');
+      await projectApplication(req, result.grant);
       return result.grant;
     } catch (error) {
       return respondFailure(reply, req, error);
@@ -254,6 +278,7 @@ export function registerGrantApi(app: FastifyInstance, pool: Pool, options: Gran
       const tenantId = resolveTenant(req, body.tenantId);
       const result = await expireGrant(pool, approvalContextFromRequest(req, pool), { tenantId, grantId });
       if (result.idempotentReplay) reply.header('Idempotent-Replay', 'true');
+      await projectApplication(req, result.grant);
       return result.grant;
     } catch (error) {
       return respondFailure(reply, req, error);
@@ -270,11 +295,16 @@ export function registerGrantApi(app: FastifyInstance, pool: Pool, options: Gran
       const tenantId = resolveTenant(req, body.tenantId);
       const result = await activateGrant(pool, approvalContextFromRequest(req, pool), { tenantId, grantId });
       if (result.idempotentReplay) reply.header('Idempotent-Replay', 'true');
+      await projectApplication(req, result.grant);
       return result.grant;
     } catch (error) {
       return respondFailure(reply, req, error);
     }
   });
+
+  // P1-6：Application / Subscription 路由（契约 §6）在同一装配点挂载；幂等，重复调用不会重复注册。
+  // index.ts 属本卡禁改面，因此把新路由的装配放在既有 MKT 装配函数末尾（见 lifecycle-api.ts 说明）。
+  registerMarketLifecycleApi(app, pool);
 }
 
 function respondFailure(reply: FastifyReply, req: FastifyRequest, error: unknown) {

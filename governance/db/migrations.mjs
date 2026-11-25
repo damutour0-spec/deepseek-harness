@@ -147,4 +147,10 @@ export const migrations = [
   // 依据 docs/contracts/phase2-p1-knowledge-model.md §5/§6、ADR-0015；
   // 部署与回滚见 docs/ops/p1-knowledge-v60-migration.md。
   'migration-v60-knowledge-index-build.sql',
+  // EAAGP-PHASE2-P1 / P1-6：MKT Application + Subscription（expand-only）。
+  // 新增 market_application / market_subscription；market_grant 加可空 application_id / subscription_id
+  // 反向投影列（历史行 NULL）。不新增 SEC 审批 kind，不改 approvals*；Grant/Subscription 都不替代 PDP。
+  // 依据 docs/contracts/phase2-p1-mkt-sec-run.md §2.2/§2.5/§6、ADR-0017。
+  // 部署/回滚见 docs/ops/p1-6-mkt-application-subscription-runbook.md。
+  'migration-v61-p1-mkt-application-subscription.sql',
 ];

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  applicationCommands,
   capabilityManifestRefs,
   dispatchReplayBlocker,
   dispatchRetryBlocker,
@@ -8,6 +9,17 @@ import {
   shortDigest,
   splitList,
 } from '../market-utils'
+
+describe('applicationCommands（P1-6 申请页命令矩阵）', () => {
+  it('DRAFT 可提交/撤回，SUBMITTED 只能撤回，APPROVED/CONVERTED/终态无命令', () => {
+    expect(applicationCommands({ status: 'DRAFT', effectiveStatus: 'DRAFT' })).toEqual(['submit', 'withdraw'])
+    expect(applicationCommands({ status: 'SUBMITTED', effectiveStatus: 'SUBMITTED' })).toEqual(['withdraw'])
+    expect(applicationCommands({ status: 'SUBMITTED', effectiveStatus: 'APPROVED' })).toEqual([])
+    expect(applicationCommands({ status: 'CONVERTED', effectiveStatus: 'CONVERTED' })).toEqual([])
+    expect(applicationCommands({ status: 'WITHDRAWN', effectiveStatus: 'WITHDRAWN' })).toEqual([])
+    expect(applicationCommands({})).toEqual([])
+  })
+})
 
 describe('splitList', () => {
   it('splits comma / full-width comma / semicolon / newline and trims', () => {

@@ -18,6 +18,7 @@ import KnowledgeStudioPage from './KnowledgeStudioPage'
 import AIModelingStudio from './AIModelingStudio'
 import ContextStudio from './ContextStudio'
 import { UsageGrantsPage } from './UsageGrantPages'
+import { MarketApplyPage, MySubscriptionsPage } from './MarketLifecyclePages'
 import { DshResourcesPage } from './DshResourcePages'
 import { SessionObservabilityPage } from './SessionObservabilityPage'
 import { AutomationDispatchesPage } from './AutomationDispatchPages'
@@ -76,6 +77,9 @@ export default function PlatformPage({
     case 'role-packages': return <TaskPackageStudio onNavigate={onNavigate} onNotify={onNotify} />
     case 'approvals': return <ApprovalsPage onNotify={onNotify} />
     case 'grants': return <UsageGrantsPage onNotify={onNotify} />
+    // P1-6：MKT 申请 / 我的订阅（最小闭环 UI）
+    case 'market-apply': return <MarketApplyPage onNotify={onNotify} />
+    case 'my-subscriptions': return <MySubscriptionsPage onNotify={onNotify} />
     case 'dsh-resources': return <DshResourcesPage onNotify={onNotify} />
     case 'sessions': return <SessionObservabilityPage onNotify={onNotify} />
     case 'dispatches': return <AutomationDispatchesPage onNotify={onNotify} />

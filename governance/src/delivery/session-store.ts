@@ -17,6 +17,8 @@ import {
   isGrantFailure,
   type GrantSessionSnapshot,
 } from '../market/grant.js';
+// P1-6 / 契约 §2.6：S2 检查点（market.subscription.required，默认 false）。
+import { assertSubscriptionForSession } from '../market/subscription.js';
 import {
   getDshResourceSnapshot,
   getDshResourceTrustedKey,
@@ -277,6 +279,13 @@ export async function createSession(pool: Pool, input: CreateSessionInput): Prom
   if (input.requestedReleaseId && input.requestedReleaseId !== grant.releaseId) {
     fail(409, 'GRANT_VERSION_MISMATCH', `requestedReleaseId ${input.requestedReleaseId} is not the Grant-pinned release ${grant.releaseId} (DD-24)`);
   }
+
+  // P1-6 S2 检查点（契约 §2.6 / ADR-0017 决策 5；顺序：身份 → Grant → **Subscription** → Release → PDP）：
+  //   market.subscription.required=false（默认）→ 直接返回，不查库，P0 会话回归零变化；
+  //   true → 该 Grant 必须存在 ACTIVE 且在窗口内的 Subscription，否则 403
+  //   SESSION_SUBSCRIPTION_REQUIRED / SESSION_SUBSCRIPTION_INACTIVE（fail-closed）。
+  // Subscription 不授予能力：通过本检查点后仍要过 Release/Manifest/PDP 与 Grant 能力集合。
+  await assertSubscriptionForSession(pool, { tenantId: input.tenantId, grantId: input.grantId, now, env });
 
   const releaseEnvelope = await getActiveReleaseManifest(pool, grant.releaseId);
   if (!releaseEnvelope?.manifest) {

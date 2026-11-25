@@ -265,3 +265,4 @@ ListingRevision(PUBLISHED)
 | 日期 | 变更 |
 |---|---|
 | 2026-11-25 | P1-1 初版：权责矩阵、六个状态机（Listing/Application/Approval/Grant/Subscription/Session）、三权判定表、越权/过期/撤销行为、API/错误码/验收。 |
+| 2026-11-25 | **P1-6 实施注记**（不改契约语义）：v61 expand-only 迁移、Application/Subscription 领域服务、S2 检查点接线、API/错误码落地与偏差（D-1～D-7）。见 [`phase2-p1-mkt-application-subscription-impl-notes.md`](./phase2-p1-mkt-application-subscription-impl-notes.md)；runbook 见 [`../ops/p1-6-mkt-application-subscription-runbook.md`](../ops/p1-6-mkt-application-subscription-runbook.md)。 |
