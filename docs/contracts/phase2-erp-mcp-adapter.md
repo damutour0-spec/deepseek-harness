@@ -1,0 +1,505 @@
+# P0-7 ERP MCP Adapter 契约（`eaagp.erp-mcp-adapter/v1`）
+
+- 状态：**P0-7（task-67）实施契约**；additive，不改变 P0-1..P0-6 已冻结语义，不进入 `TARGET_ERROR_CODES`
+- 日期：2026-11-25
+- 负责卡：`EAAGP-PHASE2-P0` / P0-7（task-67）
+- 输入（权威）：
+  - [P0-7 真实场景规格 v1.0](../planning/P0-7-ERP齐套检查场景-v1.0.md)（**Q1~Q3 已由 Human 2026-11-25 确认**）
+  - [P0-7 ERP 接口准备清单](../planning/P0-7-ERP接口准备清单-2026-11-25.md)
+  - [P0-3 Ontology Compiler/Validator 契约](./phase2-ontology-contract.md)（compiled JSON / M1-A 派生属性 / ToolRef 白名单）
+  - [P0-4 Ontology 交付契约](./phase2-ontology-artifact-delivery.md)（Manifest `ONTOLOGY` / Agent 可读路径方案 A）
+- 实现（全部新增，位于授权目录 `governance/src/integrations/**`）：
+  - `erp-types.ts`、`erp-errors.ts`、`erp-config.ts`、`erp-secret.ts`、`erp-mapping.ts`
+  - `erp-fixtures.ts`、`erp-transport.ts`、`erp-client.ts`、`erp-kitting.ts`
+  - `erp-audit.ts`、`erp-write.ts`、`erp-adapter.ts`、`erp-asset.ts`、`erp-skill.ts`、`erp-index.ts`
+  - 资产：`erp-assets/ontology.erp-kitting.yaml`（`ontology.erp-kitting@0.2.0`）、`erp-assets/skill.erp-kitting.md`
+- 测试：`governance/test/p07-erp-adapter-mock.test.mjs`、`p07-erp-adapter-negative.test.mjs`、`p07-erp-kitting-skill.test.mjs`
+- **真实 ERP 联调 NOT RUN**（待 Human 提供测试环境/接口文档/凭证；见 §11）
+
+---
+
+## 1. 范围与非目标
+
+**覆盖**：
+
+1. 5 个 MCP 工具（3 读 + 1 计算 + 1 写）：工具名/输入 schema/输出形状/错误码；
+2. GP5.1 字段映射：`sfb_file` / `sfa_file` / `img_file`（Q1~Q3 口径固化）；
+3. 齐套判定（M1-A：`availableQty` / `shortQty`）与缺料清单；
+4. 写操作安全链：PDP/PEP（复用既有 `evaluateDecision`）+ 审批策略钩子 + 幂等 + 审计 + 失败不报成功；
+5. 真实模式基础设施：base URL/认证/超时/重试（只读）/限流/错误映射/SecretRef；
+6. Mock 默认模式（诚实标记，不冒充真机）；
+7. Ontology Skill 流程（读 Ontology → 调工具 → 输出 JSON）；
+8. 与 P0-4/task-64 的 Agent 可读机制集成（BuildArtifact → 节点落盘 → prompt 索引 → 按 path 读取）。
+
+**明确不做**：
+
+- 不注册 Fastify 路由、不改 `src/index.ts` / `src/v1.ts`（P0-7 授权边界；如后续要接入 HTTP/MCP 网关，需另外授权）；
+- 不改 `src/asset-production.ts`、不进 `TARGET_ERROR_CODES`、不改既有 SKILL provider 语义、不改 P0-1..P0-6 冻结契约；
+- 不注册 DSH 宿主 `ctx.ontologies` 服务（上游无该注册点，沿用 P0-4 §2.3 的 no-op 诊断）；
+- 不调用真实 ERP、不部署、不 push；不实现真实 EAAGP Approval 服务对接（只留钩子）。
+
+---
+
+## 2. 模式：Mock 优先（默认）与 Real（显式）
+
+| 项 | mock（默认） | real |
+|---|---|---|
+| 触发 | `ERP_ADAPTER_MODE` 未设置或 `=mock` | `ERP_ADAPTER_MODE=real` |
+| 数据源 | 内置 fixture（内存） | HTTP（`ERP_BASE_URL` + 认证 SecretRef） |
+| 输出标记 | 每个工具输出 `adapterMode:'mock'` + `fixture:'kitted'\|...` | `adapterMode:'real'`、`fixture:null` |
+| 网络 | 绝不发起 | 仅访问配置的 base URL |
+| 生产守卫 | `NODE_ENV=production` 时拒绝启动，除非显式 `ERP_ALLOW_MOCK_IN_PRODUCTION=true` | 无此限制（需显式配置） |
+| 用途 | 开发/测试/演示；**不得作为真机验收** | 真实联调（NOT RUN） |
+
+- 模式拼写错误（非 `mock`/`real`）→ `ERP_CONFIG_INVALID`，不静默降级；
+- mock 的写入只改内存 fixture；`erp-fixtures.ts` 的 `writes` 计数用于证据（重复写可见）。
+
+---
+
+## 3. 数据源与字段映射（Q1~Q3）
+
+### 3.1 `sfb_file` 工单头（Q1：生产订单 = 工单）
+
+| 工具字段 | GP5.1 字段 | 说明 |
+|---|---|---|
+| `workOrderNo` | `sfb01` | 主键；格式校验 `^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$` |
+| `type` | `sfb02` | 工单型态（1/5/7/11/13/15） |
+| `status` | `sfb04` | 1 确认 / 2 已发放 / 3 已发放已列印 / **4 已发料（目标，Q2）** / 5 在制 / 6 完工待FQC / 7 完工入库 / 8 结案 |
+| `productCode` | `sfb05` | 生产料件 |
+| `version` | `sfb07` | 版本 |
+| `qty` | `sfb08` | 生产数量（必须 > 0 才可齐套检查） |
+| `plannedStart` | `sfb13` | 预计生产开始日 |
+| `sourceOrderNo` | `sfb22` | 来源订单 |
+| `sourceOrderLine` | `sfb221` | 来源订单项次 |
+| `materialListGenerated` | `sfb23` | `'Y'` 才视为备料档已产生 |
+| `line` | `sfb102` | 生产线 |
+
+资料有效码：`sfbacti`（缺省视为有效；`N/0/false` → `ERP_VALIDITY_INVALID`；未知值 fail-closed）。
+
+### 3.2 `sfa_file` 备料行
+
+| 工具字段 | GP5.1 字段 | 说明 |
+|---|---|---|
+| `workOrderNo` | `sfa01` | 工单号 |
+| `materialCode` | `sfa03` | 子件 |
+| `originalQty` | `sfa04` | 原发数量 |
+| `requiredQty` | `sfa05` | **应发数量（齐套需求主口径）** |
+| `issuedQty` | `sfa06` | 已发数量 |
+| `unpreparedQty` | `sfa25` | 未备料量（参考） |
+| `warehouse` | `sfa30` | 指定仓库（库存查询过滤；空 = 全部可用仓） |
+
+资料有效码 `sfaacti`：任一行无效 → `ERP_VALIDITY_INVALID`（不静默丢弃，避免缺行导致“假齐套”）。
+
+### 3.3 `img_file` 可用量（Q3）
+
+```text
+availableQty(material[, warehouse]) = SUM(img10)
+  WHERE img01 = material
+    AND img23 = 'Y'                 -- 仅可用仓；不限定 MRP 仓 img24
+    [AND img02 = warehouse]         -- 仅当 sfa30 / 调用方指定仓库
+-- 不扣安全库存 ima27（Q3）
+-- 聚合和 < 0 时按 0 计（负库存不产生可用信用）
+```
+
+- 映射：`materialCode←img01`、`warehouse←img02`、`location←img03`、`lot←img04`、`qty←img10`、`availableFlag←img23`；
+- 输出 `items[]`：`{materialCode, availableQty, warehouse, rowCount, warehouses[]}`（按料件升序）。
+
+### 3.4 齐套判定（M1-A）
+
+```text
+组 = (materialCode, warehouse)
+requiredQty(group)  = SUM(sfa05)                       -- 同组多行求和
+availableQty(group) = 按行显式值 | 精确仓库聚合 | 全局聚合 | 0
+shortQty(group)     = max(0, requiredQty - availableQty)
+kitted = 所有组 shortQty == 0
+```
+
+对应 Ontology Rule：
+
+- `kitting_full`：`WorkOrderMaterial.availableQty >= WorkOrderMaterial.requiredQty`
+- `no_shortage`：`WorkOrderMaterial.shortQty == 0`
+
+派生属性 `availableQty` / `shortQty` 声明为 `derived:true, derivedBy:eaagp.check_kitting`；
+**Ontology 只声明，运行时计算在本 Adapter 的 `eaagp.check_kitting`**（P0-3 §10.6 边界）。
+
+---
+
+## 4. MCP 工具契约
+
+### 4.1 传输与调用面
+
+- 工具面：`listTools()` 返回 `name/title/description/inputSchema/annotations/write`；
+  `callTool(name, args, { actor, approvalId?, requestId? })` 返回
+  `{ isError, content:[{type:'text',text:JSON}], structuredContent }`；
+- **stdio/SSE/HTTP MCP 传输未接线**（NOT RUN）：P0-7 不注册新宿主/路由；工具可由 MCP 网关、Agent 运行时或测试直接调用；
+- 未注册的工具 → `ERP_TOOL_NOT_FOUND`（MCP error 结果，不抛传输层）；
+- `actor` 必须由服务端认证上下文注入（不接受请求体自报 actor/tenant）。
+
+### 4.2 `erp.query_work_order`（读）
+
+```json
+// input
+{ "workOrderNo": "WO20261124001" }
+// output
+{
+  "adapterMode": "mock",
+  "fixture": "kitted",
+  "workOrder": { "workOrderNo": "...", "type": "1", "status": "2", "productCode": "...", "version": "A",
+                 "qty": 100, "plannedStart": "...", "sourceOrderNo": "...", "sourceOrderLine": "1",
+                 "materialListGenerated": true, "line": "L1" }
+}
+```
+
+错误：`ERP_INVALID_ARGUMENT`、`ERP_NOT_FOUND`、`ERP_VALIDITY_INVALID`、`ERP_INVALID_RESPONSE`、`ERP_TIMEOUT`、`ERP_AUTH_FAILED`、`ERP_UNAVAILABLE`、`ERP_RATE_LIMITED`、`ERP_UPSTREAM_ERROR`、`ERP_SECRET_UNRESOLVED`、`ERP_AUDIT_UNAVAILABLE`。
+
+### 4.3 `erp.query_work_order_materials`（读）
+
+```json
+// input
+{ "workOrderNo": "WO20261124001" }
+// output
+{ "adapterMode": "mock", "fixture": "kitted", "workOrderNo": "...", "lines": [ /* 3.2 */ ] }
+```
+
+### 4.4 `erp.query_inventory_availability`（读）
+
+```json
+// input
+{ "materialCodes": ["M-1001", "M-1003"], "warehouse": "W1" }
+// output
+{ "adapterMode": "mock", "fixture": "kitted",
+  "items": [{ "materialCode": "M-1001", "availableQty": 60, "warehouse": "W1", "rowCount": 1, "warehouses": ["W1"] }] }
+```
+
+`materialCodes` 必填非空（≤200）；`warehouse` 可选（≤64）。
+
+### 4.5 `eaagp.check_kitting`（内部计算，不写 ERP）
+
+```json
+// input
+{
+  "workOrderNo": "WO20261124001",
+  "lines": [{ "materialCode": "M-1001", "requiredQty": 50, "warehouse": "W1" }],
+  "availability": [{ "materialCode": "M-1001", "availableQty": 60, "warehouse": "W1" }]
+}
+// output
+{
+  "workOrderNo": "WO20261124001",
+  "kitted": true,
+  "shortages": [],
+  "lines": [{ "materialCode": "M-1001", "warehouse": "W1", "requiredQty": 50, "availableQty": 60, "shortQty": 0, "covered": true }],
+  "totals": { "requiredQty": 50, "availableQty": 60, "shortQty": 0 },
+  "derivedBy": "eaagp.check_kitting",
+  "rules": [{ "id": "kitting_full", "passed": true, "expression": "..." }, { "id": "no_shortage", "passed": true, "expression": "..." }],
+  "adapterMode": "mock",
+  "fixture": null
+}
+```
+
+- `availability` 缺省时，工具**内部**按 `lines[].materialCode` 查询库存（仍只读）；显式传入时纯计算；
+- 输入非法（空 lines / 负数量 / 缺料件号）→ `ERP_KITTING_INPUT_INVALID`；
+- 该工具不判断工单状态/`sfb23`（属于 Skill/调用方的工单前置，见 §9）。
+
+### 4.6 `erp.update_work_order_status`（写）
+
+```json
+// input
+{ "workOrderNo": "WO20261124001", "targetStatus": "4", "reason": "kitting check passed",
+  "idempotencyKey": "eaagp-kitting:WO20261124001:4", "approvalId": "appr-..." }
+// output
+{ "adapterMode": "mock", "fixture": "kitted", "workOrderNo": "WO20261124001",
+  "changed": true, "fromStatus": "2", "toStatus": "4", "reason": "...",
+  "idempotencyKey": "...", "replayed": false,
+  "decision": { "effect": "PERMIT", "reasonCode": "EXPLICIT_ALLOW", "decisionId": "dec_...", "policyVersion": "pol_...", "policyDigest": "sha256:..." },
+  "auditEventIds": ["audit_...", "audit_..."] }
+```
+
+状态语义（Q2）：
+
+| 当前 `sfb04` | 行为 |
+|---|---|
+| `1` / `2` / `3` | 授权+审批通过后写为 `4`，`changed:true` |
+| `4` | `changed:false`（unchanged），**不写 ERP、不要求授权** |
+| `5` / `6` / `7` / `8` | `ERP_STATUS_TRANSITION_DENIED`（409），不改状态 |
+| 其他/缺失 | `ERP_INVALID_RESPONSE`（fail-closed） |
+
+目标状态白名单：仅 `'4'`；其他 → `ERP_TARGET_STATUS_INVALID`。
+幂等键必填：`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`；缺失 → `ERP_IDEMPOTENCY_KEY_REQUIRED`。
+
+---
+
+## 5. 真实模式基础设施
+
+### 5.1 配置（环境变量）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `ERP_ADAPTER_MODE` | `mock` | `mock` / `real` |
+| `ERP_BASE_URL` | 无 | real 必填；绝对 http(s) URL |
+| `ERP_AUTH_TYPE` | 无 | `apikey` / `basic` / `oauth2`（OAuth2 只支持静态 token；refresh NOT RUN） |
+| `ERP_API_KEY_SECRET` | 无 | SecretRef，如 `env:ERP_API_KEY` / `file:/etc/eaagp/erp.key` |
+| `ERP_API_KEY_HEADER` | `x-api-key` | API Key 请求头 |
+| `ERP_BASIC_USERNAME` / `ERP_BASIC_PASSWORD_SECRET` | 无 | Basic 认证 |
+| `ERP_OAUTH_TOKEN_SECRET` | 无 | Bearer token |
+| `ERP_TIMEOUT_MS` | `15000` | 100..120000 |
+| `ERP_MAX_RETRIES` | `2` | 0..5；**只对只读请求生效** |
+| `ERP_RETRY_BASE_DELAY_MS` | `200` | 线性退避 |
+| `ERP_RATE_LIMIT_MAX` / `_WINDOW_MS` | `20` / `1000` | 令牌窗口限流 |
+| `ERP_REQUIRE_WRITE_APPROVAL` | `true` | 写操作默认要求审批（P0-7 场景 §8） |
+| `ERP_ALLOW_MOCK_IN_PRODUCTION` | `false` | 生产显式允许 mock 的例外开关 |
+| `ERP_TENANT_ID` | 空 | 可选默认租户（调用者 tenant 优先） |
+| `ERP_WORK_ORDER_PATH` 等 4 个 | `/api/erp/...` | 端点模板（含 `{workOrderNo}`），**真实接口形态待 ERP 文档确认（NOT RUN）** |
+
+**凭证明文拒绝**：`ERP_API_KEY` / `ERP_PASSWORD` / `ERP_OAUTH_TOKEN` 直接出现 → `ERP_CONFIG_INVALID`；
+配置对象只保存 `SecretRef`（`env:<NAME>` / `file:<path>`），解析值只在请求头构造时短暂存在。
+
+### 5.2 HTTP 语义
+
+- 响应信封兼容 `{data:[...]}` / `{data:{...}}` / 数组 / 直接对象；非 JSON/缺字段 → `ERP_INVALID_RESPONSE`；
+- **重试**：仅 `idempotent:true`（GET）且错误可重试（超时/不可用/407? 5xx/429）时线性退避；
+  **写请求（POST）永不自动重试**（写失败人工介入，P0-7 场景 §5）；
+- **超时**：每次尝试独立 `AbortController`；
+- **限流**：窗口内最多 `maxRequests`，超出等待窗口释放（可注入时钟/睡眠，测试可验证）；
+- **错误映射**：401/403→`ERP_AUTH_FAILED`；404→`ERP_NOT_FOUND`；409→`ERP_WRITE_CONFLICT`；
+  429→`ERP_RATE_LIMITED`；5xx→`ERP_UPSTREAM_ERROR`；非 JSON→`ERP_INVALID_RESPONSE`；网络/中止→`ERP_UNAVAILABLE`/`ERP_TIMEOUT`；
+- **信息最小化**：错误 message 只含操作名/上游状态码，不含凭证/URL/响应正文；配置视图只含引用名。
+
+---
+
+## 6. 安全边界
+
+### 6.1 写操作安全链（顺序固定，任一失败即止）
+
+```text
+参数/actor 校验
+  → 幂等 begin（同键异载荷 → 409；进行中 → 409；已成功 → REPLAY 首结果；已失败 → 409）
+  → 读工单当前状态（不存在/无效 → 错误；无写）
+  → 已是 4 → unchanged（不写、不要求授权）
+  → 1/2/3 之外 → STATUS_TRANSITION_DENIED
+  → PDP/PEP 授权（复用 evaluateDecision；DENY/不可用 → 不写）
+  → 审批策略（要求而未通过 → 不写）
+  → 写前审计（失败 → 不写）
+  → ERP 写（不自动重试；失败 → 不报成功）
+  → 复核写入结果（必须 from→4，否则 INVALID_RESPONSE，不报成功）
+  → 写后审计 + 幂等 SUCCEEDED
+```
+
+### 6.2 PDP/PEP 复用（不新增授权语义）
+
+- `createPdpErpWriteAuthorizer({db})` 调用既有 `buildPrincipal` + `evaluateDecision`（`governance/src/pdp.ts`）：
+  action=`erp.update_work_order_status`，resource=`erp.work-order:<workOrderNo>`；
+  显式 deny 优先、无匹配默认拒绝、策略摘要参与 Decision；
+- PDP 异常 → DENY `AUTHORIZATION_UNAVAILABLE`（fail-closed）；
+- 未注入授权器时默认 `createDenyAllErpWriteAuthorizer()`（一律拒绝）；
+- `toolRefs`/Ontology 注入**不是授权**：每次写都重新求值。
+
+### 6.3 审批策略钩子
+
+- `ErpApprovalPolicy` 端口；默认 `createObligationApprovalPolicy({ requireApproval })`；
+- required = 部署策略（`ERP_REQUIRE_WRITE_APPROVAL`，默认 true）∨ PDP `obligations.approvalRequired`；
+- 未提供 `approvalId` → `ERP_WRITE_APPROVAL_REQUIRED`（403）；
+- 默认校验器只校验审批单号非空；**真实 EAAGP Approval 服务对接 NOT RUN**（替换 `validateApprovalId` 即可接入）。
+
+### 6.4 幂等
+
+- 键：`tenantId|workOrderNo|targetStatus|idempotencyKey`，载荷哈希覆盖 `{workOrderNo,targetStatus,reason}`；
+- 成功重放：返回首结果并 `replayed:true`，**不再次调用 ERP**；
+- 同键异载荷 → `ERP_IDEMPOTENCY_KEY_REUSED`；进行中 → `ERP_IDEMPOTENCY_IN_PROGRESS`；
+- 失败语义：**已尝试 ERP 写**（含超时/网络失败/写后校验失败）→ `FAILED`，同键重放返回 `ERP_IDEMPOTENCY_FAILED`（人工对账后换新键）；
+  **未尝试写**（读失败/授权拒绝/审批拒绝/状态前置拒绝）→ 释放键，允许修正后同键重试；
+- 默认内存实现；生产应替换为 DB/Redis 唯一约束实现（接口已定义，NOT RUN）。
+
+### 6.5 审计
+
+- 复用 `governance/src/audit-chain.ts`（只追加、哈希链、可 `verify()`），不新增全局事件名；
+- 事件：`erp.query_work_order` / `erp.query_work_order_materials` / `erp.query_inventory_availability` /
+  `eaagp.check_kitting` / `erp.work_order.status_change`；
+- outcome：`SUCCEEDED` / `DENIED` / `FAILED` / `UNCHANGED` / `ATTEMPTED`（映射到既有 `AUDIT_OUTCOMES`）；
+- `payloadHash=sha256(canonicalJson({type,adapterMode,workOrderNo,idempotencyKey,detail}))`；detail 只含安全事实；
+- **写前审计失败 → 不调用 ERP**；写后审计失败 → 返回 `ERP_AUDIT_UNAVAILABLE`（不报成功；ERP 状态可能已变，需对账）；
+- `PEP Decision` 的 `decisionId/policyVersion/policyDigest` 写入审计事件；未写 `authorization_decisions` 表（见 §10 偏差 1）。
+
+### 6.6 SecretRef
+
+```text
+env:<NAME>     → 进程环境变量
+file:<path>    → 受控凭证文件（读取后去掉一个尾换行）
+vault:/kms:    → 预留：替换 SecretResolver 端口（本卡不实现、不引依赖）
+```
+
+- 配置/审计/错误/日志**永不**出现解析后的凭证值；
+- SecretRef 解析失败 → `ERP_SECRET_UNRESOLVED`（503），不重试、不外泄。
+
+### 6.7 Mock 诚实性
+
+- 工具输出恒带 `adapterMode`；mock 另带 `fixture`；
+- 生产默认禁止 mock（`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`）；
+- 测试文件/报告明确标注 mock；**mock 结果不作为真实 ERP 验收**。
+
+---
+
+## 7. 域内错误码（新增；不进入 `TARGET_ERROR_CODES`）
+
+| 码 | 建议 HTTP | 触发 |
+|---|---|---|
+| `ERP_CONFIG_INVALID` | 500 | 配置/枚举/端点非法；凭证明文 |
+| `ERP_MOCK_FORBIDDEN_IN_PRODUCTION` | 500 | 生产未显式允许 mock |
+| `ERP_SECRET_UNRESOLVED` | 503 | SecretRef 解析失败 |
+| `ERP_INVALID_ARGUMENT` | 422 | 参数/工单号/actor 非法 |
+| `ERP_TOOL_NOT_FOUND` | 404 | 未知 MCP 工具 |
+| `ERP_NOT_FOUND` | 404 | 工单不存在 |
+| `ERP_VALIDITY_INVALID` | 422 | `sfbacti`/`sfaacti` 无效 |
+| `ERP_MATERIAL_LIST_NOT_GENERATED` | 409 | `sfb23` 未产生备料档 / 无备料行 |
+| `ERP_QUANTITY_INVALID` | 422 | `sfb08 <= 0` |
+| `ERP_WORK_ORDER_STATUS_NOT_CHECKABLE` | 409 | 状态 5+，不做“可开工”齐套判定 |
+| `ERP_AUTH_FAILED` | 502 | 上游 401/403（不可重试） |
+| `ERP_TIMEOUT` | 504 | 上游超时（只读可重试） |
+| `ERP_UNAVAILABLE` | 503 | 网络不可达 |
+| `ERP_RATE_LIMITED` | 429 | 上游 429 |
+| `ERP_UPSTREAM_ERROR` | 502 | 其他上游错误/5xx |
+| `ERP_INVALID_RESPONSE` | 502 | 响应非 JSON/缺字段/状态未达目标 |
+| `ERP_WRITE_CONFLICT` | 409 | 上游 409/并发状态变化 |
+| `ERP_WRITE_FAILED` | 502 | 上游写失败 |
+| `ERP_WRITE_DENIED` | 403 | PDP DENY/无授权器 |
+| `ERP_WRITE_APPROVAL_REQUIRED` | 403 | 审批要求未满足 |
+| `ERP_AUTHORIZATION_UNAVAILABLE` | 503 | PDP 不可用/未认证（fail-closed） |
+| `ERP_TARGET_STATUS_INVALID` | 422 | 目标状态不在白名单（仅 `'4'`） |
+| `ERP_STATUS_TRANSITION_DENIED` | 409 | 当前状态 5+，不可变更到 4 |
+| `ERP_IDEMPOTENCY_KEY_REQUIRED` | 422 | 写操作缺幂等键 |
+| `ERP_IDEMPOTENCY_KEY_REUSED` | 409 | 同键异载荷 |
+| `ERP_IDEMPOTENCY_IN_PROGRESS` | 409 | 同键写进行中 |
+| `ERP_IDEMPOTENCY_FAILED` | 409 | 同键绑定失败写（人工介入） |
+| `ERP_AUDIT_UNAVAILABLE` | 503 | 审计写入失败（写前不写 ERP） |
+| `ERP_ONTOLOGY_MISMATCH` | 422 | Ontology 语义/工具绑定不匹配 |
+| `ERP_KITTING_INPUT_INVALID` | 422 | check_kitting 输入非法 |
+
+错误 JSON 形状（MCP `structuredContent.error`）：
+
+```json
+{ "domain": "erp", "code": "ERP_STATUS_TRANSITION_DENIED", "message": "...", "status": 409, "retryable": false, "details": { "workOrderNo": "...", "fromStatus": "5", "targetStatus": "4" } }
+```
+
+- `retryable` 仅表示“只读请求可以自动重试”；写操作不自动重试；
+- `details` 只放安全事实（工单号/状态/操作名/上游状态码），不含凭证或响应正文。
+
+---
+
+## 8. Ontology 资产 `ontology.erp-kitting@0.2.0`
+
+文件：`governance/src/integrations/erp-assets/ontology.erp-kitting.yaml`
+
+| 项 | 值 |
+|---|---|
+| schemaVersion | `eaagp.ontology/v1` |
+| 对象 | `WorkOrder`、`WorkOrderMaterial`、`Material`、`Inventory`、`Warehouse` |
+| 关系 | `wo_has_materials`(has_many)、`wom_belongs_to_wo`(belongs_to)、`wom_refers_to_material`(refers_to)、`material_stocked_in_inventory`(stocked_in)、`inventory_in_warehouse`(in) |
+| Action（toolRef） | `query_work_order`→`erp.query_work_order`；`query_work_order_materials`→`erp.query_work_order_materials`；`query_inventory_availability`→`erp.query_inventory_availability`；`check_kitting`→`eaagp.check_kitting`；`release_work_order`→`erp.update_work_order_status` |
+| Rule | `kitting_full`（`availableQty >= requiredQty`）、`no_shortage`（`shortQty == 0`）；均引用 M1-A 派生属性 |
+| 计数 | objects 5 / properties 32 / relations 5 / actions 5 / rules 2 |
+
+- 依赖 `dependencies.tools` 使用精确 `assetv..._20261125` 版本，L3 校验通过；
+- 测试向量（本卡实测）：`compiledDigest=sha256:6b90eccc8b1e220a17737c18d370ced9734850eaea1f419dc37f1133385526d5`，
+  `size=7982`，`readyForBuild=true`；替换 YAML 必须同步更新 §12 证据；
+- 与 P0-3 冻结 fixture（`p0-7-kitting.positive.yaml`，v0.1.0，digest `e7c617d9…`）**互不影响**：本卡新增资产，不改旧 fixture/测试向量。
+
+---
+
+## 9. Ontology Skill（齐套检查流程）
+
+实现：`runErpKittingSkill({adapter, ontology, ontologyCompiledDigest?}, input)`
+说明资产：`erp-assets/skill.erp-kitting.md`
+
+流程：
+
+1. 读 Ontology（compiled JSON）：断言 5 对象/5 Action toolRef/2 Rule/派生属性；adapter 必须暴露全部 toolRef；
+2. 用 Ontology 的 `Action.toolRef` 依次调用：`query_work_order` → `query_work_order_materials`
+   → `query_inventory_availability`（按 `sfa30` 分组）→ `check_kitting`；
+3. 前置：工单存在/有效/`sfb23='Y'`/`sfb08>0`/`sfb04 ∈ 1..4`；
+4. 不齐套 → 输出缺料 JSON，`statusChanged:false`，不调用写工具；
+5. 齐套且状态 1/2/3 → 调写工具（PDP/PEP + 审批 + 幂等 + 审计）；
+   已是 4 → `ALREADY_AT_TARGET_STATUS`（不再写）；
+6. 输出：
+
+```json
+{ "workOrderNo": "...", "kitted": true, "shortages": [], "statusChanged": true,
+  "fromStatus": "2", "toStatus": "4",
+  "adapterMode": "mock", "idempotencyKey": "eaagp-kitting:<no>:4",
+  "ontology": { "assetId": "ontology.erp-kitting", "version": "0.2.0", "schemaVersion": "eaagp.ontology/v1",
+                "compiledDigest": "sha256:...", "derivedBy": "eaagp.check_kitting" },
+  "auditEventIds": ["..."], "toolCalls": ["..."] }
+```
+
+- 前 6 个字段是验收必需字段；其余为 additive 证据；
+- 失败语义：工具错误/授权拒绝/审批缺失/状态非法/写失败/审计不可用 → 抛 `ErpError`，**不返回成功 JSON**，状态不变（写失败在 mock 层于变更前抛出）；
+- Ontology 语义不匹配 → 在调用任何工具前拒绝（fail-closed）。
+
+---
+
+## 10. 与 P0-4/task-64 的集成（复用，不重造）
+
+```text
+RolePackage.assets.ontologies
+  → BuildArtifact dependency_manifest.ontologies + patch 追加 @mfg/ontology-provider（P0-7/task-64 §6.2）
+  → 节点签名 Manifest ONTOLOGY Entry 校验 + 内容寻址落盘（P0-5）
+  → mission prompt 只读索引块（node-agent/ontology-agent-index.mjs）
+  → Agent 用文件工具按 path 读取 ontology.json（digest 自证）
+  → runErpKittingSkill({ ontology: 解析后的 compiled JSON, adapter })
+```
+
+证据（`p07-erp-kitting-skill.test.mjs`）：`compiledDigest=sha256:6b90…26d5`，
+prompt `path` = loadReport `path`，`digestOfBytes(bytes)` 与声明一致，Skill 读取同一份语义执行成功。
+**真实 DSH 会话内 Agent 读取 NOT RUN**（需节点窗口）。
+
+---
+
+## 11. NOT RUN / 边界
+
+- **真实 ERP（鼎捷 GP5.1）读写联调：NOT RUN**（缺测试环境地址/接口文档/A4 测试工单/凭证；见接口准备清单）；
+- **真实 DSH 会话内 Agent 按 path 读取 Ontology 并驱动 Skill：NOT RUN**（需节点窗口）；
+- **MCP stdio/SSE 传输：未接线**（本卡不注册宿主/路由；工具面 `listTools/callTool` 可直接被网关/运行时调用）；
+- **真实 EAAGP Approval 服务对接：NOT RUN**（审批策略钩子已留，默认只校验审批单号非空）；
+- **PDP Decision 落 `authorization_decisions` 表：NOT RUN**（无路由接入点；`evaluateDecision` 已执行，Decision 事实写入 ERP 审计事件）；
+- **真实 DB/Redis 幂等存储：NOT RUN**（接口已定义，默认内存实现）；
+- **OAuth2 refresh/authorization-code 流程：未实现**（仅静态 bearer token）；
+- **`dist` 打包未同步**：tsc 不复制 `erp-assets/`，发布时需拷贝或显式传 `sourcePath`；
+- 未改 `src/asset-production.ts` / `src/index.ts` / `src/v1.ts` / `TARGET_ERROR_CODES` / 既有 SKILL provider 语义 / P0-1..P0-6 契约。
+
+### 11.1 已知偏差
+
+1. **未接入路由/宿主（授权边界）**：Adapter 是库模块，不注册 Fastify/MCP 传输；因此 PDP Decision 未落 `authorization_decisions` 表。
+   接入时应在既有 `registerRoutePep`/MCP 网关层调用 Adapter，并复用 `recordRouteDecision` 持久化 Decision。
+2. **`eaagp.check_kitting` 的便利查询**：未传 `availability` 时工具内部查库存（只读）；显式传入时纯计算。
+   两者语义等价（同一聚合函数），契约 §4.5 已写明。
+3. **写后审计失败**：ERP 状态可能已变更但返回 `ERP_AUDIT_UNAVAILABLE`（不报成功）；需对账，符合“失败不得报成功”，无法保证“失败不改状态”的原子性（跨系统无 2PC）。
+4. **幂等失败键**：已尝试写的失败键不可复用（人工介入后换新键），避免超时后自动重放造成重复写；未尝试写的失败键会释放。
+5. **HTTP 端点/字段形态是占位**：真实接口（REST/SOAP/DB 视图）未定；`rowsFromEnvelope` 兼容常见信封，实际映射以 ERP 文档为准（NOT RUN）。
+6. **Mock fixture 为测试数据**：4 个主 fixture（齐套/缺料/已是4/5+）+ 1 个未产生备料档；不代表真实业务数据。
+
+---
+
+## 12. 测试与证据
+
+```bash
+cd governance
+node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-mock.test.mjs
+node --import tsx --test --test-concurrency=1 test/p07-erp-adapter-negative.test.mjs
+node --import tsx --test --test-concurrency=1 test/p07-erp-kitting-skill.test.mjs
+node --import tsx --test --test-concurrency=1 test/phase2-ontology-delivery.test.mjs test/p07-ontology-agent-read.test.mjs
+```
+
+| 套件 | 覆盖 |
+|---|---|
+| `p07-erp-adapter-mock.test.mjs`（11） | 工具面/字段映射/img23 过滤/仓库过滤/齐套/缺料/不存在/未产生备料档/5+ 拒绝/已是4 unchanged/写越权（无授权器/显式 deny/无策略）/审批/幂等重放与冲突/审计链自校验/纯计算 |
+| `p07-erp-adapter-negative.test.mjs`（11） | 配置安全（真机缺参/明文凭证/生产 mock 守卫）/SecretRef 与凭证不泄漏/超时/401/读重试/写不重试/写假成功/写失败不改状态/审计 fail-closed（写前/写后）/限流/非 JSON |
+| `p07-erp-kitting-skill.test.mjs`（7） | Ontology 资产 READY/确定性 digest/P0-4 全链（BuildArtifact→落盘→prompt→读取→Skill）/齐套输出/缺料不改状态/5+·未备料·审批·越权负向/Ontology 不匹配 fail-closed |
+
+> 以上均为 **mock/fake transport/假策略库** 证据；真实 ERP 与真实 DSH 会话 NOT RUN。
+
+---
+
+## 13. 变更记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-11-25 | P0-7（task-67）首次落地：5 工具 + mock 默认 + real 基础设施 + PDP/审批/幂等/审计写链 + `ontology.erp-kitting@0.2.0` + 齐套 Skill + 契约/测试/证据；真实 ERP 联调 NOT RUN |

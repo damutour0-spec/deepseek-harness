@@ -1,0 +1,470 @@
+/**
+ * EAAGP-PHASE2-P0 / P0-7（task-67）：ERP MCP Adapter（5 个工具；mock 默认）。
+ *
+ * 契约：docs/contracts/phase2-erp-mcp-adapter.md §4（工具契约）/ §2（模式）/ §6（安全边界）。
+ *
+ * 工具：
+ *   1. erp.query_work_order             读  sfb_file
+ *   2. erp.query_work_order_materials   读  sfa_file
+ *   3. erp.query_inventory_availability 读  img_file（img23='Y' 聚合）
+ *   4. eaagp.check_kitting              算  内部（不写 ERP）
+ *   5. erp.update_work_order_status     写  sfb04 → '4'（PDP/PEP + 审批 + 幂等 + 审计）
+ *
+ * MCP 形态：`listTools()` 返回工具定义（name/description/inputSchema/annotations），
+ * `callTool()` 返回 `{content, structuredContent, isError}`。stdio/SSE 传输未接线（NOT RUN），
+ * 因为 P0-7 不注册新路由/宿主服务；工具调用可直接由 Agent 运行时或 MCP 网关适配。
+ *
+ * 注入 ≠ 授权：工具存在不等于可调用；写工具每次调用都走 PDP/PEP + 审批（见 erp-write.ts）。
+ */
+import type { AuditEvent } from '../audit-chain.js';
+import { appendErpAudit, createMemoryErpAuditSink } from './erp-audit.js';
+import { assertErpModeConfiguration, assertMockAllowedInEnvironment, erpConfigView, loadErpEnvSettings } from './erp-config.js';
+import { createErpClient, type ErpClient } from './erp-client.js';
+import { ERP_ERROR_CODES, ErpError, toErpError } from './erp-errors.js';
+import { computeKitting, type ErpKittingLineInput } from './erp-kitting.js';
+import { assertWorkOrderNo } from './erp-client.js';
+import { createDefaultSecretResolver } from './erp-secret.js';
+import type { ErpFetchLike } from './erp-transport.js';
+import type {
+  ErpActor,
+  ErpAdapterMode,
+  ErpApprovalPolicy,
+  ErpAuditSink,
+  ErpDataSource,
+  ErpEnvSettings,
+  ErpIdempotencyStore,
+  ErpMcpAnnotations,
+  ErpMcpInputSchema,
+  ErpStatusUpdateResult,
+  ErpWriteAuthorizer,
+  SecretResolver,
+} from './erp-types.js';
+import {
+  assertErpActor,
+  createDenyAllErpWriteAuthorizer,
+  createErpWriteService,
+  createMemoryErpIdempotencyStore,
+  createObligationApprovalPolicy,
+  type ErpWriteService,
+} from './erp-write.js';
+
+export const ERP_MCP_SERVER_NAME = 'eaagp-erp-adapter';
+export const ERP_MCP_SERVER_VERSION = '0.1.0';
+
+export interface ErpMcpToolDefinition {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: ErpMcpInputSchema;
+  annotations: ErpMcpAnnotations;
+  /** true = 写工具（必须 PDP/PEP + 审批；transport 不自动重试） */
+  write: boolean;
+}
+
+export type ErpMcpToolName =
+  | 'erp.query_work_order'
+  | 'erp.query_work_order_materials'
+  | 'erp.query_inventory_availability'
+  | 'eaagp.check_kitting'
+  | 'erp.update_work_order_status';
+
+export const ERP_MCP_TOOL_NAMES: readonly ErpMcpToolName[] = Object.freeze([
+  'erp.query_work_order',
+  'erp.query_work_order_materials',
+  'erp.query_inventory_availability',
+  'eaagp.check_kitting',
+  'erp.update_work_order_status',
+]);
+
+const READ_ANNOTATIONS: ErpMcpAnnotations = Object.freeze({
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+});
+
+const WRITE_ANNOTATIONS: ErpMcpAnnotations = Object.freeze({
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+});
+
+const lineSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['materialCode', 'requiredQty'],
+  properties: {
+    materialCode: { type: 'string', minLength: 1, maxLength: 64, description: '料件编号（sfa03）' },
+    requiredQty: { type: 'number', minimum: 0, description: '应发数量（sfa05）' },
+    warehouse: { type: 'string', maxLength: 64, description: '指定仓库（sfa30，可选）' },
+    availableQty: { type: 'number', minimum: 0, description: '调用方已知的按行可用量（可选；未传则查库存）' },
+  },
+} as const;
+
+export const ERP_MCP_TOOL_DEFINITIONS: readonly ErpMcpToolDefinition[] = Object.freeze([
+  {
+    name: 'erp.query_work_order',
+    title: 'ERP 查询工单',
+    description: '按工单号查询鼎捷 GP5.1 sfb_file 工单头（只读）。',
+    write: false,
+    annotations: READ_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['workOrderNo'],
+      properties: {
+        workOrderNo: { type: 'string', minLength: 1, maxLength: 64, description: '工单编号（sfb01）' },
+      },
+    },
+  },
+  {
+    name: 'erp.query_work_order_materials',
+    title: 'ERP 查询工单备料',
+    description: '按工单号查询 sfa_file 备料行（只读；应发数量 sfa05）。',
+    write: false,
+    annotations: READ_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['workOrderNo'],
+      properties: {
+        workOrderNo: { type: 'string', minLength: 1, maxLength: 64, description: '工单编号（sfa01）' },
+      },
+    },
+  },
+  {
+    name: 'erp.query_inventory_availability',
+    title: 'ERP 查询可用库存',
+    description: '按料件（可选仓库）查询可用量：img_file 中 img23=\'Y\' 的 SUM(img10)（只读）。',
+    write: false,
+    annotations: READ_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['materialCodes'],
+      properties: {
+        materialCodes: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 200,
+          items: { type: 'string', minLength: 1, maxLength: 64 },
+          description: '料件编号列表（img01）',
+        },
+        warehouse: { type: 'string', maxLength: 64, description: '限定仓库（img02，可选）' },
+      },
+    },
+  },
+  {
+    name: 'eaagp.check_kitting',
+    title: '齐套判定（内部计算）',
+    description: '按备料行与可用量判定齐套/缺料；不访问 ERP、不写状态。M1-A：计算 availableQty/shortQty。',
+    write: false,
+    annotations: READ_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['lines'],
+      properties: {
+        workOrderNo: { type: 'string', maxLength: 64, description: '工单编号（可选，用于结果关联）' },
+        lines: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 500,
+          items: lineSchema,
+          description: '备料需求行（requiredQty 为应发数量）',
+        },
+        availability: {
+          type: 'array',
+          maxItems: 500,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['materialCode', 'availableQty'],
+            properties: {
+              materialCode: { type: 'string', minLength: 1, maxLength: 64 },
+              availableQty: { type: 'number', minimum: 0 },
+              warehouse: { type: 'string', maxLength: 64 },
+            },
+          },
+          description: '可用量（可选；未传则按 lines 的料件自动查询库存）',
+        },
+      },
+    },
+  },
+  {
+    name: 'erp.update_work_order_status',
+    title: 'ERP 变更工单状态（写）',
+    description: '将 sfb04 变更为 \'4\'（已发料/可开工）。必须经 PDP/PEP + 审批；前置 1/2/3；已是 4 → unchanged；5+ 拒绝；幂等键必填。',
+    write: true,
+    annotations: WRITE_ANNOTATIONS,
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['workOrderNo', 'targetStatus', 'idempotencyKey'],
+      properties: {
+        workOrderNo: { type: 'string', minLength: 1, maxLength: 64, description: '工单编号（sfb01）' },
+        targetStatus: { type: 'string', enum: ['4'], description: '目标状态（M1 仅允许 \'4\'）' },
+        reason: { type: 'string', maxLength: 512, description: '变更原因（审计）' },
+        idempotencyKey: { type: 'string', minLength: 1, maxLength: 128, description: '幂等键（同键同载荷返回首结果）' },
+        approvalId: { type: 'string', maxLength: 128, description: '审批单号（审批策略要求时必填）' },
+      },
+    },
+  },
+]);
+
+/** MCP `tools/call` 响应（内容块 + 结构化结果）。 */
+export interface ErpMcpToolResult {
+  isError: boolean;
+  content: Array<{ type: 'text'; text: string }>;
+  structuredContent: Record<string, unknown>;
+}
+
+export interface ErpMcpToolContext {
+  actor: ErpActor;
+  approvalId?: string | null;
+  requestId?: string;
+}
+
+export interface ErpAdapterAuditView {
+  events: readonly AuditEvent[];
+  verified: { valid: boolean; brokenAt: number | null; reason: string | null } | null;
+}
+
+export interface ErpAdapter {
+  readonly mode: ErpAdapterMode;
+  readonly source: string;
+  readonly settings: ErpEnvSettings;
+  readonly configView: Record<string, unknown>;
+  readonly client: ErpClient;
+  readonly write: ErpWriteService;
+  readonly auditSink: ErpAuditSink;
+  readonly tools: readonly ErpMcpToolDefinition[];
+  listTools(): ErpMcpToolDefinition[];
+  callTool(name: string, args: Record<string, unknown> | null | undefined, context: ErpMcpToolContext): Promise<ErpMcpToolResult>;
+  auditView(): ErpAdapterAuditView;
+  close(): Promise<void>;
+}
+
+export interface ErpAdapterOptions {
+  env?: NodeJS.ProcessEnv;
+  /** 覆盖环境变量设置（测试/嵌入方）；`mode` 默认 mock。 */
+  settings?: Partial<ErpEnvSettings>;
+  dataSource?: ErpDataSource;
+  fetchImpl?: ErpFetchLike;
+  secretResolver?: SecretResolver;
+  authorizer?: ErpWriteAuthorizer;
+  approvalPolicy?: ErpApprovalPolicy;
+  idempotencyStore?: ErpIdempotencyStore;
+  auditSink?: ErpAuditSink;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  /** 生产 mock 守卫用（默认 process.env.NODE_ENV） */
+  nodeEnv?: string;
+}
+
+const errorResult = (error: ErpError): ErpMcpToolResult => ({
+  isError: true,
+  content: [{ type: 'text', text: JSON.stringify({ error: error.toJSON() }) }],
+  structuredContent: { error: error.toJSON() },
+});
+
+const successResult = (structuredContent: Record<string, unknown>): ErpMcpToolResult => ({
+  isError: false,
+  content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+  structuredContent,
+});
+
+const requireArgs = (args: Record<string, unknown> | null | undefined): Record<string, unknown> =>
+  (args && typeof args === 'object' && !Array.isArray(args) ? args : {});
+
+/**
+ * 创建 ERP MCP Adapter（默认 mock fixtures；real 需显式配置 baseUrl+SecretRef）。
+ * 未注入 PDP 授权器时写工具一律拒绝（fail-closed）。
+ */
+export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
+  const env = options.env ?? process.env;
+  const settings: ErpEnvSettings = { ...loadErpEnvSettings(env), ...(options.settings ?? {}) };
+  assertErpModeConfiguration(settings);
+  assertMockAllowedInEnvironment(settings, options.nodeEnv === undefined ? env : { ...env, NODE_ENV: options.nodeEnv });
+
+  const secretResolver = options.secretResolver ?? createDefaultSecretResolver({ env });
+  const client = createErpClient({
+    settings,
+    secretResolver,
+    dataSource: options.dataSource,
+    fetchImpl: options.fetchImpl,
+    sleep: options.sleep,
+    now: options.now,
+  });
+  const auditSink = options.auditSink ?? createMemoryErpAuditSink();
+  const write = createErpWriteService({
+    client,
+    authorizer: options.authorizer ?? createDenyAllErpWriteAuthorizer(),
+    approvalPolicy: options.approvalPolicy ?? createObligationApprovalPolicy({ requireApproval: settings.requireWriteApproval }),
+    idempotencyStore: options.idempotencyStore ?? createMemoryErpIdempotencyStore(),
+    auditSink,
+    adapterMode: settings.mode,
+  });
+  const auditChainView = (auditSink as { list?: () => readonly AuditEvent[]; verify?: () => { valid: boolean; brokenAt: number | null; reason: string | null } });
+
+  const auditQuery = async (event: Parameters<typeof appendErpAudit>[1]): Promise<void> => {
+    // 只读工具审计失败 → 不返回成功（fail-closed），由调用方看到 ERP_AUDIT_UNAVAILABLE。
+    await appendErpAudit(auditSink, event);
+  };
+
+  async function invoke(name: ErpMcpToolName, args: Record<string, unknown>, context: ErpMcpToolContext): Promise<ErpMcpToolResult> {
+    const actor = assertErpActor(context?.actor);
+    const tool = ERP_MCP_TOOL_DEFINITIONS.find((item) => item.name === name) as ErpMcpToolDefinition;
+
+    if (name === 'erp.query_work_order') {
+      const workOrderNo = assertWorkOrderNo(args.workOrderNo);
+      try {
+        const result = await client.getWorkOrder(workOrderNo);
+        await auditQuery({
+          type: 'erp.query_work_order', actor, adapterMode: settings.mode, workOrderNo,
+          outcome: 'SUCCEEDED', reasonCode: 'OK', requestId: context?.requestId,
+          detail: { fixture: result.fixture, status: result.workOrder.status },
+        });
+        return successResult({ ...result });
+      } catch (error) {
+        const erpError = toErpError(error);
+        await auditQuery({
+          type: 'erp.query_work_order', actor, adapterMode: settings.mode, workOrderNo,
+          outcome: 'FAILED', reasonCode: erpError.code, requestId: context?.requestId,
+        });
+        return errorResult(erpError);
+      }
+    }
+
+    if (name === 'erp.query_work_order_materials') {
+      const workOrderNo = assertWorkOrderNo(args.workOrderNo);
+      try {
+        const result = await client.getMaterials(workOrderNo);
+        await auditQuery({
+          type: 'erp.query_work_order_materials', actor, adapterMode: settings.mode, workOrderNo,
+          outcome: 'SUCCEEDED', reasonCode: 'OK', requestId: context?.requestId,
+          detail: { fixture: result.fixture, lineCount: result.lines.length },
+        });
+        return successResult({ ...result });
+      } catch (error) {
+        const erpError = toErpError(error);
+        await auditQuery({
+          type: 'erp.query_work_order_materials', actor, adapterMode: settings.mode, workOrderNo,
+          outcome: 'FAILED', reasonCode: erpError.code, requestId: context?.requestId,
+        });
+        return errorResult(erpError);
+      }
+    }
+
+    if (name === 'erp.query_inventory_availability') {
+      const codes = Array.isArray(args.materialCodes)
+        ? args.materialCodes.filter((value): value is string => typeof value === 'string')
+        : [];
+      if (codes.length === 0) {
+        throw new ErpError(ERP_ERROR_CODES.INVALID_ARGUMENT, 'materialCodes must be a non-empty string array');
+      }
+      const warehouse = typeof args.warehouse === 'string' && args.warehouse.trim() ? args.warehouse.trim() : null;
+      try {
+        const result = await client.getAvailability(codes, warehouse);
+        await auditQuery({
+          type: 'erp.query_inventory_availability', actor, adapterMode: settings.mode,
+          workOrderNo: `materials:${codes.slice().sort().join(',')}`.slice(0, 64),
+          outcome: 'SUCCEEDED', reasonCode: 'OK', requestId: context?.requestId,
+          detail: { fixture: result.fixture, itemCount: result.items.length, warehouse },
+        });
+        return successResult({ ...result });
+      } catch (error) {
+        const erpError = toErpError(error);
+        await auditQuery({
+          type: 'erp.query_inventory_availability', actor, adapterMode: settings.mode,
+          workOrderNo: `materials:${codes.slice().sort().join(',')}`.slice(0, 64),
+          outcome: 'FAILED', reasonCode: erpError.code, requestId: context?.requestId,
+        });
+        return errorResult(erpError);
+      }
+    }
+
+    if (name === 'eaagp.check_kitting') {
+      const workOrderNo = typeof args.workOrderNo === 'string' ? args.workOrderNo.trim() : '';
+      const lines = Array.isArray(args.lines) ? args.lines as ErpKittingLineInput[] : [];
+      try {
+        let availability = Array.isArray(args.availability)
+          ? args.availability as Array<{ materialCode: string; availableQty: number; warehouse?: string | null }>
+          : null;
+        let fixture: string | null = null;
+        if (!availability) {
+          const codes = [...new Set(lines.map((line) => String(line?.materialCode ?? '')).filter(Boolean))];
+          const fetched = await client.getAvailability(codes);
+          availability = fetched.items.map((item) => ({ materialCode: item.materialCode, availableQty: item.availableQty }));
+          fixture = fetched.fixture;
+        }
+        const kitting = computeKitting({ workOrderNo: workOrderNo || null, lines, availability });
+        await auditQuery({
+          type: 'eaagp.check_kitting', actor, adapterMode: settings.mode,
+          workOrderNo: kitting.workOrderNo ?? `materials:${lines.map((line) => line.materialCode).slice().sort().join(',')}`.slice(0, 64),
+          outcome: 'SUCCEEDED', reasonCode: kitting.kitted ? 'KITTED' : 'SHORTAGE', requestId: context?.requestId,
+          detail: { fixture, lineCount: kitting.lines.length, shortageCount: kitting.shortages.length },
+        });
+        return successResult({ ...kitting, adapterMode: settings.mode, fixture });
+      } catch (error) {
+        const erpError = toErpError(error);
+        await auditQuery({
+          type: 'eaagp.check_kitting', actor, adapterMode: settings.mode,
+          workOrderNo: workOrderNo || '(check_kitting)', outcome: 'FAILED', reasonCode: erpError.code,
+          requestId: context?.requestId,
+        });
+        return errorResult(erpError);
+      }
+    }
+
+    // erp.update_work_order_status：写服务内部负责 PDP/PEP + 审批 + 幂等 + 审计。
+    const result: ErpStatusUpdateResult = await write.updateWorkOrderStatus({
+      actor,
+      workOrderNo: assertWorkOrderNo(args.workOrderNo),
+      targetStatus: typeof args.targetStatus === 'string' || typeof args.targetStatus === 'number'
+        ? String(args.targetStatus)
+        : String(args.targetStatus ?? ''),
+      reason: typeof args.reason === 'string' ? args.reason : undefined,
+      idempotencyKey: typeof args.idempotencyKey === 'string' ? args.idempotencyKey : '',
+      approvalId: typeof args.approvalId === 'string' ? args.approvalId : (context?.approvalId ?? null),
+      requestId: context?.requestId,
+    });
+    return successResult({ ...result });
+  }
+
+  const tools = ERP_MCP_TOOL_DEFINITIONS;
+
+  return {
+    mode: settings.mode,
+    source: client.source,
+    settings,
+    configView: erpConfigView(settings),
+    client,
+    write,
+    auditSink,
+    tools,
+    listTools: () => [...tools],
+    async callTool(name, rawArgs, context) {
+      const toolName = String(name ?? '') as ErpMcpToolName;
+      if (!ERP_MCP_TOOL_NAMES.includes(toolName)) {
+        return errorResult(new ErpError(ERP_ERROR_CODES.TOOL_NOT_FOUND, `unknown ERP tool ${name}`));
+      }
+      try {
+        return await invoke(toolName, requireArgs(rawArgs), context);
+      } catch (error) {
+        // 参数/身份校验等前置错误：仍以 MCP error result 返回，不抛给传输层。
+        return errorResult(toErpError(error));
+      }
+    },
+    auditView() {
+      const events = typeof auditChainView.list === 'function' ? auditChainView.list() : [];
+      return { events, verified: typeof auditChainView.verify === 'function' ? auditChainView.verify() : null };
+    },
+    async close() {
+      // 无长连接（real 模式为无状态 HTTP；连接池由 fetch 实现管理）。
+    },
+  };
+}
+
+/** MCP 工具名 → 定义（导出给运行时/测试复用）。 */

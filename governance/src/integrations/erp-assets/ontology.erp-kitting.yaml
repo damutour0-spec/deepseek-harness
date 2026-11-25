@@ -1,0 +1,282 @@
+# EAAGP-PHASE2-P0 / P0-7（task-67）：ERP 工单齐套检查 Ontology 资产 v0.2.0
+# 依据：
+#   docs/planning/P0-7-ERP齐套检查场景-v1.0.md（Q1~Q3 已由 Human 2026-11-25 确认）
+#   docs/contracts/phase2-ontology-contract.md（eaagp.ontology/v1；M1-A 派生属性）
+# 口径：
+#   Q1 生产订单 = sfb_file 工单（sfb01）
+#   Q2 可开工目标状态 = sfb04='4'（已发料）
+#   Q3 可用库存 = img_file 中 img23='Y'（可用仓）的 SUM(img10)；不扣安全库存、不限定 MRP 仓
+# 说明：
+#   - Action 只声明 toolRef（绑定声明，不是授权）；实际调用必须经 Tool Gateway + PDP/PEP。
+#   - availableQty / shortQty 是 M1-A 派生属性，由 eaagp.check_kitting 计算（Ontology 不执行）。
+#   - 本文件与 governance/src/integrations/erp-asset.ts 的常量一致；由测试编译并断言 READY_FOR_BUILD。
+apiVersion: eaagp.io/v1
+kind: Ontology
+metadata:
+  name: erp-kitting
+  version: 0.2.0
+  description: ERP 工单齐套检查语义（鼎捷 GP5.1；Q1-Q3 已确认）
+  labels:
+    domain: manufacturing
+    source: erp-gp51
+domain:
+  id: manufacturing
+  name: 制造业务
+dependencies:
+  tenantId: tenant-a
+  tools:
+    - toolRef: erp.query_work_order
+      assetId: tool.erp.query_work_order
+      versionId: assetv_erp_query_work_order_20261125
+      tenantId: tenant-a
+    - toolRef: erp.query_work_order_materials
+      assetId: tool.erp.query_work_order_materials
+      versionId: assetv_erp_query_work_order_materials_20261125
+      tenantId: tenant-a
+    - toolRef: erp.query_inventory_availability
+      assetId: tool.erp.query_inventory_availability
+      versionId: assetv_erp_query_inventory_availability_20261125
+      tenantId: tenant-a
+    - toolRef: eaagp.check_kitting
+      assetId: tool.eaagp.check_kitting
+      versionId: assetv_eaagp_check_kitting_20261125
+      tenantId: tenant-a
+    - toolRef: erp.update_work_order_status
+      assetId: tool.erp.update_work_order_status
+      versionId: assetv_erp_update_work_order_status_20261125
+      tenantId: tenant-a
+objects:
+  - id: WorkOrder
+    name: 生产工单
+    primaryKey: workOrderNo
+    description: 鼎捷 GP5.1 sfb_file 生产订单/工单主档
+    properties:
+      - name: workOrderNo
+        type: string
+        required: true
+        description: 工单编号（sfb01，主键）
+      - name: type
+        type: enum
+        values: ["1", "5", "7", "11", "13", "15"]
+        description: 工单型态（sfb02；1 一般/5 再加工/7 委外/11 拆件/13 预测/15 试产）
+      - name: status
+        type: enum
+        values: ["1", "2", "3", "4", "5", "6", "7", "8"]
+        required: true
+        description: 工单状态（sfb04；1 确认/2 已发放/3 已发放已列印/4 已发料可开工/5 在制/6 完工待FQC/7 完工入库/8 结案）
+      - name: productCode
+        type: string
+        required: true
+        description: 生产料件（sfb05）
+      - name: version
+        type: string
+        description: 版本（sfb07）
+      - name: qty
+        type: number
+        required: true
+        description: 生产数量（sfb08；齐套需求换算基数）
+      - name: materialListGenerated
+        type: string
+        description: 备料档已产生标志（sfb23；'Y' 才能做齐套检查）
+      - name: plannedStart
+        type: date
+        description: 预计生产开始日（sfb13）
+      - name: sourceOrderNo
+        type: string
+        description: 来源订单编号（sfb22）
+      - name: sourceOrderLine
+        type: string
+        description: 来源订单项次（sfb221）
+      - name: line
+        type: string
+        description: 生产线（sfb102）
+  - id: WorkOrderMaterial
+    name: 工单备料
+    primaryKey: [workOrderNo, materialCode]
+    description: 鼎捷 GP5.1 sfa_file 工单用料（已展开）
+    properties:
+      - name: workOrderNo
+        type: string
+        required: true
+        description: 工单编号（sfa01）
+      - name: materialCode
+        type: string
+        required: true
+        description: 子件料件编号（sfa03）
+      - name: originalQty
+        type: number
+        description: 原发数量（sfa04）
+      - name: requiredQty
+        type: number
+        required: true
+        description: 应发数量（sfa05；齐套需求量主口径）
+      - name: issuedQty
+        type: number
+        description: 已发数量（sfa06）
+      - name: unpreparedQty
+        type: number
+        description: 未备料量（sfa25；缺口参考口径）
+      - name: warehouse
+        type: string
+        description: 指定仓库（sfa30；库存查询过滤）
+      - name: availableQty
+        type: number
+        derived: true
+        derivedBy: eaagp.check_kitting
+        description: 派生：可用量（M1-A，由 eaagp.check_kitting 按可用仓 SUM(img10) 计算）
+      - name: shortQty
+        type: number
+        derived: true
+        derivedBy: eaagp.check_kitting
+        description: 派生：缺料量（M1-A，max(0, requiredQty - availableQty)）
+  - id: Material
+    name: 料件
+    primaryKey: materialCode
+    description: 鼎捷 GP5.1 ima_file 料件资料主档（最小字段）
+    properties:
+      - name: materialCode
+        type: string
+        required: true
+        description: 料件编号（ima01）
+      - name: name
+        type: string
+        description: 品名（ima02；展示用）
+      - name: unit
+        type: string
+        description: 库存单位（ima25；单位校验）
+      - name: availableQty
+        type: number
+        description: 料件档聚合可用量（ima262；仅展示，齐套判定使用 WorkOrderMaterial.availableQty 派生属性）
+  - id: Inventory
+    name: 库存明细
+    primaryKey: [materialCode, warehouse]
+    description: 鼎捷 GP5.1 img_file 库存资料明细档
+    properties:
+      - name: materialCode
+        type: string
+        required: true
+        description: 料件编号（img01）
+      - name: warehouse
+        type: string
+        required: true
+        description: 仓库编号（img02）
+      - name: location
+        type: string
+        description: 储位（img03）
+      - name: lot
+        type: string
+        description: 批号（img04）
+      - name: qty
+        type: number
+        required: true
+        description: 库存数量（img10）
+      - name: availableFlag
+        type: string
+        description: 是否为可用仓储（img23；'Y' 才计入可用量）
+  - id: Warehouse
+    name: 仓库
+    primaryKey: warehouseCode
+    description: 仓库（最小口径：由 img_file.img02 去重，仓档待补）
+    properties:
+      - name: warehouseCode
+        type: string
+        required: true
+        description: 仓库编号（img02 去重）
+      - name: name
+        type: string
+        description: 仓库名称（仓档待补；当前为空）
+relations:
+  - id: wo_has_materials
+    from: WorkOrder
+    to: WorkOrderMaterial
+    type: has_many
+    cardinality: one_to_many
+    description: 工单 → 备料行
+  - id: wom_belongs_to_wo
+    from: WorkOrderMaterial
+    to: WorkOrder
+    type: belongs_to
+    cardinality: many_to_one
+    description: 备料行 → 工单
+  - id: wom_refers_to_material
+    from: WorkOrderMaterial
+    to: Material
+    type: refers_to
+    cardinality: many_to_one
+    description: 备料行 → 料件
+  - id: material_stocked_in_inventory
+    from: Material
+    to: Inventory
+    type: stocked_in
+    cardinality: one_to_many
+    description: 料件 → 库存明细
+  - id: inventory_in_warehouse
+    from: Inventory
+    to: Warehouse
+    type: in
+    cardinality: many_to_one
+    description: 库存明细 → 仓库
+actions:
+  - id: query_work_order
+    name: 查询工单
+    target: WorkOrder
+    toolRef: erp.query_work_order
+    input:
+      workOrderNo: string
+    output: [WorkOrder]
+    description: 按工单号查工单头（sfb_file）
+  - id: query_work_order_materials
+    name: 查询工单备料
+    target: WorkOrderMaterial
+    toolRef: erp.query_work_order_materials
+    input:
+      workOrderNo: string
+    output: [WorkOrderMaterial]
+    description: 按工单号查备料行（sfa_file）
+  - id: query_inventory_availability
+    name: 查询可用库存
+    target: Inventory
+    toolRef: erp.query_inventory_availability
+    input:
+      materialCodes: "string[]"
+      warehouse: string
+    output: [Inventory]
+    description: 按料件（可选仓库）查可用量（img_file，img23='Y' 的 SUM(img10)）
+  - id: check_kitting
+    name: 齐套判定
+    target: WorkOrderMaterial
+    toolRef: eaagp.check_kitting
+    input:
+      workOrderNo: string
+      requiredLines: "object[]"
+    output: [WorkOrderMaterial]
+    description: 内部计算：逐料件比较可用量与应发量，输出缺料清单（不写 ERP）
+  - id: release_work_order
+    name: 变更工单状态为可开工
+    target: WorkOrder
+    toolRef: erp.update_work_order_status
+    input:
+      workOrderNo: string
+      targetStatus: string
+      reason: string
+      idempotencyKey: string
+      approvalId: string
+    output: [WorkOrder]
+    description: 写操作：sfb04 → '4'（已发料）；前置 1/2/3，已是 4 返回 unchanged，5+ 拒绝；必须经 PDP/PEP + 审批
+rules:
+  - id: kitting_full
+    name: 每行可用量满足应发
+    severity: error
+    description: 对每个备料行，availableQty >= requiredQty（派生属性由 eaagp.check_kitting 计算）
+    expression:
+      op: gte
+      left: WorkOrderMaterial.availableQty
+      right: WorkOrderMaterial.requiredQty
+  - id: no_shortage
+    name: 无缺料
+    severity: error
+    description: 每个备料行 shortQty == 0（派生属性由 eaagp.check_kitting 计算）
+    expression:
+      op: eq
+      left: WorkOrderMaterial.shortQty
+      right: 0
