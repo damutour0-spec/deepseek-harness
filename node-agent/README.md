@@ -61,6 +61,9 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `DSH_CWD` | 否 | SDK initialize 必需的工作目录，默认代理当前目录 |
 | `DSH_RUNTIME_VERSION` | 否 | 上报的 DSH 版本，默认 `0.2.2-rc.1` |
 | `DSH_BUNDLE_ROOT` | 否 | 本地 DSH bundle 根目录，默认 `../bundles` |
+| `ERP_MCP_ENABLED` | 否 | 设为 `true`/`1`/`on`/`yes` 时在节点 DSH 会话注册治理面 ERP MCP；默认关闭 |
+| `ERP_MCP_URL` | 否 | ERP MCP HTTP 端点；默认 `<CONTROL_PLANE>/api/v1/integrations/erp/mcp`。production 下非 loopback 必须 HTTPS |
+| `ERP_MCP_TOKEN` / `ERP_MCP_TOKEN_FILE` | 启用时是 | MCP JWT。`ERP_MCP_TOKEN` 优先；`ERP_MCP_TOKEN_FILE` 用于 SecretRef/受控文件挂载。**不得提交仓库或写入日志** |
 | `HEARTBEAT_MS` / `RECONCILE_MS` / `POLL_MS` | 否 | 心跳/收敛/任务轮询间隔 |
 | `MAX_CONCURRENT_TASKS` | 否 | 任务并发上限（默认 16；实际取 `min(配置, 16, 空闲内存/300MB)`） |
 | `DSH_SP1_STOP_GRACE_MS` | 否 | SP1 停止标志后等待进入 SP2 的宽限，默认 10000ms |
@@ -74,6 +77,121 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `SESSION_POLL_MS` / `SESSION_READY_TIMEOUT_S` | 否 | 会话轮询间隔（默认 15000ms）/Ready 装载超时（默认 120s，OQ-43 未冻结） |
 | `SESSION_TRUSTED_PUBLIC_KEYS_FILE` / `SESSION_TRUSTED_PUBLIC_KEYS` | 会话协议是 | 会话 Manifest 信任库（`{items:[{keyId,publicKey}]}`）；未配置则拒绝所有 Manifest |
 | `SESSION_RESOURCE_PRIVATE_KEY` | 否 | 资源身份 Ed25519 私钥（PEM）；不配置时使用 `ARTIFACT_ROOT/<INSTANCE_ID>/resource-key.ed25519.pkcs8` |
+
+## ERP MCP 注册（P0-7 E2E-1 / task-75）
+
+节点启动 DSH 会话时，把治理面 ERP MCP 端点注册为**原生 MCP server**，让 Agent 在会话内直接发现/调用
+5 个 ERP 工具。默认关闭，必须显式 `ERP_MCP_ENABLED=true`，避免无 ERP 环境的节点意外外连。
+
+### DSH 侧调研结论（本机 0.2.2-rc.1 实测）
+
+- 插件：`@deepseek-ai/dsh-mcp-client`（package `dsh-mcp-client`，本机 DSH 内置，无需安装）。
+- 连接方式：`transport: streamable-http`（本任务方案 A）或 `stdio`（方案 B，spawn 本地 MCP 进程）。
+- 关键字段：`serverName`（`[A-Za-z0-9_-]{1,32}`）、`url`、`headers`、`toolCallTimeoutMs`、
+  `failOnStartupError`、`reconnect`。**没有工具白名单字段**：server `tools/list` 返回的工具会全部注册为
+  `mcp__<serverName>__<rawName>`。
+- 认证：HTTP 端点由治理面 `onRequest` JWT/mTLS 认证；DSH mcp-client 只能配置静态请求头，因此节点使用
+  `Authorization: Bearer <MCP JWT>`。DSH mcp-client 不支持客户端证书，**mTLS-only 端点不适用于本路径**
+  （需反代注入身份或改用 stdio）。
+- 失败语义：`failOnStartupError:false` 时连接/工具同步失败不会让 DSH 退出；工具不出现，连接错误由 DSH
+  内部日志记录，并按 `reconnect` 退避重连。
+
+### 生成的 Cordis patch（节点自动追加）
+
+`runtimePatch()` 在签名 Artifact 行、节点安全覆盖行之后追加两行（仅 `registered` 时）：
+
+```json
+[
+  { "id": "erp-mcp-client", "name": "@deepseek-ai/dsh-mcp-client",
+    "config": { "serverName": "erp", "transport": "streamable-http",
+      "url": "https://<governance>/api/v1/integrations/erp/mcp",
+      "headers": { "Authorization": { "__jsExpr": "`Bearer ${process.env.ERP_MCP_TOKEN}`" } },
+      "toolCallTimeoutMs": 60000, "failOnStartupError": false,
+      "reconnect": { "enabled": true, "initialDelayMs": 500, "maxDelayMs": 30000, "maxAttempts": 10 } } },
+  { "id": "erp-mcp-tool-scope", "name": "@mfg/erp-mcp-tool-scope",
+    "config": { "serverName": "erp", "toolAllow": ["erp.query_work_order", "..."],
+      "allowedTools": ["mcp__erp__erp_query_work_order_0a27ca4f842a", "..."] } }
+]
+```
+
+- `headers.Authorization` 是 DSH Loader `!!js` 表达式的 JSON 表示；token **不写入 patch 文件**。
+  节点把 `ERP_MCP_TOKEN`（或 `ERP_MCP_TOKEN_FILE` 内容）只注入 DSH 子进程 env。
+- 白名单由 `bundles/erp-mcp-tool-scope` 在 Agent 作用域执行：非白名单 `mcp__erp__*` 不可见
+  （`tools.restrict`），调用也被 `tools.guard` 拒绝（fail-closed）。
+- 白名单不放宽授权：写工具 `erp.update_work_order_status` 仍由治理面 PDP/审批兜底，所有 MCP 调用仍经过
+  `permission-pep` 的 `/gateway/mcp/check`（GW-02）。
+
+### 工具名映射（模型可见名由 DSH 规范化）
+
+| raw MCP 工具名 | 模型可见名 |
+|---|---|
+| `erp.query_work_order` | `mcp__erp__erp_query_work_order_0a27ca4f842a` |
+| `erp.query_work_order_materials` | `mcp__erp__erp_query_work_order_materials_0dfc59a3d7fb` |
+| `erp.query_inventory_availability` | `mcp__erp__erp_query_inventory_availability_a17f6abd1da2` |
+| `eaagp.check_kitting` | `mcp__erp__eaagp_check_kitting_e7949f4fc124` |
+| `erp.update_work_order_status` | `mcp__erp__erp_update_work_order_status_1881142eaa1f` |
+
+DSH 对含 `.` 的工具名会把非法字符替换为 `_` 并追加 12 位 SHA-256 前缀，无法关闭（`dsh-mcp-client`
+公共名契约）。`node-agent/erp-mcp.mjs` 与白名单 bundle 使用同一算法；单测锁定这 5 个名字。
+
+### 启用与验证
+
+```powershell
+# config.env / resident.env（不要把 token 写进仓库）
+$env:ERP_MCP_ENABLED = 'true'
+$env:ERP_MCP_URL = 'https://governance.example.com/api/v1/integrations/erp/mcp'
+$env:ERP_MCP_TOKEN = (Get-Content -Raw C:\mfg\secrets\erp-mcp.jwt).Trim()
+# 或只给文件路径，由节点读取后注入 DSH 子进程 env：
+# $env:ERP_MCP_TOKEN_FILE = 'C:\mfg\secrets\erp-mcp.jwt'
+
+node --test test/erp-mcp-config.test.mjs test/erp-mcp-tool-scope.test.mjs   # 配置生成/白名单
+node --test test/erp-mcp.e2e.test.mjs                                     # 真实 DSH + mock MCP/LLM
+```
+
+期望节点日志（每次 activate）：
+
+```text
+[node-agent] erp MCP registration enabled: server=erp url=https://.../api/v1/integrations/erp/mcp tokenSource=env tools=5
+[node-agent] ERP MCP endpoint probe ok: tools=5 (whitelist match)
+```
+
+端点暂时不可达：
+
+```text
+[node-agent] ERP MCP endpoint probe failed: ECONNREFUSED；会话仍会启动，DSH 将按重连策略恢复
+```
+
+Agent 会话内证据（stderr 带外）：
+
+```text
+MFG_POLICY_EVENT {"type":"plugin:mfg/permission-pep/activated","data":{"visibleTools":[
+  "...","mcp__erp__erp_query_work_order_0a27ca4f842a", ... "mcp__erp__erp_update_work_order_status_1881142eaa1f"]}}
+MFG_POLICY_EVENT {"type":"plugin:mfg/erp-mcp-tool-scope/activated","data":{
+  "visibleErpTools":[5 个],"deniedErpTools":[]}}
+```
+
+### 本地端到端证据（2026-11-25，mock）
+
+`test/erp-mcp.e2e.test.mjs` 起真实 `dsh --profile sdk --patch <节点生成 patch>`：
+mock ERP MCP streamable-HTTP server（5 工具 + Bearer 校验）+ mock OpenAI-compatible LLM
+（第一轮返回工具调用）。实测：
+
+- Agent 可见且仅可见 5 个 `mcp__erp__*` 工具（PEP `visibleTools` + 白名单插件 `visibleErpTools`）；
+- mock LLM 触发 `erp.query_work_order` → DSH `tool/call` → mcp-client 以 **raw 名** 调用 mock server
+  → `tool/result` 文本含 `"adapterMode":"mock"` 与 `WO-MOCK-KITTED-001`；
+- mock 收到 `Authorization: Bearer <ERP_MCP_TOKEN>`，token 不在 patch/日志中；
+- MCP 端点不可达（127.0.0.1:9）时会话创建与 preset/PEP 激活仍成功（fail-open）。
+
+### 偏差 / 前置 / NOT RUN
+
+- **偏差**：DSH mcp-client 无工具白名单字段，节点增加 `@mfg/erp-mcp-tool-scope` 作为本地强制点；
+  这是节点侧能力，不是 DSH 上游改动。
+- **前置（E2E-1 真机）**：治理面 gateway `/gateway/mcp/check` 默认 **deny**。节点 PEP 会对 ERP MCP 调用
+  强制网关检查，因此部署必须显式放行（`GATEWAY_MCP_ALLOW=erp:*` 或 gateway policy `mcp.allow: ["erp:*"]`），
+  否则所有 ERP 工具调用会被 PEP 拒绝（fail-closed，属预期）。HTTP 身份还需 JWK/DB 策略：admin human 基线
+  已允许 5 工具；service 身份按契约 §14.3 为**具体主体**登记 DB allow，`erp-operator` 基线只覆盖 stdio。
+- **NOT RUN**：真实节点窗口 + 真实治理面 JWT + 真实 ERP（Tiptop）读写；本轮仅本地真实 DSH + mock 端到端。
+  真机验收不得用 mock 结果替代。
 
 ## 与治理面的协作
 

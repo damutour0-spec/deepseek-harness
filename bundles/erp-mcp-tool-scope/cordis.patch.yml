@@ -1,0 +1,11 @@
+- insert:
+    - id: mfg-erp-mcp-tool-scope
+      name: '@mfg/erp-mcp-tool-scope'
+      config:
+        serverName: erp
+        toolAllow:
+          - erp.query_work_order
+          - erp.query_work_order_materials
+          - erp.query_inventory_availability
+          - eaagp.check_kitting
+          - erp.update_work_order_status

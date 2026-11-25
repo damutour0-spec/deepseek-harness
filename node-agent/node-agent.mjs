@@ -15,6 +15,7 @@ import { contextSecrets, decryptContextDelivery, loadOrCreateContextIdentity, re
 import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest as requestWithMtls } from './transport.mjs';
 import { createNonceStore, loadOrCreateResourceIdentity, loadSessionTrustedKeys } from './session-protocol.mjs';
 import { buildOntologyAgentIndex, ontologyPromptBlock } from './ontology-agent-index.mjs';
+import { describeErpMcpRegistration, erpMcpPatchRows, probeErpMcpEndpoint, resolveErpMcpRegistration } from './erp-mcp.mjs';
 import { buildPepEvidence } from './session-ready.mjs';
 import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
 
@@ -159,6 +160,8 @@ let activeArtifact = null;
 let previousArtifact = null;
 let runtimeArtifact = null;
 let runtimeEvidence = null;
+// P0-7 / task-75：本次激活解析出的 ERP MCP 注册状态（token 仅保存在 dshEnv，不落盘/不写日志）。
+let activeErpMcp = null;
 let contextIdentity = null;
 let sessionProtocolClient = null;
 const sensitiveContextTasks = new Set();
@@ -183,7 +186,9 @@ export const debugSafeEnv = (env = process.env) => ({
   // P0-5：ONTOLOGY 内容寻址根（仅路径，非秘密）；供 DSH 侧 ontology provider 读取。
   MFG_ONTOLOGY_DIR: env.MFG_ONTOLOGY_DIR ?? null,
 });
-const redactForLog = (value) => redactContextSecrets(String(value ?? ''), [TOKEN].filter((item) => typeof item === 'string' && item));
+const redactionSecrets = () => [TOKEN, activeErpMcp?.dshEnv?.ERP_MCP_TOKEN]
+  .filter((item) => typeof item === 'string' && item);
+const redactForLog = (value) => redactContextSecrets(String(value ?? ''), redactionSecrets());
 /** task-51：诊断日志默认静默；NODE_AGENT_DEBUG=1 才输出。 */
 export const debugLog = (message, env = process.env) => {
   if (!nodeAgentDebugEnabled(env)) return false;
@@ -779,7 +784,9 @@ export const dshSecurityPatch = () => [
 
 // Cordis patch 是 insert 操作列表。JSON 是合法 YAML，可避免节点引入额外 YAML 依赖。
 // @mfg/* 是本地插件包；preset 内存 Loader 需要 file URL，不能直接接受 Windows 绝对路径。
-export const runtimePatch = (payload, bundleRoot = BUNDLE_ROOT) => {
+// P0-7 / task-75：`options.erpMcp` 为已解析的 ERP MCP 注册状态；只有 registered 时才追加
+// mcp-client 与白名单两行。默认不追加，保持既有调用/测试（无 ERP 环境）逐字节不变。
+export const runtimePatch = (payload, bundleRoot = BUNDLE_ROOT, options = {}) => {
   const localize = (value) => {
     if (Array.isArray(value)) return value.map(localize);
     if (!value || typeof value !== 'object') return value;
@@ -792,7 +799,7 @@ export const runtimePatch = (payload, bundleRoot = BUNDLE_ROOT) => {
       return [key, localize(item)];
     }));
   };
-  return [{ insert: [...localize(payload.patch), ...dshSecurityPatch()] }];
+  return [{ insert: localize([...(payload?.patch ?? []), ...dshSecurityPatch(), ...erpMcpPatchRows(options.erpMcp)]) }];
 };
 export const artifactDirectory = (artifactId) => join(ARTIFACT_ROOT, INSTANCE_ID, artifactId);
 // P0-5：ONTOLOGY 内容寻址落盘根（实例级）。消费者：session-loader（写）/ ontology-provider（读）。
@@ -920,7 +927,14 @@ async function ensureDsh(taskKey = '__activation__') {
   // P0-5：把 ONTOLOGY 内容寻址根传给 DSH 子进程（provider 只读已校验落盘的 compiled JSON）。
   const ontologyDir = ontologyStoreDirectory(ARTIFACT_ROOT, INSTANCE_ID);
   const args = dshArguments(runtimeArtifact, cli);
-  const spawnOptions = dshSpawnOptions(cli, process.platform, { MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir, MFG_ONTOLOGY_DIR: ontologyDir });
+  // P0-7 / task-75：ERP MCP token 只通过 DSH 子进程 env 注入（受控 env 或 SecretRef 文件读取），
+  // patch 中是 `process.env.ERP_MCP_TOKEN` 表达式，不含明文。
+  const erpMcpEnv = activeErpMcp?.state === 'registered' ? activeErpMcp.dshEnv : {};
+  const spawnOptions = dshSpawnOptions(cli, process.platform, {
+    MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir,
+    MFG_ONTOLOGY_DIR: ontologyDir,
+    ...erpMcpEnv,
+  });
   // task-51：诊断默认静默；NODE_AGENT_DEBUG=1 只输出命令/路径/白名单 env（不含令牌或证书内容）。
   debugLog(`spawn DSH key=${key} command=${cli} cwd=${process.cwd()} args=${JSON.stringify(args)} env=${JSON.stringify(debugSafeEnv(spawnOptions.env))}`);
   const child = spawn(dshCommand(cli), args, spawnOptions);
@@ -957,7 +971,7 @@ async function ensureDsh(taskKey = '__activation__') {
   let startupError = null;
   child.on('error', (error) => {
     startupError ??= error;
-    console.error(`[node-agent] DSH 子进程启动失败（key=${key} command=${cli} cwd=${process.cwd()}）：${errorMessage(error, [TOKEN])}${error?.code ? `（code=${error.code}）` : ''}；本次激活/任务按失败处理，进程保持存活并等待收敛重试。`);
+    console.error(`[node-agent] DSH 子进程启动失败（key=${key} command=${cli} cwd=${process.cwd()}）：${errorMessage(error, redactionSecrets())}${error?.code ? `（code=${error.code}）` : ''}；本次激活/任务按失败处理，进程保持存活并等待收敛重试。`);
     debugLog(`DSH spawn error key=${key} code=${error?.code ?? 'null'} errno=${error?.errno ?? 'null'} syscall=${error?.syscall ?? 'null'} path=${error?.path ?? 'null'}`);
     rejectPending(error);
   });
@@ -1059,7 +1073,7 @@ async function ensureDsh(taskKey = '__activation__') {
     rpcClients.set(key, client);
     return client;
   } catch (e) {
-    debugLog(`DSH 初始化/激活失败 key=${key} command=${cli}: ${errorMessage(e, [TOKEN])}`);
+    debugLog(`DSH 初始化/激活失败 key=${key} command=${cli}: ${errorMessage(e, redactionSecrets())}`);
     await client.close();
     runtimeEvidence = null;
     throw e;
@@ -1103,10 +1117,30 @@ async function deploy(artifactId, expectedDigest) {
   if (expectedDigest && digest !== expectedDigest) throw new Error(`release/artifact digest mismatch: ${expectedDigest} vs ${digest}`);
   const presetId = payload.patch.find((row) => row.name === '@deepseek-ai/dsh-agent-preset-registry')?.config?.default;
   if (typeof presetId !== 'string' || !presetId) throw new Error('artifact has no default agent preset registry entry');
+  // P0-7 / task-75：先解析 ERP MCP 注册状态，再生成 patch。
+  // 配置不完整时只跳过 MCP 注册，不阻断 artifact 部署与会话启动（fail-open）；
+  // 日志只输出可解释原因，token 永不出现在 patch/日志。
+  const erpMcp = resolveErpMcpRegistration();
   const dir = artifactDirectory(artifactId);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...payload, contentDigest: digest }));
-  writeFileSync(join(dir, 'cordis.patch.yml'), JSON.stringify(runtimePatch(payload), null, 2));
+  writeFileSync(join(dir, 'cordis.patch.yml'), JSON.stringify(runtimePatch(payload, BUNDLE_ROOT, { erpMcp }), null, 2));
+  activeErpMcp = erpMcp;
+  if (erpMcp.state === 'registered') console.log(`[node-agent] ${describeErpMcpRegistration(erpMcp)}`);
+  else if (erpMcp.enabled) console.warn(`[node-agent] ${describeErpMcpRegistration(erpMcp)}`);
+  else debugLog(describeErpMcpRegistration(erpMcp));
+  if (erpMcp.state === 'registered') {
+    // 部署期探测只用于“日志明确 + 工具集校验”，失败不阻断会话启动（DSH 仍会连接/重连）。
+    const probe = await probeErpMcpEndpoint(erpMcp);
+    if (!probe.ok) {
+      console.warn(`[node-agent] ERP MCP endpoint probe failed: ${probe.reason}；会话仍会启动，DSH 将按重连策略恢复`);
+    } else if (!probe.toolSetMatches) {
+      console.warn(`[node-agent] ERP MCP tool set drift: missing=[${probe.missing.join(',')}] extra=[${probe.extra.join(',')}]；`
+        + 'erp-mcp-tool-scope 只允许 5 个白名单工具可见/可调用');
+    } else {
+      console.log(`[node-agent] ERP MCP endpoint probe ok: tools=${probe.toolNames.length} (whitelist match)`);
+    }
+  }
   // P0-7（task-64）：BuildArtifact 固定的 Ontology 依赖（P0-4b `dependency_manifest.ontologies`）。
   // 只保留 mission prompt 注入所需的最小事实；路径不写入 patch/digest（根目录由节点环境变量提供）。
   const ontologyDependencies = Array.isArray(full.dependency_manifest?.ontologies)

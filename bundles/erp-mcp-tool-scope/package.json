@@ -1,0 +1,12 @@
+{
+  "name": "@mfg/erp-mcp-tool-scope",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Node-side ERP MCP tool allowlist enforcement for DSH agents",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": ["index.js", "cordis.patch.yml", "README.md"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

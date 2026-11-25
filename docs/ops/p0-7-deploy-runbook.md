@@ -306,6 +306,76 @@ ERP_ADAPTER_MODE=mock                  # E2E-1；E2E-2 切 real 并移除 mock �
 `authorization_decisions` 出现 `action='erp.tool.invoke'`、`resource='erp-tool:erp.query_work_order'`、
 `decision='PERMIT'`；`erp_audit_event.decision_id` 与该决策 `environment->>'pdpDecisionId'` 可 join（见 §5.3）。
 
+### 4.6 E2E-1 节点 DSH 侧 MCP 注册（task-75，方案 A：HTTP remote）
+
+节点在 DSH 会话 patch 中追加 `@deepseek-ai/dsh-mcp-client`（`streamable-http`）+ 节点白名单插件
+`@mfg/erp-mcp-tool-scope`，让 Agent 看到 5 个 ERP 工具。默认关闭，需显式启用。
+
+**前置（必须先满足，否则调用会被 fail-closed 拒绝）**：
+
+1. 治理面 gateway MCP 策略默认 **deny**（`gateway-policy.ts` `mcp.default='deny'`）。节点 PEP 对所有
+   `mcp__erp__*` 调用强制 `POST /gateway/mcp/check`（GW-02）；部署必须显式放行：
+   ```bash
+   # .env.prod 或 gateway policy 文件（二选一）
+   GATEWAY_MCP_ALLOW=erp:*
+   # 或 {"mcp":{"allow":["erp:*"]}}
+   ```
+   未放行时 Agent 调用会返回 `MCP tool erp:<tool> denied by gateway`，属预期 fail-closed，不是节点故障。
+2. MCP HTTP 身份：JWT 必须由治理面 `onRequest` 接受并带租户；admin human 基线已允许 5 工具；
+   使用 service 身份时按契约 §14.3 为**具体主体**登记 `erp.tool.invoke` DB allow（`erp-operator`
+   基线只覆盖 stdio）。`AUTH_DISABLED=true` 的 dev 身份无租户 → MCP 401，不能用于本路径。
+3. 端点只支持 JWT 请求头；DSH mcp-client 不能配置客户端证书。若治理面仅开 mTLS，需反代注入身份或
+   改用 §4.5 的 stdio 路径（本切片未实现 stdio 自动注册）。
+
+**节点环境（config.env / resident.env，token 不得提交仓库或写入日志）**：
+
+```text
+ERP_MCP_ENABLED=true
+ERP_MCP_URL=https://<governance>/api/v1/integrations/erp/mcp   # 默认 <CONTROL_PLANE>/api/v1/integrations/erp/mcp
+ERP_MCP_TOKEN_FILE=C:\mfg\secrets\erp-mcp.jwt                  # 或 ERP_MCP_TOKEN（优先）
+```
+
+`ERP_MCP_TOKEN_FILE` 由 SecretRef/受控文件挂载提供；节点只把它注入 DSH 子进程 env。patch 中
+`headers.Authorization` 是 `!!js` 表达式（`process.env.ERP_MCP_TOKEN`），**没有 token 明文**。
+production 下非 loopback 必须 HTTPS；相对地址、内嵌凭证、query/fragment、路径不以
+`/api/v1/integrations/erp/mcp` 结尾都会被拒绝（节点日志 `erp MCP registration skipped`，不生成行）。
+
+**启用后重启节点代理**（不要只重启 DSH 子进程；patch 在 activate 时生成）。期望日志：
+
+```text
+[node-agent] erp MCP registration enabled: server=erp url=https://.../api/v1/integrations/erp/mcp tokenSource=file tools=5
+[node-agent] ERP MCP endpoint probe ok: tools=5 (whitelist match)
+```
+
+`probe` 会真实调用 `initialize` + `tools/list` 校验 5 工具；失败只 warning，不阻断会话启动：
+
+```text
+[node-agent] ERP MCP endpoint probe failed: ECONNREFUSED；会话仍会启动，DSH 将按重连策略恢复
+```
+
+**会话内验收（stderr 带外证据，权威命令见 `node-agent/README.md`）**：
+
+- `plugin:mfg/permission-pep/activated.data.visibleTools` 恰好包含 5 个 `mcp__erp__*`；
+- `plugin:mfg/erp-mcp-tool-scope/activated.data.visibleErpTools` = 5，`deniedErpTools=[]`；
+- 真实任务出现 `tool/call`（`mcp__erp__erp_query_work_order_...`）与 `tool/result`；
+  mock 窗口结果含 `"adapterMode":"mock"` + `fixture`，写工具仍走审批链；
+- 治理面 `authorization_decisions` / `erp_audit_event` 按 §5.3 join 可追溯。
+
+**回滚**：`ERP_MCP_ENABLED=false` 并重启节点代理；已签发的 MCP JWT 在治理面吊销/轮换。
+回滚后 Agent 看不到 ERP 工具，但会话与既有工具不受影响。
+
+**本地验证（本次交付实跑，非真机验收）**：
+
+```powershell
+cd node-agent
+node --test test/erp-mcp-config.test.mjs test/erp-mcp-tool-scope.test.mjs
+node --test test/erp-mcp.e2e.test.mjs   # 真实 DSH + mock MCP server + mock LLM
+```
+
+本地 e2e 已证明：真实 `dsh --profile sdk` 会话恰好 5 工具、`erp.query_work_order` 调用返回
+`adapterMode=mock`、token 只经 DSH 子进程 env、MCP 不可达时会话仍启动。
+**NOT RUN**：真实节点窗口 + 真实 JWT + 真实 ERP；gateway 放行与租户策略需在部署窗口按上述前置登记。
+
 ---
 
 ### 5.1 行样例
@@ -497,7 +567,9 @@ E2E-1 通过后按 §4.4 移除并切 real。
 **NOT RUN（本轮交付边界）**：
 
 - **真实 ERP（鼎捷 GP5.1 / Tiptop）读写联调：NOT RUN**（Tiptop Oracle 1521 已连通监听，但 Service Name 待 Human 提供；账号为只读）；
-- **真实 DSH GUI 内 MCP server 注册：NOT RUN**（协议级 stdio + 真 DB 已测；节点 E2E 待节点包窗口）；
+- **真实 DSH 节点窗口内对真实治理面的 MCP 注册：NOT RUN**（task-75 已实现节点侧 HTTP remote 注册 +
+  白名单，并以真实 `dsh --profile sdk` + mock MCP/LLM 完成本地端到端，见 §4.6；真实 JWT、gateway 放行、
+  ERP 读写与节点窗口仍待 E2E-1 执行）；
 - **外部审计系统 / WORM 锚点：NOT RUN**（链验证在治理面库内完成，未接 `audit_checkpoint` 外部锚点）；
 - **真实 mock 例外移除后的真机窗口：NOT RUN**（E2E-1 通过后按 §4.4 执行）；
 - **开发机只读容器构建已验证**：`docker build -f Dockerfile .` exit 0，`COPY scripts` → `npm run build` →
