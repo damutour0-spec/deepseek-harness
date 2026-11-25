@@ -103,3 +103,4 @@
 | 2026-11-25 | DONE | Developer | task-80（323436a）写门 PDP 传 scope（selectedTenantId）；tenant-a PERMIT / tenant-b DENY；无租户 DENY NO_TENANT_SELECTED；p07 scope 6/6（Manager 复跑） |
 | 2026-11-25 | DONE | Developer | task-81（b4100c8）写审批强校验（join approval：NOT_FOUND/NOT_APPROVED/TOOL_MISMATCH/SOD_VIOLATION/STORE_UNAVAILABLE）+ 幂等 v57 DB 持久化 + W4 ALREADY_AT_TARGET_STATUS/W5 审计；p07 113/113；**E2E-2 approval id=1 自审将拒绝，生产写需第二人审批** |
 | 2026-11-25 | DEPLOYED | Manager(lead) | 生产部署 task-78/80/81（05:33:26Z）：v57 已应用、`erp_write_idempotency` 表存在；读工具 real 200（AEMF-21120001 status=4）；写工具 W4 → changed=false + ALREADY_AT_TARGET_STATUS + 审计（无错误）；healthz 200、RestartCount=0 |
+| 2026-11-25 | HUMAN DECISION | Human | 安全处置三项决定：①token 轮换**暂时不换**（erp-mcp 令牌 15:40Z 自然过期；DEEPSEEK/ENROLLMENT 密钥风险自担，记录在案）；②临时写策略 `policy.id=2`（NULL 全租户 allow）→ **按建议清理**（已 DELETE；保留 tenant-a scoped `policy.id=1`）；③历史 task 事件中的 token 明文 → **按建议不修改不可变审计/任务历史**，依赖令牌过期与后续最小化（task-82 文档化） |
