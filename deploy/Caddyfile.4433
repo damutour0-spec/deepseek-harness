@@ -9,7 +9,7 @@
 }
 
 (eaagp-backend) {
-    @governance path /api/* /auth/* /authz/* /audit/* /policy* /roles* /gateway/* /healthz
+    @governance path /api/* /auth/* /authz/* /audit/* /policy* /roles* /gateway/* /approvals* /healthz
     handle @governance {
         reverse_proxy governance:3000 {
             header_up X-Real-IP {remote_host}

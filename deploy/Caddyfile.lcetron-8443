@@ -9,7 +9,7 @@ eaagp.lcetron.com:8443 {
     # 手动证书（DNS 验证签发，如阿里云/腾讯云免费 DV、acme.sh DNS-01）
     tls /etc/caddy/eaagp.crt /etc/caddy/eaagp.key
 
-    @governance path /api/* /auth/* /authz/* /audit/* /policy* /roles* /gateway/* /healthz
+    @governance path /api/* /auth/* /authz/* /audit/* /policy* /roles* /gateway/* /approvals* /healthz
     handle @governance {
         reverse_proxy governance:3000 {
             header_up X-Real-IP {remote_host}
