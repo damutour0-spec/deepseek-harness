@@ -34,6 +34,13 @@ import { ERP_ERROR_CODES, ErpError, toErpError } from './erp-errors.js';
 import { computeKitting, type ErpKittingLineInput } from './erp-kitting.js';
 import { assertWorkOrderNo } from './erp-client.js';
 import { createDefaultSecretResolver } from './erp-secret.js';
+import {
+  erpSshConfigView,
+  loadErpWriteBackendSettings,
+  type ErpSshSettings,
+  type ErpWriteBackend,
+} from './erp-ssh-config.js';
+import type { ErpSshProgramClient } from './erp-ssh-program.js';
 import type { ErpFetchLike } from './erp-transport.js';
 import type {
   ErpActor,
@@ -47,6 +54,7 @@ import type {
   ErpMcpInputSchema,
   ErpStatusUpdateResult,
   ErpWriteAuthorizer,
+  ErpWriteMode,
   SecretResolver,
 } from './erp-types.js';
 import {
@@ -288,6 +296,12 @@ export interface ErpAdapterOptions {
   now?: () => number;
   /** 生产 mock 守卫用（默认 process.env.NODE_ENV） */
   nodeEnv?: string;
+  /** task-83：写后端覆盖（缺省 `ERP_WRITE_BACKEND`，默认 ssh-program）。 */
+  writeBackend?: ErpWriteBackend;
+  /** task-83：SSH 程序写配置（缺省从 env 读取）。 */
+  sshSettings?: ErpSshSettings;
+  /** task-83：测试注入 fake SSH 客户端。 */
+  sshClient?: ErpSshProgramClient;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -374,6 +388,12 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
   const dbSettings = options.dbSettings ?? backendSettings.db;
   if (backend === 'oracle-db') assertErpDbConfiguration(dbSettings);
   assertMockAllowedInEnvironment(settings, options.nodeEnv === undefined ? env : { ...env, NODE_ENV: options.nodeEnv });
+  // task-83：写后端（默认 ssh-program）；SSH 配置**不在构造期断言**，读工具保持可用，
+  // 首次写时才校验（缺 pin/SecretRef → ERP_CONFIG_INVALID，不回落 DB UPDATE/mock）。
+  const writeSettings = loadErpWriteBackendSettings(env);
+  const writeBackend: ErpWriteBackend = options.writeBackend ?? writeSettings.writeBackend;
+  const sshSettings = options.sshSettings ?? writeSettings.ssh;
+  const writeMode: ErpWriteMode = settings.mode === 'mock' ? 'mock' : writeBackend;
 
   const secretResolver = options.secretResolver ?? createDefaultSecretResolver({ env });
   const client = createErpClient({
@@ -387,6 +407,9 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
     fetchImpl: options.fetchImpl,
     sleep: options.sleep,
     now: options.now,
+    writeBackend,
+    sshSettings,
+    ...(options.sshClient ? { sshClient: options.sshClient } : {}),
   });
   const auditSink = options.auditSink ?? createMemoryErpAuditSink();
   const write = createErpWriteService({
@@ -396,6 +419,7 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
     idempotencyStore: options.idempotencyStore ?? createMemoryErpIdempotencyStore(),
     auditSink,
     adapterMode: settings.mode,
+    writeMode,
   });
   const auditChainView = (auditSink as { list?: () => readonly AuditEvent[]; verify?: () => { valid: boolean; brokenAt: number | null; reason: string | null } });
 
@@ -543,6 +567,9 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
       ...erpConfigView(settings),
       backend,
       db: backend === 'oracle-db' ? erpDbConfigView(dbSettings) : null,
+      writeBackend,
+      writeMode,
+      ssh: settings.mode === 'real' && writeBackend === 'ssh-program' ? erpSshConfigView(sshSettings) : null,
     },
     client,
     write,

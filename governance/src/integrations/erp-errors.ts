@@ -53,6 +53,10 @@ export const ERP_ERROR_CODES = Object.freeze({
   DB_QUERY_FAILED: 'ERP_DB_QUERY_FAILED',
   DB_WRITE_FAILED: 'ERP_DB_WRITE_FAILED',
   DB_WRITE_ROWCOUNT_ANOMALY: 'ERP_DB_WRITE_ROWCOUNT_ANOMALY',
+  /** task-83：SSH 程序写（czzp003）失败/未知输出码/超时/SSH 故障（不报成功）。 */
+  PROGRAM_FAILED: 'ERP_PROGRAM_FAILED',
+  /** task-83：程序命令返回 rc=0，但回读 Oracle 未达目标状态 `sfb04='4'`（fail-closed）。 */
+  PROGRAM_VERIFY_FAILED: 'ERP_PROGRAM_VERIFY_FAILED',
 } as const);
 
 export type ErpErrorCode = (typeof ERP_ERROR_CODES)[keyof typeof ERP_ERROR_CODES];
@@ -103,6 +107,8 @@ export const ERP_ERROR_STATUS: Readonly<Record<ErpErrorCode, number>> = Object.f
   ERP_DB_QUERY_FAILED: 502,
   ERP_DB_WRITE_FAILED: 502,
   ERP_DB_WRITE_ROWCOUNT_ANOMALY: 502,
+  ERP_PROGRAM_FAILED: 502,
+  ERP_PROGRAM_VERIFY_FAILED: 502,
 });
 
 /**

@@ -21,6 +21,7 @@ import { appendErpAudit } from './erp-audit.js';
 import { assertWorkOrderNo, type ErpClient } from './erp-client.js';
 import { ERP_ERROR_CODES, ErpError, isErpError, toErpError } from './erp-errors.js';
 import { assertAllowedTargetStatus, ERP_RELEASABLE_WORK_ORDER_STATUSES } from './erp-mapping.js';
+import { erpProgramSummaryOfError } from './erp-ssh-write.js';
 import type {
   ErpActor,
   ErpActorKind,
@@ -40,6 +41,7 @@ import type {
   ErpWriteAuthorizationRequest,
   ErpWriteAuthorizer,
   ErpWriteDb,
+  ErpWriteMode,
 } from './erp-types.js';
 
 export const ERP_DEFAULT_RELEASE_REASON = 'ERP kitting check passed; set sfb04=4 (released)';
@@ -607,6 +609,11 @@ export interface ErpWriteServiceDeps {
   idempotencyStore: ErpIdempotencyStore;
   auditSink: ErpAuditSink;
   adapterMode: ErpAdapterMode;
+  /**
+   * task-83：实际写后端（`ssh-program` 默认 / `db-update` 回滚 / mock）。
+   * 仅用于审计与结果标注；写实现由 client 数据源决定。
+   */
+  writeMode?: ErpWriteMode;
   now?: () => Date;
 }
 
@@ -646,6 +653,8 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
   const idempotencyStore: ErpIdempotencyStore = writeDb && isMemoryErpIdempotencyStore(deps.idempotencyStore)
     ? createDbErpIdempotencyStore(writeDb)
     : deps.idempotencyStore;
+  // task-83：审计恒带 writeMode（ssh-program 默认 / db-update 回滚 / mock）；不改变写链。
+  const writeMode: ErpWriteMode = deps.writeMode ?? (deps.adapterMode === 'mock' ? 'mock' : 'unknown');
   const audit = async (event: {
     input: ErpStatusUpdateInput;
     workOrderNo: string;
@@ -671,6 +680,7 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
     detail: {
       fromStatus: event.fromStatus ?? null,
       toStatus: event.toStatus ?? null,
+      writeMode,
       ...event.detail,
     },
   });
@@ -755,6 +765,8 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
             reasonCode: 'ALREADY_AT_TARGET_STATUS',
             decision: null,
             auditEventIds,
+            writeMode,
+            program: null,
           };
           const record = await audit({
             input, workOrderNo, outcome: 'UNCHANGED', reasonCode: 'ALREADY_AT_TARGET_STATUS',
@@ -855,11 +867,13 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
           reasonCode: 'STATUS_CHANGED',
           decision: decisionView(decision),
           auditEventIds,
+          writeMode,
+          program: written.program ?? null,
         };
         const succeeded = await audit({
           input, workOrderNo, outcome: 'SUCCEEDED', reasonCode: 'STATUS_CHANGED',
           fromStatus, toStatus: result.toStatus, decision, idempotencyKey,
-          detail: { approvalId: approval.approvalId },
+          detail: { approvalId: approval.approvalId, program: written.program ?? null },
         });
         auditEventIds.push(succeeded.eventId);
         result.auditEventIds = auditEventIds;
@@ -867,6 +881,8 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
         return result;
       } catch (error) {
         const erpError = toErpError(error);
+        // task-83：失败审计同时记录程序输出摘要（仅 ssh-program 错误带 program；已脱敏）。
+        const programSummary = erpProgramSummaryOfError(erpError);
         // 失败证据：审计 + 幂等状态（写已尝试 → FAILED/人工介入；未尝试 → 释放键允许修正后重试）
         try {
           const record = await audit({
@@ -874,7 +890,11 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
             outcome: isDenialCode(erpError.code) ? 'DENIED' : 'FAILED',
             reasonCode: erpError.code,
             idempotencyKey,
-            detail: { writeAttempted, errorStatus: erpError.status },
+            detail: {
+              writeAttempted,
+              errorStatus: erpError.status,
+              ...(programSummary ? { program: programSummary } : {}),
+            },
           });
           auditEventIds.push(record.eventId);
         } catch (auditError) {

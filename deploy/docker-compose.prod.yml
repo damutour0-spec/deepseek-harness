@@ -65,6 +65,14 @@ services:
       # 只允许 SecretRef（env:<NAME> / file:<path>）；容器内挂载为 /run/secrets/erp-oracle.json。
       # 不得把口令写进 .env.prod / compose / 镜像层。
       ERP_DB_PASSWORD_SECRET: ${ERP_DB_PASSWORD_SECRET:-file:/run/secrets/erp-oracle.json}
+      # task-83：写路径 = SSH 程序（默认，fglrun czzp003），读仍 oracle-db；回滚 ERP_WRITE_BACKEND=db-update。
+      # 这些变量由 env_file: .env.prod 原样注入（不在 compose 写死，避免覆盖服务器 .env.prod 的值）：
+      #   ERP_WRITE_BACKEND / ERP_SSH_HOST / ERP_SSH_PORT / ERP_SSH_USER /
+      #   ERP_SSH_PASSWORD_SECRET / ERP_SSH_HOST_KEY_SHA256 /
+      #   ERP_SSH_READY_TIMEOUT_MS / ERP_SSH_EXEC_TIMEOUT_MS
+      # 口令 SecretRef 复用下方已有只读挂载 ../.runtime/security:/run/secrets:ro
+      # （服务器放置 /opt/eaagp/.runtime/security/erp-ssh.json，root 0600；无需新增挂载）。
+      # 禁止 ERP_SSH_PASSWORD（明文哨兵，出现即 ERP_CONFIG_INVALID）。
       # node-oracledb thick 加载 libclntsh.so 及其依赖（与 Dockerfile ENV 同值）。
       LD_LIBRARY_PATH: /opt/oracle/instantclient_19_28
     volumes:

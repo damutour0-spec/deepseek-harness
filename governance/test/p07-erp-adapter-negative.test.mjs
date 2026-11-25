@@ -59,6 +59,8 @@ function realAdapter({ fetchImpl, settings = {}, env = {}, ...rest } = {}) {
     authorizer: createAllowAuthorizer(),
     sleep: async () => {},
     nodeEnv: 'test',
+    // task-83：本文件覆盖 legacy HTTP 写路径（SSH 程序写见 p07-erp-ssh-program.test.mjs）。
+    writeBackend: 'db-update',
     ...rest,
   });
 }

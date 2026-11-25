@@ -137,6 +137,27 @@ export interface ErpStatusUpdateResult extends ErpResultEnvelope {
   reasonCode: string;
   decision: ErpWriteDecisionView | null;
   auditEventIds: string[];
+  /** task-83：本次写实际使用的后端（`ssh-program` 默认 / 回滚 `db-update` / mock）。 */
+  writeMode?: ErpWriteMode;
+  /** task-83：SSH 程序输出安全摘要（仅 ssh-program；不含口令，stdout/stderr 单行截断）。 */
+  program?: ErpProgramSummary | null;
+}
+
+/** task-83：写后端模式（审计 `detail.writeMode` 与结果字段共用）。 */
+export type ErpWriteMode = 'ssh-program' | 'db-update' | 'mock' | 'unknown';
+
+/**
+ * task-83：Tiptop 程序（czzp003）输出摘要。
+ * 只含退出码/已识别错误码/脱敏后的单行 stdout·stderr；绝不出现 SSH 口令。
+ */
+export interface ErpProgramSummary {
+  exitCode: number | null;
+  code: string | null;
+  message: string | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  durationMs: number;
 }
 
 export interface ErpWriteDecisionView {
@@ -170,7 +191,14 @@ export interface ErpDataSource {
     targetStatus: string;
     reason: string;
     idempotencyKey: string;
-  }): Promise<{ row: ErpRawRow; changed: boolean }>;
+  }): Promise<{
+    row: ErpRawRow;
+    changed: boolean;
+    /** task-83：实际写模式（数据源 wrapper 提供；缺省由写服务按装配补）。 */
+    writeMode?: ErpWriteMode;
+    /** task-83：SSH 程序输出安全摘要。 */
+    program?: ErpProgramSummary | null;
+  }>;
   /** 可选：释放数据源资源（Oracle 连接池）；mock/http 可不实现。 */
   close?(): Promise<void>;
 }

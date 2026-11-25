@@ -7,6 +7,8 @@
 > 真实 ERP（鼎捷 GP5.1）联调、真实 DSH GUI 内 MCP 注册、外部 WORM 锚点：**NOT RUN**（见 §9）。
 > task-82（2026-11-25）：新增 **§11 Caddy /approvals 路由与 bind-mount 生效规则**（生产已由 Manager
 > restart 生效）；节点 token/config 卫生见 [node-token-hygiene.md](./node-token-hygiene.md)（建议与模板，NOT RUN）。
+> task-83（2026-11-25）：新增 **§12 ERP 写路径 SSH 程序更新**（`ERP_WRITE_BACKEND=ssh-program` 默认；
+> 真实只读探测 PASS，**真实程序写 NOT RUN**；需先放置 `erp-ssh.json` 并 pin 主机密钥）。
 
 ---
 
@@ -28,6 +30,7 @@
 | **幂等持久化**（task-81） | `governance/db/migration-v57-p07-erp-write-idempotency.sql` + `erp-write.ts` DB 幂等 store | `npm run migrate`（**先于应用**） | 缺表/DB 不可用 → 写操作 `ERP_UNAVAILABLE`（fail-closed）；无 DB 时降级内存（单实例、重启失效） |
 | **Caddy `/approvals` 路由**（task-82） | `deploy/Caddyfile.{4433,lcetron,lcetron-8443}`：`@governance` 路径增加 `/approvals*` | 修改 bind-mount 文件后**必须 `docker restart deploy-caddy-1`**；`caddy reload` 对换了 inode 的 bind-mount **不生效**（见 §11.3） | 未 restart → `/approvals` 仍落到 SPA（POST/GET 均非治理路由），审批接口不可达；ERP 写门只能容器内直连 3000 |
 | **节点 token/config 卫生**（task-82） | `docs/ops/node-token-hygiene.md`（目录迁移/ACL/轮换/停用开关/历史事件模板） | 纯文档与模板；**未改生产** | 不适用（治理建议） |
+| **SSH 程序写**（task-83，默认） | `governance/src/integrations/erp-ssh-{config,program,write}.ts`、`package.json`（`ssh2`）、`.env.prod.example` | `.env.prod` 设 `ERP_WRITE_BACKEND=ssh-program`、`ERP_SSH_*`、`ERP_SSH_HOST_KEY_SHA256`；按 §12.2 放置 `/run/secrets/erp-ssh.json`（root 0600）；重建镜像/容器 | 未放置 SecretRef/未 pin/主机密钥不匹配/SSH 失败 → **首次写** `ERP_CONFIG_INVALID` / `ERP_PROGRAM_FAILED`（读工具不受影响；**不回落 DB UPDATE/mock**）；rc=0 但回读非 4 → `ERP_PROGRAM_VERIFY_FAILED` |
 
 `policyDigest` 变化（空 DB `policy` 表下）：`pol_9b7af5593095eb7f` → `pol_3bf27f1124c14219`
 （task-69）→ **`pol_9b4b303d0e2887cd`**（task-72 新增 `erp-operator` 工具门基线行后；
@@ -1098,3 +1101,162 @@ curl -sk -o /dev/null -w 'GET /healthz = %{http_code}\n' https://eaagp.lcetron.c
 - 回滚演练（§11.4 为模板，未实跑）。
 
 > 节点侧 token/config 暴露与 MCP 停用开关见 [node-token-hygiene.md](./node-token-hygiene.md)。
+
+---
+
+## 12. ERP 写路径：SSH 程序更新 `fglrun czzp003`（task-83）
+
+> Human 2026-11-25 决策：齐套检查后的工单状态更新改为 **ERP 程序更新**，不再用 Oracle `UPDATE sfb_file`。
+> 读工具仍走 Oracle DB（§10 不变）；写链 PDP + 审批（§3.4/§3.5）+ 幂等 + 审计不变。
+> 契约：[`phase2-erp-mcp-adapter.md` §5.4](../contracts/phase2-erp-mcp-adapter.md)。
+> **真实程序写 NOT RUN**（等 Human 授权测试工单 + 第二人审批）；本节给部署/验证/回滚模板。
+
+### 12.1 目标环境与固定命令（Manager 实测）
+
+| 项 | 值 |
+|---|---|
+| ERP 主机 | `192.168.1.246:22` |
+| SSH 用户 / shell | `tiptop` / `/bin/ksh` |
+| 生产环境 | **topprod**（`. /u1/usr/profile/profile.topprod`） |
+| `fglrun` | `/u1/genero/fgl/bin/fglrun`（Genero DVM 2.40.03，profile 的 PATH 中） |
+| 程序 | `/u1/topprod/topcust/czz/42r/czzp003.42r`（等价 `fglrun c czz czzp003`） |
+| 必须允许的旧算法 | **`ssh-rsa`** 主机密钥（ssh2 `algorithms.serverHostKey` 显式包含） |
+
+固定命令模板（工单号经 `^[A-Za-z0-9_-]{1,32}$` 校验后作为单引号独立 argv；不可由外部拼接 shell）：
+
+```text
+. /u1/usr/profile/profile.topprod >/dev/null 2>&1; cd /u1/topprod/topcust/czz/42r && fglrun ./czzp003.42r '<工单号>'
+```
+
+### 12.2 SecretRef 放置 / 权限 / 轮换
+
+```bash
+# 1) 放置（Manager 执行；口令不写入仓库/镜像/.env.prod/命令行历史）
+sudo install -d -m 0750 -o root -g root /opt/eaagp/.runtime/security
+sudo install -m 0600 -o root -g root /dev/stdin /opt/eaagp/.runtime/security/erp-ssh.json <<'JSON'
+{"user":"tiptop","password":"<ERP_SSH_PASSWORD>"}
+JSON
+sudo ls -l /opt/eaagp/.runtime/security/erp-ssh.json   # 期望 -rw------- root root
+
+# 2) 容器挂载（compose 已有 ../.runtime/security:/run/secrets:ro，无需新增）
+docker exec deploy-governance-1 sh -lc 'ls -l /run/secrets/erp-ssh.json; test -r /run/secrets/erp-ssh.json && echo readable'
+
+# 3) env（.env.prod；只写引用名，不写口令）
+ERP_WRITE_BACKEND=ssh-program
+ERP_SSH_PASSWORD_SECRET=file:/run/secrets/erp-ssh.json
+ERP_SSH_HOST_KEY_SHA256=SHA256:q8zx2PV21owhzxreGOI8nfWD96Hotx4GoW8/vKoROyE
+```
+
+- **轮换**：替换 `erp-ssh.json`（保持 root 0600）→ `docker compose ... up -d --force-recreate governance`
+  （每次程序写新建 SSH 连接，无需重建 Oracle 连接池）；
+- 错误/审计/配置视图只出现 `file:/run/secrets/erp-ssh.json` 与 pin 指纹，永不出现口令；
+- `ERP_SSH_PASSWORD`（明文）出现即 `ERP_CONFIG_INVALID`，不要用普通 env 传递口令。
+
+> 2026-11-25 只读探测时该 SecretRef 文件**尚未放置**（`/opt/eaagp/.runtime/security/` 仅有
+> `erp-oracle.json`；容器内 `/run/secrets/erp-ssh.json` 不存在）。Manager 必须按本节放置后才能执行真实写。
+
+### 12.3 主机密钥 pin（不盲目 accept）
+
+```bash
+# 一次性核对（只读；从管理机执行）
+ssh-keyscan -T 15 -t rsa 192.168.1.246 | ssh-keygen -lf - -E sha256
+# 期望输出：2048 SHA256:q8zx2PV21owhzxreGOI8nfWD96Hotx4GoW8/vKoROyE 192.168.1.246 (RSA)
+```
+
+把 `SHA256:...` 写入 `.env.prod` 的 `ERP_SSH_HOST_KEY_SHA256`。实现用 `hostVerifier` 计算主机密钥 SHA256 并**精确比对**：
+
+- 未配置 pin → 首次写 `ERP_CONFIG_INVALID`（读工具不受影响）；
+- 指纹不匹配 → 连接拒绝，`ERP_PROGRAM_FAILED`（`details.reasonCode=HOST_KEY_MISMATCH`，附观测指纹供比对）；
+- **不允许** `StrictHostKeyChecking=no` 式的无条件接受；主机重装/换机器后必须重新核对并更新 pin。
+
+### 12.4 配置与部署（默认 ssh-program）
+
+| 变量 | 值 | 说明 |
+|---|---|---|
+| `ERP_ADAPTER_MODE` | `real` | 生产 |
+| `ERP_BACKEND` | `oracle-db` | 读工具仍 Oracle 直连 |
+| `ERP_WRITE_BACKEND` | `ssh-program`（默认） / `db-update`（回滚） | 写实现选择；拼写错误 fail-closed |
+| `ERP_SSH_HOST` / `ERP_SSH_PORT` | `192.168.1.246` / `22` | |
+| `ERP_SSH_USER` | `tiptop` | |
+| `ERP_SSH_PASSWORD_SECRET` | `file:/run/secrets/erp-ssh.json` | SecretRef |
+| `ERP_SSH_HOST_KEY_SHA256` | `SHA256:q8zx…` | 必须 pin |
+| `ERP_SSH_READY_TIMEOUT_MS` / `ERP_SSH_EXEC_TIMEOUT_MS` | `60000` / `60000` | 连接/执行超时 |
+
+`deploy/docker-compose.prod.yml` 通过既有 `env_file: .env.prod` 注入这些变量；`/run/secrets` 挂载沿用 §10.2，
+**无需新增挂载**。`.env.prod.example` 已给出完整块（不含口令）。
+
+### 12.5 程序输出码与映射（失败不得报成功）
+
+Manager 已实测：`E001|工单 <no> 不存在`（rc=1）、`E002|工单已作废, 不能变更状态`（rc=1）。
+**成功输出码待 Human 确认**；确认前按 rc=0 视为候选成功，但**必须回读 Oracle `sfb04='4'`**。
+
+| 程序结果 | EAAGP 返回 |
+|---|---|
+| `rc=0`、无错误码、回读 `sfb04='4'` | 成功：`changed=true` / `STATUS_CHANGED` / `writeMode=ssh-program` |
+| `rc=0`、无错误码、回读缺失/读失败/`sfb04!='4'` | `ERP_PROGRAM_VERIFY_FAILED`（不报成功） |
+| `E001\|...`（无论 rc） | `ERP_NOT_FOUND` |
+| `E002\|...`（无论 rc） | `ERP_STATUS_TRANSITION_DENIED` |
+| 其它 `Exxx\|...` | `ERP_PROGRAM_FAILED`（`UNKNOWN_PROGRAM_CODE`，fail-closed） |
+| 非零退出、无错误码 | `ERP_PROGRAM_FAILED`（`NONZERO_EXIT`） |
+| 连接/认证/主机密钥/超时/执行失败 | `ERP_PROGRAM_FAILED`（稳定 `details.reasonCode`） |
+
+审计 `erp_work_order.status_change` 的 `detail.writeMode=ssh-program`，程序相关事件带 `detail.program`
+（exitCode/错误码/单行脱敏 stdout·stderr/truncated/durationMs）；**不含口令**。
+
+### 12.6 部署后验证步骤
+
+```bash
+# 0) 单元/回归（开发机，不需要真实 ERP）
+cd governance
+node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+node --import tsx --test --test-concurrency=1 test/p07-erp-ssh-program.test.mjs
+
+# 1) 真实 SSH 只读探测（在能访问 192.168.1.246 的管理机/容器执行；不执行 czzp003）
+#    - 从 /run/secrets/erp-ssh.json 读取口令到进程环境（不落盘、不进命令行）
+#    - ssh2 密码登录 + pin 校验 + 执行：
+#        hostname; command -v fglrun; . /u1/usr/profile/profile.topprod >/dev/null 2>&1; command -v fglrun
+#    期望：hostname=erp；profile 前 command -v 为空；profile 后 /u1/genero/fgl/bin/fglrun
+
+# 2) 适配器状态（只读；不触发写）
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' deploy-governance-1 \
+  | grep -E '^(ERP_WRITE_BACKEND|ERP_SSH_HOST|ERP_SSH_PORT|ERP_SSH_USER|ERP_SSH_PASSWORD_SECRET|ERP_SSH_HOST_KEY_SHA256|ERP_SSH_READY_TIMEOUT_MS|ERP_SSH_EXEC_TIMEOUT_MS)='
+curl -sk -H "authorization: Bearer <JWT>" https://<host>:4433/api/v1/integrations/erp/adapter-status
+#    期望 writeBackend=ssh-program、writeMode=ssh-program、sshHostKeyPinned=true、无口令字段
+#    （端点只暴露模式与 pin 是否配置，不返回 host/user/SecretRef）
+
+# 3) 只读工具 smoke（不触发写）
+#    erp.query_work_order / erp.query_work_order_materials / eaagp.check_kitting(BOM) 仍走 Oracle DB
+
+# 4) 真实程序写（NOT RUN；需 Human 授权测试工单 + 第二人审批后由 Manager 执行）
+#    tools/call erp.update_work_order_status {workOrderNo:<A4>, targetStatus:"4", idempotencyKey:<唯一>, approvalId:<第二人审批>}
+#    期望：changed=true、writeMode=ssh-program、program.exitCode=0、审计 ATTEMPTED/SUCCEEDED 带 program；
+#          SELECT sfb01,sfb04 FROM sfb_file WHERE sfb01='<A4>' → 4
+#    负向（E001/E002）必须在回读/审计中 fail-closed，不得出现 SUCCEEDED。
+```
+
+### 12.7 回滚
+
+1. `.env.prod` 设 `ERP_WRITE_BACKEND=db-update`（保留同一套 PDP/审批/幂等/审计，仅写实现回到 Oracle UPDATE）；
+2. `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --force-recreate governance`；
+3. 读工具无需改动；`erp_audit_event` / `authorization_decisions` 保留（追加证据，不删行）；
+4. 如需完全停写：保持 `db-update` 同时移除写门 DB policy allow / 关闭审批（写门默认 fail-closed）；
+5. **不要**为回滚删除/改写 ERP 数据；已由程序完成的 `sfb04` 变更由业务按 ERP 流程处理。
+
+### 12.8 证据边界（2026-11-25）
+
+实际探测使用生产模块 `createSsh2ProgramClient`（临时脚本在 `governance/.tmp/`，未提交；口令只经进程环境）：
+
+```text
+WRONG_PIN=HOST_KEY_MISMATCH
+READONLY_EXIT=0
+READONLY_STDOUT="erp\n/u1/genero/fgl/bin/fglrun\n"
+READONLY_STDERR=""
+```
+
+- **真实只读探测 PASS**（Windows → `192.168.1.246:22`，ssh2 密码 + pin）：`hostname=erp`；
+  profile 前 `command -v fglrun` 空、profile 后 `/u1/genero/fgl/bin/fglrun`（`. /u1/usr/profile/profile.topprod` 生效）；
+  错误 pin 被 `HOST_KEY_MISMATCH` 拒绝（fail-closed 反证）；完整输出见
+  [task-83-ssh-readonly-evidence-2026-11-25.md](./task-83-ssh-readonly-evidence-2026-11-25.md)；
+- **fake ssh2 单测 PASS**：`p07-erp-ssh-program.test.mjs` 13/13（成功/E001/E002/未知码/超时/连接失败/注入/回读失败/审计/回滚）；
+- **真实程序写（czzp003）NOT RUN**；`ERP_SSH` SecretRef 文件在探测时未放置（见 §12.2 注）；
+- 容器构建/重建/生产 `.env.prod` 更新均 **NOT RUN**（由 Manager 在部署窗口执行）。

@@ -226,6 +226,8 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
               event: 'erp.adapter.runtime',
               erpAdapterMode: created.adapter.mode,
               erpBackend: created.adapter.backend,
+              // task-83：写实现（默认 ssh-program）；便于部署时区分程序写与 DB UPDATE 回滚。
+              erpWriteBackend: created.adapter.configView.writeBackend ?? null,
               ...guardForMode(created.adapter.mode),
             },
             'ERP MCP runtime initialized',
@@ -285,10 +287,17 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
     const active = runtime;
     const effectiveMode = active ? active.adapter.mode : guard?.adapterMode ?? null;
     const effectiveGuard = effectiveMode ? guardForMode(effectiveMode) : null;
+    const sshView = active?.adapter.configView.ssh;
     reply.header('cache-control', 'no-store');
     return reply.send({
       adapterMode: effectiveMode,
       backend: active?.adapter.backend ?? null,
+      // task-83：写实现（ssh-program 默认 / db-update 回滚）；仅暴露模式与 pin 是否配置，不含凭证。
+      writeBackend: active ? (active.adapter.configView.writeBackend ?? null) : null,
+      writeMode: active ? (active.adapter.configView.writeMode ?? null) : null,
+      sshHostKeyPinned: sshView && typeof sshView === 'object'
+        ? Boolean((sshView as { hostKeyPinned?: unknown }).hostKeyPinned)
+        : null,
       modeSource: guard?.modeSource ?? null,
       mockAllowed: effectiveGuard?.mockAllowed ?? guard?.mockAllowed ?? null,
       guardState: effectiveGuard?.guardState ?? guard?.guardState ?? null,

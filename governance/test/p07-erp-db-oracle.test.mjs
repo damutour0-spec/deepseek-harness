@@ -123,6 +123,8 @@ function oracleAdapter(options = {}) {
     secretResolver: options.secretResolver ?? SECRET_RESOLVER,
     authorizer: options.authorizer ?? createAllowAuthorizer(),
     nodeEnv: 'test',
+    // task-83：本文件保留 task-76 的 Oracle UPDATE 路径覆盖；SSH 程序写见 p07-erp-ssh-program.test.mjs。
+    writeBackend: 'db-update',
   });
   return { adapter, fake };
 }

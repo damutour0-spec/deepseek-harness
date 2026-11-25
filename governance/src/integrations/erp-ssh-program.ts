@@ -1,0 +1,537 @@
+/**
+ * EAAGP-PHASE2-P0 / task-83：SSH 程序写执行器（Tiptop `czzp003`）。
+ *
+ * 契约：docs/contracts/phase2-erp-mcp-adapter.md §5.4 / §7。
+ *
+ * 设计要点：
+ *   - 固定脚本模板（外部不可拼接 shell）：工单号先过 `^[A-Za-z0-9_-]{1,32}$`，再以**单引号独立 argv**
+ *     传给 `fglrun ./czzp003.42r`；命令里没有任何来自调用方的其它片段；
+ *   - 固定 profile + 工作目录：
+ *       `. /u1/usr/profile/profile.topprod >/dev/null 2>&1; cd /u1/topprod/topcust/czz/42r && fglrun ./czzp003.42r '<WO>'`
+ *   - 主机密钥 pin（`hostVerifier` 计算 SHA256 并精确比对）；未配置/不匹配一律 fail-closed；
+ *   - 旧算法：`serverHostKey=['ssh-rsa','rsa-sha2-256','rsa-sha2-512']`，KEX 列表含 group14-sha1/group1-sha1
+ *     （Manager 实测该主机必须允许 `ssh-rsa`）；
+ *   - 输出映射（不把未知/失败当成功）：
+ *       `E001|` → ERP_NOT_FOUND；`E002|` → ERP_STATUS_TRANSITION_DENIED；
+ *       其它 `Exxx|` / 非零退出 / 超时 / SSH 失败 → ERP_PROGRAM_FAILED；
+ *       rc=0 且无错误码 → 返回运行摘要，**由上层回读 Oracle 校验 sfb04='4'**（否则 ERP_PROGRAM_VERIFY_FAILED）；
+ *   - stdout/stderr 只保留脱敏后的一行摘要（截断），错误信息绝不含口令/原始堆栈。
+ */
+import { createHash } from 'node:crypto';
+import ssh2 from 'ssh2';
+import type { Client as SshClient, ClientChannel } from 'ssh2';
+import { ERP_ERROR_CODES, ErpError, type ErpErrorCode } from './erp-errors.js';
+import {
+  assertErpSshConfiguration,
+  parseSshCredentialPayload,
+  type ErpSshSettings,
+} from './erp-ssh-config.js';
+import type { ErpProgramSummary, SecretResolver } from './erp-types.js';
+
+/* ==================== 固定程序模板 ==================== */
+
+export const ERP_CZZP003_PROGRAM = 'czzp003.42r';
+export const ERP_CZZP003_PROGRAM_PATH = '/u1/topprod/topcust/czz/42r/czzp003.42r';
+export const ERP_SSH_TOPPROD_PROFILE = '/u1/usr/profile/profile.topprod';
+export const ERP_CZZP003_WORKDIR = '/u1/topprod/topcust/czz/42r';
+/** 工单号白名单（Manager 指定）：只允许字母/数字/下划线/连字符，1..32 位。 */
+export const ERP_PROGRAM_WORK_ORDER_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+
+/** 已确认的程序错误码（失败语义，均不报成功）。 */
+export const ERP_PROGRAM_ERROR_CODES: Readonly<Record<string, string>> = Object.freeze({
+  E001: 'PROGRAM_NOT_FOUND',
+  E002: 'PROGRAM_STATUS_TRANSITION_DENIED',
+});
+
+/**
+ * 工单号校验：拒绝空白/引号/分号/`$`/反引号/路径分隔符等一切 shell 元字符。
+ * 这是“工单号作为独立 argv”的第一道防线（第二道是单引号包裹）。
+ */
+export function assertProgramWorkOrderNo(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new ErpError(ERP_ERROR_CODES.INVALID_ARGUMENT, 'workOrderNo is required for the ERP program write');
+  }
+  const workOrderNo = value.trim();
+  if (!ERP_PROGRAM_WORK_ORDER_PATTERN.test(workOrderNo)) {
+    throw new ErpError(
+      ERP_ERROR_CODES.INVALID_ARGUMENT,
+      'workOrderNo has an unsupported format for the ERP program write (1..32 of [A-Za-z0-9_-])',
+    );
+  }
+  return workOrderNo;
+}
+
+/**
+ * 固定命令模板；唯一可变部分是已校验工单号的单引号 argv。
+ * 不做任何其它插值（profile/程序路径/工作目录都是常量）。
+ */
+export function buildCzzp003Command(workOrderNo: string): string {
+  const normalized = assertProgramWorkOrderNo(workOrderNo);
+  return `. ${ERP_SSH_TOPPROD_PROFILE} >/dev/null 2>&1; cd ${ERP_CZZP003_WORKDIR} && fglrun ./${ERP_CZZP003_PROGRAM} '${normalized}'`;
+}
+
+/* ==================== SSH 执行端口 ==================== */
+
+export type ErpSshFailureReason =
+  | 'CONNECT_FAILED'
+  | 'AUTH_FAILED'
+  | 'HOST_KEY_MISMATCH'
+  | 'TIMEOUT'
+  | 'EXEC_FAILED'
+  | 'CLOSED';
+
+export interface ErpSshErrorDetails {
+  /** pin 观测到的 SHA256（公开信息；用于运维比对，不含口令）。 */
+  observedHostKeySha256?: string | null;
+}
+
+/** SSH 层失败（稳定 reasonCode；不携带原始 message/堆栈）。 */
+export class ErpSshError extends Error {
+  readonly reasonCode: ErpSshFailureReason;
+  readonly details: ErpSshErrorDetails;
+
+  constructor(reasonCode: ErpSshFailureReason, details: ErpSshErrorDetails = {}) {
+    super(`ERP SSH ${reasonCode.toLowerCase().replace(/_/g, ' ')}`);
+    this.name = 'ErpSshError';
+    this.reasonCode = reasonCode;
+    this.details = details;
+  }
+}
+
+export interface ErpSshExecResult {
+  exitCode: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+}
+
+export interface ErpSshExecOptions {
+  timeoutMs?: number;
+}
+
+/** 可注入的 SSH 执行端口（测试用 fake；生产 `createSsh2ProgramClient`）。 */
+export interface ErpSshProgramClient {
+  exec(command: string, options?: ErpSshExecOptions): Promise<ErpSshExecResult>;
+  close(): void;
+}
+
+/** 输出采集上限（每路 16 KiB；超出标记 truncated，不再无限占用内存）。 */
+export const ERP_SSH_MAX_OUTPUT_BYTES = 16 * 1024;
+
+/** OpenSSH 风格 SHA256 指纹：`SHA256:<base64 without padding>`。 */
+export function computeHostKeyFingerprint(key: Buffer): string {
+  return `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+}
+
+const CONNECT_ERROR_LEVELS: Readonly<Record<string, ErpSshFailureReason>> = Object.freeze({
+  'client-authentication': 'AUTH_FAILED',
+  'client-timeout': 'TIMEOUT',
+  'client-socket': 'CONNECT_FAILED',
+});
+
+/**
+ * 真实 ssh2 客户端（密码认证）。
+ * 首次 `exec` 才解析 SecretRef 并建连；失败不缓存成功态；`close()` 幂等。
+ */
+export function createSsh2ProgramClient(options: {
+  settings: ErpSshSettings;
+  secretResolver: SecretResolver;
+}): ErpSshProgramClient {
+  const { settings, secretResolver } = options;
+  let client: SshClient | null = null;
+  let connecting: Promise<SshClient> | null = null;
+  let closed = false;
+  let observedHostKey: string | null = null;
+  let hostKeyMismatch = false;
+
+  async function connect(): Promise<SshClient> {
+    if (closed) throw new ErpSshError('CLOSED');
+    if (client) return client;
+    if (connecting) return connecting;
+    assertErpSshConfiguration(settings);
+    const passwordRef = settings.password;
+    if (!passwordRef) throw new ErpSshError('AUTH_FAILED');
+    const raw = await secretResolver.resolve(passwordRef);
+    const credential = parseSshCredentialPayload(raw, settings.user);
+    const expectedFingerprint = settings.hostKeySha256;
+    hostKeyMismatch = false;
+    observedHostKey = null;
+
+    const pending = new Promise<SshClient>((resolve, reject) => {
+      const next = new ssh2.Client();
+      let settled = false;
+      const fail = (reason: ErpSshFailureReason) => {
+        if (settled) return;
+        settled = true;
+        try {
+          next.end();
+        } catch {
+          /* ignore */
+        }
+        reject(new ErpSshError(reason, { observedHostKeySha256: observedHostKey }));
+      };
+      next.once('ready', () => {
+        if (settled) return;
+        if (closed) {
+          settled = true;
+          try {
+            next.end();
+          } catch {
+            /* ignore */
+          }
+          reject(new ErpSshError('CLOSED'));
+          return;
+        }
+        // 建连后的错误由各 exec 的 stream 事件处理；保留监听避免 unhandled 'error'。
+        next.on('error', () => {});
+        settled = true;
+        client = next;
+        resolve(next);
+      });
+      next.once('error', (error: unknown) => {
+        if (hostKeyMismatch) {
+          fail('HOST_KEY_MISMATCH');
+          return;
+        }
+        const level = typeof (error as { level?: unknown })?.level === 'string'
+          ? String((error as { level: string }).level)
+          : '';
+        fail(CONNECT_ERROR_LEVELS[level] ?? 'CONNECT_FAILED');
+      });
+      next.once('close', () => {
+        if (!settled) fail(hostKeyMismatch ? 'HOST_KEY_MISMATCH' : 'CONNECT_FAILED');
+      });
+      next.connect({
+        host: settings.host,
+        port: settings.port,
+        username: credential.user,
+        password: credential.password,
+        readyTimeout: settings.readyTimeoutMs,
+        // Manager 实测：该主机只提供 RSA 主机密钥，必须允许旧 `ssh-rsa`。
+        algorithms: {
+          serverHostKey: ['ssh-rsa', 'rsa-sha2-256', 'rsa-sha2-512'],
+          kex: [
+            'curve25519-sha256',
+            'curve25519-sha256@libssh.org',
+            'ecdh-sha2-nistp256',
+            'ecdh-sha2-nistp384',
+            'ecdh-sha2-nistp521',
+            'diffie-hellman-group-exchange-sha256',
+            'diffie-hellman-group14-sha256',
+            'diffie-hellman-group14-sha1',
+            'diffie-hellman-group1-sha1',
+          ],
+        },
+        hostVerifier: (key: Buffer, verify: (valid: boolean) => void) => {
+          try {
+            observedHostKey = computeHostKeyFingerprint(key);
+          } catch {
+            observedHostKey = null;
+          }
+          const accepted = expectedFingerprint !== null && observedHostKey === expectedFingerprint;
+          if (!accepted) hostKeyMismatch = true;
+          verify(accepted);
+        },
+      });
+    });
+
+    connecting = pending;
+    try {
+      return await pending;
+    } finally {
+      if (connecting === pending) connecting = null;
+    }
+  }
+
+  return {
+    async exec(command, execOptions = {}) {
+      const active = await connect();
+      const timeoutMs = execOptions.timeoutMs && execOptions.timeoutMs > 0
+        ? execOptions.timeoutMs
+        : settings.execTimeoutMs;
+      const stream = await new Promise<ClientChannel>((resolve, reject) => {
+        active.exec(command, (error, channel) => {
+          if (error) reject(new ErpSshError('EXEC_FAILED'));
+          else resolve(channel);
+        });
+      });
+
+      const stdout: Buffer[] = [];
+      const stderr: Buffer[] = [];
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
+      let truncated = false;
+
+      return await new Promise<ErpSshExecResult>((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          try {
+            stream.close();
+          } catch {
+            /* ignore */
+          }
+          try {
+            active.end();
+          } catch {
+            /* ignore */
+          }
+          client = null;
+          reject(new ErpSshError('TIMEOUT', { observedHostKeySha256: observedHostKey }));
+        }, timeoutMs);
+
+        const finish = (exitCode: number | null, signal: string | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve({
+            exitCode,
+            signal,
+            stdout: Buffer.concat(stdout).toString('utf8'),
+            stderr: Buffer.concat(stderr).toString('utf8'),
+            truncated,
+          });
+        };
+
+        stream.on('data', (chunk: Buffer) => {
+          if (stdoutBytes >= ERP_SSH_MAX_OUTPUT_BYTES) {
+            truncated = true;
+            return;
+          }
+          const room = ERP_SSH_MAX_OUTPUT_BYTES - stdoutBytes;
+          const slice = chunk.length > room ? chunk.subarray(0, room) : chunk;
+          if (chunk.length > room) truncated = true;
+          stdout.push(slice);
+          stdoutBytes += slice.length;
+        });
+        stream.stderr.on('data', (chunk: Buffer) => {
+          if (stderrBytes >= ERP_SSH_MAX_OUTPUT_BYTES) {
+            truncated = true;
+            return;
+          }
+          const room = ERP_SSH_MAX_OUTPUT_BYTES - stderrBytes;
+          const slice = chunk.length > room ? chunk.subarray(0, room) : chunk;
+          if (chunk.length > room) truncated = true;
+          stderr.push(slice);
+          stderrBytes += slice.length;
+        });
+        stream.once('error', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(new ErpSshError('EXEC_FAILED', { observedHostKeySha256: observedHostKey }));
+        });
+        stream.once('close', (code: number | null, signal: string | null) => finish(code, signal));
+      });
+    },
+    close() {
+      closed = true;
+      const active = client;
+      client = null;
+      if (active) {
+        try {
+          active.end();
+        } catch {
+          /* ignore */
+        }
+      }
+    },
+  };
+}
+
+/* ==================== 输出解析与脱敏 ==================== */
+
+const ERROR_CODE_LINE = /^E(\d{1,4})\|(.*)$/;
+const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+const CREDENTIAL_ASSIGNMENT = /\b(password|passwd|pwd)\s*[:=]\s*\S+/gi;
+
+/** 单行化 + 去控制字符 + 去 ANSI + 截断（审计/错误信息只放安全摘要）。 */
+export function sanitizeProgramText(raw: string | null | undefined, maxLength = 512): string {
+  const text = String(raw ?? '')
+    .replace(ANSI_ESCAPE, '')
+    .replace(CONTROL_CHARS, ' ')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(CREDENTIAL_ASSIGNMENT, (_match, key: string) => `${key}=***`);
+  if (text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength)}...[truncated]`;
+}
+
+/** 解析首个 `Exxx|中文消息` 行（程序错误码）。 */
+export function parseProgramErrorCode(stdout: string | null | undefined): { code: string | null; message: string | null } {
+  const lines = String(stdout ?? '').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const match = ERROR_CODE_LINE.exec(rawLine.trim());
+    if (match) return { code: `E${match[1]}`, message: sanitizeProgramText(match[2]) };
+  }
+  return { code: null, message: null };
+}
+
+export interface ErpProgramRun {
+  workOrderNo: string;
+  exitCode: number | null;
+  signal: string | null;
+  code: string | null;
+  message: string | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  durationMs: number;
+}
+
+export interface ErpProgramRunOutcome {
+  run: ErpProgramRun;
+  /** 与 `run` 同内容的安全摘要（写入审计/错误 details）。 */
+  summary: ErpProgramSummary;
+}
+
+/** 把一次执行结果转为安全摘要（不含口令；stdout/stderr 单行截断）。 */
+export function programSummaryOf(run: ErpProgramRun): ErpProgramSummary {
+  return {
+    exitCode: run.exitCode,
+    code: run.code,
+    message: run.message,
+    stdout: run.stdout,
+    stderr: run.stderr,
+    truncated: run.truncated,
+    durationMs: run.durationMs,
+  };
+}
+
+/* ==================== 程序写执行器 ==================== */
+
+export interface ErpSshProgramWriterOptions {
+  settings: ErpSshSettings;
+  secretResolver: SecretResolver;
+  /** 测试注入 fake SSH 客户端；缺省使用真实 ssh2。 */
+  sshClient?: ErpSshProgramClient;
+  now?: () => number;
+}
+
+export interface ErpSshProgramWriter {
+  readonly writeMode: 'ssh-program';
+  readonly configView: Record<string, unknown>;
+  /** 执行固定程序；失败（含未知输出码/非零退出/超时/SSH 失败）抛 ErpError，绝不返回成功。 */
+  execute(workOrderNo: string): Promise<ErpProgramRunOutcome>;
+}
+
+export function createErpSshProgramWriter(options: ErpSshProgramWriterOptions): ErpSshProgramWriter {
+  const { settings, secretResolver } = options;
+  const now = options.now ?? (() => Date.now());
+  const injectedClient = options.sshClient ?? null;
+
+  const failProgram = (
+    workOrderNo: string,
+    reasonCode: string,
+    message: string,
+    code: ErpErrorCode,
+    extra: Record<string, unknown> = {},
+  ): ErpError => new ErpError(code, message, {
+    details: { workOrderNo, reasonCode, ...extra },
+  });
+
+  return {
+    writeMode: 'ssh-program',
+    configView: {
+      host: settings.host,
+      port: settings.port,
+      user: settings.user,
+      passwordRef: settings.password ? `${settings.password.scheme}:${settings.password.name}` : null,
+      hostKeySha256: settings.hostKeySha256,
+      program: ERP_CZZP003_PROGRAM_PATH,
+    },
+    async execute(workOrderNo) {
+      const normalized = assertProgramWorkOrderNo(workOrderNo);
+      // 懒校验：读工具不受写配置缺失影响；写配置缺失 → fail-closed，不回落 DB UPDATE。
+      assertErpSshConfiguration(settings);
+      const owned = injectedClient === null;
+      const client = injectedClient ?? createSsh2ProgramClient({ settings, secretResolver });
+      const started = now();
+      let result: ErpSshExecResult;
+      try {
+        result = await client.exec(buildCzzp003Command(normalized), { timeoutMs: settings.execTimeoutMs });
+      } catch (error) {
+        const reasonCode = error instanceof ErpSshError ? error.reasonCode : 'EXEC_FAILED';
+        const observed = error instanceof ErpSshError ? error.details.observedHostKeySha256 ?? null : null;
+        throw failProgram(
+          normalized,
+          reasonCode,
+          `ERP program ${ERP_CZZP003_PROGRAM} could not complete (${reasonCode})`,
+          ERP_ERROR_CODES.PROGRAM_FAILED,
+          {
+            reason: reasonCode,
+            ...(observed ? { observedHostKeySha256: observed } : {}),
+          },
+        );
+      } finally {
+        if (owned) client.close();
+      }
+
+      const { code, message } = parseProgramErrorCode(result.stdout);
+      const durationMs = Math.max(0, now() - started);
+      const run: ErpProgramRun = {
+        workOrderNo: normalized,
+        exitCode: result.exitCode,
+        signal: result.signal,
+        code,
+        message,
+        stdout: sanitizeProgramText(result.stdout),
+        stderr: sanitizeProgramText(result.stderr),
+        truncated: result.truncated,
+        durationMs,
+      };
+      const summary = programSummaryOf(run);
+
+      // 1) 已确认的错误码：无论 rc 一律按错误处理（不信任 rc=0）。
+      if (code === 'E001') {
+        throw failProgram(
+          normalized,
+          'PROGRAM_E001_NOT_FOUND',
+          `work order ${normalized} was not found by ERP program ${ERP_CZZP003_PROGRAM} (E001)`,
+          ERP_ERROR_CODES.NOT_FOUND,
+          { program: summary, exitCode: run.exitCode },
+        );
+      }
+      if (code === 'E002') {
+        throw failProgram(
+          normalized,
+          'PROGRAM_E002_STATUS_TRANSITION_DENIED',
+          `ERP program ${ERP_CZZP003_PROGRAM} denied the status transition (E002)`,
+          ERP_ERROR_CODES.STATUS_TRANSITION_DENIED,
+          { program: summary, exitCode: run.exitCode },
+        );
+      }
+      // 2) 未知输出码 → fail-closed（成功输出码待 Human 确认；确认前不猜）。
+      if (code) {
+        throw failProgram(
+          normalized,
+          'UNKNOWN_PROGRAM_CODE',
+          `ERP program ${ERP_CZZP003_PROGRAM} returned an unrecognized output code`,
+          ERP_ERROR_CODES.PROGRAM_FAILED,
+          { program: summary, exitCode: run.exitCode },
+        );
+      }
+      // 3) 非零退出 → fail-closed（即使没有输出码）。
+      if (run.exitCode !== 0) {
+        throw failProgram(
+          normalized,
+          'NONZERO_EXIT',
+          `ERP program ${ERP_CZZP003_PROGRAM} exited with a non-zero status`,
+          ERP_ERROR_CODES.PROGRAM_FAILED,
+          { program: summary, exitCode: run.exitCode },
+        );
+      }
+      // 4) rc=0 且无错误码 → 候选成功；必须由上层回读 Oracle 校验 sfb04='4'。
+      return { run, summary };
+    },
+  };
+}
+
+/** 供上层（数据源 wrapper）复用的判定错误码类型（避免重复字符串）。 */
+export type ErpProgramErrorCode =
+  | typeof ERP_ERROR_CODES.PROGRAM_FAILED
+  | typeof ERP_ERROR_CODES.PROGRAM_VERIFY_FAILED;

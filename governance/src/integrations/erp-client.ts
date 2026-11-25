@@ -21,6 +21,13 @@ import {
   mapMaterialRow,
   mapWorkOrderRow,
 } from './erp-mapping.js';
+import {
+  loadErpWriteBackendSettings,
+  type ErpSshSettings,
+  type ErpWriteBackend,
+} from './erp-ssh-config.js';
+import { createErpSshProgramWriter, type ErpSshProgramClient } from './erp-ssh-program.js';
+import { createSshProgramErpDataSource } from './erp-ssh-write.js';
 import { createErpHttpTransport, endpointPath } from './erp-transport.js';
 import type { ErpFetchLike } from './erp-transport.js';
 import type {
@@ -28,10 +35,12 @@ import type {
   ErpDataSource,
   ErpEnvSettings,
   ErpMaterialsResult,
+  ErpProgramSummary,
   ErpRawRow,
   ErpResultEnvelope,
   ErpWorkOrder,
   ErpWorkOrderResult,
+  ErpWriteMode,
   SecretResolver,
 } from './erp-types.js';
 
@@ -49,7 +58,13 @@ export interface ErpClient {
     targetStatus: string;
     reason: string;
     idempotencyKey: string;
-  }): Promise<{ workOrder: ErpWorkOrder; changed: boolean; fixture: string | null }>;
+  }): Promise<{
+    workOrder: ErpWorkOrder;
+    changed: boolean;
+    fixture: string | null;
+    writeMode?: ErpWriteMode;
+    program?: ErpProgramSummary | null;
+  }>;
   /** 释放数据源资源（Oracle 连接池）；mock/http 为 no-op。 */
   close(): Promise<void>;
 }
@@ -143,14 +158,20 @@ function buildClient(dataSource: ErpDataSource, backend: ErpBackend): ErpClient 
     },
     async updateWorkOrderStatus(input) {
       const normalized = assertWorkOrderNo(input.workOrderNo);
-      const { row, changed } = await dataSource.updateWorkOrderStatus({
+      const { row, changed, writeMode, program } = await dataSource.updateWorkOrderStatus({
         workOrderNo: normalized,
         fromStatus: input.fromStatus,
         targetStatus: input.targetStatus,
         reason: input.reason,
         idempotencyKey: input.idempotencyKey,
       });
-      return { workOrder: mapWorkOrderRow(row), changed, fixture: fixtureOfRow(row) };
+      return {
+        workOrder: mapWorkOrderRow(row),
+        changed,
+        fixture: fixtureOfRow(row),
+        ...(writeMode ? { writeMode } : {}),
+        ...(program ? { program } : {}),
+      };
     },
     async close() {
       await dataSource.close?.();
@@ -173,6 +194,15 @@ export interface ErpClientOptions {
   fetchImpl?: ErpFetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /**
+   * task-83：写后端覆盖（缺省按 `ERP_WRITE_BACKEND`，默认 ssh-program）。
+   * `db-update` 是旧 Oracle UPDATE 回滚开关；mock 模式恒为 mock 写。
+   */
+  writeBackend?: ErpWriteBackend;
+  /** task-83：SSH 程序写配置（缺省从 env 读取）。 */
+  sshSettings?: ErpSshSettings;
+  /** task-83：测试注入 fake SSH 客户端。 */
+  sshClient?: ErpSshProgramClient;
 }
 
 /** real 模式数据源：HTTP + 认证/超时/重试/限流（联调 NOT RUN）。 */
@@ -261,8 +291,38 @@ export function createErpClient(options: ErpClientOptions): ErpClient {
   const backend = options.backend
     ?? injected?.backend
     ?? (options.settings.mode === 'real' ? 'http' : 'mock');
-  const dataSource = injected ?? createDefaultErpDataSource(options, backend);
+  const baseSource = injected ?? createDefaultErpDataSource(options, backend);
+  const dataSource = applyWriteBackend(baseSource, backend, options);
   return buildClient(dataSource, backend);
+}
+
+/**
+ * task-83：按写后端装饰读数据源。
+ *
+ *   - mock 模式：不装饰（fixture 写，绝不触达真实 ERP/SSH）；
+ *   - real + `db-update`：保持 task-76 的 Oracle UPDATE；
+ *   - real + `ssh-program`（默认）：`updateWorkOrderStatus` 改为固定 SSH 程序 + 回读校验；
+ *     读方法原样委托，SSH 配置在首次写时才校验（读工具不受写配置缺失影响）。
+ */
+export function applyWriteBackend(
+  base: ErpDataSource,
+  backend: ErpBackend,
+  options: ErpClientOptions,
+): ErpDataSource {
+  const env = options.env ?? process.env;
+  const writeSettings = options.sshSettings
+    ? { writeBackend: options.writeBackend ?? 'ssh-program', ssh: options.sshSettings }
+    : loadErpWriteBackendSettings(env);
+  const writeBackend = options.writeBackend ?? writeSettings.writeBackend;
+  if (options.settings.mode !== 'real' || backend === 'mock' || writeBackend !== 'ssh-program') {
+    return base;
+  }
+  const writer = createErpSshProgramWriter({
+    settings: writeSettings.ssh,
+    secretResolver: options.secretResolver,
+    ...(options.sshClient ? { sshClient: options.sshClient } : {}),
+  });
+  return createSshProgramErpDataSource({ base, writer });
 }
 
 /** 数据源选择（不注入 dataSource 时的默认装配）。 */

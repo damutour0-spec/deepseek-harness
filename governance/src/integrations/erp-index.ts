@@ -34,3 +34,7 @@ export * from './erp-db-sql.js';
 export * from './erp-db-oracle.js';
 export * from './erp-db-source.js';
 export * from './erp-db-kitting.js';
+// task-83：SSH 程序写（ERP_WRITE_BACKEND=ssh-program，默认）。
+export * from './erp-ssh-config.js';
+export * from './erp-ssh-program.js';
+export * from './erp-ssh-write.js';
