@@ -9,7 +9,7 @@
 //   2) 纯 Bearer RIT → 真实生产路由（`GET /api/v1/nodes`）只返回本节点；
 //   3) 真实 route-PEP（shadow）以 RIT 身份求值 → DENY 决策落 `authorization_decisions`（runtimeActor 六字段）；
 //   4) 真实 route-PEP（enforce）→ 403，拒绝落 `authz_log`（PEP/权限检查不得被绕过）；
-//   5) 非法（篡改签名/未知 kid/非法 scope）、过期、撤销（jti）、跨租户 claim → 401/403 且不进入 handler；
+//   5) 非法（篡改签名/篡改 payload 保留原签名/未知 kid/非法 scope）、过期、撤销（jti）、跨租户 claim → 401/403 且不进入 handler；
 //   6) human token 行为不变（active → 通过；非法 → 401 `{error:'unauthorized'}`）。
 //
 // 真实性边界：RIT 用进程内 Ed25519 **测试密钥**签发（非生产密钥）；「真实设备/浏览器走纯 Bearer RIT」
@@ -319,14 +319,62 @@ test('真实 route-PEP（enforce）不因纯 Bearer RIT 放行：403 且拒绝�
   }
 });
 
-test('非法 RIT：篡改签名 → 401 RUNTIME_IDENTITY_INVALID，且不进入 handler', async () => {
+test('非法 RIT：篡改签名（签名字节真实改变）→ 401 RUNTIME_IDENTITY_INVALID，且不进入 handler', async () => {
   const rit = await issueNodeRit();
   const parts = rit.token.split('.');
-  parts[2] = `${parts[2].slice(0, -1)}${parts[2].endsWith('A') ? 'B' : 'A'}`;
+  const originalSignature = parts[2];
+  // P1-7b 假失败根因：64 字节签名编码为 86 个 base64url 字符，末字符只有 2 个有效位，
+  // 翻转末字符会被解码器忽略（解码后字节完全相同 → 签名实际未变 → 服务端 200）。
+  // 因此必须翻转**中间字符**，并断言解码后的签名字节确实不同。
+  const tamperIndex = 15;
+  assert.ok(tamperIndex > 0 && tamperIndex < originalSignature.length - 1, 'tamper index must be within the signature body');
+  const originalChar = originalSignature[tamperIndex];
+  const replacementChar = originalChar === 'A' ? 'B' : 'A';
+  assert.notEqual(replacementChar, originalChar);
+  parts[2] = `${originalSignature.slice(0, tamperIndex)}${replacementChar}${originalSignature.slice(tamperIndex + 1)}`;
+
+  const originalBytes = Buffer.from(originalSignature, 'base64url');
+  const tamperedBytes = Buffer.from(parts[2], 'base64url');
+  assert.equal(originalBytes.length, 64, 'Ed25519 signature must decode to 64 bytes');
+  assert.equal(tamperedBytes.length, 64);
+  assert.equal(
+    originalBytes.equals(tamperedBytes),
+    false,
+    'tampered signature must decode to different bytes (a last-char flip would be silently ignored)',
+  );
+
   const before = probeCalls;
   const response = await inject(PROBE_URL, parts.join('.'));
   assert.equal(response.statusCode, 401, response.body);
   assert.equal(bodyOf(response)?.error?.code, 'RUNTIME_IDENTITY_INVALID');
+  assert.equal(probeCalls, before, 'rejected token must not reach the handler');
+});
+
+test('非法 RIT：篡改 payload（扩展 exp 与 scope）但保留原签名 → 401 验签失败，且不进入 handler', async () => {
+  const rit = await issueNodeRit();
+  const parts = rit.token.split('.');
+  const originalPayloadSegment = parts[1];
+  const originalSignature = parts[2];
+  const payload = JSON.parse(Buffer.from(originalPayloadSegment, 'base64url').toString('utf8'));
+  const tamperedPayload = {
+    ...payload,
+    // 提权 + 续期：若验签被绕过，这两项足以让越权 token 进入 handler（scope 为已登记 scope，exp 仍在有效期内）。
+    scope: [...payload.scope, 'knowledge.retrieve'],
+    exp: payload.exp + 3600,
+  };
+  parts[1] = Buffer.from(JSON.stringify(tamperedPayload), 'utf8').toString('base64url');
+  assert.notEqual(parts[1], originalPayloadSegment, 'payload segment must actually change');
+  assert.equal(parts[2], originalSignature, 'signature segment must be preserved');
+  assert.equal(
+    Buffer.from(parts[1], 'base64url').equals(Buffer.from(originalPayloadSegment, 'base64url')),
+    false,
+    'tampered payload must decode to different bytes',
+  );
+
+  const before = probeCalls;
+  const response = await inject(PROBE_URL, parts.join('.'));
+  assert.equal(response.statusCode, 401, response.body);
+  assert.equal(bodyOf(response)?.error?.code, 'RUNTIME_IDENTITY_INVALID', 'payload change must fail signature verification');
   assert.equal(probeCalls, before, 'rejected token must not reach the handler');
 });
 
