@@ -202,6 +202,12 @@ curl -sS -X POST "$GOV/api/v1/integrations/erp/mcp" \
    `false`/空串/未设置/其它拼写一律拒绝（`ERP_MOCK_FORBIDDEN_IN_PRODUCTION`）；
 4. real 模式不受 mock 守卫影响，但仍要求 `ERP_BASE_URL` + `ERP_AUTH_TYPE` + SecretRef。
 
+> **已知限制（task-71 实测发现，未在本卡修复）**：`ERP_AUTH_TYPE=apikey` 经**环境变量**配置时，
+> 默认 `ERP_API_KEY_HEADER='x-api-key'` 会被 `assertNoPlaintextCredentialField` 误判为明文凭证 →
+> `ERP_CONFIG_INVALID: erpConfig.auth.apiKeyHeader must be a SecretRef`。真机窗口在后续修复前
+> 请使用 `basic` / `oauth2`（SecretRef 形态可正常工作），不要把 header 写成 SecretRef 绕过（会发送错误头名）。
+> 该问题不影响 mock 守卫、也不影响本 runbook 的 mock E2E 窗口。
+
 **未豁免（标准硬化态）**：治理面仍能启动（runtime 懒构造），首次 MCP 调用返回：
 
 ```json
