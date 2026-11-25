@@ -209,10 +209,17 @@ const AUTHORIZATION_DECISION_INSERT = `INSERT INTO authorization_decisions
 /**
  * 持久化 Decision 证据（shadow 与 enforce 都写，便于逐路由对比）。
  * `environment` 存 PEP 运行信息：mode／routeId／旧调用者结果／差异；不覆盖真实 reasonCode。
+ *
+ * P1-7（契约 §5）：`environment.runtimeActor` 记录审计 actor 六字段 + `requestId`。
+ *   - 运行侧请求（RIT 认证）由调用点把 `req.runtimeIdentity.runtimeActor` 挂到请求上；
+ *   - 纯 human 控制台路由没有 runtime identity，此时 runtimeActor 为 null（不是缺字段，
+ *     而是该决策本来就不属于运行侧）。
  */
 export async function recordRouteDecision(db: RouteSecurityDb, req: FastifyRequest, result: RoutePepResult): Promise<void> {
   const decision = result.decision;
   if (!decision) return;
+  const attached = (req as any).runtimeIdentity?.runtimeActor ?? null;
+  const runtimeActor = attached ?? runtimeActorOfPrincipal(result.principal);
   const environment = {
     pepMode: result.mode,
     routeId: result.routeId,
@@ -221,6 +228,8 @@ export async function recordRouteDecision(db: RouteSecurityDb, req: FastifyReque
     diff: result.diff,
     cacheHit: result.cacheHit,
     cacheKey: decision.cacheKey,
+    requestId: routeRequestIdSafe(req),
+    runtimeActor,
   };
   await db.query(AUTHORIZATION_DECISION_INSERT, [
     decision.decisionId,
@@ -245,6 +254,32 @@ export async function recordRouteDecision(db: RouteSecurityDb, req: FastifyReque
 function routeRequestIdSafe(req: FastifyRequest): string {
   const id = (req as any).id;
   return typeof id === 'string' && id ? id : 'route-pep';
+}
+
+/**
+ * 从 PDP Principal 投影审计 actor（六字段）。只有带 `runtimeBinding` 的 node/service 才有
+ * 运行时身份；human 控制台决策返回 null（运行侧审计不适用）。
+ */
+function runtimeActorOfPrincipal(principal: AuthzPrincipal | null): {
+  runtimeIdentity: string;
+  tenantId: string;
+  sessionId: string | null;
+  taskId: string | null;
+  grantId: string | null;
+  delegatedBy: string | null;
+} | null {
+  if (!principal || !principal.runtimeBinding) return null;
+  const identity = typeof principal.attributes?.runtimeIdentity === 'string'
+    ? principal.attributes.runtimeIdentity
+    : `${principal.kind}:${principal.subjectId}`;
+  return {
+    runtimeIdentity: identity,
+    tenantId: principal.selectedTenantId ?? principal.tenantIds[0] ?? '',
+    sessionId: principal.runtimeBinding.sessionId,
+    taskId: null,
+    grantId: null,
+    delegatedBy: null,
+  };
 }
 
 /** 把 PEP 失败／DENY 投影为统一拒绝（沿用 route-security 的错误码与拒绝审计）。 */

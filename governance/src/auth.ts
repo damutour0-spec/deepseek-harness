@@ -11,6 +11,8 @@ import {
   PLATFORM_ADMIN_ROLES, TENANT_ADMIN_ROLES, ROUTE_SECURITY,
   auditRouteAllow, authorizeRouteOrDeny, denyRoute, routeRequestId, parseBoundedLimit,
 } from './route-security.js';
+// P1-7：Runtime Identity（机器身份）端点。注册放在认证模块内，避免修改禁止范围 `index.ts`。
+import { registerRuntimeIdentityRoutes } from './runtime-identity/routes.js';
 
 export { verifyToken } from './auth-tokens.js';
 
@@ -345,4 +347,14 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     const { rows } = await pool.query('SELECT * FROM org_sync_run ORDER BY id DESC LIMIT $1', [parsedLimit]);
     return rows;
   });
+
+  /**
+   * P1-7 Runtime Identity（RIT）端点：POST /api/v1/runtime/identity/token、
+   * GET /api/v1/runtime/identity/keys、POST /api/v1/runtime/identity/revoke。
+   *
+   * 为什么在这里注册（不是 index.ts）：本卡硬约束禁止修改 `index.ts`，但 RIT 是生产
+   * 必须可达的认证端点；认证模块同时承担 human SSO 与 machine identity，语义一致。
+   * 三个端点各自做主体校验（节点 mTLS / 服务身份 / 管理员）与审计，不复用 human JWT 会话。
+   */
+  registerRuntimeIdentityRoutes(app, pool);
 }

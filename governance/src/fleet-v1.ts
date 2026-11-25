@@ -15,6 +15,9 @@ import { turnErrorOf } from './task-run-turn-error.js';
 import { releaseTaskRunLeaseBinding, TASK_TERMINAL_RELEASE_REASONS } from './delivery/lease-occupancy.js';
 // P0-5b：节点 capability 上报规范化（ONTOLOGY gate 事实源；见 delivery/capabilities.ts）。
 import { normalizeNodeCapabilities } from './delivery/capabilities.js';
+// P1-7：节点/运行时心跳接入 Runtime Identity（RIT 优先；过渡开关见 runtime-identity/pep.ts）。
+import { attachRuntimeIdentityToRequest, authorizeRuntimeOperation } from './runtime-identity/pep.js';
+import { recordRuntimeAuditEvent } from './runtime-identity/audit.js';
 
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
@@ -562,6 +565,26 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/nodes/:id/heartbeat', async (req, reply) => {
     const { id } = req.params as any;
     const b = (req.body ?? {}) as any;
+    // P1-7：心跳是运行侧操作。RIT 存在时验证并交叉校验 nodeId；无 RIT 按 RUNTIME_IDENTITY_MODE
+    // 处理（默认 shadow 兼容 P0 节点；enforce 下 401 RUNTIME_IDENTITY_REQUIRED）。
+    const runtimeAuthorization = await authorizeRuntimeOperation(req as any, {
+      db: pool,
+      audience: 'eaagp-gateway',
+      action: 'runtime.node.heartbeat',
+      resource: `node:${String(id)}`,
+      requireIdentity: true,
+      requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
+    });
+    attachRuntimeIdentityToRequest(req as any, runtimeAuthorization);
+    if (!runtimeAuthorization.allowed) {
+      const failure = runtimeAuthorization.error!;
+      return reply.code(failure.status).send({ error: { code: failure.code, message: failure.message, ...(failure.details ? { details: failure.details } : {}) } });
+    }
+    if (runtimeAuthorization.identity?.nodeId && runtimeAuthorization.identity.nodeId !== id) {
+      return fail(reply, 409, 'RUNTIME_DELEGATION_MISMATCH', 'runtime identity node does not match the heartbeat target', {
+        tokenNodeId: runtimeAuthorization.identity.nodeId, targetNodeId: id,
+      });
+    }
     // P0-5b：capabilities 是 additive 字段；旧节点不发送时保持既有心跳语义（不清空历史记录）。
     // 只接受数组；非数组/非法项被规范化丢弃（未知能力名保留，gate 只识别已知名）。
     const capabilities = normalizeNodeCapabilities(b.capabilities);
@@ -572,6 +595,22 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         [id, JSON.stringify(capabilities)],
       );
     if (!rows[0]) return fail(reply, 404, 'NODE_NOT_FOUND', 'node not found');
+    // P1-7：RIT 路径写运行侧审计（六字段；心跳无会话 → session/task/grant 为 null）。DB 不可用即 fail-closed。
+    if (runtimeAuthorization.identity) {
+      try {
+        await recordRuntimeAuditEvent(pool, {
+          runtimeActor: runtimeAuthorization.runtimeActor!,
+          action: 'runtime.node.heartbeat',
+          resource: `node:${id}`,
+          outcome: 'PERMIT',
+          reasonCode: 'HEARTBEAT_ACCEPTED',
+          requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
+          details: { capabilityCount: Array.isArray(capabilities) ? capabilities.length : null },
+        });
+      } catch {
+        return reply.code(503).send({ error: { code: 'RUNTIME_AUDIT_UNAVAILABLE', message: 'runtime audit persistence failed; heartbeat rejected', requestId: (req as any).id ?? null } });
+      }
+    }
     return rows[0];
   });
 
@@ -618,11 +657,49 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/runtime-instances/:id/heartbeat', async (req, reply) => {
     const { id } = req.params as any;
     const b = req.body as any;
+    // P1-7：同节点心跳——运行侧操作优先使用 RIT；RIT 的 nodeId 必须拥有实例归属。
+    const runtimeAuthorization = await authorizeRuntimeOperation(req as any, {
+      db: pool,
+      audience: 'eaagp-gateway',
+      action: 'runtime.instance.heartbeat',
+      resource: `runtime-instance:${String(id)}`,
+      requireIdentity: true,
+      requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
+    });
+    attachRuntimeIdentityToRequest(req as any, runtimeAuthorization);
+    if (!runtimeAuthorization.allowed) {
+      const failure = runtimeAuthorization.error!;
+      return reply.code(failure.status).send({ error: { code: failure.code, message: failure.message, ...(failure.details ? { details: failure.details } : {}) } });
+    }
+    if (runtimeAuthorization.identity?.nodeId) {
+      const owner = await pool.query('SELECT node_id FROM runtime_instance WHERE id=$1', [id]);
+      const ownerNodeId = owner.rows[0] ? String(owner.rows[0].node_id) : null;
+      if (ownerNodeId && ownerNodeId !== runtimeAuthorization.identity.nodeId) {
+        return fail(reply, 409, 'RUNTIME_DELEGATION_MISMATCH', 'runtime identity node does not own the runtime instance', {
+          tokenNodeId: runtimeAuthorization.identity.nodeId, instanceNodeId: ownerNodeId, instanceId: id,
+        });
+      }
+    }
     const { rows } = await pool.query(
       'UPDATE runtime_instance SET observed_artifact_id=$2, observed_digest=$3, status=$4, accept_new_tasks=$5, last_heartbeat=now() WHERE id=$1 RETURNING *',
       [id, b.observedArtifactId ?? null, b.observedDigest ?? null, b.status ?? 'ready', b.acceptNewTasks ?? false],
     );
     if (!rows[0]) return fail(reply, 404, 'INSTANCE_NOT_FOUND', 'instance not found');
+    if (runtimeAuthorization.identity) {
+      try {
+        await recordRuntimeAuditEvent(pool, {
+          runtimeActor: runtimeAuthorization.runtimeActor!,
+          action: 'runtime.instance.heartbeat',
+          resource: `runtime-instance:${id}`,
+          outcome: 'PERMIT',
+          reasonCode: 'HEARTBEAT_ACCEPTED',
+          requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
+          details: { status: b.status ?? 'ready', acceptNewTasks: b.acceptNewTasks ?? false },
+        });
+      } catch {
+        return reply.code(503).send({ error: { code: 'RUNTIME_AUDIT_UNAVAILABLE', message: 'runtime audit persistence failed; heartbeat rejected', requestId: (req as any).id ?? null } });
+      }
+    }
     return rows[0];
   });
 

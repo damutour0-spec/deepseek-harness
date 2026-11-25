@@ -40,7 +40,44 @@ export interface AuthzPrincipal {
     credentialId: string;
     authenticatedAt: string;
   };
-  runtimeBinding: null;
+  runtimeBinding: AuthzRuntimeBinding | null;
+}
+
+/**
+ * P1-7（契约 §4）：RIT 认证通过后由服务端填写的运行身份绑定。
+ * P0 恒为 `null`；P1-7 起 node/service 的 RIT 路径必须非空（证明「哪个节点/资源/会话在代办」）。
+ * 该对象只来自已验签的 RIT + SessionManifest 派生，不接受请求体自报。
+ */
+export interface AuthzRuntimeBinding {
+  nodeId: string | null;
+  resourceId: string;
+  sessionId: string | null;
+  manifestDigest: string | null;
+  revocationEpoch: number;
+}
+
+const AUTHN_METHODS: readonly AuthnMethod[] = Object.freeze([
+  'sso',
+  'mtls',
+  'service-credential',
+  'runtime-attestation',
+  'dsh-resource-attestation',
+]);
+
+/** 服务端注入的 `auth.runtimeBinding`（P1-7 `runtime-identity/pep.ts` 产出）；形状不合法 → null。 */
+function runtimeBindingOfAuth(auth: any): AuthzRuntimeBinding | null {
+  const raw = auth?.runtimeBinding;
+  if (!raw || typeof raw !== 'object') return null;
+  const resourceId = isNonEmptyString(raw.resourceId) ? raw.resourceId.trim() : null;
+  const revocationEpoch = positiveInt(raw.revocationEpoch);
+  if (!resourceId || revocationEpoch === null) return null;
+  return {
+    nodeId: isNonEmptyString(raw.nodeId) ? raw.nodeId.trim() : null,
+    resourceId,
+    sessionId: isNonEmptyString(raw.sessionId) ? raw.sessionId.trim() : null,
+    manifestDigest: isNonEmptyString(raw.manifestDigest) ? raw.manifestDigest.trim() : null,
+    revocationEpoch,
+  };
 }
 
 export interface AuthzObligations {
@@ -304,12 +341,17 @@ export function buildPrincipal(
   const resolvedRoles = kind === 'human' && tenantAwareContext && tenantIds.length === 0 ? [] : roles;
   const attributes: Record<string, unknown> = {};
   if (Array.isArray(auth?.orgPositionIds)) attributes.orgPositionIds = uniqueStrings(auth.orgPositionIds);
+  // P1-7：RIT 认证上下文附带 runtimeIdentity（审计/诊断用；授权仍只看 roles/policy）。
+  if (isNonEmptyString(auth?.runtimeIdentity)) attributes.runtimeIdentity = auth.runtimeIdentity.trim();
 
-  const method: AuthnMethod = kind === 'node' || kind === 'service'
-    ? 'mtls'
-    : kind === 'runtime'
-      ? 'runtime-attestation'
-      : 'sso';
+  const requestedMethod = auth?.authnMethod as AuthnMethod | undefined;
+  const method: AuthnMethod = requestedMethod && AUTHN_METHODS.includes(requestedMethod)
+    ? requestedMethod
+    : kind === 'node' || kind === 'service'
+      ? 'mtls'
+      : kind === 'runtime'
+        ? 'runtime-attestation'
+        : 'sso';
 
   return {
     schemaVersion: PRINCIPAL_SCHEMA_VERSION,
@@ -328,7 +370,7 @@ export function buildPrincipal(
       credentialId: `${method}:${subjectId}`,
       authenticatedAt: isNonEmptyString(options.authenticatedAt) ? options.authenticatedAt : new Date().toISOString(),
     },
-    runtimeBinding: null,
+    runtimeBinding: runtimeBindingOfAuth(auth),
   };
 }
 
@@ -430,14 +472,30 @@ export async function evaluateDecision(
   }
 
   let matched: any[] = [];
-  if (principal.roles.length > 0) {
+  /**
+   * P1-7：RIT 身份**不得**自带 roles（claims 禁止 `roles`/`isAdmin`），否则运行侧主体
+   * 永远 `NO_ROLE_ASSIGNMENT`，DB policy 无法指向节点/服务。这里把匹配面从「仅角色」
+   * 扩到「角色 + runtime identity subject（如 `runtime:node:node-001`）」：
+   *   - 只对带 `runtimeBinding`（即 RIT 认证通过）的主体生效，human 路径零变化；
+   *   - 内置基线仍只按角色匹配（本函数不把 subjectId 注入 roles）；
+   *   - 没有对应 policy 行仍默认 DENY，不引入任何隐式放行。
+   */
+  const policySubjects = [...principal.roles];
+  if (principal.runtimeBinding) {
+    // node/service 的 `subjectId` 是节点/服务 id；RIT 的审计身份是 `runtime:<kind>:<id>`。
+    // 两种写法都允许被 policy 直接指向（仍然没有对应行即 DENY）。
+    for (const candidate of [principal.subjectId, principal.attributes?.runtimeIdentity]) {
+      if (isNonEmptyString(candidate) && !policySubjects.includes(candidate)) policySubjects.push(candidate);
+    }
+  }
+  if (policySubjects.length > 0) {
     const { rows } = await db.query(
       `SELECT id, effect, data_scope FROM policy
        WHERE subject = ANY($1)
          AND $2 LIKE replace(resource, '*', '%')
          AND (action = '*' OR action = $3)
          AND (data_scope IS NULL OR data_scope = '*' OR data_scope = $4)`,
-      [principal.roles, resource, action, scope],
+      [policySubjects, resource, action, scope],
     );
     matched = rows;
   }
@@ -459,7 +517,7 @@ export async function evaluateDecision(
     reasonCode = 'EXPLICIT_ALLOW';
   } else {
     effect = 'DENY';
-    reasonCode = principal.roles.length > 0 ? 'NO_MATCHING_POLICY' : 'NO_ROLE_ASSIGNMENT';
+    reasonCode = policySubjects.length > 0 ? 'NO_MATCHING_POLICY' : 'NO_ROLE_ASSIGNMENT';
   }
 
   const selectedTenantId = input.selectedTenantId ?? principal.selectedTenantId;

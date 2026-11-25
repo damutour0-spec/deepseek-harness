@@ -12,8 +12,9 @@
  *   - 凭证只以 `SecretRef` 形式出现（见 `erp-secret.ts`），类型层面不出现明文口令字段。
  */
 
-export type ErpAdapterMode = 'mock' | 'real';
+import type { RuntimeActor } from '../runtime-identity/audit.js';
 
+export type ErpAdapterMode = 'mock' | 'real';
 export type ErpActorKind = 'human' | 'node' | 'service' | 'runtime';
 
 /** 调用者身份：由服务端认证上下文注入，不接受请求体自报（与 PDP `buildPrincipal` 口径一致）。 */
@@ -22,6 +23,19 @@ export interface ErpActor {
   kind: ErpActorKind;
   tenantId: string;
   roles?: string[];
+  /**
+   * P1-7：RIT 认证上下文附带的运行身份绑定（nodeId/resourceId/sessionId/manifestDigest/revocationEpoch）。
+   * 传入后 `buildPrincipal` 会填 `AuthzPrincipal.runtimeBinding`（P1 起运行侧必须非空）。
+   */
+  runtimeBinding?: {
+    nodeId: string | null;
+    resourceId: string;
+    sessionId: string | null;
+    manifestDigest: string | null;
+    revocationEpoch: number;
+  } | null;
+  /** P1-7：审计 `runtimeIdentity`（`runtime:<kind>:<id>`）；仅 RIT 路径有值。 */
+  runtimeIdentity?: string | null;
 }
 
 /** 工单头（sfb_file 映射；Q1 生产订单 = sfb_file）。 */
@@ -424,6 +438,12 @@ export interface ErpAuditEventInput {
   policyDigest?: string;
   idempotencyKey?: string;
   requestId?: string;
+  /**
+   * P1-7（契约 §5）：运行侧审计 actor 六字段。
+   * `tenantId` 取 `actor.tenantId`；`delegatedBy` 只能来自服务端 SessionManifest 派生。
+   * 未接 RIT 的 legacy 路径为 null（`erp_audit_event` 对应列留空，不伪造代办）。
+   */
+  runtimeActor?: RuntimeActor | null;
 }
 
 export interface ErpAuditRecord {

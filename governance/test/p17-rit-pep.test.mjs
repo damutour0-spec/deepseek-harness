@@ -1,0 +1,549 @@
+// EAAGP-PHASE2-P1 / P1-7：PEP 接入（HTTP 级）——RIT 下发 + MCP 网关 + ERP 工具门 + 审计。
+//
+// 覆盖契约验收：
+//   RI-02/03/04/05/06/08/09/12 + 签发/公钥/撤销端点 + 过渡开关（默认 deny legacy）。
+//   - PEP 时序：scope 预检先于 PDP（被拒时不产生 authorization_decisions / erp_audit_event）；
+//   - admin JWT 在运行侧默认 401 RUNTIME_LEGACY_JWT_FORBIDDEN 并留拒绝审计；
+//   - 成功工具调用写 runtime_audit_event / erp_audit_event / authorization_decisions.environment。
+//
+// 测试密钥为进程内 Ed25519 测试密钥（**非**生产密钥）；ERP 使用 mock 适配器（非真机）。
+import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
+import { createServer } from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
+import EmbeddedPostgres from 'embedded-postgres';
+import { Client, Pool } from 'pg';
+import Fastify from 'fastify';
+import { migrations } from '../db/migrations.mjs';
+import { registerGateway } from '../src/gateway.ts';
+import { normalizePolicy } from '../src/gateway-policy.ts';
+import { registerErpMcpRoutes } from '../src/integrations/erp-mcp-http.ts';
+import { ERP_MOCK_FIXTURE_IDS } from '../src/integrations/erp-fixtures.ts';
+import {
+  registerRuntimeIdentityRoutes,
+  RUNTIME_IDENTITY_TOKEN_PATH,
+  RUNTIME_IDENTITY_KEYS_PATH,
+  RUNTIME_IDENTITY_REVOKE_PATH,
+  issueRuntimeIdentity,
+  loadRuntimeIdentityKeyring,
+  signRuntimeIdentityToken,
+  decodeRuntimeIdentityToken,
+} from '../src/runtime-identity/index.ts';
+import { issueToken as issueHumanToken } from '../src/auth-tokens.ts';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DB = 'mfg_p17_runtime_identity_pep_test';
+const USER = 'mfg';
+const PASS = 'mfg';
+const PG_DIR = join(HERE, `../.pgdata-test-p17-rit-pep-${process.pid}`);
+const ERP_PATH = '/api/v1/integrations/erp/mcp';
+
+const KEY = generateKeyPairSync('ed25519');
+const PRIVATE_PEM = KEY.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+const PUBLIC_PEM = KEY.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+const JWT_SECRET = 'p17-pep-test-secret-'.padEnd(32, 'x');
+
+const RUNTIME_ENV_KEYS = [
+  'RUNTIME_IDENTITY_PRIVATE_KEY', 'RUNTIME_IDENTITY_PUBLIC_KEY', 'RUNTIME_IDENTITY_KEY_PURPOSE',
+  'RUNTIME_IDENTITY_MODE', 'RUNTIME_IDENTITY_LEGACY_JWT', 'RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE',
+  'RUNTIME_IDENTITY_VERIFICATION_KEYS', 'AUTH_DISABLED', 'JWT_SECRET', 'ERP_ADAPTER_MODE', 'NODE_ENV',
+];
+const savedEnv = Object.fromEntries(RUNTIME_ENV_KEYS.map((key) => [key, process.env[key]]));
+
+const gatewayPolicy = normalizePolicy({ mcp: { default: 'deny', allow: ['erp:*'] } });
+
+let epg;
+let client;
+let pool;
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+}
+
+async function applyFiles(db, files) {
+  const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
+  for (const file of files) {
+    const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
+    for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
+      await db.query(statement);
+    }
+  }
+}
+
+function setRuntimeEnv(overrides = {}) {
+  process.env.AUTH_DISABLED = 'false';
+  process.env.JWT_SECRET = JWT_SECRET;
+  process.env.NODE_ENV = 'test';
+  process.env.ERP_ADAPTER_MODE = 'mock';
+  process.env.RUNTIME_IDENTITY_PRIVATE_KEY = PRIVATE_PEM;
+  process.env.RUNTIME_IDENTITY_KEY_PURPOSE = 'runtime-identity';
+  process.env.RUNTIME_IDENTITY_MODE = 'enforce';
+  process.env.RUNTIME_IDENTITY_LEGACY_JWT = 'deny';
+  delete process.env.RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE;
+  delete process.env.RUNTIME_IDENTITY_VERIFICATION_KEYS;
+  Object.assign(process.env, overrides);
+}
+
+async function issueNodeRit(overrides = {}) {
+  return issueRuntimeIdentity(pool, {
+    kind: 'node',
+    nodeId: 'node-001',
+    resourceId: 'dsh-a1',
+    requestedScope: ['erp.tool.invoke', 'knowledge.retrieve', 'context.resolve'],
+    ttlSeconds: 300,
+    env: process.env,
+    ...overrides,
+  });
+}
+
+function buildApp(targetPool) {
+  const app = Fastify({ logger: false });
+  // 模拟 index.ts 的 onRequest：mTLS 节点身份（测试用受信头注入，不走真实证书）。
+  app.addHook('onRequest', async (req) => {
+    const raw = req.headers['x-test-auth'];
+    if (typeof raw === 'string' && raw) req.auth = JSON.parse(raw);
+  });
+  registerGateway(app, targetPool, { policy: gatewayPolicy });
+  registerErpMcpRoutes(app, targetPool, { env: { ...process.env, ERP_ADAPTER_MODE: 'mock' }, nodeEnv: 'test' });
+  registerRuntimeIdentityRoutes(app, targetPool, { env: process.env });
+  return app;
+}
+
+async function jsonRpc(app, body, headers = {}) {
+  return app.inject({ method: 'POST', url: ERP_PATH, payload: body, headers: { 'content-type': 'application/json', ...headers } });
+}
+
+function toolCall(workOrderNo) {
+  return {
+    jsonrpc: '2.0',
+    id: 17,
+    method: 'tools/call',
+    params: { name: 'erp.query_work_order', arguments: { workOrderNo } },
+  };
+}
+
+before(async () => {
+  const port = await freePort();
+  epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
+  await epg.initialise();
+  await epg.start();
+  await epg.createDatabase(DB);
+  client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  await client.connect();
+  await applyFiles(client, migrations);
+  await client.query(`
+    INSERT INTO node (id, name, tenant_id, status, enrollment_status, revocation_epoch) VALUES
+      ('node-001','node one','tenant-a','active','enrolled',1),
+      ('node-b','node b','tenant-b','active','enrolled',1)
+  `);
+  // P1-7：运行身份策略直接指向 runtime identity subject（RIT 不得自带 roles）。
+  await client.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect)
+     VALUES ('runtime:node:node-001','erp-tool:*','erp.tool.invoke',NULL,'allow')`,
+  );
+  pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  setRuntimeEnv();
+});
+
+after(async () => {
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  await pool?.end().catch(() => {});
+  try { await client?.end(); } catch { /* ignore */ }
+  await epg?.stop().catch(() => {});
+});
+
+test('POST /runtime/identity/token issues a RIT for the enrolled node and audits it', async () => {
+  const app = buildApp(pool);
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: RUNTIME_IDENTITY_TOKEN_PATH,
+      payload: { nodeId: 'node-001', resourceId: 'dsh-a1', requestedScope: ['erp.tool.invoke'], ttlSeconds: 60 },
+      headers: { 'x-test-auth': JSON.stringify({ nodeId: 'node-001', tenantId: 'tenant-a' }) },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json();
+    assert.ok(body.token);
+    assert.equal(body.kid, loadRuntimeIdentityKeyring({ env: process.env }).active.kid);
+    assert.equal(body.scope.length, 1);
+    assert.equal(body.tenantId, 'tenant-a');
+    const decoded = decodeRuntimeIdentityToken(body.token);
+    assert.equal(decoded.payload.kind, 'node');
+    assert.equal(decoded.payload.exp - decoded.payload.iat, 60);
+    assert.equal(response.headers['cache-control'], 'no-store');
+
+    const audit = (await pool.query(
+      "SELECT * FROM runtime_audit_event WHERE action='runtime.identity.issue' ORDER BY occurred_at DESC LIMIT 1",
+    )).rows[0];
+    assert.ok(audit, 'issuance must be audited');
+    assert.equal(audit.runtime_identity, 'runtime:node:node-001');
+    assert.equal(audit.tenant_id, 'tenant-a');
+    assert.equal(audit.outcome, 'PERMIT');
+    assert.equal(audit.details.jti, body.jti);
+    // 审计不含 token 明文
+    assert.equal(JSON.stringify(audit.details).includes(body.token), false);
+  } finally {
+    await app.close();
+  }
+});
+
+test('human admin cannot mint a RIT by default (admin JWT is not a runtime identity)', async () => {
+  const app = buildApp(pool);
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: RUNTIME_IDENTITY_TOKEN_PATH,
+      payload: { nodeId: 'node-001', resourceId: 'dsh-a1', requestedScope: ['erp.tool.invoke'] },
+      headers: {
+        authorization: `Bearer ${issueHumanToken('00002018', { env: { JWT_SECRET }, now: Date.now() })}`,
+        'x-test-auth': JSON.stringify({ userId: '00002018', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' }),
+      },
+    });
+    assert.equal(response.statusCode, 403, response.body);
+    assert.equal(response.json().error.code, 'RUNTIME_IDENTITY_NOT_NODE');
+  } finally {
+    await app.close();
+  }
+});
+
+test('GET /runtime/identity/keys publishes public keys only', async () => {
+  const app = buildApp(pool);
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: RUNTIME_IDENTITY_KEYS_PATH,
+      headers: { 'x-test-auth': JSON.stringify({ nodeId: 'node-001', tenantId: 'tenant-a' }) },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json();
+    assert.ok(Array.isArray(body.keys) && body.keys.length >= 1);
+    assert.equal(body.keys[0].alg, 'EdDSA');
+    assert.equal(body.keys[0].purpose, 'runtime-identity');
+    assert.equal(JSON.stringify(body).includes('PRIVATE'), false);
+    assert.equal(JSON.stringify(body).includes(PUBLIC_PEM), false); // 只输出 base64url DER，不回显 PEM
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-08: admin JWT on the runtime tool gate is 401 RUNTIME_LEGACY_JWT_FORBIDDEN (default deny)', async () => {
+  const app = buildApp(pool);
+  try {
+    const adminJwt = issueHumanToken('00002018', { env: { JWT_SECRET }, now: Date.now() });
+    const response = await jsonRpc(app, toolCall(ERP_MOCK_FIXTURE_IDS.KITTED), {
+      authorization: `Bearer ${adminJwt}`,
+      'x-test-auth': JSON.stringify({ userId: '00002018', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' }),
+    });
+    assert.equal(response.statusCode, 401, response.body);
+    const body = response.json();
+    assert.equal(body.error.data.code, 'RUNTIME_LEGACY_JWT_FORBIDDEN');
+
+    const audit = (await pool.query(
+      "SELECT * FROM runtime_audit_event WHERE reason_code='RUNTIME_LEGACY_JWT_FORBIDDEN' ORDER BY occurred_at DESC LIMIT 1",
+    )).rows[0];
+    assert.ok(audit, 'legacy JWT attempt must be audited');
+    assert.match(audit.runtime_identity, /^legacy-human-jwt:/);
+    assert.equal(audit.outcome, 'DENY');
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audit writes', async () => {
+  const app = buildApp(pool);
+  try {
+    const rit = (await issueNodeRit({ requestedScope: ['knowledge.retrieve'] })).token;
+    const decisionsBefore = Number((await pool.query('SELECT count(*)::int AS n FROM authorization_decisions')).rows[0].n);
+    const erpAuditBefore = Number((await pool.query('SELECT count(*)::int AS n FROM erp_audit_event')).rows[0].n);
+
+    const response = await jsonRpc(app, toolCall(ERP_MOCK_FIXTURE_IDS.KITTED), { authorization: `Bearer ${rit}` });
+    assert.equal(response.statusCode, 403, response.body);
+    assert.equal(response.json().error.data.code, 'RUNTIME_IDENTITY_SCOPE_DENIED');
+
+    assert.equal(Number((await pool.query('SELECT count(*)::int AS n FROM authorization_decisions')).rows[0].n), decisionsBefore,
+      'scope precheck must run before PDP (no decision row)');
+    assert.equal(Number((await pool.query('SELECT count(*)::int AS n FROM erp_audit_event')).rows[0].n), erpAuditBefore,
+      'scope precheck must run before tool execution (no ERP audit row)');
+    // 拒绝本身仍留运行侧审计
+    const denial = (await pool.query(
+      "SELECT * FROM runtime_audit_event WHERE reason_code='RUNTIME_IDENTITY_SCOPE_DENIED' ORDER BY occurred_at DESC LIMIT 1",
+    )).rows[0];
+    assert.ok(denial);
+    assert.equal(denial.runtime_identity, 'runtime:node:node-001');
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-09: authorized RIT tool call writes the six audit fields into decisions + erp_audit_event', async () => {
+  const app = buildApp(pool);
+  try {
+    const rit = (await issueNodeRit()).token;
+    const response = await jsonRpc(app, toolCall(ERP_MOCK_FIXTURE_IDS.KITTED), { authorization: `Bearer ${rit}` });
+    assert.equal(response.statusCode, 200, response.body);
+    const body = response.json();
+    assert.equal(body.result.isError, false, JSON.stringify(body));
+    assert.equal(body.result.structuredContent.workOrder.workOrderNo, ERP_MOCK_FIXTURE_IDS.KITTED);
+
+    const decision = (await pool.query(
+      `SELECT * FROM authorization_decisions
+       WHERE subject='node-001' AND action='erp.tool.invoke' AND resource LIKE 'erp-tool:%'
+       ORDER BY decided_at DESC LIMIT 1`,
+    )).rows[0];
+    assert.ok(decision, 'tool gate decision must be recorded');
+    assert.equal(decision.decision, 'PERMIT');
+    assert.equal(decision.subject_kind, 'node');
+    const environment = typeof decision.environment === 'string' ? JSON.parse(decision.environment) : decision.environment;
+    assert.ok(environment.requestId);
+    assert.deepEqual(environment.runtimeActor, {
+      runtimeIdentity: 'runtime:node:node-001',
+      tenantId: 'tenant-a',
+      sessionId: null,
+      taskId: null,
+      grantId: null,
+      delegatedBy: null,
+    });
+
+    const audit = (await pool.query(
+      "SELECT * FROM erp_audit_event WHERE event_type='erp.query_work_order' AND work_order_no=$1 ORDER BY sequence DESC LIMIT 1",
+      [ERP_MOCK_FIXTURE_IDS.KITTED],
+    )).rows[0];
+    assert.ok(audit, 'ERP audit event must be persisted');
+    assert.equal(audit.runtime_identity, 'runtime:node:node-001');
+    assert.equal(audit.tenant_id, 'tenant-a');
+    assert.equal(audit.session_id, null);
+    assert.equal(audit.task_id, null);
+    assert.equal(audit.grant_id, null);
+    assert.equal(audit.delegated_by, null);
+    // 工具门 Decision 与 ERP 审计交叉可追溯（契约 §14.4）
+    assert.match(String(audit.decision_id), /^dec_/);
+    assert.equal(audit.decision_id, environment.pdpDecisionId);
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-12: runtime audit storage unavailable fails the gateway check closed (503)', async () => {
+  const failingPool = {
+    query: async (text, values) => {
+      if (/INSERT INTO runtime_audit_event/.test(String(text))) throw new Error('audit store down');
+      return pool.query(text, values);
+    },
+  };
+  const app = buildApp(failingPool);
+  try {
+    const rit = (await issueNodeRit()).token;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/gateway/mcp/check',
+      payload: { server: 'erp', tool: 'query_work_order', sessionId: 'ses-x' },
+      headers: { authorization: `Bearer ${rit}` },
+    });
+    assert.equal(response.statusCode, 503, response.body);
+    assert.equal(response.json().error.code, 'RUNTIME_AUDIT_UNAVAILABLE');
+  } finally {
+    await app.close();
+  }
+});
+
+test('gateway MCP check accepts a valid RIT and writes runtime_audit_event', async () => {
+  const app = buildApp(pool);
+  try {
+    const rit = (await issueNodeRit()).token;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/gateway/mcp/check',
+      payload: { server: 'erp', tool: 'query_work_order', sessionId: 'ses-p17' },
+      headers: { authorization: `Bearer ${rit}` },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.json().allowed, true);
+    const audit = (await pool.query(
+      "SELECT * FROM runtime_audit_event WHERE action='gateway.mcp' AND outcome='PERMIT' ORDER BY occurred_at DESC LIMIT 1",
+    )).rows[0];
+    assert.ok(audit);
+    assert.equal(audit.runtime_identity, 'runtime:node:node-001');
+    assert.equal(audit.tenant_id, 'tenant-a');
+    assert.equal(audit.session_id, null);
+    assert.equal(audit.grant_id, null);
+    assert.equal(audit.delegated_by, null);
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-04: a tenant-b RIT cannot select tenant-a on the gateway check', async () => {
+  const app = buildApp(pool);
+  try {
+    const rit = (await issueNodeRit({ nodeId: 'node-b', resourceId: 'dsh-b1' })).token;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/gateway/mcp/check',
+      payload: { server: 'erp', tool: 'query_work_order', tenantId: 'tenant-a' },
+      headers: { authorization: `Bearer ${rit}` },
+    });
+    assert.equal(response.statusCode, 403, response.body);
+    assert.equal(response.json().error.code, 'RUNTIME_IDENTITY_TENANT_MISMATCH');
+    const denial = (await pool.query(
+      "SELECT * FROM runtime_audit_event WHERE reason_code='RUNTIME_IDENTITY_TENANT_MISMATCH' ORDER BY occurred_at DESC LIMIT 1",
+    )).rows[0];
+    assert.ok(denial, 'cross-tenant rejection must be audited');
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-03: a runtime-resolve token replayed at the gateway is rejected (audience mismatch)', async () => {
+  const app = buildApp(pool);
+  try {
+    const keyring = loadRuntimeIdentityKeyring({ env: process.env });
+    const now = Math.floor(Date.now() / 1000);
+    const resolveToken = signRuntimeIdentityToken({
+      iss: 'eaagp-governance', sub: 'runtime:node:node-001', aud: 'eaagp-runtime-resolve',
+      iat: now, nbf: now, exp: now + 300, jti: `rit_resolveOnly_${now}`,
+      tenantId: 'tenant-a', nodeId: 'node-001', resourceId: 'dsh-a1', kind: 'node',
+      scope: ['erp.tool.invoke'], revocationEpoch: 1,
+    }, { keyring }).token;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/gateway/mcp/check',
+      payload: { server: 'erp', tool: 'query_work_order' },
+      headers: { authorization: `Bearer ${resolveToken}` },
+    });
+    assert.equal(response.statusCode, 401, response.body);
+    assert.equal(response.json().error.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-05: revoked jti and stale epoch are rejected on the gateway check', async () => {
+  const app = buildApp(pool);
+  try {
+    const issued = await issueNodeRit({ jti: `rit_pepRevoke_${Date.now()}` });
+    await pool.query(
+      `INSERT INTO runtime_identity_revocation (jti, tenant_id, node_id, subject, reason, revoked_by, expires_at)
+       VALUES ($1,'tenant-a','node-001',$2,'pep test','tester', now() + interval '10 minutes')`,
+      [issued.jti, issued.claims.sub],
+    );
+    const revoked = await app.inject({
+      method: 'POST',
+      url: '/gateway/mcp/check',
+      payload: { server: 'erp', tool: 'query_work_order' },
+      headers: { authorization: `Bearer ${issued.token}` },
+    });
+    assert.equal(revoked.statusCode, 401, revoked.body);
+    assert.equal(revoked.json().error.code, 'RUNTIME_IDENTITY_REVOKED');
+
+    // 整节点撤销：epoch+1 → 旧 token 401 EPOCH_STALE（测试后恢复 epoch，避免影响其他用例）
+    const before = Number((await pool.query("SELECT revocation_epoch FROM node WHERE id='node-001'")).rows[0].revocation_epoch);
+    const rit = (await issueNodeRit({ jti: `rit_pepEpoch_${Date.now()}` })).token;
+    await pool.query("UPDATE node SET revocation_epoch=$1 WHERE id='node-001'", [before + 1]);
+    try {
+      const stale = await app.inject({
+        method: 'POST',
+        url: '/gateway/mcp/check',
+        payload: { server: 'erp', tool: 'query_work_order' },
+        headers: { authorization: `Bearer ${rit}` },
+      });
+      assert.equal(stale.statusCode, 401, stale.body);
+      assert.equal(stale.json().error.code, 'RUNTIME_IDENTITY_EPOCH_STALE');
+    } finally {
+      await pool.query("UPDATE node SET revocation_epoch=$1 WHERE id='node-001'", [before]);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('enforce mode without any runtime identity is 401 RUNTIME_IDENTITY_REQUIRED', async () => {
+  const app = buildApp(pool);
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/gateway/mcp/check',
+      payload: { server: 'erp', tool: 'query_work_order' },
+      headers: { 'x-test-auth': JSON.stringify({ nodeId: 'node-001', tenantId: 'tenant-a' }) },
+    });
+    assert.equal(response.statusCode, 401, response.body);
+    assert.equal(response.json().error.code, 'RUNTIME_IDENTITY_REQUIRED');
+  } finally {
+    await app.close();
+  }
+});
+
+test('POST /runtime/identity/revoke: admin revokes a jti and a whole node (epoch+1)', async () => {
+  const app = buildApp(pool);
+  const adminAuth = JSON.stringify({ userId: '00002018', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' });
+  try {
+    const issued = await issueNodeRit({ jti: `rit_httpRevoke_${Date.now()}` });
+    const byJti = await app.inject({
+      method: 'POST',
+      url: RUNTIME_IDENTITY_REVOKE_PATH,
+      payload: { jti: issued.jti, tenantId: 'tenant-a', reason: 'operator revoke' },
+      headers: { 'x-test-auth': adminAuth },
+    });
+    assert.equal(byJti.statusCode, 200, byJti.body);
+    assert.equal(byJti.json().revoked, true);
+    const row = (await pool.query('SELECT * FROM runtime_identity_revocation WHERE jti=$1', [issued.jti])).rows[0];
+    assert.ok(row);
+    assert.equal(row.reason, 'operator revoke');
+    assert.equal(row.revoked_by, '00002018');
+
+    const epochBefore = Number((await pool.query("SELECT revocation_epoch FROM node WHERE id='node-b'")).rows[0].revocation_epoch);
+    const byNode = await app.inject({
+      method: 'POST',
+      url: RUNTIME_IDENTITY_REVOKE_PATH,
+      payload: { nodeId: 'node-b', reason: 'node compromised' },
+      headers: { 'x-test-auth': adminAuth },
+    });
+    assert.equal(byNode.statusCode, 200, byNode.body);
+    assert.equal(byNode.json().revocationEpoch, epochBefore + 1);
+    const audit = (await pool.query(
+      "SELECT * FROM runtime_audit_event WHERE action='runtime.identity.revoke' ORDER BY occurred_at DESC LIMIT 2",
+    )).rows;
+    assert.equal(audit.length, 2);
+    assert.ok(audit.every((event) => event.outcome === 'PERMIT'));
+  } finally {
+    await app.close();
+  }
+});
+
+test('non-admin cannot revoke; tenant admin is limited to its own tenant', async () => {
+  const app = buildApp(pool);
+  try {
+    const humanAuth = JSON.stringify({ userId: 'u-plain', roles: ['viewer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' });
+    const denied = await app.inject({
+      method: 'POST',
+      url: RUNTIME_IDENTITY_REVOKE_PATH,
+      payload: { jti: 'rit_nonAdmin0000001' },
+      headers: { 'x-test-auth': humanAuth },
+    });
+    assert.equal(denied.statusCode, 403, denied.body);
+
+    const tenantAdminA = JSON.stringify({ userId: 'u-ta', roles: ['tenant-admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' });
+    const crossTenant = await app.inject({
+      method: 'POST',
+      url: RUNTIME_IDENTITY_REVOKE_PATH,
+      payload: { nodeId: 'node-b' },
+      headers: { 'x-test-auth': tenantAdminA },
+    });
+    assert.equal(crossTenant.statusCode, 403, crossTenant.body);
+    assert.equal(crossTenant.json().error.code, 'RUNTIME_IDENTITY_TENANT_MISMATCH');
+  } finally {
+    await app.close();
+  }
+});

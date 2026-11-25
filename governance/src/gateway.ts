@@ -13,6 +13,9 @@ import {
   type DshVersionLock,
 } from './dsh-version-policy.js';
 import { requireUser, singleTenant, tenantScope } from './fleet-auth.js';
+import { RUNTIME_IDENTITY_TOOL_INVOKE_SCOPES } from './runtime-identity/claims.js';
+import { attachRuntimeIdentityToRequest, authorizeRuntimeOperation } from './runtime-identity/pep.js';
+import { recordRuntimeAuditEvent } from './runtime-identity/audit.js';
 
 // 对 payload 按字段路径（点分隔）递归脱敏
 function maskPath(obj: any, path: string): any {
@@ -193,7 +196,8 @@ function principalOf(req: any): string {
 /** check 类接口沿用原有 actor 回退值 'gateway'（未注入身份的进程内调用）；有身份时记真实主体。 */
 function checkActorOf(req: any): string {
   const auth = req?.auth ?? {};
-  return String(auth.userId ?? auth.serviceId ?? auth.nodeId ?? 'gateway');
+  // P1-7：RIT 认证后 auth.runtimeIdentity 是权威运行身份（审计可按 runtime identity 聚合）。
+  return String(auth.runtimeIdentity ?? auth.userId ?? auth.serviceId ?? auth.nodeId ?? 'gateway');
 }
 
 const authDisabled = () => process.env.AUTH_DISABLED === 'true';
@@ -660,6 +664,36 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
       });
     }
     // TC-GW-P1-02：同 egress，tenantId 以认证上下文为准；PEP 现有调用只带 sessionId，不受影响。
+    //
+    // P1-7（契约 §4/§6）：MCP 工具门是运行侧操作，RIT 优先；admin JWT 默认被拒
+    // （`RUNTIME_IDENTITY_LEGACY_JWT=deny`，human JWT 只用于控制台）。无 RIT 时按
+    // `RUNTIME_IDENTITY_MODE` 处理（shadow 兼容 P0，enforce 一律 401 RUNTIME_IDENTITY_REQUIRED）。
+    const claimedTenantId = typeof b.tenantId === 'string' && b.tenantId.trim() ? b.tenantId.trim() : null;
+    const claimedSessionId = typeof b.sessionId === 'string' && b.sessionId.trim() ? b.sessionId.trim() : null;
+    const runtimeAuthorization = await authorizeRuntimeOperation(req as any, {
+      db: pool,
+      audience: 'eaagp-gateway',
+      action: 'gateway.mcp',
+      resource: `mcp:${String(b.server ?? b.runtimeToolName)}:${String(b.tool ?? 'unknown')}`,
+      requiredAnyScope: RUNTIME_IDENTITY_TOOL_INVOKE_SCOPES,
+      expectedTenantId: claimedTenantId,
+      sessionId: claimedSessionId,
+      // 既有语义：网关的 sessionId 只是声明值（sessionVerified=false），不强制 SessionManifest。
+      sessionBinding: 'optional',
+      requestId,
+    });
+    attachRuntimeIdentityToRequest(req as any, runtimeAuthorization);
+    if (!runtimeAuthorization.allowed) {
+      const failure = runtimeAuthorization.error!;
+      return reply.code(failure.status).send({
+        error: {
+          code: failure.code,
+          message: failure.message,
+          requestId,
+          ...(failure.details ? { details: failure.details } : {}),
+        },
+      });
+    }
     let scope: CheckScope;
     try {
       scope = resolveCheckScope(req, b);
@@ -689,6 +723,30 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
       return reply.code(503).send({
         error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
       });
+    }
+    if (runtimeAuthorization.identity) {
+      // P1-7：RIT 路径运行侧审计（六字段）。写入失败 → 不返回 allow（契约 RI-12 fail-closed）。
+      try {
+        await recordRuntimeAuditEvent(pool, {
+          runtimeActor: runtimeAuthorization.runtimeActor!,
+          action: 'gateway.mcp',
+          resource: `mcp:${decision.server ?? 'unknown'}:${decision.tool ?? 'unknown'}`,
+          outcome: decision.allowed ? 'PERMIT' : 'DENY',
+          reasonCode: decision.reason,
+          requestId,
+          details: {
+            claimedSessionId: scope.claimedSessionId ?? null,
+            claimedTenantId: scope.claimedTenantId ?? null,
+            tenantId: scope.tenantId ?? null,
+            tenantSource: scope.tenantSource ?? null,
+            matchedRule: decision.matchedRule ?? null,
+          },
+        });
+      } catch {
+        return reply.code(503).send({
+          error: { code: 'RUNTIME_AUDIT_UNAVAILABLE', message: 'runtime audit persistence failed; request denied', requestId },
+        });
+      }
     }
     if (!decision.allowed) {
       return reply.code(403).send({

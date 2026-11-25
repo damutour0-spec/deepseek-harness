@@ -23,6 +23,7 @@
 import { digestContent } from '../compiler.js';
 import { buildPrincipal, evaluateDecision } from '../pdp.js';
 import { appendErpAudit } from './erp-audit.js';
+import type { RuntimeActor } from '../runtime-identity/audit.js';
 import { assertWorkOrderNo, type ErpClient } from './erp-client.js';
 import { ERP_ERROR_CODES, ErpError, isErpError, toErpError } from './erp-errors.js';
 import { assertAllowedTargetStatus, ERP_RELEASABLE_WORK_ORDER_STATUSES } from './erp-mapping.js';
@@ -81,7 +82,15 @@ export function assertErpActor(actor: ErpActor | undefined | null): ErpActor {
     throw new ErpError(ERP_ERROR_CODES.INVALID_ARGUMENT, `actor.kind must be one of ${ACTOR_KINDS.join('/')}`);
   }
   const roles = Array.isArray(actor.roles) ? actor.roles.filter((role): role is string => typeof role === 'string') : [];
-  return { subjectId, tenantId, kind: actor.kind, roles };
+  return {
+    subjectId,
+    tenantId,
+    kind: actor.kind,
+    roles,
+    // P1-7：RIT 运行绑定透传（缺失保持 undefined，legacy/human 行为不变）。
+    ...(actor.runtimeBinding ? { runtimeBinding: actor.runtimeBinding } : {}),
+    ...(actor.runtimeIdentity ? { runtimeIdentity: actor.runtimeIdentity } : {}),
+  };
 }
 
 export function assertIdempotencyKey(value: unknown): string {
@@ -109,8 +118,13 @@ export interface ErpPdpAuthorizerOptions {
  * task-68：导出给工具级授权复用，避免两份投影语义漂移。
  */
 export function principalAuthContext(actor: ErpActor): Record<string, unknown> {
-  if (actor.kind === 'node') return { nodeId: actor.subjectId, tenantId: actor.tenantId, roles: actor.roles ?? [] };
-  if (actor.kind === 'service') return { serviceId: actor.subjectId, serviceTenantId: actor.tenantId, roles: actor.roles ?? [] };
+  // P1-7：RIT 路径把 runtimeBinding/runtimeIdentity 带进 PDP Principal（不接受请求体自报）。
+  const runtime = {
+    ...(actor.runtimeBinding ? { runtimeBinding: actor.runtimeBinding } : {}),
+    ...(actor.runtimeIdentity ? { runtimeIdentity: actor.runtimeIdentity } : {}),
+  };
+  if (actor.kind === 'node') return { nodeId: actor.subjectId, tenantId: actor.tenantId, roles: actor.roles ?? [], ...runtime };
+  if (actor.kind === 'service') return { serviceId: actor.subjectId, serviceTenantId: actor.tenantId, roles: actor.roles ?? [], ...runtime };
   if (actor.kind === 'runtime') {
     return {
       kind: 'runtime',
@@ -118,6 +132,7 @@ export function principalAuthContext(actor: ErpActor): Record<string, unknown> {
       tenantIds: [actor.tenantId],
       defaultTenantId: actor.tenantId,
       roles: actor.roles ?? [],
+      ...runtime,
     };
   }
   return {
@@ -634,6 +649,8 @@ export interface ErpStatusUpdateInput {
   idempotencyKey: string;
   approvalId?: string | null;
   requestId?: string;
+  /** P1-7：RIT 审计 actor 六字段（写事件 `erp_audit_event` expand 列）。 */
+  runtimeActor?: RuntimeActor | null;
 }
 
 export interface ErpWriteService {
@@ -716,6 +733,8 @@ export function createErpWriteService(deps: ErpWriteServiceDeps): ErpWriteServic
     decisionId: event.decision?.decisionId,
     policyVersion: event.decision?.policyVersion,
     policyDigest: event.decision?.policyDigest,
+    // P1-7：actor 六字段（legacy/human 写路径为 null，列留空，不伪造代办）。
+    runtimeActor: event.input.runtimeActor ?? null,
     detail: {
       fromStatus: event.fromStatus ?? null,
       toStatus: event.toStatus ?? null,

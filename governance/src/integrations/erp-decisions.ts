@@ -29,6 +29,7 @@
  */
 import { digestContent } from '../compiler.js';
 import { buildPrincipal, evaluateDecision } from '../pdp.js';
+import type { RuntimeActor } from '../runtime-identity/audit.js';
 import { ERP_WRITE_ACTION, principalAuthContext } from './erp-write.js';
 import { ERP_ERROR_CODES, ErpError } from './erp-errors.js';
 import type {
@@ -115,6 +116,8 @@ export interface ErpDecisionRecordInput {
   resource?: string;
   requestHash?: string | null;
   obligations?: Record<string, unknown> | null;
+  /** P1-7：RIT 认证上下文的审计 actor 六字段（写进 `environment.runtimeActor`）。 */
+  runtimeActor?: RuntimeActor | null;
 }
 
 export interface ErpDecisionRecordResult {
@@ -142,6 +145,8 @@ function environmentOf(input: ErpDecisionRecordInput): Record<string, unknown> {
     reasonCode: input.reasonCode,
     pdpDecisionId: input.decisionId ?? null,
     requestId: input.requestId,
+    // P1-7（契约 §5）：运行侧决策必须带 actor 六字段；human 控制台/未接 RIT 时为 null。
+    runtimeActor: input.runtimeActor ?? null,
   };
 }
 

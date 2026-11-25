@@ -120,6 +120,14 @@ export const ERP_AUDIT_CHAIN_ID = 'audit-erp';
 export const ERP_AUDIT_EVENT_TABLE = 'erp_audit_event';
 /** 链创世 hash（与 `audit-chain.ts` 同值；第一条事件 prev=创世）。 */
 export const ERP_AUDIT_GENESIS_HASH = `sha256:${'0'.repeat(64)}`;
+/**
+ * P1-7：链哈希版本。
+ *   - v1（历史行，`hash_version=1`）：不含 actor 六字段扩展列 —— 升级后历史链仍可验证；
+ *   - v2（新事件）：把 `runtime_identity/session_id/task_id/grant_id/delegated_by` 纳入 chain_hash，
+ *     篡改这 5 列会被 `verifyChain()` 发现。
+ * 版本号落库（migration-v59 的 `hash_version` 列），因此读取时无歧义。
+ */
+export const ERP_AUDIT_HASH_VERSION = 2;
 /** ERP 审计事件类型（与 `ERP_MCP_TOOL_DEFINITIONS` 的五类动作一致）。 */
 export const ERP_AUDIT_EVENT_TYPES: readonly ErpAuditEventInput['type'][] = Object.freeze([
   'erp.query_work_order',
@@ -175,6 +183,14 @@ export interface ErpAuditEventRow {
   payload_hash: string;
   prev_chain_hash: string;
   chain_hash: string;
+  /** P1-7：运行侧审计 actor 六字段（tenant_id 已有；legacy 路径为空）。 */
+  runtime_identity?: string | null;
+  session_id?: string | null;
+  task_id?: string | null;
+  grant_id?: string | null;
+  delegated_by?: string | null;
+  /** P1-7：链哈希版本（1=历史公式；2=含六字段扩展列）。 */
+  hash_version?: number | null;
   detail: Record<string, unknown> | null;
   created_at?: string | Date;
 }
@@ -255,9 +271,16 @@ function chainHashOf(row: {
   policyDigest: string | null;
   payloadHash: string;
   prevChainHash: string;
+  /** 1 = 历史公式（不含六字段扩展列）；2 = 含扩展列。 */
+  hashVersion?: number;
+  runtimeIdentity?: string | null;
+  sessionId?: string | null;
+  taskId?: string | null;
+  grantId?: string | null;
+  delegatedBy?: string | null;
   detail: Record<string, unknown>;
 }): string {
-  return digestContent({
+  const base = {
     chainId: row.chainId,
     eventId: row.eventId,
     sequence: row.sequence,
@@ -278,6 +301,17 @@ function chainHashOf(row: {
     payloadHash: row.payloadHash,
     prevChainHash: row.prevChainHash,
     detail: row.detail,
+  };
+  if ((row.hashVersion ?? 1) < 2) return digestContent(base);
+  return digestContent({
+    ...base,
+    hashVersion: 2,
+    // v2：六字段扩展列（null 也参与 hash，禁止用「置空」绕过链校验）。
+    runtimeIdentity: row.runtimeIdentity ?? null,
+    sessionId: row.sessionId ?? null,
+    taskId: row.taskId ?? null,
+    grantId: row.grantId ?? null,
+    delegatedBy: row.delegatedBy ?? null,
   });
 }
 
@@ -302,6 +336,12 @@ function rowChainHash(row: ErpAuditEventRow): string {
     policyDigest: row.policy_digest ?? null,
     payloadHash: String(row.payload_hash),
     prevChainHash: String(row.prev_chain_hash),
+    hashVersion: Number(row.hash_version ?? 1),
+    runtimeIdentity: row.runtime_identity ?? null,
+    sessionId: row.session_id ?? null,
+    taskId: row.task_id ?? null,
+    grantId: row.grant_id ?? null,
+    delegatedBy: row.delegated_by ?? null,
     detail: (row.detail ?? {}) as Record<string, unknown>,
   });
 }
@@ -309,8 +349,9 @@ function rowChainHash(row: ErpAuditEventRow): string {
 const AUDIT_INSERT = `INSERT INTO ${ERP_AUDIT_EVENT_TABLE}
   (event_id, chain_id, sequence, tenant_id, occurred_at, actor_type, actor_id, event_type, outcome,
    reason_code, adapter_mode, work_order_no, idempotency_key, request_id, decision_id, policy_version,
-   policy_digest, payload_hash, prev_chain_hash, chain_hash, detail)
-  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+   policy_digest, payload_hash, prev_chain_hash, chain_hash, detail,
+   runtime_identity, session_id, task_id, grant_id, delegated_by, hash_version)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
   ON CONFLICT (event_id) DO NOTHING
   RETURNING event_id, sequence`;
 
@@ -334,6 +375,12 @@ function toRecord(event: ErpAuditEventInput): {
   policyVersion: string;
   policyDigest: string | null;
   payloadHash: string;
+  hashVersion: number;
+  runtimeIdentity: string | null;
+  sessionId: string | null;
+  taskId: string | null;
+  grantId: string | null;
+  delegatedBy: string | null;
   detail: Record<string, unknown>;
 } {
   if (!event || typeof event !== 'object') {
@@ -370,6 +417,16 @@ function toRecord(event: ErpAuditEventInput): {
     policyVersion: isNonEmptyString(event.policyVersion) ? event.policyVersion.trim() : '',
     policyDigest,
     payloadHash: erpAuditPayloadHash(event),
+    // P1-7：新事件使用 v2 链哈希（把 actor 六字段扩展列纳入 chain_hash）。
+    hashVersion: ERP_AUDIT_HASH_VERSION,
+    // P1-7：actor 六字段（tenantId 走 actor.tenantId；delegatedBy 只能服务端派生）。
+    runtimeIdentity: typeof event.runtimeActor?.runtimeIdentity === 'string' && event.runtimeActor.runtimeIdentity.trim()
+      ? event.runtimeActor.runtimeIdentity.trim()
+      : null,
+    sessionId: isNonEmptyString(event.runtimeActor?.sessionId) ? event.runtimeActor!.sessionId!.trim() : null,
+    taskId: isNonEmptyString(event.runtimeActor?.taskId) ? event.runtimeActor!.taskId!.trim() : null,
+    grantId: isNonEmptyString(event.runtimeActor?.grantId) ? event.runtimeActor!.grantId!.trim() : null,
+    delegatedBy: isNonEmptyString(event.runtimeActor?.delegatedBy) ? event.runtimeActor!.delegatedBy!.trim() : null,
     detail: (event.detail ?? {}) as Record<string, unknown>,
   };
 }
@@ -492,6 +549,12 @@ export function createDbErpAuditSink(
             policyDigest: record.policyDigest,
             payloadHash: record.payloadHash,
             prevChainHash,
+            hashVersion: record.hashVersion,
+            runtimeIdentity: record.runtimeIdentity,
+            sessionId: record.sessionId,
+            taskId: record.taskId,
+            grantId: record.grantId,
+            delegatedBy: record.delegatedBy,
             detail: record.detail,
           });
           const inserted = await client.query(AUDIT_INSERT, [
@@ -516,6 +579,12 @@ export function createDbErpAuditSink(
             prevChainHash,
             chainHash,
             JSON.stringify(record.detail),
+            record.runtimeIdentity,
+            record.sessionId,
+            record.taskId,
+            record.grantId,
+            record.delegatedBy,
+            record.hashVersion,
           ]);
           if (inserted.rows.length > 0) {
             return { eventId: String(inserted.rows[0].event_id), sequence: Number(inserted.rows[0].sequence) };

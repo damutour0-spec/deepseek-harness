@@ -39,6 +39,12 @@ import { ERP_MCP_HTTP_PATH, createErpMcpServer, toJsonRpcError, type ErpMcpServe
 import { ERP_ERROR_CODES, ErpError, toErpError } from './erp-errors.js';
 import { createDenyAllErpWriteAuthorizer, createPdpErpWriteAuthorizer } from './erp-write.js';
 import type { ErpActor, ErpAuditSink, ErpDataSource, ErpWriteAuthorizer } from './erp-types.js';
+import {
+  authorizeRuntimeOperation,
+  attachRuntimeIdentityToRequest,
+} from '../runtime-identity/pep.js';
+import { runtimeBindingOf, type RuntimeIdentityContext } from '../runtime-identity/authority.js';
+import type { RuntimeActor } from '../runtime-identity/audit.js';
 
 export { ERP_MCP_HTTP_PATH };
 
@@ -137,6 +143,50 @@ export function erpActorFromAuth(auth: unknown): ErpActor | null {
   const userId = readString('userId');
   if (!userId) return null;
   return { subjectId: userId, tenantId, kind: context.kind === 'runtime' ? 'runtime' : 'human', roles };
+}
+
+/**
+ * RIT → ERP actor（P1-7）。节点身份的 subject 是 nodeId；服务身份取 `runtime:service:<id>` 的 id。
+ * roles 为空：身份不得自带授权结论，工具门仍由 PDP 按 DB policy 求值。
+ */
+export function erpActorFromRuntimeIdentity(identity: RuntimeIdentityContext): ErpActor {
+  const serviceId = identity.runtimeIdentity.startsWith('runtime:service:')
+    ? identity.runtimeIdentity.slice('runtime:service:'.length)
+    : identity.runtimeIdentity;
+  return {
+    subjectId: identity.nodeId ?? serviceId,
+    kind: identity.kind,
+    tenantId: identity.tenantId,
+    roles: [],
+    // 契约 §4：P1-7 起运行侧 PDP Principal 的 runtimeBinding 必须非空。
+    runtimeBinding: runtimeBindingOf(identity),
+    runtimeIdentity: identity.runtimeIdentity,
+  };
+}
+
+/** 判断一条 JSON-RPC 消息/批次是否包含 `tools/call`（只有工具调用需要运行身份）。 */
+function containsToolCall(body: unknown): boolean {
+  if (Array.isArray(body)) return body.some((item) => containsToolCall(item));
+  return !!body && typeof body === 'object' && (body as { method?: unknown }).method === 'tools/call';
+}
+
+function toolCallArgsOf(body: unknown): Record<string, unknown> {
+  if (Array.isArray(body)) {
+    for (const item of body) {
+      const args = toolCallArgsOf(item);
+      if (Object.keys(args).length > 0) return args;
+    }
+    return {};
+  }
+  if (!body || typeof body !== 'object') return {};
+  const params = (body as { params?: unknown }).params;
+  if (!params || typeof params !== 'object') return {};
+  const args = (params as { arguments?: unknown }).arguments;
+  return args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+}
+
+function readOptionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
 export interface ErpMcpHttpOptions {
@@ -246,7 +296,46 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
   }
 
   app.post(path, async (req: FastifyRequest, reply: FastifyReply) => {
-    const actor = erpActorFromAuth((req as { auth?: unknown }).auth);
+    const requestId = typeof (req as { id?: unknown }).id === 'string' && (req as { id: string }).id
+      ? (req as { id: string }).id
+      : randomUUID();
+
+    // P1-7：工具调用必须带 RIT（契约 §4/§6）。initialize / tools/list / ping 不要求运行身份，
+    // 但若带了 RIT 仍会验证（RIT 优先）；human JWT 在运行侧默认被拒（RUNTIME_IDENTITY_LEGACY_JWT=deny）。
+    const toolCall = containsToolCall(req.body);
+    const args = toolCallArgsOf(req.body);
+    const authorization = await authorizeRuntimeOperation(req as any, {
+      db: pool,
+      audience: 'eaagp-gateway',
+      action: 'erp.tool.invoke',
+      resource: 'erp-mcp:tools/call',
+      requiredScope: toolCall ? 'erp.tool.invoke' : null,
+      requireIdentity: toolCall,
+      sessionId: readOptionalString(args.sessionId),
+      taskId: readOptionalString(args.taskId),
+      grantId: readOptionalString(args.grantId),
+      claimedDelegatedBy: readOptionalString(args.delegatedBy),
+      requestId,
+      auditDenials: toolCall,
+    });
+    attachRuntimeIdentityToRequest(req as any, authorization);
+    if (!authorization.allowed) {
+      const failure = authorization.error!;
+      return reply.code(failure.status).send({
+        jsonrpc: '2.0',
+        id: (req.body as any)?.id ?? null,
+        error: {
+          code: -32001,
+          message: failure.message,
+          data: { code: failure.code, ...(failure.details ? { details: failure.details } : {}), requestId },
+        },
+      });
+    }
+
+    // RIT 路径用服务端派生的 actor（node/service）；否则沿用既有 `req.auth` 投影（legacy/P0）。
+    const actor = authorization.identity
+      ? erpActorFromRuntimeIdentity(authorization.identity)
+      : erpActorFromAuth((req as { auth?: unknown }).auth);
     if (!actor) return reply.code(401).send(unauthorizedBody());
 
     let active: ErpMcpRuntime;
@@ -261,18 +350,15 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
       });
     }
 
-    const requestId = typeof (req as { id?: unknown }).id === 'string' && (req as { id: string }).id
-      ? (req as { id: string }).id
-      : randomUUID();
-    let response;
     try {
-      response = await active.server.handle(req.body, { actor, requestId });
+      const runtimeActor: RuntimeActor | null = authorization.runtimeActor;
+      const response = await active.server.handle(req.body, { actor, requestId, runtimeActor });
+      if (response === null) return reply.code(202).send();
+      reply.header('cache-control', 'no-store');
+      return reply.code(200).send(response);
     } catch (error) {
       return reply.code(500).send(toJsonRpcError(null, error));
     }
-    if (response === null) return reply.code(202).send();
-    reply.header('cache-control', 'no-store');
-    return reply.code(200).send(response);
   });
 
   /**

@@ -271,3 +271,40 @@ CREATE INDEX IF NOT EXISTS idx_runtime_audit_identity ON runtime_audit_event(run
 | 日期 | 变更 |
 |---|---|
 | 2026-11-25 | P1-1 初版：RIT 格式与 claims、签发/轮换/撤销、PEP 时序、审计 6 字段与存储、P0→P1 过渡阶段、错误码与验收。 |
+| 2026-11-25 | P1-7 实现登记（见 §10）：不改变已冻结语义，只记录实现口径、更严处与委派边界。 |
+
+## 10. 实现登记（P1-7，2026-11-25）
+
+实现位置：`governance/src/runtime-identity/*`（claims / keys / token / revocation / audit / authority / pep / routes）；
+迁移 `governance/db/migration-v59-phase2-runtime-identity.sql`；运行手册
+[`docs/ops/p1-7-runtime-identity-runbook.md`](../ops/p1-7-runtime-identity-runbook.md)。
+
+**与本文的对应**
+
+- §2 claims：逐项实现（含禁止字段「出现即 401」，不静默忽略）；`scope` 元素不在 §2.2 允许集 → `RUNTIME_IDENTITY_INVALID`。
+- §3.1 签发：`POST /api/v1/runtime/identity/token`（TTL 缺省 300 / 上限 3600；越界 422）；签发失败与审计失败均不返回 token。
+- §3.2 轮换：`GET /api/v1/runtime/identity/keys` 返回 base64url SPKI + `kid/notBefore/retireAt/purpose`；旧 `kid` 按 `retireAt` 过滤。
+- §3.3 撤销：`POST /api/v1/runtime/identity/revoke`（`jti` 或 `nodeId`）；`expires_at` 缺省 = 撤销时刻 + 3600s（覆盖 token 最大剩余寿命）。
+- §4 PEP 时序：`authenticateRuntimeIdentity()` 严格按 验签 → claims → 节点/epoch → jti → 会话绑定 → scope 预检 顺序；scope 被拒时不产生 PDP 求值。
+- §5 审计：`runtime_audit_event`、`erp_audit_event` expand 列、`authorization_decisions.environment.runtimeActor` + `requestId` 均已落库（六字段由服务端派生）。
+
+**实现口径（严于或细化于本文）**
+
+| 项 | 实现 | 理由 |
+|---|---|---|
+| `resourceId` | `kind=node`/`service` 均**必填**（本文对 node 标「推荐必填」） | 无资源绑定的运行身份无法与心跳/会话一致性校验 |
+| `revocationEpoch`（service） | 必须 = 1；不查 `node.revocation_epoch` | service 无节点行；节点级撤销只作用于 node 身份 |
+| `iat` 未来值 | 不单独拒绝（仍受 `exp-iat ≤ 3600` 与 `nbf` 窗口约束） | 若拒绝 `iat>now+skew`，`nbf-iat ≤ 30` 会让 `NOT_YET_VALID` 不可达 |
+| 运行侧「要求 RIT」的默认 | `RUNTIME_IDENTITY_MODE=shadow`（P1-9 切 `enforce`） | 契约 §6 只冻结 legacy 开关默认 `deny`；enforce 默认会让 P0 链路在迁移前整体 401 |
+| legacy JWT | 默认 `deny`（与 mode 无关）；显式 `allow` 才放行并标 `legacyIdentity=true` | 本文 §6 阶段 1/2 |
+| MCP 网关 `sessionId` | 视为**声明值**（既有 `sessionVerified=false`），Manifest 缺失不阻断；绑定成功才写 `runtimeActor.sessionId` | 不把未校验声明伪装成已绑定会话 |
+| ERP 工具门 `sessionId` | 若声明则绑定强度 `required`（Manifest 必须存在且一致） | 工具调用是高风险运行操作 |
+| PDP 主体匹配 | 带 `runtimeBinding` 时，`policy.subject` 可匹配 `roles ∪ subjectId ∪ runtimeIdentity` | RIT 禁止 `roles`，否则 node/service 永远 `NO_ROLE_ASSIGNMENT`；human 路径不变，无 policy 行仍 DENY |
+| 端点注册 | 挂在 `auth.ts` 的 `registerAuth()` 末尾 | `index.ts` 属本卡禁止修改范围；认证模块同时承载 human SSO 与 machine identity |
+
+**委派/未覆盖**
+
+- 真机节点迁移、节点侧刷新循环、`erp-mcp.jwt` 退役：**NOT RUN**（需窗口；P1-8b 负责 secrets 目录）；
+- 纯 Bearer RIT（无 mTLS 客户端证书）：`index.ts` onRequest 尚未识别三段 RIT，生产当前要求「mTLS + RIT」；如需放开需 Owner 批准 index.ts 的约 5 行改动；
+- ERP **写门** Decision 的 `runtimeActor` 透传：留给 P1-2 接线（工具门 Decision 与 `erp_audit_event` 已带六字段）；
+- 任务级 token（`taskId` 进 claims）：P2。

@@ -35,6 +35,7 @@ import {
 import { ERP_TOOL_ACTION, type ErpDecisionRecorder, type ErpToolAuthorizer } from './erp-decisions.js';
 import { ERP_ERROR_CODES, ErpError, toErpError } from './erp-errors.js';
 import type { ErpActor } from './erp-types.js';
+import type { RuntimeActor } from '../runtime-identity/audit.js';
 
 /** 生产 HTTP 传输路径（`index.ts` 生产装配注册；客户端按此 POST JSON-RPC）。 */
 export const ERP_MCP_HTTP_PATH = '/api/v1/integrations/erp/mcp';
@@ -82,6 +83,11 @@ export interface ErpMcpCallContext {
   actor: ErpActor | null;
   requestId: string;
   approvalId?: string | null;
+  /**
+   * P1-7：RIT 认证上下文派生的审计 actor 六字段。
+   * 由传输层从已验签的 RIT + SessionManifest 派生；legacy/human 路径为 null。
+   */
+  runtimeActor?: RuntimeActor | null;
 }
 
 export interface ErpMcpServerOptions {
@@ -233,6 +239,8 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
         idempotencyKey,
         adapterMode: adapter.mode,
         obligations: { approvalRequired: decision.obligations?.approvalRequired === true },
+        // P1-7：`authorization_decisions.environment.runtimeActor`（契约 §5）。
+        runtimeActor: context.runtimeActor ?? null,
       });
     } catch (error) {
       // 决策证据落库失败 → 不能放行（也不假装成功）。
@@ -285,6 +293,8 @@ export function createErpMcpServer(options: ErpMcpServerOptions): ErpMcpServer {
       decisionId: gate.decisionId,
       policyVersion: gate.policyVersion,
       policyDigest: gate.policyDigest,
+      // P1-7：工具审计带 actor 六字段（`erp_audit_event` expand 列）。
+      ...(context.runtimeActor ? { runtimeActor: context.runtimeActor } : {}),
     });
     // F-02：成功路径同样统一 `_meta.adapterMode` + `fixture`（Adapter 已带，这里保证幂等/一致）。
     return erpToolResultWithMode(result, adapter.mode);

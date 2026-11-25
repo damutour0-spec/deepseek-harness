@@ -271,6 +271,15 @@ export interface ErpMcpToolContext {
   decisionId?: string;
   policyVersion?: string;
   policyDigest?: string;
+  /** P1-7：RIT 认证上下文的审计 actor 六字段（透传到 `erp_audit_event` / 决策 environment）。 */
+  runtimeActor?: {
+    runtimeIdentity: string;
+    tenantId: string;
+    sessionId: string | null;
+    taskId: string | null;
+    grantId: string | null;
+    delegatedBy: string | null;
+  } | null;
 }
 
 export interface ErpAdapterAuditView {
@@ -384,10 +393,13 @@ const auditDecisionOf = (context: ErpMcpToolContext): {
   decisionId?: string;
   policyVersion?: string;
   policyDigest?: string;
+  runtimeActor?: ErpMcpToolContext['runtimeActor'];
 } => ({
   decisionId: context?.decisionId,
   policyVersion: context?.policyVersion,
   policyDigest: context?.policyDigest,
+  // P1-7：RIT 路径把 actor 六字段透传到 `erp_audit_event`；legacy 路径为 undefined（列留空）。
+  ...(context?.runtimeActor ? { runtimeActor: context.runtimeActor } : {}),
 });
 
 const requireArgs = (args: Record<string, unknown> | null | undefined): Record<string, unknown> =>
@@ -575,6 +587,8 @@ export function createErpAdapter(options: ErpAdapterOptions = {}): ErpAdapter {
       idempotencyKey: typeof args.idempotencyKey === 'string' ? args.idempotencyKey : '',
       approvalId: typeof args.approvalId === 'string' ? args.approvalId : (context?.approvalId ?? null),
       requestId: context?.requestId,
+      // P1-7：写事件审计带 actor 六字段（`erp_audit_event` expand 列）。
+      runtimeActor: context?.runtimeActor ?? null,
     });
     return successResult({ ...result }, settings.mode);
   }

@@ -32,6 +32,7 @@
 //     摘要兜底（task-47 已删除该兜底函数），避免同列两种口径。
 import { digestContent } from '../compiler.js';
 import { loadPolicySnapshot } from '../pdp.js';
+import type { RuntimeActor } from '../runtime-identity/audit.js';
 
 export const SESSION_CREATE_ACTION = 'mkt.session.create';
 /** E-01 放行 reasonCode（区别于 PDP 的 EXPLICIT_ALLOW：E-01 还经过资源门禁/Grant/归属校验）。 */
@@ -59,6 +60,10 @@ export type SessionAuthorizationDecisionInput = {
   idempotencyKey?: string | null;
   requestId: string;
   requestHash?: string | null;
+  /** P1-7：会话内任务（用于审计 actor 六字段 taskId；P1 node-level 可为 null）。 */
+  taskId?: string | null;
+  /** P1-7：RIT 认证上下文提供的运行时 actor；human 控制台会话创建为 null（本模块投影 human）。 */
+  runtimeActor?: RuntimeActor | null;
 };
 
 /** allow 路径：资源与会话一一对应，OBS 详情据此反查。 */
@@ -104,15 +109,30 @@ export function sessionDecisionIdOf(input: {
 }
 
 function environmentOf(input: SessionAuthorizationDecisionInput): Record<string, unknown> {
+  const tenantId = input.tenantId ?? null;
+  // P1-7（契约 §5）：authorization_decisions.environment 必须含 runtimeActor（六字段）+ requestId。
+  // E-01 是 human 控制台动作：没有 RIT 时投影 human actor（delegatedBy 为 null，不伪造代办）。
+  const runtimeActor: RuntimeActor = input.runtimeActor ?? {
+    runtimeIdentity: `human:${String(input.subject ?? 'unknown')}`,
+    tenantId: tenantId ?? '',
+    sessionId: input.sessionId ?? null,
+    taskId: input.taskId ?? null,
+    grantId: input.grantId ?? null,
+    delegatedBy: null,
+  };
   return {
     source: 'e01.session.create',
     routeId: SESSION_CREATE_ACTION,
+    requestId: input.requestId,
     sessionId: input.sessionId ?? null,
     resourceId: input.resourceId ?? null,
     grantId: input.grantId ?? null,
+    taskId: input.taskId ?? null,
     orgPositionId: input.orgPositionId ?? null,
     reasonCode: input.reason,
     sessionCreated: input.decision === 'ALLOW',
+    runtimeIdentitySource: input.runtimeActor ? 'RIT' : 'human',
+    runtimeActor,
   };
 }
 
