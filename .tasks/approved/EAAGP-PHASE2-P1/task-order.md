@@ -193,3 +193,4 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 - QMS MCP + human JWT → 401 `RUNTIME_LEGACY_JWT_FORBIDDEN`（符合设计：仅 RIT）
 - 记录：`docs/ops/2026-11-26-p1-real-adapter-deploy-verify.md`
 - 待办：节点 RIT 接入（P1-19）、Tool v1.0.1 freeze/重签、场景 A adopt、节点包升级、场景 B E2E
+| 2026-11-26 | NODE CARD | Manager | **节点 RIT 升级卡 0005 已上服务器**：`/tools/node-tasks/node-task-0005-rit-node-package.md`；包 `/tools/eaagp-node-pkg-p1-19.zip`（sha256 `8a67c428…de549`，193586 B，70 files，secret scan 0）。步骤：备份→停 resident→解包复制 payload→`secrets/resident.env` 增 RIT 配置（`RUNTIME_IDENTITY_ENABLED=true`、`RIT_SCOPES=qms.tool.invoke,mkt.session.read`、TTL 1800）→启动→验证→回传。待 Human 节点窗口 |
