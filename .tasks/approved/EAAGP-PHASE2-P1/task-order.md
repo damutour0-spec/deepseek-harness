@@ -172,3 +172,15 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 | 2026-11-26 | NODE DONE | Human+Manager | **节点全部收口**：payload 升级报告 05:01:32Z `SUCCESS`（copy-payload=SUCCESS）；attestation `VALID` 续期至 17:02:50Z；心跳 05:03Z；erp 无新增（D1-C 保持）。开机自启由 Human 执行（需节点 schtasks 复核）。D-G secrets 迁移待窗口 |
 | 2026-11-26 | OPS CARD | Manager | **D-G 窗口任务已上服务器**：`node-task-0004-secrets-migration`（`/tools/node-tasks/node-task-0004-secrets-migration.md`）+ `migrate-node-secrets.ps1`（sha256 `d7fb8167…9820`，24521 B）。步骤：停 resident → dry-run → 管理员 `-Apply -SetMachineEnv` → 重启 → 验证（secrets 目录/ACL/无明文）→ 回传报告；回滚 `-Rollback -BackupId`。待 Human 安排窗口 |
 | 2026-11-26 | D-G DONE | Human+Manager | **secrets 迁移 PARTIAL→功能可用**：secrets 已迁至 `C:\eaagp\secrets`、ACL 收紧（broadAceCount=0）、resident 重启正常、心跳/attestation 正常（VALID 17:10Z）、D1-C 保持（erp seq 95）。**遗留**：`RESIDENT_CONFIG` 仅 User 级（Machine 级待管理员设置，影响开机/SYSTEM 任务）。报告 `node-task-0004.../20261126T051143690Z-...json` |
+
+## 13. RAGFlow 场景 A 语料上传（2026-11-26 13:52）
+- 数据集：`eaagp-scenario-a`（id `de1d384e13404aeba04efa14754a619b`）
+- 文档 4 份（已上传+解析，progress=1）：
+  - sip-3000031742-1604I-A2-barrel1.pdf（7 chunks）
+  - sip-3000031743-1599I-A2-spacer1.pdf（7 chunks）
+  - sip-3000031744-1600I-A2-spacer2.pdf（6 chunks）
+  - lc257a-0200-process-flow.xlsx（19 chunks）
+- 检索冒烟：`隔圈 检查手顺 外观 尺寸` → 200，5 hits（返回 SIP 表格内容）
+- 上传脚本：`deploy/ragflow-upload-scenario-a.mjs`（容器内运行）
+- **实测 API 差异**：RAGFlow v1.0 运行版 createDataset 必填 `parse_type=1` + `parser_id=naive`（`description/chunk_method` 被拒）；P1-13 adapter 的 `parser_id:'general'` 需修正 → 新卡跟进
+- 原始文件另存服务器 `/tmp/ragflow-docs`（容器 `/tmp/ragflow-docs`）
