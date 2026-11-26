@@ -74,12 +74,24 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
     if (await wouldCycle(db, `${input.assetId}@${input.version}`, dependency.versionId)) throw { status: 422, code: 'DEPENDENCY_CYCLE', message: `dependency cycle through ${dependency.versionId}` };
   }
   const versionId = `${input.assetId}@${input.version}`;
+  const existingVersion = await db.query('SELECT id, content_digest FROM asset_version WHERE id=$1', [versionId]);
+  if (existingVersion.rows[0]) {
+    throw { status: 409, code: 'ASSET_VERSION_ALREADY_EXISTS', message: `asset version ${versionId} is already frozen` };
+  }
   const digest = digestContent({ schema: input.content.schema ?? null, deps: dependencies, acl: input.content.acl ?? {}, source: input.content.source ?? {} });
-  const inserted = await db.query(
-    `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, source, draft_id, source_variant_id, source_variant_revision)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'unevaluated',$8,$9,$10,$11,$12) RETURNING *`,
-    [versionId, input.assetId, input.version, digest, input.content.schema ?? null, JSON.stringify(dependencies), input.content.acl ?? {}, input.createdBy, input.content.source ?? {}, input.draftId ?? null, input.variantId ?? null, input.variantRevision ?? null],
-  );
+  let inserted;
+  try {
+    inserted = await db.query(
+      `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, source, draft_id, source_variant_id, source_variant_revision)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'unevaluated',$8,$9,$10,$11,$12) RETURNING *`,
+      [versionId, input.assetId, input.version, digest, input.content.schema ?? null, JSON.stringify(dependencies), input.content.acl ?? {}, input.createdBy, input.content.source ?? {}, input.draftId ?? null, input.variantId ?? null, input.variantRevision ?? null],
+    );
+  } catch (error: any) {
+    if (error?.code === '23505') {
+      throw { status: 409, code: 'ASSET_VERSION_ALREADY_EXISTS', message: `asset version ${versionId} is already frozen` };
+    }
+    throw error;
+  }
   for (const [index, dependency] of dependencies.entries()) {
     await db.query(
       `INSERT INTO asset_dependencies (dependency_id, tenant_id, source_version_id, target_version_id, relation_type, source_path, required, review_status, dependency_digest, provenance, created_by)
@@ -179,6 +191,7 @@ export function buildAssetEvaluationClosure(input: {
       assetVersionId: ref.assetVersionId,
       version: ref.version ?? null,
       contentDigest: ref.contentDigest ?? null,
+      digest: ref.contentDigest ?? null,
       usageType: ref.usageType ?? null,
       evaluationId: ref.evaluationId ?? null,
       evaluationStatus: ref.evalStatus ?? null,
