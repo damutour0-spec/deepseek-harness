@@ -18,7 +18,7 @@
 #   - 写文件使用 UTF-8 无 BOM，保留原换行风格
 #   - 回滚：-Rollback -BackupId <stamp>（或 -Rollback 取最近一次）
 #
-# 用法（节点机 PowerShell，管理员）：
+# 用法（节点机 PowerShell，管理员；默认相对路径：在 C:\eaagp\node-agent 目录运行）：
 #   # 1) 预览（不改任何东西）
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\d1c-disable-erp-mcp.ps1
 #
@@ -40,8 +40,8 @@
 # ============================================================================
 [CmdletBinding()]
 param(
-  [string]$NodeAgentDir = 'C:\eaagp\node-agent',
-  [string]$SecretsDir   = 'C:\eaagp\secrets',
+  [string]$NodeAgentDir = '.',
+  [string]$SecretsDir   = '..\secrets',
   [string]$ConfigPath   = '',
   [string]$ResidentPath = '',
   [string]$NodeExe      = '',
