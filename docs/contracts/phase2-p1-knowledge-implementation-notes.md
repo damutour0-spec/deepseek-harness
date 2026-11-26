@@ -148,6 +148,11 @@ PENDING → BUILDING → BUILT → VERIFYING → VERIFIED → PUBLISHED → DEPR
 | D16 | remote 429/5xx **不自动重试**；超时 connect/整体分别计时 | 瞬时故障 fail-closed | 调用方退避/告警（runbook §5） |
 | D17 | API Key 构造期解析并随 Adapter 缓存；轮换需重启治理进程 | 轮换窗口有中断 | 后续可懒解析/密钥管理器推送 |
 | D18 | remote dataset 名/document 名由 adapter 确定性派生：dataset 名可追溯（≤128），document 文件名编码溯源元数据（≤200） | 名称是检索回映射的唯一依据；超长 fail-closed | runbook §2 运维约束 |
+| D19 | P1-15 adopt：`indexBuildMode` 存 `build_evidence.indexBuildMode`（**无** schema 迁移）；历史行无该键 → 视为 `build` | 读模式需解析 JSONB（build 行量小，可接受） | 若后续需要独立列，由 Owner 评估 additive migration |
+| D20 | adopt 的 `getDataset` 失败（404 不存在 / 409 空数据集）**不落 build 行**；与 build 失败（留 FAILED 行）语义不同 | 调用方看到真实前置条件错误；无半成品行 | runbook 以 HTTP 码验收 |
+| D21 | adopt 一次请求完成 `PENDING→…→PUBLISHED`，**不校验** `KNOWLEDGE_PUBLISH_ELIGIBLE_VERSION_STATES` 发布门 | build 可 PUBLISHED 而版本仍 FROZEN；Runtime Resolve 仍要求版本 PUBLISHED（既有门不变） | 版本发布仍走 ASSET lifecycle / P1-9；契约 errata §3.3 |
+| D22 | adopt 的 `engineIndexVersion = ds-<12hex>` 由 dataset 文档集派生；dataset 增删/改名/重解析即漂移 | 引擎无原生版本；漂移后 verify/Runtime Resolve 拒绝（502/VERIFY_FAILED） | runbook 规定 adopt 后 dataset 冻结窗口 |
+| D23 | adopt 验证是**抽样**（场景问题 + topK），不是全量内容评测 | 「至少 1 条命中」只证明可检索，不证明知识质量 | 内容质量仍属 P1-9 评估；runbook 写明 |
 | D4 | mock 检索文本为 `[mock-fixture] ...` 合成占位，score 为确定性 fixture 计算 | 不是检索质量/内容证据 | 真实 RAGFlow 验收时替换 |
 | D5 | Knowledge Asset 创建复用 `POST /api/v1/assets`；`asset_type_code` 在首个版本冻结时投影 | 未冻结版本的资产 `asset_type_code` 可能为 NULL（读取用 `COALESCE`） | 可接受；如需要可在资产创建时投影（需改 catalog-service，本卡未做） |
 | D6 | 既有 freeze 路径被 preHandler 拦截，返回 Knowledge 版本视图（而非原始 `asset_version` 行） | 响应形状与 P0 不同，字段为超集（含 digest 复算/artifact 绑定） | 语义等价；P1-5 若有消费者依赖原始行需对齐 |
@@ -185,4 +190,38 @@ P1-13 把 D3 的 fail-closed 占位替换为 RAGFlow v1.0 HTTP 实现，P1-3 的
   **不是**真实 RAGFlow 验收；真实写（createDataset/upload/parse）NOT RUN，真实只读联调由 Manager 部署后执行；
 - 与 P1-3 verify 的口径差异（chunk 级 `sha256(text)` vs document 级 `chunkingDigest`）见 D14，
   在契约裁定前不要把真实引擎 verify 结果当作通过。
+
+## 10. P1-15 adopt（既有 RAGFlow 数据集，场景 A）
+
+P1-15 在**不改 build 路径**的前提下新增 `indexBuildMode='adopt'`，把既有 RAGFlow 数据集直接采纳为
+某个不可变 Knowledge Version 的 Index Build，绕开 D13-1（无正文 → 真实写链不可用）。
+
+### 10.1 实现落点
+
+| 文件 | 变更 |
+|---|---|
+| `governance/src/integrations/ragflow-types.ts` | 新增只读 `getDataset`、`RagflowDatasetMetadata`、`retrieve.scope='build'\|'adopt'`、item `documentName/managed`、`RAGFLOW_DATASET_EMPTY` |
+| `governance/src/integrations/ragflow-remote.ts` | `getDataset`（`GET /api/v1/datasets?id=` + 分页兜底、404/空集校验、`ds-<12hex>` 派生）；`retrieve(scope=adopt)` 接受非 EAAGP 文档、不逐文档 ACL、`sha256(text)` |
+| `governance/src/integrations/ragflow-mock.ts` | adopt fixture（`adoptedDatasets` / `registerAdoptedDataset`）、`getDataset`、adopt 检索；`calls.getDataset` 计数器 |
+| `governance/src/knowledge/knowledge-contract.ts` | `evaluateAdoptKnowledgeVerification`（sha256(text)/来源/版本判据，证据不含正文） |
+| `governance/src/knowledge/index-build-service.ts` | `indexBuildMode` 归一/视图、`createAdoptIndexBuild` 全链（不调写接口）、幂等/一 Version 一 dataset/跨 Version 复用记录、retrieve adopt 分支 |
+| `governance/src/delivery/runtime-resolve.ts` | adopt build 的 Provider 反伪造分支（digest/来源/`engineIndexVersion` 漂移校验） |
+| `governance/test/p1-15-knowledge-adopt.test.mjs` | 13 条：adopt 成功/404/空集/幂等/一 Version 一 dataset/跨 Version 复用/无命中/retrieve 规范化/探针校验/build 回归/纯函数/remote HTTP 契约/mock fixture |
+| `governance/test/p1-runtime-resolve.test.mjs` | 新增 adopt 端到端 Resolve（10 检查点 + 来源/版本/digest） |
+
+### 10.2 不变量
+
+1. **不写引擎**：adopt 只调 `getDataset` + `retrieve`；`createDataset/uploadDocument/startIndexBuild/pollStatus` 调用次数为 0（测试断言）；
+2. **build 语义不变**：不传 `indexBuildMode` → 原路径；`buildSpecDigest` 公式、verify 判据（`chunkingDigest`）与回归测试全部不变；
+3. **一次请求到 PUBLISHED**：`PENDING→BUILDING→BUILT→VERIFYING→VERIFIED→PUBLISHED`（6 revisions），事件/审计同事务；
+4. **一 Version 一 dataset**：不同 dataset → 409；跨 Version 复用允许且 `build_evidence.datasetReuse` 记录；
+5. **无命中即失败**：`VERIFY_FAILED` 终态，不可发布/不可重复 verify（重试新建 build）；
+6. **证据不含正文**：`verificationSample` 只存 chunk 元数据 + digest。
+
+### 10.3 事实边界
+
+- adopt 全链测试使用进程内 mock fixture 与 fake HTTP server，**不是**真实 RAGFlow 验收；
+- 真实 RAGFlow 只读（`getDataset`/`retrieve`）由 Manager 部署后执行；真实写 **NOT RUN**；
+- 场景 A 步骤与可用数据集见 [`p1-15-knowledge-adopt-runbook.md`](../ops/p1-15-knowledge-adopt-runbook.md)；
+- D14 的 build 模式对齐与真实写链属 **P1-15b**（errata §6）。
 

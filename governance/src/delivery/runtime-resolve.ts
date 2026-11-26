@@ -20,6 +20,7 @@ import { grantSnapshotForSession, isGrantFailure, type GrantSessionSnapshot } fr
 import { assertSubscriptionForSession } from '../market/subscription.js';
 import { defaultRagFlowAdapter, RagFlowError, type RagflowAdapter } from '../integrations/ragflow-adapter.js';
 import { manifestLinesFromArtifact, KNOWLEDGE_DIGEST_PATTERN } from '../knowledge/knowledge-contract.js';
+import { indexBuildModeOf, type KnowledgeIndexBuildMode } from '../knowledge/index-build-service.js';
 import { assertProviderBindingForSession, loadContextProviderBinding } from '../context/context-provider-version.js';
 import { resolveContextProvider } from '../context-service.js';
 import { CONTEXT_RESOLVE_ACTION, contextResolveResource } from '../context/context-access.js';
@@ -305,6 +306,8 @@ interface KnowledgeBuildContext {
   version: any;
   lines: Array<{ documentId: string; sourceId: string; sourceGeneration: string; chunkingDigest: string; contentDigest: string; aclRef: string }>;
   content: any;
+  /** P1-15：build=走 manifest 反伪造；adopt=既有 dataset，chunk 级 sha256(text) 判据。 */
+  mode: KnowledgeIndexBuildMode;
 }
 
 async function loadKnowledgeBuildContext(db: Db, entry: ManifestEntry): Promise<KnowledgeBuildContext> {
@@ -363,6 +366,7 @@ async function loadKnowledgeBuildContext(db: Db, entry: ManifestEntry): Promise<
     },
     lines,
     content: build.version_schema ?? {},
+    mode: indexBuildModeOf(build),
   };
 }
 
@@ -386,6 +390,7 @@ async function resolveKnowledgeReference(
       });
   }
   const topK = topKOf(body, context.content);
+  const adopt = context.mode === 'adopt';
   const aclRefs = [
     context.content?.acl?.aclRef,
     context.content?.sourceSnapshot?.aclRef,
@@ -401,7 +406,8 @@ async function resolveKnowledgeReference(
       query: String(body.request.query ?? ''),
       topK,
       aclRefs,
-      ...(body.request.documentIds ? { filterDocumentIds: body.request.documentIds } : {}),
+      // adopt：dataset 为既有（人工命名）文档，manifest documentId 过滤不适用；授权由 PDP 承担。
+      ...(adopt ? { scope: 'adopt' as const } : (body.request.documentIds ? { filterDocumentIds: body.request.documentIds } : {})),
     });
   } catch (error) {
     const code = error instanceof RagFlowError ? error.code : null;
@@ -431,6 +437,45 @@ async function resolveKnowledgeReference(
   }
   const byDocument = new Map(context.lines.map((line) => [line.documentId, line]));
   const items: RuntimeResolveItem[] = retrieved.items.map((item) => {
+    if (adopt) {
+      // P1-15 / D14 errata：adopt 的既有 dataset 没有 EAAGP manifest 行可比对。
+      // 反伪造改为校验「来源字段非空 + chunk 级 sha256(text) digest」，并校验 dataset 版本未漂移。
+      if (!isNonEmpty(item.contentDigest) || !KNOWLEDGE_DIGEST_PATTERN.test(String(item.contentDigest))) {
+        throw runtimeResolveError(502, RUNTIME_RESOLVE_ERROR_CODES.PROVIDER_RESULT_INVALID,
+          'adopt provider returned a chunk without a valid sha256(text) contentDigest', {
+            chunkId: item.chunkId, indexBuildId: entry.indexBuildId,
+          });
+      }
+      if (!isNonEmpty(item.documentId) || !isNonEmpty(item.sourceId)) {
+        throw runtimeResolveError(502, RUNTIME_RESOLVE_ERROR_CODES.PROVIDER_RESULT_INVALID,
+          'adopt provider returned a chunk without document/source metadata', {
+            chunkId: item.chunkId, indexBuildId: entry.indexBuildId,
+          });
+      }
+      return {
+        chunkId: item.chunkId,
+        section: null,
+        title: item.documentName ?? null,
+        text: item.text,
+        sourceRef: item.sourceId,
+        sourceVersion: item.sourceGeneration,
+        contentDigest: item.contentDigest,
+        assetVersionId: entry.assetVersionId as string,
+        indexBuildId: entry.indexBuildId as string,
+        providerRef: entry.providerRef as string,
+        locator: {
+          documentId: item.documentId,
+          documentName: item.documentName ?? null,
+          chunkId: item.chunkId,
+          sourceId: item.sourceId,
+          managed: item.managed === true,
+          score: item.score,
+          engineDatasetId: context.build.engine_dataset_id ?? null,
+          engineIndexVersion: retrieved.engineIndexVersion,
+        },
+        score: item.score,
+      };
+    }
     const line = byDocument.get(item.documentId);
     // 反向伪造校验：命中条目必须来自 Entry 指定的 build 的 document manifest，且 chunk digest 逐字一致。
     if (!line || line.chunkingDigest !== item.contentDigest) {
@@ -453,6 +498,15 @@ async function resolveKnowledgeReference(
       score: item.score,
     };
   });
+  if (adopt && context.build.engine_index_version && retrieved.engineIndexVersion
+    && retrieved.engineIndexVersion !== context.build.engine_index_version) {
+    throw runtimeResolveError(502, RUNTIME_RESOLVE_ERROR_CODES.PROVIDER_RESULT_MISMATCH,
+      'adopt provider returned a different engine index version than the adopted build (dataset drift)', {
+        indexBuildId: entry.indexBuildId,
+        expected: context.build.engine_index_version,
+        actual: retrieved.engineIndexVersion,
+      });
+  }
   const providerDeniedAll = retrieved.items.length === 0 && retrieved.deniedCount > 0;
   if (providerDeniedAll && (entry.required === true || entry.mandatory === true)) {
     throw runtimeResolveError(403, RUNTIME_RESOLVE_ERROR_CODES.KNOWLEDGE_PROVIDER_DENIED,

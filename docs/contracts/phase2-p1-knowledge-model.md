@@ -336,8 +336,36 @@ CREATE INDEX kib_tenant_status_idx ON knowledge_index_build (tenant_id, status, 
 - **KC-09**：版本 DEPRECATED 后新 Session 拒绝，历史 Manifest 仍可 `verifySessionManifest` 验签通过。
 - **KC-10**：跨租户创建 build / 读取 build → 403/404 且写拒绝审计。
 
-## 11. 变更记录
+## 11. adopt 模式（P1-15 / D13-1 + D14 errata）
+
+> 决议依据：[`phase2-p1-knowledge-contract-errata-d14-adopt.md`](./phase2-p1-knowledge-contract-errata-d14-adopt.md)。
+> 本模式用于**场景 A**：先采纳现有 RAGFlow 数据集；内容上传链延后到 P1-15b。
+
+### 11.1 请求扩展（build 路径不变）
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `indexBuildMode` | 否（默认 `build`） | `build` / `adopt` |
+| `engineDatasetId` | adopt 必填 | 既有 RAGFlow dataset id（`^[A-Za-z0-9_-]{1,128}$`） |
+| `verificationProbe` | adopt 必填 | 场景问题（如「质量异常处理流程」）；禁止 `expectDocumentIds`；`expectMinChunks ≥ 1` |
+| `engineConfig` | 否 | 缺省由 dataset 元数据派生 |
+
+### 11.2 行为
+
+1. Adapter 只读 `getDataset` 校验存在/名称/文档数：不存在 404 `RAGFLOW_DATASET_NOT_FOUND`；空 dataset 409 `RAGFLOW_DATASET_EMPTY`；**不调用** upload/parse；
+2. 一次请求完成 `PENDING→BUILDING→BUILT→VERIFYING→VERIFIED→PUBLISHED`（或 `VERIFY_FAILED`）；
+3. `engineIndexVersion = ds-<12hex>`（由 dataset 文档集确定性派生，非引擎原生版本）；
+4. `verificationSample[]` 记录 chunk 级 `contentDigest=sha256(text)` 与 `documentId/documentName/sourceId/score`，**不落正文**；
+5. 同 Version+dataset 幂等；同 Version 换 dataset → 409（一 Version 一 dataset）；跨 Version 复用同一 dataset 允许并记录；
+6. Runtime Resolve 对 adopt build 走 chunk 级 `sha256(text)` + 来源/版本校验分支（build 模式仍按 §6.3 与 manifest 比对）。
+
+### 11.3 记录落位（无迁移）
+
+`indexBuildMode` 存 `build_evidence.indexBuildMode`；dataset 用既有 `engine_dataset_id`；其余复用 §5 表结构。
+
+## 12. 变更记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-11-25 | P1-1 初版：三层模型、`eaagp.knowledge/v2` 字段、四类 digest 规则、Index Build 表与状态机、Manifest 绑定、API/错误码/验收。 |
+| 2026-11-26 | P1-15：新增 §11 adopt 模式（既有 RAGFlow 数据集、一次请求到 PUBLISHED、chunk 级 `sha256(text)` 判据）；勘误见 [`phase2-p1-knowledge-contract-errata-d14-adopt.md`](./phase2-p1-knowledge-contract-errata-d14-adopt.md)。 |

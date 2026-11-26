@@ -765,6 +765,139 @@ export function evaluateKnowledgeVerification(input: {
   return { passed: failures.length === 0, failures, observed, verificationDigest };
 }
 
+/**
+ * P1-15 / D14 errata：adopt 模式的验证项（chunk 级 `sha256(text)`）。
+ * 与 build 模式（document 级 `chunkingDigest`）区分的判据见 `evaluateAdoptKnowledgeVerification`。
+ */
+export interface KnowledgeAdoptVerificationItem {
+  chunkId: string;
+  /** adopt 现有 dataset 时为 RAGFlow document id；EAAGP 编码文档时为解码后的 documentId。 */
+  documentId: string;
+  /** 引擎侧文件名（来源追溯；不落正文）。 */
+  documentName?: string | null;
+  sourceId: string;
+  sourceGeneration: string;
+  /** 必须等于 `sha256(text)`（chunk 级），不是 document manifest 的 `chunkingDigest`。 */
+  contentDigest: string;
+  score: number;
+  /** Provider 返回的 chunk 正文；仅用于当次复算 digest，**不写库、不进证据**。 */
+  text: string;
+  managed?: boolean;
+}
+
+/** adopt 验证记录：只保留可审计的 chunk 元数据与 digest，不含正文。 */
+export interface KnowledgeAdoptVerificationChunk {
+  chunkId: string;
+  documentId: string;
+  documentName: string | null;
+  sourceId: string;
+  sourceGeneration: string;
+  contentDigest: string;
+  score: number;
+  managed: boolean;
+}
+
+export interface KnowledgeAdoptVerificationOutcome {
+  passed: boolean;
+  failures: KnowledgeVerificationFailure[];
+  observed: {
+    itemCount: number;
+    chunkCount: number;
+    documentIds: string[];
+    engineIndexVersion: string | null;
+    deniedCount: number;
+    digestAlgorithm: 'sha256(text)';
+  };
+  chunks: KnowledgeAdoptVerificationChunk[];
+  verificationDigest: string;
+}
+
+function sha256TextDigest(text: string): string {
+  return `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
+}
+
+/**
+ * P1-15 / D14 errata：adopt 模式验证判据（与 build 模式不同）。
+ *
+ * 全部满足才通过：
+ *   1) 抽样检索至少 1 条命中（`expectMinChunks` 下限强制 ≥1）；
+ *   2) 每条命中的 `contentDigest` **逐字等于** `sha256(text)`（chunk 级）；
+ *   3) 每条命中都带非空 `documentId/sourceId`（来源可追溯）；
+ *   4) 返回的 `engineIndexVersion` 与采纳时派生的 `ds-<12hex>` 一致（dataset 未漂移）。
+ *
+ * 不比对 Document Manifest 的 `chunkingDigest`：adopt 的既有数据集文档不是 EAAGP 上传的，
+ * 没有 document 级 chunkingDigest 可言（详见 `docs/contracts/phase2-p1-knowledge-contract-errata-d14-adopt.md`）。
+ */
+export function evaluateAdoptKnowledgeVerification(input: {
+  probe: KnowledgeVerificationProbe;
+  items: KnowledgeAdoptVerificationItem[];
+  engineIndexVersion: string | null;
+  buildEngineIndexVersion: string | null;
+  deniedCount?: number;
+}): KnowledgeAdoptVerificationOutcome {
+  const failures: KnowledgeVerificationFailure[] = [];
+  const items = Array.isArray(input.items) ? input.items : [];
+  const minimum = Math.max(1, Number(input.probe.expectMinChunks) || 1);
+
+  if (items.length < minimum) {
+    failures.push({
+      code: 'CHUNK_COUNT_BELOW_MIN',
+      detail: `expected at least ${minimum} chunk(s) from the adopted dataset, got ${items.length}`,
+    });
+  }
+  for (const item of items) {
+    if (!KNOWLEDGE_DIGEST_PATTERN.test(String(item.contentDigest ?? ''))) {
+      failures.push({
+        code: 'CHUNK_DIGEST_INVALID',
+        detail: `chunk ${item.chunkId} has no valid sha256 contentDigest`,
+      });
+      continue;
+    }
+    if (sha256TextDigest(String(item.text ?? '')) !== item.contentDigest) {
+      failures.push({
+        code: 'CHUNK_DIGEST_MISMATCH',
+        detail: `chunk ${item.chunkId} contentDigest does not equal sha256(text)`,
+      });
+    }
+    if (!isNonEmptyString(item.documentId) || !isNonEmptyString(item.sourceId)) {
+      failures.push({
+        code: 'SOURCE_MISSING',
+        detail: `chunk ${item.chunkId} is missing its document/source metadata`,
+      });
+    }
+  }
+  const expectedEngineVersion = input.probe.engineIndexVersionExpect === 'same-as-build'
+    ? input.buildEngineIndexVersion
+    : input.probe.engineIndexVersionExpect;
+  if (expectedEngineVersion && input.engineIndexVersion !== expectedEngineVersion) {
+    failures.push({
+      code: 'ENGINE_INDEX_VERSION_MISMATCH',
+      detail: `engine index version ${input.engineIndexVersion ?? 'null'} does not match expected ${expectedEngineVersion}`,
+    });
+  }
+
+  const observed = {
+    itemCount: items.length,
+    chunkCount: items.length,
+    documentIds: [...new Set(items.map((item) => item.documentId))].sort(),
+    engineIndexVersion: input.engineIndexVersion,
+    deniedCount: Number(input.deniedCount ?? 0),
+    digestAlgorithm: 'sha256(text)' as const,
+  };
+  const chunks: KnowledgeAdoptVerificationChunk[] = items.map((item) => ({
+    chunkId: item.chunkId,
+    documentId: item.documentId,
+    documentName: item.documentName ?? null,
+    sourceId: item.sourceId,
+    sourceGeneration: item.sourceGeneration,
+    contentDigest: item.contentDigest,
+    score: item.score,
+    managed: item.managed === true,
+  }));
+  const verificationDigest = digestContent({ probe: input.probe, observed, chunks });
+  return { passed: failures.length === 0, failures, observed, chunks, verificationDigest };
+}
+
 export function knowledgeVersionView(row: any, artifact?: any | null): Record<string, unknown> {
   const content = row?.schema ?? {};
   let recomputed: string | null = null;

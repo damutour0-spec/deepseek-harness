@@ -24,14 +24,17 @@ import { actorOf, assetError, requestIdOf } from '../assets/identity.js';
 import { requireAssetPermission } from '../asset-permission.js';
 import { idempotencyKeyOf } from '../idempotency.js';
 import {
+  evaluateAdoptKnowledgeVerification,
   evaluateKnowledgeVerification,
   manifestLinesFromArtifact,
   normalizeVerificationProbe,
   recomputeKnowledgeContentDigest,
+  type KnowledgeAdoptVerificationOutcome,
   type KnowledgeManifestLine,
   type KnowledgeVerificationProbe,
 } from './knowledge-contract.js';
 import {
+  KNOWLEDGE_DIGEST_PATTERN,
   KNOWLEDGE_PROVIDER_REF_PATTERN,
   KNOWLEDGE_ERROR_CODES,
   KNOWLEDGE_SCHEMA_VERSION,
@@ -41,6 +44,7 @@ import {
   RagFlowError,
   RAGFLOW_ERROR_CODES,
   type RagflowAdapter,
+  type RagflowDatasetMetadata,
 } from '../integrations/ragflow-types.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
@@ -77,6 +81,48 @@ export const KNOWLEDGE_INDEX_BUILD_ACTIONS = Object.freeze({
   deprecate: 'ast.knowledge.index.deprecate',
   read: 'ast.version.read',
 } as const);
+
+/**
+ * P1-15：Index Build 模式。
+ *   - `build`（默认，P1-3 语义）：createDataset → uploadDocument → startIndexBuild → pollStatus → verify；
+ *   - `adopt`：采纳一个既有 RAGFlow 数据集（getDataset → 抽样 retrieve），**不** create/upload/parse。
+ */
+export const KNOWLEDGE_INDEX_BUILD_MODES = Object.freeze(['build', 'adopt'] as const);
+export type KnowledgeIndexBuildMode = (typeof KNOWLEDGE_INDEX_BUILD_MODES)[number];
+
+/** 历史行 build_evidence 无 indexBuildMode → 一律视为 build（不臆造 adopt）。 */
+export function indexBuildModeOf(build: any): KnowledgeIndexBuildMode {
+  const raw = build?.build_evidence?.indexBuildMode;
+  return raw === 'adopt' ? 'adopt' : 'build';
+}
+
+export function normalizeIndexBuildMode(raw: unknown): KnowledgeIndexBuildMode {
+  if (raw === undefined || raw === null || raw === '') return 'build';
+  const value = String(raw).trim().toLowerCase();
+  if (value === 'build' || value === 'adopt') return value;
+  throw assetError(422, 'ASSET_TYPE_CONTENT_INVALID',
+    `knowledge index build mode must be build or adopt, got ${String(raw)}`, {
+      domainCode: 'KNOWLEDGE_INDEX_BUILD_SPEC_INVALID', field: 'indexBuildMode',
+    });
+}
+
+/** 引擎 dataset id 只允许 URL 安全字符（避免路径/查询注入；RAGFlow id 为 32 位 hex）。 */
+export function normalizeEngineDatasetId(raw: unknown): string {
+  const value = isNonEmptyString(raw) ? raw.trim() : '';
+  if (!value) {
+    throw assetError(422, 'ASSET_TYPE_CONTENT_INVALID',
+      'adopt mode requires engineDatasetId (an existing RAGFlow dataset id)', {
+        domainCode: 'KNOWLEDGE_INDEX_BUILD_SPEC_INVALID', field: 'engineDatasetId',
+      });
+  }
+  if (value.length > 128 || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw assetError(422, 'ASSET_TYPE_CONTENT_INVALID',
+      'engineDatasetId must match ^[A-Za-z0-9_-]{1,128}$ (no path/query characters)', {
+        domainCode: 'KNOWLEDGE_INDEX_BUILD_SPEC_INVALID', field: 'engineDatasetId',
+      });
+  }
+  return value;
+}
 
 const STATUS_SET = new Set<string>(KNOWLEDGE_INDEX_BUILD_STATUSES);
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -193,10 +239,12 @@ export function knowledgeIndexBuildView(ctx: BuildContext, extra: Record<string,
     engineConfigDigest: build.engine_config_digest,
     indexBuildDigest: build.verification_digest ?? build.build_spec_digest,
     providerRef: build.provider_ref,
+    indexBuildMode: indexBuildModeOf(build),
     engine: build.engine,
     engineVersion: build.engine_version ?? null,
     engineConfig: evidence.engineConfig ?? null,
     engineDatasetId: build.engine_dataset_id ?? null,
+    engineDatasetName: evidence.dataset?.name ?? null,
     engineIndexVersion: build.engine_index_version ?? null,
     status: build.status,
     statusReason: build.status_reason ?? null,
@@ -538,6 +586,21 @@ export async function createKnowledgeIndexBuild(
   }
   const lines = manifestLinesFromArtifact(artifact);
 
+  // P1-15：adopt 分支。build 模式的既有逻辑（spec/digest/verify 判据）完全不变。
+  const indexBuildMode = normalizeIndexBuildMode(body.indexBuildMode ?? body.buildMode);
+  if (indexBuildMode === 'adopt') {
+    return createAdoptIndexBuild(pool, req, {
+      version,
+      versionId,
+      content,
+      contentDigest,
+      documentManifestDigest,
+      lines,
+      artifact,
+      tenantId: String(version.definition_tenant_id),
+    }, options, body);
+  }
+
   const engineConfig = normalizeEngineConfig(body.engineConfig ?? body.build);
   const engineConfigDigest = digestContent(engineConfig);
   const providerRef = normalizeProviderRef(body.providerRef ?? options.providerRef);
@@ -689,6 +752,494 @@ export async function createKnowledgeIndexBuild(
     build: inserted, version, asset: versionAssetRow(version), content, lines, artifact, tenantId,
   }, { adapter: options.adapter ?? defaultRagFlowAdapter(process.env), engineConfig, contentDigest, documentManifestDigest, actor, requestId });
   return { build: run, created: true, replayed: false };
+}
+
+// ==================== adopt（P1-15：采纳既有 RAGFlow 数据集） ====================
+
+interface AdoptBuildContext {
+  version: any;
+  versionId: string;
+  content: Record<string, any>;
+  contentDigest: string;
+  documentManifestDigest: string;
+  lines: KnowledgeManifestLine[];
+  artifact: any;
+  tenantId: string;
+}
+
+function adoptContextOf(input: AdoptBuildContext, build: any): BuildContext {
+  return {
+    build,
+    version: input.version,
+    asset: versionAssetRow(input.version),
+    content: input.content,
+    lines: input.lines,
+    artifact: input.artifact,
+    tenantId: input.tenantId,
+  };
+}
+
+/**
+ * adopt 的 `engineConfig`：未显式提供时由 dataset 元数据派生（引擎固定 ragflow）。
+ * 显式提供仍走同一 `normalizeEngineConfig`（未知键/空 embedding 422）。
+ */
+function adoptEngineConfigFromDataset(metadata: RagflowDatasetMetadata, declared: unknown): Record<string, unknown> {
+  if (declared !== undefined && declared !== null && !(isPlainObject(declared) && Object.keys(declared).length === 0)) {
+    return normalizeEngineConfig(declared);
+  }
+  const embeddingModelRef = (String(metadata.embeddingModel ?? '').trim() || `ragflow-dataset:${metadata.engineDatasetId}`)
+    .slice(0, 200);
+  return {
+    engine: 'ragflow',
+    embeddingModelRef,
+    indexParams: {},
+    similarityMetric: 'cosine',
+    chunkTableSchemaVersion: 'v1',
+  };
+}
+
+/**
+ * adopt 探针：必须显式给出场景问题（如“质量异常处理流程”）。
+ * 既有 dataset 的文档不是 manifest 文档，因此 **不允许** `expectDocumentIds`；
+ * `expectMinChunks` 强制 ≥1（“至少 1 条命中”是采纳判据，不是可选项）。
+ */
+function normalizeAdoptProbe(raw: unknown, topK: number): KnowledgeVerificationProbe {
+  if (raw === undefined || raw === null) {
+    throw assetError(422, KNOWLEDGE_ERROR_CODES.VERIFY_PROBE_INVALID,
+      'adopt mode requires verificationProbe.query (a scenario question, e.g. "质量异常处理流程")', {
+        field: 'verificationProbe.query', fieldReason: 'ADOPT_PROBE_QUERY_REQUIRED',
+      });
+  }
+  if (!isPlainObject(raw)) {
+    throw assetError(422, KNOWLEDGE_ERROR_CODES.VERIFY_PROBE_INVALID, 'verification probe must be a JSON object');
+  }
+  if (!isNonEmptyString(raw.query)) {
+    throw assetError(422, KNOWLEDGE_ERROR_CODES.VERIFY_PROBE_INVALID,
+      'adopt mode requires verificationProbe.query (a scenario question, e.g. "质量异常处理流程")', {
+        field: 'verificationProbe.query', fieldReason: 'ADOPT_PROBE_QUERY_REQUIRED',
+      });
+  }
+  const probe = normalizeVerificationProbe(raw, { documentIds: [], topK });
+  if (probe.expectDocumentIds.length) {
+    throw assetError(422, KNOWLEDGE_ERROR_CODES.VERIFY_PROBE_INVALID,
+      'adopt mode must not specify expectDocumentIds: adopted dataset documents are not EAAGP manifest documents', {
+        field: 'verificationProbe.expectDocumentIds', fieldReason: 'ADOPT_PROBE_EXPECT_DOCUMENTS_UNSUPPORTED',
+      });
+  }
+  if (probe.expectMinChunks < 1) {
+    throw assetError(422, KNOWLEDGE_ERROR_CODES.VERIFY_PROBE_INVALID,
+      'adopt mode requires expectMinChunks >= 1 (at least one hit proves the dataset is retrievable)', {
+        field: 'verificationProbe.expectMinChunks', fieldReason: 'ADOPT_PROBE_MIN_CHUNKS_INVALID',
+      });
+  }
+  return probe;
+}
+
+function adoptDatasetEvidence(metadata: RagflowDatasetMetadata): Record<string, unknown> {
+  return {
+    engineDatasetId: metadata.engineDatasetId,
+    name: metadata.name,
+    description: metadata.description,
+    documentCount: metadata.documentCount,
+    chunkCount: metadata.chunkCount,
+    embeddingModel: metadata.embeddingModel,
+    engineIndexVersion: metadata.engineIndexVersion,
+    sampleSize: metadata.sampleSize,
+    documentSample: metadata.documents.map((document) => ({
+      engineDocumentId: document.engineDocumentId,
+      name: document.name,
+      chunkCount: document.chunkCount,
+      runStatus: document.runStatus,
+      managed: document.managed,
+    })),
+  };
+}
+
+function adoptBuildFactMatches(build: any, input: {
+  versionId: string; providerRef: string; engineDatasetId: string; buildSpecDigest: string;
+}): boolean {
+  return build.asset_version_id === input.versionId
+    && build.provider_ref === input.providerRef
+    && build.build_spec_digest === input.buildSpecDigest
+    && String(build.engine_dataset_id ?? '') === input.engineDatasetId
+    && indexBuildModeOf(build) === 'adopt';
+}
+
+/**
+ * adopt 全链（一次请求内完成）：PENDING→BUILDING→BUILT→VERIFYING→VERIFIED→PUBLISHED。
+ *
+ * 硬约束：
+ *   - **不调用** `createDataset/uploadDocument/startIndexBuild`（不写引擎、不触发解析）；
+ *   - `engineIndexVersion` 由 dataset 文档集确定性派生（`ds-<12hex>`），不是引擎原生版本号；
+ *   - 抽样检索至少 1 条命中，且每条 `contentDigest == sha256(text)`；无命中 → `VERIFY_FAILED`；
+ *   - 同 Version + 同 dataset 幂等返回同一 build；不同 dataset → 409（一 Version 一 dataset）；
+ *   - 跨 Version 复用同一 dataset 允许，但在 `build_evidence.datasetReuse` 记录共享版本。
+ *
+ * 版本 lifecycle：adopt 直接发布 build（Manager 决策），**不**推进/绕过版本 lifecycle；
+ * Runtime Resolve 仍然要求 `asset_version.lifecycle_state='PUBLISHED'`（既有门不变）。
+ */
+async function createAdoptIndexBuild(
+  pool: Pool,
+  req: any,
+  input: AdoptBuildContext,
+  options: IndexBuildServiceOptions,
+  body: Record<string, unknown>,
+): Promise<{ build: Record<string, unknown>; created: boolean; replayed: boolean }> {
+  const providerRef = normalizeProviderRef(body.providerRef ?? options.providerRef);
+  const engineDatasetId = normalizeEngineDatasetId(body.engineDatasetId ?? body.datasetId);
+  const idempotencyKey = buildIdempotencyKey(req, body);
+  const probe = normalizeAdoptProbe(
+    body.verificationProbe ?? body.adoptProbe,
+    Number((input.content as any)?.retrieval?.topK ?? 5),
+  );
+  // adopt spec 只由 (version, provider, dataset) 决定，不依赖引擎元数据 → 同 Version+dataset 可幂等重放。
+  const buildSpecDigest = digestContent({
+    assetVersionId: input.versionId,
+    contentDigest: input.contentDigest,
+    documentManifestDigest: input.documentManifestDigest,
+    providerRef,
+    indexBuildMode: 'adopt',
+    engineDatasetId,
+  });
+  const fact = {
+    versionId: input.versionId, providerRef, engineDatasetId, buildSpecDigest,
+  };
+
+  const replayView = (row: any) => knowledgeIndexBuildView(adoptContextOf(input, row), { idempotentReplay: true });
+
+  const existingByKey = (await pool.query(
+    'SELECT * FROM knowledge_index_build WHERE tenant_id=$1 AND idempotency_key=$2',
+    [input.tenantId, idempotencyKey],
+  )).rows[0];
+  if (existingByKey) {
+    if (!adoptBuildFactMatches(existingByKey, fact)) {
+      throw assetError(409, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_CONFLICT,
+        'the Idempotency-Key was already used for a different knowledge index build fact', {
+          idempotencyKey,
+          existing: {
+            assetVersionId: existingByKey.asset_version_id,
+            buildSpecDigest: existingByKey.build_spec_digest,
+            indexBuildMode: indexBuildModeOf(existingByKey),
+            engineDatasetId: existingByKey.engine_dataset_id ?? null,
+          },
+          requested: { assetVersionId: input.versionId, buildSpecDigest, indexBuildMode: 'adopt', engineDatasetId },
+        });
+    }
+    return { build: replayView(existingByKey), created: false, replayed: true };
+  }
+
+  const existingBySpec = (await pool.query(
+    `SELECT * FROM knowledge_index_build
+      WHERE asset_version_id=$1 AND provider_ref=$2 AND build_spec_digest=$3
+        AND status NOT IN ('FAILED','VERIFY_FAILED')
+      ORDER BY created_at DESC LIMIT 1`,
+    [input.versionId, providerRef, buildSpecDigest],
+  )).rows[0];
+  if (existingBySpec) {
+    if (existingBySpec.status === 'DEPRECATED') {
+      throw assetError(409, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_DUPLICATE,
+        'the identical adopt spec is already DEPRECATED; re-adopting must use a new build spec', {
+          existingIndexBuildId: existingBySpec.index_build_id,
+          assetVersionId: input.versionId, buildSpecDigest, status: existingBySpec.status,
+        });
+    }
+    return { build: replayView(existingBySpec), created: false, replayed: true };
+  }
+
+  // 一 Version 一 dataset（沿用约束）：同 Version 已采纳其它 dataset → 409。
+  const conflictingDataset = (await pool.query(
+    `SELECT index_build_id, engine_dataset_id FROM knowledge_index_build
+      WHERE asset_version_id=$1 AND status NOT IN ('FAILED','VERIFY_FAILED')
+        AND engine_dataset_id IS NOT NULL AND engine_dataset_id <> $2
+        AND COALESCE(build_evidence->>'indexBuildMode','build')='adopt'
+      ORDER BY created_at DESC LIMIT 1`,
+    [input.versionId, engineDatasetId],
+  )).rows[0];
+  if (conflictingDataset) {
+    throw assetError(409, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_DUPLICATE,
+      'one knowledge version may adopt only one engine dataset; a different dataset requires a new version', {
+        assetVersionId: input.versionId,
+        existingEngineDatasetId: conflictingDataset.engine_dataset_id,
+        requestedEngineDatasetId: engineDatasetId,
+        existingIndexBuildId: conflictingDataset.index_build_id,
+      });
+  }
+
+  // 跨 Version 复用同一 dataset：允许，但记录共享版本（不拦截）。
+  const reuseRows = (await pool.query(
+    `SELECT asset_version_id FROM knowledge_index_build
+      WHERE engine_dataset_id=$1 AND asset_version_id <> $2 AND status NOT IN ('FAILED','VERIFY_FAILED')
+        AND COALESCE(build_evidence->>'indexBuildMode','build')='adopt'
+      GROUP BY asset_version_id ORDER BY asset_version_id LIMIT 20`,
+    [engineDatasetId, input.versionId],
+  )).rows;
+  const sharedWithVersionIds = reuseRows.map((row: any) => String(row.asset_version_id));
+
+  const adapter = options.adapter ?? defaultRagFlowAdapter(process.env);
+  // 只读校验：不存在 → 404 RAGFLOW_DATASET_NOT_FOUND；空数据集 → 409 RAGFLOW_DATASET_EMPTY；
+  // 调用方看到真实错误，不落 build 行（这是请求前置条件，不是「构建失败事实」）。
+  const metadata = await adapter.getDataset({ engineDatasetId });
+  const engineConfig = adoptEngineConfigFromDataset(metadata, body.engineConfig ?? body.build);
+  const engineConfigDigest = digestContent(engineConfig);
+  const requestedAt = new Date().toISOString();
+  const actor = actorOf(req);
+  const requestId = requestIdOf(req);
+  const indexBuildId = `kib.${randomUUID()}`;
+  const baseEvidence: Record<string, unknown> = {
+    indexBuildMode: 'adopt',
+    adapterMode: adapter.mode,
+    providerRef,
+    engineConfig,
+    requestedAt,
+    dataset: adoptDatasetEvidence(metadata),
+    datasetReuse: { shared: sharedWithVersionIds.length > 0, sharedWithVersionIds },
+  };
+
+  let inserted: any;
+  try {
+    inserted = await withTransaction(pool, async (client) => {
+      const row = (await client.query(
+        `INSERT INTO knowledge_index_build
+           (index_build_id, tenant_id, asset_id, asset_version_id, content_digest, document_manifest_digest,
+            build_spec_digest, provider_ref, engine, engine_version, engine_dataset_id, engine_index_version,
+            engine_config_digest, status, status_reason, document_count, chunk_count, idempotency_key,
+            requested_by, verification_probe, build_evidence, revision)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'PENDING',NULL,$14,$15,$16,$17,$18::jsonb,$19::jsonb,1)
+         RETURNING *`,
+        [
+          indexBuildId, input.tenantId, input.version.asset_id, input.versionId,
+          input.contentDigest, input.documentManifestDigest, buildSpecDigest, providerRef,
+          engineConfig.engine, engineConfig.engineVersion ?? null, engineDatasetId, metadata.engineIndexVersion,
+          engineConfigDigest, metadata.documentCount, metadata.chunkCount, idempotencyKey, actor.actorId,
+          JSON.stringify(probe), JSON.stringify(baseEvidence),
+        ],
+      )).rows[0];
+      await recordCreationEvent(client, {
+        indexBuildId, tenantId: input.tenantId, actor, reason: 'knowledge index build requested (adopt, PENDING)',
+      });
+      const payload = {
+        indexBuildId,
+        assetId: input.version.asset_id,
+        assetVersionId: input.versionId,
+        contentDigest: input.contentDigest,
+        documentManifestDigest: input.documentManifestDigest,
+        buildSpecDigest,
+        engineConfigDigest,
+        providerRef,
+        engine: engineConfig.engine,
+        indexBuildMode: 'adopt',
+        engineDatasetId,
+        engineIndexVersion: metadata.engineIndexVersion,
+      };
+      await auditAssetAllow(client, {
+        tenantId: input.tenantId,
+        action: KNOWLEDGE_INDEX_BUILD_ACTIONS.build,
+        resourceType: 'knowledge_index_build',
+        resourceId: indexBuildId,
+        safeReasonCode: 'KNOWLEDGE_INDEX_BUILD_ADOPT_REQUESTED',
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        requestId,
+        payload,
+        payloadHash: digestContent(payload),
+        classification: 'internal',
+      });
+      return row;
+    });
+  } catch (error: any) {
+    if (error?.code === '23505') {
+      const raced = (await pool.query(
+        `SELECT * FROM knowledge_index_build
+          WHERE (tenant_id=$1 AND idempotency_key=$2)
+             OR (asset_version_id=$3 AND provider_ref=$4 AND build_spec_digest=$5 AND status NOT IN ('FAILED','VERIFY_FAILED'))
+          ORDER BY created_at DESC LIMIT 1`,
+        [input.tenantId, idempotencyKey, input.versionId, providerRef, buildSpecDigest],
+      )).rows[0];
+      if (raced) return { build: replayView(raced), created: false, replayed: true };
+      throw assetError(409, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_CONFLICT,
+        'concurrent knowledge index build creation conflicted', { assetVersionId: input.versionId, buildSpecDigest });
+    }
+    throw error;
+  }
+
+  const transition = async (
+    from: KnowledgeIndexBuildStatus,
+    to: KnowledgeIndexBuildStatus,
+    current: any,
+    eventKey: string,
+    reason: string | null,
+    patch: Record<string, unknown>,
+    audit?: { reasonCode: string; payload: Record<string, unknown> },
+  ) => (await transitionIndexBuild(pool, {
+    indexBuildId,
+    from,
+    to,
+    revision: Number(current.revision),
+    eventKey,
+    tenantId: input.tenantId,
+    actor,
+    requestId,
+    reason,
+    patch,
+    ...(audit ? {
+      audit: {
+        ...audit,
+        action: to === 'PUBLISHED'
+          ? KNOWLEDGE_INDEX_BUILD_ACTIONS.publish
+          : to === 'VERIFY_FAILED' || to === 'VERIFIED'
+            ? KNOWLEDGE_INDEX_BUILD_ACTIONS.verify
+            : KNOWLEDGE_INDEX_BUILD_ACTIONS.build,
+      },
+    } : {}),
+  })).build;
+
+  // PENDING→BUILDING→BUILT：adopt 不触达引擎写接口，BUILT 只是「dataset 事实已读取」。
+  let current: any = inserted;
+  try {
+    current = await transition('PENDING', 'BUILDING', current, `kib:build:${indexBuildId}`,
+      'adopt: existing engine dataset accepted (no create/upload/parse)', { status_reason: null });
+    const builtAt = new Date().toISOString();
+    current = await transition('BUILDING', 'BUILT', current, `kib:built:${indexBuildId}:${metadata.engineIndexVersion}`,
+      'adopt: dataset metadata captured, entering verification', {
+        engine_dataset_id: engineDatasetId,
+        engine_index_version: metadata.engineIndexVersion,
+        document_count: metadata.documentCount,
+        chunk_count: metadata.chunkCount,
+        built_at: builtAt,
+        status_reason: null,
+        build_evidence: baseEvidence,
+      });
+  } catch (error: any) {
+    // 只读阶段无引擎写；DB/状态异常按 FAILED 落库后原样抛出（不留 BUILDING 悬挂行）。
+    await transitionIndexBuild(pool, {
+      indexBuildId, from: 'BUILDING', to: 'FAILED', revision: Number(current.revision),
+      eventKey: `kib:built:${indexBuildId}:failed:${digestContent(String(error?.message ?? error)).slice(7, 19)}`,
+      tenantId: input.tenantId, actor, requestId,
+      reason: truncateReason(error?.message ?? String(error)) ?? 'adopt build failed',
+      patch: { status_reason: truncateReason(error?.message ?? String(error)), build_evidence: baseEvidence },
+    }).catch(() => null);
+    throw error;
+  }
+
+  current = await transition('BUILT', 'VERIFYING', current, `kib:verify:${indexBuildId}`,
+    'adopt: retrieval sample verification started', {});
+
+  let outcome: KnowledgeAdoptVerificationOutcome | null = null;
+  let providerFailure: { code: string; message: string } | null = null;
+  try {
+    const retrieved = await adapter.retrieve({
+      tenantId: input.tenantId,
+      assetVersionId: input.versionId,
+      indexBuildId,
+      engineDatasetId,
+      engineIndexVersion: metadata.engineIndexVersion,
+      query: probe.query,
+      topK: probe.topK,
+      scope: 'adopt',
+    });
+    outcome = evaluateAdoptKnowledgeVerification({
+      probe,
+      items: retrieved.items.map((item) => ({
+        chunkId: item.chunkId,
+        documentId: item.documentId,
+        documentName: item.documentName ?? null,
+        sourceId: item.sourceId,
+        sourceGeneration: item.sourceGeneration,
+        contentDigest: item.contentDigest,
+        score: item.score,
+        text: item.text,
+        managed: item.managed === true,
+      })),
+      engineIndexVersion: retrieved.engineIndexVersion,
+      buildEngineIndexVersion: metadata.engineIndexVersion,
+      deniedCount: retrieved.deniedCount,
+    });
+  } catch (error: any) {
+    providerFailure = {
+      code: error instanceof RagFlowError ? error.code : (error?.code ?? RAGFLOW_ERROR_CODES.PROVIDER_UNAVAILABLE),
+      message: truncateReason(error?.message ?? String(error)) ?? 'adopt verification probe failed',
+    };
+  }
+
+  if (providerFailure) {
+    const observed = {
+      itemCount: 0, chunkCount: 0, documentIds: [] as string[], engineIndexVersion: null,
+      deniedCount: 0, digestAlgorithm: 'sha256(text)' as const,
+    };
+    const verificationDigest = digestContent({ probe, observed, error: providerFailure });
+    const failed = await transition('VERIFYING', 'VERIFY_FAILED', current,
+      `kib:verified-failed:${indexBuildId}:${verificationDigest}`,
+      providerFailure.message, {
+        verification_digest: verificationDigest,
+        verification_probe: { ...probe, failures: [{ code: providerFailure.code, detail: providerFailure.message }], observed },
+        status_reason: providerFailure.message,
+        build_evidence: { ...baseEvidence, verificationSample: [], verificationDigest, finishedAt: new Date().toISOString() },
+      }, {
+        reasonCode: 'KNOWLEDGE_INDEX_BUILD_VERIFY_FAILED',
+        payload: { indexBuildId, indexBuildMode: 'adopt', verificationDigest, failureCode: providerFailure.code },
+      });
+    return { build: knowledgeIndexBuildView(adoptContextOf(input, failed)), created: true, replayed: false };
+  }
+
+  const passedOutcome = outcome as KnowledgeAdoptVerificationOutcome;
+  const failures = passedOutcome.failures;
+  const statusReason = failures.length
+    ? failures.map((failure) => `${failure.code}: ${failure.detail}`).join(' | ').slice(0, 500)
+    : null;
+  const verifiedEvidence = {
+    ...baseEvidence,
+    verificationSample: passedOutcome.chunks,
+    verificationDigest: passedOutcome.verificationDigest,
+    finishedAt: new Date().toISOString(),
+  };
+  const verifiedAt = new Date().toISOString();
+  current = await transition('VERIFYING', passedOutcome.passed ? 'VERIFIED' : 'VERIFY_FAILED', current,
+    `kib:verified:${indexBuildId}:${passedOutcome.verificationDigest}`,
+    passedOutcome.passed
+      ? `adopt: ${passedOutcome.chunks.length} chunk(s) hit with sha256(text) digests`
+      : statusReason,
+    {
+      verification_digest: passedOutcome.verificationDigest,
+      verification_probe: { ...probe, failures, observed: passedOutcome.observed },
+      verified_at: passedOutcome.passed ? verifiedAt : null,
+      status_reason: statusReason,
+      build_evidence: verifiedEvidence,
+    }, {
+      reasonCode: passedOutcome.passed ? 'KNOWLEDGE_INDEX_BUILD_VERIFIED' : 'KNOWLEDGE_INDEX_BUILD_VERIFY_FAILED',
+      payload: {
+        indexBuildId,
+        indexBuildMode: 'adopt',
+        verificationDigest: passedOutcome.verificationDigest,
+        passed: passedOutcome.passed,
+        itemCount: passedOutcome.observed.itemCount,
+        documentIds: passedOutcome.observed.documentIds,
+        failureCodes: failures.map((failure) => failure.code),
+      },
+    });
+  if (!passedOutcome.passed) {
+    return { build: knowledgeIndexBuildView(adoptContextOf(input, current)), created: true, replayed: false };
+  }
+
+  current = await transition('VERIFIED', 'PUBLISHED', current,
+    `kib:publish:${indexBuildId}:${passedOutcome.verificationDigest}`,
+    'adopt: knowledge index build published (existing engine dataset adopted)', {
+      published_at: new Date().toISOString(),
+      build_evidence: verifiedEvidence,
+    }, {
+      reasonCode: 'KNOWLEDGE_INDEX_BUILD_PUBLISHED',
+      payload: {
+        indexBuildId,
+        assetId: input.version.asset_id,
+        assetVersionId: input.versionId,
+        contentDigest: input.contentDigest,
+        buildSpecDigest,
+        indexBuildMode: 'adopt',
+        engineDatasetId,
+        engineIndexVersion: metadata.engineIndexVersion,
+        verificationDigest: passedOutcome.verificationDigest,
+      },
+    });
+  return { build: knowledgeIndexBuildView(adoptContextOf(input, current)), created: true, replayed: false };
 }
 
 /** 执行引擎侧构建：PENDING→BUILDING → Adapter（dataset/documents/index/poll）→ BUILT/FAILED。 */
@@ -927,6 +1478,15 @@ export async function verifyKnowledgeIndexBuild(
 
   if (ctx.build.status === 'VERIFIED' || ctx.build.status === 'PUBLISHED' || ctx.build.status === 'DEPRECATED') {
     return knowledgeIndexBuildView(ctx, { idempotentReplay: true });
+  }
+  if (indexBuildModeOf(ctx.build) === 'adopt') {
+    // adopt 的抽样验证在采纳请求内完成（VERIFIED→PUBLISHED 一次完成）；
+    // 独立 verify 不重放 manifest 判据（adopt 没有 document 级 chunkingDigest），重试必须新建 adopt build。
+    throw assetError(409, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_TRANSITION_INVALID,
+      `adopt index build ${indexBuildId} is verified at adoption time (status ${ctx.build.status}); create a new adopt build to re-probe`, {
+        from: ctx.build.status, to: 'VERIFYING', indexBuildMode: 'adopt',
+        allowed: [...(KNOWLEDGE_INDEX_BUILD_TRANSITIONS[ctx.build.status as KnowledgeIndexBuildStatus] ?? [])],
+      });
   }
   if (ctx.build.status !== 'BUILT') {
     throw assetError(409, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_TRANSITION_INVALID,
@@ -1212,7 +1772,9 @@ export async function retrieveKnowledgeIndexBuild(
   const filterDocumentIds = Array.isArray(body.filterDocumentIds)
     ? body.filterDocumentIds.filter(isNonEmptyString).map((value) => value.trim())
     : undefined;
+  const adopt = indexBuildModeOf(ctx.build) === 'adopt';
   const adapter = options.adapter ?? defaultRagFlowAdapter(process.env);
+  // adopt：既有 dataset 没有 EAAGP manifest documentId，`filterDocumentIds` 不适用（忽略，避免全过滤）。
   const result = await adapter.retrieve({
     tenantId: ctx.tenantId,
     assetVersionId: ctx.build.asset_version_id,
@@ -1222,7 +1784,7 @@ export async function retrieveKnowledgeIndexBuild(
     query,
     topK,
     aclRefs: [String((ctx.content as any)?.acl?.aclRef ?? ''), String((ctx.content as any)?.sourceSnapshot?.aclRef ?? '')].filter(Boolean),
-    filterDocumentIds,
+    ...(adopt ? { scope: 'adopt' as const } : { filterDocumentIds }),
   });
   if (ctx.build.engine_index_version && result.engineIndexVersion && result.engineIndexVersion !== ctx.build.engine_index_version) {
     throw assetError(502, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_SPEC_MISMATCH,
@@ -1232,6 +1794,31 @@ export async function retrieveKnowledgeIndexBuild(
   }
   const manifestByDocument = new Map(ctx.lines.map((line) => [line.documentId, line]));
   const items = result.items.map((item) => {
+    if (adopt) {
+      // D14 errata：adopt 的 chunk 级 digest = sha256(text)，不与 manifest chunkingDigest 比对。
+      if (!KNOWLEDGE_DIGEST_PATTERN.test(String(item.contentDigest ?? ''))) {
+        throw assetError(502, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_SPEC_MISMATCH,
+          'provider returned an adopt chunk without a valid sha256 contentDigest', {
+            documentId: item.documentId, chunkId: item.chunkId,
+          });
+      }
+      return {
+        chunkId: item.chunkId,
+        source: item.sourceId,
+        sourceVersion: item.sourceGeneration,
+        documentId: item.documentId,
+        documentName: item.documentName ?? null,
+        managed: item.managed === true,
+        version: item.sourceGeneration,
+        digest: item.contentDigest,
+        digestAlgorithm: 'sha256(text)',
+        score: item.score,
+        assetVersionId: ctx.build.asset_version_id,
+        indexBuildId,
+        text: item.text,
+        textKind: adapter.mode === 'mock' ? 'FIXTURE' : 'PROVIDER',
+      };
+    }
     const line = manifestByDocument.get(item.documentId);
     if (!line || line.chunkingDigest !== item.contentDigest) {
       throw assetError(502, KNOWLEDGE_ERROR_CODES.INDEX_BUILD_SPEC_MISMATCH,
@@ -1260,6 +1847,7 @@ export async function retrieveKnowledgeIndexBuild(
     assetVersionId: ctx.build.asset_version_id,
     version: ctx.version.version,
     providerRef: ctx.build.provider_ref,
+    indexBuildMode: adopt ? 'adopt' : 'build',
     delivery: 'REFERENCE',
     dataComplete: true,
     engineDatasetId: ctx.build.engine_dataset_id ?? null,

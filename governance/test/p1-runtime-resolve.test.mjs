@@ -10,7 +10,7 @@
 // 真实性边界：Embedded Postgres + 进程内确定性 mock RAGFlow Adapter/Ed25519 测试密钥；
 // 真实 RAGFlow、真实 ContextForge、生产部署 NOT RUN（O-02）。
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -37,7 +37,9 @@ import {
 import { loadReleaseTrustedKeys } from '../src/delivery/schema.ts';
 import { computeManifestContentDigest, signManifestBody } from '../src/asset-production.ts';
 import { issueRuntimeIdentity } from '../src/runtime-identity/index.ts';
-import { RagFlowError } from '../src/integrations/ragflow-adapter.ts';
+import { RagFlowError, defaultRagFlowAdapter } from '../src/integrations/ragflow-adapter.ts';
+import { createMockRagFlowAdapter } from '../src/integrations/ragflow-mock.ts';
+import { createKnowledgeIndexBuild } from '../src/knowledge/index-build-service.ts';
 import {
   TENANT,
   OTHER_TENANT,
@@ -52,6 +54,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_p1_5_runtime_resolve_test';
 const PG_DIR = join(HERE, `../.pgdata-test-p1-5-resolve-${process.pid}`);
 const D = (char) => `sha256:${char.repeat(64)}`;
+const sha256OfText = (text) => `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
 const NODE_ID = 'node-001';
 const NODE_B_ID = 'node-b';
 const RESOURCE_ID = 'dsh-res.p15';
@@ -77,8 +80,18 @@ let pool;
 let app;
 let knowledge;
 let buildId;
+let adoptKnowledge;
+let adoptBuildId;
+let adoptEngineIndexVersion;
+let adoptAdapter;
+let defaultMock;
 let contextDigest;
 let seq = 0;
+
+const ADOPT_ASSET_ID = 'knowledge.mfg-quality-adopt';
+const ADOPT_DATASET_ID = 'ce2c0d988c8a11f1a831b16e504f25fa';
+const ADOPT_SCENARIO_QUERY = '质量异常处理流程';
+const ADOPT_CHUNK_TEXT = '质量异常处理流程：发现异常后由质检员在 QMS 登记异常单并通知责任工序。';
 
 const resource = {
   resourceId: RESOURCE_ID,
@@ -416,6 +429,75 @@ before(async () => {
   // reason 契约：knowledge providerRef 与 build 记录一致（P1-3 mock 默认 providerRef）。
   const buildProvider = (await client.query('SELECT provider_ref FROM knowledge_index_build WHERE index_build_id=$1', [buildId])).rows[0].provider_ref;
   assert.equal(buildProvider, 'ragflow-provider@1.0.0');
+
+  // ---------- P1-15：adopt 既有 RAGFlow 数据集（场景 A）→ PUBLISHED build ----------
+  adoptAdapter = createMockRagFlowAdapter({
+    adoptedDatasets: [{
+      engineDatasetId: ADOPT_DATASET_ID,
+      name: '质量异常知识库',
+      tenantId: TENANT,
+      embeddingModel: 'bge-m3',
+      documents: [{
+        engineDocumentId: 'rgdoc-001',
+        name: '质量异常处理流程.md',
+        chunkTexts: [ADOPT_CHUNK_TEXT],
+      }],
+    }],
+  });
+  // 路由（POST /api/v1/runtime/resolve）不注入 adapter，走进程级默认 mock；同一份 fixture 也要注册到默认实例。
+  defaultMock = defaultRagFlowAdapter(process.env);
+  defaultMock.registerAdoptedDataset({
+    engineDatasetId: ADOPT_DATASET_ID,
+    name: '质量异常知识库',
+    tenantId: TENANT,
+    embeddingModel: 'bge-m3',
+    documents: [{
+      engineDocumentId: 'rgdoc-001',
+      name: '质量异常处理流程.md',
+      chunkTexts: [ADOPT_CHUNK_TEXT],
+    }],
+  });
+  adoptKnowledge = await createKnowledgeAssetAndVersion({ app, pool }, { assetId: ADOPT_ASSET_ID, version: '1.0.0' });
+  const adoptCreated = await createKnowledgeIndexBuild(pool, {
+    params: { versionId: adoptKnowledge.versionId },
+    body: {
+      providerRef: 'ragflow-provider@1.0.0',
+      indexBuildMode: 'adopt',
+      engineDatasetId: ADOPT_DATASET_ID,
+      idempotencyKey: 'idem.p15.adopt',
+      verificationProbe: {
+        schemaVersion: 'eaagp.knowledge-verify/v1',
+        query: ADOPT_SCENARIO_QUERY,
+        topK: 5,
+        expectMinChunks: 1,
+        engineIndexVersionExpect: 'same-as-build',
+      },
+    },
+    headers: {},
+    query: {},
+    auth: {},
+    id: 'req.p15.adopt',
+  }, { adapter: adoptAdapter, providerRef: 'ragflow-provider@1.0.0' });
+  assert.equal(adoptCreated.build.status, 'PUBLISHED', JSON.stringify(adoptCreated.build));
+  assert.equal(adoptCreated.build.indexBuildMode, 'adopt');
+  adoptBuildId = adoptCreated.build.indexBuildId;
+  adoptEngineIndexVersion = adoptCreated.build.engineIndexVersion;
+
+  await client.query(
+    `INSERT INTO asset_evaluation_runs (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, created_by, finished_at)
+     VALUES ('aer.p15.adopt',$1,$2,$3,'ds.p15.adopt','asset-technical-gate-v1','passed','dev',now())`,
+    [TENANT, adoptKnowledge.versionId, adoptKnowledge.fixture.contentDigest],
+  );
+  await client.query("UPDATE asset_version SET eval_status='passed' WHERE id=$1", [adoptKnowledge.versionId]);
+  const adoptEvaluated = await callJson(app, 'POST', `/api/v1/asset-versions/${encodeURIComponent(adoptKnowledge.versionId)}/lifecycle`, { to: 'EVALUATED' });
+  assert.equal(adoptEvaluated.status, 200, JSON.stringify(adoptEvaluated.body));
+  const adoptPublished = await callJson(app, 'POST', `/api/v1/asset-versions/${encodeURIComponent(adoptKnowledge.versionId)}/lifecycle`, { to: 'PUBLISHED' });
+  assert.equal(adoptPublished.status, 200, JSON.stringify(adoptPublished.body));
+
+  await client.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,'knowledge.retrieve',$3,'allow')`,
+    [NODE_ID, `knowledge:${ADOPT_ASSET_ID}@1.0.0`, TENANT],
+  );
 });
 
 after(async () => {
@@ -446,6 +528,61 @@ async function sharedSession() {
     [sessionId],
   );
   return shared;
+}
+
+// ============================== P1-15 adopt 会话夹具 ==============================
+
+function adoptEntry(overrides = {}) {
+  return {
+    type: 'KNOWLEDGE',
+    ref: ADOPT_ASSET_ID,
+    assetId: ADOPT_ASSET_ID,
+    version: '1.0.0',
+    assetVersionId: adoptKnowledge.versionId,
+    indexBuildId: adoptBuildId,
+    providerRef: 'ragflow-provider@1.0.0',
+    delivery: 'REFERENCE',
+    digest: adoptKnowledge.fixture.contentDigest,
+    accessScope: `tenant:${TENANT}`,
+    required: true,
+    mandatory: true,
+    metadata: { schemaVersion: 'eaagp.knowledge/v2', retrievalMode: 'hybrid' },
+    ...overrides,
+  };
+}
+
+function adoptBody(sessionId, overrides = {}) {
+  return {
+    schemaVersion: 'eaagp.runtime-resolve/v1',
+    sessionId,
+    taskId: 'task.p15.adopt',
+    entryRef: ADOPT_ASSET_ID,
+    assetVersionId: adoptKnowledge.versionId,
+    indexBuildId: adoptBuildId,
+    kind: 'KNOWLEDGE_SEARCH',
+    request: { query: ADOPT_SCENARIO_QUERY, topK: 5 },
+    ...overrides,
+  };
+}
+
+let sharedAdopt = null;
+
+async function sharedAdoptSession() {
+  if (sharedAdopt) return sharedAdopt;
+  const sessionId = 'ses.p15.adopt';
+  const grantId = 'grant.p15.adopt';
+  await seedGrant(grantId, { knowledgeRefs: [`${ADOPT_ASSET_ID}@1.0.0`] });
+  sharedAdopt = await makeSession({
+    sessionId,
+    grantId,
+    knowledgeRefs: [`${ADOPT_ASSET_ID}@1.0.0`],
+    entries: [adoptEntry()],
+  });
+  await client.query(
+    `INSERT INTO task_run (id, runtime_instance_id, status, session_id) VALUES ('task.p15.adopt','dsh-a1','running',$1)`,
+    [sessionId],
+  );
+  return sharedAdopt;
 }
 
 // ============================== P1～P10 正向 ==============================
@@ -508,6 +645,51 @@ test('Runtime Resolve 正向：10 检查点全通过 → REFERENCE 结果含来�
   assert.equal(Number(audit.item_count), body.items.length);
   // 不写检索正文全文：details 只含引用/摘要。
   assert.equal(JSON.stringify(audit.details).includes('工单'), false);
+});
+
+test('P1-15 Runtime Resolve adopt：使用 adopt build 的 datasetId/providerRef，校验来源/版本/digest', async () => {
+  const session = await sharedAdoptSession();
+  const token = await issueRit();
+  const adapterCallsBefore = { retrieve: defaultMock.calls.retrieve };
+  const response = await app.inject({
+    method: 'POST',
+    url: RUNTIME_RESOLVE_PATH,
+    headers: { authorization: `Bearer ${token}` },
+    payload: adoptBody(session.sessionId),
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  const body = JSON.parse(response.body);
+  assert.equal(body.entryRef, ADOPT_ASSET_ID);
+  assert.equal(body.assetVersionId, adoptKnowledge.versionId);
+  assert.equal(body.indexBuildId, adoptBuildId);
+  assert.equal(body.providerRef, 'ragflow-provider@1.0.0');
+  assert.equal(body.delivery, 'REFERENCE');
+  assert.equal(body.assetDigest, adoptKnowledge.fixture.contentDigest);
+  assert.equal(body.dataComplete, true);
+  assert.ok(body.items.length >= 1, 'adopt provider must return the scenario chunk');
+  const item = body.items[0];
+  assert.equal(item.sourceRef, '质量异常处理流程.md');
+  assert.equal(item.sourceVersion, adoptEngineIndexVersion, 'source version must be the adopted ds-<12hex>');
+  assert.equal(item.title, '质量异常处理流程.md');
+  assert.equal(item.text, ADOPT_CHUNK_TEXT);
+  assert.equal(item.contentDigest, sha256OfText(ADOPT_CHUNK_TEXT), 'adopt chunk digest must be sha256(text)');
+  assert.equal(item.assetVersionId, adoptKnowledge.versionId);
+  assert.equal(item.indexBuildId, adoptBuildId);
+  assert.equal(item.providerRef, 'ragflow-provider@1.0.0');
+  assert.equal(item.locator.documentId, 'rgdoc-001');
+  assert.equal(item.locator.engineDatasetId, ADOPT_DATASET_ID);
+  assert.equal(item.locator.engineIndexVersion, adoptEngineIndexVersion);
+  assert.equal(item.locator.managed, false);
+  assert.equal(defaultMock.calls.retrieve, adapterCallsBefore.retrieve + 1);
+
+  const decision = (await client.query('SELECT * FROM authorization_decisions WHERE id=$1', [body.decisionId])).rows[0];
+  assert.equal(decision.decision, 'PERMIT');
+  assert.equal(decision.action, 'knowledge.retrieve');
+  assert.equal(decision.resource, `knowledge:${ADOPT_ASSET_ID}@1.0.0`);
+  const audit = (await client.query('SELECT * FROM runtime_audit_event WHERE event_id=$1', [body.auditId])).rows[0];
+  assert.equal(audit.outcome, 'PERMIT');
+  assert.equal(audit.index_build_id, adoptBuildId);
+  assert.equal(Number(audit.item_count), body.items.length);
 });
 
 test('Runtime Resolve 正向：CONTEXT_RESOLVE → Provider ACL + 来源/digest + context.resolve Decision', async () => {

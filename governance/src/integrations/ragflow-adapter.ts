@@ -137,5 +137,5 @@ export {
   ragFlowDatasetName,
   sha256TextDigest,
 } from './ragflow-remote.js';
-export type { MockRagFlowAdapterOptions } from './ragflow-mock.js';
+export type { MockRagFlowAdapterOptions, MockAdoptedDatasetDocument, MockAdoptedDatasetSeed } from './ragflow-mock.js';
 export type { RagflowRunStatus, RemoteRagFlowConfig } from './ragflow-remote.js';

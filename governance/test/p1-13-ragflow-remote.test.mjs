@@ -888,7 +888,9 @@ test('P1-13 mock 模式不变：默认 mock、确定性五方法、进程级缓�
   });
   assert.ok(retrieved.items.length > 0);
   assert.equal(retrieved.items[0].contentDigest, document.chunkingDigest);
-  assert.deepEqual(adapter.calls, { createDataset: 1, uploadDocument: 1, startIndexBuild: 1, pollStatus: 1, retrieve: 1 });
+  assert.deepEqual(adapter.calls, {
+    getDataset: 0, createDataset: 1, uploadDocument: 1, startIndexBuild: 1, pollStatus: 1, retrieve: 1,
+  });
 });
 
 test('P1-13 纯函数：文档名编解码与 sha256(text) 摘要', () => {

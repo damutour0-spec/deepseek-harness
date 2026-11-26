@@ -28,11 +28,12 @@
 
 | Adapter 方法 | RAGFlow HTTP | 关键请求 | 返回/规范化 |
 |---|---|---|---|
+| `getDataset`（P1-15 adopt） | `GET /api/v1/datasets?id=<id>`（分页兜底） + `GET /datasets/<id>/documents` | 只读；不传写参数 | `{engineDatasetId, name, description, documentCount, chunkCount, embeddingModel, engineIndexVersion:'ds-<12hex>', documents[]}`；不存在 404 `RAGFLOW_DATASET_NOT_FOUND`，空 409 `RAGFLOW_DATASET_EMPTY` |
 | `createDataset` | `GET /api/v1/datasets?name=` → `POST /api/v1/datasets` | `{name, description, permission:'me', parse_type:1, parser_id:'general', embedding_model?}` | `{engineDatasetId, engineIndexVersion:null}`；先按名查询实现幂等（同名不会被加 `(1)` 后缀） |
 | `uploadDocument` | `GET .../documents?name=` → `POST /api/v1/datasets/<id>/documents`（multipart `file`） | 文件名编码 `documentId/sourceId/sourceGeneration/aclRef`；正文来自 `document.content` | `{documentId, contentDigest, chunkCount}`；同名已存在则幂等返回 |
 | `startIndexBuild` | `GET .../documents` → `POST /api/v1/datasets/<id>/chunks` → 轮询 `GET .../documents` | `{document_ids:[<RAGFlow doc id>]}` | `{engineIndexVersion:'idx-<12hex>', status:BUILT/BUILDING, documentCount, chunkCount, builtAt}` |
 | `pollStatus` | `GET .../documents` | — | 全 `DONE`→`BUILT`；任一 `FAIL/CANCEL`→`FAILED`（reason 脱敏）；否则 `BUILDING` |
-| `retrieve` | `GET .../documents` → `POST /api/v1/retrieval` | `{question, dataset_ids:[<id>], page:1, page_size:topK, similarity_threshold, document_ids?}` | `items[] = {chunkId, documentId, sourceId, sourceGeneration(version), contentDigest=sha256(text), score, text}` + `deniedCount` + `engineIndexVersion` |
+| `retrieve` | `GET .../documents` → `POST /api/v1/retrieval` | `{question, dataset_ids:[<id>], page:1, page_size:topK, similarity_threshold, document_ids?}`；`scope='adopt'` 时接受非 EAAGP 文档、不逐文档 ACL | `items[] = {chunkId, documentId, sourceId, sourceGeneration(version), contentDigest=sha256(text), score, text, documentName?, managed?}` + `deniedCount` + `engineIndexVersion`（build=`idx-…`，adopt=`ds-…`） |
 
 命名/溯源约定：
 
@@ -160,9 +161,9 @@ docker compose -f docker-compose.prod.yml exec governance node -e '
 
 | # | 限制 | 影响 | 收口 |
 |---|---|---|---|
-| D13-1 | P1-3 `RagflowDocumentInput` 只有 digest、**没有正文**；remote `uploadDocument` 需要可选扩展 `document.content`，缺失时 422 `RAGFLOW_DOCUMENT_CONTENT_MISSING` | 现有 Knowledge 服务不会传正文 → 真实 `createDataset→upload→parse` 写链**无法跑通**（本卡有意 fail-closed，不用占位内容冒充） | 后续契约扩展：知识正文/对象存储引用进入 manifest 或独立内容传输通道 |
+| D13-1 | P1-3 `RagflowDocumentInput` 只有 digest、**没有正文**；remote `uploadDocument` 需要可选扩展 `document.content`，缺失时 422 `RAGFLOW_DOCUMENT_CONTENT_MISSING` | 现有 Knowledge 服务不会传正文 → 真实 `createDataset→upload→parse` 写链**无法跑通**（本卡有意 fail-closed，不用占位内容冒充） | **P1-15 已提供 `adopt` 绕行**（[`p1-15-knowledge-adopt-runbook.md`](./p1-15-knowledge-adopt-runbook.md)）；真实写链仍待 P1-15b |
 | D13-2 | RAGFlow 无 index version，`engineIndexVersion` 由 adapter 派生 | 不是引擎原生版本号；dataset 状态变化会改变版本 | 与 D13-1 一并由后续卡确认是否改为引擎侧标记 |
-| D13-3 | `contentDigest=sha256(text)`（本卡要求）与 P1-3 verify 的「chunk digest == manifest chunkingDigest」口径不同 | 真实引擎 verify 探针会报 `CHUNK_DIGEST_MISMATCH` | 需要契约裁定：chunk-level digest vs document-level chunkingDigest |
+| D13-3 | `contentDigest=sha256(text)`（本卡要求）与 P1-3 verify 的「chunk digest == manifest chunkingDigest」口径不同 | 真实引擎 build 模式 verify 探针会报 `CHUNK_DIGEST_MISMATCH` | **P1-15 已裁定**：build 模式保留现判据、adopt 模式用 chunk 级 `sha256(text)`（D14 errata）；真实 build 对齐属 P1-15b |
 | D13-4 | ACL 在 adapter 侧按文件名编码的 `aclRef` 过滤（RAGFlow retrieval 无 per-call ACL） | 未授权 chunk 会到达治理进程但不会返回给调用方；`deniedCount` 按引擎 `chunk_count` 计 | P1-5/PDP 仍为权威 ACL；真实 ACL 映射待 O-02 |
 | D13-5 | dataset 必须**一个 Knowledge Version 一个**；数据集内出现非 EAAGP 编码文档时检索会跳过 | 复用/混用 dataset 会导致漏检或版本漂移 | 运维约束 + 后续 dataset 治理 |
 | D13-6 | 429/5xx 不自动重试 | 瞬时故障直接 fail-closed | 由调用方退避/告警处理 |

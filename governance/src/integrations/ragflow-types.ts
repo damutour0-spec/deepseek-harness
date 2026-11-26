@@ -34,6 +34,13 @@ export const RAGFLOW_ERROR_CODES = Object.freeze({
   PROVIDER_UNAVAILABLE: 'RAGFLOW_PROVIDER_UNAVAILABLE',
   /** 404：dataset/document 在引擎侧不存在。 */
   DATASET_NOT_FOUND: 'RAGFLOW_DATASET_NOT_FOUND',
+  /**
+   * 409：adopt 目标 dataset 存在但没有任何可检索文档（空数据集不可采纳）。
+   *
+   * P1-15 新增域内码（不进入 TARGET_ERROR_CODES）：adopt 模式要求至少 1 个已解析文档，
+   * 否则验证探针必然无命中，采纳只会产生 `VERIFY_FAILED` 噪音。
+   */
+  DATASET_EMPTY: 'RAGFLOW_DATASET_EMPTY',
   /** 索引/解析失败（引擎报告 FAIL/CANCEL 或构建前置条件不满足）。 */
   INDEX_BUILD_FAILED: 'RAGFLOW_INDEX_BUILD_FAILED',
   /** 400/101/102 等参数类错误（不含密钥）。 */
@@ -102,6 +109,48 @@ export interface RagflowDatasetHandle {
   engineIndexVersion: string | null;
 }
 
+/** P1-15：adopt 模式读取的 dataset 中文档抽样（只含元数据，不含正文）。 */
+export interface RagflowDatasetDocumentSample {
+  /** 引擎侧 document id（RAGFlow `id`）。 */
+  engineDocumentId: string;
+  /** 引擎侧文件名（可能是 EAAGP 编码名，也可能是人工命名）。 */
+  name: string;
+  chunkCount: number;
+  /** 引擎解析状态（UNSTART/RUNNING/DONE/FAIL/CANCEL/SCHEDULE）。 */
+  runStatus: string | null;
+  /** 是否 EAAGP 编码文档（`eaagp.<b64url>...`）；adopt 现有数据集通常为 false。 */
+  managed: boolean;
+  /** 仅 managed=true 时由文件名反解的 EAAGP documentId。 */
+  documentId: string | null;
+  sourceId: string | null;
+  sourceGeneration: string | null;
+}
+
+/**
+ * P1-15：adopt 模式的 dataset 事实（存在性/名称/文档数/抽样 + 派生 engineIndexVersion）。
+ * 只读；不含文档正文、向量或凭证。
+ */
+export interface RagflowDatasetMetadata {
+  engineDatasetId: string;
+  name: string;
+  description: string | null;
+  documentCount: number;
+  chunkCount: number;
+  /** 引擎侧 embedding 模型（RAGFlow `embedding_model`），缺失为 null。 */
+  embeddingModel: string | null;
+  /** 由 dataset 文档集确定性派生（adopt 域为 `ds-<12hex>`）。 */
+  engineIndexVersion: string;
+  /** 有界抽样（默认最多 20 条）；不是全量文档清单。 */
+  documents: RagflowDatasetDocumentSample[];
+  sampleSize: number;
+}
+
+export interface RagflowGetDatasetInput {
+  engineDatasetId: string;
+  /** 抽样条数（1..100，默认 20）。 */
+  sampleSize?: number;
+}
+
 export interface RagflowUploadDocumentInput {
   engineDatasetId: string;
   document: RagflowDocumentInput;
@@ -152,6 +201,14 @@ export interface RagflowRetrieveInput {
   aclRefs?: string[];
   /** 可选文档过滤（manifest documentId）。 */
   filterDocumentIds?: string[];
+  /**
+   * P1-15 检索域：
+   *   - `build`（默认，P1-3/P1-13 语义）：只接受 EAAGP 编码文档，逐文档 ACL 过滤；
+   *   - `adopt`：dataset 为既有（人工命名的）RAGFlow 数据集，接受非编码文档；
+   *     documentId 取引擎 document id，sourceId 取引擎文件名，ACL 由 Version 级授权（PDP）承担，
+   *     adapter 不再逐文档过滤；`contentDigest = sha256(text)`（chunk 级）。
+   */
+  scope?: 'build' | 'adopt';
 }
 
 export interface RagflowRetrieveItem {
@@ -162,6 +219,10 @@ export interface RagflowRetrieveItem {
   contentDigest: string;
   score: number;
   text: string;
+  /** P1-15：引擎侧文件名（adopt 现有数据集时用于来源追溯；build 模式为编码名）。 */
+  documentName?: string | null;
+  /** P1-15：文档是否由 EAAGP 编码（build=true；adopt 现有数据集=false）。 */
+  managed?: boolean;
 }
 
 export interface RagflowRetrieveResult {
@@ -170,10 +231,15 @@ export interface RagflowRetrieveResult {
   engineIndexVersion: string | null;
 }
 
-/** 引擎边界接口：createDataset / uploadDocument / startIndexBuild / pollStatus / retrieve。 */
+/** 引擎边界接口：getDataset / createDataset / uploadDocument / startIndexBuild / pollStatus / retrieve。 */
 export interface RagflowAdapter {
   readonly providerRef: string;
   readonly mode: RagFlowAdapterMode;
+  /**
+   * P1-15：读取既有 dataset 的只读元数据（adopt 模式前置校验）。
+   * dataset 不存在 → 404 `RAGFLOW_DATASET_NOT_FOUND`；存在但无文档 → 409 `RAGFLOW_DATASET_EMPTY`。
+   */
+  getDataset(input: RagflowGetDatasetInput): Promise<RagflowDatasetMetadata>;
   createDataset(input: RagflowCreateDatasetInput): Promise<RagflowDatasetHandle>;
   uploadDocument(input: RagflowUploadDocumentInput): Promise<RagflowUploadedDocument>;
   startIndexBuild(input: RagflowStartIndexBuildInput): Promise<RagflowIndexBuildStarted>;

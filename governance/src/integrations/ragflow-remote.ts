@@ -2,9 +2,9 @@
  * EAAGP-PHASE2-P1 / P1-13：真实 RAGFlow Adapter（HTTP 实现，RAGFlow v1.0 API）。
  *
  * 依据：
- *   - RAGFlow v1.0 HTTP API（`POST /api/v1/datasets`、`POST /api/v1/datasets/<id>/documents`
- *     multipart、`POST /api/v1/datasets/<id>/chunks` 触发解析、`GET /api/v1/datasets/<id>/documents`
- *     读取解析状态、`POST /api/v1/retrieval`）；
+ *   - RAGFlow v1.0 HTTP API（`POST /api/v1/datasets`、`GET /api/v1/datasets?id=`（P1-15 adopt）、
+ *     `POST /api/v1/datasets/<id>/documents` multipart、`POST /api/v1/datasets/<id>/chunks` 触发解析、
+ *     `GET /api/v1/datasets/<id>/documents` 读取解析状态、`POST /api/v1/retrieval`）；
  *   - P1-3 契约（docs/contracts/phase2-p1-knowledge-model.md §5/§6.2）；
  *   - 运行手册 docs/ops/p1-13-ragflow-remote-runbook.md。
  *
@@ -36,8 +36,11 @@ import {
   RAGFLOW_ERROR_CODES,
   type RagflowAdapter,
   type RagflowCreateDatasetInput,
+  type RagflowDatasetDocumentSample,
   type RagflowDatasetHandle,
+  type RagflowDatasetMetadata,
   type RagflowDocumentInput,
+  type RagflowGetDatasetInput,
   type RagflowIndexBuildStarted,
   type RagflowPollStatusInput,
   type RagflowPollStatusResult,
@@ -64,6 +67,9 @@ const MAX_DOCUMENT_NAME_LENGTH = 200;
 const MAX_UPSTREAM_MESSAGE_LENGTH = 300;
 const MAX_PAGES = 50;
 const DOCUMENTS_PAGE_SIZE = 100;
+const DEFAULT_DATASET_SAMPLE_SIZE = 20;
+const MAX_DATASET_ID_LENGTH = 128;
+const DATASET_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const DOCUMENT_NAME_PREFIX = 'eaagp';
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
 const SECRET_REF_PATTERN = /^(env|file):(.+)$/;
@@ -462,7 +468,73 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
     this.similarityThreshold = Number.isFinite(threshold) ? clamp(threshold, 0, 1) : RAGFLOW_REMOTE_DEFAULTS.similarityThreshold;
   }
 
-  // ==================== 五方法 ====================
+  // ==================== 六方法 ====================
+
+  /**
+   * P1-15 adopt：只读读取既有 dataset 元数据（不创建、不上传、不触发解析）。
+   *
+   * - `GET /api/v1/datasets?id=<id>`（RAGFlow v1.0 支持 id 过滤）；若上游忽略过滤，则按
+   *   `page/page_size` 分页扫描并精确匹配 id（不会把同名其它 dataset 当成目标）；
+   * - 不存在 → 404 `RAGFLOW_DATASET_NOT_FOUND`；
+   * - 存在但无文档 → 409 `RAGFLOW_DATASET_EMPTY`（空数据集不可采纳，避免必然的 VERIFY_FAILED）；
+   * - `engineIndexVersion` 由 dataset 文档集（id/名称/chunk_count/run）确定性派生 `ds-<12hex>`，
+   *   与 `retrieve(scope='adopt')` 同一算法，供 verify / runtime resolve 校验 dataset 未漂移。
+   */
+  async getDataset(input: RagflowGetDatasetInput): Promise<RagflowDatasetMetadata> {
+    const engineDatasetId = String(input.engineDatasetId ?? '').trim();
+    if (!engineDatasetId) {
+      throw this.failure(RAGFLOW_ERROR_CODES.ARGUMENT_INVALID, 422, 'getDataset requires engineDatasetId', {
+        operation: 'getDataset', field: 'engineDatasetId',
+      });
+    }
+    if (engineDatasetId.length > MAX_DATASET_ID_LENGTH || !DATASET_ID_PATTERN.test(engineDatasetId)) {
+      throw this.failure(RAGFLOW_ERROR_CODES.ARGUMENT_INVALID, 422,
+        'engineDatasetId must match ^[A-Za-z0-9_-]{1,128}$ (no path/query characters)', {
+          operation: 'getDataset', field: 'engineDatasetId',
+        });
+    }
+    const dataset = await this.findDatasetById(engineDatasetId);
+    const documents = await this.listAllDocuments(engineDatasetId, 'getDataset');
+    if (!documents.length) {
+      throw new RagFlowError(RAGFLOW_ERROR_CODES.DATASET_EMPTY, 409,
+        `RAGFlow dataset ${engineDatasetId} exists but has no document to adopt`, {
+          operation: 'getDataset', engineDatasetId,
+        });
+    }
+    const requestedSample = Number(input.sampleSize);
+    const sampleSize = Number.isInteger(requestedSample) && requestedSample > 0
+      ? clamp(requestedSample, 1, DOCUMENTS_PAGE_SIZE)
+      : DEFAULT_DATASET_SAMPLE_SIZE;
+    const documentsSample: RagflowDatasetDocumentSample[] = documents.slice(0, sampleSize).map((record) => {
+      const decoded = decodeRagFlowDocumentName(record.name);
+      return {
+        engineDocumentId: record.id,
+        name: record.name,
+        chunkCount: positiveNumber(record.chunk_count, 0),
+        runStatus: record.run === undefined || record.run === null ? null : String(record.run),
+        managed: Boolean(decoded),
+        documentId: decoded?.documentId ?? null,
+        sourceId: decoded?.sourceId ?? null,
+        sourceGeneration: decoded?.sourceGeneration ?? null,
+      };
+    });
+    const embeddingModel = isPlainObject(dataset) && typeof dataset.embedding_model === 'string'
+      ? dataset.embedding_model.trim() || null
+      : null;
+    return {
+      engineDatasetId,
+      name: isPlainObject(dataset) ? String(dataset.name ?? '').trim() : '',
+      description: isPlainObject(dataset) && typeof dataset.description === 'string' && dataset.description.trim()
+        ? this.sanitize(dataset.description)
+        : null,
+      documentCount: documents.length,
+      chunkCount: documents.reduce((sum, record) => sum + positiveNumber(record.chunk_count, 0), 0),
+      embeddingModel,
+      engineIndexVersion: this.deriveAdoptIndexVersion(engineDatasetId, documents),
+      documents: documentsSample,
+      sampleSize: documentsSample.length,
+    };
+  }
 
   async createDataset(input: RagflowCreateDatasetInput): Promise<RagflowDatasetHandle> {
     const name = ragFlowDatasetName(input);
@@ -651,25 +723,36 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
         operation: 'retrieve',
       });
     }
+    const adopt = input.scope === 'adopt';
     const engineDocuments = await this.listAllDocuments(input.engineDatasetId, 'retrieve');
-    const engineIndexVersion = this.deriveEngineIndexVersion(input.engineDatasetId, engineDocuments);
+    // build 与 adopt 使用不同的派生算法/前缀（idx- vs ds-）；同一 dataset 状态 → 同一版本。
+    const engineIndexVersion = adopt
+      ? this.deriveAdoptIndexVersion(input.engineDatasetId, engineDocuments)
+      : this.deriveEngineIndexVersion(input.engineDatasetId, engineDocuments);
     const filter = Array.isArray(input.filterDocumentIds) && input.filterDocumentIds.length
-      ? new Set(input.filterDocumentIds)
+      ? new Set(input.filterDocumentIds.map((value) => String(value)))
       : null;
-    const aclRefs = Array.isArray(input.aclRefs) ? new Set(input.aclRefs) : null;
+    // adopt：既有 dataset 没有 EAAGP 逐文档 aclRef，授权由 Version 级 PDP 承担，adapter 不做逐文档过滤。
+    const aclRefs = adopt ? null : (Array.isArray(input.aclRefs) ? new Set(input.aclRefs) : null);
 
-    const candidates: Array<{ record: RagflowDocumentRecord; decoded: DecodedDocumentName }> = [];
+    const candidates: Array<{ record: RagflowDocumentRecord; decoded: DecodedDocumentName | null }> = [];
     for (const record of engineDocuments) {
       const decoded = decodeRagFlowDocumentName(record.name);
-      if (!decoded) continue; // 非 EAAGP 编码文档不进入检索（dataset 必须专属于一个 Version）。
-      if (filter && !filter.has(decoded.documentId)) continue;
+      if (!adopt && !decoded) continue; // build 模式：非 EAAGP 编码文档不进入检索（dataset 专属一个 Version）。
+      // 过滤值可以是引擎 document id、引擎文件名或（build 模式）EAAGP documentId。
+      if (filter && !filter.has(record.id) && !filter.has(record.name)
+        && !(decoded && filter.has(decoded.documentId))) continue;
       candidates.push({ record, decoded });
     }
-    const allowed = candidates.filter(({ decoded }) => !aclRefs || aclRefs.has(decoded.aclRef));
-    const deniedCount = candidates
-      .filter(({ decoded }) => aclRefs !== null && !aclRefs.has(decoded.aclRef))
-      .reduce((sum, { record }) => sum + positiveNumber(record.chunk_count, 0), 0);
-    if (aclRefs && candidates.length > 0 && allowed.length === 0) {
+    const allowed = adopt
+      ? candidates
+      : candidates.filter(({ decoded }) => !aclRefs || (decoded !== null && aclRefs.has(decoded.aclRef)));
+    const deniedCount = adopt
+      ? 0
+      : candidates
+        .filter(({ decoded }) => aclRefs !== null && !(decoded && aclRefs.has(decoded.aclRef)))
+        .reduce((sum, { record }) => sum + positiveNumber(record.chunk_count, 0), 0);
+    if (!adopt && aclRefs && candidates.length > 0 && allowed.length === 0) {
       throw new RagFlowError(RAGFLOW_ERROR_CODES.PROVIDER_DENIED, 403,
         'RAGFlow denied every candidate document for the caller aclRefs', {
           operation: 'retrieve',
@@ -696,9 +779,14 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
     const result = await this.requestJson('POST', '/api/v1/retrieval', { operation: 'retrieve', body });
     const data = isPlainObject(result.data) ? result.data : {};
     const chunks = Array.isArray(data.chunks) ? data.chunks : [];
-    const allowedById = new Map<string, DecodedDocumentName>(
-      allowed.map(({ record, decoded }) => [record.id, decoded]),
-    );
+    const allowedById = new Map(allowed.map(({ record, decoded }) => [record.id, { record, decoded }]));
+    const allowedByName = new Map(allowed.map(({ record, decoded }) => [record.name, { record, decoded }]));
+    const allowedByDocumentId = new Map<string, { record: RagflowDocumentRecord; decoded: DecodedDocumentName }>();
+    for (const candidate of allowed) {
+      if (candidate.decoded) allowedByDocumentId.set(candidate.decoded.documentId, {
+        record: candidate.record, decoded: candidate.decoded,
+      });
+    }
 
     const items: RagflowRetrieveItem[] = [];
     const seen = new Set<string>();
@@ -708,27 +796,33 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
       const text = typeof raw.content === 'string' ? raw.content : '';
       if (!chunkId || !text || seen.has(chunkId)) continue;
       const documentKey = String(raw.document_id ?? '').trim();
-      let decoded = allowedById.get(documentKey) ?? null;
-      if (!decoded) {
-        // 防御性回退：引擎若只回显 document_keyword，则按文件名解码并匹配已授权文档。
-        const byName = decodeRagFlowDocumentName(raw.document_keyword);
-        decoded = byName
-          ? allowed.find((candidate) => candidate.decoded.documentId === byName.documentId)?.decoded ?? null
-          : null;
-      }
-      if (!decoded) continue;
-      if (filter && !filter.has(decoded.documentId)) continue;
-      if (aclRefs && !aclRefs.has(decoded.aclRef)) continue;
+      const keyword = String(raw.document_keyword ?? '').trim();
+      // 优先 document_id（RAGFlow 稳定回显）；否则按 document_keyword（文件名）匹配已授权文档。
+      const matched = allowedById.get(documentKey)
+        ?? allowedByName.get(keyword)
+        ?? (() => {
+          if (adopt) return undefined;
+          const decoded = decodeRagFlowDocumentName(keyword);
+          return decoded ? allowedByDocumentId.get(decoded.documentId) : undefined;
+        })();
+      if (!matched) continue;
+      const { record, decoded } = matched;
+      // 防御性二次过滤：引擎回显的 document_id/文件名必须仍在本次允许集合内。
+      if (filter && !filter.has(record.id) && !filter.has(record.name)
+        && !(decoded && filter.has(decoded.documentId))) continue;
+      if (aclRefs && (!decoded || !aclRefs.has(decoded.aclRef))) continue;
       const rawScore = Number(raw.similarity ?? raw.score ?? 0);
       seen.add(chunkId);
       items.push({
         chunkId,
-        documentId: decoded.documentId,
-        sourceId: decoded.sourceId,
-        sourceGeneration: decoded.sourceGeneration,
+        documentId: decoded?.documentId ?? record.id,
+        sourceId: decoded?.sourceId ?? (record.name || record.id),
+        sourceGeneration: decoded?.sourceGeneration ?? engineIndexVersion,
         contentDigest: sha256TextDigest(text),
         score: Number.isFinite(rawScore) ? clamp(rawScore, 0, 1) : 0,
         text,
+        documentName: record.name,
+        managed: Boolean(decoded),
       });
     }
     items.sort((left, right) => (right.score - left.score)
@@ -758,6 +852,46 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
       if (value !== undefined && value !== '') url.searchParams.set(key, value);
     }
     return url.toString();
+  }
+
+  private datasetList(data: unknown): Array<Record<string, unknown>> {
+    const list = Array.isArray(data)
+      ? data
+      : isPlainObject(data) && Array.isArray(data.datasets)
+        ? data.datasets
+        : isPlainObject(data) && Array.isArray(data.items)
+          ? data.items
+          : [];
+    return list.filter(isPlainObject);
+  }
+
+  /**
+   * 按 id 精确读取 dataset 元数据。先带 `id` 过滤查询（RAGFlow v1.0 支持），
+   * 若上游忽略过滤参数则分页扫描；绝不把“列表里的第一个”当作目标。
+   */
+  private async findDatasetById(engineDatasetId: string): Promise<Record<string, unknown>> {
+    const direct = await this.requestJson('GET', '/api/v1/datasets', {
+      operation: 'getDataset',
+      query: { id: engineDatasetId, page: '1', page_size: String(DOCUMENTS_PAGE_SIZE) },
+    });
+    const directMatch = this.datasetList(direct.data)
+      .find((item) => String(item.id ?? '').trim() === engineDatasetId);
+    if (directMatch) return directMatch;
+
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const result = await this.requestJson('GET', '/api/v1/datasets', {
+        operation: 'getDataset',
+        query: { page: String(page), page_size: String(DOCUMENTS_PAGE_SIZE) },
+      });
+      const list = this.datasetList(result.data);
+      const match = list.find((item) => String(item.id ?? '').trim() === engineDatasetId);
+      if (match) return match;
+      if (list.length < DOCUMENTS_PAGE_SIZE) break;
+    }
+    throw new RagFlowError(RAGFLOW_ERROR_CODES.DATASET_NOT_FOUND, 404,
+      `RAGFlow dataset ${engineDatasetId} was not found`, {
+        operation: 'getDataset', engineDatasetId,
+      });
   }
 
   private async findDatasetByName(name: string): Promise<string | null> {
@@ -827,6 +961,28 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
         .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
     });
     return `idx-${digest.slice('sha256:'.length, 'sha256:'.length + 12)}`;
+  }
+
+  /**
+   * P1-15 adopt：engineIndexVersion 由既有 dataset 的文档集（引擎 id/文件名/chunk_count/run）派生。
+   * 使用 `ds-` 前缀与 build 模式的 `idx-` 区分；同一 dataset 状态 → 同一版本，
+   * 文档增删/重解析/改名 → 版本变化（verify 与 runtime resolve 会拒绝漂移）。
+   */
+  private deriveAdoptIndexVersion(engineDatasetId: string, documents: RagflowDocumentRecord[]): string {
+    const digest = digestContent({
+      scope: 'adopt',
+      providerRef: this.providerRef,
+      engineDatasetId: String(engineDatasetId ?? '').trim(),
+      documents: documents
+        .map((record) => ({
+          id: record.id,
+          name: record.name,
+          chunkCount: positiveNumber(record.chunk_count, 0),
+          run: runStatusOf(record),
+        }))
+        .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
+    });
+    return `ds-${digest.slice('sha256:'.length, 'sha256:'.length + 12)}`;
   }
 
   private async requestJson(
