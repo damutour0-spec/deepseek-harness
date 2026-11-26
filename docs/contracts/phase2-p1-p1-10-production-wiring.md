@@ -63,7 +63,7 @@
 
 ## 3. 重复 freeze → 409（BLOCKER-2）
 
-- 生产实现：[`asset-production.ts:77-94`](../../governance/src/asset-production.ts#L77) 预检已存在版本 → `409 ASSET_VERSION_ALREADY_EXISTS`；`INSERT` 捕获 `23505` 竞态并映射同一错误（O-03 提交 `f2fd939`）。
+- 生产实现：[`asset-production.ts:81-95`](../../governance/src/asset-production.ts#L81) 预检已存在版本 → `409 ASSET_VERSION_ALREADY_EXISTS`；`INSERT` 捕获 `23505` 竞态并映射同一错误（O-03 提交 `f2fd939`）。
 - 路由：[`v1.ts:184-186`](../../governance/src/v1.ts#L184) `error.status ?? 500` 原样投影 409，不冒 500。
 - 干净树测试：
   - `governance/test/asset-version-freeze-conflict.test.mjs`（3/3，纯内存桩，随本卡提交）；
