@@ -1,7 +1,7 @@
 # P1-3 Knowledge / RAGFlow Runbook（mock → real 切换、配置、凭证、数据负责人）
 
-- 状态：**DRAFT（P1-3 实施随附；真实 RAGFlow NOT RUN，待 O-02）**
-- 日期：2026-11-25
+- 状态：**P1-3 实施随附；P1-13 已实现 remote adapter（fake HTTP 契约测试），真实 RAGFlow 读写仍 NOT RUN**
+- 日期：2026-11-25（P1-13 更新：2026-11-26）
 - 适用：`migration-v60-knowledge-index-build.sql`、`governance/src/knowledge/**`、
   `governance/src/integrations/ragflow-*.ts`
 - 契约/注记：[`phase2-p1-knowledge-model.md`](../contracts/phase2-p1-knowledge-model.md)、
@@ -20,21 +20,25 @@
 | 内容契约/digest | `governance/src/knowledge/knowledge-contract.ts` | `eaagp.knowledge/v2`、NDJSON manifest、四类 digest、探针判据 |
 | Adapter 接口 | `governance/src/integrations/ragflow-types.ts` | createDataset/uploadDocument/startIndexBuild/pollStatus/retrieve |
 | mock Adapter | `governance/src/integrations/ragflow-mock.ts` | 确定性 fixture（dataset/indexVersion 由 buildSpecDigest 派生，无网络） |
-| remote 预留 | `governance/src/integrations/ragflow-remote.ts` | 只固定配置/SecretRef/fail-closed；方法 503 NOT_IMPLEMENTED |
-| 工厂 | `governance/src/integrations/ragflow-adapter.ts` | `mode=mock` 默认；进程级缓存（mock dataset 状态跨 build/verify/retrieve 复用） |
+| remote Adapter | `governance/src/integrations/ragflow-remote.ts` | RAGFlow v1.0 HTTP 实现（P1-13）：datasets/documents/chunks/retrieval；真机读写 NOT RUN |
+| 工厂 | `governance/src/integrations/ragflow-adapter.ts` | `RAGFLOW_MODE=mock` 默认；进程级缓存（mock dataset 状态跨 build/verify/retrieve 复用） |
+
+> P1-13 的配置、五方法映射、超时/限流、排障见 [`p1-13-ragflow-remote-runbook.md`](./p1-13-ragflow-remote-runbook.md)。
 
 ## 2. 配置项（环境变量）
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `RAGFLOW_ADAPTER_MODE` | `mock` | `mock` / `ragflow`（=remote）。非法值 → 422 `RAGFLOW_ADAPTER_MODE_INVALID` |
-| `RAGFLOW_ENDPOINT` | 空 | 引擎基地址，必须 `http(s)://`；**不允许**在 URL 中带账号密码 |
-| `RAGFLOW_API_KEY_SECRET_REF` | 空 | **SecretRef 名称**（由部署注入实际密钥）；禁止把明文 API Key 写入仓库/资产/版本/日志 |
+| `RAGFLOW_MODE` | `mock` | `mock` / `remote`（兼容旧名 `RAGFLOW_ADAPTER_MODE=ragflow\|remote`）。非法值 → 422 `RAGFLOW_ADAPTER_MODE_INVALID` |
+| `RAGFLOW_BASE_URL` | `http://10.0.3.82:9380` | 引擎基地址（兼容旧名 `RAGFLOW_ENDPOINT`）；**不允许**在 URL 中带账号密码 |
+| `RAGFLOW_API_KEY_SECRET` | 空 | SecretRef（`file:/run/secrets/ragflow.json` 或 `env:<NAME>`）；兼容旧名 `RAGFLOW_API_KEY_SECRET_REF`；禁止明文写入仓库/资产/版本/日志 |
 | `RAGFLOW_PROVIDER_REF` | `ragflow-provider@1.0.0` | providerRef，需与 `asset_type_adapter` / P1-5 Entry `providerRef` 逐字一致 |
 
-- `mode=ragflow` 且缺 `RAGFLOW_ENDPOINT`/`RAGFLOW_API_KEY_SECRET_REF` → 构造期 503 `RAGFLOW_ADAPTER_NOT_CONFIGURED`（fail-closed，**不**静默退回 mock）；
-- 当前 `mode=ragflow` 配置齐全时构造成功，但每个方法抛 503 `RAGFLOW_REMOTE_NOT_IMPLEMENTED`（真实 client 尚未实现，见 §4）；
-- SecretRef 命名遵守部署 Secret 管理器规则（示例：`secret/ragflow/api-key`）；轮换由部署侧完成，治理侧无需重启配置项（按密钥管理器实现）。
+- `mode=remote` 且缺 `RAGFLOW_API_KEY_SECRET` → 构造期 503 `RAGFLOW_ADAPTER_NOT_CONFIGURED`（fail-closed，**不**静默退回 mock）；
+- `mode=remote` 时五个方法走真实 HTTP；真实写（createDataset/upload/parse）与真实只读联调均 **NOT RUN**，
+  证据边界见 P1-13 runbook；
+- SecretRef 命名遵守部署 Secret 管理器规则（示例：`file:/run/secrets/ragflow.json`）；轮换由部署侧完成，
+  因 Adapter 构造期解析密钥，轮换后需重启治理进程。
 
 ## 3. mock → real 切换步骤（O-02 就绪后）
 
@@ -45,14 +49,16 @@
    - `POST .../retrieve`，确认返回 `source/documentId/version/digest/score` 且 `adapterMode=mock`；
 3. **数据与负责人确认**（§5）：RAGFlow 部署、dataset 归属、脱敏/合成数据范围、网络与证书；
 4. **配置 SecretRef**：部署侧写入密钥，只在治理环境设置 `RAGFLOW_*` 名称变量；**不要**在 shell 历史/CI 日志回显密钥；
-5. **实现真实 Adapter**（独立卡）：按 §4 清单补齐 HTTP client 与契约测试后，才能把 `RAGFLOW_ADAPTER_MODE` 设为 `ragflow`；
-   本卡（P1-3）不改 `mode=ragflow` 的 fail-closed 行为；
+5. **真实 Adapter 已实现（P1-13）**：按 [P1-13 runbook](./p1-13-ragflow-remote-runbook.md) 配置
+   `RAGFLOW_MODE=remote` + SecretRef；真实写链仍受 D13-1（无正文传输）限制，未跑通前保持 mock；
+   真实只读联调由 Manager 部署后执行并留证；
 6. **灰度**：先单租户/单 dataset，验证 verify 探针与 digest 回显；再扩租户；
-7. **回滚**：把 `RAGFLOW_ADAPTER_MODE=mock`，停用新建构建；已发布 build 保留（不删行、不删引擎 dataset），按 v60 回滚说明处理表。
+7. **回滚**：把 `RAGFLOW_MODE=mock`，停用新建构建；已发布 build 保留（不删行、不删引擎 dataset），按 v60 回滚说明处理表。
 
 ## 4. 真实 RAGFlow 接入验收清单（当前 NOT RUN）
 
-实现真实 Adapter 时必须新增契约测试并留存证据（行 id、dataset/indexVersion、digest）：
+P1-13 已提供 fake HTTP server 契约测试（`governance/test/p1-13-ragflow-remote.test.mjs`），
+真实引擎仍需按以下清单验收并留存证据（行 id、dataset/indexVersion、digest）：
 
 - [ ] `createDataset`：租户/assetVersion 绑定；dataset 归属与命名可追溯；重复调用幂等；
 - [ ] `uploadDocument`：documentId 唯一；contentDigest/chunkingDigest 与 manifest 逐字一致；超限/格式错误 fail-closed；
@@ -103,13 +109,18 @@ SELECT index_build_id, status, status_reason FROM knowledge_index_build WHERE st
 | `KNOWLEDGE_INDEX_BUILD_NOT_VERIFIED` | 先 verify（探针通过）再 publish |
 | `KNOWLEDGE_INDEX_BUILD_TRANSITION_INVALID` | 非法状态迁移/版本生命周期不满足发布门；按状态机表修复流程 |
 | `KNOWLEDGE_INDEX_BUILD_DEPRECATED` | build 已废弃；新 Session/检索必须改用新 build |
-| `RAGFLOW_ADAPTER_NOT_CONFIGURED` | `mode=ragflow` 但缺 endpoint/SecretRef；或配置不合法 |
-| `RAGFLOW_REMOTE_NOT_IMPLEMENTED` | 真实 client 未实现（O-02 + 后续卡）；保持 mock |
-| `RAGFLOW_PROVIDER_DENIED` | ACL/租户拒绝；核对 aclRef 与数据负责人映射 |
+| `RAGFLOW_ADAPTER_NOT_CONFIGURED` | `mode=remote` 但缺 SecretRef；或 baseUrl/SecretRef 不合法 |
+| `RAGFLOW_AUTHENTICATION_FAILED` | API Key 无效/过期（检查 SecretRef 与容器内 `/run/secrets/ragflow.json`；轮换后重启） |
+| `RAGFLOW_PROVIDER_DENIED` | 引擎 dataset 权限/ACL 拒绝；核对 aclRef 与数据负责人映射 |
+| `RAGFLOW_PROVIDER_RATE_LIMITED` | 上游限流（429）；按 `retryAfterMs` 退避，降低构建并发 |
+| `RAGFLOW_PROVIDER_TIMEOUT` / `RAGFLOW_PROVIDER_UNAVAILABLE` | 引擎超时/不可用；检查容器到 9380 连通性与超时配置 |
+| `RAGFLOW_RESPONSE_INVALID` | 响应非 JSON/缺字段；核对 RAGFlow 版本与网关 |
+| `RAGFLOW_DOCUMENT_CONTENT_MISSING` | P1-3 manifest 无正文；真实写链未打通前保持 mock（D13-1） |
+| `RAGFLOW_INDEX_BUILD_FAILED` | 解析 FAIL/CANCEL 或 manifest 文档未上传；修复后新 build 重试 |
 
 ## 8. 回滚
 
-1. 设置 `RAGFLOW_ADAPTER_MODE=mock`（或停用知识写路由/构建任务）；
+1. 设置 `RAGFLOW_MODE=mock`（或停用知识写路由/构建任务）；
 2. 停止新建 build 与 verify/publish/deprecate 写操作；
 3. 已发布 build / Version 保留（历史事实可读；不删 `asset_version`/`asset_artifact`/审计）；
 4. 如需彻底回退 schema：按 [`p1-knowledge-v60-migration.md`](./p1-knowledge-v60-migration.md) §5 删除两张表；
@@ -117,7 +128,8 @@ SELECT index_build_id, status, status_reason FROM knowledge_index_build WHERE st
 
 ## 9. NOT RUN 声明
 
-- 真实 RAGFlow 连接、dataset/document/index/retrieve、ACL 真机、异步构建、超时/重试：**NOT RUN**（待 O-02）；
+- 真实 RAGFlow 连接、dataset/document/index/retrieve、ACL 真机、异步构建、超时/重试：**NOT RUN**（待 O-02；
+  fake HTTP 契约测试见 `governance/test/p1-13-ragflow-remote.test.mjs`，不等于真实引擎验收）；
 - P1-5 Manifest KNOWLEDGE Entry / Runtime Resolve / PDP `knowledge.retrieve`：**NOT RUN**；
 - 类型化 knowledge 评估与版本发布（`knowledge.digest` evaluator）：**NOT RUN**；
 - 生产部署：**NOT RUN**。

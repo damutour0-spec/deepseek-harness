@@ -140,7 +140,14 @@ PENDING → BUILDING → BUILT → VERIFYING → VERIFIED → PUBLISHED → DEPR
 |---|---|---|---|
 | D1 | P0 `freezeAssetVersion` 先按信封 `{schema,deps,acl,source}` 计算 `content_digest`；本服务在同一事务内对齐为契约 §4.3 `contentDigest` | 既有 `runAssetEvaluation` 的 `expected` 仍按信封公式，knowledge 版本的**类型化评估/版本发布**未接线 | P1-9（与 `knowledge.digest` evaluator 一起）；本卡测试用评估夹具推进生命周期并标注 |
 | D2 | `retrieve` 路由只做资产权限 + 租户/ACL mock 校验，**未接 PDP `knowledge.retrieve`**、未写 `runtime_audit_event` | 不能作为运行侧对外检索通道 | P1-5 `POST /api/v1/runtime/resolve`（10 检查点） |
-| D3 | 真实 RAGFlow 仅预留 `RemoteRagFlowAdapter`（所有方法 503 `RAGFLOW_REMOTE_NOT_IMPLEMENTED`，零网络调用） | 真实引擎 dataset/document/index/retrieve 未验收 | O-02 + 后续实现卡（runbook §4 清单） |
+| D3 | **P1-13 已实现** `RemoteRagFlowAdapter`（RAGFlow v1.0 HTTP：datasets/documents/chunks/retrieval；fake HTTP server 契约测试通过）；真实 RAGFlow 写/读仍 **NOT RUN**（Manager 部署后只读联调） | 真实引擎 dataset/document/index/retrieve 未验收 | 见 [`p1-13-ragflow-remote-runbook.md`](../ops/p1-13-ragflow-remote-runbook.md) |
+| D12 | P1-3 `RagflowDocumentInput` 只有 digest、无正文；remote `uploadDocument` 依赖可选扩展 `document.content`，缺失时 422 `RAGFLOW_DOCUMENT_CONTENT_MISSING`（不上传占位内容） | 现有 Knowledge 服务不会传正文 → 真实写链（createDataset→upload→parse）跑不通（有意 fail-closed） | 后续契约扩展：manifest/独立通道承载正文或对象存储引用 |
+| D13 | RAGFlow 无 index version；`engineIndexVersion` 由 adapter 对引擎 dataset 文档集（id/名称/chunk_count/run）确定性派生 `idx-<12hex>` | 不是引擎原生版本；dataset 文档集变化会改变版本 | 与 D12 一并复核是否改为引擎侧显式标记 |
+| D14 | remote `retrieve` 的 `contentDigest` 按本卡要求为 `sha256(text)`（chunk 级），P1-3 verify 判据是「chunk digest == manifest `chunkingDigest`」（document 级） | 真实引擎 verify 会报 `CHUNK_DIGEST_MISMATCH`，需契约裁定 | P1-13 后续卡 / 契约 errata |
+| D15 | ACL 由 adapter 侧按文件名编码的 `aclRef` 过滤（RAGFlow retrieval 无 per-call ACL）；`deniedCount` 按引擎 `chunk_count` 计 | 未授权 chunk 到达治理进程但不返回调用方；dataset 必须一 Version 一个 | P1-5/PDP 仍为权威；真实 ACL 映射待 O-02 |
+| D16 | remote 429/5xx **不自动重试**；超时 connect/整体分别计时 | 瞬时故障 fail-closed | 调用方退避/告警（runbook §5） |
+| D17 | API Key 构造期解析并随 Adapter 缓存；轮换需重启治理进程 | 轮换窗口有中断 | 后续可懒解析/密钥管理器推送 |
+| D18 | remote dataset 名/document 名由 adapter 确定性派生：dataset 名可追溯（≤128），document 文件名编码溯源元数据（≤200） | 名称是检索回映射的唯一依据；超长 fail-closed | runbook §2 运维约束 |
 | D4 | mock 检索文本为 `[mock-fixture] ...` 合成占位，score 为确定性 fixture 计算 | 不是检索质量/内容证据 | 真实 RAGFlow 验收时替换 |
 | D5 | Knowledge Asset 创建复用 `POST /api/v1/assets`；`asset_type_code` 在首个版本冻结时投影 | 未冻结版本的资产 `asset_type_code` 可能为 NULL（读取用 `COALESCE`） | 可接受；如需要可在资产创建时投影（需改 catalog-service，本卡未做） |
 | D6 | 既有 freeze 路径被 preHandler 拦截，返回 Knowledge 版本视图（而非原始 `asset_version` 行） | 响应形状与 P0 不同，字段为超集（含 digest 复算/artifact 绑定） | 语义等价；P1-5 若有消费者依赖原始行需对齐 |
@@ -159,7 +166,23 @@ PENDING → BUILDING → BUILT → VERIFYING → VERIFIED → PUBLISHED → DEPR
 
 ## 8. 安全与证据
 
-- 不同步、不提交真实 RAGFlow 凭证；只接受 `RAGFLOW_API_KEY_SECRET_REF`（SecretRef 名称），部署侧注入实际密钥；
+- 不同步、不提交真实 RAGFlow 凭证；只接受 SecretRef（`RAGFLOW_API_KEY_SECRET`，兼容旧名
+  `RAGFLOW_API_KEY_SECRET_REF`），部署侧注入实际密钥；
 - 版本内容/artifact/evidence **不存正文、chunk、向量、用户清单、endpoint 密码**；`asset_version.schema` 禁止字段有递归扫描（422）；
 - 审计/事件不含正文；失败 reason 截断 ≤500；
 - 测试使用合成文档与确定性 mock；P1-3 不产生真实 RAGFlow 验收结论。
+
+## 9. P1-13 remote adapter（实现注记）
+
+P1-13 把 D3 的 fail-closed 占位替换为 RAGFlow v1.0 HTTP 实现，P1-3 的接口签名、mock、工厂调用点均不变。
+
+- 配置：`RAGFLOW_MODE=remote|mock`、`RAGFLOW_BASE_URL`（默认 `http://10.0.3.82:9380`）、
+  `RAGFLOW_API_KEY_SECRET`（`file:/run/secrets/ragflow.json` 解析 `{apiKey, baseUrl?}` 或 `env:<NAME>`）；
+  兼容旧名 `RAGFLOW_ADAPTER_MODE` / `RAGFLOW_ENDPOINT` / `RAGFLOW_API_KEY_SECRET_REF`；
+- 五方法映射、超时/429/5xx、检索规范化与 ACL 语义见
+  [`p1-13-ragflow-remote-runbook.md`](../ops/p1-13-ragflow-remote-runbook.md) §1/§2/§5；
+- 事实边界：`test/p1-13-ragflow-remote.test.mjs` 使用 fake HTTP server 验证请求/响应契约（17 条），
+  **不是**真实 RAGFlow 验收；真实写（createDataset/upload/parse）NOT RUN，真实只读联调由 Manager 部署后执行；
+- 与 P1-3 verify 的口径差异（chunk 级 `sha256(text)` vs document 级 `chunkingDigest`）见 D14，
+  在契约裁定前不要把真实引擎 verify 结果当作通过。
+

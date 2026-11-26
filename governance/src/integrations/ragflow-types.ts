@@ -7,9 +7,10 @@
  * 边界：
  *   - Adapter 只负责「引擎侧 dataset/document/index/retrieve」；EAAGP 的版本权威永远在
  *     asset_version.content_digest，引擎返回的 dataset/indexVersion **不是** EAAGP 版本；
- *   - 真实 RAGFlow 实现目前只预留接口（RemoteRagFlowAdapter，fail-closed，不发网络请求）；
- *     P1-3 验收只使用确定性 mock fixture，真实 RAGFlow NOT RUN（待 O-02）；
- *   - 凭证只接受 SecretRef（`RAGFLOW_API_KEY_SECRET_REF`），禁止把明文 API Key 写进资产/版本/日志。
+ *   - RemoteRagFlowAdapter 已按 RAGFlow v1.0 HTTP API 实现（P1-13），fake HTTP server 契约测试通过；
+ *     真实 RAGFlow 读联调由 Manager 部署后执行，真实写（createDataset/upload/parse）仍 **NOT RUN**；
+ *   - 凭证只接受 SecretRef（`RAGFLOW_API_KEY_SECRET`，支持 `file:/run/secrets/ragflow.json` / `env:<NAME>`），
+ *     禁止把明文 API Key 写进资产/版本/日志/错误/审计。
  */
 
 export const DEFAULT_RAGFLOW_PROVIDER_REF = 'ragflow-provider@1.0.0';
@@ -19,11 +20,28 @@ export type RagFlowAdapterMode = 'mock' | 'remote';
 export const RAGFLOW_ERROR_CODES = Object.freeze({
   ADAPTER_NOT_CONFIGURED: 'RAGFLOW_ADAPTER_NOT_CONFIGURED',
   ADAPTER_MODE_INVALID: 'RAGFLOW_ADAPTER_MODE_INVALID',
+  /** 历史占位错误（P1-3 remote 骨架）。remote 已实现，保留常量仅为兼容外部引用，不再抛出。 */
   REMOTE_NOT_IMPLEMENTED: 'RAGFLOW_REMOTE_NOT_IMPLEMENTED',
-  PROVIDER_UNAVAILABLE: 'RAGFLOW_PROVIDER_UNAVAILABLE',
+  /** 401/109：API Key 无效、过期或缺失（部署/凭证问题；不是调用方 ACL 拒绝）。 */
+  AUTHENTICATION_FAILED: 'RAGFLOW_AUTHENTICATION_FAILED',
+  /** 403/108：引擎拒绝（dataset 权限/ACL）。 */
   PROVIDER_DENIED: 'RAGFLOW_PROVIDER_DENIED',
+  /** 429：上游限流（fail-closed，不自动重试）。 */
+  PROVIDER_RATE_LIMITED: 'RAGFLOW_PROVIDER_RATE_LIMITED',
+  /** 连接/整体超时（504）。 */
+  PROVIDER_TIMEOUT: 'RAGFLOW_PROVIDER_TIMEOUT',
+  /** 5xx / 网络不可达 / 业务码 100/500（503）。 */
+  PROVIDER_UNAVAILABLE: 'RAGFLOW_PROVIDER_UNAVAILABLE',
+  /** 404：dataset/document 在引擎侧不存在。 */
   DATASET_NOT_FOUND: 'RAGFLOW_DATASET_NOT_FOUND',
+  /** 索引/解析失败（引擎报告 FAIL/CANCEL 或构建前置条件不满足）。 */
   INDEX_BUILD_FAILED: 'RAGFLOW_INDEX_BUILD_FAILED',
+  /** 400/101/102 等参数类错误（不含密钥）。 */
+  ARGUMENT_INVALID: 'RAGFLOW_ARGUMENT_INVALID',
+  /** 引擎响应不是合法 JSON 或缺少必需字段（502）。 */
+  RESPONSE_INVALID: 'RAGFLOW_RESPONSE_INVALID',
+  /** remote 上传缺少文档正文（P1-3 接口只携带元数据；不得用占位内容冒充真实文档）。 */
+  DOCUMENT_CONTENT_MISSING: 'RAGFLOW_DOCUMENT_CONTENT_MISSING',
 } as const);
 
 export class RagFlowError extends Error {
@@ -58,6 +76,16 @@ export interface RagflowDocumentInput {
   chunkingDigest: string;
   chunkCount: number;
   aclRef: string;
+  /**
+   * P1-13 remote 扩展（可选）：上传到引擎的文档正文（UTF-8 文本或原始字节）。
+   *
+   * P1-3 的 manifest 行只携带元数据/digest，**不含正文**；remote 模式缺少正文时
+   * fail-closed（`RAGFLOW_DOCUMENT_CONTENT_MISSING`），绝不用占位内容冒充真实文档。
+   * mock 模式忽略该字段。
+   */
+  content?: string | Uint8Array;
+  /** P1-13 remote 扩展（可选）：文件名提示，仅用于取扩展名；引擎侧文件名由 adapter 编码。 */
+  fileName?: string;
 }
 
 export interface RagflowCreateDatasetInput {

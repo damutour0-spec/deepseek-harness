@@ -4,8 +4,8 @@
 //   1) 接口五方法 createDataset/uploadDocument/startIndexBuild/pollStatus/retrieve 的确定性输出；
 //   2) 检索结果含 source/documentId/version/digest/score；topK 截断；无命中 → 空（不是错误）；
 //   3) ACL/租户：无 aclRefs → PROVIDER_DENIED；跨租户 → PROVIDER_DENIED；未知 dataset → DATASET_NOT_FOUND；
-//   4) 真实 RAGFlow 预留：缺配置 → RAGFLOW_ADAPTER_NOT_CONFIGURED；配置齐 → remote 但方法 503 NOT_IMPLEMENTED，
-//      且不发起任何网络请求（替换 globalThis.fetch 断言未被调用）；
+//   4) remote（P1-13 已实现）：缺配置 → RAGFLOW_ADAPTER_NOT_CONFIGURED；构造期零网络；
+//      HTTP/fake-server 契约见 test/p1-13-ragflow-remote.test.mjs；
 //   5) 工厂默认 mock、非法 mode 422。
 //
 // 真实性边界：本文件不连接任何真实 RAGFlow；remote 分支仅验证 fail-closed 形状（NOT RUN，待 O-02）。
@@ -156,47 +156,44 @@ test('mock ACL/租户边界：无 aclRefs → PROVIDER_DENIED；跨租户 → PR
   assert.equal(partial.deniedCount, 0);
 });
 
-test('真实 RAGFlow 预留：缺配置 fail-closed；配置齐 = remote 且方法 NOT_IMPLEMENTED（零网络调用）', async () => {
+test('remote adapter（P1-13）：缺配置 fail-closed；构造期零网络；HTTP 契约由 p1-13 测试覆盖', async () => {
   assert.throws(
-    () => createRagFlowAdapterFromEnv({ RAGFLOW_ADAPTER_MODE: 'ragflow' }),
+    () => createRagFlowAdapterFromEnv({ RAGFLOW_MODE: 'remote' }),
     (error) => error.code === 'RAGFLOW_ADAPTER_NOT_CONFIGURED' && error.status === 503,
   );
   assert.throws(
-    () => createRagFlowAdapterFromEnv({ RAGFLOW_ADAPTER_MODE: 'ragflow', RAGFLOW_ENDPOINT: 'https://ragflow.invalid' }),
+    () => createRagFlowAdapterFromEnv({ RAGFLOW_MODE: 'remote', RAGFLOW_BASE_URL: 'https://ragflow.invalid' }),
     (error) => error.code === 'RAGFLOW_ADAPTER_NOT_CONFIGURED',
   );
   assert.throws(
-    () => createRagFlowAdapterFromEnv({ RAGFLOW_ADAPTER_MODE: 'weird' }),
+    () => createRagFlowAdapterFromEnv({ RAGFLOW_MODE: 'weird' }),
     (error) => error.code === 'RAGFLOW_ADAPTER_MODE_INVALID' && error.status === 422,
   );
-
-  const remote = createRagFlowAdapterFromEnv({
-    RAGFLOW_ADAPTER_MODE: 'ragflow',
-    RAGFLOW_ENDPOINT: 'https://ragflow.invalid',
-    RAGFLOW_API_KEY_SECRET_REF: 'secret/ragflow/api-key',
-    RAGFLOW_PROVIDER_REF: 'ragflow-provider@1.0.0',
-  });
-  assert.equal(remote.mode, 'remote');
-  assert.ok(remote instanceof RemoteRagFlowAdapter);
-  assert.equal(remote.secretRef, 'secret/ragflow/api-key');
+  // P1-3 旧名兼容：RAGFLOW_ADAPTER_MODE=ragflow + RAGFLOW_ENDPOINT + RAGFLOW_API_KEY_SECRET_REF。
+  assert.throws(
+    () => createRagFlowAdapterFromEnv({ RAGFLOW_ADAPTER_MODE: 'ragflow' }),
+    (error) => error.code === 'RAGFLOW_ADAPTER_NOT_CONFIGURED',
+  );
 
   const originalFetch = globalThis.fetch;
   let fetchCalls = 0;
   globalThis.fetch = async () => {
     fetchCalls += 1;
-    throw new Error('network access is forbidden in P1-3');
+    throw new Error('network access during adapter construction is forbidden');
   };
   try {
-    for (const call of [
-      () => remote.createDataset(newDatasetInput()),
-      () => remote.uploadDocument({ engineDatasetId: 'ds-x', document: documents[0] }),
-      () => remote.startIndexBuild({ engineDatasetId: 'ds-x', assetVersionId: 'knowledge.mfg-craft-spec@1.0.0', buildSpecDigest: sha('s'), documents, chunking: {} }),
-      () => remote.pollStatus({ engineDatasetId: 'ds-x', engineIndexVersion: null }),
-      () => remote.retrieve({ tenantId: TENANT, assetVersionId: 'knowledge.mfg-craft-spec@1.0.0', indexBuildId: 'kib.x', engineDatasetId: 'ds-x', engineIndexVersion: null, query: 'q' }),
-    ]) {
-      await assert.rejects(call(), (error) => error.code === 'RAGFLOW_REMOTE_NOT_IMPLEMENTED' && error.status === 503);
-    }
-    assert.equal(fetchCalls, 0, 'remote placeholder must not call the network');
+    const remote = createRagFlowAdapterFromEnv({
+      RAGFLOW_MODE: 'remote',
+      RAGFLOW_BASE_URL: 'https://ragflow.invalid',
+      RAGFLOW_API_KEY_SECRET: 'env:TEST_RAGFLOW_API_KEY',
+      TEST_RAGFLOW_API_KEY: 'test-api-key-0123456789',
+      RAGFLOW_PROVIDER_REF: 'ragflow-provider@1.0.0',
+    });
+    assert.equal(remote.mode, 'remote');
+    assert.ok(remote instanceof RemoteRagFlowAdapter);
+    assert.equal(remote.providerRef, 'ragflow-provider@1.0.0');
+    assert.equal(fetchCalls, 0, 'adapter construction must not call the network');
+    assert.ok(!JSON.stringify(remote).includes('test-api-key-0123456789'), 'API key must not be exposed');
   } finally {
     globalThis.fetch = originalFetch;
   }
