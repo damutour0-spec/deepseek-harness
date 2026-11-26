@@ -9,7 +9,7 @@
 ```
 Manager 写卡 → console/dist/tools/node-tasks/<taskId>.md（Caddy 静态）
             → 节点下载执行 → POST /api/v1/node-tasks/<taskId>/report（x-node-task-token）
-            → 服务器 ${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence}/<taskId>/<UTC>-<reportId>.json
+            → 服务器 ${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence}/node-tasks/<taskId>/<UTC>-<reportId>.json
                                                      <taskId>/index.jsonl（append）
             → runtime_audit_event(action='node.task.report')
 Manager/QA ← GET /api/v1/node-tasks/<taskId>/reports（human admin，仅 index 元数据）
@@ -35,17 +35,19 @@ Manager/QA ← GET /api/v1/node-tasks/<taskId>/reports（human admin，仅 index
 
    ```dotenv
    NODE_TASK_REPORT_TOKEN=<刚生成的 token>
-   NODE_TASK_EVIDENCE_DIR=/data/node-task-evidence
+   NODE_TASK_EVIDENCE_DIR=/data/node-task-evidence/node-tasks
    EAAGP_EVIDENCE_DIR=/opt/eaagp/evidence
    ```
 
 3. 准备宿主证据目录（持久化、权限收紧）：
 
    ```bash
-   sudo install -d -m 700 -o root -g root /opt/eaagp/evidence
+   sudo install -d -m 700 -o root -g root /opt/eaagp/evidence /opt/eaagp/evidence/node-tasks
    ```
 
-4. 重建 governance（compose 会挂载 `${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence}:/data/node-task-evidence`）：
+4. 重建 governance（compose 会挂载 `${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence}:/data/node-task-evidence`；
+   `NODE_TASK_EVIDENCE_DIR` 默认 `/data/node-task-evidence/node-tasks`，因此报告落宿主
+   `/opt/eaagp/evidence/node-tasks/<taskId>/`）：
 
    ```bash
    cd /opt/eaagp/deploy   # 或实际部署目录
@@ -115,9 +117,9 @@ curl -fsS https://<host>:4433/api/v1/node-tasks/<taskId>/reports \
 
 ```bash
 TASK=<taskId>
-sudo ls -l  /opt/eaagp/evidence/$TASK
-sudo tail -n 20 /opt/eaagp/evidence/$TASK/index.jsonl
-sudo cat /opt/eaagp/evidence/$TASK/<UTC>-<reportId>.json | jq '.report.summary, .report.steps[]?.name'
+sudo ls -l  /opt/eaagp/evidence/node-tasks/$TASK
+sudo tail -n 20 /opt/eaagp/evidence/node-tasks/$TASK/index.jsonl
+sudo cat /opt/eaagp/evidence/node-tasks/$TASK/<UTC>-<reportId>.json | jq '.report.summary, .report.steps[]?.name'
 ```
 
 - 文件内容为 `{schemaVersion, taskId, receivedAt, report:{...原始 body...}}`。
@@ -175,7 +177,7 @@ LIMIT 50;
 | 400 `INVALID_REPORT` | body 字段/时间/状态/证据形状非法 | 按模板 §2.5 修 `report.json`；`details.reasons` 给出具体字段。 |
 | 400 `INVALID_JSON_BODY` | JSON 语法错误或 content-type 不是 json | `Get-Content -Raw` 后 UTF8 字节提交；`-ContentType 'application/json; charset=utf-8'`。 |
 | 413 `NODE_TASK_REPORT_TOO_LARGE` | 正文 >256KB | 把大日志改为文件引用 + sha256；不要把完整日志塞进报告。 |
-| 500 `NODE_TASK_REPORT_STORE_FAILED` | 证据目录不可写/磁盘满/权限 | 检查宿主 `/opt/eaagp/evidence` 权限（root 0700）与磁盘；容器内路径 `/data/node-task-evidence`。 |
+| 500 `NODE_TASK_REPORT_STORE_FAILED` | 证据目录不可写/磁盘满/权限 | 检查宿主 `/opt/eaagp/evidence/node-tasks` 权限（root 0700）与磁盘；容器内路径 `/data/node-task-evidence/node-tasks`。 |
 | 500 `NODE_TASK_REPORT_AUDIT_UNAVAILABLE` | `runtime_audit_event` 写入失败 | 检查 PostgreSQL；报告可能已落盘，用**同 reportId** 重试（幂等）即可补审计。 |
 | 查询 403 `ADMIN_REQUIRED` | 非平台 admin | 用 admin human token；节点/服务身份不能读报告索引。 |
 | 查询 200 但 count=0 | 报告未落盘 / taskId 不一致 | 核对报告响应 `storedPath` 前缀 = `<taskId>/`；检查证据目录。 |

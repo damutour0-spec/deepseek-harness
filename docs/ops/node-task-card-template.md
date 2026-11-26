@@ -13,7 +13,7 @@
 | 发布路径 | `console/dist/tools/node-tasks/<taskId>.md`（Caddy 静态根 `console/dist`，服务器上经 `https://<host>:4433/tools/node-tasks/<taskId>.md` 下载）。 |
 | 报告接口 | `POST https://<host>:4433/api/v1/node-tasks/<taskId>/report` |
 | 报告查询 | `GET https://<host>:4433/api/v1/node-tasks/<taskId>/reports`（人类 admin Bearer） |
-| 证据目录 | 服务器 `${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence}/<taskId>/`（容器内 `/data/node-task-evidence/<taskId>/`）。 |
+| 证据目录 | 服务器 `${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence}/node-tasks/<taskId>/`（容器内 `/data/node-task-evidence/node-tasks/<taskId>/`）。 |
 | 回传 token | 由 Manager 通过**安全通道单独下发**；任务卡文件内**绝不出现** token 明文。 |
 
 ## 2. 任务卡固定结构

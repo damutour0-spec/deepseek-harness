@@ -6,7 +6,7 @@
 - `taskId`：`node-task-0001-resident-relative-paths`
 - 报告接口：`POST https://eaagp.lcetron.com:4433/api/v1/node-tasks/node-task-0001-resident-relative-paths/report`
 - 报告查询：`GET  https://eaagp.lcetron.com:4433/api/v1/node-tasks/node-task-0001-resident-relative-paths/reports`（human admin）
-- 证据目录（服务器）：`/opt/eaagp/evidence/node-task-0001-resident-relative-paths/`
+- 证据目录（服务器）：`/opt/eaagp/evidence/node-tasks/node-task-0001-resident-relative-paths/`
 
 ## 发布步骤（Manager）
 
