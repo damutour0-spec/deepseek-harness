@@ -230,11 +230,11 @@ cd governance
    已实现 canonical/digest 兼容（测试锁定）+ DELIV 只读投影；**Grant 创建 API 仍不接受 `knowledge`**，
    需 MKT 所有者把 `knowledge` 接入 `canonicalCapabilities`/`resolveRequestedCapabilities`/`grant-api`，然后可删除
    `attachGrantKnowledgeCapabilities`（接线点：`market/grant.ts` 的 `grantSnapshotForSession` 投影，一行）。
-2. **`asset-production.ts` 未改（O-03，他人未提交改动）**：`USAGE_TYPE_TO_ENTRY` 的权威映射与 KNOWLEDGE/CONTEXT 采集在
-   `delivery/knowledge-context-entry.ts`；`collectManifestEntries` 未接线。**因此当前新建 ReleaseManifest 不会自动包含
-   KNOWLEDGE/CONTEXT Entry**——生产接线需在 `collectManifestEntries` 中把 `USAGE_TYPE_TO_ENTRY[ref.usage_type]` 换成
-   `entryTypeForUsageType(ref.usage_type)` 并追加 `collectKnowledgeContextManifestEntries(...)`，或改用
-   `withKnowledgeContextEntries(...)` 包装签发。测试用真实 DB 行验证了采集/重签语义，但**没有**改该文件。
+2. **`asset-production.ts` 已由 P1-10 接线（2026-11-26，O-03 解除后）**：`collectManifestEntries` 现使用
+   `entryTypeForUsageType()`（knowledge→KNOWLEDGE / contexts→CONTEXT，legacy KB/MEMORY fail-closed）并追加
+   `collectKnowledgeContextManifestEntries(...)`；`BuildArtifact.dependency_manifest` 增 knowledge/contexts 桶。
+   接线点、全链测试与 P1-9 A/B 使用说明见 [`phase2-p1-p1-10-production-wiring.md`](./phase2-p1-p1-10-production-wiring.md)。
+   历史 Manifest 的读取/验签路径未变，`KB`/`MEMORY` 仅只读保留。
 3. **`route-security.ts` 未登记**：`POST /api/v1/runtime/resolve` 未进入 human route-PEP registry（文件所有权不在本卡）。
    该端点的准入由 RIT + PDP 执行；P1-9 若要统一 Action 注册，需要新增 `runtime.resolve` 动作（action-registry 属 SEC）。
 4. **P3 错误码投影**：RIT 认证阶段已包含会话绑定（lease/epoch/终止），因此 P3 的两类失败可能先在 P1 暴露；
@@ -291,6 +291,7 @@ cd governance
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-26 | **P1-10 接线**：§8-2 关闭（`collectManifestEntries` 已接权威映射 + 采集器；BuildArtifact 增 knowledge/contexts 桶），见[实施注记](./phase2-p1-p1-10-production-wiring.md)。 |
 | 2026-11-25 | **P1-11 勘误追认**：§1.2 providerRef 允许点（D1）；§8-10 Studio PDP 追认（D3）。 |
 | 2026-11-25 | P1-5 初版：Entry 字段/等值/历史验签、能力门 + required、Grant 第五维、生产者映射与采集、
 Runtime Resolve 10 检查点（RIT-only）、测试与文档。 |

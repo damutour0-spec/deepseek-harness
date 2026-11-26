@@ -160,4 +160,10 @@ export const migrations = [
   // 依据 docs/contracts/phase2-p1-asset-unified-contract.md §5.1、ADR-0019。
   // 部署/回滚见 docs/ops/p1-4-context-provider-runbook.md。
   'migration-v62-p1-context-provider-assets.sql',
+  // EAAGP-PHASE2-P1 / P1-10（D4）：knowledge/context 正式 JSON Schema 收紧（同版本一次性 UPDATE）。
+  // `eaagp.knowledge/v2` / `eaagp.context/v1` 改为 additionalProperties:false + 必填完整 +
+  // x-p02-skeleton:false；不新增 schema 版本，P0 骨架行（knowledge/v1）只读保留。
+  // 依据 docs/contracts/phase2-p1-contract-errata-2026-11-25.md §4；
+  // 回滚说明与 v58 前值登记见迁移文件末尾注释。
+  'migration-v63-p1-knowledge-context-schema-tighten.sql',
 ];

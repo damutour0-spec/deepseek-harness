@@ -6,6 +6,10 @@ import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle } fr
 import { keyIdForPublicKey, loadReleaseSigningConfig } from './release-signing.js';
 import { nowId } from './studio-helpers.js';
 import { materializeVariant } from './variants/materialization-service.js';
+import {
+  collectKnowledgeContextManifestEntries,
+  entryTypeForUsageType,
+} from './delivery/knowledge-context-entry.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>; connect?: () => Promise<{ query: Db['query']; release?: () => void }> };
 type DependencyInput = { versionId: string; relationType?: string; sourcePath?: string; required?: boolean; reviewStatus?: string };
@@ -456,7 +460,11 @@ export const RELEASE_MANIFEST_SCHEMA_VERSION = 'eaagp.release-manifest/v1';
 const PUBLISHABLE_RELEASE_STATUSES = new Set(['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE']);
 const MANIFEST_ENTRY_LIMIT = 512;
 const MANIFEST_SIZE_LIMIT_BYTES = 256 * 1024;
-const USAGE_TYPE_TO_ENTRY: Record<string, 'TOOL' | 'SKILL' | 'KB' | 'MEMORY'> = { tools: 'TOOL', skills: 'SKILL', knowledge: 'KB', contexts: 'MEMORY' };
+
+// P1-10（O-03 解除后接线）：usage_type → EntryType 的权威映射在 DELIV 的
+// delivery/knowledge-context-entry.ts（契约 §3：knowledge→KNOWLEDGE / contexts→CONTEXT）。
+// KB/MEMORY 仅历史只读，新构建禁止产出（entryTypeForUsageType fail-closed）。
+// 该映射函数与 `collectKnowledgeContextManifestEntries` 在同模块，生产/签发同源，避免出现第二套规则。
 
 // 域分隔签名输入，防跨用途重放（契约 §2.2）
 export function manifestSignatureInput(schemaVersion: string, purpose: string, bodyDigest: string): string {
@@ -506,7 +514,7 @@ export async function loadBoundEvaluation(
   };
 }
 
-async function collectManifestEntries(db: Db, rolePackage: any, artifact: any): Promise<any[]> {
+async function collectManifestEntries(db: Db, rolePackage: any, artifact: any, tenantId: string): Promise<any[]> {
   const entries: any[] = [];
   entries.push({
     type: 'ROLE', ref: rolePackage.role_id, version: rolePackage.version_label, digest: rolePackage.content_digest,
@@ -529,19 +537,26 @@ async function collectManifestEntries(db: Db, rolePackage: any, artifact: any): 
       [ref.asset_version_id],
     )).rows[0];
     if (!av) throw { status: 422, code: 'MF_ENTRY_UNRESOLVED', message: `${ref.asset_version_id} cannot be resolved` };
-    const entryType = USAGE_TYPE_TO_ENTRY[ref.usage_type];
-    if (!entryType) throw { status: 422, code: 'MF_ENTRY_TYPE_UNSUPPORTED', message: `usage_type ${ref.usage_type ?? '<null>'} has no typed delivery mapping (INV-01)` };
+    const entryType = entryTypeForUsageType(ref.usage_type);
+    // P1-10：KNOWLEDGE/CONTEXT 走专用采集（版本/构建/provider 绑定/required/accessScope 由 DB 事实冻结），
+    // 在循环后一次性追加；这里不产出 KB/MEMORY。
+    if (entryType === 'KNOWLEDGE' || entryType === 'CONTEXT') continue;
+    if (entryType === 'ONTOLOGY') {
+      // P0-4b 起 ontologies 只固定进 role_package.assets（不写 role_package_assets 行）；
+      // 历史行没有 P0-4 闭包数据时不可在此猜测，保持 P0 的 fail-closed 行为。
+      throw { status: 422, code: 'MF_ENTRY_TYPE_UNSUPPORTED', message: `usage_type ${ref.usage_type} must be bound through the ontology delivery closure (role_package.assets.ontologies), not role_package_assets` };
+    }
     if (entryType === 'SKILL') {
       const bundle = buildSkillBundle(skillContentPayloadFromSchema(av.schema));
       entries.push({ type: 'SKILL', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: bundle.contentDigest, delivery: 'ARTIFACT', mandatory: true, metadata: { contentDigest: bundle.contentDigest, entry: bundle.entry, filesDigest: bundle.filesDigest, mediaType: bundle.mediaType, size: bundle.size } });
     } else if (entryType === 'TOOL') {
       entries.push({ type: 'TOOL', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: av.content_digest, delivery: av.schema?.executionMode === 'connector' ? 'CONNECTOR' : 'GATEWAY', mandatory: true, metadata: { runtimeToolName: toolBindings[av.id] ?? null, schemaDigest: av.content_digest, executionMode: av.schema?.executionMode ?? 'gateway', riskClass: av.schema?.riskClass ?? 'unknown', namespace: av.schema?.namespace ?? 'mfg', paramConstraintsDigest: digestContent(av.schema?.paramConstraints ?? {}) } });
-    } else if (entryType === 'KB') {
-      entries.push({ type: 'KB', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: av.content_digest, delivery: 'CONNECTOR', mandatory: Boolean(av.schema?.required), metadata: { connectorRef: av.schema?.connectorRef ?? null, kbId: av.schema?.kbId ?? av.asset_id, retrievalFilter: av.schema?.retrievalFilter ?? null, secretRef: av.schema?.secretRef ?? null, connectorVersion: av.schema?.connectorVersion ?? null } });
-    } else {
-      entries.push({ type: 'MEMORY', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: av.content_digest, delivery: 'REFERENCE', mandatory: false, metadata: { memoryScope: av.schema?.memoryScope ?? 'tenant', consentRef: av.schema?.consentRef ?? null, retentionPolicy: av.schema?.retentionPolicy ?? null } });
     }
   }
+  // P1-10：KNOWLEDGE → KNOWLEDGE / CONTEXT → CONTEXT（契约 §3）。采集器已包含：
+  // 显式 indexBuildId / 多 build 歧义 / required 缺省 / digest=asset_version.content_digest /
+  // accessScope 只能收窄 / CONTEXT provider 绑定与 indexBuildId=null。
+  entries.push(...await collectKnowledgeContextManifestEntries(db, rolePackage, tenantId));
   const policies = rolePackage.policies ?? {};
   entries.push({ type: 'POLICY', ref: `policy.${rolePackage.role_id}`, version: policies.policyVersion ?? null, digest: digestContent(policies), delivery: 'CONFIG', mandatory: true, metadata: { policyRef: `policy.${rolePackage.role_id}`, policyVersion: policies.policyVersion ?? null, grantId: null, pdpPoints: policies.pdpPoints ?? ['*'] } });
   const runtimeRequirements = rolePackage.runtime_requirements ?? {};
@@ -581,7 +596,7 @@ export async function issueReleaseManifest(db: Db, input: { releaseId: string; c
   const binding = await loadBoundEvaluation(db, release);
   if (!binding) throw { status: 409, code: 'EVALUATION_NOT_BOUND', message: 'release has no evaluation run; run the evaluation bound to this release first' };
   if (!binding.bound) throw { status: 409, code: 'EVALUATION_STALE', message: `evaluation ${binding.run.id} cannot be bound to release ${release.id} (status=${binding.run.status}, applicability=${binding.applicability}, reasons=${binding.staleReasons.join(',') || 'NONE'})` };
-  const entries = await collectManifestEntries(db, rolePackage, artifact);
+  const entries = await collectManifestEntries(db, rolePackage, artifact, tenantId);
   const buildBody = (releaseManifestId: string, createdAt: string, createdBy: string | null, signingKeyId: string): Record<string, unknown> => ({
     schemaVersion: RELEASE_MANIFEST_SCHEMA_VERSION,
     releaseManifestId,

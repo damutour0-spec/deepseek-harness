@@ -343,6 +343,34 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   app.get('/api/v1/role-packages', async (req) => list(pool, 'role_package', req, null));
 
   // ==================== BuildArtifact ====================
+  // P1-10：BuildArtifact 固定 KNOWLEDGE/CONTEXT 的精确版本 + content_digest（与 ReleaseManifest 生产者同源）。
+  // 只读采集 role_package_assets（usage_type ∈ knowledge/contexts），空则不加键——保持基线 `{ patch }` 字节不变。
+  async function buildKnowledgeContextDependencyManifest(db: Pool, rolePackageId: string): Promise<Record<string, unknown>> {
+    const rows = (await db.query(
+      `SELECT rpa.usage_type, av.id AS asset_version_id, av.asset_id, av.version, av.content_digest
+         FROM role_package_assets rpa
+         JOIN asset_version av ON av.id = rpa.asset_version_id
+        WHERE rpa.role_package_id=$1 AND rpa.usage_type IN ('knowledge','contexts')
+        ORDER BY rpa.usage_type, av.id`,
+      [rolePackageId],
+    )).rows;
+    if (!rows.length) return {};
+    const bucket = (usageType: string) => rows
+      .filter((row: any) => row.usage_type === usageType)
+      .map((row: any) => ({
+        assetId: row.asset_id,
+        assetVersionId: row.asset_version_id,
+        version: row.version,
+        digest: row.content_digest,
+      }));
+    const knowledge = bucket('knowledge');
+    const contexts = bucket('contexts');
+    return {
+      ...(knowledge.length ? { knowledge } : {}),
+      ...(contexts.length ? { contexts } : {}),
+    };
+  }
+
   // P0-4b：RolePackage 声明了 assets.ontologies 时，dependency_manifest 追加 ontology + tool 的精确
   // 版本/digest/executionMode（P0-4 契约 §6.2 形状 + closureDigest，闭包校验失败即拒绝构建）；
   // 无 ontologies 时 dependency_manifest 保持基线 `{ patch }`，构建行为/摘要完全不变。
@@ -359,9 +387,10 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     try {
       const toolBindings = await loadDshToolBindings(pool, rp.rows[0].id);
       out = compileDshPackage(rp.rows[0], compilerVersion, runtimeVersion, toolBindings);
+      const knowledgeContext = await buildKnowledgeContextDependencyManifest(pool, rp.rows[0].id);
       dependencyManifest = declaredOntologies.length
-        ? { patch: out.patch, ...(await buildOntologyDependencyManifest(pool, rp.rows[0].id)) }
-        : { patch: out.patch };
+        ? { patch: out.patch, ...(await buildOntologyDependencyManifest(pool, rp.rows[0].id)), ...knowledgeContext }
+        : { patch: out.patch, ...knowledgeContext };
     } catch (error: any) {
       return fail(reply, error.status ?? 500, error.code ?? 'BUILD_FAILED', error.message ?? 'artifact compilation failed');
     }

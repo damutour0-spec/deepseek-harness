@@ -12,7 +12,10 @@
  *   - schemaVersion 必须显式；禁止 "latest"/"stable"（架构 §3.3.2）。
  *   - 校验入口（`POST /api/v1/asset-types/:code/validate`）：
  *     - `ontology` 类型已接入 P0-3 真 Compiler/Validator（四层报告 + `ONT_*` diagnostics，QA F-01）；
- *     - 其他类型（tool/knowledge/skill）仍是**结构性骨架**（JSON Schema 的 required/const/enum/type/minItems
+ *     - `tool` v2 / `mcp-server` v1 走 P1 专用校验器；
+ *     - `knowledge` v2 / `context` v1 走 P1-10 专用校验器（`eaagp.knowledge-validation/v2` /
+ *       `eaagp.context-validation/v1`，`skeleton:false`）；
+ *     - 其余（含 P0 骨架 `knowledge` v1 / `skill`）仍是**结构性骨架**（JSON Schema 的 required/const/enum/type/minItems
  *       + 有界检查），响应以 `validatorId` + `skeleton:true` 明示，不冒充真校验；
  *     - 两条路径的 P0-2 响应形状（`valid`/`report` 语义与 HTTP 状态）保持不变，新增字段均为 additive。
  *   - 注册是治理写操作：需要 platform admin（AUTH_DISABLED 本地开发视为 dev admin），写 `ast.type.register` 审计。
@@ -33,6 +36,22 @@ import {
   MCP_SERVER_SCHEMA_VERSION, MCP_SERVER_VALIDATOR_ID, TOOL_SCHEMA_VERSION, TOOL_VALIDATOR_ID,
   validateMcpServerV1Content, validateToolV2Content,
 } from './tools/tool-contract.js';
+import {
+  KNOWLEDGE_SCHEMA_VERSION,
+  KNOWLEDGE_VALIDATOR_ID,
+  computeKnowledgeContentDigest,
+  normalizeKnowledgeContent,
+} from './knowledge/knowledge-contract.js';
+import {
+  CONTEXT_ERROR_CODES,
+  CONTEXT_PROVIDER_REF_PATTERN,
+  CONTEXT_SCHEMA_VERSION,
+  contextError,
+  contextProviderContentDigest,
+  normalizeProviderDeclaration,
+  sectionsForSourceKind,
+} from './context/context-provider-contract.js';
+import { parseAccessScope } from './delivery/session-manifest.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -628,14 +647,178 @@ function validateMcpServerAssetTypeContent(
   }
 }
 
-/** POST /api/v1/asset-types/:code/validate —— 校验入口（ontology=P0-3 真校验；其余=结构骨架）。纯计算，不落库、不写审计。 */
+/** P1-10：knowledge/context 专用校验失败的统一出口（422 ASSET_TYPE_CONTENT_INVALID + 域内码）。 */
+function invalidKnowledgeContextContent(
+  resolved: ResolvedTypeSchema,
+  validatorId: string,
+  content: unknown,
+  error: any,
+  kind: 'knowledge' | 'context',
+): never {
+  const domainCode = error?.details?.domainCode
+    ?? error?.code
+    ?? (kind === 'knowledge' ? 'KNOWLEDGE_CONTENT_INVALID' : CONTEXT_ERROR_CODES.DECLARATION_INVALID);
+  const response = {
+    code: resolved.type.code,
+    schemaVersion: resolved.schemaVersion,
+    validatorId,
+    valid: false,
+    domainCode,
+    diagnostics: [{
+      stage: 'SEMANTIC',
+      code: domainCode,
+      path: error?.details?.field ? `/${String(error.details.field)}` : '/',
+      message: error?.message ?? `${kind} content is invalid`,
+      severity: 'ERROR',
+    }],
+    contentDigest: content === null || content === undefined ? null : digestContent(content),
+    // P1-10 D4：不允许再以 skeleton:true 冒充真校验。
+    skeleton: false,
+  };
+  throw assetError(422, ASSET_TYPE_CONTENT_INVALID_CODE, `asset content failed ${kind} v2 validation`, {
+    ...response,
+    domainDetails: error?.details ?? null,
+  });
+}
+
+/**
+ * P1-10 / D4：`eaagp.knowledge/v2` 专用校验。
+ * 复用 `normalizeKnowledgeContent`（未知顶层键 / 禁止内联正文·chunk·向量 / 必填 complete / 有界），
+ * 成功时 `contentDigest` 为冻结将写入的契约 §4.3 digest（不是 P0 信封 digest）。
+ */
+function validateKnowledgeAssetTypeContent(
+  resolved: ResolvedTypeSchema,
+  content: unknown,
+): Record<string, unknown> {
+  try {
+    const normalized = normalizeKnowledgeContent(content);
+    return {
+      code: resolved.type.code,
+      schemaVersion: resolved.schemaVersion,
+      validatorId: KNOWLEDGE_VALIDATOR_ID,
+      valid: true,
+      diagnostics: [],
+      contentDigest: computeKnowledgeContentDigest(normalized),
+      required: normalized.required,
+      documentManifest: {
+        artifactId: normalized.documentManifest.artifactId,
+        artifactDigest: normalized.documentManifest.artifactDigest,
+        documentCount: normalized.documentManifest.documentCount,
+        chunkCount: normalized.documentManifest.chunkCount,
+      },
+      skeleton: false,
+    };
+  } catch (error: any) {
+    return invalidKnowledgeContextContent(resolved, KNOWLEDGE_VALIDATOR_ID, content, error, 'knowledge');
+  }
+}
+
+const CONTEXT_CONTENT_KEYS = Object.freeze([
+  'schemaVersion', 'label', 'provider', 'providerRef', 'delivery', 'required', 'accessScope', 'capabilities',
+]);
+const CONTEXT_PROVIDER_DECLARATION_KEYS = Object.freeze([
+  'providerId', 'providerRef', 'sourceKind', 'supportedScopes', 'freshnessSeconds', 'authRequirements',
+  'config', 'required', 'sections',
+]);
+
+/**
+ * P1-10 / D4：`eaagp.context/v1` 专用校验。
+ * 复用 `normalizeProviderDeclaration`（sourceKind / freshness / secretRef-only / snapshot·ragflow-index 约束）
+ * 与 `sectionsForSourceKind`，并校验 providerRef（P1-11 D1 允许点）/ delivery / accessScope / 绑定回显。
+ * 不触达外部 Provider，不写库。
+ */
+function validateContextAssetTypeContent(
+  resolved: ResolvedTypeSchema,
+  content: unknown,
+): Record<string, unknown> {
+  const invalid = (message: string, field?: string): never => {
+    throw contextError(422, CONTEXT_ERROR_CODES.DECLARATION_INVALID, message, field ? { field } : undefined);
+  };
+  try {
+    if (!content || typeof content !== 'object' || Array.isArray(content)) {
+      invalid('context version content must be a JSON object', 'schema');
+    }
+    const record = content as Record<string, unknown>;
+    const unknownTop = Object.keys(record).filter((key) => !CONTEXT_CONTENT_KEYS.includes(key));
+    if (unknownTop.length) invalid(`unknown top-level keys ${unknownTop.join(',')} are not part of eaagp.context/v1`, 'schema');
+    if (record.schemaVersion !== CONTEXT_SCHEMA_VERSION) invalid(`schemaVersion must equal ${CONTEXT_SCHEMA_VERSION}`, 'schemaVersion');
+    if (typeof record.providerRef !== 'string' || !CONTEXT_PROVIDER_REF_PATTERN.test(record.providerRef.trim())) {
+      invalid('providerRef must match ^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\\.[0-9]+\\.[0-9]+$', 'providerRef');
+    }
+    const providerRef = String(record.providerRef).trim();
+    if (record.delivery !== 'REFERENCE') invalid('delivery must equal REFERENCE', 'delivery');
+    if (typeof record.required !== 'boolean') invalid('required must be a boolean', 'required');
+    if (typeof record.accessScope !== 'string' || !parseAccessScope(record.accessScope)) {
+      invalid('accessScope must be tenant:/data-scope:/org-position:/user:', 'accessScope');
+    }
+    if (!record.provider || typeof record.provider !== 'object' || Array.isArray(record.provider)) {
+      invalid('provider must be a JSON object', 'provider');
+    }
+    const provider = record.provider as Record<string, unknown>;
+    const unknownProvider = Object.keys(provider).filter((key) => !CONTEXT_PROVIDER_DECLARATION_KEYS.includes(key));
+    if (unknownProvider.length) invalid(`unknown provider keys ${unknownProvider.join(',')}`, 'provider');
+    if (typeof provider.providerId !== 'string' || !provider.providerId.trim()) invalid('provider.providerId is required', 'provider.providerId');
+    if (provider.providerRef !== providerRef) {
+      throw contextError(422, CONTEXT_ERROR_CODES.REF_MISMATCH,
+        'provider.providerRef must equal the top-level providerRef (single declaration per version)', {
+          field: 'provider.providerRef', providerRef, declarationProviderRef: provider.providerRef ?? null,
+        });
+    }
+    const declaration = normalizeProviderDeclaration(provider, {
+      providerId: String(provider.providerId).trim(),
+      providerRef,
+    });
+    const sections = sectionsForSourceKind(declaration.sourceKind);
+    if (!Array.isArray(provider.sections) || provider.sections.length !== sections.length
+      || provider.sections.some((section, index) => String(section) !== sections[index])) {
+      invalid(`provider.sections must equal ${sections.join('/')} for sourceKind ${declaration.sourceKind}`, 'provider.sections');
+    }
+    if (record.capabilities !== undefined && record.capabilities !== null
+      && (typeof record.capabilities !== 'object' || Array.isArray(record.capabilities))) {
+      invalid('capabilities must be a JSON object when present', 'capabilities');
+    }
+    return {
+      code: resolved.type.code,
+      schemaVersion: resolved.schemaVersion,
+      validatorId: 'eaagp.context-validation/v1',
+      valid: true,
+      diagnostics: [],
+      contentDigest: contextProviderContentDigest(record),
+      providerRef,
+      sourceKind: declaration.sourceKind,
+      required: record.required,
+      accessScope: record.accessScope,
+      sections,
+      skeleton: false,
+    };
+  } catch (error: any) {
+    return invalidKnowledgeContextContent(resolved, 'eaagp.context-validation/v1', content, error, 'context');
+  }
+}
+
+/** POST /api/v1/asset-types/:code/validate —— 校验入口（ontology=P0-3 真校验；knowledge v2/context v1/tool v2/mcp v1=专用校验；其余=结构骨架）。纯计算，不落库、不写审计。 */
 export async function validateAssetTypeContent(pool: Pool, req: any): Promise<Record<string, unknown>> {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const code = normalizeAssetTypeCode(req.params.code);
-  const resolved = await resolveTypeSchemaVersion(pool, code, body.schemaVersion ?? body.schema_version);
   const content = body.content ?? body.value ?? body.source ?? null;
+  // P1-10：knowledge 的类型指针仍是 P0 v1（历史只读），P1 内容带显式 schemaVersion 时按其选择已注册 v2。
+  const contentSchemaVersion = content && typeof content === 'object' && !Array.isArray(content)
+    && typeof (content as Record<string, unknown>).schemaVersion === 'string'
+    ? String((content as Record<string, unknown>).schemaVersion)
+    : null;
+  const inferredSchemaVersion = (code === 'knowledge' && contentSchemaVersion === KNOWLEDGE_SCHEMA_VERSION)
+    || (code === 'context' && contentSchemaVersion === CONTEXT_SCHEMA_VERSION)
+    ? contentSchemaVersion
+    : undefined;
+  const resolved = await resolveTypeSchemaVersion(pool, code, body.schemaVersion ?? body.schema_version ?? inferredSchemaVersion);
   if (resolved.type.code === 'ontology') {
     return validateOntologyAssetTypeContent(resolved, content, body, req);
+  }
+  if (resolved.type.code === 'knowledge' && resolved.schemaVersion === KNOWLEDGE_SCHEMA_VERSION) {
+    return validateKnowledgeAssetTypeContent(resolved, content);
+  }
+  if (resolved.type.code === 'context' && resolved.schemaVersion === CONTEXT_SCHEMA_VERSION) {
+    return validateContextAssetTypeContent(resolved, content);
   }
   if (resolved.type.code === 'tool' && resolved.schemaVersion === TOOL_SCHEMA_VERSION) {
     return validateToolAssetTypeContent(pool, resolved, content, body);
