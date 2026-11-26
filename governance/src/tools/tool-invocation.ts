@@ -28,6 +28,20 @@ export interface ToolActor {
   tenantId: string;
   kind: ToolActorKind;
   roles: string[];
+  /**
+   * P1-7 / P1-16：RIT 认证通过后的运行时绑定（node/service 才有）。RIT 禁止自带 `roles`，
+   * 因此 PDP 必须能按 `runtime:<kind>:<id>` 指向策略行（与 `pdp.ts` 的 policySubjects 扩展一致）；
+   * 缺省 = legacy human/无 RIT 路径，human PDP 语义零变化。
+   */
+  runtimeBinding?: {
+    nodeId: string | null;
+    resourceId: string;
+    sessionId: string | null;
+    manifestDigest: string | null;
+    revocationEpoch: number;
+  } | null;
+  /** 审计/诊断用运行身份（`runtime:node:<id>`）；不参与角色匹配。 */
+  runtimeIdentity?: string | null;
 }
 
 export interface ToolDecisionEvaluation {
@@ -163,6 +177,10 @@ export async function evaluateToolDecision(
       ...(actor.kind === 'human' ? { userId: actor.subjectId, tenantIds: [actor.tenantId] } : {}),
       defaultTenantId: actor.tenantId,
       roles: actor.roles,
+      // P1-16：RIT 路径把 runtimeBinding/runtimeIdentity 带进 Principal（与 erp-write.ts 的
+      // principalAuthContext 同口径）；human 路径不带，PDP 语义逐字不变。
+      ...(actor.runtimeBinding ? { runtimeBinding: actor.runtimeBinding } : {}),
+      ...(actor.runtimeIdentity ? { runtimeIdentity: actor.runtimeIdentity } : {}),
     },
     { requestedTenantId: actor.tenantId },
   );

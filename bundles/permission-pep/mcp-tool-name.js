@@ -43,6 +43,26 @@ export function isMcpToolName(name) {
   return MCP_TOOL_NAME_PATTERN.test(String(name ?? ''));
 }
 
+/**
+ * P1-16：QMS MCP 节点最小权限基线。
+ *
+ * 治理面 QMS 端点只暴露 1 个只读工具；本基线让 permission-pep 在**任何**岗位配置下都把
+ * `mcp__qms__*` 收窄到该工具（可见性 + 调用期 guard），不依赖 `toolAllow` 是否正确下发。
+ * 这与 TC-SEC-01 的「禁止触发器硬基线」同口径：节点级 least-privilege，新增 QMS 工具必须
+ * 显式更新本常量（fail-closed）。
+ */
+export const QMS_MCP_SERVER_NAME = 'qms';
+export const QMS_LOGICAL_READ_TOOLS = Object.freeze(['qms.search_quality_records']);
+export const QMS_MCP_ALLOWED_PUBLIC_TOOL_NAMES = Object.freeze(
+  QMS_LOGICAL_READ_TOOLS.map((name) => mcpPublicToolName(QMS_MCP_SERVER_NAME, name)),
+);
+
+/** 是否为 QMS MCP 公共名（`mcp__qms__*`）。 */
+export function isQmsMcpToolName(name) {
+  const text = String(name ?? '');
+  return text.startsWith(`mcp__${QMS_MCP_SERVER_NAME}__`);
+}
+
 /** 是否为治理面逻辑 MCP 工具名（`<namespace>.<name>`）。原生 DSH 工具名不含 `.`。 */
 export function isGovernedMcpToolName(name) {
   return isMcpToolName(name) || MCP_LOGICAL_NAME_PATTERN.test(String(name ?? ''));

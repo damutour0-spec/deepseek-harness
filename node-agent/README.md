@@ -113,7 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\verify-node-pkg.ps1 -
 ... deploy\build-node-pkg.ps1 -Version 1.0.0-20261126 -IncludeTests
 ```
 
-包内容为 `node-agent/` 运行时文件 + `bundles/{ontology-provider,permission-pep,erp-mcp-tool-scope,...}`
+包内容为 `node-agent/` 运行时文件 + `bundles/{ontology-provider,permission-pep,erp-mcp-tool-scope,qms-mcp-tool-scope,...}`
 （完整清单见 `MANIFEST.json` 与 runbook §4）；`config.env`、`resident.env`、`*.jwt`、`*.pem`、`*.key`
 永不打入包内，构建时做文件名与内容双重凭证扫描（命中即失败）。`deploy/dist/` 已被 `.gitignore` 忽略。
 
@@ -280,6 +280,82 @@ mock ERP MCP streamable-HTTP server（5 工具 + Bearer 校验）+ mock OpenAI-c
   已允许 5 工具；service 身份按契约 §14.3 为**具体主体**登记 DB allow，`erp-operator` 基线只覆盖 stdio。
 - **NOT RUN**：真实节点窗口 + 真实治理面 JWT + 真实 ERP（Tiptop）读写；本轮仅本地真实 DSH + mock 端到端。
   真机验收不得用 mock 结果替代。
+
+## QMS MCP 注册（P1-16）
+
+与 ERP 同构：节点启动时把治理面 QMS MCP 端点注册为原生 MCP server，Agent 在会话内可直接
+发现/调用**唯一只读工具** `qms.search_quality_records`。默认关闭（`QMS_MCP_ENABLED=true` 才启用）。
+
+### 与 ERP 的差异（会话/任务归属）
+
+QMS 工具门要求 **SessionManifest(TOOL) + Grant 精确版本 + dataScopes**，而 MCP `arguments` 只允许
+查询字段，因此节点把本次调用的会话/任务**通过请求头**带给治理面：
+
+```text
+x-eaagp-session-id: <SessionManifest.sessionId>
+x-eaagp-task-id:    <TaskRun.id>
+```
+
+- 值只用于**定位**（治理面加载 ACTIVE Manifest + Lease 并反查 `task_run`）；授权结论只来自签名 Manifest；
+- 值只放在 DSH 子进程 env（`QMS_MCP_SESSION_ID`/`QMS_MCP_TASK_ID`），patch 里是
+  `process.env` 表达式，**没有明文**；
+- 每任务一个 DSH 子进程 → env 天然是任务级上下文；节点在 `executeTask` 调 `ensureDsh(task.id,
+  { sessionId, taskId })` 注入。旧节点包（不含本改动）会因缺声明被治理面拒绝（`SESSION_REQUIRED`）。
+
+### 生成的 Cordis patch（节点自动追加）
+
+```json
+[
+  { "id": "qms-mcp-client", "name": "@deepseek-ai/dsh-mcp-client",
+    "config": { "serverName": "qms", "transport": "streamable-http",
+      "url": "https://<governance>/api/v1/integrations/qms/mcp",
+      "headers": {
+        "Authorization": { "__jsExpr": "`Bearer ${process.env.QMS_MCP_TOKEN}`" },
+        "x-eaagp-session-id": { "__jsExpr": "`${process.env.QMS_MCP_SESSION_ID ?? \"\"}`" },
+        "x-eaagp-task-id": { "__jsExpr": "`${process.env.QMS_MCP_TASK_ID ?? \"\"}`" } },
+      "toolCallTimeoutMs": 60000, "failOnStartupError": false,
+      "reconnect": { "enabled": true, "initialDelayMs": 500, "maxDelayMs": 30000, "maxAttempts": 10 } } },
+  { "id": "qms-mcp-tool-scope", "name": "@mfg/qms-mcp-tool-scope",
+    "config": { "serverName": "qms", "toolAllow": ["qms.search_quality_records"],
+      "allowedTools": ["mcp__qms__qms_search_quality_records_1fd2ccbc2400"] } }
+]
+```
+
+- 白名单：`bundles/qms-mcp-tool-scope` 在 Agent 作用域收窄（`tools.restrict`）+ 调用期 `tools.guard`；
+- 纵深防御：`bundles/permission-pep` 另有 QMS 节点最小权限基线（只放行上述 1 个工具），
+  即使岗位 `toolAllow` 缺失/漂移也不放宽；
+- 不放宽授权：只读工具仍经治理面 SessionManifest/Grant/PDP 工具门 + `/gateway/mcp/check`。
+
+| raw MCP 工具名 | 模型可见名 |
+|---|---|
+| `qms.search_quality_records` | `mcp__qms__qms_search_quality_records_1fd2ccbc2400` |
+
+### 启用与验证
+
+```powershell
+# config.env / resident.env（不要把 token 写进仓库）
+$env:QMS_MCP_ENABLED = 'true'
+$env:QMS_MCP_URL = 'https://governance.example.com/api/v1/integrations/qms/mcp'
+# token 推荐 RIT（scope 含 qms.tool.invoke）；二选一：
+$env:QMS_MCP_TOKEN_FILE = 'C:\eaagp\secrets\qms-mcp.jwt'
+# $env:QMS_MCP_TOKEN = (Get-Content -Raw C:\eaagp\secrets\qms-mcp.jwt).Trim()
+
+node --test test/qms-mcp-config.test.mjs test/qms-mcp-tool-scope.test.mjs   # 配置生成/白名单
+node --test test/qms-mcp-tool-allow-map.test.mjs                           # PEP 基线 + 公共名交叉锁定
+```
+
+期望节点日志（每次 activate）：
+
+```text
+[node-agent] qms MCP registration enabled: server=qms url=https://.../api/v1/integrations/qms/mcp tokenSource=file tools=1
+[node-agent] QMS MCP endpoint probe ok: tools=1 (whitelist match)
+```
+
+端点不可达时只告警并继续启动：`QMS MCP endpoint probe failed: ...；会话仍会启动，DSH 将按重连策略恢复`。
+节点重启步骤、Tool v1.0.1 冻结/重签与回滚见
+[`docs/ops/p1-tool-qms-runbook.md`](../docs/ops/p1-tool-qms-runbook.md) §10-§13。
+
+**NOT RUN**：真实节点 + 真实治理面 RIT + 真实 QMS 的端到端（需节点包升级与 RIT 签发窗口）。
 
 ## 与治理面的协作
 

@@ -9,7 +9,14 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createMcpGatewayGuard } from './mcp-gateway-guard.js';
-import { isGovernedMcpToolName, isMcpToolName, resolveGovernedToolNames } from './mcp-tool-name.js';
+import {
+  QMS_MCP_ALLOWED_PUBLIC_TOOL_NAMES,
+  QMS_MCP_SERVER_NAME,
+  isGovernedMcpToolName,
+  isMcpToolName,
+  isQmsMcpToolName,
+  resolveGovernedToolNames,
+} from './mcp-tool-name.js';
 
 export const POLICY_EVENT_PREFIX = 'MFG_POLICY_EVENT ';
 export function emitPolicyRecord(session, kind, data, recordWriter) {
@@ -136,6 +143,11 @@ export function apply(ctx, config) {
     // read/write 等基础工具一起隐藏（P0-7 需要 read 读取 Ontology）。因此对 MCP 工具改用 deny 收窄：
     // 隐藏所有未授权的 `mcp__*`，基础工具保持可用；调用期再由 toolAllow guard 做动态 fail-closed。
     const visibleMcp = visibleNames.filter(isMcpToolName);
+    // P1-16：QMS 节点最小权限基线 —— 只允许唯一只读工具；其余 `mcp__qms__*` 无论岗位配置
+    // 如何都不可见、不可调用（新增 QMS 工具必须显式更新常量，fail-closed）。
+    const qmsBaselineAllowed = new Set([...QMS_MCP_ALLOWED_PUBLIC_TOOL_NAMES]);
+    const visibleQms = visibleNames.filter(isQmsMcpToolName);
+    const qmsBaselineDenied = visibleQms.filter((name) => !qmsBaselineAllowed.has(name));
     const deniedMcp = (configuredAllow.length > 0 && !hasNativeAllow)
       ? visibleMcp.filter((name) => !mcpAllowed.has(name))
       : [];
@@ -145,6 +157,7 @@ export function apply(ctx, config) {
     const effectiveDeny = [...new Set([
       ...denyResolution.resolved,
       ...FORBIDDEN_TRIGGER_TOOLS,
+      ...qmsBaselineDenied,
       ...deniedMcp,
     ])];
     if (effectiveDeny.length) filter.deny = effectiveDeny;
@@ -197,6 +210,16 @@ export function apply(ctx, config) {
         }
         // task-78：调用期 MCP 最小权限。可见性收窄在注册晚于激活等场景可能不完整，
         // 这里对任何不在本次解析允许集内的 `mcp__*` 一律拒绝（fail-closed）。
+        // P1-16：QMS 白名单基线优先于岗位配置（least privilege，不受 toolAllow 漂移影响）。
+        if (isQmsMcpToolName(name) && !qmsBaselineAllowed.has(name)) {
+          const reason = `QMS MCP tool "${name}" is not in the node baseline allowlist (${QMS_MCP_SERVER_NAME}; read-only qms.search_quality_records only)`;
+          try {
+            emitPolicyRecord(execution.agent?.session, 'decision', {
+              decision: 'deny', policy: 'qmsToolBaseline', tool: name, reason,
+            }, config?.recordWriter);
+          } catch {}
+          return reason;
+        }
         if (hasMcpAllow && isMcpToolName(name) && !mcpAllowed.has(name)) {
           const reason = `MCP tool "${name}" is not in the role toolAllow (${config?.presetId ?? 'unknown preset'})`;
           try {
@@ -248,6 +271,16 @@ export function apply(ctx, config) {
       restrictFilter: restriction.filter,
       toolDeny: [...new Set([...configuredDeny, ...FORBIDDEN_TRIGGER_TOOLS])],
       toolDenyResolved: denyResolution.resolved,
+      // P1-16：QMS 节点最小权限基线证据。仅在本次会话**真的注册了** QMS MCP 工具时输出，
+      // 保证未启用 QMS 的节点 activation 事件逐字节不变（基线执行仍始终生效）。
+      ...(visibleQms.length > 0 ? {
+        qmsMcpBaseline: {
+          serverName: QMS_MCP_SERVER_NAME,
+          allowedTools: [...QMS_MCP_ALLOWED_PUBLIC_TOOL_NAMES],
+          visibleTools: visibleQms,
+          deniedTools: qmsBaselineDenied,
+        },
+      } : {}),
       guardWrites: config?.guardWrites !== false,
       mcpGatewayEnforcement: enforceMcpGateway,
       visibleTools,

@@ -108,6 +108,13 @@ services:
       QMS_DB_POOL_MAX: ${QMS_DB_POOL_MAX:-4}
       QMS_DB_CONNECT_TIMEOUT_MS: ${QMS_DB_CONNECT_TIMEOUT_MS:-5000}
       QMS_DB_QUERY_TIMEOUT_MS: ${QMS_DB_QUERY_TIMEOUT_MS:-8000}
+      # P1-16：QMS MCP HTTP 端点（POST /api/v1/integrations/qms/mcp）。
+      # 工具调用由节点带 x-eaagp-session-id / x-eaagp-task-id；服务端加载 ACTIVE
+      # SessionManifest + TaskRun 并把结论落 authorization_decisions / tool_invocations /
+      # runtime_audit_event。可选 pin：发现期（initialize/tools/list）使用的精确版本；
+      # 留空 = 该租户最新可消费版本；执行路径永远使用 SessionManifest Entry 的精确版本。
+      # 运行手册：docs/ops/p1-tool-qms-runbook.md §9-§12。
+      QMS_TOOL_VERSION_ID: ${QMS_TOOL_VERSION_ID:-}
       # 非敏感覆盖（可选；不设则用 SecretRef payload；可指向只读副本）：
       #   QMS_MYSQL_HOST / QMS_MYSQL_PORT / QMS_MYSQL_DATABASE（由 env_file 原样注入）
     volumes:

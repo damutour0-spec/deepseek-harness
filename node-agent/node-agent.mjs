@@ -16,6 +16,14 @@ import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest as reques
 import { createNonceStore, loadOrCreateResourceIdentity, loadSessionTrustedKeys } from './session-protocol.mjs';
 import { buildOntologyAgentIndex, ontologyPromptBlock } from './ontology-agent-index.mjs';
 import { describeErpMcpRegistration, erpMcpPatchRows, probeErpMcpEndpoint, resolveErpMcpRegistration } from './erp-mcp.mjs';
+// P1-16：QMS MCP（单只读工具）注册配置生成；token/会话/任务只经 DSH 子进程 env 注入。
+import {
+  describeQmsMcpRegistration,
+  probeQmsMcpEndpoint,
+  qmsMcpPatchRows,
+  qmsMcpTaskContextEnv,
+  resolveQmsMcpRegistration,
+} from './qms-mcp.mjs';
 import { describeGatewayTokenState, gatewayTokenSpawnEnv, resolveGatewayToken } from './gateway-token.mjs';
 import { buildPepEvidence } from './session-ready.mjs';
 import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
@@ -163,6 +171,8 @@ let runtimeArtifact = null;
 let runtimeEvidence = null;
 // P0-7 / task-75：本次激活解析出的 ERP MCP 注册状态（token 仅保存在 dshEnv，不落盘/不写日志）。
 let activeErpMcp = null;
+// P1-16：本次激活解析出的 QMS MCP 注册状态（同上；另含每任务 session/task 归属 env 模板）。
+let activeQmsMcp = null;
 let contextIdentity = null;
 let sessionProtocolClient = null;
 const sensitiveContextTasks = new Set();
@@ -214,7 +224,7 @@ export const reportGatewayTokenOnce = (env = process.env) => {
   else console.warn(message);
   return state;
 };
-const redactionSecrets = () => [TOKEN, activeErpMcp?.dshEnv?.ERP_MCP_TOKEN, nodeGatewayTokenState().token]
+const redactionSecrets = () => [TOKEN, activeErpMcp?.dshEnv?.ERP_MCP_TOKEN, activeQmsMcp?.dshEnv?.QMS_MCP_TOKEN, nodeGatewayTokenState().token]
   .filter((item) => typeof item === 'string' && item);
 const redactForLog = (value) => redactContextSecrets(String(value ?? ''), redactionSecrets());
 /** task-51：诊断日志默认静默；NODE_AGENT_DEBUG=1 才输出。 */
@@ -814,6 +824,7 @@ export const dshSecurityPatch = () => [
 // @mfg/* 是本地插件包；preset 内存 Loader 需要 file URL，不能直接接受 Windows 绝对路径。
 // P0-7 / task-75：`options.erpMcp` 为已解析的 ERP MCP 注册状态；只有 registered 时才追加
 // mcp-client 与白名单两行。默认不追加，保持既有调用/测试（无 ERP 环境）逐字节不变。
+// P1-16：`options.qmsMcp` 同理（QMS 单只读工具 + 白名单行）；两者互不影响。
 export const runtimePatch = (payload, bundleRoot = BUNDLE_ROOT, options = {}) => {
   const localize = (value) => {
     if (Array.isArray(value)) return value.map(localize);
@@ -827,7 +838,7 @@ export const runtimePatch = (payload, bundleRoot = BUNDLE_ROOT, options = {}) =>
       return [key, localize(item)];
     }));
   };
-  return [{ insert: localize([...(payload?.patch ?? []), ...dshSecurityPatch(), ...erpMcpPatchRows(options.erpMcp)]) }];
+  return [{ insert: localize([...(payload?.patch ?? []), ...dshSecurityPatch(), ...erpMcpPatchRows(options.erpMcp), ...qmsMcpPatchRows(options.qmsMcp)]) }];
 };
 export const artifactDirectory = (artifactId) => join(ARTIFACT_ROOT, INSTANCE_ID, artifactId);
 // P0-5：ONTOLOGY 内容寻址落盘根（实例级）。消费者：session-loader（写）/ ontology-provider（读）。
@@ -946,7 +957,7 @@ export async function terminateClient({
   }
   return true;
 }
-async function ensureDsh(taskKey = '__activation__') {
+async function ensureDsh(taskKey = '__activation__', options = {}) {
   const key = String(taskKey);
   if (rpcClients.has(key)) return rpcClients.get(key);
   const cli = resolveDshCli();
@@ -958,6 +969,15 @@ async function ensureDsh(taskKey = '__activation__') {
   // P0-7 / task-75：ERP MCP token 只通过 DSH 子进程 env 注入（受控 env 或 SecretRef 文件读取），
   // patch 中是 `process.env.ERP_MCP_TOKEN` 表达式，不含明文。
   const erpMcpEnv = activeErpMcp?.state === 'registered' ? activeErpMcp.dshEnv : {};
+  // P1-16：QMS token + 本次任务会话/任务归属（只放引用 id；授权仍由治理面签名 Manifest 判定）。
+  // 每任务一个 DSH 子进程，因此 env 天然是任务级上下文。
+  const qmsMcpEnv = activeQmsMcp?.state === 'registered'
+    ? {
+      ...activeQmsMcp.dshEnv,
+      // 激活期（无会话/任务）只注入 token；会话/任务留空 → 治理面按「无声明」fail-closed。
+      ...qmsMcpTaskContextEnv(activeQmsMcp, { sessionId: options.sessionId, taskId: options.taskId }),
+    }
+    : {};
   // P0-7 / task-77：permission-pep 的 /gateway/mcp/check Bearer token 只注入 DSH 子进程 env
   // （受控 env 或 DSH_MCP_GATEWAY_TOKEN_FILE 内容），不落 patch/日志；缺失时一次性告警后继续启动，
   // 由 PEP fail-closed 拒绝 MCP 工具调用。
@@ -968,6 +988,7 @@ async function ensureDsh(taskKey = '__activation__') {
     MFG_ONTOLOGY_DIR: ontologyDir,
     ...gatewayTokenEnv,
     ...erpMcpEnv,
+    ...qmsMcpEnv,
   });
   // task-51：诊断默认静默；NODE_AGENT_DEBUG=1 只输出命令/路径/白名单 env（不含令牌或证书内容）。
   debugLog(`spawn DSH key=${key} command=${cli} cwd=${process.cwd()} args=${JSON.stringify(args)} env=${JSON.stringify(debugSafeEnv(spawnOptions.env))}`);
@@ -1155,14 +1176,20 @@ async function deploy(artifactId, expectedDigest) {
   // 配置不完整时只跳过 MCP 注册，不阻断 artifact 部署与会话启动（fail-open）；
   // 日志只输出可解释原因，token 永不出现在 patch/日志。
   const erpMcp = resolveErpMcpRegistration();
+  // P1-16：QMS MCP 独立解析；不完整只跳过 QMS 注册，不阻断 ERP/artifact 部署（fail-open 启动）。
+  const qmsMcp = resolveQmsMcpRegistration();
   const dir = artifactDirectory(artifactId);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...payload, contentDigest: digest }));
-  writeFileSync(join(dir, 'cordis.patch.yml'), JSON.stringify(runtimePatch(payload, BUNDLE_ROOT, { erpMcp }), null, 2));
+  writeFileSync(join(dir, 'cordis.patch.yml'), JSON.stringify(runtimePatch(payload, BUNDLE_ROOT, { erpMcp, qmsMcp }), null, 2));
   activeErpMcp = erpMcp;
+  activeQmsMcp = qmsMcp;
   if (erpMcp.state === 'registered') console.log(`[node-agent] ${describeErpMcpRegistration(erpMcp)}`);
   else if (erpMcp.enabled) console.warn(`[node-agent] ${describeErpMcpRegistration(erpMcp)}`);
   else debugLog(describeErpMcpRegistration(erpMcp));
+  if (qmsMcp.state === 'registered') console.log(`[node-agent] ${describeQmsMcpRegistration(qmsMcp)}`);
+  else if (qmsMcp.enabled) console.warn(`[node-agent] ${describeQmsMcpRegistration(qmsMcp)}`);
+  else debugLog(describeQmsMcpRegistration(qmsMcp));
   if (erpMcp.state === 'registered') {
     // 部署期探测只用于“日志明确 + 工具集校验”，失败不阻断会话启动（DSH 仍会连接/重连）。
     const probe = await probeErpMcpEndpoint(erpMcp);
@@ -1173,6 +1200,18 @@ async function deploy(artifactId, expectedDigest) {
         + 'erp-mcp-tool-scope 只允许 5 个白名单工具可见/可调用');
     } else {
       console.log(`[node-agent] ERP MCP endpoint probe ok: tools=${probe.toolNames.length} (whitelist match)`);
+    }
+  }
+  if (qmsMcp.state === 'registered') {
+    // 探测只用于“日志明确 + 工具集校验”；失败不阻断会话启动（DSH 会按重连策略恢复）。
+    const probe = await probeQmsMcpEndpoint(qmsMcp);
+    if (!probe.ok) {
+      console.warn(`[node-agent] QMS MCP endpoint probe failed: ${probe.reason}；会话仍会启动，DSH 将按重连策略恢复`);
+    } else if (!probe.toolSetMatches) {
+      console.warn(`[node-agent] QMS MCP tool set drift: missing=[${probe.missing.join(',')}] extra=[${probe.extra.join(',')}]；`
+        + 'qms-mcp-tool-scope 只允许 qms.search_quality_records 可见/可调用');
+    } else {
+      console.log(`[node-agent] QMS MCP endpoint probe ok: tools=${probe.toolNames.length} (whitelist match)`);
     }
   }
   // P0-7（task-64）：BuildArtifact 固定的 Ontology 依赖（P0-4b `dependency_manifest.ontologies`）。
@@ -1694,7 +1733,7 @@ async function executeTask(task, deps = {}) {
       sensitiveContextTasks.add(String(task.id));
       await api(`/task-runs/${task.id}/context-delivery/ack`, 'POST', { runtimeInstanceId: INSTANCE_ID, leaseId });
     }
-    dsh = await startDsh(task.id);
+    dsh = await startDsh(task.id, { sessionId: task.session_id ?? null, taskId: task.id });
     controller.client = dsh;
     if (controller.cancelRequested && controller.sp2Pending) dsh.close().catch(() => {});
     dsh.beginEvents(task.id);

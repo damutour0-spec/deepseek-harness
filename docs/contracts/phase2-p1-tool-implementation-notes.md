@@ -358,3 +358,149 @@ productNo/productCode 归一化、行映射（DECIMAL/Date/NULL）、空结果�
 SecretRef file/env 解析、模式选择、MCP server 接线（名称/permissionRef/schema）。
 
 真实 QMS 联调（连接、授权、真实数据、错误注入、轮换）**NOT RUN**。
+
+## 11. P1-16：QMS MCP 生产装配 + 节点注册 + Tool v1.0.1
+
+状态：**IMPLEMENTED（代码 + 单测）**；真实 QMS/节点/DSH 联调与 Tool 版本冻结 **NOT RUN**
+（由 Manager 部署后按 [`docs/ops/p1-tool-qms-runbook.md`](../ops/p1-tool-qms-runbook.md) 执行）。
+
+### 11.1 端点与装配
+
+| 项 | 值 |
+|---|---|
+| MCP HTTP | `POST /api/v1/integrations/qms/mcp`（JSON-RPC 2.0；不带 SSE；`GET`/`DELETE` → 405 `allow: POST`） |
+| 适配器观测 | `GET /api/v1/integrations/qms/adapter-status`（需认证；只报模式/池状态/非敏感视图） |
+| 实现 | `governance/src/integrations/qms-mcp-http.ts` |
+| 装配 | `buildGovernanceApp()` 内 `registerQmsMcpRoutes(app, pool)`（与 ERP 同层，+1 行） |
+| 运行时 | 懒构造：配置非法只影响 QMS MCP 调用（503），不影响治理面启动；一个进程一个 Adapter（mock 或 mysql 池） |
+
+### 11.2 认证与身份（RIT 优先）
+
+- 复用 `index.ts` 全局 `onRequest` 注入的 `req.auth`；工具调用前统一过
+  `authorizeRuntimeOperation`（P1-7 PEP）：`audience=eaagp-gateway`、
+  `action/resource = qms.tool.invoke / qms-mcp:tools/call`、
+  RIT 需 `qms.tool.invoke` scope；human JWT 受 `RUNTIME_IDENTITY_LEGACY_JWT` 约束（默认 deny）。
+- RIT → `ToolActor{ subjectId=nodeId|serviceId, kind, tenantId, roles: [], runtimeBinding, runtimeIdentity }`。
+  `roles` 必为空：身份不得自带授权结论。
+- **本卡对 `tools/tool-invocation.ts` 的 additive 变更**：`ToolActor` 新增可选
+  `runtimeBinding`/`runtimeIdentity`，`evaluateToolDecision` 把它们带进 PDP Principal
+  （与 `erp-write.ts` 的 `principalAuthContext` 同口径）。原因：`pdp.ts` 只在
+  `principal.runtimeBinding` 非空时才把 `runtime:<kind>:<id>` 纳入策略匹配面；
+  不传则任何 RIT 的 QMS 工具调用都会因 `roles=[]` 被判 `NO_ROLE_ASSIGNMENT`。
+  human 路径不带这两个字段 → 既有 PDP 语义逐字不变（P1-2/P0 回归通过）。
+- 无租户身份（`AUTH_DISABLED` dev 身份）→ 401，不猜租户。
+
+### 11.3 会话/任务归属（唯一新增的传输契约）
+
+QMS 工具门要求 `SessionManifest(TOOL)` + Grant 精确版本 + dataScopes，而 MCP `arguments`
+只允许 Tool schema 声明的查询字段（`additionalProperties:false`，`normalizeQmsQuery` 拒绝未知参数），
+因此会话/任务**不能**放在 `arguments` 里。传输层新增声明通道（值只是引用，不是授权）：
+
+| 通道 | 键 | 说明 |
+|---|---|---|
+| HTTP 头 | `x-eaagp-session-id` / `x-eaagp-task-id` | 优先级更高；DSH mcp-client 静态头由子进程 env 派生 |
+| MCP `params._meta` | `eaagp/sessionId` / `eaagp/taskId` | 协议允许的带外上下文；供其它 MCP 客户端使用 |
+
+服务端随后（**只信服务端状态**）：
+
+1. `getSessionWithManifest(sessionId)` 加载 **ACTIVE** SessionManifest + Lease（不存在 → 无会话）；
+2. Manifest 租户必须等于 actor 租户（否则按无会话处理，不能借用他人会话）；
+3. `task_run` 反查：TaskRun 必须存在、`session_id` 与声明会话一致、租户一致；
+4. `grantedTools` / `grantedDataScopes` **只**取自签名 Manifest 的
+   `authorization.allowedCapabilities`（请求自报值一律不采信）。
+
+未声明会话 → 工具级错误 `TOOL_NOT_IN_ROLE_PACKAGE`（`reasonCode=SESSION_REQUIRED`），不触达 Adapter；
+未声明 TaskRun → `TOOL_INVOCATION_NOT_RECORDED`（`reasonCode=TASK_REQUIRED`），同样不触达 Adapter
+（`tool_invocations.task_run_id` 是 NOT NULL 外键，无任务即无法记账）。
+
+### 11.4 版本绑定（binding）解析
+
+`createQmsMcpServer` 按**冻结版本绑定**构造（binding 参与 `permissionRef` 与 Manifest Entry digest
+比对），因此每个请求解析 binding：
+
+1. `tools/call`：优先取**签名 SessionManifest 的 TOOL Entry**（`ref` 精确匹配
+   `tool.qms.search_quality_records`，退化为 `metadata.namespace='qms'`）→
+   `asset_version.id = <ref>@<entry.version>` → `loadToolRuntimeBinding`。这是唯一能让
+   `Entry.digest === binding.contentDigest` 成立的口径；
+2. 无会话（`initialize`/`tools/list`/节点部署期探测）：`QMS_TOOL_VERSION_ID` 显式 pin →
+   否则同租户「最新可消费版本」（`FROZEN/EVALUATED/APPROVED/PUBLISHED`）。**仅用于发现**，
+   执行路径永远先过 Entry 校验；
+3. 都不可用 → `503 QMS_TOOL_VERSION_UNAVAILABLE`（不静默降级、不猜 latest 执行）。
+
+版本/租户串台由 server 内既有检查兜底（`TENANT_MISMATCH`、`MANIFEST_DIGEST_MISMATCH`）。
+
+### 11.5 证据（`tool_invocations` + `runtime_audit_event`）
+
+| 表 | 写入方 | 内容 |
+|---|---|---|
+| `authorization_decisions` | `qms-mcp-server.ts`（工具门） | PERMIT/DENY + `action=qms.tool.invoke`、`resource=qms-tool:qms.search_quality_records`、`environment{source,toolName,adapterMode,sessionId,taskRunId,pdpDecisionId}` |
+| `tool_invocations` | `qms-mcp-server.ts`（执行/拒绝/失败三态） | tenant/session/manifest/task/toolVersion/contentDigest/contractDigest/requestId/decision/result_digest/result_json |
+| `runtime_audit_event` | **本卡新增**（`qms-mcp-http.ts`） | 每次 `tools/call` 一条：`action=qms.tool.invoke`、`resource=qms-tool:<name>`、`outcome=PERMIT/DENY/ERROR`、`reasonCode`、`decisionId`、`assetVersionId`、`itemCount`、六字段 actor（runtimeIdentity/tenantId/sessionId/taskId/grantId/delegatedBy） |
+
+- 不写正文：审计 `details` 只有 `adapterMode/toolName/toolContentDigest/invocationId/reasonCode`，
+  不含查询参数、SQL、连接串、密码（`adapter-status` 亦不返回）。
+- `runtime_audit_event` 写失败 → **503 `RUNTIME_AUDIT_UNAVAILABLE` 且扣留工具结果**（fail-closed）。
+- 传输层拒绝（RIT scope/`legacy JWT`/会话绑定失败）由 `authorizeRuntimeOperation` 的
+  `auditDenials` 直接写 `runtime_audit_event`（DENY）。
+
+### 11.6 节点注册（仿 P0-7 task-75/78）
+
+| 文件 | 职责 |
+|---|---|
+| `node-agent/qms-mcp.mjs` | 纯函数：URL/token 解析、单工具公共名、mcp-client + tool-scope 两行、每任务 session/task env、部署期探测 |
+| `node-agent/node-agent.mjs` | 部署解析 `resolveQmsMcpRegistration()` → patch 追加两行；spawn 时注入 `QMS_MCP_TOKEN` + `QMS_MCP_SESSION_ID`/`QMS_MCP_TASK_ID`（每任务 DSH 子进程） |
+| `bundles/qms-mcp-tool-scope/` | 节点级单工具 allowlist（`restrict.deny` + `tools.guard`，证据走 `MFG_POLICY_EVENT`） |
+| `bundles/permission-pep/` | QMS 节点最小权限基线（§3.4）+ 证据字段 `qmsMcpBaseline` |
+
+配置（节点）：`QMS_MCP_ENABLED`、`QMS_MCP_URL`（默认 `<CONTROL_PLANE>/api/v1/integrations/qms/mcp`）、
+`QMS_MCP_TOKEN` / `QMS_MCP_TOKEN_FILE`；会话/任务由节点按任务注入，不需要人工配置。
+
+### 11.7 Tool v1.0.1（必须新版本 + 重签）
+
+`buildQmsToolV2Content()`（P1-14 schema）相对 P1-2 的三类 digest 全部变化：
+
+| digest | v1.0.0（P1-2） | v1.0.1（P1-14 内容，本卡冻结） |
+|---|---|---|
+| `schema.inputDigest` | `sha256:bd22dba2…af12c15` | `sha256:f5101b10…22af216f` |
+| `schema.outputDigest` | `sha256:051f9eb6…79ca8df8f` | `sha256:bfc740c7…ac4bf6331` |
+| 内容契约 digest（`compiled_digest`） | `sha256:dee2c530…b6954824` | `sha256:6980daa2…781940a2b` |
+
+完整 64 位值以 `governance/test/p1-16-qms-mcp-http.test.mjs` 的 `[evidence] tool v1.0.1 digests`
+输出为准（测试对 v1.0.0 基线做 `notEqual`、对 v1.0.1 做 `equal` 双向锁定）。
+
+因此部署时必须：freeze `tool.qms.search_quality_records@1.0.1` → 发布 → RolePackage 引用精确版本 →
+`tool-build-artifacts` → `package-releases` + 评估 → 重签 ReleaseManifest/SessionManifest
+（TOOL Entry digest = 该版本的 `content_digest`）。步骤与命令见 runbook §10。
+
+> `asset_version.content_digest` 仍是 P0 冻结信封公式（偏差 D-1 未变）；Manifest Entry `digest`
+> 比对的是该值，`compiled_digest` 是可复算的 Tool 契约 digest。
+
+### 11.8 与既有契约的差异 / 新增域内码
+
+| # | 项 | 说明 |
+|---|---|---|
+| D-7 | 新增传输层声明 `x-eaagp-session-id` / `x-eaagp-task-id`（及 `_meta` 等价键） | MCP `arguments` 不允许携带会话上下文；声明只用于定位，授权仍来自签名 Manifest |
+| D-8 | `ToolActor` 新增可选 `runtimeBinding`/`runtimeIdentity` | 让 RIT（无 roles）可被 DB policy 命中；human 路径零变化 |
+| D-9 | `QMS_TOOL_VERSION_UNAVAILABLE` 新域内码 | 绑定不可解析时 fail-closed；**不进入** `TARGET_ERROR_CODES` |
+| D-10 | `runtime_audit_event` 由 QMS 传输层写 | P1-7 契约把 QMS 归该表（`audit.ts` §存储分工）；P1-2 时该表未建 |
+
+### 11.9 测试与证据
+
+```powershell
+cd governance
+node --import tsx --test test/p1-16-qms-mcp-http.test.mjs   # 17 pass（fake DB + mock/RIT）
+node --import tsx --test test/p1-14-qms-mysql-adapter.test.mjs
+node --import tsx --test test/p1-tool-asset-v2.test.mjs
+node --import tsx --test test/p07-*.test.mjs
+node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit   # 0 error
+cd ..\node-agent
+node --test test/qms-mcp-config.test.mjs test/qms-mcp-tool-scope.test.mjs test/qms-mcp-tool-allow-map.test.mjs
+node --test test/*.test.mjs                                  # 全量（247 pass）
+```
+
+`p1-16` 覆盖：无 auth 401、human + RIT 两条认证、PDP DENY/PERMIT、Entry digest/Grant/dataScope
+负向矩阵、无会话/无任务前置门禁、跨租户不可借用、Adapter 失败 → FAILED/ERROR、审计失败 fail-closed、
+版本不可用 503、`adapter-status` 脱敏、生产装配路由、Tool v1.0.1 digest 断言。
+
+真实 QMS 联调、真实节点 DSH 注册、Tool 版本 freeze/重签/部署：**NOT RUN**。
+

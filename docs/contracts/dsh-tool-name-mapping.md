@@ -81,6 +81,25 @@ PEP 在 activation 时能看到**当前真实注册名**，用算法反查即可
 不做 MCP 收窄、不安装 `toolAllow` guard（基线不变）。节点级 `@mfg/erp-mcp-tool-scope` 仍按其
 自身 allowlist 收窄 `mcp__erp__*` 并 guard，二者是纵深防御。
 
+### 3.4 QMS 节点最小权限基线（P1-16）
+
+治理面 QMS MCP 端点只暴露 1 个只读工具，`permission-pep` 因此对 `mcp__qms__*` 增加一条**与岗位
+配置无关**的硬基线（与 TC-SEC-01 的禁止触发器同口径）：
+
+```text
+QMS_MCP_SERVER_NAME            = "qms"
+QMS_LOGICAL_READ_TOOLS         = ["qms.search_quality_records"]
+QMS_MCP_ALLOWED_PUBLIC_TOOL_NAMES = ["mcp__qms__qms_search_quality_records_1fd2ccbc2400"]
+```
+
+- 可见性：所有已注册但不在基线内的 `mcp__qms__*` 进入 `restrict.deny`（即使 `toolAllow` 为空）；
+- 调用期：`tools.guard` 对同类名字返回 `policy=qmsToolBaseline` 拒绝原因（fail-closed）；
+- 只在本次会话**真的注册了** `mcp__qms__*` 时输出证据字段 `qmsMcpBaseline`
+  （`serverName` / `allowedTools` / `visibleTools` / `deniedTools`），未启用 QMS 的节点
+  activation 事件逐字节不变；
+- 节点侧 `@mfg/qms-mcp-tool-scope` 再按同一白名单收窄/guard 一次（纵深防御）；
+- 新增 QMS 工具必须显式更新 `QMS_LOGICAL_READ_TOOLS` 常量，否则新工具默认不可见/不可调用。
+
 ## 4. 未知/未映射名字：warn + fail-closed（不再静默 skip）
 
 - `unresolved` / `ambiguous` 名字从允许集排除，并产生
@@ -113,6 +132,7 @@ PEP 在 activation 时能看到**当前真实注册名**，用算法反查即可
 | `toolAllowMode` | `mcp-narrowing`（纯 MCP deny 收窄）/ `allow-mask`（含原生名）/ `none` |
 | `restrictApplied` / `restrictFilter` | restrict 是否成功及实际 filter（可见性证据） |
 | `visibleTools` | restrict 之后 Agent 实际可见工具（验收断言字段） |
+| `qmsMcpBaseline` | P1-16：QMS 节点基线证据（仅当会话注册了 `mcp__qms__*` 时出现） |
 
 验收期望（job 含 5 个 ERP 工具时）：`toolAllowResolved` = 5 个 `mcp__erp__*`；`visibleTools`
 含基础工具 + 恰好 5 个 `mcp__erp__*`，不含网关之外的 ERP 工具；`toolAllowUnresolved=[]`。
@@ -122,8 +142,9 @@ PEP 在 activation 时能看到**当前真实注册名**，用算法反查即可
 - 历史 `dsh-compiler-0.1.0` 的 `toolAllow` 是 assetId（如 `tool.erp.query_work_order`），
   按本契约不可解析 → `unresolved` fail-closed；历史 Artifact 仅用于回放，需重编译为 0.2.0+。
 - MCP server 名之外的逻辑名（未注册）不会猜测；不按 namespace 前缀放宽。
-- 部署包必须包含 `node-agent/erp-mcp.mjs`、`bundles/permission-pep/mcp-tool-name.js`、
-  `bundles/erp-mcp-tool-scope/`（node-pkg 目录结构 `node-agent/` + `bundles/`）。
+- 部署包必须包含 `node-agent/erp-mcp.mjs`、`node-agent/qms-mcp.mjs`、
+  `bundles/permission-pep/mcp-tool-name.js`、`bundles/erp-mcp-tool-scope/`（P1-16 起另需
+  `bundles/qms-mcp-tool-scope/`；node-pkg 目录结构 `node-agent/` + `bundles/`）。
 - **NOT RUN**：生产真机 E2E 复跑（需节点包升级 + `DSH_MCP_GATEWAY_TOKEN` 配置）；本卡只在本地
   真实 DSH + mock MCP 上验证。
 
@@ -132,6 +153,7 @@ PEP 在 activation 时能看到**当前真实注册名**，用算法反查即可
 ```powershell
 cd node-agent
 node --test --test-concurrency=1 test/erp-mcp-tool-allow-map.test.mjs   # 映射/hash/最小权限/fail-closed 单测
+node --test --test-concurrency=1 test/qms-mcp-tool-allow-map.test.mjs   # P1-16 QMS 基线（单工具）
 node --test --test-concurrency=1 test/erp-mcp.e2e.test.mjs              # 真实 DSH + mock MCP（含第 6 个 ERP 工具）
 node --test --test-concurrency=1 test/*.test.mjs                        # 全量回归
 ```

@@ -22,6 +22,8 @@ export const QMS_ERROR_CODES = Object.freeze({
   ADAPTER_NOT_CONFIGURED: 'QMS_ADAPTER_NOT_CONFIGURED',
   /** Adapter 调用失败（非数据库特定原因）。 */
   ADAPTER_FAILED: 'QMS_ADAPTER_FAILED',
+  /** 运行时/传输层无法解析可消费的 Tool 冻结版本（未 freeze/未 pin/会话 Entry 缺版本）。 */
+  TOOL_VERSION_UNAVAILABLE: 'QMS_TOOL_VERSION_UNAVAILABLE',
   /** P1 不做 QMS 写；保留码（任何写语义调用）。 */
   WRITE_NOT_SUPPORTED: 'QMS_WRITE_NOT_SUPPORTED',
   /** MySQL 配置/SecretRef 非法（构造期 fail-closed，不发起连接）。 */

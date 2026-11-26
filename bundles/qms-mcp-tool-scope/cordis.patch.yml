@@ -1,0 +1,7 @@
+- insert:
+    - id: mfg-qms-mcp-tool-scope
+      name: '@mfg/qms-mcp-tool-scope'
+      config:
+        serverName: qms
+        toolAllow:
+          - qms.search_quality_records

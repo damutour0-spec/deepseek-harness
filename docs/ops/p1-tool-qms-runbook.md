@@ -1,12 +1,13 @@
 # Runbook：P1 QMS Tool（mock → 真实 MySQL 8.0 只读）
 
-- 状态：**P1-14（2026-11-26）**：真实后端已实现（代码 + fake-pool 单测）；
-  真实 QMS **联调/部署 NOT RUN**（由 Manager 部署后执行）
-- 适用范围：`qms.search_quality_records`（只读）MCP Tool 的部署/验证/切换/轮换/回滚
+- 状态：**P1-16（2026-11-26）**：QMS MCP **HTTP 端点已生产装配**、节点注册与 Tool v1.0.1
+  操作路径已就绪（代码 + 单测）；真实 QMS **联调/部署/Tool 冻结 NOT RUN**（由 Manager 执行）
+- 适用范围：`qms.search_quality_records`（只读）MCP Tool 的部署/版本冻结/重签/节点注册/验证/切换/轮换/回滚
 - 关联：
   [`phase2-p1-tool-model.md`](../contracts/phase2-p1-tool-model.md)、
-  [`phase2-p1-tool-implementation-notes.md`](../contracts/phase2-p1-tool-implementation-notes.md) §10、
-  [`phase2-p1-scenario-b-qms-quality-records.md`](../contracts/phase2-p1-scenario-b-qms-quality-records.md)
+  [`phase2-p1-tool-implementation-notes.md`](../contracts/phase2-p1-tool-implementation-notes.md) §10/§11、
+  [`phase2-p1-scenario-b-qms-quality-records.md`](../contracts/phase2-p1-scenario-b-qms-quality-records.md)、
+  [`dsh-tool-name-mapping.md`](../contracts/dsh-tool-name-mapping.md) §3.4
 
 > 切换的真实边界：mock Adapter 通过 ≠ 真实 QMS 验收。真实 MySQL 连通/授权/数据正确性
 > 必须由运维窗口按下文逐项留证；未执行项保持 **NOT RUN**。
@@ -18,8 +19,11 @@
 | Tool 契约/Adapter 工厂 | `governance/src/integrations/qms-tool-adapter.ts` | `eaagp.tool/v2` 内容、mock（确定性 fixture）、`QMS_DB_MODE` 选择 |
 | MySQL 只读 Adapter | `governance/src/integrations/qms-mysql-adapter.ts` | SecretRef、懒建池、参数化 SELECT、超时、行映射、错误收敛 |
 | 共享错误/结果版本 | `governance/src/integrations/qms-core.ts` | 域内错误码 + `QmsAdapterError` |
-| MCP 运行时 | `governance/src/integrations/qms-mcp-server.ts` | JSON-RPC 子集 + Session/Grant/PDP/tool_invocations（本卡零改动） |
-| 单测 | `governance/test/p1-14-qms-mysql-adapter.test.mjs` | fake pool，19 用例 |
+| MCP 运行时 | `governance/src/integrations/qms-mcp-server.ts` | JSON-RPC 子集 + Session/Grant/PDP/tool_invocations |
+| **MCP HTTP 传输（P1-16）** | `governance/src/integrations/qms-mcp-http.ts` | `POST /api/v1/integrations/qms/mcp`、`GET .../adapter-status`、`runtime_audit_event` |
+| **节点注册（P1-16）** | `node-agent/qms-mcp.mjs` + `node-agent/node-agent.mjs` | `QMS_MCP_*` 配置 → patch 两行；每任务注入 session/task |
+| **节点白名单（P1-16）** | `bundles/qms-mcp-tool-scope/`、`bundles/permission-pep/` | 单工具 allowlist + 节点最小权限基线 |
+| 单测 | `governance/test/p1-14-qms-mysql-adapter.test.mjs`、`governance/test/p1-16-qms-mcp-http.test.mjs`、`node-agent/test/qms-mcp-*.test.mjs` | fake pool / fake DB / 纯函数 |
 | 依赖 | `governance/package.json` | `mysql2@^3.24.6`（`npm ci` 安装） |
 
 已验证事实（Manager，2026-11-26）：
@@ -43,6 +47,8 @@
 | `QMS_DB_QUERY_TIMEOUT_MS` | 8000 | 单次查询（含取连接）预算（100..10000，**硬上限 10s**） |
 | `QMS_MYSQL_PASSWORD` | — | **明文哨兵**：出现即 `QMS_DB_CONFIG_INVALID`；不得设置 |
 | `QMS_ADAPTER_MODE` | `mock` | 历史开关；`qms` 已退役 → fail-closed |
+| `QMS_TOOL_ASSET_ID` | `tool.qms.search_quality_records` | P1-16：可选覆盖 QMS Tool 资产 id（多版本/多工具试点） |
+| `QMS_TOOL_VERSION_ID` | 未设 | P1-16：`initialize`/`tools/list`（无会话发现期）的版本 pin，格式 `<assetId>@<version>`；**执行路径**永远用 SessionManifest Entry 的精确版本 |
 
 > `deploy/docker-compose.prod.yml` 已显式写入生产默认（`QMS_DB_MODE=mysql`、
 > `QMS_MYSQL_SECRET=file:/run/secrets/qms-mysql.json`、池/超时），`governance/.env.example`
@@ -212,16 +218,203 @@ P1-14 的输入 schema 新增 `productNo`/`batch`、输出 item 字段按真实 
 - 密码：恢复旧 SecretRef → 重启；确认新密码未撤销；
 - 不执行生产 DB 迁移回滚（本卡无新迁移）。
 
-## 9. 已知限制 / NOT RUN
+## 9. MCP HTTP 端点（P1-16 生产装配）
+
+| 项 | 值 |
+|---|---|
+| 工具调用 | `POST /api/v1/integrations/qms/mcp`（JSON-RPC 2.0，`application/json`；**不提供 SSE**） |
+| 适配器观测 | `GET /api/v1/integrations/qms/adapter-status`（需认证；只报 `adapterMode`/`poolState`/非敏感 `configView`） |
+| 认证 | RIT（`qms.tool.invoke` scope）优先；human JWT 受 `RUNTIME_IDENTITY_LEGACY_JWT`（默认 deny） |
+| 工具门 | `qms.tool.invoke` + `qms-tool:qms.search_quality_records`（PDP），并校验 SessionManifest Entry / Grant / dataScopes |
+| 证据 | `authorization_decisions` + `tool_invocations` + `runtime_audit_event`（每次 `tools/call` 一条 PERMIT/DENY/ERROR） |
+
+装配位置：`governance/src/index.ts` 的 `buildGovernanceApp()` 内
+`registerQmsMcpRoutes(app, pool)`（与 ERP 同层）。运行时**懒构造**：QMS 配置非法只让 QMS MCP
+调用返回 503，不影响治理面启动。
+
+### 9.1 会话/任务归属（节点必须带）
+
+QMS 工具门需要 `SessionManifest(TOOL)` + `TaskRun`，而 MCP `arguments` 只允许查询字段，因此：
+
+```text
+x-eaagp-session-id: ses.<...>      （或 JSON-RPC params._meta["eaagp/sessionId"]）
+x-eaagp-task-id:    run.<...>      （或 JSON-RPC params._meta["eaagp/taskId"]）
+```
+
+- 值只用于**定位**，服务端随后加载 ACTIVE SessionManifest + Lease 并反查 `task_run`；
+  授权结论只来自签名 Manifest 的 `authorization.allowedCapabilities`；
+- 缺会话 → 工具级 `SESSION_REQUIRED`（不触达 QMS）；缺任务 → `TASK_REQUIRED`（同上）；
+- 会话租户与调用方租户不一致 → 按无会话处理（不能借用他人会话）。
+
+节点侧由 `node-agent` 每次任务 spawn DSH 时注入 `QMS_MCP_SESSION_ID`/`QMS_MCP_TASK_ID`，
+patch 里只有表达式，见 §12。
+
+### 9.2 手工验证（无节点时）
+
+```bash
+# 1) 适配器状态（human JWT 或 mTLS）
+curl -s -H "Authorization: Bearer $JWT" \
+  https://governance.example.com/api/v1/integrations/qms/adapter-status | jq .
+
+# 2) tools/list（发现期，不需要会话）
+curl -s -X POST https://governance.example.com/api/v1/integrations/qms/mcp \
+  -H "Authorization: Bearer $RIT" -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools[0]._meta'
+
+# 3) tools/call（必须带会话/任务声明）
+curl -s -X POST https://governance.example.com/api/v1/integrations/qms/mcp \
+  -H "Authorization: Bearer $RIT" -H 'content-type: application/json' \
+  -H "x-eaagp-session-id: $SESSION_ID" -H "x-eaagp-task-id: $TASK_RUN_ID" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"qms.search_quality_records","arguments":{"productNo":"3000042352","limit":5}}}' | jq .
+```
+
+期望：`isError=false`、`structuredContent.adapterMode` 与 `QMS_DB_MODE` 一致（mock 明确标
+`fixture`）、`toolAssetVersionId` = SessionManifest Entry 的版本、`items.length<=5`。
+
+`adapter-status` 的 `configView` **不含** host/账号/密码（SecretRef 只显示引用名）；
+`poolState=uninitialized` 表示尚未发生真实查询（该端点不主动连库）。
+
+## 10. Tool v1.0.1：freeze / 发布 / 重签（Manager 执行）
+
+P1-14 的输入 schema（`productNo`/`batch`）与输出字段使三类 digest 全部变化，**必须**新版本，
+不能原地改 1.0.0。基线（v1.0.0 → v1.0.1）见
+[`phase2-p1-tool-implementation-notes.md`](../contracts/phase2-p1-tool-implementation-notes.md) §11.7；
+运行时输出以测试 `[evidence] tool v1.0.1 digests` 为准。
+
+前置：
+
+1. `buildQmsToolV2Content()` 未再变化（`cd governance && node --import tsx --test test/p1-16-qms-mcp-http.test.mjs`
+   的 digest 断言必须绿）；
+2. MCP Server 资产版本（`mcp-server-qms@1.0.0`）为 FROZEN/EVALUATED/APPROVED/PUBLISHED 且
+   `toolAllowlist` 含 `qms.search_quality_records`；
+3. 变更窗口 + 回滚计划（§13）。
+
+步骤（按现有资产 API 顺序；示例用 `curl` + `jq`，实际以部署脚本/控制台为准）：
+
+```bash
+# 0) 生成 v1.0.1 内容（由仓库函数导出，避免手写漂移）
+cd governance
+node --import tsx -e '
+  const { buildQmsToolV2Content } = await import("./src/integrations/qms-tool-adapter.ts");
+  const { digestContent } = await import("./src/compiler.ts");
+  const c = buildQmsToolV2Content();
+  process.stdout.write(JSON.stringify({ content: c, contractDigest: digestContent(c) }));
+' > /tmp/qms-tool-v1.0.1.json
+
+# 1) freeze：写版本 1.0.1（Tool v2 校验在 preHandler 执行；失败不产生半成品版本）
+curl -s -X POST "$GOV/api/v1/assets/tool.qms.search_quality_records/versions" \
+  -H "Authorization: Bearer $JWT" -H 'content-type: application/json' \
+  -d "{\"version\":\"1.0.1\",\"schema\":$(jq -c .content /tmp/qms-tool-v1.0.1.json)}" | jq .
+
+# 2) 记录权威 digest（Manifest Entry 比对的就是它）
+psql "$DATABASE_URL" -c "SELECT id, version, content_digest, compiled_digest, lifecycle_state
+  FROM asset_version WHERE asset_id='tool.qms.search_quality_records' ORDER BY created_at DESC LIMIT 3;"
+
+# 3) 评估 + 发布（要求同 digest 的 passed 评估）
+curl -s -X POST "$GOV/api/v1/assets/tool.qms.search_quality_records/versions/1.0.1/publish" \
+  -H "Authorization: Bearer $JWT" -H 'content-type: application/json' -d '{}' | jq .
+
+# 4) RolePackage 引用精确版本 → BuildArtifact（dependency_manifest.tools[].digest = 新 content_digest）
+curl -s -X POST "$GOV/api/v1/roles/<roleId>/packages" -H "Authorization: Bearer $JWT" \
+  -H 'content-type: application/json' \
+  -d '{"versionLabel":"<new>","assets":{"tools":[{"versionId":"tool.qms.search_quality_records@1.0.1"}]}}'
+curl -s -X POST "$GOV/api/v1/tool-build-artifacts" -H "Authorization: Bearer $JWT" \
+  -H 'content-type: application/json' -d '{"rolePackageId":"<roleId>@<new>"}' | jq .
+
+# 5) Release + 评估 + ReleaseManifest（TOOL Entry.digest = 新 content_digest）
+curl -s -X POST "$GOV/api/v1/package-releases" -H "Authorization: Bearer $JWT" \
+  -H 'content-type: application/json' -d '{"artifactId":"<artifactId>"}' | jq .
+#    …推进 ACTIVE + 绑定 passed 评估（既有发布流程）…
+
+# 6) SessionManifest 重签：新会话按新 Grant/Release 签发（E-01/E-02）
+#    Grant.allowedCapabilities.tools 必须是 ["tool.qms.search_quality_records@1.0.1"]
+#    Entry.digest 必须等于第 2 步的 content_digest
+```
+
+验收（全部满足才算完成）：
+
+- `asset_version.compiled_digest` = `sha256:6980daa2…781940a2b`（v1.0.1 内容）；
+- `dependency_manifest.tools[0].version=1.0.1` 且 `digest` = `content_digest`；
+- ReleaseManifest/SessionManifest 的 TOOL Entry `version=1.0.1`、`digest` = `content_digest`；
+- 一次 `tools/call` 的 `tool_invocations.tool_version_id` = `tool.qms.search_quality_records@1.0.1`，
+  且 `tool_content_digest` 与 v1.0.1 一致；
+- 旧版本 1.0.0 保留只读，不删除、不改历史 Manifest。
+
+> 本卡**未执行**任何 freeze/发布/部署动作（任务硬约束）。
+
+## 11. 节点注册（QMS MCP）
+
+### 11.1 配置
+
+节点 `config.env` / `resident.env`（或机器级 env；**不得提交 token**）：
+
+```ini
+QMS_MCP_ENABLED=true
+# 默认 <CONTROL_PLANE>/api/v1/integrations/qms/mcp；反代前缀可覆盖
+# QMS_MCP_URL=https://governance.example.com/api/v1/integrations/qms/mcp
+QMS_MCP_TOKEN_FILE=C:\eaagp\secrets\qms-mcp.jwt
+# QMS_MCP_TOKEN=            # 或直接 env（优先级高于 *_FILE）
+```
+
+- token 类型：RIT（推荐，scope 需含 `qms.tool.invoke`）或过渡期 human JWT（需
+  `RUNTIME_IDENTITY_LEGACY_JWT=allow`，仅灰度）；
+- 节点启动时解析一次；轮换 token 需重启节点代理；
+- 会话/任务不需要人工配置：`node-agent` 每次任务 spawn DSH 时注入
+  `QMS_MCP_SESSION_ID`/`QMS_MCP_TASK_ID`（patch 里只有 `process.env` 表达式）。
+
+### 11.2 部署/重启步骤（节点）
+
+1. 更新节点包：`node-agent/qms-mcp.mjs`、`node-agent/node-agent.mjs`、
+   `bundles/qms-mcp-tool-scope/`、`bundles/permission-pep/`（node-pkg 目录结构）；
+2. 放置 token SecretRef 文件（ACL 收紧，仅服务账号可读）；
+3. 重启节点代理（`resident.mjs` 监督进程会重启子进程）：
+   `node-agent\stop-resident.mjs` → 计划任务/`resident.mjs` 启动；
+4. 检查启动日志（**不含 token**）：
+   - `qms MCP registration enabled: server=qms url=… tokenSource=file tools=1`
+   - `QMS MCP endpoint probe ok: tools=1 (whitelist match)`
+   - 若 `probe failed` / `tool set drift` → 会话仍启动，先按 §11.3 排查；
+5. 激活一次 BuildArtifact 后确认生成的 `cordis.patch.yml` 含 `qms-mcp-client` 与
+   `qms-mcp-tool-scope` 两行，且文件里**没有** token/会话明文；
+6. 会话内模型只应看到 `mcp__qms__qms_search_quality_records_1fd2ccbc2400`；
+   越权/未知 `mcp__qms__*` 调用被 `qms-mcp-tool-scope` 与 `permission-pep` 双重拒绝。
+
+### 11.3 排障
+
+| 现象 | 原因/处理 |
+|---|---|
+| `qms MCP registration skipped: … QMS_MCP_TOKEN …` | token/URL 缺失或不可读；检查 `QMS_MCP_TOKEN_FILE` ACL 与路径 |
+| `QMS MCP endpoint probe failed: HTTP 401` | token 过期/非 RIT/scope 不含 `qms.tool.invoke` |
+| `HTTP 403 RUNTIME_IDENTITY_SCOPE_DENIED` | RIT 签发时未申请 `qms.tool.invoke` |
+| `tool set drift` | 治理面新增了 QMS 工具 → 更新 `QMS_MCP_TOOL_NAMES` 与白名单（fail-closed 期间新工具不可用） |
+| 工具调用 `SESSION_REQUIRED` | 节点未注入会话头（旧节点包）或会话未 ACTIVE |
+| `TASK_REQUIRED` | TaskRun 未注入/不属于该会话 |
+| `TOOL_DENIED`/`TOOL_NOT_IN_ROLE_PACKAGE` | 先查 `authorization_decisions` 的 `reasonCode`，再查 Manifest Entry/Grant/dataScopes |
+| `PROBE` 正常但调用全 DENY | PDP 无 `qms-tool:*` + `qms.tool.invoke` 策略行；RIT 路径还需策略 `subject` 指向 `runtime:node:<nodeId>` |
+
+## 12. 回滚
+
+| 层级 | 动作 |
+|---|---|
+| 节点 QMS 注册 | `QMS_MCP_ENABLED=false` → 重启节点代理（patch 不再追加两行；ERP/其它能力不受影响） |
+| 治理面 QMS MCP | `QMS_DB_MODE=mock`（或回滚镜像）→ 重启治理进程；端点仍存在但 `adapterMode=mock` |
+| Tool 版本 | RolePackage 引用回旧精确版本（1.0.0）→ 重建/重签；不删除 1.0.1、不改历史 Manifest |
+| 会话 | 新会话按旧 Release 签发；已签发 Manifest 不可改，过期/终止后自然收敛 |
+| 审计 | **不删除** `authorization_decisions` / `tool_invocations` / `runtime_audit_event`（审计事实不随功能回滚删除） |
+| DB | 本卡无新迁移；不执行生产 DB 回滚 |
+
+回滚后必须留证：`adapter-status` 的 `adapterMode`、一次工具调用的 `tool_invocations.status`
+与 `runtime_audit_event.outcome`。
+
+## 13. 已知限制 / NOT RUN
 
 - 真实 QMS 连接、授权、数据正确性、错误注入、轮换演练：**NOT RUN**（需 Manager 部署窗口）；
-- 新 Tool 版本 freeze/发布、RolePackage 重签、SessionManifest 重签：**NOT RUN**（部署动作）；
-- `.env.example` / `docker-compose.prod.yml` 的 QMS 段**已更新**（P1-14），但 compose 变更
-  **未部署/未在服务器验证**；服务器以 `.env.prod` 实际生效值留证为准；
-- 节点侧 `mcp__qms__*` 映射与 `permission-pep` QMS 白名单（T-04/T-05）；
-- `runtime_audit_event` 6 字段运行审计（P1-7）；当前证据为 `authorization_decisions` +
-  `tool_invocations`；
-- 真实容器的 `mysql2` 安装/`npm ci --omit=dev` 验证（本卡仅本地安装 + tsc/单测）；
+- Tool v1.0.1 freeze/发布、RolePackage 重签、ReleaseManifest/SessionManifest 重签：**NOT RUN**（部署动作）；
+- `.env.example` / `docker-compose.prod.yml` 的 QMS 段**已更新**（P1-14 + P1-16 的
+  `QMS_TOOL_VERSION_ID`），但 compose 变更**未部署/未在服务器验证**；以 `.env.prod` 实际生效值留证；
+- 真实节点 DSH 会话的 QMS MCP 注册与 `mcp__qms__*` 可见性：**NOT RUN**（需节点包升级 + RIT 签发）；
+- `permission-pep`/`qms-mcp-tool-scope` 的 DSH 真实行为只在本地替身测试中验证；
+- 真实容器的 `mysql2` 安装/`npm ci --omit=dev` 验证（仅本地安装 + tsc/单测）；
 - `mysql2` 对 `DATETIME` 的 `timezone:'Z'` 解释：若 QMS 实际按 Asia/Shanghai 写入，
   `createdAt` 会显示为 UTC 偏移；联调时用样例记录核对（如需 wall-clock 字符串可改
-  `dateStrings:true`，属 P1-15 选项）。
+  `dateStrings:true`）。
+

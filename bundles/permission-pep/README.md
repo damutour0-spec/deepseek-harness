@@ -69,6 +69,30 @@ POST <gatewayUrl>/gateway/mcp/check
 ## 结构
 
 - `index.js` — `apply(ctx, config)`：restrict + guard（写门禁 + 触发器）+ MCP 网关强制 hook
-- `mcp-tool-name.js` — DSH MCP 公共名算法 + `toolAllow` 逻辑名解析（纯函数）
+- `mcp-tool-name.js` — DSH MCP 公共名算法 + `toolAllow` 逻辑名解析（纯函数）+ QMS 节点基线常量
 - `mcp-gateway-guard.js` — MCP `tools/pre-execute` 网关检查实现
 - `cordis.patch.yml` — 配置 toolAllow/toolDeny/guardWrites
+
+## QMS 节点最小权限基线（P1-16）
+
+治理面 QMS MCP 端点只暴露 1 个只读工具，因此本插件对 `mcp__qms__*` 增加一条**与岗位配置无关**的
+硬基线（与 TC-SEC-01 的禁止触发器同口径）：
+
+- 允许集：`QMS_MCP_ALLOWED_PUBLIC_TOOL_NAMES = ["mcp__qms__qms_search_quality_records_1fd2ccbc2400"]`
+  （逻辑名 `qms.search_quality_records`）；
+- 可见性：其他已注册 `mcp__qms__*` 进入 `restrict.deny`（**即使 `toolAllow` 为空**）；
+- 调用期：`tools.guard` 返回 `policy=qmsToolBaseline` 拒绝原因（fail-closed）；
+- 证据：仅在会话真的注册了 `mcp__qms__*` 时输出 `activated.data.qmsMcpBaseline`
+  （`serverName`/`allowedTools`/`visibleTools`/`deniedTools`），未启用 QMS 的节点事件逐字节不变；
+- 节点侧 `@mfg/qms-mcp-tool-scope` 再按同一白名单收窄/guard 一次（纵深防御）；
+- 新增 QMS 工具必须显式更新 `QMS_LOGICAL_READ_TOOLS` 常量，否则默认不可用。
+
+契约：[`docs/contracts/dsh-tool-name-mapping.md`](../../docs/contracts/dsh-tool-name-mapping.md) §3.4。
+
+## 测试
+
+```powershell
+cd node-agent
+node --test test/erp-mcp-tool-allow-map.test.mjs   # 5 个 ERP 工具映射/最小权限
+node --test test/qms-mcp-tool-allow-map.test.mjs   # P1-16 QMS 单工具基线
+```
