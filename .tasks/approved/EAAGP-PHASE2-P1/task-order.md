@@ -184,3 +184,12 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 - 上传脚本：`deploy/ragflow-upload-scenario-a.mjs`（容器内运行）
 - **实测 API 差异**：RAGFlow v1.0 运行版 createDataset 必填 `parse_type=1` + `parser_id=naive`（`description/chunk_method` 被拒）；P1-13 adapter 的 `parser_id:'general'` 需修正 → 新卡跟进
 - 原始文件另存服务器 `/tmp/ragflow-docs`（容器 `/tmp/ragflow-docs`）
+
+## 14. P1 真实适配器部署 + 只读验证（2026-11-26 14:30）
+- 部署 HEAD `b8e7269`（06:17:34Z），healthz 200、RestartCount=0、迁移 v58–v63 已存在；备份 `p1-20261126-141633`
+- `.env.prod`：RAGFLOW_MODE=remote / BASE_URL / API_KEY_SECRET / PARSER_ID=naive；QMS_DB_MODE=mysql / MYSQL_SECRET
+- **QMS 真实读 PASS**：adapter-status（mysql/readOnly/SELECT）→ `searchRecords(3000042352,26092204)` 返回 3 条真实记录（29274/29273/29272，宽度不良/划伤/位置度偏大）
+- **RAGFlow 真实读 PASS**：getDataset `eaagp-scenario-a`（4 docs/39 chunks/ds-8201d59d73d7）；retrieve（adopt）3 hits，返回 SIP 原文 + sourceId/contentDigest/score
+- QMS MCP + human JWT → 401 `RUNTIME_LEGACY_JWT_FORBIDDEN`（符合设计：仅 RIT）
+- 记录：`docs/ops/2026-11-26-p1-real-adapter-deploy-verify.md`
+- 待办：节点 RIT 接入（P1-19）、Tool v1.0.1 freeze/重签、场景 A adopt、节点包升级、场景 B E2E
