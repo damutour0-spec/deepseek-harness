@@ -28,6 +28,13 @@ S cp -a "$D/.env.prod" "$BK/.env.prod" 2>/dev/null || true
 echo "备份完成：$BK"
 S du -sh "$BK"
 
+say "1b) 同步 compose（若 /tmp/docker-compose.prod.yml 存在）"
+if [ -f /tmp/docker-compose.prod.yml ]; then
+  S cp -a "$D/docker-compose.prod.yml" "$BK/docker-compose.prod.yml"
+  S cp /tmp/docker-compose.prod.yml "$D/docker-compose.prod.yml"
+  echo "compose synced"
+fi
+
 say "2) 同步 governance 源码"
 S rm -rf /tmp/gov-p1 && S mkdir -p /tmp/gov-p1
 S tar -xzf /tmp/p1-governance.tar.gz -C /tmp/gov-p1
