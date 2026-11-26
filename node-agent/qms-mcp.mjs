@@ -10,8 +10,12 @@
 //     执行 allowlist（非白名单 `mcp__qms__*` 不可见，调用也被 guard 拒绝）。
 //
 // 本模块是纯函数 + 无副作用解析器，便于单测；生产接线见 node-agent.mjs。
+//
+// P1-19：`RUNTIME_IDENTITY_ENABLED=true` 时 Bearer 使用节点 RIT（`options.rit.token`），
+// scope 需含 `qms.tool.invoke`；legacy JWT/file 回退默认关闭（fail-closed）。
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isRitLegacyFallbackEnabled, isRuntimeIdentityEnabled, ritTokenOf } from './rit.mjs';
 
 export const QMS_MCP_ENABLED_ENV = 'QMS_MCP_ENABLED';
 export const QMS_MCP_URL_ENV = 'QMS_MCP_URL';
@@ -184,7 +188,7 @@ export function qmsMcpScopeRow() {
  *   保证 DSH 会话仍启动。
  *
  * @returns {{enabled:boolean, state:'disabled'|'skipped'|'registered', reason:string|null,
- *   url:string|null, tokenSource:'env'|'file'|null, row:object|null, scopeRow:object|null,
+ *   url:string|null, tokenSource:'rit'|'env'|'file'|null, row:object|null, scopeRow:object|null,
  *   dshEnv:Record<string,string>, publicToolNames:string[], warnings:string[]}}
  */
 export function resolveQmsMcpRegistration(env = process.env, options = {}) {
@@ -205,7 +209,39 @@ export function resolveQmsMcpRegistration(env = process.env, options = {}) {
     return { ...base, reason: `${QMS_MCP_ENABLED_ENV} is not enabled` };
   }
   const url = resolveQmsMcpUrl(env, options);
+  const ritMode = isRuntimeIdentityEnabled(env);
+  const ritToken = ritTokenOf(options.rit);
+  if (ritMode && ritToken) {
+    if (url.error) {
+      return { ...base, state: 'skipped', reason: url.error, url: url.url ?? null, tokenSource: 'rit' };
+    }
+    return {
+      ...base,
+      state: 'registered',
+      url: url.url,
+      tokenSource: 'rit',
+      row: qmsMcpClientRow(url.url),
+      scopeRow: qmsMcpScopeRow(),
+      // 仅供 DSH 子进程 env 使用；spawn 时会用当前 RIT 覆盖（避免长任务使用临近过期 token）。
+      dshEnv: { [QMS_MCP_TOKEN_ENV]: ritToken },
+    };
+  }
   const token = resolveQmsMcpToken(env, options);
+  if (ritMode) {
+    // RIT 已启用但当前拿不到 token：默认 fail-closed，不静默回退到 legacy JWT。
+    if (!isRitLegacyFallbackEnabled(env)) {
+      return {
+        ...base,
+        state: 'skipped',
+        reason: `RIT unavailable (${options.rit?.reason ?? 'runtime identity not acquired'}); `
+          + 'legacy QMS_MCP_TOKEN/QMS_MCP_TOKEN_FILE fallback is disabled',
+        url: url.url ?? null,
+      };
+    }
+    base.warnings.push(
+      `RIT unavailable (${options.rit?.reason ?? 'runtime identity not acquired'}); using legacy QMS_MCP_TOKEN (RIT_LEGACY_FALLBACK=true)`,
+    );
+  }
   const problems = [url.error, token.error].filter(Boolean);
   if (problems.length > 0) {
     return {
@@ -261,7 +297,10 @@ export async function probeQmsMcpEndpoint(registration, options = {}) {
   if (!registration || registration.state !== 'registered' || !registration.url) {
     return fail('qms MCP is not registered');
   }
-  const token = registration.dshEnv?.[QMS_MCP_TOKEN_ENV];
+  // `options.token` 允许部署期用刚取到的 RIT 探测（注册状态的 dshEnv 可能来自更早的签发）。
+  const token = typeof options.token === 'string' && options.token.trim()
+    ? options.token.trim()
+    : registration.dshEnv?.[QMS_MCP_TOKEN_ENV];
   if (!token) return fail(`${QMS_MCP_TOKEN_ENV} is not available for the probe`);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   if (typeof fetchImpl !== 'function') return fail('fetch is not available');

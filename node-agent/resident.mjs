@@ -5,6 +5,14 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest } from './transport.mjs';
+import {
+  RUNTIME_IDENTITY_TOKEN_PATH,
+  createRitProvider,
+  createRitTokenFetcher,
+  describeRitState,
+  resolveRitConfig,
+  ritAuthorizationHeader,
+} from './rit.mjs';
 
 export const parseEnvText = (text) => Object.fromEntries(text.split(/\r?\n/).flatMap((line) => {
   const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
@@ -43,6 +51,17 @@ async function main() {
     appendFileSync(supervisorLog, line);
     process.stdout.write(line);
   };
+  // P1-19：离线心跳（runtime-instances/:id/heartbeat）在 RIT enforce 下必须带 RIT。
+  // token 只存在内存；失败 fail-closed（offline 上报被服务端拒绝，supervisor 继续重试）。
+  const ritConfig = resolveRitConfig(config);
+  const ritProvider = createRitProvider({
+    config: ritConfig,
+    fetchToken: createRitTokenFetcher({
+      url: `${controlPlane}/api/v1${RUNTIME_IDENTITY_TOKEN_PATH}`,
+      request: (url, init) => transportRequest(url, init, mtlsOptions),
+    }),
+    onStateChange: (state) => log(describeRitState(state)),
+  });
   const writeState = (childPid = null) => {
     const temp = `${stateFile}.${process.pid}.tmp`;
     writeFileSync(temp, JSON.stringify({ supervisorPid: process.pid, childPid, nodeId, instanceId, updatedAt: new Date().toISOString() }));
@@ -63,10 +82,10 @@ async function main() {
   closeSync(lockFd);
   rmSync(stopFile, { force: true });
 
-  const api = async (path, method = 'GET', body) => {
+  const api = async (path, method = 'GET', body, extraHeaders = {}) => {
     const response = await transportRequest(`${controlPlane}/api/v1${path}`, {
       method,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...extraHeaders },
       body: body === undefined ? undefined : JSON.stringify(body),
     }, mtlsOptions);
     const text = await response.text();
@@ -78,12 +97,14 @@ async function main() {
       const data = await api('/runtime-instances');
       const current = (data.items ?? []).find((item) => item.id === instanceId);
       if (!current) return;
+      const ritState = ritConfig.enabled ? await ritProvider.getToken() : null;
+      const ritHeader = ritAuthorizationHeader(ritState);
       await api(`/runtime-instances/${instanceId}/heartbeat`, 'POST', {
         observedArtifactId: current.observed_artifact_id,
         observedDigest: current.observed_digest,
         status: 'offline',
         acceptNewTasks: false,
-      });
+      }, ritHeader ? { authorization: ritHeader } : {});
       log(`instance ${instanceId} reported offline`);
     } catch (error) {
       log(`offline report skipped: ${error.message}`);
@@ -185,6 +206,8 @@ async function main() {
   }, 1000);
   writeState();
   log(`supervisor started pid=${process.pid}; node=${nodeId} instance=${instanceId}`);
+  // P1-19：预热 RIT（fire-and-forget；失败不阻塞 supervisor 起 node-agent）。
+  if (ritConfig.enabled) ritProvider.pulse().catch(() => {});
   await startAgent();
 }
 

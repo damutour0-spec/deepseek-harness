@@ -25,6 +25,18 @@ import {
   resolveQmsMcpRegistration,
 } from './qms-mcp.mjs';
 import { describeGatewayTokenState, gatewayTokenSpawnEnv, resolveGatewayToken } from './gateway-token.mjs';
+// P1-19：节点 RIT 客户端（mTLS 取 token / 内存缓存 / 到期前刷新 / 失败退避 / scope 过滤）。
+import {
+  RIT_TOKEN_ENV_TARGETS,
+  RUNTIME_IDENTITY_TOKEN_PATH,
+  createRitProvider,
+  createRitTokenFetcher,
+  describeRitState,
+  isRuntimeIdentityEnabled,
+  resolveRitConfig,
+  ritAuthorizationHeader,
+  ritSpawnEnv,
+} from './rit.mjs';
 import { buildPepEvidence } from './session-ready.mjs';
 import { DEFAULT_SESSION_PATHS, createGovernanceArtifactFetcher, createSessionProtocol } from './session-client.mjs';
 
@@ -46,6 +58,44 @@ const MTLS_OPTIONS = nodeMtlsOptions();
 const transportRequest = (url, opts = {}) => requestWithMtls(url, opts, MTLS_OPTIONS);
 
 const CONTROL = (process.env.CONTROL_PLANE ?? 'http://localhost:3000') + '/api/v1';
+
+// ==================== P1-19：节点 Runtime Identity Token（RIT） ====================
+// 签发端点要求节点 mTLS（transport.mjs 已配置）；token 只在内存与 DSH 子进程 env，
+// 不落盘、不写日志。刷新失败 fail-closed：不续用过期 token、不静默回退 legacy JWT。
+const RIT_CONFIG = resolveRitConfig(process.env);
+const ritProvider = createRitProvider({
+  config: RIT_CONFIG,
+  fetchToken: createRitTokenFetcher({
+    url: `${CONTROL}${RUNTIME_IDENTITY_TOKEN_PATH}`,
+    request: (url, init) => transportRequest(url, init),
+  }),
+  onStateChange: (state) => logRitState(state),
+});
+let ritNoticeKey = null;
+/** RIT 状态变化才打一行（有有效 token → info，否则 warn）；摘要绝不含 token。 */
+function logRitState(state) {
+  const key = `${state.phase}|${state.hasValidToken}`;
+  if (ritNoticeKey === key) return;
+  ritNoticeKey = key;
+  const line = `[node-agent] ${describeRitState(state)}`;
+  if (state.hasValidToken) console.log(line);
+  else console.warn(line);
+}
+/** 测试缝：RIT 状态（安全摘要，不含 token）。 */
+export const nodeRitStatus = () => ritProvider.status();
+/** 运行侧（心跳等）请求头：有可用 RIT 时返回 Authorization，否则 {}（服务端按 mode fail-closed）。 */
+export const ritHeartbeatHeaders = async (provider = ritProvider) => {
+  if (!provider.status().enabled) return {};
+  const state = await provider.getToken();
+  const header = ritAuthorizationHeader(state);
+  return header ? { authorization: header } : {};
+};
+/** DSH 子进程 spawn 时的 RIT env；失败返回 {}（不注入 token → 工具 fail-closed）。 */
+export const ritDshEnv = async (provider = ritProvider, config = RIT_CONFIG) => {
+  if (!provider.status().enabled) return {};
+  const state = await provider.getToken({ minRemainingSeconds: config.spawnMinRemainingSeconds });
+  return ritSpawnEnv(state);
+};
 const NODE_ID = process.env.NODE_ID;
 const INSTANCE_ID = process.env.INSTANCE_ID;
 const TOKEN = process.env.ENROLLMENT_TOKEN;
@@ -204,19 +254,23 @@ export const debugSafeEnv = (env = process.env) => ({
 // 解析失败绝不抛错/阻塞会话；仅以一次性日志说明“未注入 + PEP fail-closed”。
 let gatewayTokenState = null;
 let gatewayTokenNotice = null;
-export const nodeGatewayTokenState = (env = process.env) => {
+export const nodeGatewayTokenState = (env = process.env, rit = null) => {
+  // RIT 模式不缓存：token 由 provider 续期，每次 spawn 取当前值。
+  if (isRuntimeIdentityEnabled(env)) return resolveGatewayToken(env, { rit });
   if (!gatewayTokenState) gatewayTokenState = resolveGatewayToken(env);
   return gatewayTokenState;
 };
 /** 只含 gateway token 的 DSH 子进程 env 片段；未解析出 token 时为空对象。 */
-export const dshGatewayTokenEnv = (env = process.env) => gatewayTokenSpawnEnv(nodeGatewayTokenState(env));
+export const dshGatewayTokenEnv = (env = process.env, rit = null) => gatewayTokenSpawnEnv(nodeGatewayTokenState(env, rit));
 /**
- * 一次性状态日志（ready / not injected 各最多一次）。绝不输出 token；
+ * 一次性状态日志（ready / RIT pending / not injected 各最多一次）。绝不输出 token；
  * 由 main() 与 ensureDsh() 幂等调用，保证即使绕过 main 也会在 spawn 前给出原因。
  */
-export const reportGatewayTokenOnce = (env = process.env) => {
-  const state = nodeGatewayTokenState(env);
-  const notice = state.token ? 'ready' : 'not-injected';
+export const reportGatewayTokenOnce = (env = process.env, rit = null) => {
+  const state = nodeGatewayTokenState(env, rit);
+  const notice = state.token
+    ? 'ready'
+    : (isRuntimeIdentityEnabled(env) && !RIT_CONFIG.errors.length ? 'rit-pending' : 'not-injected');
   if (gatewayTokenNotice === notice) return state;
   gatewayTokenNotice = notice;
   const message = `[node-agent] ${describeGatewayTokenState(state)}`;
@@ -224,7 +278,7 @@ export const reportGatewayTokenOnce = (env = process.env) => {
   else console.warn(message);
   return state;
 };
-const redactionSecrets = () => [TOKEN, activeErpMcp?.dshEnv?.ERP_MCP_TOKEN, activeQmsMcp?.dshEnv?.QMS_MCP_TOKEN, nodeGatewayTokenState().token]
+const redactionSecrets = () => [TOKEN, activeErpMcp?.dshEnv?.ERP_MCP_TOKEN, activeQmsMcp?.dshEnv?.QMS_MCP_TOKEN, nodeGatewayTokenState().token, ritProvider.currentToken()]
   .filter((item) => typeof item === 'string' && item);
 const redactForLog = (value) => redactContextSecrets(String(value ?? ''), redactionSecrets());
 /** task-51：诊断日志默认静默；NODE_AGENT_DEBUG=1 才输出。 */
@@ -446,10 +500,10 @@ async function pollSessionsExclusive() {
   }
 }
 
-async function api(path, method = 'GET', body) {
+async function api(path, method = 'GET', body, extraHeaders = {}) {
   const res = await transportRequest(`${CONTROL}${path}`, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
@@ -968,12 +1022,20 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
   const args = dshArguments(runtimeArtifact, cli);
   // P0-7 / task-75：ERP MCP token 只通过 DSH 子进程 env 注入（受控 env 或 SecretRef 文件读取），
   // patch 中是 `process.env.ERP_MCP_TOKEN` 表达式，不含明文。
-  const erpMcpEnv = activeErpMcp?.state === 'registered' ? activeErpMcp.dshEnv : {};
+  // P1-19：RIT 模式下 dshEnv 里的 token 只是部署期快照；spawn 时统一用当前 RIT 覆盖
+  // （见下方 ritSpawnVars）。取不到当前 RIT 时剥离快照 token → 工具 fail-closed，
+  // 不把过期 token 继续注入子进程。
+  const stripRitTokens = (value) => Object.fromEntries(
+    Object.entries(value ?? {}).filter(([key]) => !RIT_TOKEN_ENV_TARGETS.includes(key)),
+  );
+  const erpMcpEnv = activeErpMcp?.state === 'registered'
+    ? (RIT_CONFIG.enabled ? stripRitTokens(activeErpMcp.dshEnv) : activeErpMcp.dshEnv)
+    : {};
   // P1-16：QMS token + 本次任务会话/任务归属（只放引用 id；授权仍由治理面签名 Manifest 判定）。
   // 每任务一个 DSH 子进程，因此 env 天然是任务级上下文。
   const qmsMcpEnv = activeQmsMcp?.state === 'registered'
     ? {
-      ...activeQmsMcp.dshEnv,
+      ...(RIT_CONFIG.enabled ? stripRitTokens(activeQmsMcp.dshEnv) : activeQmsMcp.dshEnv),
       // 激活期（无会话/任务）只注入 token；会话/任务留空 → 治理面按「无声明」fail-closed。
       ...qmsMcpTaskContextEnv(activeQmsMcp, { sessionId: options.sessionId, taskId: options.taskId }),
     }
@@ -981,14 +1043,22 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
   // P0-7 / task-77：permission-pep 的 /gateway/mcp/check Bearer token 只注入 DSH 子进程 env
   // （受控 env 或 DSH_MCP_GATEWAY_TOKEN_FILE 内容），不落 patch/日志；缺失时一次性告警后继续启动，
   // 由 PEP fail-closed 拒绝 MCP 工具调用。
-  reportGatewayTokenOnce();
-  const gatewayTokenEnv = dshGatewayTokenEnv();
+  // P1-19：RIT 模式取「当前」RIT（spawn 前确保剩余寿命 ≥ RIT_SPAWN_MIN_REMAINING_SECONDS），
+  // 同一 token 同时填 ERP/QMS/gateway 三个槽位；取不到则**不注入**（工具 fail-closed），
+  // 绝不回退到 legacy JWT（除非显式 RIT_LEGACY_FALLBACK=true）。
+  const ritState = RIT_CONFIG.enabled
+    ? await ritProvider.getToken({ minRemainingSeconds: RIT_CONFIG.spawnMinRemainingSeconds })
+    : null;
+  const ritOption = ritState ? { token: ritState.ok ? ritState.token : null, reason: ritState.ok ? null : ritState.reason } : undefined;
+  reportGatewayTokenOnce(process.env, ritOption);
+  const gatewayTokenEnv = dshGatewayTokenEnv(process.env, ritOption);
   const spawnOptions = dshSpawnOptions(cli, process.platform, {
     MFG_ARTIFACT_SKILLS_DIR: artifactSkillsDir,
     MFG_ONTOLOGY_DIR: ontologyDir,
     ...gatewayTokenEnv,
     ...erpMcpEnv,
     ...qmsMcpEnv,
+    ...(ritState?.ok ? ritSpawnEnv(ritState) : {}),
   });
   // task-51：诊断默认静默；NODE_AGENT_DEBUG=1 只输出命令/路径/白名单 env（不含令牌或证书内容）。
   debugLog(`spawn DSH key=${key} command=${cli} cwd=${process.cwd()} args=${JSON.stringify(args)} env=${JSON.stringify(debugSafeEnv(spawnOptions.env))}`);
@@ -1175,9 +1245,14 @@ async function deploy(artifactId, expectedDigest) {
   // P0-7 / task-75：先解析 ERP MCP 注册状态，再生成 patch。
   // 配置不完整时只跳过 MCP 注册，不阻断 artifact 部署与会话启动（fail-open）；
   // 日志只输出可解释原因，token 永不出现在 patch/日志。
-  const erpMcp = resolveErpMcpRegistration();
+  // P1-19：RIT 模式下用当前 RIT 作为 ERP/QMS Bearer；取不到时注册 skipped（fail-closed）。
+  const ritState = RIT_CONFIG.enabled ? await ritProvider.getToken() : null;
+  const ritOption = ritState
+    ? { token: ritState.ok ? ritState.token : null, reason: ritState.ok ? null : ritState.reason }
+    : undefined;
+  const erpMcp = resolveErpMcpRegistration(process.env, { rit: ritOption });
   // P1-16：QMS MCP 独立解析；不完整只跳过 QMS 注册，不阻断 ERP/artifact 部署（fail-open 启动）。
-  const qmsMcp = resolveQmsMcpRegistration();
+  const qmsMcp = resolveQmsMcpRegistration(process.env, { rit: ritOption });
   const dir = artifactDirectory(artifactId);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...payload, contentDigest: digest }));
@@ -1190,9 +1265,13 @@ async function deploy(artifactId, expectedDigest) {
   if (qmsMcp.state === 'registered') console.log(`[node-agent] ${describeQmsMcpRegistration(qmsMcp)}`);
   else if (qmsMcp.enabled) console.warn(`[node-agent] ${describeQmsMcpRegistration(qmsMcp)}`);
   else debugLog(describeQmsMcpRegistration(qmsMcp));
+  for (const warning of [...(erpMcp.warnings ?? []), ...(qmsMcp.warnings ?? [])]) {
+    console.warn(`[node-agent] MCP credential warning: ${warning}`);
+  }
+  const probeToken = ritOption?.token ?? undefined;
   if (erpMcp.state === 'registered') {
     // 部署期探测只用于“日志明确 + 工具集校验”，失败不阻断会话启动（DSH 仍会连接/重连）。
-    const probe = await probeErpMcpEndpoint(erpMcp);
+    const probe = await probeErpMcpEndpoint(erpMcp, { token: probeToken });
     if (!probe.ok) {
       console.warn(`[node-agent] ERP MCP endpoint probe failed: ${probe.reason}；会话仍会启动，DSH 将按重连策略恢复`);
     } else if (!probe.toolSetMatches) {
@@ -1204,7 +1283,7 @@ async function deploy(artifactId, expectedDigest) {
   }
   if (qmsMcp.state === 'registered') {
     // 探测只用于“日志明确 + 工具集校验”；失败不阻断会话启动（DSH 会按重连策略恢复）。
-    const probe = await probeQmsMcpEndpoint(qmsMcp);
+    const probe = await probeQmsMcpEndpoint(qmsMcp, { token: probeToken });
     if (!probe.ok) {
       console.warn(`[node-agent] QMS MCP endpoint probe failed: ${probe.reason}；会话仍会启动，DSH 将按重连策略恢复`);
     } else if (!probe.toolSetMatches) {
@@ -1497,9 +1576,14 @@ async function ensureRegistration() {
 // 用定时器句柄去重，重复调用不会产生第二份周期任务。
 let attestationLoopTimer = null;
 let leaseRenewalLoopTimer = null;
+let ritRefreshTimer = null;
 function startAuxRuntimeLoops() {
   if (!attestationLoopTimer) attestationLoopTimer = setInterval(() => { renewAttestation().catch(() => {}); }, ATTEST_RENEW_MS);
   if (!leaseRenewalLoopTimer) leaseRenewalLoopTimer = setInterval(() => { leaseRenewal.pulse().catch(() => {}); }, LEASE_RENEW_CHECK_MS);
+  // P1-19：RIT 周期续期（仅到期前窗口内发请求；失败按 provider 退避，不影响主循环）。
+  if (!ritRefreshTimer && RIT_CONFIG.enabled) {
+    ritRefreshTimer = setInterval(() => { ritProvider.pulse().catch(() => {}); }, RIT_CONFIG.checkIntervalMs);
+  }
   return Boolean(attestationLoopTimer && leaseRenewalLoopTimer);
 }
 
@@ -1521,9 +1605,12 @@ async function startRuntimeLoops() {
 
 async function heartbeat() {
   try {
+    // P1-7 / P1-19：心跳是运行侧操作；enforce 下必须带 RIT（无/过期 → 401 fail-closed）。
+    // mTLS 仍是传输层加固；RIT 与证书身份在治理面会做 nodeId 交叉校验。
+    const ritHeaders = await ritHeartbeatHeaders();
     // P0-5b：上报节点能力（治理面据此 gate ONTOLOGY 下发；不携带任何内容/秘密）。
-    await api(`/nodes/${NODE_ID}/heartbeat`, 'POST', nodeHeartbeatPayload());
-    await api(`/runtime-instances/${INSTANCE_ID}/heartbeat`, 'POST', observed);
+    await api(`/nodes/${NODE_ID}/heartbeat`, 'POST', nodeHeartbeatPayload(), ritHeaders);
+    await api(`/runtime-instances/${INSTANCE_ID}/heartbeat`, 'POST', observed, ritHeaders);
     const outbox = await evidenceOutbox().flush();
     if (outbox.sent) console.log(`[node-agent] 已补传 ${outbox.sent} 条持久化证据`);
     const toolOutbox = await toolEvents().flush();
@@ -2001,6 +2088,15 @@ async function main() {
   debugLog(`startup node=${NODE_ID} instance=${INSTANCE_ID} control=${CONTROL} heartbeat=${HEARTBEAT_MS}ms reconcile=${RECONCILE_MS}ms poll=${POLL_MS}ms dshCli=${resolveDshCli()} dshCwd=${DSH_CWD} artifactRoot=${ARTIFACT_ROOT}`);
   // P0-7 / task-77：启动即解析并一次性报告 gateway token 状态（不阻塞；缺失由 PEP fail-closed）。
   reportGatewayTokenOnce();
+  // P1-19：RIT 配置问题在启动日志中显式暴露（只含变量名/原因，不含 token）。
+  if (RIT_CONFIG.enabled) {
+    for (const warning of RIT_CONFIG.warnings) console.warn(`[node-agent] RIT config warning: ${warning}`);
+    for (const error of RIT_CONFIG.errors) console.error(`[node-agent] RIT config error: ${error}`);
+    // 首次获取 fire-and-forget：治理面暂不可达不阻塞启动，心跳/spawn 会重试并 fail-closed。
+    ritProvider.pulse().catch(() => {});
+  } else {
+    debugLog('RIT disabled (RUNTIME_IDENTITY_ENABLED!=true): 节点沿用 legacy mTLS 身份');
+  }
   if (existsSync(activeFile())) {
     try {
       activeArtifact = JSON.parse(readFileSync(activeFile(), 'utf8'));

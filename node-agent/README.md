@@ -65,6 +65,12 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `ERP_MCP_URL` | 否 | ERP MCP HTTP 端点；默认 `<CONTROL_PLANE>/api/v1/integrations/erp/mcp`。production 下非 loopback 必须 HTTPS |
 | `ERP_MCP_TOKEN` / `ERP_MCP_TOKEN_FILE` | 启用时是 | MCP JWT。`ERP_MCP_TOKEN` 优先；`ERP_MCP_TOKEN_FILE` 用于 SecretRef/受控文件挂载。**不得提交仓库或写入日志** |
 | `DSH_MCP_GATEWAY_TOKEN` / `DSH_MCP_GATEWAY_TOKEN_FILE` | 使用 ERP MCP 时是 | permission-pep 调用治理面 `POST /gateway/mcp/check` 的 Bearer token（task-77）。`DSH_MCP_GATEWAY_TOKEN` 优先；`DSH_MCP_GATEWAY_TOKEN_FILE` 用于 SecretRef/受控文件挂载，读取后 trim。**不得提交仓库或写入日志**；缺失时不阻塞会话，但 MCP 工具调用被 PEP fail-closed 拒绝 |
+| `RUNTIME_IDENTITY_ENABLED` | 否 | P1-19：`true` 时节点用已 enrolled 的 mTLS 证书换取短期 RIT，统一作为 ERP/QMS/gateway Bearer；默认 `false`（沿用 legacy token）。见「Runtime Identity Token（P1-19 节点 RIT 接入）」 |
+| `RIT_SCOPES` | 否 | 申请的 RIT scope（逗号/空白分隔，允许集见 runbook）；默认按 `ERP_MCP_ENABLED`/`QMS_MCP_ENABLED` 派生，都不启用时取 `mkt.session.read` |
+| `RIT_RESOURCE_ID` | 启用时是 | RIT 绑定的 DSH `resourceId`；默认取 `SESSION_RESOURCE_ID` |
+| `RIT_TTL_SECONDS` / `RIT_REFRESH_BEFORE_SECONDS` | 否 | RIT 寿命（默认 300s，上限 3600s）/ 到期前多少秒开始续期（默认 60s） |
+| `RIT_LEGACY_FALLBACK` | 否 | 仅迁移期显式 `true` 才允许 RIT 不可用时回退 legacy token；**默认关闭（fail-closed）** |
+| `RIT_REFRESH_CHECK_MS` / `RIT_FAILURE_BACKOFF_MS` / `RIT_FAILURE_BACKOFF_MAX_MS` / `RIT_SPAWN_MIN_REMAINING_SECONDS` | 否 | 周期巡检 30000ms / 失败退避 5000ms 起、60000ms 封顶 / DSH spawn 要求 RIT 最小剩余 120s |
 | `HEARTBEAT_MS` / `RECONCILE_MS` / `POLL_MS` | 否 | 心跳/收敛/任务轮询间隔 |
 | `MAX_CONCURRENT_TASKS` | 否 | 任务并发上限（默认 16；实际取 `min(配置, 16, 空闲内存/300MB)`） |
 | `DSH_SP1_STOP_GRACE_MS` | 否 | SP1 停止标志后等待进入 SP2 的宽限，默认 10000ms |
@@ -356,6 +362,76 @@ node --test test/qms-mcp-tool-allow-map.test.mjs                           # PEP
 [`docs/ops/p1-tool-qms-runbook.md`](../docs/ops/p1-tool-qms-runbook.md) §10-§13。
 
 **NOT RUN**：真实节点 + 真实治理面 RIT + 真实 QMS 的端到端（需节点包升级与 RIT 签发窗口）。
+
+## Runtime Identity Token（P1-19 节点 RIT 接入）
+
+节点运行身份不再依赖长期 admin JWT：`RUNTIME_IDENTITY_ENABLED=true` 时，node-agent 用**已 enrolled 的
+mTLS 客户端证书**调用 `POST /api/v1/runtime/identity/token`（`governance/src/runtime-identity/routes.ts`），
+换取短期、可撤销、绑定 `nodeId/resourceId/scope/revocationEpoch` 的 EdDSA RIT
+（`kind=node`，契约见 [`docs/contracts/phase2-p1-runtime-identity-audit.md`](../docs/contracts/phase2-p1-runtime-identity-audit.md)）。
+
+- 签发鉴权：治理面 `index.ts` 的全局 onRequest 把证书指纹（直连 socket 或 Caddy 转发的
+  `X-Client-Cert-Fingerprint`）映射到 `node.certificate_fingerprint` 且 `enrollment_status='enrolled'` 的节点，
+  `routes.ts` 只允许节点为**自己**签发；human/admin JWT 默认 403 `RUNTIME_IDENTITY_NOT_NODE`。
+  **不需要 enrollment token 换 RIT**。
+- 请求体：`{ nodeId, resourceId, requestedScope, ttlSeconds, audience: "eaagp-gateway" }`；
+  `requestedScope` 必须非空且 ⊆ 已登记 scope（默认 P1 全集），TTL 1..3600s。
+- 缓存/续期：token 只在内存；到期前 `RIT_REFRESH_BEFORE_SECONDS`（默认 60s）续期，单飞刷新；
+  续期失败但 token 未过期时继续使用（日志标记 degraded），**过期后一律 fail-closed**；
+  失败按 `RIT_FAILURE_BACKOFF_MS` 指数退避（上限 `RIT_FAILURE_BACKOFF_MAX_MS`），退避期不重复打签发端点。
+- 注入点：DSH 子进程 spawn 时用**当前** RIT 填 `ERP_MCP_TOKEN` / `QMS_MCP_TOKEN` /
+  `DSH_MCP_GATEWAY_TOKEN` 三个槽位（只进子进程 env，不进 patch/日志/产物 digest）；心跳
+  `/api/v1/nodes/:id/heartbeat`、`/api/v1/runtime-instances/:id/heartbeat` 带
+  `Authorization: Bearer <RIT>`（`RUNTIME_IDENTITY_MODE=enforce` 下必需）。
+- legacy 回退：**默认关闭**。RIT 不可用时 ERP/QMS 注册 skipped、gateway token 不注入，
+  工具调用 fail-closed；只有显式 `RIT_LEGACY_FALLBACK=true` 才回退 `ERP_MCP_TOKEN` /
+  `QMS_MCP_TOKEN` / `DSH_MCP_GATEWAY_TOKEN(*_FILE)`（迁移窗口用，24h 无 legacy 使用后关回）。
+
+### 启用与验证
+
+```powershell
+# 1) 治理面已部署 P1-7 RIT 密钥与端点（GET /api/v1/runtime/identity/keys 可访问）
+# 2) 节点 config.env / resident.env：
+$env:RUNTIME_IDENTITY_ENABLED = 'true'
+$env:RIT_SCOPES = 'erp.tool.invoke,qms.tool.invoke'   # 按启用集成填写；qms 必须有 qms.tool.invoke
+# $env:RIT_RESOURCE_ID = 'dshres.tenant-a.node-east-01.dsh-east-01'  # 默认取 SESSION_RESOURCE_ID
+$env:RIT_TTL_SECONDS = '300'
+$env:RIT_LEGACY_FALLBACK = 'false'
+
+# 3) 本地单测（不访问网络）
+node --test test/rit.test.mjs test/rit-integration.test.mjs
+# 4) 全量回归
+npm test
+```
+
+期望日志（不含 token）：
+
+```text
+[node-agent] RIT ready: scope=erp.tool.invoke,qms.tool.invoke expires=... remaining=240s
+[node-agent] erp MCP registration enabled: server=erp url=... tokenSource=rit tools=5
+[node-agent] qms MCP registration enabled: server=qms url=... tokenSource=rit tools=1
+```
+
+失败时只输出可解释原因并 fail-closed：
+
+```text
+[node-agent] RIT unavailable (phase=degraded failures=1 nextAttemptIn=5s): RIT_ENDPOINT_REJECTED (HTTP 403); tools fail-closed
+[node-agent] erp MCP registration skipped: RIT unavailable (...); legacy ERP_MCP_TOKEN/ERP_MCP_TOKEN_FILE fallback is disabled
+```
+
+### 已知边界
+
+- **子进程内 token 不刷新**：DSH 在 spawn 时读取 env，RIT 在任务运行期间到期后 MCP 调用会 401
+  （fail-closed，不会降级）。请把 `RIT_TTL_SECONDS` 设为**单任务最长时长**以上（上限 3600s），
+  超长任务只能缩短任务或在完成后重启会话。
+- 心跳/会话拉取仍走 mTLS；RIT 是额外的可撤销运行身份，二者在治理面做 nodeId 交叉校验，
+  不存在「有证书就跳过 RIT」的放行路径。
+- 节点时钟必须同步（NTP）：RIT 的 `iat/nbf/exp` 校验依赖时钟，漂移过大会导致签发/使用 fail-closed。
+- `erp-mcp.jwt` 退役：RIT 全量生效且观察 24h `legacy_identity_used=0` 后，删除
+  `ERP_MCP_TOKEN_FILE` / `DSH_MCP_GATEWAY_TOKEN_FILE` 与 `C:\eaagp\secrets` 下对应文件，
+  保持 `RIT_LEGACY_FALLBACK=false`。详见
+  [`docs/ops/p1-19-node-rit-client.md`](../docs/ops/p1-19-node-rit-client.md)。
+- **NOT RUN**：真实节点 + 真实治理面 RIT 的端到端（需节点窗口）；本卡只交付客户端与自动化证据。
 
 ## 与治理面的协作
 

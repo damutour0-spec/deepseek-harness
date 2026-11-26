@@ -91,8 +91,11 @@ POST /api/v1/runtime/identity/revoke
 3. 调 `/gateway/mcp/check`、ERP MCP `tools/call`、`/api/v1/nodes/:id/heartbeat`
    时把 RIT 放进 `Authorization: Bearer <RIT>`（替换 P0 的 `erp-mcp.jwt` / `DSH_MCP_GATEWAY_TOKEN` 内容）；
 4. 刷新失败 → **fail-closed**：不续用过期 token、不降级为 admin JWT、不调用工具（告警）。
-5. 当前 `node-agent/gateway-token.mjs` 的 env/file 解析保留，内容替换为 RIT 即可；
-   **本轮未修改 node-agent 代码**（见 §9 NOT RUN），刷新循环由 P1-8b/节点迁移窗口落地。
+5. 当前 `node-agent/gateway-token.mjs` 的 env/file 解析保留，内容替换为 RIT 即可。
+   **P1-19 已交付节点侧客户端**：`node-agent/rit.mjs`（mTLS 签发/内存缓存/到期前续期/失败退避/scope 过滤），
+   接线到 `gateway-token.mjs` / `erp-mcp.mjs` / `qms-mcp.mjs` / `node-agent.mjs` / `resident.mjs`；
+   开启方式 `RUNTIME_IDENTITY_ENABLED=true`（legacy 回退默认关闭）。真机联调与 `erp-mcp.jwt` 退役：
+   见 [`p1-19-node-rit-client.md`](./p1-19-node-rit-client.md)（**NOT RUN**，需窗口）。
 
 ### 3.3 纯 Bearer RIT（无 mTLS，P1-7b / task-89）
 
@@ -276,7 +279,7 @@ P1-7 的数据库变更是 **expand-only**，不需要 down migration；按「�
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 真机节点迁移 | **NOT RUN** | 需变更窗口；节点侧刷新循环与 `erp-mcp.jwt` 退役不在本卡执行 |
+| 真机节点迁移 | **NOT RUN** | 需变更窗口。P1-19 已交付客户端代码与自动化测试（`node-agent/rit.mjs`，见 [`p1-19-node-rit-client.md`](./p1-19-node-rit-client.md)）；真机签发/续期/撤销演练与 `erp-mcp.jwt` 退役仍待窗口 |
 | 纯 Bearer RIT（无 mTLS） | **已支持（P1-7b / task-89）** | `index.ts` 全局 `onRequest` 识别三段 `EAAGP-RIT/v1` → `authenticateRuntimeIdentity()` 完整校验（验签/claims/节点纪元/jti 撤销/scope）→ 注入 `req.auth`/`req.runtimeIdentity`；失败 401/403/409/503。**mTLS 不再必需**；真实设备/浏览器纯 Bearer 端到端验证需窗口，**NOT RUN**（自动化证据见 §10 `p1-7b-bearer-rit`） |
 | 密钥进 `C:\eaagp\secrets` | 委派 P1-8b | 本卡只要求 token 不进入 task events/可读目录 |
 | ERP 写门 Decision 的 runtimeActor | 委派 P1-2 | 写门授权请求尚不带 runtimeActor；工具门 Decision 与 `erp_audit_event` 已带六字段 |

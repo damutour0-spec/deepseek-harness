@@ -16,23 +16,42 @@
 //   - token 只在 DSH 子进程 env 中出现：不写入 patch、不写日志、不进入 artifact digest。
 //   - 解析失败不阻塞会话启动；PEP 对网关检查失败 fail-closed（工具调用被拒绝）。
 //
+// P1-19：`RUNTIME_IDENTITY_ENABLED=true` 时优先使用内存 RIT（`options.rit.token`）。
+// legacy JWT/file 回退默认**关闭**（fail-closed），只有显式 `RIT_LEGACY_FALLBACK=true`
+// 才允许继续读 DSH_MCP_GATEWAY_TOKEN/DSH_MCP_GATEWAY_TOKEN_FILE。
+//
 // 纯函数 + 无副作用解析器，便于单测；生产接线见 `node-agent.mjs`。
 import { readFileSync } from 'node:fs';
+import { isRitLegacyFallbackEnabled, isRuntimeIdentityEnabled, ritTokenOf } from './rit.mjs';
 
 export const DSH_MCP_GATEWAY_TOKEN_ENV = 'DSH_MCP_GATEWAY_TOKEN';
 export const DSH_MCP_GATEWAY_TOKEN_FILE_ENV = 'DSH_MCP_GATEWAY_TOKEN_FILE';
 
 /**
- * 解析 gateway token。优先 env，其次文件；两者都缺失/不可用时返回 token=null。
+ * 解析 gateway token。优先 RIT（RUNTIME_IDENTITY_ENABLED=true），其次 env，最后文件；
+ * 都缺失/不可用时返回 token=null。
  *
  * 返回对象含 token 本身（调用方只允许把它放进 DSH 子进程 env），
  * 任何写入日志/证据的字符串都必须走 `describeGatewayTokenState`。
  *
  * @param {Record<string, string|undefined>} [env]
- * @param {{readFile?: (path: string, encoding: string) => string}} [options]
- * @returns {{token: string|null, source: 'env'|'file'|null, file: string|null, error: string|null}}
+ * @param {{readFile?: (path: string, encoding: string) => string, rit?: {token?: string|null, reason?: string|null}}} [options]
+ * @returns {{token: string|null, source: 'rit'|'env'|'file'|null, file: string|null, error: string|null}}
  */
 export function resolveGatewayToken(env = process.env, options = {}) {
+  if (isRuntimeIdentityEnabled(env)) {
+    const ritToken = ritTokenOf(options.rit);
+    if (ritToken) return { token: ritToken, source: 'rit', file: null, error: null };
+    if (!isRitLegacyFallbackEnabled(env)) {
+      return {
+        token: null,
+        source: null,
+        file: null,
+        error: `RIT unavailable (${options.rit?.reason ?? 'runtime identity not acquired'}); `
+          + 'legacy DSH_MCP_GATEWAY_TOKEN/DSH_MCP_GATEWAY_TOKEN_FILE fallback is disabled (set RIT_LEGACY_FALLBACK=true only for migration)',
+      };
+    }
+  }
   const readFile = options.readFile ?? readFileSync;
   const direct = typeof env?.[DSH_MCP_GATEWAY_TOKEN_ENV] === 'string'
     ? env[DSH_MCP_GATEWAY_TOKEN_ENV].trim()
