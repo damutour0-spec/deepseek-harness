@@ -151,3 +151,4 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 - MEDIUM：freeze 幂等语义、providerRef 正则与示例矛盾、Context Studio 总是过 PDP（行为变化）、validate 端点 skeleton:true/宽松 schema
 - 放行：P1-10 接线 + 提交 409 映射 + Architect errata + 追认 PDP 变化 + 干净树复跑
 | 2026-11-26 | HUMAN DECISION | Human | **D-A/D-B 由 Human 准备环境**：RAGFlow（D-A）与 QMS 环境+场景（D-B）由 Human 准备；P1-9 计划 v0.1 已建档（`docs/planning/EAAGP-PHASE2-P1-9-验收计划-v0.1.md`），含环境信息清单/验收判据/无环境时 NOT RUN 口径。其余 D-C..D-J（部署窗口/节点升级/enforce/轮换/订阅灰度/RIT）待后续决策 |
+| 2026-11-26 | HUMAN DECISION | Human | **D-D～D-J 按 Manager 建议执行**：D-D P1-10+QA 复验后部署（v58–v63）；D-E 节点恢复后升级新包 + RIT shadow→enforce；D-F 部署后观察 1–2 天切 enforce（建议 11-28）；D-G 节点窗口迁移 secrets（`C:\eaagp\secrets`）+ 轮换需 Human 密钥；D-H ERP SSH 口令轮换（Human/ERP 管理员改密后 Manager 更新 SecretRef）；D-I P1-9 验收租户 required=true，生产全局 false；D-J P1-9 前 RIT enforce。计划：`docs/ops/p1-rollout-plan-d-d-to-d-j.md` |
