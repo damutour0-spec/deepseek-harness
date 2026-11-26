@@ -169,3 +169,4 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 - 取证脚本：`/tools/resource-pubkey-report.mjs`
 - 影响：`listPendingSessions` 403 `SHR_ATTESTATION_INVALID`（心跳/ready 正常）；P1-9 前必须修复
 | 2026-11-26 | NODE FIX | Manager | **节点 attestation 修复完成**：node-task-0003 取证新公钥（key.d21428fa…）→ 修复 flt_dsh_resource（备份 dsh-resource-20261126-124623.json）→ 补 `SESSION_RESOURCE_ID/SESSION_TENANT_ID` → 重启强制 attest。结果：`attestation_state=VALID`（04:55:08Z，expires 16:55:08Z）、`mkt.session.read` DENY 归零、心跳正常、erp_audit 无新增（D1-C 保持）。同时 v1.1 脚本/卡 v2 已回传发布（sha 02d12776…/f7b5283e…，`5021f03`）。记录：`docs/ops/2026-11-26-node-attestation-repair.md` |
+| 2026-11-26 | NODE DONE | Human+Manager | **节点全部收口**：payload 升级报告 05:01:32Z `SUCCESS`（copy-payload=SUCCESS）；attestation `VALID` 续期至 17:02:50Z；心跳 05:03Z；erp 无新增（D1-C 保持）。开机自启由 Human 执行（需节点 schtasks 复核）。D-G secrets 迁移待窗口 |

@@ -47,3 +47,10 @@ erp_audit_event: max(sequence)=95（无新增 → D1-C 保持，无 ERP MCP 活�
 ## 6. 回滚
 - 资源行：用备份 JSON 恢复；节点侧无持久改动（仅 resident.env 增两行）
 - 若需恢复旧公钥：`UPDATE flt_dsh_resource SET node_public_key=<backup>, node_key_id='key.52c834644296c1ff', attestation_state='INVALID_SECURITY' WHERE resource_id='dshres.tenant-a.node.win.1.dsh.win.1'`
+
+## 7. 后续验证（2026-11-26 13:03）
+- 节点第二次执行（payload 升级，不再 `-SkipPayload`）：报告 `20261126T050132913Z-04faf6b9-…json`，steps 含 `expand=SUCCESS`、`copy-payload=SUCCESS`、`self-check-d1c=SUCCESS`，`status=SUCCESS`
+- `flt_dsh_resource`：`attestation_state=VALID`，`attestation_expires_at=2026-11-26 17:02:50Z`（再次续期成功），`node_key_id=key.d21428fa20f92e7c`
+- `node.win.1 last_seen=2026-11-26 05:03:02Z`（心跳持续）
+- `erp_audit_event max(seq)=95`（无新增 → D1-C 保持）
+- 开机自启：Human 已执行（服务器侧不可见，需节点 `schtasks /Query /TN MfgDshNodeAgentResident` 复核）
