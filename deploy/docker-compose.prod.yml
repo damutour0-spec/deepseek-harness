@@ -75,8 +75,16 @@ services:
       # 禁止 ERP_SSH_PASSWORD（明文哨兵，出现即 ERP_CONFIG_INVALID）。
       # node-oracledb thick 加载 libclntsh.so 及其依赖（与 Dockerfile ENV 同值）。
       LD_LIBRARY_PATH: /opt/oracle/instantclient_19_28
+      # P1-12：节点任务卡报告回传（POST /api/v1/node-tasks/:taskId/report）。
+      # token 由 .env.prod 注入（≥32 字节随机值；生成/轮换见 docs/ops/node-task-report-runbook.md）。
+      # 缺失时 compose 直接拒绝启动（fail-closed）；治理面自身也会以 500 NODE_TASK_REPORT_TOKEN_NOT_CONFIGURED 兜底。
+      NODE_TASK_REPORT_TOKEN: ${NODE_TASK_REPORT_TOKEN:?NODE_TASK_REPORT_TOKEN required}
+      # 容器内证据目录；下方 volumes 把宿主 ${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence} 绑定挂载到这里。
+      NODE_TASK_EVIDENCE_DIR: ${NODE_TASK_EVIDENCE_DIR:-/data/node-task-evidence}
     volumes:
       - ../.runtime/security:/run/secrets:ro
+      # P1-12：任务卡报告证据（宿主 /opt/eaagp/evidence → 容器 /data/node-task-evidence）。
+      - ${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence}:/data/node-task-evidence
       # task-76：Oracle Instant Client 19.28（服务器已安装，只读挂载；不在镜像内分发）。
       - /opt/oracle/instantclient_19_28:/opt/oracle/instantclient_19_28:ro
     # 不映射端口（仅内网，经 caddy 反代）

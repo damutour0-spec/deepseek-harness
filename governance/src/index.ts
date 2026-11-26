@@ -41,6 +41,8 @@ import { registerSchemaGovernanceRoutes } from './schemas/routes.js';
 import { registerVariantGovernanceRoutes } from './variants/routes.js';
 import { registerDependencyGovernanceRoutes } from './dependencies/routes.js';
 import { registerCandidateGovernanceRoutes } from './candidates/routes.js';
+// P1-12：节点任务卡协议（报告回传 + 报告索引查询；认证/存储/审计见 node-tasks/）。
+import { isNodeTaskReportRequest, registerNodeTaskRoutes } from './node-tasks/index.js';
 import { registerDomainStudios } from './domain-studios.js';
 import { registerContextStudio } from './context-studio.js';
 import { registerConnectorStudio } from './connector-studio.js';
@@ -115,7 +117,8 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   app.get('/healthz', async () => ({ status: 'ok', ts: Date.now() }));
 
   app.addHook('onRequest', async (req, reply) => {
-    if (PUBLIC_PREFIXES.some((p) => req.url.startsWith(p))) return;
+    // P1-12：仅放行 `POST /api/v1/node-tasks/<taskId>/report`（节点共享 token 自校验；GET 查询仍走人类认证）。
+    if (PUBLIC_PREFIXES.some((p) => req.url.startsWith(p)) || isNodeTaskReportRequest(req.method, req.url)) return;
     if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
     const fingerprint = clientCertificateFingerprint(req as unknown as { raw?: { socket?: unknown }; headers?: Record<string, string | string[] | undefined> });
     if (fingerprint) {
@@ -277,6 +280,7 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   registerTaskRunOfflineSweep(app, pool); // TC-P1-CLOSE-RUN-01 OQ-52 离线 Lease 到期收口 sweep（TERMINATED_UNCERTAIN）
   registerLeaseSweep(app, pool); // EAAGP-C2-LEASE C2-5(task-16) SessionLease 过期清扫（EXPIRED + generation+1，禁止误判成功）
   registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
+  registerNodeTaskRoutes(app, pool); // P1-12：节点任务卡报告回传（x-node-task-token 自校验）+ 报告索引查询
   return app;
 }
 
