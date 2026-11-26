@@ -153,3 +153,10 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 | 2026-11-26 | HUMAN DECISION | Human | **D-A/D-B 由 Human 准备环境**：RAGFlow（D-A）与 QMS 环境+场景（D-B）由 Human 准备；P1-9 计划 v0.1 已建档（`docs/planning/EAAGP-PHASE2-P1-9-验收计划-v0.1.md`），含环境信息清单/验收判据/无环境时 NOT RUN 口径。其余 D-C..D-J（部署窗口/节点升级/enforce/轮换/订阅灰度/RIT）待后续决策 |
 | 2026-11-26 | HUMAN DECISION | Human | **D-D～D-J 按 Manager 建议执行**：D-D P1-10+QA 复验后部署（v58–v63）；D-E 节点恢复后升级新包 + RIT shadow→enforce；D-F 部署后观察 1–2 天切 enforce（建议 11-28）；D-G 节点窗口迁移 secrets（`C:\eaagp\secrets`）+ 轮换需 Human 密钥；D-H ERP SSH 口令轮换（Human/ERP 管理员改密后 Manager 更新 SecretRef）；D-I P1-9 验收租户 required=true，生产全局 false；D-J P1-9 前 RIT enforce。计划：`docs/ops/p1-rollout-plan-d-d-to-d-j.md` |
 | 2026-11-26 | HUMAN DECISION | Human | **D-D 按 Manager 建议**：QA 复验 PASS 后、今日 18:00 后低峰部署 P1 到生产（governance + v58–v63 迁移 + console dist）。部署脚本 `deploy/deploy-p1.sh`、回滚 `deploy/rollback-p1.sh`（已 bash -n 校验；schema_migrations 实际列为 `filename`，脚本已按此查询） |
+
+## 11. P1 代码阶段收口（2026-11-26 10:30）
+- 报告：`docs/planning/EAAGP-PHASE2-P1-代码阶段收口-2026-11-26.md`
+- QA 复验 **PASS**（BLOCKER-1/2、MEDIUM-4 关闭；矩阵 24✅+3⚠+0❌）
+- 全部 P1 卡（P1-1..P1-11 + task-90/91/94/100/101/102）ACCEPTED
+- D-D 部署已 staged：`/tmp/p1-governance.tar.gz` sha256 `d1aa7109…c6d0`（2,013,908B）、`/tmp/p1-console-dist.tar.gz` sha256 `e6f47269…b15d`（299,473B）；脚本 `deploy/deploy-p1.sh`/`rollback-p1.sh`
+- 待 18:00 窗口执行；真机 P1-9 待 D-A/D-B 环境 + 节点 E 盘 + D-E/D-G/D-I/D-J
