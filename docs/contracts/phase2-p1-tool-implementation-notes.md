@@ -225,3 +225,136 @@ node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
 
 测试输出包含 `[evidence] dependency_manifest.tools`、`[evidence] ReleaseManifest TOOL entry`、
 `[evidence] SessionManifest TOOL entry`、`[evidence] tool_invocations row` 四段可复核 JSON。
+
+## 10. P1-14：QMS 真实后端（MySQL 8.0 只读）+ MCP 接线
+
+状态：**IMPLEMENTED（代码 + fake-pool 单测）**；真实 QMS 联调/部署 **NOT RUN**
+（由 Manager 部署后按 `docs/ops/p1-tool-qms-runbook.md` 执行）。
+
+### 10.1 实现位置
+
+| 文件 | 职责 |
+|---|---|
+| `governance/src/integrations/qms-core.ts` | 域内错误码、`QmsAdapterError`、结果 schema 版本（共享项，避免 Tool/MySQL 模块运行时循环依赖） |
+| `governance/src/integrations/qms-mysql-adapter.ts` | SecretRef 解析、懒建池、参数化 SELECT、查询超时、行映射、错误收敛 |
+| `governance/src/integrations/qms-tool-adapter.ts` | Tool 内容/schema、`QmsSearchQuery`/`QmsQualityRecord`、`normalizeQmsQuery`、mock 镜像、`QMS_DB_MODE` 工厂 |
+| `governance/src/integrations/qms-mcp-server.ts` | 零改动接入：仍是 `createQmsMcpServer({ db, binding, adapter })`，只改 `instructions` 文案 |
+| `governance/test/p1-14-qms-mysql-adapter.test.mjs` | fake pool：注入/超时/连接失败/密码不泄漏/limit/空结果/SecretRef/模式选择 |
+
+依赖：`governance/package.json` 新增运行时依赖 `mysql2@^3.24.6`（`package-lock.json` 同步；
+生产容器 `npm ci --omit=dev` 安装）。驱动按 `createRequire` 懒加载，tsc 不依赖 mysql2 类型。
+
+### 10.2 字段映射（`qpm_incoming_material_problem`）
+
+| 契约字段 | SQL | 归一化 |
+|---|---|---|
+| `recordId` | `ID` | `String`；缺失 → `QMS_RESPONSE_INVALID`（整批拒绝） |
+| `defectType` | `FAILURE_MODE` | `string \| null` |
+| `description` | `COALESCE(UNQUALIFIED_DESCRIPTION, ERROR_DESCRIPTION)` | `string`（两者空 → `""`） |
+| `productNo` | `PART_NO` | `string`（输入过滤列） |
+| `batch` | `BATCH` | `string \| null`（输入过滤列） |
+| `inspectionResult` | `INSPECTION_RESULT` | `string \| null` |
+| `supplier` | `SUPPLIER_NAME` | `string \| null` |
+| `eightDFormNo` | `RELEVANCE_8D_FORM_NO` | `string \| null` |
+| `redressFormNo` | `RELEVANCE_REDRESS_FORM_NO` | `string \| null` |
+| `badAmount` | `BAD_AMOUNT` | `number \| null`（DECIMAL 字符串 → 有限数值） |
+| `createdAt` | `CREATED_TIME` | `Date` → ISO-8601；DATETIME 按 UTC 解释（`timezone:'Z'`） |
+
+输入映射：`productNo` → `PART_NO`（冻结列）；`defectType` → `FAILURE_MODE`（精确匹配）；
+`batch` → `BATCH`（精确匹配）；`from`/`to` → `CREATED_TIME` 闭区间（wall-clock，
+`YYYY-MM-DD` 或 `YYYY-MM-DD HH:MM:SS`，不做时区换算）；`limit` 默认 20、上限 50。
+
+### 10.3 SQL（唯一语句，文本为常量）
+
+```sql
+SELECT ID AS recordId, CREATED_TIME AS createdAt, PART_NO AS productNo, BATCH AS batch,
+       FAILURE_MODE AS defectType,
+       COALESCE(UNQUALIFIED_DESCRIPTION, ERROR_DESCRIPTION) AS description,
+       INSPECTION_RESULT AS inspectionResult, SUPPLIER_NAME AS supplier,
+       RELEVANCE_8D_FORM_NO AS eightDFormNo, RELEVANCE_REDRESS_FORM_NO AS redressFormNo,
+       BAD_AMOUNT AS badAmount
+FROM qpm_incoming_material_problem
+WHERE PART_NO = ?
+  [AND FAILURE_MODE = ?] [AND BATCH = ?]
+  [AND CREATED_TIME >= ?] [AND CREATED_TIME <= ?]
+ORDER BY CREATED_TIME DESC, ID DESC
+LIMIT ?
+```
+
+- 只有 `SELECT` 文本是常量；调用方输入全部进入 `values[]`（mysql2 客户端转义），
+  不做字符串拼接；`assertReadOnlySql` 拒绝非 SELECT、分号、`--`、`/*`；
+- 池选项 `multipleStatements:false`、`namedPlaceholders:false`；账号侧仅 SELECT（纵深防御）；
+- `LIMIT` 永远追加；直接调用 Adapter 时非法 limit（0/负数/非整数/字符串）兜底为 20，
+  >50 截断为 50；`normalizeQmsQuery` 对 1..50 之外直接 `QMS_QUERY_INVALID`；
+- `total` 是**本次返回条数**（不额外执行 `COUNT(*)`，避免二次扫描 2.9 万行表）。
+
+### 10.4 配置
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `QMS_DB_MODE` | `mock` | `mock`（测试/离线）\| `mysql`（生产真实只读后端）；未知值 fail-closed |
+| `QMS_MYSQL_SECRET` | `file:/run/secrets/qms-mysql.json` | 只允许 SecretRef：`env:<NAME>`（值为 JSON）或 `file:<path>` |
+| `QMS_MYSQL_HOST` / `QMS_MYSQL_PORT` / `QMS_MYSQL_DATABASE` | 未设 | 非敏感覆盖（优先于 SecretRef payload，便于指向只读副本）；不设则用 payload |
+| `QMS_DB_POOL_MAX` | 4 | 连接池上限（1..10） |
+| `QMS_DB_CONNECT_TIMEOUT_MS` | 5000 | 建连超时（100..10000） |
+| `QMS_DB_QUERY_TIMEOUT_MS` | 8000 | 单次查询（含取连接）总预算（100..10000，**硬上限 10s**） |
+| `QMS_MYSQL_PASSWORD` | — | **明文哨兵**：出现即 `QMS_DB_CONFIG_INVALID`，永不接受 |
+| `QMS_ADAPTER_MODE` | `mock` | P1-2 历史开关；`qms` 已退役 → fail-closed（提示改用 `QMS_DB_MODE=mysql`） |
+
+SecretRef 文件格式（root 0600，容器只读挂载）：
+
+```json
+{"host":"10.0.6.179","port":3306,"database":"lcmysql","user":"eaagp_ro","password":"<secret>"}
+```
+
+`QMS_DB_MODE=mysql` 时构造 adapter **不读盘、不联网**；首次查询才解析 SecretRef/建池，
+配置/密钥错误 fail-closed（不降级 mock、不缓存失败为成功）。
+
+### 10.5 错误码（域内，不进入 `TARGET_ERROR_CODES`）
+
+在既有 `QMS_QUERY_INVALID` / `QMS_ADAPTER_NOT_CONFIGURED` / `QMS_ADAPTER_FAILED` /
+`QMS_WRITE_NOT_SUPPORTED` 之外新增：
+
+| 码 | 触发 |
+|---|---|
+| `QMS_DB_CONFIG_INVALID` | 配置/SecretRef/JDBC 字段非法（明文密码、非 SecretRef、端口越界、缺字段） |
+| `QMS_DB_DRIVER_UNAVAILABLE` | `mysql2/promise` 未安装/API 不符 |
+| `QMS_DB_CONNECT_FAILED` | 建池/取连接失败（ECONNREFUSED、PROTOCOL_CONNECTION_LOST 等） |
+| `QMS_DB_QUERY_FAILED` | SELECT 执行失败（SQL 错误等） |
+| `QMS_DB_QUERY_TIMEOUT` | 超过 `QMS_DB_QUERY_TIMEOUT_MS`（连接被 destroy） |
+| `QMS_SOURCE_AUTH_FAILED` | MySQL 1045/1044/1142 等认证/授权失败（不降级 mock） |
+| `QMS_RESPONSE_INVALID` | 行缺 `recordId` / 返回形状非法（整批拒绝） |
+
+错误 message 只含阶段 + 安全错误码（`QMS MySQL read failed (ER_NO_SUCH_TABLE)`），
+**不转发**驱动原始 `message`/`sqlMessage`（可能含 `user@host`、连接串、SQL），
+details 仅 `{stage, mysqlCode, timeoutMs}`；密码不进入日志/错误/审计/`configView`。
+`tool_invocations.result_json` 只落 `{code, message}`，不含凭证。
+
+### 10.6 与 P1-2 契约的差异（需部署注意）
+
+| # | 差异 | 影响 |
+|---|---|---|
+| D-1 | 输入 schema 增补 `productNo`/`batch`，`productCode` 保留为 deprecated 别名；输出 item 字段集按真实 QMS 定稿 | `buildQmsToolV2Content()` 的 input/output digest 变化 → **部署时必须 freeze 新的 Tool 版本**（`tool.qms.search_quality_records@<new>`）并重签 RolePackage/ReleaseManifest/SessionManifest；旧版本保留只读。本卡不执行 freeze/部署 |
+| D-2 | `adapterMode` 取值新增 `mysql`（真实），`mock` 不变 | 消费方按 `adapterMode === 'mock'` 判 fixture；`mysql` 是真实数据 |
+| D-3 | 真实后端 `defectType` 为**精确匹配** `FAILURE_MODE`（样例 `宽度不良/划伤`） | 复合缺陷串需要调用方按完整值查；不做模糊/分词 |
+| D-4 | `total` = 返回条数（非全量） | 分页语义：用 `limit` 上限 50 控制；如需总数另立契约（会扫全表） |
+| D-5 | 时间边界为 QMS wall-clock，不做时区换算 | 调用方按库内时间传 `YYYY-MM-DD[ HH:MM:SS]` |
+| D-6 | `.env.example` / `deploy/docker-compose.prod.yml` 的 QMS 配置段 | P1-13 提交后补入：`.env.example` 增加 P1-14 段（示例 `QMS_DB_MODE=mock`）；生产 compose 显式默认 `QMS_DB_MODE=mysql` / `QMS_MYSQL_SECRET=file:/run/secrets/qms-mysql.json` / 池与超时；`.env.prod` 仍可覆盖。compose 变更未部署（NOT RUN） |
+
+### 10.7 测试与证据
+
+```powershell
+cd governance
+node --import tsx --test test/p1-14-qms-mysql-adapter.test.mjs   # 19 pass（fake pool，无外部依赖）
+node --import tsx --test test/p1-tool-asset-v2.test.mjs          # 11 pass（P1-2 全链回归）
+node --import tsx --test test/p07-*.test.mjs                     # P0-7 ERP 回归
+node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit   # 0 error
+```
+
+`p1-14` 覆盖：SQL 常量/参数化/字段别名、注入字符串只进 values、只读守卫、limit 边界、
+productNo/productCode 归一化、行映射（DECIMAL/Date/NULL）、空结果、池复用与关闭、
+查询超时（destroy/≤10s 上限/迟到 settle 吞掉）、取连接超时、建池失败可重试、
+认证失败、SQL 失败、密码不泄漏（message/details/JSON/configView/明文 env）、
+SecretRef file/env 解析、模式选择、MCP server 接线（名称/permissionRef/schema）。
+
+真实 QMS 联调（连接、授权、真实数据、错误注入、轮换）**NOT RUN**。

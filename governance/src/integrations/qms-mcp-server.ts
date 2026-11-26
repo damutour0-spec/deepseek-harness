@@ -11,7 +11,9 @@
  *     → mock Adapter（只读）→ tool_invocations 落行（tenant/session/task/tool/decision/result/digest）
  *
  * 真实性边界：
- *   - 默认 mock Adapter；输出 `adapterMode='mock'` + fixture，不是真实 QMS 验收（D6 未决，NOT RUN）；
+ *   - `QMS_DB_MODE=mock`（默认）→ `adapterMode='mock'` + fixture，不是真实 QMS 验收；
+ *   - `QMS_DB_MODE=mysql`（P1-14）→ `adapterMode='mysql'`，真实 MySQL 只读后端
+ *     （`qms-mysql-adapter.ts`；本文件不感知 SQL/凭证，只经 Adapter 接口）；
  *   - 未实现 QMS 写工具；P1 只读。
  */
 import { digestContent } from '../compiler.js';
@@ -550,7 +552,7 @@ export function createQmsMcpServer(options: QmsMcpServerOptions): QmsMcpServer {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
         serverInfo,
-        instructions: 'EAAGP QMS MCP server（P1-2 mock）。只读 qms.search_quality_records；每次 tools/call 都经 PDP 工具门并写 authorization_decisions + tool_invocations；mock 输出不是真实 QMS 验收。',
+        instructions: 'EAAGP QMS MCP server（P1-14：mock | mysql 只读）。只读 qms.search_quality_records；每次 tools/call 都经 PDP 工具门并写 authorization_decisions + tool_invocations；adapterMode=mysql 表示真实 QMS MySQL 8.0 只读后端，mock 输出不是真实 QMS 验收。',
       });
     }
     if (method === 'notifications/initialized' || method === 'notifications/cancelled') return null;

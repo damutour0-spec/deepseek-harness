@@ -24,6 +24,12 @@ Asset（Tool Asset + MCP Server 资产）
 
 ## 2. 工具契约
 
+> **P1-14 实施注记（2026-11-26）**：真实 QMS（MySQL 8.0 `lcmysql`，
+> 表 `qpm_incoming_material_problem`）字段已确认。实际实现的输入/输出以 **§11** 为准
+> （`productNo`/`batch`/`defectType`/`from`/`to`/`limit` 与真实列映射）；
+> 本节的 `productCode`/`materialCode`/`timeRange`/`cursor` 是 P1-1 提案形态，未按原样实现
+> （`productCode` 仅保留为兼容别名）。
+
 ### 2.1 身份与路由
 
 | 项 | 值 |
@@ -313,3 +319,73 @@ Asset（Tool Asset + MCP Server 资产）
 | 日期 | 变更 |
 |---|---|
 | 2026-11-25 | P1-1 初版：工具身份、输入/输出 Schema、四层权限、错误码、14 个负向用例、证据要求、ERP 一致性对照、D6 备选与切换规则、只读边界。 |
+| 2026-11-26 | P1-14 实施注记（§2 提示 + §11）：真实 QMS MySQL 字段定稿，输入/输出以 §11 为准。 |
+
+## 11. P1-14 实施注记：真实 QMS 字段定稿
+
+- 实现：`governance/src/integrations/qms-mysql-adapter.ts`（只读）、
+  `qms-tool-adapter.ts`（契约/工厂）、`qms-core.ts`（错误码）；
+- 详细实施说明：`docs/contracts/phase2-p1-tool-implementation-notes.md` §10；
+- 部署/切换/轮换/排障：`docs/ops/p1-tool-qms-runbook.md`。
+
+### 11.1 实现输入（取代 §2.2 的提案形态）
+
+```json
+{
+  "productNo": "3000042352",
+  "defectType": "宽度不良/划伤",
+  "batch": "26092204",
+  "from": "2026-01-01",
+  "to": "2026-11-26 23:59:59",
+  "limit": 20
+}
+```
+
+| 参数 | 必填 | 映射 | 语义 |
+|---|---|---|---|
+| `productNo` | 是（或旧名 `productCode`） | `PART_NO` | 精确匹配 |
+| `defectType` | 否 | `FAILURE_MODE` | 精确匹配（真实值是中文复合串） |
+| `batch` | 否 | `BATCH` | 精确匹配 |
+| `from` | 否 | `CREATED_TIME >=` | wall-clock `YYYY-MM-DD[ HH:MM:SS]`，不做时区换算 |
+| `to` | 否 | `CREATED_TIME <=` | 同上；`from > to` → `QMS_QUERY_INVALID` |
+| `limit` | 否 | `LIMIT` | 默认 20，上限 50（服务端强制） |
+
+未声明参数（含 `{"sql":"..."}`）一律 `QMS_QUERY_INVALID`；`productCode` 是 P1-2 旧名，
+与 `productNo` 同时给出时必须一致。
+
+### 11.2 实现输出（取代 §2.3 的提案形态）
+
+```json
+{
+  "schemaVersion": "eaagp.qms-quality-records/v1",
+  "items": [{
+    "recordId": "10845",
+    "defectType": "宽度不良/划伤",
+    "description": "实际不良描述（UNQUALIFIED_DESCRIPTION，回退 ERROR_DESCRIPTION）",
+    "productNo": "3000042352",
+    "batch": "26092204",
+    "inspectionResult": "不合格",
+    "supplier": "某供应商",
+    "eightDFormNo": "8D-2026-0001",
+    "redressFormNo": null,
+    "badAmount": 12.5,
+    "createdAt": "2026-11-10T08:00:00.000Z"
+  }],
+  "total": 1
+}
+```
+
+- `total` = 本次返回条数（有强制 `LIMIT`，不是全表总数）；
+- `createdAt` 由 `CREATED_TIME` 序列化为 ISO-8601；`badAmount` 为数值或 `null`；
+- 空结果不是错误：`items=[]`、`total=0`；
+- 真实后端 `adapterMode='mysql'`（mock 为 `'mock'`），MCP 响应另带
+  `decisionId/authorizationDecisionId/invocationId/resultDigest`。
+
+### 11.3 与本节其余章节的关系
+
+- 权限模型（§3）、错误码（§4，新增 `QMS_DB_*`/`QMS_SOURCE_AUTH_FAILED`/`QMS_RESPONSE_INVALID`）、
+  负向用例（§5）、审计（§3.2）**继续有效**；
+- §2.2/§2.3 中的 `materialCode`/`timeRange`/`cursor`/`digest`/`sourceVersion` 字段
+  **未实现**（P1-14 只读最小闭环）；如后续需要，另立版本并更新 Tool schema digest；
+- 输入/输出 schema 的变化会改变 `eaagp.tool/v2` 的 input/output digest，部署时必须
+  freeze 新 Tool 版本（NOT RUN，见实施注记 §10.6）。

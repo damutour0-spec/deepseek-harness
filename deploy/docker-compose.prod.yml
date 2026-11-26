@@ -96,6 +96,20 @@ services:
       RAGFLOW_CONNECT_TIMEOUT_MS: ${RAGFLOW_CONNECT_TIMEOUT_MS:-5000}
       RAGFLOW_INDEX_POLL_TIMEOUT_MS: ${RAGFLOW_INDEX_POLL_TIMEOUT_MS:-60000}
       RAGFLOW_INDEX_POLL_INTERVAL_MS: ${RAGFLOW_INDEX_POLL_INTERVAL_MS:-1000}
+      # P1-14：QMS 真实后端（MySQL 8.0 只读）。运行手册：
+      # docs/ops/p1-tool-qms-runbook.md。
+      # 生产默认 mysql（真实只读后端）；测试/离线窗口显式设 QMS_DB_MODE=mock。
+      # 连接信息只允许 SecretRef：file:/run/secrets/qms-mysql.json（宿主
+      # /opt/eaagp/.runtime/security/qms-mysql.json，root 0600；复用下方只读挂载），
+      # 禁止把密码写进 .env.prod / compose / 镜像层（QMS_MYSQL_PASSWORD 出现即拒绝）。
+      QMS_DB_MODE: ${QMS_DB_MODE:-mysql}
+      QMS_MYSQL_SECRET: ${QMS_MYSQL_SECRET:-file:/run/secrets/qms-mysql.json}
+      # 连接池 / 超时（毫秒）：单次查询预算含取连接，硬上限 10000ms。
+      QMS_DB_POOL_MAX: ${QMS_DB_POOL_MAX:-4}
+      QMS_DB_CONNECT_TIMEOUT_MS: ${QMS_DB_CONNECT_TIMEOUT_MS:-5000}
+      QMS_DB_QUERY_TIMEOUT_MS: ${QMS_DB_QUERY_TIMEOUT_MS:-8000}
+      # 非敏感覆盖（可选；不设则用 SecretRef payload；可指向只读副本）：
+      #   QMS_MYSQL_HOST / QMS_MYSQL_PORT / QMS_MYSQL_DATABASE（由 env_file 原样注入）
     volumes:
       - ../.runtime/security:/run/secrets:ro
       # P1-12：任务卡报告证据（宿主 /opt/eaagp/evidence → 容器 /data/node-task-evidence）。
