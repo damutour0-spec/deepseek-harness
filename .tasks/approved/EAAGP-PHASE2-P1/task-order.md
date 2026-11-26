@@ -161,3 +161,10 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 - D-D 部署已 staged：`/tmp/p1-governance.tar.gz` sha256 `d1aa7109…c6d0`（2,013,908B）、`/tmp/p1-console-dist.tar.gz` sha256 `e6f47269…b15d`（299,473B）；脚本 `deploy/deploy-p1.sh`/`rollback-p1.sh`
 - 待 18:00 窗口执行；真机 P1-9 待 D-A/D-B 环境 + 节点 E 盘 + D-E/D-G/D-I/D-J
 | 2026-11-26 | HUMAN DECISION | Human | **NODE_TASK_REPORT_TOKEN 采用 A：静态 token + 定期轮换**（不过期；轮换写入 runbook；P1 验收期使用；后续 RIT 节点接入后切短期令牌 C）。节点任务卡机制：静态卡放服务器 + 节点 Agent 执行 + 报告 POST `/api/v1/node-tasks/<id>/report` 落 `/opt/eaagp/evidence/node-tasks/`（P1-12） |
+
+## 12. 节点 attestation 修复任务（2026-11-26）
+- 根因：`flt_dsh_resource.attestation_state=INVALID_SECURITY`（挑战签名验证失败，11:30:46Z）；推断为修复 resident 路径后 `ARTIFACT_ROOT` 变化导致资源密钥重新生成，治理面仍登记旧公钥
+- 处置：node-task-0003（节点取证当前公钥 → Manager 修复注册表 → 重启 node-agent 强制 attest）
+- 卡片：`/tools/node-tasks/node-task-0003-resource-attestation-repair.md`
+- 取证脚本：`/tools/resource-pubkey-report.mjs`
+- 影响：`listPendingSessions` 403 `SHR_ATTESTATION_INVALID`（心跳/ready 正常）；P1-9 前必须修复
