@@ -11,6 +11,11 @@
  * 关键映射与不变量：
  *   1. `createDataset` → 引擎 dataset；名称由 tenant/asset/version/digest 确定性派生，
  *      先按名查询实现幂等（RAGFlow 对同名会加 `(1)` 后缀，因此绝不盲创建）；
+ *      **P1-17 运行版字段对齐**（Manager 在真实 RAGFlow v1.0 运行版实测）：
+ *      body 只允许 `{name, parse_type:1, parser_id, permission:'me'}`；
+ *      `description` / `chunk_method` 会被拒（`code 101 extra inputs are not permitted`）；
+ *      `parse_type=1`（BuiltIn）缺 `parser_id` 会被拒（`code 102 parser_id is required`），
+ *      因此 `parser_id` 必填且可由 `RAGFLOW_PARSER_ID` 覆盖（默认 `naive`）；
  *   2. `uploadDocument` → multipart 文件上传；**文件名编码** documentId/sourceId/
  *      sourceGeneration/aclRef，检索时从 `document_keyword` 反解（RAGFlow chunk 不带 EAAGP 元数据）。
  *      P1-3 接口不携带正文；缺正文 → fail-closed `RAGFLOW_DOCUMENT_CONTENT_MISSING`；
@@ -59,6 +64,8 @@ export const RAGFLOW_REMOTE_DEFAULTS = Object.freeze({
   indexPollTimeoutMs: 60000,
   indexPollIntervalMs: 1000,
   similarityThreshold: 0.2,
+  /** 运行版 RAGFlow 内置解析器（`parse_type=1` 时必填）；可用 `RAGFLOW_PARSER_ID` 覆盖。 */
+  parserId: 'naive',
 } as const);
 
 const MAX_BASE_URL_LENGTH = 2000;
@@ -70,6 +77,8 @@ const DOCUMENTS_PAGE_SIZE = 100;
 const DEFAULT_DATASET_SAMPLE_SIZE = 20;
 const MAX_DATASET_ID_LENGTH = 128;
 const DATASET_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+/** RAGFlow 内置解析器名（chunk method）：字母/数字/下划线/连字符。 */
+const PARSER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const DOCUMENT_NAME_PREFIX = 'eaagp';
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
 const SECRET_REF_PATTERN = /^(env|file):(.+)$/;
@@ -114,6 +123,11 @@ export interface RemoteRagFlowConfig {
   indexPollTimeoutMs?: number;
   indexPollIntervalMs?: number;
   similarityThreshold?: number;
+  /**
+   * dataset 内置解析器（`parser_id`）：运行版 RAGFlow 在 `parse_type=1` 时必填。
+   * 缺省 `RAGFLOW_REMOTE_DEFAULTS.parserId`（`naive`）。
+   */
+  parserId?: string;
   /** `env:` SecretRef 的解析来源（默认 process.env；测试注入）。 */
   env?: Record<string, string | undefined>;
 }
@@ -238,6 +252,10 @@ function runStatusOf(record: RagflowDocumentRecord): RagflowRunStatus {
     case '4':
     case 'FAIL':
       return 'FAIL';
+    case 'SUCCESS':
+      // 运行版探针脚本把 DONE/SUCCESS 视为同一成功态（Manager 真机样本）；只做成功别名，
+      // 其余未知值仍按「未完成」处理，绝不把不确定当成成功。
+      return 'DONE';
     case '5':
     case 'SCHEDULE':
       return 'SCHEDULE';
@@ -332,10 +350,19 @@ export function ragFlowDatasetName(input: RagflowCreateDatasetInput): string {
   return name;
 }
 
-function embeddingModelOf(engineConfig: RagflowCreateDatasetInput['engineConfig']): string | null {
-  const raw = String(engineConfig?.embeddingModelRef ?? '').trim();
-  // RAGFlow 要求 `model_name@factory`；EAAGP 的纯模型名走引擎侧默认 embedding。
-  return /^[^\s@]+@[^\s@]+$/.test(raw) ? raw : null;
+/**
+ * `parser_id` 规范化（fail-closed）：运行版 RAGFlow 的 `parse_type=1` 必填内置解析器名。
+ * 非法值在**构造期**拒绝，避免把坏配置带进真实创建请求。
+ */
+function normalizeParserId(raw: unknown): string {
+  const value = String(raw ?? '').trim();
+  if (!value) return RAGFLOW_REMOTE_DEFAULTS.parserId;
+  if (!PARSER_ID_PATTERN.test(value)) {
+    throw new RagFlowError(RAGFLOW_ERROR_CODES.ADAPTER_NOT_CONFIGURED, 503,
+      'RAGFLOW_PARSER_ID must match ^[A-Za-z0-9_-]{1,64}$ (builtin parser name, e.g. naive)',
+      { field: 'RAGFLOW_PARSER_ID' });
+  }
+  return value;
 }
 
 function contentBytesOf(document: RagflowDocumentInput): Uint8Array | null {
@@ -447,6 +474,8 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
   readonly indexPollTimeoutMs: number;
   readonly indexPollIntervalMs: number;
   readonly similarityThreshold: number;
+  /** dataset 内置解析器（运行版 `parse_type=1` 必填），来自 `RAGFLOW_PARSER_ID`，默认 `naive`。 */
+  readonly parserId: string;
   /** API Key：只存在于私有字段，不出现在日志/错误/details/证据。 */
   #apiKey: string;
 
@@ -466,6 +495,7 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
     this.indexPollIntervalMs = positiveNumber(config.indexPollIntervalMs, RAGFLOW_REMOTE_DEFAULTS.indexPollIntervalMs);
     const threshold = Number(config.similarityThreshold ?? RAGFLOW_REMOTE_DEFAULTS.similarityThreshold);
     this.similarityThreshold = Number.isFinite(threshold) ? clamp(threshold, 0, 1) : RAGFLOW_REMOTE_DEFAULTS.similarityThreshold;
+    this.parserId = normalizeParserId(config.parserId);
   }
 
   // ==================== 六方法 ====================
@@ -536,27 +566,27 @@ export class RemoteRagFlowAdapter implements RagflowAdapter {
     };
   }
 
+  /**
+   * P1-17：运行版 RAGFlow v1.0 createDataset body **精确对齐**（Manager 真机实测）。
+   *
+   * - 只发送 `{name, parse_type:1, parser_id, permission:'me'}`：多字段会被拒
+   *   （`description`/`chunk_method` → `code 101 extra inputs are not permitted`）；
+   * - `parse_type=1`（BuiltIn）缺 `parser_id` → `code 102 parser_id is required`，
+   *   因此始终发送（默认 `naive`，可用 `RAGFLOW_PARSER_ID` 覆盖）；
+   * - 溯源信息已全部编码在确定性 dataset 名中（tenant/asset/version/digest 后缀），
+   *   不再依赖已被拒的 `description`；`embedding_model` 在运行版**未验证**，
+   *   发包前不发送（用引擎/租户默认 embedding），待 Manager 探针确认后再作为可选字段。
+   */
   async createDataset(input: RagflowCreateDatasetInput): Promise<RagflowDatasetHandle> {
     const name = ragFlowDatasetName(input);
     const existing = await this.findDatasetByName(name);
     if (existing) return { engineDatasetId: existing, engineIndexVersion: null };
 
-    const embeddingModel = embeddingModelOf(input.engineConfig);
-    const description = [
-      `EAAGP knowledge dataset`,
-      `tenant=${input.tenantId}`,
-      `asset=${input.assetId}`,
-      `version=${input.assetVersionId}`,
-      `contentDigest=${input.contentDigest}`,
-      `buildSpecDigest=${input.buildSpecDigest}`,
-    ].join(' ').slice(0, 500);
     const body: Record<string, unknown> = {
       name,
-      description,
-      permission: 'me',
       parse_type: 1,
-      parser_id: 'general',
-      ...(embeddingModel ? { embedding_model: embeddingModel } : {}),
+      parser_id: this.parserId,
+      permission: 'me',
     };
     const result = await this.requestJson('POST', '/api/v1/datasets', { operation: 'createDataset', body });
     const data = result.data;

@@ -225,3 +225,36 @@ P1-15 在**不改 build 路径**的前提下新增 `indexBuildMode='adopt'`，�
 - 场景 A 步骤与可用数据集见 [`p1-15-knowledge-adopt-runbook.md`](../ops/p1-15-knowledge-adopt-runbook.md)；
 - D14 的 build 模式对齐与真实写链属 **P1-15b**（errata §6）。
 
+## 11. P1-17 remote createDataset 字段对齐（运行版 RAGFlow v1.0）
+
+Manager 在真实运行版上实测出 createDataset 的字段白名单后，P1-17 只改 remote adapter 的请求契约，
+P1-3 接口签名、mock fixture、Index Build 状态机与 build/verify 判据均不变。
+
+### 11.1 实现落点
+
+| 文件 | 变更 |
+|---|---|
+| `governance/src/integrations/ragflow-remote.ts` | `createDataset` body 精确为 `{name, parse_type:1, parser_id, permission:'me'}`；删除 `description`/`chunk_method`/`embedding_model`；新增 `parserId` 配置 + 构造期校验；`run='SUCCESS'` 按 `DONE` 处理 |
+| `governance/src/integrations/ragflow-adapter.ts` | 新增 `RAGFLOW_PARSER_ID`（默认 `naive`）映射与默认 Adapter 缓存键 |
+| `governance/test/p1-13-ragflow-remote.test.mjs` | body 精确 `deepEqual`；fake 复刻 101（extra inputs）/102（parser_id required）校验；`RAGFLOW_PARSER_ID` 默认/覆盖/非法；`SUCCESS` 别名；真实 doc/chunk 附加字段容错（20 条） |
+| `governance/test/p1-knowledge-ragflow-adapter.test.mjs` | 回归修复：P1-15 给 mock `calls` 增加 `getDataset` 后该断言未同步（HEAD 已红），补 `getDataset: 0` |
+| `docs/ops/p1-13-ragflow-remote-runbook.md` | 新增 §2.1「运行版 API 差异」、配置表、错误码 101/102 说明、D17-1..3 |
+
+### 11.2 字段事实（真机实测 → adapter）
+
+| 字段 | 运行版行为 | adapter |
+|---|---|---|
+| `name` | 接受 | 必发（确定性名，承载 tenant/asset/version/digest） |
+| `parse_type: 1` | 接受（BuiltIn） | 必发 |
+| `parser_id` | `parse_type=1` 时**必填**；缺 → `code 102` | 必发（默认 `naive`，`RAGFLOW_PARSER_ID` 覆盖） |
+| `permission: 'me'` | 接受 | 必发 |
+| `description` | `code 101 extra inputs are not permitted` | 不再发送 |
+| `chunk_method` | `code 101 extra inputs are not permitted` | 不再发送 |
+| `embedding_model` | **未验证** | 不发送（D17-1）；待探针确认后决定是否恢复为可选 |
+
+### 11.3 事实边界
+
+- 本卡**没有**发起真实 createDataset/upload/parse；字段结论来自 Manager 真机实测，本卡只做代码与 fake 对齐；
+- fake server 已复刻运行版的 101/102 校验，任何回退到 `description`/`chunk_method` 的改动都会让测试变红；
+- 真实写链、真实 `embedding_model`/`parser_id` 取值、ACL 真机：**NOT RUN**（runbook §9）。
+

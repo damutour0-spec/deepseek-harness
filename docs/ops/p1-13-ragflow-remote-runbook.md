@@ -1,8 +1,8 @@
 # P1-13 RAGFlow Remote Adapter Runbook（真实环境接入、mock/remote 切换、超时与排障）
 
-- 状态：**IMPLEMENTED（fake HTTP server 契约测试通过）；真实 RAGFlow 读联调由 Manager 部署后执行；
-  真实写（createDataset / uploadDocument / startIndexBuild）NOT RUN**
-- 日期：2026-11-26
+- 状态：**IMPLEMENTED（fake HTTP server 契约测试通过）；P1-17 已按真实运行版 API 校正 createDataset 字段；
+  真实 RAGFlow 读联调由 Manager 部署后执行；真实写（createDataset / uploadDocument / startIndexBuild）NOT RUN**
+- 日期：2026-11-26（P1-17 字段对齐同日更新）
 - 适用：`governance/src/integrations/ragflow-{types,adapter,remote,mock}.ts`、
   `governance/src/knowledge/**`（adapter 选择）、`deploy/docker-compose.prod.yml`、`governance/.env.example`
 - 契约/注记：[`phase2-p1-knowledge-model.md`](../contracts/phase2-p1-knowledge-model.md)、
@@ -10,7 +10,7 @@
   前序 runbook：[`p1-knowledge-ragflow-runbook.md`](./p1-knowledge-ragflow-runbook.md)
 - 上游 API：[RAGFlow v1.0.0 HTTP API](https://ragflow.io/docs/v1.0.0/http_api_reference)
 
-> **证据边界**：本卡只证明 adapter ↔ RAGFlow v1.0 HTTP 契约（fake HTTP server，17 条测试）。
+> **证据边界**：本卡只证明 adapter ↔ RAGFlow v1.0 HTTP 契约（fake HTTP server，20 条测试）。
 > 真实 RAGFlow 的 dataset/document/index/retrieve、ACL 真机、异步构建时序**全部 NOT RUN**；
 > 不得把 fake server 结果写成真实引擎验收。真实写操作由 Manager 在部署窗口单独执行并留证。
 
@@ -29,7 +29,7 @@
 | Adapter 方法 | RAGFlow HTTP | 关键请求 | 返回/规范化 |
 |---|---|---|---|
 | `getDataset`（P1-15 adopt） | `GET /api/v1/datasets?id=<id>`（分页兜底） + `GET /datasets/<id>/documents` | 只读；不传写参数 | `{engineDatasetId, name, description, documentCount, chunkCount, embeddingModel, engineIndexVersion:'ds-<12hex>', documents[]}`；不存在 404 `RAGFLOW_DATASET_NOT_FOUND`，空 409 `RAGFLOW_DATASET_EMPTY` |
-| `createDataset` | `GET /api/v1/datasets?name=` → `POST /api/v1/datasets` | `{name, description, permission:'me', parse_type:1, parser_id:'general', embedding_model?}` | `{engineDatasetId, engineIndexVersion:null}`；先按名查询实现幂等（同名不会被加 `(1)` 后缀） |
+| `createDataset` | `GET /api/v1/datasets?name=` → `POST /api/v1/datasets` | **`{name, parse_type:1, parser_id, permission:'me'}`（P1-17 运行版精确集；`parser_id` 默认 `naive`）** | `{engineDatasetId, engineIndexVersion:null}`；先按名查询实现幂等（同名不会被加 `(1)` 后缀） |
 | `uploadDocument` | `GET .../documents?name=` → `POST /api/v1/datasets/<id>/documents`（multipart `file`） | 文件名编码 `documentId/sourceId/sourceGeneration/aclRef`；正文来自 `document.content` | `{documentId, contentDigest, chunkCount}`；同名已存在则幂等返回 |
 | `startIndexBuild` | `GET .../documents` → `POST /api/v1/datasets/<id>/chunks` → 轮询 `GET .../documents` | `{document_ids:[<RAGFlow doc id>]}` | `{engineIndexVersion:'idx-<12hex>', status:BUILT/BUILDING, documentCount, chunkCount, builtAt}` |
 | `pollStatus` | `GET .../documents` | — | 全 `DONE`→`BUILT`；任一 `FAIL/CANCEL`→`FAILED`（reason 脱敏）；否则 `BUILDING` |
@@ -45,6 +45,47 @@
   （RAGFlow doc id + 解码 documentId + `chunk_count` + `run`）做确定性摘要，形如 `idx-<12hex>`；
   同一 dataset 状态 → 同一版本；dataset 增删文档或 chunk 数变化 → 版本变化（verify 会拒绝，属预期安全属性）。
 
+## 2.1 运行版 API 差异（P1-17，Manager 真机实测）
+
+Manager 在**真实 RAGFlow v1.0 运行版**上逐字段实测，adapter 已按下列事实校正；
+fake server 同步实现同样的校验，防止再次漂移（`test/p1-13-ragflow-remote.test.mjs`）。
+
+| 事实 | 实测结果 | adapter 处理 |
+|---|---|---|
+| createDataset 成功 body | `{"name":"...","parse_type":1,"parser_id":"naive","permission":"me"}` | 只发送这 4 个字段（`parser_id` 可配） |
+| 传 `description` | `code 101 extra inputs are not permitted: description` | **已删除**；溯源信息改由确定性 dataset 名承载 |
+| 传 `chunk_method` | `code 101 extra inputs are not permitted: chunk_method` | **已删除**；运行版用 `parser_id` 而非 `chunk_method` |
+| `parse_type=1`（BuiltIn）缺 `parser_id` | `code 102 parser_id is required when parse_type is BuiltIn` | `parser_id` **必填**，默认 `naive`，`RAGFLOW_PARSER_ID` 可覆盖 |
+| `embedding_model` | 运行版**未验证** | 暂不发送（用引擎/租户默认 embedding）；见 §8 D17-1 |
+| 上传 | `POST /api/v1/datasets/<id>/documents` multipart `file` 成功 | 不变（文件名编码 EAAGP 元数据） |
+| 触发解析 | `POST /api/v1/datasets/<id>/chunks` `{"document_ids":[...]}` 成功 | 不变（`code 106` 视为解析进行中） |
+| 检索 | `POST /api/v1/retrieval` 成功，命中在 `data.chunks` | 不变（`content`/`document_id`/`document_keyword`/`similarity`） |
+| 文档状态 | `run` 为 `UNSTART/RUNNING/DONE/FAIL` 字符串（探针脚本同时容忍 `SUCCESS`） | `SUCCESS` 按 `DONE` 处理；其它未知值仍按未完成（不把不确定当成功） |
+
+真机已建数据集：`eaagp-scenario-a`（id `de1d384e13404aeba04efa14754a619b`，4 文档 / 39 chunks），
+仅作只读 adopt 场景使用；adapter 的 createDataset 写路径**尚未**在真机执行。
+
+响应样例（真机字段集合，已脱敏；adapter 只依赖粗体字段）：
+
+```jsonc
+// POST /api/v1/datasets → 200（data 为对象）
+{ "code": 0, "data": { "id": "<dataset-id>", "name": "eaagp-...", "parse_type": 1,
+  "parser_id": "naive", "permission": "me", "document_count": 0, "chunk_count": 0 } }
+
+// POST /api/v1/datasets/<id>/documents → 200（data 为数组）
+{ "code": 0, "data": [{ "id": "<doc-id>", "name": "eaagp.<b64url>...pdf", "run": "UNSTART",
+  "chunk_count": 0, "size": 12345, "progress": 0, "parser_config": { } }] }
+
+// GET /api/v1/datasets/<id>/documents → 200（data.docs 数组 + total）
+{ "code": 0, "data": { "docs": [{ "id": "<doc-id>", "name": "eaagp...pdf", "run": "DONE",
+  "chunk_count": 12, "progress_msg": "" }], "total": 1 } }
+
+// POST /api/v1/retrieval → 200（命中在 data.chunks）
+{ "code": 0, "data": { "chunks": [{ "id": "<chunk-id>", "content": "...", "document_id": "<doc-id>",
+  "document_keyword": "eaagp...pdf", "similarity": 0.83, "term_similarity": 0.7,
+  "vector_similarity": 0.9 }], "doc_aggs": [], "total": 1 } }
+```
+
 ## 3. 配置（环境变量）
 
 | 变量 | 默认 | 说明 |
@@ -58,6 +99,11 @@
 | `RAGFLOW_INDEX_POLL_TIMEOUT_MS` | `60000` | `startIndexBuild` 内部轮询上限；超时返回 `BUILDING`（由治理侧 GET 继续观察） |
 | `RAGFLOW_INDEX_POLL_INTERVAL_MS` | `1000` | 解析状态轮询间隔 |
 | `RAGFLOW_RETRIEVE_SIMILARITY_THRESHOLD` | `0.2` | 检索相似度阈值（0..1） |
+| `RAGFLOW_PARSER_ID` | `naive` | **P1-17**：dataset 内置解析器（运行版 `parse_type=1` 必填）；须匹配 `^[A-Za-z0-9_-]{1,64}$`，非法值**构造期** 503 `RAGFLOW_ADAPTER_NOT_CONFIGURED`；参与默认 Adapter 缓存键 |
+
+> **注意（P1-17 文件边界）**：`deploy/docker-compose.prod.yml` 与 `governance/.env.example` 当前**尚未**列出
+> `RAGFLOW_PARSER_ID`，默认值 `naive` 生效；若需按语料选用其它 parser，需在部署变更中补该环境映射
+> （compose 是显式 `environment` 白名单，`.env.prod` 里的同名变量不会自动进入容器）。
 
 ### 3.1 SecretRef 解析（API Key）
 
@@ -86,6 +132,8 @@ RAGFLOW_TIMEOUT_MS=15000
 RAGFLOW_CONNECT_TIMEOUT_MS=5000
 RAGFLOW_INDEX_POLL_TIMEOUT_MS=60000
 RAGFLOW_INDEX_POLL_INTERVAL_MS=1000
+# P1-17：运行版 dataset 内置解析器（默认 naive；按知识库语料类型可改，须为引擎已注册的 parser）
+RAGFLOW_PARSER_ID=naive
 ```
 
 `deploy/docker-compose.prod.yml` 已把上述变量传给 `governance` 容器（默认 `remote`），并复用既有只读挂载
@@ -111,7 +159,7 @@ RAGFLOW_INDEX_POLL_INTERVAL_MS=1000
 | HTTP 5xx / 业务码 100、500、105、106 | `RAGFLOW_PROVIDER_UNAVAILABLE` | 503 | 引擎不可用；按部署告警处理 |
 | 连接/整体超时 | `RAGFLOW_PROVIDER_TIMEOUT` | 504 | `details.phase=connect\|request`；调大超时或检查网络 |
 | 非法/空 JSON、缺字段 | `RAGFLOW_RESPONSE_INVALID` | 502 | 版本不匹配或网关篡改；检查 RAGFlow 版本 |
-| 业务码 101/102/400 等 | `RAGFLOW_ARGUMENT_INVALID` | 422 | 请求参数问题（不含密钥） |
+| 业务码 101/102/400 等 | `RAGFLOW_ARGUMENT_INVALID` | 422 | 请求参数问题（不含密钥）；**101 = extra inputs are not permitted（字段不在运行版 schema）**，**102 = parser_id is required when parse_type is BuiltIn**（检查 `RAGFLOW_PARSER_ID` / 升级后的 adapter） |
 | 解析 `FAIL/CANCEL`、manifest 文档缺失 | `RAGFLOW_INDEX_BUILD_FAILED` | 409 | 看 `status_reason`（脱敏、≤500）；修复后新 build 重试 |
 
 - **429/5xx 不自动重试**：避免在治理写路径放大故障；调用方/运维按错误码与 `retryAfterMs` 退避；
@@ -168,11 +216,16 @@ docker compose -f docker-compose.prod.yml exec governance node -e '
 | D13-5 | dataset 必须**一个 Knowledge Version 一个**；数据集内出现非 EAAGP 编码文档时检索会跳过 | 复用/混用 dataset 会导致漏检或版本漂移 | 运维约束 + 后续 dataset 治理 |
 | D13-6 | 429/5xx 不自动重试 | 瞬时故障直接 fail-closed | 由调用方退避/告警处理 |
 | D13-7 | API Key 轮换需重启（构造期解析） | 轮换窗口有中断 | 后续可改懒解析或密钥管理器推送 |
+| D17-1 | 运行版 createDataset **未验证** `embedding_model`；为避免再次 `code 101`，adapter 暂不发送 | 新建 dataset 使用引擎/租户默认 embedding；`engineConfig.embeddingModelRef` 不体现在引擎侧 | 待 Manager 单次探针（带 `embedding_model` 创建 → 0 或 101）后，再决定是否加可选字段 |
+| D17-2 | 运行版 schema 用 `parser_id`（非 `chunk_method`），且**拒绝未知字段** | 升级 RAGFlow 后若字段改名，createDataset 会 422（`details.upstreamCode=101/102`） | 由 §2.1 真机矩阵与 fake 校验共同看守；变更需重新探针 |
+| D17-3 | `description` 被运行版拒绝，dataset 溯源信息只在确定性名称（tenant/asset/version/8hex）中 | 引擎侧看不到可读描述；治理侧 `engineDatasetId` ↔ build 记录仍是权威映射 | 若后续版本支持 `description`，再作为可选字段恢复 |
 
 ## 9. NOT RUN 声明
 
 - 真实 RAGFlow `createDataset` / `uploadDocument` / `startIndexBuild`（真实写）：**NOT RUN**；
+  P1-17 只把字段对齐到 Manager 已实测的成功 body，**没有**由本卡发起真实创建/上传/解析；
 - 真实 RAGFlow `pollStatus` / `retrieve`（真实只读）：**NOT RUN**（Manager 部署后执行，见 §6）；
+- 运行版 `embedding_model`、`description` 恢复、`parser_id` 取值（naive 之外的 parser）：**NOT RUN**（见 D17-1/D17-3）；
 - 真实 ACL 映射、异步构建时序、限流真机行为、密钥轮换：**NOT RUN**；
 - 生产部署与 `.env.prod` 实际变更：**NOT RUN**（本卡只改 compose 模板与文档）；
 - P1-9 真机验收、P1-5 Runtime Resolve 真机：**NOT RUN**。

@@ -1,5 +1,10 @@
 // EAAGP-PHASE2-P1 / P1-13：RAGFlow remote adapter 契约测试（fake HTTP server，**不连接真实 RAGFlow**）。
 //
+// P1-17 增补：`createDataset` body 与运行版 RAGFlow v1.0 **精确对齐**
+//   （`{name, parse_type:1, parser_id, permission:'me'}`；`description`/`chunk_method` 被引擎拒绝，
+//   缺 `parser_id` 被拒绝），`RAGFLOW_PARSER_ID`（默认 `naive`）配置与构造期校验，
+//   `run="SUCCESS"` 成功别名，以及真实 doc/chunk 响应附加字段的容错。
+//
 // 覆盖：
 //   1) 五方法 success 映射：createDataset / uploadDocument / startIndexBuild / pollStatus / retrieve；
 //   2) RAGFlow v1.0 请求细节：Bearer API Key、multipart 文件名编码、`/datasets/:id/chunks` 解析、
@@ -117,12 +122,19 @@ function applyParse(document, behavior, keyLeakInMessage) {
 }
 
 function stripDocument(document) {
+  // 真实运行版 `GET .../documents` 的 doc 对象包含这些附加字段（Manager 真机样例）；
+  // adapter 只依赖 id/name/run/chunk_count/progress_msg，其余字段必须被安全忽略。
   return {
     id: document.id,
     name: document.name,
     run: document.run,
     chunk_count: document.chunk_count,
     progress_msg: document.progress_msg,
+    size: document.size ?? 1024,
+    type: 'pdf',
+    progress: document.run === 'DONE' ? 1 : 0,
+    process_begin_at: '2026-11-26T12:00:00',
+    parser_config: { chunk_token_num: 512, delimiter: '\n' },
   };
 }
 
@@ -198,7 +210,29 @@ async function startFakeRagflow(options = {}) {
     }
     if (req.method === 'POST' && url.pathname === '/api/v1/datasets') {
       const payload = JSON.parse(body.toString('utf8') || '{}');
-      const dataset = { id: `ds-${state.nextId++}`, name: payload.name, description: payload.description ?? '' };
+      // 运行版 RAGFlow v1.0 的 dataset 创建校验（Manager 真机实测）：
+      //   未知字段 → code 101 `extra inputs are not permitted: <field>`；
+      //   parse_type=1（BuiltIn）缺 parser_id → code 102 `parser_id is required ...`。
+      // fake 对齐这两条，防止 adapter 再回退到 description/chunk_method。
+      const ALLOWED = new Set(['name', 'parse_type', 'parser_id', 'permission']);
+      const extra = Object.keys(payload).filter((key) => !ALLOWED.has(key));
+      if (extra.length) {
+        return json(res, 200, { code: 101, message: `extra inputs are not permitted: ${extra.join(', ')}` });
+      }
+      if (payload.parse_type === 1 && !payload.parser_id) {
+        return json(res, 200, { code: 102, message: 'parser_id is required when parse_type is BuiltIn' });
+      }
+      const dataset = {
+        id: `ds-${state.nextId++}`,
+        name: payload.name,
+        parse_type: payload.parse_type,
+        parser_id: payload.parser_id,
+        permission: payload.permission,
+        document_count: 0,
+        chunk_count: 0,
+        chunk_method: payload.parser_id,
+        create_time: 1764144000000,
+      };
       state.datasets.push(dataset);
       state.docs.set(dataset.id, []);
       return json(res, 200, { code: 0, data: dataset });
@@ -262,6 +296,14 @@ async function startFakeRagflow(options = {}) {
               document_id: document.id,
               document_keyword: document.name,
               similarity: chunk.similarity,
+              // 真实运行版 retrieval chunk 的附加字段（Manager 真机样例）：adapter 必须忽略。
+              docnm_kwd: document.name,
+              dataset_id: datasetId,
+              content_ltks: chunk.content.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' '),
+              term_similarity: chunk.similarity,
+              vector_similarity: chunk.similarity,
+              positions: [],
+              highlight: chunk.content,
             });
           }
         }
@@ -334,12 +376,15 @@ test('P1-13 createDataset：幂等按名查询、确定性可追溯命名、Bear
   const posts = fake.state.requests.filter((request) => request.method === 'POST' && request.path === '/api/v1/datasets');
   assert.equal(posts.length, 1);
   const body = JSON.parse(posts[0].body.toString('utf8'));
-  assert.equal(body.name, ragFlowDatasetName(input));
-  assert.equal(body.parse_type, 1);
-  assert.equal(body.parser_id, 'general');
-  assert.equal(body.permission, 'me');
-  assert.match(body.description, /tenant=tenant-a/);
-  assert.match(body.description, /version=knowledge\.mfg-craft-spec@1\.0\.0/);
+  // P1-17：运行版 RAGFlow v1.0 createDataset body 精确匹配（多/少字段都会被引擎拒绝）。
+  assert.deepEqual(body, {
+    name: ragFlowDatasetName(input),
+    parse_type: 1,
+    parser_id: 'naive',
+    permission: 'me',
+  });
+  assert.ok(!('description' in body), 'running build rejects description (code 101)');
+  assert.ok(!('chunk_method' in body), 'running build rejects chunk_method (code 101)');
   assert.ok(!posts[0].body.toString('utf8').includes(API_KEY), 'request body must not contain the API key');
 
   const second = await adapter.createDataset(input);
@@ -351,6 +396,69 @@ test('P1-13 createDataset：幂等按名查询、确定性可追溯命名、Bear
   );
   assert.match(ragFlowDatasetName(input), /^eaagp-tenant-a-knowledge-mfg-craft-spec-[a-z0-9-]+-[0-9a-f]{8}$/);
   assert.ok(ragFlowDatasetName(input).length <= 128);
+});
+
+test('P1-17 fake 对齐运行版：dataset 创建拒绝 description/chunk_method（101）与缺失 parser_id（102）', async (t) => {
+  const fake = await startFakeRagflow();
+  t.after(() => fake.close());
+  const post = (body) => fetch(`${fake.baseUrl}/api/v1/datasets`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${API_KEY}` },
+    body: JSON.stringify(body),
+  }).then((response) => response.json());
+
+  for (const legacy of [{ description: 'EAAGP knowledge dataset' }, { chunk_method: 'naive' }]) {
+    const rejected = await post({ name: 'eaagp-legacy-probe', parse_type: 1, parser_id: 'naive', permission: 'me', ...legacy });
+    assert.equal(rejected.code, 101);
+    assert.match(String(rejected.message), /extra inputs are not permitted/);
+    assert.ok(String(rejected.message).includes(Object.keys(legacy)[0]));
+  }
+  const missingParser = await post({ name: 'eaagp-missing-parser', parse_type: 1, permission: 'me' });
+  assert.equal(missingParser.code, 102);
+  assert.match(String(missingParser.message), /parser_id is required/);
+  assert.equal(fake.state.datasets.length, 0, 'rejected requests must not create datasets');
+});
+
+test('P1-17 RAGFLOW_PARSER_ID：默认 naive、可覆盖、非法值构造期 fail-closed', async (t) => {
+  const fake = await startFakeRagflow();
+  t.after(() => fake.close());
+
+  const defaulted = createRagFlowAdapterFromEnv({
+    RAGFLOW_MODE: 'remote',
+    RAGFLOW_BASE_URL: fake.baseUrl,
+    RAGFLOW_API_KEY_SECRET: 'env:TEST_RAGFLOW_API_KEY',
+    TEST_RAGFLOW_API_KEY: API_KEY,
+  });
+  assert.equal(defaulted.parserId, 'naive');
+
+  const custom = createRagFlowAdapterFromEnv({
+    RAGFLOW_MODE: 'remote',
+    RAGFLOW_BASE_URL: fake.baseUrl,
+    RAGFLOW_API_KEY_SECRET: 'env:TEST_RAGFLOW_API_KEY',
+    TEST_RAGFLOW_API_KEY: API_KEY,
+    RAGFLOW_PARSER_ID: 'qa',
+  });
+  assert.equal(custom.parserId, 'qa');
+  await custom.createDataset(datasetInput({ assetVersionId: 'knowledge.mfg-craft-spec@1.0.1' }));
+  const post = fake.state.requests.find((request) => request.method === 'POST' && request.path === '/api/v1/datasets');
+  assert.equal(JSON.parse(post.body.toString('utf8')).parser_id, 'qa', 'RAGFLOW_PARSER_ID must reach the engine body');
+
+  for (const bad of ['bad parser', 'a'.repeat(65), 'naive;drop']) {
+    assert.throws(
+      () => new RemoteRagFlowAdapter({ baseUrl: fake.baseUrl, apiKeySecret: API_KEY, parserId: bad }),
+      (error) => error.code === 'RAGFLOW_ADAPTER_NOT_CONFIGURED' && error.status === 503,
+      `invalid parser id ${JSON.stringify(bad)} must be rejected at construction`,
+    );
+  }
+  assert.throws(
+    () => createRagFlowAdapterFromEnv({
+      RAGFLOW_MODE: 'remote',
+      RAGFLOW_API_KEY_SECRET: 'env:TEST_RAGFLOW_API_KEY',
+      TEST_RAGFLOW_API_KEY: API_KEY,
+      RAGFLOW_PARSER_ID: 'bad parser',
+    }),
+    (error) => error.code === 'RAGFLOW_ADAPTER_NOT_CONFIGURED',
+  );
 });
 
 // ==================== 2. uploadDocument ====================
@@ -515,6 +623,25 @@ test('P1-13 pollStatus：FAIL → FAILED，reason 脱敏（上游泄漏的 API K
   assert.equal(polled.engineIndexVersion, null);
   assert.ok(String(polled.reason).includes('[REDACTED]'), 'upstream message must be redacted');
   assert.ok(!String(polled.reason).includes(API_KEY));
+});
+
+test('P1-17 pollStatus：运行版 run="SUCCESS" 视为 DONE（成功别名），未知值仍不当作完成', async (t) => {
+  const fake = await startFakeRagflow();
+  t.after(() => fake.close());
+  const adapter = adapterFor(fake);
+  const dataset = await adapter.createDataset(datasetInput());
+  await adapter.uploadDocument({ engineDatasetId: dataset.engineDatasetId, document: documentInput({ content: 'alpha one' }) });
+
+  const records = fake.state.docs.get(dataset.engineDatasetId);
+  records[0].run = 'SUCCESS';
+  records[0].chunk_count = 1;
+  const success = await adapter.pollStatus({ engineDatasetId: dataset.engineDatasetId, engineIndexVersion: null });
+  assert.equal(success.status, 'BUILT', 'run=SUCCESS must converge to BUILT');
+  assert.match(String(success.engineIndexVersion), /^idx-[0-9a-f]{12}$/);
+
+  records[0].run = 'PARSE_MYSTERY';
+  const unknown = await adapter.pollStatus({ engineDatasetId: dataset.engineDatasetId, engineIndexVersion: null });
+  assert.equal(unknown.status, 'BUILDING', 'unknown run values must never be treated as DONE');
 });
 
 test('P1-13 startIndexBuild：manifest 文档未上传 → INDEX_BUILD_FAILED 且不触发解析', async (t) => {

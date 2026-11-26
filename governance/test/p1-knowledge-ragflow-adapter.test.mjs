@@ -77,7 +77,10 @@ test('mock 确定性：同输入 → 同 datasetId/indexVersion/chunk 顺序，�
   assert.equal(a.started.status, 'BUILT');
   assert.equal(a.started.documentCount, 2);
   assert.equal(a.started.chunkCount, 5);
-  assert.deepEqual(first.calls, { createDataset: 1, uploadDocument: 2, startIndexBuild: 1, pollStatus: 0, retrieve: 0 });
+  // P1-15 起 mock calls 增加 getDataset 计数（P1-17 回归修复：P1-15 提交漏改此断言）。
+  assert.deepEqual(first.calls, {
+    getDataset: 0, createDataset: 1, uploadDocument: 2, startIndexBuild: 1, pollStatus: 0, retrieve: 0,
+  });
 
   const polled = await first.pollStatus({ engineDatasetId: a.dataset.engineDatasetId, engineIndexVersion: a.started.engineIndexVersion });
   assert.equal(polled.status, 'BUILT');

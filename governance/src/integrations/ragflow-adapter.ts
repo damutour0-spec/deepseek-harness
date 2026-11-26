@@ -16,6 +16,7 @@
  *   | RAGFLOW_TIMEOUT_MS / RAGFLOW_CONNECT_TIMEOUT_MS | — | 15000 / 5000 |
  *   | RAGFLOW_INDEX_POLL_TIMEOUT_MS / RAGFLOW_INDEX_POLL_INTERVAL_MS | — | 60000 / 1000 |
  *   | RAGFLOW_RETRIEVE_SIMILARITY_THRESHOLD | — | 0.2 |
+ *   | RAGFLOW_PARSER_ID | — | naive（P1-17：运行版 `parse_type=1` 必填的内置解析器） |
  *   | RAGFLOW_PROVIDER_REF | — | ragflow-provider@1.0.0 |
  *
  * 凭证：工厂只把 SecretRef 字符串传给 Adapter；`file:`/`env:` 由 Adapter 在构造期解析，
@@ -73,6 +74,7 @@ export function createRagFlowAdapterFromEnv(
       indexPollTimeoutMs: positiveInt(env.RAGFLOW_INDEX_POLL_TIMEOUT_MS, RAGFLOW_REMOTE_DEFAULTS.indexPollTimeoutMs),
       indexPollIntervalMs: positiveInt(env.RAGFLOW_INDEX_POLL_INTERVAL_MS, RAGFLOW_REMOTE_DEFAULTS.indexPollIntervalMs),
       similarityThreshold: threshold(env.RAGFLOW_RETRIEVE_SIMILARITY_THRESHOLD),
+      parserId: String(env.RAGFLOW_PARSER_ID ?? '').trim() || undefined,
     });
   }
   throw new RagFlowError(RAGFLOW_ERROR_CODES.ADAPTER_MODE_INVALID, 422,
@@ -113,6 +115,7 @@ export function defaultRagFlowAdapter(
     String(env.RAGFLOW_INDEX_POLL_TIMEOUT_MS ?? '').trim(),
     String(env.RAGFLOW_INDEX_POLL_INTERVAL_MS ?? '').trim(),
     String(env.RAGFLOW_RETRIEVE_SIMILARITY_THRESHOLD ?? '').trim(),
+    String(env.RAGFLOW_PARSER_ID ?? '').trim(),
     options.failCreateDataset ? 'failCreate' : '',
     options.failIndexBuild ? 'failIndex' : '',
   ].join('|');
