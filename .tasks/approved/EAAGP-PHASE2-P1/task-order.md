@@ -150,3 +150,4 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
   2. HEAD 缺重复 freeze→409（证据依赖工作区未提交改动）
 - MEDIUM：freeze 幂等语义、providerRef 正则与示例矛盾、Context Studio 总是过 PDP（行为变化）、validate 端点 skeleton:true/宽松 schema
 - 放行：P1-10 接线 + 提交 409 映射 + Architect errata + 追认 PDP 变化 + 干净树复跑
+| 2026-11-26 | HUMAN DECISION | Human | **D-A/D-B 由 Human 准备环境**：RAGFlow（D-A）与 QMS 环境+场景（D-B）由 Human 准备；P1-9 计划 v0.1 已建档（`docs/planning/EAAGP-PHASE2-P1-9-验收计划-v0.1.md`），含环境信息清单/验收判据/无环境时 NOT RUN 口径。其余 D-C..D-J（部署窗口/节点升级/enforce/轮换/订阅灰度/RIT）待后续决策 |
