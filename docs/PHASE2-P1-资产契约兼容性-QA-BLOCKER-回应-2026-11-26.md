@@ -69,6 +69,7 @@ cd governance
 - knowledge：`POST /api/v1/asset-types/knowledge/validate` + `schemaVersion:'eaagp.knowledge/v2'` → 200 `validatorId='eaagp.knowledge-validation/v2'`、`valid:true`、`skeleton:false`、`contentDigest` == 冻结写入的 `asset_version.content_digest`（AC-VAL-01）。
 - context：`POST /api/v1/asset-types/context/validate`（content 为真实 `eaagp.context/v1` 版本内容）→ 200 `validatorId='eaagp.context-validation/v1'`、`skeleton:false`（AC-VAL-03）。
 - 负向：422 `ASSET_TYPE_CONTENT_INVALID` + `details.domainCode`（`KNOWLEDGE_CONTENT_INVALID` / `CONTEXT_PROVIDER_DECLARATION_INVALID` / `CONTEXT_PROVIDER_REF_MISMATCH` / `SECRET_CONTENT_DETECTED`）、`details.skeleton:false`（AC-VAL-02/04）。
+- `contentDigest` 口径：knowledge 为归一化内容的契约 §4.3 digest（若省略 count/sourceDigest，freeze 会用 manifest 行复算，最终以 freeze 为准；AC-VAL-01 用完整声明内容验证与冻结值逐字相等）；context 为 `digestContent(content)`（与 freeze 同函数）。
 - schema：v63 后两行 `additionalProperties:false`、`x-p02-skeleton:false`、必填完整、`x-p1-validator` 与 `validator_id` 一致；P0 `eaagp.knowledge/v1` 仍 `skeleton:true` 只读（AC-VAL-05）。
 - **注意**：`asset_type.schema_version` 指针仍为 `eaagp.knowledge/v1`。复验 knowledge 时必须显式传 `schemaVersion:'eaagp.knowledge/v2'`（或 content 自带该版本），否则按 P0 骨架返回 `skeleton:true`——这是历史只读兼容，不是 P1 路径。
 

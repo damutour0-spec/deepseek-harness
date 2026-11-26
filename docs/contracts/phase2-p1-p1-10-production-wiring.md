@@ -84,6 +84,8 @@
 - knowledge：`KNOWLEDGE_CONTENT_INVALID`（未知顶层键、禁止内联正文/chunk/向量、缺 `documentManifest.artifactDigest` 等）、`ASSET_TYPE_CONTENT_TOO_LARGE`；
 - context：`CONTEXT_PROVIDER_DECLARATION_INVALID`（schemaVersion/delivery/accessScope/未知键/sections）、`CONTEXT_PROVIDER_REF_MISMATCH`（`provider.providerRef ≠ providerRef`）、`CONTEXT_PROVIDER_KIND_INVALID`、`CONTEXT_FRESHNESS_INVALID`、`SECRET_CONTENT_DETECTED`（明文 secret 键）。
 
+> `contentDigest` 口径：knowledge 返回**归一化内容**的契约 §4.3 digest；若客户端省略 `sourceSnapshot.sourceDigest` 或 `documentManifest.documentCount/chunkCount`，freeze 会用 `documentManifestLines` 复算后重新计算 digest，因此最终以 freeze 写入值为准。AC-VAL-01 用"完整声明"内容验证 `validate.contentDigest == asset_version.content_digest`。context 返回 `digestContent(content)`，与 `contextProviderContentDigest`（freeze 同函数）一致。
+
 ### 4.2 迁移 v63（同版本一次性收紧）
 
 - 只 `UPDATE` 两行：`('knowledge','eaagp.knowledge/v2')`、`('context','eaagp.context/v1')`；
