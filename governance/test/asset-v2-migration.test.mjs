@@ -8,7 +8,7 @@
 //   4) 迁移可重入：v53 连续重复应用两次，种子不重复、投影不被二次改写；
 //   5) 有界 JSONB / 唯一键（幂等键、permission 生效行、artifact 内容寻址）约束生效；
 //   6) 无第二套 Catalog/Registry 表（P0-1 §5.4 禁止项）。
-// 只应用一次全量迁移（不含 v53）→ 插入旧数据夹具 → 应用 v53 → 再重复应用 v53；不写 `.tasks/`、不 commit。
+// 只应用 v53 之前登记的全量迁移 → 插入旧数据夹具 → 应用 v53 → 再重复应用 v53；不写 `.tasks/`、不 commit。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
@@ -82,12 +82,14 @@ before(async () => {
   await client.connect();
 
   const { migrations } = await import('../db/migrations.mjs');
-  assert.ok(migrations.includes(V53), 'P0-2 migration must be registered in db/migrations.mjs');
-  // P1-2 的 v58 依赖 v53 已建立的 asset_type* 表，不能在 v53 之前应用；本测试只验证 v53，
-  // 因此先排除 v53 及其后置 P1 迁移（v58 的注册/回填由 p1-tool-asset-v2.test.mjs 覆盖）。
-  const P1_MIGRATIONS = new Set(['migration-v58-p1-asset-types.sql']);
-  // 1. 先应用 P0-2 之前的全量迁移（模拟生产存量库）。
-  await applyFiles(client, migrations.filter((file) => file !== V53 && !P1_MIGRATIONS.has(file)));
+  const v53Index = migrations.indexOf(V53);
+  assert.ok(v53Index > 0, 'P0-2 migration must be registered in db/migrations.mjs');
+  // v53 之后登记的迁移（P1 v58–v63）依赖 v53 建立的 asset_type* 表，不能先于 v53 应用；
+  // 其中 v58/v63 还会写入 asset_type_schema 行，干扰本测试对 P0 种子/骨架计数的断言。
+  // 本测试只验证 v53，因此只应用 v53 之前登记的全量迁移（模拟生产存量库），
+  // v58–v63 的注册/回填由 p1-tool-asset-v2.test.mjs 等专项测试按 migrations.mjs 顺序覆盖。
+  // 1. 先应用 P0-2 之前的迁移。
+  await applyFiles(client, migrations.slice(0, v53Index));
 
   // 2. 旧数据夹具（迁移前形态：只有 kind/eval_status/status，没有 lifecycle_state）。
   await client.query(`INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, current_version)
