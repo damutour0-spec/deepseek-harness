@@ -62,3 +62,15 @@
   1. 退役/删除旧测试 Assignment（controlled），使节点收敛到 `rel.1795746714033`；
   2. 把 QMS 工具并入既有 Release（重建 RolePackage/Release/Manifest/Listing/Grant/Session 链）
 - 当前 TaskRun 未创建；`tool_invocations` 无 QMS 行（预期）
+
+## 10.4 网关 QMS 白名单 + 真机调用进展（2026-11-27 12:02）
+- Human 批准：`GATEWAY_MCP_ALLOW=erp:*,qms:*`（原 `erp:*`）；备份 `/opt/eaagp/backups/env.prod.gateway-qms-20261127-115753`；重启 governance 健康 200
+- TaskRun `run.1795751900423`（session `ses.1795751406585.77c61748`/lease `lease.1795751406585.f7f7cff5`）→ 节点执行
+- Agent 已调用 `mcp__qms__qms_search_quality_records_1fd2ccbc2400`：
+  - 首次（配置前）：`denied by gateway policy`（`erp:*` 不含 qms）
+  - 配置后：请求到达 `POST /api/v1/integrations/qms/mcp`（HTTP 200/202），但工具返回
+    `TOOL_NOT_IN_ROLE_PACKAGE: QMS tool calls require a server-verified SessionManifest and a TaskRun (x-eaagp-session-id / x-eaagp-task-id)` `reasonCode=SESSION_REQUIRED`
+  - 即 **sessionId/taskId 头未随 DSH MCP 客户端到达治理面**（node 任务上下文 env 注入未生效/未传）
+- 结果：`tool_invocations` 仍 0；TaskRun `AWAITING_REVIEW`
+- 结论：最后缺陷定位在 **node-agent QMS 任务上下文 env → DSH MCP headers**（P1-16/P1-19 联调），非治理面/工具链
+- 待办：P1-21（node 侧修复 + 重新打包/升级）后重跑
