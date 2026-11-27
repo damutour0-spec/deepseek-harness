@@ -1,0 +1,30 @@
+# Ops 文档索引（P0/P1）
+
+> 维护规则：新增 Ops 报告/任务卡后在此登记；本索引是任务卡与生产操作证据的入口。
+> 保留期限：P1 验收期证据至少保留至 **2026-12-31**（或 Human 另行指定）；测试资产处置见 `p1-retained-test-assets-registry.md`。
+
+## P1（二期 P1）
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-11-27 | [p1-21-qms-e2e-evidence.md](p1-21-qms-e2e-evidence.md) | QMS 真机 E2E、G1/G2、Listing 下架、QA 复核补充 |
+| 2026-11-27 | [p1-21-qms-session-context.md](p1-21-qms-session-context.md) | 节点 QMS TaskRun 会话上下文根因/修复/升级/回滚 |
+| 2026-11-27 | [node-task-0007-qms-context-p1-21.md](node-task-0007-qms-context-p1-21.md) | 节点包 1.0.0-p1-21 升级卡（已执行 SUCCESS） |
+| 2026-11-27 | [node-task-0006-qms-mcp-enable.md](node-task-0006-qms-mcp-enable.md) | 节点 QMS MCP 启用卡（已执行） |
+| 2026-11-27 | [p1-20-scenario-b-e2e-execution.md](p1-20-scenario-b-e2e-execution.md) | 场景 B 执行记录（含 BuildArtifact 工具闭包偏差） |
+| 2026-11-27 | [2026-11-27-scenario-a-and-tool-v1.0.1.md](2026-11-27-scenario-a-and-tool-v1.0.1.md) | 场景 A adopt + Tool v1.0.1 冻结 |
+| 2026-11-27 | [2026-11-27-rit-key-provision.md](2026-11-27-rit-key-provision.md) | RIT 签名密钥 provisioning |
+| 2026-11-27 | [2026-11-27-mkt-listing-window.md](2026-11-27-mkt-listing-window.md) | 受控 Listing 窗口记录 |
+| 2026-11-26 | [2026-11-26-p1-real-adapter-deploy-verify.md](2026-11-26-p1-real-adapter-deploy-verify.md) | P1 真实适配器部署/只读验证 |
+| 2026-11-26 | [2026-11-26-node-attestation-repair.md](2026-11-26-node-attestation-repair.md) | 节点 attestation 修复 |
+| 2026-11-27 | [p1-retained-test-assets-registry.md](p1-retained-test-assets-registry.md) | **保留测试资产登记**（处置证据/保留期限/责任） |
+| 2026-11-26 | [p1-rollout-plan-d-d-to-d-j.md](p1-rollout-plan-d-d-to-d-j.md) | D-D..D-J 切换计划 |
+
+## P0（二期 P0）
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-11-25 | [../planning/EAAGP-PHASE2-P0-验收报告-2026-11-25.md](../planning/EAAGP-PHASE2-P0-验收报告-2026-11-25.md) | P0 结项验收 |
+| 2026-11-25 | [../PHASE2-P0-7-真机验收证据-2026-11-25.md](../PHASE2-P0-7-真机验收证据-2026-11-25.md) | P0-7 真机证据包 |
+
+## 节点卡
+- 0001 publish / 0002 包升级修复 / 0003 attestation 修复 / 0004 secrets 迁移 / 0005 RIT / 0006 QMS MCP / **0007 QMS 上下文修复（已执行）**
+- 待建：0008 D-G Machine 级 `RESIDENT_CONFIG` + 开机任务复核（Human 窗口）

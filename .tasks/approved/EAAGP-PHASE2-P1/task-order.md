@@ -212,3 +212,29 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 | 2026-11-27 | LISTING 下架 | Manager | 4 个测试 Listing → UNLISTED（TEST_FIXTURE_APPROVAL）；v4 Grant 同步 REVOKED；ACTIVE Grant=0、PUBLISHED Listing=0、policy=0 |
 | 2026-11-27 | QA | QA Agent | **独立复核 PASS WITH GAPS**：11 项断言成立、无残留授权路径；残留：unlist actor 审计缺失（已补 backfill 审计）、activation_state 偏差（已对齐）、PENDING 夹具（已 REVOKED）、规则未实测触发（后续用例） |
 | 2026-11-27 | 归档 | Manager | **场景 B 技术验证完成、生产未准入**：`docs/planning/EAAGP-PHASE2-P1-场景B收口-2026-11-27.md`；四眼审批未实现（requiredApproverCount=1），QMS 保持默认拒绝 |
+
+## 16. P1 纠偏优先级与阶段关闭（2026-11-27，Human 指示）
+
+Human 指示原文要点：按 5 项纠偏优先级核查是否存在、有则加入，把能完成的逐步完成，关闭 P1。以下为逐项核查与处置。
+
+| 优先级 | 纠偏项 | 核查结果 | 处置状态 | 证据/卡 |
+|---|---|---|---|---|
+| 1 | **关闭 P1-21**（节点上下文→DSH MCP headers；真实数据/版本/digest/PERMIT/审计/负向路径） | 已具备：正向 `run.1795756794099` SUCCEEDED/PERMIT/3 条真实记录；修复 `36c8a20` + `17b1056`；负向：SESSION_REQUIRED、GRANT_CAPABILITY_MISSING、DATA_SCOPE_MISSING、GRANT_REVOKED、NO_MATCHING_POLICY 均有真机证据 | ✅ **P1-21 CLOSED** | `docs/ops/p1-21-qms-e2e-evidence.md`；节点卡 0007 |
+| 2 | **补齐场景 A 会话链**（不得以检索探针代替 Runtime Resolve/完整业务验收） | **缺口存在**：当前仅有 adopt build + retrieve 探针；无 Knowledge Entry → SessionManifest → Runtime Resolve → 任务使用的完整链 | ⏳ **P1-C1 新卡（NOT RUN）**：Architect 定义场景 A 岗位包/Manifest；QA 出验收脚本；执行完整链 | 计划见 `docs/planning/EAAGP-PHASE2-P1-9-验收计划-v0.1.md` |
+| 3 | **BuildArtifact 工具闭包偏差**（无 ontology 岗位包 `dependency_manifest.tools` 缺失） | **偏差存在**：`v1.ts` 仅 `assets.ontologies` 有值时写 `buildOntologyDependencyManifest`；`docs/ops/p1-20-scenario-b-e2e-execution.md` §10.1 已记录 | ⏳ **P1-C2 新卡（OPEN）**：Architect 冻结 `dependency_manifest.tools` 契约（与 tool-delivery schema 对齐）；最小修复 `POST /build-artifacts` + 回归（含 content_digest 兼容策略）；不得长期口头例外 | 偏差记录 §10.1；`governance/src/v1.ts:377`；`governance/src/tools/tool-delivery.ts` |
+| 4 | **分项关闭切换遗留** | D-G：PARTIAL（Machine 级 `RESIDENT_CONFIG`/开机复核待节点）；**D-F：已完成显式 `LEASE_ENFORCEMENT=enforce`**（2026-11-27，backup env sha `a0c5b3cd…`→`044eb636…`，healthz=200）；D-H：BLOCKED（ERP 管理员改密+SecretRef）；D-I：PENDING（验收租户 required=true/生产 false）；D-J：PENDING（RIT `RUNTIME_IDENTITY_MODE` 仍默认 shadow；签发成功≠enforce） | D-F ✅；D-G ⏳（节点卡 0008）；D-H ⛔；D-I ⏳；D-J ⏳（P1-C3/C4） | `docs/ops/p1-rollout-plan-d-d-to-d-j.md` |
+| 5 | **当前状态投影 + 测试资产治理** | **缺口存在**：Ops 报告未统一索引；保留测试 Listing/Grant/Session/Assignment 无处置登记 | ✅ **已完成**：新增 `docs/ops/README.md`（Ops 索引）+ `docs/ops/p1-retained-test-assets-registry.md`（保留期限至 2026-12-31、处置证据、清理责任人） | 两文档已提交 |
+
+### 16.1 阶段关闭声明
+- **P1 技术/部署阶段：CLOSED**（2026-11-27，Human 指示；代码 P1-1..P1-11 + task-90/91/94/100/101/102 ACCEPTED；D-D 已部署 v58–v63；场景 A/B 技术证据、P1-21 关闭、G1/G2/unlist 收口、QA PASS WITH GAPS）。
+- **生产准入：NOT ADMITTED**：真实四眼未实现（`requiredApproverCount=1`）；QMS 工具门保持默认拒绝（`policy=0`）；测试审批/Grant/Listing 均不得作为生产授权。
+- P1 关闭**不表示** P1-C1..C5 已完成；上述 Post-P1 必办项按优先级继续，完成前不得宣称“场景 A 业务验收通过”或“生产准入通过”。
+
+### 16.2 Post-P1 必办卡（P1-C）
+| 卡 | 内容 | 负责 | 出口 |
+|---|---|---|---|
+| P1-C1 | 场景 A 完整会话链（Knowledge→RolePackage→BuildArtifact→ReleaseManifest→SessionManifest→Runtime Resolve→任务使用） | Architect + QA | 真机证据 + QA 独立验收 |
+| P1-C2 | BuildArtifact `dependency_manifest.tools` 契约冻结 + 最小修复 + 回归 | Architect + Developer | 契约 ADR/errata + 测试 + 新构建产物含 tools |
+| P1-C3 | D-G Machine 级 `RESIDENT_CONFIG` + 开机任务复核 | Human + Manager | 节点卡 0008 报告 SUCCESS |
+| P1-C4 | D-I 验收租户配置、D-J RIT enforce、D-H ERP SSH 口令轮换 | Manager/Human | 分项验收记录 |
+| P1-C5 | 审计/代码缺口：Listing unlist actor 审计、publish authz 误标、`PUBLISHED_LISTING_APPROVAL_STALE` 回归 | Developer + QA | 代码修复 + 用例 |
