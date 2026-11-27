@@ -24,6 +24,8 @@ export const QMS_MCP_TOKEN_FILE_ENV = 'QMS_MCP_TOKEN_FILE';
 /** 每任务会话/任务上下文（只放引用 id，不放授权结论；治理面仍以签名 Manifest 为准）。 */
 export const QMS_MCP_SESSION_ID_ENV = 'QMS_MCP_SESSION_ID';
 export const QMS_MCP_TASK_ID_ENV = 'QMS_MCP_TASK_ID';
+/** P1-21：会话/任务引用缺失标记（缺项名，不含值）；非空即表示本次不得注册 QMS 工具。 */
+export const QMS_MCP_CONTEXT_MISSING_ENV = 'QMS_MCP_CONTEXT_MISSING';
 export const QMS_SESSION_ID_HEADER = 'x-eaagp-session-id';
 export const QMS_TASK_ID_HEADER = 'x-eaagp-task-id';
 
@@ -273,12 +275,18 @@ export function qmsMcpPatchRows(registration) {
 /**
  * 每任务会话/任务上下文 env 片段（只在该次 QMS 已注册时提供）。
  * 治理面用它们定位 SessionManifest/TaskRun；值不是授权结论，校验失败即 DENY。
+ * P1-21：缺任一引用时额外写 `QMS_MCP_CONTEXT_MISSING`（缺项名，不含值）——
+ * 节点据此不注册 QMS 工具、不发送无归属请求（fail-closed）。
  */
 export function qmsMcpTaskContextEnv(registration, input = {}) {
   if (!registration || registration.state !== 'registered') return {};
+  const sessionId = String(input.sessionId ?? '').trim();
+  const taskId = String(input.taskId ?? '').trim();
+  const missing = [sessionId ? null : 'sessionId', taskId ? null : 'taskId'].filter(Boolean);
   return {
-    [QMS_MCP_SESSION_ID_ENV]: String(input.sessionId ?? ''),
-    [QMS_MCP_TASK_ID_ENV]: String(input.taskId ?? ''),
+    [QMS_MCP_SESSION_ID_ENV]: sessionId,
+    [QMS_MCP_TASK_ID_ENV]: taskId,
+    [QMS_MCP_CONTEXT_MISSING_ENV]: missing.join(','),
   };
 }
 

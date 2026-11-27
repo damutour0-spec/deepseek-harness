@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   QMS_MCP_PUBLIC_TOOL_NAMES,
   QMS_MCP_SESSION_ID_ENV,
+  QMS_MCP_CONTEXT_MISSING_ENV,
   QMS_MCP_TASK_ID_ENV,
   QMS_MCP_TOOL_NAMES,
   QMS_SESSION_ID_HEADER,
@@ -90,12 +91,14 @@ test('P1-16：工作流每任务只注入 session/task 引用（未注册时不�
   assert.deepEqual(qmsMcpTaskContextEnv(registration, { sessionId: 'ses.qms.1', taskId: 'run.qms.1' }), {
     [QMS_MCP_SESSION_ID_ENV]: 'ses.qms.1',
     [QMS_MCP_TASK_ID_ENV]: 'run.qms.1',
+    [QMS_MCP_CONTEXT_MISSING_ENV]: '',
   });
   assert.deepEqual(qmsMcpTaskContextEnv(resolveQmsMcpRegistration({}), { sessionId: 's', taskId: 't' }), {});
   // 缺失值保持空串（治理面按「无声明」处理 → DENY，不会伪造归属）。
   assert.deepEqual(qmsMcpTaskContextEnv(registration), {
     [QMS_MCP_SESSION_ID_ENV]: '',
     [QMS_MCP_TASK_ID_ENV]: '',
+    [QMS_MCP_CONTEXT_MISSING_ENV]: 'sessionId,taskId',
   });
 });
 

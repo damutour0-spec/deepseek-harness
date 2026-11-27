@@ -44,6 +44,8 @@ const NODE_AGENT_FILES = [
   'transport.mjs',
   'erp-mcp.mjs',
   'qms-mcp.mjs',
+  'qms-task-context.mjs',
+  'qms-task-patch.mjs',
   'gateway-token.mjs',
   'rit.mjs',
   'ontology-agent-index.mjs',

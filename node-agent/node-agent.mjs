@@ -24,6 +24,8 @@ import {
   qmsMcpTaskContextEnv,
   resolveQmsMcpRegistration,
 } from './qms-mcp.mjs';
+import { removeTaskPatch, writeQmsTaskPatch } from './qms-task-patch.mjs';
+import { describeQmsTaskContext, resolveQmsTaskContext } from './qms-task-context.mjs';
 import { describeGatewayTokenState, gatewayTokenSpawnEnv, resolveGatewayToken } from './gateway-token.mjs';
 // P1-19：节点 RIT 客户端（mTLS 取 token / 内存缓存 / 到期前刷新 / 失败退避 / scope 过滤）。
 import {
@@ -1033,13 +1035,31 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
     : {};
   // P1-16：QMS token + 本次任务会话/任务归属（只放引用 id；授权仍由治理面签名 Manifest 判定）。
   // 每任务一个 DSH 子进程，因此 env 天然是任务级上下文。
+  // P1-21：本次 spawn 的 QMS 会话/任务上下文（executeTask 解析后传入；激活期无上下文）。
+  const qmsTaskContext = {
+    sessionId: String(options.qmsContext?.sessionId ?? options.sessionId ?? ''),
+    taskId: String(options.qmsContext?.taskId ?? options.taskId ?? ''),
+  };
   const qmsMcpEnv = activeQmsMcp?.state === 'registered'
     ? {
       ...(RIT_CONFIG.enabled ? stripRitTokens(activeQmsMcp.dshEnv) : activeQmsMcp.dshEnv),
-      // 激活期（无会话/任务）只注入 token；会话/任务留空 → 治理面按「无声明」fail-closed。
-      ...qmsMcpTaskContextEnv(activeQmsMcp, { sessionId: options.sessionId, taskId: options.taskId }),
+      // 缺会话/任务引用时 env 为空且带 QMS_MCP_CONTEXT_MISSING 标记；任务级 patch 同时移除
+      // QMS 行，因此本次既不会注册 QMS 工具、也不会发出无归属请求（fail-closed）。
+      ...qmsMcpTaskContextEnv(activeQmsMcp, qmsTaskContext),
     }
     : {};
+  // P1-21：任务级 patch —— 上下文完整则显式写 x-eaagp-session-id/task-id；缺失则移除 QMS 行
+  // （工具不注册，绝不发送无归属请求）。激活期（无任务）不做任务级 patch，保持既有基线。
+  const qmsTaskPatch = activeQmsMcp?.state === 'registered' && runtimeArtifact && key !== '__activation__'
+    ? writeQmsTaskPatch({
+      artifactDir: artifactDirectory(runtimeArtifact.id),
+      sessionId: qmsTaskContext.sessionId,
+      taskId: qmsTaskContext.taskId,
+      taskKey: key,
+      cli,
+    })
+    : null;
+
   // P0-7 / task-77：permission-pep 的 /gateway/mcp/check Bearer token 只注入 DSH 子进程 env
   // （受控 env 或 DSH_MCP_GATEWAY_TOKEN_FILE 内容），不落 patch/日志；缺失时一次性告警后继续启动，
   // 由 PEP fail-closed 拒绝 MCP 工具调用。
@@ -1062,7 +1082,10 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
   });
   // task-51：诊断默认静默；NODE_AGENT_DEBUG=1 只输出命令/路径/白名单 env（不含令牌或证书内容）。
   debugLog(`spawn DSH key=${key} command=${cli} cwd=${process.cwd()} args=${JSON.stringify(args)} env=${JSON.stringify(debugSafeEnv(spawnOptions.env))}`);
-  const child = spawn(dshCommand(cli), args, spawnOptions);
+  if (qmsTaskPatch?.mode === 'fail-closed') {
+    console.warn(`[node-agent] DSH 会话 key=${key} 缺 QMS 会话上下文：已移除 QMS 工具注册（fail-closed，不发送无归属请求）`);
+  }
+  const child = spawn(dshCommand(cli), qmsTaskPatch ? qmsTaskPatch.args : args, spawnOptions);
   debugLog(`DSH 子进程已创建 key=${key} pid=${child.pid ?? 'pending（等待 error 事件确认）'}`);
   const sessionEvents = new Map();
   let stderr = '';
@@ -1111,6 +1134,7 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
     }
     rejectPending(new Error(`DSH exited before replying (code ${code})${detail ? `: ${detail}` : ''}`));
     if (rpcClients.get(key)?.child === child) rpcClients.delete(key);
+    removeTaskPatch(qmsTaskPatch?.path);
   });
   let idc = 0;
   const rl = createInterface({ input: child.stdout });
@@ -1151,6 +1175,7 @@ async function ensureDsh(taskKey = '__activation__', options = {}) {
       if (client.closed) return true;
       client.closed = true;
       if (rpcClients.get(key)?.child === child) rpcClients.delete(key);
+      removeTaskPatch(qmsTaskPatch?.path);
       const exited = await terminateClient({
         // task-51：已退出的子进程不再等待 shutdown 应答（应答永不返回是 exit 0 的直接触发点）。
         requestShutdown: () => (childGone() ? Promise.resolve() : client.request('shutdown')),
@@ -1820,7 +1845,26 @@ async function executeTask(task, deps = {}) {
       sensitiveContextTasks.add(String(task.id));
       await api(`/task-runs/${task.id}/context-delivery/ack`, 'POST', { runtimeInstanceId: INSTANCE_ID, leaseId });
     }
-    dsh = await startDsh(task.id, { sessionId: task.session_id ?? null, taskId: task.id });
+    // P1-21：解析本次 TaskRun 的 QMS 会话/任务上下文（task.session_id → 任务行回查 → 唯一 tracked lease）。
+    // 解析不到时任务级 patch 会移除 QMS 注册（fail-closed），并给出可解释原因；不让整个 TaskRun 失败。
+    let qmsContext = null;
+    if (activeQmsMcp?.state === 'registered') {
+      qmsContext = await resolveQmsTaskContext({
+        task,
+        taskId: task.id,
+        api: apiCall,
+        instanceId: INSTANCE_ID,
+        leaseStates: leaseRenewal.leases.values(),
+      });
+      const describe = describeQmsTaskContext(qmsContext);
+      if (qmsContext.complete) console.log(`[node-agent] TaskRun ${task.id} ${describe}`);
+      else console.warn(`[node-agent] TaskRun ${task.id} ${describe}`);
+    }
+    dsh = await startDsh(task.id, {
+      sessionId: qmsContext?.sessionId || null,
+      taskId: task.id,
+      ...(qmsContext ? { qmsContext } : {}),
+    });
     controller.client = dsh;
     if (controller.cancelRequested && controller.sp2Pending) dsh.close().catch(() => {});
     dsh.beginEvents(task.id);
