@@ -170,7 +170,9 @@ export async function loadQmsSessionContext(
     const task = (await db.query('SELECT id, session_id FROM task_run WHERE id=$1', [taskId])).rows[0];
     if (!task) return null;
     const boundSession = readString(task.session_id);
-    if (boundSession && boundSession !== sessionId) return null;
+    // G4（QA 独立发现）：必须存在且严格相等；历史 TaskRun 的 session_id 可能为 NULL，
+    // 若仅校验“非空才比较”，任意合法会话可借用未绑定 TaskRun → 审计归属可伪造。
+    if (!boundSession || boundSession !== sessionId) return null;
   }
   return {
     sessionId,

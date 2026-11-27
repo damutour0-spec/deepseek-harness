@@ -921,3 +921,20 @@ test('QMS 域内错误码不进入 TARGET_ERROR_CODES（冻结的错误码表不
   }
   assert.equal(QMS_ERROR_CODES.TOOL_VERSION_UNAVAILABLE, 'QMS_TOOL_VERSION_UNAVAILABLE');
 });
+
+test('DENY（G4 回归）：TaskRun session_id 为 NULL → SESSION_REQUIRED（禁止借用任意合法会话）', async () => {
+  setRuntimeIdentityEnv('shadow');
+  const db = createFakeQmsDb();
+  db.state.taskRow = { ...db.state.taskRow, session_id: null };
+  const { app, adapter } = buildApp(db);
+  try {
+    const response = await inject(app, toolCallBody());
+    const result = response.json().result;
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.error.details.reasonCode, 'SESSION_REQUIRED');
+    assert.equal(adapter.calls, 0);
+    assert.equal(db.state.audits.at(-1).reason_code, 'SESSION_REQUIRED');
+  } finally {
+    await app.close();
+  }
+});
