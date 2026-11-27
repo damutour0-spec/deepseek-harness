@@ -61,3 +61,41 @@
 - G1：审批人 `test.approver.p1-20` 已删除但 6 条 `approval_decisions` 仍在；Listing/Grant 由单人 API 审批 → 需真实审批人重批或撤销
 - G2：`run.1795756794099` 状态 AWAITING_REVIEW（review_hold HELD）→ 需关闭/明确口径
 - G8：节点包 `1.0.0-p1-21` 的 287/287 与头注入修复在本机不可复核（节点侧自证）
+
+## C 方案执行结果（真实用户账号 + 负向验收，2026-11-27 17:08–17:17 CST / 09:08–09:16Z）
+### 审批人安排（经 Human 确认）
+- `00001509 黄国庆` → `mkt-listing-reviewer`（tenant-a）
+- `00002018 刘国良` → `mkt-grant-approver`（tenant-a）
+- **重要限制**：Human 选择“由 Manager API 代签（仅测试）”，且代码中 listing/grant 的 `requiredApproverCount=1`（`sec-approval-kinds.ts`），无法配置为双人四眼；本次仅做到“跨人员职责分离 + 真实用户账号”，**不得作为生产准入结论**。
+
+### 1) Listing v4（黄国庆账号审批）
+| 项 | 证据 |
+|---|---|
+| Listing | `lst_c6bd87bddb524396`，`lrev_002`，digest `sha256:2a49d922…d524`，**PUBLISHED** |
+| 审批 | `apr.mwyrevdp.0cf1d83eba2f42d4`，approver=`00001509`，APPROVED（09:09:03Z） |
+| capabilityManifest | tools=`tool.qms.search_quality_records@1.0.1`；dataScopes=`qms.quality.read`, `qms.quality.read.metadata` |
+| 窗口 | `MARKET_LISTING_ENABLED` 仅在创建/发布期间开启，发布后关闭并恢复 `.env.prod` |
+
+### 2) 正向 Grant（00001509 发起、00002018 审批；SoD 生效）
+- Grant `agr.mwyrfxpv0d2614928b8b`，ACTIVE，dataScopes=`qms.quality.read`,`qms.quality.read.metadata`，approval=`apr.mwyrfxr3.679f4f4d71614c6e`
+- 首次尝试由 00002018 发起 grant 时被 `APPROVAL_SOD_VIOLATION` 拒绝（requester 不能自批）→ 改由 00001509 发起、00002018 审批，**职责分离有效**
+- 正向 TaskRun `run.1795770679551` / Session `ses.1795770653325.2a0f7cd4`：
+  - `tool_invocations` **SUCCEEDED**（09:11:24Z）
+  - audit `qms.tool.invoke` **PERMIT**
+- 为跑正向临时登记了 2 行 `policy` 测试夹具（node.win.1 / qms-tool:… / qms.tool.invoke），执行后已删除
+
+### 3) 负向：dataScope 收窄（00002018 审批）
+- Grant `agr.mwyrka9e79894f2ba37c`，ACTIVE，dataScopes 仅 `qms.quality.read.metadata`，approval=`apr.mwyrkaas.8fab9929b5e34a20`
+- TaskRun `run.1795770818316` / Session `ses.1795770792009.75b73b45`：
+  - `tool_invocations` **DENIED**（09:13:44Z）
+  - audit `qms.tool.invoke` **DENY / DATA_SCOPE_MISSING**，工具未执行
+
+### 4) 负向：撤权（revocation）
+- `POST /market/agent-grants/agr.mwyrka9e79894f2ba37c/revoke`（00002018，reason=负向测试）→ `status=REVOKED`
+- 用已撤销 Grant 新建会话 → **HTTP 403 `GRANT_REVOKED`**（session 创建即 fail-closed，未进入执行）
+
+### 5) 清理与最终状态
+- 删除全部测试 `policy` 行（`policy_rows=0`），重启治理面，healthz=200
+- 最终默认拒绝复验：TaskRun `run.1795770993085` → `tool_invocations` **DENIED**、audit **DENY / NO_MATCHING_POLICY**（09:16:40Z）
+- RBAC 两名真实用户角色**保留**（00001509 listing-reviewer、00002018 grant-approver），供后续正式审批使用
+- 遗留：旧 6 条 `approval_decisions`（approver=已删除的 test.approver.p1-20）仍在；需按治理流程撤销或补真实审批人
