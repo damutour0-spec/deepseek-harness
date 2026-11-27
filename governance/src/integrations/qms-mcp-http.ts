@@ -166,11 +166,11 @@ export async function loadQmsSessionContext(
   if (readString(manifest.tenantId) && readString(manifest.tenantId) !== input.tenantId) return null;
   const taskId = readString(input.taskId) || null;
   if (taskId) {
-    const task = (await db.query('SELECT id, session_id, tenant_id FROM task_run WHERE id=$1', [taskId])).rows[0];
+    // P1-21：task_run 没有 tenant_id 列（租户由 Session/运行实例归属判定），只校验存在与会话绑定。
+    const task = (await db.query('SELECT id, session_id FROM task_run WHERE id=$1', [taskId])).rows[0];
     if (!task) return null;
     const boundSession = readString(task.session_id);
     if (boundSession && boundSession !== sessionId) return null;
-    if (readString(task.tenant_id) && readString(task.tenant_id) !== input.tenantId) return null;
   }
   return {
     sessionId,
