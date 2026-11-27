@@ -76,6 +76,27 @@ for (const row of await q(
   findings.push({ code: 'SUBSCRIPTION_GRANT_INVALID', subscriptionId: row.subscription_id, grantId: row.grant_id, grantStatus: row.grant_status ?? null });
 }
 
+// 5) PUBLISHED listing → 当前审批不是 APPROVED（测试审批失效后仍挂在目录）
+for (const row of await q(
+  `SELECT l.id AS listing_id, l.status AS listing_status, a.id AS approval_id, a.status AS approval_status, a.invalid_reason
+     FROM market_listing l
+     JOIN LATERAL (
+       SELECT id, status, invalid_reason FROM approvals
+        WHERE subject_ref = l.id AND approval_type = 'market-listing-review'
+        ORDER BY created_at DESC LIMIT 1
+     ) a ON true
+    WHERE l.status = 'PUBLISHED' AND a.status <> 'APPROVED'
+    ORDER BY l.id`,
+)) {
+  findings.push({
+    code: 'PUBLISHED_LISTING_APPROVAL_STALE',
+    listingId: row.listing_id,
+    approvalId: row.approval_id,
+    approvalStatus: row.approval_status,
+    invalidReason: row.invalid_reason ?? null,
+  });
+}
+
 if (json) {
   console.log(JSON.stringify({ ok: findings.length === 0, count: findings.length, findings }, null, 2));
 } else if (findings.length === 0) {

@@ -133,3 +133,17 @@
 - 真实四眼审批**未发起**；`requiredApproverCount=1`，无代码/产品支持双人四眼
 - QMS 工具门保持**默认拒绝**：`policy` 表 0 行，`NO_MATCHING_POLICY` 为当前预期状态
 - 残留提示：3 个 PUBLISHED Listing（`lst_3e73…`、`lst_8a21…`、`lst_a10e…`）的审批已标 STALE，但 Listing 仍 PUBLISHED；虽已无 ACTIVE Grant 绑定，若需彻底下架需在受控 Listing 窗口执行 unlist（本次未做，待批示）
+
+## 受控下架（2026-11-27 18:30–18:35 CST，Human 确认“按建议”）
+- 窗口：备份 `.env.prod` → `/opt/eaagp/backups/env.prod.g1-unlist-<stamp>`；开启 `MARKET_LISTING_ENABLED` → 下架 → 关闭；`.env.prod` sha256 前后一致 `a0c5b3cd…f67c26`；healthz=200
+- 下架 4 个测试 Listing（`POST /market/listings/:id/unlist`，`reason=TEST_FIXTURE_APPROVAL`，操作人 `00002018`）：
+  | Listing | 状态 | unlist_reason |
+  |---|---|---|
+  | `lst_3e73aa65652b469e` | UNLISTED | TEST_FIXTURE_APPROVAL |
+  | `lst_8a21f8800cab432b` | UNLISTED | TEST_FIXTURE_APPROVAL |
+  | `lst_a10ebe2026544280` | UNLISTED | TEST_FIXTURE_APPROVAL |
+  | `lst_c6bd87bddb524396`（C 正向 v4） | UNLISTED | TEST_FIXTURE_APPROVAL |
+- 同步撤销 v4 Grant `agr.mwyrfxpv0d2614928b8b`（reason=`TEST_FIXTURE_APPROVAL`）→ 当前 **ACTIVE Grant = 0**
+- 说明：Listing/Revision/Approval/Grant 记录全部保留（未硬删）；因代码无 relist 路由，后续正式准入需**新建 Listing**
+- `check-market-integrity.mjs` 增加 `PUBLISHED_LISTING_APPROVAL_STALE` 检查；最终运行 `check-market-integrity: OK`（0 问题）
+- 最终目录状态：**无已发布测试 Listing、无 ACTIVE 测试 Grant**；QMS 工具门保持默认拒绝（policy 0 行）
