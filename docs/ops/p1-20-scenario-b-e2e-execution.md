@@ -87,3 +87,32 @@
 ## 9. NOT RUN（截至编写时）
 - 第 1–6 步全部（本卡为执行计划）
 - MKT listing/grant 种子是否存在需现场确认
+
+## 10. 执行记录：角色 → 发布 → ReleaseManifest（2026-11-27，Manager Ops Executor）
+
+- 脚本：`deploy/p1-20-role-release.mjs`（治理容器内运行；admin JWT 运行期生成，不落盘、不打印）
+- 范围：第 1–3 节 + 第 3 节末的最终状态读取（即任务第 1–9 步）；不含 MKT、节点与真机 E2E
+- 环境：`deploy-governance-1`（Node v22.23.5），`AUTH_DISABLED=false`，admin `sub=00002018`（tenant-a / admin）
+
+| 步骤 | 对象 | ID / 关键值 | 结果 |
+|---|---|---|---|
+| 1 | RoleDefinition | `role.qms-e2e`（tenant-a） | created |
+| 2 | RolePackage | `role.qms-e2e@1.0.0`；digest `sha256:60d86a47…` | created |
+| 3 | BuildArtifact | `ba.1795746714004`；digest `sha256:2bbf8084…` | built |
+| 4 | 工件评估 | `evr.1795746714020`；datasetVersion `p1-20-e2e` | passed / gate passed |
+| 5 | PackageRelease | `rel.1795746714033` | PENDING_APPROVAL |
+| 6 | 审批 | approved_by `00002018`；keyId `key.00b0ae8b8f0946d0`（ed25519） | APPROVED |
+| 7 | 状态机 | CANARY → ONLINE_EVALUATING → ROLLOUT → ACTIVE（revision 6） | ACTIVE |
+| 8 | ReleaseManifest | `rmf.1795746714118.d8795f04`；digest `sha256:8ebc9b0a…` | ACTIVE |
+| 9 | 最终状态 | `rel.1795746714033` = ACTIVE；manifest `digestBound=true`、`signatureValid=true` | ✅ |
+
+- TOOL Entry：`version=1.0.1`、`digest=sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4`、`delivery=GATEWAY`、`runtimeToolName=qms.search_quality_records`、`executionMode=gateway`、`riskClass=READ`。
+- 工件评估 checks 全部 passed：`reproducibleBuild`、`runtimePinned`、`dependencyManifest`、`assetEvaluationClosure`、`plaintextSecretScan`。
+
+### 10.1 偏差与说明
+1. BuildArtifact 的 `dependency_manifest` 仅含 `patch`，不含 `tools[]`：当前部署的 `POST /api/v1/build-artifacts` 只在岗位包声明 `assets.ontologies` 时写入工具依赖；无 ontology 的岗位包不产出 `dependency_manifest.tools`。工具版本固定改以 `role_package_assets` 行 + ReleaseManifest TOOL Entry 验收（后者 version/digest 已匹配），未修改生产代码。
+2. `GET /api/v1/releases/<releaseId>` 在部署代码中不存在（仅有 `/release-manifest`、`/evaluation` 子路由）；最终状态以 `GET /api/v1/package-releases/<releaseId>` 读取。
+
+### 10.2 NOT RUN（本次范围外）
+- MKT Listing / Grant / Session（第 4 节）；节点 QMS MCP 启用与重启（第 5 节）；真机 E2E 任务与负向断言（第 6 节）。
+- 未修改已 PUBLISHED 资产、未执行节点操作/部署、未进行真实 QMS 写。
