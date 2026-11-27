@@ -211,7 +211,11 @@ const SESSION_READY_TIMEOUT_S = Number(process.env.SESSION_READY_TIMEOUT_S ?? 12
 const NODE_AGENT_VERSION = '1.0.0';
 // P0-5b：节点能力声明（additive）。治理面按 node.capabilities 决定是否下发 ONTOLOGY Entry；
 // 旧节点不发送该字段 → 治理面视为不支持（默认不下发）。能力名一旦发布不得改变语义。
-export const NODE_CAPABILITIES = Object.freeze(['ontology.artifact.v1']);
+// P1-5 / node-task-0009：KNOWLEDGE REFERENCE 能力（`knowledge.reference.v1`）。
+// 语义仅为「session-loader 能按 REFERENCE 装载 KNOWLEDGE Entry（只登记引用，不下载正文）」——
+// 该代码路径 P1-5 已存在（session-loader.mjs REFERENCE 分支），本常量只是补齐声明；
+// 不授予任何检索/数据权限（每次检索仍走 runtime/resolve 的 PDP + RIT）。
+export const NODE_CAPABILITIES = Object.freeze(['ontology.artifact.v1', 'knowledge.reference.v1']);
 /** 节点心跳请求体；每次返回新数组，避免调用方修改共享常量。 */
 export const nodeHeartbeatPayload = () => ({ capabilities: [...NODE_CAPABILITIES] });
 const DEFAULT_TRUSTED_SESSION_KEYS_FILE = join(__dirname, 'session-trusted-public-keys.json');
