@@ -52,3 +52,13 @@
 - 窗口：已关闭（`.env.prod` sha 恢复 `ce03f489…`，`MARKET_LISTING_ENABLED` 移除）；测试审批人 `test.approver.p1-20` 已删除（0 行）
 - 遗留测试数据：2 个 PUBLISHED 测试 Listing（lst_3e73…/lst_8a21…）、Grant ACTIVE、Session READY（作为证据保留）
 - 节点：任务卡 0006（`QMS_MCP_ENABLED=true`）已发布，待节点窗口 → 注册后真机 tools/call
+
+## 10.3 节点 QMS MCP 注册成功 + TaskRun 阻塞发现（2026-11-27 11:40）
+- 节点卡 0006 执行成功：`qms MCP registration enabled`、`QMS MCP endpoint probe ok: tools=1`、`mcp__qms__qms_search_quality_records_1fd2ccbc2400` 已注册；RIT source=rit；无 401/LEGACY。
+- 尝试创建 Assignment `asg.1795750681335`（dsh.win.1 / role.qms-e2e / release rel.1795746714033）：
+  - 节点回报 `state=drift`，`last_error="one DSH process cannot activate Assignments with different target Releases"`
+  - 原因：节点已有 3 个旧 Assignment（`asg.e3.001`/`asg.e37.001`/`asg.p07.e2e1`，各自不同 Release），与 QMS Release 冲突
+- 结论：真机 `tools/call` 前置 = 节点**单一目标 Release**收敛。需要二选一：
+  1. 退役/删除旧测试 Assignment（controlled），使节点收敛到 `rel.1795746714033`；
+  2. 把 QMS 工具并入既有 Release（重建 RolePackage/Release/Manifest/Listing/Grant/Session 链）
+- 当前 TaskRun 未创建；`tool_invocations` 无 QMS 行（预期）
