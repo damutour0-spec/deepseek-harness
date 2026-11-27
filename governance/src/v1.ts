@@ -15,6 +15,7 @@ import { createVariant } from './variants/variant-service.js';
 import {
   ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE,
   buildOntologyDependencyManifest,
+  buildToolOnlyDependencyManifest,
   isExactOntologyAssetVersionId,
   isNativeExactOntologyVersionId,
   loadOntologyVersionForPackage,
@@ -388,9 +389,13 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
       const toolBindings = await loadDshToolBindings(pool, rp.rows[0].id);
       out = compileDshPackage(rp.rows[0], compilerVersion, runtimeVersion, toolBindings);
       const knowledgeContext = await buildKnowledgeContextDependencyManifest(pool, rp.rows[0].id);
+      // P1-C2：tools 闭包不再依赖 ontology 声明；无 ontology 但有 assets.tools 时写同形状 tools（无 tools 时保持 {patch}）。
+      const toolOnlyManifest = declaredOntologies.length
+        ? null
+        : await buildToolOnlyDependencyManifest(pool, rp.rows[0].id);
       dependencyManifest = declaredOntologies.length
         ? { patch: out.patch, ...(await buildOntologyDependencyManifest(pool, rp.rows[0].id)), ...knowledgeContext }
-        : { patch: out.patch, ...knowledgeContext };
+        : { patch: out.patch, ...(toolOnlyManifest ?? {}), ...knowledgeContext };
     } catch (error: any) {
       return fail(reply, error.status ?? 500, error.code ?? 'BUILD_FAILED', error.message ?? 'artifact compilation failed');
     }

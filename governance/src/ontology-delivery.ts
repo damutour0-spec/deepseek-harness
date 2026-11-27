@@ -1031,6 +1031,43 @@ export async function buildOntologyDependencyManifest(pool: Pool, rolePackageId:
   return (await resolveRolePackageDependencyClosure(pool, rolePackageId)).dependencyManifest;
 }
 
+/**
+ * P1-C2：无 ontology 岗位包的 Tool 依赖闭包（同一 `dependency_manifest.tools` 形状）。
+ * 契约（Architect 冻结口径）：`dependency_manifest.tools` 不依赖是否声明 ontology；
+ * 岗位包声明 `assets.tools` 即必须写入精确闭包（assetId/assetVersionId/version/digest/executionMode/runtimeToolName），
+ * 与 ontology 场景共用 `RolePackageToolDependency` 形状；`ontologies` 为空数组、closureDigest 覆盖空 ontologies+tools。
+ * 未声明 tools 时返回 null，保持既有 `{patch}` 行为不变（避免无意义摘要漂移）。
+ */
+export async function buildToolOnlyDependencyManifest(
+  pool: Pool,
+  rolePackageId: string,
+): Promise<RolePackageDependencyManifest | null> {
+  const rolePackage = (await pool.query('SELECT * FROM role_package WHERE id=$1', [rolePackageId])).rows[0];
+  if (!rolePackage) return null;
+  const assets = rolePackage.assets && typeof rolePackage.assets === 'object' ? rolePackage.assets as Record<string, any> : {};
+  const declared = Array.isArray(assets.tools) ? assets.tools : [];
+  if (!declared.length) return null;
+  const { tools } = await loadToolBindingsForRolePackage(pool, assets);
+  const toolDependencies: RolePackageToolDependency[] = tools
+    .map((tool) => ({
+      assetId: tool.assetId,
+      assetVersionId: tool.versionId,
+      version: tool.version,
+      digest: tool.digest,
+      executionMode: tool.executionMode,
+      runtimeToolName: tool.runtimeToolName,
+    }))
+    .sort((left, right) => left.assetId.localeCompare(right.assetId));
+  const ontologies: Array<Record<string, unknown>> = [];
+  return {
+    schemaVersion: ONTOLOGY_BUILD_DEPENDENCY_MANIFEST_VERSION,
+    rolePackageId,
+    ontologies,
+    tools: toolDependencies,
+    closureDigest: digestContent({ ontologies, tools: toolDependencies }),
+  };
+}
+
 export async function createOntologyBuildArtifact(pool: Pool, input: CreateOntologyBuildArtifactInput): Promise<Record<string, unknown>> {
   const closure = await resolveRolePackageDependencyClosure(pool, input.rolePackageId);
   const compilerVersion = input.compilerVersion?.trim() || 'dsh-compiler-0.3.0';
