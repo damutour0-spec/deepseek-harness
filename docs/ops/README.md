@@ -6,6 +6,7 @@
 ## P1（二期 P1）
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-11-27 | [node-task-0009-knowledge-capability.md](node-task-0009-knowledge-capability.md) | **节点 capability `knowledge.reference.v1`**（包 1.0.0-p1-22 已构建；卡已发布，待 Human 窗口） |
 | 2026-11-27 | [p1-21-qms-e2e-evidence.md](p1-21-qms-e2e-evidence.md) | QMS 真机 E2E、G1/G2、Listing 下架、QA 复核补充 |
 | 2026-11-27 | [p1-21-qms-session-context.md](p1-21-qms-session-context.md) | 节点 QMS TaskRun 会话上下文根因/修复/升级/回滚 |
 | 2026-11-27 | [node-task-0007-qms-context-p1-21.md](node-task-0007-qms-context-p1-21.md) | 节点包 1.0.0-p1-21 升级卡（已执行 SUCCESS） |
@@ -26,5 +27,5 @@
 | 2026-11-25 | [../PHASE2-P0-7-真机验收证据-2026-11-25.md](../PHASE2-P0-7-真机验收证据-2026-11-25.md) | P0-7 真机证据包 |
 
 ## 节点卡
-- 0001 publish / 0002 包升级修复 / 0003 attestation 修复 / 0004 secrets 迁移 / 0005 RIT / 0006 QMS MCP / **0007 QMS 上下文修复（已执行）**
-- 待建：0008 D-G Machine 级 `RESIDENT_CONFIG` + 开机任务复核（Human 窗口）
+- 0001 publish / 0002 包升级修复 / 0003 attestation 修复 / 0004 secrets 迁移 / 0005 RIT / 0006 QMS MCP / **0007 QMS 上下文修复（已执行 SUCCESS）**
+- 0008 Machine 级 `RESIDENT_CONFIG`（卡已发布）/ **0009 节点 capability `knowledge.reference.v1`（包 1.0.0-p1-22 已构建、卡已发布，待 Human 窗口）**
