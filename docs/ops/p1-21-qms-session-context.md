@@ -47,3 +47,48 @@
 ## 回滚
 - 节点包：回退到 `1.0.0-p1-19` 包并重启 resident（保留 config）
 - 代码：revert 本提交（node-agent 3 文件 + 2 新模块 + 测试 + 打包 allowlist + package.json）
+
+## 8. 根因证据附录（可复现 / 代码定位）
+
+### 8.1 `__jsExpr` 在 DSH 子进程求值（env 方案本身可用）
+- `@deepseek-ai/cordis-plugin-loader`（随 DSH 打包，位于 `app.asar/dsh/node_modules/…`）在 Loader 上挂
+  `internal/config` 钩子：`interpolate(fiber.ctx, config)`；`src/config/utils.ts` 的实现是
+  `evaluate = new Function('ctx','expr','with (ctx){ return eval(expr) }')`。Loader 只存在于 **DSH 进程**，
+  node-agent 只写 JSON patch、从不 import Loader ⇒ 求值发生在子进程，`process.env` 即子进程 env。
+- 可复现证据：`node-agent/test/erp-mcp.e2e.test.mjs`（真实 `dsh --profile sdk` + mock MCP）断言 mock 收到的
+  每个请求 `authorization === "Bearer <env token>"`，而 patch 里的 Authorization 正是
+  `{__jsExpr:'`Bearer ${process.env.ERP_MCP_TOKEN}`'}`、token 只在 DSH 子进程 env。本机执行通过（~2.3s）。
+- 反证：`@deepseek-ai/dsh-mcp-client` 的 config schema 是 `headers: z.dict(String)`；若 `{__jsExpr}` 未先求值，
+  配置校验会失败、插件不装载、`mcp__qms__*` 工具不存在。真机工具可调用 ⇒ 插值先于校验且成功。
+
+### 8.2 治理面判定（空 sessionId ⇒ SESSION_REQUIRED）
+`governance/src/integrations/qms-mcp-http.ts`：
+- `requestContextClaims` 读 `x-eaagp-session-id` / `x-eaagp-task-id`（其次 `params._meta`）；
+- `loadQmsSessionContext`：`const sessionId = readString(input.sessionId); if (!sessionId) return null;`
+- `if (!session) → TOOL_NOT_IN_ROLE_PACKAGE + reasonCode: SESSION_REQUIRED`（与真机错误逐字一致）。
+- 注：会话行存在但租户/Manifest/TaskRun 绑定不一致时同样返回 null（同一错误码），所以「头没到」与
+  「头到了但绑定不符」在错误码上不可区分——这决定了下面 8.4 的残余不确定性。
+
+### 8.3 `task_run.session_id` 的写入条件
+`governance/src/fleet-v1.ts`：`POST /api/v1/task-runs` 只有在 `LEASE_ENFORCEMENT` 为 enforce（默认；仅显式
+`shadow` 降级）**且**同时提供 `leaseId` + `marketSessionId` 时才写 `session_id`；列查询为
+`SELECT t.* FROM task_run t`。旧节点只把它映射为 `QMS_MCP_SESSION_ID`（`executeTask` → `qmsMcpTaskContextEnv`），
+没有任何回查/回退。
+
+### 8.4 残余不确定性（重跑即可定论）
+- 任务卡记录的治理面 DB 核实结论是「该 TaskRun 的 `session_id` 非空」。若成立，则 8.2 的空头只能来自
+  旧节点包（1.0.0-p1-19 之前的部署/运行态）或运行期 env 未注入，P1-21 的任务级 patch **绕过了 env 传递**，
+  因此两种情形都被覆盖。
+- 新包在每次任务 spawn 前必打一行可解释日志：
+  - 完整：`TaskRun <id> QMS 上下文完整：sessionId=ses.xxx source=task.session_id taskId=run.yyy`
+  - 缺失：`TaskRun <id> QMS 上下文缺失（sessionId） <reason>；已尝试 task→task_run_query→lease_tracked；本次不注册 QMS 工具（fail-closed，不发送无归属请求）`
+- 若升级后仍出现 `SESSION_REQUIRED`，请先用上面这行日志判断是「节点没解析到」还是「头到了但绑定不符」
+  （后者应查 session/lease/tenant 与 `task_run.session_id` 是否一致），再决定下一步；不要凭错误码直接改治理面。
+
+## 9. 本次交付证据（2026-11-27）
+- 提交：`455efb6`（代码+测试）、`343eaa9`（节点卡 0007）
+- 测试：`node --test test/*.test.mjs` ⇒ **tests 287 / pass 287 / fail 0**
+- 打包：`deploy/dist/eaagp-node-pkg-1.0.0-p1-21.zip`
+  - sha256 `0537316ac23e5aac2e40fc49362de9a18a2607f78e950636c1433200dcd31eda`（200032 B，72 payload files）
+  - `verify-node-pkg`：`verify-node-pkg: PASS`（14 项检查全 PASS，0 secret findings）
+- NOT RUN：真机节点升级后的 QMS `tools/call` 复测（需 Manager 执行卡 0007 后再跑 TaskRun）。
