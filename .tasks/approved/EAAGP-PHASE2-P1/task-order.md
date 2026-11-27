@@ -241,3 +241,29 @@ Human 指示原文要点：按 5 项纠偏优先级核查是否存在、有则�
 
 | 2026-11-27 | P1-C2 DONE | Manager | **BuildArtifact 工具闭包修复完成**：无 ontology 岗位包 `dependency_manifest.tools` 已写入（`role.qms-e2e@1.0.0` → `ba.p1c2.1795779200912` tools=1，字段/digest 与 ReleaseManifest TOOL Entry 一致）；回归 `p1-c2-tool-only-manifest.test.mjs` 2/2；治理面已部署（备份 p1-20261127-193202）。契约：tools 闭包不依赖 ontology 声明，无 tools 时保持 `{patch}` |
 | 2026-11-27 | D-G PARTIAL | Manager | 节点卡 0008 **部分执行**：节点侧无管理员权限，Machine 级 `RESIDENT_CONFIG` 未能设置、计划任务未改；D-G 仍 **PARTIAL**（待管理员窗口）。不影响 D-F（已 enforce）与 P1 技术阶段 |
+
+## 17. P1 结项与 Post-P1 Closure Actions（Human 决策 D1–D5，2026-11-27）
+
+- **P1 技术与部署阶段：CLOSED（2026-11-27）**；**生产准入：NOT ADMITTED**。
+- 结项记录：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`
+
+| 决策 | 内容摘要 | 处置 |
+|---|---|---|
+| D1 | 场景 A 用 `knowledge.mfg-quality@1.0.0` + 质量岗位；验收：检查项正确、来源/版本可追溯、未知不编造、权限控制 | P1-C1（Architect+Developer+QA，2026-12-05） |
+| D2 | 暂不授权全局 RIT enforce；先分阶段（验收租户/Tool 范围）并验证 | 方案 `docs/ops/d2-rit-enforce-staged-plan.md`；P1-C4b |
+| D3 | 验收租户 tenant-a required=true，其他不变；确认优先级/影响后执行 | 方案 `docs/ops/d3-acceptance-tenant-config-plan.md`；P1-C4a |
+| D4 | P1 技术/部署 CLOSED；生产 NOT ADMITTED；未完成转 Post-P1 | 本记录 + 结项记录 §4 |
+| D5 | 测试资产保留至 2026-12-31；Manager(lead) 组织，登记执行人 | `docs/ops/p1-retained-test-assets-registry.md`；P1-C6 |
+
+### Post-P1 Closure Actions（摘要；完整表见结项记录 §4）
+| ID | 动作 | 责任人 | 截止 |
+|---|---|---|---|
+| P1-C1 | 场景 A 完整会话链 + D1 四项验收 | Architect+Developer+QA | 2026-12-05 |
+| P1-C3 | D-G Machine `RESIDENT_CONFIG` + 开机复核（节点卡 0008） | Human(管理员)+Manager | 2026-12-05 |
+| P1-C4a | D3 验收租户配置方案与验证 | Manager+Architect | 2026-12-12 |
+| P1-C4b | D2 RIT 分阶段 enforce + 验证/回滚/审计 | Architect+QA+Manager | 2026-12-12 |
+| P1-C4c | D-H ERP SSH 口令轮换 | Human/ERP 管理员+Manager | 2026-12-12 |
+| P1-C5 | unlist 审计运行时验证 + 审批失效规则回归 | Developer+QA | 2026-12-05 |
+| P1-C6 | 测试资产到期复核（保留至 2026-12-31） | Manager(lead)；执行人 lead，复核 QA | 2026-12-31 |
+
+> 阶段关闭不代表生产准入或未完成事项自动通过；D2/D3 生产变更须在方案与验证结果明确后另行申请授权。

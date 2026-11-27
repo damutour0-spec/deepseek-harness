@@ -43,3 +43,7 @@
 - 到期复核：确认无 ACTIVE/PUBLISHED；如有残留按 G1 流程撤销并留审计。
 - 完整性巡检：`deploy/scripts/check-market-integrity.mjs` → 必须 `OK`。
 - 禁止：删除审批/审计历史；复用测试 Listing（代码无 relist，需新建）。
+
+## 7. 执行人与复核（D5）
+- 复核组织：Manager(lead)；**具体执行人：lead**；独立复核：QA Agent。
+- 到期日：2026-12-31；到期复核内容：无 ACTIVE Grant / 无 PUBLISHED Listing / 无放行 policy；过期 Session 与无效配置按治理流程清理；审批与安全审计记录保留。
