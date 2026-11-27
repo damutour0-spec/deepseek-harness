@@ -35,3 +35,13 @@ POST /api/v1/build-artifacts {"rolePackageId":"role.qms-e2e@1.0.0"}
 ## 未覆盖
 - 既有 P1-20 `ba.1795746714004` 不回填（不可变）；QMS 场景继续以 ReleaseManifest TOOL Entry 作为版本固定证据
 - 全量 governance 测试未跑（仅 tsc + 本卡回归）；部署后需 CI/QA 复跑
+
+### 部署后生产验证（2026-11-27 19:32 CST）
+- 部署：治理面重建（备份 `/opt/eaagp/backups/p1-20261127-193202`），healthz 200
+- 真实构建：`POST /api/v1/build-artifacts {"rolePackageId":"role.qms-e2e@1.0.0","id":"ba.p1c2.1795779200912"}` → 200
+- DB 校验：`ba.p1c2.1795779200912 | tools=1`：
+  ```json
+  [{"digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","assetId":"tool.qms.search_quality_records","version":"1.0.1","executionMode":"gateway","assetVersionId":"tool.qms.search_quality_records@1.0.1","runtimeToolName":"qms.search_quality_records"}]
+  ```
+- 结论：无 ontology 岗位包已能产出 `dependency_manifest.tools` 精确闭包；与 ReleaseManifest TOOL Entry 的 version/digest/executionMode 一致。
+- 未覆盖：既有 `ba.1795746714004` 不回填（不可变）；全量 governance 测试未跑（本卡仅 tsc + 2/2 回归）。

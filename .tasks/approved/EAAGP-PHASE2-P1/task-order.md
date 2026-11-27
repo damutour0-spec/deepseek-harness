@@ -238,3 +238,6 @@ Human 指示原文要点：按 5 项纠偏优先级核查是否存在、有则�
 | P1-C3 | D-G Machine 级 `RESIDENT_CONFIG` + 开机任务复核 | Human + Manager | 节点卡 0008 报告 SUCCESS |
 | P1-C4 | D-I 验收租户配置、D-J RIT enforce、D-H ERP SSH 口令轮换 | Manager/Human | 分项验收记录 |
 | P1-C5 | 审计/代码缺口：Listing unlist actor 审计、publish authz 误标、`PUBLISHED_LISTING_APPROVAL_STALE` 回归 | Developer + QA | 代码修复 + 用例 |
+
+| 2026-11-27 | P1-C2 DONE | Manager | **BuildArtifact 工具闭包修复完成**：无 ontology 岗位包 `dependency_manifest.tools` 已写入（`role.qms-e2e@1.0.0` → `ba.p1c2.1795779200912` tools=1，字段/digest 与 ReleaseManifest TOOL Entry 一致）；回归 `p1-c2-tool-only-manifest.test.mjs` 2/2；治理面已部署（备份 p1-20261127-193202）。契约：tools 闭包不依赖 ontology 声明，无 tools 时保持 `{patch}` |
+| 2026-11-27 | D-G PARTIAL | Manager | 节点卡 0008 **部分执行**：节点侧无管理员权限，Machine 级 `RESIDENT_CONFIG` 未能设置、计划任务未改；D-G 仍 **PARTIAL**（待管理员窗口）。不影响 D-F（已 enforce）与 P1 技术阶段 |
