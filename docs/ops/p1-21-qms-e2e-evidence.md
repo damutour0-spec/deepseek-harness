@@ -35,3 +35,29 @@
 - `DELETE FROM role_assignment WHERE user_id='test.approver.p1-20'`（2 行）；`DELETE FROM user_tenants`（1 行）；`DELETE FROM users`（1 行）。**保留** Grant/Listing/Session 作为证据
 - 旧 TaskRun `run.1795751221138`（DISPATCHING、lease 已过期，节点反复 409 `LEASE_EXPIRED`）：官方 API `POST /task-runs/:id/cancel` 从 DISPATCHING 返回 `RUN_INVALID_TRANSITION`，`cancelled` 仅节点身份可调；因此测试环境**直接 SQL 置 CANCELLED**（`updated_at=2026-11-27 05:48:34Z`），并删除其 9 行 `task_cancel_request`。该操作仅为清理测试数据，不改变状态机代码；生产历史任务清理需按运维 runbook 执行。
 - git push：`192f76d` 已成功推送到 `origin/feat/eaagp001-ontology-skill`；新增本文档后再次提交推送。
+
+## A 方案执行结果（QA G4/G5 收口，2026-11-27 16:52–16:55 CST / 08:52–08:55Z）
+### G4 修复（commit `17b1056`）
+- `governance/src/integrations/qms-mcp-http.ts`：`task_run.session_id` **必须存在且严格等于**声明 session（NULL 不再跳过比较）
+- 回归测试：`governance/test/p1-16-qms-mcp-http.test.mjs` 新增「NULL session_id → SESSION_REQUIRED」；该文件 **18/18 PASS**
+- 部署：治理面镜像重建（备份 `/opt/eaagp/backups/p1-20261127-165050`），healthz=200
+
+### 正向复验（G4 后仍可用）
+| 项 | 证据 |
+|---|---|
+| TaskRun | `run.1795769561355` / Session `ses.1795769535145.528594c0` / Lease `lease.1795769535146.ba9d8cac` |
+| tool_invocations | `tool.qms.search_quality_records@1.0.1` / **SUCCEEDED**（08:52:48Z） |
+| audit | `qms.tool.invoke` **PERMIT**（08:52:48Z） |
+| 数据 | `total=3`，记录 29274/29273/29272 |
+
+### 默认拒绝复验（移除测试策略 G5）
+- 删除 `policy` id=9/10（测试夹具，含 `data_scope=NULL` 全局放行）并重启治理面
+- 新 TaskRun `run.1795769725259` / Session `ses.1795769699074.4d2291b4`：
+  - `tool_invocations` = **DENIED**（08:55:32Z）
+  - `runtime_audit_event` = **DENY / NO_MATCHING_POLICY**（08:55:32Z）
+- 结论：无显式 allow 时工具门恢复**默认拒绝**（与 QA 建议一致）；生产不再保留测试放行策略
+
+### 仍未闭合（不在 A 范围）
+- G1：审批人 `test.approver.p1-20` 已删除但 6 条 `approval_decisions` 仍在；Listing/Grant 由单人 API 审批 → 需真实审批人重批或撤销
+- G2：`run.1795756794099` 状态 AWAITING_REVIEW（review_hold HELD）→ 需关闭/明确口径
+- G8：节点包 `1.0.0-p1-21` 的 287/287 与头注入修复在本机不可复核（节点侧自证）
