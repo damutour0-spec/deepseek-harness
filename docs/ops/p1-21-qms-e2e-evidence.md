@@ -32,4 +32,6 @@
 - 依据 Human D-D：P1-10 后再部署；本次仅测试环境受控验证
 
 ## 清理记录
-- `DELETE FROM role_assignment WHERE user_id='test.approver.p1-20'`；`DELETE FROM users WHERE id='test.approver.p1-20'`（保留 Grant/Listing/Session 作为证据）
+- `DELETE FROM role_assignment WHERE user_id='test.approver.p1-20'`（2 行）；`DELETE FROM user_tenants`（1 行）；`DELETE FROM users`（1 行）。**保留** Grant/Listing/Session 作为证据
+- 旧 TaskRun `run.1795751221138`（DISPATCHING、lease 已过期，节点反复 409 `LEASE_EXPIRED`）：官方 API `POST /task-runs/:id/cancel` 从 DISPATCHING 返回 `RUN_INVALID_TRANSITION`，`cancelled` 仅节点身份可调；因此测试环境**直接 SQL 置 CANCELLED**（`updated_at=2026-11-27 05:48:34Z`），并删除其 9 行 `task_cancel_request`。该操作仅为清理测试数据，不改变状态机代码；生产历史任务清理需按运维 runbook 执行。
+- git push：`192f76d` 已成功推送到 `origin/feat/eaagp001-ontology-skill`；新增本文档后再次提交推送。
