@@ -15,6 +15,8 @@
 | 生产准入 | **未改变** | `PUBLISHED Listing=0`、`ACTIVE Grant=0`、`policy=0`；`check-market-integrity: OK` |
 
 > 2026-11-27 21:00 CST 第二次复跑（Knowledge 评估门实现 + Q4 审批失效）见 **§3**；本表为首轮（20:49 CST）结论。
+>
+> 2026-11-27 21:42–21:49 CST：P1-3b 已部署、C1 A1/A2 完成、A3 走到 Session 能力门（阻断项已登记），见 **§8**。部署后 `policy` 不再是 0 行（新增 1 行 tenant-a 最小 KNOWLEDGE allow），§4/§5 的“policy=0”仅代表 20:49 首轮状态。
 
 ## 1. 任务 1：Q4 受控窗口与 unlist 审计
 
@@ -485,3 +487,295 @@ docker exec deploy-governance-1 node /tmp/post-p1-c1-role.mjs
 3. **登记**：建议将 `lst_f71e4078f08b46ae`（UNLISTED / `TEST_FIXTURE_UNLIST_AUDIT`）补入 `p1-retained-test-assets-registry.md`；本次未改登记表，避免与 Manager 的登记口径冲突。
 4. **审计原子性观察**：`unlistListing`（`governance/src/market/listing.ts`）的状态 UPDATE 与 `authz_log` INSERT 是两条 autocommit 语句，未包显式事务；若第二条失败，可能出现“已下架但无 actor 审计”。本次两步均成功。建议后续把两语句收进 `withListingTransaction`（本次未改代码）。
 5. **复核**：窗口关闭后 `.env.prod` 与备份逐字节一致、`healthz=200`、无 PUBLISHED Listing / ACTIVE Grant，满足本次受控边界。
+
+---
+
+## 8. 2026-11-27 21:42–21:49 CST：P1-3b 部署 + C1 A1/A2/A3（本次执行）
+
+- 执行人：EAAGP 执行 Agent（Human 授权部署治理面以启用 Knowledge 评估门；A1/A2 授权；21:47 追加授权 A3 受控窗口）
+- 环境：`10.0.6.185` / `deploy-governance-1`（Node 22.23.5）/ `deploy-postgres-1`（`mfg_governance`，`mfg`）
+- 仓库基线：`371cd411142bedb6200af50187bffa4ec19df709`（`feat(p1-3b): Knowledge version evaluation gate + C1 chain scripts`，2026-11-27 21:06:04 +0800，为本地 HEAD）
+- 边界：不改 `.env.prod` 持久配置（A3 窗口内临时开 2 个开关，窗口结束按备份逐字节恢复）、不做 A3 的 Listing/Grant/Session 之外的 policy 扩张、不 SQL 绕过评估/发布/能力门、不 push
+
+### 8.0 结论摘要（本次）
+
+| 项 | 结果 | 关键证据 |
+|---|---|---|
+| 本地前置 | ✅ | HEAD = `371cd41`；`governance` `tsc -p tsconfig.json --noEmit` = **exit 0** |
+| 部署 P1-3b | ✅ | 备份 `/opt/eaagp/backups/p1-20261127-214247`（334M）；镜像 `deploy-governance:latest` `24ceb5bc01a2`（21:43:14）；`healthz=200`；`/app/dist/knowledge/knowledge-evaluation.js` 存在 |
+| **A1** Knowledge 评估→发布 | ✅ | eval run `aer.6254fe71-0834-49b3-8db8-89e965e71e30` = `passed`；版本 `eval_status=passed` / `lifecycle_state=PUBLISHED`；定义 `status=active`；digest `sha256:c9f343cb…39b61` |
+| **A2** `role.quality@1.0.0` 岗位包链 | ✅ | package `sha256:7c35667a…`；artifact `ba.1795787077446`；eval `evr.1795787077473` = `passed`；release `rel.1795787077495` = `ACTIVE`；manifest `rmf.1795787077612.365ee313`，`digestBound=true` + `signatureValid=true` |
+| **A3** Listing→Grant→Session | ⚠️ **部分成功**：Listing/Grant/审批/policy 全通，**Session 被节点能力门阻断** | Listing `lst_0293f6e616df41d4` `PUBLISHED`→清理为 `UNLISTED`；Grant `agr.mwz1d9wy0005ab324301` `ACTIVE`→清理为 `REVOKED`；`POST /api/v1/market/sessions` → `409 SM_REQUIRED_ENTRY_UNAVAILABLE`（`requiredCapability=knowledge.reference.v1`） |
+| 窗口关闭 | ✅ | `.env.prod` 恢复为基线 sha `044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2`（46 行、`MARKET_*` 0 行）；`healthz=200`；写口回归 `403 FEATURE_DISABLED` |
+| 回滚 | 未触发 | 备份与 `rollback-p1.sh` 就绪，未使用 |
+
+> 说明：A2 的 ReleaseManifest 已是「发布态」证据；A3 的 Session 未能签发，因此 SessionManifest / Runtime Resolve（D1 四项运行时证据）仍为 **NOT RUN**。
+
+### 8.1 部署（`deploy-p1.sh`）
+
+#### 8.1.1 前置校验
+
+```text
+git rev-parse HEAD                    → 371cd411142bedb6200af50187bffa4ec19df709
+git merge-base --is-ancestor 371cd41 HEAD → exit 0
+governance: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit → exit 0
+git archive HEAD:governance           → 2,120,900 bytes / 647 entries
+  sha256 c718cddafc40ded3b390d730bdbc04ad3dcaae3f6fe102800e28a03563b84948
+```
+
+打包内容含 `src/knowledge/knowledge-evaluation.ts`、`src/knowledge/routes.ts`、`test/p1-knowledge-evaluation.test.mjs`。
+
+与运行时 `/opt/eaagp/governance` 的**内容级**差异（`tar -dzf`，忽略 mtime/mode）只有 3 个文件，确认线上基线 == HEAD 去掉 P1-3b，不存在把旧代码部署到新代码之上的回归：
+
+| 文件 | 差异 |
+|---|---|
+| `src/knowledge/knowledge-evaluation.ts` | 线上不存在（P1-3b 新增） |
+| `src/knowledge/routes.ts` | `Size differs`（新增 `POST /knowledge/versions/:versionId/evaluate`） |
+| `test/p1-knowledge-evaluation.test.mjs` | 线上不存在（P1-3b 新增） |
+
+#### 8.1.2 执行结果
+
+```text
+EAAGP_SUDO_PW=… bash /tmp/deploy-p1.sh
+=== 1) 备份 ===  /opt/eaagp/backups/p1-20261127-214247  (334M)
+=== 2) 同步 governance 源码 === (1)  # grep -c "migration-v63" db/migrations.mjs
+=== 4) 重建 + 启动 ===  deploy-governance-1 Recreated → Started
+=== 5) 容器/健康检查 === Status=running RestartCount=0 healthz=200
+=== 6) 迁移核对 === v58–v63 均已 applied（2026-11-26 03:20–03:21Z，本次无新迁移）
+=== 7) 接口回归 === adapter-status=200 / console_index=200 / asset_types=200
+DEPLOY_P1_DONE
+```
+
+| 项 | 值 |
+|---|---|
+| 备份目录 | `/opt/eaagp/backups/p1-20261127-214247`（governance + console dist + `.env.prod`） |
+| 回滚命令（未执行） | `bash /tmp/rollback-p1.sh 20261127-214247` |
+| 镜像 | `deploy-governance:latest` `sha256:24ceb5bc01a2c3b1dd29ebdd7b05426316ac5c34e74aa3f9c6d5d1ef7cb4e771`（2026-11-27 21:43:14 +0800） |
+| 容器 | `/deploy-governance-1`，首次重建启动 `2026-11-27T13:43:27Z`，`RestartCount=0` |
+| 迁移 | `schema_migrations` 无新增；`v60-knowledge-index-build`、`v63-p1-knowledge-context-schema-tighten` 保持已应用 |
+| console dist | 与 `/tmp/p1-console-dist.tar.gz`（2026-11-26 11:05）同步；`diff -rq` 仅显示目标端多出的 node 包/脚本文件，无内容差异，未改变 console 行为 |
+| 部署后门禁代码 | `docker exec … ls -l /app/dist/knowledge/` → `knowledge-evaluation.js` 13,928 B；`grep -c evaluate /app/dist/knowledge/routes.js` = **3** |
+
+> 观察（未在本次范围内深究）：`adapter-status` 返回 200 且 `adapterMode=real`，但脚本打印 `writeBackend=None sshPinned=None`（响应未含该两字段）。P1-3b 仅新增 Knowledge 评估路由，未触及 ERP 适配器，本次不作为回归结论。
+
+### 8.2 A1：Knowledge 评估门 → 既有 publish
+
+脚本：`deploy/post-p1-c1-knowledge-publish.mjs`（容器内运行；admin JWT 内存生成，不打印；`GOV_BASE=http://127.0.0.1:3000`）。
+
+| 步骤 | HTTP | 结果 |
+|---|---|---|
+| `POST /api/v1/knowledge/versions/knowledge.mfg-quality%401.0.0/evaluate`（`datasetVersion=knowledge.mfg-quality@1.0.0+ragflow-published-kib`、`gateVersion=knowledge-technical-gate-v1`） | `200` | run `aer.6254fe71-0834-49b3-8db8-89e965e71e30` / `status=passed` / `lifecycleState=EVALUATED` / `contentDigest=sha256:c9f343cb…39b61` |
+| `POST /api/v1/assets/knowledge.mfg-quality/versions/1.0.0/publish` | `200` | `evaluationRunId=aer.6254fe71…`、digest 不变、`lifecycleState=EVALUATED`→回读 `PUBLISHED` |
+| 回读 `GET /api/v1/assets/knowledge.mfg-quality` | `200` | `definitionStatus=active`、`currentVersion=1.0.0`、`versionEvalStatus=passed`、`versionLifecycle=PUBLISHED` |
+| 回读 `GET /api/v1/asset-versions/{id}/lifecycle` | `200` | `state=PUBLISHED`；事件：freeze → evaluate（`Post-P1 C1: knowledge technical gate before role package composition`）→ publish |
+
+评估检查项（全部 `passed`）：
+
+| key | 证据摘要 |
+|---|---|
+| `schemaVersion` | `eaagp.knowledge/v2` |
+| `contentDigest` | recomputed == stored == `sha256:c9f343cb4ed2232db5499876f875f17beee108cd8e082f0ce1ac38c6c0d39b61`（契约 digest，非 legacy 信封） |
+| `documentManifestBinding` | `art.knowledge.mfg-craft-spec.1d563762`，声明/实际 artifact digest 均为 `sha256:f56ef95f72464e80f1bc7927c7188dad2cfe4065068f5b7206218e10e8497752` |
+| `documentManifestCounts` | declared/actual documents `3/3`，chunks `6/6` |
+| `sourceDigest` | recomputed == declared == stored `sha256:16ef3ef2…8086` |
+| `sourceDeclared` | `ks.mfg-engineering` / `gen-2026-11-20` / `SHARED_KIND=SHARED_FOLDER` |
+| `dependencyClosure` | `passed` |
+
+DB / 审计复核：
+
+| 项 | 值 |
+|---|---|
+| `asset_version` | `knowledge.mfg-quality@1.0.0` / `ACTIVE` / `eval_status=passed` / `lifecycle_state=PUBLISHED` / digest `sha256:c9f343cb…39b61` |
+| `asset_definition` | `knowledge.mfg-quality` / `active` / `current_version=1.0.0` |
+| `asset_evaluation_runs` | 新 run `aer.6254fe71…` `passed`；历史失败 run `aer.postp1-c1.knowledge.mfg-quality.20261127`（`failed`）**保留未删** |
+| `asset_lifecycle_event` | `FROZEN→EVALUATED`（13:44:29.117Z）、`EVALUATED→PUBLISHED`（13:44:29.146Z），actor `00002018` |
+| `asset_audit_event` | `ast.version.evaluate` / `ASSET_EVALUATION_PASSED`、`ast.version.publish` / `ASSET_VERSION_PUBLISHED`（13:44:29Z） |
+| `knowledge_index_build` | manifest 引用的 `kib.24a4b086-8128-45da-ab2e-fc59588d75e5` = `PUBLISHED` |
+
+### 8.3 A2：`role.quality@1.0.0` → BuildArtifact → 评估 → Release → ReleaseManifest
+
+脚本：`deploy/post-p1-c1-chain.mjs`（容器内运行；`A2_EXIT=0`）。
+
+| 步骤 | HTTP | 结果 |
+|---|---|---|
+| `POST /api/v1/roles/role.quality/packages`（`assets.knowledge=[knowledge.mfg-quality@1.0.0]`） | `200` | `role.quality@1.0.0`，digest `sha256:7c35667a939f0bd98b39ec1efb246dd5d411b304a806bf5c3abd1a593404e7e7`（此前 `409 ASSET_VERSION_NOT_PUBLISHED` 已解除） |
+| `POST /api/v1/build-artifacts` | `200` | `ba.1795787077446`，digest `sha256:b9e22db827c2cec49f284fd8dec558157b9a2751bb24e8870e61e90f280e5904`，`dsh` / `0.2.1-rc.2` / `dsh-compiler-0.2.0`，`dependency_manifest` keys `["patch","knowledge"]`，knowledge 依赖精确指向 A1 版本与 digest |
+| `POST /api/v1/evaluation-runs` | `200` | `evr.1795787077473` `passed`，closure digest `sha256:47809c3f…e958628`，`closurePassed=true`，5 项检查全通过（`reproducibleBuild`/`runtimePinned`/`dependencyManifest`/`assetEvaluationClosure`/`plaintextSecretScan`），闭包资产评估复用 A1 run `aer.6254fe71…` |
+| `POST /api/v1/package-releases` | `200` | `rel.1795787077495` `PENDING_APPROVAL` |
+| `POST …/approve` | `200` | `APPROVED`，`approvedBy=00002018`，`ed25519` / `key.00b0ae8b8f0946d0`，绑定 `evaluationRunId=evr.1795787077473` |
+| 状态机 `canary → online-evaluate → rollout → activate` | `200`×4 | `CANARY(rev3) → ONLINE_EVALUATING(4) → ROLLOUT(5) → ACTIVE(6)` |
+| `POST /api/v1/releases/{releaseId}/release-manifests` | `200` | `rmf.1795787077612.365ee313`，digest `sha256:e4495016a9e690ac36f2c9e1a223f45962ea5a473aa7a55f4f69d37b1b34f4c3`，entries `ROLE/KNOWLEDGE/POLICY/RUNTIME` |
+| `POST /api/v1/release-manifests/{id}/verify` | `200` | `digestBound=true`，`signatureValid=true` |
+
+ReleaseManifest 的 KNOWLEDGE Entry（`knowledgeEntryComplete=true`）：
+
+```json
+{"type":"KNOWLEDGE","ref":"knowledge.mfg-quality","assetId":"knowledge.mfg-quality","version":"1.0.0",
+ "assetVersionId":"knowledge.mfg-quality@1.0.0","indexBuildId":"kib.24a4b086-8128-45da-ab2e-fc59588d75e5",
+ "providerRef":"ragflow-provider@1.0.0","delivery":"REFERENCE",
+ "digest":"sha256:c9f343cb4ed2232db5499876f875f17beee108cd8e082f0ce1ac38c6c0d39b61",
+ "accessScope":"tenant:tenant-a","required":true,"mandatory":true,
+ "metadata":{"schemaVersion":"eaagp.knowledge/v2","indexBuildDigest":"sha256:07068ddf…","retrievalMode":"hybrid","aclRef":"acl.knowledge.mfg-craft@v5"}}
+```
+
+DB 复核：`role_package` digest 同上；`build_artifact` digest 同上；`evaluation_runs` row = `passed` + closure digest 同上；`package_release` = `ACTIVE` / `approved_by=00002018`；`release_manifest` = `ACTIVE` / `signing_key_id=key.00b0ae8b8f0946d0`。
+
+### 8.4 A3：受控窗口 → 测试 Listing → Grant → policy → Session
+
+#### 8.4.1 窗口（开 / 关）
+
+| 项 | 值 |
+|---|---|
+| 开窗前基线（21:46:55 +08） | `.env.prod` sha `044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2`，46 行，`MARKET_*` = 0 行 |
+| 备份 | `/opt/eaagp/backups/env.prod.c1-a3-20261127-214655`（sha 同基线） |
+| 开窗追加（偏差说明） | `MARKET_LISTING_ENABLED=true`（Human 明确授权）**+ `MARKET_GRANT_ENABLED=true`**（G-01 写门 `market.grant.enabled` 关闭时 Grant 创建直接 `403 FEATURE_DISABLED`；A3 要求创建 Grant，故一并在同一受控窗口内开启，窗口结束一并移除） |
+| 开窗后 | `.env.prod` sha `d70f5644ee39cfa9e036120fa0923556da25febf6aa7830593946b25f2507548`，48 行（第 47/48 行）；`docker compose up -d --no-deps governance`；`healthz=200`；容器内 `printenv` 两开关均 `true` |
+| 关窗后 | `cp -p <备份> .env.prod` → sha 恢复 `044eb636…`、46 行、`MARKET_*`=0；再次重建；`healthz=200`；容器内两开关 `UNSET`；写口回归 `POST /api/v1/market/listings` → **`403 FEATURE_DISABLED`**（`market.listing.enabled is off`） |
+
+临时测试审批人（`seed`，窗口内使用，结束删除）：`test.approver.c1` / `tenant-a` / `is_default=true` / 角色 `mkt-listing-reviewer` + `mkt-grant-approver`。
+
+#### 8.4.2 Listing（测试夹具，已标记）
+
+| 步骤 | HTTP | 结果 |
+|---|---|---|
+| `POST /api/v1/market/listings`（`title=TEST_FIXTURE_C1_KNOWLEDGE_ROLE`，`capabilityManifest={tools:[],skills:[],contexts:[],dataScopes:[]}`，`source` 指向 A2 的 `role.quality@1.0.0` / `rel.1795787077495` / `evr.1795787077473`，`frozen=true`、`dependenciesClosed=true`、`evaluationStatus=PASSED`） | `201` | `lst_0293f6e616df41d4` / `DRAFT` / `lrev_001` / digest `sha256:b3877341caf55b02fdedbef88e8b9524d86a0384141cd7541e8d280f5852a464` |
+| `POST …/revisions/lrev_001/submit`（If-Match=draft digest） | `202` | `IN_REVIEW`；审批 `apr.mwz1cs5c.74fd58401e4949f2`；`payloadHash=sha256:eb1af1f4c1c86be0885ccd78a9eed574c031cd0ba355f35f95a48f7ba33ff7d5` |
+| `POST /api/v1/approvals/{id}/decision-nonce` + `…/decide`（`APPROVE` + expectedPayloadHash） | `200` | `APPROVED` / `activationState=ACTIVATION_PENDING`；申请人 `00002018` ≠ 审批人 `test.approver.c1`（SoD 生效） |
+| `POST …/listings/{id}/publish` | `200` | `PUBLISHED`（`lrev_002`） |
+
+#### 8.4.3 Grant（含 knowledge 能力请求）
+
+| 步骤 | HTTP | 结果 |
+|---|---|---|
+| `POST /api/v1/market/agent-grants`（`allowedCapabilities={tools:[],skills:[],contexts:[],dataScopes:[],knowledge:["knowledge.mfg-quality@1.0.0"]}`） | `201` | `agr.mwz1d9wy0005ab324301` / `DRAFT` / `releaseId=rel.1795787077495`；**返回的 `allowedCapabilities` 只有四维**，`capabilityDigest=sha256:f89027e32b6237b06e9411f7bc29d25dcdc7ebe40c88b65c518a065b731499a3`（四维 canonical digest） |
+| `POST …/agent-grants/{id}/submit` | `202` | 审批 `apr.mwz1d9y2.fe37c499659947fa`；`payloadHash=sha256:7b7511a0…8263a26` |
+| `…/decision-nonce` + `…/decide` | `200` | `APPROVED` / `ACTIVATION_PENDING` |
+| `POST …/agent-grants/{id}/activate` | `200` | `ACTIVE`，`releaseId=rel.1795787077495`，`allowedCapabilities={"skills":[],"tools":[],"contexts":[],"dataScopes":[]}` |
+
+> **关键发现（A3 第 2 个阻断）**：Grant 创建入口没有接入 P1-5 的第 5 能力维度 `knowledge`。
+> `governance/src/market/grant.ts` 的 `normalizeCapabilityManifest`（第 112–146 行）与
+> `resolveRequestedCapabilities`（第 195–253 行）只处理 `skills/tools/contexts/dataScopes`，
+> 请求中的 `knowledge` 被**静默丢弃**；`governance/src/delivery/grant-knowledge.ts` 头部注释（第 9–15 行）
+> 已登记该偏差：knowledge 维度目前只在 DELIV 读侧投影（`attachGrantKnowledgeCapabilities`），
+> “待 MKT 所有者把 knowledge 维度接入 Grant 创建入口”。
+> 实测证据：`market_grant.allowed_capabilities` = `{"tools": [], "skills": [], "contexts": [], "dataScopes": []}`（无 `knowledge` 键）。
+> 因此即使节点能力具备，Session 也会在 `SM_KNOWLEDGE_NOT_GRANTED` 处 fail-closed。本次未用 SQL 补 `allowed_capabilities` 绕过。
+
+#### 8.4.4 PDP policy（tenant-a 最小 KNOWLEDGE allow）
+
+`POST /policy`（admin JWT，Fastify 根路径；与 P0-7 E2E-2 同一写法）：
+
+```json
+{"subject":"node.win.1","resource":"knowledge:knowledge.mfg-quality@1.0.0",
+ "action":"knowledge.retrieve","dataScope":"tenant-a","effect":"allow"}
+→ 200 {"id":"13",...,"data_scope":"tenant-a","effect":"allow"}
+```
+
+- 精确到单个节点、单个资产版本、单个动作、tenant-a 范围；无通配符，未给 `admin` 或其他主体加成。
+- 该行与运行侧 PDP 口径对齐：`runtime-resolve.ts` 的资源为 `knowledge:${assetId}@${version}`（第 48 行），动作为 `knowledge.retrieve`（第 47/633 行），`scope=tenantId`（第 817 行），PDP 匹配 `policy.subject = ANY(roles/subjectId)` + `resource LIKE` + `action` + `data_scope`（`pdp.ts` 第 492–499 行）。
+- 审计：`authz_log` `sec.policy.write` / `policy:13` / allowed=true（21:47:40.168Z），与 INSERT 同事务。
+
+#### 8.4.5 Session（预期阻断，未绕过）
+
+```text
+POST /api/v1/market/sessions
+{"tenantId":"tenant-a","orgPositionId":"pos.e37.quality","grantId":"agr.mwz1d9wy0005ab324301",
+ "purpose":"TEST_FIXTURE Post-P1 C1/A3: …","resourceId":"dshres.tenant-a.node.win.1.dsh.win.1"}
+→ HTTP 409
+{"error":{"code":"SM_REQUIRED_ENTRY_UNAVAILABLE",
+          "message":"required KNOWLEDGE entry knowledge.mfg-quality cannot be delivered: node capability gate is OFF",
+          "details":{"entryRef":"knowledge.mfg-quality","entryType":"KNOWLEDGE",
+                     "assetVersionId":"knowledge.mfg-quality@1.0.0","requiredCapability":"knowledge.reference.v1"}}}
+```
+
+| 事实 | 值 |
+|---|---|
+| 节点能力 | `node.win.1` = `["ontology.artifact.v1"]`；`node-ui-verify-01` = `[]`；**无任何节点上报 `knowledge.reference.v1`** |
+| 能力常量 | `governance/src/delivery/capabilities.ts:89` `KNOWLEDGE_REFERENCE_NODE_CAPABILITY = 'knowledge.reference.v1'` |
+| 门禁代码 | `governance/src/delivery/session-manifest.ts:611-630`（required KNOWLEDGE 在能力门被裁掉 → `SM_REQUIRED_ENTRY_UNAVAILABLE`） |
+| 副作用 | `market_session` 中该 Grant 下 session 数 = `0`（无半成品会话） |
+
+#### 8.4.6 清理与审计（审批/审计保留）
+
+| 动作 | HTTP | 结果 |
+|---|---|---|
+| `POST …/listings/{id}/unlist`（`reason=TEST_FIXTURE_C1_A3_CLEANUP`） | `200` | `UNLISTED`，`unlistReason` 同上，`unlistedAt=2026-11-27T13:47:57.148Z` |
+| `POST …/agent-grants/{id}/revoke`（同 reason） | `200` | `REVOKED`，`revokedAt=13:47:57.178Z` |
+| 删除临时审批人 | — | `users`/`user_tenants`/`role_assignment` 各删除，复核行数 `0` |
+| 保留 | — | 2 条审批（`apr.mwz1cs5c…`、`apr.mwz1d9y2…`，均 `APPROVED`/`ACTIVATION_PENDING`）、`policy#13`、全部审计；Grant/Session 测试夹具无残留 ACTIVE 状态 |
+
+`authz_log` 审计链（本次，UTC）：
+
+| 时间 | action | resource | allowed |
+|---|---|---|---|
+| 13:47:16.982 | `sec.approval.request` | `approval:apr.mwz1cs5c…` | t |
+| 13:47:39.869 / .905 | `sec.approval.decide` | `approval:apr.mwz1cs5c…` | t |
+| 13:47:39.934 | `mkt.listing.publish` | `market:listing:lst_0293f6e616df41d4` | t |
+| 13:47:39.981 / 40.049 | `mkt.grant.request` | `market:grant:agr.mwz1d9wy0005ab324301` | t |
+| 13:47:40.049 | `sec.approval.request` | `approval:apr.mwz1d9y2…` | t |
+| 13:47:40.087 / .108 | `sec.approval.decide` | `approval:apr.mwz1d9y2…` | t |
+| 13:47:40.138 | `mkt.grant.manage` | `market:grant:agr.mwz1d9wy…` | t |
+| 13:47:40.168 | `sec.policy.write` | `policy:13` | t |
+| 13:47:57.151 | `mkt.listing.unlist` | `market:listing:lst_0293f6e616df41d4` | t |
+| 13:47:57.178 | `mkt.grant.revoke` | `market:grant:agr.mwz1d9wy…` | t |
+
+### 8.5 阻断项与所需（未绕过）
+
+| # | 阻断 | 事实 | 解除所需 |
+|---|---|---|---|
+| B1 | 节点缺 `knowledge.reference.v1` | `node.win.1.capabilities=["ontology.artifact.v1"]`；`POST /market/sessions` → `409 SM_REQUIRED_ENTRY_UNAVAILABLE` | **节点包/管理员窗口**：升级 node-agent 使其在心跳 capability 中上报 `knowledge.reference.v1`（`fleet-v1.ts` 心跳为 additive 字段），并重新 attestation。需单独节点卡（节点 `node.win.1`、目标 capability、DSH runtime 版本、回滚方式），本次未做、未伪造心跳 |
+| B2 | Grant 创建入口缺 `knowledge` 维度 | 请求带 `knowledge` 仍被丢为四维（`grant.ts:112/195/646`；`grant-knowledge.ts:9-15` 已登记偏差） | MKT 所有权代码变更：`canonicalCapabilities`/`resolveRequestedCapabilities`/`createGrant` 接入第 5 维并用 `grantCapabilityDigest`；需走 ADR/契约与测试，**不属本次授权范围** |
+| B3 | Runtime Resolve 未验证 | 需 RIT 运行身份 + Session + 租约，当前无 Session | 依赖 B1/B2 + 节点运行时；D1 四项继续 **NOT RUN** |
+
+> 即使 B1 解除，B2 未修时 Session 仍会在 `SM_KNOWLEDGE_NOT_GRANTED` fail-closed；两项都属“能力事实/代码事实”，本次均未用 SQL 或环境变量绕过（未设置 `knowledge.reference` 相关 env 开关、未改 `allowed_capabilities`）。
+
+### 8.6 NOT RUN / 未覆盖
+
+- SessionManifest 签发、Runtime Resolve（`knowledge.retrieve` 实际检索、D1 四项：检查项/来源版本追溯/未知不编造/权限）：**NOT RUN**（无 Session）。
+- 节点包升级/能力上报/重新 attestation：**NOT RUN**（需节点卡）。
+- 真实四眼审批：**NOT RUN**（审批人为临时 seed，已删除；不得作为生产准入结论）。
+- `role.quality` 的 Runtime/Session 端到端浏览器验证、Subscription/Application 流程：**NOT RUN**（A3 明确不开放真实申请/订阅）。
+- 未执行 `git push`（按授权仅本地提交）。
+- 未验证 relist（代码无 relist 路由）、未改 `.env.prod` 其他配置、未改 `.env.prod` 持久状态。
+
+### 8.7 证据文件与复现命令
+
+治理面（`10.0.6.185`）：
+
+| 路径 | 内容 |
+|---|---|
+| `/opt/eaagp/backups/p1-20261127-214247` | 部署前 governance + console dist + `.env.prod` 备份 |
+| `/opt/eaagp/backups/env.prod.c1-a3-20261127-214655` | A3 开窗前 `.env.prod` 基线（sha `044eb636…`） |
+| `/opt/eaagp/evidence/post-p1-c1/a1-knowledge-publish.log` | A1 全量输出（含 `EVIDENCE` JSON） |
+| `/opt/eaagp/evidence/post-p1-c1/a2-chain.log` | A2 全量输出（含 manifest/verify） |
+| `/opt/eaagp/evidence/post-p1-c1/a3-open.log`、`a3-run.log`、`a3-run2.log`、`a3-close.log` | A3 开窗/链执行/续跑/关窗清理输出 |
+| `/opt/eaagp/evidence/post-p1-c1/deploy-output.log`、`final-evidence.log` | 部署输出与最终状态采集 |
+
+仓库：
+
+| 路径 | 内容 |
+|---|---|
+| `deploy/deploy-p1.sh` / `deploy/rollback-p1.sh` | 部署与回滚（本次未回滚） |
+| `deploy/post-p1-c1-knowledge-publish.mjs` / `deploy/post-p1-c1-chain.mjs` | A1 / A2 脚本（已随 `371cd41` 入库；本次未修改） |
+| `deploy/post-p1-c1-a3-chain.mjs` | A3 续跑脚本（decide→publish→grant→policy→session；env：`LISTING_ID`/`APPROVAL_ID`/`PAYLOAD_HASH`） |
+| `deploy/post-p1-c1-a3-cleanup.mjs` | A3 清理脚本（unlist + revoke；env：`LISTING_ID`/`GRANT_ID`） |
+| 本文 §8 | 证据与阻断登记 |
+
+关键复现命令（脱敏，`PW` 为 sudo 口令，`JWT_SECRET` 只在容器内使用）：
+
+```bash
+# 部署
+git archive --format=tar.gz -o /tmp/p1-governance.tar.gz HEAD:governance
+scp … /tmp/p1-governance.tar.gz ; EAAGP_SUDO_PW=… bash /tmp/deploy-p1.sh
+
+# A1 / A2
+docker cp post-p1-c1-knowledge-publish.mjs deploy-governance-1:/tmp/
+docker exec deploy-governance-1 node /tmp/post-p1-c1-knowledge-publish.mjs
+docker exec deploy-governance-1 node /tmp/post-p1-c1-chain.mjs
+
+# A3（窗口内）
+docker exec -e LISTING_ID=lst_0293f6e616df41d4 -e APPROVAL_ID=apr.mwz1cs5c.74fd58401e4949f2 \
+  -e PAYLOAD_HASH=sha256:eb1af1f4…33ff7d5 deploy-governance-1 node /tmp/post-p1-c1-a3-chain.mjs
+docker exec -e LISTING_ID=lst_0293f6e616df41d4 -e GRANT_ID=agr.mwz1d9wy0005ab324301 \
+  deploy-governance-1 node /tmp/post-p1-c1-a3-cleanup.mjs
+```
