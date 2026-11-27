@@ -766,6 +766,12 @@ export async function unlistListing(
     [input.listingId, input.tenantId, input.reason ?? null],
   );
   if (!rows[0]) throw listingFail(409, 'LISTING_NOT_UNLISTABLE', 'listing was not published or was already changed');
+  // P1-C5：unlist 必须有 actor 审计（此前仅有状态/原因，无操作人证据）。
+  await db.query(
+    'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
+    [input.actorId, `market:listing:${input.listingId}`, 'mkt.listing.unlist',
+      JSON.stringify({ reason: 'LISTING_UNLISTED', unlistReason: input.reason ?? null, listingId: input.listingId }), true],
+  );
   const revision = rows[0].current_revision_no
     ? await loadRevision(db, input.tenantId, input.listingId, rows[0].current_revision_no)
     : null;
@@ -839,7 +845,7 @@ export async function publishListingFromApproval(
     if (!published.rows[0]) throw listingFail(409, 'LISTING_NOT_PUBLISHABLE', 'listing changed concurrently');
     await tx.query(
       'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
-      [input.actorId, `market:listing:${input.listingId}`, 'mkt.listing.submit',
+      [input.actorId, `market:listing:${input.listingId}`, 'mkt.listing.publish',
         JSON.stringify({ requestId: input.requestId ?? 'market-listing', reason: 'LISTING_PUBLISHED', dataScope: { listingId: input.listingId, approvalId: approval.id, revisionNo: revision.revision_no } }), true],
     );
     await enqueueOutbox(tx as Pick<PoolClient, 'query'>, 'market_listing', input.listingId, 'market.listing.published.v1', {
