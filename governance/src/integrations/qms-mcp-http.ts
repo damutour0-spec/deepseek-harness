@@ -605,6 +605,9 @@ export function registerQmsMcpRoutes(app: FastifyInstance, pool: Db, options: Qm
             toolContentDigest: input.binding?.contentDigest ?? null,
             invocationId: readString(input.result?.structuredContent?.invocationId) || null,
             reasonCode: input.reasonCode,
+            // P1-21 诊断：声明值原样（仅引用 id，不含凭据）；用于区分「头为空」与「绑定不符」。
+            claimedSessionId: claims.sessionId || null,
+            claimedTaskId: claims.taskId || null,
           },
         });
         return true;
