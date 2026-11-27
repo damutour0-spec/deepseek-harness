@@ -99,3 +99,37 @@
 - 最终默认拒绝复验：TaskRun `run.1795770993085` → `tool_invocations` **DENIED**、audit **DENY / NO_MATCHING_POLICY**（09:16:40Z）
 - RBAC 两名真实用户角色**保留**（00001509 listing-reviewer、00002018 grant-approver），供后续正式审批使用
 - 遗留：旧 6 条 `approval_decisions`（approver=已删除的 test.approver.p1-20）仍在；需按治理流程撤销或补真实审批人
+
+## G1/G2 收口（按 Human 指示：可审计失效、不硬删、真实四眼暂缓、QMS 保持默认拒绝）
+### G1-1 旧 6 条 test-seed 审批失效（不删除）
+- 对象：`apr.mwyex4t1…`、`apr.mwyf5jta…`、`apr.mwyf5u6j…`、`apr.mwyiqq79…`、`apr.mwyival6…`、`apr.mwyivx1k…`
+- 处理：`status='STALE'`、`invalid_reason='TEST_FIXTURE'`；**保留原始 `approval_decisions` 与审批行**
+- 审计：每行写入 `runtime_audit_event`（`action='approval.invalidated'`，`outcome='PERMIT'`，`reason_code='TEST_FIXTURE'`，`details.invalidatedBy='00002018'`）共 **6 条**
+- 说明：approvals 表状态为 `APPROVED`→`STALE`；审批历史仍可追溯，未造真实审批人
+
+### G1-2 悬空 ACTIVE Grant 撤销
+| Grant | 原因 | 结果 |
+|---|---|---|
+| `grant.e3.001` | ORPHANED_LISTING | REVOKED（revoked_by=00002018） |
+| `grant.e3.7.001` | ORPHANED_LISTING | REVOKED |
+| `grant.p07.e2e1` | ORPHANED_LISTING | REVOKED |
+- 无关联 ACTIVE `market_subscription`（表为空），无需同步失效
+
+### G1-3 完整性检查落地（只读）
+- 新增 `deploy/scripts/check-market-integrity.mjs`（在治理面容器 `/app` 运行）：
+  - ORPHANED_LISTING、GRANT_APPROVAL_NOT_ACTIVE、GRANT_LISTING_NOT_PUBLISHED、SUBSCRIPTION_GRANT_INVALID
+- 首次运行检出 **3 条** `GRANT_APPROVAL_NOT_ACTIVE`（即失效审批仍绑 ACTIVE Grant）：
+  - `agr.mwyf5p77c73664ee1514`、`agr.mwyiqq5k44dd012c8cc5`、`agr.mwyivwzj1a629ea27e85`
+  - 处置：以 `reason=TEST_FIXTURE_APPROVAL` 撤销这三条 Grant（`revoked_by=00002018`）
+- 复查：`check-market-integrity: OK`（0 问题）
+
+### G2：过期测试 Run 的 review hold 关闭
+- 对象：`run.1795756794099`（P1-21 测试 Run，确认已过期）
+- 处理：`POST /api/v1/review-tasks/rvt.mwyj8fu7.8d167e10/decide`，`decision=REJECT`，`reason=OBSOLETE_TEST_RUN`，`expectedPayloadHash` 匹配
+- 结果：review_task=`REJECTED`、review_hold=`RELEASED`（review_reason=`REVIEW_REJECTED`）、TaskRun=`TERMINATED`、`output_status=DENIED`、`delivered=false`
+- 语义：**拒绝即关闭**，不等于审批通过，不触发任务继续执行；审计保留
+
+### 生产准入边界（未变）
+- 真实四眼审批**未发起**；`requiredApproverCount=1`，无代码/产品支持双人四眼
+- QMS 工具门保持**默认拒绝**：`policy` 表 0 行，`NO_MATCHING_POLICY` 为当前预期状态
+- 残留提示：3 个 PUBLISHED Listing（`lst_3e73…`、`lst_8a21…`、`lst_a10e…`）的审批已标 STALE，但 Listing 仍 PUBLISHED；虽已无 ACTIVE Grant 绑定，若需彻底下架需在受控 Listing 窗口执行 unlist（本次未做，待批示）
