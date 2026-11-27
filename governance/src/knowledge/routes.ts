@@ -6,6 +6,8 @@
  *   POST /api/v1/knowledge/assets/:assetId/versions        创建 eaagp.knowledge/v2 版本 + Document Manifest artifact
  *   GET  /api/v1/knowledge/assets/:assetId/versions        版本列表（只读视图）
  *   GET  /api/v1/knowledge/versions/:versionId             版本详情（digest 复算/artifact 绑定）
+ *   POST /api/v1/knowledge/versions/:versionId/evaluate    技术评估（eaagp.knowledge/v2 digest 口径；
+ *                                                          写入 asset_evaluation_runs + eval_status + EVALUATED）
  *   POST /api/v1/knowledge/versions/:versionId/index-builds 创建构建（Idempotency-Key 必填）
  *   GET  /api/v1/knowledge/versions/:versionId/index-builds 构建列表
  *   GET  /api/v1/knowledge/index-builds/:indexBuildId      构建详情（evidence 摘要）
@@ -21,9 +23,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { assetRouteHandler, writeDenialAudit } from '../assets/audit-service.js';
-import { requestIdOf } from '../assets/identity.js';
+import { actorOf, requestIdOf } from '../assets/identity.js';
 import { KNOWLEDGE_ASSET_ID_PATTERN, KNOWLEDGE_SCHEMA_VERSION } from './knowledge-contract.js';
 import { createKnowledgeVersion, getKnowledgeVersion, listKnowledgeVersions } from './knowledge-version.js';
+import { evaluateKnowledgeVersion, requireKnowledgeEvaluateAccess } from './knowledge-evaluation.js';
 import {
   createKnowledgeIndexBuild,
   deprecateKnowledgeIndexBuild,
@@ -106,6 +109,25 @@ export function registerKnowledgeRoutes(app: FastifyInstance, pool: Pool): void 
     listKnowledgeVersions(pool, req)));
   app.get('/api/v1/knowledge/versions/:versionId', assetRouteHandler(pool, (req: any) =>
     getKnowledgeVersion(pool, req)));
+
+  // Knowledge 版本技术评估门（content_digest = eaagp.knowledge/v2 契约 digest；与 legacy runAssetEvaluation 口径不同）。
+  app.post('/api/v1/knowledge/versions/:versionId/evaluate', assetRouteHandler(pool, async (req: any) => {
+    const versionId = String(req.params.versionId);
+    const body = (req.body ?? {}) as Record<string, any>;
+    const access = await requireKnowledgeEvaluateAccess(pool, req, versionId, body.tenantId);
+    const actor = actorOf(req);
+    return evaluateKnowledgeVersion(pool, {
+      versionId,
+      tenantId: access.tenantId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId: requestIdOf(req),
+      datasetVersion: typeof body.datasetVersion === 'string' && body.datasetVersion.trim() ? body.datasetVersion.trim() : undefined,
+      gateVersion: typeof body.gateVersion === 'string' && body.gateVersion.trim() ? body.gateVersion.trim() : undefined,
+      reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 500) : null,
+      evaluationId: typeof body.id === 'string' && body.id.trim() ? body.id.trim() : undefined,
+    });
+  }));
 
   // ==================== Knowledge Index Build（Version 1:N Build） ====================
   app.post('/api/v1/knowledge/versions/:versionId/index-builds', assetRouteHandler(pool, async (req: any, reply: any) => {
