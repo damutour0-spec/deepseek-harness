@@ -11,7 +11,8 @@
   - [`phase2-p1-mkt-sec-run.md`](./phase2-p1-mkt-sec-run.md) §2.4（Grant 能力维度 `knowledge`）
 - 实现基线：
   - `governance/src/delivery/session-manifest.ts`（EntryType/字段/等值/能力门/Runtime Resolve 前置）
-  - `governance/src/delivery/grant-knowledge.ts`（Grant 第五维 canonical/digest/只读投影）
+  - `governance/src/market/grant.ts`（Grant 第五维权威实现：canonical/resolve/create/snapshot）
+  - `governance/src/delivery/grant-knowledge.ts`（P1-3c 起为委托兼容层 + `@deprecated` 只读投影/自检）
   - `governance/src/delivery/knowledge-context-entry.ts`（生产者映射 `USAGE_TYPE_TO_ENTRY` + DB 采集）
   - `governance/src/delivery/capabilities.ts`（节点能力门 `knowledge.reference.v1` / `context.provider.v1`）
   - `governance/src/delivery/runtime-resolve.ts`（`POST /api/v1/runtime/resolve`，10 检查点）
@@ -94,25 +95,28 @@ normalize（结构/等值）
 - Grant 声明 Release 未包含的 knowledge 能力 → `409 SM_CAPABILITY_ESCALATION`（与 skills/tools 同口径）。
   越界判定用 **ReleaseManifest 全量**（节点能力门裁剪不算越界），输出用**本会话实际下发**（能力只减不增）。
 
-## 3. Grant 第五维 `knowledge`（`grant-knowledge.ts`）
+## 3. Grant 第五维 `knowledge`（已接线到 MKT，2026-11-27 P1-3c）
 
 - 元素：`{knowledgeId, version, contentDigest}`（与 `tools` 同构，`contentDigest` 可空）；
   也接受 `id@version` 字符串做规范化输入。
-- **canonical 非空才输出**：`canonicalGrantCapabilities()` 在 knowledge 为空时与 P0 `canonicalCapabilities()` 深度相等，
-  `grantCapabilityDigest()` 与 P0 `capabilityDigestOf()` 逐字节相等（契约 MF-14，测试锁定）。
+- **权威实现**：`governance/src/market/grant.ts`（`KnowledgeCapability` / `normalizeKnowledgeCapabilities` /
+  `canonicalKnowledgeCapabilities` / `canonicalCapabilities` / `resolveRequestedCapabilities` / `capabilityDigestOf` /
+  `createGrantInTx` / `grantSnapshotForSession`）。`delivery/grant-knowledge.ts` 已改为委托兼容层，不再持有第二份实现。
+- **canonical 非空才输出**：`canonicalCapabilities()` 在 knowledge 为空时与 P0 输出逐字节相等，
+  `capabilityDigestOf()` / `grantCapabilityDigest()` 与 P0 `capabilityDigestOf()` 逐字节相等（契约 MF-14，测试锁定）。
 - `knowledge` 非空时键位于 `tools` 与 `contexts` 之间；`digestContent` 的 canonical JSON 排序保证跨进程稳定。
 - 历史 digest 自检：`assertGrantCapabilityDigestCompatible()` / `assertGrantCapabilityDigest()`；
   `GRANT_APPROVAL_PAYLOAD_MISMATCH` 语义与 MKT 既有行一致。
-- 投影：`attachGrantKnowledgeCapabilities()` 只读 `market_grant.allowed_capabilities.knowledge`，把 refs 并入 DELIV
-  `UsageGrantSnapshot`；`createSession` 在 `grantSnapshotForSession` 之后调用（无 knowledge 时快照形状不变）。
-  读取失败保持「无 knowledge」（fail-closed，required KNOWLEDGE 会明确失败，不静默补能力）。
+- 投影：`grantSnapshotForSession()` 原生输出 `allowedCapabilities.knowledge`（仅非空时出现），`createSession` 不再调用
+  `attachGrantKnowledgeCapabilities`（该函数保留为 `@deprecated` 兼容/诊断导出）。
 
-### 3.1 与 P0/MKT 的边界（见 §8 偏差 1）
+### 3.1 与 P0/MKT 的边界（原偏差 1 已解除）
 
-`canonicalCapabilities` / `resolveRequestedCapabilities` / Grant 创建入口在 `market/grant.ts`、`market/grant-api.ts`
-（MKT 所有权，P1-5 可改目录不含 `market/**`）。因此本轮：
-- **canonical/digest 兼容与自检、DELIV 侧只读投影**已实现并被测试锁定；
-- Grant 创建 API 仍只接受四维（`knowledge` 需 DB/E2E 显式种子，或在 MKT 所有者接入后由其 canonical 扩展）。
+P1-3c（Human 授权 B2，commit `f0eab52`）已把 `knowledge` 接入 `market/grant.ts` 的
+`normalizeCapabilityManifest` / `resolveRequestedCapabilities` / `createGrant` / `grantSnapshotForSession`：
+Grant 创建 API 现在直接接受 `knowledge: ["<id>@<version>"]`，并按 GR-INV-02 只接受 revision 清单的精确子集。
+接线契约见 [`phase2-p1-grant-knowledge-wiring.md`](./phase2-p1-grant-knowledge-wiring.md)，
+生产复验见 [`../ops/p1-3c-grant-knowledge-wiring.md`](../ops/p1-3c-grant-knowledge-wiring.md)。
 
 ## 4. 生产者映射（`knowledge-context-entry.ts`）
 
@@ -226,10 +230,11 @@ cd governance
 
 ## 8. 偏差与待决（需 Architect / P1-6 / P1-9 复核）
 
-1. **Grant canonical 落在 DELIV 而非 MKT**：`market/grant.ts` / `market/grant-api.ts` 属 MKT 所有权，本轮 P1-5 可改目录不含 `market/**`。
-   已实现 canonical/digest 兼容（测试锁定）+ DELIV 只读投影；**Grant 创建 API 仍不接受 `knowledge`**，
-   需 MKT 所有者把 `knowledge` 接入 `canonicalCapabilities`/`resolveRequestedCapabilities`/`grant-api`，然后可删除
-   `attachGrantKnowledgeCapabilities`（接线点：`market/grant.ts` 的 `grantSnapshotForSession` 投影，一行）。
+1. **（已解除，2026-11-27 P1-3c）Grant canonical 曾落在 DELIV 而非 MKT**：`market/grant.ts` / `market/grant-api.ts` 属 MKT 所有权，
+   本轮 P1-5 当时只实现了 canonical/digest 兼容（测试锁定）+ DELIV 只读投影，Grant 创建 API 不接受 `knowledge`。
+   现已由 MKT 接线（commit `f0eab52`）：`normalizeCapabilityManifest` / `resolveRequestedCapabilities` / `createGrant` /
+   `grantSnapshotForSession` 支持第五维；`session-store` 不再调用 `attachGrantKnowledgeCapabilities`（保留 `@deprecated`）。
+   契约说明：[`phase2-p1-grant-knowledge-wiring.md`](./phase2-p1-grant-knowledge-wiring.md)。
 2. **`asset-production.ts` 已由 P1-10 接线（2026-11-26，O-03 解除后）**：`collectManifestEntries` 现使用
    `entryTypeForUsageType()`（knowledge→KNOWLEDGE / contexts→CONTEXT，legacy KB/MEMORY fail-closed）并追加
    `collectKnowledgeContextManifestEntries(...)`；`BuildArtifact.dependency_manifest` 增 knowledge/contexts 桶。

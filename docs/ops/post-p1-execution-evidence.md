@@ -660,6 +660,9 @@ DB 复核：`role_package` digest 同上；`build_artifact` digest 同上；`eva
 > “待 MKT 所有者把 knowledge 维度接入 Grant 创建入口”。
 > 实测证据：`market_grant.allowed_capabilities` = `{"tools": [], "skills": [], "contexts": [], "dataScopes": []}`（无 `knowledge` 键）。
 > 因此即使节点能力具备，Session 也会在 `SM_KNOWLEDGE_NOT_GRANTED` 处 fail-closed。本次未用 SQL 补 `allowed_capabilities` 绕过。
+>
+> **后续（2026-11-27，P1-3c）**：该偏差已修复并部署验证，见 §8.8 与
+> [`p1-3c-grant-knowledge-wiring.md`](./p1-3c-grant-knowledge-wiring.md)。
 
 #### 8.4.4 PDP policy（tenant-a 最小 KNOWLEDGE allow）
 
@@ -724,10 +727,13 @@ POST /api/v1/market/sessions
 | # | 阻断 | 事实 | 解除所需 |
 |---|---|---|---|
 | B1 | 节点缺 `knowledge.reference.v1` | `node.win.1.capabilities=["ontology.artifact.v1"]`；`POST /market/sessions` → `409 SM_REQUIRED_ENTRY_UNAVAILABLE` | **节点包/管理员窗口**：升级 node-agent 使其在心跳 capability 中上报 `knowledge.reference.v1`（`fleet-v1.ts` 心跳为 additive 字段），并重新 attestation。需单独节点卡（节点 `node.win.1`、目标 capability、DSH runtime 版本、回滚方式），本次未做、未伪造心跳 |
-| B2 | Grant 创建入口缺 `knowledge` 维度 | 请求带 `knowledge` 仍被丢为四维（`grant.ts:112/195/646`；`grant-knowledge.ts:9-15` 已登记偏差） | MKT 所有权代码变更：`canonicalCapabilities`/`resolveRequestedCapabilities`/`createGrant` 接入第 5 维并用 `grantCapabilityDigest`；需走 ADR/契约与测试，**不属本次授权范围** |
+| B2 | Grant 创建入口缺 `knowledge` 维度 | 请求带 `knowledge` 仍被丢为四维（`grant.ts:112/195/646`；`grant-knowledge.ts:9-15` 已登记偏差） | **已修复（2026-11-27 P1-3c，commit `f0eab52`）**：MKT `normalizeCapabilityManifest`/`resolveRequestedCapabilities`/`createGrant`/`grantSnapshotForSession` 接入第五维；生产复验 `allowed_capabilities.knowledge` 落库、digest `sha256:caa7f543…` 由部署代码复算一致、Session 不再 `SM_KNOWLEDGE_NOT_GRANTED`（改由 B1 拦截）。见 §8.8 |
 | B3 | Runtime Resolve 未验证 | 需 RIT 运行身份 + Session + 租约，当前无 Session | 依赖 B1/B2 + 节点运行时；D1 四项继续 **NOT RUN** |
 
 > 即使 B1 解除，B2 未修时 Session 仍会在 `SM_KNOWLEDGE_NOT_GRANTED` fail-closed；两项都属“能力事实/代码事实”，本次均未用 SQL 或环境变量绕过（未设置 `knowledge.reference` 相关 env 开关、未改 `allowed_capabilities`）。
+>
+> **2026-11-27 更新**：B2 已修复（commit `f0eab52`，见 §8.8）。B1 仍未解除，因此 Session 仍 `409 SM_REQUIRED_ENTRY_UNAVAILABLE`
+> （节点能力门先于 Grant-knowledge 授权门）；本次同样未绕过 B1。
 
 ### 8.6 NOT RUN / 未覆盖
 
@@ -750,6 +756,10 @@ POST /api/v1/market/sessions
 | `/opt/eaagp/evidence/post-p1-c1/a2-chain.log` | A2 全量输出（含 manifest/verify） |
 | `/opt/eaagp/evidence/post-p1-c1/a3-open.log`、`a3-run.log`、`a3-run2.log`、`a3-close.log` | A3 开窗/链执行/续跑/关窗清理输出 |
 | `/opt/eaagp/evidence/post-p1-c1/deploy-output.log`、`final-evidence.log` | 部署输出与最终状态采集 |
+| `/opt/eaagp/backups/p1-20261127-233956` | P1-3c 部署前 governance + console dist + `.env.prod` + compose 备份 |
+| `/opt/eaagp/evidence/p1-3c/deploy-output.log` | P1-3c 部署输出（备份、容器、healthz、迁移、接口回归） |
+| `/opt/eaagp/evidence/p1-3c/grant-knowledge-session.log` | P1-3c 生产复验（Listing→Grant 五维→digest→Session 409→隔离诊断/对照→审计） |
+| `/opt/eaagp/evidence/p1-3c/final-evidence.log` | P1-3c 最终状态（archive sha、`.env.prod` 恢复 sha、healthz、dist 标记、夹具终态、B1 节点能力） |
 
 仓库：
 
@@ -779,3 +789,23 @@ docker exec -e LISTING_ID=lst_0293f6e616df41d4 -e APPROVAL_ID=apr.mwz1cs5c.74fd5
 docker exec -e LISTING_ID=lst_0293f6e616df41d4 -e GRANT_ID=agr.mwz1d9wy0005ab324301 \
   deploy-governance-1 node /tmp/post-p1-c1-a3-cleanup.mjs
 ```
+
+## 8.8 P1-3c：B2 修复与生产复验（2026-11-27）
+
+> 完整记录：[`p1-3c-grant-knowledge-wiring.md`](./p1-3c-grant-knowledge-wiring.md)；契约说明：
+> [`../contracts/phase2-p1-grant-knowledge-wiring.md`](../contracts/phase2-p1-grant-knowledge-wiring.md)。
+
+| 项 | 结果 |
+|---|---|
+| 本地提交 | `f0eab52` `feat(p1-3c): Grant 第五维 knowledge 能力接线（MKT canonical/resolve/create/snapshot）`（未 push） |
+| 类型检查 / 回归 | `tsc --noEmit` = 0 错；`market-grant` 15/15、`p1-mkt-application` 11/11、`p1-manifest-knowledge-context` 18/18、`p1-10-manifest-wiring` 13/13、`deliv-session-e2` 10/10、`p1-runtime-resolve` 18/18、`session-observability` 27/27 |
+| 部署 | `git archive HEAD:governance`（sha256 `7e2fdff4…7bb937`）+ 现有 console dist → `/tmp/deploy-p1.sh`；备份 `/opt/eaagp/backups/p1-20261127-233956`；`healthz=200`；无新迁移 |
+| 写入窗口 | `.env.prod` 基线 `044eb636…`（46 行）→ 开窗 `d70f5644…`（48 行，`MARKET_LISTING_ENABLED`/`MARKET_GRANT_ENABLED`）→ 关窗恢复 `044eb636…`；窗口内 healthz=200、关窗后写口 `403 FEATURE_DISABLED`、读口 200 |
+| Grant（含 knowledge） | `agr.mwz5ictv2d8f7deb2883`：创建返回 `allowedCapabilities.knowledge=[{knowledgeId:"knowledge.mfg-quality",version:"1.0.0",contentDigest:"sha256:c9f343cb…"}]`；审批 `apr.mwz5icum…`（payloadHash `sha256:e675318b…`）；激活 `ACTIVE` |
+| digest | `capability_digest=sha256:caa7f543cd3dab8aadb28e13a07c9d0ef56d30b5ecbb9b56fe696a072869cbca`，由部署的 `dist/market/grant.js` 复算一致 |
+| DELIV 快照 | `grantSnapshotForSession.allowedCapabilities.knowledge=["knowledge.mfg-quality@1.0.0"]` |
+| Session（真实 API） | `409 SM_REQUIRED_ENTRY_UNAVAILABLE`（`requiredCapability=knowledge.reference.v1`）——**B1 仍阻断，未绕过**；**不再是 `SM_KNOWLEDGE_NOT_GRANTED`** |
+| 隔离诊断（SIMULATED 节点能力） | 真实 DB 快照 + 真实 ReleaseManifest → 签发成功，`capabilities.knowledge=["knowledge.mfg-quality@1.0.0"]`；反面对照（去掉 knowledge）→ `409 SM_KNOWLEDGE_NOT_GRANTED`（授权门仍生效） |
+| 清理 | 两件夹具 `UNLISTED` + Grant `REVOKED`（epoch 1）；`market_session` 残留 0；审批/审计保留；节点能力未改 |
+
+未覆盖：B1 节点能力（节点包/心跳/attestation）、真实 Session 端到端与 Runtime Resolve、浏览器验证、`npm test` 全量、`git push`。
