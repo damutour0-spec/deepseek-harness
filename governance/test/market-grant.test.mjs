@@ -1,4 +1,4 @@
-﻿// TC-P1-IMPL-MKT-01：UsageGrant（MKT S2）E2 测试 —— 真实 PostgreSQL（embedded-postgres）+ 真实 SEC 审批接口。
+// TC-P1-IMPL-MKT-01：UsageGrant（MKT S2）E2 测试 —— 真实 PostgreSQL（embedded-postgres）+ 真实 SEC 审批接口。
 // 覆盖：组织岗位主体、固定版本、能力只减不增、创建/提交幂等（K2）、SEC payloadHash 绑定、
 //       ACTIVE 只能由事实校验后写入、撤销即终止（revocationEpoch）、到期、租户隔离、DELIV S3.1 上游投影。
 // 运行（在 governance/）：
@@ -17,7 +17,15 @@ import { registerSecApprovals, approvalContextFromRequest, approvalPayloadHash }
 import { registerGrantApi } from '../src/market/grant-api.ts';
 import { registerListingApi } from '../src/market/listing-api.ts';
 import { SecListingReviewClient } from '../src/market/listing-sec-client.ts';
-import { grantSnapshotForSession, isMarketGrantEnabled } from '../src/market/grant.ts';
+import {
+  canonicalCapabilities,
+  capabilityDigestOf,
+  grantSnapshotForSession,
+  isMarketGrantEnabled,
+  normalizeCapabilityManifest,
+  resolveRequestedCapabilities,
+} from '../src/market/grant.ts';
+import { grantCapabilityDigest } from '../src/delivery/grant-knowledge.ts';
 import { createDeliveryFixture } from './deliv-fixture.mjs';
 
 const USER = 'mfg';
@@ -85,6 +93,60 @@ const requestedCapabilities = {
   tools: ['tool.mes.read_workorder@2.1.0'],
   dataScopes: ['QMS-READ'],
 };
+
+// ============================ P1-5 第五维 knowledge 夹具 ============================
+
+const KNOWLEDGE_LISTING_ID = 'lst_mktgrant_knowledge';
+const KNOWLEDGE_REVISION = 'lrev_001';
+const KNOWLEDGE_REVISION_DIGEST = D('a');
+const KNOWLEDGE_REF = 'knowledge.mfg-quality';
+const KNOWLEDGE_VERSION = '1.0.0';
+const KNOWLEDGE_VERSION_ID = `${KNOWLEDGE_REF}@${KNOWLEDGE_VERSION}`;
+const KNOWLEDGE_CONTENT_DIGEST = D('9');
+const KNOWLEDGE_BUILD_ID = 'kib.mktgrant-knowledge.1';
+
+const knowledgeCapabilityManifest = {
+  skills: [],
+  tools: [],
+  knowledge: [{ knowledgeId: KNOWLEDGE_REF, version: KNOWLEDGE_VERSION, contentDigest: KNOWLEDGE_CONTENT_DIGEST }],
+  contexts: [],
+  dataScopes: [],
+};
+
+/** P1-5：knowledge 版 ReleaseManifest Entry（形状与 p1-10/p1-15 契约夹具一致）。 */
+function knowledgeEntry(overrides = {}) {
+  return {
+    type: 'KNOWLEDGE',
+    ref: KNOWLEDGE_REF,
+    assetId: KNOWLEDGE_REF,
+    version: KNOWLEDGE_VERSION,
+    assetVersionId: KNOWLEDGE_VERSION_ID,
+    indexBuildId: KNOWLEDGE_BUILD_ID,
+    providerRef: 'ragflow-provider@1.0.0',
+    delivery: 'REFERENCE',
+    digest: KNOWLEDGE_CONTENT_DIGEST,
+    accessScope: `tenant:${TENANT}`,
+    required: true,
+    mandatory: true,
+    metadata: {
+      schemaVersion: 'eaagp.knowledge/v2',
+      indexBuildDigest: D('c'),
+      retrievalMode: 'hybrid',
+      aclRef: 'acl.knowledge.mfg-quality@v1',
+    },
+    ...overrides,
+  };
+}
+
+/** 领域失败是普通对象（`grantFail`/`fail`），用 try/catch 取 code/status 比 assert.throws 语义更准确。 */
+function thrown(fn) {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  assert.fail('expected the call to throw');
+}
 
 function draftBody(overrides = {}) {
   return {
@@ -197,6 +259,37 @@ async function seedListing() {
   }
 }
 
+/**
+ * P1-5 第五维夹具：PUBLISHED Listing，其 revision capabilityManifest 显式声明 knowledge 精确版本能力。
+ * 不新增表/列：Listing 清单本就是自由 JSONB。
+ */
+async function seedKnowledgeListing() {
+  const client = await pool.connect();
+  try {
+    await client.query(
+      `INSERT INTO market_listing (id, tenant_id, status, current_revision_no, current_revision_digest, publisher_id, title, cas_version)
+       VALUES ($1,$2,'PUBLISHED',$3,$4,'u.publisher','知识检索能力包',1)`,
+      [KNOWLEDGE_LISTING_ID, TENANT, KNOWLEDGE_REVISION, KNOWLEDGE_REVISION_DIGEST],
+    );
+    await client.query(
+      `INSERT INTO market_listing_revision (
+         id, listing_id, tenant_id, revision_no, revision_digest, cas_version, status,
+         title, summary, source_frozen, dependencies_closed, evaluation_status,
+         role_package_id, package_digest, release_id, release_content_digest, evaluation_run_id, evaluation_digest,
+         capability_manifest, data_scopes
+       ) VALUES ($1,$2,$3,$4,$5,1,'SUBMITTED','知识检索能力包','P1-5 第五维 knowledge 夹具',true,true,'PASSED',
+         'rpkg_001',$6,'rel_001',$7,'evr_001',$8,$9::jsonb,$10::jsonb)`,
+      [
+        `lrr_${randomUUID().replace(/-/g, '').slice(0, 16)}`, KNOWLEDGE_LISTING_ID, TENANT, KNOWLEDGE_REVISION,
+        KNOWLEDGE_REVISION_DIGEST, D('5'), RELEASE_DIGEST, D('7'),
+        JSON.stringify(knowledgeCapabilityManifest), JSON.stringify([]),
+      ],
+    );
+  } finally {
+    client.release();
+  }
+}
+
 // ============================ lifecycle ============================
 
 async function freePort() {
@@ -256,6 +349,7 @@ before(async () => {
     });
     await app.ready();
     await seedListing();
+    await seedKnowledgeListing();
   } catch (error) {
     process.exitCode = 1;
     throw error;
@@ -720,4 +814,138 @@ test('Listing submit/publish uses the real SEC approval end-to-end (AC-1), then 
   assert.equal(grant.json().listing.listingId, listing.listingId);
   assert.equal(grant.json().source.releaseId, 'rel_001');
   assert.equal(grant.json().source.releaseContentDigest, RELEASE_DIGEST);
+});
+
+// ============================ P1-5 第五维 knowledge（B2 接线回归） ============================
+
+test('P1-5 knowledge：revision capabilityManifest 的精确版本能力被保留、digest 覆盖第五维（B2）', async () => {
+  // 1) 纯函数：manifest → resolve 保留 knowledge（含 contentDigest）；空请求不输出该键。
+  const manifest = normalizeCapabilityManifest(knowledgeCapabilityManifest);
+  assert.deepEqual(manifest.knowledge, [
+    { knowledgeId: KNOWLEDGE_REF, version: KNOWLEDGE_VERSION, contentDigest: KNOWLEDGE_CONTENT_DIGEST },
+  ]);
+
+  const resolved = resolveRequestedCapabilities({ knowledge: [KNOWLEDGE_VERSION_ID] }, manifest);
+  assert.deepEqual(resolved.knowledge, manifest.knowledge);
+  const withoutKnowledge = resolveRequestedCapabilities({}, manifest);
+  assert.equal(Object.prototype.hasOwnProperty.call(withoutKnowledge, 'knowledge'), false);
+  // 历史四维 digest 兼容：空 knowledge 与 P0 canonical 逐字节相等。
+  assert.equal(
+    capabilityDigestOf(withoutKnowledge),
+    capabilityDigestOf({ skills: [], tools: [], contexts: [], dataScopes: [] }),
+  );
+
+  // 集合语义：同一 id@version 的重复项折叠为一条。
+  const deduped = normalizeCapabilityManifest({
+    knowledge: [KNOWLEDGE_VERSION_ID, { knowledgeId: KNOWLEDGE_REF, version: KNOWLEDGE_VERSION, contentDigest: KNOWLEDGE_CONTENT_DIGEST }],
+  });
+  assert.equal(deduped.knowledge.length, 1);
+
+  // 2) 拒绝：版本不符 / 缺少精确版本（fail-closed，整体 409）。
+  const wrongVersion = thrown(() => resolveRequestedCapabilities({ knowledge: [`${KNOWLEDGE_REF}@9.9.9`] }, manifest));
+  assert.equal(wrongVersion.code, 'GRANT_CAPABILITY_NOT_IN_REVISION');
+  assert.ok(wrongVersion.details.rejected.some((item) => item.dimension === 'knowledge' && item.reason === 'NOT_IN_CAPABILITY_MANIFEST'));
+  const missingVersion = thrown(() => resolveRequestedCapabilities({ knowledge: [KNOWLEDGE_REF] }, manifest));
+  assert.ok(missingVersion.details.rejected.some(
+    (item) => item.dimension === 'knowledge' && item.reason === 'KNOWLEDGE_REF_REQUIRES_EXACT_VERSION',
+  ));
+
+  // 3) 真实 API：knowledge 能力落库并进入 capabilityDigest（不再是四维 digest）。
+  const created = await createDraft({
+    payload: {
+      listingId: KNOWLEDGE_LISTING_ID,
+      revisionNo: KNOWLEDGE_REVISION,
+      allowedCapabilities: { knowledge: [KNOWLEDGE_VERSION_ID] },
+    },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const grant = created.json();
+  assert.deepEqual(grant.allowedCapabilities.knowledge, [
+    { knowledgeId: KNOWLEDGE_REF, version: KNOWLEDGE_VERSION, contentDigest: KNOWLEDGE_CONTENT_DIGEST },
+  ]);
+  assert.equal(grant.capabilityDigest, capabilityDigestOf(grant.allowedCapabilities));
+  assert.equal(grant.capabilityDigest, grantCapabilityDigest(grant.allowedCapabilities));
+  assert.notEqual(grant.capabilityDigest, capabilityDigestOf({ skills: [], tools: [], contexts: [], dataScopes: [] }));
+
+  const stored = await pool.query('SELECT allowed_capabilities, capability_digest FROM market_grant WHERE grant_id=$1', [grant.grantId]);
+  assert.deepEqual(stored.rows[0].allowed_capabilities.knowledge, grant.allowedCapabilities.knowledge);
+  assert.equal(grantCapabilityDigest(stored.rows[0].allowed_capabilities), stored.rows[0].capability_digest);
+
+  // 4) 请求清单未声明的 knowledge → 409（不静默补全、不扩展）。
+  const escalated = await createDraft({
+    payload: {
+      listingId: KNOWLEDGE_LISTING_ID,
+      revisionNo: KNOWLEDGE_REVISION,
+      allowedCapabilities: { knowledge: ['knowledge.other@1.0.0'] },
+    },
+  });
+  assert.equal(escalated.statusCode, 409, escalated.body);
+  assert.equal(escalated.json().error.code, 'GRANT_CAPABILITY_NOT_IN_REVISION');
+  assert.equal(escalated.json().error.details.rejected[0].dimension, 'knowledge');
+
+  // 5) 不申请 knowledge 的 Grant：四维 digest 与历史口径逐字节相同，且不输出 knowledge 键。
+  const noKnowledge = await createDraft({
+    payload: { listingId: KNOWLEDGE_LISTING_ID, revisionNo: KNOWLEDGE_REVISION, allowedCapabilities: {} },
+  });
+  assert.equal(noKnowledge.statusCode, 201, noKnowledge.body);
+  assert.equal(Object.prototype.hasOwnProperty.call(noKnowledge.json().allowedCapabilities, 'knowledge'), false);
+  assert.equal(noKnowledge.json().capabilityDigest, capabilityDigestOf({ skills: [], tools: [], contexts: [], dataScopes: [] }));
+});
+
+test('P1-5 knowledge：审批 payloadHash 覆盖第五维；激活后快照与 SessionManifest 消费 knowledge（不再是 SM_KNOWLEDGE_NOT_GRANTED）', async () => {
+  const { grant, approvalId, payloadHash } = await createAndSubmit({
+    listingId: KNOWLEDGE_LISTING_ID,
+    revisionNo: KNOWLEDGE_REVISION,
+    allowedCapabilities: { knowledge: [KNOWLEDGE_VERSION_ID] },
+  });
+
+  const approvalRow = (await pool.query('SELECT payload, payload_hash FROM approvals WHERE id=$1', [approvalId])).rows[0];
+  assert.deepEqual(approvalRow.payload.allowedCapabilities.knowledge, [
+    { knowledgeId: KNOWLEDGE_REF, version: KNOWLEDGE_VERSION, contentDigest: KNOWLEDGE_CONTENT_DIGEST },
+  ]);
+  assert.equal(approvalPayloadHash(approvalRow.payload), approvalRow.payload_hash);
+  assert.equal(approvalRow.payload_hash, payloadHash);
+
+  await approveGrant(approvalId, payloadHash);
+  const activated = await activateGrantAsManager(grant.grantId);
+  assert.equal(activated.statusCode, 200, activated.body);
+  const active = activated.json();
+  assert.equal(active.status, 'ACTIVE');
+  assert.deepEqual(active.allowedCapabilities.knowledge, [
+    { knowledgeId: KNOWLEDGE_REF, version: KNOWLEDGE_VERSION, contentDigest: KNOWLEDGE_CONTENT_DIGEST },
+  ]);
+
+  // DELIV S3.1 上游投影：第五维由 MKT 原生化（不再依赖 DELIV 只读补齐）。
+  const snapshot = await grantSnapshotForSession(pool, { tenantId: TENANT, grantId: active.grantId });
+  assert.deepEqual(snapshot.allowedCapabilities.knowledge, [KNOWLEDGE_VERSION_ID]);
+
+  // Session 消费：用真实 Grant 快照 + 带 KNOWLEDGE Entry 的 ReleaseManifest 签发。
+  const fixture = createDeliveryFixture();
+  const entries = [
+    ...fixture.buildReleaseManifest().entries.filter((entry) => entry.type !== 'KB'),
+    knowledgeEntry(),
+  ];
+  const releaseManifest = fixture.buildReleaseManifest({ entries });
+  const session = fixture.buildSession({
+    grant: snapshot,
+    releaseManifest,
+    nodeCapabilities: ['knowledge.reference.v1'],
+    sessionId: 'ses.mktgrant.knowledge',
+    sessionManifestId: 'sman.mktgrant.knowledge',
+  });
+  assert.deepEqual(session.capabilities.knowledge, [KNOWLEDGE_VERSION_ID]);
+  assert.deepEqual(session.manifest.authorization.allowedCapabilities.knowledge, [KNOWLEDGE_VERSION_ID]);
+  assert.equal(session.manifest.entries.some((entry) => entry.type === 'KNOWLEDGE'), true);
+  assert.equal(session.limitations.some((line) => line.includes('SM_KNOWLEDGE_NOT_GRANTED')), false);
+
+  // 反向对照：同一 Release/Grant 去掉 knowledge → required KNOWLEDGE 仍 fail-closed（授权门是活的）。
+  const control = thrown(() => fixture.buildSession({
+    grant: { ...snapshot, allowedCapabilities: { ...snapshot.allowedCapabilities, knowledge: [] } },
+    releaseManifest,
+    nodeCapabilities: ['knowledge.reference.v1'],
+    sessionId: 'ses.mktgrant.knowledge.control',
+    sessionManifestId: 'sman.mktgrant.knowledge.control',
+  }));
+  assert.equal(control.code, 'SM_KNOWLEDGE_NOT_GRANTED');
+  assert.equal(control.status, 409);
 });

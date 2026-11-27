@@ -14,6 +14,13 @@
  *   - 撤销即终止：ACTIVE → REVOKED、revocationEpoch+1、写 outbox，供 DELIV/RUN 终止会话（GR-INV-06）；
  *   - 审批通过后不直接 ACTIVE：只有本模块校验收据事实（审批 APPROVED + payloadHash 重算一致 + 岗位仍有效）后才 CAS 置 ACTIVE（契约 §10）。
  *
+ * P1-3c（2026-11-27，Human 授权 B2）：能力模型扩为**五维**，追加 `knowledge`（契约
+ *   `docs/contracts/phase2-p1-manifest-knowledge-context.md` §2.2 / `phase2-p1-mkt-sec-run.md` §2.4）：
+ *   - 元素 `{knowledgeId, version, contentDigest}`，与 `tools` 同构；只接受精确 `id@version`；
+ *   - `canonicalCapabilities` 仅在 knowledge 非空时输出该键 → 历史 Grant 的 `capabilityDigest` 逐字节不变；
+ *   - `grantSnapshotForSession` 投影第五维（DELIV 的 `buildSessionManifest` 早已消费）；
+ *   - 接线契约与回滚见 `docs/contracts/phase2-p1-grant-knowledge-wiring.md`。
+ *
  * 不在本切片（NOT RUN，已在交付报告登记）：
  *   - `approval.decided.v1` / `approval.invalidated.v1` 事件消费者：本模块提供 activateGrant 同步入口作为过渡；
  *   - SUPERSEDED 自动取代、到期扫描器、批量撤权（SEC bulk ADR 仍 PROPOSED_NOT_REGISTERED）；
@@ -38,7 +45,8 @@ export type GrantSessionSnapshot = {
   subject: { type: 'ORG_POSITION'; orgPositionIds: string[] };
   releaseId: string;
   releaseContentDigest: string;
-  allowedCapabilities: { skills: string[]; tools: string[]; contexts: string[]; dataScopes: string[] };
+  /** P1-5：`knowledge` 只在该 Grant 声明了第五维能力时出现（历史 Grant 形状不变）。 */
+  allowedCapabilities: { skills: string[]; tools: string[]; knowledge?: string[]; contexts: string[]; dataScopes: string[] };
   expiresAt: string | null;
   revision: number;
   capabilityDigest: string;
@@ -71,19 +79,26 @@ export function isMarketGrantEnabled(env: NodeJS.ProcessEnv = process.env): bool
   return false;
 }
 
-// ============================ 能力模型（四维、只减不增） ============================
+// ============================ 能力模型（五维、只减不增；knowledge 为 P1-5 第五维） ============================
 
 export type SkillCapability = { skillId: string; version: string; contentDigest: string | null };
 export type ToolCapability = { toolId: string; version: string; schemaDigest: string | null; executionMode: string | null };
+/** P1-5 / 契约 §2.2 / MKT §2.4：knowledge 能力与 `tools` 同构，`contentDigest` 可空。 */
+export type KnowledgeCapability = { knowledgeId: string; version: string; contentDigest: string | null };
 export type ContextCapability = { contextRef: string; version: string };
 export type AllowedCapabilities = {
   skills: SkillCapability[];
   tools: ToolCapability[];
+  /**
+   * P1-5 第五维：**仅在非空时输出**。历史 P0 四维 Grant 的 canonical 形状与 `capabilityDigest`
+   * 必须逐字节不变（契约 MF-14 兼容锁定），因此这里不能把它默认成 `[]`。
+   */
+  knowledge?: KnowledgeCapability[];
   contexts: ContextCapability[];
   dataScopes: string[];
 };
 
-export const CAPABILITY_DIMENSIONS = ['skills', 'tools', 'contexts', 'dataScopes'] as const;
+export const CAPABILITY_DIMENSIONS = ['skills', 'tools', 'knowledge', 'contexts', 'dataScopes'] as const;
 export const EXECUTION_MODES = ['GATEWAY', 'LOCAL', 'CONNECTOR'] as const;
 const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
 
@@ -108,7 +123,43 @@ function digestOrNull(value: unknown): string | null {
   return typeof value === 'string' && DIGEST_RE.test(value) ? value : null;
 }
 
-/** 把 revision 的 capabilityManifest（S1 存储的自由 JSONB）规范化成四维清单。无效项丢弃（fail-closed）。 */
+/** P1-5：knowledge 元素解析（对象 `{knowledgeId|assetId|ref, version, contentDigest|digest}` 或 `id@version`）。 */
+function parseKnowledgeItem(item: unknown): KnowledgeCapability | null {
+  if (isObj(item)) {
+    const knowledgeId = nonEmpty(item.knowledgeId) ? item.knowledgeId.trim()
+      : nonEmpty(item.assetId) ? item.assetId.trim()
+        : nonEmpty(item.ref) ? item.ref.trim() : '';
+    const version = nonEmpty(item.version) ? item.version.trim() : '';
+    if (!knowledgeId || !version) return null;
+    return { knowledgeId, version, contentDigest: digestOrNull(item.contentDigest ?? item.digest) };
+  }
+  if (typeof item === 'string') {
+    const parsed = parseRef(item);
+    if (!parsed) return null;
+    return { knowledgeId: parsed.ref, version: parsed.version, contentDigest: null };
+  }
+  return null;
+}
+
+/** 集合语义：按 `knowledgeId@version` 去重 + 确定性排序（与 `canonicalCapabilities` 同口径）。 */
+export function canonicalKnowledgeCapabilities(input: readonly unknown[]): KnowledgeCapability[] {
+  const byRef = new Map<string, KnowledgeCapability>();
+  for (const item of input) {
+    const parsed = parseKnowledgeItem(item);
+    if (!parsed) continue;
+    byRef.set(`${parsed.knowledgeId}@${parsed.version}`, parsed);
+  }
+  return [...byRef.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0], 'en'))
+    .map(([, value]) => value);
+}
+
+/** 规范化 knowledge 能力（fail-closed：非法项丢弃，坏数据不能让会话获得未声明能力）。 */
+export function normalizeKnowledgeCapabilities(raw: unknown): KnowledgeCapability[] {
+  return canonicalKnowledgeCapabilities(Array.isArray(raw) ? raw : []);
+}
+
+/** 把 revision 的 capabilityManifest（S1 存储的自由 JSONB）规范化成五维清单。无效项丢弃（fail-closed）。 */
 export function normalizeCapabilityManifest(raw: unknown): AllowedCapabilities {
   const source = isObj(raw) ? raw : {};
   const skills: SkillCapability[] = [];
@@ -132,6 +183,7 @@ export function normalizeCapabilityManifest(raw: unknown): AllowedCapabilities {
       if (parsed) tools.push({ toolId: parsed.ref, version: parsed.version, schemaDigest: null, executionMode: null });
     }
   }
+  const knowledge = normalizeKnowledgeCapabilities(source.knowledge);
   const contexts: ContextCapability[] = [];
   for (const item of asArray(source.contexts)) {
     if (isObj(item) && nonEmpty(item.contextRef) && nonEmpty(item.version)) {
@@ -142,7 +194,7 @@ export function normalizeCapabilityManifest(raw: unknown): AllowedCapabilities {
     }
   }
   const dataScopes = asArray(source.dataScopes).filter(nonEmpty).map((item) => item.trim());
-  return canonicalCapabilities({ skills, tools, contexts, dataScopes });
+  return canonicalCapabilities({ skills, tools, knowledge, contexts, dataScopes });
 }
 
 function parseRef(value: string): { ref: string; version: string } | null {
@@ -158,11 +210,21 @@ export function canonicalCapabilities(input: Partial<AllowedCapabilities>): Allo
     for (const item of items) map.set(key(item), item);
     return sortBy([...map.values()], key);
   };
-  return {
+  const base: AllowedCapabilities = {
     skills: uniqueBy(input.skills ?? [], (item) => `${item.skillId}@${item.version}`),
     tools: uniqueBy(input.tools ?? [], (item) => `${item.toolId}@${item.version}`),
     contexts: uniqueBy(input.contexts ?? [], (item) => `${item.contextRef}@${item.version}`),
     dataScopes: [...new Set((input.dataScopes ?? []).filter(nonEmpty).map((item) => item.trim()))].sort((a, b) => a.localeCompare(b, 'en')),
+  };
+  // P1-5 兼容规则（MF-14）：knowledge 为空时**不输出该键**，历史四维 Grant 的 canonical/digest 逐字节不变。
+  const knowledge = canonicalKnowledgeCapabilities(asArray(input.knowledge) as KnowledgeCapability[]);
+  if (!knowledge.length) return base;
+  return {
+    skills: base.skills,
+    tools: base.tools,
+    knowledge,
+    contexts: base.contexts,
+    dataScopes: base.dataScopes,
   };
 }
 
@@ -177,19 +239,21 @@ export function capabilityDigestOf(capabilities: AllowedCapabilities): string {
 export function capabilityRefsOf(capabilities: AllowedCapabilities): {
   skills: string[];
   tools: string[];
+  knowledge: string[];
   contexts: string[];
   dataScopes: string[];
 } {
   return {
     skills: capabilities.skills.map((item) => `${item.skillId}@${item.version}`),
     tools: capabilities.tools.map((item) => `${item.toolId}@${item.version}`),
+    knowledge: (capabilities.knowledge ?? []).map((item) => `${item.knowledgeId}@${item.version}`),
     contexts: capabilities.contexts.map((item) => `${item.contextRef}@${item.version}`),
     dataScopes: [...capabilities.dataScopes],
   };
 }
 
 /**
- * GR-INV-02：把请求的 `ref@version` 能力解析成 revision 清单里的精确条目。
+ * GR-INV-02：把请求的 `ref@version` 能力解析成 revision 清单里的精确条目（五维；knowledge 为 P1-5 新增）。
  * 任何未命中/版本不符/executionMode 非法都整体拒绝（不静默补全，不扩展到全量）。
  */
 export function resolveRequestedCapabilities(
@@ -231,6 +295,17 @@ export function resolveRequestedCapabilities(
     contexts.push({ ...found });
   }
 
+  // P1-5 第五维：只接受精确 `id@version`（上下文的历史宽松语义不适用于 knowledge）。
+  const knowledge: KnowledgeCapability[] = [];
+  const manifestKnowledge = manifest.knowledge ?? [];
+  for (const ref of strings(input.knowledge)) {
+    const parsed = parseRef(ref);
+    if (!parsed) { rejected.push({ dimension: 'knowledge', ref, reason: 'KNOWLEDGE_REF_REQUIRES_EXACT_VERSION' }); continue; }
+    const found = manifestKnowledge.find((item) => item.knowledgeId === parsed.ref && item.version === parsed.version);
+    if (!found) { rejected.push({ dimension: 'knowledge', ref, reason: 'NOT_IN_CAPABILITY_MANIFEST' }); continue; }
+    knowledge.push({ ...found });
+  }
+
   const manifestScopes = new Set(manifest.dataScopes);
   const dataScopes: string[] = [];
   for (const scope of strings(input.dataScopes)) {
@@ -244,12 +319,13 @@ export function resolveRequestedCapabilities(
       available: {
         skills: manifest.skills.map((item) => `${item.skillId}@${item.version}`),
         tools: manifest.tools.map((item) => `${item.toolId}@${item.version}`),
+        knowledge: manifestKnowledge.map((item) => `${item.knowledgeId}@${item.version}`),
         contexts: manifest.contexts.map((item) => `${item.contextRef}@${item.version}`),
         dataScopes: manifest.dataScopes,
       },
     });
   }
-  return canonicalCapabilities({ skills, tools, contexts, dataScopes });
+  return canonicalCapabilities({ skills, tools, knowledge, contexts, dataScopes });
 }
 
 // ============================ 环境约束 / 主体 ============================
@@ -1226,6 +1302,16 @@ export async function grantSnapshotForSession(
   if (effective !== 'ACTIVE') throw grantFail(403, 'GRANT_NOT_ACTIVE', `grant status ${effective} is not ACTIVE`);
   const capabilities = canonicalCapabilities(isObj(row.allowed_capabilities) ? row.allowed_capabilities as AllowedCapabilities : {});
   const subject = isObj(row.subject_json) ? row.subject_json : {};
+  // P1-5：knowledge 非空才输出该键（历史 Grant 的快照形状逐字节不变；DELIV 以「未声明」处置 KNOWLEDGE Entry）。
+  const allowedCapabilities: GrantSessionSnapshot['allowedCapabilities'] = {
+    skills: capabilities.skills.map((item) => `${item.skillId}@${item.version}`),
+    tools: capabilities.tools.map((item) => `${item.toolId}@${item.version}`),
+    contexts: capabilities.contexts.map((item) => `${item.contextRef}@${item.version}`),
+    dataScopes: [...capabilities.dataScopes],
+  };
+  if (capabilities.knowledge?.length) {
+    allowedCapabilities.knowledge = capabilities.knowledge.map((item) => `${item.knowledgeId}@${item.version}`);
+  }
   return {
     grantId: row.grant_id,
     tenantId: row.tenant_id,
@@ -1233,12 +1319,7 @@ export async function grantSnapshotForSession(
     subject: { type: 'ORG_POSITION', orgPositionIds: asArray(subject.orgPositionIds).filter(nonEmpty) },
     releaseId: row.release_id,
     releaseContentDigest: row.release_content_digest,
-    allowedCapabilities: {
-      skills: capabilities.skills.map((item) => `${item.skillId}@${item.version}`),
-      tools: capabilities.tools.map((item) => `${item.toolId}@${item.version}`),
-      contexts: capabilities.contexts.map((item) => `${item.contextRef}@${item.version}`),
-      dataScopes: [...capabilities.dataScopes],
-    },
+    allowedCapabilities,
     expiresAt: toIso(row.expires_at),
     revision: Number(row.revision ?? 1),
     capabilityDigest: row.capability_digest,

@@ -541,6 +541,12 @@ export async function submitApplication(
         drifted.push({ dimension: 'contexts', ref: `${context.contextRef}@${context.version}` });
       }
     }
+    // P1-5 第五维：knowledge 同样必须仍是当前 revision 清单的精确子集（不允许静默保留过期能力）。
+    for (const knowledge of storedCapabilities.knowledge ?? []) {
+      if (!(manifest.knowledge ?? []).some((item) => item.knowledgeId === knowledge.knowledgeId && item.version === knowledge.version)) {
+        drifted.push({ dimension: 'knowledge', ref: `${knowledge.knowledgeId}@${knowledge.version}` });
+      }
+    }
     for (const scope of storedCapabilities.dataScopes) {
       if (!manifest.dataScopes.includes(scope)) drifted.push({ dimension: 'dataScopes', ref: scope });
     }

@@ -1,118 +1,53 @@
-// P1-5：Grant 第 5 能力维度 `knowledge`（契约 §2.2 / MKT 契约 §2.4 / D-04）。
+// P1-5 / P1-3c：Grant 第 5 能力维度 `knowledge`（契约 §2.2 / MKT 契约 §2.4 / D-04）。
 //
-// 冻结语义：
+// **接线状态（2026-11-27，Human 授权 B2）：MKT 权威实现已完成接线。**
+//   - 唯一权威实现已移入 `governance/src/market/grant.ts`：
+//     `KnowledgeCapability` / `normalizeKnowledgeCapabilities` / `canonicalKnowledgeCapabilities` /
+//     `canonicalCapabilities`（五维、knowledge 非空才输出）/ `resolveRequestedCapabilities` / `capabilityDigestOf` /
+//     `createGrantInTx` / `grantSnapshotForSession`。
+//   - 本模块因此改为**委托 + 兼容层**：不再持有第二份 canonical/digest 实现，避免两套口径漂移。
+//
+// 冻结语义（契约 MF-14，测试锁定）：
 //   - 元素形状 `{knowledgeId, version, contentDigest}`（与 `tools` 同构，contentDigest 可空）；
 //   - **仅在 knowledge 非空时输出该键**：历史 Grant（P0 四维）的 `capabilityDigest` 必须逐字节不变；
-//   - `canonicalCapabilities` 的既有四维规范化/排序/去重语义完全复用 `market/grant.ts`，本模块只做「追加 + 门」，
-//     不复制、不改写 P0 实现。
+//   - `id@version` 精确匹配，非法/未声明项 fail-closed（不静默补全）。
 //
-// 为什么落在这里（而不是 `market/grant.ts`）：P1-5 的可改目录限定在 `governance/src/delivery/**`，
-// `market/**` 属 MKT 所有权。本模块因此：
-//   1) 提供 canonical/digest 兼容实现（历史 digest 锁定可被契约测试直接验证）；
-//   2) 以**只读** SQL 把 `market_grant.allowed_capabilities.knowledge` 投影进 DELIV 的 `UsageGrantSnapshot`
-//      （`grantSnapshotForSession` 当前只投影四维，文件受所有权限制不能改）；
-//   3) 待 MKT 所有者把 knowledge 维度接入 `canonicalCapabilities` / `resolveRequestedCapabilities` / Grant 创建入口后，
-//      本模块的 attach 可删（见实施注记 §8 偏差 1）。
+// 兼容保留（不再被 Session 签发路径使用）：
+//   - `loadGrantKnowledgeCapabilities` / `attachGrantKnowledgeCapabilities`：P1-5 早期的 DELIV 只读投影。
+//     `grantSnapshotForSession` 现在原生投影第五维，`session-store.ts` 已不再调用 attach；两个函数仅为
+//     历史调用方/诊断脚本保留（`@deprecated`）。
+//   - `assertGrantCapabilityDigestCompatible` / `assertGrantCapabilityDigest`：历史 digest 兼容自检入口。
 import { digestContent } from '../compiler.js';
 import {
   canonicalCapabilities,
+  canonicalKnowledgeCapabilities,
   capabilityDigestOf,
+  normalizeKnowledgeCapabilities,
   type AllowedCapabilities,
+  type KnowledgeCapability,
 } from '../market/grant.js';
 import type { UsageGrantSnapshot } from './session-manifest.js';
 
-export type KnowledgeCapability = {
-  knowledgeId: string;
-  version: string;
-  contentDigest: string | null;
-};
+export type { KnowledgeCapability } from '../market/grant.js';
+export { canonicalKnowledgeCapabilities, normalizeKnowledgeCapabilities } from '../market/grant.js';
 
+/** 五维能力（`knowledge` 可选；缺失/空 = 该 Grant 无 knowledge 能力）。 */
 export type AllowedCapabilitiesWithKnowledge = AllowedCapabilities & { knowledge?: KnowledgeCapability[] };
 
-const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
-const isObj = (value: unknown): value is Record<string, any> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
-
-function digestOrNull(value: unknown): string | null {
-  return typeof value === 'string' && DIGEST_RE.test(value) ? value : null;
-}
-
-function parseRef(value: string): { ref: string; version: string } | null {
-  const at = value.lastIndexOf('@');
-  if (at <= 0 || at === value.length - 1) return null;
-  return { ref: value.slice(0, at).trim(), version: value.slice(at + 1).trim() };
-}
-
-/**
- * 规范化 knowledge 能力：接受对象（`{knowledgeId|assetId, version, contentDigest}`）或 `id@version` 字符串。
- * 非法项丢弃（fail-closed：坏数据不能让会话获得未声明的能力，也不能因一行脏数据阻断历史 Grant）。
- */
-export function normalizeKnowledgeCapabilities(raw: unknown): KnowledgeCapability[] {
-  if (!Array.isArray(raw)) return [];
-  const out: KnowledgeCapability[] = [];
-  for (const item of raw) {
-    if (isObj(item)) {
-      const knowledgeId = nonEmpty(item.knowledgeId) ? item.knowledgeId.trim()
-        : nonEmpty(item.assetId) ? item.assetId.trim()
-          : nonEmpty(item.ref) ? item.ref.trim() : '';
-      const version = nonEmpty(item.version) ? item.version.trim() : '';
-      if (!knowledgeId || !version) continue;
-      out.push({
-        knowledgeId,
-        version,
-        contentDigest: digestOrNull(item.contentDigest ?? item.digest),
-      });
-      continue;
-    }
-    if (typeof item === 'string') {
-      const parsed = parseRef(item);
-      if (!parsed) continue;
-      out.push({ knowledgeId: parsed.ref, version: parsed.version, contentDigest: null });
-    }
-  }
-  return canonicalKnowledgeCapabilities(out);
-}
-
-/** 集合语义：按 `knowledgeId@version` 去重 + 确定性排序（与 `canonicalCapabilities` 同口径）。 */
-export function canonicalKnowledgeCapabilities(input: readonly KnowledgeCapability[]): KnowledgeCapability[] {
-  const byRef = new Map<string, KnowledgeCapability>();
-  for (const item of input) {
-    if (!item || !nonEmpty(item.knowledgeId) || !nonEmpty(item.version)) continue;
-    byRef.set(`${item.knowledgeId}@${item.version}`, {
-      knowledgeId: item.knowledgeId.trim(),
-      version: item.version.trim(),
-      contentDigest: digestOrNull(item.contentDigest),
-    });
-  }
-  return [...byRef.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0], 'en'))
-    .map(([, value]) => value);
-}
-
-/** `ref@version` 投影（DELIV SessionManifest 的能力维度用 refs）。 */
+/** `ref@version` 投影（DELIV `CapabilitySet.knowledge` 用 refs）。 */
 export function knowledgeCapabilityRefs(input: unknown): string[] {
   return normalizeKnowledgeCapabilities(input).map((item) => `${item.knowledgeId}@${item.version}`);
 }
 
 /**
- * Grant 能力 canonical 输出：P0 四维 + **非空才出现**的 `knowledge`。
- * 历史 Grant（无 knowledge）逐字节等于 `canonicalCapabilities`（契约 MF-14 兼容锁定）。
+ * Grant 能力 canonical 输出：P0 四维 + **非空才出现**的 `knowledge`（委托 MKT 权威实现）。
+ * 历史 Grant（无 knowledge）逐字节等于 P0 `canonicalCapabilities`（契约 MF-14 兼容锁定）。
  */
 export function canonicalGrantCapabilities(input: Partial<AllowedCapabilitiesWithKnowledge>): Record<string, unknown> {
-  const base = canonicalCapabilities(input);
-  const knowledge = canonicalKnowledgeCapabilities(Array.isArray(input.knowledge) ? input.knowledge : []);
-  if (!knowledge.length) return { ...base };
-  return {
-    skills: base.skills,
-    tools: base.tools,
-    knowledge,
-    contexts: base.contexts,
-    dataScopes: base.dataScopes,
-  };
+  return canonicalCapabilities(input) as unknown as Record<string, unknown>;
 }
 
-/** `capabilityDigest` 的 P1 口径：历史 Grant（knowledge 缺失/为空）与 P0 `capabilityDigestOf` 逐字节相等。 */
+/** `capabilityDigest` 的 P1 口径：与 MKT `capabilityDigestOf` 完全同口径（历史 Grant 逐字节相等）。 */
 export function grantCapabilityDigest(input: Partial<AllowedCapabilitiesWithKnowledge>): string {
   return digestContent(canonicalGrantCapabilities(input));
 }
@@ -152,11 +87,17 @@ export function assertGrantCapabilityDigest(row: { allowed_capabilities?: unknow
   }
 }
 
+const isObj = (value: unknown): value is Record<string, any> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+
 type QueryDb = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
 /**
  * 只读投影：从权威 `market_grant` 行取 knowledge 能力 refs（`id@version`）。
- * 不写 market_* 表；Grant 缺失返回空数组（调用方由 `grantSnapshotForSession` 负责 404/403）。
+ * 不写 market_* 表；Grant 缺失返回空数组。
+ *
+ * @deprecated P1-3c 起 `grantSnapshotForSession` 原生投影第五维，本函数仅为诊断/历史调用方保留。
  */
 export async function loadGrantKnowledgeCapabilities(
   db: QueryDb,
@@ -178,7 +119,10 @@ export async function loadGrantKnowledgeCapabilities(
 
 /**
  * 把 knowledge 维度并入 DELIV `UsageGrantSnapshot`（不改变其它字段）。
- * 非空才写 `allowedCapabilities.knowledge` → 无 knowledge 的历史会话 `authorization.allowedCapabilities` 形状不变。
+ * 非空才写 `allowedCapabilities.knowledge` → 无 knowledge 的历史会话形状不变。
+ *
+ * @deprecated P1-3c 起 `grantSnapshotForSession` 已原生输出 knowledge，Session 签发不需要本函数；
+ *   仅为历史调用方与契约测试保留。
  */
 export async function attachGrantKnowledgeCapabilities<T extends UsageGrantSnapshot>(
   db: QueryDb,
@@ -189,7 +133,7 @@ export async function attachGrantKnowledgeCapabilities<T extends UsageGrantSnaps
   try {
     refs = (await loadGrantKnowledgeCapabilities(db, { tenantId: snapshot.tenantId, grantId: snapshot.grantId })).refs;
   } catch {
-    // 读取失败不得「补全能力」：保持无 knowledge（fail-closed，后续签发对 required KNOWLEDGE 会明确失败）。
+    // 读取失败不得「补全能力」：保持无 knowledge（fail-closed）。
     refs = [];
   }
   if (!refs.length) return snapshot;
@@ -199,5 +143,5 @@ export async function attachGrantKnowledgeCapabilities<T extends UsageGrantSnaps
   };
 }
 
-/** 兼容常量：P0 的 `capabilityDigestOf` 仍是四维权威口径（供契约测试对照）。 */
+/** 兼容常量：P0 的 `capabilityDigestOf` 与 P1 口径一致（供契约测试对照）。 */
 export const P0_CAPABILITY_DIGEST_OF = capabilityDigestOf;
