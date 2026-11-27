@@ -43,3 +43,12 @@
 1. 提供第二审批人（具备 `sec.approval.decide` 的测试账号）→ 完成 approve/publish/grant/session
 2. 或授权一次“测试审批种子”变更（新增测试审批人/临时审批能力）——需另行批准与回滚
 3. 节点卡 0006（QMS_MCP 开关）可先做：验证 RIT/注册；`tools/call` 仍需有效会话
+
+## 10.2 场景 B 会话链（2026-11-27 11:30）
+- Listing v2 `lst_8a21f8800cab432b`（PUBLISHED，capabilityManifest 含 QMS tool）→ SEC 审批（测试审批人种子，已清理）
+- Grant `agr.mwyf5p77c73664ee1514` **ACTIVE**（tools=[tool.qms.search_quality_records@1.0.1]，subject pos.e37.quality）
+- 会话 `ses.1795750040057.d7941bb6` **READY**，SessionManifest 200：TOOL Entry version=1.0.1、digest=`sha256:80039f36…`、delivery=GATEWAY
+- 修复：RolePackage policies 缺 `policyVersion` 导致 ReleaseManifest POLICY Entry version=null（会话 MF_INVALID_ENTRY）→ 补 `policyVersion=1.0.0` 并重签 ReleaseManifest（`rmf.1795750030523.0c36bd1b`）
+- 窗口：已关闭（`.env.prod` sha 恢复 `ce03f489…`，`MARKET_LISTING_ENABLED` 移除）；测试审批人 `test.approver.p1-20` 已删除（0 行）
+- 遗留测试数据：2 个 PUBLISHED 测试 Listing（lst_3e73…/lst_8a21…）、Grant ACTIVE、Session READY（作为证据保留）
+- 节点：任务卡 0006（`QMS_MCP_ENABLED=true`）已发布，待节点窗口 → 注册后真机 tools/call
