@@ -199,3 +199,16 @@ S4 代码阶段完成；剩余：QA 横向验收 → P1-9 真机验收（待 O-0
 | 2026-11-27 | P1-20 PLAN | Manager | **场景 B 剩余链路已立卡**：共享任务 `task-111`（P1-20 场景 B E2E），执行安排 `docs/ops/p1-20-scenario-b-e2e-execution.md`。已完成：QMS 只读后端、`mcp-server-qms@1.0.0`、`tool.qms.search_quality_records@1.0.1` PUBLISHED、节点 RIT。待执行：RolePackage→BuildArtifact→评估→Release→ReleaseManifest→MKT Listing/Grant→E-01 Session→节点 `QMS_MCP_ENABLED=true`（节点卡 0006 待发布）→真机 `qms.search_quality_records`→证据/QA |
 | 2026-11-27 | P1-21 | Manager | **节点卡 0007 已发布**：节点包 `1.0.0-p1-21`（zip sha256 `0537316a…1eda`，200032 B，72 files，verify 15/15 PASS，0 secret findings）+ 卡 `/tools/node-tasks/node-task-0007-qms-context-p1-21.md`（sha `3825e8ea…af67`）。修复：任务级 patch 显式 session/task 头 + 缺失 fail-closed；node-agent 全量 287/287 PASS。待节点窗口升级 → 重跑 TaskRun E2E |
 | 2026-11-27 | P1-21 | Manager | **QMS 真机 E2E 通过**：TaskRun `run.1795756794099` → `tool_invocations` SUCCEEDED（`tool.qms.search_quality_records@1.0.1`）、audit `qms.tool.invoke` PERMIT、QMS 真实 3 条记录（29274/29273/29272）。证据 `docs/ops/p1-21-qms-e2e-evidence.md`。修复 commit `36c8a20`（task_run.tenant_id SQL）+ Listing v3 `lst_a10ebe2026544280` + Grant `agr.mwyivwzj1a629ea27e85` + 测试策略/审批种子（已清理）。待 QA 独立验收 |
+
+## 15. P1 场景 B / P1-21 / G1-G2 收口（2026-11-27）
+
+| 日期 | 类别 | 负责人 | 内容 |
+|---|---|---|---|
+| 2026-11-27 | NODE DONE | Human+Manager | **节点卡 0007 执行完成**：node pkg `1.0.0-p1-21`（sha256 `0537316a…1eda`，200032 B，72 files，verify 15/15 PASS）；报告 SUCCESS（reportId `633abe1a…452a`）；节点日志 QMS 上下文完整、401/0、SESSION_REQUIRED/0 |
+| 2026-11-27 | P1-21 DONE | Manager | **QMS 真机 E2E 通过**：`run.1795756794099` → `tool_invocations` SUCCEEDED（`tool.qms.search_quality_records@1.0.1`）、audit PERMIT、3 条真实记录；修复 commit `36c8a20`（42703）+ `17b1056`（G4 归属校验）；证据 `docs/ops/p1-21-qms-e2e-evidence.md` |
+| 2026-11-27 | C 方案 | Manager | 真实用户账号审批：Listing v4 `lst_c6bd87bddb524396`（00001509 批）、Grant `agr.mwyrfxpv0d2614928b8b`（00002018 批，SoD 生效）；正向 PERMIT；dataScope 收窄 → DATA_SCOPE_MISSING；撤权 → GRANT_REVOKED |
+| 2026-11-27 | G1 收口 | Manager | 6 条 test-seed 审批 → STALE/TEST_FIXTURE（原件保留 + 6 条 audit）；3 条悬空 Grant → REVOKED/ORPHANED_LISTING；3 条夹具 Grant → REVOKED/TEST_FIXTURE_APPROVAL；activation_state 对齐 PARAM_CHANGED |
+| 2026-11-27 | G2 收口 | Manager | `run.1795756794099` review_task REJECTED（OBSOLETE_TEST_RUN）、hold RELEASED、run TERMINATED/DENIED、delivered=false；未继续执行 |
+| 2026-11-27 | LISTING 下架 | Manager | 4 个测试 Listing → UNLISTED（TEST_FIXTURE_APPROVAL）；v4 Grant 同步 REVOKED；ACTIVE Grant=0、PUBLISHED Listing=0、policy=0 |
+| 2026-11-27 | QA | QA Agent | **独立复核 PASS WITH GAPS**：11 项断言成立、无残留授权路径；残留：unlist actor 审计缺失（已补 backfill 审计）、activation_state 偏差（已对齐）、PENDING 夹具（已 REVOKED）、规则未实测触发（后续用例） |
+| 2026-11-27 | 归档 | Manager | **场景 B 技术验证完成、生产未准入**：`docs/planning/EAAGP-PHASE2-P1-场景B收口-2026-11-27.md`；四眼审批未实现（requiredApproverCount=1），QMS 保持默认拒绝 |

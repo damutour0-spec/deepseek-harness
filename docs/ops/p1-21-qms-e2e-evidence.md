@@ -147,3 +147,12 @@
 - 说明：Listing/Revision/Approval/Grant 记录全部保留（未硬删）；因代码无 relist 路由，后续正式准入需**新建 Listing**
 - `check-market-integrity.mjs` 增加 `PUBLISHED_LISTING_APPROVAL_STALE` 检查；最终运行 `check-market-integrity: OK`（0 问题）
 - 最终目录状态：**无已发布测试 Listing、无 ACTIVE 测试 Grant**；QMS 工具门保持默认拒绝（policy 0 行）
+
+## QA 复核后的补充（2026-11-27，PASS WITH GAPS）
+- **时间窗更正**：实际 18:27:48 备份 → 18:28:09.8 下架 → 18:28:21 重建 → 18:28:34.6 v4 撤权（此前“18:30–18:35”为估算，已更正）
+- **G1 状态机对齐**：6 条审批 activation_state 已置 PARAM_CHANGED（手工处置，非 invalidateApproval 应用链路；audit 为人工补写）
+- **unlist 审计**：unlist API 不写 actor 审计；已补 4 条 market.listing.unlisted runtime_audit_event（details.backfilled=true，人工补写；请求级日志因容器重建不可恢复）
+- **PENDING 夹具收口**：apr.mwyrffjs.2e29c0a5ac4c42e3 → REVOKED（withdraw 被 APPROVAL_WITHDRAWAL_DISABLED 禁用，SQL 处置 + audit）；agr.mwyrffhm6b9364222e59 → REVOKED/TEST_FIXTURE_APPROVAL
+- **未实测项**：PUBLISHED_LISTING_APPROVAL_STALE 规则加入时已无 PUBLISHED Listing（空真），需后续 fixture/窗口回归
+- **观察**：4 个 revision 仍 SUBMITTED（代码行为）；publish 的 authz_log.action 误标为 mkt.listing.submit；AUTH_DISABLED=false（已确认）
+- **措辞约束**：不得表述为“下架已审计到人”或“G1 走了正式审批失效流程”；生产准入仍未建立
