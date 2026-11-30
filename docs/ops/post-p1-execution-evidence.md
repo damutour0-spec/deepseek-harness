@@ -1243,6 +1243,61 @@ TOOLS Entry 的角色包/Release 并重新签发 Session（属生产发布变更
 4. 浏览器 UI 验证、`npm test` 全量、`git push`：**NOT RUN / 未执行**。
 5. 临时脚本（`.tmp-eaagp/`）未入库；仅文档与既有 `deploy/p1-3c-grant-knowledge-session.mjs` 属可复现资产。
 
+---
+
+## 12. 2026-11-30：C1 Knowledge + Tool 同任务验收（tenant-a 测试资产，本次执行）
+
+- 执行人：EAAGP 执行 Agent（Human 授权：tenant-a 验收环境新建含 TOOLS Entry 的测试 RolePackage/Release；不含生产发布/准入）
+- 环境：`10.0.6.185` / `deploy-governance-1`、`deploy-postgres-1`（`mfg_governance`）；节点 `node.win.1`（`1.0.0-p1-23`）
+- 仓库基线：`d22d4e8`；执行窗口：`2026-11-30T13:13–13:20+08`（`05:13–05:20Z`）
+- 详细证据：[`p1-c1-knowledge-tool-e2e.md`](./p1-c1-knowledge-tool-e2e.md)
+
+### 12.0 结论
+
+**PASS**：固定 knowledge `1.0.0` + tool `1.0.1` → 测试 RolePackage `role.qms-e2e@2.0.0`（两维精确引用）→
+BuildArtifact `ba.1796015493177`（`dependency_manifest` 含 knowledge+tools）→ 工件评估 `passed`
+（`evr.1796015493193`，closure 含两资产）→ Release `rel.1796015493206` **ACTIVE** → ReleaseManifest
+`rmf.1796015493296.85ada0c5`（**ROLE/TOOL/KNOWLEDGE/POLICY/RUNTIME**，`digestBound=true`/`signatureValid=true`）→
+受控窗口内 Listing（tool+knowledge 五维）/Grant/Session **READY** → TaskRun `run.1796015774579` 走节点，
+模型调用 `qms.search_quality_records` **成功**（`tool_invocations` `SUCCEEDED`、`qms.tool.invoke` `PERMIT`、
+真实 3 条 `29274/29273/29272`），回答引用 RAGFlow 知识的 sourceRef/sourceVersion/assetVersionId/contentDigest。
+
+### 12.1 关键事实
+
+| 项 | 值 |
+|---|---|
+| RolePackage | `role.qms-e2e@2.0.0`，digest `sha256:7a8e8a79…61abc`；assets=`tools:[tool.qms.search_quality_records@1.0.1]` + `knowledge:[knowledge.mfg-quality@1.0.0]` |
+| BuildArtifact | `ba.1796015493177`；`dependency_manifest.tools[0]` digest `80039f36…bebb4`、`knowledge[0]` digest `c9f343cb…39b61` |
+| 工件评估 | `evr.1796015493193` / `passed`；`closureDigest=sha256:9ee4e1b0…beed9`；closure assets 两维均 passed |
+| Release / Manifest | `rel.1796015493206` ACTIVE；`rmf.1796015493296.85ada0c5`，manifest digest `sha256:b7f6f98b…b7c29`，verify `true/true` |
+| Listing / Grant | `lst_a3ca54dfd20a469e`（`lrev_002`）/ `agr.mx2tdj5i205cb8b3a9fc`；`capabilityDigest=sha256:a21e542f…c653`；审批 `apr.mx2tdj1b…`/`apr.mx2tdj6l…` |
+| Session | `ses.1796015699924.459469b8` READY；`sman.1796015699924.41fe2e00`；`entryTypes=ROLE,TOOL,KNOWLEDGE,POLICY,RUNTIME` |
+| 知识检索 | 2 条真实 RAGFlow items；`sourceRef=sip-…pdf`/`lc257a-…xlsx`、`sourceVersion=ds-8201d59d73d7`、逐条 contentDigest；审计 `knowledge.retrieve` PERMIT |
+| TaskRun / 工具 | `run.1796015774579` → `AWAITING_REVIEW/GATED`；`tinv_1634d0e0306a5fbbdd728d4f4fbb4062` SUCCEEDED；decision `ad_tool_bc9342f6…` PERMIT；audit `ra_d387eab6…` PERMIT |
+| 负向对照 | 策略资源名误用 asset id 时 `run.1796015726812` → `DENY / NO_MATCHING_POLICY`（工具未执行） |
+| 清理 | Listing UNLISTED、Grant REVOKED、Session TERMINATED、测试 policy 删除；审批/审计保留；工具门恢复默认拒绝 |
+| 最终关窗（05:20:41Z） | `.env.prod` `044eb636…`（46 行、0 个 `MARKET_*`、`BYTE_IDENTICAL=true`）；容器 `LISTING/GRANT/RELEVANCE=UNSET`；写口 `403 FEATURE_DISABLED`；`PUBLISHED=0/ACTIVE=0/open Session=0`；`policy=1`（仅 #13）；integrity OK |
+
+### 12.2 发现与边界
+
+1. **BuildArtifact contentDigest 不绑定 knowledge**：knowledge+tool 工件 `ba.1796015493177` 的 content_digest
+   `sha256:2bbf8084…` 与既有 tools-only 工件完全相同；知识绑定由 ReleaseManifest KNOWLEDGE Entry + manifest
+   contentDigest 承担。`digestBound=true` 为 manifest 级别，满足本轮验收；若要求工件级唯一闭包需另立变更。
+2. **知识使用方法边界**：节点仅装载 KNOWLEDGE REFERENCE；无面向模型的知识检索工具。本轮在任务前用真实 RIT +
+   `resolveRuntimeReference` 取得真实片段并注入 TaskRun，模型引用来源；任务回合内自主检索与 HTTP resolve 入口未验收。
+3. **工具 PDP 资源名**：`qms-tool:<runtimeToolName>`（`qms-tool:qms.search_quality_records`），不是 asset id。
+4. **窗口并发事件**：05:17:49Z 另一执行体重新开窗并创建 `lst_e91e496323064670` 等夹具，导致一次 compose 命名冲突；
+   我们未动其数据，恢复自身关窗。05:19:51Z 发现“文件已恢复、容器仍开窗 env”，已上报；05:20:41Z 由窗口归属 Agent
+   重建后最终复核通过（容器 UNSET、写口 403、sha 逐字节一致、计数归零）。
+5. NOT RUN：浏览器 UI、`npm test` 全量、`git push`、生产准入/正式四眼审批。
+
+### 12.3 仓库资产
+
+- `deploy/p1-c1-knowledge-tool-prepare.mjs`、`deploy/p1-c1-knowledge-tool-assign.mjs`、
+  `deploy/p1-c1-knowledge-tool-e2e.mjs`、`deploy/p1-c1-window-probe.mjs`
+- `docs/ops/p1-c1-knowledge-tool-e2e.md`（详细证据）
+- 治理面证据：`/opt/eaagp/evidence/p1-c1-knowledge-tool/`（prepare、open/close、e2e、cleanup、chain-facts、final-verify 等）
+
 ## 13. 2026-11-30：D1-3 相关性阈值 + 证据不足拒答（实现 + tenant-a 校准）
 
 - 执行人：EAAGP 执行 Agent（Human D1-3 授权：实现相关性阈值 + 拒答策略；先在验收环境实现/校准；完成测试集验证后再提交生产策略评审；不得默认开启生产）
