@@ -1338,3 +1338,213 @@ BuildArtifact `ba.1796015493177`（`dependency_manifest` 含 knowledge+tools）�
 2. 浏览器/DSH 对 `refusal` 的展示：**NOT RUN**。
 3. `npm test` 全量、`git push`、生产启用：**NOT RUN / 未执行**。
 4. 校准只有 1 个知识库/租户、1 条无关问题；阈值泛化与生产评审项见详细记录 §5。
+
+---
+
+## 14. 2026-11-30：P1 四眼生产部署 + 只读验证 + G1 安全评审卡（本次执行）
+
+- 执行人：EAAGP 执行 Agent（Human 授权：部署四眼审批代码 + 安排 G1 评审）
+- 环境：`10.0.6.185`；`deploy-governance-1`（Node 22）、`deploy-postgres-1`（PostgreSQL 16，`mfg_governance`）
+- 仓库基线：`2ff2b67`（含 `2218c1b` 四眼、`f84c1b4` HTTP resolve 测试）；数据窗口：`2026-11-30T06:58–07:00Z`
+- 范围：仅治理面源码镜像；**不改 `.env.prod`、不改 compose、不切 enforce、不开任何 gate**
+- 部署方式：`git archive HEAD:governance` → `/tmp/p1-governance.tar.gz` → `/tmp/deploy-p1.sh`（备份 → 解包 → 同步 → `docker compose up -d --build governance`）
+
+### 14.0 结论
+
+| 项 | 结果 |
+|---|---|
+| 备份 | `/opt/eaagp/backups/p1-four-eye-20261130T065842Z`（governance + `.env.prod` + compose，331M） |
+| 镜像 | 前 `sha256:37513fe7…` → 后 `sha256:1e01f243…`（`deploy-governance:latest`） |
+| 容器 | running，`RestartCount=0`，StartedAt `2026-11-30T06:59:22Z` |
+| healthz | **200**（启动瞬时 502，第 2 次探测 200） |
+| 迁移 | 部署前 **69** → 部署后 **69**；最新仍为 `migration-v63-p1-knowledge-context-schema-tighten.sql`（2026-11-26 03:21Z）→ **本次无新增迁移** |
+| 四眼生效（只读） | 容器内 `SEC_APPROVAL_FOUR_EYES_COUNT=2`；`market-agent-grant=2`、`market-listing-review=2`、`market-automation-subscribe=1`、`market-grant-bulk-revoke=2`、`market-install=1` |
+| 历史数据兼容 | `approvals` 现网 30 行全部 `required_approver_count=1`（不追溯；只影响新审批） |
+| 测试重跑 | `sec-approvals-four-eye.test.mjs` **10/10 pass**（embedded PostgreSQL 18.4，23.5s） |
+| 生产未改变 | `.env.prod` sha `044eb636…`、46 行；`MARKET_*` / `RUNTIME_IDENTITY_MODE` / `KNOWLEDGE_RELEVANCE_*` 未设置；写口 `403 FEATURE_DISABLED` |
+| 真实双人四眼验收 | **NOT RUN**（未创建模拟审批、未代替真人；见 §14.6） |
+| G1 | 评审卡已产出：`g1-runtime-resolve-bearer-gate-review.md`；**未改代码** |
+
+### 14.1 部署输入与备份
+
+| 项 | 值 |
+|---|---|
+| 归档 | `git archive --format=tar.gz HEAD:governance`；`2,144,526` bytes、651 条目；sha256 `68c1f9579b7df62e806e788dc040aeaca909b9bf960618429c542dacb5b5f4bb` |
+| 服务器路径 | `/tmp/p1-governance.tar.gz`（sha 与本地一致）、`/tmp/deploy-p1.sh` |
+| 源码备份 | `/opt/eaagp/backups/p1-four-eye-20261130T065842Z/governance`（331M） |
+| 环境备份 | 同目录 `.env.prod`（sha `044eb636…`）、`docker-compose.prod.yml` |
+| 回滚 | 恢复备份 governance → `cd /opt/eaagp/deploy && docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build governance` → healthz 200；无迁移回退 |
+
+### 14.2 镜像 / 容器 / 健康
+
+```
+before: imageID=sha256:37513fe7462fcaa3911a3a766ac5085b8d7a12c168ebe43fd7903cc0db632d51
+after : imageID=sha256:1e01f243bba4aef0a5a627885e46a52fc9fef556ea487d19f44c298681279490
+        created=2026-11-30T06:59:10Z started=2026-11-30T06:59:22Z restart=0 status=running
+healthz=200（http://127.0.0.1:8080/healthz）
+```
+
+### 14.3 迁移状态（容器启动自动应用）
+
+```
+schema_migrations count = 69（部署前 69）
+latest applied_at = 2026-11-26 03:21:00.036248+00
+latest filename   = migration-v63-p1-knowledge-context-schema-tighten.sql
+```
+
+### 14.4 四眼生效的只读证据（未创建任何审批）
+
+- 主机源码（`/opt/eaagp/governance/src/sec-approval-kinds.ts`）：
+  - `317:export const SEC_APPROVAL_FOUR_EYES_COUNT = 2;`
+  - `355: market-agent-grant … requiredApproverCount: SEC_APPROVAL_FOUR_EYES_COUNT`
+  - `369: market-listing-review … requiredApproverCount: SEC_APPROVAL_FOUR_EYES_COUNT`
+- 容器已部署产物（`node --input-type=module` 导入 `/app/dist/sec-approval-kinds.js`）：
+
+| kind | status | requiredApproverCount |
+|---|---|---|
+| market-agent-grant | REGISTERED | **2** |
+| market-listing-review | REGISTERED | **2** |
+| market-automation-subscribe | REGISTERED | 1（本期范围外，保持单票） |
+| market-grant-bulk-revoke | PROPOSED_NOT_REGISTERED | 2 |
+| market-install | DEPRECATED | 1 |
+
+- 现网 `approvals`：`required_approver_count=1` 共 **30 行**（历史行不追溯；新审批按 2 票）。
+- 说明：四眼计数写死在代码注册表，无运行时环境变量可降级；本轮未新增迁移。
+
+### 14.5 测试重跑（本机 Windows，非生产验收）
+
+```powershell
+cd 'E:\work\deepseek harness\governance'
+& "C:\Program Files\nodejs\node.exe" --import tsx --test test/sec-approvals-four-eye.test.mjs
+```
+
+结果：`tests 10 / pass 10 / fail 0`（embedded PostgreSQL 18.4；测试身份 `u.approver.a/b`、`u.reviewer.a/b`）。
+日志中的 23505 `approval_decisions_approver_uq` 是“唯一索引兜底”用例的预期报错，不是失败。
+
+> 测试夹具声明：嵌入式 PostgreSQL + 测试身份，**不构成生产验收结论**。
+
+### 14.6 生产未改变（部署后复核，06:59:57Z）
+
+| 检查 | 结果 |
+|---|---|
+| `.env.prod` sha | `044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2`（46 行，未变化） |
+| `MARKET_*` | **0 条**（全部未设置） |
+| `RUNTIME_IDENTITY_MODE` | 未设置（保持 shadow 默认） |
+| `RUNTIME_IDENTITY_RELEVANCE` / `KNOWLEDGE_RELEVANCE_*` | 未设置（相关性门默认 off） |
+| 容器 env | 仅 `AUTH_DISABLED=false`（另 `RUNTIME_IDENTITY_PRIVATE_KEY_FILE` / `RUNTIME_IDENTITY_KEY_PURPOSE` 为既有 RIT 配置，未改） |
+| 写口 gate | `POST /api/v1/market/listings`（admin JWT，空 body）→ **403 `FEATURE_DISABLED`**（`market.listing.enabled is off`） |
+| HTTP resolve 无凭据 | `POST /api/v1/runtime/resolve` → **401 `{"error":"unauthorized"}`**（全局门，先于路由；G3 形态，G1 仍在） |
+
+### 14.7 G1 安全评审卡（本次产出，不修代码）
+
+- 文件：[`g1-runtime-resolve-bearer-gate-review.md`](./g1-runtime-resolve-bearer-gate-review.md)
+- 状态：**OPEN**，责任人 **Architect + SEC**
+- 问题：全局 Bearer RIT 门只接受 `aud=eaagp-gateway`，resolve 路由要求 `aud=eaagp-runtime-resolve`，纯 Bearer 无法同时满足
+- 选项：A 全局门受众白名单 / B 路由专用门（默认 gateway，倾向待评审）/ C 维持仅 mTLS
+- 本轮仅记录与评审输入：**未修改 `index.ts` / `runtime-resolve.ts`、未改生产 gate**
+- 已部署产物仍含该冲突常量（`dist/index.js` 含 `eaagp-gateway`；`dist/delivery/runtime-resolve.js` 含 `eaagp-runtime-resolve`），与代码基线一致
+
+### 14.8 证据路径
+
+治理面 `/opt/eaagp/evidence/p1-four-eye-deploy/20261130T065842Z/`：
+
+| 文件 | 内容 |
+|---|---|
+| `baseline.log` | 部署前镜像/容器/env sha/四眼注册表/迁移 |
+| `deploy.log` | 备份、归档校验、源码同步、构建/启动、healthz、post 状态 |
+| `compose-build.log` | `docker compose up -d --build governance` 完整构建日志 |
+| `verify.log` | 部署后只读复核（sha、gate、四眼、迁移、写口 403、resolve 401） |
+
+仓库：
+
+| 路径 | 内容 |
+|---|---|
+| `docs/ops/g1-runtime-resolve-bearer-gate-review.md` | G1 评审卡 |
+| `docs/ops/post-p1-execution-evidence.md` | 本节 |
+| `docs/ops/p1-four-eye-approval.md` | 四眼实现/测试卡（顶部已加部署状态说明） |
+
+### 14.9 NOT RUN / 未覆盖
+
+1. **真实双人四眼验收**：未用两名真实生产账号完成 listing/grant 全链路审批；**未创建模拟审批、未代替真人**。
+2. **生产审批写入**：未创建任何审批行；现网审批数据 0 变更。
+3. `RUNTIME_IDENTITY_MODE=enforce`：未切换（D2 范围，需 Human 另行授权）。
+4. 全量 `npm test` / `test:core`、浏览器 UI：未执行。
+5. G1 修复：未实施，待 Architect + SEC 评审与 Human 授权。
+
+---
+
+## 15. 2026-11-30：BuildArtifact contentDigest v2 节点包（1.0.0-p1-24，本次执行）
+
+- 执行人：EAAGP 执行 Agent（Human 授权：确认节点门控 + 升版本/出包/发布 + 文档；**节点执行不在本次范围**）
+- 仓库基线：`2ff2b67`（`feat(build): bind knowledge dependency into BuildArtifact contentDigest`）
+- 边界：只改 `node-agent/package.json`、`node-agent/README.md` 与 `docs/ops/`；**未改治理面代码/生产配置/DB**；
+  未在节点执行、未创建/绕过 Grant / PDP / RIT
+- 任务卡：[`node-task-0011-build-content-digest-v2.md`](node-task-0011-build-content-digest-v2.md)
+  （`taskId=node-task-0011-build-content-digest-v2`）
+
+### 14.1 背景与根因
+
+| 项 | 事实 |
+|---|---|
+| v2 口径 | 2ff2b67 起，knowledge 非空的新 BuildArtifact 写 `dependency_manifest.contentDigestSchema='eaagp.build-content-digest/v2'` + `knowledge[{assetId,assetVersionId,version,digest}]`，`content_digest` 覆盖 knowledge（ADR-0020） |
+| 节点侧 | `deploy()` 用 `artifactPayload()` 复算 `digestOf(payload)` 并与 `content_digest` 比对，不一致即 `digest mismatch`（fail-closed，不激活） |
+| 根因 | p1-23 包（源 `6778c6b`）的 `artifactPayload()` 只有 v1 四字段（`patch/profileBundleRefs/compilerVersion/runtimeVersion`），对 v2 工件必然算出与治理面不同的摘要 |
+| 修复 | p1-24 包含 2ff2b67 的 marker 门控：仅 v2 + knowledge 非空时追加 `contentDigestSchema`/`knowledge`（按 `assetVersionId` code-point 排序去重）；历史工件 payload 逐字节不变、读取不重算 |
+| 不是 | KNOWLEDGE Entry/能力门回归、MKT/Grant 问题、治理面签发错误 |
+
+### 14.2 改动
+
+| 文件 | 改动 |
+|---|---|
+| `node-agent/node-agent.mjs` | 2ff2b67 已含 `BUILD_CONTENT_DIGEST_SCHEMA_V2` 与 `artifactPayload()` 版本门控（包内核对：line 863/888/891）；本卡未改代码 |
+| `node-agent/test/artifact-contract.test.mjs` | 2ff2b67 已含 v2/legacy 回归；本卡未改 |
+| `node-agent/package.json` | `1.0.0-p1-23` → `1.0.0-p1-24` |
+| `node-agent/README.md` | 测试计数 295 → 296；补充 v2 门控与历史工件兼容说明 |
+
+> 范围确认：p1-24 相对 p1-23 的**行为差异只有** v2 摘要复算；p1-23 已交付的 KNOWLEDGE/CONTEXT REFERENCE
+> 通道、ONTOLOGY、RIT、QMS/ERP MCP 均原样保留。
+
+### 14.3 验证证据（本机 Windows，Node 24.19.0）
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| node-agent 全量测试 | `node --test 'test/*.test.mjs'`（`node-agent/`） | **296/296 pass**（p1-23 为 295，2ff2b67 新增 1 项 v2 门控；本次复跑两次一致） |
+| 包构建 | `node deploy/pkg/build-node-pkg.mjs --version 1.0.0-p1-24` | 72 files / payload 499672 B；`payloadDigest=sha256:984c4703ca2869f55b973fa4d8678f26170fdfae9ec073245ba00f06a7c8708d`；secret scan 0 findings |
+| 包校验 | `node deploy/pkg/verify-node-pkg.mjs deploy/dist/eaagp-node-pkg-1.0.0-p1-24.zip` | **15/15 PASS**（确定性归档、无凭据文件、manifest/载荷一致） |
+| 包内核对（解包后） | `package.json` + `Select-String` | `version=1.0.0-p1-24`；`eaagp.build-content-digest/v2` 命中 3 行（863/888/891） |
+| 旧包对照（只读） | `git show 6778c6b:node-agent/node-agent.mjs` | 无 `contentDigestSchema`/v2 常量 → 证实 p1-23 不含门控 |
+| 治理面 v2 工件（只读 DB） | `SELECT … FROM build_artifact ORDER BY created_at DESC` | `ba.p1bakd.1796019003116.knowledgetool` = `sha256:704f7be9…`（v2）、`.knowledgeonly` = `sha256:00f9703b…`（v2）、`.toolsonly` = `sha256:2bbf8084…`（v1，无 marker） |
+
+包 sha256：
+
+```text
+9ba1b281aee36389fab7b6031f272d0f4d35785bfdc0f4c1ce434d5b1ee2b38f  eaagp-node-pkg-1.0.0-p1-24.zip
+```
+
+### 14.4 发布（Manager 侧，已完成）
+
+| 项 | 值 |
+|---|---|
+| 服务器路径 | `/opt/eaagp/console/dist/tools/eaagp-node-pkg-1.0.0-p1-24.zip`（+ `.sha256` / `.manifest.json`，`0644`） |
+| 服务器 sha256 | `9ba1b281aee36389fab7b6031f272d0f4d35785bfdc0f4c1ce434d5b1ee2b38f`（`sha256sum` 复核） |
+| HTTP | `200`、`content-type: application/zip`、`size_download: 205653`；`curl` 下载后复算 sha 一致 |
+| URL | `https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-24.zip` |
+| 任务卡 | `node-tasks/node-task-0011-build-content-digest-v2.md`：sha256 `c84dff08…f5d5`、13011 B、HTTP `200` + `text/markdown; charset=utf-8`；见 [`node-task-0011-publish.md`](node-task-0011-publish.md) |
+
+### 14.5 NOT RUN / 未覆盖
+
+1. **节点升级到 p1-24 未执行**：需管理员 PowerShell + Human 窗口，按卡 0011 §2–§7 执行。
+2. **v2 工件真机激活未执行**：需把含 v2 工件的 Release 绑到 `node.win.1`，验证 `deploy()` 摘要一致与激活；
+   本次只有包内代码门控 + 治理面 v2 工件只读事实。
+3. `CONTEXT` 端到端、场景 A（P1-9）的 MKT/PDP/RIT 缺口：不在本卡范围。
+4. 治理面全量 `npm test` 未在本轮重跑（本轮只跑 node-agent 全量 + 包校验）。
+5. 未改 `.env.prod` / `resident.env` / 生产配置；未执行生产准入。
+
+### 14.6 回滚与下一步
+
+- 节点回滚：卡 0011 §8（还原 `C:\eaagp\backups\node-p1-24-<stamp>`）；回滚到 p1-23 后 v2 工件会
+  `digest mismatch`（已知旧行为，不是新故障）。
+- 包回滚：静态目录保留 p1-23（`134be5d3…`）、p1-22（`60f3b923…`），按卡片切换 URL 即可。
+- 下一步：Human 窗口执行卡 0011 → 回传 0011 报告 → 受控绑定 v2 Release 验证真机激活 →
+  再评估 v2 构建策略的生产准入。
+
