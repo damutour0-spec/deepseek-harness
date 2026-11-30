@@ -477,6 +477,7 @@ enrollment token 是一次性短期凭据（默认 1h），不能作为长期启
 | `GATEWAY`（TOOL） | 仅注册信息；可选探针确认运行时可调用，不落地内容 | `LOAD_TOOL_NOT_REGISTERED` |
 | `CONNECTOR`（TOOL/KB） | 连接探针必须返回 `CONNECTED`；结果写入证据 `connectors[]` | `LOAD_CONNECTOR_UNAVAILABLE` |
 | `REFERENCE`（MODEL/MEMORY） | 只按引用解析，不传内容；可选解析探针 | `LOAD_REFERENCE_UNRESOLVED` |
+| `REFERENCE`（KNOWLEDGE/CONTEXT，P1-5） | **只登记引用**（`assetVersionId/indexBuildId/providerRef/digest/required/accessScope`），不下载正文、不落盘；可选解析探针 | `LOAD_REFERENCE_UNRESOLVED`（见下文「Knowledge / Context 引用登记」） |
 
 可选项失败必须显式进入证据 `degraded[]`（DD-31），禁止静默；强制项失败只进 `failures`，不会伪造 `LOADED`。
 
@@ -554,15 +555,44 @@ P0-7（task-64）起治理面编译器在 `assets.ontologies` 非空时把
 | off（默认） | Manifest 不含 ONTOLOGY → 行为不变 | Manifest 不含 ONTOLOGY → 行为与基线一致（`ontologies=[]`，无额外 artifact） |
 | on（`EAAGP_ONTOLOGY_DELIVERY=1/true/on/enabled/yes/v1/v2`） | 收到未知 `ONTOLOGY` Entry → 旧包 fail-closed（`MF_ENTRY_TYPE_UNSUPPORTED`），不静默忽略 | 下载/校验/落盘/上报；版本/digest/schema/size 任一不符 → fail-closed |
 
-**节点能力上报（P0-5b 已实现）**：每个节点心跳 `POST /api/v1/nodes/:id/heartbeat` 携带
-`{ "capabilities": ["ontology.artifact.v1"] }`（additive、无内容/秘密）。治理面规范化后写入
-`node.capabilities`，并按节点能力决定是否下发 ONTOLOGY Entry：
+**节点能力上报（P0-5b / P1-5 已实现）**：每个节点心跳 `POST /api/v1/nodes/:id/heartbeat` 携带
+`{ "capabilities": ["ontology.artifact.v1", "knowledge.reference.v1"] }`（additive、无内容/秘密）。治理面规范化后写入
+`node.capabilities`，并按节点能力决定是否下发 ONTOLOGY / KNOWLEDGE Entry：
 
-- 节点已上报且包含 `ontology.artifact.v1` → 下发（资源→节点映射取 `flt_dsh_resource.node_id`）；
+- 节点已上报且包含 `ontology.artifact.v1` → 下发 ONTOLOGY（资源→节点映射取 `flt_dsh_resource.node_id`）；
+- 节点已上报且包含 `knowledge.reference.v1` → 下发 KNOWLEDGE（P1-5；`required=true` 被能力门裁掉时治理面**签发失败**
+  `409 SM_REQUIRED_ENTRY_UNAVAILABLE`，非 required 则裁掉并记 `limitations`）；
 - 节点已上报但未声明（含历史节点 `capabilities=[]`）→ **不下发**（旧节点兜底，即使治理面
   `EAAGP_ONTOLOGY_DELIVERY=on`）；
 - 资源→节点映射不可解析（无 `node`/`flt_dsh_resource` 行）→ 回退 `EAAGP_ONTOLOGY_DELIVERY`
   （默认关闭，保留 P0-4 兼容路径）。
+- `capabilities` 是**硬编码常量**（`NODE_CAPABILITIES`），改声明必须出新包；它只是「节点具备该代码路径」的声明，
+  不是授权，不放宽 PDP/工具权限。
+
+### Knowledge / Context 引用登记（P1-5，1.0.0-p1-23）
+
+治理面 P1-5 起在 SessionManifest 中下发 `KNOWLEDGE` / `CONTEXT` Entry（`delivery=REFERENCE`，无正文）；
+节点侧此前白名单只有到 `ONTOLOGY`，收到 KNOWLEDGE 会在验签阶段直接
+`MF_ENTRY_TYPE_UNSUPPORTED … (INV-01)`。1.0.0-p1-23 补齐 REFERENCE 通道：
+
+- **接受类型**：`ENTRY_TYPES` = `ROLE/SKILL/TOOL/KB/POLICY/MODEL/MEMORY/RUNTIME/ONTOLOGY/KNOWLEDGE/CONTEXT`；
+  `DELIVERY_BY_TYPE.KNOWLEDGE = DELIVERY_BY_TYPE.CONTEXT = ['REFERENCE']`；
+  `DEFAULT_MANDATORY.KNOWLEDGE=false`、`CONTEXT=true`。**未知类型仍 fail-closed**（不静默忽略）。
+- **冻结字段校验**（与治理面 `normalizeReferenceEntry` 同口径，纯结构、无 DB）：
+  `assetId` 必须等于 `ref`（`MF_ASSET_ID_REF_MISMATCH`）；`assetVersionId` 必须等于 `<ref>@<version>`
+  （`MF_ENTRY_VERSION_LABEL_MISMATCH`）；`indexBuildId` 键必须存在——KNOWLEDGE 非空、CONTEXT 显式 `null`
+  （`MF_INVALID_KNOWLEDGE_ENTRY` / `MF_INVALID_CONTEXT_ENTRY`）；`providerRef` 匹配
+  `^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\.[0-9]+\.[0-9]+$`（`MF_PROVIDER_REF_INVALID`）；`accessScope` 匹配
+  `tenant:|data-scope:|org-position:|user:`（`MF_ACCESS_SCOPE_INVALID`）；`required === mandatory`
+  （`MF_REQUIRED_ENTRY_MISMATCH`）；`metadata` 只保留白名单键、拒绝正文/chunk/endpoint/secret/用户清单键、上限 8 KiB。
+- **装载 = 登记引用**：`session-loader.mjs` 的 REFERENCE 分支对 KNOWLEDGE/CONTEXT
+  **不调用内容路由、不写文件**（`materialized=false`、`registered=true`），把
+  `assetVersionId/indexBuildId/providerRef/digest/required/accessScope` 原样写入 `loaded[]`，
+  并汇总为 `loadReport.knowledgeRefs[]` / `contextRefs[]`。
+- **不授权**：`accessScope` 只是引用声明的面向范围；正文检索在任务期走治理面
+  `POST /api/v1/runtime/resolve`（RIT + Session Entry + PDP + 审计），节点不会因登记引用而取得任何数据权限。
+- **回归**：`test/knowledge-reference.test.mjs`（KNOWLEDGE accepted / 未知类型拒绝 / 字段传递 / 结构 fail-closed /
+  CONTEXT 同口径 / 可选降级 / KB·MEMORY 兼容）。
 
 ### 身份、信任与本地状态
 
@@ -606,7 +636,7 @@ node --check node-agent.mjs
 npm test
 ```
 
-当前 186 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避；其中 74 项覆盖 DELIV 会话协议（Manifest 验签、按 delivery 装载、签名 Ready 证据与 11 步预检、E-02/E-03 编排、nonce 重放、节点装配），含 27 项 P0-5 ONTOLOGY 消费/校验/provider/兼容矩阵用例（`test/ontology-*.test.mjs`）、2 项 P0-5b capability 上报用例与 5 项 P0-7 Agent 可读索引用例（`test/ontology-agent-index.test.mjs`：严格声明过滤/摘要复核 fail-closed/排序上限/prompt 字节兼容/按 path 读文件 digest 一致）。跨层 wire 契约由治理面 `governance/test/deliv-node-agent-protocol.test.mjs` 覆盖；JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
+当前 295 项单元测试覆盖编译器产物契约与完整 SHA-256、rc3 `contentBlocks`、JSON-RPC 真实错误透传、drift/not-ready 阻断、收敛与任务轮询互斥、激活证据匹配、Windows `.cmd` 路径、真实 Cordis patch 与 file URL、DSH 数据出口覆盖优先级、生产 HTTPS／mTLS／验签启动门禁、写工具门禁、SDK preset 创建钩子、PEP 带外权限事件、Ed25519 验签、可靠事件 Outbox、动态上下文解密注入与脱敏、工具事件 WAL/replay/结果码，以及常驻配置解析和指数退避；其中 82 项覆盖 DELIV 会话协议（Manifest 验签、按 delivery 装载、签名 Ready 证据与 11 步预检、E-02/E-03 编排、nonce 重放、节点装配），含 27 项 P0-5 ONTOLOGY 消费/校验/provider/兼容矩阵用例（`test/ontology-*.test.mjs`）、2 项 P0-5b capability 上报用例、8 项 P1-5 KNOWLEDGE/CONTEXT 引用登记用例（`test/knowledge-reference.test.mjs`：KNOWLEDGE accepted/未知类型 fail-closed/字段传递/结构校验/CONTEXT 同口径/可选降级/KB·MEMORY 兼容）与 5 项 P0-7 Agent 可读索引用例（`test/ontology-agent-index.test.mjs`：严格声明过滤/摘要复核 fail-closed/排序上限/prompt 字节兼容/按 path 读文件 digest 一致）。跨层 wire 契约由治理面 `governance/test/deliv-node-agent-protocol.test.mjs` 覆盖；JSONB 键重排后的跨端摘要一致性由治理面编译器测试覆盖；完整回归在 `governance/` 下执行 `npm run test:runtime`。
 
 ### 真实 DSH 只读联调
 

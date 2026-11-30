@@ -11,9 +11,19 @@
 //   GATEWAY   仅注册信息，不落地内容；可选探针确认工具已注册。
 //   CONNECTOR 连接配置 + 凭证引用；必须由连接探针确认 CONNECTED。
 //   REFERENCE 只传引用；运行时按引用解析（MODEL/MEMORY）。
+//             P1-5：`KNOWLEDGE`/`CONTEXT` 在同一通道上**只登记引用**（assetVersionId/indexBuildId/
+//             providerRef/digest/required/accessScope），不下载任何正文；正文检索在任务期走治理面
+//             `POST /api/v1/runtime/resolve`（RIT + Session Entry + PDP + 审计）。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { digestOfBytes, fail, iso, nowMs, normalizeSessionEntries } from './session-protocol.mjs';
+import {
+  digestOfBytes,
+  fail,
+  isReferenceEntryType,
+  iso,
+  nowMs,
+  normalizeSessionEntries,
+} from './session-protocol.mjs';
 import {
   ONTOLOGY_COMPILED_BYTES_LIMIT,
   ONTOLOGY_ENTRY_TYPE,
@@ -23,6 +33,9 @@ import {
 } from './ontology-artifact.mjs';
 
 const DEFAULT_MAX_ARTIFACT_BYTES = 32 * 1024 * 1024;
+// P1-5：REFERENCE 通道的两种 Entry 类型（与 governance `ReferenceEntryType` 一致）。
+const KNOWLEDGE_ENTRY_TYPE = 'KNOWLEDGE';
+const CONTEXT_ENTRY_TYPE = 'CONTEXT';
 
 function safeSegment(value) {
   const text = String(value ?? '').replace(/[^A-Za-z0-9._@-]+/g, '_').slice(0, 120);
@@ -174,8 +187,42 @@ export async function loadSessionEntries(input = {}) {
     return record;
   };
 
+  // P1-5：KNOWLEDGE/CONTEXT 引用登记（只登记引用，不下载正文）。
+  // 登记的事实 = 「本会话引用了哪份资产的哪个版本/构建/Provider，在什么 accessScope 下、是否 required」。
+  // 不做授权判定：accessScope 只是声明，正文检索仍要过 PDP + Provider ACL（Reference ≠ 权限绕过）。
+  // 不写文件、不落正文；`materialized` 恒为 false，`registered` 为 true。
+  const loadRegisteredReference = async (entry, base) => {
+    const registration = {
+      assetId: entry.assetId ?? entry.ref,
+      assetVersionId: entry.assetVersionId ?? `${entry.ref}@${entry.version}`,
+      indexBuildId: entry.indexBuildId ?? null,
+      providerRef: entry.providerRef ?? null,
+      required: entry.required === undefined ? entry.mandatory : entry.required,
+      accessScope: entry.accessScope ?? null,
+    };
+    // 可选解析探针：只确认「本运行时能按 Provider 解析此引用」，不取正文。
+    if (typeof probeReference === 'function') {
+      const result = await probeReference({ entry, manifest, sessionId });
+      if (!result || result.resolved === false) {
+        fail('LOAD_REFERENCE_UNRESOLVED', `reference ${entry.type}/${entry.ref} cannot be resolved by this runtime`);
+      }
+    }
+    return {
+      ...base,
+      status: 'LOADED',
+      loadedAt,
+      delivery: 'REFERENCE',
+      materialized: false,
+      registered: true,
+      ...registration,
+      reference: { ...registration, digest: entry.digest, metadata: entry.metadata ?? null },
+    };
+  };
+
   const loadOne = async (entry) => {
     const base = { type: entry.type, ref: entry.ref, version: entry.version, digest: entry.digest, mandatory: entry.mandatory };
+    // P1-5：KNOWLEDGE/CONTEXT 必须先于 ARTIFACT 判定——REFERENCE 通道没有字节可下载。
+    if (isReferenceEntryType(entry.type)) return loadRegisteredReference(entry, base);
     if (entry.delivery === 'ARTIFACT') {
       if (isOntologyEntry(entry)) return loadOntology(entry, base);
       if (typeof fetchArtifact !== 'function') {
@@ -336,6 +383,27 @@ export async function loadSessionEntries(input = {}) {
       ...(record.errorCode ? { errorCode: record.errorCode } : {}),
     }));
 
+  // P1-5：KNOWLEDGE/CONTEXT 引用登记汇总（与 loaded[] 同源）。
+  // 只是「本会话引用了什么」的台账，不含正文；治理面运行期仍以签名 Manifest 的 Entry 为准。
+  const referenceSummary = (type) => loaded
+    .filter((record) => record.type === type)
+    .map((record) => ({
+      type,
+      ref: record.ref,
+      assetId: record.assetId ?? record.ref,
+      version: record.version,
+      assetVersionId: record.assetVersionId ?? null,
+      indexBuildId: record.indexBuildId ?? null,
+      providerRef: record.providerRef ?? null,
+      digest: record.digest,
+      required: record.required === undefined ? record.mandatory : record.required,
+      accessScope: record.accessScope ?? null,
+      status: record.status,
+      ...(record.errorCode ? { errorCode: record.errorCode } : {}),
+    }));
+  const knowledgeRefs = referenceSummary(KNOWLEDGE_ENTRY_TYPE);
+  const contextRefs = referenceSummary(CONTEXT_ENTRY_TYPE);
+
   const status = failures.length > 0 ? 'FAILED' : degraded.length > 0 ? 'DEGRADED' : 'READY';
   return {
     status,
@@ -345,6 +413,8 @@ export async function loadSessionEntries(input = {}) {
     failures,
     artifacts,
     ontologies,
+    knowledgeRefs,
+    contextRefs,
     startedAt: iso(startedMs),
     completedAt: iso(completedMs),
     runtimeConfigApplied,

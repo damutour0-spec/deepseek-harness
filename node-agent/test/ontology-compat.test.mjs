@@ -16,10 +16,10 @@ import { validateReadyEvidenceLocal } from '../session-ready.mjs';
 import { createSessionFixture } from './session-fixtures.mjs';
 import { createOntologySession } from './ontology-fixtures.mjs';
 
-test('ENTRY_TYPES 兼容矩阵：保留全部基线类型，追加 ONTOLOGY（旧包不含 → 未知类型仍 fail-closed）', () => {
+test('ENTRY_TYPES 兼容矩阵：保留全部基线类型，追加 ONTOLOGY 与 P1-5 KNOWLEDGE/CONTEXT（未知类型仍 fail-closed）', () => {
   assert.deepEqual(
     ENTRY_TYPES,
-    ['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY'],
+    ['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY', 'KNOWLEDGE', 'CONTEXT'],
   );
   assert.deepEqual(DELIVERY_BY_TYPE.ONTOLOGY, ['ARTIFACT']);
   assert.equal(DEFAULT_MANDATORY.ONTOLOGY, true);

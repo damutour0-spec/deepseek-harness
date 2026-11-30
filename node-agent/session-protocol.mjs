@@ -17,8 +17,11 @@ export const SESSION_LEASE_SCHEMA_VERSION = 'eaagp.session-lease/v1';
 export const READY_EVIDENCE_SCHEMA_VERSION = 'eaagp.ready-evidence/v1';
 
 // P0-5：`ONTOLOGY` 为 P0-4 新增的 ARTIFACT 交付类型（旧包/旧节点不含）。
+// P1-5：`KNOWLEDGE` / `CONTEXT` 为 REFERENCE 交付类型（无正文，只登记引用）。
 // 未知类型仍然 fail-closed（MF_ENTRY_TYPE_UNSUPPORTED），不静默忽略。
-export const ENTRY_TYPES = ['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY'];
+export const ENTRY_TYPES = [
+  'ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'MODEL', 'MEMORY', 'RUNTIME', 'ONTOLOGY', 'KNOWLEDGE', 'CONTEXT',
+];
 export const DELIVERY_CHANNELS = ['CONFIG', 'ARTIFACT', 'GATEWAY', 'CONNECTOR', 'REFERENCE'];
 
 // 与 governance/src/delivery/session-manifest.ts 的 delivery 矩阵一致；TOOL 的 LOCAL 组合
@@ -34,17 +37,64 @@ export const DELIVERY_BY_TYPE = {
   RUNTIME: ['CONFIG'],
   // P0-4 §2.1：Ontology compiled JSON 只经 ARTIFACT 下发；GATEWAY/CONNECTOR 是工具通道。
   ONTOLOGY: ['ARTIFACT'],
+  // P1-5：KNOWLEDGE/CONTEXT 只经 REFERENCE 下发（无字节；正文由 Provider 在运行期按授权解析）。
+  KNOWLEDGE: ['REFERENCE'],
+  CONTEXT: ['REFERENCE'],
 };
 export const DEFAULT_MANDATORY = {
   ROLE: true, SKILL: false, TOOL: true, KB: false, POLICY: true, MODEL: false, MEMORY: false, RUNTIME: true,
   ONTOLOGY: true,
+  KNOWLEDGE: false, CONTEXT: true,
 };
+
+/** P1-5 §2.1：REFERENCE 通道的 Entry 类型（只固定「哪份资产的哪个版本/构建/Provider」）。 */
+export const REFERENCE_ENTRY_TYPES = ['KNOWLEDGE', 'CONTEXT'];
+
+/**
+ * 契约 `phase2-p1-manifest-knowledge-context.md` §1.1：`providerRef` 正则
+ * （P1-11 errata D1：name 允许点/下划线/连字符；版本部分逐字 `major.minor.patch`）。
+ * providerRef 是独立必填字段，不从 assetId/provider id 派生。
+ */
+export const MANIFEST_PROVIDER_REF_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}@[0-9]+\.[0-9]+\.[0-9]+$/;
+/** 契约 §1.4：`accessScope` 语法（声明性，不是授权）。 */
+export const MANIFEST_ACCESS_SCOPE_PATTERN = /^(tenant|data-scope|org-position|user):[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
+/** 契约 §1.5：`metadata` 体量上限（>8 KiB → MF_INVALID_ENTRY）。 */
+export const MAX_REFERENCE_ENTRY_METADATA_BYTES = 8 * 1024;
+/** 契约 §1.5：允许的 metadata 键（白名单；其它键忽略且不参与 digest 语义）。 */
+export const REFERENCE_ENTRY_METADATA_KEYS = Object.freeze({
+  KNOWLEDGE: Object.freeze(['schemaVersion', 'indexBuildDigest', 'retrievalMode', 'aclRef', 'contentLanguage', 'note']),
+  CONTEXT: Object.freeze(['schemaVersion', 'supportedSections', 'freshnessSeconds', 'sourceKind', 'note']),
+});
+/** 契约 §1.5 禁止项：正文 / chunk / endpoint / secret / 用户清单。命中即拒绝（fail-closed）。 */
+const FORBIDDEN_METADATA_KEYS = new Set([
+  'text', 'content', 'body', 'chunks', 'chunk', 'endpoint', 'secret', 'secrets', 'credential', 'credentials',
+  'users', 'userlist', 'documenttext',
+]);
 
 // P0-4 §2.1：manifest 层只校验形状（schemaVersion 形如 eaagp.ontology/vN），
 // 具体版本是否被本节点支持由装载阶段判定（SESSION-ONTOLOGY §3，fail-closed）。
 export const ONTOLOGY_SCHEMA_VERSION_PATTERN = /^eaagp\.ontology\/v[0-9]+$/;
 const MAX_ENTRIES = 512;
 const MAX_SESSION_ENTRIES = 256;
+
+/**
+ * `accessScope` 解析（语法已由 normalize 校验；不可解析 → null，调用方 fail-closed）。
+ * 注意语义：`accessScope` 只声明「这个引用面向谁」，不是授权（运行期仍以 PDP + Provider ACL 为准）。
+ */
+export function parseAccessScope(scope) {
+  const match = MANIFEST_ACCESS_SCOPE_PATTERN.exec(String(scope ?? '').trim());
+  if (!match) return null;
+  const kind = match[1];
+  return { kind, value: String(scope).trim().slice(kind.length + 1) };
+}
+
+export function isReferenceEntryType(type) {
+  return REFERENCE_ENTRY_TYPES.includes(type);
+}
+
+function referenceEntryErrorCode(type) {
+  return type === 'KNOWLEDGE' ? 'MF_INVALID_KNOWLEDGE_ENTRY' : 'MF_INVALID_CONTEXT_ENTRY';
+}
 
 export class SessionProtocolError extends Error {
   constructor(code, message, detail = null) {
@@ -213,6 +263,95 @@ export function loadOrCreateResourceIdentity(artifactRoot, instanceId, options =
 
 // ==================== Manifest entry 规范化（客户端侧 fail-closed） ====================
 
+/**
+ * P1-5 §1.1/§2：KNOWLEDGE/CONTEXT Entry 的**纯结构**校验（无 DB），与治理面
+ * `governance/src/delivery/session-manifest.ts` 的 `normalizeReferenceEntry` 同口径：
+ * 节点只验证被签名覆盖的形状与等值约束；`assetVersionId` 存在性、构建/租户状态属签发侧事实。
+ * 这里**不下载正文**、不做授权判定（Reference ≠ 权限绕过）。
+ */
+function normalizeReferenceEntry(raw, index, type, mandatory) {
+  const code = referenceEntryErrorCode(type);
+  const assetId = typeof raw.assetId === 'string' ? raw.assetId.trim() : '';
+  if (!assetId) fail(code, `entries[${index}].assetId is required for ${type} entries`);
+  if (assetId !== raw.ref) {
+    fail('MF_ASSET_ID_REF_MISMATCH', `entries[${index}].assetId ${assetId} must equal ref ${String(raw.ref)} (P0 compatibility field)`);
+  }
+  const assetVersionId = typeof raw.assetVersionId === 'string' ? raw.assetVersionId.trim() : '';
+  if (!assetVersionId) fail(code, `entries[${index}].assetVersionId is required for ${type} entries`);
+  const expectedVersionId = `${raw.ref}@${raw.version}`;
+  if (assetVersionId !== expectedVersionId) {
+    fail('MF_ENTRY_VERSION_LABEL_MISMATCH',
+      `entries[${index}].assetVersionId ${assetVersionId} must equal <ref>@<version> (${expectedVersionId})`);
+  }
+  // CONTEXT 必须显式声明 indexBuildId:null（键必须存在），KNOWLEDGE 必须非空：
+  // 缺省值会掩盖签发端漏填，因此键缺失一律拒绝。
+  if (!Object.prototype.hasOwnProperty.call(raw, 'indexBuildId')) {
+    fail(code, `entries[${index}].indexBuildId key is required (${type === 'CONTEXT' ? 'must be null' : 'knowledge index build id'})`);
+  }
+  let indexBuildId;
+  if (type === 'KNOWLEDGE') {
+    if (typeof raw.indexBuildId !== 'string' || !raw.indexBuildId.trim()) {
+      fail(code, `KNOWLEDGE entry ${raw.ref} requires a non-null indexBuildId (knowledge_index_build reference)`);
+    }
+    indexBuildId = raw.indexBuildId.trim();
+  } else {
+    if (raw.indexBuildId !== null) {
+      fail(code, `CONTEXT entry ${raw.ref} must declare indexBuildId=null (context providers are not index built)`);
+    }
+    indexBuildId = null;
+  }
+  const providerRef = typeof raw.providerRef === 'string' ? raw.providerRef.trim() : '';
+  if (!providerRef) fail(code, `entries[${index}].providerRef is required for ${type} entries`);
+  if (!MANIFEST_PROVIDER_REF_PATTERN.test(providerRef)) {
+    fail('MF_PROVIDER_REF_INVALID', `entries[${index}].providerRef ${providerRef} must match <name>@<major.minor.patch> (name: a-z0-9 . _ -)`);
+  }
+  const accessScope = typeof raw.accessScope === 'string' ? raw.accessScope.trim() : '';
+  if (!accessScope) fail(code, `entries[${index}].accessScope is required for ${type} entries`);
+  if (!MANIFEST_ACCESS_SCOPE_PATTERN.test(accessScope)) {
+    fail('MF_ACCESS_SCOPE_INVALID',
+      `entries[${index}].accessScope must match tenant:|data-scope:|org-position:|user:<id> (declaration, not authorization)`);
+  }
+  const required = raw.required === undefined ? DEFAULT_MANDATORY[type] : raw.required;
+  if (typeof required !== 'boolean') fail(code, `entries[${index}].required must be boolean when present`);
+  if (required !== mandatory) {
+    fail('MF_REQUIRED_ENTRY_MISMATCH',
+      `entries[${index}].required ${required} must equal the P0 compatibility field mandatory ${mandatory}`);
+  }
+
+  // metadata（有界、非权威、白名单）：未知键丢弃；正文/秘密类键拒绝；>8 KiB 拒绝。
+  let metadata;
+  if (raw.metadata !== undefined && raw.metadata !== null) {
+    if (typeof raw.metadata !== 'object' || Array.isArray(raw.metadata)) {
+      fail(code, `entries[${index}].metadata must be an object for ${type} entries`);
+    }
+    const keys = Object.keys(raw.metadata);
+    for (const key of keys) {
+      if (FORBIDDEN_METADATA_KEYS.has(String(key).toLowerCase())) {
+        fail(code, `entries[${index}].metadata.${key} is forbidden (no body/chunk/endpoint/secret/user list may be referenced)`);
+      }
+    }
+    if (Buffer.byteLength(JSON.stringify(raw.metadata), 'utf8') > MAX_REFERENCE_ENTRY_METADATA_BYTES) {
+      fail('MF_INVALID_ENTRY', `entries[${index}].metadata exceeds the ${MAX_REFERENCE_ENTRY_METADATA_BYTES} byte limit`);
+    }
+    const allowed = REFERENCE_ENTRY_METADATA_KEYS[type];
+    metadata = {};
+    for (const key of keys) {
+      if (allowed.includes(key)) metadata[key] = raw.metadata[key];
+    }
+    if (metadata.indexBuildDigest !== undefined) assertDigest(metadata.indexBuildDigest, `entries[${index}].metadata.indexBuildDigest`);
+    if (Object.keys(metadata).length === 0) metadata = undefined;
+  }
+  return {
+    assetId,
+    assetVersionId,
+    indexBuildId,
+    providerRef,
+    accessScope,
+    required,
+    ...(metadata ? { metadata } : {}),
+  };
+}
+
 function normalizeEntry(raw, index) {
   if (!raw || typeof raw !== 'object') fail('MF_INVALID_ENTRY', `entries[${index}] must be an object`);
   const type = raw.type;
@@ -252,6 +391,19 @@ function normalizeEntry(raw, index) {
   }
   const mandatory = raw.mandatory === undefined ? DEFAULT_MANDATORY[type] : raw.mandatory;
   if (typeof mandatory !== 'boolean') fail('MF_INVALID_ENTRY', `entries[${index}].mandatory must be boolean`);
+  if (isReferenceEntryType(type)) {
+    // P1-5：KNOWLEDGE/CONTEXT 的冻结字段 + P0 等值约束
+    // （assetId=ref / assetVersionId=ref@version / required=mandatory），与治理面一致。
+    return {
+      type,
+      ref: raw.ref,
+      version: raw.version,
+      digest,
+      delivery: raw.delivery,
+      mandatory,
+      ...normalizeReferenceEntry(raw, index, type, mandatory),
+    };
+  }
   return {
     type,
     ref: raw.ref,

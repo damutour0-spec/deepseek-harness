@@ -963,3 +963,79 @@ SessionManifest（`market_session_manifest`，只读回查）：
 3. **HTTP 入口复核**：节点侧具备 RIT 签发路径后，用真实节点 RIT 跑一次 `POST /api/v1/runtime/resolve`，把 §9.6-1 的 NOT RUN 补齐。
 4. **PEP enforce**：`RUNTIME_IDENTITY_MODE=enforce` 下的 Session 终止/租约过期投影（`409 RT_SESSION_NOT_ACTIVE` / `403 RT_LEASE_EXPIRED`）尚未验收。
 5. 夹具 `lst_8cd48c99c72c4303`（`UNLISTED`）/ `agr.mx2lujt8159158286a54`（`REVOKED`）/ `ses.1796003057215.47865d6d`（`TERMINATED`）建议按既有口径补入 `p1-retained-test-assets-registry.md`（本次未改登记表）。
+
+## 10. 2026-11-30：INV-01 关闭（node-agent 支持 Manifest KNOWLEDGE Entry，包 1.0.0-p1-23）
+
+- 执行人：EAAGP 执行 Agent（Manager 授权：修 node-agent 白名单 + 出包 + 发布；**节点执行不在本次范围**）
+- 仓库基线：`fff774f`（`docs(ops): B1 关闭 + C1 Session/Runtime 验收证据`）
+- 边界：只改 `node-agent/`（协议/装载/测试/README）+ `docs/ops/`；**未改治理面代码、未改生产配置、
+  未在节点执行、未 push、未创建/绕过 Grant / PDP / RIT**
+- 任务卡：[`node-task-0010-knowledge-entry-support.md`](node-task-0010-knowledge-entry-support.md)（`taskId=node-task-0010-knowledge-entry-support`）
+
+### 10.1 现象与根因
+
+| 项 | 事实 |
+|---|---|
+| 现象 | 节点升级到 1.0.0-p1-22 后，日志报 `entries[1].type KNOWLEDGE is not a typed delivery type (INV-01)`（`MF_ENTRY_TYPE_UNSUPPORTED`） |
+| 触发链 | 卡 0009 让节点心跳上报 `knowledge.reference.v1` → 治理面能力门放行 → SessionManifest 含 `KNOWLEDGE`（§9.3 的 `sman.1796003057215.4265548a`，entries `ROLE/KNOWLEDGE/POLICY/RUNTIME`）→ 节点验签阶段拒绝整份 Manifest，会话无法 Ready |
+| 根因 | `node-agent/session-protocol.mjs::ENTRY_TYPES` 白名单只到 `…/RUNTIME/ONTOLOGY`，缺 P1-5 已冻结的 `KNOWLEDGE`（`CONTEXT` 同理）。p1-22 只补齐了**能力声明**，没有补**代码路径**，声明与实现不一致 |
+| 不是 | 治理面签发错误、KNOWLEDGE 能力门回归、MKT/Grant 问题（治理面 `buildSessionManifest` 与 P1-5 契约一致） |
+
+### 10.2 修复（`node-agent/`，代码路径与声明对齐）
+
+| 文件 | 改动 |
+|---|---|
+| `session-protocol.mjs` | `ENTRY_TYPES` 追加 `KNOWLEDGE`/`CONTEXT`；`DELIVERY_BY_TYPE=REFERENCE`、`DEFAULT_MANDATORY`（KNOWLEDGE=false / CONTEXT=true）；新增 `normalizeReferenceEntry`：`assetId===ref`、`assetVersionId===<ref>@<version>`、`indexBuildId` 键必须存在（KNOWLEDGE 非空 / CONTEXT 显式 null）、`providerRef` 正则、`accessScope` 语法、`required===mandatory`、`metadata` 白名单（禁正文/chunk/endpoint/secret/用户清单、≤8 KiB）——与治理面 `normalizeReferenceEntry` 同口径；**未知类型仍 fail-closed** |
+| `session-loader.mjs` | REFERENCE 通道对 KNOWLEDGE/CONTEXT **只登记引用**：不调用内容路由、不写文件（`materialized=false`、`registered=true`），字段 `assetVersionId/indexBuildId/providerRef/digest/required/accessScope` 写入 `loaded[]`，并汇总 `loadReport.knowledgeRefs[]`/`contextRefs[]` |
+| `test/knowledge-reference.test.mjs` | 新增 8 项回归（见 10.3） |
+| `test/ontology-compat.test.mjs` | `ENTRY_TYPES` 兼容矩阵断言更新 |
+| `package.json` / `README.md` | 版本 `1.0.0-p1-23`；delivery 语义表 + 「Knowledge / Context 引用登记（P1-5）」 |
+
+### 10.3 验证证据（本机 Windows，Node 22）
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| node-agent 全量测试 | `node --test 'test/*.test.mjs'`（`node-agent/`） | **295/295 pass**（p1-22 为 287，新增 8 项 KNOWLEDGE 回归） |
+| 新回归覆盖 | `test/knowledge-reference.test.mjs` | KNOWLEDGE accepted（契约 §1.2 冻结形状）/ 未知类型 `PLUGIN, knowledge, KNOWLEDGE_SEARCH, ONTOLOGIES` → `MF_ENTRY_TYPE_UNSUPPORTED` / 字段传递到 `loaded[]`+`knowledgeRefs`+Ready 证据 / 13 项结构 fail-closed / CONTEXT 同口径 / 可选降级 / KB·MEMORY 兼容 |
+| 跨层哨兵（治理面） | `node --import tsx --test test/deliv-node-agent-protocol.test.mjs`（`governance/`） | **5/5 pass**（既有 wire 契约未漂移） |
+| 跨层 KNOWLEDGE 全链（临时脚本，未提交） | 治理面 `buildSessionManifest`（含 KNOWLEDGE，`knowledgeDelivery:true`）→ 节点 `verifySessionManifest` → `createSessionProtocol.runSession`（装载+签名 Ready）→ 治理面 `validateReadyEvidence` | **PASS**：节点验签 9 项全 true；`loaded[KNOWLEDGE]={status:LOADED, assetVersionId:knowledge.mfg-quality@1.0.0, indexBuildId:kib.24a4b086-…, providerRef:ragflow-provider@1.0.0, accessScope:tenant:tenant-a, required:true, materialized:false}`；治理面 11 步全 true、`status=READY`、`lease=ACTIVE`；`sessionManifestDigest=sha256:c797effc…1a28` |
+| 包校验 | `node deploy/pkg/verify-node-pkg.mjs deploy/dist/eaagp-node-pkg-1.0.0-p1-23.zip` | **15/15 PASS**（secret scan 0 findings，确定性归档，sibling manifest 一致） |
+| 包尺寸 | — | 204939 B / 72 files / payload 497611 B，`payloadDigest=sha256:2c0981b528c5ea33cc720076ddd7e5ef536fc45089f20d360146dae9d165e660` |
+
+包 sha256：
+
+```text
+134be5d3c5ce911db2e25dcc7d93663bb6612ab5877b8c768ee7b464e0ce5c4d  eaagp-node-pkg-1.0.0-p1-23.zip
+```
+
+> 跨层脚本只使用测试生成的 Ed25519 密钥与仓库内纯函数层（无 DB、无真实治理面 HTTP、无真实节点），
+> 证明的是「wire 形状/签名/装载/Ready 判定一致」，**不替代**节点真机会话（10.5 NOT RUN）。
+
+### 10.4 发布（Manager 侧，已完成）
+
+| 项 | 值 |
+|---|---|
+| 服务器路径 | `/opt/eaagp/console/dist/tools/eaagp-node-pkg-1.0.0-p1-23.zip`（+ `.sha256` / `.manifest.json`，`0644`） |
+| 服务器 sha256 | `134be5d3…e5c4d`（与本地一致，`sha256sum` 复核） |
+| HTTP | `200`、`content-type: application/zip`、`content-length: 204939`（`curl` 下载后复算 sha 一致） |
+| URL | `https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-23.zip` |
+| 任务卡 | `node-tasks/node-task-0010-knowledge-entry-support.md`（见 [`node-task-0010-publish.md`](node-task-0010-publish.md)） |
+
+### 10.5 NOT RUN / 未覆盖
+
+1. **节点执行（升级到 p1-23）未执行**：需管理员 PowerShell + Human 窗口，按卡 0010 第 1～6 步执行；
+   本次只交付包、卡片与证据。
+2. **真机会话重跑未执行**：`POST /api/v1/market/sessions` → 节点 E-02/E-03（Ready `ACTIVE`）需在升级后
+   的新窗口内验证；`INV-01` 的关闭在真机上的直接证据仍待回传。
+3. **`CONTEXT` 端到端未验收**：节点代码路径已与治理面同口径，但治理面 `context.provider.v1` 能力门
+   当前关闭（节点也不上报），本包不改该能力声明。
+4. 场景 A（P1-9）：真实 RAGFlow 检索、Grant `knowledge` 维度、PDP `knowledge.retrieve`、RIT scope 均未在本卡范围。
+5. 未执行 `git push`、未改 `.env.prod` / `resident.env`、未改任何生产配置。
+
+### 10.6 回滚与下一步
+
+- 节点回滚：卡 0010 §7（还原 `C:\eaagp\backups\node-p1-23-<stamp>`）；回滚后 KNOWLEDGE Entry 会重新
+  fail-closed（已知旧行为，不是新故障）。
+- 包回滚：`/opt/eaagp/console/dist/tools/` 保留 p1-22（`60f3b923…`）与 p1-21（`0537316a…`），按卡片切换 URL 即可。
+- 下一步：Human 窗口执行卡 0010 → 回传 0010 报告 → 新建 TaskRun 验证 E-02/E-03（Ready `ACTIVE`）→
+  再进入场景 A 的 MKT/PDP/RIT 缺口。

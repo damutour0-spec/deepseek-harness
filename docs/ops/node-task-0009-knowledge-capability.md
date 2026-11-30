@@ -187,6 +187,10 @@ npm run resident
 ## 附录 B：完成后（Manager 执行）
 
 - 治理面记录 A3 能力门解除的证据；`node.win.1` 能力事实更新为两项。
+- **已知后续（已由卡 0010 修复）**：p1-22 只补齐了能力**声明**，节点 `session-protocol.mjs` 的
+  `ENTRY_TYPES` 尚未包含 `KNOWLEDGE`，因此收到含 KNOWLEDGE 的 SessionManifest 会在验签阶段
+  `MF_ENTRY_TYPE_UNSUPPORTED … (INV-01)`。修复包 **1.0.0-p1-23** 见
+  [`node-task-0010-knowledge-entry-support.md`](node-task-0010-knowledge-entry-support.md)。
 - 场景 A 端到端（P1-9）仍需：Grant `knowledge` 维度（MKT）、PDP `knowledge.retrieve` policy、
   RIT scope `knowledge.retrieve`、真实 RAGFlow（O-02）；**本卡不构成场景 A 验收**。
 - 回滚入口：本卡第 7 步；节点包历史：`p1-21 0537316a…`、`p1-19 8a67c428…`。
