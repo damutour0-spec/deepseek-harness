@@ -27,7 +27,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
-import { canonicalJson, compileDshPackage, digestContent, loadDshToolBindings } from './compiler.js';
+import { canonicalJson, compileDshPackage, digestContent, loadDshKnowledgeBindings, loadDshToolBindings } from './compiler.js';
 import { assetRouteHandler } from './assets/audit-service.js';
 import { actorOf, assetError, requestIdOf } from './assets/identity.js';
 import { requireAssetPermission } from './asset-permission.js';
@@ -1073,8 +1073,14 @@ export async function createOntologyBuildArtifact(pool: Pool, input: CreateOntol
   const compilerVersion = input.compilerVersion?.trim() || 'dsh-compiler-0.3.0';
   const runtimeVersion = input.runtimeVersion?.trim() || '0.2.2-rc.1';
   const toolBindings = await loadDshToolBindings(pool, input.rolePackageId);
-  const compiled = compileDshPackage(closure.rolePackage, compilerVersion, runtimeVersion, toolBindings);
-  const dependencyManifest = closure.dependencyManifest;
+  // P1-BA-KD：与原生构建入口一致的 knowledge 依赖固定 + v2 contentDigest（无 knowledge 时保持历史口径）。
+  const knowledgeDependencies = await loadDshKnowledgeBindings(pool, input.rolePackageId);
+  const compiled = compileDshPackage(closure.rolePackage, compilerVersion, runtimeVersion, toolBindings, knowledgeDependencies);
+  const dependencyManifest = {
+    ...closure.dependencyManifest,
+    ...(knowledgeDependencies.length ? { knowledge: knowledgeDependencies } : {}),
+    ...(compiled.contentDigestSchema ? { contentDigestSchema: compiled.contentDigestSchema } : {}),
+  };
 
   const artifactId = input.buildArtifactId?.trim() || `ba.ont.${randomUUID()}`;
   const rows = await pool.query(

@@ -39,3 +39,5 @@
 | 0010 | Tool Gateway / ToolGrant / 本地执行（平台 ADR-12） | accepted |
 | 0011 | market-install 退役与历史迁移（平台 ADR-13） | accepted |
 | 0012 | 立即终止安全点与离线 fail-closed（平台 ADR-14） | accepted |
+| 0013 | [Orca 作为研发执行的受监督编排层](./0013-orca-supervised-engineering-orchestration.md) | proposed（待 Human 批准） |
+| 0020 | [BuildArtifact contentDigest 绑定 knowledge 依赖（v2 口径）](./0020-buildartifact-content-digest-knowledge.md) | accepted |

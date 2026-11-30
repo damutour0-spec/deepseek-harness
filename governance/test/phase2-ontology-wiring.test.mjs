@@ -6,7 +6,8 @@
 //   2) HTTP 端到端：Ontology freeze（assetv_ 精确 ID）→ evaluate → publish → 原生 RolePackage
 //      （assets.ontologies）→ 原生 BuildArtifact（dependency_manifest 含 ontology+tool digest）
 //      → `POST /api/v1/evaluation-runs` 的资产闭包通过；
-//   3) 无 ontologies 的 RolePackage/Build 与基线一致（dependency_manifest 仍只有 patch）；
+//   3) 无 ontologies 的 RolePackage/Build 与 P1-C2 基线一致（dependency_manifest = patch + tools 精确闭包，
+//      knowledge 为空时不新增 contentDigestSchema、content_digest 仍按 v1）；
 //   4) `declaredAssetTotal` 与 `role_package_assets` 行数一致；负向精确版本/未冻结/未评估/ToolRef 未绑定。
 //
 // 已知偏差（契约 docs/contracts/phase2-ontology-artifact-delivery.md §8.1(5)）：
@@ -45,6 +46,7 @@ const BASELINE_PACKAGE_ID = `${ROLE_ID}@baseline-1.0.0`;
 const WIRING_PACKAGE_ID = `${ROLE_ID}@wiring-1.0.0`;
 
 const { compileDshPackage, digestContent, loadDshToolBindings } = await import('../src/compiler.ts');
+const { buildToolOnlyDependencyManifest } = await import('../src/ontology-delivery.ts');
 const { declaredAssetTotal, registerAssetProduction } = await import('../src/asset-production.ts');
 const { registerV1 } = await import('../src/v1.ts');
 const { registerAssetLifecycleRoutes } = await import('../src/asset-lifecycle.ts');
@@ -295,7 +297,11 @@ test('P0-4b 基线：无 ontologies 的 RolePackage/Build 与既有行为一致'
   assert.equal(build.statusCode, 200, build.body);
   const artifact = bodyOf(build);
   assert.equal(artifact.content_digest, expected.contentDigest);
-  assert.deepEqual(artifact.dependency_manifest, { patch: expected.patch }, 'baseline dependency_manifest must stay {patch}');
+  // P1-C2 起无 ontology 但有 tools 的岗位包会写精确 tools 闭包；knowledge 为空时不得出现 v2 marker。
+  const expectedToolClosure = await buildToolOnlyDependencyManifest(pool, pkg.id);
+  assert.deepEqual(artifact.dependency_manifest, { patch: expected.patch, ...(expectedToolClosure ?? {}) });
+  assert.equal(artifact.dependency_manifest.contentDigestSchema, undefined);
+  assert.equal(artifact.dependency_manifest.knowledge, undefined);
   assert.equal(artifact.compiler_version, 'dsh-compiler-0.2.0');
   assert.equal(artifact.runtime_version, '0.2.1-rc.2');
 

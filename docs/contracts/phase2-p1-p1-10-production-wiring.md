@@ -138,6 +138,11 @@
     → 200 items[] 含 sourceRef/sourceVersion/contentDigest/assetVersionId/indexBuildId + decisionId/auditId。
 ```
 
+> **Errata（2026-11-30，ADR-0020）**：第 8 步起，新构建的 `content_digest` 在 knowledge 非空时进入
+> `eaagp.build-content-digest/v2`，覆盖 `dependency_manifest.knowledge` 的精确
+> `assetId/assetVersionId/version/digest`；`dependency_manifest.contentDigestSchema` 记录口径。
+> 无 knowledge 的构建仍为 v1 且摘要不变；历史工件不重算、不重写。
+
 ### 6.2 场景 B（上下文）标准链路
 
 ```text

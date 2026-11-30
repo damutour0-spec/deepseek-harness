@@ -50,6 +50,37 @@ test('artifact payload uses the compiler contract and full digest', () => {
   assert.match(digestOf(payload), /^sha256:[0-9a-f]{64}$/);
 });
 
+test('artifact payload binds knowledge only for v2 artifacts and preserves legacy shape', () => {
+  const knowledge = {
+    assetId: 'knowledge.mfg-quality',
+    assetVersionId: 'knowledge.mfg-quality@1.0.0',
+    version: '1.0.0',
+    digest: `sha256:${'c'.repeat(64)}`,
+  };
+  const v2 = artifactPayload({
+    dependency_manifest: { patch: [{ id: 'preset-quality' }], contentDigestSchema: 'eaagp.build-content-digest/v2', knowledge: [knowledge] },
+    profile_bundle_refs: ['@deepseek-ai/dsh-base'],
+    compiler_version: 'dsh-compiler-1.0.0',
+    runtime_version: '0.2.2-rc.1',
+  });
+  assert.deepEqual(v2, {
+    patch: [{ id: 'preset-quality' }],
+    profileBundleRefs: ['@deepseek-ai/dsh-base'],
+    compilerVersion: 'dsh-compiler-1.0.0',
+    runtimeVersion: '0.2.2-rc.1',
+    contentDigestSchema: 'eaagp.build-content-digest/v2',
+    knowledge: [knowledge],
+  });
+  const legacy = artifactPayload({
+    dependency_manifest: { patch: [{ id: 'preset-quality' }], knowledge: [knowledge] },
+    profile_bundle_refs: ['@deepseek-ai/dsh-base'],
+    compiler_version: 'dsh-compiler-1.0.0',
+    runtime_version: '0.2.2-rc.1',
+  });
+  assert.equal(Object.hasOwn(legacy, 'knowledge'), false, 'legacy artifacts must keep the v1 payload');
+  assert.equal(Object.hasOwn(legacy, 'contentDigestSchema'), false);
+});
+
 test('task prompt comes from persisted TaskRun input and uses rc3 content blocks', () => {
   assert.equal(taskPrompt({ prompt: '分析异常单 AN-2026-1842' }), '分析异常单 AN-2026-1842');
   assert.equal(taskPrompt({ text: 'read only' }), 'read only');

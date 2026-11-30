@@ -378,6 +378,10 @@ body：`{ "ontologies": [{ "assetId": "ontology.erp-kitting", "versionId": "onto
 - 闭包校验失败 → `ONT_BUILD_CLOSURE_INVALID`（`details.failures`）；未声明 ontologies → `ONT_ROLE_PACKAGE_ONTOLOGY_REQUIRED`；
 - `content_digest` 保持既有 `compileDshPackage()` 语义（补丁/运行时摘要），**不改变 T4-ASSET 已冻结的可复现构建判据**；
   `dependency_manifest` 的固定性由 `closureDigest` + 本契约背书（不把大对象塞进 Manifest）。
+  > **Errata（2026-11-30，ADR-0020）**：若 RolePackage 同时声明 `assets.knowledge`，新构建进入
+  > `eaagp.build-content-digest/v2`，`content_digest` 额外覆盖 `dependency_manifest.knowledge`
+  > （精确 `assetId/assetVersionId/version/digest`）；仅有 ontology/tool、无 knowledge 的构建保持上述
+  > 原语义逐字节不变。历史工件不重算、不重写，按自身 `contentDigestSchema` marker 选择 v1/v2 读取口径。
 
 **patch 注入（P0-7 / task-64）**：
 

@@ -1,7 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
-import { compileDshPackage, digestContent, loadDshToolBindings } from './compiler.js';
+import {
+  BUILD_CONTENT_DIGEST_SCHEMA_V2,
+  compileDshPackage,
+  digestContent,
+  loadDshKnowledgeBindings,
+  loadDshToolBindings,
+} from './compiler.js';
 import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle } from './skill-studio.js';
 import { keyIdForPublicKey, loadReleaseSigningConfig } from './release-signing.js';
 import { nowId } from './studio-helpers.js';
@@ -227,7 +233,12 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
   if (!artifact) return fail(reply, 404, 'ARTIFACT_NOT_FOUND', 'artifact not found');
   const rolePackage = (await pool.query('SELECT * FROM role_package WHERE id=$1', [artifact.role_package_id])).rows[0];
   const toolBindings = await loadDshToolBindings(pool, rolePackage.id);
-  const compiled = compileDshPackage(rolePackage, artifact.compiler_version, artifact.runtime_version, toolBindings);
+  // P1-BA-KD：只有 v2 工件把 knowledge 复算进 digest。历史工件（无 marker）继续按 v1 复算，
+  // 因此既有 knowledge+tool 工件仍 reproducibleBuild=true，不因新口径被判失败/改写。
+  const knowledgeDependencies = artifact.dependency_manifest?.contentDigestSchema === BUILD_CONTENT_DIGEST_SCHEMA_V2
+    ? await loadDshKnowledgeBindings(pool, rolePackage.id)
+    : [];
+  const compiled = compileDshPackage(rolePackage, artifact.compiler_version, artifact.runtime_version, toolBindings, knowledgeDependencies);
   // E3-7 #2：结构化资产闭包。逐项固定精确版本/摘要/资产评估 id，并校验声明与引用一致。
   const closureRefs = (await pool.query(
     `SELECT rpa.asset_version_id, rpa.usage_type, av.asset_id, av.version, av.content_digest, av.eval_status,

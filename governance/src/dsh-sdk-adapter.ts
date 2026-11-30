@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, renameSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { digestContent } from './compiler.js';
+import { buildArtifactContentDigestPayload, digestContent } from './compiler.js';
 import type { ExecutionAdapter, RuntimeCapabilities, ObservedRuntimeState, NormalizedRunEvent } from './adapter.js';
 
 interface ArtifactRecord { id: string; digest: string; presetId: string }
@@ -107,12 +107,8 @@ export interface DshSdkConfig {
 }
 export interface DshSdkAdapter extends ExecutionAdapter { close(): Promise<void> }
 
-export const artifactPayload = (full: any) => ({
-  patch: full.dependency_manifest?.patch ?? [],
-  profileBundleRefs: full.profile_bundle_refs ?? [],
-  compilerVersion: full.compiler_version,
-  runtimeVersion: full.runtime_version,
-});
+// P1-BA-KD：按工件自身 contentDigestSchema 选择 v1/v2 payload；历史工件读取不重算。
+export const artifactPayload = (full: any) => buildArtifactContentDigestPayload(full);
 
 // 此适配器仅为本地 Checkpoint / resume 保留会话持久化，不处理敏感上下文。
 // 额外 Provider 会话日志、插件清单及遥测出口在签名 Artifact 之后强制关闭。

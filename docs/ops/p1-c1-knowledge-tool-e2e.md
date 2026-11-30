@@ -222,6 +222,13 @@ SessionManifest 关键事实：
 本轮的 `digestBound=true` 是 ReleaseManifest 级别的绑定；若产品要求“工件 digest 唯一代表 knowledge+tool 闭包”，
 需单独变更构建 digest 口径（本轮未改代码，未伪造）。
 
+> **勘误（2026-11-30，技术项 1 / ADR-0020）**：该 GAP 已由 BuildArtifact contentDigest v2 修复。
+> 新构建在 `dependency_manifest.knowledge` 非空时把精确 `assetId/assetVersionId/version/digest`
+> 纳入 `content_digest`，并写 `contentDigestSchema=eaagp.build-content-digest/v2`；无 knowledge 的
+> 构建保持 v1 摘要。历史工件（含 `ba.1796015493177`、`ba.1795746714004`）**不重算、不重写**，
+> 仍按各自 marker 以 v1 口径验证。受控验证与证据见
+> [`p1-buildartifact-knowledge-digest.md`](./p1-buildartifact-knowledge-digest.md)。
+
 ### 8.2 知识上下文的使用方式（方法边界）
 
 节点 `session-loader` 对 KNOWLEDGE 只登记引用（不下载正文）；当前没有面向模型的“知识检索工具”。

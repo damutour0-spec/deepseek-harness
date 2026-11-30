@@ -1283,6 +1283,9 @@ BuildArtifact `ba.1796015493177`（`dependency_manifest` 含 knowledge+tools）�
 1. **BuildArtifact contentDigest 不绑定 knowledge**：knowledge+tool 工件 `ba.1796015493177` 的 content_digest
    `sha256:2bbf8084…` 与既有 tools-only 工件完全相同；知识绑定由 ReleaseManifest KNOWLEDGE Entry + manifest
    contentDigest 承担。`digestBound=true` 为 manifest 级别，满足本轮验收；若要求工件级唯一闭包需另立变更。
+   > **勘误（2026-11-30，ADR-0020）**：后续技术项 1 已新增 `eaagp.build-content-digest/v2`，knowledge 非空的新工件
+   > 把精确 knowledge 依赖纳入 `content_digest`；本段描述的 `ba.1796015493177` 仍是 v1 历史工件，不重算、不重写。
+   > 受控验证见 [`p1-buildartifact-knowledge-digest.md`](./p1-buildartifact-knowledge-digest.md)。
 2. **知识使用方法边界**：节点仅装载 KNOWLEDGE REFERENCE；无面向模型的知识检索工具。本轮在任务前用真实 RIT +
    `resolveRuntimeReference` 取得真实片段并注入 TaskRun，模型引用来源；任务回合内自主检索与 HTTP resolve 入口未验收。
 3. **工具 PDP 资源名**：`qms-tool:<runtimeToolName>`（`qms-tool:qms.search_quality_records`），不是 asset id。

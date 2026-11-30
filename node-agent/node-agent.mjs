@@ -858,12 +858,38 @@ export const canonicalJson = (value) => {
   return JSON.stringify(normalize(value)) ?? 'null';
 };
 export const digestOf = (payload) => 'sha256:' + createHash('sha256').update(canonicalJson(payload)).digest('hex');
-export const artifactPayload = (full) => ({
-  patch: full.dependency_manifest?.patch ?? [],
-  profileBundleRefs: full.profile_bundle_refs ?? [],
-  compilerVersion: full.compiler_version,
-  runtimeVersion: full.runtime_version,
-});
+// P1-BA-KD：BuildArtifact contentDigest v2 把 knowledge 精确依赖（id@version+digest）纳入摘要。
+// 仅当工件自身声明 v2 时追加；历史工件（无 marker）payload 逐字节不变，读取不重算。
+const BUILD_CONTENT_DIGEST_SCHEMA_V2 = 'eaagp.build-content-digest/v2';
+const normalizeKnowledgeDependencies = (input) => {
+  if (!Array.isArray(input)) return [];
+  const byVersion = new Map();
+  for (const item of input) {
+    if (!item || typeof item !== 'object') continue;
+    const assetId = typeof item.assetId === 'string' ? item.assetId.trim() : '';
+    const assetVersionId = typeof item.assetVersionId === 'string' ? item.assetVersionId.trim() : '';
+    const version = typeof item.version === 'string' ? item.version.trim() : '';
+    const digest = typeof item.digest === 'string' ? item.digest.trim() : '';
+    if (!assetId || !assetVersionId || !version || !digest) continue;
+    byVersion.set(assetVersionId, { assetId, assetVersionId, version, digest });
+  }
+  // 与治理面一致：按 code point 排序，避免不同 OS locale 导致摘要分叉。
+  return [...byVersion.values()].sort((left, right) => (
+    left.assetVersionId < right.assetVersionId ? -1 : left.assetVersionId > right.assetVersionId ? 1 : 0
+  ));
+};
+export const artifactPayload = (full) => {
+  const payload = {
+    patch: full.dependency_manifest?.patch ?? [],
+    profileBundleRefs: full.profile_bundle_refs ?? [],
+    compilerVersion: full.compiler_version,
+    runtimeVersion: full.runtime_version,
+  };
+  if (full.dependency_manifest?.contentDigestSchema !== BUILD_CONTENT_DIGEST_SCHEMA_V2) return payload;
+  const knowledge = normalizeKnowledgeDependencies(full.dependency_manifest?.knowledge);
+  if (!knowledge.length) return payload;
+  return { ...payload, contentDigestSchema: BUILD_CONTENT_DIGEST_SCHEMA_V2, knowledge };
+};
 
 // 节点安全覆盖位于签名 Artifact 之后，发布包不能重新打开本机明确关闭的数据出口。
 // rc3 的 session-log 与插件清单是模型输入之外的额外 Provider 请求字段，也必须独立关闭。

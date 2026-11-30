@@ -27,6 +27,12 @@ import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 
 import { registerV1 } from '../src/v1.ts';
+import {
+  BUILD_CONTENT_DIGEST_SCHEMA_V2,
+  compileDshPackage,
+  loadDshKnowledgeBindings,
+  loadDshToolBindings,
+} from '../src/compiler.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
 import { registerContextStudio } from '../src/context-studio.ts';
 import {
@@ -325,10 +331,25 @@ before(async () => {
   const build = await callJson(app, 'POST', '/api/v1/build-artifacts', { rolePackageId: ROLE_PACKAGE_ID });
   assert.equal(build.status, 200, JSON.stringify(build.body));
   artifact = build.body;
+  // P1-BA-KD：knowledge 依赖进入工件 content_digest；同一 RolePackage 去掉 knowledge 复算必须不同。
+  assert.equal(artifact.dependency_manifest.contentDigestSchema, BUILD_CONTENT_DIGEST_SCHEMA_V2);
+  const knowledgeDependencies = await loadDshKnowledgeBindings(pool, ROLE_PACKAGE_ID);
+  assert.deepEqual(knowledgeDependencies.map((item) => item.assetVersionId), [knowledge.versionId]);
+  const rebuilt = compileDshPackage(
+    rolePackage.body, artifact.compiler_version, artifact.runtime_version,
+    await loadDshToolBindings(pool, ROLE_PACKAGE_ID), knowledgeDependencies,
+  );
+  assert.equal(rebuilt.contentDigest, artifact.content_digest, 'artifact digest must bind knowledge');
+  const withoutKnowledge = compileDshPackage(
+    rolePackage.body, artifact.compiler_version, artifact.runtime_version,
+    await loadDshToolBindings(pool, ROLE_PACKAGE_ID),
+  );
+  assert.notEqual(withoutKnowledge.contentDigest, artifact.content_digest, 'knowledge must change the artifact digest');
 
   const releaseResponse = await callJson(app, 'POST', '/api/v1/package-releases', { artifactId: artifact.id });
   assert.equal(releaseResponse.status, 200, JSON.stringify(releaseResponse.body));
   release = releaseResponse.body;
+  assert.equal(release.content_digest, artifact.content_digest);
   // 夹具：把发布推进到 ACTIVE 并固定一条同 digest 的通过评估（真实审批链属 P1-6/P1-9）。
   await client.query("UPDATE package_release SET status='ACTIVE' WHERE id=$1", [release.id]);
   await client.query(
@@ -338,6 +359,8 @@ before(async () => {
   await client.query("UPDATE package_release SET evaluation_run_id='evr.p110' WHERE id=$1", [release.id]);
   issued = await issueReleaseManifest(pool, { releaseId: release.id, createdBy: 'dev' });
   assert.equal(issued.contentDigest, issued.manifest.contentDigest);
+  assert.equal(issued.manifest.releaseContentDigest, artifact.content_digest);
+  assert.equal(issued.manifest.artifactDigest, artifact.content_digest);
 
   // ---------- SessionManifest（Grant 第五维 knowledge + 节点能力） ----------
   await seedGrant(GRANT_ID, { knowledgeRefs: [`${knowledge.assetId}@${knowledge.version}`] });
