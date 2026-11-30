@@ -4,6 +4,8 @@
 - 任务来源：EAAGP 执行 Agent，Human 授权技术项 2
 - 范围：代码 + 测试 + 证据；**不部署、不 push、不改变生产准入**
 - 结论：代码与自动化测试已完成（本地真实 PostgreSQL 嵌入式实例）；生产部署与真实双人验收 **NOT RUN**，生产准入仍为 **NOT ADMITTED**
+- **2026-11-30 更新**：生产部署已执行并完成只读验证（镜像 `sha256:1e01f243…`、healthz 200、容器内 grant/listing=2），见
+  [`post-p1-execution-evidence.md`](./post-p1-execution-evidence.md) §14；**真实双人四眼验收仍为 NOT RUN**（未创建模拟审批、未代替真人）。
 
 ## 1. 结论摘要
 
