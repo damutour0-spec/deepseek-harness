@@ -2,7 +2,7 @@
 
 - 状态：**仓库实现 + 测试全绿 + tenant-a 验收环境校准通过；生产默认关闭，未提交/未开启生产策略**。
 - 授权：Human D1-3（实现相关性阈值 + 拒答策略；先在验收环境实现/校准；完成测试集验证后再提交生产策略评审；不得默认开启生产）。
-- 依据：`docs/ops/post-p1-execution-evidence.md` §9.4 / §11.5 的 D1-3 GAP；`docs/contracts/phase2-p1-manifest-knowledge-context.md` §4（P9/P10）。
+- 依据：`docs/ops/post-p1-execution-evidence.md` §9.4 / §11.5 的 D1-3 GAP；`docs/contracts/phase2-p1-manifest-knowledge-context.md` v1.2 §4（P9/P10 与 D1-3 增补）。
 - 执行日期：2026-11-30（CST）。
 - 结论先行：`tenant-a` + `knowledge.mfg-quality@1.0.0` 上，阈值 `0.35` 使 3 条已知可回答问题正常返回（top score `0.5064 / 0.5029 / 0.4890`），无关问题返回 `EVIDENCE_INSUFFICIENT`（top score `0.2167`，`dataComplete=false`，`items=[]`）；审计记录策略版本/阈值/得分/候选来源。生产容器当前 `.env.prod` 未配置本策略，gate 默认 `off`。
 

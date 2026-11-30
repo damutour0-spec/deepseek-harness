@@ -1,8 +1,8 @@
 # P1 Manifest KNOWLEDGE / CONTEXT Entry（REFERENCE）与 Runtime Provider Resolve
 
 - 状态：**PROPOSED（P1-1 契约）+ P1-11 勘误 D1/D3 已决议（ACCEPTED）**
-- 版本：**v1.1（2026-11-25，P1-11 契约勘误）**
-- 日期：2026-11-25
+- 版本：**v1.2（2026-11-30，D1-3 相关性阈值/拒答增补）**
+- 日期：2026-11-30
 - 归属：DELIV（Manifest）+ KCX（Provider）+ SEC（PDP）
 - 依据：`docs/planning/EAAGP-PHASE2-P1-方向决策稿-v1.0.md` §3.3、§6 D2（FROZEN）；ADR-0016；ADR-0019
 - 上游：[`phase2-p1-knowledge-model.md`](./phase2-p1-knowledge-model.md)、[`phase2-p1-asset-unified-contract.md`](./phase2-p1-asset-unified-contract.md)、[`phase2-ontology-artifact-delivery.md`](./phase2-ontology-artifact-delivery.md) §2、[`session-artifact-content.md`](./session-artifact-content.md)、[`session-observability.md`](./session-observability.md)
@@ -12,6 +12,7 @@
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| **v1.2** | 2026-11-30 | **D1-3 增补**：KNOWLEDGE_SEARCH 增加最低相关性阈值（config 默认关闭/0）与 `EVIDENCE_INSUFFICIENT` 拒答；无命中语义由 `dataComplete:true` 改为 `false + refusal`；结果新增 `refusal`/`relevance`；审计 `reasonCode`/`details` 增补；tenant-a 校准、生产默认关闭。详见 [`p1-d1-3-relevance-refusal.md`](../ops/p1-d1-3-relevance-refusal.md)。 |
 | **v1.1** | 2026-11-25 | **P1-11 契约勘误**（[决议全文](./phase2-p1-contract-errata-2026-11-25.md)）：§1.1 `providerRef` name 允许点（D1），与 §1.2 示例一致；新增 §4.6 Studio `check-access`/`resolve` 始终过 PDP 的追认（D3）；§9 变更记录。 |
 | v1.0 | 2026-11-25 | P1-1 初版：ENTRY 字段冻结、P0 兼容映射、生产者映射、Runtime Resolve 10 检查点、节点能力门、ONTOLOGY 对照、错误码与验收。 |
 
@@ -256,9 +257,23 @@ Body:
   "decisionId": "dec-...",
   "auditId": "rau-...",
   "observedAt": "2026-11-25T...Z",
-  "expiresAt": "2026-11-25T...Z"
+  "expiresAt": "2026-11-25T...Z",
+  "refusal": null,
+  "relevance": {
+    "gate": "off",
+    "applied": false,
+    "policyVersion": "d1-3-relevance-gate-v1",
+    "threshold": 0,
+    "thresholdSource": "none",
+    "candidateCount": 1,
+    "returnedCount": 1,
+    "filteredCount": 0,
+    "topScore": 0.82
+  }
 }
 ```
+
+> `refusal` / `relevance` 为 D1-3 新增的**可选/增补字段**；`refusal=null` 表示未拒答。默认配置（gate off、阈值 0）下行为与 v1.1 一致，唯一例外是「检索无命中」改为明确的 `EVIDENCE_INSUFFICIENT` 拒答（见 §4.4）。
 
 ### 4.2 检查点顺序（固定，fail-closed）
 
@@ -302,9 +317,18 @@ Provider 返回的每一项必须满足：
 | 情况 | `required=true` | `required=false` |
 |---|---|---|
 | Provider 不可用 | 503 `KNOWLEDGE_PROVIDER_UNAVAILABLE`（fail-closed） | 200 + `dataComplete:false` + `limitations:['KNOWLEDGE_PROVIDER_UNAVAILABLE']`，审计标记 |
-| 检索无命中 | 200 + 空 `items`（`dataComplete:true`，不是错误） | 同左 |
+| 检索无命中 | 200 + 空 `items` + `dataComplete:false` + `limitations:['EVIDENCE_INSUFFICIENT']` + `refusal.reason='NO_EVIDENCE'`（D1-3） | 同左 |
 | Provider ACL 全部拒绝 | 403 `KNOWLEDGE_PROVIDER_DENIED`（不返回任何 chunk） | 200 + 空 + `limitations:['PROVIDER_DENIED']` + `deniedCount` |
 | Entry 被从 Session 中裁掉（节点能力缺失） | Session 签发已失败（见 §5） | 409 `RT_ENTRY_NOT_IN_SESSION` |
+
+**D1-3 增补（2026-11-30，Human 授权）**：
+
+- KNOWLEDGE_SEARCH 在 P9 反伪造校验之后、P10 审计之前增加证据充分性判定：
+  - 配置 `KNOWLEDGE_RELEVANCE_GATE_ENABLED`（默认 false）/ `KNOWLEDGE_RELEVANCE_MIN_SCORE`（默认未设置→资产 `retrieval.scoreThreshold`→0）/ `KNOWLEDGE_RELEVANCE_TENANTS`（默认空=不生效，无全局开关）/ `KNOWLEDGE_RELEVANCE_POLICY_VERSION`（默认 `d1-3-relevance-gate-v1`）；
+  - 生效租户内：保留 `score >= threshold` 的条目；全部低于阈值 → 200 + `dataComplete:false` + `limitations:['EVIDENCE_INSUFFICIENT']` + `refusal.reason='BELOW_RELEVANCE_THRESHOLD'` + `threshold/score/policyVersion`；无可用 score → `SCORE_UNAVAILABLE`（fail-closed）；
+  - 拒答时 `items=[]`；`refusal.candidates` 只含 `chunkId/sourceRef/sourceVersion/contentDigest/score`，**不含正文**；
+  - `providerDeniedAll` 仍是 `PROVIDER_DENIED`，不得改写为 `EVIDENCE_INSUFFICIENT`。
+- 生产默认关闭；tenant-a 校准与阈值依据见 [`p1-d1-3-relevance-refusal.md`](../ops/p1-d1-3-relevance-refusal.md)。
 
 ### 4.5 审计与使用记录
 
@@ -312,6 +336,7 @@ Provider 返回的每一项必须满足：
 
 - 写 `authorization_decisions`（PDP Decision，`decisionId` 回显）；
 - 写 `runtime_audit_event`：`{eventId, action: 'knowledge.retrieve'|'context.resolve', entryRef, assetVersionId, indexBuildId, providerRef, digest, itemCount, deniedCount, dataComplete, decisionId, runtimeIdentity, tenantId, sessionId, taskId, grantId, delegatedBy, outcome, occurredAt}`；
+- D1-3：拒答时 `outcome` 仍为 `PERMIT`（PDP 已放行），但 `reasonCode='EVIDENCE_INSUFFICIENT'`、`dataComplete=false`、`itemCount=0`；`details.refusal` / `details.relevance` 记录策略版本、阈值、topScore、候选来源元数据；
 - 不写检索正文全文（只写 digest 与来源引用）；敏感字段按 `redactionProfile` 处理。
 
 ### 4.6 Studio `check-access` / `resolve` 的 PDP 口径（P1-11 D3 追认）
@@ -402,5 +427,6 @@ Provider 返回的每一项必须满足：
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-30 | **v1.2（D1-3 增补）**：KNOWLEDGE_SEARCH 最低相关性阈值 + `EVIDENCE_INSUFFICIENT` 拒答；无命中语义由 `dataComplete:true` 改为 `false + refusal`；结果新增 `refusal`/`relevance`；审计 `reasonCode`/`details` 增补；tenant-a 校准、生产默认关闭。 |
 | 2026-11-25 | **v1.1（P1-11 勘误）**：§1.1 `providerRef` 允许点（D1），§1.2 示例合法化说明；新增 §4.6 Studio `check-access`/`resolve` 始终过 PDP 的追认（D3）与运行路径边界。 |
 | 2026-11-25 | P1-1 初版：ENTRY 字段冻结、P0 兼容映射、生产者映射、Runtime Resolve 10 检查点、节点能力门、ONTOLOGY 对照、错误码与验收。 |
