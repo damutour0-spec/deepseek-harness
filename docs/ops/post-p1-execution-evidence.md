@@ -1482,7 +1482,7 @@ cd 'E:\work\deepseek harness\governance'
 - 任务卡：[`node-task-0011-build-content-digest-v2.md`](node-task-0011-build-content-digest-v2.md)
   （`taskId=node-task-0011-build-content-digest-v2`）
 
-### 14.1 背景与根因
+### 15.1 背景与根因
 
 | 项 | 事实 |
 |---|---|
@@ -1492,7 +1492,7 @@ cd 'E:\work\deepseek harness\governance'
 | 修复 | p1-24 包含 2ff2b67 的 marker 门控：仅 v2 + knowledge 非空时追加 `contentDigestSchema`/`knowledge`（按 `assetVersionId` code-point 排序去重）；历史工件 payload 逐字节不变、读取不重算 |
 | 不是 | KNOWLEDGE Entry/能力门回归、MKT/Grant 问题、治理面签发错误 |
 
-### 14.2 改动
+### 15.2 改动
 
 | 文件 | 改动 |
 |---|---|
@@ -1504,7 +1504,7 @@ cd 'E:\work\deepseek harness\governance'
 > 范围确认：p1-24 相对 p1-23 的**行为差异只有** v2 摘要复算；p1-23 已交付的 KNOWLEDGE/CONTEXT REFERENCE
 > 通道、ONTOLOGY、RIT、QMS/ERP MCP 均原样保留。
 
-### 14.3 验证证据（本机 Windows，Node 24.19.0）
+### 15.3 验证证据（本机 Windows，Node 24.19.0）
 
 | 项 | 命令 | 结果 |
 |---|---|---|
@@ -1521,7 +1521,7 @@ cd 'E:\work\deepseek harness\governance'
 9ba1b281aee36389fab7b6031f272d0f4d35785bfdc0f4c1ce434d5b1ee2b38f  eaagp-node-pkg-1.0.0-p1-24.zip
 ```
 
-### 14.4 发布（Manager 侧，已完成）
+### 15.4 发布（Manager 侧，已完成）
 
 | 项 | 值 |
 |---|---|
@@ -1531,7 +1531,7 @@ cd 'E:\work\deepseek harness\governance'
 | URL | `https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-24.zip` |
 | 任务卡 | `node-tasks/node-task-0011-build-content-digest-v2.md`：sha256 `c84dff08…f5d5`、13011 B、HTTP `200` + `text/markdown; charset=utf-8`；见 [`node-task-0011-publish.md`](node-task-0011-publish.md) |
 
-### 14.5 NOT RUN / 未覆盖
+### 15.5 NOT RUN / 未覆盖
 
 1. **节点升级到 p1-24 未执行**：需管理员 PowerShell + Human 窗口，按卡 0011 §2–§7 执行。
 2. **v2 工件真机激活未执行**：需把含 v2 工件的 Release 绑到 `node.win.1`，验证 `deploy()` 摘要一致与激活；
@@ -1540,7 +1540,7 @@ cd 'E:\work\deepseek harness\governance'
 4. 治理面全量 `npm test` 未在本轮重跑（本轮只跑 node-agent 全量 + 包校验）。
 5. 未改 `.env.prod` / `resident.env` / 生产配置；未执行生产准入。
 
-### 14.6 回滚与下一步
+### 15.6 回滚与下一步
 
 - 节点回滚：卡 0011 §8（还原 `C:\eaagp\backups\node-p1-24-<stamp>`）；回滚到 p1-23 后 v2 工件会
   `digest mismatch`（已知旧行为，不是新故障）。
