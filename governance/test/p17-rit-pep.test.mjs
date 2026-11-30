@@ -13,7 +13,7 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 import Fastify from 'fastify';
@@ -107,7 +107,9 @@ async function issueNodeRit(overrides = {}) {
 }
 
 function buildApp(targetPool) {
-  const app = Fastify({ logger: false });
+  // genReqId 用 randomUUID：与生产装配一致；否则 Fastify 默认 req-1 会让内容寻址的
+  // runtime_audit_event.event_id 在不同用例间去重（同 action/resource/outcome 只落首行）。
+  const app = Fastify({ logger: false, genReqId: () => randomUUID() });
   // 模拟 index.ts 的 onRequest：mTLS 节点身份（测试用受信头注入，不走真实证书）。
   app.addHook('onRequest', async (req) => {
     const raw = req.headers['x-test-auth'];
@@ -425,6 +427,28 @@ test('RI-03: a runtime-resolve token replayed at the gateway is rejected (audien
     });
     assert.equal(response.statusCode, 401, response.body);
     assert.equal(response.json().error.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+  } finally {
+    await app.close();
+  }
+});
+
+test('RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP tool gate is rejected and audited', async () => {
+  const app = buildApp(pool);
+  try {
+    const resolveToken = (await issueNodeRit({ audience: 'eaagp-runtime-resolve' })).token;
+    const response = await jsonRpc(app, toolCall('WO-1001'), { authorization: `Bearer ${resolveToken}` });
+    assert.equal(response.statusCode, 401, response.body);
+    // ERP 传输层错误形状：jsonrpc error.data.code。
+    assert.equal(response.json().error.data.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+    const denial = (await pool.query(
+      `SELECT runtime_identity, tenant_id, outcome, action FROM runtime_audit_event
+       WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND action='erp.tool.invoke'
+       ORDER BY occurred_at DESC LIMIT 1`,
+    )).rows[0];
+    assert.ok(denial, 'ERP audience denial must be audited');
+    assert.equal(denial.outcome, 'DENY');
+    assert.equal(denial.runtime_identity, 'runtime:node:node-001');
+    assert.equal(denial.tenant_id, 'tenant-a');
   } finally {
     await app.close();
   }

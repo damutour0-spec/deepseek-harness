@@ -2,11 +2,14 @@
 
 - 卡号：G1（`RUNTIME_RESOLVE_BEARER_GATE_AUDIENCE`）
 - 日期：2026-11-30（Asia/Shanghai）
-- 状态：**OPEN — 待评审；本轮不改代码、不改配置、不改变生产 gate**
+- 状态：**DECIDED（方案 B，Human 已决策）→ 实现与测试完成；生产部署 NOT AUTHORIZED / NOT ADMITTED**
+  - 决策与实现证据：[`g1-b-endpoint-audience-registry.md`](./g1-b-endpoint-audience-registry.md)、ADR-0021、契约 §11
+  - 本卡余下内容保留为**评审输入**（历史）；任何生产变更（部署、切 `enforce`）仍须另行授权（D2/部署窗口）
 - 级别：**BLOCKER（仅纯 Bearer 调用方）**；节点 mTLS + RIT 路径已 PASS，生产入口整体仍为 **NOT ADMITTED**
 - 责任人：**Architect（方案与契约）+ SEC（安全评审与签署）**
 - 参与：QA（验证矩阵）、Manager（集成与窗口）、Human（变更授权）
 - 代码基线：`2ff2b67`（含 `2218c1b` 四眼、`f84c1b4` HTTP resolve 测试；2026-11-30 已部署 `deploy-governance:latest`）
+- G1-B 实现基线：`992e64d` + 本卡提交（`governance/src/runtime-identity/audience-registry.ts`、`global-runtime-auth.ts` 等）
 - 事实来源：[`p1-http-runtime-resolve-shadow.md`](./p1-http-runtime-resolve-shadow.md) §7（G1/G2/G3/G4）、[`post-p1-http-enforce-deferred.md`](./post-p1-http-enforce-deferred.md)
 - 结论前置：本卡是**评审输入**，不是修复方案、不是批准记录；任何代码/配置变更须在 Architect + SEC 评审、Human 授权后另开变更窗口。
 
@@ -158,6 +161,10 @@
 流程建议：本卡评审 → 方案冻结（ADR/契约）→ 代码 + 测试 → QA 独立验证 → SEC 签署 → Human 授权部署 → 生产窗口与回滚演练。
 
 ## 9. 本轮未做（明确边界）
+
+> 本节是**评审轮次**的历史边界；G1-B 实现轮次（方案 B）的改动范围、测试与剩余风险见
+> [`g1-b-endpoint-audience-registry.md`](./g1-b-endpoint-audience-registry.md)。实现轮次同样
+> **未部署、未改 `.env.prod`、未切 `RUNTIME_IDENTITY_MODE`、未开任何绕过开关**。
 
 1. 未修改 `governance/src/index.ts`、`runtime-resolve.ts` 或任何受众校验代码。
 2. 未修改 `.env.prod`、compose、容器 env 或生产 gate。

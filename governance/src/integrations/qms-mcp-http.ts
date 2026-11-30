@@ -51,6 +51,8 @@ import {
   recordRuntimeAuditEvent,
   type RuntimeActor,
 } from '../runtime-identity/audit.js';
+import { RUNTIME_IDENTITY_GATEWAY_AUDIENCE } from '../runtime-identity/claims.js';
+import { declareEndpointAudience } from '../runtime-identity/audience-registry.js';
 import {
   createQmsMcpServer,
   type QmsMcpServer,
@@ -447,6 +449,15 @@ export interface QmsMcpHttpOptions {
 
 export function registerQmsMcpRoutes(app: FastifyInstance, pool: Db, options: QmsMcpHttpOptions = {}): void {
   const path = options.path ?? QMS_MCP_HTTP_PATH;
+  // G1-B：声明本端点的 RIT 受众（启动期与注册表比对；自定义 path 由调用方自行负责登记）。
+  declareEndpointAudience(app, {
+    id: 'qms.mcp',
+    method: 'POST',
+    path,
+    audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+    module: 'integrations/qms-mcp-http.ts',
+    registrar: 'registerQmsMcpRoutes',
+  });
   const env = options.env ?? process.env;
   let runtime: QmsMcpRuntime | null = null;
   let runtimeError: QmsAdapterError | null = null;
@@ -496,7 +507,7 @@ export function registerQmsMcpRoutes(app: FastifyInstance, pool: Db, options: Qm
     // P1-7：工具调用必须带运行身份（RIT）或受策略约束的 human 身份；声明了会话就校验 Manifest。
     const authorization = await authorizeRuntimeOperation(req as any, {
       db: pool as any,
-      audience: 'eaagp-gateway',
+      audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
       action: QMS_PERMISSION_REF,
       resource: 'qms-mcp:tools/call',
       requiredScope: toolCall ? 'qms.tool.invoke' : null,

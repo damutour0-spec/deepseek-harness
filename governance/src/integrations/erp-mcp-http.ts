@@ -45,6 +45,8 @@ import {
 } from '../runtime-identity/pep.js';
 import { runtimeBindingOf, type RuntimeIdentityContext } from '../runtime-identity/authority.js';
 import type { RuntimeActor } from '../runtime-identity/audit.js';
+import { RUNTIME_IDENTITY_GATEWAY_AUDIENCE } from '../runtime-identity/claims.js';
+import { declareEndpointAudience } from '../runtime-identity/audience-registry.js';
 
 export { ERP_MCP_HTTP_PATH };
 
@@ -216,6 +218,15 @@ const unauthorizedBody = (): Record<string, unknown> => ({
  */
 export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, options: ErpMcpHttpOptions = {}): void {
   const path = options.path ?? ERP_MCP_HTTP_PATH;
+  // G1-B：声明本端点的 RIT 受众（启动期与注册表比对；自定义 path 由调用方自行负责登记）。
+  declareEndpointAudience(app, {
+    id: 'erp.mcp',
+    method: 'POST',
+    path,
+    audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+    module: 'integrations/erp-mcp-http.ts',
+    registrar: 'registerErpMcpRoutes',
+  });
   const env = options.env ?? process.env;
   let runtime: ErpMcpRuntime | null = null;
   let runtimeFailure: ErpError | null = null;
@@ -306,7 +317,7 @@ export function registerErpMcpRoutes(app: FastifyInstance, pool: ErpDecisionDb, 
     const args = toolCallArgsOf(req.body);
     const authorization = await authorizeRuntimeOperation(req as any, {
       db: pool,
-      audience: 'eaagp-gateway',
+      audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
       action: 'erp.tool.invoke',
       resource: 'erp-mcp:tools/call',
       requiredScope: toolCall ? 'erp.tool.invoke' : null,

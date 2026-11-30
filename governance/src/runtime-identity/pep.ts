@@ -61,6 +61,7 @@ export interface RuntimeRequestLike {
   headers?: Record<string, string | string[] | undefined>;
   auth?: unknown;
   id?: string;
+  url?: string;
 }
 
 /** `Authorization: Bearer <token>`（大小写不敏感）。 */
@@ -148,21 +149,100 @@ function humanJwtPayload(token: string, env: NodeJS.ProcessEnv): Record<string, 
  * 失败路径的审计归属：只在**签名已验证**时采信 token 的 sub/tenantId。
  * （未验签的 payload 不参与审计，避免攻击者用伪造 token 污染 audit actor。）
  */
+export function runtimeAuditActorOfVerifiedToken(
+  token: string,
+  options: { env?: NodeJS.ProcessEnv; keyring?: ReturnType<typeof loadRuntimeIdentityKeyring>; nowSeconds?: number } = {},
+): RuntimeActor | null {
+  try {
+    const env = options.env ?? process.env;
+    const keyring = options.keyring ?? loadRuntimeIdentityKeyring({ env, nowSeconds: options.nowSeconds });
+    const verified = verifyRuntimeIdentityToken(token, { keyring });
+    const sub = typeof verified.payload.sub === 'string' ? verified.payload.sub.trim() : '';
+    const tenantId = typeof verified.payload.tenantId === 'string' ? verified.payload.tenantId.trim() : '';
+    return sub && tenantId ? { runtimeIdentity: sub, tenantId, sessionId: null, taskId: null, grantId: null, delegatedBy: null } : null;
+  } catch {
+    return null;
+  }
+}
+
 function auditIdentityOfToken(
   token: string,
   options: AuthorizeRuntimeOperationOptions,
   env: NodeJS.ProcessEnv,
 ): { runtimeIdentity: string; tenantId: string } | null {
+  const actor = runtimeAuditActorOfVerifiedToken(token, {
+    env,
+    keyring: options.keyring ?? loadRuntimeIdentityKeyring({ env, nowSeconds: options.nowSeconds }),
+    nowSeconds: options.nowSeconds,
+  });
+  return actor ? { runtimeIdentity: actor.runtimeIdentity, tenantId: actor.tenantId } : null;
+}
+
+export interface RuntimeAudienceDenialAuditInput {
+  /** 端点期望的受众（逐字）。 */
+  audience: string;
+  /** 拒绝错误码（默认 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`）。 */
+  errorCode?: string;
+  /** 审计动作（gate 用 `runtime.endpoint.audience`；路由 PEP 用业务动作以保持可关联）。 */
+  action: string;
+  /** 审计资源（gate 用 `METHOD 路由`；路由 PEP 用业务资源）。 */
+  resource: string;
+  requestId?: string | null;
+  /** 判定来源与诊断字段（写入 details，便于区分 gate / route / shadow / enforce）。 */
+  details?: Record<string, unknown>;
+  env?: NodeJS.ProcessEnv;
+  keyring?: ReturnType<typeof loadRuntimeIdentityKeyring>;
+  nowSeconds?: number;
+}
+
+/**
+ * G1-B / G2（AC4）：受众拒绝必须留下**可辨识**的 DENY 审计。
+ *
+ * 与「响应是否折叠」解耦：
+ *   - 全局受众门（enforce，401 直接返回）：`details.audienceGate='endpoint-registry'`；
+ *   - 路由 PEP shadow（响应折叠为 `RUNTIME_IDENTITY_REQUIRED`）：`details.shadowFolded=true`。
+ * 审计 actor 在 token 验签通过时取自 token（sub/tenantId），未验签才回退到
+ * `runtime-audience-denied:*` 占位（绝不使用 `legacy-human-jwt`）。
+ *
+ * best-effort：审计写入失败不改变既有拒绝/折叠语义（拒绝仍然发生；shadow 不得被审计
+ * 存储拖成 503）。enforce 路径的「拒绝留证失败 → 503」由各调用点既有的 deny() 负责。
+ */
+export async function recordRuntimeAudienceDenialAudit(
+  db: RuntimeIdentityDb,
+  token: string | null | undefined,
+  req: RuntimeRequestLike | null | undefined,
+  input: RuntimeAudienceDenialAuditInput,
+): Promise<boolean> {
+  const errorCode = input.errorCode ?? CODES.RUNTIME_IDENTITY_AUDIENCE_MISMATCH;
+  const verifiedActor = typeof token === 'string' && token ? runtimeAuditActorOfVerifiedToken(token, {
+    env: input.env,
+    keyring: input.keyring,
+    nowSeconds: input.nowSeconds,
+  }) : null;
+  const actor = verifiedActor ?? legacyRuntimeActorOf(req?.auth, { label: 'runtime-audience-denied' });
   try {
-    const keyring = options.keyring ?? loadRuntimeIdentityKeyring({ env, nowSeconds: options.nowSeconds });
-    const verified = verifyRuntimeIdentityToken(token, { keyring });
-    const sub = typeof verified.payload.sub === 'string' ? verified.payload.sub.trim() : '';
-    const tenantId = typeof verified.payload.tenantId === 'string' ? verified.payload.tenantId.trim() : '';
-    return sub && tenantId ? { runtimeIdentity: sub, tenantId } : null;
+    await recordRuntimeAuditEvent(db, {
+      runtimeActor: actor,
+      action: input.action,
+      resource: input.resource,
+      outcome: 'DENY',
+      reasonCode: errorCode,
+      requestId: input.requestId ?? (typeof req?.id === 'string' ? req.id : null),
+      details: {
+        runtimeIdentityMode: runtimeIdentityMode(input.env),
+        audience: input.audience,
+        error: errorCode,
+        actorFromVerifiedToken: verifiedActor !== null,
+        ...(req?.url ? { requestUrl: req.url } : {}),
+        ...(input.details ?? {}),
+      },
+    });
+    return true;
   } catch {
-    return null;
+    return false;
   }
 }
+
 
 /**
  * 运行侧操作的统一入口：取 RIT → 认证 → scope 预检；失败按 mode/legacy 策略决定是否阻断。
@@ -251,6 +331,26 @@ export async function authorizeRuntimeOperation(
         ? { runtimeIdentity: hint.runtimeIdentity, tenantId: hint.tenantId, sessionId: null, taskId: null, grantId: null, delegatedBy: null }
         : null;
       if (mode === 'enforce') return deny(denial, auditActor);
+      // G2 / AC4：shadow 只折叠**响应**，不折叠审计。受众拒绝必须是可辨识的 DENY 证据，
+      // 否则排障无法区分「没带 token」「受众错」「scope 错」。审计失败不改变折叠语义。
+      if (denial.code === CODES.RUNTIME_IDENTITY_AUDIENCE_MISMATCH) {
+        await recordRuntimeAudienceDenialAudit(options.db, token, req, {
+          audience: String(options.audience),
+          errorCode: denial.code,
+          action: options.action,
+          resource: options.resource ?? options.action,
+          requestId: options.requestId ?? null,
+          details: {
+            audienceGate: 'route-pep',
+            shadowFolded: true,
+            endpointAudience: String(options.audience),
+            tokenAudience: (denial.details as any)?.tokenAudience ?? null,
+          },
+          env,
+          keyring: options.keyring,
+          nowSeconds: options.nowSeconds,
+        });
+      }
       // shadow：不阻断 P0 链路，但留下可观测的「本应拒绝」原因。
       return { ...base, allowed: true, legacyIdentity: false, identity: null, runtimeActor: null, error: null, shadowDeny: denial };
     }
