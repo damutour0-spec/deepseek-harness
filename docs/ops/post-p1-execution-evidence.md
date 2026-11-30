@@ -959,7 +959,7 @@ SessionManifest（`market_session_manifest`，只读回查）：
 ### 9.8 遗留与建议
 
 1. **0008 开机自启硬化**：`MfgDshNodeAgentResident` 仍为 `LogonTrigger` + `user Limited/Interactive`；需管理员 UAC 执行 `fix-0008-elevated.ps1`（SYSTEM + AtStartup）后重报 `SUCCESS`。→ **2026-11-30 12:38 CST 已由 0008 报告 `SUCCESS` 关闭（SYSTEM/ServiceAccount + AtStartup），见 §11.2**。
-2. **D1-3 未知不编造**：建议为 `KNOWLEDGE_SEARCH` 增加最低相关性阈值/拒答信号（`dataComplete=false` + `limitations`），属产品策略变更，需单独授权。
+2. **D1-3 未知不编造**：建议为 `KNOWLEDGE_SEARCH` 增加最低相关性阈值/拒答信号（`dataComplete=false` + `limitations`），属产品策略变更，需单独授权。→ **2026-11-30 已由 D1-3 实现并在 `tenant-a` 验收环境校准；生产默认关闭，待生产策略评审（见 §12 与 [`p1-d1-3-relevance-refusal.md`](p1-d1-3-relevance-refusal.md)）**。
 3. **HTTP 入口复核**：节点侧具备 RIT 签发路径后，用真实节点 RIT 跑一次 `POST /api/v1/runtime/resolve`，把 §9.6-1 的 NOT RUN 补齐。
 4. **PEP enforce**：`RUNTIME_IDENTITY_MODE=enforce` 下的 Session 终止/租约过期投影（`409 RT_SESSION_NOT_ACTIVE` / `403 RT_LEASE_EXPIRED`）尚未验收。
 5. 夹具 `lst_8cd48c99c72c4303`（`UNLISTED`）/ `agr.mx2lujt8159158286a54`（`REVOKED`）/ `ses.1796003057215.47865d6d`（`TERMINATED`）建议按既有口径补入 `p1-retained-test-assets-registry.md`（本次未改登记表）。
@@ -1239,5 +1239,44 @@ TOOLS Entry 的角色包/Release 并重新签发 Session（属生产发布变更
 1. 节点主机文件系统日志**未直接读取**（治理面无该节点 shell）；INV-01 关闭以节点签名的 Ready 证据 + 0010 报告为准。
 2. HTTP `POST /api/v1/runtime/resolve` 入口、`RUNTIME_IDENTITY_MODE=enforce` 投影：**NOT RUN**（同 §9.6）。
 3. `qms.tool.invoke` 成功路径需含 TOOLS Entry 的角色包/Release：**NOT RUN**（未授权生产发布变更）。
+   → **2026-11-30 已由 §12 完成**（tenant-a 测试 RolePackage/Release，未做生产准入）。
 4. 浏览器 UI 验证、`npm test` 全量、`git push`：**NOT RUN / 未执行**。
 5. 临时脚本（`.tmp-eaagp/`）未入库；仅文档与既有 `deploy/p1-3c-grant-knowledge-session.mjs` 属可复现资产。
+
+## 12. 2026-11-30：D1-3 相关性阈值 + 证据不足拒答（实现 + tenant-a 校准）
+
+- 执行人：EAAGP 执行 Agent（Human D1-3 授权：实现相关性阈值 + 拒答策略；先在验收环境实现/校准；完成测试集验证后再提交生产策略评审；不得默认开启生产）
+- 详细记录：[`p1-d1-3-relevance-refusal.md`](p1-d1-3-relevance-refusal.md)
+- 仓库基线：`d22d4e8`（本卡之前）；本次只改治理面 P9 之后 / P10 之前的证据判定，不动 RAGFlow 引擎、Knowledge schema/digest、PDP 与 HTTP 入口认证。
+
+### 12.1 结论
+
+| 项 | 结果 |
+|---|---|
+| 实现 | 新增 `governance/src/knowledge/relevance-gate.ts`；`runtime-resolve.ts` 在 P9 反伪造后判定证据充分性；响应新增 `refusal` / `relevance`；审计写 `reason_code` + `details.refusal/relevance` |
+| 默认 | `KNOWLEDGE_RELEVANCE_GATE_ENABLED` 未设置 = off；租户白名单空 = 不生效；生产 `.env.prod` 无 `KNOWLEDGE_RELEVANCE_*` |
+| 测试 | 纯函数 10/10；Runtime Resolve 25/25；相关回归 67/67；`tsc --noEmit` exit 0 |
+| 真机校准（tenant-a） | 3 条已知问题 top score `0.5064 / 0.5029 / 0.4890` → 正常返回；无关问题 top score `0.2167` → `EVIDENCE_INSUFFICIENT`（`dataComplete=false`、`items=[]`、`threshold=0.35`、`policyVersion=d1-3-relevance-gate-v1`） |
+| 来源可追溯 | 正常条目与拒答候选均保留 `sourceRef/sourceVersion/contentDigest`；拒答候选**不含正文** |
+| 部署 | 新镜像 `deploy-governance:latest`（`sha256:0a89949e…`）；容器 `c3e11812…`；healthz `200`；源码/环境均有备份 |
+| 回滚/关窗 | `.env.prod` 恢复 `044eb636…`（46 行，`BYTE_IDENTICAL=true`）；容器内 `MARKET_*` / `KNOWLEDGE_RELEVANCE_*` 全部 UNSET；写口 `403 FEATURE_DISABLED`；夹具 `UNLISTED/REVOKED/TERMINATED`，`PUBLISHED=0` / `ACTIVE grant=0` |
+| 生产 | **未开启**；§9.4/§11.5 的 GAP 作为历史事实保留，D1-3 的生产策略评审仍待提交 |
+
+### 12.2 证据路径
+
+| 路径 | 内容 |
+|---|---|
+| `/opt/eaagp/evidence/d1-3/open-window.log` | 基线 sha/行数、受控窗口 append、healthz |
+| `/opt/eaagp/evidence/d1-3/grant-knowledge-session.log` | Listing→Grant→Session `202`、Grant knowledge 第五维、审计 |
+| `/opt/eaagp/evidence/d1-3/relevance-calibration.log` | baseline/enforce × 4 查询、relevance/refusal、audit details |
+| `/opt/eaagp/evidence/d1-3/cleanup.log` | unlist / revoke |
+| `/opt/eaagp/evidence/d1-3/close-window.log` | sha 恢复、byte-identical、healthz、容器 env、写口 403、计数 |
+| `/opt/eaagp/backups/d1-3-src-20261130T051615Z/` | 变更前源码备份（`runtime-resolve.ts` sha `9a29c961…`；`relevance-gate.ts` 当时不存在） |
+| `/opt/eaagp/backups/env.prod.d1-3-20261130T051749Z` | 开窗前 `.env.prod`（sha `044eb636…`） |
+
+### 12.3 NOT RUN / 限制
+
+1. HTTP `POST /api/v1/runtime/resolve` 入口的真实节点 RIT 端到端：**NOT RUN**（同 §9.6；本次为部署包内进程调用）。
+2. 浏览器/DSH 对 `refusal` 的展示：**NOT RUN**。
+3. `npm test` 全量、`git push`、生产启用：**NOT RUN / 未执行**。
+4. 校准只有 1 个知识库/租户、1 条无关问题；阈值泛化与生产评审项见详细记录 §5。

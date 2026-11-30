@@ -6,7 +6,8 @@
 ## P1（二期 P1）
 | 日期 | 文档 | 内容 |
 |---|---|---|
-| 2026-11-30 | [post-p1-execution-evidence.md](post-p1-execution-evidence.md) | **Post-P1 执行证据**（§9 B1 关闭 + C1 Session/Runtime；§10 INV-01 关闭 + 包 1.0.0-p1-23） |
+| 2026-11-30 | [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md) | **D1-3 相关性阈值 + 证据不足拒答**（实现/测试/tenant-a 校准；生产默认关闭） |
+| 2026-11-30 | [post-p1-execution-evidence.md](post-p1-execution-evidence.md) | **Post-P1 执行证据**（§9 B1 关闭 + C1 Session/Runtime；§10 INV-01 关闭 + 包 1.0.0-p1-23；§12 D1-3） |
 | 2026-11-30 | [node-task-0010-knowledge-entry-support.md](node-task-0010-knowledge-entry-support.md) | **节点支持 Manifest KNOWLEDGE Entry**（包 1.0.0-p1-23 已构建并上传；卡已发布，待 Human 窗口） |
 | 2026-11-30 | [node-task-0010-publish.md](node-task-0010-publish.md) | 0010 发布说明（卡 sha / 包 sha / HTTP 复核） |
 | 2026-11-27 | [node-task-0009-knowledge-capability.md](node-task-0009-knowledge-capability.md) | **节点 capability `knowledge.reference.v1`**（包 1.0.0-p1-22 已构建；卡已发布，待 Human 窗口） |

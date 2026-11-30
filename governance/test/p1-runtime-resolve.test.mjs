@@ -318,8 +318,26 @@ function codeOf(fn) {
   );
 }
 
-async function resolveDirect({ body, token, adapter }) {
-  return resolveRuntimeReference({ pool, req: fakeReq({ body, token }), env: process.env, ...(adapter ? { adapter } : {}) });
+async function resolveDirect({ body, token, adapter, env }) {
+  return resolveRuntimeReference({ pool, req: fakeReq({ body, token }), env: env ?? process.env, ...(adapter ? { adapter } : {}) });
+}
+
+/** D1-3：包装默认 mock，给命中条目注入确定分数（仍走真实 manifest 反伪造校验）。 */
+function scoredAdapter(scores) {
+  return {
+    providerRef: 'ragflow-provider@1.0.0',
+    mode: 'mock',
+    async retrieve(input) {
+      const result = await defaultMock.retrieve(input);
+      return {
+        ...result,
+        items: result.items.map((item, index) => ({
+          ...item,
+          score: scores[index] ?? scores[scores.length - 1] ?? 0.5,
+        })),
+      };
+    },
+  };
 }
 
 async function countRows(sql, values = []) {
@@ -996,6 +1014,196 @@ test('CONTEXT：未绑定资产的 Provider → 409 CONTEXT_PROVIDER_ASSET_UNBOU
   }));
   assert.equal(failure.status, 409);
   assert.equal(failure.code, 'CONTEXT_PROVIDER_ASSET_UNBOUND');
+});
+
+// ============================== D1-3：最低相关性阈值 + 证据不足拒答 ==============================
+
+const GATE_ENV = Object.freeze({
+  KNOWLEDGE_RELEVANCE_GATE_ENABLED: 'true',
+  KNOWLEDGE_RELEVANCE_MIN_SCORE: '0.3',
+  KNOWLEDGE_RELEVANCE_TENANTS: TENANT,
+  KNOWLEDGE_RELEVANCE_POLICY_VERSION: 'd1-3-test-v1',
+});
+
+const gateEnv = (overrides = {}) => ({ ...process.env, ...GATE_ENV, ...overrides });
+
+function latestKnowledgeAudit() {
+  return client.query(
+    "SELECT * FROM runtime_audit_event WHERE action='knowledge.retrieve' ORDER BY occurred_at DESC, event_id DESC LIMIT 1",
+  ).then((result) => result.rows[0]);
+}
+
+test('D1-3 默认关闭：低分命中仍按原样返回（refusal=null，relevance 回显 gate=off/候选得分）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const response = await resolveDirect({
+    body: knowledgeBody(session.sessionId),
+    token,
+    adapter: scoredAdapter([0.236, 0.227, 0.224]),
+  });
+  assert.equal(response.dataComplete, true);
+  assert.ok(response.items.length >= 1);
+  assert.equal(response.refusal, null);
+  assert.equal(response.limitations.includes('EVIDENCE_INSUFFICIENT'), false);
+  assert.equal(response.relevance.gate, 'off');
+  assert.equal(response.relevance.applied, false);
+  assert.equal(response.relevance.topScore, 0.236);
+  assert.ok(response.relevance.policyVersion);
+});
+
+test('D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略版本/阈值/得分/来源元数据）且不返回正文', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const response = await resolveDirect({
+    body: knowledgeBody(session.sessionId),
+    token,
+    adapter: scoredAdapter([0.236, 0.227, 0.224]),
+    env: gateEnv(),
+  });
+  assert.equal(response.dataComplete, false);
+  assert.deepEqual(response.items, []);
+  assert.deepEqual(response.limitations, ['EVIDENCE_INSUFFICIENT']);
+  assert.equal(response.refusal.code, 'EVIDENCE_INSUFFICIENT');
+  assert.equal(response.refusal.reason, 'BELOW_RELEVANCE_THRESHOLD');
+  assert.equal(response.refusal.policyVersion, 'd1-3-test-v1');
+  assert.equal(response.refusal.threshold, 0.3);
+  assert.equal(response.refusal.score, 0.236);
+  assert.ok(response.refusal.candidateCount >= 1);
+  assert.equal(response.relevance.gate, 'enforce');
+  assert.equal(response.relevance.applied, true);
+  assert.equal(response.relevance.returnedCount, 0);
+  for (const candidate of response.refusal.candidates) {
+    assert.ok(candidate.sourceRef, 'refusal candidates must keep sourceRef');
+    assert.ok(candidate.contentDigest, 'refusal candidates must keep contentDigest');
+    assert.equal(Object.prototype.hasOwnProperty.call(candidate, 'text'), false, 'refusal must not leak chunk text');
+  }
+
+  const audit = await latestKnowledgeAudit();
+  assert.equal(audit.outcome, 'PERMIT');
+  assert.equal(audit.reason_code, 'EVIDENCE_INSUFFICIENT');
+  assert.equal(audit.data_complete, false);
+  assert.equal(Number(audit.item_count), 0);
+  const details = typeof audit.details === 'string' ? JSON.parse(audit.details) : audit.details;
+  assert.equal(details.refusal.reason, 'BELOW_RELEVANCE_THRESHOLD');
+  assert.equal(details.refusal.policyVersion, 'd1-3-test-v1');
+  assert.equal(details.refusal.threshold, 0.3);
+  assert.equal(details.refusal.score, 0.236);
+  assert.equal(details.relevance.gate, 'enforce');
+  assert.equal(details.relevance.applied, true);
+});
+
+test('D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤低分但保留来源/版本/digest）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const response = await resolveDirect({
+    body: knowledgeBody(session.sessionId),
+    token,
+    adapter: scoredAdapter([0.82, 0.12]),
+    env: gateEnv(),
+  });
+  assert.equal(response.dataComplete, true);
+  assert.ok(response.items.length >= 1);
+  assert.equal(response.refusal, null);
+  assert.equal(response.relevance.applied, true);
+  assert.equal(response.relevance.topScore, 0.82);
+  assert.ok(response.relevance.filteredCount >= 1);
+  for (const item of response.items) assert.ok(item.score >= 0.3);
+  for (const item of response.items) {
+    assert.ok(item.sourceRef);
+    assert.ok(item.sourceVersion);
+    assert.match(item.contentDigest, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(item.assetVersionId, knowledge.versionId);
+  }
+});
+
+test('D1-3 阈值边界：score == threshold 通过；score 略低于 threshold 拒答', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+
+  const atBoundary = await resolveDirect({
+    body: knowledgeBody(session.sessionId),
+    token,
+    adapter: scoredAdapter([0.3, 0.3, 0.3]),
+    env: gateEnv(),
+  });
+  assert.equal(atBoundary.dataComplete, true);
+  assert.equal(atBoundary.refusal, null);
+  assert.ok(atBoundary.items.length >= 1);
+  assert.equal(atBoundary.relevance.topScore, 0.3);
+
+  const belowBoundary = await resolveDirect({
+    body: knowledgeBody(session.sessionId),
+    token,
+    adapter: scoredAdapter([0.2999, 0.2999, 0.2999]),
+    env: gateEnv(),
+  });
+  assert.equal(belowBoundary.dataComplete, false);
+  assert.equal(belowBoundary.refusal.reason, 'BELOW_RELEVANCE_THRESHOLD');
+  assert.equal(belowBoundary.refusal.threshold, 0.3);
+  assert.equal(belowBoundary.refusal.score, 0.2999);
+});
+
+test('D1-3 无证据拒答：Provider 返回 0 条 → NO_EVIDENCE（门关闭也拒答），审计记录策略版本', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const emptyAdapter = {
+    providerRef: 'ragflow-provider@1.0.0',
+    mode: 'mock',
+    async retrieve() { return { items: [], deniedCount: 0, engineIndexVersion: 'idx.p15' }; },
+  };
+  const response = await resolveDirect({ body: knowledgeBody(session.sessionId), token, adapter: emptyAdapter });
+  assert.equal(response.dataComplete, false);
+  assert.deepEqual(response.items, []);
+  assert.deepEqual(response.limitations, ['EVIDENCE_INSUFFICIENT']);
+  assert.equal(response.refusal.reason, 'NO_EVIDENCE');
+  assert.equal(response.refusal.score, null);
+  assert.equal(response.refusal.candidateCount, 0);
+  assert.ok(response.refusal.policyVersion);
+
+  const audit = await latestKnowledgeAudit();
+  assert.equal(audit.reason_code, 'EVIDENCE_INSUFFICIENT');
+  const details = typeof audit.details === 'string' ? JSON.parse(audit.details) : audit.details;
+  assert.equal(details.refusal.reason, 'NO_EVIDENCE');
+  assert.ok(details.refusal.policyVersion);
+});
+
+test('D1-3 租户范围：门只对白名单租户生效；其他租户保持原行为（不全局开启）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const response = await resolveDirect({
+    body: knowledgeBody(session.sessionId),
+    token,
+    adapter: scoredAdapter([0.2, 0.19, 0.18]),
+    env: gateEnv({ KNOWLEDGE_RELEVANCE_TENANTS: OTHER_TENANT }),
+  });
+  assert.equal(response.dataComplete, true);
+  assert.equal(response.refusal, null);
+  assert.ok(response.items.length >= 1);
+  assert.equal(response.relevance.enabled, true);
+  assert.equal(response.relevance.tenantMatched, false);
+  assert.equal(response.relevance.gate, 'off');
+});
+
+test('D1-3 无分数 fail-closed：阈值生效但 Provider 未给 score → SCORE_UNAVAILABLE', async () => {
+  const session = await sharedSession();
+  const token = await issueRit();
+  const noScoreAdapter = {
+    providerRef: 'ragflow-provider@1.0.0',
+    mode: 'mock',
+    async retrieve(input) {
+      const result = await defaultMock.retrieve(input);
+      return { ...result, items: result.items.map(({ score, ...item }) => item) };
+    },
+  };
+  const response = await resolveDirect({
+    body: knowledgeBody(session.sessionId),
+    token,
+    adapter: noScoreAdapter,
+    env: gateEnv(),
+  });
+  assert.equal(response.dataComplete, false);
+  assert.equal(response.refusal.reason, 'SCORE_UNAVAILABLE');
+  assert.deepEqual(response.items, []);
 });
 
 // ============================== 请求结构校验 ==============================

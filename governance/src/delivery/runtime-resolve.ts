@@ -21,6 +21,12 @@ import { assertSubscriptionForSession } from '../market/subscription.js';
 import { defaultRagFlowAdapter, RagFlowError, type RagflowAdapter } from '../integrations/ragflow-adapter.js';
 import { manifestLinesFromArtifact, KNOWLEDGE_DIGEST_PATTERN } from '../knowledge/knowledge-contract.js';
 import { indexBuildModeOf, type KnowledgeIndexBuildMode } from '../knowledge/index-build-service.js';
+import {
+  evaluateKnowledgeEvidence,
+  resolveKnowledgeRelevancePolicy,
+  type KnowledgeEvidenceRefusal,
+  type KnowledgeRelevanceEcho,
+} from '../knowledge/relevance-gate.js';
 import { assertProviderBindingForSession, loadContextProviderBinding } from '../context/context-provider-version.js';
 import { resolveContextProvider } from '../context-service.js';
 import { CONTEXT_RESOLVE_ACTION, contextResolveResource } from '../context/context-access.js';
@@ -124,6 +130,13 @@ export interface RuntimeResolveResult {
   auditId: string;
   observedAt: string;
   expiresAt: string | null;
+  /**
+   * D1-3：证据不足拒答信号（KNOWLEDGE_SEARCH 且拒答时非空）。
+   * 只在 `dataComplete=false` / `limitations` 含 `EVIDENCE_INSUFFICIENT` 时出现。
+   */
+  refusal?: KnowledgeEvidenceRefusal | null;
+  /** D1-3：策略版本/阈值/得分回显（KNOWLEDGE_SEARCH 始终回显，便于校准与审计）。 */
+  relevance?: KnowledgeRelevanceEcho | null;
 }
 
 export interface ResolveRuntimeReferenceDeps {
@@ -377,11 +390,20 @@ function topKOf(body: RuntimeResolveRequest, content: any): number {
 }
 
 async function resolveKnowledgeReference(
-  deps: { pool: Db; adapter: RagflowAdapter; tenantId: string; requestId: string },
+  deps: { pool: Db; adapter: RagflowAdapter; tenantId: string; requestId: string; env: NodeJS.ProcessEnv },
   entry: ManifestEntry,
   body: RuntimeResolveRequest,
   options: { limitationOnly: boolean },
-): Promise<{ items: RuntimeResolveItem[]; deniedCount: number; dataComplete: boolean; limitations: string[]; indexBuildId: string; providerRef: string }> {
+): Promise<{
+  items: RuntimeResolveItem[];
+  deniedCount: number;
+  dataComplete: boolean;
+  limitations: string[];
+  indexBuildId: string;
+  providerRef: string;
+  refusal: KnowledgeEvidenceRefusal | null;
+  relevance: KnowledgeRelevanceEcho | null;
+}> {
   const context = await loadKnowledgeBuildContext(deps.pool, entry);
   if (context.build.tenant_id !== deps.tenantId) {
     throw runtimeResolveError(409, RUNTIME_RESOLVE_ERROR_CODES.ENTRY_VERSION_MISMATCH,
@@ -391,6 +413,13 @@ async function resolveKnowledgeReference(
   }
   const topK = topKOf(body, context.content);
   const adopt = context.mode === 'adopt';
+  // D1-3：阈值策略按「租户白名单 + 显式 env / 资产声明阈值」求值；默认关闭、阈值 0。
+  // 只影响返回条目的取舍，不改变 Provider 事实与来源/digest 校验。
+  const relevancePolicy = resolveKnowledgeRelevancePolicy({
+    env: deps.env,
+    tenantId: deps.tenantId,
+    assetScoreThreshold: (context.content as any)?.retrieval?.scoreThreshold,
+  });
   const aclRefs = [
     context.content?.acl?.aclRef,
     context.content?.sourceSnapshot?.aclRef,
@@ -429,6 +458,8 @@ async function resolveKnowledgeReference(
       limitations: [providerDenied ? 'PROVIDER_DENIED' : 'KNOWLEDGE_PROVIDER_UNAVAILABLE'],
       indexBuildId: entry.indexBuildId as string,
       providerRef: entry.providerRef as string,
+      refusal: null,
+      relevance: null,
     };
   }
   if (retrieved.items.length > topK) {
@@ -514,13 +545,20 @@ async function resolveKnowledgeReference(
         indexBuildId: entry.indexBuildId, deniedCount: retrieved.deniedCount,
       });
   }
+  // D1-3：Provider 结果已通过 P9 的 manifest/digest 反伪造校验后，才做证据充分性判定。
+  // `providerDeniedAll` 是 ACL 拒绝，不是「无证据」；不得改写成 EVIDENCE_INSUFFICIENT。
+  const evidence = evaluateKnowledgeEvidence(items, relevancePolicy);
+  const refusal = providerDeniedAll ? null : evidence.refusal;
+  const limitations = providerDeniedAll ? ['PROVIDER_DENIED'] : evidence.limitations;
   return {
-    items,
+    items: providerDeniedAll ? [] : evidence.items,
     deniedCount: retrieved.deniedCount,
-    dataComplete: !options.limitationOnly && !providerDeniedAll,
-    limitations: providerDeniedAll ? ['PROVIDER_DENIED'] : [],
+    dataComplete: !options.limitationOnly && !providerDeniedAll && evidence.dataComplete,
+    limitations,
     indexBuildId: entry.indexBuildId as string,
     providerRef: entry.providerRef as string,
+    refusal,
+    relevance: evidence.relevance,
   };
 }
 
@@ -862,10 +900,12 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
       dataComplete: boolean;
       limitations: string[];
       expiresAt: string | null;
+      refusal: KnowledgeEvidenceRefusal | null;
+      relevance: KnowledgeRelevanceEcho | null;
     };
     if (entry.type === 'KNOWLEDGE') {
       const adapter = deps.adapter ?? defaultRagFlowAdapter(env);
-      const outcome = await resolveKnowledgeReference({ pool, adapter, tenantId, requestId }, entry, body, { limitationOnly: false });
+      const outcome = await resolveKnowledgeReference({ pool, adapter, tenantId, requestId, env }, entry, body, { limitationOnly: false });
       resolved = { ...outcome, expiresAt: null };
     } else {
       const outcome = await resolveContextReference(
@@ -895,6 +935,8 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
         dataComplete: outcome.dataComplete,
         limitations: outcome.limitations,
         expiresAt: outcome.expiresAt,
+        refusal: null,
+        relevance: null,
       };
     }
 
@@ -907,6 +949,15 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
       providerRef: entry.providerRef ?? null,
       dataComplete: resolved.dataComplete,
       items: resolved.items.map((item) => ({ chunkId: item.chunkId, contentDigest: item.contentDigest })),
+      ...(resolved.refusal ? {
+        refusal: {
+          code: resolved.refusal.code,
+          reason: resolved.refusal.reason,
+          policyVersion: resolved.refusal.policyVersion,
+          threshold: resolved.refusal.threshold,
+          score: resolved.refusal.score,
+        },
+      } : {}),
     });
 
     // ---------- P10：审计（先审计后返回；失败 → 503） ----------
@@ -917,6 +968,7 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
         action,
         resource,
         outcome: 'PERMIT',
+        reasonCode: resolved.refusal?.code ?? null,
         decisionId,
         assetVersionId: entry.assetVersionId ?? undefined,
         indexBuildId: entry.indexBuildId ?? undefined,
@@ -932,6 +984,8 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
           entryDigest: entry.digest,
           accessScope: entry.accessScope ?? null,
           limitations: resolved.limitations,
+          relevance: resolved.relevance,
+          refusal: resolved.refusal,
           sessionManifestDigest: String(session.manifestRow.digest ?? ''),
           contextHash,
           topK: body.request.topK,
@@ -961,6 +1015,8 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
       auditId,
       observedAt: observedAt.toISOString(),
       expiresAt: resolved.expiresAt,
+      refusal: resolved.refusal,
+      relevance: resolved.relevance,
     };
   } catch (error) {
     const normalized = errorOf(error);
