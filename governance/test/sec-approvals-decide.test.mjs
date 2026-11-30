@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createApproval, approvalPayloadHash, SEC_APPROVAL_APPROVER_ROLES } from '../src/sec-approvals.ts';
-import { authzRows, createGrantHttp, grantPayload, grantRef, makeApp, nonceFor, startDb, subscriptionPayload, user } from './sec-approvals-fixture.mjs';
+import { authzRows, createGrantHttp, grantPayload, grantRef, makeApp, nonceFor, startDb, subscriptionPayload, svc, user } from './sec-approvals-fixture.mjs';
 
 let env; let pool; let app;
 before(async () => { env = await startDb('decide'); pool = env.pool; app = await makeApp(pool); });
@@ -12,6 +12,19 @@ const approver = user('u.approver');
 const decide = (id, headers, payload) => app.inject({ method: 'POST', url: `/api/v1/approvals/${id}/decide`, headers, payload });
 async function fresh() {
   const res = await createGrantHttp(app);
+  assert.equal(res.statusCode, 201, res.body);
+  return res.json();
+}
+/** 一票通过的 kind（订阅仍为单票）；用于保留 E-10 单票判定顺序的回归覆盖。 */
+async function freshSingleVote() {
+  const payload = subscriptionPayload();
+  const res = await app.inject({
+    method: 'POST', url: '/api/v1/approvals', headers: svc,
+    payload: {
+      kind: 'market-automation-subscribe', tenantId: 'tenant-a', subjectType: 'AUTOMATION_SUBSCRIPTION',
+      subjectRef: `sub.${grantRef().slice(4)}`, payload, payloadHash: approvalPayloadHash(payload),
+    },
+  });
   assert.equal(res.statusCode, 201, res.body);
   return res.json();
 }
@@ -69,11 +82,12 @@ test('E-10 6：参数校验（decision / expectedPayloadHash / nonce / REJECT re
   }
 });
 
-test('正常批准：ACTIVATION_PENDING、nonce 消费、审计与 outbox 同事务；重复 nonce 先于状态检查返回首次结果 200（E-10 9）', async () => {
-  const a = await fresh();
-  const n = (await nonceFor(app, a.approvalId, approver)).json();
+test('正常批准（单票 kind）：ACTIVATION_PENDING、nonce 消费、审计与 outbox 同事务；重复 nonce 先于状态检查返回首次结果 200（E-10 9）', async () => {
+  const a = await freshSingleVote();
+  const automationApprover = user('u.approver', SEC_APPROVAL_APPROVER_ROLES.automation);
+  const n = (await nonceFor(app, a.approvalId, automationApprover)).json();
   assert.ok(n.nonce);
-  const ok = await decide(a.approvalId, approver, { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce: n.nonce });
+  const ok = await decide(a.approvalId, automationApprover, { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce: n.nonce });
   assert.equal(ok.statusCode, 200, ok.body);
   assert.equal(ok.json().status, 'APPROVED');
   assert.equal(ok.json().activationState, 'ACTIVATION_PENDING');
@@ -82,11 +96,11 @@ test('正常批准：ACTIVATION_PENDING、nonce 消费、审计与 outbox 同事
   assert.equal(r.payload_hash_result, 'MATCH');
   const nonceRow = (await pool.query('SELECT consumed_at FROM approval_nonce WHERE approval_id=$1', [a.approvalId])).rows[0];
   assert.ok(nonceRow.consumed_at);
-  const replay = await decide(a.approvalId, approver, { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce: n.nonce });
+  const replay = await decide(a.approvalId, automationApprover, { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce: n.nonce });
   assert.equal(replay.statusCode, 200, replay.body);
   assert.equal(replay.json().idempotentReplay, true);
   assert.equal(replay.json().status, 'APPROVED');
-  const again = await decide(a.approvalId, approver, { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce: 'another' });
+  const again = await decide(a.approvalId, automationApprover, { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce: 'another' });
   assert.equal(again.statusCode, 409);
   assert.equal(again.json().error.code, 'APPROVAL_NOT_PENDING');
   const events = (await pool.query('SELECT event_type FROM outbox_events WHERE aggregate_id=$1', [a.approvalId])).rows.map((e) => e.event_type).sort();

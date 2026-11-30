@@ -306,6 +306,16 @@ function validateListingPayload(p: Obj): string[] {
   return c.errors;
 }
 
+// ============================ 四眼审批（Human 技术项 2） ============================
+
+/**
+ * 四眼审批计数：listing / grant 必须由**两名不同真实主体**分别投 APPROVE，且两人都不是申请人。
+ * 本常量只决定新写入的 `approvals.required_approver_count`；已有行按库内已存计数读取，
+ * 历史 `required_approver_count=1` 的审批仍可由一票完成（见 sec-approvals.ts 的 requiredApproverCountOf）。
+ * 不提供运行时环境变量开关：降低审批人数属于安全边界变更，必须走代码评审与部署授权。
+ */
+export const SEC_APPROVAL_FOUR_EYES_COUNT = 2;
+
 // ============================ kind 静态注册表（Q-03） ============================
 
 export type KindStatus = 'REGISTERED' | 'PROPOSED_NOT_REGISTERED' | 'DEPRECATED';
@@ -336,12 +346,13 @@ const noPayload = () => ['kind is not accepting new approvals'];
  * 一期静态注册表：三类 MKT kind 为 REGISTERED（Q-02 含 market-listing-review）；bulk 为 PROPOSED_NOT_REGISTERED（ADR-15 批准前不得注册）；
  * market-install 为 DEPRECATED。subjectRef 前缀：grant 只收 agr.（Q-08），订阅 sub.，listing lst_，批量 bkr.。
  * 与 M1「建 sec_approval_kind 表」的偏差已登记（Q-03）；一期没有 sec.approval.allowProposed 运行时开关。
+ * 四眼（Human 技术项 2）：grant / listing 为 SEC_APPROVAL_FOUR_EYES_COUNT（2）；订阅仍为一票（本期范围外）。
  */
 export const APPROVAL_KINDS: Readonly<Record<ApprovalKindName, ApprovalKindDefinition>> = Object.freeze({
   'market-agent-grant': {
     kind: 'market-agent-grant', status: 'REGISTERED', schemaVersion: 'eaagp.grant-proposal/v1',
     subjectType: 'USAGE_GRANT', subjectRefPattern: /^agr\.[A-Za-z0-9._-]+$/,
-    decideAction: 'mkt.grant.approve', approverRoles: [SEC_APPROVAL_APPROVER_ROLES.grant], requiredApproverCount: 1,
+    decideAction: 'mkt.grant.approve', approverRoles: [SEC_APPROVAL_APPROVER_ROLES.grant], requiredApproverCount: SEC_APPROVAL_FOUR_EYES_COUNT,
     activationOnApprove: 'ACTIVATION_PENDING', mismatchCode: 'GRANT_APPROVAL_PAYLOAD_MISMATCH', validatePayload: validateGrantPayload,
   },
   'market-automation-subscribe': {
@@ -355,7 +366,7 @@ export const APPROVAL_KINDS: Readonly<Record<ApprovalKindName, ApprovalKindDefin
   'market-listing-review': {
     kind: 'market-listing-review', status: 'REGISTERED', schemaVersion: 'eaagp.listing-review-proposal/v1',
     subjectType: 'LISTING', subjectRefPattern: /^lst_[A-Za-z0-9._-]+$/,
-    decideAction: 'mkt.listing.review', approverRoles: [SEC_APPROVAL_APPROVER_ROLES.listing], requiredApproverCount: 1,
+    decideAction: 'mkt.listing.review', approverRoles: [SEC_APPROVAL_APPROVER_ROLES.listing], requiredApproverCount: SEC_APPROVAL_FOUR_EYES_COUNT,
     activationOnApprove: 'ACTIVATION_PENDING', mismatchCode: 'APPROVAL_PAYLOAD_MISMATCH', validatePayload: validateListingPayload,
     preconditions: (payload) => (isObj(payload.source) && payload.source.evaluationStatus !== 'PASSED'
       ? fail(409, 'LISTING_EVALUATION_NOT_CURRENT', 'source.evaluationStatus must be PASSED') : null),

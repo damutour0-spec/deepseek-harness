@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { approvalPayloadHash, createApproval } from '../src/sec-approvals.ts';
-import { grantPayload, grantRef, makeApp, startDb } from './sec-approvals-fixture.mjs';
+import { grantPayload, grantRef, makeApp, startDb, subscriptionPayload } from './sec-approvals-fixture.mjs';
 
 process.env.AUTH_DISABLED = 'true';
 let env; let pool; let app;
@@ -23,12 +23,25 @@ async function seed(tenantId, payloadOver = {}) {
     return out;
   } finally { client.release(); }
 }
+/** 非 dev 的申请人在指定租户建一条单票订阅审批（AUTH_DISABLED 下只有一个 dev 身份，四眼 kind 无法凑齐两人）。 */
+async function seedSubscription(tenantId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const out = await createApproval(client, { principalId: 'u.requester', tenantIds: 'ANY', auditPool: pool }, {
+      kind: 'market-automation-subscribe', tenantId, subjectType: 'AUTOMATION_SUBSCRIPTION',
+      subjectRef: `sub.${grantRef().slice(4)}`, payload: subscriptionPayload({ tenantId }),
+    });
+    await client.query('COMMIT');
+    return out;
+  } finally { client.release(); }
+}
 const post = (url, payload) => app.inject({ method: 'POST', url, payload });
 const get = (url) => app.inject({ method: 'GET', url });
 const nonce = async (id) => (await post(`/api/v1/approvals/${id}/decision-nonce`)).json().nonce;
 
 test('(a) 不带 tenantId 选择器可读取并决策非 default 租户的审批；带选择器只返回该租户', async () => {
-  const a = await seed('tenant-x');
+  const a = await seedSubscription('tenant-x');
   const b = await seed('tenant-y');
   const all = (await get('/api/v1/approvals?limit=200')).json().items.map((i) => i.approvalId);
   assert.ok(all.includes(a.approvalId) && all.includes(b.approvalId));

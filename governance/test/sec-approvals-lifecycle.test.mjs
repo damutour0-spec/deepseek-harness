@@ -181,6 +181,13 @@ test('invalidateApproval（D-02）：PENDING → STALE；APPROVED+ACTIVATION_PEN
   const n = (await nonceFor(app, b.approvalId, approver)).json().nonce;
   const d = await app.inject({ method: 'POST', url: `/api/v1/approvals/${b.approvalId}/decide`, headers: approver, payload: { decision: 'APPROVE', expectedPayloadHash: b.payloadHash, nonce: n } });
   assert.equal(d.statusCode, 200, d.body);
+  // 四眼：grant 需第二名不同审批人；只有两票后才是 APPROVED + ACTIVATION_PENDING。
+  const approver2 = user('u.approver2');
+  const n2 = (await nonceFor(app, b.approvalId, approver2)).json().nonce;
+  const d2 = await app.inject({ method: 'POST', url: `/api/v1/approvals/${b.approvalId}/decide`, headers: approver2, payload: { decision: 'APPROVE', expectedPayloadHash: b.payloadHash, nonce: n2 } });
+  assert.equal(d2.statusCode, 200, d2.body);
+  assert.equal(d2.json().status, 'APPROVED');
+  assert.equal(d2.json().activationState, 'ACTIVATION_PENDING');
   const ctx = { principalId: 'service:mkt-inproc', tenantIds: ['tenant-a'] };
   const client = await pool.connect();
   try {
@@ -258,6 +265,15 @@ test('consumeApproval（D-02 CONSUMED）：APPROVED→CONSUMED 幂等、换 exec
     payload: { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce },
   });
   assert.equal(decided.statusCode, 200, decided.body);
+  // 四眼：grant 第一票后仍 PENDING；第二票由另一名审批人完成后才可消费。
+  const approver2 = user('u.approver2');
+  const nonce2 = (await nonceFor(app, a.approvalId, approver2)).json().nonce;
+  const decided2 = await app.inject({
+    method: 'POST', url: `/api/v1/approvals/${a.approvalId}/decide`, headers: approver2,
+    payload: { decision: 'APPROVE', expectedPayloadHash: a.payloadHash, nonce: nonce2 },
+  });
+  assert.equal(decided2.statusCode, 200, decided2.body);
+  assert.equal(decided2.json().status, 'APPROVED');
 
   const client = await pool.connect();
   try {

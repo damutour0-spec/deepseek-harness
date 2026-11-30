@@ -187,22 +187,31 @@ async function createAndSubmit(payloadOverrides = {}) {
   return { grant, approvalId: body.approvalId, payloadHash: body.payloadHash, submitKey };
 }
 
-async function approveGrant(approvalId, payloadHash) {
+async function approveAs(approvalId, payloadHash, approverHeadersValue) {
   const nonceResponse = await inject({
     method: 'POST',
     url: `/api/v1/approvals/${approvalId}/decision-nonce`,
-    headers: approverHeaders(),
+    headers: approverHeadersValue,
   });
   assert.equal(nonceResponse.statusCode, 200, nonceResponse.body);
   const { nonce } = nonceResponse.json();
   const decided = await inject({
     method: 'POST',
     url: `/api/v1/approvals/${approvalId}/decide`,
-    headers: approverHeaders(),
+    headers: approverHeadersValue,
     payload: { decision: 'APPROVE', expectedPayloadHash: payloadHash, nonce },
   });
   assert.equal(decided.statusCode, 200, decided.body);
   return decided.json();
+}
+
+/** 四眼（Human 技术项 2）：grant 由两名不同审批人各投一票；返回第二票（最终）响应。 */
+async function approveGrant(approvalId, payloadHash) {
+  const first = await approveAs(approvalId, payloadHash, approverHeaders());
+  assert.equal(first.status, 'PENDING', JSON.stringify(first));
+  assert.equal(first.pendingCode, 'APPROVAL_SECOND_APPROVER_REQUIRED');
+  assert.equal(first.activationState, 'N/A');
+  return approveAs(approvalId, payloadHash, headers({ 'x-principal': 'u.approver2', 'x-roles': 'mkt-grant-approver' }));
 }
 
 async function activateGrantAsManager(grantId) {
@@ -782,19 +791,40 @@ test('Listing submit/publish uses the real SEC approval end-to-end (AC-1), then 
   assert.equal(approval.rows[0].subject_ref, listing.listingId);
   assert.equal(approvalPayloadHash(approval.rows[0].payload), approval.rows[0].payload_hash);
 
+  const listingReviewer = headers({ 'x-principal': 'u.listing-reviewer', 'x-roles': 'mkt-listing-reviewer' });
   const nonceResponse = await inject({
     method: 'POST',
     url: `/api/v1/approvals/${approvalId}/decision-nonce`,
-    headers: headers({ 'x-principal': 'u.listing-reviewer', 'x-roles': 'mkt-listing-reviewer' }),
+    headers: listingReviewer,
   });
   assert.equal(nonceResponse.statusCode, 200, nonceResponse.body);
+  const firstDecision = await inject({
+    method: 'POST',
+    url: `/api/v1/approvals/${approvalId}/decide`,
+    headers: listingReviewer,
+    payload: { decision: 'APPROVE', expectedPayloadHash: approval.rows[0].payload_hash, nonce: nonceResponse.json().nonce },
+  });
+  assert.equal(firstDecision.statusCode, 200, firstDecision.body);
+  // 四眼：listing 第一票后仍 PENDING，不进入激活态。
+  assert.equal(firstDecision.json().status, 'PENDING');
+  assert.equal(firstDecision.json().activationState, 'N/A');
+  assert.equal(firstDecision.json().pendingCode, 'APPROVAL_SECOND_APPROVER_REQUIRED');
+
+  const listingReviewer2 = headers({ 'x-principal': 'u.listing-reviewer2', 'x-roles': 'mkt-listing-reviewer' });
+  const nonce2 = await inject({
+    method: 'POST',
+    url: `/api/v1/approvals/${approvalId}/decision-nonce`,
+    headers: listingReviewer2,
+  });
+  assert.equal(nonce2.statusCode, 200, nonce2.body);
   const decided = await inject({
     method: 'POST',
     url: `/api/v1/approvals/${approvalId}/decide`,
-    headers: headers({ 'x-principal': 'u.listing-reviewer', 'x-roles': 'mkt-listing-reviewer' }),
-    payload: { decision: 'APPROVE', expectedPayloadHash: approval.rows[0].payload_hash, nonce: nonceResponse.json().nonce },
+    headers: listingReviewer2,
+    payload: { decision: 'APPROVE', expectedPayloadHash: approval.rows[0].payload_hash, nonce: nonce2.json().nonce },
   });
   assert.equal(decided.statusCode, 200, decided.body);
+  assert.equal(decided.json().status, 'APPROVED');
   assert.equal(decided.json().activationState, 'ACTIVATION_PENDING');
 
   const publishedListing = await inject({

@@ -35,7 +35,7 @@ import { boundaryErrorCode } from './error-codes.js';
 import { singleTenant, tenantScope } from './fleet-auth.js';
 import { samePrincipal } from './sec-resource-revocation.js';
 import {
-  ACTIVATION_STATE, APPROVAL_KIND, APPROVAL_STATUS, APPROVAL_STATUS_LEGACY_MAP, APPROVAL_STATUS_READ_ONLY_LEGACY, APPROVAL_KINDS, ApprovalError, approvalFail, SEC_APPROVAL_ACTIONS, SEC_APPROVAL_ADMIN_ROLES, anyApproverRoles, approvalKind, approvalPayloadHash, approvalStatusStorageValues, isApprovalError, isNonEmptyString, isObj, normalizeApprovalPayload, normalizeApprovalStatus,
+  ACTIVATION_STATE, APPROVAL_KIND, APPROVAL_STATUS, APPROVAL_STATUS_LEGACY_MAP, APPROVAL_STATUS_READ_ONLY_LEGACY, APPROVAL_KINDS, ApprovalError, approvalFail, SEC_APPROVAL_ACTIONS, SEC_APPROVAL_ADMIN_ROLES, SEC_APPROVAL_FOUR_EYES_COUNT, anyApproverRoles, approvalKind, approvalPayloadHash, approvalStatusStorageValues, isApprovalError, isNonEmptyString, isObj, normalizeApprovalPayload, normalizeApprovalStatus,
   type ApprovalKindDefinition, type ApprovalStatus, type Obj,
 } from './sec-approval-kinds.js';
 export * from './sec-approval-kinds.js';
@@ -169,7 +169,32 @@ export function projectedStatus(row: { status: string; expires_at: unknown }, no
   return normalizeApprovalStatus(row.status) ?? row.status;
 }
 
+/**
+ * 生效审批人数（四眼兼容）：
+ *   - 库内已存合法计数（历史 1 或新写 2）原样使用，历史 count=1 行不会被追溯改成 2；
+ *   - 缺失／损坏值回落到该 kind 的当前配置（grant／listing=2），而不是 1，避免把坏数据当成"一票即过"。
+ */
+export function requiredApproverCountOf(row: { required_approver_count?: unknown; approval_type?: unknown }): number {
+  const stored = Number(row?.required_approver_count);
+  if (Number.isInteger(stored) && stored >= 1) return stored;
+  const kind = typeof row?.approval_type === 'string' ? approvalKind(row.approval_type) : null;
+  return kind?.requiredApproverCount ?? 1;
+}
+
+/** 已投 APPROVE 的**不同主体**数（trim + 小写归一）。四眼以它为准，不以 approvals_received 自增为准。 */
+export async function distinctApproverCount(db: Db, approvalId: string): Promise<number> {
+  const { rows } = await db.query(
+    `SELECT count(DISTINCT lower(btrim(approver_id)))::int AS n
+       FROM approval_decisions
+      WHERE approval_id=$1 AND decision='APPROVE' AND approver_id IS NOT NULL`,
+    [approvalId],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
 function summary(row: any, now = new Date()) {
+  const requiredApproverCount = requiredApproverCountOf(row);
+  const approvalsReceived = Number(row.approvals_received ?? 0);
   return {
     approvalId: row.id,
     tenantId: row.tenant_id,
@@ -180,8 +205,9 @@ function summary(row: any, now = new Date()) {
     activationState: row.activation_state ?? 'N/A',
     requester: { principalId: row.requester_principal_id ?? null, ...(isObj(row.requester_json) ? row.requester_json : {}) },
     payloadHashExpected: row.payload_hash ?? null,
-    requiredApproverCount: row.required_approver_count ?? 1,
-    approvalsReceived: row.approvals_received ?? 0,
+    requiredApproverCount,
+    approvalsReceived,
+    approvalsRemaining: Math.max(requiredApproverCount - approvalsReceived, 0),
     policyVersion: row.policy_version ?? null,
     expiresAt: iso(row.expires_at),
     createdAt: iso(row.created_at),
@@ -521,18 +547,34 @@ function normalizeDecision(value: unknown): 'APPROVE' | 'REJECT' | null {
   return null;
 }
 
-function decisionResponse(row: any, decision: string, decidedAt: unknown, replay: boolean) {
+function decisionResponse(row: any, decision: string, decidedAt: unknown, replay: boolean, progress: DecisionProgress) {
+  const requiredApproverCount = progress.requiredApproverCount;
+  const approvalsReceived = progress.approvalsReceived;
+  const approvalsRemaining = Math.max(requiredApproverCount - approvalsReceived, 0);
+  // 四眼进度码只描述"还差一票"的中间态；APPROVED / REJECTED / 一票制均不带。
+  const secondApproverRequired = row.status === 'PENDING' && approvalsRemaining > 0 && requiredApproverCount >= SEC_APPROVAL_FOUR_EYES_COUNT;
   return {
     approvalId: row.id,
     status: row.status,
     decision,
     decidedAt: iso(decidedAt),
     activationState: row.activation_state ?? 'N/A',
-    approvalsReceived: row.approvals_received ?? 0,
-    requiredApproverCount: row.required_approver_count ?? 1,
+    approvalsReceived,
+    requiredApproverCount,
+    approvalsRemaining,
+    distinctApprovers: progress.distinctApprovers,
+    secondApproverRequired,
+    ...(secondApproverRequired ? { pendingCode: 'APPROVAL_SECOND_APPROVER_REQUIRED' } : {}),
     effect: { kind: row.approval_type, subjectRef: row.subject_ref, next: row.status === 'APPROVED' ? row.activation_state : row.status, activationReceiptId: null },
     ...(replay ? { idempotentReplay: true } : {}),
   };
+}
+
+interface DecisionProgress {
+  approvalsReceived: number;
+  requiredApproverCount: number;
+  /** 已投 APPROVE 的不同主体数（四眼判定依据）。 */
+  distinctApprovers: number;
 }
 
 /** 写路径惰性过期：事务内 CAS 置 EXPIRED + outbox，先 COMMIT，再由调用方返回 409（Q-09）。 */
@@ -591,11 +633,17 @@ export async function decideApproval(pool: Pool, req: FastifyRequest, entry: Aud
     // E-10 第 8 步：事务内加锁读（并发删除 → 404）。
     const row = (await client.query('SELECT * FROM approvals WHERE id=$1 FOR UPDATE', [approvalId])).rows[0];
     if (!row) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+    // 四眼：以行内计数为准（历史行 =1，新行 listing/grant =2），不使用 kind 注册表当前值覆盖历史。
+    const required = requiredApproverCountOf(row);
     // E-10 第 9 步（Q-05）：重复 nonce 先于第 10 步状态检查识别，直接返回首次结果 200。
     const prior = (await client.query('SELECT * FROM approval_decisions WHERE approval_id=$1 AND nonce_hash=$2', [approvalId, nonceHash])).rows[0];
     if (prior) {
       if (!samePrincipal(prior.approver_id, approver)) throw fail(409, 'APPROVAL_NONCE_INVALID', 'nonce is not bound to this approver');
-      return decisionResponse(row, prior.decision, prior.decided_at, true);
+      return decisionResponse(row, prior.decision, prior.decided_at, true, {
+        approvalsReceived: Number(row.approvals_received ?? 0),
+        requiredApproverCount: required,
+        distinctApprovers: await distinctApproverCount(client, row.id),
+      });
     }
     // E-10 第 10–17 步。
     if (row.status !== 'PENDING') throw fail(409, 'APPROVAL_NOT_PENDING', `status ${row.status} cannot be decided`);
@@ -630,14 +678,22 @@ export async function decideApproval(pool: Pool, req: FastifyRequest, entry: Aud
     if (body.expectedPayloadHash !== row.payload_hash) {
       throw fail(409, def.mismatchCode, 'expectedPayloadHash does not match the approval', { payloadHashResult: 'MISMATCH' }, 'EXPECTED_PAYLOAD_HASH_MISMATCH');
     }
-    const already = (await client.query('SELECT 1 FROM approval_decisions WHERE approval_id=$1 AND lower(btrim(approver_id))=lower(btrim($2))', [row.id, approver])).rows[0];
-    if (already) throw fail(409, 'APPROVAL_ALREADY_DECIDED', 'this approver already decided this approval');
+    // 四眼：同一人重复票必须拒绝（第二票必须来自不同真实主体）。应用层归一比较 + DB 唯一索引双重兜底。
+    const priorDecision = (await client.query(
+      'SELECT decision FROM approval_decisions WHERE approval_id=$1 AND lower(btrim(approver_id))=lower(btrim($2)) LIMIT 1',
+      [row.id, approver],
+    )).rows[0];
+    if (priorDecision) {
+      if (required >= SEC_APPROVAL_FOUR_EYES_COUNT && priorDecision.decision === 'APPROVE') {
+        throw fail(409, 'APPROVAL_SECOND_APPROVER_REQUIRED',
+          'this approver already approved this approval; a different second approver is required',
+          { approvalsReceived: Number(row.approvals_received ?? 0), requiredApproverCount: required, reason: 'SAME_APPROVER' },
+          'APPROVAL_SECOND_APPROVER_REQUIRED');
+      }
+      throw fail(409, 'APPROVAL_ALREADY_DECIDED', 'this approver already decided this approval');
+    }
 
     const decidedAt = now.toISOString();
-    const received = decision === 'APPROVE' ? Number(row.approvals_received ?? 0) + 1 : Number(row.approvals_received ?? 0);
-    const required = Number(row.required_approver_count ?? 1);
-    const nextStatus = decision === 'REJECT' ? 'REJECTED' : received >= required ? 'APPROVED' : 'PENDING';
-    const nextActivation = nextStatus === 'APPROVED' ? def.activationOnApprove : 'N/A';
     await client.query('SAVEPOINT sec_approval_decision');
     try {
       await client.query(
@@ -648,10 +704,22 @@ export async function decideApproval(pool: Pool, req: FastifyRequest, entry: Aud
       await client.query('RELEASE SAVEPOINT sec_approval_decision');
     } catch (error: any) {
       await client.query('ROLLBACK TO SAVEPOINT sec_approval_decision').catch(() => {});
-      if (error?.code === '23505') throw fail(409, 'APPROVAL_ALREADY_DECIDED', 'this approver already decided this approval');
+      if (error?.code === '23505') {
+        if (required >= SEC_APPROVAL_FOUR_EYES_COUNT) {
+          throw fail(409, 'APPROVAL_SECOND_APPROVER_REQUIRED',
+            'this approver already approved this approval; a different second approver is required',
+            { requiredApproverCount: required, reason: 'SAME_APPROVER' }, 'APPROVAL_SECOND_APPROVER_REQUIRED');
+        }
+        throw fail(409, 'APPROVAL_ALREADY_DECIDED', 'this approver already decided this approval');
+      }
       if (error?.code === '23514') throw fail(403, 'APPROVAL_SOD_VIOLATION', 'requester cannot decide this approval', undefined, 'APPROVAL_SOD_VIOLATION_DB');
       throw error;
     }
+    // 四眼以「不同主体数」为唯一判定依据：approvals_received 只是展示投影，不参与是否通过。
+    const distinctApprovers = await distinctApproverCount(client, row.id);
+    const received = decision === 'APPROVE' ? distinctApprovers : Number(row.approvals_received ?? 0);
+    const nextStatus = decision === 'REJECT' ? 'REJECTED' : distinctApprovers >= required ? 'APPROVED' : 'PENDING';
+    const nextActivation = nextStatus === 'APPROVED' ? def.activationOnApprove : 'N/A';
     await client.query('UPDATE approval_nonce SET consumed_at=$2 WHERE nonce_hash=$1 AND consumed_at IS NULL', [nonceHash, decidedAt]);
     const updated = (await client.query(
       `UPDATE approvals SET status=$2, activation_state=$3, approvals_received=$4, decided_at=$5, payload_hash_current=$6, payload_hash_result='MATCH', updated_at=$7
@@ -659,13 +727,17 @@ export async function decideApproval(pool: Pool, req: FastifyRequest, entry: Aud
       [row.id, nextStatus, nextActivation, received, nextStatus === 'PENDING' ? null : decidedAt, current, decidedAt],
     )).rows[0];
     if (!updated) throw fail(409, 'APPROVAL_NOT_PENDING', 'approval changed concurrently');
+    const progress: DecisionProgress = { approvalsReceived: received, requiredApproverCount: required, distinctApprovers };
+    const pendingCode = nextStatus === 'PENDING' && required >= SEC_APPROVAL_FOUR_EYES_COUNT ? 'APPROVAL_SECOND_APPROVER_REQUIRED' : null;
     await auditAllow(client, { ...entry, resource: `approval:${row.id}`, reason: nextStatus === 'PENDING' ? 'APPROVAL_PARTIALLY_APPROVED' : 'APPROVAL_DECIDED',
-      dataScope: { kind: row.approval_type, decision, sod: 'PASS', payloadHashResult: 'MATCH', approvalsReceived: received, requiredApproverCount: required } });
+      dataScope: { kind: row.approval_type, decision, sod: 'PASS', payloadHashResult: 'MATCH', approvalsReceived: received, requiredApproverCount: required,
+        distinctApprovers, approvalsRemaining: Math.max(required - received, 0), ...(pendingCode ? { pendingCode } : {}) } });
     await enqueueOutbox(client, 'approval', row.id, 'approval.decided.v1', {
       approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectType: row.subject_type, subjectRef: row.subject_ref,
       decision, status: nextStatus, activationState: nextActivation, payloadHash: row.payload_hash, decidedAt, approver,
+      approvalsReceived: received, requiredApproverCount: required, distinctApprovers, ...(pendingCode ? { pendingCode } : {}),
     });
-    return decisionResponse(updated, decision, decidedAt, false);
+    return decisionResponse(updated, decision, decidedAt, false, progress);
   });
 }
 
@@ -685,6 +757,21 @@ export async function issueDecisionNonce(pool: Pool, req: FastifyRequest, entry:
     if (row.status !== 'PENDING') throw fail(409, 'APPROVAL_NOT_PENDING', `status ${row.status} cannot be decided`);
     if (ms(row.expires_at) <= now.getTime()) await expireAndCommit(client, row, approver, entry, now);
     if (sodPrincipalsOf(def, row).some((p) => samePrincipal(p, approver))) throw fail(403, 'APPROVAL_SOD_VIOLATION', 'requester (or subscription owner) cannot decide this approval');
+    // 四眼：已投过 APPROVE 的人不得再取第二票 nonce（第二票必须来自不同真实主体）。
+    const required = requiredApproverCountOf(row);
+    const priorDecision = (await client.query(
+      'SELECT decision FROM approval_decisions WHERE approval_id=$1 AND lower(btrim(approver_id))=lower(btrim($2)) LIMIT 1',
+      [row.id, approver],
+    )).rows[0];
+    if (priorDecision) {
+      if (required >= SEC_APPROVAL_FOUR_EYES_COUNT && priorDecision.decision === 'APPROVE') {
+        throw fail(409, 'APPROVAL_SECOND_APPROVER_REQUIRED',
+          'this approver already approved this approval; a different second approver is required',
+          { approvalsReceived: Number(row.approvals_received ?? 0), requiredApproverCount: required, reason: 'SAME_APPROVER' },
+          'APPROVAL_SECOND_APPROVER_REQUIRED');
+      }
+      throw fail(409, 'APPROVAL_ALREADY_DECIDED', 'this approver already decided this approval');
+    }
     const nonce = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Math.min(ms(row.expires_at), now.getTime() + nonceTtlMs()));
     await client.query(
@@ -887,9 +974,10 @@ export async function listApprovals(pool: Pool, req: FastifyRequest, now: Date =
     const parts: string[] = [];
     const plain = statuses.filter((s) => s !== 'PENDING' && s !== 'EXPIRED');
     if (plain.length) parts.push(`status = ANY(${p([...new Set(plain.flatMap((status) => approvalStatusStorageValues(status as ApprovalStatus)))] as string[])}::text[])`);
-    const nowRef = `${p(now.toISOString())}::timestamptz`;
-    if (statuses.includes('PENDING')) parts.push(`(status='PENDING' AND expires_at > ${nowRef})`);
-    if (statuses.includes('EXPIRED')) parts.push(`(status='EXPIRED' OR (status='PENDING' AND expires_at <= ${nowRef}))`);
+    // 只在需要时间投影时追加参数：仅按 APPROVED 等过滤时留下未使用的 $n 会让 PG 报 "could not determine data type"。
+    const nowRef = () => `${p(now.toISOString())}::timestamptz`;
+    if (statuses.includes('PENDING')) parts.push(`(status='PENDING' AND expires_at > ${nowRef()})`);
+    if (statuses.includes('EXPIRED')) parts.push(`(status='EXPIRED' OR (status='PENDING' AND expires_at <= ${nowRef()}))`);
     where.push(`(${parts.join(' OR ')})`);
   }
   if (activation) where.push(`activation_state = ANY(${p(activation)}::text[])`);
@@ -916,7 +1004,15 @@ export async function getApprovalDetail(pool: Pool, req: FastifyRequest, now: Da
   const status = projectedStatus(row, now);
   const caller = String(auth.userId ?? (auth.serviceId ? `service:${auth.serviceId}` : 'dev'));
   const human = authDisabled() || (!auth.serviceId && !auth.nodeId);
-  const canDecide = Boolean(def) && status === 'PENDING' && human && canDecideKind(auth, def!) && !sodPrincipalsOf(def, row).some((x) => samePrincipal(x, caller));
+  const requiredApproverCount = requiredApproverCountOf(row);
+  const approvalsReceived = Number(row.approvals_received ?? 0);
+  // 四眼进度：以 decisions 里的不同主体为准，canDecide 对被申请人 SoD 与已投票者都为 false。
+  const distinctApprovers = new Set(
+    decisions.filter((d: any) => d.decision === 'APPROVE' && d.approver_id != null).map((d: any) => String(d.approver_id).trim().toLowerCase()),
+  ).size;
+  const callerAlreadyDecided = decisions.some((d: any) => samePrincipal(d.approver_id, caller));
+  const canDecide = Boolean(def) && status === 'PENDING' && human && canDecideKind(auth, def!)
+    && !callerAlreadyDecided && !sodPrincipalsOf(def, row).some((x) => samePrincipal(x, caller));
   // E-12-4a：canWithdraw 同时覆盖申请人本人与同租户 mkt.*.manage 代撤。
   const canWithdraw = withdrawEnabled() && status === 'PENDING' && authorizeWithdraw(auth, row) !== null;
   return {
@@ -926,6 +1022,12 @@ export async function getApprovalDetail(pool: Pool, req: FastifyRequest, now: Da
     payloadHashResult: current === null ? 'UNKNOWN' : current === row.payload_hash ? 'MATCH' : 'MISMATCH',
     invalidReason: row.invalid_reason ?? null,
     decisions: decisions.map((d: any) => ({ decisionId: d.id, approverId: d.approver_id, decision: d.decision, reason: d.reason, decidedAt: iso(d.decided_at) })),
+    // 四眼显式进度与等待原因：第一票后 PENDING、还差一票时必须能看出来。
+    distinctApproverCount: distinctApprovers,
+    approvalsRemaining: Math.max(requiredApproverCount - approvalsReceived, 0),
+    secondApproverRequired: status === 'PENDING' && requiredApproverCount >= SEC_APPROVAL_FOUR_EYES_COUNT && approvalsReceived < requiredApproverCount,
+    ...(status === 'PENDING' && requiredApproverCount >= SEC_APPROVAL_FOUR_EYES_COUNT && approvalsReceived < requiredApproverCount
+      ? { pendingCode: 'APPROVAL_SECOND_APPROVER_REQUIRED' } : {}),
     activationReceipt: null,
     riskChange: null,
     diff: null,
