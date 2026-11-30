@@ -9,9 +9,10 @@
  *   audit.ts       运行侧审计六字段 + runtime_audit_event
  *   authority.ts   签发 + 完整认证（验签 → claims → 节点/epoch → jti → 会话绑定 → scope）
  *   pep.ts         运行侧 PEP 接入（shadow/enforce + legacy JWT 策略）
+ *   audience-registry.ts  G1-B 端点 → 受众注册表（全局门选唯一受众 + 启动期漂移断言）
  *   routes.ts      POST token / GET keys / POST revoke
  *
- * 契约：docs/contracts/phase2-p1-runtime-identity-audit.md；ADR-0018。
+ * 契约：docs/contracts/phase2-p1-runtime-identity-audit.md；ADR-0018 / ADR-0021（G1-B）。
  */
 export * from './claims.js';
 export * from './errors.js';
@@ -21,4 +22,5 @@ export * from './revocation.js';
 export * from './audit.js';
 export * from './authority.js';
 export * from './pep.js';
+export * from './audience-registry.js';
 export * from './routes.js';

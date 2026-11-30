@@ -20,10 +20,19 @@ export const RUNTIME_IDENTITY_ISSUER = 'eaagp-governance';
 /** 签名域前缀：与会话 manifest 签名防跨用途重放同理（契约 §2）。 */
 export const RUNTIME_IDENTITY_SIGNING_PREFIX = 'EAAGP/eaagp.runtime-identity/v1\n';
 
-/** P1 允许的受众（PEP / runtime resolve / 身份端点自身签发的 token）。 */
+/**
+ * P1 允许的受众（PEP / runtime resolve / 身份端点自身签发的 token）。
+ *
+ * G1-B：`RUNTIME_IDENTITY_AUDIENCES` 只是**允许集**，不是端点选择依据：每个请求必须由
+ * `endpoint-audience-registry.ts` 解析出**唯一**受众后逐字校验，绝不把整个允许集传给
+ * `authenticateRuntimeIdentity`（那会破坏 RI-03 的跨端点隔离）。
+ */
+export const RUNTIME_IDENTITY_GATEWAY_AUDIENCE = 'eaagp-gateway';
+export const RUNTIME_IDENTITY_RESOLVE_AUDIENCE = 'eaagp-runtime-resolve';
+
 export const RUNTIME_IDENTITY_AUDIENCES = Object.freeze([
-  'eaagp-gateway',
-  'eaagp-runtime-resolve',
+  RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+  RUNTIME_IDENTITY_RESOLVE_AUDIENCE,
 ] as const);
 
 export type RuntimeIdentityAudience = (typeof RUNTIME_IDENTITY_AUDIENCES)[number];

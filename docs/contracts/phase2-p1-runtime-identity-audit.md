@@ -272,6 +272,7 @@ CREATE INDEX IF NOT EXISTS idx_runtime_audit_identity ON runtime_audit_event(run
 |---|---|
 | 2026-11-25 | P1-1 初版：RIT 格式与 claims、签发/轮换/撤销、PEP 时序、审计 6 字段与存储、P0→P1 过渡阶段、错误码与验收。 |
 | 2026-11-25 | P1-7 实现登记（见 §10）：不改变已冻结语义，只记录实现口径、更严处与委派边界。 |
+| 2026-11-30 | G1-B 增量（见 §11）：端点受众注册表、默认策略（未登记 → `eaagp-gateway`）、以路由模板为权威的路径规范化、启动期漂移断言、RI-03 扩展到 ERP/QMS、shadow 下受众拒绝的 DENY 审计；**不改变** §2.1 claims 与 §7 错误码。 |
 
 ## 10. 实现登记（P1-7，2026-11-25）
 
@@ -308,3 +309,72 @@ CREATE INDEX IF NOT EXISTS idx_runtime_audit_identity ON runtime_audit_event(run
 - 纯 Bearer RIT（无 mTLS 客户端证书）：`index.ts` onRequest 尚未识别三段 RIT，生产当前要求「mTLS + RIT」；如需放开需 Owner 批准 index.ts 的约 5 行改动；
 - ERP **写门** Decision 的 `runtimeActor` 透传：留给 P1-2 接线（工具门 Decision 与 `erp_audit_event` 已带六字段）；
 - 任务级 token（`taskId` 进 claims）：P2。
+
+## 11. G1-B：端点受众注册表（2026-11-30，方案 B）
+
+G1 评审确认：全局纯 Bearer RIT 门固定只接受 `eaagp-gateway`，而 `POST /api/v1/runtime/resolve`
+要求 `eaagp-runtime-resolve`，纯 Bearer（无 mTLS）无法使用 HTTP resolve。Human 决策采用
+**方案 B（路由专用受众门）**；本节冻结新增语义，**不改变** §2.1 claims 与 §7 错误码。
+设计/测试/AC 映射见 [`docs/ops/g1-b-endpoint-audience-registry.md`](../ops/g1-b-endpoint-audience-registry.md)，
+决策见 [ADR-0021](../adr/0021-endpoint-audience-registry.md)。
+
+### 11.1 端点 → 受众矩阵
+
+| 端点 | 方法 | 注册表 id | RIT 受众 | 路由级二次校验 |
+|---|---|---|---|---|
+| `/api/v1/runtime/resolve` | POST | `runtime.resolve` | `eaagp-runtime-resolve` | 保留：受众 / session binding（required）/ 租户 / scope / PDP |
+| `/gateway/mcp/check` | POST | `gateway.mcp.check` | `eaagp-gateway` | 工具门 + PDP |
+| `/api/v1/integrations/erp/mcp` | POST | `erp.mcp` | `eaagp-gateway` | ERP 工具门 / 写门 |
+| `/api/v1/integrations/qms/mcp` | POST | `qms.mcp` | `eaagp-gateway` | QMS 工具门 |
+| `/api/v1/nodes/:id/heartbeat` | POST | `fleet.node.heartbeat` | `eaagp-gateway` | 心跳身份 + nodeId 一致 |
+| `/api/v1/runtime-instances/:id/heartbeat` | POST | `fleet.runtime-instance.heartbeat` | `eaagp-gateway` | 心跳身份 + 实例归属 |
+| 其余所有端点（未登记） | * | — | `eaagp-gateway`（默认策略） | 各端点原有守卫 |
+
+### 11.2 注册表与默认策略（冻结）
+
+- 唯一事实来源：`RUNTIME_AUDIENCE_REGISTRY`（`governance/src/runtime-identity/audience-registry.ts`），
+  条目结构 `{ id, method, path, audience, module, registrar }`；`path` 为 Fastify 路由模板，逐字匹配。
+- 路由在注册时声明受众（`declareEndpointAudience`）；同一端点双受众 / 同一 id 双路径 → 抛错。
+- **默认策略：未登记端点一律 `eaagp-gateway`。** 这不是「接受所有已登记受众」，也不是
+  「拒绝所有 RIT」：它与修复前的全局门行为逐字一致，新增端点不会自动获得更宽受众；需要别的
+  受众必须显式登记。
+- `RUNTIME_IDENTITY_AUDIENCES` 是**允许集**（claims 合法性），不是端点选择依据；全局门每次
+  请求只选**一个**受众并逐字校验。禁止把允许集直接传给 `authenticateRuntimeIdentity`。
+- 启动期断言：注册表 ↔ 路由声明 ↔ 实际 Fastify 路由逐条一致；缺失、多余、受众不一致、
+  路由未注册、注册表没有任何非默认受众 → **启动失败**。
+
+### 11.3 路径规范化（防漂移）
+
+- 受众选择的权威键是 **Fastify 路由模板**（`req.routeOptions.url`，`onRequest` 在路由之后执行），
+  不是原始 `req.url`。路由器会解码静态段（`/api/v1/runtime/%72esolve` 命中 resolve 路由），
+  按原始 URL 逐字比较会漏判。
+- 未匹配路由（404）、尾斜杠变体（Fastify 默认 `ignoreTrailingSlash=false`）、前缀、
+  方法不匹配、`//`/反斜杠/控制字符 → 默认 `eaagp-gateway`。方向为 fail-closed：
+  resolve 受众 token 在变体路径上被拒，绝不会把 resolve 受众发给另一个路径。
+- 注册表路径必须是已解码模板（无 `%`、无尾斜杠、无 query/fragment）。
+
+### 11.4 RI-03（不变 + 扩展）
+
+- **RI-03 语义不变**：`aud=eaagp-runtime-resolve` 的 token 打 `/gateway/mcp/check` →
+  401 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`（原测试 `p17-rit-pep` 未放宽）。
+- 扩展：同一 token 打 ERP 工具门、QMS 工具门 → 同错误码；`aud=eaagp-gateway` 的 token 打
+  resolve → 401 同码（生产装配下由全局门直接拒绝）。
+- 生产（shadow）下纯 Bearer 错误受众：全局门直接 401（不折叠）；经 mTLS 到达路由/无全局门的
+  进程内路径：路由 PEP shadow 折叠响应，但**审计不折叠**（见 11.5）。
+
+### 11.5 受众拒绝审计（G2 / AC4）
+
+受众拒绝写 `runtime_audit_event`：`outcome=DENY`、`reason_code=RUNTIME_IDENTITY_AUDIENCE_MISMATCH`；
+actor 六字段在 token 验签通过时取自 token（`sub`/`tenantId`，session/task/grant 为 null），
+未验签才回退 `runtime-audience-denied:*` 占位（不得使用 `legacy-human-jwt`）。
+`details.audienceGate` 区分 `endpoint-registry`（全局门）与 `route-pep`（路由级）；
+`details.shadowFolded=true` 表示响应被 shadow 折叠但审计仍可辨。
+
+## 12. §10 过时陈述的更正（G1-B）
+
+§10「实现登记」中的两条已被后续实现取代（保留原文以存历史）：
+
+| §10 原文 | 现状 |
+|---|---|
+| 「端点注册：挂在 `auth.ts` 的 `registerAuth()` 末尾；`index.ts` 属本卡禁止修改范围」 | 运行时身份端点仍由 `registerAuth` 注册；但**全局身份门**已抽到 `governance/src/global-runtime-auth.ts` 并由 `index.ts` 装配，端点受众在各自路由注册函数中声明。 |
+| 「纯 Bearer RIT（无 mTLS）：`index.ts` onRequest 尚未识别三段 RIT，生产当前要求 mTLS + RIT」 | P1-7b 已实现纯 Bearer RIT 识别；G1-B 补齐「按端点注册表选择 resolve 受众」，纯 Bearer resolve 在测试进程可 200（生产部署仍 NOT ADMITTED）。 |

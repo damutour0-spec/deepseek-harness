@@ -33,6 +33,9 @@ import {
 } from '../src/runtime-identity/index.ts';
 import { issueToken as issueHumanToken } from '../src/auth-tokens.ts';
 import { buildGovernanceApp } from '../src/index.ts';
+// G1-B：生产装配的端点受众注册表（RI-03 的生产级回归用真实路径常量，避免测试与路由漂移）。
+import { RUNTIME_RESOLVE_PATH } from '../src/delivery/runtime-resolve.ts';
+import { GATEWAY_MCP_CHECK_PATH } from '../src/gateway.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_p1_7b_bearer_rit_test';
@@ -269,6 +272,79 @@ test('纯 Bearer RIT 可到达真实生产路由（GET /api/v1/nodes 只返回�
   const body = bodyOf(response);
   assert.equal(Array.isArray(body.items), true);
   assert.deepEqual(body.items.map((item) => item.id), ['node-001']);
+});
+
+// ============================== G1-B：生产受众门（端点受众注册表） ==============================
+
+test('G1-B/RI-03（生产装配）：aud=eaagp-runtime-resolve 的 RIT 打 /gateway/mcp/check → 受众门 401 AUDIENCE_MISMATCH，不进入路由', async () => {
+  const token = signClaims({ aud: 'eaagp-runtime-resolve' });
+  const beforeDecisions = Number((await pool.query("SELECT count(*)::int AS n FROM authorization_decisions WHERE action='gateway.mcp'")).rows[0].n);
+  const response = await app.inject({
+    method: 'POST',
+    url: GATEWAY_MCP_CHECK_PATH,
+    payload: { server: 'erp', tool: 'query_work_order' },
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(response.statusCode, 401, response.body);
+  assert.equal(bodyOf(response)?.error?.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+  // 请求在 PDP 之前被拒：不产生 gateway.mcp 决策。
+  assert.equal(
+    Number((await pool.query("SELECT count(*)::int AS n FROM authorization_decisions WHERE action='gateway.mcp'")).rows[0].n),
+    beforeDecisions,
+  );
+  const audit = (await pool.query(
+    `SELECT runtime_identity, tenant_id, outcome, action, details FROM runtime_audit_event
+     WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND details->>'audienceGate'='endpoint-registry'
+       AND details->>'endpointId'='gateway.mcp.check'
+     ORDER BY occurred_at DESC LIMIT 1`,
+  )).rows[0];
+  assert.ok(audit, 'AC4: audience denial at the endpoint registry gate must be audited');
+  assert.equal(audit.outcome, 'DENY');
+  assert.equal(audit.action, 'runtime.endpoint.audience');
+  assert.equal(audit.runtime_identity, 'runtime:node:node-001');
+  assert.equal(audit.tenant_id, 'tenant-a');
+  const details = typeof audit.details === 'string' ? JSON.parse(audit.details) : audit.details;
+  assert.equal(details.audienceGate, 'endpoint-registry');
+  assert.equal(details.resolvedAudience, 'eaagp-gateway');
+  assert.equal(details.tokenAudience, 'eaagp-runtime-resolve');
+});
+
+test('G1-B/AC2（生产装配）：aud=eaagp-gateway 的 RIT 打 resolve 端点 → 受众门 401 AUDIENCE_MISMATCH（默认 gateway 反向隔离）', async () => {
+  const token = signClaims({ aud: 'eaagp-gateway' });
+  const response = await app.inject({
+    method: 'POST',
+    url: RUNTIME_RESOLVE_PATH,
+    payload: { schemaVersion: 'eaagp.runtime-resolve/v1' },
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(response.statusCode, 401, response.body);
+  assert.equal(bodyOf(response)?.error?.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+  const audit = (await pool.query(
+    `SELECT details FROM runtime_audit_event
+     WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND details->>'audienceGate'='endpoint-registry'
+       AND details->>'endpointId'='runtime.resolve'
+     ORDER BY occurred_at DESC LIMIT 1`,
+  )).rows[0];
+  assert.ok(audit);
+  const details = typeof audit.details === 'string' ? JSON.parse(audit.details) : audit.details;
+  assert.equal(details.resolvedAudience, 'eaagp-runtime-resolve');
+  assert.equal(details.tokenAudience, 'eaagp-gateway');
+});
+
+test('G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校验——resolve 受众 RIT 打 /api/v1/nodes → 401', async () => {
+  const token = signClaims({ aud: 'eaagp-runtime-resolve' });
+  const response = await inject('/api/v1/nodes', token);
+  assert.equal(response.statusCode, 401, response.body);
+  assert.equal(bodyOf(response)?.error?.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+  const audit = (await pool.query(
+    `SELECT details FROM runtime_audit_event
+     WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND details->>'audienceGate'='endpoint-registry'
+       AND details->>'resolutionReason'='ROUTE_NOT_REGISTERED'
+     ORDER BY occurred_at DESC LIMIT 1`,
+  )).rows[0];
+  assert.ok(audit, 'unregistered endpoints must resolve to the gateway audience and be audited');
+  const details = typeof audit.details === 'string' ? JSON.parse(audit.details) : audit.details;
+  assert.equal(details.resolvedAudience, 'eaagp-gateway');
 });
 
 test('真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403', async () => {

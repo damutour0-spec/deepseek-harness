@@ -37,7 +37,8 @@ import {
   type RuntimeRequestLike,
 } from '../runtime-identity/pep.js';
 import { legacyRuntimeActorOf, recordRuntimeAuditEvent, type RuntimeActor } from '../runtime-identity/audit.js';
-import type { RuntimeIdentityScope } from '../runtime-identity/claims.js';
+import { RUNTIME_IDENTITY_RESOLVE_AUDIENCE, type RuntimeIdentityScope } from '../runtime-identity/claims.js';
+import { declareEndpointAudience } from '../runtime-identity/audience-registry.js';
 import { RUNTIME_IDENTITY_SCOPE_REQUIRED } from '../runtime-identity/authority.js';
 import { getSessionWithManifest, type SessionWithManifest } from './session-store.js';
 import { isReferenceEntryType, parseAccessScope, type ManifestEntry } from './session-manifest.js';
@@ -47,8 +48,8 @@ type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }
 export const RUNTIME_RESOLVE_PATH = '/api/v1/runtime/resolve';
 export const RUNTIME_RESOLVE_SCHEMA_VERSION = 'eaagp.runtime-resolve/v1';
 export const RUNTIME_RESOLVE_RESULT_SCHEMA_VERSION = 'eaagp.runtime-resolve-result/v1';
-/** RIT 受众（`RUNTIME_IDENTITY_AUDIENCES` 已登记）。 */
-export const RUNTIME_RESOLVE_AUDIENCE = 'eaagp-runtime-resolve';
+/** RIT 受众（`RUNTIME_IDENTITY_AUDIENCES` 已登记；G1-B 在端点受众注册表显式登记）。 */
+export const RUNTIME_RESOLVE_AUDIENCE = RUNTIME_IDENTITY_RESOLVE_AUDIENCE;
 
 export const KNOWLEDGE_RETRIEVE_ACTION = 'knowledge.retrieve';
 export const knowledgeRetrieveResource = (assetId: string, versionLabel: string): string => `knowledge:${assetId}@${versionLabel}`;
@@ -1033,6 +1034,16 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
 
 /** 路由注册（由 `registerDeliverySessions` 调用，避免改 `src/index.ts` 的装配顺序）。 */
 export function registerRuntimeResolve(app: FastifyInstance, pool: Pool): void {
+  // G1-B：向端点受众注册表声明本路由的受众；启动期与 `RUNTIME_AUDIENCE_REGISTRY` 逐条比对。
+  // 路由内仍保留独立的受众校验 / 会话绑定 / 租户 / scope / PDP（全局门不是本端点唯一认证）。
+  declareEndpointAudience(app, {
+    id: 'runtime.resolve',
+    method: 'POST',
+    path: RUNTIME_RESOLVE_PATH,
+    audience: RUNTIME_RESOLVE_AUDIENCE,
+    module: 'delivery/runtime-resolve.ts',
+    registrar: 'registerRuntimeResolve',
+  });
   app.post(RUNTIME_RESOLVE_PATH, async (req, reply) => {
     try {
       const result = await resolveRuntimeReference({ pool, req: req as any, env: process.env });

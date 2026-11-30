@@ -15,7 +15,6 @@ import { registerInstances } from './instances.js';
 import { registerLedger } from './ledger.js';
 import { registerPolicy } from './policy.js';
 import { registerAuth } from './auth.js';
-import { verifyToken } from './auth.js';
 import { registerSkills } from './skills.js';
 import { registerEval } from './eval.js';
 import { registerDashboard } from './dashboard.js';
@@ -44,7 +43,7 @@ import { registerVariantGovernanceRoutes } from './variants/routes.js';
 import { registerDependencyGovernanceRoutes } from './dependencies/routes.js';
 import { registerCandidateGovernanceRoutes } from './candidates/routes.js';
 // P1-12：节点任务卡协议（报告回传 + 报告索引查询；认证/存储/审计见 node-tasks/）。
-import { isNodeTaskReportRequest, registerNodeTaskRoutes } from './node-tasks/index.js';
+import { registerNodeTaskRoutes } from './node-tasks/index.js';
 import { registerDomainStudios } from './domain-studios.js';
 import { registerContextStudio } from './context-studio.js';
 import { registerConnectorStudio } from './connector-studio.js';
@@ -79,28 +78,13 @@ import { registerLeaseSweep } from './lease-sweep.js';
 import { registerAutomationDispatch } from './automation/dispatch.js';
 import { registerOntologyDelivery } from './ontology-delivery.js';
 import { startOutboxRelay } from './outbox.js';
-import { clientCertificateFingerprint, peerCertificateFingerprint, tlsServerOptions } from './tls.js';
-// P1-7b：纯 Bearer RIT（无 mTLS）认证 —— 复用 runtime-identity 的完整校验器与请求挂载。
-import {
-  authenticateRuntimeIdentity,
-  attachRuntimeIdentityToRequest,
-  looksLikeRuntimeIdentityToken,
-  runtimeActorOf,
-  runtimeIdentityMode,
-  toRuntimeIdentityError,
-} from './runtime-identity/index.js';
+import { tlsServerOptions } from './tls.js';
 import { assertProductionConfig } from './production-config.js';
+// G1-B：全局身份门（含端点受众注册表选择）已抽到独立模块，生产装配与生产级测试共用同一实现。
+import { registerGlobalRuntimeIdentityGate } from './global-runtime-auth.js';
+import { assertEndpointAudienceRegistry } from './runtime-identity/index.js';
 import { assertRouteSecurityRegistry, registerRoutePep } from './pep.js';
 import { registerLegacyWriteGuard } from './legacy-write-guard.js';
-
-// 人员身份使用短期 Bearer token；节点身份来自已验证的 TLS peer certificate。
-const PUBLIC_PREFIXES = ['/healthz', '/admin', '/auth/wecom/login', '/auth/wecom/callback'];
-
-/**
- * P1-7b：治理面接受的 RIT 受众（与 `/gateway/mcp/check`、ERP 工具门、心跳一致）。
- * 受众逐字匹配，跨受众 token 复用 → 401 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`。
- */
-const RUNTIME_IDENTITY_AUDIENCE = 'eaagp-gateway';
 
 /**
  * 构建治理面 Fastify 应用（生产入口与测试共用）。
@@ -108,6 +92,10 @@ const RUNTIME_IDENTITY_AUDIENCE = 'eaagp-gateway';
  * P0-4b：把应用装配从模块顶层副作用中拆出来，生产 `main` 仍按原顺序启动；
  * 测试可传入真实/桩 pool 与已创建的 Fastify 实例，断言**生产装配**里的路由
  * （而不是测试自建的最小 app 注册），防止"只在测试里注册"的假阳性。
+ *
+ * G1-B：全局 onRequest 身份门由 `registerGlobalRuntimeIdentityGate` 装配（受众按端点注册表
+ * 选择）；所有模块注册完成后执行 `assertEndpointAudienceRegistry(app)`，注册表与真实路由
+ * 声明不一致（缺失/多余/受众不同）即启动失败。
  */
 export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): FastifyInstance {
   assertProductionConfig();
@@ -118,87 +106,9 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   // 健康检查
   app.get('/healthz', async () => ({ status: 'ok', ts: Date.now() }));
 
-  app.addHook('onRequest', async (req, reply) => {
-    // P1-12：仅放行 `POST /api/v1/node-tasks/<taskId>/report`（节点共享 token 自校验；GET 查询仍走人类认证）。
-    if (PUBLIC_PREFIXES.some((p) => req.url.startsWith(p)) || isNodeTaskReportRequest(req.method, req.url)) return;
-    if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
-    const fingerprint = clientCertificateFingerprint(req as unknown as { raw?: { socket?: unknown }; headers?: Record<string, string | string[] | undefined> });
-    if (fingerprint) {
-      // TC-FLT-02：服务间 mTLS 身份。SERVICE_PRINCIPALS = {"<cert-sha256>":"sec|flt"}；
-      // 仅由已验证的 peer certificate 指纹映射，绝不接受请求体/请求头自报。
-      let servicePrincipals: Record<string, string> = {};
-      try { servicePrincipals = JSON.parse(process.env.SERVICE_PRINCIPALS ?? '{}'); } catch { servicePrincipals = {}; }
-      const serviceId = servicePrincipals[fingerprint];
-      if (serviceId === 'sec' || serviceId === 'flt') {
-        (req as any).auth = { serviceId, serviceTenantId: process.env.SERVICE_TENANT_ID ?? 'default', fingerprint };
-        return;
-      }
-      if (req.method === 'POST' && req.url === '/api/v1/nodes') { (req as any).auth = { nodeEnrollment: true, fingerprint }; return; }
-      const enrolled = await pool.query('SELECT id,tenant_id FROM node WHERE certificate_fingerprint=$1 AND enrollment_status=$2', [fingerprint, 'enrolled']);
-      if (!enrolled.rows[0]) return reply.code(401).send({ error: 'node_certificate_not_enrolled' });
-      (req as any).auth = { nodeId: enrolled.rows[0].id, tenantId: enrolled.rows[0].tenant_id, fingerprint };
-      return;
-    }
-    const authHeader = (req.headers.authorization ?? '').replace(/^Bearer /, '');
-    // P1-7b：纯 Bearer RIT（无 mTLS）。三段 `EAAGP-RIT/v1` 与两段 HMAC human token 物理区分：
-    // 这里只做形状判定，**不据形状放行**，随后交给 runtime-identity 完整校验
-    //（验签 → claims → 节点登记/纪元 → jti 撤销 → scope）；通过后把已验签的运行身份注入
-    // `req.auth`/`req.runtimeIdentity` 供 route-PEP / PDP / 租户解析使用。
-    // 失败 fail-closed（401/403/409/503），不降级到 human token 路径；下方 human 路径逐字不变。
-    if (looksLikeRuntimeIdentityToken(authHeader)) {
-      try {
-        const identity = await authenticateRuntimeIdentity(pool, authHeader, {
-          db: pool,
-          audience: RUNTIME_IDENTITY_AUDIENCE,
-        });
-        // 防御纵深：node 的权威租户以服务端 `node` 行为准，claims 不得覆盖（跨租户 → 403）。
-        if (identity.kind === 'node' && identity.nodeId) {
-          const node = await pool.query('SELECT tenant_id FROM node WHERE id=$1', [identity.nodeId]);
-          if (!node.rows[0] || String(node.rows[0].tenant_id) !== identity.tenantId) {
-            return reply.code(403).send({
-              error: {
-                code: 'RUNTIME_IDENTITY_TENANT_MISMATCH',
-                message: 'runtime identity tenant does not match the enrolled node tenant',
-              },
-            });
-          }
-        }
-        attachRuntimeIdentityToRequest(req as any, {
-          allowed: true,
-          mode: runtimeIdentityMode(),
-          identity,
-          runtimeActor: runtimeActorOf(identity),
-          legacyIdentity: false,
-          error: null,
-          shadowDeny: null,
-        });
-        return;
-      } catch (error) {
-        const failure = toRuntimeIdentityError(error, 'AUTHORIZATION_UNAVAILABLE');
-        return reply.code(failure.status).send({ error: failure.toJSON() });
-      }
-    }
-    const cookieMatch = /(?:^|;\s*)mfg_token=([^;]+)/.exec(req.headers.cookie ?? '');
-    const cookieToken = cookieMatch ? decodeURIComponent(cookieMatch[1]) : '';
-    const payload = verifyToken(authHeader || cookieToken);
-    if (!payload) return reply.code(401).send({ error: 'unauthorized' });
-    const user = await pool.query('SELECT status FROM users WHERE id=$1', [payload.sub]);
-    if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
-    // 003 S1：角色读取按选定租户过滤（默认租户）；未选定租户 fail-closed 为空。
-    // global 为回填 quarantine 桶，不作为可读租户（与 GET /roles/:user 口径一致）。
-    const memberships = await pool.query(`SELECT ut.tenant_id,ut.is_default FROM user_tenants ut
-      JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'`, [payload.sub]);
-    const defaultTenantId: string | null = memberships.rows.find((row) => row.is_default)?.tenant_id ?? null;
-    const roles = defaultTenantId
-      ? await pool.query('SELECT role FROM role_assignment WHERE user_id=$1 AND tenant_id=$2', [payload.sub, defaultTenantId])
-      : { rows: [] as Array<{ role: string }> };
-    (req as any).auth = {
-      userId: payload.sub,
-      roles: roles.rows.map((row) => row.role),
-      tenantIds: memberships.rows.map((row) => row.tenant_id),
-      defaultTenantId,
-    };
-  });
+  // G1-B：全局身份门（公开路径 / AUTH_DISABLED / mTLS / 纯 Bearer RIT 端点受众 / human token）。
+  // Fastify hook 只对之后注册的路由生效，因此必须在模块挂载之前。
+  registerGlobalRuntimeIdentityGate(app, pool);
 
   // 模块挂载
   // EAAGP-003 S2：路由级 PEP（registry → PDP Principal/Decision）。启动门禁先校验 registry，
@@ -284,6 +194,10 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   registerLeaseSweep(app, pool); // EAAGP-C2-LEASE C2-5(task-16) SessionLease 过期清扫（EXPIRED + generation+1，禁止误判成功）
   registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
   registerNodeTaskRoutes(app, pool); // P1-12：节点任务卡报告回传（x-node-task-token 自校验）+ 报告索引查询
+
+  // G1-B 启动门禁：注册表 ↔ 实际路由声明必须逐条一致（缺失/多余/受众不一致 → 启动失败）。
+  // 必须在全部模块注册之后执行：Fastify 的 hasRoute 与 declareEndpointAudience 的声明都在此时就绪。
+  assertEndpointAudienceRegistry(app);
   return app;
 }
 
