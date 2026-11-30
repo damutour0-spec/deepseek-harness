@@ -21,6 +21,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from 'embedded-postgres';
 import { Client, Pool } from 'pg';
 
+import { issueToken } from '../src/auth-tokens.ts';
 import { registerV1 } from '../src/v1.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
 import { registerContextStudio } from '../src/context-studio.ts';
@@ -256,15 +257,20 @@ async function makeSession({ sessionId, grantId, knowledgeRefs, entries, nodeCap
   return { built, sessionId, grantId };
 }
 
-async function issueRit({ nodeId = NODE_ID, scope = ['knowledge.retrieve', 'context.resolve'], resourceId = RESOURCE_ID } = {}) {
+async function issueRit({
+  nodeId = NODE_ID,
+  scope = ['knowledge.retrieve', 'context.resolve'],
+  resourceId = RESOURCE_ID,
+  audience = 'eaagp-runtime-resolve',
+} = {}) {
   const issued = await issueRuntimeIdentity(pool, {
     kind: 'node',
     nodeId,
     resourceId,
     requestedScope: scope,
     ttlSeconds: 300,
-    // 契约 §4.2 P1：受众逐字匹配本端点。
-    audience: 'eaagp-runtime-resolve',
+    // 契约 §4.2 P1：受众逐字匹配本端点；个别用例故意使用错误受众。
+    audience,
     env: process.env,
   });
   return issued.token;
@@ -744,6 +750,99 @@ test('P1：无 RIT → 401 RUNTIME_IDENTITY_REQUIRED（不返回任何内容）'
   const failure = await codeOf(() => resolveDirect({ body: knowledgeBody(session.sessionId) }));
   assert.equal(failure.status, 401);
   assert.ok(['RUNTIME_IDENTITY_REQUIRED', 'RUNTIME_IDENTITY_INVALID'].includes(failure.code), failure.code);
+});
+
+// ============================== HTTP 入口鉴权矩阵（P1-7 / P1-5 §4.2） ==============================
+// 这些用例直接打 `POST /api/v1/runtime/resolve` 路由（不是进程内 resolve），覆盖
+// 「无凭据 / human admin JWT / 错误 audience / 错误 scope / 跨租户」的 HTTP 状态与错误码。
+// 测试进程的 RUNTIME_IDENTITY_MODE=enforce（见 before），用来验证细粒度 401/403；
+// 生产部署保持 shadow，shadow 下的折叠行为由最后一个用例单独锁定。
+
+function httpResolve({ token, sessionId, overrides = {} } = {}) {
+  return app.inject({
+    method: 'POST',
+    url: RUNTIME_RESOLVE_PATH,
+    ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+    payload: knowledgeBody(sessionId, overrides),
+  });
+}
+
+function httpError(body) {
+  return JSON.parse(body).error ?? {};
+}
+
+test('HTTP P1：无凭据 → 401 RUNTIME_IDENTITY_REQUIRED（不返回 CHUNK）', async () => {
+  const session = await sharedSession();
+  const response = await httpResolve({ sessionId: session.sessionId });
+  assert.equal(response.statusCode, 401, response.body);
+  const error = httpError(response.body);
+  assert.equal(error.code, 'RUNTIME_IDENTITY_REQUIRED');
+  assert.equal(JSON.parse(response.body).items, undefined);
+});
+
+test('HTTP P1：human admin JWT 不是运行身份 → 401 RUNTIME_LEGACY_JWT_FORBIDDEN + DENY 审计', async () => {
+  const session = await sharedSession();
+  const adminJwt = issueToken('00002018', { env: process.env });
+  const beforeAudits = await countRows(
+    "SELECT count(*)::int AS n FROM runtime_audit_event WHERE reason_code='RUNTIME_LEGACY_JWT_FORBIDDEN'",
+  );
+  const response = await httpResolve({ token: adminJwt, sessionId: session.sessionId });
+  assert.equal(response.statusCode, 401, response.body);
+  const error = httpError(response.body);
+  assert.equal(error.code, 'RUNTIME_LEGACY_JWT_FORBIDDEN');
+  const afterAudits = await countRows(
+    "SELECT count(*)::int AS n FROM runtime_audit_event WHERE reason_code='RUNTIME_LEGACY_JWT_FORBIDDEN'",
+  );
+  assert.equal(afterAudits, beforeAudits + 1, 'legacy JWT denial must be persisted before the 401 is returned');
+  const latest = (await client.query(
+    "SELECT outcome, action FROM runtime_audit_event WHERE reason_code='RUNTIME_LEGACY_JWT_FORBIDDEN' ORDER BY occurred_at DESC LIMIT 1",
+  )).rows[0];
+  assert.equal(latest.outcome, 'DENY');
+  assert.equal(latest.action, 'knowledge.retrieve');
+});
+
+test('HTTP P1：错误 audience 的合法 RIT → 401 RUNTIME_IDENTITY_AUDIENCE_MISMATCH（enforce 口径）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit({ audience: 'eaagp-gateway' });
+  const response = await httpResolve({ token, sessionId: session.sessionId });
+  assert.equal(response.statusCode, 401, response.body);
+  assert.equal(httpError(response.body).code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+});
+
+test('HTTP P1：错误 scope 的合法 RIT → 403 RUNTIME_IDENTITY_SCOPE_DENIED（enforce 口径）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit({ scope: ['qms.tool.invoke'] });
+  const response = await httpResolve({ token, sessionId: session.sessionId });
+  assert.equal(response.statusCode, 403, response.body);
+  assert.equal(httpError(response.body).code, 'RUNTIME_IDENTITY_SCOPE_DENIED');
+});
+
+test('HTTP P1：跨租户 RIT（node-b / tenant-b）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH（enforce 口径）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit({ nodeId: NODE_B_ID });
+  const response = await httpResolve({ token, sessionId: session.sessionId });
+  assert.equal(response.statusCode, 403, response.body);
+  assert.equal(httpError(response.body).code, 'RUNTIME_IDENTITY_TENANT_MISMATCH');
+});
+
+test('HTTP shadow（生产默认）：RIT 失败被折叠为 401 RUNTIME_IDENTITY_REQUIRED 且不写 DENY 审计（已知缺口，待 D2）', async () => {
+  const session = await sharedSession();
+  const token = await issueRit({ audience: 'eaagp-gateway' });
+  const before = await countRows(
+    "SELECT count(*)::int AS n FROM runtime_audit_event WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH'",
+  );
+  process.env.RUNTIME_IDENTITY_MODE = 'shadow';
+  try {
+    const response = await httpResolve({ token, sessionId: session.sessionId });
+    assert.equal(response.statusCode, 401, response.body);
+    assert.equal(httpError(response.body).code, 'RUNTIME_IDENTITY_REQUIRED');
+    const after = await countRows(
+      "SELECT count(*)::int AS n FROM runtime_audit_event WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH'",
+    );
+    assert.equal(after, before, 'shadow collapse currently produces no DENY audit for RIT failures');
+  } finally {
+    process.env.RUNTIME_IDENTITY_MODE = 'enforce';
+  }
 });
 
 test('P4：请求不在 Manifest 的 assetVersionId → 409 RT_ENTRY_VERSION_MISMATCH，且不触达 Provider', async () => {
