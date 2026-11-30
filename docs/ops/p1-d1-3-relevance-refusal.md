@@ -1,10 +1,24 @@
 # D1-3：Knowledge 相关性阈值与证据不足拒答（实现 / 测试 / tenant-a 校准）
 
-- 状态：**仓库实现 + 测试全绿 + tenant-a 验收环境校准通过；生产默认关闭，未提交/未开启生产策略**。
+- 状态：**仓库实现 + 测试全绿 + tenant-a 验收环境校准通过；Human 已批准进入生产策略评审准备（2026-11-30）；生产仍默认关闭，暂不批准生产启用**。
 - 授权：Human D1-3（实现相关性阈值 + 拒答策略；先在验收环境实现/校准；完成测试集验证后再提交生产策略评审；不得默认开启生产）。
 - 依据：`docs/ops/post-p1-execution-evidence.md` §9.4 / §11.5 的 D1-3 GAP；`docs/contracts/phase2-p1-manifest-knowledge-context.md` v1.2 §4（P9/P10 与 D1-3 增补）。
 - 执行日期：2026-11-30（CST）。
 - 结论先行：`tenant-a` + `knowledge.mfg-quality@1.0.0` 上，阈值 `0.35` 使 3 条已知可回答问题正常返回（top score `0.5064 / 0.5029 / 0.4890`），无关问题返回 `EVIDENCE_INSUFFICIENT`（top score `0.2167`，`dataComplete=false`，`items=[]`）；审计记录策略版本/阈值/得分/候选来源。生产容器当前 `.env.prod` 未配置本策略，gate 默认 `off`。
+
+## 0. Human 决策（2026-11-30）
+
+| 决策项 | 结论 |
+|---|---|
+| D1-3 实现 / tenant-a 校准 | **通过**：仓库实现 + 测试全绿 + 真实 RAGFlow 校准（3 条可回答 + 1 条无关，阈值 `0.35`） |
+| 生产策略评审准备 | **批准**：可扩大测试集、补评审文档；产出 [d1-3-production-review-package.md](d1-3-production-review-package.md) |
+| 生产启用 | **暂不批准**：不得在 `.env.prod` 新增/开启 `KNOWLEDGE_RELEVANCE_*`；不得把 tenant-a 的 `0.35` 扩大为全局默认 |
+
+约束（本次执行同样适用）：
+
+- 只补测试或文档，**不改 gate 默认值、不改生产配置**；如需真实 RAGFlow 验证，只允许进程内显式传入策略（不写生产 env）。
+- 生产启用必须另行评审：范围（租户/资产）、误拒答与 Evidence Recall 证据、消费方/UI 契约、监控与回滚均已在本评审包中列出。
+- 本决策不改变 §5 的未覆盖项；其中 HTTP 端到端、UI/Agent 展示、多资产/多语言阈值泛化仍未验证。
 
 ## 1. 问题与设计
 
@@ -146,6 +160,8 @@ cd governance
 
 真实性边界：集成测试使用 Embedded Postgres + 进程内确定性 Mock RAGFlow + 测试 Ed25519 密钥；不是 RAGFlow 真机验收。真机校准见 §3。
 
+> 2026-11-30 生产策略评审准备复跑（同机）：`p1-d1-3-relevance-gate` **10/10**；`p1-runtime-resolve` 在当前工作区 **35/35**（含未提交的 G1/受众注册增补；HEAD `992e64d` 同一文件为 **25/25**）。命令与结果见 [d1-3-production-review-package.md](d1-3-production-review-package.md) §2.6。
+
 ## 3. tenant-a 验收环境校准（真实 RAGFlow）
 
 ### 3.1 环境与对象
@@ -233,6 +249,8 @@ cd governance
 - RAGFlow 引擎侧 `RAGFLOW_RETRIEVE_SIMILARITY_THRESHOLD`（默认 `0.2`，发送给引擎的 `similarity_threshold`）与本次 EAAGP 证据门是**两层独立机制**；本次未改引擎阈值。
 
 ## 5. 生产待评审项（本次未开启生产）
+
+> 下列 1–8 已在 [d1-3-production-review-package.md](d1-3-production-review-package.md) 中展开为评审准备包：扩展测试集（误拒答率 / Evidence Recall）、配置权威矩阵、Agent 终止性契约、拒答候选元数据边界、`NO_EVIDENCE` 契约、监控与回滚演练。**其中多语言阈值泛化结论为：`0.35` 不能作为全局默认**，详见评审包 §1/§2.5。
 
 1. **阈值泛化**：仅 4 条查询/1 个知识库/1 个租户；需扩展负样本（跨语言、同义问法、跨文档）与多资产，确认 `0.35` 是否应作为全局默认，或按资产/租户配置。
 2. **配置权威与变更控制**：env 覆盖与资产签名 `retrieval.scoreThreshold` 的优先级、谁能改、何时 bump `policyVersion`、变更审批与回滚演练。

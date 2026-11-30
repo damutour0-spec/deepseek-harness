@@ -6,10 +6,11 @@
 ## P1（二期 P1）
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-11-30 | [d1-3-production-review-package.md](d1-3-production-review-package.md) | **D1-3 生产策略评审准备包**（29 条扩展测试：0.35 误拒答 22.2%、无关拒答 6/6；**不得全局默认**；配置矩阵/Agent 契约/ACL 元数据/NO_EVIDENCE/监控回滚） |
 | 2026-11-30 | [g1-runtime-resolve-bearer-gate-review.md](g1-runtime-resolve-bearer-gate-review.md) | **G1 安全评审卡**（全局 Bearer 门 `eaagp-gateway` vs resolve 路由 `eaagp-runtime-resolve`；OPEN，Architect+SEC；未改代码） |
 | 2026-11-30 | [p1-four-eye-approval.md](p1-four-eye-approval.md) | **四眼审批实现/测试**（listing/grant=2；2026-11-30 已部署并只读验证；真实双人 NOT RUN） |
 | 2026-11-30 | [p1-http-runtime-resolve-shadow.md](p1-http-runtime-resolve-shadow.md) | **HTTP Runtime Resolve shadow 验收**（节点 mTLS+RIT PASS；纯 Bearer BLOCKED，见 G1） |
-| 2026-11-30 | [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md) | **D1-3 相关性阈值 + 证据不足拒答**（实现/测试/tenant-a 校准；生产默认关闭） |
+| 2026-11-30 | [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md) | **D1-3 相关性阈值 + 证据不足拒答**（实现/测试/tenant-a 校准；Human 2026-11-30 批准评审准备、**暂不批准生产启用**） |
 | 2026-11-30 | [p1-c1-knowledge-tool-e2e.md](p1-c1-knowledge-tool-e2e.md) | **C1 Knowledge+Tool 同任务真机验收**（测试 RolePackage/Release、Session READY、工具 3 条真实记录、最终关窗核验） |
 | 2026-11-30 | [post-p1-execution-evidence.md](post-p1-execution-evidence.md) | **Post-P1 执行证据**（§9 B1 关闭 + C1 Session/Runtime；§10 INV-01 关闭 + 包 1.0.0-p1-23；§12 C1 Knowledge+Tool；§13 D1-3；§14 四眼部署/G1；§15 BuildArtifact contentDigest v2 + 包 1.0.0-p1-24） |
 | 2026-11-30 | [node-task-0011-build-content-digest-v2.md](node-task-0011-build-content-digest-v2.md) | **节点兼容 BuildArtifact contentDigest v2**（包 1.0.0-p1-24 已构建并上传；卡已发布，待 Human 窗口） |
