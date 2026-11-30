@@ -4,7 +4,7 @@
 >
 > 状态：**评审准备完成；生产未启用。Human 2026-11-30 决策：实现/tenant-a 校准通过，批准进入生产策略评审准备，暂不批准生产启用。**
 >
-> 基线：仓库 `992e64d`；实现见 [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md)；契约见 [phase2-p1-manifest-knowledge-context.md v1.2](../contracts/phase2-p1-manifest-knowledge-context.md)。
+> 基线：D1-3 实现提交 `992e64d`；实现见 [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md)；契约见 [phase2-p1-manifest-knowledge-context.md v1.2](../contracts/phase2-p1-manifest-knowledge-context.md)。
 >
 > 本包**没有**修改生产 `.env.prod`、没有开启 `KNOWLEDGE_RELEVANCE_*`、没有把 tenant-a 的 `0.35` 设为全局默认、没有改 gate 代码默认值。
 
@@ -187,7 +187,7 @@ cd governance
 
 & "C:\Program Files\nodejs\node.exe" --import tsx --test test/p1-runtime-resolve.test.mjs
 # 当前工作区 tests 35 / pass 35 / fail 0
-# （含未提交的 G1/受众注册增补；HEAD 992e64d 的同一文件为 tests 25 / pass 25）
+# （含未提交的 G1/受众注册增补；提交 992e64d 的同一文件为 tests 25 / pass 25）
 ```
 
 - 通过：`p1-d1-3-relevance-gate` **10/10**；`p1-runtime-resolve` **35/35**（当前工作区；D1-3 相关断言全部通过）。

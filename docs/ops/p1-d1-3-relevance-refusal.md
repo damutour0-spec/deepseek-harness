@@ -160,7 +160,7 @@ cd governance
 
 真实性边界：集成测试使用 Embedded Postgres + 进程内确定性 Mock RAGFlow + 测试 Ed25519 密钥；不是 RAGFlow 真机验收。真机校准见 §3。
 
-> 2026-11-30 生产策略评审准备复跑（同机）：`p1-d1-3-relevance-gate` **10/10**；`p1-runtime-resolve` 在当前工作区 **35/35**（含未提交的 G1/受众注册增补；HEAD `992e64d` 同一文件为 **25/25**）。命令与结果见 [d1-3-production-review-package.md](d1-3-production-review-package.md) §2.6。
+> 2026-11-30 生产策略评审准备复跑（同机）：`p1-d1-3-relevance-gate` **10/10**；`p1-runtime-resolve` 在当前工作区 **35/35**（含未提交的 G1/受众注册增补；提交 `992e64d` 同一文件为 **25/25**）。命令与结果见 [d1-3-production-review-package.md](d1-3-production-review-package.md) §2.6。
 
 ## 3. tenant-a 验收环境校准（真实 RAGFlow）
 
