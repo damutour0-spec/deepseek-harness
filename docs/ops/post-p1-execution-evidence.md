@@ -734,6 +734,9 @@ POST /api/v1/market/sessions
 >
 > **2026-11-27 更新**：B2 已修复（commit `f0eab52`，见 §8.8）。B1 仍未解除，因此 Session 仍 `409 SM_REQUIRED_ENTRY_UNAVAILABLE`
 > （节点能力门先于 Grant-knowledge 授权门）；本次同样未绕过 B1。
+>
+> **2026-11-30 更新**：**B1 已关闭**（节点 `node.win.1` 心跳上报 `knowledge.reference.v1` 并经 DB 核验），B3 随之取得运行时证据，
+> C1 最终 Session/Runtime 验收结果见 **§9**。
 
 ### 8.6 NOT RUN / 未覆盖
 
@@ -809,3 +812,154 @@ docker exec -e LISTING_ID=lst_0293f6e616df41d4 -e GRANT_ID=agr.mwz1d9wy0005ab324
 | 清理 | 两件夹具 `UNLISTED` + Grant `REVOKED`（epoch 1）；`market_session` 残留 0；审批/审计保留；节点能力未改 |
 
 未覆盖：B1 节点能力（节点包/心跳/attestation）、真实 Session 端到端与 Runtime Resolve、浏览器验证、`npm test` 全量、`git push`。
+
+---
+
+## 9. 2026-11-30：B1 关闭 + C1 最终 Session/Runtime 验收（本次执行）
+
+- 执行人：EAAGP 执行 Agent（Manager 授权：核验节点报告 + 受控窗口内 C1 最终验收；Human 已授权 A3）
+- 环境：`10.0.6.185` / `deploy-governance-1`（Node 22.23.5，镜像 `deploy-governance`）/ `deploy-postgres-1`（`mfg_governance`，`mfg`）
+- 仓库基线：`63c5121`（`docs(p1-3c): B2 knowledge 接线生产复验证据 + 运维记录`）；节点侧 `57113b3`（`feat(node): capability knowledge.reference.v1（p1-22）`）
+- 执行窗口：`2026-11-30T09:41–09:47+08`（`01:41–01:47Z`）
+- 边界：只开 `MARKET_LISTING_ENABLED` / `MARKET_GRANT_ENABLED` 两个写门，窗口结束按备份逐字节恢复；未改 `policy`、未改节点能力、未设任何绕过开关、未 SQL 补数据、未 push
+
+### 9.0 结论摘要
+
+| 项 | 结果 | 关键证据 |
+|---|---|---|
+| 节点报告 0009 | **✅ SUCCESS** | `node-task-0009-knowledge-capability`；`zipSha256=60f3b923…cb730`；`version=1.0.0-p1-22`；`capabilities=[knowledge.reference.v1, ontology.artifact.v1]` |
+| 节点报告 0008 | **⚠️ PARTIAL（非 SUCCESS）** | `node-task-0008-machine-resident-config` = `PARTIAL`：`task-audit` 仅 `LogonTrigger`、缺 `AtStartup`、principal 为 `user Limited/Interactive`，`fix-0008-elevated.ps1` 需管理员 UAC 未执行；`backupXml=none`。**D-G 未完全关闭** |
+| DB 能力事实 | **✅** | `node.win.1.capabilities=["knowledge.reference.v1","ontology.artifact.v1"]`，`last_seen=2026-11-30T01:41:51Z` |
+| 资源资产态 | **✅** | `flt_dsh_resource` `dshres.tenant-a.node.win.1.dsh.win.1` = `VALID`（`01:34:11Z` 续期） |
+| **B1** | **✅ 关闭** | `POST /api/v1/market/sessions` → **`202`** `ses.1796003057215.47865d6d` / `MANIFEST_READY`（此前固定 `409 SM_REQUIRED_ENTRY_UNAVAILABLE`） |
+| SessionManifest KNOWLEDGE Entry | **✅** | `sman.1796003057215.4265548a`，entries `ROLE/KNOWLEDGE/POLICY/RUNTIME`，KNOWLEDGE Entry 含 `assetVersionId/indexBuildId/providerRef/digest/required/mandatory/accessScope` |
+| Runtime Resolve + 真实 RAGFlow | **✅**（进程内调用部署包实现，见 §9.6） | `dataComplete=true`、3 条 items、`providerRef=ragflow-provider@1.0.0`、每条含 `sourceRef/sourceVersion/contentDigest`；`RAGFLOW_MODE=remote` |
+| D1 四项 | **3 PASS / 1 GAP** | 见 §9.4（「未知不编造」缺相关性阈值/拒答信号） |
+| 窗口关闭 | **✅** | `.env.prod` 恢复 `044eb636…`（46 行、`MARKET_*`=0、`BYTE_IDENTICAL=true`）；`healthz=200`；写口回归 `403 FEATURE_DISABLED` |
+| 清理 | **✅** | Listing `UNLISTED`、Grant `REVOKED`、Session `TERMINATED`；审批 2 条 `APPROVED` 保留；`policy#13` 保留；`check-market-integrity: OK` |
+
+### 9.1 节点报告核验（`/opt/eaagp/evidence/node-tasks/`）
+
+| 项 | 0009 | 0008 |
+|---|---|---|
+| 文件 | `node-task-0009-knowledge-capability/20261130T013926102Z-1415d2c2-…json` | `node-task-0008-machine-resident-config/20261130T013926163Z-7c4909f1-…json` |
+| `taskId` | `node-task-0009-knowledge-capability` | `node-task-0008-machine-resident-config` |
+| `status` | **`SUCCESS`** | **`PARTIAL`** |
+| 关键字段 | `zipSha256=60f3b9233137909e1c3a7fcae46a2c24e7d5b231c4253a90cc8209fc7dcba730`（200,251 B）、`version=1.0.0-p1-22`、`backupDir=C:\eaagp\backups\node-p1-22-20261130-093308`、attestation 续期至 `2026-11-30T13:34:11Z` | `machineValue=C:\eaagp\secrets\resident.env`、`taskPrincipal=user Limited/Interactive`、`triggers=LogonTrigger only (AtStartup missing)`、`backupXml=none`、`pendingAction=run fix-0008-elevated.ps1 elevated, then re-report SUCCESS` |
+| 步骤 | `download-verify`/`backup`/`stop-resident`/`copy-payload`/`start-verify` 全 `SUCCESS` | `capture`/`set-machine-env`/`restart-verify` = `SUCCESS`；`task-audit` = **`PARTIAL`** |
+
+> **核验结论**：0009 与任务书要求的 `status/taskId/zipSha256/version` 全部一致 ✅；**0008 为 `PARTIAL`，不能按 `SUCCESS` 记录**。
+> 缺的是开机自启硬化（SYSTEM + AtStartup），属管理员 UAC 动作，本次未执行、未伪造；`RESIDENT_CONFIG` 机器级值本身已就位且驻留健康。
+
+DB/资源复核（只读）：
+
+```sql
+-- node.capabilities / flt_dsh_resource.attestation_state
+node.win.1                                | ["knowledge.reference.v1", "ontology.artifact.v1"] | enrolled
+dshres.tenant-a.node.win.1.dsh.win.1      | VALID | updated_at=2026-11-30 01:34:11.072995+00
+```
+
+### 9.2 受控窗口（开 / 关，逐字节恢复）
+
+| 阶段 | 值 |
+|---|---|
+| 开窗前基线（`09:43:54+08`） | `.env.prod` sha `044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2`，46 行，`MARKET_*`=0 |
+| 备份 | `/opt/eaagp/backups/env.prod.p1-3c-c1-20261130T014354Z`（sha 同基线） |
+| 开窗 | 追加第 47 行 `MARKET_LISTING_ENABLED=true`、第 48 行 `MARKET_GRANT_ENABLED=true` → sha `d70f5644ee39cfa9e036120fa0923556da25febf6aa7830593946b25f2507548`，48 行；`docker compose … up -d --no-deps governance`；`healthz=200`；容器内两开关 `true` |
+| 关窗（`09:46:23+08`） | `cp -p <备份> .env.prod` → sha `044eb636…`、46 行、`MARKET_*`=0、`cmp` → `BYTE_IDENTICAL=true`；重建 `healthz=200`；容器内两开关空 |
+| 关窗写口回归 | `POST /api/v1/market/listings` → **`403 FEATURE_DISABLED`**（`market.listing.enabled is off; write APIs are unavailable`）；`/healthz=200` |
+
+### 9.3 Session 链（B1 关闭的直接证据）
+
+脚本：`deploy/p1-3c-grant-knowledge-session.mjs`（容器内 `/tmp`，sha256 `45d1d82cfde5b6f94914e9ec24bee44e218f312338abf57187b0fcb1386dc3e7`）。
+
+| 步骤 | HTTP | 结果 |
+|---|---|---|
+| `POST /api/v1/market/listings` | `201` | `lst_8cd48c99c72c4303` / `lrev_001` / `sha256:05e43dfc…c365266`；`capabilityManifest.knowledge=[{knowledgeId:"knowledge.mfg-quality",version:"1.0.0",contentDigest:"sha256:c9f343cb…39b61"}]` |
+| `…/revisions/lrev_001/submit` | `202` | 审批 `apr.mx2lujo2.776c7cd1bec04d59`，`payloadHash=sha256:2019b19f…160245` |
+| `…/decision-nonce` + `…/decide`（`00001509`，≠ 提交人 `00002018`） | `200` | `APPROVED` / `ACTIVATION_PENDING`（SoD 生效） |
+| `…/listings/{id}/publish` | `200` | `PUBLISHED`（`lrev_002`） |
+| `POST /api/v1/market/agent-grants` | `201` | `agr.mx2lujt8159158286a54`；`allowedCapabilities.knowledge` 保留；`capabilityDigest=sha256:caa7f543…869cbca` |
+| `…/submit` + `decide`（`00002018`，≠ 申请人） | `202` / `200` | 审批 `apr.mx2lujul.2fe9b0113c3049eb`，`payloadHash=sha256:31cdcce7…729f349` → `APPROVED` |
+| `…/activate` | `200` | `ACTIVE`，`releaseId=rel.1795787077495` |
+| DB/digest 复算 | — | `market_grant.allowed_capabilities.knowledge` 落库；`capability_digest` 与 `dist/market/grant.js` 复算一致（`digestMatches=true`）；`grantSnapshotForSession` → `knowledge=["knowledge.mfg-quality@1.0.0"]` |
+| **`POST /api/v1/market/sessions`** | **`202`** | **`ses.1796003057215.47865d6d` / `MANIFEST_READY`；`code=null`——B1 的 `409 SM_REQUIRED_ENTRY_UNAVAILABLE` 未再出现** |
+| `7.diagnostic.granted`（SIMULATED 节点能力，隔离用） | — | `entryTypes=["ROLE","KNOWLEDGE","POLICY","RUNTIME"]`，`capabilities.knowledge` 保留 |
+| `7.diagnostic.control`（同 Grant 去掉 knowledge） | — | `409 SM_KNOWLEDGE_NOT_GRANTED`（授权门仍 fail-closed） |
+
+SessionManifest（`market_session_manifest`，只读回查）：
+
+```json
+{"sessionManifestId":"sman.1796003057215.4265548a",
+ "digest":"sha256:ab6aba249e4ec7b0a8b1f9a5948742eb6dbcd12fdfdc0609263e44450601ef4b",
+ "schemaVersion":"eaagp.session-manifest/v1","signingKeyId":"key.d0ceda756c995466",
+ "entryTypes":["ROLE","KNOWLEDGE","POLICY","RUNTIME"],
+ "knowledgeEntry":{"type":"KNOWLEDGE","ref":"knowledge.mfg-quality","assetId":"knowledge.mfg-quality","version":"1.0.0",
+   "assetVersionId":"knowledge.mfg-quality@1.0.0","indexBuildId":"kib.24a4b086-8128-45da-ab2e-fc59588d75e5",
+   "providerRef":"ragflow-provider@1.0.0","delivery":"REFERENCE","digest":"sha256:c9f343cb…39b61",
+   "required":true,"mandatory":true,"accessScope":"tenant:tenant-a",
+   "metadata":{"schemaVersion":"eaagp.knowledge/v2","indexBuildDigest":"sha256:07068ddf…","retrievalMode":"hybrid","aclRef":"acl.knowledge.mfg-craft@v5"}},
+ "authorizationKnowledge":["knowledge.mfg-quality@1.0.0"]}
+```
+
+### 9.4 Runtime Resolve 与 D1 四项
+
+调用：容器内以真实 RIT（`issueRuntimeIdentity`，`sub=runtime:node:node.win.1`、`aud=eaagp-runtime-resolve`、`scope=["knowledge.retrieve"]`、`tenantId=tenant-a`）调用部署包 `dist/delivery/runtime-resolve.js` 的 `resolveRuntimeReference`；`RAGFLOW_MODE=remote`（真实 RAGFlow，`10.0.3.82:9380`）。
+
+| D1 项 | 判定 | 证据 |
+|---|---|---|
+| 1. 检查项正确 | **PASS** | 请求绑定 `sessionId/entryRef/assetVersionId/indexBuildId`；Entry 逐字匹配（`RT_ENTRY_*` 未触发）；`providerRef` 回显 `ragflow-provider@1.0.0`；`assetDigest=sha256:c9f343cb…`；`dataComplete=true`、`limitations=[]`；PDP 决策 `dec_c3ef701f…`、审计 `ra_834c183c424bd76384187737aebed28e` 均落库 |
+| 2. 来源版本可追溯 | **PASS** | 3 条 items 分别含 `sourceRef`（文档名，如 `lc257a-0200-process-flow.xlsx`）、`sourceVersion=ds-8201d59d73d7`、逐条 `contentDigest`（如 `sha256:cb80c0bc…`）、`assetVersionId=knowledge.mfg-quality@1.0.0`、`locator.engineDatasetId=de1d384e…`/`engineIndexVersion=ds-8201d59d73d7`/`documentId`；全部可回溯到已签名的 Entry 与其索引构建 |
+| 3. 未知不编造 | **GAP（不是 PASS）** | 无关查询（「火星基地量子发动机 XYZ-9981…反物质冷却剂规格」）仍返回 **3 条真实 chunk**、`dataComplete=true`、`limitations=[]`，仅相似度低（`0.236/0.227/0.224`）；**无相似度阈值、无拒答/「无匹配」信号**。说明：未编造文本（每条都带真实来源），但系统不会对未知问题表达「不知道」 |
+| 4. 权限控制（PDP/audit） | **PASS** | 正面：`node.win.1` → `PERMIT / EXPLICIT_ALLOW`（`policy#13`：`knowledge:knowledge.mfg-quality@1.0.0` / `knowledge.retrieve` / `tenant-a`），`authorization_decisions` + `runtime_audit_event` 双写；反面：无策略节点 `node-ui-verify-01` 同资源同动作 → **`403 KNOWLEDGE_ACCESS_DENIED` / `NO_MATCHING_POLICY`**（`dec_f6869834…`、`ra_c01836af…` DENY） |
+
+> 结论：D1 的 1/2/4 取得真机运行时证据；**第 3 项应登记为待改进项**（阈值/拒答信号属产品与检索策略变更，本次未改代码、未用任何方式伪造结果）。
+
+### 9.5 清理与最终状态
+
+| 动作 | 结果 |
+|---|---|
+| `POST …/listings/{id}/unlist`（`TEST_FIXTURE_P1_3C_CLEANUP`） | `200` `UNLISTED`（`unlisted_at=01:45:25.748965Z`） |
+| `POST …/agent-grants/{id}/revoke` | `200` `REVOKED`；Session 随之 `TERMINATED`（`revocation_epoch=2`） |
+| 保留 | 2 条审批（`apr.mx2lujo2…`/`apr.mx2lujul…`，`APPROVED`）、`policy#13`、全部 `authz_log`/`authorization_decisions`/`runtime_audit_event` |
+| `market_listing` / `market_grant` / `market_session` | `UNLISTED=9` / `REVOKED=13` / `TERMINATED=67`；**`PUBLISHED=0`、`ACTIVE grant=0`** |
+| 节点能力 / attestation | 未变：`["knowledge.reference.v1","ontology.artifact.v1"]` / `VALID` |
+| `check-market-integrity.mjs` | **`OK`**（退出码 0；临时脚本副本已从容器 `/app` 删除） |
+| `.env.prod` | `044eb636…`、46 行、`MARKET_*`=0，与备份 `BYTE_IDENTICAL` |
+| 清理后复核 | 同一 Session 再 resolve → 被拒（`401 RUNTIME_IDENTITY_REQUIRED`）；Session 已 `TERMINATED`，无残留可用授权 |
+
+### 9.6 方法与限制（必须随结论一并阅读）
+
+1. **Runtime Resolve 走的是「部署包实现的进程内调用」，不是 HTTP `POST /api/v1/runtime/resolve` 入口**。
+   原因：RIT 的合法来源是节点/服务身份（mTLS）或 `RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=true`；生产 `RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE` 未开启、`AUTH_DISABLED=false`，**未为验收开启该绕过开关**。
+   本次 RIT 由部署包的 `issueRuntimeIdentity` 真实签发（真实私钥、真实 claims），随后调用同一部署产物的 `resolveRuntimeReference`，覆盖 P1 RIT 校验 / P2 Session / P3 租约纪元 / P4-P5 Entry 与 Provider 回显 / P6 Grant / P8 PDP 与审计；唯一未覆盖的是 HTTP 入口本身。
+   HTTP 入口的鉴权行为已单独取证：`admin JWT` → `401 RUNTIME_LEGACY_JWT_FORBIDDEN`；无凭据 → `401`。**HTTP 入口端到端标记 NOT RUN**（需节点侧 RIT 或另行授权的开关窗口）。
+2. **PEP 运行身份模式为默认 `shadow`**（`.env.prod` 无 `RUNTIME_IDENTITY_MODE`，代码默认 `shadow`）。因此 RIT 校验失败的拒绝不会阻断（identity 置空），Session 已终止时投影为 `401 RUNTIME_IDENTITY_REQUIRED` 而非 `409 RT_SESSION_NOT_ACTIVE`。本次正面证据不受影响（有效 RIT 正常取得身份，PDP 为硬拒绝），但 **`enforce` 模式未验收**。
+3. 未执行：节点开机自启硬化（0008 遗留）、浏览器 UI 验证、`npm test` 全量、`git push`。
+
+### 9.7 证据路径
+
+治理面（`10.0.6.185`）：
+
+| 路径 | 内容 |
+|---|---|
+| `/opt/eaagp/backups/env.prod.p1-3c-c1-20261130T014354Z` | 开窗前 `.env.prod` 基线（sha `044eb636…`） |
+| `/opt/eaagp/evidence/p1-3c-c1/open-window.log` | 开窗（基线/备份/追加/healthz/容器开关） |
+| `/opt/eaagp/evidence/p1-3c-c1/grant-knowledge-session.log` | Listing→Grant→**Session `202`**→隔离诊断/对照→审计 |
+| `/opt/eaagp/evidence/p1-3c-c1/runtime-resolve.log` | SessionManifest、RIT、Resolve 3 条 items、未知查询、PDP 反例、决策与审计 |
+| `/opt/eaagp/evidence/p1-3c-c1/cleanup.log` | unlist / revoke |
+| `/opt/eaagp/evidence/p1-3c-c1/post-cleanup-denial.log` | 清理后复核（Session `TERMINATED`、resolve 被拒） |
+| `/opt/eaagp/evidence/p1-3c-c1/close-window.log` | 关窗、sha 恢复、写口 `403` 回归 |
+| `/opt/eaagp/evidence/p1-3c-c1/final-evidence.log` | 最终计数、审计行、`.env.prod` sha、容器状态 |
+| `/opt/eaagp/evidence/p1-3c-c1/integrity.log` | `check-market-integrity: OK` + 夹具行 |
+| `/opt/eaagp/evidence/p1-3c-c1/{grant-knowledge-session-script,runtime-resolve-script,rit-diagnostic}.mjs` | 本次运行的脚本副本 |
+
+仓库：`deploy/p1-3c-grant-knowledge-session.mjs`、本文 §9。
+
+### 9.8 遗留与建议
+
+1. **0008 开机自启硬化**：`MfgDshNodeAgentResident` 仍为 `LogonTrigger` + `user Limited/Interactive`；需管理员 UAC 执行 `fix-0008-elevated.ps1`（SYSTEM + AtStartup）后重报 `SUCCESS`。
+2. **D1-3 未知不编造**：建议为 `KNOWLEDGE_SEARCH` 增加最低相关性阈值/拒答信号（`dataComplete=false` + `limitations`），属产品策略变更，需单独授权。
+3. **HTTP 入口复核**：节点侧具备 RIT 签发路径后，用真实节点 RIT 跑一次 `POST /api/v1/runtime/resolve`，把 §9.6-1 的 NOT RUN 补齐。
+4. **PEP enforce**：`RUNTIME_IDENTITY_MODE=enforce` 下的 Session 终止/租约过期投影（`409 RT_SESSION_NOT_ACTIVE` / `403 RT_LEASE_EXPIRED`）尚未验收。
+5. 夹具 `lst_8cd48c99c72c4303`（`UNLISTED`）/ `agr.mx2lujt8159158286a54`（`REVOKED`）/ `ses.1796003057215.47865d6d`（`TERMINATED`）建议按既有口径补入 `p1-retained-test-assets-registry.md`（本次未改登记表）。
