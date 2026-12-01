@@ -47,7 +47,7 @@
 |---|---|---|
 | 原始证据 | 读取 `.tmp/d1-3-review-20261130/extended-eval.jsonl`（与本机产物同源），**不信任**其内嵌 `summary` 行，逐条 query 重算 | 145 条 query + 5 条 summary + 5 条 mode.policy + 1 条 done = 156 行 |
 | 治理面证据指纹 | 只读 `sha256sum` / `ls -l` 核对 `/opt/eaagp/evidence/d1-3/extended-20261130/extended-eval.log` | **221,655 bytes**、`sha256=54e9e875482a543059664c499e6f89a02fdc36641a5bb5a02f497b01dc00f279`、`query=145`、`summary=5` —— 与文档 §2.1 **完全一致** |
-| 本机副本差异 | 本机 `extended-eval.jsonl` 为 `221,662 bytes` / `sha256=7ce39d32…` | 与治理面日志**差 7 字节**（非同一字节流）。见 §6 D8：评审人若无治理面访问权限，无法用仓库内副本复核该 sha |
+| 本机副本差异 | 本机 `extended-eval.jsonl` 为 `221,662 bytes` / `sha256=7ce39d32…` | 与治理面日志**差 7 字节**（非同一字节流）。见 §5 D9：评审人若无治理面访问权限，无法用仓库内副本复核该 sha |
 | 检索口径 | 每条 query 的 `topScore` 在 5 种模式下**完全相同**（阈值不改变分数） | 与文档 §2.4「同一批 Provider 结果」的表述一致 |
 | 复算脚本 | `.tmp/d1-3-review-20261130/qa-recompute.mjs`、`qa-threshold-sweep.mjs`（本预审新写，未入库） | 输出见 §2.2/§2.3 |
 
@@ -148,7 +148,7 @@
 
 > 注（复核期间变更）：`54fb132` 新增 ADR-0022 的 `tenant_config` 覆盖层（`governance/src/config/tenant-config.ts`，migration v64），当前**只有** `market.subscription.required` 一个键（`TENANT_CONFIG_SPECS`），**不含** `KNOWLEDGE_RELEVANCE_*`，也未改 `relevance-gate.ts`/`runtime-resolve.ts`。因此 §3「配置权威矩阵」对 D1-3 仍然成立；但若后续把 gate 迁到该层（DB 可改），矩阵需扩展为「tenant > global > default」并补 DB 只读核对（见 §5 D10）。
 
-### 3.2 测试复跑（本机，Node 24.19.0，HEAD `c274b52`）
+### 3.2 测试复跑（本机，Node 24.19.0；`c274b52` 与 `bca7719` 两次）
 
 | 命令 | 结果 | 文档记录 | 判定 |
 |---|---|---|---|
@@ -237,7 +237,7 @@ D1-3 断言的覆盖与「前置 c/e」的对应关系可核对：`无证据 →
 
 **NEEDS WORK。** 具体：
 
-1. 评审包的**事实底座是可靠的**：145 条真实检索结果可复算、数字全对、结论（`0.35` 不能全局默认）在数据上成立且可证明；生产确认 gate off 且从未在生产流量上 enforce。
+1. 评审包的**事实底座是可靠的**：145 条真实检索结果可复算、数字全对、结论（`0.35` 不能全局默认）在数据上成立且可证明；生产确认 gate off，且除 2026-11-30 校准窗口外从未 enforce。
 2. 但评审包对**自身实现的两处描述有误**（D1 非法阈值回退、D2 `invalidConfig` 可观测性），会直接影响 Human 对「配置写错的后果」和「生产可观测性」的判断；另有 D3（基线提交）与 D4（ACL 与 `NO_EVIDENCE` 混写）会误导评审与消费方实现。这 4 项都**必须在 Human 评审前修正**，属于文档级修正，不改生产。
 3. 修正 D1–D10（尤其 D1/D2）后，本预审预期可给出 **READY FOR HUMAN REVIEW**；生产启用仍应保持「暂不批准」，直到 §7.5 九项门禁全部满足（其中监控接线、Agent/UI 契约、配置级演练、HTTP 端到端均未完成）。
 4. 校准层面：若 Human 接受「只做中文直问 + 接受英文问法拒答」，`0.35` 在该资产上可用，但必须按 §7.2 设拒答率与 top score 分布告警；**任何多语言/全局启用都应先按 §2.5 补样本**，不要直接复制 `0.35`。
