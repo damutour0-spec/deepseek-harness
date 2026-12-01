@@ -7,6 +7,8 @@ import { AssetsPage } from './AssetPages'
 import { BuildsPage, ReleasesPage, RoleDefinitionsPage } from './RoleReleasePages'
 import TaskPackageStudio from './TaskPackageStudio'
 import { ApprovalsPage, AssignmentsPage, LedgerPage } from './GovernanceChainPages'
+import { SecApprovalPage } from './SecApprovalPages'
+import { FixtureListingPage } from './FixtureListingPage'
 import { FleetPage, TasksPage } from './RuntimePages'
 import DeploymentsPage from './DeploymentsPage'
 import { ToolStudio } from './ToolStudioPage'
@@ -76,6 +78,9 @@ export default function PlatformPage({
     case 'role-definitions': return <RoleDefinitionsPage onNotify={onNotify} />
     case 'role-packages': return <TaskPackageStudio onNavigate={onNavigate} onNotify={onNotify} />
     case 'approvals': return <ApprovalsPage onNotify={onNotify} />
+    // B-full：SEC 四眼（双票）真实审批页 + 固定夹具 Listing 链（只调真实治理 API，不替代后端 SoD）
+    case 'sec-approvals': return <SecApprovalPage onNotify={onNotify} />
+    case 'fixture-listing': return <FixtureListingPage onNotify={onNotify} onNavigate={onNavigate} />
     case 'grants': return <UsageGrantsPage onNotify={onNotify} />
     // P1-6：MKT 申请 / 我的订阅（最小闭环 UI）
     case 'market-apply': return <MarketApplyPage onNotify={onNotify} />

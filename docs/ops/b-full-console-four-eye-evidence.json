@@ -1,0 +1,301 @@
+{
+  "kind": "BROWSER_E2E_WITH_STUB_BACKEND",
+  "evidenceClass": "E0（浏览器 + 固定夹具后端；不是真实治理面验收）",
+  "note": "真实后端验收需两名真人按 docs/ops/four-eye-real-acceptance-card.md 操作；本脚本不断言任何生产状态。",
+  "appUrl": "http://127.0.0.1:7191/",
+  "distAssets": [
+    "assets/index-DVqt9GDl.js",
+    "assets/index-HT8vwnlJ.css"
+  ],
+  "checks": [
+    {
+      "name": "构建产物可加载（dist + 5 个导航分组）",
+      "passed": true
+    },
+    {
+      "name": "SEC 页渲染 PENDING 列表（两种 kind）",
+      "passed": true
+    },
+    {
+      "name": "列表展示 四眼进度（0/2 与 1/2）",
+      "passed": true
+    },
+    {
+      "name": "类型筛选会按 kind 重新请求",
+      "passed": true
+    },
+    {
+      "name": "筛选后 grant 审批仍在列表",
+      "passed": true
+    },
+    {
+      "name": "申请人自批：前端显示 APPROVAL_SOD_VIOLATION 且投票入口禁用",
+      "passed": true
+    },
+    {
+      "name": "详情展示 payloadHash / 申请人 / 进度",
+      "passed": true
+    },
+    {
+      "name": "点 APPROVE 先出二次确认面板（未确认前不发请求）",
+      "passed": true
+    },
+    {
+      "name": "二次确认前没有 nonce 请求",
+      "passed": true,
+      "extra": 0
+    },
+    {
+      "name": "展示 403 APPROVAL_SOD_VIOLATION 错误码与 SoD 指引",
+      "passed": true
+    },
+    {
+      "name": "展示 409 APPROVAL_PAYLOAD_MISMATCH（payloadHash 不匹配）",
+      "passed": true
+    },
+    {
+      "name": "展示 409 APPROVAL_SECOND_APPROVER_REQUIRED（换人指引）",
+      "passed": true
+    },
+    {
+      "name": "第 1 票成功：状态仍 PENDING，进度 1/2",
+      "passed": true
+    },
+    {
+      "name": "第 1 票后展示 pendingCode APPROVAL_SECOND_APPROVER_REQUIRED",
+      "passed": true
+    },
+    {
+      "name": "decide 请求已发送（nonce 之后）",
+      "passed": true
+    },
+    {
+      "name": "顺序为 decision-nonce → decide",
+      "passed": true
+    },
+    {
+      "name": "夹具页展示固定夹具事实与证据等级 E0",
+      "passed": true
+    },
+    {
+      "name": "夹具页没有作者编辑输入框",
+      "passed": true
+    },
+    {
+      "name": "创建前：提交/发布均禁用",
+      "passed": true
+    },
+    {
+      "name": "创建成功：提交审核可用",
+      "passed": true
+    },
+    {
+      "name": "提交带 expectedRevisionDigest（stub 已校验 CAS）",
+      "passed": true
+    },
+    {
+      "name": "提交后审批 PENDING：发布入口禁用",
+      "passed": true
+    },
+    {
+      "name": "夹具页没有投票按钮（投票在 SEC 页）",
+      "passed": true
+    },
+    {
+      "name": "审批 APPROVED 后发布入口放开",
+      "passed": true
+    },
+    {
+      "name": "发布成功：Listing PUBLISHED（消费审批事实）",
+      "passed": true
+    },
+    {
+      "name": "发布请求已发送到真实路径 /publish",
+      "passed": true
+    }
+  ],
+  "passed": 26,
+  "failed": 0,
+  "apiLog": [
+    {
+      "method": "GET",
+      "path": "/api/v1/runtime-instances"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/task-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/package-releases"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/roles"
+    },
+    {
+      "method": "GET",
+      "path": "/auth/me"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/roles"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING&kind=market-agent-grant"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0002"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/approvals/apr.e2e0001/decision-nonce"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/approvals/apr.e2e0001/decision-nonce"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/approvals/apr.e2e0001/decide"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/approvals/apr.e2e0001/decision-nonce"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/approvals/apr.e2e0001/decision-nonce"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/approvals/apr.e2e0001/decide"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/market/listings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/market/listings/lst_e2e0001"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/market/listings/lst_e2e0001/revisions/lrev_001/submit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "POST",
+      "path": "/__stub/approve-listing"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/market/listings/lst_e2e0001/publish"
+    }
+  ],
+  "secondVoteInStub": "true（/__stub/approve-listing 直接置 APPROVED；浏览器里没有代替 00001481 点击）",
+  "runtimeErrors": [
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)"
+  ],
+  "networkNoiseFromNegativeCases": [
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)"
+  ],
+  "jsErrors": [],
+  "screenshots": [
+    "01-sec-approvals-list.png",
+    "02-sec-approvals-sod-blocked.png",
+    "03-sec-approvals-confirm.png",
+    "04-sec-approvals-sod-403.png",
+    "05-sec-approvals-payload-mismatch.png",
+    "06-sec-approvals-second-approver.png",
+    "07-sec-approvals-first-vote.png",
+    "08-fixture-listing-initial.png",
+    "09-fixture-listing-submitted.png",
+    "10-fixture-listing-published.png"
+  ]
+}

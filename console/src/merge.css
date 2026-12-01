@@ -201,6 +201,43 @@
 .platform-empty h4, .platform-empty > div > div { color: var(--ink); font-size: 13px; font-weight: 600; }
 .platform-empty > div > div:last-child { max-width: 520px; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.6; }
 
+/* ==================== B-full：SEC 双票审批 / 固定夹具 Listing ==================== */
+.blocker-list { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; padding: 0; list-style: none; }
+.blocker-list > li { display: flex; gap: 7px; align-items: flex-start; padding: 7px 9px; border: 1px solid #ecd4cf; border-radius: 6px; background: #fff8f6; color: #8f3a30; font-size: 10px; line-height: 1.55; }
+.blocker-list > li > code { flex: none; font-family: var(--mono); font-size: 9px; color: #8f3a30; }
+
+.confirm-panel { margin: 10px 0; padding: 12px 14px; border: 1px solid #e3d8b4; border-radius: 8px; background: #fffdf3; }
+.confirm-panel .section-heading { margin-top: 0; }
+.field-stack { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; color: var(--muted); font-size: 10px; }
+
+.error-code-block { margin: 10px 0; padding: 11px 13px; border: 1px solid #ecd4cf; border-radius: 8px; background: #fff8f6; color: #8f3a30; font-size: 11px; }
+.error-code-block__head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin-bottom: 5px; }
+.error-code-block__head > code { padding: 1px 6px; border-radius: 4px; background: #f6e3df; color: #8f3a30; font: 9px var(--mono); }
+.error-code-block__head > strong { color: #6d2c24; font-size: 11px; }
+.error-code-block > p { margin: 4px 0; line-height: 1.6; }
+
+.command-feedback { margin-top: 12px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 11px; }
+.command-feedback.is-ok { border-color: #cfe4d7; background: #f5fbf7; }
+.command-feedback.is-error { border-color: #ecd4cf; background: #fff8f6; }
+.command-feedback > p { margin: 4px 0; line-height: 1.6; }
+
+.step-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; padding: 0; list-style: none; counter-reset: step; }
+.step-list > li { padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfb; }
+.step-list > li.is-done { border-color: #cfe4d7; background: #f5fbf7; }
+.step-list > li.is-ready { border-color: var(--line-strong); background: #fff; }
+.step-list > li.is-blocked { opacity: .78; }
+.step-list__head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.step-list__head > strong { color: var(--ink); font-size: 11px; font-weight: 600; }
+.step-list__index { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--line); color: var(--muted); font: 9px var(--mono); }
+.step-list > li.is-done .step-list__index { background: #cfe4d7; color: #2f6b47; }
+.step-list__endpoint { display: block; margin-top: 4px; color: var(--subtle); font: 9px var(--mono); word-break: break-all; }
+
+.fixture-banner { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; padding: 11px 13px; border: 1px solid #e3d8b4; border-radius: 8px; background: #fffdf3; color: #5c4a1f; }
+.fixture-banner > div { display: flex; flex-direction: column; gap: 3px; }
+.fixture-banner strong { font-size: 12px; }
+.fixture-banner span { font-size: 10px; line-height: 1.6; }
+.fixture-banner code { font-family: var(--mono); font-size: 9px; }
+
 @media (max-width: 1200px) {
   .kv-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 }
