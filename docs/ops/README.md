@@ -10,6 +10,7 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-01 | [sec-g1-ol-review.md](sec-g1-ol-review.md) | **G1-OL（`2c73c65`）SEC 独立复评**（PASS：L3/O-1/O-5/O-6 关闭、O-7 以应用层 NOT POSSIBLE 关闭；10/10、8/8、2/2、11/11、35/35、17/17、15/15、19/19 与 tsc 0 复跑一致；残余 R-1…R-10；四眼窗口不依赖 G1-OL；生产仍 NOT ADMITTED） |
 | 2026-12-01 | [d3-production-apply-runbook.md](d3-production-apply-runbook.md) | **D3 生产应用 runbook（PREPARED / NOT RUN）**：`deploy/d3-apply-tenant-config.sh/.mjs`（默认 dry-run、备份、写入、验证、回滚）；当前 v64/代码未部署，preflight `BLOCKED`；授权点/证据/演练计划 |
 | 2026-12-01 | [pg-password-rotation-runbook.md](pg-password-rotation-runbook.md) | **PG `POSTGRES_PASSWORD` 轮换 runbook v0.2（PREPARED / NOT RUN）**：2026-12-01 只读核对（`.env.prod` 44 键、无 `DATABASE_URL`、URL 未编码、`pg.Pool` 默认 max=10、`max_connections=100`、`pg_hba` 7 条、4 份旧 secret 副本）；口令生成/传递禁令、依赖服务与更新顺序、备份→`\password`→`.env.prod`→重建→新/旧口令 TCP 验证→读/写探针、旧口令失效确认与副本处置、回滚、AP-1..AP-6、执行前检查清单与窗口 checklist；**不含口令明文、未执行轮换** |
 | 2026-12-01 | [2026-12-01-d3-pg-readonly-baseline.md](2026-12-01-d3-pg-readonly-baseline.md) | **D3 + PG 只读基线**：v64 未应用（v63/69 条）、`tenant_config` 不存在、D3 代码未部署、全局 gate off；PG 16.16/`mfg`/scram/`pg_hba`；D3 dry-run 实测（无写入） |
