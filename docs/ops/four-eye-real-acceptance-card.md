@@ -61,7 +61,8 @@
 - 导航里的「发布审批」只处理 **PackageRelease**（`/api/v1/package-releases/*/approve`），不是 SEC 的四眼审批；
 - 全仓库 Console 源码/构建产物中没有 `/api/v1/approvals`、`decision-nonce`、`distinctApprovers`；
 - 线上 `https://eaagp.lcetron.com:4433/` 引用 `assets/index-ny_quuOf.js`（`Content-Length: 1181082`，
-  与仓库 `console/dist/index-ny_quuOf.js` 同名同尺寸），该 bundle 同样不含上述审批字符串；
+  sha256 `aa58c668ab044615371c4ef2b0e75227dca41a805c948e5e62ff1623bb9dc99e`）；对该线上文件直接检索，
+  无 `/api/v1/approvals`、`decision-nonce`、`distinctApprovers`、`sec.approval` 字符串；
 - 也没有 MKT Listing 作者页面（只有能力申请/UsageGrant/订阅等页面）。
 
 因此“两名真人在 Console 点击各投一票”在**当前发布物上不可用**。不得用脚本冒充点击、不得让 Agent
