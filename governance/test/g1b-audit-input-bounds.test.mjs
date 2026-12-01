@@ -12,12 +12,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ENDPOINT_AUDIENCE_UNROUTED_RESOURCE,
+  RUNTIME_AUDIT_QUERY_VALUE_MAX_LENGTH,
+  RUNTIME_AUDIT_REQUEST_ID_TAG_HEX_LENGTH,
   RUNTIME_AUDIT_RESOURCE_MAX_LENGTH,
   RUNTIME_AUDIT_URL_MAX_LENGTH,
+  auditRequestIdTag,
   boundAuditResource,
   boundAuditUrl,
+  boundAuditUrlDetails,
   endpointAudienceAuditResource,
   endpointAudienceAuditRouteTemplate,
+  isSensitiveAuditQueryKey,
+  isUnboundedAudienceDenialResolution,
 } from '../src/runtime-identity/audit-input.ts';
 import { resolveEndpointAudience } from '../src/runtime-identity/audience-registry.ts';
 import { RUNTIME_RESOLVE_PATH } from '../src/delivery/runtime-resolve.ts';
@@ -80,4 +86,88 @@ test('C3/L4：resource 同样有固定上限（路由 PEP 的请求体声明值�
   assert.equal(bounded.endsWith('…'), true);
   assert.equal(boundAuditResource('qms-tool:query_work_order'), 'qms-tool:query_work_order');
   assert.equal(boundAuditResource(''), null);
+});
+
+// ============================== G1-OL / O-6：query 保留/截断策略 ==============================
+
+test('O-6：敏感 query 键的值替换为 [REDACTED]，其余键按原顺序保留', () => {
+  const url = '/api/v1/runtime/resolve?token=super-secret&q=visible&access_token=abc&page=2';
+  const bounded = boundAuditUrlDetails(url);
+  assert.ok(bounded);
+  assert.equal(bounded.url, '/api/v1/runtime/resolve?token=[REDACTED]&q=visible&access_token=[REDACTED]&page=2');
+  assert.equal(bounded.queryRedacted, true);
+  assert.equal(bounded.truncated, false);
+  assert.equal(bounded.queryValuesTruncated, false);
+  assert.equal(bounded.url.includes('super-secret'), false);
+  assert.equal(bounded.url.includes('abc'), false);
+
+  // 百分号编码 / 大小写 / 分隔符变体同样命中（按解码后的规范化键名匹配）。
+  for (const key of ['%74oken', 'ACCESS_TOKEN', 'X-Amz-Signature', 'client-secret', 'password', 'apiKey', 'session_id']) {
+    assert.equal(isSensitiveAuditQueryKey(key), true, `${key} must be treated as sensitive`);
+  }
+  assert.equal(isSensitiveAuditQueryKey('q'), false);
+  assert.equal(isSensitiveAuditQueryKey('page'), false);
+  assert.equal(isSensitiveAuditQueryKey('monkey'), false, 'substring of a value is not a key match');
+  assert.equal(isSensitiveAuditQueryKey(''), false);
+});
+
+test('O-6：query 值逐项截断（64 字符）+ 整体 512 截断，标记分别上报', () => {
+  const valueBounded = boundAuditUrlDetails(`/p?q=${'y'.repeat(RUNTIME_AUDIT_QUERY_VALUE_MAX_LENGTH * 3)}`);
+  assert.ok(valueBounded);
+  assert.equal(valueBounded.queryValuesTruncated, true);
+  assert.equal(valueBounded.truncated, false);
+  assert.equal(valueBounded.url.includes('y'.repeat(RUNTIME_AUDIT_QUERY_VALUE_MAX_LENGTH + 1)), false);
+  assert.equal(valueBounded.url.endsWith('…'), true);
+
+  const totalBounded = boundAuditUrlDetails(`/${'z'.repeat(RUNTIME_AUDIT_URL_MAX_LENGTH * 2)}?q=1`);
+  assert.ok(totalBounded);
+  assert.equal(totalBounded.truncated, true);
+  assert.equal(totalBounded.url.length, RUNTIME_AUDIT_URL_MAX_LENGTH);
+  assert.equal(totalBounded.url.endsWith('…'), true);
+
+  // fragment 不进入服务端审计；空 segment 丢弃；无 query 时原样保留。
+  assert.equal(boundAuditUrlDetails('/p?q=1#frag').url, '/p?q=1');
+  assert.equal(boundAuditUrlDetails('/p?a=1&&b=2').url, '/p?a=1&b=2');
+  assert.equal(boundAuditUrlDetails('/p').url, '/p');
+  assert.equal(boundAuditUrlDetails(''), null);
+});
+
+test('O-6：脱敏在整体截断之前完成——截断不会把凭据"截回来"，也不会丢脱敏标记', () => {
+  const url = `/${'a'.repeat(RUNTIME_AUDIT_URL_MAX_LENGTH + 100)}?token=${'s'.repeat(200)}&q=1`;
+  const bounded = boundAuditUrlDetails(url);
+  assert.ok(bounded);
+  assert.equal(bounded.truncated, true);
+  // 路径本身超长 → 截断发生在?之前：标记仍保留（query 不在可见 URL 内，但已按策略处理过）。
+  assert.equal(bounded.queryRedacted, true);
+  assert.equal(bounded.url.includes('ssssss'), false);
+});
+
+// ============================== G1-OL / O-1：requestId 关联标记 ==============================
+
+test('O-1：requestIdTag 确定性、非明文、定长；非法输入为 null', () => {
+  const requestId = '6f1f1d9e-0d6a-4d5f-9a1c-2b3c4d5e6f70';
+  const tag = auditRequestIdTag(requestId);
+  assert.ok(tag);
+  assert.equal(tag, auditRequestIdTag(requestId), 'the same requestId must always produce the same tag');
+  assert.notEqual(tag, auditRequestIdTag(`${requestId}x`));
+  assert.equal(tag.length, 'rid_'.length + RUNTIME_AUDIT_REQUEST_ID_TAG_HEX_LENGTH);
+  assert.match(tag, /^rid_[0-9a-f]{32}$/);
+  assert.equal(tag.includes(requestId), false);
+  assert.equal(auditRequestIdTag('  '), null);
+  assert.equal(auditRequestIdTag(undefined), null);
+  assert.equal(auditRequestIdTag({ id: requestId }), null);
+});
+
+// ============================== G1-OL / O-5：限速作用范围 ==============================
+
+test('O-5：只有未路由 / 非规范路径的拒绝属于"行数无界"（已登记/未登记路由不参与限速）', () => {
+  const unrouted = resolveEndpointAudience({ method: 'GET', url: '/nope?q=1' });
+  const nonCanonical = resolveEndpointAudience({ method: 'POST', url: `${RUNTIME_RESOLVE_PATH}/` });
+  const registered = resolveEndpointAudience({ method: 'POST', routeTemplate: RUNTIME_RESOLVE_PATH });
+  const routeNotRegistered = resolveEndpointAudience({ method: 'GET', routeTemplate: '/api/v1/nodes' });
+  assert.equal(isUnboundedAudienceDenialResolution(unrouted), true);
+  assert.equal(isUnboundedAudienceDenialResolution(nonCanonical), true);
+  assert.equal(isUnboundedAudienceDenialResolution(registered), false);
+  assert.equal(isUnboundedAudienceDenialResolution(routeNotRegistered), false);
+  assert.equal(isUnboundedAudienceDenialResolution(null), false);
 });

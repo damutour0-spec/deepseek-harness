@@ -10,7 +10,8 @@
  *   authority.ts   签发 + 完整认证（验签 → claims → 节点/epoch → jti → 会话绑定 → scope）
  *   pep.ts         运行侧 PEP 接入（shadow/enforce + legacy JWT 策略）
  *   audience-registry.ts  G1-B 端点 → 受众注册表（全局门选唯一受众 + 启动期漂移断言）
- *   audit-input.ts SEC C3/L4 受众拒绝审计的输入边界（resource 只存模板 / requestUrl 截断）
+ *   audit-input.ts SEC C3/L4 受众拒绝审计的输入边界（resource 只存模板 / requestUrl 截断 / query 脱敏 / requestId tag）
+ *   audit-throttle.ts G1-OL O-5 未路由拒绝审计的行数窗口限速（不改变拒绝语义）
  *   routes.ts      POST token / GET keys / POST revoke
  *
  * 契约：docs/contracts/phase2-p1-runtime-identity-audit.md；ADR-0018 / ADR-0021（G1-B）。
@@ -25,4 +26,5 @@ export * from './authority.js';
 export * from './pep.js';
 export * from './audience-registry.js';
 export * from './audit-input.js';
+export * from './audit-throttle.js';
 export * from './routes.js';

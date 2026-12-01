@@ -34,6 +34,10 @@ import {
 import { issueToken as issueHumanToken } from '../src/auth-tokens.ts';
 import { buildGovernanceApp } from '../src/index.ts';
 import { RUNTIME_AUDIT_URL_MAX_LENGTH } from '../src/runtime-identity/audit-input.ts';
+import {
+  RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW,
+  resetRuntimeAudienceDenialAuditThrottle,
+} from '../src/runtime-identity/audit-throttle.ts';
 // G1-B：生产装配的端点受众注册表（RI-03 的生产级回归用真实路径常量，避免测试与路由漂移）。
 import { RUNTIME_RESOLVE_PATH } from '../src/delivery/runtime-resolve.ts';
 import { GATEWAY_MCP_CHECK_PATH } from '../src/gateway.ts';
@@ -367,6 +371,47 @@ test('G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校
   assert.equal(typeof l4.requestUrl, 'string');
   assert.ok(l4.requestUrl.length <= RUNTIME_AUDIT_URL_MAX_LENGTH, 'requestUrl must be bounded');
   assert.equal(l4.requestUrlTruncated, true);
+  // G1-OL / O-1：requestId 明文不落库，但以确定性非明文 tag 可关联。
+  assert.match(String(l4.requestIdTag ?? ''), /^rid_[0-9a-f]{32}$/);
+
+  // G1-OL / O-6：query 中的凭据必须先脱敏再落库（不是明文），并留下可查标记。
+  const redacted = await inject('/__sec-l4/q?token=super-secret-value&q=visible', token);
+  assert.equal(redacted.statusCode, 401, redacted.body);
+  const redactedDenial = (await pool.query(
+    `SELECT details FROM runtime_audit_event
+     WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND details->>'audienceGate'='endpoint-registry'
+       AND details->>'resolutionReason'='UNROUTED' AND details->>'requestUrlQueryRedacted'='true'
+     ORDER BY occurred_at DESC LIMIT 1`,
+  )).rows[0];
+  assert.ok(redactedDenial, 'O-6: query redaction must be observable in the audit row');
+  const o6 = typeof redactedDenial.details === 'string' ? JSON.parse(redactedDenial.details) : redactedDenial.details;
+  assert.equal(o6.requestUrl.includes('super-secret-value'), false, 'credentials must never be persisted in plaintext');
+  assert.equal(o6.requestUrl.includes('token=[REDACTED]'), true);
+});
+
+test('G1-OL/O-5（生产装配）：未路由受众拒绝审计按窗口限速，401 语义/错误形状不变', async () => {
+  resetRuntimeAudienceDenialAuditThrottle();
+  const token = signClaims({ aud: 'eaagp-runtime-resolve' });
+  const countRows = async () => Number((await pool.query(
+    `SELECT count(*)::int AS n FROM runtime_audit_event
+     WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND details->>'resolutionReason'='UNROUTED'`,
+  )).rows[0].n);
+  const before = await countRows();
+  const attempts = RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW + 7;
+  for (let index = 0; index < attempts; index += 1) {
+    const response = await inject(`/__g1ol/burst/${index}`, token);
+    // O-5 只限制**审计行数**，不改变拒绝：每一条仍然是 401 + 同一错误码。
+    assert.equal(response.statusCode, 401, response.body);
+    assert.equal(bodyOf(response)?.error?.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+  }
+  const after = await countRows();
+  assert.equal(
+    after - before,
+    RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW,
+    'unrouted denial audit rows must be capped per window (burst %d → %d rows)',
+    attempts,
+    RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW,
+  );
 });
 
 test('真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403', async () => {

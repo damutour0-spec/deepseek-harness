@@ -16,6 +16,7 @@
 | `PARTIAL` | 部分完成，剩余项未验收 |
 | `DEFERRED` | Human 决定暂缓，暂缓不等于通过 |
 | `OBSERVE` | 仅观察/残余风险，不阻塞、不关闭 |
+| `FIXED` | 代码/测试/文档已完成（生产未部署，不等于生产验收） |
 | `UNKNOWN` | 本次仅文档核对，无法确认生产事实，需复核 |
 
 ## 1. 总览
@@ -30,7 +31,7 @@
 | PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `UNKNOWN / 待核实` | Ops + Human | 待定 | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
 | V2-MKT | v2 工件市场链（Listing → Grant → Session → TaskRun/QMS） | `BLOCKED`（按决策 C 暂不完成） | Human（第三名审批人/例外）+ 执行 Agent | 待 Human 另行安排 | 第三名真实 active 审批人；四眼 2 票 + SoD |
 | FIXTURE | 残留夹具/测试资产（v2 尝试的 Listing/审批、保留测试资产） | `PARTIAL`（按决策 A 保留） | Manager(lead)/lead + QA + Ops | 审批 2026-12-02T01:45:20Z 自然过期；资产 2026-12-31 | 审批过期机制、API 清理能力、Human 处置决定 |
-| OBS-1/5/6/7 | G1-B SEC 观察项 O-1 / O-5 / O-6 / O-7 | `OBSERVE` | SEC + Developer | 无（不阻塞、不关闭） | 后续另立卡；不得据此宣称已关闭 |
+| G1-OL（原 OBS-1/5/6/7） | G1-B SEC 观察项 O-1 / O-5 / O-6 / O-7 + 威胁模型 L3 | `FIXED`（代码+测试+文档，2026-12-01；**未部署**；O-7 记录为 NOT POSSIBLE） | Developer | 无 | 证据：`g1-b-endpoint-audience-registry.md` §12、契约 §11.7 |
 | P1-C3 | D-G：节点 0008 Machine 级 `RESIDENT_CONFIG` + 开机任务复核 | `PARTIAL` | Human（管理员窗口）+ Manager | 2026-12-05（已临近） | 管理员 UAC 执行 `fix-0008-elevated.ps1` 并重报 SUCCESS |
 | P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `IMPLEMENTED / PROD NOT RUN`（v64 + `resolveTenantConfig` + 16/12 测试；未写生产覆盖行、未开 `required`） | Manager + Architect | 生产应用窗口待授权（原 2026-12-12） | 生产迁移/覆盖写入授权、§5 验收断言、回滚演练 |
 | P1-C5 | `PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归（unlist 正向已做） | `PARTIAL` | Developer + QA | 2026-12-05（已临近） | 需要真实 `PUBLISHED` Listing 夹具 + 受控窗口 |
@@ -62,17 +63,19 @@
 - **验收证据**：部署前后 `.env.prod` sha/行数、healthz、容器 env、`RUNTIME_IDENTITY_MODE`、抽查询响应、回滚演练耗时与结果。
 - **来源**：`g1-b-endpoint-audience-registry.md` §7 AC7/AC8、§11.5；`sec-g1-b-remediation-review.md` §12.4。
 
-### 2.3 OBS-1/5/6/7：SEC 观察项（不阻塞、不关闭）
+### 2.3 G1-OL（原 OBS-1/5/6/7）：SEC 观察项与 L3（2026-12-01 整改）
 
-| ID | 内容 | 现状 | 建议/责任 |
+| ID | 内容 | 现状 | 证据 |
 |---|---|---|---|
-| O-1 | 受众拒绝审计的 `resource` 只存模板靠调用点保证；`details` 展开顺序可被未来调用方覆盖；`requestId` 明文不落库 | 仅观察 | 统一入口接收 `resolution` 并自建 `resource`；bounded 字段最后展开；可选 `details.requestId`（SEC/Developer） |
-| O-5 | C3 只限制每行字节数，未路由拒绝的**行数**仍随请求数增长 | 仅观察（残余） | 另立卡：拒绝审计采样/限流或同 actor+unrouted 窗口聚合 |
-| O-6 | `details.requestUrl` 保留 query 前 512 字符，未脱敏（如 `?token=`/`?q=`） | 仅观察（低/隐私） | 后续对 query 键名脱敏或整体剥离 |
-| O-7 | Fastify `maxParamLength=100`：超长参数在路由器层 414，`onRequest`/受众门不执行、不产生审计行 | 仅观察（信息） | 不构成绕过（方向是拒绝）；如需覆盖，另卡在 414 分支加可观测性 |
+| L3 | 受众拒绝审计缺 `sessionId/taskId/grantId/delegatedBy`/越界 `tokenAudience` | **FIXED**：只采信「已验签 token + 请求声明 + Manifest 复核」；未验证声明不落库；越界 `aud` 记 `tokenAudience` + `tokenAudienceRegistered=false`；enforce/shadow 共用审计入口 | `g1b-audit-denial-correlation`、`p17-rit-pep` RI-03b；§12.1 |
+| O-1 | `resource` 只存模板靠调用点保证；`details` 展开顺序可被覆盖；`requestId` 明文不落库 | **FIXED**：调用点只传 `resolution`，`resource`/诊断字段由入口自建；服务端事实最后展开；`details.requestIdTag`（确定性非明文，可反查） | `g1b-audit-input-bounds`、`g1b-audit-denial-correlation`；§12.2 |
+| O-5 | 未路由拒绝**行数**随请求数增长 | **FIXED**：按 `(tenant, identity, resource)` 窗口限速（20 行/60s），超限只累加并在下一窗口首行写 `denialAggregation`；**401 不变** | `g1b-audit-denial-correlation`、`p1-7b` 生产装配；§12.3 |
+| O-6 | `details.requestUrl` 保留 query 前 512 字符、未脱敏 | **FIXED**：敏感键值 → `[REDACTED]`、其余值逐项 ≤64、整体 ≤512，标记齐全；`resource` 永不含 query | `g1b-audit-input-bounds`、`p1-7b`；§12.4 |
+| O-7 | `maxParamLength` 414 在路由器层发生、无审计行 | **NOT POSSIBLE（应用层，已实测）**：钩子/错误处理器全部不执行；`frameworkErrors` 会接管全部框架错误并改变装配方式，未采用；414 仍照常拒绝 | `g1b-o7-max-param-length`；§12.5 |
 
-- 另：O-2（记录 `requestUrlOriginalLength`）为**建议未做**；O-3/O-4 **已关闭**（2026-12-01）；O-8（`p1-runtime-resolve` runner 不退出）**未复现**，仅保留观察，不据此关闭。
-- **来源**：`sec-g1-b-remediation-review.md` §11（O-1…O-8）、§12.4；`sec-g1-b-endpoint-audience-registry.md`。
+- 另：O-2（记录 `requestUrlOriginalLength`）为**建议未做**；O-3/O-4 **已关闭**（2026-12-01）；O-8 **未复现**，仅保留观察。
+- **未部署**：`RUNTIME_IDENTITY_MODE` 维持 `shadow`，`.env.prod`/compose/生产 gate 均未改；本整改不等于生产准入。
+- **来源**：`g1-b-endpoint-audience-registry.md` §12、契约 §11.7、`sec-g1-b-remediation-review.md` §11。
 
 ## 3. 生产准入阻塞项（业务/策略）
 
