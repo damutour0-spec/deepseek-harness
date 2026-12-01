@@ -10,6 +10,7 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-01 | [four-eye-sso-readiness.md](four-eye-sso-readiness.md) | **真实四眼三人 SSO 就绪检查（T5，只读）**：三人 DB 身份/tenant-a/角色与企微可见范围均就绪；`/auth/wecom/login` 302；Console 两页在线但无 URL 路由、未登录仅数据页跳 SSO；实际登录/投票 NOT RUN；遗留 PENDING 审批需窗口前规避 |
 | 2026-12-01 | [post-p1-open-items.md](post-p1-open-items.md) | **Post-P1 未完成项清单**（C1/C4、真实四眼、D1-3 生产、D-H、PG 口令、v2 市场链、O-1/5/6/7、残留夹具、P1-C3/C4a/C5/C6；责任/依赖/状态） |
 | 2026-12-01 | [four-eye-real-acceptance-card.md](four-eye-real-acceptance-card.md) | **真实四眼验收任务卡**（§3 已更新：B-full 已交付，默认页面点击；保留旧“无 UI”事实为历史注记；E1–E11、开/关窗、回滚；真实投票 **NOT RUN**） |
 | 2026-12-01 | [four-eye-identity-00001481-2026-12-01.md](four-eye-identity-00001481-2026-12-01.md) | **00001481 身份/角色配置证据**（users active + tenant-a default + listing-reviewer/grant-approver，无 admin；上游企业微信 active；本人 SSO 待完成） |
