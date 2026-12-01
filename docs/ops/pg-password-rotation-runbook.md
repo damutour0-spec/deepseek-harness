@@ -1,8 +1,9 @@
 # PG 口令轮换 Runbook（`POSTGRES_PASSWORD` / role `mfg`）
 
-- 状态：**PREPARED / NOT RUN**（2026-12-01 增补：口令生成规范、更新顺序、执行步骤、旧口令失效确认、
-  回滚、审计点、执行前检查清单与窗口 checklist；并完成**只读**核对。**未生成、未修改、未轮换任何口令**）
-- 版本：v0.2（2026-12-01）
+- 状态：**PREPARED / NOT RUN**（2026-12-01 v0.3：Human 已同意 PG 口令轮换使用**单独维护窗口**
+  （仅窗口隔离，**执行未放行**）；补第二次只读复核（§1.5）、审计查询工具依赖（§1.2/§2.6）、
+  单独窗口排期约束（§2.7）、OBS-1/OBS-2、AP-0 与 G-9/G-10。**未生成、未修改、未轮换任何口令**）
+- 版本：v0.3（2026-12-01）
 - 日期：2026-12-01
 - 触发：任务输入表明 `POSTGRES_PASSWORD` 明文**曾在工具输出中出现**；本轮未再次读取/打印该值，
   也未确认扩散范围。按“可能已暴露”处理，轮换前先评估，轮换后旧口令立即失效。
@@ -17,8 +18,8 @@
 > **本文不包含旧口令或新口令明文，也不授权执行轮换。**
 > 轮换是生产变更：必须取得 §3 的授权、在维护窗口内由两人执行，并保留回滚口令。
 
-**快速索引**：[1 事实](#1-范围与当前事实) ·
-[2 影响/风险/生成/顺序](#2-影响与风险) ·
+**快速索引**：[1 事实](#1-范围与当前事实) · [1.5 二次复核](#15-2026-12-01t0538z-二次只读复核本次新增) ·
+[2 影响/风险/生成/顺序](#2-影响与风险) · [2.7 单独窗口](#27-单独窗口与排期约束本次新增) ·
 [3 授权](#3-授权点与前置条件) · [4 备份](#4-备份变更前) ·
 [5 步骤](#5-轮换步骤维护窗口) · [6 旧口令失效](#6-旧口令失效确认与副本处置) ·
 [7 回滚](#7-回滚) · [8 演练](#8-演练计划不触碰生产) ·
@@ -38,8 +39,8 @@
 | 消费方式 | compose 把同一值注入 `postgres` 容器环境，并拼成 governance 的 `DATABASE_URL=postgres://mfg:${POSTGRES_PASSWORD}@postgres:5432/mfg_governance`（**未做 URL 编码**，见 §2.4） |
 | 加密 | `password_encryption=scram-sha-256`（`\password` 生成 SCRAM 校验子，明文不过网） |
 | 连接面 | 容器内 socket / `127.0.0.1` / `::1` 为 **trust**；其他地址（含 compose 网络 governance → `postgres`）为 **scram-sha-256**（`pg_hba_file_rules` 7 条，见 §1.3） |
-| 数据量 | 141 MB；`public` 表 168；`schema_migrations` 69 条（2026-12-01 只读核对） |
-| 当前轮换证据 | **无**（`UNKNOWN / NOT RUN`） |
+| 数据量 | 142 MB（其中审计表 `runtime_audit_event` 35 MB / 59,204 行）；`public` 表 168；`schema_migrations` 69 条（2026-12-01T05:38Z 二次复核；首次核对为 141 MB） |
+| 当前轮换证据 | **无**（`PREPARED / NOT RUN`；窗口已同意单独开窗，执行未放行） |
 
 ### 1.2 谁在用这个口令
 
@@ -49,6 +50,7 @@
 | `postgres` 容器自身 env | 是（仅运行态） | `POSTGRES_PASSWORD` 只在**首次初始化 `pgdata`** 时用于建角色；对已有卷重建不改角色口令。重建的目的是让运行态 env 与真实口令一致，避免未来灾难恢复用旧值 |
 | 容器内 `docker exec ... psql -U mfg` | 否 | 本地 socket 为 trust；这是**救援路径**，不验证口令 |
 | 宿主运维脚本 | 否（跟随新值） | 读 `.env.prod` 新值后自动生效；服务器上现存 `check-market-integrity.mjs`、`post-p1-*.mjs` 均为一次性脚本，读 `DATABASE_URL`，须在容器内/经 `docker exec -e DATABASE_URL` 运行 |
+| 审计查询（`GET /audit/events` API、只读 SQL） | 间接 | API 走 governance 的 `pg` 连接池（同一 `DATABASE_URL`），治理面停止期间不可用（`401/502`），审计数据本身不丢；只读 SQL 走本地 trust，不受口令影响。实测（2026-12-01T05:38Z）未认证 `GET /audit/events` 返回 **401**；宿主**没有**独立审计查询客户端 |
 | node-agent / 节点 | 否（间接） | 不直连 PG，只经治理 API；治理面中断时任务轮询/上报失败，可重试 |
 | Caddy / Console 静态资源 | 否 | 不连 PG；governance 停止时反代返回 502，静态文件不受影响 |
 | nats / QMS MySQL / RAGFlow / ERP Oracle | 否 | 各自独立凭据/SecretRef，与本口令无关 |
@@ -83,6 +85,10 @@
 | 容器来源 | postgres 的 compose 标签含 `docker-compose.override.yml`，**该文件现已不存在**；但其 env 键 / 挂载（`deploy_pgdata` + `schema.sql:ro`）/ 端口（无）/ 网络（`deploy_default`）与 `docker-compose.prod.yml` **完全一致**；governance 标签只有 prod compose | 可用 prod compose 单独重建；仍列为 §12 门禁 **G-7**（重建前后比快照） |
 | 旧口令副本 | `/opt/eaagp/deploy/.env.prod.bak-*` 共 4 个（mode `664`/`664`/`600`/`644`，其中 `-p1-…` 是 `root:root 644`） | 旧值失效后仍需处置（含其他 secret，§6.3） |
 | 治理镜像 | `deploy-governance` @ `sha256:1e01f243…`；容器内 `node v22.23.5`、工作目录 `/app`、`node_modules/pg` 存在、**无 psql** | §5 Step 7.2 用 `node -e` + `pg` 做 TCP 探针；§5 Step 7.3 用 `postgres:16` 临时容器 |
+
+> 2026-12-01T05:38Z 二次复核发现两处漂移：数据量 141 → 142 MB；宿主新增 cocomao 的每日巡检 cron。
+> 另有一处待解释的整体重写（`.env.prod` mtime=ctime 2026-12-01T01:45:21Z）。详见 §1.5 的 OBS-1/OBS-2；
+> 本节“无 crontab”的旧结论以 §1.5 为准。
 
 可复跑命令（只读、不产生值）：
 
@@ -142,6 +148,49 @@ nats (无认证, 与口令无关)
 轮换顺序必须**postgres 先、governance 后**；否则 governance 会拿旧 `DATABASE_URL` 连上已被
 重建的 postgres（或反之）并在启动迁移里反复失败。完整顺序见 §2.6。
 
+### 1.5 2026-12-01T05:38Z 二次只读复核（本次新增）
+
+同一台治理面、同一只读方式（SSH + `psql -c` / `docker inspect` 键名过滤），**未读取、未记录任何口令值**。
+目的：在“窗口已同意、执行未放行”的状态下确认 §1.3 是否仍成立，并把“审计查询工具”纳入依赖面。
+
+| 项 | 本次实测 | 与 §1.3 的差异 |
+|---|---|---|
+| 容器 | postgres `Up 6 days (healthy)`；governance `Up 4 hours`、restarts=0；nats/caddy 在跑 | 无 |
+| 数据库 | 142 MB；`public` 168 表；`schema_migrations`=69；`runtime_audit_event` 35 MB / 59,204 行 | **141 → 142 MB**（审计表增长，正常） |
+| 角色 | `mfg` super=t / login=t / 无 `rolvaliduntil`；内置角色之外**只有它可登录**（其他 0 个） | 无 |
+| 加密 / pg_hba | `scram-sha-256`；7 条（local/127.0.0.1/::1 = trust；replication = trust；其余 `scram-sha-256`） | 无 |
+| 连接 | `max_connections=100`；`mfg` 连接 2（`172.18.0.4` idle + local 1） | 无 |
+| `.env.prod` | 44 键、`POSTGRES_PASSWORD` 恰好 1 行、`pw_charset=url_safe_only`、**无 `DATABASE_URL`**；mode 664、2869 B | 键/形态无变化，**但存在 OBS-1** |
+| `DATABASE_URL` | `percent=false`、`at_count=1`、`host=postgres`、`port=5432`、`db=/mfg_governance`、`user=mfg`、无 query | 无（**仍未做 URL 编码**） |
+| 连接池 | 容器内 `new Pool({ connectionString: process.env.DATABASE_URL })`；node v22.23.5、`pg` 8.23.1；**无 psql** | 无 |
+| 迁移 | `/app/scripts/migrate-and-start.mjs`、`migrate-up.mjs` 存在；容器 `Cmd=node scripts/migrate-and-start.mjs` | 无 |
+| 健康 | 内网 `healthz=200`；`long_tx=0`；`lock_waiters=0` | 无 |
+| 审计查询 | `GET /audit/events` 未认证返回 **401**（需登录；读路径使用 governance 的 `pool`）；宿主**无**独立审计查询客户端 | 新增事实（§1.2/§2.6） |
+| 宿主消费者 | **cocomao crontab 存在**：`0 9 * * * bash /opt/eaagp/deploy/healthcheck.sh >> /opt/eaagp/logs/health.log 2>&1` | **推翻 §1.3“无 crontab”**（OBS-2） |
+| `healthcheck.sh` | 只做 `compose ps` / 两个 healthz / 磁盘 / 证书到期 / 企微连通；**不连 PG、不打印口令值**，但会 `--env-file .env.prod` | 新增事实 |
+| 镜像 | postgres `sha256:dd2bf3ce2dc8`、governance `sha256:1e01f243…` | 无 |
+| 备份目录 | **无** `/opt/eaagp/backups/pg-rotation-*`（轮换尚未开始） | 无 |
+| 磁盘 | 根分区 195G、可用 169G（10%） | 无 |
+
+**OBS-1（开窗前必须解释）：`.env.prod` 在 2026-12-01T01:45:21Z 被整体重写。**
+`stat` 显示 `mtime == ctime == 2026-12-01 09:45:21 +0800`（大小仍 2869 B、44 键、权限仍 664）；
+`sha256` 前 12 位为 `044eb6363c05`，与现存 4 份 `.env.prod.bak-*`（`acc01431f19e` ×2 /
+`21082fd9df0a` / `e9b095c5235e`）**都不同**。本轮**没有读值**，无法判断改的是哪个键；这既可能是
+一项未登记的正常变更，也可能是异常写入。处理：
+
+- 由 AP-1 负责人在开窗前书面说明来源，并在台账登记；
+- 窗口 T-0 的 `ENV_SHA_BEFORE` 必须取**当时**的 sha256，**不要**用本文的 `044eb636…` 当基线；
+- 若无法解释，视为“来源不明的生产配置写入”，按 C 类安全事件先行排查，暂不开窗。
+
+**OBS-2（排期/权限影响）：宿主存在每日巡检 cron。**
+cocomao crontab：`0 9 * * * bash /opt/eaagp/deploy/healthcheck.sh >> /opt/eaagp/logs/health.log 2>&1`。
+该脚本以 cocomao 身份执行 `docker compose --env-file .env.prod ps`，因此：
+
+- 若窗口跨越本地 09:00，会与巡检重叠 → 建议避开整点，或经 AP-1 临时注释该 cron（窗口后恢复）；
+- 若 §5 Step 5 选方案 C（`root:root 600`），cron 会读不到 `.env.prod` 而**静默失败**
+  （`health.log` 出现 permission denied）；选 C 必须同时把 cron 改成 `sudo -n` 包装或迁到 root crontab；
+- 巡检**不**连接 PostgreSQL，口令轮换不影响其判断语义（它只反映 compose 状态/healthz/证书）。
+
 ## 2. 影响与风险
 
 ### 2.1 可用性
@@ -154,6 +203,9 @@ nats (无认证, 与口令无关)
 - `restart: unless-stopped`：口令错时 governance 会不断重启，日志会刷 `28P01`；`RestartCount` 是重要证据。
 - 进行中的 Session/TaskRun 可能收到 5xx 或超时；恢复后按幂等/重试语义继续；**不修改业务数据**。
 - `/healthz` 是静态端点，**200 不代表数据库可用**；不能用它作为唯一验证。
+- 审计查询（`GET /audit/events`）在 governance 停止/重建期间不可用（401/502）；审计写入随 API 一起暂停，
+  **数据不丢**，恢复后照常追加。只读 SQL（本地 trust）不受影响。
+- 每日 09:00（本地）有 cocomao 的巡检 cron（§1.5 OBS-2）；窗口跨越整点时注意与它重叠。
 - 所有 `docker compose` 命令必须带 `--env-file .env.prod`；漏掉会因
   `${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}` 直接报错（fail-closed，但会打断窗口节奏）。
 - 不要用 `docker compose down` / `-v`：会拆网络、停 caddy，甚至误删卷。
@@ -163,7 +215,7 @@ nats (无认证, 与口令无关)
 - 轮换后旧口令立即失效；这是对“明文曾出现在工具输出”的唯一有效止损。
 - 旧口令仍可能存在于：历史终端滚动、聊天/工单、日志、备份、`docker inspect` 输出、shell history、
   其他机器的 `.env`。**轮换不能清理这些副本**，只能让旧值失效（副本处置见 §6.3）。
-- 服务器上现存 4 个 `.env.prod.bak-*`（其中 2 个组/其他可读：`664`、`root:root 644`）含旧口令
+- 服务器上现存 4 个 `.env.prod.bak-*`（其中 **3 个**组/其他可读：`664`、`664`、`root:root 644`）含旧口令
   与其他 secret；轮换后按 AP-6 处置（§6.3），不要留着当“历史”。
 - 不要把新/旧口令写入仓库、文档、工单、聊天、命令参数、`docker run -e`、`docker inspect` 输出。
 - `docker inspect`（整体）会显示容器 env（含 `POSTGRES_PASSWORD`）；`docker compose config` 会展开 secret。
@@ -172,6 +224,8 @@ nats (无认证, 与口令无关)
   开启 `log_statement` 时的服务端日志）。因此**必须用 `\password`**（§5 Step 4）。
 - 当前 `.env.prod` 权限 **664**、compose **666**（属主 `cocomao`）。这是已记录加固项；
   轮换窗口可顺带收紧，但需 AP-1 明确批准，且**要保持 cocomao 的运维脚本仍可读**（见 §5 Step 5 的所有权选项）。
+  新增约束（§1.5 OBS-2）：cocomao 的每日巡检 cron 会用 `--env-file .env.prod`，改为 `root:root 600`
+  会让它静默失败——要么选方案 A/B，要么同窗改 cron。
 
 ### 2.3 数据
 
@@ -249,7 +303,8 @@ printf '%s' "$NEW_PASSWORD" | grep -qE '^[A-Za-z0-9_-]{32,}$' \
 | 节点 / node-agent | 间接（只调 API） | 不动 | — | API 5xx 时任务失败，可重试 |
 | QMS MySQL / RAGFlow / ERP Oracle | 否（各自 SecretRef） | 不动 | — | 不受影响 |
 | 宿主一次性脚本 | 读容器 env 或本地 trust | 不动（自动跟随新值） | — | 不受影响 |
-| 备份/巡检 | 否（`healthcheck.sh` 不连 PG） | 不动 | — | 不受影响 |
+| 审计查询（`GET /audit/events`） | 间接（governance 的 `pg` 池） | 不动 | — | 治理面停止期间不可用；恢复后自动跟随新 `DATABASE_URL` |
+| 备份/巡检（`healthcheck.sh`，cocomao cron 每日 09:00） | 否（不连 PG，只 `compose ps`/healthz/证书） | 不动 | — | 不受口令影响；但**受 `.env.prod` 权限变更影响**（OBS-2） |
 
 **强制顺序：**
 
@@ -269,20 +324,40 @@ printf '%s' "$NEW_PASSWORD" | grep -qE '^[A-Za-z0-9_-]{32,}$' \
 **不能先动 governance**：它的 `DATABASE_URL` 里带旧值；若先重建 governance 再改 postgres，
 中间态是“新 env 旧口令”，迁移必失败（`28P01`）。
 
+### 2.7 单独窗口与排期约束（本次新增）
+
+Human 已于 2026-12-01 同意为 PG 口令轮换**单独开窗**（不与 D3 生产应用、代码部署、迁移、
+真实四眼验收同窗）。这是**窗口隔离授权**，**不是执行放行**：`\password`、改 `.env.prod`、重建容器
+仍需 §3 的 **AP-0** 单独放行。本文写作时**未指定具体时段**。
+
+| 约束 | 要求 |
+|---|---|
+| 窗口形态 | 独立维护窗口，只做本 runbook；同窗不得合并任何其他生产变更 |
+| 建议时长 | 45–60 min（变更 20–30 min + 验证 10–15 min + 回滚余量） |
+| 时间 | 由 AP-1 指定具体日期/时段；避开 2026-12-02 真实四眼验收、每日本地 09:00 巡检、任何迁移窗口 |
+| 互斥 | D3 配置行、D3 代码部署、迁移发布、四眼验收窗口（R6） |
+| 参与人 | 操作人 + 见证人（AP-3）；同一时间最多 2 人在终端操作 |
+| 通知 | 值班/业务/节点侧；写明治理面 1–3 min 不可用、恢复判据与回滚联系人 |
+| 前置 | §12 全绿（含 G-9/G-10、OBS-1 已书面解释）才可开窗 |
+| 收窗 | AP-4 依据 §5 Step 7.8 + §6 判定；证据入 `$BK` 并 600 |
+
 ## 3. 授权点与前置条件
 
-| 授权点 | 谁批准 | 内容 |
-|---|---|---|
-| **AP-1** | Human（生产负责人） | 批准轮换原因、维护窗口、影响范围、`.env.prod` 权限方案（§5 Step 5 三选一）、是否同时收紧 compose 权限 |
-| **AP-2** | 密码保管人 | 生成 32+ 字符 URL-safe 随机新口令，写入密码库；旧口令保留至回滚截止 |
-| **AP-3** | Ops + 见证人 | 两人执行：一人操作、一人核对命令与输出；禁止第三人旁观录屏 |
-| **AP-4** | Human / 值班负责人 | 验证通过后关闭窗口；失败时批准回滚；是否允许“业务读写 API”验证 |
-| **AP-5** | Human + DBA + SEC | 仅在口令彻底丢失/无法回滚等异常时，批准更激进的恢复（如本地 trust 重置） |
-| **AP-6** | Human + SEC | 批准旧口令副本处置（`.env.prod.bak-*` 4 份、轮换备份目录 `env.prod.before`、终端/工单历史） |
+| 授权点 | 谁批准 | 状态（2026-12-01） | 内容 |
+|---|---|---|---|
+| **AP-0** | Human（生产负责人） | **未获** | 执行放行：明确“可以开始轮换”的指令。在此之前只允许准备与只读核对；本文所有 Step 3–6 命令**不得执行** |
+| **AP-1** | Human（生产负责人） | **窗口已获（仅隔离，2026-12-01）** | 同意单独维护窗口（§2.7）；仍需批准轮换原因、具体时段、影响范围、`.env.prod` 权限方案（§5 Step 5 三选一）、是否同时收紧 compose 权限 |
+| **AP-2** | 密码保管人 | 未获 | 生成 32+ 字符 URL-safe 随机新口令，写入密码库；旧口令保留至回滚截止 |
+| **AP-3** | Ops + 见证人 | 待窗口 | 两人执行：一人操作、一人核对命令与输出；禁止第三人旁观录屏 |
+| **AP-4** | Human / 值班负责人 | 待窗口 | 验证通过后关闭窗口；失败时批准回滚；是否允许“业务读写 API”验证 |
+| **AP-5** | Human + DBA + SEC | 备用 | 仅在口令彻底丢失/无法回滚等异常时，批准更激进的恢复（如本地 trust 重置） |
+| **AP-6** | Human + SEC | 待窗口 | 批准旧口令副本处置（`.env.prod.bak-*` 4 份、轮换备份目录 `env.prod.before`、终端/工单历史） |
 
 前置条件（全部满足才可开始；逐项见 §12）：
 
-- [ ] AP-1 窗口已批准；避开 2026-12-02 真实四眼验收、D3 生产应用、任何迁移/发布窗口；
+- [ ] **AP-0 已放行**（明确“可以开始轮换”）；AP-1 已同意单独窗口（2026-12-01）**且已指定具体时段**（§2.7）；避开
+      2026-12-02 真实四眼验收、D3 生产应用、任何迁移/发布窗口与本日 09:00 巡检；
+- [ ] OBS-1（`.env.prod` 01:45Z 整体重写）已由 AP-1 书面解释并登记；
 - [ ] 新口令已在密码库（AP-2）；**旧口令仍可取用**（回滚必需）；
 - [ ] 全库备份完成并验证（§4）；
 - [ ] `.env.prod` 与 compose 已备份（600），sha256 已记录；
@@ -339,7 +414,7 @@ SELECT 'pw_hash_fp='||substr(encode(sha256(rolpassword::bytea),'hex'),1,12) FROM
 
 验收：dump 以 `PGDMP` 开头、大小 > 1 KiB、`toc` 非空（`sudo wc -l "$BK/mfg_governance.toc"`）；
 `before.sha256` 与 `baseline.txt` 已记录；`container-config.before.txt` 非空。
-备份包含业务数据与旧口令，按生产秘密管理；不复制到操作端本地。磁盘：数据库 141 MB，
+备份包含业务数据与旧口令，按生产秘密管理；不复制到操作端本地。磁盘：数据库 142 MB，
 当前根分区可用 ~169 GB，余量充足。
 
 ## 5. 轮换步骤（维护窗口）
@@ -376,6 +451,19 @@ sudo sha256sum /opt/eaagp/deploy/.env.prod /opt/eaagp/deploy/docker-compose.prod
 
 记下 `pw_hash_fp`（旧值指纹，`OLD_HASH_FP`）与 `.env.prod` 的 sha256 前 12 位（`ENV_SHA_BEFORE`）。
 **基线必须与 §4 一致**（`migrations=69`、`long_tx=0`、`healthz=200`），否则停止。
+
+再补两项只读检查（不产生值）：
+
+```bash
+# 巡检 cron：窗口若跨越本地 09:00，需 AP-1 决定临时停用/避让（OBS-2）
+crontab -l
+
+# 审计查询面：401/200 都正常，5xx 才异常（走 governance 的 pg 池）
+curl -s -o /dev/null -w 'audit_events=%{http_code}\n' http://127.0.0.1:8080/audit/events
+```
+
+若 `.env.prod` 的 `mtime`/`ctime` 与上次记录不同（参见 §1.5 OBS-1），**先解释来源再继续**；
+`ENV_SHA_BEFORE` 必须取本次实测值，不要照抄历史的 `044eb636…`。
 
 > 可选（强烈建议在 D-1 先试一次）：用 §7.2 的探针命令对**当前**口令跑一次 `SELECT 1`，
 > 确认 `node -e` + `pg` 探针在 governance 容器里可用（只读，多一条连接，随后关闭）。
@@ -447,7 +535,12 @@ sudo docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -t -A 
 |---|---|---|
 | **A（推荐）** | 保留 `cocomao:cocomao`，mode 收紧到 `600` | 访问模型不变，仅去组/其他读；脚本照常 |
 | B | `root:cocomao` + `640` | cocomao 可读，root 拥有；脚本照常 |
-| C | `root:root` + `600` | 最严；所有 `--env-file`/`grep` 调用需 `sudo` 包装（含 `healthcheck.sh`） |
+| C | `root:root` + `600` | 最严；所有 `--env-file`/`grep` 调用需 `sudo` 包装（含 `healthcheck.sh` **及其每日 cron**） |
+
+> **方案 C 的额外代价（2026-12-01 复核新增）**：cocomao 的每日巡检 cron 会 `cd /opt/eaagp/deploy` 并
+> `docker compose --env-file .env.prod ps`；改成 `root:root 600` 后它以 cocomao 身份读不到文件，
+> `health.log` 会持续出现 permission denied（静默失败，不告警）。选 C 必须同窗把 cron 改成
+> `sudo -n bash ...` 或迁到 root crontab，并纳入 AP-1 批准范围；否则选 A（推荐）或 B。
 
 保存为 `/tmp/set_pg_password.py`（**脚本本身不含 secret**），从 stdin 读值、原子替换、保留属主/权限：
 
@@ -840,6 +933,8 @@ SELECT 'conns_before_alter='||count(*) FROM pg_stat_activity
 | P14 | 只读核对（§1.3）时间/命令/结果 | 本文 + 台账 |
 | P15 | 回滚（如发生）时间/原因/反向验证 | 台账 |
 | P16 | 旧口令副本处置（AP-6） | 台账 |
+| P17 | OBS-1 解释：`.env.prod` 01:45Z 整体重写来源（AP-1 书面说明） | 工单 + `stat`/sha256 输出（不含值） |
+| P18 | OBS-2 处置：巡检 cron 与窗口/权限方案的一致性（含窗口跨越 09:00 时的停用/恢复记录） | `crontab -l` + `health.log` 片段 |
 
 ### 9.2 轮换台账模板（不写明文）
 
@@ -870,7 +965,10 @@ SELECT 'conns_before_alter='||count(*) FROM pg_stat_activity
 
 ## 11. 当前 NOT RUN 声明
 
+- 窗口：**已获 Human 同意（单独窗口，2026-12-01；§2.7）**，具体时段**未指定**；
+  **执行放行（AP-0）未获** → 本轮仍 **NOT RUN**；
 - 只读核对（§1.3）：**DONE**（2026-12-01；仅查询，无写入、无值读取/记录）；
+- 二次只读复核（§1.5）：**DONE**（2026-12-01T05:38Z；仅查询；发现 OBS-1/OBS-2）；
 - 口令生成/读取/打印：**NOT RUN**（本轮未读取 `.env.prod` 的值）；
 - `ALTER ROLE` / `\password`：**NOT RUN**；
 - `.env.prod` / compose 修改、容器重建：**NOT RUN**；
@@ -883,19 +981,22 @@ SELECT 'conns_before_alter='||count(*) FROM pg_stat_activity
 
 **授权与人员**
 
-- [ ] AP-1 窗口/范围/权限方案（A/B/C）书面批准，避开 D3、四眼、发布/迁移窗口；
+- [ ] **AP-0** 执行放行（“可以开始轮换”）已获；**AP-1** 已同意单独窗口（2026-12-01）并**指定具体时段**、
+      范围、权限方案（A/B/C）书面批准，避开 D3、四眼、发布/迁移窗口与本日 09:00 巡检；
 - [ ] AP-2 新口令已在密码库，`NEW_FP` 已登记；**旧口令可取**（回滚必需）；
 - [ ] AP-3 操作人 + 见证人、AP-4 关窗/回滚决策人、AP-5/AP-6 联系方式确定；
 - [ ] 维护通知已发（业务/值班/节点侧），窗口时长与不可用预期写清。
 
-**只读复核（开窗前 24h 内重跑 §1.3）**
+**只读复核（开窗前 24h 内重跑 §1.5，含 §1.3 命令）**
 
 - [ ] `.env.prod` 44 键、`POSTGRES_PASSWORD` 1 行、无 `DATABASE_URL`；
 - [ ] `pw_charset=url_safe_only`、长度 ≥32；
-- [ ] `migrations=69`；`public` 表 168；`market_session` 72 行；
+- [ ] `migrations=69`；`public` 表 168；`market_session` 72 行；`dbsize` 与 §1.5 同量级（~142 MB）；
 - [ ] `long_tx=0`、`lock_waiters=0`、governance `RestartCount=0`、postgres `healthy`；
-- [ ] `healthz=200`；pg_hba 与 §1.3 一致（trust 仅 local/loopback/replication）；
-- [ ] `.env.prod`/compose 的 mode/sha256 与 §1.3 记录一致（否则先解释差异）。
+- [ ] `healthz=200`；pg_hba 与 §1.5 一致（trust 仅 local/loopback/replication）；
+- [ ] 审计查询面 `GET /audit/events` 返回 401/200（非 5xx）；
+- [ ] `.env.prod`/compose 的 mode/sha256 与 §1.5 记录一致（否则先解释差异）；
+- [ ] **OBS-1**：`.env.prod` 的 `mtime`/`ctime` 未再出现无法解释的变化；01:45Z 那次重写已有 AP-1 书面说明（P17）。
 
 **门禁（G-x）**
 
@@ -906,7 +1007,9 @@ SELECT 'conns_before_alter='||count(*) FROM pg_stat_activity
 - [ ] **G-5** 探针可用：`postgres:16` 本地镜像存在、governance 容器内 `pg` 模块可用；
 - [ ] **G-6** 非生产演练（§8.2）已完成，命令/耗时/坑已修正；
 - [ ] **G-7** override 漂移已解释：postgres 容器配置与 prod compose 一致（R9），重建后必须 diff 快照；
-- [ ] **G-8** 密码库可取新旧值；回滚截止时间已定（建议 T+7d）。
+- [ ] **G-8** 密码库可取新旧值；回滚截止时间已定（建议 T+7d）；
+- [ ] **G-9** OBS-1 已解释：`.env.prod` 01:45:21Z 整体重写的来源有 AP-1 书面说明；T-0 的 `ENV_SHA_BEFORE` 已重取（P17）；
+- [ ] **G-10** OBS-2 已处置：巡检 cron 与权限方案一致（选 C 时 cron 已改 `sudo -n`/root），且窗口避开 09:00（P18）。
 
 **环境与观察**
 
@@ -919,9 +1022,11 @@ SELECT 'conns_before_alter='||count(*) FROM pg_stat_activity
 **T-60m**
 
 - [ ] 重跑 §5 Step 0，结果与 §12 复核一致；
+- [ ] 确认 AP-0 已放行、本窗口为**单独窗口**（无其他变更加入）；
 - [ ] 确认无部署/迁移在跑；无长事务；`pg_stat_activity` 无异常客户端；
+- [ ] `crontab -l` 已确认；窗口与本地 09:00 巡检不重叠（或已按 AP-1 临时停用，见 OBS-2）；
 - [ ] 备份（§4）已完成并在 T-0 前重新确认 dump 完整；
-- [ ] 新/旧口令均已在密码库可取；`NEW_FP`、`OLD_HASH_FP`、`ENV_SHA_BEFORE` 写在台账。
+- [ ] 新/旧口令均已在密码库可取；`NEW_FP`、`OLD_HASH_FP`、`ENV_SHA_BEFORE`（T-60m 实测值）写在台账。
 
 **T-0（逐项勾选，记录时间/操作人/见证人）**
 
@@ -949,6 +1054,8 @@ SELECT 'conns_before_alter='||count(*) FROM pg_stat_activity
 
 - [ ] 台账填完（§9.2），证据归档到 `$BK` 并 600；
 - [ ] 旧口令副本按 AP-6 处置并记录（P16）；
+- [ ] 若窗口内临时停用巡检 cron，已恢复并验证下一次 09:00 正常（P18）；
+- [ ] OBS-1/OBS-2 的说明与处置已归档（P17/P18）；
 - [ ] 窗口关闭通知已发；业务侧确认恢复；
 - [ ] 观察 24h：governance 无 `28P01`、`RestartCount` 稳定、healthz 正常；
 - [ ] 如回滚：记录原因与下次重试计划，旧口令按“已泄露”处理，尽快另排轮换。
@@ -959,3 +1066,4 @@ SELECT 'conns_before_alter='||count(*) FROM pg_stat_activity
 |---|---|
 | 2026-12-01 | 首版：范围/影响/备份/轮换/验证/回滚/授权点/演练；生产 NOT RUN；不含任何口令明文 |
 | 2026-12-01 | v0.2：新增口令生成与传递禁令（§2.5）、依赖服务与更新顺序（§2.6）、连接配置/URL 编码/连接池结论（§1.4）、2026-12-01 只读核对（§1.3）、旧口令失效确认与副本处置（§6）、SecretRef 边界（§5 Step 5b）、执行前检查清单（§12）、窗口 checklist（§13）；补充 R9–R14；**仍不含任何口令明文，轮换仍 NOT RUN** |
+| 2026-12-01 | v0.3：记录 Human 已同意**单独窗口**（§2.7、AP-1 状态；执行仍待 AP-0）；新增 05:38Z 二次只读复核（§1.5，含 OBS-1 `.env.prod` 01:45Z 整体重写、OBS-2 每日 09:00 巡检 cron）、审计查询工具依赖（§1.2/§2.6）、方案 C 与 cron 冲突、G-9/G-10、P17/P18、Step 0 与窗口 checklist 增项；**未生成/未修改/未轮换口令，未改 `.env.prod`，未重启任何服务** |

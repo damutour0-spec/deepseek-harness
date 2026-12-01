@@ -28,7 +28,7 @@
 | FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | `READY / NOT RUN` | Human（窗口）+ `00002018`/`00001509`/`00001481` 三名真人 | 待 Human 定窗（建议 ≤60 分钟） | 两名审批人同时在线、三人独立 SSO 会话、受控窗口 |
 | D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端 |
 | D-H | ERP SSH 口令轮换 + SecretRef 更新 | `NOT RUN` | Human/ERP 管理员 + Manager | 2026-12-12（P1-C4c） | ERP 侧排期、维护窗口、连通性/审计验证 |
-| PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `UNKNOWN / 待核实` | Ops + Human | 待定 | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
+| PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `PREPARED / NOT RUN`（窗口已同意，执行未放行） | Ops + Human | 单独窗口已同意（2026-12-01，时段待定） | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
 | V2-MKT | v2 工件市场链（Listing → Grant → Session → TaskRun/QMS） | `BLOCKED`（按决策 C 暂不完成） | Human（第三名审批人/例外）+ 执行 Agent | 待 Human 另行安排 | 第三名真实 active 审批人；四眼 2 票 + SoD |
 | FIXTURE | 残留夹具/测试资产（v2 尝试的 Listing/审批、保留测试资产） | `PARTIAL`（按决策 A 保留） | Manager(lead)/lead + QA + Ops | 审批 2026-12-02T01:45:20Z 自然过期；资产 2026-12-31 | 审批过期机制、API 清理能力、Human 处置决定 |
 | G1-OL（原 OBS-1/5/6/7） | G1-B SEC 观察项 O-1 / O-5 / O-6 / O-7 + 威胁模型 L3 | `FIXED`（代码+测试+文档，2026-12-01；**未部署**；O-7 记录为 NOT POSSIBLE） | Developer | 无 | 证据：`g1-b-endpoint-audience-registry.md` §12、契约 §11.7 |
@@ -113,13 +113,13 @@
 - **证据**：轮换记录（时间/操作人/凭据类型/新旧值 sha256 前 12 位，不写明文）、连通性/审计验证、回滚截止。
 - **来源**：`p1-rollout-plan-d-d-to-d-j.md` §5；`post-p1-task-cards.md` P1-C4c；`p0-7-deploy-runbook.md` §12.2。
 
-### 4.2 PG-PWD：生产 Postgres 口令轮换（待核实）
+### 4.2 PG-PWD：生产 Postgres 口令轮换（PREPARED / NOT RUN）
 
-- **现状**：`UNKNOWN / 待核实`。本次只做文档核对，**未登录生产验证当前口令强度，也未找到生产 PG 口令轮换的执行记录**；`docs/验收环境准备-2026-11-16.md` 中的 `mfg/mfg` 是本地验收示例，**不得据此推断生产**。
+- **现状**：`PREPARED / NOT RUN`。2026-12-01：runbook v0.3 已就绪（[pg-password-rotation-runbook.md](pg-password-rotation-runbook.md)）；Human 已同意使用**单独维护窗口**（仅窗口隔离，**执行未放行**、未指定时段）。未登录生产验证当前口令强度，也未找到生产 PG 口令轮换的执行记录；`docs/验收环境准备-2026-11-16.md` 中的 `mfg/mfg` 是本地验收示例，**不得据此推断生产**。开窗前需先解释 runbook §1.5 的 **OBS-1**（`.env.prod` 于 2026-12-01T01:45:21Z 被整体重写，来源未登记）。
 - **为什么列入**：生产准入前应对数据库口令做一次显式加固/确认；若已轮换，应补台账与证据，避免“以为轮换过”。
 - **依赖/责任**：Ops + Human；维护窗口；`.env.prod` 与 compose 双人变更；先备份并记录回滚点；重建 `deploy-postgres-1`/`deploy-governance-1` 后验证 healthz、连接、读写 smoke、迁移状态不变；**不得**在文档/日志写明文口令。
 - **验收**：轮换台账（只记 sha256 前 12 位）、变更前后 `.env.prod` sha/行数、healthz、连接/读写验证、回滚点；如确认已轮换，补“已轮换”证据并关闭。
-- **来源**：本次 T4 文档核对（**无执行证据**）；`云服务器部署-C方案-2026-11-17.md`（口令要求）、`验收环境准备-2026-11-16.md`（仅本地示例）。
+- **来源**：`pg-password-rotation-runbook.md`（v0.3，只读核对，含 OBS-1/OBS-2）；本次 T4 文档核对（**无执行证据**）；`云服务器部署-C方案-2026-11-17.md`（口令要求）、`验收环境准备-2026-11-16.md`（仅本地示例）。
 
 ## 5. Post-P1 技术收口
 
