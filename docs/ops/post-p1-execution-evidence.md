@@ -1548,3 +1548,68 @@ cd 'E:\work\deepseek harness\governance'
 - 下一步：Human 窗口执行卡 0011 → 回传 0011 报告 → 受控绑定 v2 Release 验证真机激活 →
   再评估 v2 构建策略的生产准入。
 
+## 16. 2026-12-01：v2 工件 Release + tenant-a 真机激活（本次执行）
+
+- 执行人：EAAGP 执行 Agent（Human 授权：安排 v2 工件 Release + tenant-a 受控真机激活；**不涉生产准入**）
+- 仓库基线：`2f3fb5d`（`feat/eaagp001-ontology-skill`）
+- 环境：治理面 `10.0.6.185`，`deploy-governance-1`（image `1e01f243…`，Node 22.23.5）、`deploy-postgres-1`（`mfg_governance`）；
+  节点 `node.win.1`（包 **1.0.0-p1-24**，能力未变）
+- 详细证据：[`p1-ba-kd-v2-activation.md`](p1-ba-kd-v2-activation.md)
+
+### 16.1 结论
+
+| 项 | 结果 |
+|---|---|
+| v2 工件 → 评估 → PackageRelease → 状态机 → ReleaseManifest → verify | **PASS** |
+| 受控窗口（`MARKET_LISTING_ENABLED` + `MARKET_GRANT_ENABLED`）开/关与 `.env.prod` 逐字节恢复 | **PASS** |
+| 节点激活 v2 工件（`observed_digest=sha256:704f7be9…`） | **PASS**（21.0s，`ready`） |
+| 同节点切回历史 v1 工件（`sha256:2bbf8084…`） | **PASS**（27.1s，`ready`） |
+| Listing/Grant/Session/TaskRun（tenant-a） | **BLOCKED**（四眼 2 票 + 仅 2 个 active 身份 + SoD；未绕过） |
+
+### 16.2 关键事实
+
+| 项 | 值 |
+|---|---|
+| 工件 | `ba.p1bakd.1796019003116.knowledgetool`；`sha256:704f7be9d50710f4c305011143e2a9057d623283c5a44a2bd89429e403abf538`；marker `eaagp.build-content-digest/v2` |
+| 评估 | `evr.1796089372536` / `passed`；closure knowledge+tools 均 `passed` |
+| Release | `rel.1796089372559` / `ACTIVE`（revision 6）；`ed25519` / `key.00b0ae8b8f0946d0`；digest `704f…` |
+| Manifest | `rmf.1796089372663.43375049`；`ROLE,TOOL,KNOWLEDGE,POLICY,RUNTIME`；`releaseContentDigest=704f…`；`digestBound=true`、`signatureValid=true` |
+| 真机激活 | `asg.1795750681335`：v2 `observed_digest=704f…`（01:46:11Z，`ready`）；切回 v1 `observed_digest=2bbf…`（01:46:45Z，`ready`） |
+| 窗口 | 基线 `044eb636…`（46 行）→ 开窗 `d70f5644…`（48 行）→ 关窗 `044eb636…`、`BYTE_IDENTICAL=true`、容器开关 `UNSET`、写口 `403 FEATURE_DISABLED` |
+
+### 16.3 四眼阻断（可复现的 env 事实）
+
+部署 image `1e01f243…` 起 `market-listing-review` / `market-agent-grant` 均要求
+`requiredApproverCount=2` 且申请人不可自批；环境 `users` 仅 `00002018`、`00001509` 两个 active 身份。
+本轮真实 API 结果：申请人 `403 APPROVAL_SOD_VIOLATION`；唯一其他审批人第一票 `200 PENDING 1/2`
+（`pendingCode=APPROVAL_SECOND_APPROVER_REQUIRED`）、第二票 `409 APPROVAL_SECOND_APPROVER_REQUIRED`；
+Grant `409 GRANT_VERSION_NOT_PUBLISHED`；unlist `409 LISTING_NOT_UNLISTABLE`。未创建模拟审批、未伪造主体、未改四眼配置。
+
+保留项：`lst_0a10a613a61b4420`（`IN_REVIEW`）+ `apr.mx41brqz.6d4616746a5343db`（`PENDING`，`1/2`，
+`expires_at=2026-12-02T01:45:20Z`）；API 无 DRAFT/IN_REVIEW 删除或 unlist 路径，未用 SQL 清理。
+
+### 16.4 最终状态（01:47Z）
+
+`.env.prod` = `044eb636…`（46 行、`MARKET_*`=0、`BYTE_IDENTICAL=true`）；容器 `LISTING/GRANT=UNSET`；
+`PUBLISHED listing=0`、`ACTIVE grant=0`、未终结 Session=0、`policy=1`、`ACTIVE release=5`（新增 v2 测试 Release）。
+
+### 16.5 NOT RUN
+
+- Listing `APPROVED/PUBLISHED`、Grant `ACTIVE`、Session `READY`、Ready Evidence、KNOWLEDGE `LOADED`、TaskRun、QMS 工具 `PERMIT`/真实记录。
+- 浏览器 UI、`npm test` 全量 / `tsc`；生产准入/正式四眼审批。
+- 下一步：Human 提供第三名真实 active 审批人（或明确生产外例外）后，在同一窗口完成
+  `Listing → Grant → Session → TaskRun → UNLIST/REVOKE/TERMINATE`；随后再评估 v2 构建策略的生产准入。
+
+### 16.6 证据路径（治理面）
+
+| 路径 | 内容 |
+|---|---|
+| `/opt/eaagp/evidence/p1-ba-kd-v2/release-20261201T014252Z.log` | 评估→Release→Manifest→verify |
+| `/opt/eaagp/evidence/p1-ba-kd-v2/window-20261201T014504Z.log` | 受控窗口开/关、`BYTE_IDENTICAL`、容器开关 |
+| `/opt/eaagp/evidence/p1-ba-kd-v2/fixture-probe-20261201T014504Z.log` | 四眼 403/409 阻断码 |
+| `/opt/eaagp/evidence/p1-ba-kd-v2/assign-v2-20261201T014550Z.log` | v2 激活 `704f…` |
+| `/opt/eaagp/evidence/p1-ba-kd-v2/assign-v1-restore-20261201T014618Z.log` | v1 对照 `2bbf…` |
+| `/opt/eaagp/evidence/p1-ba-kd-v2/final-facts-20261201T014656Z.log` | DB 权威事实与全局计数 |
+| `/opt/eaagp/evidence/node-tasks/node-task-0011-build-content-digest-v2/…json` | 节点包 p1-24 `SUCCESS` 报告 |
+
+
