@@ -4,7 +4,8 @@
 >
 > 结论：**NEEDS WORK** —— 评审包的**事实与结论经独立复算成立**，但存在 4 项 P2 文档/口径缺陷（其中 2 项会让 Human 对「fail-safe 行为」和「配置观测」产生错误理解），修正后即可进入 Human 评审。**生产未启用、本次未改生产、未改代码、未改契约。**
 >
-> 复核基线：仓库 `c274b52`（`feat/eaagp001-ontology-skill`，工作区有大量与本任务无关的既有改动/`.bak`，未触碰）
+> 复核基线：`c274b52`（开始复核时的 HEAD）。复核期间并行提交 `54fb132`（`feat(p1-d3): tenant-level config override`）落地，**未触及** `relevance-gate.ts` / `runtime-resolve.ts`，D1-3 测试在 `bca7719` 上复跑仍为 10/10、35/35（§3.2 注）。
+> 工作区另有大量与本任务无关的既有改动/`.bak`，未触碰。
 >
 > 复核日期：2026-12-01（CST）｜角色：EAAGP 执行 Agent（T3，独立 QA/SEC 预审）｜权限：只读 + 本机测试
 >
@@ -145,6 +146,8 @@
 | 跨租户拒绝 | L409-414 | ✅ |
 | 部署包内 gate 语义与源码一致（`let enabled = false`、`items.length === 0` 在 `policy.applied` 之前） | 生产容器 `dist/knowledge/relevance-gate.js`（只读 grep） | ✅ |
 
+> 注（复核期间变更）：`54fb132` 新增 ADR-0022 的 `tenant_config` 覆盖层（`governance/src/config/tenant-config.ts`，migration v64），当前**只有** `market.subscription.required` 一个键（`TENANT_CONFIG_SPECS`），**不含** `KNOWLEDGE_RELEVANCE_*`，也未改 `relevance-gate.ts`/`runtime-resolve.ts`。因此 §3「配置权威矩阵」对 D1-3 仍然成立；但若后续把 gate 迁到该层（DB 可改），矩阵需扩展为「tenant > global > default」并补 DB 只读核对（见 §5 D10）。
+
 ### 3.2 测试复跑（本机，Node 24.19.0，HEAD `c274b52`）
 
 | 命令 | 结果 | 文档记录 | 判定 |
@@ -152,6 +155,8 @@
 | `node --import tsx --test test/p1-d1-3-relevance-gate.test.mjs` | **tests 10 / pass 10 / fail 0** | 10/10 | ✅ 一致 |
 | `node --import tsx --test test/p1-runtime-resolve.test.mjs` | **tests 35 / pass 35 / fail 0** | 35/35 | ✅ 一致 |
 | `tsc --noEmit`（`governance`） | **exit 0** | §2.6 记为 **NOT RUN** | ✅ 本次补跑通过（可更新文档） |
+
+> 注：上述两个测试文件在并行提交 `54fb132`（tenant-config）之后于 `bca7719` 复跑，结果仍为 **10/10** 与 **35/35**；`relevance-gate.ts`、`runtime-resolve.ts` 未被该提交修改。
 
 D1-3 断言的覆盖与「前置 c/e」的对应关系可核对：`无证据 → NO_EVIDENCE（门关闭也拒答）`、`无分数 fail-closed`、`阈值边界 >=`、`租户白名单`、`默认关闭`、`低相关拒答不含正文`、`审计记录策略版本` 均有独立用例。
 
@@ -208,6 +213,7 @@ D1-3 断言的覆盖与「前置 c/e」的对应关系可核对：`无证据 →
 | D7 | P3 | §3.1 环境行 | 「仅 `ENABLED` **严格等于** `true`」：代码为 `trim().toLowerCase() === 'true'`，`TRUE`/` true ` 也会开启 | relevance-gate L153 | 改为「去空白、大小写不敏感后等于 `true`」 |
 | D8 | P3 | §6.2 示例 | 示例只列 `gate/applied/threshold/thresholdSource/candidateCount/returnedCount/filteredCount/topScore`，实际 `relevance` 还含 `policyVersion/enabled/tenantMatched` | relevance-gate L84-96 | 补全字段或注明「示例省略 `policyVersion/enabled/tenantMatched`」 |
 | D9 | P3 | §2.1 证据 | 引用的证据只存在于治理面；仓库内副本 221,662 B / `7ce39d32…`，与引用值 221,655 B / `54e9e875…` **不是同一字节流** | §2.1 表 | 注明「证据在治理面；仓库副本为 stdout 重定向产物，字节差异 7 B」，或归档一份与 sha 匹配的副本 |
+| D10 | P3（前瞻） | §3.1 配置权威 | 复核期间新落地的 `tenant_config` 覆盖层（ADR-0022，`tenant > global > default`，目前仅 `market.subscription.required`）未在 §3 矩阵中体现。当前不影响 D1-3，但若 gate 后续迁到该层，**闸门可从数据库开启**，`.env.prod` 核对将不再充分 | `54fb132`、`governance/src/config/tenant-config.ts` | 在 §3.1 增一行「DB tenant_config 层（当前不含 relevance 键）」；迁移该层时同步更新评审包与生产核对清单 |
 
 > 说明：D3/D5/D6 属同一处溯源信息，修正成本极低；D1/D2/D4 是**口径与实现不符**，其中 D1/D2 会让 Human 误判「配置写错也没关系」，必须改。
 
@@ -233,7 +239,7 @@ D1-3 断言的覆盖与「前置 c/e」的对应关系可核对：`无证据 →
 
 1. 评审包的**事实底座是可靠的**：145 条真实检索结果可复算、数字全对、结论（`0.35` 不能全局默认）在数据上成立且可证明；生产确认 gate off 且从未在生产流量上 enforce。
 2. 但评审包对**自身实现的两处描述有误**（D1 非法阈值回退、D2 `invalidConfig` 可观测性），会直接影响 Human 对「配置写错的后果」和「生产可观测性」的判断；另有 D3（基线提交）与 D4（ACL 与 `NO_EVIDENCE` 混写）会误导评审与消费方实现。这 4 项都**必须在 Human 评审前修正**，属于文档级修正，不改生产。
-3. 修正 D1–D9（尤其 D1/D2）后，本预审预期可给出 **READY FOR HUMAN REVIEW**；生产启用仍应保持「暂不批准」，直到 §7.5 九项门禁全部满足（其中监控接线、Agent/UI 契约、配置级演练、HTTP 端到端均未完成）。
+3. 修正 D1–D10（尤其 D1/D2）后，本预审预期可给出 **READY FOR HUMAN REVIEW**；生产启用仍应保持「暂不批准」，直到 §7.5 九项门禁全部满足（其中监控接线、Agent/UI 契约、配置级演练、HTTP 端到端均未完成）。
 4. 校准层面：若 Human 接受「只做中文直问 + 接受英文问法拒答」，`0.35` 在该资产上可用，但必须按 §7.2 设拒答率与 top score 分布告警；**任何多语言/全局启用都应先按 §2.5 补样本**，不要直接复制 `0.35`。
 
 ---
