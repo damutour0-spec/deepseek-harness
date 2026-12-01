@@ -26,8 +26,6 @@ import { isNodeTaskReportRequest } from './node-tasks/index.js';
 import {
   authenticateRuntimeIdentity,
   attachRuntimeIdentityToRequest,
-  endpointAudienceAuditResource,
-  endpointAudienceAuditRouteTemplate,
   looksLikeRuntimeIdentityToken,
   recordRuntimeAudienceDenialAudit,
   resolveEndpointAudience,
@@ -120,18 +118,12 @@ export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Po
             errorCode: failure.code,
             action: 'runtime.endpoint.audience',
             // SEC C3/L4：未路由/非规范路径不把原始 URL 写进 resource（只存模板或常量 `unrouted`）。
-            resource: endpointAudienceAuditResource(resolution),
+            // G1-OL：resource / routeTemplate / endpointId / 行数限速由审计入口按 resolution 自建（O-1/O-5）。
+            resolution,
             requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
-            details: {
-              audienceGate: 'endpoint-registry',
-              endpointId: resolution.endpointId,
-              resolvedAudience: resolution.audience,
-              matched: resolution.matched,
-              resolutionReason: resolution.reason,
-              routeTemplate: endpointAudienceAuditRouteTemplate(resolution),
-              tokenAudience: (failure.details as any)?.tokenAudience ?? null,
-              expectedAudience: (failure.details as any)?.expectedAudience ?? resolution.audience,
-            },
+            // 全局门在 onRequest 执行、不解析请求体：没有可信的会话声明可关联（L3 仅覆盖路由 PEP）。
+            declared: null,
+            details: { audienceGate: 'endpoint-registry' },
           });
         }
         return reply.code(failure.status).send({ error: failure.toJSON() });

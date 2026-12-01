@@ -447,6 +447,93 @@ async function bindRuntimeSession(
   };
 }
 
+export interface RuntimeSessionCorrelation {
+  /** 服务端派生并逐项复核过的会话绑定；null = 不可采信。 */
+  binding: RuntimeSessionBinding | null;
+  /** binding=null 时的服务端原因码（`RUNTIME_SESSION_NOT_FOUND` 等；不含调用方文本）。 */
+  reason: string | null;
+}
+
+export interface RuntimeSessionCorrelationInput {
+  /** 请求声明的会话 id（调用方可控，必须由 Manifest 复核后才可采信）。 */
+  sessionId?: string | null;
+  taskId?: string | null;
+  grantId?: string | null;
+  /** 请求自报的 delegatedBy：只用于一致性比对，永不采信。 */
+  claimedDelegatedBy?: string | null;
+  nowSeconds?: number;
+  clockSkewSeconds?: number;
+}
+
+/** 从异常里取服务端原因码（优先 `details.reasonCode`，其次 `RUNTIME_*` 错误码）。 */
+function runtimeSessionCorrelationReasonOf(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const details = (error as { details?: unknown }).details;
+    const reasonCode = details && typeof details === 'object'
+      ? (details as Record<string, unknown>).reasonCode
+      : null;
+    if (typeof reasonCode === 'string' && reasonCode.trim()) return reasonCode.trim();
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && code.startsWith('RUNTIME_')) return code;
+  }
+  return 'RUNTIME_SESSION_CORRELATION_UNAVAILABLE';
+}
+
+/**
+ * G1-OL / L3：受众拒绝审计的**会话关联派生**（只读、永不授权、永不抛错）。
+ *
+ * 为什么需要单独一步：受众校验在认证时序的第 2 步（claims）就失败，**早于**第 5 步的会话绑定，
+ * 因此拒绝审计拿不到 `sessionId/taskId/grantId/delegatedBy`。本函数在拒绝后按**同一套服务端
+ * 规则**重新派生绑定，仅用于给 DENY 行归属会话：
+ *   - 入参 payload 必须来自**已验签** token（调用方负责）；claims 语义按“忽略端点受众”重新校验，
+ *     若 `aud` 越界 / 其它 claims 非法 → 直接放弃（reason 为服务端原因码）；
+ *   - `sessionId` 来自请求声明，必须能加载 ACTIVE SessionManifest，并满足租户 / 资源 / 状态 /
+ *     租约 / 纪元 / 授权 Grant / principal 的**全部**绑定检查（与 `authenticateRuntimeIdentity`
+ *     第 5 步同一实现 `bindRuntimeSession`）；
+ *   - `taskId` 只有属于该会话（`task_run.session_id` 一致）才采信；
+ *   - 任何一步失败都返回 `binding=null` + 原因码 —— **绝不**把未验证的声明写进 actor 字段。
+ *
+ * 与授权的关系：本函数不改变拒绝结论，也不构成放行路径；调用方拿到 binding 后仅用于审计。
+ */
+export async function deriveRuntimeSessionCorrelationForAudit(
+  db: RuntimeIdentityDb,
+  verifiedPayload: Record<string, unknown>,
+  input: RuntimeSessionCorrelationInput,
+): Promise<RuntimeSessionCorrelation> {
+  const sessionId = nonEmpty(input.sessionId);
+  if (!sessionId) return { binding: null, reason: null };
+  const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
+  let claims: RuntimeIdentityClaims;
+  try {
+    // 不传 audience：端点受众不匹配正是拒绝原因，不能因此丢掉其余可核验的绑定事实。
+    claims = validateRuntimeIdentityClaims(verifiedPayload, {
+      nowSeconds: now,
+      clockSkewSeconds: input.clockSkewSeconds ?? RUNTIME_IDENTITY_CLOCK_SKEW_SECONDS,
+    });
+  } catch (error) {
+    return { binding: null, reason: runtimeSessionCorrelationReasonOf(error) };
+  }
+  try {
+    const loaded = await getSessionWithManifest(db as any, sessionId);
+    if (!loaded) return { binding: null, reason: 'RUNTIME_SESSION_NOT_FOUND' };
+    const binding = await bindRuntimeSession(db, loaded, {
+      claims,
+      options: {
+        db,
+        audience: claims.aud,
+        claimedDelegatedBy: input.claimedDelegatedBy ?? null,
+      },
+      sessionId,
+      requestedTaskId: nonEmpty(input.taskId),
+      requestedGrantId: nonEmpty(input.grantId),
+      now,
+    });
+    return { binding, reason: null };
+  } catch (error) {
+    return { binding: null, reason: runtimeSessionCorrelationReasonOf(error) };
+  }
+}
+
 /**
  * 认证 + 绑定 + scope 预检（契约 §4 的 1～7 步）。返回上下文后才允许 PDP 求值。
  * 调用方负责：PDP 求值、决策落库、执行、审计（`recordRuntimeAuditEvent`）。

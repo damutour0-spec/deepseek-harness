@@ -19,6 +19,7 @@
  */
 import { verifyToken } from '../auth-tokens.js';
 import {
+  RUNTIME_IDENTITY_AUDIENCES,
   type RuntimeIdentityAudience,
   type RuntimeIdentityScope,
 } from './claims.js';
@@ -31,12 +32,24 @@ import {
 } from './errors.js';
 import {
   authenticateRuntimeIdentity,
+  deriveRuntimeSessionCorrelationForAudit,
   runtimeActorOf,
   runtimeBindingOf,
   type RuntimeIdentityContext,
+  type RuntimeSessionBinding,
 } from './authority.js';
 import { legacyRuntimeActorOf, recordRuntimeAuditEvent, type RuntimeActor } from './audit.js';
-import { boundAuditResource, boundAuditUrl } from './audit-input.js';
+import {
+  auditRequestIdTag,
+  boundAuditResource,
+  boundAuditText,
+  boundAuditUrlDetails,
+  endpointAudienceAuditResource,
+  endpointAudienceAuditRouteTemplate,
+  isUnboundedAudienceDenialResolution,
+} from './audit-input.js';
+import { admitRuntimeAudienceDenialAudit } from './audit-throttle.js';
+import type { EndpointAudienceResolution } from './audience-registry.js';
 import { loadRuntimeIdentityKeyring, RUNTIME_IDENTITY_KEY_PURPOSE } from './keys.js';
 import type { RuntimeIdentityDb } from './revocation.js';
 import { looksLikeRuntimeIdentityToken, verifyRuntimeIdentityToken } from './token.js';
@@ -147,6 +160,61 @@ function humanJwtPayload(token: string, env: NodeJS.ProcessEnv): Record<string, 
 }
 
 /**
+ * G1-OL / L3：从**已验签** token 提取审计事实。
+ *
+ * 只在 `verifyRuntimeIdentityToken` 成功后才返回；返回的 payload 可供后续**只读**派生
+ * （会话关联）使用。未验签 / 结构非法 → null（调用方回退占位 actor，绝不采信明文 payload）。
+ *
+ * `tokenAudience` / `tokenAudienceRegistered` 直接读自已验签 payload，因此「`aud` 越界
+ * （不在允许集）」时也能记录原始受众（旧实现只在错误详情里带 `aud`，导致 `tokenAudience=null`）。
+ */
+export interface RuntimeAuditTokenFacts {
+  /** 六字段 actor：session/task/grant/delegatedBy 恒为 null（由调用方按需补关联）。 */
+  actor: RuntimeActor;
+  /** 已验签 payload（只读；用于会话关联派生）。 */
+  payload: Record<string, unknown>;
+  /** token 自己的 `aud`（越界时也记录；仅长度受限，不校验白名单）。 */
+  tokenAudience: string | null;
+  /** `aud` 是否属于 P1 允许集；无 `aud` 时为 null。 */
+  audienceRegistered: boolean | null;
+  jti: string | null;
+  kind: string | null;
+  resourceId: string | null;
+}
+
+export function runtimeAuditTokenFacts(
+  token: string | null | undefined,
+  options: { env?: NodeJS.ProcessEnv; keyring?: ReturnType<typeof loadRuntimeIdentityKeyring>; nowSeconds?: number } = {},
+): RuntimeAuditTokenFacts | null {
+  if (typeof token !== 'string' || !token) return null;
+  try {
+    const env = options.env ?? process.env;
+    const keyring = options.keyring ?? loadRuntimeIdentityKeyring({ env, nowSeconds: options.nowSeconds });
+    const verified = verifyRuntimeIdentityToken(token, { keyring });
+    const payload = verified.payload && typeof verified.payload === 'object' && !Array.isArray(verified.payload)
+      ? (verified.payload as Record<string, unknown>)
+      : {};
+    const runtimeIdentity = boundAuditText(payload.sub, 128);
+    const tenantId = boundAuditText(payload.tenantId, 128);
+    if (!runtimeIdentity || !tenantId) return null;
+    const tokenAudience = boundAuditText(payload.aud, 128);
+    return {
+      actor: { runtimeIdentity, tenantId, sessionId: null, taskId: null, grantId: null, delegatedBy: null },
+      payload,
+      tokenAudience,
+      audienceRegistered: tokenAudience
+        ? (RUNTIME_IDENTITY_AUDIENCES as readonly string[]).includes(tokenAudience)
+        : null,
+      jti: boundAuditText(payload.jti, 64),
+      kind: boundAuditText(payload.kind, 16),
+      resourceId: boundAuditText(payload.resourceId, 128),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 失败路径的审计归属：只在**签名已验证**时采信 token 的 sub/tenantId。
  * （未验签的 payload 不参与审计，避免攻击者用伪造 token 污染 audit actor。）
  */
@@ -154,16 +222,7 @@ export function runtimeAuditActorOfVerifiedToken(
   token: string,
   options: { env?: NodeJS.ProcessEnv; keyring?: ReturnType<typeof loadRuntimeIdentityKeyring>; nowSeconds?: number } = {},
 ): RuntimeActor | null {
-  try {
-    const env = options.env ?? process.env;
-    const keyring = options.keyring ?? loadRuntimeIdentityKeyring({ env, nowSeconds: options.nowSeconds });
-    const verified = verifyRuntimeIdentityToken(token, { keyring });
-    const sub = typeof verified.payload.sub === 'string' ? verified.payload.sub.trim() : '';
-    const tenantId = typeof verified.payload.tenantId === 'string' ? verified.payload.tenantId.trim() : '';
-    return sub && tenantId ? { runtimeIdentity: sub, tenantId, sessionId: null, taskId: null, grantId: null, delegatedBy: null } : null;
-  } catch {
-    return null;
-  }
+  return runtimeAuditTokenFacts(token, options)?.actor ?? null;
 }
 
 function auditIdentityOfToken(
@@ -179,6 +238,15 @@ function auditIdentityOfToken(
   return actor ? { runtimeIdentity: actor.runtimeIdentity, tenantId: actor.tenantId } : null;
 }
 
+/** 请求声明的会话上下文（调用方可控；只有经服务端派生复核后才进入 actor 字段）。 */
+export interface RuntimeAudienceDenialDeclaredContext {
+  sessionId?: string | null;
+  taskId?: string | null;
+  grantId?: string | null;
+  /** 请求自报的 delegatedBy：只与 Manifest principal 比对，永不直接采信。 */
+  delegatedBy?: string | null;
+}
+
 export interface RuntimeAudienceDenialAuditInput {
   /** 端点期望的受众（逐字）。 */
   audience: string;
@@ -186,10 +254,22 @@ export interface RuntimeAudienceDenialAuditInput {
   errorCode?: string;
   /** 审计动作（gate 用 `runtime.endpoint.audience`；路由 PEP 用业务动作以保持可关联）。 */
   action: string;
-  /** 审计资源（gate 用 `METHOD 路由`；路由 PEP 用业务资源）。 */
-  resource: string;
+  /**
+   * 端点受众解析结果（全局门提供）。提供时 `resource` / `routeTemplate` / `endpointId` /
+   * `resolutionReason` / O-5 行数限速**全部**由本入口自建，调用方不再拼装（SEC O-1）。
+   */
+  resolution?: EndpointAudienceResolution | null;
+  /** 业务资源（路由 PEP 用；有 `resolution` 时忽略）。 */
+  resource?: string;
   requestId?: string | null;
-  /** 判定来源与诊断字段（写入 details，便于区分 gate / route / shadow / enforce）。 */
+  /**
+   * 请求声明的会话上下文（仅用于**服务端派生复核**）。
+   * 未通过 SessionManifest 绑定检查时**不写入** actor 字段，只写 `correlationVerified=false`
+   * 与服务端原因码 —— 不得信任未验证输入。
+   */
+  declared?: RuntimeAudienceDenialDeclaredContext | null;
+  expectedTenantId?: string | null;
+  /** 判定来源与诊断字段（写入 details；服务端事实字段最后展开，调用方不能覆盖）。 */
   details?: Record<string, unknown>;
   env?: NodeJS.ProcessEnv;
   keyring?: ReturnType<typeof loadRuntimeIdentityKeyring>;
@@ -202,11 +282,25 @@ export interface RuntimeAudienceDenialAuditInput {
  * 与「响应是否折叠」解耦：
  *   - 全局受众门（enforce，401 直接返回）：`details.audienceGate='endpoint-registry'`；
  *   - 路由 PEP shadow（响应折叠为 `RUNTIME_IDENTITY_REQUIRED`）：`details.shadowFolded=true`。
+ *
  * 审计 actor 在 token 验签通过时取自 token（sub/tenantId），未验签才回退到
  * `runtime-audience-denied:*` 占位（绝不使用 `legacy-human-jwt`）。
  *
+ * G1-OL 硬化（2026-12-01）：
+ *   - O-1：`details` 先展开调用方字段，服务端事实字段最后展开（调用方不能覆盖
+ *     `requestUrl` / `requestIdTag` / `tokenAudience` 等）；`requestId` 以确定性非明文
+ *     `details.requestIdTag` 落库（明文不落库，可反查见契约 §11.7）。
+ *   - O-5：未路由 / 非规范路径的拒绝按 `(tenant, identity, resource)` 窗口限速（默认 20 行/60s），
+ *     超限只累加计数并在下一窗口首行写 `details.denialAggregation`；**拒绝语义不变**。
+ *   - O-6：`details.requestUrl` query 先脱敏/逐项截断，再整体截断，标记见 `audit-input.ts`。
+ *   - L3：`declared.sessionId` 存在且 token 已验签时，按 `deriveRuntimeSessionCorrelationForAudit`
+ *     复核会话绑定；通过才把 `sessionId/taskId/grantId/delegatedBy` 写入 actor，否则保持 null
+ *     并写 `correlationVerified=false` + `correlationReason`。`aud` 越界时 `tokenAudience`
+ *     仍来自已验签 payload。
+ *
  * best-effort：审计写入失败不改变既有拒绝/折叠语义（拒绝仍然发生；shadow 不得被审计
- * 存储拖成 503）。enforce 路径的「拒绝留证失败 → 503」由各调用点既有的 deny() 负责。
+ * 存储拖成 503）。enforce 路径由调用点 `deny()` 检查本函数返回 `false` 后抛
+ * `RUNTIME_AUDIT_UNAVAILABLE`（503，契约 RI-12 不变）。
  */
 export async function recordRuntimeAudienceDenialAudit(
   db: RuntimeIdentityDb,
@@ -214,34 +308,114 @@ export async function recordRuntimeAudienceDenialAudit(
   req: RuntimeRequestLike | null | undefined,
   input: RuntimeAudienceDenialAuditInput,
 ): Promise<boolean> {
+  const env = input.env ?? process.env;
   const errorCode = input.errorCode ?? CODES.RUNTIME_IDENTITY_AUDIENCE_MISMATCH;
-  const verifiedActor = typeof token === 'string' && token ? runtimeAuditActorOfVerifiedToken(token, {
-    env: input.env,
+  const facts = runtimeAuditTokenFacts(token, {
+    env,
     keyring: input.keyring,
     nowSeconds: input.nowSeconds,
-  }) : null;
-  const actor = verifiedActor ?? legacyRuntimeActorOf(req?.auth, { label: 'runtime-audience-denied' });
-  // SEC C3/L4：`resource` / `requestUrl` 是攻击者可控输入，写入审计前统一限长。
-  const requestUrl = boundAuditUrl(req?.url);
-  const requestUrlTruncated = typeof req?.url === 'string' && typeof requestUrl === 'string'
-    ? req.url.trim().length > requestUrl.length
-    : false;
+  });
+  const actorBase = facts?.actor ?? legacyRuntimeActorOf(req?.auth, { label: 'runtime-audience-denied' });
+
+  // L3：只有「已验签 token + 请求声明 sessionId + Manifest 复核通过」才补会话关联。
+  const declared = input.declared ?? null;
+  const declaredSessionId = boundAuditText(declared?.sessionId, 128);
+  let correlation: RuntimeSessionBinding | null = null;
+  let correlationReason: string | null = null;
+  if (declaredSessionId) {
+    if (!facts) {
+      correlationReason = 'TOKEN_UNVERIFIED';
+    } else {
+      const derived = await deriveRuntimeSessionCorrelationForAudit(db, facts.payload, {
+        sessionId: declaredSessionId,
+        taskId: boundAuditText(declared?.taskId, 128),
+        grantId: boundAuditText(declared?.grantId, 128),
+        claimedDelegatedBy: boundAuditText(declared?.delegatedBy, 256),
+        nowSeconds: input.nowSeconds,
+      });
+      correlation = derived.binding;
+      correlationReason = derived.reason;
+    }
+  }
+  const actor: RuntimeActor = correlation
+    ? {
+      runtimeIdentity: actorBase.runtimeIdentity,
+      tenantId: actorBase.tenantId,
+      sessionId: correlation.sessionId,
+      taskId: correlation.taskId,
+      grantId: correlation.grantId,
+      delegatedBy: correlation.delegatedBy,
+    }
+    : actorBase;
+
+  // SEC C3/L4：`resource` 只由服务端模板/常量构成；O-5 只对路径空间无界的拒绝限速。
+  const resource = input.resolution
+    ? endpointAudienceAuditResource(input.resolution)
+    : (boundAuditResource(input.resource ?? input.action) ?? String(input.resource ?? input.action));
+  let aggregation: Record<string, unknown> | null = null;
+  if (input.resolution && isUnboundedAudienceDenialResolution(input.resolution)) {
+    const admission = admitRuntimeAudienceDenialAudit(
+      `${actor.tenantId}\u0000${actor.runtimeIdentity}\u0000${resource}`,
+      { nowSeconds: input.nowSeconds },
+    );
+    if (!admission.allow) return true; // 拒绝已发生；本行被窗口限速抑制（不写库，不抛错）
+    if (admission.suppressedCount > 0) {
+      aggregation = {
+        windowSeconds: admission.windowSeconds,
+        maxRowsPerWindow: admission.maxRowsPerWindow,
+        windowStart: new Date(admission.windowStartSeconds * 1000).toISOString(),
+        suppressedCount: admission.suppressedCount,
+      };
+    }
+  }
+
+  // SEC C3/L4 + O-6：`requestUrl` 是攻击者可控输入，写入前脱敏 + 限长。
+  const requestUrl = boundAuditUrlDetails(req?.url);
+  const requestId = input.requestId ?? (typeof req?.id === 'string' ? req.id : null);
+  const callerDetails = (input.details ?? {}) as Record<string, unknown>;
+  const resolutionDetails = input.resolution
+    ? {
+      endpointId: input.resolution.endpointId,
+      matched: input.resolution.matched,
+      resolutionReason: input.resolution.reason,
+      routeTemplate: endpointAudienceAuditRouteTemplate(input.resolution),
+      resolvedAudience: input.resolution.audience,
+    }
+    : {};
   try {
     await recordRuntimeAuditEvent(db, {
       runtimeActor: actor,
       action: input.action,
-      resource: boundAuditResource(input.resource) ?? input.resource,
+      resource,
       outcome: 'DENY',
       reasonCode: errorCode,
-      requestId: input.requestId ?? (typeof req?.id === 'string' ? req.id : null),
+      requestId,
       details: {
-        runtimeIdentityMode: runtimeIdentityMode(input.env),
+        // 调用方诊断字段先展开；随后是服务端事实（调用方不可覆盖，O-1）。
+        ...callerDetails,
+        ...(aggregation ? { denialAggregation: aggregation } : {}),
+        ...resolutionDetails,
+        runtimeIdentityMode: runtimeIdentityMode(env),
         audience: input.audience,
         error: errorCode,
-        actorFromVerifiedToken: verifiedActor !== null,
-        ...(requestUrl ? { requestUrl } : {}),
-        ...(requestUrlTruncated ? { requestUrlTruncated: true } : {}),
-        ...(input.details ?? {}),
+        actorFromVerifiedToken: facts !== null,
+        tokenAudience: facts?.tokenAudience ?? boundAuditText(callerDetails.tokenAudience, 128),
+        tokenAudienceRegistered: facts?.audienceRegistered ?? null,
+        tokenJti: facts?.jti ?? null,
+        tokenKind: facts?.kind ?? null,
+        tokenResourceId: facts?.resourceId ?? null,
+        correlationRequested: declaredSessionId !== null,
+        correlationVerified: correlation !== null,
+        correlationReason: correlation ? null : correlationReason,
+        requestIdTag: auditRequestIdTag(requestId),
+        ...(requestUrl
+          ? {
+            requestUrl: requestUrl.url,
+            ...(requestUrl.truncated ? { requestUrlTruncated: true } : {}),
+            ...(requestUrl.queryRedacted ? { requestUrlQueryRedacted: true } : {}),
+            ...(requestUrl.queryValuesTruncated ? { requestUrlQueryValueTruncated: true } : {}),
+          }
+          : {}),
       },
     });
     return true;
@@ -271,21 +445,50 @@ export async function authorizeRuntimeOperation(
     if (options.auditDenials !== false) {
       const actor = auditActor ?? legacyRuntimeActorOf(req?.auth, { label: 'runtime-denied' });
       try {
-        await recordRuntimeAuditEvent(options.db, {
-          runtimeActor: actor,
-          action: options.action,
-          // SEC C3/L4：路由 PEP 的 resource 也可能含请求体声明值 → 审计前限长（拒绝语义不变）。
-          resource: boundAuditResource(options.resource ?? options.action) ?? (options.resource ?? options.action),
-          outcome: 'DENY',
-          reasonCode: denial.code,
-          requestId: options.requestId ?? (typeof req?.id === 'string' ? req.id : null),
-          details: {
-            runtimeIdentityMode: mode,
-            audience: options.audience,
-            legacyIdentity: auditActor === null,
-            error: denial.code,
-          },
-        });
+        if (denial.code === CODES.RUNTIME_IDENTITY_AUDIENCE_MISMATCH) {
+          // enforce 下的受众拒绝：与 shadow 共用同一审计入口，保证 L3 会话关联 / O-1 requestId tag /
+          // tokenAudience 在**生产 enforce 路径**同样可用（enforce 不折叠响应，故 shadowFolded=false）。
+          const recorded = await recordRuntimeAudienceDenialAudit(options.db, token, req, {
+            audience: String(options.audience),
+            errorCode: denial.code,
+            action: options.action,
+            resource: options.resource ?? options.action,
+            requestId: options.requestId ?? null,
+            declared: {
+              sessionId: options.sessionId ?? null,
+              taskId: options.taskId ?? null,
+              grantId: options.grantId ?? null,
+              delegatedBy: options.claimedDelegatedBy ?? null,
+            },
+            expectedTenantId: options.expectedTenantId ?? null,
+            details: { audienceGate: 'route-pep', shadowFolded: false, endpointAudience: String(options.audience) },
+            env,
+            keyring: options.keyring,
+            nowSeconds: options.nowSeconds,
+          });
+          // 契约 RI-12：enforce 下拒绝留证失败 → 503（不得静默放行/静默丢审计）。
+          if (!recorded) {
+            throw ritError(CODES.RUNTIME_AUDIT_UNAVAILABLE, 'runtime audit record could not be persisted; the operation was not executed', {
+              details: { reasonCode: 'RUNTIME_AUDIT_STORE_UNAVAILABLE' },
+            });
+          }
+        } else {
+          await recordRuntimeAuditEvent(options.db, {
+            runtimeActor: actor,
+            action: options.action,
+            // SEC C3/L4：路由 PEP 的 resource 也可能含请求体声明值 → 审计前限长（拒绝语义不变）。
+            resource: boundAuditResource(options.resource ?? options.action) ?? (options.resource ?? options.action),
+            outcome: 'DENY',
+            reasonCode: denial.code,
+            requestId: options.requestId ?? (typeof req?.id === 'string' ? req.id : null),
+            details: {
+              runtimeIdentityMode: mode,
+              audience: options.audience,
+              legacyIdentity: auditActor === null,
+              error: denial.code,
+            },
+          });
+        }
       } catch (auditError) {
         return {
           ...base,
@@ -348,11 +551,18 @@ export async function authorizeRuntimeOperation(
           action: options.action,
           resource: options.resource ?? options.action,
           requestId: options.requestId ?? null,
+          // L3：声明值只作为“待复核输入”；未通过 Manifest 绑定检查不会进 actor 字段。
+          declared: {
+            sessionId: options.sessionId ?? null,
+            taskId: options.taskId ?? null,
+            grantId: options.grantId ?? null,
+            delegatedBy: options.claimedDelegatedBy ?? null,
+          },
+          expectedTenantId: options.expectedTenantId ?? null,
           details: {
             audienceGate: 'route-pep',
             shadowFolded: true,
             endpointAudience: String(options.audience),
-            tokenAudience: (denial.details as any)?.tokenAudience ?? null,
           },
           env,
           keyring: options.keyring,

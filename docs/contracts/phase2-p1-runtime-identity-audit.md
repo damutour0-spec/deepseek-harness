@@ -274,6 +274,7 @@ CREATE INDEX IF NOT EXISTS idx_runtime_audit_identity ON runtime_audit_event(run
 | 2026-11-25 | P1-7 实现登记（见 §10）：不改变已冻结语义，只记录实现口径、更严处与委派边界。 |
 | 2026-11-30 | G1-B 增量（见 §11）：端点受众注册表、默认策略（未登记 → `eaagp-gateway`）、以路由模板为权威的路径规范化、启动期漂移断言、RI-03 扩展到 ERP/QMS、shadow 下受众拒绝的 DENY 审计；**不改变** §2.1 claims 与 §7 错误码。 |
 | 2026-12-01 | SEC 评审前置整改 C2/C3/C5（见 §11.5、§11.6、§12.1）：受众 ≠ 权限边界威胁模型（L1/L2/M1/L3）、受众拒绝审计输入边界（resource/requestUrl 限长 + 路径规范化）、启动断言 `hasRoute` fail-closed；**不改变**拒绝语义与错误码，不部署、不切 enforce。 |
+| 2026-12-01 | G1-OL 观察项整改（见 §11.7）：L3 受众拒绝审计的会话关联（仅采信已验签 token + Manifest 复核）、O-1 `details` 展开顺序 + `requestIdTag` 非明文关联、O-5 未路由拒绝审计行数窗口限速、O-6 `requestUrl` query 脱敏/截断策略、O-7 `maxParamLength` 414 的应用层审计边界（NOT POSSIBLE）；**不改变**拒绝语义、错误码与 §2.1 claims。 |
 
 ## 10. 实现登记（P1-7，2026-11-25）
 
@@ -383,6 +384,10 @@ actor 六字段在 token 验签通过时取自 token（`sub`/`tenantId`，sessio
   `requestUrlTruncated=true`）；`resource` 上限 `RUNTIME_AUDIT_RESOURCE_MAX_LENGTH=256`；
   实现见 `governance/src/runtime-identity/audit-input.ts`（全局门与路由 PEP 共用）。
 
+**G1-OL（2026-12-01）**：在上述边界之上补齐会话关联（L3）、`requestId` 非明文关联（O-1）、
+未路由拒绝**行数**限速（O-5）、query 脱敏策略（O-6）与 414 审计边界（O-7），
+语义与常量见 §11.7；**拒绝语义、错误码不变**。
+
 ### 11.6 威胁模型边界：受众 ≠ 权限边界（SEC C2，2026-12-01）
 
 G1-B 的受众隔离是**端点—令牌绑定**，只阻止「为 A 端点签发的令牌被重放到 B 端点」；
@@ -394,7 +399,7 @@ G1-B 的受众隔离是**端点—令牌绑定**，只阻止「为 A 端点签�
 | **L1** | 受众由签发端选择，是 token 绑定而非权限授予 | `POST /api/v1/runtime/identity/token` 允许调用方在 `RUNTIME_IDENTITY_AUDIENCES` 内自选 `audience`（缺省 gateway）；任何已登记节点/服务（mTLS）都能为自己取得另一受众的 RIT。RI-03 只防跨端点重放，不防「可签发方获取受众」。 | 不改代码：权限边界 = `scope` 预检 + session binding + PDP。要把受众提升为权限层，需另卡按端点白名单约束签发。 |
 | **L2** | gateway 端点之间无受众隔离 | gateway / ERP / QMS / 两个心跳全部 `eaagp-gateway`；ERP↔QMS 的隔离来自 `erp.tool.invoke`/`qms.tool.invoke` scope + PDP，不是受众；shadow 下 scope 拒绝同样折叠响应，但 **RIT scope 预检场景下审计记录不保证不折叠**——scope 预检拒绝**不写** `runtime_audit_event`（`shadowFolded` 标记只覆盖受众拒绝），不能据此推断 scope 拒绝有可辨识审计。 | 口径修正（O-3，2026-12-01 收紧）；**不**新增受众条目（新增会扩大签发面，见 L1）。 |
 | **M1** | mTLS 分支 + shadow 下受众隔离不强制 | `global-runtime-auth.ts` 的 mTLS 分支在 RIT 分支之前 return：携带已登记节点证书（真实证书或受信代理指纹）的请求**不经过全局受众门**，受众只由路由级 `authorizeRuntimeOperation` 校验；路由级在 `RUNTIME_IDENTITY_MODE=shadow`（代码默认）下把受众拒绝折叠为放行（审计仍写 `shadowFolded=true`）。另：`MTLS_REQUIRE_CLIENT_CERT` 只要求配置 CA，`tlsServerOptions` 为 `requestCert:true, rejectUnauthorized:false`，不构成传输层强制。 | **部署前置：`RUNTIME_IDENTITY_MODE=enforce`**（SEC C1，属部署窗口，本卡不切）。在此之前「受众隔离」对携带节点证书的流量只是可观测，不是强制；AC2 的隔离结论只在纯 Bearer 全局门或 enforce 下成立。 |
-| **L3** | 受众拒绝审计缺会话关联 | 受众拒绝的 actor 六字段中 `sessionId/taskId/grantId/delegatedBy` 恒为 null（G1-B 不接线请求声明的 session）；`aud` 越界（仅能用部署密钥伪造）时 `tokenAudience` 缺失，只有 `details.aud`/`allowed`。不违反 §5（非会话操作可 null），但降低 RI-04 / AC4 的排障关联性。 | 记录为残余风险；修复留后续卡（resolve 请求体声明的 session 以 `claimed` 标注写入 details，并统一 `tokenAudience` 取值）。 |
+| **L3** | 受众拒绝审计的会话关联（G1-OL 已补齐，2026-12-01） | 受众校验在 claims（第 2 步）失败，**早于**会话绑定（第 5 步），因此 `sessionId/taskId/grantId/delegatedBy` 默认仍为 null。**G1-OL 起**：仅当「已验签 token + 请求声明 `sessionId` + SessionManifest 全量绑定复核通过」时才补齐这四个字段（`grantId`/`delegatedBy` 由 Manifest 派生）；复核不通过时 actor 保持 null，只写 `correlationVerified=false` + 服务端 `correlationReason`——**未验证的声明值不落库**。`aud` 越界时 `tokenAudience` 取自已验签 payload 并标 `tokenAudienceRegistered=false`。全局门在 `onRequest` 不解析请求体，故该路径无声明可关联（仍只有 `sub`/`tenantId`）。 | 会话关联是排障字段，不参与授权，也不改变拒绝；字段可得性取决于事件发生阶段（§11.7.1）。 |
 
 **受众隔离的准确表述**（所有引用处按此复述）：
 
@@ -428,3 +433,87 @@ G1-B 的受众隔离是**端点—令牌绑定**，只阻止「为 A 端点签�
 精确匹配、shadow 审计 best-effort 的可观测性、`ALLOW_ADMIN_ISSUE` 生产断言、测试 runner 退出）
 见 SEC 报告 §6 / §7。整改与复跑证据另见
 [`docs/ops/g1-b-endpoint-audience-registry.md`](../ops/g1-b-endpoint-audience-registry.md) §11。
+
+## 11.7 G1-OL：受众拒绝审计的关联与行数边界（2026-12-01）
+
+来源：SEC 观察项 O-1 / O-5 / O-6 / O-7 与威胁模型 L3（
+[`sec-g1-b-remediation-review.md`](../ops/sec-g1-b-remediation-review.md) §11）。
+本节冻结**审计字段口径**与**行数边界**；**不改变**任何拒绝语义、HTTP 状态码、错误码，
+不新增运行期开关，不部署、不切 `enforce`。
+实现：`governance/src/runtime-identity/audit-input.ts`、`audit-throttle.ts`、`authority.ts`、
+`pep.ts`、`global-runtime-auth.ts`。
+
+### 11.7.1 L3：受众拒绝审计的会话关联（只采信可验证来源）
+
+受众校验在认证时序第 2 步失败，早于第 5 步会话绑定，因此拒绝时不能直接使用请求声明的
+`sessionId/taskId/grantId/delegatedBy`。规则：
+
+| 来源 | 是否可写入 actor 字段 | 说明 |
+|---|---|---|
+| 已验签 token 的 `sub` / `tenantId` | **是** | `actorFromVerifiedToken=true`；未验签一律回退 `runtime-audience-denied:*` 占位 |
+| 已验签 token 的 `aud` | 只写 `details.tokenAudience` | 越界（不在允许集）也记录，并标 `tokenAudienceRegistered=false` |
+| 请求声明 `sessionId` + Manifest 复核通过 | **是**（补齐 `sessionId/grantId/delegatedBy/taskId`） | 复核 = 与 `authenticateRuntimeIdentity` 第 5 步同一实现 `bindRuntimeSession`：ACTIVE、租户、资源、租约、纪元、Grant、principal 全部一致；`taskId` 还需 `task_run.session_id` 一致 |
+| 请求声明但复核不通过 | **否**（不落库） | actor 保持 null；写 `correlationVerified=false` + 服务端 `correlationReason`（如 `RUNTIME_SESSION_NOT_FOUND` / `RUNTIME_DELEGATION_MISMATCH` / `TOKEN_UNVERIFIED` / `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`） |
+| 全局门（`onRequest`） | 无声明可用 | `onRequest` 不解析请求体，声明值不可得；该路径不写会话关联 |
+
+- `details.correlationRequested`：请求是否声明了 `sessionId`（布尔，不含内容）。
+- **不得**把未验证的声明值写入 `details`（避免“看起来像已绑定会话”）；只写布尔与原因码。
+- 会话关联只用于排障，**不参与授权**；本函数不构成放行路径。
+
+### 11.7.2 O-1：`details` 展开顺序与 `requestId` 非明文关联
+
+- **展开顺序**：`recordRuntimeAudienceDenialAudit` 先展开调用方 `input.details`，随后展开
+  服务端事实（`audience` / `tokenAudience` / `tokenJti` / `tokenKind` / `tokenResourceId` /
+  `correlationVerified` / `correlationReason` / `requestIdTag` / `requestUrl*` / `routeTemplate` 等）。
+  调用方**不能**覆盖这些字段（未来新增调用点也不会把 `requestUrl` 之类写坏）。
+- **`resource` 由入口自建**：全局门只传 `resolution`，`resource` / `routeTemplate` / `endpointId` /
+  `resolutionReason` / `resolvedAudience` 由审计入口从解析结果构造。
+- **`requestId` 非明文**：`runtime_audit_event` 无 `request_id` 列，`event_id` 只是内容寻址摘要；
+  明文 requestId 不落库。新增 `details.requestIdTag = "rid_" + sha256("eaagp/audit/request-id/v1\n" + requestId)[0..32]`：
+  同一 requestId 恒得同一 tag（跨行/跨 gate 可关联），不可逆推明文。反查命令（无需服务端密钥）：
+
+  ```bash
+  node -e "const c=require('crypto');console.log('rid_'+c.createHash('sha256').update('eaagp/audit/request-id/v1\n'+process.argv[1]).digest('hex').slice(0,32))" "<requestId>"
+  ```
+
+### 11.7.3 O-5：未路由拒绝审计的行数边界（窗口限速，不改变拒绝）
+
+- 只作用于**路径空间无界**的拒绝：`resolutionReason ∈ {UNROUTED, NON_CANONICAL_PATH}`。
+  已登记 / 未登记**路由**（模板集合有限）仍逐条写，不影响 RI-03/AC4 既有证据。
+- 键 = `tenantId + runtimeIdentity + resource`（未验签时为占位 actor）；**每键每窗口逐条写入上限
+  `RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW=20`，窗口 `RUNTIME_AUDIT_DENIAL_WINDOW_SECONDS=60`**。
+- 超限后不再写行，只在内存累加；**下一窗口的第一条**允许写入行兼作聚合行：
+  `details.denialAggregation = { windowSeconds, maxRowsPerWindow, windowStart, suppressedCount }`。
+- **拒绝语义不变**：每一条请求仍然 401 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`（返回 `true` 表示
+  “审计入口已处理”，不表示放行）；被抑制的只是审计行。
+- 不新增运行期开关（上限/窗口为代码常量，改动需评审）；进程内状态、上限
+  `RUNTIME_AUDIT_DENIAL_MAX_TRACKED_KEYS=1024`（超出淘汰最早窗口键）。
+- 残余：①已路由端点的拒绝仍随请求数线性增长（另卡）；②流量在窗口结束前停止时，最后的抑制
+  计数不会生成聚合行（不引入定时器）；③多副本各自限速（总量 ≤ 副本数 × 上限/窗口）。
+
+### 11.7.4 O-6：`details.requestUrl` 的 query 保留/截断策略
+
+顺序固定：**先 query 脱敏与逐项截断，再整体截断**。
+
+| 规则 | 值 / 标记 |
+|---|---|
+| 敏感键（`token`/`access_token`/`refresh_token`/`secret`/`password`/`passwd`/`key`/`apikey`/`sig`/`signature`/`authorization`/`credential(s)`/`assertion`/`code`/`ticket`/`cookie`/`session(id)`/`nonce`/`otp`/`pin`/`jwt` 等，解码后按规范化键名匹配） | 值替换为 `[REDACTED]`，标 `requestUrlQueryRedacted=true` |
+| 其余 query 值 | 逐项截断到 `RUNTIME_AUDIT_QUERY_VALUE_MAX_LENGTH=64`（含 `…`），标 `requestUrlQueryValueTruncated=true` |
+| 整体长度 | `RUNTIME_AUDIT_URL_MAX_LENGTH=512`（含 `…`），标 `requestUrlTruncated=true` |
+| fragment | 不进入审计（服务端不接收 fragment） |
+| `resource` | **永不包含 query**（只由 `METHOD + 路由模板` 或常量 `METHOD unrouted` 构成） |
+
+脱敏在整体截断之前完成，因此脱敏标记不受截断影响；query 键顺序保留、空 segment 丢弃。
+
+### 11.7.5 O-7：`maxParamLength` 414 的应用层审计边界（NOT POSSIBLE）
+
+- Fastify 默认 `maxParamLength=100`；超长参数在**路由器层**直接 414，`onRequest` / `onError` /
+  `setErrorHandler` / `onSend` / `onResponse` **全部不执行** → 应用层**无法**写审计行。
+- 唯一框架层入口是 server 工厂选项 `frameworkErrors`（会在路由前接管 `FST_ERR_MAX_PARAM_LENGTH` /
+  `FST_ERR_BAD_URL` / `FST_ERR_ASYNC_CONSTRAINT` **全部**框架错误）。**本卡不采用**，原因：
+  ① 需要自己构造 Fastify 实例，与仓库「生产装配 = 测试装配」约定冲突（测试均传 `providedApp`）；
+  ② 必须逐字复制三类默认响应（否则改变既有 400/414/500 行为）；
+  ③ 会在鉴权之前写审计库（未认证主体可触发写库，与 O-5 的放大面控制相悖）。
+- 结论：**应用层审计 NOT POSSIBLE（已实测记录）**；超长参数请求仍按 414 拒绝（方向是拒绝，
+  不构成绕过），但不产生 `runtime_audit_event`。观测面：反向代理/访问日志或网络层指标
+  （不在本仓库范围）。回归见 `governance/test/g1b-o7-max-param-length.test.mjs`。

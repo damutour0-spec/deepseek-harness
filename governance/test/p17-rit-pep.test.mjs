@@ -441,7 +441,7 @@ test('RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP t
     // ERP 传输层错误形状：jsonrpc error.data.code。
     assert.equal(response.json().error.data.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
     const denial = (await pool.query(
-      `SELECT runtime_identity, tenant_id, outcome, action FROM runtime_audit_event
+      `SELECT runtime_identity, tenant_id, outcome, action, details FROM runtime_audit_event
        WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND action='erp.tool.invoke'
        ORDER BY occurred_at DESC LIMIT 1`,
     )).rows[0];
@@ -449,6 +449,16 @@ test('RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP t
     assert.equal(denial.outcome, 'DENY');
     assert.equal(denial.runtime_identity, 'runtime:node:node-001');
     assert.equal(denial.tenant_id, 'tenant-a');
+    // G1-OL / L3 + O-1（真实 PostgreSQL）：tokenAudience 取自已验签 payload（不是错误详情），
+    // 未声明的会话关联不伪造，requestId 以非明文 tag 可关联。
+    const denialDetails = typeof denial.details === 'string' ? JSON.parse(denial.details) : denial.details;
+    assert.equal(denialDetails.tokenAudience, 'eaagp-runtime-resolve');
+    assert.equal(denialDetails.tokenAudienceRegistered, true);
+    assert.match(String(denialDetails.tokenJti ?? ''), /^rit_/);
+    assert.match(String(denialDetails.requestIdTag ?? ''), /^rid_[0-9a-f]{32}$/);
+    assert.equal(denialDetails.correlationRequested, false);
+    assert.equal(denialDetails.correlationVerified, false);
+    assert.equal(denialDetails.correlationReason, null);
   } finally {
     await app.close();
   }

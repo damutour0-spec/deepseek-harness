@@ -5,7 +5,7 @@
 - 日期：2026-11-30（Asia/Shanghai）
 - 代码基线：`992e64d`（本卡提交见 git log）
 - 范围：`governance/`（代码 + 测试）+ `docs/`（契约/ADR/本文件）；**未**修改 `.env.prod`、compose、容器 env、任何生产 gate
-- 状态：**实现完成、测试通过、生产 NOT ADMITTED（未部署）**；SEC 评审 CONDITIONAL（代码 SIGNED），C2/C3/C5 已整改并关闭（O-3/O-4，2026-12-01；见 §11）
+- 状态：**实现完成、测试通过、生产 NOT ADMITTED（未部署）**；SEC 评审 CONDITIONAL（代码 SIGNED），C2/C3/C5 已整改并关闭（O-3/O-4，2026-12-01；见 §11）；G1-OL 观察项 L3/O-1/O-5/O-6/O-7 已整改（2026-12-01；见 §12，O-7 记录为 NOT POSSIBLE）
 
 ---
 
@@ -179,6 +179,9 @@ ORDER BY occurred_at DESC;
 ```
 
 审计写入为 best-effort（拒绝已经发生；shadow 不得因审计存储被拖成 503）。
+G1-OL 起同一入口还写 `tokenJti` / `tokenKind` / `tokenResourceId` / `tokenAudienceRegistered` /
+`correlationRequested` / `correlationVerified` / `correlationReason` / `requestIdTag`，并补齐
+`requestUrl` 的 query 脱敏标记；未路由拒绝按窗口限速（§12.2–§12.4）。
 
 ---
 
@@ -198,7 +201,7 @@ ORDER BY occurred_at DESC;
 | `p17-rit-pep.test.mjs` | **15/15 pass** | RI-03（resolve→gateway 401）不变；**新增 RI-03b**：resolve token 打 ERP 工具门 → 401 + DENY 审计 |
 | `p17-rit-token.test.mjs` | **14/14 pass** | claims/TTL/固定受众/禁止字段 |
 | `p17-rit-authority.test.mjs` | **14/14 pass** | 认证顺序、决策/审计 actor |
-| `p1-7b-bearer-rit.test.mjs` | **16/16 pass** | 生产装配：resolve→gateway 401（RI-03）、gateway→resolve 401、未登记端点默认 gateway、human 路径不变 |
+| `p1-7b-bearer-rit.test.mjs` | **16/16 pass**（G1-OL 后 17/17，见 §12.7） | 生产装配：resolve→gateway 401（RI-03）、gateway→resolve 401、未登记端点默认 gateway、human 路径不变 |
 | `p1-16-qms-mcp-http.test.mjs` | **19/19 pass** | **新增**：resolve token 打 QMS 工具门 → 401 AUDIENCE_MISMATCH + DENY 审计 |
 | `p07-erp-mcp-transport.test.mjs` | **14/14 pass** | ERP 传输/生产装配 smoke |
 | `p07-erp-mcp-decisions-db.test.mjs` | **8/8 pass** | ERP 决策/审计落库 |
@@ -257,7 +260,7 @@ ORDER BY occurred_at DESC;
 | 全局门 | `governance/src/global-runtime-auth.ts`；装配 `governance/src/index.ts:110`、`:199` |
 | Resolve 路由 | `governance/src/delivery/runtime-resolve.ts:1039`（声明）、`:51`（受众常量）、路由级校验 `:676-689` |
 | 受众常量 / 允许集 | `governance/src/runtime-identity/claims.ts` |
-| 审计 helper | `governance/src/runtime-identity/pep.ts:210`、`:336` |
+| 审计 helper | `governance/src/runtime-identity/pep.ts:210`、`:336`；输入边界 `audit-input.ts`；行数限速 `audit-throttle.ts`；会话关联 `authority.ts`（`deriveRuntimeSessionCorrelationForAudit`） |
 | 契约 | `docs/contracts/phase2-p1-runtime-identity-audit.md` §11 |
 | ADR | `docs/adr/0021-endpoint-audience-registry.md` |
 | 评审卡 | `docs/ops/g1-runtime-resolve-bearer-gate-review.md` |
@@ -280,7 +283,7 @@ ORDER BY occurred_at DESC;
 | L1 | 签发端可在允许集内自选受众 → 受众不是权限授予；权限边界 = scope + session binding + PDP |
 | L2 | gateway / ERP / QMS / 两个心跳共用 `eaagp-gateway`，彼此无受众隔离（ERP↔QMS 靠 scope + PDP）；shadow 下 scope 拒绝折叠响应但**不写** `runtime_audit_event`（RIT scope 预检审计不保证不折叠） |
 | M1 | mTLS 分支先于 RIT 分支 return + 默认 shadow 折叠 → 受众隔离不强制；**强制前提 `RUNTIME_IDENTITY_MODE=enforce`（C1，部署窗口）** |
-| L3 | 受众拒绝审计的 `sessionId/taskId/grantId/delegatedBy` 恒为 null，`aud` 越界时 `tokenAudience` 缺失 → 残余风险，后续卡 |
+| L3 | 受众拒绝审计的 `sessionId/taskId/grantId/delegatedBy` 恒为 null，`aud` 越界时 `tokenAudience` 缺失 → **已整改（G1-OL，§12.1）**：只在「已验签 token + 请求声明 + Manifest 复核通过」时补齐；越界 `aud` 记 `tokenAudience` + `tokenAudienceRegistered=false` |
 
 ### 11.2 C3：受众拒绝审计输入边界（代码 + 测试）
 
@@ -321,10 +324,10 @@ ORDER BY occurred_at DESC;
 |---|---|
 | `g1b-endpoint-audience-registry.test.mjs` | **11/11 pass** |
 | `p1-runtime-resolve.test.mjs` | **35/35 pass**（进程正常退出，exit 0） |
-| `p1-7b-bearer-rit.test.mjs` | **16/16 pass**（含新增 C3/L4 生产装配断言） |
+| `p1-7b-bearer-rit.test.mjs` | **16/16 pass**（含新增 C3/L4 生产装配断言；G1-OL 后 17/17，见 §12.7） |
 | `p17-rit-pep.test.mjs` | **15/15 pass**（RI-03 / RI-03b 未放宽） |
 | `p1-16-qms-mcp-http.test.mjs` | **19/19 pass** |
-| `g1b-audit-input-bounds.test.mjs`（新增 C3） | **3/3 pass** |
+| `g1b-audit-input-bounds.test.mjs`（新增 C3） | **3/3 pass**（G1-OL 后 8/8，见 §12.7） |
 | `g1b-hasroute-failclosed.test.mjs`（C5 + O-4） | **4/4 pass**（含 2026-12-01 新增 `hasRoute` 抛异常用例） |
 | `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **exit 0（0 error）** |
 
@@ -334,7 +337,7 @@ ORDER BY occurred_at DESC;
 |---|---|
 | C1 `RUNTIME_IDENTITY_MODE=enforce` | **NOT RUN**（部署窗口；本卡未切） |
 | C4 AC7/AC8（`.env.prod` sha、healthz、容器 env 对比、回滚演练、Four-Eye） | **NOT RUN**（未授权部署） |
-| L3 会话关联 / `tokenAudience` 取值 | 已登记残余风险，后续卡 |
+| L3 会话关联 / `tokenAudience` 取值 | **已关闭（G1-OL，§12.1）**：仅采信已验签 token + Manifest 复核；未验证声明不落库 |
 | I2 声明与路由绑定强度、I3 公开前缀精确匹配、I4 shadow 审计 best-effort 可观测性、I5 `ALLOW_ADMIN_ISSUE` 生产断言 | 见 SEC 报告 §6 / §7；本次未改 |
 | I6 `p1-runtime-resolve` runner 未退出 | 本次复跑**正常退出（exit 0）**，I6 未复现；仍保留观察，不据此关闭 |
 
@@ -346,5 +349,130 @@ ORDER BY occurred_at DESC;
 | O-4：C5 缺 `hasRoute` 抛异常用例 | 新增「C5：hasRoute() 抛异常 → 异常穿透，启动失败（不得降级运行）」；4/4 pass | `governance/test/g1b-hasroute-failclosed.test.mjs` |
 
 - 证据与复跑见 SEC 报告 [`sec-g1-b-remediation-review.md`](./sec-g1-b-remediation-review.md) §12；本次只改文档 + 1 个测试，未改生产代码/配置、未部署、未切 enforce。
+
+生产准入结论不变：**NOT ADMITTED**（C1 / C4 未完成，未部署）。
+
+## 12. G1-OL 观察项整改（L3 / O-1 / O-5 / O-6 / O-7，2026-12-01）
+
+- 授权边界：只改 `governance/` 代码 + 测试 + 文档；**未部署、未改 `.env.prod` / compose / 容器 env、
+  未切 `RUNTIME_IDENTITY_MODE`、未开任何 gate/开关、未改生产数据**。
+- 冻结口径与字段清单以契约 [`phase2-p1-runtime-identity-audit.md`](../contracts/phase2-p1-runtime-identity-audit.md) §11.7 为准；
+  本节是运维视角、实现映射与证据。**拒绝语义、HTTP 状态码、错误码全部不变**。
+- 来源：SEC 观察项 `sec-g1-b-remediation-review.md` §11（O-1 / O-5 / O-6 / O-7）与威胁模型 L3。
+
+### 12.1 L3：受众拒绝审计的会话关联（只采信可验证来源）
+
+问题：受众校验在 claims（第 2 步）失败，**早于**会话绑定（第 5 步），所以拒绝时
+`sessionId/taskId/grantId/delegatedBy` 恒为 null；`aud` 越界时 `tokenAudience` 也缺失。
+
+修复（`pep.ts` → `authority.ts`）：
+
+| 事实来源 | 是否写入 actor 字段 | 实现 |
+|---|---|---|
+| 已验签 token `sub`/`tenantId` | 是 | `runtimeAuditTokenFacts()`（验签失败 → null，不用明文 payload） |
+| token `aud`（含越界值） | 只写 `details.tokenAudience` + `tokenAudienceRegistered` | 读自已验签 payload；越界也记录 |
+| 请求声明 `sessionId` + Manifest 复核 | 是（补 `sessionId/grantId/delegatedBy/taskId`） | `deriveRuntimeSessionCorrelationForAudit()` 复用 `bindRuntimeSession()` 全量检查：ACTIVE / 租户 / 资源 / 租约 / 纪元 / Grant / principal；`taskId` 需 `task_run.session_id` 一致 |
+| 请求声明但复核不通过 | **否（不落库）** | actor 保持 null；写 `correlationVerified=false` + 服务端 `correlationReason`（`RUNTIME_SESSION_NOT_FOUND` / `RUNTIME_DELEGATION_MISMATCH` / `TOKEN_UNVERIFIED` / `RUNTIME_IDENTITY_AUDIENCE_MISMATCH` …） |
+| 全局门（`onRequest`） | 无声明可关联 | 不解析请求体；仍是 `sub`/`tenantId` |
+
+- **enforce 与 shadow 共用同一审计入口**：路由 PEP 的 enforce 拒绝（`deny()`）在
+  `RUNTIME_IDENTITY_AUDIENCE_MISMATCH` 时也走 `recordRuntimeAudienceDenialAudit`（`shadowFolded=false`），
+  因此生产 enforce 路径同样有 `tokenAudience` / 会话关联 / `requestIdTag`；**审计写失败仍 503**
+  （RI-12 不变）。
+- 未验证的声明值**不写 details**（避免“看起来像已绑定会话”）；只写布尔与原因码。
+- 会话关联不参与授权，也不构成放行路径。
+
+### 12.2 O-1：`details` 展开顺序 + `requestId` 非明文关联
+
+- `recordRuntimeAudienceDenialAudit` 先展开调用方 `details`，**最后**展开服务端事实，调用方不能
+  覆盖 `requestUrl` / `requestIdTag` / `tokenAudience` / `routeTemplate` 等（未来新增调用点也安全）。
+- 全局门只传 `resolution`：`resource` / `routeTemplate` / `endpointId` / `resolutionReason` /
+  `resolvedAudience` 由审计入口按解析结果自建（`resource` 不再由调用点拼装）。
+- `requestId` 明文不落库；新增 `details.requestIdTag = "rid_" + sha256("eaagp/audit/request-id/v1\n" + requestId)[0..32]`。
+  同一 requestId 恒得同一 tag（跨行/跨 gate 可关联）；反查命令见契约 §11.7.2。
+- 未路由拒绝的行数另行限速（§12.3），两者配合：行数有界 + 每行可关联。
+
+### 12.3 O-5：未路由拒绝审计的行数边界（窗口限速，不改变拒绝）
+
+- 只作用于 `resolutionReason ∈ {UNROUTED, NON_CANONICAL_PATH}`（路径空间无界）；已登记/未登记**路由**
+  的拒绝仍逐条写（不影响 RI-03/AC4 既有证据）。
+- 键 = `tenantId + runtimeIdentity + resource`；上限 **20 行/键/60s**（常量
+  `RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW` / `RUNTIME_AUDIT_DENIAL_WINDOW_SECONDS`），
+  超出只累加；**下一窗口首行**写 `details.denialAggregation = { windowSeconds, maxRowsPerWindow, windowStart, suppressedCount }`。
+- 每条请求仍然 401 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`；被抑制的只是审计行。
+- 不新增运行期开关；进程内状态、最多 1024 个键（超出淘汰最早窗口键）。
+- 残余：①已路由端点的拒绝仍随请求数线性增长；②流量在窗口结束前停止时，最后的抑制计数不会
+  生成聚合行（不引入定时器）；③多副本各自限速（总量 ≤ 副本数 × 上限/窗口）。
+
+### 12.4 O-6：`details.requestUrl` 的 query 保留/截断策略（明确口径）
+
+顺序固定：**先 query 脱敏 + 逐项截断，再整体截断**。
+
+| 项 | 规则 / 标记 |
+|---|---|
+| 敏感 query 键（token/access_token/secret/password/key/apikey/sig/signature/authorization/credential/assertion/code/ticket/cookie/session(id)/nonce/otp/jwt 等，解码后按规范化键名匹配） | 值 → `[REDACTED]`，标 `requestUrlQueryRedacted=true` |
+| 其余 query 值 | 逐项 ≤64 字符（含 `…`），标 `requestUrlQueryValueTruncated=true` |
+| 整体 | ≤512 字符（含 `…`），标 `requestUrlTruncated=true` |
+| fragment | 不进入审计 |
+| `resource` | **永不含 query**（只由 `METHOD + 路由模板` 或常量 `METHOD unrouted` 构成） |
+
+实现：`audit-input.ts` 的 `boundAuditUrlDetails()`；纯函数用例见
+`g1b-audit-input-bounds.test.mjs`，生产落库用例见 `p1-7b`。
+
+### 12.5 O-7：`maxParamLength` 414 的应用层审计 —— **NOT POSSIBLE（已实测）**
+
+- Fastify 默认 `maxParamLength=100`；超长参数在**路由器层**直接 414，`onRequest` / `onError` /
+  `setErrorHandler` / `onSend` / `onResponse` **全部不执行** → 应用层无法写审计行。
+- 唯一框架层入口是 server 工厂选项 `frameworkErrors`（路由前接管 `FST_ERR_MAX_PARAM_LENGTH` /
+  `FST_ERR_BAD_URL` / `FST_ERR_ASYNC_CONSTRAINT` **全部**框架错误）。**本卡不采用**：
+  ① 需自己构造 Fastify 实例，与「生产装配 = 测试装配」约定冲突（测试均传 `providedApp`）；
+  ② 必须逐字复制三类默认响应；③ 会在鉴权之前写审计库（未认证主体可触发写库，与 O-5 相悖）。
+- 结论：**应用层审计 NOT POSSIBLE**；414 仍照常拒绝（方向是拒绝，不构成绕过），只是不产生
+  `runtime_audit_event`。观测面在反向代理/访问日志或网络层指标（不在本仓库范围）。
+- 回归：`g1b-o7-max-param-length.test.mjs`（2 用例）钉住该边界；Fastify 升级若改变行为会失败。
+
+### 12.6 实现映射
+
+| 文件 | 改动 |
+|---|---|
+| `governance/src/runtime-identity/audit-input.ts` | O-6 query 脱敏/逐项截断 + `BoundedAuditUrl` 标记；O-1 `auditRequestIdTag()`；O-5 `isUnboundedAudienceDenialResolution()` |
+| `governance/src/runtime-identity/audit-throttle.ts` | **新增**：O-5 窗口限速（确定性、进程内、有界状态表） |
+| `governance/src/runtime-identity/authority.ts` | **新增** `deriveRuntimeSessionCorrelationForAudit()`：拒绝后只读派生会话关联（复用 `bindRuntimeSession`，永不抛错/永不授权） |
+| `governance/src/runtime-identity/pep.ts` | `runtimeAuditTokenFacts()`（含越界 aud）；`recordRuntimeAudienceDenialAudit()` 重写（关联 / 顺序 / 限速 / 标记）；路由 PEP enforce 的 `deny()` 对受众拒绝复用同一入口 |
+| `governance/src/global-runtime-auth.ts` | 全局门只传 `resolution`（resource/诊断字段由入口自建） |
+| `governance/src/runtime-identity/index.ts` | 导出 `audit-throttle` |
+
+### 12.7 复跑证据（2026-12-01，工作目录 `governance/`，node 全路径 v24.19.0）
+
+| 套件 / 命令 | 结果 |
+|---|---|
+| `g1b-endpoint-audience-registry.test.mjs` | **11/11 pass** |
+| `g1b-audit-input-bounds.test.mjs` | **8/8 pass**（原 3 + O-6 query 策略 3 + O-1 tag 1 + O-5 范围 1） |
+| `g1b-audit-denial-correlation.test.mjs`（新增） | **10/10 pass**（L3 正/负例、越界 aud、O-1 顺序、O-5 窗口、O-6 标记） |
+| `g1b-o7-max-param-length.test.mjs`（新增） | **2/2 pass**（414 无钩子；frameworkErrors 边界记录） |
+| `g1b-hasroute-failclosed.test.mjs` | **4/4 pass** |
+| `p1-runtime-resolve.test.mjs` | **35/35 pass**（G2 shadow 用例新增 L3 真实 PostgreSQL 会话关联断言：actor 补齐 session/task/grant/delegatedBy） |
+| `p1-7b-bearer-rit.test.mjs` | **17/17 pass**（原 16 + O-5 生产装配限速） |
+| `p17-rit-pep.test.mjs` | **15/15 pass**（RI-03b 增补 tokenAudience/requestIdTag/关联断言） |
+| `p1-16-qms-mcp-http.test.mjs` | **19/19 pass** |
+| `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **exit 0（0 error）** |
+
+真实性边界：L3 会话关联的**正例**由真实 PostgreSQL 证明（`p1-runtime-resolve` G2 shadow 用例：
+actor 补齐 `sessionId/taskId/grantId/delegatedBy`，且值来自 SessionManifest 而不是请求声明）；
+`g1b-audit-denial-correlation` 用桩 DB + 进程内 Ed25519 测试密钥覆盖**负例与边界**
+（未验签、声明会话不存在、delegatedBy 不一致、`aud` 越界、调用方覆盖尝试、O-5 窗口聚合）。
+其他受众拒绝/审计证据来自 `p17-rit-pep`（enforce 路由 PEP）与 `p1-7b`（全局门生产装配）。
+未做真机、未部署、未切 enforce。
+
+### 12.8 未整改 / 残余
+
+| 项 | 状态 |
+|---|---|
+| C1 `RUNTIME_IDENTITY_MODE=enforce` | **NOT RUN**（部署窗口，本卡未切） |
+| C4 AC7/AC8 | **NOT RUN**（未授权部署） |
+| O-2 `requestUrlOriginalLength` | **未做**（建议项；O-5 已用窗口聚合控制行数，O-6 已定 query 策略） |
+| O-7 414 审计 | **NOT POSSIBLE（应用层，已实测）**；见 §12.5 |
+| 已路由端点的拒绝行数 | 仍随请求数线性增长（O-5 只覆盖未路由/非规范路径） |
+| 多副本限速 | 每副本各自限速，非全局配额 |
 
 生产准入结论不变：**NOT ADMITTED**（C1 / C4 未完成，未部署）。

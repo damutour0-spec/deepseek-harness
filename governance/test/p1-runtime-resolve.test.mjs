@@ -868,7 +868,7 @@ test('G2/AC4（G1-B）：shadow 只折叠响应、不折叠审计——受众拒
     );
     assert.equal(after, before + 1, 'shadow audience denial must be audited distinguishably');
     const denial = (await client.query(
-      "SELECT runtime_identity, tenant_id, outcome, action, details FROM runtime_audit_event WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND details->>'shadowFolded'='true' ORDER BY occurred_at DESC LIMIT 1",
+      "SELECT runtime_identity, tenant_id, session_id, task_id, grant_id, delegated_by, outcome, action, details FROM runtime_audit_event WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND details->>'shadowFolded'='true' ORDER BY occurred_at DESC LIMIT 1",
     )).rows[0];
     assert.equal(denial.outcome, 'DENY');
     // 审计 actor 来自已验签 token（不是 legacy-human-jwt / anonymous）。
@@ -879,6 +879,15 @@ test('G2/AC4（G1-B）：shadow 只折叠响应、不折叠审计——受众拒
     assert.equal(details.shadowFolded, true);
     assert.equal(details.endpointAudience, 'eaagp-runtime-resolve');
     assert.equal(details.tokenAudience, 'eaagp-gateway');
+    // G1-OL / L3（真实 PostgreSQL）：受众拒绝发生在会话绑定之前，但审计入口用**同一套**
+    // Manifest 复核重新派生绑定；通过后才补齐 actor 六字段（声明值本身不作为信任来源）。
+    assert.equal(details.correlationRequested, true);
+    assert.equal(details.correlationVerified, true);
+    assert.equal(denial.session_id, session.sessionId);
+    assert.equal(denial.task_id, 'task.p15');
+    assert.equal(denial.grant_id, session.grantId);
+    assert.equal(denial.delegated_by, 'u.owner');
+    assert.match(String(details.requestIdTag ?? ''), /^rid_[0-9a-f]{32}$/);
   } finally {
     process.env.RUNTIME_IDENTITY_MODE = 'enforce';
   }
