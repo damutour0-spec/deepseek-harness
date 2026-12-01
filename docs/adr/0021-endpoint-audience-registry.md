@@ -57,7 +57,7 @@ Human 决策：**方案 B**。
 | 编号 | 边界 | 影响 |
 |---|---|---|
 | **L1** | 受众由签发端选择 | `POST /api/v1/runtime/identity/token` 在 `RUNTIME_IDENTITY_AUDIENCES` 允许集内接受调用方 `audience`（缺省 gateway）；任何已登记节点/服务都能为自己取得 resolve 或 gateway 受众。受众选择不构成权限授予，RI-03 只防跨端点重放。 |
-| **L2** | gateway 受众被 5 个端点共用 | gateway / ERP / QMS / 两个心跳同为 `eaagp-gateway`，彼此**无**受众隔离；ERP↔QMS 由 `erp.tool.invoke`/`qms.tool.invoke` scope + PDP 区分。 |
+| **L2** | gateway 受众被 5 个端点共用 | gateway / ERP / QMS / 两个心跳同为 `eaagp-gateway`，彼此**无**受众隔离；ERP↔QMS 由 `erp.tool.invoke`/`qms.tool.invoke` scope + PDP 区分。shadow 下 scope 拒绝折叠为放行但**不写** `runtime_audit_event`（RIT scope 预检场景下审计记录不保证不折叠；`shadowFolded` 只覆盖受众拒绝）。 |
 | **M1** | mTLS 分支 + shadow 下隔离不强制 | mTLS 分支在 RIT 分支之前 `return`，携带已登记节点证书的流量不经过全局受众门；路由级校验在默认 `shadow` 下折叠为放行（审计仍写 `shadowFolded=true`）。**受众隔离的强制前提是 `RUNTIME_IDENTITY_MODE=enforce`**，属部署前置（SEC C1）；`MTLS_REQUIRE_CLIENT_CERT` 不等于传输层强制（`requestCert:true, rejectUnauthorized:false`）。 |
 | **L3** | 受众拒绝审计缺会话关联 | 受众拒绝的 actor `sessionId/taskId/grantId/delegatedBy` 恒为 null；`aud` 越界时 `tokenAudience` 缺失。不违约（契约 §5 允许非会话 null），但降低跨会话排障关联性，留后续卡。 |
 

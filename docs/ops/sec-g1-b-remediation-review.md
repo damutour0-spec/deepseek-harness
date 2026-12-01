@@ -1,7 +1,7 @@
 # SEC 复评报告：G1-B 整改（C2 / C3 / C5）
 
 - 复评类型：Security Engineering Review（Human 授权的**整改复评**，只读）
-- 复评对象：commit `443e6d3`（`fix(sec): G1-B SEC review C2/C3/C5 - audience threat-model, bounded audit input, fail-closed hasRoute`，当前 HEAD）
+- 复评对象：commit `443e6d3`（`fix(sec): G1-B SEC review C2/C3/C5 - audience threat-model, bounded audit input, fail-closed hasRoute`）；O-3/O-4 关闭提交见 §12（父提交 `2b5f190`）
 - 上一轮评审：[`sec-g1-b-endpoint-audience-registry.md`](./sec-g1-b-endpoint-audience-registry.md)（结论 CONDITIONAL；前置条件 C1–C5）
 - 交叉基线：[`qa-g1-b-endpoint-audience-registry.md`](./qa-g1-b-endpoint-audience-registry.md)（PASS WITH GAPS）、[`g1-b-endpoint-audience-registry.md`](./g1-b-endpoint-audience-registry.md) §11、ADR-0021、契约 [`phase2-p1-runtime-identity-audit.md`](../contracts/phase2-p1-runtime-identity-audit.md) §11
 - 复评日期：2026-12-01（Asia/Shanghai）
@@ -10,18 +10,20 @@
 - 复评人：SEC Agent
 - 环境：Windows / pwsh 7；node 全路径 `C:\Program Files\nodejs\node.exe`（v24.19.0）；`tsx` 取自 `governance/node_modules`；工作目录 `governance/`
 
+> **2026-12-01 整改关闭更新（O-3 / O-4）**：C2 / C3 / C5 三项 SEC 前置整改**已完成**（原签核结论不变：代码与测试 PASS）。本次只做两项小整改：O-3 收窄契约 §11.6 L2 的「审计不折叠」口径（RIT scope 预检场景不成立），O-4 补 `hasRoute` 抛异常的仓库测试。O-1 / O-5 / O-6 / O-7 **仅观察**、O-8 **未复现**；C1 / C4 未做，`RUNTIME_IDENTITY_MODE` 维持 `shadow`；G1-B 生产准入仍 **CONDITIONAL / NOT ADMITTED**。证据与提交见 §12。
+
 ## 1. 结论
 
 | 层面 | 结论 |
 |---|---|
-| **C2（威胁模型口径）** | **PASS**：契约 §11.6 与 ADR-0021 的 L1/L2/M1/L3 与代码/配置语义逐条一致（§5）；仅一处措辞需收紧（O-3，不阻塞） |
-| **C3（受众拒绝审计输入边界）** | **PASS**：512/256 边界在统一入口生效；未路由/非规范路径 `resource` 为常量、`details.routeTemplate=null`、`requestUrl` 截断且带标记；超长 URL 不改变 401 拒绝语义、不构成审计注入；`resource` 的模板只来自注册表/Fastify 路由注册（§3、§4、§6，探针 A/B/C/D） |
-| **C5（`hasRoute` fail-closed）** | **PASS（行为）**：缺失 / 非函数 / 抛异常三种情况都导致启动失败（前两者有仓库测试，第三者由独立探针证实）；**测试覆盖缺 throw 用例**（O-4） |
+| **C2（威胁模型口径）** | **PASS（SEC 前置整改完成，2026-12-01）**：契约 §11.6 与 ADR-0021 的 L1/L2/M1/L3 与代码/配置语义逐条一致（§5）；O-3 措辞已收紧（RIT scope 预检场景审计记录不保证不折叠，§12.1） |
+| **C3（受众拒绝审计输入边界）** | **PASS（SEC 前置整改完成，2026-12-01）**：512/256 边界在统一入口生效；未路由/非规范路径 `resource` 为常量、`details.routeTemplate=null`、`requestUrl` 截断且带标记；超长 URL 不改变 401 拒绝语义、不构成审计注入；`resource` 的模板只来自注册表/Fastify 路由注册（§3、§4、§6，探针 A/B/C/D） |
+| **C5（`hasRoute` fail-closed）** | **PASS（SEC 前置整改完成，2026-12-01）**：缺失 / 非函数 / 抛异常三种情况都导致启动失败；O-4 已补 throw 仓库用例（4/4，§12.2） |
 | **拒绝语义 / RIT audience / mTLS / shadow** | **PASS**：本次提交只改审计输入，未改鉴权判定；复跑 `p1-7b`(16/16)、`p17-rit-pep`(15/15)、`p1-16`(19/19)、`p1-runtime-resolve`(35/35) 全绿，401/403 错误码逐字不变 |
 | **G1-B 生产准入** | **CONDITIONAL（不变）**：C1（`RUNTIME_IDENTITY_MODE=enforce`）与 C4（AC7/AC8 部署窗口）**NOT RUN**；本次未部署、未改配置、未切 gate |
-| **总体** | **CONDITIONAL**：C2/C3/C5 三项整改**可签核（PASS）**；生产准入仍需 C1/C4，另有 O-1…O-8 观察项 |
+| **总体** | **CONDITIONAL / NOT ADMITTED（不变）**：C2/C3/C5 三项整改**完成（2026-12-01）**；生产准入仍需 C1/C4；O-1/O-5/O-6/O-7 仅观察、O-8 未复现 |
 
-> 一句话：**C2/C3/C5 三项整改做对了，可以签；但这仍然不等于可以上生产——C1/C4 未做，且审计关联性/覆盖还有 2 个低风险缺口（O-1/O-4）。**
+> 一句话：**C2/C3/C5 三项整改已完成并关闭 O-3/O-4；但这仍然不等于可以上生产——C1/C4 未做，O-1/O-5/O-6/O-7 仍是观察项。**
 
 ## 2. Human 验收 checklist（逐项 + 证据）
 
@@ -62,7 +64,7 @@
 | C2-5 | **M1（mTLS 分支 + shadow 不强制）** 与配置/代码一致 | `[x]` | mTLS 分支在 RIT 分支之前 `return`（`global-runtime-auth.ts:54-70` vs `:77`）；`tlsServerOptions` 为 `requestCert:true, rejectUnauthorized:false`（`tls.ts:13` 行）；生产配置只要求 `MTLS_REQUIRE_CLIENT_CERT=true` + `MTLS_CA_FILE`（`production-config.ts:10-11`），不构成传输层强制；路由级默认 `shadow` 折叠（`pep.ts:51-53, 344-363`）。与 §11.6 M1 表述逐条一致。 |
 | C2-6 | **L3（审计缺会话关联）** 与 actor/claims 代码一致 | `[x]` | `runtimeAuditActorOfVerifiedToken` 固定 `sessionId/taskId/grantId/delegatedBy: null`（`pep.ts:153-167`）；`aud` 越界分支只给 `details.aud/allowed`（`claims.ts:280-284`），`tokenAudience` 仅在同端点不匹配分支给出（`claims.ts:286-290`）。 |
 | C2-7 | 引用编号自洽（§11.5/§11.6/§12.1） | `[x]` | 变更记录行（`phase2-p1-runtime-identity-audit.md:276`）引用的三个小节均存在；ADR 与契约对 L1/L2/M1/L3 编号、结论一致。 |
-| C2-8（附加项，非 Human 指定口径） | 表述精确性（「shadow 下 scope 拒绝同样折叠响应（审计不折叠）」） | `[ ]` | **O-3**：对 **RIT scope 预检**不成立——shadow 下只折叠响应，`runtime_audit_event` **不写**（`pep.ts:344-361` 仅对手 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH` 写审计），`shadowDeny` 无任何 handler 消费（grep 仅 `pep.ts` 内部赋值）；PDP 决策审计仍写 `authorization_decisions`。建议改为「shadow 下 scope/受众拒绝折叠响应；受众拒绝另写 `runtime_audit_event`，PDP 决策照常落库」。 |
+| C2-8（附加项，非 Human 指定口径） | 表述精确性（「shadow 下 scope 拒绝同样折叠响应（审计不折叠）」） | `[x]`（O-3 已关闭，2026-12-01） | 契约 §11.6 L2 与 ADR-0021 L2 已收窄为：shadow 下 scope 拒绝折叠响应，但 **RIT scope 预检场景下审计记录不保证不折叠**（scope 预检拒绝不写 `runtime_audit_event`；`shadowFolded` 只覆盖受众拒绝）。见 §12.1。 |
 
 ### 2.4 C5：`hasRoute` 缺失 / 非函数 / 抛异常均启动失败；测试是否真覆盖
 
@@ -70,8 +72,8 @@
 |---|---|---|---|
 | C5-1 | `hasRoute` **缺失** → 启动失败 | `[x]` | 实现：`audience-registry.ts:344-350`（非函数即 push problem）；测试：`g1b-hasroute-failclosed.test.mjs` 用例 1（本次 6/6 复跑通过）；探针 `probe-c5-throw.mjs` c5-missing。 |
 | C5-2 | `hasRoute` **非函数** → 启动失败 | `[x]` | 测试用例 2（`true`）；探针补测 `'yes'` / `null` / `{}`（4 例）均抛错。 |
-| C5-3 | `hasRoute` **抛异常** → 启动失败 | `[x]`（行为）/ `[ ]`（测试） | 探针 c5-throws：异常穿透 `assertEndpointAudienceRegistry` → `buildGovernanceApp`（`index.ts:200`）启动失败（错误信息为原始 `hasRoute probe exploded`，非一致性错误）；**仓库无对应用例** → O-4。 |
-| C5-4 | 测试**真覆盖**三类情况 | `[ ]` | 仓库测试覆盖 2/3（缺 throw 用例）；建议补 3 行用例（`app.hasRoute = () => { throw ... }` 断言 `assert.throws`）。 |
+| C5-3 | `hasRoute` **抛异常** → 启动失败 | `[x]`（行为 + 测试，O-4 关闭） | 探针 c5-throws：异常穿透 `assertEndpointAudienceRegistry` → `buildGovernanceApp`（`index.ts:200`）启动失败；仓库新增用例「C5：hasRoute() 抛异常 → 异常穿透，启动失败（不得降级运行）」（§12.2）。 |
+| C5-4 | 测试**真覆盖**三类情况 | `[x]` | 仓库测试 **4/4** 覆盖：缺失、非函数、真实 Fastify 不误报、**抛异常 → 启动失败**（§12.2）。 |
 | C5-5 | 真实 Fastify 不误报 | `[x]` | 测试用例 3（真实实例 + 全路由装配通过）；探针 c5-real-fastify；生产装配回归 `p1-7b`/`p1-runtime-resolve` 全绿。 |
 | C5-6 | 失败传播到启动（不是静默 warn） | `[x]` | `assertEndpointAudienceRegistry(app)` 在模块注册完成后调用且不捕获（`index.ts:199-201`），抛错即 `buildGovernanceApp` 失败；`hasRoute` 返回 `undefined` 视为路由缺失（探针 c5-undefined-return）。 |
 
@@ -211,21 +213,23 @@
 |---|---|---|---|
 | **O-1** | 低（加固） | `recordRuntimeAudienceDenialAudit` 只保证**长度**边界；「`resource` 只存模板」靠全局门调用点使用 helper 保证。且 `details` 展开顺序为 `...bounded 字段, ...input.details`（`pep.ts:237-245`），未来的调用方可覆盖 `requestUrl`；`requestId` 明文不落库（仅派生 `event_id`）。 | 统一入口改为接收 `resolution` 并自行构造 `resource`；`input.details` 先展开、bounded 字段最后展开；`details.requestId` 或新增列落明文 requestId。 |
 | **O-2** | 低 | 未记录原始 URL 长度（`requestUrl` 被截断后无法区分 600B / 12KB）。 | `details.requestUrlOriginalLength`（整数，不泄露内容）。 |
-| **O-3** | 文档 | 契约 §11.6 L2「shadow 下 scope 拒绝同样折叠响应（审计不折叠）」对 **RIT scope 预检**不成立（不写 `runtime_audit_event`）；PDP 决策审计不受影响。 | 收窄措辞（见 §2.3 C2-8）。 |
-| **O-4** | 覆盖 | C5 缺「`hasRoute` 抛异常」的仓库测试（行为已由探针证实 fail-closed）。 | 在 `g1b-hasroute-failclosed.test.mjs` 增 1 例。 |
+| **O-3** | 文档 | **已关闭（2026-12-01）**：契约 §11.6 L2「shadow 下 scope 拒绝同样折叠响应（审计不折叠）」对 **RIT scope 预检**不成立（不写 `runtime_audit_event`）。现表述已明确 **RIT scope 预检场景下审计记录不保证不折叠**（§12.1）。 | 已完成：契约 §11.6 L2 + ADR-0021 L2 同口径。 |
+| **O-4** | 覆盖 | **已关闭（2026-12-01）**：C5 已补「`hasRoute` 抛异常 → 启动失败」的仓库用例（4/4，§12.2）。 | 已完成。 |
 | **O-5** | 残余 | C3 只限制了**每行字节数**；未路由拒绝的**行数**仍随请求数增长（`requestId` 每次唯一 → 一行一事件）。L4 的存储放大被压缩约 10–30 倍，但未消除。 | 另立卡：拒绝审计采样/限流，或对同 actor+unrouted 做窗口聚合。 |
 | **O-6** | 低（隐私） | `details.requestUrl` 保留调用方 query 前 512 字符（如 `?token=`/`?q=`），预存在行为，本次未脱敏。 | 后续对 query 做键名脱敏或整体剥离。 |
 | **O-7** | 信息 | Fastify `maxParamLength=100`：参数型路由（心跳 `:id`）超长参数在**路由器层**直接 414，`onRequest`/受众门不执行（`node_modules/fastify/fastify.js:670-693`），因此不产生审计行。不构成绕过（方向是拒绝），但「超长参数请求」无审计覆盖。 | 记录；如需覆盖，另卡在 414 分支加可观测性。 |
 | **O-8** | 信息 | 上一轮 I6（`p1-runtime-resolve` runner 不退出）本次**未复现**（exit 0），仍保留观察，不据此关闭。 | 观察。 |
 
+> **观察项口径（2026-12-01）**：**O-1 / O-5 / O-6 / O-7 仅观察**（低/信息级，不阻塞、不关闭）；O-2 建议未做；**O-8 未复现**，仅保留观察。本次不据此关闭任何观察项。
+
 **未整改且仍在的上一轮项**（非本次范围）：C1（`RUNTIME_IDENTITY_MODE=enforce`）、C4（AC7/AC8 部署窗口）、I2（声明与路由绑定强度）、I3（`PUBLIC_PREFIXES` 前缀匹配）、I4（shadow 审计 best-effort 可观测性）、I5（`RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE` 未纳入生产配置断言）。
 
 ## 10. 判定与建议
 
-1. **C2 / C3 / C5 三项整改判定 PASS**，可签署为「已完成」；建议把 O-1、O-4 作为后续小卡（各 1 小时内），O-2/O-3/O-6 归入文档/审计可读性改进。
+1. **C2 / C3 / C5 三项整改判定 PASS**，并随 2026-12-01 小整改标记 **「SEC 前置整改完成」**；O-3 / O-4 已关闭（§12），O-1 / O-5 / O-6 / O-7 仅观察，O-2 建议未做。
 2. **G1-B 生产准入结论维持 CONDITIONAL / NOT ADMITTED**：C1（enforce）与 C4（AC7/AC8 + Four-Eye 部署授权）仍未完成；本次提交未部署、未改配置、未切 gate，符合授权边界。
 3. 若 Human 要求「C3 关闭」，当前证据已足够；若要求「L4 风险关闭」，建议同时接受 **O-5（行数膨胀）** 为残余风险或另立限流卡。
-4. O-3 属文档精度问题，建议随下一次文档提交修正，不影响代码签核。
+4. O-3 已随本次文档提交修正（§12.1），不影响代码签核。
 
 ## 11. 范围与真实性边界
 
@@ -236,14 +240,58 @@
 **真实性边界**：
 
 - RIT 均为进程内 **Ed25519 测试密钥**签发；Postgres 为 embedded-postgres；未连接生产。
-- 未部署、未改任何配置、未 push 代码（仅提交本报告；报告提交后可 fast-forward push）。
+- 未部署、未改任何配置；O-3/O-4 关闭提交只含文档与 1 个测试，提交后按授权 fast-forward push（不触发部署、不切 enforce）。
 - 探针在 `%TEMP%` 运行且只读仓库文件；C3 端到端 7KB 探针因环境限制 **NOT RUN**（§8.1），3KB 端到端由仓库内生产装配测试覆盖。
 - 本次未重跑 ERP/QMS 全量套件（`p07-erp-*` 等，未被本 diff 触及）；`pep.ts` 改动面由 `p17-rit-pep`(15)、`p1-16`(19)、`p1-7b`(16) 覆盖。
 
-## 12. 签署
+## 12. 整改关闭登记（O-3 / O-4，2026-12-01）
 
-- **结论：CONDITIONAL** —— C2/C3/C5 三项整改 **PASS（可签核）**；G1-B 生产准入 **仍 CONDITIONAL（NOT ADMITTED）**，阻塞项为 C1/C4（部署授权范畴）。
-- 无 High/Critical 缺陷；无回归；无配置漂移。
-- 观察项：O-1…O-8（均为低/信息级，其中 O-4 建议补测试）。
+- 提交：本报告所在提交（`HEAD`；父提交 `2b5f190`；提交信息 `docs(sec): close G1-B C2/C3/C5 prerequisite remediation (O-3/O-4)`）。任务起点为 `0d2b475`，其上已有并行 00001481 运维文档提交（`9a6478a`/`ff5b9d5`/`2b5f190`，非本次改动）。基线 `443e6d3` 的 C2/C3/C5 代码整改未改变。
+- 变更文件（5 个，均不含生产代码/配置）：契约 §11.6 L2、ADR-0021 L2（措辞）、`governance/test/g1b-hasroute-failclosed.test.mjs`（+1 用例）、本报告、`docs/ops/g1-b-endpoint-audience-registry.md` §11。
+- 授权边界：**未**部署、**未**改 `.env.prod` / compose / 容器 env、**未**切 `RUNTIME_IDENTITY_MODE=enforce`、**未**开 `AUTH_DISABLED` / `ALLOW_ADMIN_ISSUE`、**未**改任何生产 gate。
+
+### 12.1 O-3：契约 §11.6 L2 口径收紧（文档）
+
+- 原表述「shadow 下 scope 拒绝同样折叠响应（审计不折叠）」对 **RIT scope 预检**不成立：`authorizeRuntimeOperation` 在 shadow 下只对 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH` 写 `runtime_audit_event`（`pep.ts:344-361`）；scope 预检拒绝走 `allowed=true + shadowDeny`（`pep.ts:362-363`），**不写**审计行。
+- 现表述（契约 §11.6 L2）：shadow 下 scope 拒绝同样折叠响应，但 **RIT scope 预检场景下审计记录不保证不折叠**——scope 预检拒绝不写 `runtime_audit_event`（`shadowFolded` 标记只覆盖受众拒绝），不能据此推断 scope 拒绝有可辨识审计。
+- ADR-0021 L2 已同步同口径（仅措辞）。
+- **不改**拒绝/折叠语义、**不改**代码。
+
+### 12.2 O-4：`hasRoute` 抛异常用例（测试）
+
+- 新增 `governance/test/g1b-hasroute-failclosed.test.mjs` 用例「C5：hasRoute() 抛异常 → 异常穿透，启动失败（不得降级运行）」。
+- 构造方式：真实 Fastify 全路由装配 + 声明与注册表一致（本应通过），仅把 `hasRoute` 替换为抛 `hasRoute probe exploded`；断言 `assertEndpointAudienceRegistry` 抛该原始错误（异常穿透、未被吞掉、未降级为继续运行）。
+- 结果：`g1b-hasroute-failclosed` **4/4 pass，exit 0**（原 3 + 新 1）。
+
+### 12.3 复跑证据（2026-12-01，工作目录 `governance/`，node 全路径 `C:\Program Files\nodejs\node.exe` v24.19.0）
+
+| 套件 / 命令 | 实际结果 |
+|---|---|
+| `g1b-hasroute-failclosed.test.mjs` | **4/4 pass**，exit 0 |
+| `g1b-endpoint-audience-registry.test.mjs` | **11/11 pass**，exit 0 |
+| `p1-runtime-resolve.test.mjs` | **35/35 pass**，exit 0（23s，runner 正常退出；I6 未复现） |
+| `p1-7b-bearer-rit.test.mjs` | **16/16 pass**，exit 0 |
+| `p17-rit-pep.test.mjs` | **15/15 pass**，exit 0 |
+| `p1-16-qms-mcp-http.test.mjs` | **19/19 pass**，exit 0 |
+| `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **exit 0（0 error）** |
+
+### 12.4 关闭后状态
+
+| 项 | 状态 |
+|---|---|
+| **C2 / C3 / C5** | **SEC 前置整改完成（2026-12-01）**，可签核 |
+| **O-1 / O-5 / O-6 / O-7** | **仅观察**（低/信息级，不阻塞、不关闭） |
+| **O-2** | 建议（本次未做） |
+| **O-3 / O-4** | **已关闭**（§12.1 / §12.2） |
+| **O-8** | **未复现**（本次 `p1-runtime-resolve` 独立 plain run 23s exit 0），仅保留观察 |
+| **C1（`RUNTIME_IDENTITY_MODE=enforce`）** | **NOT RUN**：`RUNTIME_IDENTITY_MODE` 维持 `shadow` |
+| **C4（AC7/AC8 + Four-Eye 部署授权）** | **NOT RUN**：未部署 |
+| **G1-B 生产准入** | **CONDITIONAL / NOT ADMITTED**（不变） |
+
+## 13. 签署
+
+- **结论：CONDITIONAL / NOT ADMITTED** —— C2/C3/C5 三项整改 **SEC 前置整改完成（2026-12-01）**；O-3/O-4 已关闭；G1-B 生产准入 **仍 CONDITIONAL（NOT ADMITTED）**，阻塞项为 C1/C4（部署授权范畴），`RUNTIME_IDENTITY_MODE` 维持 `shadow`。
+- 无 High/Critical 缺陷；无生产代码/配置改动；无回归。
+- 观察项：O-1 / O-5 / O-6 / O-7 仅观察，O-8 未复现（O-2 建议未做；O-3 / O-4 已关闭）。
 - 报告路径：`docs/ops/sec-g1-b-remediation-review.md`
 - 复评人：SEC Agent；日期：2026-12-01（Asia/Shanghai）

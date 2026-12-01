@@ -5,7 +5,7 @@
 - 日期：2026-11-30（Asia/Shanghai）
 - 代码基线：`992e64d`（本卡提交见 git log）
 - 范围：`governance/`（代码 + 测试）+ `docs/`（契约/ADR/本文件）；**未**修改 `.env.prod`、compose、容器 env、任何生产 gate
-- 状态：**实现完成、测试通过、生产 NOT ADMITTED（未部署）**；SEC 评审 CONDITIONAL（代码 SIGNED），C2/C3/C5 已整改（见 §11）
+- 状态：**实现完成、测试通过、生产 NOT ADMITTED（未部署）**；SEC 评审 CONDITIONAL（代码 SIGNED），C2/C3/C5 已整改并关闭（O-3/O-4，2026-12-01；见 §11）
 
 ---
 
@@ -278,7 +278,7 @@ ORDER BY occurred_at DESC;
 | 边界 | 内容 |
 |---|---|
 | L1 | 签发端可在允许集内自选受众 → 受众不是权限授予；权限边界 = scope + session binding + PDP |
-| L2 | gateway / ERP / QMS / 两个心跳共用 `eaagp-gateway`，彼此无受众隔离（ERP↔QMS 靠 scope + PDP） |
+| L2 | gateway / ERP / QMS / 两个心跳共用 `eaagp-gateway`，彼此无受众隔离（ERP↔QMS 靠 scope + PDP）；shadow 下 scope 拒绝折叠响应但**不写** `runtime_audit_event`（RIT scope 预检审计不保证不折叠） |
 | M1 | mTLS 分支先于 RIT 分支 return + 默认 shadow 折叠 → 受众隔离不强制；**强制前提 `RUNTIME_IDENTITY_MODE=enforce`（C1，部署窗口）** |
 | L3 | 受众拒绝审计的 `sessionId/taskId/grantId/delegatedBy` 恒为 null，`aud` 越界时 `tokenAudience` 缺失 → 残余风险，后续卡 |
 
@@ -311,8 +311,9 @@ ORDER BY occurred_at DESC;
   「注册表条目是否有真实路由」，属断言层 fail-open。
 - 现实现：`hasRoute` 不是函数 → 记问题并抛错（`buildGovernanceApp` 启动失败），错误信息含
   `the Fastify app does not expose hasRoute(); registered endpoints cannot be verified (fail-closed)`。
-- 证据：新增 `g1b-hasroute-failclosed.test.mjs`（3/3：无 `hasRoute` → 抛错；`hasRoute` 非函数 → 抛错；
-  真实 Fastify 全路由装配仍通过）。生产装配（真实 Fastify）不受影响：`p1-7b` / `p1-runtime-resolve` 全绿。
+- 证据：`g1b-hasroute-failclosed.test.mjs` **4/4**：无 `hasRoute` → 抛错；`hasRoute` 非函数 → 抛错；
+  真实 Fastify 全路由装配仍通过；**`hasRoute()` 抛异常 → 异常穿透、启动失败（不得降级运行，O-4，2026-12-01 补）**。
+  生产装配（真实 Fastify）不受影响：`p1-7b` / `p1-runtime-resolve` 全绿。
 
 ### 11.4 复跑证据（2026-12-01，工作目录 `governance/`，node 全路径 v24.19.0）
 
@@ -324,7 +325,7 @@ ORDER BY occurred_at DESC;
 | `p17-rit-pep.test.mjs` | **15/15 pass**（RI-03 / RI-03b 未放宽） |
 | `p1-16-qms-mcp-http.test.mjs` | **19/19 pass** |
 | `g1b-audit-input-bounds.test.mjs`（新增 C3） | **3/3 pass** |
-| `g1b-hasroute-failclosed.test.mjs`（新增 C5） | **3/3 pass** |
+| `g1b-hasroute-failclosed.test.mjs`（C5 + O-4） | **4/4 pass**（含 2026-12-01 新增 `hasRoute` 抛异常用例） |
 | `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **exit 0（0 error）** |
 
 ### 11.5 未整改 / 剩余项
@@ -336,5 +337,14 @@ ORDER BY occurred_at DESC;
 | L3 会话关联 / `tokenAudience` 取值 | 已登记残余风险，后续卡 |
 | I2 声明与路由绑定强度、I3 公开前缀精确匹配、I4 shadow 审计 best-effort 可观测性、I5 `ALLOW_ADMIN_ISSUE` 生产断言 | 见 SEC 报告 §6 / §7；本次未改 |
 | I6 `p1-runtime-resolve` runner 未退出 | 本次复跑**正常退出（exit 0）**，I6 未复现；仍保留观察，不据此关闭 |
+
+### 11.6 关闭登记（O-3 / O-4，2026-12-01）
+
+| 项 | 处置 | 证据 |
+|---|---|---|
+| O-3：契约 §11.6 L2「审计不折叠」对 RIT scope 预检不成立 | 契约 L2 + ADR-0021 L2 收窄为「**RIT scope 预检场景下审计记录不保证不折叠**」（scope 预检拒绝不写 `runtime_audit_event`；`shadowFolded` 只覆盖受众拒绝） | 契约 §11.6 L2、ADR-0021 L2 |
+| O-4：C5 缺 `hasRoute` 抛异常用例 | 新增「C5：hasRoute() 抛异常 → 异常穿透，启动失败（不得降级运行）」；4/4 pass | `governance/test/g1b-hasroute-failclosed.test.mjs` |
+
+- 证据与复跑见 SEC 报告 [`sec-g1-b-remediation-review.md`](./sec-g1-b-remediation-review.md) §12；本次只改文档 + 1 个测试，未改生产代码/配置、未部署、未切 enforce。
 
 生产准入结论不变：**NOT ADMITTED**（C1 / C4 未完成，未部署）。
