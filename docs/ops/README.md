@@ -11,7 +11,7 @@
 | 日期 | 文档 | 内容 |
 |---|---|---|
 | 2026-12-01 | [d3-production-apply-runbook.md](d3-production-apply-runbook.md) | **D3 生产应用 runbook（PREPARED / NOT RUN）**：`deploy/d3-apply-tenant-config.sh/.mjs`（默认 dry-run、备份、写入、验证、回滚）；当前 v64/代码未部署，preflight `BLOCKED`；授权点/证据/演练计划 |
-| 2026-12-01 | [pg-password-rotation-runbook.md](pg-password-rotation-runbook.md) | **PG `POSTGRES_PASSWORD` 轮换 runbook（PREPARED / NOT RUN）**：范围/影响/备份/`\password`/`.env.prod`/重建/新旧口令验证/回滚/授权点/演练；不含任何口令明文 |
+| 2026-12-01 | [pg-password-rotation-runbook.md](pg-password-rotation-runbook.md) | **PG `POSTGRES_PASSWORD` 轮换 runbook v0.2（PREPARED / NOT RUN）**：2026-12-01 只读核对（`.env.prod` 44 键、无 `DATABASE_URL`、URL 未编码、`pg.Pool` 默认 max=10、`max_connections=100`、`pg_hba` 7 条、4 份旧 secret 副本）；口令生成/传递禁令、依赖服务与更新顺序、备份→`\password`→`.env.prod`→重建→新/旧口令 TCP 验证→读/写探针、旧口令失效确认与副本处置、回滚、AP-1..AP-6、执行前检查清单与窗口 checklist；**不含口令明文、未执行轮换** |
 | 2026-12-01 | [2026-12-01-d3-pg-readonly-baseline.md](2026-12-01-d3-pg-readonly-baseline.md) | **D3 + PG 只读基线**：v64 未应用（v63/69 条）、`tenant_config` 不存在、D3 代码未部署、全局 gate off；PG 16.16/`mfg`/scram/`pg_hba`；D3 dry-run 实测（无写入） |
 | 2026-12-01 | [d1-3-observability.md](d1-3-observability.md) | **D1-3-OBS**（配置非法不再静默：`relevance.invalidConfig` 随响应/审计回显 + 结构化 WARN；审计 `details.sources` 补来源元数据；Agent/UI 终止性契约；gate 默认关闭、生产未部署） |
 | 2026-12-01 | [d3-tenant-config-implementation.md](d3-tenant-config-implementation.md) | **D3 租户级配置覆盖实现/验证**（v64 `tenant_config` + `resolveTenantConfig`：租户 > 全局 > 默认；tenant-a 覆盖可表达、其他租户回落；16+12 测试全绿；**生产未应用、未开启 required、未改 `.env.prod`**） |
