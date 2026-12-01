@@ -10,6 +10,7 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-01 | [d1-3-observability.md](d1-3-observability.md) | **D1-3-OBS**（配置非法不再静默：`relevance.invalidConfig` 随响应/审计回显 + 结构化 WARN；审计 `details.sources` 补来源元数据；Agent/UI 终止性契约；gate 默认关闭、生产未部署） |
 | 2026-12-01 | [d3-tenant-config-implementation.md](d3-tenant-config-implementation.md) | **D3 租户级配置覆盖实现/验证**（v64 `tenant_config` + `resolveTenantConfig`：租户 > 全局 > 默认；tenant-a 覆盖可表达、其他租户回落；16+12 测试全绿；**生产未应用、未开启 required、未改 `.env.prod`**） |
 | 2026-12-01 | [four-eye-sso-readiness.md](four-eye-sso-readiness.md) | **真实四眼三人 SSO 就绪检查（T5，只读）**：三人 DB 身份/tenant-a/角色与企微可见范围均就绪；`/auth/wecom/login` 302；Console 两页在线但无 URL 路由、未登录仅数据页跳 SSO；实际登录/投票 NOT RUN；遗留 PENDING 审批需窗口前规避 |
 | 2026-12-01 | [post-p1-open-items.md](post-p1-open-items.md) | **Post-P1 未完成项清单**（C1/C4、真实四眼、D1-3 生产、D-H、PG 口令、v2 市场链、O-1/5/6/7、残留夹具、P1-C3/C4a/C5/C6；责任/依赖/状态） |

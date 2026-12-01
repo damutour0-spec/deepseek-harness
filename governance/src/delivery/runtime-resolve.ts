@@ -24,6 +24,7 @@ import { indexBuildModeOf, type KnowledgeIndexBuildMode } from '../knowledge/ind
 import {
   evaluateKnowledgeEvidence,
   resolveKnowledgeRelevancePolicy,
+  warnInvalidKnowledgeRelevanceConfig,
   type KnowledgeEvidenceRefusal,
   type KnowledgeRelevanceEcho,
 } from '../knowledge/relevance-gate.js';
@@ -420,6 +421,11 @@ async function resolveKnowledgeReference(
     env: deps.env,
     tenantId: deps.tenantId,
     assetScoreThreshold: (context.content as any)?.retrieval?.scoreThreshold,
+  });
+  // D1-3-OBS：配置笔误（尤其非法 MIN_SCORE 回退阈值 0）不得静默；先告警，再继续 fail-safe 处理。
+  warnInvalidKnowledgeRelevanceConfig(relevancePolicy, {
+    surface: 'runtime-resolve',
+    tenantId: deps.tenantId,
   });
   const aclRefs = [
     context.content?.acl?.aclRef,
@@ -942,6 +948,14 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
     }
 
     const observedAt = new Date(now.getTime());
+    // D1-3-OBS / 契约 §4.5：审计只写来源元数据（chunkId/来源/版本/digest/得分），不写正文或查询原文。
+    const sourceMetadata = resolved.items.slice(0, 50).map((item) => ({
+      chunkId: item.chunkId,
+      sourceRef: item.sourceRef,
+      sourceVersion: item.sourceVersion,
+      contentDigest: item.contentDigest,
+      score: typeof item.score === 'number' ? item.score : null,
+    }));
     const contextHash = digestContent({
       entryRef: entry.ref,
       entryType: entry.type,
@@ -987,6 +1001,7 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
           limitations: resolved.limitations,
           relevance: resolved.relevance,
           refusal: resolved.refusal,
+          sources: sourceMetadata,
           sessionManifestDigest: String(session.manifestRow.digest ?? ''),
           contextHash,
           topK: body.request.topK,

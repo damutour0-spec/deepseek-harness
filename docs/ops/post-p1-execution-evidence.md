@@ -1344,6 +1344,14 @@ BuildArtifact `ba.1796015493177`（`dependency_manifest` 含 knowledge+tools）�
 3. `npm test` 全量、`git push`、生产启用：**NOT RUN / 未执行**。
 4. 校准只有 1 个知识库/租户、1 条无关问题；阈值泛化与生产评审项见详细记录 §5。
 
+### 13.4 2026-12-01 补充：D1-3-OBS（配置可观测性 + 消费方终止性契约）
+
+- 关闭 D2 缺口：`relevance.invalidConfig` 随响应/审计回显；非法配置（`ENABLED_NOT_BOOLEAN` / `MIN_SCORE_NOT_IN_0_1` / `ASSET_SCORE_THRESHOLD_NOT_IN_0_1`）输出结构化 WARN 日志（`MIN_SCORE` 非法明确提示阈值回退 0）；启动期也做一次校验告警。
+- 审计 `details.sources` 补来源元数据（`chunkId/sourceRef/sourceVersion/contentDigest/score`，不含正文）。
+- 消费方终止性契约：[`docs/contracts/d1-3-agent-refusal-termination.md`](../contracts/d1-3-agent-refusal-termination.md)。
+- 测试（本机）：`p1-d1-3-relevance-gate` **10/10**、`p1-d1-3-observability` **6/6**、`p1-runtime-resolve` **35/35**、`tsc=0`。
+- **生产未部署、未改 `.env.prod`、gate 仍默认关闭**；监控面板/告警规则与 Agent/UI 实现仍 **NOT RUN**。详见 [`d1-3-observability.md`](d1-3-observability.md)。
+
 ---
 
 ## 14. 2026-11-30：P1 四眼生产部署 + 只读验证 + G1 安全评审卡（本次执行）

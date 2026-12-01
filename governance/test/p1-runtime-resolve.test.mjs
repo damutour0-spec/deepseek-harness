@@ -1271,6 +1271,37 @@ test('D1-3 默认关闭：低分命中仍按原样返回（refusal=null，releva
   assert.equal(response.relevance.applied, false);
   assert.equal(response.relevance.topScore, 0.236);
   assert.ok(response.relevance.policyVersion);
+
+  // D1-3-OBS：非法 MIN_SCORE 不得静默——响应 relevance 与审计 details.relevance 都回显
+  // invalidConfig，阈值回退 0、门保持 fail-safe（不启用、不抛 5xx）。
+  const beforeInvalid = new Date(Date.now() - 1000).toISOString();
+  const invalidResponse = await resolveDirect({
+    body: knowledgeBody(session.sessionId),
+    token,
+    adapter: scoredAdapter([0.236, 0.227, 0.224]),
+    env: gateEnv({ KNOWLEDGE_RELEVANCE_MIN_SCORE: 'bogus' }),
+  });
+  assert.equal(invalidResponse.dataComplete, true);
+  assert.equal(invalidResponse.refusal, null);
+  assert.deepEqual(invalidResponse.relevance.invalidConfig, ['MIN_SCORE_NOT_IN_0_1']);
+  assert.equal(invalidResponse.relevance.applied, false);
+  assert.equal(invalidResponse.relevance.gate, 'off', '非法配置仍 fail-safe 关闭，不得静默「启用」');
+  assert.equal(invalidResponse.relevance.threshold, 0);
+  assert.equal(invalidResponse.relevance.policyVersion, 'd1-3-test-v1');
+
+  const invalidAuditRows = await client.query(
+    "SELECT * FROM runtime_audit_event WHERE action='knowledge.retrieve' AND occurred_at >= $1 ORDER BY occurred_at DESC",
+    [beforeInvalid],
+  );
+  const invalidAudit = invalidAuditRows.rows.find((row) => {
+    const rowDetails = typeof row.details === 'string' ? JSON.parse(row.details) : row.details;
+    return Array.isArray(rowDetails?.relevance?.invalidConfig)
+      && rowDetails.relevance.invalidConfig.includes('MIN_SCORE_NOT_IN_0_1');
+  });
+  assert.ok(invalidAudit, 'audit details.relevance must expose invalidConfig（配置非法必须可审计）');
+  const invalidDetails = typeof invalidAudit.details === 'string' ? JSON.parse(invalidAudit.details) : invalidAudit.details;
+  assert.equal(invalidDetails.relevance.threshold, 0);
+  assert.equal(invalidDetails.relevance.policyVersion, 'd1-3-test-v1');
 });
 
 test('D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略版本/阈值/得分/来源元数据）且不返回正文', async () => {
@@ -1336,6 +1367,22 @@ test('D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤�
     assert.match(item.contentDigest, /^sha256:[0-9a-f]{64}$/);
     assert.equal(item.assetVersionId, knowledge.versionId);
   }
+
+  // D1-3-OBS：审计补齐可直接排障的来源元数据（chunkId/来源/版本/digest/得分），不写正文。
+  const audit = await latestKnowledgeAudit();
+  const details = typeof audit.details === 'string' ? JSON.parse(audit.details) : audit.details;
+  assert.ok(Array.isArray(details.sources), 'audit details.sources must be an array');
+  assert.equal(details.sources.length, response.items.length);
+  for (const source of details.sources) {
+    assert.ok(source.sourceRef);
+    assert.match(source.contentDigest, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(typeof source.score, 'number');
+    assert.equal(Object.prototype.hasOwnProperty.call(source, 'text'), false, 'audit must not store chunk text');
+  }
+  assert.deepEqual(details.relevance.invalidConfig, [], '合法配置的审计必须回显空 invalidConfig');
+  assert.equal(details.relevance.policyVersion, 'd1-3-test-v1');
+  assert.equal(details.relevance.threshold, 0.3);
+  assert.equal(details.relevance.topScore, 0.82);
 });
 
 test('D1-3 阈值边界：score == threshold 通过；score 略低于 threshold 拒答', async () => {

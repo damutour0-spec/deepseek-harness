@@ -94,8 +94,8 @@
 - **依赖/前置**（见评审包 §7.5）：
   1. Human 批准范围（仅 `tenant-a` + `knowledge.mfg-quality@1.0.0` + 中文问法？）与可接受误拒答上限；
   2. `policyVersion`、变更单、双人审批、`.env.prod` 备份；
-  3. 监控面板/告警（拒答率、top score、NO_EVIDENCE、Provider/ACL）；
-  4. Agent/UI 实现 §4 终止性拒答契约并通过消费方测试；
+  3. 监控面板/告警（拒答率、top score、NO_EVIDENCE、Provider/ACL）；配置非法埋点已由 D1-3-OBS 补齐（`invalidConfig` 响应/审计 + WARN），面板/规则仍待接；
+  4. Agent/UI 实现 §4 终止性拒答契约并通过消费方测试（契约已固化：[d1-3-agent-refusal-termination.md](../contracts/d1-3-agent-refusal-termination.md)；实现 NOT RUN）；
   5. HTTP 端到端 + 回滚演练（验收环境），确认 `BYTE_IDENTICAL` 与 `gate=off` 回滚；
   6. 首日 canary（仅 tenant-a，观察 24h）。
 - **责任**：Human（范围/上限）；Architect（策略/契约）；Ops（env/监控/窗口）；前端/Agent（拒答展示与终止性）；QA（演练/证据）。

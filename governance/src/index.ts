@@ -80,6 +80,8 @@ import { registerOntologyDelivery } from './ontology-delivery.js';
 import { startOutboxRelay } from './outbox.js';
 import { tlsServerOptions } from './tls.js';
 import { assertProductionConfig } from './production-config.js';
+// D1-3-OBS：启动期校验相关性门配置，非法值输出 WARN（只告警、不阻断启动、不改变默认关闭）。
+import { resolveKnowledgeRelevancePolicy, warnInvalidKnowledgeRelevanceConfig } from './knowledge/relevance-gate.js';
 // G1-B：全局身份门（含端点受众注册表选择）已抽到独立模块，生产装配与生产级测试共用同一实现。
 import { registerGlobalRuntimeIdentityGate } from './global-runtime-auth.js';
 import { assertEndpointAudienceRegistry } from './runtime-identity/index.js';
@@ -99,6 +101,11 @@ import { registerLegacyWriteGuard } from './legacy-write-guard.js';
  */
 export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): FastifyInstance {
   assertProductionConfig();
+  // D1-3-OBS：配置笔误（非法 MIN_SCORE/ENABLED）不得静默；启动即输出结构化 WARN。
+  warnInvalidKnowledgeRelevanceConfig(
+    resolveKnowledgeRelevancePolicy({ env: process.env, tenantId: '' }),
+    { surface: 'startup' },
+  );
   // TC-GW-03：requestId 改用 crypto.randomUUID()（替换 Fastify 默认的进程内自增 req-N，进程重启后不再重复）。
   // 不设 requestIdHeader（Fastify 5 默认 false）：不从请求头透传 requestId。
   const app: FastifyInstance = providedApp ?? Fastify({ logger: true, https: tlsServerOptions() as any, genReqId: () => randomUUID() });

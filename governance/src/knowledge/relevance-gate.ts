@@ -24,6 +24,14 @@
  *   - 低分过滤只作用于**已通过 P9 反伪造校验**的条目；refusal 只携带来源元数据，不携带正文；
  *   - `score` 缺失的条目在阈值生效时视为不可判定，fail-closed（`SCORE_UNAVAILABLE`）；
  *   - 无证据（Provider 返回 0 条）即使门关闭也返回 `NO_EVIDENCE`，避免把「空结果」伪装成完整答案。
+ *
+ * 可观测性（D1-3-OBS）：
+ *   - 配置校验失败原因不再只留在进程内 `policy.invalidConfig`，而是回显到
+ *     `evaluateKnowledgeEvidence().relevance.invalidConfig`（响应 `relevance` 与审计
+ *     `details.relevance` 同源）；同时由 `warnInvalidKnowledgeRelevanceConfig()` 输出结构化
+ *     WARN 日志（同签名每进程只告警一次，避免按请求刷屏）。
+ *   - 非法配置仍然是 fail-safe（不抛异常、不 5xx），但**不再静默**：可被日志/审计/告警消费，
+ *     其中 `MIN_SCORE_NOT_IN_0_1` 会明确提示「阈值回退 0、阈值过滤未生效」。
  */
 
 export const KNOWLEDGE_RELEVANCE_GATE_ENV = Object.freeze({
@@ -93,6 +101,12 @@ export interface KnowledgeRelevanceEcho {
   returnedCount: number;
   filteredCount: number;
   topScore: number | null;
+  /**
+   * D1-3-OBS：配置校验失败原因（空数组 = 配置合法）。
+   * 与 `KnowledgeRelevancePolicy.invalidConfig` 同源，随响应 `relevance` 和审计
+   * `details.relevance` 落库，避免非法配置静默 fail-open。
+   */
+  invalidConfig: string[];
 }
 
 export interface KnowledgeEvidenceItem {
@@ -136,6 +150,59 @@ const normalizePolicyVersion = (value: unknown): string => {
   if (!text || text.length > 128) return DEFAULT_KNOWLEDGE_RELEVANCE_POLICY_VERSION;
   return text;
 };
+
+/** 告警去重签名（`invalidConfig` + 租户）；进程重启即清空，避免同一笔误按请求刷屏。 */
+const warnedConfigSignatures = new Set<string>();
+
+/** 运维/测试用：清空告警去重状态（例如配置热修复后重新开始告警）。 */
+export function resetKnowledgeRelevanceConfigWarnings(): void {
+  warnedConfigSignatures.clear();
+}
+
+export interface KnowledgeRelevanceConfigAlert {
+  surface: 'startup' | 'runtime-resolve' | string;
+  tenantId?: string | null;
+}
+
+const INVALID_CONFIG_HINTS: Record<string, string> = {
+  MIN_SCORE_NOT_IN_0_1:
+    'KNOWLEDGE_RELEVANCE_MIN_SCORE is not a number in [0,1]; the threshold fell back to 0 and threshold filtering is NOT applied (fail-safe). Fix the env value or unset it.',
+  ENABLED_NOT_BOOLEAN:
+    'KNOWLEDGE_RELEVANCE_GATE_ENABLED is neither true nor false; the gate is treated as disabled (fail-safe).',
+  ASSET_SCORE_THRESHOLD_NOT_IN_0_1:
+    'the signed asset retrieval.scoreThreshold is not in [0,1]; the asset threshold was ignored (fail-safe).',
+};
+
+/**
+ * D1-3-OBS：配置非法时输出结构化 WARN 日志（stderr/console.warn），返回本次输出的行（重复/合法 → null）。
+ *
+ * 只做可观测性，不改变 fail-safe 语义、不抛异常；同一 `invalidConfig + 租户` 在进程内只告警一次。
+ * 调用点：运行时策略解析后（`runtime-resolve.ts`）与进程启动时（`index.ts`）。
+ */
+export function warnInvalidKnowledgeRelevanceConfig(
+  policy: Pick<KnowledgeRelevancePolicy, 'invalidConfig' | 'policyVersion'>,
+  context: KnowledgeRelevanceConfigAlert = { surface: 'runtime-resolve' },
+): string | null {
+  const invalidConfig = policy?.invalidConfig ?? [];
+  if (invalidConfig.length === 0) return null;
+  const signature = `${[...invalidConfig].sort().join(',')}|${context.tenantId ?? ''}`;
+  if (warnedConfigSignatures.has(signature)) return null;
+  warnedConfigSignatures.add(signature);
+  const hints = invalidConfig.map((code) => INVALID_CONFIG_HINTS[code]).filter(Boolean);
+  const payload = {
+    event: 'KNOWLEDGE_RELEVANCE_CONFIG_INVALID',
+    level: 'WARN',
+    surface: context.surface,
+    tenantId: context.tenantId ?? null,
+    policyVersion: policy.policyVersion,
+    invalidConfig: [...invalidConfig],
+    impact: 'relevance gate falls back to fail-safe (gate off or threshold 0); low-score evidence may be returned without threshold filtering, and refusals may be suppressed',
+    ...(hints.length ? { hints } : {}),
+  };
+  const line = `[knowledge-relevance-gate] ${JSON.stringify(payload)}`;
+  console.warn(line);
+  return line;
+}
 
 /**
  * 解析运行时策略。无效数值 fail-safe：阈值回退到资产声明/0，开关回退 false，
@@ -252,6 +319,7 @@ export function evaluateKnowledgeEvidence<T extends KnowledgeEvidenceItem>(
     returnedCount: items.length,
     filteredCount: 0,
     topScore,
+    invalidConfig: [...policy.invalidConfig],
   };
 
   if (items.length === 0) {
