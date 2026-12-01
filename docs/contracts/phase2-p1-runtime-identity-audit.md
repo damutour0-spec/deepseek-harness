@@ -392,7 +392,7 @@ G1-B 的受众隔离是**端点—令牌绑定**，只阻止「为 A 端点签�
 | 编号 | 边界 | 事实与后果 | 处置 |
 |---|---|---|---|
 | **L1** | 受众由签发端选择，是 token 绑定而非权限授予 | `POST /api/v1/runtime/identity/token` 允许调用方在 `RUNTIME_IDENTITY_AUDIENCES` 内自选 `audience`（缺省 gateway）；任何已登记节点/服务（mTLS）都能为自己取得另一受众的 RIT。RI-03 只防跨端点重放，不防「可签发方获取受众」。 | 不改代码：权限边界 = `scope` 预检 + session binding + PDP。要把受众提升为权限层，需另卡按端点白名单约束签发。 |
-| **L2** | gateway 端点之间无受众隔离 | gateway / ERP / QMS / 两个心跳全部 `eaagp-gateway`；ERP↔QMS 的隔离来自 `erp.tool.invoke`/`qms.tool.invoke` scope + PDP，不是受众；shadow 下 scope 拒绝同样折叠响应（审计不折叠）。 | 口径修正；**不**新增受众条目（新增会扩大签发面，见 L1）。 |
+| **L2** | gateway 端点之间无受众隔离 | gateway / ERP / QMS / 两个心跳全部 `eaagp-gateway`；ERP↔QMS 的隔离来自 `erp.tool.invoke`/`qms.tool.invoke` scope + PDP，不是受众；shadow 下 scope 拒绝同样折叠响应，但 **RIT scope 预检场景下审计记录不保证不折叠**——scope 预检拒绝**不写** `runtime_audit_event`（`shadowFolded` 标记只覆盖受众拒绝），不能据此推断 scope 拒绝有可辨识审计。 | 口径修正（O-3，2026-12-01 收紧）；**不**新增受众条目（新增会扩大签发面，见 L1）。 |
 | **M1** | mTLS 分支 + shadow 下受众隔离不强制 | `global-runtime-auth.ts` 的 mTLS 分支在 RIT 分支之前 return：携带已登记节点证书（真实证书或受信代理指纹）的请求**不经过全局受众门**，受众只由路由级 `authorizeRuntimeOperation` 校验；路由级在 `RUNTIME_IDENTITY_MODE=shadow`（代码默认）下把受众拒绝折叠为放行（审计仍写 `shadowFolded=true`）。另：`MTLS_REQUIRE_CLIENT_CERT` 只要求配置 CA，`tlsServerOptions` 为 `requestCert:true, rejectUnauthorized:false`，不构成传输层强制。 | **部署前置：`RUNTIME_IDENTITY_MODE=enforce`**（SEC C1，属部署窗口，本卡不切）。在此之前「受众隔离」对携带节点证书的流量只是可观测，不是强制；AC2 的隔离结论只在纯 Bearer 全局门或 enforce 下成立。 |
 | **L3** | 受众拒绝审计缺会话关联 | 受众拒绝的 actor 六字段中 `sessionId/taskId/grantId/delegatedBy` 恒为 null（G1-B 不接线请求声明的 session）；`aud` 越界（仅能用部署密钥伪造）时 `tokenAudience` 缺失，只有 `details.aud`/`allowed`。不违反 §5（非会话操作可 null），但降低 RI-04 / AC4 的排障关联性。 | 记录为残余风险；修复留后续卡（resolve 请求体声明的 session 以 `claimed` 标注写入 details，并统一 `tokenAudience` 取值）。 |
 

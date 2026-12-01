@@ -37,6 +37,29 @@ test('C5：hasRoute 存在但不是函数 → 同样启动失败', () => {
   );
 });
 
+test('C5：hasRoute() 抛异常 → 异常穿透，启动失败（不得降级运行）', async () => {
+  // 全路由已注册且声明与注册表一致（本应通过）：若实现把 hasRoute 的异常吞掉/忽略并继续运行，
+  // 本用例的 assert.throws 就会失败。C5 要求异常必须穿透 assertEndpointAudienceRegistry，
+  // 令 buildGovernanceApp 启动失败，而不是带着未校验的注册表继续运行。
+  const app = Fastify({ logger: false });
+  declareAll(app);
+  for (const entry of RUNTIME_AUDIENCE_REGISTRY) {
+    if (entry.method === 'POST') app.post(entry.path, async () => ({ ok: true }));
+  }
+  await app.ready();
+  app.hasRoute = () => {
+    throw new Error('hasRoute probe exploded');
+  };
+  try {
+    assert.throws(
+      () => assertEndpointAudienceRegistry(app),
+      /hasRoute probe exploded/,
+    );
+  } finally {
+    await app.close();
+  }
+});
+
 test('C5：真实 Fastify 实例（hasRoute 可用）不受影响——全路由装配仍通过', async () => {
   const app = Fastify({ logger: false });
   declareAll(app);
