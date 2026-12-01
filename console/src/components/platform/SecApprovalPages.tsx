@@ -13,20 +13,21 @@
 //   3. 前端不替代后端 SoD/权限：投票入口只在 `detail.capabilities.canDecide === true` 且前端无额外阻塞项时才放开
 //      （只会更严格）；真正是否允许由治理面裁决，403/409 错误码原样展示；
 //   4. 不修改审批人数、不改 DB、不提供任何“跳过”路径。
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { BadgeCheck, KeyRound, ListChecks, RefreshCw, ShieldAlert, ShieldCheck, ShieldX, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { BadgeCheck, KeyRound, ListChecks, RefreshCw, ShieldAlert, ShieldCheck, ShieldX, Undo2, X } from 'lucide-react'
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon'
 import { EmptyBlock, ErrorBlock, Field, FieldGrid, LoadingBlock } from './PlatformStates'
 import { toApiFailure, useApiResource, type ApiFailure } from './use-api-resource'
+import { useApprovalList } from './use-approval-list'
 import { formatDateTime, shortDigest } from './market-utils'
 import { post } from '@/api'
 import {
+  APPROVAL_LIST_PAGE_SIZE,
   SEC_APPROVAL_KIND_FILTERS,
   SEC_APPROVAL_STATUS_FILTERS,
   approvalDetailPath,
   approvalEligibility,
   approvalProgress,
-  buildApprovalListPath,
   confirmFacts,
   decidePath,
   decideRequestBody,
@@ -35,12 +36,17 @@ import {
   describeApprovalError,
   hashPreview,
   validateDecisionInput,
+  withdrawEligibility,
+  withdrawFacts,
+  withdrawPath,
+  withdrawRequestBody,
+  withdrawResultFacts,
   REJECT_REASON_MIN,
   type ApprovalDetail,
   type ApprovalErrorInfo,
-  type ApprovalSummary,
   type DecisionResult,
   type SessionIdentity,
+  type WithdrawResult,
 } from './sec-approval-logic'
 
 type PendingDecision = 'APPROVE' | 'REJECT'
@@ -67,17 +73,22 @@ export function SecApprovalPage({ onNotify }: { onNotify: (message: string) => v
   const [lastError, setLastError] = useState<LastError | null>(null)
   const [lastResult, setLastResult] = useState<DecisionResult | null>(null)
 
-  const listPath = useMemo(
-    () => buildApprovalListPath({ status, kind, tenantId, subjectRef, limit: 100 }),
-    [status, kind, tenantId, subjectRef],
-  )
-  const list = useApiResource<{ items: ApprovalSummary[]; nextCursor: string | null }>(listPath)
-  const items = useMemo(() => list.data?.items ?? [], [list.data])
+  // 撤回入口：默认禁用；只有后端 detail.capabilities.canWithdraw === true 才放开。
+  const [withdrawOpen, setWithdrawOpen] = useState(false)
+  const [withdrawReason, setWithdrawReason] = useState('')
+  const [withdrawBusy, setWithdrawBusy] = useState(false)
+  const withdrawBusyRef = useRef(false)
+  const [withdrawError, setWithdrawError] = useState<LastError | null>(null)
+  const [withdrawResult, setWithdrawResult] = useState<WithdrawResult | null>(null)
+
+  const list = useApprovalList({ status, kind, tenantId, subjectRef })
+  const items = list.items
   const activeId = selectedId ?? items[0]?.approvalId ?? null
   const detail = useApiResource<ApprovalDetail>(activeId ? approvalDetailPath(activeId) : null)
   const active = detail.data && detail.data.approvalId === activeId ? detail.data : null
   const progress = active ? approvalProgress(active) : null
   const eligibility = active ? approvalEligibility(active, actorId) : null
+  const withdraw = active ? withdrawEligibility(active) : null
 
   // 切换审批时清掉上一条的命令/错误，避免把 A 的确认面板套到 B 上。
   useEffect(() => {
@@ -85,6 +96,10 @@ export function SecApprovalPage({ onNotify }: { onNotify: (message: string) => v
     setReason('')
     setLastError(null)
     setLastResult(null)
+    setWithdrawOpen(false)
+    setWithdrawReason('')
+    setWithdrawError(null)
+    setWithdrawResult(null)
   }, [activeId])
 
   const refreshAll = () => { list.reload(); detail.reload() }
@@ -163,6 +178,69 @@ export function SecApprovalPage({ onNotify }: { onNotify: (message: string) => v
     }
   }
 
+  const openWithdraw = () => {
+    if (!active || !withdraw) return
+    if (!withdraw.canWithdraw) {
+      const code = withdraw.blocker?.code ?? 'APPROVAL_WITHDRAWAL_DISABLED'
+      const message = withdraw.blocker?.message ?? '后端未放行撤回'
+      setWithdrawError({
+        info: describeApprovalError({ code, message }),
+        failure: { code, message, details: undefined },
+      })
+      return
+    }
+    setWithdrawError(null)
+    setWithdrawResult(null)
+    setWithdrawReason('')
+    setWithdrawOpen(true)
+  }
+
+  const cancelWithdraw = () => { setWithdrawOpen(false); setWithdrawReason('') }
+
+  const submitWithdraw = async () => {
+    if (!active || !withdrawOpen) return
+    // 单飞：撤回与决策一样只允许一次在途请求。
+    if (withdrawBusyRef.current) return
+    // 二次收窄：以“当前 detail 的后端能力”重新判定，不在打开面板时的快照上放行。
+    const fresh = withdrawEligibility(active)
+    if (!fresh.canWithdraw) {
+      const code = fresh.blocker?.code ?? 'APPROVAL_WITHDRAWAL_DISABLED'
+      const message = fresh.blocker?.message ?? '后端未放行撤回'
+      setWithdrawOpen(false)
+      setWithdrawError({ info: describeApprovalError({ code, message }), failure: { code, message, details: undefined } })
+      return
+    }
+    let body: { reason?: string }
+    try {
+      // 能力为 false 时这里会抛错：即使 UI 状态被误改也不会发出绕过开关的请求。
+      body = withdrawRequestBody(active, withdrawReason)
+    } catch (error) {
+      onNotify((error as Error).message)
+      return
+    }
+    withdrawBusyRef.current = true
+    setWithdrawBusy(true)
+    setWithdrawError(null)
+    setWithdrawResult(null)
+    try {
+      const result = await post<WithdrawResult>(withdrawPath(active.approvalId), body)
+      setWithdrawResult(result)
+      setWithdrawOpen(false)
+      setWithdrawReason('')
+      refreshAll()
+      onNotify(`${active.approvalId} 已撤回 → ${result.status}${result.idempotentReplay ? '（幂等重放）' : ''}`)
+    } catch (error) {
+      const failure = toApiFailure(error)
+      const info = describeApprovalError({ code: failure.code, message: failure.message })
+      setWithdrawError({ info, failure })
+      if (info.refreshFirst) refreshAll()
+      if (info.terminal) setWithdrawOpen(false)
+    } finally {
+      withdrawBusyRef.current = false
+      setWithdrawBusy(false)
+    }
+  }
+
   const pendingCount = items.filter((row) => row.status === 'PENDING').length
   const approvedCount = items.filter((row) => row.status === 'APPROVED').length
   const endedCount = items.filter((row) => ['EXPIRED', 'STALE', 'REJECTED', 'REVOKED'].includes(row.status)).length
@@ -172,12 +250,12 @@ export function SecApprovalPage({ onNotify }: { onNotify: (message: string) => v
       workspace="岗位与发布"
       eyebrow="SEC FOUR-EYES / APPROVALS"
       title="SEC 双票审批"
-      description="真实 SEC 审批事实：PENDING 列表、四眼进度（已收/需要、不同主体数、pendingCode）、审批资格与错误码。投票必须先取 decision-nonce 再 decide；前端不替代后端 SoD 与权限判定。"
+      description="真实 SEC 审批事实：PENDING 列表（cursor 分页，>100 条可加载更多）、四眼进度（已收/需要、不同主体数、pendingCode）、审批资格与错误码。投票必须先取 decision-nonce 再 decide；撤回入口只在后端 capabilities.canWithdraw=true 时可用（开关默认关）。前端不替代后端 SoD 与权限判定。"
       action="刷新进度"
       onAction={refreshAll}
     />
     <Metrics items={[
-      { label: '本页审批', value: String(items.length), note: '按当前筛选' },
+      { label: '已加载审批', value: String(items.length), note: list.hasMore ? '可加载更多（cursor）' : '按当前筛选' },
       { label: 'PENDING', value: String(pendingCount), note: '可继续投票' },
       { label: 'APPROVED', value: String(approvedCount), note: '双票通过' },
       { label: '已终止', value: String(endedCount), note: 'EXPIRED / STALE / REJECTED / REVOKED', alert: endedCount > 0 },
@@ -212,7 +290,7 @@ export function SecApprovalPage({ onNotify }: { onNotify: (message: string) => v
       {' '}· 授权与 SoD 由治理面裁决，本页只做事实展示与请求转发。
     </p>
 
-    {list.loading && !list.data && <LoadingBlock label="正在读取 SEC 审批列表…" />}
+    {list.loading && !items.length && <LoadingBlock label="正在读取 SEC 审批列表…" />}
     {list.error && <ErrorBlock message={`${list.error.code}：${list.error.message}`} onRetry={list.reload} />}
     {!list.loading && !list.error && !items.length && <EmptyBlock
       title="没有匹配的审批"
@@ -234,6 +312,22 @@ export function SecApprovalPage({ onNotify }: { onNotify: (message: string) => v
             <div><span>申请人 {row.requester?.principalId ?? '—'}</span><span>截止 {formatDateTime(row.expiresAt)}</span></div>
           </button>
         })}
+        <div className="pagination-bar" data-testid="approval-list-progress" data-next-cursor={list.nextCursor ? 'true' : 'false'}>
+          <span className="hint">已加载 {items.length} 条{list.pages > 1 ? `（${list.pages} 页）` : ''} · 服务端排序 created_at DESC, id DESC</span>
+          {list.hasMore
+            ? <button
+              className="button button--secondary button--small"
+              disabled={list.loadingMore}
+              onClick={list.loadMore}
+              data-testid="load-more"
+            >{list.loadingMore ? '正在加载…' : `加载更多（下 ${APPROVAL_LIST_PAGE_SIZE} 条）`}</button>
+            : <span className="hint">没有更多了（后端 nextCursor=null）</span>}
+        </div>
+        {list.loadMoreError && <div className="error-code-block" role="alert" data-load-more-error={list.loadMoreError.code}>
+          <div className="error-code-block__head"><code>{list.loadMoreError.code}</code><strong>{describeApprovalError({ code: list.loadMoreError.code, message: list.loadMoreError.message }).title}</strong></div>
+          <p>{describeApprovalError({ code: list.loadMoreError.code, message: list.loadMoreError.message }).guidance}</p>
+          <p className="hint">已加载的 {items.length} 条仍然有效；可重试「加载更多」或刷新列表。</p>
+        </div>}
       </div>
 
       <section className="task-detail">
@@ -358,6 +452,63 @@ export function SecApprovalPage({ onNotify }: { onNotify: (message: string) => v
               </span>
             </div>}
           </div>
+
+          {/* 撤回：入口是否可用完全由后端 detail.capabilities.canWithdraw 决定；
+              默认关时渲染禁用态 + 提示，页面不发请求、也不提供任何绕过路径。 */}
+          {active.status === 'PENDING' && <div className="withdraw-panel" data-withdraw-state={withdraw?.canWithdraw ? 'enabled' : 'disabled'}>
+            <div className="section-heading">
+              <div><span className="eyebrow">WITHDRAW</span><h3>撤回审批（申请人 / 同租户 mkt.*.manage 代撤）</h3></div>
+              <StatusTag value={withdraw?.canWithdraw ? '入口可用' : '入口禁用'} />
+            </div>
+            <FieldGrid>
+              <Field label="后端 capabilities.canWithdraw" value={String(withdraw?.backendCanWithdraw)} mono />
+              <Field label="后端开关" value="sec.approval.withdraw（SEC_APPROVAL_WITHDRAW_ENABLED，默认关）" />
+            </FieldGrid>
+            {withdraw?.canWithdraw
+              ? <p className="hint">后端已放行撤回：确认后状态 → REVOKED，写 approval.withdrawn.v1 审计与 outbox；需要二次确认。</p>
+              : <p className="hint" data-testid="withdraw-disabled-hint"><code>{withdraw?.blocker?.code}</code>：{withdraw?.blocker?.message}</p>}
+            <div className="release-action-row">
+              <button
+                className="button button--secondary button--small"
+                disabled={!withdraw?.canWithdraw || withdrawBusy || withdrawOpen || pending !== null}
+                onClick={openWithdraw}
+                data-testid="withdraw-button"
+              ><Undo2 size={14} />撤回审批</button>
+              <span className="hint">{withdraw?.canWithdraw ? '按钮只打开二次确认面板，确认后才发 POST …/withdraw。' : '开关未开 / 无资格时按钮禁用，页面不会发送撤回请求。'}</span>
+            </div>
+
+            {withdrawOpen && <div className="confirm-panel" role="dialog" aria-label={`确认撤回审批 ${active.approvalId}`} data-withdraw="true">
+              <div className="section-heading">
+                <div><span className="eyebrow">CONFIRM REQUIRED</span><h3>二次确认：撤回会把审批置为 REVOKED（终态）</h3></div>
+                <code>WITHDRAW</code>
+              </div>
+              <FieldGrid>{withdrawFacts(active).map((fact) => <Field key={fact.label} label={fact.label} value={fact.value} mono={fact.mono} />)}</FieldGrid>
+              <label className="field-stack">撤回理由（可选，写入审计）
+                <input className="field-input" value={withdrawReason} onChange={(event) => setWithdrawReason(event.target.value)} placeholder="可选：填写撤回理由" aria-label="撤回理由" />
+              </label>
+              <p className="hint">确认后只发送一次 <code>POST …/withdraw</code>（body 只有可选的 reason）；旧状态以刷新后的权威 detail 为准。</p>
+              <div className="release-action-row">
+                <button className="button button--primary button--small" disabled={withdrawBusy} onClick={submitWithdraw}>
+                  {withdrawBusy ? <><Undo2 size={14} />正在撤回…</> : <><Undo2 size={14} />确认撤回</>}
+                </button>
+                <button className="button button--secondary button--small" disabled={withdrawBusy} onClick={cancelWithdraw}><X size={13} />取消</button>
+              </div>
+            </div>}
+          </div>}
+
+          {/* 结果/错误放在 PENDING 面板之外：撤回成功后 detail 变 REVOKED，面板会隐藏，
+              但撤回结果与失败原因仍必须留在页面上（可核对、可截图）。 */}
+          {withdrawError && <div className="error-code-block" role="alert" data-withdraw-error-code={withdrawError.info.code}>
+            <div className="error-code-block__head"><code>{withdrawError.info.code}</code><strong>{withdrawError.info.title}</strong></div>
+            <p>{withdrawError.info.guidance}</p>
+            <p className="hint">后端 message：{withdrawError.failure.message}</p>
+            {withdrawError.failure.details != null && <pre className="json-view">{JSON.stringify(withdrawError.failure.details, null, 2)}</pre>}
+          </div>}
+
+          {withdrawResult && <div className="platform-notice" role="status" data-withdraw-result={withdrawResult.status}>
+            <ShieldAlert size={15} />
+            <span>撤回结果：{withdrawResultFacts(withdrawResult).map((fact) => `${fact.label}=${fact.value}`).join(' · ')}</span>
+          </div>}
 
           <p className="hint">
             payloadHashExpected 摘要 {shortDigest(active.payloadHashExpected, 28)} · 严禁手填 hash、严禁代签；

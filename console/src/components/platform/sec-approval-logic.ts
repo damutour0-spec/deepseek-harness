@@ -16,6 +16,13 @@ export const FOUR_EYES_MIN_APPROVERS = 2
 export const SECOND_APPROVER_PENDING_CODE = 'APPROVAL_SECOND_APPROVER_REQUIRED'
 /** REJECT 理由最短长度，与后端 SEC_APPROVAL_REJECT_REASON_MIN 同值。 */
 export const REJECT_REASON_MIN = 4
+/**
+ * 列表页大小。后端 `SEC_APPROVAL_LIST_MAX_LIMIT = 200`（默认 50）；这里取 100，
+ * 超过 100 条的审批靠 `nextCursor`「加载更多」翻页（后端没有 offset 参数）。
+ */
+export const APPROVAL_LIST_PAGE_SIZE = 100
+/** 后端 limit 合法区间：1..SEC_APPROVAL_LIST_MAX_LIMIT。 */
+export const APPROVAL_LIST_MAX_LIMIT = 200
 
 /** 与后端 APPROVAL_KIND 中已注册（可决策）的三类。 */
 export const SEC_APPROVAL_KIND_FILTERS = [
@@ -216,6 +223,97 @@ export function approvalEligibility(approval: ApprovalDetail, actorId: string | 
   }
 }
 
+// ============================ 撤回（withdraw；后端开关默认关） ============================
+
+/** withdraw 的 200 响应（governance/src/sec-approvals.ts withdrawApproval）。 */
+export type WithdrawResult = {
+  approvalId: string
+  status: string
+  idempotentReplay?: boolean
+  withdrawnBy?: string | null
+  onBehalfOf?: string | null
+  withdrawMode?: 'SELF' | 'DELEGATED' | string | null
+}
+
+export type WithdrawEligibility = {
+  /** 后端 detail.capabilities.canWithdraw（权威；开关关闭/非 PENDING/身份不符时为 false）。 */
+  backendCanWithdraw: boolean
+  /** 前端最终是否放开撤回入口：后端 true 且状态 PENDING。只会更严格。 */
+  canWithdraw: boolean
+  status: string
+  /** 入口禁用原因（canWithdraw=true 时为 null）。 */
+  blocker: ApprovalBlocker | null
+}
+
+/**
+ * 撤回资格（只收窄）。
+ * 注意：`capabilities.canWithdraw` 由治理面计算，`SEC_APPROVAL_WITHDRAW_ENABLED` 默认关时恒为 false；
+ * 前端无法（也不应该）从别的字段推断开关后自行放行——这里只认后端的 false。
+ */
+export function withdrawEligibility(approval: ApprovalDetail): WithdrawEligibility {
+  const backendCanWithdraw = approval.capabilities?.canWithdraw === true
+  if (approval.status !== 'PENDING') {
+    return {
+      backendCanWithdraw,
+      canWithdraw: false,
+      status: approval.status,
+      blocker: { code: 'APPROVAL_NOT_PENDING', message: `审批状态为 ${approval.status}，只有 PENDING 审批可以撤回` },
+    }
+  }
+  if (!backendCanWithdraw) {
+    return {
+      backendCanWithdraw,
+      canWithdraw: false,
+      status: approval.status,
+      blocker: {
+        code: 'APPROVAL_WITHDRAWAL_DISABLED',
+        message: '后端 capabilities.canWithdraw=false：撤回开关（sec.approval.withdraw，默认关）未开启，或当前身份不是申请人 / 同租户 mkt.*.manage 代撤人。本页不发送撤回请求，也不会绕过开关。',
+      },
+    }
+  }
+  return { backendCanWithdraw, canWithdraw: true, status: approval.status, blocker: null }
+}
+
+/** 撤回二次确认面板要展示的事实（与投票确认分开，避免把“撤回”和“投票”混在一起）。 */
+export function withdrawFacts(approval: ApprovalDetail): Array<{ label: string; value: string; mono?: boolean }> {
+  const progress = approvalProgress(approval)
+  return [
+    { label: 'approvalId', value: approval.approvalId, mono: true },
+    { label: '类型 / 状态', value: `${approval.kind} · ${approval.status}`, mono: true },
+    { label: '审批对象', value: `${approval.subjectType ?? '—'} / ${approval.subjectRef ?? '—'}`, mono: true },
+    { label: '申请人', value: `${approval.requester?.principalId ?? '—'}${approval.requester?.displayName ? ` / ${approval.requester.displayName}` : ''}` },
+    { label: '进度（已收/需要）', value: `${progress.label} · 不同主体 ${progress.distinctLabel}` },
+    { label: '撤回后状态', value: 'REVOKED（终态，写 approval.withdrawn.v1 审计与 outbox）' },
+    { label: '审批截止', value: formatDateTime(approval.expiresAt) },
+  ]
+}
+
+export const withdrawPath = (approvalId: string) => `/api/v1/approvals/${encodeURIComponent(approvalId)}/withdraw`
+
+/**
+ * 构造 withdraw 请求体：理由可选（后端 trim 后为空则记 null）。
+ * 硬约束：后端 `capabilities.canWithdraw !== true` 时**直接拒绝构造**——即使 UI 状态被误改，
+ * 也不会发出绕过开关的请求。
+ */
+export function withdrawRequestBody(approval: ApprovalDetail, reason?: string): { reason?: string } {
+  if (!withdrawEligibility(approval).canWithdraw) {
+    throw new Error('后端 capabilities.canWithdraw=false：撤回入口不可用，禁止绕过开关发送撤回请求')
+  }
+  const trimmed = typeof reason === 'string' ? reason.trim() : ''
+  return trimmed ? { reason: trimmed } : {}
+}
+
+/** 撤回成功后的展示事实（真实状态以刷新后的 detail 为准）。 */
+export function withdrawResultFacts(result: WithdrawResult): Array<{ label: string; value: string }> {
+  return [
+    { label: 'status', value: result.status },
+    { label: 'withdrawnBy', value: result.withdrawnBy ?? '—' },
+    { label: 'onBehalfOf', value: result.onBehalfOf ?? '—' },
+    { label: 'withdrawMode', value: result.withdrawMode ?? '—' },
+    ...(result.idempotentReplay ? [{ label: '幂等重放', value: '是（该审批已处于 REVOKED）' }] : []),
+  ]
+}
+
 /** 二次确认面板要原样展示的事实（不展示 nonce）。 */
 export function confirmFacts(approval: ApprovalDetail): Array<{ label: string; value: string; mono?: boolean }> {
   const progress = approvalProgress(approval)
@@ -387,6 +485,34 @@ const ERROR_TABLE: Readonly<Record<string, ErrorTemplate>> = {
     refreshFirst: true,
     terminal: true,
   },
+  APPROVAL_WITHDRAWAL_DISABLED: {
+    title: '409 撤回入口未开启',
+    guidance: '后端开关 sec.approval.withdraw（SEC_APPROVAL_WITHDRAW_ENABLED）默认关闭：关闭时 withdraw 直接拒绝，任何页面都不能绕过。请由窗口负责人按受控流程开窗，或由申请人重新发起审批。',
+    retryWithNewNonce: false,
+    refreshFirst: true,
+    terminal: true,
+  },
+  APPROVAL_DECISION_INVALID: {
+    title: '400 决策请求不合法',
+    guidance: 'decision 只能是 APPROVE/REJECT；REJECT 的理由至少 4 个字符（与后端 SEC_APPROVAL_REJECT_REASON_MIN 同值）。该错误发生在写库前，nonce 未被消费；补正后可重新确认。',
+    retryWithNewNonce: false,
+    refreshFirst: false,
+    terminal: false,
+  },
+  APPROVAL_NONCE_REQUIRED: {
+    title: '400 缺少 decision-nonce',
+    guidance: 'decide 必须携带 decision-nonce。请重新发起确认，由页面自动申请新 nonce（不要手填、不要复用）。',
+    retryWithNewNonce: true,
+    refreshFirst: false,
+    terminal: false,
+  },
+  APPROVAL_QUERY_INVALID: {
+    title: '400 列表查询参数不合法',
+    guidance: 'status/kind 词表大小写敏感，limit 必须是 1..200 的整数，cursor 必须原样回传后端游标（不要手造）。请调整筛选后重试。',
+    retryWithNewNonce: false,
+    refreshFirst: false,
+    terminal: false,
+  },
   AUTHZ_DENIED: {
     title: '403 缺少审批资格',
     guidance: '当前身份没有该审批类型的审批角色或 sec.approval.decide 权限。请补齐角色（由管理员操作），不要绕过。',
@@ -453,16 +579,45 @@ export type ApprovalListQuery = {
   tenantId?: string
   subjectRef?: string
   limit?: number
+  /** 后端不透明游标（base64url）；只回传，不解析、不手造。 */
+  cursor?: string | null
 }
 
-/** 构造列表路径；status/kind 为 ALL 时不带该参数（后端词表大小写敏感）。 */
+export type ApprovalListResponse = {
+  items: ApprovalSummary[]
+  nextCursor: string | null
+}
+
+/** limit 收敛到后端合法区间 1..200；非法值回落到默认 100（不把非法值发给后端）。 */
+export function approvalListLimit(limit?: number): number {
+  if (limit === undefined) return APPROVAL_LIST_PAGE_SIZE
+  return Number.isInteger(limit) && limit >= 1 && limit <= APPROVAL_LIST_MAX_LIMIT ? limit : APPROVAL_LIST_PAGE_SIZE
+}
+
+/** 构造列表路径；status/kind 为 ALL 时不带该参数（后端词表大小写敏感）；cursor 原样回传。 */
 export function buildApprovalListPath(query: ApprovalListQuery): string {
-  const params = new URLSearchParams({ limit: String(query.limit ?? 100) })
+  const params = new URLSearchParams({ limit: String(approvalListLimit(query.limit)) })
   if (query.status && query.status !== 'ALL') params.set('status', query.status)
   if (query.kind && query.kind !== 'ALL') params.set('kind', query.kind)
   if (query.tenantId && query.tenantId.trim()) params.set('tenantId', query.tenantId.trim())
   if (query.subjectRef && query.subjectRef.trim()) params.set('subjectRef', query.subjectRef.trim())
+  if (query.cursor && query.cursor.trim()) params.set('cursor', query.cursor.trim())
   return `/api/v1/approvals?${params.toString()}`
+}
+
+/**
+ * 累积分页结果：按 approvalId 去重并**保持服务端顺序**（created_at DESC, id DESC），
+ * 不在前端重排——「加载更多」必须沿用同一排序，否则翻页会错位。
+ */
+export function mergeApprovalPages(existing: ApprovalSummary[], incoming: ApprovalSummary[]): ApprovalSummary[] {
+  const seen = new Set<string>()
+  const merged: ApprovalSummary[] = []
+  for (const row of [...existing, ...incoming]) {
+    if (typeof row?.approvalId !== 'string' || seen.has(row.approvalId)) continue
+    seen.add(row.approvalId)
+    merged.push(row)
+  }
+  return merged
 }
 
 export const approvalDetailPath = (approvalId: string) => `/api/v1/approvals/${encodeURIComponent(approvalId)}`

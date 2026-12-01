@@ -49,6 +49,23 @@ export type StubRoute = {
 
 export type FetchCall = { method: string; url: string; body: unknown }
 
+/** 一页列表响应（与后端 { items, nextCursor } 同形）。 */
+export function approvalListPage(items: ApprovalDetail[], nextCursor: string | null = null) {
+  return { items, nextCursor }
+}
+
+/** 生成 N 条列表行，approvalId/createdAt 递增（createdAt 越晚越靠前，模拟后端 created_at DESC）。 */
+export function approvalListRows(count: number, prefix = 'apr.page'): ApprovalDetail[] {
+  return Array.from({ length: count }, (_, index) => {
+    const seq = String(index + 1).padStart(4, '0')
+    return approvalDetail({
+      approvalId: `${prefix}${seq}`,
+      subjectRef: `lst_page${seq}`,
+      createdAt: new Date(Date.UTC(2026, 10, 30, 23, 59 - index)).toISOString(),
+    })
+  })
+}
+
 /** 安装 fetch stub 并记录每次调用（method/url/解析后的 JSON body）。 */
 export function installFetch(routes: StubRoute[]) {
   const calls: FetchCall[] = []
@@ -79,14 +96,19 @@ export function approvalRoutes(options: {
   items?: ApprovalDetail[]
   detail?: ApprovalDetail | ((url: string) => ApprovalDetail)
   identity?: { userId: string; roles?: string[]; tenantIds?: string[] }
+  /** 覆盖列表路由（url 原样，可含 cursor）；用于分页/查询串断言。 */
+  list?: (url: string) => { status?: number; body: unknown }
   nonce?: { nonce: string; expiresAt: string } | { status: number; body: unknown }
   decide?: { status?: number; body: unknown }
+  withdraw?: { status?: number; body: unknown }
 }): StubRoute[] {
   return [
     {
       method: 'GET',
       test: (url) => url.startsWith('/api/v1/approvals?'),
-      respond: () => ({ body: { items: options.items ?? [], nextCursor: null } }),
+      respond: (url) => options.list
+        ? options.list(url)
+        : { body: { items: options.items ?? [], nextCursor: null } },
     },
     {
       method: 'GET',
@@ -126,6 +148,20 @@ export function approvalRoutes(options: {
           distinctApprovers: 1,
           secondApproverRequired: true,
           pendingCode: 'APPROVAL_SECOND_APPROVER_REQUIRED',
+        },
+      },
+    },
+    {
+      method: 'POST',
+      test: (url) => url.endsWith('/withdraw'),
+      respond: () => options.withdraw ?? {
+        body: {
+          approvalId: 'apr.test0001',
+          status: 'REVOKED',
+          idempotentReplay: false,
+          withdrawnBy: APPROVER,
+          onBehalfOf: REQUESTER,
+          withdrawMode: 'SELF',
         },
       },
     },

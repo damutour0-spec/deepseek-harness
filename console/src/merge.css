@@ -238,6 +238,13 @@
 .fixture-banner span { font-size: 10px; line-height: 1.6; }
 .fixture-banner code { font-family: var(--mono); font-size: 9px; }
 
+/* SEC 审批列表分页 + 撤回面板（B-full P2） */
+.pagination-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 11px; border-top: 1px dashed var(--line); background: #fbfcfb; }
+.pagination-bar .hint { margin: 0; }
+.withdraw-panel { margin-top: 12px; padding: 14px 15px; border: 1px solid var(--line); border-radius: 8px; background: #fafbfa; }
+.withdraw-panel[data-withdraw-state="disabled"] { border-color: #e7e0cf; background: #fbfaf7; }
+.withdraw-panel .section-heading { margin-top: 0; }
+
 @media (max-width: 1200px) {
   .kv-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 }

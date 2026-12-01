@@ -2,10 +2,10 @@
   "kind": "BROWSER_E2E_WITH_STUB_BACKEND",
   "evidenceClass": "E0（浏览器 + 固定夹具后端；不是真实治理面验收）",
   "note": "真实后端验收需两名真人按 docs/ops/four-eye-real-acceptance-card.md 操作；本脚本不断言任何生产状态。",
-  "appUrl": "http://127.0.0.1:7191/",
+  "appUrl": "http://127.0.0.1:7383/",
   "distAssets": [
-    "assets/index-DVqt9GDl.js",
-    "assets/index-HT8vwnlJ.css"
+    "assets/index-D5SYGi2o.js",
+    "assets/index-Y25n8oip.css"
   ],
   "checks": [
     {
@@ -18,6 +18,26 @@
     },
     {
       "name": "列表展示 四眼进度（0/2 与 1/2）",
+      "passed": true
+    },
+    {
+      "name": "首屏按 limit=100 请求列表且不带 cursor",
+      "passed": true
+    },
+    {
+      "name": "首屏只加载 100 条并展示「加载更多」",
+      "passed": true
+    },
+    {
+      "name": "加载更多带 cursor 且保持 limit=100/status=PENDING",
+      "passed": true
+    },
+    {
+      "name": "翻页结束后 nextCursor=null（没有更多）",
+      "passed": true
+    },
+    {
+      "name": "累计 122 条且 approvalId 无重复（去重 + 服务端顺序）",
       "passed": true
     },
     {
@@ -74,6 +94,42 @@
       "passed": true
     },
     {
+      "name": "默认关闭：撤回入口禁用（后端 capabilities.canWithdraw=false）",
+      "passed": true
+    },
+    {
+      "name": "默认关闭提示含 APPROVAL_WITHDRAWAL_DISABLED / 默认关 / 身份原因",
+      "passed": true
+    },
+    {
+      "name": "默认关闭时页面没有发送 /withdraw 请求",
+      "passed": true
+    },
+    {
+      "name": "stub 开闸后撤回入口可用（申请人本人）",
+      "passed": true
+    },
+    {
+      "name": "撤回同样需要二次确认（确认前 0 次 /withdraw）",
+      "passed": true
+    },
+    {
+      "name": "撤回成功：POST …/withdraw 的 body 只带 trim 后的 reason",
+      "passed": true
+    },
+    {
+      "name": "撤回后审批状态 REVOKED，结果含 withdrawMode=SELF",
+      "passed": true
+    },
+    {
+      "name": "撤回后入口消失（非 PENDING 不再展示撤回）",
+      "passed": true
+    },
+    {
+      "name": "开关开启但非申请人：撤回仍禁用（不绕过鉴权）",
+      "passed": true
+    },
+    {
       "name": "夹具页展示固定夹具事实与证据等级 E0",
       "passed": true
     },
@@ -114,7 +170,7 @@
       "passed": true
     }
   ],
-  "passed": 26,
+  "passed": 40,
   "failed": 0,
   "apiLog": [
     {
@@ -135,6 +191,10 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/roles"
+    },
+    {
+      "method": "GET",
       "path": "/auth/me"
     },
     {
@@ -143,11 +203,11 @@
     },
     {
       "method": "GET",
-      "path": "/api/v1/roles"
+      "path": "/api/v1/approvals/apr.e2e0001"
     },
     {
       "method": "GET",
-      "path": "/api/v1/approvals/apr.e2e0001"
+      "path": "/api/v1/approvals?limit=100&status=PENDING&cursor=eyJjIjoiMjAyNi0xMS0zMFQwODoyMzowMC4wMDBaIiwiaSI6ImFwci5wYWdlMDA5OCJ9"
     },
     {
       "method": "GET",
@@ -246,6 +306,38 @@
       "path": "/api/v1/approvals/apr.e2e0001"
     },
     {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0002"
+    },
+    {
+      "method": "POST",
+      "path": "/__stub/withdraw-enable"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0002"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/approvals/apr.e2e0002/withdraw"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals?limit=100&status=PENDING"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0002"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/approvals/apr.e2e0001"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/market/listings"
     },
@@ -288,14 +380,18 @@
   "jsErrors": [],
   "screenshots": [
     "01-sec-approvals-list.png",
-    "02-sec-approvals-sod-blocked.png",
-    "03-sec-approvals-confirm.png",
-    "04-sec-approvals-sod-403.png",
-    "05-sec-approvals-payload-mismatch.png",
-    "06-sec-approvals-second-approver.png",
-    "07-sec-approvals-first-vote.png",
-    "08-fixture-listing-initial.png",
-    "09-fixture-listing-submitted.png",
-    "10-fixture-listing-published.png"
+    "02-sec-approvals-pagination.png",
+    "03-sec-approvals-sod-blocked.png",
+    "04-sec-approvals-confirm.png",
+    "05-sec-approvals-sod-403.png",
+    "06-sec-approvals-payload-mismatch.png",
+    "07-sec-approvals-second-approver.png",
+    "08-sec-approvals-first-vote.png",
+    "09-sec-approvals-withdraw-disabled.png",
+    "10-sec-approvals-withdraw-confirm.png",
+    "11-sec-approvals-withdrawn.png",
+    "12-fixture-listing-initial.png",
+    "13-fixture-listing-submitted.png",
+    "14-fixture-listing-published.png"
   ]
 }

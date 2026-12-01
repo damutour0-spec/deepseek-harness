@@ -1,16 +1,25 @@
 import { describe, it, expect } from 'vitest'
 import {
+  APPROVAL_LIST_MAX_LIMIT,
+  APPROVAL_LIST_PAGE_SIZE,
   approvalBlockers,
   approvalEligibility,
+  approvalListLimit,
   approvalProgress,
   buildApprovalListPath,
   confirmFacts,
   decideRequestBody,
   decisionResultFacts,
   describeApprovalError,
+  mergeApprovalPages,
   principalKey,
   samePrincipal,
   validateDecisionInput,
+  withdrawEligibility,
+  withdrawFacts,
+  withdrawPath,
+  withdrawRequestBody,
+  withdrawResultFacts,
 } from '../sec-approval-logic'
 import { approvalDetail, APPROVER, OTHER_APPROVER, REQUESTER } from './sec-approval-fixtures'
 
@@ -223,5 +232,168 @@ describe('confirmFacts / decisionResultFacts（二次确认与结果事实）', 
     expect(map['进度']).toBe('1/2')
     expect(map['pendingCode']).toBe('APPROVAL_SECOND_APPROVER_REQUIRED')
     expect(map['幂等重放']).toContain('是')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// B-full-P2：REJECT 对真实后端的请求体/错误处理（walk-through 真实契约，不真实投票）
+// 契约：governance/src/sec-approvals.ts decideApproval
+//   body { decision, expectedPayloadHash, nonce, reason? }；REJECT 理由 ≥ SEC_APPROVAL_REJECT_REASON_MIN(4)
+//   400 APPROVAL_DECISION_INVALID / APPROVAL_PAYLOAD_HASH_REQUIRED / APPROVAL_NONCE_REQUIRED
+// ---------------------------------------------------------------------------
+describe('REJECT 请求体（真实后端 decide 契约）', () => {
+  it('REJECT 请求体只含后端接受的字段，reason 去空白后保留', () => {
+    const body = decideRequestBody(approvalDetail(), 'REJECT', 'NONCE_REJECT_1', '  发布内容不符合准入标准  ')
+    expect(body).toEqual({
+      decision: 'REJECT',
+      expectedPayloadHash: 'sha256:EXPECTED0001',
+      nonce: 'NONCE_REJECT_1',
+      reason: '发布内容不符合准入标准',
+    })
+    // 不多带字段：不给后端塞 UI 自己的状态（如 actorId/canDecide）
+    expect(Object.keys(body).sort()).toEqual(['decision', 'expectedPayloadHash', 'nonce', 'reason'])
+  })
+
+  it('理由长度边界与后端一致：4 字符通过、3 字符/纯空白拒绝', () => {
+    expect(() => decideRequestBody(approvalDetail(), 'REJECT', 'N', '不合规')).toThrow(/至少 4 个字符/)
+    expect(() => decideRequestBody(approvalDetail(), 'REJECT', 'N', '   ')).toThrow(/至少 4 个字符/)
+    expect(decideRequestBody(approvalDetail(), 'REJECT', 'N', '不合规!').reason).toBe('不合规!')
+    expect(() => validateDecisionInput(approvalDetail(), 'REJECT')).toThrow(/至少 4 个字符/)
+    // APPROVE 不要求理由（后端 reason 可选）
+    expect(() => validateDecisionInput(approvalDetail(), 'APPROVE')).not.toThrow()
+  })
+
+  it('缺 payloadHash / nonce 时不构造请求（避免消耗 nonce）', () => {
+    expect(() => decideRequestBody(approvalDetail({ payloadHashExpected: null }), 'REJECT', 'N', '理由充分')).toThrow(/payloadHashExpected/)
+    expect(() => decideRequestBody(approvalDetail(), 'REJECT', '  ', '理由充分')).toThrow(/decision-nonce/)
+  })
+
+  it('400 APPROVAL_DECISION_INVALID → 补正理由可重试且 nonce 未消费', () => {
+    const info = describeApprovalError({ code: 'APPROVAL_DECISION_INVALID', message: 'reason of at least 4 characters is required to reject' })
+    expect(info.title).toContain('400')
+    expect(info.guidance).toMatch(/4 个字符/)
+    expect(info.retryWithNewNonce).toBe(false)
+    expect(info.terminal).toBe(false)
+    expect(info.refreshFirst).toBe(false)
+  })
+
+  it('400 APPROVAL_NONCE_REQUIRED → 需要重新申请 nonce', () => {
+    const info = describeApprovalError({ code: 'APPROVAL_NONCE_REQUIRED' })
+    expect(info.retryWithNewNonce).toBe(true)
+    expect(info.guidance).toMatch(/nonce/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// B-full-P2：列表 >100 条分页（后端只有 limit + cursor，没有 offset）
+// ---------------------------------------------------------------------------
+describe('列表分页（limit + cursor；后端无 offset）', () => {
+  it('默认 limit=100；自定义 limit 保留；非法值回落到默认', () => {
+    expect(APPROVAL_LIST_PAGE_SIZE).toBe(100)
+    expect(APPROVAL_LIST_MAX_LIMIT).toBe(200)
+    expect(buildApprovalListPath({ status: 'PENDING', kind: 'ALL' })).toContain('limit=100')
+    expect(buildApprovalListPath({ status: 'PENDING', kind: 'ALL', limit: 50 })).toContain('limit=50')
+    expect(buildApprovalListPath({ status: 'PENDING', kind: 'ALL', limit: 200 })).toContain('limit=200')
+    for (const bad of [0, -1, 201, 1000, 2.5]) {
+      expect(buildApprovalListPath({ status: 'PENDING', kind: 'ALL', limit: bad })).toContain('limit=100')
+    }
+    expect(approvalListLimit(undefined)).toBe(100)
+    expect(approvalListLimit(200)).toBe(200)
+    expect(approvalListLimit(300)).toBe(100)
+  })
+
+  it('cursor 原样回传且与过滤条件共存（不解析、不改写）', () => {
+    const cursor = 'eyJjIjoiMjAyNi0xMi0wMVQwMTo0NToyMC42OTZaIiwiaSI6ImFwci4xIn0'
+    const path = buildApprovalListPath({
+      status: 'PENDING', kind: 'market-listing-review', tenantId: 'tenant-a', subjectRef: 'lst_1', cursor,
+    })
+    const params = new URLSearchParams(path.split('?')[1])
+    expect(params.get('cursor')).toBe(cursor)
+    expect(params.get('status')).toBe('PENDING')
+    expect(params.get('kind')).toBe('market-listing-review')
+    expect(params.get('tenantId')).toBe('tenant-a')
+    expect(params.get('subjectRef')).toBe('lst_1')
+    expect(params.get('limit')).toBe('100')
+  })
+
+  it('mergeApprovalPages：按 approvalId 去重并保持服务端顺序（不按 createdAt 重排）', () => {
+    const first = approvalDetail({ approvalId: 'apr.a', createdAt: '2026-12-01T00:00:00.000Z' })
+    const second = approvalDetail({ approvalId: 'apr.b', createdAt: '2026-11-30T00:00:00.000Z' })
+    const duplicate = approvalDetail({ approvalId: 'apr.a', createdAt: '2026-12-02T00:00:00.000Z' })
+    const merged = mergeApprovalPages([first], [second, duplicate])
+    expect(merged.map((row) => row.approvalId)).toEqual(['apr.a', 'apr.b'])
+    expect(merged[0]).toBe(first) // 已加载行不被后页重复行覆盖
+    expect(mergeApprovalPages([], [])).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// B-full-P2：withdraw（后端开关 sec.approval.withdraw 默认关；前端只收窄）
+// ---------------------------------------------------------------------------
+describe('withdrawEligibility（开关默认关，前端只收窄）', () => {
+  it('后端 canWithdraw=false（默认关）→ 入口禁用 + APPROVAL_WITHDRAWAL_DISABLED', () => {
+    const detail = approvalDetail({ capabilities: { canDecide: true, canWithdraw: false, requiresNonce: true } })
+    const state = withdrawEligibility(detail)
+    expect(state.backendCanWithdraw).toBe(false)
+    expect(state.canWithdraw).toBe(false)
+    expect(state.blocker?.code).toBe('APPROVAL_WITHDRAWAL_DISABLED')
+    expect(state.blocker?.message).toMatch(/默认关/)
+  })
+
+  it('只有后端 canWithdraw=true 且 PENDING 才放开', () => {
+    const enabled = approvalDetail({ capabilities: { canDecide: true, canWithdraw: true, requiresNonce: true } })
+    expect(withdrawEligibility(enabled)).toMatchObject({ backendCanWithdraw: true, canWithdraw: true, blocker: null })
+  })
+
+  it('非 PENDING 即使后端能力为 true 也不放开（APPROVAL_NOT_PENDING）', () => {
+    for (const status of ['APPROVED', 'REJECTED', 'REVOKED', 'EXPIRED']) {
+      const state = withdrawEligibility(approvalDetail({ status, capabilities: { canDecide: false, canWithdraw: true, requiresNonce: true } }))
+      expect(state.canWithdraw).toBe(false)
+      expect(state.blocker?.code).toBe('APPROVAL_NOT_PENDING')
+    }
+  })
+})
+
+describe('withdrawRequestBody / withdrawFacts（不绕过开关）', () => {
+  const enabled = approvalDetail({ capabilities: { canDecide: true, canWithdraw: true, requiresNonce: true } })
+
+  it('能力为 false 时拒绝构造请求（即使 UI 误放行也不发请求）', () => {
+    expect(() => withdrawRequestBody(approvalDetail(), '理由')).toThrow(/禁止绕过开关/)
+  })
+
+  it('理由可选：空/空白 → {}；有值 → trim 后写入', () => {
+    expect(withdrawRequestBody(enabled)).toEqual({})
+    expect(withdrawRequestBody(enabled, '   ')).toEqual({})
+    expect(withdrawRequestBody(enabled, '  内容被新版本取代  ')).toEqual({ reason: '内容被新版本取代' })
+  })
+
+  it('withdrawPath 编码 approvalId', () => {
+    expect(withdrawPath('apr.1/2')).toBe('/api/v1/approvals/apr.1%2F2/withdraw')
+  })
+
+  it('确认事实包含 REVOKED 与审计事件，不含 nonce', () => {
+    const facts = withdrawFacts(enabled)
+    const map = Object.fromEntries(facts.map((fact) => [fact.label, fact.value]))
+    expect(map['撤回后状态']).toMatch(/REVOKED/)
+    expect(map['撤回后状态']).toMatch(/approval\.withdrawn\.v1/)
+    expect(JSON.stringify(facts)).not.toMatch(/nonce/i)
+  })
+
+  it('结果事实展示撤回人与代撤模式，幂等重放标注清楚', () => {
+    const facts = withdrawResultFacts({
+      approvalId: 'apr.1', status: 'REVOKED', idempotentReplay: true,
+      withdrawnBy: '00001509', onBehalfOf: '00002018', withdrawMode: 'DELEGATED',
+    })
+    const map = Object.fromEntries(facts.map((fact) => [fact.label, fact.value]))
+    expect(map.status).toBe('REVOKED')
+    expect(map.withdrawMode).toBe('DELEGATED')
+    expect(map['幂等重放']).toContain('是')
+  })
+
+  it('409 APPROVAL_WITHDRAWAL_DISABLED 映射为终态并提示开关默认关', () => {
+    const info = describeApprovalError({ code: 'APPROVAL_WITHDRAWAL_DISABLED' })
+    expect(info.title).toContain('409')
+    expect(info.terminal).toBe(true)
+    expect(info.guidance).toMatch(/默认关闭/)
   })
 })

@@ -49,6 +49,8 @@ const ACTOR = '00001509'
 const REQUESTER_OF_LISTING = '00002018'
 const LISTING_APPROVAL = 'apr.e2e0001'
 const GRANT_APPROVAL = 'apr.e2e0002'
+/** 分页用例：120 条夹具审批 + 上面 2 条真实形状 = 122 条，首屏 100 条必须靠 cursor 再取 22 条。 */
+const PAGINATION_SYNTHETIC_COUNT = 120
 
 const state = {
   failMode: null,
@@ -56,6 +58,9 @@ const state = {
   consumed: new Set(),
   listing: null,
   listings: [],
+  /** stub 专用：模拟后端 SEC_APPROVAL_WITHDRAW_ENABLED（默认关）。真实后端开关不受本脚本影响。 */
+  withdrawGate: false,
+  lastWithdraw: null,
   approvals: {
     [LISTING_APPROVAL]: {
       approvalId: LISTING_APPROVAL, tenantId: 'tenant-a', kind: 'market-listing-review', subjectType: 'LISTING',
@@ -76,6 +81,20 @@ const state = {
   },
 }
 
+// 分页夹具：created_at 都早于上面两条，保证首屏仍能看到 apr.e2e0001/0002。
+for (let index = 0; index < PAGINATION_SYNTHETIC_COUNT; index += 1) {
+  const seq = String(index + 1).padStart(4, '0')
+  const approvalId = `apr.page${seq}`
+  state.approvals[approvalId] = {
+    approvalId, tenantId: 'tenant-a', kind: 'market-listing-review', subjectType: 'LISTING',
+    subjectRef: `lst_page${seq}`, status: 'PENDING', activationState: 'N/A',
+    requester: { principalId: REQUESTER_OF_LISTING, displayName: '刘国良' },
+    payloadHash: `sha256:E2E_PAGE_PAYLOAD_${seq}`, requiredApproverCount: 2, approvalsReceived: 0,
+    createdAt: new Date(Date.UTC(2026, 10, 30, 10, 0, 0) - index * 60_000).toISOString(),
+    expiresAt: '2026-12-02T01:45:20.696Z', decidedAt: null, decisions: [],
+  }
+}
+
 const distinctApprovers = (row) => new Set(row.decisions.filter((d) => d.decision === 'APPROVE').map((d) => d.approverId.trim().toLowerCase())).size
 const secondApproverRequired = (row) => row.status === 'PENDING' && row.requiredApproverCount >= 2 && row.approvalsReceived < row.requiredApproverCount
 
@@ -92,6 +111,8 @@ function summary(row) {
 function detail(row) {
   const canDecide = row.status === 'PENDING' && row.requester.principalId !== ACTOR
     && !row.decisions.some((d) => d.approverId === ACTOR)
+  // stub 开关默认关：与后端 detail.capabilities.canWithdraw 同口径（开关 AND PENDING AND 申请人本人）。
+  const canWithdraw = state.withdrawGate && row.status === 'PENDING' && row.requester.principalId === ACTOR
   return {
     ...summary(row),
     payload: { fixture: true },
@@ -103,7 +124,7 @@ function detail(row) {
     secondApproverRequired: secondApproverRequired(row),
     ...(secondApproverRequired(row) ? { pendingCode: 'APPROVAL_SECOND_APPROVER_REQUIRED' } : {}),
     activationReceipt: null, riskChange: null, diff: null, auditRefs: null,
-    capabilities: { canDecide, canWithdraw: false, requiresNonce: true },
+    capabilities: { canDecide, canWithdraw, requiresNonce: true },
   }
 }
 
@@ -147,11 +168,33 @@ async function handleApi(req, res, url) {
   if (method === 'GET' && pathname === '/api/v1/approvals') {
     const status = url.searchParams.get('status')
     const kind = url.searchParams.get('kind')
-    const items = Object.values(state.approvals)
+    const limitRaw = url.searchParams.get('limit')
+    const limit = limitRaw === null ? 50 : Number(limitRaw)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      return fail(res, 400, 'APPROVAL_QUERY_INVALID', 'limit must be an integer between 1 and 200')
+    }
+    let cursor = null
+    const cursorRaw = url.searchParams.get('cursor')
+    if (cursorRaw) {
+      try {
+        const parsed = JSON.parse(Buffer.from(cursorRaw, 'base64url').toString('utf8'))
+        if (typeof parsed?.c !== 'string' || typeof parsed?.i !== 'string') throw new Error('bad cursor')
+        cursor = parsed
+      } catch {
+        return fail(res, 400, 'APPROVAL_QUERY_INVALID', 'cursor is invalid')
+      }
+    }
+    // 与真实后端同口径：created_at DESC, id DESC；cursor 是 (created_at, id) 的 base64url 不透明游标。
+    const rows = Object.values(state.approvals)
       .filter((row) => !status || row.status === status)
       .filter((row) => !kind || row.kind === kind)
-      .map(summary)
-    return json(res, 200, { items, nextCursor: null })
+      .filter((row) => !cursor || `${row.createdAt}|${row.approvalId}` < `${cursor.c}|${cursor.i}`)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.approvalId.localeCompare(left.approvalId))
+    const page = rows.slice(0, limit)
+    const nextCursor = rows.length > limit
+      ? Buffer.from(JSON.stringify({ c: page[page.length - 1].createdAt, i: page[page.length - 1].approvalId }), 'utf8').toString('base64url')
+      : null
+    return json(res, 200, { items: page.map(summary), nextCursor })
   }
   const detailMatch = /^\/api\/v1\/approvals\/([^/]+)$/.exec(pathname)
   if (method === 'GET' && detailMatch) {
@@ -196,6 +239,32 @@ async function handleApi(req, res, url) {
       secondApproverRequired: pending, ...(pending ? { pendingCode: 'APPROVAL_SECOND_APPROVER_REQUIRED' } : {}),
       effect: { kind: row.kind, subjectRef: row.subjectRef, next: row.status, activationReceiptId: null },
     })
+  }
+  const withdrawMatch = /^\/api\/v1\/approvals\/([^/]+)\/withdraw$/.exec(pathname)
+  if (method === 'POST' && withdrawMatch) {
+    const row = state.approvals[decodeURIComponent(withdrawMatch[1])]
+    const body = await readBody(req)
+    if (!row) return fail(res, 404, 'APPROVAL_NOT_FOUND', 'approval not found')
+    // 与后端同序：先开关（409），再鉴权（403），再状态（409）。
+    if (!state.withdrawGate) return fail(res, 409, 'APPROVAL_WITHDRAWAL_DISABLED', 'approval withdrawal is disabled (sec.approval.withdraw)')
+    if (row.requester.principalId !== ACTOR) return fail(res, 403, 'AUTHZ_DENIED', 'only the requester or a same-tenant holder of mkt.*.manage can withdraw this approval')
+    if (row.status !== 'PENDING') return fail(res, 409, 'APPROVAL_NOT_PENDING', `status ${row.status} cannot be withdrawn`)
+    state.lastWithdraw = { path: pathname, body }
+    row.status = 'REVOKED'
+    row.decidedAt = '2026-12-01T02:06:00.000Z'
+    return json(res, 200, {
+      approvalId: row.approvalId, status: 'REVOKED', idempotentReplay: false,
+      withdrawnBy: ACTOR, onBehalfOf: row.requester.principalId, withdrawMode: 'SELF',
+    })
+  }
+  // stub 专用：模拟后端 SEC_APPROVAL_WITHDRAW_ENABLED 开/关（只影响本进程 stub，不触碰真实后端/真实开关）。
+  if (method === 'POST' && pathname === '/__stub/withdraw-enable') {
+    state.withdrawGate = true
+    return json(res, 200, { ok: true, stubOnly: true, withdrawGate: true })
+  }
+  if (method === 'POST' && pathname === '/__stub/withdraw-disable') {
+    state.withdrawGate = false
+    return json(res, 200, { ok: true, stubOnly: true, withdrawGate: false })
   }
   if (method === 'POST' && pathname === '/api/v1/market/listings') {
     const body = await readBody(req)
@@ -389,6 +458,21 @@ try {
   check('列表展示 四眼进度（0/2 与 1/2）', await evaluate(`document.body.innerText.includes('进度 0/2') && document.body.innerText.includes('进度 1/2')`))
   await screenshot('sec-approvals-list')
 
+  // ---------- 分页：>100 条审批（后端 limit + nextCursor；没有 offset） ----------
+  check('首屏按 limit=100 请求列表且不带 cursor', apiLog.some((entry) => entry.path.startsWith('/api/v1/approvals?')
+    && entry.path.includes('limit=100') && !entry.path.includes('cursor=')))
+  check('首屏只加载 100 条并展示「加载更多」', await evaluate(`document.querySelector('[data-testid="approval-list-progress"]')?.textContent.includes('已加载 100 条') === true && document.querySelector('[data-testid="load-more"]') !== null`))
+  await clickButton('加载更多')
+  await waitFor(`document.querySelector('[data-testid="approval-list-progress"]')?.textContent.includes('已加载 122 条')`, 'pagination loaded all')
+  check('加载更多带 cursor 且保持 limit=100/status=PENDING', apiLog.some((entry) => entry.path.startsWith('/api/v1/approvals?')
+    && entry.path.includes('cursor=') && entry.path.includes('limit=100') && entry.path.includes('status=PENDING')))
+  check('翻页结束后 nextCursor=null（没有更多）', await evaluate(`document.querySelector('[data-testid="load-more"]') === null && document.querySelector('[data-testid="approval-list-progress"]').textContent.includes('没有更多了')`))
+  check('累计 122 条且 approvalId 无重复（去重 + 服务端顺序）', await evaluate(`(() => {
+    const ids = [...document.querySelectorAll('.task-list button .task-item-top code')].map((node) => node.textContent);
+    return ids.length === 122 && new Set(ids).size === 122;
+  })()`))
+  await screenshot('sec-approvals-pagination')
+
   // 类型筛选：只留 grant
   await evaluate(`(() => {
     const select = document.querySelector('select[aria-label="审批类型筛选"]');
@@ -479,6 +563,48 @@ try {
   check('顺序为 decision-nonce → decide', nonceIndex >= 0 && decideIndex > nonceIndex)
   await screenshot('sec-approvals-first-vote')
 
+  // ---------- withdraw：默认关（禁用 + 提示）→ stub 开闸 → 二次确认撤回（E0） ----------
+  await clickContains('.task-list button', 'apr.e2e0002')
+  await waitFor(`document.querySelector('[data-withdraw-state="disabled"]') !== null`, 'withdraw disabled by default')
+  check('默认关闭：撤回入口禁用（后端 capabilities.canWithdraw=false）', (await buttonDisabled('撤回审批')) === true)
+  check('默认关闭提示含 APPROVAL_WITHDRAWAL_DISABLED / 默认关 / 身份原因', await evaluate(`(() => {
+    const hint = document.querySelector('[data-testid="withdraw-disabled-hint"]');
+    return Boolean(hint) && hint.textContent.includes('APPROVAL_WITHDRAWAL_DISABLED') && hint.textContent.includes('默认关') && hint.textContent.includes('申请人');
+  })()`))
+  check('默认关闭时页面没有发送 /withdraw 请求', apiLog.filter((entry) => entry.method === 'POST' && entry.path.endsWith('/withdraw')).length === 0)
+  await screenshot('sec-approvals-withdraw-disabled')
+
+  // stub 专用：模拟后端 SEC_APPROVAL_WITHDRAW_ENABLED 开闸（不影响真实后端开关）
+  await fetch(`http://127.0.0.1:${appPort}/__stub/withdraw-enable`, { method: 'POST' })
+  await clickButton('刷新进度')
+  await waitFor(`document.querySelector('[data-withdraw-state="enabled"]') !== null`, 'withdraw enabled after stub gate')
+  check('stub 开闸后撤回入口可用（申请人本人）', (await buttonDisabled('撤回审批')) === false)
+  const withdrawPostsBeforeConfirm = apiLog.filter((entry) => entry.method === 'POST' && entry.path.endsWith('/withdraw')).length
+  await clickButton('撤回审批')
+  await waitFor(`document.querySelector('[role="dialog"][data-withdraw="true"]') !== null`, 'withdraw confirm dialog')
+  check('撤回同样需要二次确认（确认前 0 次 /withdraw）', apiLog.filter((entry) => entry.method === 'POST' && entry.path.endsWith('/withdraw')).length === withdrawPostsBeforeConfirm)
+  await evaluate(`(() => {
+    const input = document.querySelector('input[aria-label="撤回理由"]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, 'E2E 撤回验证');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`)
+  await screenshot('sec-approvals-withdraw-confirm')
+  await clickButton('确认撤回')
+  await waitFor(`document.querySelector('[data-withdraw-result]')?.getAttribute('data-withdraw-result') === 'REVOKED'`, 'withdraw result')
+  check('撤回成功：POST …/withdraw 的 body 只带 trim 后的 reason', state.lastWithdraw?.path?.endsWith('/withdraw') === true
+    && state.lastWithdraw?.body?.reason === 'E2E 撤回验证')
+  check('撤回后审批状态 REVOKED，结果含 withdrawMode=SELF', state.approvals[GRANT_APPROVAL].status === 'REVOKED'
+    && (await evaluate(`document.body.innerText.includes('withdrawMode=SELF')`)))
+  check('撤回后入口消失（非 PENDING 不再展示撤回）', await evaluate(`document.querySelector('[data-withdraw-state]') === null`))
+  await screenshot('sec-approvals-withdrawn')
+
+  // 开关已开但当前身份不是申请人：仍禁用（后端 capability=false，前端只收窄）
+  await clickContains('.task-list button', 'apr.e2e0001')
+  await waitFor(`document.querySelector('[data-testid="withdraw-button"]') !== null`, 'listing withdraw entry')
+  check('开关开启但非申请人：撤回仍禁用（不绕过鉴权）', (await buttonDisabled('撤回审批')) === true)
+
   // ---------- 固定夹具 Listing 页 ----------
   await clickText('.workspace-nav nav button', 'Listing 固定夹具')
   await waitFor(`document.querySelector('.main-stage')?.dataset.currentView === 'fixture-listing'`, 'fixture-listing view')
@@ -502,7 +628,9 @@ try {
   // 第二位真人的第二票不在此页伪造：用 stub 专用端点置 APPROVED，再点“读取审批状态”
   await fetch(`http://127.0.0.1:${appPort}/__stub/approve-listing`, { method: 'POST' })
   await clickButton('读取审批状态')
-  await waitFor(`document.body.innerText.includes('APPROVED')`, 'approval approved')
+  // 页面静态说明里始终含 "APPROVED" 字样，不能拿它当状态就绪信号；以「发布入口真的可点」为准
+  // （approval detail 已更新为 APPROVED 且 Listing 仍 IN_REVIEW）。
+  await waitFor(`![...document.querySelectorAll('button')].find((item) => item.textContent.includes('发布 Listing'))?.disabled`, 'publish enabled after approval approved')
   check('审批 APPROVED 后发布入口放开', (await buttonDisabled('发布 Listing')) === false)
   await clickButton('发布 Listing')
   await waitFor(`document.body.innerText.includes('PUBLISHED')`, 'listing published')

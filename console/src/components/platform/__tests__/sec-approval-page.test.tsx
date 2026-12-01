@@ -1,7 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SecApprovalPage } from '../SecApprovalPages'
-import { approvalDetail, approvalRoutes, installFetch, APPROVER, OTHER_APPROVER } from './sec-approval-fixtures'
+import {
+  approvalDetail,
+  approvalListPage,
+  approvalListRows,
+  approvalRoutes,
+  installFetch,
+  APPROVER,
+  OTHER_APPROVER,
+} from './sec-approval-fixtures'
 
 const notify = vi.fn()
 
@@ -276,6 +284,294 @@ describe('SecApprovalPage：并发 / nonce 一次性', () => {
     expect(screen.getByText(/已被消费/)).toBeInTheDocument()
     expect(screen.getByText(/并发\/重复提交/)).toBeInTheDocument()
     // refreshFirst：详情被重新读取（并发后不要拿旧进度继续操作）
+    await waitFor(() => expect(stub.gets().filter((call) => call.url === '/api/v1/approvals/apr.test0001').length).toBeGreaterThanOrEqual(2))
+  })
+})
+
+// ---------------------------------------------------------------------------
+// B-full-P2：审批列表 >100 条（后端 limit + nextCursor；没有 offset）
+// ---------------------------------------------------------------------------
+describe('SecApprovalPage：审批列表 >100 条分页（cursor 加载更多）', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  beforeEach(() => { notify.mockReset() })
+
+  const pageOne = approvalListRows(100, 'apr.p1-')
+  const pageTwo = [
+    approvalDetail({ approvalId: 'apr.p2-0001', subjectRef: 'lst_p2_0001' }),
+    // 与第 1 页重复的行：必须去重，不能出现两次
+    approvalDetail({ approvalId: 'apr.p1-0050', subjectRef: 'lst_dup_0050' }),
+  ]
+
+  const paginatedRoutes = () => approvalRoutes({
+    list: (url) => new URL(url, 'http://stub').searchParams.get('cursor') === 'CURSOR_P1'
+      ? { body: approvalListPage(pageTwo, null) }
+      : { body: approvalListPage(pageOne, 'CURSOR_P1') },
+    detail: (url) => {
+      const id = decodeURIComponent(url.split('/').pop() ?? '')
+      return pageOne.find((row) => row.approvalId === id) ?? approvalDetail({ approvalId: id })
+    },
+  })
+
+  it('首屏 limit=100 展示「加载更多」；点击后用 cursor 追加下一页、去重并保持过滤', async () => {
+    const stub = installFetch(paginatedRoutes())
+    render(<SecApprovalPage onNotify={notify} />)
+
+    await waitFor(() => expect(screen.getByTestId('load-more')).toBeInTheDocument())
+    expect(screen.getByTestId('approval-list-progress')).toHaveTextContent('已加载 100 条')
+    const firstCall = stub.gets().find((call) => call.url.startsWith('/api/v1/approvals?'))
+    const firstParams = new URLSearchParams(String(firstCall?.url).split('?')[1])
+    expect(firstParams.get('limit')).toBe('100')
+    expect(firstParams.get('status')).toBe('PENDING')
+    expect(firstParams.get('cursor')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('load-more'))
+    await waitFor(() => expect(screen.getByTestId('approval-list-progress')).toHaveTextContent('已加载 101 条'))
+
+    const moreCalls = stub.gets().filter((call) => call.url.includes('cursor='))
+    expect(moreCalls).toHaveLength(1)
+    const moreParams = new URLSearchParams(moreCalls[0].url.split('?')[1])
+    expect(moreParams.get('cursor')).toBe('CURSOR_P1')
+    // 保持过滤与排序参数不变
+    expect(moreParams.get('limit')).toBe('100')
+    expect(moreParams.get('status')).toBe('PENDING')
+    // 去重：第 2 页重复的 apr.p1-0050 不再追加
+    expect(screen.queryAllByText('apr.p1-0050')).toHaveLength(1)
+    expect(screen.queryByTestId('load-more')).toBeNull()
+    expect(screen.getByTestId('approval-list-progress')).toHaveTextContent('没有更多了')
+  })
+
+  it('切换筛选后重置分页：首屏请求不带旧 cursor，列表回到第 1 页', async () => {
+    const stub = installFetch(paginatedRoutes())
+    render(<SecApprovalPage onNotify={notify} />)
+    await waitFor(() => expect(screen.getByTestId('load-more')).toBeInTheDocument())
+    fireEvent.click(screen.getByTestId('load-more'))
+    await waitFor(() => expect(screen.getByTestId('approval-list-progress')).toHaveTextContent('已加载 101 条'))
+
+    fireEvent.change(screen.getByLabelText('审批类型筛选'), { target: { value: 'market-agent-grant' } })
+    await waitFor(() => expect(stub.gets().some((call) => call.url.includes('kind=market-agent-grant'))).toBe(true))
+    const filtered = stub.gets().filter((call) => call.url.includes('kind=market-agent-grant')).at(-1)
+    expect(filtered?.url).not.toContain('cursor=')
+    await waitFor(() => expect(screen.getByTestId('approval-list-progress')).toHaveTextContent('已加载 100 条'))
+  })
+
+  it('加载更多失败：保留已加载行并原样展示错误码（不清空列表）', async () => {
+    let failNext = false
+    installFetch(approvalRoutes({
+      list: (url) => {
+        if (url.includes('cursor=') && failNext) {
+          return { status: 400, body: { error: { code: 'APPROVAL_QUERY_INVALID', message: 'cursor is invalid' } } }
+        }
+        return url.includes('cursor=')
+          ? { body: approvalListPage([], null) }
+          : { body: approvalListPage(approvalListRows(3), 'CUR_BAD') }
+      },
+    }))
+    render(<SecApprovalPage onNotify={notify} />)
+    await waitFor(() => expect(screen.getByTestId('load-more')).toBeInTheDocument())
+    failNext = true
+    fireEvent.click(screen.getByTestId('load-more'))
+    await waitFor(() => expect(document.querySelector('[data-load-more-error]')?.getAttribute('data-load-more-error')).toBe('APPROVAL_QUERY_INVALID'))
+    expect(screen.getByTestId('approval-list-progress')).toHaveTextContent('已加载 3 条')
+    expect(screen.getAllByText('apr.page0001').length).toBeGreaterThan(0)
+    expect(screen.getByText(/400 列表查询参数不合法/)).toBeInTheDocument()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// B-full-P2：withdraw 入口（仅后端能力开启时可用；默认关禁用并提示）
+// ---------------------------------------------------------------------------
+describe('SecApprovalPage：withdraw 入口（后端能力门禁，不绕过开关）', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  beforeEach(() => { notify.mockReset() })
+
+  const withdrawEnabledDetail = () => approvalDetail({
+    capabilities: { canDecide: true, canWithdraw: true, requiresNonce: true },
+  })
+
+  it('默认 canWithdraw=false：入口禁用、提示开关默认关、点击不发送任何请求', async () => {
+    const detail = approvalDetail()
+    const stub = installFetch(approvalRoutes({ items: [detail], detail }))
+    render(<SecApprovalPage onNotify={notify} />)
+
+    await waitFor(() => expect(screen.getByTestId('withdraw-button')).toBeInTheDocument())
+    expect(screen.getByTestId('withdraw-button')).toBeDisabled()
+    expect(screen.getByTestId('withdraw-disabled-hint')).toHaveTextContent('APPROVAL_WITHDRAWAL_DISABLED')
+    expect(screen.getByTestId('withdraw-disabled-hint')).toHaveTextContent(/默认关/)
+    expect(document.querySelector('[data-withdraw-state]')?.getAttribute('data-withdraw-state')).toBe('disabled')
+    fireEvent.click(screen.getByTestId('withdraw-button'))
+    expect(stub.posts().filter((call) => call.url.endsWith('/withdraw'))).toHaveLength(0)
+  })
+
+  it('后端 canWithdraw=true：二次确认后才 POST withdraw，body 带 trim 后的可选理由', async () => {
+    const detail = withdrawEnabledDetail()
+    const stub = installFetch(approvalRoutes({ items: [detail], detail }))
+    render(<SecApprovalPage onNotify={notify} />)
+
+    await waitFor(() => expect(screen.getByTestId('withdraw-button')).toBeEnabled())
+    expect(document.querySelector('[data-withdraw-state]')?.getAttribute('data-withdraw-state')).toBe('enabled')
+    fireEvent.click(screen.getByTestId('withdraw-button'))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('apr.test0001')).toBeInTheDocument()
+    expect(within(dialog).getAllByText(/REVOKED/).length).toBeGreaterThan(0)
+    expect(stub.posts()).toHaveLength(0) // 未确认前 0 写请求
+
+    fireEvent.change(within(dialog).getByLabelText('撤回理由'), { target: { value: '  内容被新版本取代  ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /确认撤回/ }))
+
+    await waitFor(() => expect(stub.posts()).toHaveLength(1))
+    expect(stub.posts()[0].url).toBe('/api/v1/approvals/apr.test0001/withdraw')
+    expect(stub.posts()[0].body).toEqual({ reason: '内容被新版本取代' })
+    await waitFor(() => expect(document.querySelector('[data-withdraw-result]')).not.toBeNull())
+    expect(document.querySelector('[data-withdraw-result]')?.getAttribute('data-withdraw-result')).toBe('REVOKED')
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('已撤回'))
+  })
+
+  it('canWithdraw=true 且理由留空：请求体为 {}（后端 reason 可选）', async () => {
+    const detail = withdrawEnabledDetail()
+    const stub = installFetch(approvalRoutes({ items: [detail], detail }))
+    render(<SecApprovalPage onNotify={notify} />)
+    await waitFor(() => expect(screen.getByTestId('withdraw-button')).toBeEnabled())
+    fireEvent.click(screen.getByTestId('withdraw-button'))
+    fireEvent.click(await screen.findByRole('button', { name: /确认撤回/ }))
+    await waitFor(() => expect(stub.posts()).toHaveLength(1))
+    expect(stub.posts()[0].body).toEqual({})
+  })
+
+  it('非 PENDING 审批不显示撤回入口（即使后端能力字段为 true）', async () => {
+    const detail = approvalDetail({ status: 'APPROVED', capabilities: { canDecide: false, canWithdraw: true, requiresNonce: true } })
+    installFetch(approvalRoutes({ items: [detail], detail }))
+    render(<SecApprovalPage onNotify={notify} />)
+    await waitFor(() => expect(screen.getAllByText('APPROVED').length).toBeGreaterThan(0))
+    expect(screen.queryByTestId('withdraw-button')).toBeNull()
+  })
+
+  it('409 APPROVAL_WITHDRAWAL_DISABLED（运行中开关被关）：展示指引、关闭面板并刷新权威状态', async () => {
+    const detail = withdrawEnabledDetail()
+    const stub = installFetch(approvalRoutes({
+      items: [detail], detail,
+      withdraw: { status: 409, body: { error: { code: 'APPROVAL_WITHDRAWAL_DISABLED', message: 'approval withdrawal is disabled (sec.approval.withdraw)' } } },
+    }))
+    render(<SecApprovalPage onNotify={notify} />)
+    await waitFor(() => expect(screen.getByTestId('withdraw-button')).toBeEnabled())
+    fireEvent.click(screen.getByTestId('withdraw-button'))
+    fireEvent.click(await screen.findByRole('button', { name: /确认撤回/ }))
+
+    await waitFor(() => expect(document.querySelector('[data-withdraw-error-code]')?.getAttribute('data-withdraw-error-code')).toBe('APPROVAL_WITHDRAWAL_DISABLED'))
+    expect(screen.getByText(/409 撤回入口未开启/)).toBeInTheDocument()
+    expect(screen.getByText(/默认关闭/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(stub.gets().filter((call) => call.url === '/api/v1/approvals/apr.test0001').length).toBeGreaterThanOrEqual(2))
+  })
+
+  it('403 AUTHZ_DENIED（非申请人/无 mkt.*.manage）：展示错误码，不重试', async () => {
+    const detail = withdrawEnabledDetail()
+    const stub = installFetch(approvalRoutes({
+      items: [detail], detail,
+      withdraw: { status: 403, body: { error: { code: 'AUTHZ_DENIED', message: 'only the requester or a same-tenant holder of mkt.*.manage can withdraw this approval' } } },
+    }))
+    render(<SecApprovalPage onNotify={notify} />)
+    await waitFor(() => expect(screen.getByTestId('withdraw-button')).toBeEnabled())
+    fireEvent.click(screen.getByTestId('withdraw-button'))
+    fireEvent.click(await screen.findByRole('button', { name: /确认撤回/ }))
+    await waitFor(() => expect(document.querySelector('[data-withdraw-error-code]')?.getAttribute('data-withdraw-error-code')).toBe('AUTHZ_DENIED'))
+    expect(stub.posts().filter((call) => call.url.endsWith('/withdraw'))).toHaveLength(1)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// B-full-P2：REJECT 对真实后端的请求体 / 错误处理（组件层，不真实投票）
+// ---------------------------------------------------------------------------
+describe('SecApprovalPage：REJECT 真实后端请求体与错误处理', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  beforeEach(() => { notify.mockReset() })
+
+  const errorCodeOf = () => document.querySelector('[data-error-code]')?.getAttribute('data-error-code')
+
+  async function rejectWith(decide?: { status: number; body: unknown }) {
+    const detail = approvalDetail()
+    const stub = installFetch(approvalRoutes({
+      items: [detail], detail,
+      ...(decide ? { decide } : {}),
+    }))
+    render(<SecApprovalPage onNotify={notify} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: /投 REJECT/ })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: /投 REJECT/ }))
+    return stub
+  }
+
+  it('REJECT 正常路径：nonce → decide 顺序，请求体只含后端字段且理由 trim', async () => {
+    const stub = await rejectWith({
+      status: 200,
+      body: {
+        approvalId: 'apr.test0001', status: 'REJECTED', decision: 'REJECT', decidedAt: '2026-12-01T02:05:00.000Z',
+        activationState: 'N/A', approvalsReceived: 0, requiredApproverCount: 2, approvalsRemaining: 2,
+        distinctApprovers: 0, secondApproverRequired: false,
+      },
+    })
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('驳回理由'), { target: { value: '  发布内容不符合准入标准  ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /确认驳回/ }))
+
+    await waitFor(() => expect(stub.posts()).toHaveLength(2))
+    expect(stub.posts()[0].url).toBe('/api/v1/approvals/apr.test0001/decision-nonce')
+    expect(stub.posts()[1].url).toBe('/api/v1/approvals/apr.test0001/decide')
+    expect(stub.posts()[1].body).toEqual({
+      decision: 'REJECT',
+      expectedPayloadHash: 'sha256:EXPECTED0001',
+      nonce: 'NONCE_ABC',
+      reason: '发布内容不符合准入标准',
+    })
+    expect(document.querySelector('[data-decision-result]')?.getAttribute('data-decision-result')).toBe('REJECTED')
+  })
+
+  it('400 APPROVAL_DECISION_INVALID：展示理由指引；补正后再确认会申请新 nonce（不复用旧 nonce）', async () => {
+    const stub = await rejectWith({
+      status: 400,
+      body: { error: { code: 'APPROVAL_DECISION_INVALID', message: 'reason of at least 4 characters is required to reject' } },
+    })
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('驳回理由'), { target: { value: '理由太短' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /确认驳回/ }))
+
+    await waitFor(() => expect(errorCodeOf()).toBe('APPROVAL_DECISION_INVALID'))
+    expect(screen.getByText(/400 决策请求不合法/)).toBeInTheDocument()
+    expect(screen.getAllByText(/至少 4 个字符/).length).toBeGreaterThan(0)
+    // 非终态：面板仍在；再次确认必须重新申请 nonce
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /确认驳回/ }))
+    await waitFor(() => expect(stub.posts().filter((call) => call.url.endsWith('/decision-nonce'))).toHaveLength(2))
+  })
+
+  it('409 GRANT_APPROVAL_PAYLOAD_MISMATCH：Grant 审批原样展示 grant 指引', async () => {
+    const detail = approvalDetail({ kind: 'market-agent-grant', subjectRef: 'agr_0001' })
+    const stub = installFetch(approvalRoutes({
+      items: [detail], detail,
+      decide: { status: 409, body: { error: { code: 'GRANT_APPROVAL_PAYLOAD_MISMATCH', message: 'grant payloadHash mismatch', details: { payloadHashResult: 'MISMATCH' } } } },
+    }))
+    render(<SecApprovalPage onNotify={notify} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: /投 REJECT/ })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: /投 REJECT/ }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('驳回理由'), { target: { value: 'Grant 已失效' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /确认驳回/ }))
+
+    await waitFor(() => expect(errorCodeOf()).toBe('GRANT_APPROVAL_PAYLOAD_MISMATCH'))
+    expect(screen.getByText(/409 Grant payloadHash 不匹配/)).toBeInTheDocument()
+    expect(stub.posts().some((call) => call.url.endsWith('/decide'))).toBe(true)
+  })
+
+  it('409 APPROVAL_NOT_PENDING：展示终态指引并刷新权威详情（不再重试同一票）', async () => {
+    const stub = await rejectWith({
+      status: 409,
+      body: { error: { code: 'APPROVAL_NOT_PENDING', message: 'status APPROVED cannot be decided' } },
+    })
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('驳回理由'), { target: { value: '状态已被并发改变' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /确认驳回/ }))
+
+    await waitFor(() => expect(errorCodeOf()).toBe('APPROVAL_NOT_PENDING'))
+    expect(screen.getByText(/409 审批已不在 PENDING/)).toBeInTheDocument()
     await waitFor(() => expect(stub.gets().filter((call) => call.url === '/api/v1/approvals/apr.test0001').length).toBeGreaterThanOrEqual(2))
   })
 })
