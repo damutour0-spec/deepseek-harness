@@ -1,46 +1,108 @@
-# Ops 文档索引（P0/P1）
+# Ops 文档索引（P0 / P1 / Post-P1）
 
-> 维护规则：新增 Ops 报告/任务卡后在此登记；本索引是任务卡与生产操作证据的入口。
-> 保留期限：P1 验收期证据至少保留至 **2026-12-31**（或 Human 另行指定）；测试资产处置见 `p1-retained-test-assets-registry.md`。
+> 维护规则：新增 Ops 报告/任务卡后在此登记；本索引是任务卡、生产操作证据与未完成项的入口。
+> 保留期限：P1 验收期证据至少保留至 **2026-12-31**（或 Human 另行指定）；测试资产处置见
+> [`p1-retained-test-assets-registry.md`](p1-retained-test-assets-registry.md)。
+> 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-01；状态以此为准，
+> 历史文档中的“待执行”不自动等于当前状态）。
 
-## P1（二期 P1）
+## Post-P1：2026-12-01
+
 | 日期 | 文档 | 内容 |
 |---|---|---|
-| 2026-12-01 | [four-eye-real-acceptance-card.md](four-eye-real-acceptance-card.md) | **真实四眼验收任务卡**（00001481 已配置；Listing/Grant 顺序、受控窗口、证据、回滚；**NOT RUN**；Console 无 SEC 双票审批 UI，需 Human 选执行模式） |
-| 2026-12-01 | [four-eye-identity-00001481-2026-12-01.md](four-eye-identity-00001481-2026-12-01.md) | **00001481 身份/角色配置证据**（users active + tenant-a default + listing-reviewer/grant-approver，无 admin；上游企业微信 active 且在可见范围；实际登录待本人 SSO） |
-| 2026-11-30 | [d1-3-production-review-package.md](d1-3-production-review-package.md) | **D1-3 生产策略评审准备包**（29 条扩展测试：0.35 误拒答 22.2%、无关拒答 6/6；**不得全局默认**；配置矩阵/Agent 契约/ACL 元数据/NO_EVIDENCE/监控回滚） |
-| 2026-11-30 | [g1-runtime-resolve-bearer-gate-review.md](g1-runtime-resolve-bearer-gate-review.md) | **G1 安全评审卡**（全局 Bearer 门 `eaagp-gateway` vs resolve 路由 `eaagp-runtime-resolve`；OPEN，Architect+SEC；未改代码） |
-| 2026-11-30 | [p1-four-eye-approval.md](p1-four-eye-approval.md) | **四眼审批实现/测试**（listing/grant=2；2026-11-30 已部署并只读验证；真实双人 NOT RUN） |
-| 2026-11-30 | [p1-http-runtime-resolve-shadow.md](p1-http-runtime-resolve-shadow.md) | **HTTP Runtime Resolve shadow 验收**（节点 mTLS+RIT PASS；纯 Bearer BLOCKED，见 G1） |
-| 2026-11-30 | [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md) | **D1-3 相关性阈值 + 证据不足拒答**（实现/测试/tenant-a 校准；Human 2026-11-30 批准评审准备、**暂不批准生产启用**） |
-| 2026-11-30 | [p1-c1-knowledge-tool-e2e.md](p1-c1-knowledge-tool-e2e.md) | **C1 Knowledge+Tool 同任务真机验收**（测试 RolePackage/Release、Session READY、工具 3 条真实记录、最终关窗核验） |
-| 2026-11-30 | [post-p1-execution-evidence.md](post-p1-execution-evidence.md) | **Post-P1 执行证据**（§9 B1 关闭 + C1 Session/Runtime；§10 INV-01 关闭 + 包 1.0.0-p1-23；§12 C1 Knowledge+Tool；§13 D1-3；§14 四眼部署/G1；§15 BuildArtifact contentDigest v2 + 包 1.0.0-p1-24） |
-| 2026-11-30 | [node-task-0011-build-content-digest-v2.md](node-task-0011-build-content-digest-v2.md) | **节点兼容 BuildArtifact contentDigest v2**（包 1.0.0-p1-24 已构建并上传；卡已发布，待 Human 窗口） |
+| 2026-12-01 | [post-p1-open-items.md](post-p1-open-items.md) | **Post-P1 未完成项清单**（C1/C4、真实四眼、D1-3 生产、D-H、PG 口令、v2 市场链、O-1/5/6/7、残留夹具、P1-C3/C4a/C5/C6；责任/依赖/状态） |
+| 2026-12-01 | [four-eye-real-acceptance-card.md](four-eye-real-acceptance-card.md) | **真实四眼验收任务卡**（§3 已更新：B-full 已交付，默认页面点击；保留旧“无 UI”事实为历史注记；E1–E11、开/关窗、回滚；真实投票 **NOT RUN**） |
+| 2026-12-01 | [four-eye-identity-00001481-2026-12-01.md](four-eye-identity-00001481-2026-12-01.md) | **00001481 身份/角色配置证据**（users active + tenant-a default + listing-reviewer/grant-approver，无 admin；上游企业微信 active；本人 SSO 待完成） |
+| 2026-12-01 | [b-full-console-four-eye.md](b-full-console-four-eye.md) | **B-full 交付**：Console SEC 双票审批页 + 固定夹具 Listing 页（`sec-approvals` / `fixture-listing`；vitest 208、浏览器 e2e 26/26、静态部署、回滚包；真实双人投票 NOT RUN） |
+| 2026-12-01 | [b-full-console-four-eye-evidence.json](b-full-console-four-eye-evidence.json) | B-full e2e 逐项断言与 API 调用序列（stub 后端，E0；入库 JSON） |
+| 2026-12-01 | [post-p1-decisions-2026-12-01.md](post-p1-decisions-2026-12-01.md) | **Post-P1 决策**：残留夹具等自然过期（A）；v2 市场链暂不完成（C）；C1/C4 维持 shadow，属 D2 独立授权 |
+| 2026-12-01 | [g1-b-endpoint-audience-registry.md](g1-b-endpoint-audience-registry.md) | **G1-B 实现/测试/设计**（端点受众注册表、默认策略、启动断言；C2/C3/C5 整改关闭 O-3/O-4；生产 NOT ADMITTED） |
+| 2026-12-01 | [sec-g1-b-endpoint-audience-registry.md](sec-g1-b-endpoint-audience-registry.md) | **G1-B SEC 独立安全评审**（CONDITIONAL；代码/测试 SIGNED；C1–C5 前置条件与观察项） |
+| 2026-12-01 | [sec-g1-b-remediation-review.md](sec-g1-b-remediation-review.md) | **G1-B C2/C3/C5 整改复评**（PASS；O-3/O-4 关闭；O-1/O-5/O-6/O-7 仅观察；C1/C4 NOT RUN） |
+| 2026-12-01 | [qa-g1-b-endpoint-audience-registry.md](qa-g1-b-endpoint-audience-registry.md) | **G1-B QA 独立验收**（PASS WITH GAPS；13 套件 182/182、tsc 0；AC7/AC8 NOT RUN；8 项缺口） |
+| 2026-12-01 | [p1-ba-kd-v2-activation.md](p1-ba-kd-v2-activation.md) | **v2 工件 Release + tenant-a 真机激活**（Release/Manifest/verify + v2 `704f…` 激活 PASS；Listing/Grant/Session 被四眼人数阻断） |
+| 2026-12-01 | [post-p1-execution-evidence.md](post-p1-execution-evidence.md) | **Post-P1 跨期执行证据总表**（§0–§16；§9 B1、§12 C1、§13 D1-3、§14 四眼部署/G1、§15 p1-24、§16 v2 激活；无 §17） |
+
+## Post-P1：2026-11-30
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-11-30 | [p1-four-eye-deploy-2026-11-30.md](p1-four-eye-deploy-2026-11-30.md) | **四眼生产部署 + 只读验证**（image `1e01f243…`；listing/grant=2；`.env.prod` 未改；真实双人 NOT RUN） |
+| 2026-11-30 | [p1-four-eye-approval.md](p1-four-eye-approval.md) | **四眼审批实现/测试**（distinctApprovers、同人第二票 409、SoD 403；10/10；生产部署与真实双人 NOT RUN） |
+| 2026-11-30 | [p1-http-runtime-resolve-shadow.md](p1-http-runtime-resolve-shadow.md) | **HTTP Runtime Resolve shadow 验收**（节点 mTLS+RIT PASS；纯 Bearer 被全局受众门阻断 → G1） |
+| 2026-11-30 | [g1-runtime-resolve-bearer-gate-review.md](g1-runtime-resolve-bearer-gate-review.md) | **G1 安全评审卡**（全局 Bearer 门 vs resolve 受众；方案 B；生产未部署） |
+| 2026-11-30 | [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md) | **D1-3 相关性阈值 + 证据不足拒答**（实现/测试/tenant-a 校准；Human 批准评审准备、暂不批准生产启用） |
+| 2026-11-30 | [d1-3-production-review-package.md](d1-3-production-review-package.md) | **D1-3 生产策略评审准备包**（29 条扩展：0.35 误拒答 22.2%、无关 6/6；配置矩阵/Agent 契约/ACL/NO_EVIDENCE/监控回滚；生产未启用） |
+| 2026-11-30 | [p1-c1-knowledge-tool-e2e.md](p1-c1-knowledge-tool-e2e.md) | **C1 Knowledge+Tool 同任务真机验收**（测试 RolePackage/Release、Session READY、工具 3 条真实记录、关窗核验） |
+| 2026-11-30 | [node-task-0011-build-content-digest-v2.md](node-task-0011-build-content-digest-v2.md) | **节点兼容 BuildArtifact contentDigest v2**（包 1.0.0-p1-24 已构建/上传；节点执行 **SUCCESS**，见 §16 / `p1-ba-kd-v2-activation.md`） |
 | 2026-11-30 | [node-task-0011-publish.md](node-task-0011-publish.md) | 0011 发布说明（卡 sha / 包 sha / HTTP 复核） |
-| 2026-11-30 | [node-task-0010-knowledge-entry-support.md](node-task-0010-knowledge-entry-support.md) | **节点支持 Manifest KNOWLEDGE Entry**（包 1.0.0-p1-23 已构建并上传；卡已发布，待 Human 窗口） |
+| 2026-11-30 | [node-task-0010-knowledge-entry-support.md](node-task-0010-knowledge-entry-support.md) | **节点支持 Manifest KNOWLEDGE Entry**（包 1.0.0-p1-23 已构建/上传；节点执行 **SUCCESS**，见 0011 卡前置与 §15/§16） |
 | 2026-11-30 | [node-task-0010-publish.md](node-task-0010-publish.md) | 0010 发布说明（卡 sha / 包 sha / HTTP 复核） |
-| 2026-11-27 | [node-task-0009-knowledge-capability.md](node-task-0009-knowledge-capability.md) | **节点 capability `knowledge.reference.v1`**（包 1.0.0-p1-22 已构建；卡已发布，待 Human 窗口） |
+
+## Post-P1 计划 / 任务卡（2026-11-27 起）
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-11-27 | [post-p1-task-cards.md](post-p1-task-cards.md) | **Post-P1 Closure Actions 任务卡**（P1-C1/C3/C4a/C4b/C4c/C5/C6；责任/截止/证据） |
+| 2026-11-27 | [post-p1-gap-design.md](post-p1-gap-design.md) | **Post-P1 差异设计**（D3 租户配置、D2 Tool 级 RIT enforce、C1 岗位包、Q4 unlist 窗口） |
+| 2026-11-27 | [d2-rit-enforce-staged-plan.md](d2-rit-enforce-staged-plan.md) | **D2 RIT enforce 分阶段方案 v0.1**（S0 shadow → S1 tenant-a/单一 Tool → S3 全局；未执行切换） |
+| 2026-11-27 | [d3-acceptance-tenant-config-plan.md](d3-acceptance-tenant-config-plan.md) | **D3 验收租户配置方案 v0.1**（仅 tenant-a `required=true`；优先级/影响面/回滚待确认；未执行变更） |
+| 2026-11-27 | [post-p1-http-enforce-deferred.md](post-p1-http-enforce-deferred.md) | **HTTP resolve 入口 + PEP enforce 验收（DEFERRED）**（保持 shadow；不阻塞 C1） |
+| 2026-11-27 | [p1-retained-test-assets-registry.md](p1-retained-test-assets-registry.md) | **保留测试资产登记**（Listing/Grant/Session/审批；保留至 2026-12-31；处置/复核责任） |
+
+## P1 执行与证据（2026-11-26 ~ 2026-11-27）
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-11-27 | [p1-3c-grant-knowledge-wiring.md](p1-3c-grant-knowledge-wiring.md) | B2：Grant 第五维 knowledge 接线 + 生产复验 |
+| 2026-11-27 | [p1-3b-knowledge-evaluation-gate.md](p1-3b-knowledge-evaluation-gate.md) | Knowledge 评估门实现/部署 |
+| 2026-11-27 | [p1-c2-build-artifact-tool-closure.md](p1-c2-build-artifact-tool-closure.md) | BuildArtifact tools 闭包 |
+| 2026-11-27 | [p1-buildartifact-knowledge-digest.md](p1-buildartifact-knowledge-digest.md) | BuildArtifact knowledge digest |
 | 2026-11-27 | [p1-21-qms-e2e-evidence.md](p1-21-qms-e2e-evidence.md) | QMS 真机 E2E、G1/G2、Listing 下架、QA 复核补充 |
 | 2026-11-27 | [p1-21-qms-session-context.md](p1-21-qms-session-context.md) | 节点 QMS TaskRun 会话上下文根因/修复/升级/回滚 |
 | 2026-11-27 | [node-task-0007-qms-context-p1-21.md](node-task-0007-qms-context-p1-21.md) | 节点包 1.0.0-p1-21 升级卡（已执行 SUCCESS） |
 | 2026-11-27 | [node-task-0006-qms-mcp-enable.md](node-task-0006-qms-mcp-enable.md) | 节点 QMS MCP 启用卡（已执行） |
+| 2026-11-27 | [node-task-0009-knowledge-capability.md](node-task-0009-knowledge-capability.md) | 节点 capability `knowledge.reference.v1`（包 1.0.0-p1-22，报告 **SUCCESS**） |
 | 2026-11-27 | [p1-20-scenario-b-e2e-execution.md](p1-20-scenario-b-e2e-execution.md) | 场景 B 执行记录（含 BuildArtifact 工具闭包偏差） |
 | 2026-11-27 | [2026-11-27-scenario-a-and-tool-v1.0.1.md](2026-11-27-scenario-a-and-tool-v1.0.1.md) | 场景 A adopt + Tool v1.0.1 冻结 |
 | 2026-11-27 | [2026-11-27-rit-key-provision.md](2026-11-27-rit-key-provision.md) | RIT 签名密钥 provisioning |
 | 2026-11-27 | [2026-11-27-mkt-listing-window.md](2026-11-27-mkt-listing-window.md) | 受控 Listing 窗口记录 |
+| 2026-11-26 | [2026-11-26-p1-production-deploy.md](2026-11-26-p1-production-deploy.md) | P1 生产部署 |
 | 2026-11-26 | [2026-11-26-p1-real-adapter-deploy-verify.md](2026-11-26-p1-real-adapter-deploy-verify.md) | P1 真实适配器部署/只读验证 |
+| 2026-11-26 | [2026-11-26-d1c-node-erp-mcp-disabled.md](2026-11-26-d1c-node-erp-mcp-disabled.md) | D1-C：节点 ERP MCP 停用 |
 | 2026-11-26 | [2026-11-26-node-attestation-repair.md](2026-11-26-node-attestation-repair.md) | 节点 attestation 修复 |
-| 2026-11-27 | [p1-retained-test-assets-registry.md](p1-retained-test-assets-registry.md) | **保留测试资产登记**（处置证据/保留期限/责任） |
-| 2026-11-26 | [p1-rollout-plan-d-d-to-d-j.md](p1-rollout-plan-d-d-to-d-j.md) | D-D..D-J 切换计划 |
+| 2026-11-26 | [p1-rollout-plan-d-d-to-d-j.md](p1-rollout-plan-d-d-to-d-j.md) | D-D..D-J 切换计划（含 D-G/D-H 未完成项） |
 
 ## P0（二期 P0）
+
 | 日期 | 文档 | 内容 |
 |---|---|---|
 | 2026-11-25 | [../planning/EAAGP-PHASE2-P0-验收报告-2026-11-25.md](../planning/EAAGP-PHASE2-P0-验收报告-2026-11-25.md) | P0 结项验收 |
 | 2026-11-25 | [../PHASE2-P0-7-真机验收证据-2026-11-25.md](../PHASE2-P0-7-真机验收证据-2026-11-25.md) | P0-7 真机证据包 |
 
-## 节点卡
-- 0001 publish / 0002 包升级修复 / 0003 attestation 修复 / 0004 secrets 迁移 / 0005 RIT / 0006 QMS MCP / **0007 QMS 上下文修复（已执行 SUCCESS）**
-- 0008 Machine 级 `RESIDENT_CONFIG`（卡已发布）/ **0009 节点 capability `knowledge.reference.v1`（包 1.0.0-p1-22 已构建、卡已发布，待 Human 窗口）**
-- **0010 节点支持 Manifest KNOWLEDGE Entry（包 1.0.0-p1-23 已构建并上传静态目录、卡已发布，待 Human 窗口）**
-- **0011 节点兼容 BuildArtifact contentDigest v2（包 1.0.0-p1-24 已构建并上传静态目录、卡已发布，待 Human 窗口）**
+## 节点卡（历史）
+
+- 0001 publish / 0002 包升级修复 / 0003 attestation 修复 / 0004 secrets 迁移 / 0005 RIT / 0006 QMS MCP /
+  **0007 QMS 上下文修复（已执行 SUCCESS）**
+- 0008 Machine 级 `RESIDENT_CONFIG`（**PARTIAL**：缺 AtStartup/SYSTEM，见未完成项 P1-C3）
+- 0009 节点 capability `knowledge.reference.v1`（包 1.0.0-p1-22，报告 **SUCCESS**）
+- 0010 节点支持 Manifest KNOWLEDGE Entry（包 1.0.0-p1-23，报告 **SUCCESS**）
+- 0011 节点兼容 BuildArtifact contentDigest v2（包 1.0.0-p1-24，报告 **SUCCESS**；v2 激活见 `p1-ba-kd-v2-activation.md`）
+
+## 运行手册（部署/运维）
+
+| 主题 | 文档 |
+|---|---|
+| 节点任务报告 | [node-task-report-runbook.md](node-task-report-runbook.md) |
+| 节点 token/config 卫生 | [node-token-hygiene.md](node-token-hygiene.md) |
+| 节点包与 token 退役 | [p1-8b-node-pkg-and-token-retirement.md](p1-8b-node-pkg-and-token-retirement.md) |
+| RIT 签发/轮换/撤销 | [p1-7-runtime-identity-runbook.md](p1-7-runtime-identity-runbook.md) |
+| Context Provider | [p1-4-context-provider-runbook.md](p1-4-context-provider-runbook.md) |
+| Manifest/Knowledge/Context | [p1-5-manifest-knowledge-context-runbook.md](p1-5-manifest-knowledge-context-runbook.md)、[p1-5-scenario-a-knowledge-context-usage.md](p1-5-scenario-a-knowledge-context-usage.md) |
+| 市场申请/订阅 | [p1-6-mkt-application-subscription-runbook.md](p1-6-mkt-application-subscription-runbook.md) |
+| 旧审批迁移 | [p1-8a-legacy-approval-migration-runbook.md](p1-8a-legacy-approval-migration-runbook.md) |
+| RAGFlow 远程/知识 | [p1-13-ragflow-remote-runbook.md](p1-13-ragflow-remote-runbook.md)、[p1-knowledge-ragflow-runbook.md](p1-knowledge-ragflow-runbook.md)、[p1-15-knowledge-adopt-runbook.md](p1-15-knowledge-adopt-runbook.md)、[p1-knowledge-v60-migration.md](p1-knowledge-v60-migration.md) |
+| QMS 工具 | [p1-tool-qms-runbook.md](p1-tool-qms-runbook.md) |
+| 节点 RIT client | [p1-19-node-rit-client.md](p1-19-node-rit-client.md) |
+| P0-7 部署 | [p0-7-deploy-runbook.md](p0-7-deploy-runbook.md) |
+| 节点任务卡模板 | [node-task-card-template.md](node-task-card-template.md) |

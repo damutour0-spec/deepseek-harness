@@ -5,6 +5,11 @@
 - 部署基线：`deploy-governance` 镜像创建于 `2026-11-27T12:13:05.504606118Z`（20:13 CST）；容器 `/app/dist/market/listing.js` 含 `mkt.listing.unlist` 的 `authz_log` 写入（`grep -c` = 2），对应当前仓库修复 `96d8b2b fix(p1-c5): Listing unlist 写 actor 审计`
 - 范围：任务 1 = Q4（受控 Listing 窗口 + 发布 + 立即 unlist + `authz_log` 验证）；任务 2 = C1（`role.quality@1.0.0` 岗位包创建尝试）
 - 不包含：D2/D3、生产准入、Grant/Session 创建、真实四眼审批、relist、节点操作
+- 章节范围：**§0–§16**（2026-11-27 首轮 → 2026-12-01 §16 v2 工件 Release + tenant-a 真机激活）；
+  截至 2026-12-01 核对，一级章节连续、无缺号/重号，**没有 §17**；后续新增章节应从 §17 续编。
+- 编号维护注记（2026-12-01）：§8.8 原为二级标题（`## 8.8`），已改为与 §8.1–§8.7 同级的三级标题
+  （`### 8.8`）；仅标题层级与编号连续性修正，正文事实、日期与结论均未改动。
+- 未完成项/开放项：见 [`post-p1-open-items.md`](./post-p1-open-items.md)（2026-12-01 汇总；状态以该表为准）。
 
 ## 0. 结论摘要
 
@@ -793,7 +798,7 @@ docker exec -e LISTING_ID=lst_0293f6e616df41d4 -e GRANT_ID=agr.mwz1d9wy0005ab324
   deploy-governance-1 node /tmp/post-p1-c1-a3-cleanup.mjs
 ```
 
-## 8.8 P1-3c：B2 修复与生产复验（2026-11-27）
+### 8.8 P1-3c：B2 修复与生产复验（2026-11-27）
 
 > 完整记录：[`p1-3c-grant-knowledge-wiring.md`](./p1-3c-grant-knowledge-wiring.md)；契约说明：
 > [`../contracts/phase2-p1-grant-knowledge-wiring.md`](../contracts/phase2-p1-grant-knowledge-wiring.md)。

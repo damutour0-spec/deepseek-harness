@@ -5,14 +5,20 @@
 - 授权：Human（新人员 `00001481` 用于真实四眼验收准备；**不创建审批、不代替投票、不绕过 SoD**）
 - 环境：`10.0.6.185`；`deploy-governance-1`（image `sha256:1e01f243…`）、`deploy-postgres-1`（`mfg_governance`）
 - 身份前置：[`four-eye-identity-00001481-2026-12-01.md`](./four-eye-identity-00001481-2026-12-01.md)
-- 执行前置：Human 在 §3 选择执行模式；两名审批人可同时在线；受控窗口由 Human/ops 开启
+- UI 前置：**B-full 已交付** SEC 双票审批页 + 固定夹具 Listing 页，见 [`b-full-console-four-eye.md`](./b-full-console-four-eye.md)（§3）
+- 执行前置：Human 确认受控窗口与两名审批人同时在线；三名真人各自独立 SSO 会话
 - 生产准入：**未改变，仍 `NOT ADMITTED`**
+
+> **2026-12-01 更新（B-full）**：Console 已具备 `sec-approvals`（SEC 双票审批）与 `fixture-listing`
+> （Listing 固定夹具）两个页面并部署到线上；本卡默认执行方式由「模式 A 的 DevTools 脚本」改为
+> **模式 B 的页面点击**。§3 保留 B-full 交付前的「无 SEC 审批 UI」事实作为历史注记，原因是当时
+> 线上 bundle 确为旧版本；该结论已不适用于当前发布物。
 
 ## 0. 一句话结论
 
-人员、租户、角色已就绪；Listing 与 Grant 的四眼顺序、窗口、证据与回滚已定义。
-**当前未创建任何审批、未投任何票、未开任何 gate、未部署。**
-执行前必须先解决一个事实缺口：**Console 没有 SEC 双票审批页面，也没有 Listing 作者页面**（§3）。
+人员、租户、角色与 Console 页面均已就绪；Listing 与 Grant 的四眼顺序、窗口、证据与回滚已定义。
+**当前未创建任何真实验收审批、未投任何真实票、未开任何 gate、未执行真实 Listing/Grant 写。**
+页面层已由 B-full 交付并部署（e2e 26/26，stub 后端）；**真实后端双人投票仍 `NOT RUN`**（§3、§10）。
 
 ## 1. 人员与角色矩阵
 
@@ -52,36 +58,62 @@
 > 若 `/auth/me` 的 `roles` 为空或 `tenantIds` 不含 `tenant-a`：停止，不要用 SQL 临时放宽；
 > 先检查 `user_tenants.is_default` 与上游可见性。
 
-## 3. 执行模式选择（**Human 必须先拍板**）
+## 3. 执行模式（B-full 已交付；Human 确认窗口与人员）
 
-### 事实缺口：Console 目前没有 SEC 双票审批 UI
+### 3.1 现状（2026-12-01 更新）
 
-代码与构建产物核对（`console/src` + `console/dist` + 线上 `/`）：
+**Console 已具备 SEC 双票审批页与固定夹具 Listing 页**，由 B-full 于 2026-12-01 交付并部署：
 
-- 导航里的「发布审批」只处理 **PackageRelease**（`/api/v1/package-releases/*/approve`），不是 SEC 的四眼审批；
-- 全仓库 Console 源码/构建产物中没有 `/api/v1/approvals`、`decision-nonce`、`distinctApprovers`；
-- 线上 `https://eaagp.lcetron.com:4433/` 引用 `assets/index-ny_quuOf.js`（`Content-Length: 1181082`，
-  sha256 `aa58c668ab044615371c4ef2b0e75227dca41a805c948e5e62ff1623bb9dc99e`）；对该线上文件直接检索，
-  无 `/api/v1/approvals`、`decision-nonce`、`distinctApprovers`、`sec.approval` 字符串；
-- 也没有 MKT Listing 作者页面（只有能力申请/UsageGrant/订阅等页面）。
+| 项 | 事实 |
+|---|---|
+| 交付文档 | [`b-full-console-four-eye.md`](./b-full-console-four-eye.md) |
+| 视图 | `sec-approvals`（SEC 双票审批）、`fixture-listing`（Listing 固定夹具） |
+| 入口 | 无 URL 深链（App 用视图状态切换）；导航「任务、岗位与发布」下新增两项 |
+| 审批页范围 | PENDING/类型/租户/subjectRef 过滤、四眼进度与决策记录、`decision-nonce → decide`、二次确认、错误码指引 |
+| 夹具页范围 | 固定 payload 创建 → 提交（`expectedRevisionDigest`）→ 审批状态（只读）→ 发布；无通用作者编辑 |
+| 构建/部署 | `index-DVqt9GDl.js`（sha256 `69553c19…`）已部署；served bundle 与本地构建逐字节一致 |
+| 自动化 | vitest 21 文件 / 208 测试通过；浏览器 e2e **26/26 PASS**（真实 Chrome + 真实 `dist` + stub 后端，E0） |
+| 未覆盖 | 真实后端双人投票、真实 Listing/Grant 写、受控窗口仍 **NOT RUN**；e2e 第二票由 stub 置位，不是真人投票（交付文档 §9） |
 
-因此“两名真人在 Console 点击各投一票”在**当前发布物上不可用**。不得用脚本冒充点击、不得让 Agent
-代签，也不得为凑演示临时改审批人数。Human 需在下面二选一：
+因此本卡默认按 **模式 B（页面点击）** 执行：三名真人各自 SSO 登录 → `00002018` 在「Listing 固定夹具」
+创建并提交 → `00001509` 与 `00001481` 在「SEC 双票审批」各投一票 → `00002018` 回夹具页发布 → Grant 仍在
+既有 UsageGrant/申请页创建并提交，审批在 SEC 页完成，激活回 UsageGrant 页。
 
-### 模式 A（推荐；本卡按此编写，零代码/零部署）
+### 3.2 历史注记（2026-12-01T03:30:07Z 之前，保留原事实）
+
+> 以下为 B-full 部署前的核对结论，保留用于解释当时为何只能选模式 A；**不代表当前状态**。
+>
+> - 导航里的「发布审批」只处理 **PackageRelease**（`/api/v1/package-releases/*/approve`），不是 SEC 的四眼审批；
+> - 全仓库 Console 源码/构建产物中没有 `/api/v1/approvals`、`decision-nonce`、`distinctApprovers`；
+> - 线上 `https://eaagp.lcetron.com:4433/` 引用 `assets/index-ny_quuOf.js`（`Content-Length: 1181082`，
+>   sha256 `aa58c668ab044615371c4ef2b0e75227dca41a805c948e5e62ff1623bb9dc99e`）；对该线上文件直接检索，
+>   无 `/api/v1/approvals`、`decision-nonce`、`distinctApprovers`、`sec.approval` 字符串；
+> - 也没有 MKT Listing 作者页面（只有能力申请/UsageGrant/订阅等页面）。
+>
+> 该旧 bundle 的 sha256 与 B-full 交付文档 §7.1 的部署前基线一致；部署后线上已引用
+> `index-DVqt9GDl.js`，并能在 served bundle 中检索到上述标记（交付文档 §7.3）。因此该缺口**已关闭**，
+> 不再是本卡阻断项。
+
+### 3.3 模式 A（历史兜底；仅在 B-full 页面不可用时由 Human 明确授权）
 
 - 每个真人用**自己的 SSO 会话**登录 `https://eaagp.lcetron.com:4433`，在浏览器 DevTools Console
   执行本卡附录 A 的**同源 `fetch` 脚本**（Cookie 自动携带，不接触/不打印 token）。
 - 这是真人在自己的会话中执行的真实动作；脚本只调用与 Console 相同的治理 API，逐步 `console.log`
   与 `confirm` 展示审批对象、申请人、进度、payloadHash。
 - 局限：不是“鼠标点击页面”，需要操作人能打开 DevTools 并复制脚本；每一步必须截屏 + 保存 JSON。
+- **不得**用脚本冒充页面点击作为默认路径，不得让 Agent 代签，不得为凑演示临时改审批人数。
 
-### 模式 B（click-only；当前不可用）
+### 3.4 模式 B（已交付，本卡默认）
 
-- 需另开一张经 Human 授权的 Console 任务：新增 SEC 双票审批页 + Listing 作者页，测试、构建、部署；
-- 在该任务验收前，本卡保持 **BLOCKED**。不得用 `web-legacy`、不得用 Agent 造 token、不得用 SQL 直写审批。
+- 使用 [`b-full-console-four-eye.md`](./b-full-console-four-eye.md) §3 的「SEC 双票审批」页完成 L2/L3、
+  G2/G3；使用 §4 的「Listing 固定夹具」页完成 L1/L4。
+- 仍需 Human 确认：受控窗口（§4）、两名审批人同时在线、三名真人各自独立设备/会话。
+- 执行时注意 B-full 的保留边界：审批列表固定 `limit=100`（无“加载更多”）、无 withdraw 入口、
+  REJECT 未在真实后端演练、Grant 创建/激活仍走既有页面；这些不影响 L1–L4/G1–G4 主链，但不得据此
+  宣称超出交付文档 §9 的覆盖。
 
-> 本卡后续默认按**模式 A**描述“谁操作”。若 Human 选 B，§5/§6 的人工动作改为页面点击，API 与证据不变。
+> 本卡后续默认按**模式 B**描述“谁操作”；若 B-full 页面在窗口内不可用，Human 可明确改走模式 A，
+> API 与证据不变。
 
 ## 4. 受控窗口（只由 Human/ops 操作）
 
@@ -162,6 +194,9 @@ console.log(r.status, await r.text());
 
 ## 5. Listing 链（申请人 `00002018`；审批人 `00001509` + `00001481`）
 
+> 模式 B（默认）：L1/L4 在「Listing 固定夹具」页点击，L2/L3 在「SEC 双票审批」页点击；下表 API 是
+> 同一动作的服务端契约，用于核对响应，不要求操作人手写请求。模式 A 的脚本见附录 A。
+
 ### 5.1 顺序与期望
 
 | # | 操作人 | 动作 | 接口 | 期望结果 |
@@ -214,6 +249,9 @@ SELECT id, user_id, resource, action, allowed, when_ts
 `requester_principal_id=00002018`；Listing 状态 `PUBLISHED`。
 
 ## 6. Grant 链（申请人 `00001509`；审批人 `00002018` + `00001481`）
+
+> 模式 B（默认）：G1/G4 在既有 UsageGrant/申请页完成，G2/G3 在「SEC 双票审批」页点击；Grant 的创建与激活
+> 尚未并入 B-full 新页（交付文档 §2、§9），不要据此认为 Grant 全链都已页面化。
 
 ### 6.1 顺序与期望
 
@@ -322,10 +360,11 @@ Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`
 
 ## 10. NOT RUN / 开放项
 
-1. 真实登录（`00001481`）、四眼投票、窗口开启：**均未执行**。
-2. Console 无 SEC 审批/Listing 作者 UI：需 Human 选模式 A 或另开 B 任务（§3）。
+1. 真实登录（`00001481`）、四眼投票、窗口开启：**均未执行**（B-full 页面已就绪，不等于已投票）。
+2. B-full 页面已交付（§3）；真实后端双人投票/Listing 发布/Grant 激活仍 `NOT RUN`，需 Human 开窗并安排两名审批人同时在线。
+   页面层未覆盖：审批列表分页、withdraw、REJECT 真实后端演练（见交付文档 §9）。
 3. 原 `apr.mx41brqz.6d4616746a5343db`（PENDING 1/2，`expires_at=2026-12-02T01:45:20Z`）不是本卡证据；
-   不复用、不补票，等其自然过期。
+   不复用、不补票，按 `post-p1-decisions-2026-12-01.md` 决策 A 等其自然过期。
 4. 两名审批人同时在线的时间窗未定；建议 ≤60 分钟。
 5. 生产准入未改变（`NOT ADMITTED`）。
 

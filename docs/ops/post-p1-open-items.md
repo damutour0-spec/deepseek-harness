@@ -1,0 +1,190 @@
+# Post-P1 未完成项清单（Open Items）
+
+- 日期：2026-12-01（Asia/Shanghai）
+- 口径：本清单只汇总**仍开放/未执行/被阻断**的事项，**不执行任何变更**；`P1 阶段 CLOSED`（2026-11-27）不等于生产准入，生产准入仍为 **`NOT ADMITTED`**。
+- 范围：P1 结项转入的 Post-P1 Actions + 2026-11-30/12-01 新产生的 G1-B / D1-3 / 四眼 / v2 工件事项。
+- 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`。
+- 更新规则：状态变化时同步本文件与对应证据文档；**不得**把测试/夹具结果写成生产准入，**不得**为关闭本清单而改审批人数、绕过 SoD、修改 `.env.prod` 或生产数据。
+
+## 0. 状态图例
+
+| 状态 | 含义 |
+|---|---|
+| `NOT RUN` | 已定义但未执行；无通过结论 |
+| `READY / NOT RUN` | 前置条件已就绪，等待 Human/窗口/真人执行 |
+| `BLOCKED` | 存在明确阻断（权限/环境/人数/授权），当前不可推进 |
+| `PARTIAL` | 部分完成，剩余项未验收 |
+| `DEFERRED` | Human 决定暂缓，暂缓不等于通过 |
+| `OBSERVE` | 仅观察/残余风险，不阻塞、不关闭 |
+| `UNKNOWN` | 本次仅文档核对，无法确认生产事实，需复核 |
+
+## 1. 总览
+
+| ID | 事项 | 状态 | 责任 | 目标/截止 | 主要依赖 |
+|---|---|---|---|---|---|
+| G1B-C1 | `RUNTIME_IDENTITY_MODE=enforce`（G1-B SEC 前置 C1；即 D2 分阶段 enforce） | `NOT RUN` | Human（授权）+ Architect + QA + Manager | 2026-12-12（P1-C4b） | D2 方案批准、部署窗口、身份映射/拒绝路径/回滚演练/审计 |
+| G1B-C4 | AC7/AC8：生产部署 + `.env.prod` sha/healthz/容器 env 对比、回滚演练、Four-Eye | `NOT RUN` | Human/Ops + QA | 2026-12-12（P1-C4b） | 生产变更授权、维护窗口、回滚演练环境 |
+| FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | `READY / NOT RUN` | Human（窗口）+ `00002018`/`00001509`/`00001481` 三名真人 | 待 Human 定窗（建议 ≤60 分钟） | 两名审批人同时在线、三人独立 SSO 会话、受控窗口 |
+| D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端 |
+| D-H | ERP SSH 口令轮换 + SecretRef 更新 | `NOT RUN` | Human/ERP 管理员 + Manager | 2026-12-12（P1-C4c） | ERP 侧排期、维护窗口、连通性/审计验证 |
+| PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `UNKNOWN / 待核实` | Ops + Human | 待定 | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
+| V2-MKT | v2 工件市场链（Listing → Grant → Session → TaskRun/QMS） | `BLOCKED`（按决策 C 暂不完成） | Human（第三名审批人/例外）+ 执行 Agent | 待 Human 另行安排 | 第三名真实 active 审批人；四眼 2 票 + SoD |
+| FIXTURE | 残留夹具/测试资产（v2 尝试的 Listing/审批、保留测试资产） | `PARTIAL`（按决策 A 保留） | Manager(lead)/lead + QA + Ops | 审批 2026-12-02T01:45:20Z 自然过期；资产 2026-12-31 | 审批过期机制、API 清理能力、Human 处置决定 |
+| OBS-1/5/6/7 | G1-B SEC 观察项 O-1 / O-5 / O-6 / O-7 | `OBSERVE` | SEC + Developer | 无（不阻塞、不关闭） | 后续另立卡；不得据此宣称已关闭 |
+| P1-C3 | D-G：节点 0008 Machine 级 `RESIDENT_CONFIG` + 开机任务复核 | `PARTIAL` | Human（管理员窗口）+ Manager | 2026-12-05（已临近） | 管理员 UAC 执行 `fix-0008-elevated.ps1` 并重报 SUCCESS |
+| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `DEFERRED`（方案草案 v0.1） | Manager + Architect | 2026-12-12 | 配置作用域/优先级确认、变更授权、回滚验证 |
+| P1-C5 | `PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归（unlist 正向已做） | `PARTIAL` | Developer + QA | 2026-12-05（已临近） | 需要真实 `PUBLISHED` Listing 夹具 + 受控窗口 |
+| P1-C6 | 测试资产到期复核（保留至 2026-12-31） | `NOT RUN`（未到期） | Manager(lead) 组织；lead 执行；QA 复核 | 2026-12-31 | 到期复核：无 ACTIVE Grant / 无 PUBLISHED Listing / 无放行 policy |
+
+> G1B-C1 与 P1-C4b（D2）是同一件事的 SEC/结项两个编号，不在两张表重复计数；D3 与 D2 的配置键/优先级需一起设计（见 `d2-rit-enforce-staged-plan.md` §3、`d3-acceptance-tenant-config-plan.md` §1）。
+
+## 2. 生产准入阻塞项（G1-B / SEC）
+
+### 2.1 G1B-C1：RIT enforce（`RUNTIME_IDENTITY_MODE=enforce`）
+
+- **现状**：`RUNTIME_IDENTITY_MODE` 维持 `shadow`；未切 enforce。G1-B 代码/测试已 SIGNED，SEC 结论仍 `CONDITIONAL / NOT ADMITTED`。
+- **为什么没做**：属 D2 部署授权范畴；需先完成分阶段 enforce 方案、身份映射、拒绝矩阵、回滚演练、审计验证，再申请生产变更。
+- **责任**：Human（授权）；Architect（方案/配置键）；QA（验证矩阵）；Manager（集成）。
+- **依赖/前置**：
+  1. D2 方案（`docs/ops/d2-rit-enforce-staged-plan.md`）批准，明确 S1 范围（tenant-a 或单一 Tool）；
+  2. 若需按租户/Tool 局部 enforce，先冻结配置键与优先级（与 D3 一起设计，避免“全局 false 覆盖租户 true”）；
+  3. 回滚脚本与演练、`runtime_audit_event`/`authz_log` actor 六字段证据；
+  4. Human 生产变更授权与窗口。
+- **验收证据**：拒绝路径全绿（无/过期/错误 audience/scope/跨租户/撤销 epoch）、身份映射 100% 命中、回滚耗时与影响面、审计行。
+- **来源**：`sec-g1-b-remediation-review.md` §12.4；`g1-b-endpoint-audience-registry.md` §11.5；`post-p1-http-enforce-deferred.md`。
+
+### 2.2 G1B-C4：AC7/AC8 生产边界与回滚演练
+
+- **现状**：`NOT RUN`。未部署 G1-B 改动、未对比生产 `.env.prod` sha、未采 healthz/容器 env、未做回滚演练；Four-Eye 生产变更未发起。
+- **责任**：Human/Ops（窗口与部署）；QA（AC7/AC8 复核与回滚演练记录）。
+- **依赖/前置**：G1B-C1 的同一部署窗口；`.env.prod` 备份与双人变更；回滚方案（revert 代码 + 重建镜像，无迁移）；部署后 401/403 与审计对照。
+- **验收证据**：部署前后 `.env.prod` sha/行数、healthz、容器 env、`RUNTIME_IDENTITY_MODE`、抽查询响应、回滚演练耗时与结果。
+- **来源**：`g1-b-endpoint-audience-registry.md` §7 AC7/AC8、§11.5；`sec-g1-b-remediation-review.md` §12.4。
+
+### 2.3 OBS-1/5/6/7：SEC 观察项（不阻塞、不关闭）
+
+| ID | 内容 | 现状 | 建议/责任 |
+|---|---|---|---|
+| O-1 | 受众拒绝审计的 `resource` 只存模板靠调用点保证；`details` 展开顺序可被未来调用方覆盖；`requestId` 明文不落库 | 仅观察 | 统一入口接收 `resolution` 并自建 `resource`；bounded 字段最后展开；可选 `details.requestId`（SEC/Developer） |
+| O-5 | C3 只限制每行字节数，未路由拒绝的**行数**仍随请求数增长 | 仅观察（残余） | 另立卡：拒绝审计采样/限流或同 actor+unrouted 窗口聚合 |
+| O-6 | `details.requestUrl` 保留 query 前 512 字符，未脱敏（如 `?token=`/`?q=`） | 仅观察（低/隐私） | 后续对 query 键名脱敏或整体剥离 |
+| O-7 | Fastify `maxParamLength=100`：超长参数在路由器层 414，`onRequest`/受众门不执行、不产生审计行 | 仅观察（信息） | 不构成绕过（方向是拒绝）；如需覆盖，另卡在 414 分支加可观测性 |
+
+- 另：O-2（记录 `requestUrlOriginalLength`）为**建议未做**；O-3/O-4 **已关闭**（2026-12-01）；O-8（`p1-runtime-resolve` runner 不退出）**未复现**，仅保留观察，不据此关闭。
+- **来源**：`sec-g1-b-remediation-review.md` §11（O-1…O-8）、§12.4；`sec-g1-b-endpoint-audience-registry.md`。
+
+## 3. 生产准入阻塞项（业务/策略）
+
+### 3.1 FOUR-EYE：真实双人四眼验收（Listing + Grant）
+
+- **现状**：`READY / NOT RUN`。
+  - 页面：B-full 已于 2026-12-01 交付并部署 `sec-approvals` + `fixture-listing` 两页（e2e 26/26，stub 后端）；真实后端双人投票未执行。
+  - 身份：`00001481`（曾宇）DB 身份/`tenant-a`/两个审批角色已配置；上游企业微信 active 且在可见范围；**本人 SSO 登录仍 `NOT RUN`**。
+  - 审批/窗口：未创建真实验收审批、未投真实票、未开 `MARKET_*`；生产仍 `NOT ADMITTED`。
+- **阻断/依赖**：Human 定受控窗口；两名审批人同时在线；三名真人各自独立设备/会话；`00001481` 首次登录后 `/auth/me` 角色/租户校验通过；窗口负责人执行开/关窗与 `.env.prod` 逐字节恢复。
+- **责任**：Human（窗口/最终验收）；三名真人（00002018 申请人 listing、00001509 申请人 grant、00001481 第二审批人）；ops 执行窗口命令；QA 证据复核。
+- **验收**：按 `four-eye-real-acceptance-card.md` §7 E1–E11 与 §8 PASS 判据；任何一票主体不符/`distinct<2`/申请人自批通过 → FAIL；窗口未按 §4.3 关闭 → BLOCKED。
+- **来源**：`four-eye-real-acceptance-card.md`（§3 已更新为 B-full）、`four-eye-identity-00001481-2026-12-01.md`、`b-full-console-four-eye.md` §9、`post-p1-decisions-2026-12-01.md`。
+
+### 3.2 D1-3-PROD：相关性阈值 + 证据不足拒答的生产启用
+
+- **现状**：评审准备完成；生产 **gate off**（`KNOWLEDGE_RELEVANCE_*` 未设置，`relevance.gate=off`）。Human 2026-11-30 决定：实现/tenant-a 校准通过，批准评审准备，**暂不批准生产启用**。
+- **关键事实**：扩展 29 条查询中 `0.35` 误拒答 22.2%（4/18）、无关 6/6 拒答；`0.30` 会回答同领域伪相关问题；单阈值无法同时满足英文/中文同义/伪相关。
+- **依赖/前置**（见评审包 §7.5）：
+  1. Human 批准范围（仅 `tenant-a` + `knowledge.mfg-quality@1.0.0` + 中文问法？）与可接受误拒答上限；
+  2. `policyVersion`、变更单、双人审批、`.env.prod` 备份；
+  3. 监控面板/告警（拒答率、top score、NO_EVIDENCE、Provider/ACL）；
+  4. Agent/UI 实现 §4 终止性拒答契约并通过消费方测试；
+  5. HTTP 端到端 + 回滚演练（验收环境），确认 `BYTE_IDENTICAL` 与 `gate=off` 回滚；
+  6. 首日 canary（仅 tenant-a，观察 24h）。
+- **责任**：Human（范围/上限）；Architect（策略/契约）；Ops（env/监控/窗口）；前端/Agent（拒答展示与终止性）；QA（演练/证据）。
+- **来源**：`d1-3-production-review-package.md` §7–§8；`p1-d1-3-relevance-refusal.md`；`post-p1-execution-evidence.md` §13。
+
+## 4. 安全/运维未完成项
+
+### 4.1 D-H：ERP SSH 口令轮换 + SecretRef 更新
+
+- **现状**：`NOT RUN`。属 P1-C4c，截止 2026-12-12。
+- **依赖/责任**：Human/ERP 管理员排期（谁改、何时改）；Manager 协调；改密后更新 `erp-ssh.json`（root 0600）并 `docker compose ... up -d --force-recreate governance`（每次程序写新建 SSH 连接，无需重启连接池）；验证连通性、工具调用与审计；无明文入库。
+- **证据**：轮换记录（时间/操作人/凭据类型/新旧值 sha256 前 12 位，不写明文）、连通性/审计验证、回滚截止。
+- **来源**：`p1-rollout-plan-d-d-to-d-j.md` §5；`post-p1-task-cards.md` P1-C4c；`p0-7-deploy-runbook.md` §12.2。
+
+### 4.2 PG-PWD：生产 Postgres 口令轮换（待核实）
+
+- **现状**：`UNKNOWN / 待核实`。本次只做文档核对，**未登录生产验证当前口令强度，也未找到生产 PG 口令轮换的执行记录**；`docs/验收环境准备-2026-11-16.md` 中的 `mfg/mfg` 是本地验收示例，**不得据此推断生产**。
+- **为什么列入**：生产准入前应对数据库口令做一次显式加固/确认；若已轮换，应补台账与证据，避免“以为轮换过”。
+- **依赖/责任**：Ops + Human；维护窗口；`.env.prod` 与 compose 双人变更；先备份并记录回滚点；重建 `deploy-postgres-1`/`deploy-governance-1` 后验证 healthz、连接、读写 smoke、迁移状态不变；**不得**在文档/日志写明文口令。
+- **验收**：轮换台账（只记 sha256 前 12 位）、变更前后 `.env.prod` sha/行数、healthz、连接/读写验证、回滚点；如确认已轮换，补“已轮换”证据并关闭。
+- **来源**：本次 T4 文档核对（**无执行证据**）；`云服务器部署-C方案-2026-11-17.md`（口令要求）、`验收环境准备-2026-11-16.md`（仅本地示例）。
+
+## 5. Post-P1 技术收口
+
+### 5.1 V2-MKT：v2 工件市场链（Listing → Grant → Session → TaskRun/QMS）
+
+- **已完成**：v2 工件 → 评估 → PackageRelease → 状态机 → ReleaseManifest → verify PASS；节点激活 v2 `observed_digest=sha256:704f7be9…`（21.0s，ready）与切回 v1 `2bbf8084…`（27.1s，ready）PASS。
+- **阻断**：Listing `lst_0a10a613a61b4420` `IN_REVIEW`；审批 `apr.mx41brqz.6d4616746a5343db` `PENDING 1/2`；Grant `409 GRANT_VERSION_NOT_PUBLISHED`；无 Session/TaskRun。根因是**只有 2 个 active 人类身份 + 申请人不可自批**，凑不齐 2 票。
+- **决策**：`post-p1-decisions-2026-12-01.md` 选 **C — 暂不完成**；不将节点激活视为链路验收。
+- **责任/依赖**：Human 提供第三名真实 active 审批人或明确生产外例外；执行 Agent 在窗口内完成 `Listing → Grant → Session → TaskRun → UNLIST/REVOKE/TERMINATE`；不得创建模拟审批/伪造 JWT/改审批人数。
+- **来源**：`p1-ba-kd-v2-activation.md` §4/§8/§9；`post-p1-execution-evidence.md` §16；`post-p1-decisions-2026-12-01.md`。
+
+### 5.2 FIXTURE：残留夹具与测试资产
+
+- **v2 尝试残留（决策 A：等自然过期）**：
+  - Listing `lst_0a10a613a61b4420` 保持 `IN_REVIEW`；审批 `apr.mx41brqz.6d4616746a5343db` 保持 `PENDING 1/2`，`expires_at=2026-12-02T01:45:20Z`。
+  - 到期后由审批过期机制处理；Listing 状态保留待运维复核。**不执行 SQL 清理、不补第三审批人、不伪造/补票**；API 无 DRAFT/IN_REVIEW 删除或 unlist 路径。
+- **测试 Release**：`rel.1796089372559`（v2）仍 `ACTIVE`（测试 Release）；未用于生产准入；如需下线按状态机 `pause/supersede`，不删除审批/审计。
+- **保留 policy**：`policy#13`（tenant-a 最小 KNOWLEDGE allow）仍保留；2026-11-30/12-01 的最终状态均为 `policy=1`。到期复核时按 P1-C6 口径判断是否属于需撤销的“放行 policy”，**不得**直接 SQL 删除，走治理流程并留审计。
+- **保留测试资产**（至 2026-12-31）：4 个 `UNLISTED` Listing、若干 `REVOKED` Grant、已终止 Session/TaskRun、6 条 `STALE` test-seed 审批（`invalid_reason=TEST_FIXTURE`）等，详见 `p1-retained-test-assets-registry.md`。
+- **责任**：Manager(lead)/lead + QA（2026-12-31 到期复核）；Ops/Human（审批过期后 Listing 处置）；审批/审计**不硬删**。
+- **来源**：`p1-ba-kd-v2-activation.md` §4.4/§7；`post-p1-decisions-2026-12-01.md`；`p1-retained-test-assets-registry.md`。
+
+### 5.3 P1-C3：D-G 节点 0008 仍 PARTIAL
+
+- **现状**：`node-task-0008-machine-resident-config` 报告 `PARTIAL`：`task-audit` 仅 `LogonTrigger`、缺 `AtStartup`、principal 为 `user Limited/Interactive`；`fix-0008-elevated.ps1` 需管理员 UAC，未执行；`backupXml=none`。
+- **影响**：`RESIDENT_CONFIG` 机器级值已就位、驻留健康，但“开机自启硬化（SYSTEM + AtStartup）”未验收；**不能按 SUCCESS 记录**。
+- **责任/依赖**：Human（管理员窗口）+ Manager；执行 elevated 修复后重报 SUCCESS。
+- **目标**：2026-12-05（P1-C3）；当前已临近，需重排/确认。
+- **来源**：`post-p1-execution-evidence.md` §9.1；`node-task-0008-machine-resident-config.md`。
+
+### 5.4 P1-C4a：D3 验收租户配置（方案草案）
+
+- **现状**：`DEFERRED`。方案 `d3-acceptance-tenant-config-plan.md` 仍是 v0.1 草案；**未执行配置变更**。
+- **关键未知**：是否存在租户级配置表/字段；租户 > 全局的优先级；`tenant-a required=true` 对 Session/工具门/审批的影响面；其他租户零影响与历史 Session 不回溯。
+- **责任/依赖**：Manager + Architect；方案批准 + 变更授权 + 回滚验证；与 D2 配置键一起冻结。
+- **目标**：2026-12-12（P1-C4a）。
+- **来源**：`post-p1-task-cards.md` P1-C4a；`d3-acceptance-tenant-config-plan.md`；`post-p1-gap-design.md`。
+
+### 5.5 P1-C5：`PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归
+
+- **现状**：`PARTIAL`。unlist 审计正向运行时验证已完成（2026-11-27 Q4，`authz_log#1349` `mkt.listing.unlist` / `00002018`）；`PUBLISHED_LISTING_APPROVAL_STALE` 规则加入时已无 `PUBLISHED` Listing，属“空真”，**未真实命中**。
+- **依赖**：受控 Listing 窗口 + 可弃用 `PUBLISHED` Listing 夹具；验证 `check-market-integrity` 对 stale 审批的检出。
+- **责任**：Developer + QA；目标 2026-12-05（已临近，需重排）。
+- **来源**：`post-p1-execution-evidence.md` §1/§6；`p1-21-qms-e2e-evidence.md`；`post-p1-task-cards.md` P1-C5。
+
+### 5.6 P1-C6：测试资产到期复核
+
+- **现状**：`NOT RUN`（未到期）。保留期限至 2026-12-31。
+- **验收**：无 `ACTIVE` Grant / 无 `PUBLISHED` Listing / 无放行 policy；审批/审计保留；过期 Session 与无效配置按治理流程清理。
+- **责任**：Manager(lead) 组织；lead 执行；QA 独立复核。
+- **来源**：`p1-retained-test-assets-registry.md` §7；`post-p1-task-cards.md` P1-C6。
+
+## 6. B-full 保留项（不阻塞页面使用，但影响验收口径）
+
+| 项 | 现状 | 影响/处置 |
+|---|---|---|
+| 真实后端双人投票 | `NOT RUN` | 需受控窗口 + 两名真人 SSO；e2e 第二票由 stub 置位，不算真实投票 |
+| 真实 Listing/Grant 写 | `NOT RUN` | 部署后未调用写接口；真实链见 FOUR-EYE / V2-MKT |
+| REJECT 真实后端行为 | `NOT RUN` | 仅单测覆盖请求体/理由长度；真实后端未提交驳回 |
+| 审批列表分页 | 固定 `limit=100` | >100 条需按状态/租户收窄；无“加载更多” |
+| withdraw（撤回） | 未提供入口 | 后端 `SEC_APPROVAL_WITHDRAW_ENABLED` 默认关 |
+| 移动端/窄屏 | 未专项截图 | 沿用现有响应式布局，未单独验收 |
+| 根 `npm test` | `NOT RUN` | B-full 只跑 Console tsc/vitest/build/lint + 浏览器 e2e；集成分支需另跑 `npm run test:core` |
+| 审批详情 payload 原文 | 不渲染全文 | 只展示 hash 与关键字段；需核对 payload 时看 API/证据 SQL |
+
+- **来源**：`b-full-console-four-eye.md` §9；本清单不把这些保留项当作“页面未交付”。
+
+## 7. 与生产准入的关系（必须一起读）
+
+1. 以上任何一项完成都**不自动**构成生产准入；生产准入仍由 Human 按变更单/验收证据单独批准。
+2. `P1 阶段 CLOSED`、G1-B 代码 SIGNED、B-full 页面交付、v2 节点激活 PASS，均**不能**替代真实四眼、enforce、D1-3 生产启用或 PG/D-H 加固。
+3. 关闭本清单中的某项时，必须同时更新对应证据文档与本文件的“状态/证据”列；不得只改状态不改证据。
