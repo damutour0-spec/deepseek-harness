@@ -25,7 +25,7 @@
 | §2.4 Grant 反向投影 `application_id` / `subscription_id` | v61 给 `market_grant` 加两列可空；创建/订阅时回填，历史行保持 NULL |
 | §2.5 Subscription 状态机与字段 | `governance/src/market/subscription.ts` + 表 `market_subscription`（`auto_renew CHECK (auto_renew=false)`，无能力列） |
 | §2.5 不变量 3（Grant 撤销/到期 → Subscription 终止） | `market/grant.ts` 的 `revokeGrant`（→ REVOKED）与 `expireGrant`（→ EXPIRED）在**同一事务**内级联写 `market_subscription` |
-| §2.6 S2 检查点（`market.subscription.required`，默认 false） | `assertSubscriptionForSession`；在 `delivery/session-store.ts::createSession` 的 Grant/岗位校验之后、Release 校验之前调用 |
+| §2.6 S2 检查点（`market.subscription.required`，默认 false；生效值 = 租户覆盖 > 全局 env，见 ADR-0022） | `assertSubscriptionForSession`（`resolveSubscriptionRequired`）；在 `delivery/session-store.ts::createSession` 的 Grant/岗位校验之后、Release 校验之前调用 |
 | §6 API | `market/application-api.ts`、`market/subscription-api.ts`；由 `governance/src/index.ts::buildGovernanceApp` 显式注册（task-94 收口），测试调用同一对注册函数 |
 | §7 错误码 | 见 §3；`APPLICATION_*` / `SUBSCRIPTION_*` / `SESSION_SUBSCRIPTION_*` 全部为域内新码，**不进入** `TARGET_ERROR_CODES` |
 

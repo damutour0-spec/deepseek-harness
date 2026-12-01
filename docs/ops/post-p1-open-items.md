@@ -32,7 +32,7 @@
 | FIXTURE | 残留夹具/测试资产（v2 尝试的 Listing/审批、保留测试资产） | `PARTIAL`（按决策 A 保留） | Manager(lead)/lead + QA + Ops | 审批 2026-12-02T01:45:20Z 自然过期；资产 2026-12-31 | 审批过期机制、API 清理能力、Human 处置决定 |
 | OBS-1/5/6/7 | G1-B SEC 观察项 O-1 / O-5 / O-6 / O-7 | `OBSERVE` | SEC + Developer | 无（不阻塞、不关闭） | 后续另立卡；不得据此宣称已关闭 |
 | P1-C3 | D-G：节点 0008 Machine 级 `RESIDENT_CONFIG` + 开机任务复核 | `PARTIAL` | Human（管理员窗口）+ Manager | 2026-12-05（已临近） | 管理员 UAC 执行 `fix-0008-elevated.ps1` 并重报 SUCCESS |
-| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `DEFERRED`（方案草案 v0.1） | Manager + Architect | 2026-12-12 | 配置作用域/优先级确认、变更授权、回滚验证 |
+| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `IMPLEMENTED / PROD NOT RUN`（v64 + `resolveTenantConfig` + 16/12 测试；未写生产覆盖行、未开 `required`） | Manager + Architect | 生产应用窗口待授权（原 2026-12-12） | 生产迁移/覆盖写入授权、§5 验收断言、回滚演练 |
 | P1-C5 | `PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归（unlist 正向已做） | `PARTIAL` | Developer + QA | 2026-12-05（已临近） | 需要真实 `PUBLISHED` Listing 夹具 + 受控窗口 |
 | P1-C6 | 测试资产到期复核（保留至 2026-12-31） | `NOT RUN`（未到期） | Manager(lead) 组织；lead 执行；QA 复核 | 2026-12-31 | 到期复核：无 ACTIVE Grant / 无 PUBLISHED Listing / 无放行 policy |
 
@@ -47,7 +47,8 @@
 - **责任**：Human（授权）；Architect（方案/配置键）；QA（验证矩阵）；Manager（集成）。
 - **依赖/前置**：
   1. D2 方案（`docs/ops/d2-rit-enforce-staged-plan.md`）批准，明确 S1 范围（tenant-a 或单一 Tool）；
-  2. 若需按租户/Tool 局部 enforce，先冻结配置键与优先级（与 D3 一起设计，避免“全局 false 覆盖租户 true”）；
+  2. 若需按租户/Tool 局部 enforce，先冻结配置键与优先级——**D3 已冻结可复用**（`tenant_config`，租户 > 全局 > 默认；
+     见 ADR-0022）；`RUNTIME_IDENTITY_MODE` 作为新键仍需单独登记/评审/测试；
   3. 回滚脚本与演练、`runtime_audit_event`/`authz_log` actor 六字段证据；
   4. Human 生产变更授权与窗口。
 - **验收证据**：拒绝路径全绿（无/过期/错误 audience/scope/跨租户/撤销 epoch）、身份映射 100% 命中、回滚耗时与影响面、审计行。
@@ -146,13 +147,17 @@
 - **目标**：2026-12-05（P1-C3）；当前已临近，需重排/确认。
 - **来源**：`post-p1-execution-evidence.md` §9.1；`node-task-0008-machine-resident-config.md`。
 
-### 5.4 P1-C4a：D3 验收租户配置（方案草案）
+### 5.4 P1-C4a：D3 验收租户配置（实现完成，生产未应用）
 
-- **现状**：`DEFERRED`。方案 `d3-acceptance-tenant-config-plan.md` 仍是 v0.1 草案；**未执行配置变更**。
-- **关键未知**：是否存在租户级配置表/字段；租户 > 全局的优先级；`tenant-a required=true` 对 Session/工具门/审批的影响面；其他租户零影响与历史 Session 不回溯。
-- **责任/依赖**：Manager + Architect；方案批准 + 变更授权 + 回滚验证；与 D2 配置键一起冻结。
-- **目标**：2026-12-12（P1-C4a）。
-- **来源**：`post-p1-task-cards.md` P1-C4a；`d3-acceptance-tenant-config-plan.md`；`post-p1-gap-design.md`。
+- **现状**：`IMPLEMENTED / PROD NOT RUN`。已交付 `tenant_config`（v64，只建表）、通用解析器
+  `resolveTenantConfig`（租户 > 全局 > 内置默认）、`market.subscription.required` 接线；
+  测试 16（纯函数）+ 12（真实 PostgreSQL）全绿。**未写任何生产覆盖行、未开启 `required`、未改 `.env.prod`**。
+- **已确认的关键未知**：租户级覆盖 = `tenant_config(tenant_id, config_key)`；优先级 = 租户 > 全局 env > 默认，
+  双向成立；损坏值/表缺失 fail-safe 回落全局层。详见 `docs/adr/0022-tenant-config-override.md`。
+- **责任/依赖**：生产应用（迁移 + tenant-a 覆盖行 + `required` 开启）需 Human 授权；
+  §5 验收断言与回滚见 `d3-tenant-config-implementation.md` §5。
+- **目标**：生产应用窗口待授权（原 2026-12-12）。
+- **来源**：`post-p1-task-cards.md` P1-C4a；`d3-tenant-config-implementation.md`；ADR-0022；`d3-acceptance-tenant-config-plan.md`。
 
 ### 5.5 P1-C5：`PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归
 

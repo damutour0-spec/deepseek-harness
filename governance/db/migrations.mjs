@@ -166,4 +166,9 @@ export const migrations = [
   // 依据 docs/contracts/phase2-p1-contract-errata-2026-11-25.md §4；
   // 回滚说明与 v58 前值登记见迁移文件末尾注释。
   'migration-v63-p1-knowledge-context-schema-tighten.sql',
+  // EAAGP-PHASE2-P1 / D3（P1-C4a）：租户级配置覆盖（expand-only）。
+  // 新增 tenant_config（tenant_id + config_key 主键、JSONB value、revision/updated_at/updated_by/note），
+  // 读侧优先级「租户覆盖 > 全局 env > 内置默认」；只建表，不写任何租户行、不改 env、不改既有默认值。
+  // 依据 docs/adr/0022-tenant-config-override.md、docs/ops/d3-tenant-config-implementation.md。
+  'migration-v64-p1-tenant-config.sql',
 ];

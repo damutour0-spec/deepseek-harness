@@ -284,7 +284,8 @@ export async function createSession(pool: Pool, input: CreateSessionInput): Prom
   }
 
   // P1-6 S2 检查点（契约 §2.6 / ADR-0017 决策 5；顺序：身份 → Grant → **Subscription** → Release → PDP）：
-  //   market.subscription.required=false（默认）→ 直接返回，不查库，P0 会话回归零变化；
+  //   生效开关 = 租户覆盖（tenant_config，D3/ADR-0022）> 全局 env `MARKET_SUBSCRIPTION_REQUIRED` > 默认 false；
+  //   false（且无租户覆盖 true）→ 只做一次 tenant_config 主键查询，不查订阅表，P0 语义不变；
   //   true → 该 Grant 必须存在 ACTIVE 且在窗口内的 Subscription，否则 403
   //   SESSION_SUBSCRIPTION_REQUIRED / SESSION_SUBSCRIPTION_INACTIVE（fail-closed）。
   // Subscription 不授予能力：通过本检查点后仍要过 Release/Manifest/PDP 与 Grant 能力集合。

@@ -10,6 +10,7 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-01 | [d3-tenant-config-implementation.md](d3-tenant-config-implementation.md) | **D3 租户级配置覆盖实现/验证**（v64 `tenant_config` + `resolveTenantConfig`：租户 > 全局 > 默认；tenant-a 覆盖可表达、其他租户回落；16+12 测试全绿；**生产未应用、未开启 required、未改 `.env.prod`**） |
 | 2026-12-01 | [four-eye-sso-readiness.md](four-eye-sso-readiness.md) | **真实四眼三人 SSO 就绪检查（T5，只读）**：三人 DB 身份/tenant-a/角色与企微可见范围均就绪；`/auth/wecom/login` 302；Console 两页在线但无 URL 路由、未登录仅数据页跳 SSO；实际登录/投票 NOT RUN；遗留 PENDING 审批需窗口前规避 |
 | 2026-12-01 | [post-p1-open-items.md](post-p1-open-items.md) | **Post-P1 未完成项清单**（C1/C4、真实四眼、D1-3 生产、D-H、PG 口令、v2 市场链、O-1/5/6/7、残留夹具、P1-C3/C4a/C5/C6；责任/依赖/状态） |
 | 2026-12-01 | [four-eye-real-acceptance-card.md](four-eye-real-acceptance-card.md) | **真实四眼验收任务卡**（§3 已更新：B-full 已交付，默认页面点击；保留旧“无 UI”事实为历史注记；E1–E11、开/关窗、回滚；真实投票 **NOT RUN**） |
@@ -47,7 +48,7 @@
 | 2026-11-27 | [post-p1-task-cards.md](post-p1-task-cards.md) | **Post-P1 Closure Actions 任务卡**（P1-C1/C3/C4a/C4b/C4c/C5/C6；责任/截止/证据） |
 | 2026-11-27 | [post-p1-gap-design.md](post-p1-gap-design.md) | **Post-P1 差异设计**（D3 租户配置、D2 Tool 级 RIT enforce、C1 岗位包、Q4 unlist 窗口） |
 | 2026-11-27 | [d2-rit-enforce-staged-plan.md](d2-rit-enforce-staged-plan.md) | **D2 RIT enforce 分阶段方案 v0.1**（S0 shadow → S1 tenant-a/单一 Tool → S3 全局；未执行切换） |
-| 2026-11-27 | [d3-acceptance-tenant-config-plan.md](d3-acceptance-tenant-config-plan.md) | **D3 验收租户配置方案 v0.1**（仅 tenant-a `required=true`；优先级/影响面/回滚待确认；未执行变更） |
+| 2026-11-27 | [d3-acceptance-tenant-config-plan.md](d3-acceptance-tenant-config-plan.md) | **D3 验收租户配置方案 v0.1**（仅 tenant-a `required=true`；优先级/影响面/回滚；**实现已落地**见 `d3-tenant-config-implementation.md`，生产未应用） |
 | 2026-11-27 | [post-p1-http-enforce-deferred.md](post-p1-http-enforce-deferred.md) | **HTTP resolve 入口 + PEP enforce 验收（DEFERRED）**（保持 shadow；不阻塞 C1） |
 | 2026-11-27 | [p1-retained-test-assets-registry.md](p1-retained-test-assets-registry.md) | **保留测试资产登记**（Listing/Grant/Session/审批；保留至 2026-12-31；处置/复核责任） |
 

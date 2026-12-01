@@ -42,3 +42,4 @@
 | 0013 | [Orca 作为研发执行的受监督编排层](./0013-orca-supervised-engineering-orchestration.md) | proposed（待 Human 批准） |
 | 0020 | [BuildArtifact contentDigest 绑定 knowledge 依赖（v2 口径）](./0020-buildartifact-content-digest-knowledge.md) | accepted |
 | 0021 | [端点受众注册表（G1-B：路由专用受众门）](./0021-endpoint-audience-registry.md) | accepted（实现完成；生产未部署） |
+| 0022 | [租户级配置覆盖（tenant_config：租户 > 全局 > 内置默认）](./0022-tenant-config-override.md) | accepted（实现/迁移/测试完成；生产未应用、未开启门） |

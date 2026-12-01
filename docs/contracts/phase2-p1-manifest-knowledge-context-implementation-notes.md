@@ -161,7 +161,7 @@ kind ∈ { KNOWLEDGE_SEARCH, CONTEXT_RESOLVE }
 | P4 | 按 `kind` 找 Entry：`type/ref` 命中；`assetVersionId`、`indexBuildId` 逐字一致；accessScope 租户一致 | 409 `RT_ENTRY_NOT_IN_SESSION` / 409 `RT_ENTRY_VERSION_MISMATCH` |
 | P5 | `delivery === 'REFERENCE'` | 422 `RT_ENTRY_DELIVERY_UNSUPPORTED` |
 | P6 | `grantSnapshotForSession`（ACTIVE/未过期/未撤销/tenant）+ subject(user/position) + release pin（`resolvedVersion.digest`） | 既有 `GRANT_*` / 409 `GRANT_VERSION_MISMATCH` |
-| P7 | `assertSubscriptionForSession`（默认 `market.subscription.required=false`，不查库） | 既有 `SESSION_SUBSCRIPTION_*` |
+| P7 | `assertSubscriptionForSession`（生效值 = 租户覆盖 > 全局 env > 默认 false；默认 false 时不查订阅表，仅一次 `tenant_config` 主键查询；见 ADR-0022） | 既有 `SESSION_SUBSCRIPTION_*` |
 | P8 | `evaluateDecision`（action/resource 见契约 §4.3；`scope=tenant`；**不启用 Decision 缓存**）+ 每次写 `authorization_decisions`（环境含 `runtimeActor` 六字段、manifestDigest） | 403 `KNOWLEDGE_ACCESS_DENIED` / 403 `CONTEXT_RESOLVE_DENIED` |
 | P9 | KNOWLEDGE：构建/版本/租户/providerRef/digest 与冻结 Entry 一致 → `adapter.retrieve` → itemCount ≤ topK、chunk 必须命中 build 的 document manifest 且 digest 逐字一致；CONTEXT：`loadContextProviderBinding`+`assertProviderBindingForSession` → `resolveContextProvider`（Provider ACL） | 409 `RT_ENTRY_VERSION_MISMATCH`（build 废弃/版本废弃/租户漂移）、502 `RT_PROVIDER_RESULT_MISMATCH`、502 `RT_PROVIDER_RESULT_INVALID`、403 `KNOWLEDGE_PROVIDER_DENIED`、503 `KNOWLEDGE_PROVIDER_UNAVAILABLE`、403 `CONTEXT_PROVIDER_ACCESS_DENIED` |
 | P10 | `recordRuntimeAuditEvent`（先审计后返回；不写正文） | 503 `RT_AUDIT_UNAVAILABLE` |

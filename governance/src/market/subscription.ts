@@ -22,12 +22,18 @@
  *   - 可按租户收窄：MARKET_SUBSCRIPTION_REQUIRED_TENANTS=tenant-a,tenant-b。
  *   不得把开关当作长期绕过 Grant/PDP 的旁路（契约 §2.6 灰度条款）。
  *
+ * D3 租户级覆盖（docs/adr/0022-tenant-config-override.md）：
+ *   生效值 = 租户覆盖（`tenant_config` 行，优先）→ 全局层（上面的 env 语义）→ 内置默认 false。
+ *   因此全局 false 不再阻止「验收租户 tenant-a required=true」；无覆盖行时与引入覆盖前逐字一致。
+ *   覆盖值损坏/覆盖表不可读 → 回落全局层（fail-safe），并在 gate/错误详情暴露 `configIgnoredReason`。
+ *
  * 不在本切片（NOT RUN）：
  *   - 自动到期扫描器（读路径已按 effectiveStatus 派生 EXPIRED；落库由 Grant 到期级联或显式命令触发）；
  *   - 计费/续费（auto_renew 在 P1 固定 false，DB CHECK 强制）；
  *   - 到期/取消事件消费者。
  */
 import type { Pool } from 'pg';
+import { resolveTenantConfig, type TenantConfigIgnoredReason, type TenantConfigSource } from '../config/tenant-config.js';
 import { enqueueOutbox } from '../outbox.js';
 import type { ApprovalCallerContext } from '../sec-approvals.js';
 import { effectiveGrantStatus } from './grant.js';
@@ -108,6 +114,40 @@ export function isSubscriptionRequired(tenantId: string, env: NodeJS.ProcessEnv 
   if (!config.required) return false;
   if (!config.tenants.length) return true;
   return config.tenants.includes(tenantId);
+}
+
+/**
+ * D3：解析某租户的最终生效值（租户覆盖 > 全局 env > 内置默认 false）。
+ *
+ * `globalRequired` 是既有 env 语义（`isSubscriptionRequired`）的原始结果，仅作诊断；
+ * `required` 才是最终生效值。覆盖值非法/表不可读时回落到 `globalRequired`（fail-safe）。
+ */
+export type SubscriptionRequiredResolution = {
+  required: boolean;
+  source: TenantConfigSource;
+  globalRequired: boolean;
+  /** 覆盖行存在但被忽略的原因（非法值/覆盖表不可读）；正常为 null。 */
+  ignoredReason: TenantConfigIgnoredReason | null;
+};
+
+export async function resolveSubscriptionRequired(
+  db: SubscriptionDb,
+  tenantId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<SubscriptionRequiredResolution> {
+  const globalRequired = isSubscriptionRequired(tenantId, env);
+  const resolution = await resolveTenantConfig<boolean>({
+    db,
+    tenantId,
+    key: 'market.subscription.required',
+    globalValue: globalRequired,
+  });
+  return {
+    required: resolution.value,
+    source: resolution.source,
+    globalRequired,
+    ignoredReason: resolution.ignoredReason,
+  };
 }
 
 // ============================ 读模型 ============================
@@ -561,6 +601,10 @@ export type SubscriptionGate = {
     effectiveStatus: SubscriptionStatus;
     grantId: string;
   } | null;
+  /** D3：本次生效值来自租户覆盖（tenant）还是全局层（global）。 */
+  configSource: TenantConfigSource;
+  /** D3：覆盖行存在但被忽略的原因（非法值/覆盖表不可读）；正常为 null。 */
+  configIgnoredReason: TenantConfigIgnoredReason | null;
 };
 
 /**
@@ -568,14 +612,28 @@ export type SubscriptionGate = {
  *
  * 顺序固定（ADR-0017 决策 5）：身份 → 会话/Manifest → **Grant** → **Subscription** → PDP → Provider。
  * 因此调用方必须先通过 Grant 校验（grantSnapshotForSession）再调用本函数；
- * required=false（默认）时不做任何 DB 查询，P0 会话行为完全不变。
+ * 开关解析见 `resolveSubscriptionRequired`：租户覆盖 > 全局 env > 内置默认 false。
+ * 未命中覆盖行且全局 false 时，仅多一次 `tenant_config` 主键查询，不查订阅表，P0 语义不变。
  */
 export async function assertSubscriptionForSession(
   db: SubscriptionDb,
   input: { tenantId: string; grantId: string; now?: Date; env?: NodeJS.ProcessEnv },
 ): Promise<SubscriptionGate> {
   const env = input.env ?? process.env;
-  if (!isSubscriptionRequired(input.tenantId, env)) return { required: false, subscription: null };
+  const resolved = await resolveSubscriptionRequired(db, input.tenantId, env);
+  if (!resolved.required) {
+    return {
+      required: false,
+      subscription: null,
+      configSource: resolved.source,
+      configIgnoredReason: resolved.ignoredReason,
+    };
+  }
+  const configDiagnostics = {
+    configSource: resolved.source,
+    configGlobalRequired: resolved.globalRequired,
+    ...(resolved.ignoredReason ? { configIgnoredReason: resolved.ignoredReason } : {}),
+  };
   const now = input.now ?? new Date();
   const { rows } = await db.query(
     `SELECT subscription_id, grant_id, status, expires_at, effective_at
@@ -586,7 +644,7 @@ export async function assertSubscriptionForSession(
   );
   if (!rows.length) {
     throw fail(403, 'SESSION_SUBSCRIPTION_REQUIRED', 'market.subscription.required is on for this tenant but the Grant has no Subscription', {
-      grantId: input.grantId, tenantId: input.tenantId,
+      grantId: input.grantId, tenantId: input.tenantId, ...configDiagnostics,
     });
   }
   const live = rows.find((row: any) => effectiveSubscriptionStatus(row, now) === 'ACTIVE');
@@ -596,12 +654,14 @@ export async function assertSubscriptionForSession(
       subscriptionId: latest.subscription_id,
       status: latest.status,
       effectiveStatus: effectiveSubscriptionStatus(latest, now),
+      ...configDiagnostics,
     });
   }
   // 防御：Grant 不匹配的订阅永远不能放行（grant_id 不可变，正常不会出现）。
   if (String(live.grant_id) !== input.grantId) {
     throw fail(409, 'SUBSCRIPTION_GRANT_MISMATCH', 'the Subscription references a different Grant', {
       subscriptionId: live.subscription_id, subscriptionGrantId: live.grant_id, grantId: input.grantId,
+      ...configDiagnostics,
     });
   }
   return {
@@ -612,6 +672,8 @@ export async function assertSubscriptionForSession(
       effectiveStatus: effectiveSubscriptionStatus(live, now),
       grantId: String(live.grant_id),
     },
+    configSource: resolved.source,
+    configIgnoredReason: resolved.ignoredReason,
   };
 }
 

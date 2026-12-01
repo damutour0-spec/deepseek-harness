@@ -1,7 +1,10 @@
 # D3：验收租户配置方案（草案 v0.1）
 
-- 状态：**方案草案；本次不执行配置变更**（Human D3：原则确认，执行前确认影响面/优先级）
+- 状态：**方案已落地为代码/迁移/测试（2026-12-01）；本次仍不执行生产配置变更**
+- 实现与验证：[`d3-tenant-config-implementation.md`](./d3-tenant-config-implementation.md)
+- 决策：[ADR-0022 租户级配置覆盖](../adr/0022-tenant-config-override.md)
 - 原则：验收租户 `tenant-a` 采用 `required=true`；其他租户保持当前配置。
+- 优先级（已冻结）：租户覆盖（`tenant_config`）> 全局 env > 内置默认 `false`；无覆盖行时回落全局层。
 
 ## 1. 需先确认的问题
 1. 现有配置键与作用域（全局 vs 租户）名称、默认值；是否存在租户级覆盖表/字段。
