@@ -6,6 +6,10 @@
 - 结论：代码与自动化测试已完成（本地真实 PostgreSQL 嵌入式实例）；生产部署与真实双人验收 **NOT RUN**，生产准入仍为 **NOT ADMITTED**
 - **2026-11-30 更新**：生产部署已执行并完成只读验证（镜像 `sha256:1e01f243…`、healthz 200、容器内 grant/listing=2），见
   [`post-p1-execution-evidence.md`](./post-p1-execution-evidence.md) §14；**真实双人四眼验收仍为 NOT RUN**（未创建模拟审批、未代替真人）。
+- **2026-12-01 更新**：`00001481`（曾宇）DB 身份/`tenant-a`/审批角色已配置，上游企业微信账号 active 且在应用可见范围；
+  真实四眼执行卡见 [`four-eye-real-acceptance-card.md`](./four-eye-real-acceptance-card.md)，身份证据见
+  [`four-eye-identity-00001481-2026-12-01.md`](./four-eye-identity-00001481-2026-12-01.md)。
+  **仍未创建审批、未投票、未开窗；真实双人四眼仍为 NOT RUN。**
 
 ## 1. 结论摘要
 

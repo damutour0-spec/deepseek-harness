@@ -6,6 +6,8 @@
 ## P1（二期 P1）
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-01 | [four-eye-real-acceptance-card.md](four-eye-real-acceptance-card.md) | **真实四眼验收任务卡**（00001481 已配置；Listing/Grant 顺序、受控窗口、证据、回滚；**NOT RUN**；Console 无 SEC 双票审批 UI，需 Human 选执行模式） |
+| 2026-12-01 | [four-eye-identity-00001481-2026-12-01.md](four-eye-identity-00001481-2026-12-01.md) | **00001481 身份/角色配置证据**（users active + tenant-a default + listing-reviewer/grant-approver，无 admin；上游企业微信 active 且在可见范围；实际登录待本人 SSO） |
 | 2026-11-30 | [d1-3-production-review-package.md](d1-3-production-review-package.md) | **D1-3 生产策略评审准备包**（29 条扩展测试：0.35 误拒答 22.2%、无关拒答 6/6；**不得全局默认**；配置矩阵/Agent 契约/ACL 元数据/NO_EVIDENCE/监控回滚） |
 | 2026-11-30 | [g1-runtime-resolve-bearer-gate-review.md](g1-runtime-resolve-bearer-gate-review.md) | **G1 安全评审卡**（全局 Bearer 门 `eaagp-gateway` vs resolve 路由 `eaagp-runtime-resolve`；OPEN，Architect+SEC；未改代码） |
 | 2026-11-30 | [p1-four-eye-approval.md](p1-four-eye-approval.md) | **四眼审批实现/测试**（listing/grant=2；2026-11-30 已部署并只读验证；真实双人 NOT RUN） |
