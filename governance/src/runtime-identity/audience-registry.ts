@@ -327,6 +327,7 @@ export interface AssertEndpointAudienceRegistryOptions {
  *   - 同一端点声明与注册表受众不一致；
  *   - 注册表内重复键、非法路径、受众不在允许集；
  *   - app 上不存在对应的 Fastify 路由（路由根本没注册）；
+ *   - app 不提供 `hasRoute()`（无法验证路由是否注册）→ 同样启动失败（SEC C5：断言层 fail-closed）；
  *   - 注册表没有任何非默认受众（resolve 端点会静默退回 gateway 受众）。
  */
 export function assertEndpointAudienceRegistry(
@@ -338,6 +339,15 @@ export function assertEndpointAudienceRegistry(
   const problems: string[] = [];
 
   const registryByKey = new Map<string, EndpointAudienceEntry>();
+  // SEC C5 / I1：`hasRoute` 不可用时必须 fail-closed。不能因为测试替身/未来 Fastify 主版本
+  // 缺少该 API 就静默跳过「路由是否真的注册」的校验（断言层 fail-open）。
+  const hasRoute = (app as { hasRoute?: unknown })?.hasRoute;
+  const checkRoute = typeof hasRoute === 'function'
+    ? (hasRoute as (route: { method: string; url: string }) => boolean)
+    : null;
+  if (!checkRoute) {
+    problems.push('the Fastify app does not expose hasRoute(); registered endpoints cannot be verified (fail-closed)');
+  }
   for (const entry of registry) {
     const pathProblem = canonicalPathProblem(entry.path);
     if (!entry.id || !String(entry.id).trim()) problems.push('registry entry without id');
@@ -351,8 +361,7 @@ export function assertEndpointAudienceRegistry(
     const key = endpointAudienceKey(entry.method, entry.path);
     if (registryByKey.has(key)) problems.push(`duplicate registry endpoint ${key}`);
     registryByKey.set(key, entry);
-    const hasRoute = (app as { hasRoute?: unknown })?.hasRoute;
-    if (typeof hasRoute === 'function' && !(hasRoute as (route: { method: string; url: string }) => boolean).call(app, { method: entry.method, url: entry.path })) {
+    if (checkRoute && !checkRoute.call(app, { method: entry.method, url: entry.path })) {
       problems.push(`registry endpoint ${entry.id} (${key}) has no registered Fastify route`);
     }
   }
