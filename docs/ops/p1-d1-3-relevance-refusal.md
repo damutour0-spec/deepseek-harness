@@ -113,8 +113,8 @@ POST /api/v1/runtime/resolve（或部署包 resolveRuntimeReference）
 
 | 环境变量 | 默认 | 语义 |
 |---|---|---|
-| `KNOWLEDGE_RELEVANCE_GATE_ENABLED` | 未设置 = `false` | 仅 `true` 打开；其他值 fail-safe 关闭并记录 `invalidConfig` |
-| `KNOWLEDGE_RELEVANCE_MIN_SCORE` | 未设置 | `0..1`；显式设置时优先于资产声明；显式 `0` = 关闭阈值过滤（但无证据仍拒答） |
+| `KNOWLEDGE_RELEVANCE_GATE_ENABLED` | 未设置 = `false` | 去首尾空白、转小写后等于 `true` 即打开（`TRUE`/` true ` 也算）；其他值 fail-safe 关闭并记录 `invalidConfig=ENABLED_NOT_BOOLEAN`（**仅存在于内部 policy，响应/审计不外露，当前不可观测**） |
+| `KNOWLEDGE_RELEVANCE_MIN_SCORE` | 未设置 | `0..1`；显式设置时优先于资产声明；显式 `0` = 关闭阈值过滤（但无证据仍拒答）。**非数字/越界不回退资产阈值**：阈值置 `0`、`thresholdSource=none`，等于静默关闭阈值过滤，必须按告警级看待 |
 | `KNOWLEDGE_RELEVANCE_TENANTS` | 空 | 逗号分隔租户白名单；**空 = 不对任何租户生效**；不提供全局 `*` 开关 |
 | `KNOWLEDGE_RELEVANCE_POLICY_VERSION` | `d1-3-relevance-gate-v1` | 写入响应与审计；生产变更时必须 bump |
 
@@ -149,7 +149,7 @@ cd governance
 # tests 10 / pass 10 / fail 0
 
 & "C:\Program Files\nodejs\node.exe" --import tsx --test test/p1-runtime-resolve.test.mjs
-# tests 25 / pass 25 / fail 0
+# tests 25 / pass 25 / fail 0（执行时 HEAD=8107fa3；后续 b3a3b5d 的 G1 增补使该文件增至 35 个用例）
 
 & "C:\Program Files\nodejs\node.exe" --import tsx --test test/p1-10-manifest-wiring.test.mjs test/p1-15-knowledge-adopt.test.mjs test/p1-knowledge-index-build.test.mjs test/p1-manifest-knowledge-context.test.mjs test/p1-knowledge-evaluation.test.mjs
 # tests 67 / pass 67 / fail 0
@@ -160,7 +160,7 @@ cd governance
 
 真实性边界：集成测试使用 Embedded Postgres + 进程内确定性 Mock RAGFlow + 测试 Ed25519 密钥；不是 RAGFlow 真机验收。真机校准见 §3。
 
-> 2026-11-30 生产策略评审准备复跑（同机）：`p1-d1-3-relevance-gate` **10/10**；`p1-runtime-resolve` 在当前工作区 **35/35**（含未提交的 G1/受众注册增补；提交 `992e64d` 同一文件为 **25/25**）。命令与结果见 [d1-3-production-review-package.md](d1-3-production-review-package.md) §2.6。
+> 2026-11-30 生产策略评审准备复跑（同机）：`p1-d1-3-relevance-gate` **10/10**；`p1-runtime-resolve` 在 HEAD 为 **35/35**。历史计数：`8107fa3`（D1-3 实现）25/25；`992e64d`（纯文档提交）31/31；G1/受众注册增补已在 `b3a3b5d` 提交（非未提交改动）。命令与结果见 [d1-3-production-review-package.md](d1-3-production-review-package.md) §2.6。
 
 ## 3. tenant-a 验收环境校准（真实 RAGFlow）
 

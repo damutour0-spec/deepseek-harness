@@ -2,12 +2,14 @@
 
 > 对象：[d1-3-production-review-package.md](d1-3-production-review-package.md)（D1-3 最低相关性阈值 + `EVIDENCE_INSUFFICIENT` 拒答的生产启用评审输入）
 >
-> 结论：**NEEDS WORK** —— 评审包的**事实与结论经独立复算成立**，但存在 4 项 P2 文档/口径缺陷（其中 2 项会让 Human 对「fail-safe 行为」和「配置观测」产生错误理解），修正后即可进入 Human 评审。**生产未启用、本次未改生产、未改代码、未改契约。**
+> 结论（初版，2026-12-01 上午）：**NEEDS WORK** —— 评审包的**事实与结论经独立复算成立**，但存在 4 项 P2 文档/口径缺陷（其中 2 项会让 Human 对「fail-safe 行为」和「配置观测」产生错误理解），修正后即可进入 Human 评审。**生产未启用、本次未改生产、未改代码、未改契约。**
 >
 > 复核基线：`c274b52`（开始复核时的 HEAD）。复核期间并行提交 `54fb132`（`feat(p1-d3): tenant-level config override`）落地，**未触及** `relevance-gate.ts` / `runtime-resolve.ts`，D1-3 测试在 `bca7719` 上复跑仍为 10/10、35/35（§3.2 注）。
 > 工作区另有大量与本任务无关的既有改动/`.bak`，未触碰。
 >
 > 复核日期：2026-12-01（CST）｜角色：EAAGP 执行 Agent（T3，独立 QA/SEC 预审）｜权限：只读 + 本机测试
+>
+> **修正状态（2026-12-01，T3 执行 Agent）：D1–D10 已全部修正并复核 → READY FOR HUMAN REVIEW；生产启用仍暂不批准。** 逐项关闭与复核结果见本文 §8；被修文档的修订记录见 [d1-3-production-review-package.md](d1-3-production-review-package.md) §9。本次修正**只改文档**，未改代码/测试/契约/生产。
 >
 > 边界：未修改 `.env.prod`、未开启 `KNOWLEDGE_RELEVANCE_*`、未改 gate 代码默认值、未改数据库、未重启生产容器。
 
@@ -235,12 +237,51 @@ D1-3 断言的覆盖与「前置 c/e」的对应关系可核对：`无证据 →
 
 ## 7. 结论
 
-**NEEDS WORK。** 具体：
+**NEEDS WORK（初版结论，已修正关闭 —— 见 §8）。** 具体：
 
 1. 评审包的**事实底座是可靠的**：145 条真实检索结果可复算、数字全对、结论（`0.35` 不能全局默认）在数据上成立且可证明；生产确认 gate off，且除 2026-11-30 校准窗口外从未 enforce。
 2. 但评审包对**自身实现的两处描述有误**（D1 非法阈值回退、D2 `invalidConfig` 可观测性），会直接影响 Human 对「配置写错的后果」和「生产可观测性」的判断；另有 D3（基线提交）与 D4（ACL 与 `NO_EVIDENCE` 混写）会误导评审与消费方实现。这 4 项都**必须在 Human 评审前修正**，属于文档级修正，不改生产。
 3. 修正 D1–D10（尤其 D1/D2）后，本预审预期可给出 **READY FOR HUMAN REVIEW**；生产启用仍应保持「暂不批准」，直到 §7.5 九项门禁全部满足（其中监控接线、Agent/UI 契约、配置级演练、HTTP 端到端均未完成）。
+   - **落实（2026-12-01）**：D1–D10 已按 §5 建议修正，复核通过，状态更新为 **READY FOR HUMAN REVIEW（生产仍暂不批准）**；见 §8。
 4. 校准层面：若 Human 接受「只做中文直问 + 接受英文问法拒答」，`0.35` 在该资产上可用，但必须按 §7.2 设拒答率与 top score 分布告警；**任何多语言/全局启用都应先按 §2.5 补样本**，不要直接复制 `0.35`。
+
+---
+
+## 8. 修正关闭与复核（D1–D10）
+
+> 状态：**D1–D10 已修 → READY FOR HUMAN REVIEW（生产仍暂不批准）**。
+> 修正范围：**只改文档**（`docs/ops/d1-3-production-review-package.md`、`docs/ops/p1-d1-3-relevance-refusal.md`、本预审文档）。未改 `governance/src/**`、未改 `governance/test/**`、未改契约、未改 `.env.prod`、未开任何门。
+
+### 8.1 逐项关闭
+
+| ID | 原级别 | 修正内容（被修文档 §9 有同表） | 关闭判定 |
+|---|---|---|---|
+| D1 | P2 | §3.2 改为「非法 `MIN_SCORE` → 阈值 `0`/`thresholdSource=none`/`applied=false`，资产阈值不兜底」；明确「env 笔误静默关闭阈值过滤（fail-open）」并列为**告警级**，补补偿控制（变更单 double-check + 告警门禁 + 埋点跟单） | ✅ 与 L162-174 及单测 L100-106 一致 |
+| D2 | P2 | 删去「会出现在 `relevance.invalidConfig`」；改为「仅内部 policy，响应与审计都不含 → 当前不可观测、需埋点」；§7.2 增指标行、§7.5 增门禁项 | ✅ 与 `KnowledgeRelevanceEcho`（无该字段）及 runtime-resolve 审计 L982-994 一致 |
+| D3 | P2 | 文档头基线改为实现提交 `8107fa3`；`992e64d` 标注为纯文档提交（评审包撰写基线） | ✅ `git show --stat 992e64d` = 2 文件 +15 行 |
+| D4 | P2 | §6.1 删去「或全部被 ACL 过滤后为空」；新增边界注：ACL 全拒 = `PROVIDER_DENIED`（optional 时 `refusal=null`），required 时 403，绝不写成 `NO_EVIDENCE` | ✅ 与 §5.1 及 L542-553 一致 |
+| D5 | P3 | §2.6 改为「`8107fa3` 25/25；`992e64d` 31/31；HEAD 35/35」 | ✅ 逐提交计数复核一致 |
+| D6 | P3 | §2.6 改为「G1/受众注册增补已提交（`b3a3b5d`）」 | ✅ `git show --stat b3a3b5d` 含该测试文件 +127 行 |
+| D7 | P3 | §3.1/§3.2 改为「去空白 + 转小写后等于 `true`」 | ✅ 与 L153 `trim().toLowerCase()` 一致 |
+| D8 | P3 | §6.2 示例补 `policyVersion/enabled/tenantMatched`，并注明完整字段集 | ✅ 与 `KnowledgeRelevanceEcho` L84-96 一致 |
+| D9 | P3 | §2.1 增指纹说明（治理面 221,655 B/`54e9e875…` vs 仓库副本 221,662 B/`7ce39d32…`，差 7 B、非同一字节流、仅作复算输入）；附录 A 增副本行 | ✅ 两次独立 `sha256sum`/`ls -l` 核对 |
+| D10 | P3 | §3.1 增「DB `tenant_config`（ADR-0022）」行 + 说明：当前仅 `market.subscription.required`，不含 relevance 键，**不改变 D1-3 结论**；迁移时须扩矩阵与核对清单 | ✅ `TENANT_CONFIG_SPECS` 仅 1 键 |
+
+### 8.2 修正后复核（本机，Node 24.19.0，`governance/`）
+
+| 命令 | 结果 | 与修正前 |
+|---|---|---|
+| `node --import tsx --test test/p1-d1-3-relevance-gate.test.mjs` | **tests 10 / pass 10 / fail 0** | 一致（10/10） |
+| `node --import tsx --test test/p1-runtime-resolve.test.mjs` | **tests 35 / pass 35 / fail 0** | 一致（35/35） |
+| `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **exit 0** | 一致（tsc = 0，无代码影响） |
+| `git status --short -- governance/src governance/test` | **无输出** | 证实本次为纯文档修正 |
+
+### 8.3 仍然开放的项（不因本次修正而关闭）
+
+1. **生产启用仍不批准**：§7.5 门禁中「监控面板/告警上线」「Agent/UI 契约实现与验收」「配置级演练」「HTTP 端到端」「配置校验告警」均未完成。
+2. **`invalidConfig` 观测**：文档已如实披露「不可观测」，但**埋点未实现**；这是生产启用前的跟单项（本次不改代码，符合任务边界）。
+3. **样本量**：§2.5 的「同领域伪相关 ≥20 条、每语言 ≥20 条、重复 ≥3 次」仍建议在全局/多语言启用前补齐。
+4. **D10 迁移风险**：若后续把 gate 迁入 `tenant_config`，评审包 §3.1/§3.3/§7.3 必须同步扩展（DB 可开闸，`.env.prod` 核对不再充分）。
 
 ---
 
