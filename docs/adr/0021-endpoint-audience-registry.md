@@ -1,6 +1,6 @@
 # 0021. 端点受众注册表（G1-B：路由专用受众门）
 
-- 状态：accepted（实现与测试完成；**生产部署未授权、NOT ADMITTED**）
+- 状态：accepted（实现与测试完成；**生产部署未授权、NOT ADMITTED**）；SEC 独立评审（2026-12-01）结论 CONDITIONAL（代码与测试 SIGNED），C2/C3/C5 已整改，C1/C4 属部署窗口
 - 日期：2026-11-30
 - 决策者：Human（G1 评审决策 = 方案 B）；Architect / SEC 评审输入见 G1 评审卡
 - 关联：ADR-0018（Runtime Identity 与委派）、P1-7b（纯 Bearer RIT）、G1 评审卡
@@ -43,6 +43,26 @@ Human 决策：**方案 B**。
 7. G2：受众拒绝必须写**可辨识** DENY 审计，即使响应被 shadow 折叠：
    `reason_code=RUNTIME_IDENTITY_AUDIENCE_MISMATCH`，`details.audienceGate` 区分
    `endpoint-registry` / `route-pep`，`details.shadowFolded` 标记折叠。
+8. SEC C3：受众拒绝审计的输入必须有界——`resource` 只存 `METHOD + 路由模板`（未路由/非规范
+   路径 → 常量 `METHOD unrouted`），`details.routeTemplate` 在这些路径上为 `null`，
+   `details.requestUrl` 截断到固定上限；**不改变**拒绝语义。
+9. SEC C5：启动断言在 `hasRoute` 不可用时 **fail-closed**（启动失败），不得静默跳过
+   「路由是否真的注册」。
+
+## 威胁模型边界（SEC 评审 C2：受众 ≠ 权限边界）
+
+本 ADR 的受众隔离只解决「这个令牌是为哪个端点签发的」，**不是权限边界**，也不承诺
+「隔离在所有流量形态下强制」。以下四条边界与决策同等有效（详见契约 §11.6）：
+
+| 编号 | 边界 | 影响 |
+|---|---|---|
+| **L1** | 受众由签发端选择 | `POST /api/v1/runtime/identity/token` 在 `RUNTIME_IDENTITY_AUDIENCES` 允许集内接受调用方 `audience`（缺省 gateway）；任何已登记节点/服务都能为自己取得 resolve 或 gateway 受众。受众选择不构成权限授予，RI-03 只防跨端点重放。 |
+| **L2** | gateway 受众被 5 个端点共用 | gateway / ERP / QMS / 两个心跳同为 `eaagp-gateway`，彼此**无**受众隔离；ERP↔QMS 由 `erp.tool.invoke`/`qms.tool.invoke` scope + PDP 区分。 |
+| **M1** | mTLS 分支 + shadow 下隔离不强制 | mTLS 分支在 RIT 分支之前 `return`，携带已登记节点证书的流量不经过全局受众门；路由级校验在默认 `shadow` 下折叠为放行（审计仍写 `shadowFolded=true`）。**受众隔离的强制前提是 `RUNTIME_IDENTITY_MODE=enforce`**，属部署前置（SEC C1）；`MTLS_REQUIRE_CLIENT_CERT` 不等于传输层强制（`requestCert:true, rejectUnauthorized:false`）。 |
+| **L3** | 受众拒绝审计缺会话关联 | 受众拒绝的 actor `sessionId/taskId/grantId/delegatedBy` 恒为 null；`aud` 越界时 `tokenAudience` 缺失。不违约（契约 §5 允许非会话 null），但降低跨会话排障关联性，留后续卡。 |
+
+因此引用本 ADR 时必须写清：真正的授权边界是 **scope + session binding + PDP**；
+受众只做端点—令牌绑定。AC2 的隔离结论只在纯 Bearer 全局门或 `enforce` 下成立。
 
 ## 备选方案（未采用）
 
@@ -69,6 +89,20 @@ Human 决策：**方案 B**。
 - 新增消费 RIT 的端点必须同时改注册表与路由声明，否则启动失败——这是有意的摩擦。
 - 未登记端点默认 gateway 仍是「不改行为」而非理论最严；需要别的受众必须登记。
 - 生产部署与 AC7/AC8（`.env.prod` sha、healthz、回滚演练）属 D2/部署窗口，本 ADR 不构成生产准入。
+
+## SEC 评审整改（2026-12-01，C2 / C3 / C5）
+
+触发：SEC 独立评审 [`docs/ops/sec-g1-b-endpoint-audience-registry.md`](../ops/sec-g1-b-endpoint-audience-registry.md)
+（CONDITIONAL；代码与测试 SIGNED、生产 NOT ADMITTED）。本次只做前置项，不部署、不切
+`RUNTIME_IDENTITY_MODE`、不改生产 gate：
+
+- **C2**：新增「威胁模型边界」一节（L1/L2/M1/L3），修正「受众隔离 = 权限隔离」的误读；
+- **C3**：受众拒绝审计输入边界（`audit-input.ts`；`resource` 只存模板/常量 `unrouted`，
+  `requestUrl` ≤512、`resource` ≤256），拒绝语义不变；
+- **C5**：`assertEndpointAudienceRegistry` 的 `hasRoute` 检查 fail-closed（启动失败）。
+
+未整改：**C1**（`RUNTIME_IDENTITY_MODE=enforce`）与 **C4**（AC7/AC8 部署窗口）仍属部署授权；
+证据与复跑记录见 [`docs/ops/g1-b-endpoint-audience-registry.md`](../ops/g1-b-endpoint-audience-registry.md) §11。
 
 ## 验收
 

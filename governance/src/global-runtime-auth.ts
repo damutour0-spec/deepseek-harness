@@ -26,6 +26,8 @@ import { isNodeTaskReportRequest } from './node-tasks/index.js';
 import {
   authenticateRuntimeIdentity,
   attachRuntimeIdentityToRequest,
+  endpointAudienceAuditResource,
+  endpointAudienceAuditRouteTemplate,
   looksLikeRuntimeIdentityToken,
   recordRuntimeAudienceDenialAudit,
   resolveEndpointAudience,
@@ -117,7 +119,8 @@ export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Po
             audience: resolution.audience,
             errorCode: failure.code,
             action: 'runtime.endpoint.audience',
-            resource: `${req.method} ${resolution.path ?? req.url}`,
+            // SEC C3/L4：未路由/非规范路径不把原始 URL 写进 resource（只存模板或常量 `unrouted`）。
+            resource: endpointAudienceAuditResource(resolution),
             requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
             details: {
               audienceGate: 'endpoint-registry',
@@ -125,7 +128,7 @@ export function registerGlobalRuntimeIdentityGate(app: FastifyInstance, pool: Po
               resolvedAudience: resolution.audience,
               matched: resolution.matched,
               resolutionReason: resolution.reason,
-              routeTemplate: resolution.path,
+              routeTemplate: endpointAudienceAuditRouteTemplate(resolution),
               tokenAudience: (failure.details as any)?.tokenAudience ?? null,
               expectedAudience: (failure.details as any)?.expectedAudience ?? resolution.audience,
             },

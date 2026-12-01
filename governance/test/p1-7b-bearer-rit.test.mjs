@@ -33,6 +33,7 @@ import {
 } from '../src/runtime-identity/index.ts';
 import { issueToken as issueHumanToken } from '../src/auth-tokens.ts';
 import { buildGovernanceApp } from '../src/index.ts';
+import { RUNTIME_AUDIT_URL_MAX_LENGTH } from '../src/runtime-identity/audit-input.ts';
 // G1-B：生产装配的端点受众注册表（RI-03 的生产级回归用真实路径常量，避免测试与路由漂移）。
 import { RUNTIME_RESOLVE_PATH } from '../src/delivery/runtime-resolve.ts';
 import { GATEWAY_MCP_CHECK_PATH } from '../src/gateway.ts';
@@ -345,6 +346,27 @@ test('G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校
   assert.ok(audit, 'unregistered endpoints must resolve to the gateway audience and be audited');
   const details = typeof audit.details === 'string' ? JSON.parse(audit.details) : audit.details;
   assert.equal(details.resolvedAudience, 'eaagp-gateway');
+
+  // SEC C3/L4（生产装配）：未路由（404）路径的审计输入边界——拒绝语义不变，但
+  // resource 只写常量 `GET unrouted`（不含攻击者 URL），requestUrl 截断到固定上限。
+  const longUrl = `/__sec-l4/${'a'.repeat(2048)}?q=${'b'.repeat(1024)}`;
+  const unrouted = await inject(longUrl, token);
+  assert.equal(unrouted.statusCode, 401, unrouted.body);
+  assert.equal(bodyOf(unrouted)?.error?.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
+  const denial = (await pool.query(
+    `SELECT action, resource, details FROM runtime_audit_event
+     WHERE reason_code='RUNTIME_IDENTITY_AUDIENCE_MISMATCH' AND details->>'audienceGate'='endpoint-registry'
+       AND details->>'resolutionReason'='UNROUTED'
+     ORDER BY occurred_at DESC LIMIT 1`,
+  )).rows[0];
+  assert.ok(denial, 'unrouted audience denial must still be audited (denial semantics unchanged)');
+  assert.equal(denial.action, 'runtime.endpoint.audience');
+  assert.equal(denial.resource, 'GET unrouted');
+  const l4 = typeof denial.details === 'string' ? JSON.parse(denial.details) : denial.details;
+  assert.equal(l4.routeTemplate, null, 'unrouted paths must not leak into routeTemplate');
+  assert.equal(typeof l4.requestUrl, 'string');
+  assert.ok(l4.requestUrl.length <= RUNTIME_AUDIT_URL_MAX_LENGTH, 'requestUrl must be bounded');
+  assert.equal(l4.requestUrlTruncated, true);
 });
 
 test('真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403', async () => {

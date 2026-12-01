@@ -273,6 +273,7 @@ CREATE INDEX IF NOT EXISTS idx_runtime_audit_identity ON runtime_audit_event(run
 | 2026-11-25 | P1-1 初版：RIT 格式与 claims、签发/轮换/撤销、PEP 时序、审计 6 字段与存储、P0→P1 过渡阶段、错误码与验收。 |
 | 2026-11-25 | P1-7 实现登记（见 §10）：不改变已冻结语义，只记录实现口径、更严处与委派边界。 |
 | 2026-11-30 | G1-B 增量（见 §11）：端点受众注册表、默认策略（未登记 → `eaagp-gateway`）、以路由模板为权威的路径规范化、启动期漂移断言、RI-03 扩展到 ERP/QMS、shadow 下受众拒绝的 DENY 审计；**不改变** §2.1 claims 与 §7 错误码。 |
+| 2026-12-01 | SEC 评审前置整改 C2/C3/C5（见 §11.5、§11.6、§12.1）：受众 ≠ 权限边界威胁模型（L1/L2/M1/L3）、受众拒绝审计输入边界（resource/requestUrl 限长 + 路径规范化）、启动断言 `hasRoute` fail-closed；**不改变**拒绝语义与错误码，不部署、不切 enforce。 |
 
 ## 10. 实现登记（P1-7，2026-11-25）
 
@@ -341,7 +342,8 @@ G1 评审确认：全局纯 Bearer RIT 门固定只接受 `eaagp-gateway`，而 
 - `RUNTIME_IDENTITY_AUDIENCES` 是**允许集**（claims 合法性），不是端点选择依据；全局门每次
   请求只选**一个**受众并逐字校验。禁止把允许集直接传给 `authenticateRuntimeIdentity`。
 - 启动期断言：注册表 ↔ 路由声明 ↔ 实际 Fastify 路由逐条一致；缺失、多余、受众不一致、
-  路由未注册、注册表没有任何非默认受众 → **启动失败**。
+  路由未注册、注册表没有任何非默认受众 → **启动失败**。`hasRoute` 不可用（测试替身缺 API /
+  未来 Fastify 主版本移除）同样**启动失败**：不得静默退化为「不校验路由是否注册」（SEC C5）。
 
 ### 11.3 路径规范化（防漂移）
 
@@ -370,6 +372,36 @@ actor 六字段在 token 验签通过时取自 token（`sub`/`tenantId`，sessio
 `details.audienceGate` 区分 `endpoint-registry`（全局门）与 `route-pep`（路由级）；
 `details.shadowFolded=true` 表示响应被 shadow 折叠但审计仍可辨。
 
+**审计输入边界（SEC C3 / L4，2026-12-01）**：`resource` 与 `details.requestUrl` 来自请求；
+未路由（404）时路由模板为空、原始 URL 完全由调用方控制且无长度上限。受众拒绝审计因此做两步
+收敛（**不改变拒绝语义**：仍 401 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`）：
+
+- `resource` 只由 `METHOD + 路由模板` 构成；未路由 / 非规范路径 → 常量 `METHOD unrouted`
+  （`ENDPOINT_AUDIENCE_UNROUTED_RESOURCE`），**不写入**原始 URL；
+- `details.routeTemplate` 在未路由 / 非规范路径上为 `null`（用 `resolutionReason` 区分）；
+- `details.requestUrl` 截断到 `RUNTIME_AUDIT_URL_MAX_LENGTH=512`（超限追加 `…` 并标
+  `requestUrlTruncated=true`）；`resource` 上限 `RUNTIME_AUDIT_RESOURCE_MAX_LENGTH=256`；
+  实现见 `governance/src/runtime-identity/audit-input.ts`（全局门与路由 PEP 共用）。
+
+### 11.6 威胁模型边界：受众 ≠ 权限边界（SEC C2，2026-12-01）
+
+G1-B 的受众隔离是**端点—令牌绑定**，只阻止「为 A 端点签发的令牌被重放到 B 端点」；
+它**不是权限边界**。以下四条为 SEC 独立评审确认的边界，读 §11 时必须一并理解：
+任何「受众正确 ⇒ 有权访问」的推论都不成立。
+
+| 编号 | 边界 | 事实与后果 | 处置 |
+|---|---|---|---|
+| **L1** | 受众由签发端选择，是 token 绑定而非权限授予 | `POST /api/v1/runtime/identity/token` 允许调用方在 `RUNTIME_IDENTITY_AUDIENCES` 内自选 `audience`（缺省 gateway）；任何已登记节点/服务（mTLS）都能为自己取得另一受众的 RIT。RI-03 只防跨端点重放，不防「可签发方获取受众」。 | 不改代码：权限边界 = `scope` 预检 + session binding + PDP。要把受众提升为权限层，需另卡按端点白名单约束签发。 |
+| **L2** | gateway 端点之间无受众隔离 | gateway / ERP / QMS / 两个心跳全部 `eaagp-gateway`；ERP↔QMS 的隔离来自 `erp.tool.invoke`/`qms.tool.invoke` scope + PDP，不是受众；shadow 下 scope 拒绝同样折叠响应（审计不折叠）。 | 口径修正；**不**新增受众条目（新增会扩大签发面，见 L1）。 |
+| **M1** | mTLS 分支 + shadow 下受众隔离不强制 | `global-runtime-auth.ts` 的 mTLS 分支在 RIT 分支之前 return：携带已登记节点证书（真实证书或受信代理指纹）的请求**不经过全局受众门**，受众只由路由级 `authorizeRuntimeOperation` 校验；路由级在 `RUNTIME_IDENTITY_MODE=shadow`（代码默认）下把受众拒绝折叠为放行（审计仍写 `shadowFolded=true`）。另：`MTLS_REQUIRE_CLIENT_CERT` 只要求配置 CA，`tlsServerOptions` 为 `requestCert:true, rejectUnauthorized:false`，不构成传输层强制。 | **部署前置：`RUNTIME_IDENTITY_MODE=enforce`**（SEC C1，属部署窗口，本卡不切）。在此之前「受众隔离」对携带节点证书的流量只是可观测，不是强制；AC2 的隔离结论只在纯 Bearer 全局门或 enforce 下成立。 |
+| **L3** | 受众拒绝审计缺会话关联 | 受众拒绝的 actor 六字段中 `sessionId/taskId/grantId/delegatedBy` 恒为 null（G1-B 不接线请求声明的 session）；`aud` 越界（仅能用部署密钥伪造）时 `tokenAudience` 缺失，只有 `details.aud`/`allowed`。不违反 §5（非会话操作可 null），但降低 RI-04 / AC4 的排障关联性。 | 记录为残余风险；修复留后续卡（resolve 请求体声明的 session 以 `claimed` 标注写入 details，并统一 `tokenAudience` 取值）。 |
+
+**受众隔离的准确表述**（所有引用处按此复述）：
+
+> 受众隔离 = ①纯 Bearer 全局门按端点选**单值**受众（fail-closed）；②路由级受众校验
+> （`enforce` 下强制，`shadow` 下折叠为审计）。它保证「令牌为哪个端点签发」，
+> 不保证「令牌能做什么」；真正的授权边界是 scope + session binding + PDP。
+
 ## 12. §10 过时陈述的更正（G1-B）
 
 §10「实现登记」中的两条已被后续实现取代（保留原文以存历史）：
@@ -378,3 +410,21 @@ actor 六字段在 token 验签通过时取自 token（`sub`/`tenantId`，sessio
 |---|---|
 | 「端点注册：挂在 `auth.ts` 的 `registerAuth()` 末尾；`index.ts` 属本卡禁止修改范围」 | 运行时身份端点仍由 `registerAuth` 注册；但**全局身份门**已抽到 `governance/src/global-runtime-auth.ts` 并由 `index.ts` 装配，端点受众在各自路由注册函数中声明。 |
 | 「纯 Bearer RIT（无 mTLS）：`index.ts` onRequest 尚未识别三段 RIT，生产当前要求 mTLS + RIT」 | P1-7b 已实现纯 Bearer RIT 识别；G1-B 补齐「按端点注册表选择 resolve 受众」，纯 Bearer resolve 在测试进程可 200（生产部署仍 NOT ADMITTED）。 |
+
+### 12.1 SEC 评审前置整改登记（2026-12-01，C2 / C3 / C5）
+
+触发：SEC 独立评审 [`sec-g1-b-endpoint-audience-registry.md`](../ops/sec-g1-b-endpoint-audience-registry.md)
+（结论 **CONDITIONAL**：代码与测试 **SIGNED**，生产准入 **NOT ADMITTED**；前置条件 C1–C5）。
+本次只做 C2 / C3 / C5 三项，**不部署、不切 `enforce`、不改生产 gate**：
+
+| 项 | 整改 | 位置 / 证据 |
+|---|---|---|
+| **C2** | 增补威胁模型边界：L1 受众是 token 绑定而非权限边界；L2 gateway/ERP/QMS/心跳共用受众；M1 mTLS + shadow 下隔离不强制（需 `enforce`）；L3 审计缺会话关联 | 本文件 §11.6、ADR-0021「威胁模型边界」与「SEC 评审整改」 |
+| **C3** | 受众拒绝审计输入边界：`resource` 只存路由模板 / 常量 `METHOD unrouted`，`details.routeTemplate` 未路由时为 `null`，`details.requestUrl` ≤512、`resource` ≤256；拒绝语义不变 | `governance/src/runtime-identity/audit-input.ts`（新增）、`global-runtime-auth.ts`、`pep.ts`；测试 `g1b-audit-input-bounds.test.mjs` + `p1-7b` 生产装配断言 |
+| **C5** | `assertEndpointAudienceRegistry` 在 `hasRoute` 不可用时 **fail-closed**（启动失败），不再静默跳过「路由是否真的注册」 | `audience-registry.ts`；测试 `g1b-hasroute-failclosed.test.mjs` |
+
+未整改（仍为生产准入前置 / 后续卡）：**C1**（目标环境 `RUNTIME_IDENTITY_MODE=enforce`）、
+**C4**（AC7/AC8 部署窗口与 Four-Eye 授权）；I2–I6 的其余提示项（声明与路由绑定强度、公开前缀
+精确匹配、shadow 审计 best-effort 的可观测性、`ALLOW_ADMIN_ISSUE` 生产断言、测试 runner 退出）
+见 SEC 报告 §6 / §7。整改与复跑证据另见
+[`docs/ops/g1-b-endpoint-audience-registry.md`](../ops/g1-b-endpoint-audience-registry.md) §11。

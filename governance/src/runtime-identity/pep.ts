@@ -36,6 +36,7 @@ import {
   type RuntimeIdentityContext,
 } from './authority.js';
 import { legacyRuntimeActorOf, recordRuntimeAuditEvent, type RuntimeActor } from './audit.js';
+import { boundAuditResource, boundAuditUrl } from './audit-input.js';
 import { loadRuntimeIdentityKeyring, RUNTIME_IDENTITY_KEY_PURPOSE } from './keys.js';
 import type { RuntimeIdentityDb } from './revocation.js';
 import { looksLikeRuntimeIdentityToken, verifyRuntimeIdentityToken } from './token.js';
@@ -220,11 +221,16 @@ export async function recordRuntimeAudienceDenialAudit(
     nowSeconds: input.nowSeconds,
   }) : null;
   const actor = verifiedActor ?? legacyRuntimeActorOf(req?.auth, { label: 'runtime-audience-denied' });
+  // SEC C3/L4：`resource` / `requestUrl` 是攻击者可控输入，写入审计前统一限长。
+  const requestUrl = boundAuditUrl(req?.url);
+  const requestUrlTruncated = typeof req?.url === 'string' && typeof requestUrl === 'string'
+    ? req.url.trim().length > requestUrl.length
+    : false;
   try {
     await recordRuntimeAuditEvent(db, {
       runtimeActor: actor,
       action: input.action,
-      resource: input.resource,
+      resource: boundAuditResource(input.resource) ?? input.resource,
       outcome: 'DENY',
       reasonCode: errorCode,
       requestId: input.requestId ?? (typeof req?.id === 'string' ? req.id : null),
@@ -233,7 +239,8 @@ export async function recordRuntimeAudienceDenialAudit(
         audience: input.audience,
         error: errorCode,
         actorFromVerifiedToken: verifiedActor !== null,
-        ...(req?.url ? { requestUrl: req.url } : {}),
+        ...(requestUrl ? { requestUrl } : {}),
+        ...(requestUrlTruncated ? { requestUrlTruncated: true } : {}),
         ...(input.details ?? {}),
       },
     });
@@ -267,7 +274,8 @@ export async function authorizeRuntimeOperation(
         await recordRuntimeAuditEvent(options.db, {
           runtimeActor: actor,
           action: options.action,
-          resource: options.resource ?? options.action,
+          // SEC C3/L4：路由 PEP 的 resource 也可能含请求体声明值 → 审计前限长（拒绝语义不变）。
+          resource: boundAuditResource(options.resource ?? options.action) ?? (options.resource ?? options.action),
           outcome: 'DENY',
           reasonCode: denial.code,
           requestId: options.requestId ?? (typeof req?.id === 'string' ? req.id : null),
