@@ -1,0 +1,43 @@
+﻿# R1 read-only TOC evidence (generated 2026-12-02T05:41:22Z)
+
+source_dump=/opt/eaagp/backups/ap1-b0-20261202T045549Z/mfg_governance.pre-ap1.dump
+local_copy=.tmp/ap1-r1r2/b0/mfg_governance.pre-ap1.dump
+sha256=362ad573f3ff6ef543bc8b90033fe1c3a65bc9abdb3bdff60aaf5f1888d3b005 (matches B0)
+bytes=9621215
+command=docker run --rm --name ap1-r1-toc -v <local-b0>:/dump:ro postgres:16 pg_restore -l /dump/mfg_governance.pre-ap1.dump
+postgres_image=sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97
+exit_code=0
+stderr=(empty)
+toc_header_entries=971
+toc_total_lines=982
+toc_comment_lines=15
+toc_object_lines=967
+public_tables=168
+key_tables_found=8/8
+
+## TOC header
+;
+; Archive created at 2026-12-02 04:55:52 UTC
+;     dbname: mfg_governance
+;     TOC Entries: 971
+;     Compression: gzip
+;     Dump Version: 1.15-0
+;     Format: CUSTOM
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 16.16 (Debian 16.16-1.pgdg13+1)
+;     Dumped by pg_dump version: 16.16 (Debian 16.16-1.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+
+## key table entries
+265; 1259 16937 TABLE public approval_decisions mfg
+264; 1259 16927 TABLE public approvals mfg
+235; 1259 16557 TABLE public authz_log mfg
+331; 1259 18031 TABLE public market_grant mfg
+329; 1259 17993 TABLE public market_listing mfg
+243; 1259 16629 TABLE public schema_migrations mfg
+254; 1259 16782 TABLE public task_run mfg
+266; 1259 16950 TABLE public tenants mfg

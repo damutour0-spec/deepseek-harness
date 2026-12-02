@@ -1,0 +1,51 @@
+﻿# AP-1 candidate scope evidence (generated 2026-12-02T05:41:22Z)
+
+## git rev-parse 92f05d7
+92f05d727d3658649dd923270c75d5e16b4dd58d
+
+## git rev-parse 92f05d7^{tree}
+617f8d5dda64cb3098b18850a357e831886ba97b
+
+## git ls-tree 92f05d7 governance
+040000 tree 6e359d28de89775e3307791ad6f8f39d528c11db	governance
+
+## git diff --shortstat 2ff2b67 92f05d7 -- governance
+ 15 files changed, 1369 insertions(+), 18 deletions(-)
+
+## git diff --stat 2ff2b67 92f05d7 -- governance
+ governance/.env.example                           |   3 +-
+ governance/README.md                              |   4 +-
+ governance/db/migration-v64-p1-tenant-config.sql  |  37 ++
+ governance/db/migrations.mjs                      |   5 +
+ governance/src/config/tenant-config.ts            | 322 ++++++++++++++++
+ governance/src/delivery/session-store.ts          |   3 +-
+ governance/src/market/api-common.ts               |   4 +-
+ governance/src/market/application-api.ts          |  15 +-
+ governance/src/market/application.ts              |  20 +-
+ governance/src/market/grant.ts                    |  14 +-
+ governance/src/market/subscription.ts             |  68 +++-
+ governance/test/market-grant.test.mjs             |  88 +++++
+ governance/test/p1-d3-tenant-config-gate.test.mjs | 436 ++++++++++++++++++++++
+ governance/test/p1-mkt-application.test.mjs       | 107 +++++-
+ governance/test/tenant-config.test.mjs            | 261 +++++++++++++
+ 15 files changed, 1369 insertions(+), 18 deletions(-)
+
+## git diff --name-status 2ff2b67 92f05d7 -- governance
+M	governance/.env.example
+M	governance/README.md
+A	governance/db/migration-v64-p1-tenant-config.sql
+M	governance/db/migrations.mjs
+A	governance/src/config/tenant-config.ts
+M	governance/src/delivery/session-store.ts
+M	governance/src/market/api-common.ts
+M	governance/src/market/application-api.ts
+M	governance/src/market/application.ts
+M	governance/src/market/grant.ts
+M	governance/src/market/subscription.ts
+M	governance/test/market-grant.test.mjs
+A	governance/test/p1-d3-tenant-config-gate.test.mjs
+M	governance/test/p1-mkt-application.test.mjs
+A	governance/test/tenant-config.test.mjs
+
+## approved paths identity: git diff --name-only 4baac7e 92f05d7 -- <v64/G-F1/G-F2 paths>
+(empty) -> approved v64/G-F1/G-F2 paths are byte-identical between 4baac7e and 92f05d7

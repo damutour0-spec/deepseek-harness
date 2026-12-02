@@ -1,0 +1,88 @@
+﻿# Candidate image build evidence (generated 2026-12-02T05:41:22Z)
+
+commit=92f05d727d3658649dd923270c75d5e16b4dd58d
+tree=617f8d5dda64cb3098b18850a357e831886ba97b
+governance_tree=6e359d28de89775e3307791ad6f8f39d528c11db
+archive=governance-92f05d7.tar
+archive_sha256=092adb02620fc5c7d114259cec9ab2f575158527bfba36cf0bf658a586bf8705
+archive_bytes=10014720
+extracted_files=629
+session_access_evaluator_ts_present=False
+build_context_git_free=True
+
+## build export digests
+#25 exporting manifest sha256:c5207e4688434e931545a2a6fcd50c082f643d25035e87edfbe4290d9ea8ff5b done
+#25 exporting config sha256:3ec7f872c3d0e8e64bd4b5ecd0bb43df88569905418da9c42558d51d34223998 done
+#25 exporting attestation manifest sha256:6695fa6767953a10f927a27ebd0a5c4c4588ed34eb3b16b5962c46f78417e61d
+#25 exporting attestation manifest sha256:6695fa6767953a10f927a27ebd0a5c4c4588ed34eb3b16b5962c46f78417e61d 0.0s done
+#25 exporting manifest list sha256:61875d7555b67519b79b73b788b8afd8a5ad09726f965c4f599c298c8730a4a4 0.0s done
+
+## image inspect
+Id=sha256:61875d7555b67519b79b73b788b8afd8a5ad09726f965c4f599c298c8730a4a4
+Created=2026-12-02T05:38:05.931028601Z
+Size=390480268
+Os/Arch=linux/amd64
+Labels=null
+RepoDigests=[eaagp-governance@sha256:61875d7555b67519b79b73b788b8afd8a5ad09726f965c4f599c298c8730a4a4]
+base=node:22-slim sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+
+## content checks
+TENANT_CONFIG_EXISTS_RC=0
+AUDIENCE_REGISTRY_EXISTS_RC=1 (absent)
+GLOBAL_AUTH_EXISTS_RC=1 (absent)
+SESSION_EVAL_EXISTS_RC=1 (absent)
+MIGRATE_ENTRY_EXISTS_RC=0
+GF2_TEXT_COUNT=1
+GF2_REFS=4
+V64_REFS=1
+NODE=v22.23.4
+
+## G-F1 matrix
+UNSET=false EMPTY=false BLANK=false false=false 0=false garbage=false true=true on=true YES=true legacy1=true
+
+## metadata.json
+{
+  "buildx.build.provenance": {
+    "builder": {
+      "id": ""
+    },
+    "buildType": "https://mobyproject.org/buildkit@v1",
+    "materials": [
+      {
+        "uri": "pkg:docker/node@22-slim?platform=linux%2Famd64",
+        "digest": {
+          "sha256": "4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da"
+        }
+      }
+    ],
+    "invocation": {
+      "configSource": {
+        "entryPoint": "Dockerfile"
+      },
+      "parameters": {
+        "frontend": "dockerfile.v0",
+        "locals": [
+          {
+            "name": "context"
+          },
+          {
+            "name": "dockerfile"
+          }
+        ],
+        "compatibilityVersion": 30
+      },
+      "environment": {
+        "dockerfileVersion": "1.28.0",
+        "platform": "linux/amd64"
+      }
+    }
+  },
+  "buildx.build.ref": "desktop-linux/desktop-linux/0sqb2uho3fmsd5be99zwgxfy2",
+  "containerimage.descriptor": {
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "digest": "sha256:61875d7555b67519b79b73b788b8afd8a5ad09726f965c4f599c298c8730a4a4",
+    "size": 856
+  },
+  "containerimage.digest": "sha256:61875d7555b67519b79b73b788b8afd8a5ad09726f965c4f599c298c8730a4a4",
+  "image.name": "docker.io/library/eaagp-governance:ap1-clean-92f05d7"
+}

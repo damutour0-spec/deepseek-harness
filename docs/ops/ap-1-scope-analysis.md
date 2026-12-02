@@ -177,7 +177,7 @@ c46e174 (G-F1 gate)                    [独立]
 
 | 项 | 值 |
 |---|---|
-| 分支 | `ap1-clean`（本地；**未 push**） |
+| 分支 | `ap1-clean`（本地 + `origin/ap1-clean`；**已 push**） |
 | commit | `92f05d727d3658649dd923270c75d5e16b4dd58d` |
 | 父提交 | `4baac7e71108c3d0923da837276cfe173b40d4d4` |
 | `governance/` tree | `6e359d28de89775e3307791ad6f8f39d528c11db` |
@@ -285,12 +285,12 @@ git diff --stat 2ff2b67..ap1-clean -- governance
 | `.env.prod` | sha256 `044eb636…`、46 行、`MARKET_*` 0 行（未读取内容） |
 | compose | sha256 `e9bb19f5…` |
 | 镜像/容器 | `sha256:1e01f243…`；running、restarts 0、healthz 200 |
-| R1（只读 TOC） | **NOT RUN**（Human STOP） |
-| R2（一次性 PG16 恢复演练） | **NOT RUN**（Human STOP） |
+| R1（只读 TOC） | **PASS（2026-12-02，操作端本地 B0 副本）**：exit 0、971 entries、168 表、8/8 关键表；见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md) §4 |
+| R2（一次性 PG16 恢复演练） | **PASS（2026-12-02，操作端本地隔离容器）**：exit 0、0 输出、8/8 计数一致、168 表、v64=0、`tenant_config`=NULL；容器/卷/网络已删除；见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md) §5 |
 | 历史备份 | **未删除/未覆盖**；父目录原有备份保持不变 |
 | 校验记录 | 同目录 `MANIFEST.txt`、`SHA256SUMS`、`VERIFY-B0.txt` |
 
-> **B0 状态判定**：**CAPTURED / CHECKSUM VERIFIED**；因 R1/R2 未执行，**不是** `ap-1-deploy-package.md` §3.2 定义的“B0 验收全部满足”，也不能据此开窗。恢复可用性仍未证明（`VERIFY-B0.txt` 明确标注）。
+> **B0 状态判定**：**CAPTURED / CHECKSUM VERIFIED**；R1/R2 已于 2026-12-02 在操作端本地对 B0 副本执行并 **PASS**（R1 exit 0；R2 隔离 PG16 8/8 计数一致），B0 恢复可用性已证明。R1/R2 非生产主机路径，B1 未执行，仍不构成开窗授权。
 
 ---
 
@@ -317,24 +317,24 @@ git diff --stat 2ff2b67..ap1-clean -- governance
 |---|---|
 | AP-1 部署/开窗 | **STOP**（Human 决策） |
 | 版本范围 | **已澄清**：真实 delta `2ff2b67..HEAD` = 42 提交 / 7 governance 代码提交；获批 3 / 未获批 4 |
-| 干净候选 | **已建成并验证**：`ap1-clean` `92f05d7`；可行 |
-| B0 | **已备份/校验**；R1/R2 NOT RUN |
+| 干净候选 | **已建成并验证**：`ap1-clean` `92f05d7`；相对 `2ff2b67` 仅 15 文件；已净源构建镜像（`61875d75…`，未 push） |
+| B0 | **已备份/校验**；R1/R2 **PASS**（本地 B0 副本） |
 | `.env.prod`/compose/容器 env | **未改** |
-| 镜像构建/推送 | **未执行**（干净候选未构建镜像） |
-| 新分支/文档 push | **未 push**（本地 commit） |
+| 镜像构建/推送 | **候选本地构建已完成**（`eaagp-governance:ap1-clean-92f05d7`，未 push）；生产构建未执行 |
+| 新分支/文档 push | **已 push**：`origin/ap1-clean` = `92f05d7`；`origin/feat/eaagp001-ontology-skill` = `1e2ee0c`（本候选文档随 docs 分支后续提交） |
 
 ### 8.2 需 Human 决策
 
-1. **范围选择**：采用干净候选 `92f05d7`（新 SHA，需重新授权 + 构建 + 验证），还是接受 `4baac7e` 捆绑（需补 G1-B/G1-OL/D1-3-OBS 授权与兼容证据）？
-2. **B0 补验**：是否允许执行 R1（只读 `pg_restore -l`）与 R2（一次性 PG16 恢复演练）？当前 B0 只完成 dump + checksum，未证明可恢复。
-3. **文档/分支发布**：是否 push 原分支的 docs 提交与 `ap1-clean` 本地分支？（本次均未 push。）
-4. **若走干净候选**：确认 AP-1 变更单写明 `92f05d7`、revert 清单、`governance/` tree `6e359d28…`；重新构建并记录镜像 digest；重新跑 §5.4 + 生产探针。
+1. **范围选择**：采用干净候选 `92f05d7`（新 SHA；已构建 + R1/R2 PASS，仍需重新授权），还是接受 `4baac7e` 捆绑（需补 G1-B/G1-OL/D1-3-OBS 授权与兼容证据）？
+2. **B0 补验**：**已完成**——R1（只读 `pg_restore -l`）与 R2（一次性隔离 PG16 恢复演练）均 PASS；见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md)。生产主机恢复路径仍属 AP-1 窗口。
+3. **文档/分支发布**：**已完成**——`origin/ap1-clean` = `92f05d7`，docs 分支 = `1e2ee0c`（本候选文档后续提交）。
+4. **若走干净候选**：确认 AP-1 变更单写明 `92f05d7`、revert 清单、`governance/` tree `6e359d28…`；镜像 digest 已记录（`61875d75…`）；剩余为重新授权 + 生产构建/部署 + 生产探针。
 
 ### 8.3 任一停止点
 
 - 未明确范围（干净 vs 捆绑）→ 不部署；
-- B0 未恢复验证（R1/R2）→ 不部署（按包定义）；
-- 干净候选未重新授权/未重新构建 → 不部署；
+- 生产主机 B0 恢复演练（R1/R2 的生产路径）未执行 → 不部署（本地副本 PASS 不替代生产主机演练）；
+- 干净候选未重新授权 → 不部署（已构建，授权仍 PENDING）；
 - G1-B 捆绑但无 `resolve` 客户端/401 监控 → 不部署；
 - `.env.prod`/compose sha 变化 → 停止并重新评审。
 
@@ -374,3 +374,4 @@ docker run --rm --shm-size=512m -v '<worktree>\governance:/src:ro' node:22-slim 
 | 日期 | 变更 |
 |---|---|
 | 2026-12-02 | 首版：澄清 `14e3c9c..HEAD` ≠ 真实范围（生产基线 `2ff2b67`，42 提交/7 代码提交）；逐项分析 G1-B/G1-OL/D1-3-OBS 代码/迁移/依赖/生产影响；建成并验证干净候选 `ap1-clean` `92f05d7`（tsc 0，目标 82/82，runtime 76/76）；记录 B0 路径/sha/计数与 R1/R2 NOT RUN；AP-1 维持 STOP，未部署、未改 env/compose/gate、未 push |
+| 2026-12-02 | 候选发布补记：`92f05d7` 净源构建（镜像 `61875d75…`，未 push）；B0 副本 R1/R2 PASS（R1 exit 0/971 entries/168 表；R2 隔离 PG16 8/8 计数一致）；已 push `origin/ap1-clean` 与 docs 分支；AP-1 部署仍 STOP |

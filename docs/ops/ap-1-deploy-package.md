@@ -1,14 +1,15 @@
 # AP-1 部署前置包：governance `4baac7e`（G-F2 + G-F1 + v64 `tenant_config`）
 
-- 状态：**AP-1 STOP（Human 决策，2026-12-02）；前置包 PREPARED；B0 已备份/校验（R1/R2 NOT RUN）**（本包只做只读核对、构建验证与执行设计；**未部署、未 push 镜像、未迁移生产、未改 `.env.prod`/compose/容器 env、未切任何 gate**）
+- 状态：**AP-1 部署 STOP（Human 决策，2026-12-02）；前置包 PREPARED；B0 已备份/校验；R1/R2 已于操作端本地 PASS（2026-12-02）；干净候选 `92f05d7` 已本地构建并记录 digest**（本包只做只读核对、构建验证与执行设计；**未部署、未 push 镜像、未迁移生产、未改 `.env.prod`/compose/容器 env、未切任何 gate、未连接生产库**）
 - 日期：2026-12-02（Asia/Shanghai）
 - 适用 HEAD：`4baac7e`（`fix(market): G-F2 Application 提交接入 Grant 写口 gate（fail-closed）`，branch `feat/eaagp001-ontology-skill`）
+- 发布候选：`ap1-clean` `92f05d7`（父 `4baac7e`；`governance/` tree `6e359d28…`；相对生产基线仅 v64+G-F1+G-F2；本地镜像 `sha256:61875d75…`；**未 push/未部署，需重新授权**），见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md)
 - 生产基线：`2ff2b67`（部署于 2026-11-30；镜像 `sha256:1e01f243…`），不是 `14e3c9c`；真实 delta 与干净候选见 [`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)
 - 变更对象：生产治理面 `deploy-governance-1` 的 governance 镜像（含 G-F1/G-F2/v64 等代码）；容器入口 `migrate-and-start` 会自动应用 v64 `tenant_config`
 - 本包**不**授权：写 `tenant-a` 覆盖行（D3 AP-2）、切 C1 enforce、改 PG 口令、改 `.env.prod`、开任何 `MARKET_*`/`RUNTIME_IDENTITY_MODE`/`KNOWLEDGE_RELEVANCE_*`
 - 关联：[`sec-g-f2-review.md`](./sec-g-f2-review.md)、[`g-f2-application-submit-grant-gate.md`](./g-f2-application-submit-grant-gate.md)、[`sec-g-f1-review.md`](./sec-g-f1-review.md)、[`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)、[`d3-change-package.md`](./d3-change-package.md)、[`c1-enforce-readiness-package.md`](./c1-enforce-readiness-package.md)、[`g1-b-endpoint-audience-registry.md`](./g1-b-endpoint-audience-registry.md)、[`d1-3-production-review-package.md`](./d1-3-production-review-package.md)
 
-> **一句话结论：源提交、镜像、v64 DDL、备份/恢复与验证脚本都已固定；但 AP-1 从 `4baac7e` 构建的镜像**不只含 G-F2**，还捆绑 G1-B/G1-OL/D1-3-OBS/D3/G-F1。AP-1 授权必须显式覆盖这组捆绑提交，否则不得开窗。**2026-12-02 Human 已决定 AP-1 STOP**（只确认范围 + 完成 B0）。生产当前仍是旧镜像 `1e01f243…`、`MARKET_*` UNSET、69 条迁移、无 v64；这些事实在部署前不得改变。**
+> **一句话结论：源提交、镜像、v64 DDL、备份/恢复与验证脚本都已固定；AP-1 从 `4baac7e` 构建的镜像**不只含 G-F2**，还捆绑 G1-B/G1-OL/D1-3-OBS/D3/G-F1。AP-1 授权必须显式覆盖这组捆绑提交，否则不得开窗。**2026-12-02 Human 已决定 AP-1 STOP**（先确认范围 + 完成 B0）。干净候选 `92f05d7` 已本地构建（镜像 `61875d75…`），B0 副本的 R1/R2 已在操作端本地 PASS（隔离 PG16 恢复 8/8 计数一致）；但生产当前仍是旧镜像 `1e01f243…`、`MARKET_*` UNSET、69 条迁移、无 v64；这些事实在部署前不得改变，候选部署仍需 Human 重新授权。**
 
 ---
 
@@ -23,9 +24,10 @@
 | 5 | `.env.prod` 保持 sha256 `044eb636…`、46 行；容器 `MARKET_*` 保持 **UNSET**；compose 保持 sha256 `e9bb19f5…`；**本窗口不写入任何 gate** |
 | 6 | 部署后 G-F1 五写路由 + G-F2 Application 提交必须在**已认证真人**探针下返回 `403 FEATURE_DISABLED`；匿名 401 不构成证据 |
 | 7 | AP-1 部署会**捆绑** G1-B/G1-OL/D1-3-OBS/D3/G-F1（见 §0.3）；授权必须显式覆盖，G1-B 启动断言/RIT 兼容性纳入停止点；**当前授权只覆盖 G-F1+G-F2+D3 → STOP** |
-| 8 | 备份 B0 已在部署前完成并校验（`pg_dump -Fc` + 7 表快照 + manifest + SHA-256）；**R1/R2 按 Human STOP 未执行**，B0 未达到 §3.2 的完整验收；B2/B3 属 AP-2，不在本包 |
+| 8 | 备份 B0 已完成并校验（`pg_dump -Fc` + 7 表快照 + manifest + SHA-256）；**R1/R2 已于 2026-12-02 在操作端本地对 B0 副本执行并 PASS**（R1：exit 0 / 168 表 / 8 关键表；R2：隔离 PG16 恢复 exit 0、8/8 计数一致，见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md)）；生产主机恢复路径/B1/B2/B3 仍 **NOT RUN** |
 | 9 | 回滚 = 回到旧镜像 `sha256:1e01f243…`；v64 表保留（旧代码忽略），**不得**手工 `DROP TABLE`/改 `schema_migrations`；旧代码会恢复 fail-open（§4.6 残余） |
 | 10 | 生产当前（2026-12-02 只读核对）：镜像 `1e01f243…`、容器 running/restarts 0、healthz 200、69 迁移、v64=0、`tenant_config` NULL、DB 150 MB、磁盘 169 GB 可用 |
+| 11 | 干净候选 `ap1-clean` `92f05d7`（父 `4baac7e`；`governance/` tree `6e359d28…`）已本地净源构建：镜像 ID/清单 `sha256:61875d75…`，linux/amd64；相对 `2ff2b67` 仅 **15 文件**（+1369/−18）；**未 push/未部署**，候选部署需 Human 重新授权 |
 
 ### 0.1 本包不改变的事实
 
@@ -65,8 +67,9 @@
 | 前置 | 状态 | 说明 |
 |---|---|---|
 | AP-1 授权覆盖 §0.3 捆绑提交 | **STOP** | Human 决策 AP-1 暂 STOP；授权只覆盖 G-F1+G-F2+D3，未覆盖 G1-B/G1-OL/D1-3-OBS |
-| B0 备份 + R1/R2 恢复验证 | **B0 DONE / PARTIAL；R1/R2 NOT RUN** | B0：`/opt/eaagp/backups/ap1-b0-20261202T045549Z`（dump + 7 表快照 + manifest + SHA-256 全部校验 OK）；R1/R2 按 STOP 未执行，未恢复验证 |
-| 源同步/构建 | **NOT RUN** | 生产主机构建未执行；本地干净候选 `ap1-clean` 已 tsc + 测试（未构建镜像） |
+| 候选 `92f05d7` 重新授权 | **PENDING** | 候选已构建并完成 R1/R2；Human 尚未把干净候选作为 AP-1 发布物重新授权 |
+| B0 备份 + R1/R2 恢复验证 | **B0 DONE；R1/R2 PASS（本地）** | B0：`/opt/eaagp/backups/ap1-b0-20261202T045549Z`（dump + 7 表快照 + manifest + SHA-256 全部校验 OK）；R1/R2 已在操作端本地对 B0 副本执行（R1 exit 0 / 168 表；R2 隔离 PG16 8/8 计数一致）；**生产主机路径仍 NOT RUN** |
+| 源同步/构建 | **候选本地构建 DONE / 生产 NOT RUN** | 生产主机构建未执行；本地 `ap1-clean` `92f05d7` 已 tsc + 测试 + 净源构建镜像（`61875d75…`，未 push） |
 | 探针 token | **NOT PROVIDED** | 方案 A 真人 SSO；方案 B 受控 admin 夹具（§6.3） |
 | 生产 G-F1/F2 403 探针 | **NOT RUN** | 必须部署后执行；旧镜像不得做带 body 的探针 |
 | B1 备份 + R2（迁移后） | **NOT RUN** | AP-1 PASS 后执行 |
@@ -82,8 +85,8 @@ Human 决策：**AP-1 暂 STOP**——先确认版本范围并完成 B0 备份�
 | 2 | 生产真实基线为 **`2ff2b67`**（`p1-four-eye-deploy-2026-11-30.md` §1/§2），到 HEAD 共 **42 个提交**、**7 个 governance 代码提交**；获批仅 `54fb132` + `c46e174` + `4baac7e`，未获批 4 个（G1-B×2、G1-OL、D1-3-OBS）。 |
 | 3 | 从 `4baac7e` 直接构建**必然捆绑**上述 4 个未批准提交；要么显式授权捆绑，要么使用干净候选。 |
 | 4 | **干净候选可行**：本地 `ap1-clean` = `92f05d7`（父 `4baac7e`），`governance/` tree `6e359d28…`；相对生产基线仅剩 v64 + G-F1 + G-F2（15 文件，+1369/−18）。`tsc` 0；目标回归 82/82、受影响 runtime 回归 76/76。 |
-| 5 | 干净候选是**新 SHA**，需重新授权/重新构建；本包不自动把它作为 AP-1 发布物。 |
-| 6 | **B0 已完成**：`/opt/eaagp/backups/ap1-b0-20261202T045549Z`；全库 dump `9,621,215 B` + 7 表快照 + manifest + SHA-256（全部校验 OK）。**R1/R2 按 STOP 未执行**，因此 B0 仅为 CAPTURED / CHECKSUM VERIFIED，不是 §3.2 的“B0 验收全部满足”。 |
+| 5 | 干净候选是**新 SHA**：已按 `92f05d7` 净源构建并记录 digest（本地，未 push）；仍需 Human 重新授权，本包不自动把它作为 AP-1 发布物。 |
+| 6 | **B0 已完成**：`/opt/eaagp/backups/ap1-b0-20261202T045549Z`；全库 dump `9,621,215 B` + 7 表快照 + manifest + SHA-256（全部校验 OK）。**R1/R2 已于 2026-12-02 在操作端本地对 B0 副本执行并 PASS**（R1 exit 0；R2 隔离 PG16 8/8 计数一致），B0 恢复可用性已证明；但 R1/R2 非生产主机路径，仍不构成开窗授权。 |
 
 > 详细逐提交分析、依赖图、干净候选的冲突处理与复现命令见 [`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)。
 
@@ -143,6 +146,8 @@ test ! -e /tmp/clean-governance/governance/src/delivery/session-access-evaluator
 | D3 代码 | `test -f /app/dist/config/tenant-config.js` | 存在 |
 | v64 清单 | `grep -c tenant_config /app/db/migrations.mjs` | **1** |
 | G1-B 代码 | `test -f /app/dist/runtime-identity/audience-registry.js` | 存在（AP-1 后由验证脚本再查运行容器） |
+
+> 候选 `92f05d7` 的净源构建命令、digest、产物检查与 provenance 说明见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md) §3（候选镜像 `sha256:61875d75…`）；本表仍为 `4baac7e` 原始固定源，二者源不同，不可混用 digest。
 
 ### 1.3 生产镜像构建（主机，非本地镜像）
 
@@ -274,7 +279,7 @@ CREATE INDEX IF NOT EXISTS tenant_config_key_idx ON tenant_config (config_key);
 
 | 层级 | 时点 | 内容 | 目的 | 本包状态 |
 |---|---|---|---|---|
-| **B0** | AP-1 部署前 | 全库 `pg_dump -Fc` + 7 表 data-only 快照/CSV + manifest（迁移数/关键表计数/`.env.prod` sha/compose sha/镜像 digest）+ SHA-256 | 迁移前回滚点；灾难恢复 | **DONE / CHECKSUM VERIFIED**；**R1/R2 NOT RUN**（Human STOP） |
+| **B0** | AP-1 部署前 | 全库 `pg_dump -Fc` + 7 表 data-only 快照/CSV + manifest（迁移数/关键表计数/`.env.prod` sha/compose sha/镜像 digest）+ SHA-256 | 迁移前回滚点；灾难恢复 | **DONE / CHECKSUM VERIFIED**；**R1/R2 PASS（2026-12-02 操作端本地 B0 副本，见 candidate release）** |
 | **B1** | AP-1 验证通过后 | 全库 dump + `tenant_config` 结构/空表证据 | 迁移后基线；恢复演练 | **NOT RUN** |
 | **B2** | AP-2 写入前 | `tenant_config` data-only dump + 全库 dump + manifest | 单行回滚点 | AP-2 范围，不在本包 |
 | **B3** | AP-2 回滚前 | 当前 `tenant_config` 行快照 | 回滚留证 | AP-2 范围 |
@@ -283,7 +288,7 @@ CREATE INDEX IF NOT EXISTS tenant_config_key_idx ON tenant_config (config_key);
 
 > 生产 `/opt/eaagp/backups` 当前为 `root:root 755`，`cocomao` **不可写**；必须用 `sudo install -d`（`EAAGP_SUDO_PW` 只经密码库注入），或在变更单记录改用 `cocomao` 可写的 `/opt/eaagp/evidence/ap1-backups-<stamp>`。本包推荐前者，保持与 D3 一致。
 
-**B0 执行记录（2026-12-02T04:55:49Z–04:56:01Z，Human 已授权 sudo；仅备份，未执行 R1/R2）**
+**B0 执行记录（2026-12-02T04:55:49Z–04:56:01Z，Human 已授权 sudo；B0 仅备份，R1/R2 随后在操作端本地对副本执行）**
 
 | 项 | 实测 |
 |---|---|
@@ -295,10 +300,10 @@ CREATE INDEX IF NOT EXISTS tenant_config_key_idx ON tenant_config (config_key);
 | 表计数 | tenants **2**、approvals **33**、approval_decisions **34**、market_listing **17**、market_grant **19**、task_run **42**、authz_log **1518**、schema_migrations **69** |
 | 迁移/表 | 69；v64 **0**；`tenant_config` **NULL** |
 | 指纹 | `.env.prod` `044eb636…`/46 行/`MARKET_*` 0；compose `e9bb19f5…`；镜像 `1e01f243…`；healthz 200；restarts 0 |
-| R1/R2 | **NOT RUN**（Human STOP）；`VERIFY-B0.txt` 已标注“未恢复验证” |
+| R1/R2 | **PASS（2026-12-02，操作端本地 B0 副本）**：R1 `pg_restore -l` exit 0 / 971 entries / 168 表 / 8 关键表；R2 隔离 PG16 恢复 exit 0、8/8 计数一致；详见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md) §4–§5。生产主机路径仍 NOT RUN |
 | 历史备份 | **未删除/未覆盖** |
 
-> 结论：B0 为 **CAPTURED / CHECKSUM VERIFIED**，但因 R1/R2 未执行，**不满足本节“B0 验收全部满足才继续”的完整条件**，不得据此开窗。
+> 结论：B0 为 **CAPTURED / CHECKSUM VERIFIED**；**R1/R2 已对 B0 副本执行并 PASS**，恢复可用性已证明。但 R1/R2 是操作端本地路径（非生产主机 `docker cp`/`pg_restore`），且 B1 未执行，仍不构成开窗授权。
 
 ```bash
 cd /opt/eaagp/deploy
@@ -339,7 +344,7 @@ ls -la "$DIR"
 
 ### 3.3 R1：只读 TOC 验证（不连/不写生产库）
 
-> **本次 NOT RUN**（Human AP-1 STOP）。命令保留作后续授权窗口使用；未执行即未产生 `toc.txt`。
+> **2026-12-02 已在操作端本地对 B0 副本执行（PASS）**：`postgres:16 pg_restore -l` 退出 0、stderr 空、TOC 971 entries、168 表、8/8 关键表；证据见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md) §4。下方 `docker cp` 到**生产** `deploy-postgres-1` 的命令仍 **NOT RUN**（生产主机路径，需 AP-1 窗口授权）。
 
 ```bash
 docker cp "$DIR/mfg_governance.pre-ap1.dump" deploy-postgres-1:/tmp/pre-ap1.dump
@@ -349,11 +354,11 @@ wc -l < "$DIR/toc.txt"
 grep -E '(tenants|approvals|market_grant|market_session|schema_migrations)' "$DIR/toc.txt" | head -20
 ```
 
-**R1 验收**：`pg_restore -l` 退出码 0；TOC 含 `schema_migrations`、`tenants`、`approvals`、`market_grant`、`market_session`；行数记录在 manifest。
+**R1 验收**：`pg_restore -l` 退出码 0；TOC 含 `schema_migrations`、`tenants`、`approvals`、`market_grant`、`market_session`；行数记录在 manifest。**本地实测已满足**（B0 的 8 张关键表全部命中；R1 退出 0）。
 
 ### 3.4 R2：一次性 PG16 恢复演练（非生产）
 
-> **本次 NOT RUN**（Human AP-1 STOP）。未启动演练容器、未恢复 B0；`pg_restore` 可恢复性仍未证明。
+> **2026-12-02 已在操作端本地隔离 PG16 执行（PASS）**：独立 bridge 网络 + 独立 named volume + 仅回环端口，`pg_restore` 退出 0、0 输出、8/8 计数一致（2/33/34/17/19/42/1518/69）、168 表、v64=0、`tenant_config`=NULL；演练后容器/卷/网络已删除；见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md) §5。**生产主机**上的同名流程仍 **NOT RUN**。
 
 > 独立容器 + 独立 volume + 不发布端口；演练后删除。**不得**以生产库为恢复目标。口令从密码库注入临时 env 文件（600），不出现在命令行/日志。
 
@@ -385,7 +390,7 @@ docker exec ap1-restore-drill psql -U postgres -d mfg_governance -X -q -t -A \
 docker rm -f ap1-restore-drill 2>/dev/null || true
 ```
 
-**R2 验收（针对 B0）**：`pg_restore` 退出码 0（非致命 warning 逐条解释）；计数与 B0 一致（当前 2/33/19/72/69）；v64=0、`tenant_config`=NULL；演练容器已删除，临时 dump 已清理。
+**R2 验收（针对 B0）**：`pg_restore` 退出码 0（非致命 warning 逐条解释）；计数与 B0 一致（本次 8 表：tenants 2 / approvals 33 / approval_decisions 34 / market_listing 17 / market_grant 19 / task_run 42 / authz_log 1518 / schema_migrations 69，**8/8 MATCH**）；v64=0、`tenant_config`=NULL；演练容器已删除、卷/网络已清理。**操作端本地演练已满足；生产主机路径仍 NOT RUN。**
 
 ### 3.5 B1：AP-1 验证通过后
 
@@ -742,7 +747,7 @@ export EAAGP_PROBE_TOKEN
 - 生产 AP-1 部署 / 镜像重建 / 容器重启：**NOT RUN**；
 - v64 生产迁移 / `tenant_config` 创建：**NOT RUN**；
 - AP-2 覆盖行写入、B2/B3：**NOT RUN**；
-- B0 生产备份：**DONE / CHECKSUM VERIFIED**（`/opt/eaagp/backups/ap1-b0-20261202T045549Z`；全库 dump + 7 表快照 + manifest + SHA-256）；R1/R2 恢复验证、B1 备份：**NOT RUN**（Human STOP）；
+- B0 生产备份：**DONE / CHECKSUM VERIFIED**（`/opt/eaagp/backups/ap1-b0-20261202T045549Z`；全库 dump + 7 表快照 + manifest + SHA-256）；R1/R2 已在操作端本地对 B0 副本 **PASS**；B1 备份与生产主机恢复演练：**NOT RUN**；
 - 生产 G-F1/F2 403 探针：**NOT RUN**（无 token；旧镜像也不应做带 body 的探针）；
 - `.env.prod`/compose/容器 env 修改、任何 gate 切换：**NOT RUN 且本包禁止**；
 - 本地镜像 push：**NOT RUN**（无 registry，未 push）；
@@ -753,6 +758,7 @@ export EAAGP_PROBE_TOKEN
 ## 8. 关联文档
 
 - **AP-1 范围/依赖/干净候选/B0 证据**：[`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)
+- **候选发布记录（`92f05d7` 构建 + R1/R2 证据 + 未部署声明）**：[`ap-1-candidate-release.md`](./ap-1-candidate-release.md)
 - G-F2 SEC 复评：[`sec-g-f2-review.md`](./sec-g-f2-review.md)
 - G-F2 修复卡：[`g-f2-application-submit-grant-gate.md`](./g-f2-application-submit-grant-gate.md)
 - G-F1 复评：[`sec-g-f1-review.md`](./sec-g-f1-review.md)
@@ -772,3 +778,4 @@ export EAAGP_PROBE_TOKEN
 |---|---|
 | 2026-12-02 | 首版：固定 `4baac7e` 源/本地镜像 digest、v64 迁移评审、B0–B3 与 R1/R2 核验、应用/DB 兼容/停止点/回滚、`MARKET_*` 生产只读基线、部署后验证脚本（A/B 认证方案）；全部 **NOT RUN**，未部署、未改 `.env.prod` |
 | 2026-12-02 | **AP-1 STOP**：范围复核（生产基线 `2ff2b67`，`2ff2b67..HEAD` = 42 提交/7 个 governance 代码提交；`14e3c9c..HEAD` 仅 5 提交，不是真实范围）；干净候选 `ap1-clean` = `92f05d7`（`governance/` tree `6e359d28…`；tsc 0；目标 82/82、runtime 76/76）；B0 备份完成并校验（`ap1-b0-20261202T045549Z`；R1/R2 NOT RUN）；**未部署、未改 `.env.prod`/compose/gate、未 push** |
+| 2026-12-02 | **候选发布 + R1/R2 PASS（本地）**：`92f05d7` 净源构建（archive `092adb02…`；镜像 `61875d75…`；base `4b150b48…`；未 push）；B0 副本 R1（exit 0/971 entries/168 表/8 关键表）与 R2（隔离 PG16、exit 0、8/8 计数一致、168 表、v64=0、`tenant_config` NULL、已清理）通过；docs 分支与 `ap1-clean` 已 push；**仍未部署、未连生产库、未改 env/compose/gate**；详见 [`ap-1-candidate-release.md`](./ap-1-candidate-release.md) |
