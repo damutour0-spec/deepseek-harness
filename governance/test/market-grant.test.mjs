@@ -731,6 +731,94 @@ test('authorization: missing action is denied; feature flag disables writes only
   }
 });
 
+test('G-F1 fail-closed: unset MARKET_GRANT_ENABLED closes writes (403 FEATURE_DISABLED), keeps reads, explicit true/false unchanged', async () => {
+  const previous = process.env.MARKET_GRANT_ENABLED;
+  try {
+    // 纯函数：未设置/空值/空白 → false（旧实现返回 true，即 G-F1 根因）。
+    const envWithout = { ...process.env };
+    delete envWithout.MARKET_GRANT_ENABLED;
+    delete envWithout['market.grant.enabled'];
+    assert.equal(isMarketGrantEnabled(envWithout), false);
+    assert.equal(isMarketGrantEnabled({ MARKET_GRANT_ENABLED: '' }), false);
+    assert.equal(isMarketGrantEnabled({ MARKET_GRANT_ENABLED: '   ' }), false);
+    assert.equal(isMarketGrantEnabled({ 'market.grant.enabled': '' }), false);
+    // 显式 true 语义保留（大小写、别名一致）。
+    for (const value of ['true', 'TRUE', '1', 'on', 'yes']) {
+      assert.equal(isMarketGrantEnabled({ MARKET_GRANT_ENABLED: value }), true, value);
+    }
+    assert.equal(isMarketGrantEnabled({ 'market.grant.enabled': 'on' }), true);
+    // 显式 false 及任意不可识别值 → false（拼写错误不得意外开启）。
+    for (const value of ['false', '0', 'off', 'no', 'enabled', 'garbage']) {
+      assert.equal(isMarketGrantEnabled({ MARKET_GRANT_ENABLED: value }), false, value);
+    }
+
+    // HTTP：UNSET 是关窗后的真实状态 → 写口 403，且先于鉴权/请求体校验（复现 G-F1 探针的 400 越闸路径）。
+    delete process.env.MARKET_GRANT_ENABLED;
+    assert.equal(isMarketGrantEnabled(), false);
+    const noKey = await inject({
+      method: 'POST',
+      url: '/api/v1/market/agent-grants',
+      headers: headers(),
+      payload: draftBody(),
+    });
+    assert.equal(noKey.statusCode, 403, noKey.body);
+    assert.equal(noKey.json().error.code, 'FEATURE_DISABLED');
+    const noAction = await inject({
+      method: 'POST',
+      url: '/api/v1/market/agent-grants',
+      headers: headers({ 'x-actions': '' }),
+      payload: draftBody(),
+    });
+    assert.equal(noAction.statusCode, 403, noAction.body);
+    assert.equal(noAction.json().error.code, 'FEATURE_DISABLED');
+    const blocked = await createDraft();
+    assert.equal(blocked.statusCode, 403, blocked.body);
+    assert.equal(blocked.json().error.code, 'FEATURE_DISABLED');
+
+    // 五个写路由统一默认关闭；读路径不受影响。
+    for (const [method, url] of [
+      ['POST', '/api/v1/market/agent-grants'],
+      ['POST', '/api/v1/market/agent-grants/agr.g-f1-probe/submit'],
+      ['POST', '/api/v1/market/agent-grants/agr.g-f1-probe/revoke'],
+      ['POST', '/api/v1/market/agent-grants/agr.g-f1-probe/expire'],
+      ['POST', '/api/v1/market/agent-grants/agr.g-f1-probe/activate'],
+    ]) {
+      const response = await inject({ method, url, headers: headers({ 'idempotency-key': newKey('g-f1') }), payload: {} });
+      assert.equal(response.statusCode, 403, `${method} ${url}: ${response.body}`);
+      assert.equal(response.json().error.code, 'FEATURE_DISABLED', `${method} ${url}`);
+    }
+    const list = await inject({ method: 'GET', url: '/api/v1/market/agent-grants', headers: headers() });
+    assert.equal(list.statusCode, 200, list.body);
+    const detail = await inject({ method: 'GET', url: '/api/v1/market/agent-grants/agr.g-f1-probe', headers: headers() });
+    assert.equal(detail.statusCode, 404, detail.body);
+    assert.equal(detail.json().error.code, 'GRANT_NOT_FOUND');
+
+    // 显式 true → gate 放行，正常进入参数校验与写入。
+    process.env.MARKET_GRANT_ENABLED = 'true';
+    assert.equal(isMarketGrantEnabled(), true);
+    const missingKey = await inject({
+      method: 'POST',
+      url: '/api/v1/market/agent-grants',
+      headers: headers(),
+      payload: draftBody(),
+    });
+    assert.equal(missingKey.statusCode, 400, missingKey.body);
+    assert.equal(missingKey.json().error.code, 'IDEMPOTENCY_KEY_REQUIRED');
+    const created = await createDraft();
+    assert.equal(created.statusCode, 201, created.body);
+
+    // 显式 false → 写口重新关闭（与 unset 同一出口）。
+    process.env.MARKET_GRANT_ENABLED = 'false';
+    assert.equal(isMarketGrantEnabled(), false);
+    const explicitOff = await createDraft();
+    assert.equal(explicitOff.statusCode, 403, explicitOff.body);
+    assert.equal(explicitOff.json().error.code, 'FEATURE_DISABLED');
+  } finally {
+    if (previous === undefined) delete process.env.MARKET_GRANT_ENABLED;
+    else process.env.MARKET_GRANT_ENABLED = previous;
+  }
+});
+
 test('DELIV S3.1 consumes the authoritative grant projection (not a request body)', async () => {
   const active = await activeGrant();
   const snapshot = await grantSnapshotForSession(pool, { tenantId: TENANT, grantId: active.grantId });

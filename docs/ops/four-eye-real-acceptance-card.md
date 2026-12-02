@@ -13,7 +13,8 @@
 > 均为 `APPROVED/2`、两票主体 `distinct=2`、`payloadHash MATCH`，业务对象 `PUBLISHED`/`ACTIVE`。
 > 完整证据见 [`four-eye-real-acceptance-evidence.md`](./four-eye-real-acceptance-evidence.md)。
 > 关窗基线 `044eb636…` 已逐字节恢复；**OPEN FINDING G-F1**：Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时
-> 默认开启（需单独授权修复）。生产准入仍 `NOT ADMITTED`。本卡 §1–§10 保留为执行前基线与判据。
+> 默认开启（2026-12-02 已代码修复 fail-closed，**未部署**；见
+> [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)）。生产准入仍 `NOT ADMITTED`。本卡 §1–§10 保留为执行前基线与判据。
 
 > **2026-12-02 账号改派**：Human 授权第三审批人由 `00001481`（曾宇，**旧账号**）改为
 > `10043051`（郑茂，新账号）。DB 与上游只读核对见 [`four-eye-account-10043051.md`](./four-eye-account-10043051.md)：

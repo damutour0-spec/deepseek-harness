@@ -71,12 +71,20 @@ export const grantFail = (status: number, code: string, message: string, details
 
 /**
  * 回滚开关 market.grant.enabled（env MARKET_GRANT_ENABLED）。
- * 默认开启写作：Grant 本身必须经 SEC 审批才生效，草稿创建不构成授权；设为 false/0/off 可整体关闭写 API。
+ *
+ * G-F1（2026-12-02）：**默认关闭（fail-closed）**。只有显式 `true` / `1` / `on` / `yes` 才开启写 API；
+ * 未设置、空串、空白或任何其它值一律视为关闭。四眼验收暴露：关窗后 env UNSET 时旧实现返回 true，
+ * 使 `POST /api/v1/market/agent-grants` 越过 gate（G-F1，见 `docs/ops/g-f1-grant-gate-default-failclosed.md`）。
+ *
+ * 旧行为兼容说明：2026-12-02 之前「未设置 = 开启」；升级后「未设置/空值 = 关闭」。
+ * 需要写 Grant 的环境（受控窗口等）必须**显式**配置 `MARKET_GRANT_ENABLED=true`，否则写 API 返回
+ * `403 FEATURE_DISABLED`。显式 true/false 语义保持不变：`true|1|on|yes` 开启，
+ * `false|0|off|no` 或任意无法识别的值关闭；别名 `market.grant.enabled` 同口径。
+ * 本开关只影响写 API；GET 读路径（列表/详情）不受影响，Listing gate（`MARKET_LISTING_ENABLED`）行为不变。
  */
 export function isMarketGrantEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = (env.MARKET_GRANT_ENABLED ?? env['market.grant.enabled'] ?? '').trim().toLowerCase();
-  if (raw === '' || raw === 'true' || raw === '1' || raw === 'on' || raw === 'yes') return true;
-  return false;
+  return raw === 'true' || raw === '1' || raw === 'on' || raw === 'yes';
 }
 
 // ============================ 能力模型（五维、只减不增；knowledge 为 P1-5 第五维） ============================

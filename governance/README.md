@@ -115,11 +115,11 @@ node --import tsx --test --test-concurrency=1 test/*.test.mjs
 
 - **迁移**：`db/migration-v31-market-listing.sql`（S1）与 `db/migration-v31-market-grant.sql`（S2）均已登记进 `db/migrations.mjs`；后者新增 `market_grant` 与只读投影 `market_org_position_projection`（OQ-28 方案 A，投影同步作业 NOT RUN）。
 - **Listing API**（`src/market/listing-api.ts`，默认受 `MARKET_LISTING_ENABLED` 控制、fail-closed）：`POST/GET /api/v1/market/listings`、`GET /listings/{id}`、`PUT /listings/{id}/revisions/{no}`、`POST .../submit`、`POST /listings/{id}/unlist`，以及过渡入口 `POST /listings/{id}/publish`（消费 SEC `market-listing-review` 决策事实后发布；`approval.decided.v1` 事件消费者 NOT RUN）。`index.ts` 用 `SecListingReviewClient` 走真实 SEC `createApproval`（同一事务），不再使用 mock。
-- **UsageGrant API**（`src/market/grant-api.ts`，`MARKET_GRANT_ENABLED` 默认开启）：`POST/GET /api/v1/market/agent-grants`、`GET /agent-grants/{grantId}`、`POST .../submit`、`POST .../revoke`、`POST .../expire`、过渡入口 `POST .../activate`。
+- **UsageGrant API**（`src/market/grant-api.ts`，`MARKET_GRANT_ENABLED` 默认关闭、fail-closed（G-F1，2026-12-02）；只有显式 `true` 才开启写 API，未设置/空值返回 `403 FEATURE_DISABLED`，读路径不受影响）：`POST/GET /api/v1/market/agent-grants`、`GET /agent-grants/{grantId}`、`POST .../submit`、`POST .../revoke`、`POST .../expire`、过渡入口 `POST .../activate`。
 - **不变量**（`src/market/grant.ts`）：主体只能是组织岗位且投影里 ACTIVE；只对当前已发布 revision 固定版本（禁 latest/历史）；四维能力必须是 revision `capabilityManifest` 的精确子集、空即无能力；`approvalPayloadHash` 由 SEC 导出函数计算并绑定已存 payload；SEC 决策后不直接 ACTIVE，MKT 复核 payloadHash/能力 digest/岗位后才 CAS 置 ACTIVE；撤销 `REVOKED` + `revocationEpoch+1` + outbox `market.grant.revoked.v1`（会话终止由 DELIV/RUN 消费，NOT RUN）。
 - **K2 幂等**：创建用 `Idempotency-Key`（同键同请求 200 重放、同键异请求 409 `IDEMPOTENT_CONFLICT`）；**每次提交必须用新的 `Idempotency-Key`**，同一 key 重试返回首次审批，已提交后用新 key 返回 409 `GRANT_ALREADY_SUBMITTED`。
 - **DELIV S3 上游接口**：`grantSnapshotForSession(db,{tenantId,grantId})` 输出与 `delivery/session-manifest.ts::UsageGrantSnapshot` 兼容的权威快照（含 `releaseId`/`releaseContentDigest`/`allowedCapabilities`/`expiresAt`/`revision`/`revocationEpoch`）；REVOKED/EXPIRED 一律 403，DELIV 不得再把请求体当 Grant。
-- **测试**：`test/market-grant.test.mjs`（13 项，真实 PG + 真实 SEC 审批，含 Listing→SEC→发布→Grant 与 DELIV SessionManifest 集成）；`test/market-listing.test.mjs`（10 项）。
+- **测试**：`test/market-grant.test.mjs`（16 项，真实 PG + 真实 SEC 审批，含 Listing→SEC→发布→Grant、DELIV SessionManifest 集成与 G-F1 fail-closed 用例）；`test/market-listing.test.mjs`（10 项）。
 - **NOT RUN**：事件消费者、SUPERSEDED 自动取代、到期扫描器、批量撤权、G-07/G-08/G-09、组织岗位投影同步、运行中会话立即终止。
 
 ## DELIV：会话路由与持久化（2026-11-16，S3.2/S3.3）

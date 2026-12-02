@@ -3,7 +3,7 @@
 - 日期：2026-12-01（Asia/Shanghai）
 - 口径：本清单只汇总**仍开放/未执行/被阻断**的事项，**不执行任何变更**；`P1 阶段 CLOSED`（2026-11-27）不等于生产准入，生产准入仍为 **`NOT ADMITTED`**。
 - 范围：P1 结项转入的 Post-P1 Actions + 2026-11-30/12-01 新产生的 G1-B / D1-3 / 四眼 / v2 工件事项。
-- 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`。
+- 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`、`docs/ops/g-f1-grant-gate-default-failclosed.md`。
 - 更新规则：状态变化时同步本文件与对应证据文档；**不得**把测试/夹具结果写成生产准入，**不得**为关闭本清单而改审批人数、绕过 SoD、修改 `.env.prod` 或生产数据。
 
 ## 0. 状态图例
@@ -26,6 +26,7 @@
 | G1B-C1 | `RUNTIME_IDENTITY_MODE=enforce`（G1-B SEC 前置 C1；即 D2 分阶段 enforce） | `NOT RUN` | Human（授权）+ Architect + QA + Manager | 2026-12-12（P1-C4b） | D2 方案批准、部署窗口、身份映射/拒绝路径/回滚演练/审计 |
 | G1B-C4 | AC7/AC8：生产部署 + `.env.prod` sha/healthz/容器 env 对比、回滚演练、Four-Eye | `NOT RUN` | Human/Ops + QA | 2026-12-12（P1-C4b） | 生产变更授权、维护窗口、回滚演练环境 |
 | FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | `READY / NOT RUN` | Human（窗口）+ `00002018`/`00001509`/`10043051` 三名真人 | 待 Human 定窗（建议 ≤60 分钟） | 两名审批人同时在线、三人独立 SSO 会话、受控窗口 |
+| G-F1 | Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时默认开启（fail-open） | `FIXED / PENDING SEC REVIEW`（代码+测试+文档，2026-12-02；**未部署**） | Developer + SEC | SEC 评审后排部署窗口 | 修复见 `g-f1-grant-gate-default-failclosed.md`；部署与生产 403 探针 NOT RUN |
 | D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端 |
 | D-H | ERP SSH 口令轮换 + SecretRef 更新 | `NOT RUN` | Human/ERP 管理员 + Manager | 2026-12-12（P1-C4c） | ERP 侧排期、维护窗口、连通性/审计验证 |
 | PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `PREPARED / NOT RUN`（窗口已同意，执行未放行） | Ops + Human | 单独窗口已同意（2026-12-01，时段待定） | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
@@ -121,6 +122,16 @@
 - **依赖/责任**：Ops + Human；维护窗口；`.env.prod` 与 compose 双人变更；先备份并记录回滚点；重建 `deploy-postgres-1`/`deploy-governance-1` 后验证 healthz、连接、读写 smoke、迁移状态不变；**不得**在文档/日志写明文口令。
 - **验收**：轮换台账（只记 sha256 前 12 位）、变更前后 `.env.prod` sha/行数、healthz、连接/读写验证、回滚点；如确认已轮换，补“已轮换”证据并关闭。
 - **来源**：`pg-password-rotation-runbook.md`（v0.3，只读核对，含 OBS-1/OBS-2）；本次 T4 文档核对（**无执行证据**）；`云服务器部署-C方案-2026-11-17.md`（口令要求）、`验收环境准备-2026-11-16.md`（仅本地示例）。
+
+### 4.3 G-F1：Grant 写口空值默认开启（fail-closed 修复，PENDING SEC REVIEW）
+
+- **现状**：`FIXED / PENDING SEC REVIEW`（2026-12-02）。代码、测试、文档已完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**。
+- **原问题**：四眼关窗后 `MARKET_GRANT_ENABLED` 为 `UNSET`，旧 `isMarketGrantEnabled()` 对空值返回 `true`，`POST /api/v1/market/agent-grants` 两次探针以 `400 IDEMPOTENCY_KEY_REQUIRED` / `400 GRANT_VERSION_REQUIRED` 越过写门，未返回 `403 FEATURE_DISABLED`（`four-eye-real-acceptance-evidence.md` §9）。
+- **修复**：`isMarketGrantEnabled()` 空值/空串/空白 → `false`（fail-closed）；仅显式 `true|1|on|yes` 开启，`false|0|off|no` 及任意不可识别值关闭，别名 `market.grant.enabled` 同口径。五个 Grant 写路由（create/submit/revoke/expire/activate）在鉴权与请求体校验之前返回 `403 FEATURE_DISABLED`；GET 读路径不受影响；Listing gate（`MARKET_LISTING_ENABLED`）行为不变。
+- **兼容性**：升级后「未设置 = 关闭」（旧行为「未设置 = 开启」）。已显式写 `MARKET_GRANT_ENABLED=true` 的窗口脚本/`.env.prod` 不受影响；未显式配置的环境写口自动关闭，即修复目的。回滚代码会恢复 fail-open；若回滚且不重新部署修复，必须显式设置 `MARKET_GRANT_ENABLED=false` 才能冻结写口。
+- **残余/待评审**：P1-6 Application 提交（`POST /api/v1/market/applications/{id}/submit`）经 `createGrantInTx`/`submitGrantInTx` 间接创建 Grant，其写门是独立开关 `MARKET_APPLICATION_ENABLED`（仍为未设置即开启）。本卡未改 Application 语义，需 SEC 判定是否单独修复（候选 G-F2）。
+- **证据**：`g-f1-grant-gate-default-failclosed.md`；`governance/test/market-grant.test.mjs` 新增 G-F1 用例；`tsc -p tsconfig.json --noEmit`=0，`market-grant` 16/16、`market-listing` 11/11、`p1-mkt-subscription` 15/15；`p1-mkt-application` 9/11（2 项 pre-existing 失败，已在该文档 §5 说明）。
+- **来源**：`four-eye-real-acceptance-evidence.md` §9/§10；G-F1 修复卡文档。
 
 ## 5. Post-P1 技术收口
 

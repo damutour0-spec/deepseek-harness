@@ -157,8 +157,12 @@
 - 关窗后 `MARKET_GRANT_ENABLED` 已 UNSET，但 `POST /api/v1/market/agent-grants` 两次探针分别为 `400 IDEMPOTENCY_KEY_REQUIRED`、`400 GRANT_VERSION_REQUIRED`，均**越过 gate**，未返回 `403 FEATURE_DISABLED`。
 - 定性：既有 fail-open 默认，**非本次窗口引入**；无 SEC `APPROVED` 时 Grant 不生效，但授权真人仍可产生 Grant 草稿。
 - 决策（2026-12-02，Human/Manager）：**保留基线 `044eb636…`，不改为显式 false**；登记为 OPEN FINDING。
+- **2026-12-02 代码修复（未部署）**：`isMarketGrantEnabled()` 空值改 fail-closed（仅显式 `true|1|on|yes` 开启），
+  五个 Grant 写路由在默认状态下返回 `403 FEATURE_DISABLED`，读路径与 Listing gate 不变；单测/tsc 证据见
+  [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)。状态 `FIXED / PENDING SEC REVIEW`
+  （`post-p1-open-items.md` §4.3）；部署与生产探针 **NOT RUN**。
 - 建议（需单独授权，不在本次执行）：
-  1. 代码修复卡：`isMarketGrantEnabled()` 空值改 fail-closed，补单测，重建镜像；修复前任何“Grant 写口冻结”必须显式 `MARKET_GRANT_ENABLED=false` 并接受 sha 变更。
+  1. 代码修复卡：`isMarketGrantEnabled()` 空值改 fail-closed，补单测，重建镜像；修复前任何“Grant 写口冻结”必须显式 `MARKET_GRANT_ENABLED=false` 并接受 sha 变更。（2026-12-02 已修复，**未部署**）
   2. 或基线显式化卡：`.env.prod` 增加 `MARKET_GRANT_ENABLED=false`，生成新基线并重取证。
   3. 关窗脚本增加“两写口 403”断言，避免只测 Listing。
 
@@ -168,7 +172,7 @@
 2. `REJECT` 真实后端路径、审批列表分页、withdraw：**NOT RUN**。
 3. 三名真人 `/auth/me` 截屏与独立设备/会话证据：**不在本证据包**，本次未复核。
 4. 生产准入：**NOT ADMITTED**，未改变。
-5. G-F1 修复 / Grant 写口冻结：**NOT RUN**（需单独授权）。
+5. G-F1 修复：代码/测试/文档完成（2026-12-02），**部署与生产 403 探针 NOT RUN**；Grant 写口冻结的窗口级验证仍需单独授权。
 
 ## 11. 回滚与后续
 
