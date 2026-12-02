@@ -1,6 +1,6 @@
 # 真实四眼验收任务卡（Listing + Grant，tenant-a）
 
-- 卡状态：**READY — NOT RUN**
+- 卡状态：**PASSED（2026-12-02 受控窗口；两链服务端事实通过）— 关窗含 OPEN FINDING G-F1**
 - 日期：2026-12-01（Asia/Shanghai）
 - 授权：Human（**2026-12-02 改派：第三审批人由 `00001481`（旧）改为 `10043051`（新）**；**不创建审批、不代替投票、不绕过 SoD**）
 - 环境：`10.0.6.185`；`deploy-governance-1`（image `sha256:1e01f243…`）、`deploy-postgres-1`（`mfg_governance`）
@@ -8,6 +8,12 @@
 - UI 前置：**B-full 已交付** SEC 双票审批页 + 固定夹具 Listing 页，见 [`b-full-console-four-eye.md`](./b-full-console-four-eye.md)（§3）
 - 执行前置：Human 确认受控窗口与两名审批人同时在线；三名真人各自独立 SSO 会话
 - 生产准入：**未改变，仍 `NOT ADMITTED`**
+
+> **2026-12-02 执行结果**：受控窗口已执行并关闭；Listing（`apr.mx5ixx4b…`）与 Grant（`apr.mx5jmjan…`）
+> 均为 `APPROVED/2`、两票主体 `distinct=2`、`payloadHash MATCH`，业务对象 `PUBLISHED`/`ACTIVE`。
+> 完整证据见 [`four-eye-real-acceptance-evidence.md`](./four-eye-real-acceptance-evidence.md)。
+> 关窗基线 `044eb636…` 已逐字节恢复；**OPEN FINDING G-F1**：Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时
+> 默认开启（需单独授权修复）。生产准入仍 `NOT ADMITTED`。本卡 §1–§10 保留为执行前基线与判据。
 
 > **2026-12-02 账号改派**：Human 授权第三审批人由 `00001481`（曾宇，**旧账号**）改为
 > `10043051`（郑茂，新账号）。DB 与上游只读核对见 [`four-eye-account-10043051.md`](./four-eye-account-10043051.md)：
@@ -25,6 +31,9 @@
 人员、租户、角色与 Console 页面均已就绪；Listing 与 Grant 的四眼顺序、窗口、证据与回滚已定义。
 **当前未创建任何真实验收审批、未投任何真实票、未开任何 gate、未执行真实 Listing/Grant 写。**
 页面层已由 B-full 交付并部署（e2e 26/26，stub 后端）；**真实后端双人投票仍 `NOT RUN`**（§3、§10）。
+
+> 上段为 **2026-12-01 执行前基线**。2026-12-02 受控窗口已实际执行两链并关窗；结果与证据见
+> [`four-eye-real-acceptance-evidence.md`](./four-eye-real-acceptance-evidence.md)。
 
 ## 1. 人员与角色矩阵
 
