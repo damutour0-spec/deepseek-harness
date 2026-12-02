@@ -20,6 +20,7 @@
  * 事务：#submit 在**同一事务**内完成 Application 状态、Grant(DRAFT) 与 Grant 提交（SEC 审批 PENDING）三件事；
  *   `activateGrant` 之后的 Application(APPROVED) 投影为**幂等补偿**（projectApplicationFromGrant），
  *   读模型始终按 Grant/Approval 事实派生 effectiveStatus，因此投影延迟不会导致「已批准被读成未批准」。
+ *   G-F2（2026-12-02）：#submit 在开事务前检查 `isMarketGrantEnabled()`，未显式开启 Grant 写口时 403 FEATURE_DISABLED。
  *
  * 不在本切片（NOT RUN，见交付报告）：
  *   - approval.decided.v1 / invalidated.v1 事件消费者：仍由 API 调用后同步投影；
@@ -38,6 +39,7 @@ import {
   createGrantInTx,
   effectiveGrantStatus,
   getGrant,
+  isMarketGrantEnabled,
   loadPinnedRevision,
   normalizeCapabilityManifest,
   normalizeEnvironmentConstraints,
@@ -72,8 +74,11 @@ export const APPLICATION_AUDIT_ACTIONS = Object.freeze({
 
 /**
  * 回滚开关 market.application.enabled（env MARKET_APPLICATION_ENABLED）。
- * 与 Grant 同口径默认**开启**：申请草稿不构成授权，提交仍需 SEC 审批；
- * 设为 false/0/off 可整体关闭 Application 写 API（读仍可用）。
+ * 申请草稿不构成授权，本开关默认**开启**：设为 false/0/off/no 可整体关闭 Application 写 API（读仍可用）。
+ *
+ * G-F2（2026-12-02）：Application **提交**会在同一事务内创建并提交 UsageGrant，因此 `submitApplication`
+ * 额外要求 `MARKET_GRANT_ENABLED` 显式开启（与 Grant 写 API 同口径 fail-closed）；本开关不替代 Grant gate。
+ * 草稿创建/撤回/投影等不产生运行授权的路径仍只受本开关约束。
  */
 export function isMarketApplicationEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = (env.MARKET_APPLICATION_ENABLED ?? env['market.application.enabled'] ?? '').trim().toLowerCase();
@@ -471,6 +476,17 @@ export async function submitApplication(
   ctx: ApprovalCallerContext,
   input: SubmitApplicationInput,
 ): Promise<SubmitApplicationResult> {
+  // G-F2（2026-12-02）：提交会在同一事务内 createGrantInTx + submitGrantInTx（真实写 market_grant + SEC 审批），
+  // 因此必须与 Grant 写 API 同口径受 `MARKET_GRANT_ENABLED` 约束，否则「关窗冻结 Grant 写口」可被本入口绕过
+  // （见 `docs/ops/sec-g-f1-review.md` §6 / `docs/ops/g-f2-application-submit-grant-gate.md`）。
+  // fail-closed：未设置、空值、空白或任何无法识别的值（isMarketGrantEnabled 同口径）一律 403，先于请求体校验与开事务；
+  // Application 草稿创建（createApplication）不写 Grant，不受本 gate 影响。
+  if (!isMarketGrantEnabled()) {
+    throw fail(403, 'FEATURE_DISABLED', 'market.grant.enabled is off; Application submit creates a UsageGrant and is unavailable', {
+      gate: 'market.grant.enabled',
+      operation: 'market.application.submit',
+    });
+  }
   if (!nonEmpty(input.idempotencyKey)) {
     // K2（与 Grant 提交同口径）：每次提交必须带新的 Idempotency-Key。
     throw fail(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key is required on every submit (K2); reuse it only to retry the same submit');

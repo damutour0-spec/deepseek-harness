@@ -28,6 +28,7 @@ import { registerSubscriptionApi } from '../src/market/subscription-api.ts';
 import { registerListingApi } from '../src/market/listing-api.ts';
 import { SecListingReviewClient } from '../src/market/listing-sec-client.ts';
 import { isMarketApplicationEnabled } from '../src/market/application.ts';
+import { isMarketGrantEnabled } from '../src/market/grant.ts';
 import { isMarketSubscriptionEnabled, isSubscriptionRequired } from '../src/market/subscription.ts';
 
 const USER = 'mfg';
@@ -40,6 +41,8 @@ const D = (c) => `sha256:${c.repeat(64)}`;
 const APPLICANT = 'u.applicant';
 const MANAGER = 'u.manager';
 const APPROVER = 'u.approver';
+/** 四眼第二票必须来自不同真实主体（SEC `APPROVAL_SECOND_APPROVER_REQUIRED`；2026-11-30 four-eye `2218c1b`）。 */
+const APPROVER2 = 'u.approver2';
 
 const APPLICANT_ACTIONS = 'mkt.grant.request,mkt.grant.read';
 const MANAGER_ACTIONS = 'mkt.grant.request,mkt.grant.read,mkt.grant.manage,mkt.grant.revoke';
@@ -84,6 +87,7 @@ function headers(overrides = {}) {
 const applicantHeaders = (overrides = {}) => headers(overrides);
 const managerHeaders = (overrides = {}) => headers({ 'x-principal': MANAGER, 'x-actions': MANAGER_ACTIONS, ...overrides });
 const approverHeaders = () => headers({ 'x-principal': APPROVER, 'x-roles': 'mkt-grant-approver', 'x-actions': 'mkt.grant.read' });
+const secondApproverHeaders = () => headers({ 'x-principal': APPROVER2, 'x-roles': 'mkt-grant-approver', 'x-actions': 'mkt.grant.read' });
 
 const inject = (options) => app.inject(options);
 
@@ -133,17 +137,29 @@ async function getApplication(applicationId, headersOverride = {}) {
   return inject({ method: 'GET', url: `/api/v1/market/applications/${applicationId}`, headers: headersOverride || applicantHeaders() });
 }
 
+/** 四眼：Grant 审批 requiredApproverCount=2；第一票保持 PENDING，第二票（不同主体）才 APPROVED。 */
 async function approve(approvalId, payloadHash) {
+  const first = await decideAs(approvalId, payloadHash, 'APPROVE', approverHeaders());
+  assert.equal(first.status, 'PENDING', JSON.stringify(first));
+  assert.equal(first.pendingCode, 'APPROVAL_SECOND_APPROVER_REQUIRED');
+  assert.equal(first.activationState, 'N/A');
+  const second = await decideAs(approvalId, payloadHash, 'APPROVE', secondApproverHeaders());
+  assert.equal(second.status, 'APPROVED', JSON.stringify(second));
+  assert.equal(second.activationState, 'ACTIVATION_PENDING');
+  return second;
+}
+
+async function decideAs(approvalId, payloadHash, decision, approverHeadersValue) {
   const nonceResponse = await inject({
-    method: 'POST', url: `/api/v1/approvals/${approvalId}/decision-nonce`, headers: approverHeaders(),
+    method: 'POST', url: `/api/v1/approvals/${approvalId}/decision-nonce`, headers: approverHeadersValue,
   });
   assert.equal(nonceResponse.statusCode, 200, nonceResponse.body);
   const { nonce } = nonceResponse.json();
   const decided = await inject({
     method: 'POST',
     url: `/api/v1/approvals/${approvalId}/decide`,
-    headers: approverHeaders(),
-    payload: { decision: 'APPROVE', expectedPayloadHash: payloadHash, nonce },
+    headers: approverHeadersValue,
+    payload: { decision, expectedPayloadHash: payloadHash, nonce },
   });
   assert.equal(decided.statusCode, 200, decided.body);
   return decided.json();
@@ -644,5 +660,90 @@ test('写入开关：MARKET_APPLICATION_ENABLED=false → 403 FEATURE_DISABLED�
     assert.equal(list.statusCode, 200, list.body);
   } finally {
     delete process.env.MARKET_APPLICATION_ENABLED;
+  }
+});
+
+// G-F2：Application 提交在同事务内 createGrantInTx + submitGrantInTx，必须与 Grant 写 API 同口径 fail-closed。
+// 关窗态（UNSET/空/非法/显式 false）→ 403 FEATURE_DISABLED 且不产生 Grant；显式 true → 进入既有校验与写入。
+test('G-F2：Application 提交受 Grant gate 约束（缺失/关闭 403；显式开启进入既有校验；草稿创建不受影响）', async () => {
+  const created = await createApplication();
+  assert.equal(created.statusCode, 201, created.body);
+  const { applicationId } = created.json();
+  const previous = process.env.MARKET_GRANT_ENABLED;
+
+  try {
+    // 缺失（UNSET）：Gate 默认关闭；Application 草稿（不写 Grant）仍可创建。
+    delete process.env.MARKET_GRANT_ENABLED;
+    assert.equal(isMarketGrantEnabled(), false);
+    const draftWhileClosed = await createApplication();
+    assert.equal(draftWhileClosed.statusCode, 201, draftWhileClosed.body);
+
+    const submittedMissingEnv = await submitApplication(applicationId);
+    assert.equal(submittedMissingEnv.statusCode, 403, submittedMissingEnv.body);
+    assert.equal(submittedMissingEnv.json().error.code, 'FEATURE_DISABLED');
+    assert.equal(submittedMissingEnv.json().error.details.gate, 'market.grant.enabled');
+    assert.equal(submittedMissingEnv.json().error.details.operation, 'market.application.submit');
+
+    // 路由层同样先于 Idempotency-Key / 鉴权校验：缺 key、缺 action 也是 403 FEATURE_DISABLED（不会先 400/403 AUTHZ_DENIED）。
+    const noKeyWhileClosed = await inject({
+      method: 'POST',
+      url: `/api/v1/market/applications/${applicationId}/submit`,
+      headers: applicantHeaders(),
+      payload: {},
+    });
+    assert.equal(noKeyWhileClosed.statusCode, 403, noKeyWhileClosed.body);
+    assert.equal(noKeyWhileClosed.json().error.code, 'FEATURE_DISABLED');
+    const noActionWhileClosed = await inject({
+      method: 'POST',
+      url: `/api/v1/market/applications/${applicationId}/submit`,
+      headers: headers({ 'x-actions': '', 'idempotency-key': newKey('appl-submit-gate') }),
+      payload: {},
+    });
+    assert.equal(noActionWhileClosed.statusCode, 403, noActionWhileClosed.body);
+    assert.equal(noActionWhileClosed.json().error.code, 'FEATURE_DISABLED');
+
+    // 不产生任何 Grant / SEC 审批，Application 仍是 DRAFT（失败整体不落库）。
+    const grantsAfterClosed = await pool.query('SELECT count(*)::int AS n FROM market_grant WHERE tenant_id=$1', [TENANT]);
+    assert.equal(grantsAfterClosed.rows[0].n, 0);
+    const approvalsAfterClosed = await pool.query("SELECT count(*)::int AS n FROM approvals WHERE approval_type='market-agent-grant'");
+    assert.equal(approvalsAfterClosed.rows[0].n, 0);
+    const stillDraft = await getApplication(applicationId);
+    assert.equal(stillDraft.json().status, 'DRAFT');
+
+    // 空串 / 非法值 / 显式 false：与 UNSET 同一出口（isMarketGrantEnabled 同口径，不因拼写错误意外开启）。
+    for (const value of ['', 'garbage', 'false', '0']) {
+      process.env.MARKET_GRANT_ENABLED = value;
+      assert.equal(isMarketGrantEnabled(), false, `env=${JSON.stringify(value)}`);
+      const blocked = await submitApplication(applicationId);
+      assert.equal(blocked.statusCode, 403, `env=${JSON.stringify(value)}: ${blocked.body}`);
+      assert.equal(blocked.json().error.code, 'FEATURE_DISABLED', `env=${JSON.stringify(value)}`);
+    }
+    const grantsAfterAllClosed = await pool.query('SELECT count(*)::int AS n FROM market_grant WHERE tenant_id=$1', [TENANT]);
+    assert.equal(grantsAfterAllClosed.rows[0].n, 0);
+
+    // 显式开启：放行到既有提交校验（缺 Idempotency-Key → 400，证明已越过 gate 而非被 403 拦截）。
+    process.env.MARKET_GRANT_ENABLED = 'true';
+    assert.equal(isMarketGrantEnabled(), true);
+    const missingKey = await inject({
+      method: 'POST',
+      url: `/api/v1/market/applications/${applicationId}/submit`,
+      headers: applicantHeaders(),
+      payload: {},
+    });
+    assert.equal(missingKey.statusCode, 400, missingKey.body);
+    assert.equal(missingKey.json().error.code, 'IDEMPOTENCY_KEY_REQUIRED');
+
+    // 合法提交：既有行为不变（202 + Grant PENDING_APPROVAL + SEC 审批）。
+    const submitted = await submitApplication(applicationId);
+    assert.equal(submitted.statusCode, 202, submitted.body);
+    assert.equal(submitted.json().status, 'SUBMITTED');
+    assert.equal(submitted.json().grant.status, 'PENDING_APPROVAL');
+    const grantsAfterOpen = await pool.query('SELECT count(*)::int AS n FROM market_grant WHERE tenant_id=$1', [TENANT]);
+    assert.equal(grantsAfterOpen.rows[0].n, 1);
+    const approvalsAfterOpen = await pool.query("SELECT count(*)::int AS n FROM approvals WHERE approval_type='market-agent-grant'");
+    assert.equal(approvalsAfterOpen.rows[0].n, 1);
+  } finally {
+    if (previous === undefined) delete process.env.MARKET_GRANT_ENABLED;
+    else process.env.MARKET_GRANT_ENABLED = previous;
   }
 });

@@ -36,9 +36,14 @@ import {
   respondFailure,
   type MarketAuth,
 } from './api-common.js';
+import { isMarketGrantEnabled } from './grant.js';
 import { marketFail } from './tx.js';
 
-export type ApplicationApiOptions = { enabled?: () => boolean };
+export type ApplicationApiOptions = {
+  enabled?: () => boolean;
+  /** G-F2：Application 提交会创建 Grant，必须与 Grant 写 API 同口径；仅 submit 路由使用。 */
+  grantEnabled?: () => boolean;
+};
 
 const applicationPath = (applicationId: string) => `/api/v1/market/applications/${encodeURIComponent(applicationId)}`;
 
@@ -53,6 +58,8 @@ function canReadOthers(req: FastifyRequest): boolean {
 
 export function registerApplicationApi(app: FastifyInstance, pool: Pool, options: ApplicationApiOptions = {}): void {
   const enabled = options.enabled ?? (() => isMarketApplicationEnabled());
+  // G-F2：与 Grant 写 API 同一 gate 函数/口径（env MARKET_GRANT_ENABLED 或别名）。
+  const grantEnabled = options.grantEnabled ?? (() => isMarketGrantEnabled());
 
   app.post('/api/v1/market/applications', async (req, reply) => {
     try {
@@ -126,6 +133,12 @@ export function registerApplicationApi(app: FastifyInstance, pool: Pool, options
 
   app.post('/api/v1/market/applications/:applicationId/submit', async (req, reply) => {
     try {
+      // G-F2：提交会在同一事务内创建/提交 UsageGrant，Grant 写口关闭时先于鉴权/请求体校验返回 403。
+      // `submitApplication` 内还有一次同口径检查（覆盖非 HTTP 调用方），两层都 fail-closed。
+      assertWritesEnabled(grantEnabled, 'market.grant.enabled', {
+        gate: 'market.grant.enabled',
+        operation: 'market.application.submit',
+      });
       assertWritesEnabled(enabled, 'market.application.enabled');
       requireAction(req, APPLICATION_AUDIT_ACTIONS.request);
       requireHumanActor(req);

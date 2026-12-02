@@ -53,7 +53,7 @@ Grant 草稿（无 SEC `APPROVED` 时 Grant 不生效，但写口未冻结）。
 | `POST /api/v1/market/agent-grants/:grantId/activate` | 写（过渡入口） | 是 | 同上 |
 | `GET /api/v1/market/agent-grants` / `GET /:grantId` | 读 | **否** | 读路径不受影响；详情仍走 `mkt.grant.read` 或申请人本人判定 |
 | `grant.ts` 服务函数（`createGrant` / `submitGrant` / `revokeGrant` / `expireGrant` / `activateGrant`） | 服务 | 否（由 HTTP 层统一 gate） | 仅被上述已 gate 的路由与本行下方 Application 路径调用；本次不改服务签名/语义 |
-| `application.ts` 提交（`createGrantInTx` + `submitGrantInTx`） | 写（间接创建 Grant） | **独立开关** `MARKET_APPLICATION_ENABLED` | 残余风险：Application 写门仍为「未设置即开启」，提交会间接创建 Grant，**不经过** `MARKET_GRANT_ENABLED`。本卡不改 Application 语义，登记 PENDING SEC REVIEW（候选 G-F2） |
+| `application.ts` 提交（`createGrantInTx` + `submitGrantInTx`） | 写（间接创建 Grant） | **是（G-F2，2026-12-02）** | 已修复：HTTP submit 路由 + `submitApplication` 双层检查 `MARKET_GRANT_ENABLED`，关闭时 `403 FEATURE_DISABLED`；见 [`g-f2-application-submit-grant-gate.md`](./g-f2-application-submit-grant-gate.md)（未部署） |
 | `index.ts::buildGovernanceApp` | 装配 | — | `registerGrantApi` / `registerListingApi` 各自显式注册；本次未改装配 |
 | `isMarketListingEnabled()`（`listing.ts`） | — | — | **行为不变**（空值仍 `false`，仅显式 true 开启） |
 
@@ -106,14 +106,14 @@ G-F1 关键断言（`test/market-grant.test.mjs`）：
 
 1. **部署**：未重建镜像、未重启容器、未做生产探针（`403 FEATURE_DISABLED` 仅本地验证）。
 2. **配置**：未改 `.env.prod`、未改 compose、未开/关任何 gate。
-3. **SEC 评审**：修复未提交 SEC 评审；Application 间接写 Grant 的残余风险未裁决（候选 G-F2）。
+3. **SEC 评审**：G-F1 修复未提交 SEC 评审；Application 间接写 Grant 已由 **G-F2** 修复（2026-12-02，代码/测试/文档完成，**未部署**，待复评）。
 4. **生产回归**：未在生产 Postgres/真实 SSO 环境回归；本地使用 embedded-postgres 夹具。
 5. **`p1-mkt-application` 2 项 pre-existing 失败**：未修复（超出 G-F1 范围），需另卡更新单票夹具为双人四眼。
 6. 真实四眼窗口未重跑；G-F1 的生产“关窗态 403”证据待部署后补。
 
 ## 7. 剩余项
 
-- **PENDING SEC REVIEW**：本次 fail-closed 语义、Application 间接写 Grant 的残余风险、是否需要 G-F2（`MARKET_APPLICATION_ENABLED` 同口径 fail-closed 或 Application 提交前检查 Grant gate）。
+- **PENDING SEC REVIEW**：本次 fail-closed 语义；Application 间接写 Grant 已按 G-F2-a 修复（`submitApplication` 检查 Grant gate，见 [`g-f2-application-submit-grant-gate.md`](./g-f2-application-submit-grant-gate.md)），待 SEC 复评。
 - 部署窗口与生产 403 探针（需 Human 授权）。
 - `p1-mkt-application` 套件四眼夹具更新（2 项 pre-existing 失败）。
 - 可选运维改进：关窗脚本同时断言 Listing 与 Grant 两个写口均 `403`（原建议 3）。

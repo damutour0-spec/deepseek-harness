@@ -91,8 +91,8 @@ export function idempotencyKeyOf(req: FastifyRequest, body: any, required: boole
   return String(key).trim();
 }
 
-export function assertWritesEnabled(enabled: () => boolean, flag: string): void {
-  if (!enabled()) throw marketFail(403, 'FEATURE_DISABLED', `${flag} is off; write APIs are unavailable`);
+export function assertWritesEnabled(enabled: () => boolean, flag: string, details?: unknown): void {
+  if (!enabled()) throw marketFail(403, 'FEATURE_DISABLED', `${flag} is off; write APIs are unavailable`, details);
 }
 
 /** 统一失败出口：MKT 域失败 / SEC 审批失败原样透出，其余异常继续上抛（交给 Fastify 500）。 */
