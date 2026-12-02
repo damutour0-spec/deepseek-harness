@@ -71,11 +71,12 @@
 |---|---|---|---|
 | L3 | 受众拒绝审计缺 `sessionId/taskId/grantId/delegatedBy`/越界 `tokenAudience` | **FIXED**：只采信「已验签 token + 请求声明 + Manifest 复核」；未验证声明不落库；越界 `aud` 记 `tokenAudience` + `tokenAudienceRegistered=false`；enforce/shadow 共用审计入口 | `g1b-audit-denial-correlation`、`p17-rit-pep` RI-03b；§12.1 |
 | O-1 | `resource` 只存模板靠调用点保证；`details` 展开顺序可被覆盖；`requestId` 明文不落库 | **FIXED**：调用点只传 `resolution`，`resource`/诊断字段由入口自建；服务端事实最后展开；`details.requestIdTag`（确定性非明文，可反查） | `g1b-audit-input-bounds`、`g1b-audit-denial-correlation`；§12.2 |
-| O-5 | 未路由拒绝**行数**随请求数增长 | **FIXED**：按 `(tenant, identity, resource)` 窗口限速（20 行/60s），超限只累加并在下一窗口首行写 `denialAggregation`；**401 不变** | `g1b-audit-denial-correlation`、`p1-7b` 生产装配；§12.3 |
+| O-5 | 未路由拒绝**行数**随请求数增长 | **FIXED**：按 `(tenant, identity, resource)` 窗口限速（20 行/60s；2026-12-02 起 resource 维度不含 METHOD），超限只累加并在下一窗口首行写 `denialAggregation`；**401 不变** | `g1b-audit-denial-correlation`、`p1-7b` 生产装配；§12.3、§12.9 |
 | O-6 | `details.requestUrl` 保留 query 前 512 字符、未脱敏 | **FIXED**：敏感键值 → `[REDACTED]`、其余值逐项 ≤64、整体 ≤512，标记齐全；`resource` 永不含 query | `g1b-audit-input-bounds`、`p1-7b`；§12.4 |
 | O-7 | `maxParamLength` 414 在路由器层发生、无审计行 | **NOT POSSIBLE（应用层，已实测）**：钩子/错误处理器全部不执行；`frameworkErrors` 会接管全部框架错误并改变装配方式，未采用；414 仍照常拒绝 | `g1b-o7-max-param-length`；§12.5 |
 
-- 另：O-2（记录 `requestUrlOriginalLength`）为**建议未做**；O-3/O-4 **已关闭**（2026-12-01）；O-8 **未复现**，仅保留观察。
+- 复查补遗（2026-12-02，`sec-g1-ol-review.md` R-1/R-2 + O-2）：**O-2 FIXED**（`details.requestUrlOriginalLength`，仅长度事实）；**R-1 FIXED**（限速键去掉 METHOD，20 行/60s 为真实每主体上限）；**R-2 FIXED**（L3 关联复核移到限速准入之后，被抑制行不再读会话 DB）。证据：`g1b-audit-input-bounds` 10/10、`g1b-audit-denial-correlation` 12/12、`p1-7b` 17/17；见 `g1-b-endpoint-audience-registry.md` §12.9。
+- 另：O-3/O-4 **已关闭**（2026-12-01）；O-8 **未复现**，仅保留观察。
 - **未部署**：`RUNTIME_IDENTITY_MODE` 维持 `shadow`，`.env.prod`/compose/生产 gate 均未改；本整改不等于生产准入。
 - **来源**：`g1-b-endpoint-audience-registry.md` §12、契约 §11.7、`sec-g1-b-remediation-review.md` §11。
 

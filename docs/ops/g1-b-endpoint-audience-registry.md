@@ -396,9 +396,13 @@ G1-OL 起同一入口还写 `tokenJti` / `tokenKind` / `tokenResourceId` / `toke
 
 - 只作用于 `resolutionReason ∈ {UNROUTED, NON_CANONICAL_PATH}`（路径空间无界）；已登记/未登记**路由**
   的拒绝仍逐条写（不影响 RI-03/AC4 既有证据）。
-- 键 = `tenantId + runtimeIdentity + resource`；上限 **20 行/键/60s**（常量
-  `RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW` / `RUNTIME_AUDIT_DENIAL_WINDOW_SECONDS`），
-  超出只累加；**下一窗口首行**写 `details.denialAggregation = { windowSeconds, maxRowsPerWindow, windowStart, suppressedCount }`。
+- 键 = `tenantId + runtimeIdentity + resource`，其中 **`resource` 维度不含 METHOD**（R-1，
+  2026-12-02）：未路由/非规范路径为常量 `unrouted`；METHOD 只保留在审计 `resource` 中取证。
+  上限 **20 行/键/60s**（常量 `RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW` /
+  `RUNTIME_AUDIT_DENIAL_WINDOW_SECONDS`），超出只累加；**下一窗口首行**写
+  `details.denialAggregation = { windowSeconds, maxRowsPerWindow, windowStart, suppressedCount }`。
+- R-2（2026-12-02）：L3 会话关联复核移到限速准入**之后**；被抑制的行不写审计、也不再读
+  SessionManifest，避免未路由刷量放大 DB 读。允许写入的行关联逻辑不变。
 - 每条请求仍然 401 `RUNTIME_IDENTITY_AUDIENCE_MISMATCH`；被抑制的只是审计行。
 - 不新增运行期开关；进程内状态、最多 1024 个键（超出淘汰最早窗口键）。
 - 残余：①已路由端点的拒绝仍随请求数线性增长；②流量在窗口结束前停止时，最后的抑制计数不会
@@ -413,7 +417,8 @@ G1-OL 起同一入口还写 `tokenJti` / `tokenKind` / `tokenResourceId` / `toke
 | 敏感 query 键（token/access_token/secret/password/key/apikey/sig/signature/authorization/credential/assertion/code/ticket/cookie/session(id)/nonce/otp/jwt 等，解码后按规范化键名匹配） | 值 → `[REDACTED]`，标 `requestUrlQueryRedacted=true` |
 | 其余 query 值 | 逐项 ≤64 字符（含 `…`），标 `requestUrlQueryValueTruncated=true` |
 | 整体 | ≤512 字符（含 `…`），标 `requestUrlTruncated=true` |
-| fragment | 不进入审计 |
+| **原始长度（O-2）** | `details.requestUrlOriginalLength`：去首尾空白后的输入 URL 长度（整数、code unit），在去 fragment/脱敏/截断之前计算；仅长度事实、不含原文 |
+| fragment | 不进入审计文本，但计入 `requestUrlOriginalLength` |
 | `resource` | **永不含 query**（只由 `METHOD + 路由模板` 或常量 `METHOD unrouted` 构成） |
 
 实现：`audit-input.ts` 的 `boundAuditUrlDetails()`；纯函数用例见
@@ -435,25 +440,25 @@ G1-OL 起同一入口还写 `tokenJti` / `tokenKind` / `tokenResourceId` / `toke
 
 | 文件 | 改动 |
 |---|---|
-| `governance/src/runtime-identity/audit-input.ts` | O-6 query 脱敏/逐项截断 + `BoundedAuditUrl` 标记；O-1 `auditRequestIdTag()`；O-5 `isUnboundedAudienceDenialResolution()` |
-| `governance/src/runtime-identity/audit-throttle.ts` | **新增**：O-5 窗口限速（确定性、进程内、有界状态表） |
+| `governance/src/runtime-identity/audit-input.ts` | O-6 query 脱敏/逐项截断 + `BoundedAuditUrl` 标记；O-1 `auditRequestIdTag()`；O-5 `isUnboundedAudienceDenialResolution()`；**O-2** `originalLength`；**R-1** `endpointAudienceAuditThrottleResource()`（键资源维度不含 METHOD） |
+| `governance/src/runtime-identity/audit-throttle.ts` | **新增**：O-5 窗口限速（确定性、进程内、有界状态表）；**R-1** `runtimeAudienceDenialThrottleKey()`（`tenant + identity + 不含 METHOD 的 resource`） |
 | `governance/src/runtime-identity/authority.ts` | **新增** `deriveRuntimeSessionCorrelationForAudit()`：拒绝后只读派生会话关联（复用 `bindRuntimeSession`，永不抛错/永不授权） |
-| `governance/src/runtime-identity/pep.ts` | `runtimeAuditTokenFacts()`（含越界 aud）；`recordRuntimeAudienceDenialAudit()` 重写（关联 / 顺序 / 限速 / 标记）；路由 PEP enforce 的 `deny()` 对受众拒绝复用同一入口 |
+| `governance/src/runtime-identity/pep.ts` | `runtimeAuditTokenFacts()`（含越界 aud）；`recordRuntimeAudienceDenialAudit()` 重写（关联 / 顺序 / 限速 / 标记）；**R-2** 准入在 L3 关联之前；**O-2** 写 `requestUrlOriginalLength`；路由 PEP enforce 的 `deny()` 对受众拒绝复用同一入口 |
 | `governance/src/global-runtime-auth.ts` | 全局门只传 `resolution`（resource/诊断字段由入口自建） |
 | `governance/src/runtime-identity/index.ts` | 导出 `audit-throttle` |
 
-### 12.7 复跑证据（2026-12-01，工作目录 `governance/`，node 全路径 v24.19.0）
+### 12.7 复跑证据（2026-12-01 初版 / 2026-12-02 补遗后复跑；工作目录 `governance/`，node 全路径 v24.19.0）
 
 | 套件 / 命令 | 结果 |
 |---|---|
 | `g1b-endpoint-audience-registry.test.mjs` | **11/11 pass** |
-| `g1b-audit-input-bounds.test.mjs` | **8/8 pass**（原 3 + O-6 query 策略 3 + O-1 tag 1 + O-5 范围 1） |
-| `g1b-audit-denial-correlation.test.mjs`（新增） | **10/10 pass**（L3 正/负例、越界 aud、O-1 顺序、O-5 窗口、O-6 标记） |
-| `g1b-o7-max-param-length.test.mjs`（新增） | **2/2 pass**（414 无钩子；frameworkErrors 边界记录） |
+| `g1b-audit-input-bounds.test.mjs` | **10/10 pass**（原 8 + O-2 长度事实 1 + R-1 限速资源维度 1） |
+| `g1b-audit-denial-correlation.test.mjs` | **12/12 pass**（原 10 + R-1 方法轮换 1 + R-2 抑制后不读会话 DB 1；原 O-1 用例增补 O-2 覆盖断言） |
+| `g1b-o7-max-param-length.test.mjs` | **2/2 pass**（414 无钩子；frameworkErrors 边界记录） |
 | `g1b-hasroute-failclosed.test.mjs` | **4/4 pass** |
-| `p1-runtime-resolve.test.mjs` | **35/35 pass**（G2 shadow 用例新增 L3 真实 PostgreSQL 会话关联断言：actor 补齐 session/task/grant/delegatedBy） |
-| `p1-7b-bearer-rit.test.mjs` | **17/17 pass**（原 16 + O-5 生产装配限速） |
-| `p17-rit-pep.test.mjs` | **15/15 pass**（RI-03b 增补 tokenAudience/requestIdTag/关联断言） |
+| `p1-runtime-resolve.test.mjs` | **35/35 pass**（G2 shadow 用例 L3 真实 PostgreSQL 会话关联断言：actor 补齐 session/task/grant/delegatedBy） |
+| `p1-7b-bearer-rit.test.mjs` | **17/17 pass**（O-5 生产装配限速；O-2 断言长 URL 的 `requestUrlOriginalLength`） |
+| `p17-rit-pep.test.mjs` | **15/15 pass**（RI-03b tokenAudience/requestIdTag/关联断言） |
 | `p1-16-qms-mcp-http.test.mjs` | **19/19 pass** |
 | `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **exit 0（0 error）** |
 
@@ -470,9 +475,36 @@ actor 补齐 `sessionId/taskId/grantId/delegatedBy`，且值来自 SessionManife
 |---|---|
 | C1 `RUNTIME_IDENTITY_MODE=enforce` | **NOT RUN**（部署窗口，本卡未切） |
 | C4 AC7/AC8 | **NOT RUN**（未授权部署） |
-| O-2 `requestUrlOriginalLength` | **未做**（建议项；O-5 已用窗口聚合控制行数，O-6 已定 query 策略） |
+| O-2 `requestUrlOriginalLength` | **FIXED（2026-12-02）**：仅长度事实；见 §12.9 |
+| R-1 限速键含 METHOD | **FIXED（2026-12-02）**：键资源维度不含 METHOD；见 §12.9 |
+| R-2 限速未抑制 L3 DB 读 | **FIXED（2026-12-02）**：关联复核移到准入之后；见 §12.9 |
 | O-7 414 审计 | **NOT POSSIBLE（应用层，已实测）**；见 §12.5 |
 | 已路由端点的拒绝行数 | 仍随请求数线性增长（O-5 只覆盖未路由/非规范路径） |
 | 多副本限速 | 每副本各自限速，非全局配额 |
+
+### 12.9 复查补遗：O-2 / R-1 / R-2（2026-12-02）
+
+- 授权边界：只改 `governance/src/runtime-identity/*`、测试与文档；**未部署、未改 `.env.prod`/compose/
+  容器 env、未切 `RUNTIME_IDENTITY_MODE`、未开任何 gate、未改生产数据**。
+- 来源：SEC 复评 [`sec-g1-ol-review.md`](./sec-g1-ol-review.md) §6（O-2 为上轮建议；R-1/R-2 为残余）。
+- 契约口径：`phase2-p1-runtime-identity-audit.md` §11.7.3 / §11.7.4 / §11.7.6。
+
+| 项 | 实现 | 证据 |
+|---|---|---|
+| **O-2** | `BoundedAuditUrl.originalLength`；审计 `details.requestUrlOriginalLength` = 去首尾空白后的原始 URL 长度（code unit，去 fragment/脱敏/截断之前）；只在 `requestUrl` 存在时写入，整数、不含原文 | `g1b-audit-input-bounds`「O-2…」；`g1b-audit-denial-correlation` O-1 用例（伪造值被服务端事实覆盖）；`p1-7b` 生产装配长 URL 断言 |
+| **R-1** | `endpointAudienceAuditThrottleResource()` 返回路由模板或常量 `unrouted`（**不含 METHOD**）；限速键 = `runtimeAudienceDenialThrottleKey({tenantId, runtimeIdentity, resource})`；审计 `resource` 仍为 `METHOD 模板/常量` | `g1b-audit-input-bounds`「R-1…」；`g1b-audit-denial-correlation`「R-1…」（方法轮换 25 次仍只写 20 行） |
+| **R-2** | 限速准入在 L3 关联之前：先按 `actorBase(tenantId, runtimeIdentity)` 取准入；被抑制立即返回 `true`（拒绝已发生），**不执行** `deriveRuntimeSessionCorrelationForAudit`；允许写入的行再关联 | `g1b-audit-denial-correlation`「R-2…」（20 行后 5 次抑制，DB 查询数不增；允许行 `correlationVerified=true`） |
+
+**影响分析**
+
+| 维度 | 变化 | 结论 |
+|---|---|---|
+| 限速 | 未路由拒绝的键从 `(tenant, identity, METHOD+unrouted)` 收缩为 `(tenant, identity, unrouted)`；20 行/60s 成为真实每主体上限（不再 × 方法数） | 更严、仍是有界；401/错误码/拒绝时序不变 |
+| 审计 | 每行新增一个整数字段 `requestUrlOriginalLength`；不写入任何 URL 原文/query 值 | 行大小仍受既有 512/256 上限约束；仅排障可见 |
+| 性能 | 被抑制的未路由请求不再执行 SessionManifest 查询（约 3+ SQL/次）；允许的 20 行行为不变 | 刷量场景显著降低 DB 读；鉴权与审计写入路径无新增 IO |
+| 兼容性 | 纯增量字段/内部键构造；无 DB migration、无配置/开关变更 | 旧消费者忽略新字段即可；回滚 = revert 本提交 |
+
+未覆盖：多副本部署的总量仍为 `副本数 × 20/窗口`；已路由端点拒绝仍逐条写；O-7 仍为应用层
+NOT POSSIBLE。**未部署、未切 enforce、未改生产配置**。
 
 生产准入结论不变：**NOT ADMITTED**（C1 / C4 未完成，未部署）。

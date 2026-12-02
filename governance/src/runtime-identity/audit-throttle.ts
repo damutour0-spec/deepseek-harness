@@ -7,8 +7,10 @@
  *   持有「有效但受众不符」RIT 的主体可对任意 404 路径刷请求，把 `runtime_audit_event` 撑大。
  *
  * 本模块是**进程内、确定性**的窗口限速（不是采样随机数，便于测试与排障）：
- *   - 键 = `tenantId + runtimeIdentity + resource`（未路由时 resource 是常量 `METHOD unrouted`，
- *     主体来自已验签 token；未验签时是 `runtime-audience-denied:*` 占位）；
+ *   - 键 = `tenantId + runtimeIdentity + resource`，其中 resource 是**不含 METHOD** 的
+ *     路由模板或常量 `unrouted`（R-1，2026-12-02）；未路由时方法只保留在审计 `resource`
+ *     里用于取证，不参与限速键，避免客户端轮换方法把上限放大 `方法数` 倍；
+ *   - 主体来自已验签 token；未验签时是 `runtime-audience-denied:*` 占位；
  *   - 每窗口（默认 60s）**逐条写入**上限默认 20 行/键；
  *   - 超出后不再逐条写，只在内存里累加 `suppressed`；
  *   - 下一个窗口的**第一条**被允许写入的行兼作上一窗口的**聚合行**：
@@ -52,6 +54,27 @@ export interface RuntimeAudienceDenialAdmissionOptions {
   nowSeconds?: number;
   windowSeconds?: number;
   maxRows?: number;
+}
+
+export interface RuntimeAudienceDenialThrottleKeyParts {
+  tenantId: string;
+  runtimeIdentity: string;
+  /**
+   * 资源维度：**不含 METHOD**（用 `endpointAudienceAuditThrottleResource()` 从解析结果构造）。
+   * 见 R-1：方法由客户端选择，计入键会放大键数/行数上限。
+   */
+  resource: string;
+}
+
+/**
+ * R-1：构造限速键。三个组件都不含 NUL（actor 来自服务端摘要/占位，resource 是模板或常量），
+ * 因此 `\u0000` 分隔不会撞键。
+ */
+export function runtimeAudienceDenialThrottleKey(parts: RuntimeAudienceDenialThrottleKeyParts): string {
+  const tenantId = String(parts?.tenantId ?? '');
+  const runtimeIdentity = String(parts?.runtimeIdentity ?? '');
+  const resource = String(parts?.resource ?? '');
+  return `${tenantId}\u0000${runtimeIdentity}\u0000${resource}`;
 }
 
 interface DenialWindowState {

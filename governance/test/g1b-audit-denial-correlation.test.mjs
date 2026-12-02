@@ -280,9 +280,10 @@ test('L3：aud 越界（不在允许集）→ tokenAudience 仍取自已验签 p
 test('O-1：调用方 details 不能覆盖服务端事实（requestUrl / requestIdTag / tokenAudience 最后展开）', async () => {
   const db = makeAuditDb();
   const token = sign();
+  const rawUrl = '/__g1ol/secret?token=super-secret-value&q=visible';
   await recordRuntimeAudienceDenialAudit(db, token, {
     id: 'req-o1-precedence',
-    url: '/__g1ol/secret?token=super-secret-value&q=visible',
+    url: rawUrl,
   }, {
     audience: 'eaagp-gateway',
     action: 'runtime.endpoint.audience',
@@ -293,6 +294,7 @@ test('O-1：调用方 details 不能覆盖服务端事实（requestUrl / request
     details: {
       audienceGate: 'endpoint-registry',
       requestUrl: '/forged',
+      requestUrlOriginalLength: -1,
       requestIdTag: 'rid_forged',
       tokenAudience: 'eaagp-forged',
       routeTemplate: '/forged-template',
@@ -301,6 +303,7 @@ test('O-1：调用方 details 不能覆盖服务端事实（requestUrl / request
   const audit = db.audits[0];
   assert.notEqual(audit.details.requestUrl, '/forged');
   assert.notEqual(audit.details.requestIdTag, 'rid_forged');
+  assert.equal(audit.details.requestUrlOriginalLength, rawUrl.length, 'O-2 length fact must win over caller details');
   assert.equal(audit.details.tokenAudience, 'eaagp-gateway');
   assert.equal(audit.details.routeTemplate, null, 'unrouted paths must not inherit a forged template');
   assert.equal(audit.details.resolutionReason, 'UNROUTED');
@@ -359,6 +362,63 @@ test('O-5：未路由拒绝按窗口限速（默认 20 行/60s），拒绝返回
   assert.equal(summary.suppressedCount, suppressed);
   assert.equal(summary.windowSeconds, RUNTIME_AUDIT_DENIAL_WINDOW_SECONDS);
   assert.equal(summary.maxRowsPerWindow, RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW);
+});
+
+test('R-1：限速键不含 METHOD——方法轮换不能放大每窗口 20 行的上限', async () => {
+  const db = makeAuditDb();
+  const token = sign();
+  const attempts = RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW + 5;
+  for (let index = 0; index < attempts; index += 1) {
+    // 每种请求用不同方法：若限速键仍含 METHOD，会得到 attempts 个独立键、写 attempts 行。
+    const method = `M${String(index).padStart(2, '0')}`;
+    await recordRuntimeAudienceDenialAudit(db, token, {
+      id: `req-r1-${index}`,
+      url: `/__g1ol/r1/${index}?q=1`,
+    }, {
+      audience: 'eaagp-gateway',
+      action: 'runtime.endpoint.audience',
+      resolution: resolveEndpointAudience({ method, url: `/__g1ol/r1/${index}?q=1` }),
+      keyring: KEYRING,
+      nowSeconds: NOW_SECONDS,
+      requestId: `req-r1-${index}`,
+    });
+  }
+  assert.equal(db.audits.length, RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW);
+  // 方法仍保留在审计 resource 中用于取证（每个资源互不相同），只是不参与限速键。
+  assert.equal(new Set(db.audits.map((audit) => audit.resource)).size, RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW);
+  assert.equal(db.audits.every((audit) => String(audit.resource).endsWith(' unrouted')), true);
+});
+
+test('R-2：被窗口抑制的未路由拒绝不再触发 L3 会话关联 DB 查询', async () => {
+  const db = makeAuditDb();
+  const token = sign();
+  const base = {
+    audience: 'eaagp-gateway',
+    action: 'runtime.endpoint.audience',
+    resolution: unrouted('GET'),
+    keyring: KEYRING,
+    nowSeconds: NOW_SECONDS,
+    declared: { sessionId: SESSION_ID },
+  };
+  for (let index = 0; index < RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW; index += 1) {
+    await recordRuntimeAudienceDenialAudit(db, token, {
+      id: `req-r2-${index}`,
+      url: `/__g1ol/r2/${index}?q=1`,
+    }, { ...base, requestId: `req-r2-${index}` });
+  }
+  assert.equal(db.audits.length, RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW);
+  assert.equal(db.audits.every((audit) => audit.details.correlationVerified === true), true);
+  const queriesAtLimit = db.queries.length;
+
+  for (let index = 0; index < 5; index += 1) {
+    await recordRuntimeAudienceDenialAudit(db, token, {
+      id: `req-r2-suppressed-${index}`,
+      url: `/__g1ol/r2/suppressed/${index}?q=1`,
+    }, { ...base, requestId: `req-r2-suppressed-${index}` });
+  }
+  // 被抑制的 5 条：不写审计行，也不再执行 getSessionWithManifest 的 DB 读。
+  assert.equal(db.audits.length, RUNTIME_AUDIT_DENIAL_MAX_ROWS_PER_WINDOW);
+  assert.equal(db.queries.length, queriesAtLimit);
 });
 
 test('O-5：限速只作用于未路由/非规范路径；已登记端点的拒绝仍逐条写', async () => {
