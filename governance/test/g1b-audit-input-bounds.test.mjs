@@ -22,10 +22,12 @@ import {
   boundAuditUrlDetails,
   endpointAudienceAuditResource,
   endpointAudienceAuditRouteTemplate,
+  endpointAudienceAuditThrottleResource,
   isSensitiveAuditQueryKey,
   isUnboundedAudienceDenialResolution,
 } from '../src/runtime-identity/audit-input.ts';
 import { resolveEndpointAudience } from '../src/runtime-identity/audience-registry.ts';
+import { runtimeAudienceDenialThrottleKey } from '../src/runtime-identity/audit-throttle.ts';
 import { RUNTIME_RESOLVE_PATH } from '../src/delivery/runtime-resolve.ts';
 
 test('C3/L4：未路由 / 非规范路径的审计 resource 使用常量，不写入攻击者可控 URL', () => {
@@ -76,6 +78,34 @@ test('C3/L4：requestUrl 截断到固定上限、不拆分代理对，空值返�
   assert.equal(boundAuditUrl(undefined), null);
   assert.equal(boundAuditUrl(12345), null);
   assert.equal(boundAuditUrl('   '), null);
+});
+
+test('O-2：requestUrlOriginalLength 记录原始长度事实（整数、不含原文、不受脱敏/截断影响）', () => {
+  const longUrl = `/${'x'.repeat(RUNTIME_AUDIT_URL_MAX_LENGTH * 4)}?token=${'s'.repeat(200)}`;
+  const longBounded = boundAuditUrlDetails(longUrl);
+  assert.ok(longBounded);
+  assert.equal(longBounded.originalLength, longUrl.length);
+  assert.equal(Number.isInteger(longBounded.originalLength), true);
+  assert.ok(longBounded.originalLength > RUNTIME_AUDIT_URL_MAX_LENGTH * 4);
+  assert.equal(longBounded.url.length, RUNTIME_AUDIT_URL_MAX_LENGTH);
+  assert.equal(longBounded.truncated, true);
+
+  // 脱敏会让 `url` 变长/变短，但长度事实始终是输入 URL 的原始长度。
+  const redacted = '/p?token=super-secret';
+  const redactedBounded = boundAuditUrlDetails(redacted);
+  assert.ok(redactedBounded);
+  assert.equal(redactedBounded.originalLength, redacted.length);
+  assert.equal(redactedBounded.url.includes('super-secret'), false);
+  assert.notEqual(redactedBounded.url.length, redactedBounded.originalLength);
+
+  // fragment 不计入审计 URL，但仍是原始 URL 的一部分（长度事实不丢）。
+  const withFragment = '/p?q=1#frag';
+  assert.equal(boundAuditUrlDetails(withFragment).originalLength, withFragment.length);
+  // 首尾空白按 trim 后的输入长度计（请求 URL 本身不含首尾空白，保持确定性）。
+  assert.equal(boundAuditUrlDetails('  /p?q=1  ').originalLength, '/p?q=1'.length);
+
+  assert.equal(boundAuditUrlDetails(''), null);
+  assert.equal(boundAuditUrlDetails(null), null);
 });
 
 test('C3/L4：resource 同样有固定上限（路由 PEP 的请求体声明值也不能撑爆审计）', () => {
@@ -170,4 +200,31 @@ test('O-5：只有未路由 / 非规范路径的拒绝属于"行数无界"（已
   assert.equal(isUnboundedAudienceDenialResolution(registered), false);
   assert.equal(isUnboundedAudienceDenialResolution(routeNotRegistered), false);
   assert.equal(isUnboundedAudienceDenialResolution(null), false);
+});
+
+test('R-1：限速键的资源维度不含 METHOD（方法轮换不产生新键）', () => {
+  const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'PROPFIND', 'PURGE', 'M-SEARCH'];
+  const throttleResources = methods.map((method) => endpointAudienceAuditThrottleResource(
+    resolveEndpointAudience({ method, url: '/__r1/nope' }),
+  ));
+  assert.equal(new Set(throttleResources).size, 1, 'all methods must collapse to one throttle resource');
+  assert.equal(throttleResources[0], ENDPOINT_AUDIENCE_UNROUTED_RESOURCE);
+
+  // 已路由端点同理：资源维度只保留服务端模板，方法只留在审计 resource 里。
+  const registered = resolveEndpointAudience({ method: 'POST', routeTemplate: RUNTIME_RESOLVE_PATH });
+  assert.equal(endpointAudienceAuditThrottleResource(registered), RUNTIME_RESOLVE_PATH);
+  assert.equal(endpointAudienceAuditThrottleResource(null), ENDPOINT_AUDIENCE_UNROUTED_RESOURCE);
+
+  const getKey = runtimeAudienceDenialThrottleKey({
+    tenantId: 'tenant-a',
+    runtimeIdentity: 'runtime:node:node-a',
+    resource: throttleResources[0],
+  });
+  const postKey = runtimeAudienceDenialThrottleKey({
+    tenantId: 'tenant-a',
+    runtimeIdentity: 'runtime:node:node-a',
+    resource: throttleResources[1],
+  });
+  assert.equal(getKey, postKey, 'the throttle key must not depend on METHOD');
+  assert.equal(getKey.split('\u0000').length, 3);
 });

@@ -46,9 +46,10 @@ import {
   boundAuditUrlDetails,
   endpointAudienceAuditResource,
   endpointAudienceAuditRouteTemplate,
+  endpointAudienceAuditThrottleResource,
   isUnboundedAudienceDenialResolution,
 } from './audit-input.js';
-import { admitRuntimeAudienceDenialAudit } from './audit-throttle.js';
+import { admitRuntimeAudienceDenialAudit, runtimeAudienceDenialThrottleKey } from './audit-throttle.js';
 import type { EndpointAudienceResolution } from './audience-registry.js';
 import { loadRuntimeIdentityKeyring, RUNTIME_IDENTITY_KEY_PURPOSE } from './keys.js';
 import type { RuntimeIdentityDb } from './revocation.js';
@@ -298,6 +299,14 @@ export interface RuntimeAudienceDenialAuditInput {
  *     并写 `correlationVerified=false` + `correlationReason`。`aud` 越界时 `tokenAudience`
  *     仍来自已验签 payload。
  *
+ * G1-OL 补遗（2026-12-02，SEC 复评 R-1/R-2 + O-2）：
+ *   - O-2：`details.requestUrlOriginalLength` 记录原始 URL 长度（整数，不含原文）。
+ *   - R-1：限速键的资源维度**不含 METHOD**（方法只保留在审计 `resource` 里），
+ *     否则客户端可用方法轮换把每窗口 20 行放大到 `20 × 方法数`。
+ *   - R-2：L3 会话关联复核（会读 SessionManifest）**移到限速准入之后**；被抑制的行既不写库
+ *     也不再触发会话查询 DB 读。准入前的键只用已验签 token 的 `sub/tenantId`，与关联结果无关。
+ *     401/审计语义不变：允许写入的行仍按原逻辑关联与落库。
+ *
  * best-effort：审计写入失败不改变既有拒绝/折叠语义（拒绝仍然发生；shadow 不得被审计
  * 存储拖成 503）。enforce 路径由调用点 `deny()` 检查本函数返回 `false` 后抛
  * `RUNTIME_AUDIT_UNAVAILABLE`（503，契约 RI-12 不变）。
@@ -317,9 +326,39 @@ export async function recordRuntimeAudienceDenialAudit(
   });
   const actorBase = facts?.actor ?? legacyRuntimeActorOf(req?.auth, { label: 'runtime-audience-denied' });
 
-  // L3：只有「已验签 token + 请求声明 sessionId + Manifest 复核通过」才补会话关联。
   const declared = input.declared ?? null;
   const declaredSessionId = boundAuditText(declared?.sessionId, 128);
+
+  // SEC C3/L4：`resource` 只由服务端模板/常量构成；O-5 只对路径空间无界的拒绝限速。
+  const resource = input.resolution
+    ? endpointAudienceAuditResource(input.resolution)
+    : (boundAuditResource(input.resource ?? input.action) ?? String(input.resource ?? input.action));
+  let aggregation: Record<string, unknown> | null = null;
+  if (input.resolution && isUnboundedAudienceDenialResolution(input.resolution)) {
+    // R-1：限速键不含 METHOD；方法只留在审计 `resource` 中供取证。
+    // R-2：准入只用已验签 token 的 actorBase（sub/tenantId），与 L3 关联结果无关，因此可以
+    // 先准入、再关联：被抑制的行不再触发 `getSessionWithManifest` 的 DB 读。
+    const admission = admitRuntimeAudienceDenialAudit(
+      runtimeAudienceDenialThrottleKey({
+        tenantId: actorBase.tenantId,
+        runtimeIdentity: actorBase.runtimeIdentity,
+        resource: endpointAudienceAuditThrottleResource(input.resolution),
+      }),
+      { nowSeconds: input.nowSeconds },
+    );
+    if (!admission.allow) return true; // 拒绝已发生；本行被窗口限速抑制（不写库，不抛错）
+    if (admission.suppressedCount > 0) {
+      aggregation = {
+        windowSeconds: admission.windowSeconds,
+        maxRowsPerWindow: admission.maxRowsPerWindow,
+        windowStart: new Date(admission.windowStartSeconds * 1000).toISOString(),
+        suppressedCount: admission.suppressedCount,
+      };
+    }
+  }
+
+  // L3 + R-2：只对**已准入**（会落库）的拒绝做会话关联复核；被窗口抑制的行不读 DB。
+  // 只有「已验签 token + 请求声明 sessionId + Manifest 复核通过」才补会话关联。
   let correlation: RuntimeSessionBinding | null = null;
   let correlationReason: string | null = null;
   if (declaredSessionId) {
@@ -347,27 +386,6 @@ export async function recordRuntimeAudienceDenialAudit(
       delegatedBy: correlation.delegatedBy,
     }
     : actorBase;
-
-  // SEC C3/L4：`resource` 只由服务端模板/常量构成；O-5 只对路径空间无界的拒绝限速。
-  const resource = input.resolution
-    ? endpointAudienceAuditResource(input.resolution)
-    : (boundAuditResource(input.resource ?? input.action) ?? String(input.resource ?? input.action));
-  let aggregation: Record<string, unknown> | null = null;
-  if (input.resolution && isUnboundedAudienceDenialResolution(input.resolution)) {
-    const admission = admitRuntimeAudienceDenialAudit(
-      `${actor.tenantId}\u0000${actor.runtimeIdentity}\u0000${resource}`,
-      { nowSeconds: input.nowSeconds },
-    );
-    if (!admission.allow) return true; // 拒绝已发生；本行被窗口限速抑制（不写库，不抛错）
-    if (admission.suppressedCount > 0) {
-      aggregation = {
-        windowSeconds: admission.windowSeconds,
-        maxRowsPerWindow: admission.maxRowsPerWindow,
-        windowStart: new Date(admission.windowStartSeconds * 1000).toISOString(),
-        suppressedCount: admission.suppressedCount,
-      };
-    }
-  }
 
   // SEC C3/L4 + O-6：`requestUrl` 是攻击者可控输入，写入前脱敏 + 限长。
   const requestUrl = boundAuditUrlDetails(req?.url);
@@ -411,6 +429,8 @@ export async function recordRuntimeAudienceDenialAudit(
         ...(requestUrl
           ? {
             requestUrl: requestUrl.url,
+            // O-2：长度事实（整数）；不含原文，且不受脱敏/截断影响。
+            requestUrlOriginalLength: requestUrl.originalLength,
             ...(requestUrl.truncated ? { requestUrlTruncated: true } : {}),
             ...(requestUrl.queryRedacted ? { requestUrlQueryRedacted: true } : {}),
             ...(requestUrl.queryValuesTruncated ? { requestUrlQueryValueTruncated: true } : {}),

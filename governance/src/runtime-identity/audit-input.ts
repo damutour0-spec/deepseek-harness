@@ -20,6 +20,10 @@
  *     `requestUrlQueryValueTruncated`。策略见契约 §11.7 与本文件常量。
  *   - O-1：`requestId` 以**确定性、非明文**的 `rid_<sha256 前 32 hex>` 落 `details.requestIdTag`
  *     （同一 requestId 恒等，可反查/可关联；明文 requestId 不落库）。见 `auditRequestIdTag`。
+ *   - O-2（2026-12-02）：`details.requestUrlOriginalLength` 记录**原始 URL 长度**（整数，code unit，
+ *     仅长度事实、不含原文），用于区分「600B 被截断」与「12KB 被截断」，不引入新的内容泄露面。
+ *   - R-1（2026-12-02）：限速键的资源维度使用 {@link endpointAudienceAuditThrottleResource}
+ *     （路由模板或常量 `unrouted`，**不含 METHOD**），避免客户端轮换方法放大键数。
  *
  * 纯函数：不做 IO、不读环境变量，便于单测与全局门/路由 PEP 复用。
  */
@@ -98,6 +102,11 @@ export function isSensitiveAuditQueryKey(rawKey: unknown): boolean {
 export interface BoundedAuditUrl {
   /** 已脱敏 / 逐项截断 / 整体截断后的 URL（≤ `maxLength`）。 */
   url: string;
+  /**
+   * O-2：原始 URL 的长度事实（code unit）。取去除首尾空白后的输入长度，**在**去 fragment、
+   * query 脱敏与整体截断**之前**计算；只写整数、不写原文。
+   */
+  originalLength: number;
   /** 整体是否被截断（追加 `…`）→ 调用方写 `details.requestUrlTruncated=true`。 */
   truncated: boolean;
   /** 是否命中敏感 query 键并替换为 `[REDACTED]` → `details.requestUrlQueryRedacted=true`。 */
@@ -160,6 +169,8 @@ export function boundAuditUrlDetails(
   const truncated = rebuilt.length > maxLength;
   return {
     url: truncated ? truncateBounded(rebuilt, maxLength) : rebuilt,
+    // O-2：长度事实基于原始（trim 后）输入，与脱敏/去 fragment/截断后的 `url` 无关。
+    originalLength: trimmed.length,
     truncated,
     queryRedacted: boundedQuery.redacted,
     queryValuesTruncated: boundedQuery.valuesTruncated,
@@ -220,6 +231,21 @@ export function endpointAudienceAuditResource(
   const method = rawMethod || 'UNKNOWN';
   const template = endpointAudienceAuditRouteTemplate(resolution);
   return `${method} ${template ?? ENDPOINT_AUDIENCE_UNROUTED_RESOURCE}`;
+}
+
+/**
+ * R-1（2026-12-02）：审计**限速键**的资源维度，**不含 METHOD**。
+ *
+ * 方法与资源模板共同决定审计 `resource`（取证需要方法），但 HTTP 方法由客户端选择且 Node
+ * 接受任意 token，若把方法计入限速键，同一主体可通过轮换方法把每窗口 20 行的上限放大到
+ * `20 × 方法数`。限速只关心「哪一类无界资源」，因此键里用路由模板或常量 `unrouted`。
+ *
+ * 未路由 / 非规范路径 → `unrouted`；已路由（含未登记）→ 服务端路由模板。
+ */
+export function endpointAudienceAuditThrottleResource(
+  resolution: AudienceResolutionLike | null | undefined,
+): string {
+  return endpointAudienceAuditRouteTemplate(resolution) ?? ENDPOINT_AUDIENCE_UNROUTED_RESOURCE;
 }
 
 /**

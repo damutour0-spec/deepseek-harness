@@ -528,8 +528,9 @@ D2 草案的 S1 是「tenant-a 或单一 Tool 局部 enforce」。当前代码**
 
 - **I5** `RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE` 未纳入生产配置断言（`production-config.ts` 不检查）→ preflight 人工核对；
 - **I2** 声明与路由绑定强度、**I3** 公开前缀精确匹配、**I4** shadow 审计 best-effort 可观测性；
-- **R-1…R-10**（G1-OL 复评）：审计限速上限、DB 读放大、字段覆盖、query 解码失败脱敏等；
-- **O-2** `requestUrlOriginalLength` 未做；**O-7** 414 应用层审计 NOT POSSIBLE；
+- **R-3…R-10**（G1-OL 复评残余）：字段覆盖、query 解码失败脱敏、多副本限速口径等；
+  **R-1**（限速键含 METHOD）与 **R-2**（限速未抑制 L3 DB 读）已于 2026-12-02 修复；
+- **O-2** `requestUrlOriginalLength` 已补（2026-12-02，仅长度事实）；**O-7** 414 应用层审计 NOT POSSIBLE；
 - 生产配置断言不校验 `RUNTIME_IDENTITY_MODE` 本身（拼写错误回退 shadow）→ 依赖 §9 preflight。
 
 ---

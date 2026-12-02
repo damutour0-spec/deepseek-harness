@@ -114,9 +114,12 @@ SEC 观察项与 L3 的处置（只改代码/测试/文档，**拒绝语义与�
 - **O-1**：`details` 先展开调用方字段、服务端事实最后展开；`requestId` 以确定性非明文
   `requestIdTag` 落库（明文不落库）。
 - **O-5**：未路由 / 非规范路径的拒绝按 `(tenant, identity, resource)` 窗口限速（20 行/60s），
-  超限只累加并在下一窗口首行写 `denialAggregation`；**401 不变**。
+  超限只累加并在下一窗口首行写 `denialAggregation`；**401 不变**。2026-12-02 起键中的
+  `resource` 维度**不含 METHOD**（R-1），20 行/60s 为真实每主体上限。
 - **O-6**：`details.requestUrl` 先 query 脱敏/逐项截断再整体截断（≤512），标记齐全；`resource`
   永不含 query。
+- **O-2 / R-2（2026-12-02 补遗）**：新增 `details.requestUrlOriginalLength`（仅长度事实）；
+  L3 会话关联复核移到限速准入之后，被抑制行不再读会话 DB；401/审计语义不变。
 - **O-7**：`maxParamLength` 414 在路由器层发生、应用层钩子不执行 → **应用层审计 NOT POSSIBLE**
   （`frameworkErrors` 会接管全部框架错误并需改变装配方式，未采用）；414 仍照常拒绝。
 
