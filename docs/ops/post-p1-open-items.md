@@ -1,6 +1,8 @@
 # Post-P1 未完成项清单（Open Items）
 
-- 日期：2026-12-01（Asia/Shanghai）
+- 日期：2026-12-01（初版）；**最近更新：2026-12-02（Asia/Shanghai）**
+- 更新摘要（2026-12-02）：四眼两链 **PASS** + E1 身份截图入库；**G-F1 转 `OPEN`**（代码 `FIXED` / SEC `CONDITIONAL` / 未部署）；
+  G-F2 `SEC PASS (code) / PENDING DEPLOY`；新增 **AP-1（`STOP / PREPARED`）**；C1/C4/D1-3/D-H/PG 状态复核**未变**。
 - 口径：本清单只汇总**仍开放/未执行/被阻断**的事项，**不执行任何变更**；`P1 阶段 CLOSED`（2026-11-27）不等于生产准入，生产准入仍为 **`NOT ADMITTED`**。
 - 范围：P1 结项转入的 Post-P1 Actions + 2026-11-30/12-01 新产生的 G1-B / D1-3 / 四眼 / v2 工件事项。
 - 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`、`docs/ops/g-f1-grant-gate-default-failclosed.md`、`docs/ops/g-f2-application-submit-grant-gate.md`。
@@ -17,18 +19,20 @@
 | `DEFERRED` | Human 决定暂缓，暂缓不等于通过 |
 | `OBSERVE` | 仅观察/残余风险，不阻塞、不关闭 |
 | `FIXED` | 代码/测试/文档已完成（生产未部署，不等于生产验收） |
+| `OPEN` | 已登记的缺陷/发现仍未关闭（可同时处于“代码已修复、生产未部署”状态） |
 | `UNKNOWN` | 本次仅文档核对，无法确认生产事实，需复核 |
 
 ## 1. 总览
 
 | ID | 事项 | 状态 | 责任 | 目标/截止 | 主要依赖 |
 |---|---|---|---|---|---|
-| G1B-C1 | `RUNTIME_IDENTITY_MODE=enforce`（G1-B SEC 前置 C1；即 D2 分阶段 enforce） | `NOT RUN` | Human（授权）+ Architect + QA + Manager | 2026-12-12（P1-C4b） | D2 方案批准、部署窗口、身份映射/拒绝路径/回滚演练/审计 |
+| G1B-C1 | `RUNTIME_IDENTITY_MODE=enforce`（G1-B SEC 前置 C1；即 D2 分阶段 enforce） | `PREPARED / NOT RUN`（变更包 v0.1 已就绪，未执行） | Human（授权）+ Architect + QA + Manager | 2026-12-12（P1-C4b） | D2 方案批准、部署窗口、身份映射/拒绝路径/回滚演练/审计；见 `c1-enforce-readiness-package.md` |
 | G1B-C4 | AC7/AC8：生产部署 + `.env.prod` sha/healthz/容器 env 对比、回滚演练、Four-Eye | `NOT RUN` | Human/Ops + QA | 2026-12-12（P1-C4b） | 生产变更授权、维护窗口、回滚演练环境 |
-| FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | `READY / NOT RUN` | Human（窗口）+ `00002018`/`00001509`/`10043051` 三名真人 | 待 Human 定窗（建议 ≤60 分钟） | 两名审批人同时在线、三人独立 SSO 会话、受控窗口 |
-| G-F1 | Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时默认开启（fail-open） | `FIXED / PENDING SEC REVIEW`（代码+测试+文档，2026-12-02；**未部署**） | Developer + SEC | SEC 评审后排部署窗口 | 修复见 `g-f1-grant-gate-default-failclosed.md`；部署与生产 403 探针 NOT RUN |
+| FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | **`PASS`**（服务端两链；2026-12-02；E1 截图已入库，JSON/设备独立性未验证） | 三名真人 + Ops + QA | 已完成 2026-12-02 | 证据 `four-eye-real-acceptance-evidence.md`；**G-F1 仍 OPEN** |
+| G-F1 | Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时默认开启（fail-open） | **`OPEN`**（代码 `FIXED` c46e174 / SEC 复评 `CONDITIONAL` / **未部署**；生产旧镜像仍 fail-open） | Developer + SEC + Ops | 部署窗口需单独授权 | 修复见 `g-f1-grant-gate-default-failclosed.md`，复评 `sec-g-f1-review.md`；关闭=部署后 403 探针+无写入 |
 | G-F2 | Application 提交绕过 `MARKET_GRANT_ENABLED` 间接创建 Grant（G-F1 残余 R-1） | `SEC PASS (code) / PENDING DEPLOY`（SEC 复评 `4baac7e`：代码/测试 PASS，2026-12-02；**未部署**） | Developer + SEC | 与 G-F1 同一部署窗口 | 复评见 `sec-g-f2-review.md`（双层 403、withdraw/subscription 边界、12/12）；部署与生产探针 NOT RUN |
-| D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端 |
+| AP-1 | 生产基线升级（v64 + G-F1 + G-F2；干净候选 `ap1-clean` = `92f05d7`） | `STOP / PREPARED`（Human 2026-12-02 决定先定范围；**未部署/未 push/未改 env**） | Human（重新授权）+ Ops | 待 Human 授权窗口 | `ap-1-scope-analysis.md`、`ap-1-deploy-package.md`、`ap-1-candidate-release.md` |
+| D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端；D1-3-OBS 代码已 `FIXED`（`3cf7b0b`，随 AP-1 捆绑、未部署） |
 | D-H | ERP SSH 口令轮换 + SecretRef 更新 | `NOT RUN` | Human/ERP 管理员 + Manager | 2026-12-12（P1-C4c） | ERP 侧排期、维护窗口、连通性/审计验证 |
 | PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `PREPARED / NOT RUN`（窗口已同意，执行未放行） | Ops + Human | 单独窗口已同意（2026-12-01，时段待定） | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
 | V2-MKT | v2 工件市场链（Listing → Grant → Session → TaskRun/QMS） | `BLOCKED`（按决策 C 暂不完成） | Human（第三名审批人/例外）+ 执行 Agent | 待 Human 另行安排 | 第三名真实 active 审批人；四眼 2 票 + SoD |
@@ -81,17 +85,28 @@
 
 ## 3. 生产准入阻塞项（业务/策略）
 
-### 3.1 FOUR-EYE：真实双人四眼验收（Listing + Grant）
+### 3.1 FOUR-EYE：真实双人四眼验收（Listing + Grant）——`PASS`（服务端两链，2026-12-02）
 
-- **现状**：`READY / NOT RUN`。
-  - 页面：B-full 已于 2026-12-01 交付并部署 `sec-approvals` + `fixture-listing` 两页（e2e 26/26，stub 后端）；真实后端双人投票未执行。
-  - 身份：`10043051`（郑茂）DB 身份/`tenant-a`/两个审批角色已配置；上游企业微信 active 且在可见范围；**本人 SSO 登录仍 `NOT RUN`**。
-    `00001481`（曾宇）为**旧账号**：2026-12-02 已置 `left` 并撤销两个审批角色（users 行与审计保留）。
-  - 审批/窗口：未创建真实验收审批、未投真实票、未开 `MARKET_*`；生产仍 `NOT ADMITTED`。
-- **阻断/依赖**：Human 定受控窗口；两名审批人同时在线；三名真人各自独立设备/会话；`10043051` 首次登录后 `/auth/me` 角色/租户校验通过；窗口负责人执行开/关窗与 `.env.prod` 逐字节恢复。
-- **责任**：Human（窗口/最终验收）；三名真人（00002018 申请人 listing、00001509 申请人 grant、10043051 第二审批人）；ops 执行窗口命令；QA 证据复核。
-- **验收**：按 `four-eye-real-acceptance-card.md` §7 E1–E11 与 §8 PASS 判据；任何一票主体不符/`distinct<2`/申请人自批通过 → FAIL；窗口未按 §4.3 关闭 → BLOCKED。
-- **来源**：`four-eye-real-acceptance-card.md`（§3 已更新为 B-full）、`four-eye-account-10043051.md`、`four-eye-identity-00001481-2026-12-01.md`（旧账号历史）、`b-full-console-four-eye.md` §9、`post-p1-decisions-2026-12-01.md`。
+- **现状：`PASS`（服务端两链事实）**。受控窗口 `2026-12-02 10:39:17–11:21:28 CST`：
+  - Listing：审批 `apr.mx5ixx4b.48a8f17292e649b6` `APPROVED`，`required/received/distinct=2/2/2`，票主体
+    `00001509`+`10043051`，申请人 `00002018` 未投票，`payloadHash=MATCH`；Listing `lst_ea9146dd4dfa4900` 已发布后 `UNLISTED`。
+  - Grant：审批 `apr.mx5jmjan.3504407abfb94405` `APPROVED`，`2/2/2`，票主体 `00002018`+`10043051`，申请人
+    `00001509` 未投票，`payloadHash=MATCH`；Grant `agr.mx5jmjad76099a2bc060` 已 `ACTIVE` 后 `REVOKED`。
+  - 关窗：`.env.prod` 回到基线 `044eb636…`、`BYTE_IDENTICAL=true`、`MARKET_*`=0、容器 gate `UNSET`、
+    Listing 写口 `403 FEATURE_DISABLED`、healthz 200。夹具清理在关窗前完成（审计 1517/1518）。
+- **E1 身份截图（2026-12-02 入库）**：三人身份截图见
+  [`docs/evidence/four-eye-2026-12-02/`](../evidence/four-eye-2026-12-02/README.md)，逐字核对为
+  `00002018`（`admin, mkt-grant-approver`）/ `00001509`（`admin, mkt-listing-reviewer`）/
+  `10043051`（`mkt-listing-reviewer, mkt-grant-approver`），均 `tenant-a`，与配置三方一致。
+  **不足**：`/auth/me` JSON 未入库、「不同设备/会话」未被技术性证明 → E1 记 **截图部分 PASS / JSON 与设备独立性 `NOT VERIFIED`**。
+- **责任**：三名真人（`00002018` Listing 申请人 / Grant 审批人；`00001509` Grant 申请人 / Listing 审批人；
+  `10043051` 两链第二审批人）；Ops 开/关窗；QA 证据复核。本 Agent 未创建审批、未投票、未代签。
+- **残余/未覆盖**：负向路径（同人第二票 `409`、申请人自批 `403`、nonce 复用）、`REJECT`、分页、withdraw **NOT RUN**；
+  审计无 `allowed=f` DENY 行；**G-F1 仍 `OPEN`**（关窗后 Grant 写口 fail-open，探针未返回 403，见 §4.3）。
+- **不等于准入**：四眼 `PASS` 只证明两链治理流程可执行，**不构成**生产准入（§7）。
+- **来源**：[`four-eye-real-acceptance-evidence.md`](./four-eye-real-acceptance-evidence.md) §1–§10；
+  [`four-eye-real-acceptance-card.md`](./four-eye-real-acceptance-card.md) §7/§8；
+  [`four-eye-window-plan-a-2026-12-02.md`](./four-eye-window-plan-a-2026-12-02.md)；E1 证据包 README。
 
 ### 3.2 D1-3-PROD：相关性阈值 + 证据不足拒答的生产启用
 
@@ -124,9 +139,11 @@
 - **验收**：轮换台账（只记 sha256 前 12 位）、变更前后 `.env.prod` sha/行数、healthz、连接/读写验证、回滚点；如确认已轮换，补“已轮换”证据并关闭。
 - **来源**：`pg-password-rotation-runbook.md`（v0.3，只读核对，含 OBS-1/OBS-2）；本次 T4 文档核对（**无执行证据**）；`云服务器部署-C方案-2026-11-17.md`（口令要求）、`验收环境准备-2026-11-16.md`（仅本地示例）。
 
-### 4.3 G-F1：Grant 写口空值默认开启（fail-closed 修复，PENDING SEC REVIEW）
+### 4.3 G-F1：Grant 写口空值默认开启（fail-closed 修复）——`OPEN`（代码 `FIXED` / SEC `CONDITIONAL` / 未部署）
 
-- **现状**：`FIXED / PENDING SEC REVIEW`（2026-12-02）。代码、测试、文档已完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**。
+- **现状：`OPEN`**（2026-12-02）。代码、测试、文档已完成并复评（`sec-g-f1-review.md`：代码 PASS、总体 `CONDITIONAL`）；
+  **未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**。生产旧镜像 `sha256:1e01f243…` 仍为 fail-open，故 finding **不可关闭**；
+  关闭条件 = 部署修复镜像 + 生产双写口 403 探针 + 无写入证据（`sec-g-f1-review.md` §10）。
 - **原问题**：四眼关窗后 `MARKET_GRANT_ENABLED` 为 `UNSET`，旧 `isMarketGrantEnabled()` 对空值返回 `true`，`POST /api/v1/market/agent-grants` 两次探针以 `400 IDEMPOTENCY_KEY_REQUIRED` / `400 GRANT_VERSION_REQUIRED` 越过写门，未返回 `403 FEATURE_DISABLED`（`four-eye-real-acceptance-evidence.md` §9）。
 - **修复**：`isMarketGrantEnabled()` 空值/空串/空白 → `false`（fail-closed）；仅显式 `true|1|on|yes` 开启，`false|0|off|no` 及任意不可识别值关闭，别名 `market.grant.enabled` 同口径。五个 Grant 写路由（create/submit/revoke/expire/activate）在鉴权与请求体校验之前返回 `403 FEATURE_DISABLED`；GET 读路径不受影响；Listing gate（`MARKET_LISTING_ENABLED`）行为不变。
 - **兼容性**：升级后「未设置 = 关闭」（旧行为「未设置 = 开启」）。已显式写 `MARKET_GRANT_ENABLED=true` 的窗口脚本/`.env.prod` 不受影响；未显式配置的环境写口自动关闭，即修复目的。回滚代码会恢复 fail-open；若回滚且不重新部署修复，必须显式设置 `MARKET_GRANT_ENABLED=false` 才能冻结写口。
@@ -162,6 +179,9 @@
 - **测试 Release**：`rel.1796089372559`（v2）仍 `ACTIVE`（测试 Release）；未用于生产准入；如需下线按状态机 `pause/supersede`，不删除审批/审计。
 - **保留 policy**：`policy#13`（tenant-a 最小 KNOWLEDGE allow）仍保留；2026-11-30/12-01 的最终状态均为 `policy=1`。到期复核时按 P1-C6 口径判断是否属于需撤销的“放行 policy”，**不得**直接 SQL 删除，走治理流程并留审计。
 - **保留测试资产**（至 2026-12-31）：4 个 `UNLISTED` Listing、若干 `REVOKED` Grant、已终止 Session/TaskRun、6 条 `STALE` test-seed 审批（`invalid_reason=TEST_FIXTURE`）等，详见 `p1-retained-test-assets-registry.md`。
+- **四眼验收对象（2026-12-02，新增）**：Listing `lst_ea9146dd4dfa4900` `UNLISTED`、Grant `agr.mx5jmjad76099a2bc060` `REVOKED`、
+  两审批 `apr.mx5ixx4b…`/`apr.mx5jmjan…` `APPROVED` 与 4 条决策、`authz_log` 1500–1518 **全部保留**；
+  关联 Session/Subscription 各 0 行。明细见 `p1-retained-test-assets-registry.md` §8。
 - **责任**：Manager(lead)/lead + QA（2026-12-31 到期复核）；Ops/Human（审批过期后 Listing 处置）；审批/审计**不硬删**。
 - **来源**：`p1-ba-kd-v2-activation.md` §4.4/§7；`post-p1-decisions-2026-12-01.md`；`p1-retained-test-assets-registry.md`。
 
@@ -194,17 +214,32 @@
 
 ### 5.6 P1-C6：测试资产到期复核
 
-- **现状**：`NOT RUN`（未到期）。保留期限至 2026-12-31。
+- **现状**：`NOT RUN`（未到期）。保留期限至 2026-12-31；登记范围为 `p1-retained-test-assets-registry.md` §1–§5 与 **§8 四眼验收对象**（Listing `UNLISTED`、Grant `REVOKED`、审批/决策/审计保留）。
 - **验收**：无 `ACTIVE` Grant / 无 `PUBLISHED` Listing / 无放行 policy；审批/审计保留；过期 Session 与无效配置按治理流程清理。
 - **责任**：Manager(lead) 组织；lead 执行；QA 独立复核。
 - **来源**：`p1-retained-test-assets-registry.md` §7；`post-p1-task-cards.md` P1-C6。
+
+### 5.7 AP-1：生产基线升级（v64 + G-F1 + G-F2）——`STOP / PREPARED`
+
+- **现状**：`STOP`（Human 2026-12-02 决定：先确认发布范围与干净候选，再做 B0）。**未部署、未迁移生产、未改
+  `.env.prod`/compose/容器 env、未切任何 gate、未 push 镜像、未连接生产库**。
+- **范围事实**：生产真实基线是 `2ff2b67`（镜像 `1e01f243…`），到 HEAD 共 42 个提交、7 个 governance 代码提交；
+  获批仅 D3 `54fb132` + G-F1 `c46e174` + G-F2 `4baac7e`，未批 4 个（G1-B×2、G1-OL、D1-3-OBS）→ 从 `4baac7e` 构建会**捆绑**未批提交。
+- **干净候选**：`ap1-clean` = `92f05d7`（父 `4baac7e`，逐字节 revert 4 个未批提交），`governance/` tree `6e359d28…`；
+  相对 `2ff2b67` 仅 15 个文件（v64 + G-F1 + G-F2）；`tsc` 0、目标回归 82/82、runtime 76/76；本地镜像 `sha256:61875d75…`（**未 push**）。
+  候选是**新 SHA**，采用需重新授权，不能当作 `4baac7e` 的替代品直接部署。
+- **备份/恢复**：B0 `ap1-b0-20261202T045549Z`（dump `9,621,215 B`、sha256 `362ad573…`、7 表快照、SHA 全 OK）；
+  R1（`pg_restore -l`）与 R2（隔离 PG16 全量恢复）已在操作端本地 **PASS**；生产主机恢复路径/B1–B3 **NOT RUN**。
+- **责任/依赖**：Human（重新授权范围 + 窗口）；Ops/执行 Agent（B1–B3、部署、探针）；QA（恢复/回滚复核）。
+- **来源**：[`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)、[`ap-1-deploy-package.md`](./ap-1-deploy-package.md)、
+  [`ap-1-candidate-release.md`](./ap-1-candidate-release.md)。
 
 ## 6. B-full 保留项（不阻塞页面使用，但影响验收口径）
 
 | 项 | 现状 | 影响/处置 |
 |---|---|---|
-| 真实后端双人投票 | `NOT RUN` | 需受控窗口 + 两名真人 SSO；e2e 第二票由 stub 置位，不算真实投票 |
-| 真实 Listing/Grant 写 | `NOT RUN` | 部署后未调用写接口；真实链见 FOUR-EYE / V2-MKT |
+| 真实后端双人投票 | `PASS`（2026-12-02 四眼两链） | 不再是缺口；负向路径（409/403/nonce）仍 `NOT RUN`，见 §3.1 |
+| 真实 Listing/Grant 写 | `PASS`（2026-12-02 四眼两链） | 测试夹具已处置；生产准入仍 `NOT ADMITTED` |
 | REJECT 真实后端行为 | `NOT RUN` | 仅单测覆盖请求体/理由长度；真实后端未提交驳回 |
 | 审批列表分页 | 固定 `limit=100` | >100 条需按状态/租户收窄；无“加载更多” |
 | withdraw（撤回） | 未提供入口 | 后端 `SEC_APPROVAL_WITHDRAW_ENABLED` 默认关 |
@@ -217,5 +252,6 @@
 ## 7. 与生产准入的关系（必须一起读）
 
 1. 以上任何一项完成都**不自动**构成生产准入；生产准入仍由 Human 按变更单/验收证据单独批准。
-2. `P1 阶段 CLOSED`、G1-B 代码 SIGNED、B-full 页面交付、v2 节点激活 PASS，均**不能**替代真实四眼、enforce、D1-3 生产启用或 PG/D-H 加固。
+2. `P1 阶段 CLOSED`、G1-B 代码 SIGNED、B-full 页面交付、**四眼两链 PASS**、v2 节点激活 PASS，均**不能**替代
+   enforce、D1-3 生产启用或 PG/D-H 加固；四眼 PASS 只覆盖治理审批流程本身。
 3. 关闭本清单中的某项时，必须同时更新对应证据文档与本文件的“状态/证据”列；不得只改状态不改证据。

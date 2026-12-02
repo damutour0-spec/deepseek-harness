@@ -3,8 +3,8 @@
 > 维护规则：新增 Ops 报告/任务卡后在此登记；本索引是任务卡、生产操作证据与未完成项的入口。
 > 保留期限：P1 验收期证据至少保留至 **2026-12-31**（或 Human 另行指定）；测试资产处置见
 > [`p1-retained-test-assets-registry.md`](p1-retained-test-assets-registry.md)。
-> 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-01；状态以此为准，
-> 历史文档中的“待执行”不自动等于当前状态）。
+> 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-01 初版，**2026-12-02 更新**：四眼 PASS、
+> G-F1 OPEN、G-F2 待部署、AP-1 STOP；状态以此为准，历史文档中的“待执行”不自动等于当前状态）。
 
 ## Post-P1：2026-12-02
 
@@ -20,6 +20,8 @@
 | 2026-12-02 | [g-f1-grant-gate-default-failclosed.md](g-f1-grant-gate-default-failclosed.md) | **G-F1 修复（FIXED / PENDING SEC REVIEW，未部署）**：`isMarketGrantEnabled()` 空值改 fail-closed（仅显式 true 开启）；五写路由默认 `403 FEATURE_DISABLED`、读路径与 Listing gate 不变；调用点审查（含 Application 间接写 Grant 残余）、兼容/部署/回滚、测试证据与 NOT RUN |
 | 2026-12-02 | [g-f2-application-submit-grant-gate.md](g-f2-application-submit-grant-gate.md) | **G-F2 修复（FIXED / PENDING DEPLOY，未部署）**：`submitApplication` 与 HTTP submit 路由接入同一 `isMarketGrantEnabled()` gate（空/非法/显式 false → `403 FEATURE_DISABLED`，先于鉴权/请求体/Idempotency-Key）；草稿/读/撤回/订阅回填边界；调用点全审查（5 Grant 写路由 + Application 间接写 + withdraw/project/subscription）；修复 four-eye 双票夹具，`p1-mkt-application` 12/12、`market-grant` 16/16、`p1-mkt-subscription` 15/15、`tsc` 0 |
 | 2026-12-02 | [four-eye-account-10043051.md](four-eye-account-10043051.md) | **四眼第三审批人账号改派 `00001481`（旧）→ `10043051`（郑茂）**：事务化 SQL（sha `3262d8c0…`）、DB 前后状态（新账号 active/tenant-a default/两角色/无 admin；旧账号 `left`/无角色/users 行保留）、`authz_log` id 1498/1499、上游企微只读核对、遗留审批 `apr.mx41brqz…` 已过期（TTL）但 DB 行仍 PENDING、未创建审批/未投票、真实 SSO NOT RUN |
+| 2026-12-02 | [four-eye-real-acceptance-evidence.md](four-eye-real-acceptance-evidence.md) | **真实四眼验收证据（两链 `PASS`）**：Listing/Grant 审批均 `APPROVED`、`2/2/2`、申请人未投票、`payloadHash=MATCH`、审计 1500–1518；`PUBLISHED`→`UNLISTED`、`ACTIVE`→`REVOKED`；关窗回基线 `044eb636…`、写口 403；**E1 三人身份截图入库（§1.1）**；**G-F1 仍 `OPEN`**；负向路径/E1 JSON **NOT RUN** |
+| 2026-12-02 | [../evidence/four-eye-2026-12-02/README.md](../evidence/four-eye-2026-12-02/README.md) | **E1 三人身份截图包**：`00002018` 刘国良 / `00001509` 黄国庆 / `10043051` 郑茂；逐字节复制 + `SHA256SUMS.txt` + 身份行逐字转录；**不含 `/auth/me` JSON，设备/会话独立性未证明** |
 
 ## Post-P1：2026-12-01
 
@@ -70,7 +72,7 @@
 | 2026-11-27 | [d2-rit-enforce-staged-plan.md](d2-rit-enforce-staged-plan.md) | **D2 RIT enforce 分阶段方案 v0.1**（S0 shadow → S1 tenant-a/单一 Tool → S3 全局；未执行切换） |
 | 2026-11-27 | [d3-acceptance-tenant-config-plan.md](d3-acceptance-tenant-config-plan.md) | **D3 验收租户配置方案 v0.1**（仅 tenant-a `required=true`；优先级/影响面/回滚；**实现已落地**见 `d3-tenant-config-implementation.md`，生产未应用） |
 | 2026-11-27 | [post-p1-http-enforce-deferred.md](post-p1-http-enforce-deferred.md) | **HTTP resolve 入口 + PEP enforce 验收（DEFERRED）**（保持 shadow；不阻塞 C1） |
-| 2026-11-27 | [p1-retained-test-assets-registry.md](p1-retained-test-assets-registry.md) | **保留测试资产登记**（Listing/Grant/Session/审批；保留至 2026-12-31；处置/复核责任） |
+| 2026-11-27 | [p1-retained-test-assets-registry.md](p1-retained-test-assets-registry.md) | **保留测试资产登记**（Listing/Grant/Session/审批；保留至 2026-12-31；处置/复核责任；**2026-12-02 增补 §8 四眼验收对象**：Listing `UNLISTED`、Grant `REVOKED`、审批/决策/审计保留） |
 
 ## P1 执行与证据（2026-11-26 ~ 2026-11-27）
 
