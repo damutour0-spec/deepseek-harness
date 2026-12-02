@@ -27,7 +27,7 @@
 | G1B-C4 | AC7/AC8：生产部署 + `.env.prod` sha/healthz/容器 env 对比、回滚演练、Four-Eye | `NOT RUN` | Human/Ops + QA | 2026-12-12（P1-C4b） | 生产变更授权、维护窗口、回滚演练环境 |
 | FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | `READY / NOT RUN` | Human（窗口）+ `00002018`/`00001509`/`10043051` 三名真人 | 待 Human 定窗（建议 ≤60 分钟） | 两名审批人同时在线、三人独立 SSO 会话、受控窗口 |
 | G-F1 | Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时默认开启（fail-open） | `FIXED / PENDING SEC REVIEW`（代码+测试+文档，2026-12-02；**未部署**） | Developer + SEC | SEC 评审后排部署窗口 | 修复见 `g-f1-grant-gate-default-failclosed.md`；部署与生产 403 探针 NOT RUN |
-| G-F2 | Application 提交绕过 `MARKET_GRANT_ENABLED` 间接创建 Grant（G-F1 残余 R-1） | `FIXED / PENDING DEPLOY`（代码+测试+文档，2026-12-02；**未部署**） | Developer + SEC | 与 G-F1 同一部署窗口 | 修复见 `g-f2-application-submit-grant-gate.md`；HTTP+服务双层 403、`p1-mkt-application` 12/12；部署与生产探针 NOT RUN |
+| G-F2 | Application 提交绕过 `MARKET_GRANT_ENABLED` 间接创建 Grant（G-F1 残余 R-1） | `SEC PASS (code) / PENDING DEPLOY`（SEC 复评 `4baac7e`：代码/测试 PASS，2026-12-02；**未部署**） | Developer + SEC | 与 G-F1 同一部署窗口 | 复评见 `sec-g-f2-review.md`（双层 403、withdraw/subscription 边界、12/12）；部署与生产探针 NOT RUN |
 | D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端 |
 | D-H | ERP SSH 口令轮换 + SecretRef 更新 | `NOT RUN` | Human/ERP 管理员 + Manager | 2026-12-12（P1-C4c） | ERP 侧排期、维护窗口、连通性/审计验证 |
 | PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `PREPARED / NOT RUN`（窗口已同意，执行未放行） | Ops + Human | 单独窗口已同意（2026-12-01，时段待定） | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
@@ -134,9 +134,9 @@
 - **证据**：`g-f1-grant-gate-default-failclosed.md`；`governance/test/market-grant.test.mjs` 新增 G-F1 用例；`tsc -p tsconfig.json --noEmit`=0，`market-grant` 16/16、`market-listing` 11/11、`p1-mkt-subscription` 15/15；`p1-mkt-application` 9/11（2 项 pre-existing 失败，已由 G-F2 的 four-eye 夹具修复转绿为 12/12）。
 - **来源**：`four-eye-real-acceptance-evidence.md` §9/§10；G-F1 修复卡文档。
 
-### 4.4 G-F2：Application 提交接入 Grant 写口 gate（FIXED / PENDING DEPLOY）
+### 4.4 G-F2：Application 提交接入 Grant 写口 gate（SEC PASS (code) / PENDING DEPLOY）
 
-- **现状**：`FIXED / PENDING DEPLOY`（2026-12-02）。代码、测试、文档已完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**。
+- **现状**：`SEC PASS (code) / PENDING DEPLOY`（2026-12-02，SEC 独立复评 `4baac7e`）。代码、测试、文档已完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**。复评结论：代码/测试 PASS，总体 CONDITIONAL（生产未部署，旧镜像仍 fail-open）；关闭条件见 `sec-g-f2-review.md` §9。
 - **原问题**：G-F1（`c46e174`）只冻结 `/api/v1/market/agent-grants` 五写路由；P1-6 `POST /api/v1/market/applications/{id}/submit` 在同一事务内 `createGrantInTx` + `submitGrantInTx`，只受 `MARKET_APPLICATION_ENABLED`（默认开启）约束，关窗后仍可产生 `PENDING_APPROVAL` Grant 行与 SEC 审批（非提权，但绕过「Grant 写口冻结」；SEC `sec-g-f1-review.md` §6 R-1 / Medium）。
 - **修复（SEC 建议 G-F2-a）**：`submitApplication` 在写入/开事务前调用 `isMarketGrantEnabled()`（空/非法→false，仅显式 `true|1|on|yes`→true）；HTTP submit 路由在鉴权/请求体/`Idempotency-Key` 校验之前先检查同一 gate。关闭时 **`403 FEATURE_DISABLED`**（`details.gate=market.grant.enabled`、`details.operation=market.application.submit`），无 Grant/审批/outbox 落库；不新增独立 Application gate。
 - **边界**：Application 草稿创建、GET 读路径、撤回（PENDING→REJECTED）、投影补偿、Subscription 反向回填 `subscription_id` 不受 Grant gate 影响；如需连 Application 写口一并冻结，关窗脚本仍应显式设 `MARKET_APPLICATION_ENABLED=false`（SEC §6.3）。
