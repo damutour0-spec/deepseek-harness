@@ -229,21 +229,21 @@ bash d-h-erp-ssh-rotation-check.sh --phase preflight
 
 （脚本可从仓库 `deploy/` 拷贝/直接运行；只读，不修改任何东西。）
 
-通过标准：`RESULT=PASS`，且至少包含：
+通过标准：`RESULT=PASS`，且至少包含（键名与脚本实际输出一致）：
 
 ```text
 CONTAINER_STATE=running
-SECRET_MOUNT_RO=1
+CHECK[mount.secrets_ro]=PASS
 SECRET_MODE=600
 SECRET_OWNER=root:root
-SECRET_JSON_VALID=1
-SECRET_USER_MATCH=1
+NODE_SECRET_VALID=1
+NODE_SECRET_USER_OK=1
 ENV_WRITE_BACKEND=ssh-program
 ENV_SECRET_REF=file:/run/secrets/erp-ssh.json
 ENV_PLAINTEXT_SENTINEL=absent
-HOST_KEY_PIN_MATCH=1
-SSH_PROBE=ok (hostname=erp, fglrun=/u1/genero/fgl/bin/fglrun)
-ORACLE_READ=ok
+CHECK[host_key.pin_match]=PASS
+CHECK[ssh.probe]=PASS   (NODE_SSH_HOSTNAME=erp, NODE_SSH_FGLRUN=1)
+CHECK[oracle.read]=PASS (NODE_ORACLE_READ=ok)
 ```
 
 任一项 FAIL → **停止**，不要进入 Step 1；先修复（读路径/容器/pin/网络）。
