@@ -1,5 +1,11 @@
 # SEC 独立复评：G1-OL（L3 / O-1 / O-5 / O-6 / O-7）
 
+> **复查后状态（2026-12-02）**：本报告 §6 的 **R-1**（限速键含 METHOD）、**R-2**（限速未抑制
+> L3 会话 DB 读）与上轮建议 **O-2**（`requestUrlOriginalLength`）已在独立整改分支修复并复跑；
+> 本报告结论保留为 2026-12-01 复评时点。最新口径见
+> [`g1-b-endpoint-audience-registry.md`](./g1-b-endpoint-audience-registry.md) §12.9 与契约
+> [`phase2-p1-runtime-identity-audit.md`](../contracts/phase2-p1-runtime-identity-audit.md) §11.7.6。
+
 - 复评类型：Security Engineering Review（Human 授权的**观察项整改复评**，只读：仅代码/测试审查与证据复核）
 - 复评对象：commit `2c73c65`（`feat(sec): G1-OL close L3/O-1/O-5/O-6/O-7 - audience denial audit correlation and bounds`），父提交 `9247283`
 - 复评基线：复评时 HEAD = `ac4e485`（`2c73c65` 之上两个 docs-only 提交：`cd12536`、`ac4e485`；`governance/` 内容与 `2c73c65` 一致，见 §8）

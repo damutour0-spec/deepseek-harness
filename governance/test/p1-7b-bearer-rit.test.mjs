@@ -371,6 +371,8 @@ test('G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校
   assert.equal(typeof l4.requestUrl, 'string');
   assert.ok(l4.requestUrl.length <= RUNTIME_AUDIT_URL_MAX_LENGTH, 'requestUrl must be bounded');
   assert.equal(l4.requestUrlTruncated, true);
+  // O-2：长度事实与截断后 URL 解耦，生产装配下也应等于原始 req.url 长度。
+  assert.equal(l4.requestUrlOriginalLength, longUrl.length);
   // G1-OL / O-1：requestId 明文不落库，但以确定性非明文 tag 可关联。
   assert.match(String(l4.requestIdTag ?? ''), /^rid_[0-9a-f]{32}$/);
 
