@@ -215,6 +215,8 @@ DB status:     PENDING（未跑 sweep，未改状态）
 
 结论：**已过期（EXPIRED by TTL），但 DB 行状态仍为 `PENDING`（未持久化）**。
 
+> 09:57:17 CST 复核：`expired=t`，`overdue_by=00:11:56`；DB 行仍为 `PENDING`（仍未跑 sweep）。
+
 读投影/决策口径（`governance/src/sec-approvals.ts` 只读核对）：
 
 - `GET /api/v1/approvals?status=PENDING` 只返回 `status='PENDING' AND expires_at > now()`（第 979 行），因此该行**不会**出现在 PENDING 列表；
@@ -280,8 +282,8 @@ COMMIT;
 
 | 路径 | 内容 |
 |---|---|
-| `/tmp/four-eye-provision-10043051.sql` | 实际执行 SQL（sha `3262d8c0…`） |
-| `/tmp/05-postcheck.sql` | 执行后只读复核查询 |
+| `/opt/eaagp/evidence/four-eye-account-change-20261202T015004Z/` | 证据目录：执行 SQL 副本（sha 一致）、`04-precheck.sql`、`05-postcheck.sql`、`06-final-check.sql`、`post-check.log`（09:57 CST 复核）、`sha256.txt`、`README.txt` |
+| `/opt/eaagp/evidence/four-eye-account-change-20261202T015004Z/four-eye-provision-10043051.sql` | 实际执行 SQL（sha `3262d8c0…`，与仓库文件一致） |
 
 仓库（本提交）：
 
