@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     EAAGP AP-1 真实 SSO 只读探针（G-F1 五写 + G-F2 submit）。
@@ -39,7 +39,8 @@
 param(
     [string]$BrowserPath = '',
     [ValidateRange(60, 3600)][int]$LoginTimeoutSec = 600,
-    [ValidateRange(5, 120)][int]$RequestTimeoutSec = 20
+    [ValidateRange(5, 120)][int]$RequestTimeoutSec = 20,
+    [string]$EvidenceDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,7 +68,9 @@ $Probes = @(
 # 路径与运行状态
 # ---------------------------------------------------------------------------
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$EvidenceDir = Join-Path $RepoRoot 'docs/ops/evidence/ap1-real-sso'
+if ([string]::IsNullOrWhiteSpace($EvidenceDir)) {
+    $EvidenceDir = Join-Path $RepoRoot 'docs/ops/evidence/ap1-real-sso'
+}
 
 $script:StartedAt = (Get-Date).ToUniversalTime()
 $script:Stage = 'init'
