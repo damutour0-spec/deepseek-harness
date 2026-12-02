@@ -80,7 +80,7 @@
 | 构建命令 | `docker compose --env-file .env.prod -f docker-compose.prod.yml build governance` |
 | 构建耗时 | 22 s（`05:59:11Z`→`05:59:33Z`，rc=0） |
 | 新镜像 ID | `sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51` |
-| 新镜像 Created / Size | `2026-12-02T13:59:32+08:00` / `92,781,687 B` |
+| 新镜像 Created / Size | `2026-12-02T13:59:32+08:00` / inspect `.Size` `92,781,687 B`（`docker images` 显示 390 MB；旧镜像 inspect `.Size` `92,775,954 B`，同基线） |
 | 产物预检（一次性容器） | `tenant-config.js` 存在、G-F2 gate 文案存在、`audience-registry.js` **不存在（candidate 预期）**、无工作区泄漏文件 → `ARTIFACTS_OK` |
 | 源备份 | `/opt/eaagp/governance.bak-ap1-20261202T055745Z`（`root:root 755`，331 MB，含原 `.pgdata*` 等全部旧内容） |
 | 旧镜像回滚 tag | `deploy-governance:pre-ap1` → `sha256:1e01f243…` |
