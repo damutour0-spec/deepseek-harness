@@ -10,6 +10,7 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-02 | [sec-g-f1-review.md](sec-g-f1-review.md) | **G-F1（`c46e174`）SEC 独立复评：CONDITIONAL** — 代码修复 PASS（判定矩阵、五写路由 403 先于路由级授权/字段校验、读路径与 Listing gate 不变）；复跑 `market-grant` 16/16、`market-listing` 11/11、`p1-mkt-subscription` 15/15、`tsc` 0、`p1-mkt-application` 9/11（父提交 `c46e174^` 同样 9/11，pre-existing 已证）；**生产未部署、G-F2 Application 间接写 Grant 未裁决** → 允许进入部署验证（§10 条件）、**不得关闭 G-F1、不构成 Enforce**；残余 R-1…R-6 |
 | 2026-12-02 | [g-f1-grant-gate-default-failclosed.md](g-f1-grant-gate-default-failclosed.md) | **G-F1 修复（FIXED / PENDING SEC REVIEW，未部署）**：`isMarketGrantEnabled()` 空值改 fail-closed（仅显式 true 开启）；五写路由默认 `403 FEATURE_DISABLED`、读路径与 Listing gate 不变；调用点审查（含 Application 间接写 Grant 残余）、兼容/部署/回滚、测试证据与 NOT RUN |
 | 2026-12-02 | [four-eye-account-10043051.md](four-eye-account-10043051.md) | **四眼第三审批人账号改派 `00001481`（旧）→ `10043051`（郑茂）**：事务化 SQL（sha `3262d8c0…`）、DB 前后状态（新账号 active/tenant-a default/两角色/无 admin；旧账号 `left`/无角色/users 行保留）、`authz_log` id 1498/1499、上游企微只读核对、遗留审批 `apr.mx41brqz…` 已过期（TTL）但 DB 行仍 PENDING、未创建审批/未投票、真实 SSO NOT RUN |
 
