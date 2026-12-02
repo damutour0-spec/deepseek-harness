@@ -4,10 +4,13 @@
 - 受控窗口：2026-12-02 10:39:17 CST 开（`20261202T023917Z`），11:21:28 CST 关（`20261202T032128Z`）
 - 执行：EAAGP 执行 Agent（Human/Manager 授权）；**本 Agent 未创建审批、未投票、未代签**
 - 环境：`10.0.6.185`；`deploy-governance-1`（镜像 `sha256:1e01f243bba4aef0a5a627885e46a52fc9fef556ea487d19f44c298681279490`）、`deploy-postgres-1`（`mfg_governance`）
-- 结论：**两链服务端事实 PASS**；关窗按基线完成，Listing 写口 403；**Grant 写口登记 OPEN FINDING G-F1**（见 §9）；生产准入仍 **NOT ADMITTED**
+- 结论：**两链服务端事实 PASS**（2026-12-02）；关窗按基线完成，Listing 写口 403；**Grant 写口登记 OPEN FINDING G-F1**（见 §9）；生产准入仍 **NOT ADMITTED**
 - 服务器证据：`/opt/eaagp/evidence/four-eye-real-acceptance/20261202T023917Z/`（`SHA256SUMS.final`）
+- 本地证据：三人身份截图 [`docs/evidence/four-eye-2026-12-02/`](../evidence/four-eye-2026-12-02/README.md)（E1 截图部分，2026-12-02 入库）
 
-> **证据边界**：本文件复核的是数据库、审计与 API/容器事实。两票的 `decision_source=API`，与 Console/API 投票一致；本次只读复核**未**重新验证三名真人的 `/auth/me` 截屏或 SSO 会话（不在本证据包内）。
+> **证据边界**：本文件 §1–§8 复核的是数据库、审计与 API/容器事实。两票的 `decision_source=API`，与 Console/API 投票一致。
+> 三名真人的身份**截图**已于 2026-12-02 补充入库（§1.1）；但 `/auth/me` JSON 未入库，**不同设备/会话互异未被技术性证明**；
+> 负向路径与审批 UI 交互仍未复验（§10）。
 > 夹具清理由 ops 在容器内用短期 JWT 执行（不打印 token），审计 actor 为 `00002018`（下架）与 `00001509`（撤销）；这是**收尾动作，不是审批或投票**。
 
 ## 1. 结论
@@ -23,6 +26,26 @@
 | 业务对象 | `lst_ea9146dd4dfa4900` `PUBLISHED` | `agr.mx5jmjad76099a2bc060` `ACTIVE` |
 | 最终夹具处置 | `UNLISTED` | `REVOKED` |
 | 审批/决策/审计保留 | 是 | 是 |
+
+## 1.1 E1 三人身份截图（2026-12-02 补充入库）
+
+| 账号 | 姓名（映射来源见下） | 截图文件（sha256） | 截图中 `roles=` | 与配置一致性 |
+|---|---|---|---|---|
+| `00002018` | 刘国良 | [`e1-auth-me-00002018.webp`](../evidence/four-eye-2026-12-02/e1-auth-me-00002018.webp)（`e530c181088089ba188c079fbfb4d42b60771d0ea1580183a96e2d9bf49baed1`） | `admin, mkt-grant-approver` | 一致 |
+| `00001509` | 黄国庆 | [`e1-auth-me-00001509.webp`](../evidence/four-eye-2026-12-02/e1-auth-me-00001509.webp)（`e81ac1b76a79766e93bfa9cd2761e4a617a5d3bd7a623110fb160e2fcce71aaa`） | `admin, mkt-listing-reviewer` | 一致 |
+| `10043051` | 郑茂 | [`e1-auth-me-10043051.webp`](../evidence/four-eye-2026-12-02/e1-auth-me-10043051.webp)（`f900180fcc6295874d43925ea439b3e99e088b2d7551de6c0d41ae99157810d3`） | `mkt-listing-reviewer, mkt-grant-approver` | 一致（无 `admin`） |
+
+- **页面**：Console「岗位与发布 → SEC 双票审批」（`SEC FOUR-EYES / APPROVALS`）；三张身份行均为
+  「当前身份（只读，来自 `/auth/me`）」，租户 `tenant-a`；身份行全文逐字转录见证据包 README §2。
+- **时间**：截图内**无系统时间戳**；附件入库 mtime 为 `2026-12-02 10:25:33`（`00002018`）与
+  `10:30:43`（`10043051`、`00001509`）CST，均早于开窗 `10:39:17`。截图时间只能以该 mtime 与服务器审计/窗口记录为锚。
+- **三重核对**：截图 `roles` ↔ `users`/角色表 ↔ [`four-eye-sso-readiness.md`](./four-eye-sso-readiness.md) §2 配置，
+  三方一致；**姓名不由截图证明**——截图只显示账号 ID，姓名来自 `users` 表与企业微信 `user/get` 只读核对
+  （[`four-eye-account-10043051.md`](./four-eye-account-10043051.md)、
+  [`four-eye-identity-00001481-2026-12-01.md`](./four-eye-identity-00001481-2026-12-01.md)）。
+- **边界（不得过度声明）**：三张截图的计数卡与列表均为 `0` /「没有匹配的审批」，**无审批或投票痕迹**，
+  因此本包**不是** E2–E9 的证据；`/auth/me` JSON 未入库，「不同设备/会话」未被技术性证明。
+  E1 结论记为 **截图部分 PASS / JSON 与设备独立性 `NOT VERIFIED`**。
 
 ## 2. Listing 链
 
@@ -150,6 +173,10 @@
 | `window-open/` | 开窗日志、sha 账本、容器启动日志 |
 | `SHA256SUMS.final` | 以上文件逐文件 sha256 |
 
+**本地补充证据（不在服务器目录内）**：三人身份截图
+[`docs/evidence/four-eye-2026-12-02/`](../evidence/four-eye-2026-12-02/README.md)，
+含 3 个 `.webp`（逐字节复制自聊天附件对象库，未重编码）+ `SHA256SUMS.txt` + README，对应 §1.1（E1）。
+
 ## 9. OPEN FINDING G-F1：Grant 写口 UNSET 时默认开启
 
 已部署 `/app/dist/market/grant.js` 的 `isMarketGrantEnabled()` 对空值返回 `true`（注释明示“默认开启写作”）；`isMarketListingEnabled()` 对空值返回 `false`。
@@ -157,10 +184,13 @@
 - 关窗后 `MARKET_GRANT_ENABLED` 已 UNSET，但 `POST /api/v1/market/agent-grants` 两次探针分别为 `400 IDEMPOTENCY_KEY_REQUIRED`、`400 GRANT_VERSION_REQUIRED`，均**越过 gate**，未返回 `403 FEATURE_DISABLED`。
 - 定性：既有 fail-open 默认，**非本次窗口引入**；无 SEC `APPROVED` 时 Grant 不生效，但授权真人仍可产生 Grant 草稿。
 - 决策（2026-12-02，Human/Manager）：**保留基线 `044eb636…`，不改为显式 false**；登记为 OPEN FINDING。
+- **当前状态：`OPEN`**（代码 `FIXED` / SEC 独立复评 `CONDITIONAL` / **未部署**）。生产旧镜像 `sha256:1e01f243…`
+  仍为 fail-open，因此本 finding **不可关闭**；关闭条件 = 部署修复镜像 + 生产双写口 403 探针 + 无写入证据
+  （[`sec-g-f1-review.md`](./sec-g-f1-review.md) §10）。
 - **2026-12-02 代码修复（未部署）**：`isMarketGrantEnabled()` 空值改 fail-closed（仅显式 `true|1|on|yes` 开启），
   五个 Grant 写路由在默认状态下返回 `403 FEATURE_DISABLED`，读路径与 Listing gate 不变；单测/tsc 证据见
-  [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)。状态 `FIXED / PENDING SEC REVIEW`
-  （`post-p1-open-items.md` §4.3）；部署与生产探针 **NOT RUN**。
+  [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)。
+  部署与生产探针 **NOT RUN**（`post-p1-open-items.md` §4.3）。
 - 建议（需单独授权，不在本次执行）：
   1. 代码修复卡：`isMarketGrantEnabled()` 空值改 fail-closed，补单测，重建镜像；修复前任何“Grant 写口冻结”必须显式 `MARKET_GRANT_ENABLED=false` 并接受 sha 变更。（2026-12-02 已修复，**未部署**）
   2. 或基线显式化卡：`.env.prod` 增加 `MARKET_GRANT_ENABLED=false`，生成新基线并重取证。
@@ -170,20 +200,23 @@
 
 1. 负向未执行：同一人第二票 `409 APPROVAL_SECOND_APPROVER_REQUIRED`、申请人自批 `403 APPROVAL_SOD_VIOLATION`、nonce 复用拒绝——**NOT RUN**；本次审计无 `allowed=f` 的 DENY 行。
 2. `REJECT` 真实后端路径、审批列表分页、withdraw：**NOT RUN**。
-3. 三名真人 `/auth/me` 截屏与独立设备/会话证据：**不在本证据包**，本次未复核。
+3. 三名真人身份截图已入库（§1.1）；但 `/auth/me` JSON、独立设备/会话互异、审批 UI 交互仍 **NOT VERIFIED / NOT RUN**。
 4. 生产准入：**NOT ADMITTED**，未改变。
-5. G-F1 修复：代码/测试/文档完成（2026-12-02），**部署与生产 403 探针 NOT RUN**；Grant 写口冻结的窗口级验证仍需单独授权。
+5. G-F1 修复：代码/测试/文档完成（2026-12-02），SEC 复评 `CONDITIONAL`；**部署与生产 403 探针 NOT RUN**，finding 保持 `OPEN`；Grant 写口冻结的窗口级验证仍需单独授权。
 
 ## 11. 回滚与后续
 
 - 窗口回滚已执行（§6）；备份文件保留，可按 [`four-eye-window-plan-a-2026-12-02.md`](./four-eye-window-plan-a-2026-12-02.md) §4.2 重新开窗。
 - 本次不改代码、不重建镜像，无代码回滚项；镜像仍为 `sha256:1e01f243…`。
 - 夹具处置为单向：Listing 无 relist、Grant 已 `REVOKED`，不重开；审批/决策/审计按证据保留。
-- 后续卡：G-F1 fail-closed 修复（优先）；可选“关窗双写口断言 + 夹具清理 CLI”运维改进卡。
+- 后续卡：G-F1 部署验证（优先，代码已修复待部署）；可选“关窗双写口断言 + 夹具清理 CLI”运维改进卡。
 
 ## 12. 关联文档
 
 - 任务卡：[`four-eye-real-acceptance-card.md`](./four-eye-real-acceptance-card.md)
+- E1 身份截图包：[`docs/evidence/four-eye-2026-12-02/README.md`](../evidence/four-eye-2026-12-02/README.md)
+- SSO 身份就绪：[`four-eye-sso-readiness.md`](./four-eye-sso-readiness.md)
+- 保留资产登记：[`p1-retained-test-assets-registry.md`](./p1-retained-test-assets-registry.md)
 - 窗口计划：[`four-eye-window-plan-a-2026-12-02.md`](./four-eye-window-plan-a-2026-12-02.md)
 - 第三审批人账号：[`four-eye-account-10043051.md`](./four-eye-account-10043051.md)
 - B-full Console 交付：[`b-full-console-four-eye.md`](./b-full-console-four-eye.md)
