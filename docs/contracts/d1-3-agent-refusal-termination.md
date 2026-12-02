@@ -1,7 +1,7 @@
 # D1-3 Agent / UI 终止性拒答契约
 
-- 版本：**v1.0**（2026-12-01）
-- 状态：**契约冻结（服务端字段已实现并有测试）**；Agent/UI 实现与消费方契约测试 **NOT RUN**，生产 gate **仍默认关闭**。
+- 版本：**v1.0**（2026-12-01；2026-12-02 补充消费方实现状态，语义未变）
+- 状态：**契约冻结（服务端字段已实现并有测试）**；Console/Agent 消费方守卫与展示组件已实现并有契约测试（2026-12-02），页面/Agent 运行时接线 **NOT RUN**，生产 gate **仍默认关闭**。
 - 适用对象：调用 `POST /api/v1/runtime/resolve`（`kind=KNOWLEDGE_SEARCH`）的 Agent、工作流编排、节点程序、Console/前端页面，以及任何二次封装该响应的中间层。
 - 上位契约：[`phase2-p1-manifest-knowledge-context.md`](./phase2-p1-manifest-knowledge-context.md) §4（响应/审计字段）；策略与校准：[`p1-d1-3-relevance-refusal.md`](../ops/p1-d1-3-relevance-refusal.md)；生产评审输入：[`d1-3-production-review-package.md`](../ops/d1-3-production-review-package.md) §4。本文是该评审包 §4 的**规范化消费方契约**。
 
@@ -103,14 +103,17 @@ REFUSED ──✕──> 自动重试 / 换参 / 换资产 / 补全 / ANSWERED
 
 ## 7. 消费方验收清单（生产启用前必须全部有测试）
 
-- [ ] 收到 REFUSED 后不再以任何参数组合自动调用 resolve；
-- [ ] 不生成任何基于记忆/上下文/候选 metadata 的答案（可用禁用模型或断言输出不得包含候选 `sourceRef` 的方式测试）；
-- [ ] UI 渲染独立「证据不足」状态，而非成功/空答案/系统错误；
-- [ ] UI 展示 `dataComplete=false`、`limitations` 与 `refusal.reason/policyVersion/threshold/score`；
-- [ ] UI 不展示候选正文、不把候选来源当引用；
-- [ ] `PROVIDER_DENIED` / `KNOWLEDGE_ACCESS_DENIED` / `KNOWLEDGE_PROVIDER_UNAVAILABLE` 与「证据不足」分别展示；
-- [ ] 5xx 重试路径参数不变，且不会把 5xx 重试逻辑用于 REFUSED；
-- [ ] `invalidConfig` 非空时写入日志/监控（不展示给用户）。
+> 2026-12-02 状态：`[x]` 项由 [`console/src/lib/runtimeRefusal.test.ts`](../../console/src/lib/runtimeRefusal.test.ts)（8 用例）与 [`KnowledgeRefusalNotice.test.tsx`](../../console/src/components/runtime/KnowledgeRefusalNotice.test.tsx)（3 用例）覆盖；**页面/Agent 运行时接线仍 NOT RUN**（`[ ]`）。
+
+- [x] 收到 REFUSED 后不再以任何参数组合自动调用 resolve；
+- [x] 不生成任何基于记忆/上下文/候选 metadata 的答案（可用禁用模型或断言输出不得包含候选 `sourceRef` 的方式测试）；
+- [x] UI 渲染独立「证据不足」状态，而非成功/空答案/系统错误；
+- [x] UI 展示 `dataComplete=false`、`limitations` 与 `refusal.reason/policyVersion/threshold/score`；
+- [x] UI 不展示候选正文、不把候选来源当引用；
+- [x] `PROVIDER_DENIED` / `KNOWLEDGE_ACCESS_DENIED` / `KNOWLEDGE_PROVIDER_UNAVAILABLE` 与「证据不足」分别展示；
+- [x] 5xx 重试路径参数不变，且不会把 5xx 重试逻辑用于 REFUSED；
+- [x] `invalidConfig` 非空时写入日志/监控（不展示给用户）；
+- [ ] Console/Agent 运行时页面已接入上述守卫与组件（**NOT RUN**，当前无 Runtime Resolve 页面）。
 
 > 上述为**消费方**验收项；服务端字段与拒答语义的验收见 `p1-d1-3-relevance-gate`（10/10）与 `p1-runtime-resolve`（35/35）。
 
@@ -125,3 +128,4 @@ REFUSED ──✕──> 自动重试 / 换参 / 换资产 / 补全 / ANSWERED
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1.0 | 2026-12-01 | 首版：把生产评审包 §4 固化为 Agent/UI 可验收的终止性契约；补充 `invalidConfig` 可观测性消费要求与验收清单 |
+| v1.0（实现补充） | 2026-12-02 | 消费方守卫 `console/src/lib/runtimeRefusal.ts` + 展示组件 `KnowledgeRefusalNotice.tsx` + 11 个契约/组件测试；§7 勾选已覆盖项，页面接线仍 NOT RUN；语义未变 |
