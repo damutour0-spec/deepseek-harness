@@ -6,6 +6,12 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-01；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-02
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-02 | [four-eye-account-10043051.md](four-eye-account-10043051.md) | **四眼第三审批人账号改派 `00001481`（旧）→ `10043051`（郑茂）**：事务化 SQL（sha `3262d8c0…`）、DB 前后状态（新账号 active/tenant-a default/两角色/无 admin；旧账号 `left`/无角色/users 行保留）、`authz_log` id 1498/1499、上游企微只读核对、遗留审批 `apr.mx41brqz…` 已过期（TTL）但 DB 行仍 PENDING、未创建审批/未投票、真实 SSO NOT RUN |
+
 ## Post-P1：2026-12-01
 
 | 日期 | 文档 | 内容 |
@@ -19,7 +25,7 @@
 | 2026-12-01 | [four-eye-sso-readiness.md](four-eye-sso-readiness.md) | **真实四眼三人 SSO 就绪检查（T5，只读）**：三人 DB 身份/tenant-a/角色与企微可见范围均就绪；`/auth/wecom/login` 302；Console 两页在线但无 URL 路由、未登录仅数据页跳 SSO；实际登录/投票 NOT RUN；遗留 PENDING 审批需窗口前规避 |
 | 2026-12-01 | [post-p1-open-items.md](post-p1-open-items.md) | **Post-P1 未完成项清单**（C1/C4、真实四眼、D1-3 生产、D-H、PG 口令、v2 市场链、O-1/5/6/7、残留夹具、P1-C3/C4a/C5/C6；责任/依赖/状态） |
 | 2026-12-01 | [four-eye-real-acceptance-card.md](four-eye-real-acceptance-card.md) | **真实四眼验收任务卡**（§3 已更新：B-full 已交付，默认页面点击；保留旧“无 UI”事实为历史注记；E1–E11、开/关窗、回滚；真实投票 **NOT RUN**） |
-| 2026-12-01 | [four-eye-identity-00001481-2026-12-01.md](four-eye-identity-00001481-2026-12-01.md) | **00001481 身份/角色配置证据**（users active + tenant-a default + listing-reviewer/grant-approver，无 admin；上游企业微信 active；本人 SSO 待完成） |
+| 2026-12-01 | [four-eye-identity-00001481-2026-12-01.md](four-eye-identity-00001481-2026-12-01.md) | **`00001481` 身份/角色配置证据（2026-12-01 历史；该账号自 2026-12-02 起为旧账号）**：users active + tenant-a default + listing-reviewer/grant-approver，无 admin；上游企业微信 active；本人 SSO 待完成。当前账号见 [four-eye-account-10043051.md](four-eye-account-10043051.md) |
 | 2026-12-01 | [b-full-console-four-eye.md](b-full-console-four-eye.md) | **B-full 交付**：Console SEC 双票审批页 + 固定夹具 Listing 页（`sec-approvals` / `fixture-listing`；vitest 208、浏览器 e2e 26/26、静态部署、回滚包；真实双人投票 NOT RUN） |
 | 2026-12-01 | [b-full-console-four-eye-evidence.json](b-full-console-four-eye-evidence.json) | B-full e2e 逐项断言与 API 调用序列（stub 后端，E0；入库 JSON） |
 | 2026-12-01 | [post-p1-decisions-2026-12-01.md](post-p1-decisions-2026-12-01.md) | **Post-P1 决策**：残留夹具等自然过期（A）；v2 市场链暂不完成（C）；C1/C4 维持 shadow，属 D2 独立授权 |

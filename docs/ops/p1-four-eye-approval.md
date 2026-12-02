@@ -10,6 +10,9 @@
   真实四眼执行卡见 [`four-eye-real-acceptance-card.md`](./four-eye-real-acceptance-card.md)，身份证据见
   [`four-eye-identity-00001481-2026-12-01.md`](./four-eye-identity-00001481-2026-12-01.md)。
   **仍未创建审批、未投票、未开窗；真实双人四眼仍为 NOT RUN。**
+- **2026-12-02 账号改派**：Human 授权第三审批人由 `00001481`（旧）改为 `10043051`（郑茂）。
+  DB 已迁移（`10043051` = tenant-a default + 两个审批角色，无 admin；`00001481` = `left` + 无角色，users 行保留）；
+  证据见 [`four-eye-account-10043051.md`](./four-eye-account-10043051.md)。**仍未创建审批、未投票。**
 
 ## 1. 结论摘要
 

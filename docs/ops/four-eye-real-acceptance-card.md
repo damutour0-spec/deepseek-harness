@@ -2,12 +2,18 @@
 
 - 卡状态：**READY — NOT RUN**
 - 日期：2026-12-01（Asia/Shanghai）
-- 授权：Human（新人员 `00001481` 用于真实四眼验收准备；**不创建审批、不代替投票、不绕过 SoD**）
+- 授权：Human（**2026-12-02 改派：第三审批人由 `00001481`（旧）改为 `10043051`（新）**；**不创建审批、不代替投票、不绕过 SoD**）
 - 环境：`10.0.6.185`；`deploy-governance-1`（image `sha256:1e01f243…`）、`deploy-postgres-1`（`mfg_governance`）
-- 身份前置：[`four-eye-identity-00001481-2026-12-01.md`](./four-eye-identity-00001481-2026-12-01.md)
+- 身份前置：[`four-eye-account-10043051.md`](./four-eye-account-10043051.md)（当前账号）；旧账号历史证据 [`four-eye-identity-00001481-2026-12-01.md`](./four-eye-identity-00001481-2026-12-01.md)
 - UI 前置：**B-full 已交付** SEC 双票审批页 + 固定夹具 Listing 页，见 [`b-full-console-four-eye.md`](./b-full-console-four-eye.md)（§3）
 - 执行前置：Human 确认受控窗口与两名审批人同时在线；三名真人各自独立 SSO 会话
 - 生产准入：**未改变，仍 `NOT ADMITTED`**
+
+> **2026-12-02 账号改派**：Human 授权第三审批人由 `00001481`（曾宇，**旧账号**）改为
+> `10043051`（郑茂，新账号）。DB 与上游只读核对见 [`four-eye-account-10043051.md`](./four-eye-account-10043051.md)：
+> `10043051` = `tenant-a` default + `mkt-listing-reviewer`/`mkt-grant-approver`（无 admin）；
+> `00001481` 已置 `left` 并撤销两个审批角色（users 行与审计保留）。本卡以下内容已按新账号更新；
+> 文中 `00001481` 仅作为**旧账号历史**出现。
 
 > **2026-12-01 更新（B-full）**：Console 已具备 `sec-approvals`（SEC 双票审批）与 `fixture-listing`
 > （Listing 固定夹具）两个页面并部署到线上；本卡默认执行方式由「模式 A 的 DevTools 脚本」改为
@@ -26,32 +32,32 @@
 |---|---|---|---|---|---|
 | `00002018` | 刘国良 | tenant-a（default） | `admin`、`mkt-grant-approver` | **申请人**（创建/提交/发布） | **审批人 1** |
 | `00001509` | 黄国庆 | tenant-a（default） | `admin`、`mkt-listing-reviewer` | **审批人 1** | **申请人**（创建/提交/激活） |
-| `00001481` | 曾宇 | tenant-a（default） | `mkt-listing-reviewer`、`mkt-grant-approver` | **审批人 2** | **审批人 2** |
+| `10043051` | 郑茂 | tenant-a（default） | `mkt-listing-reviewer`、`mkt-grant-approver` | **审批人 2** | **审批人 2** |
 
-`00001481` **没有** `admin`：只能审批，不能创建 Listing/Grant。这是有意的最小权限。
+`10043051` **没有** `admin`：只能审批，不能创建 Listing/Grant。这是有意的最小权限。
 
 ### 1.1 SoD 校核
 
 | 流程 | 申请人 | 审批人 A | 审批人 B | 申请人是否在审批人内 | 两票是否不同主体 |
 |---|---|---|---|---|---|
-| Listing | `00002018` | `00001509` | `00001481` | 否 | 是 |
-| Grant | `00001509` | `00002018` | `00001481` | 否 | 是 |
+| Listing | `00002018` | `00001509` | `10043051` | 否 | 是 |
+| Grant | `00001509` | `00002018` | `10043051` | 否 | 是 |
 
 - 四眼计数：`market-listing-review` / `market-agent-grant` 均为 `requiredApproverCount=2`（已部署 image 只读核对）。
 - 同一人第二票：服务端 `409 APPROVAL_SECOND_APPROVER_REQUIRED`；申请人自批：`403 APPROVAL_SOD_VIOLATION`。
-- `00001481` 在两条流程中只做审批，从不当申请人；`00002018`/`00001509` 互为对方流程的申请人/审批人。
+- `10043051` 在两条流程中只做审批，从不当申请人；`00002018`/`00001509` 互为对方流程的申请人/审批人。
 
 ## 2. 登录与身份前提
 
 1. 生产登录是**企业微信 OAuth2 SSO**：`/auth/wecom/login` → 企业微信授权 → `/auth/wecom/callback` →
    HttpOnly `mfg_token` cookie。没有本地密码或 CAS。
-2. `00001481` 上游账号**已存在且 active**（`曾宇`、`status=1`、部门 `3515`），部门链
-   `3515 → 777 → 766 → 7 → 192 → 1`，应用可见部门含 `192`；`redirect_domain=eaagp.lcetron.com:4433`。
-   详见身份证据 §6。
-3. DB 映射已建：`users(00001481, active)` + `user_tenants(tenant-a, default)` +
+2. `10043051` 上游账号**已存在且 active**（`郑茂`、`status=1`、部门 `778`），部门链
+   `778 → 777 → 766 → 7 → 192 → 1`，应用可见部门含 `192`；`redirect_domain=eaagp.lcetron.com:4433`。
+   详见 [`four-eye-account-10043051.md`](./four-eye-account-10043051.md) §6。
+3. DB 映射已建：`users(10043051, active)` + `user_tenants(tenant-a, default)` +
    `role_assignment(mkt-listing-reviewer, mkt-grant-approver, tenant-a)`。
-4. **实际登录仍需曾宇本人完成**：本卡不代登、不签发其 JWT、不共享会话。首次登录后先验证
-   `GET /auth/me` 返回 `userId=00001481`、`tenantIds=["tenant-a"]`、`roles` 含两个审批角色。
+4. **实际登录仍需郑茂本人完成**：本卡不代登、不签发其 JWT、不共享会话。首次登录后先验证
+   `GET /auth/me` 返回 `userId=10043051`、`tenantIds=["tenant-a"]`、`roles` 含两个审批角色。
 5. 两名审批人必须在**不同设备或不同浏览器 profile** 中各自登录；不得共用账号/会话/Cookie。
 6. 每个操作人先截屏 `/auth/me`（含 userId 与时间），再执行本卡的对应动作。
 
@@ -76,7 +82,7 @@
 | 未覆盖 | 真实后端双人投票、真实 Listing/Grant 写、受控窗口仍 **NOT RUN**；e2e 第二票由 stub 置位，不是真人投票（交付文档 §9） |
 
 因此本卡默认按 **模式 B（页面点击）** 执行：三名真人各自 SSO 登录 → `00002018` 在「Listing 固定夹具」
-创建并提交 → `00001509` 与 `00001481` 在「SEC 双票审批」各投一票 → `00002018` 回夹具页发布 → Grant 仍在
+创建并提交 → `00001509` 与 `10043051` 在「SEC 双票审批」各投一票 → `00002018` 回夹具页发布 → Grant 仍在
 既有 UsageGrant/申请页创建并提交，审批在 SEC 页完成，激活回 UsageGrant 页。
 
 ### 3.2 历史注记（2026-12-01T03:30:07Z 之前，保留原事实）
@@ -129,7 +135,7 @@
 | governance image | `sha256:1e01f243bba4aef0a5a627885e46a52fc9fef556ea487d19f44c298681279490` |
 | healthz | 200 |
 | 四眼注册表 | listing=2、grant=2、subscribe=1 |
-| 活跃人类身份 | 3（`00001481/00001509/00002018`） |
+| 活跃人类身份 | 3（`10043051/00001509/00002018`） |
 
 若 sha 与基线不同：停止，先由 Human 确认当前 `.env.prod` 是否被其它窗口修改，再重新记录基线；不要覆盖别人的窗口。
 
@@ -174,7 +180,7 @@ docker exec deploy-governance-1 printenv MARKET_LISTING_ENABLED || echo UNSET
 docker exec deploy-governance-1 printenv MARKET_GRANT_ENABLED || echo UNSET
 ```
 
-关窗写口探针（由 `00001481` 在其自己的会话执行，**不产生数据**）：
+关窗写口探针（由 `10043051` 在其自己的会话执行，**不产生数据**）：
 
 ```js
 // 期望 HTTP 403 {"error":{"code":"FEATURE_DISABLED",...}}
@@ -192,7 +198,7 @@ console.log(r.status, await r.text());
 - 已产生的 Listing/Grant/审批**不删除、不改写**；保留为证据，按 §9 处置。
 - 若窗口超过预定时间（建议 ≤ 60 分钟）仍未完成：关窗，记录未完成步骤，重新约时间。
 
-## 5. Listing 链（申请人 `00002018`；审批人 `00001509` + `00001481`）
+## 5. Listing 链（申请人 `00002018`；审批人 `00001509` + `10043051`）
 
 > 模式 B（默认）：L1/L4 在「Listing 固定夹具」页点击，L2/L3 在「SEC 双票审批」页点击；下表 API 是
 > 同一动作的服务端契约，用于核对响应，不要求操作人手写请求。模式 A 的脚本见附录 A。
@@ -206,14 +212,14 @@ console.log(r.status, await r.text());
 | L2 | `00001509` | 第 1 票 APPROVE | `decision-nonce` → `decide` | `200`；`PENDING`；`1/2`；`distinctApprovers=1`；`pendingCode=APPROVAL_SECOND_APPROVER_REQUIRED` |
 | L2N | `00001509`（可选） | 同一人再投一票 | `decision-nonce` | `409 APPROVAL_SECOND_APPROVER_REQUIRED`（不消费 nonce） |
 | L2S | `00002018`（可选） | 申请人自批 | `decide` | `403 APPROVAL_SOD_VIOLATION`（拒绝审计） |
-| L3 | `00001481` | 第 2 票 APPROVE | `decision-nonce` → `decide` | `200`；`APPROVED`；`2/2`；`distinctApprovers=2`；`activationState=ACTIVATION_PENDING` |
+| L3 | `10043051` | 第 2 票 APPROVE | `decision-nonce` → `decide` | `200`；`APPROVED`；`2/2`；`distinctApprovers=2`；`activationState=ACTIVATION_PENDING` |
 | L4 | `00002018` | 发布 Listing | `POST /api/v1/market/listings/{id}/publish` | `200`；Listing `PUBLISHED` |
 | L5 | `00002018` | 交付 Grant 锚点 | — | 把 `listingId`、`revisionNo`、`revisionDigest`、`listingTitle` 交给 `00001509` |
 
 要点：
 
 - L2N/L2S 是**可选的负例**；做了会留下 DENY 审计，属预期证据。不做也不影响 L3。
-- L3 必须由**不同的人**（`00001481`）且不是申请人；服务端按 `lower(btrim(approver_id))` 去重。
+- L3 必须由**不同的人**（`10043051`）且不是申请人；服务端按 `lower(btrim(approver_id))` 去重。
 - L4 只能由申请人/管理角色执行；必须在 Listing 审批 `APPROVED` 后。
 - 当前没有 `PUBLISHED` Listing（历史测试 Listing 均 `IN_REVIEW`/`UNLISTED`），所以 Grant 必须等本条 Listing 发布。
 
@@ -245,10 +251,10 @@ SELECT id, user_id, resource, action, allowed, when_ts
   FROM authz_log WHERE resource = 'market:listing:<listing_id>' ORDER BY id;
 ```
 
-期望：`status=APPROVED`；两条 `APPROVE`，`approver_id` 恰为 `00001509`、`00001481`；`distinct_approvers=2`；
+期望：`status=APPROVED`；两条 `APPROVE`，`approver_id` 恰为 `00001509`、`10043051`；`distinct_approvers=2`；
 `requester_principal_id=00002018`；Listing 状态 `PUBLISHED`。
 
-## 6. Grant 链（申请人 `00001509`；审批人 `00002018` + `00001481`）
+## 6. Grant 链（申请人 `00001509`；审批人 `00002018` + `10043051`）
 
 > 模式 B（默认）：G1/G4 在既有 UsageGrant/申请页完成，G2/G3 在「SEC 双票审批」页点击；Grant 的创建与激活
 > 尚未并入 B-full 新页（交付文档 §2、§9），不要据此认为 Grant 全链都已页面化。
@@ -260,7 +266,7 @@ SELECT id, user_id, resource, action, allowed, when_ts
 | G0 | `00001509` | 确认本人会话 | `GET /auth/me` | `userId=00001509`；roles 含 admin / listing-reviewer |
 | G1 | `00001509` | 从 PUBLISHED Listing 创建 Grant + 提交 | `POST /api/v1/market/agent-grants` → `POST …/{grantId}/submit` | `201` 创建；`202` 提交；返回 `approvalId`，requester=`00001509`，`requiredApproverCount=2` |
 | G2 | `00002018` | 第 1 票 APPROVE | `decision-nonce` → `decide` | `200`；`PENDING`；`1/2`；`pendingCode=APPROVAL_SECOND_APPROVER_REQUIRED` |
-| G3 | `00001481` | 第 2 票 APPROVE | `decision-nonce` → `decide` | `200`；`APPROVED`；`2/2`；`distinctApprovers=2` |
+| G3 | `10043051` | 第 2 票 APPROVE | `decision-nonce` → `decide` | `200`；`APPROVED`；`2/2`；`distinctApprovers=2` |
 | G4 | `00001509` | 激活 Grant | `POST /api/v1/market/agent-grants/{grantId}/activate` | `200`；Grant `ACTIVE`；审批保持 `APPROVED`（activationState 以 DB 为准） |
 | G5 | `00001509` | 交付证据 | — | 保存 Grant 详情、审批详情、两票 JSON |
 
@@ -295,7 +301,7 @@ SELECT id, user_id, resource, action, allowed, when_ts
  ORDER BY id;
 ```
 
-期望：Grant 审批 `APPROVED`，两票 `00002018` + `00001481`，`distinct_approvers=2`，申请人 `00001509`；
+期望：Grant 审批 `APPROVED`，两票 `00002018` + `10043051`，`distinct_approvers=2`，申请人 `00001509`；
 Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`（含 `APPROVAL_PARTIALLY_APPROVED` /
 `APPROVAL_DECIDED`）、`mkt.grant.manage`（`GRANT_ACTIVATED`）。
 
@@ -303,7 +309,7 @@ Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`
 
 | # | 证据 | 形式 | 通过标准 |
 |---|---|---|---|
-| E1 | 三人的 `/auth/me` | 截屏 + JSON | 分别显示 `00002018`/`00001509`/`00001481`，不同设备/会话 |
+| E1 | 三人的 `/auth/me` | 截屏 + JSON | 分别显示 `00002018`/`00001509`/`10043051`，不同设备/会话 |
 | E2 | Listing 创建/提交响应 | 截屏/日志 | `201`/`202`；`approvalId`；`requiredApproverCount=2`；requester=`00002018` |
 | E3 | Listing 两票响应 | 截屏/日志 | 第 1 票 `1/2` + `pendingCode`；第 2 票 `2/2` + `APPROVED` |
 | E4 | Listing 审批 DB 事实 | SQL 输出 | `status=APPROVED`；`distinct_approvers=2`；两 `approver_id` 不同 |
@@ -315,16 +321,16 @@ Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`
 | E10 | 窗口关闭 | 命令输出 | `.env.prod` sha 与基线一致、`BYTE_IDENTICAL=true`、`MARKET_*`=0、容器开关 `UNSET`、写口 `403 FEATURE_DISABLED` |
 | E11 | 原始日志目录 | 服务器路径 | `/opt/eaagp/evidence/four-eye-real-acceptance/<TS>/` 下完整 |
 
-建议的文件命名：`listing-create.json`、`listing-vote-00001509.json`、`listing-vote-00001481.json`、
-`listing-approval.sql.txt`、`grant-create.json`、`grant-vote-00002018.json`、`grant-vote-00001481.json`、
+建议的文件命名：`listing-create.json`、`listing-vote-00001509.json`、`listing-vote-10043051.json`、
+`listing-approval.sql.txt`、`grant-create.json`、`grant-vote-00002018.json`、`grant-vote-10043051.json`、
 `grant-approval.sql.txt`、`window-open.log`、`window-close.log`。
 
 ## 8. 通过 / 失败判据
 
 **PASS 必须同时满足：**
 
-1. Listing：审批 `APPROVED`、`distinct_approvers=2`、两票主体恰为 `00001509` + `00001481`、申请人 `00002018` 未投票；Listing `PUBLISHED`。
-2. Grant：审批 `APPROVED`、`distinct_approvers=2`、两票主体恰为 `00002018` + `00001481`、申请人 `00001509` 未投票；Grant `ACTIVE`。
+1. Listing：审批 `APPROVED`、`distinct_approvers=2`、两票主体恰为 `00001509` + `10043051`、申请人 `00002018` 未投票；Listing `PUBLISHED`。
+2. Grant：审批 `APPROVED`、`distinct_approvers=2`、两票主体恰为 `00002018` + `10043051`、申请人 `00001509` 未投票；Grant `ACTIVE`。
 3. 没有第三人投票、没有同一人两票、没有申请人自批通过（负例只会得到 403/409）。
 4. 没有 Agent 创建的审批、没有 Agent 代签的票（证据里每个 `approver_id` 都对应一个真人会话）。
 5. 窗口关闭后 `.env.prod` 与基线逐字节一致、两 gate 为 `UNSET`、写口 `403 FEATURE_DISABLED`、healthz 200。
@@ -352,7 +358,7 @@ Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`
 
 ### 9.3 身份回滚（仅取消验收时）
 
-见身份证据 §7：撤销两个角色 + tenant 成员；是否 `status='left'` 由 Human 决定；保留 `authz_log`。
+见 [`four-eye-account-10043051.md`](./four-eye-account-10043051.md) §11：回退角色与状态；是否彻底停用由 Human 决定；保留 `authz_log`。
 
 ### 9.4 代码/镜像回滚
 
@@ -360,11 +366,12 @@ Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`
 
 ## 10. NOT RUN / 开放项
 
-1. 真实登录（`00001481`）、四眼投票、窗口开启：**均未执行**（B-full 页面已就绪，不等于已投票）。
+1. 真实登录（`10043051`）、四眼投票、窗口开启：**均未执行**（B-full 页面已就绪，不等于已投票）。
 2. B-full 页面已交付（§3）；真实后端双人投票/Listing 发布/Grant 激活仍 `NOT RUN`，需 Human 开窗并安排两名审批人同时在线。
    页面层未覆盖：审批列表分页、withdraw、REJECT 真实后端演练（见交付文档 §9）。
-3. 原 `apr.mx41brqz.6d4616746a5343db`（PENDING 1/2，`expires_at=2026-12-02T01:45:20Z`）不是本卡证据；
-   不复用、不补票，按 `post-p1-decisions-2026-12-01.md` 决策 A 等其自然过期。
+3. 原 `apr.mx41brqz.6d4616746a5343db`（`expires_at=2026-12-02T01:45:20Z`，09:45:20 CST）不是本卡证据；
+   按 TTL **已于 2026-12-02 过期**（09:50 CST 复核：超期 4m58s；DB `status` 仍 PENDING，读投影按 EXPIRED 处理）。
+   不复用、不补票、不跑 sweep；窗口内禁止对它投票。
 4. 两名审批人同时在线的时间窗未定；建议 ≤60 分钟。
 5. 生产准入未改变（`NOT ADMITTED`）。
 
@@ -384,7 +391,7 @@ Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`
 })();
 ```
 
-期望：`userId` 是自己的工号；`tenantIds` 含 `tenant-a`；`00001481` 的 `roles` 含两个审批角色。
+期望：`userId` 是自己的工号；`tenantIds` 含 `tenant-a`；`10043051` 的 `roles` 含两个审批角色。
 
 ### A1. Listing 创建 + 提交（仅 `00002018`）
 
@@ -449,7 +456,7 @@ Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`
 })();
 ```
 
-### A2. 投一票（`00001509` 和 `00001481` 各自执行；一票一次）
+### A2. 投一票（`00001509` 和 `10043051` 各自执行；一票一次）
 
 ```js
 (async () => {
@@ -577,12 +584,12 @@ Grant `ACTIVE`；审计含 `sec.approval.request`、两次 `sec.approval.decide`
 })();
 ```
 
-### A6. 关窗写口探针（仅 `00001481`，窗口关闭后）
+### A6. 关窗写口探针（仅 `10043051`，窗口关闭后）
 
 ```js
 (async () => {
   const me = await (await fetch('/auth/me', { credentials: 'same-origin' })).json();
-  if (me.userId !== '00001481') throw new Error('wrong session');
+  if (me.userId !== '10043051') throw new Error('wrong session');
   const r = await fetch('/api/v1/market/listings', {
     method: 'POST', credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },

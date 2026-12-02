@@ -25,7 +25,7 @@
 |---|---|---|---|---|---|
 | G1B-C1 | `RUNTIME_IDENTITY_MODE=enforce`（G1-B SEC 前置 C1；即 D2 分阶段 enforce） | `NOT RUN` | Human（授权）+ Architect + QA + Manager | 2026-12-12（P1-C4b） | D2 方案批准、部署窗口、身份映射/拒绝路径/回滚演练/审计 |
 | G1B-C4 | AC7/AC8：生产部署 + `.env.prod` sha/healthz/容器 env 对比、回滚演练、Four-Eye | `NOT RUN` | Human/Ops + QA | 2026-12-12（P1-C4b） | 生产变更授权、维护窗口、回滚演练环境 |
-| FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | `READY / NOT RUN` | Human（窗口）+ `00002018`/`00001509`/`00001481` 三名真人 | 待 Human 定窗（建议 ≤60 分钟） | 两名审批人同时在线、三人独立 SSO 会话、受控窗口 |
+| FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | `READY / NOT RUN` | Human（窗口）+ `00002018`/`00001509`/`10043051` 三名真人 | 待 Human 定窗（建议 ≤60 分钟） | 两名审批人同时在线、三人独立 SSO 会话、受控窗口 |
 | D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端 |
 | D-H | ERP SSH 口令轮换 + SecretRef 更新 | `NOT RUN` | Human/ERP 管理员 + Manager | 2026-12-12（P1-C4c） | ERP 侧排期、维护窗口、连通性/审计验证 |
 | PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `PREPARED / NOT RUN`（窗口已同意，执行未放行） | Ops + Human | 单独窗口已同意（2026-12-01，时段待定） | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
@@ -83,12 +83,13 @@
 
 - **现状**：`READY / NOT RUN`。
   - 页面：B-full 已于 2026-12-01 交付并部署 `sec-approvals` + `fixture-listing` 两页（e2e 26/26，stub 后端）；真实后端双人投票未执行。
-  - 身份：`00001481`（曾宇）DB 身份/`tenant-a`/两个审批角色已配置；上游企业微信 active 且在可见范围；**本人 SSO 登录仍 `NOT RUN`**。
+  - 身份：`10043051`（郑茂）DB 身份/`tenant-a`/两个审批角色已配置；上游企业微信 active 且在可见范围；**本人 SSO 登录仍 `NOT RUN`**。
+    `00001481`（曾宇）为**旧账号**：2026-12-02 已置 `left` 并撤销两个审批角色（users 行与审计保留）。
   - 审批/窗口：未创建真实验收审批、未投真实票、未开 `MARKET_*`；生产仍 `NOT ADMITTED`。
-- **阻断/依赖**：Human 定受控窗口；两名审批人同时在线；三名真人各自独立设备/会话；`00001481` 首次登录后 `/auth/me` 角色/租户校验通过；窗口负责人执行开/关窗与 `.env.prod` 逐字节恢复。
-- **责任**：Human（窗口/最终验收）；三名真人（00002018 申请人 listing、00001509 申请人 grant、00001481 第二审批人）；ops 执行窗口命令；QA 证据复核。
+- **阻断/依赖**：Human 定受控窗口；两名审批人同时在线；三名真人各自独立设备/会话；`10043051` 首次登录后 `/auth/me` 角色/租户校验通过；窗口负责人执行开/关窗与 `.env.prod` 逐字节恢复。
+- **责任**：Human（窗口/最终验收）；三名真人（00002018 申请人 listing、00001509 申请人 grant、10043051 第二审批人）；ops 执行窗口命令；QA 证据复核。
 - **验收**：按 `four-eye-real-acceptance-card.md` §7 E1–E11 与 §8 PASS 判据；任何一票主体不符/`distinct<2`/申请人自批通过 → FAIL；窗口未按 §4.3 关闭 → BLOCKED。
-- **来源**：`four-eye-real-acceptance-card.md`（§3 已更新为 B-full）、`four-eye-identity-00001481-2026-12-01.md`、`b-full-console-four-eye.md` §9、`post-p1-decisions-2026-12-01.md`。
+- **来源**：`four-eye-real-acceptance-card.md`（§3 已更新为 B-full）、`four-eye-account-10043051.md`、`four-eye-identity-00001481-2026-12-01.md`（旧账号历史）、`b-full-console-four-eye.md` §9、`post-p1-decisions-2026-12-01.md`。
 
 ### 3.2 D1-3-PROD：相关性阈值 + 证据不足拒答的生产启用
 

@@ -5,9 +5,15 @@
 - 环境：治理面 `10.0.6.185`；`deploy-governance-1`、`deploy-postgres-1`（`mfg_governance`）、`deploy-caddy-1`
 - Console：`https://eaagp.lcetron.com:4433`（index `4e36e6f2…`，bundle `index-DVqt9GDl.js` / `69553c19…`）
 - 仓库基线：`c274b52`（`feat/eaagp001-ontology-skill`）
-- 关联：[真实四眼验收任务卡](./four-eye-real-acceptance-card.md)、[00001481 身份证据](./four-eye-identity-00001481-2026-12-01.md)、[B-full Console 交付](./b-full-console-four-eye.md)
+- 关联：[真实四眼验收任务卡](./four-eye-real-acceptance-card.md)、[旧账号 00001481 身份证据（历史）](./four-eye-identity-00001481-2026-12-01.md)、[新账号 10043051 变更证据](./four-eye-account-10043051.md)、[B-full Console 交付](./b-full-console-four-eye.md)
 - 结论：**三人的 DB 身份/租户/审批角色与上游企业微信可见范围均就绪（PASS）；SSO 入口 302 正常；Console 两个新页面已在线。实际登录、`/auth/me`、四眼投票、开窗均 NOT RUN。**
 - 边界：本次**未代登、未造 token、未投票、未创建审批、未改代码/配置/数据库**；登录可用性探针会写入 `oauth_login_state` 一次性散列行（10 分钟过期，见 §2.3）。
+
+> **2026-12-02 账号改派（覆盖本文件中的旧账号引用）**：Human 授权第三审批人由
+> `00001481`（曾宇，**旧账号**）改为 `10043051`（郑茂）。DB 变更与上游只读核对见
+> [`four-eye-account-10043051.md`](./four-eye-account-10043051.md)：`10043051` 为 `tenant-a` default +
+> `mkt-listing-reviewer`/`mkt-grant-approver`（无 admin）；`00001481` 已置 `left` 并撤销两个审批角色。
+> **§2/§2.1/§2.3/§6.1/§6.3/§7/§11/§12 已按新账号更新；§3/§4/§10 是 2026-12-01 的历史证据（含 `00001481` 当时的 active 状态），保留不改写。**
 
 ## 0. 一句话结论
 
@@ -53,20 +59,24 @@
 |---|---|---|---|---|---|---|---|---|
 | `00002018` | 刘国良 | active | tenant-a，default | `admin`、`mkt-grant-approver` | 1 / 1 | `766 → 7 → 192 → 1` | 是（192/1） | Listing 申请人；Grant 审批人 1 |
 | `00001509` | 黄国庆 | active | tenant-a，default | `admin`、`mkt-listing-reviewer` | 1 / 1 | `778 → 777 → 766 → 7 → 192 → 1` | 是（192/1） | Listing 审批人 1；Grant 申请人 |
-| `00001481` | 曾宇 | active | tenant-a，default | `mkt-listing-reviewer`、`mkt-grant-approver`（**无 admin**） | 1 / 1 | `3515 → 777 → 766 → 7 → 192 → 1` | 是（192/1） | Listing 审批人 2；Grant 审批人 2 |
+| `10043051` | 郑茂 | active | tenant-a，default | `mkt-listing-reviewer`、`mkt-grant-approver`（**无 admin**） | 1 / 1 | `778 → 777 → 766 → 7 → 192 → 1` | 是（192/1） | Listing 审批人 2；Grant 审批人 2 |
 
 **结论：三人“身份 + 租户 + 角色 + 上游可见性”全部就绪。**
 
+> 2026-12-02：上表第三行已由旧账号 `00001481`（曾宇/3515）更新为 `10043051`（郑茂/778）；
+> `00001481` 现为 `status=left`、无审批角色（历史证据见 §3、§4 与
+> [`four-eye-account-10043051.md`](./four-eye-account-10043051.md)）。
+
 ### 2.1 一个必须知道的结构性依赖
 
-`00001481` 在两条链中都是**不可替代的第二票**：
+`10043051` 在两条链中都是**不可替代的第二票**：
 
-- Listing：申请人是 `00002018`；`00001509` 可投第 1 票，第 2 票只能由 `00001481` 投
+- Listing：申请人是 `00002018`；`00001509` 可投第 1 票，第 2 票只能由 `10043051` 投
   （`00002018` 虽是 admin，但申请人自批被 SoD 拒绝）。
-- Grant：申请人是 `00001509`；`00002018` 可投第 1 票，第 2 票只能由 `00001481` 投
+- Grant：申请人是 `00001509`；`00002018` 可投第 1 票，第 2 票只能由 `10043051` 投
   （`00001509` 是申请人，不能自批）。
 
-因此 **`00001481` 首次登录失败 = 两条四眼链都无法完成**。窗口前必须先确认曾宇能登录并看到两个审批角色。
+因此 **`10043051` 首次登录失败 = 两条四眼链都无法完成**。窗口前必须先确认郑茂能登录并看到两个审批角色。
 
 ### 2.2 角色映射依据（只读核对源码）
 
@@ -89,11 +99,14 @@ export const SEC_APPROVAL_APPROVER_ROLES = {
 |---|---|---|---|---|
 | `00002018` | `00002018` | `admin`、`mkt-grant-approver` | `["tenant-a"]` | `tenant-a` |
 | `00001509` | `00001509` | `admin`、`mkt-listing-reviewer` | `["tenant-a"]` | `tenant-a` |
-| `00001481` | `00001481` | `mkt-grant-approver`、`mkt-listing-reviewer`（无 admin） | `["tenant-a"]` | `tenant-a` |
+| `10043051` | `10043051` | `mkt-grant-approver`、`mkt-listing-reviewer`（无 admin） | `["tenant-a"]` | `tenant-a` |
 
 > 首次登录后必须逐人核对上表；若 `roles` 为空或 `tenantIds` 不含 tenant-a，停止，不要用 SQL 临时放宽。
 
 ## 3. DB 只读核验明细（2026-12-01T03:40:46Z / 11:40:46 CST）
+
+> **历史证据（2026-12-01）**：以下 §3 与 §4 是改派前的快照，`00001481` 当时为 active + 两个审批角色；
+> 它现为**旧账号**（`left`、无角色）。当前权威状态见 §2 与 [`four-eye-account-10043051.md`](./four-eye-account-10043051.md)。
 
 ### 3.1 `users`（全表仅 3 人，全部 active）
 
@@ -192,6 +205,9 @@ JWT_SECRET=SET(len=64)
 
 ### 4.3 三人上游账号 `user/get`
 
+> 以下 JSON 是 2026-12-01 历史结果（`00001481` 为旧账号）。2026-12-02 复查：`10043051` = `郑茂`、
+> `status=1`、`department=[778]`（见新文档 §6）；`00001481` 上游仍 active，但 DB 已停用。
+
 ```json
 {"errcode":0,"errmsg":"ok","userid":"00002018","name":"刘国良","status":1,"department":[766],"isleader":0,"enable":1}
 {"errcode":0,"errmsg":"ok","userid":"00001509","name":"黄国庆","status":1,"department":[778],"isleader":0,"enable":1}
@@ -210,6 +226,8 @@ JWT_SECRET=SET(len=64)
 
 三人的部门链都命中应用可见部门 `192`（以及根 `1`），因此**三人都在应用可见范围内**；
 `00001481` 的 `3515` 不是直接授权部门，但作为 `192` 的子部门被覆盖。
+
+> 2026-12-02 复查（新账号）：`10043051` 的部门链为 `778 → 777 → 766 → 7 → 192 → 1`，同样命中 `192`，在可见范围内。
 
 ### 4.5 `/auth/wecom/login` 可用性（未跟随、未换 code）
 
@@ -309,7 +327,7 @@ GET /api/v1/market/listings  → 401 {"error":"unauthorized"}
 |---|---|---|---|---|
 | 刘国良 | 设备 A（手机或自己的 PC 企业微信） | 本人 | `00002018` | Listing 申请人 / Grant 审批人 1 |
 | 黄国庆 | 设备 B（与 A 不同的设备或浏览器 profile） | 本人 | `00001509` | Listing 审批人 1 / Grant 申请人 |
-| 曾宇 | 设备 C（与前两人不同） | 本人 | `00001481` | Listing 审批人 2 / Grant 审批人 2 |
+| 郑茂 | 设备 C（与前两人不同） | 本人 | `10043051` | Listing 审批人 2 / Grant 审批人 2 |
 
 **硬性要求**：
 
@@ -337,9 +355,9 @@ GET /api/v1/market/listings  → 401 {"error":"unauthorized"}
    由窗口负责人统一收集；不要通过群聊发送含会话信息的截图。
 8. 三人分别在**自己的**页面上确认“当前身份”互不相同后，才允许进入四眼业务动作。
 
-### 6.3 `00001481` 首登注意
+### 6.3 `10043051` 首登注意
 
-- DB 中已有 `00001481`，首次登录回调只会 `INSERT ... ON CONFLICT DO UPDATE SET synced_at=now()`，
+- DB 中已有 `10043051`，首次登录回调只会 `INSERT ... ON CONFLICT DO UPDATE SET synced_at=now()`，
   **不会改 name/status**；角色来自 `role_assignment`，不会因登录改变。
 - 若首登后 `roles` 为空：检查 `user_tenants.is_default` 是否仍为 tenant-a（见 §3.5），
   不要直接 SQL 改角色；先查默认租户与同步。
@@ -369,11 +387,11 @@ GET /api/v1/market/listings  → 401 {"error":"unauthorized"}
 | healthz | 200 | 一致 |
 | Console `index.html` | `4e36e6f2afa4b0474e42a7abebdfeaaa9df02c02a5e0f2d0a96d38f1bd94a513` | 与 B-full 部署一致 |
 | bundle | `assets/index-DVqt9GDl.js` sha256 `69553c19…` | 与 B-full 构建一致 |
-| 活跃人类身份 | 3（`00002018`/`00001509`/`00001481`） | 一致 |
+| 活跃人类身份 | 3（`00002018`/`00001509`/`10043051`） | 一致 |
 
 ### 7.2 开窗前必须满足
 
-1. 三人（尤其 `00001481`）已在各自设备完成 SSO，`/auth/me` 与 §2.3 一致，并保存截屏；
+1. 三人（尤其 `10043051`）已在各自设备完成 SSO，`/auth/me` 与 §2.3 一致，并保存截屏；
 2. 两名审批人可同时在线（建议窗口 ≤60 分钟，且 `mfg_token` 有效期 1 小时，尽量登录后立即开始）；
 3. 窗口负责人（Human/ops）执行开窗，普通审批人不接触服务器、不改 `.env.prod`；
 4. 开窗后复核 healthz 200、两个 gate 为 `true`、`AUTH_DISABLED=false`；
@@ -393,15 +411,20 @@ decision:  00001509 / APPROVE / source=API / 2026-12-01T01:45:20.801Z
 expires:   2026-12-02T01:45:20.696Z
 ```
 
-风险：它会出现在“SEC 双票审批”列表里；`00001481` 是唯一还能投第二票的人，**误点会把这条旧夹具审批投成
+风险：它会出现在“SEC 双票审批”列表里；`10043051` 是唯一还能投第二票的人，**误点会把这条旧夹具审批投成
 APPROVED**，污染真实验收证据（且它不属于本次四眼）。
+
+**2026-12-02 复查结果（已过期）**：`expires_at=2026-12-02T01:45:20.696Z`（09:45:20 CST），检查时
+（09:50:19 CST）已超期 4m58s；**DB 行仍为 `PENDING`**（未跑 sweep，未改状态），但读投影按 EXPIRED 处理：
+`status=PENDING` 列表只返回未超期行，`status=EXPIRED` 过滤包含它，`decide` 会返回 `409 APPROVAL_EXPIRED`。
+因此它已不再出现在 PENDING 列表，窗口风险按“已过期”处理；仍不得对它投票。
 
 处置建议（三选一，由 Human/窗口负责人决定）：
 
-- **A（推荐）**：把真实窗口安排在 `2026-12-02T01:45:20Z` 之后（该审批自然过期），
+- **A（推荐）**：把真实窗口安排在 `2026-12-02T01:45:20Z` 之后（该审批按 TTL 已过期），
   或至少在窗口说明中明确“禁止对 `apr.mx41brqz…` 投票”；
-- **B**：由 `00001481` 在窗口内**按 approvalId 精确核对**，只在新建的真实审批上投票，绝不点列表首行旧审批；
-- **C**：不删除、不改写、不补票、不提前置为 EXPIRED（保留为历史证据）。
+- **B**：由 `10043051` 在窗口内**按 approvalId 精确核对**，只在新建的真实审批上投票，绝不点列表首行旧审批；
+- **C**：不删除、不改写、不补票、不提前置为 EXPIRED（保留为历史证据；本卡未执行 sweep）。
 
 ### 7.4 窗口关闭（提醒）
 
@@ -455,16 +478,16 @@ APPROVED**，污染真实验收证据（且它不属于本次四眼）。
 ```bash
 # 1) 三人身份/租户/角色
 docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -P pager=off \
-  -c "SELECT id,name,dept,status,synced_at FROM users WHERE id IN ('00002018','00001509','00001481') ORDER BY id;" \
-  -c "SELECT user_id,tenant_id,is_default FROM user_tenants WHERE user_id IN ('00002018','00001509','00001481') ORDER BY user_id;" \
-  -c "SELECT user_id,role,tenant_id FROM role_assignment WHERE user_id IN ('00002018','00001509','00001481') ORDER BY user_id,role;"
+  -c "SELECT id,name,dept,status,synced_at FROM users WHERE id IN ('00002018','00001509','10043051') ORDER BY id;" \
+  -c "SELECT user_id,tenant_id,is_default FROM user_tenants WHERE user_id IN ('00002018','00001509','10043051') ORDER BY user_id;" \
+  -c "SELECT user_id,role,tenant_id FROM role_assignment WHERE user_id IN ('00002018','00001509','10043051') ORDER BY user_id,role;"
 
 # 2) 默认租户 × 角色投影（认证钩子同口径）
 docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -P pager=off \
   -c "SELECT ut.user_id,ut.tenant_id,ut.is_default,coalesce(string_agg(ra.role,',' ORDER BY ra.role),'') AS roles
         FROM user_tenants ut LEFT JOIN role_assignment ra
           ON ra.user_id=ut.user_id AND ra.tenant_id=ut.tenant_id
-       WHERE ut.user_id IN ('00002018','00001509','00001481') AND ut.is_default
+       WHERE ut.user_id IN ('00002018','00001509','10043051') AND ut.is_default
        GROUP BY ut.user_id,ut.tenant_id,ut.is_default ORDER BY ut.user_id;"
 
 # 3) SSO 入口（不跟随）
@@ -492,7 +515,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/healthz
 
 ## 12. 给 Human 的下一步
 
-1. **先让曾宇完成首登**（设备 C），确认 `/auth/me` 为 `00001481` + 两个审批角色；这是两条链的关键路径。
+1. **先让郑茂完成首登**（设备 C），确认 `/auth/me` 为 `10043051` + 两个审批角色；这是两条链的关键路径。
 2. 刘国良、黄国庆各自在自己设备登录并截屏“当前身份”；三人确认会话互不相同。
 3. 决定 §7.3 遗留 `apr.mx41brqz…` 的处置（推荐等其过期或明确“禁止投票”），再约窗口。
 4. 窗口仍由 Human/ops 按验收卡开/关；审批人只做页面动作，不接触服务器。
