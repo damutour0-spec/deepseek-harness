@@ -29,7 +29,7 @@
 | G-F1 | Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时默认开启（fail-open） | `FIXED / PENDING SEC REVIEW`（代码+测试+文档，2026-12-02；**未部署**） | Developer + SEC | SEC 评审后排部署窗口 | 修复见 `g-f1-grant-gate-default-failclosed.md`；部署与生产 403 探针 NOT RUN |
 | G-F2 | Application 提交绕过 `MARKET_GRANT_ENABLED` 间接创建 Grant（G-F1 残余 R-1） | `SEC PASS (code) / PENDING DEPLOY`（SEC 复评 `4baac7e`：代码/测试 PASS，2026-12-02；**未部署**） | Developer + SEC | 与 G-F1 同一部署窗口 | 复评见 `sec-g-f2-review.md`（双层 403、withdraw/subscription 边界、12/12）；部署与生产探针 NOT RUN |
 | D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端 |
-| D-H | ERP SSH 口令轮换 + SecretRef 更新 | `NOT RUN` | Human/ERP 管理员 + Manager | 2026-12-12（P1-C4c） | ERP 侧排期、维护窗口、连通性/审计验证 |
+| D-H | ERP SSH 口令轮换 + SecretRef 更新 | `DEFERRED / RISK ACCEPTED`（2026-12-02 Human 决策；复审 2026-12-31） | Human/ERP 管理员 + Manager | 2026-12-31（复审） | 延期期间禁止绕过流程单边改 ERP 口令 |
 | PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `PREPARED / NOT RUN`（窗口已同意，执行未放行） | Ops + Human | 单独窗口已同意（2026-12-01，时段待定） | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
 | V2-MKT | v2 工件市场链（Listing → Grant → Session → TaskRun/QMS） | `BLOCKED`（按决策 C 暂不完成） | Human（第三名审批人/例外）+ 执行 Agent | 待 Human 另行安排 | 第三名真实 active 审批人；四眼 2 票 + SoD |
 | FIXTURE | 残留夹具/测试资产（v2 尝试的 Listing/审批、保留测试资产） | `PARTIAL`（按决策 A 保留） | Manager(lead)/lead + QA + Ops | 审批 2026-12-02T01:45:20Z 自然过期；资产 2026-12-31 | 审批过期机制、API 清理能力、Human 处置决定 |
@@ -111,7 +111,8 @@
 
 ### 4.1 D-H：ERP SSH 口令轮换 + SecretRef 更新
 
-- **现状**：`NOT RUN`。属 P1-C4c，截止 2026-12-12。
+- **现状**：`DEFERRED / RISK ACCEPTED`（2026-12-02 Human 决策）。D-H 暂不执行；接受旧口令继续有效的风险；**复审日期 2026-12-31**；批准人：Human（li）。runbook/检查脚本已就绪（[d-h-erp-ssh-rotation-runbook.md](d-h-erp-ssh-rotation-runbook.md)），可随时按窗口执行。
+- **延期约束**：不得绕过流程单边修改 ERP `tiptop` 口令；如 ERP 管理员需改密，必须先通知 Manager 同步 SecretRef，否则写工具将中断。
 - **依赖/责任**：Human/ERP 管理员排期（谁改、何时改）；Manager 协调；改密后更新 `erp-ssh.json`（root 0600）并 `docker compose ... up -d --force-recreate governance`（每次程序写新建 SSH 连接，无需重启连接池）；验证连通性、工具调用与审计；无明文入库。
 - **证据**：轮换记录（时间/操作人/凭据类型/新旧值 sha256 前 12 位，不写明文）、连通性/审计验证、回滚截止。
 - **来源**：`p1-rollout-plan-d-d-to-d-j.md` §5；`post-p1-task-cards.md` P1-C4c；`p0-7-deploy-runbook.md` §12.2。
