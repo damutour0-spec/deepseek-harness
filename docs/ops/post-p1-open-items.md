@@ -2,7 +2,7 @@
 
 - 日期：2026-12-01（初版）；**最近更新：2026-12-02（Asia/Shanghai）**
 - 更新摘要（2026-12-02）：四眼两链 **PASS** + E1 身份截图入库；**G-F1 转 `OPEN`**（代码 `FIXED` / SEC `CONDITIONAL` / 未部署）；
-  G-F2 `SEC PASS (code) / PENDING DEPLOY`；新增 **AP-1（`STOP / PREPARED`）**；C1/C4/D1-3/D-H/PG 状态复核**未变**。
+  G-F2 `SEC PASS (code) / PENDING DEPLOY`；**AP-1 `EXECUTED / PASS`**（2026-12-02 窗口；tag `ap1-92f05d7` = `92f05d7` ↔ 生产镜像 `48684e18…` ↔ 迁移 70）；D-H 转 `DEFERRED / RISK ACCEPTED`（复审 2026-12-31）；C1/C4/PG 状态复核**未变**；合并记录 `eaagp001-merge-20261202.md`。
 - 口径：本清单只汇总**仍开放/未执行/被阻断**的事项，**不执行任何变更**；`P1 阶段 CLOSED`（2026-11-27）不等于生产准入，生产准入仍为 **`NOT ADMITTED`**。
 - 范围：P1 结项转入的 Post-P1 Actions + 2026-11-30/12-01 新产生的 G1-B / D1-3 / 四眼 / v2 工件事项。
 - 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`、`docs/ops/g-f1-grant-gate-default-failclosed.md`、`docs/ops/g-f2-application-submit-grant-gate.md`。
@@ -221,20 +221,25 @@
 - **责任**：Manager(lead) 组织；lead 执行；QA 独立复核。
 - **来源**：`p1-retained-test-assets-registry.md` §7；`post-p1-task-cards.md` P1-C6。
 
-### 5.7 AP-1：生产基线升级（v64 + G-F1 + G-F2）——`STOP / PREPARED`
+### 5.7 AP-1：生产基线升级（v64 + G-F1 + G-F2）——`EXECUTED / PASS`（窗口已 STOP）
 
-- **现状**：`STOP`（Human 2026-12-02 决定：先确认发布范围与干净候选，再做 B0）。**未部署、未迁移生产、未改
-  `.env.prod`/compose/容器 env、未切任何 gate、未 push 镜像、未连接生产库**。
-- **范围事实**：生产真实基线是 `2ff2b67`（镜像 `1e01f243…`），到 HEAD 共 42 个提交、7 个 governance 代码提交；
-  获批仅 D3 `54fb132` + G-F1 `c46e174` + G-F2 `4baac7e`，未批 4 个（G1-B×2、G1-OL、D1-3-OBS）→ 从 `4baac7e` 构建会**捆绑**未批提交。
-- **干净候选**：`ap1-clean` = `92f05d7`（父 `4baac7e`，逐字节 revert 4 个未批提交），`governance/` tree `6e359d28…`；
-  相对 `2ff2b67` 仅 15 个文件（v64 + G-F1 + G-F2）；`tsc` 0、目标回归 82/82、runtime 76/76；本地镜像 `sha256:61875d75…`（**未 push**）。
-  候选是**新 SHA**，采用需重新授权，不能当作 `4baac7e` 的替代品直接部署。
-- **备份/恢复**：B0 `ap1-b0-20261202T045549Z`（dump `9,621,215 B`、sha256 `362ad573…`、7 表快照、SHA 全 OK）；
-  R1（`pg_restore -l`）与 R2（隔离 PG16 全量恢复）已在操作端本地 **PASS**；生产主机恢复路径/B1–B3 **NOT RUN**。
-- **责任/依赖**：Human（重新授权范围 + 窗口）；Ops/执行 Agent（B1–B3、部署、探针）；QA（恢复/回滚复核）。
-- **来源**：[`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)、[`ap-1-deploy-package.md`](./ap-1-deploy-package.md)、
-  [`ap-1-candidate-release.md`](./ap-1-candidate-release.md)。
+- **现状：`EXECUTED / PASS`（2026-12-02 窗口 13:59–14:03 +08）**。生产 governance 由 `sha256:1e01f243…` 重建为
+  `sha256:48684e18…`；v64 应用 `69→70`（`tenant_config` 7 列/0 行）；`.env.prod`（`044eb636…`/46 行）与 compose
+  （`e9bb19f5…`）未变、容器 `MARKET_*`=0；G-F1 五写 + G-F2 submit 均 `403 FEATURE_DISABLED`（**B 为 TEST FIXTURE；
+  A 真人 SSO `NOT RUN`**），业务表零写入；B1 dump + R2 隔离恢复 PASS。窗口结束即 **STOP**，未进入 AP-2/C1。
+- **基线固定**：annotated tag `ap1-92f05d7`（本地 + origin）↔ `92f05d7` ↔ 生产镜像 `48684e18…` ↔ 迁移 70 ↔
+  [`ap-1-deployment-evidence.md`](./ap-1-deployment-evidence.md)；映射记录见 [`eaagp001-merge-20261202.md`](./eaagp001-merge-20261202.md)。
+- **范围事实**：生产基线 `2ff2b67`（镜像 `1e01f243…`）→ HEAD 共 42 提交、7 个 governance 代码提交；获批仅
+  D3 `54fb132` + G-F1 `c46e174` + G-F2 `4baac7e`，未批 4 个（G1-B×2、G1-OL、D1-3-OBS）。干净候选 `92f05d7`
+  （父 `4baac7e`，revert 4 个未批提交）`governance/` tree `6e359d28…`，相对 `2ff2b67` 仅 15 文件。
+- **合并状态**：AP-1 相关文档（`51fe6f7`/`15be9db`）与 G1-OL（`3abd76f`）、四眼（`44d1dea`）已合入
+  `feat/eaagp001-ontology-skill`（HEAD `faefb02`，已 push）；合并**不构成**任何生产授权。
+- **残余/未覆盖**：A（真人 SSO 探针）`NOT RUN`；G-F1 仍 `OPEN`（关闭需部署后 403 探针 + 无写入，见 §4.3）；
+  AP-2（`tenant-a` 覆盖行）、C1 enforce、D1-3 生产启用均需单独授权。
+- **责任/依赖**：Human（AP-2/C1 单独授权）；Ops（窗口/证据）；QA（复核）。
+- **来源**：[`ap-1-deployment-evidence.md`](./ap-1-deployment-evidence.md)、[`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)、
+  [`ap-1-deploy-package.md`](./ap-1-deploy-package.md)、[`ap-1-candidate-release.md`](./ap-1-candidate-release.md)、
+  [`eaagp001-merge-20261202.md`](./eaagp001-merge-20261202.md)。
 
 ## 6. B-full 保留项（不阻塞页面使用，但影响验收口径）
 

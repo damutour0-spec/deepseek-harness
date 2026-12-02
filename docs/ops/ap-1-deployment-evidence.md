@@ -338,3 +338,17 @@ AP-1 已完成并 **STOP**。未执行 AP-2、C1、未开启任何 gate/env、�
 | 日期 | 变更 |
 |---|---|
 | 2026-12-02 | 首版：AP-1 执行完成（候选 `92f05d7`）；部署/迁移/G-F1 五写 403/G-F2 submit 403/B1+R2 PASS；A=NOT RUN、B=TEST FIXTURE；记录验证脚本缺陷与修复复跑；窗口 STOP |
+
+## 15. 基线固定（tag）
+
+| 项 | 值 |
+|---|---|
+| annotated tag | `ap1-92f05d7`（本地 + `origin`；tag 对象 `b66555cc…`，peeled `92f05d7`） |
+| 提交 | `92f05d7`（`ap1-clean`） |
+| `governance/` tree | `6e359d28de89775e3307791ad6f8f39d528c11db` |
+| 生产镜像 | `sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51` |
+| 迁移 | v64 `tenant_config` → `schema_migrations` **70** |
+| 证据 | 本文件（`docs/ops/ap-1-deployment-evidence.md`） |
+| 合并 | 文档已合入 `feat/eaagp001-ontology-skill`（`faefb02`）；记录见 [`eaagp001-merge-20261202.md`](./eaagp001-merge-20261202.md) |
+
+> tag 只固定“提交 ↔ 生产镜像 ↔ 迁移 70 ↔ 证据”映射，不改变 A（真人 SSO）`NOT RUN` 与 G-F1 `OPEN` 的结论，也不构成再次部署授权。

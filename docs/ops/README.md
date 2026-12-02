@@ -4,12 +4,13 @@
 > 保留期限：P1 验收期证据至少保留至 **2026-12-31**（或 Human 另行指定）；测试资产处置见
 > [`p1-retained-test-assets-registry.md`](p1-retained-test-assets-registry.md)。
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-01 初版，**2026-12-02 更新**：四眼 PASS、
-> G-F1 OPEN、G-F2 待部署、AP-1 STOP；状态以此为准，历史文档中的“待执行”不自动等于当前状态）。
+> G-F1 OPEN、G-F2 待部署、**AP-1 EXECUTED（tag `ap1-92f05d7`）**；状态以此为准，历史文档中的“待执行”不自动等于当前状态）。
 
 ## Post-P1：2026-12-02
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-02 | [eaagp001-merge-20261202.md](eaagp001-merge-20261202.md) | **EAAGP-001 分支合并记录（`feat/eaagp001-ontology-skill`；已 push、未部署）**：按 Human 批准顺序合入 AP-1 docs `51fe6f7`/`15be9db`（含 `732b8c4` D-H 决策）、G1-OL `3abd76f`、D1-3 `5e2a18c`（随父链已包含）、D-H runbook `15be9db`（已是祖先）、四眼 `44d1dea`；`a2102be..faefb02`，4 个 merge commit（`8966edf`/`6d4567d`/`5c61337`/`faefb02`），2 处文档冲突手工归并；基线 tag `ap1-92f05d7`（`92f05d7` ↔ 镜像 `48684e18…` ↔ 迁移 70 ↔ `ap-1-deployment-evidence.md`）；**tsc/测试 NOT RUN**（独立 worktree 无依赖、Node 16）；未部署/未迁移/未改 `.env.prod` |
 | 2026-12-02 | [ap-1-deployment-evidence.md](ap-1-deployment-evidence.md) | **AP-1 执行完成（EXECUTED / PASS，窗口 STOP）**：候选 `92f05d7`（tree `6e359d28…`，archive `44de782b…`）→ 生产镜像 `1e01f243…`→`48684e18…`；v64 应用 69→70、`tenant_config` 7 列/0 行；`.env.prod` `044eb636…`/46 行、compose `e9bb19f5…`、容器 `MARKET_*`=0 全部未变；G-F1 五写 + G-F2 submit 均 `403 FEATURE_DISABLED`（**A 真人 SSO NOT RUN；B TEST FIXTURE `00002018` TTL 300**），业务表零写入；B1 dump `9,686,971 B` + R2 隔离恢复 70/v64=1/空表 PASS；记录验证脚本 G-F1 details 参数缺陷（首轮假 FAIL）与修复复跑 |
 | 2026-12-02 | [d-h-erp-ssh-rotation-runbook.md](d-h-erp-ssh-rotation-runbook.md) | **D-H ERP SSH 口令轮换 runbook（PREPARED / NOT RUN）**：只读核对（`ssh-program`、SecretRef `file:/run/secrets/erp-ssh.json`、每次程序写新建连接、仅换口令**无需重启**）、备份/口令生成/原子替换/ERP 改密/只读验证/旧口令失效/双人回滚/审计证据/窗口 checklist；检查脚本 [`deploy/d-h-erp-ssh-rotation-check.sh`](../../deploy/d-h-erp-ssh-rotation-check.sh)（只读 preflight/verify；2026-12-02 preflight **PASS 22/22**）；**未改密、未改 `.env.prod`/Secret、未重启、未执行程序写** |
 | 2026-12-02 | [d1-3-production-readiness.md](d1-3-production-readiness.md) | **D1-3 生产就绪剩余（代码/测试完成；生产未部署、gate off、`.env.prod` 未改）**：拒答率/top score/invalidConfig 监控汇总与 Prometheus 导出（只读审计，CLI 有 critical 退出 2）；告警规则（`MIN_SCORE_NOT_IN_0_1` 立即 critical + 配置门禁脚本）；Console/Agent 拒答终止守卫 + `dataComplete/limitations/refusal` 展示组件 + 11 契约测试；gate 10/10、OBS 6/6、monitoring 8/8、runtime-resolve 35/35、tsc 0；生产面板/页面接线/HTTP e2e NOT RUN |
