@@ -11,14 +11,6 @@
 - 环境：Windows / pwsh 7；node 全路径 `C:\Program Files\nodejs\node.exe`（v24.19.0）；`tsx` 取自 `governance/node_modules`；工作目录 `governance/`
 
 > **2026-12-01 整改关闭更新（O-3 / O-4）**：C2 / C3 / C5 三项 SEC 前置整改**已完成**（原签核结论不变：代码与测试 PASS）。本次只做两项小整改：O-3 收窄契约 §11.6 L2 的「审计不折叠」口径（RIT scope 预检场景不成立），O-4 补 `hasRoute` 抛异常的仓库测试。O-1 / O-5 / O-6 / O-7 **仅观察**、O-8 **未复现**；C1 / C4 未做，`RUNTIME_IDENTITY_MODE` 维持 `shadow`；G1-B 生产准入仍 **CONDITIONAL / NOT ADMITTED**。证据与提交见 §12。
->
-> **2026-12-01 Developer 整改登记（G1-OL，非 SEC 复评）**：本报告 §11 的 O-1 / O-5 / O-6 / O-7
-> 与威胁模型 L3 已由开发者卡 **G1-OL** 整改（代码 + 测试 + 文档，未部署、未切 enforce）：
-> L3 会话关联只采信「已验签 token + SessionManifest 复核」、O-1 `requestIdTag` 非明文关联与
-> `details` 展开顺序、O-5 未路由拒绝行数窗口限速（20/60s，401 不变）、O-6 query 脱敏/截断策略、
-> O-7 记录为**应用层 NOT POSSIBLE**（414 在路由器层发生、钩子不执行）。
-> 口径见契约 §11.7，证据见 [`g1-b-endpoint-audience-registry.md`](./g1-b-endpoint-audience-registry.md) §12。
-> **本登记不改变 SEC 原评审结论**；观察项是否关闭仍以 SEC 复评/签核为准。
 
 ## 1. 结论
 

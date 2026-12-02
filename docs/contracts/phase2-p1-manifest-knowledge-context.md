@@ -1,8 +1,8 @@
 # P1 Manifest KNOWLEDGE / CONTEXT Entry（REFERENCE）与 Runtime Provider Resolve
 
 - 状态：**PROPOSED（P1-1 契约）+ P1-11 勘误 D1/D3 已决议（ACCEPTED）**
-- 版本：**v1.3（2026-12-01，D1-3-OBS 可观测性增补）**
-- 日期：2026-12-01
+- 版本：**v1.2（2026-11-30，D1-3 相关性阈值/拒答增补）**
+- 日期：2026-11-30
 - 归属：DELIV（Manifest）+ KCX（Provider）+ SEC（PDP）
 - 依据：`docs/planning/EAAGP-PHASE2-P1-方向决策稿-v1.0.md` §3.3、§6 D2（FROZEN）；ADR-0016；ADR-0019
 - 上游：[`phase2-p1-knowledge-model.md`](./phase2-p1-knowledge-model.md)、[`phase2-p1-asset-unified-contract.md`](./phase2-p1-asset-unified-contract.md)、[`phase2-ontology-artifact-delivery.md`](./phase2-ontology-artifact-delivery.md) §2、[`session-artifact-content.md`](./session-artifact-content.md)、[`session-observability.md`](./session-observability.md)
@@ -12,7 +12,6 @@
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
-| **v1.3** | 2026-12-01 | **D1-3-OBS 增补**：`relevance.invalidConfig` 进入响应与审计（配置非法不再静默）；配置非法输出结构化 WARN 日志；审计 `details.sources` 补来源元数据（chunkId/sourceRef/sourceVersion/contentDigest/score，不写正文）；新增消费方终止性契约 [`d1-3-agent-refusal-termination.md`](./d1-3-agent-refusal-termination.md)。默认关闭/阈值不变。 |
 | **v1.2** | 2026-11-30 | **D1-3 增补**：KNOWLEDGE_SEARCH 增加最低相关性阈值（config 默认关闭/0）与 `EVIDENCE_INSUFFICIENT` 拒答；无命中语义由 `dataComplete:true` 改为 `false + refusal`；结果新增 `refusal`/`relevance`；审计 `reasonCode`/`details` 增补；tenant-a 校准、生产默认关闭。详见 [`p1-d1-3-relevance-refusal.md`](../ops/p1-d1-3-relevance-refusal.md)。 |
 | **v1.1** | 2026-11-25 | **P1-11 契约勘误**（[决议全文](./phase2-p1-contract-errata-2026-11-25.md)）：§1.1 `providerRef` name 允许点（D1），与 §1.2 示例一致；新增 §4.6 Studio `check-access`/`resolve` 始终过 PDP 的追认（D3）；§9 变更记录。 |
 | v1.0 | 2026-11-25 | P1-1 初版：ENTRY 字段冻结、P0 兼容映射、生产者映射、Runtime Resolve 10 检查点、节点能力门、ONTOLOGY 对照、错误码与验收。 |
@@ -266,13 +265,10 @@ Body:
     "policyVersion": "d1-3-relevance-gate-v1",
     "threshold": 0,
     "thresholdSource": "none",
-    "enabled": false,
-    "tenantMatched": false,
     "candidateCount": 1,
     "returnedCount": 1,
     "filteredCount": 0,
-    "topScore": 0.82,
-    "invalidConfig": []
+    "topScore": 0.82
   }
 }
 ```
@@ -332,10 +328,6 @@ Provider 返回的每一项必须满足：
   - 生效租户内：保留 `score >= threshold` 的条目；全部低于阈值 → 200 + `dataComplete:false` + `limitations:['EVIDENCE_INSUFFICIENT']` + `refusal.reason='BELOW_RELEVANCE_THRESHOLD'` + `threshold/score/policyVersion`；无可用 score → `SCORE_UNAVAILABLE`（fail-closed）；
   - 拒答时 `items=[]`；`refusal.candidates` 只含 `chunkId/sourceRef/sourceVersion/contentDigest/score`，**不含正文**；
   - `providerDeniedAll` 仍是 `PROVIDER_DENIED`，不得改写为 `EVIDENCE_INSUFFICIENT`。
-- **D1-3-OBS（2026-12-01）**：配置非法（`ENABLED_NOT_BOOLEAN` / `MIN_SCORE_NOT_IN_0_1` / `ASSET_SCORE_THRESHOLD_NOT_IN_0_1`）不再静默——
-  `relevance.invalidConfig` 随响应与审计回显；运行时/启动输出结构化 WARN 日志（含 `MIN_SCORE` 回退 `0` 的明确提示）。
-  fail-safe 语义不变（不抛异常、不 5xx、gate 默认仍关闭）。消费方终止性/展示要求见
-  [`d1-3-agent-refusal-termination.md`](./d1-3-agent-refusal-termination.md)。
 - 生产默认关闭；tenant-a 校准与阈值依据见 [`p1-d1-3-relevance-refusal.md`](../ops/p1-d1-3-relevance-refusal.md)。
 
 ### 4.5 审计与使用记录
@@ -345,7 +337,6 @@ Provider 返回的每一项必须满足：
 - 写 `authorization_decisions`（PDP Decision，`decisionId` 回显）；
 - 写 `runtime_audit_event`：`{eventId, action: 'knowledge.retrieve'|'context.resolve', entryRef, assetVersionId, indexBuildId, providerRef, digest, itemCount, deniedCount, dataComplete, decisionId, runtimeIdentity, tenantId, sessionId, taskId, grantId, delegatedBy, outcome, occurredAt}`；
 - D1-3：拒答时 `outcome` 仍为 `PERMIT`（PDP 已放行），但 `reasonCode='EVIDENCE_INSUFFICIENT'`、`dataComplete=false`、`itemCount=0`；`details.refusal` / `details.relevance` 记录策略版本、阈值、topScore、候选来源元数据；
-- D1-3-OBS：`details.relevance.invalidConfig` 记录配置校验失败原因（合法时为空数组）；`details.sources` 记录本次返回条目的来源元数据 `chunkId/sourceRef/sourceVersion/contentDigest/score`（最多 50 条，**不写正文/查询原文**）；
 - 不写检索正文全文（只写 digest 与来源引用）；敏感字段按 `redactionProfile` 处理。
 
 ### 4.6 Studio `check-access` / `resolve` 的 PDP 口径（P1-11 D3 追认）
@@ -436,7 +427,6 @@ Provider 返回的每一项必须满足：
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-01 | **v1.3（D1-3-OBS）**：`relevance.invalidConfig` 随响应/审计回显；非法配置输出 WARN 日志（`MIN_SCORE` 非法明确提示阈值回退 0）；审计 `details.sources` 补来源元数据；新增 [`d1-3-agent-refusal-termination.md`](./d1-3-agent-refusal-termination.md) 消费方终止性契约。默认关闭不变。 |
 | 2026-11-30 | **v1.2（D1-3 增补）**：KNOWLEDGE_SEARCH 最低相关性阈值 + `EVIDENCE_INSUFFICIENT` 拒答；无命中语义由 `dataComplete:true` 改为 `false + refusal`；结果新增 `refusal`/`relevance`；审计 `reasonCode`/`details` 增补；tenant-a 校准、生产默认关闭。 |
 | 2026-11-25 | **v1.1（P1-11 勘误）**：§1.1 `providerRef` 允许点（D1），§1.2 示例合法化说明；新增 §4.6 Studio `check-access`/`resolve` 始终过 PDP 的追认（D3）与运行路径边界。 |
 | 2026-11-25 | P1-1 初版：ENTRY 字段冻结、P0 兼容映射、生产者映射、Runtime Resolve 10 检查点、节点能力门、ONTOLOGY 对照、错误码与验收。 |

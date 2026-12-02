@@ -752,38 +752,6 @@ test('RIT（enforce）无 token 的工具调用 → 401 RUNTIME_IDENTITY_REQUIRE
   }
 });
 
-test('RIT（enforce）受众隔离（G1-B）：aud=eaagp-runtime-resolve 的 token 打 QMS 工具门 → 401 AUDIENCE_MISMATCH + DENY 审计', async () => {
-  setRuntimeIdentityEnv('enforce');
-  const db = createFakeQmsDb();
-  const { app, adapter } = buildApp(db);
-  try {
-    const issued = await issueRuntimeIdentity(db, {
-      kind: 'node',
-      nodeId: NODE_ID,
-      resourceId: RESOURCE_ID,
-      requestedScope: ['qms.tool.invoke'],
-      ttlSeconds: 300,
-      audience: 'eaagp-runtime-resolve',
-      env: process.env,
-    });
-    const response = await inject(app, toolCallBody(), {
-      'content-type': 'application/json',
-      authorization: `Bearer ${issued.token}`,
-      [QMS_SESSION_ID_HEADER]: SESSION_ID,
-      [QMS_TASK_ID_HEADER]: TASK_RUN_ID,
-    });
-    assert.equal(response.statusCode, 401, response.body);
-    assert.equal(response.json().error.data.code, 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
-    assert.equal(adapter.calls, 0, 'an audience mismatch must not reach the QMS adapter');
-    const denial = db.state.audits.find((row) => row.reason_code === 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
-    assert.ok(denial, 'QMS audience denial must be audited');
-    assert.equal(denial.outcome, 'DENY');
-    assert.equal(denial.runtime_identity, `runtime:node:${NODE_ID}`);
-  } finally {
-    await app.close();
-  }
-});
-
 /* ==================== 6. 失败语义 ==================== */
 
 test('Adapter 失败 → ERROR 审计 + tool_invocations FAILED（无伪造结果）', async () => {

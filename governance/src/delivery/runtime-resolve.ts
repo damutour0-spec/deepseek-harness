@@ -24,7 +24,6 @@ import { indexBuildModeOf, type KnowledgeIndexBuildMode } from '../knowledge/ind
 import {
   evaluateKnowledgeEvidence,
   resolveKnowledgeRelevancePolicy,
-  warnInvalidKnowledgeRelevanceConfig,
   type KnowledgeEvidenceRefusal,
   type KnowledgeRelevanceEcho,
 } from '../knowledge/relevance-gate.js';
@@ -38,8 +37,7 @@ import {
   type RuntimeRequestLike,
 } from '../runtime-identity/pep.js';
 import { legacyRuntimeActorOf, recordRuntimeAuditEvent, type RuntimeActor } from '../runtime-identity/audit.js';
-import { RUNTIME_IDENTITY_RESOLVE_AUDIENCE, type RuntimeIdentityScope } from '../runtime-identity/claims.js';
-import { declareEndpointAudience } from '../runtime-identity/audience-registry.js';
+import type { RuntimeIdentityScope } from '../runtime-identity/claims.js';
 import { RUNTIME_IDENTITY_SCOPE_REQUIRED } from '../runtime-identity/authority.js';
 import { getSessionWithManifest, type SessionWithManifest } from './session-store.js';
 import { isReferenceEntryType, parseAccessScope, type ManifestEntry } from './session-manifest.js';
@@ -49,8 +47,8 @@ type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }
 export const RUNTIME_RESOLVE_PATH = '/api/v1/runtime/resolve';
 export const RUNTIME_RESOLVE_SCHEMA_VERSION = 'eaagp.runtime-resolve/v1';
 export const RUNTIME_RESOLVE_RESULT_SCHEMA_VERSION = 'eaagp.runtime-resolve-result/v1';
-/** RIT 受众（`RUNTIME_IDENTITY_AUDIENCES` 已登记；G1-B 在端点受众注册表显式登记）。 */
-export const RUNTIME_RESOLVE_AUDIENCE = RUNTIME_IDENTITY_RESOLVE_AUDIENCE;
+/** RIT 受众（`RUNTIME_IDENTITY_AUDIENCES` 已登记）。 */
+export const RUNTIME_RESOLVE_AUDIENCE = 'eaagp-runtime-resolve';
 
 export const KNOWLEDGE_RETRIEVE_ACTION = 'knowledge.retrieve';
 export const knowledgeRetrieveResource = (assetId: string, versionLabel: string): string => `knowledge:${assetId}@${versionLabel}`;
@@ -421,11 +419,6 @@ async function resolveKnowledgeReference(
     env: deps.env,
     tenantId: deps.tenantId,
     assetScoreThreshold: (context.content as any)?.retrieval?.scoreThreshold,
-  });
-  // D1-3-OBS：配置笔误（尤其非法 MIN_SCORE 回退阈值 0）不得静默；先告警，再继续 fail-safe 处理。
-  warnInvalidKnowledgeRelevanceConfig(relevancePolicy, {
-    surface: 'runtime-resolve',
-    tenantId: deps.tenantId,
   });
   const aclRefs = [
     context.content?.acl?.aclRef,
@@ -948,14 +941,6 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
     }
 
     const observedAt = new Date(now.getTime());
-    // D1-3-OBS / 契约 §4.5：审计只写来源元数据（chunkId/来源/版本/digest/得分），不写正文或查询原文。
-    const sourceMetadata = resolved.items.slice(0, 50).map((item) => ({
-      chunkId: item.chunkId,
-      sourceRef: item.sourceRef,
-      sourceVersion: item.sourceVersion,
-      contentDigest: item.contentDigest,
-      score: typeof item.score === 'number' ? item.score : null,
-    }));
     const contextHash = digestContent({
       entryRef: entry.ref,
       entryType: entry.type,
@@ -1001,7 +986,6 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
           limitations: resolved.limitations,
           relevance: resolved.relevance,
           refusal: resolved.refusal,
-          sources: sourceMetadata,
           sessionManifestDigest: String(session.manifestRow.digest ?? ''),
           contextHash,
           topK: body.request.topK,
@@ -1049,16 +1033,6 @@ export async function resolveRuntimeReference(deps: ResolveRuntimeReferenceDeps)
 
 /** 路由注册（由 `registerDeliverySessions` 调用，避免改 `src/index.ts` 的装配顺序）。 */
 export function registerRuntimeResolve(app: FastifyInstance, pool: Pool): void {
-  // G1-B：向端点受众注册表声明本路由的受众；启动期与 `RUNTIME_AUDIENCE_REGISTRY` 逐条比对。
-  // 路由内仍保留独立的受众校验 / 会话绑定 / 租户 / scope / PDP（全局门不是本端点唯一认证）。
-  declareEndpointAudience(app, {
-    id: 'runtime.resolve',
-    method: 'POST',
-    path: RUNTIME_RESOLVE_PATH,
-    audience: RUNTIME_RESOLVE_AUDIENCE,
-    module: 'delivery/runtime-resolve.ts',
-    registrar: 'registerRuntimeResolve',
-  });
   app.post(RUNTIME_RESOLVE_PATH, async (req, reply) => {
     try {
       const result = await resolveRuntimeReference({ pool, req: req as any, env: process.env });

@@ -13,13 +13,9 @@ import {
   type DshVersionLock,
 } from './dsh-version-policy.js';
 import { requireUser, singleTenant, tenantScope } from './fleet-auth.js';
-import { RUNTIME_IDENTITY_GATEWAY_AUDIENCE, RUNTIME_IDENTITY_TOOL_INVOKE_SCOPES } from './runtime-identity/claims.js';
-import { declareEndpointAudience } from './runtime-identity/audience-registry.js';
+import { RUNTIME_IDENTITY_TOOL_INVOKE_SCOPES } from './runtime-identity/claims.js';
 import { attachRuntimeIdentityToRequest, authorizeRuntimeOperation } from './runtime-identity/pep.js';
 import { recordRuntimeAuditEvent } from './runtime-identity/audit.js';
-
-/** MCP Server/Tool 白名单检查端点（G1-B 端点受众注册表键之一）。 */
-export const GATEWAY_MCP_CHECK_PATH = '/gateway/mcp/check';
 
 // 对 payload 按字段路径（点分隔）递归脱敏
 function maskPath(obj: any, path: string): any {
@@ -393,15 +389,6 @@ async function denyWithAudit(
 export function registerGateway(app: FastifyInstance, pool: Pool, options: GatewayOptions = {}) {
   const policy = options.policy ?? loadGatewayPolicy();
   const dshVersionLock = options.dshVersionLock ?? loadDshVersionLock();
-  // G1-B：声明本端点的 RIT 受众（启动期与 RUNTIME_AUDIENCE_REGISTRY 比对；不一致即启动失败）。
-  declareEndpointAudience(app, {
-    id: 'gateway.mcp.check',
-    method: 'POST',
-    path: GATEWAY_MCP_CHECK_PATH,
-    audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
-    module: 'gateway.ts',
-    registrar: 'registerGateway',
-  });
 
   // 规则列表（TC-GW-P1-02：非平台管理员只可见全局规则和本租户前缀规则）
   app.get('/gateway/rules', async (req, reply) => {
@@ -668,7 +655,7 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
 
   // MCP Server/Tool 白名单检查（TC-GW-01）
   // 支持 server+tool 或 runtimeToolName（mcp__<server>__<tool>）。
-  app.post(GATEWAY_MCP_CHECK_PATH, async (req, reply) => {
+  app.post('/gateway/mcp/check', async (req, reply) => {
     const b = req.body as any;
     const requestId = requestIdOf(req);
     if (!b || (!b.server && !b.runtimeToolName)) {
@@ -685,7 +672,7 @@ export function registerGateway(app: FastifyInstance, pool: Pool, options: Gatew
     const claimedSessionId = typeof b.sessionId === 'string' && b.sessionId.trim() ? b.sessionId.trim() : null;
     const runtimeAuthorization = await authorizeRuntimeOperation(req as any, {
       db: pool,
-      audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+      audience: 'eaagp-gateway',
       action: 'gateway.mcp',
       resource: `mcp:${String(b.server ?? b.runtimeToolName)}:${String(b.tool ?? 'unknown')}`,
       requiredAnyScope: RUNTIME_IDENTITY_TOOL_INVOKE_SCOPES,

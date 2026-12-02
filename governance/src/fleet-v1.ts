@@ -18,12 +18,6 @@ import { normalizeNodeCapabilities } from './delivery/capabilities.js';
 // P1-7：节点/运行时心跳接入 Runtime Identity（RIT 优先；过渡开关见 runtime-identity/pep.ts）。
 import { attachRuntimeIdentityToRequest, authorizeRuntimeOperation } from './runtime-identity/pep.js';
 import { recordRuntimeAuditEvent } from './runtime-identity/audit.js';
-import { RUNTIME_IDENTITY_GATEWAY_AUDIENCE } from './runtime-identity/claims.js';
-import { declareEndpointAudience } from './runtime-identity/audience-registry.js';
-
-/** P1-7 心跳端点（G1-B 端点受众注册表键；两个心跳均要求 gateway 受众）。 */
-export const NODE_HEARTBEAT_PATH = '/api/v1/nodes/:id/heartbeat';
-export const RUNTIME_INSTANCE_HEARTBEAT_PATH = '/api/v1/runtime-instances/:id/heartbeat';
 
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
@@ -423,23 +417,6 @@ export async function assertCompletionLeaseGate(
 }
 
 export function registerFleetV1(app: FastifyInstance, pool: Pool) {
-  // G1-B：声明心跳端点受众（启动期与 RUNTIME_AUDIENCE_REGISTRY 比对；不一致即启动失败）。
-  declareEndpointAudience(app, {
-    id: 'fleet.node.heartbeat',
-    method: 'POST',
-    path: NODE_HEARTBEAT_PATH,
-    audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
-    module: 'fleet-v1.ts',
-    registrar: 'registerFleetV1',
-  });
-  declareEndpointAudience(app, {
-    id: 'fleet.runtime-instance.heartbeat',
-    method: 'POST',
-    path: RUNTIME_INSTANCE_HEARTBEAT_PATH,
-    audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
-    module: 'fleet-v1.ts',
-    registrar: 'registerFleetV1',
-  });
   // 运维可观测（task-19）：启动即打印当前强制模式；模式显式切换后，首个 /api/v1 请求再次打印，
   // 便于确认默认值没有被悄悄改回 shadow。
   let loggedLeaseMode: LeaseEnforcementMode | null = null;
@@ -585,14 +562,14 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     const { rows } = await pool.query(sql, args);
     return { items: rows, nextCursor: null };
   });
-  app.post(NODE_HEARTBEAT_PATH, async (req, reply) => {
+  app.post('/api/v1/nodes/:id/heartbeat', async (req, reply) => {
     const { id } = req.params as any;
     const b = (req.body ?? {}) as any;
     // P1-7：心跳是运行侧操作。RIT 存在时验证并交叉校验 nodeId；无 RIT 按 RUNTIME_IDENTITY_MODE
     // 处理（默认 shadow 兼容 P0 节点；enforce 下 401 RUNTIME_IDENTITY_REQUIRED）。
     const runtimeAuthorization = await authorizeRuntimeOperation(req as any, {
       db: pool,
-      audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+      audience: 'eaagp-gateway',
       action: 'runtime.node.heartbeat',
       resource: `node:${String(id)}`,
       requireIdentity: true,
@@ -677,13 +654,13 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   });
 
   // 心跳 + 上报 ObservedState
-  app.post(RUNTIME_INSTANCE_HEARTBEAT_PATH, async (req, reply) => {
+  app.post('/api/v1/runtime-instances/:id/heartbeat', async (req, reply) => {
     const { id } = req.params as any;
     const b = req.body as any;
     // P1-7：同节点心跳——运行侧操作优先使用 RIT；RIT 的 nodeId 必须拥有实例归属。
     const runtimeAuthorization = await authorizeRuntimeOperation(req as any, {
       db: pool,
-      audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+      audience: 'eaagp-gateway',
       action: 'runtime.instance.heartbeat',
       resource: `runtime-instance:${String(id)}`,
       requireIdentity: true,

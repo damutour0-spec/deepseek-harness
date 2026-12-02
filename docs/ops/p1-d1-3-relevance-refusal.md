@@ -105,7 +105,7 @@ POST /api/v1/runtime/resolve（或部署包 resolveRuntimeReference）
 
 - **不编造**：拒答时 `items=[]`；`candidates` 只含 `chunkId/sourceRef/sourceVersion/contentDigest/score`，**不含正文**。
 - **可追溯**：正常返回条目仍带 `assetVersionId`、`indexBuildId`、`providerRef`、`sourceRef`、`sourceVersion`、`contentDigest`；拒答候选也保留来源/版本/digest。
-- **审计**：`runtime_audit_event` 仍为 `outcome=PERMIT`（PDP 已放行），但 `reason_code=EVIDENCE_INSUFFICIENT`、`data_complete=false`、`item_count=0`，`details.relevance` / `details.refusal` 记录策略版本、阈值、得分、候选来源；`details.sources` 记录返回条目的来源元数据（chunkId/sourceRef/sourceVersion/contentDigest/score，不含正文）；`details.relevance.invalidConfig` 记录配置校验失败原因；`contextHash` 也绑定 refusal 摘要。
+- **审计**：`runtime_audit_event` 仍为 `outcome=PERMIT`（PDP 已放行），但 `reason_code=EVIDENCE_INSUFFICIENT`、`data_complete=false`、`item_count=0`，`details.relevance` / `details.refusal` 记录策略版本、阈值、得分、候选来源；`contextHash` 也绑定 refusal 摘要。
 - **PDP 不被绕过**：gate 发生在 PDP `PERMIT` 之后；PDP 的 `KNOWLEDGE_ACCESS_DENIED` 等拒绝路径不变。
 - **HTTP 语义**：证据不足是**合法回答**（200 + 明确拒答信号），不是 5xx/4xx；调用方必须读取 `dataComplete/limitations/refusal`，不得把空 `items` 当成“无限制”。
 
@@ -113,8 +113,8 @@ POST /api/v1/runtime/resolve（或部署包 resolveRuntimeReference）
 
 | 环境变量 | 默认 | 语义 |
 |---|---|---|
-| `KNOWLEDGE_RELEVANCE_GATE_ENABLED` | 未设置 = `false` | 去首尾空白、转小写后等于 `true` 即打开（`TRUE`/` true ` 也算）；其他值 fail-safe 关闭并记录 `invalidConfig=ENABLED_NOT_BOOLEAN`（随响应 `relevance.invalidConfig` 与审计回显，并输出 WARN 日志） |
-| `KNOWLEDGE_RELEVANCE_MIN_SCORE` | 未设置 | `0..1`；显式设置时优先于资产声明；显式 `0` = 关闭阈值过滤（但无证据仍拒答）。**非数字/越界不回退资产阈值**：阈值置 `0`、`thresholdSource=none`，等于关闭阈值过滤——现由 `invalidConfig=MIN_SCORE_NOT_IN_0_1` 回显 + 结构化 WARN 日志（明确提示回退 `0`）告警，不再静默 |
+| `KNOWLEDGE_RELEVANCE_GATE_ENABLED` | 未设置 = `false` | 去首尾空白、转小写后等于 `true` 即打开（`TRUE`/` true ` 也算）；其他值 fail-safe 关闭并记录 `invalidConfig=ENABLED_NOT_BOOLEAN`（**仅存在于内部 policy，响应/审计不外露，当前不可观测**） |
+| `KNOWLEDGE_RELEVANCE_MIN_SCORE` | 未设置 | `0..1`；显式设置时优先于资产声明；显式 `0` = 关闭阈值过滤（但无证据仍拒答）。**非数字/越界不回退资产阈值**：阈值置 `0`、`thresholdSource=none`，等于静默关闭阈值过滤，必须按告警级看待 |
 | `KNOWLEDGE_RELEVANCE_TENANTS` | 空 | 逗号分隔租户白名单；**空 = 不对任何租户生效**；不提供全局 `*` 开关 |
 | `KNOWLEDGE_RELEVANCE_POLICY_VERSION` | `d1-3-relevance-gate-v1` | 写入响应与审计；生产变更时必须 bump |
 
@@ -140,7 +140,6 @@ POST /api/v1/runtime/resolve（或部署包 resolveRuntimeReference）
 | 租户范围 | `D1-3 租户范围：门只对白名单租户生效；其他租户保持原行为` |
 | 无分数 fail-closed | `D1-3 无分数 fail-closed → SCORE_UNAVAILABLE` |
 | 部分过滤 | 纯函数 `部分过滤：保留阈值以上条目，低分条目被过滤但计数/得分可审计` |
-| 配置非法可观测（D1-3-OBS） | `p1-d1-3-observability`：`invalidConfig` 回显、MIN_SCORE 回退 0 告警与去重、合法配置不告警；`p1-runtime-resolve` 既有用例追加响应/审计 `invalidConfig` 与 `details.sources` 断言 |
 
 ### 2.2 执行结果（2026-11-30 本机，Windows / Node 24.19.0）
 
@@ -162,10 +161,6 @@ cd governance
 真实性边界：集成测试使用 Embedded Postgres + 进程内确定性 Mock RAGFlow + 测试 Ed25519 密钥；不是 RAGFlow 真机验收。真机校准见 §3。
 
 > 2026-11-30 生产策略评审准备复跑（同机）：`p1-d1-3-relevance-gate` **10/10**；`p1-runtime-resolve` 在 HEAD 为 **35/35**。历史计数：`8107fa3`（D1-3 实现）25/25；`992e64d`（纯文档提交）31/31；G1/受众注册增补已在 `b3a3b5d` 提交（非未提交改动）。命令与结果见 [d1-3-production-review-package.md](d1-3-production-review-package.md) §2.6。
-
-> **2026-12-01 D1-3-OBS 复跑（同机，HEAD=67ff0fc 工作区）**：`p1-d1-3-relevance-gate` **10/10**；
-> 新增 `p1-d1-3-observability` **6/6**；`p1-runtime-resolve` **35/35**（在既有 35 个用例内追加 OBS 断言，
-> 未新增用例计数）；`tsc --noEmit` **exit 0**。实现与证据见 [d1-3-observability.md](d1-3-observability.md)。
 
 ## 3. tenant-a 验收环境校准（真实 RAGFlow）
 
@@ -260,9 +255,9 @@ cd governance
 1. **阈值泛化**：仅 4 条查询/1 个知识库/1 个租户；需扩展负样本（跨语言、同义问法、跨文档）与多资产，确认 `0.35` 是否应作为全局默认，或按资产/租户配置。
 2. **配置权威与变更控制**：env 覆盖与资产签名 `retrieval.scoreThreshold` 的优先级、谁能改、何时 bump `policyVersion`、变更审批与回滚演练。
 3. **租户范围**：当前只支持显式白名单（空 = 不生效，无全局开关）；生产上线范围、验收租户与生产租户的边界需 Human/Manager 批准。
-4. **消费方契约**：200 + `dataComplete=false` + `refusal` 的展示/重试策略；Agent 不得在拒答后换参重试、改写或编造；是否需要 bump result schema 版本/补契约文档。**已产出** [`docs/contracts/d1-3-agent-refusal-termination.md`](../contracts/d1-3-agent-refusal-termination.md)（v1.0，消费方实现与测试仍 NOT RUN）。
+4. **消费方契约**：200 + `dataComplete=false` + `refusal` 的展示/重试策略；Agent 不得在拒答后换参重试、改写或编造；是否需要 bump result schema 版本/补契约文档。
 5. **审计语义**：拒答仍记 `PERMIT` + `reasonCode=EVIDENCE_INSUFFICIENT`；产品/合规需确认是否要 `DENY`/独立 outcome，以及审计保留期与查询接口。
-6. **可观测性**：拒答率、top score 分布、按租户/资产告警；审计不得写入正文/查询原文（当前只写来源元数据与得分）。**D1-3-OBS 已补**：`invalidConfig` 随响应/审计回显 + 结构化 WARN 日志；监控面板/告警接线仍 **NOT RUN**。
+6. **可观测性**：拒答率、top score 分布、按租户/资产告警；审计不得写入正文/查询原文（当前只写来源元数据与得分）。
 7. **HTTP 入口与端侧**：真实节点 RIT 走 `POST /api/v1/runtime/resolve` 的端到端、DSH/前端对 `refusal` 的展示：**NOT RUN**（与 §9.6 同一边界）。
 8. **全量回归**：`npm test` 全量、浏览器 UI、`git push`：**NOT RUN**（本次只跑相关测试 + tsc）。
 

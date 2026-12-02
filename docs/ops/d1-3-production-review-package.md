@@ -6,9 +6,7 @@
 >
 > 预审状态（2026-12-01）：独立 QA/SEC 预审提出的 **D1–D10 已全部修正**（关闭记录见 [d1-3-review-qa-sec-precheck.md](d1-3-review-qa-sec-precheck.md) §8 与本文 §9）→ **READY FOR HUMAN REVIEW**；**生产启用仍暂不批准**（§7.5 门禁未全部满足）。
 >
-> 基线：D1-3 **实现提交 `8107fa3`**（`feat(knowledge): D1-3 relevance threshold + evidence-insufficient refusal`）；评审包撰写基线（纯文档提交）`992e64d`（`docs(ops): 四眼部署状态补注 + HTTP/enforce 暂缓项登记`，仅 2 文件 +15 行）。实现见 [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md)；契约见 [phase2-p1-manifest-knowledge-context.md v1.3](../contracts/phase2-p1-manifest-knowledge-context.md)。
->
-> **D1-3-OBS 增补（2026-12-01）**：`relevance.invalidConfig` 已随响应/审计回显；非法配置输出结构化 WARN 日志；消费方终止性契约固化为 [d1-3-agent-refusal-termination.md](../contracts/d1-3-agent-refusal-termination.md)。**gate 仍默认关闭、生产 `.env.prod` 未改**。实现与证据见 [d1-3-observability.md](d1-3-observability.md)。
+> 基线：D1-3 **实现提交 `8107fa3`**（`feat(knowledge): D1-3 relevance threshold + evidence-insufficient refusal`）；评审包撰写基线（纯文档提交）`992e64d`（`docs(ops): 四眼部署状态补注 + HTTP/enforce 暂缓项登记`，仅 2 文件 +15 行）。实现见 [p1-d1-3-relevance-refusal.md](p1-d1-3-relevance-refusal.md)；契约见 [phase2-p1-manifest-knowledge-context.md v1.2](../contracts/phase2-p1-manifest-knowledge-context.md)。
 >
 > 本包**没有**修改生产 `.env.prod`、没有开启 `KNOWLEDGE_RELEVANCE_*`、没有把 tenant-a 的 `0.35` 设为全局默认、没有改 gate 代码默认值。
 
@@ -199,7 +197,6 @@ cd governance
 - 通过：`p1-d1-3-relevance-gate` **10/10**；`p1-runtime-resolve` **35/35**（工作区与 HEAD 一致，`git status` 对该测试文件无改动；D1-3 相关断言全部通过）。
 - 扩展集执行脚本：容器内 `/tmp/d13-extended-eval.mjs`（宿主 `/tmp/d13-extended-eval.mjs`）；证据见 §2.1。
 - **tsc**：`node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` → **exit 0**（2026-12-01 补跑；仅类型检查，不产生构建产物）。
-- **D1-3-OBS 复跑（2026-12-01，同机）**：`p1-d1-3-relevance-gate` **10/10**；新增 `p1-d1-3-observability` **6/6**；`p1-runtime-resolve` **35/35**（在既有 35 用例内追加 OBS 断言，未新增用例计数）；`tsc` **exit 0**。命令与证据见 [d1-3-observability.md](d1-3-observability.md) §3。
 - **未执行**：`npm test` 全量、浏览器/UI、HTTP 入口（§8）。
 
 ### 2.7 局限性（不得外推）
@@ -246,9 +243,9 @@ cd governance
    - `ENABLED` 非 `true/false`（如 `yes`）→ `enabled=false`（gate 关闭），`invalidConfig=ENABLED_NOT_BOOLEAN`；
    - `MIN_SCORE` 越界/非数字 → **阈值回退 `0`、`thresholdSource=none`、`applied=false`**，`invalidConfig=MIN_SCORE_NOT_IN_0_1`；**不会**回退到资产声明的 `0.35`（单测断言 `threshold === 0`）；
    - 资产阈值越界 → 忽略并记录 `ASSET_SCORE_THRESHOLD_NOT_IN_0_1`；
-   - 上述情况都**不抛异常、不返回 5xx**（配置笔误不应变成 500）。但其真实后果必须让评审人知道：**env 一个笔误就会关闭阈值过滤（fail-open）**——请求仍返回低分 chunk 且 `dataComplete=true`。因此**配置校验失败必须按告警级事件处理**，不能当作无害的 fallback。
-   - **可观测性缺口（复核时 D2）**：复核时 `invalidConfig` 只存在于内部 `KnowledgeRelevancePolicy` 对象；响应 `relevance`（`KnowledgeRelevanceEcho`）与审计 `details.relevance` **都不含**该字段，当时不可观测、无监控指标。
-   - **关闭情况（2026-12-01，D1-3-OBS）**：`relevance.invalidConfig` 已随**响应与审计**回显；运行时策略解析与进程启动输出结构化 WARN 日志（`MIN_SCORE` 非法明确提示「阈值回退 0、阈值过滤未生效」）；fail-safe 语义与默认关闭不变。实现与证据见 [d1-3-observability.md](d1-3-observability.md)。监控面板/告警规则接线仍 **NOT RUN**（§7.2/§7.5）。
+   - 上述情况都**不抛异常、不返回 5xx**（配置笔误不应变成 500）。但其真实后果必须让评审人知道：**env 一个笔误就会静默关闭阈值过滤（fail-open）**——请求仍返回低分 chunk 且 `dataComplete=true`，直到有人比对审计/响应才发现。因此**配置校验失败必须按告警级事件处理**，不能当作无害的 fallback。
+   - **可观测性缺口（已知，D2）**：`invalidConfig` 只存在于内部 `KnowledgeRelevancePolicy` 对象；响应 `relevance`（`KnowledgeRelevanceEcho`）与审计 `details.relevance` **都不包含**该字段，当前**不可观测、无监控指标**。
+   - **补偿控制**：①生产变更时对 `KNOWLEDGE_RELEVANCE_*` 取值做变更单 double-check 并留证；②把「配置校验失败 → 告警」列为生产启用前置（§7.2、§7.5）；③跟单任务把 `invalidConfig` 加入 `relevance` 回显与审计后再更新本节与 §7.2。
 4. **判定顺序**：0 条候选 → `NO_EVIDENCE`（不管 gate 开关）；gate 未生效 → 原样返回；gate 生效时有候选但全部无可用 `score` → `SCORE_UNAVAILABLE`（fail-closed）；否则按 `score >= threshold` 过滤，无条目达标 → `BELOW_RELEVANCE_THRESHOLD`，有达标条目 → 返回达标条目。
 5. **ACL 优先级**：PDP/Provider ACL 发生在 gate 之前；ACL 全拒绝是 `PROVIDER_DENIED`/`KNOWLEDGE_ACCESS_DENIED`，**不得**改写为 `EVIDENCE_INSUFFICIENT`。
 
@@ -326,8 +323,8 @@ REFUSED 之后：只允许「向用户报告拒答」或「等待用户新一轮
 
 ### 4.5 验收状态
 
-- 服务端拒答语义/字段：**已实现并有测试**（§2.6）；消费方终止性契约已固化为 [`docs/contracts/d1-3-agent-refusal-termination.md`](../contracts/d1-3-agent-refusal-termination.md)（v1.0）。
-- Agent 终止性行为、UI 展示：**NOT RUN / 未实现**；生产启用前必须由 Agent/前端按上述契约实现并加消费方契约测试（见 §8）。
+- 服务端拒答语义/字段：**已实现并有测试**（§2.6）。
+- Agent 终止性行为、UI 展示：**NOT RUN / 未实现**；生产启用前必须由 Agent/前端补实现并加消费方契约测试（见 §8）。
 
 ---
 
@@ -373,9 +370,8 @@ RIT/租户 → Session/Manifest → Lease/纪元 → Entry 逐字匹配
 
 `runtime_audit_event.details` 记录：
 
-- `relevance`：gate/applied/enabled/tenantMatched/policyVersion/threshold/thresholdSource/candidateCount/returnedCount/filteredCount/topScore/**invalidConfig**（D1-3-OBS：配置非法原因，合法时 `[]`）；
+- `relevance`：gate/applied/enabled/tenantMatched/policyVersion/threshold/thresholdSource/candidateCount/returnedCount/filteredCount/topScore；**不含** `invalidConfig`（非法配置只在进程内 policy 对象，见 §3.2 第 3 条）；
 - `refusal`：上述 refusal 对象（含候选元数据）；
-- `sources`：D1-3-OBS 补齐的返回条目来源元数据 `chunkId/sourceRef/sourceVersion/contentDigest/score`（最多 50 条，不含正文）；
 - `contextHash`：entryRef/entryType/assetVersionId/indexBuildId/providerRef/dataComplete/items(chunkId+contentDigest)/refusal(code/reason/policyVersion/threshold/score)；
 - `topK`、`tokenBudget`；
 - **不记录**查询原文、候选正文、模型提示词。
@@ -443,13 +439,12 @@ RIT/租户 → Session/Manifest → Lease/纪元 → Entry 逐字匹配
     "candidateCount": 0,
     "returnedCount": 0,
     "filteredCount": 0,
-    "topScore": null,
-    "invalidConfig": []
+    "topScore": null
   }
 }
 ```
 
-> `relevance` 的**完整字段集**为 `gate/applied/policyVersion/threshold/thresholdSource/enabled/tenantMatched/candidateCount/returnedCount/filteredCount/topScore/invalidConfig`（`KnowledgeRelevanceEcho`）；`invalidConfig` 为 D1-3-OBS 新增，合法配置时为空数组，配置非法时随响应与审计回显（§3.2）。早期版本示例省略了 `policyVersion/enabled/tenantMatched`，已补全（D8）。
+> `relevance` 的**完整字段集**为 `gate/applied/policyVersion/threshold/thresholdSource/enabled/tenantMatched/candidateCount/returnedCount/filteredCount/topScore`（`KnowledgeRelevanceEcho`）；**不含** `invalidConfig`（见 §3.2 第 3 条）。早期版本示例省略了 `policyVersion/enabled/tenantMatched`，已补全（D8）。
 
 > `threshold` 回显的是当前解析到的阈值（资产/环境），不代表 gate 生效；判定看 `relevance.gate/applied`。
 
@@ -497,7 +492,7 @@ RIT/租户 → Session/Manifest → Lease/纪元 → Entry 逐字匹配
 | top score 分布 | `details.relevance.topScore` 的 p50/p90/p95、min/max、低于阈值占比 | 分布整体下移 → 引擎/索引漂移或语言变化；用于重校准 |
 | filteredCount / returnedCount | 过滤量、返回量 | 过滤比例长期过高 → 阈值过严；过低 → 阈值失效 |
 | `SCORE_UNAVAILABLE` | 无 score 的 fail-closed | 任意出现都应告警（Provider 契约异常） |
-| 配置校验失败（`invalidConfig`） | `details.relevance.invalidConfig`：`ENABLED_NOT_BOOLEAN` / `MIN_SCORE_NOT_IN_0_1` / `ASSET_SCORE_THRESHOLD_NOT_IN_0_1`；运行时/启动 WARN 日志 `event=KNOWLEDGE_RELEVANCE_CONFIG_INVALID` | **已可观测（D1-3-OBS，2026-12-01）**：响应 `relevance` 与审计 `details.relevance` 均回显；`MIN_SCORE` 非法会明确告警「阈值回退 0、阈值过滤未生效」。配置笔误仍会导致 fail-open，故此项为告警级；面板/规则接线仍 NOT RUN |
+| 配置校验失败（`invalidConfig`） | `ENABLED_NOT_BOOLEAN` / `MIN_SCORE_NOT_IN_0_1` / `ASSET_SCORE_THRESHOLD_NOT_IN_0_1` | **当前不可观测**：只在内部 policy 对象，响应与审计都不含 → 必须新增埋点后才可作为门禁指标；上线前以变更单取值 double-check 兜底（§3.2）。配置笔误会**静默关闭阈值过滤**，故此项为告警级 |
 | Provider/PDP/ACL 错误 | `KNOWLEDGE_PROVIDER_UNAVAILABLE`、`PROVIDER_DENIED`、`KNOWLEDGE_ACCESS_DENIED` | 与拒答分开看；不计入拒答率 |
 | 审计失败 | `AUDIT_UNAVAILABLE` / 503 | 立即告警；此时不返回内容（fail-closed） |
 | 延迟 | resolve p95、Provider 耗时 | 阈值过滤本身不增加 Provider 调用；延迟异常看 Provider |
@@ -543,8 +538,8 @@ RIT/租户 → Session/Manifest → Lease/纪元 → Entry 逐字匹配
 - [ ] `policyVersion` 已定义并写入变更单
 - [ ] 资产 `retrieval.scoreThreshold` 已签入目标版本（若用资产阈值）
 - [ ] 监控面板/告警已上线（拒答率、top score、NO_EVIDENCE、Provider/ACL）
-- [x] 配置取值校验 + 告警代码已就位（D1-3-OBS：`relevance.invalidConfig` 响应/审计回显 + WARN 日志，`MIN_SCORE` 非法明确提示回退 0）；生产监控规则接线仍 **NOT RUN**
-- [ ] Agent/UI 已实现 [`d1-3-agent-refusal-termination.md`](../contracts/d1-3-agent-refusal-termination.md) 契约并验收
+- [ ] 配置取值校验 + 告警已就位（`invalidConfig` 当前不外露：需埋点，或以变更单 double-check + 值班告警预案兜底，见 §3.2/§7.2）
+- [ ] Agent/UI 已实现 §4 契约并验收
 - [ ] HTTP 端到端 + 回滚演练在验收环境通过（§7.4）
 - [ ] 回滚负责人/窗口/证据路径已明确
 - [ ] 首日 canary：仅 `tenant-a`，观察 24h，按 §7.2 指标设退出条件
@@ -557,11 +552,10 @@ RIT/租户 → Session/Manifest → Lease/纪元 → Entry 逐字匹配
 |---|---|---|
 | 扩展测试集（真实 RAGFlow，进程内 enforce） | **DONE** | §2；29 查询 × 5 模式，证据 sha256 已记录 |
 | 配置权威矩阵 | **DONE（文档）** | §3；实现语义已核对代码 |
-| Agent 终止性契约 / UI 展示 | **契约文档完成（v1.0），实现 NOT RUN** | §4；[d1-3-agent-refusal-termination.md](../contracts/d1-3-agent-refusal-termination.md)；需 Agent/前端实现与消费方测试 |
+| Agent 终止性契约 / UI 展示 | **文档完成，实现 NOT RUN** | §4；需 Agent/前端实现与消费方测试 |
 | 拒答候选 ACL/元数据边界 | **DONE（文档 + 代码核对）** | §5；真实响应见原校准证据 |
 | `NO_EVIDENCE` gate off 契约 | **DONE（测试 + 真实数据）** | §6；HTTP 200 由路由代码确认，HTTP 级断言 NOT RUN |
-| 配置非法可观测性（D1-3-OBS） | **DONE（代码 + 测试）** | 响应/审计 `invalidConfig` + WARN 日志 + 审计 `details.sources`；见 [d1-3-observability.md](d1-3-observability.md) |
-| 监控指标 | **设计完成；配置告警埋点 DONE，面板/规则未接入** | §7.2；需 ops 建面板/告警 |
+| 监控指标 | **设计完成，未接入** | §7.2；需 ops 建面板/告警 |
 | 回滚方案 | **完成** | §7.3；配置级回滚演练 NOT RUN |
 | HTTP 入口端到端（含 refusal） | **NOT RUN** | 与 G1/HTTP shadow 同一边界；本次未改生产、未开 market 窗口 |
 | 多租户/多资产/多语言阈值校准 | **NOT RUN** | 仅 1 租户/1 资产/4 文档；英文 3 条仅方向性 |

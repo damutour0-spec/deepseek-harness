@@ -11,8 +11,6 @@
 >
 > **修正状态（2026-12-01，T3 执行 Agent）：D1–D10 已全部修正并复核 → READY FOR HUMAN REVIEW；生产启用仍暂不批准。** 逐项关闭与复核结果见本文 §8；被修文档的修订记录见 [d1-3-production-review-package.md](d1-3-production-review-package.md) §9。本次修正**只改文档**，未改代码/测试/契约/生产。
 >
-> **后续状态（2026-12-01，D1-3-OBS）**：本文 D2 指出的「配置观测」缺口已关闭——`relevance.invalidConfig` 随响应/审计回显，非法配置输出结构化 WARN 日志；见 [d1-3-observability.md](d1-3-observability.md)。本文 D2 等结论保留为**复核时事实**，不回写历史。
->
 > 边界：未修改 `.env.prod`、未开启 `KNOWLEDGE_RELEVANCE_*`、未改 gate 代码默认值、未改数据库、未重启生产容器。
 
 ## 0. 结论摘要（给评审人）
