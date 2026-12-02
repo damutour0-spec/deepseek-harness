@@ -497,7 +497,7 @@ RIT/租户 → Session/Manifest → Lease/纪元 → Entry 逐字匹配
 | top score 分布 | `details.relevance.topScore` 的 p50/p90/p95、min/max、低于阈值占比 | 分布整体下移 → 引擎/索引漂移或语言变化；用于重校准 |
 | filteredCount / returnedCount | 过滤量、返回量 | 过滤比例长期过高 → 阈值过严；过低 → 阈值失效 |
 | `SCORE_UNAVAILABLE` | 无 score 的 fail-closed | 任意出现都应告警（Provider 契约异常） |
-| 配置校验失败（`invalidConfig`） | `details.relevance.invalidConfig`：`ENABLED_NOT_BOOLEAN` / `MIN_SCORE_NOT_IN_0_1` / `ASSET_SCORE_THRESHOLD_NOT_IN_0_1`；运行时/启动 WARN 日志 `event=KNOWLEDGE_RELEVANCE_CONFIG_INVALID` | **已可观测（D1-3-OBS，2026-12-01）**：响应 `relevance` 与审计 `details.relevance` 均回显；`MIN_SCORE` 非法会明确告警「阈值回退 0、阈值过滤未生效」。配置笔误仍会导致 fail-open，故此项为告警级；面板/规则接线仍 NOT RUN |
+| 配置校验失败（`invalidConfig`） | `details.relevance.invalidConfig`：`ENABLED_NOT_BOOLEAN` / `MIN_SCORE_NOT_IN_0_1` / `ASSET_SCORE_THRESHOLD_NOT_IN_0_1`；运行时/启动 WARN 日志 `event=KNOWLEDGE_RELEVANCE_CONFIG_INVALID` | **已可观测（D1-3-OBS，2026-12-01）**：响应 `relevance` 与审计 `details.relevance` 均回显；`MIN_SCORE` 非法会明确告警「阈值回退 0、阈值过滤未生效」。配置笔误仍会导致 fail-open，故此项为告警级；**监控规则/导出器已实现（2026-12-02，见 [d1-3-production-readiness.md](d1-3-production-readiness.md) §2），生产面板/告警路由仍 NOT RUN** |
 | Provider/PDP/ACL 错误 | `KNOWLEDGE_PROVIDER_UNAVAILABLE`、`PROVIDER_DENIED`、`KNOWLEDGE_ACCESS_DENIED` | 与拒答分开看；不计入拒答率 |
 | 审计失败 | `AUDIT_UNAVAILABLE` / 503 | 立即告警；此时不返回内容（fail-closed） |
 | 延迟 | resolve p95、Provider 耗时 | 阈值过滤本身不增加 Provider 调用；延迟异常看 Provider |
@@ -538,13 +538,15 @@ RIT/租户 → Session/Manifest → Lease/纪元 → Entry 逐字匹配
 
 ### 7.5 生产启用门禁（Checklist）
 
+> 2026-12-02 进展：监控规则/导出器、`MIN_SCORE` 配置门禁、Console/Agent 消费方守卫与展示组件已在 [`d1-3-production-readiness.md`](d1-3-production-readiness.md) 完成并有测试；**生产面板/告警路由、页面/Agent 运行时接线、HTTP e2e 仍 NOT RUN**，因此下列生产门禁项保持未勾选。
+
 - [ ] Human 批准范围（租户/资产/语言）与可接受的误拒答上限
 - [ ] 变更单 + 双人审批 + `.env.prod` 备份
 - [ ] `policyVersion` 已定义并写入变更单
 - [ ] 资产 `retrieval.scoreThreshold` 已签入目标版本（若用资产阈值）
-- [ ] 监控面板/告警已上线（拒答率、top score、NO_EVIDENCE、Provider/ACL）
-- [x] 配置取值校验 + 告警代码已就位（D1-3-OBS：`relevance.invalidConfig` 响应/审计回显 + WARN 日志，`MIN_SCORE` 非法明确提示回退 0）；生产监控规则接线仍 **NOT RUN**
-- [ ] Agent/UI 已实现 [`d1-3-agent-refusal-termination.md`](../contracts/d1-3-agent-refusal-termination.md) 契约并验收
+- [ ] 监控面板/告警已上线（拒答率、top score、NO_EVIDENCE、Provider/ACL）；**规则/导出器代码就绪（2026-12-02），生产接线未完成**
+- [x] 配置取值校验 + 告警代码已就位（D1-3-OBS：`relevance.invalidConfig` 响应/审计回显 + WARN 日志，`MIN_SCORE` 非法明确提示回退 0）；**生产监控规则接线仍 NOT RUN**；2026-12-02 增补配置门禁脚本与立即 critical 告警规则
+- [ ] Agent/UI 已实现 [`d1-3-agent-refusal-termination.md`](../contracts/d1-3-agent-refusal-termination.md) 契约并验收；**守卫/展示组件/契约测试已就绪（2026-12-02），页面/Agent 运行时接线未完成**
 - [ ] HTTP 端到端 + 回滚演练在验收环境通过（§7.4）
 - [ ] 回滚负责人/窗口/证据路径已明确
 - [ ] 首日 canary：仅 `tenant-a`，观察 24h，按 §7.2 指标设退出条件
@@ -557,11 +559,11 @@ RIT/租户 → Session/Manifest → Lease/纪元 → Entry 逐字匹配
 |---|---|---|
 | 扩展测试集（真实 RAGFlow，进程内 enforce） | **DONE** | §2；29 查询 × 5 模式，证据 sha256 已记录 |
 | 配置权威矩阵 | **DONE（文档）** | §3；实现语义已核对代码 |
-| Agent 终止性契约 / UI 展示 | **契约文档完成（v1.0），实现 NOT RUN** | §4；[d1-3-agent-refusal-termination.md](../contracts/d1-3-agent-refusal-termination.md)；需 Agent/前端实现与消费方测试 |
+| Agent 终止性契约 / UI 展示 | **契约文档完成（v1.0）；消费方守卫/展示组件/11 契约测试完成（2026-12-02）；页面/Agent 运行时接线 NOT RUN** | §4；[d1-3-agent-refusal-termination.md](../contracts/d1-3-agent-refusal-termination.md)；[d1-3-production-readiness.md](d1-3-production-readiness.md) §3 |
 | 拒答候选 ACL/元数据边界 | **DONE（文档 + 代码核对）** | §5；真实响应见原校准证据 |
 | `NO_EVIDENCE` gate off 契约 | **DONE（测试 + 真实数据）** | §6；HTTP 200 由路由代码确认，HTTP 级断言 NOT RUN |
-| 配置非法可观测性（D1-3-OBS） | **DONE（代码 + 测试）** | 响应/审计 `invalidConfig` + WARN 日志 + 审计 `details.sources`；见 [d1-3-observability.md](d1-3-observability.md) |
-| 监控指标 | **设计完成；配置告警埋点 DONE，面板/规则未接入** | §7.2；需 ops 建面板/告警 |
+| 配置非法可观测性（D1-3-OBS） | **DONE（代码 + 测试）** | 响应/审计 `invalidConfig` + WARN 日志 + 审计 `details.sources`；见 [d1-3-observability.md](d1-3-observability.md)；监控规则/导出器见 [d1-3-production-readiness.md](d1-3-production-readiness.md) |
+| 监控指标 | **设计完成；配置告警埋点 DONE；规则/导出器代码 DONE（2026-12-02）；面板/告警路由未接入** | §7.2；[d1-3-production-readiness.md](d1-3-production-readiness.md) §1/§2；需 ops 建面板/告警 |
 | 回滚方案 | **完成** | §7.3；配置级回滚演练 NOT RUN |
 | HTTP 入口端到端（含 refusal） | **NOT RUN** | 与 G1/HTTP shadow 同一边界；本次未改生产、未开 market 窗口 |
 | 多租户/多资产/多语言阈值校准 | **NOT RUN** | 仅 1 租户/1 资产/4 文档；英文 3 条仅方向性 |

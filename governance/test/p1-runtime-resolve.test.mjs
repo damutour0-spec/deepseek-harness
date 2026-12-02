@@ -45,6 +45,10 @@ import { RagFlowError, defaultRagFlowAdapter } from '../src/integrations/ragflow
 import { createMockRagFlowAdapter } from '../src/integrations/ragflow-mock.ts';
 import { createKnowledgeIndexBuild } from '../src/knowledge/index-build-service.ts';
 import {
+  evaluateKnowledgeRelevanceAlerts,
+  summarizeKnowledgeRelevanceAudit,
+} from '../src/knowledge/relevance-observability.ts';
+import {
   TENANT,
   OTHER_TENANT,
   applyAllMigrations,
@@ -1352,6 +1356,21 @@ test('D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略�
   assert.equal(details.refusal.score, 0.236);
   assert.equal(details.relevance.gate, 'enforce');
   assert.equal(details.relevance.applied, true);
+
+  // D1-3-OBS-MON：生产审计行可直接被监控汇总消费（拒答率 / top score / invalidConfig）。
+  const monitored = summarizeKnowledgeRelevanceAudit([audit], {
+    from: new Date(Date.now() - 60_000).toISOString(),
+    to: new Date().toISOString(),
+  });
+  assert.equal(monitored.totals.resolve, 1);
+  assert.equal(monitored.totals.refused, 1);
+  assert.equal(monitored.totals.refusalRate, 1);
+  assert.deepEqual(monitored.byReason, { BELOW_RELEVANCE_THRESHOLD: 1 });
+  assert.equal(monitored.topScore.p50, 0.236);
+  assert.equal(monitored.invalidConfig.affectedRows, 0);
+  const monitoredAlerts = evaluateKnowledgeRelevanceAlerts(monitored);
+  assert.equal(monitoredAlerts.find((alert) => alert.code === 'MIN_SCORE_INVALID')?.fired, false);
+  assert.equal(monitoredAlerts.find((alert) => alert.code === 'SCORE_UNAVAILABLE')?.fired, false);
 });
 
 test('D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤低分但保留来源/版本/digest）', async () => {
