@@ -61,6 +61,19 @@ before(async () => {
     [skill, { executionMode: 'gateway', riskClass: 'low', namespace: 'mfg', paramConstraints: { maxLen: 10 } }, { connectorRef: 'conn.pg', kbId: 'kb-pg', required: true }]);
   await client.query(`INSERT INTO role_package_assets (role_package_id, asset_version_id, usage_type) VALUES
     ('rp.pg@1.0.0', 'skill.pg@1.0.0', 'skills'), ('rp.pg@1.0.0', 'tool.pg@1.0.0', 'tools'), ('rp.pg@1.0.0', 'kb.pg@1.0.0', 'knowledge')`);
+  // P1-10：签发会采集 KNOWLEDGE Entry。未发布版本或没有唯一 PUBLISHED index build 时 fail-closed。
+  await client.query(`UPDATE asset_version SET lifecycle_state='PUBLISHED', lifecycle_state_at=now() WHERE id='kb.pg@1.0.0'`);
+  await client.query(`INSERT INTO knowledge_index_build (
+      index_build_id, tenant_id, asset_id, asset_version_id,
+      content_digest, document_manifest_digest, build_spec_digest,
+      provider_ref, engine, engine_index_version, engine_config_digest,
+      status, verification_digest, idempotency_key, verified_at, published_at
+    ) VALUES (
+      'kib.pg', 'tenant-a', 'kb.pg', 'kb.pg@1.0.0',
+      'sha256:av-kb-pg', 'sha256:manifest-kb-pg', 'sha256:build-spec-kb-pg',
+      'ragflow:kb-pg', 'ragflow', 'idx-pg-1', 'sha256:engine-config-kb-pg',
+      'PUBLISHED', 'sha256:verify-kb-pg', 'idem.kib.pg', now(), now()
+    )`);
   await client.query(`INSERT INTO build_artifact (id, role_package_id, runtime_type, runtime_version, compiler_version, dependency_manifest, content_digest)
     VALUES ('ba.pg', 'rp.pg@1.0.0', 'dsh', '0.2.1', 'dsh-compiler-0.2.0', $1, 'sha256:art-pg')`, [{ patch: [] }]);
   await client.query(`INSERT INTO package_release (id, artifact_id, content_digest, status) VALUES ('rel.pg', 'ba.pg', 'sha256:art-pg', 'APPROVED')`);

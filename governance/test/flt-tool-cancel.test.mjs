@@ -62,6 +62,15 @@ before(async () => {
   await client.query("INSERT INTO node (id,name,tenant_id,status) VALUES ('node-1','node-1',$1,'enrolled')", [TENANT]);
   await client.query('ALTER TABLE task_run ADD COLUMN IF NOT EXISTS assignment_id TEXT');
   await client.query('ALTER TABLE task_run ADD COLUMN IF NOT EXISTS result JSONB');
+  // 取消走 applyTaskRunTransition，UPDATE 总会写 v51 的 runtime session 列（即使本次未上报）。
+  // 工具事件同步失败会写 v31 的失败标记列。本夹具只用了三份迁移，这两处列要补上，否则不是产品缺列。
+  await client.query('ALTER TABLE task_run ADD COLUMN IF NOT EXISTS runtime_session_ref TEXT');
+  await client.query('ALTER TABLE task_run ADD COLUMN IF NOT EXISTS runtime_session_status TEXT');
+  await client.query('ALTER TABLE task_run ADD COLUMN IF NOT EXISTS runtime_started_at TIMESTAMPTZ');
+  await client.query('ALTER TABLE task_run ADD COLUMN IF NOT EXISTS runtime_ended_at TIMESTAMPTZ');
+  await client.query(`ALTER TABLE flt_resource_tool_event
+    ADD COLUMN IF NOT EXISTS tool_state_sync_failed_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS tool_state_sync_error TEXT`);
   await client.query("INSERT INTO runtime_instance (id,node_id,status) VALUES ('dsh-1','node-1','ready')");
   for (const id of ['run-1', 'run-2', 'run-3']) {
     await client.query("INSERT INTO task_run (id,runtime_instance_id,status) VALUES ($1,'dsh-1','RUNNING')", [id]);

@@ -149,8 +149,13 @@ function releaseFixtureDb() {
     assetVersions: {
       'skill.a@1.0.0': { id: 'skill.a@1.0.0', asset_id: 'skill.a', version: '1.0.0', content_digest: 'sha256:av-skill', kind: 'skill', schema: sampleSkill, eval_status: 'passed' },
       'tool.x@1.0.0': { id: 'tool.x@1.0.0', asset_id: 'tool.x', version: '2.0.0', content_digest: 'sha256:av-tool', kind: 'tool', schema: { runtimeToolName: 'read', executionMode: 'gateway', riskClass: 'low', namespace: 'mfg', paramConstraints: { maxLen: 10 } }, eval_status: 'passed' },
-      'kb.a@1.0.0': { id: 'kb.a@1.0.0', asset_id: 'kb.a', version: '1.0.0', content_digest: 'sha256:av-kb', kind: 'knowledge', schema: { connectorRef: 'conn.a', kbId: 'kb-1', required: true }, eval_status: 'passed' },
+      // P1-10：knowledge 必须是 PUBLISHED，并有唯一已发布 index build，签发才会产出 KNOWLEDGE 而不是历史 KB。
+      'kb.a@1.0.0': { id: 'kb.a@1.0.0', asset_id: 'kb.a', version: '1.0.0', content_digest: 'sha256:av-kb', kind: 'knowledge', schema: { connectorRef: 'conn.a', kbId: 'kb-1', required: true }, eval_status: 'passed', lifecycle_state: 'PUBLISHED', definition_tenant_id: 'tenant-a' },
     },
+    knowledgeIndexBuilds: [{
+      index_build_id: 'kib.a', asset_id: 'kb.a', asset_version_id: 'kb.a@1.0.0', tenant_id: 'tenant-a',
+      provider_ref: 'ragflow:kb-1', status: 'PUBLISHED', verification_digest: 'sha256:kib-verify-a', build_spec_digest: 'sha256:kib-spec-a',
+    }],
     evaluationRuns: [],
     roleDefinitions: [{ id: 'role.quality', tenant_id: 'tenant-a' }],
     manifests: [],
@@ -182,6 +187,16 @@ function releaseFixtureDb() {
       }
       if (sql.startsWith('SELECT * FROM evaluation_runs WHERE id=$1')) return { rows: state.evaluationRuns.filter((row) => row.id === params[0]) };
       if (sql.startsWith('SELECT asset_version_id, usage_type FROM role_package_assets')) return { rows: state.rolePackageAssets };
+      if (sql.startsWith('SELECT asset_version_id, usage_type, resolved_config FROM role_package_assets')) {
+        return { rows: state.rolePackageAssets.map((row) => ({ resolved_config: row.resolved_config ?? {}, ...row })) };
+      }
+      if (sql.includes('av.lifecycle_state') && sql.includes('definition_tenant_id')) {
+        const version = state.assetVersions[params[0]];
+        return { rows: version ? [{ ...version, lifecycle_state: version.lifecycle_state ?? null, definition_tenant_id: version.definition_tenant_id ?? 'tenant-a' }] : [] };
+      }
+      if (sql.includes('FROM knowledge_index_build')) {
+        return { rows: state.knowledgeIndexBuilds.filter((row) => row.asset_version_id === params[0] && row.status === 'PUBLISHED') };
+      }
       // E3-7 #2：结构化资产闭包查询（角色包资产 ⋈ 资产版本 ⋈ 通过的资产评估）。
       // 夹具以 eval_status='passed' 代表「存在通过的资产评估」，据此合成 evaluation_id。
       if (sql.startsWith('SELECT rpa.asset_version_id, rpa.usage_type, av.asset_id')) {
@@ -297,7 +312,7 @@ test('issued ReleaseManifest carries typed entries and both digest bindings (AC-
   assert.equal(manifest.releaseContentDigest, fixtureArtifactDigest);
   assert.ok(manifest.evaluationDigest && manifest.evaluationRunId === 'evr.1');
   const types = manifest.entries.map((entry) => entry.type);
-  assert.deepEqual(types, ['ROLE', 'SKILL', 'TOOL', 'KB', 'POLICY', 'RUNTIME']);
+  assert.deepEqual(types, ['ROLE', 'SKILL', 'TOOL', 'KNOWLEDGE', 'POLICY', 'RUNTIME']);
   assert.ok(manifest.entries.every((entry) => typeof entry.digest === 'string' && entry.digest.startsWith('sha256:')));
   const skill = manifest.entries.find((entry) => entry.type === 'SKILL');
   assert.equal(skill.metadata.filesDigest, buildSkillBundle(sampleSkill).filesDigest);
@@ -371,7 +386,8 @@ test('manifest issuance enforces contract limits (512 entries / 256 KiB) (P2-3)'
   await assert.rejects(issueReleaseManifest(tooMany, { releaseId: 'rel.1', createdBy: 'svc.test' }), (error) => error.status === 422 && error.code === 'MF_TOO_MANY_ENTRIES');
 
   const tooLarge = readyRelease();
-  tooLarge.state.assetVersions['kb.a@1.0.0'].schema = { connectorRef: 'conn.a', kbId: 'kb-1', required: true, retrievalFilter: 'x'.repeat(300 * 1024) };
+  // 知识版本正文不再整份写入 Manifest。超限载荷放进会被原样签入 body 的 runtimeRequirements。
+  tooLarge.state.rolePackages[0].runtime_requirements = { ...tooLarge.state.rolePackages[0].runtime_requirements, oversized: 'x'.repeat(300 * 1024) };
   await assert.rejects(issueReleaseManifest(tooLarge, { releaseId: 'rel.1', createdBy: 'svc.test' }), (error) => error.status === 422 && error.code === 'MF_TOO_LARGE');
 });
 

@@ -635,6 +635,9 @@ function raceDeadline<T>(
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false;
+    // 定时器必须保持 ref。unref 在事件循环没有其它活跃句柄时（Node 22 的测试运行器、
+    // 空闲进程）不会触发 deadline，查询 Promise 一直挂起，运行器随即取消同文件后续用例。
+    // settle 时 clearTimeout，不会在查询结束后把进程留住。
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
@@ -650,7 +653,6 @@ function raceDeadline<T>(
         { timeoutMs },
       ));
     }, Math.max(0, deadline - Date.now()));
-    timer.unref?.();
     promise.then(
       (value) => {
         if (settled) return;
