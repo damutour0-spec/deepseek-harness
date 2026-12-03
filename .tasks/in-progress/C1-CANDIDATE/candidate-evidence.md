@@ -91,6 +91,19 @@ Windows 上同一棵源码、`C:\Program Files\nodejs` 的 Node `v24.19.0` 先�
 - D1-3-OBS 提交（故意不纳入）
 - 本机 Windows 账户下的 embedded-postgres 套件（环境失败，已用 SUSE 跑通同一套）
 
+## PR 与回归检查
+
+PR：https://github.com/damutour0-spec/deepseek-harness/pull/4
+基线 `feat/eaagp001-ontology-skill`（`fdc84d8`）。GitHub 显示 `mergeable: CONFLICTING`。分叉点是 `4baac7e`，基线另有 41 个提交不在本分支。没有把基线合进来，因为那会带入 G1-B/G1-OL 以外的提交。是否合并由 Human 定。
+
+push `61f6583` 触发的 regression run `47108105397`：`npm test` 1653 项里 1631 通过、11 失败、11 取消（日志里 22 条 not ok）。G1 套件没有失败（同一日志里 L3 用例为 ok）。这 22 条是：
+
+- `flt-tool-cancel.test.mjs` TC-FLT-02 两条：`column "runtime_session_ref" does not exist`，期望 200 得到 500。这条 UPDATE 在 `92f05d7` 的 `fleet-v1.ts` 里已经存在；本分支对该文件的 diff 只加了心跳端点的受众声明，没有改这条 SQL。
+- QMS MySQL 适配器一组：`Promise resolution is still pending but the event loop has already resolved`。这些测试文件不在相对 `92f05d7` 的 diff 里。
+- ReleaseManifest 一组：假 DB 报 `unhandled sql` / `knowledge version kb.pg@1.0.0 is unknown`。这些文件也不在 diff 里。
+
+随后的 artifact 上传失败是因为测试非 0，没有产出 `.runtime/*verification.json`。同一 workflow 在 `feat/eaagp001-ontology-skill` 上最近四次也是 failure。本任务没有为了把这条既有红灯改绿而扩大候选范围。
+
 ## 回滚
 
 `ap1-clean` 与 tag `ap1-92f05d7` 仍指向 `92f05d7`。没有生产变更。放弃候选时不要合并 PR。不要 force-push 已发布历史。
