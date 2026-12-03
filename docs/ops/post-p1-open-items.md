@@ -1,9 +1,9 @@
 # Post-P1 未完成项清单（Open Items）
 
-- 日期：2026-12-01（Asia/Shanghai）；**最近更新 2026-12-03：G-F1/G-F2 真人 SSO 补证 PASS（`00001509`，6/6 `403 FEATURE_DISABLED`，业务表零写入），见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)**
+- 日期：2026-12-01（Asia/Shanghai）；**最近更新 2026-12-03：G-F1/G-F2 真人 SSO 补证 PASS（`00001509`，6/6 `403 FEATURE_DISABLED`，业务表零写入），见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)；AP-2（tenant-a 覆盖行）变更申请已准备（PREPARED / NOT RUN，未批准、未执行），见 [`ap-2-tenant-subscription-application.md`](ap-2-tenant-subscription-application.md)**
 - 口径：本清单只汇总**仍开放/未执行/被阻断**的事项，**不执行任何变更**；`P1 阶段 CLOSED`（2026-11-27）不等于生产准入，生产准入仍为 **`NOT ADMITTED`**。
 - 范围：P1 结项转入的 Post-P1 Actions + 2026-11-30/12-01 新产生的 G1-B / D1-3 / 四眼 / v2 工件事项。
-- 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`、`docs/ops/g-f1-grant-gate-default-failclosed.md`、`docs/ops/g-f2-application-submit-grant-gate.md`。
+- 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`、`docs/ops/g-f1-grant-gate-default-failclosed.md`、`docs/ops/g-f2-application-submit-grant-gate.md`、`docs/ops/ap-2-tenant-subscription-application.md`。
 - 更新规则：状态变化时同步本文件与对应证据文档；**不得**把测试/夹具结果写成生产准入，**不得**为关闭本清单而改审批人数、绕过 SoD、修改 `.env.prod` 或生产数据。
 
 ## 0. 状态图例
@@ -35,7 +35,7 @@
 | FIXTURE | 残留夹具/测试资产（v2 尝试的 Listing/审批、保留测试资产） | `PARTIAL`（按决策 A 保留） | Manager(lead)/lead + QA + Ops | 审批 2026-12-02T01:45:20Z 自然过期；资产 2026-12-31 | 审批过期机制、API 清理能力、Human 处置决定 |
 | G1-OL（原 OBS-1/5/6/7） | G1-B SEC 观察项 O-1 / O-5 / O-6 / O-7 + 威胁模型 L3 | `FIXED`（代码+测试+文档，2026-12-01；**未部署**；O-7 记录为 NOT POSSIBLE） | Developer | 无 | 证据：`g1-b-endpoint-audience-registry.md` §12、契约 §11.7 |
 | P1-C3 | D-G：节点 0008 Machine 级 `RESIDENT_CONFIG` + 开机任务复核 | `PARTIAL` | Human（管理员窗口）+ Manager | 2026-12-05（已临近） | 管理员 UAC 执行 `fix-0008-elevated.ps1` 并重报 SUCCESS |
-| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `IMPLEMENTED / PROD NOT RUN`（v64 + `resolveTenantConfig` + 16/12 测试；未写生产覆盖行、未开 `required`） | Manager + Architect | 生产应用窗口待授权（原 2026-12-12） | 生产迁移/覆盖写入授权、§5 验收断言、回滚演练 |
+| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `IMPLEMENTED / AP-1 DONE / AP-2 PREPARED (NOT RUN)`（v64 已应用 70、代码已部署、`tenant_config` 0 行；覆盖行未写、`required` 未开） | Manager + Architect | 生产应用窗口待 AP-2 授权（原 2026-12-12） | AP-2 申请/授权、§5 验收断言、回滚演练 |
 | P1-C5 | `PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归（unlist 正向已做） | `PARTIAL` | Developer + QA | 2026-12-05（已临近） | 需要真实 `PUBLISHED` Listing 夹具 + 受控窗口 |
 | P1-C6 | 测试资产到期复核（保留至 2026-12-31） | `NOT RUN`（未到期） | Manager(lead) 组织；lead 执行；QA 复核 | 2026-12-31 | 到期复核：无 ACTIVE Grant / 无 PUBLISHED Listing / 无放行 policy |
 
@@ -174,17 +174,20 @@
 - **目标**：2026-12-05（P1-C3）；当前已临近，需重排/确认。
 - **来源**：`post-p1-execution-evidence.md` §9.1；`node-task-0008-machine-resident-config.md`。
 
-### 5.4 P1-C4a：D3 验收租户配置（实现完成，生产未应用）
+### 5.4 P1-C4a：D3 验收租户配置（实现完成；AP-1 已部署；AP-2 申请待批）
 
-- **现状**：`IMPLEMENTED / PROD NOT RUN`。已交付 `tenant_config`（v64，只建表）、通用解析器
-  `resolveTenantConfig`（租户 > 全局 > 内置默认）、`market.subscription.required` 接线；
-  测试 16（纯函数）+ 12（真实 PostgreSQL）全绿。**未写任何生产覆盖行、未开启 `required`、未改 `.env.prod`**。
+- **现状**：`IMPLEMENTED / AP-1 DONE / AP-2 PREPARED (NOT RUN)`。已交付 `tenant_config`（v64，只建表）、
+  通用解析器 `resolveTenantConfig`（租户 > 全局 > 内置默认）、`market.subscription.required` 接线；
+  测试 16（纯函数）+ 12（真实 PostgreSQL）全绿。AP-1 已部署（v64 应用后 70 条迁移、`tenant_config` 7 列/0 行、
+  D3 代码就位，见 [`ap-1-deployment-evidence.md`](ap-1-deployment-evidence.md)）；AP-2 变更申请已准备
+  （[`ap-2-tenant-subscription-application.md`](ap-2-tenant-subscription-application.md)），
+  **未写任何生产覆盖行、未开启 `required`、未改 `.env.prod`**。
 - **已确认的关键未知**：租户级覆盖 = `tenant_config(tenant_id, config_key)`；优先级 = 租户 > 全局 env > 默认，
   双向成立；损坏值/表缺失 fail-safe 回落全局层。详见 `docs/adr/0022-tenant-config-override.md`。
-- **责任/依赖**：生产应用（迁移 + tenant-a 覆盖行 + `required` 开启）需 Human 授权；
-  §5 验收断言与回滚见 `d3-tenant-config-implementation.md` §5。
-- **目标**：生产应用窗口待授权（原 2026-12-12）。
-- **来源**：`post-p1-task-cards.md` P1-C4a；`d3-tenant-config-implementation.md`；ADR-0022；`d3-acceptance-tenant-config-plan.md`。
+- **责任/依赖**：剩余只有 AP-2（tenant-a 单行写入）需 Human 单独授权 + 窗口 + 双人执行；
+  §5 验收断言与回滚见 `d3-tenant-config-implementation.md` §5、AP-2 申请 §4–§7。
+- **目标**：AP-2 窗口待授权（原 2026-12-12）。
+- **来源**：`post-p1-task-cards.md` P1-C4a；`d3-tenant-config-implementation.md`；ADR-0022；`d3-acceptance-tenant-config-plan.md`；`ap-2-tenant-subscription-application.md`。
 
 ### 5.5 P1-C5：`PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归
 

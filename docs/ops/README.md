@@ -3,13 +3,14 @@
 > 维护规则：新增 Ops 报告/任务卡后在此登记；本索引是任务卡、生产操作证据与未完成项的入口。
 > 保留期限：P1 验收期证据至少保留至 **2026-12-31**（或 Human 另行指定）；测试资产处置见
 > [`p1-retained-test-assets-registry.md`](p1-retained-test-assets-registry.md)。
-> 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-01；状态以此为准，
+> 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
 ## Post-P1：2026-12-03
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
+| 2026-12-03 | [ap-2-tenant-subscription-application.md](ap-2-tenant-subscription-application.md) | **AP-2 变更申请（PREPARED / NOT RUN；申请不授权执行）**：`tenant-a / market.subscription.required=true` 单行写入（唯一键 `(tenant_id, config_key)`、`ON CONFLICT` 幂等、`revision`）；变更前 `tenant_config` 0 行 / tenant-a `false/global` → 变更后 1 行 `true/tenant`；影响仅 tenant-a 订阅门（当前 `ACTIVE Grant=0`，新 Session 可能 403；resolve P7 交集如实披露），四眼/Listing/Grant/C1/RIT 不变；写后只读 DB/运行时解析/API 探针（夹具不足 `NOT RUN`）/审计/计数；`DELETE` 回滚（revision 记录）与停止点；**AP-2 需 Human 单独批准** |
 | 2026-12-03 | [ap-1-real-sso-evidence.md](ap-1-real-sso-evidence.md) | **AP-1 真人 SSO 403 补证 PASS（A = 真人 SSO）**：黄国庆 `00001509` 本人企微 SSO；6 入口 **6/6 `403 FEATURE_DISABLED`**；`market_grant` 19 / `market_listing` 17 / `approvals` 33 / `approval_decisions` 34 不变（`authz_log` 1518→1520，+2 为节点 attest，探针后 0 行），`authorization_decisions` +7 为 shadow DENY 审计（非业务写入）；requestId 与服务端审计对照；一次性 `tools/ap1/` 4 文件删除，URL 仅回退 `index.html`（491 B，sha 与 index 一致）；服务器证据 `/opt/eaagp/evidence/ap1-real-sso-20261203/`；**未执行 AP-2/C1** |
 | 2026-12-03 | [post-p1-open-items.md](post-p1-open-items.md) | **状态更新**：G-F1 → `FIXED / VERIFIED (real SSO)`；G-F2 → `SEC PASS (code) / DEPLOYED / VERIFIED (real SSO)`；对应 AP-1 部署 + 真人 SSO 证据 |
 
