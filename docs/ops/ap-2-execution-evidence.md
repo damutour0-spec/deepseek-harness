@@ -1,6 +1,6 @@
 # AP-2 执行证据：tenant-a 订阅门单行写入（`market.subscription.required=true`）
 
-- 状态：**APPLIED / VERIFIED（脚本 `APPLIED_AND_VERIFIED`，exit 0）；T1 结构 / T2 / T5 PASS；T1 元数据子项 FAIL（`updated_by`/`note` 为空，脚本缺陷 F-3）；未回滚（需 AP-4）；T3 `NOT RUN`**
+- 状态：**AP-2 窗口（`D3-20261203-01`）`APPLIED / VERIFIED`；T1 结构 / T2 / T5 PASS；T1 元数据子项 FAIL（F-3）→ AP-4 处置（§14，2026-12-03）：已回滚（`D3-20261203-02`，删除行 `revision=1`）并以脚本 v1.0.2 重写（`D3-20261203-03`）——最终行 `revision=1`、`updated_by=00002018`、`note` 含窗口/操作人，T1（含元数据）/T2/T5 PASS；T3 `NOT RUN`；T4 按实际。最终状态以 §14 为准**
 - 执行日期：2026-12-03（Asia/Shanghai）；实际窗口 **11:23–11:26 +08（03:23–03:26Z）**（Human 已批准 AP-2 并将原建议的 15:00 窗口提前至现在）
 - 执行人：**刘国良（企业微信 userid `00002018`）**；工单指定复核人：**黄国庆（`00001509`）**
 - 窗口 ID：**`D3-20261203-01`**；确认串：**`APPLY-TENANT-A`**
@@ -9,11 +9,13 @@
 - 关联：[`ap-2-tenant-subscription-application.md`](./ap-2-tenant-subscription-application.md)（AP-2 权威设计）、[`ap-2-preflight-20261203.md`](./ap-2-preflight-20261203.md)（执行包）、[`d3-production-apply-runbook.md`](./d3-production-apply-runbook.md)、[`d3-change-package.md`](./d3-change-package.md)、[ADR-0022](../adr/0022-tenant-config-override.md)
 - 服务器证据：`/opt/eaagp/evidence/ap-2-apply/`（日志 + MANIFEST）；备份：`/opt/eaagp/backups/d3-tenant-config/20261203T032415Z-D3-20261203-01/`
 
-> **一句话：按批准范围写入 `tenant-a / market.subscription.required = true` 单行（`revision=1`、JSON boolean、`tenant_config` 0→1 行、无其他租户/键），领域解析 T2 = `tenant-a required=true source=tenant`、`default required=false source=global`，T5 业务计数逐项不变，`.env.prod` sha 不变、迁移仍 70、容器零重启。三条偏差必须知悉：① `--operator 刘国良` 被脚本只接受 ASCII 的校验拒绝（exit 2，未连网、未写库），改用其可验证的企业 userid `00002018`；② 脚本 v1.0.1 存在缺陷 **F-3**：`SQL_APPLY` 在参数解析前构造，`updated_by`/`note` 实际写成 `''` / `D3 acceptance window= operator=`（窗口/操作人只保留在 `evidence.json`/`manifest.txt`），按 AP-2 §4.1 属 T1 元数据不满足（S10 级审计偏差）；③ T3 HTTP 403 探针因 tenant-a `ACTIVE Grant=0` 仍 `NOT RUN`，T4 拒绝审计随之 `NOT RUN`。未回滚（无 AP-4 授权），等待 AP-3/AP-4 对元数据缺陷作处置决定。**
+> **一句话：按批准范围写入 `tenant-a / market.subscription.required = true` 单行（`revision=1`、JSON boolean、`tenant_config` 0→1 行、无其他租户/键），领域解析 T2 = `tenant-a required=true source=tenant`、`default required=false source=global`，T5 业务计数逐项不变，`.env.prod` sha 不变、迁移仍 70、容器零重启。三条偏差必须知悉：① `--operator 刘国良` 被脚本只接受 ASCII 的校验拒绝（exit 2，未连网、未写库），改用其可验证的企业 userid `00002018`；② 脚本 v1.0.1 存在缺陷 **F-3**：`SQL_APPLY` 在参数解析前构造，`updated_by`/`note` 实际写成 `''` / `D3 acceptance window= operator=`（窗口/操作人只保留在 `evidence.json`/`manifest.txt`），按 AP-2 §4.1 属 T1 元数据不满足（S10 级审计偏差）；③ T3 HTTP 403 探针因 tenant-a `ACTIVE Grant=0` 仍 `NOT RUN`，T4 拒绝审计随之 `NOT RUN`。未回滚（无 AP-4 授权），等待 AP-3/AP-4 对元数据缺陷作处置决定。④ **AP-4 已于同日按批准执行**：回滚删除该行（`revision=1`，`D3-20261203-02`），以修复版脚本 **v1.0.2（sha256 `c01b85df…`）** 重写（`D3-20261203-03`），新行 `revision=1`、`updated_by=00002018`、`note=D3 acceptance window=D3-20261203-03 operator=00002018`，T1 元数据子项转 PASS（详见 §14）。**
 
 ---
 
 ## 0. 结果摘要
+
+> 口径：§0–§12 为 AP-2 窗口（`D3-20261203-01`）的历史记录，保留「预期 vs 实际」与 F-2/F-3 原貌；AP-4 的回滚、脚本 v1.0.2 修复与重写见 **§14**，最终状态以 §14 与本文件头为准。
 
 | 项 | 期望（AP-2 §1/§4） | 实测 | 判定 |
 |---|---|---|---|
@@ -378,3 +380,170 @@ node deploy/d3-apply-tenant-config.mjs --host 10.0.6.185 --mode rollback --apply
 | 日期 | 变更 |
 |---|---|
 | 2026-12-03 | 首版：AP-2 生产执行证据（`tenant_config` 单行 `tenant-a / market.subscription.required=true`，`revision=1`，`APPLIED_AND_VERIFIED`）；T1 结构/T2/T5 PASS；T3/T4 `NOT RUN`；记录 F-2（操作人 ASCII 限制，改用 `00002018`）与 F-3（脚本 v1.0.1 `SQL_APPLY` 参数解析前构造导致 `updated_by`/`note` 为空，S10 级）；未回滚、未改 env/脚本、未重启、未做 C1/四眼 |
+| 2026-12-03 | **AP-4 段（§14）**：脚本 v1.0.2（`c01b85df…`，修复 F-3 + `RETURNING updated_by,note` + `verify_metadata` + `--print-sql`）离线自检 10/10 PASS；回滚 `D3-20261203-02`（`DELETE … RETURNING` 记录删除行 `revision=1`，`tenant_config` 归 0）；重写 `D3-20261203-03`（`revision=1`、`updated_by=00002018`、`note` 含窗口）；T1（含元数据）/T2/T5 PASS；T3 `NOT RUN`；T4 按实际；未改 env/compose/容器/迁移、未重启、未做 C1/四眼/Grant/Subscription/Session/审批/Listing |
+
+---
+
+## 14. AP-4 处置：回滚 + 脚本 v1.0.2 + 重写（2026-12-03）
+
+- 决定/授权：Human 选择 **B** —— 批准 AP-4 回滚、修复脚本 v1.0.2 后重写；执行人 **刘国良 `00002018`**；工单指定复核人 **黄国庆 `00001509`**（本人独立复核/签署仍待补，见 §14.8 R-3）
+- 时间：**11:38–11:43 +08（03:38–03:43Z）**；三个窗口：只读确认 → `D3-20261203-02` 回滚 → `D3-20261203-03` 重写
+- 仓库基线：HEAD `5fa6e38`；唯一代码变更 `deploy/d3-apply-tenant-config.sh`：v1.0.1 `89f1890f…` → **v1.0.2 `c01b85df51ce9672ab9dc01368473c3bf81e3e527bfac1f38092dc31aa66eca0`**（41,729 B）；包装器 `.mjs` **未改**
+- 结果：**回滚 `ROLLED_BACK`（删除行 `revision=1`）→ `tenant_config` 0 行 → v1.0.2 重写 `APPLIED_AND_VERIFIED`（`revision=1`、`updated_by=00002018`、`note=D3 acceptance window=D3-20261203-03 operator=00002018`）；T1（含元数据）/T2/T5 PASS；T3 `NOT RUN`；T4 按实际**
+
+### 14.1 边界
+
+| 已执行（全部 AP-4 范围内） | 未执行（NOT RUN / 未变更） |
+|---|---|
+| 只读 T0 确认；v1.0.2 修复 + 离线自检；rollback dry-run/apply；apply dry-run/apply；独立 T1/T2/T4/T5；服务器证据归档 | `.env.prod` / compose / 容器 env；迁移；部署/重建/重启；C1 / 四眼 / 准入；Grant / Subscription / Session / 审批 / Listing 写入；`DROP` / `ALTER` / 其他表写入；T3；**手工 SQL（全部经批准脚本）** |
+
+### 14.2 回滚前只读确认（T0，03:38:14Z）
+
+```
+tenant-a|market.subscription.required|true|typeof=boolean|rev=1|2026-12-03 03:24:27.536905+00|updated_by=[](len=0)|note=[D3 acceptance window= operator=](len=31)
+total=1  other=0
+schema_migrations=70  env_prod_sha256=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2 (46 lines)  compose_sha256=e9bb19f5583c917383da7fd0e7e904e8bb9b5c36acba3d8e3402494f1e9a6e38
+image=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51 started=2026-12-02T05:59:46.118353382Z restarts=0
+MARKET_*=__UNSET__  RUNTIME_IDENTITY_MODE=__UNSET__  AUTH_DISABLED=false
+healthz=200  tenant_a_active_grants=0
+```
+
+- 与 AP-2 写后状态一致；确认 F-3 元数据仍为空，未被后续动作改写。
+- 既有备份快照 `/opt/eaagp/backups/d3-tenant-config/20261203T032415Z-D3-20261203-01/` 完整（root:root 700）：`mfg_governance.dump` **10,864,694 B** / sha256 `12c2b069…86a68a` / magic `PGDMP`；TOC **987 行**（`.err` 0 B）；`tenant_config.before.sql` sha256 `5609e2ce7b071af91c02f83dcdff8a6a47b1b319d94bdf45e9638713b85fdea6`；manifest sha256 `768b6e2c…e3c78c`。
+
+### 14.3 脚本 v1.0.2 修复（F-3）
+
+根因回顾：v1.0.1 的 `SQL_APPLY` / `SQL_ROLLBACK` 在**参数解析前**构造，`$OPERATOR` / `$WINDOW_ID` 恒为第 65–66 行的空串，故 `updated_by=''`、`note='D3 acceptance window= operator='`。
+
+| # | 改动 | 说明 |
+|---|---|---|
+| 1 | `build_sql_statements()` | SQL 改为**参数解析校验之后**调用构造；删除模块级字面量 |
+| 2 | `RETURNING` | apply 增加 `updated_by, note`；rollback 返回 `revision` + `updated_by, note` |
+| 3 | `verify_metadata` | 写后与 `--mode verify` 断言：两字段非空且非 NULL、`updated_by == --operator`、`note` 含 `window=<id> operator=<op>`；未提供 `--window-id/--operator` 时判 **FAIL**（不静默跳过） |
+| 4 | `--print-sql` | 新增**只读离线自检**（不连库、不 SSH、零写入）；拒绝与 `--apply` 同用（exit 2） |
+| 5 | 版本记录/用法 | 增加 v1.0.2 版本记录；verify 示例带 `--window-id/--operator` |
+
+- sha256 **`c01b85df51ce9672ab9dc01368473c3bf81e3e527bfac1f38092dc31aa66eca0`**（41,729 B，LF，无 BOM）；操作端重算 = 包装器上传后远端 `sha256sum` 一致（不一致包装器中止）。
+- 离线自检（03:38:58Z，**10/10 PASS**）：`bash -n`；`--print-sql` exit 0；SQL 含 `'00002018'` 与 `window=D3-20261203-03 operator=00002018`；apply/rollback 两个 `RETURNING` 字段；`--print-sql + --apply` 被拒（exit 2）；错误确认串被拒（exit 2）；换窗口/操作人后 SQL 重建、无旧值残留。
+- dry-run（零写入）：rollback `03:39:05Z`（展示当前行与 DELETE 计划）、apply `03:39:45Z`（`READY_TO_APPLY`，计划 SQL 已显示正确元数据）；两次均 `dryRun=true`。
+
+### 14.4 AP-4 回滚（`D3-20261203-02`，03:39:14Z）
+
+```powershell
+$env:EAAGP_SUDO_PW = '<vault-injected>'
+node deploy/d3-apply-tenant-config.mjs --host 10.0.6.185 --mode rollback --apply `
+  --window-id D3-20261203-02 --operator 00002018 --confirm ROLLBACK-TENANT-A `
+  --out .tmp\d3-ap4-rollback-20261203.log
+```
+
+- 回滚前置表级快照：`/opt/eaagp/backups/d3-tenant-config/20261203T033914Z-D3-20261203-02/`；`tenant_config.before.sql` sha256 `cefa8f6b5ad77be5146cb11292c9b57809ddf97b71748861edbedf03b8273510`（内含被删行原值）。
+- `DELETE … RETURNING`（已记录）：
+```
+tenant-a|market.subscription.required|true|1||D3 acceptance window= operator=
+```
+→ **删除行 `revision=1`**；`updated_by` 空 / `note` 为 v1.0.1 原始值，如实记录、未改写。
+- 脚本 verify **7/7 PASS**（行不存在、隔离、env、healthz、迁移、tenant-a/default 两条运行时解析），`status=ROLLED_BACK`、`D3_ROLLBACK_OK`、exit 0；`warnCount=1` 为「回滚不建全库 dump」的预期告警（表级快照已覆盖该行）。
+- 回滚后独立快照（03:39:34Z）：行不存在、`tenant_config total=0` / `other=0`、T5 计数与 env/镜像/容器/healthz 全部不变。
+
+### 14.5 重写（`D3-20261203-03`，03:40:00 → 03:40:11Z）
+
+```powershell
+$env:EAAGP_SUDO_PW = '<vault-injected>'
+node deploy/d3-apply-tenant-config.mjs --host 10.0.6.185 --mode apply --apply `
+  --window-id D3-20261203-03 --operator 00002018 --confirm APPLY-TENANT-A `
+  --out .tmp\d3-ap4-apply-20261203.log
+```
+
+- preflight `READY_TO_APPLY`（20 PASS / 0 fail / 0 warn）；全库备份 **10,878,806 B** / sha256 `d8944090275775b825e9a9cd72d208172e06f1dc8a97f59ca57ffaba914a765c` / TOC 987 / magic `PGDMP`；表快照 sha256 `8c226ed3ddd4cdc83b5104b87d282bf8bc5634e586a108baf044b47131610a5f`。
+- `RETURNING`：
+```
+tenant-a|market.subscription.required|true|1|2026-12-03 03:40:11.983712+00|00002018|D3 acceptance window=D3-20261203-03 operator=00002018
+```
+- 脚本 verify **8/8 PASS**（新增 `verify_metadata: updated_by/note match window=D3-20261203-03 operator=00002018`），`status=APPLIED_AND_VERIFIED`、`D3_APPLY_OK`、exit 0、fail 0 / warn 0。
+- 独立 `--mode verify --window-id D3-20261203-03 --operator 00002018`（03:40:23Z）：`VERIFIED`、exit 0、8/8 PASS、fail 0 / warn 0。
+
+### 14.6 写后独立验证（T1 / T2 / T5，03:40:46–03:42:33Z）
+
+**T1（独立 SQL 断言 21/21 PASS）**
+
+| 子项 | 期望 | 实测 | 判定 |
+|---|---|---|---|
+| 行数 / 隔离 | 1 / other=0 | 1 / 0 | PASS |
+| 类型 / 值 | boolean / true | boolean / true | PASS |
+| `revision` | 1 | 1 | PASS |
+| `updated_by` | `00002018` 非空 | `00002018`（len=8，非 NULL） | **PASS** |
+| `note` | 含 window/operator | `D3 acceptance window=D3-20261203-03 operator=00002018`（len=53） | **PASS** |
+| `updated_at` | 窗口时间 | `2026-12-03 03:40:11.983712+00` | PASS |
+| 其他租户/键 | 无 | `total=1, other=0` | PASS |
+
+**T2（独立探针，03:40:51Z）**
+
+```
+D3_RUNTIME tenant-a required=true  source=tenant global=false ignored=null
+D3_RUNTIME default  required=false source=global global=false ignored=null
+probe_rc=0  probe_file_after=absent
+```
+
+**T5（计数与无副作用）**：`market_grant=19`、`market_subscription=0`、`market_session=72`、`market_listing=17`、`approvals=33`、`approval_decisions=34`、`authz_log=1520`、`tenant_config=1`、`schema_migrations=70` —— 除 `tenant_config` 外逐项与 AP-2 前值一致；`tenant-a` ACTIVE Grant 仍 0；`.env.prod` `044eb636…`/46 行、compose `e9bb19f5…`、镜像 `48684e18…`、`RestartCount=0`、`startedAt` 未变、`MARKET_*` 仍 UNSET、healthz 200。
+- 03:41:52Z 复核：行/计数/指纹逐项一致 → **`NO_DRIFT_OBSERVED`**。
+
+### 14.7 T3 / T4（按实际）
+
+- **T3 = `NOT RUN`**：tenant-a ACTIVE Grant 仍为 0，无法在不造夹具（Grant/Subscription/审批/JWT）的前提下到达订阅门；**不宣称** HTTP 403 已验证。
+- **T4 = 按实际**：
+  - 变更审计证据：`tenant_config` 行 `updated_by=00002018`、`note=…window=D3-20261203-03 operator=00002018`（03:43:02Z 复核：非空、非 NULL、匹配 `--operator`、含窗口）+ 脚本 `evidence.json` + 备份 `manifest.txt`。
+  - 拒绝审计仍 **`NOT RUN`**（无 T3）。
+  - 窗口内 `authorization_decisions` 15 行，**全部**为既有 15 秒周期后台节点探针 `mkt.session.read / DENY / node`（03:38–03:41）；`mkt.session.create` = **0**；未写任何审批/授权决策。
+
+### 14.8 偏差、残余与限制
+
+| ID | 内容 | 影响 / 处置 |
+|---|---|---|
+| R-1 | 回滚备份 manifest 的 `compose_sha256=` 为空（`run_rollback` 未计算 compose 指纹，v1.0.1 起既有） | 仅证据字段不完整；表快照/行值/全库 dump 校验不受影响。为保持**已执行** sha `c01b85df…` 不变，**不在执行后热修**，留待后续版本 |
+| R-2 | T3 与 T4 拒绝审计 `NOT RUN` | 与 AP-2 同口径；不声称 HTTP 拒绝已验证 |
+| R-3 | 复核人黄国庆 `00001509` 未在本证据内签署 | 需其独立复核本 §14 与服务器证据后签署；**执行完成 ≠ 复核完成** |
+| R-4 | 包装器 `.mjs` 版本仍为 1.0.0（逻辑未改） | 与脚本 v1.0.2 配对使用；证据以脚本 sha 为准 |
+| — | F-2（`--operator 刘国良` 非 ASCII 被拒） | 沿用 `00002018`，未变 |
+
+### 14.9 证据位置与指纹
+
+**服务器 `/opt/eaagp/evidence/ap-2-apply/`（AP-4 新增 19 文件，root:root 640）**
+
+| 文件 | sha256 |
+|---|---|
+| `ap4-readonly-precheck.log` | `e4086cec74ff19609635a6cd001c895f54c66c2393b8af0f50aec7b432a35685` |
+| `ap4-script-selftest.log` | `ece2816311164d36c5e814f8dfe56556993992b404f62cac452ef9190ee57069` |
+| `ap4-script-selftest.sh` | `b1e2d78640ef7f4b3e9aef2a13a3bb740463f0e4ba24eb088c18b12e94ed6d3a` |
+| `ap4-script-v1.0.2.sh` | `c01b85df51ce9672ab9dc01368473c3bf81e3e527bfac1f38092dc31aa66eca0` |
+| `ap4-script-diff-v1.0.1-v1.0.2.patch` | `31c3132250e71055126e48d8c6bb0a8628fc5f02be1a094594f5fbb67a929ee7` |
+| `ap4-rollback-dryrun.log` | `53bd1249cf4041f397209262b5f1526f5725d6bc2e913dcf4b5485cddf15fa1b` |
+| `ap4-rollback-apply.log` | `56672304b6c731f2be8392d023f545d474a3a4a63e53dc89c29551fb222a203a` |
+| `ap4-rollback-returning.log` | `68f08af3487e7f7a7abbcc206afe3fe95e5437ab7d886ce1f98c0da4a7973601` |
+| `ap4-postrollback-state.log` | `a0c19a6de2615f47a26091db3d20c2e5f5853db2a080e0a15797eb67b3f32bfe` |
+| `ap4-apply-dryrun.log` | `ea1572e6197846a8940f44093edef8c098061a8430d83ae81b8a8fe67c334a63` |
+| `ap4-apply.log` | `f23f34be64bd279898f2c160edabc61778a098865498b683865861bf9893a987` |
+| `ap4-verify.log` | `1b59d1c60c88b0bfc91f61cf363b2ceee800ce143fdc9637dcce95e7629ce9f3` |
+| `ap4-t1-t5-after.log` | `3647bcfe129b524c412198f7e5fb9be7c915dacfcf3b42e95e3622565c6e6fff` |
+| `ap4-state-after.log` | `33f428c818933bcd4e2bdfa057d4c1659048656558fd8e0b74515b73f9b3d368` |
+| `ap4-t2-runtime-probe.log` | `06a16ed13341b9f2c0f96a590ace5d7ed6bb30713bd0fef08add147a25510e49` |
+| `ap4-t4-audit-window.log` | `5e6e67036e9fbc4b90e9e5148fe20577af0f0fd64a5ea18dc7b693d7b79662fb` |
+| `ap4-metadata-confirm.log` | `6ab1dec0ba2455161787e52761bdab769c56100d699a1aa03a1f1bcaebd98026` |
+| `ap4-backup-inspect.log` | `33afe0351a50153888ad805abb0db1356bd867f3c2aa3181daeeee12400812b7` |
+| `ap4-post-recheck.log` | `cf6b618c00bd07a377aaca7bb8bb6d491f8cd70669d5fa326dd1b1040b77898d` |
+
+> 本文件自身 sha256 在写入后计算并登记于服务器 `00-MANIFEST.txt` 的 AP-4 段（避免自引用）；服务器同名副本与本文件一致。
+
+**备份与脚本证据**
+
+| 用途 | 路径 / 指纹 |
+|---|---|
+| 回滚前表快照 | `/opt/eaagp/backups/d3-tenant-config/20261203T033914Z-D3-20261203-02/`（`tenant_config.before.sql` sha `cefa8f6b…`） |
+| 重写前全库备份 | `/opt/eaagp/backups/d3-tenant-config/20261203T034000Z-D3-20261203-03/`（dump 10,878,806 B / sha `d8944090…` / TOC 987；表快照 `8c226ed3…`） |
+| 脚本 evidence.json | `/opt/eaagp/evidence/d3-tenant-config/20261203T033914Z-D3-20261203-02/`（回滚）、`…/20261203T034000Z-D3-20261203-03/`（apply） |
+| 操作端本地 `.tmp/` | `ap4-*` 日志；不入库 |
+
+### 14.10 结论
+
+- **AP-2 的语义目标与审计元数据均已满足**：`tenant-a / market.subscription.required=true` 单行、`revision=1`、boolean、`updated_by=00002018`、`note` 含窗口与操作人；T2 证明仅 tenant-a 生效（`default` 仍 `false/global`），T5 证明无其他业务表写入。
+- **AP-4 执行层关闭**：回滚删除行 `revision=1` 已入证；重写由修复版 v1.0.2 产出并经离线自检 + 独立 verify 验证；F-3 不再存在，且 verify 无法再漏检该缺陷。
+- **仍不进入**：C1 enforce、`MARKET_*` 开关、四眼窗口、AP-5、任何 Grant/Subscription/Session/审批/Listing 写入；复核人签署（R-3）与 R-1/R-2 保留。
