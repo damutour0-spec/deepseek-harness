@@ -6,6 +6,37 @@
 
 本目录**未产生**脚本 JSON/TXT：本次真实 SSO 补证使用一次性同源静态页面（6 入口 `POST {}`、无 `Idempotency-Key`），黄国庆 `00001509` 本人 SSO，6/6 `403 FEATURE_DISABLED`。归档证据、完整 requestId 与服务端审计对照见 [`docs/ops/ap-1-real-sso-evidence.md`](../../ap-1-real-sso-evidence.md)；服务器证据 `/opt/eaagp/evidence/ap1-real-sso-20261203/`（root:root 600）。一次性页面/脚本/README 已从生产删除，四个 URL 仅回退 `index.html`（491 B）。下方命名/字段规则保留为 PS 脚本的历史说明。
 
+## 2026-12-03 探针页面截图（D-4 归档）
+
+| 项 | 值 |
+|---|---|
+| 文件 | `ap1-real-sso-probe-20261203T014312Z.png` |
+| sha256 | `fa6c217812e635129ec04f53e0f9b37d1a38aa74c1c086974c8b857a10a85ed2` |
+| 大小 / 尺寸 | 219,381 B / 1920×970 |
+| 来源 | Human 提供的页面截图原附件；入库后复算 sha256 与附件 hash 逐字节一致 |
+| 页面报告时间 | `2026-12-03T01:43:12.673Z`（Asia/Shanghai 09:43:12） |
+| 身份 | `sub=00001509`；`roles=admin,mkt-listing-reviewer`；`tenants=tenant-a` |
+| 页面判定 | 6/6 `403` + `FEATURE_DISABLED`，均 `PASS` |
+| 备注 | 页面明确记录 `note=no token/cookie recorded; body={} ; no Idempotency-Key` |
+
+截图中的 6 行 requestId（与 `ap-1-real-sso-evidence.md` §3/§5.1 逐字一致）：
+
+| # | 入口 | Method / Path | HTTP | code | requestId |
+|---|---|---|---|---|---|
+| 1 | `G-F1-create` | `POST /api/v1/market/agent-grants` | 403 | `FEATURE_DISABLED` | `29ab68bd-caff-4d51-af04-50ad8e8f2e70` |
+| 2 | `G-F1-submit` | `POST /api/v1/market/agent-grants/agr.ap1-probe/submit` | 403 | `FEATURE_DISABLED` | `354df184-0a57-4df6-819d-ccd0bb96ea62` |
+| 3 | `G-F1-revoke` | `POST /api/v1/market/agent-grants/agr.ap1-probe/revoke` | 403 | `FEATURE_DISABLED` | `fb4acf53-8ab5-4998-8938-7845f1feff6a` |
+| 4 | `G-F1-expire` | `POST /api/v1/market/agent-grants/agr.ap1-probe/expire` | 403 | `FEATURE_DISABLED` | `a6c1e8f0-423a-4099-9e41-d7843293fce1` |
+| 5 | `G-F1-activate` | `POST /api/v1/market/agent-grants/agr.ap1-probe/activate` | 403 | `FEATURE_DISABLED` | `524b2ecf-e156-4e32-994f-8931f4061f3b` |
+| 6 | `G-F2-submit` | `POST /api/v1/market/applications/appl.ap1-probe/submit` | 403 | `FEATURE_DISABLED` | `e3c10e21-9415-4b6f-b1ff-f064aecf2bb4` |
+
+**证据边界**：
+
+- 截图**仅作 Browser 交互/页面报告佐证**；服务端日志（`statusCode=403`）、`authorization_decisions`（`subject=00001509`/`human`/`tenant-a`）与只读 DB 计数为权威证据。
+- 截图是 A 的页面自述，**不等于**服务端独立断言；G-F2 `details.gate/operation` 由 B 夹具同镜像覆盖，不由本截图断言。
+- 截图内无 token/cookie/请求响应 body；仓库内不保存任何会话凭据。
+- 建议保留至 G-F1/G-F2 关闭 + 30 天；访问控制按内部证据规范执行。
+
 ## 文件命名
 
 每次运行生成一对同名文件（UTC 时间戳）：

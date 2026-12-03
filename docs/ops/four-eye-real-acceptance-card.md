@@ -1,6 +1,6 @@
 # 真实四眼验收任务卡（Listing + Grant，tenant-a）
 
-- 卡状态：**PASSED（2026-12-02 受控窗口；两链服务端事实通过）— 关窗含 OPEN FINDING G-F1**
+- 卡状态：**PASSED（2026-12-02 受控窗口；两链服务端事实通过）— 关窗 OPEN FINDING G-F1 已于 2026-12-03 由 AP-1 部署 + A 真人 SSO 补证关闭**
 - 日期：2026-12-01（Asia/Shanghai）
 - 授权：Human（**2026-12-02 改派：第三审批人由 `00001481`（旧）改为 `10043051`（新）**；**不创建审批、不代替投票、不绕过 SoD**）
 - 环境：`10.0.6.185`；`deploy-governance-1`（image `sha256:1e01f243…`）、`deploy-postgres-1`（`mfg_governance`）
@@ -14,7 +14,7 @@
 > 完整证据见 [`four-eye-real-acceptance-evidence.md`](./four-eye-real-acceptance-evidence.md)。
 > 关窗基线 `044eb636…` 已逐字节恢复；**OPEN FINDING G-F1**：Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时
 > 默认开启（2026-12-02 已代码修复 fail-closed，**未部署**；见
-> [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)）。生产准入仍 `NOT ADMITTED`。本卡 §1–§10 保留为执行前基线与判据。
+> [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)）。该 finding 已于 **2026-12-03** 由 AP-1 部署 + A 真人 SSO（`00001509`）补证关闭：G-F1 → `CLOSED (real SSO verified)`、G-F2 → `CLOSED (A verified 403+code; B verified details)`，见 [`ap-1-real-sso-evidence.md`](./ap-1-real-sso-evidence.md) §10。生产准入仍 `NOT ADMITTED`。本卡 §1–§10 保留为执行前基线与判据。
 
 > **2026-12-02 账号改派**：Human 授权第三审批人由 `00001481`（曾宇，**旧账号**）改为
 > `10043051`（郑茂，新账号）。DB 与上游只读核对见 [`four-eye-account-10043051.md`](./four-eye-account-10043051.md)：

@@ -200,7 +200,7 @@ G-F2 响应体：
 
 - `market_grant` 19→**19**、`market_listing` 17→**17**、`approvals` 33→**33**、`approval_decisions` 34→**34**、`tenant_config` 0→**0**；`agr.ap1-probe`/`appl.ap1-probe` **0** 行；
 - `authz_log` 1518→**1520**：新增 2 行均为 `node.node.win.1` `dsh.resource.attest`（`12:34Z`/`22:34Z`），与探针无关；探针时点后 `authz_log` **0** 行；
-- 唯一新增是 `authorization_decisions` 的 **7 条 shadow 决策审计**（6 个入口 + 1 次 `/auth/me`，`subject=00001509`、`tenant-a`、`DENY/NO_MATCHING_POLICY`），非业务写入；
+- 审计新增为 `authorization_decisions` 的 shadow 决策审计（**业务表零写入**，非业务数据）：归档轮次 7 条（6 个入口 + 1 次 `/auth/me`，`subject=00001509`、`tenant-a`、`DENY/NO_MATCHING_POLICY`）；同一 SSO 窗口合计 **14 条 human DENY**（归档 7 + `01:41` 轮 7），另有节点 `mkt.session.read` 背景 DENY 行；B 夹具 **32 条**（详见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md) §4.3）；
 - 一次性 `ap1/` 页面与工具已删除，4 个 URL 仅回退 `index.html`（491 B）。
 
 完整证据、requestId 对照与删除核验见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)。
