@@ -9,6 +9,7 @@ const base = process.env.CONTROL_PLANE ?? 'http://127.0.0.1:3000';
 const suffix = Date.now().toString(36);
 const schemaId = `schema.ui-fixture.${suffix}`;
 const toolId = `tool.ui-fixture.${suffix}`;
+const skillId = `skill.ui-fixture.${suffix}`;
 const roleId = `role.ui-fixture.${suffix}`;
 const nodeId = `node-ui-fixture-${suffix}`;
 const instanceId = `dsh-ui-fixture-${suffix}`;
@@ -70,6 +71,18 @@ try {
   const toolEvaluation = await api('/asset-evaluation-runs', 'POST', { assetVersionId: toolVersion.id, datasetVersion: 'ui-fixture-tool-v1' });
   await api(`/assets/${toolId}/versions/1.0.0/publish`, 'POST', {});
   Object.assign(report, { toolDraftId: toolDraft.id, toolVersionId: toolVersion.id, toolDigest: toolVersion.content_digest, toolEvaluationId: toolEvaluation.id });
+
+  await api('/assets', 'POST', { id: skillId, kind: 'skill', name: '浏览器验收技能', owner: 'ui-regression', source: { type: 'internal', reference: suffix } });
+  const skillDraft = await api(`/assets/${skillId}/drafts`, 'POST', {
+    content: {
+      schema: { description: '只读说明', whenToUse: '验收', skillMarkdown: '# 只读\n' },
+      deps: [], acl: {}, source: { type: 'internal', reference: suffix },
+    },
+  });
+  const skillVersion = await api(`/assets/${skillId}/drafts/${skillDraft.id}/freeze`, 'POST', { revision: skillDraft.revision, version: '1.0.0' });
+  await api('/asset-evaluation-runs', 'POST', { assetVersionId: skillVersion.id, datasetVersion: 'ui-fixture-skill-v1' });
+  await api(`/assets/${skillId}/versions/1.0.0/publish`, 'POST', {});
+  Object.assign(report, { skillId, skillVersionId: skillVersion.id });
 
   await api('/roles', 'POST', { id: roleId, name: '浏览器全链验收岗位', owner: 'ui-regression' });
   const rolePackage = await api(`/roles/${roleId}/packages`, 'POST', {

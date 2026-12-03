@@ -89,6 +89,18 @@ run `47149700622`、`47149711969`：context studio 冒烟 12/12 通过，随后 
 
 本机复验：隔离 Postgres 16（`127.0.0.1:55499`）上 chain 38 通过、0 失败，fleet 19 通过、0 失败。容器与进程随后停止。
 
+### 7. 资产目录 UI 校验（PR #7 第四次 CI）
+
+run `47159471650`、`47159484097`：runtime 冒烟已经通过，UI fixture 也创建了 TaskRun。`console/scripts/validate-assets.mjs` 在点击「资产中心」后等了 20 秒，抛出 `Asset catalog did not load`。
+
+根因：主导航「资产中心」的默认页现在是资产总览（`asset-overview`）。目录表在二级导航「资产目录与版本」（`connectors`，`data-view=assets-catalog`）。脚本仍停在总览上找 `.asset-catalog-table`。`/api/v1/assets` 当时返回 200，不是接口空了。
+
+修复：先点主导航，再点「资产目录与版本」。`currentView === 'connectors'`、目录行、检查器、六个工作区、空态和清除筛选的断言不变。`validate-asset-production.mjs` 是同一套导航，一并改掉，否则下一条就会同样失败。
+
+同一脚本后半段会在 Tool 上保存 Variant。产品只允许 skill/prompt，Tool 会得到 `VARIANT_KIND_NOT_ALLOWED`，真实 API 不会返回这条 Variant。UI 夹具增加一个已发布 Skill，Variant 保存和物化改打在这个 Skill 上；Tool 的草稿、digest、依赖图和影响分析断言仍在 Tool 上。
+
+本机复验：隔离 governance 加本机 Chrome。`validate-assets.mjs` 7 项通过。`validate-asset-production.mjs` 10 项通过。没有放宽目录必须有真实行、Variant 必须由 API 返回这些断言。
+
 ## 本机还跑过的检查
 
 - `npm run build --prefix governance`：tsc 通过。
@@ -105,4 +117,4 @@ run `47149700622`、`47149711969`：context studio 冒烟 12/12 通过，随后 
 
 ## 共享文件
 
-未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。`governance/scripts/context-studio-smoke.mjs` 把无策略的 check-access 对齐到 403，绑定已发布 context 资产，并只给这两条 providerRef 登记显式 allow。`governance/scripts/test-runtime.mjs` 与 `test-ui-runtime.mjs` 只把隔离测试库的 `DATABASE_URL` 传给冒烟进程，便于写入 SessionLease 夹具。
+未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。`governance/scripts/context-studio-smoke.mjs` 把无策略的 check-access 对齐到 403，绑定已发布 context 资产，并只给这两条 providerRef 登记显式 allow。`governance/scripts/test-runtime.mjs` 与 `test-ui-runtime.mjs` 只把隔离测试库的 `DATABASE_URL` 传给冒烟进程，便于写入 SessionLease 夹具。`console/scripts/validate-assets.mjs` 与 `validate-asset-production.mjs` 只补上进入资产目录的点击；生产脚本的 Variant 保存改打在夹具 Skill 上。`governance/scripts/ui-fixture.mjs` 增加这个已发布 Skill。
