@@ -84,7 +84,7 @@ Manager MUST 在启动包中确认或明确待核对项：
 - 能提交交付报告和真实证据；
 - 对提交、推送、合并、发布等操作有明确授权，不因分配任务自动获得授权。
 
-Manager 只准备启动包和建议并行度，不直接启动执行 Agent。Human 启动独立会话后，执行 Agent 先反馈实际平台、实例、工作目录、基线和环境核对结果，Manager 再登记 Task Order 的 Assignment。未登记前不得把计划分工写成已启动事实。
+Manager 准备启动包和建议并行度；在 Human 审批 Task Order 后直接启动 Orca 驱动的执行 Agent，外部平台仍由 Human 按启动包手动启动。Task Order 的审批权（READY 门禁）始终在 Human。Orca worker 的执行平台、实例、Worktree 与分支在启动时确定，由 Manager 直接登记 Assignment；外部平台通道仍按现行流程，Human 启动独立会话后，执行 Agent 先反馈实际平台、实例、工作目录、基线和环境核对结果，Manager 再登记 Task Order 的 Assignment。未登记前不得把计划分工写成已启动事实。
 
 ## 7. 变更与关闭
 
