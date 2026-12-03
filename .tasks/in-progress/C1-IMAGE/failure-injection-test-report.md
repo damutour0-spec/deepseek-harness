@@ -48,7 +48,7 @@ Windows 本机，Git Bash（GNU tar 1.35），Docker Desktop 29.9.2。没有 SSH
 | FI-15 | `C1_REQUIRE_WITNESS_FILE=1` 且不提供见证人文件 | `OLD_TREE` | 容器 ID 仍是 `0ed8987553933a5ba38006ed0a75ebe3de23d07cd0da983db4fce37bd258305d`，镜像仍是 OLD_ID | 退出码 1，未切换。PASS |
 | FI-16 | 见证人文件是另一个全零 sha256 | `OLD_TREE` | 仍是 OLD_ID | 退出码 1，未切换。PASS |
 | FI-07 | Dockerfile `RUN exit 1` | `OLD_TREE`；新树留在 `governance.failed-fi07`，标记 `c1-56a231b` | 容器镜像与容器 ID 都未变，仍是 OLD_ID | 退出码 40，`ABORT_BEFORE_REPLACE=build_failed`。PASS |
-| FI-08 | 镜像构建成功但不含 `audience-registry.js` | `OLD_TREE`；新树留在 `governance.failed-fi08` | 容器未 recreate；`:latest` 被指回 OLD_ID。构建出的新 ID `sha256:720582d4598f9ee5c49222058d9253e5c5b99525e7c3eb06bd74121e62c60e87` 没有装上 | 退出码 40。PASS |
+| FI-08 | 镜像构建成功但不含 `audience-registry.js` | `OLD_TREE`；新树留在 `governance.failed-fi08` | 容器未 recreate；`:latest` 被指回 OLD_ID。构建出的新 ID `sha256:e057d2f5d95570dcb28180fc604a3ab6784cfb5e28d7e601f5d728b32da6dce8` 没有装上 | 退出码 40。PASS |
 | FI-09 | 好的新源通过了文件检查；`up` 使用发布端口 `70000` 的 compose 文件 | `OLD_TREE`；新树留在 `governance.rolled-new-fi09` | 完整 R4 之后容器镜像回到 OLD_ID | `R4_RESULT=PASS`。PASS |
 | FI-10 | 新镜像 `/healthz` 返回 500 | `OLD_TREE`，标记回到 `pre-deploy-92f05d7` | 完整 R4 之后回到 OLD_ID | 日志有 `ACCEPT_FAIL=healthz` 和 `R4_RESULT=PASS`。PASS |
 | FI-11 | 直接调用 `rollback-r4.sh`。回滚前 healthz 为 500，容器镜像是 `sha256:cf3eaf79db54d6404a85736cee5fba6c42bb5668b9639b7a0ee76960240db6f0` | 恢复为 `OLD_TREE`；`governance.rolled-new-fi11` 的标记仍是 `c1-56a231b` | `sha256:56eaf9dc…`，status `running`，RestartCount `0`，healthz 三次 200 | 源目录恢复 PASS |
