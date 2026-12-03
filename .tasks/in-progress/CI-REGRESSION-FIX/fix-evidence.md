@@ -51,6 +51,20 @@ Node 22 / Ubuntu。`npm test` 在 `governance` 单元测试处失败，后续 ru
 
 11 个 `testCodeFailure` = 2（TC-FLT-02）+ 9（清单）。11 个 `cancelled` = QMS 文件。与 CI 汇总一致。
 
+### 4. 资产生产 runtime 冒烟（PR #7 第一次 CI 才暴露）
+
+单元测试修好后，`scripts/regression.mjs` 第一次跑到 `governance test:runtime`。run `47134084623`、`47134102282` 的单元套件是 `tests 1667 / pass 1667 / fail 0 / cancelled 0`，随后 `scripts/asset-production-smoke.mjs` 退出 1：
+
+- `Variant 禁止安全策略覆盖`：`422 VARIANT_KIND_NOT_ALLOWED`（`kind: tool`）
+- `受限 Variant 物化为新 AssetVersion`：同样 `VARIANT_KIND_NOT_ALLOWED`
+- `岗位包拒绝未发布 Variant 版本`：`422 ASSET_VERSION_NOT_FOUND`（`tool...@1.0.1` 不存在，因为物化没有发生）
+
+根因：`VARIANT_KINDS` 只允许 `skill` / `prompt`（`variant-service.ts`，契约 D-AST-04）。冒烟仍对 Tool 资产建 Variant。安全字段拒绝现在发生在创建时，物化响应是 materialization 信封（`outputVersionId` + `materializationReport.parentVersionId`），不再是带 `source_variant_id` 的版本行。
+
+修复：冒烟先发布一个 Skill 父版本，三条检查改打在这个 Skill 上。安全覆盖仍断言 `422 VARIANT_OVERLAY_FORBIDDEN`；物化仍断言新版本 `skill...@1.0.1` 与父版本血缘；岗位包仍用未发布的物化版本，断言 `409 ASSET_VERSION_NOT_PUBLISHED`。没有重新允许 tool variant，也没有放宽错误码。Tool 的冻结、发布、岗位包和影响分析路径未改。
+
+本机复验：隔离 Postgres 16（`127.0.0.1:55499`，全量 70 个迁移）上启动 governance（`AUTH_DISABLED`，端口 3101），`scripts/asset-production-smoke.mjs` 为 24 通过、0 失败。容器与进程随后停止，未碰 `deploy-postgres-1`。
+
 ## 本机还跑过的检查
 
 - `npm run build --prefix governance`：tsc 通过。
@@ -61,10 +75,10 @@ Node 22 / Ubuntu。`npm test` 在 `governance` 单元测试处失败，后续 ru
 ## NOT RUN
 
 - 本机 `npm test` / `npm run test:core` 里所有 embedded-postgres 套件（治理单元测试中的 PG 文件、`test:runtime`、`test:mtls`、`test:ui`）。Windows 账户名不是合法 UTF-8，`initdb` 报 `invalid byte sequence for encoding "UTF8": 0xc1 0xf5` 并删掉数据目录。`--locale=C` 只能消掉中文 locale 的 text search 错误，消不掉账户名写入。CI 的 `runner` 账户不受影响，因此不在测试里加 skip，避免把 Linux 上该跑的库测试静默跳过。上述两条数据库修复改在一次性容器 `postgres:16`（端口 55499）上核对，容器已停止。
-- 基线 CI 没有跑到的 runtime / mTLS / 浏览器套件。单元测试失败后工作流即停止。这些套件使用全量迁移，不走本次坏掉的最小夹具；PR CI 会第一次跑到它们。
+- 本机没有跑 `test:runtime` 里除 `asset-production-smoke.mjs` 以外的脚本，也没有跑 `test:mtls`、`test:ui`。embedded-postgres 在本机起不来；资产生产冒烟是用一次性 Postgres 容器单独跑的。其余 runtime 脚本留给 PR CI。
 - 真实 QMS MySQL（`10.0.6.179`）。`p1-14` 文件头已声明联调 NOT RUN，本任务继续用 fake pool，不连那台库。
 - 生产库、生产迁移、生产部署：未执行。
 
 ## 共享文件
 
-未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。
+未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。
