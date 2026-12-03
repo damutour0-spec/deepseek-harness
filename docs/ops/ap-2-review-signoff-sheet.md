@@ -1,5 +1,7 @@
 # AP-2 复核签署单（R-3）
 
+> **状态（2026-12-03，Human 授权）**：AP-2 改由独立 QA/SEC Agent 复核（替代本单的 R-3 技术复核）；本签署单转为**历史存档**，不再要求黄国庆签署。最终由 Human 确认。见 [`sec-qa-ap-2-review.md`](sec-qa-ap-2-review.md)、[`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md)。
+
 - 变更：`tenant_config` 单行 `tenant-a / market.subscription.required = true`
 - 执行：2026-12-03（AP-2 重写窗口 `D3-20261203-03`）
 - 执行人：刘国良（00002018）
