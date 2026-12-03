@@ -1,7 +1,8 @@
 # G-F2：Application 提交接入 Grant 写口 gate（`MARKET_GRANT_ENABLED` fail-closed）
 
 - 日期：2026-12-02（Asia/Shanghai）
-- 状态：**FIXED / PENDING DEPLOY**（代码 + 测试 + 文档完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**）
+- 状态：**SEC PASS (code) / DEPLOYED / VERIFIED (real SSO)**（2026-12-03：已随 AP-1 部署 `92f05d7`；黄国庆 `00001509` 真人 SSO 6/6 `403 FEATURE_DISABLED`，业务表零写入）
+- 验证证据：部署 [`ap-1-deployment-evidence.md`](ap-1-deployment-evidence.md)；真人 SSO [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)（页面报告未单独导出 G-F2 `details`，details 断言由本文档/B 夹具覆盖）
 - 授权：Human 2026-12-02 授权 G-F2 方案 a（`submitApplication` 创建 Grant 前检查 `isMarketGrantEnabled()`；只代码+测试+文档，不部署）
 - 修复提交：本文件与 `governance/src/market/application.ts`、`governance/src/market/application-api.ts`、`governance/src/market/api-common.ts`、`governance/test/p1-mkt-application.test.mjs` 同一提交
 - 关联：`sec-g-f1-review.md` §6（G-F2 建议 a）、`g-f1-grant-gate-default-failclosed.md`、`post-p1-open-items.md` §4.4

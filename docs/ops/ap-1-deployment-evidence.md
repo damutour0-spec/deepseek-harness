@@ -1,14 +1,14 @@
 # AP-1 部署与 G-F1/G-F2 403 探针证据（governance `92f05d7`）
 
-- 状态：**AP-1 EXECUTED — 部署 / v64 迁移 / G-F1 五写 403 / G-F2 submit 403 / B1+R2 PASS；A（真人 SSO）= NOT RUN，探针使用 B（TEST FIXTURE）**；窗口结束即 **STOP**
+- 状态：**AP-1 EXECUTED — 部署 / v64 迁移 / G-F1 五写 403 / G-F2 submit 403 / B1+R2 PASS；A（真人 SSO）补证 PASS（2026-12-03，见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)），B（TEST FIXTURE）保留为回归证据**；窗口结束即 **STOP**
 - 日期：2026-12-02（Asia/Shanghai），执行窗口 **13:59–14:03 +08 / 05:59–06:03Z**
 - 候选：`92f05d7`（`revert(ap1): clean candidate dropping G1-B/G1-OL/D1-3-OBS; keep D3 v64 + G-F1 + G-F2`），`governance/` tree `6e359d28de89775e3307791ad6f8f39d528c11db`
 - 授权：Human 已批准 AP-1 开窗，固定候选 `92f05d7`；本窗口仅执行 AP-1
 - 执行：Agent（Ops 操作）；独立人类见证人：**未参与**（本次为授权 Agent 执行，四眼见证需另行补签）
-- 关联：[`ap-1-deploy-package.md`](./ap-1-deploy-package.md)、[`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)、[`sec-g-f1-review.md`](./sec-g-f1-review.md)、[`sec-g-f2-review.md`](./sec-g-f2-review.md)、[`d3-change-package.md`](./d3-change-package.md)
+- 关联：[`ap-1-deploy-package.md`](./ap-1-deploy-package.md)、[`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)、[`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)、[`sec-g-f1-review.md`](./sec-g-f1-review.md)、[`sec-g-f2-review.md`](./sec-g-f2-review.md)、[`d3-change-package.md`](./d3-change-package.md)
 - 生产证据目录：`/opt/eaagp/evidence/ap-1-window/20261202T055745Z/`
 
-> **一句话结论：生产 governance 已从 `sha256:1e01f243…` 重建为 `sha256:48684e18…`；v64 已应用（69→70，`tenant_config` 7 列/0 行）；`.env.prod` sha 与 `MARKET_*` 全部未变；G-F1 五写路由 + G-F2 Application 提交在已认证探针下均为 `403 FEATURE_DISABLED`，业务表零写入；B1 备份 + R2 隔离恢复演练通过。A（真人 SSO）未取得，B 为 TEST FIXTURE，不构成真人验收。**
+> **一句话结论：生产 governance 已从 `sha256:1e01f243…` 重建为 `sha256:48684e18…`；v64 已应用（69→70，`tenant_config` 7 列/0 行）；`.env.prod` sha 与 `MARKET_*` 全部未变；G-F1 五写路由 + G-F2 Application 提交在已认证探针下均为 `403 FEATURE_DISABLED`，业务表零写入；B1 备份 + R2 隔离恢复演练通过。A（真人 SSO）已于 2026-12-03 补证 PASS（`00001509`，6/6 403，业务表零写入）；本窗口的 B 为 TEST FIXTURE，不构成真人验收，仅保留为回归证据。**
 
 ---
 
@@ -22,6 +22,7 @@
 | `.env.prod` | **未变** — sha256 `044eb636…`、46 行；compose sha `e9bb19f5…`；容器 `MARKET_*` = **0**、`RUNTIME_IDENTITY_MODE` 未设置 |
 | G-F1（5 写路由） | **PASS** — create/submit/revoke/expire/activate 均 `403 FEATURE_DISABLED`（B 夹具） |
 | G-F2（submit） | **PASS** — `403 FEATURE_DISABLED` + `details.gate=market.grant.enabled` / `details.operation=market.application.submit` |
+| A（真人 SSO，2026-12-03 补证） | **PASS** — 黄国庆 `00001509` 本人企业微信 SSO；5 写 + submit **6/6** `403 FEATURE_DISABLED`；业务表零写入；详见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md) |
 | 无写入 | **PASS** — `market_grant` 19→19、`approvals` 33→33；探针 Grant/Application 行 0 |
 | 读路径 | **PASS** — GET grants 200、GET 不存在 grant 404 `GRANT_NOT_FOUND`、GET applications 200（未被写 gate 拦截） |
 | B1 备份 | **PASS** — `9,686,971 B`，sha256 `50109b21…`，magic `PGDMP` |
@@ -134,7 +135,7 @@
 
 | 方案 | 状态 | 说明 |
 |---|---|---|
-| **A：真实 SSO 真人 token** | **NOT RUN** | 窗口内无交互式企业微信 SSO 登录条件；**未伪造、未代登、未复用他人会话** |
+| **A：真实 SSO 真人 token** | **本窗口 NOT RUN / 2026-12-03 补证 PASS** | 本窗口无交互式登录条件，未伪造/代登/复用会话；2026-12-03 由黄国庆本人完成企业微信 SSO 补证，6/6 `403 FEATURE_DISABLED`，见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md) |
 | **B：受控测试 JWT（TEST FIXTURE）** | **已执行** | 容器内用 `JWT_SECRET` 签发，`sub=00002018`、`TTL=300s`、`iss/aud` 取默认值；token 仅在内存/环境变量，未落盘、未写日志；**`TEST FIXTURE — 不构成真人验收`** |
 
 - `00002018`（刘国良）在 `users` 中 `status=active`、`tenant-a` 默认租户、角色 `admin` + `mkt-grant-approver`（只读核对）。因 G-F1/G-F2 gate 位于 `requireAction`/租户解析之前，任何 active 主体均可验证 403；选择该主体仅为满足全局认证。
@@ -192,6 +193,17 @@ G-F2 响应体：
 
 > 唯一写入是迁移 runner 的预期写：`schema_migrations` 新增 v64 一行（69→70）。
 > 窗口末独立复核（`06:05Z`，`post-window-recheck.txt`）：healthz 200、镜像仍为 `48684e18…`、`.env.prod` 仍 `044eb636…`/46、`MARKET_*`=0、计数 `19,33,0,70,1518`。
+
+### 6.6 A 真人 SSO 补证（2026-12-03）
+
+2026-12-03T01:43:12Z，黄国庆 `00001509` 本人完成企业微信 SSO 后，对同 6 个入口各发送一次 `POST {}`（无 `Idempotency-Key`），**6/6 `403 FEATURE_DISABLED`**。独立只读复核：
+
+- `market_grant` 19→**19**、`market_listing` 17→**17**、`approvals` 33→**33**、`approval_decisions` 34→**34**、`tenant_config` 0→**0**；`agr.ap1-probe`/`appl.ap1-probe` **0** 行；
+- `authz_log` 1518→**1520**：新增 2 行均为 `node.node.win.1` `dsh.resource.attest`（`12:34Z`/`22:34Z`），与探针无关；探针时点后 `authz_log` **0** 行；
+- 唯一新增是 `authorization_decisions` 的 **7 条 shadow 决策审计**（6 个入口 + 1 次 `/auth/me`，`subject=00001509`、`tenant-a`、`DENY/NO_MATCHING_POLICY`），非业务写入；
+- 一次性 `ap1/` 页面与工具已删除，4 个 URL 仅回退 `index.html`（491 B）。
+
+完整证据、requestId 对照与删除核验见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)。
 
 ---
 
@@ -271,13 +283,13 @@ G-F2 响应体：
 | AP1-09 | `MARKET_*`=0；`RUNTIME_IDENTITY_MODE` unset | PASS |
 | AP1-10 | `.env.prod` `044eb636…`/46；compose `e9bb19f5…` | PASS |
 | AP1-11 | 镜像非旧 digest 且等于构建记录 | PASS |
-| AP1-12 | G-F1 五写 403 `FEATURE_DISABLED` | PASS（B 夹具） |
-| AP1-13 | G-F2 submit 403 + gate/operation | PASS（B 夹具） |
+| AP1-12 | G-F1 五写 403 `FEATURE_DISABLED` | PASS（A 真人 SSO 2026-12-03；B 夹具亦 PASS） |
+| AP1-13 | G-F2 submit 403 + gate/operation | PASS（B 夹具验证 403 + `details`；A 真人 SSO 2026-12-03 验证 403 + code，页面报告未单独导出 `details`） |
 | AP1-14 | 读路径不被写 gate 拦截 | PASS |
 | AP1-15 | 无写入 | PASS |
 | AP1-16 | B1 + R2 | PASS |
 
-> **AP-1 部署/迁移/探针/备份恢复：PASS（AP1-08 N/A）。** 但：**A 真人 SSO 未执行**，G-F1/G-F2 的“真实主体”补证仍需在后续窗口完成；本证据可作为 G-F1/G-F2 部署验证的**技术证据**，不能单独作为真人验收结论。
+> **AP-1 部署/迁移/探针/备份恢复：PASS（AP1-08 N/A）。** A 真人 SSO 已于 2026-12-03 补证 PASS（6/6 403、业务表零写入，见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)）；本窗口的 B 为 TEST FIXTURE，仅作回归证据。两份证据共同支持 G-F1/G-F2 的“已部署 + 真实主体 403”口径，但仍不等同生产准入或 QA/SEC 对本次 A 的独立复核。
 
 ---
 
@@ -288,7 +300,7 @@ G-F2 响应体：
 - 开启任何 `MARKET_*` / `KNOWLEDGE_RELEVANCE_*` / legacy write guard：**NOT RUN**；
 - 修改 `.env.prod` / compose / 容器 env / Secret：**NOT RUN**；
 - `DROP TABLE` / 手工改 `schema_migrations`：**NOT RUN**；
-- 真实 SSO 登录、真实四眼投票：**NOT RUN**；
+- 真实 SSO 登录：本窗口 **NOT RUN**；2026-12-03 补证 **PASS**（见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)）；真实四眼投票仍 **NOT RUN**；
 - 镜像 push / 离线镜像：**NOT RUN**；
 - 全量 `npm test`：**NOT RUN**（本窗口仅部署与只读验证）。
 
@@ -297,6 +309,8 @@ G-F2 响应体：
 ## 12. 证据清单
 
 服务器：`/opt/eaagp/evidence/ap-1-window/20261202T055745Z/`
+
+A 真人 SSO 补证（2026-12-03）服务器证据：`/opt/eaagp/evidence/ap1-real-sso-20261203/`（root:root，700/600；`governance-probe-window.log`、`probe-requests.txt`、`authorization-decisions.txt`、`db-counts.txt`、`env-healthz.txt`、`pre-delete.txt`、`post-delete.txt`；sha256 见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md) §8.1）。
 
 | 文件 | 内容 |
 |---|---|
@@ -331,6 +345,8 @@ G-F2 响应体：
 
 AP-1 已完成并 **STOP**。未执行 AP-2、C1、未开启任何 gate/env、未改 `.env.prod`/compose、未 DROP 表、未做迁移以外变更。后续（真人 SSO 补证、AP-2、C1、G-F1/G-F2 关闭）需另行授权。
 
+> 2026-12-03 补记：A 真人 SSO 补证已在独立窗口完成（`00001509`，6/6 403，业务表零写入；一次性工具已删除），窗口停止点与 AP-2/C1 边界不变；见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)。
+
 ---
 
 ## 14. 变更记录
@@ -338,3 +354,4 @@ AP-1 已完成并 **STOP**。未执行 AP-2、C1、未开启任何 gate/env、�
 | 日期 | 变更 |
 |---|---|
 | 2026-12-02 | 首版：AP-1 执行完成（候选 `92f05d7`）；部署/迁移/G-F1 五写 403/G-F2 submit 403/B1+R2 PASS；A=NOT RUN、B=TEST FIXTURE；记录验证脚本缺陷与修复复跑；窗口 STOP |
+| 2026-12-03 | A 真人 SSO 补证 PASS：`00001509` 本人 SSO、6/6 `403 FEATURE_DISABLED`、业务表零写入；`authz_log` +2 为节点 attest、`authorization_decisions` +7 为 shadow 审计；一次性工具删除并验证 SPA 回退。详见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md) |

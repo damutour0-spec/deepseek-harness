@@ -1,7 +1,8 @@
 # G-F1：Grant 写口默认 fail-closed（`MARKET_GRANT_ENABLED` 空值关闭）
 
 - 日期：2026-12-02（Asia/Shanghai）
-- 状态：**FIXED / PENDING SEC REVIEW**（代码 + 测试 + 文档完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**）
+- 状态：**FIXED / VERIFIED (real SSO)**（2026-12-03：已随 AP-1 部署 `92f05d7`；SEC 代码复评 PASS；黄国庆 `00001509` 真人 SSO 6/6 `403 FEATURE_DISABLED`，业务表零写入）
+- 验证证据：部署 [`ap-1-deployment-evidence.md`](ap-1-deployment-evidence.md)；真人 SSO [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)
 - 授权：Human 2026-12-02 授权 G-F1 代码修复（只代码+测试+评审，不含部署）
 - 修复提交：本文件与 `governance/src/market/grant.ts`、`governance/test/market-grant.test.mjs` 同一提交
 - 关联：`four-eye-real-acceptance-evidence.md` §9/§10、`four-eye-real-acceptance-card.md`、`post-p1-open-items.md` §4.3

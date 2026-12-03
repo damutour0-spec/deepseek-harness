@@ -1,7 +1,7 @@
 # AP-1 真实 SSO 探针使用说明（`ap1-real-sso-probe.ps1`）
 
-- 状态：**PREPARED / NOT RUN**（脚本与说明完成；真实 SSO 探针未执行）
-- 日期：2026-12-02（Asia/Shanghai）
+- 状态：**EXECUTED / PASS（2026-12-03，A = 真人 SSO；一次性工具已退役）**
+- 日期：2026-12-02（Asia/Shanghai）；执行/补证：**2026-12-03**（见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)）
 - 适用：AP-1 部署后，用黄国庆本人真实企业微信 SSO 会话补证 G-F1 五写 + G-F2 submit 均 `403 FEATURE_DISABLED`
 - 脚本：[`deploy/ap1-real-sso-probe.ps1`](../../deploy/ap1-real-sso-probe.ps1)
 - 证据目录：[`docs/ops/evidence/ap1-real-sso/`](evidence/ap1-real-sso/)
@@ -14,7 +14,7 @@
 
 ## 1. 目的与结论口径
 
-AP-1 已部署 `92f05d7`（governance 镜像 `sha256:48684e18…`），G-F1/G-F2 的 403 在**受控测试 JWT（方案 B，TEST FIXTURE）**下已验证；但“真实主体”补证仍为 `NOT RUN`（见 [`ap-1-deployment-evidence.md`](ap-1-deployment-evidence.md) §6.1、§10）。
+AP-1 已部署 `92f05d7`（governance 镜像 `sha256:48684e18…`），G-F1/G-F2 的 403 已在**受控测试 JWT（方案 B，TEST FIXTURE，`00002018`）**下验证；**真实主体（A）已于 2026-12-03 由黄国庆 `00001509` 本人企业微信 SSO 补证 PASS（6/6 `403 FEATURE_DISABLED`，业务表零写入）**，见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)。
 
 本脚本用于补这个缺口：由 **黄国庆本人**（生产 `users.status=active`，`sub=00001509`）在自己的设备上完成企业微信 SSO，脚本在**不接触账号口令、不代登**的前提下，验证：
 
@@ -272,7 +272,7 @@ docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -t -A \
 
 期望：探针前后 `market_grant` / `approvals` 计数一致；两个探针 ID 的行数均为 `0`。把前后输出附在 AP-1 证据中，并在证据说明里标注“服务器侧只读核对，独立于本 PS 脚本”。
 
-> 该服务器侧核对 **NOT RUN**（本说明编写阶段未执行）；不要把它写成脚本已完成的动作。
+> 该服务器侧核对已于 **2026-12-03 执行（只读）**：`market_grant` 19、`market_listing` 17、`approvals` 33、`approval_decisions` 34、`authz_log` 1520（+2 为节点 attest），`agr.ap1-probe`/`appl.ap1-probe` 0 行；详见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md) §4。
 
 ---
 
@@ -339,16 +339,16 @@ docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -t -A \
 
 ---
 
-## 12. 本次编写/验证状态（NOT RUN）
+## 12. 执行状态（2026-12-03 PASS）
 
-- **真实 SSO 探针：NOT RUN**。原因：需要黄国庆本人交互式完成企业微信 SSO；编写/评审阶段不代登，也未向生产发送任何写探针。
-- **生产变更：NONE**。未改 `.env`/`.env.prod`/compose/容器 env/Secret，未开/关 gate，未部署/重建/重启，未执行 AP-2/C1。
-- **静态校验（编写期）**：
-  - PowerShell 解析器：`parseErrors=0`（Windows PowerShell 5.1）。
-  - 本地 mock（非生产、非真实 SSO）：Edge 158 + 临时 profile + CDP，验证 PASS（6×403）、探针异常（400 时第 3 个即停）、身份不符（`00002018` 时 0 探针即停）三条路径；mock 证据只用于脚本 plumbing，**不构成生产验收**。
-- **未覆盖**：真实企业微信 SSO、生产 `eaagp.lcetron.com:4433`、生产 Postgres 行数核对、QA/SEC 独立复核。
+- **真实 SSO 探针：PASS（A = 真人 SSO）**。2026-12-03T01:43:12Z，黄国庆本人（`00001509`）完成企业微信 SSO；6 个入口 **6/6 `403 FEATURE_DISABLED`**；业务表零写入；服务端 `authorization_decisions` 记录同 requestId 的 `subject=00001509`/`tenant-a` 决策（shadow DENY，审计用途）。
+- **执行方式**：本次实际使用一次性静态页面 `ap1-real-sso-probe.html`（同源 fetch、6 入口 `POST {}`、无 `Idempotency-Key`），而非本 runbook 的 PS/CDP 脚本；页面/脚本/README 已随 `ap1/` 目录从生产删除，四个 URL 删除后仅回退 `index.html`（491 B，sha 与 `dist/index.html` 一致）。
+- **服务器证据**：`/opt/eaagp/evidence/ap1-real-sso-20261203/`（窗口日志、requestId 摘录、`authorization_decisions`、计数、删除前后快照）；完整对照见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)。
+- **生产变更：NONE**（本次补证）。未改 `.env`/`.env.prod`/compose/容器 env/Secret，未开/关 gate，未部署/重建/重启，未执行 AP-2/C1；仅删除一次性 `tools/ap1/` 静态工具。
+- **历史（编写期）静态校验**：PowerShell 解析器 `parseErrors=0`（Windows PowerShell 5.1）；本地 mock（非生产、非真实 SSO）验证 PASS、探针异常、身份不符三条路径。mock 与测试 JWT 均**不构成**真人验收。
+- **未覆盖**：QA/SEC 对本次 A 证据的独立复核；真实四眼投票；AP-2/C1。
 
-> 只有实际执行并在 `docs/ops/evidence/ap1-real-sso/` 生成 `PASS` 证据后，才能把本项从 `NOT RUN` 改为 `PASS`；不得用本地 mock 或测试 JWT 代替真人验收。
+> 真实 SSO 的原始证据（页面报告/截图）以 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md) 与服务端目录为准；本 runbook 保留为操作说明与历史记录。
 
 ---
 
@@ -357,3 +357,4 @@ docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -t -A \
 | 日期 | 变更 |
 |---|---|
 | 2026-12-02 | 首版：脚本 + 使用说明；状态 `PREPARED / NOT RUN`；明确固定 6 入口、临时 profile、CDP 同源 Cookie 内存读取、`/auth/me` 主体 00001509、全 403 断言、脱敏证据与 DB 零写入边界 |
+| 2026-12-03 | 状态更新为 `EXECUTED / PASS（A = 真人 SSO）`：`00001509` 本人 SSO、6/6 403、业务表零写入；实际使用一次性静态页面；生产 `tools/ap1/` 已整体删除并验证 SPA 回退；服务器证据见 `ap-1-real-sso-evidence.md` §8 |
