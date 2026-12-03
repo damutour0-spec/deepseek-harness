@@ -7,3 +7,13 @@ governance/test/fixtures/ontology/*.yaml text eol=lf
 # 部署/冒烟脚本是 bash（在 Linux 上以 #!/bin/bash 执行）；CRLF 会破坏 shebang 与
 # 命令解析。固定 LF，避免 core.autocrlf=true 的检出把脚本变成不可执行。
 deploy/*.sh text eol=lf
+
+# C1-IMAGE v3 清单按 git blob 的 LF 字节校验。只钉 .tasks 下的 bash、
+# 这份清单、四份 v3 文档和本次故障注入日志。其余文件保持原样。
+.tasks/**/*.sh text eol=lf
+.tasks/in-progress/C1-IMAGE/sha256-manifest-v3.txt text eol=lf
+.tasks/in-progress/C1-IMAGE/deploy-package-v3.md text eol=lf
+.tasks/in-progress/C1-IMAGE/v2-v3-diff.md text eol=lf
+.tasks/in-progress/C1-IMAGE/failure-injection-test-report.md text eol=lf
+.tasks/in-progress/C1-IMAGE/build-evidence.md text eol=lf
+.tasks/in-progress/C1-IMAGE/logs/v3-failure-injection/** text eol=lf
