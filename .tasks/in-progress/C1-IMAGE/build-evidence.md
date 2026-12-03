@@ -2,7 +2,7 @@
 
 - 状态：**候选镜像已在本机从 tag 净源构建；实验库最小验证 PASS；未部署、未 push 镜像、未 SSH 生产、未读未写 `.env.prod`、未打新 tag**
 - 日期：2026-12-03（Asia/Shanghai）
-- 部署包：现行步骤是 [deploy-package.md](./deploy-package.md)（v2，2026-12-03 基线）。[deploy-package-v1.md](./deploy-package-v1.md) 已废止，其中的 `applied=1 skipped=69` 与 `tenant_config` 0 行不能当生产通过标准。
+- 部署包：准备中的步骤是 [deploy-package-v3.md](./deploy-package-v3.md)。[deploy-package.md](./deploy-package.md) 保留为 v2 历史候选，[deploy-package-v1.md](./deploy-package-v1.md) 已废止。v1 的 `applied=1 skipped=69` 与 `tenant_config` 0 行不能当生产通过标准。v3 文档写完不等于授权 A。
 - AP-1 做法来自提交 `a2102be` 的 `docs/ops/ap-1-candidate-release.md`（本候选分支没有该文件）
 - 任务单：[task-order.md](./task-order.md)
 
@@ -174,3 +174,20 @@ docker buildx build --platform linux/amd64 --load --progress=plain `
 | [`logs/artifact-grep.txt`](./logs/artifact-grep.txt) | 镜像内注册表断言字符串与 G1-OL 注释 |
 | [`logs/verify-run.txt`](./logs/verify-run.txt) | 实验库验证与清理 |
 | [`logs/gov-container-log.txt`](./logs/gov-container-log.txt) | governance 容器日志（口令已脱敏） |
+
+---
+
+## 7. v3 包（2026-12-04，仍未部署）
+
+v3 只补部署执行和回滚的失败路径。候选 tag、commit、本地镜像 digest、归档 sha256 仍是上面第 1–3 节的值，没有重打镜像，也没有 push。
+
+| 项 | 位置 |
+|---|---|
+| 变更单 | [deploy-package-v3.md](./deploy-package-v3.md) |
+| 两阶段切换 | [switch-source-two-phase.sh](./switch-source-two-phase.sh) |
+| 部署编排 | [deploy-governance-v3.sh](./deploy-governance-v3.sh) |
+| R4 | [rollback-r4.sh](./rollback-r4.sh) |
+| 与 v2 的差异 | [v2-v3-diff.md](./v2-v3-diff.md) |
+| 本机沙箱故障注入 | [failure-injection-test-report.md](./failure-injection-test-report.md) |
+
+沙箱使用 `c1v3lab-*` 名称和临时目录，没有 SSH，没有读写生产 `.env.prod`，也没有对本机已有的 `deploy-governance-1`、`deploy-postgres-1`、`deploy-nats-1`、`deploy-governance:latest`、`eaagp-governance:c1-56a231b` 做 stop、rm、tag 或 build。生产部署、授权 A、授权 B、AC7、enforce 仍是 **NOT RUN**。当前决策仍是 **HOLD**。QA 与 SEC 对 v3 的审查不在本文件里。
