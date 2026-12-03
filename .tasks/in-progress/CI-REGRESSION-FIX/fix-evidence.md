@@ -77,6 +77,18 @@ run `47141642661`、`47141656024`：单元套件仍全绿，资产生产冒烟�
 
 本机复验：同一隔离 Postgres 与 governance（端口 3101）上，`scripts/context-studio-smoke.mjs` 为 12 通过、0 失败。
 
+### 6. TaskRun 必须绑定 SessionLease（PR #7 第三次 CI）
+
+run `47149700622`、`47149711969`：context studio 冒烟 12/12 通过，随后 `scripts/chain-smoke.mjs` 退出 1。创建 TaskRun 全部返回 `400 TASK_LEASE_BINDING_REQUIRED`（`leaseId and marketSessionId are required`）。后面的 `CONTEXT_SNAPSHOT_NOT_FOUND` / `RUN_NOT_FOUND` 是任务没创建出来的连锁结果。
+
+根因：`POST /api/v1/task-runs` 在 enforce（默认）下先要求 `leaseId` 和 `marketSessionId`，然后才检查 Assignment、Provider ACL、预算和公钥。冒烟仍按旧请求体创建，所以原来的 `409 ASSIGNMENT_NOT_READY`、`403 CONTEXT_PROVIDER_ACCESS_DENIED` 等断言都没跑到。这是夹具没跟上 C2-1，不是把门禁关掉。`fleet-smoke.mjs` 的「无 Assignment」和 `ui-fixture.mjs` 的正式 TaskRun 是同一缺口，会在这条冒烟通过后立刻出现。
+
+修复：隔离库里按 `task-run-lease-binding.test.mjs` 的口径写入一条 ACTIVE `market_session` / `market_lease`（不走生产签发和 Ready 签名）。chain 与 UI 夹具的每次创建都带上这对 id；fleet 的「无 Assignment」请求补上这两个字段，仍断言 `409 ASSIGNMENT_REQUIRED`。`test:runtime` 和 `test:ui` 把该隔离库的 `DATABASE_URL` 传给冒烟进程。没有把 `LEASE_ENFORCEMENT` 改成 shadow，也没有放宽原有错误码。
+
+同一轮本机复跑还看到 fleet 的 Desired 使用不存在的 `rel.test`，`PUT /runtime-instances/:id/desired` 返回 `404 RELEASE_NOT_FOUND`，drift 因此也不成立。冒烟改为先走评估和审批做出一条可部署发布，再把 Observed 设成另一份产物；drift 断言不变。
+
+本机复验：隔离 Postgres 16（`127.0.0.1:55499`）上 chain 38 通过、0 失败，fleet 19 通过、0 失败。容器与进程随后停止。
+
 ## 本机还跑过的检查
 
 - `npm run build --prefix governance`：tsc 通过。
@@ -87,10 +99,10 @@ run `47141642661`、`47141656024`：单元套件仍全绿，资产生产冒烟�
 ## NOT RUN
 
 - 本机 `npm test` / `npm run test:core` 里所有 embedded-postgres 套件（治理单元测试中的 PG 文件、`test:runtime`、`test:mtls`、`test:ui`）。Windows 账户名不是合法 UTF-8，`initdb` 报 `invalid byte sequence for encoding "UTF8": 0xc1 0xf5` 并删掉数据目录。`--locale=C` 只能消掉中文 locale 的 text search 错误，消不掉账户名写入。CI 的 `runner` 账户不受影响，因此不在测试里加 skip，避免把 Linux 上该跑的库测试静默跳过。上述两条数据库修复改在一次性容器 `postgres:16`（端口 55499）上核对，容器已停止。
-- 本机没有跑 `test:mtls`、`test:ui`，也没有跑 `test:runtime` 里 `domain-studios-smoke.mjs` 之后的 `chain-smoke.mjs` 与 `fleet-smoke.mjs`。embedded-postgres 在本机起不来。`domain-studios-smoke.mjs` 已在 run `47141656024` 通过。其余脚本留给下一轮 PR CI。
+- 本机没有跑 `test:mtls` 和浏览器 `test:ui`。embedded-postgres 在本机起不来。`domain-studios-smoke.mjs` 与 `context-studio-smoke.mjs` 已在 run `47149700622` 通过。`chain-smoke.mjs` 与 `fleet-smoke.mjs` 在一次性 Postgres 上复跑。UI 夹具只改了同一条 SessionLease 准备，没有在本机开浏览器。
 - 真实 QMS MySQL（`10.0.6.179`）。`p1-14` 文件头已声明联调 NOT RUN，本任务继续用 fake pool，不连那台库。
 - 生产库、生产迁移、生产部署：未执行。
 
 ## 共享文件
 
-未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。`governance/scripts/context-studio-smoke.mjs` 把无策略的 check-access 对齐到 403，绑定已发布 context 资产，并只给这两条 providerRef 登记显式 allow。
+未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。`governance/scripts/context-studio-smoke.mjs` 把无策略的 check-access 对齐到 403，绑定已发布 context 资产，并只给这两条 providerRef 登记显式 allow。`governance/scripts/test-runtime.mjs` 与 `test-ui-runtime.mjs` 只把隔离测试库的 `DATABASE_URL` 传给冒烟进程，便于写入 SessionLease 夹具。

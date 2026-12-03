@@ -45,7 +45,18 @@ let enrollmentToken;
 await check('签发 enrollment token', async () => { const r = await post('/enrollment-tokens', { nodeId: NODE, tenantId: 'plantA' }); enrollmentToken = r.token; });
 await check('注册节点', () => post('/nodes', { id: NODE, enrollmentToken }));
 await check('注册实例', () => post('/runtime-instances', { id: INST, nodeId: NODE, runtimeType: 'dsh', runtimeVersion: '0.2.1-rc.2' }));
-await check('设 Desired', () => put(`/runtime-instances/${INST}/desired`, { desiredReleaseId: 'rel.test', acceptNewTasks: true }));
+await check('准备可部署发布', async () => {
+  const roleId = `role.fleet_${RUN}`;
+  await post('/roles', { id: roleId, name: 'Fleet 冒烟岗位' });
+  const pkg = await post(`/roles/${roleId}/packages`, { versionLabel: '1.0.0', assets: {} });
+  const artifact = await post('/build-artifacts', { rolePackageId: pkg.id });
+  const release = await post('/package-releases', { artifactId: artifact.id });
+  const evaluation = await post('/evaluation-runs', { artifactId: artifact.id, datasetVersion: 'fleet-technical-v1' });
+  if (evaluation.status !== 'passed') throw new Error('evaluation gate failed');
+  const approved = await post(`/package-releases/${release.id}/approve`, { approvedBy: 'fleet-smoke' });
+  if (approved.status !== 'APPROVED') throw new Error('status=' + approved.status);
+  await put(`/runtime-instances/${INST}/desired`, { desiredReleaseId: release.id, acceptNewTasks: true });
+});
 await check('心跳上报 Observed（与 Desired 不一致→drift）', () => post(`/runtime-instances/${INST}/heartbeat`, { status: 'ready', observedArtifactId: 'ba.old', observedDigest: 'sha256:old', acceptNewTasks: true }));
 await check('实例列表含 drift=true', async () => {
   const r = await j('/runtime-instances');
@@ -59,7 +70,7 @@ await check('事件幂等（重复发送 duplicated）', async () => {
   if (!r.duplicated) throw new Error('expected duplicated:true');
 });
 await check('无 Assignment 创建 TaskRun 被拒绝', async () => {
-  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runtimeInstanceId: INST, packageReleaseId: 'rel.test', input: { prompt: 'fleet smoke task' } }) });
+  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runtimeInstanceId: INST, packageReleaseId: 'rel.test', leaseId: `lease.fleet.${RUN}`, marketSessionId: `ses.fleet.${RUN}`, input: { prompt: 'fleet smoke task' } }) });
   const body = await res.json();
   if (res.status !== 409 || body.error?.code !== 'ASSIGNMENT_REQUIRED') throw new Error(`expected 409 ASSIGNMENT_REQUIRED, got ${res.status}`);
 });

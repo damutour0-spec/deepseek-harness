@@ -3,6 +3,7 @@
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { seedActiveSessionLease } from './session-lease-fixture.mjs';
 
 const base = process.env.CONTROL_PLANE ?? 'http://127.0.0.1:3000';
 const suffix = Date.now().toString(36);
@@ -103,8 +104,13 @@ try {
 
   const providerId = `cp.ui-fixture.${suffix}`;
   await api('/context-providers', 'POST', { id: providerId, sourceKind: 'request-facts', supportedScopes: ['plant-a'], freshnessSeconds: 30, authRequirements: { roles: ['reader'] }, config: {} });
+  const sessionLeaseId = `lease.session.${suffix}`;
+  const marketSessionId = `ses.ui.${suffix}`;
+  await seedActiveSessionLease({ tenantId: 'default', sessionId: marketSessionId, leaseId: sessionLeaseId });
   const task = await api('/task-runs', 'POST', {
     assignmentId: assignment.id,
+    leaseId: sessionLeaseId,
+    marketSessionId,
     input: { prompt: '隔离浏览器快照展示夹具' },
     contextComposition: {
       principal: { roles: ['reader'], scopes: ['plant-a'] }, tokenBudget: 2000,
