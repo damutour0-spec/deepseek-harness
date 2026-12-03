@@ -34,7 +34,7 @@
 
 ## 4. 技术边界
 
-- 主责目录：`governance/src/integrations/qms-mysql-adapter.ts`、`governance/test/flt-tool-cancel.test.mjs`、`governance/test/skill-manifest.test.mjs`、`governance/test/skill-manifest-pg.test.mjs`、`governance/scripts/asset-production-smoke.mjs`、本任务档案
+- 主责目录：`governance/src/integrations/qms-mysql-adapter.ts`、`governance/test/flt-tool-cancel.test.mjs`、`governance/test/skill-manifest.test.mjs`、`governance/test/skill-manifest-pg.test.mjs`、`governance/scripts/asset-production-smoke.mjs`、`governance/scripts/context-studio-smoke.mjs`、本任务档案
 - 禁止修改目录：生产数据、生产迁移执行、无关重构
 - 共享文件：未改 `governance/src/index.ts`、`v1.ts` 或共享测试配置。生产代码只改 QMS deadline 定时器的引用计数
 - 允许变化的 API / Schema / 事件 / Artifact / 权限：无契约变更。数据库迁移文件未改；测试夹具补上代码路径已经依赖的列与已发布知识构建

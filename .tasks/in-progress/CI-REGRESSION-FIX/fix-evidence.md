@@ -65,6 +65,18 @@ Node 22 / Ubuntu。`npm test` 在 `governance` 单元测试处失败，后续 ru
 
 本机复验：隔离 Postgres 16（`127.0.0.1:55499`，全量 70 个迁移）上启动 governance（`AUTH_DISABLED`，端口 3101），`scripts/asset-production-smoke.mjs` 为 24 通过、0 失败。容器与进程随后停止，未碰 `deploy-postgres-1`。
 
+### 5. Context Studio runtime 冒烟（PR #7 第二次 CI）
+
+run `47141642661`、`47141656024`：单元套件仍全绿，资产生产冒烟已通过，`scripts/context-studio-smoke.mjs` 在第 4 项之后退出 1。
+
+- `checkAccess 实际拒绝且不返回资源内容`：`POST /context-providers/.../check-access` 得到 `403 CONTEXT_RESOLVE_DENIED`，`pdp.reasonCode=NO_MATCHING_POLICY`。
+
+根因：全量 governance 在 `AUTH_DISABLED` 下注入 `{ userId: 'dev', roles: ['admin'] }`。`check-access` / `resolve` 走 PDP，`context.resolve` 没有匹配策略时默认拒绝。冒烟仍期望 200 和 `allow:false`。`p1-context-provider.test.mjs` 已经把同一行为定为 403，并且显式 allow 之后才解析。组合预览不走这条 PDP，所以 CI 停在 check-access。接着，未绑定资产的 provider 再 `resolve` 会 409 `CONTEXT_PROVIDER_ASSET_UNBOUND`（REFERENCE 必须指向已发布的 `eaagp.context/v1`）。
+
+修复：无策略时仍要求拒绝，断言改为 `403 CONTEXT_RESOLVE_DENIED`，并核对 `details.allow=false`、`decision=deny`、`resourceContentReturned=false`、`NO_MATCHING_POLICY`、响应不含受限原文。然后把本次知识 provider 和事实 provider 绑定到已发布 context 版本，只给这两条 `context-provider:<providerRef>`（subject `admin`）登记 `context.resolve` allow。知识 ACL、事实 resolve 和预览断言保持原样。没有放宽拒绝，也没有给其它资源加通配策略。
+
+本机复验：同一隔离 Postgres 与 governance（端口 3101）上，`scripts/context-studio-smoke.mjs` 为 12 通过、0 失败。
+
 ## 本机还跑过的检查
 
 - `npm run build --prefix governance`：tsc 通过。
@@ -75,10 +87,10 @@ Node 22 / Ubuntu。`npm test` 在 `governance` 单元测试处失败，后续 ru
 ## NOT RUN
 
 - 本机 `npm test` / `npm run test:core` 里所有 embedded-postgres 套件（治理单元测试中的 PG 文件、`test:runtime`、`test:mtls`、`test:ui`）。Windows 账户名不是合法 UTF-8，`initdb` 报 `invalid byte sequence for encoding "UTF8": 0xc1 0xf5` 并删掉数据目录。`--locale=C` 只能消掉中文 locale 的 text search 错误，消不掉账户名写入。CI 的 `runner` 账户不受影响，因此不在测试里加 skip，避免把 Linux 上该跑的库测试静默跳过。上述两条数据库修复改在一次性容器 `postgres:16`（端口 55499）上核对，容器已停止。
-- 本机没有跑 `test:runtime` 里除 `asset-production-smoke.mjs` 以外的脚本，也没有跑 `test:mtls`、`test:ui`。embedded-postgres 在本机起不来；资产生产冒烟是用一次性 Postgres 容器单独跑的。其余 runtime 脚本留给 PR CI。
+- 本机没有跑 `test:mtls`、`test:ui`，也没有跑 `test:runtime` 里 `domain-studios-smoke.mjs` 之后的 `chain-smoke.mjs` 与 `fleet-smoke.mjs`。embedded-postgres 在本机起不来。`domain-studios-smoke.mjs` 已在 run `47141656024` 通过。其余脚本留给下一轮 PR CI。
 - 真实 QMS MySQL（`10.0.6.179`）。`p1-14` 文件头已声明联调 NOT RUN，本任务继续用 fake pool，不连那台库。
 - 生产库、生产迁移、生产部署：未执行。
 
 ## 共享文件
 
-未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。
+未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。`governance/scripts/context-studio-smoke.mjs` 把无策略的 check-access 对齐到 403，绑定已发布 context 资产，并只给这两条 providerRef 登记显式 allow。
