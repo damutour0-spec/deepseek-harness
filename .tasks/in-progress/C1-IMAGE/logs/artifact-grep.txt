@@ -1,0 +1,7 @@
+﻿12: *   3. `buildGovernanceApp` 启动时调用 `assertEndpointAudienceRegistry(app)`：
+267:export function assertEndpointAudienceRegistry(app, options = {}) {
+327:        throw new Error(`endpoint audience registry is not consistent with registered routes: ${problems.join('; ')}`);
+---
+10: *   - 键 = `tenantId + runtimeIdentity + resource`，其中 resource 是**不含 METHOD** 的
+---
+15799 /app/dist/runtime-identity/audience-registry.js

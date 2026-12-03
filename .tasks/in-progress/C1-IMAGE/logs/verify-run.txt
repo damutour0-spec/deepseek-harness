@@ -1,0 +1,94 @@
+﻿VERIFY_START_UTC=2026-12-03T14:43:41.1340433Z
+IMAGE_ID=sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb
+IMAGE_CREATED=2026-12-03T14:40:24.241508682Z
+IMAGE_SIZE=390561003
+IMAGE_OSARCH=linux/amd64
+IMAGE_LABELS=null
+IMAGE_REPODIGESTS=["eaagp-governance@sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb"]
+--- artifact check (one-shot, no database) ---
+v22.23.4
+G1B_CODE=yes
+GLOBAL_AUTH=yes
+THROTTLE=yes
+LEAK=no
+REGISTRY_ASSERT_STRING=0
+LAB_STAMP=20261203T144342Z
+LAB_NET=c1img-net-20261203T144342Z
+LAB_VOLUME=c1img-pgdata-20261203T144342Z
+LAB_PG=c1img-pg-20261203T144342Z
+LAB_GOV=c1img-gov-20261203T144342Z
+LAB_PORT=127.0.0.1:18787->3000
+LAB_PG_PUBLISH=none
+DEPLOYMENT_ENV=development
+POSTGRES_IMAGE=postgres:16
+PG_RUN_EXIT=0
+PG_READY_AFTER_SEC=3
+GOV_RUN_EXIT=0
+HEALTHZ_FIRST_200_SEC=3
+HEALTHZ_BODY={"status":"ok","ts":1796309029553}
+HTTP_CODE:200
+HEALTHZ_REPEAT_1={"status":"ok","ts":1796309034605}
+HTTP_CODE:200
+HEALTHZ_REPEAT_2={"status":"ok","ts":1796309039633}
+HTTP_CODE:200
+HEALTHZ_REPEAT_3={"status":"ok","ts":1796309044652}
+HTTP_CODE:200
+RUNNING_G1B_CODE=yes
+GOV_INSPECT=Status=running Exit=0 Restart=0 Error= Image=sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb Network=c1img-net-20261203T144342Z Ports={"3000/tcp":[{"HostIp":"127.0.0.1","HostPort":"18787"}]}
+PG_INSPECT=Status=running Network=c1img-net-20261203T144342Z Ports={}
+NET_INSPECT=[{172.19.0.0/16 invalid Prefix 172.19.0.1 map[]}] endpoints=c1img-gov-20261203T144342Z=172.19.0.3/16;c1img-pg-20261203T144342Z=172.19.0.2/16;
+GOV_LOG_BYTES=6674
+REGISTRY_ASSERT_ERROR_COUNT=0
+LISTEN_LOG_COUNT=1
+MIGRATE_DONE_COUNT=1
+--- log tail ---
+[migrate] 已应用 migration-v40-ontology-s5.sql
+[migrate] 已应用 migration-v41-sec-action-execution.sql
+[migrate] 已应用 migration-v42-offline-lease-v2.sql
+[migrate] 已应用 migration-v43-audit-export.sql
+[migrate] 已应用 migration-v44-schema-s4.sql
+[migrate] 已应用 migration-v45-variant-s6.sql
+[migrate] 已应用 migration-v46-dependency-s7.sql
+[migrate] 已应用 migration-v47-candidate-s8.sql
+[migrate] 已应用 migration-v48-resource-owner.sql
+[migrate] 已应用 migration-v49-artifact-closure.sql
+[migrate] 已应用 migration-v50-task-run-lease-binding.sql
+[migrate] 已应用 migration-v51-runtime-session-link.sql
+[migrate] 已应用 migration-v52-authz-decision-indexes.sql
+[migrate] 已应用 migration-v53-phase2-asset-v2.sql
+[migrate] 已应用 migration-v54-phase2-ontology-delivery.sql
+[migrate] 已应用 migration-v55-phase2-node-capabilities.sql
+[migrate] 已应用 migration-v56-p07-erp-audit-persistence.sql
+[migrate] 已应用 migration-v57-p07-erp-write-idempotency.sql
+[migrate] 已应用 migration-v59-phase2-runtime-identity.sql
+[migrate] 已应用 migration-v58-p1-asset-types.sql
+[migrate] 已应用 migration-v60-knowledge-index-build.sql
+[migrate] 已应用 migration-v61-p1-mkt-application-subscription.sql
+[migrate] 已应用 migration-v62-p1-context-provider-assets.sql
+[migrate] 已应用 migration-v63-p1-knowledge-context-schema-tighten.sql
+[migrate] 已应用 migration-v64-p1-tenant-config.sql
+[migrate] 完成 applied=70 skipped=0 total=70
+{"level":30,"time":1796309027970,"pid":1,"hostname":"e7ac744018d8","event":"erp.adapter.mode","erpAdapterMode":"mock","modeSource":"default","mockAllowed":true,"guardState":"mock_allowed","production":false,"productionSource":null,"configError":null,"runtime":"lazy","msg":"ERP adapter mode resolved at startup (runtime is constructed lazily)"}
+{"level":30,"time":1796309027990,"pid":1,"hostname":"e7ac744018d8","enforcementMode":"enforce","envVar":"LEASE_ENFORCEMENT","configured":null,"msg":"[lease] TaskRun SessionLease enforcement mode: enforce"}
+{"level":30,"time":1796309028024,"pid":1,"hostname":"e7ac744018d8","msg":"Server listening at http://127.0.0.1:3000"}
+{"level":30,"time":1796309028024,"pid":1,"hostname":"e7ac744018d8","msg":"Server listening at http://172.19.0.3:3000"}
+{"level":30,"time":1796309028024,"pid":1,"hostname":"e7ac744018d8","msg":"governance listening on :3000"}
+{"level":30,"time":1796309029552,"pid":1,"hostname":"e7ac744018d8","reqId":"bbf6fbf9-f9c1-4971-9746-b6b94dcba458","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:18787","remoteAddress":"172.19.0.1","remotePort":54330},"msg":"incoming request"}
+{"level":30,"time":1796309029559,"pid":1,"hostname":"e7ac744018d8","reqId":"bbf6fbf9-f9c1-4971-9746-b6b94dcba458","res":{"statusCode":200},"responseTime":6.9069530000006125,"msg":"request completed"}
+{"level":30,"time":1796309034604,"pid":1,"hostname":"e7ac744018d8","reqId":"6a2ebe46-e9d5-4455-804c-3eb5c70f4ea6","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:18787","remoteAddress":"172.19.0.1","remotePort":54334},"msg":"incoming request"}
+{"level":30,"time":1796309034605,"pid":1,"hostname":"e7ac744018d8","reqId":"6a2ebe46-e9d5-4455-804c-3eb5c70f4ea6","res":{"statusCode":200},"responseTime":0.5716370000009192,"msg":"request completed"}
+{"level":30,"time":1796309039632,"pid":1,"hostname":"e7ac744018d8","reqId":"4f9f7346-13e4-4326-a1be-9d90cadac25e","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:18787","remoteAddress":"172.19.0.1","remotePort":50514},"msg":"incoming request"}
+{"level":30,"time":1796309039633,"pid":1,"hostname":"e7ac744018d8","reqId":"4f9f7346-13e4-4326-a1be-9d90cadac25e","res":{"statusCode":200},"responseTime":0.6628420000015467,"msg":"request completed"}
+{"level":30,"time":1796309044651,"pid":1,"hostname":"e7ac744018d8","reqId":"ab78bfe9-735e-4f0b-b3f6-87d185c79ef0","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:18787","remoteAddress":"172.19.0.1","remotePort":50520},"msg":"incoming request"}
+{"level":30,"time":1796309044652,"pid":1,"hostname":"e7ac744018d8","reqId":"ab78bfe9-735e-4f0b-b3f6-87d185c79ef0","res":{"statusCode":200},"responseTime":0.4108379999997851,"msg":"request completed"}
+
+--- cleanup ---
+RM_EXIT=0
+VOLUME_RM_EXIT=0
+NETWORK_RM_EXIT=0
+LEFTOVER_CONTAINERS=
+LEFTOVER_VOLUMES=
+LEFTOVER_NETWORKS=
+IMAGE_STILL_PRESENT=sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb
+VERIFY_END_UTC=2026-12-03T14:44:06.1857308Z
+SECRET_LEAK=no
