@@ -1,6 +1,6 @@
 # Post-P1 未完成项清单（Open Items）
 
-- 日期：2026-12-01（Asia/Shanghai）；**最近更新 2026-12-03：G-F1 → `CLOSED (real SSO verified)`、G-F2 → `CLOSED (A verified 403+code; B verified details)`（真人 SSO 补证 PASS：`00001509`，6/6 `403 FEATURE_DISABLED`，业务表零写入），见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)、[`sec-qa-ap-1-real-sso-review.md`](sec-qa-ap-1-real-sso-review.md)、[`qa-ap-1-real-sso-countersign.md`](qa-ap-1-real-sso-countersign.md)；AP-2（tenant-a 覆盖行）已执行（`D3-20261203-03`）并经独立 QA/SEC 复核 **REVIEWED / PENDING HUMAN CONFIRM**（**SIGNED**；T3/T4 `NOT RUN`、R-1/R-4 保留），见 [`ap-2-execution-evidence.md`](ap-2-execution-evidence.md) §14、[`sec-qa-ap-2-review.md`](sec-qa-ap-2-review.md)、[`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md)**
+- 日期：2026-12-01（Asia/Shanghai）；**最近更新 2026-12-03：G-F1 → `CLOSED (real SSO verified)`、G-F2 → `CLOSED (A verified 403+code; B verified details)`（真人 SSO 补证 PASS：`00001509`，6/6 `403 FEATURE_DISABLED`，业务表零写入），见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)、[`sec-qa-ap-1-real-sso-review.md`](sec-qa-ap-1-real-sso-review.md)、[`qa-ap-1-real-sso-countersign.md`](qa-ap-1-real-sso-countersign.md)；AP-2（tenant-a 覆盖行，`D3-20261203-03`）经独立 QA/SEC 复核 SIGNED、并由 Human 于 2026-12-03 确认 → `CLOSED (DB/domain verified; T3/T4 NOT RUN)`（T3/T4 `NOT RUN`、R-1/R-4 保留；O-1 证据目录已由 Ops 加固为 `750 root:root`，加固前后 `sha256sum -c` 一致、34 文件内容零变更），见 [`ap-2-execution-evidence.md`](ap-2-execution-evidence.md) §15、[`sec-qa-ap-2-review.md`](sec-qa-ap-2-review.md)、[`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §四/§六**
 - 口径：本清单只汇总**仍开放/未执行/被阻断**的事项，**不执行任何变更**；`P1 阶段 CLOSED`（2026-11-27）不等于生产准入，生产准入仍为 **`NOT ADMITTED`**。
 - 范围：P1 结项转入的 Post-P1 Actions + 2026-11-30/12-01 新产生的 G1-B / D1-3 / 四眼 / v2 工件事项。
 - 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`、`docs/ops/g-f1-grant-gate-default-failclosed.md`、`docs/ops/g-f2-application-submit-grant-gate.md`、`docs/ops/ap-2-tenant-subscription-application.md`。
@@ -35,7 +35,7 @@
 | FIXTURE | 残留夹具/测试资产（v2 尝试的 Listing/审批、保留测试资产） | `PARTIAL`（按决策 A 保留） | Manager(lead)/lead + QA + Ops | 审批 2026-12-02T01:45:20Z 自然过期；资产 2026-12-31 | 审批过期机制、API 清理能力、Human 处置决定 |
 | G1-OL（原 OBS-1/5/6/7） | G1-B SEC 观察项 O-1 / O-5 / O-6 / O-7 + 威胁模型 L3 | `FIXED`（代码+测试+文档，2026-12-01；**未部署**；O-7 记录为 NOT POSSIBLE） | Developer | 无 | 证据：`g1-b-endpoint-audience-registry.md` §12、契约 §11.7 |
 | P1-C3 | D-G：节点 0008 Machine 级 `RESIDENT_CONFIG` + 开机任务复核 | `PARTIAL` | Human（管理员窗口）+ Manager | 2026-12-05（已临近） | 管理员 UAC 执行 `fix-0008-elevated.ps1` 并重报 SUCCESS |
-| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `IMPLEMENTED / AP-1 DONE / AP-2 REVIEWED (PENDING HUMAN CONFIRM)`（`D3-20261203-03` 已写入 1 行、`revision=1`、元数据完整；T2 仅 tenant-a 生效、T5 无副作用；T3/T4 `NOT RUN`） | Manager + Architect + Human | Human 最终确认（AP-3/关窗；原 2026-12-12） | 独立复核 **SIGNED**；Human 确认；残余 T3/T4 `NOT RUN`、R-1/R-4 |
+| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `CLOSED (DB/domain verified; T3/T4 NOT RUN)`（2026-12-03 Human 确认；`D3-20261203-03` 写入 1 行、`revision=1`、元数据完整；T2 仅 tenant-a 生效、T5 无副作用；T3/T4 保持 `NOT RUN`） | Manager + Architect + Human | 已关闭（2026-12-03；原 2026-12-12） | 独立复核 **SIGNED** + Human 确认；残余 T3/T4 `NOT RUN`（另窗口补测，不阻塞关闭）、R-1/R-4 |
 | P1-C5 | `PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归（unlist 正向已做） | `PARTIAL` | Developer + QA | 2026-12-05（已临近） | 需要真实 `PUBLISHED` Listing 夹具 + 受控窗口 |
 | P1-C6 | 测试资产到期复核（保留至 2026-12-31） | `NOT RUN`（未到期） | Manager(lead) 组织；lead 执行；QA 复核 | 2026-12-31 | 到期复核：无 ACTIVE Grant / 无 PUBLISHED Listing / 无放行 policy |
 
@@ -174,21 +174,24 @@
 - **目标**：2026-12-05（P1-C3）；当前已临近，需重排/确认。
 - **来源**：`post-p1-execution-evidence.md` §9.1；`node-task-0008-machine-resident-config.md`。
 
-### 5.4 P1-C4a：D3 验收租户配置（实现完成；AP-1 已部署；AP-2 已执行/复核，待 Human 确认）
+### 5.4 P1-C4a：D3 验收租户配置（✅ `CLOSED` 2026-12-03；DB/domain verified；T3/T4 `NOT RUN`）
 
-- **现状**：`IMPLEMENTED / AP-1 DONE / AP-2 REVIEWED (PENDING HUMAN CONFIRM)`。已交付 `tenant_config`（v64，只建表）、
+- **现状**：**`CLOSED (DB/domain verified; T3/T4 NOT RUN)`**（2026-12-03 Human 确认）。已交付 `tenant_config`（v64，只建表）、
   通用解析器 `resolveTenantConfig`（租户 > 全局 > 内置默认）、`market.subscription.required` 接线；
   测试 16（纯函数）+ 12（真实 PostgreSQL）全绿。AP-1 已部署（v64 应用后 70 条迁移、`tenant_config` 7 列/0 行、
   D3 代码就位，见 [`ap-1-deployment-evidence.md`](ap-1-deployment-evidence.md)）；AP-2 已按 `D3-20261203-03` 写入
   `tenant-a` 单行（`revision=1`、`updated_by=00002018`、`note` 含窗口/操作人；AP-4 回滚后重写），
   T2 仅 tenant-a 生效、T5 无业务副作用；独立 QA/SEC 复核 **SIGNED**
   （[`sec-qa-ap-2-review.md`](sec-qa-ap-2-review.md)、[`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md)），
-  **待 Human 最终确认**；T3/T4 `NOT RUN`、R-1/R-4 保留；AP-2 未改 `.env.prod`/compose/容器 env、未开 `MARKET_*`、未做 C1/四眼。
+  **Human 2026-12-03 确认 → CLOSED**（确认范围/排除项见 [`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §四、
+  [`ap-2-execution-evidence.md`](ap-2-execution-evidence.md) §15）；T3/T4 保持 `NOT RUN`、R-1/R-4 保留；
+  AP-2 未改 `.env.prod`/compose/容器 env、未开 `MARKET_*`、未做 C1/四眼。
 - **已确认的关键未知**：租户级覆盖 = `tenant_config(tenant_id, config_key)`；优先级 = 租户 > 全局 env > 默认，
   双向成立；损坏值/表缺失 fail-safe 回落全局层。详见 `docs/adr/0022-tenant-config-override.md`。
-- **责任/依赖**：剩余仅 Human 最终确认（AP-3/关窗）；§5 验收断言与回滚见 `d3-tenant-config-implementation.md` §5、AP-2 申请 §4–§7；
+- **责任/依赖**：**已关闭**（Human 2026-12-03 确认）；§5 验收断言与回滚见 `d3-tenant-config-implementation.md` §5、AP-2 申请 §4–§7；
   残余 T3/T4 `NOT RUN`（无 ACTIVE Grant 合法夹具）、R-1（回滚 manifest compose 指纹空）、R-4（包装器版本 1.0.0）。
-- **目标**：Human 确认（原 2026-12-12）。
+- **关闭记录**：**2026-12-03 Human 确认**；状态 `CLOSED (DB/domain verified; T3/T4 NOT RUN)`；O-1 证据目录由 Ops 加固为 `750 root:root` 并复核哈希（34 文件零变更）闭环。
+  残余：T3/T4 另窗口补测（不阻塞关闭）、R-1/R-4 保留、AP-3 关窗另按治理流程记录。
 - **来源**：`post-p1-task-cards.md` P1-C4a；`d3-tenant-config-implementation.md`；ADR-0022；`d3-acceptance-tenant-config-plan.md`；`ap-2-tenant-subscription-application.md`；`ap-2-execution-evidence.md` §14；`sec-qa-ap-2-review.md`；`sec-qa-ap-2-signoff.md`。
 
 ### 5.5 P1-C5：`PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归
