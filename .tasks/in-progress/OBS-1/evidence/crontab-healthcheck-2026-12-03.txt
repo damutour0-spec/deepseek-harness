@@ -1,0 +1,22 @@
+# OBS-2 live check
+# host: cocomao@10.0.6.185
+# when: 2026-12-03 (same SSH session as the fingerprint pass; crontab command followed the 16:16Z stat pass)
+# commands (read-only):
+#   crontab -l | grep -E 'healthcheck|eaagp|^#'
+#   stat /opt/eaagp/deploy/healthcheck.sh
+#   grep -n 'env-file' /opt/eaagp/deploy/healthcheck.sh
+#   sha256sum /opt/eaagp/deploy/healthcheck.sh
+# no secret values printed
+
+=== CRONTAB ===
+0 9 * * * bash /opt/eaagp/deploy/healthcheck.sh >> /opt/eaagp/logs/health.log 2>&1 # eaagp-healthcheck
+
+=== HEALTHCHECK STAT ===
+path=/opt/eaagp/deploy/healthcheck.sh mode=775 owner=cocomao:cocomao size=1183 mtime=2026-11-18 14:03:31.575867202 +0800
+
+=== SHA ===
+297fb8cb7678b18b34146cca050896f5f77a08cd0a235fff299a02a18cc79ba6  /opt/eaagp/deploy/healthcheck.sh
+1183 /opt/eaagp/deploy/healthcheck.sh
+
+=== ENV-FILE REF ===
+13:docker compose -f docker-compose.prod.yml --env-file .env.prod ps --format '{{.Name}} {{.Status}}' 2>&1
