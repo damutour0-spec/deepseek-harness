@@ -12,7 +12,7 @@
 - Human Approver / Approval Date：Human（修订范围已批准，见 Background）
 - Manager / Integration Owner：Kimi（Orca 常驻 Manager，orca_session_id:290fab1c-5063-49e0-8c6f-e7450e72e484）
 - Developer / Execution Platform：Full-stack Developer（文档任务），Orca worker（Kimi Code CLI，orca_session_id:0adfa786-4f12-4fcd-888c-05931f96889c）
-- Base Commit / Branch / Worktree：基线 `docs/d-h-erp-ssh-rotation-runbook` 顶端（9fb4630）；分支 `docs/orca-collaboration-adjustment`；Worktree `C:/Users/刘国良/orca/workspaces/deepseek harness/gov-orca-001`。注：原 spec 写"基于 chore/regression-ci-governance"，经 Coordinator 裁决（msg_ba2ac84abaf8）改基线，因该分支不含 `docs/collaboration/` 目录。
+- Base Commit / Branch / Worktree：基线 `origin/docs/d-h-erp-ssh-rotation-runbook` 顶端（c072940）；分支 `docs/orca-collaboration-adjustment`；Worktree `C:/Users/刘国良/orca/workspaces/deepseek harness/gov-orca-001`。注：原 spec 写"基于 chore/regression-ci-governance"，经 Coordinator 裁决（msg_ba2ac84abaf8）改基线，因该分支不含 `docs/collaboration/` 目录；初版误从本地未推送 commit 9fb4630 切出，经评审指出后已 rebase 至 c072940。
 
 ## 2. Demo Scenario
 
@@ -80,6 +80,7 @@ git diff docs/d-h-erp-ssh-rotation-runbook...docs/orca-collaboration-adjustment 
 | 日期 | 状态 | 更新人 | 完成项/阻塞/下一步 | 证据 |
 |---|---|---|---|---|
 | 2026-12-03 | IN_PROGRESS | Full-stack Developer (Orca worker) | 收到 Task Order；发现基线不含 docs/collaboration/，经 Coordinator 裁决改基线为 docs/d-h-erp-ssh-rotation-runbook | msg_ba2ac84abaf8 |
+| 2026-12-03 | REVIEW | Full-stack Developer (Orca worker) | 6 项修订完成并开 PR #2；评审发现分支混入本地未推送 commit 9fb4630，已 rebase 至 origin 基线 c072940（交付 commit 642ebba）并 force-with-lease 推送，PR 仅含一个 commit；CI regression 失败为基线既有问题（签名与基线 run 47030250856 一致），待独立 QA 与集成决策 | PR #2、run 47036359817/47036365090 |
 
 ## 附录：Task Order 原文（spec 全文）
 

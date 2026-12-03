@@ -5,7 +5,7 @@
 - Task ID / Name：GOV-ORCA-001 / 协作契约迁移 Orca 的条款修订（试点任务）
 - Requirement IDs：无（治理文档任务）
 - Developer / Execution Platform：Full-stack Developer（文档任务）/ Orca worker（Kimi Code CLI）
-- Base Commit / Git Branch / Commit ID（如已获授权提交）：基线 `docs/d-h-erp-ssh-rotation-runbook` 顶端 9fb4630；分支 `docs/orca-collaboration-adjustment`；Commit ID 见 PR（已获 commit/push/开 PR 授权）
+- Base Commit / Git Branch / Commit ID（如已获授权提交）：基线 `origin/docs/d-h-erp-ssh-rotation-runbook` 顶端 c072940；分支 `docs/orca-collaboration-adjustment`；交付 Commit 642ebba（已获 commit/push/开 PR 授权）。注：初版误从本地未推送 commit 9fb4630 切出，经评审指出后已 rebase 至 c072940 并 force-with-lease 推送，PR #2 现仅含 642ebba 一个 commit；9fb4630 本身未动。
 - Report Date：2026-12-03
 
 ## 2. 实现摘要
@@ -54,6 +54,7 @@
 |---|---|---|---|
 | `npm test` / `test:core` / `test:ui` | NOT RUN | — | 纯文档改动，按 Task Order 要求标记 NOT RUN，不写 PASS |
 | `git diff --stat`（边界核对） | 仅 4 个协作文档变更（23 insertions / 7 deletions）+ 新增任务档案 | E0（本机执行） | PR diff |
+| CI regression（PR #2，commit 642ebba） | FAIL（非本次改动引入） | E1（CI 实际执行） | run 47036359817 / 47036365090；失败签名 not ok 286/287（TC-FLT-02）、826–832（QMS_DB 系列）、缺列 `tool_state_sync_failed_at`，与基线顶端 c072940 的 run 47030250856 完全一致；基线分支最近 5 次 run 全部 failure，属基线既有问题，修复超出本任务边界 |
 
 ## 6. Demo
 
