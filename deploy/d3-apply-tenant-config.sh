@@ -30,10 +30,17 @@
 # 设计依据：docs/adr/0022-tenant-config-override.md、
 #           docs/ops/d3-tenant-config-implementation.md、
 #           docs/ops/d3-production-apply-runbook.md。
+#
+# 版本记录：
+#   1.0.0（2026-12-03）初版：preflight / backup / apply / verify / rollback。
+#   1.0.1（2026-12-03）修复运行时探针落盘位置（/tmp -> /app）：/tmp 下的 ESM
+#          探针无法解析 `pg`（ERR_MODULE_NOT_FOUND），会使 --mode preflight 报
+#          WARN、--mode verify 误判失败（S11）。仅改探针临时文件路径，写库
+#          SQL、备份、确认串与安全边界均未变。
 
 set -euo pipefail
 
-SCRIPT_VERSION='1.0.0'
+SCRIPT_VERSION='1.0.1'
 TENANT_ID='tenant-a'
 CONTROL_TENANT='default'
 CONFIG_KEY='market.subscription.required'
@@ -206,7 +213,10 @@ try {
 }'
 
 runtime_check() {
-  local path="/tmp/d3-runtime-check-$$.mjs"
+  # v1.0.1: the probe must live under /app so Node resolves the app's own
+  # node_modules (`pg`). A probe in /tmp fails with ERR_MODULE_NOT_FOUND and
+  # would make --mode verify fail (S11) even when the row is correct.
+  local path="/app/.d3-runtime-check-$$.mjs"
   local b64
   b64="$(printf '%s' "$RUNTIME_JS" | base64 | tr -d '\n')"
   SUDO docker exec "$GOV_CONTAINER" sh -c "echo '$b64' | base64 -d > '$path' && chmod 600 '$path'" || return 1

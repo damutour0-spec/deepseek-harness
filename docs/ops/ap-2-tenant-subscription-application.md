@@ -23,7 +23,7 @@
 | 生产执行 | **NOT RUN**：`tenant_config` 仍 0 行；未调用 `--mode apply --apply` |
 | 授权 | **未获 AP-2**；需 Human 在生产窗口前单独批准（§7.3） |
 | 前置 AP-1 | **已完成**（2026-12-02；v64 已应用、D3 代码已部署；真人 SSO 补证 2026-12-03 PASS） |
-| 前置 preflight | **NOT RUN**（申请阶段只做文档核对，未连生产执行脚本） |
+| 前置 preflight | **PASS（2026-12-03）**：只读 preflight `READY_TO_APPLY`（failCount=0 / warnCount=0），未写库；见 [`ap-2-preflight-20261203.md`](./ap-2-preflight-20261203.md) |
 | 影响面 | tenant-a 的 Session 订阅门（新 Session 创建 + runtime resolve P7）；其他租户与审批链不变 |
 | 回滚 | `DELETE` 单行（首选，无需重启）；授权点 AP-4 |
 | 业务验收 | AP-3（Manager/QA），在 AP-2 执行并验证后 |
@@ -61,8 +61,8 @@ effective(tenant) = tenant_config 行（合法值）
 
 脚本：[`deploy/d3-apply-tenant-config.sh`](../../deploy/d3-apply-tenant-config.sh)（治理主机端，默认 dry-run）/
 [`deploy/d3-apply-tenant-config.mjs`](../../deploy/d3-apply-tenant-config.mjs)（操作端 SSH 包装器）。
-2026-12-03 仓库版本 sha256：`.sh` `ffc3aea670d00cc4bc53b3356767363ce1b8d39508c0c23bbe8ebebc15d99b51`；
-`.mjs` `3893e439df2b8eb29ff84f3228589853ad4cd30370bdbd0edeb4fef765fd1d35`（执行前须在操作端重算并与服务器副本比对）。
+2026-12-03 仓库版本 sha256：`.sh` **`89f1890f9b83178a88a0c36225f0b3a086a705a0489086f3976eb046436de4e3`**（v1.0.1，窗口前 preflight 修复运行时探针落盘路径，见 [`ap-2-preflight-20261203.md`](./ap-2-preflight-20261203.md) §4；旧 v1.0.0 为 `ffc3aea6…`，其 `--mode verify` 会因 `/tmp` 下 `ERR_MODULE_NOT_FOUND` 误判失败）；
+`.mjs` `3893e439df2b8eb29ff84f3228589853ad4cd30370bdbd0edeb4fef765fd1d35`（未变）。执行前须在操作端重算并与实际执行版本一致（包装器每次运行都会上传本地 `.sh` 并做 sha256 比对）。
 
 ```powershell
 $env:EAAGP_SUDO_PW = '<从密码库注入>'
@@ -543,3 +543,4 @@ COMMIT;
 | 日期 | 变更 |
 |---|---|
 | 2026-12-03 | 首版：AP-2 申请（PREPARED / NOT RUN）。tenant-a 单行写入的字段/值/唯一键/幂等、变更前后值、影响（ACTIVE Grant=0、新 Session 403、resolve P7、不影响四眼/Listing/Grant/C1/RIT）、写后只读验证/领域层解析探针/API 探针条件/审计/计数、DELETE 回滚（revision 记录）、停止点、执行人/窗口/AP-2 独立授权、证据包与残余风险；**未执行、未改 env/tenant_config** |
+| 2026-12-03 | 窗口前 preflight PASS（只读，`READY_TO_APPLY`，failCount=0/warnCount=0，未写库）；执行脚本升 **v1.0.1**（sha `89f1890f…`），修复运行时探针在容器 `/tmp` 下 `ERR_MODULE_NOT_FOUND` 导致 `--mode verify` 误判的缺陷（旧 v1.0.0 sha `ffc3aea6…`）；新增 [`ap-2-preflight-20261203.md`](./ap-2-preflight-20261203.md)（只读实测 + 15:00 执行包 + S1–S15）；§1.2 脚本 sha 同步更新 |
