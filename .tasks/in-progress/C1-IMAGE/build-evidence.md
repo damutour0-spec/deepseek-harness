@@ -2,7 +2,7 @@
 
 - 状态：**候选镜像已在本机从 tag 净源构建；实验库最小验证 PASS；未部署、未 push 镜像、未 SSH 生产、未读未写 `.env.prod`、未打新 tag**
 - 日期：2026-12-03（Asia/Shanghai）
-- 部署包：[deploy-package.md](./deploy-package.md)
+- 部署包：现行步骤是 [deploy-package.md](./deploy-package.md)（v2，2026-12-03 基线）。[deploy-package-v1.md](./deploy-package-v1.md) 已废止，其中的 `applied=1 skipped=69` 与 `tenant_config` 0 行不能当生产通过标准。
 - AP-1 做法来自提交 `a2102be` 的 `docs/ops/ap-1-candidate-release.md`（本候选分支没有该文件）
 - 任务单：[task-order.md](./task-order.md)
 
@@ -127,6 +127,8 @@ docker buildx build --platform linux/amd64 --load --progress=plain `
 [migrate] 已应用 migration-v64-p1-tenant-config.sql
 [migrate] 完成 applied=70 skipped=0 total=70
 ```
+
+这是空库从零应用 70 个文件的实验输出，不是生产通过标准。生产库在 2026-12-03 基线上已经有 70 条迁移，部署包 v2 §4.1 要求的日志是 `applied=0 skipped=70 total=70`，`tenant_config` 保持 1 行。
 
 随后进程监听并完成健康检查。注册表断言失败会在 `listen` 之前抛出；日志里该错误 **0 次**，且有 `governance listening on :3000`。
 

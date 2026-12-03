@@ -1,175 +1,228 @@
-# C1-IMAGE 部署包：governance 候选 `c1-56a231b`（未执行）
+# C1-IMAGE 部署包 v2：governance 候选 `c1-56a231b`（未执行）
 
-- 状态：**PREPARED / NOT RUN**。本机镜像已构建并完成实验库最小验证。**没有人被本文件授权去部署，也没有人被授权去打开 enforce。**
+- 状态：**v2 / PREPARED / NOT RUN**。本文件不授权部署，也不授权打开 enforce。
 - 日期：2026-12-03（Asia/Shanghai）
-- 源：tag `c1-56a231b` = `56a231b2433bf97aed28130d4c292811149a3532`（`origin/feat/c1-clean-candidate`）
-- 本地镜像：`eaagp-governance:c1-56a231b` = `sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb`
+- 修订：SEC 复核 v1 为 CONDITIONAL。v1 原文在 [deploy-package-v1.md](./deploy-package-v1.md)，**禁止按 v1 的迁移数字执行**。
+- 源：tag `c1-56a231b` = `56a231b2433bf97aed28130d4c292811149a3532`
+- 本地镜像：`eaagp-governance:c1-56a231b` = `sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb`（只证明源可构建；**禁止** `docker save` / scp 这只镜像）
 - 证据：[build-evidence.md](./build-evidence.md)
-- 对照：`docs/ops/ap-1-candidate-release.md` 与 `docs/ops/ap-1-deploy-package.md` 在提交 `a2102be`（本候选分支没有这两份文件）；本分支上的 [`docs/ops/c1-enforce-readiness-package.md`](../../../docs/ops/c1-enforce-readiness-package.md) §4.1 / §6.4 / §9
+- 对照：本分支 [`docs/ops/c1-enforce-readiness-package.md`](../../../docs/ops/c1-enforce-readiness-package.md) §4.1 / §6.4 / §9。§9 里「镜像不含 G1-B 就停止」在本窗口的读法见 §3，不沿用原文当停止条件。
+
+## 修订说明（v1 → v2，对应 SEC 五条）
+
+| # | SEC 条件 | 落实位置 |
+|---|---|---|
+| 1 | 基线只认 2026-12-03 preflight：旧镜像 `48684e18…`（源 `92f05d7`），不认 `1e01f243…`；`.env.prod` sha `044eb636…`、46 行；`schema_migrations` 70，max 为 `migration-v64-p1-tenant-config.sql`，v64 行数 1；换上后日志必须是 `applied=0 skipped=70 total=70`；`tenant_config` 保持 1 行。删掉「applied=1 skipped=69、tenant_config 0 行」。禁止按旧数字补迁移或清表。 | §0.2、§4.1、§6 |
+| 2 | build 前 `deploy-governance:pre-c1-56a231b` 的 Id 必须等于当时的 OLD_ID，tag 指向别的镜像就停止；窗口内禁止 `docker image prune`；`up` 使用 `--no-deps --no-build`；`up` 前用一次性容器确认新镜像里 `audience-registry.js` 非空，缺文件不替换在跑容器。 | §2 步骤 3–5 |
+| 3 | 命令非零即停；归档 sha 必须是 `940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36` 才解包；解包结果必须是 `/opt/eaagp/governance`，否则把 `.bak` 移回并停止；禁止 `docker save`/scp 本地 `624862f2…`；主机重建后的 digest 另行记录，允许与本地不同。 | §2 脚本 `set -euo pipefail`、步骤 1–4 |
+| 4 | 变更单写明操作人、见证人、回滚责任人、Human 签署。Lab：worker 操作+见证、Kimi QA、Manager 集成、Human 签核。范围只写「用 c1-56a231b 的源在主机重建并替换 governance」。不做 enforce、不改 `.env.prod`、不写 `tenant_config`、AC7 不开跑。§9「镜像不含 G1-B 就停止」改为换镜像前的预期，不是本次停止条件。 | §0.1、§3、§4.2 |
+| 5 | 窗口当场重跑 §9：env sha、迁移 max、break-glass（`LEGACY_JWT=allow`、`ALLOW_ADMIN_ISSUE`、`AUTH_DISABLED=true`）或 24h 审计与基线不一致即停止。 | §3 |
 
 ## 两个授权点
 
 | 授权 | 做什么 | 本包状态 |
 |---|---|---|
-| **A. 部署镜像** | 把本候选同步到生产主机，按 AP-1 方式在**主机上重建** governance 并替换容器 | **未授权、未执行** |
-| **B. enforce 开窗** | 只改 `RUNTIME_IDENTITY_MODE=enforce` 并做 AC7 | **未授权、未执行** |
+| **A. 部署镜像** | 用 `c1-56a231b` 的源在主机重建并替换 governance | **未授权、未执行** |
+| **B. enforce 开窗** | 只改 `RUNTIME_IDENTITY_MODE=enforce`，并做 AC7 | **未授权、未执行。本包不开跑 AC7，也不标 AC7 PASS** |
 
-部署镜像不会把模式切到 enforce。打开 enforce 也不会换镜像。两件事都要单独的 Human 授权、窗口和回滚责任人。只拿到其中一个，就停在另一个前面。
-
-授权 A 仍然会带上代码与迁移，而不只是「换一个 G1-B 文件」：
-
-- 候选 = ap1-clean `92f05d7`（v64 + G-F1 + G-F2）+ G1-B/G1-OL。
-- 容器入口先跑未应用的迁移。实验空库结果是 `applied=70 skipped=0 total=70`，其中包含 `migration-v64-p1-tenant-config.sql`。
-- 若生产仍是 2026-12-02 文档基线（69 条迁移、无 v64），授权 A 的预期是 `applied=1 skipped=69 total=70`。这与 C1 包 §7.2 的部署耦合相同。
-- 未设置 `RUNTIME_IDENTITY_MODE` 时代码默认 **shadow**。授权 A 不得顺手写入该变量。
-
-若 Human 没有同时接受「v64 迁移 + G-F1/G-F2/G1-B/G1-OL」，授权 A 不成立，停止。
+只拿到 A 就停在 B 前面。A 不改 `.env.prod`，不写 `tenant_config`，不把模式切到 enforce。
 
 ---
 
-## 1. 镜像身份（本机，2026-12-03）
+## 0. 变更单
+
+### 0.1 字段（Lab 模式）
+
+范围文字只写这一句，不加别的变更：
+
+> 用 c1-56a231b 的源在主机重建并替换 governance
+
+| 字段 | Lab 填写 |
+|---|---|
+| 操作人 | worker（操作） |
+| 见证人 | worker（见证；Lab 里操作和见证是同一 worker） |
+| 回滚责任人 | worker（按 §5 执行 R4） |
+| QA | Kimi QA |
+| 集成 | Manager |
+| Human 签署 | Human 签核。签核时一并书面接受 §7 残余 |
+
+明确不做：enforce、修改 `.env.prod`、插入/更新/删除 `tenant_config`、跑 AC7。AC7 属于授权 B。
+
+### 0.2 基线（只认 2026-12-03 preflight）
+
+不使用 2026-12-02 文档里的镜像 `sha256:1e01f243…`，也不使用「69 条迁移、v64 尚未应用、`tenant_config` 0 行」。
+
+| 项 | 2026-12-03 基线 |
+|---|---|
+| 运行中镜像 | Id 含 `48684e18`，源 `92f05d7`。不是 `1e01f243` |
+| `.env.prod` | sha256 以 `044eb636` 开头，**46** 行。窗口内不得变化 |
+| `schema_migrations` | **70** 行；`max(filename)` = `migration-v64-p1-tenant-config.sql` |
+| v64 迁移行 | **1** |
+| `tenant_config` | **1** 行。不插入、不更新、不删除 |
+| 换上之后的迁移日志 | **`applied=0 skipped=70 total=70`** |
+
+任一数字与上表不符即停止。禁止为了凑成 v1 的 `applied=1 skipped=69` 去手工补迁移，禁止删 `schema_migrations` 行，禁止把 `tenant_config` 清成 0 行或删表。
+
+实验空库的 `applied=70 skipped=0 total=70` 只说明镜像里有 70 个迁移文件。生产库这 70 个已经记过，所以正确结果是一行都不新应用。
+
+---
+
+## 1. 镜像身份（本机，供对照，不是生产 digest）
 
 | 项 | 值 |
 |---|---|
-| commit | `56a231b2433bf97aed28130d4c292811149a3532` |
-| commit tree | `f101cd37600a514f3694c07c3b22fda6e09ec3d4` |
+| commit / tree | `56a231b2433bf97aed28130d4c292811149a3532` / `f101cd37600a514f3694c07c3b22fda6e09ec3d4` |
 | `governance/` tree | `8641bfde755747f33858f7eab226c98b10a0f092` |
-| archive sha256 | `940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36` |
-| archive 大小 | 10,158,080 B；638 个文件 |
-| Image ID / manifest list | `sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb` |
+| archive sha256 | `940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36`（10,158,080 B，638 文件） |
+| 本地 Image ID / manifest list | `sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb` |
 | linux/amd64 manifest | `sha256:300120b9c16ee2dcc5a812bffaff29da024be662ec0065e4e90ba41fd0384d20` |
 | Image config | `sha256:c52b14952256b818c56a9d01644c495253202c38c5f448d44e57d8d0a87cd24b` |
 | Attestation manifest | `sha256:4ace58150264b249ffba31dd00ebfe2843d0263a3c44fe9011265a757fdfd71d` |
-| 平台 / 大小 / 创建 | `linux/amd64`；390,561,003 B；`2026-12-03T14:40:24.241508682Z` |
-| Base | `node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da`（镜像内 Node `v22.23.4`） |
-| 推送 | **未 push** |
+| Base | `node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da` |
+| OCI revision 标签 | 无。身份以归档 sha 加上窗口内记下的**主机**镜像 Id 为准 |
 
-生产 compose 使用 `build: ../governance`，**不会**拉取这只本地镜像。主机必须从同一归档重建。因构建时间与缓存不同，**生产 digest 不会等于上面的本地 digest**。本地 digest 只证明这份源能做出含 G1-B 的 linux/amd64 镜像。不得 `docker save` / scp 本地镜像来代替主机构建（AP-1 包 §1.3；本包同样不采用）。
-
-2026-12-02 文档里的生产镜像是 `sha256:1e01f243bba4aef0a5a627885e46a52fc9fef556ea487d19f44c298681279490`。本单没有 SSH，**没有复核它是否仍在跑**。回滚目标以窗口前 preflight 当场读到的镜像为准。ap1-clean 本地镜像 `sha256:61875d75…` 当时未部署，不能当成当前生产镜像。
+生产 compose 在主机上 `build`。主机镜像 Id **另行记录**，允许与本地 `624862f2…` 不同。不得 `docker save` 或 scp 本地镜像来代替主机构建。
 
 ---
 
-## 2. 部署步骤（授权 A，NOT RUN）
+## 2. 部署步骤（授权 A + Human 已签核，现在不要执行）
 
-与 AP-1 包 §4.2 相同的主机路径。下面命令是给已授权窗口用的，**现在不要执行**。
+下面整段在主机上跑。`set -euo pipefail`：任一条非零就停，不要跳过失败行继续。窗口期间禁止 `docker image prune`（含 `prune -a` 与 `system prune`）。
 
 ```bash
-# 0) 授权 A 已书面覆盖：源 c1-56a231b、v64 迁移、G-F1/G-F2/G1-B/G1-OL。
-#    授权 B（enforce）不在本步骤。preflight（§3）已通过。B0/备份按当时变更单，不在本文件里补做。
-
-# 1) 操作端净源（不要打包工作区）
-git archive --format=tar -o governance-56a231b.tar c1-56a231b governance
-# sha256 必须等于 940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36
-# 再 scp 到主机 /tmp/governance-56a231b.tar（沿用现有运维账号与 runbook，不在本文写主机秘密）
-
-# 2) 主机核对并换源。/opt/eaagp/governance 在 AP-1 记录里是 root:root，同步需要 sudo。
-sha256sum /tmp/governance-56a231b.tar
+#!/bin/bash
+# 范围：用 c1-56a231b 的源在主机重建并替换 governance
+# 禁止：enforce、改 .env.prod、写 tenant_config、AC7、docker save/scp 本地 624862f2、docker image prune、手工补迁移、清表
+set -euo pipefail
+cd /opt/eaagp/deploy
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+EVID="/opt/eaagp/evidence/c1-image-$STAMP"
+sudo mkdir -p "$EVID"
+
+# 0) 当场 preflight 的硬门在 §3。这里只接住已经核对过的 OLD_ID。
+OLD_ID=$(docker inspect -f '{{.Image}}' deploy-governance-1)
+printf '%s\n' "$OLD_ID" | tee "$EVID/old-image.txt"
+case "$OLD_ID" in
+  *48684e18*) ;;
+  *) echo "STOP: running image is not baseline 48684e18"; exit 1 ;;
+esac
+case "$OLD_ID" in
+  *1e01f243*) echo "STOP: refused 2026-12-02 image 1e01f243"; exit 1 ;;
+esac
+
+# 1) 归档 sha 全字匹配才解包。不匹配则不动 /opt/eaagp/governance。
+EXPECTED=940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36
+GOT=$(sha256sum /tmp/governance-56a231b.tar | awk '{print $1}')
+if [ "$GOT" != "$EXPECTED" ]; then
+  echo "STOP: archive sha $GOT"
+  exit 1
+fi
 sudo mv /opt/eaagp/governance "/opt/eaagp/governance.bak-c1-image-$STAMP"
 sudo tar -xf /tmp/governance-56a231b.tar -C /opt/eaagp
-test -s /opt/eaagp/governance/Dockerfile
-test -s /opt/eaagp/governance/src/runtime-identity/audience-registry.ts
-# 解包路径若不是 /opt/eaagp/governance，停止并把 .bak 移回。不要把源解到别的目录。
+if [ ! -s /opt/eaagp/governance/Dockerfile ] || [ ! -s /opt/eaagp/governance/src/runtime-identity/audience-registry.ts ]; then
+  sudo rm -rf /opt/eaagp/governance
+  sudo mv "/opt/eaagp/governance.bak-c1-image-$STAMP" /opt/eaagp/governance
+  echo "STOP: extract did not land on /opt/eaagp/governance; bak restored"
+  exit 1
+fi
 
-# 3) 记下旧镜像并打回滚 tag（R4 用这个 tag，不用本文里的历史 digest）
-cd /opt/eaagp/deploy
-sudo mkdir -p "/opt/eaagp/evidence/c1-image-$STAMP"
-OLD_ID=$(docker inspect -f '{{.Image}}' deploy-governance-1)
-echo "$OLD_ID" | tee "/opt/eaagp/evidence/c1-image-$STAMP/old-image.txt"
-docker tag "$OLD_ID" deploy-governance:pre-c1-56a231b
+# 2) build 前：回滚 tag 必须等于刚读到的 OLD_ID。已指向别的镜像则停止，不要覆盖 tag，不要 build。
+if docker image inspect deploy-governance:pre-c1-56a231b >/dev/null 2>&1; then
+  TAG_ID=$(docker image inspect -f '{{.Id}}' deploy-governance:pre-c1-56a231b)
+  if [ "$TAG_ID" != "$OLD_ID" ]; then
+    echo "STOP: pre-c1-56a231b is $TAG_ID, not OLD_ID $OLD_ID"
+    exit 1
+  fi
+else
+  docker tag "$OLD_ID" deploy-governance:pre-c1-56a231b
+fi
+TAG_ID=$(docker image inspect -f '{{.Id}}' deploy-governance:pre-c1-56a231b)
+if [ "$TAG_ID" != "$OLD_ID" ]; then
+  echo "STOP: tag Id != OLD_ID after tag"
+  exit 1
+fi
 
-# 4) 主机重建。失败时旧容器仍在跑，迁移不会应用。
+# 3) 主机重建。失败则不要 up，在跑容器仍是 OLD_ID。
 docker compose --env-file .env.prod -f docker-compose.prod.yml build governance
-docker image inspect deploy-governance --format '{{.Id}}' | tee /tmp/c1-image-new-image.txt
+NEW_ID=$(docker image inspect deploy-governance --format '{{.Id}}')
+printf '%s\n' "$NEW_ID" | tee "$EVID/new-image.txt"
+# NEW_ID 允许与本地 sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb 不同。
 
-# 5) 只替换 governance。不改 .env.prod，不加 --build 以外的 gate。
-docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --no-deps governance
+# 4) up 之前用一次性容器看新镜像。缺文件则不替换在跑容器，并把源目录移回。
+if ! docker run --rm --entrypoint sh "$NEW_ID" -c 'test -s /app/dist/runtime-identity/audience-registry.js'; then
+  sudo rm -rf /opt/eaagp/governance
+  sudo mv "/opt/eaagp/governance.bak-c1-image-$STAMP" /opt/eaagp/governance
+  echo "STOP: new image missing audience-registry.js; running container not replaced"
+  exit 1
+fi
 
-# 6) 看迁移与注册表。断言失败时进程起不来。
-docker logs --since 10m deploy-governance-1 2>&1 | grep -E '\[migrate\]|endpoint audience registry|governance listening' | tail -40
+# 5) 只用已经建好的镜像替换 governance。--no-build 避免 up 再构建一次。
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --no-deps --no-build governance
 ```
 
-不要在宿主机手工 `npm run migrate`。不要在授权 A 里修改 `.env.prod` 或 compose。
+操作端事先用 `git archive --format=tar -o governance-56a231b.tar c1-56a231b governance` 生成归档，sha256 必须是上面的 `EXPECTED`，再放到主机 `/tmp/governance-56a231b.tar`。不要打包工作区。不要把本地 `624862f2…` save/scp 上去。
 
 ---
 
-## 3. 窗口前 preflight（C1 §9，只读，NOT RUN）
+## 3. 窗口当场重跑 §9（只读，过不了就不做 §2）
 
-在治理主机执行。不打印 secret，不改任何状态。命令与 [`c1-enforce-readiness-package.md`](../../../docs/ops/c1-enforce-readiness-package.md) §9 一致，这里不另写一套。
+命令与 [`c1-enforce-readiness-package.md`](../../../docs/ops/c1-enforce-readiness-package.md) §9 相同：env 指纹、容器镜像、关键变量、healthz、迁移、近 24 小时 `runtime_audit_event`。不打印 secret，不改状态。本包此前没有在生产上跑过这些命令。
 
-必查并写入窗口证据：
+当场结果必须等于 §0.2。下面任一情况停止，不要 build：
 
-1. `.env.prod` 的 sha256 与行数；`RUNTIME_IDENTITY_MODE`、`RUNTIME_IDENTITY_LEGACY_JWT`、`RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE`、`AUTH_DISABLED`、`MARKET_`、`KNOWLEDGE_RELEVANCE_` 的键计数（不打印值，`AUTH_DISABLED` 只确认不是 `true`）。
-2. `deploy-governance-1` 的状态、重启次数、**镜像 digest**、创建时间。这个 digest 就是 R4 的 `OLD_ID`。
-3. 容器内 `RUNTIME_IDENTITY_MODE` / `LEGACY_JWT` / `ALLOW_ADMIN_ISSUE` / `AUTH_DISABLED`（只列这几项）。
-4. `audience-registry.js` 是否已在**当前**生产镜像里，以及近 10 分钟日志有没有注册表断言或迁移错误。
-5. healthz。
-6. `schema_migrations` 的 count 与 max(filename)；v64 行数。
-7. 近 24 小时 `runtime_audit_event` 按 reason_code / outcome 计数。
+- `.env.prod` 的 sha256 不以 `044eb636` 开头，或不是 46 行；
+- `schema_migrations` 不是 70，或 `max(filename)` 不是 `migration-v64-p1-tenant-config.sql`，或 v64 行数不是 1；
+- `tenant_config` 不是 1 行；
+- 运行中镜像 Id 不含 `48684e18`，或含 `1e01f243`；
+- break-glass：`RUNTIME_IDENTITY_LEGACY_JWT=allow`、存在 `RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE`、或 `AUTH_DISABLED=true`；
+- 近 24 小时审计计数与 2026-12-03 preflight 记录不一致。本包不另写一套审计数字；变更单上没有那份记录就停止。
 
-停止条件沿用 §9：指纹与基线不符、legacy JWT allow、admin issue 打开、`AUTH_DISABLED=true`、当前镜像与变更单假设不符、迁移数对不齐、RIT/误拒未清零、备份不可读。本单没有跑这些命令。
+换镜像**之前**，`48684e18…`（源 `92f05d7`）里没有 `/app/dist/runtime-identity/audience-registry.js`。这是预期，**不是**本次停止条件。就绪包 §9 那句「镜像不含 G1-B 就停止」不适用于换镜像之前的这一步。换镜像之后才要求 `G1B_CODE=yes`。
 
 ---
 
 ## 4. 部署后检查
 
-### 4.1 授权 A 落地（模式仍是 shadow / 未设置）
+### 4.1 授权 A 通过标准（模式仍未设置）
 
 | 检查 | 期望 |
 |---|---|
-| 容器 | `running`，`RestartCount=0`，镜像等于主机本次构建记录，**不是** preflight 的 `OLD_ID` |
+| 容器 | `running`，`RestartCount=0`，镜像 Id 等于 `$EVID/new-image.txt`，不是 `48684e18…` |
 | healthz | 200，连续 3 次，间隔 5s |
-| 迁移日志 | 与 preflight 的 pending 一致。基线若仍是 69 条：`applied=1 skipped=69 total=70` |
-| v64 | 恰好 1 行；`tenant_config` 存在且 **0 行**（本窗口不写覆盖行） |
+| 迁移日志 | 恰好 `applied=0 skipped=70 total=70`。不是 `applied=1`，也不是 `skipped=69` |
+| `schema_migrations` | 仍是 70；max 仍是 `migration-v64-p1-tenant-config.sql`；v64 行数仍是 1 |
+| `tenant_config` | 仍是 **1** 行。行数变化即失败。不插入、不更新、不删除 |
 | G1-B | `docker exec deploy-governance-1 test -s /app/dist/runtime-identity/audience-registry.js` → `G1B_CODE=yes` |
 | 启动 | 日志没有 `endpoint audience registry is not consistent`；有 listening |
-| 模式 | `printenv RUNTIME_IDENTITY_MODE` 为空。若已是 `enforce`，说明有人做了授权 B 之外的变更，停止 |
-| env / compose | sha 与 preflight 相同 |
+| 模式 | `printenv RUNTIME_IDENTITY_MODE` 为空。已是 `enforce` 则停止 |
+| `.env.prod` | sha 仍以 `044eb636` 开头，仍是 46 行 |
 
-本机实验（空库、`DEPLOYMENT_ENV=development`、回环端口）只覆盖了 healthz、`G1B_CODE=yes` 和「无断言错误」。它**不能**代替上表的生产结果。
+日志不是 `applied=0 skipped=70 total=70` 时：停止并按 §5 回到 OLD_ID。不要手工 `npm run migrate`，不要删迁移记录，不要改 `tenant_config`。
 
-### 4.2 AC7（授权 B 才做）
+本机实验是空库、`DEPLOYMENT_ENV=development`。它不能代替上表。
 
-完整清单是 [`c1-enforce-readiness-package.md`](../../../docs/ops/c1-enforce-readiness-package.md) **§4.1**，ID `C1-AC7-01` … `C1-AC7-12`。授权 A 完成不等于 AC7 PASS。
+### 4.2 AC7
 
-与镜像直接相关、授权 B 仍要复读的两项：
-
-- **C1-AC7-03**：镜像含 G1-B/G1-OL；`audience-registry.js` 存在；启动无注册表断言错误；记录 digest 与源提交 `56a231b`。
-- **C1-AC7-06**：healthz 200 ×3；无启动断言或迁移错误。
-
-其余 AC7（授权单、env 只多 enforce 一行、容器内模式为 enforce、正负向路径、mTLS-only、审计、四眼只读、无副作用）属于 **授权 B**，本包不执行。判定标准见该文 §4.3。
+AC7 清单仍在就绪包 **§4.1**（`C1-AC7-01` … `C1-AC7-12`），属于**授权 B**。本窗口不开跑，本包不标 AC7 PASS。授权 A 通过不等于 AC7 通过。
 
 ---
 
 ## 5. R4 镜像回滚
 
-C1 包 §6.4：回滚镜像，不手工改 `schema_migrations`，不用全库 dump 撤回这次发布（会丢掉期间的其他写入）。v64 若已应用则留表；旧代码忽略该表（AP-1 包 §2.7）。
+注册表不一致时新容器起不来并重启。恢复用回滚 tag，不手工改 `schema_migrations`，不用全库 dump。本次没有新 SQL，失败启动不会改表。v64 表和那 1 行 `tenant_config` 保持不动。
 
 ```bash
-# 授权 A 开始前已做：
-#   OLD_ID=$(docker inspect -f '{{.Image}}' deploy-governance-1)
-#   docker tag "$OLD_ID" deploy-governance:pre-c1-56a231b
-
-# 1) 先留证，不要先删容器或备份目录
-docker inspect -f '{{.Image}} {{.Created}}' deploy-governance-1
-docker logs --since 30m deploy-governance-1 > /tmp/c1-image-failure.log 2>&1
-
-# 2) 把旧镜像装回去。不要 --build。
-docker tag deploy-governance:pre-c1-56a231b deploy-governance:latest
+set -euo pipefail
 cd /opt/eaagp/deploy
+# OLD_ID 与 deploy-governance:pre-c1-56a231b 已在 §2 build 前核对为同一 Id
+docker tag deploy-governance:pre-c1-56a231b deploy-governance:latest
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --no-deps --no-build --force-recreate governance
-
-# 3) 核对
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/healthz
-docker inspect -f '{{.Image}}' deploy-governance-1   # 必须等于 OLD_ID
+test "$(docker inspect -f '{{.Image}}' deploy-governance-1)" = "$(docker image inspect -f '{{.Id}}' deploy-governance:pre-c1-56a231b)"
 ```
 
-§6.4 要求回滚后再跑 `g1b-endpoint-audience-registry` / `p1-runtime-resolve` / `p17-rit-pep`。若 `OLD_ID` 是尚无 G1-B 的镜像，`audience-registry.js` 应消失，G1-B 用例不能再被当成「代码仍在」的通过条件；把「文件不存在 + healthz 200 + 镜像回到 OLD_ID」写进证据。
+回到 `48684e18…` 之后，`audience-registry.js` 应不存在。这是回滚成功的样子，不要再要求 G1-B 文件仍在。不改 `.env.prod`。若有人已经做了授权 B，先按就绪包 §6.2 恢复 env，再决定要不要做 R4；两步不要并成一次改配置。
 
-只做了授权 A、模式仍为空：R4 只换镜像，不动 `.env.prod`。若授权 B 已经把模式改成 enforce，先按 C1 包 §6.2 把 env 恢复到开窗前备份，再决定要不要做 R4。env 回滚与镜像回滚是两步，不要并成一次「顺手改配置」。
-
-触发条件用 C1 包 §6.5（误放、非预期 401、四眼/控制台被拒、healthz 不稳、断言失败、审计异常、窗口外的 env 变更、Human 叫停）。
+触发：换上后健康检查或 §4.1 数字失败、注册表断言失败、重启循环、`tenant_config` 行数变了、`.env.prod` sha 变了、Human 叫停。`applied=0 skipped=70 total=70` 本身不触发 R4。
 
 ---
 
@@ -177,19 +230,32 @@ docker inspect -f '{{.Image}}' deploy-governance-1   # 必须等于 OLD_ID
 
 | 条件 | 处置 |
 |---|---|
-| 没有授权 A | 不部署 |
-| 没有授权 B | 不改 `RUNTIME_IDENTITY_MODE`，不做 AC7 开窗 |
-| 授权 A 的文字没有覆盖 v64 与 G-F1/G-F2/G1-B/G1-OL | 不部署 |
-| preflight 与变更单基线不符，或读到的旧镜像没有记录 | 不部署 |
-| archive sha 不是 `940c2bfe…`，或解包后没有 `audience-registry.ts` | 停止，恢复 `.bak` 源目录 |
-| 主机构建失败，或新镜像里没有 `audience-registry.js` | 停止；不要 `up` |
-| `up` 之后断言错误、迁移计数不符、healthz 非 200、重启循环 | 按 §5 回到 `OLD_ID` |
-| `.env.prod` 或 compose 的 sha 在授权 A 期间变化 | 停止；这是窗口外变更 |
-| 有人提议用本地 `624862f2…` 灌进生产 | 拒绝；主机自行构建并另记生产 digest |
-| 授权 A 的验证还没完就打开 enforce | 停止 |
+| 没有授权 A，或 Human 未签核 §7 | 不部署 |
+| 没有授权 B | 不改 `RUNTIME_IDENTITY_MODE`，不开跑 AC7 |
+| 当场 §3 与 §0.2 有任一数字不符，或 break-glass / 24h 审计不符 | 不 build |
+| 归档 sha 不是 `940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36` | 不解包 |
+| 解包结果不是 `/opt/eaagp/governance` | 把 `.bak` 移回并停止 |
+| `deploy-governance:pre-c1-56a231b` 已指向别的镜像 | 不覆盖 tag，不 build |
+| 窗口内有人要 `docker image prune` | 拒绝 |
+| 新镜像一次性检查没有非空 `audience-registry.js` | 不 `up`，在跑容器保持 OLD_ID |
+| 有人要 `docker save` / scp 本地 `624862f2…` | 拒绝。主机 Id 另记，允许不同 |
+| 换上后日志不是 `applied=0 skipped=70 total=70`，或 `tenant_config` 不是 1 行 | R4。禁止补迁移、禁止清表 |
+| healthz 非 200、断言错误、重启循环 | R4 |
+| `.env.prod` 的 sha 或行数在窗口内变化 | 停止并 R4 |
+| 换镜像前发现当前镜像没有 G1-B | **不停止**。那是 `48684e18…` 的预期 |
 
 ---
 
-## 7. NOT RUN
+## 7. Human 签核时需一并书面接受的残余
 
-生产部署、主机重建、容器替换、preflight、AC7、enforce、R4 实操、镜像 push、`docker save`、SSH、`.env.prod`、生产库：**全部 NOT RUN**。本机实验库验证见 [build-evidence.md](./build-evidence.md)，不能当成生产 PASS。
+- 换镜像后全局门立即按注册表选受众（即使仍 shadow）；唯一新增放行是纯 Bearer + 受众 eaagp-runtime-resolve + POST /api/v1/runtime/resolve；mTLS 无 RIT 继续 shadow 折叠，等授权 B 才变 401。这是 G1-B 设计差异非 break-glass。
+- 注册表不一致时新容器起不来并重启，恢复靠 R4 旧镜像 tag，不手工改 schema_migrations、不用全库 dump；本次无新 SQL，失败启动不会改表。
+- 既有残余非本次引入：生产配置断言不检查 ALLOW_ADMIN_ISSUE 与 RUNTIME_IDENTITY_MODE（拼写回退 shadow）；shadow 下路由 PEP 折叠 scope/会话失败；G1-OL R-3…R-10。授权 B 仍受就绪包 §8 约束，本包不标 AC7 PASS。
+- 实验库验证是 DEPLOYMENT_ENV=development，生产 TLS/企业微信断言在该镜像上 NOT RUN；首次生产启动若断言失败，进程在 listen 前退出，旧 tag 可回滚。
+- 本地镜像无 OCI revision 标签，身份以归档 sha + 窗口内记录的主机镜像 Id 为准。
+
+---
+
+## 8. NOT RUN
+
+生产部署、主机重建、容器替换、当场 preflight、AC7、enforce、R4 实操、镜像 push、`docker save`、SSH、改 `.env.prod`、写 `tenant_config`：**全部 NOT RUN**。本机实验库验证见 [build-evidence.md](./build-evidence.md)，不能当成 §4.1 的生产 PASS。
