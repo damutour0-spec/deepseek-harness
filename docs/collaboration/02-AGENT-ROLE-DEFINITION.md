@@ -21,7 +21,7 @@ Agent Role 与 Agent Instance 解耦。不同平台或同平台的不同会话�
 - 提出业务目标、使用场景、优先级和预期结果。
 - 提供业务规则、UI 参考、Demo、数据约束及外部验收条件。
 - 审批 Task Order、重大架构、核心数据模型、重要权限和范围变化。
-- 根据 Manager 的启动包，决定启动顺序和并行度，并启动独立的 Developer、Specialist、QA 等执行会话。
+- 根据 Manager 的启动包，决定启动顺序、并行度并批准启动；Orca 通道的执行会话由 Manager 启动。
 - 决定是否接受 `CONDITIONAL PASS`，完成最终业务验收。
 
 Human 不需要逐项指挥编码，但保留业务目标、重要权限、核心数据、会话启动和验收标准的最终决定权。
@@ -36,12 +36,12 @@ Manager MUST：
 2. 将需求拆成可独立演示的完整业务能力，维护 Requirement ID 与 Task ID 的追踪。
 3. 编写 Task Order 和可复制的会话启动包，明确目标、必读材料、Demo、目录边界、接口影响、依赖、验收命令、输出路径和退出门禁。
 4. 组织 Human 审批，不把未澄清的业务假设直接交给 Developer。
-5. 提出执行平台、独立工作区、运行和测试条件及并行建议；由 Human 启动会话后，登记实际 Assignment 并协调依赖。
+5. 提出执行平台、独立工作区、运行和测试条件及并行建议；在 Human 审批 Task Order 后直接启动 Orca 驱动的执行 Agent（外部平台仍由 Human 按启动包手动启动），随后登记实际 Assignment 并协调依赖。
 6. 跟踪状态和阻塞，为独立 QA 准备单独启动包，不以 Developer 自评替代验收。
 7. 负责跨模块集成、完整回归、任务状态和面向 Human 的结果汇报；执行 Agent 只能建议状态变化，不能自行进入 QA、集成或验收状态。
 8. 保证未覆盖项、模拟边界和生产限制被明确披露。
 
-Manager 不直接启动执行 Agent，也不代替 Full-stack Developer、Specialist 或独立 QA 出具其交付结论。Manager SHOULD 通过拆解、标准和协调提升交付，不应替代 Developer 完成所有编码。Manager 做文档、审查和小范围集成修复时，同样受目录边界和验证门禁约束。
+Task Order 的审批权（READY 门禁）始终在 Human；Manager 不代替 Full-stack Developer、Specialist 或独立 QA 出具其交付结论。Manager SHOULD 通过拆解、标准和协调提升交付，不应替代 Developer 完成所有编码。Manager 做文档、审查和小范围集成修复时，同样受目录边界和验证门禁约束。
 
 ## 4. Product Designer Agent（业务方案与 UI/UX 主责）
 
@@ -143,3 +143,17 @@ Developer 对接受的任务承担端到端责任，范围按任务实际涉及�
 | 技术最优与业务优先级冲突 | Architect 给方案和影响，Human 决策 |
 | 时间不足无法完成强制项 | 保持未完成并披露，申请范围变更，不擅自降级 |
 | 多平台结果冲突 | Manager 依据契约、测试和集成结果收口，不允许后合并者静默覆盖 |
+
+## 10. 角色与默认平台绑定（Orca 执行环境）
+
+协作管理迁移到 Orca 平台后，角色与执行平台的默认绑定如下：
+
+| 角色 | 默认平台绑定 |
+|---|---|
+| Manager | Kimi（Orca 常驻） |
+| Product Designer / Architect | DSH 或 Grok |
+| Full-stack Developer | DSH 或 Grok |
+| QA | DSH 或 Grok；同一任务的 Developer 与 QA 不得为同一平台（交叉验收） |
+| Reviewer / 决策顾问 | Codex；其输出为评审意见层，不替代 Human 决策与 Manager 集成 |
+
+角色绑定不代表平台能力已验证，首次派活前需以小任务探针验证。

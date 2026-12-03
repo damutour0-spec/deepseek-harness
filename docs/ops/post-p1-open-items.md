@@ -1,11 +1,9 @@
 # Post-P1 未完成项清单（Open Items）
 
-- 日期：2026-12-01（初版）；**最近更新：2026-12-02（Asia/Shanghai）**
-- 更新摘要（2026-12-02）：四眼两链 **PASS** + E1 身份截图入库；**G-F1 转 `OPEN`**（代码 `FIXED` / SEC `CONDITIONAL` / 未部署）；
-  G-F2 `SEC PASS (code) / PENDING DEPLOY`；**AP-1 `EXECUTED / PASS`**（2026-12-02 窗口；tag `ap1-92f05d7` = `92f05d7` ↔ 生产镜像 `48684e18…` ↔ 迁移 70）；D-H 转 `DEFERRED / RISK ACCEPTED`（复审 2026-12-31）；C1/C4/PG 状态复核**未变**；合并记录 `eaagp001-merge-20261202.md`。
+- 日期：2026-12-01（Asia/Shanghai）；**最近更新 2026-12-03：G-F1 → `CLOSED (real SSO verified)`、G-F2 → `CLOSED (A verified 403+code; B verified details)`（真人 SSO 补证 PASS：`00001509`，6/6 `403 FEATURE_DISABLED`，业务表零写入），见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)、[`sec-qa-ap-1-real-sso-review.md`](sec-qa-ap-1-real-sso-review.md)、[`qa-ap-1-real-sso-countersign.md`](qa-ap-1-real-sso-countersign.md)；AP-2（tenant-a 覆盖行，`D3-20261203-03`）经独立 QA/SEC 复核 SIGNED、并由 Human 于 2026-12-03 确认 → `CLOSED (DB/domain verified; T3/T4 NOT RUN)`（T3/T4 `NOT RUN`、R-1/R-4 保留；O-1 证据目录已由 Ops 加固为 `750 root:root`，加固前后 `sha256sum -c` 一致、34 文件内容零变更），见 [`ap-2-execution-evidence.md`](ap-2-execution-evidence.md) §15、[`sec-qa-ap-2-review.md`](sec-qa-ap-2-review.md)、[`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §四/§六**
 - 口径：本清单只汇总**仍开放/未执行/被阻断**的事项，**不执行任何变更**；`P1 阶段 CLOSED`（2026-11-27）不等于生产准入，生产准入仍为 **`NOT ADMITTED`**。
 - 范围：P1 结项转入的 Post-P1 Actions + 2026-11-30/12-01 新产生的 G1-B / D1-3 / 四眼 / v2 工件事项。
-- 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`、`docs/ops/g-f1-grant-gate-default-failclosed.md`、`docs/ops/g-f2-application-submit-grant-gate.md`。
+- 来源：`docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md`、`docs/ops/post-p1-execution-evidence.md`、`docs/ops/post-p1-decisions-2026-12-01.md`、`docs/ops/g1-b-endpoint-audience-registry.md`、`docs/ops/sec-g1-b-remediation-review.md`、`docs/ops/d1-3-production-review-package.md`、`docs/ops/four-eye-real-acceptance-card.md`、`docs/ops/b-full-console-four-eye.md`、`docs/ops/g-f1-grant-gate-default-failclosed.md`、`docs/ops/g-f2-application-submit-grant-gate.md`、`docs/ops/ap-2-tenant-subscription-application.md`。
 - 更新规则：状态变化时同步本文件与对应证据文档；**不得**把测试/夹具结果写成生产准入，**不得**为关闭本清单而改审批人数、绕过 SoD、修改 `.env.prod` 或生产数据。
 
 ## 0. 状态图例
@@ -28,10 +26,10 @@
 |---|---|---|---|---|---|
 | G1B-C1 | `RUNTIME_IDENTITY_MODE=enforce`（G1-B SEC 前置 C1；即 D2 分阶段 enforce） | `PREPARED / NOT RUN`（变更包 v0.1 已就绪，未执行） | Human（授权）+ Architect + QA + Manager | 2026-12-12（P1-C4b） | D2 方案批准、部署窗口、身份映射/拒绝路径/回滚演练/审计；见 `c1-enforce-readiness-package.md` |
 | G1B-C4 | AC7/AC8：生产部署 + `.env.prod` sha/healthz/容器 env 对比、回滚演练、Four-Eye | `NOT RUN` | Human/Ops + QA | 2026-12-12（P1-C4b） | 生产变更授权、维护窗口、回滚演练环境 |
-| FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | **`PASS`**（服务端两链；2026-12-02；E1 截图已入库，JSON/设备独立性未验证） | 三名真人 + Ops + QA | 已完成 2026-12-02 | 证据 `four-eye-real-acceptance-evidence.md`；**G-F1 仍 OPEN** |
-| G-F1 | Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时默认开启（fail-open） | **`OPEN`**（代码 `FIXED` c46e174 / SEC 复评 `CONDITIONAL` / **未部署**；生产旧镜像仍 fail-open） | Developer + SEC + Ops | 部署窗口需单独授权 | 修复见 `g-f1-grant-gate-default-failclosed.md`，复评 `sec-g-f1-review.md`；关闭=部署后 403 探针+无写入 |
-| G-F2 | Application 提交绕过 `MARKET_GRANT_ENABLED` 间接创建 Grant（G-F1 残余 R-1） | `SEC PASS (code) / PENDING DEPLOY`（SEC 复评 `4baac7e`：代码/测试 PASS，2026-12-02；**未部署**） | Developer + SEC | 与 G-F1 同一部署窗口 | 复评见 `sec-g-f2-review.md`（双层 403、withdraw/subscription 边界、12/12）；部署与生产探针 NOT RUN |
-| AP-1 | 生产基线升级（v64 + G-F1 + G-F2；干净候选 `ap1-clean` = `92f05d7`） | **`EXECUTED / PASS`**（2026-12-02 窗口；镜像 `48684e18…`、迁移 70、G-F1/G-F2 403；**A 真人 SSO NOT RUN**） | Human（授权）+ Ops | 已完成 2026-12-02；AP-2/C1 需单独授权 | `ap-1-deployment-evidence.md`、`ap-1-scope-analysis.md`、`ap-1-candidate-release.md` |
+| FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | **`PASS`**（服务端两链；2026-12-02；E1 截图已入库，JSON/设备独立性未验证） | 三名真人 + Ops + QA | 已完成 2026-12-02 | 证据 `four-eye-real-acceptance-evidence.md` |
+| G-F1 | Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时默认开启（fail-open） | `CLOSED (real SSO verified)`（2026-12-03；代码+测试+部署+真人 5/5 403；SEC/QA 复核 `CONDITIONAL PASS` → D-1/D-2/D-4 修正后关闭） | Developer + SEC | 已关闭（2026-12-03） | 修复见 `g-f1-grant-gate-default-failclosed.md`；部署见 AP-1；真人证据 `ap-1-real-sso-evidence.md`；复核 `sec-qa-ap-1-real-sso-review.md` / `qa-ap-1-real-sso-countersign.md` |
+| G-F2 | Application 提交绕过 `MARKET_GRANT_ENABLED` 间接创建 Grant（G-F1 残余 R-1） | `CLOSED (A verified 403+code; B verified details)`（2026-12-03；A 真人验证 403+code；`details.gate/operation` 由 B 夹具同镜像验证） | Developer + SEC | 已关闭（2026-12-03） | 复评见 `sec-g-f2-review.md`；真人证据 `ap-1-real-sso-evidence.md`；关闭措辞见 `qa-ap-1-real-sso-countersign.md` |
+| AP-1 | 生产基线升级（v64 + G-F1 + G-F2；干净候选 `ap1-clean` = `92f05d7`） | **`EXECUTED / PASS`**（2026-12-02 窗口；镜像 `48684e18…`、迁移 70、G-F1/G-F2 403；**A 真人 SSO NOT RUN**） | Human（授权）+ Ops | 已完成 2026-12-02；AP-2/C1 需单独授权 | `ap-1-deployment-evidence.md`、`ap-1-scope-analysis.md`、`ap-1-candidate-release.md`；A 真人 SSO 2026-12-03 补证 PASS（见 `ap-1-real-sso-evidence.md`） |
 | D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端；D1-3-OBS 代码已 `FIXED`（`3cf7b0b`，**不在 AP-1 干净候选内、未部署**） |
 | D-H | ERP SSH 口令轮换 + SecretRef 更新 | `DEFERRED / RISK ACCEPTED`（2026-12-02 Human 决策；复审 2026-12-31） | Human/ERP 管理员 + Manager | 2026-12-31（复审） | 延期期间禁止绕过流程单边改 ERP 口令 |
 | PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `PREPARED / NOT RUN`（窗口已同意，执行未放行） | Ops + Human | 单独窗口已同意（2026-12-01，时段待定） | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
@@ -39,7 +37,7 @@
 | FIXTURE | 残留夹具/测试资产（v2 尝试的 Listing/审批、保留测试资产） | `PARTIAL`（按决策 A 保留） | Manager(lead)/lead + QA + Ops | 审批 2026-12-02T01:45:20Z 自然过期；资产 2026-12-31 | 审批过期机制、API 清理能力、Human 处置决定 |
 | G1-OL（原 OBS-1/5/6/7） | G1-B SEC 观察项 O-1 / O-5 / O-6 / O-7 + 威胁模型 L3 | `FIXED`（代码+测试+文档，2026-12-01；**未部署**；O-7 记录为 NOT POSSIBLE） | Developer | 无 | 证据：`g1-b-endpoint-audience-registry.md` §12、契约 §11.7 |
 | P1-C3 | D-G：节点 0008 Machine 级 `RESIDENT_CONFIG` + 开机任务复核 | `PARTIAL` | Human（管理员窗口）+ Manager | 2026-12-05（已临近） | 管理员 UAC 执行 `fix-0008-elevated.ps1` 并重报 SUCCESS |
-| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `IMPLEMENTED / PROD NOT RUN`（v64 + `resolveTenantConfig` + 16/12 测试；未写生产覆盖行、未开 `required`） | Manager + Architect | 生产应用窗口待授权（原 2026-12-12） | 生产迁移/覆盖写入授权、§5 验收断言、回滚演练 |
+| P1-C4a | D3 验收租户配置（仅 `tenant-a` `required=true`） | `CLOSED (DB/domain verified; T3/T4 NOT RUN)`（2026-12-03 Human 确认；`D3-20261203-03` 写入 1 行、`revision=1`、元数据完整；T2 仅 tenant-a 生效、T5 无副作用；T3/T4 保持 `NOT RUN`） | Manager + Architect + Human | 已关闭（2026-12-03；原 2026-12-12） | 独立复核 **SIGNED** + Human 确认；残余 T3/T4 `NOT RUN`（另窗口补测，不阻塞关闭）、R-1/R-4 |
 | P1-C5 | `PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归（unlist 正向已做） | `PARTIAL` | Developer + QA | 2026-12-05（已临近） | 需要真实 `PUBLISHED` Listing 夹具 + 受控窗口 |
 | P1-C6 | 测试资产到期复核（保留至 2026-12-31） | `NOT RUN`（未到期） | Manager(lead) 组织；lead 执行；QA 复核 | 2026-12-31 | 到期复核：无 ACTIVE Grant / 无 PUBLISHED Listing / 无放行 policy |
 
@@ -141,26 +139,24 @@
 - **验收**：轮换台账（只记 sha256 前 12 位）、变更前后 `.env.prod` sha/行数、healthz、连接/读写验证、回滚点；如确认已轮换，补“已轮换”证据并关闭。
 - **来源**：`pg-password-rotation-runbook.md`（v0.3，只读核对，含 OBS-1/OBS-2）；本次 T4 文档核对（**无执行证据**）；`云服务器部署-C方案-2026-11-17.md`（口令要求）、`验收环境准备-2026-11-16.md`（仅本地示例）。
 
-### 4.3 G-F1：Grant 写口空值默认开启（fail-closed 修复）——`OPEN`（代码 `FIXED` / SEC `CONDITIONAL` / 未部署）
+### 4.3 G-F1：Grant 写口空值默认开启（fail-closed 修复，CLOSED (real SSO verified)）
 
-- **现状：`OPEN`**（2026-12-02）。代码、测试、文档已完成并复评（`sec-g-f1-review.md`：代码 PASS、总体 `CONDITIONAL`）；
-  **未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**。生产旧镜像 `sha256:1e01f243…` 仍为 fail-open，故 finding **不可关闭**；
-  关闭条件 = 部署修复镜像 + 生产双写口 403 探针 + 无写入证据（`sec-g-f1-review.md` §10）。
+- **现状**：`CLOSED (real SSO verified)`（2026-12-03）。代码、测试、文档已完成；已随 AP-1 部署到生产（`92f05d7`，镜像 `sha256:48684e18…`），SEC 代码复评 **PASS**（`sec-g-f1-review.md`）；2026-12-03 真人 SSO 补证 **5/5 写入口 `403 FEATURE_DISABLED`**（`00001509`，业务表零写入；见 [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)）。SEC 复评的总体 CONDITIONAL 两项（未部署、G-F2 未裁决）已分别由 AP-1 部署与 G-F2 复评补齐；SEC/QA 只读复核结论为 `CONDITIONAL PASS`，D-1/D-2/D-4 证据记录项已修正并签署（[`qa-ap-1-real-sso-countersign.md`](qa-ap-1-real-sso-countersign.md)）后关闭。
 - **原问题**：四眼关窗后 `MARKET_GRANT_ENABLED` 为 `UNSET`，旧 `isMarketGrantEnabled()` 对空值返回 `true`，`POST /api/v1/market/agent-grants` 两次探针以 `400 IDEMPOTENCY_KEY_REQUIRED` / `400 GRANT_VERSION_REQUIRED` 越过写门，未返回 `403 FEATURE_DISABLED`（`four-eye-real-acceptance-evidence.md` §9）。
 - **修复**：`isMarketGrantEnabled()` 空值/空串/空白 → `false`（fail-closed）；仅显式 `true|1|on|yes` 开启，`false|0|off|no` 及任意不可识别值关闭，别名 `market.grant.enabled` 同口径。五个 Grant 写路由（create/submit/revoke/expire/activate）在鉴权与请求体校验之前返回 `403 FEATURE_DISABLED`；GET 读路径不受影响；Listing gate（`MARKET_LISTING_ENABLED`）行为不变。
 - **兼容性**：升级后「未设置 = 关闭」（旧行为「未设置 = 开启」）。已显式写 `MARKET_GRANT_ENABLED=true` 的窗口脚本/`.env.prod` 不受影响；未显式配置的环境写口自动关闭，即修复目的。回滚代码会恢复 fail-open；若回滚且不重新部署修复，必须显式设置 `MARKET_GRANT_ENABLED=false` 才能冻结写口。
 - **残余/待评审**：P1-6 Application 提交经 `createGrantInTx`/`submitGrantInTx` 间接创建 Grant 的残余风险已由 **G-F2** 修复（2026-12-02，见 §4.4）；本卡不再单独保留该残余项。
-- **证据**：`g-f1-grant-gate-default-failclosed.md`；`governance/test/market-grant.test.mjs` 新增 G-F1 用例；`tsc -p tsconfig.json --noEmit`=0，`market-grant` 16/16、`market-listing` 11/11、`p1-mkt-subscription` 15/15；`p1-mkt-application` 9/11（2 项 pre-existing 失败，已由 G-F2 的 four-eye 夹具修复转绿为 12/12）。
+- **证据**：`g-f1-grant-gate-default-failclosed.md`；`governance/test/market-grant.test.mjs` 新增 G-F1 用例；`tsc -p tsconfig.json --noEmit`=0，`market-grant` 16/16、`market-listing` 11/11、`p1-mkt-subscription` 15/15；`p1-mkt-application` 9/11（2 项 pre-existing 失败，已由 G-F2 的 four-eye 夹具修复转绿为 12/12）；部署见 `ap-1-deployment-evidence.md`；真人 SSO 见 `ap-1-real-sso-evidence.md`（`00001509`，五写 5/5 403、G-F2 submit 亦 403；`authorization_decisions` 归档轮次 7 + 同窗口 7 = **14 条 human DENY**，另有节点后台 DENY、B 夹具 32 条；均为审计行，非业务写入）。
 - **来源**：`four-eye-real-acceptance-evidence.md` §9/§10；G-F1 修复卡文档。
 
-### 4.4 G-F2：Application 提交接入 Grant 写口 gate（SEC PASS (code) / PENDING DEPLOY）
+### 4.4 G-F2：Application 提交接入 Grant 写口 gate（CLOSED (A verified 403+code; B verified details)）
 
-- **现状**：`SEC PASS (code) / PENDING DEPLOY`（2026-12-02，SEC 独立复评 `4baac7e`）。代码、测试、文档已完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**。复评结论：代码/测试 PASS，总体 CONDITIONAL（生产未部署，旧镜像仍 fail-open）；关闭条件见 `sec-g-f2-review.md` §9。
+- **现状**：`CLOSED (A verified 403+code; B verified details)`（2026-12-03）。SEC 独立复评 `4baac7e`：代码/测试 PASS（`sec-g-f2-review.md`）；已随 AP-1 部署到生产（`92f05d7`）；2026-12-03 真人 SSO 补证 6 入口 **6/6 `403 FEATURE_DISABLED`**（含 submit），业务表零写入（[`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)）。**严格措辞**：A（真人）只验证 `403` + `code=FEATURE_DISABLED`；`details.gate=market.grant.enabled` / `details.operation=market.application.submit` 由同一镜像（`sha256:48684e18…`）、同一部署的 B 夹具（`00002018`，TEST FIXTURE）验证，**不是 A 的断言**；不得写成“A 已断言 details”。
 - **原问题**：G-F1（`c46e174`）只冻结 `/api/v1/market/agent-grants` 五写路由；P1-6 `POST /api/v1/market/applications/{id}/submit` 在同一事务内 `createGrantInTx` + `submitGrantInTx`，只受 `MARKET_APPLICATION_ENABLED`（默认开启）约束，关窗后仍可产生 `PENDING_APPROVAL` Grant 行与 SEC 审批（非提权，但绕过「Grant 写口冻结」；SEC `sec-g-f1-review.md` §6 R-1 / Medium）。
 - **修复（SEC 建议 G-F2-a）**：`submitApplication` 在写入/开事务前调用 `isMarketGrantEnabled()`（空/非法→false，仅显式 `true|1|on|yes`→true）；HTTP submit 路由在鉴权/请求体/`Idempotency-Key` 校验之前先检查同一 gate。关闭时 **`403 FEATURE_DISABLED`**（`details.gate=market.grant.enabled`、`details.operation=market.application.submit`），无 Grant/审批/outbox 落库；不新增独立 Application gate。
 - **边界**：Application 草稿创建、GET 读路径、撤回（PENDING→REJECTED）、投影补偿、Subscription 反向回填 `subscription_id` 不受 Grant gate 影响；如需连 Application 写口一并冻结，关窗脚本仍应显式设 `MARKET_APPLICATION_ENABLED=false`（SEC §6.3）。
 - **兼容性**：未显式配置 `MARKET_GRANT_ENABLED` 的环境，Application 提交会从「可用」变为 `403 FEATURE_DISABLED`（修复目标）；显式 `true` 窗口不受影响。无迁移、无新 env、API 错误包络不变。
-- **证据**：`g-f2-application-submit-grant-gate.md`；`p1-mkt-application` **12/12**（新增 G-F2 三态用例；原 2 项 four-eye 单票夹具失败已修复）、`market-grant` 16/16、`p1-mkt-subscription` 15/15、`market-listing` 11/11、`tsc`=0；部署与生产 403 探针 NOT RUN。
+- **证据**：`g-f2-application-submit-grant-gate.md`；`p1-mkt-application` **12/12**（新增 G-F2 三态用例；原 2 项 four-eye 单票夹具失败已修复）、`market-grant` 16/16、`p1-mkt-subscription` 15/15、`market-listing` 11/11、`tsc`=0；AP-1 部署见 `ap-1-deployment-evidence.md`；真人 SSO 见 `ap-1-real-sso-evidence.md`（6/6 403；A 未单独断言 `details`，details 由同镜像 B 夹具覆盖；页面截图已入库并仅作 Browser 交互佐证）。
 - **来源**：`sec-g-f1-review.md` §6；G-F1 修复卡；G-F2 修复卡。
 
 ## 5. Post-P1 技术收口
@@ -195,17 +191,25 @@
 - **目标**：2026-12-05（P1-C3）；当前已临近，需重排/确认。
 - **来源**：`post-p1-execution-evidence.md` §9.1；`node-task-0008-machine-resident-config.md`。
 
-### 5.4 P1-C4a：D3 验收租户配置（实现完成，生产未应用）
+### 5.4 P1-C4a：D3 验收租户配置（✅ `CLOSED` 2026-12-03；DB/domain verified；T3/T4 `NOT RUN`）
 
-- **现状**：`IMPLEMENTED / PROD NOT RUN`。已交付 `tenant_config`（v64，只建表）、通用解析器
-  `resolveTenantConfig`（租户 > 全局 > 内置默认）、`market.subscription.required` 接线；
-  测试 16（纯函数）+ 12（真实 PostgreSQL）全绿。**未写任何生产覆盖行、未开启 `required`、未改 `.env.prod`**。
+- **现状**：**`CLOSED (DB/domain verified; T3/T4 NOT RUN)`**（2026-12-03 Human 确认）。已交付 `tenant_config`（v64，只建表）、
+  通用解析器 `resolveTenantConfig`（租户 > 全局 > 内置默认）、`market.subscription.required` 接线；
+  测试 16（纯函数）+ 12（真实 PostgreSQL）全绿。AP-1 已部署（v64 应用后 70 条迁移、`tenant_config` 7 列/0 行、
+  D3 代码就位，见 [`ap-1-deployment-evidence.md`](ap-1-deployment-evidence.md)）；AP-2 已按 `D3-20261203-03` 写入
+  `tenant-a` 单行（`revision=1`、`updated_by=00002018`、`note` 含窗口/操作人；AP-4 回滚后重写），
+  T2 仅 tenant-a 生效、T5 无业务副作用；独立 QA/SEC 复核 **SIGNED**
+  （[`sec-qa-ap-2-review.md`](sec-qa-ap-2-review.md)、[`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md)），
+  **Human 2026-12-03 确认 → CLOSED**（确认范围/排除项见 [`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §四、
+  [`ap-2-execution-evidence.md`](ap-2-execution-evidence.md) §15）；T3/T4 保持 `NOT RUN`、R-1/R-4 保留；
+  AP-2 未改 `.env.prod`/compose/容器 env、未开 `MARKET_*`、未做 C1/四眼。
 - **已确认的关键未知**：租户级覆盖 = `tenant_config(tenant_id, config_key)`；优先级 = 租户 > 全局 env > 默认，
   双向成立；损坏值/表缺失 fail-safe 回落全局层。详见 `docs/adr/0022-tenant-config-override.md`。
-- **责任/依赖**：生产应用（迁移 + tenant-a 覆盖行 + `required` 开启）需 Human 授权；
-  §5 验收断言与回滚见 `d3-tenant-config-implementation.md` §5。
-- **目标**：生产应用窗口待授权（原 2026-12-12）。
-- **来源**：`post-p1-task-cards.md` P1-C4a；`d3-tenant-config-implementation.md`；ADR-0022；`d3-acceptance-tenant-config-plan.md`。
+- **责任/依赖**：**已关闭**（Human 2026-12-03 确认）；§5 验收断言与回滚见 `d3-tenant-config-implementation.md` §5、AP-2 申请 §4–§7；
+  残余 T3/T4 `NOT RUN`（无 ACTIVE Grant 合法夹具）、R-1（回滚 manifest compose 指纹空）、R-4（包装器版本 1.0.0）。
+- **关闭记录**：**2026-12-03 Human 确认**；状态 `CLOSED (DB/domain verified; T3/T4 NOT RUN)`；O-1 证据目录由 Ops 加固为 `750 root:root` 并复核哈希（34 文件零变更）闭环。
+  残余：T3/T4 另窗口补测（不阻塞关闭）、R-1/R-4 保留、AP-3 关窗另按治理流程记录。
+- **来源**：`post-p1-task-cards.md` P1-C4a；`d3-tenant-config-implementation.md`；ADR-0022；`d3-acceptance-tenant-config-plan.md`；`ap-2-tenant-subscription-application.md`；`ap-2-execution-evidence.md` §14；`sec-qa-ap-2-review.md`；`sec-qa-ap-2-signoff.md`。
 
 ### 5.5 P1-C5：`PUBLISHED_LISTING_APPROVAL_STALE` fixture 回归
 

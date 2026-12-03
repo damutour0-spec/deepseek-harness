@@ -1,7 +1,8 @@
 # G-F1：Grant 写口默认 fail-closed（`MARKET_GRANT_ENABLED` 空值关闭）
 
 - 日期：2026-12-02（Asia/Shanghai）
-- 状态：**FIXED / PENDING SEC REVIEW**（代码 + 测试 + 文档完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**）
+- 状态：**CLOSED (real SSO verified)**（2026-12-03：已随 AP-1 部署 `92f05d7`；SEC 代码复评 PASS；黄国庆 `00001509` 真人 SSO 五写 5/5 `403 FEATURE_DISABLED`、G-F2 submit 亦 403，业务表零写入；SEC/QA 复核 D-1/D-2/D-4 修正后关闭，见 §8）
+- 验证证据：部署 [`ap-1-deployment-evidence.md`](ap-1-deployment-evidence.md)；真人 SSO [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)；复核 [`sec-qa-ap-1-real-sso-review.md`](sec-qa-ap-1-real-sso-review.md)、[`qa-ap-1-real-sso-countersign.md`](qa-ap-1-real-sso-countersign.md)
 - 授权：Human 2026-12-02 授权 G-F1 代码修复（只代码+测试+评审，不含部署）
 - 修复提交：本文件与 `governance/src/market/grant.ts`、`governance/test/market-grant.test.mjs` 同一提交
 - 关联：`four-eye-real-acceptance-evidence.md` §9/§10、`four-eye-real-acceptance-card.md`、`post-p1-open-items.md` §4.3
@@ -104,23 +105,35 @@ G-F1 关键断言（`test/market-grant.test.mjs`）：
 
 ## 6. NOT RUN / 未覆盖
 
-1. **部署**：未重建镜像、未重启容器、未做生产探针（`403 FEATURE_DISABLED` 仅本地验证）。
+1. **部署**：未重建镜像、未重启容器、未做生产探针（`403 FEATURE_DISABLED` 仅本地验证）。（2026-12-03 已由 AP-1 部署 + A 真人 SSO 补证，见 §8）
 2. **配置**：未改 `.env.prod`、未改 compose、未开/关任何 gate。
-3. **SEC 评审**：G-F1 修复未提交 SEC 评审；Application 间接写 Grant 已由 **G-F2** 修复（2026-12-02，代码/测试/文档完成，**未部署**，待复评）。
+3. **SEC 评审**：G-F1 修复未提交 SEC 评审；Application 间接写 Grant 已由 **G-F2** 修复（2026-12-02，代码/测试/文档完成，**未部署**，待复评）。（SEC 复评与 G-F2 复评已于 2026-12-02 完成，见 §8）
 4. **生产回归**：未在生产 Postgres/真实 SSO 环境回归；本地使用 embedded-postgres 夹具。
 5. **`p1-mkt-application` 2 项 pre-existing 失败**：未修复（超出 G-F1 范围），需另卡更新单票夹具为双人四眼。
-6. 真实四眼窗口未重跑；G-F1 的生产“关窗态 403”证据待部署后补。
+6. 真实四眼窗口未重跑；G-F1 的生产“关窗态 403”证据原待部署后补——**2026-12-03 已补**（A 真人 SSO 五写 5/5 403，见 §8）。
 
-## 7. 剩余项
+## 7. 剩余项（2026-12-02 历史记录；2026-12-03 已关闭，见 §8）
 
-- **PENDING SEC REVIEW**：本次 fail-closed 语义；Application 间接写 Grant 已按 G-F2-a 修复（`submitApplication` 检查 Grant gate，见 [`g-f2-application-submit-grant-gate.md`](./g-f2-application-submit-grant-gate.md)），待 SEC 复评。
+- **PENDING SEC REVIEW**（历史）：本次 fail-closed 语义；Application 间接写 Grant 已按 G-F2-a 修复（`submitApplication` 检查 Grant gate，见 [`g-f2-application-submit-grant-gate.md`](./g-f2-application-submit-grant-gate.md)），待 SEC 复评。
 - 部署窗口与生产 403 探针（需 Human 授权）。
 - `p1-mkt-application` 套件四眼夹具更新（2 项 pre-existing 失败）。
 - 可选运维改进：关窗脚本同时断言 Listing 与 Grant 两个写口均 `403`（原建议 3）。
 
-## 8. 关联文档
+## 8. 关闭记录（2026-12-03）
+
+- **原状态**：`FIXED / VERIFIED (real SSO)`；SEC 代码复评 PASS，SEC/QA 复核 `CONDITIONAL PASS`。
+- **关闭依据**：
+  1. 已随 AP-1 部署到生产（`92f05d7`，生产镜像 `sha256:48684e18…`；容器 `StartedAt=2026-12-02T05:59:46Z`、`RestartCount=0`）；
+  2. 真人 `00001509`（`human`/`tenant-a`，本人企微 SSO）五写 create/submit/revoke/expire/activate **5/5 `403 FEATURE_DISABLED`**，G-F2 submit 亦 `403`；服务端日志与 `authorization_decisions` 同一 requestId 可对账；
+  3. 业务表零写入（`market_grant` 19 / `market_listing` 17 / `approvals` 33 / `approval_decisions` 34 不变，探针 ID 0 行）；`authz_log` +2 为节点 attest；
+  4. 证据归档：[`ap-1-real-sso-evidence.md`](./ap-1-real-sso-evidence.md)、[`sec-qa-ap-1-real-sso-review.md`](./sec-qa-ap-1-real-sso-review.md)、[`qa-ap-1-real-sso-countersign.md`](./qa-ap-1-real-sso-countersign.md)。
+- **状态**：**G-F1 → `CLOSED (real SSO verified)`**。
+- **边界**：关闭仅表示“Grant 写口在关窗态被真实主体验证为 403 且零业务写入”，**不构成** C1 enforce、四眼、AP-2 或生产准入（仍 `NOT ADMITTED`）；QA 签署为单 Agent，第二人签字仍 PENDING（如需双签）。
+
+## 9. 关联文档
 
 - [`four-eye-real-acceptance-evidence.md`](./four-eye-real-acceptance-evidence.md) §6/§9/§10
 - [`four-eye-real-acceptance-card.md`](./four-eye-real-acceptance-card.md)
 - [`post-p1-open-items.md`](./post-p1-open-items.md) §4.3
 - [`post-p1-execution-evidence.md`](./post-p1-execution-evidence.md)（受控窗口证据）
+- [`ap-1-real-sso-evidence.md`](./ap-1-real-sso-evidence.md) §10/§11

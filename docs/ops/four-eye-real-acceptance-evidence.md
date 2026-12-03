@@ -4,7 +4,7 @@
 - 受控窗口：2026-12-02 10:39:17 CST 开（`20261202T023917Z`），11:21:28 CST 关（`20261202T032128Z`）
 - 执行：EAAGP 执行 Agent（Human/Manager 授权）；**本 Agent 未创建审批、未投票、未代签**
 - 环境：`10.0.6.185`；`deploy-governance-1`（镜像 `sha256:1e01f243bba4aef0a5a627885e46a52fc9fef556ea487d19f44c298681279490`）、`deploy-postgres-1`（`mfg_governance`）
-- 结论：**两链服务端事实 PASS**（2026-12-02）；关窗按基线完成，Listing 写口 403；**Grant 写口登记 OPEN FINDING G-F1**（见 §9）；生产准入仍 **NOT ADMITTED**
+- 结论：**两链服务端事实 PASS**（2026-12-02）；关窗按基线完成，Listing 写口 403；**Grant 写口登记 OPEN FINDING G-F1**（见 §9；该 finding 已于 2026-12-03 由 AP-1 部署 + A 真人 SSO 补证关闭，见 §10 第 5 项）；生产准入仍 **NOT ADMITTED**
 - 服务器证据：`/opt/eaagp/evidence/four-eye-real-acceptance/20261202T023917Z/`（`SHA256SUMS.final`）
 - 本地证据：三人身份截图 [`docs/evidence/four-eye-2026-12-02/`](../evidence/four-eye-2026-12-02/README.md)（E1 截图部分，2026-12-02 入库）
 
@@ -177,7 +177,7 @@
 [`docs/evidence/four-eye-2026-12-02/`](../evidence/four-eye-2026-12-02/README.md)，
 含 3 个 `.webp`（逐字节复制自聊天附件对象库，未重编码）+ `SHA256SUMS.txt` + README，对应 §1.1（E1）。
 
-## 9. OPEN FINDING G-F1：Grant 写口 UNSET 时默认开启
+## 9. 历史 OPEN FINDING G-F1：Grant 写口 UNSET 时默认开启（已于 2026-12-03 关闭）
 
 已部署 `/app/dist/market/grant.js` 的 `isMarketGrantEnabled()` 对空值返回 `true`（注释明示“默认开启写作”）；`isMarketListingEnabled()` 对空值返回 `false`。
 
@@ -189,8 +189,9 @@
   （[`sec-g-f1-review.md`](./sec-g-f1-review.md) §10）。
 - **2026-12-02 代码修复（未部署）**：`isMarketGrantEnabled()` 空值改 fail-closed（仅显式 `true|1|on|yes` 开启），
   五个 Grant 写路由在默认状态下返回 `403 FEATURE_DISABLED`，读路径与 Listing gate 不变；单测/tsc 证据见
-  [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)。
-  部署与生产探针 **NOT RUN**（`post-p1-open-items.md` §4.3）。
+  [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)。状态 `FIXED / PENDING SEC REVIEW`
+  （`post-p1-open-items.md` §4.3）；部署与生产探针 **NOT RUN**。
+- **2026-12-03 关闭**：AP-1 部署（镜像 `sha256:48684e18…`）+ A 真人 SSO（`00001509`）五写 5/5 `403`、业务表零写入；G-F1 → `CLOSED (real SSO verified)`，G-F2 → `CLOSED (A verified 403+code; B verified details)`。见 [`ap-1-real-sso-evidence.md`](./ap-1-real-sso-evidence.md) §10、[`qa-ap-1-real-sso-countersign.md`](./qa-ap-1-real-sso-countersign.md)。
 - 建议（需单独授权，不在本次执行）：
   1. 代码修复卡：`isMarketGrantEnabled()` 空值改 fail-closed，补单测，重建镜像；修复前任何“Grant 写口冻结”必须显式 `MARKET_GRANT_ENABLED=false` 并接受 sha 变更。（2026-12-02 已修复，**未部署**）
   2. 或基线显式化卡：`.env.prod` 增加 `MARKET_GRANT_ENABLED=false`，生成新基线并重取证。
@@ -202,7 +203,7 @@
 2. `REJECT` 真实后端路径、审批列表分页、withdraw：**NOT RUN**。
 3. 三名真人身份截图已入库（§1.1）；但 `/auth/me` JSON、独立设备/会话互异、审批 UI 交互仍 **NOT VERIFIED / NOT RUN**。
 4. 生产准入：**NOT ADMITTED**，未改变。
-5. G-F1 修复：代码/测试/文档完成（2026-12-02），SEC 复评 `CONDITIONAL`；**部署与生产 403 探针 NOT RUN**，finding 保持 `OPEN`；Grant 写口冻结的窗口级验证仍需单独授权。
+5. G-F1 修复：代码/测试/文档完成（2026-12-02）；**2026-12-03 已由 AP-1 部署 + A 真人 SSO 补证关闭**（五写 5/5 `403`、业务表零写入；G-F1 → `CLOSED (real SSO verified)`，G-F2 → `CLOSED (A verified 403+code; B verified details)`），见 [`ap-1-real-sso-evidence.md`](./ap-1-real-sso-evidence.md) §10。原“部署与生产 403 探针 NOT RUN”为 2026-12-02 历史状态。
 
 ## 11. 回滚与后续
 

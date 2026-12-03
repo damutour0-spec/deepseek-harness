@@ -53,7 +53,8 @@ Human 需求输入
 → 拆成可独立演示的 Task Order
 → Human 审批范围、Demo 和验收标准
 → Manager 准备标准会话启动包和独立分支/Worktree 方案
-→ Human 决定启动顺序、并行度并启动执行 Agent 会话
+→ Human 决定启动顺序与并行度并审批 Task Order（READY 门禁）
+→ 审批通过后由 Manager 启动执行 Agent（Orca worker）；Orca 不能驱动的平台产出标准任务卡，由 Human 粘贴启动
 → Manager 登记 Assignment，执行 Agent 核对环境并独立交付
 → 开发、自测、联调、文档和 Demo（设计阶段六）
 → Task Completion Report
@@ -65,7 +66,7 @@ Human 需求输入
 
 设计阶段一至六、D1／D2／D3 设计分级、Human 评审点、Decision Log、设计变更和 Definition of Design Done 见 [架构与方案设计协作规范](./06-DESIGN-COLLABORATION.md)。D1 简单任务可按实际复杂度简化；D2／D3 以及涉及核心数据模型、公共接口、权限体系或跨模块依赖时，必须完成分阶段设计与 Human 确认后才能进入 Task Order 与开发。
 
-Manager MUST 提供完整、可复制的会话启动包，但不直接启动执行 Agent；Human 决定何时启动哪些会话及实际并行度。执行 Agent 只提交交付和状态建议，不得自行把任务改为 `REVIEW`、`INTEGRATION` 或 `ACCEPTED`，状态由 Manager 依据证据登记。
+Manager MUST 提供完整、可复制的会话启动包。Manager 在 Human 审批 Task Order 后直接启动 Orca 驱动的执行 Agent；外部平台仍由 Human 按启动包手动启动。Task Order 的审批权（READY 门禁）始终在 Human，启动顺序与实际并行度亦由 Human 决定。执行 Agent 只提交交付和状态建议，不得自行把任务改为 `REVIEW`、`INTEGRATION` 或 `ACCEPTED`，状态由 Manager 依据证据登记。
 
 需求条目是“为什么做、做什么、如何判定”的基线；Task Order 是“本轮由谁在什么边界内交付”的执行合同。两者 MUST 通过 ID 双向关联，不能用开发计划代替需求验收标准。
 
@@ -113,5 +114,6 @@ Manager 更新需求及 Task Order，Human 决定是否批准。未经批准，�
 - 架构决策：`docs/adr/`。
 - 任务订单与报告：`.tasks/`。
 - 当前完成度：最新 `docs/项目归档-*.md`，历史归档不得改写成新事实。
+- Orca Items 是任务进度的实时镜像，供 Human 查看与决策；正式档案以仓内 `.tasks/` 与 `docs/` 为准，二者冲突时以仓内为准。
 
 配套规范见本目录第 02–05 文档。若历史文档与本基线冲突，以本目录、根 `AGENTS.md` 和已批准 ADR 为准，并在发现时统一修订，不保留双重口径。

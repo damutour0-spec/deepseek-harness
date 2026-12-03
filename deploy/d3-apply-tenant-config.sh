@@ -19,10 +19,14 @@
 #   EAAGP_SUDO_PW='<sudo-pw>' bash deploy/d3-apply-tenant-config.sh --mode apply            # dry-run 计划
 #   EAAGP_SUDO_PW='<sudo-pw>' bash deploy/d3-apply-tenant-config.sh --mode apply --apply \
 #       --window-id D3-20261212-01 --operator ops.name --confirm APPLY-TENANT-A
-#   EAAGP_SUDO_PW='<sudo-pw>' bash deploy/d3-apply-tenant-config.sh --mode verify
+#   EAAGP_SUDO_PW='<sudo-pw>' bash deploy/d3-apply-tenant-config.sh --mode verify \
+#       --window-id D3-20261212-01 --operator ops.name   # 断言行元数据与窗口/操作人一致
 #   EAAGP_SUDO_PW='<sudo-pw>' bash deploy/d3-apply-tenant-config.sh --mode rollback         # dry-run
 #   EAAGP_SUDO_PW='<sudo-pw>' bash deploy/d3-apply-tenant-config.sh --mode rollback --apply \
 #       --window-id D3-20261212-02 --operator ops.name --confirm ROLLBACK-TENANT-A
+#
+# 离线自检（不连库、不 SSH、零写入）：
+#   bash deploy/d3-apply-tenant-config.sh --print-sql --window-id W --operator O
 #
 # 退出码：0 成功/已应用/无行可回滚；2 用法；3 前置被阻断；
 #         4 应用失败；5 验证失败；6 回滚失败。
@@ -30,10 +34,23 @@
 # 设计依据：docs/adr/0022-tenant-config-override.md、
 #           docs/ops/d3-tenant-config-implementation.md、
 #           docs/ops/d3-production-apply-runbook.md。
+#
+# 版本记录：
+#   1.0.0（2026-12-03）初版：preflight / backup / apply / verify / rollback。
+#   1.0.1（2026-12-03）修复运行时探针落盘位置（/tmp -> /app）：/tmp 下的 ESM
+#          探针无法解析 `pg`（ERR_MODULE_NOT_FOUND），会使 --mode preflight 报
+#          WARN、--mode verify 误判失败（S11）。仅改探针临时文件路径，写库
+#          SQL、备份、确认串与安全边界均未变。
+#   1.0.2（2026-12-03）修复 F-3（AP-2 阻断级元数据缺陷）：`SQL_APPLY`/`SQL_ROLLBACK`
+#          原在参数解析前用空 OPERATOR/WINDOW_ID 拼装，导致 updated_by=''、note='D3
+#          acceptance window= operator='。现改为参数解析后由 build_sql_statements()
+#          构造；apply 的 RETURNING 增加 updated_by, note，verify 新增
+#          verify_metadata 断言（非空且匹配 --window-id/--operator）；新增只读
+#          --print-sql 离线自检。写库语义、备份、确认串与安全边界不变。
 
 set -euo pipefail
 
-SCRIPT_VERSION='1.0.0'
+SCRIPT_VERSION='1.0.2'
 TENANT_ID='tenant-a'
 CONTROL_TENANT='default'
 CONFIG_KEY='market.subscription.required'
@@ -51,6 +68,7 @@ MIN_FREE_KB="${D3_MIN_FREE_KB:-524288}" # 512 MiB
 
 MODE='preflight'
 APPLY=0
+PRINT_SQL=0
 REPLACE=0
 FULL_BACKUP=1
 ALLOW_ACTIVE_GRANTS_WITHOUT_SUB=0
@@ -206,7 +224,10 @@ try {
 }'
 
 runtime_check() {
-  local path="/tmp/d3-runtime-check-$$.mjs"
+  # v1.0.1: the probe must live under /app so Node resolves the app's own
+  # node_modules (`pg`). A probe in /tmp fails with ERR_MODULE_NOT_FOUND and
+  # would make --mode verify fail (S11) even when the row is correct.
+  local path="/app/.d3-runtime-check-$$.mjs"
   local b64
   b64="$(printf '%s' "$RUNTIME_JS" | base64 | tr -d '\n')"
   SUDO docker exec "$GOV_CONTAINER" sh -c "echo '$b64' | base64 -d > '$path' && chmod 600 '$path'" || return 1
@@ -462,7 +483,13 @@ run_preflight() {
 # ---------------------------------------------------------------------------
 # backup / apply / verify / rollback
 # ---------------------------------------------------------------------------
-SQL_APPLY="BEGIN;
+# v1.0.2 (F-3): the SQL must be built AFTER argument parsing. Building it at this
+# point would bake in the empty $OPERATOR/$WINDOW_ID defaults again.
+SQL_APPLY=''
+SQL_ROLLBACK=''
+
+build_sql_statements() {
+  SQL_APPLY="BEGIN;
 INSERT INTO tenant_config (tenant_id, config_key, value, updated_by, note)
 VALUES ('$TENANT_ID', '$CONFIG_KEY', 'true'::jsonb, '$OPERATOR', 'D3 acceptance window=$WINDOW_ID operator=$OPERATOR')
 ON CONFLICT (tenant_id, config_key) DO UPDATE SET
@@ -471,14 +498,15 @@ ON CONFLICT (tenant_id, config_key) DO UPDATE SET
   note = EXCLUDED.note,
   revision = tenant_config.revision + 1,
   updated_at = now()
-RETURNING tenant_id, config_key, value, revision, updated_at;
+RETURNING tenant_id, config_key, value, revision, updated_at, updated_by, note;
 COMMIT;"
 
-SQL_ROLLBACK="BEGIN;
+  SQL_ROLLBACK="BEGIN;
 DELETE FROM tenant_config
  WHERE tenant_id='$TENANT_ID' AND config_key='$CONFIG_KEY'
-RETURNING tenant_id, config_key, value, revision;
+RETURNING tenant_id, config_key, value, revision, updated_by, note;
 COMMIT;"
+}
 
 make_backup() {
   local stamp="$1" kind="$2"
@@ -573,10 +601,12 @@ verify_applied() {
   local failures=0
   log "== verify (expect=$expect) =="
 
-  local total='' ta_rows='' other=''
+  local total='' ta_rows='' other='' meta=''
   total="$(psql_q "SELECT count(*) FROM tenant_config;" 2>&1)" || total='ERROR'
   ta_rows="$(psql_q "SELECT tenant_id||'|'||config_key||'|'||value::text||'|'||revision FROM tenant_config WHERE tenant_id='$TENANT_ID' AND config_key='$CONFIG_KEY';" 2>&1)" || ta_rows='ERROR'
   other="$(psql_q "SELECT count(*) FROM tenant_config WHERE NOT (tenant_id='$TENANT_ID' AND config_key='$CONFIG_KEY');" 2>&1)" || other='ERROR'
+  # v1.0.2 (F-3): audit metadata must be non-empty and match this window/operator.
+  meta="$(psql_q "SELECT COALESCE(updated_by,'<NULL>')||'|'||COALESCE(note,'<NULL>') FROM tenant_config WHERE tenant_id='$TENANT_ID' AND config_key='$CONFIG_KEY';" 2>&1)" || meta='ERROR'
 
   if [ "$expect" = 'applied' ]; then
     if printf '%s' "$ta_rows" | grep -q "|$CONFIG_KEY|true|"; then
@@ -590,6 +620,25 @@ verify_applied() {
     else
       add_fail verify_isolation "unexpected rows (total=$total other=$other)"
       failures=$((failures + 1))
+    fi
+    local meta_updated_by='' meta_note=''
+    meta_updated_by="${meta%%|*}"
+    meta_note="${meta#*|}"
+    add_evidence metadataAfter "$meta"
+    if [ -z "$OPERATOR" ] || [ -z "$WINDOW_ID" ]; then
+      add_fail verify_metadata 'window/operator not supplied; cannot assert row metadata (pass --window-id and --operator)'
+      failures=$((failures + 1))
+    elif [ -z "$meta_updated_by" ] || [ -z "$meta_note" ] || [ "$meta_updated_by" = '<NULL>' ] || [ "$meta_note" = '<NULL>' ]; then
+      add_fail verify_metadata "updated_by/note empty or NULL: $meta"
+      failures=$((failures + 1))
+    elif [ "$meta_updated_by" != "$OPERATOR" ]; then
+      add_fail verify_metadata "updated_by=$meta_updated_by expected $OPERATOR"
+      failures=$((failures + 1))
+    elif ! printf '%s' "$meta_note" | grep -Fq "window=$WINDOW_ID operator=$OPERATOR"; then
+      add_fail verify_metadata "note does not match window/operator: $meta_note"
+      failures=$((failures + 1))
+    else
+      add_check verify_metadata "updated_by/note match window=$WINDOW_ID operator=$OPERATOR"
     fi
   else
     if [ -z "$ta_rows" ]; then
@@ -850,6 +899,7 @@ while [ $# -gt 0 ]; do
     --no-full-backup) FULL_BACKUP=0; shift ;;
     --allow-active-grants-without-sub) ALLOW_ACTIVE_GRANTS_WITHOUT_SUB=1; shift ;;
     --skip-runtime-check) SKIP_RUNTIME_CHECK=1; shift ;;
+    --print-sql) PRINT_SQL=1; shift ;;
     --backup-root)
       [ $# -ge 2 ] || die 'missing value for --backup-root'
       BACKUP_ROOT="$2"; shift 2 ;;
@@ -867,6 +917,22 @@ case "$MODE" in
 esac
 if [ "$APPLY" -eq 1 ] && { [ "$MODE" = 'preflight' ] || [ "$MODE" = 'verify' ]; }; then
   die "--apply is only valid with --mode apply or --mode rollback"
+fi
+if [ "$PRINT_SQL" -eq 1 ] && [ "$APPLY" -eq 1 ]; then
+  die '--print-sql is a read-only self-check and cannot be combined with --apply'
+fi
+
+# v1.0.2 (F-3): build the SQL only after --window-id/--operator have been parsed.
+build_sql_statements
+
+if [ "$PRINT_SQL" -eq 1 ]; then
+  NO_EVIDENCE=1
+  log "== print-sql (offline self-check; no DB, no SSH, zero writes) mode=$MODE window=$WINDOW_ID operator=$OPERATOR =="
+  log '-- SQL_APPLY --'
+  printf '%s\n' "$SQL_APPLY"
+  log '-- SQL_ROLLBACK --'
+  printf '%s\n' "$SQL_ROLLBACK"
+  exit 0
 fi
 
 if [ "$(id -u)" -eq 0 ]; then
