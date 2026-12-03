@@ -29,7 +29,7 @@
 | FOUR-EYE | 真实双人四眼验收（Listing + Grant，tenant-a） | **`PASS`**（服务端两链；2026-12-02；E1 截图已入库，JSON/设备独立性未验证） | 三名真人 + Ops + QA | 已完成 2026-12-02 | 证据 `four-eye-real-acceptance-evidence.md` |
 | G-F1 | Grant 写口在 `MARKET_GRANT_ENABLED` UNSET 时默认开启（fail-open） | `CLOSED (real SSO verified)`（2026-12-03；代码+测试+部署+真人 5/5 403；SEC/QA 复核 `CONDITIONAL PASS` → D-1/D-2/D-4 修正后关闭） | Developer + SEC | 已关闭（2026-12-03） | 修复见 `g-f1-grant-gate-default-failclosed.md`；部署见 AP-1；真人证据 `ap-1-real-sso-evidence.md`；复核 `sec-qa-ap-1-real-sso-review.md` / `qa-ap-1-real-sso-countersign.md` |
 | G-F2 | Application 提交绕过 `MARKET_GRANT_ENABLED` 间接创建 Grant（G-F1 残余 R-1） | `CLOSED (A verified 403+code; B verified details)`（2026-12-03；A 真人验证 403+code；`details.gate/operation` 由 B 夹具同镜像验证） | Developer + SEC | 已关闭（2026-12-03） | 复评见 `sec-g-f2-review.md`；真人证据 `ap-1-real-sso-evidence.md`；关闭措辞见 `qa-ap-1-real-sso-countersign.md` |
-| AP-1 | 生产基线升级（v64 + G-F1 + G-F2；干净候选 `ap1-clean` = `92f05d7`） | **`EXECUTED / PASS`**（2026-12-02 窗口；镜像 `48684e18…`、迁移 70、G-F1/G-F2 403；**A 真人 SSO NOT RUN**） | Human（授权）+ Ops | 已完成 2026-12-02；AP-2/C1 需单独授权 | `ap-1-deployment-evidence.md`、`ap-1-scope-analysis.md`、`ap-1-candidate-release.md`；A 真人 SSO 2026-12-03 补证 PASS（见 `ap-1-real-sso-evidence.md`） |
+| AP-1 | 生产基线升级（v64 + G-F1 + G-F2；干净候选 `ap1-clean` = `92f05d7`） | **`EXECUTED / PASS`**（2026-12-02 窗口；镜像 `48684e18…`、迁移 70、G-F1/G-F2 403；**A 真人 SSO NOT RUN**） | Human（授权）+ Ops | 已完成 2026-12-02；AP-2 已 CLOSED（2026-12-03）；C1 需单独授权 | `ap-1-deployment-evidence.md`、`ap-1-scope-analysis.md`、`ap-1-candidate-release.md`；A 真人 SSO 2026-12-03 补证 PASS（见 `ap-1-real-sso-evidence.md`） |
 | D1-3-PROD | D1-3 相关性阈值 + 证据不足拒答的生产启用 | `DEFERRED`（生产未启用） | Human（批准范围）+ Architect + Ops | 待 Human 决策 | 范围/误拒答上限、Agent/UI 终止性契约、监控、回滚演练、HTTP 端到端；D1-3-OBS 代码已 `FIXED`（`3cf7b0b`，**不在 AP-1 干净候选内、未部署**） |
 | D-H | ERP SSH 口令轮换 + SecretRef 更新 | `DEFERRED / RISK ACCEPTED`（2026-12-02 Human 决策；复审 2026-12-31） | Human/ERP 管理员 + Manager | 2026-12-31（复审） | 延期期间禁止绕过流程单边改 ERP 口令 |
 | PG-PWD | 生产 Postgres 口令轮换（上线前加固项） | `PREPARED / NOT RUN`（窗口已同意，执行未放行） | Ops + Human | 单独窗口已同意（2026-12-01，时段待定） | 维护窗口、`.env.prod`/compose 双人变更、备份与回滚点 |
@@ -101,7 +101,7 @@
 - **责任**：三名真人（`00002018` Listing 申请人 / Grant 审批人；`00001509` Grant 申请人 / Listing 审批人；
   `10043051` 两链第二审批人）；Ops 开/关窗；QA 证据复核。本 Agent 未创建审批、未投票、未代签。
 - **残余/未覆盖**：负向路径（同人第二票 `409`、申请人自批 `403`、nonce 复用）、`REJECT`、分页、withdraw **NOT RUN**；
-  审计无 `allowed=f` DENY 行；**G-F1 仍 `OPEN`**（关窗后 Grant 写口 fail-open，探针未返回 403，见 §4.3）。
+  审计无 `allowed=f` DENY 行；G-F1 于关窗时点（2026-12-02）仍 `OPEN`（当时 Grant 写口 fail-open、探针未返回 403），已于 2026-12-03 关闭（见 §4.3）。
 - **不等于准入**：四眼 `PASS` 只证明两链治理流程可执行，**不构成**生产准入（§7）。
 - **来源**：[`four-eye-real-acceptance-evidence.md`](./four-eye-real-acceptance-evidence.md) §1–§10；
   [`four-eye-real-acceptance-card.md`](./four-eye-real-acceptance-card.md) §7/§8；
@@ -230,7 +230,7 @@
 - **现状：`EXECUTED / PASS`（2026-12-02 窗口 13:59–14:03 +08）**。生产 governance 由 `sha256:1e01f243…` 重建为
   `sha256:48684e18…`；v64 应用 `69→70`（`tenant_config` 7 列/0 行）；`.env.prod`（`044eb636…`/46 行）与 compose
   （`e9bb19f5…`）未变、容器 `MARKET_*`=0；G-F1 五写 + G-F2 submit 均 `403 FEATURE_DISABLED`（**B 为 TEST FIXTURE；
-  A 真人 SSO `NOT RUN`**），业务表零写入；B1 dump + R2 隔离恢复 PASS。窗口结束即 **STOP**，未进入 AP-2/C1。
+  A 真人 SSO `NOT RUN`**），业务表零写入；B1 dump + R2 隔离恢复 PASS。窗口结束即 **STOP**，当时未进入 AP-2/C1（2026-12-02 时点）。
 - **基线固定**：annotated tag `ap1-92f05d7`（本地 + origin）↔ `92f05d7` ↔ 生产镜像 `48684e18…` ↔ 迁移 70 ↔
   [`ap-1-deployment-evidence.md`](./ap-1-deployment-evidence.md)；映射记录见 [`eaagp001-merge-20261202.md`](./eaagp001-merge-20261202.md)。
 - **范围事实**：生产基线 `2ff2b67`（镜像 `1e01f243…`）→ HEAD 共 42 提交、7 个 governance 代码提交；获批仅
@@ -238,8 +238,8 @@
   （父 `4baac7e`，revert 4 个未批提交）`governance/` tree `6e359d28…`，相对 `2ff2b67` 仅 15 文件。
 - **合并状态**：AP-1 相关文档（`51fe6f7`/`15be9db`）与 G1-OL（`3abd76f`）、四眼（`44d1dea`）已合入
   `feat/eaagp001-ontology-skill`（HEAD `faefb02`，已 push）；合并**不构成**任何生产授权。
-- **残余/未覆盖**：A（真人 SSO 探针）`NOT RUN`；G-F1 仍 `OPEN`（关闭需部署后 403 探针 + 无写入，见 §4.3）；
-  AP-2（`tenant-a` 覆盖行）、C1 enforce、D1-3 生产启用均需单独授权。
+- **残余/未覆盖（2026-12-02 窗口时点）**：当时 A（真人 SSO 探针）`NOT RUN`、G-F1 `OPEN`；两者已于 2026-12-03 分别补证 PASS 与 CLOSED（见 §4.3）。
+  仍需单独授权：C1 enforce、D1-3 生产启用；AP-2 已于 2026-12-03 单独授权并 CLOSED（见总览 P1-C4a 行）。
 - **责任/依赖**：Human（AP-2/C1 单独授权）；Ops（窗口/证据）；QA（复核）。
 - **来源**：[`ap-1-deployment-evidence.md`](./ap-1-deployment-evidence.md)、[`ap-1-scope-analysis.md`](./ap-1-scope-analysis.md)、
   [`ap-1-deploy-package.md`](./ap-1-deploy-package.md)、[`ap-1-candidate-release.md`](./ap-1-candidate-release.md)、

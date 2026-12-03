@@ -184,9 +184,9 @@
 - 关窗后 `MARKET_GRANT_ENABLED` 已 UNSET，但 `POST /api/v1/market/agent-grants` 两次探针分别为 `400 IDEMPOTENCY_KEY_REQUIRED`、`400 GRANT_VERSION_REQUIRED`，均**越过 gate**，未返回 `403 FEATURE_DISABLED`。
 - 定性：既有 fail-open 默认，**非本次窗口引入**；无 SEC `APPROVED` 时 Grant 不生效，但授权真人仍可产生 Grant 草稿。
 - 决策（2026-12-02，Human/Manager）：**保留基线 `044eb636…`，不改为显式 false**；登记为 OPEN FINDING。
-- **当前状态：`OPEN`**（代码 `FIXED` / SEC 独立复评 `CONDITIONAL` / **未部署**）。生产旧镜像 `sha256:1e01f243…`
-  仍为 fail-open，因此本 finding **不可关闭**；关闭条件 = 部署修复镜像 + 生产双写口 403 探针 + 无写入证据
-  （[`sec-g-f1-review.md`](./sec-g-f1-review.md) §10）。
+- **2026-12-02 时点状态：`OPEN`**（代码 `FIXED` / SEC 独立复评 `CONDITIONAL` / 当时未部署）。当时生产旧镜像 `sha256:1e01f243…`
+  仍为 fail-open，故当时不可关闭；关闭条件 = 部署修复镜像 + 生产双写口 403 探针 + 无写入证据
+  （[`sec-g-f1-review.md`](./sec-g-f1-review.md) §10）。该条件已于 2026-12-03 满足并关闭，见下方 2026-12-03 关闭条。
 - **2026-12-02 代码修复（未部署）**：`isMarketGrantEnabled()` 空值改 fail-closed（仅显式 `true|1|on|yes` 开启），
   五个 Grant 写路由在默认状态下返回 `403 FEATURE_DISABLED`，读路径与 Listing gate 不变；单测/tsc 证据见
   [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)。状态 `FIXED / PENDING SEC REVIEW`
@@ -210,7 +210,7 @@
 - 窗口回滚已执行（§6）；备份文件保留，可按 [`four-eye-window-plan-a-2026-12-02.md`](./four-eye-window-plan-a-2026-12-02.md) §4.2 重新开窗。
 - 本次不改代码、不重建镜像，无代码回滚项；镜像仍为 `sha256:1e01f243…`。
 - 夹具处置为单向：Listing 无 relist、Grant 已 `REVOKED`，不重开；审批/决策/审计按证据保留。
-- 后续卡：G-F1 部署验证（优先，代码已修复待部署）；可选“关窗双写口断言 + 夹具清理 CLI”运维改进卡。
+- 后续卡（2026-12-02 时点）：G-F1 部署验证（优先，代码已修复待部署）——已于 2026-12-03 由 AP-1 部署 + A 真人 SSO 补证完成并关闭（§9）；可选“关窗双写口断言 + 夹具清理 CLI”运维改进卡。
 
 ## 12. 关联文档
 
