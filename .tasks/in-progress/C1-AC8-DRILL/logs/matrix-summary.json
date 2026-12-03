@@ -1,0 +1,32 @@
+{
+  "note": "Host runner regex missed the ANSI reporter lines, so its first summary stored null counts. Counts below were read from the raw logs. Host exits are the Node 24 process exits. The three embedded-postgres suites were re-run in Linux after the host initdb failure; those counts are under linuxRerun.",
+  "host": {
+    "node": "v24.19.0",
+    "execPath": "C:\\Program Files\\nodejs\\node.exe",
+    "cwd": "governance",
+    "command": "node --import tsx --test <file> ; node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
+    "results": [
+      { "name": "g1b-endpoint-audience-registry", "exit": 0, "duration_ms": 1309, "tests": 11, "pass": 11, "fail": 0 },
+      { "name": "g1b-audit-input-bounds", "exit": 0, "duration_ms": 415, "tests": 10, "pass": 10, "fail": 0 },
+      { "name": "g1b-audit-denial-correlation", "exit": 0, "duration_ms": 502, "tests": 12, "pass": 12, "fail": 0 },
+      { "name": "g1b-o7-max-param-length", "exit": 0, "duration_ms": 527, "tests": 2, "pass": 2, "fail": 0 },
+      { "name": "g1b-hasroute-failclosed", "exit": 0, "duration_ms": 421, "tests": 4, "pass": 4, "fail": 0 },
+      { "name": "p17-rit-pep", "exit": 1, "duration_ms": 1864, "tests": 15, "pass": 0, "fail": 15, "cause": "embedded-postgres initdb UTF-8 rejection of the Windows account name" },
+      { "name": "p1-7b-bearer-rit", "exit": 1, "duration_ms": 2239, "tests": 17, "pass": 0, "fail": 17, "cause": "same initdb failure; assertions did not run" },
+      { "name": "p1-16-qms-mcp-http", "exit": 0, "duration_ms": 993, "tests": 19, "pass": 19, "fail": 0 },
+      { "name": "p1-runtime-resolve", "exit": 1, "duration_ms": 1738, "tests": 35, "pass": 0, "fail": 35, "cause": "same initdb failure; assertions did not run" },
+      { "name": "tsc", "exit": 0, "duration_ms": 3356 }
+    ]
+  },
+  "linuxRerun": {
+    "image": "node:22-slim",
+    "node": "v22.23.4",
+    "user": "node",
+    "log": "matrix-linux-pg.txt",
+    "results": [
+      { "name": "p17-rit-pep", "exit": 0, "tests": 15, "pass": 15, "fail": 0 },
+      { "name": "p1-7b-bearer-rit", "exit": 0, "tests": 17, "pass": 17, "fail": 0 },
+      { "name": "p1-runtime-resolve", "exit": 0, "tests": 35, "pass": 35, "fail": 0, "duration_ms": 25632 }
+    ]
+  }
+}

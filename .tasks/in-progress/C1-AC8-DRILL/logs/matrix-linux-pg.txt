@@ -1,0 +1,563 @@
+﻿image=node:22-slim
+node=v22.23.4
+user=node
+reason=host embedded-postgres initdb rejects this Windows account name (GBK bytes are not valid UTF-8). node:24-bookworm pull failed: docker mirror EOF. SONAME symlinks libpq.so.5 and the ICU libs were added inside the container volume because the published linux package had the versioned libraries without the SONAME links.
+command=node --import tsx --test test/p17-rit-pep.test.mjs ; test/p1-7b-bearer-rit.test.mjs ; test/p1-runtime-resolve.test.mjs
+
+TAP version 13
+# The files belonging to this database system will be owned by user "node".
+# This user must also own the server process.
+# The database cluster will be initialized with locale "C".
+# The default database encoding has accordingly been set to "SQL_ASCII".
+# The default text search configuration will be set to "english".
+# Data page checksums are enabled.
+# creating directory /work/.pgdata-test-p17-rit-pep-14 ... 
+# ok
+# creating subdirectories ... 
+# ok
+# selecting dynamic shared memory implementation ... 
+# posix
+# selecting default "max_connections" ... 
+# 100
+# selecting default "shared_buffers" ... 
+# 128MB
+# selecting default time zone ... 
+# Etc/UTC
+# creating configuration files ... 
+# ok
+# running bootstrap script ... 
+# ok
+# performing post-bootstrap initialization ... 
+# ok
+# syncing data to disk ... 
+# ok
+# Success. You can now start the database server using:
+#     '/work/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /work/.pgdata-test-p17-rit-pep-14 -l logfile start
+# 2026-12-03 07:30:27.809 UTC [57] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+# 2026-12-03 07:30:27.809 UTC [57] LOG:  listening on IPv6 address "::1", port 39123
+# 2026-12-03 07:30:27.809 UTC [57] LOG:  listening on IPv4 address "127.0.0.1", port 39123
+# 2026-12-03 07:30:27.815 UTC [57] LOG:  listening on Unix socket "/tmp/.s.PGSQL.39123"
+# 2026-12-03 07:30:27.842 UTC [63] LOG:  database system was shut down at 2026-12-03 07:30:24 UTC
+# 2026-12-03 07:30:27.872 UTC [57] LOG:  database system is ready to accept connections
+# Subtest: POST /runtime/identity/token issues a RIT for the enrolled node and audits it
+ok 1 - POST /runtime/identity/token issues a RIT for the enrolled node and audits it
+  ---
+  duration_ms: 15799.497319
+  type: 'test'
+  ...
+# Subtest: human admin cannot mint a RIT by default (admin JWT is not a runtime identity)
+ok 2 - human admin cannot mint a RIT by default (admin JWT is not a runtime identity)
+  ---
+  duration_ms: 5.402135
+  type: 'test'
+  ...
+# Subtest: GET /runtime/identity/keys publishes public keys only
+ok 3 - GET /runtime/identity/keys publishes public keys only
+  ---
+  duration_ms: 5.110313
+  type: 'test'
+  ...
+# Subtest: RI-08: admin JWT on the runtime tool gate is 401 RUNTIME_LEGACY_JWT_FORBIDDEN (default deny)
+ok 4 - RI-08: admin JWT on the runtime tool gate is 401 RUNTIME_LEGACY_JWT_FORBIDDEN (default deny)
+  ---
+  duration_ms: 8.939326
+  type: 'test'
+  ...
+# Subtest: RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audit writes
+ok 5 - RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audit writes
+  ---
+  duration_ms: 21.376783
+  type: 'test'
+  ...
+# Subtest: RI-09: authorized RIT tool call writes the six audit fields into decisions + erp_audit_event
+ok 6 - RI-09: authorized RIT tool call writes the six audit fields into decisions + erp_audit_event
+  ---
+  duration_ms: 24.213285
+  type: 'test'
+  ...
+# Subtest: RI-12: runtime audit storage unavailable fails the gateway check closed (503)
+ok 7 - RI-12: runtime audit storage unavailable fails the gateway check closed (503)
+  ---
+  duration_ms: 16.735244
+  type: 'test'
+  ...
+# Subtest: gateway MCP check accepts a valid RIT and writes runtime_audit_event
+ok 8 - gateway MCP check accepts a valid RIT and writes runtime_audit_event
+  ---
+  duration_ms: 10.122327
+  type: 'test'
+  ...
+# Subtest: RI-04: a tenant-b RIT cannot select tenant-a on the gateway check
+ok 9 - RI-04: a tenant-b RIT cannot select tenant-a on the gateway check
+  ---
+  duration_ms: 9.346444
+  type: 'test'
+  ...
+# Subtest: RI-03: a runtime-resolve token replayed at the gateway is rejected (audience mismatch)
+ok 10 - RI-03: a runtime-resolve token replayed at the gateway is rejected (audience mismatch)
+  ---
+  duration_ms: 8.911623
+  type: 'test'
+  ...
+# Subtest: RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP tool gate is rejected and audited
+ok 11 - RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP tool gate is rejected and audited
+  ---
+  duration_ms: 7.917331
+  type: 'test'
+  ...
+# Subtest: RI-05: revoked jti and stale epoch are rejected on the gateway check
+ok 12 - RI-05: revoked jti and stale epoch are rejected on the gateway check
+  ---
+  duration_ms: 19.181313
+  type: 'test'
+  ...
+# Subtest: enforce mode without any runtime identity is 401 RUNTIME_IDENTITY_REQUIRED
+ok 13 - enforce mode without any runtime identity is 401 RUNTIME_IDENTITY_REQUIRED
+  ---
+  duration_ms: 7.189956
+  type: 'test'
+  ...
+# Subtest: POST /runtime/identity/revoke: admin revokes a jti and a whole node (epoch+1)
+ok 14 - POST /runtime/identity/revoke: admin revokes a jti and a whole node (epoch+1)
+  ---
+  duration_ms: 18.531555
+  type: 'test'
+  ...
+# Subtest: non-admin cannot revoke; tenant admin is limited to its own tenant
+ok 15 - non-admin cannot revoke; tenant admin is limited to its own tenant
+  ---
+  duration_ms: 5.052021
+  type: 'test'
+  ...
+# 2026-12-03 07:30:33.885 UTC [57] LOG:  received fast shutdown request
+# 2026-12-03 07:30:33.889 UTC [57] LOG:  aborting any active transactions
+# 2026-12-03 07:30:33.890 UTC [57] LOG:  background worker "logical replication launcher" (PID 66) exited with exit code 1
+# 2026-12-03 07:30:33.890 UTC [61] LOG:  shutting down
+# 2026-12-03 07:30:33.893 UTC [61] LOG:  checkpoint starting: shutdown immediate
+# 2026-12-03 07:30:36.032 UTC [61] LOG:  checkpoint complete: wrote 1524 buffers (9.3%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.655 s, sync=1.450 s, total=2.142 s; sync files=1294, longest=0.004 s, average=0.002 s; distance=11368 kB, estimate=11368 kB; lsn=0/22657B8, redo lsn=0/22657B8
+# 2026-12-03 07:30:36.131 UTC [57] LOG:  database system is shut down
+1..15
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 24636.510075
+EXIT_p17:0
+TAP version 13
+# The files belonging to this database system will be owned by user "node".
+# This user must also own the server process.
+# The database cluster will be initialized with locale "C".
+# The default database encoding has accordingly been set to "SQL_ASCII".
+# The default text search configuration will be set to "english".
+# Data page checksums are enabled.
+# creating directory /work/.pgdata-test-p1-7b-bearer-rit-76 ... 
+# ok
+# creating subdirectories ... 
+# ok
+# selecting dynamic shared memory implementation ... posix
+# selecting default "max_connections" ... 
+# 100
+# selecting default "shared_buffers" ... 
+# 128MB
+# selecting default time zone ... 
+# Etc/UTC
+# creating configuration files ... 
+# ok
+# running bootstrap script ... 
+# ok
+# performing post-bootstrap initialization ... 
+# ok
+# syncing data to disk ... 
+# ok
+# Success. You can now start the database server using:
+#     '/work/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /work/.pgdata-test-p1-7b-bearer-rit-76 -l logfile start
+# 2026-12-03 07:30:51.436 UTC [119] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+# 2026-12-03 07:30:51.436 UTC [119] LOG:  listening on IPv6 address "::1", port 35449
+# 2026-12-03 07:30:51.436 UTC [119] LOG:  listening on IPv4 address "127.0.0.1", port 35449
+# 2026-12-03 07:30:51.441 UTC [119] LOG:  listening on Unix socket "/tmp/.s.PGSQL.35449"
+# 2026-12-03 07:30:51.463 UTC [125] LOG:  database system was shut down at 2026-12-03 07:30:48 UTC
+# 2026-12-03 07:30:51.493 UTC [119] LOG:  database system is ready to accept connections
+# Subtest: 纯 Bearer RIT（无 mTLS）：生产 onRequest 通过，stub PEP 收到 runtimeIdentity + runtimeBinding
+ok 1 - 纯 Bearer RIT（无 mTLS）：生产 onRequest 通过，stub PEP 收到 runtimeIdentity + runtimeBinding
+  ---
+  duration_ms: 18194.897796
+  type: 'test'
+  ...
+# Subtest: 纯 Bearer RIT 可到达真实生产路由（GET /api/v1/nodes 只返回本节点）
+ok 2 - 纯 Bearer RIT 可到达真实生产路由（GET /api/v1/nodes 只返回本节点）
+  ---
+  duration_ms: 4.868846
+  type: 'test'
+  ...
+# Subtest: G1-B/RI-03（生产装配）：aud=eaagp-runtime-resolve 的 RIT 打 /gateway/mcp/check → 受众门 401 AUDIENCE_MISMATCH，不进入路由
+ok 3 - G1-B/RI-03（生产装配）：aud=eaagp-runtime-resolve 的 RIT 打 /gateway/mcp/check → 受众门 401 AUDIENCE_MISMATCH，不进入路由
+  ---
+  duration_ms: 15.935671
+  type: 'test'
+  ...
+# Subtest: G1-B/AC2（生产装配）：aud=eaagp-gateway 的 RIT 打 resolve 端点 → 受众门 401 AUDIENCE_MISMATCH（默认 gateway 反向隔离）
+ok 4 - G1-B/AC2（生产装配）：aud=eaagp-gateway 的 RIT 打 resolve 端点 → 受众门 401 AUDIENCE_MISMATCH（默认 gateway 反向隔离）
+  ---
+  duration_ms: 4.137401
+  type: 'test'
+  ...
+# Subtest: G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校验——resolve 受众 RIT 打 /api/v1/nodes → 401
+ok 5 - G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校验——resolve 受众 RIT 打 /api/v1/nodes → 401
+  ---
+  duration_ms: 12.766141
+  type: 'test'
+  ...
+# Subtest: G1-OL/O-5（生产装配）：未路由受众拒绝审计按窗口限速，401 语义/错误形状不变
+ok 6 - G1-OL/O-5（生产装配）：未路由受众拒绝审计按窗口限速，401 语义/错误形状不变
+  ---
+  duration_ms: 65.911521
+  type: 'test'
+  ...
+# Subtest: 真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403
+ok 7 - 真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403
+  ---
+  duration_ms: 22.826213
+  type: 'test'
+  ...
+# Subtest: 真实 route-PEP（enforce）不因纯 Bearer RIT 放行：403 且拒绝落 authz_log
+ok 8 - 真实 route-PEP（enforce）不因纯 Bearer RIT 放行：403 且拒绝落 authz_log
+  ---
+  duration_ms: 10.726106
+  type: 'test'
+  ...
+# Subtest: 非法 RIT：篡改签名（签名字节真实改变）→ 401 RUNTIME_IDENTITY_INVALID，且不进入 handler
+ok 9 - 非法 RIT：篡改签名（签名字节真实改变）→ 401 RUNTIME_IDENTITY_INVALID，且不进入 handler
+  ---
+  duration_ms: 2.520768
+  type: 'test'
+  ...
+# Subtest: 非法 RIT：篡改 payload（扩展 exp 与 scope）但保留原签名 → 401 验签失败，且不进入 handler
+ok 10 - 非法 RIT：篡改 payload（扩展 exp 与 scope）但保留原签名 → 401 验签失败，且不进入 handler
+  ---
+  duration_ms: 2.1002
+  type: 'test'
+  ...
+# Subtest: 非法 RIT：未知 kid（非本部署密钥签发）→ 401 RUNTIME_KEY_UNKNOWN
+ok 11 - 非法 RIT：未知 kid（非本部署密钥签发）→ 401 RUNTIME_KEY_UNKNOWN
+  ---
+  duration_ms: 1.167625
+  type: 'test'
+  ...
+# Subtest: 非法 RIT：未登记 scope（签名有效）→ 401 RUNTIME_IDENTITY_INVALID（scope 属完整校验）
+ok 12 - 非法 RIT：未登记 scope（签名有效）→ 401 RUNTIME_IDENTITY_INVALID（scope 属完整校验）
+  ---
+  duration_ms: 1.281667
+  type: 'test'
+  ...
+# Subtest: 过期 RIT（签名有效）→ 401 RUNTIME_IDENTITY_EXPIRED
+ok 13 - 过期 RIT（签名有效）→ 401 RUNTIME_IDENTITY_EXPIRED
+  ---
+  duration_ms: 1.134405
+  type: 'test'
+  ...
+# Subtest: 已撤销 RIT（jti 黑名单）→ 401 RUNTIME_IDENTITY_REVOKED
+ok 14 - 已撤销 RIT（jti 黑名单）→ 401 RUNTIME_IDENTITY_REVOKED
+  ---
+  duration_ms: 7.319625
+  type: 'test'
+  ...
+# Subtest: 跨租户 RIT（签名有效但 tenant claim 与服务端 node 行不符）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH
+ok 15 - 跨租户 RIT（签名有效但 tenant claim 与服务端 node 行不符）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH
+  ---
+  duration_ms: 2.043523
+  type: 'test'
+  ...
+# Subtest: human token 行为不变：有效 human token 照旧通过 onRequest
+ok 16 - human token 行为不变：有效 human token 照旧通过 onRequest
+  ---
+  duration_ms: 5.311367
+  type: 'test'
+  ...
+# Subtest: human token 行为不变：非法 human token 仍 401 {error:"unauthorized"}
+ok 17 - human token 行为不变：非法 human token 仍 401 {error:"unauthorized"}
+  ---
+  duration_ms: 0.508593
+  type: 'test'
+  ...
+# 2026-12-03 07:31:00.115 UTC [119] LOG:  received fast shutdown request
+# 2026-12-03 07:31:00.118 UTC [119] LOG:  aborting any active transactions
+# 2026-12-03 07:31:00.120 UTC [119] LOG:  background worker "logical replication launcher" (PID 128) exited with exit code 1
+# 2026-12-03 07:31:00.120 UTC [123] LOG:  shutting down
+# 2026-12-03 07:31:00.122 UTC [123] LOG:  checkpoint starting: shutdown immediate
+# 2026-12-03 07:31:02.149 UTC [123] LOG:  checkpoint complete: wrote 1520 buffers (9.3%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.564 s, sync=1.430 s, total=2.029 s; sync files=1295, longest=0.007 s, average=0.002 s; distance=11399 kB, estimate=11399 kB; lsn=0/226D2F0, redo lsn=0/226D2F0
+# 2026-12-03 07:31:02.252 UTC [119] LOG:  database system is shut down
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 25560.702716
+EXIT_p1_7b:0
+TAP version 13
+# The files belonging to this database system will be owned by user "node".
+# This user must also own the server process.
+# The database cluster will be initialized with locale "C".
+# The default database encoding has accordingly been set to "SQL_ASCII".
+# The default text search configuration will be set to "english".
+# Data page checksums are enabled.
+# creating directory /work/.pgdata-test-p1-5-resolve-138 ... 
+# ok
+# creating subdirectories ... 
+# ok
+# selecting dynamic shared memory implementation ... posix
+# selecting default "max_connections" ... 
+# 100
+# selecting default "shared_buffers" ... 
+# 128MB
+# selecting default time zone ... 
+# Etc/UTC
+# creating configuration files ... 
+# ok
+# running bootstrap script ... 
+# ok
+# performing post-bootstrap initialization ... 
+# ok
+# syncing data to disk ... 
+# ok
+# Success. You can now start the database server using:
+#     '/work/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /work/.pgdata-test-p1-5-resolve-138 -l logfile start
+# 2026-12-03 07:31:16.115 UTC [179] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+# 2026-12-03 07:31:16.115 UTC [179] LOG:  listening on IPv6 address "::1", port 40913
+# 2026-12-03 07:31:16.115 UTC [179] LOG:  listening on IPv4 address "127.0.0.1", port 40913
+# 2026-12-03 07:31:16.121 UTC [179] LOG:  listening on Unix socket "/tmp/.s.PGSQL.40913"
+# 2026-12-03 07:31:16.139 UTC [185] LOG:  database system was shut down at 2026-12-03 07:31:13 UTC
+# 2026-12-03 07:31:16.164 UTC [179] LOG:  database system is ready to accept connections
+# Subtest: Runtime Resolve 正向：10 检查点全通过 → REFERENCE 结果含来源/版本/digest + Decision + Audit
+ok 1 - Runtime Resolve 正向：10 检查点全通过 → REFERENCE 结果含来源/版本/digest + Decision + Audit
+  ---
+  duration_ms: 17541.244349
+  type: 'test'
+  ...
+# Subtest: P1-15 Runtime Resolve adopt：使用 adopt build 的 datasetId/providerRef，校验来源/版本/digest
+ok 2 - P1-15 Runtime Resolve adopt：使用 adopt build 的 datasetId/providerRef，校验来源/版本/digest
+  ---
+  duration_ms: 25.856553
+  type: 'test'
+  ...
+# Subtest: Runtime Resolve 正向：CONTEXT_RESOLVE → Provider ACL + 来源/digest + context.resolve Decision
+ok 3 - Runtime Resolve 正向：CONTEXT_RESOLVE → Provider ACL + 来源/digest + context.resolve Decision
+  ---
+  duration_ms: 12.459888
+  type: 'test'
+  ...
+# Subtest: P1：无 RIT → 401 RUNTIME_IDENTITY_REQUIRED（不返回任何内容）
+ok 4 - P1：无 RIT → 401 RUNTIME_IDENTITY_REQUIRED（不返回任何内容）
+  ---
+  duration_ms: 3.683734
+  type: 'test'
+  ...
+# Subtest: HTTP P1：无凭据 → 401 RUNTIME_IDENTITY_REQUIRED（不返回 CHUNK）
+ok 5 - HTTP P1：无凭据 → 401 RUNTIME_IDENTITY_REQUIRED（不返回 CHUNK）
+  ---
+  duration_ms: 3.407052
+  type: 'test'
+  ...
+# Subtest: HTTP P1：human admin JWT 不是运行身份 → 401 RUNTIME_LEGACY_JWT_FORBIDDEN + DENY 审计
+ok 6 - HTTP P1：human admin JWT 不是运行身份 → 401 RUNTIME_LEGACY_JWT_FORBIDDEN + DENY 审计
+  ---
+  duration_ms: 4.372373
+  type: 'test'
+  ...
+# Subtest: HTTP P1：错误 audience 的合法 RIT → 401 RUNTIME_IDENTITY_AUDIENCE_MISMATCH（enforce 口径）
+ok 7 - HTTP P1：错误 audience 的合法 RIT → 401 RUNTIME_IDENTITY_AUDIENCE_MISMATCH（enforce 口径）
+  ---
+  duration_ms: 9.472448
+  type: 'test'
+  ...
+# Subtest: HTTP P1：错误 scope 的合法 RIT → 403 RUNTIME_IDENTITY_SCOPE_DENIED（enforce 口径）
+ok 8 - HTTP P1：错误 scope 的合法 RIT → 403 RUNTIME_IDENTITY_SCOPE_DENIED（enforce 口径）
+  ---
+  duration_ms: 7.844073
+  type: 'test'
+  ...
+# Subtest: HTTP P1：跨租户 RIT（node-b / tenant-b）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH（enforce 口径）
+ok 9 - HTTP P1：跨租户 RIT（node-b / tenant-b）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH（enforce 口径）
+  ---
+  duration_ms: 8.639128
+  type: 'test'
+  ...
+# Subtest: G2/AC4（G1-B）：shadow 只折叠响应、不折叠审计——受众拒绝留下可辨识 DENY（AUDIENCE_MISMATCH + shadowFolded）
+ok 10 - G2/AC4（G1-B）：shadow 只折叠响应、不折叠审计——受众拒绝留下可辨识 DENY（AUDIENCE_MISMATCH + shadowFolded）
+  ---
+  duration_ms: 9.453506
+  type: 'test'
+  ...
+# Subtest: AC1（G1-B）：无 mTLS、仅 Bearer RIT（aud=eaagp-runtime-resolve）→ 生产受众门放行，POST /api/v1/runtime/resolve 200
+ok 11 - AC1（G1-B）：无 mTLS、仅 Bearer RIT（aud=eaagp-runtime-resolve）→ 生产受众门放行，POST /api/v1/runtime/resolve 200
+  ---
+  duration_ms: 18.05773
+  type: 'test'
+  ...
+# Subtest: AC2（G1-B）：aud=eaagp-gateway 的合法 RIT 打 resolve → 受众门 401 AUDIENCE_MISMATCH，且 DENY 审计可辨
+ok 12 - AC2（G1-B）：aud=eaagp-gateway 的合法 RIT 打 resolve → 受众门 401 AUDIENCE_MISMATCH，且 DENY 审计可辨
+  ---
+  duration_ms: 7.374018
+  type: 'test'
+  ...
+# Subtest: R2（G1-B）：百分号编码变体 /api/v1/runtime/%72esolve 经路由器解码到 resolve → 受众门仍选 resolve 受众（200）
+ok 13 - R2（G1-B）：百分号编码变体 /api/v1/runtime/%72esolve 经路由器解码到 resolve → 受众门仍选 resolve 受众（200）
+  ---
+  duration_ms: 12.376578
+  type: 'test'
+  ...
+# Subtest: R2（G1-B）：尾斜杠变体（Fastify 默认 404）不得获得 resolve 受众——方向为 fail-closed
+ok 14 - R2（G1-B）：尾斜杠变体（Fastify 默认 404）不得获得 resolve 受众——方向为 fail-closed
+  ---
+  duration_ms: 6.985402
+  type: 'test'
+  ...
+# Subtest: P4：请求不在 Manifest 的 assetVersionId → 409 RT_ENTRY_VERSION_MISMATCH，且不触达 Provider
+ok 15 - P4：请求不在 Manifest 的 assetVersionId → 409 RT_ENTRY_VERSION_MISMATCH，且不触达 Provider
+  ---
+  duration_ms: 9.821382
+  type: 'test'
+  ...
+# Subtest: P4：请求一个不在会话内的 Entry → 409 RT_ENTRY_NOT_IN_SESSION；indexBuildId 漂移 → RT_ENTRY_VERSION_MISMATCH
+ok 16 - P4：请求一个不在会话内的 Entry → 409 RT_ENTRY_NOT_IN_SESSION；indexBuildId 漂移 → RT_ENTRY_VERSION_MISMATCH
+  ---
+  duration_ms: 16.547728
+  type: 'test'
+  ...
+# Subtest: P8：PDP DENY → 403 KNOWLEDGE_ACCESS_DENIED，Decision/Audit 各 1 行 DENY，响应无 chunk
+ok 17 - P8：PDP DENY → 403 KNOWLEDGE_ACCESS_DENIED，Decision/Audit 各 1 行 DENY，响应无 chunk
+  ---
+  duration_ms: 15.278347
+  type: 'test'
+  ...
+# Subtest: P8：CONTEXT PDP DENY → 403 CONTEXT_RESOLVE_DENIED
+ok 18 - P8：CONTEXT PDP DENY → 403 CONTEXT_RESOLVE_DENIED
+  ---
+  duration_ms: 17.192593
+  type: 'test'
+  ...
+# Subtest: P9：Provider 返回与环境不符的 chunk → 502 RT_PROVIDER_RESULT_MISMATCH（整批丢弃 + DENY 审计）
+ok 19 - P9：Provider 返回与环境不符的 chunk → 502 RT_PROVIDER_RESULT_MISMATCH（整批丢弃 + DENY 审计）
+  ---
+  duration_ms: 11.73679
+  type: 'test'
+  ...
+# Subtest: P9：超 topK 结果 → 502 RT_PROVIDER_RESULT_INVALID
+ok 20 - P9：超 topK 结果 → 502 RT_PROVIDER_RESULT_INVALID
+  ---
+  duration_ms: 11.047922
+  type: 'test'
+  ...
+# Subtest: P9：required + Provider 不可用 → 503 KNOWLEDGE_PROVIDER_UNAVAILABLE；optional → 200 dataComplete:false + limitation
+ok 21 - P9：required + Provider 不可用 → 503 KNOWLEDGE_PROVIDER_UNAVAILABLE；optional → 200 dataComplete:false + limitation
+  ---
+  duration_ms: 29.722659
+  type: 'test'
+  ...
+# Subtest: P9：Provider ACL 全部拒绝 + required → 403 KNOWLEDGE_PROVIDER_DENIED
+ok 22 - P9：Provider ACL 全部拒绝 + required → 403 KNOWLEDGE_PROVIDER_DENIED
+  ---
+  duration_ms: 10.757967
+  type: 'test'
+  ...
+# Subtest: P2：会话状态不允许解析 → 409 RT_SESSION_NOT_ACTIVE
+ok 23 - P2：会话状态不允许解析 → 409 RT_SESSION_NOT_ACTIVE
+  ---
+  duration_ms: 10.327206
+  type: 'test'
+  ...
+# Subtest: P3：Lease 过期 → 403 RT_LEASE_EXPIRED；revocationEpoch 落后 → 403 RT_REVOCATION_EPOCH_STALE
+ok 24 - P3：Lease 过期 → 403 RT_LEASE_EXPIRED；revocationEpoch 落后 → 403 RT_REVOCATION_EPOCH_STALE
+  ---
+  duration_ms: 21.974417
+  type: 'test'
+  ...
+# Subtest: 跨租户：RIT 租户与会话不一致 → 403（不返回内容）；索引构建租户漂移 → 409 KNOWLEDGE_TENANT_MISMATCH
+ok 25 - 跨租户：RIT 租户与会话不一致 → 403（不返回内容）；索引构建租户漂移 → 409 KNOWLEDGE_TENANT_MISMATCH
+  ---
+  duration_ms: 24.690651
+  type: 'test'
+  ...
+# Subtest: 构建/版本在会话内废弃 → 下次 Resolve 在 P9 拒绝（不回落旧内容）
+ok 26 - 构建/版本在会话内废弃 → 下次 Resolve 在 P9 拒绝（不回落旧内容）
+  ---
+  duration_ms: 15.265326
+  type: 'test'
+  ...
+# Subtest: CONTEXT：未绑定资产的 Provider → 409 CONTEXT_PROVIDER_ASSET_UNBOUND（fail-closed）
+ok 27 - CONTEXT：未绑定资产的 Provider → 409 CONTEXT_PROVIDER_ASSET_UNBOUND（fail-closed）
+  ---
+  duration_ms: 21.0188
+  type: 'test'
+  ...
+# [knowledge-relevance-gate] {"event":"KNOWLEDGE_RELEVANCE_CONFIG_INVALID","level":"WARN","surface":"runtime-resolve","tenantId":"tenant-a","policyVersion":"d1-3-test-v1","invalidConfig":["MIN_SCORE_NOT_IN_0_1"],"impact":"relevance gate falls back to fail-safe (gate off or threshold 0); low-score evidence may be returned without threshold filtering, and refusals may be suppressed","hints":["KNOWLEDGE_RELEVANCE_MIN_SCORE is not a number in [0,1]; the threshold fell back to 0 and threshold filtering is NOT applied (fail-safe). Fix the env value or unset it."]}
+# Subtest: D1-3 默认关闭：低分命中仍按原样返回（refusal=null，relevance 回显 gate=off/候选得分）
+ok 28 - D1-3 默认关闭：低分命中仍按原样返回（refusal=null，relevance 回显 gate=off/候选得分）
+  ---
+  duration_ms: 20.760971
+  type: 'test'
+  ...
+# Subtest: D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略版本/阈值/得分/来源元数据）且不返回正文
+ok 29 - D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略版本/阈值/得分/来源元数据）且不返回正文
+  ---
+  duration_ms: 20.457464
+  type: 'test'
+  ...
+# Subtest: D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤低分但保留来源/版本/digest）
+ok 30 - D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤低分但保留来源/版本/digest）
+  ---
+  duration_ms: 12.995696
+  type: 'test'
+  ...
+# Subtest: D1-3 阈值边界：score == threshold 通过；score 略低于 threshold 拒答
+ok 31 - D1-3 阈值边界：score == threshold 通过；score 略低于 threshold 拒答
+  ---
+  duration_ms: 22.208522
+  type: 'test'
+  ...
+# Subtest: D1-3 无证据拒答：Provider 返回 0 条 → NO_EVIDENCE（门关闭也拒答），审计记录策略版本
+ok 32 - D1-3 无证据拒答：Provider 返回 0 条 → NO_EVIDENCE（门关闭也拒答），审计记录策略版本
+  ---
+  duration_ms: 11.427695
+  type: 'test'
+  ...
+# Subtest: D1-3 租户范围：门只对白名单租户生效；其他租户保持原行为（不全局开启）
+ok 33 - D1-3 租户范围：门只对白名单租户生效；其他租户保持原行为（不全局开启）
+  ---
+  duration_ms: 11.929959
+  type: 'test'
+  ...
+# Subtest: D1-3 无分数 fail-closed：阈值生效但 Provider 未给 score → SCORE_UNAVAILABLE
+ok 34 - D1-3 无分数 fail-closed：阈值生效但 Provider 未给 score → SCORE_UNAVAILABLE
+  ---
+  duration_ms: 12.339445
+  type: 'test'
+  ...
+# Subtest: 请求结构：schemaVersion/kind/indexBuildId/topK 非法 → 422 RT_REQUEST_INVALID（不触达 Provider/Session）
+ok 35 - 请求结构：schemaVersion/kind/indexBuildId/topK 非法 → 422 RT_REQUEST_INVALID（不触达 Provider/Session）
+  ---
+  duration_ms: 1.624422
+  type: 'test'
+  ...
+# 2026-12-03 07:31:24.150 UTC [179] LOG:  received fast shutdown request
+# 2026-12-03 07:31:24.154 UTC [179] LOG:  aborting any active transactions
+# 2026-12-03 07:31:24.155 UTC [179] LOG:  background worker "logical replication launcher" (PID 188) exited with exit code 1
+# 2026-12-03 07:31:24.155 UTC [183] LOG:  shutting down
+# 2026-12-03 07:31:24.158 UTC [183] LOG:  checkpoint starting: shutdown immediate
+# 2026-12-03 07:31:27.510 UTC [183] LOG:  checkpoint complete: wrote 1678 buffers (10.2%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=1.006 s, sync=2.294 s, total=3.355 s; sync files=1300, longest=0.011 s, average=0.002 s; distance=11656 kB, estimate=11656 kB; lsn=0/22AD8F8, redo lsn=0/22AD8F8
+# 2026-12-03 07:31:27.713 UTC [179] LOG:  database system is shut down
+1..35
+# tests 35
+# suites 0
+# pass 35
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 25632.735411
+EXIT_resolve:0

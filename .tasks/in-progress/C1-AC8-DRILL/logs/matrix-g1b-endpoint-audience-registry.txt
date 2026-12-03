@@ -1,0 +1,27 @@
+# test/g1b-endpoint-audience-registry.test.mjs
+# exit=0 signal= duration_ms=1309
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:3516) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:39676) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32m✔ G1-B registry：resolve 端点显式登记为 eaagp-runtime-resolve，其余运行侧端点登记为 eaagp-gateway [90m(1.3058ms)[39m[39m
+[32m✔ G1-B default：未登记端点（含前缀 / 方法不匹配）一律默认 eaagp-gateway，且只返回单值受众 [90m(0.1828ms)[39m[39m
+[32m✔ G1-B normalization：query / fragment 被剥离；尾斜杠 / `//` / 编码 / 反斜杠 / 控制字符一律不归一 [90m(0.2189ms)[39m[39m
+[32m✔ G1-B drift：声明与注册表逐条一致时启动断言通过（含 Fastify 路由存在性校验） [90m(101.2838ms)[39m[39m
+[32m✔ G1-B drift：缺少路由声明 → 启动失败（missing） [90m(0.4584ms)[39m[39m
+[32m✔ G1-B drift：注册表多出未声明端点 → 启动失败（extra） [90m(0.2039ms)[39m[39m
+[32m✔ G1-B drift：路由声明的受众与注册表不一致 → 启动失败 [90m(0.144ms)[39m[39m
+[32m✔ G1-B drift：注册表有条目但 app 上无对应 Fastify 路由 → 启动失败 [90m(1.4058ms)[39m[39m
+[32m✔ G1-B drift：注册表只有默认受众（resolve 缺失）→ 启动失败 [90m(0.2339ms)[39m[39m
+[32m✔ G1-B declaration：同端点双受众 / 同 id 双路径 / 非法路径 / 非法受众 → 抛错 [90m(0.5893ms)[39m[39m
+[32m✔ G1-B declaration：重复声明同一端点同受众是幂等的（生产装配多次 build 不误报） [90m(0.1308ms)[39m[39m
+[34mℹ tests 11[39m
+[34mℹ suites 0[39m
+[34mℹ pass 11[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 1212.7002[39m

@@ -1,0 +1,262 @@
+# test/p17-rit-pep.test.mjs
+# exit=1 signal= duration_ms=1864
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:7380) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34652) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+[STDERR] 2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+
+[STDERR] child process exited with exit code 1
+
+[STDERR] initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+
+[31m✖ POST /runtime/identity/token issues a RIT for the enrolled node and audits it [90m(1295.7239ms)[39m[39m
+[31m✖ human admin cannot mint a RIT by default (admin JWT is not a runtime identity) [90m(0.9822ms)[39m[39m
+[31m✖ GET /runtime/identity/keys publishes public keys only [90m(0.1073ms)[39m[39m
+[31m✖ RI-08: admin JWT on the runtime tool gate is 401 RUNTIME_LEGACY_JWT_FORBIDDEN (default deny) [90m(0.0424ms)[39m[39m
+[31m✖ RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audit writes [90m(0.0602ms)[39m[39m
+[31m✖ RI-09: authorized RIT tool call writes the six audit fields into decisions + erp_audit_event [90m(0.037ms)[39m[39m
+[31m✖ RI-12: runtime audit storage unavailable fails the gateway check closed (503) [90m(0.0316ms)[39m[39m
+[31m✖ gateway MCP check accepts a valid RIT and writes runtime_audit_event [90m(0.0375ms)[39m[39m
+[31m✖ RI-04: a tenant-b RIT cannot select tenant-a on the gateway check [90m(0.047ms)[39m[39m
+[31m✖ RI-03: a runtime-resolve token replayed at the gateway is rejected (audience mismatch) [90m(0.0528ms)[39m[39m
+[31m✖ RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP tool gate is rejected and audited [90m(0.0238ms)[39m[39m
+[31m✖ RI-05: revoked jti and stale epoch are rejected on the gateway check [90m(0.0405ms)[39m[39m
+[31m✖ enforce mode without any runtime identity is 401 RUNTIME_IDENTITY_REQUIRED [90m(0.0322ms)[39m[39m
+[31m✖ POST /runtime/identity/revoke: admin revokes a jti and a whole node (epoch+1) [90m(0.0277ms)[39m[39m
+[31m✖ non-admin cannot revoke; tenant admin is limited to its own tenant [90m(0.0181ms)[39m[39m
+[34mℹ tests 15[39m
+[34mℹ suites 0[39m
+[34mℹ pass 0[39m
+[34mℹ fail 15[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 1773.965[39m
+
+[31m✖ failing tests:[39m
+
+test at test\p17-rit-pep.test.mjs:170:1
+[31m✖ POST /runtime/identity/token issues a RIT for the enrolled node and audits it [90m(1295.7239ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:205:1
+[31m✖ human admin cannot mint a RIT by default (admin JWT is not a runtime identity) [90m(0.9822ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:224:1
+[31m✖ GET /runtime/identity/keys publishes public keys only [90m(0.1073ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:244:1
+[31m✖ RI-08: admin JWT on the runtime tool gate is 401 RUNTIME_LEGACY_JWT_FORBIDDEN (default deny) [90m(0.0424ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:267:1
+[31m✖ RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audit writes [90m(0.0602ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:293:1
+[31m✖ RI-09: authorized RIT tool call writes the six audit fields into decisions + erp_audit_event [90m(0.037ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:341:1
+[31m✖ RI-12: runtime audit storage unavailable fails the gateway check closed (503) [90m(0.0316ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:364:1
+[31m✖ gateway MCP check accepts a valid RIT and writes runtime_audit_event [90m(0.0375ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:390:1
+[31m✖ RI-04: a tenant-b RIT cannot select tenant-a on the gateway check [90m(0.047ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:411:1
+[31m✖ RI-03: a runtime-resolve token replayed at the gateway is rejected (audience mismatch) [90m(0.0528ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:435:1
+[31m✖ RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP tool gate is rejected and audited [90m(0.0238ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:467:1
+[31m✖ RI-05: revoked jti and stale epoch are rejected on the gateway check [90m(0.0405ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:506:1
+[31m✖ enforce mode without any runtime identity is 401 RUNTIME_IDENTITY_REQUIRED [90m(0.0322ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:522:1
+[31m✖ POST /runtime/identity/revoke: admin revokes a jti and a whole node (epoch+1) [90m(0.0277ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p17-rit-pep.test.mjs:559:1
+[31m✖ non-admin cannot revoke; tenant admin is limited to its own tenant [90m(0.0181ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:32.078 CST [15988] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p17-rit-pep-34652"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m

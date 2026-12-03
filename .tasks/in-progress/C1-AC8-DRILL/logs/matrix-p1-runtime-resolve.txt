@@ -1,0 +1,521 @@
+# test/p1-runtime-resolve.test.mjs
+# exit=1 signal= duration_ms=1738
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:8904) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:7552) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+[STDERR] 2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+
+[STDERR] child process exited with exit code 1
+initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+
+[31m✖ Runtime Resolve 正向：10 检查点全通过 → REFERENCE 结果含来源/版本/digest + Decision + Audit [90m(1043.8092ms)[39m[39m
+[31m✖ P1-15 Runtime Resolve adopt：使用 adopt build 的 datasetId/providerRef，校验来源/版本/digest [90m(0.5599ms)[39m[39m
+[31m✖ Runtime Resolve 正向：CONTEXT_RESOLVE → Provider ACL + 来源/digest + context.resolve Decision [90m(0.0867ms)[39m[39m
+[31m✖ P1：无 RIT → 401 RUNTIME_IDENTITY_REQUIRED（不返回任何内容） [90m(0.0317ms)[39m[39m
+[31m✖ HTTP P1：无凭据 → 401 RUNTIME_IDENTITY_REQUIRED（不返回 CHUNK） [90m(0.0381ms)[39m[39m
+[31m✖ HTTP P1：human admin JWT 不是运行身份 → 401 RUNTIME_LEGACY_JWT_FORBIDDEN + DENY 审计 [90m(0.0307ms)[39m[39m
+[31m✖ HTTP P1：错误 audience 的合法 RIT → 401 RUNTIME_IDENTITY_AUDIENCE_MISMATCH（enforce 口径） [90m(0.0356ms)[39m[39m
+[31m✖ HTTP P1：错误 scope 的合法 RIT → 403 RUNTIME_IDENTITY_SCOPE_DENIED（enforce 口径） [90m(0.0263ms)[39m[39m
+[31m✖ HTTP P1：跨租户 RIT（node-b / tenant-b）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH（enforce 口径） [90m(0.0499ms)[39m[39m
+[31m✖ G2/AC4（G1-B）：shadow 只折叠响应、不折叠审计——受众拒绝留下可辨识 DENY（AUDIENCE_MISMATCH + shadowFolded） [90m(0.0401ms)[39m[39m
+[31m✖ AC1（G1-B）：无 mTLS、仅 Bearer RIT（aud=eaagp-runtime-resolve）→ 生产受众门放行，POST /api/v1/runtime/resolve 200 [90m(0.0194ms)[39m[39m
+[31m✖ AC2（G1-B）：aud=eaagp-gateway 的合法 RIT 打 resolve → 受众门 401 AUDIENCE_MISMATCH，且 DENY 审计可辨 [90m(0.0179ms)[39m[39m
+[31m✖ R2（G1-B）：百分号编码变体 /api/v1/runtime/%72esolve 经路由器解码到 resolve → 受众门仍选 resolve 受众（200） [90m(0.0247ms)[39m[39m
+[31m✖ R2（G1-B）：尾斜杠变体（Fastify 默认 404）不得获得 resolve 受众——方向为 fail-closed [90m(0.0164ms)[39m[39m
+[31m✖ P4：请求不在 Manifest 的 assetVersionId → 409 RT_ENTRY_VERSION_MISMATCH，且不触达 Provider [90m(0.0144ms)[39m[39m
+[31m✖ P4：请求一个不在会话内的 Entry → 409 RT_ENTRY_NOT_IN_SESSION；indexBuildId 漂移 → RT_ENTRY_VERSION_MISMATCH [90m(0.0225ms)[39m[39m
+[31m✖ P8：PDP DENY → 403 KNOWLEDGE_ACCESS_DENIED，Decision/Audit 各 1 行 DENY，响应无 chunk [90m(0.0185ms)[39m[39m
+[31m✖ P8：CONTEXT PDP DENY → 403 CONTEXT_RESOLVE_DENIED [90m(0.0146ms)[39m[39m
+[31m✖ P9：Provider 返回与环境不符的 chunk → 502 RT_PROVIDER_RESULT_MISMATCH（整批丢弃 + DENY 审计） [90m(0.0147ms)[39m[39m
+[31m✖ P9：超 topK 结果 → 502 RT_PROVIDER_RESULT_INVALID [90m(0.014ms)[39m[39m
+[31m✖ P9：required + Provider 不可用 → 503 KNOWLEDGE_PROVIDER_UNAVAILABLE；optional → 200 dataComplete:false + limitation [90m(0.014ms)[39m[39m
+[31m✖ P9：Provider ACL 全部拒绝 + required → 403 KNOWLEDGE_PROVIDER_DENIED [90m(0.0154ms)[39m[39m
+[31m✖ P2：会话状态不允许解析 → 409 RT_SESSION_NOT_ACTIVE [90m(0.0147ms)[39m[39m
+[31m✖ P3：Lease 过期 → 403 RT_LEASE_EXPIRED；revocationEpoch 落后 → 403 RT_REVOCATION_EPOCH_STALE [90m(0.019ms)[39m[39m
+[31m✖ 跨租户：RIT 租户与会话不一致 → 403（不返回内容）；索引构建租户漂移 → 409 KNOWLEDGE_TENANT_MISMATCH [90m(0.0182ms)[39m[39m
+[31m✖ 构建/版本在会话内废弃 → 下次 Resolve 在 P9 拒绝（不回落旧内容） [90m(0.017ms)[39m[39m
+[31m✖ CONTEXT：未绑定资产的 Provider → 409 CONTEXT_PROVIDER_ASSET_UNBOUND（fail-closed） [90m(0.0142ms)[39m[39m
+[31m✖ D1-3 默认关闭：低分命中仍按原样返回（refusal=null，relevance 回显 gate=off/候选得分） [90m(0.0138ms)[39m[39m
+[31m✖ D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略版本/阈值/得分/来源元数据）且不返回正文 [90m(0.0141ms)[39m[39m
+[31m✖ D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤低分但保留来源/版本/digest） [90m(0.014ms)[39m[39m
+[31m✖ D1-3 阈值边界：score == threshold 通过；score 略低于 threshold 拒答 [90m(0.0145ms)[39m[39m
+[31m✖ D1-3 无证据拒答：Provider 返回 0 条 → NO_EVIDENCE（门关闭也拒答），审计记录策略版本 [90m(0.0186ms)[39m[39m
+[31m✖ D1-3 租户范围：门只对白名单租户生效；其他租户保持原行为（不全局开启） [90m(0.0159ms)[39m[39m
+[31m✖ D1-3 无分数 fail-closed：阈值生效但 Provider 未给 score → SCORE_UNAVAILABLE [90m(0.0157ms)[39m[39m
+[31m✖ 请求结构：schemaVersion/kind/indexBuildId/topK 非法 → 422 RT_REQUEST_INVALID（不触达 Provider/Session） [90m(0.0158ms)[39m[39m
+[34mℹ tests 35[39m
+[34mℹ suites 0[39m
+[34mℹ pass 0[39m
+[34mℹ fail 35[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 1646.5829[39m
+
+[31m✖ failing tests:[39m
+
+test at test\p1-runtime-resolve.test.mjs:621:1
+[31m✖ Runtime Resolve 正向：10 检查点全通过 → REFERENCE 结果含来源/版本/digest + Decision + Audit [90m(1043.8092ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:681:1
+[31m✖ P1-15 Runtime Resolve adopt：使用 adopt build 的 datasetId/providerRef，校验来源/版本/digest [90m(0.5599ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:726:1
+[31m✖ Runtime Resolve 正向：CONTEXT_RESOLVE → Provider ACL + 来源/digest + context.resolve Decision [90m(0.0867ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:755:1
+[31m✖ P1：无 RIT → 401 RUNTIME_IDENTITY_REQUIRED（不返回任何内容） [90m(0.0317ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:804:1
+[31m✖ HTTP P1：无凭据 → 401 RUNTIME_IDENTITY_REQUIRED（不返回 CHUNK） [90m(0.0381ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:813:1
+[31m✖ HTTP P1：human admin JWT 不是运行身份 → 401 RUNTIME_LEGACY_JWT_FORBIDDEN + DENY 审计 [90m(0.0307ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:834:1
+[31m✖ HTTP P1：错误 audience 的合法 RIT → 401 RUNTIME_IDENTITY_AUDIENCE_MISMATCH（enforce 口径） [90m(0.0356ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:842:1
+[31m✖ HTTP P1：错误 scope 的合法 RIT → 403 RUNTIME_IDENTITY_SCOPE_DENIED（enforce 口径） [90m(0.0263ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:850:1
+[31m✖ HTTP P1：跨租户 RIT（node-b / tenant-b）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH（enforce 口径） [90m(0.0499ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:858:1
+[31m✖ G2/AC4（G1-B）：shadow 只折叠响应、不折叠审计——受众拒绝留下可辨识 DENY（AUDIENCE_MISMATCH + shadowFolded） [90m(0.0401ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:904:1
+[31m✖ AC1（G1-B）：无 mTLS、仅 Bearer RIT（aud=eaagp-runtime-resolve）→ 生产受众门放行，POST /api/v1/runtime/resolve 200 [90m(0.0194ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:924:1
+[31m✖ AC2（G1-B）：aud=eaagp-gateway 的合法 RIT 打 resolve → 受众门 401 AUDIENCE_MISMATCH，且 DENY 审计可辨 [90m(0.0179ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:954:1
+[31m✖ R2（G1-B）：百分号编码变体 /api/v1/runtime/%72esolve 经路由器解码到 resolve → 受众门仍选 resolve 受众（200） [90m(0.0247ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:969:1
+[31m✖ R2（G1-B）：尾斜杠变体（Fastify 默认 404）不得获得 resolve 受众——方向为 fail-closed [90m(0.0164ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:984:1
+[31m✖ P4：请求不在 Manifest 的 assetVersionId → 409 RT_ENTRY_VERSION_MISMATCH，且不触达 Provider [90m(0.0144ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:999:1
+[31m✖ P4：请求一个不在会话内的 Entry → 409 RT_ENTRY_NOT_IN_SESSION；indexBuildId 漂移 → RT_ENTRY_VERSION_MISMATCH [90m(0.0225ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1017:1
+[31m✖ P8：PDP DENY → 403 KNOWLEDGE_ACCESS_DENIED，Decision/Audit 各 1 行 DENY，响应无 chunk [90m(0.0185ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1049:1
+[31m✖ P8：CONTEXT PDP DENY → 403 CONTEXT_RESOLVE_DENIED [90m(0.0146ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1067:1
+[31m✖ P9：Provider 返回与环境不符的 chunk → 502 RT_PROVIDER_RESULT_MISMATCH（整批丢弃 + DENY 审计） [90m(0.0147ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1091:1
+[31m✖ P9：超 topK 结果 → 502 RT_PROVIDER_RESULT_INVALID [90m(0.014ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1106:1
+[31m✖ P9：required + Provider 不可用 → 503 KNOWLEDGE_PROVIDER_UNAVAILABLE；optional → 200 dataComplete:false + limitation [90m(0.014ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1137:1
+[31m✖ P9：Provider ACL 全部拒绝 + required → 403 KNOWLEDGE_PROVIDER_DENIED [90m(0.0154ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1152:1
+[31m✖ P2：会话状态不允许解析 → 409 RT_SESSION_NOT_ACTIVE [90m(0.0147ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1165:1
+[31m✖ P3：Lease 过期 → 403 RT_LEASE_EXPIRED；revocationEpoch 落后 → 403 RT_REVOCATION_EPOCH_STALE [90m(0.019ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1191:1
+[31m✖ 跨租户：RIT 租户与会话不一致 → 403（不返回内容）；索引构建租户漂移 → 409 KNOWLEDGE_TENANT_MISMATCH [90m(0.0182ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1210:1
+[31m✖ 构建/版本在会话内废弃 → 下次 Resolve 在 P9 拒绝（不回落旧内容） [90m(0.017ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1226:1
+[31m✖ CONTEXT：未绑定资产的 Provider → 409 CONTEXT_PROVIDER_ASSET_UNBOUND（fail-closed） [90m(0.0142ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1271:1
+[31m✖ D1-3 默认关闭：低分命中仍按原样返回（refusal=null，relevance 回显 gate=off/候选得分） [90m(0.0138ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1320:1
+[31m✖ D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略版本/阈值/得分/来源元数据）且不返回正文 [90m(0.0141ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1376:1
+[31m✖ D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤低分但保留来源/版本/digest） [90m(0.014ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1416:1
+[31m✖ D1-3 阈值边界：score == threshold 通过；score 略低于 threshold 拒答 [90m(0.0145ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1443:1
+[31m✖ D1-3 无证据拒答：Provider 返回 0 条 → NO_EVIDENCE（门关闭也拒答），审计记录策略版本 [90m(0.0186ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1467:1
+[31m✖ D1-3 租户范围：门只对白名单租户生效；其他租户保持原行为（不全局开启） [90m(0.0159ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1484:1
+[31m✖ D1-3 无分数 fail-closed：阈值生效但 Provider 未给 score → SCORE_UNAVAILABLE [90m(0.0157ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-runtime-resolve.test.mjs:1508:1
+[31m✖ 请求结构：schemaVersion/kind/indexBuildId/topK 非法 → 422 RT_REQUEST_INVALID（不触达 Provider/Session） [90m(0.0158ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:37.048 CST [31384] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-5-resolve-7552"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
