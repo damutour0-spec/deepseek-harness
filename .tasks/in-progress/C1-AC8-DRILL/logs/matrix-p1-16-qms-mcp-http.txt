@@ -1,0 +1,38 @@
+# test/p1-16-qms-mcp-http.test.mjs
+# exit=0 signal= duration_ms=993
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:44892) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:22964) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[evidence] tool v1.0.1 digests = {"version":"tool.qms.search_quality_records@1.0.1","inputDigest":"sha256:f5101b103336fc0e68fb193fcd2aa48a35591dd8f20331afc2bbfa7422af216f","outputDigest":"sha256:bfc740c775b4935f105184d7f93dbcdc118c3d09557d37d8a46727aac4bf6331","contractDigest":"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b","v1_0_0":{"inputDigest":"sha256:bd22dba22a6e686e3f27540f659ff3be4e254e6d4f1d365159edca484af12c15","outputDigest":"sha256:051f9eb673ea3162a3ed8b2ea6d5bf356c1ff1ee7ffb7d7f389f10179ca8df8f","contractDigest":"sha256:dee2c530fa5b61073301ecdd837f7179c0ba41958f25cb6d4fb4beffb6954824"}}
+[32m✔ P1-16：buildQmsToolV2Content() 生成的 v1.0.1 digest 与 v1.0.0 基线不同且可复算 [90m(2.2ms)[39m[39m
+[32m✔ 无认证 → 401（不猜租户、不执行工具） [90m(106.0683ms)[39m[39m
+[32m✔ human 认证 + tools/list：只暴露 1 个工具、permissionRef/namespace/digest 与冻结版本一致 [90m(5.5687ms)[39m[39m
+[evidence] tool_invocations row = {"id":"tinv_44af6aa4a6ff460cc79b32f80ef5a0a8","tenant_id":"tenant-a","session_id":"ses.qms.p116","task_run_id":"run.qms.p116","tool_version_id":"tool.qms.search_quality_records@1.0.1","authz_decision_id":"ad_tool_1693a1dd2feece24b4dc8311281f22ee","status":"SUCCEEDED","tool_content_digest":"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b","result_digest":"sha256:dbbf9f8381688a46b9d884e8236fa2850d1de8be2d08341c11aae301e7c669e0"}
+[evidence] runtime_audit_event row = {"event_id":"ra_ea2bfde7ce2af257fa496a41ba22cc3f","outcome":"PERMIT","runtime_identity":"qms-mcp-human:human:u.qms","session_id":"ses.qms.p116","task_id":"run.qms.p116","grant_id":"grant.qms.p116","asset_version_id":"tool.qms.search_quality_records@1.0.1","item_count":1}
+[32m✔ PERMIT：manifest Entry/Grant/dataScope + PDP allow → mock 结果 + tool_invocations + runtime_audit_event [90m(5.774ms)[39m[39m
+[32m✔ DENY：PDP 显式 deny / 无 Grant / dataScope 缺失 / Entry digest 不匹配 → 均不触达 Adapter [90m(12.6254ms)[39m[39m
+[32m✔ DENY：无会话/无 TaskRun 声明 → 前置门禁拒绝（不触达 Adapter，写 DENY 审计） [90m(3.0677ms)[39m[39m
+[32m✔ DENY：会话声明指向他人租户 → 不能借用（SessionManifest 租户不匹配 → SESSION_REQUIRED） [90m(2.713ms)[39m[39m
+[32m✔ RIT（enforce）：scope qms.tool.invoke + runtime 身份策略 → PERMIT；无 scope → 403 且留拒绝审计 [90m(8.76ms)[39m[39m
+[32m✔ RIT（enforce）无 token 的工具调用 → 401 RUNTIME_IDENTITY_REQUIRED [90m(3.4716ms)[39m[39m
+[32m✔ RIT（enforce）受众隔离（G1-B）：aud=eaagp-runtime-resolve 的 token 打 QMS 工具门 → 401 AUDIENCE_MISMATCH + DENY 审计 [90m(5.5381ms)[39m[39m
+[32m✔ Adapter 失败 → ERROR 审计 + tool_invocations FAILED（无伪造结果） [90m(2.6985ms)[39m[39m
+[32m✔ 审计写失败 → 503 RUNTIME_AUDIT_UNAVAILABLE，工具结果被扣留（fail-closed） [90m(2.5193ms)[39m[39m
+[32m✔ 运行时不可用（无可用 Tool 版本）→ 503 + 域内码 QMS_TOOL_VERSION_UNAVAILABLE [90m(1.7857ms)[39m[39m
+[32m✔ 无任何可消费 Tool 版本 → 503 QMS_TOOL_VERSION_UNAVAILABLE（不猜 latest） [90m(1.9443ms)[39m[39m
+[32m✔ GET adapter-status：无认证 401；已认证只暴露模式/池状态，不含密码或 SecretRef 内容 [90m(1.9219ms)[39m[39m
+[32m✔ 生产装配：buildGovernanceApp 注册 QMS POST/GET/DELETE + adapter-status；懒构造不阻断启动 [90m(342.3159ms)[39m[39m
+[32m✔ qmsToolEntryOfManifest / toolVersionIdOfEntry：只认 TOOL Entry，版本 id 为 <assetId>@<version> [90m(0.2829ms)[39m[39m
+[32m✔ QMS 域内错误码不进入 TARGET_ERROR_CODES（冻结的错误码表不被本卡扩写） [90m(0.3567ms)[39m[39m
+[32m✔ DENY（G4 回归）：TaskRun session_id 为 NULL → SESSION_REQUIRED（禁止借用任意合法会话） [90m(3.3862ms)[39m[39m
+[34mℹ tests 19[39m
+[34mℹ suites 0[39m
+[34mℹ pass 19[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 906.3419[39m

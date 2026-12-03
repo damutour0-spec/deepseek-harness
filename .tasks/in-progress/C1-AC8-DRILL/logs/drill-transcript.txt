@@ -1,0 +1,48 @@
+2026-12-03T07:21:27.334Z phase=certs
+2026-12-03T07:21:27.909Z client_cert_fingerprint=58:BC:49:35:A4:B4:AA:AE:E4:19:72:DA:59:D1:84:73:09:98:91:8F:9B:60:AC:55:01:FC:71:D9:43:3E:AE:E7
+2026-12-03T07:21:27.909Z phase=postgres
+2026-12-03T07:21:30.212Z postgres=docker running restart=0 image=postgres:16
+2026-12-03T07:21:30.212Z phase=migrate
+2026-12-03T07:21:32.764Z baseline schema_migrations=70 v64=1 tenant_config=0
+2026-12-03T07:21:32.766Z baseline env sha256=e546bea277f65b0c6a0ee44bf76ca8b4e7c4fc83012bcc051540911af68951b5 lines=11 MODE_COUNT=0
+2026-12-03T07:21:32.767Z phase=shadow-start
+2026-12-03T07:21:43.861Z shadow healthz=200,200,200
+2026-12-03T07:21:43.893Z issued audience=eaagp-gateway status=200 jti=rit_g-Hi96NZdfHAEyLlHqJzm37T token_sha256=ea49279108d05c50 token_len=600
+2026-12-03T07:21:43.899Z issued audience=eaagp-runtime-resolve status=200 jti=rit_Cxd9xFANPrP8Q6Zyywb1ObOz token_sha256=6e23d79971f05d76 token_len=610
+2026-12-03T07:21:43.901Z shadow B0-1 status=401 code=unauthorized
+2026-12-03T07:21:43.901Z shadow B0-2 status=401 code=unauthorized
+2026-12-03T07:21:43.908Z shadow B0-3 status=401 code=RUNTIME_IDENTITY_AUDIENCE_MISMATCH
+2026-12-03T07:21:43.913Z shadow B1 status=200 code=null
+2026-12-03T07:21:43.917Z shadow B2 status=200 code=null
+2026-12-03T07:21:43.926Z shadow A1 status=200 code=null
+2026-12-03T07:21:43.933Z shadow B7 status=200 code=null
+2026-12-03T07:21:44.250Z phase=enforce
+2026-12-03T07:21:44.252Z enforce sha256=ba3d48d3e89238f31137dc87017fd654500cd44e534e507a40037f16d4565568 MODE_COUNT=1 byte_append=true
+2026-12-03T07:21:55.084Z enforce B0-1 status=401 code=unauthorized
+2026-12-03T07:21:55.085Z enforce B0-2 status=401 code=unauthorized
+2026-12-03T07:21:55.104Z enforce B0-3 status=401 code=RUNTIME_IDENTITY_AUDIENCE_MISMATCH
+2026-12-03T07:21:55.115Z enforce B1 status=401 code=RUNTIME_IDENTITY_REQUIRED
+2026-12-03T07:21:55.119Z enforce B2 status=401 code=RUNTIME_IDENTITY_REQUIRED
+2026-12-03T07:21:55.128Z enforce A1 status=200 code=null
+2026-12-03T07:21:55.134Z enforce B7 status=401 code=RUNTIME_IDENTITY_AUDIENCE_MISMATCH
+2026-12-03T07:21:55.576Z phase=rollback
+2026-12-03T07:21:55.577Z rollback BYTE_IDENTICAL=true sha256=e546bea277f65b0c6a0ee44bf76ca8b4e7c4fc83012bcc051540911af68951b5
+2026-12-03T07:22:06.416Z rollback healthz=200,200,200 to_first_health_ms=797
+2026-12-03T07:22:06.419Z rollback B0-1 status=401 code=unauthorized
+2026-12-03T07:22:06.420Z rollback B0-2 status=401 code=unauthorized
+2026-12-03T07:22:06.438Z rollback B0-3 status=401 code=RUNTIME_IDENTITY_AUDIENCE_MISMATCH
+2026-12-03T07:22:06.449Z rollback B1 status=200 code=null
+2026-12-03T07:22:06.453Z rollback B2 status=200 code=null
+2026-12-03T07:22:06.463Z rollback A1 status=200 code=null
+2026-12-03T07:22:06.471Z rollback B7 status=200 code=null
+2026-12-03T07:22:06.475Z phase=healthz-5min
+2026-12-03T07:22:06.476Z watch healthz=200 n=1
+2026-12-03T07:22:36.501Z watch healthz=200 n=2
+2026-12-03T07:23:06.510Z watch healthz=200 n=3
+2026-12-03T07:23:36.523Z watch healthz=200 n=4
+2026-12-03T07:24:06.532Z watch healthz=200 n=5
+2026-12-03T07:24:36.546Z watch healthz=200 n=6
+2026-12-03T07:25:06.563Z watch healthz=200 n=7
+2026-12-03T07:25:36.569Z watch healthz=200 n=8
+2026-12-03T07:26:06.586Z watch healthz=200 n=9
+2026-12-03T07:26:36.592Z watch healthz=200 n=10

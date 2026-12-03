@@ -1,0 +1,20 @@
+# test/g1b-hasroute-failclosed.test.mjs
+# exit=0 signal= duration_ms=421
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:40508) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:40340) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32m✔ C5：app 不暴露 hasRoute() → 启动断言 fail-closed（不再静默跳过路由校验） [90m(1.0763ms)[39m[39m
+[32m✔ C5：hasRoute 存在但不是函数 → 同样启动失败 [90m(0.2007ms)[39m[39m
+[32m✔ C5：hasRoute() 抛异常 → 异常穿透，启动失败（不得降级运行） [90m(95.1747ms)[39m[39m
+[32m✔ C5：真实 Fastify 实例（hasRoute 可用）不受影响——全路由装配仍通过 [90m(4.4528ms)[39m[39m
+[34mℹ tests 4[39m
+[34mℹ suites 0[39m
+[34mℹ pass 4[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 343.1101[39m
