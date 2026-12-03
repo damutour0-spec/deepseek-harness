@@ -15,7 +15,7 @@
 
 ## 0. 结果摘要
 
-> 口径：§0–§12 为 AP-2 窗口（`D3-20261203-01`）的历史记录，保留「预期 vs 实际」与 F-2/F-3 原貌；AP-4 的回滚、脚本 v1.0.2 修复与重写见 **§14**，最终状态以 §14 与本文件头为准。
+> 口径：§0–§12 为 AP-2 窗口（`D3-20261203-01`）的历史记录，保留「预期 vs 实际」与 F-2/F-3 原貌；AP-4 的回滚、脚本 v1.0.2 修复与重写见 **§14**；Human 最终确认与 O-1 证据目录加固见 **§15**。最终状态以 §14/§15 与本文件头为准。
 
 | 项 | 期望（AP-2 §1/§4） | 实测 | 判定 |
 |---|---|---|---|
@@ -380,6 +380,7 @@ node deploy/d3-apply-tenant-config.mjs --host 10.0.6.185 --mode rollback --apply
 | 日期 | 变更 |
 |---|---|
 | 2026-12-03 | 首版：AP-2 生产执行证据（`tenant_config` 单行 `tenant-a / market.subscription.required=true`，`revision=1`，`APPLIED_AND_VERIFIED`）；T1 结构/T2/T5 PASS；T3/T4 `NOT RUN`；记录 F-2（操作人 ASCII 限制，改用 `00002018`）与 F-3（脚本 v1.0.1 `SQL_APPLY` 参数解析前构造导致 `updated_by`/`note` 为空，S10 级）；未回滚、未改 env/脚本、未重启、未做 C1/四眼 |
+| 2026-12-03 | **Human 确认段（§15，追加）**：Human 确认 AP-2 终态（`D3-20261203-03`）→ **`CLOSED (DB/domain verified; T3/T4 NOT RUN)`**，记录确认范围/排除项；O-1 由 Ops 将服务器证据目录 `777` → **`750 root:root`**，加固前后 `sha256sum -c 00-MANIFEST.txt` 结果一致、34 条目 `mode·属主·字节·mtime` 零差异、文件内容零改动（详见 §15 与 [`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §六） |
 | 2026-12-03 | **AP-4 段（§14）**：脚本 v1.0.2（`c01b85df…`，修复 F-3 + `RETURNING updated_by,note` + `verify_metadata` + `--print-sql`）离线自检 10/10 PASS；回滚 `D3-20261203-02`（`DELETE … RETURNING` 记录删除行 `revision=1`，`tenant_config` 归 0）；重写 `D3-20261203-03`（`revision=1`、`updated_by=00002018`、`note` 含窗口）；T1（含元数据）/T2/T5 PASS；T3 `NOT RUN`；T4 按实际；未改 env/compose/容器/迁移、未重启、未做 C1/四眼/Grant/Subscription/Session/审批/Listing |
 
 ---
@@ -531,7 +532,7 @@ probe_rc=0  probe_file_after=absent
 | `ap4-backup-inspect.log` | `33afe0351a50153888ad805abb0db1356bd867f3c2aa3181daeeee12400812b7` |
 | `ap4-post-recheck.log` | `cf6b618c00bd07a377aaca7bb8bb6d491f8cd70669d5fa326dd1b1040b77898d` |
 
-> 本文件自身 sha256 在写入后计算并登记于服务器 `00-MANIFEST.txt` 的 AP-4 段（避免自引用）；服务器同名副本与本文件一致。
+> 本文件自身 sha256 在写入后计算并登记于服务器 `00-MANIFEST.txt` 的 AP-4 段（避免自引用）；该登记描述的是**服务器副本**——即 §15 追加前的快照 `cf831bad…`。§15 为 2026-12-03 的**仓库侧追加**，未回写服务器（O-1 要求证据目录零内容变更），追加后本地 sha256 见 [`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §六.5。
 
 **备份与脚本证据**
 
@@ -547,3 +548,57 @@ probe_rc=0  probe_file_after=absent
 - **AP-2 的语义目标与审计元数据均已满足**：`tenant-a / market.subscription.required=true` 单行、`revision=1`、boolean、`updated_by=00002018`、`note` 含窗口与操作人；T2 证明仅 tenant-a 生效（`default` 仍 `false/global`），T5 证明无其他业务表写入。
 - **AP-4 执行层关闭**：回滚删除行 `revision=1` 已入证；重写由修复版 v1.0.2 产出并经离线自检 + 独立 verify 验证；F-3 不再存在，且 verify 无法再漏检该缺陷。
 - **仍不进入**：C1 enforce、`MARKET_*` 开关、四眼窗口、AP-5、任何 Grant/Subscription/Session/审批/Listing 写入；复核人签署（R-3）与 R-1/R-2 保留。
+
+---
+
+## 15. Human 最终确认与 O-1 证据目录加固（2026-12-03）
+
+> 本节为 **append-only 追加段**（§0–§14 正文除下表所列三处定向修订外未改写，可用 `git diff` 核对）；服务器证据目录未回写。
+
+### 15.1 Human 最终确认
+
+| 项 | 记录 |
+|---|---|
+| 确认人 | **Human（EAAGP 项目负责人）** |
+| 确认日期 | **2026-12-03（Asia/Shanghai）** |
+| 确认方式 | Human 在会话中明确确认 AP-2（以 §14 终态为准），并指示证据目录加固项 **O-1 交 Ops 执行** |
+| 确认范围 | ① `D3-20261203-03` 单行写入的终态：`tenant_config` 仅 `tenant-a / market.subscription.required=true`、`revision=1`、JSON boolean、`updated_by=00002018`、`note=D3 acceptance window=D3-20261203-03 operator=00002018`；② T1（含元数据）/T2/T5 实测结论；③ 独立 QA/SEC 复核 [`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §一 18 项结论与 §三 残余记录 |
+| 明确排除 | ① **T3 HTTP 403** 与 **T4 拒绝审计** 仍 **`NOT RUN`**（tenant-a `ACTIVE Grant=0`，无合法夹具）——确认**不表示**已验证，不得写成 PASS；② 不含 C1 enforce、`MARKET_*`/RIT 开关、四眼窗口、AP-5；③ 不含任何 Grant/Subscription/Session/审批/Listing 写入；④ R-1（回滚 manifest `compose_sha256` 空）、R-4（包装器 `.mjs` 1.0.0）、R-3（原签署人 `00001509` 签署单转历史存档）按记录保留，不回写已执行证据；⑤ **生产准入仍 `NOT ADMITTED`** |
+| 结论 | **AP-2 → `CLOSED (DB/domain verified; T3/T4 NOT RUN)`**；关闭状态登记于 [`post-p1-open-items.md`](post-p1-open-items.md) P1-C4a |
+
+- 关闭口径的边界：`CLOSED` 只覆盖 **配置行 / 领域解析 / 无业务副作用 / 证据链** 四项；T3/T4 待合法夹具另窗口补测（**不阻塞本次关闭**，也不因此获得 PASS）；AP-3 关窗另按治理流程记录。
+- 本节不改变 AP-2 的语义结论，只补记 Human 确认事实与 O-1 闭环证据。
+
+### 15.2 O-1：证据目录权限加固（`777` → `750 root:root`）
+
+- 执行人：**Ops Agent（受 Human 指示）**；主机 `EAAGP`（10.0.6.185）；以 `sudo`（root）执行
+- 时间：**2026-12-03 12:40:27–12:40:51 +08（04:40:27Z–04:40:51Z）**
+- 动作：`chown root:root /opt/eaagp/evidence/ap-2-apply` + `chmod 750 /opt/eaagp/evidence/ap-2-apply`——**仅目录元数据**，不读写任何文件内容
+- 路径：O-1 原记录为「`777 root:root`（文件 640）」；实际清单为 **34 个文件**：AP-4 新增 19 文件 + `ap-2-execution-evidence.md` 副本 + `00-MANIFEST.txt` 为 `640 root:root`，AP-2 期 13 文件为 `640 cocomao:cocomao`
+
+| 时点 | `ls -ld`（原样） | 归一化 mode/owner | 文件数 |
+|---|---|---|---|
+| **before**（12:38 +08 / 04:38Z，加固前复核） | `drwxrwxrwx 2 root root 4096 Dec  3 11:45 /opt/eaagp/evidence/ap-2-apply/` | **`777 root:root`** | 34 |
+| **after**（12:41 +08 / 04:41Z） | `drwxr-x--- 2 root root 4096 Dec  3 11:45 /opt/eaagp/evidence/ap-2-apply/` | **`750 root:root`** | 34 |
+
+**哈希复核（加固前后各一次；`cwd=/opt/eaagp/evidence/ap-2-apply`）**
+
+| 项 | before | after |
+|---|---|---|
+| `sha256sum 00-MANIFEST.txt`（manifest 自身） | `78196ba44dbb6f4c48dd4ac69afe042a322c044cadbdd3fbbe0dd4e24e4aa9d3` | **同值**（未新增/未改写 manifest） |
+| `sha256sum -c 00-MANIFEST.txt`（原样，34 条 sha256 记录） | **33 `OK` / 1 `FAILED`** | **33 `OK` / 1 `FAILED`**（同一条） |
+| 其中 `## AP-4 sha256` 段（20 条） | **20/20 `OK`** | **20/20 `OK`** |
+| 34 条目 `mode·属主·字节·mtime` 逐项比对 | 基线 | **0 差异（全部一致）** |
+| `cocomao`（非 root）列目录 / 读 manifest | 可列（`777`）；读仍拒（文件 640） | **列目录拒绝（rc=2）、读拒绝（rc=1）** |
+
+- **唯一 `FAILED` 是 manifest 内已登记的历史记录**：`## sha256` 段对 `ap-2-execution-evidence.md` 保留 AP-2 时代哈希 `388c5678…`，当前权威值为 AP-4 段 `cf831bad…`（该条 `OK`）；`ap4_note_manifest` 已说明「不得据此判定篡改」。**除该条历史记录外 0 不匹配**，与 [`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §一 #16 口径一致。
+- 原样执行时另有 28 行非 64 位十六进制内容（manifest 头部 `key=value`、段落标题、`ap4_note_manifest` 说明），`sha256sum` 报 `improperly formatted`；这些**不是校验对象**，过滤后 34 条校验记录全部按上表判定。
+- 文件权限本身**未改**（`640 root:root` / `640 cocomao:cocomao`），34 个文件内容与 mtime **零变更**——加固只收紧目录访问。
+- 边界：**未改任何文件内容/数据**；未改 `tenant_config`/`.env.prod`/compose/容器 env/Secret/gate；未部署、未重启、未写库、未执行任何业务请求。
+- 残余：加固后仅 **root** 可进入/读取该目录（`750 root:root` + 文件 `640`）；若后续需要非 root 自动化读取，须单独记录理由与范围，**不建议回退到 `777`**。
+
+### 15.3 本文件哈希与服务器副本
+
+- **服务器副本未变**：`/opt/eaagp/evidence/ap-2-apply/ap-2-execution-evidence.md` 仍为 §15 追加前快照，sha256 `cf831bad65ab3b4fa23973dd2892ad196e8c4bdff5308e74c9314b96be4791dd`——与 `00-MANIFEST.txt` 的 AP-4 段一致（O-1 未写该目录）。
+- 本仓库文件在追加本节后哈希变化，属**仓库侧文档归档**；`git diff` 显示除本节追加外仅有 §0（口径指引）/§13（变更记录）/§14.9（哈希口径）三处定向修订，无正文删改。追加后 sha256 见 [`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §六.5。
+- 因此「服务器同名副本与本文件一致」仅在 §15 追加前成立；manifest 描述对象是**服务器副本**，不随仓库追加变更。
