@@ -74,6 +74,7 @@ test -s /opt/eaagp/governance/src/runtime-identity/audience-registry.ts
 
 # 3) 记下旧镜像并打回滚 tag（R4 用这个 tag，不用本文里的历史 digest）
 cd /opt/eaagp/deploy
+sudo mkdir -p "/opt/eaagp/evidence/c1-image-$STAMP"
 OLD_ID=$(docker inspect -f '{{.Image}}' deploy-governance-1)
 echo "$OLD_ID" | tee "/opt/eaagp/evidence/c1-image-$STAMP/old-image.txt"
 docker tag "$OLD_ID" deploy-governance:pre-c1-56a231b
