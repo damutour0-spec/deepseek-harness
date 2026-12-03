@@ -1,41 +1,89 @@
 # C1 部署窗口 · 操作人证据
 
-- 任务: task_49e93b7ccfde（操作人，Grok worker）
-- 授权: A。用 c1-56a231b 的源在主机重建并替换 governance。Human 已签核，接受 SEC 7 句。
+- 任务: task_49e93b7ccfde 之后的 task_4d5bfd8992a5（操作人，Grok worker）
+- 授权: A。用 c1-56a231b 的源在主机重建并替换 governance。
 - 主机: 10.0.6.185（hostname EAAGP），用户 cocomao
-- 访问: `ssh -i ~/.ssh/eaagp_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new cocomao@10.0.6.185`
-- **DEPLOY_RESULT=STOP**
-- 停止点: §3 / §0.2。`SELECT max(filename) FROM schema_migrations` 的结果是 `schema.sql`，不是 `migration-v64-p1-tenant-config.sql`。
-- 未执行: 源目录切换、`docker compose build`、`up`、R4、改 `.env.prod`、写 `tenant_config`、改 `schema_migrations`、切 enforce、AC7、`docker save`、`docker image prune`。
+- **DEPLOY_RESULT=FAIL**
 - 本文件不代写见证人结论。
+
+## 停止条件修正
+
+第一次操作把无过滤的 `max(filename)=schema.sql` 写成了停止条件。该写法作废。
+
+修正来源：
+
+1. 见证人报告 `.tasks/in-progress/C1-DEPLOY-WINDOW/witness-baseline.md`（commit `9195303`）写明：无过滤的字母序 `max(filename)` 为既有种子行 `schema.sql`；按 `migration-%` 过滤，以及按 `applied_at` 的最新行，都是 `migration-v64-p1-tenant-config.sql`，与预期一致。
+2. Manager 2026-12-03 的 preflight 实测就是 `70|schema.sql`。`schema.sql` 是种子文件，字母序 `s>m`，无过滤 `max(filename)` 不会是 v64。
+
+修正后的门径：`schema_migrations` 总数 = 70；`max(filename) FILTER (filename LIKE 'migration-%')` = `migration-v64-p1-tenant-config.sql`；v64 行数 = 1；`tenant_config` = 1。
+
+脚本 `c1_db_snapshot` 仍执行无过滤的 `SELECT max(filename)`。为让脚本比对的是实测种子行，而不是把种子行当成失败，当次命令导出了 `EXPECTED_MIGRATION_MAX=schema.sql`。授权门径仍是上面的过滤 max。脚本文件本身没有改，主机上四个脚本的 SHA256 与 `sha256-manifest-v3.txt` 一致。
 
 ## 时间线（UTC）
 
 | 时间 | 事件 |
 |---|---|
-| 2026-12-03T17:40:45Z | 第一次只读探测。`docker exec -i` 吃掉了后续 stdin，只拿到 `schema_migrations=70`。该次结果与下面完整重跑一致。 |
-| 2026-12-03T17:41:16Z–17:41:21Z | 完整 §3 preflight。命中停止条件。 |
-| 2026-12-03T17:41:21Z 之后 | 补查 §9 的 `occurred_at` 24 小时分组，然后删除本次放到 `/tmp` 的两个只读辅助脚本。未上传归档，未运行部署脚本。 |
+| 2026-12-03T17:41:16Z | 第一次 §3。误把 `max_filename=schema.sql` 当成停止，未部署。 |
+| 2026-12-03T17:48:59Z–17:49:03Z | 按修正门径重跑 §3。`PREFLIGHT_GATE=PASS`。 |
+| 2026-12-03T17:50:14Z | 开始 `deploy-governance-v3.sh`。`WITNESS_OLD_ID=MATCH`。 |
+| 2026-12-03T17:50:37Z | 两阶段切换完成。旧树 `593a983f…`，新树 `d612b351…`。 |
+| 2026-12-03T17:50:43Z 起 | 主机 `docker compose build`。基础镜像解析到已有的 `node:22-slim@sha256:e9f565d3…`，日志没有重新拉取。 |
+| 2026-12-03T17:51:48Z 前 | 新镜像已 up。第一次 healthz 为 502。脚本触发 R4。 |
+| 2026-12-03T17:51:47Z | R4 换回旧镜像并 recreate。第一次 healthz 仍为 502。`R4_RESULT=NOT_PASS`，退出码 60。 |
+| 2026-12-03T17:52:38Z | 只读复核。运行镜像已是旧 ID，healthz 200。没有再次部署。 |
 
-本机归档在 preflight 之前做好，sha256 与期望值一致。因为 §3 已停止，归档和四个脚本都没有 scp 到主机。
+## 修正后的 §3
 
-## 本机准备
-
-工作区分支 `c1-window-operator`，HEAD `edc9b342500360e0ba08e4eea762255544819384`。未跟踪文件只有 `package-lock.json`，没有进入归档。
-
-tag `c1-56a231b` 指向 `56a231b2433bf97aed28130d4c292811149a3532`。
+`export LC_ALL=C`。2026-12-03T17:48:59Z 原始结果：
 
 ```text
-git archive --format=tar -o governance-56a231b.tar c1-56a231b governance
+ENV_SHA=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2
+ENV_LINES=46
+AUTH_DISABLED=false
+OLD_ID=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51
+CONTAINER_ID=b6302b4236c8e3d314f2a4d1d4d74f71e1278f8d09ffe969963ca8c9ce27f65a
+status=running restart=0
+WITNESS_LINE=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51
+C_MODE=UNSET
+C_LEGACY=UNSET
+C_ADMIN=UNSET
+C_AUTH=false
+G1B_CODE=no
+healthz=200
+schema_migrations=70
+max_filename_unfiltered=schema.sql
+max_filename_migration=migration-v64-p1-tenant-config.sql
+v64_rows=1
+tenant_config=1
+HEARTBEAT_ACCEPTED|PERMIT|14216
+RUNTIME_IDENTITY_ISSUED|PERMIT|45
+audit_nonpermit_or_other=0
+COMPOSE sha256=e9bb19f5583c917383da7fd0e7e904e8bb9b5c36acba3d8e3402494f1e9a6e38
+COMPOSE_MODE_PRESENT=no
+PREFLIGHT_GATE=PASS
 ```
 
-| 项 | 结果 |
-|---|---|
-| archive sha256 | `940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36`（与期望值一致） |
-| 大小 | 10,158,080 字节 |
-| 成员 | 638 个文件，28 个目录 |
+24 小时审计 SQL：
 
-四个脚本的工作区 SHA256 与 `sha256-manifest-v3.txt` 一致（LF）：
+```sql
+SELECT reason_code, outcome, count(*)
+  FROM runtime_audit_event
+ WHERE occurred_at > now() - interval '24 hours'
+ GROUP BY reason_code, outcome;
+```
+
+换镜像前 `G1B_CODE=no` 是旧镜像的预期，不是停止条件。无过滤 max 为 `schema.sql` 也不是停止条件。
+
+## 归档与脚本
+
+本机 `git archive --format=tar c1-56a231b governance`，主机 `/tmp/governance-56a231b.tar` 复核：
+
+| 项 | 值 |
+|---|---|
+| sha256 | `940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36` |
+| 大小 | 10,158,080 字节 |
+
+`/tmp/c1-v3/` 四个脚本 SHA256：
 
 | 文件 | sha256 |
 |---|---|
@@ -44,133 +92,100 @@ git archive --format=tar -o governance-56a231b.tar c1-56a231b governance
 | rollback-r4.sh | `d048a188eb7c05505a1444845d674152c24d386ba92723f6d607311ae5e38091` |
 | deploy-governance-v3.sh | `80b8871fe751e86832f8ed01eee74f46976bfdd6d24f050cbe41992c6d3b3087` |
 
-## §3 preflight 命令与输出
+## 部署
 
-主机上 `export LC_ALL=C`。下面是 2026-12-03T17:41:16Z 那次的原始输出。没有打印 `.env.prod` 全文。
+命令按 v3 包 §2.3，并加上任务规定的 `EXPECTED_OLD_ID`、`C1_REQUIRE_WITNESS_FILE=1`、`WITNESS_OLD_ID_FILE=/tmp/witness-old-id.txt`、`LC_ALL=C`，以及上面的 `EXPECTED_MIGRATION_MAX=schema.sql`。没有设置 `C1_SANDBOX`。没有 `docker save`，没有 `docker image prune`，没有改 `.env.prod`。
+
+脚本关键输出：
 
 ```text
-PREFLIGHT_UTC=2026-12-03T17:41:16Z
-PREFLIGHT_LOCAL=Fri Dec  4 01:41:16 CST 2026
-HOSTNAME=EAAGP
-===ENV===
-044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2  /opt/eaagp/deploy/.env.prod
+WITNESS_OLD_ID=MATCH
+ENV_SHA=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2
 ENV_LINES=46
-===ENV_KEY_LINES===
-AUTH_DISABLED=false
-===ENV_KEY_COUNTS===
-COUNT_RUNTIME_IDENTITY_MODE=0
-COUNT_RUNTIME_IDENTITY_LEGACY_JWT=0
-COUNT_RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=0
-COUNT_AUTH_DISABLED=1
-===IMAGE===
-sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51
-b6302b4236c8e3d314f2a4d1d4d74f71e1278f8d09ffe969963ca8c9ce27f65a
-status=running restart=0 created=2026-12-02T05:59:35.431305566Z
-===WITNESS===
-WITNESS_LINE=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51
-1 /tmp/witness-old-id.txt
-3ef4a1f68b204bb83f7c331c133ce15261b15e5c11864deb7232d30d3cfb0c21  /tmp/witness-old-id.txt
-===ROLLBACK_TAG===
-ROLLBACK_TAG_ABSENT
-===CONTAINER_ENV===
-RUNTIME_IDENTITY_MODE=UNSET
-RUNTIME_IDENTITY_LEGACY_JWT=UNSET
-RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=UNSET
-false
-===G1B_BEFORE===
-G1B_CODE=no
-===HEALTHZ===
-healthz=200
-===DB===
 schema_migrations=70
-max_filename=schema.sql
-max_migration=migration-v64-p1-tenant-config.sql
-latest_applied=migration-v64-p1-tenant-config.sql
+migration_max=schema.sql
 v64_rows=1
 tenant_config=1
-schema_sql_rows=1
-===AUDIT===
-created_at
-occurred_at
-db_now=2026-12-03 17:41:20.189859+00
-HEARTBEAT_ACCEPTED|PERMIT|14310
-RUNTIME_IDENTITY_ISSUED|PERMIT|45
-total_24h_created_at=14355
-===COMPOSE===
-e9bb19f5583c917383da7fd0e7e904e8bb9b5c36acba3d8e3402494f1e9a6e38  /opt/eaagp/deploy/docker-compose.prod.yml
-COMPOSE_MODE_PRESENT=no
-PREFLIGHT_END=2026-12-03T17:41:21Z
+ROLLBACK_TAG_ID=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51
+PRE_SWITCH_TREE_SHA256=593a983ff4334d94c7a73ee3c345a70defb8db95c85142db00149a26a66c68ba
+ARCHIVE_SHA256=940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36
+STAGING_TREE_SHA256=d612b351d4b95e68bc67a15a1f59fc4b36e6becd61810aabdbc179a66efb7280
+STAGING_FILE_COUNT=638
+PHASE_A=PASS
+PHASE_B=PASS
+SWITCH_RC=0
+NEW_ID=sha256:0e2c72f74802e55971bac0e786eda45e0b34a3e81ef377fd21590d803ae43068
+CONTAINER_IMAGE_AFTER_UP=sha256:0e2c72f74802e55971bac0e786eda45e0b34a3e81ef377fd21590d803ae43068
+CONTAINER_STATUS_AFTER_UP=running
+RESTART_COUNT_AFTER_UP=0
+healthz try=1 code=502 url=http://127.0.0.1:8080/healthz
+ACCEPT_FAIL=healthz
+R4_TRIGGER=acceptance_healthz
 ```
 
-容器 env 最后一行 `false` 是 `printenv AUTH_DISABLED` 的成功输出（值为 false，不是未设置）。
+构建解析的基础镜像是主机上已有的 `node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee`。`FROM` 行 `resolve` 为 0.0s，没有 pull 进度。主机新镜像允许与本地 `624862f2…` 不同。
 
-数据库 SQL（只读）：
+新容器的迁移日志没有留下来：R4 的 `up --force-recreate` 换掉了该容器。
 
-```sql
-SELECT count(*) FROM schema_migrations;
-SELECT max(filename) FROM schema_migrations;
-SELECT max(filename) FROM schema_migrations WHERE filename LIKE 'migration-%';
-SELECT filename FROM schema_migrations ORDER BY applied_at DESC LIMIT 1;
-SELECT count(*) FROM schema_migrations WHERE filename = 'migration-v64-p1-tenant-config.sql';
-SELECT count(*) FROM tenant_config;
-SELECT count(*) FROM schema_migrations WHERE filename = 'schema.sql';
-```
+## R4
 
-24 小时审计，先按 `created_at`（见证人基线用的列）：
-
-```sql
-SELECT reason_code, outcome, count(*)
-  FROM runtime_audit_event
- WHERE created_at >= now() - interval '24 hours'
- GROUP BY reason_code, outcome
- ORDER BY reason_code, outcome;
-```
-
-随后按就绪包 §9 的 `occurred_at` 再查一次（`>`，不是 `>=`）：
+触发原因：新容器第一次 healthz 为 502。脚本的 `c1_healthz_ok` 只在状态码为空或 `000` 时等待，502 会立刻失败。
 
 ```text
-HEARTBEAT_ACCEPTED|PERMIT|14294
-RUNTIME_IDENTITY_ISSUED|PERMIT|45
-total_24h_occurred_at=14339
+R4_PRECONDITIONS=PASS
+SOURCE_RESTORE=PASS
+LATEST_TAG_ID=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51
+CONTAINER_IMAGE=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51
+CONTAINER_STATUS=running
+RESTART_COUNT=0
+healthz try=1 code=502 url=http://127.0.0.1:8080/healthz
+R4_RESULT=NOT_PASS
+R4_FAIL=healthz is not 200
+DEPLOY_FAILED_R4_NOT_PASS=1
+DEPLOY_SCRIPT_RC=60
 ```
 
-两组都只有 PERMIT，没有 DENY，也没有其他 reason_code。见证人在 2026-12-03T17:32:39Z 记的 `created_at` 总数是 14459，本次 17:41:20Z 是 14355。差值来自 24 小时窗口滑动，不另立为异常停止。
+脚本没有把这次记成 R4 PASS。退出后没有再执行部署或第二次 R4。
 
-## 逐项对照
+## 17:52:38Z 只读复核
 
-| 项 | 要求 | 当场结果 | 判定 |
-|---|---|---|---|
-| `.env.prod` sha | `044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2` | 相同 | 符合 |
-| `.env.prod` 行数 | 46 | 46 | 符合 |
-| `schema_migrations` 行数 | 70 | 70 | 符合 |
-| `max(filename)` | `migration-v64-p1-tenant-config.sql` | `schema.sql` | **停止** |
-| migration 文件名的 max / 最新 applied_at | v64 文件 | `migration-v64-p1-tenant-config.sql` | 符合这一个口径 |
-| v64 行数 | 1 | 1 | 符合 |
-| `tenant_config` | 1 | 1 | 符合 |
-| 运行镜像 | 含 `48684e18`，不含 `1e01f243` | `sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51` | 符合 |
-| 见证人文件 | 与当场 inspect 相同 | 第一行就是该 OLD_ID | 符合 |
-| break-glass | 无 `LEGACY_JWT=allow`，无 `ALLOW_ADMIN_ISSUE`，`AUTH_DISABLED` 不是 true | 前两项未设置；`AUTH_DISABLED=false` | 符合 |
-| healthz | 200 | 200 | 符合 |
-| 24h 审计 | 当场记录，无异常 | 仅两条 PERMIT | 已记录，无异常码 |
-| 换镜像前 G1-B | 旧镜像没有该文件，不是停止条件 | `G1B_CODE=no` | 预期 |
-| compose | 记录用。文件内无 `RUNTIME_IDENTITY_MODE` | sha `e9bb19f5…6e38`，无该键 | 符合 |
-| 回滚 tag | 部署前可以不存在 | `deploy-governance:pre-c1-56a231b` 不存在 | 未创建 |
-
-`schema.sql` 在 `schema_migrations` 里有 1 行。无过滤的 `max(filename)` 按字母序大于 `migration-*`。v3 包 §0.2 / §3 和 `c1-v3-lib.sh` 的 `c1_db_snapshot` 用的都是这条无过滤 SQL，期望值是 v64 文件名。两条对不上。
-
-因此没有进入 §2。`deploy-governance-v3.sh` 会在 `c1_db_matches_expected` 失败时打印 `STOP: database baseline mismatch; source not switched` 并退出，而且该检查位于 `docker tag` 和源目录切换之前。这次没有在主机上运行该脚本，所以主机上没有新的 `/opt/eaagp/evidence/c1-image-*` 目录，也没有回滚 tag。
-
-## 部署后
+此时运行中的容器已经是回滚后的容器，不是新镜像。
 
 | 项 | 结果 |
 |---|---|
-| NEW_ID | 无。主机运行镜像仍是 OLD_ID |
-| OLD_ID | `sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51` |
-| 容器 ID | `b6302b4236c8e3d314f2a4d1d4d74f71e1278f8d09ffe969963ca8c9ce27f65a` |
-| §4.1 | NOT RUN |
-| R4 | 未触发。没有需要回滚的切换或新容器 |
-| DEPLOY_RESULT | STOP |
+| 运行镜像 | `sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51` |
+| `:latest` 与回滚 tag | 都是该 OLD_ID |
+| 容器 ID | `7f13ea84406ecc09e78a901244dfb076a9363d2db6f67dfd971f51a3defce3c1` |
+| 状态 | running，RestartCount=0，StartedAt `2026-12-03T17:51:47Z` |
+| healthz | 200（这一次，不是脚本里的连续 3 次） |
+| `.env.prod` | `044eb636…e2d2`，46 行 |
+| `RUNTIME_IDENTITY_MODE` | 未设置 |
+| G1B_CODE | no（旧镜像的预期） |
+| 迁移日志 | `[migrate] 完成 applied=0 skipped=70 total=70` |
+| 启动 | `governance listening on :3000`。这段日志里没有 `endpoint audience registry is not consistent` |
+| 库 | 70 / 无过滤 max `schema.sql` / 过滤 max v64 / v64=1 / `tenant_config`=1 |
+| 正式源目录树 | `593a983ff4334d94c7a73ee3c345a70defb8db95c85142db00149a26a66c68ba`（等于切换前基线） |
+| 留下的新源 | `/opt/eaagp/governance.rolled-new-20261203T175014Z`，树 `d612b351d4b95e68bc67a15a1f59fc4b36e6becd61810aabdbc179a66efb7280` |
 
-## 主机上本次留下的痕迹
+## §4.1
 
-只在 `/tmp` 放过两个只读辅助脚本（`c1-operator-preflight.sh`、`c1-operator-audit.sh`），查完已删除。`/tmp/witness-old-id.txt` 未改。`/opt/eaagp` 未写。
+针对新镜像 `sha256:0e2c72f74802e55971bac0e786eda45e0b34a3e81ef377fd21590d803ae43068`：
+
+| 检查 | 结果 |
+|---|---|
+| 容器仍跑新镜像、RestartCount=0 | 失败。脚本记录 up 后 running 且 RestartCount=0，随后 R4 已换回旧镜像 |
+| healthz 连续 3 次 200 | 失败。第一次就是 502 |
+| 新容器迁移日志恰好 `applied=0 skipped=70 total=70` | 未取到。容器已被 recreate 替换 |
+| `tenant_config` 仍为 1，迁移计数仍为 70 / v64=1 | 复核时仍是 |
+| G1B_CODE=yes | 未在留下的容器上成立。当前容器是旧镜像，G1B_CODE=no |
+| `RUNTIME_IDENTITY_MODE` 为空 | 复核时为空 |
+| `.env.prod` sha 不变 | 不变 |
+
+## 镜像 ID
+
+| 角色 | 全文 ID |
+|---|---|
+| OLD_ID（当前仍在跑） | `sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51` |
+| NEW_ID（已构建，未留下） | `sha256:0e2c72f74802e55971bac0e786eda45e0b34a3e81ef377fd21590d803ae43068` |
+
+主机证据目录：`/opt/eaagp/evidence/c1-image-20261203T175014Z/`。部署输出：`/tmp/c1-deploy-output.txt`。
