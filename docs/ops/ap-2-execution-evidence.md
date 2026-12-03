@@ -602,3 +602,69 @@ probe_rc=0  probe_file_after=absent
 - **服务器副本未变**：`/opt/eaagp/evidence/ap-2-apply/ap-2-execution-evidence.md` 仍为 §15 追加前快照，sha256 `cf831bad65ab3b4fa23973dd2892ad196e8c4bdff5308e74c9314b96be4791dd`——与 `00-MANIFEST.txt` 的 AP-4 段一致（O-1 未写该目录）。
 - 本仓库文件在追加本节后哈希变化，属**仓库侧文档归档**；`git diff` 显示除本节追加外仅有 §0（口径指引）/§13（变更记录）/§14.9（哈希口径）三处定向修订，无正文删改。追加后 sha256 见 [`sec-qa-ap-2-signoff.md`](sec-qa-ap-2-signoff.md) §六.5。
 - 因此「服务器同名副本与本文件一致」仅在 §15 追加前成立；manifest 描述对象是**服务器副本**，不随仓库追加变更。
+
+### 15.4 服务器证据副本只读回写（2026-12-04）
+
+> 本节继续 **append-only**。§0–§15.3 原文未改。生产目录未写入；服务器 `ap-2-execution-evidence.md` 仍是 §15.3 所记快照。本次把 2026-12-04 只读复核到的目录路径、文件清单、哈希、`750` 权限与 `sha256sum -c` 结果补进仓库。
+
+| 项 | 记录 |
+|---|---|
+| 回写日期 | **2026-12-04 00:19:55 +08**（`2026-12-03T16:19:55Z`） |
+| 执行人 | **Grok worker / Manager 集成** |
+| 主机 | `EAAGP`（`cocomao@10.0.6.185`，`ssh -i ~/.ssh/eaagp_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new`） |
+| 目录 | `/opt/eaagp/evidence/ap-2-apply/` |
+| 宿主 `ls -ld` | `drwxr-x--- 2 root root 4096 Dec  3 11:45 /opt/eaagp/evidence/ap-2-apply` → **`750 root:root`** |
+| 读取路径 | 宿主 `ls -ld` 直接成功。目录对 `cocomao` 无执行位，`ls` 列内容 `Permission denied`（rc=2）；`sudo -n` 需要口令。文件名、大小、数字 uid、sha256 经既有入口 `docker exec -u 0 -w /data/node-task-evidence/ap-2-apply deploy-governance-1`（挂载 `/opt/eaagp/evidence` → `/data/node-task-evidence`，与 [`sec-qa-ap-2-review.md`](sec-qa-ap-2-review.md) §10 相同）。容器内命令只有 `ls`、`find -printf`、`sha256sum`、`sha256sum -c` |
+| 原始输出 | [`.tasks/in-progress/AP-2-EVIDENCE-WRITE-BACK/logs/prod-readonly-20261204.txt`](../../.tasks/in-progress/AP-2-EVIDENCE-WRITE-BACK/logs/prod-readonly-20261204.txt) |
+| 回写说明 | [`.tasks/in-progress/AP-2-EVIDENCE-WRITE-BACK/write-back.md`](../../.tasks/in-progress/AP-2-EVIDENCE-WRITE-BACK/write-back.md) |
+
+**权限与校验（本次只读）**
+
+- 目录 mtime 仍为 **2026-12-03 11:45:31 +08**（容器内 `2026-12-03T03:45:31Z`），与 §15.2 加固后记录相同。文件 **34** 个，模式均为 `640`。
+- 容器内 uid `0` 显示 `root:root`，共 21 个：`00-MANIFEST.txt`、`ap-2-execution-evidence.md`、19 个 `ap4-*`。uid `1000` 显示 `node:node`，共 13 个 AP-2 期文件。宿主 `id` 为 `uid=1000(cocomao)`，容器 passwd 把 uid `1000` 显示成 `node`。这 13 个文件的数字属主与 §15.2 所记 `640 cocomao:cocomao` 一致。宿主侧不能再 `stat` 这些文件（目录无 others 执行位）。
+- `sha256sum 00-MANIFEST.txt` = `78196ba44dbb6f4c48dd4ac69afe042a322c044cadbdd3fbbe0dd4e24e4aa9d3`（5538 B），与 §15.2 相同。
+- 服务器 `ap-2-execution-evidence.md` = `cf831bad65ab3b4fa23973dd2892ad196e8c4bdff5308e74c9314b96be4791dd`（39930 B），与 §15.3 及 manifest AP-4 段相同。
+- `sha256sum -c 00-MANIFEST.txt`：**33 `OK` / 1 `FAILED`**（34 条记录）。`## AP-4 sha256` 段 **20/20 `OK`**。唯一 `FAILED` 仍是 `## sha256` 段对 `ap-2-execution-evidence.md` 的 AP-2 时代历史记录（当前权威值在 AP-4 段为 `OK`）。另有 `28 lines are improperly formatted`（非校验对象）与 `1 computed checksum did NOT match`。
+- §14.9 列出的 19 个 `ap4-*` sha256 与本次读到的值逐条相同。
+
+**文件清单与哈希**（mtime 取容器 `ls`，时区为 UTC；对应 +08 时刻加 8 小时。哈希清单亦即下表；原始 `sha256sum` 输出见上面的日志。）
+
+| 文件 | 字节 | mode | 容器内属主（uid） | mtime (UTC) | sha256 |
+|---|---:|---|---|---|---|
+| `00-MANIFEST.txt` | 5538 | 640 | root:root (0) | 2026-12-03 03:45 | `78196ba44dbb6f4c48dd4ac69afe042a322c044cadbdd3fbbe0dd4e24e4aa9d3` |
+| `ap-2-execution-evidence.md` | 39930 | 640 | root:root (0) | 2026-12-03 03:45 | `cf831bad65ab3b4fa23973dd2892ad196e8c4bdff5308e74c9314b96be4791dd` |
+| `ap4-apply-dryrun.log` | 5039 | 640 | root:root (0) | 2026-12-03 03:42 | `ea1572e6197846a8940f44093edef8c098061a8430d83ae81b8a8fe67c334a63` |
+| `ap4-apply.log` | 7189 | 640 | root:root (0) | 2026-12-03 03:42 | `f23f34be64bd279898f2c160edabc61778a098865498b683865861bf9893a987` |
+| `ap4-backup-inspect.log` | 12112 | 640 | root:root (0) | 2026-12-03 03:42 | `33afe0351a50153888ad805abb0db1356bd867f3c2aa3181daeeee12400812b7` |
+| `ap4-metadata-confirm.log` | 383 | 640 | root:root (0) | 2026-12-03 03:43 | `6ab1dec0ba2455161787e52761bdab769c56100d699a1aa03a1f1bcaebd98026` |
+| `ap4-post-recheck.log` | 1117 | 640 | root:root (0) | 2026-12-03 03:42 | `cf6b618c00bd07a377aaca7bb8bb6d491f8cd70669d5fa326dd1b1040b77898d` |
+| `ap4-postrollback-state.log` | 957 | 640 | root:root (0) | 2026-12-03 03:42 | `a0c19a6de2615f47a26091db3d20c2e5f5853db2a080e0a15797eb67b3f32bfe` |
+| `ap4-readonly-precheck.log` | 4088 | 640 | root:root (0) | 2026-12-03 03:42 | `e4086cec74ff19609635a6cd001c895f54c66c2393b8af0f50aec7b432a35685` |
+| `ap4-rollback-apply.log` | 2964 | 640 | root:root (0) | 2026-12-03 03:42 | `56672304b6c731f2be8392d023f545d474a3a4a63e53dc89c29551fb222a203a` |
+| `ap4-rollback-dryrun.log` | 1063 | 640 | root:root (0) | 2026-12-03 03:42 | `53bd1249cf4041f397209262b5f1526f5725d6bc2e913dcf4b5485cddf15fa1b` |
+| `ap4-rollback-returning.log` | 78 | 640 | root:root (0) | 2026-12-03 03:42 | `68f08af3487e7f7a7abbcc206afe3fe95e5437ab7d886ce1f98c0da4a7973601` |
+| `ap4-script-diff-v1.0.1-v1.0.2.patch` | 7393 | 640 | root:root (0) | 2026-12-03 03:42 | `31c3132250e71055126e48d8c6bb0a8628fc5f02be1a094594f5fbb67a929ee7` |
+| `ap4-script-selftest.log` | 1481 | 640 | root:root (0) | 2026-12-03 03:42 | `ece2816311164d36c5e814f8dfe56556993992b404f62cac452ef9190ee57069` |
+| `ap4-script-selftest.sh` | 2273 | 640 | root:root (0) | 2026-12-03 03:38 | `b1e2d78640ef7f4b3e9aef2a13a3bb740463f0e4ba24eb088c18b12e94ed6d3a` |
+| `ap4-script-v1.0.2.sh` | 41729 | 640 | root:root (0) | 2026-12-03 03:37 | `c01b85df51ce9672ab9dc01368473c3bf81e3e527bfac1f38092dc31aa66eca0` |
+| `ap4-state-after.log` | 1117 | 640 | root:root (0) | 2026-12-03 03:42 | `33f428c818933bcd4e2bdfa057d4c1659048656558fd8e0b74515b73f9b3d368` |
+| `ap4-t1-t5-after.log` | 929 | 640 | root:root (0) | 2026-12-03 03:42 | `3647bcfe129b524c412198f7e5fb9be7c915dacfcf3b42e95e3622565c6e6fff` |
+| `ap4-t2-runtime-probe.log` | 263 | 640 | root:root (0) | 2026-12-03 03:42 | `06a16ed13341b9f2c0f96a590ace5d7ed6bb30713bd0fef08add147a25510e49` |
+| `ap4-t4-audit-window.log` | 615 | 640 | root:root (0) | 2026-12-03 03:42 | `5e6e67036e9fbc4b90e9e5148fe20577af0f0fd64a5ea18dc7b693d7b79662fb` |
+| `ap4-verify.log` | 5177 | 640 | root:root (0) | 2026-12-03 03:42 | `1b59d1c60c88b0bfc91f61cf363b2ceee800ce143fdc9637dcce95e7629ce9f3` |
+| `apply-dryrun-plan.log` | 4983 | 640 | node:node (1000) | 2026-12-03 03:23 | `4ac6fc56babba3c39771c949a3196454f3e6fcfef8529952cffbc607982a5f43` |
+| `apply.log` | 6803 | 640 | node:node (1000) | 2026-12-03 03:24 | `663a622bc589e79016b99f6f440b655946e8d04286f36a02c29971f2724e12a0` |
+| `backup-manifest.txt` | 894 | 640 | node:node (1000) | 2026-12-03 03:27 | `768b6e2c68b7e368d3138a6a13560ddbe7070c25f938cd8ed4fc645c4de3c78c` |
+| `baseline-t5-before.log` | 2366 | 640 | node:node (1000) | 2026-12-03 03:23 | `9e6f4e6a633c9574fbe725e17fe17805f23f0efcfd41f2cef26b9cbe434dacab` |
+| `metadata-confirm.log` | 1166 | 640 | node:node (1000) | 2026-12-03 03:26 | `44385a53a4c3ea61ebb1723647182c965a84740e63396f3f82d28b7e16772fb9` |
+| `operator-ascii-constraint.log` | 782 | 640 | node:node (1000) | 2026-12-03 03:23 | `292986b86f29e9f00464ebe12c89fe0abac289dc06c8544728003c1cd06c5246` |
+| `post-recheck.log` | 1616 | 640 | node:node (1000) | 2026-12-03 03:29 | `a7c8875a2eb3a9f3eff9bd1e821951a4f245d21aeba0abd8258e034e4fac4c12` |
+| `preflight.log` | 4033 | 640 | node:node (1000) | 2026-12-03 03:23 | `986ecaea123d1298889ae4ac2b722960af5ab88394d50f138aaa7cfee2b80244` |
+| `script-evidence.json` | 4406 | 640 | node:node (1000) | 2026-12-03 03:27 | `06e30cb7522b850a6bf4f391dc102b913403bd55e4da61bdf9595941003202de` |
+| `t1-t5-after.log` | 3252 | 640 | node:node (1000) | 2026-12-03 03:24 | `9f359d24e2d0d7a0c016956898ea843df9033d2e87cfde5daaf6937d623fbe68` |
+| `t2-runtime-probe.log` | 1170 | 640 | node:node (1000) | 2026-12-03 03:25 | `8b26dd35852f8d218cbf4c12b0135f98bc93bbdbc243971ad48090f6203b917e` |
+| `t4-audit-window.log` | 5398 | 640 | node:node (1000) | 2026-12-03 03:26 | `2244c1d5e27b9a7fae726ae38caeafca2ffffe3b58c3b8086c259408a9b01c37` |
+| `verify.log` | 4895 | 640 | node:node (1000) | 2026-12-03 03:24 | `8b29f34014205b6acfb9b3b7a527c33ec2818a4cd314d740cc34ae27d40182b3` |
+
+- 上表 34 行。AP-2 期 13 个 uid `1000` 文件的 sha256 是本次第一次写入本文件的全量哈希；§11.1 原先只有文件名。19 个 `ap4-*` 与 §14.9 重复且数值相同，列在这里是为了让服务器目录清单自洽。
+- 边界：生产侧没有创建、修改或删除文件。manifest 与服务器副本的 sha256 保持 §15.2/§15.3 的值。本仓库文件因追加本节而继续不同于服务器副本；manifest 的描述对象仍是服务器副本。未读取证据正文，未读取 secret 正文，未改 `tenant_config` / env / gate，未部署，未重启。T3/T4 仍为 `NOT RUN`。本次不改变 AP-2 `CLOSED (DB/domain verified; T3/T4 NOT RUN)` 口径，生产准入仍 `NOT ADMITTED`。
