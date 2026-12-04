@@ -5,6 +5,7 @@
 - 核对基准：本工作区起点 `1824527` 是 `origin/feat/eaagp001-ontology-skill` `9292f16` 的祖先。`1824527..9292f16` 不改 `.tasks/approved/` 各 Task Order，也不改 `governance/src/fleet-v1.ts`。阶段结论以主线已合并的 [`docs/项目归档-2026-12-04.md`](../../../docs/项目归档-2026-12-04.md)（随 PR #9 进入 `9292f16`）和各单正文后部记录为准。Task Order **标题行**经常停在 11 月中旬，与正文结项记录不一致；下文「当前状态推断」读正文和后续证据，不读过期标题。
 - 开放 PR（2026-12-04 查询，base `feat/eaagp001-ontology-skill`）：#4、#6、#13 CONFLICTING；#5、#7、#8、#11、#12 MERGEABLE。均未合并。
 - 任务简报写「授权 A 重试执行中」。仓内归档仍是授权 A/B **未批准 / HOLD**。本盘点没有生产操作，不把简报升级成已换镜像或已批准。
+- 修订（2026-12-04，Kimi 复核）：C2-13 / task-33 改为已验收。复核后只再改一处同类误判：节点自动续租真机已在 2026-11-24 窗口通过，从残留清单删除。其余判定与排期不变；原 P2-9 撤回，不另排。
 
 状态词：`待启动` 标题仍是 READY/ASSIGNED 且没有结项证据；`部分实现` 能力在主线但原单未关或范围没收完；`可能已过期` 阶段已关闭或被后决定取代，队列里还挂着；`需重新澄清` 产品目标是否还成立，现有证据不够单独关闭。
 
@@ -19,7 +20,7 @@
 | EAAGP-C2-LEASE | SessionLease 绑定 TaskRun：创建即绑定、RUNNING 前校验、续租与宽限、结束释放、过期不得记成功 | 标题仍是 APPROVED→ASSIGNED | 可能已过期（单内已 CLOSED） | §9.20（2026-11-23）：五条语义实现并真机验证，QA 增量 PASS。主线 `fleet-v1.ts` 默认 `LEASE_ENFORCEMENT=enforce`，缺 `leaseId`+`marketSessionId` 创建 TaskRun 返回 400 `TASK_LEASE_BINDING_REQUIRED`。CI 修复 PR #7 是给这条门补夹具，不是把门关掉 |
 | EAAGP-P1-STABILITY | 过期注册令牌不再让已 enrolled 节点起不来；会话创建的授权决策落库并能在观测页看到 | 标题仍是 ASSIGNED | 可能已过期 | §9.5：QA **PASS**（2026-11-24）。task-51 修了无效令牌后续进程退出。真机「未 enrolled + 过期令牌」等项按单保持 NOT RUN |
 | EAAGP-P1E305-OBSERVABILITY | 用库里的会话和执行证据做租户级列表/详情和控制台，不改 DSH 桌面 | 标题仍是 ASSIGNED | 可能已过期 | §10.14–10.16：QA 增量 **PASS**，E3-7 的 C3 关闭。历史会话缺执行事件、缺 PDP 行是预期。`runtime_session_ref` 正向当时生产为 0；后来 CI 基线失败正是因为夹具没有这列，说明列已在主线 |
-| EAAGP-PHASE1-CLOSURE | 收口一期幂等、审计哈希、续租幂等原子性和决策索引，并写出未闭环项归属 | 标题仍是 ASSIGNED | 可能已过期 | [`docs/一期闭环-2026-11-24.md`](../../../docs/一期闭环-2026-11-24.md) 结论 PASS；[`docs/PHASE1-CLOSURE-QA-验收记录-2026-11-24.md`](../../../docs/PHASE1-CLOSURE-QA-验收记录-2026-11-24.md) 独立 PASS。task-33 生产并发压测有意 NOT RUN |
+| EAAGP-PHASE1-CLOSURE | 收口一期幂等、审计哈希、续租幂等原子性和决策索引，并写出未闭环项归属 | 标题仍是 ASSIGNED | 可能已过期 | [`docs/一期闭环-2026-11-24.md`](../../../docs/一期闭环-2026-11-24.md) 结论 PASS；[`docs/PHASE1-CLOSURE-QA-验收记录-2026-11-24.md`](../../../docs/PHASE1-CLOSURE-QA-验收记录-2026-11-24.md) 独立 PASS。其中 task-33（C2-13）已验收：`a78f77a`，`governance/src/delivery/lease-renewal.ts` 在同一事务里对续租幂等键取 `pg_advisory_xact_lock`（约第 757 行）；QA 跑 `lease-renew` 15/15，并发同键成功数=1。生产并发压测有意 NOT RUN，不另开卡 |
 | EAAGP-PHASE2-P0 | 对象契约、Asset Model V2、Ontology M1，并用 ERP 真实场景验收 | 标题仍是 ASSIGNED | 可能已过期 | 2026-11-25 **P0 CLOSED**（Human 业务验收）。报告 `docs/planning/EAAGP-PHASE2-P0-验收报告-2026-11-25.md`。生产准入没有因此打开 |
 | EAAGP-PHASE2-P1 | Tool/Knowledge/Context 治理、RAGFlow/ContextForge PoC、MKT 最小闭环 | 正文 §5 曾写 P1-1 待启动，后文已改 | 部分实现（阶段关闭，尾巴还在） | 2026-11-27 技术/部署 **CLOSED**，生产 **NOT ADMITTED**。场景 A adopt 与 P1-C1 测试链 PASS；场景 B PASS WITH GAPS。Post-P1：节点 0008 PARTIAL；P1-C5 夹具 PARTIAL；P1-C6 到 2026-12-31 才复核；D-H 延期到 2026-12-31；D2 enforce 未做（即 C1） |
 | T4-ASSET | Skill 内容寻址、ReleaseManifest、评估绑定 | READY | 可能已过期 | `completion-report.md`（2026-11-11）交付 AC-1～3 与 `skill-manifest` 测试。后续 P0/P1 把 Manifest 扩到 ONTOLOGY/KNOWLEDGE/TOOL。QA 终态是当时的 PASS_WITH_ISSUES 待复验，没有在本单里改成终验 PASS |
@@ -64,7 +65,7 @@
 - AP-2 的 T3/T4、四眼负向路径（同人第二票、申请人自批、nonce 复用）、真实 REJECT：归档写明 NOT RUN。
 - T4-GW 部署层、T4-AUTO 完整调度、T4-SEC 撤权联动：价值取决于 Human 是否还要这些 v2.1 范围。证据不够单独开工。
 
-C2 单内写明、关闭后仍然 NOT RUN、不构成重开整单的理由：AC-7 宽限终止的生产触发、AC-12 授权反例真机、node-agent 自动续租真机、ToolGrant 撤销、C2-13 跨会话幂等 guard 的原子性（低优先级 backlog）。
+C2 在 2026-11-23 关闭时列出、其后没有新的通过记录、因此仍是 NOT RUN、且不重开整单的只有三项：AC-7 宽限终止的生产触发（2026-11-24 窗口未等到宽限结束；一期闭环写明 Human 已接受 NOT RUN）、AC-12 授权反例真机、ToolGrant 撤销（契约 N-4；`docs/contracts/lease-vs-authz.md` 仍写仓库无 `tool_grant` 验签，不得用 MKT Grant 代替）。C2-13 不是残留：task-33 已于 2026-11-24 验收（见上表 PHASE1-CLOSURE）。节点自动续租真机也不是残留：[`docs/节点维护窗口-记录-2026-11-24.md`](../../../docs/节点维护窗口-记录-2026-11-24.md) Phase C 记会话 `ses.1795495348865.400a4202` 上 `seq` 1→2、`generation` 保持 1。
 
 ## 2. 排期建议
 
@@ -80,8 +81,8 @@ C2 单内写明、关闭后仍然 NOT RUN、不构成重开整单的理由：AC-
 | P1 | 6 | 只读缺口，单独窗口 | 四眼负向、AP-2 T3/T4、P1-C5 夹具回归 | 需要生产或准生产数据时，不与 enforce 切换同窗 | 每条单独授权；未授权保持 NOT RUN |
 | P2 | 7 | 设计包处置 | EAAGP-001/002/003 与 004 v1：标为历史档案，现行契约以 P0/P1 ADR 和结项记录为准 | 纯文档 | 是否正式标 SUPERSEDED。未确认前不要删评审材料 |
 | P2 | 8 | v2.1 残片 | T4-AUTO 全调度、T4-GW 部署层、T4-SEC 撤权联动、T4-FLT 的 R-11/R-12 | 开工前先写新单。T4-SEC/T4-GW 若改 PEP 或 Gateway，避开 C1 | 这三项还是不是产品目标 |
-| P2 | 9 | C2-13 | 续租幂等 guard 原子性 | 碰续租路径，必须在 #7 合并且 C1 窗口结束后 | 是否还值得做。默认不做 |
 | 不做 | — | D-H、PG 轮换、P1-C6 | D-H 复审 2026-12-31；PG 轮换 NOT RUN（PR #11 只是准备）；测试资产保留到 2026-12-31 | 都不进本队列的实现排期 | 到期再看，不提前执行 |
+| 撤回 | — | 原 P2-9 C2-13 | 不排期 | 已验收，见 §1.1 task-33 / `a78f77a` | 无。不要再开续租幂等原子性实现卡 |
 
 建议的时间顺序：现在只做 P0 的确认 → C1 准备与 PR #7 各自收口 → 101 复验（可与 C1 并行，只要不改治理运行时）→ 0008 与四眼负向/AP-2 T3/T4 按新窗口 → P2 等 Human 点名再开。
 
@@ -109,7 +110,7 @@ C2 单内写明、关闭后仍然 NOT RUN、不构成重开整单的理由：AC-
 
 下列项应从「待执行队列」划出。划出不等于生产准入，也不删除证据。
 
-1. EAAGP-C2-LEASE：单内 CLOSED；主线创建 TaskRun 强制 lease。残留 NOT RUN 见 §1.2，不重开。
+1. EAAGP-C2-LEASE：单内 CLOSED；主线创建 TaskRun 强制 lease。C2-13（task-33，`a78f77a`）和节点自动续租真机（2026-11-24 窗口 Phase C）已经验收，划出残留。仍未执行且不重开整单的是 AC-7、AC-12 真机和 ToolGrant N-4，见 §1.2。
 2. EAAGP-P1-STABILITY、EAAGP-P1E305-OBSERVABILITY、EAAGP-PHASE1-CLOSURE：QA PASS。
 3. EAAGP-PHASE2-P0：阶段 CLOSED。
 4. EAAGP-PHASE2-P1 的技术/部署阶段：CLOSED。Post-P1 尾巴另列，不把整单改回 IN_PROGRESS。
