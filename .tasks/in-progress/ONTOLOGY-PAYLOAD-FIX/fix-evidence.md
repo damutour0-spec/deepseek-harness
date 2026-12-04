@@ -1,6 +1,7 @@
 # ONTOLOGY-PAYLOAD-FIX 修复证据
 
 日期：2026-12-04。执行人：Grok（本任务 worker）。
+PR：https://github.com/damutour0-spec/deepseek-harness/pull/19
 
 ## 1. 环境
 

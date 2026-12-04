@@ -4,7 +4,8 @@
 
 - Task ID：**ONTOLOGY-PAYLOAD-FIX**
 - Title：给 seed 与 walkthrough 的 Ontology object-type 创建载荷补上必填 `source`
-- Status：**FIX COMPLETE**（两脚本复跑退出码 0，FAIL=0；PR 待 Kimi 复核）
+- Status：**FIX COMPLETE**（两脚本复跑退出码 0，FAIL=0；PR 已开，待 Kimi 复核）
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/19（目标分支 `feat/eaagp001-ontology-skill`，提交 `c71fed819c970bc43fc5356861ae94cb9758570b`）
 - 上游：`.tasks/in-progress/EAAGP-101-REVERIFY/reverify-report.md` §4.1（PR #17）。本工作区没有该目录；对照用的是 `eaagp-101-reverify` 工作区里的同一份报告
 - 证据：[fix-evidence.md](./fix-evidence.md)
 - 日期：2026-12-04
