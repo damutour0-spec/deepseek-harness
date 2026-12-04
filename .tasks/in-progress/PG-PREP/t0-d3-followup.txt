@@ -1,0 +1,34 @@
+=== D3 STAT ===
+mode=700 owner=root:root size=4096 mtime=2026-12-03 11:40:06.875098889 +0800 ctime=2026-12-03 11:40:06.875098889 +0800 name=/opt/eaagp/backups/d3-tenant-config
+mode=750 owner=root:root size=4096 mtime=2026-12-03 11:40:06.921097773 +0800 ctime=2026-12-03 11:40:06.921097773 +0800 name=/opt/eaagp/evidence/d3-tenant-config
+=== D3 SUDO LIST BACKUPS ===
+sudo_backup_ls_exit=1
+=== D3 SUDO FIND BACKUPS ===
+=== D3 SUDO LIST EVIDENCE ===
+sudo_evidence_ls_exit=1
+=== D3 SUDO FIND EVIDENCE ===
+=== SUMS FILE HASH ===
+e6b042cd92e3c37a95e64342f1ec70a4f72b58fcf514ba3df6e074eaa7bdb669  /opt/eaagp/backups/ap1-b0-20261202T045549Z/SHA256SUMS
+9a2d8741e077a8d3b9491062613784e60fe3f462d06437e6cd36383569a21c44  /opt/eaagp/backups/ap1-b1-20261202T055745Z/SHA256SUMS
+=== VERIFY-B0 SAFE ===
+--- sha256sum -c SHA256SUMS ---
+mfg_governance.pre-ap1.dump: OK
+table-approval_decisions.data.dump: OK
+table-approvals.data.dump: OK
+table-authz_log.data.dump: OK
+table-market_grant.data.dump: OK
+table-market_listing.data.dump: OK
+table-schema_migrations.data.dump: OK
+table-task_run.data.dump: OK
+table-approval_decisions.csv: OK
+table-approvals.csv: OK
+table-authz_log.csv: OK
+table-market_grant.csv: OK
+table-market_listing.csv: OK
+table-schema_migrations.csv: OK
+table-task_run.csv: OK
+schema_migrations.list: OK
+PGDMP
+R1=NOT RUN (Human AP-1 STOP; read-only TOC verification not executed)
+NOTE=Backup is checksum-verified but NOT restore-verified; do not treat as AP-1 B0 PASS under ap-1-deploy-package.md §3.2.
+FOLLOWUP_DONE=yes
