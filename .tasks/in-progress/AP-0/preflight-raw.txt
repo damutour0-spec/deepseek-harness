@@ -1,0 +1,114 @@
+# Redacted archive of the AP-0 T-0 preflight.
+# Secret values are not in this file. The exact password length is omitted;
+# only the runbook length bucket is kept. Env key-name inventories are omitted;
+# only counts and the POSTGRES_PASSWORD / DATABASE_URL facts are kept.
+# Command: bash /tmp/ap0-preflight.sh on cocomao@10.0.6.185, then deleted.
+
+=== TIME ===
+2026-12-04T03:01:11Z
+2026-12-04 11:01:11 CST
+=== ID ===
+uid=1000(cocomao) gid=1000(cocomao) groups=1000(cocomao),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),101(lxd),111(docker)
+=== SUDO ===
+sudo_n=fail
+sudo: a password is required
+=== HEALTHCHECK PROC ===
+healthcheck_running=no
+=== CRONTAB ===
+0 9 * * * bash /opt/eaagp/deploy/healthcheck.sh >> /opt/eaagp/logs/health.log 2>&1 # eaagp-healthcheck
+=== HEALTH LOG STAT ===
+health_log mtime=2026-12-04 09:00:02.901852584 +0800 size=6710
+=== DISK ===
+Filesystem                         Size  Used Avail Use% Mounted on
+/dev/mapper/ubuntu--vg-ubuntu--lv  195G   19G  168G  10% /
+=== ENV STAT ===
+/opt/eaagp/deploy/.env.prod mode=664 owner=cocomao:cocomao size=2869 mtime=2026-12-01 09:45:21.236341971 +0800
+/opt/eaagp/deploy/docker-compose.prod.yml mode=666 owner=cocomao:cocomao size=8895 mtime=2026-11-27 23:39:59.534207690 +0800
+=== ENV SHA ===
+044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2  /opt/eaagp/deploy/.env.prod
+e9bb19f5583c917383da7fd0e7e904e8bb9b5c36acba3d8e3402494f1e9a6e38  /opt/eaagp/deploy/docker-compose.prod.yml
+=== ENV SHAPE ===
+env_lines 46
+key_count 44
+postgres_password_lines 1
+database_url_in_env no
+pw_len_ge32 yes
+pw_charset url_safe_only
+keys_redacted count=44
+=== DOCKER PS ===
+deploy-governance-1 Up About an hour
+deploy-postgres-1 Up 9 days (healthy)
+deploy-nats-1 Up 9 days
+deploy-caddy-1 Up 8 days
+=== INSPECT ===
+governance status=running restarts=0 started=2026-12-04T01:49:41.637408232Z
+postgres status=running health=healthy restarts=0 started=2026-11-24T07:55:08.266776866Z
+nats status=running restarts=0
+caddy status=running restarts=0
+=== ENV KEYS ===
+postgres_env_has POSTGRES_DB POSTGRES_PASSWORD POSTGRES_USER plus image defaults
+governance_env_has DATABASE_URL and POSTGRES_PASSWORD
+key_name_inventory_not_archived
+=== MOUNTS PORTS NET ===
+postgres_mounts=[{"Type":"bind","Source":"/opt/eaagp/governance/db/schema.sql","Destination":"/docker-entrypoint-initdb.d/01-schema.sql","Mode":"ro","RW":false,"Propagation":"rprivate"},{"Type":"volume","Name":"deploy_pgdata","Source":"/var/lib/docker/volumes/deploy_pgdata/_data","Destination":"/var/lib/postgresql/data","Driver":"local","Mode":"rw","RW":true,"Propagation":""}]
+postgres_ports={}
+postgres_mode=deploy_default binds=["deploy_pgdata:/var/lib/postgresql/data:rw","/opt/eaagp/governance/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro"]
+governance_cmd=["docker-entrypoint.sh"] ["node","scripts/migrate-and-start.mjs"]
+=== HEALTHZ ===
+healthz=200
+audit_events=401
+=== PG BASELINE ===
+migrations=70
+latest=migration-v64-p1-tenant-config.sql
+dbsize=182 MB
+sessions=3
+long_tx=0
+lock_waiters=0
+tables=169
+pw_hash_fp=0e6fcb3506c4
+role=mfg super=true login=true validuntil=empty
+login_roles=1
+=== MARKET ===
+market_session_rows=72
+=== PG HBA ===
+ rule_number | type  |   database    | user_name |  address  |  auth_method
+-------------+-------+---------------+-----------+-----------+---------------
+           1 | local | {all}         | {all}     |           | trust
+           2 | host  | {all}         | {all}     | 127.0.0.1 | trust
+           3 | host  | {all}         | {all}     | ::1       | trust
+           4 | local | {replication} | {all}     |           | trust
+           5 | host  | {replication} | {all}     | 127.0.0.1 | trust
+           6 | host  | {replication} | {all}     | ::1       | trust
+           7 | host  | {all}         | {all}     | all       | scram-sha-256
+(7 rows)
+
+=== ENCRYPTION ===
+scram-sha-256
+16.16 (Debian 16.16-1.pgdg13+1)
+=== G5 ===
+postgres16=sha256:dd2bf3ce2dc83a81674cf7f217fcfd8a5009a4b325dda5b843bfee82a06cff6f
+pg_module=ok
+=== TOOLS ===
+/usr/bin/openssl
+/usr/bin/python3
+expect_missing
+OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)
+Python 3.12.3
+=== BACKUPS ===
+drwxr-xr-x 18 root root 4096 Dec  3 11:24 /opt/eaagp/backups
+no_pg_rotation_backups
+=== COMPOSE FILE PRESENT ===
+compose=present
+override=absent
+=== END ===
+
+=== CONFIRM 2026-12-04T03:03:47Z ===
+044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2  /opt/eaagp/deploy/.env.prod
+664 cocomao:cocomao 2869 2026-12-01 09:45:21.236341971 +0800
+healthz=200
+governance status=running restarts=0 started=2026-12-04T01:49:41.637408232Z
+postgres status=running health=healthy restarts=0 started=2026-11-24T07:55:08.266776866Z
+nats status=running restarts=0
+caddy status=running restarts=0
+drwxr-xr-x 18 root root 4096 Dec  3 11:24 /opt/eaagp/backups
+no_pg_rotation_backups
