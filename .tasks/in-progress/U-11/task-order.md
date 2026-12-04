@@ -5,6 +5,7 @@
 - 基线：`feat/eaagp001-ontology-skill` @ `644eb0a5a1487956535352e5d74f0c7f1ef9a3c2`（PR #18 已合并的 Rebase 确认）。
 - 依据：`.tasks/review/dsh-u01-u12-correction-list.md` U-11；`.tasks/completed/REBASE-001-003/rebase-evidence.md` §U-11。
 - 证据：`fix-evidence.md`。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/22。
 
 ## 范围
 

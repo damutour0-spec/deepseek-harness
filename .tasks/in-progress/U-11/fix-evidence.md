@@ -3,7 +3,8 @@
 - 日期：2026-12-04。
 - 基线：`644eb0a5a1487956535352e5d74f0c7f1ef9a3c2`。
 - 状态：IMPLEMENTED。不是 VERIFIED / ACCEPTED。
-- 实施提交 SHA：`f9f1ba0fa4cf2795ac2bd89870ed4c90cbcd9d76`。PR 链接在开 PR 后回填。
+- 实施提交 SHA：`f9f1ba0fa4cf2795ac2bd89870ed4c90cbcd9d76`。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/22（目标分支 `feat/eaagp001-ontology-skill`）。
 
 ## 实现清单
 
