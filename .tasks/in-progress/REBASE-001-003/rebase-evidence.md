@@ -85,7 +85,7 @@
 
 投影到完整 Decision 的字段：`effect`、`decisionId`、`reasonCode`、`policyVersion`、`policyDigest`。完整对象另有必填：`schemaVersion`、`evaluatedAt`、`resourceDigest`、`requestHash`、`cacheKey`、`cacheExpiresAt`、`obligations`。
 
-002 `secApprovalRequest` 的 25 个必填名与 003 `approvalRequest` 相同。两边 `actionExecution` 的 19 个必填名相同。字段名单相同仍是两份定义。002 侧保持为投影，不再增加字段。实施读取 003。本单不删除 002 的冻结 JSON。
+002 `secApprovalRequest` 的必填集与属性集都是 24 个，与 003 `approvalRequest` 完全相同。两边 `actionExecution` 的必填集与属性集都是 19 个，且彼此相同。字段名单相同仍是两份定义。002 侧保持为投影，不再增加字段。实施读取 003。本单不删除 002 的冻结 JSON。
 
 ### 3.3 幂等（唯一权威）
 
@@ -235,7 +235,7 @@ API 与 schema 的 canonical 枚举是 `ACTIVE` / `DEPRECATED`。`asset_definiti
 
 ### C-10 Decision — REBASED
 
-见 §3.2。`aclDecisions` 条目使用 `decisionSummary` 投影，并带版本 id 与 action。完整 Decision 只以 003 定义为准。
+见 §3.2 的完整 Decision。`dependencyClosure.aclDecisions[]` 的条目类型是 `$defs.aclDecision`，必填为 `versionId`、`action`、`effect`、`reasonCode`、`decisionId`。这不是 `decisionSummary`。`decisionSummary` 的必填是 `effect`、`decisionId`、`reasonCode`、`policyVersion`、`policyDigest`。完整 Decision 只以 003 定义为准。`aclDecision` 不能提交给 PEP。
 
 ### A-1 三层 — REBASED
 
@@ -374,7 +374,7 @@ UI 隐藏不是安全措施。API 校验不能替代 PEP。
 | C-7 | REBASED | JSON 已是 aliases-v2 / ast 44 | 同上。架构句未改原文 |
 | C-8 | REBASED | 与 U-12 同一映射 | 与 U-12 相同 |
 | C-9 | REBASED | 001 主 schema 已是 12 字段。闭包 JSON 仍是 5 字段投影 | 设计已对齐 |
-| C-10 | REBASED | 001 decision 已是 12 必填。闭包决策仍是投影 | 设计已对齐 |
+| C-10 | REBASED | 001 decision 已是 12 必填。aclDecisions 条目是 aclDecision，不是 decisionSummary | 设计已对齐 |
 | A-1 | REBASED | schema 枚举已是两个只读动作。UI 原文未改 | 设计已对齐 |
 | A-2 | REBASED | 必填名单目前相同，仍是两份 JSON | 设计已对齐 |
 | A-3 | REBASED | 六项差异按当前源码登记。代码未改 | 设计已对齐 |

@@ -758,7 +758,7 @@ AC-CANDIDATE／AC-STUDIO-CONCURRENCY／权限与交接测试通过；真实来�
 - **C-5**：资产 canonicalKind 为 `skill`、`tool`、`ontology`、`knowledge`、`preset`、`agent`、`dataProduct`、`schema`、`context`。`prompt` 只属于 variant。
 - **C-6**：`variant.kind` 保持 `skill`/`prompt`。Tool 派生不进入一期验收。
 - **C-7**：注册表是 `aliases-v2`，`ast.*` 44 条。`architecture-design-package.md:295` 的 `aliases-v1` 被本节取代。
-- **C-9 / C-10**：003 的 12 字段 Principal 与 Decision 是唯一请求对象。闭包契约里的 5 字段是 `principalSummary` / `decisionSummary` 投影，不能提交给 PEP。
+- **C-9 / C-10**：003 的 12 字段 Principal 与 Decision 是唯一请求对象。闭包契约的 `principalSchema` 是 `principalSummary` 投影，`authority.decisionSchema` 是 `decisionSummary` 投影。`aclDecisions` 是另一投影 `$defs.aclDecision`，必填 `versionId`、`action`、`effect`、`reasonCode`、`decisionId`。这些投影都不能提交给 PEP。
 - **A-1**：共享申请只允许 `ast.version.read` 与 `ast.content.read`。`ui-preview.md` 第 91、119、121 行的四动作与 `asset.<noun>.<verb>` 被本节取代。UI 只展示可申请动作；API schema 拒绝超范围动作；PEP 独立校验。UI 隐藏不是安全措施。API 校验不能替代 PEP。
 - **A-4**：DRAFT-ARC-01～10 保持 OPEN。转正或归档由 Human 裁定。03T、05、10 的 S3 部分转正前需要 SEC-03 字段，本单不补、不代决。
 
