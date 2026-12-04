@@ -1,12 +1,11 @@
 /**
  * EAAGP-001 S8 TaskRun 来源校验与幂等。
  *
- * 边界（implementation-slices.md §14.1 S8）：`task_run` 目前**没有内容列**，真实
- * `task_run_artifact` + `run.task.read` 属 RUN 前置卡（U-11）。本卡因此：
- *   - 只从 task_run 头字段（status / packageRelease / rolePackage / runtimeInstance）派生
- *     `sourceDigest` 并验证租户链，内容摘要来自调用方 E0 夹具且明确标记；
- *   - 内容摘要变化、TaskRun 被删除/状态 revoked、调用者失去来源租户 → 拒绝或 BLOCKED；
- *   - 不声称真实 TaskRun 内容证据（E2 NOT RUN）。
+ * 边界（U-11 / REBASE-001-003）：`sourceDigest` 仍只从 task_run 头字段派生。
+ * `task_run_artifact` 存放产物元数据；`run.task.read` 不授权读取 ref 或产物字节，
+ * 也不把 `task_run.result` 当成授权产物。内容证据保持 E0，不得声明 E2。
+ * 来源撤权（task_run 状态 revoked/cancelled/deleted，或 task_run_source_grant 为 REVOKED）
+ * → 拒绝或 BLOCKED。
  */
 import { digestContent } from '../compiler.js';
 import { assetError } from '../assets/identity.js';
@@ -47,6 +46,13 @@ export async function resolveTaskRunSource(
   if (!row) throw assetError(404, 'TASK_RUN_NOT_FOUND', `TaskRun ${taskRunId} not found`);
   if (REVOKED_TASK_RUN_STATUSES.includes(String(row.status).toLowerCase())) {
     throw assetError(409, 'TASK_RUN_SOURCE_REVOKED', `TaskRun ${taskRunId} is ${row.status}; source access is revoked`);
+  }
+  const grant = (await db.query(
+    'SELECT status FROM task_run_source_grant WHERE run_id=$1',
+    [taskRunId],
+  )).rows[0];
+  if (grant && String(grant.status).toUpperCase() === 'REVOKED') {
+    throw assetError(409, 'TASK_RUN_SOURCE_REVOKED', `TaskRun ${taskRunId} source access is revoked`);
   }
   if (typeof row.tenant_id !== 'string' || !row.tenant_id) {
     throw assetError(422, 'TASK_RUN_TENANT_UNRESOLVED', 'TaskRun has no resolvable tenant through RolePackage/Release chain', { taskRunId });
