@@ -37,7 +37,7 @@ export async function reviewCandidate(pool: Pool, req: any): Promise<Record<stri
   const candidate = await loadOwnedCandidate(pool, String(req.params.id), scope, ctx);
   if (candidate.status === 'HANDED_OFF') throw assetError(409, 'CANDIDATE_HANDED_OFF', 'a handed-off candidate is immutable');
   if (candidate.status === 'BLOCKED') throw assetError(409, 'CANDIDATE_BLOCKED', 'a blocked candidate cannot be reviewed');
-  await requireSourceGate(pool, candidate, scope, ctx);
+  await requireSourceGate(pool, candidate, scope, ctx, req);
   const gates = candidate.gates ?? {};
   const missing: string[] = [];
   if (gates.sanitized !== true) missing.push('sanitized');

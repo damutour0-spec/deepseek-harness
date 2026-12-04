@@ -11,7 +11,7 @@ import type { Pool } from 'pg';
 import { digestContent } from '../compiler.js';
 import { auditAssetAllow, AssetAuditDb } from '../assets/audit-service.js';
 import {
-  actorOf, ASSET_ACTIONS, AssetRouteContext, assetError, assetTenantScope, requestIdOf,
+  actorOf, ASSET_ACTIONS, AssetRouteContext, assertActionGrant, assetError, assetTenantScope, requestIdOf,
 } from '../assets/identity.js';
 import { bodyOf, iso, queryOf, withTransaction } from '../slices/shared.js';
 import { ownedAsset } from '../slices/shared.js';
@@ -141,7 +141,8 @@ export async function reevaluateTool(pool: Pool, req: any): Promise<Record<strin
 
 /** `GET /api/v1/tools/:id/reevaluations`：当前需要重评的绑定（只读视图）。 */
 export async function listReevaluationState(pool: Pool, req: any): Promise<Record<string, unknown>> {
-  const ctx: AssetRouteContext = { action: ASSET_ACTIONS.toolEvaluate, resourceType: 'tool', resourceId: String(req.params.id) };
+  assertActionGrant(req, ASSET_ACTIONS.evaluationRead);
+  const ctx: AssetRouteContext = { action: ASSET_ACTIONS.evaluationRead, resourceType: 'tool', resourceId: String(req.params.id) };
   const scope = assetTenantScope(req, queryOf(req).tenantId, ctx);
   const asset = await ownedAsset(pool, String(req.params.id), scope, ctx, ['tool']);
   const bindings = (await pool.query('SELECT * FROM tool_runtime_bindings WHERE tool_asset_id=$1 ORDER BY created_at DESC', [asset.id])).rows;

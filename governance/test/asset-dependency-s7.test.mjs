@@ -27,7 +27,7 @@ let epg;
 let rawPool;
 let app;
 let baseUrl;
-const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a', permissions: ['ast.impact.readruntimereference'] };
 const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 const encode = (value) => encodeURIComponent(value);
 
@@ -248,6 +248,12 @@ test('S7 影响分析：direct/indirect/runtime、兼容证据与建议；只读
   const assignment = analysis.items.find((item) => item.affectedType === 'assignment' && item.affectedId === 'asg.s7');
   assert.ok(assignment, JSON.stringify(analysis.items.map((item) => `${item.affectedType}:${item.affectedId}`)));
   assert.equal(assignment.directness, 'runtime');
+  const withoutRuntime = await call('GET', `/api/v1/impact-analyses/${encode(created.body.analysisId)}`, {
+    auth: { ...ownerA, permissions: [] },
+  });
+  assert.equal(withoutRuntime.status, 200, JSON.stringify(withoutRuntime.body));
+  assert.equal(withoutRuntime.body.items.some((item) => item.directness === 'runtime'), false);
+  assert.ok(withoutRuntime.body.affectedAssets.some((asset) => asset.assetId === B));
   assert.ok(analysis.items.some((item) => item.affectedType === 'role_package' && item.affectedId === 'rp.s7'));
   assert.ok(analysis.suggestions.some((item) => item.assetId === B && item.suggestion === 'suggestReevaluate'));
 

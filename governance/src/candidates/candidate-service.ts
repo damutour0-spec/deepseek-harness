@@ -11,7 +11,7 @@
 import type { Pool } from 'pg';
 import { digestContent } from '../compiler.js';
 import {
-  ASSET_ACTIONS, AssetRouteContext, assetDenialError, assetError, assetTenantScope, requireHumanActor,
+  ASSET_ACTIONS, AssetRouteContext, assertActionGrant, assetDenialError, assetError, assetTenantScope, requireHumanActor,
 } from '../assets/identity.js';
 import {
   asObject, auditSuccess, bodyOf, iso, newId, parseLimit, queryOf, withTransaction,
@@ -111,8 +111,10 @@ export async function requireSourceGate(
   candidate: any,
   scope: string[] | null,
   ctx: AssetRouteContext,
+  req?: any,
 ): Promise<{ source: any; verification: Record<string, unknown> }> {
   if (candidate.status === 'HANDED_OFF') return { source: null, verification: candidate.source_verification ?? {} };
+  if (req) assertActionGrant(req, ASSET_ACTIONS.sourceTaskRead);
   const check = await reverifyCandidateSource(pool, candidate, scope);
   if (!check.authorized) {
     await blockCandidate(pool, candidate.id, check.reasonCode ?? 'SOURCE_UNAUTHORIZED');
@@ -133,6 +135,7 @@ export async function createCandidate(pool: Pool, req: any): Promise<Record<stri
   const ctx: AssetRouteContext = { action: ASSET_ACTIONS.candidateCreate, resourceType: 'asset_candidate' };
   const scope = assetTenantScope(req, body.tenantId, ctx);
   requireHumanActor(req, ctx);
+  assertActionGrant(req, ASSET_ACTIONS.sourceTaskRead);
   const source = await resolveTaskRunSource(pool, sourceTaskRunId);
   if (!sourceTenantVisible(scope, source.tenantId)) throw assetError(403, 'CANDIDATE_SOURCE_FORBIDDEN', 'the caller cannot read this TaskRun source');
   const sourceSnapshot = asObject(body.sourceSnapshot ?? {}, 'CANDIDATE_SOURCE_SNAPSHOT_INVALID', 'sourceSnapshot');

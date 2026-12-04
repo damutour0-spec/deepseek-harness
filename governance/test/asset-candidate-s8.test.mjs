@@ -27,8 +27,11 @@ let epg;
 let rawPool;
 let app;
 let baseUrl;
-const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
-const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
+const ownerA = {
+  userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a',
+  permissions: ['run.task.read', 'ast.candidate.attachevidence'],
+};
+const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b', permissions: ['run.task.read'] };
 const encode = (value) => encodeURIComponent(value);
 const DIGEST = `sha256:${'c'.repeat(64)}`;
 
@@ -141,6 +144,16 @@ after(async () => {
   try { rmSync(join(HERE, `../.pgdata-test-asset-s8-${process.pid}`), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
 });
 
+test('S8：没有 run.task.read 时不能读取 TaskRun 来源', async () => {
+  const denied = await call('POST', '/api/v1/candidates', {
+    auth: { ...ownerA, permissions: [] },
+    body: { sourceTaskRunId: 'run.s8.a', candidateKind: 'skill', sourceSnapshot },
+  });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal(denied.body.error.code, 'ACTION_DENIED');
+  assert.equal(denied.body.error.details.action, 'run.task.read');
+});
+
 test('S8 Candidate：TaskRun 来源校验、sourceDigest、创建幂等且不返回原文', async () => {
   const created = await createCandidate('run.s8.a');
   assert.equal(created.status, 'SANITIZATION_PENDING');
@@ -246,6 +259,13 @@ test('S8 评审：旧 revision 409、历史追加；E0/E2 证据标签冲突拒�
   assert.equal(earlyHandoff.status, 400);
   assert.equal(earlyHandoff.body.error.code, 'CANDIDATE_GATE_INCOMPLETE');
   assert.ok(earlyHandoff.body.error.details.missingGates.includes('regressed'));
+
+  const missingEvidenceAction = await call('POST', `/api/v1/candidates/${encode(created.candidateId)}/regression-evidence`, {
+    auth: { ...ownerA, permissions: ['run.task.read'] },
+    body: { environmentLevel: 'E0', evidenceDigest: DIGEST, testResults: [], externalSystemCalled: false, modelInvoked: false },
+  });
+  assert.equal(missingEvidenceAction.status, 403, JSON.stringify(missingEvidenceAction.body));
+  assert.equal(missingEvidenceAction.body.error.code, 'ACTION_DENIED');
 
   const e2WithoutCall = await call('POST', `/api/v1/candidates/${encode(created.candidateId)}/regression-evidence`, {
     body: { environmentLevel: 'E2', evidenceDigest: DIGEST, testResults: [], externalSystemCalled: false, modelInvoked: false },

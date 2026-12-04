@@ -19,6 +19,8 @@ export interface ActionRegistryEntryData {
   aliases: string[];
   status: string;
   owner?: string;
+  semantics?: string;
+  authorization?: string;
 }
 
 export interface ActionRegistryData {
@@ -362,6 +364,17 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
       "status": "active"
     },
     {
+      "action": "ast.candidate.attachevidence",
+      "domain": "ast",
+      "resource": "CandidateRegressionEvidence",
+      "risk": "R2",
+      "aliases": [],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "为 Candidate 附加回归证据。不授予评审、交接或读取来源 TaskRun。",
+      "authorization": "仅当主体 permissions 显式包含本动作时允许。不由 ast.candidate.review 或 ast.candidate.handoff 蕴含。E0 证据不得标为真实系统通过。未登记名称返回 403 ACTION_NOT_REGISTERED，不得用角色白名单代替本动作。"
+    },
+    {
       "action": "ast.schema.validate",
       "domain": "ast",
       "resource": "SchemaValidation",
@@ -433,6 +446,17 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
       "status": "active"
     },
     {
+      "action": "ast.impact.readruntimereference",
+      "domain": "ast",
+      "resource": "RuntimeReference",
+      "risk": "R1",
+      "aliases": [],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "读取影响分析里 directness 为 runtime 的末端引用（RolePackage、Artifact、Release、Assignment）。",
+      "authorization": "不由 ast.dependency.readgraph 或 ast.impact.read 蕴含。无本动作时这些 item 从响应中滤除。跨租户仍只在有效共享下可见。未登记名称 403 ACTION_NOT_REGISTERED。"
+    },
+    {
       "action": "ast.audit.read",
       "domain": "ast",
       "resource": "AssetAuditEvent",
@@ -453,6 +477,17 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
       "status": "active"
     },
     {
+      "action": "ast.highrisk.approve",
+      "domain": "ast",
+      "resource": "HighRiskApproval",
+      "risk": "R3",
+      "aliases": [],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "批准 Tool 或 Connector 风险升至 HIGH、HIGH 风险提案采纳，以及 HIGH 绑定上的评估通过。",
+      "authorization": "必须显式授予本动作。admin、tenant-admin、tenant-gateway-admin 等角色名本身不构成授权。不由 ast.tool.evaluate 或 ast.connector.acceptproposal 蕴含。未登记名称 403 ACTION_NOT_REGISTERED。"
+    },
+    {
       "action": "ast.evaluation.append",
       "domain": "ast",
       "resource": "AssetEvaluation",
@@ -461,6 +496,17 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
         "asset.evaluation.append"
       ],
       "status": "active"
+    },
+    {
+      "action": "ast.evaluation.read",
+      "domain": "ast",
+      "resource": "AssetEvaluation",
+      "risk": "R1",
+      "aliases": [],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "读取资产评估历史与重评状态，不写入评估，也不读取冻结原文。",
+      "authorization": "同租户主体必须显式持有本动作。不由 ast.asset.read、ast.version.read、ast.tool.evaluate 或 ast.evaluation.append 蕴含。未登记名称 403 ACTION_NOT_REGISTERED。"
     },
     {
       "action": "ast.connector.discover",
@@ -482,6 +528,17 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
         "asset.acceptProposal"
       ],
       "status": "active"
+    },
+    {
+      "action": "ast.connector.readendpoint",
+      "domain": "ast",
+      "resource": "ConnectorEndpoint",
+      "risk": "R1",
+      "aliases": [],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "读取 Connector 的 endpoint 引用。不返回账号、口令或秘密原文。",
+      "authorization": "不由 ast.asset.read 或 sec.secretref.read 蕴含。无本动作时响应省略 endpointRef。未登记名称 403 ACTION_NOT_REGISTERED。"
     },
     {
       "action": "rbr.role.read",
