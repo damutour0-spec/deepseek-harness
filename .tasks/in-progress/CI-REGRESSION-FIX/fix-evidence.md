@@ -101,6 +101,16 @@ run `47159471650`、`47159484097`：runtime 冒烟已经通过，UI fixture 也�
 
 本机复验：隔离 governance 加本机 Chrome。`validate-assets.mjs` 7 项通过。`validate-asset-production.mjs` 10 项通过。没有放宽目录必须有真实行、Variant 必须由 API 返回这些断言。
 
+### 8. Context UI 的 403 拒绝（PR #7 第五次 CI）
+
+run `47165069470`、`47165081250`：资产目录和资产生产校验已经通过。`console/scripts/validate-context-ui.mjs` 在「执行 checkAccess」后失败，断言是「UI 权限拒绝不返回资源正文」。接口返回 403，响应里 `decision=deny`、`resourceContentReturned=false`，页面没有把这份拒绝画出来。
+
+根因：check-access 在没有 `context.resolve` allow 时抛 403，决策放在 `error.details`。页面只把异常收成错误条文，拒绝面板依赖 2xx 的 `AccessDecision`。Chrome 同时记下一条 403 网络日志。
+
+修复：403 且 `resourceContentReturned === false` 时，用 details 画原来的拒绝面板，不展示资源正文。拒绝断言仍然要求面板含 `deny` 和「资源内容返回：false」，并确认面板不含受限正文。resolve 之前先绑定已发布 context 资产，并只给这条 `providerRef` 登记 `context.resolve` allow，否则未绑定 resolve 会 409。最后一条「无未捕获运行时异常」仍拒绝其它控制台错误，只接受这一次预期的 403 网络日志。
+
+本机复验：隔离 Postgres 16（`127.0.0.1:55499`）加本机 Chrome，`validate-context-ui.mjs` 13 项通过。容器与 governance 随后停止。
+
 ## 本机还跑过的检查
 
 - `npm run build --prefix governance`：tsc 通过。
@@ -117,4 +127,4 @@ run `47159471650`、`47159484097`：runtime 冒烟已经通过，UI fixture 也�
 
 ## 共享文件
 
-未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。`governance/scripts/context-studio-smoke.mjs` 把无策略的 check-access 对齐到 403，绑定已发布 context 资产，并只给这两条 providerRef 登记显式 allow。`governance/scripts/test-runtime.mjs` 与 `test-ui-runtime.mjs` 只把隔离测试库的 `DATABASE_URL` 传给冒烟进程，便于写入 SessionLease 夹具。`console/scripts/validate-assets.mjs` 与 `validate-asset-production.mjs` 只补上进入资产目录的点击；生产脚本的 Variant 保存改打在夹具 Skill 上。`governance/scripts/ui-fixture.mjs` 增加这个已发布 Skill。
+未修改 `governance/src/index.ts`、`v1.ts`、共享测试配置。生产代码仅 `governance/src/integrations/qms-mysql-adapter.ts` 的 deadline 定时器不再 `unref`。`governance/scripts/asset-production-smoke.mjs` 只改 Variant 检查的目标资产与响应字段，以对齐现行 skill/prompt 契约。`governance/scripts/context-studio-smoke.mjs` 把无策略的 check-access 对齐到 403，绑定已发布 context 资产，并只给这两条 providerRef 登记显式 allow。`governance/scripts/test-runtime.mjs` 与 `test-ui-runtime.mjs` 只把隔离测试库的 `DATABASE_URL` 传给冒烟进程，便于写入 SessionLease 夹具。`console/scripts/validate-assets.mjs` 与 `validate-asset-production.mjs` 只补上进入资产目录的点击；生产脚本的 Variant 保存改打在夹具 Skill 上。`governance/scripts/ui-fixture.mjs` 增加这个已发布 Skill。`console/src/components/platform/ContextStudio.tsx` 在 check-access 返回 403 且确认没有资源正文时，把 `error.details` 画成拒绝面板。`console/scripts/validate-context-ui.mjs` 在 resolve 前绑定该 Provider 并登记一条 allow。
