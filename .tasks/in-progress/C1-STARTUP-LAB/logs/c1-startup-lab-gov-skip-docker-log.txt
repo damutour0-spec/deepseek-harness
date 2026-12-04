@@ -1,0 +1,8 @@
+2026-12-04T01:33:22.242849188Z [migrate] 完成 applied=0 skipped=70 total=70
+2026-12-04T01:33:22.472568104Z {"level":40,"time":1796348002472,"pid":1,"hostname":"25371f0bb769","event":"erp.adapter.mode","erpAdapterMode":"mock","modeSource":"default","mockAllowed":false,"guardState":"mock_forbidden","production":true,"productionSource":"NODE_ENV","configError":null,"runtime":"lazy","msg":"ERP mock mode is forbidden in production; MCP calls will fail closed until ERP_ADAPTER_MODE=real or ERP_ALLOW_MOCK_IN_PRODUCTION=true"}
+2026-12-04T01:33:22.522134216Z {"level":30,"time":1796348002490,"pid":1,"hostname":"25371f0bb769","enforcementMode":"enforce","envVar":"LEASE_ENFORCEMENT","configured":null,"msg":"[lease] TaskRun SessionLease enforcement mode: enforce"}
+2026-12-04T01:33:22.522152107Z {"level":30,"time":1796348002521,"pid":1,"hostname":"25371f0bb769","msg":"Server listening at https://127.0.0.1:3000"}
+2026-12-04T01:33:22.522153165Z {"level":30,"time":1796348002521,"pid":1,"hostname":"25371f0bb769","msg":"Server listening at https://172.19.0.3:3000"}
+2026-12-04T01:33:22.522153790Z {"level":30,"time":1796348002521,"pid":1,"hostname":"25371f0bb769","msg":"governance listening on :3000"}
+2026-12-04T01:33:23.081367581Z {"level":30,"time":1796348003080,"pid":1,"hostname":"25371f0bb769","reqId":"2fe7bdb3-9927-43f0-bb19-c873e41f14fd","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:13000","remoteAddress":"172.19.0.1","remotePort":50128},"msg":"incoming request"}
+2026-12-04T01:33:23.085228872Z {"level":30,"time":1796348003084,"pid":1,"hostname":"25371f0bb769","reqId":"2fe7bdb3-9927-43f0-bb19-c873e41f14fd","res":{"statusCode":200},"responseTime":3.5284490000000233,"msg":"request completed"}

@@ -1,0 +1,5 @@
+70
+migration-v64-p1-tenant-config.sql
+1
+
+exit=0

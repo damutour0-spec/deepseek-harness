@@ -1,0 +1,78 @@
+2026-12-04T01:33:18.567934528Z [migrate] 已应用 schema.sql
+2026-12-04T01:33:18.570912714Z [migrate] 已应用 migration-p2.sql
+2026-12-04T01:33:18.621861927Z [migrate] 已应用 migration-v31.sql
+2026-12-04T01:33:18.649231444Z [migrate] 已应用 migration-v31-node.sql
+2026-12-04T01:33:18.713865082Z [migrate] 已应用 migration-v31-detailed.sql
+2026-12-04T01:33:18.766200269Z [migrate] 已应用 migration-v31-detailed2.sql
+2026-12-04T01:33:18.776081957Z [migrate] 已应用 migration-v31-events.sql
+2026-12-04T01:33:18.783067707Z [migrate] 已应用 migration-v31-lease.sql
+2026-12-04T01:33:18.789775801Z [migrate] 已应用 migration-v31-mtls.sql
+2026-12-04T01:33:18.797103824Z [migrate] 已应用 migration-v31-orgsync.sql
+2026-12-04T01:33:18.804598794Z [migrate] 已应用 migration-v31-sample.sql
+2026-12-04T01:33:18.809674756Z [migrate] 已应用 migration-v31-runtime-hardening.sql
+2026-12-04T01:33:18.812005216Z [migrate] 已应用 migration-v31-release-signing.sql
+2026-12-04T01:33:18.816958680Z [migrate] 已应用 migration-v31-outbox-hardening.sql
+2026-12-04T01:33:18.826840094Z [migrate] 已应用 migration-v31-auth-hardening.sql
+2026-12-04T01:33:18.835784520Z [migrate] 已应用 migration-v31-assignment-authority.sql
+2026-12-04T01:33:18.855531116Z [migrate] 已应用 migration-v31-asset-production.sql
+2026-12-04T01:33:18.908193785Z [migrate] 已应用 migration-v31-domain-studios.sql
+2026-12-04T01:33:18.922702248Z [migrate] 已应用 migration-v31-context-studio.sql
+2026-12-04T01:33:18.928558032Z [migrate] 已应用 migration-v31-task-context.sql
+2026-12-04T01:33:18.938208740Z [migrate] 已应用 migration-v31-context-delivery.sql
+2026-12-04T01:33:18.953599914Z [migrate] 已应用 migration-v31-tenant-authz.sql
+2026-12-04T01:33:19.073594941Z [migrate] 已应用 migration-v31-studio-backends.sql
+2026-12-04T01:33:19.085746872Z [migrate] 已应用 migration-p2-tool-dependencies.sql
+2026-12-04T01:33:19.105857681Z [migrate] 已应用 migration-v31-skill-manifest.sql
+2026-12-04T01:33:19.135437297Z [migrate] 已应用 migration-v31-sec-resource-revocation.sql
+2026-12-04T01:33:19.183809526Z [migrate] 已应用 migration-v31-review-hold.sql
+2026-12-04T01:33:19.208400366Z [migrate] 已应用 migration-v31-resource-tool-events.sql
+2026-12-04T01:33:19.266054446Z [migrate] 已应用 migration-v31-flt-dsh-resource.sql
+2026-12-04T01:33:19.301528498Z [migrate] 已应用 migration-v31-automation-dispatch.sql
+2026-12-04T01:33:19.319356234Z [migrate] 已应用 migration-v31-automation-dispatch-tenant-key.sql
+2026-12-04T01:33:19.323950464Z [migrate] 已应用 migration-v31-flt-tool-state-sync-failed.sql
+2026-12-04T01:33:19.365749783Z [migrate] 已应用 migration-v32-sec-approvals.sql
+2026-12-04T01:33:19.371659884Z [migrate] 已应用 migration-v32-rbr-evaluation-binding.sql
+2026-12-04T01:33:19.392729816Z [migrate] 已应用 migration-v31-market-listing.sql
+2026-12-04T01:33:19.422600465Z [migrate] 已应用 migration-v31-market-grant.sql
+2026-12-04T01:33:19.483575023Z [migrate] 已应用 migration-v32-deliv-session.sql
+2026-12-04T01:33:19.502676734Z [migrate] 已应用 migration-v33-sec-pdp-idempotency.sql
+2026-12-04T01:33:19.512150920Z [migrate] 已应用 migration-v34-sec-approval-status.sql
+2026-12-04T01:33:19.518557542Z [migrate] 已应用 migration-v34-sec-idempotency-expand.sql
+2026-12-04T01:33:19.523940470Z [migrate] 已应用 migration-v35-role-assignment-tenant.sql
+2026-12-04T01:33:19.567001888Z [migrate] 已应用 migration-v36-asset-identity-s1.sql
+2026-12-04T01:33:19.583776500Z [migrate] 已应用 migration-v37-rbr-role-definition.sql
+2026-12-04T01:33:19.590156136Z [migrate] 已应用 migration-v38-asset-version-lifecycle.sql
+2026-12-04T01:33:19.633675791Z [migrate] 已应用 migration-v39-tool-connector-s3.sql
+2026-12-04T01:33:19.709835323Z [migrate] 已应用 migration-v40-ontology-s5.sql
+2026-12-04T01:33:19.753846175Z [migrate] 已应用 migration-v41-sec-action-execution.sql
+2026-12-04T01:33:19.797836534Z [migrate] 已应用 migration-v42-offline-lease-v2.sql
+2026-12-04T01:33:19.842328456Z [migrate] 已应用 migration-v43-audit-export.sql
+2026-12-04T01:33:19.885285510Z [migrate] 已应用 migration-v44-schema-s4.sql
+2026-12-04T01:33:19.921969953Z [migrate] 已应用 migration-v45-variant-s6.sql
+2026-12-04T01:33:19.954423956Z [migrate] 已应用 migration-v46-dependency-s7.sql
+2026-12-04T01:33:20.012350593Z [migrate] 已应用 migration-v47-candidate-s8.sql
+2026-12-04T01:33:20.017137897Z [migrate] 已应用 migration-v48-resource-owner.sql
+2026-12-04T01:33:20.019251940Z [migrate] 已应用 migration-v49-artifact-closure.sql
+2026-12-04T01:33:20.045111535Z [migrate] 已应用 migration-v50-task-run-lease-binding.sql
+2026-12-04T01:33:20.050347459Z [migrate] 已应用 migration-v51-runtime-session-link.sql
+2026-12-04T01:33:20.059914986Z [migrate] 已应用 migration-v52-authz-decision-indexes.sql
+2026-12-04T01:33:20.141023032Z [migrate] 已应用 migration-v53-phase2-asset-v2.sql
+2026-12-04T01:33:20.163729643Z [migrate] 已应用 migration-v54-phase2-ontology-delivery.sql
+2026-12-04T01:33:20.165838347Z [migrate] 已应用 migration-v55-phase2-node-capabilities.sql
+2026-12-04T01:33:20.187794282Z [migrate] 已应用 migration-v56-p07-erp-audit-persistence.sql
+2026-12-04T01:33:20.202834506Z [migrate] 已应用 migration-v57-p07-erp-write-idempotency.sql
+2026-12-04T01:33:20.246581636Z [migrate] 已应用 migration-v59-phase2-runtime-identity.sql
+2026-12-04T01:33:20.267357488Z [migrate] 已应用 migration-v58-p1-asset-types.sql
+2026-12-04T01:33:20.304310594Z [migrate] 已应用 migration-v60-knowledge-index-build.sql
+2026-12-04T01:33:20.356376738Z [migrate] 已应用 migration-v61-p1-mkt-application-subscription.sql
+2026-12-04T01:33:20.370047425Z [migrate] 已应用 migration-v62-p1-context-provider-assets.sql
+2026-12-04T01:33:20.372456679Z [migrate] 已应用 migration-v63-p1-knowledge-context-schema-tighten.sql
+2026-12-04T01:33:20.382370346Z [migrate] 已应用 migration-v64-p1-tenant-config.sql
+2026-12-04T01:33:20.382392287Z [migrate] 完成 applied=70 skipped=0 total=70
+2026-12-04T01:33:20.821898164Z {"level":40,"time":1796348000821,"pid":1,"hostname":"04e37b64d869","event":"erp.adapter.mode","erpAdapterMode":"mock","modeSource":"default","mockAllowed":false,"guardState":"mock_forbidden","production":true,"productionSource":"NODE_ENV","configError":null,"runtime":"lazy","msg":"ERP mock mode is forbidden in production; MCP calls will fail closed until ERP_ADAPTER_MODE=real or ERP_ALLOW_MOCK_IN_PRODUCTION=true"}
+2026-12-04T01:33:20.873220261Z {"level":30,"time":1796348000842,"pid":1,"hostname":"04e37b64d869","enforcementMode":"enforce","envVar":"LEASE_ENFORCEMENT","configured":null,"msg":"[lease] TaskRun SessionLease enforcement mode: enforce"}
+2026-12-04T01:33:20.873253263Z {"level":30,"time":1796348000872,"pid":1,"hostname":"04e37b64d869","msg":"Server listening at https://127.0.0.1:3000"}
+2026-12-04T01:33:20.873254624Z {"level":30,"time":1796348000872,"pid":1,"hostname":"04e37b64d869","msg":"Server listening at https://172.19.0.3:3000"}
+2026-12-04T01:33:20.873255255Z {"level":30,"time":1796348000872,"pid":1,"hostname":"04e37b64d869","msg":"governance listening on :3000"}
+2026-12-04T01:33:21.197005533Z {"level":30,"time":1796348001196,"pid":1,"hostname":"04e37b64d869","reqId":"30bb1438-b348-4d16-aab2-bfcf38627eb4","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:13000","remoteAddress":"172.19.0.1","remotePort":50094},"msg":"incoming request"}
+2026-12-04T01:33:21.200411420Z {"level":30,"time":1796348001200,"pid":1,"hostname":"04e37b64d869","reqId":"30bb1438-b348-4d16-aab2-bfcf38627eb4","res":{"statusCode":200},"responseTime":3.152610999999979,"msg":"request completed"}
