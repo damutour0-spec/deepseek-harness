@@ -171,4 +171,9 @@ export const migrations = [
   // 读侧优先级「租户覆盖 > 全局 env > 内置默认」；只建表，不写任何租户行、不改 env、不改既有默认值。
   // 依据 docs/adr/0022-tenant-config-override.md、docs/ops/d3-tenant-config-implementation.md。
   'migration-v64-p1-tenant-config.sql',
+  // U-11：TaskRun 产物元数据与来源撤权（expand-only）。
+  // 新增 task_run_artifact(run_id, digest, ref, retention, classification) 与
+  // task_run_source_grant（仅撤权时插入）。不改 task_run 既有列，不把 input/result 当作授权产物。
+  // run.task.read 只读元数据；产物字节仍属未登记的 run.artifact.read。
+  'migration-v65-task-run-artifact.sql',
 ];

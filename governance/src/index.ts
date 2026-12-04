@@ -53,6 +53,7 @@ import { registerToolStudio } from './tool-studio.js';
 import { registerSkillStudio } from './skill-studio.js';
 import { registerKnowledgeStudio } from './knowledge-studio.js';
 import { registerFleetV1 } from './fleet-v1.js';
+import { registerTaskRunArtifactRoutes } from './task-run-artifact.js';
 import { registerEventsV1 } from './events-v1.js';
 import { registerFltToolEvents } from './flt-tool-events.js';
 import { registerFltDshResources } from './flt-dsh-resource.js';
@@ -172,6 +173,7 @@ export function buildGovernanceApp(pool: Pool, providedApp?: FastifyInstance): F
   registerSkillStudio(app, pool);     // v3.1 Skill Studio: triggers, regression, mutex, AI
   registerKnowledgeStudio(app, pool); // v3.1 Knowledge Studio: documents, parser, ACL, search
   registerFleetV1(app, pool);      // v3.1 Node/实例/任务（/api/v1）
+  registerTaskRunArtifactRoutes(app, pool); // U-11：run.task.read 产物元数据 + 来源撤权→Candidate Blocked
   registerEventsV1(app, pool);     // v3.1 统一运行证据（/api/v1）
   registerFltToolEvents(app, pool); // TC-FLT-01 工具事件实时上报（/api/v1）
   registerFltDshResources(app, pool); // FLT S1b DSHResource/attestation 存储与资源门禁（/api/v1）

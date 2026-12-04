@@ -773,3 +773,14 @@ AC-CANDIDATE／AC-STUDIO-CONCURRENCY／权限与交接测试通过；真实来�
 ### 15.6 本包状态
 
 U-01～U-06、U-08、U-11 的 E0 约束、U-12 的映射、C-1～C-10、A-1 为 **REBASED**。U-11 的 RUN 卡与 U-12 的注册表写入为 **OPEN**。A-4 为 **OPEN**。没有 IMPLEMENTED、VERIFIED 或 ACCEPTED。REBASED 不等于已实施。测试 PASS 不等于 Human 验收。
+
+### 15.7 U-11 RUN 卡实施（2026-12-04）
+
+本节只追加。上文 §15.6 仍是 Rebase 当时的快照。
+
+U-11 的 RUN 卡在本分支落地为 **IMPLEMENTED**（代码与隔离库测试已完成）。不是 VERIFIED，也不是 ACCEPTED。U-12 注册表写入仍是 OPEN。S8 内容证据保持 E0。
+
+- 新迁移 `governance/db/migration-v65-task-run-artifact.sql`：`task_run_artifact(run_id, digest, ref, retention, classification)` 与撤权行 `task_run_source_grant`。不改 `task_run` 既有列，不把 `input`/`result` 当作授权产物。
+- `GET /api/v1/task-runs/:id/artifacts` 使用已登记的 `run.task.read`，只返回 digest／retention／classification。`ref` 与产物字节 403。提案 `run.artifact.read` 未登记、未调用。
+- `POST /api/v1/task-runs/:id/source-revocation` 使用已登记的 `run.task.control`。撤权后相关 Candidate 进入 `BLOCKED`，Handoff 与再次创建不再放行。`task_run.status` 与 `result` 不变。
+- 证据：`.tasks/in-progress/U-11/`。
