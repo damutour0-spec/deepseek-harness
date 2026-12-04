@@ -87,6 +87,7 @@ async function main() {
       uri: 'http://example.com/ontology/WorkOrder',
       name: 'WorkOrder',
       description: 'MES work order',
+      source: 'mes.work_order',
     });
     note('create object-type WorkOrder', [200, 201].includes(ot.status) ? 'ok' : 'fail', 'HTTP ' + ot.status);
   }

@@ -80,11 +80,11 @@ const ont = await createAssetAndDraft('ontology', 'manufacturing-ontology');
 record('Ontology', 'create asset+draft', ont.draftId ? 'PASS' : 'FAIL', `draft ${ont.draftId}`);
 if (ont.draftId) {
   const did = encodeURIComponent(ont.draftId);
-  const ot = await expect('Ontology', 'create object-type', 'POST', `/api/v1/ontology-studio/drafts/${did}/object-types`, { uri: 'http://example.com/WorkOrder', name: 'WorkOrder', description: 'MES 生产工单（工单）' }, [200, 201]);
+  const ot = await expect('Ontology', 'create object-type', 'POST', `/api/v1/ontology-studio/drafts/${did}/object-types`, { uri: 'http://example.com/WorkOrder', name: 'WorkOrder', description: 'MES 生产工单（工单）', source: 'mes.work_order' }, [200, 201]);
   const otId = ot?.id ?? ot?.objectType?.id;
   await expect('Ontology', 'list object-types', 'GET', `/api/v1/ontology-studio/drafts/${did}/object-types`, undefined, [200]);
   if (otId) await expect('Ontology', 'add property', 'POST', `/api/v1/ontology-studio/drafts/${did}/object-types/${encodeURIComponent(otId)}/properties`, { name: 'status', datatype: 'string' }, [200, 201, 400, 422]);
-  const ot2 = await call('POST', `/api/v1/ontology-studio/drafts/${did}/object-types`, { uri: 'http://example.com/Machine', name: 'Machine', description: '设备' });
+  const ot2 = await call('POST', `/api/v1/ontology-studio/drafts/${did}/object-types`, { uri: 'http://example.com/Machine', name: 'Machine', description: '设备', source: 'mes.machine' });
   const ot2Id = ot2.json?.id;
   if (otId && ot2Id) await expect('Ontology', 'create relation', 'POST', `/api/v1/ontology-studio/drafts/${did}/object-types/${encodeURIComponent(otId)}/relations`, { targetObjectTypeId: ot2Id, type: 'producedOn', cardinality: 'N:1' }, [200, 201, 400, 422]);
   await expect('Ontology', 'relation-graph', 'GET', `/api/v1/ontology-studio/drafts/${did}/relation-graph`, undefined, [200]);
