@@ -1,0 +1,624 @@
+{
+  "lab": true,
+  "production": false,
+  "startedAt": "2026-12-03T07:21:27.333Z",
+  "clientCertFingerprint": "58:BC:49:35:A4:B4:AA:AE:E4:19:72:DA:59:D1:84:73:09:98:91:8F:9B:60:AC:55:01:FC:71:D9:43:3E:AE:E7",
+  "postgres": {
+    "mode": "docker",
+    "name": "c1-ac8-lab-pg",
+    "port": 55432,
+    "inspect": "running restart=0 image=postgres:16"
+  },
+  "migrateTail": [
+    "[migrate] 已应用 migration-v58-p1-asset-types.sql",
+    "[migrate] 已应用 migration-v60-knowledge-index-build.sql",
+    "[migrate] 已应用 migration-v61-p1-mkt-application-subscription.sql",
+    "[migrate] 已应用 migration-v62-p1-context-provider-assets.sql",
+    "[migrate] 已应用 migration-v63-p1-knowledge-context-schema-tighten.sql",
+    "[migrate] 已应用 migration-v64-p1-tenant-config.sql",
+    "[migrate] 完成 applied=70 skipped=0 total=70",
+    ""
+  ],
+  "baselineDb": {
+    "schema_migrations": 70,
+    "schema_sha256": "cf721d35750b63e757e7e92887a4a7dc5a838e9ba9d5ffc8ea52b2a7adbb2fd6",
+    "max_filename": "schema.sql",
+    "v64_rows": 1,
+    "tenant_config_rows": 0,
+    "runtime_audit_event_rows": 0,
+    "node_rows": 1
+  },
+  "baselineEnv": {
+    "sha256": "e546bea277f65b0c6a0ee44bf76ca8b4e7c4fc83012bcc051540911af68951b5",
+    "bytes": 912,
+    "lineCount": 11,
+    "runtimeIdentityMode": 0,
+    "legacyJwt": 0,
+    "allowAdminIssue": 0,
+    "authDisabled": 0,
+    "market": 0,
+    "knowledge": 0
+  },
+  "backup": {
+    "file": "lab.env.bak-c1-enforce-2026-12-03T072132764Z",
+    "sha256": "e546bea277f65b0c6a0ee44bf76ca8b4e7c4fc83012bcc051540911af68951b5",
+    "bytes": 912,
+    "lineCount": 11,
+    "runtimeIdentityMode": 0,
+    "legacyJwt": 0,
+    "allowAdminIssue": 0,
+    "authDisabled": 0,
+    "market": 0,
+    "knowledge": 0,
+    "byteIdenticalToBaseline": true
+  },
+  "shadowPrintenv": [
+    "ENV_FILE_SHA256=e546bea277f65b0c6a0ee44bf76ca8b4e7c4fc83012bcc051540911af68951b5",
+    "ENV_FILE_BYTES=912",
+    "PROCESS_PID=44200",
+    "PRINTENV RUNTIME_IDENTITY_MODE=<unset>",
+    "PRINTENV RUNTIME_IDENTITY_LEGACY_JWT=<unset>",
+    "PRINTENV RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=<unset>",
+    "PRINTENV AUTH_DISABLED=<unset>",
+    "PRINTENV DEPLOYMENT_ENV=<unset>",
+    "LAB_SERVE_READY port=18080 pid=44200"
+  ],
+  "shadowHealthz": [
+    {
+      "status": 200,
+      "ms": 15,
+      "body": "{\"status\":\"ok\",\"ts\":1796282493848}"
+    },
+    {
+      "status": 200,
+      "ms": 4,
+      "body": "{\"status\":\"ok\",\"ts\":1796282498864}"
+    },
+    {
+      "status": 200,
+      "ms": 7,
+      "body": "{\"status\":\"ok\",\"ts\":1796282503873}"
+    }
+  ],
+  "shadowProbes": [
+    {
+      "phase": "shadow",
+      "id": "B0-1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 401,
+      "code": "unauthorized",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "phase": "shadow",
+      "id": "B0-2",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 401,
+      "code": "unauthorized",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "phase": "shadow",
+      "id": "B0-3",
+      "path": "/gateway/mcp/check",
+      "status": 401,
+      "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "body": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_AUDIENCE_MISMATCH\",\"message\":\"runtime identity audience does not match this endpoint\",\"details\":{\"tokenAudience\":\"eaagp-runtime-resolve\",\"expectedAudience\":\"eaagp-gateway\"}}}"
+    },
+    {
+      "phase": "shadow",
+      "id": "B1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 200,
+      "code": null,
+      "body": "{\"id\":\"lab-node-c1-ac8\",\"name\":\"lab node\",\"tenant_id\":\"lab-tenant-c1-ac8\",\"status\":\"active\",\"last_seen\":\"2026-12-03T07:21:43.923Z\",\"created_at\":\"2026-12-03T07:21:32.768Z\",\"certificate_fingerprint\":\"58:BC:49:35:A4:B4:AA:AE:E4:19:72:DA:59:D1:84:73:09:98:91:8F:9B:60:AC:55:01:FC:71:D9:43:3E:AE:E7\",\"enrollment_status\":\"enrolled\",\"capabilities\":[],\"revocation_epoch\":1}"
+    },
+    {
+      "phase": "shadow",
+      "id": "B2",
+      "path": "/gateway/mcp/check",
+      "status": 200,
+      "code": null,
+      "body": "{\"allowed\":true,\"server\":\"lab-qms\",\"tool\":\"ping\",\"matchedRule\":\"lab-qms:ping\",\"requestId\":\"58d933f1-a5bc-4009-b95a-9b786ff14866\"}"
+    },
+    {
+      "phase": "shadow",
+      "id": "A1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 200,
+      "code": null,
+      "body": "{\"id\":\"lab-node-c1-ac8\",\"name\":\"lab node\",\"tenant_id\":\"lab-tenant-c1-ac8\",\"status\":\"active\",\"last_seen\":\"2026-12-03T07:21:43.936Z\",\"created_at\":\"2026-12-03T07:21:32.768Z\",\"certificate_fingerprint\":\"58:BC:49:35:A4:B4:AA:AE:E4:19:72:DA:59:D1:84:73:09:98:91:8F:9B:60:AC:55:01:FC:71:D9:43:3E:AE:E7\",\"enrollment_status\":\"enrolled\",\"capabilities\":[],\"revocation_epoch\":1}"
+    },
+    {
+      "phase": "shadow",
+      "id": "B7",
+      "path": "/gateway/mcp/check",
+      "status": 200,
+      "code": null,
+      "body": "{\"allowed\":true,\"server\":\"lab-qms\",\"tool\":\"ping\",\"matchedRule\":\"lab-qms:ping\",\"requestId\":\"2b00b002-887f-4b31-a736-e44321b57dff\"}"
+    }
+  ],
+  "shadowAudits": [
+    {
+      "action": "gateway.mcp",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": "true",
+      "audience_gate": "route-pep",
+      "mode": "shadow"
+    },
+    {
+      "action": "runtime.node.heartbeat",
+      "outcome": "PERMIT",
+      "reason_code": "HEARTBEAT_ACCEPTED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    },
+    {
+      "action": "runtime.endpoint.audience",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": null,
+      "audience_gate": "endpoint-registry",
+      "mode": "shadow"
+    },
+    {
+      "action": "runtime.identity.issue",
+      "outcome": "PERMIT",
+      "reason_code": "RUNTIME_IDENTITY_ISSUED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    },
+    {
+      "action": "runtime.identity.issue",
+      "outcome": "PERMIT",
+      "reason_code": "RUNTIME_IDENTITY_ISSUED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    }
+  ],
+  "enforceEnv": {
+    "sha256": "ba3d48d3e89238f31137dc87017fd654500cd44e534e507a40037f16d4565568",
+    "bytes": 942,
+    "lineCount": 12,
+    "runtimeIdentityMode": 1,
+    "legacyJwt": 0,
+    "allowAdminIssue": 0,
+    "authDisabled": 0,
+    "market": 0,
+    "knowledge": 0
+  },
+  "enforceAddedLine": "RUNTIME_IDENTITY_MODE=enforce",
+  "enforceDiffersByModeLine": true,
+  "enforcePrintenv": [
+    "ENV_FILE_SHA256=ba3d48d3e89238f31137dc87017fd654500cd44e534e507a40037f16d4565568",
+    "ENV_FILE_BYTES=942",
+    "PROCESS_PID=34128",
+    "PRINTENV RUNTIME_IDENTITY_MODE=\"enforce\"",
+    "PRINTENV RUNTIME_IDENTITY_LEGACY_JWT=<unset>",
+    "PRINTENV RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=<unset>",
+    "PRINTENV AUTH_DISABLED=<unset>",
+    "PRINTENV DEPLOYMENT_ENV=<unset>",
+    "LAB_SERVE_READY port=18080 pid=34128"
+  ],
+  "enforceHealthz": [
+    {
+      "status": 200,
+      "ms": 14,
+      "body": "{\"status\":\"ok\",\"ts\":1796282505060}"
+    },
+    {
+      "status": 200,
+      "ms": 8,
+      "body": "{\"status\":\"ok\",\"ts\":1796282510073}"
+    },
+    {
+      "status": 200,
+      "ms": 3,
+      "body": "{\"status\":\"ok\",\"ts\":1796282515088}"
+    }
+  ],
+  "enforceProbes": [
+    {
+      "phase": "enforce",
+      "id": "B0-1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 401,
+      "code": "unauthorized",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "phase": "enforce",
+      "id": "B0-2",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 401,
+      "code": "unauthorized",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "phase": "enforce",
+      "id": "B0-3",
+      "path": "/gateway/mcp/check",
+      "status": 401,
+      "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "body": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_AUDIENCE_MISMATCH\",\"message\":\"runtime identity audience does not match this endpoint\",\"details\":{\"tokenAudience\":\"eaagp-runtime-resolve\",\"expectedAudience\":\"eaagp-gateway\"}}}"
+    },
+    {
+      "phase": "enforce",
+      "id": "B1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 401,
+      "code": "RUNTIME_IDENTITY_REQUIRED",
+      "body": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_REQUIRED\",\"message\":\"a runtime identity token is required for this operation\"}}"
+    },
+    {
+      "phase": "enforce",
+      "id": "B2",
+      "path": "/gateway/mcp/check",
+      "status": 401,
+      "code": "RUNTIME_IDENTITY_REQUIRED",
+      "body": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_REQUIRED\",\"message\":\"a runtime identity token is required for this operation\",\"requestId\":\"bbdfe5c7-70fd-420e-93c7-1d5414fa692b\"}}"
+    },
+    {
+      "phase": "enforce",
+      "id": "A1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 200,
+      "code": null,
+      "body": "{\"id\":\"lab-node-c1-ac8\",\"name\":\"lab node\",\"tenant_id\":\"lab-tenant-c1-ac8\",\"status\":\"active\",\"last_seen\":\"2026-12-03T07:21:55.137Z\",\"created_at\":\"2026-12-03T07:21:32.768Z\",\"certificate_fingerprint\":\"58:BC:49:35:A4:B4:AA:AE:E4:19:72:DA:59:D1:84:73:09:98:91:8F:9B:60:AC:55:01:FC:71:D9:43:3E:AE:E7\",\"enrollment_status\":\"enrolled\",\"capabilities\":[],\"revocation_epoch\":1}"
+    },
+    {
+      "phase": "enforce",
+      "id": "B7",
+      "path": "/gateway/mcp/check",
+      "status": 401,
+      "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "body": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_AUDIENCE_MISMATCH\",\"message\":\"runtime identity audience does not match this endpoint\",\"requestId\":\"fb7a112f-3c65-466f-9471-738b0cee9fdc\",\"details\":{\"tokenAudience\":\"eaagp-runtime-resolve\",\"expectedAudience\":\"eaagp-gateway\"}}}"
+    }
+  ],
+  "preRollbackDb": {
+    "schema_migrations": 70,
+    "schema_sha256": "cf721d35750b63e757e7e92887a4a7dc5a838e9ba9d5ffc8ea52b2a7adbb2fd6",
+    "max_filename": "schema.sql",
+    "v64_rows": 1,
+    "tenant_config_rows": 0,
+    "runtime_audit_event_rows": 10,
+    "node_rows": 1
+  },
+  "preRollbackAudits": [
+    {
+      "action": "gateway.mcp",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": "false",
+      "audience_gate": "route-pep",
+      "mode": "enforce"
+    },
+    {
+      "action": "runtime.node.heartbeat",
+      "outcome": "PERMIT",
+      "reason_code": "HEARTBEAT_ACCEPTED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    },
+    {
+      "action": "gateway.mcp",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_REQUIRED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": "enforce"
+    },
+    {
+      "action": "runtime.node.heartbeat",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_REQUIRED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": "enforce"
+    },
+    {
+      "action": "runtime.endpoint.audience",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": null,
+      "audience_gate": "endpoint-registry",
+      "mode": "enforce"
+    },
+    {
+      "action": "gateway.mcp",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": "true",
+      "audience_gate": "route-pep",
+      "mode": "shadow"
+    },
+    {
+      "action": "runtime.node.heartbeat",
+      "outcome": "PERMIT",
+      "reason_code": "HEARTBEAT_ACCEPTED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    },
+    {
+      "action": "runtime.endpoint.audience",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": null,
+      "audience_gate": "endpoint-registry",
+      "mode": "shadow"
+    },
+    {
+      "action": "runtime.identity.issue",
+      "outcome": "PERMIT",
+      "reason_code": "RUNTIME_IDENTITY_ISSUED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    },
+    {
+      "action": "runtime.identity.issue",
+      "outcome": "PERMIT",
+      "reason_code": "RUNTIME_IDENTITY_ISSUED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    }
+  ],
+  "ac8_02": {
+    "at": "2026-12-03T07:21:55.138Z",
+    "envSha256": "ba3d48d3e89238f31137dc87017fd654500cd44e534e507a40037f16d4565568",
+    "printenv": [
+      "ENV_FILE_SHA256=ba3d48d3e89238f31137dc87017fd654500cd44e534e507a40037f16d4565568",
+      "ENV_FILE_BYTES=942",
+      "PROCESS_PID=34128",
+      "PRINTENV RUNTIME_IDENTITY_MODE=\"enforce\"",
+      "PRINTENV RUNTIME_IDENTITY_LEGACY_JWT=<unset>",
+      "PRINTENV RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=<unset>",
+      "PRINTENV AUTH_DISABLED=<unset>",
+      "PRINTENV DEPLOYMENT_ENV=<unset>",
+      "LAB_SERVE_READY port=18080 pid=34128"
+    ],
+    "healthz": [
+      {
+        "status": 200,
+        "ms": 14,
+        "body": "{\"status\":\"ok\",\"ts\":1796282505060}"
+      },
+      {
+        "status": 200,
+        "ms": 8,
+        "body": "{\"status\":\"ok\",\"ts\":1796282510073}"
+      },
+      {
+        "status": 200,
+        "ms": 3,
+        "body": "{\"status\":\"ok\",\"ts\":1796282515088}"
+      }
+    ],
+    "auditRows": 10,
+    "note": "LAB env file, not .env.prod"
+  },
+  "rollbackStart": "2026-12-03T07:21:55.576Z",
+  "rollbackEnv": {
+    "sha256": "e546bea277f65b0c6a0ee44bf76ca8b4e7c4fc83012bcc051540911af68951b5",
+    "bytes": 912,
+    "lineCount": 11,
+    "runtimeIdentityMode": 0,
+    "legacyJwt": 0,
+    "allowAdminIssue": 0,
+    "authDisabled": 0,
+    "market": 0,
+    "knowledge": 0
+  },
+  "byteIdentical": true,
+  "rollbackPrintenv": [
+    "ENV_FILE_SHA256=e546bea277f65b0c6a0ee44bf76ca8b4e7c4fc83012bcc051540911af68951b5",
+    "ENV_FILE_BYTES=912",
+    "PROCESS_PID=39044",
+    "PRINTENV RUNTIME_IDENTITY_MODE=<unset>",
+    "PRINTENV RUNTIME_IDENTITY_LEGACY_JWT=<unset>",
+    "PRINTENV RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=<unset>",
+    "PRINTENV AUTH_DISABLED=<unset>",
+    "PRINTENV DEPLOYMENT_ENV=<unset>",
+    "LAB_SERVE_READY port=18080 pid=39044"
+  ],
+  "rollbackHealthz": [
+    {
+      "status": 200,
+      "ms": 10,
+      "body": "{\"status\":\"ok\",\"ts\":1796282516393}"
+    },
+    {
+      "status": 200,
+      "ms": 10,
+      "body": "{\"status\":\"ok\",\"ts\":1796282521407}"
+    },
+    {
+      "status": 200,
+      "ms": 9,
+      "body": "{\"status\":\"ok\",\"ts\":1796282526428}"
+    }
+  ],
+  "rollbackToFirstHealthMs": 797,
+  "rollbackProbes": [
+    {
+      "phase": "rollback",
+      "id": "B0-1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 401,
+      "code": "unauthorized",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "phase": "rollback",
+      "id": "B0-2",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 401,
+      "code": "unauthorized",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "phase": "rollback",
+      "id": "B0-3",
+      "path": "/gateway/mcp/check",
+      "status": 401,
+      "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "body": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_AUDIENCE_MISMATCH\",\"message\":\"runtime identity audience does not match this endpoint\",\"details\":{\"tokenAudience\":\"eaagp-runtime-resolve\",\"expectedAudience\":\"eaagp-gateway\"}}}"
+    },
+    {
+      "phase": "rollback",
+      "id": "B1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 200,
+      "code": null,
+      "body": "{\"id\":\"lab-node-c1-ac8\",\"name\":\"lab node\",\"tenant_id\":\"lab-tenant-c1-ac8\",\"status\":\"active\",\"last_seen\":\"2026-12-03T07:22:06.459Z\",\"created_at\":\"2026-12-03T07:21:32.768Z\",\"certificate_fingerprint\":\"58:BC:49:35:A4:B4:AA:AE:E4:19:72:DA:59:D1:84:73:09:98:91:8F:9B:60:AC:55:01:FC:71:D9:43:3E:AE:E7\",\"enrollment_status\":\"enrolled\",\"capabilities\":[],\"revocation_epoch\":1}"
+    },
+    {
+      "phase": "rollback",
+      "id": "B2",
+      "path": "/gateway/mcp/check",
+      "status": 200,
+      "code": null,
+      "body": "{\"allowed\":true,\"server\":\"lab-qms\",\"tool\":\"ping\",\"matchedRule\":\"lab-qms:ping\",\"requestId\":\"3268ed03-7723-4dae-978f-a6f92062ea5d\"}"
+    },
+    {
+      "phase": "rollback",
+      "id": "A1",
+      "path": "/api/v1/nodes/lab-node-c1-ac8/heartbeat",
+      "status": 200,
+      "code": null,
+      "body": "{\"id\":\"lab-node-c1-ac8\",\"name\":\"lab node\",\"tenant_id\":\"lab-tenant-c1-ac8\",\"status\":\"active\",\"last_seen\":\"2026-12-03T07:22:06.471Z\",\"created_at\":\"2026-12-03T07:21:32.768Z\",\"certificate_fingerprint\":\"58:BC:49:35:A4:B4:AA:AE:E4:19:72:DA:59:D1:84:73:09:98:91:8F:9B:60:AC:55:01:FC:71:D9:43:3E:AE:E7\",\"enrollment_status\":\"enrolled\",\"capabilities\":[],\"revocation_epoch\":1}"
+    },
+    {
+      "phase": "rollback",
+      "id": "B7",
+      "path": "/gateway/mcp/check",
+      "status": 200,
+      "code": null,
+      "body": "{\"allowed\":true,\"server\":\"lab-qms\",\"tool\":\"ping\",\"matchedRule\":\"lab-qms:ping\",\"requestId\":\"040ee974-248e-49bb-b6e3-688559489a8b\"}"
+    }
+  ],
+  "rollbackToProbesMs": 10895,
+  "postRollbackDb": {
+    "schema_migrations": 70,
+    "schema_sha256": "cf721d35750b63e757e7e92887a4a7dc5a838e9ba9d5ffc8ea52b2a7adbb2fd6",
+    "max_filename": "schema.sql",
+    "v64_rows": 1,
+    "tenant_config_rows": 0,
+    "runtime_audit_event_rows": 13,
+    "node_rows": 1
+  },
+  "postRollbackAudits": [
+    {
+      "action": "gateway.mcp",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": "true",
+      "audience_gate": "route-pep",
+      "mode": "shadow"
+    },
+    {
+      "action": "runtime.node.heartbeat",
+      "outcome": "PERMIT",
+      "reason_code": "HEARTBEAT_ACCEPTED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    },
+    {
+      "action": "runtime.endpoint.audience",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": null,
+      "audience_gate": "endpoint-registry",
+      "mode": "shadow"
+    },
+    {
+      "action": "gateway.mcp",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": "false",
+      "audience_gate": "route-pep",
+      "mode": "enforce"
+    },
+    {
+      "action": "runtime.node.heartbeat",
+      "outcome": "PERMIT",
+      "reason_code": "HEARTBEAT_ACCEPTED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    },
+    {
+      "action": "gateway.mcp",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_REQUIRED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": "enforce"
+    },
+    {
+      "action": "runtime.node.heartbeat",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_REQUIRED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": "enforce"
+    },
+    {
+      "action": "runtime.endpoint.audience",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": null,
+      "audience_gate": "endpoint-registry",
+      "mode": "enforce"
+    },
+    {
+      "action": "gateway.mcp",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": "true",
+      "audience_gate": "route-pep",
+      "mode": "shadow"
+    },
+    {
+      "action": "runtime.node.heartbeat",
+      "outcome": "PERMIT",
+      "reason_code": "HEARTBEAT_ACCEPTED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    },
+    {
+      "action": "runtime.endpoint.audience",
+      "outcome": "DENY",
+      "reason_code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+      "shadow_folded": null,
+      "audience_gate": "endpoint-registry",
+      "mode": "shadow"
+    },
+    {
+      "action": "runtime.identity.issue",
+      "outcome": "PERMIT",
+      "reason_code": "RUNTIME_IDENTITY_ISSUED",
+      "shadow_folded": null,
+      "audience_gate": null,
+      "mode": null
+    }
+  ],
+  "healthzWatch": {
+    "window": "5min",
+    "samples": 10,
+    "non200": 0,
+    "productionErrorRate": "NOT RUN"
+  },
+  "rollbackToWatchEndMs": 311027,
+  "enforceStarted": "2026-12-03T07:21:44.251Z",
+  "finishedAt": "2026-12-03T07:27:06.603Z"
+}

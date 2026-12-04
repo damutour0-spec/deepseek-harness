@@ -45,7 +45,7 @@ Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Develo
 
 ### 启动
 
-Manager 准备标准会话启动包，包含同一 Task Order、适用需求、基线提交、分支/Worktree 方案、主责与禁止目录、依赖、验收命令、输出路径和退出门禁。Human 决定启动顺序和并行度，并启动独立执行会话；Manager 不直接启动执行 Agent。
+Manager 准备标准会话启动包，包含同一 Task Order、适用需求、基线提交、分支/Worktree 方案、主责与禁止目录、依赖、验收命令、输出路径和退出门禁。Human 决定启动顺序和并行度；Manager 在 Human 审批 Task Order 后直接启动 Orca 驱动的执行 Agent，外部平台仍由 Human 按启动包手动启动。Task Order 的审批权（READY 门禁）始终在 Human。
 
 Developer 启动后先核对现状并反馈实际平台、实例、工作目录和基线，Manager 据此登记 Assignment。Developer 不把历史目标态当成已实现，也不因收到启动包而自行改变任务生命周期状态。
 

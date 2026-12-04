@@ -1,0 +1,286 @@
+# test/p1-7b-bearer-rit.test.mjs
+# exit=1 signal= duration_ms=2239
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:20760) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:39948) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+[STDERR] 2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+
+[STDERR] child process exited with exit code 1
+initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+
+[31m✖ 纯 Bearer RIT（无 mTLS）：生产 onRequest 通过，stub PEP 收到 runtimeIdentity + runtimeBinding [90m(1044.2263ms)[39m[39m
+[31m✖ 纯 Bearer RIT 可到达真实生产路由（GET /api/v1/nodes 只返回本节点） [90m(0.6419ms)[39m[39m
+[31m✖ G1-B/RI-03（生产装配）：aud=eaagp-runtime-resolve 的 RIT 打 /gateway/mcp/check → 受众门 401 AUDIENCE_MISMATCH，不进入路由 [90m(0.0968ms)[39m[39m
+[31m✖ G1-B/AC2（生产装配）：aud=eaagp-gateway 的 RIT 打 resolve 端点 → 受众门 401 AUDIENCE_MISMATCH（默认 gateway 反向隔离） [90m(0.0326ms)[39m[39m
+[31m✖ G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校验——resolve 受众 RIT 打 /api/v1/nodes → 401 [90m(0.0372ms)[39m[39m
+[31m✖ G1-OL/O-5（生产装配）：未路由受众拒绝审计按窗口限速，401 语义/错误形状不变 [90m(0.0316ms)[39m[39m
+[31m✖ 真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403 [90m(0.037ms)[39m[39m
+[31m✖ 真实 route-PEP（enforce）不因纯 Bearer RIT 放行：403 且拒绝落 authz_log [90m(0.0374ms)[39m[39m
+[31m✖ 非法 RIT：篡改签名（签名字节真实改变）→ 401 RUNTIME_IDENTITY_INVALID，且不进入 handler [90m(0.0409ms)[39m[39m
+[31m✖ 非法 RIT：篡改 payload（扩展 exp 与 scope）但保留原签名 → 401 验签失败，且不进入 handler [90m(0.0398ms)[39m[39m
+[31m✖ 非法 RIT：未知 kid（非本部署密钥签发）→ 401 RUNTIME_KEY_UNKNOWN [90m(0.0221ms)[39m[39m
+[31m✖ 非法 RIT：未登记 scope（签名有效）→ 401 RUNTIME_IDENTITY_INVALID（scope 属完整校验） [90m(0.0162ms)[39m[39m
+[31m✖ 过期 RIT（签名有效）→ 401 RUNTIME_IDENTITY_EXPIRED [90m(0.0299ms)[39m[39m
+[31m✖ 已撤销 RIT（jti 黑名单）→ 401 RUNTIME_IDENTITY_REVOKED [90m(0.0218ms)[39m[39m
+[31m✖ 跨租户 RIT（签名有效但 tenant claim 与服务端 node 行不符）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH [90m(0.0185ms)[39m[39m
+[31m✖ human token 行为不变：有效 human token 照旧通过 onRequest [90m(0.0243ms)[39m[39m
+[31m✖ human token 行为不变：非法 human token 仍 401 {error:"unauthorized"} [90m(0.0197ms)[39m[39m
+[34mℹ tests 17[39m
+[34mℹ suites 0[39m
+[34mℹ pass 0[39m
+[34mℹ fail 17[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 2150.6411[39m
+
+[31m✖ failing tests:[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:244:1
+[31m✖ 纯 Bearer RIT（无 mTLS）：生产 onRequest 通过，stub PEP 收到 runtimeIdentity + runtimeBinding [90m(1044.2263ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:273:1
+[31m✖ 纯 Bearer RIT 可到达真实生产路由（GET /api/v1/nodes 只返回本节点） [90m(0.6419ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:284:1
+[31m✖ G1-B/RI-03（生产装配）：aud=eaagp-runtime-resolve 的 RIT 打 /gateway/mcp/check → 受众门 401 AUDIENCE_MISMATCH，不进入路由 [90m(0.0968ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:317:1
+[31m✖ G1-B/AC2（生产装配）：aud=eaagp-gateway 的 RIT 打 resolve 端点 → 受众门 401 AUDIENCE_MISMATCH（默认 gateway 反向隔离） [90m(0.0326ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:339:1
+[31m✖ G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校验——resolve 受众 RIT 打 /api/v1/nodes → 401 [90m(0.0372ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:394:1
+[31m✖ G1-OL/O-5（生产装配）：未路由受众拒绝审计按窗口限速，401 语义/错误形状不变 [90m(0.0316ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:419:1
+[31m✖ 真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403 [90m(0.037ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:448:1
+[31m✖ 真实 route-PEP（enforce）不因纯 Bearer RIT 放行：403 且拒绝落 authz_log [90m(0.0374ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:467:1
+[31m✖ 非法 RIT：篡改签名（签名字节真实改变）→ 401 RUNTIME_IDENTITY_INVALID，且不进入 handler [90m(0.0409ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:498:1
+[31m✖ 非法 RIT：篡改 payload（扩展 exp 与 scope）但保留原签名 → 401 验签失败，且不进入 handler [90m(0.0398ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:526:1
+[31m✖ 非法 RIT：未知 kid（非本部署密钥签发）→ 401 RUNTIME_KEY_UNKNOWN [90m(0.0221ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:552:1
+[31m✖ 非法 RIT：未登记 scope（签名有效）→ 401 RUNTIME_IDENTITY_INVALID（scope 属完整校验） [90m(0.0162ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:561:1
+[31m✖ 过期 RIT（签名有效）→ 401 RUNTIME_IDENTITY_EXPIRED [90m(0.0299ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:571:1
+[31m✖ 已撤销 RIT（jti 黑名单）→ 401 RUNTIME_IDENTITY_REVOKED [90m(0.0218ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:585:1
+[31m✖ 跨租户 RIT（签名有效但 tenant claim 与服务端 node 行不符）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH [90m(0.0185ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:594:1
+[31m✖ human token 行为不变：有效 human token 照旧通过 onRequest [90m(0.0243ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m
+
+test at test\p1-7b-bearer-rit.test.mjs:605:1
+[31m✖ human token 行为不变：非法 human token 仍 401 {error:"unauthorized"} [90m(0.0197ms)[39m[39m
+  Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+  2026-12-03 15:21:34.327 CST [22664] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+  child process exited with exit code 1
+  initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/c1-ac8-drill/governance/.pgdata-test-p1-7b-bearer-rit-39948"
+  
+      at ChildProcess.<anonymous> [90m(file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/c1-ac8-drill/governance/[39mnode_modules/[4membedded-postgres[24m/dist/index.js:176:36[90m)[39m
+  [90m    at ChildProcess.emit (node:events:509:28)[39m
+  [90m    at maybeClose (node:internal/child_process:1141:16)[39m
+  [90m    at ChildProcess._handle.onexit (node:internal/child_process:306:5)[39m

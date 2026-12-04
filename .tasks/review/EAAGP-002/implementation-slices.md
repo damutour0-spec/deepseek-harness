@@ -322,3 +322,24 @@ REQ-RBR-008 和 AC-16 的 E1／E2 通过；配置回滚与业务补偿结论分�
 1. 每片完成报告必须写明「本轮新增」与「复用已验证」；已有表／路由不得重建或重注册。
 2. S2 的路由与 SQL 归属检查：`approvals`／`approval_decisions`／`approval_nonce` 的写 SQL 只能出现在 `sec-approvals.ts`／`sec-approval-kinds.ts`；`approvals.ts` 零改动。
 3. E2 环境依赖（多节点、旧版恢复、真实 DSH）不阻塞代码合并；代码门禁与切片退出门禁分开记录（P1-11）。
+
+## 12. REBASE-001-003 注记（2026-12-04，HEAD 1824527）
+
+> 只追加。不改写上文，也不改写 2026-11-17 的 FROZEN 原文。该冻结记录已经把 Dev 4 P0 排除在冻结范围外；此排除在 HEAD `1824527d3c2dd8077c0dbaef2a2ea0df9790d598` 仍然有效。本节不是实施授权。
+> 权威全文：`.tasks/in-progress/REBASE-001-003/rebase-evidence.md`。
+
+### 12.1 依赖位置
+
+003 先定审批对象、PEP 与幂等。001 提供 `POST /api/v1/asset-versions/batch-consume-check`。002 只调用这两侧，不自建审批事实源，也不在闭包解析里做许可。
+
+### 12.2 本包处置
+
+- **U-07**：SEC 审批权威是 `sec-approvals.ts` 与 `sec-approval-kinds.ts`（`index.ts:182` `registerSecApprovals`）。`approvals.ts`（`index.ts:146`）是移动审批遗留。§9 阶段 2 指向 `approvals.ts` 的句子被本节取代。遗留文件的下线另开卡，本设计不授权修改它。
+- **U-08**：`resolveRoleClosure` 在 HEAD 已是可调用函数，HTTP 路径即 batch-consume-check。上文「代码中 0 次」被本节取代。002 组包与构建复核调用该 API，不信任客户端闭包。解析器里的本地授权残余不能当成 SEC Decision；`ast.version.consume` 与 `rbr.package.create` 仍各自由 PEP 判定。
+- **A-2**：003 `$defs.approvalRequest` 与 `$defs.actionExecution` 是唯一定义。002 的 `secApprovalRequest` / `actionExecution` 必填名目前与 003 相同，这仍是两份 JSON。002 保持为投影，不再增加字段。实施读取 003。本单不删除冻结 JSON。字段名单相同不等于单份事实源。
+
+### 12.3 兼容性、验收证据、状态
+
+兼容性与验收证据的全表在证据文件 §5、§6。本包要点：移动审批 API 保持；SEC 路径保持；RolePackage 必须绑定服务端闭包快照；不扩大 Grant。负向测试要求无 consume 权限时组包失败且失败来自 PEP，非审批人 decide 返回 403。
+
+U-07、U-08、A-2 为 **REBASED**。没有 IMPLEMENTED、VERIFIED 或 ACCEPTED。U-08 的 PDP 拆分仍是实施缺口。REBASED 不等于已实施。

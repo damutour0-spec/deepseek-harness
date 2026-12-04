@@ -1,0 +1,12 @@
+(node:39044) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ENV_FILE_SHA256=e546bea277f65b0c6a0ee44bf76ca8b4e7c4fc83012bcc051540911af68951b5
+ENV_FILE_BYTES=912
+PROCESS_PID=39044
+PRINTENV RUNTIME_IDENTITY_MODE=<unset>
+PRINTENV RUNTIME_IDENTITY_LEGACY_JWT=<unset>
+PRINTENV RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=<unset>
+PRINTENV AUTH_DISABLED=<unset>
+PRINTENV DEPLOYMENT_ENV=<unset>
+{"level":30,"time":1796282516343,"pid":39044,"hostname":"DESKTOP-FM5A8SQ","event":"erp.adapter.mode","erpAdapterMode":"mock","modeSource":"default","mockAllowed":true,"guardState":"mock_allowed","production":false,"productionSource":null,"configError":null,"runtime":"lazy","msg":"ERP adapter mode resolved at startup (runtime is constructed lazily)"}
+LAB_SERVE_READY port=18080 pid=39044

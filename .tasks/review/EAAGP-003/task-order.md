@@ -241,3 +241,9 @@ git diff --check
   - TaskRun 暂停口径：`fleet-v1.ts` 已对 `/pause`、`/paused`、`/resume` 返回 409 `PAUSE_NOT_SUPPORTED`；`human-decision-checklist.md:173`、`permission-matrix.md:238`、`architecture-design-package.md:116`、`sequence-diagrams.md:166-167` 的「可暂停」仍待按上文第 137 行对齐注修订（文档债，不阻断实施但会被 QA 再次打回）。
 - **基线风险（P0 根因）**：设计基线 `22c4d795` 至今 **86 个提交**。T4-SEC 的 Action 注册表／审批／密钥／撤销相关代码与测试已在库（`sec-approvals.ts`、`sec-resource-revocation.ts`；注意 Principal／Decision v2 目前**只有设计契约**，代码中没有统一 Principal 对象），T4-CGATE 的 C-01～C-07 契约增量、T4-RUN／T4-MKT／T4-DELIV 均已落地。S1／S4 的现状描述需按当前代码 rebase。
 - **跨包待裁定**：`share_grant` 与 EAAGP-001 S1 争用同一张表（建议 003 单写者、001 只读视图）；幂等六段键迁移范围（建议 003 全平台主责，001／002 只适配）；Principal／Decision 字段集（建议 003 为权威，其他包用 projection）。见评审文件 §6 X-1、X-3、X-5。
+
+## REBASE-001-003 注记（2026-12-04）
+
+> 只追加。不改写上文，也不改写 2026-11-17 FROZEN 原文。该原文已排除 Dev 4 P0；HEAD `1824527d3c2dd8077c0dbaef2a2ea0df9790d598` 下排除仍然有效。本注记不修改 `action-registry.json`。
+
+`implementation-slices.md` §13 与 `.tasks/in-progress/REBASE-001-003/rebase-evidence.md` 是上游契约。幂等、Principal、Decision、审批对象以本包为单份事实源。`share_grant` 现由 001 的 `share-grant-service.ts` 写入，003 不另建表。MKT 已有路由。状态为 REBASED，注册表写入与 A-4 仍为 OPEN。不批准实施。

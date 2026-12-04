@@ -729,4 +729,72 @@ AC-CANDIDATE／AC-STUDIO-CONCURRENCY／权限与交接测试通过；真实来�
 
 ### 14.4 U-12／C-8：未注册动作对齐（2026-12-04）
 
-前文权限短名以本节为准。判定与替换见 `.tasks/in-progress/U-12/fix-evidence.md`。`readMetadata`、`readGraph`、`readSecretRef`、`readSourceTaskRun` 改用已登记动作；`readEvaluation`、`readEndpoint`、`highRiskApprove`、`readRuntimeReference`、`attachEvidence` 增补为 `ast.*`。短名不进别名，角色名不代替 `ast.highrisk.approve`。U-11 的 `task_run_artifact` 仍未做，S8 来源读取只用 `run.task.read` 与 E0 头字段。
+前文权限短名以本节为准。判定与替换见 `.tasks/in-progress/U-12/fix-evidence.md`。`readMetadata`、`readGraph`、`readSecretRef`、`readSourceTaskRun` 改用已登记动作；`readEvaluation`、`readEndpoint`、`highRiskApprove`、`readRuntimeReference`、`attachEvidence` 增补为 `ast.*`。短名不进别名，角色名不代替 `ast.highrisk.approve`。U-11 的产物元数据与来源撤权见 §15.7；S8 内容证据仍是 E0。
+
+## 15. REBASE-001-003 注记（2026-12-04，HEAD 1824527）
+
+> 只追加。不改写上文，也不改写 2026-11-17 的 FROZEN 原文。该冻结记录已经把 Dev 4 P0 与三包实施排除在冻结范围外；此排除在 HEAD `1824527d3c2dd8077c0dbaef2a2ea0df9790d598` 仍然有效。本节不是新的 FROZEN，也不是实施授权。
+> 权威全文：`.tasks/in-progress/REBASE-001-003/rebase-evidence.md`。上文 §14 的行号与「名称在代码中 0 次」等句子，凡与本节冲突，实施以本节与证据文件为准。
+
+### 15.1 真实基线
+
+设计基线 `22c4d795` 与 Dev 工作区 `daed91a` 都是 HEAD 的祖先，间隔分别为 497 与 411 个提交。§14 的复核点 `97b9cf0` 也已是祖先。当前装配以 `governance/src/index.ts` 为准：`registerV1` 148 行，`registerAssetIdentityRoutes` 154 行。
+
+### 15.2 依赖位置
+
+003 契约先行（Action、Principal/Decision、幂等六段键、PEP）。001 只适配资产域。002 在 001 的闭包 API 与 003 的许可之后组包。U-11 的 RUN 卡与 U-12 的注册表写入保持 OPEN，不计入三包实施完成度。
+
+### 15.3 本包处置
+
+- **U-01**：只扩展已有 `/api/v1/assets*`、`/api/v1/asset-shares`、`/api/v1/asset-audit-events`。不在 `v1.ts` 注册无前缀 `/assets`。legacy `/assets` 留在 deprecate 卡。
+- **U-02 / 幂等**：权威是 `idempotency.ts` 的六段键，归属 003。001 只覆盖 `/api/v1/assets`、`/api/v1/asset-shares`、`/api/v1/asset-versions`。不得再扩大前缀，不得新建第二张幂等表。同键同体回放并带 `x-idempotency-replayed`；异体 `409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD`；进行中 409；旧 `request_idempotency` 键隔离且不回放。其余 POST 保持旧全局键。
+- **U-03**：新迁移只许登记进 `migrations.mjs` 的 `.sql`，且能被 `migrate-up.mjs` 按 `;` 切分。不写函数体或 `DO $$`。
+- **U-04**：测试放在 `governance/test/*.test.mjs`，浏览器用 `scripts/test-ui-runtime.mjs`。不放进 `src`。
+- **U-05**：一期只承诺 L1，API 拒绝改写已冻结内容（已存在版本 `409 ASSET_VERSION_ALREADY_EXISTS`）。L2 数据库不可变约束是 DBA 专项。不得写成「资产在数据库层不可变」。`content_digest` 目前只是 `TEXT NOT NULL`。
+- **U-06**：草稿表（`ontology_term_mappings`、`schema_import_runs`、`tool_connector_bindings`、`skill_regression_fixtures`）与已存在的冻结表（`ontology_terms`、`schema_imports`、`tool_runtime_bindings`、v45–v47）不互相克隆。`share_grant` 的唯一写入点是 `assets/share-grant-service.ts`。禁止同语义第三张表。
+- **U-08**：`resolveRoleClosure` 就是 `POST /api/v1/asset-versions/batch-consume-check`（`role-closure-service.ts`）。它只解析闭包。`ast.version.consume` 由 SEC PEP 决定。代码里的「S7 本地授权、不接 003 PDP」是实施缺口，本地过滤不能写成许可。
+- **U-11**：没有 `task_run_artifact`。`input`/`result` JSONB 不是授权产物库。S8 只用固定夹具，证据级别 E0。RUN 卡保持 OPEN，本注记不下发。
+- **U-12 / C-8**：`readMetadata`→`ast.asset.read`；`readEvaluation` 提案 `ast.evaluation.read`；`readEndpoint` 提案 `ast.connector.readendpoint`；`readSecretRef`→`sec.secretref.read`（解析用 `sec.secret.resolve`）；`highRiskApprove`→`sec.approval.decide`；`readRuntimeReference`→`ast.version.readreferences`；`readSourceTaskRun` 的元数据用 `run.task.read`，产物字节不在该动作内；`attachEvidence` 提案 `ast.candidate.attachevidence`；`readGraph`→`ast.dependency.readgraph`。禁止宽泛读白名单。注册表文件本单不改。
+- **C-1**：新 id 为 `${assetId}@${version}`。`^av_` 不再用于新写入。
+- **C-2**：`version` 为 TEXT。新写入应当是 `^\d+\.\d+\.\d+$`。已存非 semver 文本保持可读。不增加整数列。
+- **C-3**：API 枚举 `ACTIVE`/`DEPRECATED`。`asset_definition.status` 保持小写并做映射。`asset_version` 路径已使用大写 `DEPRECATED`。
+- **C-4**：保持 `^tenant_` / `^asset_`。Demo 里的 `tenant-A` / `asset-A` 不能当夹具。
+- **C-5**：资产 canonicalKind 为 `skill`、`tool`、`ontology`、`knowledge`、`preset`、`agent`、`dataProduct`、`schema`、`context`。`prompt` 只属于 variant。
+- **C-6**：`variant.kind` 保持 `skill`/`prompt`。Tool 派生不进入一期验收。
+- **C-7**：注册表是 `aliases-v2`，`ast.*` 44 条。`architecture-design-package.md:295` 的 `aliases-v1` 被本节取代。
+- **C-9 / C-10**：003 的 12 字段 Principal 与 Decision 是唯一请求对象。闭包契约的 `principalSchema` 是 `principalSummary` 投影，`authority.decisionSchema` 是 `decisionSummary` 投影。`aclDecisions` 是另一投影 `$defs.aclDecision`，必填 `versionId`、`action`、`effect`、`reasonCode`、`decisionId`。这些投影都不能提交给 PEP。
+- **A-1**：共享申请只允许 `ast.version.read` 与 `ast.content.read`。`ui-preview.md` 第 91、119、121 行的四动作与 `asset.<noun>.<verb>` 被本节取代。UI 只展示可申请动作；API schema 拒绝超范围动作；PEP 独立校验。UI 隐藏不是安全措施。API 校验不能替代 PEP。
+- **A-4**：DRAFT-ARC-01～10 保持 OPEN。转正或归档由 Human 裁定。03T、05、10 的 S3 部分转正前需要 SEC-03 字段，本单不补、不代决。
+
+### 15.4 本包兼容性
+
+全表在证据文件 §5。本包实施时采用该表，不另写一套。要点：不新增无前缀路由；不改变非资产 POST 的旧幂等；L1 不改已发布 digest；S8 不读真实产物；新版本 id 不改写 RolePackage 里已存的 versionId；共享不因 UI 文案扩大 Grant。
+
+### 15.5 本包验收证据要求
+
+全表在证据文件 §6。实施卡必须留下修正前失败与修正后通过的记录、跨域契约脚本输出、API/DB diff、负向权限（未登记动作 403、隐藏动作直调 403）、以及实施提交 SHA。本注记不填写这些结果。契约脚本本单 **NOT RUN**，因为它们会改写冻结的场景报告。
+
+### 15.6 本包状态
+
+U-01～U-06、U-08、U-11 的 E0 约束、U-12 的映射、C-1～C-10、A-1 为 **REBASED**。U-11 的 RUN 卡与 U-12 的注册表写入为 **OPEN**。A-4 为 **OPEN**。没有 IMPLEMENTED、VERIFIED 或 ACCEPTED。REBASED 不等于已实施。测试 PASS 不等于 Human 验收。
+
+### 15.7 U-11 RUN 卡实施（2026-12-04）
+
+本节只追加。上文 §15.6 仍是 Rebase 当时的快照。
+
+U-11 的 RUN 卡在本分支落地为 **IMPLEMENTED**（代码与隔离库测试已完成）。不是 VERIFIED，也不是 ACCEPTED。U-12 注册表写入仍是 OPEN。S8 内容证据保持 E0。
+
+- 新迁移 `governance/db/migration-v65-task-run-artifact.sql`：`task_run_artifact(run_id, digest, ref, retention, classification)` 与撤权行 `task_run_source_grant`。不改 `task_run` 既有列，不把 `input`/`result` 当作授权产物。
+- `GET /api/v1/task-runs/:id/artifacts` 使用已登记的 `run.task.read`，只返回 digest／retention／classification。`ref` 与产物字节 403。提案 `run.artifact.read` 未登记、未调用。
+- `POST /api/v1/task-runs/:id/source-revocation` 使用已登记的 `run.task.control`。撤权后相关 Candidate 进入 `BLOCKED`，Handoff 与再次创建不再放行。`task_run.status` 与 `result` 不变。
+- 证据：`.tasks/in-progress/U-11/`。
+
+### 15.8 U-12／C-8 注册表写入（2026-12-04）
+
+本节只追加。§15.6 与 §15.7 里「U-12 仍是 OPEN」是合并前的快照。
+
+U-12 的注册表写入在本分支落地为 **IMPLEMENTED**。不是 VERIFIED，也不是 ACCEPTED。
+
+- 5 条独立权限已写入 `.tasks/review/EAAGP-003/action-registry.json`：`ast.evaluation.read`、`ast.connector.readendpoint`、`ast.highrisk.approve`、`ast.impact.readruntimereference`、`ast.candidate.attachevidence`。
+- 短名不是别名。`readGraph` 使用已登记的 `ast.dependency.readgraph`。
+- 证据：`.tasks/in-progress/U-12/`。

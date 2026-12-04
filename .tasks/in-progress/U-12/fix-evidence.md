@@ -12,7 +12,7 @@
 | readSecretRef | 已有动作的子操作 | `sec.secretref.read`。解析原文是 `sec.secret.resolve`，本卡不调用。无 `sec.secretref.read` 时不返回掩码引用 | SecretRef / R1 |
 | highRiskApprove | 独立权限，已增补 | `ast.highrisk.approve`。角色名 `admin` / `tenant-admin` 不再放行 | HighRiskApproval / R3 |
 | readRuntimeReference | 独立权限，已增补 | `ast.impact.readruntimereference`。无此动作时 runtime item 从影响分析响应中滤除 | RuntimeReference / R1 |
-| readSourceTaskRun | 已有动作的子操作 | `run.task.read`。U-11 的 `task_run_artifact` 仍未做，S8 只读 TaskRun 头字段 | TaskRun / R0 |
+| readSourceTaskRun | 已有动作的子操作 | `run.task.read`。U-11 已提供产物元数据；本动作仍不返回产物字节，S8 内容证据保持 E0 | TaskRun / R0 |
 | attachEvidence | 独立权限，已增补 | `ast.candidate.attachevidence`。不由 `ast.candidate.review` 或 `ast.candidate.handoff` 蕴含 | CandidateRegressionEvidence / R2 |
 | readGraph | 已有动作，统一改名 | `ast.dependency.readgraph`（既有别名 `asset.dependency.readGraph`、`asset.readGraph`） | AssetDependency / R1 |
 
@@ -35,7 +35,7 @@
 
 ## 残留
 
-9 个短名在注册表中仍然未登记，这是故意的，避免把它们做成宽泛别名。001 上述目录里没有残留的短名调用。`sec.secret.resolve` 仍未接到 Connector 读接口。U-11 的 `task_run_artifact` 未实现。
+9 个短名在注册表中仍然未登记，这是故意的，避免把它们做成宽泛别名。001 上述目录里没有残留的短名调用。`sec.secret.resolve` 仍未接到 Connector 读接口。U-11 已合并进本分支；`REVOKED_TASK_RUN_STATUSES` 在 `source-verification.ts` 与 `task-run-artifact.ts` 各有一处定义，本卡不去重。
 
 ## 测试
 
@@ -50,3 +50,11 @@ Windows 宿主用户名不是合法 UTF-8，embedded-postgres `initdb` 失败（
 - `npx tsc -p governance/tsconfig.json --noEmit`：退出码 0。
 
 负向用例保留：短名 `readMetadata` 即使出现在 `permissions` 里也是 `ACTION_NOT_REGISTERED`。PEP 默认拒绝没有改成 shadow。
+
+## 合入 U-11 之后
+
+`origin/feat/eaagp001-ontology-skill` 已含 PR #22。冲突只在 `implementation-slices.md`：保留 §14.4 与 §15（含 §15.7），并追加 §15.8。代码自动合并。U-11 测试里的 Candidate 调用方补了 `permissions: ['run.task.read']`，撤权断言不变。
+
+- 注册表、路由与 `tsc --noEmit`：Windows 上 24 通过，类型检查退出码 0。
+- `asset-candidate-s8.test.mjs`：WSL 7 通过。
+- `task-run-artifact-u11.test.mjs`：WSL 5 通过。产物字节仍 403，撤权后 Candidate 为 BLOCKED。

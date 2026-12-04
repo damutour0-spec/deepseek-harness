@@ -632,3 +632,9 @@
 - 001 `data-contracts.schema.json` 正例、必填反例和未知字段反例仍由 DESIGN-E0 执行；本追加后 001 `4/4 · 14/14` PASS。
 - 001 与 003 的字段集比对以 003 `$defs.principal`／`$defs.decision`／`$defs.auditEvent` 为准；本表是人工映射声明，不是跨域联调证据。
 - 仍然 **NOT RUN**：真实 003 PDP、跨服务认证、PostgreSQL／Migration、浏览器、E1～E3。任何人不得据本节声称已联调或已验收。
+
+## REBASE-001-003 注记（2026-12-04）
+
+> 只追加。上文契约句子保留。
+
+新写入的版本 id 为 `${assetId}@${version}`。`version` 为 TEXT，新写入应当是 semver。API 生命周期枚举为 `ACTIVE`/`DEPRECATED`，`asset_definition.status` 保持小写映射。Principal 与 Decision 的请求对象以 003 的 12 字段为准；本包 5 字段摘要是投影。一期不可变只承诺 API 层 L1。详见 `implementation-slices.md` §15。本节不批准实施。

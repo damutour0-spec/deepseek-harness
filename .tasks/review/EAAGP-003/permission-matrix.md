@@ -361,3 +361,9 @@ T4-CGATE 后 `mkt.install.*` 三行仅供历史回放：新写入按 ADR-13 分�
 - 三个名字只出现在拒绝路径（`denyWithAudit`，:295-314）；读取、脱敏、限流放行时不写 `authz_log`。
 - 本轮不改 `./action-registry.json`。是否像 replay 那样作为别名挂到某个 canonical 下（注册表目前没有网关规则读类的 canonical），由 Manager 决定。
 - **定案注（2026-11-13 17:47，Manager 裁定）**：第 362 行的待定项已定案。`gateway.rules.read`、`gateway.mask`、`gateway.ratelimit` 暂不挂到任何 canonical 下，只作为审计动作名，详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §12.3。追加人：SEC（Grok Bot 执行者）。
+
+## REBASE-001-003 注记（2026-12-04，U-10 / A-3）
+
+> 只追加。第 7 行与第 148 行起的「无路由，默认拒绝」保留为历史句子。
+
+MKT Listing/Grant API 已在 `governance/src/index.ts` 注册。那些行的现行读法是：路由已有，PEP 与租户回填仍要补；默认拒绝只覆盖尚未接入 PEP 的旧路径。离线 sweep 与 H-SEC-04 的六项差异（300 秒对象、阈值无夹取、无 R 级分支、`last_seen` 为空不收口、无时钟容差、收口间隔不强制）登记在 `.tasks/in-progress/REBASE-001-003/rebase-evidence.md` §4。数值相同不等于语义一致。本注记不改代码，不批准实施。

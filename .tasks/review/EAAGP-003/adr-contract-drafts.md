@@ -139,3 +139,9 @@ MKT／DSH 向量扩展（T4-CGATE C-05 提案）：`actor_kind` 随 Principal v2
 - §12 L100 的「登记 **9 个 requestHash 实算向量**」应读作：登记 9 个向量，其中 **8 个为 requestHash 实算**（`MKT-IDEM-01`～`08`），第 9 个 `MKT-IDEM-09`（legacy `market-install` 全局 key 隔离）是隔离断言，没有 requestHash 实算。重算 8/8 一致见 `../EAAGP-004-v2/qa/dsh-cgate-batch-2026-11-14.md` §4。
 - `data-structures.md:197` 写「登记 9 个向量」属实，不需更正。
 - 依据：`../EAAGP-004-v2/qa/dsh-cgate-batch-2026-11-14.md` §4、§6 X3。
+
+## REBASE-001-003 注记（2026-12-04）
+
+> 只追加。第 40 行「当前无 MKT 正式路由，未实施前默认拒绝」保留。
+
+HEAD `1824527` 上 `registerListingApi` 与 `registerGrantApi` 已注册。MKT 已有路由；本片补 PEP 与租户回填。默认拒绝只用于尚未接入 PEP 的旧路径和未登记动作。幂等、Principal、Decision、审批对象仍以本包 schema 为单份定义。本注记不修改 `action-registry.json`，不批准实施。Dev 4 P0 仍在 2026-11-17 冻结范围之外。

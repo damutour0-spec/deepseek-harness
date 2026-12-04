@@ -1,7 +1,8 @@
 # G-F2：Application 提交接入 Grant 写口 gate（`MARKET_GRANT_ENABLED` fail-closed）
 
 - 日期：2026-12-02（Asia/Shanghai）
-- 状态：**FIXED / PENDING DEPLOY**（代码 + 测试 + 文档完成；**未部署、未重建镜像、未改 `.env.prod`、未切任何 gate**）
+- 状态：**CLOSED (A verified 403+code; B verified details)**（2026-12-03：已随 AP-1 部署 `92f05d7`；A 真人 `00001509` 验证 submit `403` + `code=FEATURE_DISABLED`，业务表零写入；`details.gate/operation` 由同镜像 B 夹具验证，**不是 A 的断言**；见 §7）
+- 验证证据：部署 [`ap-1-deployment-evidence.md`](ap-1-deployment-evidence.md)；真人 SSO [`ap-1-real-sso-evidence.md`](ap-1-real-sso-evidence.md)（A 只验证 403+code；details 由本文档/B 夹具覆盖）；复核 [`qa-ap-1-real-sso-countersign.md`](qa-ap-1-real-sso-countersign.md)
 - 授权：Human 2026-12-02 授权 G-F2 方案 a（`submitApplication` 创建 Grant 前检查 `isMarketGrantEnabled()`；只代码+测试+文档，不部署）
 - 修复提交：本文件与 `governance/src/market/application.ts`、`governance/src/market/application-api.ts`、`governance/src/market/api-common.ts`、`governance/test/p1-mkt-application.test.mjs` 同一提交
 - 关联：`sec-g-f1-review.md` §6（G-F2 建议 a）、`g-f1-grant-gate-default-failclosed.md`、`post-p1-open-items.md` §4.4
@@ -134,14 +135,23 @@ Grant 行、SEC 审批、outbox 与审计（**不产生 ACTIVE Grant**，不是�
 
 ## 6. NOT RUN / 未覆盖
 
-1. **部署**：未重建镜像、未重启容器、未做生产探针（`403 FEATURE_DISABLED` 仅本地验证）。
+1. **部署**：未重建镜像、未重启容器、未做生产探针（`403 FEATURE_DISABLED` 仅本地验证）。（2026-12-03 已由 AP-1 部署 + A 真人 SSO 补证，见 §7）
 2. **配置**：未改 `.env.prod`、未改 compose、未开/关任何 gate。
-3. **SEC 评审**：G-F2 修复未提交 SEC 复评；本卡不关闭 G-F1（G-F1 仍需部署探针 + 证据归档）。
+3. **SEC 评审**：G-F2 修复未提交 SEC 复评；本卡不关闭 G-F1（G-F1 仍需部署探针 + 证据归档）。（SEC 复评 2026-12-02 完成；G-F1 已于 2026-12-03 关闭，见 §7）
 4. **生产回归**：未在生产 Postgres/真实 SSO/受控窗口回归；本地使用 embedded-postgres 夹具。
 5. **其它写路径**：bulk revoke / 到期扫描器 / `approval.decided.v1` 消费者均未实现，无对应运行路径可测。
 6. `npm test` 全量未跑（按任务范围只跑列出的套件；`market-listing` 11/11 已复跑，Listing 代码未改）。
 
-## 7. 关联文档
+## 7. 关闭记录（2026-12-03）
+
+- **状态**：**G-F2 → `CLOSED (A verified 403+code; B verified details)`**。
+- **A（真人，`00001509`，`human`/`tenant-a`，本人企微 SSO）验证**：`POST /api/v1/market/applications/appl.ap1-probe/submit`（`{}`、无 `Idempotency-Key`）→ **`403` + `code=FEATURE_DISABLED`**，requestId `e3c10e21-9415-4b6f-b1ff-f064aecf2bb4`；服务端日志 `statusCode=403`、`authorization_decisions` 同 requestId 记录 `subject=00001509`/`human`/`tenant-a`；业务表零写入。
+- **B（TEST FIXTURE，`00002018`，同镜像/同部署）验证**：同路由响应体含 `details.gate=market.grant.enabled`、`details.operation=market.application.submit`（`ap-1-deployment-evidence.md` §6.3、`probe-responses.txt`）；部署 `dist/market/application-api.js` submit handler 首行即 Grant gate（行 92）。
+- **严格边界**：A **没有**断言 `details.gate/operation`；关闭记录不得表述为“A 已断言 details”，也不得表述为“A 单次运行满足 runbook §7.1 全部 PASS 判据”。`details` 的验证主体是 B 夹具；A 的验证范围是 `403` + `code`。
+- **证据**：[`ap-1-real-sso-evidence.md`](./ap-1-real-sso-evidence.md) §10、[`sec-g-f2-review.md`](./sec-g-f2-review.md) §9、[`qa-ap-1-real-sso-countersign.md`](./qa-ap-1-real-sso-countersign.md)。
+- **边界**：关闭不等于 C1/四眼/AP-2/生产准入（仍 `NOT ADMITTED`）；QA 签署为单 Agent，第二人签字仍 PENDING（如需双签）。
+
+## 8. 关联文档
 
 - [`sec-g-f1-review.md`](./sec-g-f1-review.md) §6（R-1 / G-F2 建议）
 - [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)

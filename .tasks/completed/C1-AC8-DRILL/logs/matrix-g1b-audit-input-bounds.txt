@@ -1,0 +1,26 @@
+# test/g1b-audit-input-bounds.test.mjs
+# exit=0 signal= duration_ms=415
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:9048) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:44440) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32m✔ C3/L4：未路由 / 非规范路径的审计 resource 使用常量，不写入攻击者可控 URL [90m(0.825ms)[39m[39m
+[32m✔ C3/L4：requestUrl 截断到固定上限、不拆分代理对，空值返回 null [90m(0.3417ms)[39m[39m
+[32m✔ O-2：requestUrlOriginalLength 记录原始长度事实（整数、不含原文、不受脱敏/截断影响） [90m(0.1738ms)[39m[39m
+[32m✔ C3/L4：resource 同样有固定上限（路由 PEP 的请求体声明值也不能撑爆审计） [90m(0.1063ms)[39m[39m
+[32m✔ O-6：敏感 query 键的值替换为 [REDACTED]，其余键按原顺序保留 [90m(0.1598ms)[39m[39m
+[32m✔ O-6：query 值逐项截断（64 字符）+ 整体 512 截断，标记分别上报 [90m(0.1225ms)[39m[39m
+[32m✔ O-6：脱敏在整体截断之前完成——截断不会把凭据"截回来"，也不会丢脱敏标记 [90m(0.0999ms)[39m[39m
+[32m✔ O-1：requestIdTag 确定性、非明文、定长；非法输入为 null [90m(0.2503ms)[39m[39m
+[32m✔ O-5：只有未路由 / 非规范路径的拒绝属于"行数无界"（已登记/未登记路由不参与限速） [90m(0.1605ms)[39m[39m
+[32m✔ R-1：限速键的资源维度不含 METHOD（方法轮换不产生新键） [90m(0.2619ms)[39m[39m
+[34mℹ tests 10[39m
+[34mℹ suites 0[39m
+[34mℹ pass 10[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 326.2765[39m

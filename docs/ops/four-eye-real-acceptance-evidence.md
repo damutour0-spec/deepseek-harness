@@ -4,7 +4,7 @@
 - 受控窗口：2026-12-02 10:39:17 CST 开（`20261202T023917Z`），11:21:28 CST 关（`20261202T032128Z`）
 - 执行：EAAGP 执行 Agent（Human/Manager 授权）；**本 Agent 未创建审批、未投票、未代签**
 - 环境：`10.0.6.185`；`deploy-governance-1`（镜像 `sha256:1e01f243bba4aef0a5a627885e46a52fc9fef556ea487d19f44c298681279490`）、`deploy-postgres-1`（`mfg_governance`）
-- 结论：**两链服务端事实 PASS**（2026-12-02）；关窗按基线完成，Listing 写口 403；**Grant 写口登记 OPEN FINDING G-F1**（见 §9）；生产准入仍 **NOT ADMITTED**
+- 结论：**两链服务端事实 PASS**（2026-12-02）；关窗按基线完成，Listing 写口 403；**Grant 写口登记 OPEN FINDING G-F1**（见 §9；该 finding 已于 2026-12-03 由 AP-1 部署 + A 真人 SSO 补证关闭，见 §10 第 5 项）；生产准入仍 **NOT ADMITTED**
 - 服务器证据：`/opt/eaagp/evidence/four-eye-real-acceptance/20261202T023917Z/`（`SHA256SUMS.final`）
 - 本地证据：三人身份截图 [`docs/evidence/four-eye-2026-12-02/`](../evidence/four-eye-2026-12-02/README.md)（E1 截图部分，2026-12-02 入库）
 
@@ -177,20 +177,21 @@
 [`docs/evidence/four-eye-2026-12-02/`](../evidence/four-eye-2026-12-02/README.md)，
 含 3 个 `.webp`（逐字节复制自聊天附件对象库，未重编码）+ `SHA256SUMS.txt` + README，对应 §1.1（E1）。
 
-## 9. OPEN FINDING G-F1：Grant 写口 UNSET 时默认开启
+## 9. 历史 OPEN FINDING G-F1：Grant 写口 UNSET 时默认开启（已于 2026-12-03 关闭）
 
 已部署 `/app/dist/market/grant.js` 的 `isMarketGrantEnabled()` 对空值返回 `true`（注释明示“默认开启写作”）；`isMarketListingEnabled()` 对空值返回 `false`。
 
 - 关窗后 `MARKET_GRANT_ENABLED` 已 UNSET，但 `POST /api/v1/market/agent-grants` 两次探针分别为 `400 IDEMPOTENCY_KEY_REQUIRED`、`400 GRANT_VERSION_REQUIRED`，均**越过 gate**，未返回 `403 FEATURE_DISABLED`。
 - 定性：既有 fail-open 默认，**非本次窗口引入**；无 SEC `APPROVED` 时 Grant 不生效，但授权真人仍可产生 Grant 草稿。
 - 决策（2026-12-02，Human/Manager）：**保留基线 `044eb636…`，不改为显式 false**；登记为 OPEN FINDING。
-- **当前状态：`OPEN`**（代码 `FIXED` / SEC 独立复评 `CONDITIONAL` / **未部署**）。生产旧镜像 `sha256:1e01f243…`
-  仍为 fail-open，因此本 finding **不可关闭**；关闭条件 = 部署修复镜像 + 生产双写口 403 探针 + 无写入证据
-  （[`sec-g-f1-review.md`](./sec-g-f1-review.md) §10）。
+- **2026-12-02 时点状态：`OPEN`**（代码 `FIXED` / SEC 独立复评 `CONDITIONAL` / 当时未部署）。当时生产旧镜像 `sha256:1e01f243…`
+  仍为 fail-open，故当时不可关闭；关闭条件 = 部署修复镜像 + 生产双写口 403 探针 + 无写入证据
+  （[`sec-g-f1-review.md`](./sec-g-f1-review.md) §10）。该条件已于 2026-12-03 满足并关闭，见下方 2026-12-03 关闭条。
 - **2026-12-02 代码修复（未部署）**：`isMarketGrantEnabled()` 空值改 fail-closed（仅显式 `true|1|on|yes` 开启），
   五个 Grant 写路由在默认状态下返回 `403 FEATURE_DISABLED`，读路径与 Listing gate 不变；单测/tsc 证据见
-  [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)。
-  部署与生产探针 **NOT RUN**（`post-p1-open-items.md` §4.3）。
+  [`g-f1-grant-gate-default-failclosed.md`](./g-f1-grant-gate-default-failclosed.md)。状态 `FIXED / PENDING SEC REVIEW`
+  （`post-p1-open-items.md` §4.3）；部署与生产探针 **NOT RUN**。
+- **2026-12-03 关闭**：AP-1 部署（镜像 `sha256:48684e18…`）+ A 真人 SSO（`00001509`）五写 5/5 `403`、业务表零写入；G-F1 → `CLOSED (real SSO verified)`，G-F2 → `CLOSED (A verified 403+code; B verified details)`。见 [`ap-1-real-sso-evidence.md`](./ap-1-real-sso-evidence.md) §10、[`qa-ap-1-real-sso-countersign.md`](./qa-ap-1-real-sso-countersign.md)。
 - 建议（需单独授权，不在本次执行）：
   1. 代码修复卡：`isMarketGrantEnabled()` 空值改 fail-closed，补单测，重建镜像；修复前任何“Grant 写口冻结”必须显式 `MARKET_GRANT_ENABLED=false` 并接受 sha 变更。（2026-12-02 已修复，**未部署**）
   2. 或基线显式化卡：`.env.prod` 增加 `MARKET_GRANT_ENABLED=false`，生成新基线并重取证。
@@ -202,14 +203,14 @@
 2. `REJECT` 真实后端路径、审批列表分页、withdraw：**NOT RUN**。
 3. 三名真人身份截图已入库（§1.1）；但 `/auth/me` JSON、独立设备/会话互异、审批 UI 交互仍 **NOT VERIFIED / NOT RUN**。
 4. 生产准入：**NOT ADMITTED**，未改变。
-5. G-F1 修复：代码/测试/文档完成（2026-12-02），SEC 复评 `CONDITIONAL`；**部署与生产 403 探针 NOT RUN**，finding 保持 `OPEN`；Grant 写口冻结的窗口级验证仍需单独授权。
+5. G-F1 修复：代码/测试/文档完成（2026-12-02）；**2026-12-03 已由 AP-1 部署 + A 真人 SSO 补证关闭**（五写 5/5 `403`、业务表零写入；G-F1 → `CLOSED (real SSO verified)`，G-F2 → `CLOSED (A verified 403+code; B verified details)`），见 [`ap-1-real-sso-evidence.md`](./ap-1-real-sso-evidence.md) §10。原“部署与生产 403 探针 NOT RUN”为 2026-12-02 历史状态。
 
 ## 11. 回滚与后续
 
 - 窗口回滚已执行（§6）；备份文件保留，可按 [`four-eye-window-plan-a-2026-12-02.md`](./four-eye-window-plan-a-2026-12-02.md) §4.2 重新开窗。
 - 本次不改代码、不重建镜像，无代码回滚项；镜像仍为 `sha256:1e01f243…`。
 - 夹具处置为单向：Listing 无 relist、Grant 已 `REVOKED`，不重开；审批/决策/审计按证据保留。
-- 后续卡：G-F1 部署验证（优先，代码已修复待部署）；可选“关窗双写口断言 + 夹具清理 CLI”运维改进卡。
+- 后续卡（2026-12-02 时点）：G-F1 部署验证（优先，代码已修复待部署）——已于 2026-12-03 由 AP-1 部署 + A 真人 SSO 补证完成并关闭（§9）；可选“关窗双写口断言 + 夹具清理 CLI”运维改进卡。
 
 ## 12. 关联文档
 

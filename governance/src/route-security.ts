@@ -48,7 +48,7 @@ export type RouteEnforcement = 'route-guard' | 'global-auth' | 'declared';
 export type RouteFamily =
   | 'auth' | 'roles' | 'audit' | 'policy' | 'approvals' | 'resource-revocation'
   /** EAAGP-003 S3：KCX／MKT／Connector 数据面。 */
-  | 'kcx' | 'market' | 'connector';
+  | 'kcx' | 'market' | 'connector' | 'run';
 
 export interface RouteSecurity {
   principal: RoutePrincipalKind;
@@ -595,6 +595,17 @@ export const ROUTE_SECURITY = {
     id: 'connector.proposal.reject', family: 'connector', method: 'POST', path: '/api/v1/connectors/:id/change-proposals/:proposalId/reject',
     security: { principal: 'human', caller: 'authenticated', action: 'ast.connector.acceptproposal', resourceResolver: 'connector.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'global-auth', pep: 'global onRequest auth + PEP(shadow)' },
   }),
+
+  // U-11：run.task.read 只读 TaskRun 产物元数据。ref 与产物字节不在本动作内
+  // （提案 run.artifact.read 未登记，本路由不调用它）。撤权走已登记的 run.task.control。
+  taskRunArtifactRead: defineRoute({
+    id: 'run.task.artifact.read', family: 'run', method: 'GET', path: '/api/v1/task-runs/:id/artifacts',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.read', resourceResolver: 'task-run.item', tenantScope: 'resource', audit: 'metadata', enforcement: 'route-guard', pep: 'authorizeRouteOrDeny + tenant/operator scope + evaluateDecision(run.task.read); bytes 403' },
+  }),
+  taskRunSourceRevoke: defineRoute({
+    id: 'run.task.source.revoke', family: 'run', method: 'POST', path: '/api/v1/task-runs/:id/source-revocation',
+    security: { principal: 'human', caller: 'authenticated', action: 'run.task.control', resourceResolver: 'task-run.item', tenantScope: 'resource', audit: 'sensitive', enforcement: 'route-guard', pep: 'authorizeRouteOrDeny + operator scope + evaluateDecision(run.task.control); blocks S8 candidates' },
+  }),
 } satisfies Record<string, RouteSecurityEntry>;
 
 /** 可枚举注册表（保持声明顺序；重复键由 registry 测试拦截）。 */
@@ -732,6 +743,11 @@ export const ROUTE_RESOURCE_RESOLVERS: Record<string, RouteResourceResolver> = O
     const params = (req.params ?? {}) as Record<string, unknown>;
     const id = stringParam(params.id);
     return id ? `connector:${id}` : null;
+  },
+  'task-run.item': (req) => {
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    const id = stringParam(params.id);
+    return id ? `task-run:${id}` : null;
   },
 });
 

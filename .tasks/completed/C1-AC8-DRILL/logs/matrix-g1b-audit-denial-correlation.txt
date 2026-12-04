@@ -1,0 +1,28 @@
+# test/g1b-audit-denial-correlation.test.mjs
+# exit=0 signal= duration_ms=502
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:44900) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:24272) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32m✔ L3：已验签 token + 声明会话经 Manifest 复核 → actor 补齐 session/task/grant/delegatedBy [90m(4.8105ms)[39m[39m
+[32m✔ L3：声明会话不存在 → actor 保持 null，声明值不落库（不信任未验证输入） [90m(0.839ms)[39m[39m
+[32m✔ L3：声明 delegatedBy 与 Manifest principal 不一致 → 关联失败且不写声明值 [90m(0.8236ms)[39m[39m
+[32m✔ L3：未验签 token → 占位 actor，声明会话不关联（TOKEN_UNVERIFIED） [90m(0.4959ms)[39m[39m
+[32m✔ L3：aud 越界（不在允许集）→ tokenAudience 仍取自已验签 payload 且标记 registered=false [90m(0.7335ms)[39m[39m
+[32m✔ O-1：调用方 details 不能覆盖服务端事实（requestUrl / requestIdTag / tokenAudience 最后展开） [90m(0.9623ms)[39m[39m
+[32m✔ O-1：requestIdTag 确定性、非明文、与明文长度无关 [90m(0.4723ms)[39m[39m
+[32m✔ O-5：未路由拒绝按窗口限速（默认 20 行/60s），拒绝返回值不变且聚合行补记被抑制行数 [90m(5.9557ms)[39m[39m
+[32m✔ R-1：限速键不含 METHOD——方法轮换不能放大每窗口 20 行的上限 [90m(4.5409ms)[39m[39m
+[32m✔ R-2：被窗口抑制的未路由拒绝不再触发 L3 会话关联 DB 查询 [90m(5.5875ms)[39m[39m
+[32m✔ O-5：限速只作用于未路由/非规范路径；已登记端点的拒绝仍逐条写 [90m(0.8994ms)[39m[39m
+[32m✔ O-6：超长 query 值逐项截断并标记 requestUrlQueryValueTruncated [90m(0.538ms)[39m[39m
+[34mℹ tests 12[39m
+[34mℹ suites 0[39m
+[34mℹ pass 12[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 421.1674[39m
