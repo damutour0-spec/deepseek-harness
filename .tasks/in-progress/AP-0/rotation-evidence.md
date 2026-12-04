@@ -1,6 +1,6 @@
 # AP-0 轮换证据
 
-- 结果：**STOP**（轮换未开始，生产未改）
+- 结果：**PASS**（2026-12-04T04:02:13Z 轮换完成）。11:01 的 sudo 停止见 §1–§7；其后的执行与三次误回滚见 §8。
 - 操作人：Grok worker。见证人结论不在本文，操作人未代签。
 - 主机：`EAAGP` `cocomao@10.0.6.185`
 - 进入窗口：2026-12-04T03:01:11Z（2026-12-04 11:01:11 CST）
@@ -133,3 +133,58 @@ postgres 容器 env 键为镜像自带项加 `POSTGRES_DB`、`POSTGRES_PASSWORD`
 | 与 09:00 健康检查重叠 | 未命中 |
 
 `sudo -n` 失败后没有索要口令，没有用 docker 的 root 身份绕开该门禁去建备份或改口令。
+
+## 8. 2026-12-04 执行（Human 备份之后）
+
+Human 已用 sudo 写下 `/opt/eaagp/backups/pg-rotation-20261204T033340Z/pg-rotation.dump`。操作人没有把口令明文读回本机，也没有写进本文件。见证人结论不在本节。
+
+### 8.1 备份校验
+
+| 项 | 结果 |
+|---|---|
+| 路径 | `/opt/eaagp/backups/pg-rotation-20261204T033340Z/pg-rotation.dump` |
+| 目录 | `755` `root:root`。目录里只有这一份 dump，没有 `env.prod.before` |
+| 文件 | 开始时 `644` `cocomao:cocomao`，11,544,109 B。校验后收到 `600` |
+| sha256 | `e8b5e6dbe10225570036ce202c2db76ece27507bb5c9eed87d9d7137e4a5e928` |
+| `sha256sum -c` | OK |
+| magic | `PGDMP` |
+| TOC | `pg_restore -l` 972 条（TABLE 338，INDEX 264，CONSTRAINT 208，FK 122，SEQUENCE 30，DEFAULT 10）。校验用的容器内副本已删除 |
+
+开窗前只读基线仍是：`.env.prod` sha `044eb636…`、46 行、healthz 200、公网 healthz 200、迁移 70、表 169、`market_session` 72、`tenant_config` 1、`long_tx=0`。本地 11:41，健康检查没有在跑。镜像没有换：governance `sha256:055be0b328cb…`，postgres `sha256:dd2bf3ce2dc8…`。
+
+### 8.2 三次误回滚
+
+口令用 `psql \password` 从模式 600 的文件喂入，没有把明文放进 SQL、命令参数或本证据。每次失败后都按当时阶段把 `.env.prod` 内容恢复到 `044eb636…`，并用同一旧口令重新 `\password`。SCRAM 每次都会换盐，所以校验子指纹会变，文件内容可以不变。
+
+| 次序 | 时间 (UTC) | 已通过的检查 | 误停原因 | 恢复后文件 sha |
+|---|---|---|---|---|
+| 1 | 03:54 | 口令哈希已变、env 只改一行、迁移 `applied=0 skipped=70 total=70`、镜像未变 | 挂载 JSON 的数组顺序不同，被当成配置漂移 | `044eb636…` |
+| 2 | 03:57 | 加上 healthz 200、新口令 TCP、写探针、迁移计数 | `printenv` 给指纹多了一个换行，和文件内口令的 sha256 不一致 | `044eb636…` |
+| 3 | 03:59 | 指纹已对齐，新旧探针之前的检查都过 | 旧口令被拒时 psql 退出码 2，错误陷阱把它当成失败 | `044eb636…` |
+
+第三次恢复后的校验子指纹是 `35baa9e45489`。文件仍是原来的 46 行内容，模式已是 `600` `cocomao:cocomao`。nats 与 caddy 的启动时间没有变。
+
+### 8.3 成功的一次
+
+| 项 | 结果 |
+|---|---|
+| 开始 | 2026-12-04T04:01:38Z。healthz 200，原口令 TCP 可用，迁移 70 |
+| `\password` | 2026-12-04T04:01:51Z。校验子指纹 `35baa9e45489` → `c9683a28ddc3` |
+| `.env.prod` | 只改 `POSTGRES_PASSWORD` 一行。46 行，键集合未变，其余行未变。模式 `600`，属主 `cocomao:cocomao`（uid 1000），2885 B |
+| `ENV_SHA_AFTER` | `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d` |
+| 新口令指纹 `NEW_FP` | `4f776fed39ec`。governance 与 postgres 运行态 env 都是这个值 |
+| 重建 | postgres 先到 healthy，再重建 governance。两边镜像 ID 与挂载、端口、绑定、网络、命令都与重建前一致。`--no-build`，没有新镜像 |
+| governance | running，RestartCount=0，启动 `2026-12-04T04:02:04Z`。日志：`applied=0 skipped=70 total=70`，`listening on :3000` |
+| healthz | 内网 200，公网 200 |
+| 新口令 TCP | `new_password_tcp` 成功，退出码 0 |
+| 读 | migrations=70，tables=169，market=72，tenant_config=1 |
+| 写探针 | 退出码 0，临时表事务已回滚 |
+| 旧口令 | 经 `deploy_default` 用 `.pgpass` 连接，退出码 2，`password authentication failed for user "mfg"`。`.pgpass` 已删除 |
+| `conns_before_alter` | 0 |
+| nats / caddy | 启动时间仍是 2026-11-24T07:55:08Z 与 2026-11-25T05:59:35Z，RestartCount=0 |
+| 完成 | 2026-12-04T04:02:13Z。04:02:46Z 复核：文件 sha、模式、healthz、RestartCount 未再变 |
+
+临时口令文件 `new.pw`、`old.pw` 已覆盖后删除。回滚副本留在 `/home/cocomao/.ap0-rotation/env.prod.before`，模式 `600`，sha256 仍是 `044eb636…`，2869 B。这是唯一保留的旧口令副本，因为 Human 的备份目录里没有 env 副本，而 `pg_dump` 自定义格式不含角色口令。建议保留到回滚截止（T+7 日，2026-12-11）再删除。目录本身是 `700`。
+
+结果：**PASS**。见证人独立复核不在本文。
+
