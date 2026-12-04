@@ -4,6 +4,7 @@
 - 日期：2026-12-04（Asia/Shanghai）
 - 环境：Windows（DESKTOP-FM5A8SQ）；Node `C:\Program Files\nodejs\node.exe` **v24.19.0**（命令前把该目录前置到 PATH）；npm 11.17.0
 - 代码基线：`1824527d3c2dd8077c0dbaef2a2ea0df9790d598`
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/17（目标分支 `feat/eaagp001-ontology-skill`）
 - 远端 `feat/eaagp001-ontology-skill`：`15d34baf04651ddb08b9d69f1d971181f2fef195`（`1824527` 的后继）。下表文件与该远端 diff 为空，因此三处结论对这个远端尖也成立
 - 隔离环境：一次性容器 `eaagp101-reverify-pg`（postgres:16，仅 `127.0.0.1:55471`）。`governance/scripts/migrate-up.mjs` 应用 **70/70** 个迁移后，用 `node --import tsx src/index.ts` 在 **127.0.0.1:13091** 起当前源码（`AUTH_DISABLED=true`）。未使用端口 5432，未改生产卷。测完已停进程并 `docker rm -f` 该容器
 - 未跑：governance 全量 `npm test`。那些套件依赖 embedded-postgres，在本机 Windows 用户下 initdb 会因用户名不是合法 UTF-8 而失败。三处缺口改用上面的 Docker Postgres 实测
@@ -161,3 +162,5 @@ walkthrough 的 `expect` 允许一部分 4xx。本次里面：
 1. **关闭** EAAGP-101 旧 QA 的 E1、F1、B1 三项阻塞。现行树上三处都已补上，并且本次独立跑通。
 2. **不要**把 2026-11-13 那份 FAIL 报告改写成「黄金路径 44/44 且 seed 退出码 0」。本次 walkthrough 与 seed 的退出码都是 1。
 3. 若 Demo 准备步必须退出码 0，另开一小单：给 seed 与 walkthrough 的 object-type 请求补上现行必填的 `source`。那不是这三处缺口的回归。
+
+记录与结论在 PR https://github.com/damutour0-spec/deepseek-harness/pull/17 。

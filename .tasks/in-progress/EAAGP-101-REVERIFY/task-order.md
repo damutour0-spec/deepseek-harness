@@ -9,6 +9,7 @@
 - 上游：`.tasks/approved/EAAGP-101-STUDIO-IMPL/task-order.md`、`qa-review-report.md`（2026-11-13 FAIL）、`qa-review-report-ast02-2026-11-13.md`（当日有条件 PASS）
 - 原始缺陷定义：`.tasks/review/EAAGP-001/demo-script-test-report.md`（E1 / F1 / B1）
 - 复验报告：[reverify-report.md](./reverify-report.md)
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/17（目标分支 `feat/eaagp001-ontology-skill`）
 - 复验人：Grok（本任务 worker；只读代码 + 测试执行 + 本目录新增）
 - 日期：2026-12-04
 - 代码基线：`1824527d3c2dd8077c0dbaef2a2ea0df9790d598`（本地 `feat/eaagp001-ontology-skill` 与本分支复验时的 HEAD）
