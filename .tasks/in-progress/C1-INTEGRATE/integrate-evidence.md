@@ -3,6 +3,7 @@
 - 日期：2026-12-04
 - 分支：`feat/c1-integrate`
 - 合并提交：`e031e0a860f01a7bdc3a614dc4d6710454be7d50`
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/23（基线 `feat/eaagp001-ontology-skill`）
 - 第一父提交（主线）：`d43bb12dbf24ee8a36b6379503430387dd6593b6`
 - 第二父提交（候选）：`56a231b2433bf97aed28130d4c292811149a3532`（annotated tag `c1-56a231b`）
 - 相对主线：6 files changed, 5745 insertions(+)
