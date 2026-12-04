@@ -58,3 +58,10 @@ npm test -- --filter automation
 ## 8. 状态记录
 
 | 2026-11-11 | READY | Manager | Human 批准；待登记 | 本文件 |
+
+## 9. 2026-12-04 设计处置注记（追加；不改上文）
+
+- **不标 SUPERSEDED**：本单保留为产品目标，按实现现状追认，移出「待冻结评审」清单。
+- **已交付追认**：TC-AUTO-01（派发键去重／TTL／重试分类／死信不可关闭）代码级 QA PASS（[final-acceptance](../../review/EAAGP-004-v2/qa/final-acceptance.md)；[acceptance-2026-11-13](../../review/EAAGP-004-v2/decisions/acceptance-2026-11-13.md) §6）。
+- **保留排期**：FLT→AUTO `tool_state` 自动接线（QA 终验 P2 项）另开实现卡；Event 订阅调度依赖 MKT 市场链，随 2026-12-01「市场链暂不完成」标 **DEFERRED**，不取消。
+- 依据：[dsh-advisory-opinion-2026-12-04.md](../../review/dsh-advisory-opinion-2026-12-04.md) §4；[post-p1-decisions-2026-12-01.md](../../../docs/ops/post-p1-decisions-2026-12-01.md)。

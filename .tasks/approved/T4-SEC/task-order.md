@@ -69,3 +69,10 @@ python .tasks/review/cross-domain-joint-review-check.py
 | 日期 | 状态 | 更新人 | 完成项/阻塞/下一步 | 证据 |
 |---|---|---|---|---|
 | 2026-11-11 | READY | Manager | Human 批准；待登记 Assignment | 本文件 |
+
+## 9. 2026-12-04 设计处置注记（追加；不改上文）
+
+- **不标 SUPERSEDED**：本单保留为产品目标。
+- **已交付追认**：SEC 审批（7 路由／3 表）、撤权、四眼（2026-12-02 两链 2/2/2、SoD、payloadHash=MATCH）已验收；Action 注册表 183 条。
+- **保留排期（安全前置）**：PEP 全路由覆盖仍不足——2026-11-17 S0 实测 357 条业务路由仅 2 条走 PDP、341 条仅全局认证、0 条 security 元数据；路由 PEP 与高危路由调用者校验单列安全硬化卡。
+- 依据：[dsh-advisory-opinion-2026-12-04.md](../../review/dsh-advisory-opinion-2026-12-04.md) §4；[s0-contract-route-decision.md](../../review/EAAGP-003/s0-contract-route-decision.md)、[d01-d08-implementation-2026-11-17.md](../../review/EAAGP-003/d01-d08-implementation-2026-11-17.md)。

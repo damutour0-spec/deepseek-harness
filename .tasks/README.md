@@ -32,6 +32,8 @@
 
 实施任务：数字资产中心六个 Studio 端到端实施已另建 [EAAGP-101 实施 Task Order](./approved/EAAGP-101-STUDIO-IMPL/task-order.md)（IMPLEMENTED，待独立 QA／Human 验收），为 EAAGP-001 设计任务的实施阶段；Developer A/B/C/D 已完成并集成（T4-1），独立 QA 与 Human 验收仍未执行。
 
+> **2026-12-04 设计处置**：EAAGP-004（v1）已标 SUPERSEDED（被 EAAGP-004-v2 取代），见 [SUPERSEDED.md](./review/EAAGP-004/SUPERSEDED.md)；EAAGP-001～003 待按 Dev U/C 清单 rebase 后修订冻结，修正清单见 [dsh-u01-u12-correction-list.md](./review/dsh-u01-u12-correction-list.md)，处置意见见 [dsh-advisory-opinion-2026-12-04.md](./review/dsh-advisory-opinion-2026-12-04.md)。已结项单移出可分配队列的登记见意见附录。
+
 ## 使用规则
 
 1. 每个任务建立 `<Task-ID>/task-order.md`，Task ID 建议使用 `EAAGP-NNN`，全项目唯一且不复用。
