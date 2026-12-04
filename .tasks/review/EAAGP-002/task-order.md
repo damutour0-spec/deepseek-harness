@@ -149,3 +149,9 @@ git diff --check
 - **基线风险（P0 根因）**：设计基线 `22c4d795` 至今 **86 个提交**、共享 Migration 22→37；T4-ASSET 已交付 ReleaseManifest／content addressing／评估绑定，T4-DELIV 已交付 SessionManifest／Lease／ReadyEvidence，T4-SEC 已交付审批与撤销。实施 Task Order 发出前须补「rebase 记录」，逐切片区分「已有／增量」。
 - **第 133 行「依赖现状」的事实更新（不改原行，以本注为准）**：`./data-contracts.schema.json:1831` 的 action pattern 现为 `^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\.`，`../validation/ast_scenarios.py:13` 的 `CANONICAL_PATTERN` 也已含 `dsh`（2026-11-16 工作区核实）。即 DRAFT-ARC-203／R-4 的「schema／模式缺 `dsh`」这一半已关闭；R-1／R-2 仍为实现问题，仍需 Manager 另开实现卡。
 - **跨包待裁定**：`secApprovalRequest`／`actionExecution` 双份权威（X-2）、`resolveRoleClosure` 命名（X-4）、Principal 字段集（X-3）。见评审文件 §6。
+
+## REBASE-001-003 注记（2026-12-04）
+
+> 只追加。不改写上文。2026-11-17 冻结范围不含 Dev 4 P0；该排除在 HEAD `1824527d3c2dd8077c0dbaef2a2ea0df9790d598` 仍然有效。
+
+`implementation-slices.md` §12 与 `.tasks/in-progress/REBASE-001-003/rebase-evidence.md` 是实施输入。SEC 审批文件改为 `sec-approvals.ts`。闭包调用已存在的 `POST /api/v1/asset-versions/batch-consume-check`。审批对象以 003 为单份定义，本包只保留投影。状态为 REBASED，不批准实施。

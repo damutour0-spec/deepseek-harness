@@ -935,3 +935,9 @@ EAAGP-002 在 RolePackage 创建时逐资产再次执行对象 PEP，保存引�
 ## 14. 推荐决策
 
 批准“模块化单体增量扩展＋不可变版本＋显式共享＋统一 PEP＋证据化专业治理”的方向，并按[实施切片](implementation-slices.md)从 S1／S2 开始。任何专业切片不得绕过这两个前置闭环；任何动态达标声明必须以[验收计划](acceptance-plan.md)的实际执行证据为准。
+
+## 15. REBASE-001-003 注记（2026-12-04）
+
+> 只追加。第 295 行的 `aliasVersion=aliases-v1` 保留为历史句子。当前事实源 `.tasks/review/EAAGP-003/action-registry.json` 是 `aliases-v2`，`ast.*` 为 44 条。001 不维护第二份注册表。
+
+「不可变版本」在一期只表示 L1：API 拒绝改写已冻结内容。数据库触发器与不可变约束属于 L2 DBA 专项，尚未成为本包事实。版本 id 的新写入形式是 `${assetId}@${version}`。闭包解析与 PEP 许可分开，见 `implementation-slices.md` §15。2026-11-17 FROZEN 不含 Dev 4 P0，该排除仍然有效。本节不批准实施。

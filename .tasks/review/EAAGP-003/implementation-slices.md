@@ -218,3 +218,24 @@ Completion Report 必须包含 Requirement ID、负责目录、接口／Migratio
 1. S1 完成报告必须列「`role_assignment` 租户化」的 expand／backfill／swap 证据与 quarantine 清单；已实现的 8 张表只允许 expand，不得 `CREATE TABLE`。
 2. S2／S4 的 SEC 改动只进 `sec-approvals.ts`／`sec-approval-kinds.ts`；`approvals.ts` 零改动。
 3. 每片区分「本轮新增」与「复用已验证」；路由必须 100% 映射到 Action／Resolver 后才能 enforce。
+
+## 13. REBASE-001-003 注记（2026-12-04，HEAD 1824527）
+
+> 只追加。不改写上文，也不改写 2026-11-17 的 FROZEN 原文。该冻结记录已经把 Dev 4 P0 排除在冻结范围外；此排除在 HEAD `1824527d3c2dd8077c0dbaef2a2ea0df9790d598` 仍然有效。本节不是实施授权，也不修改 `action-registry.json`。
+> 权威全文：`.tasks/in-progress/REBASE-001-003/rebase-evidence.md`。003 的契约是 001/002 rebase 的上游。
+
+### 13.1 本包处置
+
+- **事实源**：`action-registry.json` 为 `aliases-v2`，`ast.*` 44 条。Principal、Decision、`approvalRequest`、`actionExecution` 以本包 `data-contracts.schema.json` 为唯一对象定义。001/002 只用投影。
+- **幂等（X-5）**：权威实现是 `governance/src/idempotency.ts`。唯一键含租户与主体，`requestHash` 单独比较。001 不得另建全局协议。新域进入只改这一模块的前缀清单，属于 003 的 enforce 波次。
+- **U-09**：`role_assignment` 已有可空 `tenant_id` 与部分回填（`migration-v35`），主键仍是 `(user_id, role)`，没有 `environment` / `data_scope`，剩余行被写成 `'global'`。`fleet-v1.ts:859` 仍按用户读取、不带租户。剩余工作是补列、quarantine 清单、主键切换后的多租户展开，以及未选定租户时失败关闭。不建第二张表。
+- **U-10**：`registerListingApi` / `registerGrantApi` 在 `index.ts:184` / `187`。上文「MKT 无路由」被本节取代。已有路由上补 PEP 与租户回填。默认拒绝只用于尚未接入 PEP 的旧路径和未登记动作。
+- **U-12**：未注册名字的替换与提案见证据文件 §3.1。本单不把提案写入注册表。
+- **A-3**：离线 sweep 与 H-SEC-04 的六项差异按当前 `task-run-offline-sweep.ts` 登记在证据文件 §4。300 秒的数值相同，对象不同：一边是离线租约 TTL 上限，一边是 `node.last_seen` 阈值。代码不改。
+- **许可与闭包**：消费许可留在 PEP。001 的 `resolveRoleClosure` 不是 PDP。
+
+### 13.2 兼容性、验收证据、状态
+
+全表在证据文件 §5、§6。本包要点：角色读取收紧会影响依赖无租户查询的调用，包括在运行节点若走到 `fleet-v1.ts:859`；现有 Grant 不因列扩展或市场 PEP 而扩大；R1 离线白名单仍为空，sweep 行为不变。负向测试包括跨租户读角色失败、未登记动作 403、仅有 `run.task.read` 时读产物 403。
+
+U-09、U-10、U-12 的映射、A-3 为 **REBASED**。注册表写入与 U-11 RUN 卡为 **OPEN**。没有 IMPLEMENTED、VERIFIED 或 ACCEPTED。契约脚本本单 **NOT RUN**（会改写冻结报告）。REBASED 不等于已实施。测试 PASS 不等于 Human 验收。

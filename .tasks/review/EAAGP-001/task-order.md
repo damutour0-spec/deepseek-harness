@@ -182,3 +182,9 @@ git diff --check
 - **契约硬矛盾（实施前必须修正）**：版本 ID 三套前缀（`av_`／`aver_`／代码实际 `assetId@version`）、`version` integer vs semver TEXT、`lifecycleStatus` 大小写、`^tenant_`／`^asset_` vs Demo 的 `tenant-A`／`asset-A`、`canonicalKind` 枚举缺 `knowledge` 等 4 类、`variant.kind` 与「Tool 派生」用例互斥；另 S1／S2／S3／S7／S8 引用了注册表里不存在的动作（`readMetadata`／`readEvaluation`／`readEndpoint`／`readSecretRef`／`highRiskApprove`／`readRuntimeReference`／`readSourceTaskRun`／`attachEvidence`），PEP fail-closed 下会直接 403。详见评审文件 §3.4（C-1～C-10）。
 - **基线风险（P0 根因）**：设计基线 `22c4d795` 至今 **86 个提交**、共享 Migration 由 22 增至 37；`schema-studio.ts`／`ontology-studio.ts`／`tool-studio.ts`／`connector-studio.ts`／`migration-v31-studio-backends.sql` 在基线时**不存在**、现已实现，故 S2／S6／S7 主干与 S3／S4／S5 表／路由已部分落地。实施 Task Order 发出前须按评审文件 §2 补「rebase 记录」，逐切片区分「已有／增量」。
 - **跨包待裁定**：`share_grant` 表与 EAAGP-003 S1 争用同一张表（建议 003 单写者、001 只读）；Principal／Decision 字段集与 003 不一致（5 vs 12）。见评审文件 §6 X-1、X-3。
+
+## REBASE-001-003 注记（2026-12-04）
+
+> 只追加。不改写上文 Status 与 FROZEN 原文。2026-11-17 冻结记录已把 Dev 4 P0 排除在冻结范围外；HEAD `1824527d3c2dd8077c0dbaef2a2ea0df9790d598` 下该排除仍然有效。
+
+实施输入是 `implementation-slices.md` §15 与 `.tasks/in-progress/REBASE-001-003/rebase-evidence.md`。`share_grant` 的当前唯一写入点是 `assets/share-grant-service.ts`，禁止再造一张共享表。Principal/Decision 以 003 的 12 字段为准，5 字段只是投影。本注记停在 REBASED，不批准实施。A-4 仍为 OPEN。

@@ -1324,3 +1324,9 @@
 - 未 add／commit／push。
 - 未重跑 cross-domain 联合评审或 004 设计验收检查（会写结果文件，见 residual 报告 §1.5）。
 - 未做真实多节点、真实 DSH、企业 CA、浏览器验收。
+
+## 2026-12-04 REBASE-001-003 注记（不改写 2026-11-17 冻结原文）
+
+> 只追加。上文「2026-11-17 一期设计基线冻结」原行不改。
+
+该节已经写明 Dev 4 P0 与 001/002/003 实施不在冻结范围内。Architect 于 HEAD `1824527d3c2dd8077c0dbaef2a2ea0df9790d598` 核对后确认该排除仍然有效。REBASE-001-003 的设计注记落在 `.tasks/in-progress/REBASE-001-003/rebase-evidence.md` 与三包 `implementation-slices.md` 文末。那些注记是 REBASED 设计基线，不是新的 FROZEN，也不批准实施。A-4（DRAFT-ARC-01～10）仍待 Human 裁定转正或归档。离线 sweep 与 H-SEC-04 的六项差异保持逐条登记，数值相同不等于语义一致。本注记未改生产代码、注册表或 PEP。

@@ -319,3 +319,9 @@ Security、Developer、QA 尚未因本设计而自动同意；Human 批准任务
 - 与相近码的区别：同为 503 的 `AUTHORIZATION_UNAVAILABLE`（§6.2 原表「归属／策略不可用」）指授权／策略子系统不可用，不是发布签名密钥缺配。本码不是 §6.2 原 17 个具名目标码之一；当前实现注释写明「不进入 §6.2 的 17 个目标码」。`governance/src/error-codes.ts` 的 `TARGET_ERROR_CODES`／`TARGET_ERROR_STATUS` 仍只有这 17 个。本勘误批次不同步改 `error-codes.ts`。若要把本码纳入目标码集或 D-04 边界映射，须另开批次并由 Manager 裁定（第 18 类已是 202 + `execution.state=UNKNOWN`）。
 
 正式编号为 **D-04-E1**。依据：本节原表不对 17 个具名码编号；本文件既有追加段为「ARC-04 更正注」「补充注（D-20）」「OQ-52 Q4 同步注」「注（TC-P1-DSH-01 附带）」，均非 §6.2 错误码表序号；本条是 D-04／§6.2 的第一条勘误。不占用 `.tasks/review/EAAGP-004-v2/architect/contract-rework/sec-approval-api-contract.md` 的 E-xx 序列。
+
+## REBASE-001-003 注记（2026-12-04）
+
+> 只追加。第 39 行「Marketplace 当前没有可核对的正式生产路由」保留。
+
+HEAD `1824527` 已注册 Listing 与 Grant API。现行口径：MKT 已有路由，补 PEP 与租户回填；未接 PEP 的旧路径维持默认拒绝。详见 `implementation-slices.md` §13。本节不批准实施。

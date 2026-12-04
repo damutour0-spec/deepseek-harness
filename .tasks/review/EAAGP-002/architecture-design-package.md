@@ -1048,3 +1048,9 @@ TaskRun 边界：
 
 建议后续实现的唯一键、外键和事务约束见 data-structures.md §6.1；本设计不授权直接改 Migration 或生产服务。
 
+## REBASE-001-003 注记（2026-12-04）
+
+> 只追加。正文里「`resolveRoleClosure` 尚非当前接口」一类句子保留。
+
+HEAD `1824527` 上该函数与 `POST /api/v1/asset-versions/batch-consume-check` 已经存在。002 调用这一入口。闭包解析不代替 SEC PEP。审批对象以 003 schema 为单份定义，本包字段是投影。SEC 文件是 `sec-approvals.ts`，不是 `approvals.ts`。本节不批准实施。2026-11-17 冻结范围仍不含 Dev 4 P0。
+
