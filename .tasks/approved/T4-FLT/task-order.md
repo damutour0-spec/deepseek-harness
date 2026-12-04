@@ -58,3 +58,10 @@ npm test -- --filter fleet
 ## 8. 状态记录
 
 | 2026-11-11 | READY | Manager | Human 批准；待登记 | 本文件 |
+
+## 9. 2026-12-04 设计处置注记（追加；不改上文）
+
+- **不标 SUPERSEDED**：本单保留为产品目标。
+- **已交付追认**：TC-FLT-01/02（工具事件 WAL／≤1s 上报／重放／三态）PASS；S1b（DSHResource／attestation）见 [s1b-completion-report.md](./s1b-completion-report.md)。
+- **保留排期**：机器级 `RESIDENT_CONFIG`／开机复核（节点卡 0008，PARTIAL：无管理员权限）转节点维护窗口；与 Event 市场链消费相关的池容量验收随 2026-12-01 排序后移（**DEFERRED**，不取消）。
+- 依据：[dsh-advisory-opinion-2026-12-04.md](../../review/dsh-advisory-opinion-2026-12-04.md) §4；[P1 结项记录](../../../docs/planning/EAAGP-PHASE2-P1-结项记录-2026-11-27.md) §3–4。

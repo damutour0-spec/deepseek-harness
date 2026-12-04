@@ -284,3 +284,25 @@ L180 写「上述 OQ-36～43 状态以 §5.1 表为准」。但 §5.1（L111–L
    - 14 处指 `architect/immediate-termination.md:308`、`architect/scheduling-and-capacity.md:289`，以及 p6／QA／汇总里的 12 处原文锚点或元引用（`qa/mgr04-residual-inventory-2026-11-14.md` §3.4 #13/#14/#18/#20/#25/#29/#40/#43/#52/#53/#64/#69）。
    - 不改写的理由：① 裁定 1 只裁定 OQ-36～41 的 Manager 口径改号，未裁定子项命名；② p6 全文状态为 `proposed`（p6 L3），P-OQ-07／P-OQ-08 未应用，Human 未决定；③ 12 处是「原文锚点／元引用」，改写会使引文与原行不一致；④ 两处契约行中，`immediate-termination.md:308` 已于 2026-11-14 加注（读作权威 OQ-37，不是 OQ-45），`scheduling-and-capacity.md:289` 因该文件工作区有他方未提交修改（`git status` 为 ` M`）按 decision-log L441 未写。
    - 若日后 Human 采纳 p6 §2.3，应按 p6 §4 的补丁单独开卡执行；不在本文件补写。
+
+## 8. 2026-12-04 设计处置：OQ 状态对账（追加；不改写上文任何原行）
+
+- 依据：`decisions/decision-log-2026-11-13.md`（下称 DL）`:212-215`、`:1077-1083`、`:1088-1103`；QA 独立评审 2026-12-04（结论「004-v2 产品方案可冻结，先对账 open-questions 与 decision-log 不一致项」）；`docs/ops/post-p1-decisions-2026-12-01.md`。
+- 规则：DL 为权威；本表只追加「现行状态/依据」，上文 OPEN/PROPOSED 行保留原样；冻结评审引用本表，不引用陈旧行。
+- 对账表：
+
+| OQ | 上文原状态（保留） | 现行状态 | 依据／说明 |
+|---|---|---|---|
+| OQ-14 | §1 L26 OPEN（Blocker） | **CLOSED** | DL:212：已由 D3 + M-05 取代，现行 MKT 路由已对齐三类 kind。 |
+| OQ-26 | §1 L38 OPEN / §5 L93 PROPOSED | **CLOSED** | DL:213：实质即 M-05（`market-agent-grant` + `market-automation-subscribe`；`market-install` 退役）。 |
+| OQ-13 | §1 L25 OPEN（Blocker） | **PARTIAL** | DL:214：C-01 已批准新增 `mkt.*`；剩余归 SEC（注册表仍 proposed、`mkt.listing.read` 未登记、owner 字段缺失、`package.*`/`mkt.task.start` 冲突）。 |
+| OQ-02 | §1 L14 OPEN / §5 L95 SUPERSEDED（待确认） | **SUPERSEDED** | 由 OQ-26/M-05 取代；OQ-26 已 CLOSED（DL:213）。 |
+| OQ-42 | §6.2 L207 OPEN（Blocker） | **RESOLVED（Human）** | §5.4 L150；§7.4 已确认以 L150 为准；验签/防重放/时钟容差实现细节仍待 SEC/Architect。 |
+| OQ-43 | §6.2 L208 OPEN（Major） | **RESOLVED（Manager）** | §5.3 L136；§7.4 已确认以 L136 为准；具体超时值待 SEC/Architect。 |
+| OQ-01 | §1 L13 OPEN（Blocker） | **OPEN（Blocker，待 Human）** | 撤权入口/角色未定；市场链 2026-12-01「暂不完成」只降低优先级，不自动关闭。 |
+| OQ-05 | §1 L17 OPEN（Blocker） | **OPEN（Blocker，待 Human）** | 目录可见范围语义未定；同上，不自动关闭。 |
+| OQ-37 | §6.2 L202 OPEN（Blocker） | **OPEN（Blocker，部分覆盖）** | 本地工具允许范围/执行器形态未定；2026-11-17 H-SEC-04「R1 白名单一期为空」只覆盖离线租约，不覆盖执行器形态。 |
+
+- **冻结口径（建议 Human 确认）**：v2 只冻产品方案（BRB/IA/页面/交互/状态矩阵/追溯矩阵）；OQ-01/05/13/37 若暂不关闭，随 2026-12-01「市场链暂不完成」标 **DEFERRED** 并写明恢复条件；冻结记录不得写成「全部 OQ 已关闭」。
+- **2026-12-01 决策**：v2 工件市场链暂不完成；C1（enforce）/C4（AC7/AC8 部署窗口）维持 shadow；生产准入 **NOT ADMITTED**——设计冻结不等于生产验收。
+- 关联：`.tasks/review/dsh-advisory-opinion-2026-12-04.md` §2；`.tasks/review/EAAGP-004-v2/acceptance-pack-001-003-2026-11-14.md` 2026-12-04 注记。

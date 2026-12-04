@@ -57,3 +57,10 @@ npm test -- --filter gateway
 ## 8. 状态记录
 
 | 2026-11-11 | READY | Manager | Human 批准；待登记 | 本文件 |
+
+## 9. 2026-12-04 设计处置注记（追加；不改上文）
+
+- **不标 SUPERSEDED**：本单保留为产品目标。
+- **已交付追认**：TC-GW-02 代码／配置侧 PASS（DNS rebinding 二次校验、MCP hook、代理全分支日志）；见 [final-acceptance](../../review/EAAGP-004-v2/qa/final-acceptance.md) §3.4。
+- **保留排期（安全／试点前置）**：真实 egress proxy／防火墙部署、真实 DNS rebinding、MCP 客户端强制、真实 mTLS principal 仍 **NOT RUN**；D-15 的「企业 CA mTLS」按 2026-11-17 平台 CA 裁定改读（**RESCOPE**，不是取消）。
+- 依据：[dsh-advisory-opinion-2026-12-04.md](../../review/dsh-advisory-opinion-2026-12-04.md) §4；[GW-deploy-notes-2026-11-13.md](../../review/EAAGP-004-v2/gw/GW-deploy-notes-2026-11-13.md)。
