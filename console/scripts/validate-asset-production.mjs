@@ -95,6 +95,8 @@ try {
     await sleep(250)
   }
   await evaluate(`[...document.querySelectorAll('.global-nav button')].find((item) => item.textContent.includes('资产中心')).click()`)
+  await sleep(300)
+  await evaluate(`[...document.querySelectorAll('.workspace-nav nav button')].find((item) => item.textContent.includes('资产目录与版本')).click()`)
   await sleep(1200)
 
   check('资产目录真实路由与六工作区', await evaluate(`document.querySelector('.main-stage')?.dataset.currentView === 'connectors' && document.querySelector('[data-view="assets-catalog"] h1')?.textContent === '资产中心' && document.querySelectorAll('.asset-workspace-tabs button').length === 6`))
@@ -121,17 +123,20 @@ try {
   check('影响分析追溯至 TaskRun 所在发布链', await evaluate(`document.body.innerText.includes(${JSON.stringify(formal.rolePackageId)}) && document.body.innerText.includes(${JSON.stringify(formal.artifactId)}) && document.body.innerText.includes(${JSON.stringify(formal.releaseId)}) && document.body.innerText.includes(${JSON.stringify(formal.instanceId)})`))
 
   const materializedVersion = `1.1.${Date.now()}`
+  await clickWorkspace('资产目录')
+  await evaluate(`[...document.querySelectorAll('.asset-catalog-table tbody > tr:not(.platform-detail-row)')].find((item) => item.textContent.includes(${JSON.stringify(formal.skillId)})).click()`)
+  await sleep(600)
   await clickWorkspace('Variant 派生')
   await evaluate(`[...document.querySelectorAll('button')].find((item) => item.textContent.includes('保存 Variant')).click()`)
   await sleep(900)
-  check('Variant 通过真实 API 保存', await evaluate(`document.querySelector('.asset-variant-list')?.innerText.includes(${JSON.stringify(`var.${formal.toolId}.`)}) && document.querySelector('.asset-variant-list')?.innerText.includes(${JSON.stringify(formal.toolVersionId)})`))
+  check('Variant 通过真实 API 保存', await evaluate(`document.querySelector('.asset-variant-list')?.innerText.includes(${JSON.stringify(`var.${formal.skillId}.`)}) && document.querySelector('.asset-variant-list')?.innerText.includes(${JSON.stringify(formal.skillVersionId)})`))
   const variantData = await api('/api/v1/variants?limit=100')
-  const targetVariant = variantData.items.filter((item) => item.asset_id === formal.toolId && item.parent_version_id === formal.toolVersionId).sort((left, right) => right.id.localeCompare(left.id))[0]
+  const targetVariant = variantData.items.filter((item) => item.asset_id === formal.skillId && item.parent_version_id === formal.skillVersionId).sort((left, right) => right.id.localeCompare(left.id))[0]
   if (!targetVariant) throw new Error('Saved Variant was not returned by the real API')
   await evaluate(`(() => { const input = document.querySelector('[aria-label="物化版本号"]'); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(input, ${JSON.stringify(materializedVersion)}); input.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
   await evaluate(`[...document.querySelectorAll('.asset-variant-list > div')].find((item) => item.textContent.includes(${JSON.stringify(targetVariant.id)})).querySelector('button').click()`)
   await sleep(1000)
-  check('Variant 物化为独立未评估版本', await evaluate(`document.querySelector('[aria-label="当前资产版本"]')?.value === ${JSON.stringify(`${formal.toolId}@${materializedVersion}`)} && document.body.innerText.includes('unevaluated') && document.body.innerText.includes('当前版本尚无评估记录')`))
+  check('Variant 物化为独立未评估版本', await evaluate(`document.querySelector('[aria-label="当前资产版本"]')?.value === ${JSON.stringify(`${formal.skillId}@${materializedVersion}`)} && document.body.innerText.includes('unevaluated') && document.body.innerText.includes('当前版本尚无评估记录')`))
 
   check('最终产物技术评估入口存在', await evaluate(`(async () => { [...document.querySelectorAll('.global-nav button')].find((item) => item.textContent.includes('任务、岗位与发布')).click(); await new Promise((resolve) => setTimeout(resolve, 300)); [...document.querySelectorAll('.workspace-nav button')].find((item) => item.textContent.includes('岗位包工作台')).click(); await new Promise((resolve) => setTimeout(resolve, 700)); [...document.querySelectorAll('.package-stage-nav button')].find((item) => item.textContent.includes('审批与发布')).click(); await new Promise((resolve) => setTimeout(resolve, 300)); return [...document.querySelectorAll('button')].some((item) => item.textContent.includes('运行最终产物技术评估')) })()`))
   check('无浏览器运行时异常', errors.length === 0)

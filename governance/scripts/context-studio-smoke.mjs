@@ -58,11 +58,41 @@ try {
   });
 
   await check('checkAccess 实际拒绝且不返回资源内容', async () => {
-    const decision = await post(`/context-providers/${state.factsProvider.id}/check-access`, { principal: { roles: [], scopes: [] }, resourceAcl: { roles: ['quality-expert'] } });
-    assert.equal(decision.allow, false);
-    assert.equal(decision.decision, 'deny');
-    assert.equal(decision.resourceContentReturned, false);
-    assert.equal('text' in decision, false);
+    const decision = await post(`/context-providers/${state.factsProvider.id}/check-access`, { principal: { roles: [], scopes: [] }, resourceAcl: { roles: ['quality-expert'] } }, [403]);
+    assert.equal(decision.error.code, 'CONTEXT_RESOLVE_DENIED');
+    assert.equal(decision.error.details.allow, false);
+    assert.equal(decision.error.details.decision, 'deny');
+    assert.equal(decision.error.details.resourceContentReturned, false);
+    assert.equal(decision.error.details.pdp.reasonCode, 'NO_MATCHING_POLICY');
+    assert.equal('text' in decision.error.details, false);
+    assert.equal(JSON.stringify(decision).includes(restrictedText), false);
+  });
+
+  await check('绑定已发布 context 资产并登记 context.resolve allow', async () => {
+    const origin = process.env.BASE_URL ?? 'http://localhost:3000';
+    const bindings = [
+      [state.knowledgeProvider.id, `qms-knowledge-${suffix}@1.0.0`],
+      [state.factsProvider.id, `qms-facts-${suffix}@1.0.0`],
+    ];
+    for (const [providerId, providerRef] of bindings) {
+      const bound = await post(`/context-providers/${providerId}/bind-asset`, { assetVersion: '1.0.0', providerRef });
+      assert.equal(bound.provider_ref, providerRef);
+      assert.equal(bound.describe?.binding?.lifecycleState ?? bound.assetization?.state, 'PUBLISHED');
+      const response = await fetch(`${origin}/policy`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          subject: 'admin',
+          resource: `context-provider:${providerRef}`,
+          action: 'context.resolve',
+          effect: 'allow',
+        }),
+      });
+      const data = await response.json();
+      if (response.status !== 200) throw new Error(`POST /policy: ${response.status} ${JSON.stringify(data)}`);
+      assert.equal(data.resource, `context-provider:${providerRef}`);
+      assert.equal(data.effect, 'allow');
+    }
   });
 
   await check('resolve 应用知识 ACL 并返回时效与来源', async () => {

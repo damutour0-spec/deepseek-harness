@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Activity, Braces, Clock3, Database, Eye, FileJson, Fingerprint, KeyRound, Layers3, Play, Plus, ShieldCheck, SlidersHorizontal } from 'lucide-react'
-import { post } from '@/api'
+import { ApiError, post } from '@/api'
 import { useFetch } from '@/hooks'
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon'
 import { StudioBoundary } from './studio-shared'
@@ -97,8 +97,23 @@ export default function ContextStudio({ mode, onNotify }: { mode: 'providers' | 
   })
   const checkAccess = () => run(async () => {
     if (!activeProvider) throw new Error('请选择 ContextProvider')
-    const result = await post<AccessDecision>(`/api/v1/context-providers/${encodeURIComponent(activeProvider.id)}/check-access`, { principal, resourceAcl: { roles: split(resourceRoles) } })
-    setDecision(result); setResolved(null)
+    const path = `/api/v1/context-providers/${encodeURIComponent(activeProvider.id)}/check-access`
+    const body = { principal, resourceAcl: { roles: split(resourceRoles) } }
+    try {
+      const result = await post<AccessDecision>(path, body)
+      setDecision(result); setResolved(null)
+    } catch (cause) {
+      const details = cause instanceof ApiError && cause.details && typeof cause.details === 'object' ? cause.details as Partial<AccessDecision> : null
+      if (!details || typeof details.allow !== 'boolean' || typeof details.decision !== 'string' || details.resourceContentReturned !== false) throw cause
+      setDecision({
+        providerId: details.providerId ?? activeProvider.id,
+        allow: details.allow,
+        decision: details.decision,
+        checkedScopes: Array.isArray(details.checkedScopes) ? details.checkedScopes : [],
+        resourceContentReturned: false,
+      })
+      setResolved(null)
+    }
   })
   const resolveProvider = () => run(async () => {
     if (!activeProvider) throw new Error('请选择 ContextProvider')

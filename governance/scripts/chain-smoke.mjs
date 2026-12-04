@@ -4,6 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { decryptContextDelivery } from '../../node-agent/context-delivery.mjs';
+import { seedActiveSessionLease } from './session-lease-fixture.mjs';
 
 if (typeof globalThis.fetch !== 'function') {
   globalThis.fetch = (url, opts = {}) => {
@@ -44,6 +45,9 @@ let pkgId, artId, artDigest, relId, assignmentId, runId, enrollmentToken, contex
 let contextIdentity, contextDelivery;
 const dynamicMarker = `动态下发标记-${RUN}`;
 const contextLeaseId = `lease.context.${RUN}`;
+const sessionLeaseId = `lease.session.${RUN}`;
+const marketSessionId = `ses.chain.${RUN}`;
+const taskRunBody = (extra) => ({ assignmentId, leaseId: sessionLeaseId, marketSessionId, ...extra });
 
 // 1. 岗位包
 await check('创建岗位', async () => { await post('/roles', { id: ROLE, name: '质量异常分析' }); });
@@ -92,8 +96,9 @@ await check('配置 Assignment（实例×岗位→发布）', async () => {
   assignmentId = r.id;
 });
 await check('设置实例兼容 DesiredState', () => put(`/runtime-instances/${INST}/desired`, { desiredReleaseId: relId, acceptNewTasks: true }));
+await check('准备可绑定的 SessionLease', () => seedActiveSessionLease({ tenantId: 'default', sessionId: marketSessionId, leaseId: sessionLeaseId }));
 await check('Assignment 未收敛时不能创建 TaskRun', async () => {
-  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assignmentId, input: { prompt: 'must fail closed' } }) });
+  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(taskRunBody({ input: { prompt: 'must fail closed' } })) });
   const body = await res.json();
   if (res.status !== 409 || body.error?.code !== 'ASSIGNMENT_NOT_READY') throw new Error(`expected ASSIGNMENT_NOT_READY, got ${res.status} ${JSON.stringify(body)}`);
 });
@@ -119,7 +124,7 @@ await check('Artifact ID + digest 正确 → Assignment 可接单', async () => 
 
 // 8. TaskRun 从 Assignment 派生并冻结执行事实。
 await check('客户端不能替换 Assignment Release', async () => {
-  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assignmentId, packageReleaseId: 'rel.other', input: { prompt: 'must fail' } }) });
+  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(taskRunBody({ packageReleaseId: 'rel.other', input: { prompt: 'must fail' } })) });
   const body = await res.json();
   if (res.status !== 409 || body.error?.code !== 'TASK_RELEASE_MISMATCH') throw new Error(`expected TASK_RELEASE_MISMATCH, got ${res.status}`);
 });
@@ -128,17 +133,17 @@ await check('注册 TaskRun request-facts ContextProvider', async () => {
   contextProviderId = r.id;
 });
 await check('Provider 级权限拒绝时不创建正式 TaskRun', async () => {
-  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assignmentId, input: { prompt: 'must fail' }, contextComposition: { principal: { roles: [], scopes: [] }, realtimeProviderId: contextProviderId, realtimeFacts: [{ text: '无权读取', sourceRef: 'request://denied' }] } }) });
+  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(taskRunBody({ input: { prompt: 'must fail' }, contextComposition: { principal: { roles: [], scopes: [] }, realtimeProviderId: contextProviderId, realtimeFacts: [{ text: '无权读取', sourceRef: 'request://denied' }] } })) });
   const body = await res.json();
   if (res.status !== 403 || body.error?.code !== 'CONTEXT_PROVIDER_ACCESS_DENIED') throw new Error(`expected provider deny, got ${res.status} ${JSON.stringify(body)}`);
 });
 await check('稳定上下文超预算时 TaskRun 安全失败', async () => {
-  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assignmentId, input: { prompt: 'must fail' }, contextComposition: { tokenBudget: 100 } }) });
+  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(taskRunBody({ input: { prompt: 'must fail' }, contextComposition: { tokenBudget: 100 } })) });
   const body = await res.json();
   if (res.status !== 409 || body.error?.code !== 'TASK_CONTEXT_OVER_BUDGET') throw new Error(`expected stable over budget, got ${res.status} ${JSON.stringify(body)}`);
 });
 await check('目标实例缺少上下文公钥时安全失败', async () => {
-  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assignmentId, input: { prompt: 'must fail closed' } }) });
+  const res = await fetch(`${BASE}/task-runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(taskRunBody({ input: { prompt: 'must fail closed' } })) });
   const body = await res.json();
   if (res.status !== 409 || body.error?.code !== 'CONTEXT_DELIVERY_KEY_REQUIRED') throw new Error(`expected delivery key requirement, got ${res.status} ${JSON.stringify(body)}`);
 });
@@ -154,13 +159,13 @@ await check('节点注册 X25519 上下文公钥与指纹', async () => {
   if (registered.context_key_id !== contextIdentity.keyId) throw new Error('context key was not registered');
 });
 await check('创建 TaskRun（固定 Assignment/Artifact/Runtime/ContextSnapshot）', async () => {
-  const r = await post('/task-runs', { assignmentId, input: { prompt: '分析异常单 AN-2026-1842' }, contextComposition: {
+  const r = await post('/task-runs', taskRunBody({ input: { prompt: '分析异常单 AN-2026-1842' }, contextComposition: {
     principal: { roles: ['reader'], scopes: ['plant-a'] }, tokenBudget: 650,
     workProviderId: contextProviderId,
     workFacts: [{ key: 'work-order', text: '当前工单事实'.repeat(45), sourceRef: `request://work/${RUN}`, version: 'work-v1' }, { key: 'restricted', text: `受限TaskRun正文-${RUN}`, sourceRef: 'request://restricted', acl: { roles: ['quality-expert'] } }],
     realtimeProviderId: contextProviderId,
     realtimeFacts: [{ key: 'device-state', text: `${dynamicMarker}；` + '实时设备状态'.repeat(45), sourceRef: `request://device/${RUN}`, version: 'observation-v1' }],
-  } });
+  } }));
   runId = r.id; contextSnapshotId = r.context_snapshot_id;
   if (r.input?.prompt !== '分析异常单 AN-2026-1842') throw new Error('task input not persisted');
   if (r.assignment_id !== assignmentId || r.package_release_id !== relId || r.role_package_id !== pkgId || r.artifact_id !== artId) throw new Error('assignment-derived facts not persisted');

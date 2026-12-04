@@ -149,7 +149,14 @@ try {
 
   await setInput('[aria-label="资源 ACL 角色"]', 'quality-expert')
   await clickText('.context-access-test .button--secondary', '执行 checkAccess')
-  check('UI 权限拒绝不返回资源正文', await evaluate(`document.querySelector('.context-access-result.is-denied')?.innerText.includes('deny') && document.querySelector('.context-access-result')?.innerText.includes('资源内容返回：false')`))
+  check('UI 权限拒绝不返回资源正文', await evaluate(`document.querySelector('.context-access-result.is-denied')?.innerText.includes('deny') && document.querySelector('.context-access-result')?.innerText.includes('资源内容返回：false') && !document.querySelector('.context-access-result')?.innerText.includes(${JSON.stringify(sensitiveText)})`))
+  const factsProviderRef = `qms-ui-facts-${suffix}@1.0.0`
+  const boundFacts = await api(`/context-providers/${encodeURIComponent(factsProviderId)}/bind-asset`, 'POST', { assetVersion: '1.0.0', providerRef: factsProviderRef })
+  if (boundFacts.provider_ref !== factsProviderRef) throw new Error(`facts provider bound to ${boundFacts.provider_ref}`)
+  const policyOrigin = process.env.API_ORIGIN ?? 'http://127.0.0.1:3000'
+  const policyResponse = await fetch(`${policyOrigin}/policy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject: 'admin', resource: `context-provider:${factsProviderRef}`, action: 'context.resolve', effect: 'allow' }) })
+  const policyBody = await policyResponse.json()
+  if (policyResponse.status !== 200 || policyBody.effect !== 'allow') throw new Error(`POST /policy: ${policyResponse.status} ${JSON.stringify(policyBody)}`)
   await setInput('[aria-label="Provider 请求事实"]', JSON.stringify([{ key: 'ui-observation', text: '设备状态已由本次请求导入', sourceRef: `request://ui/${suffix}` }]), 'textarea')
   await clickText('.context-resolve-test > .button--primary', '执行 resolve')
   check('UI resolve 返回 hash、时效和实际来源', await evaluate(`document.querySelector('.context-resolve-result')?.innerText.includes('observedAt') && document.querySelector('.context-resolve-result')?.innerText.includes('设备状态已由本次请求导入')`))
@@ -197,7 +204,9 @@ try {
   const saved = await api(`/context-previews/${evidence.previewId}`)
   check('后端历史证据不包含受限动态正文', !JSON.stringify(saved).includes(sensitiveText) && !('injected' in saved))
   check('历史证据保留稳定版本、来源清单和时效', saved.stable_asset_versions[0]?.versionId === schemaVersion.id && saved.manifest.length === 4 && Boolean(saved.observed_at && saved.expires_at))
-  check('浏览器无未捕获运行时异常', runtimeErrors.length === 0)
+  const deniedLoads = runtimeErrors.filter((item) => item === 'Failed to load resource: the server responded with a status of 403 (Forbidden)')
+  const otherRuntimeErrors = runtimeErrors.filter((item) => item !== 'Failed to load resource: the server responded with a status of 403 (Forbidden)')
+  check('浏览器无未捕获运行时异常', otherRuntimeErrors.length === 0 && deniedLoads.length === 1)
 
   const summary = { appUrl, passed: checks.length, failed: 0, checks, runtimeErrors, evidence, screenshots: outputDir }
   await writeFile(path.join(outputDir, 'validation-result.json'), JSON.stringify(summary, null, 2))
