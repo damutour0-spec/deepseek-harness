@@ -1,0 +1,130 @@
+# OBS-1 production readonly check
+# command shape:
+#   ssh -i ~/.ssh/eaagp_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 cocomao@10.0.6.185
+# remote script: .tasks/in-progress/OBS-1/collect-readonly.sh (piped to bash -s)
+# when: 2026-12-03T16:16:09Z
+# writes: none. env values: not printed. shell history: not read.
+# local note: after DONE, remote bash reported "line 88: $'\r': command not found"
+# because the pipe carried a trailing CR. Every section through DONE was captured.
+
+=== WHEN ===
+2026-12-03T16:16:09Z
+host=EAAGP user=cocomao tz=+0800
+
+=== ENV.PROD FINGERPRINT ===
+path=/opt/eaagp/deploy/.env.prod inode=1741241 mode=664 owner=cocomao:cocomao size=2869 mtime=2026-12-01 09:45:21.236341971 +0800 ctime=2026-12-02 11:21:28.358585535 +0800 birth=2026-11-30 14:00:30.352910558 +0800
+SHA=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2
+LINES=46
+KEYS=44
+MARKET=0
+PG_PASSWORD_LINES=1
+DATABASE_URL_LINES=0
+
+=== V2 BASELINE BACKUP ===
+path=/opt/eaagp/evidence/p1-ba-kd-v2/env.prod.baseline-20261201T014504Z inode=2252421 mode=664 owner=cocomao:cocomao size=2869 mtime=2026-11-30 14:00:30.353910572 +0800 ctime=2026-12-01 09:45:04.245346192 +0800 birth=2026-12-01 09:45:04.245346192 +0800
+BACKUP_SHA=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2
+BYTE_IDENTICAL_TO_V2_BASELINE=true
+
+=== EVIDENCE DIR LISTING ===
+-rw-rw-r-- cocomao cocomao 1518 2026-12-01 09:46:45.881305961 assign-v1-restore-20261201T014618Z.log
+-rw-rw-r-- cocomao cocomao 1518 2026-12-01 09:46:11.849323308 assign-v2-20261201T014550Z.log
+-rw-rw-r-- cocomao cocomao 2869 2026-11-30 14:00:30.353910572 env.prod.baseline-20261201T014504Z
+-rw-rw-r-- cocomao cocomao 4773 2026-12-01 09:47:00.917297147 final-facts-20261201T014656Z.log
+-rw-rw-r-- cocomao cocomao 442 2026-12-01 09:50:05.371139481 final-verify-20261201T015004Z.log
+-rw-rw-r-- cocomao cocomao 4892 2026-12-01 09:45:20.899342066 fixture-probe-20261201T014504Z.log
+-rw-rw-r-- cocomao cocomao 1101 2026-12-01 09:45:21.184341986 fixture-state-20261201T014504Z.json
+-rw-rw-r-- cocomao cocomao 8621 2026-12-01 09:42:52.809339231 release-20261201T014252Z.log
+-rw-rw-r-- cocomao cocomao 370 2026-12-01 09:44:34.913350902 window-20261201T014434Z.log
+-rw-rw-r-- cocomao cocomao 6749 2026-12-01 09:45:36.897337150 window-20261201T014504Z.log
+-rw-rw-r-- cocomao cocomao 203 2026-12-01 09:45:36.851337165 window-closed-probe-20261201T014504Z.log
+
+=== WINDOW LOG MARKERS 014504 ===
+path=/opt/eaagp/evidence/p1-ba-kd-v2/window-20261201T014504Z.log size=6749 mtime=2026-12-01 09:45:36.897337150 +0800
+[2026-12-01T01:45:04Z] window.start stamp=20261201T014504Z baseline_sha=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2 baseline_lines=46 baseline_market=0
+[2026-12-01T01:45:04Z] backup=/opt/eaagp/evidence/p1-ba-kd-v2/env.prod.baseline-20261201T014504Z (evidence dir; /opt/eaagp/backups is root-owned)
+[2026-12-01T01:45:04Z] open.append MARKET_LISTING_ENABLED=true MARKET_GRANT_ENABLED=true new_sha=d70f5644ee39cfa9e036120fa0923556da25febf6aa7830593946b25f2507548 new_lines=48
+[2026-12-01T01:45:19Z] open.health=200 container LISTING='true' GRANT='true' RUNTIME_IDENTITY_MODE='' AUTH_DISABLED='false'
+[2026-12-01T01:45:20Z] probe.exit=0
+[2026-12-01T01:45:21Z] window.done probe_rc=0
+[2026-12-01T01:45:21Z] close.start backup=/opt/eaagp/evidence/p1-ba-kd-v2/env.prod.baseline-20261201T014504Z
+[2026-12-01T01:45:35Z] close.verify env_sha=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2 env_lines=46 market_count=0 health=200
+[2026-12-01T01:45:36Z] close.BYTE_IDENTICAL=true
+[2026-12-01T01:45:36Z] close.write_probe.exit=0
+[2026-12-01T01:45:36Z] window.summary probe=0 close_ok=1
+
+=== FAILED WINDOW LOG MARKERS 014434 ===
+path=/opt/eaagp/evidence/p1-ba-kd-v2/window-20261201T014434Z.log size=370 mtime=2026-12-01 09:44:34.913350902 +0800
+[2026-12-01T01:44:34Z] window.start stamp=20261201T014434Z baseline_sha=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2 baseline_lines=46 baseline_market=0
+[2026-12-01T01:44:34Z] preflight.FAIL backup to /opt/eaagp/backups/env.prod.p1-ba-kd-v2-20261201T014434Z failed; refusing to open a window
+[2026-12-01T01:44:34Z] window.summary probe=99 close_ok=1
+
+=== GOVERNANCE CONTAINER / IMAGE (current, not the 01:45Z container) ===
+name=/deploy-governance-1 image=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51 container_created=2026-12-02T05:59:35.431305566Z started=2026-12-02T05:59:46.118353382Z finished=0001-01-01T00:00:00Z status=running restarts=0
+image_id=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51 image_created=2026-12-02T13:59:32.065682774+08:00
+
+=== ENV BAK FINGERPRINTS (sha prefix only) ===
+path=/opt/eaagp/deploy/.env.prod.bak-20261123-113213 mode=664 owner=cocomao:cocomao size=1624 mtime=2026-11-19 12:45:30.030271654 +0800
+SHA12=acc01431f19e
+path=/opt/eaagp/deploy/.env.prod.bak-20261123-113305 mode=664 owner=cocomao:cocomao size=1624 mtime=2026-11-19 12:45:30.030271654 +0800
+SHA12=acc01431f19e
+path=/opt/eaagp/deploy/.env.prod.bak-deliv-20261119104924 mode=600 owner=cocomao:cocomao size=376 mtime=2026-11-19 10:49:24.412327584 +0800
+SHA12=21082fd9df0a
+path=/opt/eaagp/deploy/.env.prod.bak-four-eye-window-20261202T023917Z mode=664 owner=cocomao:cocomao size=2869 mtime=2026-12-01 09:45:21.236341971 +0800
+SHA12=044eb6363c05
+path=/opt/eaagp/deploy/.env.prod.bak-p1-1795662331 mode=644 owner=root:root size=2276 mtime=2026-11-26 11:05:31.836507110 +0800
+SHA12=e9b095c5235e
+
+=== FOUR-EYE BACKUP FINGERPRINT ===
+path=/opt/eaagp/deploy/.env.prod.bak-four-eye-window-20261202T023917Z mode=664 owner=cocomao:cocomao size=2869 mtime=2026-12-01 09:45:21.236341971 +0800 ctime=2026-12-02 10:39:18.281063995 +0800
+SHA=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2
+BYTE_IDENTICAL_TO_FOUR_EYE_BAK=true
+
+=== FOUR-EYE CLOSE FILE STAT ===
+path=/opt/eaagp/evidence/four-eye-real-acceptance/20261202T023917Z/07-window-close.txt size=1218 mtime=2026-12-02 11:21:43.094536640 +0800
+
+=== SSH ACCEPTED AROUND 01:40-01:55Z ===
+# journalctl -u ssh, Accepted/session lines only. Same key every line.
+# local check: ssh-keygen -lf ~/.ssh/eaagp_deploy.pub
+#   256 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI eaagp-deploy (ED25519)
+2026-12-01T09:40:51+08:00 EAAGP sshd[728235]: Accepted publickey for cocomao from 10.2.0.231 port 50972 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:40:51+08:00 EAAGP sshd[728235]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:40:59+08:00 EAAGP sshd[728451]: Accepted publickey for cocomao from 10.2.0.231 port 50979 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:40:59+08:00 EAAGP sshd[728451]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:41:17+08:00 EAAGP sshd[728688]: Accepted publickey for cocomao from 10.2.0.231 port 50991 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:41:17+08:00 EAAGP sshd[728688]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:42:27+08:00 EAAGP sshd[729070]: Accepted publickey for cocomao from 10.2.0.231 port 61010 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:42:27+08:00 EAAGP sshd[729070]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:42:50+08:00 EAAGP sshd[729346]: Accepted publickey for cocomao from 10.2.0.231 port 49156 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:42:50+08:00 EAAGP sshd[729346]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:42:51+08:00 EAAGP sshd[729346]: pam_unix(sshd:session): session closed for user cocomao
+2026-12-01T09:42:51+08:00 EAAGP sshd[729412]: Accepted publickey for cocomao from 10.2.0.231 port 49158 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:42:51+08:00 EAAGP sshd[729412]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:44:32+08:00 EAAGP sshd[729936]: Accepted publickey for cocomao from 10.2.0.231 port 58374 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:44:32+08:00 EAAGP sshd[729936]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:44:34+08:00 EAAGP sshd[730010]: Accepted publickey for cocomao from 10.2.0.231 port 58376 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:44:34+08:00 EAAGP sshd[730010]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:44:34+08:00 EAAGP sshd[730010]: pam_unix(sshd:session): session closed for user cocomao
+2026-12-01T09:44:40+08:00 EAAGP sshd[730136]: Accepted publickey for cocomao from 10.2.0.231 port 58383 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:44:40+08:00 EAAGP sshd[730136]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:44:41+08:00 EAAGP sshd[730136]: pam_unix(sshd:session): session closed for user cocomao
+2026-12-01T09:45:02+08:00 EAAGP sshd[730288]: Accepted publickey for cocomao from 10.2.0.231 port 51365 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:45:02+08:00 EAAGP sshd[730288]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:45:03+08:00 EAAGP sshd[730288]: pam_unix(sshd:session): session closed for user cocomao
+2026-12-01T09:45:03+08:00 EAAGP sshd[730353]: Accepted publickey for cocomao from 10.2.0.231 port 51366 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:45:03+08:00 EAAGP sshd[730353]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:45:48+08:00 EAAGP sshd[731564]: Accepted publickey for cocomao from 10.2.0.231 port 51417 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:45:48+08:00 EAAGP sshd[731564]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:45:49+08:00 EAAGP sshd[731659]: Accepted publickey for cocomao from 10.2.0.231 port 51418 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:45:49+08:00 EAAGP sshd[731659]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:46:17+08:00 EAAGP sshd[731879]: Accepted publickey for cocomao from 10.2.0.231 port 51440 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:46:17+08:00 EAAGP sshd[731879]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:46:55+08:00 EAAGP sshd[732124]: Accepted publickey for cocomao from 10.2.0.231 port 51482 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:46:55+08:00 EAAGP sshd[732124]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:47:22+08:00 EAAGP sshd[732755]: Accepted publickey for cocomao from 10.2.0.231 port 56406 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:47:22+08:00 EAAGP sshd[732755]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:47:29+08:00 EAAGP sshd[732960]: Accepted publickey for cocomao from 10.2.0.231 port 56412 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+2026-12-01T09:47:29+08:00 EAAGP sshd[732960]: pam_unix(sshd:session): session opened for user cocomao(uid=1000) by cocomao(uid=0)
+2026-12-01T09:47:29+08:00 EAAGP sshd[732960]: pam_unix(sshd:session): session closed for user cocomao
+2026-12-01T09:47:36+08:00 EAAGP sshd[733034]: Accepted publickey for cocomao from 10.2.0.231 port 56415 ssh2: ED25519 SHA256:qKCCCSYRr2tOhcBe60420aAhdtpXXb6IfmgCY859DeI
+
+=== DONE ===
