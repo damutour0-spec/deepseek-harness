@@ -3,7 +3,8 @@
 - 任务: task_49e93b7ccfde 之后的 task_4d5bfd8992a5（操作人，Grok worker）
 - 授权: A。用 c1-56a231b 的源在主机重建并替换 governance。
 - 主机: 10.0.6.185（hostname EAAGP），用户 cocomao
-- **DEPLOY_RESULT=FAIL**
+- 第一次尝试：**DEPLOY_RESULT=FAIL**（下文第 1 至「镜像 ID」节，不改写）
+- 2026-12-04 重试：**DEPLOY_RESULT=PASS**。见文末「重试」节。
 - 本文件不代写见证人结论。
 
 ## 停止条件修正
@@ -189,3 +190,102 @@ DEPLOY_SCRIPT_RC=60
 | NEW_ID（已构建，未留下） | `sha256:0e2c72f74802e55971bac0e786eda45e0b34a3e81ef377fd21590d803ae43068` |
 
 主机证据目录：`/opt/eaagp/evidence/c1-image-20261203T175014Z/`。部署输出：`/tmp/c1-deploy-output.txt`。
+
+## 重试（2026-12-04，授权 A 范围不变）
+
+Human 授权按本机复现结论重试，只换镜像。重试 **DEPLOY_RESULT=PASS**。R4 未触发。
+
+### 健康检查修改与自验
+
+只改了 `c1_healthz_ok`：连接拒绝（curl `000` 或空）和 HTTP 502 视为未就绪，每 2 秒重试，最长 90 秒，超时才失败。其他非 200 立即失败。连续 3 次 200 仍要求，成功间隔仍是 5 秒。
+
+`deploy-governance-v3.sh` 的 `do_r4` 在调用回滚之前把 `docker logs --timestamps` 和 `docker inspect` 写入证据目录。这次没有走 R4，所以没有产生那两份文件。
+
+本机自验（Git Bash，临时 HTTP 服务，通过环境变量把间隔缩到 1 秒、拒绝场景的上限缩到 4 秒；生产默认值未改）：
+
+| 用例 | 结果 |
+|---|---|
+| 先两次 502，之后 200 | PASS。`consecutive=3` |
+| `127.0.0.1:9` 连接拒绝 | PASS。`last_code=000`，到上限后超时 |
+| HTTP 500 | PASS。立即 `unexpected code=500`，耗时 1 秒 |
+
+修改后的 SHA256（主机 `/tmp/c1-v3/` 复核一致）。另外两个脚本未改，仍等于清单：
+
+| 文件 | sha256 |
+|---|---|
+| c1-v3-lib.sh | `18c6a316a7453edd42b07840578e91fc982f2c48239fd0dfce008b3177581082` |
+| deploy-governance-v3.sh | `815d4671c80cf49872b27f7820164dd273428e4a3045edfa4ebf890ad877c167` |
+| switch-source-two-phase.sh | `4fb9a0478d5e98b0a497215b7984154e44cde7689fb848d6a79eff805b0daa9d` |
+| rollback-r4.sh | `d048a188eb7c05505a1444845d674152c24d386ba92723f6d607311ae5e38091` |
+
+归档仍是 `940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36`。
+
+### 重试前漂移检查
+
+2026-12-04T01:48:14Z，`PREFLIGHT_GATE=PASS`。与上次回滚后的现场一致，没有漂移：
+
+```text
+OLD_ID=sha256:48684e185c05a0f5cd0a17295309ff3c5cf3b2a1451efa738e97e7572815bf51
+CONTAINER_ID=7f13ea84406ecc09e78a901244dfb076a9363d2db6f67dfd971f51a3defce3c1
+status=running restart=0
+WITNESS_LINE 与 OLD_ID 相同
+ENV_SHA=044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2
+ENV_LINES=46
+AUTH_DISABLED=false
+C_MODE=UNSET
+healthz=200
+schema_migrations=70
+max_unfiltered=schema.sql
+max_migration=migration-v64-p1-tenant-config.sql
+v64_rows=1
+tenant_config=1
+ROLLBACK_TAG_ID=OLD_ID
+LATEST_TAG_ID=OLD_ID
+COMPOSE_MODE_PRESENT=no
+OFFICIAL_TREE=593a983ff4334d94c7a73ee3c345a70defb8db95c85142db00149a26a66c68ba
+G1B_CODE=no
+```
+
+### 执行
+
+参数与上次相同：`LC_ALL=C`，`EXPECTED_OLD_ID` 为上面的旧镜像全文，`C1_REQUIRE_WITNESS_FILE=1`，`WITNESS_OLD_ID_FILE=/tmp/witness-old-id.txt`，`EXPECTED_MIGRATION_MAX=schema.sql`，`up --no-deps --no-build --pull never --force-recreate`。没有 `C1_SANDBOX`，没有改 `.env.prod`。
+
+```text
+DEPLOY_START=2026-12-04T01:48:59Z
+WITNESS_OLD_ID=MATCH
+PHASE_A=PASS
+PHASE_B=PASS
+SWITCH_RC=0
+PRE_SWITCH_TREE_SHA256=593a983ff4334d94c7a73ee3c345a70defb8db95c85142db00149a26a66c68ba
+STAGING_TREE_SHA256=d612b351d4b95e68bc67a15a1f59fc4b36e6becd61810aabdbc179a66efb7280
+NEW_ID=sha256:055be0b328cbfb79712f7cbe08fbcb374b7faa0fde104a7f63e745135e04ac46
+healthz poll code=502 waited=0s ok=0/3
+healthz poll code=200 waited=2s ok=0/3
+healthz poll code=200 waited=7s ok=1/3
+healthz poll code=200 waited=12s ok=2/3
+healthz ready consecutive=3
+DEPLOY_RESULT=PASS
+DEPLOY_SCRIPT_RC=0
+DEPLOY_END=2026-12-04T01:49:56Z
+```
+
+构建仍解析已有的 `node:22-slim@sha256:e9f565d3…`，没有重新拉取。镜像配置层与第一次构建的 `sha256:aa73f3c4…` 相同；清单列表因为 attestation 不同，全文 ID 与第一次的 `sha256:0e2c72f7…` 不同。主机镜像允许与本地 `624862f2…` 不同。
+
+### §4.1（2026-12-04T01:50:14Z）
+
+| 检查 | 结果 |
+|---|---|
+| 容器 | running，RestartCount=0，镜像等于 NEW_ID，不是 OLD_ID |
+| 容器 ID | `48921be53418c760a9e724b6c52facaef28ab30f02e9580e53598a882020f7c7` |
+| healthz | 连续 3 次 200（502 之后第 2 秒起） |
+| 迁移日志 | `[migrate] 完成 applied=0 skipped=70 total=70` |
+| 库 | 70 / 无过滤 max `schema.sql` / 过滤 max v64 / v64=1 / `tenant_config`=1 |
+| G1B_CODE | yes |
+| 启动 | `governance listening on :3000`。这段日志没有 `endpoint audience registry is not consistent` |
+| `RUNTIME_IDENTITY_MODE` | 未设置 |
+| `.env.prod` | `044eb636…e2d2`，46 行 |
+| 正式源目录树 | `d612b351d4b95e68bc67a15a1f59fc4b36e6becd61810aabdbc179a66efb7280`，等于暂存树 |
+| 回滚 tag | 仍指向 OLD_ID |
+| R4 | 未触发 |
+
+主机证据目录：`/opt/eaagp/evidence/c1-image-20261204T014859Z/`。部署输出：`/tmp/c1-deploy-retry-output.txt`。
