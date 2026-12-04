@@ -28,8 +28,8 @@ let rawPool;
 let app;
 let baseUrl;
 
-const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
-const adminA = { userId: 'u.admin-a', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a', permissions: ['ast.evaluation.read'] };
+const adminA = { userId: 'u.admin-a', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a', permissions: ['ast.highrisk.approve'] };
 const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 
 const encode = (value) => encodeURIComponent(value);
@@ -122,18 +122,33 @@ after(async () => {
   try { rmSync(join(HERE, `../.pgdata-test-asset-s3-${process.pid}`), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
 });
 
-test('S3 Connector：secretRef 只返回掩码，endpoint 原文不返回', async () => {
-  const res = await call('GET', '/api/v1/connectors/conn.s3.a/details');
-  assert.equal(res.status, 200, JSON.stringify(res.body));
-  assert.equal(res.body.secretRef, 'vault://****/dsh-token');
-  assert.equal(res.body.secretRefMasked, true);
-  assert.equal(res.body.secretMaterialStored, false);
-  assert.equal(res.body.secretRefPolicy, 'reference-only');
-  assert.equal(res.body.tenantId, 'tenant-a');
-  assert.equal(res.body.riskLevel, 'LOW');
-  const serialized = JSON.stringify(res.body);
-  assert.ok(!serialized.includes('vault://secrets/dsh-token'), 'raw secretRef must never be returned');
-  assert.ok(!serialized.includes('endpoint-ref-a'), 'raw endpointRef must not be returned by details');
+test('S3 Connector：无独立动作时不返回 secretRef 与 endpointRef；有动作时只返回掩码引用', async () => {
+  const hidden = await call('GET', '/api/v1/connectors/conn.s3.a/details');
+  assert.equal(hidden.status, 200, JSON.stringify(hidden.body));
+  assert.equal(hidden.body.secretRef, null);
+  assert.equal(hidden.body.secretRefVisible, false);
+  assert.equal(hidden.body.endpointRef, null);
+  assert.equal(hidden.body.endpointRedacted, true);
+  assert.ok(!JSON.stringify(hidden.body).includes('vault://secrets/dsh-token'));
+  assert.ok(!JSON.stringify(hidden.body).includes('endpoint-ref-a'));
+
+  const secretReader = await call('GET', '/api/v1/connectors/conn.s3.a/details', {
+    auth: { ...ownerA, permissions: ['sec.secretref.read'] },
+  });
+  assert.equal(secretReader.status, 200, JSON.stringify(secretReader.body));
+  assert.equal(secretReader.body.secretRef, 'vault://****/dsh-token');
+  assert.equal(secretReader.body.secretRefMasked, true);
+  assert.equal(secretReader.body.secretRefVisible, true);
+  assert.equal(secretReader.body.endpointRef, null);
+  assert.ok(!JSON.stringify(secretReader.body).includes('vault://secrets/dsh-token'), 'raw secretRef must never be returned');
+
+  const endpointReader = await call('GET', '/api/v1/connectors/conn.s3.a/details', {
+    auth: { ...ownerA, permissions: ['ast.connector.readendpoint'] },
+  });
+  assert.equal(endpointReader.status, 200, JSON.stringify(endpointReader.body));
+  assert.equal(endpointReader.body.endpointRef, 'endpoint-ref-a');
+  assert.equal(endpointReader.body.endpointRedacted, false);
+  assert.equal(endpointReader.body.secretRef, null);
 });
 
 test('S3 Connector：秘密原文与密钥形状请求被拒；跨租户 404 + 拒绝审计', async () => {
@@ -179,13 +194,20 @@ test('S3 Tool：runtimeBinding 固定精确版本；HIGH 风险需要管理员�
   assert.equal(highDenied.status, 403, JSON.stringify(highDenied.body));
   assert.equal(highDenied.body.error.code, 'HIGH_RISK_APPROVAL_REQUIRED');
 
+  const roleOnly = await call('POST', '/api/v1/tools/tool.s3.b/bindings', {
+    auth: { ...adminA, permissions: [] },
+    body: { connectorId: 'conn.s3.a', toolVersionId: 'tool.s3.b@1.0.0', schemaVersionId: 'schema.s3.a@1.0.0', riskLevel: 'HIGH' },
+  });
+  assert.equal(roleOnly.status, 403, JSON.stringify(roleOnly.body));
+  assert.equal(roleOnly.body.error.code, 'HIGH_RISK_APPROVAL_REQUIRED');
+
   const highApproved = await call('POST', '/api/v1/tools/tool.s3.b/bindings', {
     auth: adminA,
     body: { connectorId: 'conn.s3.a', toolVersionId: 'tool.s3.b@1.0.0', schemaVersionId: 'schema.s3.a@1.0.0', riskLevel: 'HIGH' },
   });
   assert.equal(highApproved.status, 200, JSON.stringify(highApproved.body));
   assert.equal(highApproved.body.riskLevel, 'HIGH');
-  assert.equal(highApproved.body.highRiskApprover, 'admin');
+  assert.equal(highApproved.body.highRiskApprover, 'u.admin-a');
 
   const crossTenantSchema = await call('POST', '/api/v1/tools/tool.s3.a/bindings', {
     body: { connectorId: 'conn.s3.a', toolVersionId: 'tool.s3.a@1.0.0', schemaVersionId: 'schema.s3.b@1.0.0' },

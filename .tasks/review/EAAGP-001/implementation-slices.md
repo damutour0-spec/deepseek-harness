@@ -49,7 +49,7 @@ S3 与 S4／S5 的集成顺序可由 Manager 调整，但若 S3 先实施，只�
 - **API**：扩展既有 `/api/v1/assets` 路由族（服务端筛选、游标、canonicalKind、PATCH 元数据）、版本列表／详情、引用、审计读取；新增 `/api/v1/asset-shares`、`/api/v1/asset-audit-events`；统一错误与 canonicalKind。**不新增无前缀 `/assets` 同名族**（P0-1；legacy `/assets` 走独立 deprecate 卡）。
 - **Service**：Identity context、Asset PEP adapter、授权查询 scope、目录 query service、资产审计。
 - **DB／Migration**：canonicalKind 与元数据 expand、ShareGrant、AuditEvent、必要索引；历史 kind 规范化与异常报告。
-- **权限**：list／readMetadata／readContent／updateMetadata／export／audit／share 等动作；列表过滤，详情防存在性泄露，敏感原文独立授权。
+- **权限**：`ast.asset.list`／`ast.asset.read`（切片旧称 readMetadata，沿用已登记动作，不新注册）／`ast.content.read`／`ast.definition.update`／`ast.version.export`／`ast.audit.read`／`ast.share.*`；列表过滤，详情防存在性泄露，敏感原文独立授权。
 - **测试**：服务端筛选、稳定翻页、元数据保存、跨租户列表／详情／引用／原文、拒绝审计、PDP 不可用 fail-closed。
 - **文档／Demo**：两租户三用户夹具；演示目录无泄露、共享后可见、撤权后下一请求拒绝，并展示 requestId／decisionId。
 
@@ -125,7 +125,7 @@ AC-AUTH／AC-CAT 用例通过；跨租户和敏感原文无泄露；共享策略
 - **API**：Draft 写、freeze、deprecate、版本详情；scoped Idempotency-Key 和 revision；拒绝 latest／stable。
 - **Service**：规范化、冻结事务、内容／生命周期／评估分离、版本状态机、冻结与通用幂等。
 - **DB／Migration**：AssetVersionContent、Evaluation、版本生命周期列、UPDATE／DELETE 触发器、引用 RESTRICT、digest 校验与 backfill；**IdempotencyRecord 复用既有 `idempotency_record`（`migration-v33-sec-pdp-idempotency.sql`），不新建表**（P0-2）。
-- **权限**：editDraft／freeze／deprecate／readEvaluation；直接 SQL 的日常数据库身份也不能绕过触发器。
+- **权限**：`ast.draft.update`／`ast.version.freeze`／`ast.version.deprecate`／`ast.evaluation.read`（readEvaluation 是独立权限）；直接 SQL 的日常数据库身份也不能绕过触发器。
 - **测试**：双写 revision、并发冻结、同键同／异载荷、同内容重复冻结、数据库篡改／删除、版本废弃、新组包拒绝、历史包复现。
 - **文档／Demo**：同一 Draft 两标签页冲突；冻结重复点击只得到一个版本；废弃后新消费被拒、历史 digest 不变。
 
@@ -357,7 +357,7 @@ AC-SCHEMA 正常／异常／方向矩阵、越权、规模和浏览器用例通�
 - **API**：tool／connector details、discovery runs、proposals、accept、health、evaluations。
 - **Service**：秘密策略、发现快照、proposal diff、风险 delta、评估失效和重评编排；固定夹具与真实证据分级。
 - **DB／Migration**：tool_details／connector_details／health_snapshots／discovery_runs／change_proposals／evaluation links。
-- **权限**：readMetadata 与 readEndpoint／readSecretRef／export 分离；discover／accept／evaluate／highRiskApprove；秘密原文永不入 API／审计。
+- **权限**：`ast.asset.read` 与 `ast.connector.readendpoint`／`sec.secretref.read`／`ast.version.export` 分离；`ast.connector.discover`／`ast.connector.acceptproposal`／`ast.tool.evaluate`／`ast.highrisk.approve`。`sec.secret.resolve` 不在本切片。秘密原文永不入 API／审计。
 - **测试**：私钥／token 各类安全夹具、敏感原文越权、发现不直接改资产、重复采纳幂等、风险提升和不兼容重评、真实 runtimeBinding 的 E2。
 - **文档／Demo**：模拟 Connector 发现字段变化，人工采纳为新 Draft；E0 标固定夹具，真实 DSH／节点另出 E2 证据。
 
@@ -410,7 +410,7 @@ AC-SCHEMA 正常／异常／方向矩阵、越权、规模和浏览器用例通�
 3. **发现运行**：触发 discovery run，扫描 connector-A 的实际接口，发现字段变化 `{added: ['fieldX'], removed: ['fieldY'], modified: ['fieldZ']}`
 4. **差异建议**：系统自动生成 proposal `{discoveryRunId: 'dr_001', changes: [...], riskLevel: 'MEDIUM', suggestedAction: 'CREATE_NEW_DRAFT'}`
 5. **采纳为新 Draft**：人工审阅 proposal，点击采纳，系统创建新 AssetDraft `{name: 'tool-B v2', schema: 'schema-A v1.1', ...}`，不直接修改已冻结版本
-6. **风险 delta**：proposal 的 riskLevel 从 LOW 提升到 HIGH 时，需要 highRiskApprove 权限，API 检查用户权限并记录审计
+6. **风险 delta**：proposal 的 riskLevel 从 LOW 提升到 HIGH 时，需要 `ast.highrisk.approve`，API 检查该已登记动作并记录审计
 7. **重评触发**：若 proposal 涉及不兼容变化（schema 版本升级），自动触发 reevaluation，关联 validationId
 8. **分层健康**：health API 返回 `{connector: {status: 'HEALTHY', lastCheck: '...'}, tool: {status: 'DEGRADED', reason: 'schema mismatch'}, runtime: {status: 'UNKNOWN', reason: 'no recent execution'}}`
 9. **E0 vs E2 证据**：固定夹具测试标记为 E0（确定性），真实 DSH 测试标记为 E2（环境依赖），Demo 中明确区分
@@ -514,7 +514,7 @@ AC-VARIANT／AC-MATERIALIZE／并发和越权用例通过；同输入唯一结�
 - **API**：dependencies、dependency-graph、impact-analyses；限制 depth／nodes／edges，异步 analysisId。
 - **Service**：分类环策略、授权反向遍历、快照摘要、兼容结论聚合、建议生成；不自动升级。
 - **DB／Migration**：依赖 FK／relationType、DependencyClosure、ImpactAnalysis／Item、索引与历史边完整性报告。
-- **权限**：readGraph／analyze／readRuntimeReference；每一跳和末端引用都过滤，跨租户仅有效共享；分析结果再次读取需授权。
+- **权限**：`ast.dependency.readgraph`（readGraph 的 canonical，不另注册）／`ast.impact.analyze`／`ast.impact.readruntimereference`；每一跳和末端引用都过滤，跨租户仅有效共享；分析结果再次读取需授权。
 - **测试**：硬环完整路径、弱／派生策略、跨租户节点与计数泄露、5000 边以上截断、快照无副作用、撤权后结果不可读、EAAGP-002 末端影响。
 - **文档／Demo**：Schema 变更后分析到 RolePackage／Assignment，展示 suggestReevaluate 和 validationId；无自动发布或修改。
 
@@ -563,7 +563,7 @@ AC-VARIANT／AC-MATERIALIZE／并发和越权用例通过；同输入唯一结�
 ### Demo 脚本
 
 1. **准备夹具**：创建依赖图 schema-A → tool-B → connector-C → asset-D，关系类型分别为 hard、weak、derived
-2. **授权依赖闭包**：用户 1 有 schema-A 和 tool-B 的 readGraph 权限，查询 schema-A 的依赖闭包返回 `{nodes: [schema-A, tool-B], edges: [(schema-A, tool-B, hard)]}`，connector-C 和 asset-D 因无权限被过滤
+2. **授权依赖闭包**：用户 1 有 schema-A 和 tool-B 的 `ast.dependency.readgraph` 权限，查询 schema-A 的依赖闭包返回 `{nodes: [schema-A, tool-B], edges: [(schema-A, tool-B, hard)]}`，connector-C 和 asset-D 因无权限被过滤
 3. **硬环检测**：添加依赖边 asset-D → schema-A（形成环），调用 `/dependency-graph/cycle-detection`，返回 `{hasCycle: true, cyclePath: [schema-A, tool-B, connector-C, asset-D, schema-A], cycleType: 'hard'}`
 4. **影响分析任务**：对 schema-A 创建影响分析，API 返回 `{analysisId: 'impact_001', status: 'PENDING'}`；后台计算 direct/indirect/runtime 影响
 5. **分析进度查询**：轮询 `/impact-analyses/impact_001`，返回 `{status: 'RUNNING', progress: 45, estimatedCompletion: '...'}`
@@ -571,7 +571,7 @@ AC-VARIANT／AC-MATERIALIZE／并发和越权用例通过；同输入唯一结�
 7. **兼容结论聚合**：分析结果包含 `{affectedAssets: [{assetId: 'tool-B', compatibility: 'INCOMPATIBLE', validationId: 'val_001'}, {assetId: 'connector-C', compatibility: 'UNKNOWN', reason: 'no validation available'}]}`
 8. **建议动作**：对 INCOMPATIBLE 资产生成 `{assetId: 'tool-B', suggestion: 'suggestReevaluate', validationId: 'val_001', reason: 'schema change breaks compatibility'}`
 9. **快照无副作用**：影响分析只读取依赖图，不修改任何资产；快照时间戳 `analyzedAt` 记录分析时刻
-10. **撤权后不可读**：撤销用户对 tool-B 的 readGraph 权限后，再次查询分析结果，tool-B 从 affectedAssets 中消失
+10. **撤权后不可读**：撤销用户对 tool-B 的 `ast.dependency.readgraph` 后，再次查询分析结果，tool-B 从 affectedAssets 中消失
 
 ### 依赖与共享文件顺序
 
@@ -595,7 +595,7 @@ AC-GRAPH／AC-IMPACT／授权／降级／无副作用及浏览器列表降级通
 - **API**：Candidate CRUD 受限子集、transformations、reviews、regression-evidence、handoff；旧 flywheel 兼容入口标废弃。
 - **Service**：TaskRun 来源校验、来源幂等、状态机、脱敏／通用化规则、证据门禁、普通 Draft 创建；Studio revision 服务。
 - **DB／Migration**：Candidate／Transformation／Review／RegressionEvidence／Handoff；Studio 追加评审事件；不从旧 skill 自动认定合规。
-- **权限**：readSourceTaskRun／sanitize／generalize／review／attachEvidence／handoff；来源撤权立即 Blocked；原文独立授权。
+- **权限**：`run.task.read`（readSourceTaskRun 沿用已登记 RUN 动作）／`ast.candidate.transform`（sanitize、generalize）／`ast.candidate.review`／`ast.candidate.attachevidence`／`ast.candidate.handoff`；来源撤权立即 Blocked；原文独立授权。
 - **测试**：未脱敏／未评审／缺回归不可交接、重复晋升、来源 digest 变化、并发评审、撤权、秘密夹具、固定夹具证据标签、普通冻结链衔接。
 - **文档／Demo**：从受控 TaskRun 夹具开始，逐步解除门禁并只创建 Draft；展示旧 flywheel 不等同新 Candidate。真实 TaskRun／DSH 另做 E2。
 
@@ -643,7 +643,7 @@ AC-GRAPH／AC-IMPACT／授权／降级／无副作用及浏览器列表降级通
 ### Demo 脚本
 
 1. **准备夹具**：创建 TaskRun 夹具 `taskrun_001`（模拟真实执行），包含敏感数据 `{apiKey: 'sk-...', code: '...'}`
-2. **来源校验**：调用 `/candidates` 创建 Candidate，`{sourceTaskRunId: 'taskrun_001'}`，系统验证 TaskRun 存在且用户有 readSourceTaskRun 权限
+2. **来源校验**：调用 `/candidates` 创建 Candidate，`{sourceTaskRunId: 'taskrun_001'}`，系统验证 TaskRun 存在且用户有 `run.task.read`
 3. **脱敏转换**：调用 `/candidates/cand_001/transform`，`{typeType: 'SANITIZE', rules: ['remove-api-keys', 'mask-pii']}`，返回 Transformation 记录 `{sanitizedDigest: 'sha256:...'}`
 4. **通用化转换**：再次调用 transform，`{type: 'GENERALIZE', rules: ['extract-common-patterns']}`，返回 `{generalizedDigest: 'sha256:...'}`
 5. **评审门禁**：尝试 handoff 但未评审，API 返回 400 `{error: 'missing review', requiredGates: ['REVIEWED']}`
@@ -727,6 +727,10 @@ AC-CANDIDATE／AC-STUDIO-CONCURRENCY／权限与交接测试通过；真实来�
 4. 验证：`governance/test/sec-pdp-idempotency.test.mjs` 16/16 通过（2026-11-17，项目 Node v24.19.0）；覆盖重放、异载荷 409、跨 actor／tenant、legacy 隔离、IN_PROGRESS、4xx 重试、路由模板归一，以及「非资产路由旧钩子保持生效」。
 5. 未完成／不在本卡：003 enforce 波次前非资产路由仍走旧键空间（设计如此）；DB 触发器与最小权限角色属 P1-2，本卡不改。
 
+### 14.4 U-12／C-8：未注册动作对齐（2026-12-04）
+
+前文权限短名以本节为准。判定与替换见 `.tasks/in-progress/U-12/fix-evidence.md`。`readMetadata`、`readGraph`、`readSecretRef`、`readSourceTaskRun` 改用已登记动作；`readEvaluation`、`readEndpoint`、`highRiskApprove`、`readRuntimeReference`、`attachEvidence` 增补为 `ast.*`。短名不进别名，角色名不代替 `ast.highrisk.approve`。U-11 的产物元数据与来源撤权见 §15.7；S8 内容证据仍是 E0。
+
 ## 15. REBASE-001-003 注记（2026-12-04，HEAD 1824527）
 
 > 只追加。不改写上文，也不改写 2026-11-17 的 FROZEN 原文。该冻结记录已经把 Dev 4 P0 与三包实施排除在冻结范围外；此排除在 HEAD `1824527d3c2dd8077c0dbaef2a2ea0df9790d598` 仍然有效。本节不是新的 FROZEN，也不是实施授权。
@@ -784,3 +788,13 @@ U-11 的 RUN 卡在本分支落地为 **IMPLEMENTED**（代码与隔离库测试
 - `GET /api/v1/task-runs/:id/artifacts` 使用已登记的 `run.task.read`，只返回 digest／retention／classification。`ref` 与产物字节 403。提案 `run.artifact.read` 未登记、未调用。
 - `POST /api/v1/task-runs/:id/source-revocation` 使用已登记的 `run.task.control`。撤权后相关 Candidate 进入 `BLOCKED`，Handoff 与再次创建不再放行。`task_run.status` 与 `result` 不变。
 - 证据：`.tasks/in-progress/U-11/`。
+
+### 15.8 U-12／C-8 注册表写入（2026-12-04）
+
+本节只追加。§15.6 与 §15.7 里「U-12 仍是 OPEN」是合并前的快照。
+
+U-12 的注册表写入在本分支落地为 **IMPLEMENTED**。不是 VERIFIED，也不是 ACCEPTED。
+
+- 5 条独立权限已写入 `.tasks/review/EAAGP-003/action-registry.json`：`ast.evaluation.read`、`ast.connector.readendpoint`、`ast.highrisk.approve`、`ast.impact.readruntimereference`、`ast.candidate.attachevidence`。
+- 短名不是别名。`readGraph` 使用已登记的 `ast.dependency.readgraph`。
+- 证据：`.tasks/in-progress/U-12/`。

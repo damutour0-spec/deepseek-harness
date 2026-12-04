@@ -8,7 +8,7 @@
  */
 import type { Pool } from 'pg';
 import {
-  ASSET_ACTIONS, AssetRouteContext, assetError, assetTenantScope, requireHumanActor,
+  ASSET_ACTIONS, AssetRouteContext, assertActionGrant, assetError, assetTenantScope, requireHumanActor,
 } from '../assets/identity.js';
 import {
   asHash, auditSuccess, bodyOf, iso, newId, withTransaction,
@@ -35,14 +35,15 @@ export function evidenceView(row: any): Record<string, unknown> {
 /** `POST /api/v1/candidates/:id/regression-evidence` */
 export async function attachRegressionEvidence(pool: Pool, req: any): Promise<Record<string, unknown>> {
   const body = bodyOf(req);
-  const ctx: AssetRouteContext = { action: ASSET_ACTIONS.candidateReview, resourceType: 'asset_candidate', resourceId: String(req.params.id) };
+  const ctx: AssetRouteContext = { action: ASSET_ACTIONS.candidateAttachEvidence, resourceType: 'asset_candidate', resourceId: String(req.params.id) };
   const scope = assetTenantScope(req, body.tenantId, ctx);
   requireHumanActor(req, ctx);
+  assertActionGrant(req, ASSET_ACTIONS.candidateAttachEvidence);
   const candidate = await loadOwnedCandidate(pool, String(req.params.id), scope, ctx);
   if (candidate.status === 'HANDED_OFF') throw assetError(409, 'CANDIDATE_HANDED_OFF', 'a handed-off candidate is immutable');
   if (candidate.status === 'REJECTED') throw assetError(409, 'CANDIDATE_REJECTED', 'a rejected candidate cannot attach regression evidence');
   if (candidate.status === 'BLOCKED') throw assetError(409, 'CANDIDATE_BLOCKED', 'a blocked candidate cannot attach regression evidence');
-  await requireSourceGate(pool, candidate, scope, ctx);
+  await requireSourceGate(pool, candidate, scope, ctx, req);
   if ((candidate.gates ?? {}).reviewed !== true) throw assetError(409, 'CANDIDATE_REVIEW_REQUIRED', 'regression evidence requires an approved review');
   const environmentLevel = String(body.environmentLevel ?? '').trim().toUpperCase();
   if (!(EVIDENCE_LEVELS as readonly string[]).includes(environmentLevel)) throw assetError(422, 'CANDIDATE_EVIDENCE_LEVEL_INVALID', 'environmentLevel must be E0/E1/E2');
@@ -78,7 +79,7 @@ export async function attachRegressionEvidence(pool: Pool, req: any): Promise<Re
     )).rows[0];
     await auditSuccess(client, req, {
       tenantId: candidate.tenant_id,
-      action: ASSET_ACTIONS.candidateReview,
+      action: ASSET_ACTIONS.candidateAttachEvidence,
       resourceType: 'asset_candidate',
       resourceId: candidate.id,
       reasonCode: 'CANDIDATE_REGRESSION_PASSED',

@@ -53,7 +53,9 @@
         "risk": {"enum": ["R0", "R1", "R2", "R3"]},
         "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
         "owner": {"enum": ["AST", "RBR", "SEC", "MKT", "FLT", "RUN", "KCX", "DSH", "GW", "AUTO", "DELIV"], "description": "可选：权威模块（H-3，前缀不代表权威；TC-D3-SEC-03 起新增条目填写）。"},
-        "status": {"enum": ["active", "deprecated"]}
+        "status": {"enum": ["active", "deprecated"]},
+        "semantics": {"type": "string", "minLength": 1, "description": "动作语义。U-12 起新增条目必填；不参与别名解析。"},
+        "authorization": {"type": "string", "minLength": 1, "description": "授权规则。U-12 起新增条目必填。未登记名称不得靠本字段或别名白名单放行。"}
       }
     }
   }

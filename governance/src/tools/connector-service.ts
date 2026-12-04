@@ -8,7 +8,7 @@
  */
 import type { Pool } from 'pg';
 import {
-  ASSET_ACTIONS, AssetRouteContext, assetDenialError, assetError, assetTenantScope,
+  ASSET_ACTIONS, AssetRouteContext, assetDenialError, assetError, assetTenantScope, hasActionGrant,
 } from '../assets/identity.js';
 import {
   asObject, auditSuccess, bodyOf, iso, queryOf, requireBodyTenant, withTransaction,
@@ -19,7 +19,18 @@ import { normalizeRiskLevel, requireHighRiskApproval } from './tool-service.js';
 
 const CONNECTOR_CTX: AssetRouteContext = { action: ASSET_ACTIONS.assetRead, resourceType: 'connector' };
 
-export function connectorView(row: any): Record<string, unknown> {
+export function connectorView(row: any, projection: { includeEndpoint?: boolean; includeSecretRef?: boolean } = {}): Record<string, unknown> {
+  const endpointRef = projection.includeEndpoint ? (typeof row.endpoint_ref === 'string' ? row.endpoint_ref : null) : null;
+  const secret = projection.includeSecretRef
+    ? { ...secretRefView(row.secret_ref), secretRefVisible: true }
+    : {
+      secretRef: null,
+      secretRefMasked: true,
+      secretRefRedacted: true,
+      secretMaterialStored: false,
+      secretRefPolicy: 'reference-only',
+      secretRefVisible: false,
+    };
   return {
     id: row.id,
     name: row.name,
@@ -32,11 +43,18 @@ export function connectorView(row: any): Record<string, unknown> {
     revision: Number(row.revision ?? 1),
     migrationSource: row.migration_source ?? 'native',
     endpointConfigured: Boolean(row.endpoint || row.endpoint_ref),
-    endpointRef: null,
-    endpointRedacted: true,
-    ...secretRefView(row.secret_ref),
+    endpointRef,
+    endpointRedacted: !projection.includeEndpoint,
+    ...secret,
     updatedAt: iso(row.updated_at),
     lastSeen: iso(row.last_seen),
+  };
+}
+
+function connectorProjection(req: any): { includeEndpoint: boolean; includeSecretRef: boolean } {
+  return {
+    includeEndpoint: hasActionGrant(req, ASSET_ACTIONS.connectorReadEndpoint),
+    includeSecretRef: hasActionGrant(req, ASSET_ACTIONS.secretRefRead),
   };
 }
 
@@ -61,7 +79,7 @@ export async function getConnectorDetails(pool: Pool, req: any): Promise<Record<
     [row.id],
   )).rows;
   return {
-    ...connectorView(row),
+    ...connectorView(row, connectorProjection(req)),
     health: health.map((item) => ({
       layer: item.layer,
       status: item.status,
@@ -122,7 +140,7 @@ export async function updateConnectorDetails(pool: Pool, req: any): Promise<Reco
       reasonCode: 'CONNECTOR_UPDATED',
       payload: { connectorId: row.id, riskLevel: nextRisk, previousRiskLevel: row.risk_level, secretRefChanged: secretRef !== row.secret_ref, dataScopeDigest: maskSecretRef(JSON.stringify(dataScope)), highRiskApprover },
     });
-    return { ...connectorView(updated), highRiskApprover, invalidation };
+    return { ...connectorView(updated, connectorProjection(req)), highRiskApprover, invalidation };
   });
 }
 
@@ -139,7 +157,9 @@ export async function getConnectorSecretPolicy(pool: Pool, req: any): Promise<Re
     secretMaterialStored: false,
     rawSecretReadable: false,
     maskedExample: 'vault://****/example',
-    ...secretRefView(row.secret_ref),
+    ...(connectorProjection(req).includeSecretRef
+      ? { ...secretRefView(row.secret_ref), secretRefVisible: true }
+      : { secretRef: null, secretRefMasked: true, secretRefRedacted: true, secretMaterialStored: false, secretRefPolicy: 'reference-only', secretRefVisible: false }),
   };
 }
 

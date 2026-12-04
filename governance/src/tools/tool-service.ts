@@ -9,7 +9,7 @@ import type { Pool } from 'pg';
 import { digestContent } from '../compiler.js';
 import { accessAllows, assetView, isOwnerTenant } from '../assets/access.js';
 import {
-  actorOf, ASSET_ACTIONS, AssetRouteContext, assetDenialError, assetError, assetTenantScope, principalIdOf,
+  actorOf, ASSET_ACTIONS, AssetRouteContext, assertActionGrant, assetDenialError, assetError, assetTenantScope, principalIdOf,
 } from '../assets/identity.js';
 import {
   asObject, asString, assertConsumableVersion, auditSuccess, bodyOf, iso, newId, ownedAsset,
@@ -19,7 +19,6 @@ import { findSecretMaterial } from './secret-policy.js';
 
 const TOOL_DETAILS_CTX: AssetRouteContext = { action: ASSET_ACTIONS.assetRead, resourceType: 'tool' };
 const RISK_LEVELS = Object.freeze(['LOW', 'MEDIUM', 'HIGH'] as const);
-export const HIGH_RISK_APPROVER_ROLES = Object.freeze(['admin', 'tenant-admin', 'tenant-gateway-admin']);
 
 export function normalizeRiskLevel(raw: unknown, fallback: 'LOW' | 'MEDIUM' | 'HIGH' = 'LOW'): 'LOW' | 'MEDIUM' | 'HIGH' {
   if (raw === undefined || raw === null || raw === '') return fallback;
@@ -29,13 +28,16 @@ export function normalizeRiskLevel(raw: unknown, fallback: 'LOW' | 'MEDIUM' | 'H
   return value as 'LOW' | 'MEDIUM' | 'HIGH';
 }
 
-/** 高风险审批：平台/租户管理员；AUTH_DISABLED 的本地开发模式由 index 注入 dev admin。 */
-export function requireHighRiskApproval(req: any, ctx: AssetRouteContext): string {
+/** 高风险审批：只认已登记的 ast.highrisk.approve。角色名不能代替该动作。 */
+export function requireHighRiskApproval(req: any, _ctx: AssetRouteContext): string {
   if (process.env.AUTH_DISABLED === 'true') return 'auth-disabled';
-  const roles = (req?.auth?.roles ?? []).map((role: unknown) => String(role).trim().toLowerCase());
-  const approver = HIGH_RISK_APPROVER_ROLES.find((role) => roles.includes(role));
-  if (!approver) throw assetError(403, 'HIGH_RISK_APPROVAL_REQUIRED', 'HIGH risk tool changes require an administrator approval', { requiredRoles: HIGH_RISK_APPROVER_ROLES });
-  return approver;
+  try {
+    assertActionGrant(req, ASSET_ACTIONS.highRiskApprove);
+  } catch (error: any) {
+    if (error?.code === 'ACTION_NOT_REGISTERED') throw error;
+    throw assetError(403, 'HIGH_RISK_APPROVAL_REQUIRED', 'HIGH risk changes require ast.highrisk.approve', { action: ASSET_ACTIONS.highRiskApprove });
+  }
+  return principalIdOf(req);
 }
 
 export function toolBindingView(row: any): Record<string, unknown> {
@@ -173,8 +175,9 @@ export async function createToolBinding(pool: Pool, req: any): Promise<Record<st
 
 /** `GET /api/v1/tools/:id/evaluations`：绑定状态 + 评估/失效审计事件。 */
 export async function listToolEvaluations(pool: Pool, req: any): Promise<Record<string, unknown>> {
-  const scope = assetTenantScope(req, queryOf(req).tenantId, TOOL_DETAILS_CTX);
-  const asset = await toolAssetOr404(pool, String(req.params.id), scope, TOOL_DETAILS_CTX);
+  assertActionGrant(req, ASSET_ACTIONS.evaluationRead);
+  const scope = assetTenantScope(req, queryOf(req).tenantId, { action: ASSET_ACTIONS.evaluationRead, resourceType: 'tool', resourceId: String(req.params.id) });
+  const asset = await toolAssetOr404(pool, String(req.params.id), scope, { action: ASSET_ACTIONS.evaluationRead, resourceType: 'tool', resourceId: String(req.params.id) });
   const bindings = await loadBindingRows(pool, asset.id);
   const events = (await pool.query(
     `SELECT event_id, action, outcome, safe_reason_code, actor_id, resource_id, occurred_at, payload_hash

@@ -334,6 +334,11 @@ PostgreSQL
 | `ast.tool.evaluate` | `POST .../evaluations`（隐式） | AssetEvaluation | 创建评估 | Command Service |
 | `ast.connector.discover` | `POST .../discovery-runs`（隐式） | ConnectorDiscoveryRun | 启动发现 | Command Service |
 | `ast.connector.acceptproposal` | `POST .../accept`（隐式） | ConnectorChangeProposal | 采纳建议 | Command Service |
+| `ast.evaluation.read` | 切片旧称 readEvaluation | AssetEvaluation | 读取评估历史与重评状态 | Query Service |
+| `ast.connector.readendpoint` | 切片旧称 readEndpoint | ConnectorEndpoint | 读取 endpoint 引用 | Query Service |
+| `ast.highrisk.approve` | 切片旧称 highRiskApprove | HighRiskApproval | 批准 HIGH 风险变更 | Command Service |
+| `ast.impact.readruntimereference` | 切片旧称 readRuntimeReference | RuntimeReference | 读取 runtime 末端引用 | Query Service |
+| `ast.candidate.attachevidence` | 切片旧称 attachEvidence | CandidateRegressionEvidence | 附加回归证据 | Command Service |
 
 **旧名称兼容规则**（边界别名，权威定义见 SEC 注册表 `aliases`）：
 - 旧代码中 `asset.read` 按上下文映射为 `ast.definition.read` 或 `ast.version.read`；新代码禁止使用旧名称。

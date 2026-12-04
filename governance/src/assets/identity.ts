@@ -11,6 +11,7 @@
  * 不注册任何无前缀 `/assets` 路由（legacy 族见 legacy-assets-deprecate-card.md）。
  */
 import { digestContent } from '../compiler.js';
+import { permissionGrantsAction, resolveAction } from '../action-registry.js';
 
 /** 本切片使用的 canonical Action（action-registry-v2 已登记）。 */
 export const ASSET_ACTIONS = {
@@ -53,6 +54,18 @@ export const ASSET_ACTIONS = {
   toolEvaluate: 'ast.tool.evaluate',
   connectorDiscover: 'ast.connector.discover',
   connectorAcceptProposal: 'ast.connector.acceptproposal',
+  // U-12：切片短名对齐到注册表。独立权限用新 canonical；其余改用已登记动作。
+  // readMetadata → assetRead（别名 asset.metadata.read），不是新动作。
+  // readGraph → dependencyReadGraph。短名 readGraph 不是别名。
+  // readSecretRef → secretRefRead（sec.secretref.read）。解析原文是 sec.secret.resolve，本域不调用。
+  // readSourceTaskRun → sourceTaskRead（run.task.read）。
+  evaluationRead: 'ast.evaluation.read',
+  connectorReadEndpoint: 'ast.connector.readendpoint',
+  highRiskApprove: 'ast.highrisk.approve',
+  impactReadRuntimeReference: 'ast.impact.readruntimereference',
+  candidateAttachEvidence: 'ast.candidate.attachevidence',
+  secretRefRead: 'sec.secretref.read',
+  sourceTaskRead: 'run.task.read',
 } as const;
 
 /** 本地 scope 守卫的 policy 版本；不是 EAAGP-003 PDP 的 policyVersion。 */
@@ -195,6 +208,38 @@ export function assetTenantScope(req: any, requested?: unknown, ctx?: AssetRoute
   if (!tenants.length) throw denial(403, 'TENANT_MEMBERSHIP_REQUIRED', 'SSO user has no tenant membership', ctx, ownTenant);
   if (requestedTenant && !tenants.includes(requestedTenant)) throw denial(403, 'TENANT_ACCESS_DENIED', 'SSO user is not a member of the requested tenant', ctx, ownTenant);
   return requestedTenant ? [requestedTenant] : tenants;
+}
+
+/**
+ * 调用点必须先过注册表。未登记或歧义 → 403 ACTION_NOT_REGISTERED。
+ * 已登记但主体 permissions 未显式授予 → 403 ACTION_DENIED。
+ * 角色名不是授权。AUTH_DISABLED 只跳过授予检查，不把未登记动作变成已登记。
+ */
+export function assertActionGrant(req: any, action: string): void {
+  const resolved = resolveAction(action);
+  if (resolved.kind !== 'canonical' && resolved.kind !== 'alias') {
+    throw assetError(403, 'ACTION_NOT_REGISTERED', 'action is not registered in the canonical action registry', { action: typeof action === 'string' ? action : '' });
+  }
+  if (resolved.entry.status === 'deprecated') {
+    throw assetError(403, 'ACTION_DENIED', 'deprecated actions cannot authorize new calls', { action: resolved.action });
+  }
+  if (process.env.AUTH_DISABLED === 'true') return;
+  const permissions = Array.isArray(req?.auth?.permissions) ? req.auth.permissions : [];
+  if (!permissionGrantsAction(permissions, resolved.action)) {
+    throw assetError(403, 'ACTION_DENIED', `principal is not granted ${resolved.action}`, { action: resolved.action });
+  }
+}
+
+/** 字段投影用：未登记仍 403；未授予返回 false，由调用方省略字段。 */
+export function hasActionGrant(req: any, action: string): boolean {
+  const resolved = resolveAction(action);
+  if (resolved.kind !== 'canonical' && resolved.kind !== 'alias') {
+    throw assetError(403, 'ACTION_NOT_REGISTERED', 'action is not registered in the canonical action registry', { action: typeof action === 'string' ? action : '' });
+  }
+  if (resolved.entry.status === 'deprecated') return false;
+  if (process.env.AUTH_DISABLED === 'true') return true;
+  const permissions = Array.isArray(req?.auth?.permissions) ? req.auth.permissions : [];
+  return permissionGrantsAction(permissions, resolved.action);
 }
 
 /** 写入类动作（PATCH / share / revoke）必须来自 human 主体；AUTH_DISABLED 由 index 注入 dev admin。 */

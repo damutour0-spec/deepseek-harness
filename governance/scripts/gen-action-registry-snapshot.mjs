@@ -28,6 +28,8 @@ const snapshot = {
     aliases: item.aliases,
     status: item.status,
     ...(item.owner === undefined ? {} : { owner: item.owner }),
+    ...(item.semantics === undefined ? {} : { semantics: item.semantics }),
+    ...(item.authorization === undefined ? {} : { authorization: item.authorization }),
   })),
   ambiguousAliases: registry.ambiguousAliases ?? {},
 };
@@ -53,6 +55,8 @@ export interface ActionRegistryEntryData {
   aliases: string[];
   status: string;
   owner?: string;
+  semantics?: string;
+  authorization?: string;
 }
 
 export interface ActionRegistryData {

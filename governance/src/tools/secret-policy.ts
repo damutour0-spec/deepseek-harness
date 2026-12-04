@@ -7,8 +7,8 @@
  * 本模块的唯一事实源是“引用”，不是秘密：
  *   - 只接受受控 scheme（vault／secret／env／kms）的引用；
  *   - 任何看起来像私钥、bearer token、sk- 密钥、长随机串的“引用”都拒绝；
- *   - 对外视图只返回掩码（`vault://[redacted]/name`），原文只在未来受独立授权的
- *     `readSecretRef` 动作下解析，本卡不提供该解析接口（PEP 未批，NOT RUN）。
+ *   - 对外视图只返回掩码（`vault://[redacted]/name`），且仅在已登记的 `sec.secretref.read` 下返回。
+ *     解析原文是 `sec.secret.resolve`，本卡不提供该接口。短名 readSecretRef 不是动作。
  */
 
 export const SECRET_REF_SCHEMES = Object.freeze(['vault', 'secret', 'env', 'kms'] as const);

@@ -9,7 +9,7 @@
  */
 import type { Pool } from 'pg';
 import {
-  ASSET_ACTIONS, AssetRouteContext, assetError, assetTenantScope, principalIdOf,
+  ASSET_ACTIONS, AssetRouteContext, assetError, assetTenantScope, hasActionGrant, principalIdOf,
 } from '../assets/identity.js';
 import { bodyOf, iso, newId, parseLimit, queryOf, visibleVersion, withTransaction } from '../slices/shared.js';
 import { buildAuthorizedGraph } from './closure-service.js';
@@ -244,7 +244,7 @@ export async function getImpactAnalysis(pool: Pool, req: any): Promise<Record<st
   const all = await analysisItems(pool, analysisId);
   const assetVersionIds = all.filter((item) => item.affected_type === 'asset_version').map((item) => item.affected_version_id ?? item.affected_id);
   const visible = await visibleVersionIds(pool, assetVersionIds, scope, principalIdOf(req));
-  const canSeeRuntime = scope === null || scope.includes(row.tenant_id);
+  const canSeeRuntime = (scope === null || scope.includes(row.tenant_id)) && hasActionGrant(req, ASSET_ACTIONS.impactReadRuntimeReference);
   const items = all.filter((item) => item.affected_type === 'asset_version'
     ? visible.has(item.affected_version_id ?? item.affected_id)
     : canSeeRuntime);

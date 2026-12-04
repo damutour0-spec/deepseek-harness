@@ -54,7 +54,7 @@ export async function handoffCandidate(pool: Pool, req: any): Promise<Record<str
   }
   if (candidate.status === 'BLOCKED') throw assetError(409, 'CANDIDATE_BLOCKED', 'a blocked candidate cannot be handed off', { blockedReason: candidate.blocked_reason });
   if (candidate.status === 'REJECTED') throw assetError(409, 'CANDIDATE_REJECTED', 'a rejected candidate cannot be handed off');
-  const sourceGate = await requireSourceGate(pool, candidate, scope, ctx);
+  const sourceGate = await requireSourceGate(pool, candidate, scope, ctx, req);
   const gates = normalizeGates(candidate.gates);
   const summary = gateSummary(gates);
   if (!summary.gatesComplete) {

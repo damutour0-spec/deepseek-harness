@@ -116,7 +116,7 @@ export async function transformCandidate(pool: Pool, req: any): Promise<Record<s
   const candidate = await loadOwnedCandidate(pool, String(req.params.id), scope, ctx);
   if (candidate.status === 'BLOCKED') throw assetError(409, 'CANDIDATE_BLOCKED', 'a blocked candidate cannot be transformed', { blockedReason: candidate.blocked_reason });
   if (candidate.status === 'HANDED_OFF') throw assetError(409, 'CANDIDATE_HANDED_OFF', 'a handed-off candidate is immutable');
-  await requireSourceGate(pool, candidate, scope, ctx);
+  await requireSourceGate(pool, candidate, scope, ctx, req);
   const type = String(body.type ?? body.transformationType ?? '').trim().toUpperCase();
   if (!(TRANSFORMATION_TYPES as readonly string[]).includes(type)) throw assetError(422, 'CANDIDATE_TRANSFORMATION_TYPE_INVALID', 'type must be SANITIZE or GENERALIZE');
   const rules = Array.isArray(body.rules) ? body.rules.map((rule: unknown) => String(rule)).slice(0, 20) : [];

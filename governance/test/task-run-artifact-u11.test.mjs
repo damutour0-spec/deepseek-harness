@@ -18,7 +18,7 @@ const DIGEST_B = `sha256:${'cd'.repeat(32)}`;
 const REF = 'artifact://run.u11.read/body';
 const SENTINEL = 'RESULT_SENTINEL_SHOULD_NOT_LEAK';
 
-const operatorA = { userId: 'u.op', roles: ['operator'], tenantIds: [TENANT], defaultTenantId: TENANT };
+const operatorA = { userId: 'u.op', roles: ['operator'], tenantIds: [TENANT], defaultTenantId: TENANT, permissions: ['run.task.read'] };
 const adminA = { userId: 'u.admin', roles: ['admin'], tenantIds: [TENANT], defaultTenantId: TENANT };
 const ownerA = { userId: 'u.owner', roles: ['viewer'], tenantIds: [TENANT], defaultTenantId: TENANT };
 const viewerA = { userId: 'u.viewer', roles: ['viewer'], tenantIds: [TENANT], defaultTenantId: TENANT };
