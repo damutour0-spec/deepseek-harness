@@ -6,7 +6,8 @@
 - 方案作者：Grok worker（方案任务；**不是**本窗口的生产操作人）
 - 依据：[`docs/ops/c1-enforce-readiness-package.md`](../../../docs/ops/c1-enforce-readiness-package.md) §1、§2、§3、§4、§5、§6、§8、§9
 - 代码事实（本工作区 `pep.ts`）：`runtimeIdentityMode()` 对进程 env 做 `trim` + `toLowerCase`，只接受 `off` / `shadow` / `enforce`；其余值（含空串、拼写错误）回退 `shadow`。回退是误放，不是报错。
-- 生产准入：仍为 **NOT ADMITTED**。本文件不构成 Human 签署、SEC 签核或开窗许可。
+- SEC 复核：**CONDITIONAL**。本修订把该结论里的 7 条写进变更单。这仍然不是 SEC 签核，也不是 Human 签署。
+- 生产准入：仍为 **NOT ADMITTED**。本文件不构成开窗许可。
 
 > 本方案**不执行**任何生产动作：不 SSH、不改 `/opt/eaagp/deploy/.env.prod`、不重建容器、不切 enforce、不跑 AC7/AC8。下面的命令是窗口当天给操作人与见证人用的，今天一条都没有跑。
 
@@ -50,6 +51,28 @@
 
 就绪包 §4.1 的 C1-AC7-12 写过「v64 应用后 `tenant_config` 仍为 0 行」。该句已过时。本窗口的无副作用标准是 **迁移保持 70、`tenant_config` 保持 1**。不得把 0 行当成通过。
 
+### 1.2.1 相对 `044eb636…` 的键级差额
+
+本窗口的回滚锚是 AP-0 之后的现行文件，不是更早的那一版。
+
+| 文件 | sha256 | 行数 | 权限 | 键级内容 |
+|---|---|---|---|---|
+| AP-0 之前 | `044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2` | 46 | 当时 `664` `cocomao:cocomao`；**不是**现行文件 | 旧口令 |
+| 本窗口基线 / 回滚锚 | `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d` | 46 | `600` `cocomao:cocomao`，2885 B | 见下一行 |
+
+AP-0 证据写明：两版都是 46 行，键集合没有变，**只改了 `POSTGRES_PASSWORD` 这一行的值**。权限从 `664` 收到 `600` 是方案 A 的元数据，不在文件哈希里多出一个键。
+
+相对 `044eb636…`，差额里**不得**出现下面任何一项。preflight 用计数确认，不打印值：
+
+| 禁止项 | 当场计数 |
+|---|---|
+| `RUNTIME_IDENTITY_MODE` 行 | `grep -c '^RUNTIME_IDENTITY_MODE='` = 0（追加之前） |
+| `RUNTIME_IDENTITY_LEGACY_JWT=allow` | 该键计数为 0，或值不是 `allow` |
+| `RUNTIME_IDENTITY_ALLOW_ADMIN_ISSUE=true` | 计数为 0 |
+| `AUTH_DISABLED=true` | 计数为 0，且值不是 `true` |
+
+sha 等于 `35f68ed1…`、行数 46、上表四项都不存在，这三件一起才说明差额仍只是 `POSTGRES_PASSWORD`。sha 对不上就停止，不要在主机上做会打出整行的 diff。`/home/cocomao/.ap0-rotation/env.prod.before` 仍是 `044eb636…`（2869 B），它不是本窗口的基线。
+
 ### 1.3 明确不做
 
 本窗口不做下列任何一项。出现其中一项，见证人宣布停止；若已经改过 env 或重建过容器，走 §5 的 R1。
@@ -78,18 +101,19 @@
 | 见证人 | Kimi worker。独立记录窗口 ID、命令、输出、sha；不代执行、不代签 | 待开窗指派 |
 | 回滚责任人 | **触发确认**：Human / 值班 Ops（就绪包 §6.5）。**R1 执行**：操作人 Grok worker。**R1 见证**：Kimi worker | 未签署。目标自触发确认起 ≤15 分钟 |
 | SEC | 按就绪包 §8 复核后，才允许进入 enforce | 既有结论仍是 CONDITIONAL。本方案不代替 SEC 签核 |
-| QA | 独立复核 AC7/AC8 原始记录 | 待指派。操作人不得自任 QA |
+| QA | 独立复核 AC7/AC8 原始记录和 §2.6 七条 | 待指派。操作人不得自任，也不得代签 |
 
 双人规则：操作人与见证人必须是两个 worker。一个人不得同时扮演操作人和见证人，也不得自己写见证人记录再当作第二人。`EAAGP_SUDO_PW` 只经密码库注入，不进命令行、证据或聊天。证据里不贴 `.env.prod` 正文、口令、私钥、RIT 原文。
 
 ### 1.5 开窗前提（缺一不可，否则不得进入 §3）
 
-1. §9 签署栏已有 Human 姓名、时间，以及「范围仅一行 `RUNTIME_IDENTITY_MODE=enforce`」的书面句子。
+1. §9 的条件清单七条都已勾上，Human 签了姓名和时间，并写明范围只追加一行 `RUNTIME_IDENTITY_MODE=enforce`。残余按 §9.1 书面接受。
 2. 见证人已到场，并且与操作人不是同一个 worker。
-3. §2 preflight 与 §1.2 基线一致，RIT ready 复核通过。
-4. 备份已做成、模式为 `600`、sha 与当场基线一致，`cmp` 通过。
-5. 回滚责任人三栏（确认 / 执行 / 见证）已填实名。
-6. 四眼真实投票窗口不与本窗口重叠；无待处理审批被拿来当成本窗口的失败。
+3. §2.6 七条当场记录都已填实，并且与 §1.2 / §1.2.1 一致。
+4. 回滚锚是本次窗口里对现行文件的逐字节备份，sha 为 `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d`，模式 `600` `cocomao:cocomao`。不得改用 `044eb636…` 或 `/home/cocomao/.ap0-rotation/env.prod.before`。
+5. 回滚责任人已到场：触发确认的 Human / 值班 Ops、执行 R1 的操作人、见证 R1 的 Kimi worker 都在这个窗口会话里，能在确认触发后 15 分钟内把模式收回 shadow。只在纸上写了名字、人没到，不得进入 §3。
+6. 四眼没有重叠的投票窗口，`approvals` 里 `status='PENDING'` 的行数是 0。有待处理审批就停止，不把它们留到窗口里再解释。
+7. QA 复核人已指定，并且不是操作人。操作人的记录不能当成 QA 签名。
 
 ---
 
@@ -104,7 +128,7 @@
 | 项 | 基线 |
 |---|---|
 | 模式 | `RUNTIME_IDENTITY_MODE` 未设置（代码默认 shadow） |
-| 24h 审计 | **零 DENY**；**零未解释 mismatch** |
+| 24h 审计 | **零 DENY**；**零未解释受众 mismatch**。这只覆盖受众拒绝。shadow 会折叠路由级 scope 失败，所以零 DENY **不能**证明没有 scope 盲区。scope 用 §2.4 最近一条签发 PERMIT 的 `details.scope` 补 |
 | healthz | 200 |
 | `.env.prod` | sha256 `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d`，46 行，`600` `cocomao:cocomao` |
 | break-glass | 无 |
@@ -167,21 +191,42 @@ SELECT reason_code, outcome, count(*)
 - 镜像 digest 不是 §1.2 那条，`G1B_CODE` 不是 `yes`，或近 10 分钟日志有受众注册表断言错误。
 - healthz 不是 200。
 - 迁移不是 70，v64 行不是 1，`tenant_config` 不是 1。
-- 24h 查询出现 DENY，或出现说不清来源的 `AUDIENCE_MISMATCH` / scope 拒绝。零 DENY、零未解释 mismatch 必须在当场查询里再次成立。
+- 24h 查询出现 DENY，或出现说不清来源的 `AUDIENCE_MISMATCH`。零 DENY 只说明受众 mismatch 没有落成拒绝；看不到 `SCOPE_DENIED` 不算 scope 通过。scope 以 §2.4 最近一条签发为准，不符合就停止。
 - `docker ps` 里 governance 不止 `deploy-governance-1` 一个（组 C，C1-FR-10）。多副本时各副本 env 必须先被证明一致，否则停止。预期就是这一个容器。
 - 备份做不成，或备份 sha 与当场 `.env.prod` 不一致。
 
-### 2.4 RIT ready 复核（节点 / resident / DSH）
+### 2.4 S1 客户端普查、签发 scope 与公钥
 
-就绪包 §8.2 S1。只记录不含 token 的摘要。禁止 `printenv` 或写日志带出 `ERP_MCP_TOKEN`、`QMS_MCP_TOKEN`、`DSH_MCP_GATEWAY_TOKEN` 的值。
+就绪包 §8.2 S1。普查的是**全部**生产 runtime 客户端，不是只看 `node.win.1`。只记录不含 token 的摘要。禁止 `printenv` 或写日志带出 `ERP_MCP_TOKEN`、`QMS_MCP_TOKEN`、`DSH_MCP_GATEWAY_TOKEN` 的值。
+
+先列出已注册节点，再逐个要 RIT 摘要。查询多出来的 id 没有摘要，或者摘要只写了 `node.win.1` 而查询不止一行，都算普查不完整，停止。
+
+```bash
+docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -t -A -c \
+  "SELECT id FROM node WHERE enrollment_status='enrolled' ORDER BY id;"
+```
 
 | 对象 | 当场要看到的事实 | 不符时 |
 |---|---|---|
-| 节点 `node.win.1` | `RUNTIME_IDENTITY_ENABLED=true`。`describeRitState` 摘要以 `RIT ready:` 开头，scope 含 `qms.tool.invoke` 与 `mkt.session.read`，`remaining` ≥ 120s。日志不是 `RIT disabled`、`RIT misconfigured`、`RIT unavailable`。近 24h 心跳审计为 PERMIT | 停止。旧包或未启用 RIT 会在 enforce 下把 mTLS 心跳打成 401（C1-FR-04） |
-| resident | 同一套开关。supervisor 日志里是 `RIT ready:`，不是 disabled。离线心跳路径会带 RIT（`resident.mjs` 在 enforce 下必须带） | 停止。先升级/打开 RIT，不在本窗口「带病切换」 |
-| DSH 子进程 | spawn 走 `ritSpawnEnv`，三个槽位名存在且非空即可，**值不记录**。QMS 仍是唯一有生产用量的 MCP；ERP 保持 disabled | 槽位缺失则停止。不要为了验收去启用 ERP |
-| 签发链 | `runtime.identity.issue` 近 24h 有 PERMIT；公钥端点可返回公钥（不记录私钥路径之外的材料） | 停止 |
-| 刷新健康 | phase 不是持续 `renewing` 失败，`failures` 没有在涨（C1-FR-02）。退避期间过期 token 在 enforce 下会让心跳 401，shadow 下 mTLS 仍能心跳 | 停止，等节点恢复到 `RIT ready` 再另约窗口 |
+| 每一个 enrolled 节点 | `RUNTIME_IDENTITY_ENABLED=true`。`describeRitState` 以 `RIT ready:` 开头，scope 含 `qms.tool.invoke`，`remaining` ≥ 120s。日志不是 `RIT disabled`、`RIT misconfigured`、`RIT unavailable`。包版本不是未启用 RIT 的旧包 | 停止（C1-FR-04）。有旧包先升级，不开窗 |
+| 每一个节点上的 resident | 同一套开关。supervisor 日志是 `RIT ready:`。离线心跳在 enforce 下必须带 RIT | 停止 |
+| 每一个节点上的 DSH 子进程 | spawn 走 `ritSpawnEnv`。用 `RIT ready:` 的 scope 证明槽位有令牌，**不记录三个槽的值**。QMS 仍是唯一有生产用量的 MCP；ERP 保持 disabled | 缺槽则停止。不要为了验收去启用 ERP |
+| 最近一条签发 | 下面的 SQL：最新一行 `outcome=PERMIT`，`details.scope` 含 `qms.tool.invoke`，`details.exp` 大于当前时间 | 停止。过期的旧 PERMIT 不能顶替最近一条 |
+| 公钥 | `GET /api/v1/runtime/identity/keys` 返回 200，`keys` 长度 ≥ 1，每把有 `kty` 和 `kid`，没有私钥字段 `d`。只记录把数和 kid | 401、503 或空 `keys` 则停止 |
+| 刷新健康 | phase 不是持续 `renewing` 失败，`failures` 没有在涨（C1-FR-02） | 停止，等回到 `RIT ready` 再另约窗口 |
+
+```bash
+docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -t -A -F '|' -c \
+  "SELECT occurred_at, details->'scope', (details->>'exp')::bigint > extract(epoch FROM now())::bigint
+     FROM runtime_audit_event
+    WHERE action='runtime.identity.issue' AND outcome='PERMIT'
+    ORDER BY occurred_at DESC
+    LIMIT 1;"
+```
+
+通过标准是一行，scope 数组里有 `qms.tool.invoke`，第三列是 `t`。零行、scope 不含 `qms.tool.invoke`、或第三列是 `f`，都停止。不要把 `jti` 或 token 选出来。
+
+零 DENY 补不上这一行。shadow 把路由级 scope 失败折叠掉，审计里可以既没有 DENY 也没有 `SCOPE_DENIED`，而签发 scope 仍然不够。本窗口用这一条 PERMIT 补这个盲区。
 
 长任务超过 RIT 剩余寿命时，`/gateway/mcp/check` 会在**全局门** 401。shadow 下同样如此，不记成 C1 新误拒（C1-FR-01）。窗口前只记录当前 `remaining` 和是否有已知长任务，不在本窗口改 `RIT_TTL_SECONDS`（生产值 1800，上限 3600）。
 
@@ -189,12 +234,39 @@ SELECT reason_code, outcome, count(*)
 
 | ID | 检查 | 通过标准 | 执行面 |
 |---|---|---|---|
-| C1-FR-03 | 节点时钟与 governance 容器 `date -u` 的偏差 | ≤ 60s。纯 Bearer 超差时两种模式都在全局门 401；mTLS+RIT 超差时 enforce 才在路由级 401 | 生产可执行，只读 |
-| C1-FR-04 | 节点包与 resident 是否启用 RIT | 全部生产客户端 `RUNTIME_IDENTITY_ENABLED=true`，摘要为 `RIT ready:`。有旧包则先升级，不开窗 | 生产可执行，只读 |
-| C1-FR-10 | 副本与 env 是否一致 | governance 容器数 = 1，且就是 `deploy-governance-1`。若发现多副本，逐个 `printenv RUNTIME_IDENTITY_MODE`，有空有值则停止 | 生产可执行，只读 |
+| C1-FR-03 | 节点时钟与 governance 容器 `date -u` 的偏差 | ≤ 60s，并且把秒数写进 §2.6，不只有「通过」。纯 Bearer 超差时两种模式都在全局门 401；mTLS+RIT 超差时 enforce 才在路由级 401 | 生产可执行，只读 |
+| C1-FR-04 | 节点包与 resident 是否启用 RIT | §2.4 普查里的每一个客户端都是 `RIT ready:`，旧包数 = 0 | 生产可执行，只读 |
+| C1-FR-10 | 副本与 env 是否一致 | `docker ps` 里名字含 governance 的容器数 = 1，且就是 `deploy-governance-1`。`G1B_CODE=yes` 写进 §2.6。多于一个则停止 | 生产可执行，只读 |
 | C1-FR-06 | legacy JWT | `printenv RUNTIME_IDENTITY_LEGACY_JWT` 为空或 `deny` | 生产可执行 |
 | C1-FR-07 | break-glass | `ALLOW_ADMIN_ISSUE` 未设置 | 生产可执行 |
 | C1-FR-08 / 09 | `runtime.resolve` | 节点 scope 没有 `knowledge.retrieve` / `context.resolve`，受众是 `eaagp-gateway`。resolve 保持不可用。不纳入本窗口正向验收，也不在本窗口修 | 书面接受，不发修复 |
+
+四眼隔离和单容器一起记：
+
+```bash
+docker ps --filter name=governance --format '{{.Names}} {{.Image}} {{.Status}}'
+docker exec deploy-governance-1 test -s /app/dist/runtime-identity/audience-registry.js && echo G1B_CODE=yes
+docker exec deploy-governance-1 date -u +%s
+date -u +%s
+docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -t -A -c \
+  "SELECT count(*) FROM approvals WHERE status='PENDING';"
+docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -X -q -t -A -c \
+  "SELECT count(*) FROM approvals WHERE activation_state='ACTIVATION_PENDING';"
+```
+
+上面两行 `date` 是治理主机和 governance 容器。节点本机的 UTC 秒数另读一行，和容器秒数相减，绝对值写入 §2.6。只比较治理主机和容器、不读节点，不算 C1-FR-03 通过。大于 60 秒停止。`PENDING` 或 `ACTIVATION_PENDING` 不是 0 也停止。容器列表不是恰好 `deploy-governance-1` 一行，停止。
+
+### 2.6 SEC 七条当场记录（空白；未填不得进入 §3）
+
+| # | 条件 | 当场填写 | 结果 |
+|---|---|---|---|
+| 1 | sha256 / 行数 / `600` `cocomao:cocomao`；相对 `044eb636…` 的键级差额只有 `POSTGRES_PASSWORD`，四条禁止项计数为 0 | sha= / 行数= / mode= | NOT RUN |
+| 2 | 回滚锚是本次 `35f68ed1…` 逐字节备份，不是 `044eb636…`；回滚责任人已到场；R1 时限 ≤15 分钟 | 备份 sha= / 到场人= | NOT RUN |
+| 3 | 全部 enrolled 客户端 RIT ready，旧包数 = 0 | 客户端数= / 旧包数= | NOT RUN |
+| 4 | 最近一条签发 PERMIT 的 scope 含 `qms.tool.invoke` 且 `exp` 未过；keys 返回公钥 | scope= / exp_gt_now= / keys= | NOT RUN |
+| 5 | 无重叠投票窗口；待处理审批 = 0 | pending= / activation_pending= | NOT RUN |
+| 6 | 单容器 + `G1B_CODE` + NTP 偏移秒数 | containers= / G1B_CODE= / offset_s= | NOT RUN |
+| 7 | Human 按 §9 签署；QA 不是操作人，且没有代签 | Human= / QA= | NOT RUN |
 
 ---
 
@@ -248,7 +320,7 @@ grep -vx 'RUNTIME_IDENTITY_MODE=enforce' .env.prod | sha256sum
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --no-deps --no-build governance
 ```
 
-禁止：`--build`、不带 `--no-deps` 的 up、对其它服务 up、`docker compose build`、改 compose、改源码目录。
+往 enforce 方向只跑这一次。禁止：`--build`、不带 `--no-deps` 的 up、对其它服务 up、`docker compose build`、改 compose、改源码目录。`printenv` 若是空值，不得再往 enforce 方向跑第二次，也不得把第二次改成 `up --build`。空值的下一步只是 §5 的 R1。R1 可以再执行同一条带 `--no-deps --no-build` 的命令，用来回到备份，不得借回滚把 `--build` 加回去。
 
 ### 3.4 printenv 精确值
 
@@ -263,7 +335,7 @@ docker inspect -f '{{.State.Status}} restart={{.RestartCount}} image={{.Image}}'
 
 见证人用自己的会话再读一次 `printenv`，把同一组字节写入见证人记录。操作人的回显不算见证。
 
-不是这 7 个字节：立即 R1。不要在线上改成「差不多」的拼写再重建第二次，除非 Human 明确要求按 R1 回到基线之后另开窗口。
+空值即停。`printenv` 退出码非 0、输出为空、或只打出 `<unset>`，都表示进程仍是 shadow。这时停止，走 R1 把 `35f68ed1…` 备份盖回去。不要补第二次 `docker compose up`，尤其不要补 `--build`。空值不是「镜像没编进 env」的信号，再构建一次只会换掉本窗口不许换的镜像。拼写不是这 7 个字节时同样 R1，不要在线上改成接近的写法再重建。
 
 同时再确认三个伴随变量仍符合 §1.2：`LEGACY_JWT` 为空或 `deny`，`ALLOW_ADMIN_ISSUE` 未设置，`AUTH_DISABLED` 不是 `true`。
 
@@ -318,11 +390,11 @@ AC7 PASS 的条件：01–12 全部满足，且没有说不清的 401/403/5xx �
 
 ## 5. AC8 回滚（R1）
 
-非生产演练已经在 PR #3 完成（LAB，隔离 Postgres，生产未碰）。那次演练不代替生产回滚。生产上只有真的触发 §5.3 时才执行本节，并记时间线。目标：自 Human/值班 Ops 确认触发起 **≤15 分钟** 回到 shadow，healthz 连续 3 次 200，`printenv` 为空。
+非生产演练已经在 PR #3 完成（LAB，隔离 Postgres，生产未碰）。那次演练证明步骤能跑完，**不**把回滚锚改成 `044eb636…`，也不代替生产上的责任人到场。生产上只有真的触发 §5.3 时才执行本节。计时从 Human / 值班 Ops 确认触发开始，到 healthz 连续 3 次 200 且 `printenv` 为空结束，目标 **≤15 分钟**。超过 15 分钟要记在证据里，不能改时钟。回滚责任人当时必须在场；人不在就不要开窗，而不是等触发后再找人。
 
 ### 5.1 R1 步骤
 
-首选是逐字节恢复备份，不是把值改成 `shadow` 或 `off`。
+首选是逐字节恢复**本次**备份。备份 sha 必须是 `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d`。禁止把回滚源换成 `044eb6363c05c5c928166c131f79172504a7046da456f170e05561645d54e2d2`，也禁止 `cp` `/home/cocomao/.ap0-rotation/env.prod.before`。那份是轮换前的旧口令，盖回去会让数据库认证失败，而且超出本窗口范围。也不要把值改成 `shadow` 或 `off`。
 
 ```bash
 cd /opt/eaagp/deploy
@@ -346,7 +418,7 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 
 | # | 验证 | 期望 |
 |---|---|---|
-| 1 | `.env.prod` sha | 等于开窗前基线；`cmp` 与备份一致；行数回到 46 |
+| 1 | `.env.prod` sha | 等于 `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d`，不是 `044eb636…`；`cmp` 与本次备份一致；行数回到 46 |
 | 2 | 权限 | `600` `cocomao:cocomao` |
 | 3 | 容器 | `running`，`RestartCount=0`，镜像仍是 `055be0b…` |
 | 4 | 容器 env | `printenv RUNTIME_IDENTITY_MODE` 为空（代码默认 shadow）。不是字符串 `shadow`，除非 Human 另纸批准 R2 |
@@ -475,7 +547,7 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 | healthz 不稳（90 秒内没有连续 3 次 200，或出现 502/000 以外的非 200，或重启循环） | R1 |
 | 四眼或控制台只读被拒，或出现 `RUNTIME_IDENTITY_REQUIRED` | R1 |
 | 应有的 DENY/PERMIT 审计缺失，错误码对不上，或审计 503 持续 | R1 |
-| `printenv` 不是精确 `enforce` | R1（误放优先于「服务看起来是好的」） |
+| `printenv` 不是精确 `enforce`，包括空值 | R1。空值即停，不补第二次 `up`，不补 `--build` |
 | `.env.prod` sha 的变化不是且不仅是追加 `RUNTIME_IDENTITY_MODE=enforce` 这一行；或权限/属主离开 `600` `cocomao:cocomao` | 还没重建就盖回备份并停止；已经重建则 R1 |
 | 镜像 digest 变化 | R1，并停止。本窗口没有换镜像的授权。镜像回滚（就绪包 R4）不在本方案里执行 |
 
@@ -489,7 +561,8 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 
 - 窗口 ID、开始/结束时间、操作人、见证人、Human 签署引用。
 - preflight 全表：sha、行数、末字节、权限、关键 env 是否设置（不打印值）、镜像 digest、`G1B_CODE`、healthz、迁移 70、v64=1、`tenant_config=1`、24h 审计聚合。
-- RIT 摘要原文（`RIT ready:` 那一行）、时钟偏差秒数、governance 容器个数。
+- §2.6 七条的原始填写：完整 sha、46 行、`600`、禁止键计数、备份 sha（必须是 `35f68ed1…`）、到场的回滚责任人、客户端普查行数、最近签发的 scope 与 `exp` 是否未过、keys 的把数和 kid、`PENDING` 计数、容器数、`G1B_CODE`、NTP 偏移秒数。
+- 每一个 enrolled 节点的 `RIT ready:` 摘要，不是只贴 `node.win.1`。
 - 备份路径、备份 sha、`BYTE_IDENTICAL=true`。
 - 追加后的键计数、行数、去掉该行后的 sha。不贴 diff 正文。
 - `printenv` 的 `od` 字节，操作人与见证人各一份。
@@ -511,22 +584,46 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 - 未跑 §6 矩阵的生产项或 LAB 项。PR #3 的非生产回滚演练是既有证据，不是本次执行。
 - 未签发测试 RIT，未使用节点证书，未做 mTLS-only 拒绝。
 - 未改镜像、源码、compose、cron、数据库、`tenant_config`。
-- 未请 Human 签署。§9 为空。没有 SEC 新签核。
+- 未请 Human 签署。§9 仍为空。SEC 结论仍是 CONDITIONAL，本修订没有把它改成签核。
 - 未把本方案当作生产准入。准入维持 **NOT ADMITTED**。
+- 2026-12-05 第二次修订只补变更单文本：键级差额、`35f68ed1…` 回滚锚、S1 普查、最近签发 scope、四眼隔离、单容器 / `G1B_CODE` / NTP 记录、Human 条件清单与 QA 不得自签，以及空 `printenv` 禁止第二次 `--build`。这些检查都还是 NOT RUN。
 
 ---
 
 ## 9. 签署栏（空白；填写后才允许 §3）
 
+Human 签署是条件清单，不是一句「同意」。下面七条都要在 §2.6 有当场记录之后再签。缺一条就不要签，签了也不构成开窗。
+
+| # | Human 确认的条件 | 签 |
+|---|---|---|
+| 1 | 现行 `.env.prod` 是 `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d`，46 行，`600` `cocomao:cocomao`。相对 `044eb636…` 的键级差额只有 `POSTGRES_PASSWORD`，没有 `RUNTIME_IDENTITY_MODE`、`LEGACY_JWT=allow`、`ALLOW_ADMIN_ISSUE=true`、`AUTH_DISABLED=true` | |
+| 2 | 回滚锚是这次对 `35f68ed1…` 的逐字节备份。不用 `044eb636…`，不用 AP-0 的 `env.prod.before`。回滚责任人已到场。R1 从确认触发到 healthz 恢复的时限是 ≤15 分钟 | |
+| 3 | S1 普查覆盖全部生产 runtime 客户端，每一条都是 RIT ready，没有旧包 | |
+| 4 | 最近一条 `runtime.identity.issue` PERMIT 的 `details.scope` 含 `qms.tool.invoke`，且 `exp` 仍在 TTL 内。`GET /api/v1/runtime/identity/keys` 返回了公钥 | |
+| 5 | 没有重叠的四眼投票窗口，没有待处理审批 | |
+| 6 | governance 只有 `deploy-governance-1` 一个容器，`G1B_CODE=yes`，NTP 偏移秒数已写入且 ≤60 | |
+| 7 | §9.1 残余已书面接受。QA 由操作人以外的人独立复核，操作人不自签、不代签 | |
+
 | 栏 | 内容 |
 |---|---|
 | Human 姓名 | |
 | 签署时间（UTC） | |
-| 范围确认 | 我确认本窗口只追加一行 `RUNTIME_IDENTITY_MODE=enforce`，权限保持方案 A（`600` `cocomao:cocomao`），不改其它配置、不换镜像、不动数据库。 |
-| 回滚确认人 | |
+| 范围确认 | 我确认本窗口只追加一行 `RUNTIME_IDENTITY_MODE=enforce`，权限保持方案 A（`600` `cocomao:cocomao`），不改其它配置、不换镜像、不动数据库。上表七条我都看过当场记录。 |
+| 回滚确认人（须到场） | |
 | 操作人（Grok worker，任务/会话标识） | |
 | 见证人（Kimi worker，任务/会话标识） | |
-| SEC 是否接受进入本窗口 | 未签。既有结论 CONDITIONAL，不能从本文件推断为已签 |
-| QA 复核人 | |
+| SEC 是否接受进入本窗口 | 未签。本文件记录的是 CONDITIONAL 的七条，不能从本文件推断为 SEC 已签 |
+| QA 复核人 | 必须不是操作人。操作人把本栏留空 |
 
-未填完上一表之前，§3 的命令保持 NOT RUN。
+未填完上一表、七条里有空签、或 QA 栏写的是操作人，§3 的命令保持 NOT RUN。
+
+### 9.1 须书面接受的残余
+
+这些不挡住把七条写进变更单，但 Human 不接受就不能开窗：
+
+- 零 DENY 只覆盖受众 mismatch。scope 是否够用只看最近一条签发的 `details.scope`，不看「没有 SCOPE_DENIED」。
+- `runtime.resolve` 仍然不可用（没有 `knowledge.retrieve` / `context.resolve`，节点受众是 gateway）。本窗口不修。
+- AC7-09 的 mTLS-only 拒绝在 LAB 做，不摘现网节点的 RIT。
+- 生产 AC8 没有在现网先演练一遍。PR #3 是非生产演练。现网只在真触发时做 R1，时限仍是 ≤15 分钟。
+- 非法的 `RUNTIME_IDENTITY_MODE` 会静默回到 shadow。所以空 `printenv` 即停，禁止用第二次 `--build` 去补。
+- 就绪包 §8.3 的 I5（`ALLOW_ADMIN_ISSUE` 不在生产配置断言里）、I2 / I3 / I4，以及 G1-OL 残余 R-3…R-10。preflight 用人工计数挡住 I5，不在本窗口改代码。
