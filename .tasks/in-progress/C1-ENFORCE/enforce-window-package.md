@@ -6,7 +6,8 @@
 - 方案作者：Grok worker（方案任务；**不是**本窗口的生产操作人）
 - 依据：[`docs/ops/c1-enforce-readiness-package.md`](../../../docs/ops/c1-enforce-readiness-package.md) §1、§2、§3、§4、§5、§6、§8、§9
 - 代码事实（本工作区 `pep.ts`）：`runtimeIdentityMode()` 对进程 env 做 `trim` + `toLowerCase`，只接受 `off` / `shadow` / `enforce`；其余值（含空串、拼写错误）回退 `shadow`。回退是误放，不是报错。
-- SEC 复核：**CONDITIONAL**。本修订把该结论里的 7 条写进变更单。这仍然不是 SEC 签核，也不是 Human 签署。
+- SEC 复核：**CONDITIONAL**。七条已写入变更单。这仍然不是 SEC 签核，也不是 Human 签署。
+- QA 复核：Kimi 的开窗前三项复核见 [`qa-prerequisites-review.md`](qa-prerequisites-review.md)（`07f9d02`）。本文件按该报告把 AC7 分账、四条补充和 AC8 时限口径写进方案与 [`evidence-template.md`](evidence-template.md)。QA 报告不批准生产执行。
 - 生产准入：仍为 **NOT ADMITTED**。本文件不构成开窗许可。
 
 > 本方案**不执行**任何生产动作：不 SSH、不改 `/opt/eaagp/deploy/.env.prod`、不重建容器、不切 enforce、不跑 AC7/AC8。下面的命令是窗口当天给操作人与见证人用的，今天一条都没有跑。
@@ -320,7 +321,7 @@ grep -vx 'RUNTIME_IDENTITY_MODE=enforce' .env.prod | sha256sum
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --no-deps --no-build governance
 ```
 
-往 enforce 方向只跑这一次。禁止：`--build`、不带 `--no-deps` 的 up、对其它服务 up、`docker compose build`、改 compose、改源码目录。`printenv` 若是空值，不得再往 enforce 方向跑第二次，也不得把第二次改成 `up --build`。空值的下一步只是 §5 的 R1。R1 可以再执行同一条带 `--no-deps --no-build` 的命令，用来回到备份，不得借回滚把 `--build` 加回去。
+往 enforce 方向只跑这一次。禁止：`--build`、不带 `--no-deps` 的 up、对其它服务 up、`docker compose build`、改 compose、改源码目录。也禁止用 `docker compose restart` 代替这次 `up -d`：restart 只重启进程，不重建容器，不重读 `env_file`，主机上改过的 `.env.prod` 不会进进程。`printenv` 若是空值，不得再往 enforce 方向跑第二次，也不得把第二次改成 `up --build`。空值的下一步只是 §5 的 R1。R1 可以再执行同一条带 `--no-deps --no-build` 的命令，用来回到备份，不得借回滚把 `--build` 加回去。
 
 ### 3.4 printenv 精确值
 
@@ -331,7 +332,7 @@ docker exec deploy-governance-1 printenv RUNTIME_IDENTITY_MODE | od -An -tx1
 docker inspect -f '{{.State.Status}} restart={{.RestartCount}} image={{.Image}}' deploy-governance-1
 ```
 
-通过标准：`od` 输出是 `65 6e 66 6f 72 63 65 0a`（`enforce` 加换行），没有空格、没有引号、没有大写。镜像仍是 `sha256:055be0b328cbfb79712f7cbe08fbcb374b7faa0fde104a7f63e745135e04ac46`。状态 `running`，`RestartCount=0`。
+通过标准：`od` 输出是 `65 6e 66 6f 72 63 65 0a`（`enforce` 加换行），没有空格、没有引号、没有大写。镜像仍是 `sha256:055be0b328cbfb79712f7cbe08fbcb374b7faa0fde104a7f63e745135e04ac46`。状态 `running`。`RestartCount=0` 可以记下来，但重建会换一个新容器，这个计数开头就是 0，不能拿来当健康证据。健康看 §3.5 的连续 3 次 200，以及窗口内没有重启循环。
 
 见证人用自己的会话再读一次 `printenv`，把同一组字节写入见证人记录。操作人的回显不算见证。
 
@@ -367,30 +368,51 @@ done
 
 全部在窗口内取证。下表「结果」今天都是 **NOT RUN**。负向用例要同时有 HTTP 状态、错误码、审计行。只看到 401 不算通过。任一负向用例被放行：FAIL，R1，不得留在 enforce。
 
-现网节点的 RIT 不摘。mTLS 无 RIT、错误受众、不足 scope 用受控测试材料，标 LAB。不要把 `node.win.1` 打成业务中断来完成负向。
+现网节点的 RIT 不摘。AC7-09 和 AC7-08 的四路负向（mTLS 无 RIT、错误受众、scope 不足、human JWT）归 LAB，用受控证书和测试令牌。不要把 `node.win.1` 打成业务中断来完成负向。
 
-| ID | 检查 | 期望 | 执行面 | 结果 |
-|---|---|---|---|---|
-| C1-AC7-01 | 授权记录 | 本变更单含窗口 ID、范围仅 `RUNTIME_IDENTITY_MODE`、操作人 Grok worker、见证人 Kimi worker、回滚责任人、Human 签署 | 变更单 | NOT RUN |
-| C1-AC7-02 | 变更前基线 | §2 的 sha、行数、权限、容器关键 env、镜像 digest、healthz、24h 审计计数，与 §2.1 一致 | 生产只读 | NOT RUN |
-| C1-AC7-03 | 镜像含 G1-B/G1-OL | `audience-registry.js` 非空；启动无注册表断言错误；digest 仍是 `055be0b…` | 生产只读 | NOT RUN |
-| C1-AC7-04 | env 变更最小 | 只多一行精确的 `RUNTIME_IDENTITY_MODE=enforce`；去掉该行后 sha = 备份；无 `AUTH_DISABLED=true`，无 `ALLOW_ADMIN_ISSUE` | 生产 | NOT RUN |
-| C1-AC7-05 | 容器生效 | `running`，`RestartCount=0`；`printenv` 原始值精确 `enforce`；`LEGACY_JWT` 为空或 `deny` | 生产 | NOT RUN |
-| C1-AC7-06 | 健康 | `/healthz` 连续 3 次 200，间隔 5s；无启动断言/迁移错误 | 生产 | NOT RUN |
-| C1-AC7-07 | 正向 | 节点带 RIT：两个心跳 200；QMS `tools/call` 200；`/gateway/mcp/check` 200；审计 PERMIT | 生产（观察既有流量；不新造业务写入） | NOT RUN |
-| C1-AC7-08 | 负向 | mTLS 无 RIT → 401 `RUNTIME_IDENTITY_REQUIRED`；mTLS + 错误受众 → 401 `AUDIENCE_MISMATCH`；mTLS + scope 不足 → 403 `RUNTIME_IDENTITY_SCOPE_DENIED`；human JWT → 401 `RUNTIME_LEGACY_JWT_FORBIDDEN` | 负向三路 LAB；human JWT 用测试令牌，不用在职审批人会话 | NOT RUN |
-| C1-AC7-09 | mTLS-only | 已登记节点证书、无 RIT 的心跳/工具调用 → 401，不再折叠 | **LAB**（受控证书；记录指纹，不写私钥） | NOT RUN |
-| C1-AC7-10 | 审计 | DENY/PERMIT 含 actor 六字段（可用时）、`reason_code`、`requestIdTag`、`shadowFolded=false`；无 token/密钥明文 | 生产抽查窗口内新行 | NOT RUN |
-| C1-AC7-11 | 四眼不受影响 | human SSO 只读 `GET /api/v1/approvals` 与 Listing/Grant 读页 → 200，响应里没有 `RUNTIME_IDENTITY_REQUIRED`。无审批、投票、nonce 写入 | 生产只读 | NOT RUN |
-| C1-AC7-12 | 无副作用 | `MARKET_*` / `KNOWLEDGE_RELEVANCE_*` / `AUTH_DISABLED` 未变；`tenant_config` 仍为 1；`schema_migrations` 仍为 70，v64 仍为 1；镜像 digest 未变 | 生产只读 | NOT RUN |
+分组按 Kimi QA（`07f9d02`）固定。生产窗口验证组（PV）是 01–07、10、11、12。08 是混合。09 和 08 的四路负向是 LAB。两本账分开记，规则在 §4.1，空表在 [`evidence-template.md`](evidence-template.md)。
 
-AC7 PASS 的条件：01–12 全部满足，且没有说不清的 401/403/5xx 增长。已知的 resolve 缺口（没有 `knowledge.retrieve` / `context.resolve`，受众仍是 gateway）保持不可用，记为书面接受，不算 AC7 失败，也不算 AC7 正向通过。
+| ID | 检查 | 分组 | 期望 | 账本 | 结果 |
+|---|---|---|---|---|---|
+| C1-AC7-01 | 授权记录 | PV | 本变更单含窗口 ID、范围仅 `RUNTIME_IDENTITY_MODE`、操作人 Grok worker、见证人 Kimi worker、回滚责任人、Human 签署 | PV | NOT RUN |
+| C1-AC7-02 | 变更前基线 | PV | §2 的 sha、行数、权限、容器关键 env、镜像 digest、healthz、24h 审计计数，与 §2.1 一致 | PV | NOT RUN |
+| C1-AC7-03 | 镜像含 G1-B/G1-OL | PV | `audience-registry.js` 非空；启动无注册表断言错误；digest 仍是 `055be0b…` | PV | NOT RUN |
+| C1-AC7-04 | env 变更最小 | PV | 只多一行精确的 `RUNTIME_IDENTITY_MODE=enforce`；去掉该行后 sha = 备份；无 `AUTH_DISABLED=true`，无 `ALLOW_ADMIN_ISSUE` | PV | NOT RUN |
+| C1-AC7-05 | 容器生效 | PV | `running`；`printenv` 原始值精确 `enforce`；`LEGACY_JWT` 为空或 `deny`。`RestartCount=0` 只作弱信号，见 §4.1 | PV | NOT RUN |
+| C1-AC7-06 | 健康 | PV | `/healthz` 连续 3 次 200，间隔 5s；无启动断言/迁移错误 | PV | NOT RUN |
+| C1-AC7-07 | 正向 | PV | 节点带 RIT：两个心跳 200；QMS `tools/call` 200；`/gateway/mcp/check` 200；审计 PERMIT。观察时长与顺延见 §4.1 | PV | NOT RUN |
+| C1-AC7-08 | 负向 | 混合 | 无凭据 → 401 `unauthorized`；无效 JWT → 401 `unauthorized`（这两路进 PV）。mTLS 无 RIT → 401 `RUNTIME_IDENTITY_REQUIRED`；错误受众 → 401 `AUDIENCE_MISMATCH`；scope 不足 → 403 `RUNTIME_IDENTITY_SCOPE_DENIED`；human JWT → 401 `RUNTIME_LEGACY_JWT_FORBIDDEN`（这四路进 LAB，不用在职审批人会话） | PV 与 LAB 各记各的 | NOT RUN |
+| C1-AC7-09 | mTLS-only | LAB | 已登记节点证书、无 RIT 的心跳/工具调用 → 401，不再折叠。记录证书指纹，不写私钥 | LAB | NOT RUN |
+| C1-AC7-10 | 审计 | PV | 窗口内新 PERMIT 可抽查。DENY 形状按 §4.1 的零 DENY 闭环，不把「没有自然 DENY」写成失败，也不把 LAB 行算进生产计数 | PV 计数 + LAB 形状，分账 | NOT RUN |
+| C1-AC7-11 | 四眼不受影响 | PV | human SSO 只读 `GET /api/v1/approvals` 与 Listing/Grant 读页 → 200，响应里没有 `RUNTIME_IDENTITY_REQUIRED`。无审批、投票、nonce 写入 | PV | NOT RUN |
+| C1-AC7-12 | 无副作用 | PV | `MARKET_*` / `KNOWLEDGE_RELEVANCE_*` / `AUTH_DISABLED` 未变；`tenant_config` 仍为 1；`schema_migrations` 仍为 70，v64 仍为 1；镜像 digest 未变 | PV | NOT RUN |
+
+resolve 缺口（没有 `knowledge.retrieve` / `context.resolve`，受众仍是 gateway）不进这张表的 PASS/FAIL。它是 PV 组的书面接受，写在 §9.1，判定行写「书面接受（PV 签署项）」。B5/B11 的 401/409 形状留在 LAB 账备查，不计入 AC7 正负向通过数。
+
+### 4.1 分账与四条补充
+
+两本账不得混合计数。PV 用窗口 ID 归档，见证人记录，QA 另复核。LAB 用演练或测试运行编号归档。最终结论只写成合取：PV 项全绿，并且 LAB 回归全绿（写出 LAB 编号）。禁止写成「12/12 通过」。LAB 的旧证据不能被读成这次生产事实。
+
+1. **AC7-10 零 DENY 闭环。** 窗口顺利时生产可以是零 DENY，这时没有 `shadowFolded=false` 的生产 DENY 行可抽。闭环是两半：PV 账记下窗口内 DENY 计数 = 0；LAB 账用负向用例的 DENY 行证明形状（`reason_code`、`requestIdTag`、`shadowFolded=false`、无 token）。两半都齐才闭环。LAB 的 DENY 行不得加进生产 DENY 计数。窗口里若出现自然 DENY，改在 PV 账按原标准抽查那一行；非预期的大面积 401 仍走 R1，抽查不能把它变成通过。
+2. **AC7-07 观察或顺延。** 只认 `printenv` 精确 `enforce` 且 `HEALTHZ_OK=3` 之后的新 PERMIT。节点心跳默认 `HEARTBEAT_MS=15000`。窗口内要看到该时刻之后的节点心跳和实例心跳各至少一条。生效后 2 分钟仍没有心跳 PERMIT，按误拒走 R1，不叫顺延。QMS `tools/call` 不新造业务写入。有自然 PERMIT 就记入 PV。窗口结束仍没有自然 QMS 调用时，这一半保持 OPEN，顺延到下一个有自然 QMS 流量的窗口补记。不得把缺 QMS 写成 PASS。
+3. **`RestartCount=0` 是弱信号。** 重建得到新容器，计数从 0 开始，不证明稳定。证据模板里可以填写这个数，但见证人不得把它引成健康证据。健康证据是连续 3 次 healthz 200，加上窗口内没有重启循环。
+4. **LAB 独立复核引用 `8530c39`。** 这是 `c1-ac8-drill-qa` 上 Kimi 对 PR #3 的交叉 QA，结论 PASS。操作人不得用自己的演练记录代替它。PR #3 的矩阵从源码跑出，没有在生产镜像的编译 dist 里执行；镜像里有注册表文件靠授权 A 的 `G1B_CODE=yes`。签核要写明这层间接性，不得写成「生产镜像实测」。
+
+AC7 的合取成立，还要没有说不清的 401/403/5xx 增长。QMS 半项仍是 OPEN 时，不得宣布 AC7 已通过。
 
 ---
 
 ## 5. AC8 回滚（R1）
 
-非生产演练已经在 PR #3 完成（LAB，隔离 Postgres，生产未碰）。那次演练证明步骤能跑完，**不**把回滚锚改成 `044eb636…`，也不代替生产上的责任人到场。生产上只有真的触发 §5.3 时才执行本节。计时从 Human / 值班 Ops 确认触发开始，到 healthz 连续 3 次 200 且 `printenv` 为空结束，目标 **≤15 分钟**。超过 15 分钟要记在证据里，不能改时钟。回滚责任人当时必须在场；人不在就不要开窗，而不是等触发后再找人。
+非生产演练已经在 PR #3 完成（LAB，隔离 Postgres，生产未碰；交叉 QA `8530c39`）。那次演练证明步骤能跑完，不把回滚锚改成 `044eb636…`，也不代替生产上的责任人到场。生产上只有真的触发 §5.3 时才执行本节。回滚责任人当时必须在场；人不在就不要开窗。
+
+时限不是承诺。签核写成三截，证据模板各留一栏：
+
+- **目标**：从 Human / 值班 Ops 确认触发，到 healthz 连续 3 次 200 且 `printenv` 为空，目标 ≤15 分钟。超过 15 分钟必须写入证据，不得改时钟。要保证的是超时必记录、必复盘，不是保证 15 分钟内完成。
+- **LAB 观察值下界**：PR #3 里回滚脚本从开始到探针完成是 10.9 秒；含 5 分钟保持观察约 5.2 分钟。这是 LAB 下界，不外推成生产实测。
+- **生产观察值**：真触发时才填。栏位是触发确认、R1 开始、healthz 恢复、结束后 5 分钟错误率。今天是空的。
+
+演练没覆盖的边界见 §5.4。这四项不把演练判成无效，但签核不得把它们说成已经在生产路径上量过。
 
 ### 5.1 R1 步骤
 
@@ -420,7 +442,7 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 |---|---|---|
 | 1 | `.env.prod` sha | 等于 `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d`，不是 `044eb636…`；`cmp` 与本次备份一致；行数回到 46 |
 | 2 | 权限 | `600` `cocomao:cocomao` |
-| 3 | 容器 | `running`，`RestartCount=0`，镜像仍是 `055be0b…` |
+| 3 | 容器 | `running`，镜像仍是 `055be0b…`。`RestartCount=0` 只说明新容器还没重启过，不作为稳定性证据 |
 | 4 | 容器 env | `printenv RUNTIME_IDENTITY_MODE` 为空（代码默认 shadow）。不是字符串 `shadow`，除非 Human 另纸批准 R2 |
 | 5 | healthz | 连续 3 次 200 |
 | 6 | mTLS 无 RIT 心跳 | 200（shadow 折叠恢复）。这一条用与 AC7-09 相同的 LAB 探针，不摘现网节点 RIT |
@@ -429,7 +451,7 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 | 9 | 无凭据 | 仍 401 `unauthorized` |
 | 10 | 四眼 | 只读 `GET /api/v1/approvals` 200；无新的 `RUNTIME_IDENTITY_REQUIRED` |
 | 11 | 数据 | 不删审批、审计、Grant、Session；`tenant_config` 仍为 1；迁移仍为 70 |
-| 12 | 耗时 | 触发确认、R1 开始、healthz 恢复、结束后 5 分钟错误率。目标 ≤15 分钟 |
+| 12 | 耗时 | 目标 ≤15 分钟，加上 LAB 下界（10.9 秒 / 约 5.2 分钟）和生产观察值。超时记入证据。这不是完成时限的承诺 |
 
 ### 5.3 回滚触发（任一即 R1）
 
@@ -446,6 +468,15 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 
 回滚不是失败记录被抹掉。回到 shadow，留下证据，按 §6 组 C 查误拒原因。禁止删除 `runtime_audit_event`、审批或业务数据。
 
+### 5.4 演练没有覆盖的边界
+
+PR #3 与生产 R1 在字节恢复、追加一行、printenv 语义、healthz 3×200、不改数据库这几处等价。下面四项演练没跑到，签核时要写出来：
+
+1. **compose 重建没演练。** 演练的重建是宿主机进程换 pid，没有执行 `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --no-deps --no-build governance`。`--no-build` 失败时是不重建，不是换镜像。printenv 对不上就能看出来。
+2. **env_file 解析层没演练。** 演练是进程直接读文件。生产是 compose 解析 `env_file` 再注入容器。引号和转义没在演练里走过。printenv 的 od 字节是这一层的停止点。
+3. **生产启动断言面没在演练路径上跑。** 演练没有 `DEPLOYMENT_ENV=production`，`assertProductionConfig` 和受众注册表启动断言不在那条路径上。这两处都不检查 `RUNTIME_IDENTITY_MODE`。同一镜像已在授权 A 之后在生产启动过。改 env 之后的完整生产启动序列，要到真窗口才第一次发生。
+4. **15 分钟时钟没演练。** 演练计时是脚本（10.9 秒，含保持观察约 5.2 分钟）。生产时钟从人确认触发算起，里面有判断、SSH、compose 重建和 Caddy 预热。LAB 数字只是下界。
+
 ---
 
 ## 6. 测试矩阵执行表
@@ -460,7 +491,7 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 |---|---|---|---|---|
 | A1 | 节点 RIT（aud=gateway，scope 含 `qms.tool.invoke`）→ `POST /api/v1/nodes/node.win.1/heartbeat` | 200，审计 PERMIT | 生产。观察既有心跳 | NOT RUN |
 | A2 | 同上 → `POST /api/v1/runtime-instances/<id>/heartbeat` | 200，PERMIT | 生产。实例归属一致 | NOT RUN |
-| A3 | 节点 RIT → QMS `tools/call` | 200，PERMIT | 生产。当前唯一 MCP 用量；不新造业务副作用 | NOT RUN |
+| A3 | 节点 RIT → QMS `tools/call` | 200，PERMIT | 生产。只观察自然流量。窗口内没有则 AC7-07 这一半 OPEN 并顺延，不写成 PASS | NOT RUN |
 | A4 | 节点 RIT（scope 含四者之一）→ `/gateway/mcp/check` | 200 | 生产。DSH 工具门 | NOT RUN |
 | A5 | 节点 RIT → ERP `tools/call` | 200 仅当 ERP 启用 | **LAB**。生产 ERP disabled，不在本窗口启用 | NOT RUN |
 | A6 | human SSO → `GET /api/v1/approvals`、Listing/Grant 读 | 200 | 生产只读。不投票 | NOT RUN |
@@ -553,9 +584,11 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 
 开窗前的 §2 停止点不叫回滚：还没有变更，盖回备份（若已复制）后结束窗口。
 
-### 7.2 证据（窗口当天由见证人落盘；本方案不创建）
+### 7.2 证据（窗口当天由见证人落盘；本方案不创建生产目录）
 
-建议目录：`/opt/eaagp/evidence/c1-enforce-<UTC>/`。目录权限不得让 `.env.prod` 备份变成可被其他人读取。备份本身留在 `/opt/eaagp/deploy/.env.prod.bak-c1-enforce-<UTC>`，模式 `600`。
+空白分账表是 [`evidence-template.md`](evidence-template.md)。PV 与 LAB 各一本，禁止把两边的通过数加在一起。
+
+生产目录建议：`/opt/eaagp/evidence/c1-enforce-<UTC>/`。目录权限不得让 `.env.prod` 备份变成可被其他人读取。备份本身留在 `/opt/eaagp/deploy/.env.prod.bak-c1-enforce-<UTC>`，模式 `600`。今天没有创建这个目录。
 
 见证人记录至少包括：
 
@@ -567,8 +600,10 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 - 追加后的键计数、行数、去掉该行后的 sha。不贴 diff 正文。
 - `printenv` 的 `od` 字节，操作人与见证人各一份。
 - healthz 每次的 code，以及 `HEALTHZ_OK=3`。
-- AC7 十二行的原始状态码、错误码、审计主键或计数。LAB 项标明 LAB。
-- 若发生 R1：触发时间、确认人、恢复后的 sha、`printenv` 为空、healthz 恢复时间、总耗时。
+- AC7 按证据模板分账：PV 行只引用窗口 ID，LAB 行只引用 LAB 编号（含 `8530c39`）。不得写「12/12」。
+- AC7-07 的心跳时刻与 QMS 是 PASS 还是 OPEN。AC7-10 的生产 DENY 计数，以及 LAB 上的 DENY 形状编号。
+- `RestartCount` 可以填写，旁边注明它不是健康证据。
+- 若发生 R1：触发确认、R1 开始、healthz 恢复、总耗时。这是生产观察值。目标仍是 ≤15 分钟，超时照记。LAB 下界不改写这栏。
 
 禁止写入：`.env.prod` 全文、口令、私钥、RIT、三个 MCP token 槽的值、`EAAGP_SUDO_PW`。
 
@@ -587,6 +622,7 @@ healthz 仍按 §3.5 的连续 3 次 200 判定，000/502 在 90 秒内视为尚
 - 未请 Human 签署。§9 仍为空。SEC 结论仍是 CONDITIONAL，本修订没有把它改成签核。
 - 未把本方案当作生产准入。准入维持 **NOT ADMITTED**。
 - 2026-12-05 第二次修订只补变更单文本：键级差额、`35f68ed1…` 回滚锚、S1 普查、最近签发 scope、四眼隔离、单容器 / `G1B_CODE` / NTP 记录、Human 条件清单与 QA 不得自签，以及空 `printenv` 禁止第二次 `--build`。这些检查都还是 NOT RUN。
+- 2026-12-05 第三次修订按 Kimi QA `07f9d02` 补了 AC7 分账、四条补充、AC8 的「目标 + LAB 下界 + 生产观察值」，以及空白证据模板。没有执行模板里的任何一栏。
 
 ---
 
@@ -597,7 +633,7 @@ Human 签署是条件清单，不是一句「同意」。下面七条都要在 �
 | # | Human 确认的条件 | 签 |
 |---|---|---|
 | 1 | 现行 `.env.prod` 是 `35f68ed11a3e8df1eb5de48fd1f331f60820d92c3d94a3dc9a2cc04a31e91d6d`，46 行，`600` `cocomao:cocomao`。相对 `044eb636…` 的键级差额只有 `POSTGRES_PASSWORD`，没有 `RUNTIME_IDENTITY_MODE`、`LEGACY_JWT=allow`、`ALLOW_ADMIN_ISSUE=true`、`AUTH_DISABLED=true` | |
-| 2 | 回滚锚是这次对 `35f68ed1…` 的逐字节备份。不用 `044eb636…`，不用 AP-0 的 `env.prod.before`。回滚责任人已到场。R1 从确认触发到 healthz 恢复的时限是 ≤15 分钟 | |
+| 2 | 回滚锚是这次对 `35f68ed1…` 的逐字节备份。不用 `044eb636…`，不用 AP-0 的 `env.prod.before`。回滚责任人已到场。时限按「目标 ≤15 分钟 + LAB 下界 10.9 秒 / 约 5.2 分钟 + 生产观察值」。这不是 15 分钟完成承诺。§5.4 的四条边界已读过 | |
 | 3 | S1 普查覆盖全部生产 runtime 客户端，每一条都是 RIT ready，没有旧包 | |
 | 4 | 最近一条 `runtime.identity.issue` PERMIT 的 `details.scope` 含 `qms.tool.invoke`，且 `exp` 仍在 TTL 内。`GET /api/v1/runtime/identity/keys` 返回了公钥 | |
 | 5 | 没有重叠的四眼投票窗口，没有待处理审批 | |
@@ -622,8 +658,8 @@ Human 签署是条件清单，不是一句「同意」。下面七条都要在 �
 这些不挡住把七条写进变更单，但 Human 不接受就不能开窗：
 
 - 零 DENY 只覆盖受众 mismatch。scope 是否够用只看最近一条签发的 `details.scope`，不看「没有 SCOPE_DENIED」。
-- `runtime.resolve` 仍然不可用（没有 `knowledge.retrieve` / `context.resolve`，节点受众是 gateway）。本窗口不修。
-- AC7-09 的 mTLS-only 拒绝在 LAB 做，不摘现网节点的 RIT。
-- 生产 AC8 没有在现网先演练一遍。PR #3 是非生产演练。现网只在真触发时做 R1，时限仍是 ≤15 分钟。
+- `runtime.resolve` 仍然不可用（没有 `knowledge.retrieve` / `context.resolve`，节点受众是 gateway）。这是 PV 组签署残余，判定写「书面接受（PV 签署项）」，不进 LAB 计数，也不进 AC7 正负向通过数。行为形状 B5/B11 只留在 LAB 账备查。本窗口不修。
+- AC7-09 和 AC7-08 的四路负向在 LAB 做，不摘现网节点的 RIT。LAB 独立复核引用 `8530c39`，操作人不得自签。
+- 生产 AC8 没有在现网先演练一遍。PR #3 给出的是 LAB 下界。现网只在真触发时记生产观察值。目标 ≤15 分钟不是完成承诺。compose `--no-deps --no-build`、env_file 解析、生产启动断言面和 15 分钟时钟都还没在演练里跑过（§5.4）。
 - 非法的 `RUNTIME_IDENTITY_MODE` 会静默回到 shadow。所以空 `printenv` 即停，禁止用第二次 `--build` 去补。
 - 就绪包 §8.3 的 I5（`ALLOW_ADMIN_ISSUE` 不在生产配置断言里）、I2 / I3 / I4，以及 G1-OL 残余 R-3…R-10。preflight 用人工计数挡住 I5，不在本窗口改代码。
