@@ -6,7 +6,7 @@
 - 方案作者：Grok worker（方案任务；**不是**本窗口的生产操作人）
 - 依据：[`docs/ops/c1-enforce-readiness-package.md`](../../../docs/ops/c1-enforce-readiness-package.md) §1、§2、§3、§4、§5、§6、§8、§9
 - 代码事实（本工作区 `pep.ts`）：`runtimeIdentityMode()` 对进程 env 做 `trim` + `toLowerCase`，只接受 `off` / `shadow` / `enforce`；其余值（含空串、拼写错误）回退 `shadow`。回退是误放，不是报错。
-- SEC 复核：**CONDITIONAL**。七条已写入变更单。这仍然不是 SEC 签核，也不是 Human 签署。
+- SEC 复核：Grok SEC 正式复核结论为七条已可执行。残余以补齐后的 §9.1 为准。Human 签署该清单后，SEC 侧不再另设门。此结论不是开窗授权。
 - QA 复核：Kimi 的开窗前三项复核见 [`qa-prerequisites-review.md`](qa-prerequisites-review.md)（`07f9d02`）。本文件按该报告把 AC7 分账、四条补充和 AC8 时限口径写进方案与 [`evidence-template.md`](evidence-template.md)。QA 报告不批准生产执行。
 - 生产准入：仍为 **NOT ADMITTED**。本文件不构成开窗许可。
 
@@ -101,7 +101,7 @@ sha 等于 `35f68ed1…`、行数 46、上表四项都不存在，这三件一�
 | 操作人 | Grok worker（窗口执行任务）。只执行已签署的命令 | 待开窗指派。本方案作者不执行 |
 | 见证人 | Kimi worker。独立记录窗口 ID、命令、输出、sha；不代执行、不代签 | 待开窗指派 |
 | 回滚责任人 | **触发确认**：Human / 值班 Ops（就绪包 §6.5）。**R1 执行**：操作人 Grok worker。**R1 见证**：Kimi worker | 未签署。目标自触发确认起 ≤15 分钟 |
-| SEC | 按就绪包 §8 复核后，才允许进入 enforce | 既有结论仍是 CONDITIONAL。本方案不代替 SEC 签核 |
+| SEC | 七条已可执行；残余以 §9.1 为准。Human 签署该清单后不再另设门 | 此结论不是开窗授权。准入仍为 NOT ADMITTED |
 | QA | 独立复核 AC7/AC8 原始记录和 §2.6 七条 | 待指派。操作人不得自任，也不得代签 |
 
 双人规则：操作人与见证人必须是两个 worker。一个人不得同时扮演操作人和见证人，也不得自己写见证人记录再当作第二人。`EAAGP_SUDO_PW` 只经密码库注入，不进命令行、证据或聊天。证据里不贴 `.env.prod` 正文、口令、私钥、RIT 原文。
@@ -619,10 +619,11 @@ PR #3 与生产 R1 在字节恢复、追加一行、printenv 语义、healthz 3�
 - 未跑 §6 矩阵的生产项或 LAB 项。PR #3 的非生产回滚演练是既有证据，不是本次执行。
 - 未签发测试 RIT，未使用节点证书，未做 mTLS-only 拒绝。
 - 未改镜像、源码、compose、cron、数据库、`tenant_config`。
-- 未请 Human 签署。§9 仍为空。SEC 结论仍是 CONDITIONAL，本修订没有把它改成签核。
+- 未请 Human 签署。§9 的 Human 栏仍为空。SEC 对七条的复核已闭合为可执行，残余以 §9.1 为准；这不是开窗授权。
 - 未把本方案当作生产准入。准入维持 **NOT ADMITTED**。
 - 2026-12-05 第二次修订只补变更单文本：键级差额、`35f68ed1…` 回滚锚、S1 普查、最近签发 scope、四眼隔离、单容器 / `G1B_CODE` / NTP 记录、Human 条件清单与 QA 不得自签，以及空 `printenv` 禁止第二次 `--build`。这些检查都还是 NOT RUN。
 - 2026-12-05 第三次修订按 Kimi QA `07f9d02` 补了 AC7 分账、四条补充、AC8 的「目标 + LAB 下界 + 生产观察值」，以及空白证据模板。没有执行模板里的任何一栏。
+- 2026-12-05 第四次修订只补 §9.1 的 O-7、全局 enforce、I2/I3/I4 和 R-3 至 R-10 原文，并把 §9 的 SEC 栏改成可执行结论。没有生产动作，Human 仍未签署。
 
 ---
 
@@ -648,7 +649,7 @@ Human 签署是条件清单，不是一句「同意」。下面七条都要在 �
 | 回滚确认人（须到场） | |
 | 操作人（Grok worker，任务/会话标识） | |
 | 见证人（Kimi worker，任务/会话标识） | |
-| SEC 是否接受进入本窗口 | 未签。本文件记录的是 CONDITIONAL 的七条，不能从本文件推断为 SEC 已签 |
+| SEC | Grok SEC 复核结论为七条已可执行；残余以补齐后的 §9.1 为准；Human 签署该清单后，SEC 侧不再另设门。此栏不是开窗授权，准入仍为 NOT ADMITTED |
 | QA 复核人 | 必须不是操作人。操作人把本栏留空 |
 
 未填完上一表、七条里有空签、或 QA 栏写的是操作人，§3 的命令保持 NOT RUN。
@@ -662,4 +663,25 @@ Human 签署是条件清单，不是一句「同意」。下面七条都要在 �
 - AC7-09 和 AC7-08 的四路负向在 LAB 做，不摘现网节点的 RIT。LAB 独立复核引用 `8530c39`，操作人不得自签。
 - 生产 AC8 没有在现网先演练一遍。PR #3 给出的是 LAB 下界。现网只在真触发时记生产观察值。目标 ≤15 分钟不是完成承诺。compose `--no-deps --no-build`、env_file 解析、生产启动断言面和 15 分钟时钟都还没在演练里跑过（§5.4）。
 - 非法的 `RUNTIME_IDENTITY_MODE` 会静默回到 shadow。所以空 `printenv` 即停，禁止用第二次 `--build` 去补。
-- 就绪包 §8.3 的 I5（`ALLOW_ADMIN_ISSUE` 不在生产配置断言里）、I2 / I3 / I4，以及 G1-OL 残余 R-3…R-10。preflight 用人工计数挡住 I5，不在本窗口改代码。
+- 就绪包 §8.3 的 I5：`ALLOW_ADMIN_ISSUE` 不在生产配置断言里。preflight 用人工计数挡住，不在本窗口改代码。
+
+(a) O-7：路由器层 414 在应用层钩子之前返回，应用层不能写这行审计。G1-OL 对 O-7 的关闭口径是 NOT POSSIBLE。拒绝仍然发生，不构成绕过。本窗口不修。签核不得写成 O-7 已实现。
+
+(b) 全局 enforce：本窗口没有按租户或按 Tool 的局部开关。RUNTIME_IDENTITY_MODE=enforce 对进程内全部路由级 PEP 生效。D2 S1 的局部 enforce 未实现，不在本窗口。接受这一行，就是接受全局收紧：纯 mTLS 且没有 RIT 的心跳和 tools/call，从 shadow 的放行变为 401 RUNTIME_IDENTITY_REQUIRED；mTLS 加错误受众从折叠变为 401。这是这一窗要买的控制。
+
+(c) I2、I3、I4 各一句（不得只留编号）：I2：审计关联不证明会话属于该 token 的 node。同租户同资源下，A 的拒绝行可能记到 B 的 ACTIVE 会话，只影响审计归属，不授权、不放行。I3：PUBLIC_PREFIXES 仍是前缀匹配。当前没有借这条旁路暴露的受保护路由。本窗口不改匹配方式。I4：shadow 下受众拒绝审计吞掉写入异常。审计存储故障时可以没有 DENY 行。本次零 DENY 连同这条盲区一起接受。
+
+(d) R-3…R-10：签署时接受的是 docs/ops/sec-g1-ol-review.md §6 里 R-3 至 R-10 的原文（R-1/R-2 已修复不在残余内）：含 R-4 聚合窗口起点最多错 60 秒、R-6 enforce 下受众拒绝且审计写失败走到 503 的分支没有用例、R-7 同租户同资源的审计会话归属上限、R-8 状态标签早于签核、R-9 测试用限速 API 仍经 runtime-identity/index.ts 进入生产 barrel、R-10 多副本各自限速。
+
+下文是该节 R-3 至 R-10 的原文，签的是这些句子，不是编号：
+
+| ID | 级别 | 内容 | 影响 | 建议 |
+|---|---|---|---|---|
+| **R-3** | 低 | 条件省略字段可被调用方 `details` 覆盖：`requestUrl`/`requestUrlTruncated`（`req.url` 缺失时）、`denialAggregation`（无聚合时）；`tokenAudience` 在未验签时回退调用方值（`pep.ts:402`） | 现有两个调用点都不传这些键 → 目前不可利用；但契约 §11.7.2「调用方不能覆盖这些字段」表述过宽，未来新调用点可能踩坑 | 无条件写出服务端键（缺失写 `null`），或对 `details` 做键白名单；契约改为「已构造的服务端事实不可覆盖」 |
+| **R-4** | 低（可诊断性） | `denialAggregation.windowStart` 取的是**新窗口**起点（`audit-throttle.ts:110-113` 先覆盖再返回），而不是发生抑制的窗口 | 排障时聚合行时间戳与 `suppressedCount` 所属窗口错位最多 60s；测试未断言该字段 | 返回覆盖前的 `windowStartSeconds`，或改名为 `aggregationRowWindowStart` 并新增 `suppressedWindowStart`；补一条断言 |
+| **R-5** | 信息 | query 键 `decodeURIComponent` 失败时回退原文（`audit-input.ts:86-96`），`?token%zz=secret` 因此不脱敏；与注释「宁可多脱敏」冲突 | 需客户端自己把凭据放在畸形键名下；实际泄露面很小，但属策略不一致 | 解码失败时也对原文（去分隔符/小写）做敏感判定，失败即脱敏 |
+| **R-6** | 低（覆盖缺口） | 新增的「enforce 受众拒绝 + 审计写失败 → 503」分支（`pep.ts:470-474`）无自动化用例；现有 RI-12 用例（`p17-rit-pep.test.mjs:341-362`）用的是**受众匹配**的 gateway token，其 503 来自 handler 的 `gateway.ts:743-760`。另：`RuntimeAudienceDenialAuditInput.expectedTenantId` 被两个调用点传入但入口从未使用（`pep.ts:271` 声明、正文无引用） | 代码语义经审阅正确（与旧路径等价：写失败 → 503），但回归保护缺失；死参数会让人误以为有租户交叉校验 | 补 1 条用例（failingPool + 受众不匹配 token → 503）；删除或实现 `expectedTenantId` |
+| **R-7** | 低（审计归属） | L3 关联不校验「会话属于该 token 的 node/主体」：`bindRuntimeSession` 只校验租户/资源/纪元/Grant/状态/租约，`delegatedBy` 仅在请求自报时比对；`market_session` 无 node 绑定字段（继承既有 I2「声明与路由绑定强度」） | 同租户同资源下，A 的拒绝行可能被归属到 B 的 ACTIVE 会话（仅审计归属，不授权、不放行） | 在契约 §11.7.1 明写该上限（「关联字段证明会话与 token 同租户同资源，不证明同一 node」）；或要求 `delegatedBy` 必填后再比对 |
+| **R-8** | 信息（治理口径） | ADR-0021 把 L3 标为「**已关闭**」、`post-p1-open-items.md` 把 O-1/O-5/O-6 标为 `FIXED`，均发生在 SEC 复评之前；`sec-g1-b-remediation-review.md` 的开发者增补则写「以 SEC 复评为准」 | 状态标签早于签核，容易被读成「已验收」 | 以本报告为关闭依据；状态建议写 `FIXED (SEC-reviewed 2026-12-01, 附残余 R-x)`；O-2 仍为「未做」 |
+| **R-9** | 信息 | 测试专用 API（`resetRuntimeAudienceDenialAuditThrottle` / `runtimeAudienceDenialAuditThrottleSize`）经 `runtime-identity/index.ts` 进入生产 barrel | 生产 handler 可清空限速状态（当前无调用点） | 用 `@internal` 注释隔离或从生产 barrel 移出 |
+| **R-10** | 信息 | 多副本各自限速（已记录于契约 §11.7.3）；`1024` 键上限的淘汰策略可被「大量主体」重置他人窗口（需大量合法 token） | 与 R-1 叠加时总上限 = 副本数 × 方法数 × 20 / 窗口 | 与 R-1 一并在卡里评估；契约已如实登记，无需新增 |
