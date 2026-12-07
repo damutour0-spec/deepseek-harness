@@ -74,11 +74,11 @@
 
 ## 4. 分支处理
 
-- 新建并推送 `integration/eaagp-20261207`：
-  - 合并提交 `8c7b3874ae9fc9e6b267618d01f22575432b6a82`（双方历史在此汇合）
-  - 分支 tip / 远端 `refs/heads/integration/eaagp-20261207` = **`6050ee1fbeeee8960bf6b3f1aaad01acb51cabee`**（本次记录与索引登记提交）
-  - push 结果：`* [new branch] integration/eaagp-20261207 -> integration/eaagp-20261207`，`ls-remote` 复核本地与远端 SHA 一致
-- **未推送**原分支 `docs/d-h-erp-ssh-rotation-runbook`：远端仍为 `8bc095af9b2c13817b48002ee602495ec37dc12f`（复核一致，未被本次操作改动）。其本地 4 个提交已包含在 integration 中；integration 是原分支 tip 的后代，若后续 Human 要求把远端原分支推进到 integration，可用 **fast-forward**（非强制、无历史重写）完成，本次不做。
+- 新建并推送 `integration/eaagp-20261207`（未 force、未 rebase）：
+  - 合并提交（稳定锚点，双方历史汇合点）：**`8c7b3874ae9fc9e6b267618d01f22575432b6a82`**
+  - 其后为文档提交（本记录与 Ops 索引登记，`6050ee1` 起）；每次 push 后以 `git ls-remote origin refs/heads/integration/eaagp-20261207` 复核，**远端 SHA 与本地 tip 一致**，均为 fast-forward 追加
+  - 本记录不内嵌自身提交 SHA（避免自引用失效）；分支 tip 以 `git rev-parse integration/eaagp-20261207` 为准
+- **未推送**原分支 `docs/d-h-erp-ssh-rotation-runbook`：远端仍为 `8bc095af9b2c13817b48002ee602495ec37dc12f`（`ls-remote` 复核一致，未被本次操作改动）。其本地 4 个提交已包含在 integration 中；integration 是原分支 tip 的后代，若后续 Human 要求把远端原分支推进到 integration，可用 **fast-forward**（非强制、无历史重写）完成，本次不做。
 - 合并后未删除任何分支、未改远端其他分支。
 
 ## 5. 残留与建议（不阻塞本次合并）
