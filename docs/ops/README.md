@@ -6,6 +6,15 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-07
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-07 | [integration-eaagp-20261207-merge-record.md](integration-eaagp-20261207-merge-record.md) | **`integration/eaagp-20261207` 分叉合并记录（MERGED / 0 冲突，未执行生产）**：`docs/d-h-erp-ssh-rotation-runbook` 合并前 ahead 4 / behind 4，merge-base `f0e89eb`；以 origin `8bc095a` 为第一父合入本地 `ec31392`（C1-B 三文档）与 GOV-ORCA 系列（`642ebba`/`6536f49`/`e0c3c29`/`8bc095a`），合并提交 `8c7b387`，双方 8 个提交全保留、无 force/rebase；核验关键文件在位、0 冲突标记、两侧 `git diff --check` 通过；`npm test` NOT RUN（代码零改动且隔离 worktree 未装依赖）；隔离 worktree 执行，主工作区与其他 Agent 未提交文件零改动 |
+| 2026-12-07 | [c1-b-shadow-observation-signoff.md](c1-b-shadow-observation-signoff.md) | **C1 授权 B：24h Shadow 观测指标与 enforce 签核清单（PREPARED / 观测未完成）**：`RUNTIME_IDENTITY_MODE` shadow→拟切 enforce 的连续 24h 窗口（不可拼接）；A 节点可用性 / B shadow 差异 / C 请求质量 / D 数据完整性四类指标与阈值；具名 Ops（刘国良）与 QA（黄国庆）职责分离、不得兼任同签；停止点与回滚；**未切 enforce、未改 `.env.prod`/`MARKET_*`/业务数据、只读采集** |
+| 2026-12-07 | [c1-b-t0-baseline-20261207.md](c1-b-t0-baseline-20261207.md) | **C1-B T0 基线采集（EXECUTED / 只读；A1 FAIL、B-1 待定性）**：治理面 `10.0.6.185` 采集态（shadow 生效、镜像/容器/healthz/迁移 70/digest 一致无漂移、`.env.prod` `35f68ed1…`/2885 B 未改）；24h 窗口节点离线 22.77h（心跳 437、在线段 1.23h）→ **A1 不通过**，T0 不能作为 enforce 判据起点；B-1 `mkt.session.list` 289 条 `DENY/NO_ROLE_ASSIGNMENT` 与 HTTP 200 并存，属自 11-19 的既有状态、非 T0 回归；C 类 N/A（0 业务调用/0 会话/0 resolve）；D 类通过；建议以节点复活整点重新起算并给出 T0+ 监控项；仅 SELECT 与 `docker logs` |
+| 2026-12-07 | [node-restore-node-win-1-card.md](node-restore-node-win-1-card.md) | **恢复 `node.win.1` 任务卡（PREPARED / 待测试机执行）**：治理面只读现状（`REGISTERED`、指纹 `C3:2B:8A…`、无心跳、`C:\eaagp` 不存在、`MfgDshNodeAgentResident` 指向实验室 `node-dsh-02` 且 2026-12-04 19:30 停止）；前置（p1-24 包 sha `9ba1b281…`、mTLS 证书须与指纹一致且**不得伪造**、连接参数、secrets 权限）；管理员 PowerShell 执行步骤、7 项验收、停止条件与回滚；需 Human 提供测试机/证书备份/窗口；**未执行** |
+
 ## Post-P1：2026-12-03
 
 | 日期 | 文档 | 内容 |
