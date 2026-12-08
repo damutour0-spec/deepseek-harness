@@ -1,6 +1,8 @@
 # RS-0 证据
 
 - 基线 SHA：`87d6fe7436d7a22f946e13afa0ec20394ceb92d1`。
+- 实施提交：`98d6cd1a0316984a24abaceb0cd56ec4923d2a25`。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/33 （目标 `feat/eaagp001-ontology-skill`）。
 - 日期：2026-12-08。
 - 本文件记录处置、前后对照、测试和负向用例。PASS 不是 ACCEPTED。
 
