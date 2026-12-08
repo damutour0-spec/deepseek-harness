@@ -18,7 +18,7 @@ import {
 import { auditAssetAllow } from './audit-service.js';
 import {
   actorOf, ASSET_ACTIONS, AssetRouteContext, assetDenialError, assetError, assetTenantScope, isAuditReader,
-  normalizeCanonicalKindFilter, normalizeStatusFilter, parseLimit, principalIdOf, requestIdOf, requireHumanActor,
+  normalizeCanonicalAssetKind, normalizeCanonicalKindFilter, normalizeStatusFilter, parseLimit, principalIdOf, requestIdOf, requireHumanActor,
 } from './identity.js';
 import { normalizeVersionLifecycleFilter } from './version-lifecycle.js';
 
@@ -71,7 +71,7 @@ export async function createAssetDefinition(pool: Pool, req: any): Promise<Recor
   if (typeof body.id !== 'string' || !body.id.trim() || typeof body.kind !== 'string' || !body.kind.trim() || typeof body.name !== 'string' || !body.name.trim()) {
     throw assetError(400, 'ASSET_FIELDS_REQUIRED', 'id/kind/name are required');
   }
-  const canonicalKind = normalizeCanonicalKindFilter(body.canonicalKind ?? body.kind);
+  const canonicalKind = normalizeCanonicalAssetKind(body.canonicalKind ?? body.kind);
   const tags = normalizeTags(body.tags);
   const source = normalizeSource(body.source);
   const license = normalizeLicense(body.license);
@@ -348,7 +348,7 @@ export async function patchAssetMetadata(pool: Pool, req: any): Promise<Record<s
     sets.push(`owner = ${add(body.owner === null ? null : String(body.owner).trim())}`);
     changed.push('owner');
   }
-  if (body.canonicalKind !== undefined) { sets.push(`canonical_kind = ${add(normalizeCanonicalKindFilter(body.canonicalKind))}`); changed.push('canonicalKind'); }
+  if (body.canonicalKind !== undefined) { sets.push(`canonical_kind = ${add(normalizeCanonicalAssetKind(body.canonicalKind))}`); changed.push('canonicalKind'); }
   if (body.status !== undefined) {
     const status = normalizeStatusFilter(body.status);
     if (!status) throw assetError(422, 'ASSET_STATUS_INVALID', 'status must be a non-empty string');

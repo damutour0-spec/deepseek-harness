@@ -1,6 +1,6 @@
 {
   "schemaVersion": "eaagp-cross-domain-joint-review-v1",
-  "executedAt": "2026-11-12T11:06:46+08:00",
+  "executedAt": "2026-12-08T15:50:39+08:00",
   "evidenceLevel": "MANAGER-DESIGN-CROSS-DOMAIN-REVIEW",
   "overallStatus": "DESIGN_ALIGNED",
   "closedForImplementation": false,
@@ -12,9 +12,9 @@
       "title": "Action 命名与唯一注册表",
       "status": "PASS",
       "actual": {
-        "registryActionCount": 171,
+        "registryActionCount": 188,
         "registrySchemaPresent": true,
-        "astActionCount": 38,
+        "astActionCount": 43,
         "astInvalid": [],
         "astUnregistered": [],
         "rbrActionCount": 29,
@@ -169,19 +169,19 @@
     }
   ],
   "inputSha256": {
-    ".tasks\\review\\EAAGP-001\\architecture-design-package.md": "5a9dfa7ee6d1f0197b67df2c5042e70f8f02776621d949dd66c538a4f2579794",
-    ".tasks\\review\\EAAGP-001\\adr-contract-drafts.md": "cb0555789e1976cbdaaa42e09a57fa5c7a8a6af04349abaa3dffda0319322f83",
-    ".tasks\\review\\EAAGP-001\\data-contracts.schema.json": "f41a542e89a3eaa3376ed597735d438d03a1cb150256f6ad35114761613860db",
-    ".tasks\\review\\EAAGP-002\\architecture-design-package.md": "60111665769015daeb33ad4908e34c268b4accb2eaa66258a116256a2771b8a8",
-    ".tasks\\review\\EAAGP-002\\data-structures.md": "4fc508c7dce64b2106e3d9a8ba3abc045c1256ff55b71066e93c30fc1ac3b649",
-    ".tasks\\review\\EAAGP-002\\data-contracts.schema.json": "b08c0b630687ae15506b37fb31e33a129889dfaad63246b79dcf6cb9b164280b",
+    ".tasks\\review\\EAAGP-001\\architecture-design-package.md": "8b2d6f2e0c867d55fa67a43cfd0ab8479105234e696c87d43ec3727e9b5d6307",
+    ".tasks\\review\\EAAGP-001\\adr-contract-drafts.md": "8a7ba79b8034a43bcfd5b14d872db282e85259472664385a28b39f872e134dbf",
+    ".tasks\\review\\EAAGP-001\\data-contracts.schema.json": "ae050b1ce78c12faf0ff864d81b1cf7012a33150ad13f2fef419750886dbd204",
+    ".tasks\\review\\EAAGP-002\\architecture-design-package.md": "e8f43f5007cb88c3f93c94d9eb8875079fef472beed6a509523a9b0e5a299ee3",
+    ".tasks\\review\\EAAGP-002\\data-structures.md": "d8e7cf87ad032e5844132a586344db5e404e7356b59e402293abd8d921546595",
+    ".tasks\\review\\EAAGP-002\\data-contracts.schema.json": "47f5749cd9e9cc3a28e5dfb598e2a1023e5fd2e2992306c8f6bb8090037ad45f",
     ".tasks\\review\\EAAGP-002\\data-examples.json": "5866e90524ec9485eb79babdf17c691e5ca1a7966936480dc5918102f6125391",
-    ".tasks\\review\\EAAGP-003\\permission-matrix.md": "d15a137e06107eeed58e11c05e03c56806c358da4f880aa2c50771e2a4149db9",
-    ".tasks\\review\\EAAGP-003\\data-structures.md": "acf2912352cec4184e25c83829e4b1ac3d2ad99062b40dd6be6e61d8ef6af0b6",
-    ".tasks\\review\\EAAGP-003\\data-contracts.schema.json": "6af27983bb1259b108a412e045622d82f67c088f41dda5a0c5d587962d14686d",
-    ".tasks\\review\\EAAGP-003\\human-decision-checklist.md": "c613c7f420c583a54bb2cc17dbad93beeb900c8e78f4d59b6438e2191088cad0",
+    ".tasks\\review\\EAAGP-003\\permission-matrix.md": "b02f583fc981586705cf449324f34c9e6bb0c5c3340b6f5277392eb3ea6bd126",
+    ".tasks\\review\\EAAGP-003\\data-structures.md": "a05aea6f63d909e2659485e6fb34a188bf2bc603f7f24862083e80d15a6dc71e",
+    ".tasks\\review\\EAAGP-003\\data-contracts.schema.json": "838484caa9b6f887cece17e32a92b069194ab661bbbe93cf4b8f39d62104e548",
+    ".tasks\\review\\EAAGP-003\\human-decision-checklist.md": "34bbb4b13c072867de091d1b98c318a9d75252ee6a00e0fd6de37d7138863707",
     ".tasks\\review\\EAAGP-003\\manager-design-acceptance-results.json": "71fa4b8de524b4ee47fabd1ac87bce4e8cfd8534fbe4ed144fa176644c56b75c",
-    ".tasks\\review\\cross-domain-implementation-sequence.json": "18b245383635809bae3cea8b7cbf3b7fc60f723f44283cfc59cd27eded78c242"
+    ".tasks\\review\\cross-domain-implementation-sequence.json": "ac7b40a376f251d352b1adc28272dc412b065cf53c982e0f8ebccbb9133a9e9a"
   },
   "notRun": [
     "production source/API/DB/Migration tests",

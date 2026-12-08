@@ -153,12 +153,12 @@
       "additionalProperties": false,
       "required": ["id","assetId","tenantId","version","revision","lifecycleStatus","contentDigest","frozenContent"],
       "properties": {
-        "id": {"type": "string", "pattern": "^av_"},
+        "id": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
         "assetId": {"type": "string", "pattern": "^asset_"},
         "tenantId": {"type": "string", "pattern": "^tenant_"},
-        "version": {"type": "integer", "minimum": 1},
+        "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
         "revision": {"type": "integer", "minimum": 1},
-        "canonicalKind": {"type": "string", "enum": ["skill","prompt","tool","schema","ontology","context"]},
+        "canonicalKind": {"type": "string", "enum": ["skill","tool","ontology","knowledge","preset","agent","dataProduct","schema","context"]},
         "lifecycleStatus": {"enum": ["ACTIVE","DEPRECATED"]},
         "contentDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "deprecatedAt": {"type": ["string","null"], "format": "date-time"},
@@ -172,7 +172,7 @@
       "required": ["id","versionId","ownerTenantId","granteeTenantId","actions","expiresAt","revokedAt"],
       "properties": {
         "id": {"type": "string", "pattern": "^grant_"},
-        "versionId": {"type": "string", "pattern": "^av_"},
+        "versionId": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
         "ownerTenantId": {"type": "string", "pattern": "^tenant_"},
         "granteeTenantId": {"type": "string", "pattern": "^tenant_"},
         "actions": {
@@ -192,7 +192,7 @@
       "properties": {
         "id": {"type": "string", "pattern": "^var_"},
         "assetId": {"type": "string", "pattern": "^asset_"},
-        "parentVersionId": {"type": "string", "pattern": "^av_"},
+        "parentVersionId": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
         "kind": {"type": "string", "enum": ["skill","prompt"]},
         "revision": {"type": "integer", "minimum": 1},
         "parentDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
@@ -231,7 +231,7 @@
       "required": ["analysisId","rootVersionId","snapshotAt","dependencySnapshotDigest","partial","truncated","safeToProceed"],
       "properties": {
         "analysisId": {"type": "string", "pattern": "^impact_"},
-        "rootVersionId": {"type": "string", "pattern": "^av_"},
+        "rootVersionId": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
         "snapshotAt": {"type": "string", "format": "date-time"},
         "dependencySnapshotDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
         "partial": {"type": "boolean"},
@@ -245,7 +245,7 @@
       "additionalProperties": false,
       "required": ["ownerVersionId","closureSnapshotId","closureSchemaVersion","resolvedAt","dependencyDigest","closureDigest","knowledgeSnapshots","compatibilityResults","aclDecisions","nodes","edges","algorithmVersion","partial","truncated"],
       "properties": {
-        "ownerVersionId": {"type": "string", "pattern": "^av_"},
+        "ownerVersionId": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
         "closureSnapshotId": {"type": "string", "pattern": "^dcs_"},
         "closureSchemaVersion": {"type": "string", "const": "closure-v1"},
         "resolvedAt": {"type": "string", "format": "date-time"},

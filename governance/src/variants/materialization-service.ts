@@ -108,8 +108,10 @@ export async function materializeVariant(pool: Pool, req: any, deps: Materialize
   const parentSchema = isPlainObject(parent.schema) ? parent.schema : {};
   const mergedSchema = deepMerge(parentSchema, overlay);
   const actor = req?.auth?.userId ?? 'dev';
-  const versionLabel = typeof body.version === 'string' && body.version.trim() ? body.version.trim() : `mat-${key.slice('sha256:'.length, 'sha256:'.length + 16)}`;
-  if (/^(latest|stable)$/i.test(versionLabel)) throw assetError(400, 'IMMUTABLE_VERSION_REQUIRED', 'an explicit immutable version is required');
+  const requestedVersion = typeof body.version === 'string' ? body.version.trim() : '';
+  if (!requestedVersion || /^(latest|stable)$/i.test(requestedVersion)) throw assetError(400, 'IMMUTABLE_VERSION_REQUIRED', 'an explicit immutable version is required');
+  if (!/^\d+\.\d+\.\d+$/.test(requestedVersion)) throw assetError(400, 'VERSION_NOT_SEMVER', 'new versions must match ^\\d+\\.\\d+\\.\\d+$');
+  const versionLabel = requestedVersion;
 
   let lastError: any = null;
   for (let attempt = 0; attempt < 6; attempt += 1) {

@@ -3,15 +3,15 @@
   "taskId": "EAAGP-001",
   "domain": "数字资产中心",
   "evidenceLevel": "DESIGN-E0",
-  "executedAt": "2026-11-16T12:56:36+08:00",
-  "durationMs": 15.125,
-  "workingDirectory": "E:\\work\\deepseek harness",
+  "executedAt": "2026-12-08T15:50:38+08:00",
+  "durationMs": 28.844,
+  "workingDirectory": "C:\\Users\\刘国良\\orca\\workspaces\\deepseek harness\\rs-0-contract",
   "command": "python .tasks/review/validation/run_validation.py --domain EAAGP-001",
   "python": "3.15.1",
   "scriptSha256": {
-    "common.py": "cfe4ea30f7e4912e44f595f15f405a6b1d17228fd472adadf56ec8e066f1899e",
-    "run_validation.py": "6e7403e260763d14c80e14902d2ed2a52188f8225b3d40a9173feef1908b04db",
-    "ast_scenarios.py": "ae6cadc5663a852b2ce65f50f40e9d731a62770768cfe0045bf82f28e56c1e3b"
+    "common.py": "3379ff286e7487ec836b5da35e4b9c60527abb6475e0342bea0c24983484af15",
+    "run_validation.py": "fd19196d85d71fdcd199a8152ee617084a1db7ea98ba280a411df33b10cb60a7",
+    "ast_scenarios.py": "197bb255ffb8f7f77c73bce9ae13b97aed297ed2b200be5355707264176ccfca"
   },
   "overallStatus": "PASS",
   "schemaChecks": [

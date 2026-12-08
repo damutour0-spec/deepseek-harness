@@ -96,11 +96,11 @@ S3 与 S4／S5 的集成顺序可由 Manager 调整，但若 S3 先实施，只�
 
 ### Demo 脚本
 
-1. **准备夹具**：运行 `scripts/fixtures/seed-asset-catalog.ts`，创建 tenant-A/tenant-B 各 3 个资产，tenant-A 用户 1 拥有全部，tenant-B 用户 2 拥有 1 个
-2. **目录无泄露**：以 tenant-B 用户 2 登录，访问 `/assets`，仅看到自己拥有的 1 个资产，API 响应 `totalCount: 1`
-3. **共享后可见**：tenant-A 用户 1 创建 ShareGrant 授予 tenant-B 用户 2 `ast.version.read` 权限，tenant-B 用户 2 刷新目录看到 2 个资产
-4. **撤权即生效**：撤销 ShareGrant，tenant-B 用户 2 下一次请求返回 403，响应体包含 `requestId` 和 `decisionId`
-5. **审计可查**：tenant-A 用户 1 访问 `/audit?assetId=xxx`，看到共享、撤权、读取拒绝事件
+1. **准备夹具**：运行 `scripts/fixtures/seed-asset-catalog.ts`，创建 tenant_A/tenant_B 各 3 个资产，tenant_A 用户 1 拥有全部，tenant_B 用户 2 拥有 1 个
+2. **目录无泄露**：以 tenant_B 用户 2 登录，访问 `/assets`，仅看到自己拥有的 1 个资产，API 响应 `totalCount: 1`
+3. **共享后可见**：tenant_A 用户 1 创建 ShareGrant 授予 tenant_B 用户 2 `ast.version.read` 权限，tenant_B 用户 2 刷新目录看到 2 个资产
+4. **撤权即生效**：撤销 ShareGrant，tenant_B 用户 2 下一次请求返回 403，响应体包含 `requestId` 和 `decisionId`
+5. **审计可查**：tenant_A 用户 1 访问 `/audit?assetId=xxx`，看到共享、撤权、读取拒绝事件
 6. **PDP 故障**：模拟 EAAGP-003 PDP 不可用，所有跨租户请求返回 403（fail-closed），同租户请求正常
 
 ### 依赖与共享文件顺序
@@ -174,11 +174,11 @@ AC-AUTH／AC-CAT 用例通过；跨租户和敏感原文无泄露；共享策略
 
 ### Demo 脚本
 
-1. **准备夹具**：创建 tenant-A 用户 1 的 Draft，初始 revision=1
+1. **准备夹具**：创建 tenant_A 用户 1 的 Draft，初始 revision=1
 2. **并发编辑冲突**：两个浏览器标签页同时打开 Draft，标签页 A 保存 revision=2，标签页 B 保存时返回 409 Conflict，响应体包含当前 revision=2
-3. **冻结幂等**：标签页 A 点击冻结，Idempotency-Key=`freeze-draft-xxx`，返回 versionId=`av_001`，contentDigest=`sha256:abc...`；重复点击返回同一 versionId
-4. **不可变验证**：直接 SQL 尝试 UPDATE AssetVersionContent SET content='...' WHERE versionId='av_001'，触发器拒绝并抛出错误
-5. **版本废弃**：将 `av_001` 标记为 deprecated，replacedBy=`av_002`；新组包请求引用 `av_001` 被拒，历史组包仍可读取 digest
+3. **冻结幂等**：标签页 A 点击冻结，Idempotency-Key=`freeze-draft-xxx`，返回 versionId=`asset_A@1.0.0`，contentDigest=`sha256:abc...`；重复点击返回同一 versionId
+4. **不可变验证**：直接 SQL 尝试 UPDATE AssetVersionContent SET content='...' WHERE versionId='asset_A@1.0.0'，触发器拒绝并抛出错误
+5. **版本废弃**：将 `asset_A@1.0.0` 标记为 deprecated，replacedBy=`asset_A@1.1.0`；新组包请求引用 `asset_A@1.0.0` 被拒，历史组包仍可读取 digest
 6. **评估分离**：冻结后自动生成 Evaluation 记录，包含 validationId、compatibleWith、evaluatedAt；评估可独立更新不影响版本 content
 
 ### 依赖与共享文件顺序
@@ -438,7 +438,7 @@ AC-TOOL／AC-CONNECTOR／AC-SECRET 和 E2 真实消费通过后才声明完整�
 - **Service**：same-asset／kind／权限校验、canonical overlay、mergeRules、三方 merge、确定性 materializer。
 - **DB／Migration**：VariantRevision／Conflict／Materialization、same-asset 约束、kind CHECK、唯一物化键、历史非法 Variant 隔离报告。
 - **权限**：createVariant／editVariant／rebase／materialize；共享 parent 不授予修改原资产；冲突响应按字段权限脱敏。
-- **测试**：跨 asset、Tool 派生、跨租户无共享、禁覆盖安全字段、并发编辑／rebase、三方冲突、重复和并发物化、materializerVersion 变化。
+- **测试**：跨 asset、跨租户无共享、禁覆盖安全字段、并发编辑／rebase、三方冲突、重复和并发物化、materializerVersion 变化。Tool 派生改标二期，不作为一期验收，不扩大 `variant.kind`。
 - **文档／Demo**：两个用户编辑同一 Variant，旧 revision 被拒；解决冲突后重复物化只返回一个 outputVersionId。
 
 ### 精确文件边界
@@ -482,15 +482,15 @@ AC-TOOL／AC-CONNECTOR／AC-SECRET 和 E2 真实消费通过后才声明完整�
 
 ### Demo 脚本
 
-1. **准备夹具**：创建 asset-A versionId=`av_001`，parentDigest=`sha256:parent...`
-2. **创建 Variant**：用户 1 对 asset-A 创建 Variant，`{parentVersionId: 'av_001', overlay: {fieldX: 'value1'}, allowedFields: ['fieldX']}`，返回 variantId=`var_001`，revision=1
+1. **准备夹具**：创建 asset_A versionId=`asset_A@1.0.0`，parentDigest=`sha256:parent...`
+2. **创建 Variant**：用户 1 对 asset_A 创建 Variant，`{parentVersionId: 'asset_A@1.0.0', overlay: {fieldX: 'value1'}, allowedFields: ['fieldX']}`，返回 variantId=`var_001`，revision=1
 3. **并发编辑冲突**：用户 2 同时编辑 var_001，提交 `{revision: 1, overlay: {fieldX: 'value2'}}`；系统检测到 revision 冲突，返回 409 并附带当前 revision=2
-4. **三方 Rebase**：用户 1 解决冲突，调用 `/variants/var_001/rebase`，系统执行三方 merge（base=av_001，theirs=user2 changes，ours=user1 changes），生成 conflict resolution 记录
+4. **三方 Rebase**：用户 1 解决冲突，调用 `/variants/var_001/rebase`，系统执行三方 merge（base=asset_A@1.0.0，theirs=user2 changes，ours=user1 changes），生成 conflict resolution 记录
 5. **字段白名单**：尝试 overlay 修改非白名单字段 `{fieldY: '...'}`，API 返回 400 `{error: 'field not in whitelist', allowedFields: ['fieldX']}`
-6. **确定性物化**：调用 `/variants/var_001/materialize`，计算 materializationKey=`SHA-256(tenantId + parentDigest + variantRevision + canonicalOverlay + mergeRules + materializerVersion)`，返回 outputVersionId=`av_002`
-7. **幂等验证**：重复调用同一 materialize 请求（相同 materializationKey），返回同一 outputVersionId=`av_002`，不创建新版本
+6. **确定性物化**：调用 `/variants/var_001/materialize`，计算 materializationKey=`SHA-256(tenantId + parentDigest + variantRevision + canonicalOverlay + mergeRules + materializerVersion)`，返回 outputVersionId=`asset_A@1.1.0`
+7. **幂等验证**：重复调用同一 materialize 请求（相同 materializationKey），返回同一 outputVersionId=`asset_A@1.1.0`，不创建新版本
 8. **并发物化**：两个请求同时调用 materialize（相同输入），数据库唯一唯一约束保证只创建一个 Material记录，第二个请求请求等待后返回同一结果
-9. **materializerVersion 变化**：升级 materializer 版本（v1.0→v1.1），相同 overlay 产生不同 materializationKey，物化生成新版本 av_003（与 av_002 不同）
+9. **materializerVersion 变化**：升级 materializer 版本（v1.0→v1.1），相同 overlay 产生不同 materializationKey，物化生成新版本 asset_A@1.2.0（与 asset_A@1.1.0 不同）
 
 ### 依赖与共享文件顺序
 
@@ -761,7 +761,7 @@ AC-CANDIDATE／AC-STUDIO-CONCURRENCY／权限与交接测试通过；真实来�
 - **C-4**：保持 `^tenant_` / `^asset_`。Demo 里的 `tenant-A` / `asset-A` 不能当夹具。
 - **C-5**：资产 canonicalKind 为 `skill`、`tool`、`ontology`、`knowledge`、`preset`、`agent`、`dataProduct`、`schema`、`context`。`prompt` 只属于 variant。
 - **C-6**：`variant.kind` 保持 `skill`/`prompt`。Tool 派生不进入一期验收。
-- **C-7**：注册表是 `aliases-v2`，`ast.*` 44 条。`architecture-design-package.md:295` 的 `aliases-v1` 被本节取代。
+- **C-7**：注册表是 `aliases-v2`。条数以 `action-registry.json` 与架构文 `rs0-registry-citation` 的机读对照为准（188 条动作，其中 `ast.*` 49 条）。`architecture-design-package.md:295` 的 `aliases-v1` 保留为历史句子，不改写。
 - **C-9 / C-10**：003 的 12 字段 Principal 与 Decision 是唯一请求对象。闭包契约的 `principalSchema` 是 `principalSummary` 投影，`authority.decisionSchema` 是 `decisionSummary` 投影。`aclDecisions` 是另一投影 `$defs.aclDecision`，必填 `versionId`、`action`、`effect`、`reasonCode`、`decisionId`。这些投影都不能提交给 PEP。
 - **A-1**：共享申请只允许 `ast.version.read` 与 `ast.content.read`。`ui-preview.md` 第 91、119、121 行的四动作与 `asset.<noun>.<verb>` 被本节取代。UI 只展示可申请动作；API schema 拒绝超范围动作；PEP 独立校验。UI 隐藏不是安全措施。API 校验不能替代 PEP。
 - **A-4**：DRAFT-ARC-01～10 保持 OPEN。转正或归档由 Human 裁定。03T、05、10 的 S3 部分转正前需要 SEC-03 字段，本单不补、不代决。
