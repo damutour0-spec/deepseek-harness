@@ -3,6 +3,7 @@
 - 角色：Full-stack Developer
 - 日期：2026-12-08
 - 基线：`feat/eaagp001-ontology-skill` @ `87d6fe7436d7a22f946e13afa0ec20394ceb92d1`
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/32
 - 状态：IMPLEMENTED。不是 VERIFIED，不是 ACCEPTED。测试通过不是 Human 验收。
 - 目标：用测试锁住已经对齐的 U-01、U-02、U-05 L1、U-07，防止后续切片再引入第二套协议。
 

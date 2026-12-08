@@ -2,6 +2,8 @@
 
 - 日期：2026-12-08
 - 基线 SHA：`87d6fe7436d7a22f946e13afa0ec20394ceb92d1`（`feat/eaagp001-ontology-skill`，PR #13 合并）
+- 本片提交：`8d0c6972cda75bdc98c04071ba922f2a1b2a6028`
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/32
 - 工作分支在该提交上快进后再加本片测试。本片开始时工作区停在祖先 `1824527`；`idempotency.ts`、`v1.ts`、`approvals.ts`、`asset-production.ts` 与 `87d6fe7` 无差异。最终测试在快进后的树上重跑。
 - 产品行为：未改。没有修改钩子、路由注册或迁移。
 
