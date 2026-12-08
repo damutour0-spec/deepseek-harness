@@ -1,52 +1,138 @@
-# B-1 部署前见证人签署单（C-6 / C-5）
+# B-1 开窗见证人 / QA / SEC 签署单（W-0…W-9）
 
-- 变更：B-1 节点会话发现专用路由 + policy + 节点切换 `SESSION_PENDING_ROUTE=nodes`
-- 窗口：2026-12-09 14:00–15:30 CST
-- 执行人：刘国良（00002018）
-- 见证人：**黄国庆（00001509）**
-- 性质：**开窗前准备就绪确认**，不是执行结果；签后 C-6 闭合
-- 签署方式：本人勾选 + 签名/工号/时间；或企业微信书面确认（截图/邮件）
-- 禁止：代签、未核对即签
+- 变更编号：**`B-1-DEPLOY-20261208-01`**
+- 目标窗口：**2026-12-09（周三）14:00–15:30 CST**；24h 观测至 `T_switch`+24h（预计 12-10 14:50–15:00 CST），收窗签核 12-10 15:30 CST
+- 执行人：刘国良（`00002018`）
+- 见证人（第二人）：黄国庆（`00001509`）
+- 具名 QA：**待指定**（本单不代填）
+- 具名 SEC：**待指定**（本单不代填）
+- 本单状态：**`PREPARED / PENDING SIGNATURE`** —— 只做**开窗前就绪确认**（对应 SEC/QA 复核条件 **C-6**，兼 C-5/C-9 证据核对），**不是执行结果、不是生产准入、不构成开窗决定**
+- 对应条件：[`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) §7 **C-6**（具名见证人书面确认 + 具名 QA/SEC 指定）、**C-5**（LAB R1+R3 演练）、**C-9**（企业 CA 只读连通）
+- 签署规则：本人逐项勾选 + 手写签名/工号/时间，或企业微信书面确认（截图/邮件附后）；**禁止代签、禁止未核对即签、禁止预填“PASS/已核对”**
 
-## 核对项（逐项勾选）
+> **编号说明**：本单 **W-0…W-9 是“开窗前就绪”编号**，供 C-6 签署使用；与 [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) §8 的**窗口内**见证项（同编号 W-0…W-9）以及部署包 §12.3 的 W-1…W-7 **不是同一组**。窗口内见证按部署包 §12.3 / SEC 复核 §8 在窗口当日另行逐项签署，不并入本单，也不因本单签署而视为已完成。
 
-| # | 核对项 | 期望/证据 | 确认 |
-|---|---|---|---|
-| W-0 | 范围与边界 | 仅 B-1；不改 MARKET_*；AUTHZ_PEP_MODE 保持 shadow | [ ] |
-| W-1 | R 冻结 | tag `b1-r-0235596` → `0235596`；archive `bfeea409…` | [ ] |
-| W-2 | 部署包口径 | V9 human=403；V10=NO_MATCHING_POLICY；T_switch 唯一；日志判据已修 | [ ] |
-| W-3 | policy SQL | sha `ba4b2dd8…dd29`；唯一行 `node.win.1 / market-session:* / mkt.session.read / allow`；幂等；禁 market:*；selftest 13/13 | [ ] |
-| W-4 | 节点包 | `eaagp-node-pkg-1.0.0-p1-25-b1.zip` sha `da353ff1…67ccb`；verify 15/15；HTTP 200 | [ ] |
-| W-5 | 企业 CA 连通 | node.win.1 探针 PASS：HTTP 200、TLSv1.3、client cert SENT/AUTHORIZED=true、ERROR none | [ ] |
-| W-6 | 回滚演练 | C-5 LAB：R1 163ms、R3 4.385s、healthz 恢复、逐字节恢复 | [ ] |
-| W-7 | 备份/回滚 | B0 备份、旧镜像 `055be0b3…`、R1–R4 步骤、停止点 S0–S9 | [ ] |
-| W-8 | 证据完整性 | `docs/ops/evidence/b-1-*`、SHA256SUMS 校验通过 | [ ] |
-| W-9 | 窗口前未变更 | 未部署、未写库、未改 env/compose、未切节点 | [ ] |
+## 1. 使用说明
 
-## 见证人结论
-- [ ] 同意：以上准备就绪，允许按 2026-12-09 14:00 窗口执行
-- [ ] 不同意/保留意见（请写明）：
+1. 见证人**独立打开每项“证据路径”原文核对**（只读命令或原始输出），不得仅凭本表文字签署；
+2. “实际”列是 **2026-12-08 归档时点的事实**（含 `NOT RUN`），发现与证据不符 → **不签**，写保留意见并交 Human；
+3. QA / SEC 分别按 §4 / §5 签署；具名 QA/SEC 未指定前，**C-6 保持 OPEN**；
+4. 签署完成后由 Ops 归档到 `docs/ops/evidence/`，并在 [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) 登记 C-6 闭合；
+5. 本单**所有签名与时间栏留空**；本文件由 Agent 生成，**不代签**。
 
-见证人签名：____________________  
-工号：00001509  
-日期/时间：____________________  
-企业微信确认附件：____________________
+## 2. 开窗前就绪确认（W-0…W-9）
 
-## 签署状态（2026-12-08 14:40 CST）
+| ID | 确认项 | 期望（判据） | 实际（2026-12-08 归档时点，含 `NOT RUN`） | 证据路径 | 确认 |
+|---|---|---|---|---|---|
+| **W-0** | 范围与边界 | 仅 B-1 路由 / 单行 policy / 节点切换；不改 `MARKET_*`、`RIT*`、`AUTH_DISABLED`、`RUNTIME_IDENTITY_MODE`；`AUTHZ_PEP_MODE` 保持未设（shadow）；不改 schema、不删审计 | 部署包 §1.2 已固定 7 项“不做”；`AUTHZ_PEP_MODE` 生产未设；`RUNTIME_IDENTITY_MODE=enforce` 为 C1 既有、本窗口不动；未部署 / 未写库 / 未改 env·compose | [`b-1-deploy-package.md`](b-1-deploy-package.md) §0、§1.2；[`c1-enforce-change-record-20261208.md`](c1-enforce-change-record-20261208.md) | ☐ |
+| **W-1** | `R` 冻结 | annotated tag `b1-r-0235596` → `0235596`；`git archive` sha256 `bfeea409…b62f04` / **10,280,960 B**；`R:governance` tree `6a875d6d…`；`R` 非工作分支 HEAD 祖先，构建必须用 tag/archive | tag 对象 `350cf99a…2bbf`、peel `0235596…e953` 均在 origin；archive 复算 sha/字节数与文档一致；tree 一致；policy SQL sha 未变 | [`evidence/b-1-c9-enterprise-probe-20261208/tag-freeze.txt`](evidence/b-1-c9-enterprise-probe-20261208/tag-freeze.txt)、[`c7-freeze-recompute.txt`](evidence/b-1-c9-enterprise-probe-20261208/c7-freeze-recompute.txt)；状态文档 §2 | ☐ |
+| **W-2** | 部署包口径 | V9 human legacy = **403 `NODE_IDENTITY_REQUIRED`**（另有 V9b human 真实读路径期望 200）；V10 / §3.3 理由码 = **`NO_MATCHING_POLICY`**；`T_switch` = N7 首个节点轮询 `PERMIT`（唯一定义）；日志判据 = `会话清单拉取失败` / `list pending sessions failed`；O4 计 `"statusCode":503` | F-1…F-4 修正已按 SEC/QA `CONDITIONAL` 复核落地（2026-12-08 文档修订）；SQL 文件未改（`ba4b2dd8…dd29`） | [`b-1-deploy-package.md`](b-1-deploy-package.md) §9.2 / §10 / §16；[`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) §2.4 | ☐ |
+| **W-3** | policy SQL | sha256 `ba4b2dd8…dd29`；唯一目标行 `node.win.1 / market-session:* / mkt.session.read / data_scope NULL / allow`；二次 apply = no-op；禁 `market:*` / `*` / deny；`action='*'` 或其他 action 的 node allow 前置 = 0 行；selftest 13/13 | sha 与文档一致（未变）；本地 embedded PG selftest **13/13 PASS**；**生产未 apply（`NOT RUN`）** | [`evidence/b-1-policy-sql-20261208/README.md`](evidence/b-1-policy-sql-20261208/README.md)；[`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql) | ☐ |
+| **W-4** | 节点包 | `eaagp-node-pkg-1.0.0-p1-25-b1.zip` sha256 `da353ff1…67ccb` / **207,318 B**；`verify-node-pkg` 15/15；发布 URL HTTP 200；**未部署节点** | 已构建 / 校验 / 发布（下载体与已安装文件逐字节一致）；生产节点仍 `1.0.0-p1-24`；`RESIDENT_CONFIG` 实际路径 **`NOT RUN`** | [`evidence/b-1-node-pkg-20261208/README.md`](evidence/b-1-node-pkg-20261208/README.md) | ☐ |
+| **W-5** | 企业 CA 只读连通（C-9） | `node.win.1` 探针 PASS：HTTP **200** / TLSv1.3 / `CLIENT_CERT_SENT=true` / `CLIENT_CERT_AUTHORIZED=true` / ERROR none / RESULT PASS | 2026-12-08 实测符合（ELAPSED **90 ms**）；`CIPHER` / `PEER` / `URL` 值未随摘要提供，**待见证人从原始输出补录**；本会话未复跑 | [`evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)（+ 同目录 `README.md`） | ☐ |
+| **W-6** | LAB 回滚演练（C-5） | R1 `resident.env` nodes→legacy 完成（配置+进程+行为）；R3 镜像回切 healthz 200 / 节点路由 403→404；记录耗时；源码恢复或登记漂移 | R1 **163.83 ms**（配置逐字节恢复）；R3 **4.385 s**（healthz 200）；源码恢复 **303.10 ms**、清单一致；**生产 R1/R2/R3 `NOT RUN`** | [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md)；[`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)（`SHA256SUMS` 29/29 OK） | ☐ |
+| **W-7** | 备份 / 回滚 / 停止点 | B0 五类齐备（旧镜像、dump+sha、policy 快照、env/compose sha、节点备份 + `RESIDENT_CONFIG` 路径）；R1–R4 就绪；S0–S9 停止点明确 | 命令 / 停止点已在部署包固定；**B0 未执行**（开窗第一步）；生产回滚未演练；基线期望：镜像 `055be0b3…`、env `b64e2353…efb688`、compose `e9bb19f5…6e38` | [`b-1-deploy-package.md`](b-1-deploy-package.md) §4 / §11 / §12.4 | ☐ |
+| **W-8** | 证据完整性 | 各证据目录可追溯、无 secret；带 `SHA256SUMS` 的目录 `sha256sum -c` 全 OK；README 写明“非生产验收”边界 | LAB 演练 `SHA256SUMS` **29/29 OK**；C-9 探针目录本次新增 `SHA256SUMS`（归档后复算）；节点包 / SQL 目录以 README 记录 sha 为准（无 `SHA256SUMS`）；未见私钥 / 令牌入库 | [`evidence/b-1-lab-drill-20261209/SHA256SUMS`](evidence/b-1-lab-drill-20261209/SHA256SUMS)；[`evidence/b-1-c9-enterprise-probe-20261208/SHA256SUMS`](evidence/b-1-c9-enterprise-probe-20261208/SHA256SUMS) | ☐ |
+| **W-9** | 窗口前未变更 | 未部署治理面/节点、未写库、未改 env/compose、未切 `SESSION_PENDING_ROUTE`；生产交互仅限已授权只读查询/静态发布 | 未部署、未跑 SQL、未改 env/compose、未重启、未切节点；2026-12-08 生产交互仅：工具静态文件发布（C-8/C-9）与 `node.win.1` 只读 `GET /healthz`（C-9） | [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) §1 / §5；[`evidence/b-1-node-pkg-20261208/README.md`](evidence/b-1-node-pkg-20261208/README.md) §6 | ☐ |
 
-- Human（li）于 2026-12-08 14:40 转达：**已与黄国庆（00001509）逐项确认 W-0…W-9，黄国庆同意 2026-12-09 14:00 窗口**。
-- 记录方式：**Human 转达确认（attested relay）**；正式签名/企业微信截图作为附件补入本单。
-- C-6 状态：**CLOSED（Human-attested relay）**；C-5 见证签署同步记录。
-- 约束：若窗口当天 W-9（状态未变）不成立，见证人需重新确认；本记录不替代 QA/SEC 复核或生产准入。
+> “实际”列中的 `NOT RUN` 是**如实记录**，不是扣分项：C-5/C-9 的生产侧连通与生产回滚本来就只能在窗口内/窗口前单独执行。任何一项若与证据不符，见证人应拒绝签署。
 
+## 3. 签署栏（全部留空，由本人填写）
 
-## 关联证据
-- `docs/ops/b-1-deploy-package.md`
-- `deploy/b-1-apply-policy.sql`、`deploy/b-1-policy-selftest.mjs`
-- `docs/ops/evidence/b-1-node-pkg-20261208/`
-- `docs/ops/evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt`
-- `docs/ops/b-1-lab-drill-20261209.md`
+### 3.1 执行人
 
-## 备注
-- 本签署不替代 QA/SEC 复核，也不构成生产准入；AC7/AC8 生产验收仍在窗口后。
-- 若窗口当天状态变化，W-9 需重新确认。
+```
+执行人：刘国良（00002018）
+
+签名：__________________________    时间：__________________（CST）
+```
+
+### 3.2 见证人（第二人）
+
+```
+见证人：黄国庆（00001509）
+
+本人已独立核对上述 W-0…W-9（逐项打开证据原文/执行只读命令），确认：
+  ☐ W-0   ☐ W-1   ☐ W-2   ☐ W-3   ☐ W-4
+  ☐ W-5   ☐ W-6   ☐ W-7   ☐ W-8   ☐ W-9
+
+结论：
+  ☐ 同意上述就绪事实（不构成开窗决定；开窗仍以 C-1…C-9 全部闭合为准）
+  ☐ 不同意 / 保留意见（请写明）：____________________________________________
+
+签名：__________________________    工号：00001509    时间：__________________（CST）
+企业微信书面确认附件：__________________________
+```
+
+### 3.3 QA（具名，待指定）
+
+| ID | 期望（判据） | 实际（归档时点） | 证据路径 | 确认 |
+|---|---|---|---|---|
+| **QA-1** | 独立复算 **V1–V15 + O1–O8**；确认 V8 与生产 AC7-08/09 保持 `NOT RUN`，未写成 PASS | 生产矩阵 / 24h 数据在窗口内才产生，当前 **`NOT RUN`**；开窗前仅能核对矩阵口径与 LAB 基线 | [`b-1-deploy-package.md`](b-1-deploy-package.md) §9 / §10；[`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) §8 | ☐ |
+| **QA-2** | 确认 F-1…F-4 修正已生效（文档 diff），24h 起算点唯一可复现 | 文档层已修（部署包 2026-12-08 修订）；`T_switch` 起算点窗口内产生，当前不存在 | [`b-1-deploy-package.md`](b-1-deploy-package.md) §16 第 2 行；SEC/QA 复核 §2.4 | ☐ |
+
+```
+具名 QA：______________________（工号 ____________）
+
+签名：__________________________    时间：__________________（CST）
+
+备注：QA-1 的生产复算只能窗口内/收窗时完成；本栏签署不视为 V1–V15 / O1–O8 已完成。
+```
+
+### 3.4 SEC（具名，待指定）
+
+| ID | 期望（判据） | 实际（归档时点） | 证据路径 | 确认 |
+|---|---|---|---|---|
+| **SEC-1** | 接受“直写 policy 无 API 审计”的补偿口径（§4.5 + W-2/W-9）；确认这是受控 DB 变更，**不是无审计静默授权** | 待 SEC 书面口径；代理复核报告已给出口径建议（非具名签署） | [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) §4.5 / §8 | ☐ |
+| **SEC-2** | 接受 F1 行为收紧的残余风险 + `market-session:*` 精确语义（§5.4）；确认本窗口**不含** `AUTHZ_PEP_MODE=enforce` | 待 SEC 书面口径；`AUTHZ_PEP_MODE` 生产实际仍未设 | [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) §5.4 / §8；[`b-1-deploy-package.md`](b-1-deploy-package.md) §0 | ☐ |
+
+```
+具名 SEC：______________________（工号 ____________）
+
+签名：__________________________    时间：__________________（CST）
+
+书面口径附件：__________________________
+```
+
+### 3.5 Human（窗口 / 回滚批准）
+
+```
+Human（批准 2026-12-09 窗口与回滚授权）：
+
+签名：__________________________    时间：__________________（CST）
+```
+
+### 3.6 签署状态汇总
+
+| 角色 | 具名人 | 状态 |
+|---|---|---|
+| 执行人 | 刘国良（`00002018`） | **待签** |
+| 见证人 | 黄国庆（`00001509`） | **待签**（C-6） |
+| QA | 待指定 | **未指定 / 待签**（C-6） |
+| SEC | 待指定 | **未指定 / 待签**（C-6） |
+| Human | Human | **待批** |
+
+## 4. 关联证据
+
+- 部署包：[`b-1-deploy-package.md`](b-1-deploy-package.md)（§2.3 源码指纹、§4 B0、§6 policy、§9 矩阵、§11 回滚、§12 见证/停止点、§13 证据清单）
+- SEC/QA 复核与条件：[`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) §7（C-1…C-9）、§8（W-0…W-9 / QA / SEC）
+- C-6 / C-7 / C-9 状态：[`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md)
+- LAB 演练：[`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md) + [`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)
+- 节点包：[`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md)
+- policy SQL 自测：[`evidence/b-1-policy-sql-20261208/`](evidence/b-1-policy-sql-20261208/README.md)
+- 企业 CA 探针：[`evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)
+- 脚本：[`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql)、[`deploy/b-1-enterprise-ca-probe.mjs`](../../deploy/b-1-enterprise-ca-probe.mjs)
+
+## 5. 边界（必须保留）
+
+- 本单**不替代** QA 独立复算与 SEC 书面结论；**不构成**生产准入（仍 `NOT ADMITTED`）、不等于 AC7/AC8 验收通过。
+- 本单签署只确认“开窗前就绪事实”，**不改变**任何 `NOT RUN`：生产 V1–V15、O1–O8、生产 R1–R4、生产 AC7-08/09、CRL/OCSP/代理终止等仍未执行。
+- 企业 CA 只读连通（C-9）是**单次只读 `GET /healthz`** 的结果；`CIPHER` / `PEER` / `URL` 值待补录，不得以推测值填入。
+- 若窗口当天状态变化（源、policy、节点包、env、证据哈希任一变化），W-1/W-3/W-4/W-8/W-9 必须**重新核对并重新签署**。
+
+## 6. 变更记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-12-08 | 初版草案（见证人开窗前清单，`4a25f23`） |
+| 2026-12-08 | 本版：按 SEC/QA 复核 §7/§8 与任务要求补全——W-0…W-9 逐项“期望 / 实际 / 证据路径 / 确认”，新增 QA-1/QA-2、SEC-1/SEC-2 签署栏与 Human 批准栏，登记 C-9 企业 CA 实测 PASS 证据；**所有签名/时间留空，不代签**；明确本单编号与窗口内见证编号的区别 |
