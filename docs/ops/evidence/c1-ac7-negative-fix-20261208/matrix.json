@@ -1,0 +1,623 @@
+{
+  "schemaVersion": "eaagp.c1-ac7-negative-matrix/v1",
+  "generatedAt": "2026-12-08T03:13:21.675Z",
+  "environment": {
+    "kind": "LAB",
+    "transport": "app.inject + trusted-proxy mTLS fingerprint header",
+    "database": "embedded-postgres",
+    "productionHostTouched": false,
+    "runtimeIdentityMode": "enforce",
+    "legacyJwtPolicy": "deny",
+    "node": "v24.19.0",
+    "platform": "win32",
+    "pid": 54156,
+    "head": "9cdcdf0+fix"
+  },
+  "cases": [
+    {
+      "at": "2026-12-08T03:13:20.771Z",
+      "id": "AC7-08-N1",
+      "condition": "no Authorization, no mTLS fingerprint -> POST /api/v1/nodes/:id/heartbeat",
+      "expected": {
+        "status": 401,
+        "code": "unauthorized",
+        "audit": false,
+        "source": "global onRequest gate"
+      },
+      "actual": {
+        "status": 401,
+        "code": "unauthorized",
+        "rawBody": "{\"error\":\"unauthorized\"}"
+      },
+      "audit": null,
+      "pass": true,
+      "auditPass": true
+    },
+    {
+      "at": "2026-12-08T03:13:20.964Z",
+      "id": "AC7-08-N2",
+      "condition": "valid human JWT as runtime identity -> POST /gateway/mcp/check",
+      "expected": {
+        "status": 401,
+        "code": "RUNTIME_LEGACY_JWT_FORBIDDEN",
+        "auditReasonCode": "RUNTIME_LEGACY_JWT_FORBIDDEN",
+        "source": "route PEP (legacy policy deny)"
+      },
+      "actual": {
+        "status": 401,
+        "code": "RUNTIME_LEGACY_JWT_FORBIDDEN",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_LEGACY_JWT_FORBIDDEN\",\"message\":\"human JWT is not a runtime identity; nodes/services must present a RIT (admin JWT is limited to the human console)\",\"requestId\":\"req-2\",\"details\":{\"legacyIdentity\":true,\"subject\":\"u.c1-ac7-human\"}}}"
+      },
+      "audit": {
+        "eventId": "ra_9b3a3e207a6cc4954bf6cc7bac2de919",
+        "runtimeIdentity": "legacy-human-jwt:human:u.c1-ac7-human",
+        "tenantId": "tenant-a",
+        "action": "gateway.mcp",
+        "resource": "mcp:erp:query_work_order",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_LEGACY_JWT_FORBIDDEN",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditActor": "legacy-human-jwt:human:u.c1-ac7-human"
+    },
+    {
+      "at": "2026-12-08T03:13:21.212Z",
+      "id": "AC7-08-N3",
+      "condition": "pure Bearer aud=eaagp-runtime-resolve -> POST /gateway/mcp/check",
+      "expected": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "auditReasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "source": "global endpoint audience gate",
+        "auditDetails": {
+          "audienceGate": "endpoint-registry",
+          "tokenAudience": "eaagp-runtime-resolve",
+          "resolvedAudience": "eaagp-gateway"
+        }
+      },
+      "actual": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_AUDIENCE_MISMATCH\",\"message\":\"runtime identity audience does not match this endpoint\",\"details\":{\"tokenAudience\":\"eaagp-runtime-resolve\",\"expectedAudience\":\"eaagp-gateway\"}}}"
+      },
+      "audit": {
+        "eventId": "ra_a7b0ef2c7eb90638145e839360b32de9",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "runtime.endpoint.audience",
+        "resource": "POST /gateway/mcp/check",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": "endpoint-registry",
+        "tokenAudience": "eaagp-runtime-resolve",
+        "resolvedAudience": "eaagp-gateway",
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": "rid_004d702e0dd078b22c0e773e5cf430e0",
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditDetails": {
+        "eventId": "ra_a7b0ef2c7eb90638145e839360b32de9",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "runtime.endpoint.audience",
+        "resource": "POST /gateway/mcp/check",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": "endpoint-registry",
+        "tokenAudience": "eaagp-runtime-resolve",
+        "resolvedAudience": "eaagp-gateway",
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": "rid_004d702e0dd078b22c0e773e5cf430e0",
+        "hasTokenPlaintext": false
+      }
+    },
+    {
+      "at": "2026-12-08T03:13:21.228Z",
+      "id": "AC7-08-N4",
+      "condition": "pure Bearer aud=eaagp-gateway -> POST /api/v1/runtime/resolve",
+      "expected": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "auditReasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "source": "global endpoint audience gate",
+        "auditDetails": {
+          "audienceGate": "endpoint-registry",
+          "tokenAudience": "eaagp-gateway",
+          "resolvedAudience": "eaagp-runtime-resolve"
+        }
+      },
+      "actual": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_AUDIENCE_MISMATCH\",\"message\":\"runtime identity audience does not match this endpoint\",\"details\":{\"tokenAudience\":\"eaagp-gateway\",\"expectedAudience\":\"eaagp-runtime-resolve\"}}}"
+      },
+      "audit": {
+        "eventId": "ra_805de6291dc1101d880b37ad42f5e569",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "runtime.endpoint.audience",
+        "resource": "POST /api/v1/runtime/resolve",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": "endpoint-registry",
+        "tokenAudience": "eaagp-gateway",
+        "resolvedAudience": "eaagp-runtime-resolve",
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": "rid_1eb459a2535069adc4a80f7e4ee711e0",
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditDetails": {
+        "eventId": "ra_805de6291dc1101d880b37ad42f5e569",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "runtime.endpoint.audience",
+        "resource": "POST /api/v1/runtime/resolve",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": "endpoint-registry",
+        "tokenAudience": "eaagp-gateway",
+        "resolvedAudience": "eaagp-runtime-resolve",
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": "rid_1eb459a2535069adc4a80f7e4ee711e0",
+        "hasTokenPlaintext": false
+      }
+    },
+    {
+      "at": "2026-12-08T03:13:21.233Z",
+      "id": "AC7-09-N5",
+      "condition": "mTLS fingerprint (enrolled node), no RIT -> heartbeat",
+      "expected": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_REQUIRED",
+        "auditReasonCode": "RUNTIME_IDENTITY_REQUIRED",
+        "source": "route PEP (mTLS-only is transport identity, not runtime identity)"
+      },
+      "actual": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_REQUIRED",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_REQUIRED\",\"message\":\"a runtime identity token is required for this operation\"}}"
+      },
+      "audit": {
+        "eventId": "ra_c8c212db0abdb19366eeddb4d891e677",
+        "runtimeIdentity": "runtime-denied:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "runtime.node.heartbeat",
+        "resource": "node:node-001",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_REQUIRED",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditActor": "runtime-denied:node:node-001",
+      "auditTenant": "tenant-a"
+    },
+    {
+      "at": "2026-12-08T03:13:21.239Z",
+      "id": "AC7-09-N6",
+      "condition": "mTLS fingerprint (enrolled node), no RIT -> POST /gateway/mcp/check",
+      "expected": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_REQUIRED",
+        "auditReasonCode": "RUNTIME_IDENTITY_REQUIRED",
+        "source": "route PEP"
+      },
+      "actual": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_REQUIRED",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_REQUIRED\",\"message\":\"a runtime identity token is required for this operation\",\"requestId\":\"req-6\"}}"
+      },
+      "audit": {
+        "eventId": "ra_0bb0b64f2fcf909bfcdcb5a0dc6938b7",
+        "runtimeIdentity": "runtime-denied:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "gateway.mcp",
+        "resource": "mcp:erp:query_work_order",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_REQUIRED",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditActor": "runtime-denied:node:node-001",
+      "auditTenant": "tenant-a"
+    },
+    {
+      "at": "2026-12-08T03:13:21.247Z",
+      "id": "AC7-08-N7",
+      "condition": "mTLS + RIT aud=eaagp-runtime-resolve -> gateway",
+      "expected": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "auditReasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "source": "route PEP (mTLS branch skips global Bearer audience gate)",
+        "auditDetails": {
+          "audienceGate": "route-pep",
+          "shadowFolded": false,
+          "tokenAudience": "eaagp-runtime-resolve"
+        }
+      },
+      "actual": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_AUDIENCE_MISMATCH\",\"message\":\"runtime identity audience does not match this endpoint\",\"requestId\":\"req-7\",\"details\":{\"tokenAudience\":\"eaagp-runtime-resolve\",\"expectedAudience\":\"eaagp-gateway\"}}}"
+      },
+      "audit": {
+        "eventId": "ra_462c77ed21a017e92175e0bcafd54f4e",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "gateway.mcp",
+        "resource": "mcp:erp:query_work_order",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": "route-pep",
+        "tokenAudience": "eaagp-runtime-resolve",
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": "rid_6bbdab8285095a79da892876cb7c6b6f",
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditDetails": {
+        "eventId": "ra_462c77ed21a017e92175e0bcafd54f4e",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "gateway.mcp",
+        "resource": "mcp:erp:query_work_order",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_AUDIENCE_MISMATCH",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": "route-pep",
+        "tokenAudience": "eaagp-runtime-resolve",
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": "rid_6bbdab8285095a79da892876cb7c6b6f",
+        "hasTokenPlaintext": false
+      }
+    },
+    {
+      "at": "2026-12-08T03:13:21.257Z",
+      "id": "AC7-08-N8",
+      "condition": "mTLS + valid gateway RIT scope=[mkt.session.read] -> gateway (requires one tool-invoke scope)",
+      "expected": {
+        "status": 403,
+        "code": "RUNTIME_IDENTITY_SCOPE_DENIED",
+        "auditReasonCode": "RUNTIME_IDENTITY_SCOPE_DENIED",
+        "source": "route PEP scope precheck"
+      },
+      "actual": {
+        "status": 403,
+        "code": "RUNTIME_IDENTITY_SCOPE_DENIED",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_SCOPE_DENIED\",\"message\":\"runtime identity scope does not include any accepted scope for this operation\",\"requestId\":\"req-8\",\"details\":{\"requiredAnyScope\":[\"erp.tool.invoke\",\"qms.tool.invoke\",\"knowledge.retrieve\",\"context.resolve\"],\"scope\":[\"mkt.session.read\"]}}}"
+      },
+      "audit": {
+        "eventId": "ra_ceffdd7ce7279fe882196cbfe2a7d0a7",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "gateway.mcp",
+        "resource": "mcp:erp:query_work_order",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_SCOPE_DENIED",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditActor": "runtime:node:node-001"
+    },
+    {
+      "at": "2026-12-08T03:13:21.270Z",
+      "id": "AC7-08-N9",
+      "condition": "pure Bearer valid gateway RIT without tool-invoke scope -> gateway",
+      "expected": {
+        "status": 403,
+        "code": "RUNTIME_IDENTITY_SCOPE_DENIED",
+        "auditReasonCode": "RUNTIME_IDENTITY_SCOPE_DENIED",
+        "source": "route PEP scope precheck (enforce, not folded)"
+      },
+      "actual": {
+        "status": 403,
+        "code": "RUNTIME_IDENTITY_SCOPE_DENIED",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_SCOPE_DENIED\",\"message\":\"runtime identity scope does not include any accepted scope for this operation\",\"requestId\":\"req-9\",\"details\":{\"requiredAnyScope\":[\"erp.tool.invoke\",\"qms.tool.invoke\",\"knowledge.retrieve\",\"context.resolve\"],\"scope\":[\"mkt.session.read\"]}}}"
+      },
+      "audit": {
+        "eventId": "ra_995fa83a753fc931eb80151047d362ca",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "gateway.mcp",
+        "resource": "mcp:erp:query_work_order",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_SCOPE_DENIED",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditActor": "runtime:node:node-001"
+    },
+    {
+      "at": "2026-12-08T03:13:21.279Z",
+      "id": "AC7-08-N10",
+      "condition": "mTLS + expired (signed) RIT -> heartbeat",
+      "expected": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_EXPIRED",
+        "auditReasonCode": "RUNTIME_IDENTITY_EXPIRED",
+        "source": "route PEP (mTLS branch does not verify RIT at the global gate)"
+      },
+      "actual": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_EXPIRED",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_EXPIRED\",\"message\":\"runtime identity token is expired\",\"details\":{\"exp\":1796699301,\"now\":1796699601,\"clockSkewSeconds\":60}}}"
+      },
+      "audit": {
+        "eventId": "ra_a46fa8eec15392cc79740fd42cf05cec",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "runtime.node.heartbeat",
+        "resource": "node:node-001",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_EXPIRED",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditActor": "runtime:node:node-001"
+    },
+    {
+      "at": "2026-12-08T03:13:21.288Z",
+      "id": "AC7-08-N11",
+      "condition": "mTLS + revoked jti -> heartbeat",
+      "expected": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_REVOKED",
+        "auditReasonCode": "RUNTIME_IDENTITY_REVOKED",
+        "source": "route PEP jti revocation check"
+      },
+      "actual": {
+        "status": 401,
+        "code": "RUNTIME_IDENTITY_REVOKED",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_REVOKED\",\"message\":\"runtime identity token was revoked\",\"details\":{\"jti\":\"rit_c1ac7revoked_b6edce5fae3c0246\"}}}"
+      },
+      "audit": {
+        "eventId": "ra_99c6e6e207c902f4516f12fa77b09918",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "runtime.node.heartbeat",
+        "resource": "node:node-001",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_REVOKED",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditActor": "runtime:node:node-001",
+      "revokedJti": "rit_c1ac7revoked_b6edce5fae3c0246"
+    },
+    {
+      "at": "2026-12-08T03:13:21.611Z",
+      "id": "AC7-08-N12",
+      "condition": "mTLS + resolve-audience RIT + non-existent sessionId -> POST /api/v1/runtime/resolve",
+      "expected": {
+        "status": 409,
+        "code": "RT_SESSION_NOT_ACTIVE",
+        "auditReasonCode": "RUNTIME_IDENTITY_INVALID",
+        "source": "route PEP session binding (required), projected by resolve",
+        "auditDetails": {
+          "reasonCode": "RUNTIME_SESSION_NOT_FOUND"
+        }
+      },
+      "actual": {
+        "status": 409,
+        "code": "RT_SESSION_NOT_ACTIVE",
+        "rawBody": "{\"error\":{\"code\":\"RT_SESSION_NOT_ACTIVE\",\"message\":\"SessionManifest referenced by the request does not exist or is no longer active\",\"requestId\":\"req-c\",\"details\":{\"reasonCode\":\"RUNTIME_SESSION_NOT_FOUND\",\"sessionId\":\"ses.c1-ac7-does-not-exist\"}}}"
+      },
+      "audit": {
+        "eventId": "ra_4d7f8105f04f32e59ee0b258ca9114a6",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "context.resolve",
+        "resource": "runtime-resolve:request",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_INVALID",
+        "detailsReasonCode": "RUNTIME_SESSION_NOT_FOUND",
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": "ses.c1-ac7-does-not-exist",
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditDetails": {
+        "eventId": "ra_4d7f8105f04f32e59ee0b258ca9114a6",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-a",
+        "action": "context.resolve",
+        "resource": "runtime-resolve:request",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_INVALID",
+        "detailsReasonCode": "RUNTIME_SESSION_NOT_FOUND",
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": null,
+        "tokenTenantId": null,
+        "detailsSessionId": "ses.c1-ac7-does-not-exist",
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      }
+    },
+    {
+      "at": "2026-12-08T03:13:21.614Z",
+      "id": "AC7-08-N13",
+      "condition": "pure Bearer RIT tenant claim=tenant-b for node-001 (enrolled tenant-a) -> heartbeat",
+      "expected": {
+        "status": 403,
+        "code": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+        "audit": false,
+        "source": "global Bearer node-tenant cross-check"
+      },
+      "actual": {
+        "status": 403,
+        "code": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_TENANT_MISMATCH\",\"message\":\"runtime identity tenant does not match the enrolled node tenant\"}}"
+      },
+      "audit": null,
+      "pass": true,
+      "auditPass": true
+    },
+    {
+      "at": "2026-12-08T03:13:21.656Z",
+      "id": "AC7-08-N14",
+      "condition": "mTLS (node-001 cert, tenant-a) + signed RIT tenant claim=tenant-b -> heartbeat",
+      "expected": {
+        "status": 403,
+        "code": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+        "auditReasonCode": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+        "source": "route PEP expectedTenantId = mTLS certificate node authoritative tenant (F1)"
+      },
+      "actual": {
+        "status": 403,
+        "code": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+        "rawBody": "{\"error\":{\"code\":\"RUNTIME_IDENTITY_TENANT_MISMATCH\",\"message\":\"runtime identity tenant does not match the requested tenant/session\",\"details\":{\"tokenTenantId\":\"tenant-b\",\"expectedTenantId\":\"tenant-a\"}}}"
+      },
+      "audit": {
+        "eventId": "ra_6ca46a872a40b72a0a6ebae20d160a7b",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-b",
+        "action": "runtime.node.heartbeat",
+        "resource": "node:node-001",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": "tenant-a",
+        "tokenTenantId": "tenant-b",
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      },
+      "pass": true,
+      "auditPass": true,
+      "auditDetails": {
+        "eventId": "ra_6ca46a872a40b72a0a6ebae20d160a7b",
+        "runtimeIdentity": "runtime:node:node-001",
+        "tenantId": "tenant-b",
+        "action": "runtime.node.heartbeat",
+        "resource": "node:node-001",
+        "outcome": "DENY",
+        "reasonCode": "RUNTIME_IDENTITY_TENANT_MISMATCH",
+        "detailsReasonCode": null,
+        "shadowFolded": false,
+        "audienceGate": null,
+        "tokenAudience": null,
+        "resolvedAudience": null,
+        "expectedTenantId": "tenant-a",
+        "tokenTenantId": "tenant-b",
+        "detailsSessionId": null,
+        "requestIdTag": null,
+        "hasTokenPlaintext": false
+      }
+    }
+  ]
+}
