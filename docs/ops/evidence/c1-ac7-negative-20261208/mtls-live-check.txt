@@ -1,0 +1,32 @@
+﻿# C1 AC7-09 supporting evidence: real TLS/mTLS handshake + node certificate enrollment (shadow, NOT enforce)
+# command: node --import tsx scripts/mtls-live-check.mjs
+# boundary: temporary test CA; not enterprise CA; not external WeCom OAuth; not production host; RUNTIME_IDENTITY_MODE unset (shadow)
+# note: the script's stdout log was truncated by the PowerShell Tee pipeline after the child exited; this file is reconstructed from .runtime/mtls-live-verification.json and cert fingerprints
+
+## report (.runtime/mtls-live-verification.json)
+{
+  "ok": true,
+  "topology": "HTTPS for all; verified client certificate for node identity; Bearer SSO for humans",
+  "testCa": true,
+  "enterpriseCaVerified": false,
+  "externalWeComOAuthVerified": false,
+  "checks": {
+    "certificateMaterialGenerated": true,
+    "realHttpsWithoutClientCertificate": true,
+    "bearerSsoWithoutClientCertificate": true,
+    "sameCertificateRestartIdempotent": true,
+    "untrustedCertificateRejected": true,
+    "crossNodeRejectedBeforeMutation": true,
+    "instanceAndEventOwnership": true,
+    "usedTokenCannotRotateCertificate": true,
+    "crossTenantEnrollmentGuard": true,
+    "newTokenRotatesAndRevokesOldCertificate": true
+  }
+}
+
+## certificate SHA-256 fingerprints (public; no private keys in evidence)
+server.crt : sha256 Fingerprint=E2:E9:3E:14:C4:88:28:03:3C:13:F0:40:0E:F8:CB:A7:A2:7A:9F:B4:B6:1F:50:6A:0F:DF:7B:08:F5:54:48:54
+node-a-v1.crt : sha256 Fingerprint=68:E6:C4:AF:4C:6B:00:A7:7A:17:B6:97:C2:CE:88:63:A5:AD:B7:3A:5E:22:2B:3B:F3:4E:AB:1E:2A:66:6A:99
+node-a-v2.crt : sha256 Fingerprint=B7:39:6F:D9:85:07:35:3D:24:B9:72:40:19:72:F1:3A:16:97:38:88:98:8B:58:E2:83:2D:E4:53:CD:B4:2B:D0
+node-b.crt : sha256 Fingerprint=2B:F1:20:6C:AD:FF:85:88:D4:F1:1F:28:17:89:E5:8B:3A:CD:8C:EF:36:41:54:41:91:FD:C0:EC:DD:25:DE:23
+rogue.crt : sha256 Fingerprint=76:06:67:45:C8:02:04:B6:3A:66:BD:80:81:21:89:B6:95:08:77:69:D0:BB:DF:55:74:B3:77:98:3E:42:DF:11

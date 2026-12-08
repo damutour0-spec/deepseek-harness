@@ -24,6 +24,7 @@ import {
   type ResourceIdentity,
 } from '../flt-dsh-resource.js';
 import { grantSnapshotForSession, isGrantFailure } from '../market/grant.js';
+import { buildPrincipal, evaluateDecision } from '../pdp.js';
 import {
   createSession,
   getSessionWithManifest,
@@ -61,6 +62,18 @@ export const SESSION_PATHS = {
   ready: (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}/ready`,
   detail: (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}`,
 } as const;
+
+/**
+ * B-1（docs/ops/b-1-get-sessions-pdp-issue.md）：节点会话发现专用路径。
+ * 与 human/legacy 的 `GET /api/v1/market/sessions` 完全分离：只接受 mTLS 节点身份，
+ * 路径 `:nodeId` 必须与认证节点一致，handler 内再执行 `mkt.session.read` 的 PDP 显式 allow。
+ */
+export const NODE_SESSION_PATHS = {
+  list: '/api/v1/nodes/:nodeId/sessions',
+} as const;
+
+/** 节点会话发现路由的 PDP 资源投影（与 route-security 的 `market.node-session-list` 保持一致）。 */
+export const NODE_SESSION_DISCOVERY_RESOURCE = 'market-session:*';
 
 type SessionAuth = {
   userId?: string;
@@ -124,6 +137,66 @@ function requireHumanActor(req: FastifyRequest): string {
   }
   if (!auth.userId) fail(401, 'HUMAN_IDENTITY_REQUIRED', 'an authenticated human principal is required');
   return auth.userId;
+}
+
+type RoutePepSnapshot = {
+  action: string;
+  decision: { effect: 'PERMIT' | 'DENY'; reasonCode: string } | null;
+  failure: { code: string; message: string } | null;
+};
+
+/**
+ * B-1（docs/ops/b-1-get-sessions-pdp-issue.md）：节点会话发现路由的 **handler 级** `mkt.session.read` 门。
+ *
+ * 为什么不能只靠 route-PEP：shadow 下 PEP 只记录 Decision、不执行 DENY，而该节点读路径此前也没有
+ * handler 级 `requireAction`，于是「PDP DENY + HTTP 200」长期并存；一旦 `AUTHZ_PEP_MODE=enforce`，
+ * 节点 15s 轮询又会直接 403。本函数把动作授权落到 handler：
+ *   - PEP 已在本次请求求值时（生产 index.ts 装配），直接复用同一个 Decision（不重复写审计行）；
+ *     DENY / PDP 不可用 → 403 / 503，fail-closed；
+ *   - PEP 未装配（`AUTHZ_PEP_MODE=off` 或只挂 handler 的装配）时，就地 `evaluateDecision` 求值，
+ *     仍然 fail-closed；此时不写 Decision 行（审计口径避免每请求两行）。
+ * 授权语义不变：需要 DB `policy` 的**显式 allow**（节点主体 / `mkt.session.read` / 会话资源），
+ * 没有即 DENY；内置基线不为 node 提供隐式放行。
+ */
+async function requireNodeSessionRead(pool: Pool, req: FastifyRequest): Promise<void> {
+  if (authDisabled()) return;
+  const pep = (req as FastifyRequest & { routePep?: RoutePepSnapshot }).routePep;
+  if (pep && pep.action === SESSION_ACTIONS.read) {
+    if (pep.failure?.code === 'AUTHENTICATION_REQUIRED') {
+      fail(401, 'AUTHENTICATION_REQUIRED', pep.failure.message);
+    }
+    if (pep.failure?.code === 'AUTHORIZATION_UNAVAILABLE') {
+      fail(503, 'AUTHORIZATION_UNAVAILABLE', pep.failure.message);
+    }
+    if (pep.failure) fail(403, 'ACTION_DENIED', pep.failure.message);
+    if (pep.decision?.effect !== 'PERMIT') {
+      const reasonCode = pep.decision?.reasonCode ?? 'PDP_DENY';
+      fail(403, 'ACTION_DENIED', `mkt.session.read denied by PDP (${reasonCode})`, {
+        reasonCode,
+        routeId: 'mkt.session.node.list',
+      });
+    }
+    return;
+  }
+
+  const auth = authOf(req);
+  const principal = buildPrincipal(auth, { requestedTenantId: auth.tenantId ?? null });
+  if (!principal) fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated principal is required');
+  const evaluated = await evaluateDecision(pool, principal, {
+    action: SESSION_ACTIONS.read,
+    resource: NODE_SESSION_DISCOVERY_RESOURCE,
+    requestHash: digestContent({
+      route: 'mkt.session.node.list',
+      nodeId: auth.nodeId ?? null,
+      tenantId: auth.tenantId ?? null,
+    }),
+  }).catch(() => fail(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization policy storage is unavailable; decision not issued'));
+  if (evaluated.decision.effect !== 'PERMIT') {
+    fail(403, 'ACTION_DENIED', `mkt.session.read denied by PDP (${evaluated.decision.reasonCode})`, {
+      reasonCode: evaluated.decision.reasonCode,
+      routeId: 'mkt.session.node.list',
+    });
+  }
 }
 
 /** 请求租户的唯一解析规则（不校验成员资格，供「解析前」的请求摘要使用）。 */
@@ -583,6 +656,72 @@ export function registerDeliverySessions(app: FastifyInstance, pool: Pool): void
       } else {
         fail(403, 'NODE_IDENTITY_REQUIRED', 'listing sessions requires a resource identity');
       }
+
+      const statuses = typeof query.status === 'string' && query.status.trim()
+        ? query.status.split(',').map((item) => item.trim()).filter(Boolean)
+        : [...PENDING_SESSION_STATUSES];
+      const now = new Date();
+      const identity: ResourceIdentity = auth.nodeId
+        ? { resourceId: claimed, tenantId, nodeId: auth.nodeId, certificateFingerprint: auth.fingerprint ?? null }
+        : auth.serviceId
+          ? { resourceId: claimed, tenantId, serviceId: auth.serviceId, certificateFingerprint: auth.fingerprint ?? null }
+          : { resourceId: claimed, tenantId, userId: auth.userId ?? 'dev', certificateFingerprint: auth.fingerprint ?? null };
+      await assertResourceGate(pool, req, identity, now);
+
+      const sessions = await listSessionsForResource(pool, {
+        tenantId,
+        resourceId: claimed,
+        statuses,
+        limit: Number(query.limit ?? 50),
+        now,
+      });
+      return {
+        items: sessions.map((session) => ({ ...manifestSummary(session), resourceId: session.resourceId })),
+        nextCursor: null,
+      };
+    } catch (error) {
+      return respondFailure(reply, req, error);
+    }
+  });
+
+  // B-1：节点会话发现专用入口（GET /api/v1/nodes/:nodeId/sessions）。
+  // 与 legacy/human 的 GET /api/v1/market/sessions 分离：只接受 mTLS 节点身份，路径 `:nodeId`
+  // 必须等于认证节点；handler 级 `mkt.session.read`（PDP 显式 allow）通过后，再由既有
+  // DSHResource 门禁校验资源归属/租户/证明，最后只返回该 tenant+resourceId 的未过期可装载会话。
+  // 没有 policy 绑定 → 403（这是 handler 的授权结论，不是 PEP shadow 的执行效果）。
+  app.get(NODE_SESSION_PATHS.list, async (req, reply) => {
+    try {
+      const auth = authOf(req);
+      const { nodeId: pathNodeId } = req.params as { nodeId: string };
+      const query = req.query as Record<string, any>;
+      if (!authDisabled()) {
+        if (auth.serviceId) {
+          fail(403, 'NODE_IDENTITY_REQUIRED', 'node session discovery requires a verified node identity; service identities are rejected');
+        }
+        if (!auth.nodeId) {
+          fail(403, 'NODE_IDENTITY_REQUIRED', 'node session discovery requires a verified node identity (mTLS)');
+        }
+        if (String(auth.nodeId) !== String(pathNodeId)) {
+          fail(403, 'NODE_IDENTITY_MISMATCH', 'the authenticated node does not match the nodeId in the request path');
+        }
+      }
+
+      const requestedResourceId = typeof query.resourceId === 'string' && query.resourceId.trim()
+        ? query.resourceId.trim()
+        : null;
+      const claimed = requestedResourceId ?? headerOf(req, 'x-dsh-resource-id');
+      if (!claimed) fail(400, 'SES_RESOURCE_REQUIRED', 'resourceId is required to list node sessions');
+
+      let tenantId: string;
+      if (authDisabled()) {
+        tenantId = typeof query.tenantId === 'string' && query.tenantId ? query.tenantId : 'default';
+      } else {
+        tenantId = auth.tenantId ?? '';
+        if (!tenantId) fail(403, 'AUTHZ_DENIED', 'node identity has no tenant binding');
+      }
+
+      // B-1：动作授权在 handler 生效（shadow 下也不能 200 一个没有 mkt.session.read 授权的请求）。
+      await requireNodeSessionRead(pool, req);
 
       const statuses = typeof query.status === 'string' && query.status.trim()
         ? query.status.split(',').map((item) => item.trim()).filter(Boolean)

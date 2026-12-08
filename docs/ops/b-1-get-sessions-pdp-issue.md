@@ -1,7 +1,7 @@
 # B-1：GET /api/v1/market/sessions 的 PDP DENY 与 HTTP 200 不一致
 
 - 日期：2026-12-07
-- 状态：**OPEN / NOT FIXED / 独立立项**（只登记与方案；本任务不改代码、不改配置、不启用 `AUTHZ_PEP_MODE`）
+- 状态：**OPEN（LAB 已实现，未部署/未验收）**。2026-12-07 原始登记（不改代码、不改配置、不启用 `AUTHZ_PEP_MODE`）保留；方案 A 的代码实现与测试见 [b-1-fix-implementation.md](b-1-fix-implementation.md)（本次仍未部署、未改生产配置、未写业务库）。
 - 影响面：节点会话发现（DELIV/C2）；`AUTHZ_PEP_MODE=enforce` 时节点轮询 403
 - 边界：只读生产证据；不写业务库；不切 `AUTHZ_PEP_MODE`/`RUNTIME_IDENTITY_MODE`；不把本文当作 C1 B 的阻断结论
 - 关联：[C1 授权 B — T0 基线采集](c1-b-t0-baseline-20261207.md) §5 B-1；[C 类 LAB 夹具方案](c1-b-c-traffic-fixture-plan.md)
@@ -190,7 +190,14 @@ docker logs --since 25h deploy-governance-1 2>&1 \
 
 ## 8. 当前状态与下一步
 
-- **状态：OPEN / NOT FIXED。** 本任务未改任何代码、未改 `.env.prod`/compose、未启用 `AUTHZ_PEP_MODE`/`RUNTIME_IDENTITY_MODE`、未写业务库。
+> **2026-12-08 更新（LAB 实现，未部署）**：采用方案 A —— 新增 `GET /api/v1/nodes/:nodeId/sessions`
+> （`principal: node`、`action: mkt.session.read`），handler 内执行 PDP 显式 allow 后才进入资源门禁；
+> `pdp.ts` 允许 DB policy 指向 node 主体（仍需显式 allow）；节点侧 `SESSION_PENDING_ROUTE=nodes` 可选切换。
+> 实现、测试（LAB 9/9 新用例 + 90/90、81/81 目标回归 + tsc 0）与部署前置见
+> [b-1-fix-implementation.md](b-1-fix-implementation.md)。**仍未部署、未启用 `AUTHZ_PEP_MODE`、未写库；
+> B1-4（`runtimeActor` 六字段）未达成（纯 mTLS 无 RIT）。**
+
+- **状态（2026-12-07 原始登记）：OPEN / NOT FIXED。** 当时未改任何代码、未改 `.env.prod`/compose、未启用 `AUTHZ_PEP_MODE`/`RUNTIME_IDENTITY_MODE`、未写业务库；2026-12-08 的 LAB 实现见本节顶部与 [b-1-fix-implementation.md](b-1-fix-implementation.md)。
 - 责任建议：Architect 设计路由/身份模型；SEC 评审 `human-or-node` 或新路由边界；Ops 负责节点切换/回滚；QA 独立验收；Manager 排期与变更单；Human 批准生产变更。
 - 下一步（按顺序）：
   1. Architect 选 A（推荐）或 B，出契约/Task Order；
@@ -227,3 +234,4 @@ docker logs --since 25h deploy-governance-1 2>&1 \
 | 日期 | 变更 |
 |---|---|
 | 2026-12-07 | 初版：现象/根因/影响/修复选项/验收/C1 B 边界；只读，不改代码，不启用 `AUTHZ_PEP_MODE` |
+| 2026-12-08 | 方案 A 在 LAB 实现（专用节点发现路由 + handler 级 `mkt.session.read` + node policy 主体 + 节点侧可选切换），见 [b-1-fix-implementation.md](b-1-fix-implementation.md)；未部署、未启用 enforce；B1-4 未达成 |

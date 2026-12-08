@@ -31,6 +31,12 @@ export const DEFAULT_SESSION_PATHS = {
   ready: (sessionId, base = '/market/sessions') => `${base}/${encodeURIComponent(sessionId)}/ready`,
   content: (sessionId, entryRef, base = '/market/sessions') => `${base}/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(entryRef)}/content`,
   pending: (base = '/market/sessions') => `${base}?status=MANIFEST_READY`,
+  /**
+   * B-1（docs/ops/b-1-get-sessions-pdp-issue.md）：节点会话发现专用路由。
+   * 与 human/legacy 的 `/market/sessions` 分离：节点身份 + 路径 nodeId 绑定 + handler 级
+   * `mkt.session.read` 授权；`pendingRoute='nodes'` 时启用。
+   */
+  nodeSessions: (nodeId) => `/nodes/${encodeURIComponent(nodeId)}/sessions`,
 };
 
 async function readResponseBytes(response) {
@@ -161,6 +167,9 @@ export function createSessionProtocol(options = {}) {
     ontologyRoot = null,
     sessionBase = DEFAULT_SESSION_PATHS.base,
     paths: pathOverrides = null,
+    /** B-1：`legacy`（默认，`/market/sessions`）或 `nodes`（专用节点发现路由，需 `nodeId`）。 */
+    pendingRoute = 'legacy',
+    nodeId = null,
     readyTimeoutSeconds = 120,
     allowDegradedReady,
     runtimeRequirements = null,
@@ -172,11 +181,20 @@ export function createSessionProtocol(options = {}) {
   if (typeof request !== 'function') throw new Error('session protocol requires a request(path, init) transport');
   if (!identity?.privateKey) throw new Error('session protocol requires a resource identity');
   if (!nonceStore?.remember) throw new Error('session protocol requires a nonce store');
+  if (pendingRoute !== 'legacy' && pendingRoute !== 'nodes') {
+    throw new Error(`session protocol pendingRoute must be 'legacy' or 'nodes' (got ${String(pendingRoute)})`);
+  }
+  // B-1：专用节点发现路由要求路径 nodeId；缺配置时构造即 fail-closed，不静默回退 legacy。
+  if (pendingRoute === 'nodes' && !nodeId) {
+    throw new Error("session protocol pendingRoute='nodes' requires nodeId (NODE_ID)");
+  }
 
   const paths = {
     manifest: pathOverrides?.manifest ?? ((sessionId) => DEFAULT_SESSION_PATHS.manifest(sessionId, sessionBase)),
     ready: pathOverrides?.ready ?? ((sessionId) => DEFAULT_SESSION_PATHS.ready(sessionId, sessionBase)),
-    pending: pathOverrides?.pending ?? ((query = '') => `${DEFAULT_SESSION_PATHS.pending(sessionBase)}${query}`),
+    pending: pathOverrides?.pending ?? (pendingRoute === 'nodes'
+      ? (query = '') => `${DEFAULT_SESSION_PATHS.nodeSessions(nodeId)}?status=MANIFEST_READY${query}`
+      : (query = '') => `${DEFAULT_SESSION_PATHS.pending(sessionBase)}${query}`),
   };
   const clock = () => (typeof now === 'function' ? now() : now ?? new Date());
 
