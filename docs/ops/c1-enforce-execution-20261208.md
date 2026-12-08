@@ -5,6 +5,7 @@
 - 对象：生产 `deploy-governance-1`（`10.0.6.185` / `/opt/eaagp/deploy`），库 `mfg_governance`（`deploy-postgres-1`）
 - 变更：`.env.prod` 追加**唯一一行** `RUNTIME_IDENTITY_MODE=enforce` → 重建 governance
 - 结论：**enforce 已生效且 15 分钟观测通过；未触发回滚**
+- 变更单：[`c1-enforce-change-record-20261208.md`](c1-enforce-change-record-20261208.md)（C-5 事后补制；**见证人黄国庆（00001509）与 Human 待签署，未代签**）
 - 证据：仓库本文件；服务器 `/opt/eaagp/evidence/c1-enforce/`（含 `SHA256SUMS`）
 
 ## 0. 结论摘要
@@ -88,7 +89,7 @@
 | E1 | **观测仅 22 h（H22）** | 24 h 窗口应至 `2026-12-08T03:00:00Z`；实际最后快照 H22 `01:05:08Z`，覆盖 **22 h 05 m（92.0%）**，缺 H23/H24；Manager 已停观测调度 | **Human 于 2026-12-08 明确接受 E1 例外**：22h shadow + enforce 运行态检测（H23E 不计入 24h 窗口，且已从封存包移除并登记 incident）；不再补 2h shadow |
 | E2 | **C 类 N/A** | 401/403 率、会话创建/续租失败率、工具成功率、p95 延迟：无业务流量与可比基线 | 记 **N/A，不记 PASS**；本窗口 4xx 仅 Ops 探测（24×401），无业务 4xx |
 | E3 | **B-1 未修** | `mkt.session.list` / `NO_ROLE_ASSIGNMENT` 自 2026-11-19 持续；变更后 69 DENY / 0 PERMIT 仍全部同一原因；该路由**不经过**本 PEP | 切 enforce **未改变**其行为，非本次回归；仍需 Architect+SEC 定性 |
-| E4 | **QA/SEC 未签** | 签核清单 1–7 未完成：QA 未独立复算、SEC 未书面「允许 enforce」、无回滚演练记录、无正式变更单 | Human override 放行；风险由 Human 接受，记录在案 |
+| E4 | **QA/SEC 未签** | 签核清单 4（生产回滚演练）、5（具名 QA/SEC）、7（变更单签署）未完成；1 已由 Human 接受例外；5 仅有独立 Agent 代理复核（[`sec-qa-c1-enforce-review.md`](sec-qa-c1-enforce-review.md)，具名 QA `00001509`/SEC 未签） | Human override 放行；风险由 Human 接受，记录在案。**2026-12-08 补制变更单 [`c1-enforce-change-record-20261208.md`](c1-enforce-change-record-20261208.md)（`PARTIAL`：见证人/Human 待签，未代签）；生产回滚演练、具名 QA/SEC 签署仍缺** |
 | E5 | **Human 授权 override** | 指令直接要求「停止观测并切 C1 enforce」，执行人 Ops/刘国良，要求带回滚 | 这是对[观测签核清单](c1-b-shadow-observation-signoff.md) §4 放行门禁 1–6 的**显式豁免**，不等于门禁已满足 |
 
 > A1「27.18 h 离线 FAIL」历史记录保持原样，未修改、未重算；本窗口结论仅覆盖 enforce 切换后的 15 分钟运行态。
@@ -137,6 +138,7 @@ docker logs --since 2026-12-08T01:31:00Z deploy-governance-1 2>&1 | grep -c '"st
 ## 8. 后续（建议，不在本窗口）
 
 1. 由 QA 独立复算本包、SEC 出具 enforce 书面结论；把 E1–E5 写入签核备注（或补足 24 h 后再签发）。
-2. 继续观察心跳/RIT/5xx（建议至少 24 h），下一节点 RIT 续期 `01:37:48Z + 30 min`。
-3. 对 B-1（`mkt.session.list` / `NO_ROLE_ASSIGNMENT`）单独立项定性。
-4. 择期做一次**非生产**回滚演练并留证（AC8）。
+2. **见证人黄国庆（00001509）逐项确认并签署变更单 W-1…W-5；Human 签署变更单**（`c1-enforce-change-record-20261208.md` §6/§10）。
+3. 继续观察心跳/RIT/5xx（建议至少 24 h），下一节点 RIT 续期 `01:37:48Z + 30 min`。
+4. 对 B-1（`mkt.session.list` / `NO_ROLE_ASSIGNMENT`）单独立项定性。
+5. 择期做一次**非生产**回滚演练并留证（AC8）；LAB 机械部分已另见 [`c1-rollback-drill.md`](c1-rollback-drill.md)，生产文件级恢复/完整行为矩阵仍 `NOT RUN`。
