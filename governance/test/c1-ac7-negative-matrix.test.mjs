@@ -5,8 +5,8 @@
 //   - 无凭据 / human JWT / 纯 Bearer 错受众 / 错 tenant；
 //   - mTLS-only（无 RIT）→ 心跳、gateway；
 //   - mTLS + 错受众 / scope 不足 / RIT 过期 / RIT 撤销；
-//   - mTLS + RIT 的 tenant claim 与已登记节点不一致（记录实际语义）；
-//   - RIT + Session 绑定失败（resolve 404/终止 → 409 RT_SESSION_NOT_ACTIVE）。
+//   - mTLS + RIT 的 tenant claim 与已登记节点不一致（F1 回归：403 TENANT_MISMATCH，不得放行）；
+//   - RIT + Session 绑定失败（resolve 404/终止 → 409 RT_SESSION_NOT_ACTIVE，审计带具体 reason）。
 //
 // 真实性边界：
 //   - 本进程的 mTLS 身份由**受信代理头** `x-client-cert-fingerprint` 模拟（生产由 Caddy 终止
@@ -139,6 +139,11 @@ function auditView(audit) {
     audienceGate: audit.details?.audienceGate ?? null,
     tokenAudience: audit.details?.tokenAudience ?? null,
     resolvedAudience: audit.details?.resolvedAudience ?? null,
+    // F1：证书节点权威 tenant 与 token 自报 tenant 均可从审计区分。
+    expectedTenantId: audit.details?.expectedTenantId ?? null,
+    tokenTenantId: audit.details?.tokenTenantId ?? null,
+    // F3：session 绑定失败的具体原因与被声明的 sessionId（限长）。
+    detailsSessionId: audit.details?.sessionId ?? null,
     requestIdTag: audit.details?.requestIdTag ?? null,
     hasTokenPlaintext: JSON.stringify(audit.details ?? {}).includes('EAAGP-RIT/v1'),
   };
@@ -306,6 +311,8 @@ function assertCase({ id, condition, expected, actual, audit, extra = {} }) {
     assert.ok(audit, `${id}: expected a runtime audit DENY row`);
     assert.equal(audit.outcome, 'DENY', `${id}: audit outcome must be DENY`);
     if (expected.auditReasonCode) assert.equal(auditReasonCode, expected.auditReasonCode, `${id}: audit reason_code`);
+    // F2 / AC7-10：enforce 矩阵中每条 DENY 审计都必须显式 shadowFolded=false（字段缺失即失败）。
+    assert.equal(audit.details?.shadowFolded, false, `${id}: enforce DENY audit must carry shadowFolded=false`);
   }
 }
 
@@ -329,6 +336,8 @@ before(async () => {
   await client.query("INSERT INTO users (id,name,status) VALUES ($1,'C1 AC7 Human','active')", [HUMAN_USER]);
   await client.query("INSERT INTO user_tenants (user_id,tenant_id,is_default) VALUES ($1,'tenant-a',true)", [HUMAN_USER]);
   await client.query("INSERT INTO role_assignment (user_id,role,tenant_id) VALUES ($1,'viewer','tenant-a')", [HUMAN_USER]);
+  // F1：实例心跳与节点心跳共用 runtime PEP；实例归属 node-001（tenant-a）。
+  await client.query("INSERT INTO runtime_instance (id,node_id) VALUES ('instance-a1',$1) ON CONFLICT (id) DO NOTHING", [NODE_ID]);
 
   setEnv();
   pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB });
@@ -521,7 +530,7 @@ test('AC7-08 N11：mTLS + 已撤销 RIT → 心跳 401 RUNTIME_IDENTITY_REVOKED'
   });
 });
 
-test('AC7-08 N12：RIT + 不存在的 Session → 409 RT_SESSION_NOT_ACTIVE（session 绑定失败）', async () => {
+test('AC7-08 N12：RIT + 不存在的 Session → 409 RT_SESSION_NOT_ACTIVE（session 绑定失败，审计带具体 reason）', async () => {
   const token = (await issueNodeRit({
     audience: 'eaagp-runtime-resolve',
     requestedScope: ['context.resolve'],
@@ -540,9 +549,15 @@ test('AC7-08 N12：RIT + 不存在的 Session → 409 RT_SESSION_NOT_ACTIVE（se
     audit,
     extra: { auditDetails: auditView(audit) },
   });
+  // F3：响应码保持 409 RT_SESSION_NOT_ACTIVE；审计 reason_code 仍是 RIT 校验类别（INVALID），
+  // 但 details.reasonCode 必须给出服务端具体原因，可按审计区分「会话不存在 / 已终止 / 资源不符」。
+  const body = JSON.parse(response.body);
+  assert.equal(body.error?.details?.reasonCode, 'RUNTIME_SESSION_NOT_FOUND', 'response details must keep the specific reason code');
+  assert.equal(audit.details?.reasonCode, 'RUNTIME_SESSION_NOT_FOUND', 'audit details must carry the specific session reason');
+  assert.equal(audit.details?.sessionId, 'ses.c1-ac7-does-not-exist', 'audit details must carry the bounded declared session id');
 });
 
-// ============================== tenant 边界（记录实际语义） ==============================
+// ============================== tenant 边界（F1 回归） ==============================
 
 test('AC7-08 N13：纯 Bearer RIT tenant claim 与已登记节点不一致 → 403 TENANT_MISMATCH（全局门防御纵深）', async () => {
   const token = signClaims({ tenantId: 'tenant-b' });
@@ -556,51 +571,79 @@ test('AC7-08 N13：纯 Bearer RIT tenant claim 与已登记节点不一致 → 4
   });
 });
 
-test('AC7-08 N14（记录实际）：mTLS + RIT tenant claim 与已登记节点不一致 → 记录实际 HTTP/错误码/审计（B12）', async () => {
+test('AC7-08 N14（F1 回归）：mTLS 证书节点 tenant 权威，RIT tenant claim 不一致 → 403 TENANT_MISMATCH + DENY 审计', async () => {
+  const before = (await pool.query('SELECT last_seen FROM node WHERE id=$1', [NODE_ID])).rows[0]?.last_seen;
   const token = signClaims({ tenantId: 'tenant-b' });
   const response = await heartbeat(bearer(token, NODE_FP_HEX));
-  // 路由 PEP 当前只校验 nodeId/epoch/jti，不把证书节点 tenant 与 claims.tenantId 交叉校验；
-  // 期望按 AC7-08「错 tenant → 403」判定，实际若为 200 则是防御纵深缺口（仅服务端可签发，
-  // 但不得据此声称 mTLS+RIT 路径已阻断跨租户）。本用例记录 actual，最终判定见 summary。
-  const expectedStatus = 403;
-  const expectedCode = 'RUNTIME_IDENTITY_TENANT_MISMATCH';
-  const audit = response.statusCode === 200
-    ? null
-    : await latestAudit({ reasonCode: 'RUNTIME_IDENTITY_TENANT_MISMATCH', action: 'runtime.node.heartbeat' });
-  const actual = { status: response.statusCode, code: errorCodeOf(response), rawBody: response.body };
-  const pass = actual.status === expectedStatus && actual.code === expectedCode;
-  recordCase({
+  // F1：mTLS 已登记证书的 tenant 是权威值，作为 expectedTenantId 与 RIT claims.tenantId 交叉校验；
+  // 修复前该请求返回 200 并更新节点（KNOWN_GAP），现在必须在 route PEP 拒绝且写 DENY 审计。
+  const audit = await latestAudit({ reasonCode: 'RUNTIME_IDENTITY_TENANT_MISMATCH', action: 'runtime.node.heartbeat' });
+  assertCase({
     id: 'AC7-08-N14',
-    condition: 'mTLS (node-001 cert) + signed RIT tenant claim=tenant-b -> heartbeat',
-    expected: { status: expectedStatus, code: expectedCode, source: 'AC7-08 wrong tenant; B12 says record actual 409/403' },
-    actual,
-    audit: auditView(audit),
-    pass,
-    auditPass: false,
-    classification: pass ? 'PASS' : 'KNOWN_GAP',
-    note: pass
-      ? 'rejected as expected'
-      : 'route PEP/authorizeNode did not compare the RIT tenant claim with the enrolled node tenant on the mTLS+RIT path; token is still signed by the governance key, so this is defense-in-depth, not an external forgery path',
+    condition: 'mTLS (node-001 cert, tenant-a) + signed RIT tenant claim=tenant-b -> heartbeat',
+    expected: {
+      status: 403,
+      code: 'RUNTIME_IDENTITY_TENANT_MISMATCH',
+      auditReasonCode: 'RUNTIME_IDENTITY_TENANT_MISMATCH',
+      source: 'route PEP expectedTenantId = mTLS certificate node authoritative tenant (F1)',
+    },
+    actual: { status: response.statusCode, code: errorCodeOf(response), rawBody: response.body },
+    audit,
+    extra: { auditDetails: auditView(audit) },
   });
-  // 不在此断言 403：该用例是「记录实际」的 B12 边界；summary 会把 KNOWN_GAP 计入报告，
-  // 避免把已发现的偏差静默当成通过。
-  assert.ok([200, 401, 403, 409].includes(actual.status), `unexpected status ${actual.status}: ${response.body}`);
+  // 审计必须能区分「证书节点权威 tenant」与「token 自报 tenant」（F1 证据）：
+  assert.equal(audit.details?.expectedTenantId, 'tenant-a', 'audit must record the certificate node authoritative tenant');
+  assert.equal(audit.details?.tokenTenantId, 'tenant-b', 'audit must record the token self-reported tenant');
+  // F1 同一修复覆盖实例心跳与 MCP 工具门（三者共用 authorizeRuntimeOperation，证书 tenant 优先）。
+  const instanceResponse = await app.inject({
+    method: 'POST',
+    url: '/api/v1/runtime-instances/instance-a1/heartbeat',
+    headers: bearer(token, NODE_FP_HEX),
+    payload: { status: 'ready' },
+  });
+  assert.equal(instanceResponse.statusCode, 403, instanceResponse.body);
+  assert.equal(errorCodeOf(instanceResponse), 'RUNTIME_IDENTITY_TENANT_MISMATCH');
+  const mcpToken = signClaims({ tenantId: 'tenant-b', scope: ['erp.tool.invoke'] });
+  const mcpResponse = await gatewayCheck(bearer(mcpToken, NODE_FP_HEX));
+  assert.equal(mcpResponse.statusCode, 403, mcpResponse.body);
+  assert.equal(errorCodeOf(mcpResponse), 'RUNTIME_IDENTITY_TENANT_MISMATCH');
+  const after = (await pool.query('SELECT last_seen FROM node WHERE id=$1', [NODE_ID])).rows[0]?.last_seen;
+  assert.deepEqual(after, before, 'a cross-tenant heartbeat must not mutate the node row');
 });
 
 // ============================== 汇总 ==============================
 
-test('SUMMARY：AC7-08/09 用例无未归类失败；记录已知缺口与审计字段差异', async () => {
+test('SUMMARY：AC7-08/09 用例无未归类失败；所有 enforce DENY 审计字段与 session reason 达标', async () => {
   const failed = records.filter((entry) => entry.pass === false && entry.classification !== 'KNOWN_GAP');
   const knownGaps = records.filter((entry) => entry.classification === 'KNOWN_GAP');
-  // AC7-10：enforce 下受众拒绝写 shadowFolded=false；其他 route-PEP 拒绝（REQUIRED /
-  // SCOPE_DENIED / EXPIRED / REVOKED / legacy）当前 details 不写 shadowFolded（null）。
+  // F2 / AC7-10：enforce 下每一条 DENY（受众 + 非受众）都必须显式 shadowFolded=false；
+  // 字段缺失（undefined/null）不再接受。
   const auditRows = records.filter((entry) => entry.audit);
   const audienceRows = auditRows.filter((entry) => entry.audit.reasonCode === 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
   const nonAudienceRows = auditRows.filter((entry) => entry.audit.reasonCode !== 'RUNTIME_IDENTITY_AUDIENCE_MISMATCH');
   const audienceShadowFoldedFalse = audienceRows.filter((entry) => entry.audit.shadowFolded === false);
-  const nonAudienceShadowFoldedMissing = nonAudienceRows.filter((entry) => entry.audit.shadowFolded === null);
+  const nonAudienceShadowFoldedFalse = nonAudienceRows.filter((entry) => entry.audit.shadowFolded === false);
+  const shadowFoldedMissing = auditRows.filter((entry) => entry.audit.shadowFolded !== false);
+  // 非受众拒绝 8 类（N2/N5/N6/N8/N9/N10/N11/N12）+ F1 的 tenant 拒绝（N14）都必须有 DENY 审计。
+  const nonAudienceReasons = new Set(nonAudienceRows.map((entry) => entry.audit.reasonCode));
+  const requiredNonAudienceReasons = [
+    'RUNTIME_LEGACY_JWT_FORBIDDEN',
+    'RUNTIME_IDENTITY_REQUIRED',
+    'RUNTIME_IDENTITY_SCOPE_DENIED',
+    'RUNTIME_IDENTITY_EXPIRED',
+    'RUNTIME_IDENTITY_REVOKED',
+    'RUNTIME_IDENTITY_INVALID',
+    'RUNTIME_IDENTITY_TENANT_MISMATCH',
+  ];
+  const missingReasons = requiredNonAudienceReasons.filter((reason) => !nonAudienceReasons.has(reason));
+  // F3：session 绑定失败（N12）审计 details.reasonCode 必须是服务端具体原因。
+  const sessionCase = records.find((entry) => entry.id === 'AC7-08-N12');
   persistEvidence();
   assert.deepEqual(failed, [], `unclassified failures: ${JSON.stringify(failed, null, 2)}`);
+  assert.deepEqual(knownGaps, [], `known gaps must be fixed and re-classified: ${JSON.stringify(knownGaps, null, 2)}`);
+  assert.deepEqual(shadowFoldedMissing, [], `enforce DENY audits missing shadowFolded=false: ${JSON.stringify(shadowFoldedMissing, null, 2)}`);
+  assert.deepEqual(missingReasons, [], `missing non-audience DENY reason classes: ${JSON.stringify(missingReasons)}`);
+  assert.equal(sessionCase?.audit?.detailsReasonCode, 'RUNTIME_SESSION_NOT_FOUND', 'N12 audit must carry the specific session reason');
   console.log(JSON.stringify({
     total: records.length,
     pass: records.filter((entry) => entry.pass).length,
@@ -608,7 +651,10 @@ test('SUMMARY：AC7-08/09 用例无未归类失败；记录已知缺口与审计
     audit: {
       rows: auditRows.length,
       audienceShadowFoldedFalse: `${audienceShadowFoldedFalse.length}/${audienceRows.length}`,
-      nonAudienceShadowFoldedMissing: `${nonAudienceShadowFoldedMissing.length}/${nonAudienceRows.length}`,
+      nonAudienceShadowFoldedFalse: `${nonAudienceShadowFoldedFalse.length}/${nonAudienceRows.length}`,
+      shadowFoldedMissing: shadowFoldedMissing.length,
+      nonAudienceReasons: [...nonAudienceReasons].sort(),
+      sessionReason: sessionCase?.audit?.detailsReasonCode ?? null,
     },
   }, null, 2));
 });
