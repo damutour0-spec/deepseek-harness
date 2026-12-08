@@ -1,9 +1,10 @@
-﻿# C1 AC7-08 / AC7-09 负向矩阵证据（LAB，2026-12-08）
+# C1 AC7-08 / AC7-09 负向矩阵证据（LAB，2026-12-08）
 
 - 关联报告：[`../../c1-ac7-negative-matrix.md`](../../c1-ac7-negative-matrix.md)
 - 状态：LAB EXECUTED；13 PASS + 1 KNOWN_GAP（跨租户 mTLS+RIT 被放行）；2 项审计字段/关联缺口
 - 生产边界：**未连接 10.0.6.185、未修改生产 `.env.prod`、未切换 enforce、未操作 `deploy-*` / `c1rb-drill-*` 容器**
-- 执行 HEAD：`64b307f`（工作树另有其他并行任务未提交的 `pdp.ts` / `route-security.ts` / `session-api.ts` 修改；本目录与测试未改这些文件）
+- 执行 HEAD：`64b307f`（`C1_AC7_HEAD`；后续 `7f43337` 为 docs-only 变更，代码未变；工作树另有其他并行任务未提交的 `pdp.ts` / `route-security.ts` / `session-api.ts` 修改，本目录与测试未改这些文件）
+- 提交：`eb43e5c`（分支 `docs/d-h-erp-ssh-rotation-runbook`，共享 worktree；主线不同则需 cherry-pick/合并）
 
 ## 1. 环境
 

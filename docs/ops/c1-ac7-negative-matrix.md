@@ -1,9 +1,11 @@
-﻿# C1 AC7-08 / AC7-09 负向矩阵（LAB 执行）
+# C1 AC7-08 / AC7-09 负向矩阵（LAB 执行）
 
 - 状态：**LAB EXECUTED / CONDITIONAL PASS**（14 个用例：13 PASS + 1 `KNOWN_GAP`；另发现 2 项审计字段/关联缺口）
 - 日期：2026-12-08（Asia/Shanghai）
 - 执行环境：LAB；独立 Node 测试进程 + 本地 `embedded-postgres`；**未连接生产 10.0.6.185、未修改生产配置、未切换 enforce**
-- 被测代码：`governance` 工作树（执行时 HEAD `64b307f`；本文件与测试只新增测试/文档，不改生产代码）
+- 被测代码：`governance` 工作树（矩阵执行记录 `C1_AC7_HEAD=64b307f`；后续 `7f43337` 仅为 docs-only 变更，代码未变）
+- 提交：`eb43e5c`（提交时所在分支 `docs/d-h-erp-ssh-rotation-runbook`，共享 worktree；如主线分支不同，需 cherry-pick/合并）
+- 变更范围：只新增测试/文档；不改生产代码、不改生产配置
 - 关联：C1 复核 [`sec-qa-c1-enforce-review.md`](sec-qa-c1-enforce-review.md) C-3；验收包 [`c1-enforce-readiness-package.md`](c1-enforce-readiness-package.md) §4.1/§5；回滚演练 [`c1-rollback-drill.md`](c1-rollback-drill.md)
 - 证据：[`evidence/c1-ac7-negative-20261208/`](evidence/c1-ac7-negative-20261208/README.md)
 
