@@ -6,6 +6,12 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-08
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-08 | [sec-qa-c1-enforce-review.md](sec-qa-c1-enforce-review.md) | **C1 Enforce 独立 QA+SEC 复核：`CONDITIONAL`** — Human 授权"enforce 后补签"，只读复算 `RUNTIME_IDENTITY_MODE=enforce` 生产变更（执行记录 [`c1-enforce-execution-20261208.md`](c1-enforce-execution-20261208.md)，服务器证据 `/opt/eaagp/evidence/c1-enforce/` 23 文件、manifest 22 条 `sha256sum -c` 全 OK）：**生效性 PASS** — `.env.prod` `b64e2353…efb688`/47 行/mode 600，**删除该行后逐字节 = 备份 `35f68ed1…e91d6d`（append-only 独立成立）**；容器 running/restart 0/`printenv=enforce`/容器内 `runtimeIdentityMode()=enforce`/`audience-registry.js` 存在；镜像 `055be0b3…` 与 compose `e9bb19f5…` 未变；healthz 200；迁移 70；心跳 298（max gap 15.007 s，`>300 s` 0）；RIT 1 次 `PERMIT`（TTL 1799，audience/scope 正确），72 h 非 `PERMIT` 0；5xx 0、401 均归因探测；审计 299 全 `PERMIT`/`DENY` 0；业务表 19/17/33/34/72/tenant_config 1 未变；**验收完整性 NOT PASS** — 签核清单 1（22 h 05 m，缺 H23/H24；**Human 已接受为例外，`62cff52`**）、4（无回滚演练）、7（无变更单/见证人）未满足，5 仅本次代理签署；AC7-08/09 负向矩阵与 AC8 全项 `NOT RUN`；E1 **Human accepted / override**（不补 2 h、不回滚 shadow、H23E 不计入；本次另独立复现 H22 末点值）/ E2 接受为 N/A / E3 接受为既有残余需定性 / E4 需补证 / E5 接受为授权事实；**H-1 已收口**（复核期间 `01:57:16+08` 有进程补写 `c1-b-shadow/.../H23E.txt` 并改坏该包 `hourly/index.tsv` → 已移除并留 `INCIDENT-20261208-H23E.md`、原始破损 manifest 存档、重封后 `sha256sum -c` 全 OK；残余为原哈希不可复原）；O-1 已解决（执行记录 `9d698fa`/`62cff52` 入库）；**enforce 已生效 ≠ 生产准入**，生产准入仍 `NOT ADMITTED`；建议按 C-1…C-7 收尾（最大缺口：回滚演练 / 负向矩阵 / B-1 定性 / 变更单与具名签署） |
+
 ## Post-P1：2026-12-03
 
 | 日期 | 文档 | 内容 |
