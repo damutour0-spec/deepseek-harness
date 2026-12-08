@@ -26,6 +26,8 @@
 | `AUTHZ_PEP_MODE` | **未设（shadow）** | 本包**不设置、不修改**；新路由仍以 handler 级 PDP 执行授权 |
 | `RUNTIME_IDENTITY_MODE` | **`enforce`（C1，既有）** | 本包**不动**；F1–F3 合入后需回归 C1 运行态（§9 V14） |
 | 生产连接/请求 | **仅 C-8 静态发布/GET** | 2026-12-08 经既有 SSH 通道上传 3 个静态文件到 `/opt/eaagp/console/dist/tools/` 并做 HTTPS GET 复核（见 [证据](evidence/b-1-node-pkg-20261208/README.md) §6）；**未改治理面/DB/env/compose、未部署节点、未在节点发请求**；其余生产事实来自仓库代码与既有 C1 证据 |
+| **C-9 企业 CA 只读连通** | **PASS（2026-12-08）** | Ops 在 **`node.win.1`** 实测 `https://eaagp.lcetron.com:4433/healthz` = **HTTP 200 / TLSv1.3 / `TLS_AES_128_GCM_SHA256` / CN `*.lcetron.com` / `CLIENT_CERT_SENT=true` / `CLIENT_CERT_AUTHORIZED=true` / 90 ms / ERROR none / RESULT PASS**；输出归档 [`evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)（精确时分/`PROBE_BODY` 待补） |
+| **C-6 见证 / QA / SEC** | **CLOSED（Human-attested relay）+ E-6** | Human（li）2026-12-08 14:40 转达黄国庆（`00001509`）确认 W-0…W-9 → **C-6 CLOSED（Human-attested，非亲笔，原件待补）**；C-5 见证确认同记 CLOSED（Human-attested）；具名 QA/SEC 按 **E-6** 本窗口豁免、**准入前必须补**（不得写成“已签署”）；详见签署单 §7/§8，**本包不代签** |
 
 ---
 
@@ -841,7 +843,7 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 
 - 本窗口前，至少完成一次 **非生产 LAB** 的 R1+R3 机械演练（节点配置回 legacy、镜像 tag 回切、healthz 恢复），**必须覆盖 `resident.env` 情形与 R3 源码恢复/漂移登记**，记录耗时；未演练 → STOP（S0）。
 - 生产 R1/R2/R3 仅为脚本与命令就绪，**未执行**；本包不把“命令可读”当作“已演练”。
-- **2026-12-08 LAB 演练已执行（C-5/C-9 机械证据）**：R1 `resident.env` nodes→legacy **163.83 ms**、R3 新 tag→旧 tag **4.385 s**（healthz 200 / 节点路由 403→404）、源码恢复 **303.10 ms**、C-9 Node 备用探针 **200/TLSv1.3**（Windows/Git Schannel curl 分离 PEM exit 58）；详见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md) 与 [`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)。**生产 R1/R2/R3 仍 `NOT RUN`；见证人签署、企业 CA/生产目标只读连通仍待补，C-5/C-9 不因本演练自动闭合。**
+- **2026-12-08 LAB 演练已执行（C-5/C-9 机械证据）**：R1 `resident.env` nodes→legacy **163.83 ms**、R3 新 tag→旧 tag **4.385 s**（healthz 200 / 节点路由 403→404）、源码恢复 **303.10 ms**、C-9 Node 备用探针 **200/TLSv1.3**（Windows/Git Schannel curl 分离 PEM exit 58）；详见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md) 与 [`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)。**生产 R1/R2/R3 仍 `NOT RUN`；C-5 见证确认已记 CLOSED（Human-attested relay，签署单 §7），不等于生产回滚已演练。C-9 企业 CA 只读连通已于 2026-12-08 在 `node.win.1` 实测 PASS（见 §0 与 [`enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)）。**
 
 ---
 
@@ -869,15 +871,15 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 |---|---|---|---|
 | Human（批准人） | Human | 批准窗口/范围/回滚；接受残余风险 | 本次仅授权“准备”；执行需另行放行 |
 | 执行人（Ops） | 刘国良（`00002018`） | B0、构建、部署、policy、节点切换、验证、留证 | 待执行 |
-| 见证人（第二人） | 黄国庆（`00001509`） | 独立核对 W-1…W-7，签署 | **待指定确认/待签**（本包不代签） |
+| 见证人（第二人） | 黄国庆（`00001509`） | 独立核对 W-0…W-9（开窗前）与 W-1…W-7（窗口内），签署 | **开窗前 CLOSED（Human-attested relay，2026-12-08 14:40；非亲笔，原件待补）**；窗口内仍待逐项签（本包不代签） |
 | 回滚批准人 | Human | 触发 R1–R4 的最终决定 | 待授权 |
-| QA | 具名 QA | 独立复算验证矩阵与 24h 数据 | 待指定 |
-| SEC | 具名 SEC | F1–F3、B-1 主体/资源边界、直写 policy 的审计口径 | 待指定 |
+| QA | 具名 QA | 独立复算验证矩阵与 24h 数据 | **本窗口 E-6 豁免**（Human override；准入前必须补具名 QA） |
+| SEC | 具名 SEC | F1–F3、B-1 主体/资源边界、直写 policy 的审计口径 | **本窗口 E-6 豁免**（Human override；准入前必须补具名 SEC） |
 | DBA（如需） | — | 全库 dump/恢复（仅 R4） | 待指定 |
 
 > 双人规则：执行人 + 见证人；见证人独立执行只读命令核对，不替代 QA 复算与 SEC 书面结论。**本文件所有签署栏留空。**
 
-### 12.3 见证人确认项（W-1…W-7）
+### 12.3 见证人确认项（窗口内 W-1…W-7；开窗前 W-0…W-9 见签署单）
 
 | # | 确认项 | 期望 |
 |---|---|---|
@@ -888,6 +890,8 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 | W-5 | 负向 403 | human 403 `NODE_IDENTITY_REQUIRED`；跨节点 403 `NODE_IDENTITY_MISMATCH`；跨租户 403 `SHR_*` |
 | W-6 | 节点切换 | `SESSION_PENDING_ROUTE=nodes` 恰好 1 行；新路由 PERMIT 出现；5 分钟 ≥10 次 PERMIT；legacy 新行 0；**`resident.log` 无 `会话清单拉取失败` / `list pending sessions failed`** |
 | W-7 | 24h 与未变项 | O1=0、O4=0、O5=0；**`T_switch` 唯一且可复算（记录其 `decided_at` 与决策行 id）**；`AUTHZ_PEP_MODE` 仍 unset、`RUNTIME_IDENTITY_MODE=enforce` 未变、env/compose sha 未变 |
+
+> **开窗前就绪签署单独成单**：[`b-1-witness-signoff-sheet.md`](b-1-witness-signoff-sheet.md)（W-0…W-9 + QA-1/2 + SEC-1/2，签名/时间留空）。本节 W-1…W-7 是**窗口内**逐项确认，不并入该单，也不因该单签署而视为已完成。
 
 ### 12.4 停止点（STOP）
 
@@ -920,6 +924,8 @@ SEC（书面结论）：                  签名：__________________  时间：
 
 状态：PREPARED / NOT RUN — 本包未执行、未部署、未改 env、未写库。
 ```
+
+> **签署状态（2026-12-08，供窗口前核对）**：开窗前 **C-6 = CLOSED（Human-attested relay，14:40，黄国庆 W-0…W-9）**、**C-5 见证确认 = CLOSED（Human-attested）**、**E-6 = 本窗口 QA/SEC 具名签署豁免（准入前必须补）**；**不是亲笔签署、不是 QA/SEC 已签**。窗口内 W-1…W-7 仍须见证人当日逐项勾选/签署；本代码块内所有签名与时间保持空白。
 
 ---
 
@@ -959,12 +965,12 @@ SEC（书面结论）：                  签名：__________________  时间：
 
 - **未执行**：未连生产、未跑 SQL、未改 env/compose、未构建/部署镜像、未部署/升级节点包、未重启、未在治理面/节点发请求（**例外**：C-8 于 2026-12-08 仅通过 SSH 上传节点包静态文件到 `/opt/eaagp/console/dist/tools/` 并做 HTTPS GET 复核，见 §2.3/§2.5 与 [证据](evidence/b-1-node-pkg-20261208/README.md)）。
 - **F1–F3 已修复并合入 `origin/integration/eaagp-20261207`（`c96a532`）**：LAB AC7 **14/14 PASS、0 `KNOWN_GAP`**（`shadowFolded` 12/12、N14 403、N12 `RUNTIME_SESSION_NOT_FOUND`）；生产 AC7-08/09 仍 **NOT RUN**，不得把 LAB 写成生产验收。
-- **`R` 尚未正式冻结**：候选 `0235596` 已同时包含 `9cdcdf0 + c96a532`；窗口前必须重新核对远端 tip 并冻结完整 SHA，不允许用会移动的分支名作为发布源。
+- **`R` 已冻结（C-7）**：annotated tag `b1-r-0235596`（对象 `350cf99a…2bbf`，peel `0235596…e953`）已 push origin；`git archive 0235596 governance` 复算 sha256 `bfeea409…b62f04` / **10,280,960 B**、`R:governance` tree `6a875d6d…`；**`R` 非工作分支 HEAD 祖先（merge-base `b55226c`），构建/部署必须取 tag/archive，不得用工作分支 HEAD 代替**（详见 [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) §2）。
 - **SQL 仅本地最小 schema 自测**（13/13），不是生产库执行；生产结果以 §6.3 psql 输出为准。
 - **B-1 已知未达成 B1-4**：纯 mTLS 节点无 RIT `runtimeBinding` → `environment.runtimeActor=null`；本窗口不修，证据中如实记录。
 - **V8（service 身份 403）生产 NOT RUN**；由 LAB 9/9 覆盖，不得写生产 PASS。
-- **生产回滚未演练**（仅命令/脚本就绪）；非生产 LAB 的 R1+R3 演练（含 `resident.env` 情形、R3 源码恢复/漂移登记）为窗口前置（S0），**已于 2026-12-08 执行（机械 PASS）**，见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md)；**生产 R1/R2/R3 仍 `NOT RUN`，见证人签署待补**。
-- **探针工具预检（F-7）与 5 分钟 C1 冒烟（F-6）未执行**：需 12-09 上午预检、窗口内 G5b 执行；`curl` Schannel 对独立 `--key` 的支持**未经本机验证**。
+- **生产回滚未演练**（仅命令/脚本就绪）；非生产 LAB 的 R1+R3 演练（含 `resident.env` 情形、R3 源码恢复/漂移登记）为窗口前置（S0），**已于 2026-12-08 执行（机械 PASS）**，见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md)；**生产 R1/R2/R3 仍 `NOT RUN`；C-5 见证确认已记 CLOSED（Human-attested relay，签署单 §7），不改变“生产未演练”事实。**
+- **探针工具预检（F-7）已执行（C-9 PASS）**：Schannel 风险已确认、Node `https` 备用探针可用、`node.win.1` 企业 CA 只读连通实测 **200 / TLSv1.3 / `TLS_AES_128_GCM_SHA256` / authorized=true / ERROR none**（2026-12-08，[`enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)）；**5 分钟 C1 冒烟（F-6）仍待窗口内 G5b 执行**。精确时分 / `PROBE_BODY` 仍待补；见证确认按 C-6 Human-attested relay（签署单 §7）。
 - **R3 源/镜像漂移未演练**：回滚只回切镜像，源码恢复或漂移登记为 R3 完成条件（F-5a）；`RESIDENT_CONFIG` 实际路径需 B0/P0 落证（F-5b）。
 - **`SESSION_FETCH_FAILED` 不可作为日志判据**：该串只在 `node-agent/session-client.mjs` 的错误对象 `.code`；日志实际输出 `会话清单拉取失败` + `list pending sessions failed: HTTP …`（F-4）。
 - **24h 观测、5xx=0、业务表计数、跨租户真实节点负向**全部为 **NOT RUN**，需窗口执行。
@@ -981,6 +987,7 @@ SEC（书面结论）：                  签名：__________________  时间：
 - [C1 Enforce 变更单](c1-enforce-change-record-20261208.md) §4（append-only/生效证明）、§7（R1 回滚）、§11（只读复现）
 - [C1 非生产回滚演练](c1-rollback-drill.md)
 - [B-1 部署前 SEC+QA 独立复核（CONDITIONAL）](sec-qa-b-1-deploy-review.md) §2.4/§3.3/§3.4/§6/§7（F-1…F-13、C-1…C-9）
+- [B-1 开窗见证人 / QA / SEC 签署单](b-1-witness-signoff-sheet.md)（W-0…W-9 + QA-1/2 + SEC-1/2，留空不代签）
 - 代码：`governance/src/route-security.ts`（`mkt.session.node.list`）、`governance/src/delivery/session-api.ts`（`NODE_SESSION_PATHS` / `requireNodeSessionRead`）、`governance/src/pdp.ts`（node 主体匹配）、`node-agent/session-client.mjs`（`pendingRoute`）、`node-agent/node-agent.mjs`（`会话清单拉取失败`）
 - SQL：[`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql)
 
@@ -995,3 +1002,4 @@ SEC（书面结论）：                  签名：__________________  时间：
 | 2026-12-08 | **C-8 闭合（构建/校验/发布，不含部署）**：节点包 `1.0.0-p1-25-b1` 从 `HEAD=00dc624` 干净检出构建（payload 树与 `R=0235596` 一致），zip sha256 `da353ff1…67ccb` / 207,318 B / 72 文件；`verify-node-pkg` **15/15 PASS**、确定性重建同 sha、node-agent 全量 **298/298 PASS**；发布到 `/opt/eaagp/console/dist/tools/`，URL 实测 200/`application/zip`/207,318 B 且下载体与已安装文件逐字节一致；顺带闭合 **F-8**（§2.4 步骤 3 改 `rsync -a --delete` + 步骤 3b `diff -r` 空差异硬校验，避免 `.bak-*` 残留进入构建上下文）；§0/§2.3/§2.4/§2.5/§14 同步。**未部署节点**；`RESIDENT_CONFIG` 实际路径取证 **NOT RUN**（需在 `node.win.1` 执行）。证据：[`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md) |
 | 2026-12-08 | **C-5/C-9 LAB 机械演练（EXECUTED；机械 PASS，待见证人）**：R1 `resident.env` nodes→legacy 163.83 ms（路径 `/nodes/node.win.1/sessions`→`/market/sessions`，配置逐字节恢复）；R3 新 tag→旧 tag 4.385 s（healthz 200 / 路由 403→404），恢复新 tag 4.245 s，迁移均 70；源码恢复 303.10 ms、清单一致、B-1 标记 0；C-9 确认 Windows/Git Schannel curl 分离 PEM exit 58、PFX exit 35，Node `deploy/b-1-mtls-probe.mjs` 对 test CA mTLS 200/TLSv1.3。详见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md) 与 [`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)。**生产 R1/R2/R3、企业 CA/生产目标连通、见证人签署仍 `NOT RUN`。** |
 | 2026-12-08 | **C-7 `R` 冻结（技术闭合）+ C-9 企业 CA 探针（部分闭合）+ `deploy/*.sql` eol=lf**：annotated tag `b1-r-0235596`（对象 `350cf99a…2bbf`，peel `0235596…e953`）已 push origin；`git archive 0235596 governance` 复算 sha256 `bfeea409…7b62f04`/10,280,960 B、`R:governance`=`HEAD:governance`=`6a875d6d…`、policy SQL `ba4b2dd8…dd29` 未变；**注意 `R` 非工作分支 HEAD 祖先（merge-base `b55226c`），构建必须用 tag/archive**；`.gitattributes` 增加 `deploy/*.sql text eol=lf`（`a693acf`）；企业 CA 只读探针 `deploy/b-1-enterprise-ca-probe.mjs`（固定 `GET /healthz`、`rejectUnauthorized:true`、无 token/无写入、失败 exit 2）LAB 9/9（200/TLSv1.3/authorized、错误 CA、无客户端证书 alert 116、404、参数错误；Node 24 + 16），发布 `/opt/eaagp/console/dist/tools/b1/`：200 / `text/javascript` / sha `2ff406f4…` / 逐字节一致。**C-6 未闭合（具名见证人/QA/SEC 属 Human，不代签）；C-9 企业 CA/生产只读连通与见证人 `NOT RUN`；未部署、未改生产、未连生产 healthz。** 详见 [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) 与 [`evidence/b-1-c9-enterprise-probe-20261208/`](evidence/b-1-c9-enterprise-probe-20261208/README.md) |
+| 2026-12-08 | **C-9 → PASS（企业 CA 只读连通）；C-6/C-5 → CLOSED（Human-attested relay）；E-6 override**：Ops 在 `node.win.1` 实测 `https://eaagp.lcetron.com:4433/healthz` = **HTTP 200 / TLSv1.3 / `TLS_AES_128_GCM_SHA256` / CN `*.lcetron.com` / SENT+AUTHORIZED=true / 90 ms / ERROR none / PASS**（输出归档 [`enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)；精确时分/`PROBE_BODY` 待补）；Human 2026-12-08 14:40 转达黄国庆确认 W-0…W-9 → **C-6 CLOSED（Human-attested，非亲笔）**、**C-5 见证确认 CLOSED（Human-attested）**；具名 QA/SEC 按 **E-6** 本窗口豁免、准入前必须补；§0/§12.2/§12.5 同步。**仍未部署、未写库、未改 env/compose、未切节点；准入仍 `NOT ADMITTED`。** |

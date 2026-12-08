@@ -1,0 +1,92 @@
+B-1 C-9 企业 CA / mTLS 只读连通 —— 实测输出归档（RESULT=PASS）
+================================================================================
+
+变更编号 : B-1-DEPLOY-20261208-01（C-9）
+执行主机 : node.win.1（Windows 节点）
+执行日期 : 2026-12-08（Asia/Shanghai；输出未含时分秒）
+探针文件 : deploy/b-1-enterprise-ca-probe.mjs
+           sha256 2ff406f46ac762f5d3d5b018ba4c5bca2b04e04dd11f66051ffde1a6bd273098（9,248 B）
+           发布副本 https://eaagp.lcetron.com:4433/tools/b1/b-1-enterprise-ca-probe.mjs
+凭据     : node.win.1 本机企业 CA 链 + 节点客户端证书（PEM；路径与内容不入库）
+           （MTLS_CLIENT_CERT_FILE / MTLS_CLIENT_KEY_FILE / MTLS_CA_FILE 或 --cert/--key/--ca）
+来源     : 用户（Ops）提供的 node.win.1 实测输出；本会话仅做文本归档，
+           未复跑探针、未连接生产、未读取任何证书或私钥内容
+执行人   : Ops（具名签署见 docs/ops/b-1-witness-signoff-sheet.md；本文件不代签）
+
+--------------------------------------------------------------------------------
+实测输出（字段名沿用探针输出；逐字段转录，未改写数值）
+--------------------------------------------------------------------------------
+
+PROBE_URL=https://eaagp.lcetron.com:4433/healthz
+PROBE_HTTP_STATUS=200
+PROBE_TLS_PROTOCOL=TLSv1.3
+PROBE_TLS_CIPHER=TLS_AES_128_GCM_SHA256
+PROBE_PEER_SUBJECT=*.lcetron.com
+PROBE_PEER_ISSUER=GeoTrust G2 TLS CN RSA4096 SHA256 2022 CA1
+PROBE_PEER_VALID_TO=2027-03-20
+PROBE_CLIENT_CERT_AUTHORIZED=true
+PROBE_CLIENT_CERT_SENT=true
+PROBE_ELAPSED_MS=90
+PROBE_ERROR_CODE=none
+PROBE_RESULT=PASS
+
+> `PROBE_PEER_SUBJECT` 为对端证书 CN（`*.lcetron.com`，通配符覆盖 `eaagp.lcetron.com`）；
+> `PROBE_PEER_ISSUER` / `PROBE_PEER_VALID_TO` 由用户随输出一并提供。
+> `PROBE_BODY` 未随摘要提供（探针在成功时仍会打印截断的 `/healthz` 响应体）。
+
+--------------------------------------------------------------------------------
+判定：PASS —— 企业 CA 只读连通
+--------------------------------------------------------------------------------
+
+判据（全部满足）：
+  1. HTTP 200（GET /healthz，2xx）；
+  2. TLSv1.3；
+  3. 客户端证书已发送（PROBE_CLIENT_CERT_SENT=true），且被服务端接受
+     （PROBE_CLIENT_CERT_AUTHORIZED=true，即证书链/主机名校验通过且 mTLS 成功）；
+  4. 无 TLS / 证书 / 网络错误（PROBE_ERROR_CODE=none）；
+  5. 探针自身判定 PROBE_RESULT=PASS；耗时 90 ms。
+
+范围：单次只读 GET /healthz；无 Authorization / Cookie / token、无请求体、无写入；
+      探针固定 rejectUnauthorized:true（未关闭证书校验）。
+
+不代表：生产准入（仍 NOT ADMITTED）、AC7/AC8 验收、B-1 窗口 V3/V4 policy 决策、
+        24h 观测；C-9 的见证人独立核对与签署仍归 C-6（Human-attested relay 记录，
+        见签署单 §7；本人亲笔/企业微信原件待补），本文件不代签。
+
+--------------------------------------------------------------------------------
+仍待补（由执行人 / 见证人从原始控制台填写；禁止推测）
+--------------------------------------------------------------------------------
+
+  1) 精确执行时间（CST，含时分）
+  2) 原始控制台输出全文或截图（可选，作为二次佐证；不得含私钥/令牌）
+  3) （观测项，不影响 PASS）`PROBE_BODY` 的 `/healthz` 响应摘要
+
+--------------------------------------------------------------------------------
+补录区（留空，由执行人 / 见证人填写）
+--------------------------------------------------------------------------------
+
+EXECUTED_AT_CST=
+PROBE_BODY_SHA256=
+FILLED_BY=            工号=            时间=
+
+--------------------------------------------------------------------------------
+证据边界（必须保留）
+--------------------------------------------------------------------------------
+
+- 本文件是用户提供输出的**文本归档**，不是本会话的独立复跑结果；会话侧未持有企业 CA、
+  未持有节点客户端证书，无法自行重现该 200。
+- `PROBE_URL` / `PROBE_TLS_CIPHER` / `PROBE_PEER_*` 由用户于 2026-12-08 随输出提供并原样转录；
+  `PROBE_BODY` 与精确时分未提供，留空待补，未以推测值填充。
+- 未验证：CRL / OCSP、代理 TLS 终止、证书轮换、非 `/healthz` 业务路径。
+- 证书 `valid_to=2027-03-20` 只是当前证书有效期，**不构成**轮换演练或到期前提醒。
+- 未部署、未写库、未改 env/compose、未切节点；本文件不构成窗口放行或生产准入。
+
+--------------------------------------------------------------------------------
+关联
+--------------------------------------------------------------------------------
+
+- 探针脚本：deploy/b-1-enterprise-ca-probe.mjs
+- 工具预检与发布：docs/ops/evidence/b-1-c9-enterprise-probe-20261208/README.md
+- 状态记录：docs/ops/b-1-c6-c7-c9-status-20261208.md §3
+- 签署单：docs/ops/b-1-witness-signoff-sheet.md（W-5；§7 Human-attested relay）
+- SEC/QA 条件：docs/ops/sec-qa-b-1-deploy-review.md §7（C-9）
