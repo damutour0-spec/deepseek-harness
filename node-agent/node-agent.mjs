@@ -402,6 +402,10 @@ export function createNodeSessionProtocol(overrides = {}) {
     resourceId = process.env.SESSION_RESOURCE_ID ?? null,
     tenantId = process.env.SESSION_TENANT_ID ?? null,
     sessionBase = process.env.SESSION_API_BASE ?? DEFAULT_SESSION_PATHS.base,
+    // B-1：会话发现路由。默认 legacy（`/market/sessions`，行为不变）；显式设为 `nodes` 才切到
+    // 专用节点路由（`/nodes/<NODE_ID>/sessions`，要求治理面已为该节点登记 mkt.session.read policy）。
+    pendingRoute = process.env.SESSION_PENDING_ROUTE ?? 'legacy',
+    nodeId = NODE_ID ?? null,
     readyTimeoutSeconds = SESSION_READY_TIMEOUT_S,
     identity = null,
     trustedKeys = null,
@@ -445,6 +449,8 @@ export function createNodeSessionProtocol(overrides = {}) {
     ontologyRoot: resolvedOntologyRoot,
     applyConfig: resolvedApplyConfig,
     sessionBase,
+    pendingRoute,
+    nodeId,
     readyTimeoutSeconds,
     fetchArtifact: resolvedFetchArtifact,
     // PEP 证据只取真实激活事件（plugin:mfg/permission-pep/activated）；没有激活证据就声明未安装。

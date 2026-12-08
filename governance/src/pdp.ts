@@ -479,9 +479,17 @@ export async function evaluateDecision(
    *   - 只对带 `runtimeBinding`（即 RIT 认证通过）的主体生效，human 路径零变化；
    *   - 内置基线仍只按角色匹配（本函数不把 subjectId 注入 roles）；
    *   - 没有对应 policy 行仍默认 DENY，不引入任何隐式放行。
+   *
+   * B-1（docs/ops/b-1-get-sessions-pdp-issue.md）：节点 mTLS 身份（`auth.nodeId`）没有 RIT
+   * `runtimeBinding`，若匹配面仍只认 runtimeBinding，DB policy 永远无法指向节点主体，
+   * `mkt.session.read` 也就无法为节点显式 allow。因此 **node 主体** 即使没有 runtimeBinding
+   * 也把 `subjectId`（节点 id）加入匹配面：
+   *   - 仍然没有 policy 行即 DENY（不引入隐式放行；`builtinPolicyRowsFor` 对 node 返回空）；
+   *   - 只放宽 node，service/human 的匹配面不变；
+   *   - 显式 deny 优先、租户隔离与资源门禁不变。
    */
   const policySubjects = [...principal.roles];
-  if (principal.runtimeBinding) {
+  if (principal.runtimeBinding || principal.kind === 'node') {
     // node/service 的 `subjectId` 是节点/服务 id；RIT 的审计身份是 `runtime:<kind>:<id>`。
     // 两种写法都允许被 policy 直接指向（仍然没有对应行即 DENY）。
     for (const candidate of [principal.subjectId, principal.attributes?.runtimeIdentity]) {

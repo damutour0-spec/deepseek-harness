@@ -214,6 +214,54 @@ test('会话协议：路径可覆盖，待处理会话列表带 resourceId 过�
   assert.match(transport.calls[2].path, new RegExp(`resourceId=${encodeURIComponent(fixture.resource.resourceId)}`));
 });
 
+test('会话发现（B-1）：pendingRoute=nodes 走节点专用路由；legacy 默认不变；缺 nodeId 构造即 fail-closed', async () => {
+  const nodeTransport = createTransport({ pending: [{ sessionId: 'ses.node' }] });
+  const nodeProtocol = createProtocol(nodeTransport, { pendingRoute: 'nodes', nodeId: 'node.win.1' });
+  const pending = await nodeProtocol.listPending();
+  assert.deepEqual(pending, [{ sessionId: 'ses.node' }]);
+  const path = nodeTransport.calls[0].path;
+  assert.match(path, /^\/nodes\/node\.win\.1\/sessions\?status=MANIFEST_READY&resourceId=/);
+  assert.ok(path.includes(`resourceId=${encodeURIComponent(fixture.resource.resourceId)}`));
+
+  const legacyTransport = createTransport();
+  const legacyProtocol = createProtocol(legacyTransport);
+  await legacyProtocol.listPending();
+  assert.match(legacyTransport.calls[0].path, /^\/market\/sessions\?status=MANIFEST_READY&resourceId=/);
+
+  assert.throws(() => createProtocol(createTransport(), { pendingRoute: 'nodes' }), /nodeId/i);
+  assert.throws(() => createProtocol(createTransport(), { pendingRoute: 'bogus' }), /pendingRoute/i);
+});
+
+test('节点 wiring（B-1）：createNodeSessionProtocol 透传 pendingRoute/nodeId 到专用发现路由', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-session-node-discovery-'));
+  try {
+    const { createNodeSessionProtocol } = await import('../node-agent.mjs');
+    const transport = createTransport({ pending: [{ sessionId: 'ses.w1' }] });
+    const protocol = createNodeSessionProtocol({
+      instanceId: 'instance.test',
+      artifactRoot: root,
+      identity: fixture.resourceKey,
+      trustedKeys: fixture.trustedSessionKeys,
+      nonceStore: createNonceStore(),
+      resourceId: fixture.resource.resourceId,
+      request: transport.request,
+      nodeId: 'node.env.1',
+      pendingRoute: 'nodes',
+      fetchArtifact: fixture.fetchArtifact,
+      probeConnector: fixture.probeConnector,
+      applyConfig: fixture.applyConfig,
+      pep: fixture.pep,
+      executorVersions: { dsh: '0.2.2-rc.1', nodeAgent: '1.0.0' },
+      now: fixture.now,
+    });
+    const pending = await protocol.listPending();
+    assert.deepEqual(pending, [{ sessionId: 'ses.w1' }]);
+    assert.match(transport.calls[0].path, /^\/nodes\/node\.env\.1\/sessions\?status=MANIFEST_READY&resourceId=/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('节点 wiring：createNodeSessionProtocol 用注入的身份/信任库/nonce 存储装配完整协议', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-session-wiring-'));
   try {
