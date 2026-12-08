@@ -841,6 +841,7 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 
 - 本窗口前，至少完成一次 **非生产 LAB** 的 R1+R3 机械演练（节点配置回 legacy、镜像 tag 回切、healthz 恢复），**必须覆盖 `resident.env` 情形与 R3 源码恢复/漂移登记**，记录耗时；未演练 → STOP（S0）。
 - 生产 R1/R2/R3 仅为脚本与命令就绪，**未执行**；本包不把“命令可读”当作“已演练”。
+- **2026-12-08 LAB 演练已执行（C-5/C-9 机械证据）**：R1 `resident.env` nodes→legacy **163.83 ms**、R3 新 tag→旧 tag **4.385 s**（healthz 200 / 节点路由 403→404）、源码恢复 **303.10 ms**、C-9 Node 备用探针 **200/TLSv1.3**（Windows/Git Schannel curl 分离 PEM exit 58）；详见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md) 与 [`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)。**生产 R1/R2/R3 仍 `NOT RUN`；见证人签署、企业 CA/生产目标只读连通仍待补，C-5/C-9 不因本演练自动闭合。**
 
 ---
 
@@ -962,7 +963,7 @@ SEC（书面结论）：                  签名：__________________  时间：
 - **SQL 仅本地最小 schema 自测**（13/13），不是生产库执行；生产结果以 §6.3 psql 输出为准。
 - **B-1 已知未达成 B1-4**：纯 mTLS 节点无 RIT `runtimeBinding` → `environment.runtimeActor=null`；本窗口不修，证据中如实记录。
 - **V8（service 身份 403）生产 NOT RUN**；由 LAB 9/9 覆盖，不得写生产 PASS。
-- **生产回滚未演练**（仅命令/脚本就绪）；非生产 LAB 的 R1+R3 演练（含 `resident.env` 情形、R3 源码恢复/漂移登记）为窗口前置（S0），**本轮亦未执行（NOT RUN）**。
+- **生产回滚未演练**（仅命令/脚本就绪）；非生产 LAB 的 R1+R3 演练（含 `resident.env` 情形、R3 源码恢复/漂移登记）为窗口前置（S0），**已于 2026-12-08 执行（机械 PASS）**，见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md)；**生产 R1/R2/R3 仍 `NOT RUN`，见证人签署待补**。
 - **探针工具预检（F-7）与 5 分钟 C1 冒烟（F-6）未执行**：需 12-09 上午预检、窗口内 G5b 执行；`curl` Schannel 对独立 `--key` 的支持**未经本机验证**。
 - **R3 源/镜像漂移未演练**：回滚只回切镜像，源码恢复或漂移登记为 R3 完成条件（F-5a）；`RESIDENT_CONFIG` 实际路径需 B0/P0 落证（F-5b）。
 - **`SESSION_FETCH_FAILED` 不可作为日志判据**：该串只在 `node-agent/session-client.mjs` 的错误对象 `.code`；日志实际输出 `会话清单拉取失败` + `list pending sessions failed: HTTP …`（F-4）。
@@ -992,3 +993,4 @@ SEC（书面结论）：                  签名：__________________  时间：
 | 2026-12-08 | 初版：固定 R/构建门禁、B0/P0、幂等 policy SQL 与本地 13/13 自测、治理面/节点切换步骤、V1–V15 矩阵、24h O1–O8、R1–R4 回滚、W-1…W-7、S0–S9；**只准备，未执行** |
 | 2026-12-08 | 按 SEC/QA `CONDITIONAL` 复核 [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) 修订：**F-1** V9 human legacy → 403 `NODE_IDENTITY_REQUIRED`（+V9b human 真实读路径）；**F-2** V10/§3.3 理由码 → `NO_MATCHING_POLICY`（历史行不改写）；**F-3** `T_switch` 唯一定义（N7 首个轮询 PERMIT，派生 SQL + 探针排除清单）+ V4/V6/V7 顺序澄清；**F-4** 日志判据改 `会话清单拉取失败`/`list pending sessions failed`，O4/V13 改 `"statusCode":503`；非阻断：F-5 R1 `RESIDENT_CONFIG` 参数化 + R3 源码/镜像漂移二选一、F-6 新增 G5b/S3b 五分钟 C1 冒烟、F-7 探针工具预检与 Node 备用探针、F-9 `market-session:*` 精确语义、F-13 `action='*'` 前置查询；§9/§10/§13/§14 同步。**仍未执行任何窗口动作；SQL 文件未改（sha256 `ba4b2dd8…dd29`）** |
 | 2026-12-08 | **C-8 闭合（构建/校验/发布，不含部署）**：节点包 `1.0.0-p1-25-b1` 从 `HEAD=00dc624` 干净检出构建（payload 树与 `R=0235596` 一致），zip sha256 `da353ff1…67ccb` / 207,318 B / 72 文件；`verify-node-pkg` **15/15 PASS**、确定性重建同 sha、node-agent 全量 **298/298 PASS**；发布到 `/opt/eaagp/console/dist/tools/`，URL 实测 200/`application/zip`/207,318 B 且下载体与已安装文件逐字节一致；顺带闭合 **F-8**（§2.4 步骤 3 改 `rsync -a --delete` + 步骤 3b `diff -r` 空差异硬校验，避免 `.bak-*` 残留进入构建上下文）；§0/§2.3/§2.4/§2.5/§14 同步。**未部署节点**；`RESIDENT_CONFIG` 实际路径取证 **NOT RUN**（需在 `node.win.1` 执行）。证据：[`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md) |
+| 2026-12-08 | **C-5/C-9 LAB 机械演练（EXECUTED；机械 PASS，待见证人）**：R1 `resident.env` nodes→legacy 163.83 ms（路径 `/nodes/node.win.1/sessions`→`/market/sessions`，配置逐字节恢复）；R3 新 tag→旧 tag 4.385 s（healthz 200 / 路由 403→404），恢复新 tag 4.245 s，迁移均 70；源码恢复 303.10 ms、清单一致、B-1 标记 0；C-9 确认 Windows/Git Schannel curl 分离 PEM exit 58、PFX exit 35，Node `deploy/b-1-mtls-probe.mjs` 对 test CA mTLS 200/TLSv1.3。详见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md) 与 [`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)。**生产 R1/R2/R3、企业 CA/生产目标连通、见证人签署仍 `NOT RUN`。** |

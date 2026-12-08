@@ -1,0 +1,11 @@
+UTC=2026-12-08T05:48:57.065Z
+PID=53820
+CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\resident.env
+BASE_CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\config.env
+NODE_ID=node.win.1
+SESSION_API_BASE=/market/sessions
+SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1
+SESSION_PENDING_ROUTE=legacy
+REQUEST_PATH=/market/sessions?status=MANIFEST_READY&resourceId=dshres.tenant-a.node.win.1.dsh.win.1
+LIST_OK=true ITEMS=0
+ELAPSED_MS=2
