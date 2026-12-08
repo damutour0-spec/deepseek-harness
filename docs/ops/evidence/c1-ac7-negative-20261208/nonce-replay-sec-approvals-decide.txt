@@ -1,0 +1,89 @@
+﻿The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-sec-approvals-decide-57380-6829531a ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-approvals-decide-57380-6829531a -l logfile start
+
+
+2026-12-08 10:32:25.194 CST [55676] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-08 10:32:25.198 CST [55676] LOG:  listening on IPv6 address "::1", port 54364
+
+2026-12-08 10:32:25.198 CST [55676] LOG:  listening on IPv4 address "127.0.0.1", port 54364
+
+2026-12-08 10:32:28.029 CST [58188] LOG:  database system was shut down at 2026-12-08 10:26:54 CST
+
+2026-12-08 10:32:29.903 CST [55676] LOG:  database system is ready to accept connections
+
+✔ E-10 1/2/3：节点与服务 403 HUMAN_ONLY；未认证 401；无审批角色 403（读行之前，存在与否同一响应） (529808.1184ms)
+✔ E-10 4：不存在 404；跨租户 404，拒绝审计记 TENANT_ACCESS_DENIED（Q-01b 对 admin 同样生效） (325.988ms)
+✔ E-10 5：持有别的 kind 审批角色但不含本 kind → 403 AUTHZ_DENIED (150.568ms)
+✔ E-10 6：参数校验（decision / expectedPayloadHash / nonce / REJECT reason） (436.4335ms)
+✔ 正常批准（单票 kind）：ACTIVATION_PENDING、nonce 消费、审计与 outbox 同事务；重复 nonce 先于状态检查返回首次结果 200（E-10 9） (811.2024ms)
+✔ admin 也能审批（Q-01）；REJECT 需理由 (411.9736ms)
+✔ E-10 12 SoD：申请人（含 admin）不得批准或拒绝；订阅 owner.userId 不得审批 (1570.3512ms)
+✔ E-10 13 nonce：别人的 nonce / 不存在 → INVALID；过期 → EXPIRED；最多 3 个未消费 (3357.7555ms)
+✔ E-1 (b)：expectedPayloadHash 不符 → 409，状态仍 PENDING、无 decision 行、nonce 未消费、拒绝审计 payloadHashResult=MISMATCH (433.8559ms)
+✔ E-1 (a)：存储 payload 被篡改 → STALE（D-02，原 INVALIDATED）先提交再 409，outbox approval.invalidated.v1 (678.4622ms)
+✔ E-10 11 / E-11：决策时已过期 → 先提交 EXPIRED（含 outbox）再 409 APPROVAL_EXPIRED (732.6235ms)
+2026-12-08 10:35:37.023 CST [39932] ERROR:  new row for relation "approval_decisions" violates check constraint "approval_decisions_sod_chk"
+2026-12-08 10:35:37.023 CST [39932] DETAIL:  Failing row contains (ad.t, apr.mxe37dps.35a6e435326346fd, Service:Sec , APPROVE, null, 2026-12-08 10:35:37.023206+08, null, null, 1, null, null, API, service:sec).
+2026-12-08 10:35:37.023 CST [39932] STATEMENT:  INSERT INTO approval_decisions (id, approval_id, approver_id, decision, requester_principal_id) VALUES ('ad.t', $1, 'Service:Sec ', 'APPROVE', 'service:sec')
+
+✔ DB 兜底：approval_decisions 申请人 = 审批人被 CHECK 拒绝 (146.0314ms)
+2026-12-08 10:35:37.679 CST [56904] ERROR:  relation "authz_log" does not exist at character 13
+2026-12-08 10:35:37.679 CST [56904] STATEMENT:  INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)
+
+✔ 审计写失败 → 503 AUTHZ_AUDIT_UNAVAILABLE，整体回滚（状态不变、nonce 未消费） (774.8281ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 543137.5181
+
