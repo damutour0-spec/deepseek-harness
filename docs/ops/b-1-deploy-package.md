@@ -4,7 +4,7 @@
 - 文档状态：**`PREPARED / NOT RUN`（只准备，不执行）**
 - 日期：2026-12-08（Asia/Shanghai）
 - 代码基线：`9cdcdf0`（B-1 修复）+ **F1–F3（`c96a532`）**，均已合入 `origin/integration/eaagp-20261207`（**候选 `R` = `0235596`**，窗口前冻结）
-- 关联：[B-1 问题登记](b-1-get-sessions-pdp-issue.md)、[B-1 修复实现](b-1-fix-implementation.md)、[C1 AC7 负向矩阵](c1-ac7-negative-matrix.md)、[C1 Enforce 变更单](c1-enforce-change-record-20261208.md)
+- 关联：[B-1 问题登记](b-1-get-sessions-pdp-issue.md)、[B-1 修复实现](b-1-fix-implementation.md)、[C1 AC7 负向矩阵](c1-ac7-negative-matrix.md)、[C1 Enforce 变更单](c1-enforce-change-record-20261208.md)、[B-1 部署前 SEC+QA 独立复核（CONDITIONAL）](sec-qa-b-1-deploy-review.md)
 - 交付物：本文件 + [`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql) + [`deploy/b-1-policy-selftest.mjs`](../../deploy/b-1-policy-selftest.mjs)（复跑脚本）+ [`policy SQL 自测证据`](evidence/b-1-policy-sql-20261208/README.md)
 
 > **一句话：本包把 B-1 变成一次可回滚的“治理面加路由 → 单行 policy → 节点切发现路由”的变更；执行顺序、停止点、回滚与 24h 验证矩阵已固定，但本次只准备，未执行任何 SQL、未改 env/compose、未重启、未部署、未在治理面或节点制造请求。**
@@ -48,7 +48,7 @@
 | 4 | 不使用 `market:*`、`*`、`market-session` 等放宽写法 | 会同时放宽 legacy 集合读语义；SQL 前置/后置检查会拒绝 |
 | 5 | 不在生产“制造请求复现”B-1 | 只做窗口内的受控探针（§9），每个探针都记录 requestId |
 | 6 | 不把本地镜像 `docker save`/`scp` 到生产替代主机构建 | 沿用 AP-1 口径：生产在主机上从同一源构建，digest 允许不同 |
-| 7 | 不因本窗口顺带修 legacy human 路由 / 不改 human `/market/sessions` 语义 | 保持兼容；legacy 节点路径在 shadow 下仍 200，enforce 前由本窗口完成节点切换 |
+| 7 | 不因本窗口顺带修 legacy human 路由 / 不改 human `/market/sessions` 语义 | 保持兼容；human 访问 legacy `/api/v1/market/sessions` 仍是既有 **403 `NODE_IDENTITY_REQUIRED`**（该分支早于 B-1，本窗口不改、也不“修成 200”）；legacy **节点**路径在 shadow 下仍 200，enforce 前由本窗口完成节点切换 |
 
 ---
 
@@ -202,9 +202,11 @@ $node = 'C:\Program Files\nodejs\node.exe'
 1. **G0 门禁**（§2.2）→ 2. **B0 备份**（§4）→ 3. **P0 只读基线**（§5）
 4. **治理面部署**（§7；此步只加路由，节点仍在 legacy，shadow 下行为不变）
 5. **无 policy 探针 403**（§9 V3）→ **policy apply + 后置检查**（§6）→ **200/PERMIT 探针**（V4）
-6. **human/跨节点/跨租户负向探针**（V5–V7）
-7. **节点包升级 + `SESSION_PENDING_ROUTE=nodes` + 重启**（§8）
-8. **24h 观测**（§10）→ 签署收窗
+6. **负向探针**：human 新路由（V5）、跨节点（V6）、跨租户（V7），以及 legacy 兼容探针（V9/V10）
+7. **节点包升级 + `SESSION_PENDING_ROUTE=nodes` + 重启**（§8）→ **`T_switch`**（节点自身首个轮询 PERMIT）
+8. **24h 观测**（§10，从 `T_switch` 起算）→ 签署收窗
+
+> **顺序与 `T_switch` 的关系（F-3）**：步骤 5 的 V4 是**人工证书探针**，它产生的 `PERMIT` **不是** `T_switch`；步骤 6 的全部探针（V5–V7、V9–V10）都在节点切换**之前**完成。`T_switch` 唯一取值为**步骤 7 完成（N6 启动 resident）之后、节点自身 15s 轮询产生的首个 `mkt.session.node.list` `PERMIT`**，定义见 §10。
 
 **为什么 policy 必须在节点切换之前**：节点一旦走新路由，没有 policy 就立即 403，发现链路中断；反过来，先加 policy、节点仍走 legacy 时 policy 不生效（legacy 按 human 主体登记），对现有行为无影响，是安全的“先备后切”。
 
@@ -212,10 +214,12 @@ $node = 'C:\Program Files\nodejs\node.exe'
 
 | 节点包 | `SESSION_PENDING_ROUTE` | 实际发现路径 | `AUTHZ_PEP_MODE=shadow`（本窗口） | 未来 `enforce`（不在本窗口） |
 |---|---|---|---|---|
-| p1-24（旧） | 未设 | legacy `/market/sessions` | **200**，每次仍写 `DENY / NO_ROLE_ASSIGNMENT` 审计 | **403**（旧路径未修） |
-| p1-24（旧） | 误设 `nodes` | legacy（旧代码不认识该变量） | 200，DENY 噪音继续 | 403 |
-| p1-25-b1（新） | 未设 / `legacy` | legacy | 200，DENY 噪音继续 | 403 |
+| p1-24（旧） | 未设 | legacy `/market/sessions` | **200**，每次仍写 `DENY / NO_MATCHING_POLICY` 审计 | **403**（旧路径未修） |
+| p1-24（旧） | 误设 `nodes` | legacy（旧代码不认识该变量） | 200，`DENY / NO_MATCHING_POLICY` 噪音继续 | 403 |
+| p1-25-b1（新） | 未设 / `legacy` | legacy | 200，`DENY / NO_MATCHING_POLICY` 噪音继续 | 403 |
 | p1-25-b1（新） | `nodes` | **新 `/nodes/node.win.1/sessions`** | **200 / PERMIT**；有 policy | **200 / PERMIT**（enforce 可放行） |
+
+> **理由码口径（F-2，务必按此取证）**：自 B-1（`9cdcdf0`）把 **node 主体**加入 PDP 匹配面后，node 主体在**无匹配 policy** 时的 `DENY` 理由码是 **`NO_MATCHING_POLICY`**（`pdp.ts`：`policySubjects.length > 0` 分支），不再是 `NO_ROLE_ASSIGNMENT`。2026-11-19 起累计的 **48,325 条历史行仍是 `NO_ROLE_ASSIGNMENT`**，属口径变更，**不清理、不改写**；V10 与 24h 证据一律按 `NO_MATCHING_POLICY` 记录。
 
 结论：
 
@@ -289,6 +293,11 @@ foreach ($r in @('C:\eaagp\secrets\resident.env','C:\eaagp\node-agent\resident.e
     Copy-Item $r (Join-Path $bk $tag)
   }
 }
+# supervisor 实际加载的 resident 配置路径（F-5b：R1/N5 必须按此路径改，不能假定只有 config.env）
+$cfg = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')
+if (-not $cfg) { $cfg = 'C:\eaagp\node-agent\resident.env' }
+"RESIDENT_CONFIG=$cfg" | Tee-Object (Join-Path $bk 'resident-config-path.txt')
+if (Test-Path $cfg) { (Get-FileHash $cfg -Algorithm SHA256).Hash | Tee-Object (Join-Path $bk 'resident-config.sha256') }
 Get-ChildItem $bk | Select-Object Name,Length
 (Get-FileHash C:\eaagp\node-agent\session-client.mjs -Algorithm SHA256).Hash
 ```
@@ -336,6 +345,12 @@ SELECT id, subject, resource, action, data_scope, effect
    AND effect='allow'
    AND resource IN ('market:*','*');
 
+-- 期望 0 行（F-13）：目标节点不存在 action='*' 或其他 action 的 allow
+-- SQL 文件的 v_other_allow/v_deny 只覆盖 action='mkt.session.read'，本查询是它的补充前置
+SELECT id, resource, action, data_scope, effect FROM policy
+ WHERE subject='node.win.1' AND (action='*' OR action<>'mkt.session.read') AND effect='allow';
+-- 非 0 行 → STOP（S4），交 SEC 复核，不得直接 apply
+
 -- 记录现有 policy 总数（用于前后对照）
 SELECT count(*) FROM policy;
 ```
@@ -344,16 +359,19 @@ SELECT count(*) FROM policy;
 
 ```powershell
 (Get-Content C:\eaagp\node-agent\package.json -Raw | ConvertFrom-Json).version      # 1.0.0-p1-24
-[Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')                   # supervisor 实际加载的 resident.env
+[Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')                   # supervisor 实际加载的 resident.env（记录到证据）
 Get-Content C:\eaagp\node-agent\config.env | Select-String -Pattern '^(NODE_ID|INSTANCE_ID|SESSION_PROTOCOL_ENABLED|SESSION_RESOURCE_ID|SESSION_TENANT_ID|SESSION_API_BASE|SESSION_PENDING_ROUTE)='
 foreach ($r in @('C:\eaagp\secrets\resident.env','C:\eaagp\node-agent\resident.env')) {
   if (Test-Path $r) { "FILE=$r"; Select-String -Path $r -Pattern '^(NODE_ID|INSTANCE_ID|TENANT_ID|CONTROL_PLANE|SESSION_PENDING_ROUTE)=' | ForEach-Object { $_.Line } }
 }   # 仅非 secret 键；不得打印整文件
 Get-ScheduledTask -TaskName 'MfgDshNodeAgentSystem' | Select-Object TaskName,State
 Get-Content C:\eaagp\logs\resident.log -Tail 30
+# F-4：日志判据必须用 resident.log 实际打印的 message；`SESSION_FETCH_FAILED` 只在错误对象 .code，日志不打印
+Get-Content C:\eaagp\logs\resident.log -Tail 200 |
+  Select-String -Pattern '会话清单拉取失败|list pending sessions failed' | Measure-Object | Select-Object Count   # 期望 0
 ```
 
-期望：`NODE_ID=node.win.1`；`SESSION_PROTOCOL_ENABLED=true`；`SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1`；`SESSION_PENDING_ROUTE` 不存在（默认 legacy）；resident 日志无 `digest mismatch` / mTLS 错误 / `SESSION_FETCH_FAILED`。
+期望：`NODE_ID=node.win.1`；`SESSION_PROTOCOL_ENABLED=true`；`SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1`；`SESSION_PENDING_ROUTE` 不存在（默认 legacy）；`RESIDENT_CONFIG` 实际路径已写入证据 `pre/resident-config-path.txt`；`resident.log` 无 `digest mismatch` / mTLS 错误，且 `会话清单拉取失败` / `list pending sessions failed` 计数 = 0。
 
 > **配置优先级**：`resident.env` 由 supervisor 注入为进程 env，`config.env` 只在变量“未设置”时补充。因此若 `resident.env` 已含 `SESSION_PENDING_ROUTE`，必须改 `resident.env`（改 `config.env` 不会生效）。P0 必须确认它只在 `config.env` 中设置。
 
@@ -394,7 +412,9 @@ VALUES ('node.win.1', 'market-session:*', 'mkt.session.read', NULL, 'allow');
 | data_scope | **NULL** | 路由级 PEP 调用 `evaluateDecision` 不传 `scope`；写 `tenant-a` 会导致永不匹配 |
 | effect | `allow` | 无行即 DENY；内置基线不为 node 放行 |
 
-**为什么禁止 `market:*`**：PDP 用 `requested_resource LIKE replace(policy.resource,'*','%')` 匹配；`market:*` 会同时命中 legacy 集合读和其他 `market:` 资源，把“节点只能读自己的会话发现”扩成“节点可读整个 market 命名空间”。SQL 的前置/后置检查会拒绝任何 `market:*`、`*`、或不同 `data_scope` 的既有行。
+**为什么禁止 `market:*`**：PDP 的匹配式是 `请求资源 LIKE replace(策略.resource,'*','%')`——策略行里的 `*` 展开成**请求资源侧**的 `%` 通配。`market:*` 因此会命中所有以 `market:` 开头的请求资源（legacy 集合读 `market:*`、`market:grant:*`、`market:listing:*` 等），远超本变更所需的会话范围。SQL 的前置/后置检查会拒绝任何 `market:*`、`*`、或不同 `data_scope` 的既有行。
+
+**`market-session:*` 的精确语义（F-9，SEC 口径）**：该行经 `LIKE` 展开为 `market-session:%`，会命中 `mkt.session.read` 动作下的**任意** `market-session:<sessionId>` 资源，不只是发现路由。因此本行的准确含义是「**`node.win.1` 在 `mkt.session.read` 动作上对 `market-session:*` 取得 PDP allow**」，**不是**「只能读自己的会话发现」。真实边界由后续 gate 提供：列表 handler 的 `assertResourceGate`（节点/租户/证明绑定）与 manifest handler 的 `resourceIdentityForSession`（session-bound 资源身份）。书面结论、证据与 W-2 必须按此精确表述签署，不得写成「仅发现路由可读」；若要更窄，只能新增专用 Action 或带 `:nodeId` 的 resolver，属独立变更，不在本窗口。
 
 ### 6.2 幂等与 fail-closed 设计（[SQL 文件](../../deploy/b-1-apply-policy.sql)）
 
@@ -402,7 +422,7 @@ VALUES ('node.win.1', 'market-session:*', 'mkt.session.read', NULL, 'allow');
 |---|---|
 | 事务 | 单 `BEGIN … COMMIT`；任何 `RAISE` 回滚整个事务 |
 | 并发 | `LOCK TABLE policy IN SHARE ROW EXCLUSIVE MODE`（不阻塞 PDP 的 SELECT） |
-| 前置 | `policy`/`node` 表存在；`node.win.1` 已登记且 tenant-a；无其他 allow、无 deny、无重复精确行 |
+| 前置 | `policy`/`node` 表存在；`node.win.1` 已登记且 tenant-a；**同 action（`mkt.session.read`）下无其他 allow**、无 deny、无重复精确行；`action='*'` 或其他 action 的 node allow 由 §5.2/§6.3 的显式前置查询覆盖（期望 0 行） |
 | 写入 | `INSERT … WHERE NOT EXISTS`，最多 1 行 |
 | 后置 | 精确行 = 1、`data_scope IS NULL`、无 `market:*`、无其他 allow/deny；失败回滚 |
 | 重跑 | 已存在精确行 → `NOTICE` + no-op；不会产生第二行 |
@@ -414,11 +434,20 @@ VALUES ('node.win.1', 'market-session:*', 'mkt.session.read', NULL, 'allow');
 E=/opt/eaagp/evidence/b-1-<window>
 # 前置：在仓库主机 scp deploy/b-1-apply-policy.sql <user>@10.0.6.185:/tmp/b-1-apply-policy.sql
 cp /tmp/b-1-apply-policy.sql /tmp/b-1-apply-policy.sql.$(date -u +%Y%m%dT%H%M%SZ)
-sha256sum /tmp/b-1-apply-policy.sql | tee "$E/policy/sql.sha256"   # 期望 ba4b2dd8…dd29
+sha256sum /tmp/b-1-apply-policy.sql | tee "$E/policy/sql.sha256"   # 期望 ba4b2dd8…dd29（本窗口不改 SQL 文件）
+
+# 前置（F-13）：目标节点不存在 action='*' 或其他 action 的 allow；非 0 行 → STOP（S4），交 SEC
+docker exec -i deploy-postgres-1 psql -X -A -F $'\t' -U mfg -d mfg_governance \
+  -c "SELECT id,resource,action,COALESCE(data_scope,'<NULL>'),effect FROM policy
+       WHERE subject='node.win.1' AND (action='*' OR action<>'mkt.session.read') AND effect='allow'" \
+  | tee "$E/policy/precheck-other-action-allow.tsv"
+
 docker exec -i deploy-postgres-1 psql -X -v ON_ERROR_STOP=1 -U mfg -d mfg_governance \
   < /tmp/b-1-apply-policy.sql 2>&1 | tee "$E/policy/apply.txt"
 echo "PSQL_EXIT=${PIPESTATUS[0]}"
 ```
+
+- `precheck-other-action-allow.tsv` 期望**无数据行**（仅列头/空）；非 0 行 → 停下交 SEC 复核，不得 apply。SQL 文件的 `v_other_allow`/`v_deny` 只覆盖 `action='mkt.session.read'`，本条是它的补充前置（不修改 SQL 文件，sha256 保持 `ba4b2dd8…dd29`）。
 
 期望输出（关键行）：
 
@@ -489,8 +518,11 @@ SELECT count(*) FROM policy
 | G3 | dist 硬校验 | §2.4 的 `docker run ... grep` | `B1_DIST_MARKERS_OK` |
 | G4 | 替换容器 | `docker compose ... up -d --no-deps governance` | Recreated/Started；`RestartCount=0` |
 | G5 | 启动健康 | `docker logs` + `curl /healthz` | `applied=0 skipped=70 total=70`；healthz 200（≤60s） |
+| G5b | 部署后 5 分钟 C1 冒烟（F-6） | §9 V14 子集：心跳 `PERMIT`、RIT 续期成功、无 `RUNTIME_IDENTITY_TENANT_MISMATCH`、心跳 gap ≤ 60s | 全部通过；失败 → **S3b** → **R3**（此时 policy/节点尚未动，R1/R2 不适用） |
 | G6 | 路由存在（human 探针） | §9 V5 的 human 请求 | **403 `NODE_IDENTITY_REQUIRED`**（若 404 → 路由未部署，STOP） |
 | G7 | 无 policy 探针 | §9 V3 的节点证书请求 | **403 `ACTION_DENIED` + `NO_MATCHING_POLICY`**；审计 1 行 DENY |
+
+- **G5b 为什么必须在 G6 之前**：F1（证书节点 tenant 权威）随本镜像在生产**立即生效**（`RUNTIME_IDENTITY_MODE=enforce`），不是纯审计改动；若它与生产某条合法链路冲突，心跳会先失败。先做 5 分钟冒烟，再继续 V3→policy→V4→切换，可把影响面限制在镜像层（R3 可回）。
 
 - G5 若看到 migration 数 ≠ 70 或启动断言失败 → R3 回滚镜像，**不执行 policy**。
 - G4 后 `.env.prod` / compose 的 sha 必须与 B0 完全一致（再次 `sha256sum` 并 diff 证据）。
@@ -508,9 +540,9 @@ SELECT count(*) FROM policy
 | N2 | 停 resident | `Stop-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'`；确认无 `resident.mjs`/`node-agent.mjs` 进程 | 进程 0；最后心跳 ≤ 30s 前 |
 | N3 | 备份 | §4.4（若开窗时未做） | 目录、config/resident、bundles 均在 |
 | N4 | 解包 + 复制 | `Expand-Archive` 到 `C:\eaagp\nodepkg-1.0.0-p1-25-b1`；复制 `node-agent\*` 到 `C:\eaagp\node-agent`；复制 `bundles\*` | **保留** `config.env` / `resident.env`（不覆盖） |
-| N5 | 改配置 | 在 supervisor **实际加载**的 resident 配置（`RESIDENT_CONFIG`；默认 `C:\eaagp\node-agent\resident.env`）中增加一行 `SESSION_PENDING_ROUTE=nodes`；若 P0 证明该变量只由 `config.env` 提供，则写 `config.env`。确认 `NODE_ID=node.win.1` 且与治理面登记一致 | `Select-String -Pattern '^SESSION_PENDING_ROUTE='` 恰好 1 行；`NODE_ID` 一致；不打印文件其他内容 |
-| N6 | 启动 | `Start-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'`；看 `resident.log` | 任务 Running；无 `SESSION_FETCH_FAILED` / mTLS / digest 错误 |
-| N7 | 路径与授权 | 治理面决策：`routeId=mkt.session.node.list`、`decision=PERMIT`、`reason=EXPLICIT_ALLOW`；legacy `mkt.session.list` 新行停止增长 | 15s 级轮询出现；5 分钟内 ≥ 10 次 PERMIT；legacy delta = 0 |
+| N5 | 改配置 | 按 B0 记录的 `RESIDENT_CONFIG` 实际路径（§4.4/§5.3，默认 `C:\eaagp\node-agent\resident.env`）在 supervisor **实际加载**的那份配置中增加一行 `SESSION_PENDING_ROUTE=nodes`；若 P0 证明该变量只由 `config.env` 提供，则写 `config.env`。**不假定只有 `config.env`**。确认 `NODE_ID=node.win.1` 且与治理面登记一致 | `Select-String -Pattern '^SESSION_PENDING_ROUTE='` 恰好 1 行；`NODE_ID` 一致；不打印文件其他内容 |
+| N6 | 启动 | `Start-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'`；看 `resident.log` | 任务 Running；`resident.log` 无 `会话清单拉取失败`（等价 ASCII：`list pending sessions failed`）/ mTLS / digest 错误 |
+| N7 | 路径与授权 | 治理面决策：`routeId=mkt.session.node.list`、`decision=PERMIT`、`reason=EXPLICIT_ALLOW`；legacy `mkt.session.list` 新行停止增长 | 15s 级轮询出现；5 分钟内 ≥ 10 次 PERMIT；legacy delta = 0；**记录 `T_switch` = 首个节点轮询 PERMIT 的 `decided_at`（UTC）** |
 
 节点侧静态核对（不打印 secret）：
 
@@ -527,7 +559,15 @@ if (Test-Path $cfg) { "RESIDENT_CONFIG=$cfg"; Select-String -Path $cfg -Pattern 
 
 > **`NODE_ID` 是发现路径的来源**：节点用 `NODE_ID` 构造 `/nodes/<NODE_ID>/sessions`，该值必须与 mTLS 证书在治理面登记的节点 id 一致。本窗口 `NODE_ID=node.win.1` **保持不变**；若 P0/N6 发现不一致，**停止**并先查注册/证书，不得通过改 `NODE_ID` 绕过（否则只会得到 `403 NODE_IDENTITY_MISMATCH` 或错误节点身份）。
 
-**节点切换失败判据（任一 → R1）**：5 分钟内无 `mkt.session.node.list` PERMIT；出现 403/`ACTION_DENIED`；`SESSION_FETCH_FAILED`；心跳断档 > 60s；`resident` 反复重启。
+**节点切换失败判据（任一 → R1，F-4）**：
+
+1. 5 分钟内 `mkt.session.node.list` `PERMIT` **< 10 次**（正向判据；15s 轮询应约 20 次/5min）；
+2. 出现非预期 403 / `ACTION_DENIED`（响应或决策行）；
+3. `resident.log` 出现 **`会话清单拉取失败`** 或 ASCII **`list pending sessions failed`**；
+4. 心跳断档 > 60s；
+5. `resident` 反复重启。
+
+> **F-4 说明**：`SESSION_FETCH_FAILED` 只存在于 `session-client.mjs` 的错误对象 `.code`；`node-agent.mjs` 打印的是 `console.error('[node-agent] 会话清单拉取失败:', error.message)`，而 `error.message` 是 `list pending sessions failed: HTTP <status> <code>`。因此 **`SESSION_FETCH_FAILED` 在日志中不可检索，grep 它恒为 0（假阴性）**；判据必须用上述两个真实串。
 
 ---
 
@@ -549,6 +589,27 @@ Get-Item $cert,$key,$ca | Select-Object Name,Length
 
 > 若实际证书文件名为 `node.pem`/`server.pem`，以 P0 记录的实际路径为准；**不得**复制/伪造他节点证书。
 
+**F-7：探针工具预检（12-09 上午，只读，不等待窗口）**
+
+窗口内 V4/V6/V7 依赖 `curl` 用 PEM 客户端证书 + 独立私钥。Windows 内置 `curl.exe` 8.22.0 与 Git for Windows `curl` 8.21.0 **都是 Schannel 后端**，对独立 `--key` 文件的支持与 OpenSSL 不同，可能直接握手失败（→ 无决策行 → S5/S6 误判回滚）。因此开窗前必须完成一次只读预检并记录所用工具：
+
+```powershell
+# 沿用上方 $base/$cert/$key/$ca；只读 /healthz，不发业务请求、不产生决策行
+curl.exe --version | Select-Object -First 1
+curl.exe -sS -o NUL -w "PREFLIGHT_HTTP=%{http_code}`n" --cert $cert --key $key --cacert $ca "$base/healthz"
+
+# 若 Schannel 不支持独立 --key，改用 Node（PATH 默认 node v16 不可用，用绝对路径）
+& 'C:\Program Files\nodejs\node.exe' -e "
+const fs=require('fs'),https=require('https');
+const req=https.request({host:'eaagp.lcetron.com',port:4433,path:'/healthz',method:'GET',
+  cert:fs.readFileSync(process.argv[1]),key:fs.readFileSync(process.argv[2]),ca:fs.readFileSync(process.argv[3])},
+  r=>{console.log('NODE_PREFLIGHT_HTTP='+r.statusCode);r.resume();r.on('end',()=>process.exit(0));});
+req.on('error',e=>{console.error('NODE_PREFLIGHT_ERR='+e.code);process.exit(1);});req.end();" $cert $key $ca
+```
+
+- 预检成功（HTTP 200）后，窗口内 V4/V6/V7 统一用同一工具；证据 `pre/probe-tool.txt` 记录工具版本/后端/预检输出（**不含证书内容**）。
+- 两种工具都失败 → **S0**，不得开窗（探针不可执行时 V4/V6/V7 的结论无意义）。
+
 ### 9.2 矩阵
 
 | ID | 场景 | 方法 | 期望 | 证据 |
@@ -561,12 +622,13 @@ Get-Item $cert,$key,$ca | Select-Object Name,Length
 | V6 | 跨节点路径 | 节点证书探针（B）但 `:nodeId=node.lab.c1` | **403 `NODE_IDENTITY_MISMATCH`** | 响应 |
 | V7 | 跨租户资源 | 节点证书探针（B）但 `resourceId=dshres.tenant-b.node.win.1.dsh.win.1` | **403 `SHR_RESOURCE_NOT_REGISTERED` 或 `SHR_TENANT_MISMATCH`**，不返回任何 session | 响应 + 决策 |
 | V8 | service 身份 | 生产无可用 service 证书；**NOT RUN（生产）**，由 LAB 9/9 覆盖 | 403 `NODE_IDENTITY_REQUIRED` | LAB 证据 |
-| V9 | legacy human 路由不变 | human `GET /api/v1/market/sessions` | **200**（空列表/既有行为），语义不变 | 响应 |
-| V10 | 旧节点兼容 | 节点切换前，旧包 legacy 轮询 | 200；决策仍 `DENY / NO_ROLE_ASSIGNMENT`（预期噪音） | 决策计数 |
+| V9 | legacy human 路由语义不变 | human 探针（A）`GET /api/v1/market/sessions` | **403 `NODE_IDENTITY_REQUIRED`**（`listing sessions requires a resource identity`；该分支早于 B-1，**不是回归**，不得“修成 200”） | 响应 |
+| V9b | human 真实读路径未受影响 | human 探针（A）`GET /api/v1/tenants/tenant-a/sessions` | 200（管理员/租户成员基线 allow）；非 200 记录 `reasonCode` 并核对主体角色，属 C1 基线、不归因 B-1 | 响应 |
+| V10 | 旧节点兼容 | 节点切换前，旧包 legacy 轮询 | 200；决策 `DENY / NO_MATCHING_POLICY`（预期噪音；2026-11-19 起的 48,325 条历史行仍为 `NO_ROLE_ASSIGNMENT`，属口径变更，不清理） | 决策计数 |
 | V11 | 节点切换生效 | N7 | 新路由 PERMIT；legacy `mkt.session.list` 新行 0 | 决策计数 |
-| V12 | 24h DENY=0 | §10 O1 | 新路由 `DENY=0`（负向探针之后起算） | SQL |
-| V13 | 24h 5xx=0 | §10 O4 | `statusCode` 5xx **0**；`AUTHORIZATION_UNAVAILABLE` 0 | 日志/SQL |
-| V14 | C1 运行态未回归 | 心跳/RIT/gateway 检查 | `node.win.1` registered、心跳 max gap ≤ 60s；RIT 续期 `PERMIT`；`RUNTIME_IDENTITY_MODE=enforce` 未变；`AUTHZ_PEP_MODE` 仍 unset | 决策/日志 |
+| V12 | 自 `T_switch` 起 24h DENY=0 | §10 O1 | 新路由 `DENY=0`（**自 `T_switch` 起算**，并排除 `post/probe-requestids.txt` 登记的窗口探针 `requestId`） | SQL |
+| V13 | 24h 5xx=0 | §10 O4 | 日志 `"statusCode":503` 与 5xx **0**；`AUTHORIZATION_UNAVAILABLE` **不作为日志 grep 判据**（只在响应体/错误码表，容器 stdout 不出现） | 日志/SQL |
+| V14 | C1 运行态未回归 | §9.3 C（部署后 5 分钟内一次 + 24h 结束时一次） | `node.win.1` registered、心跳 max gap ≤ 60s；RIT 续期 `PERMIT`；无 `RUNTIME_IDENTITY_TENANT_MISMATCH`；`RUNTIME_IDENTITY_MODE=enforce` 未变；`AUTHZ_PEP_MODE` 仍 unset | 决策/日志 |
 | V15 | 无副作用 | 表计数 | `policy` 仅 +1 目标行；`tenant_config`/`market_grant`/`market_listing`/`approvals`/`market_session` **不变**（除非会话链路自然产生，需逐项解释） | SQL |
 
 ### 9.3 探针命令
@@ -586,7 +648,19 @@ curl -sS -o /tmp/v5.json -w 'V5_HTTP=%{http_code}\n' \
   -H "Authorization: Bearer $TOKEN" \
   "https://eaagp.lcetron.com:4433/api/v1/nodes/node.win.1/sessions?resourceId=dshres.tenant-a.node.win.1.dsh.win.1"
 cat /tmp/v5.json
+
+# V9：legacy human 路由（既有语义；期望 403，不是 200）
+curl -sS -o /tmp/v9.json -w 'V9_HTTP=%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
+  "https://eaagp.lcetron.com:4433/api/v1/market/sessions"
+cat /tmp/v9.json
+
+# V9b：human 真实读路径（期望 200；仅证明未被本窗口改动）
+curl -sS -o /tmp/v9b.json -w 'V9B_HTTP=%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
+  "https://eaagp.lcetron.com:4433/api/v1/tenants/tenant-a/sessions"
+cat /tmp/v9b.json
 ```
+
+> V9 的 403 是**既有语义**（`session-api.ts` 对既非 node 也非 service 的主体直接 `403 NODE_IDENTITY_REQUIRED`），不是 B-1 引入的回归；**禁止**为让 V9 变成 200 去改 human handler 或打开 human 资源门禁。
 
 **B. 节点证书探针（200/403 预期）**
 
@@ -612,31 +686,78 @@ SELECT decided_at, subject, subject_kind, tenant_id, resource, action, decision,
 期望（V4）：`subject=node.win.1`、`subject_kind=node`、`tenant_id=tenant-a`、`resource=market-session:*`、`decision=PERMIT`、`reason=EXPLICIT_ALLOW`、`pep_mode=shadow`、`enforced=false`、`diff=MATCH`。
 `runtimeActor` 为 `null` 属 **B1-4 已知未达成**（纯 mTLS 无 RIT binding），**不作为本窗口失败项**，但必须在证据中如实记录。
 
+**C. C1 运行态冒烟（F-6；G5b 与 24h 结束时各跑一次）**
+
+```sql
+-- 心跳与 RIT：最近 5 分钟运行侧审计（表 runtime_audit_event，不是 authorization_decisions）
+SELECT action, outcome, reason_code, count(*)
+  FROM runtime_audit_event
+ WHERE occurred_at >= now() - interval '5 minutes'
+   AND action IN ('runtime.node.heartbeat','runtime.instance.heartbeat','runtime.identity.issue')
+ GROUP BY 1,2,3 ORDER BY 1,2;
+
+-- 最近一次 RIT 签发：必须 PERMIT，且距今 ≤ 35 分钟（TTL 1800s，提前 60s 续期）
+SELECT occurred_at, outcome, reason_code, runtime_identity
+  FROM runtime_audit_event
+ WHERE action='runtime.identity.issue' AND runtime_identity='runtime:node:node.win.1'
+ ORDER BY occurred_at DESC LIMIT 3;
+
+-- 心跳年龄（P0 同款；期望 ≤ 60s）
+SELECT id, status, now() - last_seen AS heartbeat_age FROM node WHERE id='node.win.1';
+```
+
+```powershell
+# 节点侧：F-4 判据；RIT 状态行只在状态变化时打印，故以审计表为准
+Get-Content C:\eaagp\logs\resident.log -Tail 100 |
+  Select-String -Pattern 'RIT unavailable|RIT config error|会话清单拉取失败|list pending sessions failed'
+```
+
+判据：节点/实例心跳与 `runtime.identity.issue` 均 `PERMIT`（`DENY` 0）；`heartbeat_age ≤ 60s`；最近 RIT 签发 `PERMIT` 且未过期；`resident.log` 不出现 `RIT unavailable` / `RIT config error` / `会话清单拉取失败` / `list pending sessions failed`。`RUNTIME_IDENTITY_TENANT_MISMATCH` 只允许出现在显式负向探针的响应中（LB/代理链路出现即 S3b）。
+
 ### 9.4 判定
 
-- **V1–V7、V9、V11–V15 全部符合**才算窗口验证通过；V8 明确 `NOT RUN（生产）`，不得写 PASS。
-- 任一 403/500 非预期、或 V4 不是 PERMIT、或 V12/V13 非 0 → 按 §11 回滚对应层，并 STOP（S4–S8）。
+- **V1–V7、V9、V9b、V11–V15 全部符合**才算窗口验证通过；V8 明确 `NOT RUN（生产）`，不得写 PASS；V10 只作节点切换前的兼容性观察（期望 200 + `DENY / NO_MATCHING_POLICY`），不单独作为通过门。
+- 任一 403/500 非预期、或 V4 不是 PERMIT、或 V12/V13 非 0 → 按 §11 回滚对应层，并 STOP（S3b、S4–S8）。
 
 ---
 
 ## 10. 24h 观测（O1–O8）
 
-**起算点 `T_switch`**：节点首次出现 `mkt.session.node.list` PERMIT 的时间（UTC）。所有 24h 统计从 `T_switch` 起算，**不包含**窗口内的负向探针（V3/V6/V7 的 DENY）；负向探针必须全部在 `T_switch` 之前完成。下文 `:'T_switch'` 为 psql 变量，执行前先 `\set T_switch '2026-12-09T06:40:00Z'`（示例，填实际 UTC）。
+**起算点 `T_switch`（唯一口径，F-3）**：**节点切换成功后（N5 写入 `SESSION_PENDING_ROUTE=nodes`、N6 启动 resident）由 `node.win.1` 自身 15s 轮询产生的首个 `mkt.session.node.list` `PERMIT` 决策的 UTC 时刻**，即 N7 的首个 PERMIT。
+
+- **V4 的探针 PERMIT 不是 `T_switch`**：V4 是 policy apply 后、节点切换前的人工证书探针，只证明“有 policy 可放行”，不作为 24h 起算点。
+- **顺序**（与 §3.2 一致）：V3 → policy → V4 → V5/V6/V7（+V9/V10）→ 节点切换（N5/N6）→ **`T_switch`（N7 首个轮询 PERMIT）** → 24h。窗口内全部探针都在 `T_switch` 之前完成。
+- **探针排除清单**：`T_switch` 之后若因排障重放任何探针，必须把其 `requestId` 追加到 `post/probe-requestids.txt`；O1/O2/O3 统计时排除该清单（正常流程下清单为空）。
+- **派生方式**（psql，避免手抄时间）：先用 N6 启动的 UTC 时刻过滤，再 `\gset`：
+
+```sql
+-- <N6_START_UTC> 取 node/N6-start.txt 记录的值（N6 启动 resident 的时刻）
+SELECT to_char(decided_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS t_switch
+  FROM authorization_decisions
+ WHERE environment->>'routeId'='mkt.session.node.list'
+   AND subject='node.win.1' AND decision='PERMIT'
+   AND decided_at >= '<N6_START_UTC>'
+ ORDER BY decided_at ASC LIMIT 1
+\gset
+\set T_switch :t_switch
+```
+
+若第一条 `PERMIT` 早于 N6 启动时刻，说明取到的是 V4 探针，必须按上述 `decided_at >= '<N6_START_UTC>'` 过滤重取（**不得用 V4 的时间**）。示例值 `'2026-12-09T06:55:00Z'` 仅为格式参考，实际以查询结果为准；`post/summary.txt` 必须记录 `T_switch` 原始 `decided_at` 与所取决策行 `id`。
 
 | # | 指标 | SQL / 命令 | 通过阈值 |
 |---|---|---|---|
-| O1 | 新路由 DENY 数 | `SELECT count(*) FROM authorization_decisions WHERE environment->>'routeId'='mkt.session.node.list' AND decision='DENY' AND decided_at >= :'T_switch'` | **0** |
-| O2 | 新路由 PERMIT 数 / 频率 | 同条件 `decision='PERMIT'` 计数 + 逐小时 | ≈ 5,760/24h（15s 轮询；允许 ±20% 与重启空档），无长时间为 0 |
+| O1 | 新路由 DENY 数 | `SELECT count(*) FROM authorization_decisions WHERE environment->>'routeId'='mkt.session.node.list' AND decision='DENY' AND decided_at >= :'T_switch'` **并排除 `post/probe-requestids.txt` 的 `requestId`** | **0** |
+| O2 | 新路由 PERMIT 数 / 频率 | 同条件 `decision='PERMIT'` 计数 + 逐小时 | ≈ 5,760/24h（15s 轮询；允许 ±20% 与重启空档）；**逐小时下限 ≥ 200 次/h**，无长时间为 0 |
 | O3 | 轮询间隔 | `PERMIT` 决策的 `lag` 最大间隔 | ≤ 60s；`>300s` = 0 |
-| O4 | 5xx / 审计失败 | `docker logs --since "$T_switch" deploy-governance-1 2>&1 \| grep -c '"statusCode":5'`；`grep -c 'AUTHORIZATION_UNAVAILABLE'` | **0 / 0** |
+| O4 | 5xx / 审计失败 | `docker logs --since "$T_switch" deploy-governance-1 2>&1 \| grep -c '"statusCode":5'`；`grep -c '"statusCode":503'` | **0 / 0**；`AUTHORIZATION_UNAVAILABLE` 只在响应体/错误码表，**不作日志判据**（V13） |
 | O5 | legacy 新行 | `routeId='mkt.session.list' AND decided_at >= :'T_switch'` | **0**（节点不再轮询 legacy） |
 | O6 | 主体/租户 | `SELECT DISTINCT subject, subject_kind, tenant_id` | 仅 `node.win.1 / node / tenant-a` |
-| O7 | 心跳 / RIT | §5.4 的心跳 gap、RIT `PERMIT` | 心跳 max gap ≤ 60s；RIT 续期无失败；`>300s` = 0 |
+| O7 | 心跳 / RIT | §9.3 C 的 `runtime_audit_event` 查询（`runtime.node.heartbeat` / `runtime.instance.heartbeat` / `runtime.identity.issue`）+ 心跳 gap | 心跳 max gap ≤ 60s；RIT 最近一次签发 `PERMIT`；`>300s` = 0 |
 | O8 | 开关未变 | `printenv AUTHZ_PEP_MODE`（应无输出）；`printenv RUNTIME_IDENTITY_MODE`（enforce）；`.env.prod` sha 不变 | 三项全部不变 |
 
-逐小时证据：`O1/O2` 每小时快照一条，保存为 `post/hourly-<HH>.tsv`；24h 结束后生成 `post/summary.txt` 并计算 `sha256sum`。
+逐小时证据：`O1/O2` 每小时快照一条，保存为 `post/hourly-<HH>.tsv`；24h 结束后生成 `post/summary.txt`（含 `T_switch`、`N6_START_UTC`、探针 `requestId` 清单、逐小时计数）并计算 `sha256sum`。
 
-**24h 内出现任一情况 → 立即停止观测并上报/回滚**：O1 > 0（无法归因）、O4 > 0、O5 > 0、O7 心跳断档 > 5min、healthz 非 200 连续 > 1min、发现未登记的 env/compose 变更、节点被重注册/证书变更。
+**24h 内出现任一情况 → 立即停止观测并上报/回滚**：O1 > 0（无法归因）、O4 > 0、O5 > 0、**O2 连续 2 个整点小时 < 200 次/h**、O7 心跳断档 > 5min、healthz 非 200 连续 > 1min、发现未登记的 env/compose 变更、节点被重注册/证书变更。
 
 > **观测完成 ≠ 生产准入。** 本窗口只关闭 B-1 的部署与 24h 稳定性；`AUTHZ_PEP_MODE=enforce`、C1 AC7 全绿、C1 AC8 回滚演练、具名 QA/SEC 签核仍是独立门禁。
 
@@ -654,13 +775,22 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
   Where-Object { $_.CommandLine -match 'resident\.mjs|node-agent\.mjs' } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 
-# 1) 从实际加载的 resident 配置删除 SESSION_PENDING_ROUTE 行（改前先备份）
-#    若 P0 显示该变量写在 resident.env，请把下面两处 config.env 换成 resident.env（只改这一行，不打印/不外传）
+# 1) 从“实际加载”的配置删除 SESSION_PENDING_ROUTE 行（改前先备份）
+#    优先级：RESIDENT_CONFIG（B0 记录的路径）> resident.env > config.env；凡含该行的候选文件都删
 $bk = "C:\eaagp\backups\b1-node-$stamp"
 New-Item -ItemType Directory -Force $bk | Out-Null
-Copy-Item C:\eaagp\node-agent\config.env (Join-Path $bk 'config.env.b1')
-(Get-Content C:\eaagp\node-agent\config.env) | Where-Object { $_ -notmatch '^SESSION_PENDING_ROUTE=' } |
-  Set-Content C:\eaagp\node-agent\config.env -Encoding UTF8
+$candidates = @()
+$cfgPath = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')
+if ($cfgPath) { $candidates += $cfgPath }
+$candidates += @('C:\eaagp\node-agent\resident.env','C:\eaagp\node-agent\config.env')
+foreach ($f in ($candidates | Select-Object -Unique)) {
+  if (-not (Test-Path $f)) { continue }
+  if (-not (Select-String -Path $f -Pattern '^SESSION_PENDING_ROUTE=' -Quiet)) { continue }
+  Copy-Item $f (Join-Path $bk ((Split-Path $f -Leaf) + '.b1'))
+  (Get-Content $f) | Where-Object { $_ -notmatch '^SESSION_PENDING_ROUTE=' } | Set-Content $f -Encoding UTF8
+  "REMOVED=$f"
+}
+# 注意：只改 config.env 而 resident.env 仍含该行 → 变量继续生效，节点仍走 nodes 路由并 403（R1 失败）
 
 # 2) 如需包级回滚：恢复 node-agent 与 bundles 备份
 # Copy-Item -Recurse -Force "C:\eaagp\backups\b1-node-$stamp\node-agent\*" C:\eaagp\node-agent
@@ -690,6 +820,10 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 
 - 期望：镜像回到 `055be0b3…`，migrations 仍 70（无迁移要回），`.env.prod` sha 不变。
 - 若 `rollback-b1` 不存在：从 `/opt/eaagp/backups/b-1-<window>/governance-src` 恢复源码并 `build`（较慢，但确定）；**不得**用全库 dump 恢复来“回滚代码”。
+- **源码/镜像一致性（F-5a，必做，二选一）**：R3 只回切镜像，**不会**回滚 `/opt/eaagp/governance` 源码。完成后必须：
+  - (a) 从 `/opt/eaagp/evidence/b-1-<window>/pre/governance-src` 逐字节恢复源码（`rm -rf /opt/eaagp/governance && cp -a /opt/eaagp/evidence/b-1-<window>/pre/governance-src /opt/eaagp/governance`，或 `rsync -a --delete`），并用 `diff -r` 记录空差异；或
+  - (b) 在证据与变更单登记「**源码=新 / 镜像=旧**」的漂移事实并开修复单，明确漂移解除前**禁止**任何 `docker compose up -d --build`。
+- 未来任何一次 `up -d --build`（含无关排障重启）都会从新源码**静默重建 B-1 镜像**；若确实执行了 build，必须重新记录镜像 ID 并说明是否回到 B-1。
 
 ### R4 全量恢复（灾难）
 
@@ -697,7 +831,7 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 
 ### 回滚演练要求
 
-- 本窗口前，至少完成一次 **非生产 LAB** 的 R1+R3 机械演练（节点配置回 legacy、镜像 tag 回切、healthz 恢复），记录耗时；未演练 → STOP（S0）。
+- 本窗口前，至少完成一次 **非生产 LAB** 的 R1+R3 机械演练（节点配置回 legacy、镜像 tag 回切、healthz 恢复），**必须覆盖 `resident.env` 情形与 R3 源码恢复/漂移登记**，记录耗时；未演练 → STOP（S0）。
 - 生产 R1/R2/R3 仅为脚本与命令就绪，**未执行**；本包不把“命令可读”当作“已演练”。
 
 ---
@@ -714,7 +848,7 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 | 变更前 | 见 §2.6 / §5 基线 |
 | 变更后 | 见 §3.1 |
 | 回滚 | R1→R2→R3（§11） |
-| 窗口 | **建议 2026-12-09（周三）14:00–15:30 CST**；24h 观测至 **2026-12-10 14:40 CST**（以 `T_switch` 为准）；收窗签核 12-10 15:30 CST |
+| 窗口 | **建议 2026-12-09（周三）14:00–15:30 CST**；24h 观测至 **`T_switch`+24h**（`T_switch` = 节点切换后首个轮询 PERMIT，按 §10 派生，预计 12-09 14:50–15:00 CST → 12-10 14:50–15:00 CST）；收窗签核 12-10 15:30 CST；若 `T_switch` 晚于 15:10，收窗顺延至 `T_switch`+24h 之后 30 分钟，**不得为凑签核时点压缩观测** |
 | 备份窗口 | 开窗前 30 分钟完成 B0；B0 未完成不开窗 |
 | 通信 | 开窗前通知 Manager/SEC/QA；窗口内禁止其他治理面/节点变更；结束发“完成/回滚”通报 |
 
@@ -739,25 +873,26 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 | # | 确认项 | 期望 |
 |---|---|---|
 | W-1 | 源与镜像 | `R` 含 `9cdcdf0` + F1–F3；archive sha 与 §2.3 一致；新镜像 ID 已记录；dist 标记通过 |
-| W-2 | policy 行 | 恰好 1 行：`node.win.1 / market-session:* / mkt.session.read / NULL / allow`；无 `market:*`、无 deny |
+| W-2 | policy 行 | 恰好 1 行：`node.win.1 / market-session:* / mkt.session.read / NULL / allow`；无 `market:*`、无 deny、**无 `action='*'` 或其他 action 的 node allow（§6.3 precheck 0 行）**；**按 §6.1 精确语义签署**（动作级 `market-session:*` allow，不是“只能读发现”） |
 | W-3 | 无 policy 403 | 节点证书探针 403 `ACTION_DENIED` / `NO_MATCHING_POLICY`，有决策行 |
 | W-4 | 有 policy 200/PERMIT | 探针 200；决策 `PERMIT / EXPLICIT_ALLOW`、`pepMode=shadow`、`enforced=false` |
 | W-5 | 负向 403 | human 403 `NODE_IDENTITY_REQUIRED`；跨节点 403 `NODE_IDENTITY_MISMATCH`；跨租户 403 `SHR_*` |
-| W-6 | 节点切换 | `SESSION_PENDING_ROUTE=nodes` 恰好 1 行；新路由 PERMIT 出现；legacy 新行 0 |
-| W-7 | 24h 与未变项 | O1=0、O4=0、O5=0；`AUTHZ_PEP_MODE` 仍 unset、`RUNTIME_IDENTITY_MODE=enforce` 未变、env/compose sha 未变 |
+| W-6 | 节点切换 | `SESSION_PENDING_ROUTE=nodes` 恰好 1 行；新路由 PERMIT 出现；5 分钟 ≥10 次 PERMIT；legacy 新行 0；**`resident.log` 无 `会话清单拉取失败` / `list pending sessions failed`** |
+| W-7 | 24h 与未变项 | O1=0、O4=0、O5=0；**`T_switch` 唯一且可复算（记录其 `decided_at` 与决策行 id）**；`AUTHZ_PEP_MODE` 仍 unset、`RUNTIME_IDENTITY_MODE=enforce` 未变、env/compose sha 未变 |
 
 ### 12.4 停止点（STOP）
 
 | # | 条件 | 动作 |
 |---|---|---|
-| S0 | 授权/窗口/见证人缺失；B0 未完成；回滚演练未做；基线不符（env、镜像、migrations、`AUTHZ_PEP_MODE`） | **不开窗** |
+| S0 | 授权/窗口/见证人缺失；B0 未完成；回滚演练未做；**探针工具预检未通过（F-7）**；基线不符（env、镜像、migrations、`AUTHZ_PEP_MODE`） | **不开窗** |
 | S1 | G0 未过：F1–F3 未进入 `R`、AC7 未 14/14、B-1 9/9 或回归/tsc 失败 | **停止构建**；不部署 |
 | S2 | 源归档/树/镜像标记不符；构建失败 | 停止；不替换容器 |
 | S3 | 部署后 healthz ≠ 200、migrations ≠ 70、容器 restart > 0 | **R3** 回滚镜像 |
-| S4 | 无 policy 探针不是 403（尤其 200） | 停止；**R3**；不插 policy |
-| S5 | policy apply 报错，或无 policy→有 policy 探针不是 200/PERMIT | **R2 + R3** |
-| S6 | human/跨节点/跨租户任一不是 403 | 停止；**R2 + R3** |
-| S7 | 节点切换后 5 分钟无 PERMIT、出现 403、`SESSION_FETCH_FAILED`、心跳断档 > 60s | **R1**（节点回 legacy） |
+| S3b | 部署后 5 分钟内 C1 冒烟失败（心跳非 PERMIT、RIT 未续期、出现 `RUNTIME_IDENTITY_TENANT_MISMATCH`、心跳 gap > 60s） | **R3**（policy/节点尚未动，R1/R2 不适用） |
+| S4 | 无 policy 探针不是 403（尤其 200）；或 `precheck-other-action-allow.tsv` 非 0 行 | 停止；**R3**；不插 policy；非 0 行交 SEC |
+| S5 | policy apply 报错，或无 policy→有 policy 探针不是 200/PERMIT | **R2 + R3**（节点尚未切换，**R1 不适用/no-op**） |
+| S6 | human/跨节点/跨租户任一不是 403 | 停止；**R2 + R3**（节点尚未切换，**R1 不适用/no-op**） |
+| S7 | 节点切换后 5 分钟 PERMIT **< 10 次**、出现 403、`resident.log` 出现 `会话清单拉取失败` / `list pending sessions failed`、心跳断档 > 60s、resident 反复重启 | **R1**（节点回 legacy） |
 | S8 | 24h 内 O1>0（非负向）、O4>0、O5>0、healthz 异常 | **R1→R2→R3（按需）**；上报 Human/SEC |
 | S9 | 任何人提出顺带改 `AUTHZ_PEP_MODE`、改 env/compose、删审计、放宽 `market:*` | **拒绝并记录**；不在本窗口范围 |
 
@@ -790,11 +925,13 @@ SEC（书面结论）：                  签名：__________________  时间：
 | `pre/mfg_governance-b1-before.dump` + `.sha256` | 全库备份 |
 | `pre/policy-before.tsv` | policy 前快照 |
 | `pre/archive.sha256`、`pre/governance-src/` | 净源/源码备份 |
-| `policy/sql.sha256`、`policy/apply.txt` | SQL 指纹与 psql 输出（含前后行） |
-| `runtime/build.txt`、`runtime/new-image.txt`、`runtime/dist-markers.txt`、`runtime/up.txt` | 构建/替换/启动 |
-| `node/` | 节点包 sha、config 前后（脱敏）、日志片段、任务状态 |
-| `post/v1..v15-*.json/txt` | 每个探针的响应 + requestId/决策 ID |
-| `post/hourly-*.tsv`、`post/summary.txt` | 24h 逐小时与汇总 |
+| `pre/resident-config-path.txt`、`pre/probe-tool.txt` | `RESIDENT_CONFIG` 实际路径（F-5b）；探针工具版本/后端/预检输出（F-7，不含证书） |
+| `policy/sql.sha256`、`policy/apply.txt`、`policy/precheck-other-action-allow.tsv` | SQL 指纹与 psql 输出（含前后行）；`action='*'`/其他 action 的 node allow 前置（期望 0 行，F-13） |
+| `runtime/build.txt`、`runtime/new-image.txt`、`runtime/dist-markers.txt`、`runtime/up.txt`、`runtime/c1-smoke-*.txt` | 构建/替换/启动；G5b 冒烟结果（F-6） |
+| `node/` | 节点包 sha、config 前后（脱敏）、`N6-start.txt`（N6 启动 UTC）、日志片段、任务状态 |
+| `post/v1..v15-*.json/txt`（含 `v9b-*`） | 每个探针的响应 + requestId/决策 ID |
+| `post/probe-requestids.txt` | 窗口探针 `requestId` 清单（`T_switch` 之后重放探针时供 O1/O2/O3 排除） |
+| `post/hourly-*.tsv`、`post/summary.txt` | 24h 逐小时与汇总（含 `T_switch`、`N6_START_UTC`、探针排除清单） |
 | `README.md` + `SHA256SUMS` | 封存清单（`sha256sum -c` 全 OK） |
 
 ### 13.2 仓库证据
@@ -817,9 +954,13 @@ SEC（书面结论）：                  签名：__________________  时间：
 - **SQL 仅本地最小 schema 自测**（13/13），不是生产库执行；生产结果以 §6.3 psql 输出为准。
 - **B-1 已知未达成 B1-4**：纯 mTLS 节点无 RIT `runtimeBinding` → `environment.runtimeActor=null`；本窗口不修，证据中如实记录。
 - **V8（service 身份 403）生产 NOT RUN**；由 LAB 9/9 覆盖，不得写生产 PASS。
-- **生产回滚未演练**（仅命令/脚本就绪）；非生产 LAB 的 R1+R3 演练为窗口前置（S0），**本轮亦未执行（NOT RUN）**。
+- **生产回滚未演练**（仅命令/脚本就绪）；非生产 LAB 的 R1+R3 演练（含 `resident.env` 情形、R3 源码恢复/漂移登记）为窗口前置（S0），**本轮亦未执行（NOT RUN）**。
+- **探针工具预检（F-7）与 5 分钟 C1 冒烟（F-6）未执行**：需 12-09 上午预检、窗口内 G5b 执行；`curl` Schannel 对独立 `--key` 的支持**未经本机验证**。
+- **R3 源/镜像漂移未演练**：回滚只回切镜像，源码恢复或漂移登记为 R3 完成条件（F-5a）；`RESIDENT_CONFIG` 实际路径需 B0/P0 落证（F-5b）。
+- **`SESSION_FETCH_FAILED` 不可作为日志判据**：该串只在 `node-agent/session-client.mjs` 的错误对象 `.code`；日志实际输出 `会话清单拉取失败` + `list pending sessions failed: HTTP …`（F-4）。
 - **24h 观测、5xx=0、业务表计数、跨租户真实节点负向**全部为 **NOT RUN**，需窗口执行。
-- **未删除** 48,325 条历史 DENY；未改 legacy human 路由；未启用 `AUTHZ_PEP_MODE`。
+- **未删除** 48,325 条历史 DENY（其理由码仍为 `NO_ROLE_ASSIGNMENT`，新行为 `NO_MATCHING_POLICY`，属口径变更、不改写）；**未改** legacy human 路由（human 访问 `/api/v1/market/sessions` 仍是既有 403 `NODE_IDENTITY_REQUIRED`）；未启用 `AUTHZ_PEP_MODE`。
+- **本次修订（2026-12-08，文档层）**：按 SEC/QA `CONDITIONAL` 复核 [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) 修正 F-1（V9 → 403）、F-2（`NO_MATCHING_POLICY`）、F-3（`T_switch` 唯一定义）、F-4（日志判据/O4），并落地 F-5/F-6/F-7/F-9/F-13 的文档口径；**未改 SQL 文件（sha256 仍 `ba4b2dd8…dd29`）、未改任何生产配置、未执行任何窗口动作**。
 
 ---
 
@@ -830,7 +971,8 @@ SEC（书面结论）：                  签名：__________________  时间：
 - [C1 AC7 负向矩阵](c1-ac7-negative-matrix.md) §4（F1/F2/F3）、§5
 - [C1 Enforce 变更单](c1-enforce-change-record-20261208.md) §4（append-only/生效证明）、§7（R1 回滚）、§11（只读复现）
 - [C1 非生产回滚演练](c1-rollback-drill.md)
-- 代码：`governance/src/route-security.ts`（`mkt.session.node.list`）、`governance/src/delivery/session-api.ts`（`NODE_SESSION_PATHS` / `requireNodeSessionRead`）、`governance/src/pdp.ts`（node 主体匹配）、`node-agent/session-client.mjs`（`pendingRoute`）
+- [B-1 部署前 SEC+QA 独立复核（CONDITIONAL）](sec-qa-b-1-deploy-review.md) §2.4/§3.3/§3.4/§6/§7（F-1…F-13、C-1…C-9）
+- 代码：`governance/src/route-security.ts`（`mkt.session.node.list`）、`governance/src/delivery/session-api.ts`（`NODE_SESSION_PATHS` / `requireNodeSessionRead`）、`governance/src/pdp.ts`（node 主体匹配）、`node-agent/session-client.mjs`（`pendingRoute`）、`node-agent/node-agent.mjs`（`会话清单拉取失败`）
 - SQL：[`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql)
 
 ---
@@ -840,3 +982,4 @@ SEC（书面结论）：                  签名：__________________  时间：
 | 日期 | 变更 |
 |---|---|
 | 2026-12-08 | 初版：固定 R/构建门禁、B0/P0、幂等 policy SQL 与本地 13/13 自测、治理面/节点切换步骤、V1–V15 矩阵、24h O1–O8、R1–R4 回滚、W-1…W-7、S0–S9；**只准备，未执行** |
+| 2026-12-08 | 按 SEC/QA `CONDITIONAL` 复核 [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) 修订：**F-1** V9 human legacy → 403 `NODE_IDENTITY_REQUIRED`（+V9b human 真实读路径）；**F-2** V10/§3.3 理由码 → `NO_MATCHING_POLICY`（历史行不改写）；**F-3** `T_switch` 唯一定义（N7 首个轮询 PERMIT，派生 SQL + 探针排除清单）+ V4/V6/V7 顺序澄清；**F-4** 日志判据改 `会话清单拉取失败`/`list pending sessions failed`，O4/V13 改 `"statusCode":503`；非阻断：F-5 R1 `RESIDENT_CONFIG` 参数化 + R3 源码/镜像漂移二选一、F-6 新增 G5b/S3b 五分钟 C1 冒烟、F-7 探针工具预检与 Node 备用探针、F-9 `market-session:*` 精确语义、F-13 `action='*'` 前置查询；§9/§10/§13/§14 同步。**仍未执行任何窗口动作；SQL 文件未改（sha256 `ba4b2dd8…dd29`）** |
