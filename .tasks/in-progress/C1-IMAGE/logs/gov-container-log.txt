@@ -1,0 +1,85 @@
+﻿[migrate] 已应用 schema.sql
+[migrate] 已应用 migration-p2.sql
+[migrate] 已应用 migration-v31.sql
+[migrate] 已应用 migration-v31-node.sql
+[migrate] 已应用 migration-v31-detailed.sql
+[migrate] 已应用 migration-v31-detailed2.sql
+[migrate] 已应用 migration-v31-events.sql
+[migrate] 已应用 migration-v31-lease.sql
+[migrate] 已应用 migration-v31-mtls.sql
+[migrate] 已应用 migration-v31-orgsync.sql
+[migrate] 已应用 migration-v31-sample.sql
+[migrate] 已应用 migration-v31-runtime-hardening.sql
+[migrate] 已应用 migration-v31-release-signing.sql
+[migrate] 已应用 migration-v31-outbox-hardening.sql
+[migrate] 已应用 migration-v31-auth-hardening.sql
+[migrate] 已应用 migration-v31-assignment-authority.sql
+[migrate] 已应用 migration-v31-asset-production.sql
+[migrate] 已应用 migration-v31-domain-studios.sql
+[migrate] 已应用 migration-v31-context-studio.sql
+[migrate] 已应用 migration-v31-task-context.sql
+[migrate] 已应用 migration-v31-context-delivery.sql
+[migrate] 已应用 migration-v31-tenant-authz.sql
+[migrate] 已应用 migration-v31-studio-backends.sql
+[migrate] 已应用 migration-p2-tool-dependencies.sql
+[migrate] 已应用 migration-v31-skill-manifest.sql
+[migrate] 已应用 migration-v31-sec-resource-revocation.sql
+[migrate] 已应用 migration-v31-review-hold.sql
+[migrate] 已应用 migration-v31-resource-tool-events.sql
+[migrate] 已应用 migration-v31-flt-dsh-resource.sql
+[migrate] 已应用 migration-v31-automation-dispatch.sql
+[migrate] 已应用 migration-v31-automation-dispatch-tenant-key.sql
+[migrate] 已应用 migration-v31-flt-tool-state-sync-failed.sql
+[migrate] 已应用 migration-v32-sec-approvals.sql
+[migrate] 已应用 migration-v32-rbr-evaluation-binding.sql
+[migrate] 已应用 migration-v31-market-listing.sql
+[migrate] 已应用 migration-v31-market-grant.sql
+[migrate] 已应用 migration-v32-deliv-session.sql
+[migrate] 已应用 migration-v33-sec-pdp-idempotency.sql
+[migrate] 已应用 migration-v34-sec-approval-status.sql
+[migrate] 已应用 migration-v34-sec-idempotency-expand.sql
+[migrate] 已应用 migration-v35-role-assignment-tenant.sql
+[migrate] 已应用 migration-v36-asset-identity-s1.sql
+[migrate] 已应用 migration-v37-rbr-role-definition.sql
+[migrate] 已应用 migration-v38-asset-version-lifecycle.sql
+[migrate] 已应用 migration-v39-tool-connector-s3.sql
+[migrate] 已应用 migration-v40-ontology-s5.sql
+[migrate] 已应用 migration-v41-sec-action-execution.sql
+[migrate] 已应用 migration-v42-offline-lease-v2.sql
+[migrate] 已应用 migration-v43-audit-export.sql
+[migrate] 已应用 migration-v44-schema-s4.sql
+[migrate] 已应用 migration-v45-variant-s6.sql
+[migrate] 已应用 migration-v46-dependency-s7.sql
+[migrate] 已应用 migration-v47-candidate-s8.sql
+[migrate] 已应用 migration-v48-resource-owner.sql
+[migrate] 已应用 migration-v49-artifact-closure.sql
+[migrate] 已应用 migration-v50-task-run-lease-binding.sql
+[migrate] 已应用 migration-v51-runtime-session-link.sql
+[migrate] 已应用 migration-v52-authz-decision-indexes.sql
+[migrate] 已应用 migration-v53-phase2-asset-v2.sql
+[migrate] 已应用 migration-v54-phase2-ontology-delivery.sql
+[migrate] 已应用 migration-v55-phase2-node-capabilities.sql
+[migrate] 已应用 migration-v56-p07-erp-audit-persistence.sql
+[migrate] 已应用 migration-v57-p07-erp-write-idempotency.sql
+[migrate] 已应用 migration-v59-phase2-runtime-identity.sql
+[migrate] 已应用 migration-v58-p1-asset-types.sql
+[migrate] 已应用 migration-v60-knowledge-index-build.sql
+[migrate] 已应用 migration-v61-p1-mkt-application-subscription.sql
+[migrate] 已应用 migration-v62-p1-context-provider-assets.sql
+[migrate] 已应用 migration-v63-p1-knowledge-context-schema-tighten.sql
+[migrate] 已应用 migration-v64-p1-tenant-config.sql
+[migrate] 完成 applied=70 skipped=0 total=70
+{"level":30,"time":1796309027970,"pid":1,"hostname":"e7ac744018d8","event":"erp.adapter.mode","erpAdapterMode":"mock","modeSource":"default","mockAllowed":true,"guardState":"mock_allowed","production":false,"productionSource":null,"configError":null,"runtime":"lazy","msg":"ERP adapter mode resolved at startup (runtime is constructed lazily)"}
+{"level":30,"time":1796309027990,"pid":1,"hostname":"e7ac744018d8","enforcementMode":"enforce","envVar":"LEASE_ENFORCEMENT","configured":null,"msg":"[lease] TaskRun SessionLease enforcement mode: enforce"}
+{"level":30,"time":1796309028024,"pid":1,"hostname":"e7ac744018d8","msg":"Server listening at http://127.0.0.1:3000"}
+{"level":30,"time":1796309028024,"pid":1,"hostname":"e7ac744018d8","msg":"Server listening at http://172.19.0.3:3000"}
+{"level":30,"time":1796309028024,"pid":1,"hostname":"e7ac744018d8","msg":"governance listening on :3000"}
+{"level":30,"time":1796309029552,"pid":1,"hostname":"e7ac744018d8","reqId":"bbf6fbf9-f9c1-4971-9746-b6b94dcba458","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:18787","remoteAddress":"172.19.0.1","remotePort":54330},"msg":"incoming request"}
+{"level":30,"time":1796309029559,"pid":1,"hostname":"e7ac744018d8","reqId":"bbf6fbf9-f9c1-4971-9746-b6b94dcba458","res":{"statusCode":200},"responseTime":6.9069530000006125,"msg":"request completed"}
+{"level":30,"time":1796309034604,"pid":1,"hostname":"e7ac744018d8","reqId":"6a2ebe46-e9d5-4455-804c-3eb5c70f4ea6","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:18787","remoteAddress":"172.19.0.1","remotePort":54334},"msg":"incoming request"}
+{"level":30,"time":1796309034605,"pid":1,"hostname":"e7ac744018d8","reqId":"6a2ebe46-e9d5-4455-804c-3eb5c70f4ea6","res":{"statusCode":200},"responseTime":0.5716370000009192,"msg":"request completed"}
+{"level":30,"time":1796309039632,"pid":1,"hostname":"e7ac744018d8","reqId":"4f9f7346-13e4-4326-a1be-9d90cadac25e","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:18787","remoteAddress":"172.19.0.1","remotePort":50514},"msg":"incoming request"}
+{"level":30,"time":1796309039633,"pid":1,"hostname":"e7ac744018d8","reqId":"4f9f7346-13e4-4326-a1be-9d90cadac25e","res":{"statusCode":200},"responseTime":0.6628420000015467,"msg":"request completed"}
+{"level":30,"time":1796309044651,"pid":1,"hostname":"e7ac744018d8","reqId":"ab78bfe9-735e-4f0b-b3f6-87d185c79ef0","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:18787","remoteAddress":"172.19.0.1","remotePort":50520},"msg":"incoming request"}
+{"level":30,"time":1796309044652,"pid":1,"hostname":"e7ac744018d8","reqId":"ab78bfe9-735e-4f0b-b3f6-87d185c79ef0","res":{"statusCode":200},"responseTime":0.4108379999997851,"msg":"request completed"}
+

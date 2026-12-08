@@ -1,0 +1,15 @@
+schema-after-cold.txt is three psql -tAc results:
+
+1. count(*) from schema_migrations = 70
+2. max(filename) where filename like 'migration-%' = migration-v64-p1-tenant-config.sql
+3. count(*) from information_schema.tables where table_name = 'tenant_config' = 1
+
+Line 3 means the table exists. It is not a row count.
+
+A later query before the lab containers were removed:
+
+schema_migrations = 70
+filename like 'migration-%' = 69
+count(*) from tenant_config = 0
+
+The other schema_migrations row is schema.sql, the first entry in governance/db/migrations.mjs.

@@ -1,0 +1,85 @@
+SHA_BEFORE=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+CONTAINER_ID_BEFORE=f9f429982614e0d92332695beaf2786ff761bd85780fa628f320c5e4cd5ae08e
+OLD_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+WITNESS_OLD_ID=MATCH
+ENV_SHA=8d5bdc174040571bdc51a382affa3ee9b573e0b29f479386857ae090ee34f4c8
+ENV_LINES=46
+schema_migrations=70
+migration_max=migration-v64-p1-tenant-config.sql
+v64_rows=1
+tenant_config=1
+ROLLBACK_TAG_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+PRE_SWITCH_TREE_SHA256=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+PRE_SWITCH_GIT=NO_GIT_METADATA
+ARCHIVE_SHA256=cf04ae50005b31ee36d858d7ed2c2b29d0089afea5f9699251be7eaac5b6868c
+STAGING_TREE_SHA256=1eeb2eb3c6744aa1ddf9cc2db8bdf83b2918fb37eab0484916c1024f645b874c
+STAGING_FILE_COUNT=6
+PHASE_A=PASS
+SRC_DEV=1988280873
+DEST_DEV=1988280873
+CROSS_DEVICE_COPY=no
+BACKUP_INTEGRITY=PASS
+BACKUP_SHA256=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+BACKUP_FINISHED_AT=2026-12-03T16:41:03Z
+POST_SWITCH_TREE_SHA256=1eeb2eb3c6744aa1ddf9cc2db8bdf83b2918fb37eab0484916c1024f645b874c
+PHASE_B=PASS
+RESULT_TOKEN=SWITCH_OK
+SWITCH_RC=0
+#1 [internal] load local bake definitions
+#1 reading from stdin 636B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 240B done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/node:22-slim
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [1/7] FROM docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+#5 resolve docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da 0.0s done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 683B done
+#6 DONE 0.0s
+
+#7 [3/7] COPY package.json /app/package.json
+#7 CACHED
+
+#8 [2/7] WORKDIR /app
+#8 CACHED
+
+#9 [4/7] COPY marker.txt /app/marker.txt
+#9 CACHED
+
+#10 [5/7] COPY server.js /app/server.js
+#10 CACHED
+
+#11 [6/7] COPY src /app/src
+#11 CACHED
+
+#12 [7/7] RUN echo c1v3lab-build-fail && exit 1
+#12 0.204 c1v3lab-build-fail
+#12 ERROR: process "/bin/sh -c echo c1v3lab-build-fail && exit 1" did not complete successfully: exit code: 1
+------
+ > [7/7] RUN echo c1v3lab-build-fail && exit 1:
+0.204 c1v3lab-build-fail
+------
+ABORT_BEFORE_REPLACE=build_failed
+OFFICIAL_SHA_AFTER=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+LATEST_TAG_AFTER_ABORT=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+CONTAINER_ID_AFTER=f9f429982614e0d92332695beaf2786ff761bd85780fa628f320c5e4cd5ae08e
+CONTAINER_IMAGE_AFTER=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+RESULT_TOKEN=SOURCE_RESTORED
+DEPLOY_RC=40
+SHA_AFTER=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+IMAGE_AFTER=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+CID_AFTER=f9f429982614e0d92332695beaf2786ff761bd85780fa628f320c5e4cd5ae08e
+MARKER_AFTER=pre-deploy-92f05d7
+40

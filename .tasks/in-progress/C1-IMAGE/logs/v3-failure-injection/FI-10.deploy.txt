@@ -1,0 +1,131 @@
+SHA_BEFORE=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+CONTAINER_ID_BEFORE=dcc9e82720e4e5399f52dee87a0aef6c36a91353ab9d011213793ee214bf5698
+OLD_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+WITNESS_OLD_ID=MATCH
+ENV_SHA=8d5bdc174040571bdc51a382affa3ee9b573e0b29f479386857ae090ee34f4c8
+ENV_LINES=46
+schema_migrations=70
+migration_max=migration-v64-p1-tenant-config.sql
+v64_rows=1
+tenant_config=1
+ROLLBACK_TAG_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+PRE_SWITCH_TREE_SHA256=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+PRE_SWITCH_GIT=NO_GIT_METADATA
+ARCHIVE_SHA256=d3fb70372a82c81d3a492505dd58adefaec7477d5506225922d1baee4894975b
+STAGING_TREE_SHA256=93f337b53ce5992004b33a547969cabdfb0a634ec3f81315f55c3f73636cbb4b
+STAGING_FILE_COUNT=6
+PHASE_A=PASS
+SRC_DEV=1988280873
+DEST_DEV=1988280873
+CROSS_DEVICE_COPY=no
+BACKUP_INTEGRITY=PASS
+BACKUP_SHA256=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+BACKUP_FINISHED_AT=2026-12-03T16:42:04Z
+POST_SWITCH_TREE_SHA256=93f337b53ce5992004b33a547969cabdfb0a634ec3f81315f55c3f73636cbb4b
+PHASE_B=PASS
+RESULT_TOKEN=SWITCH_OK
+SWITCH_RC=0
+#1 [internal] load local bake definitions
+#1 reading from stdin 636B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 451B done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/node:22-slim
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [1/7] FROM docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+#5 resolve docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da 0.0s done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 683B done
+#6 DONE 0.0s
+
+#7 [3/7] COPY package.json /app/package.json
+#7 CACHED
+
+#8 [4/7] COPY marker.txt /app/marker.txt
+#8 CACHED
+
+#9 [5/7] COPY server.js /app/server.js
+#9 CACHED
+
+#10 [6/7] COPY src /app/src
+#10 CACHED
+
+#11 [2/7] WORKDIR /app
+#11 CACHED
+
+#12 [7/7] RUN mkdir -p /app/dist/runtime-identity  && cp /app/src/runtime-identity/audience-registry.ts /app/dist/runtime-identity/audience-registry.js  && test -s /app/dist/runtime-identity/audience-registry.js
+#12 CACHED
+
+#13 exporting to image
+#13 exporting layers done
+#13 exporting manifest sha256:5ab9ba2554a7522796d8d7ff679b104bb3687086e2e2e5ffba508da0b0f70530 done
+#13 exporting config sha256:c4afbbc32bedefe256a0d2106233e3be2ac0efd14583b7773de613c00e0a5965 done
+#13 exporting attestation manifest sha256:20bc16e20a7a5df32204f2503a11ac08aab3a0e43411ae348ea5cbbd0e087bec 0.0s done
+#13 exporting manifest list sha256:aed2d4ca6c45c53b74b3db5fa6eb8c7999df9a28304f70482dec1d785126a035
+#13 exporting manifest list sha256:aed2d4ca6c45c53b74b3db5fa6eb8c7999df9a28304f70482dec1d785126a035 0.0s done
+#13 naming to docker.io/library/c1v3lab-governance:latest done
+#13 unpacking to docker.io/library/c1v3lab-governance:latest done
+#13 DONE 0.1s
+
+#14 resolving provenance for metadata file
+#14 DONE 0.0s
+sha256:aed2d4ca6c45c53b74b3db5fa6eb8c7999df9a28304f70482dec1d785126a035
+NEW_ID=sha256:aed2d4ca6c45c53b74b3db5fa6eb8c7999df9a28304f70482dec1d785126a035
+CONTAINER_IMAGE_AFTER_UP=sha256:aed2d4ca6c45c53b74b3db5fa6eb8c7999df9a28304f70482dec1d785126a035
+CONTAINER_STATUS_AFTER_UP=running
+RESTART_COUNT_AFTER_UP=0
+healthz try=1 code=500 url=http://127.0.0.1:18791/healthz
+ACCEPT_FAIL=healthz
+R4_TRIGGER=acceptance_healthz
+OLD_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+ROLLBACK_TAG_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+BACKUP_PATH=/tmp/c1v3-aWDZ6y/docker-root/governance.bak-c1-image-fi10
+BACKUP_SHA_RECORDED=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+BACKUP_INTEGRITY_RECORDED=PASS
+BACKUP_SHA_NOW=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+ENV_SHA_BEFORE=8d5bdc174040571bdc51a382affa3ee9b573e0b29f479386857ae090ee34f4c8
+ENV_LINES_BEFORE=46
+schema_migrations=70
+migration_max=migration-v64-p1-tenant-config.sql
+v64_rows=1
+tenant_config=1
+R4_PRECONDITIONS=PASS
+OFFICIAL_SHA_AFTER=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+ROLLED_NEW_SHA=93f337b53ce5992004b33a547969cabdfb0a634ec3f81315f55c3f73636cbb4b
+OFFICIAL_MARKER=pre-deploy-92f05d7
+EVIDENCE_MARKER=c1-56a231b
+SOURCE_RESTORE=PASS
+LATEST_TAG_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+CONTAINER_IMAGE=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+CONTAINER_STATUS=running
+RESTART_COUNT=0
+ROLLBACK_TAG_AFTER=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+healthz try=1 code=200 url=http://127.0.0.1:18791/healthz
+healthz try=2 code=200 url=http://127.0.0.1:18791/healthz
+healthz try=3 code=200 url=http://127.0.0.1:18791/healthz
+ENV_SHA_AFTER=8d5bdc174040571bdc51a382affa3ee9b573e0b29f479386857ae090ee34f4c8
+ENV_LINES_AFTER=46
+schema_migrations=70
+migration_max=migration-v64-p1-tenant-config.sql
+v64_rows=1
+tenant_config=1
+R4_RESULT=PASS
+RESULT_TOKEN=R4_PASS
+DEPLOY_FAILED_R4_PASS=1
+DEPLOY_RC=1
+SHA_AFTER=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+IMAGE_AFTER=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+CID_AFTER=6f638e9d9c90f1ac4e9b213481c4c32b1b0f4d98f55ba34c26f21f75b865faae
+MARKER_AFTER=pre-deploy-92f05d7
+1

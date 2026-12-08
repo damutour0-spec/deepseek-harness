@@ -1,0 +1,2 @@
+69 rows; max_migration=migration-v64-p1-tenant-config.sql
+

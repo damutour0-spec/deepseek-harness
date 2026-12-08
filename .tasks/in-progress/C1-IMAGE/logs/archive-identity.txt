@@ -1,0 +1,14 @@
+﻿commit=56a231b2433bf97aed28130d4c292811149a3532
+commit_tree=f101cd37600a514f3694c07c3b22fda6e09ec3d4
+parent=f59e60c2b9908675cc0063c68d0919c7a2f4cda8
+governance_tree=8641bfde755747f33858f7eab226c98b10a0f092
+archive=C:\Users\刘国良\AppData\Local\Temp\eaagp-c1-image\governance-56a231b.tar
+archive_sha256=940c2bfe2211d3b625f77f1c3a57b69acd0c8673d94047c2bd1283395b687f36
+archive_bytes=10158080
+ls_tree_count=638
+extracted_file_count=638
+extract_root=C:\Users\刘国良\AppData\Local\Temp\eaagp-c1-candidate-56a231b
+dot_git_present=False
+session_access_evaluator_present=False
+dockerfile_present=True
+package_lock_present=True

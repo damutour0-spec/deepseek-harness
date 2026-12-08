@@ -1,0 +1,125 @@
+PRE_SWITCH_TREE_SHA256=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+PRE_SWITCH_GIT=NO_GIT_METADATA
+ARCHIVE_SHA256=45c62c28bfa12e7565cfd1fbd90a0d0a82acc9ecb4f874eb14083caafd71b0d6
+STAGING_TREE_SHA256=93f337b53ce5992004b33a547969cabdfb0a634ec3f81315f55c3f73636cbb4b
+STAGING_FILE_COUNT=6
+PHASE_A=PASS
+SRC_DEV=1988280873
+DEST_DEV=1988280873
+CROSS_DEVICE_COPY=no
+BACKUP_INTEGRITY=PASS
+BACKUP_SHA256=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+BACKUP_FINISHED_AT=2026-12-03T16:40:20Z
+POST_SWITCH_TREE_SHA256=93f337b53ce5992004b33a547969cabdfb0a634ec3f81315f55c3f73636cbb4b
+PHASE_B=PASS
+RESULT_TOKEN=SWITCH_OK
+ Image c1v3lab-governance:latest Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 636B 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 451B done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/node:22-slim
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 DONE 0.0s
+
+#6 [1/7] FROM docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+#6 resolve docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+#6 resolve docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da 0.0s done
+#6 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 683B done
+#5 DONE 0.0s
+
+#7 [3/7] COPY package.json /app/package.json
+#7 CACHED
+
+#8 [5/7] COPY server.js /app/server.js
+#8 CACHED
+
+#9 [6/7] COPY src /app/src
+#9 CACHED
+
+#10 [2/7] WORKDIR /app
+#10 CACHED
+
+#11 [4/7] COPY marker.txt /app/marker.txt
+#11 CACHED
+
+#12 [7/7] RUN mkdir -p /app/dist/runtime-identity  && cp /app/src/runtime-identity/audience-registry.ts /app/dist/runtime-identity/audience-registry.js  && test -s /app/dist/runtime-identity/audience-registry.js
+#12 CACHED
+
+#13 exporting to image
+#13 exporting layers done
+#13 exporting manifest sha256:5ab9ba2554a7522796d8d7ff679b104bb3687086e2e2e5ffba508da0b0f70530 done
+#13 exporting config sha256:c4afbbc32bedefe256a0d2106233e3be2ac0efd14583b7773de613c00e0a5965 done
+#13 exporting attestation manifest sha256:321b23911ba8fc20ec508defd3a8bf1cb670a9b6cee4798e2fa3d3f122bd744c 0.0s done
+#13 exporting manifest list sha256:cf3eaf79db54d6404a85736cee5fba6c42bb5668b9639b7a0ee76960240db6f0
+#13 exporting manifest list sha256:cf3eaf79db54d6404a85736cee5fba6c42bb5668b9639b7a0ee76960240db6f0 0.0s done
+#13 naming to docker.io/library/c1v3lab-governance:latest done
+#13 unpacking to docker.io/library/c1v3lab-governance:latest done
+#13 DONE 0.1s
+
+#14 resolving provenance for metadata file
+#14 DONE 0.0s
+ Image c1v3lab-governance:latest Built 
+ Container c1v3lab-governance-1 Recreate 
+ Container c1v3lab-governance-1 Recreated 
+ Container c1v3lab-governance-1 Starting 
+ Container c1v3lab-governance-1 Started 
+HEALTH_BEFORE_R4=500
+IMAGE_BEFORE_R4=sha256:cf3eaf79db54d6404a85736cee5fba6c42bb5668b9639b7a0ee76960240db6f0
+OLD_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+ROLLBACK_TAG_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+BACKUP_PATH=/tmp/c1v3-aWDZ6y/docker-root/governance.bak-c1-image-fi11
+BACKUP_SHA_RECORDED=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+BACKUP_INTEGRITY_RECORDED=PASS
+BACKUP_SHA_NOW=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+ENV_SHA_BEFORE=8d5bdc174040571bdc51a382affa3ee9b573e0b29f479386857ae090ee34f4c8
+ENV_LINES_BEFORE=46
+schema_migrations=70
+migration_max=migration-v64-p1-tenant-config.sql
+v64_rows=1
+tenant_config=1
+R4_PRECONDITIONS=PASS
+OFFICIAL_SHA_AFTER=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+ROLLED_NEW_SHA=93f337b53ce5992004b33a547969cabdfb0a634ec3f81315f55c3f73636cbb4b
+OFFICIAL_MARKER=pre-deploy-92f05d7
+EVIDENCE_MARKER=c1-56a231b
+SOURCE_RESTORE=PASS
+LATEST_TAG_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+ Container c1v3lab-governance-1 Recreate 
+ Container c1v3lab-governance-1 Recreated 
+ Container c1v3lab-governance-1 Starting 
+ Container c1v3lab-governance-1 Started 
+CONTAINER_IMAGE=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+CONTAINER_STATUS=running
+RESTART_COUNT=0
+ROLLBACK_TAG_AFTER=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+healthz try=1 code=200 url=http://127.0.0.1:18791/healthz
+healthz try=2 code=200 url=http://127.0.0.1:18791/healthz
+healthz try=3 code=200 url=http://127.0.0.1:18791/healthz
+ENV_SHA_AFTER=8d5bdc174040571bdc51a382affa3ee9b573e0b29f479386857ae090ee34f4c8
+ENV_LINES_AFTER=46
+schema_migrations=70
+migration_max=migration-v64-p1-tenant-config.sql
+v64_rows=1
+tenant_config=1
+R4_RESULT=PASS
+RESULT_TOKEN=R4_PASS
+DIRECT_R4_DONE=1
+SHA_AFTER=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+IMAGE_AFTER_R4=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+STATUS_AFTER_R4=running
+RESTARTS_AFTER_R4=0
+RC=0
