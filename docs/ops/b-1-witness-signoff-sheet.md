@@ -32,7 +32,7 @@
 | **W-5** | 企业 CA 只读连通（C-9） | `node.win.1` 探针 PASS：HTTP **200** / TLSv1.3 / `CLIENT_CERT_SENT=true` / `CLIENT_CERT_AUTHORIZED=true` / ERROR none / RESULT PASS | 2026-12-08 实测符合（ELAPSED **90 ms**）；`CIPHER` / `PEER` / `URL` 值未随摘要提供，**待见证人从原始输出补录**；本会话未复跑 | [`evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)（+ 同目录 `README.md`） | ☐ |
 | **W-6** | LAB 回滚演练（C-5） | R1 `resident.env` nodes→legacy 完成（配置+进程+行为）；R3 镜像回切 healthz 200 / 节点路由 403→404；记录耗时；源码恢复或登记漂移 | R1 **163.83 ms**（配置逐字节恢复）；R3 **4.385 s**（healthz 200）；源码恢复 **303.10 ms**、清单一致；**生产 R1/R2/R3 `NOT RUN`** | [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md)；[`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)（`SHA256SUMS` 29/29 OK） | ☐ |
 | **W-7** | 备份 / 回滚 / 停止点 | B0 五类齐备（旧镜像、dump+sha、policy 快照、env/compose sha、节点备份 + `RESIDENT_CONFIG` 路径）；R1–R4 就绪；S0–S9 停止点明确 | 命令 / 停止点已在部署包固定；**B0 未执行**（开窗第一步）；生产回滚未演练；基线期望：镜像 `055be0b3…`、env `b64e2353…efb688`、compose `e9bb19f5…6e38` | [`b-1-deploy-package.md`](b-1-deploy-package.md) §4 / §11 / §12.4 | ☐ |
-| **W-8** | 证据完整性 | 各证据目录可追溯、无 secret；带 `SHA256SUMS` 的目录 `sha256sum -c` 全 OK；README 写明“非生产验收”边界 | LAB 演练 `SHA256SUMS` **29/29 OK**；C-9 探针目录本次新增 `SHA256SUMS`（归档后复算）；节点包 / SQL 目录以 README 记录 sha 为准（无 `SHA256SUMS`）；未见私钥 / 令牌入库 | [`evidence/b-1-lab-drill-20261209/SHA256SUMS`](evidence/b-1-lab-drill-20261209/SHA256SUMS)；[`evidence/b-1-c9-enterprise-probe-20261208/SHA256SUMS`](evidence/b-1-c9-enterprise-probe-20261208/SHA256SUMS) | ☐ |
+| **W-8** | 证据完整性 | 各证据目录可追溯、无 secret；带 `SHA256SUMS` 的目录 `sha256sum -c` 全 OK；README 写明“非生产验收”边界 | LAB 演练 `SHA256SUMS` **29/29 OK**；C-9 探针目录 `SHA256SUMS` **9/9 OK**（本次新增）；节点包 / SQL 目录以 README 记录 sha 为准（无 `SHA256SUMS`）；未见私钥 / 令牌入库 | [`evidence/b-1-lab-drill-20261209/SHA256SUMS`](evidence/b-1-lab-drill-20261209/SHA256SUMS)；[`evidence/b-1-c9-enterprise-probe-20261208/SHA256SUMS`](evidence/b-1-c9-enterprise-probe-20261208/SHA256SUMS) | ☐ |
 | **W-9** | 窗口前未变更 | 未部署治理面/节点、未写库、未改 env/compose、未切 `SESSION_PENDING_ROUTE`；生产交互仅限已授权只读查询/静态发布 | 未部署、未跑 SQL、未改 env/compose、未重启、未切节点；2026-12-08 生产交互仅：工具静态文件发布（C-8/C-9）与 `node.win.1` 只读 `GET /healthz`（C-9） | [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) §1 / §5；[`evidence/b-1-node-pkg-20261208/README.md`](evidence/b-1-node-pkg-20261208/README.md) §6 | ☐ |
 
 > “实际”列中的 `NOT RUN` 是**如实记录**，不是扣分项：C-5/C-9 的生产侧连通与生产回滚本来就只能在窗口内/窗口前单独执行。任何一项若与证据不符，见证人应拒绝签署。
@@ -143,4 +143,14 @@ Human（批准 2026-12-09 窗口与回滚授权）：
 - 记录方式：**Human-attested relay**；正式签名/企业微信截图作为附件补入。
 - 状态：**C-6 CLOSED（Human-attested relay）**；**C-5 见证确认 CLOSED（Human-attested relay）**。
 - 约束：窗口当天若 W-9 状态变化，需重新确认；本确认不替代 QA/SEC 复核或生产准入。
+
+## 8. E-6：QA/SEC 具名签署缺省的 Human 例外（2026-12-08）
+
+- Human（li）于 2026-12-08 决定：**接受当前代理 QA/SEC 复核报告（CONDITIONAL）+ Human 书面确认**，不等待具名 QA/SEC 自然人签署；窗口 2026-12-09 14:00 继续。
+- 记录：**E-6 = Human override / QA-SEC named signoff waived for this window**。
+- 约束：
+  1. 代理报告不替代具名 QA/SEC；不得写成“QA/SEC 已签署”。
+  2. **生产准入前必须补具名 QA/SEC 签署**（本例外不适用于准入）。
+  3. 若窗口出现 SEC 相关异常，立即停止并按回滚处理。
+
 
