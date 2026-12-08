@@ -1,0 +1,22 @@
+# deploy/*.sql eol=lf（.gitattributes）验证 — 2026-12-08 14:25:32 +08:00
+
+$ git log -1 --format=%H -- .gitattributes
+a693acfe5806e20ace8c026583b6beb1f11ed9e5
+$ git show --stat --oneline a693acf
+a693acf chore(git): deploy/*.sql 固定 eol=lf（B-1 政策 SQL 字节复核）
+ .gitattributes | 5 +++++
+ 1 file changed, 5 insertions(+)
+$ git check-attr -a -- deploy/b-1-apply-policy.sql deploy/check-schema.sql
+deploy/b-1-apply-policy.sql: text: set
+deploy/b-1-apply-policy.sql: eol: lf
+deploy/check-schema.sql: text: set
+deploy/check-schema.sql: eol: lf
+$ git check-attr --source=HEAD -a -- deploy/b-1-apply-policy.sql
+deploy/b-1-apply-policy.sql: text: set
+deploy/b-1-apply-policy.sql: eol: lf
+$ git ls-files --eol -- deploy/b-1-apply-policy.sql deploy/check-schema.sql deploy/check-grant.sql
+i/lf    w/lf    attr/text eol=lf      	deploy/b-1-apply-policy.sql
+i/lf    w/lf    attr/text eol=lf      	deploy/check-grant.sql
+i/lf    w/lf    attr/text eol=lf      	deploy/check-schema.sql
+$ git checkout-index --prefix=.tmp/attr-check2/ deploy/b-1-apply-policy.sql  # core.autocrlf=true
+bytes=9758 CRLF=0 LF_ONLY=True
