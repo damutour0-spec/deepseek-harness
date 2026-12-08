@@ -21,11 +21,11 @@
 | F1–F3 修复 | **已合入 integration（`c96a532`）** | 来自 [C1 AC7 负向矩阵](c1-ac7-negative-matrix.md) §4 的 F1/F2/F3；已修复并 LAB 回归 **14/14 PASS / 0 KNOWN_GAP**（`c1-ac7-negative-matrix.md` §8）；`origin/integration/eaagp-20261207` tip `0235596` 已同时包含 `9cdcdf0` + `c96a532`（候选 `R`，窗口前冻结） |
 | 治理面镜像 | **NOT BUILT** | 生产当前镜像 `sha256:055be0b3…4ac46`；本包未构建、未 push、未部署 |
 | policy 行 | **NOT APPLIED** | 未写 DB；SQL 仅在本地 embedded PostgreSQL 做过 13/13 自测（§6.4） |
-| 节点包 p1-25 | **NOT BUILT** | 生产节点当前为 `1.0.0-p1-24`；本包未构建、未发布、未升级 |
+| 节点包 p1-25 | **BUILT / PUBLISHED（C-8）** | 已构建 `1.0.0-p1-25-b1`（sha256 `da353ff1…67ccb`，207,318 B）并发布到 `/tools/`（HTTP 200）；**未升级节点**（生产仍 `1.0.0-p1-24`）；证据 [`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md) |
 | 节点切换 | **NOT RUN** | 未改 `C:\eaagp\node-agent\config.env`、未重启 resident |
 | `AUTHZ_PEP_MODE` | **未设（shadow）** | 本包**不设置、不修改**；新路由仍以 handler 级 PDP 执行授权 |
 | `RUNTIME_IDENTITY_MODE` | **`enforce`（C1，既有）** | 本包**不动**；F1–F3 合入后需回归 C1 运行态（§9 V14） |
-| 生产连接/请求 | **NONE** | 未连接 10.0.6.185、未向生产发请求；事实来自仓库代码与 2026-12-08 既有 C1 证据 |
+| 生产连接/请求 | **仅 C-8 静态发布/GET** | 2026-12-08 经既有 SSH 通道上传 3 个静态文件到 `/opt/eaagp/console/dist/tools/` 并做 HTTPS GET 复核（见 [证据](evidence/b-1-node-pkg-20261208/README.md) §6）；**未改治理面/DB/env/compose、未部署节点、未在节点发请求**；其余生产事实来自仓库代码与既有 C1 证据 |
 
 ---
 
@@ -91,7 +91,7 @@ F1–F3 的代码落点（以实际合入为准）：
 | `governance/` tree（`git rev-parse R:governance`） | `6a875d6d164d2b19b5eb442314f9906767423181` |
 | `git archive --format=tar -o governance-R.tar R governance` | sha256 `bfeea409010d3228a789127108062e1fe9e7ba1f91cce3f6caa48f7b97b62f04`，**10,280,960 B**（Git 2.55.0.windows.3；同源复算两次一致） |
 | `node-agent/` tree（`git rev-parse R:node-agent`） | `45e623147495147d281ae7129ab191825ae80260` |
-| 节点包 zip | `eaagp-node-pkg-1.0.0-p1-25-b1.zip`，sha256 `<NODE_ZIP_SHA>`（构建后填） |
+| 节点包 zip | `eaagp-node-pkg-1.0.0-p1-25-b1.zip`，sha256 **`da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`**，**207,318 B**（C-8 已构建/校验/发布；证据 [`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md)） |
 
 > **发布源只认上述 `R` 的 `git archive`**；本准备会话所在的 docs 分支不是发布源（即使它包含同一 `c96a532`）。构建前用 `git merge-base --is-ancestor 9cdcdf0 R` 与 `c96a532 R` 双重确认。
 
@@ -118,8 +118,13 @@ mkdir -p /tmp/gov-b1 && tar -xf /tmp/governance-R.tar -C /tmp/gov-b1
 sha256sum /tmp/governance-R.tar
 test -s /tmp/gov-b1/governance/Dockerfile
 
-# 3) 同步到部署源码目录（保留 .env.prod / compose 不动；不使用 --delete）
-cp -a /tmp/gov-b1/governance/. /opt/eaagp/governance/
+# 3) 用净源覆盖部署源码目录（F-8：必须 --delete）
+#    .env.prod / compose 在 /opt/eaagp/deploy，不在 governance/ 下，--delete 不会碰它们
+rsync -a --delete /tmp/gov-b1/governance/ /opt/eaagp/governance/
+
+# 3b) 净源校验：部署目录必须与归档逐字节一致（空 diff 才继续）
+diff -r /tmp/gov-b1/governance /opt/eaagp/governance \
+  > /opt/eaagp/evidence/b-1-<window>/pre/governance-diff.txt 2>&1 && echo GOV_SOURCE_CLEAN
 
 # 4) 构建 + 记录镜像 ID（不 push；无 registry）
 cd /opt/eaagp/deploy
@@ -143,6 +148,7 @@ docker run --rm --entrypoint sh eaagp-governance:b1-<short> -c '
 ```
 
 - 期望：每条 grep ≥ 1，末行 `B1_DIST_MARKERS_OK`；任一失败 → STOP（S2）。
+- **F-8（构建净源，必须执行）**：`/opt/eaagp/governance` 长期存在 `Dockerfile.bak-*`、`README.md.bak-*`、`package.json.bak-*` 等历史文件（2026-12-08 只读查看确认）；`cp -a` 叠放会让这些残留进入构建上下文并被 `COPY src ./src` 带入 tsc，违背 G0-6「净源」与 AP-1 教训。步骤 3 因此改为 **`rsync -a --delete`**（只作用于 `governance/`；`.env.prod`/compose 在 `deploy/`，不受影响；源码已备份 `pre/governance-src`），并以步骤 3b 的 `diff -r` 空差异作为继续构建的硬条件；`diff` 非空或缺少 `GOV_SOURCE_CLEAN` → **STOP（S2）**。
 - **可追溯性缺口（记录，不阻断）**：镜像无 `org.opencontainers.image.revision` label；以“归档 sha256 + `governance/` tree + 构建日志 + dist 标记”补偿。本窗口不改 Dockerfile。
 - 生产镜像 digest 由主机构建产生；**不要**用本地构建的 digest 冒充生产镜像。
 
@@ -164,6 +170,8 @@ $node = 'C:\Program Files\nodejs\node.exe'
 | 校验 | `verify-node-pkg.mjs` 全项 PASS；`MANIFEST.json` 的 payloadDigest、文件 sha256 一致；secret scan 0 |
 | 发布 | 复制到服务器 `/opt/eaagp/console/dist/tools/`（Caddy `/srv/console`），URL `https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip` |
 | 留证 | zip sha256、manifest、发布后 `curl -I` 的 200/Content-Length |
+
+> **C-8 执行记录（2026-12-08）**：已从 `HEAD=00dc624` 干净检出构建（`node-agent`/`bundles` 树与 `R=0235596` 一致），zip sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`、207,318 B、72 文件、payloadDigest `sha256:8e97ac33…1d385`、secret scan 0；`verify-node-pkg` **15/15 PASS**，确定性重建同 sha；node-agent 全量 **298/298 PASS**。已发布 `/opt/eaagp/console/dist/tools/`（zip + manifest + sha256，644），URL 实测 **200 / `application/zip` / 207,318 B**，下载体与已安装文件逐字节一致。**未部署节点**；C-8 的 `RESIDENT_CONFIG` 实际路径取证 **NOT RUN**（需在 `node.win.1` 执行）。证据：[`evidence/b-1-node-pkg-20261208/README.md`](evidence/b-1-node-pkg-20261208/README.md)。
 
 ### 2.6 生产基线（执行前必须只读复核，与 C1 证据对齐）
 
@@ -948,7 +956,7 @@ SEC（书面结论）：                  签名：__________________  时间：
 
 ## 14. 未做 / 限制（必须保留）
 
-- **未执行**：未连生产、未跑 SQL、未改 env/compose、未构建/部署镜像、未构建/发布节点包、未重启、未在治理面/节点发请求。
+- **未执行**：未连生产、未跑 SQL、未改 env/compose、未构建/部署镜像、未部署/升级节点包、未重启、未在治理面/节点发请求（**例外**：C-8 于 2026-12-08 仅通过 SSH 上传节点包静态文件到 `/opt/eaagp/console/dist/tools/` 并做 HTTPS GET 复核，见 §2.3/§2.5 与 [证据](evidence/b-1-node-pkg-20261208/README.md)）。
 - **F1–F3 已修复并合入 `origin/integration/eaagp-20261207`（`c96a532`）**：LAB AC7 **14/14 PASS、0 `KNOWN_GAP`**（`shadowFolded` 12/12、N14 403、N12 `RUNTIME_SESSION_NOT_FOUND`）；生产 AC7-08/09 仍 **NOT RUN**，不得把 LAB 写成生产验收。
 - **`R` 尚未正式冻结**：候选 `0235596` 已同时包含 `9cdcdf0 + c96a532`；窗口前必须重新核对远端 tip 并冻结完整 SHA，不允许用会移动的分支名作为发布源。
 - **SQL 仅本地最小 schema 自测**（13/13），不是生产库执行；生产结果以 §6.3 psql 输出为准。
@@ -983,3 +991,4 @@ SEC（书面结论）：                  签名：__________________  时间：
 |---|---|
 | 2026-12-08 | 初版：固定 R/构建门禁、B0/P0、幂等 policy SQL 与本地 13/13 自测、治理面/节点切换步骤、V1–V15 矩阵、24h O1–O8、R1–R4 回滚、W-1…W-7、S0–S9；**只准备，未执行** |
 | 2026-12-08 | 按 SEC/QA `CONDITIONAL` 复核 [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) 修订：**F-1** V9 human legacy → 403 `NODE_IDENTITY_REQUIRED`（+V9b human 真实读路径）；**F-2** V10/§3.3 理由码 → `NO_MATCHING_POLICY`（历史行不改写）；**F-3** `T_switch` 唯一定义（N7 首个轮询 PERMIT，派生 SQL + 探针排除清单）+ V4/V6/V7 顺序澄清；**F-4** 日志判据改 `会话清单拉取失败`/`list pending sessions failed`，O4/V13 改 `"statusCode":503`；非阻断：F-5 R1 `RESIDENT_CONFIG` 参数化 + R3 源码/镜像漂移二选一、F-6 新增 G5b/S3b 五分钟 C1 冒烟、F-7 探针工具预检与 Node 备用探针、F-9 `market-session:*` 精确语义、F-13 `action='*'` 前置查询；§9/§10/§13/§14 同步。**仍未执行任何窗口动作；SQL 文件未改（sha256 `ba4b2dd8…dd29`）** |
+| 2026-12-08 | **C-8 闭合（构建/校验/发布，不含部署）**：节点包 `1.0.0-p1-25-b1` 从 `HEAD=00dc624` 干净检出构建（payload 树与 `R=0235596` 一致），zip sha256 `da353ff1…67ccb` / 207,318 B / 72 文件；`verify-node-pkg` **15/15 PASS**、确定性重建同 sha、node-agent 全量 **298/298 PASS**；发布到 `/opt/eaagp/console/dist/tools/`，URL 实测 200/`application/zip`/207,318 B 且下载体与已安装文件逐字节一致；顺带闭合 **F-8**（§2.4 步骤 3 改 `rsync -a --delete` + 步骤 3b `diff -r` 空差异硬校验，避免 `.bak-*` 残留进入构建上下文）；§0/§2.3/§2.4/§2.5/§14 同步。**未部署节点**；`RESIDENT_CONFIG` 实际路径取证 **NOT RUN**（需在 `node.win.1` 执行）。证据：[`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md) |
