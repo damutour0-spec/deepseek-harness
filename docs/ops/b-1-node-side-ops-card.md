@@ -1,7 +1,7 @@
 # B-1 节点侧 Ops 一页卡（N1–N7）
 
 - 任务：`B-1-DEPLOY-20261208-01` 的**节点段**；治理面 G1–G7 / policy / 决策查询由治理面 Ops 负责。
-- 执行位置：**`node.win.1` 本机**，管理员 PowerShell。**节点私钥只允许在节点本机**；**严禁**在治理面主机 `/opt/eaagp/deploy/mtls/` 使用 `node.win.1.key` 代节点身份做任何步骤/探针。
+- 执行位置：**`node.win.1` 本机**，管理员 PowerShell。**节点私钥只允许在节点本机**；**严禁**在治理面主机 `/opt/eaagp/deploy/mtls/` 或 `/opt/eaagp/secrets/mtls/` 使用 `node.win.1.key` 代节点身份做任何步骤/探针（`09f5cb8` 只是把私钥迁到 root-only 目录，未改变“私钥仍在治理面主机”的事实）。
 - 前置：治理面已通知 **G7 403、policy apply 后置 PASS、V4 200/PERMIT**；未收到 → **不要开始 N1**。
 - 发布物：`eaagp-node-pkg-1.0.0-p1-25-b1.zip`，sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`，**207,318 B**；`MANIFEST.package.version=1.0.0-p1-25-b1`。
 - 本卡**不代签**：见证人 W-1…W-7、QA/SEC 签署由对应人员完成；节点侧 Ops 只回传事实证据。
@@ -242,7 +242,7 @@ Get-Content 'C:\eaagp\logs\resident.log' -Tail 30
 ## 禁止事项
 
 1. 不把 `node.win.1.key`、`resident.env`、任何 token 复制到治理面主机、聊天、工单或证据包。
-2. 不在治理面主机 `/opt/eaagp/deploy/mtls/` 用节点私钥跑 V3/V4/V6/V7 或任何“代节点”步骤。
+2. 不在治理面主机 `/opt/eaagp/deploy/mtls/` 或 `/opt/eaagp/secrets/mtls/` 用节点私钥跑 V3/V4/V6/V7 或任何“代节点”步骤。
 3. 不改 `AUTHZ_PEP_MODE`、不改治理面 env/compose、不写 DB policy、不删除审计。
 4. 不把 `node-agent/package.json` 的 `1.0.0-p1-24` 当失败判据；发布物身份以 zip sha + `MANIFEST.package.version` + B-1 标记为准。
 5. 不代签 W-1…W-7 / QA / SEC；节点侧只回传事实证据。

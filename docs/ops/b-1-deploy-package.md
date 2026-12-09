@@ -642,7 +642,7 @@ if [ $((10#$now)) -le 140000 ]; then echo "G1_TOO_EARLY=$now -> STOP(S0)"; exit 
 
 > 前置：G7 已 403、policy 已 apply 且后置 PASS、V4 已 200/PERMIT。**顺序不可颠倒。**
 >
-> **执行主体（2026-12-09 v2）**：N1–N7 由**节点侧 Ops** 在 `node.win.1` 本机以管理员 PowerShell 执行；治理面执行人只做 G1–G7、policy、决策查询与证据汇总。**严禁在治理面主机 `/opt/eaagp/deploy/mtls/` 使用 `node.win.1.key` 代节点身份执行 V3/V4/V6/V7 或任何 N 步骤；节点私钥只允许存在于节点本机 `C:\eaagp\secrets`（ACL 收紧）。** 一页命令/验收/回滚见 [`b-1-node-side-ops-card.md`](b-1-node-side-ops-card.md)；保管风险见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。
+> **执行主体（2026-12-09 v2）**：N1–N7 由**节点侧 Ops** 在 `node.win.1` 本机以管理员 PowerShell 执行；治理面执行人只做 G1–G7、policy、决策查询与证据汇总。**严禁在治理面主机 `/opt/eaagp/deploy/mtls/` 或 `/opt/eaagp/secrets/mtls/` 使用 `node.win.1.key` 代节点身份执行 V3/V4/V6/V7 或任何 N 步骤；节点私钥只允许存在于节点本机 `C:\eaagp\secrets`（ACL 收紧）。** 一页命令/验收/回滚见 [`b-1-node-side-ops-card.md`](b-1-node-side-ops-card.md)；保管风险（含 `09f5cb8` 迁移后状态）见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。
 
 | # | 动作 | 命令/检查 | 期望 |
 |---|---|---|---|
@@ -844,7 +844,7 @@ $cert = 'C:\eaagp\secrets\node.crt'; $key = 'C:\eaagp\secrets\node.key'; $ca = '
 Get-Item $cert,$key,$ca | Select-Object Name,Length
 ```
 
-> **私钥边界（2026-12-09 v2，Human 口径）**：**不得在治理面主机 `/opt/eaagp/deploy/mtls/` 使用 `node.win.1.key` 代节点身份执行 V3/V4/V6/V7 或任何探针**；节点私钥只允许存在于节点本机 `C:\eaagp\secrets`（ACL 收紧）。治理面主机上的节点私钥属于待处置风险，见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。若节点本机不可达 → 相关探针 **NOT RUN**，窗口不得据此判 PASS，也不得用治理面私钥“代替节点”完成探针。
+> **私钥边界（2026-12-09 v2，Human 口径）**：**不得在治理面主机 `/opt/eaagp/deploy/mtls/` 或 `/opt/eaagp/secrets/mtls/` 使用 `node.win.1.key` 代节点身份执行 V3/V4/V6/V7 或任何探针**；节点私钥只允许存在于节点本机 `C:\eaagp\secrets`（ACL 收紧）。并行变更 `09f5cb8` 已把治理面私钥从 `deploy/mtls` 迁到 `secrets/mtls`（root-only），但**私钥仍在治理面主机**，风险未消除；见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。若节点本机不可达 → 相关探针 **NOT RUN**，窗口不得据此判 PASS，也不得用治理面私钥“代替节点”完成探针。
 
 > 若实际证书文件名为 `node.pem`/`server.pem` 或路径不同，以 P0 记录的实际路径为准；**不得**复制/伪造他节点证书。
 
@@ -1253,8 +1253,8 @@ SEC（书面结论）：                  签名：__________________  时间：
 - **V9 已按 2026-12-09 实测改为双分支**：无 `resourceId` = 400 `SES_RESOURCE_REQUIRED`；有 `resourceId` = 403 `NODE_IDENTITY_REQUIRED`。上一窗口只测了无 `resourceId` 分支（400），不能据此判 V9 PASS。
 - **G1 时间门禁**：G1 必须 **>14:00:00 CST** 并记录 `runtime/g1-start.txt`；上一窗口 13:53:27 提前 6.5 分钟（D-1），v2 已把“提前/未记录”列为 **S0**。
 - **F-8 已修正**：`.bak-*` 是 **git 跟踪的发布源**（`git ls-tree -r 0235596 governance` 计 88 个），随 archive 进入净源是正确结果；`rsync --delete` 用于清除未跟踪残留，不是“删除 .bak”。`.bak-*` 不参与 `tsc`。
-- **节点侧 Ops 段已新增（N1–N7）**：下载/校验 p1-25-b1、备份、停 resident、替换、写 `SESSION_PENDING_ROUTE=nodes`、启动、节点侧 200、治理面 PERMIT；**节点私钥只允许在节点本机**，**不得在治理面主机 `/opt/eaagp/deploy/mtls/` 使用 `node.win.1.key`**（D-5 风险，见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)）。
-- **mTLS 私钥保管问题仍 OPEN**：治理面主机 `node.win.1.key`（600 `cocomao`）是否迁移/轮换、何时处置，需 SEC/Human 决策；本包**未执行**任何迁移、删除、轮换。
+- **节点侧 Ops 段已新增（N1–N7）**：下载/校验 p1-25-b1、备份、停 resident、替换、写 `SESSION_PENDING_ROUTE=nodes`、启动、节点侧 200、治理面 PERMIT；**节点私钥只允许在节点本机**，**不得在治理面主机 `/opt/eaagp/deploy/mtls/` 或 `/opt/eaagp/secrets/mtls/` 使用 `node.win.1.key`**（D-5/`09f5cb8` 风险，见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)）。
+- **mTLS 私钥保管问题仍 OPEN（已部分处置）**：D-5 时治理面主机 `deploy/mtls/node.win.1.key` 为 600 `cocomao`；并行变更 `09f5cb8` 已迁到 `secrets/mtls`（700 root / 600 root）并清空原目录，但**私钥/CA 私钥仍在治理面主机、未轮换**，A（节点唯一+轮换）与 C（秘管/HSM）未完成；本包**未执行**任何迁移、删除、轮换。见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。
 - **本次修订（2026-12-08，文档层，初版）**：按 SEC/QA `CONDITIONAL` 复核 [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) 修正 F-1（V9 → 403）、F-2（`NO_MATCHING_POLICY`）、F-3（`T_switch` 唯一定义）、F-4（日志判据/O4），并落地 F-5/F-6/F-7/F-9/F-13 的文档口径；**未改 SQL 文件（sha256 仍 `ba4b2dd8…dd29`）、未改任何生产配置、未执行任何窗口动作**。
 - **本次修订（2026-12-09，文档层，v2）**：按 2026-12-09 窗口证据（[`b-1-deployment-evidence-20261209.md`](b-1-deployment-evidence-20261209.md)）与 Human 裁定，修正 F-13（A）、V9（400/403 双分支）、G1（>14:00 + S0）、F-8（`.bak-*` 已跟踪）；新增节点侧 Ops N1–N7 与私钥禁令；新增 [`b-1-node-side-ops-card.md`](b-1-node-side-ops-card.md) 与 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。**仍未执行任何窗口动作；SQL 文件未改（sha256 `ba4b2dd8…dd29`）；未改生产、未动私钥。**
 
@@ -1271,7 +1271,7 @@ SEC（书面结论）：                  签名：__________________  时间：
 - [B-1 开窗见证人 / QA / SEC 签署单](b-1-witness-signoff-sheet.md)（W-0…W-9 + QA-1/2 + SEC-1/2，留空不代签）
 - [2026-12-09 B-1 部署窗口执行证据（ABORTED @ S4 / R3 已回滚）](b-1-deployment-evidence-20261209.md) §6（F-13 命中 `policy#13`）、§8（D-1/D-2/D-3/D-5/D-6）
 - [节点侧 Ops 一页卡（N1–N7）](b-1-node-side-ops-card.md)
-- [mTLS 私钥保管复核（`/opt/eaagp/deploy/mtls/`）](mtls-private-key-custody-review.md)
+- [mTLS 私钥保管复核（迁移前后双层事实）](mtls-private-key-custody-review.md)
 - 代码：`governance/src/route-security.ts`（`mkt.session.node.list`）、`governance/src/delivery/session-api.ts`（`NODE_SESSION_PATHS` / `requireNodeSessionRead` / `SES_RESOURCE_REQUIRED`）、`governance/src/pdp.ts`（node 主体匹配，`action='*'` 与 `resource LIKE` 语义）、`node-agent/session-client.mjs`（`pendingRoute`）、`node-agent/node-agent.mjs`（`会话清单拉取失败`）
 - SQL：[`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql)
 
