@@ -88,7 +88,7 @@
 
 | 元素 | 内容 |
 |---|---|
-| 创建表单 | granteeTenantId、actions 多选（read/readContent/consume/export）、expiresAt |
+| 创建表单 | granteeTenantId、actions 多选（仅 ast.version.read / ast.content.read）、expiresAt |
 | 动作说明 | 每个 action 旁显示语义说明（"read 不隐含 consume"） |
 | 有效期限制 | 超过 90 天显示警告 |
 | 列表 | 所有 Grant（grantee、actions、状态、有效期） |
@@ -116,9 +116,9 @@
 3. 切换 Variant 冲突状态，确认不能一键覆盖父版本。
 4. 切换影响分析 partial 状态，确认"安全"操作不可用。
 5. 切换 Candidate 缺回归状态，确认只显示阻断，不显示生产发布。
-6. 创建 ShareGrant，确认 actions 只能选择批准的四个动作。
+6. 创建 ShareGrant，确认 actions 只能选择 ast.version.read 与 ast.content.read。
 7. 撤销 ShareGrant，确认下一请求立即拒绝。
-8. 查看审计页签，确认 action 使用新命名格式 `asset.<noun>.<verb>`。
+8. 查看审计页签，确认 action 使用 canonical `ast.*`。
 
 实际浏览器交付后应按相同步骤重新录屏/断言；当前浏览器验证为 `NOT RUN`。
 
@@ -134,3 +134,5 @@
 > 只追加。第 91、119、121 行保留。实施与走查以本节为准。
 
 共享创建表单只展示并只提交 `ast.version.read` 与 `ast.content.read`。审计 action 使用注册表 canonical `ast.*`。走查第 6 步改为核对这两项，而不是四个旧名。UI 只负责展示允许申请的动作。API schema 拒绝枚举之外的动作。PEP 独立校验。UI 隐藏不是安全措施。API 校验不能替代 PEP。本节约不构成 FROZEN。
+
+RS-2（2026-12-09）已把第 91、119、121 行改成本节口径。上文「行保留」只描述 Rebase 当时的快照。
