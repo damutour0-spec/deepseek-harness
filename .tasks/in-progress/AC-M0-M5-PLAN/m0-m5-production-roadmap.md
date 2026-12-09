@@ -9,7 +9,8 @@
 | 基线 | 远端 `feat/eaagp001-ontology-skill` @ `cb4c7d00b030d59f434fc5027cab2f2e0c275d5d`（PR #38 合并，2026-12-09T04:38:32Z）。正文以该 tip 的 `docs/architecture/00`–`03` 与 `docs/architecture/decisions/ADR-002-a-c-b-run-boundaries.md` 为准。Baseline ID `AC-BASELINE-2026-12-09`，Version `1.0.0`，状态 FROZEN |
 | 差距输入 | GAP-A：PR #39，HEAD `b947aa549920df1376903a4cab6b6d3c5e339257`，状态 OPEN。GAP-C：PR #40，HEAD `a3296dd49ad164ec1194ca75f09e251e552400af`，状态 OPEN。两份 PR 均未合并 |
 | 配套 | [task-mapping-and-task-orders.md](./task-mapping-and-task-orders.md)；[acceptance-and-evidence-baseline.md](./acceptance-and-evidence-baseline.md) |
-| 测试 | 本规划 **NOT RUN**。未连接生产。未重跑 CI。第二轮 Kimi QA PASS 只表示可提交 Human 审阅，不表示 PR 已合并、R0/ADR 已批准或测试已运行 |
+| 测试 | 本规划 **NOT RUN**。未连接生产。未重跑 CI。QA 的 PASS 只表示可继续审阅，不表示门已通过、PR 已合并或测试已运行 |
+| 修订 | 2026-12-09，按 QA 阻断项 B-1、MB-1 至 MB-5 与建议 N-1 至 N-3、MN-1 至 MN-7 修订。仍不授权实施 |
 | 生产准入 | **NOT ADMITTED**。M5 通过不等于生产准入 |
 
 本路线图把 A、C 两条独立主线放进统一的 M0–M5 阶段门。阶段门是集成检查点，不合并领域所有权。A 持有 Asset 与 Asset Release。C 持有 RolePackage 消费发布、Listing、Application、Grant 与价值复核。RUN 持有 Assignment、Manifest/Load、Session、TaskRun 与运行证据。B 持有 Principal、Action、Approval、Policy、Decision 与审计契约，不接管业务行。
@@ -20,18 +21,18 @@
 
 六扇门都检查两件事：本阶段工作包达到 DONE，以及前置阶段的交付物在验收当时仍然有效。DONE 的定义见任务映射：验收完成。代码写完、PR 创建或测试脚本存在，都不是 DONE。
 
-验收当时必须记录所依据的契约版本与 Digest。至少包括：`asset/1.0`、`release/1.0`、`identity/1.0`、`authorization/1.0`、`approval/1.0`、`runtime/1.0`、`audit/1.0`、`idempotency/1.0`（确认日期 2026-12-09），以及该次场景实际引用的 Asset Version、Release、RolePackage Release、Grant epoch、Manifest、Decision 的 ID 与 Digest。Manifest、Approval、Principal 或上述契约的变化，触发影响分析、旧证据失效判定，以及必要的跨阶段回归。记录与回归任务是 `ACX-XREG-01`、`ACX-XREG-02`。
+验收当时必须记录所依据的契约版本与 Digest。至少包括：`asset/1.0`、`release/1.0`、`identity/1.0`、`authorization/1.0`、`approval/1.0`、`runtime/1.0`、`audit/1.0`、`idempotency/1.0`（确认日期 2026-12-09），以及该次场景实际引用的 Asset Version、Release、RolePackage Release、Grant epoch、Manifest、Decision 的 ID 与 Digest。Manifest、Approval、Principal 或上述契约的变化，触发影响分析、旧证据失效判定，以及必要的跨阶段回归。`ACX-XREG-01` 规定每扇门如何登记。`ACX-XREG-02` 从 M0 到 M5 持续触发；M5 只是全链复核点，不是它唯一的归属阶段。
 
 例：M4 的 Manifest 契约或已签字段发生变化时，不得沿用 M3 里「装载 Digest 与 Grant 快照一致」的旧证据。M3 相关证据标为失效，按影响面重跑 M3 链上受影响的正负向用例，通过后才能把 M4 记为通过。
 
 | 门 | 名称 | 前置门仍须有效 | 本门主要关闭的原任务 |
 |---|---|---|---|
-| M0 | Design Accepted | 无前置门。基线 FROZEN 文本本身保持不被本规划改写 | `GAPA-R0-01` 至 `R0-06`；`ACX-RUN-TD-01`；`ACX-A-REL-01`；`ACX-A-TYPE-CONNECTOR`；`ACX-B-M0` |
-| M1 | Security Foundation Passed | M0 | `GAPA-R1-01` 至 `R1-05`；`ACX-B-M1`。`GAPC-P0-05` 的 PDP 基础在此排序，其 Grant epoch 场景在 M3 复验 |
-| M2 | Trusted Asset Release Passed | M0、M1 | `GAPA-R2-00`、`R2-01` 至 `R2-04`、`R3-01` 至 `R3-04`；六类资产 `ACX-A-TYPE-*`；`ACX-A-REL-03`；`GAPC-P0-01`；`ACX-B-M2` |
-| M3 | Governed Consumption Passed | M0、M1、M2 | `GAPC-P0-02` 至 `P0-07`、`P2-01`；`ACX-RUN-TD-02`；`ACX-RUN-LEASE-M3`；`ACX-B-M3` |
+| M0 | Design Accepted | 无前置门。基线 FROZEN 文本本身保持不被本规划改写 | `GAPA-R0-01` 至 `R0-06`；ADR-C01/C02/C03；`ACX-RUN-TD-01`；`ACX-A-REL-01`；`ACX-A-TYPE-CONNECTOR`；`ACX-B-M0`；`ACX-REQ-MAP-01`；`ACX-XREG-01` |
+| M1 | Security Foundation Passed | M0 | `GAPA-R1-01` 至 `R1-05`；`ACX-B-M1` 及其子任务；`GAPC-P0-05.SHAPE`。`GAPC-P0-05.IMPL` 不在本门重复实现 |
+| M2 | Trusted Asset Release Passed | M0、M1 | `GAPA-R2-00`、`R2-01` 至 `R2-04`、`R3-01` 至 `R3-04`；六类 `ACX-A-TYPE-*` 的实现与验证子任务；`ACX-A-REL-03`；`GAPC-P0-01`；`ACX-B-M2` |
+| M3 | Governed Consumption Passed | M0、M1、M2 | `GAPC-P0-02` 至 `P0-07`（`P0-05` 只关闭 `.IMPL`）；`P2-01`；`ACX-RUN-TD-02`；`ACX-RUN-LEASE-M3`；`ACX-B-M3` |
 | M4 | Runtime Execution Passed | M0–M3 | `GAPA-R4-01`、`R4-02`；`ACX-B-M4` |
-| M5 | Business & Operational Readiness Passed | M0–M4 | `GAPA-R5-01`、`R5-02`；`GAPC-P1-01` 至 `P1-03`、`P2-02`；`ACX-B-M5`；`ACX-XREG-02` 在每扇门都留下记录，M5 复核全链 |
+| M5 | Business & Operational Readiness Passed | M0–M4 | `GAPA-R5-01` 及其子任务、`R5-02`；`GAPC-P1-01` 至 `P1-03`、`P2-02`；`ACX-B-M5`。`ACX-XREG-02` 在此做全链复核，触发本身从 M0 持续到 M5 |
 
 任一前置门的契约版本或 Digest 对不上当前验收记录，本门不得记通过。量化覆盖、NOT RUN 与独立 QA 的规则在验收基线的 Joint Gate 一节，这里不另设数字阈值。
 
@@ -45,10 +46,18 @@
 |---|---|---|---|---|
 | A | 权威模型、不可变列、生命周期与依赖语义 | `GAPA-R0-01`、`R0-02`、`R0-05` 的设计包；六类资产矩阵的类型边界（本文件 §3） | 基线 Asset / Release 契约 | 权威写入只指向 `asset_definition` / `asset_version`；内容列与投影列分开；不新增第四套生命周期词 |
 | B | Principal、Action、Approval、Policy、Decision 契约，以及 SEC 消费与 PEP 资源清单 | `ACX-B-M0`；`GAPA-R0-03`、`R0-04` | A 的版本与资源清单 | 契约版本写明 `1.0`。审批通过不被写成 Release 或 Grant 已存在 |
-| C | 消费链对象模型保持提议 | GAP-C 方案中的 ADR-C01/C02/C03 文本，状态仍是 PENDING_HUMAN | `GAPA-R0-06` 与 `GAPA-R0-01` 被接受之后，C 才能把这些 ADR 当作可实施决定。M0 只核对它们没有改写基线 | C 不绕开 A 的设计接受门 |
-| RUN | Task Definition 归属决定；Session Lease 与现有 C2 契约的边界说明 | `ACX-RUN-TD-01`；本文件 §5 的已有/缺口清单 | 基线 Runtime 契约；`docs/contracts/lease-generation.md` 与现有代码 | 决定作出前，Task Definition 不写入 A 的资产类型，也不由 A 与 RUN 同时拥有 |
+| C | 消费链三份决定 | ADR-C01、ADR-C02、ADR-C03 的接受记录 | 这三份不能代替 `GAPA-R0-06` 与 `GAPA-R0-01` | 三份都有 Human 接受记录，并指向方案版本。未接受则 M0 不通过 |
+| RUN | Task Definition 归属决定；Session Lease 与现有 C2 契约的边界说明 | `ACX-RUN-TD-01`；本文件 §5 的已有/缺口清单 | 基线 Runtime 契约；`docs/contracts/lease-generation.md` 与现有代码 | Human 已接受归属。决定前 Task Definition 不写入 A 的资产类型，也不由 A 与 RUN 同时拥有 |
+| Manager | 需求映射 | `ACX-REQ-MAP-01` | `docs/requirements/` 与 `TRACEABILITY.md` 的现有条目。本 PR 不改该目录 | 原任务与新增任务的映射覆盖率 100%：每一项有直接 REQ，或有已接受的例外 |
 
-Joint Gate M0：Human 对 `GAPA-R0-06` 有接受记录，指向 R0-02、R0-03、R0-04、R0-05 的版本。没有接受记录时，后续不得以「规划已写」为由改产品代码。本路线图不是该接受记录。
+Joint Gate M0 要求下列每一项都有接受记录，并写明决策人、日期、关联交付版本和 Task ID。缺任何一项，或任一项仍是 PROPOSED 或 BLOCKED，M0 不通过。只接受 `GAPA-R0-06` 不够。
+
+- `GAPA-R0-06`，指向 R0-02、R0-03、R0-04、R0-05 的版本。
+- ADR-C01、ADR-C02、ADR-C03。
+- `ACX-RUN-TD-01`、`ACX-A-REL-01`、`ACX-A-TYPE-CONNECTOR`、`ACX-B-M0`、`ACX-REQ-MAP-01`、`ACX-XREG-01`。
+- 本文件 §8 列入 M0 的其余决定。当前这些行的决策人和日期都是空的，状态是 PENDING_HUMAN。
+
+没有这些接受记录时，后续不得以「规划已写」为由改产品代码。本路线图不是接受记录。
 
 失败回滚：撤回设计版本。没有数据。已合入的实现按各自任务回滚，不靠删除本文件。
 
@@ -57,11 +66,11 @@ Joint Gate M0：Human 对 `GAPA-R0-06` 有接受记录，指向 R0-02、R0-03、
 | 列 | 工作包 | 交付物 | 依赖 | 退出时必须为真 |
 |---|---|---|---|---|
 | A | 封闭子资源读写；ShareGrant 不继承写 | `GAPA-R1-01`、`R1-02`；同租户允许与跨租户拒绝证据的 A 侧 `GAPA-R1-05` | R0-04、R0-06 | 路径 ID、关联对象、批量、分页、底层资源的跨租户访问不产生新的有效草稿、评估或冻结 |
-| B | 租户隔离、PEP/PDP、Action 注册、SEC 核销、Grant/epoch 的决策输入 | `ACX-B-M1`；`GAPA-R1-03`、`R1-04`；`GAPC-P0-05` 的决策记录形状 | B 线门（§7）。不得与 RS-4、RS-5 同时改重叠文件 | 未注册的受保护 Action 失败关闭。非空 `approvalId` 不能当成批准。有效 Grant 不跳过本次 Decision |
+| B | 租户隔离、PEP/PDP、Action 注册、SEC 核销，以及 Decision 记录形状 | `ACX-B-M1.SEQUENCE` 与 `ACX-B-M1.VERIFY`；`GAPA-R1-03`、`R1-04`；`GAPC-P0-05.SHAPE` | B 线门（§7）约束要改重叠文件的实现。`P0-05.SHAPE` 只冻结记录形状，不改 `pdp.ts` | 未注册的受保护 Action 失败关闭。非空 `approvalId` 不能当成批准。有效 Grant 不跳过本次 Decision。形状未被接受时本列不退出 |
 | C | 不在 M1 改 Listing 自报标志 | 无 M1 编码。C 等待 M2 的权威读模型 | `GAPA-R0-06`、`GAPA-R0-01` | C 不提前打开一条绕过 A 契约的消费写路径 |
 | RUN | 提供身份与租约证据的引用点，不在 M1 改节点装载 | 运行证据字段对照基线 Identity / Audit | M0 的身份契约 | 三种身份可区分。Lease 不被写成授权 Decision |
 
-Joint Gate M1：`GAPA-R1-05` 在 `integration` 或 `lab` 同时有同租户成功与跨租户拒绝。只有拒绝用例不算通过。mock 身份不算通过。B 线重叠文件上的任务已按 §7 串行完成，或尚未开工并保持 BLOCKED。
+Joint Gate M1：本门强制任务全部 DONE，包括 `GAPA-R1-01` 至 `R1-05`、`ACX-B-M1.SEQUENCE`、`ACX-B-M1.VERIFY` 和 `GAPC-P0-05.SHAPE`。`GAPA-R1-05` 在 `integration` 或 `lab` 同时有同租户成功与跨租户拒绝。只有拒绝用例不算通过。mock 身份不算通过。`R1-03`、`R1-04` 或上述 B 交付仍是 BLOCKED 时，M1 也是 BLOCKED，不得标成 Security Foundation Passed。B 线门未满足时，重叠文件上的实现保持 BLOCKED，门也不通过。本 PR 不缩小这张强制清单。
 
 失败回滚：安全收紧不退回无租户查询，也不退回「非空审批号即可发布」。误拒向前修判定。拒绝审计与消费记录只追加，不删除。不得恢复没有 Decision 的放行。
 
@@ -69,12 +78,12 @@ Joint Gate M1：`GAPA-R1-05` 在 `integration` 或 `lab` 同时有同租户成�
 
 | 列 | 工作包 | 交付物 | 依赖 | 退出时必须为真 |
 |---|---|---|---|---|
-| A | 单源、插入后不可变、停止旧写、生命周期事务、Hard 依赖、六类资产生产能力、Release 四段一致性 | `GAPA-R2-*`、`GAPA-R3-*`；§3 矩阵；§4 的 `ACX-A-REL-*` | R0-06；R2-02 不得早于 R2-00 | 可消费 Release 只引用不可变 Version 与 Digest。失败没有可消费半成品 |
+| A | 单源、插入后不可变、停止旧写、生命周期事务、Hard 依赖、六类资产生产能力、Release 四段一致性 | `GAPA-R2-*`、`GAPA-R3-*`；§3 矩阵及各类实现子任务；§4 的 `ACX-A-REL-*` | R0-06；R2-02 不得早于 R2-00 | 可消费 Release 只引用不可变 Version 与 Digest。六类强制能力的实现与验证都已 DONE。失败没有可消费半成品 |
 | B | 资产生命周期事件、权限、审批和审计的事实一致性验证 | `ACX-B-M2` | A 的事务边界。B 不接管资产模型开发 | 投影、生命周期事件、业务审计、审批消费引用在同一提交里一致，或全部不存在 |
 | C | A Release 的权威读模型 | `GAPC-P0-01` | G1 未批准则不开工；并依赖 `GAPA-R0-06` 与 `GAPA-R0-01` | 消费侧回读 A 铸造的 ID 与 Digest。自报 digest 不是依据 |
 | RUN | 确认装载将引用的 Digest 字段 | `GAPA-R4-01` 的字段清单可以在本阶段起草，装载实验留在 M4 | R0-02、R0-05，以及 B 线门。不在 B-1 窗口改 `node-agent.mjs` | Manifest 字段清单固定。本机追加项不写回 Release |
 
-Joint Gate M2：六类资产每一类都能指出创建、冻结、Digest、依赖、验证和 Release 的现有位置或明确缺口；`ACX-A-REL-02` 的五类失败都有记录；`GAPC-P0-01` 的负向不把未批准版本标成可消费。部分类型已有代码，不把该类记成生产完成。
+Joint Gate M2：Skill、Tool、Knowledge、Context、Ontology、Schema 六类的强制能力都有通过证据，对应实现子任务和验证子任务都是 DONE。只在矩阵里写下缺口，不使该类通过。未关闭差距的类型不得进入新的可消费 Release，Release 闭包在这里失败关闭。Connector 只有在 `ACX-A-TYPE-CONNECTOR` 被 Human 批准为独立资产范围之后才纳入同一规则；批准的排除必须写在该决定的接受记录里。已有部分代码不把该类记成生产完成。`ACX-A-REL-02` 的五类失败都有记录。`GAPC-P0-01` 的负向不把未批准版本标成可消费。
 
 失败回滚：不 DROP 新旧表，不恢复双写。`GAPA-R2-02` 一旦收回应用角色的 UPDATE 与 DELETE，默认不放宽。放宽必须另有 Human 决定。Outbox 已提交的行保留到下一次投递，不在回滚时丢弃。
 
@@ -83,11 +92,11 @@ Joint Gate M2：六类资产每一类都能指出创建、冻结、Digest、依�
 | 列 | 工作包 | 交付物 | 依赖 | 退出时必须为真 |
 |---|---|---|---|---|
 | A | 保持 Release 不被消费侧重编号 | 无新的 A 写所有权。A 复核 `GAPC-P0-02` 钉住的 ID | M2 的可消费 Release | RolePackage 保存 A 的 Release ID 与 Digest |
-| B | Grant、Assignment、撤权与 Decision 联动 | `ACX-B-M3`；`GAPC-P0-05` 在本链复验 | M1 的 PDP；§7 的串行顺序 | 每次受保护 Tool 调用有新的 Decision。撤权后的下一次调用是 DENY，并留下 Policy ID |
+| B | Grant、Assignment、撤权与 Decision 联动 | `ACX-B-M3`；`GAPC-P0-05.IMPL` | M1 已接受的 `P0-05.SHAPE`；§7 的串行顺序 | 每次受保护 Tool 调用有新的 Decision。撤权后的下一次调用是 DENY，并留下 Policy ID。本列不重做 M1 的记录形状 |
 | C | RolePackage、Listing、Application、Grant、撤权状态发布、真实控制台 | `GAPC-P0-02`、`P0-03`、`P0-04`、`P0-07` 的 C 侧、`P2-01` | `P0-02` 起不得绕过 `P0-01` | Grant 与 Assignment 不互相替代。未对账的 Listing 不能成为新 Grant 的来源 |
-| RUN | Assignment 快照、Task Definition 装配、Session Lease 同链验收 | `GAPC-P0-06`、`P0-07` 的 RUN 侧；`ACX-RUN-TD-02`；`ACX-RUN-LEASE-M3` | 本规划把 `P0-06` 的排序依赖补为 `P0-04`。这不改变 `P0-06` 的原目标：保存 Grant 快照。原卡片未写这条前置 | 链完整：Release → RolePackage → Listing → Application → Grant → Assignment → Lease → Manifest → TaskRun → Decision |
+| RUN | Assignment 快照、Task Definition 装配、Session Lease 同链验收 | `GAPC-P0-06`、`P0-07` 的 RUN 侧；`ACX-RUN-TD-02`；`ACX-RUN-LEASE-M3` | 原依赖图已有 `P0-04` 与 `P0-05` 指向 `P0-06`，卡片未列。本规划把这两条边写入卡片。`LEASE-M3` 还依赖 `TD-02` | 链完整：Release → RolePackage → Listing → Application → Grant → Assignment → Lease → Manifest → TaskRun → Decision。Task Definition 未装配则不调度 |
 
-Joint Gate M3：上列链的对象 ID 能串起来。撤权证明五件事：新任务不能启动；在途任务的下一次受保护 Tool 调用 DENY；Lease 失效后不再启动新的 TaskRun；其他 Grant 不受影响；历史 TaskRun 与 Release 不被改写。`GAPC-P2-01` 提供真实控制台会话，夹具页不算验收入口。BusinessOutcome 的 CONFIRMED 留在 M5，不作为本门的通过条件。
+Joint Gate M3：上列链的对象 ID 能串起来，并且本门强制任务全部 DONE。`ACX-RUN-TD-01` 未被接受时，`ACX-RUN-TD-02` 与本门保持 BLOCKED，不得用条件措辞把本门记为通过。调度前必须完成 Task Definition 装配。撤权证明五件事：新任务不能启动；在途任务的下一次受保护 Tool 调用 DENY；Lease 失效后不再启动新的 TaskRun；其他 Grant 不受影响；历史 TaskRun 与 Release 不被改写。`GAPC-P2-01` 提供真实控制台会话，夹具页不算验收入口。BusinessOutcome 的 CONFIRMED 留在 M5，不作为本门的通过条件。
 
 失败回滚：若 C 侧旧的会话和租约级联已经移除，关闭 `GAPC-P0-05` 必须与 `GAPC-P0-07` 整段一起退回。全程失败关闭。在途 TaskRun 在下一次受保护调用处停下。审计保留。PDP 不可达不得执行。不能留下「既不停会话也没有 Decision」的窗口。
 
@@ -113,7 +122,7 @@ Joint Gate M4：同一 Release / Digest 上同时有 Manifest 验签、DSH 装�
 | C | Human BusinessOutcome；三层价值；场景 C-E2E-01 | `GAPC-P1-01`、`P1-02`、`P2-02` | P0 与 P1 全部；`P2-02` 另须 `GAPA-R2-02` 与 `GAPA-R3-01` | Human 可以确认、拒绝、修订。Agent 不能写入 CONFIRMED。三层不合成一个分数 |
 | RUN | 运行事实与恢复时的 Assignment、Manifest 关联 | 恢复演练中的运行侧核对；`GAPC-P2-02` 的执行段 | M4 的运行证据 | 历史 TaskRun 仍指向当时的 Release。恢复不改写它 |
 
-Joint Gate M5：E1–E9 在同一 LAB、同一套真实身份和策略下有记录。价值分开报告效率（使用）、岗位效果（岗位）和业务改善（业务）。OI-3 的数值阈值、时间窗和样本量仍未决，批准责任人是基线中的架构决策负责人 Human。本门不填这些数字。本门通过仍然 **NOT ADMITTED**。
+Joint Gate M5：E1–E9 在同一 LAB、同一套真实身份和策略下有记录。价值分开报告效率（使用）、岗位效果（岗位）和业务改善（业务）。业务验收开始前必须留下一份二选一记录：批准 OI-3 的口径、阈值、时间窗和样本量；或由基线架构决策负责人 Human 签署「本次纯定性业务验收」。没有这份记录时 M5 不通过。本规划不代填数字，也不把未签署的定性口径当成已经通过。本门通过仍然 **NOT ADMITTED**。
 
 失败回滚：场景 Grant 撤权，Assignment 退役，实验 Release 停止被新任务引用。不删除 TaskRun，不改旧 Digest。备份演练在隔离副本上做。Studio 可以回到上一版前端，但不得重新开放无租户草稿入口。
 
@@ -139,9 +148,9 @@ Joint Gate M5：E1–E9 在同一 LAB、同一套真实身份和策略下有记�
 | 已有证据 | 仓内有装载测试文件。本规划 NOT RUN，不记 PASS | GAP-A 只读到 UPDATE 位置。NOT RUN | 同左 | 同左 | `ontology-consume` 测试文件存在。NOT RUN | 写路径上有 Digest 比对。NOT RUN | 无生产证据 |
 | 差距 | 旧 `skill` 表仍可更新 Digest；与 AssetVersion 单源未闭合；SkillProvider 注册没有写回 `loadReport` | 冻结后 `onSend` 补写内容列；mcp-server 不是交付 Entry，不能冒充 Tool Release | 外部引擎表结构和 ACL 不能成为 Asset Model 或授权权威；REFERENCE 完整性未做同链验收 | 基线六类名单写的是 Connector 而不是 Context。类型本身已在 v58，生产闭环未验收 | 装载 LOADED 与 `ontologies.registerProvider` 是两段。宿主没有 registry 时 provider 是 no-op，不伪造已注册 | 有冻结写路径，缺 `asset_type` 种子行。不能因此当成未实现，也不能当成已完成 | 基线有名，种子无此类型。身份未决 |
 | Owner | A | A | A | A | A | A | Human 决定；决定前不派实现 |
-| 补齐 Task ID | `ACX-A-TYPE-SKILL` | `ACX-A-TYPE-TOOL` | `ACX-A-TYPE-KNOWLEDGE` | `ACX-A-TYPE-CONTEXT` | `ACX-A-TYPE-ONTOLOGY` | `ACX-A-TYPE-SCHEMA` | `ACX-A-TYPE-CONNECTOR` |
+| 补齐 Task ID | `ACX-A-TYPE-SKILL.SINGLE-SOURCE`，然后 `.VERIFY` | `ACX-A-TYPE-TOOL.RELEASE-CLOSURE`，然后 `.VERIFY`。内容列 UPDATE 由既有 `GAPA-R2-00.APP-WRITE` 关闭 | `ACX-A-TYPE-KNOWLEDGE.REFERENCE-CLOSURE`，然后 `.VERIFY` | `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE`，然后 `.VERIFY` | `ACX-A-TYPE-ONTOLOGY.RELEASE-CLOSURE`，然后 `.VERIFY` | `ACX-A-TYPE-SCHEMA.SEED`、`.RELEASE-CLOSURE`，然后 `.VERIFY` | `ACX-A-TYPE-CONNECTOR`。决定前无实现子任务 |
 
-`mcp-server` 是相邻类型，不是上表七行之一。它给 Tool 提供 MCP 声明，`manifest_type` 为空。补齐 Tool 时不得把它登记成可消费 Release 条目。
+父 ID `ACX-A-TYPE-SKILL` 至 `ACX-A-TYPE-SCHEMA` 保留，类别是 INTEGRATION 包。有实现缺口的类型先做 IMPLEMENTATION 子任务，VERIFICATION 子任务排在其后。父任务在全部子任务 DONE 之前不是 DONE，也不能只靠 VERIFICATION 声称实现缺口已关。缺格是 BLOCKED，并指向上表子任务。`mcp-server` 是相邻类型，不是上表七列之一。它给 Tool 提供 MCP 声明，`manifest_type` 为空。补齐 Tool 时不得把它登记成可消费 Release 条目。
 
 ## 4. M2 Release 原子发布与失败恢复
 
@@ -151,7 +160,7 @@ Joint Gate M5：E1–E9 在同一 LAB、同一套真实身份和策略下有记�
 |---|---|---|
 | 数据库事务原子性 | AssetVersion 引用、Release 行、审计行、Outbox 行要么一起提交，要么一起不在 | 不保证对象存储里的字节已经可读 |
 | Artifact 存储一致性 | 外部对象先写到暂存位置，校验 Digest 与大小，再移动发布指针 | 不能假装与 Postgres 同一事务。存储失败时发布指针不得指向缺字节或错 Digest |
-| Release 状态机 | 创建、冻结、审批、签名、可消费是不同状态。旧 Release 不原地改。新内容是新 Release | 操作员可见不等于下游可消费 |
+| Release 状态机 | `release.CREATED`、`release.FROZEN`、`release.APPROVED`、`release.SIGNED`、`release.CONSUMABLE` 是不同状态。旧 Release 不原地改。新内容是新 Release。这些名字限定在 release 上，不拿来改写 `asset_version` 的生命周期词 | 操作员可见不等于下游可消费 |
 | Outbox 可靠投递 | 业务提交时写入 Outbox，使投递意图可恢复、可重试、消费幂等 | Outbox 行与业务行一起提交，不等于事件已经投递给外部系统 |
 
 提议的发布顺序：
@@ -160,10 +169,10 @@ Joint Gate M5：E1–E9 在同一 LAB、同一套真实身份和策略下有记�
 2. Hard 依赖与版本约束闭合。未映射端点失败关闭。
 3. BuildArtifact 或该类型的等价产物、Digest、评估闭包已经完成。REFERENCE 类型在这里记录 Provider、精确版本、身份、完整性与验证结果，不复制外部正文。
 4. ReleaseManifest 只绑定这些精确版本。
-5. Release 行、审计行、Outbox 行写入。此时状态还不是可消费，直到本事务提交并且发布指针指向已校验的 Artifact。
-6. 提交成功之后，外部消费（C 的 Listing、RUN 的装载）才允许读到可消费状态。
+5. Release 行、审计行、Outbox 行写入。此时状态还不是 `release.CONSUMABLE`，直到本事务提交并且发布指针指向已校验的 Artifact。
+6. 提交成功之后，外部消费（C 的 Listing、RUN 的装载）才允许读到 `release.CONSUMABLE`。
 
-状态差别：`CREATED` 只表示发布对象已建；`FROZEN` 表示版本集合与 Digest 已固定；`APPROVED` 表示 B 的四眼消费已核销，仍不是 Release 已存在的同义词，审批通过后才允许进入签名；`SIGNED` 表示 Manifest 签名覆盖的字段已固定；`CONSUMABLE` 表示提交已完成、发布指针与 Digest 一致，下游可以引用。操作员可以看见前四个状态。只有 `CONSUMABLE` 可以被 C 或 RUN 当成权威输入。
+状态差别写在证据和审计里时使用带前缀的名字，以免和 `asset_version` 的生命周期词混用。`release.CREATED` 只表示发布对象已建。`release.FROZEN` 表示版本集合与 Digest 已固定。`release.APPROVED` 表示 B 的四眼消费已核销，仍不是 Release 已存在的同义词，审批通过后才允许进入签名。`release.SIGNED` 表示 Manifest 签名覆盖的字段已固定。`release.CONSUMABLE` 表示提交已完成、发布指针与 Digest 一致，下游可以引用。操作员可以看见前四个状态。只有 `release.CONSUMABLE` 可以被 C 或 RUN 当成权威输入。这五个名字是 `ACX-A-REL-01` 的提议，Human 接受前不替换需求目录里 PackageRelease 已有的状态名。
 
 失败与恢复（验收任务 `ACX-A-REL-02`，本规划 NOT RUN）：
 
@@ -172,7 +181,7 @@ Joint Gate M5：E1–E9 在同一 LAB、同一套真实身份和策略下有记�
 | 进程在提交前中断 | 否，没有提交的 Release 行 | 否 | 同一幂等键重试。不产生第二份 Release |
 | 数据库提交失败 | 否 | 否 | 暂存 Artifact 视为孤儿。放弃或删除暂存。不把指针指向它 |
 | Artifact 写入或校验失败 | 可以停留在不可消费状态，或没有 Release 行 | 否 | 不提交可消费指针。同一幂等键重试同一版本集合 |
-| Outbox 投递失败 | 若业务事务已提交且状态已是 `CONSUMABLE`，则可见 | 是，若状态机已进入 `CONSUMABLE` | 重试 Outbox。不新建 Release，不改旧 Digest。下游消费幂等 |
+| Outbox 投递失败 | 若业务事务已提交且状态已是 `release.CONSUMABLE`，则可见 | 是，若状态机已进入 `release.CONSUMABLE` | 重试 Outbox。不新建 Release，不改旧 Digest。下游消费幂等 |
 | 重试 | 返回第一次的有效结果 | 不产生矛盾的第二份可消费事实 | 同键不同载荷冲突拒绝，不覆盖第一次 |
 
 可恢复状态机使用暂存、校验、发布指针。这是提议，不是批准的实现。`ACX-A-REL-03` 在 `GAPA-R0-06` 与 `ACX-A-REL-01` 被接受之前保持 BLOCKED，并且不得把外部存储写进 `GAPA-R3-01` 的数据库事务里假装原子。
@@ -190,7 +199,7 @@ Joint Gate M5：E1–E9 在同一 LAB、同一套真实身份和策略下有记�
 | TaskRun 必须绑定有效 Session Lease 才能创建（enforce） | `POST /api/v1/task-runs` 在 `LEASE_ENFORCEMENT` 不是 `shadow` 时要求 `leaseId` 与 `marketSessionId`，并在同一事务写入 `task_run_lease_binding`。默认不是 shadow | 代码在。创建测试本规划 NOT RUN | 不重做创建绑定。M3 同链验收必须覆盖它 |
 | 创建不等于 RUNNING | INSERT 的 status 是 `PENDING` | 代码在。NOT RUN | 验收要证明新建行不是 RUNNING |
 | RUNNING 前验证有效 Lease | `assertRunningLeaseGate`：无 `session_id` 或无 ACTIVE binding 则 `TASK_LEASE_BINDING_REQUIRED`；过期、非 ACTIVE、generation 陈旧分别拒绝。失败不进入 RUNNING | 代码注释指向 `docs/contracts/lease-generation.md`。本规划 NOT RUN | 同链验收，不新写第二套门禁 |
-| 执行期间续租，且续租幂等原子 | `governance/src/delivery/lease-renewal.ts` 在事务内 `pg_advisory_xact_lock`。文件 blob `d5875c344e1853d98363d46348f0158a225c3b4e` 与 `a78f77aac0e8becba36c7257814f9fe92d8c5aa2` 相同。该提交是主线第一父 `0b62172` 的祖先 | `docs/一期闭环-2026-11-24.md` 将 task-33 / C2-13 记为 ACCEPTED；`docs/PHASE1-CLOSURE-QA-验收记录-2026-11-24.md` 记 lease-renew 15/15。本规划未重跑。对 `cb4c7d0` 本身做祖先检查时退出码为 1，与第一父提交的结果不一致。实施引用引入提交时重新做祖先检查 | 不把 C2-13 重开为新实现。生产并发按既有记录仍是 NOT RUN |
+| 执行期间续租，且续租幂等原子 | `governance/src/delivery/lease-renewal.ts` 在事务内 `pg_advisory_xact_lock`。文件 blob `d5875c344e1853d98363d46348f0158a225c3b4e` 与 `a78f77aac0e8becba36c7257814f9fe92d8c5aa2` 相同。该提交是主线第一父 `0b62172` 的祖先 | 对 `cb4c7d0` 做祖先检查时退出码为 1，对第一父 `0b62172` 为 0。独立 QA 将这个差异记为浅克隆边界：从合并提交起的祖先检查不可靠，经第一父的传递关系成立。blob 相同只说明文件字节相同，不等于本次 M3 验收 PASS。实施引用引入提交时在完整历史上重新做祖先检查。既有文档把 task-33 / C2-13 记为 ACCEPTED，lease-renew 记为 15/15。本规划未重跑 | 不把 C2-13 重开为新实现。生产并发按既有记录仍是 NOT RUN |
 | 续租失败进入宽限期，之后暂停或失败 | 默认可重试失败写 `renewal_grace_until`，`LEASE_RENEW_GRACE_SECONDS` 默认 300。`lease-sweep.ts` 在宽限到期后把 Lease 收到 EXPIRED、generation+1，并走终止链，原因 `LEASE_RENEW_FAILED`。它不伪造 `DISPATCHING → FAILED` | 代码在。2026-11-24 维护窗口的 AC-7 生产宽限触发按既有队列复核仍是 NOT RUN。本规划不把它改成已验证 | M3 验收使用 LAB 证明宽限与随后的停止。不把生产 AC-7 写成通过 |
 | Lease 失效禁止新 TaskRun 启动 | 创建与派发都要求有效绑定 | 代码在。与 Grant 撤权的同链证明 NOT RUN | `ACX-RUN-LEASE-M3` |
 | Lease 不代替 PDP Decision | 基线要求每次受保护 Tool 调用有新 Decision。GAP-C 盘点写明撤权仍可能在 C 的事务里停会话，而不产生新的 Tool Decision | 差距仍在 | 专项验收包含「有 Lease、无新 Decision 则不执行」 |
@@ -203,7 +212,7 @@ Joint Gate M5：E1–E9 在同一 LAB、同一套真实身份和策略下有记�
 
 Owner 修订方向要求把它作为 RUN 的独立治理对象：固定 Task Definition Version、RolePackage Release 与 Digest、资源绑定、授权与策略快照；装配完成后才允许调度。
 
-`ACX-RUN-TD-01` 是 Human 决定，Worker 不能代签。决定前禁止两件事：把它做成 A 的第七或第八类资产，或让 A 与 RUN 各写一份权威。决定若选择 RUN 拥有，A 只提供被引用的 Release 与 Digest。`ACX-RUN-TD-02` 在该决定和 M0 接受之前保持 BLOCKED。
+`ACX-RUN-TD-01` 是 Human 决定，Worker 不能代签。决定前禁止两件事：把它做成 A 的第七或第八类资产，或让 A 与 RUN 各写一份权威。决定若选择 RUN 拥有，A 只提供被引用的 Release 与 Digest。`ACX-RUN-TD-02` 在该决定被接受之前保持 BLOCKED。它未被接受时，完整的 M3 Governed Consumption Gate 也保持 BLOCKED。M3 调度前必须完成 Task Definition 装配。`ACX-RUN-LEASE-M3` 依赖 `ACX-RUN-TD-02`，二者不是互相可跳过的条件。不得用「Lease 先验收、Task Definition 以后再补」绕过这道前置。
 
 ### 5.3 M3 链与撤权
 
@@ -220,11 +229,11 @@ B 线任务不接当前正在跑的 B 线实现。下表是提议的交付矩阵
 | 阶段 | Task ID | 交付物 | 依赖 | 验收 |
 |---|---|---|---|---|
 | M0 | `ACX-B-M0` | Principal、Action、Approval、Policy、Decision 五份契约与基线 `identity/1.0`、`authorization/1.0`、`approval/1.0`、`audit/1.0` 的对照 | 无编码。与 `GAPA-R0-03`、`R0-04` 一起进入 R0-06 | 字段对照表。未登记 Action 失败关闭写在契约里 |
-| M1 | `ACX-B-M1` | 租户隔离、PEP/PDP、SEC 核销、Grant epoch 作为 Decision 输入 | `ACX-B-M0`；`GAPA-R1-03`、`R1-04`；`GAPC-P0-05` 的形状；§7 | 允许与拒绝都有 Decision。PDP 不可达没有执行 |
+| M1 | `ACX-B-M1` | 排序与验收包装：`.SEQUENCE` 是 INTEGRATION，`.VERIFY` 是 VERIFICATION。不复制 `GAPA`/`GAPC` 的实现 PR | `ACX-B-M0`；`GAPA-R1-03`、`R1-04`；`GAPC-P0-05.SHAPE`；§7 | 两个子任务都 DONE。允许与拒绝都有 Decision。PDP 不可达没有执行。父任务不是 IMPLEMENTATION |
 | M2 | `ACX-B-M2` | 生命周期事件、权限、审批、审计在同一次发布提交中的一致性验证 | A 的 `GAPA-R3-01` 与 `R1-04`。B 不改资产表模型 | 提交成功则四类事实都在；回滚则都没有。审计不被改写 |
 | M3 | `ACX-B-M3` | Grant 状态、Assignment 投影、撤权与 Decision 的联动验证 | `GAPC-P0-05`、`P0-07` | 撤权后的新 Decision 引用新 epoch。旧 ALLOW 不重放 |
 | M4 | `ACX-B-M4` | Runtime/Node 身份和 Tool 调用授权 | M3；节点文件排在 §7 的后段 | 三种身份与委托出现在同一次 Tool Decision 的审计里 |
-| M5 | `ACX-B-M5` | 审计完整性、运营监控、安全复核 | M1–M4 的审计样本 | 恢复和撤权后旧审计仍在。复核结论由独立 Reviewer 签署，不由实现作者签署 |
+| M5 | `ACX-B-M5` | 审计完整性、运营监控、安全复核，并汇入 S5 就绪证据包 | M1–M4 的审计样本；`GAPA-R5-01` 的子任务 | 恢复和撤权后旧审计仍在。复核结论由独立 Reviewer 签署，不由实现作者签署。本行不是生产准入 |
 
 ## 7. B-1、integration 与重叠文件
 
@@ -233,29 +242,47 @@ B-1 的执行结果保持 **未知**。GAP-A 与 GAP-C 记录的只读快照是�
 重叠文件按这个顺序，一次只由一个 Worker 修改：
 
 1. integration 合入当时的当前主线，并完成差异复核；或者 Human 写出等价的串行顺序（GAP-A HD-7）。
-2. `GAPC-P0-05` 与 `ACX-B-M1` 中触及 `governance/src/pdp.ts`、`governance/src/route-security.ts` 的部分。
+2. `GAPC-P0-05.IMPL` 与 `ACX-B-M1.SEQUENCE` 中触及 `governance/src/pdp.ts`、`governance/src/route-security.ts` 的部分。`GAPC-P0-05.SHAPE` 只记录形状，不改这些文件。
 3. `GAPA-R1-03`。它也触及 PEP、PDP 和路由安全登记，因此排在上一步之后，不并行。
 4. `GAPA-R1-04`。即使只改审批表，开工时也要重新核实并写明未重叠。
 5. `GAPC-P0-07` 若把会话终止挪到 `governance/src/delivery/session-api.ts` 或运行路径，排在 Decision 任务之后。
-6. `GAPA-R4-01`、`GAPA-R4-02` 若改 `node-agent/node-agent.mjs` 或 `node-agent/session-client.mjs`，排在最后，不在 B-1 窗口内抢这些文件。
+6. `GAPA-R4-01`、`GAPA-R4-02` 若改 `node-agent/node-agent.mjs` 或 `node-agent/session-client.mjs`，排在最后，不在 B-1 窗口内抢这些文件。`GAPA-R4-01` 的契约决定由 Human 接受。需要 Human 接受时，Worker 不得代签。写入 Owner 仍是 RUN。
 
 RS-4、RS-5、RS-6 不得早于 B-1 窗口收口并且 integration 已合入当时的主线。本路线图不启动这三项，也不把它们派给并行 Worker。
 
 A 或 C 的实施不得顺便改变 Runtime Identity 模式、生产策略、Secret、`AUTHZ_PEP_MODE` 或现网 Gate。
 
-## 8. 风险与未决 Human 项
+## 8. 决策台账
 
-原 GAP-A HD-1 至 HD-7、GAP-C 的 ADR-C01/C02/C03、基线 OI-1 至 OI-6 保持未决。本路线图新增这些决定，都不由 Worker 代签：
+原 GAP-A HD-1 至 HD-7、GAP-C 的 ADR-C01/C02/C03、基线 OI-1 至 OI-6，以及本规划新增的决定，都还没有签署。下表不填写决策人姓名，也不填写决策日期。空着表示 PENDING，不是遗漏。Worker 不代签。
 
-| ID | 决定 | 决定前的做法 |
-|---|---|---|
-| HD-1 至 HD-7 | 见 GAP-A 整改规划 §7 | 保持原约束 |
-| ADR-C01/C02/C03 | 见 GAP-C 方案 §6 | PENDING_HUMAN。不能代替 `GAPA-R0-06` 与 `GAPA-R0-01` |
-| `ACX-A-TYPE-CONNECTOR` | Connector 与 Context 的名单差异 | 矩阵两行都保留。不改基线六类名词 |
-| `ACX-A-REL-01` | 四段一致性里的暂存与发布指针方案 | 只保持本文件 §4 的提议 |
-| `ACX-RUN-TD-01` | Task Definition 归 RUN，且不是 A 的资产类型 | 不建第二份权威 |
-| OI-3 | 指标数值阈值、时间窗、样本量 | 不填数字。批准责任人是架构决策负责人 Human |
-| 生产准入 | 是否准入 | 保持 NOT ADMITTED |
+「列入 M0」为是的行，是 Joint Gate M0 的强制接受项。任一仍为 PROPOSED 或 PENDING_HUMAN，M0 不通过。OI-3 归 M5，不提前当成 M0 已关闭。生产准入不归任何阶段门。
+
+| 编号 | 列入 M0 | 决策人 | 决策日期 | 接受状态 | 关联交付版本 | Task ID |
+|---|---|---|---|---|---|---|
+| HD-1 | 否。R0 设计引用它，但不单列为本门关闭项 |  |  | PENDING_HUMAN | GAP-A 整改规划 §7 | 无单独 Task ID |
+| HD-2 | 否 |  |  | PENDING_HUMAN | 同上 | 无单独 Task ID |
+| HD-3 | 否。若改变不可变机制，R2-02 等待，不提前 REVOKE |  |  | PENDING_HUMAN | 同上 | `GAPA-R2-02` |
+| HD-4 | 否 |  |  | PENDING_HUMAN | 同上 | 无单独 Task ID |
+| HD-5 | 否。生产准入，不属于阶段门 |  |  | PENDING_HUMAN | 同上 | 无。G13 不设实现任务 |
+| HD-6 | 是 |  |  | PENDING_HUMAN | GAP-A 设计包版本未指定 | `GAPA-R0-06` |
+| HD-7 | 否。它约束 M1 重叠文件的开工顺序，不是 M0 的接受记录 |  |  | PENDING_HUMAN | 路线图 §7 | 无单独 Task ID |
+| ADR-C01 | 是 |  |  | PENDING_HUMAN | GAP-C 方案 §6，版本未接受 | 决定本身，不是实现任务 |
+| ADR-C02 | 是 |  |  | PENDING_HUMAN | 同上 | 同上 |
+| ADR-C03 | 是 |  |  | PENDING_HUMAN | 同上 | 同上 |
+| OI-1 | 否。基线已写明它不阻断已冻结的四眼 |  |  | PENDING_HUMAN | 基线 01 | 无 |
+| OI-2 | 否 |  |  | PENDING_HUMAN | 基线 01 | 无 |
+| OI-3 | 否。M5 业务验收前二选一 |  |  | PENDING_HUMAN | 基线 01 | `GAPC-P1-02` 的口径，不由该任务代签 |
+| OI-4 | 否 |  |  | PENDING_HUMAN | 基线 01 | 无 |
+| OI-5 | 否 |  |  | PENDING_HUMAN | 基线 01 | 无 |
+| OI-6 | 否 |  |  | PENDING_HUMAN | 基线 01 | 无 |
+| `ACX-A-TYPE-CONNECTOR` | 是 |  |  | PROPOSED | 本路线图 §3 | `ACX-A-TYPE-CONNECTOR` |
+| `ACX-A-REL-01` | 是 |  |  | PROPOSED | 本路线图 §4 | `ACX-A-REL-01` |
+| `ACX-RUN-TD-01` | 是 |  |  | PROPOSED | 本路线图 §5.2 | `ACX-RUN-TD-01` |
+| `ACX-B-M0` | 是 |  |  | PROPOSED | 本路线图 §6 | `ACX-B-M0` |
+| `ACX-REQ-MAP-01` | 是 |  |  | PROPOSED | 任务映射 §1.1 | `ACX-REQ-MAP-01` |
+| `ACX-XREG-01` | 是 |  |  | PROPOSED | 任务映射 §4 | `ACX-XREG-01` |
+| 生产准入 | 否 |  |  | NOT ADMITTED | 无 | 无 |
 
 ## 9. 本路线图明确不声称的事
 

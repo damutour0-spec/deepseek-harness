@@ -43,11 +43,11 @@ Owner 评审里若把 S1 说成单元、S2 说成跨模块、S3 说成跨域，�
 | 跨模块 | 同一仓库内多模块的记录，例如资产冻结与审计同事务 | 用 mock 掉下游之后的成功，宣称跨域 | 隔离库或测试替身必须在报告里写明 | 该任务的模块边界 | 不是该 PR 作者 |
 | 跨域 | A、B、C、RUN 中至少两个域的真实服务调用，身份和策略来自这些服务 | 桩、只打开页面、只执行一条 SQL | `integration` 或 `lab` | 该链上的对象 ID 与 Digest 前后一致 | 不是写入方 |
 | 真实场景 | 业务场景下的正负向，负向证明没有有效业务结果 | 固定夹具冒充业务对象；只测正向 | 同上，不要求生产 | 路线图该门点名的场景 | Human 或独立见证。Agent 报告不能代替 Human 对 BusinessOutcome 的确认 |
-| 生产就绪 | 独立 Owner 的生产准入记录 | 本规划、技术 PASS、LAB 通过、M5 通过 | 生产。本规划不授权进入 | 准入决定自己的范围 | 准入 Owner。当前没有这份记录 |
+| 生产就绪 | 支持以后准入决定的就绪证据包：安全复核、运营监控、备份与恢复、审计、独立 QA、独立 SEC、业务签署。这些材料可以在 `integration`、`lab` 或 `staging` 收集 | 把本规划、技术 PASS 或 M5 通过写成已经准入；把「还没有生产环境」写成这列无法证明 | 上列环境。本规划不授权进入生产 | 准入决定将来要看的范围。本列收集证据，不作出准入决定 | 独立 QA 与独立 SEC。业务签署人不是实现作者。当前准入状态仍是 NOT ADMITTED |
 
 Mock 可以辅助开发。它不能代替 S3 或 S4 所要求的真实集成证据，也不能代替上表的跨域或真实场景列。嵌入式 Postgres 或单元测试 PASS 的上限，仍按 GAP-C 盘点：最高停在它已经声明的 S3 口径，并且即使如此也不抬高本规划未重跑的等级。基线 01 同时规定：局部测试不是集成闭环通过。两句话一起用，不互相替换。
 
-S5 仍然需要独立 Owner 的生产准入。本文件不申请准入。
+S5 的「生产就绪」指上表这一包证据，用来支持以后的准入决定。它不要求先有生产准入记录，也不要求先进入生产环境。S5 之后，独立 Owner 的准入仍是另一道决定。当前状态保持 **NOT ADMITTED**。本文件不申请准入。
 
 ## 3. 分阶段必须覆盖的场景
 
@@ -67,17 +67,17 @@ S5 仍然需要独立 Owner 的生产准入。本文件不申请准入。
 
 ### 3.2 M2 六类资产与 Release 失败
 
-六类加上待决定的 Connector，按路线图 §3 的矩阵逐类留下：创建、类型化配置、冻结、Digest、依赖、验证、BuildArtifact 或等价产物、Release。缺任何一格就写缺口和 `ACX-A-TYPE-*`，不因为邻接类型已经有表就标完成。
+六类按路线图 §3 的矩阵逐类留下：创建、类型化配置、冻结、Digest、依赖、验证、BuildArtifact 或等价产物、Release。缺任何一格，该格是 BLOCKED，并指向该类的实现子任务或验证子任务。写下缺口不使该格通过，也不使该类进入新的可消费 Release。邻接类型已经有表，不把本类标完成。Connector 在 Human 批准独立资产范围之前不进入这张强制矩阵；批准的排除要有接受记录。
 
 REFERENCE 的 Knowledge 与 Context 要留下 Provider、精确版本、身份、内容完整性与验证结果。Release 引用这些字段。证据里不要求出现被复制进 BuildArtifact 的外部原文。外部 ACL 出现在「当作 PDP 跳过」的尝试里时，结果必须是拒绝。
 
-Release 失败恢复按路线图 §4 的五类：进程中断、数据库提交失败、Artifact 写入失败、Outbox 投递失败、重试。每类写明当时 Release 是否对操作员可见、是否可消费、恢复动作是否产生第二份事实。Outbox 与业务行一起提交的记录，必须同时写明事件尚未投递，直到投递回执出现。
+Release 失败恢复按路线图 §4 的五类：进程中断、数据库提交失败、Artifact 写入失败、Outbox 投递失败、重试。每类写明当时 Release 是否对操作员可见、是否处于 `release.CONSUMABLE`、恢复动作是否产生第二份事实。证据和审计使用 `release.CREATED`、`release.FROZEN`、`release.APPROVED`、`release.SIGNED`、`release.CONSUMABLE`，不把这些词写到 `asset_version` 上。Outbox 与业务行一起提交的记录，必须同时写明事件尚未投递，直到投递回执出现。
 
 ### 3.3 M3 Lease、Task Definition、撤权
 
 `ACX-RUN-LEASE-M3` 在同一条链上证明路线图 §5 的约束。已有代码不算这条链已验收。至少包括：TaskRun 行可以是 `PENDING` 而不是 `RUNNING`；进入 `RUNNING` 前 Lease 无效则状态不变；续租失败后的宽限以及宽限结束后的停止；Lease 失效后新的 TaskRun 不能启动；有 Lease 但没有新的 PDP Decision 时受保护 Tool 不执行。
 
-Task Definition 在 `ACX-RUN-TD-01` 接受之前没有实现验收。接受之后，`ACX-RUN-TD-02` 证明调度前已经固定 Task Definition Version、RolePackage Release 与 Digest、资源绑定和授权策略快照。缺任何一项则没有进入可调度状态。
+`ACX-RUN-TD-01` 未被接受时，`ACX-RUN-TD-02` 没有实现验收，M3 的 Governed Consumption Gate 也保持 BLOCKED。接受之后，`ACX-RUN-TD-02` 证明调度前已经固定 Task Definition Version、RolePackage Release 与 Digest、资源绑定和授权策略快照。缺任何一项则没有进入可调度状态。`ACX-RUN-LEASE-M3` 排在这次装配之后，不能先于它把 M3 记为通过。
 
 撤权证明路线图 §5.3 的五件事。Grant 与 Assignment 都出现，并且不能只出现其中一个。
 
@@ -118,26 +118,28 @@ BusinessOutcome 允许 Human 确认、拒绝和修订。三次都留下审计。
 
 没有业务改善证据时，任务成功只停留在效率或岗位效果。没有效率证据时，不从业务叙述反推平台已经消费该 Release。
 
+业务验收开始前必须已有一份记录：OI-3 的口径、阈值、时间窗和样本量已被批准；或者架构决策负责人 Human 已签署「本次纯定性业务验收」。两份都没有时，M5 的业务验收不通过。未填数字本身不是通过。
+
 ## 4. Joint Gate 的覆盖要求
 
 M0 至 M5 每一扇门都使用同一套覆盖规则。路线图写该门特有的场景，本节写所有门共同的计数规则。
 
 1. 该门 Task Order 里标成强制的正向用例和负向用例，执行比例是 100%，并且全部通过。未列入强制清单的探索性用例不凑这个比例。
 2. 状态是 NOT RUN 的用例不得记 PASS，也不得用「代码里看得到」记 PASS。
-3. 每个强制用例能指回 Requirement 或原 Task ID。Requirement ID 仍是 UNMAPPED 或 PENDING 的，先指回 Task ID，并在证据上标明需求编号未映射。不临时编一个需求编号。
+3. 每个强制用例指向任务映射 §1.1 的 Requirement ID，或指向已列入 `ACX-REQ-MAP-01` 的例外编号。证据如果仍引用 Task ID，必须同时引用 `ACX-REQ-MAP-01` 和该映射或例外的接受状态。状态仍是 PENDING_HUMAN 时，写明未决，不把用例记成需求已覆盖。不临时编需求编号。M0 退出要求映射覆盖率 100%：每一项有直接 REQ，或有 Human 已接受的例外。未到 100% 时 M0 不通过。后续创建 Task Order 时，按 `docs/requirements/TRACEABILITY.md` 维护规则 1 登记 Task ID、状态和链接。本 PR 不修改该目录。
 4. 同一扇门的通过记录使用同一个 commit、同一套环境、同一组身份和同一份策略。混用不同 commit 的片段不算该门通过。
 5. 负向用例核对数据库没有新的有效业务行。拒绝审计可以存在。有效 Release、Grant、Assignment 或 TaskRun 的新增计数是 0。
 6. 独立 QA 写出结论。QA 不是该门实现 PR 的作者，也不是把用例标成通过的同一个人。
 
-本规划不增加未经 Owner 批准的数值业务阈值。OI-3 保持未决。批准责任人是基线写明的架构决策负责人 Human。时间窗、样本量和成功率门槛在该决定作出之前不写入通过条件。
+本规划不代填 OI-3 的数字。业务验收使用的口径只有两种已签署记录：批准的阈值、时间窗和样本量，或「本次纯定性业务验收」。没有记录时不写入通过条件，门也不通过。
 
-M0 的「用例」是设计包审查项，不是运行时测试。审查项同样 100% 有结论。缺 Human 接受记录则 M0 不通过。M0 不因为审查表填完就表示测试已运行。
+M0 的「用例」是设计包审查项，不是运行时测试。审查项同样 100% 有结论，并且路线图 §8 列入 M0 的每一项都有接受记录。任一项仍是 PROPOSED 或 PENDING_HUMAN，M0 不通过。M0 不因为审查表填完就表示测试已运行。只接受 `GAPA-R0-06` 不够。
 
 ## 5. 证据字段
 
 除设计任务外，每份运行证据至少含有基线 01 §5 的字段：环境标签、身份、委托、租户、版本、Digest、Decision、审批、幂等键、负向核对。M4 另加 `loadReport` 条目状态与 SkillProvider 列出的名称和 Digest。M5 的业务确认另加 `confirmed_by` 的主体类型必须是 Human，或者拒绝记录写明调用者不是 Human。
 
-契约版本与 Digest 的登记方式由 `ACX-XREG-01` 规定。Manifest、Approval 或 Principal 变化后的失效由 `ACX-XREG-02` 执行。失效的证据保留可读，不删除，只是不能再被下一扇门引用为有效。
+契约版本与 Digest 的登记方式由 `ACX-XREG-01` 规定。`ACX-XREG-02` 从 M0 到 M5 持续触发：Manifest、Approval、Principal 或契约变化后，受影响的旧证据失效。M5 只复核全链，不是这个任务唯一的阶段。失效的证据保留可读，不删除，只是不能再被下一扇门引用为有效。重开是新一次验收，不是依赖图上的回边。
 
 ## 6. 本文件不声称的事
 
