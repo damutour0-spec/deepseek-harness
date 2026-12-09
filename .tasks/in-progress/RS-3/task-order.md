@@ -4,6 +4,8 @@
 - 日期：2026-12-09。
 - 基线：`feat/eaagp001-ontology-skill` @ `dd7c83059f0b57a96aba7428c6a113fed10630b6`。
 - 分支：`damutour0-spec/rs-3-static-guard`。
+- 提交：`dc4f1e1cb50881452c1997444a2aaa5474f72cf6`。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/37
 - 状态：IMPLEMENTED。不是 VERIFIED，不是 ACCEPTED。测试通过不是 Human 验收。
 - 依赖：无。与 RS-2 并行。未改 `ui-preview.md` 及其测试。
 

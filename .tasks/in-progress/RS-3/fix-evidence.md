@@ -2,7 +2,9 @@
 
 - 日期：2026-12-09
 - 基线 SHA：`dd7c83059f0b57a96aba7428c6a113fed10630b6`（`feat/eaagp001-ontology-skill`）
+- 本片提交：`dc4f1e1cb50881452c1997444a2aaa5474f72cf6`
 - 分支：`damutour0-spec/rs-3-static-guard`
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/37
 - 状态：IMPLEMENTED。不是 VERIFIED，不是 ACCEPTED。
 - 产品行为：未改。没有改 schema、`asset-production.ts`、`action-registry.json`、迁移、PEP enforce 或 `ui-preview.md`。
 
