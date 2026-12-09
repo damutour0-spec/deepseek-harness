@@ -52,5 +52,5 @@
 ## 5. 验收
 
 - [x] 五份架构文档与本任务单已按 2026-12-09 冻结口径写入
-- [ ] PR 指向 `feat/eaagp001-ontology-skill`，且 diff 只有上述文档
+- [x] PR 指向 `feat/eaagp001-ontology-skill`，且 diff 只有上述文档：https://github.com/damutour0-spec/deepseek-harness/pull/38
 - [ ] Human 评审 PR。本任务单留在 `.tasks/in-progress/AC-BASELINE-DOCS/`，不在本任务中移入 completed
