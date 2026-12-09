@@ -54,3 +54,4 @@ Thumbs.db
 
 # Local archives
 *.zip
+deploy/node-win.1-mtls.tar.gz
