@@ -4,6 +4,7 @@
 - 日期：2026-12-09。
 - 本文件记录校验逻辑、前后对照、测试和负向用例。PASS 不是 ACCEPTED。
 - 对照：资产侧 PR #33（`freezeAssetVersion`）的 C-1 / C-2。该 PR 尚未进入本基线，本卡在 ontology 冻结路由内复用同一错误码和同一正则，不改资产路由。
+- 本卡 PR：https://github.com/damutour0-spec/deepseek-harness/pull/34 。
 
 ## 校验逻辑
 

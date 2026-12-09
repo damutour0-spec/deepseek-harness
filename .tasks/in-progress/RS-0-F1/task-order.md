@@ -3,7 +3,7 @@
 - 角色：Full-stack Developer。
 - 基线：`feat/eaagp001-ontology-skill` @ `d3511eb1a409d45580e945861179bcfffc39f84b`。
 - 分支：`damutour0-spec/rs-0-f1-ontology-route`。
-- PR：待开，目标 `feat/eaagp001-ontology-skill`。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/34 ，目标 `feat/eaagp001-ontology-skill`。
 - 状态：IMPLEMENTED。不是 VERIFIED，不是 ACCEPTED。测试通过不是 Human 验收。
 - 口径：PR #33 资产侧 C-1 / C-2。本卡只补 `POST /api/v1/assets/:assetId/ontology-versions`。
 
