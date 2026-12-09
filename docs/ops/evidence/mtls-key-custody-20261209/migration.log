@@ -1,0 +1,9 @@
+STEP1 dir ready
+MOVED eaagp-ca.key -> /opt/eaagp/secrets/mtls/eaagp-ca.key (600 root:root)
+MOVED node.win.1.key -> /opt/eaagp/secrets/mtls/node.win.1.key (600 root:root)
+MOVED node-win.1-mtls.tar.gz -> /opt/eaagp/secrets/mtls/node-win.1-mtls.tar.gz (600 root:root)
+COPIED(cert) eaagp-ca.pem -> /opt/eaagp/secrets/mtls/eaagp-ca.pem (644 root:root)
+COPIED(cert) node.win.1.pem -> /opt/eaagp/secrets/mtls/node.win.1.pem (644 root:root)
+COPIED(cert) root-only.pem -> /opt/eaagp/secrets/mtls/root-only.pem (644 root:root)
+COPIED(cert) server-ca.pem -> /opt/eaagp/secrets/mtls/server-ca.pem (644 root:root)
+STEP4 old dir root:root 755

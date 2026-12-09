@@ -1,0 +1,5 @@
+== refs in /opt/eaagp (path lines only) ==
+/opt/eaagp/evidence/p1-http-runtime-resolve/p1-http-runtime-resolve-matrix.sh:7:# The node certificate lives on the host (/opt/eaagp/deploy/mtls).
+/opt/eaagp/evidence/p1-http-runtime-resolve/p1-http-runtime-resolve-matrix.sh:13:#   MTLS_DIR    directory holding node.win.1.pem/key (default /opt/eaagp/deploy/mtls)
+/opt/eaagp/evidence/p1-http-runtime-resolve/p1-http-runtime-resolve-matrix.sh:21:MTLS_DIR=${MTLS_DIR:-/opt/eaagp/deploy/mtls}
+== refs in /etc (readable) ==

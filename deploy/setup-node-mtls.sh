@@ -2,7 +2,7 @@
 # EAAGP 节点 mTLS 证书生成（平台 CA）+ 分发包
 set -eu
 CERT_DIR=/etc/caddy/certs
-OUT=/opt/eaagp/deploy/mtls
+OUT=/opt/eaagp/secrets/mtls
 mkdir -p "$OUT"
 cd "$OUT"
 

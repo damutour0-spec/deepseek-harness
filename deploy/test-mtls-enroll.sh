@@ -3,9 +3,9 @@
 set -u
 BASE=https://eaagp.lcetron.com:4433
 TOKEN=enr.edf347fc06c2e23489015c750e875ab3
-CERT=/opt/eaagp/deploy/mtls/node.win.1.pem
-KEY=/opt/eaagp/deploy/mtls/node.win.1.key
-CA=/opt/eaagp/deploy/mtls/server-ca.pem
+CERT=/opt/eaagp/secrets/mtls/node.win.1.pem
+KEY=/opt/eaagp/secrets/mtls/node.win.1.key
+CA=/opt/eaagp/secrets/mtls/server-ca.pem
 
 echo "=== 1. 无证书（应 401）==="
 curl -sk -X POST "$BASE/api/v1/nodes" --resolve eaagp.lcetron.com:4433:127.0.0.1 \

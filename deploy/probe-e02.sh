@@ -2,9 +2,9 @@
 # 用节点 mTLS 证书拉 E-02，检查 resource.nodeKeyId 与 session.status
 set -u
 BASE=https://eaagp.lcetron.com:4433
-CERT=/opt/eaagp/deploy/mtls/node.win.1.pem
-KEY=/opt/eaagp/deploy/mtls/node.win.1.key
-CA=/opt/eaagp/deploy/mtls/server-ca.pem
+CERT=/opt/eaagp/secrets/mtls/node.win.1.pem
+KEY=/opt/eaagp/secrets/mtls/node.win.1.key
+CA=/opt/eaagp/secrets/mtls/server-ca.pem
 RID=dshres.tenant-a.node.win.1.dsh.win.1
 
 SID=$(echo "$EAAGP_SUDO_PW" | sudo -S docker exec -i deploy-postgres-1 psql -U mfg -d mfg_governance -t -A \

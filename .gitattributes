@@ -12,3 +12,7 @@ deploy/*.sh text eol=lf
 # psql 执行与「按字节复算 sha256 / 行数差集」在窗口内口径失真。生产 window 以
 # `deploy/*.sql` 的 LF 版本为准（C-7/B-1 只读复核亦按此字节比对）。
 deploy/*.sql text eol=lf
+
+# mTLS 私钥驻留处置证据（2026-12-09）：按字节保存，确保 SHA256SUMS 在任何
+# 机器/clone（含 core.autocrlf=true 的 Windows）上都能逐文件复算一致。
+docs/ops/evidence/mtls-key-custody-20261209/** -text
