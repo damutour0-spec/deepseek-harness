@@ -27,8 +27,42 @@ function fail(reply: any, status: number, code: string, message: string) {
 function actor(req: any, body?: any) {
   return process.env.AUTH_DISABLED === 'true' ? (body?.createdBy ?? 'dev') : req.auth?.userId;
 }
-function exactVersionId(value: unknown): value is string {
-  return typeof value === 'string' && value.includes('@') && !/^(latest|stable)$/i.test(value.split('@').at(-1) ?? '');
+/** 新写入的 version 文本。已存非 semver 不走这条。 */
+export const NEW_VERSION_SEMVER = /^\d+\.\d+\.\d+$/;
+
+/**
+ * 读路径：canonical `assetId@version`、已存非 semver 文本、以及旧 `av_` 主键都可读。
+ * `latest` / `stable` 不是精确版本。新写入不使用本函数放行 `av_`。
+ */
+export function exactVersionId(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const id = value.trim();
+  if (!id || /^(latest|stable)$/i.test(id)) return false;
+  if (/^av_/.test(id) && !id.includes('@')) return true;
+  if (!id.includes('@')) return false;
+  return !/^(latest|stable)$/i.test(id.split('@').at(-1) ?? '');
+}
+
+/** `asset_definition.status` 小写存储 → API canonical。draft 等其他存储值不升成 ACTIVE。 */
+export function definitionStatusToApi(stored: unknown): 'ACTIVE' | 'DEPRECATED' | null {
+  const value = typeof stored === 'string' ? stored.trim().toLowerCase() : '';
+  if (value === 'active') return 'ACTIVE';
+  if (value === 'deprecated') return 'DEPRECATED';
+  return null;
+}
+
+/** API canonical → `asset_definition.status` 小写。不把版本表改成小写。 */
+export function apiStatusToDefinition(api: unknown): 'active' | 'deprecated' | null {
+  if (typeof api !== 'string') return null;
+  const value = api.trim().toUpperCase();
+  if (value === 'ACTIVE') return 'active';
+  if (value === 'DEPRECATED') return 'deprecated';
+  return null;
+}
+
+/** `asset_version.status` 保持大写比较。 */
+export function versionStatusToApi(stored: unknown): 'ACTIVE' | 'DEPRECATED' {
+  return typeof stored === 'string' && stored.trim().toUpperCase() === 'DEPRECATED' ? 'DEPRECATED' : 'ACTIVE';
 }
 function normalizeDependencies(input: unknown): DependencyInput[] {
   if (!Array.isArray(input)) return [];
@@ -67,8 +101,13 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
   const definition = await db.query('SELECT * FROM asset_definition WHERE id=$1', [input.assetId]);
   const asset = definition.rows[0];
   if (!asset) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
-  if (asset.status === 'deprecated') throw { status: 409, code: 'ASSET_DEPRECATED', message: 'deprecated assets cannot create new versions' };
-  if (!input.version.trim() || /^(latest|stable)$/i.test(input.version)) throw { status: 400, code: 'IMMUTABLE_VERSION_REQUIRED', message: 'an explicit immutable version is required' };
+  if (definitionStatusToApi(asset.status) === 'DEPRECATED') throw { status: 409, code: 'ASSET_DEPRECATED', message: 'deprecated assets cannot create new versions' };
+  const version = typeof input.version === 'string' ? input.version.trim() : '';
+  if (!version || /^(latest|stable)$/i.test(version)) throw { status: 400, code: 'IMMUTABLE_VERSION_REQUIRED', message: 'an explicit immutable version is required' };
+  if (!NEW_VERSION_SEMVER.test(version)) throw { status: 400, code: 'VERSION_NOT_SEMVER', message: 'new versions must match ^\\d+\\.\\d+\\.\\d+$' };
+  if (typeof input.assetId !== 'string' || /^av_/.test(input.assetId)) {
+    throw { status: 400, code: 'LEGACY_VERSION_ID', message: 'new version ids must be ${assetId}@${version}; av_ is not accepted for new writes' };
+  }
   if (asset.kind === 'schema' && (!input.content.schema || typeof input.content.schema !== 'object')) throw { status: 422, code: 'SCHEMA_CONTENT_REQUIRED', message: 'schema assets require a JSON object schema' };
   const secrets = secretFindings(input.content);
   if (secrets.length) throw { status: 422, code: 'SECRET_CONTENT_DETECTED', message: `plaintext secret-like content at ${secrets.join(', ')}; use secretRef` };
@@ -78,12 +117,13 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
     const target = await db.query(`SELECT av.id, av.asset_id, av.status AS version_status, ad.tenant_id, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [dependency.versionId]);
     if (!target.rows[0]) throw { status: 422, code: 'DEPENDENCY_VERSION_NOT_FOUND', message: `dependency ${dependency.versionId} not found` };
     if (target.rows[0].tenant_id !== asset.tenant_id) throw { status: 422, code: 'CROSS_TENANT_DEPENDENCY', message: 'cross-tenant dependencies require an explicit governed contract' };
-    if (target.rows[0].status === 'deprecated') throw { status: 422, code: 'DEPENDENCY_DEPRECATED', message: `dependency ${dependency.versionId} is deprecated` };
+    if (definitionStatusToApi(target.rows[0].status) === 'DEPRECATED') throw { status: 422, code: 'DEPENDENCY_DEPRECATED', message: `dependency ${dependency.versionId} is deprecated` };
     // EAAGP-001 S2 引用保护：新冻结不能引用已废弃的精确版本（历史版本仍可读取原 digest）。
-    if (target.rows[0].version_status === 'DEPRECATED') throw { status: 422, code: 'DEPENDENCY_VERSION_DEPRECATED', message: `dependency ${dependency.versionId} is deprecated; new versions must reference its replacement` };
-    if (await wouldCycle(db, `${input.assetId}@${input.version}`, dependency.versionId)) throw { status: 422, code: 'DEPENDENCY_CYCLE', message: `dependency cycle through ${dependency.versionId}` };
+    if (versionStatusToApi(target.rows[0].version_status) === 'DEPRECATED') throw { status: 422, code: 'DEPENDENCY_VERSION_DEPRECATED', message: `dependency ${dependency.versionId} is deprecated; new versions must reference its replacement` };
+    if (await wouldCycle(db, `${input.assetId}@${version}`, dependency.versionId)) throw { status: 422, code: 'DEPENDENCY_CYCLE', message: `dependency cycle through ${dependency.versionId}` };
   }
-  const versionId = `${input.assetId}@${input.version}`;
+  const versionId = `${input.assetId}@${version}`;
+  if (/^av_/.test(versionId)) throw { status: 400, code: 'LEGACY_VERSION_ID', message: 'new version ids must be ${assetId}@${version}; av_ is not accepted for new writes' };
   const existingVersion = await db.query('SELECT id, content_digest FROM asset_version WHERE id=$1', [versionId]);
   if (existingVersion.rows[0]) {
     throw { status: 409, code: 'ASSET_VERSION_ALREADY_EXISTS', message: `asset version ${versionId} is already frozen` };
@@ -94,7 +134,7 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
     inserted = await db.query(
       `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, source, draft_id, source_variant_id, source_variant_revision)
        VALUES ($1,$2,$3,$4,$5,$6,$7,'unevaluated',$8,$9,$10,$11,$12) RETURNING *`,
-      [versionId, input.assetId, input.version, digest, input.content.schema ?? null, JSON.stringify(dependencies), input.content.acl ?? {}, input.createdBy, input.content.source ?? {}, input.draftId ?? null, input.variantId ?? null, input.variantRevision ?? null],
+      [versionId, input.assetId, version, digest, input.content.schema ?? null, JSON.stringify(dependencies), input.content.acl ?? {}, input.createdBy, input.content.source ?? {}, input.draftId ?? null, input.variantId ?? null, input.variantRevision ?? null],
     );
   } catch (error: any) {
     if (error?.code === '23505') {
@@ -113,7 +153,7 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
   if (asset.kind === 'skill') {
     await freezeSkillBundle(db, { assetVersionId: versionId, skill: skillContentPayloadFromSchema(input.content.schema), createdBy: input.createdBy });
   }
-  await db.query('UPDATE asset_definition SET current_version=$2, updated_at=now() WHERE id=$1', [input.assetId, input.version]);
+  await db.query('UPDATE asset_definition SET current_version=$2, updated_at=now() WHERE id=$1', [input.assetId, version]);
   return inserted.rows[0];
 }
 
@@ -424,7 +464,8 @@ async function graph(pool: Pool, req: any, reply: any) {
     }
     frontier = next;
   }
-  const nodes = (await pool.query(`SELECT av.id, av.version, av.content_digest, av.eval_status, ad.id AS asset_id, ad.name, ad.kind, ad.owner, ad.status, ad.tenant_id FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=ANY($1)`, [[...ids]])).rows;
+  const nodes = (await pool.query(`SELECT av.id, av.version, av.content_digest, av.eval_status, ad.id AS asset_id, ad.name, ad.kind, ad.owner, ad.status, ad.tenant_id FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=ANY($1)`, [[...ids]])).rows
+    .map((node) => ({ ...node, definitionLifecycleStatus: definitionStatusToApi(node.status) }));
   const present = new Set(nodes.map((node) => node.id));
   const edges = allEdges.filter((edge) => ids.has(edge.source_version_id) && ids.has(edge.target_version_id));
   return { rootVersionId: versionId, snapshotAt: new Date().toISOString(), nodes, edges, missingVersionIds: [...ids].filter((id) => !present.has(id)) };
@@ -462,7 +503,7 @@ async function impact(pool: Pool, req: any, reply: any) {
      FROM runtime_assignments a JOIN package_release pr ON pr.id=a.desired_release_id
      WHERE a.desired_release_id=ANY($1)`, [releaseIds],
   )).rows : [];
-  return { rootVersionId: versionId, snapshotAt: new Date().toISOString(), assets: assets.map((asset) => ({ ...asset, ...impacted.get(asset.version_id) })), packages, artifacts, releases, assignments };
+  return { rootVersionId: versionId, snapshotAt: new Date().toISOString(), assets: assets.map((asset) => ({ ...asset, definitionLifecycleStatus: definitionStatusToApi(asset.status), ...impacted.get(asset.version_id) })), packages, artifacts, releases, assignments };
 }
 
 // ==================== T4-ASSET：ReleaseManifest（契约 §2.1/§2.2/§3）与评估绑定 ====================

@@ -19,6 +19,7 @@ import {
   assertOverlayAllowed, canonicalOverlay, diffOverlay, disallowedOverlayFields, normalizeAllowedFields, overlayDigest,
 } from './canonical-overlay.js';
 
+/** 一期只允许 skill / prompt。Tool 派生标为二期，不扩大此枚举。 */
 export const VARIANT_KINDS = Object.freeze(['skill', 'prompt'] as const);
 
 export function variantView(row: any, extras: Record<string, unknown> = {}): Record<string, unknown> {

@@ -1,7 +1,7 @@
 # 权限与审计核心场景验证报告
 
 - 任务：`EAAGP-003`
-- 实际执行时间：2026-11-16T12:56:36+08:00
+- 实际执行时间：2026-12-08T15:50:39+08:00
 - 证据级别：**DESIGN-E0（目标契约参考模型，不是生产实现测试）**
 - 执行命令：`python .tasks/review/validation/run_validation.py --domain EAAGP-003`
 - 总体结果：**PASS**
@@ -39,7 +39,7 @@
 | SEC-16 | ApprovalRequest 与 ActionExecution 同事务投影 | PASS | UNKNOWN 执行对应 Request=CONSUMED；错状态／错回指／晚于 acceptedAt 的消费时间均被拒绝 |
 | SEC-17 | RBR Round 双向关联、两阶段投影与 digest 对账 | PASS | 双向 ID／release／round／五类 digest／payloadHash／nonce 全对账；两阶段投影：receipt 未核实为 CONSUME_PENDING、核实后才 CONSUMED；错回指、跨 Round、摘要变化与单阶段 CONSUMED 均拒绝 |
 | SEC-18 | ResourceRef 必填、父链、租户与 digest 负例 | PASS | 缺 tenant、错 parent、digest 变化、跨租户引用均拒绝；ApprovalRequest 强制复用 ResourceRef Schema |
-| SEC-19 | Action 注册表重复、冲突与跨域映射 | PASS | 180 个 Action 从同一 JSON 加载；重复 canonical、重复 alias、非法 camelCase、未注册歧义目标均启动拒绝 |
+| SEC-19 | Action 注册表重复、冲突与跨域映射 | PASS | 188 个 Action 从同一 JSON 加载；重复 canonical、重复 alias、非法 camelCase、未注册歧义目标均启动拒绝 |
 | SEC-20 | LeaseUsage 聚合、重复、乱序与超配额 | PASS | usedRuns=唯一有效 usage 聚合=1；重复不重复计数；乱序／缺口先隔离；连续三条超配额拒绝 |
 | SEC-21 | UNKNOWN 对账幂等与冲突回执 | PASS | 首次对账只改 reconciliationState 并追加事件；同回执幂等；冲突回执 quarantine，UNKNOWN 与已确认事实不被覆盖 |
 | SEC-22 | 共享幂等向量、路由规范化与历史隔离 | PASS | 8 个共享草案向量可执行；hash 一致；跨 tenant／actorKind／actorId／method／route 隔离；模板归一与 legacy quarantine 有效 |

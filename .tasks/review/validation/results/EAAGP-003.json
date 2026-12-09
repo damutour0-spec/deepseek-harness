@@ -3,15 +3,15 @@
   "taskId": "EAAGP-003",
   "domain": "权限与审计",
   "evidenceLevel": "DESIGN-E0",
-  "executedAt": "2026-11-16T12:56:36+08:00",
-  "durationMs": 13.96,
-  "workingDirectory": "E:\\work\\deepseek harness",
+  "executedAt": "2026-12-08T15:50:39+08:00",
+  "durationMs": 29.947,
+  "workingDirectory": "C:\\Users\\刘国良\\orca\\workspaces\\deepseek harness\\rs-0-contract",
   "command": "python .tasks/review/validation/run_validation.py --domain EAAGP-003",
   "python": "3.15.1",
   "scriptSha256": {
-    "common.py": "cfe4ea30f7e4912e44f595f15f405a6b1d17228fd472adadf56ec8e066f1899e",
-    "run_validation.py": "6e7403e260763d14c80e14902d2ed2a52188f8225b3d40a9173feef1908b04db",
-    "sec_scenarios.py": "efa8db415984a016be7ce8cdc79d4a5c3a1d65289aa2d988508a15dc3b975e75"
+    "common.py": "3379ff286e7487ec836b5da35e4b9c60527abb6475e0342bea0c24983484af15",
+    "run_validation.py": "fd19196d85d71fdcd199a8152ee617084a1db7ea98ba280a411df33b10cb60a7",
+    "sec_scenarios.py": "cf90490038969630f77aa1d3a97a814860057ba9e61a6471861b1a118f899dbc"
   },
   "overallStatus": "PASS",
   "schemaChecks": [
@@ -155,7 +155,7 @@
       "id": "SEC-19",
       "title": "Action 注册表重复、冲突与跨域映射",
       "status": "PASS",
-      "actual": "180 个 Action 从同一 JSON 加载；重复 canonical、重复 alias、非法 camelCase、未注册歧义目标均启动拒绝"
+      "actual": "188 个 Action 从同一 JSON 加载；重复 canonical、重复 alias、非法 camelCase、未注册歧义目标均启动拒绝"
     },
     {
       "id": "SEC-20",

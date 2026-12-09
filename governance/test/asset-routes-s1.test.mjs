@@ -176,13 +176,20 @@ test('S1 目录：服务端筛选、稳定游标与租户 scope', async () => {
 });
 
 test('S1 写入：POST 保留元数据；PATCH revision 乐观锁与 canonical 幂等键', async () => {
+  const promptKind = await call('POST', '/api/v1/assets', {
+    auth: ownerA,
+    body: { id: 'asset.a.prompt', kind: 'Prompt', name: 'New Prompt', canonicalKind: 'prompt', tags: ['x'], source: { origin: 'api' }, license: 'Apache-2.0' },
+  });
+  assert.equal(promptKind.status, 422, JSON.stringify(promptKind.body));
+  assert.equal(promptKind.body.error.code, 'ASSET_KIND_INVALID');
+
   const created = await call('POST', '/api/v1/assets', {
     auth: ownerA,
-    body: { id: 'asset.a.new', kind: 'Prompt', name: 'New Prompt', canonicalKind: 'prompt', tags: ['x'], source: { origin: 'api' }, license: 'Apache-2.0' },
+    body: { id: 'asset.a.new', kind: 'skill', name: 'New Skill', canonicalKind: 'skill', tags: ['x'], source: { origin: 'api' }, license: 'Apache-2.0' },
   });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   assert.equal(created.body.tenant_id, 'tenant-a');
-  assert.equal(created.body.canonicalKind, 'prompt');
+  assert.equal(created.body.canonicalKind, 'skill');
   assert.deepEqual(created.body.tags, ['x']);
   assert.deepEqual(created.body.source, { origin: 'api' });
   assert.equal(created.body.license, 'Apache-2.0');
@@ -191,22 +198,22 @@ test('S1 写入：POST 保留元数据；PATCH revision 乐观锁与 canonical �
   const patched = await call('PATCH', '/api/v1/assets/asset.a.new', {
     auth: ownerA,
     headers: { 'idempotency-key': 'asset-s1-patch-key' },
-    body: { revision: 1, name: 'Renamed Prompt', tags: ['y'] },
+    body: { revision: 1, name: 'Renamed Skill', tags: ['y'] },
   });
   assert.equal(patched.status, 200, JSON.stringify(patched.body));
-  assert.equal(patched.body.name, 'Renamed Prompt');
+  assert.equal(patched.body.name, 'Renamed Skill');
   assert.equal(patched.body.revision, 2);
 
   const replay = await call('PATCH', '/api/v1/assets/asset.a.new', {
     auth: ownerA,
     headers: { 'idempotency-key': 'asset-s1-patch-key' },
-    body: { revision: 1, name: 'Renamed Prompt', tags: ['y'] },
+    body: { revision: 1, name: 'Renamed Skill', tags: ['y'] },
   });
   assert.equal(replay.status, 200);
   assert.equal(replay.headers.get('x-idempotency-replayed'), 'true');
   assert.deepEqual(replay.body, patched.body);
   const dbRow = (await rawPool.query('SELECT name, revision FROM asset_definition WHERE id=$1', ['asset.a.new'])).rows[0];
-  assert.deepEqual(dbRow, { name: 'Renamed Prompt', revision: 2 }, 'replay must not execute a second write');
+  assert.deepEqual(dbRow, { name: 'Renamed Skill', revision: 2 }, 'replay must not execute a second write');
 
   const stale = await call('PATCH', '/api/v1/assets/asset.a.new', { auth: ownerA, body: { revision: 1, name: 'Stale' } });
   assert.equal(stale.status, 409);

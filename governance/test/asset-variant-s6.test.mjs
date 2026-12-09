@@ -126,6 +126,7 @@ test('S6 Variant：same-asset/kind/白名单校验，创建返回 parentDigest �
   assert.deepEqual(created.body.allowedFields, ['description', 'instructions']);
   assert.equal(created.body.conflictStatus, 'NONE');
 
+  // C-6：Tool 派生是二期。一期不扩大 variant.kind，仍只接受 skill/prompt。
   const tool = await createVariant({ id: 'var.s6.tool', assetId: 'asset.s6.tool', parentVersionId: 'asset.s6.skill@1.0.0' });
   assert.equal(tool.status, 422);
   assert.equal(tool.body.error.code, 'VARIANT_KIND_NOT_ALLOWED');
@@ -208,13 +209,13 @@ test('S6 物化：确定性 key、重复返回同一 outputVersion、并发只�
   });
   assert.equal(created.status, 200, JSON.stringify(created.body));
 
-  const first = await materialize('var.s6.mat');
+  const first = await materialize('var.s6.mat', { version: '3.0.0' });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.equal(first.body.reusedExistingResult, false);
   assert.ok(first.body.materializationKey.startsWith('sha256:'));
   assert.equal(first.body.materializerVersion, 'materializer-v1');
   const outputVersionId = first.body.outputVersionId;
-  assert.ok(outputVersionId.startsWith('asset.s6.skill@mat-'));
+  assert.equal(outputVersionId, 'asset.s6.skill@3.0.0');
 
   const replay = await materialize('var.s6.mat');
   assert.equal(replay.status, 200, JSON.stringify(replay.body));
@@ -242,7 +243,7 @@ test('S6 物化：确定性 key、重复返回同一 outputVersion、并发只�
 
 test('S6 materializerVersion 变化产生新 key 与新版本；parent 废弃拒绝物化', async () => {
   const first = await materialize('var.s6.mat');
-  const upgraded = await materialize('var.s6.mat', { materializerVersion: 'materializer-v1.1' });
+  const upgraded = await materialize('var.s6.mat', { materializerVersion: 'materializer-v1.1', version: '3.1.0' });
   assert.equal(upgraded.status, 200, JSON.stringify(upgraded.body));
   assert.notEqual(upgraded.body.materializationKey, first.body.materializationKey);
   assert.notEqual(upgraded.body.outputVersionId, first.body.outputVersionId);

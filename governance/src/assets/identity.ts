@@ -265,7 +265,25 @@ export function canonicalizeKind(value: unknown): string {
   return normalized || 'unknown';
 }
 
-/** 过滤参数侧 canonicalKind 校验（严格小写 slug）。 */
+/** 资产 canonicalKind。prompt 只属于 variant.kind，不在此列。 */
+export const CANONICAL_ASSET_KINDS = Object.freeze([
+  'skill', 'tool', 'ontology', 'knowledge', 'preset', 'agent', 'dataProduct', 'schema', 'context',
+] as const);
+
+/** 新写入的资产 kind。历史行仍走 canonicalizeKind，不在这里改写。 */
+export function normalizeCanonicalAssetKind(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) throw assetError(422, 'ASSET_KIND_INVALID', 'canonicalKind must be a non-empty string');
+  const trimmed = value.trim();
+  if ((CANONICAL_ASSET_KINDS as readonly string[]).includes(trimmed)) return trimmed;
+  const folded = trimmed.toLowerCase();
+  const match = CANONICAL_ASSET_KINDS.find((kind) => kind.toLowerCase() === folded);
+  if (!match) {
+    throw assetError(422, 'ASSET_KIND_INVALID', `canonicalKind must be one of ${CANONICAL_ASSET_KINDS.join(', ')}`, { canonicalKind: value });
+  }
+  return match;
+}
+
+/** 过滤参数侧 canonicalKind 校验（严格小写 slug）。已存 kind 的筛选不收紧到写入枚举。 */
 export function normalizeCanonicalKindFilter(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) throw assetError(422, 'ASSET_KIND_INVALID', 'canonicalKind must be a non-empty string');
   const normalized = value.trim().toLowerCase();

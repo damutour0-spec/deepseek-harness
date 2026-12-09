@@ -943,6 +943,12 @@ EAAGP-002 在 RolePackage 创建时逐资产再次执行对象 PEP，保存引�
 
 ## 15. REBASE-001-003 注记（2026-12-04）
 
-> 只追加。第 295 行的 `aliasVersion=aliases-v1` 保留为历史句子。当前事实源 `.tasks/review/EAAGP-003/action-registry.json` 是 `aliases-v2`，`ast.*` 为 44 条。001 不维护第二份注册表。
+> 只追加。第 295 行的 `aliasVersion=aliases-v1` 保留为历史句子。当前事实源 `.tasks/review/EAAGP-003/action-registry.json` 是 `aliases-v2`。001 不维护第二份注册表。RS-0 起以注册表现数为准，禁止再把 `ast.*` 写死为 44 条。
+
+<!-- rs0-registry-citation
+aliasVersion: aliases-v2
+actionCount: 188
+astActionCount: 49
+-->
 
 「不可变版本」在一期只表示 L1：API 拒绝改写已冻结内容。数据库触发器与不可变约束属于 L2 DBA 专项，尚未成为本包事实。版本 id 的新写入形式是 `${assetId}@${version}`。闭包解析与 PEP 许可分开，见 `implementation-slices.md` §15。2026-11-17 FROZEN 不含 Dev 4 P0，该排除仍然有效。本节不批准实施。
