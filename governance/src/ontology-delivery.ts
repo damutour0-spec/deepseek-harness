@@ -273,6 +273,9 @@ function normalizeFreezeDependencies(snapshot: OntologyDependencySnapshot | unde
   return deps;
 }
 
+/** 新写入 version。与资产侧 C-2 相同：`^\d+\.\d+\.\d+$`。读路径不使用本正则。 */
+const NEW_ONTOLOGY_VERSION_SEMVER = /^\d+\.\d+\.\d+$/;
+
 /**
  * 冻结 Ontology：编译 → AssetVersion + ontology_spec + asset_artifact + 生命周期事件/审计（同一事务）。
  *
@@ -280,7 +283,9 @@ function normalizeFreezeDependencies(snapshot: OntologyDependencySnapshot | unde
  *   - 编译未达 READY_FOR_BUILD → 422（P0-3 域内码 + report）；
  *   - digest 自洽失败 → `ONT_COMPILED_DIGEST_MISMATCH`（有产物但不可冻结）；
  *   - 依赖非精确/不存在/跨租户/已废弃 → 422/409（复用既有依赖码）；
- *   - 版本已冻结 → 409 `ASSET_VERSION_ALREADY_EXISTS`（不可变）。
+ *   - 版本已冻结 → 409 `ASSET_VERSION_ALREADY_EXISTS`（不可变）；
+ *   - 新写入 version 不是 `^\d+\.\d+\.\d+$` → 400 `VERSION_NOT_SEMVER`（空串 / latest / stable 仍是 `IMMUTABLE_VERSION_REQUIRED`）；
+ *   - 新写入的唯一 id 或 assetId 以 `av_` 开头 → 400 `LEGACY_VERSION_ID`。已存 av_ 与非 semver 行不经本函数改写。
  */
 export async function freezeOntologyVersion(pool: Pool, input: OntologyFreezeInput): Promise<OntologyFreezeResult> {
   const assetId = String(input.assetId ?? '').trim();
@@ -289,7 +294,16 @@ export async function freezeOntologyVersion(pool: Pool, input: OntologyFreezeInp
   if (!version || /^(latest|stable)$/i.test(version)) {
     throw assetError(400, 'IMMUTABLE_VERSION_REQUIRED', 'an explicit immutable version is required');
   }
+  // C-2：与 freezeAssetVersion 同口径。读路径不走这里，已存非 semver 行不改写。
+  if (!NEW_ONTOLOGY_VERSION_SEMVER.test(version)) {
+    throw assetError(400, 'VERSION_NOT_SEMVER', 'new versions must match ^\\d+\\.\\d+\\.\\d+$');
+  }
   const requestedVersionId = isNonEmptyString(input.assetVersionId) ? input.assetVersionId.trim() : '';
+  // C-1：唯一 id 是调用方传入的 assetVersionId，否则是 assetId@version。av_ 前缀不能作为新主键。
+  const versionIdCandidate = requestedVersionId || `${assetId}@${version}`;
+  if (/^av_/.test(assetId) || /^av_/.test(versionIdCandidate)) {
+    throw assetError(400, 'LEGACY_VERSION_ID', 'new version ids must be ${assetId}@${version}; av_ is not accepted for new writes');
+  }
   if (requestedVersionId && !isNativeExactOntologyVersionId(requestedVersionId)) {
     throw assetError(422, ONTOLOGY_ERROR_CODES.EXACT_DEPENDENCY_REQUIRED, 'assetVersionId must be an exact P0-3 AssetVersion ID (assetv.../UUID)', {
       assetVersionId: requestedVersionId,

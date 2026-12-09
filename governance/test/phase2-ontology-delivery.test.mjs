@@ -322,7 +322,7 @@ test('P0-4 freeze：compile → AssetVersion/ontology_spec/asset_artifact + 事�
 test('P0-4 事务完整性：注入 DB 故障后冻结全部回滚（无版本/无 spec/无 artifact/无事件/无审计）', async () => {
   await pool.query(`CREATE OR REPLACE FUNCTION p04_fail_spec() RETURNS trigger LANGUAGE plpgsql AS $fn$
     BEGIN
-      IF NEW.asset_version_id LIKE '%9.9.9-rollback%' THEN
+      IF NEW.asset_version_id LIKE '%@9.9.9' THEN
         RAISE EXCEPTION 'P0-4 injected ontology_spec failure';
       END IF;
       RETURN NEW;
@@ -333,7 +333,7 @@ test('P0-4 事务完整性：注入 DB 故障后冻结全部回滚（无版本/�
   try {
     const currentBefore = (await pool.query('SELECT current_version FROM asset_definition WHERE id=$1', [ONTOLOGY_ASSET])).rows[0].current_version;
     const response = await inject('POST', `/api/v1/assets/${encodeURIComponent(ONTOLOGY_ASSET)}/ontology-versions`, {
-      version: '9.9.9-rollback',
+      version: '9.9.9',
       source: sourceYaml,
       dependencies: {
         tenantId: TENANT,
@@ -341,7 +341,7 @@ test('P0-4 事务完整性：注入 DB 故障后冻结全部回滚（无版本/�
       },
     });
     assert.ok(response.statusCode >= 400, `freeze must fail when ontology_spec write fails: ${response.body}`);
-    const rollbackId = `${ONTOLOGY_ASSET}@9.9.9-rollback`;
+    const rollbackId = `${ONTOLOGY_ASSET}@9.9.9`;
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM asset_version WHERE id=$1', [rollbackId])).rows[0].n, 0);
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM ontology_spec WHERE asset_version_id=$1', [rollbackId])).rows[0].n, 0);
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM asset_artifact WHERE asset_version_id=$1', [rollbackId])).rows[0].n, 0);
@@ -352,6 +352,80 @@ test('P0-4 事务完整性：注入 DB 故障后冻结全部回滚（无版本/�
     await pool.query('DROP TRIGGER IF EXISTS p04_fail_spec ON ontology_spec');
     await pool.query('DROP FUNCTION IF EXISTS p04_fail_spec()');
   }
+});
+
+test('RS-0-F1：ontology 冻结新写入拒绝非 semver 与 av_ 主键，存量行仍可读且不改写', async () => {
+  const legacyAssetId = 'av_ont_kept';
+  const legacyVersionId = 'av_ont_kept';
+  const storedNonSemverId = 'ontology.legacy@draft-1';
+  await pool.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, asset_type_code, current_version)
+     VALUES ($1,'Ontology','Legacy av_ ontology','u.owner-a',$2,'active','ontology','ontology','draft-1')`,
+    [legacyAssetId, TENANT],
+  );
+  await pool.query(
+    `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version)
+     VALUES ($1,$2,'draft-1',$3,'{}'::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.owner-a','ACTIVE','ontology','eaagp.ontology/v1')`,
+    [legacyVersionId, legacyAssetId, D('c')],
+  );
+  await pool.query(
+    `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version)
+     VALUES ($1,'ontology.legacy','draft-1',$2,'{}'::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.owner-a','ACTIVE','ontology','eaagp.ontology/v1')`,
+    [storedNonSemverId, D('d')],
+  );
+
+  const freezeBody = {
+    source: sourceYaml,
+    dependencies: {
+      tenantId: TENANT,
+      tools: TOOLS.map((tool) => ({ toolRef: tool.runtimeToolName, assetId: tool.assetId, versionId: tool.versionId, tenantId: TENANT })),
+    },
+  };
+  const currentBefore = (await pool.query('SELECT current_version FROM asset_definition WHERE id=$1', [ONTOLOGY_ASSET])).rows[0].current_version;
+
+  const nonSemver = await inject('POST', `/api/v1/assets/${encodeURIComponent(ONTOLOGY_ASSET)}/ontology-versions`, {
+    ...freezeBody,
+    version: 'draft-1',
+  });
+  assert.equal(nonSemver.statusCode, 400, nonSemver.body);
+  assert.equal(errorCodeOf(nonSemver), 'VERSION_NOT_SEMVER');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM asset_version WHERE id=$1', [`${ONTOLOGY_ASSET}@draft-1`])).rows[0].n, 0);
+
+  const legacyUniqueId = await inject('POST', `/api/v1/assets/${encodeURIComponent(ONTOLOGY_ASSET)}/ontology-versions`, {
+    ...freezeBody,
+    version: '1.0.0',
+    assetVersionId: 'av_new_write',
+  });
+  assert.equal(legacyUniqueId.statusCode, 400, legacyUniqueId.body);
+  assert.equal(errorCodeOf(legacyUniqueId), 'LEGACY_VERSION_ID');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM asset_version WHERE id=$1', ['av_new_write'])).rows[0].n, 0);
+
+  const legacyAsset = await inject('POST', `/api/v1/assets/${encodeURIComponent(legacyAssetId)}/ontology-versions`, {
+    ...freezeBody,
+    version: '1.0.0',
+  });
+  assert.equal(legacyAsset.statusCode, 400, legacyAsset.body);
+  assert.equal(errorCodeOf(legacyAsset), 'LEGACY_VERSION_ID');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM asset_version WHERE asset_id=$1', [legacyAssetId])).rows[0].n, 1);
+
+  const latest = await inject('POST', `/api/v1/assets/${encodeURIComponent(ONTOLOGY_ASSET)}/ontology-versions`, {
+    ...freezeBody,
+    version: 'latest',
+  });
+  assert.equal(latest.statusCode, 400, latest.body);
+  assert.equal(errorCodeOf(latest), 'IMMUTABLE_VERSION_REQUIRED');
+
+  const legacyRead = await inject('GET', `/api/v1/ontology-versions/${encodeURIComponent(legacyVersionId)}/ontology-spec`);
+  assert.equal(legacyRead.statusCode, 404, legacyRead.body);
+  assert.equal(errorCodeOf(legacyRead), 'ONT_COMPILED_NOT_FOUND');
+  const storedRead = await inject('GET', `/api/v1/ontology-versions/${encodeURIComponent(storedNonSemverId)}/ontology-spec`);
+  assert.equal(storedRead.statusCode, 404, storedRead.body);
+  assert.equal(errorCodeOf(storedRead), 'ONT_COMPILED_NOT_FOUND');
+
+  assert.equal((await pool.query('SELECT version FROM asset_version WHERE id=$1', [legacyVersionId])).rows[0].version, 'draft-1');
+  assert.equal((await pool.query('SELECT version FROM asset_version WHERE id=$1', [storedNonSemverId])).rows[0].version, 'draft-1');
+  assert.equal((await pool.query('SELECT current_version FROM asset_definition WHERE id=$1', [legacyAssetId])).rows[0].current_version, 'draft-1');
+  assert.equal((await pool.query('SELECT current_version FROM asset_definition WHERE id=$1', [ONTOLOGY_ASSET])).rows[0].current_version, currentBefore);
 });
 
 test('P0-4 评估门：ONTOLOGY 以 compiledDigest 评估 → passed + EVALUATED 事件/审计', async () => {
