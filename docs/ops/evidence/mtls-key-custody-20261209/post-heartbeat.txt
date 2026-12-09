@@ -1,0 +1,8 @@
+captured_at=2026-12-09T14:20:26+08:00
+== node ==
+node.win.1|registered|2026-12-09 06:20:19.602868+00|00:00:06.746803
+== runtime_instance ==
+dsh.win.1|node.win.1|ready|2026-12-09 06:20:19.618188+00|00:00:07.018026
+== heartbeat audit last 10 min ==
+runtime.instance.heartbeat|60|2026-12-09 06:20:19.619+00
+runtime.node.heartbeat|60|2026-12-09 06:20:19.604+00

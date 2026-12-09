@@ -1,0 +1,7 @@
+updated_at=2026-12-09T14:20:25+08:00
+file=/opt/eaagp/evidence/p1-http-runtime-resolve/p1-http-runtime-resolve-matrix.sh
+before_sha256=44fead18fa92ac0d364b138bd4dbd3f254d516a1a43e2dcdd4656e6594b2e2d6
+after_sha256=0d4bd0aa8b1ebe5c9feb3408c902f3d5eb9fcdcc518358af6660d24106980f06
+backup=/opt/eaagp/evidence/mtls-key-custody-20261209/backups/p1-http-runtime-resolve-matrix.sh.before-20261209
+remaining_old_refs=0
+new_refs=3

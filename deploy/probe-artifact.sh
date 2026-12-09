@@ -1,9 +1,9 @@
 #!/bin/bash
 set -u
 BASE=https://eaagp.lcetron.com:4433
-CERT=/opt/eaagp/deploy/mtls/node.win.1.pem
-KEY=/opt/eaagp/deploy/mtls/node.win.1.key
-CA=/opt/eaagp/deploy/mtls/server-ca.pem
+CERT=/opt/eaagp/secrets/mtls/node.win.1.pem
+KEY=/opt/eaagp/secrets/mtls/node.win.1.key
+CA=/opt/eaagp/secrets/mtls/server-ca.pem
 curl -sk "$BASE/api/v1/build-artifacts/art.001" --cert "$CERT" --key "$KEY" --cacert "$CA" -o /tmp/art.json -w 'http=%{http_code}\n'
 python3 - <<'PY'
 import json

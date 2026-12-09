@@ -1,0 +1,41 @@
+captured_at=2026-12-09T14:19:26+08:00
+== dirs ==
+drwxr-xr-x 755 cocomao:cocomao /opt/eaagp
+drwxrwxrwx 777 cocomao:cocomao /opt/eaagp/deploy
+drwx------ 700 root:root /opt/eaagp/secrets
+stat: cannot statx '/opt/eaagp/secrets/mtls': Permission denied
+drwxr-xr-x 755 root:root /opt/eaagp/deploy/mtls
+== new dir tree ==
+d 700 0:0 4096 /opt/eaagp/secrets/mtls
+f 600 0:0 3272 /opt/eaagp/secrets/mtls/eaagp-ca.key
+f 644 0:0 1870 /opt/eaagp/secrets/mtls/eaagp-ca.pem
+f 600 0:0 1704 /opt/eaagp/secrets/mtls/node.win.1.key
+f 600 0:0 3530 /opt/eaagp/secrets/mtls/node-win.1-mtls.tar.gz
+f 644 0:0 1602 /opt/eaagp/secrets/mtls/node.win.1.pem
+f 644 0:0 1619 /opt/eaagp/secrets/mtls/root-only.pem
+f 644 0:0 1294 /opt/eaagp/secrets/mtls/server-ca.pem
+== new dir sha256 ==
+ec4a288d05185772321f9db9febe50813a3f0097f9cd84d7e5d5b9b590c83d87  /opt/eaagp/secrets/mtls/eaagp-ca.key
+eea246733955a63b2391d617e06f15c7db1b2b98689f3415b0bf759f33b26ba2  /opt/eaagp/secrets/mtls/eaagp-ca.pem
+e30ea40705291c5477b150cab0985b2439ee16213d632ae1bad7c2d346ac6bcd  /opt/eaagp/secrets/mtls/node.win.1.key
+8426067981d9efda6c8369591c5dafa2f110ac29116841d0471ead50695f52b9  /opt/eaagp/secrets/mtls/node-win.1-mtls.tar.gz
+5f00218c36a25863a00025b1c31a129b114f69baa749289c866047a8c41a5bf5  /opt/eaagp/secrets/mtls/node.win.1.pem
+5254eeb62196f73e7f555b3f0d5ecd509c32e96a6241ce32f342a001fbddfc0a  /opt/eaagp/secrets/mtls/root-only.pem
+5d550643b6400d4341550a9b14aedd0b4fac33ae5deb7d8247b6b4f799c13306  /opt/eaagp/secrets/mtls/server-ca.pem
+== old dir tree ==
+d 755 0:0 4096 /opt/eaagp/deploy/mtls
+f 664 1000:1000 1870 /opt/eaagp/deploy/mtls/eaagp-ca.pem
+f 664 1000:1000 41 /opt/eaagp/deploy/mtls/eaagp-ca.srl
+f 664 1000:1000 920 /opt/eaagp/deploy/mtls/node.win.1.csr
+f 664 1000:1000 137 /opt/eaagp/deploy/mtls/node.win.1.ext
+f 664 1000:1000 1602 /opt/eaagp/deploy/mtls/node.win.1.pem
+f 664 1000:1000 1619 /opt/eaagp/deploy/mtls/root-only.pem
+f 664 1000:1000 1294 /opt/eaagp/deploy/mtls/server-ca.pem
+== old dir sha256 ==
+eea246733955a63b2391d617e06f15c7db1b2b98689f3415b0bf759f33b26ba2  /opt/eaagp/deploy/mtls/eaagp-ca.pem
+41276aec31ac35779903eea03f500fcfec3f4b99246578f696d6129520e64f6e  /opt/eaagp/deploy/mtls/eaagp-ca.srl
+ed62845d1dd2c601b9e28c64f405ac5dae3e896d3f6ae71b990aa50644495d90  /opt/eaagp/deploy/mtls/node.win.1.csr
+9b44a4383e2df6ccad885ce8a0925b50093be25e582435bdb70e48e911b4cd59  /opt/eaagp/deploy/mtls/node.win.1.ext
+5f00218c36a25863a00025b1c31a129b114f69baa749289c866047a8c41a5bf5  /opt/eaagp/deploy/mtls/node.win.1.pem
+5254eeb62196f73e7f555b3f0d5ecd509c32e96a6241ce32f342a001fbddfc0a  /opt/eaagp/deploy/mtls/root-only.pem
+5d550643b6400d4341550a9b14aedd0b4fac33ae5deb7d8247b6b4f799c13306  /opt/eaagp/deploy/mtls/server-ca.pem

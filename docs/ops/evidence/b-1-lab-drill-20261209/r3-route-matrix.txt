@@ -1,0 +1,13 @@
+UTC=2026-12-08T13:52:24.5628128+08:00 image=new-tag
+healthz=200
+node_status=403
+node_body={"error":{"code":"SHR_RESOURCE_NOT_REGISTERED","message":"DSHResource gate denied this session operation","requestId":"138842a2-2d56-4c50-bb5f-e30df60e19a7","details":{"retryable":false,"checks":[{"code":"mTLS","ok":true,"evaluated":true},{"code":"RESOURCE_ID","ok":false,"evaluated":true,"detail":"resource identity could not be resolved from the verified certificate"}],"attestation":null}}}
+legacy_status=403
+UTC=2026-12-08T13:52:29.3974366+08:00 image=old-tag
+healthz=200
+node_status=404
+node_body={"message":"Route GET:/api/v1/nodes/node.win.1/sessions?status=MANIFEST_READY&resourceId=dshres.tenant-a.node.win.1.dsh.win.1 not found","error":"Not Found","statusCode":404}
+legacy_status=403
+UTC=2026-12-08T13:52:34.2506852+08:00 image=new-tag-restored
+healthz=200
+node_status=403

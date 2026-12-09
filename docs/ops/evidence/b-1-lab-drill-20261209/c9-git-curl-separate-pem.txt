@@ -1,0 +1,5 @@
+*   Trying 127.0.0.1:18443...
+* schannel: disabled automatic use of client certificate
+* schannel: Failed to import cert file certs\client.crt, last error is 0x80092002
+* closing connection #0
+curl: (58) schannel: Failed to import cert file certs\client.crt, last error is 0x80092002

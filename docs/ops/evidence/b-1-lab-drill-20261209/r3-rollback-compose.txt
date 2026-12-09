@@ -1,0 +1,5 @@
+R3 rollback: docker compose -p b1rb-drill -f deploy/docker-compose.yml -f .runtime\b-1-lab-drill-20261209\override-old.yml up -d --no-deps governance
+Container b1rb-drill-governance-1 Recreate
+Container b1rb-drill-governance-1 Recreated
+Container b1rb-drill-governance-1 Starting
+Container b1rb-drill-governance-1 Started

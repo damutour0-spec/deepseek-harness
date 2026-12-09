@@ -1,0 +1,36 @@
+R3 LAB DRILL - governance image rollback (new tag -> old tag -> new tag)
+ENV: Docker 29.9.2, compose project b1rb-drill, isolated network/volume; host ports 13001/15433/14223
+NEW_IMAGE=eaagp-governance:b1-lab-00dc624 ID=sha256:0021e71eec58e97de1183449bd3687a2bc409fcfc2d071fa60a2ba3bbbf6bff3 CREATED=2026-12-08T05:46:51.449913326Z
+OLD_IMAGE=eaagp-governance:c1-56a231b ID=sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb CREATED=2026-12-03T14:40:24.241508682Z
+NEW_SOURCE=HEAD 00dc624 clean git archive SHA256=4DB5B4B75277E21D19FB111CAE125BEEF98B330824F74EEE2468D4BB9D113904
+MIGRATIONS=70 in all phases; DB container not rebuilt
+
+PRIMARY_ROLLBACK: compose up -d --no-deps governance with old tag
+  COMPOSE_MS=3875.18
+  TOTAL_TO_HEALTHZ200_AND_NODE404_MS=4385.41
+  HEALTHZ=200 NODE_ROUTE=404 LEGACY_ROUTE=403
+  CONTAINER_ID=a24855f37faa CONFIG_HASH=ea924c5aac7fb917f814688bf3fa1a9741200d1e394336f527a3054d3ca58bee
+  RESULT=PASS (<300000 ms target; ~68x margin)
+
+RESTORE: compose up -d --no-deps governance with new tag
+  COMPOSE_MS=3882.81
+  TOTAL_TO_HEALTHZ200_AND_NODE400_MS=4244.99
+  HEALTHZ=200 NODE_ROUTE=400 (no resourceId) / 403 (with resourceId)
+  CONTAINER_ID=1a95d523e32c CONFIG_HASH=d49ae3d8c0c0fddb0e04263602db428815874aee0a4eed702e49ad38c171fb83
+  RESULT=PASS
+
+BASELINE_NEW: container=2cbe70ee4db3 config=d49ae3d8... healthz=200 node=400 legacy=400 migrations=70 restarts=0
+
+ROUTE_MATRIX (with resourceId):
+  new: healthz=200 node=403 SHR_RESOURCE_NOT_REGISTERED (route EXISTS, gate rejects)
+  old: healthz=200 node=404 Route ... not found (route ABSENT)
+  legacy route: 403 on both images (unchanged)
+
+SOURCE_RECOVERY (separate mechanical check): pre=6238fd8 old source, live=00dc624 HEAD
+  PRE_FILES=644 PRE_MANIFEST=010E2B67...BF18 B1_MARKERS=0
+  LIVE_FILES=645 LIVE_MANIFEST=23927F5A...2FC0 B1_MARKERS=1
+  RESTORE_MS=303.10 ROBOCOPY_EXIT=3 (success; files copied + extras deleted)
+  POST_FILES=644 POST_MANIFEST=010E2B67...BF18 MATCH=True B1_MARKERS=0
+
+BOUNDARY=LAB only; no production host, no /opt/eaagp, no .env.prod, no image push
+NOTE=old image is the local C1 lab tag, not the production 055be0b3 image; behavior proof is route presence/absence, not production equivalence

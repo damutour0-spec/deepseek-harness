@@ -1,0 +1,12 @@
+== healthz x3 ==
+healthz_1=200
+healthz_2=200
+healthz_3=200
+== containers ==
+deploy-governance-1|Up 18 minutes
+deploy-postgres-1|Up 5 days (healthy)
+deploy-nats-1|Up 2 weeks
+deploy-caddy-1|Up 2 weeks
+== restart counts ==
+/deploy-governance-1 restart=0 started=2026-12-09T06:00:42.828210797Z running=true
+/deploy-caddy-1 restart=0 started=2026-11-25T05:59:35.554031386Z running=true

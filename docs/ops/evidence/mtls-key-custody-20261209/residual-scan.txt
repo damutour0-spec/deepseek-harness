@@ -1,0 +1,7 @@
+== content scan: files containing PRIVATE KEY (must be empty) ==
+== name scan: *.key / *key*.pem / *mtls*.tar.gz (must be empty) ==
+== symlink scan ==
+== key/archive perms (must be 600 root:root) ==
+600 0:0 1704 /opt/eaagp/secrets/mtls/node.win.1.key
+600 0:0 3530 /opt/eaagp/secrets/mtls/node-win.1-mtls.tar.gz
+600 0:0 3272 /opt/eaagp/secrets/mtls/eaagp-ca.key

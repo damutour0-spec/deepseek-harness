@@ -15,6 +15,12 @@
 
 > **一句话结论：`CONDITIONAL` —— 有条件允许 2026-12-09 14:00 窗口。** 变更设计本体（顺序、policy 语义、handler PDP、跨租户 403、shadow 不变量、R1–R4）**成立且可执行**；但**部署包有 4 处口径错误会在窗口内直接制造假失败/假通过**（V9 期望 200、T_switch 定义、`SESSION_FETCH_FAILED` 检索、V10 理由码），且 **S0 前置（具名见证人/QA/SEC、LAB R1+R3 演练、`R` 冻结、节点包构建、探针工具预检）在本次复核时尚未闭合**。上述 C-1…C-9 必须在 **2026-12-09 13:30 +08 前**闭合并在证据包登记；任一未闭合 → **不得开窗（S0），窗口顺延**。
 
+> **⚠ 后续状态更新（2026-12-08 14:40 之后，以本块为准）**：本报告 §9.2 的“S0 三项在复核时未闭合”是 **13:30–13:45 复核时点**的结论，此后已发生：
+> - **C-5 / C-6 → CLOSED（Human-attested relay）**：Human（li）2026-12-08 14:40 转达黄国庆（`00001509`）已逐项确认 W-0…W-9 及 C-5 LAB R1/R3 证据；记 **CLOSED（Human-attested）**，**不是本人亲笔/企业微信原件**，原件待补（[`b-1-witness-signoff-sheet.md`](b-1-witness-signoff-sheet.md) §7）。
+> - **E-6 = Human override**：本窗口**豁免具名 QA/SEC 自然人签署**（接受代理复核报告 + Human 书面确认）；**不适用于生产准入，准入前必须补**，不得写成“QA/SEC 已签署”（签署单 §8）。
+> - **C-9 → PASS（企业 CA 只读连通）**：`node.win.1` 实测 200/TLSv1.3/`TLS_AES_128_GCM_SHA256`/CN `*.lcetron.com`/authorized=true（[`enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)）。
+> - 本报告**仍为代理复核**，不因上述更新变成具名 QA/SEC 签署；`NOT ADMITTED` 与生产 `NOT RUN` 项不变。状态汇总见 [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) §4。
+
 ---
 
 ## 0. 结论摘要
@@ -314,6 +320,8 @@ SELECT id, resource, action, data_scope, effect FROM policy
 ## 8. 必须由见证人 / QA 签署的项
 
 > 双人规则：执行人 + 见证人；见证人独立执行只读命令核对；QA 独立复算；SEC 出书面口径。**本文件不代签。**
+>
+> **2026-12-08 14:40 后续**：C-5/C-6 已按 Human-attested relay 记 CLOSED（非亲笔，原件待补）；具名 QA/SEC 由 **E-6** 本窗口豁免（准入前必须补）。本表 W-0…W-9 / QA / SEC 的**编号与判据**仍是窗口内签署的权威清单，不因 E-6 而删除；窗口内见证按部署包 §12.3 / 本表继续执行。
 
 | ID | 签署人 | 内容（期望） | 证据 |
 |---|---|---|---|
@@ -346,7 +354,7 @@ SELECT id, resource, action, data_scope, effect FROM policy
 
 ### 9.2 为什么是 CONDITIONAL 而不是 SIGNED / REFUSED
 
-- **不是 SIGNED**：S0 三项（具名见证人/QA/SEC、LAB 回滚演练、`R` 冻结）在本次复核时**确定未闭合**；且 V9/V10/`T_switch`/日志判据四处口径错误会在窗口内制造假失败或假通过。
+- **不是 SIGNED**：S0 三项（具名见证人/QA/SEC、LAB 回滚演练、`R` 冻结）在本次复核时**确定未闭合**（**复核时点结论**；2026-12-08 14:40 后 C-5/C-6 已按 Human-attested relay 记 CLOSED、E-6 豁免本窗口具名 QA/SEC，见文首“后续状态更新”）；且 V9/V10/`T_switch`/日志判据四处口径错误会在窗口内制造假失败或假通过。
 - **不是 REFUSED**：变更设计本身正确（policy 语义、幂等、handler PDP、跨租户、回滚层次、停止点均成立），错误全在**文档/判据/演练**层，12-09 上午可全部修正，**不需要改生产代码**；拒绝会延误一个已具备条件的窗口。
 - 判定口径与仓库既有做法一致：SEC 把「**变更设计正确性**」（PASS）与「**可开窗性**」（CONDITIONAL，依赖前置闭合）分开。
 

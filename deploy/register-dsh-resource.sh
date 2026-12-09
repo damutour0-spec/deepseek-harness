@@ -4,9 +4,9 @@
 set -u
 BASE=https://caddy:4433
 TOKEN=enr.edf347fc06c2e23489015c750e875ab3
-CERT_B64=$(base64 -w0 /opt/eaagp/deploy/mtls/node.win.1.pem)
-KEY_B64=$(base64 -w0 /opt/eaagp/deploy/mtls/node.win.1.key)
-CA_B64=$(base64 -w0 /opt/eaagp/deploy/mtls/server-ca.pem)
+CERT_B64=$(base64 -w0 /opt/eaagp/secrets/mtls/node.win.1.pem)
+KEY_B64=$(base64 -w0 /opt/eaagp/secrets/mtls/node.win.1.key)
+CA_B64=$(base64 -w0 /opt/eaagp/secrets/mtls/server-ca.pem)
 
 docker exec -e BASE="$BASE" -e TOKEN="$TOKEN" -e CERT_B64="$CERT_B64" -e KEY_B64="$KEY_B64" -e CA_B64="$CA_B64" \
   deploy-governance-1 node -e '

@@ -1,0 +1,19 @@
+# C-7 冻结复算：R=0235596 archive/tree/SQL — 2026-12-08 14:25:54 +08:00
+
+$ git rev-parse 0235596:governance
+6a875d6d164d2b19b5eb442314f9906767423181
+$ git rev-parse HEAD:governance
+6a875d6d164d2b19b5eb442314f9906767423181
+$ git merge-base --is-ancestor 0235596 HEAD; "exit=$LASTEXITCODE  # 1 = R 不是当前工作分支 HEAD 的祖先（拓扑分叉）"
+exit=1  # 1 = R 不是当前工作分支 HEAD 的祖先（拓扑分叉）
+$ git archive --format=tar -o .tmp/governance-R-recheck.tar 0235596 governance
+archive_sha256=bfeea409010d3228a789127108062e1fe9e7ba1f91cce3f6caa48f7b97b62f04
+archive_bytes=10280960
+expect_sha256=bfeea409010d3228a789127108062e1fe9e7ba1f91cce3f6caa48f7b97b62f04
+expect_bytes=10280960
+MATCH=True
+
+$ sha256sum-equivalent: (Get-FileHash deploy/b-1-apply-policy.sql -Algorithm SHA256)
+
+sql_sha256=ba4b2dd82f1d32539e4da554acaac34bdbb2a3555ac459528366bb2dd497dd29
+expect_sql_sha256=ba4b2dd82f1d32539e4da554acaac34bdbb2a3555ac459528366bb2dd497dd29
