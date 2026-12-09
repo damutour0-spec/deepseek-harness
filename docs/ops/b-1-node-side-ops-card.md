@@ -1,0 +1,254 @@
+# B-1 节点侧 Ops 一页卡（N1–N7）
+
+- 任务：`B-1-DEPLOY-20261208-01` 的**节点段**；治理面 G1–G7 / policy / 决策查询由治理面 Ops 负责。
+- 执行位置：**`node.win.1` 本机**，管理员 PowerShell。**节点私钥只允许在节点本机**；**严禁**在治理面主机 `/opt/eaagp/deploy/mtls/` 使用 `node.win.1.key` 代节点身份做任何步骤/探针。
+- 前置：治理面已通知 **G7 403、policy apply 后置 PASS、V4 200/PERMIT**；未收到 → **不要开始 N1**。
+- 发布物：`eaagp-node-pkg-1.0.0-p1-25-b1.zip`，sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`，**207,318 B**；`MANIFEST.package.version=1.0.0-p1-25-b1`。
+- 本卡**不代签**：见证人 W-1…W-7、QA/SEC 签署由对应人员完成；节点侧 Ops 只回传事实证据。
+
+## 0. 开窗变量（先填再执行）
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$E        = 'C:\eaagp\evidence\b-1-<window>'       # 节点本机证据目录
+$zipUrl   = 'https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip'
+$zipSha   = 'da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb'
+$zipSize  = 207318
+$pkgDir   = 'C:\eaagp\nodepkg-1.0.0-p1-25-b1'
+New-Item -ItemType Directory -Force $E | Out-Null
+```
+
+## N1 下载 + 校验
+
+```powershell
+$zip = Join-Path $E 'eaagp-node-pkg-1.0.0-p1-25-b1.zip'
+Invoke-WebRequest -UseBasicParsing -Uri $zipUrl -OutFile $zip
+Invoke-WebRequest -UseBasicParsing -Uri ($zipUrl -replace '\.zip$','.manifest.json') `
+  -OutFile (Join-Path $E 'eaagp-node-pkg-1.0.0-p1-25-b1.manifest.json')
+$sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+if ($sha -ne $zipSha) { throw "N1_SHA_MISMATCH=$sha" }
+if ((Get-Item $zip).Length -ne $zipSize) { throw 'N1_SIZE_MISMATCH' }
+if (Test-Path $pkgDir) { Remove-Item -Recurse -Force $pkgDir }
+Expand-Archive -Path $zip -DestinationPath $pkgDir -Force
+$m = Get-Content (Join-Path $pkgDir 'MANIFEST.json') -Raw | ConvertFrom-Json
+if ($m.package.version -ne '1.0.0-p1-25-b1') { throw "N1_MANIFEST_VERSION=$($m.package.version)" }
+$markers = @(Select-String -Path (Join-Path $pkgDir 'node-agent\session-client.mjs') -Pattern 'nodeSessions|pendingRoute').Count
+if ($markers -lt 1) { throw 'N1_B1_MARKERS=0' }
+"N1_OK zip_sha=$sha size=$((Get-Item $zip).Length) markers=$markers manifest=$($m.package.version)" |
+  Tee-Object "$E\n1-verify.txt"
+```
+
+> `node-agent/package.json` 仍是 `1.0.0-p1-24` 属已知标注差异（构建用 `--version` 覆盖包版本）；**不要**拿它当失败判据。`verify-node-pkg` 15/15 已在构建机 C-8 完成，节点侧不重复跑。
+
+## N2 停 resident（按实际任务名，不假定只有 System）
+
+```powershell
+$tasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' })
+$tasks | Select-Object TaskName,State | Tee-Object "$E\n2-tasks-before.txt"
+$active = @($tasks | Where-Object { $_.State -in @('Running','Ready') })
+if ($active.Count -ne 1) { throw "N2_ACTIVE_TASK_COUNT=$($active.Count) -> STOP and report" }
+$taskName = $active[0].TaskName
+"TASK_NAME=$taskName" | Tee-Object "$E\n2-task-name.txt"
+Stop-ScheduledTask -TaskName $taskName
+Start-Sleep -Seconds 5
+$procs = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -match 'resident\.mjs|node-agent\.mjs' })
+$procs | Select-Object ProcessId | Tee-Object "$E\n2-procs-after-stop.txt"
+if ($procs.Count -gt 0) {
+  $procs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  Start-Sleep -Seconds 3
+  $still = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+    Where-Object { $_.CommandLine -match 'resident\.mjs|node-agent\.mjs' })
+  if ($still.Count -gt 0) { throw "N2_PROCESSES_REMAIN=$($still.Count)" }
+}
+```
+
+## N3 备份（留本机；`resident.env` 内容不进证据/聊天）
+
+```powershell
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$bk = "C:\eaagp\backups\b1-node-$stamp"
+New-Item -ItemType Directory -Force $bk | Out-Null
+Copy-Item -Recurse -Force C:\eaagp\node-agent (Join-Path $bk 'node-agent')
+Copy-Item -Recurse -Force C:\eaagp\bundles   (Join-Path $bk 'bundles')
+Copy-Item C:\eaagp\node-agent\config.env     (Join-Path $bk 'config.env')
+# 若 P0 已记录实际路径，先用该值覆盖 $cfg；下面只是 Machine 级推导
+$cfg = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')
+if (-not $cfg) { $cfg = 'C:\eaagp\node-agent\resident.env' }
+"RESIDENT_CONFIG=$cfg" | Tee-Object (Join-Path $bk 'resident-config-path.txt')
+if (Test-Path $cfg) {
+  Copy-Item $cfg (Join-Path $bk 'resident.env')
+  (Get-FileHash $cfg -Algorithm SHA256).Hash | Tee-Object (Join-Path $bk 'resident-config.sha256')
+}
+$bk | Tee-Object "$E\n3-backup-path.txt"
+Get-ChildItem $bk | Select-Object Name,Length | Tee-Object "$E\n3-backup-list.txt"
+```
+
+## N4 解包 + 复制（保留 `config.env` / `resident.env`）
+
+```powershell
+$cfgBefore = if (Test-Path C:\eaagp\node-agent\config.env) { (Get-FileHash C:\eaagp\node-agent\config.env -Algorithm SHA256).Hash } else { 'MISSING' }
+$resBefore = if (Test-Path $cfg) { (Get-FileHash $cfg -Algorithm SHA256).Hash } else { 'MISSING' }
+Copy-Item -Force "$pkgDir\node-agent\*" C:\eaagp\node-agent
+Copy-Item -Recurse -Force "$pkgDir\bundles\*" C:\eaagp\bundles
+$cfgAfter = if (Test-Path C:\eaagp\node-agent\config.env) { (Get-FileHash C:\eaagp\node-agent\config.env -Algorithm SHA256).Hash } else { 'MISSING' }
+$resAfter = if (Test-Path $cfg) { (Get-FileHash $cfg -Algorithm SHA256).Hash } else { 'MISSING' }
+if ($cfgBefore -ne $cfgAfter -or $resBefore -ne $resAfter) { throw 'N4_CONFIG_CHANGED_BY_COPY' }
+"N4_OK config_sha=$cfgAfter resident_sha=$resAfter" | Tee-Object "$E\n4-copy.txt"
+```
+
+## N5 写 `SESSION_PENDING_ROUTE=nodes`
+
+```powershell
+if (-not (Test-Path $cfg)) { throw "N5_RESIDENT_CONFIG_NOT_FOUND=$cfg" }
+Copy-Item $cfg "$cfg.b1-$stamp"
+$lines = @(Get-Content $cfg)
+if ($lines -match '^SESSION_PENDING_ROUTE=') {
+  $lines = @($lines | ForEach-Object { $_ -replace '^SESSION_PENDING_ROUTE=.*$', 'SESSION_PENDING_ROUTE=nodes' })
+} else {
+  $lines += 'SESSION_PENDING_ROUTE=nodes'
+}
+# 必须 UTF-8 no BOM：resident.mjs 的 parseEnvText 不剥 BOM
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($cfg, (($lines -join "`r`n") + "`r`n"), $utf8NoBom)
+$routeHits = @(Select-String -Path $cfg -Pattern '^SESSION_PENDING_ROUTE=')
+if ($routeHits.Count -ne 1 -or $routeHits[0].Line -ne 'SESSION_PENDING_ROUTE=nodes') { throw 'N5_ROUTE_INVALID' }
+$nodeHit = @(Select-String -Path $cfg -Pattern '^NODE_ID=')
+if ($nodeHit.Count -ne 1 -or $nodeHit[0].Line -ne 'NODE_ID=node.win.1') { throw 'N5_NODE_ID_MISMATCH' }
+"N5_OK cfg=$cfg route=$($routeHits[0].Line) node=$($nodeHit[0].Line)" | Tee-Object "$E\n5-config.txt"
+```
+
+> 只改 supervisor **实际加载**的那份配置（`RESIDENT_CONFIG`）。`config.env` 仅在变量未设置时补充；改错文件会导致变量不生效。若 P0 证明 `SESSION_PENDING_ROUTE` 只由 `config.env` 提供，则把 `$cfg` 指向它，并在 `n5-config.txt` 记录实际路径。
+
+## N6 启动 + 记录 `N6_START_UTC`
+
+```powershell
+Start-ScheduledTask -TaskName $taskName
+$n6 = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+"N6_START_UTC=$n6" | Tee-Object "$E\n6-start.txt"
+Start-Sleep -Seconds 20
+Get-ScheduledTask -TaskName $taskName | Select-Object TaskName,State | Tee-Object "$E\n6-task.txt"
+$log = 'C:\eaagp\logs\resident.log'
+if (-not (Test-Path $log)) {
+  $log = (Get-ChildItem 'C:\eaagp' -Recurse -Filter 'resident*.log' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+}
+if (-not $log) { throw 'N6_LOG_NOT_FOUND' }
+"LOG=$log" | Tee-Object "$E\n6-log-path.txt"
+$bad = @(Get-Content $log -Tail 200 |
+  Select-String -Pattern '会话清单拉取失败|list pending sessions failed|RIT unavailable|RIT config error|digest mismatch')
+$bad | Tee-Object "$E\n6-log-errors.txt"
+if ($bad.Count -gt 0) { throw "N6_LOG_ERRORS=$($bad.Count)" }
+```
+
+## N7 节点侧 200（PERMIT 由治理面 DB 确认）
+
+```powershell
+$getEnv = { param($f,$k) $line = (Select-String -Path $f -Pattern "^$k=" | Select-Object -First 1); if ($line) { $line.Line.Substring($k.Length + 1) } else { $null } }
+$cert = & $getEnv $cfg 'MTLS_CLIENT_CERT_FILE'; if (-not $cert) { $cert = 'C:\eaagp\secrets\node.crt' }
+$key  = & $getEnv $cfg 'MTLS_CLIENT_KEY_FILE';  if (-not $key)  { $key  = 'C:\eaagp\secrets\node.key' }
+$ca   = & $getEnv $cfg 'MTLS_CA_FILE';          if (-not $ca)   { $ca   = 'C:\eaagp\secrets\ca.crt' }
+if (-not (Test-Path $cert) -or -not (Test-Path $key) -or -not (Test-Path $ca)) { throw 'N7_MTLS_FILES_MISSING' }
+$uri = 'https://eaagp.lcetron.com:4433/api/v1/nodes/node.win.1/sessions?resourceId=dshres.tenant-a.node.win.1.dsh.win.1&status=MANIFEST_READY'
+$js = @'
+const fs=require('fs'),https=require('https');
+const [cert,key,ca,url]=process.argv.slice(1);
+const u=new URL(url);
+const req=https.request({host:u.hostname,port:u.port||4433,path:u.pathname+u.search,method:'GET',
+  cert:fs.readFileSync(cert),key:fs.readFileSync(key),ca:fs.readFileSync(ca),rejectUnauthorized:true},r=>{
+  let b='';r.on('data',d=>b+=d);r.on('end',()=>{
+    let items=null;try{items=(JSON.parse(b).items||[]).length}catch{}
+    console.log('NODE_ROUTE_HTTP='+r.statusCode);
+    console.log('REQUEST_ID='+(r.headers['x-request-id']||r.headers['request-id']||''));
+    console.log('ITEMS='+items);
+    process.exit(r.statusCode===200?0:1);
+  });
+});
+req.on('error',e=>{console.error('NODE_ROUTE_ERR='+e.code);process.exit(2)});req.end();
+'@
+& 'C:\Program Files\nodejs\node.exe' -e $js $cert $key $ca $uri 2>&1 | Tee-Object "$E\n7-local-probe.txt"
+$rc = $LASTEXITCODE
+"EXIT=$rc" | Tee-Object -Append "$E\n7-local-probe.txt"
+if ($rc -ne 0) { throw "N7_LOCAL_HTTP_FAIL=$rc" }
+"N7_LOCAL_OK at=$([DateTime]::UtcNow.ToString('o')) PERMIT=PENDING_GOVERNANCE" | Tee-Object "$E\n7-local-probe-summary.txt"
+```
+
+> 节点侧只能证明**本机 mTLS 200 + items**；`PERMIT / EXPLICIT_ALLOW`、5 分钟 ≥10 次、legacy 新行 0、`T_switch` 必须由治理面 Ops 从 `authorization_decisions` 查询后回填。**不要在节点证据里写“PERMIT”或“已验收”。**
+
+## 验收（缺一不可）
+
+| # | 判据 | 证据 |
+|---|---|---|
+| N1 | zip sha256/大小/manifest 版本/B-1 标记全部符合 | `n1-verify.txt` |
+| N2 | 实际任务名已记录；停后无 `resident.mjs`/`node-agent.mjs` 进程 | `n2-task-name.txt`、`n2-procs-after-stop.txt` |
+| N3 | `node-agent`、`bundles`、`config.env`、实际 `resident.env` 已备份 | `n3-backup-*` |
+| N4 | `config.env` / `resident.env` 复制前后 sha 不变 | `n4-copy.txt` |
+| N5 | `SESSION_PENDING_ROUTE=nodes` 恰 1 行；`NODE_ID=node.win.1`；UTF-8 no BOM | `n5-config.txt` |
+| N6 | 任务 Running；日志无 `会话清单拉取失败` / `list pending sessions failed` / RIT/digest 错误；`N6_START_UTC` 已记录 | `n6-*` |
+| N7 | 节点本机 `NODE_ROUTE_HTTP=200`、有 `REQUEST_ID`；治理面回填 `PERMIT` 后才算切换完成 | `n7-local-probe*.txt` + 治理面决策 |
+
+**回传治理面的证据**（只回传脱敏文本，不回传私钥/证书/`resident.env` 全文）：
+
+```powershell
+Get-ChildItem $E -Recurse -File | Select-Object FullName,Length
+Get-ChildItem $E -Recurse -File | Get-FileHash -Algorithm SHA256 |
+  ForEach-Object { "$($_.Hash.ToLower())  $($_.Path)" } | Set-Content "$E\SHA256SUMS.txt" -Encoding ascii
+```
+
+## 回滚 R1（节点侧；治理面先确认/批准）
+
+```powershell
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+# 任务名优先用 n2-task-name.txt；没有则按 Running/Ready 的唯一 MfgDshNodeAgent* 判定
+$taskName = $null
+if (Test-Path "$E\n2-task-name.txt") {
+  $taskName = ((Get-Content "$E\n2-task-name.txt" -Raw) -replace '^TASK_NAME=','').Trim()
+}
+if (-not $taskName) {
+  $active = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' -and $_.State -in @('Running','Ready') })
+  if ($active.Count -eq 1) { $taskName = $active[0].TaskName }
+}
+if (-not $taskName) { throw 'R1_TASK_NAME_UNRESOLVED' }
+Stop-ScheduledTask -TaskName $taskName
+Start-Sleep -Seconds 3
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -match 'resident\.mjs|node-agent\.mjs' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+
+$bk = "C:\eaagp\backups\b1-node-$stamp"
+New-Item -ItemType Directory -Force $bk | Out-Null
+$candidates = @()
+$cfgPath = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')
+if ($cfgPath) { $candidates += $cfgPath }
+$candidates += @('C:\eaagp\node-agent\resident.env','C:\eaagp\node-agent\config.env')
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+foreach ($f in ($candidates | Select-Object -Unique)) {
+  if (-not (Test-Path $f)) { continue }
+  if (-not (Select-String -Path $f -Pattern '^SESSION_PENDING_ROUTE=' -Quiet)) { continue }
+  Copy-Item $f (Join-Path $bk ((Split-Path $f -Leaf) + '.b1'))
+  $kept = @((Get-Content $f) | Where-Object { $_ -notmatch '^SESSION_PENDING_ROUTE=' })
+  [System.IO.File]::WriteAllText($f, (($kept -join "`r`n") + "`r`n"), $utf8NoBom)
+  "REMOVED=$f"
+}
+Start-ScheduledTask -TaskName $taskName
+Start-Sleep -Seconds 20
+Get-Content 'C:\eaagp\logs\resident.log' -Tail 30
+```
+
+- 验证：`SESSION_PENDING_ROUTE` 行已消失；节点日志不再出现 `会话清单拉取失败`；治理面看到 `mkt.session.list` 恢复 200/轮询、`mkt.session.node.list` 不再新增。
+- 如包级回滚：解包前备份的 `node-agent`/`bundles` 恢复（先停任务），再启动；**不要**覆盖 `config.env`/`resident.env`。
+- 回滚后立即通知治理面 Ops 与见证人；治理面按部署包 §11 决定是否 R2（删 policy）/R3（回镜像）。
+
+## 禁止事项
+
+1. 不把 `node.win.1.key`、`resident.env`、任何 token 复制到治理面主机、聊天、工单或证据包。
+2. 不在治理面主机 `/opt/eaagp/deploy/mtls/` 用节点私钥跑 V3/V4/V6/V7 或任何“代节点”步骤。
+3. 不改 `AUTHZ_PEP_MODE`、不改治理面 env/compose、不写 DB policy、不删除审计。
+4. 不把 `node-agent/package.json` 的 `1.0.0-p1-24` 当失败判据；发布物身份以 zip sha + `MANIFEST.package.version` + B-1 标记为准。
+5. 不代签 W-1…W-7 / QA / SEC；节点侧只回传事实证据。
+
+## 参考
+
+- 部署包 §5.0（F-13 A）、§7（G1 时间门禁）、§8.1（N1–N7 完整命令）、§9（V9 双分支）、§11（R1–R3）
+- [`b-1-deployment-evidence-20261209.md`](b-1-deployment-evidence-20261209.md)（上一窗口 ABORTED @ S4；节点段 NOT RUN）
+- [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)（私钥驻留治理面主机的风险与处置选项）

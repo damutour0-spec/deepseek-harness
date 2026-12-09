@@ -1,11 +1,12 @@
 # B-1 部署包：节点会话发现专用路由 + 节点 policy + 节点切换
 
 - 变更编号：**`B-1-DEPLOY-20261208-01`**
-- 文档状态：**`PREPARED / NOT RUN`（只准备，不执行）**
-- 日期：2026-12-08（Asia/Shanghai）
+- 文档状态：**`PREPARED v2 / NOT RUN`（只准备，不执行）**
+- 日期：2026-12-08（初版）/ **2026-12-09（v2 修订）**（Asia/Shanghai）
 - 代码基线：`9cdcdf0`（B-1 修复）+ **F1–F3（`c96a532`）**，均已合入 `origin/integration/eaagp-20261207`（**候选 `R` = `0235596`**，窗口前冻结）
-- 关联：[B-1 问题登记](b-1-get-sessions-pdp-issue.md)、[B-1 修复实现](b-1-fix-implementation.md)、[C1 AC7 负向矩阵](c1-ac7-negative-matrix.md)、[C1 Enforce 变更单](c1-enforce-change-record-20261208.md)、[B-1 部署前 SEC+QA 独立复核（CONDITIONAL）](sec-qa-b-1-deploy-review.md)
-- 交付物：本文件 + [`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql) + [`deploy/b-1-policy-selftest.mjs`](../../deploy/b-1-policy-selftest.mjs)（复跑脚本）+ [`policy SQL 自测证据`](evidence/b-1-policy-sql-20261208/README.md)
+- **v2 修订摘要（2026-12-09）**：① **F-13 采用 Human 裁定 A**——把既有 `policy#13`（`knowledge.retrieve` / `tenant-a` / allow）登记为**已知基线**，检查限定在 **`market-session:*` / `mkt.session.read`** 语义域，并**前移到 P0 之前（S0）**；② **V9 期望改为双分支**——无 `resourceId` = **400 `SES_RESOURCE_REQUIRED`**，有 `resourceId` = **403 `NODE_IDENTITY_REQUIRED`**；③ **G1 严格 14:00 后启动**并记录实际时间，提前即 **STOP（S0）**；④ **F-8 净源说明修正**——`.bak-*` 是 **git 跟踪的发布源**，不是待删除残留；⑤ 新增**节点侧 Ops 执行段（N1–N7）**，明确**不得在治理面主机使用 node 私钥**。上一窗口（2026-12-09）**ABORTED @ S4 / R3 已回滚**，见 [执行证据](b-1-deployment-evidence-20261209.md)。
+- 关联：[B-1 问题登记](b-1-get-sessions-pdp-issue.md)、[B-1 修复实现](b-1-fix-implementation.md)、[C1 AC7 负向矩阵](c1-ac7-negative-matrix.md)、[C1 Enforce 变更单](c1-enforce-change-record-20261208.md)、[B-1 部署前 SEC+QA 独立复核（CONDITIONAL）](sec-qa-b-1-deploy-review.md)、[2026-12-09 执行证据（ABORTED @ S4）](b-1-deployment-evidence-20261209.md)、[节点侧 Ops 一页卡](b-1-node-side-ops-card.md)、[mTLS 私钥保管复核](mtls-private-key-custody-review.md)
+- 交付物：本文件 + [`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql) + [`deploy/b-1-policy-selftest.mjs`](../../deploy/b-1-policy-selftest.mjs)（复跑脚本）+ [`policy SQL 自测证据`](evidence/b-1-policy-sql-20261208/README.md) + [`节点侧 Ops 一页卡`](b-1-node-side-ops-card.md)
 
 > **一句话：本包把 B-1 变成一次可回滚的“治理面加路由 → 单行 policy → 节点切发现路由”的变更；执行顺序、停止点、回滚与 24h 验证矩阵已固定，但本次只准备，未执行任何 SQL、未改 env/compose、未重启、未部署、未在治理面或节点制造请求。**
 >
@@ -21,6 +22,7 @@
 | F1–F3 修复 | **已合入 integration（`c96a532`）** | 来自 [C1 AC7 负向矩阵](c1-ac7-negative-matrix.md) §4 的 F1/F2/F3；已修复并 LAB 回归 **14/14 PASS / 0 KNOWN_GAP**（`c1-ac7-negative-matrix.md` §8）；`origin/integration/eaagp-20261207` tip `0235596` 已同时包含 `9cdcdf0` + `c96a532`（候选 `R`，窗口前冻结） |
 | 治理面镜像 | **NOT BUILT** | 生产当前镜像 `sha256:055be0b3…4ac46`；本包未构建、未 push、未部署 |
 | policy 行 | **NOT APPLIED** | 未写 DB；SQL 仅在本地 embedded PostgreSQL 做过 13/13 自测（§6.4） |
+| **policy 基线（F-13 A）** | **`policy#13` 已登记为已知基线** | 生产 `policy` 表恰 **1 行**：`id=13 / node.win.1 / knowledge:knowledge.mfg-quality@1.0.0 / knowledge.retrieve / tenant-a / allow`（2026-12-09 `pre/policy-before.tsv` 实测）；B-1 目标行 **0**；该行自 P1-C1 起既有，**不修改、不删除、不纳入本窗口的“其他 allow”门禁** |
 | 节点包 p1-25 | **BUILT / PUBLISHED（C-8）** | 已构建 `1.0.0-p1-25-b1`（sha256 `da353ff1…67ccb`，207,318 B）并发布到 `/tools/`（HTTP 200）；**未升级节点**（生产仍 `1.0.0-p1-24`）；证据 [`evidence/b-1-node-pkg-20261208/`](evidence/b-1-node-pkg-20261208/README.md) |
 | 节点切换 | **NOT RUN** | 未改 `C:\eaagp\node-agent\config.env`、未重启 resident |
 | `AUTHZ_PEP_MODE` | **未设（shadow）** | 本包**不设置、不修改**；新路由仍以 handler 级 PDP 执行授权 |
@@ -121,7 +123,11 @@ sha256sum /tmp/governance-R.tar
 test -s /tmp/gov-b1/governance/Dockerfile
 
 # 3) 用净源覆盖部署源码目录（F-8：必须 --delete）
-#    .env.prod / compose 在 /opt/eaagp/deploy，不在 governance/ 下，--delete 不会碰它们
+#    R 的 governance/ 下有 88 个 *.bak-* 文件是 git 跟踪的发布源内容
+#    （git ls-tree -r 0235596 governance 可见），会随 archive 进入 /tmp/gov-b1/governance；
+#    rsync --delete 会保留它们，正确结果是“部署目录 = archive 逐字节一致”，不是“把 .bak 删掉”。
+#    --delete 只删除部署目录中不在 archive 里的历史未跟踪残留；
+#    .env.prod / compose 在 /opt/eaagp/deploy，不在 governance/ 下，--delete 不会碰它们。
 rsync -a --delete /tmp/gov-b1/governance/ /opt/eaagp/governance/
 
 # 3b) 净源校验：部署目录必须与归档逐字节一致（空 diff 才继续）
@@ -150,7 +156,11 @@ docker run --rm --entrypoint sh eaagp-governance:b1-<short> -c '
 ```
 
 - 期望：每条 grep ≥ 1，末行 `B1_DIST_MARKERS_OK`；任一失败 → STOP（S2）。
-- **F-8（构建净源，必须执行）**：`/opt/eaagp/governance` 长期存在 `Dockerfile.bak-*`、`README.md.bak-*`、`package.json.bak-*` 等历史文件（2026-12-08 只读查看确认）；`cp -a` 叠放会让这些残留进入构建上下文并被 `COPY src ./src` 带入 tsc，违背 G0-6「净源」与 AP-1 教训。步骤 3 因此改为 **`rsync -a --delete`**（只作用于 `governance/`；`.env.prod`/compose 在 `deploy/`，不受影响；源码已备份 `pre/governance-src`），并以步骤 3b 的 `diff -r` 空差异作为继续构建的硬条件；`diff` 非空或缺少 `GOV_SOURCE_CLEAN` → **STOP（S2）**。
+- **F-8（构建净源，必须执行；2026-12-09 v2 修正）**：`governance/` 下的 `.bak-*`（`Dockerfile.bak-*`、`README.md.bak-*`、`package.json.bak-*`、`src/*.ts.bak-*` 等）**不是部署目录残留，而是 git 跟踪的发布源内容**：`git ls-tree -r 0235596 governance` 可列出 **88 个** `*.bak-*`，`git archive R governance` 会把它们一并带入净源（2026-12-09 证据 D-6 曾记 11 个，本次以全量 `git ls-tree` 复核为 88 个）。因此：
+  - **净源 = `git archive` 的逐字节内容**，其中包含 `.bak-*` 是正确的；不能用“目录里没有 `.bak`”来判定净源。
+  - `.bak-*` 不参与 `tsc`：文件名以 `.bak-*` 结尾，不匹配 `src/**/*.ts` 的编译入口；`COPY src ./src` 会把它们带入镜像上下文，但不改变编译结果。
+  - 步骤 3 仍必须用 **`rsync -a --delete`**（只作用于 `governance/`；`.env.prod`/compose 在 `deploy/`，不受影响；源码已备份 `pre/governance-src`）：其作用是删除部署目录中**不在 archive 里的未跟踪残留**（例如旧的 `dist/`、上次构建产物），使 `diff -r` 能为空。
+  - 以步骤 3b 的 `diff -r` 空差异作为继续构建的硬条件；`diff` 非空或缺少 `GOV_SOURCE_CLEAN` → **STOP（S2）**。不得为了让 `diff` 为空而手工删除 archive 内的 `.bak-*`。
 - **可追溯性缺口（记录，不阻断）**：镜像无 `org.opencontainers.image.revision` label；以“归档 sha256 + `governance/` tree + 构建日志 + dist 标记”补偿。本窗口不改 Dockerfile。
 - 生产镜像 digest 由主机构建产生；**不要**用本地构建的 digest 冒充生产镜像。
 
@@ -188,9 +198,10 @@ $node = 'C:\Program Files\nodejs\node.exe'
 | 节点 | `node.win.1` registered/enrolled、tenant-a、证书指纹 `C3:2B:…:6A`；`dsh.win.1` ready；节点包 `1.0.0-p1-24` |
 | 资源 | `dshres.tenant-a.node.win.1.dsh.win.1`，attestation VALID |
 | RIT | 最近签发 PERMIT；scope 含 `mkt.session.read`；TTL 1800s |
+| **policy 基线（F-13 A）** | **恰 1 行 `policy#13`**：`node.win.1 / knowledge:knowledge.mfg-quality@1.0.0 / knowledge.retrieve / tenant-a / allow`；B-1 目标行 **0**；`mkt.session.read` 的 allow **0**；`market:*` / `*` 资源 **0** |
 | 历史 B-1 噪音 | `mkt.session.list` 自 2026-11-19 累计 DENY 48,325（T0 值），**保留不删** |
 
-> 任何一项与上表不符（尤其是 `.env.prod` 多/少行、镜像已变、迁移 ≠ 70、`AUTHZ_PEP_MODE` 出现）→ STOP（S0），先查明再开窗。
+> 任何一项与上表不符（尤其是 `.env.prod` 多/少行、镜像已变、迁移 ≠ 70、`AUTHZ_PEP_MODE` 出现、`policy#13` 被改动）→ STOP（S0），先查明再开窗。
 
 ---
 
@@ -209,7 +220,7 @@ $node = 'C:\Program Files\nodejs\node.exe'
 
 ### 3.2 强制顺序（不可交换）
 
-1. **G0 门禁**（§2.2）→ 2. **B0 备份**（§4）→ 3. **P0 只读基线**（§5）
+0. **F-13 开窗前置检查**（§5.0；**必须在 P0 之前**，非 0 → **S0 不开窗**）→ 1. **G0 门禁**（§2.2）→ 2. **B0 备份**（§4）→ 3. **P0 只读基线**（§5）
 4. **治理面部署**（§7；此步只加路由，节点仍在 legacy，shadow 下行为不变）
 5. **无 policy 探针 403**（§9 V3）→ **policy apply + 后置检查**（§6）→ **200/PERMIT 探针**（V4）
 6. **负向探针**：human 新路由（V5）、跨节点（V6）、跨租户（V7），以及 legacy 兼容探针（V9/V10）
@@ -217,6 +228,8 @@ $node = 'C:\Program Files\nodejs\node.exe'
 8. **24h 观测**（§10，从 `T_switch` 起算）→ 签署收窗
 
 > **顺序与 `T_switch` 的关系（F-3）**：步骤 5 的 V4 是**人工证书探针**，它产生的 `PERMIT` **不是** `T_switch`；步骤 6 的全部探针（V5–V7、V9–V10）都在节点切换**之前**完成。`T_switch` 唯一取值为**步骤 7 完成（N6 启动 resident）之后、节点自身 15s 轮询产生的首个 `mkt.session.node.list` `PERMIT`**，定义见 §10。
+
+> **F-13 前移（2026-12-09 v2）**：F-13 检查必须在 **P0 之前**执行并作为 **S0 开窗硬门禁**；非 0 行 → 当场停止，**不得**像 2026-12-09 窗口那样先完成 G1–G6 再在 §6.3 才命中（D-2 流程缺陷）。`policy#13` 已登记为已知基线，不参与本门禁。
 
 **为什么 policy 必须在节点切换之前**：节点一旦走新路由，没有 policy 就立即 403，发现链路中断；反过来，先加 policy、节点仍走 legacy 时 policy 不生效（legacy 按 human 主体登记），对现有行为无影响，是安全的“先备后切”。
 
@@ -328,6 +341,59 @@ cd /opt/eaagp/deploy && sha256sum -c "$E/pre/env-compose.sha256"
 
 ## 5. P0 变更前只读基线
 
+### 5.0 F-13 开窗前置检查（**P0 之前；非 0 → S0 不开窗**）
+
+> **Human 裁定（2026-12-09）：F-13 选 A。** `policy#13`（`knowledge.retrieve`）是自 P1-C1 起的既有基线，**登记为已知基线**，不视为“目标节点上的其他 allow”；F-13 的检查范围**限定在 `market-session:*` / `mkt.session.read` 语义域**。本节必须在 **P0 之前**执行；任何一条不符合 → **S0，停止开窗**，不得先部署再检查（2026-12-09 窗口 D-2 的教训）。
+
+**执行位置**：治理面主机 `cocomao@10.0.6.185`，只读 `SELECT`；证据写入 `$E/pre/`（`E=/opt/eaagp/evidence/b-1-<window>`）。以下查询在任何写操作（B0 备份除外）之前执行。
+
+```sql
+-- F-13-A1：登记 policy#13 已知基线（期望恰 1 行，字段逐项一致）
+SELECT id, subject, resource, action, COALESCE(data_scope,'<NULL>') AS data_scope, effect
+  FROM policy
+ WHERE id = 13;
+-- 期望：13 | node.win.1 | knowledge:knowledge.mfg-quality@1.0.0 | knowledge.retrieve | tenant-a | allow
+-- 若不存在、字段不符、或有第二行同 id → STOP（S0），先查历史变更
+
+-- F-13-A2：B-1 目标行必须为 0（首次开窗；重跑窗口允许恰 1 行，按 §6.2 幂等）
+SELECT count(*) AS target_rows
+  FROM policy
+ WHERE subject='node.win.1'
+   AND resource='market-session:*'
+   AND action='mkt.session.read';
+-- 期望：0（首次）；非 0 且不是“恰 1 行精确 allow” → STOP（S0）
+
+-- F-13-A3：market-session:* / mkt.session.read 语义域内的冲突 allow（期望 0 行）
+--   - 同动作 mkt.session.read：与 SQL 文件的 v_other_allow 同口径，任何资源的 allow 都检查；
+--   - 动作通配 action='*'：只有能命中 B-1 请求资源 'market-session:*' 的行才算冲突
+--     （pdp.ts 的 SQL 与内置行都按 (action='*' OR action=$3) 匹配）。
+SELECT id, resource, action, COALESCE(data_scope,'<NULL>') AS data_scope, effect
+  FROM policy
+ WHERE subject='node.win.1'
+   AND effect='allow'
+   AND (
+     action='mkt.session.read'
+     OR (action='*' AND 'market-session:*' LIKE replace(resource,'*','%'))
+   )
+   AND NOT (resource='market-session:*' AND action='mkt.session.read' AND data_scope IS NULL);
+-- 期望：0 行。非 0 → STOP（S0），交 SEC 复核，不得 apply。
+-- policy#13 的 action 是 knowledge.retrieve、resource 是 knowledge:...，不在本查询范围内（A 的意图）。
+
+-- F-13-A4：记录 policy 总数，与 B0 `pre/policy-before.tsv` 对照（变化需解释）
+SELECT count(*) AS policy_total FROM policy;
+```
+
+**期望记录**（写入证据，不打印 secret）：
+
+| 文件 | 内容 | 期望 |
+|---|---|---|
+| `pre/f13-policy13-baseline.tsv` | A1 查询结果 | 恰 1 行，字段与 §0/§2.6 一致 |
+| `pre/f13-target-row-count.txt` | A2 查询结果 | `0`（首次） |
+| `pre/f13-market-session-conflicts.tsv` | A3 查询结果 | 无数据行 |
+| `pre/f13-policy-total.txt` | A4 查询结果 | 与 B0 快照一致；变化有解释 |
+
+> **门禁语义**：A1 不符 / A2 非 0（非精确行）/ A3 非 0 / A4 与 B0 变化且无法解释 → **S0，不开窗**。`policy#13` **不修改、不删除**；B-1 只允许新增 §6.1 的**一行**精确 allow。SQL 文件（`ba4b2dd8…dd29`）**不因本修订而改动**。
+
 ### 5.1 治理面
 
 ```bash
@@ -343,25 +409,31 @@ docker logs --tail 50 deploy-governance-1 2>&1 | grep -E '\[migrate\]|error' | t
 
 ### 5.2 policy 基线
 
+> F-13 的**权威门禁在 §5.0（P0 之前，S0）**；本节只做 P0 时点的复核与 SQL 同口径的前置，不再使用“任何 `action='*'` 或其他 action 的 allow 都必须为 0”的旧查询（该查询会误命中 `policy#13`，已在 v2 按 Human 裁定 A 移除）。
+
 ```sql
--- 期望 0 行：目标节点尚无 mkt.session.read allow
+-- 已登记基线：policy#13 必须仍是 §5.0 A1 记录的那一行（不修改）
+SELECT id, subject, resource, action, COALESCE(data_scope,'<NULL>') AS data_scope, effect
+  FROM policy WHERE id = 13;
+
+-- 期望 0 行（首次）：目标节点尚无 mkt.session.read allow
 SELECT count(*) FROM policy
  WHERE subject='node.win.1' AND action='mkt.session.read';
 
--- 期望 0 行：不存在任何 market:* / 更宽 allow
+-- 期望 0 行：不存在任何 market:* / * 更宽 allow（SQL 文件同口径）
 SELECT id, subject, resource, action, data_scope, effect
   FROM policy
  WHERE subject='node.win.1' AND action='mkt.session.read'
    AND effect='allow'
    AND resource IN ('market:*','*');
 
--- 期望 0 行（F-13）：目标节点不存在 action='*' 或其他 action 的 allow
--- SQL 文件的 v_other_allow/v_deny 只覆盖 action='mkt.session.read'，本查询是它的补充前置
+-- 期望 0 行：同 action 下除精确目标行外的其他 allow（SQL 文件 v_other_allow 同口径）
 SELECT id, resource, action, data_scope, effect FROM policy
- WHERE subject='node.win.1' AND (action='*' OR action<>'mkt.session.read') AND effect='allow';
+ WHERE subject='node.win.1' AND action='mkt.session.read' AND effect='allow'
+   AND NOT (resource='market-session:*' AND data_scope IS NULL);
 -- 非 0 行 → STOP（S4），交 SEC 复核，不得直接 apply
 
--- 记录现有 policy 总数（用于前后对照）
+-- 记录现有 policy 总数（用于前后对照；应与 §5.0 A4/B0 快照一致）
 SELECT count(*) FROM policy;
 ```
 
@@ -374,14 +446,15 @@ Get-Content C:\eaagp\node-agent\config.env | Select-String -Pattern '^(NODE_ID|I
 foreach ($r in @('C:\eaagp\secrets\resident.env','C:\eaagp\node-agent\resident.env')) {
   if (Test-Path $r) { "FILE=$r"; Select-String -Path $r -Pattern '^(NODE_ID|INSTANCE_ID|TENANT_ID|CONTROL_PLANE|SESSION_PENDING_ROUTE)=' | ForEach-Object { $_.Line } }
 }   # 仅非 secret 键；不得打印整文件
-Get-ScheduledTask -TaskName 'MfgDshNodeAgentSystem' | Select-Object TaskName,State
+Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' } | Select-Object TaskName,State
+# 记录实际托管 resident 的任务名到 pre/task-name.txt；不得假定只有 MfgDshNodeAgentSystem
 Get-Content C:\eaagp\logs\resident.log -Tail 30
 # F-4：日志判据必须用 resident.log 实际打印的 message；`SESSION_FETCH_FAILED` 只在错误对象 .code，日志不打印
 Get-Content C:\eaagp\logs\resident.log -Tail 200 |
   Select-String -Pattern '会话清单拉取失败|list pending sessions failed' | Measure-Object | Select-Object Count   # 期望 0
 ```
 
-期望：`NODE_ID=node.win.1`；`SESSION_PROTOCOL_ENABLED=true`；`SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1`；`SESSION_PENDING_ROUTE` 不存在（默认 legacy）；`RESIDENT_CONFIG` 实际路径已写入证据 `pre/resident-config-path.txt`；`resident.log` 无 `digest mismatch` / mTLS 错误，且 `会话清单拉取失败` / `list pending sessions failed` 计数 = 0。
+期望：`NODE_ID=node.win.1`；`SESSION_PROTOCOL_ENABLED=true`；`SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1`；`SESSION_PENDING_ROUTE` 不存在（默认 legacy）；`RESIDENT_CONFIG` 实际路径已写入证据 `pre/resident-config-path.txt`；实际托管任务名已写入 `pre/task-name.txt`；`resident.log` 无 `digest mismatch` / mTLS 错误，且 `会话清单拉取失败` / `list pending sessions failed` 计数 = 0。
 
 > **配置优先级**：`resident.env` 由 supervisor 注入为进程 env，`config.env` 只在变量“未设置”时补充。因此若 `resident.env` 已含 `SESSION_PENDING_ROUTE`，必须改 `resident.env`（改 `config.env` 不会生效）。P0 必须确认它只在 `config.env` 中设置。
 
@@ -432,7 +505,7 @@ VALUES ('node.win.1', 'market-session:*', 'mkt.session.read', NULL, 'allow');
 |---|---|
 | 事务 | 单 `BEGIN … COMMIT`；任何 `RAISE` 回滚整个事务 |
 | 并发 | `LOCK TABLE policy IN SHARE ROW EXCLUSIVE MODE`（不阻塞 PDP 的 SELECT） |
-| 前置 | `policy`/`node` 表存在；`node.win.1` 已登记且 tenant-a；**同 action（`mkt.session.read`）下无其他 allow**、无 deny、无重复精确行；`action='*'` 或其他 action 的 node allow 由 §5.2/§6.3 的显式前置查询覆盖（期望 0 行） |
+| 前置 | `policy`/`node` 表存在；`node.win.1` 已登记且 tenant-a；**同 action（`mkt.session.read`）下无其他 allow**、无 deny、无重复精确行。**F-13-A**：`market-session:*` / `mkt.session.read` 域内的冲突 allow 已由 **§5.0 A3** 在 P0 前检查（含 `action='*'`，期望 0 行）；`policy#13` 是已知基线、不参与该检查。SQL 文件本身不改（sha256 `ba4b2dd8…dd29`） |
 | 写入 | `INSERT … WHERE NOT EXISTS`，最多 1 行 |
 | 后置 | 精确行 = 1、`data_scope IS NULL`、无 `market:*`、无其他 allow/deny；失败回滚 |
 | 重跑 | 已存在精确行 → `NOTICE` + no-op；不会产生第二行 |
@@ -446,18 +519,29 @@ E=/opt/eaagp/evidence/b-1-<window>
 cp /tmp/b-1-apply-policy.sql /tmp/b-1-apply-policy.sql.$(date -u +%Y%m%dT%H%M%SZ)
 sha256sum /tmp/b-1-apply-policy.sql | tee "$E/policy/sql.sha256"   # 期望 ba4b2dd8…dd29（本窗口不改 SQL 文件）
 
-# 前置（F-13）：目标节点不存在 action='*' 或其他 action 的 allow；非 0 行 → STOP（S4），交 SEC
+# 前置复核（F-13-A）：权威门禁已在 §5.0（P0 之前，S0）通过；此处只复核
+# “market-session:* / mkt.session.read”域内没有在 P0 之后新增的冲突 allow。
+# 非 0 行 → STOP（S4），交 SEC；不得 apply。
 docker exec -i deploy-postgres-1 psql -X -A -F $'\t' -U mfg -d mfg_governance \
   -c "SELECT id,resource,action,COALESCE(data_scope,'<NULL>'),effect FROM policy
-       WHERE subject='node.win.1' AND (action='*' OR action<>'mkt.session.read') AND effect='allow'" \
-  | tee "$E/policy/precheck-other-action-allow.tsv"
+       WHERE subject='node.win.1' AND effect='allow'
+         AND (action='mkt.session.read'
+              OR (action='*' AND 'market-session:*' LIKE replace(resource,'*','%')))
+         AND NOT (resource='market-session:*' AND action='mkt.session.read' AND data_scope IS NULL)" \
+  | tee "$E/policy/precheck-f13-market-session.tsv"
+
+# 同时复核 policy#13 基线未变（与 §5.0 A1 逐字段一致）
+docker exec -i deploy-postgres-1 psql -X -A -F $'\t' -U mfg -d mfg_governance \
+  -c "SELECT id,subject,resource,action,COALESCE(data_scope,'<NULL>'),effect FROM policy WHERE id=13" \
+  | tee "$E/policy/policy13-baseline-apply.tsv"
 
 docker exec -i deploy-postgres-1 psql -X -v ON_ERROR_STOP=1 -U mfg -d mfg_governance \
   < /tmp/b-1-apply-policy.sql 2>&1 | tee "$E/policy/apply.txt"
 echo "PSQL_EXIT=${PIPESTATUS[0]}"
 ```
 
-- `precheck-other-action-allow.tsv` 期望**无数据行**（仅列头/空）；非 0 行 → 停下交 SEC 复核，不得 apply。SQL 文件的 `v_other_allow`/`v_deny` 只覆盖 `action='mkt.session.read'`，本条是它的补充前置（不修改 SQL 文件，sha256 保持 `ba4b2dd8…dd29`）。
+- `precheck-f13-market-session.tsv` 期望**无数据行**（仅列头/空）；非 0 行 → 停下交 SEC 复核，不得 apply。该查询**不再**把 `action='*'` 或其他 action 的所有 allow 都算作冲突：只检查能命中 B-1 请求资源 `market-session:*` 且动作通配/同动作的 allow；`policy#13`（`knowledge.retrieve`）不在范围内。SQL 文件本身不改（sha256 保持 `ba4b2dd8…dd29`）。
+- `policy13-baseline-apply.tsv` 期望恰 1 行，且与 §5.0 A1 记录逐字段一致；不符 → **S4**（基线漂移，先查再决定是否继续）。
 
 期望输出（关键行）：
 
@@ -519,11 +603,11 @@ SELECT count(*) FROM policy
 
 ## 7. 治理面部署（G1–G7）
 
-> 前置：G0 通过、B0 完成、P0 无异常。部署期间节点仍走 legacy，**预期无业务影响**。
+> 前置：G0 通过、B0 完成、F-13 §5.0 通过、P0 无异常。部署期间节点仍走 legacy，**预期无业务影响**。
 
 | # | 动作 | 命令/检查 | 期望 |
 |---|---|---|---|
-| G1 | 同步净源 | §2.4 步骤 1–3 | archive sha 与 §2.3 一致；`/opt/eaagp/governance` 文件时间更新 |
+| G1 | **时间门禁 + 同步净源** | 先记录 G1 实际开始时间（严格 > 14:00:00 CST），再执行 §2.4 步骤 1–3 | `G1_START_CST` > `14:00:00` 且已留证；archive sha 与 §2.3 一致；`/opt/eaagp/governance` 文件时间更新 |
 | G2 | 构建 | `docker compose ... build governance` | exit 0；新镜像 ID 记录 |
 | G3 | dist 硬校验 | §2.4 的 `docker run ... grep` | `B1_DIST_MARKERS_OK` |
 | G4 | 替换容器 | `docker compose ... up -d --no-deps governance` | Recreated/Started；`RestartCount=0` |
@@ -531,6 +615,20 @@ SELECT count(*) FROM policy
 | G5b | 部署后 5 分钟 C1 冒烟（F-6） | §9 V14 子集：心跳 `PERMIT`、RIT 续期成功、无 `RUNTIME_IDENTITY_TENANT_MISMATCH`、心跳 gap ≤ 60s | 全部通过；失败 → **S3b** → **R3**（此时 policy/节点尚未动，R1/R2 不适用） |
 | G6 | 路由存在（human 探针） | §9 V5 的 human 请求 | **403 `NODE_IDENTITY_REQUIRED`**（若 404 → 路由未部署，STOP） |
 | G7 | 无 policy 探针 | §9 V3 的节点证书请求 | **403 `ACTION_DENIED` + `NO_MATCHING_POLICY`**；审计 1 行 DENY |
+
+- **G1 时间门禁（2026-12-09 v2，必做；上一窗口 D-1 教训）**：G1 是窗口内**第一个变更动作**，**不得早于/等于 14:00:00 CST**（UTC 06:00:00）。B0 备份可在开窗前 30 分钟完成，G1 **不在**其列。G1 开始前先执行并留证：
+
+```bash
+E=/opt/eaagp/evidence/b-1-<window>
+mkdir -p "$E/runtime"
+date -u +'G1_START_UTC=%Y-%m-%dT%H:%M:%SZ' | tee "$E/runtime/g1-start.txt"
+TZ=Asia/Shanghai date +'G1_START_CST=%Y-%m-%dT%H:%M:%S%z' | tee -a "$E/runtime/g1-start.txt"
+now=$(TZ=Asia/Shanghai date +%H%M%S)
+if [ $((10#$now)) -le 140000 ]; then echo "G1_TOO_EARLY=$now -> STOP(S0)"; exit 1; fi
+```
+
+  - 期望：`G1_START_CST` 的时刻 **> 14:00:00**（建议 14:00:10 之后），文件已写入证据；早于或等于 14:00:00 → **STOP（S0）**，不得解包、构建、部署；未记录实际时间 → **不得开 G1**。
+  - 时间以服务器 `date` 为准，不用本地工作机时钟；`runtime/g1-start.txt` 是 W-1 的必查证据。
 
 - **G5b 为什么必须在 G6 之前**：F1（证书节点 tenant 权威）随本镜像在生产**立即生效**（`RUNTIME_IDENTITY_MODE=enforce`），不是纯审计改动；若它与生产某条合法链路冲突，心跳会先失败。先做 5 分钟冒烟，再继续 V3→policy→V4→切换，可把影响面限制在镜像层（R3 可回）。
 
@@ -540,19 +638,25 @@ SELECT count(*) FROM policy
 
 ---
 
-## 8. 节点切换（N1–N7）
+## 8. 节点切换（N1–N7，节点侧 Ops 执行）
 
 > 前置：G7 已 403、policy 已 apply 且后置 PASS、V4 已 200/PERMIT。**顺序不可颠倒。**
+>
+> **执行主体（2026-12-09 v2）**：N1–N7 由**节点侧 Ops** 在 `node.win.1` 本机以管理员 PowerShell 执行；治理面执行人只做 G1–G7、policy、决策查询与证据汇总。**严禁在治理面主机 `/opt/eaagp/deploy/mtls/` 使用 `node.win.1.key` 代节点身份执行 V3/V4/V6/V7 或任何 N 步骤；节点私钥只允许存在于节点本机 `C:\eaagp\secrets`（ACL 收紧）。** 一页命令/验收/回滚见 [`b-1-node-side-ops-card.md`](b-1-node-side-ops-card.md)；保管风险见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。
 
 | # | 动作 | 命令/检查 | 期望 |
 |---|---|---|---|
-| N1 | 校验节点包 | 构建机已跑 `verify-node-pkg.mjs`；节点侧下载 `/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip` 并 `Get-FileHash` | sha = §2.3；`MANIFEST.json` payloadDigest 一致；含 `session-client.mjs` |
-| N2 | 停 resident | `Stop-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'`；确认无 `resident.mjs`/`node-agent.mjs` 进程 | 进程 0；最后心跳 ≤ 30s 前 |
-| N3 | 备份 | §4.4（若开窗时未做） | 目录、config/resident、bundles 均在 |
-| N4 | 解包 + 复制 | `Expand-Archive` 到 `C:\eaagp\nodepkg-1.0.0-p1-25-b1`；复制 `node-agent\*` 到 `C:\eaagp\node-agent`；复制 `bundles\*` | **保留** `config.env` / `resident.env`（不覆盖） |
-| N5 | 改配置 | 按 B0 记录的 `RESIDENT_CONFIG` 实际路径（§4.4/§5.3，默认 `C:\eaagp\node-agent\resident.env`）在 supervisor **实际加载**的那份配置中增加一行 `SESSION_PENDING_ROUTE=nodes`；若 P0 证明该变量只由 `config.env` 提供，则写 `config.env`。**不假定只有 `config.env`**。确认 `NODE_ID=node.win.1` 且与治理面登记一致 | `Select-String -Pattern '^SESSION_PENDING_ROUTE='` 恰好 1 行；`NODE_ID` 一致；不打印文件其他内容 |
-| N6 | 启动 | `Start-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'`；看 `resident.log` | 任务 Running；`resident.log` 无 `会话清单拉取失败`（等价 ASCII：`list pending sessions failed`）/ mTLS / digest 错误 |
-| N7 | 路径与授权 | 治理面决策：`routeId=mkt.session.node.list`、`decision=PERMIT`、`reason=EXPLICIT_ALLOW`；legacy `mkt.session.list` 新行停止增长 | 15s 级轮询出现；5 分钟内 ≥ 10 次 PERMIT；legacy delta = 0；**记录 `T_switch` = 首个节点轮询 PERMIT 的 `decided_at`（UTC）** |
+| N1 | 下载 + 校验节点包 | 节点侧下载 `https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip` + `.manifest.json`；`Get-FileHash` | zip sha256 = `da353ff1…67ccb`、207,318 B；`MANIFEST.package.version=1.0.0-p1-25-b1`；解包后 `session-client.mjs` 含 `nodeSessions`/`pendingRoute` |
+| N2 | 停 resident | 先按 §5.3 记录的实际任务名（`MfgDshNodeAgent*`，**不得假定只有 `MfgDshNodeAgentSystem`**）`Stop-ScheduledTask`；确认无 `resident.mjs`/`node-agent.mjs` 进程 | 任务 Ready/Disabled；进程 0；最后心跳 ≤ 30s 前 |
+| N3 | 备份 | §4.4（若开窗时未做） | 目录、config/resident、bundles 均在；`RESIDENT_CONFIG` 实际路径已记录 |
+| N4 | 解包 + 复制 | `Expand-Archive` 到 `C:\eaagp\nodepkg-1.0.0-p1-25-b1`；复制 `node-agent\*` 到 `C:\eaagp\node-agent`；复制 `bundles\*` | **保留** `config.env` / `resident.env`（不覆盖；复制前后 sha 不变） |
+| N5 | 改配置 | 按 B0/P0 记录的 `RESIDENT_CONFIG` 实际路径在 supervisor **实际加载**的那份配置中增加一行 `SESSION_PENDING_ROUTE=nodes`；若 P0 证明该变量只由 `config.env` 提供，则写 `config.env`。**不假定只有 `config.env`**。确认 `NODE_ID=node.win.1` 且与治理面登记一致 | `Select-String -Pattern '^SESSION_PENDING_ROUTE='` 恰好 1 行；`NODE_ID` 一致；不打印文件其他内容 |
+| N6 | 启动 | 启动 N2 记录的实际任务；看 `resident.log` | 任务 Running；`resident.log` 无 `会话清单拉取失败`（ASCII：`list pending sessions failed`）/ mTLS / digest 错误 |
+| N7 | 路径与授权 | **节点侧**：本机 mTLS `GET /api/v1/nodes/node.win.1/sessions?resourceId=…` → 200 + `items`；**治理面**：决策 `routeId=mkt.session.node.list`、`PERMIT`、`EXPLICIT_ALLOW`，legacy `mkt.session.list` 新行停止增长 | 节点侧 200；15s 级轮询出现；5 分钟内 ≥ 10 次 PERMIT；legacy delta = 0；**记录 `T_switch` = 首个节点轮询 PERMIT 的 `decided_at`（UTC）** |
+
+> **N1 的校验边界**：`verify-node-pkg.mjs` 的 15/15 已在构建机 C-8 完成；节点侧不重复跑该脚本，只校验 **zip sha256 + size + MANIFEST.package.version + B-1 标记**。`node-agent/package.json` 仍是 `1.0.0-p1-24`（已知标注差异），**不得**拿它当失败判据。
+>
+> **N7 的职责分工**：节点侧只能证明“本机 mTLS 能拿到 200 + items”，**不能**直接查 `authorization_decisions`；`PERMIT`/`T_switch` 必须由治理面执行人从 DB 派生，并把决策行 `id`/`decided_at`/`requestId` 回传给节点侧 Ops 与见证人。节点侧 Ops 不得把“本机 200”写成“已 PERMIT”。
 
 节点侧静态核对（不打印 secret）：
 
@@ -568,6 +672,148 @@ if (Test-Path $cfg) { "RESIDENT_CONFIG=$cfg"; Select-String -Path $cfg -Pattern 
 > `package.json` 版本仍是 `1.0.0-p1-24` 是因为构建用 `--version` 覆盖了包版本、未改源码；**发布物身份以 zip sha256 + MANIFEST.package.version + `session-client.mjs` 的 B-1 标记为准**。若要消除该标注差异，另立一行 `package.json` 版本提交，不在本窗口夹带。
 
 > **`NODE_ID` 是发现路径的来源**：节点用 `NODE_ID` 构造 `/nodes/<NODE_ID>/sessions`，该值必须与 mTLS 证书在治理面登记的节点 id 一致。本窗口 `NODE_ID=node.win.1` **保持不变**；若 P0/N6 发现不一致，**停止**并先查注册/证书，不得通过改 `NODE_ID` 绕过（否则只会得到 `403 NODE_IDENTITY_MISMATCH` 或错误节点身份）。
+
+### 8.1 节点侧 Ops 命令（N1–N7；在 `node.win.1` 本机执行）
+
+> 以下命令由节点侧 Ops 在节点本机执行；**`node.win.1.key` 不得复制到治理面主机、不得贴到聊天/工单/证据包**。证据根目录用节点本机 `C:\eaagp\evidence\b-1-<window>\`；回传给治理面的只能是脱敏文本（sha、状态码、requestId、日志匹配行），不是密钥/证书内容。
+
+```powershell
+# 管理员 PowerShell；变量按本窗口替换
+$ErrorActionPreference = 'Stop'
+$E = 'C:\eaagp\evidence\b-1-<window>'
+New-Item -ItemType Directory -Force $E | Out-Null
+$zip = Join-Path $E 'eaagp-node-pkg-1.0.0-p1-25-b1.zip'
+$url = 'https://eaagp.lcetron.com:4433/tools/eaagp-node-pkg-1.0.0-p1-25-b1'
+
+# ===== N1 下载 + 校验（不打印 secret） =====
+Invoke-WebRequest -UseBasicParsing -Uri "$url.zip" -OutFile $zip
+Invoke-WebRequest -UseBasicParsing -Uri "$url.manifest.json" -OutFile "$E\eaagp-node-pkg-1.0.0-p1-25-b1.manifest.json"
+$sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+if ($sha -ne 'da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb') { throw "N1_SHA_MISMATCH=$sha" }
+if ((Get-Item $zip).Length -ne 207318) { throw 'N1_SIZE_MISMATCH' }
+$pkgDir = 'C:\eaagp\nodepkg-1.0.0-p1-25-b1'
+if (Test-Path $pkgDir) { Remove-Item -Recurse -Force $pkgDir }
+Expand-Archive -Path $zip -DestinationPath $pkgDir -Force
+$m = Get-Content (Join-Path $pkgDir 'MANIFEST.json') -Raw | ConvertFrom-Json
+if ($m.package.version -ne '1.0.0-p1-25-b1') { throw "N1_MANIFEST_VERSION=$($m.package.version)" }
+$markers = @(Select-String -Path (Join-Path $pkgDir 'node-agent\session-client.mjs') -Pattern 'nodeSessions|pendingRoute').Count
+if ($markers -lt 1) { throw 'N1_B1_MARKERS=0' }
+"N1_OK zip_sha=$sha size=$((Get-Item $zip).Length) markers=$markers manifest=$($m.package.version)" |
+  Tee-Object "$E\n1-verify.txt"
+
+# ===== N2 停 resident（按实际任务名，不假定只有 System） =====
+$tasks = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' })
+$tasks | Select-Object TaskName,State | Tee-Object "$E\n2-tasks-before.txt"
+$active = @($tasks | Where-Object { $_.State -in @('Running','Ready') })
+if ($active.Count -ne 1) { throw "N2_ACTIVE_TASK_COUNT=$($active.Count) -> STOP and report" }
+$taskName = $active[0].TaskName
+"TASK_NAME=$taskName" | Tee-Object "$E\n2-task-name.txt"
+Stop-ScheduledTask -TaskName $taskName
+Start-Sleep -Seconds 5
+$procs = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -match 'resident\.mjs|node-agent\.mjs' })
+$procs | Select-Object ProcessId | Tee-Object "$E\n2-procs-after-stop.txt"
+if ($procs.Count -gt 0) {
+  $procs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  Start-Sleep -Seconds 3
+  $still = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+    Where-Object { $_.CommandLine -match 'resident\.mjs|node-agent\.mjs' })
+  if ($still.Count -gt 0) { throw "N2_PROCESSES_REMAIN=$($still.Count)" }
+}
+
+# ===== N3 备份（备份留本机；resident.env 内容不进证据/聊天） =====
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$bk = "C:\eaagp\backups\b1-node-$stamp"
+New-Item -ItemType Directory -Force $bk | Out-Null
+Copy-Item -Recurse -Force C:\eaagp\node-agent (Join-Path $bk 'node-agent')
+Copy-Item -Recurse -Force C:\eaagp\bundles   (Join-Path $bk 'bundles')
+Copy-Item C:\eaagp\node-agent\config.env     (Join-Path $bk 'config.env')
+# 若 P0 的 pre/resident-config-path.txt 已记录实际路径，先用该值覆盖 $cfg；下面只是 Machine 级推导
+$cfg = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')
+if (-not $cfg) { $cfg = 'C:\eaagp\node-agent\resident.env' }
+"RESIDENT_CONFIG=$cfg" | Tee-Object (Join-Path $bk 'resident-config-path.txt')
+if (Test-Path $cfg) {
+  Copy-Item $cfg (Join-Path $bk 'resident.env')
+  (Get-FileHash $cfg -Algorithm SHA256).Hash | Tee-Object (Join-Path $bk 'resident-config.sha256')
+}
+$bk | Tee-Object "$E\n3-backup-path.txt"
+Get-ChildItem $bk | Select-Object Name,Length | Tee-Object "$E\n3-backup-list.txt"
+
+# ===== N4 解包 + 复制（保留 config.env / resident.env） =====
+$cfgBefore = if (Test-Path C:\eaagp\node-agent\config.env) { (Get-FileHash C:\eaagp\node-agent\config.env -Algorithm SHA256).Hash } else { 'MISSING' }
+$resBefore = if (Test-Path $cfg) { (Get-FileHash $cfg -Algorithm SHA256).Hash } else { 'MISSING' }
+Copy-Item -Force "$pkgDir\node-agent\*" C:\eaagp\node-agent
+Copy-Item -Recurse -Force "$pkgDir\bundles\*" C:\eaagp\bundles
+$cfgAfter = if (Test-Path C:\eaagp\node-agent\config.env) { (Get-FileHash C:\eaagp\node-agent\config.env -Algorithm SHA256).Hash } else { 'MISSING' }
+$resAfter = if (Test-Path $cfg) { (Get-FileHash $cfg -Algorithm SHA256).Hash } else { 'MISSING' }
+if ($cfgBefore -ne $cfgAfter -or $resBefore -ne $resAfter) { throw 'N4_CONFIG_CHANGED_BY_COPY' }
+"N4_OK config_sha=$cfgAfter resident_sha=$resAfter" | Tee-Object "$E\n4-copy.txt"
+
+# ===== N5 写 SESSION_PENDING_ROUTE=nodes（只改 supervisor 实际加载的配置） =====
+if (-not (Test-Path $cfg)) { throw "N5_RESIDENT_CONFIG_NOT_FOUND=$cfg" }
+Copy-Item $cfg "$cfg.b1-$stamp"
+$lines = @(Get-Content $cfg)
+if ($lines -match '^SESSION_PENDING_ROUTE=') {
+  $lines = @($lines | ForEach-Object { $_ -replace '^SESSION_PENDING_ROUTE=.*$', 'SESSION_PENDING_ROUTE=nodes' })
+} else {
+  $lines += 'SESSION_PENDING_ROUTE=nodes'
+}
+# 必须 UTF-8 no BOM：resident.mjs 的 parseEnvText 不剥 BOM，BOM 会让首个键名失配
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($cfg, (($lines -join "`r`n") + "`r`n"), $utf8NoBom)
+$routeHits = @(Select-String -Path $cfg -Pattern '^SESSION_PENDING_ROUTE=')
+if ($routeHits.Count -ne 1 -or $routeHits[0].Line -ne 'SESSION_PENDING_ROUTE=nodes') { throw 'N5_ROUTE_INVALID' }
+$nodeHit = @(Select-String -Path $cfg -Pattern '^NODE_ID=')
+if ($nodeHit.Count -ne 1 -or $nodeHit[0].Line -ne 'NODE_ID=node.win.1') { throw 'N5_NODE_ID_MISMATCH' }
+"N5_OK cfg=$cfg route=$($routeHits[0].Line) node=$($nodeHit[0].Line)" | Tee-Object "$E\n5-config.txt"
+
+# ===== N6 启动（用 N2 记录的任务名） =====
+Start-ScheduledTask -TaskName $taskName
+Start-Sleep -Seconds 20
+Get-ScheduledTask -TaskName $taskName | Select-Object TaskName,State | Tee-Object "$E\n6-task.txt"
+$log = 'C:\eaagp\logs\resident.log'
+if (-not (Test-Path $log)) {
+  $log = (Get-ChildItem 'C:\eaagp' -Recurse -Filter 'resident*.log' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+}
+if (-not $log) { throw 'N6_LOG_NOT_FOUND' }
+"LOG=$log" | Tee-Object "$E\n6-log-path.txt"
+$bad = @(Get-Content $log -Tail 200 |
+  Select-String -Pattern '会话清单拉取失败|list pending sessions failed|RIT unavailable|RIT config error|digest mismatch')
+$bad | Tee-Object "$E\n6-log-errors.txt"
+if ($bad.Count -gt 0) { throw "N6_LOG_ERRORS=$($bad.Count)" }
+
+# ===== N7 节点侧 mTLS GET 新路由（200 + items；PERMIT 由治理面 DB 确认） =====
+$getEnv = { param($f,$k) $line = (Select-String -Path $f -Pattern "^$k=" | Select-Object -First 1); if ($line) { $line.Line.Substring($k.Length + 1) } else { $null } }
+$cert = & $getEnv $cfg 'MTLS_CLIENT_CERT_FILE'; if (-not $cert) { $cert = 'C:\eaagp\secrets\node.crt' }
+$key  = & $getEnv $cfg 'MTLS_CLIENT_KEY_FILE';  if (-not $key)  { $key  = 'C:\eaagp\secrets\node.key' }
+$ca   = & $getEnv $cfg 'MTLS_CA_FILE';          if (-not $ca)   { $ca   = 'C:\eaagp\secrets\ca.crt' }
+if (-not (Test-Path $cert) -or -not (Test-Path $key) -or -not (Test-Path $ca)) { throw 'N7_MTLS_FILES_MISSING' }
+$uri = 'https://eaagp.lcetron.com:4433/api/v1/nodes/node.win.1/sessions?resourceId=dshres.tenant-a.node.win.1.dsh.win.1&status=MANIFEST_READY'
+$js = @'
+const fs=require('fs'),https=require('https');
+const [cert,key,ca,url]=process.argv.slice(1);
+const u=new URL(url);
+const req=https.request({host:u.hostname,port:u.port||4433,path:u.pathname+u.search,method:'GET',
+  cert:fs.readFileSync(cert),key:fs.readFileSync(key),ca:fs.readFileSync(ca),rejectUnauthorized:true},r=>{
+  let b='';r.on('data',d=>b+=d);r.on('end',()=>{
+    let items=null;try{items=(JSON.parse(b).items||[]).length}catch{}
+    console.log('NODE_ROUTE_HTTP='+r.statusCode);
+    console.log('REQUEST_ID='+(r.headers['x-request-id']||r.headers['request-id']||''));
+    console.log('ITEMS='+items);
+    process.exit(r.statusCode===200?0:1);
+  });
+});
+req.on('error',e=>{console.error('NODE_ROUTE_ERR='+e.code);process.exit(2)});req.end();
+'@
+& 'C:\Program Files\nodejs\node.exe' -e $js $cert $key $ca $uri 2>&1 | Tee-Object "$E\n7-local-probe.txt"
+$rc = $LASTEXITCODE
+"EXIT=$rc" | Tee-Object -Append "$E\n7-local-probe.txt"
+if ($rc -ne 0) { throw "N7_LOCAL_HTTP_FAIL=$rc" }
+"N7_LOCAL_OK at=$([DateTime]::UtcNow.ToString('o')) PERMIT=PENDING_GOVERNANCE" | Tee-Object "$E\n7-local-probe-summary.txt"
+```
+
+> **N7 的验收口径**：脚本只把 `NODE_ROUTE_HTTP=200`、`ITEMS`、`REQUEST_ID` 写进节点证据；`PERMIT / EXPLICIT_ALLOW` 与 `T_switch` 由治理面执行人按 §9.2/§10 查询后回填。节点侧 Ops **不得**在 `n7-local-probe.txt` 里写“PERMIT”或“已验收”。
 
 **节点切换失败判据（任一 → R1，F-4）**：
 
@@ -587,19 +833,22 @@ if (Test-Path $cfg) { "RESIDENT_CONFIG=$cfg"; Select-String -Path $cfg -Pattern 
 
 ### 9.1 探针准备
 
-节点证书探针（在 `node.win.1` 本机，使用其 mTLS 证书；只读 GET）：
+**节点证书探针必须在 `node.win.1` 本机执行**（使用其 mTLS 证书；只读 GET）：
 
 ```powershell
 $base = 'https://eaagp.lcetron.com:4433'
 $resource = 'dshres.tenant-a.node.win.1.dsh.win.1'
+# 以 P0 记录的 MTLS_CLIENT_CERT_FILE / MTLS_CLIENT_KEY_FILE / MTLS_CA_FILE 为准；常见落点如下
 $cert = 'C:\eaagp\secrets\node.crt'; $key = 'C:\eaagp\secrets\node.key'; $ca = 'C:\eaagp\secrets\ca.crt'
 # 仅确认证书路径存在，不打印内容
 Get-Item $cert,$key,$ca | Select-Object Name,Length
 ```
 
-> 若实际证书文件名为 `node.pem`/`server.pem`，以 P0 记录的实际路径为准；**不得**复制/伪造他节点证书。
+> **私钥边界（2026-12-09 v2，Human 口径）**：**不得在治理面主机 `/opt/eaagp/deploy/mtls/` 使用 `node.win.1.key` 代节点身份执行 V3/V4/V6/V7 或任何探针**；节点私钥只允许存在于节点本机 `C:\eaagp\secrets`（ACL 收紧）。治理面主机上的节点私钥属于待处置风险，见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。若节点本机不可达 → 相关探针 **NOT RUN**，窗口不得据此判 PASS，也不得用治理面私钥“代替节点”完成探针。
 
-**F-7：探针工具预检（12-09 上午，只读，不等待窗口）**
+> 若实际证书文件名为 `node.pem`/`server.pem` 或路径不同，以 P0 记录的实际路径为准；**不得**复制/伪造他节点证书。
+
+**F-7：探针工具预检（窗口日 13:30 前，只读，不等待窗口）**
 
 窗口内 V4/V6/V7 依赖 `curl` 用 PEM 客户端证书 + 独立私钥。Windows 内置 `curl.exe` 8.22.0 与 Git for Windows `curl` 8.21.0 **都是 Schannel 后端**，对独立 `--key` 文件的支持与 OpenSSL 不同，可能直接握手失败（→ 无决策行 → S5/S6 误判回滚）。因此开窗前必须完成一次只读预检并记录所用工具：
 
@@ -632,7 +881,7 @@ req.on('error',e=>{console.error('NODE_PREFLIGHT_ERR='+e.code);process.exit(1);}
 | V6 | 跨节点路径 | 节点证书探针（B）但 `:nodeId=node.lab.c1` | **403 `NODE_IDENTITY_MISMATCH`** | 响应 |
 | V7 | 跨租户资源 | 节点证书探针（B）但 `resourceId=dshres.tenant-b.node.win.1.dsh.win.1` | **403 `SHR_RESOURCE_NOT_REGISTERED` 或 `SHR_TENANT_MISMATCH`**，不返回任何 session | 响应 + 决策 |
 | V8 | service 身份 | 生产无可用 service 证书；**NOT RUN（生产）**，由 LAB 9/9 覆盖 | 403 `NODE_IDENTITY_REQUIRED` | LAB 证据 |
-| V9 | legacy human 路由语义不变 | human 探针（A）`GET /api/v1/market/sessions` | **403 `NODE_IDENTITY_REQUIRED`**（`listing sessions requires a resource identity`；该分支早于 B-1，**不是回归**，不得“修成 200”） | 响应 |
+| V9 | legacy human 路由语义不变（**双分支**） | human 探针（A）`GET /api/v1/market/sessions`：**无** `resourceId`，以及 **带** `resourceId=dshres.tenant-a.node.win.1.dsh.win.1` | **无 `resourceId` → 400 `SES_RESOURCE_REQUIRED`**（`resourceId is required to list pending sessions`）；**有 `resourceId` → 403 `NODE_IDENTITY_REQUIRED`**（该分支早于 B-1，**不是回归**，不得“修成 200”） | 两个响应 + requestId |
 | V9b | human 真实读路径未受影响 | human 探针（A）`GET /api/v1/tenants/tenant-a/sessions` | 200（管理员/租户成员基线 allow）；非 200 记录 `reasonCode` 并核对主体角色，属 C1 基线、不归因 B-1 | 响应 |
 | V10 | 旧节点兼容 | 节点切换前，旧包 legacy 轮询 | 200；决策 `DENY / NO_MATCHING_POLICY`（预期噪音；2026-11-19 起的 48,325 条历史行仍为 `NO_ROLE_ASSIGNMENT`，属口径变更，不清理） | 决策计数 |
 | V11 | 节点切换生效 | N7 | 新路由 PERMIT；legacy `mkt.session.list` 新行 0 | 决策计数 |
@@ -659,10 +908,15 @@ curl -sS -o /tmp/v5.json -w 'V5_HTTP=%{http_code}\n' \
   "https://eaagp.lcetron.com:4433/api/v1/nodes/node.win.1/sessions?resourceId=dshres.tenant-a.node.win.1.dsh.win.1"
 cat /tmp/v5.json
 
-# V9：legacy human 路由（既有语义；期望 403，不是 200）
-curl -sS -o /tmp/v9.json -w 'V9_HTTP=%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
+# V9-a：legacy human 路由，无 resourceId（期望 400 SES_RESOURCE_REQUIRED）
+curl -sS -o /tmp/v9-no-resource.json -w 'V9_NO_RESOURCE_HTTP=%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
   "https://eaagp.lcetron.com:4433/api/v1/market/sessions"
-cat /tmp/v9.json
+cat /tmp/v9-no-resource.json
+
+# V9-b：legacy human 路由，带 resourceId（期望 403 NODE_IDENTITY_REQUIRED）
+curl -sS -o /tmp/v9-with-resource.json -w 'V9_WITH_RESOURCE_HTTP=%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
+  "https://eaagp.lcetron.com:4433/api/v1/market/sessions?resourceId=dshres.tenant-a.node.win.1.dsh.win.1"
+cat /tmp/v9-with-resource.json
 
 # V9b：human 真实读路径（期望 200；仅证明未被本窗口改动）
 curl -sS -o /tmp/v9b.json -w 'V9B_HTTP=%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
@@ -670,7 +924,7 @@ curl -sS -o /tmp/v9b.json -w 'V9B_HTTP=%{http_code}\n' -H "Authorization: Bearer
 cat /tmp/v9b.json
 ```
 
-> V9 的 403 是**既有语义**（`session-api.ts` 对既非 node 也非 service 的主体直接 `403 NODE_IDENTITY_REQUIRED`），不是 B-1 引入的回归；**禁止**为让 V9 变成 200 去改 human handler 或打开 human 资源门禁。
+> **V9 双分支是 2026-12-09 实测口径（D-3）**：`session-api.ts` 先检查 `resourceId`（缺失 → `400 SES_RESOURCE_REQUIRED`），再对既非 node 也非 service 的主体返回 `403 NODE_IDENTITY_REQUIRED`；旧镜像与新镜像行为相同，**不是 B-1 回归**。V9 必须**两个分支都符合**才算 PASS；**禁止**为让 V9 变成 200 去改 human handler 或打开 human 资源门禁。
 
 **B. 节点证书探针（200/403 预期）**
 
@@ -726,7 +980,7 @@ Get-Content C:\eaagp\logs\resident.log -Tail 100 |
 
 ### 9.4 判定
 
-- **V1–V7、V9、V9b、V11–V15 全部符合**才算窗口验证通过；V8 明确 `NOT RUN（生产）`，不得写 PASS；V10 只作节点切换前的兼容性观察（期望 200 + `DENY / NO_MATCHING_POLICY`），不单独作为通过门。
+- **V1–V7、V9（400 + 403 两分支）、V9b、V11–V15 全部符合**才算窗口验证通过；V8 明确 `NOT RUN（生产）`，不得写 PASS；V10 只作节点切换前的兼容性观察（期望 200 + `DENY / NO_MATCHING_POLICY`），不单独作为通过门。
 - 任一 403/500 非预期、或 V4 不是 PERMIT、或 V12/V13 非 0 → 按 §11 回滚对应层，并 STOP（S3b、S4–S8）。
 
 ---
@@ -738,6 +992,7 @@ Get-Content C:\eaagp\logs\resident.log -Tail 100 |
 - **V4 的探针 PERMIT 不是 `T_switch`**：V4 是 policy apply 后、节点切换前的人工证书探针，只证明“有 policy 可放行”，不作为 24h 起算点。
 - **顺序**（与 §3.2 一致）：V3 → policy → V4 → V5/V6/V7（+V9/V10）→ 节点切换（N5/N6）→ **`T_switch`（N7 首个轮询 PERMIT）** → 24h。窗口内全部探针都在 `T_switch` 之前完成。
 - **探针排除清单**：`T_switch` 之后若因排障重放任何探针，必须把其 `requestId` 追加到 `post/probe-requestids.txt`；O1/O2/O3 统计时排除该清单（正常流程下清单为空）。
+- **N6 启动时刻由节点侧 Ops 回传**：节点侧 Ops 在 N6 启动后立即记录 `N6_START_UTC`（UTC 秒级）到 `C:\eaagp\evidence\b-1-<window>\node\n6-start.txt`，并把该值回传治理面执行人；治理面写入 `post/N6-start.txt` 后再派生 `T_switch`。**`T_switch` 只能由治理面 DB 派生**，节点侧不得自行填写。
 - **派生方式**（psql，避免手抄时间）：先用 N6 启动的 UTC 时刻过滤，再 `\gset`：
 
 ```sql
@@ -779,7 +1034,18 @@ SELECT to_char(decided_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS t_
 
 ```powershell
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-Stop-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'
+$E = 'C:\eaagp\evidence\b-1-<window>'
+# 用 N2 记录的实际任务名；没有记录时按运行中/就绪的 MfgDshNodeAgent* 唯一任务判定
+$taskName = $null
+if (Test-Path "$E\n2-task-name.txt") {
+  $taskName = ((Get-Content "$E\n2-task-name.txt" -Raw) -replace '^TASK_NAME=','').Trim()
+}
+if (-not $taskName) {
+  $active = @(Get-ScheduledTask | Where-Object { $_.TaskName -like 'MfgDshNodeAgent*' -and $_.State -in @('Running','Ready') })
+  if ($active.Count -eq 1) { $taskName = $active[0].TaskName }
+}
+if (-not $taskName) { throw 'R1_TASK_NAME_UNRESOLVED' }
+Stop-ScheduledTask -TaskName $taskName
 Start-Sleep -Seconds 3
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
   Where-Object { $_.CommandLine -match 'resident\.mjs|node-agent\.mjs' } |
@@ -793,22 +1059,25 @@ $candidates = @()
 $cfgPath = [Environment]::GetEnvironmentVariable('RESIDENT_CONFIG','Machine')
 if ($cfgPath) { $candidates += $cfgPath }
 $candidates += @('C:\eaagp\node-agent\resident.env','C:\eaagp\node-agent\config.env')
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 foreach ($f in ($candidates | Select-Object -Unique)) {
   if (-not (Test-Path $f)) { continue }
   if (-not (Select-String -Path $f -Pattern '^SESSION_PENDING_ROUTE=' -Quiet)) { continue }
   Copy-Item $f (Join-Path $bk ((Split-Path $f -Leaf) + '.b1'))
-  (Get-Content $f) | Where-Object { $_ -notmatch '^SESSION_PENDING_ROUTE=' } | Set-Content $f -Encoding UTF8
+  $kept = @((Get-Content $f) | Where-Object { $_ -notmatch '^SESSION_PENDING_ROUTE=' })
+  [System.IO.File]::WriteAllText($f, (($kept -join "`r`n") + "`r`n"), $utf8NoBom)
   "REMOVED=$f"
 }
 # 注意：只改 config.env 而 resident.env 仍含该行 → 变量继续生效，节点仍走 nodes 路由并 403（R1 失败）
+# 必须用 UTF-8 no BOM 写回（resident.mjs 不剥 BOM）
 
 # 2) 如需包级回滚：恢复 node-agent 与 bundles 备份
 # Copy-Item -Recurse -Force "C:\eaagp\backups\b1-node-$stamp\node-agent\*" C:\eaagp\node-agent
 # Copy-Item -Recurse -Force "C:\eaagp\backups\b1-node-$stamp\bundles\*"   C:\eaagp\bundles
 
-Start-ScheduledTask -TaskName 'MfgDshNodeAgentSystem'
+Start-ScheduledTask -TaskName $taskName
 Start-Sleep -Seconds 20
-Get-Content C:\eaagp\logs\resident.log -Tail 30
+Get-Content 'C:\eaagp\logs\resident.log' -Tail 30
 ```
 
 验证：节点重新出现 `mkt.session.list` 200（shadow）；`mkt.session.node.list` 不再新增。
@@ -859,18 +1128,19 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 | 变更前 | 见 §2.6 / §5 基线 |
 | 变更后 | 见 §3.1 |
 | 回滚 | R1→R2→R3（§11） |
-| 窗口 | **建议 2026-12-09（周三）14:00–15:30 CST**；24h 观测至 **`T_switch`+24h**（`T_switch` = 节点切换后首个轮询 PERMIT，按 §10 派生，预计 12-09 14:50–15:00 CST → 12-10 14:50–15:00 CST）；收窗签核 12-10 15:30 CST；若 `T_switch` 晚于 15:10，收窗顺延至 `T_switch`+24h 之后 30 分钟，**不得为凑签核时点压缩观测** |
-| 备份窗口 | 开窗前 30 分钟完成 B0；B0 未完成不开窗 |
+| 窗口 | **待 Human 重新放行**（上一窗口 2026-12-09 14:00–15:30 CST 已 **ABORTED @ S4**，见 [执行证据](b-1-deployment-evidence-20261209.md)）；开窗日 **G1 严格 > 14:00:00 CST**；24h 观测至 **`T_switch`+24h**（`T_switch` = 节点切换后首个轮询 PERMIT，按 §10 派生）；收窗签核在 `T_switch`+24h 之后 30 分钟；**不得为凑签核时点压缩观测** |
+| 备份窗口 | 开窗前 30 分钟完成 B0；**B0 可在 14:00 前，G1 不得在 14:00 前**；F-13 §5.0 未过 → 不开窗 |
 | 通信 | 开窗前通知 Manager/SEC/QA；窗口内禁止其他治理面/节点变更；结束发“完成/回滚”通报 |
 
-**窗口选择理由**：F1–F3 已修复并合入 `integration/eaagp-20261207`（候选 `R` = `0235596`，LAB AC7 14/14），12-09 上午只需重新核对远端 tip、冻结 `R` 与源指纹；14:00 开窗可在当日工作时间内完成大部分验证与回滚支持；24h 观测覆盖一个完整工作日。若 `R` 未在 12-09 12:00 前冻结，窗口顺延到下一个工作日，**不得**跳过 AC7 复跑或源指纹核对赶窗口。
+**窗口选择理由（v2）**：F1–F3 已修复并合入 `integration/eaagp-20261207`（候选 `R` = `0235596`，LAB AC7 14/14）。上一窗口在 G1 提前 6.5 分钟（13:53:27）且 F-13 在 G1–G6 后才触发，暴露两个流程缺陷；下一窗口必须先过 **§5.0 F-13（S0）**、再按 **G1 时间门禁（>14:00:00）** 开始构建，并在开窗日上午重新核对远端 tip、冻结 `R` 与源指纹。若 `R` 有前进或基线漂移，窗口顺延到下一个工作日，**不得**跳过 AC7 复跑、源指纹核对或 F-13 门禁赶窗口。
 
 ### 12.2 角色
 
 | 角色 | 具名人 | 职责 | 状态 |
 |---|---|---|---|
 | Human（批准人） | Human | 批准窗口/范围/回滚；接受残余风险 | 本次仅授权“准备”；执行需另行放行 |
-| 执行人（Ops） | 刘国良（`00002018`） | B0、构建、部署、policy、节点切换、验证、留证 | 待执行 |
+| 执行人（治理面 Ops） | 刘国良（`00002018`） | B0、G1–G7、policy、治理面验证、决策查询、证据汇总 | 待执行 |
+| **节点侧 Ops** | **待指定（节点管理员）** | **在 `node.win.1` 本机执行 N1–N7、回传脱敏证据；不参与治理面签署；不得把节点私钥带出节点** | **待指定** |
 | 见证人（第二人） | 黄国庆（`00001509`） | 独立核对 W-0…W-9（开窗前）与 W-1…W-7（窗口内），签署 | **开窗前 CLOSED（Human-attested relay，2026-12-08 14:40；非亲笔，原件待补）**；窗口内仍待逐项签（本包不代签） |
 | 回滚批准人 | Human | 触发 R1–R4 的最终决定 | 待授权 |
 | QA | 具名 QA | 独立复算验证矩阵与 24h 数据 | **本窗口 E-6 豁免**（Human override；准入前必须补具名 QA） |
@@ -883,12 +1153,12 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 
 | # | 确认项 | 期望 |
 |---|---|---|
-| W-1 | 源与镜像 | `R` 含 `9cdcdf0` + F1–F3；archive sha 与 §2.3 一致；新镜像 ID 已记录；dist 标记通过 |
-| W-2 | policy 行 | 恰好 1 行：`node.win.1 / market-session:* / mkt.session.read / NULL / allow`；无 `market:*`、无 deny、**无 `action='*'` 或其他 action 的 node allow（§6.3 precheck 0 行）**；**按 §6.1 精确语义签署**（动作级 `market-session:*` allow，不是“只能读发现”） |
+| W-1 | 源与镜像 + G1 时间 | `R` 含 `9cdcdf0` + F1–F3；archive sha 与 §2.3 一致；新镜像 ID 已记录；dist 标记通过；**G1 实际开始时间 >14:00:00 CST 且 `runtime/g1-start.txt` 已留证**（早于/等于 14:00 即 S0，不得进入 G2） |
+| W-2 | policy 行 | 恰好 1 行：`node.win.1 / market-session:* / mkt.session.read / NULL / allow`；无 `market:*`、无 deny、**`market-session:*` / `mkt.session.read` 域内无其他 allow（§5.0 A3 / §6.3 复核 0 行）**；**`policy#13` 仍是 §5.0 A1 基线（`knowledge.retrieve` / tenant-a / allow），未修改**；**按 §6.1 精确语义签署**（动作级 `market-session:*` allow，不是“只能读发现”） |
 | W-3 | 无 policy 403 | 节点证书探针 403 `ACTION_DENIED` / `NO_MATCHING_POLICY`，有决策行 |
 | W-4 | 有 policy 200/PERMIT | 探针 200；决策 `PERMIT / EXPLICIT_ALLOW`、`pepMode=shadow`、`enforced=false` |
-| W-5 | 负向 403 | human 403 `NODE_IDENTITY_REQUIRED`；跨节点 403 `NODE_IDENTITY_MISMATCH`；跨租户 403 `SHR_*` |
-| W-6 | 节点切换 | `SESSION_PENDING_ROUTE=nodes` 恰好 1 行；新路由 PERMIT 出现；5 分钟 ≥10 次 PERMIT；legacy 新行 0；**`resident.log` 无 `会话清单拉取失败` / `list pending sessions failed`** |
+| W-5 | 负向 403 / V9 双分支 | human 新路由 403 `NODE_IDENTITY_REQUIRED`；跨节点 403 `NODE_IDENTITY_MISMATCH`；跨租户 403 `SHR_*`；legacy human 无 `resourceId` 400 `SES_RESOURCE_REQUIRED`、有 `resourceId` 403 `NODE_IDENTITY_REQUIRED` |
+| W-6 | 节点切换 | 实际任务名已记录且与 N2/N6 一致；`SESSION_PENDING_ROUTE=nodes` 恰好 1 行（UTF-8 no BOM）；节点侧 N7 本机 200/items；治理面新路由 PERMIT 出现、5 分钟 ≥10 次、legacy 新行 0；**`resident.log` 无 `会话清单拉取失败` / `list pending sessions failed`** |
 | W-7 | 24h 与未变项 | O1=0、O4=0、O5=0；**`T_switch` 唯一且可复算（记录其 `decided_at` 与决策行 id）**；`AUTHZ_PEP_MODE` 仍 unset、`RUNTIME_IDENTITY_MODE=enforce` 未变、env/compose sha 未变 |
 
 > **开窗前就绪签署单独成单**：[`b-1-witness-signoff-sheet.md`](b-1-witness-signoff-sheet.md)（W-0…W-9 + QA-1/2 + SEC-1/2，签名/时间留空）。本节 W-1…W-7 是**窗口内**逐项确认，不并入该单，也不因该单签署而视为已完成。
@@ -897,14 +1167,14 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 
 | # | 条件 | 动作 |
 |---|---|---|
-| S0 | 授权/窗口/见证人缺失；B0 未完成；回滚演练未做；**探针工具预检未通过（F-7）**；基线不符（env、镜像、migrations、`AUTHZ_PEP_MODE`） | **不开窗** |
+| S0 | 授权/窗口/见证人缺失；B0 未完成；回滚演练未做；**F-13 §5.0 未过（A1 不符 / A2 非 0 / A3 非 0 / A4 无法解释）**；**G1 实际开始时间 ≤14:00:00 CST 或未记录**；**探针工具预检未通过（F-7）**；基线不符（env、镜像、migrations、`AUTHZ_PEP_MODE`、`policy#13`） | **不开窗 / 立即停止** |
 | S1 | G0 未过：F1–F3 未进入 `R`、AC7 未 14/14、B-1 9/9 或回归/tsc 失败 | **停止构建**；不部署 |
 | S2 | 源归档/树/镜像标记不符；构建失败 | 停止；不替换容器 |
 | S3 | 部署后 healthz ≠ 200、migrations ≠ 70、容器 restart > 0 | **R3** 回滚镜像 |
 | S3b | 部署后 5 分钟内 C1 冒烟失败（心跳非 PERMIT、RIT 未续期、出现 `RUNTIME_IDENTITY_TENANT_MISMATCH`、心跳 gap > 60s） | **R3**（policy/节点尚未动，R1/R2 不适用） |
-| S4 | 无 policy 探针不是 403（尤其 200）；或 `precheck-other-action-allow.tsv` 非 0 行 | 停止；**R3**；不插 policy；非 0 行交 SEC |
+| S4 | 无 policy 探针不是 403（尤其 200）；或 `precheck-f13-market-session.tsv` 非 0 行；或 `policy13-baseline-apply.tsv` 与 §5.0 A1 不一致 | 停止；**R3**；不插 policy；非 0 行交 SEC |
 | S5 | policy apply 报错，或无 policy→有 policy 探针不是 200/PERMIT | **R2 + R3**（节点尚未切换，**R1 不适用/no-op**） |
-| S6 | human/跨节点/跨租户任一不是 403 | 停止；**R2 + R3**（节点尚未切换，**R1 不适用/no-op**） |
+| S6 | human/跨节点/跨租户任一不符合（含 V9 双分支不符） | 停止；**R2 + R3**（节点尚未切换，**R1 不适用/no-op**） |
 | S7 | 节点切换后 5 分钟 PERMIT **< 10 次**、出现 403、`resident.log` 出现 `会话清单拉取失败` / `list pending sessions failed`、心跳断档 > 60s、resident 反复重启 | **R1**（节点回 legacy） |
 | S8 | 24h 内 O1>0（非负向）、O4>0、O5>0、healthz 异常 | **R1→R2→R3（按需）**；上报 Human/SEC |
 | S9 | 任何人提出顺带改 `AUTHZ_PEP_MODE`、改 env/compose、删审计、放宽 `market:*` | **拒绝并记录**；不在本窗口范围 |
@@ -914,7 +1184,8 @@ curl -sS -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
 ```
 B-1 部署窗口 B-1-DEPLOY-20261208-01
 
-执行人：刘国良（00002018）        签名：__________________  时间：____________（CST）
+执行人（治理面）：刘国良（00002018） 签名：__________________  时间：____________（CST）
+节点侧 Ops（N1–N7）：               签名：__________________  时间：____________（CST）
 见证人：黄国庆（00001509）        签名：__________________  时间：____________（CST）
                                   确认：☐ W-1 ☐ W-2 ☐ W-3 ☐ W-4 ☐ W-5 ☐ W-6 ☐ W-7
 回滚批准人：Human                 签名：__________________  时间：____________（CST）
@@ -922,10 +1193,12 @@ Human（批准执行窗口）：            签名：__________________  时间�
 QA（独立复算）：                   签名：__________________  时间：____________（CST）
 SEC（书面结论）：                  签名：__________________  时间：____________（CST）
 
-状态：PREPARED / NOT RUN — 本包未执行、未部署、未改 env、未写库。
+状态：PREPARED v2 / NOT RUN — 本包未执行、未部署、未改 env、未写库；
+      上一窗口 2026-12-09 ABORTED @ S4（F-13 旧口径命中 policy#13）/ R3 已回滚，
+      v2 按 Human 裁定 A 修正 F-13、V9、G1、F-8，并新增节点侧 Ops N1–N7。
 ```
 
-> **签署状态（2026-12-08，供窗口前核对）**：开窗前 **C-6 = CLOSED（Human-attested relay，14:40，黄国庆 W-0…W-9）**、**C-5 见证确认 = CLOSED（Human-attested）**、**E-6 = 本窗口 QA/SEC 具名签署豁免（准入前必须补）**；**不是亲笔签署、不是 QA/SEC 已签**。窗口内 W-1…W-7 仍须见证人当日逐项勾选/签署；本代码块内所有签名与时间保持空白。
+> **签署状态（2026-12-09 v2，供窗口前核对）**：开窗前 **C-6 = CLOSED（Human-attested relay，2026-12-08 14:40，黄国庆 W-0…W-9）**、**C-5 见证确认 = CLOSED（Human-attested）**、**E-6 = 上一窗口 QA/SEC 具名签署豁免（准入前必须补；下一窗口是否沿用由 Human 重新裁定）**；**不是亲笔签署、不是 QA/SEC 已签**。v2 修订不改变任何签署状态；窗口内 W-1…W-7 仍须见证人当日逐项勾选/签署，本代码块内所有签名与时间保持空白。
 
 ---
 
@@ -939,11 +1212,12 @@ SEC（书面结论）：                  签名：__________________  时间：
 | `pre/env-compose.sha256`、`pre/env-lines.txt`、`pre/runtime-mode-count.txt`、`pre/authz-pep-mode-count.txt` | env/compose 指纹；证明未改 |
 | `pre/mfg_governance-b1-before.dump` + `.sha256` | 全库备份 |
 | `pre/policy-before.tsv` | policy 前快照 |
+| `pre/f13-policy13-baseline.tsv`、`pre/f13-target-row-count.txt`、`pre/f13-market-session-conflicts.tsv`、`pre/f13-policy-total.txt` | **F-13 A 开窗前置证据（§5.0，P0 之前）**：`policy#13` 基线、目标行 0、market-session 域冲突 0、policy 总数 |
 | `pre/archive.sha256`、`pre/governance-src/` | 净源/源码备份 |
-| `pre/resident-config-path.txt`、`pre/probe-tool.txt` | `RESIDENT_CONFIG` 实际路径（F-5b）；探针工具版本/后端/预检输出（F-7，不含证书） |
-| `policy/sql.sha256`、`policy/apply.txt`、`policy/precheck-other-action-allow.tsv` | SQL 指纹与 psql 输出（含前后行）；`action='*'`/其他 action 的 node allow 前置（期望 0 行，F-13） |
-| `runtime/build.txt`、`runtime/new-image.txt`、`runtime/dist-markers.txt`、`runtime/up.txt`、`runtime/c1-smoke-*.txt` | 构建/替换/启动；G5b 冒烟结果（F-6） |
-| `node/` | 节点包 sha、config 前后（脱敏）、`N6-start.txt`（N6 启动 UTC）、日志片段、任务状态 |
+| `pre/resident-config-path.txt`、`pre/task-name.txt`、`pre/probe-tool.txt` | `RESIDENT_CONFIG` 实际路径（F-5b）；实际托管 resident 的任务名；探针工具版本/后端/预检输出（F-7，不含证书） |
+| `policy/sql.sha256`、`policy/apply.txt`、`policy/precheck-f13-market-session.tsv`、`policy/policy13-baseline-apply.tsv` | SQL 指纹与 psql 输出（含前后行）；apply 前 market-session 域冲突复核（期望 0 行）；`policy#13` 基线复核 |
+| `runtime/build.txt`、`runtime/new-image.txt`、`runtime/dist-markers.txt`、`runtime/up.txt`、`runtime/c1-smoke-*.txt`、`runtime/g1-start.txt` | 构建/替换/启动；G1 实际开始时间（**必须 >14:00:00 CST**）；G5b 冒烟结果（F-6） |
+| `node/` | 治理面归档的节点侧 N1–N7 脱敏证据（节点本机原文件在 `C:\eaagp\evidence\b-1-<window>\`）：`n1-verify.txt`、`n2-task-name.txt`、`n3-backup-*`、`n4-copy.txt`、`n5-config.txt`、`n6-start.txt`、`n6-log-*`、`n7-local-probe*.txt`；**不含私钥/证书内容或 resident.env 全文** |
 | `post/v1..v15-*.json/txt`（含 `v9b-*`） | 每个探针的响应 + requestId/决策 ID |
 | `post/probe-requestids.txt` | 窗口探针 `requestId` 清单（`T_switch` 之后重放探针时供 O1/O2/O3 排除） |
 | `post/hourly-*.tsv`、`post/summary.txt` | 24h 逐小时与汇总（含 `T_switch`、`N6_START_UTC`、探针排除清单） |
@@ -974,8 +1248,15 @@ SEC（书面结论）：                  签名：__________________  时间：
 - **R3 源/镜像漂移未演练**：回滚只回切镜像，源码恢复或漂移登记为 R3 完成条件（F-5a）；`RESIDENT_CONFIG` 实际路径需 B0/P0 落证（F-5b）。
 - **`SESSION_FETCH_FAILED` 不可作为日志判据**：该串只在 `node-agent/session-client.mjs` 的错误对象 `.code`；日志实际输出 `会话清单拉取失败` + `list pending sessions failed: HTTP …`（F-4）。
 - **24h 观测、5xx=0、业务表计数、跨租户真实节点负向**全部为 **NOT RUN**，需窗口执行。
-- **未删除** 48,325 条历史 DENY（其理由码仍为 `NO_ROLE_ASSIGNMENT`，新行为 `NO_MATCHING_POLICY`，属口径变更、不改写）；**未改** legacy human 路由（human 访问 `/api/v1/market/sessions` 仍是既有 403 `NODE_IDENTITY_REQUIRED`）；未启用 `AUTHZ_PEP_MODE`。
-- **本次修订（2026-12-08，文档层）**：按 SEC/QA `CONDITIONAL` 复核 [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) 修正 F-1（V9 → 403）、F-2（`NO_MATCHING_POLICY`）、F-3（`T_switch` 唯一定义）、F-4（日志判据/O4），并落地 F-5/F-6/F-7/F-9/F-13 的文档口径；**未改 SQL 文件（sha256 仍 `ba4b2dd8…dd29`）、未改任何生产配置、未执行任何窗口动作**。
+- **未删除** 48,325 条历史 DENY（其理由码仍为 `NO_ROLE_ASSIGNMENT`，新行为 `NO_MATCHING_POLICY`，属口径变更、不改写）；**未改** legacy human 路由语义：human 访问 `/api/v1/market/sessions` **无 `resourceId` → 400 `SES_RESOURCE_REQUIRED`、有 `resourceId` → 403 `NODE_IDENTITY_REQUIRED`**（2026-12-09 新/旧镜像实测一致，非 B-1 回归）；未启用 `AUTHZ_PEP_MODE`。
+- **F-13 采用 Human 裁定 A（2026-12-09）**：`policy#13`（`knowledge.retrieve` / tenant-a / allow）登记为已知基线；F-13 检查限定 `market-session:*` / `mkt.session.read` 域（含 `action='*'`，因其可命中该动作），并前移为 **§5.0 / S0**。**未修改、未删除 `policy#13`**。
+- **V9 已按 2026-12-09 实测改为双分支**：无 `resourceId` = 400 `SES_RESOURCE_REQUIRED`；有 `resourceId` = 403 `NODE_IDENTITY_REQUIRED`。上一窗口只测了无 `resourceId` 分支（400），不能据此判 V9 PASS。
+- **G1 时间门禁**：G1 必须 **>14:00:00 CST** 并记录 `runtime/g1-start.txt`；上一窗口 13:53:27 提前 6.5 分钟（D-1），v2 已把“提前/未记录”列为 **S0**。
+- **F-8 已修正**：`.bak-*` 是 **git 跟踪的发布源**（`git ls-tree -r 0235596 governance` 计 88 个），随 archive 进入净源是正确结果；`rsync --delete` 用于清除未跟踪残留，不是“删除 .bak”。`.bak-*` 不参与 `tsc`。
+- **节点侧 Ops 段已新增（N1–N7）**：下载/校验 p1-25-b1、备份、停 resident、替换、写 `SESSION_PENDING_ROUTE=nodes`、启动、节点侧 200、治理面 PERMIT；**节点私钥只允许在节点本机**，**不得在治理面主机 `/opt/eaagp/deploy/mtls/` 使用 `node.win.1.key`**（D-5 风险，见 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)）。
+- **mTLS 私钥保管问题仍 OPEN**：治理面主机 `node.win.1.key`（600 `cocomao`）是否迁移/轮换、何时处置，需 SEC/Human 决策；本包**未执行**任何迁移、删除、轮换。
+- **本次修订（2026-12-08，文档层，初版）**：按 SEC/QA `CONDITIONAL` 复核 [`sec-qa-b-1-deploy-review.md`](sec-qa-b-1-deploy-review.md) 修正 F-1（V9 → 403）、F-2（`NO_MATCHING_POLICY`）、F-3（`T_switch` 唯一定义）、F-4（日志判据/O4），并落地 F-5/F-6/F-7/F-9/F-13 的文档口径；**未改 SQL 文件（sha256 仍 `ba4b2dd8…dd29`）、未改任何生产配置、未执行任何窗口动作**。
+- **本次修订（2026-12-09，文档层，v2）**：按 2026-12-09 窗口证据（[`b-1-deployment-evidence-20261209.md`](b-1-deployment-evidence-20261209.md)）与 Human 裁定，修正 F-13（A）、V9（400/403 双分支）、G1（>14:00 + S0）、F-8（`.bak-*` 已跟踪）；新增节点侧 Ops N1–N7 与私钥禁令；新增 [`b-1-node-side-ops-card.md`](b-1-node-side-ops-card.md) 与 [`mtls-private-key-custody-review.md`](mtls-private-key-custody-review.md)。**仍未执行任何窗口动作；SQL 文件未改（sha256 `ba4b2dd8…dd29`）；未改生产、未动私钥。**
 
 ---
 
@@ -988,7 +1269,10 @@ SEC（书面结论）：                  签名：__________________  时间：
 - [C1 非生产回滚演练](c1-rollback-drill.md)
 - [B-1 部署前 SEC+QA 独立复核（CONDITIONAL）](sec-qa-b-1-deploy-review.md) §2.4/§3.3/§3.4/§6/§7（F-1…F-13、C-1…C-9）
 - [B-1 开窗见证人 / QA / SEC 签署单](b-1-witness-signoff-sheet.md)（W-0…W-9 + QA-1/2 + SEC-1/2，留空不代签）
-- 代码：`governance/src/route-security.ts`（`mkt.session.node.list`）、`governance/src/delivery/session-api.ts`（`NODE_SESSION_PATHS` / `requireNodeSessionRead`）、`governance/src/pdp.ts`（node 主体匹配）、`node-agent/session-client.mjs`（`pendingRoute`）、`node-agent/node-agent.mjs`（`会话清单拉取失败`）
+- [2026-12-09 B-1 部署窗口执行证据（ABORTED @ S4 / R3 已回滚）](b-1-deployment-evidence-20261209.md) §6（F-13 命中 `policy#13`）、§8（D-1/D-2/D-3/D-5/D-6）
+- [节点侧 Ops 一页卡（N1–N7）](b-1-node-side-ops-card.md)
+- [mTLS 私钥保管复核（`/opt/eaagp/deploy/mtls/`）](mtls-private-key-custody-review.md)
+- 代码：`governance/src/route-security.ts`（`mkt.session.node.list`）、`governance/src/delivery/session-api.ts`（`NODE_SESSION_PATHS` / `requireNodeSessionRead` / `SES_RESOURCE_REQUIRED`）、`governance/src/pdp.ts`（node 主体匹配，`action='*'` 与 `resource LIKE` 语义）、`node-agent/session-client.mjs`（`pendingRoute`）、`node-agent/node-agent.mjs`（`会话清单拉取失败`）
 - SQL：[`deploy/b-1-apply-policy.sql`](../../deploy/b-1-apply-policy.sql)
 
 ---
@@ -1003,3 +1287,4 @@ SEC（书面结论）：                  签名：__________________  时间：
 | 2026-12-08 | **C-5/C-9 LAB 机械演练（EXECUTED；机械 PASS，待见证人）**：R1 `resident.env` nodes→legacy 163.83 ms（路径 `/nodes/node.win.1/sessions`→`/market/sessions`，配置逐字节恢复）；R3 新 tag→旧 tag 4.385 s（healthz 200 / 路由 403→404），恢复新 tag 4.245 s，迁移均 70；源码恢复 303.10 ms、清单一致、B-1 标记 0；C-9 确认 Windows/Git Schannel curl 分离 PEM exit 58、PFX exit 35，Node `deploy/b-1-mtls-probe.mjs` 对 test CA mTLS 200/TLSv1.3。详见 [`b-1-lab-drill-20261209.md`](b-1-lab-drill-20261209.md) 与 [`evidence/b-1-lab-drill-20261209/`](evidence/b-1-lab-drill-20261209/README.md)。**生产 R1/R2/R3、企业 CA/生产目标连通、见证人签署仍 `NOT RUN`。** |
 | 2026-12-08 | **C-7 `R` 冻结（技术闭合）+ C-9 企业 CA 探针（部分闭合）+ `deploy/*.sql` eol=lf**：annotated tag `b1-r-0235596`（对象 `350cf99a…2bbf`，peel `0235596…e953`）已 push origin；`git archive 0235596 governance` 复算 sha256 `bfeea409…7b62f04`/10,280,960 B、`R:governance`=`HEAD:governance`=`6a875d6d…`、policy SQL `ba4b2dd8…dd29` 未变；**注意 `R` 非工作分支 HEAD 祖先（merge-base `b55226c`），构建必须用 tag/archive**；`.gitattributes` 增加 `deploy/*.sql text eol=lf`（`a693acf`）；企业 CA 只读探针 `deploy/b-1-enterprise-ca-probe.mjs`（固定 `GET /healthz`、`rejectUnauthorized:true`、无 token/无写入、失败 exit 2）LAB 9/9（200/TLSv1.3/authorized、错误 CA、无客户端证书 alert 116、404、参数错误；Node 24 + 16），发布 `/opt/eaagp/console/dist/tools/b1/`：200 / `text/javascript` / sha `2ff406f4…` / 逐字节一致。**C-6 未闭合（具名见证人/QA/SEC 属 Human，不代签）；C-9 企业 CA/生产只读连通与见证人 `NOT RUN`；未部署、未改生产、未连生产 healthz。** 详见 [`b-1-c6-c7-c9-status-20261208.md`](b-1-c6-c7-c9-status-20261208.md) 与 [`evidence/b-1-c9-enterprise-probe-20261208/`](evidence/b-1-c9-enterprise-probe-20261208/README.md) |
 | 2026-12-08 | **C-9 → PASS（企业 CA 只读连通）；C-6/C-5 → CLOSED（Human-attested relay）；E-6 override**：Ops 在 `node.win.1` 实测 `https://eaagp.lcetron.com:4433/healthz` = **HTTP 200 / TLSv1.3 / `TLS_AES_128_GCM_SHA256` / CN `*.lcetron.com` / SENT+AUTHORIZED=true / 90 ms / ERROR none / PASS**（输出归档 [`enterprise-probe-PASS.txt`](evidence/b-1-c9-enterprise-probe-20261208/enterprise-probe-PASS.txt)；精确时分/`PROBE_BODY` 待补）；Human 2026-12-08 14:40 转达黄国庆确认 W-0…W-9 → **C-6 CLOSED（Human-attested，非亲笔）**、**C-5 见证确认 CLOSED（Human-attested）**；具名 QA/SEC 按 **E-6** 本窗口豁免、准入前必须补；§0/§12.2/§12.5 同步。**仍未部署、未写库、未改 env/compose、未切节点；准入仍 `NOT ADMITTED`。** |
+| **2026-12-09** | **v2 修订（文档层；未执行）**：上一窗口 **ABORTED @ S4 / R3 已回滚**（[证据](b-1-deployment-evidence-20261209.md)）。**F-13 采用 Human 裁定 A**：`policy#13` 登记为已知基线，检查限定 `market-session:*` / `mkt.session.read`（含 `action='*'`），前移到 **§5.0 / S0**；**V9 改为双分支**（无 `resourceId` 400 `SES_RESOURCE_REQUIRED`；有 `resourceId` 403 `NODE_IDENTITY_REQUIRED`）；**G1 严格 >14:00:00 CST 并留证，提前即 S0**；**F-8 修正**（`.bak-*` 为 git 跟踪发布源，88 个；`rsync --delete` 清未跟踪残留）；新增 **§8.1 节点侧 Ops N1–N7**（下载/校验/备份/停/替换/写 `SESSION_PENDING_ROUTE=nodes`/启动/节点侧 200/治理面 PERMIT），明确**不得在治理面主机使用 node 私钥**；新增 [节点侧 Ops 一页卡](b-1-node-side-ops-card.md) 与 [mTLS 私钥保管复核](mtls-private-key-custody-review.md)；§0/§2.2/§2.4/§2.6/§3.2/§5–§16 同步。**未改 SQL（sha256 `ba4b2dd8…dd29`）、未部署、未写库、未改 env/compose、未动私钥。** |

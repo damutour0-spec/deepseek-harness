@@ -6,6 +6,15 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-09
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-09 | [b-1-deployment-evidence-20261209.md](b-1-deployment-evidence-20261209.md) | **B-1 部署窗口（EXECUTED / ABORTED @ S4）** — 治理面净源 G1–G5b 通过；V3/V5/V9/V9b 符合设计；**F-13 前置检查命中 1 行既有 `policy#13`（`knowledge.retrieve` allow）→ S4，未 apply policy**；随即 R3 回滚镜像（`055be0b3…`）与源码（逐字节恢复）、healthz 200、迁移 70、policy 仍 1 行；节点无入口，B0-4/N1–N7/`T_switch`/24h **NOT RUN**；偏差 D-1 G1 提前 6.5 分钟、D-2 F-13 未前移、D-3 V9 实为 400（无 resourceId）、D-5 治理面存 node 私钥、D-6 `.bak-*` 已跟踪 |
+| 2026-12-09 | [b-1-deploy-package.md](b-1-deploy-package.md) | **B-1 部署包 v2（`PREPARED v2 / NOT RUN`）** — **F-13 采用 Human 裁定 A**：`policy#13` 登记已知基线、检查限 `market-session:*`/`mkt.session.read`、前移 P0 前（S0）；**V9 双分支**（无 `resourceId` 400 `SES_RESOURCE_REQUIRED`；有 `resourceId` 403 `NODE_IDENTITY_REQUIRED`）；**G1 严格 >14:00:00 CST 并留证，提前即 S0**；**F-8 修正**（`.bak-*` 为 git 跟踪发布源，88 个；`rsync --delete` 清未跟踪残留）；新增 **§8.1 节点侧 Ops N1–N7**，明确**不得在治理面主机使用 node 私钥**；未改 SQL（`ba4b2dd8…dd29`）、未执行 |
+| 2026-12-09 | [b-1-node-side-ops-card.md](b-1-node-side-ops-card.md) | **B-1 节点侧 Ops 一页卡（N1–N7）** — 下载/校验 p1-25-b1（sha/size/manifest/B-1 标记）、备份、按实际任务名停/启 resident、替换、写 `SESSION_PENDING_ROUTE=nodes`（UTF-8 no BOM）、节点本机 mTLS 200、`N6_START_UTC`、脱敏证据回传、R1 回滚；**PERMIT 由治理面 DB 确认**；**不代签 W/QA/SEC**；**私钥不出节点** |
+| 2026-12-09 | [mtls-private-key-custody-review.md](mtls-private-key-custody-review.md) | **mTLS 私钥保管复核（ANALYSIS / NOT RUN）** — `/opt/eaagp/deploy/mtls/node.win.1.key`（600 `cocomao`）驻留治理面主机的风险：破坏“私钥只在节点”、共享账号/docker 组可读、`subject=node.win.1` 不可归因、`register-dsh-resource.sh` base64 传参、`setup-node-mtls.sh` 打包私钥、可能第二副本/CA 私钥；给出 **A 迁移+轮换+删除（推荐）**、B 过渡收紧、C 秘管/HSM、D 现状接受；**未执行任何迁移/删除/轮换** |
+
 ## Post-P1：2026-12-08
 
 | 日期 | 文档 | 内容 |
