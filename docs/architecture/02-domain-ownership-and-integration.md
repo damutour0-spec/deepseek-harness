@@ -34,7 +34,7 @@ B 统一治理契约，不接管业务数据所有权。治理契约是必填语
 | Asset Release | A | C 作为 RolePackage 的输入；RUN 核对装载目标 | 把 Release 当成 Grant 或 Assignment |
 | RolePackage 及其消费侧 Release | C | RUN 按版本与 Digest 装载 | A 用它来完成授权分配 |
 | Listing、Application | C | B 读取申请内容以做审批 | 把申请状态写成「已授权」 |
-| Grant | C | RUN 在执行前核对 Grant 仍有效；B 做 Decision 时引用 | A 创建或撤销 Grant |
+| Grant | C | B 做 Decision 时把 Grant 当前有效性作为输入；RUN 不在 PDP 之前截断 | A 创建或撤销 Grant |
 | 价值观察与 BusinessOutcome 的业务复核 | C | 引用 RUN 的 TaskRun 与 A 的 Version | 改写 TaskRun 或已冻结资产 |
 | Principal、Decision、Action Registry | B | 各领域在调用和审计中引用 | 私有主体目录；未注册却执行受策略保护 Action |
 | Approval | B | A 为受控发布发起；C 为 Grant 发起 | 把审批记录当作 Grant 或 Release |
@@ -117,9 +117,9 @@ flowchart LR
 2. A 注册资产，分配 Asset ID，绑定 Tenant 与 Owner。
 3. A 验证内容并解析依赖。依赖指向其他资产的版本 ID。
 4. A 构建并冻结版本，计算 Digest。冻结之后的版本内容不再改写。
-5. 若该发布属于规定的受保护操作，A 向 B 发起审批，四眼规则适用。本阶段没有把全部 Release 都声明为受保护操作；Grant 的四眼要求见 C 链。
-6. 审批通过后，A 发布 Release。Release 只包含已冻结版本与 Digest。
-7. A 停止。接下来的授权分配不在这条写链上。
+5. 规定的受控发布必须无条件走四眼审批。A 向 B 发起审批，由两名不同主体批准。不得因这次发布尚未写入「其他受保护操作」清单而跳过审批。普通内部操作（草稿编辑、验证、只读查询）不必纳入审批体系。
+6. 四眼审批通过后，A 发布 Release。Release 只包含已冻结版本与 Digest。未批准不得发布。
+7. A 停止。授权分配不在这条写链上。本阶段全部 Grant 同样无条件走四眼，见 C 链。
 
 ### 4.2 C 消费链
 
@@ -136,22 +136,22 @@ flowchart LR
 2. RUN 装载 Manifest。Digest 不一致则拒绝。
 3. RUN 创建 TaskRun。身份关系按 §2.2 记入运行证据。
 4. TaskRun 的每次受保护 Tool 调用询问 B 的 PDP。Action 必须已在 Action Registry 注册。
-5. Grant 撤权或失效后，后续每次受保护 Tool 调用仍重新经 PDP 检查。PDP 按当时的策略拒绝或按明确策略允许收尾动作。Runtime 不自行判断安全收尾。
+5. Grant 撤权或失效后，后续每次受保护 Tool 调用把 Grant 状态作为输入重新提交 PDP，产生一条新的拒绝 Decision，并留下审计证据。明确策略若规定安全收尾动作，该动作另有一条引用该策略的 Decision。Runtime 不自行判断安全收尾。
 6. RUN 把运行证据交给 C 做价值复核，并把反馈交给 A 作为新版本的输入。
 
 ### 4.4 一条请求上的跨域顺序
 
-对一次受保护的 Tool 调用，顺序固定为：
+对一次受保护的 Tool 调用，PDP 必须产生一条新的 Decision。Grant 的当前有效性是这条 Decision 的输入，不是 Decision 之前的失败关闭闸门。撤权后的受保护操作必须重新评估，并留下拒绝的 Decision 与审计证据。
 
-1. 识别 Human Actor、Agent/Runtime Principal、Enterprise Service Identity 与委托；
-2. 确认 Tenant 一致；
-3. 确认 TaskRun 所绑定的 Release Digest 未变；
-4. 确认 Grant 仍有效；
-5. 确认 Action 已注册，并且属于本次授权范围；
-6. B 做本次 Decision；
-7. 允许之后 RUN 才执行，并写入审计与幂等事实。
+1. 识别 Human Actor、Agent/Runtime Principal、Enterprise Service Identity 与委托，作为 Decision 的输入。
+2. 识别 Tenant，作为 Decision 的输入。
+3. 读取 TaskRun 所绑定的 Release Digest，作为 Decision 的输入。
+4. 读取 Action 是否已在 Action Registry 注册，作为 Decision 的输入。
+5. 把上述事实与 Grant 的当前状态（有效、过期、不存在或已撤权）一起提交给 PDP。B 为这一次调用产生新的 Decision。Grant 已失效、Digest 不一致、跨租户或 Action 未注册时，Decision 为拒绝。不得在询问 PDP 之前截断，从而省掉 Decision 与审计。
+6. 只有 Decision 允许时，RUN 才执行该 Tool 调用。
+7. 允许与拒绝都写入审计。撤权之后的受保护操作留下的是拒绝 Decision 和对应审计。安全收尾若发生，来自另一次引用明确策略的 Decision，不依赖 Runtime 自行判断。
 
-任何一步不能完成，调用失败关闭。失败不产生新的有效业务结果。
+没有新的 Decision，调用失败关闭，不产生新的有效业务结果。拒绝的 Decision 同样不产生新的有效业务结果。
 
 ## 5. 跨域契约归属
 

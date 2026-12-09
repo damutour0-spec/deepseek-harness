@@ -8,6 +8,7 @@
 - 领域 Owner：**A** 资产生产化（Asset / Release）；**B** 安全治理与 Runtime 基础（Principal / Decision / Approval / Action Registry / 审计契约 / 幂等契约）；**C** 资产消费与业务价值验证（RolePackage 消费发布、Listing / Application / Grant、价值观察）；**RUN** 执行（Assignment、装载、TaskRun、运行证据）
 - 适用范围：A/C 主线架构基线。B 与 RUN 在集成、数据所有权和治理契约上受本决定约束。不含代码实现和生产准入。
 - 已知未决事项：受保护操作全量清单、撤权收尾算法、指标数值阈值、生产准入、六类资产的逐类型扩展字段、Gap Assessment 结果。详见 [00-architecture-baseline.md](../00-architecture-baseline.md) §6。
+- 澄清注记：2026-12-09，见文末。本次不递增 Version。Human 确认前，注记与已改写的正文一起读。
 
 > **冻结的是架构基线和验收标准，不是代码实现。** 后续修改必须关联 ADR，不得直接修改已冻结的架构原则。Gap Assessment 若发现代码与基线冲突，记录差距并提出修正，不迁就现有实现改基线。
 
@@ -108,6 +109,26 @@ Authorization 的 Decision 语义归 B；Grant 的业务行归 C；Assignment �
 | T1 | Asset Model V2 | 六类资产都能呈现八个公共字段和同一生命周期。至少两类的扩展字段不同，且都不替代 Version 或 Digest |
 | T2 | 撤权复检 | 运行中 TaskRun 在撤权之后的下一次受保护 Tool 调用有新的 PDP Decision，Decision 引用明确策略 |
 | T3 | 身份追踪 | 服务账号调用的审计同时含有 Enterprise Service Identity 与实际发起人，委托可单独读出 |
+
+## 澄清注记（2026-12-09）
+
+Kimi 复核为 CONDITIONAL PASS。下面两条只消除分册之间的措辞冲突，不改变 D1–D4，不递增 Version `1.0.0`。Human 确认后才递增版本并进入 Gap Assessment。本注记即该澄清所关联的 ADR；不得把注记写成迁就现有实现。
+
+### N-1. Grant 有效性是 Decision 的输入
+
+[02-domain-ownership-and-integration.md](../02-domain-ownership-and-integration.md) §4.4 原稿把「确认 Grant 仍有效」放在 PDP 之前，并规定任一步失败即失败关闭。这会使撤权后的调用在产生 Decision 之前返回，与 [01-acceptance-criteria.md](../01-acceptance-criteria.md) §3.2、§4 以及 [03-cross-domain-contracts.md](../03-cross-domain-contracts.md) §5、§7 冲突。
+
+澄清后的口径：每个受保护操作都必须经 PDP 产生一条新的 Decision。Grant 当前是否有效，是这条 Decision 的输入，不是前置闸门。撤权后的受保护操作必须重新评估，并留下拒绝的 Decision 与审计证据。没有新 Decision 不得执行。安全收尾仍由明确策略决定；若策略要求收尾动作，该动作是另一次引用该策略的 Decision，不由 Runtime 自行判断，也不代替上述拒绝记录。
+
+同步正文：02 §2 的 Grant 行、§4.3 第 5 步、§4.4。
+
+### N-2. 受控发布与授权动作无条件四眼
+
+02 §4.1 原稿把「是否发起审批」条件化为「该发布属于规定的受保护操作」，并写明本阶段没有把全部 Release 都声明为受保护操作。这与 01 的受控审批、03 的 Release 契约和负向场景 N1（未批准发布阻断）不一致。
+
+澄清后的口径：规定的受控发布和授权动作，含本阶段全部 Grant，必须无条件走四眼审批。不得因尚未列入「其他受保护操作」清单而跳过。普通内部操作不必纳入审批体系。未批准不得发布。OI-1 仍然只开放其余受保护操作的全量清单，不开放受控发布和本阶段 Grant 的四眼。
+
+同步正文：02 §4.1；01 §2.1 中把「是否四眼」系于受保护操作的那一句，改为与本注记相同的口径。
 
 ## 如何修改本决定
 
