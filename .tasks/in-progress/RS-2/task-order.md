@@ -4,7 +4,7 @@
 - 日期：2026-12-09
 - 基线：`feat/eaagp001-ontology-skill` @ `dd7c83059f0b57a96aba7428c6a113fed10630b6`（RS-0、RS-0-F1、RS-1 已合并）
 - 分支：`damutour0-spec/rs-2-sharegrant`
-- PR：待开
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/36
 - 状态：IMPLEMENTED。不是 VERIFIED，不是 ACCEPTED。测试通过不是 Human 验收。
 - 依据：`slices-plan.md` 的 RS-2 与 A-1。本工作区没有 `slices-plan.md`；定义取自规划工作区 `rebase-slices-plan` 的 `.tasks/in-progress/REBASE-SLICES-PLAN/slices-plan.md`，以及 `.tasks/review/EAAGP-001/implementation-slices.md` §15.3 A-1。
 

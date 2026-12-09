@@ -3,7 +3,8 @@
 - 日期：2026-12-09
 - 基线 SHA：`dd7c83059f0b57a96aba7428c6a113fed10630b6`（与本地 `origin/feat/eaagp001-ontology-skill` 的 merge-base 相同）
 - 分支：`damutour0-spec/rs-2-sharegrant`
-- PR：待开
+- 本片提交：`f28a3e9bf3d968d5eba8f48b84e43cb31b910ea0`
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/36
 - 产品行为：未改。没有修改 `share-grant-service.ts`、schema、`asset-production.ts`、`pdp.ts` 或 `route-security.ts`。
 
 ## 修改点
