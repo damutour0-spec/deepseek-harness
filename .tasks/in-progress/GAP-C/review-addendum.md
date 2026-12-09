@@ -16,7 +16,7 @@ Owner 接受 [gap-assessment.md](./gap-assessment.md) 作为当前差距基线�
 
 C 闭环验收明确为不通过。下一步是跨域架构修正。在修正方案被 Human 批准、并另有分阶段实施授权之前，不进入开发，不把本附录或修正方案写成已实现。
 
-原盘点正文与八维评级保持原样，本附录不改写它们，也不上调任何等级。
+八维评级不在本附录或后续修订中上调。盘点正文只在 §3.2 的 Grant 列补上原先遗漏的 `effective_at` 与 `allowed_capabilities`，见 §7。这不改变 S3，也不把其余段落改写成另一份盘点。
 
 ## 2. 冻结的八维评级
 
@@ -58,3 +58,11 @@ B 统一 Principal、Action、Policy、Approval、Decision 和 Audit 契约，�
 ## 6. 目录里没有另写 task-order
 
 `.tasks/in-progress/GAP-C/` 原先只有盘点文件，没有 task-order。本轮不新增 task-order，避免把一份尚未批准的任务列表看成已经授权的开发单。整改任务、依赖、并行关系和验收条件都写在修正方案里，状态同为提议。
+
+## 7. Kimi 复核之后的事实补记
+
+Kimi 跨域复核结论是 CONDITIONAL PASS。修正方案已按该结论补了跨方案门、安全回滚、integration 与 B-1 的排序，以及 Provider 边界。那些门仍是 PENDING_HUMAN。本附录不把 CONDITIONAL PASS 写成 C 闭环通过，也不上调八维评级。
+
+盘点 §3.2 的 Grant 列原先没有写出 `effective_at` 和 `allowed_capabilities`。这两列在 `migration-v31-market-grant.sql` 第 34 行和第 31 行，`grant.ts` 已经使用。2026-12-09 的修订只补上这个遗漏。授权生命周期仍是 S3。手工 `POST /api/v1/market/agent-grants/:grantId/expire` 仍然存在；缺的是周期扫描器，不是一条到期写路径。评级不因此提高。
+
+本补记未重跑测试，未连接生产。相关验收仍是 NOT RUN。

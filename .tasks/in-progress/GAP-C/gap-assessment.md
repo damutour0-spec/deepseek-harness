@@ -79,7 +79,7 @@
 | 对象 | 迁移 | 表与关键列 | 写接口 |
 |---|---|---|---|
 | Listing | `migration-v31-market-listing.sql` | `market_listing.status` ∈ DRAFT/IN_REVIEW/PUBLISHED/REJECTED/UNLISTED；`market_listing_revision` 含 `revision_digest`、`role_package_id`、`package_digest`、`release_id`、`release_content_digest`、`payload_hash` | `POST /api/v1/market/listings`，`PUT .../revisions/:no`，`POST .../submit`，`POST .../publish`，`POST .../unlist` |
-| Grant | `migration-v31-market-grant.sql` | `market_grant`：`status` ∈ DRAFT/PENDING_APPROVAL/ACTIVE/REJECTED/REVOKED/EXPIRED/SUPERSEDED；`expires_at`、`revocation_epoch`、`approval_id`、`approval_payload_hash`、`subject_json`（仅 `ORG_POSITION`） | `POST /api/v1/market/agent-grants`，`POST .../submit`，`POST .../activate`，`POST .../revoke`，`POST .../expire` |
+| Grant | `migration-v31-market-grant.sql` | `market_grant`：`status` ∈ DRAFT/PENDING_APPROVAL/ACTIVE/REJECTED/REVOKED/EXPIRED/SUPERSEDED；`allowed_capabilities`（第 31 行）、`effective_at`（第 34 行）、`expires_at`、`revocation_epoch`、`approval_id`、`approval_payload_hash`、`subject_json`（仅 `ORG_POSITION`）。`grant.ts` 已使用这些列 | `POST /api/v1/market/agent-grants`，`POST .../submit`，`POST .../activate`，`POST .../revoke`，`POST .../expire` |
 | Application | `migration-v61-p1-mkt-application-subscription.sql` | `market_application`：DRAFT/SUBMITTED/APPROVED/CONVERTED/WITHDRAWN/REJECTED/EXPIRED；`grant_id` 在非 DRAFT 时必填 | `POST /api/v1/market/applications`，`POST .../submit`，`POST .../withdraw` |
 | Subscription | 同上 v61 | `market_subscription`：PENDING/ACTIVE/SUSPENDED/EXPIRED/CANCELLED/REVOKED；`auto_renew` 约束为 `false` | `POST /api/v1/market/subscriptions`，`POST .../suspend`，`POST .../resume`，`POST .../cancel` |
 
