@@ -4,7 +4,7 @@
 
 Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Developer 角色。平台能力可以不同，但 Task Order、项目规范、DoD、测试、交付报告、证据和 Git 门禁 MUST 相同。
 
-初期最多运行 2–3 个相互独立的开发工作流，并由唯一 Manager/集成负责人收口。只有任务边界清晰、契约稳定且测试足够时才增加并行度。
+最多运行 5 个相互独立的开发工作流（2026-12-04 由 2–3 提高，Human 批准），并由唯一 Manager/集成负责人收口。任务边界清晰、契约稳定是前提。
 
 ## 2. 工作区与分支
 
@@ -39,7 +39,7 @@ Codex、Claude Code、Kimi 或其他 Coding 平台均可承担 Full-stack Develo
 
 `governance/src/index.ts`、`v1.ts`、`console/src/App.tsx`、共享 API／类型／组件、数据库 Migration 入口和共享测试配置均为集成边界，默认串行。`node-agent/`、`bundles/` 等运行时文件不得由领域 Agent 为制造成功回执而顺手修改。`scripts/`、`deploy/`、`.github/` 和根配置仅由集成负责人收口。
 
-四个领域实例不等于四个默认并行任务；仍执行最多 2–3 个独立工作流的上限。
+四个领域实例不等于四个默认并行任务；仍执行最多 5 个独立工作流的上限（2026-12-04 Human 批准）。
 
 ## 4. 执行协议
 
