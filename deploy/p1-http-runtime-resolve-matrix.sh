@@ -4,13 +4,13 @@
 # Why host-side: the resolve audience (`eaagp-runtime-resolve`) is rejected by the
 # global Bearer gate, which only accepts `eaagp-gateway`. The only way to reach the
 # route is to present the enrolled node mTLS certificate AND a resolve-audience RIT.
-# The node certificate lives on the host (/opt/eaagp/deploy/mtls).
+# The node certificate lives on the host (/opt/eaagp/secrets/mtls).
 #
 # Inputs (env):
 #   STATE_FILE  prepared fixture state JSON (from MODE=prepare)
 #   EVID_DIR    evidence directory
 #   STAMP       run stamp
-#   MTLS_DIR    directory holding node.win.1.pem/key (default /opt/eaagp/deploy/mtls)
+#   MTLS_DIR    directory holding node.win.1.pem/key (default /opt/eaagp/secrets/mtls)
 #   CONTAINER   governance container (default deploy-governance-1)
 #   SCRIPT_IN_CONTAINER  acceptance script path (default /tmp/p1-http-runtime-resolve-acceptance.mjs)
 set -uo pipefail
@@ -18,7 +18,7 @@ set -uo pipefail
 STATE_FILE=${STATE_FILE:?STATE_FILE required}
 EVID_DIR=${EVID_DIR:?EVID_DIR required}
 STAMP=${STAMP:?STAMP required}
-MTLS_DIR=${MTLS_DIR:-/opt/eaagp/deploy/mtls}
+MTLS_DIR=${MTLS_DIR:-/opt/eaagp/secrets/mtls}
 CONTAINER=${CONTAINER:-deploy-governance-1}
 SCRIPT_IN_CONTAINER=${SCRIPT_IN_CONTAINER:-/tmp/p1-http-runtime-resolve-acceptance.mjs}
 BASE=https://eaagp.lcetron.com:4433

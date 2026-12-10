@@ -55,9 +55,9 @@ echo '=== [7] 终止后再拉 Manifest 应被拒 ==='
 echo "$PW" | sudo -S docker exec $CT node -e "
 const https=require('https');
 " 2>/dev/null
-CERT=/opt/eaagp/deploy/mtls/node.win.1.pem
-KEY=/opt/eaagp/deploy/mtls/node.win.1.key
-CA=/opt/eaagp/deploy/mtls/server-ca.pem
+CERT=/opt/eaagp/secrets/mtls/node.win.1.pem
+KEY=/opt/eaagp/secrets/mtls/node.win.1.key
+CA=/opt/eaagp/secrets/mtls/server-ca.pem
 curl -sk "$BASE/api/v1/market/sessions/$SID/manifest" --cert "$CERT" --key "$KEY" --cacert "$CA" -w '\nstatus=%{http_code}\n' 2>&1 | tail -2
 
 echo '=== [8] outbox 投递状态 ==='

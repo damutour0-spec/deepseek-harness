@@ -1,0 +1,2 @@
+== mTLS GET /healthz via new path ==
+http=200 tls=20

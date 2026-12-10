@@ -2,9 +2,9 @@
 # 用节点 mTLS 证书测会话清单
 set -u
 BASE=https://eaagp.lcetron.com:4433
-CERT=/opt/eaagp/deploy/mtls/node.win.1.pem
-KEY=/opt/eaagp/deploy/mtls/node.win.1.key
-CA=/opt/eaagp/deploy/mtls/server-ca.pem
+CERT=/opt/eaagp/secrets/mtls/node.win.1.pem
+KEY=/opt/eaagp/secrets/mtls/node.win.1.key
+CA=/opt/eaagp/secrets/mtls/server-ca.pem
 RID=dshres.tenant-a.node.win.1.dsh.win.1
 echo "=== 节点身份列会话 ==="
 curl -sk "$BASE/api/v1/market/sessions?resourceId=$RID" \

@@ -529,6 +529,24 @@ export const ROUTE_SECURITY = {
     id: 'mkt.session.list', family: 'market', method: 'GET', path: '/api/v1/market/sessions',
     security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.collection', tenantScope: 'caller', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.session.read) + PEP(shadow)' },
   }),
+  // B-1（docs/ops/b-1-get-sessions-pdp-issue.md）：节点会话发现专用路由。
+  // 背景：上面的 `mkt.session.list` 按 human 主体登记，节点 mTLS 在 legacy 门禁被拒、PDP 匹配面也不含
+  // 节点主体，shadow 下的 200 只是“拒绝未执行”；`AUTHZ_PEP_MODE=enforce` 后节点每 15s 轮询会 403。
+  // 本路由把「节点读会话」变成可授权的独立 (身份, 资源, 动作)：node mTLS + 路径 nodeId 绑定 +
+  // handler 级 `mkt.session.read` PDP 显式 allow + 既有会话资源门禁。human 列表路由语义保持原样。
+  marketNodeSessionList: defineRoute({
+    id: 'mkt.session.node.list', family: 'market', method: 'GET', path: '/api/v1/nodes/:nodeId/sessions',
+    security: {
+      principal: 'node',
+      caller: 'authenticated',
+      action: 'mkt.session.read',
+      resourceResolver: 'market.node-session-list',
+      tenantScope: 'resource',
+      audit: 'metadata',
+      enforcement: 'route-guard',
+      pep: 'requireAction(mkt.session.read) in handler (PDP explicit allow) + node mTLS path binding + session resource gate',
+    },
+  }),
   marketSessionManifest: defineRoute({
     id: 'mkt.session.manifest', family: 'market', method: 'GET', path: '/api/v1/market/sessions/:sessionId/manifest',
     security: { principal: 'human', caller: 'authenticated', action: 'mkt.session.read', resourceResolver: 'market.session', tenantScope: 'resource', audit: 'metadata', enforcement: 'global-auth', pep: 'requireAction(mkt.session.read) + PEP(shadow)' },
@@ -739,6 +757,12 @@ export const ROUTE_RESOURCE_RESOLVERS: Record<string, RouteResourceResolver> = O
     const id = stringParam(params.sessionId);
     return id ? `market-session:${id}` : 'market-session:*';
   },
+  /**
+   * B-1：节点会话发现的资源投影（会话集合，不是 `market:*` 宽资源）。
+   * 节点身份/租户/具体 DSHResource 的绑定不在 resolver 里伪造：由 handler 校验路径 `nodeId` 与
+   * mTLS 节点一致，再由 `evaluateSessionResourceAccess` 校验资源归属/租户/证明。
+   */
+  'market.node-session-list': () => 'market-session:*',
   'connector.item': (req) => {
     const params = (req.params ?? {}) as Record<string, unknown>;
     const id = stringParam(params.id);

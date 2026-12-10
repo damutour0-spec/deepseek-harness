@@ -1,0 +1,5 @@
+﻿# docker compose up -d --no-deps governance (enforce phase) - progress lines (stderr wrapper stripped)
+docker.exe :  Container c1rb-drill-governance-1 Recreate
+Container c1rb-drill-governance-1 Recreated
+Container c1rb-drill-governance-1 Starting
+Container c1rb-drill-governance-1 Started

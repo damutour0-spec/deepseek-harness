@@ -1,0 +1,7 @@
+*   Trying 127.0.0.1:18443...
+* schannel: disabled automatic use of client certificate
+* schannel: using IP address, SNI is not supported by OS.
+* ALPN: curl offers http/1.1
+* schannel: next InitializeSecurityContext failed: SEC_E_INTERNAL_ERROR (0x80090304) - �޷����ӵ����ذ�ȫ����
+* closing connection #0
+curl: (35) schannel: next InitializeSecurityContext failed: SEC_E_INTERNAL_ERROR (0x80090304) - �޷����ӵ����ذ�ȫ����

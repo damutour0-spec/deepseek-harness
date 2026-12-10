@@ -1,0 +1,27 @@
+# B-1 R freeze tag (C-7) — recorded 2026-12-08 14:25:24 +08:00
+# 注：下方 `git rev-parse HEAD` 为记录时点（.gitattributes 提交 a693acf，早于本次 docs 提交）；
+#     tag 与 R 不依赖 HEAD。R = 0235596，tag = b1-r-0235596。
+
+$ git rev-parse HEAD
+a693acfe5806e20ace8c026583b6beb1f11ed9e5
+$ git rev-parse 0235596
+023559646a5d08848d5ffab9f74d8485a2ffe953
+$ git rev-parse b1-r-0235596
+350cf99a6e79d22dcab755fb6a6c09f0341c2bbf
+$ git rev-parse 'b1-r-0235596^{}'
+023559646a5d08848d5ffab9f74d8485a2ffe953
+$ git cat-file -t b1-r-0235596
+tag
+$ git cat-file -p b1-r-0235596
+object 023559646a5d08848d5ffab9f74d8485a2ffe953
+type commit
+tag b1-r-0235596
+tagger 刘国良 <damutour0@gmail.com> 1796710526 +0800
+
+B-1 R freeze: 023559646a5d08848d5ffab9f74d8485a2ffe953
+
+R = integration/eaagp-20261207 tip @ 2026-12-08 (merge C1 AC7 F1-F3).
+Freeze anchor for B-1 2026-12-09 14:00 window (C-7). Read-only; no deploy.
+$ git ls-remote --tags origin refs/tags/b1-r-0235596*
+350cf99a6e79d22dcab755fb6a6c09f0341c2bbf	refs/tags/b1-r-0235596
+023559646a5d08848d5ffab9f74d8485a2ffe953	refs/tags/b1-r-0235596^{}

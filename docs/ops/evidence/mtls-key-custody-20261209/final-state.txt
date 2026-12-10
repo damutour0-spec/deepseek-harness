@@ -1,0 +1,28 @@
+captured_at=2026-12-09T14:23:00+08:00
+== mTLS GET /healthz using new-path client key + full server chain (no -k) ==
+http=200 verify=0
+== healthz x3 ==
+healthz_1=200
+healthz_2=200
+healthz_3=200
+== final permissions ==
+drwx------ 700 root:root /opt/eaagp/secrets
+drwx------ 700 root:root /opt/eaagp/secrets/mtls
+drwx------ 700 root:root /opt/eaagp/secrets/mtls/quarantine-20261209
+drwxr-xr-x 755 root:root /opt/eaagp/deploy/mtls
+600 0:0 3272 eaagp-ca.key
+644 0:0 1870 eaagp-ca.pem
+600 0:0 1704 node.win.1.key
+600 0:0 3530 node-win.1-mtls.tar.gz
+644 0:0 1602 node.win.1.pem
+644 0:0 1619 root-only.pem
+644 0:0 1294 server-ca.pem
+644 0:0 1870 eaagp-ca.pem
+644 0:0 41 eaagp-ca.srl
+644 0:0 920 node.win.1.csr
+644 0:0 137 node.win.1.ext
+644 0:0 1602 node.win.1.pem
+644 0:0 1619 root-only.pem
+644 0:0 1294 server-ca.pem
+== residual private-key scan under old dir ==
+scan_done

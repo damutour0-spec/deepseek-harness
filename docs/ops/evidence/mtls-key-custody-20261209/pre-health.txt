@@ -1,0 +1,7 @@
+healthz_1=200
+healthz_2=200
+healthz_3=200
+deploy-governance-1|Up 18 minutes
+deploy-postgres-1|Up 5 days (healthy)
+deploy-nats-1|Up 2 weeks
+deploy-caddy-1|Up 2 weeks

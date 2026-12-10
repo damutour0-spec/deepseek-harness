@@ -1,0 +1,15 @@
+captured_at=2026-12-09T14:22:10+08:00
+reason: stale /tmp copies of the node client private key found by name+sha scan; no process held them.
+origin 1: /tmp/tmp.4AQmzVVdnx/node.win.1.key  before 600 cocomao:cocomao 1704B 2026-11-19T10:06:51+08  sha256 e30ea40705291c5477b150cab0985b2439ee16213d632ae1bad7c2d346ac6bcd
+origin 2: /tmp/tmp.4lHvGpjBsz/node.win.1.key  before 600 cocomao:cocomao 1704B 2026-11-19T10:06:51+08  sha256 e30ea40705291c5477b150cab0985b2439ee16213d632ae1bad7c2d346ac6bcd
+action: moved into root-only quarantine, 600 root:root. No other file in the tmp dirs was touched.
+
+after:
+600 0:0 1704 /opt/eaagp/secrets/mtls/quarantine-20261209/node.win.1.key.from-tmp.4lHvGpjBsz
+600 0:0 1704 /opt/eaagp/secrets/mtls/quarantine-20261209/node.win.1.key.from-tmp.4AQmzVVdnx
+e30ea40705291c5477b150cab0985b2439ee16213d632ae1bad7c2d346ac6bcd  /opt/eaagp/secrets/mtls/quarantine-20261209/node.win.1.key.from-tmp.4AQmzVVdnx
+e30ea40705291c5477b150cab0985b2439ee16213d632ae1bad7c2d346ac6bcd  /opt/eaagp/secrets/mtls/quarantine-20261209/node.win.1.key.from-tmp.4lHvGpjBsz
+
+source paths exist after move:
+ABSENT /tmp/tmp.4AQmzVVdnx/node.win.1.key
+ABSENT /tmp/tmp.4lHvGpjBsz/node.win.1.key

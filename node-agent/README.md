@@ -81,6 +81,7 @@ schtasks /Run /TN MfgDshNodeAgentSystem
 | `SESSION_RESOURCE_ID` | 会话协议必填 | 本资源 `resourceId`；Manifest audience 校验必需，未配置时协议 fail-closed |
 | `SESSION_TENANT_ID` | 否 | 本资源 tenant 绑定；配置后强制校验 Manifest tenant |
 | `SESSION_API_BASE` | 否 | 会话 API 基路径，默认 `/market/sessions`（契约 E-02/E-03） |
+| `SESSION_PENDING_ROUTE` | 否 | 会话发现路由：`legacy`（默认，`GET {SESSION_API_BASE}?status=MANIFEST_READY`）或 `nodes`（B-1 专用 `GET /nodes/<NODE_ID>/sessions`；切换前必须先由治理面为该节点登记 `mkt.session.read` policy，见 `docs/ops/b-1-fix-implementation.md`） |
 | `SESSION_POLL_MS` / `SESSION_READY_TIMEOUT_S` | 否 | 会话轮询间隔（默认 15000ms）/Ready 装载超时（默认 120s，OQ-43 未冻结） |
 | `SESSION_TRUSTED_PUBLIC_KEYS_FILE` / `SESSION_TRUSTED_PUBLIC_KEYS` | 会话协议是 | 会话 Manifest 信任库（`{items:[{keyId,publicKey}]}`）；未配置则拒绝所有 Manifest |
 | `SESSION_RESOURCE_PRIVATE_KEY` | 否 | 资源身份 Ed25519 私钥（PEM）；不配置时使用 `ARTIFACT_ROOT/<INSTANCE_ID>/resource-key.ed25519.pkcs8` |

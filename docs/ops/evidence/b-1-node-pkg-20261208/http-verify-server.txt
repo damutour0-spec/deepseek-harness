@@ -1,0 +1,14 @@
+== installed file ==
+-rw-r--r-- 1 cocomao cocomao 207318 Dec  8 13:46 /opt/eaagp/console/dist/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip
+da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb  /opt/eaagp/console/dist/tools/eaagp-node-pkg-1.0.0-p1-25-b1.zip
+== http headers (HEAD) ==
+HTTP/2 200 
+content-type: application/zip
+content-length: 207318
+== http body download ==
+http=200 type=application/zip bytes=207318
+da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb  /tmp/c8-http-check.zip
+BYTE_IDENTICAL=yes
+== sibling manifest ==
+http=200 type=application/json bytes=14013
+http=200 bytes=100

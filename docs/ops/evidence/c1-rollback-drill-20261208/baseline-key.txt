@@ -1,0 +1,25 @@
+﻿# LAB C1 rollback drill - sanitized key fields (env values/key material omitted; full raw capture stays in .runtime, gitignored)
+phase=baseline
+timestamp_utc=2026-12-08T02:04:49.482Z
+governance_id=946b51d4b2df26eb87129c9327822f2f593e0c7d65dcda3f9095a9b973912702
+governance_image_id=sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb
+governance_started=2026-12-08T02:04:21.031854102Z
+governance_restartcount=0
+governance_config_hash_label=0c10c829e538541ab8c39dab1e36eaacc0a962f906c36c4e942c3c5a0599d06b
+postgres_id=37b4cfc0cec69d03f1b18026d84f5a40d1ea780aa38f867feecbc9a3833685cd
+postgres_started=2026-12-08T01:57:38.799161136Z
+nats_id=c55531a5063df5e2af62f947603f6b715057717e9fce932811abfbdf542d99fc
+env_sorted_sha256=5f2083ffe6a1e0634ebce9164d2b56bf1e81f31916936ebd71b2d1f7fdc7a5f8
+RUNTIME_IDENTITY_MODE_container=
+RUNTIME_IDENTITY_MODE_container_state=UNSET
+runtime_identity_mode_module=shadow
+healthz_1=200 latency_s=0.0211 body={"status":"ok","ts":1796695490583}
+healthz_2=200 latency_s=0.0177 body={"status":"ok","ts":1796695490621}
+healthz_3=200 latency_s=0.017 body={"status":"ok","ts":1796695490638}
+migrations_count=70
+migrations_ledger_md5=bd85933d220212118bee824bcf747308
+migrations_max_applied_at=2026-12-08 01:57:48.860094+00
+runtime_audit_event_count=1
+migrate_log_line=[migrate] 完成 applied=0 skipped=70 total=70
+heartbeat_probe_status=404
+heartbeat_probe_body={"error":{"code":"NODE_NOT_FOUND","message":"node not found"}}

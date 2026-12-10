@@ -88,6 +88,78 @@ export function bearerTokenOf(req: RuntimeRequestLike | null | undefined): strin
   return match ? match[1] : null;
 }
 
+/**
+ * C1 AC7-08 / B12（F1）：mTLS **已登记节点证书**的权威租户。
+ *
+ * 全局 `onRequest` 的 mTLS 分支只用证书指纹映射 `node` 行，并把
+ * `{nodeId,tenantId,fingerprint}` 写入 `req.auth`。证书是传输层已验身份，因此该 tenant 是
+ * 权威值；RIT claims / 请求体自报的 tenant **不得**覆盖它。纯 Bearer（无证书）、服务主体与
+ * 没有指纹的测试注入身份都返回 null —— 既有校验（网关 body tenantId、resolve 的 Session
+ * tenant、纯 Bearer 的全局 node-tenant 复核）逐字不变。
+ */
+export function certificateNodeTenantOf(req: RuntimeRequestLike | null | undefined): string | null {
+  const auth = (req as { auth?: unknown } | null | undefined)?.auth;
+  if (!auth || typeof auth !== 'object') return null;
+  const context = auth as Record<string, unknown>;
+  const nodeId = context.nodeId;
+  const fingerprint = context.fingerprint;
+  const tenantId = context.tenantId;
+  if (typeof nodeId !== 'string' || !nodeId.trim()) return null;
+  if (typeof fingerprint !== 'string' || !fingerprint.trim()) return null;
+  return typeof tenantId === 'string' && tenantId.trim() ? tenantId.trim() : null;
+}
+
+/**
+ * F3：非受众拒绝的 `details` 落审计白名单。
+ *
+ * `denial.details` 里有会话绑定失败的具体原因（`RUNTIME_SESSION_NOT_FOUND` /
+ * `RUNTIME_SESSION_TERMINATED` / `RUNTIME_LEASE_EXPIRED` / `RUNTIME_RESOURCE_MISMATCH` …）与
+ * 租户交叉校验事实（`tokenTenantId` / `expectedTenantId`），此前在 DENY 审计里被整体丢弃。
+ * 这里只放行**已知、有界**的服务端字段（字符串截断、数组限量），不把任意调用方文本写库。
+ */
+const RUNTIME_DENIAL_DETAIL_TEXT_LIMITS: Readonly<Record<string, number>> = Object.freeze({
+  reasonCode: 64,
+  sessionId: 128,
+  taskId: 128,
+  grantId: 128,
+  tokenTenantId: 128,
+  expectedTenantId: 128,
+  sessionTenantId: 128,
+  status: 32,
+  leaseStatus: 32,
+  requiredScope: 64,
+  jti: 64,
+});
+
+const RUNTIME_DENIAL_DETAIL_NUMBER_KEYS: readonly string[] = Object.freeze([
+  'tokenEpoch', 'nodeEpoch', 'manifestEpoch', 'sessionEpoch', 'ttlSeconds', 'maxTtlSeconds',
+]);
+
+const RUNTIME_DENIAL_DETAIL_SCOPE_KEYS: readonly string[] = Object.freeze(['scope', 'requiredAnyScope']);
+
+/** 有界展开拒绝详情；未知键/非法类型丢弃（不改变拒绝语义）。 */
+export function boundedRuntimeDenialDetails(details: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  if (!details || typeof details !== 'object') return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, maxLength] of Object.entries(RUNTIME_DENIAL_DETAIL_TEXT_LIMITS)) {
+    const value = boundAuditText(details[key], maxLength);
+    if (value !== null) out[key] = value;
+  }
+  for (const key of RUNTIME_DENIAL_DETAIL_NUMBER_KEYS) {
+    const value = details[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
+  }
+  for (const key of RUNTIME_DENIAL_DETAIL_SCOPE_KEYS) {
+    const value = details[key];
+    if (!Array.isArray(value)) continue;
+    out[key] = value
+      .slice(0, 32)
+      .map((item) => boundAuditText(item, 64))
+      .filter((item): item is string => item !== null);
+  }
+  return out;
+}
+
 export interface AuthorizeRuntimeOperationOptions {
   db: RuntimeIdentityDb;
   /** 端点受众（逐字匹配）。 */
@@ -281,7 +353,8 @@ export interface RuntimeAudienceDenialAuditInput {
  * G1-B / G2（AC4）：受众拒绝必须留下**可辨识**的 DENY 审计。
  *
  * 与「响应是否折叠」解耦：
- *   - 全局受众门（enforce，401 直接返回）：`details.audienceGate='endpoint-registry'`；
+ *   - 全局受众门（enforce，401 直接返回）：`details.audienceGate='endpoint-registry'`，
+ *     `details.shadowFolded=false`（缺省即 false，调用方不得依赖字段缺失）；
  *   - 路由 PEP shadow（响应折叠为 `RUNTIME_IDENTITY_REQUIRED`）：`details.shadowFolded=true`。
  *
  * 审计 actor 在 token 验签通过时取自 token（sub/tenantId），未验签才回退到
@@ -416,6 +489,8 @@ export async function recordRuntimeAudienceDenialAudit(
         runtimeIdentityMode: runtimeIdentityMode(env),
         audience: input.audience,
         error: errorCode,
+        // C1 AC7-10（F2）：enforce 拒绝显式 `shadowFolded=false`；只有 shadow 折叠分支显式 true。
+        shadowFolded: typeof callerDetails.shadowFolded === 'boolean' ? callerDetails.shadowFolded : false,
         actorFromVerifiedToken: facts !== null,
         tokenAudience: facts?.tokenAudience ?? boundAuditText(callerDetails.tokenAudience, 128),
         tokenAudienceRegistered: facts?.audienceRegistered ?? null,
@@ -457,6 +532,11 @@ export async function authorizeRuntimeOperation(
   const mode = runtimeIdentityMode(env);
   const base: Omit<RuntimeOperationAuthorization, 'allowed' | 'legacyIdentity' | 'error' | 'shadowDeny' | 'identity' | 'runtimeActor'> = { mode };
   const token = bearerTokenOf(req);
+  // F1：mTLS 证书节点的权威 tenant 优先于请求体/claims 自报的 expectedTenantId。
+  // 证书节点与 RIT 的 tenant 不一致 → authenticateRuntimeIdentity 在 claims 步 403
+  // RUNTIME_IDENTITY_TENANT_MISMATCH（心跳/实例心跳/网关与 ERP/QMS 工具门共用本入口）。
+  const certificateTenantId = certificateNodeTenantOf(req);
+  const expectedTenantId = certificateTenantId ?? (options.expectedTenantId ?? null);
 
   const deny = async (
     denial: RuntimeAuthorizationDenial,
@@ -480,7 +560,7 @@ export async function authorizeRuntimeOperation(
               grantId: options.grantId ?? null,
               delegatedBy: options.claimedDelegatedBy ?? null,
             },
-            expectedTenantId: options.expectedTenantId ?? null,
+            expectedTenantId,
             details: { audienceGate: 'route-pep', shadowFolded: false, endpointAudience: String(options.audience) },
             env,
             keyring: options.keyring,
@@ -502,10 +582,15 @@ export async function authorizeRuntimeOperation(
             reasonCode: denial.code,
             requestId: options.requestId ?? (typeof req?.id === 'string' ? req.id : null),
             details: {
+              // F3：把会话绑定失败的具体原因（RUNTIME_SESSION_NOT_FOUND 等）与租户交叉校验
+              // 事实写进 DENY 审计；只取白名单字段并限长，响应码/错误码不变。
+              ...boundedRuntimeDenialDetails(denial.details),
               runtimeIdentityMode: mode,
               audience: options.audience,
               legacyIdentity: auditActor === null,
               error: denial.code,
+              // F2：enforce 下的 DENY 显式与 shadow 折叠区分（AC7-10 / C-3）。
+              shadowFolded: false,
             },
           });
         }
@@ -539,7 +624,7 @@ export async function authorizeRuntimeOperation(
         requireSession: options.requireSession,
         requireTask: options.requireTask,
         sessionBinding: options.sessionBinding,
-        expectedTenantId: options.expectedTenantId ?? null,
+        expectedTenantId,
         env,
         nowSeconds: options.nowSeconds,
         clockSkewSeconds: options.clockSkewSeconds,
@@ -578,7 +663,7 @@ export async function authorizeRuntimeOperation(
             grantId: options.grantId ?? null,
             delegatedBy: options.claimedDelegatedBy ?? null,
           },
-          expectedTenantId: options.expectedTenantId ?? null,
+          expectedTenantId,
           details: {
             audienceGate: 'route-pep',
             shadowFolded: true,
