@@ -27,7 +27,7 @@
 | `POST /api/v1/variants/:id/materialize` | `ast.variant.materialize` | 同租户 MAINTAIN。其他租户与不存在都是 404 `VARIANT_NOT_FOUND`。 |
 | `GET /api/v1/asset-versions/:id` | 既有 `ast.version.read` / `ast.content.read` | **未新接 PDP。** 沿用已有 ShareGrant 读，作为 R1-02 的正向读证据。给这条 GET 加 `evaluateDecision` 会拒绝当前没有 `ast.*` 策略的合法共享读。 |
 
-`POST /api/v1/assets` 在认证开启且正文没有 `owner` 时，把 owner 写成当前 actor。这只为了让创建者拥有 MAINTAIN，不是租户相等放行。`AUTH_DISABLED=true` 时 owner 仍为空，开发旁路保持原样。
+`POST /api/v1/assets` 在认证开启且正文没有 `owner` 时，把 owner 写成当前 actor。这只为了让创建者拥有 MAINTAIN，不是租户相等放行。`AUTH_DISABLED=true` 时 owner 仍为空，开发旁路保持原样。正文里显式给出的 owner 字符串仍被接受。这是本 PR 之前就有的行为，本修订不改产品代码，留给 R1-03。
 
 ## 因 R1-03 或既有门禁仍未闭合
 
@@ -44,13 +44,13 @@
 
 ## 后续依赖
 
-- **R1-03：** 在 Action Registry 登记 `ast.draft.read`、`ast.variant.read` 以及 Studio 子路径所需 Action，再把这些路径接到现有 `evaluateDecision`。在 B 线门禁放开之前，不修改 `governance/src/pdp.ts`、`route-security.ts`、`runtime-identity/pep.ts`、`delivery/session-api.ts`、`node-agent/node-agent.mjs`、`node-agent/session-client.mjs`。
+- **R1-03：** 在 Action Registry 登记 `ast.draft.read`、`ast.variant.read` 以及 Studio 子路径所需 Action，再把这些路径接到现有 `evaluateDecision`。本切片新接的读路径没有传入 `shareAction`，评估、依赖图和影响面的跨租户共享读保持拒绝；这比既有 ShareGrant 读更严，本修订不放宽。`POST /api/v1/assets` 正文里的显式 owner 字符串仍被信任，同样留给 R1-03，不在本修订修改。在 B 线门禁放开之前，不修改 `governance/src/pdp.ts`、`route-security.ts`、`runtime-identity/pep.ts`、`delivery/session-api.ts`、`node-agent/node-agent.mjs`、`node-agent/session-client.mjs`。
 - **R1-04：** SEC 消费这些 Decision 与审计，不在本切片实现。
 - **R1-05：** 联合证据。本文件只覆盖 R1-01 的已接入子集和 R1-02 的写拒绝。
 
 ## 测试
 
-Windows 用户名不是合法 UTF-8，本机 `embedded-postgres` initdb 失败（`invalid byte sequence for encoding UTF8: 0xc1 0xf5`）。这是环境限制，不是产品失败。证据在 WSL `SUSE-Linux-Enterprise-15-SP6` 用户 `c1test`、Node `/tmp/node-v24.19.0-linux-x64/bin/node`（v24.19.0）、ext4 副本上的 embedded-postgres 跑出。副本路径 `/home/c1test/m1-r1/governance`。命令在该环境中执行：
+Windows 用户名不是合法 UTF-8，本机 `embedded-postgres` initdb 失败（`invalid byte sequence for encoding UTF8: 0xc1 0xf5`）。这是环境限制，不是产品失败。QA 修订的复测在 WSL `SUSE-Linux-Enterprise-15-SP6` 用户 `c1test`、Node `/tmp/node-v24.19.0-linux-x64/bin/node`（v24.19.0）、ext4 `/home/c1test/m1-qa-independent/governance` 上执行。该树带仓库根符号链接，标准套件能看见全部 176 个 `test/*.test.mjs`。命令：
 
 ```sh
 export PATH=/tmp/node-v24.19.0-linux-x64/bin:/usr/bin:/bin
@@ -65,25 +65,30 @@ node --import tsx --test \
   test/rs1-idempotency-route-lock.test.mjs \
   test/sec-pdp-idempotency.test.mjs \
   test/connector-studio-draft-binding.test.mjs \
-  test/skill-manifest.test.mjs
+  test/skill-manifest.test.mjs \
+  test/skill-manifest-pg.test.mjs
+node --import tsx --test test/*.test.mjs
 ```
 
 结果：
 
 - `tsc --noEmit` 退出码 0。
-- `m1-r1-tenant-subresource.test.mjs`：6/6 通过。覆盖同租户读写、同租户无写权限、无策略、跨租户无授权、只读 ShareGrant、路径替换、正文关联 id、图混入、游标、未注册动作、草稿重放。
-- `asset-v2-lifecycle.test.mjs`：9/9。
-- `asset-v2-permission.test.mjs`：9/9。
-- `asset-version-lifecycle.test.mjs`：9/9。
-- `asset-routes-s1.test.mjs`：6/6。
-- `asset-variant-s6.test.mjs`：5/5。
-- `rs1-idempotency-route-lock.test.mjs`：15/15。跨租户改写已冻结版本由 409 改为 404，避免向其他租户确认版本存在。
-- `sec-pdp-idempotency.test.mjs`：26/26，含资产 deprecate 模板断言。
-- `connector-studio-draft-binding.test.mjs`：5/5。
-- `skill-manifest.test.mjs`：28/28，含 P2-2 的 401/403 租户门。
-- 上述文件合计 118 通过、0 失败（新测试 6 + 其余 112）。
+- 上面 11 个文件一次跑完：123 通过、0 失败，退出码 0，耗时 18654.650319ms。
+- 其中 10 个文件的分项沿用 QA 独立实测：`m1-r1-tenant-subresource` 6/6，`asset-v2-lifecycle` 9/9，`asset-v2-permission` 9/9，`asset-version-lifecycle` 9/9，`asset-routes-s1` 6/6，`asset-variant-s6` 5/5，`rs1-idempotency-route-lock` 15/15，`sec-pdp-idempotency` 25/25（`:289` 的 `.test(sql)` 是正则调用，不是测试），`connector-studio-draft-binding` 5/5，`skill-manifest` 28/28。这 10 个文件是 117（新测试 6 + 旧测试 111）。
+- `skill-manifest-pg.test.mjs`：6/6。RBR-03 的夹具只补 `admin` / `release-evaluation:*` / `rbr.evaluation.create` 的 allow 策略，断言和产品门禁未改。123 = 117 + 6。
+- 全量 `node --import tsx --test test/*.test.mjs`：176 个文件，1723 测、1708 通过、15 失败，进程退出码 1，耗时 119547.853683ms。退出码 1 来自这 15 个既有失败，不是新增失败。
 
-**NOT RUN：** `npm test`（`node scripts/regression.mjs` 全量）、governance `test/*.test.mjs` 中未列出的文件、node-agent、runtime、mTLS、console、UI。GitHub regression 本切片没有启动，不记为通过，也不记为代码失败。
+与同一环境基线对照：
+
+| 树 | 测 | 通过 | 失败 |
+| --- | ---: | ---: | ---: |
+| 基线 `1a98fb4`（`qa_full2_baseline.log`） | 1717 | 1702 | 15 |
+| 本 PR 修订前 `8f19c70`（`qa_full2.log`） | 1723 | 1707 | 16 |
+| 本修订复测 | 1723 | 1708 | 15 |
+
+相对基线多出的 6 个测试全部通过，来自 `m1-r1-tenant-subresource.test.mjs`（1702 + 6 = 1708）。失败名单与基线 15 项相同，本修订没有新增失败。修订前多出的那 1 个失败是 `skill-manifest-pg` 的 RBR-03，本修订后不再失败。这 15 项是环境或基线既有失败，本修订不修：3 个 egress CLI 监听检查，MCP Server / Tool 资产 freeze 与 `asset-types` 真校验，QMS/ERP mock 全链、权限负向、`tool_invocations`，以及 `task_run_artifact` 迁移和 4 个 `run.task.read` / 来源撤权用例。
+
+**NOT RUN：** 仓库根 `npm test`（`node scripts/regression.mjs`）、node-agent、runtime、mTLS、console、UI。GitHub regression 因付款或额度未启动，不记为通过，也不记为代码失败。
 
 ## 回滚
 

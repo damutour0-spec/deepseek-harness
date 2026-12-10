@@ -80,6 +80,9 @@ before(async () => {
   await client.query(`INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, status, finished_at, release_id, release_content_digest)
     VALUES ('evr.pg', 'tenant-a', 'ba.pg', 'sha256:art-pg', 'ds.pg', 'artifact-technical-gate-v1', 'passed', now(), 'rel.pg', 'sha256:art-pg')`);
   await client.query(`UPDATE package_release SET evaluation_run_id='evr.pg' WHERE id='rel.pg'`); // R-2 A+：模拟审批时固定评估
+  // RBR-03 直接调用 runArtifactEvaluation，主体角色是 admin。认证开启后该动作走既有 PDP，夹具须给出 allow。
+  await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+    ('admin','release-evaluation:*','rbr.evaluation.create',NULL,'allow')`);
   await client.end();
 
   pool = new Pool({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB, max: 4 });
