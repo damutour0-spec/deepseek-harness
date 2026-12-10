@@ -2,7 +2,7 @@
 
 日期：2026-12-10。基线：主线 `f66c66fed464ee262a2fe3380d47cc0c97e9ff71`（PR #44 已合并）。
 分支：`damutour0-spec/r1-03-action-pdp`。PR：[#46](https://github.com/damutour0-spec/deepseek-harness/pull/46)，base `feat/eaagp001-ontology-skill`。
-首次实现提交：`269f750`；首批交付记录：`5683a96`；本轮修订提交：待回填。
+首次实现提交：`269f750`；首批交付记录：`5683a96`；本轮修订实现提交：`5c0587c`（交付记录最终提交见 PR HEAD）。
 本记录不是 M1 验收，也不把历史 PASS 当作本切片证据。**生产 NOT ADMITTED。**
 
 ## 结论
@@ -175,10 +175,10 @@ DATABASE_URL=postgres://mfg:mfg@127.0.0.1:15441/mfg \
 
 ### GitHub regression
 
-- 上轮 HEAD `5683a96`：push `48564586966` / pull_request `48564602516`，均为 `steps: []`、`runner_id: 0`、
-  2–3 秒 `FAILURE`，annotation 为账户欠费/额度限制。
+- 本轮修订 HEAD `5c0587c`：push `48576677557` / pull_request `48576693738`，`steps: []`、`runner_id: 0`，
+  约 3 秒 `FAILURE`，与 QA 报告相同的账户欠费/额度 annotation。
+- 上轮 HEAD `5683a96`：push `48564586966` / pull_request `48564602516`，同样 0 步骤。
 - 上上轮 `269f750`：`48563672102` / `48564232764`，同样 0 步骤。
-- 本次修订推送后的新 HEAD run ID：待回填。
 
 以上均为计费/额度导致的 **0 步骤 NOT RUN**：不写成代码失败，也不写成通过。代码验证以本地 WSL 隔离实测为准。
 
