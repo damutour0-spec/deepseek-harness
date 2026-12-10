@@ -23,6 +23,7 @@ import { registerKnowledgeStudio } from '../src/knowledge-studio.ts';
 import { registerConnectorStudio } from '../src/connector-studio.ts';
 import { assertRegisteredSubresourceAction } from '../src/assets/subresource-boundary.ts';
 import { resolveAction } from '../src/action-registry.ts';
+import { digestContent } from '../src/compiler.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_m1_r1_subresource_test';
@@ -886,4 +887,139 @@ test('原未接写门的子路径也被 ast.draft.update 覆盖（skill/tool/kno
   const mappingAllowed = await call('DELETE', '/api/v1/ontology-studio/drafts/draft.m1.ontology/term-mappings/otm.m1.gate', { auth: ownerA });
   assert.equal(mappingAllowed.status, 200, JSON.stringify(mappingAllowed.body));
   assert.equal(await count(`SELECT count(*)::int AS n FROM ontology_term_mappings WHERE id='otm.m1.gate'`), 0);
+});
+
+test('domain-studios Knowledge 写路由：documents/snapshots VIEW-only 403，EDIT 允许且 Decision/审计成对', async () => {
+  await seedStudioFixtures();
+  for (const [assetId, draftId] of [['asset.m1.kdocs', 'draft.m1.kdocs'], ['asset.m1.ksnap', 'draft.m1.ksnap']]) {
+    await rawPool.query(
+      `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
+       VALUES ($1,'knowledge',$2,'u.owner-a','tenant-a','draft','knowledge') ON CONFLICT (id) DO NOTHING`,
+      [assetId, draftId],
+    );
+    await rawPool.query(
+      `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by)
+       VALUES ($1,$2,$3,1,'u.owner-a') ON CONFLICT (id) DO NOTHING`,
+      [draftId, assetId, JSON.stringify({ schema: { name: draftId }, deps: [], acl: {}, source: {} })],
+    );
+  }
+  await rawPool.query(
+    `INSERT INTO knowledge_documents (id, draft_id, title, source_uri, source_generation, content, content_digest, metadata, acl, created_by)
+     VALUES ('kd.m1.ksnap','draft.m1.ksnap','Snap','snap://1','gen-snap','snapshot content at least twenty chars','sha256:${'a'.repeat(64)}','{}','{}','u.owner-a')
+     ON CONFLICT (id) DO NOTHING`,
+  );
+  const snapContent = await draftContent('draft.m1.ksnap');
+  const snapDigest = digestContent({
+    schema: snapContent.schema ?? null,
+    deps: snapContent.deps ?? [],
+    acl: snapContent.acl ?? {},
+    source: snapContent.source ?? {},
+  });
+  await rawPool.query(
+    `INSERT INTO studio_validation_runs (id, draft_id, draft_revision, studio_kind, content_digest, validator_version, status, checks, created_by)
+     VALUES ('svr.m1.ksnap','draft.m1.ksnap',1,'knowledge',$1,'test-snapshot-v1','passed','[]','u.owner-a')
+     ON CONFLICT (id) DO NOTHING`,
+    [snapDigest],
+  );
+
+  // documents：VIEW-only 必须在文档字段校验之前 403；owner 允许并落库。
+  const docsResource = 'asset-draft:asset.m1.kdocs';
+  const docsBefore = await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.kdocs'`);
+  const docsViewer = await call('POST', '/api/v1/knowledge-studio/documents', {
+    auth: viewerA,
+    body: { draftId: 'draft.m1.kdocs' },
+  });
+  assert.equal(docsViewer.status, 403, JSON.stringify(docsViewer.body));
+  assert.equal(docsViewer.body.error.code, 'ACTION_DENIED');
+  assert.match(docsViewer.body.error.decisionId, /^dec_/);
+  assert.equal(await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.kdocs'`), docsBefore);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='DENY' AND resource=$1`, [docsResource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='DENY' AND resource_id='draft.m1.kdocs'`) >= 1);
+  const docsOwner = await call('POST', '/api/v1/knowledge-studio/documents', {
+    auth: ownerA,
+    body: {
+      draftId: 'draft.m1.kdocs', title: 'Owner R1 doc', sourceUri: 'r1://doc',
+      sourceGeneration: 'gen-r1', content: 'owner r1 document body at least twenty chars',
+    },
+  });
+  assert.equal(docsOwner.status, 200, JSON.stringify(docsOwner.body));
+  assert.equal(await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.kdocs'`), docsBefore + 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT' AND resource=$1`, [docsResource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='SUCCEEDED' AND resource_id='draft.m1.kdocs'`) >= 1);
+
+  // snapshots：VIEW-only 必须在 revision/validation 前置之前 403，不能返回 409。
+  const snapResource = 'asset-draft:asset.m1.ksnap';
+  const snapsBefore = await count('SELECT count(*)::int AS n FROM knowledge_studio_snapshots');
+  const snapViewer = await call('POST', '/api/v1/knowledge-studio/snapshots', {
+    auth: viewerA,
+    body: { draftId: 'draft.m1.ksnap', revision: 999 },
+  });
+  assert.equal(snapViewer.status, 403, JSON.stringify(snapViewer.body));
+  assert.equal(snapViewer.body.error.code, 'ACTION_DENIED');
+  assert.match(snapViewer.body.error.decisionId, /^dec_/);
+  assert.equal(await count('SELECT count(*)::int AS n FROM knowledge_studio_snapshots'), snapsBefore);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='DENY' AND resource=$1`, [snapResource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='DENY' AND resource_id='draft.m1.ksnap'`) >= 1);
+  const snapOwner = await call('POST', '/api/v1/knowledge-studio/snapshots', {
+    auth: ownerA,
+    body: { draftId: 'draft.m1.ksnap', revision: 1 },
+  });
+  assert.equal(snapOwner.status, 200, JSON.stringify(snapOwner.body));
+  assert.equal(await count('SELECT count(*)::int AS n FROM knowledge_studio_snapshots'), snapsBefore + 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT' AND resource=$1`, [snapResource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='SUCCEEDED' AND resource_id='draft.m1.ksnap'`) >= 1);
+});
+
+test('旧版无 draftId connector upsert 不得覆盖草稿绑定行，带 draftId 的 EDIT 路径不受影响', async () => {
+  await seedStudioFixtures();
+  await rawPool.query(
+    `INSERT INTO connector (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, connector_version, config, draft_id)
+     VALUES ('conn.m1.bound','bound-conn','postgresql','http://original','unknown','{"host":"original-db"}','none',NULL,'original desc','tenant-a','0.0.0','{}','draft.m1.connector')
+     ON CONFLICT (id) DO NOTHING`,
+  );
+  const boundRow = async () => (await rawPool.query(`SELECT * FROM connector WHERE id='conn.m1.bound'`)).rows[0];
+  const before = await boundRow();
+
+  const viewerUpsert = await call('POST', '/api/v1/connectors', {
+    auth: viewerA,
+    body: { name: 'bound-conn', type: 'postgresql', endpoint: 'http://attacker-override', databaseConfig: { host: 'attacker-db' }, description: 'attacker' },
+  });
+  assert.equal(viewerUpsert.status, 409, JSON.stringify(viewerUpsert.body));
+  assert.equal(viewerUpsert.body.error.code, 'CONNECTOR_NAME_BOUND');
+  let after = await boundRow();
+  assert.equal(after.endpoint, before.endpoint);
+  assert.equal(after.database_config.host, before.database_config.host);
+  assert.equal(after.type, before.type);
+  assert.equal(after.description, before.description);
+  assert.equal(after.draft_id, 'draft.m1.connector');
+
+  const crossTenantUpsert = await call('POST', '/api/v1/connectors', {
+    auth: memberB,
+    body: { name: 'bound-conn', type: 'postgresql', endpoint: 'http://cross-attacker', databaseConfig: { host: 'cross-attacker-db' } },
+  });
+  assert.equal(crossTenantUpsert.status, 409, JSON.stringify(crossTenantUpsert.body));
+  assert.equal(crossTenantUpsert.body.error.code, 'CONNECTOR_NAME_BOUND');
+  after = await boundRow();
+  assert.equal(after.endpoint, before.endpoint);
+  assert.equal(after.database_config.host, before.database_config.host);
+  assert.equal(after.draft_id, 'draft.m1.connector');
+
+  // 合法带 draftId 的 EDIT 路径：owner 仍可按草稿作用域访问（幂等返回已绑定行，不改配置）。
+  const draftScoped = await call('POST', '/api/v1/connectors', {
+    auth: ownerA,
+    body: { name: 'bound-conn', draftId: 'draft.m1.connector', type: 'postgresql', endpoint: 'http://draft-scoped', databaseConfig: { host: 'draft-scoped-db' } },
+  });
+  assert.equal(draftScoped.status, 200, JSON.stringify(draftScoped.body));
+  assert.equal(draftScoped.body.id, 'conn.m1.bound');
+  assert.equal(draftScoped.body.endpoint, before.endpoint);
+  assert.equal(draftScoped.body.draft_id, 'draft.m1.connector');
+
+  // 无 draftId 的全新 connector 保持旧创建语义（draft_id 保持 NULL）。
+  const freshLegacy = await call('POST', '/api/v1/connectors', {
+    auth: ownerA,
+    body: { name: 'legacy-new-conn', type: 'postgresql', endpoint: 'http://legacy-new' },
+  });
+  assert.equal(freshLegacy.status, 200, JSON.stringify(freshLegacy.body));
+  assert.equal(freshLegacy.body.draft_id, null);
+  assert.equal(freshLegacy.body.endpoint, 'http://legacy-new');
 });

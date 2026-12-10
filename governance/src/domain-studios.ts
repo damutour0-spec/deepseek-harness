@@ -208,6 +208,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/knowledge-studio/documents', wrap(async (req) => {
     const body = req.body ?? {};
     const draft = await loadDraft(pool, body.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     if (draft.kind !== 'knowledge') throw { status: 422, code: 'KNOWLEDGE_DRAFT_REQUIRED', message: 'documents must belong to a Knowledge draft' };
     if (!body.title || !body.sourceUri || !body.sourceGeneration || typeof body.content !== 'string' || body.content.trim().length < 20) throw { status: 400, code: 'DOCUMENT_FIELDS_REQUIRED', message: 'title/sourceUri/sourceGeneration and at least 20 characters of imported content are required' };
     const digest = digestContent({ title: body.title, sourceUri: body.sourceUri, sourceGeneration: body.sourceGeneration, content: body.content, metadata: body.metadata ?? {}, acl: body.acl ?? {} });
@@ -222,6 +223,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
   }));
   app.post('/api/v1/knowledge-studio/snapshots', wrap(async (req) => {
     const draft = await loadDraft(pool, req.body?.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     if (draft.kind !== 'knowledge' || req.body?.revision !== draft.revision) throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'snapshot requires the latest Knowledge draft revision' };
     const digest = contentDigest(draft.content ?? {});
     const validation = (await pool.query(`SELECT id FROM studio_validation_runs WHERE draft_id=$1 AND draft_revision=$2 AND content_digest=$3 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [draft.id, draft.revision, digest])).rows[0];

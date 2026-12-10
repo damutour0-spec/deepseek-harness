@@ -158,13 +158,17 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
     requireFields(body, ['name']);
     const draftId = body.draftId ? String(body.draftId) : null;
 
-    // 无 draftId 的调用保留原有 upsert 语义（连接器注册/演示脚本）。
+    // 无 draftId 的调用保留原有 upsert 语义（连接器注册/演示脚本），但不得覆盖
+    // 已绑定 Studio 草稿的同名 connector：`ON CONFLICT ... WHERE connector.draft_id IS NULL`
+    // 让绑定行保持原样并返回空行，再以明确冲突拒绝，避免 VIEW-only 绕过
+    // ast.draft.update 写门直接改写 endpoint/database_config/type/description。
     if (!draftId) {
       const id = body.id ?? `connector.${body.name}`;
       const { rows } = await pool.query(
         `INSERT INTO connector (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, connector_version, config)
          VALUES ($1,$2,$3,$4,'unknown',$5,$6,$7,$8,$9,$10,$11)
          ON CONFLICT (name) DO UPDATE SET type=EXCLUDED.type, endpoint=EXCLUDED.endpoint, database_config=EXCLUDED.database_config, description=EXCLUDED.description, updated_at=now()
+         WHERE connector.draft_id IS NULL
          RETURNING *`,
         [
           id, body.name, body.type ?? 'mcp', body.endpoint ?? null,
@@ -173,6 +177,9 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
           body.connectorVersion ?? '0.0.0', body.config ?? {},
         ],
       );
+      if (!rows[0]) {
+        throw { status: 409, code: 'CONNECTOR_NAME_BOUND', message: 'connector name is already bound to a studio draft; use the draft-scoped connector route' };
+      }
       return rows[0];
     }
 

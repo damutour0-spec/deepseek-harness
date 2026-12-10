@@ -2,17 +2,22 @@
 
 日期：2026-12-10。基线：主线 `f66c66fed464ee262a2fe3380d47cc0c97e9ff71`（PR #44 已合并）。
 分支：`damutour0-spec/r1-03-action-pdp`。PR：[#46](https://github.com/damutour0-spec/deepseek-harness/pull/46)，base `feat/eaagp001-ontology-skill`。
-首次实现提交：`269f750`；首批交付记录：`5683a96`；本轮修订实现提交：`5c0587c`（交付记录最终提交见 PR HEAD）。
+首次实现提交：`269f750`；首批交付记录：`5683a96`；写门修订：`5c0587c` / `870e6d3`；
+本轮 R-1/R-2 修订实现提交：待回填（交付记录最终提交见 PR HEAD）。
 本记录不是 M1 验收，也不把历史 PASS 当作本切片证据。**生产 NOT ADMITTED。**
 
 ## 结论
 
-- **R1-03 首批最小集 + QA C-1 写授权缺口：已闭合，本修订达到该切片 ready。** 两个读动作已通过既有 Registry 生成路径登记；
+- **R1-03 首批最小集 + QA 写授权缺口：本轮完成 B-1/B-2/B-3 修复并提交 Kimi 复验。** 两个读动作已通过既有 Registry 生成路径登记；
   资产草稿列表、Studio 读/校验/测试、变体列表已接入现有 `authorizeSubresource` → `evaluateDecision`，允许与拒绝都产生真实
   Decision 并写 `authorization_decisions` + `asset_audit_event`。
-- **QA §3.3 的模块级 Studio 写缺口已关闭。** schema/skill/tool/ontology/knowledge/connector 六个模块的草稿写子路径在
-  `ast.draft.read` 读门之后统一追加 `ast.draft.update`（EDIT）写门；VIEW-only 主体不能再写，跨租户仍 404，拒绝无有效副作用。
-  没有新增第二套权限模型，也没有新增 `ast.draft.validate` 等专用动作。
+- **QA 复验 B-1/B-2/B-3 已关闭。** 六个模块文件内 59 条草稿绑定写子路径均接 `ast.draft.update`（EDIT）；
+  本轮补齐 `domain-studios.ts` 的 `POST /api/v1/knowledge-studio/documents` 与 `POST /api/v1/knowledge-studio/snapshots`
+  写门，并封堵无 `draftId` 旧 `POST /api/v1/connectors` 对 `draft_id IS NOT NULL` 同名行的 upsert 覆盖（409 拒绝）。
+  VIEW-only 在业务前置/写入之前 403，跨租户仍 404，拒绝无有效副作用。
+- **基线既有问题如实披露、不在本卡修复：** 未绑定 draft 的 legacy connector 行当前无认证/租户/PDP 校验；
+  `/api/v1/modeling/sessions*`（含 materialize）无授权门即可创建资产草稿。两者列入后续 SEC 切片，不在本卡宣称
+  “没有其他无 Decision 写路径”。
 - **Studio 写/评审/冻结复用已登记动作。** 评审用 `ast.draft.update`，冻结用 `ast.version.freeze`；validate/tests 保持读语义。
 - **没有新增并行动作名单，也没有手改快照。** `governance/src/action-registry.data.ts` 由
   `node governance/scripts/gen-action-registry-snapshot.mjs` 从 `.tasks/review/EAAGP-003/action-registry.json` 生成（188 → 190 actions）。
@@ -66,15 +71,19 @@ Decision 与审计先于业务写持久化，拒绝不会留下草稿内容、�
 | tool | `PUT /api/v1/tool-studio/drafts/:draftId/contract`、`.../io-schema`；`POST .../ai-generate-schema`；bindings `POST/PUT/DELETE`；fixtures `POST/PUT/DELETE`；dependencies `POST/DELETE` |
 | ontology | object-types `POST/PUT/DELETE`；properties `POST/PUT/DELETE`；relations `POST/DELETE`；term-mappings `POST`、`.../reviews POST`、`DELETE`；`POST .../import-schema-fields` |
 | knowledge | `POST .../upload-document`、`.../import-url`、`.../batch-import`；parser-configs `POST/PUT/DELETE`；snapshots `POST`；rollback `POST`；acl-rules `POST/PUT/DELETE`；documents `DELETE`、document acl `PUT`、reparse `POST` |
+| domain-studios Knowledge | `POST /api/v1/knowledge-studio/documents`、`POST /api/v1/knowledge-studio/snapshots`（body.draftId；本轮 R-1 补齐，写门在文档字段/快照 revision 前置之前） |
 | connector | 绑定 draft 的 `POST /api/v1/connectors`（body.draftId）；`PUT/DELETE /api/v1/connectors/:id`；`POST .../metadata-sync`；change-proposals `approve/reject`（均先按 connector.draft_id 取读门再取写门） |
 
-保持读/测试语义（不加写门）：各模块 `validate` / `validate-syntax` / `validate-syntax`、`run-regression`、
+保持读/测试语义（不加写门）：各模块 `validate` / `validate-syntax`、`run-regression`、
 `run-fixture`、`test-connection`、`test-parser`、`test-permission`、`search`、`ai-diagnose`、`ai-match`、`ai-optimize`、
 `ai/tool-schema-generate`、`mapping-preview` 等查询/校验/测试路径。connector 的 `test-connection` / `health-check`
 在绑定 draft 时只取 `ast.draft.read` 读门。
 
-未绑定 draft 的旧 connector 注册/演示路径（`POST /api/v1/connectors` 无 `draftId`）没有资产上下文，
-不套用草稿动作；这是既有非 Studio 面，未新增平行模型。
+未绑定 draft 的旧 connector 注册/演示路径（`POST /api/v1/connectors` 无 `draftId`）不再允许覆盖
+`draft_id IS NOT NULL` 的同名行：`ON CONFLICT (name) DO UPDATE ... WHERE connector.draft_id IS NULL`
+使绑定行保持原样并以 409 `CONNECTOR_NAME_BOUND` 拒绝，避免 VIEW-only 绕过 `ast.draft.update` 改写
+endpoint/database_config/type/description；无冲突的全新 connector 创建保持原 upsert 语义。
+**但该旧路径本身对未绑定 draft 的行仍无认证/租户/PDP 校验（基线既有，见未覆盖项，不在本卡修复）。**
 
 ### 与既有失败关闭语义的衔接
 
@@ -93,16 +102,18 @@ Decision 与审计先于业务写持久化，拒绝不会留下草稿内容、�
   - `action='ast.draft.read'` 同时存在 `decision='PERMIT'` 与 `decision='DENY'`；
   - `action='ast.variant.read'` 同时存在 `decision='PERMIT'` 与 `decision='DENY'`；
   - `action='ast.draft.update'` 在 schema/skill/tool/ontology/knowledge/connector 六个资产作用域上都有 `PERMIT` 与 `DENY`；
+  - `action='ast.draft.update'` 在 `asset-draft:asset.m1.kdocs` / `asset-draft:asset.m1.ksnap`（domain-studios Knowledge 两条路由）也有 `PERMIT` 与 `DENY`；
   - `action='ast.version.freeze'` 存在 `PERMIT`（冻结路径；事务外授权）。
 - `asset_audit_event`：
   - 两个读动作都有 `outcome='SUCCEEDED'` 与 `outcome='DENY'`；
-  - 六个模块写门都有 `action='ast.draft.update'` 的 `SUCCEEDED` 与 `DENY`；
+  - 六个模块写门与 domain-studios Knowledge 两条路由都有 `action='ast.draft.update'` 的 `SUCCEEDED` 与 `DENY`；
   - 跨租户读写入 `safe_reason_code='CROSS_TENANT_READ_DENIED'`；
   - AssetPermission 拒绝写入 `safe_reason_code='ASSET_PERMISSION_DENIED'`；
   - PDP 拒绝写入 `outcome='DENY'` 且带真实 `decision_id`。
 - 跨租户与不存在的正文逐字节相等（`assert.deepEqual`），且不含 `decisionId`。
-- 拒绝/允许不会产生新的有效业务对象：草稿 revision、草稿内容、知识文档、connector 行、评审/夹具/解析配置/术语映射行
-  在拒绝路径上都不变化；PDP 故障时也没有新 Decision 或业务副作用。
+- 拒绝/允许不会产生新的有效业务对象：草稿 revision、草稿内容、知识文档、知识快照、connector 行（bound 的 endpoint/
+  database_config/type/description/draft_id）、评审/夹具/解析配置/术语映射行在拒绝路径上都不变化；PDP 故障时也没有新
+  Decision 或业务副作用。
 
 ## `POST /api/v1/assets` 的 owner 收紧
 
@@ -137,8 +148,8 @@ node governance/scripts/gen-action-registry-snapshot.mjs        # 190 actions
 # 2) 构建
 node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit --pretty false   # 0 error
 
-# 3) 核心切片（m1：原 13 + 本轮 3 个 Studio 写门用例）
-node --import tsx --test test/m1-r1-tenant-subresource.test.mjs  # 16/16 pass
+# 3) 核心切片（m1：上一版 16 + 本轮 R-1/R-2 2 个用例）
+node --import tsx --test test/m1-r1-tenant-subresource.test.mjs  # 18/18 pass
 
 # 4) 相关回归（11 个文件）
 node --import tsx --test \
@@ -156,7 +167,7 @@ node --import tsx --test \
 
 # 5) 全量（DATABASE_URL 指向本卡一次性 postgres:16，仅 task-run-artifact-u11 使用）
 DATABASE_URL=postgres://mfg:mfg@127.0.0.1:15441/mfg \
-  node --import tsx --test test/*.test.mjs                      # 1757/1757/0
+  node --import tsx --test test/*.test.mjs                      # 1759/1759/0
 ```
 
 全量汇总（实测）：
@@ -164,28 +175,40 @@ DATABASE_URL=postgres://mfg:mfg@127.0.0.1:15441/mfg \
 | 树 | 文件 | 测 | 通过 | 失败 |
 | --- | --- | ---: | ---: | ---: |
 | 基线 `f66c66f`（任务给定） | 178 | 1747 | 1747 | 0 |
-| 本 PR 上轮 `5683a96` | 178 | 1754 | 1754 | 0 |
-| 本次修订 | 178 | 1757 | 1757 | 0 |
+| 上轮 `870e6d3` | 178 | 1757 | 1757 | 0 |
+| 本次修订 | 178 | 1759 | 1759 | 0 |
 
-本修订在 m1 中新增 3 个用例（`m1-r1-tenant-subresource.test.mjs` 13 → 16），全部通过；加上首批 7 个，
-相对基线净增 10 个通过用例。没有删除或放宽既有断言，没有 `skip`/`todo`，没有新增失败。失败项清单为空。
+本修订在 m1 中新增 2 个用例（`m1-r1-tenant-subresource.test.mjs` 16 → 18）：domain-studios Knowledge
+documents/snapshots 写门与旧 connector upsert 保护，全部通过；相对基线净增 12 个通过用例。
+没有删除或放宽既有断言，没有 `skip`/`todo`，没有新增失败。失败项清单为空。
 
 `git diff --check`：退出码 0；无禁止文件、无生产 env/DB/Secret/`AUTHZ_PEP_MODE`/deploy 配置改动；
 仓库根未跟踪的 `package-lock.json` 未纳入提交。
 
 ### GitHub regression
 
-- 本轮修订 HEAD `5c0587c`：push `48576677557` / pull_request `48576693738`，`steps: []`、`runner_id: 0`，
-  约 3 秒 `FAILURE`，与 QA 报告相同的账户欠费/额度 annotation。
-- 上轮 HEAD `5683a96`：push `48564586966` / pull_request `48564602516`，同样 0 步骤。
-- 上上轮 `269f750`：`48563672102` / `48564232764`，同样 0 步骤。
+- 本轮 R-1/R-2 HEAD：待回填（push / pull_request 两个 run ID 均为 0 步骤）。
+- 上轮 `870e6d3`：push `48576974439` / pull_request `48576994793`，`steps: []`、`runner_id: 0`。
+- 写门修订 `5c0587c`：push `48576677557` / pull_request `48576693738`，同样 0 步骤。
+- 首批 `5683a96`：push `48564586966` / pull_request `48564602516`，同样 0 步骤。
+- 首版 `269f750`：`48563672102` / `48564232764`，同样 0 步骤。
 
 以上均为计费/额度导致的 **0 步骤 NOT RUN**：不写成代码失败，也不写成通过。代码验证以本地 WSL 隔离实测为准。
 
 ## 未覆盖项 / 边界
 
-- **模块级 Studio 写门：本轮已关闭**（schema/skill/tool/ontology/knowledge/connector，路径清单见上表），不再是后续切片边界。
-  唯一保留的是未绑定 draft 的旧 connector 注册/演示路径，它没有资产上下文，不属于 Studio 草稿写路径。
+- **模块级 Studio 写门：本轮已关闭**（schema/skill/tool/ontology/knowledge/connector 六个模块文件内的 59 条草稿绑定
+  写子路径，以及 `domain-studios.ts` 的 `POST /knowledge-studio/documents`、`POST /knowledge-studio/snapshots`；
+  路径清单见上表）。旧无 `draftId` 的 `POST /api/v1/connectors` 对 `draft_id IS NOT NULL` 同名行的覆盖已被
+  409 `CONNECTOR_NAME_BOUND` 封堵，不再是绕过。
+- **基线既有、本卡不修复（必须披露，列入后续 SEC 切片）：**
+  - 未绑定 draft（`draft_id IS NULL`）的 legacy connector 行当前**没有任何认证/租户/PDP 校验**：
+    同租户 VIEW 与跨租户主体都可以 `PUT`/`DELETE`/`metadata-sync`/change-proposal 等改写旧 connector；
+    本卡只封堵了它们对草稿绑定行的同名覆盖，没有为 legacy 行新建 connector 权限模型。
+  - `/api/v1/modeling/sessions*`（含 `generate`、`validate`、`materialize`）**没有任何授权门**：
+    `materialize` 可直接创建 `asset_definition` / `asset_drafts`（硬编码 `tenant_id='default'`）。
+    这是 `domain-studios.ts` 内真实的“无 Decision 创建草稿”入口，不在本批六模块清单内。
+  - 因此本记录**不宣称**“没有其他无 Decision 写路径”；以上两项需单独 SEC 任务跟踪，不能当作本批已闭合。
 - **本批未登记 ReleaseManifest 或 lifecycle 迁移动作。** 相关路径保持既有租户门，不接本批新动作。
 - **未实现 `grantId` / `revocationEpoch`**，未改 `GAPC-P0-05.SHAPE` 的 Decision 字段，未新增 canonical kind，
   未改 `CANONICAL_ASSET_KINDS`。
@@ -216,9 +239,12 @@ DATABASE_URL=postgres://mfg:mfg@127.0.0.1:15441/mfg \
 - `governance/src/asset-production.ts`（draft 列表读接线）
 - `governance/src/v1.ts`（variant 列表读接线 + 租户下推）
 - `governance/src/studio-helpers.ts`（`loadDraft` / `loadDraftForUpdate` 读门；导出共享 `authorizeDraftWrite`；错误回填 `decisionId`）
-- `governance/src/domain-studios.ts`（Studio 读/校验/测试/评审/冻结接线，复用共享写门，错误回填 `decisionId`）
+- `governance/src/domain-studios.ts`（Studio 读/校验/测试/评审/冻结接线；复用共享写门；
+  `POST /knowledge-studio/documents`、`POST /knowledge-studio/snapshots` 追加 `ast.draft.update` 写门；错误回填 `decisionId`）
 - `governance/src/schema-studio.ts`、`skill-studio.ts`、`tool-studio.ts`、`ontology-studio.ts`、
-  `knowledge-studio.ts`、`connector-studio.ts`（模块级写子路径追加 `ast.draft.update` 写门；调用 `loadDraft` 传入 `req`）
+  `knowledge-studio.ts`（模块级写子路径追加 `ast.draft.update` 写门；调用 `loadDraft` 传入 `req`）
+- `governance/src/connector-studio.ts`（模块级写门；旧无 `draftId` upsert 加 `WHERE connector.draft_id IS NULL`
+  与 409 `CONNECTOR_NAME_BOUND`，禁止覆盖草稿绑定行）
 - `governance/test/m1-r1-tenant-subresource.test.mjs`（新增 allow+deny、跨租户、无权限、未注册、PDP 失败、owner 伪造、
-  六模块写门与原先未接写门子路径用例）
+  六模块写门、原未接写门子路径、domain-studios Knowledge documents/snapshots、旧 connector upsert 保护用例）
 - `.tasks/in-progress/GAPA-R1-03/delivery.md`（本记录）
