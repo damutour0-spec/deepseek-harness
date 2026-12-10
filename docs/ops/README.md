@@ -6,6 +6,12 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-10
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-10 | [integration-acceptance-20261210.md](integration-acceptance-20261210.md) | **EAAGP 集成验收（integration → 主线，MERGED / PUSHED）** — `integration/eaagp-20261207` `e2dd581` 合入 `feat/eaagp001-ontology-skill` `c367105`（merge-base `8bc095a`），merge commit `e712b02`（`--no-ff`、双历史、未 force/rebase；远端 fast-forward `c367105..e712b02`）；唯一冲突 `.gitattributes`（双方 eol 规则取并集），代码/测试 0 冲突；134 files / +12463 / −31（114 A / 20 M / 0 D）；重叠文件 pdp/route-security/pep/session-api/node-agent 逐文件复核：B 线（C1 F1–F3、B-1 节点会话发现）未丢、与 A/C 无新冲突；回归（Docker node:24、隔离 PG）governance 1747/1740/**7 fail**、node-agent 298/294/1 fail、runtime/mtls/console build/lint PASS，失败集合与基线 `c367105`（governance 1723/1716/7、node-agent 296/292/1）逐项一致 → **0 新增失败**；**B-1 24h 进行中、AC7/AC8 未判、QA/SEC 具名待补；生产未部署**；回滚锚点 `c367105`，`git revert -m 1 e712b02`；证据 [evidence/integration-acceptance-20261210/test-summary.txt](evidence/integration-acceptance-20261210/test-summary.txt) |
+
 ## Post-P1：2026-12-09
 
 | 日期 | 文档 | 内容 |

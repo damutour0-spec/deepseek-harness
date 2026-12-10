@@ -1,0 +1,153 @@
+# EAAGP 集成验收记录（integration/eaagp-20261207 → 主线 feat/eaagp001-ontology-skill）
+
+- 日期：2026-12-10（CST）
+- 执行：集成 Agent（本会话）；Human 授权 integration 收口
+- 状态：**MERGED / PUSHED（代码面）；回归 CONDITIONAL（7 项既有失败，非本次合并引入）；生产未部署、未改生产**
+- 范围：`integration/eaagp-20261207` → `feat/eaagp001-ontology-skill`（B 线 C1/B-1 合入主线，A/C 线保持）
+- 并行事实：B-1 24h 观测进行中；**本卡不判 AC7/AC8**，不部署、不迁移、不写生产库、不改 `.env.prod`
+
+## 1. 分支、SHA 与推送
+
+| 项 | SHA / 值 | 说明 |
+|---|---|---|
+| `integration/eaagp-20261207` tip（合并输入） | `e2dd581a86302eae12175fc3782887a0909feb90` | fetch 后与 `origin` 一致（符合“应 e2dd581 或更新”） |
+| 主线合并前 HEAD（第一父） | `c3671057ca8bf5ae5b8fd20c6a09ea59d50a69c0` | `origin/feat/eaagp001-ontology-skill` 当时 tip（合并前远端值） |
+| merge-base（两线分叉点） | `8bc095af9b2c13817b48002ee602495ec37dc12f` | 分叉后 A/C 线与 B 线各自推进 |
+| **merge commit（合并后主线代码面 HEAD）** | **`e712b02837355dcc40285cbb1c064b5413da128f`** | 父 = `c367105`（主线/A/C）+ `e2dd581`（integration/B）；`--no-ff`，保留双历史 |
+| 合并提交推送后远端 SHA | `e712b02837355dcc40285cbb1c064b5413da128f` | `git push` 为 fast-forward（`c367105..e712b02`），未 force、未 rebase |
+| 本验收记录提交 | 见 `git log`（紧随 merge 的 docs 提交） | 记录提交本身不改变代码树；本文不自引用其 SHA |
+| 推送后主线远端 HEAD | 以 `git ls-remote origin refs/heads/feat/eaagp001-ontology-skill` 核验 | 本次报告给出最终值 |
+
+> 说明：GitHub 仓库默认分支显示为 `chore/regression-ci-governance`，但本项目近期“主线”口径一直是 `feat/eaagp001-ontology-skill`（见 C1-INTEGRATE 证据与 `.tmp/main-line` worktree）。本卡按主线口径推送该分支，未改默认分支设置。
+
+## 2. 合并执行
+
+- 独立 worktree：`E:\work\deepseek harness\.tmp\worktrees\integration-acceptance-20261210`（分支 `merge/eaagp-integration-20261210`，基线 `c367105`）
+- 命令：`git merge --no-ff e2dd581`；冲突解决后 `git commit`（提交信息注明冲突文件）
+- 未执行任何 force / rebase / reset；未动主工作区（主工作区在 `docs/d-h-erp-ssh-rotation-runbook`，保持原状）
+- 规模：相对主线 `134 files changed, 12463 insertions(+), 31 deletions(-)`；其中 **114 个新增文件、20 个修改、0 个删除**；合入 integration 侧 47 个提交（含 2 个 merge commit）
+- 合并树完整性：`git diff --name-status c367105 HEAD` 与 `git diff --name-status e2dd581 HEAD` 均无 `D`（无文件被合并删除）；`git grep -E '^(<<<<<<< |>>>>>>> |=======$)'` 无冲突标记
+
+## 3. 冲突与解决
+
+| 文件 | 类型 | 解法 |
+|---|---|---|
+| `.gitattributes` | 双方各自追加 eol 规则（唯一冲突） | **取并集**：保留主线 `.tasks/**/*.sh` 与 C1-IMAGE v3 清单规则；加入 integration 的 `deploy/*.sql text eol=lf` 与 `docs/ops/evidence/mtls-key-custody-20261209/** -text`。双方规则语义不重叠，无内容取舍 |
+
+- 其余文件（含全部代码/测试）**0 冲突**，自动合并。
+- `git diff --check` 仅报 integration 侧既有证据文本的尾随空白/EOF 空行（`docs/ops/evidence/**`、`b-1-witness-signoff-sheet.md` 等，来自 integration 历史，不是本次冲突解决引入）；未新增空白问题。
+
+## 4. 重叠文件逐文件结论
+
+核验方法（对每个文件）：
+- 合并结果 vs integration：`git diff e2dd581 HEAD -- <file>`（应为空或仅 A/C 侧新增）
+- 合并结果 vs 主线：`git diff c367105 HEAD -- <file>`（应仅 B 侧新增）
+- 行级保留检查：以 merge-base 为基准，integration 侧新增行在合并结果中应存在、删除行应消失；主线侧同理
+
+| 文件 | 合并结果（vs two parents） | 结论 |
+|---|---|---|
+| `governance/src/pdp.ts` | 仅 integration 改（+9/−1）；`diff e2dd581 HEAD` 为空 | **B 变更完整保留**：node 主体即使无 `runtimeBinding`，也把 `subjectId`/`runtimeIdentity` 加入 PDP 匹配面（B-1 `mkt.session.read` 可被 DB policy 指向节点）；没有 policy 行仍 DENY。主线未改此文件，无 A/C 叠加 |
+| `governance/src/route-security.ts` | 双方改，区域不重叠：相对 integration +17/−1（A/C 的 `run` family、U-11 两路由、`task-run.item` resolver）；相对主线 +24（B 的 `mkt.session.node.list` 路由与 `market.node-session-list` resolver） | **两线变更共存**：`marketNodeSessionList` 与 `taskRunArtifactRead`/`taskRunSourceRevoke` 均在；resolver `'market.node-session-list'`（`market-session:*`）与 `'task-run.item'` 均在。0 冲突；路由注册表由 `route-security-registry` 等测试覆盖 |
+| `governance/src/runtime-identity/pep.ts` | 双方改同一函数不同 hunk：相对 integration +43/−23（A/C 的 R-1/R-2/O-2：限速块整体前移到 L3 关联之前）；相对主线 +89/−4（B 的 F1/F2/F3） | **语义共存、无重复块**：限速准入块全文件仅 1 处（约 L414），位于 L3 会话关联（约 L433）之前；R-1 限速键去 METHOD 生效；B 的 `certificateNodeTenantOf`、`shadowFolded`、`boundedRuntimeDenialDetails`、`requestUrlOriginalLength` 全部在。两者互不覆盖：F1 只改 `expectedTenantId` 推导，R-2 用 `actorBase` 先准入，F2/F3 在 details 组装 |
+| `governance/src/delivery/session-api.ts` | 仅 integration 改（+139）；`diff e2dd581 HEAD` 为空 | **B 变更完整保留**：`NODE_SESSION_PATHS` + handler 级 `requireNodeSessionRead`（PDP 显式 allow，fail-closed）+ `GET /api/v1/nodes/:nodeId/sessions`（mTLS 节点身份、路径 nodeId 绑定）。主线未改此文件 |
+| `node-agent/node-agent.mjs` | 仅 integration 改（+6）；`diff e2dd581 HEAD` 为空 | **B 变更完整保留**：`createNodeSessionProtocol` 增 `pendingRoute`（默认 `legacy`）与 `nodeId` 透传 |
+| `node-agent/session-client.mjs` | 仅 integration 改（+19/−1）；`diff e2dd581 HEAD` 为空 | **B 变更完整保留**：`DEFAULT_SESSION_PATHS.nodeSessions`、`pendingRoute` 白名单校验、`nodes` 缺 `nodeId` 构造期 fail-closed、`pending` 路径按模式选择 |
+
+其余两线同时改动文件：
+- `docs/ops/README.md`：自动合并，integration 的 2026-12-08/09 B-1 索引段与主线的 2026-12-02 A/C 索引段均在（抽查 `b-1-deploy-package.md`、`mtls-key-custody-action-20261209.md`、`ap-1-candidate-release.md`、`four-eye-real-acceptance-evidence.md` 均为 1 处，无重复/丢失行）。
+- `.gitattributes`：见 §3。
+
+**总判定：B 线（integration：C1 F1–F3 / B-1 节点会话发现 / mTLS 文档）变更未丢；与 A/C 线（asset/Tool v2、U-11/U-12、RS-0/1/2/3、M1-A 等）无新增冲突，语义叠加已逐文件复核。**
+
+## 5. 回归测试
+
+### 5.1 环境与命令
+
+- 主机 Node 为 v16（低于 Fastify 5 要求的 Node ≥ 20），故在容器执行：
+  - 镜像 `node:24`（Node **v24.23.0**，Debian 12 bookworm，image digest `sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc`）
+  - 隔离 `postgres:18` 容器（`mfg/mfgtest`；合并树用 `mfg_u11`、基线用 `mfg_base` 两个空库）；**未连接生产、未触碰 `deploy-*` 容器**
+  - 非 root 用户 `c1test`，`LANG/LC_ALL=C.UTF-8`；仓库复制到容器本地 `/work`（`/work-base` 为基线副本）运行 —— Windows 绑载卷上 embedded Postgres 会因 IO 卡住，不能在绑载路径上跑全量
+- 依赖：`governance`/`console` 各 `npm ci` → `npm install-scripts approve --all` → `npm rebuild`（embedded-postgres/esbuild/oracledb/ssh2 等安装脚本）
+- 主命令：根目录 `npm run test:core`（= governance build + governance test + test:dsh-version + node-agent test + test:runtime + test:mtls + console build + console lint）
+- 由于 governance test 失败使其后的步骤未执行，其余步骤按同命令逐项补跑并记录
+
+### 5.2 合并树（e712b02）结果
+
+| 步骤 | 命令 | 结果 |
+|---|---|---|
+| governance build（tsc） | `npm run build` | **PASS**（无 TS 错误，复制 2 个 ERP asset） |
+| governance test | `npm test` | **FAIL**：1747 tests / **1740 pass / 7 fail** / 0 skipped / 0 todo（194.3 s） |
+| governance test:dsh-version | `npm run test:dsh-version` | **PASS**（lock `0.2.2-rc.1` / `EXACT_LOCK`；未设 `DSH_VERSION`，只校验 lock 格式） |
+| node-agent test | `npm test` | **FAIL（1 项既有）**：298 tests / 294 pass / **1 fail** / 3 skipped |
+| governance test:runtime | `npm run test:runtime` | **PASS**（`✓ Runtime regression suites passed`） |
+| governance test:mtls | `npm run test:mtls` | **PASS**（`"ok": true`；`testCa: true`；`enterpriseCaVerified: false`、`externalWeComOAuthVerified: false` 按脚本约定，未做企业 CA/企微实物验收） |
+| console build | `npm run build` | **PASS**（vite，`✓ built in 3.50s`） |
+| console lint | `npm run lint` | **PASS**（0 error / 11 warning，均为既有 `react-hooks/exhaustive-deps`） |
+| 根 `npm run test:core` 整体 | — | **FAIL**（停在 governance test；其余步骤已按上表单独复跑） |
+
+治理面 7 项失败全部在 `governance/test/p1-tool-asset-v2.test.mjs`：
+
+1. MCP Server / Tool 资产：freeze 前契约校验 + freeze 后类型投影 + digest 复算
+2. `asset-types/:code/validate`：Tool v2 / MCP Server v1 走真校验（skeleton=false）
+3. mock 全链：RolePackage 精确版本 → BuildArtifact → ReleaseManifest/SessionManifest TOOL Entry
+4. QMS mock 运行时：tools/list + tools/call 经 PDP 放行 + 审计/调用落行
+5. 权限负向：无 Grant / 无 permissionRef / 跨租户 / PDP 显式 DENY / Manifest 无 Entry 全部 DENY
+6. ERP 兼容：permissionRef→PDP 映射对 erp 逐字不变；qms 资源不与 erp 串台
+7. tool_invocations 缺口关闭：P0 0 行 → P1 全链后至少 1 行 SUCCEEDED
+
+观测到的直接原因（未修改）：用例以 `canonicalKind: "mcp-server"` 创建 MCP Server 资产，而当前 `CANONICAL_ASSET_KINDS` 不含 `mcp-server`（仅 skill/tool/ontology/knowledge/preset/agent/dataProduct/schema/context），后续步骤随之以 422/404 级联失败。**该文件不在本次合并 diff 内，属 A/C 线既有问题，本卡不修业务代码。**
+
+node-agent 失败 1 项：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 kill 无子进程残留`（容器 PID 命名空间下 `ps` 残留判定），与本次合并改动无关。
+
+### 5.3 基线对照（c367105，合并前主线）
+
+| 套件 | 基线 c367105 | 合并 e712b02 | 差异 |
+|---|---|---|---|
+| governance test（全量） | **1723 tests / 1716 pass / 7 fail / 0 skip**（178.0 s） | **1747 / 1740 / 7 / 0**（194.3 s） | +24 tests、+24 pass；**失败集合完全相同（同一 7 项）**，0 新增失败 |
+| `p1-tool-asset-v2.test.mjs`（单文件复核） | 11 tests / 4 pass / 7 fail | 与全量一致（同 7 项） | 0 差异 |
+| node-agent test | 296 / 292 / 1 fail / 3 skip | 298 / 294 / 1 fail / 3 skip | +2 tests（session-client 新增）、+2 pass；**同一项失败** |
+
+基线全量与合并树全量在“失败集合”上逐项一致，合并仅增加 integration 侧的新测试资产（`b-1-node-session-discovery.test.mjs`、`c1-ac7-negative-matrix.test.mjs` 等，共 +24 个用例且全 pass）。**结论：与基线比无新增失败。**
+
+### 5.4 NOT RUN
+
+- `governance test:ui`（浏览器专项）—— 本卡未要求，NOT RUN
+- 生产部署/生产回归/生产 AC7/AC8 —— 本卡禁止且不判，NOT RUN
+- B-1 24h 观测（O1–O8）—— 并行进行中，本卡不判
+- 企业 CA / 企业微信实物验收 —— NOT RUN（`test:mtls` 仅测试 CA）
+- 远端最终 tip 以推送后 `ls-remote` 为准（见本报告与推送记录）
+
+## 6. 未决事项
+
+1. **B-1 24h 观测进行中**：本卡只做代码合并与回归，不判定 24h/AC7/AC8；B-1 结论仍以 `docs/ops/b-1-deployment-evidence-*.md` 与后续窗口为准。
+2. **AC7/AC8 未判**：本卡不判 AC7/AC8；相关矩阵/生产证据仍 `NOT RUN`，不得由本记录推导为通过。
+3. **QA/SEC 具名签署待补**：E-6 仍是 Human override，W-0…W-9 / QA-1/2 / SEC-1/2 具名签署未补；本记录不代签。
+4. **A/C 线 7 项既有测试失败**：`p1-tool-asset-v2.test.mjs` 与 `canonicalKind: mcp-server` 的口径不一致，需 A/C 线 owner 修复（本卡未改业务代码/测试）。
+5. **node-agent `TC-RUN-09`**：容器环境下的进程树残留判定失败，需在目标环境（Windows 节点）复核。
+6. **integration/eaagp-20261207 不再推进**：其 tip 保持 `e2dd581`；后续以主线为准（是否归档由该线 owner 决定）。
+7. 本记录的独立 QA / 见证栏留空，待具名人员填写。
+
+## 7. 回滚点
+
+| 项 | 值 / 做法 |
+|---|---|
+| 合并前主线（回滚锚点） | `c3671057ca8bf5ae5b8fd20c6a09ea59d50a69c0`（= 推送前远端 HEAD） |
+| 合并提交 | `e712b02837355dcc40285cbb1c064b5413da128f` |
+| 代码回滚方式 | `git revert -m 1 e712b02837355dcc40285cbb1c064b5413da128f` 后普通 push（**不 force、不 reset 远端**，保留双历史） |
+| integration 回滚点 | `e2dd581a86302eae12175fc3782887a0909feb90`（本次未改该分支） |
+| 生产回滚 | 本卡未部署、未改生产；生产侧回滚仍按 `docs/ops/b-1-deploy-package.md` 的 R1–R4，与本次合并无关 |
+
+## 8. 证据
+
+- 合并/冲突/逐文件复核：本文件 §2–§4；基线对照见 §5.3
+- 测试摘要与失败明细：`docs/ops/evidence/integration-acceptance-20261210/test-summary.txt`
+- 容器与命令：§5.1（镜像 digest、Node 版本、依赖安装与逐套件命令）
+- 未归档原始日志：governance/node-agent 全量 TAP 日志体积较大，未入库；摘要文件保留各套件计数、失败名单与关键输出行
+
+## 9. 独立 QA / 见证（留空，不代签）
+
+| 角色 | 姓名 | 日期 | 结论 / 意见 |
+|---|---|---|---|
+| 独立 QA |  |  |  |
+| 见证人 |  |  |  |
+| SEC |  |  |  |
