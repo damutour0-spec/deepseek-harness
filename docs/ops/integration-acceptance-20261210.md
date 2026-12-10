@@ -3,6 +3,7 @@
 - 日期：2026-12-10（CST）
 - 执行：集成 Agent（本会话）；Human 授权 integration 收口
 - 状态：**MERGED / PUSHED（代码面）；回归 CONDITIONAL（7 项既有失败，非本次合并引入）；生产未部署、未改生产**
+- Human/Owner 结论（2026-12-10 CST，见 §10）：**CONDITIONALLY ACCEPTED — CODE INTEGRATION ONLY**（有条件接受，仅限代码集成范围；**不等于无条件质量验收**）
 - 范围：`integration/eaagp-20261207` → `feat/eaagp001-ontology-skill`（B 线 C1/B-1 合入主线，A/C 线保持）
 - 并行事实：B-1 24h 观测进行中；**本卡不判 AC7/AC8**，不部署、不迁移、不写生产库、不改 `.env.prod`
 
@@ -15,8 +16,10 @@
 | merge-base（两线分叉点） | `8bc095af9b2c13817b48002ee602495ec37dc12f` | 分叉后 A/C 线与 B 线各自推进 |
 | **merge commit（合并后主线代码面 HEAD）** | **`e712b02837355dcc40285cbb1c064b5413da128f`** | 父 = `c367105`（主线/A/C）+ `e2dd581`（integration/B）；`--no-ff`，保留双历史 |
 | 合并提交推送后远端 SHA | `e712b02837355dcc40285cbb1c064b5413da128f` | `git push` 为 fast-forward（`c367105..e712b02`），未 force、未 rebase |
-| 本验收记录提交 | 见 `git log`（紧随 merge 的 docs 提交） | 记录提交本身不改变代码树；本文不自引用其 SHA |
-| 推送后主线远端 HEAD | 以 `git ls-remote origin refs/heads/feat/eaagp001-ontology-skill` 核验 | 本次报告给出最终值 |
+| 验收记录归档提交（§1–§9 初版） | `d3095883e5d4c3faf2c5fc7608f3283b3c3259f1` | 紧随 merge 的 docs 提交（`docs(ops): 归档 EAAGP 集成验收 2026-12-10`）；记录提交本身不改变代码树 |
+| **最终远端主线 SHA（Human 签署基线）** | **`d3095883e5d4c3faf2c5fc7608f3283b3c3259f1`** | 2026-12-10 18:30 CST `git ls-remote origin refs/heads/feat/eaagp001-ontology-skill` 核验，与本地 HEAD 一致；fetch 无更新（无领先/落后） |
+| Human/Owner 签署提交 | 见推送回执（`d309588..` 的 fast-forward 提交） | 仅追加本文 §9/§10 与 README 索引，不改代码树；本文不自引用自身 SHA，SHA 由提交信息/推送回执给出 |
+| 推送后主线远端 HEAD（签署后） | 以 `git ls-remote origin refs/heads/feat/eaagp001-ontology-skill` 核验 | fast-forward push，未 force、未 rebase |
 
 > 说明：GitHub 仓库默认分支显示为 `chore/regression-ci-governance`，但本项目近期“主线”口径一直是 `feat/eaagp001-ontology-skill`（见 C1-INTEGRATE 证据与 `.tmp/main-line` worktree）。本卡按主线口径推送该分支，未改默认分支设置。
 
@@ -144,10 +147,52 @@ node-agent 失败 1 项：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 k
 - 容器与命令：§5.1（镜像 digest、Node 版本、依赖安装与逐套件命令）
 - 未归档原始日志：governance/node-agent 全量 TAP 日志体积较大，未入库；摘要文件保留各套件计数、失败名单与关键输出行
 
-## 9. 独立 QA / 见证（留空，不代签）
+## 9. 签署栏（Human/Owner 已签；QA/SEC/见证人留空）
 
 | 角色 | 姓名 | 日期 | 结论 / 意见 |
 |---|---|---|---|
-| 独立 QA |  |  |  |
-| 见证人 |  |  |  |
-| SEC |  |  |  |
+| Human / Owner | Human（Owner，EAAGP 决策人） | 2026-12-10（CST） | **批准**——结论 **CONDITIONALLY ACCEPTED — CODE INTEGRATION ONLY**；同意项、保留项、不授权项见 §10。**不等于无条件质量验收** |
+| 独立 QA |  |  | （留空，待具名签署，不代签） |
+| 见证人 |  |  | （留空，待具名签署，不代签） |
+| SEC |  |  | （留空，待具名签署，不代签） |
+
+> 签署说明：本栏仅 Human/Owner 行已由 Human 批准填写；QA / SEC / 见证人三行保持空白，本记录不为任何他人代签，也不得以 Human 签署替代 QA/SEC/见证结论。
+
+## 10. Human / Owner 签署
+
+- **结论：CONDITIONALLY ACCEPTED — CODE INTEGRATION ONLY**（有条件接受，仅限代码集成范围）
+- **日期：2026-12-10（CST，Asia/Shanghai）**
+- **签署角色：Human / Owner（EAAGP 决策人）**
+- **接受范围：** `integration/eaagp-20261207`（`e2dd581`）→ 主线 `feat/eaagp001-ontology-skill`（merge `e712b02`，签署基线 `d309588`）的**代码集成与文档归档**，即 §1–§8 所记录的内容
+- **明确：本次签署不等于无条件质量验收。** 除 §10.1 明确同意的 5 项外，其余均为保留/未授权；不得据此推导 AC7/AC8 通过、生产准入、B-1 24h 结论或 QA/SEC 结论。
+
+### 10.1 同意（5 项）
+
+1. **合入主线**：`integration/eaagp-20261207`（`e2dd581`）以 merge commit `e712b02` 合入 `feat/eaagp001-ontology-skill`，代码面已 MERGED。
+2. **`--no-ff` 与推送方式**：保留双父历史（`c367105` + `e2dd581`），普通 fast-forward push（`c367105..e712b02`），**未 force、未 rebase、未 reset**。
+3. **合并完整性**：相对主线 134 files / +12463 / −31（114 A / 20 M / **0 D**），无合并删除、无冲突标记；重叠文件（`pdp.ts`/`route-security.ts`/`pep.ts`/`session-api.ts`/`node-agent`）逐文件复核，B 线（C1 F1–F3、B-1 节点会话发现）未丢。
+4. **回归结论（无新增失败）**：governance 1747 / 1740 pass / 7 fail、node-agent 298 / 294 / 1 fail、runtime/mtls/console build/lint PASS；失败集合与基线 `c367105`（governance 1723/1716/7、node-agent 296/292/1）逐项一致 → **0 新增失败**。
+5. **`integration/eaagp-20261207` 停止推进**：其 tip 保持 `e2dd581`，后续一律以主线为准。
+
+### 10.2 保留（5 项，作为继续跟踪的条件）
+
+1. **7 项 governance 失败另立 A/C 修复任务**：`governance/test/p1-tool-asset-v2.test.mjs`（`canonicalKind: "mcp-server"` 与 `CANONICAL_ASSET_KINDS` 口径不一致）由 A/C 线 owner 单独修复；**本次不修业务代码/测试**，修复前该套件保持 FAIL。
+2. **`TC-RUN-09` Windows 复核**：`node-agent/test/process-tree.test.mjs:56` 进程树残留判定需在目标环境（Windows 节点）复核；容器内失败不视为已修复。
+3. **SHA 追溯**：最终远端主线 SHA 与验收记录提交 SHA 以 `d309588` 为签署基线，`git ls-remote` 核验；签署提交本身以推送回执追溯（§1 表）。
+4. **QA/SEC/见证人具名签署**：§9 三行仍留空，待具名人员独立填写；**Human 签署不替代**。
+5. **B-1 24h 观测继续**：不因本签署终止或提前收口，24h/O1–O8 结论仍以 B-1 证据文档为准。
+
+### 10.3 不授权（6 项）
+
+1. **B-1 24h 观测结论/提前收口** —— 未授权，NOT RUN。
+2. **AC7 / AC8 判定** —— 未授权，未判（仍 NOT RUN）。
+3. **企业 CA 实物验收/启用** —— 未授权（`test:mtls` 仅测试 CA，`enterpriseCaVerified: false`）。
+4. **企业微信实物对接/验收** —— 未授权（`externalWeComOAuthVerified: false`）。
+5. **生产准入/生产部署** —— 未授权；本次未部署、未改生产、未触碰 `deploy-*`。
+6. **数据迁移/生产库写入/`.env.prod` 变更** —— 未授权。
+
+### 10.4 签署效力
+
+本签署仅确认“代码集成面符合 §10.1 五项”，并接受 §10.2 五项作为附带条件；§10.3 六项**明确不授权**。任何将本记录解读为“质量验收通过”“可上生产”“AC7/AC8 已过”或“B-1 已收口”的引用均属越权解释，以本 §10 为准。
+
+签署栏以 §9 为准：Human/Owner 行已签（2026-12-10 CST，批准，结论同上）；独立 QA / 见证人 / SEC 三行留空待补，未代签。
