@@ -34,6 +34,18 @@ export function wrap(handler: (req: any, reply: any) => Promise<any>) {
   };
 }
 
+/** 资产行投影：authorizeSubresource 的 AssetPermission 只读 id/tenant_id/owner 等字段。 */
+function draftAssetRow(draft: any): Record<string, unknown> {
+  return {
+    id: draft.asset_id,
+    tenant_id: draft.tenant_id,
+    owner: draft.asset_owner,
+    kind: draft.kind,
+    name: draft.asset_name,
+    status: draft.asset_status,
+  };
+}
+
 /**
  * GAPA-R1-03：Studio 草稿读统一走已登记 `ast.draft.read`。
  *
@@ -53,15 +65,33 @@ async function authorizeDraftRead(db: Db, draft: any, req: any): Promise<void> {
     pdpResource: `asset-draft:${draft.asset_id}`,
     objectTenantId: draft.tenant_id,
     assetId: draft.asset_id,
-    assetRow: {
-      id: draft.asset_id,
-      tenant_id: draft.tenant_id,
-      owner: draft.asset_owner,
-      kind: draft.kind,
-      name: draft.asset_name,
-      status: draft.asset_status,
-    },
+    assetRow: draftAssetRow(draft),
     permissionLevel: 'VIEW',
+    notFoundCode: 'DRAFT_NOT_FOUND',
+    notFoundMessage: 'studio draft not found',
+  });
+}
+
+/**
+ * GAPA-R1-03：模块级 Studio 写门，复用评审路径已有的 `ast.draft.update`（EDIT）。
+ *
+ * 调用方必须先用 `loadDraft` 取得读门（`ast.draft.read`）；本函数只追加写门，保证
+ * “读不继承写”。同租户需要 EDIT，跨租户仍投影 404，VIEW-only 在写入前 403。
+ * Decision 与审计在业务写之前持久化；拒绝不会留下草稿内容/评审/版本等有效副作用。
+ */
+export async function authorizeDraftWrite(db: Db, req: any, draft: any, routeTemplate?: string): Promise<void> {
+  if (isAssetAuthDisabled()) return;
+  await authorizeSubresource(db, req, {
+    action: 'ast.draft.update',
+    effect: 'write',
+    resourceType: 'asset_draft',
+    resourceId: draft.id,
+    routeTemplate: routeTemplate ?? routeTemplateOf(req, '/api/v1/studio/drafts/:draftId'),
+    pdpResource: `asset-draft:${draft.asset_id}`,
+    objectTenantId: draft.tenant_id,
+    assetId: draft.asset_id,
+    assetRow: draftAssetRow(draft),
+    permissionLevel: 'EDIT',
     notFoundCode: 'DRAFT_NOT_FOUND',
     notFoundMessage: 'studio draft not found',
   });

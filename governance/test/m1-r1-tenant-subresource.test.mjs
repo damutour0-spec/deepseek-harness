@@ -15,6 +15,12 @@ import { registerV1 } from '../src/v1.ts';
 import { registerAssetProduction } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
 import { registerDomainStudios } from '../src/domain-studios.ts';
+import { registerSchemaStudio } from '../src/schema-studio.ts';
+import { registerSkillStudio } from '../src/skill-studio.ts';
+import { registerToolStudio } from '../src/tool-studio.ts';
+import { registerOntologyStudio } from '../src/ontology-studio.ts';
+import { registerKnowledgeStudio } from '../src/knowledge-studio.ts';
+import { registerConnectorStudio } from '../src/connector-studio.ts';
 import { assertRegisteredSubresourceAction } from '../src/assets/subresource-boundary.ts';
 import { resolveAction } from '../src/action-registry.ts';
 
@@ -35,6 +41,7 @@ const readerA = { userId: 'u.reader-a', roles: ['operator'], tenantIds: ['tenant
 const observerA = { userId: 'u.observer-a', roles: ['observer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const deniedA = { userId: 'u.denied-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const adminA = { userId: 'u.admin-a', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const viewerA = { userId: 'u.viewer-a', roles: ['viewer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 
 const ASSET_A = 'asset.m1.a';
@@ -96,6 +103,7 @@ before(async () => {
     ('operator','asset-impact:*','ast.impact.read',NULL,'allow'),
     ('operator','asset-variant:*','ast.variant.read',NULL,'allow'),
     ('operator','asset-variant:*','ast.variant.materialize',NULL,'allow'),
+    ('viewer','asset-draft:*','ast.draft.read',NULL,'allow'),
     ('operator','release-evaluation:*','rbr.evaluation.read',NULL,'allow')`);
   await client.end();
 
@@ -110,6 +118,12 @@ before(async () => {
   registerAssetProduction(app, rawPool);
   registerAssetIdentityRoutes(app, rawPool);
   registerDomainStudios(app, rawPool);
+  registerSchemaStudio(app, rawPool);
+  registerSkillStudio(app, rawPool);
+  registerToolStudio(app, rawPool);
+  registerOntologyStudio(app, rawPool);
+  registerKnowledgeStudio(app, rawPool);
+  registerConnectorStudio(app, rawPool);
   await app.listen({ port: 0, host: '127.0.0.1' });
   baseUrl = `http://127.0.0.1:${app.server.address().port}`;
 }, { timeout: 180_000 });
@@ -640,4 +654,236 @@ test('draft/variant 读动作的 Decision 与审计成对存在', async () => {
     assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action=$1 AND outcome='SUCCEEDED'`, [action]) >= 1, `${action} SUCCEEDED`);
     assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action=$1 AND outcome='DENY'`, [action]) >= 1, `${action} DENY`);
   }
+});
+
+// ==================== GAPA-R1-03 修订：模块级 Studio 写门（ast.draft.update / EDIT） ====================
+
+const STUDIO_FIXTURES = [
+  ['schema', 'asset.m1.schema', 'draft.m1.schema', { schema: { name: 'seed-schema' }, deps: [], acl: {}, source: {} }],
+  ['skill', 'asset.m1.skill', 'draft.m1.skill', { schema: { name: 'seed-skill' }, deps: [], acl: {}, source: {} }],
+  ['tool', 'asset.m1.tool', 'draft.m1.tool', { schema: { runtimeToolName: 'seed_tool' }, deps: [], acl: {}, source: {} }],
+  ['ontology', 'asset.m1.ontology', 'draft.m1.ontology', { schema: { objectTypes: [] }, deps: [], acl: {}, source: {} }],
+  ['knowledge', 'asset.m1.knowledge', 'draft.m1.knowledge', { schema: { name: 'seed-knowledge' }, deps: [], acl: {}, source: {} }],
+  ['connector', 'asset.m1.connector', 'draft.m1.connector', { schema: { type: 'database' }, deps: [], acl: {}, source: {} }],
+];
+
+async function seedStudioFixtures() {
+  for (const [kind, assetId, draftId, content] of STUDIO_FIXTURES) {
+    await rawPool.query(
+      `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
+       VALUES ($1,$2,$3,'u.owner-a','tenant-a','draft',$2) ON CONFLICT (id) DO NOTHING`,
+      [assetId, kind, `M1 ${kind}`],
+    );
+    await rawPool.query(
+      `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by)
+       VALUES ($1,$2,$3,1,'u.owner-a') ON CONFLICT (id) DO NOTHING`,
+      [draftId, assetId, JSON.stringify(content)],
+    );
+  }
+}
+
+const draftRevision = async (draftId) => (await rawPool.query('SELECT revision FROM asset_drafts WHERE id=$1', [draftId])).rows[0].revision;
+const draftContent = async (draftId) => (await rawPool.query('SELECT content FROM asset_drafts WHERE id=$1', [draftId])).rows[0].content;
+
+test('Studio 主写路径：VIEW-only 拒绝、EDIT 允许、跨租户 404、PDP 故障 503 且无副作用', async () => {
+  await seedStudioFixtures();
+  const resource = 'asset-draft:asset.m1.schema';
+  const beforeRevision = await draftRevision('draft.m1.schema');
+  const viewerBody = { revision: beforeRevision, content: { schema: { name: 'viewer-hijack' }, deps: [], acl: {}, source: {} } };
+
+  const viewerDenied = await call('PUT', '/api/v1/schema-studio/drafts/draft.m1.schema/content', { auth: viewerA, body: viewerBody });
+  assert.equal(viewerDenied.status, 403, JSON.stringify(viewerDenied.body));
+  assert.equal(viewerDenied.body.error.code, 'ACTION_DENIED');
+  assert.match(viewerDenied.body.error.decisionId, /^dec_/);
+  assert.equal(await draftRevision('draft.m1.schema'), beforeRevision);
+  assert.equal((await draftContent('draft.m1.schema')).schema.name, 'seed-schema');
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='DENY' AND resource=$1`, [resource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='DENY' AND resource_id='draft.m1.schema'`) >= 1);
+
+  const ownerAllowed = await call('PUT', '/api/v1/schema-studio/drafts/draft.m1.schema/content', {
+    auth: ownerA,
+    body: { revision: beforeRevision, content: { schema: { name: 'owner-allowed' }, deps: [], acl: {}, source: {} } },
+  });
+  assert.equal(ownerAllowed.status, 200, JSON.stringify(ownerAllowed.body));
+  assert.equal(await draftRevision('draft.m1.schema'), beforeRevision + 1);
+  assert.equal((await draftContent('draft.m1.schema')).schema.name, 'owner-allowed');
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT' AND resource=$1`, [resource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='SUCCEEDED' AND resource_id='draft.m1.schema'`) >= 1);
+
+  const crossTenant = await call('PUT', '/api/v1/schema-studio/drafts/draft.m1.schema/content', {
+    auth: memberB,
+    body: { revision: beforeRevision + 1, content: { schema: { name: 'cross-tenant' }, deps: [], acl: {}, source: {} } },
+  });
+  assert.equal(crossTenant.status, 404, JSON.stringify(crossTenant.body));
+  assert.equal(crossTenant.body.error.code, 'DRAFT_NOT_FOUND');
+  assert.equal(crossTenant.body.error.decisionId, undefined);
+  assert.equal(await draftRevision('draft.m1.schema'), beforeRevision + 1);
+  assert.equal((await draftContent('draft.m1.schema')).schema.name, 'owner-allowed');
+
+  const beforeDecisions = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  await rawPool.query('ALTER TABLE policy RENAME TO policy_m1_write_gate_unavailable');
+  try {
+    const unavailable = await call('PUT', '/api/v1/schema-studio/drafts/draft.m1.schema/content', {
+      auth: ownerA,
+      body: { revision: beforeRevision + 1, content: { schema: { name: 'pdp-down' }, deps: [], acl: {}, source: {} } },
+    });
+    assert.equal(unavailable.status, 503, JSON.stringify(unavailable.body));
+    assert.equal(unavailable.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+    assert.equal(await draftRevision('draft.m1.schema'), beforeRevision + 1);
+    assert.equal((await draftContent('draft.m1.schema')).schema.name, 'owner-allowed');
+  } finally {
+    await rawPool.query('ALTER TABLE policy_m1_write_gate_unavailable RENAME TO policy');
+  }
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), beforeDecisions);
+});
+
+test('Studio 六模块写门：VIEW-only 403 且无业务变化，EDIT 200 且值正确', async () => {
+  await seedStudioFixtures();
+  const resource = (assetId) => `asset-draft:${assetId}`;
+
+  // schema：已在上一用例覆盖主路径；此处验证六个模块的统一模式。
+  const skillBefore = await draftRevision('draft.m1.skill');
+  const skillViewer = await call('PUT', '/api/v1/skill-studio/drafts/draft.m1.skill/content', {
+    auth: viewerA,
+    body: { revision: skillBefore, description: 'viewer-skill' },
+  });
+  assert.equal(skillViewer.status, 403, JSON.stringify(skillViewer.body));
+  assert.equal(skillViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await draftRevision('draft.m1.skill'), skillBefore);
+  const skillOwner = await call('PUT', '/api/v1/skill-studio/drafts/draft.m1.skill/content', {
+    auth: ownerA,
+    body: { revision: skillBefore, description: 'owner-skill' },
+  });
+  assert.equal(skillOwner.status, 200, JSON.stringify(skillOwner.body));
+  assert.equal(await draftRevision('draft.m1.skill'), skillBefore + 1);
+  assert.equal((await draftContent('draft.m1.skill')).schema.description, 'owner-skill');
+
+  const toolViewer = await call('PUT', '/api/v1/tool-studio/drafts/draft.m1.tool/contract', {
+    auth: viewerA,
+    body: { revision: 1, description: 'viewer-tool' },
+  });
+  assert.equal(toolViewer.status, 403, JSON.stringify(toolViewer.body));
+  assert.equal(toolViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await draftRevision('draft.m1.tool'), 1);
+  const toolOwner = await call('PUT', '/api/v1/tool-studio/drafts/draft.m1.tool/contract', {
+    auth: ownerA,
+    body: { revision: 1, description: 'owner-tool' },
+  });
+  assert.equal(toolOwner.status, 200, JSON.stringify(toolOwner.body));
+  assert.equal(await draftRevision('draft.m1.tool'), 2);
+  assert.equal((await draftContent('draft.m1.tool')).schema.description, 'owner-tool');
+
+  const ontoViewer = await call('POST', '/api/v1/ontology-studio/drafts/draft.m1.ontology/object-types', {
+    auth: viewerA,
+    body: { name: 'Machine', uri: 'https://example.com/Machine', source: 'seed' },
+  });
+  assert.equal(ontoViewer.status, 403, JSON.stringify(ontoViewer.body));
+  assert.equal(ontoViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await draftRevision('draft.m1.ontology'), 1);
+  const ontoOwner = await call('POST', '/api/v1/ontology-studio/drafts/draft.m1.ontology/object-types', {
+    auth: ownerA,
+    body: { name: 'Machine', uri: 'https://example.com/Machine', source: 'seed' },
+  });
+  assert.equal(ontoOwner.status, 200, JSON.stringify(ontoOwner.body));
+  assert.equal(await draftRevision('draft.m1.ontology'), 2);
+  assert.equal((await draftContent('draft.m1.ontology')).schema.objectTypes.length, 1);
+
+  const docsBefore = await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.knowledge'`);
+  const knowledgeViewer = await call('POST', '/api/v1/knowledge-studio/drafts/draft.m1.knowledge/upload-document', {
+    auth: viewerA,
+    body: { title: 'Viewer doc', content: 'x'.repeat(40) },
+  });
+  assert.equal(knowledgeViewer.status, 403, JSON.stringify(knowledgeViewer.body));
+  assert.equal(knowledgeViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.knowledge'`), docsBefore);
+  const knowledgeOwner = await call('POST', '/api/v1/knowledge-studio/drafts/draft.m1.knowledge/upload-document', {
+    auth: ownerA,
+    body: { title: 'Owner doc', content: 'owner document body at least twenty chars' },
+  });
+  assert.equal(knowledgeOwner.status, 200, JSON.stringify(knowledgeOwner.body));
+  assert.equal(await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.knowledge'`), docsBefore + 1);
+
+  const connectorsBefore = await count(`SELECT count(*)::int AS n FROM connector WHERE draft_id='draft.m1.connector'`);
+  const connectorViewer = await call('POST', '/api/v1/connectors', {
+    auth: viewerA,
+    body: { name: 'viewer-connector', draftId: 'draft.m1.connector', type: 'postgresql', databaseConfig: { host: '' } },
+  });
+  assert.equal(connectorViewer.status, 403, JSON.stringify(connectorViewer.body));
+  assert.equal(connectorViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM connector WHERE draft_id='draft.m1.connector'`), connectorsBefore);
+  const connectorOwner = await call('POST', '/api/v1/connectors', {
+    auth: ownerA,
+    body: { name: 'owner-connector', draftId: 'draft.m1.connector', type: 'postgresql', databaseConfig: { host: '' } },
+  });
+  assert.equal(connectorOwner.status, 200, JSON.stringify(connectorOwner.body));
+  assert.equal(connectorOwner.body.draft_id, 'draft.m1.connector');
+
+  for (const assetId of ['asset.m1.schema', 'asset.m1.skill', 'asset.m1.tool', 'asset.m1.ontology', 'asset.m1.knowledge', 'asset.m1.connector']) {
+    assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT' AND resource=$1`, [resource(assetId)]) >= 1, `${assetId} PERMIT`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='DENY' AND resource=$1`, [resource(assetId)]) >= 1, `${assetId} DENY`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='SUCCEEDED' AND resource_id=$1`, [`draft.m1.${assetId.split('.').pop()}`]) >= 1, `${assetId} audit SUCCEEDED`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='DENY' AND resource_id=$1`, [`draft.m1.${assetId.split('.').pop()}`]) >= 1, `${assetId} audit DENY`);
+  }
+});
+
+test('原未接写门的子路径也被 ast.draft.update 覆盖（skill/tool/knowledge/ontology）', async () => {
+  await seedStudioFixtures();
+  await rawPool.query(
+    `INSERT INTO skill_trigger_scenarios (id, draft_id, name) VALUES ('sts.m1.gate','draft.m1.skill','gate scenario') ON CONFLICT (id) DO NOTHING`,
+  );
+  await rawPool.query(
+    `INSERT INTO tool_test_fixtures (id, draft_id, name) VALUES ('ttf.m1.gate','draft.m1.tool','gate fixture') ON CONFLICT (id) DO NOTHING`,
+  );
+  await rawPool.query(
+    `INSERT INTO knowledge_parser_configs (id, draft_id, parser_type, config, chunk_strategy, metadata_extraction)
+     VALUES ('kpc.m1.gate','draft.m1.knowledge','default','{}','{"strategy":"paragraph","maxChars":1200}','{}') ON CONFLICT (id) DO NOTHING`,
+  );
+  await rawPool.query(
+    `INSERT INTO ontology_term_mappings (id, draft_id, source_field, target_term, relation_type, review_status)
+     VALUES ('otm.m1.gate','draft.m1.ontology','field','Term','exactMatch','pending') ON CONFLICT (id) DO NOTHING`,
+  );
+
+  const scenarioDenied = await call('DELETE', '/api/v1/skill-studio/drafts/draft.m1.skill/trigger-scenarios/sts.m1.gate', { auth: viewerA });
+  assert.equal(scenarioDenied.status, 403, JSON.stringify(scenarioDenied.body));
+  assert.equal(scenarioDenied.body.error.code, 'ACTION_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM skill_trigger_scenarios WHERE id='sts.m1.gate'`), 1);
+  const scenarioAllowed = await call('DELETE', '/api/v1/skill-studio/drafts/draft.m1.skill/trigger-scenarios/sts.m1.gate', { auth: ownerA });
+  assert.equal(scenarioAllowed.status, 200, JSON.stringify(scenarioAllowed.body));
+  assert.equal(await count(`SELECT count(*)::int AS n FROM skill_trigger_scenarios WHERE id='sts.m1.gate'`), 0);
+
+  const fixtureDenied = await call('PUT', '/api/v1/tool-studio/drafts/draft.m1.tool/fixtures/ttf.m1.gate', {
+    auth: viewerA,
+    body: { name: 'viewer-renamed' },
+  });
+  assert.equal(fixtureDenied.status, 403, JSON.stringify(fixtureDenied.body));
+  assert.equal(fixtureDenied.body.error.code, 'ACTION_DENIED');
+  assert.equal((await rawPool.query(`SELECT name FROM tool_test_fixtures WHERE id='ttf.m1.gate'`)).rows[0].name, 'gate fixture');
+  const fixtureAllowed = await call('PUT', '/api/v1/tool-studio/drafts/draft.m1.tool/fixtures/ttf.m1.gate', {
+    auth: ownerA,
+    body: { name: 'owner-renamed' },
+  });
+  assert.equal(fixtureAllowed.status, 200, JSON.stringify(fixtureAllowed.body));
+  assert.equal((await rawPool.query(`SELECT name FROM tool_test_fixtures WHERE id='ttf.m1.gate'`)).rows[0].name, 'owner-renamed');
+
+  const parserDenied = await call('PUT', '/api/v1/knowledge-studio/drafts/draft.m1.knowledge/parser-configs/kpc.m1.gate', {
+    auth: viewerA,
+    body: { config: {}, chunkStrategy: { strategy: 'paragraph', maxChars: 999 }, metadataExtraction: {} },
+  });
+  assert.equal(parserDenied.status, 403, JSON.stringify(parserDenied.body));
+  assert.equal(parserDenied.body.error.code, 'ACTION_DENIED');
+  assert.equal((await rawPool.query(`SELECT chunk_strategy FROM knowledge_parser_configs WHERE id='kpc.m1.gate'`)).rows[0].chunk_strategy.maxChars, 1200);
+  const parserAllowed = await call('PUT', '/api/v1/knowledge-studio/drafts/draft.m1.knowledge/parser-configs/kpc.m1.gate', {
+    auth: ownerA,
+    body: { config: {}, chunkStrategy: { strategy: 'paragraph', maxChars: 999 }, metadataExtraction: {} },
+  });
+  assert.equal(parserAllowed.status, 200, JSON.stringify(parserAllowed.body));
+  assert.equal((await rawPool.query(`SELECT chunk_strategy FROM knowledge_parser_configs WHERE id='kpc.m1.gate'`)).rows[0].chunk_strategy.maxChars, 999);
+
+  const mappingDenied = await call('DELETE', '/api/v1/ontology-studio/drafts/draft.m1.ontology/term-mappings/otm.m1.gate', { auth: viewerA });
+  assert.equal(mappingDenied.status, 403, JSON.stringify(mappingDenied.body));
+  assert.equal(mappingDenied.body.error.code, 'ACTION_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM ontology_term_mappings WHERE id='otm.m1.gate'`), 1);
+  const mappingAllowed = await call('DELETE', '/api/v1/ontology-studio/drafts/draft.m1.ontology/term-mappings/otm.m1.gate', { auth: ownerA });
+  assert.equal(mappingAllowed.status, 200, JSON.stringify(mappingAllowed.body));
+  assert.equal(await count(`SELECT count(*)::int AS n FROM ontology_term_mappings WHERE id='otm.m1.gate'`), 0);
 });

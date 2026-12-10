@@ -5,6 +5,7 @@ import { digestContent } from './compiler.js';
 import { freezeAssetVersion } from './asset-production.js';
 import { generateModelingArtifacts, mappingKey, runFixtureValidation, validateJsonSchema, validateStudioContent, type StudioContent } from './studio-validation.js';
 import { authorizeSubresource, isAssetAuthDisabled, routeTemplateOf } from './assets/subresource-boundary.js';
+import { authorizeDraftWrite } from './studio-helpers.js';
 
 type Db = Pool | PoolClient;
 const nowId = (prefix: string) => `${prefix}.${Date.now()}.${createHash('sha256').update(`${Math.random()}`).digest('hex').slice(0, 8)}`;
@@ -48,32 +49,6 @@ async function loadDraft(db: Db, draftId: string, req?: any) {
     });
   }
   return draft;
-}
-
-/** GAPA-R1-03：Studio 写/评审复用已登记 ast.draft.update，不新增专用动作。 */
-async function authorizeDraftWrite(db: Db, req: any, draft: any, routeTemplate: string): Promise<void> {
-  if (isAssetAuthDisabled()) return;
-  await authorizeSubresource(db, req, {
-    action: 'ast.draft.update',
-    effect: 'write',
-    resourceType: 'asset_draft',
-    resourceId: draft.id,
-    routeTemplate,
-    pdpResource: `asset-draft:${draft.asset_id}`,
-    objectTenantId: draft.tenant_id,
-    assetId: draft.asset_id,
-    assetRow: {
-      id: draft.asset_id,
-      tenant_id: draft.tenant_id,
-      owner: draft.asset_owner,
-      kind: draft.kind,
-      name: draft.asset_name,
-      status: draft.asset_status,
-    },
-    permissionLevel: 'EDIT',
-    notFoundCode: 'DRAFT_NOT_FOUND',
-    notFoundMessage: 'studio draft not found',
-  });
 }
 
 async function reviewMap(db: Db, draftId: string) {

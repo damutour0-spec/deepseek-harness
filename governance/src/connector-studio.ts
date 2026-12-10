@@ -6,7 +6,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { createHash } from 'node:crypto';
-import { nowId, actor, wrap, fail, loadDraft, requireFields, paginated, type Db } from './studio-helpers.js';
+import { nowId, actor, wrap, fail, loadDraft, requireFields, paginated, authorizeDraftWrite, type Db } from './studio-helpers.js';
 
 function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -21,6 +21,22 @@ async function loadConnector(db: Db, connectorId: string) {
   );
   if (!rows[0]) throw { status: 404, code: 'CONNECTOR_NOT_FOUND', message: 'connector not found' };
   return rows[0];
+}
+
+/**
+ * GAPA-R1-03：绑定到 Studio 草稿的 connector 先取 `ast.draft.read` 读门，写操作再追加
+ * `ast.draft.update`（EDIT）。未绑定 draft 的旧 connector 注册/演示路径没有资产上下文，
+ * 不套用草稿动作；这是既有非 Studio 面，不在这里发明新的授权模型。
+ */
+async function authorizeConnectorDraftRead(db: Db, req: any, connector: any): Promise<void> {
+  if (!connector?.draft_id) return;
+  await loadDraft(db, connector.draft_id, req);
+}
+
+async function authorizeConnectorDraftWrite(db: Db, req: any, connector: any): Promise<void> {
+  if (!connector?.draft_id) return;
+  const draft = await loadDraft(db, connector.draft_id, req);
+  await authorizeDraftWrite(db, req, draft);
 }
 
 async function simulateTestConnection(connector: any): Promise<{ status: string; latencyMs: number; details: Record<string, unknown> }> {
@@ -162,6 +178,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
     // Connector Studio：一个 AssetDraft 对应一个连接实体，重复调用保持幂等。
     const draft = await loadDraft(pool, draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     if (String(draft.kind ?? '').toLowerCase() !== 'connector') {
       throw { status: 422, code: 'KIND_MISMATCH', message: `connector entities require a connector draft, got ${draft.kind}` };
     }
@@ -218,6 +235,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
   app.put('/api/v1/connectors/:id', wrap(async (req) => {
     const body = req.body as any;
     const existing = await loadConnector(pool, req.params.id);
+    await authorizeConnectorDraftWrite(pool, req, existing);
     const { rows } = await pool.query(
       `UPDATE connector SET name=$2, type=$3, endpoint=$4, database_config=$5, auth_type=$6, secret_ref=$7, description=$8, config=$9, updated_at=now()
        WHERE id=$1 RETURNING *`,
@@ -233,6 +251,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
   app.delete('/api/v1/connectors/:id', wrap(async (req) => {
     const connector = await loadConnector(pool, req.params.id);
+    await authorizeConnectorDraftWrite(pool, req, connector);
     await pool.query('DELETE FROM connector_change_proposals WHERE connector_id = $1', [connector.id]);
     await pool.query('DELETE FROM connector_health_snapshots WHERE connector_id = $1', [connector.id]);
     await pool.query('DELETE FROM connector_metadata_snapshots WHERE connector_id = $1', [connector.id]);
@@ -244,6 +263,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/connectors/:id/test-connection', wrap(async (req) => {
     const connector = await loadConnector(pool, req.params.id);
+    await authorizeConnectorDraftRead(pool, req, connector);
     const result = await simulateTestConnection(connector);
     const latencyMs = result.latencyMs;
     const status = result.status === 'ok' ? 'up' : 'down';
@@ -265,6 +285,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/connectors/:id/metadata-sync', wrap(async (req) => {
     const connector = await loadConnector(pool, req.params.id);
+    await authorizeConnectorDraftWrite(pool, req, connector);
     const captured = await simulateMetadataCapture(connector);
 
     const existingSnapshots = await pool.query(
@@ -368,6 +389,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/connectors/:id/health-check', wrap(async (req) => {
     const connector = await loadConnector(pool, req.params.id);
+    await authorizeConnectorDraftRead(pool, req, connector);
     const testResult = await simulateTestConnection(connector);
 
     const { rows } = await pool.query(
@@ -439,6 +461,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/connectors/:id/change-proposals/:proposalId/approve', wrap(async (req) => {
     const connector = await loadConnector(pool, req.params.id);
+    await authorizeConnectorDraftWrite(pool, req, connector);
     const { rows } = await pool.query(
       `UPDATE connector_change_proposals
        SET status='approved', decided_by=$3, decided_at=now(), reason=$4
@@ -452,6 +475,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/connectors/:id/change-proposals/:proposalId/reject', wrap(async (req) => {
     const connector = await loadConnector(pool, req.params.id);
+    await authorizeConnectorDraftWrite(pool, req, connector);
     const { rows } = await pool.query(
       `UPDATE connector_change_proposals
        SET status='rejected', decided_by=$3, decided_at=now(), reason=$4
