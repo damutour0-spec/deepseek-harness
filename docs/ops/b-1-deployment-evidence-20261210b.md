@@ -288,14 +288,15 @@ W-6 原文（部署包 §12.3）要求：实际任务名已记录且与 N2/N6 �
 
 | W-6 子项 | 证据 | 状态 |
 |---|---|---|
-| `SESSION_PENDING_ROUTE=nodes` 恰 1 行 | `node/n5-config.txt`（`matches=1`） | 已具备；UTF-8 no BOM 未单独转达，缺字节级证据 |
+| `SESSION_PENDING_ROUTE=nodes` 恰 1 行 | `node/n5-config.txt`（`matches=1`）；2026-12-10 15:58 节点侧补证：`$b[0..2]` = `35 32 69`（`# E`，无 BOM） | 已具备，字节级无 BOM |
 | 节点侧 N7 本机 200/items | `node/n7-local-probe.txt`（`HTTP=200` / `ITEMS=0`） | 已具备（成功响应无 `x-request-id`） |
 | 治理面新路由 PERMIT 出现、5 分钟 ≥10 次、legacy 新行 0 | `post/v11-5min.txt`（27 次 / `15.032s` / legacy 0） | 已具备 |
-| `resident.log` 无 `会话清单拉取失败` / `list pending sessions failed` | `node/resident-log-tail30.txt`（摘要，0 命中） | 已具备但**仅摘要**：30 行原文未转达，无法字节级复核 |
-| 实际任务名已记录且与 N2/N6 一致 | 节点侧至今未回传任务名；脚本/卡中的 `MfgDshNodeAgentSystem` 是**预期常量**，不能替代节点实测 | **OPEN** |
+| `resident.log` 无 `会话清单拉取失败` / `list pending sessions failed` | `node/resident-log-tail30.txt`（摘要，0 命中）；2026-12-10 15:58 节点侧补传 30 行原文，全为正常心跳 | 已具备，30 行原文已核 |
+| 实际任务名已记录且与 N2/N6 一致 | 2026-12-10 15:58 节点侧补证：`MfgDshNodeAgentSystem` **Running**、`MfgDshNodeAgentResident` Ready | 已具备 |
 | 切换时点唯一可复算（N6 ≤ `T_switch`、决策行 id/requestId 一致） | §11.1（间隔 3.813 s；三方文件一致） | 已具备 |
 
-**复核结论**：W-6 的 6 个子项中 **5 项有证据、1 项（实际任务名）OPEN**，因此 W-6 **不能整项勾选**；另有 2 处证据强度不足——`resident.log` 只有摘要（30 行原文未转达）、`n5` 的 UTF-8 no BOM 无字节级证据，需在节点侧补证后方可升级为字节级 PASS。见证人签署由黄国庆本人完成，本文件只登记证据状态，**不代签**。
+**复核结论**：W-6 的 6 个子项均已具备证据（任务名 Running、30 行日志、无 BOM 字节、N7 200、V11、T_switch 唯一）；见证人签署由黄国庆本人完成，本文件只登记证据状态，**不代签**。
+
 
 ---
 
