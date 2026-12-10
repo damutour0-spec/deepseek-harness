@@ -54,13 +54,21 @@ test('TC-RUN-09: SP2 超宽限未退出时升级 SP3；grace 内退出不 kill',
 });
 
 test('TC-RUN-09: 进程树 kill 无子进程残留（Windows taskkill / POSIX ps）', async () => {
-  const script = "const{spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});console.log(c.pid);setInterval(()=>{},1000)";
+  // console.log(number) 在 FORCE_COLOR 下会被 util.inspect 着成黄色，Number() 得到 NaN，
+  // kill 不会执行，子进程继续运行。这里只写纯数字，并去掉 ANSI。
+  const script = "const{spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});process.stdout.write(String(c.pid)+'\\n');setInterval(()=>{},1000)";
   const parent = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-  const childPid = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('child pid timeout')), 10000);
-    parent.stdout.on('data', (d) => { const n = Number(String(d).trim()); if (n) { clearTimeout(timer); resolve(n); } });
-  });
   try {
+    const childPid = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('child pid timeout')), 10000);
+      let buf = '';
+      parent.stdout.on('data', (d) => {
+        buf += String(d).replace(/\u001b\[[0-9;]*m/g, '');
+        if (!buf.includes('\n')) return;
+        const n = Number(buf.split(/\r?\n/, 1)[0].trim());
+        if (Number.isInteger(n) && n > 0) { clearTimeout(timer); resolve(n); }
+      });
+    });
     assert.equal(alive(childPid), true, '子进程应已启动');
     assert.equal(killProcessTree(parent.pid), true);
     await new Promise((r) => setTimeout(r, 800));
