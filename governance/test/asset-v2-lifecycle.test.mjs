@@ -96,6 +96,9 @@ before(async () => {
   await client.query(`INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by)
     VALUES ($1,$2,'1.0.0',$3,'{"name":"legacy"}','[]','{}','passed','u.owner-a')`,
   [`${LEGACY}@1.0.0`, LEGACY, `sha256:${'7'.repeat(64)}`]);
+  await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+    ('operator','asset-version:*','ast.version.freeze',NULL,'allow'),
+    ('operator','asset-evaluation:*','ast.evaluation.append',NULL,'allow')`);
   await client.end();
 
   rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 8 });

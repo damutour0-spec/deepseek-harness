@@ -89,6 +89,8 @@ before(async () => {
       ('asset.s6.skill@1.0.0','asset.s6.skill','1.0.0','sha256:${'a'.repeat(64)}','{"description":"parent","instructions":"parent"}','[]','{}','passed','u.owner-a'),
       ('asset.s6.skill@2.0.0','asset.s6.skill','2.0.0','sha256:${'b'.repeat(64)}','{"description":"parent2","instructions":"parent2"}','[]','{}','passed','u.owner-a')`);
   await client.query("UPDATE asset_definition SET current_version='1.0.0' WHERE id='asset.s6.skill'");
+  await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+    ('operator','asset-variant:*','ast.variant.materialize',NULL,'allow')`);
   await client.end();
 
   rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 10 });

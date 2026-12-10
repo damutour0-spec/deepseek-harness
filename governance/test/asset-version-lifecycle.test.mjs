@@ -114,6 +114,11 @@ before(async () => {
     [MAIN, versionId(MAIN, '1.0.0')]);
   // 脏数据环：cycle@2.0.0 预置指向 cycle@1.0.0，废弃 cycle@1.0.0 时若指向 cycle@2.0.0 会成环。
   await client.query('UPDATE asset_version SET replaced_by_version_id=$1 WHERE id=$2', [versionId(CYCLE, '1.0.0'), versionId(CYCLE, '2.0.0')]);
+  await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+    ('operator','asset-version:*','ast.version.freeze',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.publish',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.deprecate',NULL,'allow'),
+    ('operator','asset-variant:*','ast.variant.materialize',NULL,'allow')`);
   await client.end();
 
   rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });

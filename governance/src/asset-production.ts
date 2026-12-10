@@ -11,6 +11,11 @@ import {
 import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle } from './skill-studio.js';
 import { keyIdForPublicKey, loadReleaseSigningConfig } from './release-signing.js';
 import { nowId } from './studio-helpers.js';
+import { ASSET_ACTIONS, assetError } from './assets/identity.js';
+import {
+  assertRegisteredSubresourceAction, assertRelatedVersionsInTenant, auditUnregisteredSubresource,
+  authorizeSubresource, isAssetAuthDisabled, principalTenantIds, relatedVersionIdsFrom,
+} from './assets/subresource-boundary.js';
 import { materializeVariant } from './variants/materialization-service.js';
 import {
   collectKnowledgeContextManifestEntries,
@@ -21,8 +26,10 @@ type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; 
 type DependencyInput = { versionId: string; relationType?: string; sourcePath?: string; required?: boolean; reviewStatus?: string };
 type VersionContent = { schema: unknown; deps: DependencyInput[]; acl: Record<string, unknown>; source?: Record<string, unknown> };
 
-function fail(reply: any, status: number, code: string, message: string) {
-  return reply.code(status).send({ error: { code, message } });
+function fail(reply: any, status: number, code: string, message: string, decisionId?: string) {
+  const error: Record<string, unknown> = { code, message };
+  if (decisionId) error.decisionId = decisionId;
+  return reply.code(status).send({ error });
 }
 function actor(req: any, body?: any) {
   return process.env.AUTH_DISABLED === 'true' ? (body?.createdBy ?? 'dev') : req.auth?.userId;
@@ -163,6 +170,24 @@ export async function runAssetEvaluation(pool: Pool, req: any, reply: any) {
   const { rows } = await pool.query(`SELECT av.*, ad.kind, ad.tenant_id, ad.status AS asset_status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [body.assetVersionId]);
   const version = rows[0];
   if (!version) return fail(reply, 404, 'VERSION_NOT_FOUND', 'asset version not found');
+  if (!isAssetAuthDisabled()) {
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [version.asset_id])).rows[0];
+    await authorizeSubresource(pool, req, {
+      action: 'ast.evaluation.append',
+      effect: 'write',
+      resourceType: 'asset_evaluation',
+      resourceId: version.id,
+      routeTemplate: '/api/v1/asset-evaluation-runs',
+      pdpResource: `asset-evaluation:${version.id}`,
+      objectTenantId: version.tenant_id,
+      assetId: version.asset_id,
+      assetRow: asset,
+      versionId: version.id,
+      permissionLevel: 'MAINTAIN',
+      notFoundCode: 'VERSION_NOT_FOUND',
+      notFoundMessage: 'asset version not found',
+    });
+  }
   const expected = digestContent({ schema: version.schema, deps: version.deps ?? [], acl: version.acl ?? {}, source: version.source ?? {} });
   const dependencyRows = (await pool.query('SELECT * FROM asset_dependencies WHERE source_version_id=$1', [version.id])).rows;
   const missing: string[] = [];
@@ -272,6 +297,24 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
   const artifact = (await pool.query('SELECT * FROM build_artifact WHERE id=$1', [body.artifactId])).rows[0];
   if (!artifact) return fail(reply, 404, 'ARTIFACT_NOT_FOUND', 'artifact not found');
   const rolePackage = (await pool.query('SELECT * FROM role_package WHERE id=$1', [artifact.role_package_id])).rows[0];
+  if (!isAssetAuthDisabled()) {
+    const role = rolePackage
+      ? (await pool.query('SELECT tenant_id FROM role_definition WHERE id=$1', [rolePackage.role_id])).rows[0]
+      : null;
+    if (!role?.tenant_id) return fail(reply, 404, 'ARTIFACT_NOT_FOUND', 'artifact not found');
+    await authorizeSubresource(pool, req, {
+      action: 'rbr.evaluation.create',
+      effect: 'write',
+      resourceType: 'evaluation_run',
+      resourceId: artifact.id,
+      routeTemplate: '/api/v1/evaluation-runs',
+      pdpResource: `release-evaluation:${artifact.id}`,
+      objectTenantId: role.tenant_id,
+      permissionLevel: 'MAINTAIN',
+      notFoundCode: 'ARTIFACT_NOT_FOUND',
+      notFoundMessage: 'artifact not found',
+    });
+  }
   const toolBindings = await loadDshToolBindings(pool, rolePackage.id);
   // P1-BA-KD：只有 v2 工件把 knowledge 复算进 digest。历史工件（无 marker）继续按 v1 复算，
   // 因此既有 knowledge+tool 工件仍 reproducibleBuild=true，不因新口径被判失败/改写。
@@ -451,6 +494,29 @@ export async function assertArtifactApprovedEvaluation(db: Db, artifactId: strin
 async function graph(pool: Pool, req: any, reply: any) {
   const versionId = (req.query as any).versionId as string;
   if (!exactVersionId(versionId)) return fail(reply, 400, 'EXACT_VERSION_REQUIRED', 'exact versionId is required');
+  if (!isAssetAuthDisabled()) {
+    const root = (await pool.query(
+      `SELECT av.id, av.asset_id, ad.tenant_id, ad.owner FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`,
+      [versionId],
+    )).rows[0];
+    if (!root) return fail(reply, 404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [root.asset_id])).rows[0];
+    await authorizeSubresource(pool, req, {
+      action: ASSET_ACTIONS.dependencyReadGraph,
+      effect: 'read',
+      resourceType: 'asset_dependency',
+      resourceId: versionId,
+      routeTemplate: '/api/v1/asset-dependencies',
+      pdpResource: `asset-dependency:${versionId}`,
+      objectTenantId: root.tenant_id,
+      assetId: root.asset_id,
+      assetRow: asset,
+      versionId,
+      permissionLevel: 'VIEW',
+      notFoundCode: 'ASSET_VERSION_NOT_FOUND',
+      notFoundMessage: 'asset version not found',
+    });
+  }
   const depth = Math.min(Math.max(Number((req.query as any).depth ?? 1), 1), 6);
   const direction = (req.query as any).direction ?? 'both';
   const allEdges = (await pool.query('SELECT * FROM asset_dependencies ORDER BY created_at LIMIT 5000')).rows;
@@ -464,17 +530,39 @@ async function graph(pool: Pool, req: any, reply: any) {
     }
     frontier = next;
   }
-  const nodes = (await pool.query(`SELECT av.id, av.version, av.content_digest, av.eval_status, ad.id AS asset_id, ad.name, ad.kind, ad.owner, ad.status, ad.tenant_id FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=ANY($1)`, [[...ids]])).rows
+  const loaded = (await pool.query(`SELECT av.id, av.version, av.content_digest, av.eval_status, ad.id AS asset_id, ad.name, ad.kind, ad.owner, ad.status, ad.tenant_id FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=ANY($1)`, [[...ids]])).rows
     .map((node) => ({ ...node, definitionLifecycleStatus: definitionStatusToApi(node.status) }));
+  const tenants = principalTenantIds(req);
+  const nodes = tenants ? loaded.filter((node) => tenants.includes(node.tenant_id)) : loaded;
   const present = new Set(nodes.map((node) => node.id));
-  const edges = allEdges.filter((edge) => ids.has(edge.source_version_id) && ids.has(edge.target_version_id));
-  return { rootVersionId: versionId, snapshotAt: new Date().toISOString(), nodes, edges, missingVersionIds: [...ids].filter((id) => !present.has(id)) };
+  const edges = allEdges.filter((edge) => present.has(edge.source_version_id) && present.has(edge.target_version_id));
+  const missingVersionIds = tenants ? [] : [...ids].filter((id) => !loaded.some((node) => node.id === id));
+  return { rootVersionId: versionId, snapshotAt: new Date().toISOString(), nodes, edges, missingVersionIds };
 }
 
 async function impact(pool: Pool, req: any, reply: any) {
   const assetId = req.params.id as string;
   const versionId = exactVersionId((req.query as any).versionId) ? (req.query as any).versionId : `${assetId}@${(await pool.query('SELECT current_version FROM asset_definition WHERE id=$1', [assetId])).rows[0]?.current_version}`;
   if (!exactVersionId(versionId)) return fail(reply, 400, 'EXACT_VERSION_REQUIRED', 'asset has no exact current version');
+  if (!isAssetAuthDisabled()) {
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [assetId])).rows[0];
+    if (!asset) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
+    await authorizeSubresource(pool, req, {
+      action: ASSET_ACTIONS.impactRead,
+      effect: 'read',
+      resourceType: 'impact_analysis',
+      resourceId: versionId,
+      routeTemplate: '/api/v1/assets/:id/impact',
+      pdpResource: `asset-impact:${assetId}`,
+      objectTenantId: asset.tenant_id,
+      assetId: asset.id,
+      assetRow: asset,
+      versionId,
+      permissionLevel: 'VIEW',
+      notFoundCode: 'ASSET_NOT_FOUND',
+      notFoundMessage: 'asset not found',
+    });
+  }
   const allEdges = (await pool.query('SELECT * FROM asset_dependencies ORDER BY created_at')).rows;
   const impacted = new Map<string, { distance: number; via: string[] }>();
   let frontier = [versionId];
@@ -489,7 +577,13 @@ async function impact(pool: Pool, req: any, reply: any) {
     frontier = next;
   }
   const ids = [...impacted.keys()];
-  const assets = ids.length ? (await pool.query(`SELECT av.id AS version_id, av.version, ad.id, ad.name, ad.kind, ad.owner, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=ANY($1)`, [ids])).rows : [];
+  const tenants = principalTenantIds(req);
+  const assets = ids.length ? (await pool.query(
+    `SELECT av.id AS version_id, av.version, ad.id, ad.name, ad.kind, ad.owner, ad.status
+       FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id
+      WHERE av.id=ANY($1) AND ($2::text[] IS NULL OR ad.tenant_id = ANY($2::text[]))`,
+    [ids, tenants],
+  )).rows : [];
   const packageRows = (await pool.query('SELECT role_package_id FROM role_package_assets WHERE asset_version_id=ANY($1)', [[versionId, ...ids]])).rows;
   const packageIds = packageRows.map((row) => row.role_package_id);
   const packages = packageIds.length ? (await pool.query('SELECT id, role_id, version_label, content_digest, created_at FROM role_package WHERE id=ANY($1)', [packageIds])).rows : [];
@@ -730,51 +824,236 @@ export async function getActiveReleaseManifest(db: Db, releaseId: string): Promi
   return row ? manifestEnvelope(row) : null;
 }
 
+function evaluationCursor(raw: unknown): { createdAt: string; id: string } | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') throw assetError(400, 'CURSOR_INVALID', 'cursor must be an opaque string');
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (typeof parsed?.createdAt !== 'string' || typeof parsed?.id !== 'string' || Number.isNaN(Date.parse(parsed.createdAt))) {
+      throw new Error('shape');
+    }
+    return { createdAt: parsed.createdAt, id: parsed.id };
+  } catch (error: any) {
+    if (error?.code === 'CURSOR_INVALID') throw error;
+    throw assetError(400, 'CURSOR_INVALID', 'cursor is not valid');
+  }
+}
+
+function encodeEvaluationCursor(row: any): string {
+  const createdAt = row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at);
+  return Buffer.from(JSON.stringify({ createdAt, id: row.id }), 'utf8').toString('base64url');
+}
+
+async function listAssetEvaluations(pool: Pool, req: any) {
+  const tenants = principalTenantIds(req);
+  if (!isAssetAuthDisabled()) {
+    await authorizeSubresource(pool, req, {
+      action: ASSET_ACTIONS.evaluationRead,
+      effect: 'read',
+      resourceType: 'asset_evaluation',
+      resourceId: '*',
+      routeTemplate: '/api/v1/asset-evaluation-runs',
+      pdpResource: 'asset-evaluation:*',
+      objectTenantId: tenants?.[0] ?? 'unknown',
+      permissionLevel: 'VIEW',
+      notFoundCode: 'ASSET_EVALUATION_NOT_FOUND',
+      notFoundMessage: 'asset evaluation not found',
+    });
+  }
+  const versionId = typeof req.query?.assetVersionId === 'string' && req.query.assetVersionId.trim() ? req.query.assetVersionId.trim() : null;
+  const cursor = evaluationCursor(req.query?.cursor);
+  const limit = Math.min(Math.max(Number(req.query?.limit ?? 50) || 50, 1), 100);
+  const args: unknown[] = [tenants, versionId, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1];
+  const rows = (await pool.query(
+    `SELECT r.* FROM asset_evaluation_runs r
+       JOIN asset_version av ON av.id = r.asset_version_id
+       JOIN asset_definition ad ON ad.id = av.asset_id
+      WHERE ($1::text[] IS NULL OR ad.tenant_id = ANY($1::text[]))
+        AND ($2::text IS NULL OR r.asset_version_id = $2)
+        AND ($3::timestamptz IS NULL OR (r.created_at, r.id) < ($3::timestamptz, $4))
+      ORDER BY r.created_at DESC, r.id DESC
+      LIMIT $5`,
+    args,
+  )).rows;
+  const items = rows.slice(0, limit);
+  return { items, nextCursor: rows.length > limit ? encodeEvaluationCursor(items[items.length - 1]) : null };
+}
+
+async function listReleaseEvaluations(pool: Pool, req: any) {
+  const tenants = principalTenantIds(req);
+  if (!isAssetAuthDisabled()) {
+    await authorizeSubresource(pool, req, {
+      action: 'rbr.evaluation.read',
+      effect: 'read',
+      resourceType: 'evaluation_run',
+      resourceId: '*',
+      routeTemplate: '/api/v1/evaluation-runs',
+      pdpResource: 'release-evaluation:*',
+      objectTenantId: tenants?.[0] ?? 'unknown',
+      permissionLevel: 'VIEW',
+      notFoundCode: 'EVALUATION_NOT_FOUND',
+      notFoundMessage: 'evaluation not found',
+    });
+  }
+  const cursor = evaluationCursor(req.query?.cursor);
+  const limit = Math.min(Math.max(Number(req.query?.limit ?? 50) || 50, 1), 100);
+  const rows = (await pool.query(
+    `SELECT * FROM evaluation_runs
+      WHERE ($1::text[] IS NULL OR tenant_id = ANY($1::text[]))
+        AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3))
+      ORDER BY created_at DESC, id DESC
+      LIMIT $4`,
+    [tenants, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1],
+  )).rows;
+  const items = rows.slice(0, limit);
+  return { items, nextCursor: rows.length > limit ? encodeEvaluationCursor(items[items.length - 1]) : null };
+}
+
 export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
   const wrap = (handler: (req: any, reply: any) => Promise<any>) => async (req: any, reply: any) => {
-    try { return await handler(req, reply); } catch (error: any) { return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error'); }
+    try { return await handler(req, reply); } catch (error: any) {
+      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
+    }
   };
-  app.get('/api/v1/assets/:id/drafts', async (req) => ({ items: (await pool.query('SELECT * FROM asset_drafts WHERE asset_id=$1 ORDER BY updated_at DESC', [(req.params as any).id])).rows, nextCursor: null }));
+  app.get('/api/v1/assets/:id/drafts', wrap(async (req) => {
+    // ast.draft.read 未注册，也不能在注册后落到无 Decision 的查询。认证开启时失败关闭且不读草稿。
+    if (!isAssetAuthDisabled()) {
+      let failure: unknown;
+      try { assertRegisteredSubresourceAction('ast.draft.read'); }
+      catch (error) { failure = error; }
+      if (!failure) failure = assetError(403, 'ACTION_DENIED', 'ast.draft.read has no authorization decision binding');
+      await auditUnregisteredSubresource(pool, req, 'ast.draft.read', 'asset_draft');
+      throw failure;
+    }
+    const tenants = principalTenantIds(req);
+    const asset = (await pool.query('SELECT id, tenant_id FROM asset_definition WHERE id=$1', [req.params.id])).rows[0];
+    if (!asset || (tenants && !tenants.includes(asset.tenant_id))) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
+    return { items: (await pool.query('SELECT * FROM asset_drafts WHERE asset_id=$1 ORDER BY updated_at DESC', [asset.id])).rows, nextCursor: null };
+  }));
   app.post('/api/v1/assets/:id/drafts', wrap(async (req) => {
     const body = req.body as any;
-    const asset = (await pool.query('SELECT id FROM asset_definition WHERE id=$1', [req.params.id])).rows[0];
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [req.params.id])).rows[0];
     if (!asset) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
+    if (!isAssetAuthDisabled()) {
+      await authorizeSubresource(pool, req, {
+        action: ASSET_ACTIONS.draftCreate,
+        effect: 'write',
+        resourceType: 'asset_draft',
+        resourceId: typeof body.id === 'string' && body.id.trim() ? body.id.trim() : asset.id,
+        routeTemplate: '/api/v1/assets/:id/drafts',
+        pdpResource: `asset-draft:${asset.id}`,
+        objectTenantId: asset.tenant_id,
+        assetId: asset.id,
+        assetRow: asset,
+        permissionLevel: 'EDIT',
+        notFoundCode: 'ASSET_NOT_FOUND',
+        notFoundMessage: 'asset not found',
+      });
+    }
     const content = body.content ?? { schema: body.schema ?? null, deps: body.deps ?? [], acl: body.acl ?? {}, source: body.source ?? {} };
-    return (await pool.query(`INSERT INTO asset_drafts (id, asset_id, base_version_id, content, revision, updated_by) VALUES ($1,$2,$3,$4,1,$5) RETURNING *`, [body.id ?? `draft.${Date.now()}`, req.params.id, body.baseVersionId ?? null, content, actor(req, body)])).rows[0];
+    const baseVersionId = typeof body.baseVersionId === 'string' && body.baseVersionId.trim() ? body.baseVersionId.trim() : null;
+    await assertRelatedVersionsInTenant(pool, asset.tenant_id, [...(baseVersionId ? [baseVersionId] : []), ...relatedVersionIdsFrom(content.deps)]);
+    const draftId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : `draft.${Date.now()}`;
+    const existing = (await pool.query('SELECT * FROM asset_drafts WHERE id=$1', [draftId])).rows[0];
+    if (existing) {
+      if (existing.asset_id !== asset.id) throw { status: 409, code: 'DRAFT_ID_REUSED', message: 'draft id was already used' };
+      const same = digestContent(existing.content ?? {}) === digestContent(content);
+      if (!same) throw { status: 409, code: 'DRAFT_ID_REUSED', message: 'draft id was already used with a different payload' };
+      return existing;
+    }
+    return (await pool.query(`INSERT INTO asset_drafts (id, asset_id, base_version_id, content, revision, updated_by) VALUES ($1,$2,$3,$4,1,$5) RETURNING *`, [draftId, asset.id, baseVersionId, content, actor(req, body)])).rows[0];
   }));
   app.put('/api/v1/assets/:id/drafts/:draftId', wrap(async (req) => {
     const body = req.body as any;
     if (!Number.isInteger(body.revision)) throw { status: 400, code: 'DRAFT_REVISION_REQUIRED', message: 'revision is required' };
-    const result = await pool.query(`UPDATE asset_drafts SET content=$3, revision=revision+1, updated_by=$4, updated_at=now() WHERE id=$1 AND asset_id=$2 AND revision=$5 RETURNING *`, [req.params.draftId, req.params.id, body.content ?? {}, actor(req, body), body.revision]);
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [req.params.id])).rows[0];
+    if (!asset) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
+    if (!isAssetAuthDisabled()) {
+      await authorizeSubresource(pool, req, {
+        action: 'ast.draft.update',
+        effect: 'write',
+        resourceType: 'asset_draft',
+        resourceId: String(req.params.draftId),
+        routeTemplate: '/api/v1/assets/:id/drafts/:draftId',
+        pdpResource: `asset-draft:${asset.id}`,
+        objectTenantId: asset.tenant_id,
+        assetId: asset.id,
+        assetRow: asset,
+        permissionLevel: 'EDIT',
+        notFoundCode: 'ASSET_NOT_FOUND',
+        notFoundMessage: 'asset not found',
+      });
+    }
+    const content = body.content ?? {};
+    await assertRelatedVersionsInTenant(pool, asset.tenant_id, relatedVersionIdsFrom(content.deps));
+    const result = await pool.query(`UPDATE asset_drafts SET content=$3, revision=revision+1, updated_by=$4, updated_at=now() WHERE id=$1 AND asset_id=$2 AND revision=$5 RETURNING *`, [req.params.draftId, req.params.id, content, actor(req, body), body.revision]);
     if (!result.rows[0]) throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'draft was modified by another writer' };
     return result.rows[0];
   }));
   app.post('/api/v1/assets/:id/drafts/:draftId/freeze', wrap(async (req) => {
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [req.params.id])).rows[0];
+    if (!asset) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
+    if (!isAssetAuthDisabled()) {
+      await authorizeSubresource(pool, req, {
+        action: ASSET_ACTIONS.versionFreeze,
+        effect: 'write',
+        resourceType: 'asset_version',
+        resourceId: String(req.params.draftId),
+        routeTemplate: '/api/v1/assets/:id/drafts/:draftId/freeze',
+        pdpResource: `asset-version:${asset.id}`,
+        objectTenantId: asset.tenant_id,
+        assetId: asset.id,
+        assetRow: asset,
+        permissionLevel: 'MAINTAIN',
+        notFoundCode: 'ASSET_NOT_FOUND',
+        notFoundMessage: 'asset not found',
+      });
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       const draft = (await client.query('SELECT * FROM asset_drafts WHERE id=$1 AND asset_id=$2 FOR UPDATE', [req.params.draftId, req.params.id])).rows[0];
       if (!draft) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'draft not found' };
       if (req.body?.revision !== draft.revision) throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'freeze requires the latest draft revision' };
+      await assertRelatedVersionsInTenant(client, asset.tenant_id, relatedVersionIdsFrom(draft.content?.deps));
       const version = await freezeAssetVersion(client, { assetId: req.params.id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id });
       await client.query('COMMIT');
       return version;
     } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; } finally { client.release(); }
   }));
   app.post('/api/v1/asset-evaluation-runs', wrap((req, reply) => runAssetEvaluation(pool, req, reply)));
-  app.get('/api/v1/asset-evaluation-runs', async (req) => {
-    const versionId = (req.query as any).assetVersionId;
-    const args = versionId ? [versionId] : [];
-    const where = versionId ? 'WHERE asset_version_id=$1' : '';
-    return { items: (await pool.query(`SELECT * FROM asset_evaluation_runs ${where} ORDER BY created_at DESC LIMIT 200`, args)).rows, nextCursor: null };
-  });
+  app.get('/api/v1/asset-evaluation-runs', wrap(async (req) => listAssetEvaluations(pool, req)));
   app.post('/api/v1/evaluation-runs', wrap((req, reply) => runArtifactEvaluation(pool, req, reply)));
-  app.get('/api/v1/evaluation-runs', async (req) => ({ items: (await pool.query('SELECT * FROM evaluation_runs ORDER BY created_at DESC LIMIT 200')).rows, nextCursor: null }));
+  app.get('/api/v1/evaluation-runs', wrap(async (req) => listReleaseEvaluations(pool, req)));
   app.get('/api/v1/asset-dependencies', wrap((req, reply) => graph(pool, req, reply)));
   app.get('/api/v1/assets/:id/impact', wrap((req, reply) => impact(pool, req, reply)));
   // EAAGP-001 S6：确定性物化（materializationKey 唯一 + 同输入同 outputVersion）。
   // 冻结仍走本文件的 freezeAssetVersion，保持秘密扫描、精确依赖与 digest 语义不变。
-  app.post('/api/v1/variants/:id/materialize', wrap((req) => materializeVariant(pool, req, { freezeVersion: freezeAssetVersion })));
+  app.post('/api/v1/variants/:id/materialize', wrap(async (req) => {
+    if (!isAssetAuthDisabled()) {
+      const variant = (await pool.query(
+        `SELECT v.id, ad.id AS asset_id, ad.tenant_id, ad.owner FROM variant v JOIN asset_definition ad ON ad.id=v.asset_id WHERE v.id=$1`,
+        [req.params.id],
+      )).rows[0];
+      if (!variant) throw { status: 404, code: 'VARIANT_NOT_FOUND', message: 'variant not found' };
+      const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [variant.asset_id])).rows[0];
+      await authorizeSubresource(pool, req, {
+        action: ASSET_ACTIONS.variantMaterialize,
+        effect: 'write',
+        resourceType: 'variant',
+        resourceId: variant.id,
+        routeTemplate: '/api/v1/variants/:id/materialize',
+        pdpResource: `asset-variant:${variant.id}`,
+        objectTenantId: variant.tenant_id,
+        assetId: variant.asset_id,
+        assetRow: asset,
+        permissionLevel: 'MAINTAIN',
+        notFoundCode: 'VARIANT_NOT_FOUND',
+        notFoundMessage: 'variant not found',
+      });
+    }
+    return materializeVariant(pool, req, { freezeVersion: freezeAssetVersion });
+  }));
 
   // ==================== ReleaseManifest 签发与评估绑定（AC-2/AC-3）====================
 

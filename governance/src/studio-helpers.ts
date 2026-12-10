@@ -4,6 +4,7 @@
  */
 import type { Pool, PoolClient } from 'pg';
 import { createHash } from 'node:crypto';
+import { assertRegisteredSubresourceAction, auditUnregisteredSubresource, isAssetAuthDisabled } from './assets/subresource-boundary.js';
 
 export type Db = Pool | PoolClient;
 
@@ -31,7 +32,18 @@ export function wrap(handler: (req: any, reply: any) => Promise<any>) {
   };
 }
 
-export async function loadDraft(db: Db, draftId: string) {
+async function rejectUnregisteredDraftRead(db: Db, req?: any): Promise<void> {
+  let failure: unknown;
+  try { assertRegisteredSubresourceAction('ast.draft.read'); }
+  catch (error) { failure = error; }
+  if (!failure) failure = { status: 403, code: 'ACTION_DENIED', message: 'ast.draft.read has no authorization decision binding' };
+  await auditUnregisteredSubresource(db, req, 'ast.draft.read', 'asset_draft');
+  throw failure;
+}
+
+export async function loadDraft(db: Db, draftId: string, req?: any) {
+  // ast.draft.read 未注册。认证开启时在查询前失败关闭，缺失与存在返回同一错误。
+  if (!isAssetAuthDisabled()) await rejectUnregisteredDraftRead(db, req);
   const { rows } = await db.query(
     `SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status
      FROM asset_drafts d JOIN asset_definition a ON a.id = d.asset_id
@@ -42,7 +54,8 @@ export async function loadDraft(db: Db, draftId: string) {
   return rows[0];
 }
 
-export async function loadDraftForUpdate(client: PoolClient, draftId: string) {
+export async function loadDraftForUpdate(client: PoolClient, draftId: string, req?: any) {
+  if (!isAssetAuthDisabled()) await rejectUnregisteredDraftRead(client, req);
   const { rows } = await client.query(
     `SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status
      FROM asset_drafts d JOIN asset_definition a ON a.id = d.asset_id
