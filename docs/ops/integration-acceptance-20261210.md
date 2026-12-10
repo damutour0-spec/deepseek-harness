@@ -5,7 +5,7 @@
 - 状态：**MERGED / PUSHED（代码面）；回归 CONDITIONAL（7 项既有失败，非本次合并引入）；生产未部署、未改生产**
 - Human/Owner 结论（2026-12-10 CST，见 §10）：**CONDITIONALLY ACCEPTED — CODE INTEGRATION ONLY**（有条件接受，仅限代码集成范围；**不等于无条件质量验收**）
 - 范围：`integration/eaagp-20261207` → `feat/eaagp001-ontology-skill`（B 线 C1/B-1 合入主线，A/C 线保持）
-- 并行事实：**B-1 24h NOT RUN（S4 中止，未进入 policy/节点切换）**；**本卡不判 AC7/AC8**，不部署、不迁移、不写生产库、不改 `.env.prod`
+- 并行事实：**已中止的 B-1 部署窗口（2026-12-09）24h NOT RUN（S4 中止，未进入 policy/节点切换）**；据 Owner 2026-12-10 告知，另一 manager agent 正在执行独立 B-1 24h 检测——**当前 IN PROGRESS，预计 2026-12-11 16:00（+0800）结束，结果未知**（Owner 转述，非本文独立验证，不用于判定 24h/AC7/AC8）；**本卡不判 AC7/AC8**，不部署、不迁移、不写生产库、不改 `.env.prod`
 
 ## 1. 分支、SHA 与推送
 
@@ -117,13 +117,13 @@ node-agent 失败 1 项：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 k
 
 - `governance test:ui`（浏览器专项）—— 本卡未要求，NOT RUN
 - 生产部署/生产回归/生产 AC7/AC8 —— 本卡禁止且不判，NOT RUN
-- B-1 24h 观测（O1–O8）—— **NOT RUN（S4 中止，未进入 policy/节点切换；O1–O8 全部未执行）**，本卡不判
+- B-1 24h 观测（O1–O8）—— **已中止窗口 NOT RUN（S4 中止，未进入 policy/节点切换；该窗口 O1–O8 全部未执行）**；另有 Owner 2026-12-10 告知的 manager agent 独立 24h 检测 **IN PROGRESS（预计 2026-12-11 16:00 +0800 结束，结果未知）**，本卡不判
 - 企业 CA / 企业微信实物验收 —— NOT RUN（`test:mtls` 仅测试 CA）
 - 远端最终 tip 以推送后 `ls-remote` 为准（见本报告与推送记录）
 
 ## 6. 未决事项
 
-1. **B-1 24h NOT RUN（S4 中止，未进入 policy/节点切换）**：本卡只做代码合并与回归，不判定 24h/AC7/AC8；24h O1–O8 全部未执行，B-1 结论仍以 `docs/ops/b-1-deployment-evidence-*.md` 与后续窗口为准。
+1. **B-1 24h：已中止窗口 NOT RUN；另一 manager agent 独立观测 IN PROGRESS、结果未知**：2026-12-09 窗口 S4 中止（未进入 policy/节点切换），该窗口 O1–O8 全部未执行；据 Owner 2026-12-10 告知，另一 manager agent 的独立 B-1 24h 检测当前进行中，预计 2026-12-11 16:00（+0800）结束、结果未知，Owner 转述未独立验证，不得写成已完成/成功，也不得用作本次集成验收通过证据；B-1 结论仍以 `docs/ops/b-1-deployment-evidence-*.md` 与后续窗口为准。
 2. **AC7/AC8 未判**：本卡不判 AC7/AC8；相关矩阵/生产证据仍 `NOT RUN`，不得由本记录推导为通过。
 3. **QA/SEC 具名签署待补**：E-6 仍是 Human override，W-0…W-9 / QA-1/2 / SEC-1/2 具名签署未补；本记录不代签。
 4. **A/C 线 7 项既有测试失败 — CLOSED（独立 Kimi QA CONDITIONAL PASS，2026-12-10；终审 PASS，复核对象 `370649aa`；唯一放行条件为证据文档 CI 表述，已修正）**：`p1-tool-asset-v2.test.mjs` 夹具把 `mcp-server` 当 canonical kind；已按 Owner 接受的 M0 口径（`mcp-server` 为 Tool 的展示/提供者子类型，非 canonical kind、`manifest_type` 为空、非可消费 Release 条目）改为合法 `canonicalKind: tool`，并补断言锁定 `canonical_kind=tool` / `asset_type_code=mcp-server`。仅改测试夹具，未删/skip/放宽断言、未改业务代码。独立 Kimi QA 终审报告已稳定归档为 [`evidence/p1-tool-asset-v2-fix-20261210/kimi-qa-final-370649aa.md`](evidence/p1-tool-asset-v2-fix-20261210/kimi-qa-final-370649aa.md)（临时原件 `p1-tool-asset-v2-pr43-qa-final-370649aa-20261210.md`；前序 CONDITIONAL PASS 报告 `p1-tool-asset-v2-pr43-qa-report-20261210.md` 为临时文件、未入库），终审确认前序实测：单文件 **11/11**、相关回归 **227/227**、governance 全量 **1747/1747/0**（基线 **1747/1740/7**，**0 新增失败**）、`npm run build` tsc 通过、`git diff --check` 通过；证据见 [`evidence/p1-tool-asset-v2-fix-20261210/README.md`](evidence/p1-tool-asset-v2-fix-20261210/README.md)。**边界：** `node-agent` `TC-RUN-09` 既有失败未修复、不在本卡范围；真实 QMS/ERP 联调、生产部署/生产 DB/Secret/Gate/准入仍 NOT RUN/未触碰；GitHub `regression` 已触发两次但均因账户计费/额度限制在 0 步骤执行下被标记 FAILURE，**不是 CI 通过，也不是代码测试失败**。本 CLOSED 不宣称生产准入，不解除 B 线其他任务、AC7/AC8 或 B-1 24h 状态。
@@ -181,11 +181,11 @@ node-agent 失败 1 项：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 k
 2. **`TC-RUN-09` Windows 复核**：`node-agent/test/process-tree.test.mjs:56` 进程树残留判定需在目标环境（Windows 节点）复核；容器内失败不视为已修复。
 3. **SHA 追溯**：最终远端主线 SHA 与验收记录提交 SHA 以 `d309588` 为签署基线，`git ls-remote` 核验；签署提交 `a02a11e` 及签署后远端 HEAD 见 §1 表（追记提交见 `git log`）。
 4. **QA/SEC/见证人具名签署**：§9 三行仍留空，待具名人员独立填写；**Human 签署不替代**。
-5. **B-1 24h NOT RUN（S4 中止，未进入 policy/节点切换）**：24h/O1–O8 全部未执行，不存在“继续/提前收口”；是否重启窗口由 B-1 owner 另行决定，结论仍以 B-1 证据文档为准。
+5. **B-1 24h：已中止窗口 NOT RUN；另一 manager agent 独立观测 IN PROGRESS**：2026-12-09 窗口 S4 中止、24h/O1–O8 全部未执行，不存在该窗口的“继续/提前收口”；据 Owner 2026-12-10 告知，独立 B-1 24h 检测当前进行中，预计 2026-12-11 16:00（+0800）结束、结果未知，是否重启本线窗口由 B-1 owner 另行决定，结论仍以 B-1 证据文档为准。
 
 ### 10.3 不授权（6 项）
 
-1. **B-1 24h 观测结论/提前收口** —— 未授权，NOT RUN。
+1. **B-1 24h 观测结论/提前收口** —— 未授权；已中止窗口 NOT RUN，新独立观测结果未知，均不得据以判定。
 2. **AC7 / AC8 判定** —— 未授权，未判（仍 NOT RUN）。
 3. **企业 CA 实物验收/启用** —— 未授权（`test:mtls` 仅测试 CA，`enterpriseCaVerified: false`）。
 4. **企业微信实物对接/验收** —— 未授权（`externalWeComOAuthVerified: false`）。
