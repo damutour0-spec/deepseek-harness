@@ -3,7 +3,7 @@
 日期：2026-12-10。基线：主线 `f66c66fed464ee262a2fe3380d47cc0c97e9ff71`（PR #44 已合并）。
 分支：`damutour0-spec/r1-03-action-pdp`。PR：[#46](https://github.com/damutour0-spec/deepseek-harness/pull/46)，base `feat/eaagp001-ontology-skill`。
 首次实现提交：`269f750`；首批交付记录：`5683a96`；写门修订：`5c0587c` / `870e6d3`；
-本轮 R-1/R-2 修订实现提交：待回填（交付记录最终提交见 PR HEAD）。
+本轮 R-1/R-2 修订实现提交：`c4fcac5`（交付记录最终提交见 PR HEAD）。
 本记录不是 M1 验收，也不把历史 PASS 当作本切片证据。**生产 NOT ADMITTED。**
 
 ## 结论
@@ -187,7 +187,8 @@ documents/snapshots 写门与旧 connector upsert 保护，全部通过；相对
 
 ### GitHub regression
 
-- 本轮 R-1/R-2 HEAD：待回填（push / pull_request 两个 run ID 均为 0 步骤）。
+- 本轮 R-1/R-2 实现 HEAD `c4fcac5`：push `48586904419` / pull_request `48586920370`，`steps: []`、`runner_id: 0`；
+  交付记录 docs-only 提交的 run 同为 0 步骤（见 PR HEAD / worker_done）。
 - 上轮 `870e6d3`：push `48576974439` / pull_request `48576994793`，`steps: []`、`runner_id: 0`。
 - 写门修订 `5c0587c`：push `48576677557` / pull_request `48576693738`，同样 0 步骤。
 - 首批 `5683a96`：push `48564586966` / pull_request `48564602516`，同样 0 步骤。
