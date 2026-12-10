@@ -3,12 +3,13 @@
 | 项 | 内容 |
 |---|---|
 | 文档 ID | AC-M0-M5-TASKMAP-1.0 |
-| 状态 | **PROPOSED / PENDING_HUMAN** |
-| 日期 | 2026-12-09 |
-| 性质 | 规划。不授权开发、迁移、部署或生产变更 |
+| 状态 | **M0 ACCEPTED / Design Accepted**。M1 仅 `GAPA-R1-01`、`GAPA-R1-02` 为 READY，未开始。其余实现保持 BLOCKED |
+| 日期 | 2026-12-09 起草；M0 接受日 2026-12-10 |
+| 性质 | 规划。M0 决策已由 Owner 接受。不授权除上述两项 READY 以外的开发。不改产品代码，不合并 PR，不授权迁移、部署或生产变更 |
 | 配套 | [m0-m5-production-roadmap.md](./m0-m5-production-roadmap.md)；[acceptance-and-evidence-baseline.md](./acceptance-and-evidence-baseline.md) |
 | 原任务来源 | GAP-A 整改规划 `remediation-plan-v1.md` @ PR #39 `b947aa549920df1376903a4cab6b6d3c5e339257`；GAP-C 修正方案 `cross-domain-architecture-remediation-v1.md` @ PR #40 `a3296dd49ad164ec1194ca75f09e251e552400af` |
-| 测试 | 全部 **NOT RUN** |
+| 测试 | 全部 **NOT RUN**。B-1 结果未知。CI **NOT RUN** |
+| M0 接受 | **ACCEPTED / Design Accepted**。记录 ID `AC-M0-DECISION-2026-12-10`。决策人 `Owner（Home Chat item 30 event e528）`。日期 `2026-12-10`。这是 Owner 明确接受，不是 Worker 代签。当前接受版本：路线图 `AC-M0-M5-ROADMAP-1.0`、本文件 `AC-M0-M5-TASKMAP-1.0`、验收基线 `AC-M0-M5-ACCEPTANCE-1.0`。生产准入 **NOT ADMITTED**。M1–M5 未通过 |
 
 原 ID 的含义不改。下表的 M 阶段是本规划的集成门归属，不是把 `GAPA-R2-02` 改名为别的任务。`docs/requirements/` 是 draft 结构化基线，不是实现证明。G2–G13 与 C 的八个维度只作为差距追溯，不填进 Requirement ID。Req 以 §1.1 为准。本 PR 不修改需求目录。
 
@@ -24,22 +25,22 @@
 | 原任务 UNMAPPED | 0 | 不再把 36 项整批写成 UNMAPPED |
 | 新增顶层有直接 REQ | 19 | §1.1 |
 | 新增顶层主记录为例外 | 3 | `ACX-REQ-MAP-01`、`ACX-XREG-01`、`ACX-XREG-02` |
-| 新增顶层 UNMAPPED | 0 | 例外写了理由，仍待 Human 接受 |
+| 新增顶层 UNMAPPED | 0 | 例外已由 Owner 接受。见 `AC-M0-DECISION-2026-12-10` |
 | 六类父任务 | 6 | SKILL、TOOL、KNOWLEDGE、CONTEXT、ONTOLOGY、SCHEMA。类是 INTEGRATION |
-| Connector 父任务 | 1 | DECISION。Human 批准独立范围之前没有实现子任务 |
+| Connector 父任务 | 1 | DECISION，已 DONE。已批准排除为独立资产，保留交付通道。没有实现子任务 |
 | 六类子任务 | 13 | §5.2。不计入上面的 22 |
 | 其他本轮子任务 | 7 | `GAPC-P0-05` 两个，`GAPA-R5-01` 三个，`ACX-B-M1` 两个。不计入 22 |
 | 原 ID 遗漏 | 0 | 上列 36 个都有一行 |
 | 原 ID 重复计数 | 0 | 每个原 ID 一行。子任务不计入 24 或 12 |
 | 主 Owner | 每项一个 | 协作方可以有多个。原文字写「A+B」或三域共写的，主 Owner 取事实发布者，协作方保留原参与域 |
 
-没有一项标 DONE、READY 或 IN_PROGRESS。映射表本身是 PROPOSED。`ACX-REQ-MAP-01` 被 Human 接受之前，M0 不通过。DECISION 由 Human 签，不由 Worker 代签。
+M0 的 DECISION 任务已标 DONE。Human 接受即该类决策完成。决策人是 `Owner（Home Chat item 30 event e528）`，日期 `2026-12-10`，记录 ID `AC-M0-DECISION-2026-12-10`。Worker 不代签。`ACX-XREG-01` 的登记规则已接受，状态 DONE；各门证据仍是 NOT RUN，`ACX-XREG-02` 仍是 BLOCKED。READY 只有 `GAPA-R1-01` 与 `GAPA-R1-02`，允许本规划合入后实现，当前未开始。没有 IN_PROGRESS。`GAPC-P0-05.SHAPE` 为 DONE。`GAPA-R1-03`、`R1-04`、`R1-05`、`ACX-B-M1.SEQUENCE`、`ACX-B-M1.VERIFY` 以及其余实现与后续任务保持 BLOCKED。生产准入 **NOT ADMITTED**。
 
 ## 1.1 需求映射
 
 本节是 Req 列。依据来自 `docs/requirements/` 各域表格的目标句，以及 `TRACEABILITY.md` 维护规则 1：Task Order 创建后登记 Task ID、状态和链接，条目级 Requirement ID 可列在 Task Order 里。目录状态是 draft。本表不把 draft 写成已实现，也不把差距号 G2–G13 写成 REQ。
 
-没有直接 REQ 的任务使用例外编号。例外不能一直停在 UNMAPPED。M0 退出时，每一项要么有直接 REQ，要么有 Human 已接受的例外。`ACX-REQ-MAP-01` 由 Manager 协调，由 Human 接受。它未接受时，整张表仍是提议。
+没有直接 REQ 的任务使用例外编号。例外不能一直停在 UNMAPPED。M0 退出时，每一项要么有直接 REQ，要么有 Human 已接受的例外。`ACX-REQ-MAP-01` 已由 Owner 接受。§1.1 已列出的直接 REQ 与例外因此接受。这是设计接受，不是实现证明，也不是测试已运行。整张表不再是提议。
 
 ### 原任务
 
@@ -92,11 +93,11 @@
 | ACX-A-TYPE-CONTEXT | REQ-KCX-004；REQ-KCX-005 | 实时内容不错误生成稳定版本。Provider 契约不绕过源权限 |
 | ACX-A-TYPE-ONTOLOGY | REQ-AST-006 | 本体版本可评审。候选不成为生产硬依赖 |
 | ACX-A-TYPE-SCHEMA | REQ-AST-005 | Schema 的 import 闭包和循环检测。种子缺 `asset_type` 行是实现缺口，不是这条不存在 |
-| ACX-A-TYPE-CONNECTOR | REQ-AST-004；解释 EX-CONNECTOR | 该条把 Connector 与 Tool 记为能力记录。它不判决 Connector 是不是第七类资产。这个解释待 Human 接受 |
-| ACX-A-REL-01 | REQ-RBR-004；REQ-NFR-001；相关 REQ-RBR-007。解释 EX-REL-STATES | 产物不可变且可校验 digest。业务状态与 Outbox 同事务。`release.*` 五态是设计名，不替换 RBR-007 已有的审批、灰度和激活用词 |
+| ACX-A-TYPE-CONNECTOR | REQ-AST-004；解释 EX-CONNECTOR | 该条把 Connector 与 Tool 记为能力记录。它不判决 Connector 是不是第七类资产。Owner 已接受：排除为独立资产，保留交付通道；Context 纳入六类；基线名单变化另走 ADR。没有实现子任务 |
+| ACX-A-REL-01 | REQ-RBR-004；REQ-NFR-001；相关 REQ-RBR-007。解释 EX-REL-STATES | 产物不可变且可校验 digest。业务状态与 Outbox 同事务。Owner 已接受 `release.*` 五态为 Release 状态名。它们不替换 RBR-007 已有的审批、灰度和激活用词 |
 | ACX-A-REL-02 | 同上 | 验收这四段一致性，不新编 REQ |
-| ACX-A-REL-03 | 同上 | 实现暂存与发布指针。Human 接受 REL-01 之前不开工 |
-| ACX-RUN-TD-01 | REQ-RUN-001；解释 EX-TD-OWNER | Task 要保存目标、发起人和数据范围。该条没有指定这份对象归 A 还是归 RUN |
+| ACX-A-REL-03 | 同上 | 实现暂存与发布指针。REL-01 已接受。本任务仍 BLOCKED，M2 未开工 |
+| ACX-RUN-TD-01 | REQ-RUN-001；解释 EX-TD-OWNER | Task 要保存目标、发起人和数据范围。该条没有指定归属。Owner 已接受：归 RUN，不是 A 的资产 |
 | ACX-RUN-TD-02 | REQ-RUN-001；REQ-RUN-002 | 装配完成后，TaskRun 才能固定 Assignment、Release 和 Artifact |
 | ACX-RUN-LEASE-M3 | REQ-SEC-005；REQ-RUN-002；REQ-RUN-004 | 离线租约限定范围和时效。TaskRun 固定当次事实。状态机不得非法流转 |
 | ACX-B-M0 | REQ-SEC-001；REQ-SEC-002；REQ-SEC-004；REQ-SEC-008 | 身份、授权组合、审批绑定和只追加审计 |
@@ -113,7 +114,7 @@
 
 ### 被引用 REQ 的反向索引
 
-下表只列本批已经引用的 REQ。同一 REQ 可以对应多项任务。依据里点名、但不作为映射目标的条目也列在这里，并写明非映射目标。`docs/requirements/` 里没有出现在下表的条目，不从目录删除，也不算本批任务的 UNMAPPED。`ACX-REQ-MAP-01` 的交付包含一份未引用清单，理由是「不在本批 M0–M5 范围」或「与冻结基线冲突因而不采用」。未引用清单待 Human 接受，本 PR 不改需求目录。
+下表只列本批已经引用的 REQ。同一 REQ 可以对应多项任务。依据里点名、但不作为映射目标的条目也列在这里，并写明非映射目标。`docs/requirements/` 里没有出现在下表的条目，不从目录删除，也不算本批任务的 UNMAPPED。`ACX-REQ-MAP-01` 的交付包含未引用清单的取舍规则：不在本批 M0–M5 范围，或与冻结基线冲突因而不采用。该规则已随映射由 Owner 接受。本 PR 不改需求目录，也不把目录里未列入 §1.1 的条目写成已实现。
 
 | Req | 本批任务 |
 |---|---|
@@ -184,8 +185,8 @@
 
 | 类 | 含义 |
 |---|---|
-| DECISION | 只有 Human 能把它从 PROPOSED 变成接受。Worker 不能代签 |
-| IMPLEMENTATION | 改产品代码或迁移。在对应设计门接受前是 BLOCKED |
+| DECISION | 只有 Human 能把它从 PROPOSED 变成接受。Worker 不能代签。M0 的 DECISION 任务已由 Owner 接受，因此为 DONE |
+| IMPLEMENTATION | 改产品代码或迁移。在对应设计门接受前是 BLOCKED。M0 已接受后，只有标成 READY 的实现可以在本规划合入后开工，并且尚未开始 |
 | VERIFICATION | 跑验收并留下证据。脚本存在不是 VERIFICATION 完成 |
 | INTEGRATION | 跨域顺序、联合门或场景编排。不把某一域的写路径收归编排者 |
 
@@ -201,14 +202,14 @@ A 与 C 可以定义本领域契约。跨域契约由 Manager 协调。冻结后
 
 | Task ID | M | 主线 | 类 | 差距追溯 | 主 Owner | 协作 | 前置 | 后续 | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| GAPA-R0-01 | M0 | A | DECISION | G2 | A | B 核对引用不被重编号 | 无 | R0-02、R0-03、R0-04、R0-05 | PROPOSED |
-| GAPA-R0-02 | M0 | A | DECISION | G3 | A | RUN 核对 Digest 重算 | R0-01 | R0-06、R2-00、R4-01 | PROPOSED |
-| GAPA-R0-03 | M0 | B | DECISION | G6 | B | A 核对消费对象是版本与 Digest | R0-01 | R0-06、R1-04 | PROPOSED |
-| GAPA-R0-04 | M0 | B | DECISION | G4、G5 | B | A 提供资源清单 | R0-01 | R0-06、R1-01、R1-02、R1-03 | PROPOSED |
-| GAPA-R0-05 | M0 | A | DECISION | G7、G8、G9 | A | C 确认生产链不含 Grant 或 Assignment | R0-01 | R0-06、R3-01、R3-02、R3-04、R4-01 | PROPOSED |
-| GAPA-R0-06 | M0 | A | DECISION | 设计接受门 | Human | 无。Reviewer 不替代 Human | R0-02、R0-03、R0-04、R0-05 | R1-01、R1-02、R1-03、R1-04、R2-00、R2-01、R2-02、R3-01、R3-02、R3-04 | PROPOSED |
-| GAPA-R1-01 | M1 | A | IMPLEMENTATION | G4 | A | B 产生 Decision | R0-04、R0-06 | R1-05、R5-02 | BLOCKED |
-| GAPA-R1-02 | M1 | A | IMPLEMENTATION | G5 | A | B | R0-04、R0-06 | R1-05 | BLOCKED |
+| GAPA-R0-01 | M0 | A | DECISION | G2 | A | B 核对引用不被重编号 | 无 | R0-02、R0-03、R0-04、R0-05 | DONE |
+| GAPA-R0-02 | M0 | A | DECISION | G3 | A | RUN 核对 Digest 重算 | R0-01 | R0-06、R2-00、R4-01 | DONE |
+| GAPA-R0-03 | M0 | B | DECISION | G6 | B | A 核对消费对象是版本与 Digest | R0-01 | R0-06、R1-04 | DONE |
+| GAPA-R0-04 | M0 | B | DECISION | G4、G5 | B | A 提供资源清单 | R0-01 | R0-06、R1-01、R1-02、R1-03 | DONE |
+| GAPA-R0-05 | M0 | A | DECISION | G7、G8、G9 | A | C 确认生产链不含 Grant 或 Assignment | R0-01 | R0-06、R3-01、R3-02、R3-04、R4-01 | DONE |
+| GAPA-R0-06 | M0 | A | DECISION | 设计接受门 | Human | 无。Reviewer 不替代 Human | R0-02、R0-03、R0-04、R0-05 | R1-01、R1-02、R1-03、R1-04、R2-00、R2-01、R2-02、R3-01、R3-02、R3-04 | DONE |
+| GAPA-R1-01 | M1 | A | IMPLEMENTATION | G4 | A | B 产生 Decision | R0-04、R0-06 | R1-05、R5-02 | READY |
+| GAPA-R1-02 | M1 | A | IMPLEMENTATION | G5 | A | B | R0-04、R0-06 | R1-05 | READY |
 | GAPA-R1-03 | M1 | B | IMPLEMENTATION | G5 | B | A 接线 | R0-04、R0-06、B 线门；与 RS-4、RS-5 串行 | R1-05 | BLOCKED |
 | GAPA-R1-04 | M1 | B | IMPLEMENTATION | G6 | B | A | R0-03、R0-06、B 线门；与 RS-4、RS-5 串行 | R1-05、R4-02 | BLOCKED |
 | GAPA-R1-05 | M1 | A | VERIFICATION | G4、G5 | A | B 核对 Decision | R1-01 至 R1-04 | 无编码后续；R4 只引用其身份证据 | BLOCKED |
@@ -249,7 +250,7 @@ G1 与 G13 没有 Task ID。G1 已被 PR #38 取代。G13 是生产准入，保�
 | GAPC-P2-01 | M3 | C | VERIFICATION | 维度 1 | C | 未改该页面的 Reviewer | 已对账的 Listing 与 Grant。不并行加固信任调用方标志的旧页面 | 不阻塞 P0 负向 | BLOCKED |
 | GAPC-P2-02 | M5 | C | INTEGRATION | C-E2E-01 | Manager | A、B、RUN。场景负责人不代替各域写入 | P0 全部、P1 全部、`GAPA-R2-02`、`GAPA-R3-01` | 无 | BLOCKED |
 
-GAP-C 的 G0–G4 是门禁，不是 Task ID。ADR-C01/C02/C03 是 PENDING_HUMAN 决定，不是已开工任务。C 的任一实现都不得绕开 `GAPA-R0-06` 与 `GAPA-R0-01`：消费链从 `GAPC-P0-01` 进入。P0-02、P0-03、P0-04 从这条链继承这两道门。P0-06 同时继承 P0-04 这条链，以及 P0-05 原有的前置。两条入边都来自原依赖图。
+GAP-C 的 G0–G4 是门禁，不是 Task ID。ADR-C01/C02/C03 已由 Owner 按 `AC-M0-DECISION-2026-12-10` 接受，不是已开工任务。C 的任一实现都不得绕开 `GAPA-R0-06` 与 `GAPA-R0-01`：消费链从 `GAPC-P0-01` 进入。P0-02、P0-03、P0-04 从这条链继承这两道门。P0-06 同时继承 P0-04 这条链，以及 P0-05 原有的前置。两条入边都来自原依赖图。
 
 ## 4. 新增任务
 
@@ -257,27 +258,27 @@ GAP-C 的 G0–G4 是门禁，不是 Task ID。ADR-C01/C02/C03 是 PENDING_HUMAN
 
 | Task ID | M | 主线 | 类 | 主 Owner | 协作 | 前置 | 后续 | 理由 | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| ACX-REQ-MAP-01 | M0 | Manager | DECISION | Human | A、B、C、RUN 核对各自行 | 无编码 | M0 Joint Gate | 条目级双向映射。未决映射不能无限期保持 | PROPOSED |
+| ACX-REQ-MAP-01 | M0 | Manager | DECISION | Human | A、B、C、RUN 核对各自行 | 无编码 | M0 Joint Gate | 条目级双向映射与例外已接受。未改需求目录 | DONE |
 | ACX-A-TYPE-SKILL | M2 | A | INTEGRATION | A | RUN 核对装载 | R0-01、R2-00、R2-02 | `.SINGLE-SOURCE` 然后 `.VERIFY`；R4-02 引用 Digest | 父 ID 保留。旧表单源是实现缺口，父任务不是纯验证 | BLOCKED |
 | ACX-A-TYPE-TOOL | M2 | A | INTEGRATION | A | B 核对 permissionRef 不是 Decision | R2-00、R2-02，其中内容列 UPDATE 由 `R2-00.APP-WRITE` 关闭 | `.RELEASE-CLOSURE` 然后 `.VERIFY` | Release 闭包仍缺。mcp-server 不是可消费条目 | BLOCKED |
 | ACX-A-TYPE-KNOWLEDGE | M2 | A | INTEGRATION | A | C 消费 REFERENCE | R0-01、R2-02 | `.REFERENCE-CLOSURE` 然后 `.VERIFY` | REFERENCE 闭包是实现缺口 | BLOCKED |
-| ACX-A-TYPE-CONTEXT | M2 | A | INTEGRATION | A | C | R0-01、R2-02 | 同上 | 同上。基线六类名词是 Connector | BLOCKED |
+| ACX-A-TYPE-CONTEXT | M2 | A | INTEGRATION | A | C | R0-01、R2-02 | 同上 | REFERENCE 闭包是实现缺口。Context 已纳入六类。冻结基线正文仍写 Connector，名单变化另走 ADR | BLOCKED |
 | ACX-A-TYPE-ONTOLOGY | M2 | A | INTEGRATION | A | RUN | R2-02、R3-03 | `.RELEASE-CLOSURE` 然后 `.VERIFY` | Release 闭包仍缺。Provider 注册证明留在 M4 | BLOCKED |
 | ACX-A-TYPE-SCHEMA | M2 | A | INTEGRATION | A | C | R0-01、R2-02 | `.SEED`、`.RELEASE-CLOSURE`，然后 `.VERIFY` | 种子缺 `schema` 行，Release 闭包也未单列 | BLOCKED |
-| ACX-A-TYPE-CONNECTOR | M0 | A | DECISION | Human | A | 无 | 批准纳入后才允许实现子任务；批准排除则记录排除 | 基线写 Connector，种子没有该类型，Owner 名单写 Context | PROPOSED |
-| ACX-A-REL-01 | M0 | A | DECISION | Human | A、RUN | R0-02、R0-05 的设计 | REL-03、REL-02 | 四段一致性。状态名使用 `release.*` | PROPOSED |
+| ACX-A-TYPE-CONNECTOR | M0 | A | DECISION | Human | A | 无 | 已批准排除为独立资产，保留交付通道。没有实现子任务。Context 纳入六类。基线名单变化另走 ADR | 基线正文仍写 Connector，种子没有该类型。排除已接受 | DONE |
+| ACX-A-REL-01 | M0 | A | DECISION | Human | A、RUN | R0-02、R0-05 的设计 | REL-03、REL-02 | 四段一致性与 `release.*` 五态已接受。REL-03 仍 BLOCKED | DONE |
 | ACX-A-REL-02 | M2 | A | VERIFICATION | A | RUN | REL-01、REL-03、R3-01 | M2 Joint Gate | 五类失败的可见性与可消费性。本规划 NOT RUN | BLOCKED |
 | ACX-A-REL-03 | M2 | A | IMPLEMENTATION | A | B 核对审计与 Outbox 同事务 | R0-06、REL-01、R2-02。不并进 R3-01 的原意 | REL-02 | R3-01 不包含外部对象存储的发布指针 | BLOCKED |
-| ACX-RUN-TD-01 | M0 | RUN | DECISION | Human | A、C | 基线 Runtime 契约 | TD-02；未接受则 M3 门也 BLOCKED | 不建第二份权威。Worker 不代签 | PROPOSED |
-| ACX-RUN-TD-02 | M3 | RUN | IMPLEMENTATION | RUN | A 只提供 Release 引用；B 提供策略快照 | TD-01 已接受；P0-02 的 RolePackage Digest | `ACX-RUN-LEASE-M3` | 装配完成才允许调度。未接受则本任务与 M3 门都 BLOCKED | BLOCKED |
+| ACX-RUN-TD-01 | M0 | RUN | DECISION | Human | A、C | 基线 Runtime 契约 | TD-02 仍 BLOCKED。归属已接受不使 M3 门通过 | 归 RUN，不是 A 的资产。不建第二份权威 | DONE |
+| ACX-RUN-TD-02 | M3 | RUN | IMPLEMENTATION | RUN | A 只提供 Release 引用；B 提供策略快照 | TD-01 已接受；P0-02 的 RolePackage Digest | `ACX-RUN-LEASE-M3` | 装配完成才允许调度。TD-01 已接受。本任务与 M3 门仍 BLOCKED，实现未开始 | BLOCKED |
 | ACX-RUN-LEASE-M3 | M3 | RUN | VERIFICATION | RUN | B 证明 Lease 不是 Decision | TD-02；现有 C2 门禁保持；P0-06、P0-07、P0-05.IMPL | M3 Joint Gate | 与 TD-02 是先后关系，不是可跳过的条件。不重做 C2-13 | BLOCKED |
-| ACX-B-M0 | M0 | B | DECISION | B | A、C、RUN 消费契约 | 基线 B 契约 | R0-06、B-M1 | B 需要自己的契约交付 | PROPOSED |
+| ACX-B-M0 | M0 | B | DECISION | B | A、C、RUN 消费契约 | 基线 B 契约 | R0-06、B-M1 | B 不拥有业务数据。契约交付已接受。B-M1 仍 BLOCKED | DONE |
 | ACX-B-M1 | M1 | B | INTEGRATION | B | A | B-M0、R1-03、R1-04、P0-05.SHAPE、B 线门 | `.SEQUENCE` 与 `.VERIFY`，然后 B-M2 | 包装与验收。不标 IMPLEMENTATION，也不复制原实现 PR | BLOCKED |
 | ACX-B-M2 | M2 | B | VERIFICATION | B | A | R3-01、R1-04 | M2 Joint Gate | 验证事实一致性。不开发 A 的资产模型 | BLOCKED |
 | ACX-B-M3 | M3 | B | VERIFICATION | B | C、RUN | P0-05.IMPL、P0-07 | M3 Joint Gate | Grant、Assignment、撤权、Decision 联动。不重做记录形状 | BLOCKED |
 | ACX-B-M4 | M4 | B | VERIFICATION | B | RUN | B-M3、R4-02、路线图 §7 节点文件顺序 | M4 Joint Gate | Runtime/Node 身份与 Tool 授权 | BLOCKED |
 | ACX-B-M5 | M5 | B | VERIFICATION | B | Human 复核者不是实现作者 | M1–M4 审计样本 | M5 Joint Gate | 审计完整性、运营监控、安全复核。不是生产准入 | BLOCKED |
-| ACX-XREG-01 | M0 | Manager | INTEGRATION | Manager | A、B、C、RUN | 基线八份契约 `1.0` | 每扇阶段门的登记 | 验收时记录契约版本与 Digest | PROPOSED |
+| ACX-XREG-01 | M0 | Manager | INTEGRATION | Manager | A、B、C、RUN | 基线八份契约 `1.0` | 每扇阶段门的登记 | 持续回归规则已接受。各门登记证据仍 NOT RUN | DONE |
 | ACX-XREG-02 | M0–M5 持续触发；M5 为全链复核 | Manager | VERIFICATION | Manager | 受影响域 | XREG-01；任一 Manifest、Approval、Principal 或契约变化 | 受影响阶段门重开。不是从 M5 指回 M0 的依赖边 | 每扇门都可触发。M5 只复核全链 | BLOCKED |
 
 `ACX-B-M1` 的类是 INTEGRATION，不是 IMPLEMENTATION。`.SEQUENCE` 只编排顺序，`.VERIFY` 只收证据。`GAPA-R1-03`、`R1-04` 和 `GAPC-P0-05.IMPL` 仍各有自己的实现 PR。`P0-05.SHAPE` 不改这些文件。同一重叠文件不得由这些 PR 并行修改，顺序见路线图 §7。父任务在两个子任务都验收后才 DONE。
@@ -340,7 +341,7 @@ GAP-C 的 G0–G4 是门禁，不是 Task ID。ADR-C01/C02/C03 是 PENDING_HUMAN
 | ACX-A-TYPE-SCHEMA.RELEASE-CLOSURE | ACX-A-TYPE-SCHEMA | M2 | IMPLEMENTATION | Schema 进入 Release 闭包 | `.SEED`、R2-02 |
 | ACX-A-TYPE-SCHEMA.VERIFY | ACX-A-TYPE-SCHEMA | M2 | VERIFICATION | 种子行与闭包都能被指出，缺一则 BLOCKED | `.SEED` 与 `.RELEASE-CLOSURE` |
 
-六类子任务合计 13：Skill、Tool、Knowledge、Context、Ontology 各 2 个，Schema 3 个。Connector 父任务在 Human 批准独立范围之前没有实现子任务。批准的排除写在 `ACX-A-TYPE-CONNECTOR` 的接受记录里。
+六类子任务合计 13：Skill、Tool、Knowledge、Context、Ontology 各 2 个，Schema 3 个。Connector 父任务已批准排除为独立资产，保留交付通道，没有实现子任务。Context 纳入六类。基线名单变化另走 ADR。`GAPC-P0-05.SHAPE` 的状态是 DONE：Owner 已接受记录形状，Decision 输入包含 grant 标识和撤权 epoch。`.IMPL`、`ACX-B-M1.SEQUENCE`、`ACX-B-M1.VERIFY` 以及本表其余子任务仍是 BLOCKED。没有把实现子任务标成 READY。
 
 ## 6. 依赖 DAG 与循环检查
 
@@ -397,10 +398,10 @@ B 线门不是 R0 节点。它是 R1-03、R1-04、R4-01、R4-02、P0-05、P0-07 
 
 | Status | 在本规划中的用法 |
 |---|---|
-| PROPOSED | 决定或记录任务已经写明，Human 尚未接受 |
-| READY | 本规划不使用。没有任何一项已具备开工授权 |
+| PROPOSED | 决定或记录任务已经写明，Human 尚未接受。M0 强制决定不再使用此状态 |
+| READY | 设计门已接受，允许在本规划合入后开始实现。实现尚未开始。当前只有 `GAPA-R1-01` 与 `GAPA-R1-02` |
 | IN_PROGRESS | 本规划不使用。没有派开发 |
-| BLOCKED | 实现或验收还缺设计接受、B 线门、ADR 或上游任务 |
-| DONE | 本规划不使用。DONE 只在独立 QA 与阶段门要求的证据齐全时使用 |
+| BLOCKED | 实现或验收还缺 B 线门、上游任务，或该阶段尚未授权开工 |
+| DONE | 决策已被 Human 接受，或验收已经完成。实现任务不得用 DONE 表示代码已写完。当前 DONE 只表示 M0 决策完成，以及 `GAPC-P0-05.SHAPE` 的形状接受。没有运行验收 DONE |
 
-第二轮 Kimi QA PASS 不改变上表。PR #39 与 PR #40 仍是 OPEN。
+第二轮 Kimi QA PASS 不改变测试状态。PR #39 与 PR #40 仍是 OPEN，本文件不合并它们。B-1 结果未知。CI 与测试 **NOT RUN**。M0 决策 DONE 只表示 Owner 已接受，不表示实现或 M1 及以后的阶段门通过。生产准入 **NOT ADMITTED**。

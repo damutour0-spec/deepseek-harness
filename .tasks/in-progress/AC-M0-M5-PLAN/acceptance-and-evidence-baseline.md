@@ -3,14 +3,23 @@
 | 项 | 内容 |
 |---|---|
 | 文档 ID | AC-M0-M5-ACCEPTANCE-1.0 |
-| 状态 | **PROPOSED / PENDING_HUMAN** |
-| 日期 | 2026-12-09 |
+| 状态 | **M0 ACCEPTED / Design Accepted**。M1–M5 未通过，场景与自动化仍是 NOT RUN |
+| 日期 | 2026-12-09 起草；M0 接受日 2026-12-10 |
 | 性质 | 规划。不改 `docs/architecture/01-acceptance-criteria.md`，不改 S 等级定义，不记任何测试通过 |
 | 配套 | [m0-m5-production-roadmap.md](./m0-m5-production-roadmap.md)；[task-mapping-and-task-orders.md](./task-mapping-and-task-orders.md) |
 | 冻结验收 | `docs/architecture/01-acceptance-criteria.md` Version `1.0.0`，状态 FROZEN。真实调用链、N1–N7、证据字段以该文件为准 |
-| 测试 | 本文件列出的全部自动化与场景都是 **NOT RUN** |
+| 测试 | 本文件列出的全部自动化与场景都是 **NOT RUN**。B-1 结果未知。CI **NOT RUN** |
+| M0 接受 | **ACCEPTED / Design Accepted**。记录 ID `AC-M0-DECISION-2026-12-10`。决策人 `Owner（Home Chat item 30 event e528）`。日期 `2026-12-10`。这是 Owner 明确接受，不是 Worker 代签。当前接受版本：路线图 `AC-M0-M5-ROADMAP-1.0`、任务映射 `AC-M0-M5-TASKMAP-1.0`、本文件 `AC-M0-M5-ACCEPTANCE-1.0`。生产准入 **NOT ADMITTED** |
 
 阶段门的退出条件在路线图。任务与证据的对应在任务映射。这里固定成熟度用词、证据类型，以及每扇 Joint Gate 要看到的覆盖。
+
+## 0. M0 接受记录
+
+记录 ID `AC-M0-DECISION-2026-12-10`。决策人 `Owner（Home Chat item 30 event e528）`。日期 `2026-12-10`。这是 Owner 明确接受，不是 Worker 代签。当前接受版本是路线图 `AC-M0-M5-ROADMAP-1.0`、任务映射 `AC-M0-M5-TASKMAP-1.0`、本文件 `AC-M0-M5-ACCEPTANCE-1.0`。文档 ID 不递增。决定正文与路线图 §8、§8.1 一致。
+
+M0 设计门为 **ACCEPTED / Design Accepted**。已接受的 10 项是 `GAPA-R0-06`、ADR-C01、ADR-C02、ADR-C03、`ACX-RUN-TD-01`、`ACX-A-REL-01`、`ACX-A-TYPE-CONNECTOR`、`ACX-B-M0`、`ACX-REQ-MAP-01`、`ACX-XREG-01`。要点与 Owner 批准一致：C01 唯一键方案 1 为 `(runtime_instance_id, grant_id, subject_id)`，多岗位每岗位一行；C02 的传播数值在 M3 后另决；C03 为 Human 确认且默认职责分离；Task Definition 归 RUN，不是 A 的资产；Release 为四段，状态名为 `release.*` 五态；Context 纳入六类，Connector 已批准排除为独立资产并保留交付通道，没有独立实现子任务，基线名单变化另走 ADR；B 不拥有业务数据；§1.1 的 REQ 映射及例外已接受；XREG 为持续回归。`GAPC-P0-05.SHAPE` 的记录形状已接受，不使 M1 通过。
+
+M1 至 M5 的运行与场景证据仍是 **NOT RUN**。不得把 M1、M2、M3、M4 或 M5 标成通过。M1 只授权 `GAPA-R1-01` 与 `GAPA-R1-02`，状态 READY，实现尚未开始。Task Order 的 DONE 表示决策完成或验收完成。实现任务只有 READY 才表示可以开工，并且尚未开始。生产准入仍是 **NOT ADMITTED**。B-1 结果未知。CI 未重跑。HD-1、HD-2、HD-3、HD-4、HD-5、HD-7 与 OI-1 至 OI-6 仍是 PENDING_HUMAN。
 
 ## 1. 成熟度用词保持原定义
 
@@ -67,7 +76,7 @@ S5 的「生产就绪」指上表这一包证据，用来支持以后的准入�
 
 ### 3.2 M2 六类资产与 Release 失败
 
-六类按路线图 §3 的矩阵逐类留下：创建、类型化配置、冻结、Digest、依赖、验证、BuildArtifact 或等价产物、Release。缺任何一格，该格是 BLOCKED，并指向该类的实现子任务或验证子任务。写下缺口不使该格通过，也不使该类进入新的可消费 Release。邻接类型已经有表，不把本类标完成。Connector 在 Human 批准独立资产范围之前不进入这张强制矩阵；批准的排除要有接受记录。
+六类按路线图 §3 的矩阵逐类留下：创建、类型化配置、冻结、Digest、依赖、验证、BuildArtifact 或等价产物、Release。缺任何一格，该格是 BLOCKED，并指向该类的实现子任务或验证子任务。写下缺口不使该格通过，也不使该类进入新的可消费 Release。邻接类型已经有表，不把本类标完成。Connector 已批准排除为独立资产，不进入这张强制矩阵，保留交付通道。Context 纳入六类。基线名单变化另走 ADR。没有 Connector 实现子任务。
 
 REFERENCE 的 Knowledge 与 Context 要留下 Provider、精确版本、身份、内容完整性与验证结果。Release 引用这些字段。证据里不要求出现被复制进 BuildArtifact 的外部原文。外部 ACL 出现在「当作 PDP 跳过」的尝试里时，结果必须是拒绝。
 
@@ -77,7 +86,7 @@ Release 失败恢复按路线图 §4 的五类：进程中断、数据库提交�
 
 `ACX-RUN-LEASE-M3` 在同一条链上证明路线图 §5 的约束。已有代码不算这条链已验收。至少包括：TaskRun 行可以是 `PENDING` 而不是 `RUNNING`；进入 `RUNNING` 前 Lease 无效则状态不变；续租失败后的宽限以及宽限结束后的停止；Lease 失效后新的 TaskRun 不能启动；有 Lease 但没有新的 PDP Decision 时受保护 Tool 不执行。
 
-`ACX-RUN-TD-01` 未被接受时，`ACX-RUN-TD-02` 没有实现验收，M3 的 Governed Consumption Gate 也保持 BLOCKED。接受之后，`ACX-RUN-TD-02` 证明调度前已经固定 Task Definition Version、RolePackage Release 与 Digest、资源绑定和授权策略快照。缺任何一项则没有进入可调度状态。`ACX-RUN-LEASE-M3` 排在这次装配之后，不能先于它把 M3 记为通过。
+`ACX-RUN-TD-01` 已接受：Task Definition 归 RUN，不是 A 的资产。`ACX-RUN-TD-02` 还没有实现验收，M3 的 Governed Consumption Gate 保持 BLOCKED，不得记为通过。接受之后的验收标准不变：`ACX-RUN-TD-02` 要证明调度前已经固定 Task Definition Version、RolePackage Release 与 Digest、资源绑定和授权策略快照。缺任何一项则没有进入可调度状态。`ACX-RUN-LEASE-M3` 排在这次装配之后，不能先于它把 M3 记为通过。
 
 撤权证明路线图 §5.3 的五件事。Grant 与 Assignment 都出现，并且不能只出现其中一个。
 
@@ -126,14 +135,14 @@ M0 至 M5 每一扇门都使用同一套覆盖规则。路线图写该门特有�
 
 1. 该门 Task Order 里标成强制的正向用例和负向用例，执行比例是 100%，并且全部通过。未列入强制清单的探索性用例不凑这个比例。
 2. 状态是 NOT RUN 的用例不得记 PASS，也不得用「代码里看得到」记 PASS。
-3. 每个强制用例指向任务映射 §1.1 的 Requirement ID，或指向已列入 `ACX-REQ-MAP-01` 的例外编号。证据如果仍引用 Task ID，必须同时引用 `ACX-REQ-MAP-01` 和该映射或例外的接受状态。状态仍是 PENDING_HUMAN 时，写明未决，不把用例记成需求已覆盖。不临时编需求编号。M0 退出要求映射覆盖率 100%：每一项有直接 REQ，或有 Human 已接受的例外。未到 100% 时 M0 不通过。后续创建 Task Order 时，按 `docs/requirements/TRACEABILITY.md` 维护规则 1 登记 Task ID、状态和链接。本 PR 不修改该目录。
+3. 每个强制用例指向任务映射 §1.1 的 Requirement ID，或指向已列入 `ACX-REQ-MAP-01` 的例外编号。证据如果仍引用 Task ID，必须同时引用 `ACX-REQ-MAP-01` 和该映射或例外的接受状态。`ACX-REQ-MAP-01` 与 §1.1 已列例外的状态是 ACCEPTED。HD 与 OI 中仍未接受的项继续写明未决，不把用例记成那些项已覆盖。状态仍是 PENDING_HUMAN 时，写明未决，不把用例记成需求已覆盖。不临时编需求编号。M0 的映射覆盖按已接受的直接 REQ 或例外满足设计门。后续创建 Task Order 时，按 `docs/requirements/TRACEABILITY.md` 维护规则 1 登记 Task ID、状态和链接。本 PR 不修改该目录。未运行的用例不得记 PASS。
 4. 同一扇门的通过记录使用同一个 commit、同一套环境、同一组身份和同一份策略。混用不同 commit 的片段不算该门通过。
 5. 负向用例核对数据库没有新的有效业务行。拒绝审计可以存在。有效 Release、Grant、Assignment 或 TaskRun 的新增计数是 0。
 6. 独立 QA 写出结论。QA 不是该门实现 PR 的作者，也不是把用例标成通过的同一个人。
 
 本规划不代填 OI-3 的数字。业务验收使用的口径只有两种已签署记录：批准的阈值、时间窗和样本量，或「本次纯定性业务验收」。没有记录时不写入通过条件，门也不通过。
 
-M0 的「用例」是设计包审查项，不是运行时测试。审查项同样 100% 有结论，并且路线图 §8 列入 M0 的每一项都有接受记录。任一项仍是 PROPOSED 或 PENDING_HUMAN，M0 不通过。M0 不因为审查表填完就表示测试已运行。只接受 `GAPA-R0-06` 不够。
+M0 的「用例」是设计包审查项，不是运行时测试。路线图 §8 列入 M0 的 10 项已有接受记录，M0 设计门为 **ACCEPTED / Design Accepted**。这不表示运行测试已执行。HD-1、HD-2、HD-3、HD-4、HD-5、HD-7 与 OI 各项不因此关闭。M1 及以后的门仍是 **NOT RUN**。
 
 ## 5. 证据字段
 
@@ -147,5 +156,7 @@ M0 的「用例」是设计包审查项，不是运行时测试。审查项同�
 - 不声称任一强制用例已经执行。
 - 不声称 `loadReport=LOADED` 已经证明 DSH SkillProvider 注册成功。
 - 不声称嵌入式 Postgres 的历史 PASS 可以升到 S4 或 S5。
-- 不声称 OI-3 已有数字。
+- 不声称 OI-3 已有数字。HD-1、HD-2、HD-3、HD-4、HD-5、HD-7 与 OI-1 至 OI-6 仍未签署。
+- 不声称 M1、M2、M3、M4 或 M5 已通过。M0 的 10 项接受记录已经写入。
+- 不声称 B-1 已成功，或 CI 已运行。
 - 不声称生产准入。
