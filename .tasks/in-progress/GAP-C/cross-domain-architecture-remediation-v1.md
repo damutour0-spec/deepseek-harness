@@ -3,13 +3,34 @@
 | 项 | 内容 |
 |---|---|
 | 文档 ID | GAP-C-REMEDIATION-1.0 |
-| 状态 | **PROPOSED**。待 Human 批准 ADR-C01/C02/C03 之后，才可以另开实施任务。本文件不是实施授权。2026-12-09 按 Kimi 跨域复核 CONDITIONAL PASS 修订了跨方案门、安全回滚、integration/B-1 排序、Provider 边界和两处事实；八维评级与三份 ADR 的 PENDING_HUMAN 不变 |
-| 日期 | 2026-12-09 |
+| 状态 | 设计基线 **G0 ACCEPTED**；ADR-C01、ADR-C02、ADR-C03 **G1 ACCEPTED**。接受记录是 §0 `AC-M0-DECISION-2026-12-10`，指向本文档版本 GAP-C-REMEDIATION-1.0。该接受不是 C 消费写路径或 `pdp.ts` 的实施授权，实施任务仍未开工。2026-12-09 按 Kimi 跨域复核 CONDITIONAL PASS 修订了跨方案门、安全回滚、integration/B-1 排序、Provider 边界和两处事实；八维评级不因该次修订或本次接受而上调 |
+| 日期 | 方案正文 2026-12-09。决定 2026-12-10 |
 | 差距基线 | [gap-assessment.md](./gap-assessment.md)（Owner 已接受为当前差距记录）。八维评级不在本方案中上调 |
 | 评审附录 | [review-addendum.md](./review-addendum.md) |
 | 冻结基线 | `feat/eaagp001-ontology-skill` @ `cb4c7d00b030d59f434fc5027cab2f2e0c275d5d`。`docs/architecture/00`–`03` 与 ADR-002，状态 FROZEN 1.0.0 |
 | 代码对照 | 分支 `damutour0-spec/gap-c` @ `ffcaaf0452b21bb8e3d89891e329c066b63015e2` 所含的产品代码（与盘点时相同，本方案不改这些文件） |
-| 本方案未做 | 未改产品代码、迁移 SQL、配置、gate、部署或生产策略；未连接生产；未 DROP；测试 **NOT RUN** |
+| 本方案未做 | 未改产品代码、迁移 SQL、配置、gate、部署或生产策略；未连接生产；未 DROP；测试 **NOT RUN**。§0 只记录设计接受，不改变这句 |
+
+## 0. 决策记录 AC-M0-DECISION-2026-12-10
+
+| 项 | 内容 |
+|---|---|
+| ID | `AC-M0-DECISION-2026-12-10` |
+| 决策人 | Owner（Home Chat item 30 event e528） |
+| 日期 | 2026-12-10 |
+| 性质 | 该事件明确接受下列推荐项。这不是 Worker 代签，文中不出现自然人姓名 |
+| 指向版本 | 本文档 GAP-C-REMEDIATION-1.0（标题 v1.0）。G0、G1 与 ADR-C01/C02/C03 接受的是这一版本，不另起方案版本号 |
+| 同一记录 | [review-addendum.md](./review-addendum.md) §8 是同一条记录，不是第二次签署 |
+
+本决定接受的选择：
+
+1. **ADR-C01（ACCEPTED）**。Grant 是 Assignment 的强授权依据。Assignment 保存创建快照和当前投影。一个 Grant 可以有多个 Assignment；一个 Assignment 只绑定一个 Grant，且不可改绑。撤权只影响对应 `grant_id`，历史不改写。唯一键采用方案 1：以 `(runtime_instance_id, grant_id, subject_id)` 替换现有 `(runtime_instance_id, role_id)` 约束。多岗位采用每个岗位一行，并保存服务器主体快照。不信任调用方传入的用户 ID。方案 2（同一实例、同一 role 同时只有一行）与「用 `subject_digest` 充当唯一 `subject_id`」不采用。库里的旧唯一约束在迁移落地前仍然存在；本决定不把它写成已经被替换。
+2. **ADR-C02（ACCEPTED）**。C 发布 Grant 状态与 epoch。B 对每一次受保护调用产生新的 Decision。RUN 按该 Decision 所指定的策略执行。禁止重放旧的 ALLOW。PDP 不可达则失败关闭。传播时限的数值暂不承诺 SLO，在 M3 测量之后另作决定。收尾策略由 Decision 引用，不由 Runtime 临场选择。
+3. **ADR-C03（ACCEPTED）**。只有 Human 业务负责人可以写入 `CONFIRMED`。支持 `REJECTED`、`NEEDS_REVIEW`、`SUPERSEDED`，修订追加审计，不改写已确认行。三层价值不合成一个分数。默认确认人与申请人、Grant 批准人、执行该 TaskRun 的 Runtime 分离。Agent 与服务账号不得确认，也不得填进 Human Actor。
+4. **同步接受的推荐项**。Task Definition 归 RUN，不列入 A 的资产类型；A 只提供被引用的 Release 与 Digest，不建第二份权威（`ACX-RUN-TD-01`）。Release 四段一致性（数据库事务原子性、Artifact 存储一致性、Release 状态机、Outbox 可靠投递）以及 `release.CREATED`、`release.FROZEN`、`release.APPROVED`、`release.SIGNED`、`release.CONSUMABLE` 五态被接受；这些名字不替换 `asset_version` 的生命周期词，也不替换需求目录里已有的审批、灰度和激活用词（`ACX-A-REL-01`）。Context 纳入六类（Skill、Tool、Knowledge、Context、Ontology、Schema）；Connector 保留为交付通道，不作为第七类生产资产纳入强制矩阵；名单再变化另走 ADR（`ACX-A-TYPE-CONNECTOR`）。`ACX-B-M0`、`ACX-REQ-MAP-01`、`ACX-XREG-01` 的推荐决定一并接受，完整记录以 PR #41 为准，本文件不另写第二套正文。
+5. **`GAPC-P0-05.SHAPE`（ACCEPTED）**。Decision 输入包含 grant 标识和撤权 epoch。这只是形状决定，不授权修改 `governance/src/pdp.ts`。`GAPC-P0-05.IMPL` 继续等待 integration 合入当时的当前主线并完成差异复核、B-1 窗口以及 RS 排序。B-1 的结果仍然未知。
+
+保留的边界：八维评级不上调。E1–E9 与本方案涉及的测试仍是 **NOT RUN**。B-1 结果未知。生产 **NOT ADMITTED**。M1 仅非重叠实现，C 的消费写路径不因本决定提前。不改 PR #38 的冻结正文，不改 `docs/architecture/00`–`03` 与 ADR-002。`GAPA-R0-06` 与 `GAPA-R0-01` 不由这三份 ADR 代替。G2、G3、G4 仍是 NOT RUN。本决定不合并 PR，也不修改产品代码。
 
 本方案服从冻结基线，不改写基线。发现冲突时，修正实现侧的设计，不把基线改成迁就 `revokeGrant` 级联停会话、调用方自报 digest，或 L0/L2/L3 全局计数。
 
@@ -34,8 +55,8 @@ A Asset Release → C RolePackage Build/Release → Listing → Application → 
 
 | 门禁 | 含义 | 当前 | 通过之前禁止的宣称 |
 |---|---|---|---|
-| G0 | Human 接受本方案为设计基线 | 未批准 | 按本方案改代码 |
-| G1 | ADR-C01、ADR-C02、ADR-C03 经 Human 批准 | PENDING_HUMAN | 把这三份决定写成已生效 |
+| G0 | Human 接受本方案为设计基线 | **ACCEPTED**（§0，指向 GAP-C-REMEDIATION-1.0） | 在接受前按本方案改代码。接受后仍不抬高八维评级，也不提前打开 C 消费写路径 |
+| G1 | ADR-C01、ADR-C02、ADR-C03 经 Human 批准 | **ACCEPTED**（§0，同一文档版本） | 在接受前把这三份决定写成已生效。接受后它们是设计决定，不是 `pdp.ts` 或消费写路径已改的证明 |
 | G2 | P0 各项在 LAB 留下正向和负向证据 | NOT RUN | 宣称 A→C、Grant→Assignment、TaskRun→Decision 已经一致 |
 | G3 | P1 的人工 BusinessOutcome 与三层价值证据 | NOT RUN | 宣称业务价值闭环通过 |
 | G4 | 场景 C-E2E-01 在同一 LAB 跑完 E1–E9 | NOT RUN | 宣称 C 闭环验收通过 |
@@ -107,7 +128,7 @@ Assignment 保存两类事实，不能合成一列：
 | 创建时授权快照 | `grant_id`，`grant_revision_at_create`，`grant_epoch_at_create`，`release_id`，`release_content_digest`，`tenant_id`，`subject_type`，`subject_id`，`subject_digest`，`scope_digest` | RUN，在核验通过的同一事务 | 否。换授权必须新建 Assignment |
 | 当前投影 | `observed_grant_status`，`accept_new_tasks`，`state` | RUN，依据后来读到的 Grant 行和 Decision 更新 | 可更新。它不是授权权威 |
 
-`subject_id` 取服务器上的主体标识。主体是单个组织岗位时，`subject_id` 是该 `position_id`。主体是一组岗位时，`subject_id` 不由调用方挑一个；Assignment 要么按每个岗位各建一行并各自保存该岗位 ID，要么把 `subject_id` 定为 Grant 的 `subject_digest` 并保存服务器复制的 `subject_snapshot`。两种选一种，由 ADR-C01 批准时定稿。在批准前，禁止用调用方传入的用户 ID 填 `subject_id`。
+`subject_id` 取服务器上的主体标识。主体是单个组织岗位时，`subject_id` 是该 `position_id`。主体是一组岗位时，ADR-C01 已选定：每个岗位一行，各自保存该岗位 ID，并保存服务器复制的主体快照。不把 `subject_id` 收成 Grant 的 `subject_digest`。禁止用调用方传入的用户 ID 填 `subject_id`。
 
 当前 Grant 是否仍然有效，权威始终是 C 的 Grant 行（`status`、`revocation_epoch`、期限）。Assignment 上的 `observed_grant_status` 只是 RUN 的投影。B 做 Decision 时读 Grant 行，不读这列投影来代替。
 
@@ -115,7 +136,7 @@ Assignment 保存两类事实，不能合成一列：
 
 | 规则 | 设计 |
 |---|---|
-| 一个 Grant 可以有多个 Assignment | 不设 `UNIQUE (grant_id)`。这还不够：`runtime_assignments` 今天已有 `UNIQUE (runtime_instance_id, role_id)`（`migration-v31-detailed.sql` 第 48 行）。同一实例、同一 `role_id` 上不能再插第二行。跨实例的多个 Assignment 与现有约束不冲突；同一实例上因另一个 Grant 或另一个岗位再插一行，现有约束不支持。待选调整写在 ADR-C01 和 §9，批准前不假装已经支持 |
+| 一个 Grant 可以有多个 Assignment | 不设 `UNIQUE (grant_id)`。ADR-C01 已选方案 1：实施时以 `UNIQUE (runtime_instance_id, grant_id, subject_id)` 替换现有 `UNIQUE (runtime_instance_id, role_id)`（`migration-v31-detailed.sql` 第 48 行）。该旧约束今天仍在。同一实例上因另一个 Grant 或另一个岗位再插一行，在替换落地之前仍然不被现有表支持。本决定不把尚未执行的替换写成库已经允许多行 |
 | 一个 Assignment 在任一时刻只依据一个有效 Grant | `grant_id` 不可空且创建后不更新。不提供「改绑到另一个 Grant」的接口 |
 | 撤权只停止依赖该 Grant 的 Assignment 接新任务 | `accept_new_tasks=false` 的过滤条件是 `assignment.grant_id = 被撤权的 grant_id` |
 | 其他 Grant 不受影响 | 另一 `grant_id` 的 Assignment 保持原投影，除非它自己的 Grant 失效 |
@@ -151,7 +172,7 @@ Knowledge 与 Context 走内部统一的 Provider 契约，外部引擎只做可
 
 1. **C** 用 CAS 把该 Grant 从 `ACTIVE` 写成 `REVOKED`，`revocation_epoch` 加 1，追加审计，发布授权状态变化（Grant ID、epoch、租户、时间、原因）。C 不更新 `task_run`，不更新 Assignment 的运行状态，不选择终止、暂停或收尾。
 2. **B** 对随后每一次受保护操作产生**新的** Decision。输入包含当前 Grant 状态和 epoch。输出是 DENY，并带 Policy ID、Decision ID 和原因。没有新 Decision，RUN 不执行。
-3. **RUN** 只执行 Decision 所引用的那条明确策略：停止该 Grant 的 Assignment 接新任务；对已在运行的 TaskRun，按策略终止、暂停，或只允许非受保护收尾。策略 ID 写在 Decision 上。`docs/adr/0012` 只有被这条 Decision 点名时才是该次的收尾策略，不是默认算法。
+3. **RUN** 只执行 Decision 所引用的那条明确策略：停止该 Grant 的 Assignment 接新任务；对已在运行的 TaskRun，按策略终止、暂停，或只允许非受保护收尾。收尾策略由 Decision 引用。策略 ID 写在 Decision 上。`docs/adr/0012` 只有被这条 Decision 点名时才是该次的收尾策略，不是默认算法。Runtime 不临场另选。
 
 其他 Grant 的 Assignment 不进入停接新任务。历史 TaskRun 行保留。
 
@@ -162,7 +183,7 @@ PDP 与失效：
 | Decision 有效期 | 一条 Decision 只覆盖这一次调用，不能当作下一跳 Tool 的许可 | 已由基线冻结，本方案不放宽 |
 | 缓存 | 可以缓存策略文档和「已见到的 Grant epoch」。不允许拿一条旧的 ALLOW 跳过新的评估 | 缓存键必须含 `tenant_id`、`grant_id`、`revocation_epoch`、Action、Digest、策略版本 |
 | 缓存失效 | C 发布更大的 epoch 后，B 丢弃该 `grant_id` 上更小 epoch 的快照。在新快照可读之前，评估失败关闭，不用最后一次 ACTIVE 快照放行 | 立即，相对于 B 已收到的状态变化 |
-| 传播时限 | RUN 若已观察到更大的 epoch，而手里的 Decision 仍引用更小的 epoch，则丢弃该 Decision 并重新询问。RUN 尚未观察到新 epoch 时，下一次受保护调用仍然必须询问 PDP，由 B 读权威 Grant 行 | 时限的毫秒数未冻结，留给 Human。本方案不设一个已经验收的 SLO |
+| 传播时限 | RUN 若已观察到更大的 epoch，而手里的 Decision 仍引用更小的 epoch，则丢弃该 Decision 并重新询问。RUN 尚未观察到新 epoch 时，下一次受保护调用仍然必须询问 PDP，由 B 读权威 Grant 行 | ADR-C02 不承诺毫秒数，也不把它写成 SLO。数值在 M3 测量之后另作决定 |
 | PDP 不可达 | 失败关闭。不产生新的有效业务结果。不得沿用缓存里的 ALLOW。已在运行的非受保护收尾，只有当一条仍对得上当前 epoch 的 Decision 明确允许该收尾动作时才执行；否则停止 | 不适用数值 |
 
 C 的 `revokeGrant` 在目标设计里不再承担全部 Runtime 控制。会话和租约的终止是 RUN 执行策略的结果。在该拆分被实现并在 LAB 证明之前，现有级联仍然只是差距，不是目标行为。本方案不授权先删掉级联再没有 Decision。
@@ -209,7 +230,7 @@ BusinessOutcome 是独立的人工业务确认，不是「有一张表」就算�
 | `REJECTED` | 同一类 Human | 留下原因。不是删除 |
 | `SUPERSEDED` | 打开新修订时，旧行进入此状态 | 旧行的数值和确认人仍可读 |
 
-确认接口核对已验证身份。若主体是 Agent/Runtime Principal，或企业服务账号填进了 Human Actor 字段，拒绝。申请人、批准 Grant 的人、执行该 TaskRun 的 Runtime，默认都不能兼任这次确认，除非 Human 在 ADR-C03 里明确写出另一条职责分离。在批准前按最严的分离设计：业务负责人是单独的 Human 角色。
+确认接口核对已验证身份。若主体是 Agent/Runtime Principal，或企业服务账号填进了 Human Actor 字段，拒绝。ADR-C03 已接受默认分离：确认人与申请人、批准 Grant 的人、执行该 TaskRun 的 Runtime 分开。本决定没有写出另一条可以兼任的例外。业务负责人是单独的 Human 角色。Agent 与服务账号不得确认。
 
 ### 2.6 优化链
 
@@ -317,47 +338,46 @@ A 与 C 的实施不得顺便改变 Runtime Identity 模式、生产策略、Sec
 
 一条受保护调用上的顺序：识别三种身份和委托 → 识别租户 → 读取 TaskRun 所绑 Digest → 确认 Action 已注册 → 连同 Grant 当前 epoch 交给 PDP → B 写出新 Decision → 仅当 Decision 允许时 RUN 才执行。拒绝同样写审计。
 
-## 6. 待 Human 批准的决定文本
+## 6. 已接受的决定文本
 
-以下三份不是 ADR-002 的修订，不放进 `docs/architecture/decisions/`，不递增基线版本。状态都是 **PENDING_HUMAN**。Human 批准前，实施任务不得把它们写成已生效。
+以下三份不是 ADR-002 的修订，不放进 `docs/architecture/decisions/`，不递增基线版本。状态都是 **ACCEPTED**，记录在 §0 `AC-M0-DECISION-2026-12-10`，指向本文档版本 GAP-C-REMEDIATION-1.0。决策人是 Owner（Home Chat item 30 event e528），不是本方案的作者，也不是 Worker 代签。接受这三份不授权现在修改产品代码。
 
 ### 6.1 ADR-C01. Grant 与 Assignment 的依据和基数
 
-- 状态：PENDING_HUMAN
+- 状态：ACCEPTED（§0，GAP-C-REMEDIATION-1.0）
 - 背景：盘点表明 `runtime_assignments` 没有 `grant_id`，`fleet-v1.ts` 不读 `market_grant`。基线要求 Assignment 绑定 C 的 Grant 与 Release Digest。
-- 决定（提议）：Grant 是 Assignment 的强授权依据。创建时按 §2.1 由服务器核验。Assignment 同时保存创建快照和当前投影。一个 Grant 可对应多个 Assignment；一个 Assignment 只绑定一个 Grant 且不改绑。撤权只停止该 `grant_id` 接新任务。历史 TaskRun 不删除。
-- 现有唯一约束尚未支持该基数：`UNIQUE (runtime_instance_id, role_id)` 仍在。Human 批准本 ADR 时必须同时选择下面一种调整，未选之前 P0-06 不得按「同一实例可有多行」来写迁移：
-  1. 把唯一键改成允许同一实例按不同 `grant_id` 与 `subject_id` 各有一行，例如 `UNIQUE (runtime_instance_id, grant_id, subject_id)`。旧的 `(runtime_instance_id, role_id)` 唯一约束要被替换，而不是假装继续成立。
-  2. 保留「同一实例、同一 role 同时只有一行未退役 Assignment」。多个 Grant 只能落在不同实例上，或者旧行先进入 `RETIRED` 后，部分唯一索引才允许新行。这不能满足「同一实例上两个 Grant 同时接新任务」。
-- 备选：调用方携带 grant 声明即可创建（否决，这是当前缺口）。一个 Grant 全局只允许一个 Assignment（否决，与多实例运行冲突）。撤权时把 TaskRun 行删掉（否决，破坏审计）。不改唯一约束就宣称同一实例可以有多行（否决，与当前表冲突）。
-- 后果：RUN 的写路径依赖 C 的 Grant 读模型。旧 Assignment 没有 `grant_id` 的，不能被填成猜测值。唯一键的选择未定时，验收不能写成已经支持多岗位或多 Grant 同行。
+- 决定：Grant 是 Assignment 的强授权依据。创建时按 §2.1 由服务器核验。Assignment 同时保存创建快照和当前投影。一个 Grant 可对应多个 Assignment；一个 Assignment 只绑定一个 Grant，且不改绑。撤权只影响对应 `grant_id`。历史不改写，历史 TaskRun 不删除。
+- 唯一键已选方案 1：以 `(runtime_instance_id, grant_id, subject_id)` 替换现有 `(runtime_instance_id, role_id)`。旧约束今天仍在 `migration-v31-detailed.sql` 第 48 行。P0-06 按这个选定结果写迁移；在替换落地之前，不插入会与旧约束冲突的第二行，也不宣称库已经支持同一实例多行。方案 2 不采用。
+- 多岗位已选：每个岗位一行，并保存服务器主体快照。不采用把 `subject_id` 定为 `subject_digest` 的那一种。
+- 备选：调用方携带 grant 声明即可创建（否决，这是当前缺口）。一个 Grant 全局只允许一个 Assignment（否决，与多实例运行冲突）。撤权时把 TaskRun 行删掉（否决，破坏审计）。不改唯一约束就宣称同一实例可以有多行（否决，与当前表冲突）。方案 2（否决，不能满足同一实例上两个 Grant 同时接新任务）。
+- 后果：RUN 的写路径依赖 C 的 Grant 读模型。旧 Assignment 没有 `grant_id` 的，不能被填成猜测值。验收在迁移替换唯一键之后，才能写成已经支持多岗位或多 Grant 同行。
 - 与冻结基线的关系：落实 02 §4.3 和 ADR-002 D1。不修改这两份冻结文本。
 
 ### 6.2 ADR-C02. 撤权由 C 发布、B 决定、RUN 执行
 
-- 状态：PENDING_HUMAN
+- 状态：ACCEPTED（§0，GAP-C-REMEDIATION-1.0）
 - 背景：现有撤权在 C 的事务内终止会话和租约。基线要求撤权后的受保护调用重新得到 Decision，收尾来自明确策略，并且 Grant 有效性不是 PDP 之前的闸门（ADR-002 注记 N-1）。
-- 决定（提议）：按 §2.4。Decision 一次一调用。缓存不得重放 ALLOW。PDP 不可达则失败关闭。传播时限的数值另由 Human 冻结；冻结前不得宣称某个毫秒数已经验收。
-- 备选：继续由 `revokeGrant` 直接停会话并视作撤权完成（否决，C 接管了 Runtime，且没有 Decision）。撤权后让在途 Tool 调用跑完且不再询问 PDP（否决，违反 T2）。
+- 决定：按 §2.4。C 发布 Grant 状态与 epoch。B 每次受保护调用产生新 Decision。RUN 按该 Decision 指定的策略执行。禁止旧 ALLOW 重放。PDP 不可达则失败关闭。传播时限的数值暂不承诺 SLO，在 M3 测量之后另作决定；本决定不把任何一个毫秒数写成已经验收。收尾策略由 Decision 引用。
+- 备选：继续由 `revokeGrant` 直接停会话并视作撤权完成（否决，C 接管了 Runtime，且没有 Decision）。撤权后让在途 Tool 调用跑完且不再询问 PDP（否决，违反 T2）。在本决定里冻结一个传播毫秒数并称作 SLO（不采用，留到 M3 测量后另决）。
 - 后果：会话终止从 C 的事务挪到 RUN 对 Decision 的执行。在 LAB 证明新链之前，不删除现有级联来「提前符合文档」。
 - 与冻结基线的关系：落实 ADR-002 D3 的 T2 与注记 N-1。不改 ADR-002 正文。
 
 ### 6.3 ADR-C03. Human 业务负责人做最终确认
 
-- 状态：PENDING_HUMAN
+- 状态：ACCEPTED（§0，GAP-C-REMEDIATION-1.0）
 - 背景：BusinessOutcome 在代码中不存在。L3 计数会被误当成业务价值。
-- 决定（提议）：按 §2.5。只有 Human 业务负责人能写入 `CONFIRMED`。Agent 不能。`REJECTED` 与 `NEEDS_REVIEW` 是正式状态。修订追加审计。三层价值不合成一个分数。优化链按 §2.6，旧 Digest 不变。
-- 备选：TaskRun `completed` 即业务确认（否决）。由执行该任务的 Agent 调用确认接口（否决）。把 `eval/l3` 改名为 BusinessOutcome（否决）。
+- 决定：按 §2.5。只有 Human 业务负责人能写入 `CONFIRMED`。Agent 与服务账号不能。`REJECTED`、`NEEDS_REVIEW` 与 `SUPERSEDED` 是正式状态。修订追加审计。三层价值不合成一个分数。默认确认人与申请人、Grant 批准人、执行 Runtime 分离。优化链按 §2.6，旧 Digest 不变。
+- 备选：TaskRun `completed` 即业务确认（否决）。由执行该任务的 Agent 调用确认接口（否决）。把 `eval/l3` 改名为 BusinessOutcome（否决）。让申请人、Grant 批准人或执行 Runtime 兼任确认人（不采用，本决定保持分离）。
 - 后果：没有确认人的成功任务只停留在使用层或岗位层。
 - 与冻结基线的关系：落实 01 §3.3。不冻结 OI-3 的数值阈值。
 
-本方案的作者不是这三份决定的批准人。文中不出现任何「Human 已签署」的记录。
+本方案的作者不是这三份决定的批准人。批准记录只有 §0 这一条，决策人写作 Owner（Home Chat item 30 event e528）。
 
 ## 7. 整改任务与依赖
 
-下列任务是实施提议。G1 未通过时，它们都不得开工写产品代码。本文件本身是文档任务，不占用这些 ID 的实现。
+下列任务是实施提议。G1 已由 §0 接受，但接受设计不等于这些任务可以开工写产品代码。C 的消费写路径不因此提前。`GAPC-P0-05.SHAPE` 已接受，`GAPC-P0-05.IMPL` 仍等待 integration、B-1 与 RS。本文件本身是文档任务，不占用这些 ID 的实现。M1 若开工，只做非重叠实现，不改本方案点名的 C 消费写路径。
 
-图中的 `GAPA-*` 与 `RS-4` 是跨规划任务编号。写在这里不表示 PR #39 已合并，不表示 `GAPA-R0-06` 已通过，也不表示 B-1 已经执行或成功。它们的状态保持 **PENDING_HUMAN**，实施时重新核实。
+图中的 `GAPA-*` 与 `RS-4` 是跨规划任务编号。写在这里不表示 PR #39 已合并，不表示 `GAPA-R0-06` 已通过，也不表示 B-1 已经执行或成功。这三份 ADR 不能代替 `GAPA-R0-06` 与 `GAPA-R0-01`。实施时重新核实。
 
 ```mermaid
 flowchart TD
@@ -404,7 +424,7 @@ flowchart TD
 
 可并行：
 
-- `GAPC-P0-01` 与 `GAPC-P0-05` 只有在各自前置都满足之后才可以并行。前者等待 G1、`GAPA-R0-06` 和 `GAPA-R0-01`。后者等待 G1、integration 合入当前主线并完成差异复核，以及 RS-4 的排序。二者不能靠跳过这些门来并行。
+- `GAPC-P0-01` 与 `GAPC-P0-05.IMPL` 只有在各自前置都满足之后才可以并行。前者的 G1 已接受，仍等待 `GAPA-R0-06` 和 `GAPA-R0-01`，这两道门不由 ADR-C01/C02/C03 代替。后者的形状已接受，实现仍等待 integration 合入当前主线并完成差异复核，以及 RS-4 的排序。二者不能靠跳过这些门来并行。`GAPC-P0-05.SHAPE` 不改代码，因此不占用这条实现并行。
 - `GAPC-P1-01` 的接口评审可以与 P0 后期同时进行，但写入确认的实现不得早于 `GAPC-P0-06`，否则没有稳定的 `assignment_id`。
 - `GAPC-P2-01` 只能调用已经对账的 Listing 和 Grant，不得并行去加固「信任调用方标志」的旧页面。
 
@@ -433,7 +453,7 @@ B-1/C1 的改动范围包括 `governance/src/pdp.ts`、`governance/src/route-sec
 |---|---|
 | 域 | A |
 | 优先级 | P0 |
-| 前置 | G1，以及跨规划任务 `GAPA-R0-06`（A 设计包被 Human 接受）和 `GAPA-R0-01`（权威模型契约）。二者都是 PENDING_HUMAN。C 的 ADR-C01/C02/C03 不能代替这两道门。本行不表示 PR #39 已合并 |
+| 前置 | G1 已由 §0 接受。另须跨规划任务 `GAPA-R0-06`（A 设计包被 Human 接受）和 `GAPA-R0-01`（权威模型契约）。这两道门不由本决定代替，本文件不把它们写成已通过。本行不表示 PR #39 已合并 |
 | 现有代码 | A 的 Asset Version / Release 读路径（资产发布链）。消费侧今天不回读它 |
 | 建议迁移 | 无破坏性变更。若缺「按 Release ID 返回 digest 与冻结状态」的只读形状，只加只读字段，不改已冻结行的 digest |
 | 正向验收 | 给定已发布 Release，返回 A 铸造的 ID、Version、Digest、Tenant、冻结状态 |
@@ -493,11 +513,15 @@ B-1/C1 的改动范围包括 `governance/src/pdp.ts`、`governance/src/route-sec
 
 #### GAPC-P0-05 Decision 把 Grant epoch 当作输入
 
+`GAPC-P0-05.SHAPE` 已由 §0 接受：Decision 输入包含 grant 标识和撤权 epoch。这只是形状决定，不授权修改 `governance/src/pdp.ts`，也不继承下面这条改文件的前置。`GAPC-P0-05.IMPL` 继续等待 integration、B-1 与 RS。父任务要等形状与实现都验收之后才算完成。B-1 结果未知。
+
 | 项 | 内容 |
 |---|---|
 | 域 | B |
 | 优先级 | P0 |
-| 前置 | G1。另须 integration 合入当时的当前主线并完成差异复核，且与 RS-4 排序。QA 只读记录见 §7.0，不证明 B-1 已执行或已成功。触及 `pdp.ts`、`route-security.ts`、`runtime-identity/pep.ts` 时不得早于该前置。RS-4/5/6 也不得提前到 B-1 窗口收口且 integration 合入主线之前 |
+| 形状 | **ACCEPTED**（§0）。输入含 grant 标识与撤权 epoch。不改 `pdp.ts` |
+| 实现 | `GAPC-P0-05.IMPL` 未开工。不因形状已接受而提前 |
+| 前置 | 形状只要求 G1，G1 已接受。实现另须 integration 合入当时的当前主线并完成差异复核，且与 RS-4 排序。QA 只读记录见 §7.0，不证明 B-1 已执行或已成功。触及 `pdp.ts`、`route-security.ts`、`runtime-identity/pep.ts` 时不得早于该实现前置。RS-4/5/6 也不得提前到 B-1 窗口收口且 integration 合入主线之前 |
 | 现有代码 | `governance/src/sec-approvals.ts`、`sec-approval-kinds.ts`、PDP 路径。Decision 今天不是每次 Tool 调用都带着 Grant epoch |
 | 建议迁移 | Decision 记录增加对 `grant_id` 与 `revocation_epoch` 的引用列（若尚无）。不改历史 Decision 的允许/拒绝。不改 Runtime Identity 模式、Secret、`AUTHZ_PEP_MODE` 或现网 Gate |
 | 正向验收 | 一次允许的受保护调用有新的 Decision ID，且引用的 epoch 等于当时的 Grant 行 |
@@ -514,8 +538,8 @@ B-1/C1 的改动范围包括 `governance/src/pdp.ts`、`governance/src/route-sec
 | 域 | RUN |
 | 优先级 | P0 |
 | 现有代码 | `runtime_assignments`（`migration-v31-detailed.sql`、`migration-v31-assignment-authority.sql`）；`governance/src/fleet-v1.ts` 的 `loadAssignment` 与创建 TaskRun |
-| 建议迁移 | 为 `runtime_assignments` 增加 §2.1 的快照列，全部可空，以便旧行保留。新写入路径要求这些列非空。不回填虚构 `grant_id`。不删除旧行。是否替换 `UNIQUE (runtime_instance_id, role_id)` 以 ADR-C01 的待选结果为准；未选定前不写会与该唯一约束冲突的插入 |
-| 正向验收 | 在 Human 选定的唯一键下，一个 ACTIVE Grant 的快照列与 Grant 行一致，观测 digest 一致后才 `READY`。若选定「同一实例可按不同 Grant 或岗位多行」，验收要插入那样的第二行并成功。若选定「同一实例同一 role 同时只有一行」，验收要证明第二行被拒，并且另一个实例上的第二行可以成功 |
+| 建议迁移 | 为 `runtime_assignments` 增加 §2.1 的快照列，全部可空，以便旧行保留。新写入路径要求这些列非空。不回填虚构 `grant_id`。不删除旧行。按 ADR-C01 方案 1，以 `(runtime_instance_id, grant_id, subject_id)` 替换 `UNIQUE (runtime_instance_id, role_id)`。替换落地之前，不写会与现有唯一约束冲突的插入 |
+| 正向验收 | 一个 ACTIVE Grant 的快照列与 Grant 行一致，观测 digest 一致后才 `READY`。方案 1 的验收要在唯一键替换之后，于同一实例插入另一个 `grant_id` 或另一个 `subject_id` 的第二行并成功。多岗位是每个岗位一行，并带有服务器主体快照 |
 | 负向验收 | 非 ACTIVE、过期、跨租户、digest 不符、主体不符、范围扩大：无新 Assignment 行。在旧唯一约束仍在时，同一 `runtime_instance_id` 与 `role_id` 的第二行必须失败；这个失败只证明约束还在，不能当成目标模型已经支持多行 |
 | 证据 | Assignment ID、`grant_id`、revision、epoch、digest、tenant、subject。负向用例的插入计数为 0 |
 | 回滚 | 新创建路径关闭。旧无 `grant_id` 的行不得被新任务当成已授权。实验行标记 `RETIRED`，不 DELETE |
@@ -638,7 +662,7 @@ E1 的对象关系必须能串起来：A Release ID → RolePackage Release ID �
 | 风险 | 为什么存在 | 验证 | 不采用的做法 |
 |---|---|---|---|
 | 旧 Assignment 没有 `grant_id` | 表上今天没有该列 | 新列可空。新任务只选择快照完整且 Grant 仍有效的行。统计旧行数量，不猜测填充 | 用 Listing 名称或角色名匹配出一个 Grant 再回填 |
-| `UNIQUE (runtime_instance_id, role_id)` | `migration-v31-detailed.sql` 第 48 行仍在 | 按 ADR-C01 选定的调整做 LAB 证明：要么新唯一键允许同一实例的多行，要么第二行按选定规则被拒且跨实例仍可成功 | 不改约束却插入同一实例的第二行，或宣称现有约束已经支持 |
+| `UNIQUE (runtime_instance_id, role_id)` | `migration-v31-detailed.sql` 第 48 行仍在。ADR-C01 已选方案 1，但库约束尚未替换 | LAB 证明替换后的 `(runtime_instance_id, grant_id, subject_id)` 允许同一实例按不同 Grant 或不同岗位多行。替换前，旧约束上的第二行失败只证明旧约束还在 | 不改约束却插入同一实例的第二行，或宣称现有约束已经支持 |
 | 旧 Listing digest 来自请求 | `assertSourceReady` 信任标志 | `authority_reconciled` 默认 false。未核验不能新开 Grant | 把历史 PUBLISHED 行批量改成 true |
 | 旧 TaskRun 没有 Grant 关系 | 创建路径不读 Grant | 保留全部行。不补写一段虚构的授权关系 | DELETE 或把 result 改成空 |
 | ID 空间 | Grant `agr.`、Release `rel.` 加时间戳、RolePackage `id@version` 已经在用 | 新对象继续由原领域铸造，引用方保存原 ID | 把 A 的 Release ID 重编号成 C 的序列 |
@@ -663,7 +687,7 @@ E1 的对象关系必须能串起来：A Release ID → RolePackage Release ID �
 
 | 阶段 | 还需要的 Human 动作 |
 |---|---|
-| 现在 | 决定是否批准本方案与 ADR-C01/C02/C03。未批准则不写产品代码 |
+| 现在 | G0 与 ADR-C01/C02/C03 已由 §0 接受。该接受不写产品代码，也不提前打开 C 消费写路径。M1 仅非重叠实现 |
 | P0 | 按任务分阶段授权在 LAB 修改对应域。每一项带着自己的负向测试 |
 | P1 | 在 P0 的对象 ID 稳定后，授权 BusinessOutcome。不授权 Agent 确认 |
 | P2 | 授权完整场景。不授权生产 |
@@ -671,20 +695,17 @@ E1 的对象关系必须能串起来：A Release ID → RolePackage Release ID �
 
 ## 11. 未决事项
 
-这些保持开放。本方案用语义约束它们，不假装已经冻结数字或已经批准：
+§0 已经关闭的选择不再列在这里。下表只保留尚未由该决定冻结的事项。C 的三份 ADR 仍然不能代替 `GAPA-R0-06` 与 `GAPA-R0-01`。
 
-| 项 | 本方案已经定下的边界 | 仍须 Human |
+| 项 | 本方案已经定下的边界 | 仍须另行决定或核实 |
 |---|---|---|
-| ADR-C01/C02/C03 | 文本在 §6，状态 PENDING_HUMAN | 批准或退回。C 的这三份不能代替 `GAPA-R0-06` 与 `GAPA-R0-01` |
-| `GAPA-R0-06`、`GAPA-R0-01`、`GAPA-R2-02`、`GAPA-R3-01` | 只作为跨规划任务编号写入 §7。PENDING_HUMAN | 是否接受 A 的设计包、权威模型契约、内容不可变和发布原子化。本方案不表示 PR #39 已合并或这些门已通过 |
-| integration 与 B-1、RS-4/5/6 | §7.0 只记录复核当时的 diverged 事实。不假设 B-1 已执行或成功 | 实施时重新核实分支是否已合入当时的主线，以及 B-1 窗口是否收口。RS-4/5/6 不得提前 |
-| Assignment 唯一键 | 现有 `UNIQUE (runtime_instance_id, role_id)` 与同一实例多行冲突 | 在 ADR-C01 中选择替换唯一键，或接受同一实例同一 role 同时只有一行 |
-| 多岗位时 `subject_id` 用单岗位行还是 digest | 两种都不得信任调用方自报 | 在 ADR-C01 中选一种 |
-| Decision 传播时限的毫秒数 | 语义是 epoch 不一致或 PDP 不可达则失败关闭 | 是否要冻结数字；未冻结不得写成 SLO |
+| `GAPA-R0-06`、`GAPA-R0-01`、`GAPA-R2-02`、`GAPA-R3-01` | 只作为跨规划任务编号写入 §7。ADR-C01/C02/C03 已接受，但不能代替前两道门 | 是否接受 A 的设计包、权威模型契约、内容不可变和发布原子化。本方案不表示 PR #39 已合并或这些门已通过 |
+| integration 与 B-1、RS-4/5/6 | §7.0 只记录复核当时的 diverged 事实。不假设 B-1 已执行或成功。`P0-05.SHAPE` 已接受，不提前 `P0-05.IMPL` | 实施时重新核实分支是否已合入当时的主线，以及 B-1 窗口是否收口。B-1 结果未知。RS-4/5/6 不得提前 |
+| Decision 传播时限的毫秒数 | ADR-C02 已接受失败关闭语义，并明确暂不承诺 SLO | 数值在 M3 测量之后另决。在那之前不得写成 SLO |
 | 价值指标的阈值、窗口长度、样本量 | 三层分开记录窗口起止 | 基线 OI-3 仍开放 |
 | 受保护操作全量清单 | Grant 与规定的受控发布仍然无条件四眼 | 基线 OI-1 仍开放 |
-| 收尾策略具体是终止、暂停还是只做非受保护收尾 | 必须写在 Decision 的 Policy ID 上 | 可为不同 Action 登记不同策略，但不能让 Runtime 临场选择 |
-| 生产准入 | NOT ADMITTED | 独立决定 |
+| 各 Action 的具体收尾动作 | ADR-C02 已接受：收尾策略由 Decision 引用，Runtime 不临场选择 | 可为不同 Action 登记不同策略。本决定不把「一律终止」或「一律暂停」写成唯一动作 |
+| 生产准入 | NOT ADMITTED | 独立决定。八维评级、E1–E9 与测试不因 §0 改变 |
 
 ## 12. 本方案明确不声称的事
 
@@ -692,10 +713,10 @@ E1 的对象关系必须能串起来：A Release ID → RolePackage Release ID �
 - 不声称任一维已经高于原盘点的 S 等级。
 - 不声称 2026-12-02 四眼窗口是 S4 或生产准入。
 - 不声称工作区曾经缺少基线文件是当前主线缺口。
-- 不声称 ADR-C01、ADR-C02、ADR-C03 已经生效。
+- 不把 §0 对 ADR-C01、ADR-C02、ADR-C03 的设计接受写成产品代码已改、测试已跑或生产已准入。
 - 不声称 `GAPA-R0-06`、`GAPA-R0-01`、`GAPA-R2-02`、`GAPA-R3-01` 已通过，也不声称 PR #39 已合并。
-- 不声称 B-1 已执行或已成功，也不声称 `integration` @ `e8d5e80` 与主线的 diverged 关系到实施时仍然不变。
-- 不声称现有 `UNIQUE (runtime_instance_id, role_id)` 已经允许同一实例上的多个 Assignment。
+- 不声称 B-1 已执行或已成功，也不声称 `integration` @ `e8d5e80` 与主线的 diverged 关系到实施时仍然不变。`GAPC-P0-05.SHAPE` 的接受不授权修改 `pdp.ts`。
+- 不声称现有 `UNIQUE (runtime_instance_id, role_id)` 已经允许同一实例上的多个 Assignment。方案 1 是选定的替换，不是已经落地的迁移。
 - 不声称 L0、L2、L3 是使用价值、岗位价值或业务价值。
 - 不声称测试已运行。本方案涉及的全部验收都是 NOT RUN。
 - 不声称已修改产品代码、迁移、配置或生产。
