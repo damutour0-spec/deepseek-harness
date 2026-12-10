@@ -1,8 +1,8 @@
 # GAPA-R1-03 交付记录
 
 日期：2026-12-10。基线：主线 `f66c66fed464ee262a2fe3380d47cc0c97e9ff71`（PR #44 已合并）。
-分支：`damutour0-spec/r1-03-action-pdp`。PR：待创建后回填。
-本记录不是 M1 验收，也不把历史 PASS 当作本切片证据。**生产 NOT ADMITTED。**
+分支：`damutour0-spec/r1-03-action-pdp`。PR：[#46](https://github.com/damutour0-spec/deepseek-harness/pull/46)，base `feat/eaagp001-ontology-skill`。
+实现提交：`269f750`。本记录不是 M1 验收，也不把历史 PASS 当作本切片证据。**生产 NOT ADMITTED。**
 
 ## 结论
 
@@ -148,7 +148,10 @@ DATABASE_URL=postgres://mfg:mfg@127.0.0.1:5432/mfg \
 
 ### GitHub regression
 
-PR 创建后核查 GitHub Actions。若仍因计费/额度出现 0 步骤或启动失败，按“未运行”单列，不写成代码失败或通过。
+PR #46 的 `regression` check 在推送后两次运行都于约 3 秒内失败，job 的 `steps` 为空、无日志
+（run `48563672102` / `48564232764`）。这是任务预先说明的计费/额度导致 0 步骤失败，**NOT RUN**：
+不写成代码失败，也不写成通过。本地/容器实测结果以上文为准。
+
 **本轮本地/容器实测结果与 GitHub regression 状态分开记录。**
 
 ## 未覆盖项 / 边界
