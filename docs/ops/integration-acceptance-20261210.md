@@ -18,8 +18,9 @@
 | 合并提交推送后远端 SHA | `e712b02837355dcc40285cbb1c064b5413da128f` | `git push` 为 fast-forward（`c367105..e712b02`），未 force、未 rebase |
 | 验收记录归档提交（§1–§9 初版） | `d3095883e5d4c3faf2c5fc7608f3283b3c3259f1` | 紧随 merge 的 docs 提交（`docs(ops): 归档 EAAGP 集成验收 2026-12-10`）；记录提交本身不改变代码树 |
 | **最终远端主线 SHA（Human 签署基线）** | **`d3095883e5d4c3faf2c5fc7608f3283b3c3259f1`** | 2026-12-10 18:30 CST `git ls-remote origin refs/heads/feat/eaagp001-ontology-skill` 核验，与本地 HEAD 一致；fetch 无更新（无领先/落后） |
-| Human/Owner 签署提交 | 见推送回执（`d309588..` 的 fast-forward 提交） | 仅追加本文 §9/§10 与 README 索引，不改代码树；本文不自引用自身 SHA，SHA 由提交信息/推送回执给出 |
-| 推送后主线远端 HEAD（签署后） | 以 `git ls-remote origin refs/heads/feat/eaagp001-ontology-skill` 核验 | fast-forward push，未 force、未 rebase |
+| **Human/Owner 签署提交（§9/§10 追加）** | **`a02a11e62f294698f1e7adb5ec317c23bd992a0a`** | 仅追加本文 §9/§10 与 `docs/ops/README.md` 索引（2 files, +52/−7），不改代码树；`git show --stat a02a11e` 可核 |
+| **推送后主线远端 HEAD（签署后）** | **`a02a11e62f294698f1e7adb5ec317c23bd992a0a`** | `git push` 输出 `d309588..a02a11e`（fast-forward，未 force/rebase）；2026-12-10 18:31 CST `git ls-remote` 复核一致 |
+| 本 SHA 追记补充提交 | 见 `git log`（`docs(ops): 追记 … SHA`） | 本行/上行 SHA 的补充记录提交；本文不自引用自身 SHA |
 
 > 说明：GitHub 仓库默认分支显示为 `chore/regression-ci-governance`，但本项目近期“主线”口径一直是 `feat/eaagp001-ontology-skill`（见 C1-INTEGRATE 证据与 `.tmp/main-line` worktree）。本卡按主线口径推送该分支，未改默认分支设置。
 
@@ -178,7 +179,7 @@ node-agent 失败 1 项：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 k
 
 1. **7 项 governance 失败另立 A/C 修复任务**：`governance/test/p1-tool-asset-v2.test.mjs`（`canonicalKind: "mcp-server"` 与 `CANONICAL_ASSET_KINDS` 口径不一致）由 A/C 线 owner 单独修复；**本次不修业务代码/测试**，修复前该套件保持 FAIL。
 2. **`TC-RUN-09` Windows 复核**：`node-agent/test/process-tree.test.mjs:56` 进程树残留判定需在目标环境（Windows 节点）复核；容器内失败不视为已修复。
-3. **SHA 追溯**：最终远端主线 SHA 与验收记录提交 SHA 以 `d309588` 为签署基线，`git ls-remote` 核验；签署提交本身以推送回执追溯（§1 表）。
+3. **SHA 追溯**：最终远端主线 SHA 与验收记录提交 SHA 以 `d309588` 为签署基线，`git ls-remote` 核验；签署提交 `a02a11e` 及签署后远端 HEAD 见 §1 表（追记提交见 `git log`）。
 4. **QA/SEC/见证人具名签署**：§9 三行仍留空，待具名人员独立填写；**Human 签署不替代**。
 5. **B-1 24h 观测继续**：不因本签署终止或提前收口，24h/O1–O8 结论仍以 B-1 证据文档为准。
 
