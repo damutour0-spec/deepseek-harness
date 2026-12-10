@@ -126,7 +126,7 @@ node-agent 失败 1 项：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 k
 1. **B-1 24h 观测进行中**：本卡只做代码合并与回归，不判定 24h/AC7/AC8；B-1 结论仍以 `docs/ops/b-1-deployment-evidence-*.md` 与后续窗口为准。
 2. **AC7/AC8 未判**：本卡不判 AC7/AC8；相关矩阵/生产证据仍 `NOT RUN`，不得由本记录推导为通过。
 3. **QA/SEC 具名签署待补**：E-6 仍是 Human override，W-0…W-9 / QA-1/2 / SEC-1/2 具名签署未补；本记录不代签。
-4. **A/C 线 7 项既有测试失败**：`p1-tool-asset-v2.test.mjs` 与 `canonicalKind: mcp-server` 的口径不一致，需 A/C 线 owner 修复（本卡未改业务代码/测试）。
+4. **A/C 线 7 项既有测试失败 — PENDING_QA（修复 PR 已提交，待独立 QA）**：`p1-tool-asset-v2.test.mjs` 夹具把 `mcp-server` 当 canonical kind；已按 Owner 接受的 M0 口径（`mcp-server` 为 Tool 的展示/提供者子类型，非 canonical kind、`manifest_type` 为空、非可消费 Release 条目）改为合法 `canonicalKind: tool`，并补断言锁定 `canonical_kind=tool` / `asset_type_code=mcp-server`。仅改测试夹具，未删/skip/放宽断言、未改业务代码。WSL/ext4 + Node 24（非 root）实测：该文件 **11/11**、相关回归 **227/227**、governance 全量 **1747/1747/0**；证据见 [`evidence/p1-tool-asset-v2-fix-20261210/README.md`](evidence/p1-tool-asset-v2-fix-20261210/README.md)。**独立 Kimi QA 通过后才更新为 CLOSED。**
 5. **node-agent `TC-RUN-09`**：容器环境下的进程树残留判定失败，需在目标环境（Windows 节点）复核。
 6. **integration/eaagp-20261207 不再推进**：其 tip 保持 `e2dd581`；后续以主线为准（是否归档由该线 owner 决定）。
 7. 本记录的独立 QA / 见证栏留空，待具名人员填写。

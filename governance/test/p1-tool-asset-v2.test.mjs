@@ -226,10 +226,17 @@ test('v58 迁移可重入：重复应用两次不重复种子、不覆盖 P0 行
 /* ==================== 2. Tool v2 内容模型 / freeze / 精确引用 ==================== */
 
 test('MCP Server / Tool 资产：freeze 前契约校验 + freeze 后类型投影 + digest 复算', async () => {
+  // 夹具口径（Owner 已接受 M0，AC-M0-DECISION-2026-12-10：
+  // `mcp-server` 是相邻资产类型 / Tool 的展示与提供者子类型，不是独立 canonical kind，
+  // manifest_type 为空、不是可消费 Release 条目）。因此创建 Definition 时 canonicalKind 必须是合法
+  // `tool`；MCP Server 语义由 `eaagp.mcp-server/v1` 内容承载，freeze 后由类型投影写入
+  // asset_version.asset_type_code / asset_definition.asset_type_code = 'mcp-server'，
+  // 而 canonical_kind 仍是 tool（不新增 canonical kind、不登记可消费 Entry）。
   const providerAsset = await callJson('POST', '/api/v1/assets', {
-    id: PROVIDER_ID, kind: 'mcp-server', name: 'QMS MCP Server', tenantId: TENANT,
+    id: PROVIDER_ID, kind: 'mcp-server', canonicalKind: 'tool', name: 'QMS MCP Server', tenantId: TENANT,
   });
   assert.equal(providerAsset.status, 200, JSON.stringify(providerAsset.body));
+  assert.equal(providerAsset.body.canonicalKind, 'tool');
 
   const providerFreeze = await callJson('POST', `/api/v1/assets/${PROVIDER_ID}/versions`, {
     version: '1.0.0', schema: buildQmsMcpServerV1Content(),
@@ -239,6 +246,10 @@ test('MCP Server / Tool 资产：freeze 前契约校验 + freeze 后类型投影
   assert.equal(providerRow.asset_type_code, 'mcp-server');
   assert.equal(providerRow.type_schema_version, 'eaagp.mcp-server/v1');
   assert.equal(providerRow.lifecycle_state, 'FROZEN', 'freeze observer must project mcp-server type + FROZEN');
+  // canonical kind 不被 MCP Server 子类型投影改写：mcp-server 不是 canonical asset kind。
+  const providerDefinition = (await client.query(`SELECT canonical_kind, asset_type_code FROM asset_definition WHERE id='${PROVIDER_ID}'`)).rows[0];
+  assert.equal(providerDefinition.canonical_kind, 'tool', 'mcp-server is a Tool subtype, not a canonical asset kind');
+  assert.equal(providerDefinition.asset_type_code, 'mcp-server', 'mcp-server subtype is projected from eaagp.mcp-server/v1 content');
 
   const toolAsset = await callJson('POST', '/api/v1/assets', {
     id: QMS_TOOL_ID, kind: 'tool', name: 'QMS quality records search tool', tenantId: TENANT,
