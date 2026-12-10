@@ -19,8 +19,8 @@
 | 验收记录归档提交（§1–§9 初版） | `d3095883e5d4c3faf2c5fc7608f3283b3c3259f1` | 紧随 merge 的 docs 提交（`docs(ops): 归档 EAAGP 集成验收 2026-12-10`）；记录提交本身不改变代码树 |
 | **最终远端主线 SHA（Human 签署基线）** | **`d3095883e5d4c3faf2c5fc7608f3283b3c3259f1`** | 2026-12-10 18:30 CST `git ls-remote origin refs/heads/feat/eaagp001-ontology-skill` 核验，与本地 HEAD 一致；fetch 无更新（无领先/落后） |
 | **Human/Owner 签署提交（§9/§10 追加）** | **`a02a11e62f294698f1e7adb5ec317c23bd992a0a`** | 仅追加本文 §9/§10 与 `docs/ops/README.md` 索引（2 files, +52/−7），不改代码树；`git show --stat a02a11e` 可核 |
-| **推送后主线远端 HEAD（签署后）** | **`a02a11e62f294698f1e7adb5ec317c23bd992a0a`** | `git push` 输出 `d309588..a02a11e`（fast-forward，未 force/rebase）；2026-12-10 18:31 CST `git ls-remote` 复核一致 |
-| 本 SHA 追记补充提交 | 见 `git log`（`docs(ops): 追记 … SHA`） | 本行/上行 SHA 的补充记录提交；本文不自引用自身 SHA |
+| **签署提交推送后的远端 HEAD（历史回执）** | **`a02a11e62f294698f1e7adb5ec317c23bd992a0a`** | `git push` 输出 `d309588..a02a11e`（fast-forward，未 force/rebase），2026-12-10 18:31 CST `git ls-remote` 复核一致；**其后追记提交见下行，当前 tip 以 `git ls-remote` / 本文件最新提交为准** |
+| 本 SHA 追记补充提交 | 见 `git log`（`docs(ops): 追记 …`） | 记录 `a02a11e` 与上行的补充提交；本文不自引用自身 SHA，最终 tip 由 `git ls-remote` 给出 |
 
 > 说明：GitHub 仓库默认分支显示为 `chore/regression-ci-governance`，但本项目近期“主线”口径一直是 `feat/eaagp001-ontology-skill`（见 C1-INTEGRATE 证据与 `.tmp/main-line` worktree）。本卡按主线口径推送该分支，未改默认分支设置。
 
