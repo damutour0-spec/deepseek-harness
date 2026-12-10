@@ -505,6 +505,7 @@ test('资产前缀：4xx 不缓存，修正请求后可用同键重试', async (
 });
 
 test('资产前缀：route_template 使用注册模板而非真实 URL（path 参数归一）', async () => {
+  await addPolicy('operator', 'asset-version:*', 'ast.version.deprecate');
   const created = await postAsset(authA, 'key-template', { id: 'asset.idem.template', kind: 'skill', name: 'Template' });
   assert.equal(created.status, 200);
   const deprecate = await fetch(`${baseUrl}/api/v1/assets/asset.idem.template/deprecate`, {

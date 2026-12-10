@@ -12,6 +12,11 @@ import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from
 import { createAssetDefinition, getAssetDetail, queryCatalog } from './assets/catalog-service.js';
 import { assetRouteHandler } from './assets/audit-service.js';
 import { createVariant } from './variants/variant-service.js';
+import { ASSET_ACTIONS } from './assets/identity.js';
+import {
+  assertRegisteredSubresourceAction, assertRelatedVersionsInTenant, auditUnregisteredSubresource,
+  authorizeSubresource, isAssetAuthDisabled, relatedVersionIdsFrom,
+} from './assets/subresource-boundary.js';
 import {
   ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE,
   buildOntologyDependencyManifest,
@@ -26,8 +31,10 @@ function digest(content: unknown): string {
   return digestContent(content);
 }
 
-function fail(reply: any, code: number, ecode: string, message: string) {
-  return reply.code(code).send({ error: { code: ecode, message } });
+function fail(reply: any, code: number, ecode: string, message: string, decisionId?: string) {
+  const error: Record<string, unknown> = { code: ecode, message };
+  if (decisionId) error.decisionId = decisionId;
+  return reply.code(code).send({ error });
 }
 
 // 游标分页（keyset：按 id）
@@ -176,15 +183,39 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/assets/:id/versions', async (req, reply) => {
     const { id } = req.params as any;
     const b = req.body as any;
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [id])).rows[0];
+    if (!asset) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
+    const content = { schema: b.schema ?? null, deps: b.deps ?? [], acl: b.acl ?? {}, source: b.source ?? {} };
+    if (!isAssetAuthDisabled()) {
+      try {
+        await authorizeSubresource(pool, req, {
+          action: ASSET_ACTIONS.versionFreeze,
+          effect: 'write',
+          resourceType: 'asset_version',
+          resourceId: `${id}@${typeof b.version === 'string' ? b.version : ''}`,
+          routeTemplate: '/api/v1/assets/:id/versions',
+          pdpResource: `asset-version:${id}`,
+          objectTenantId: asset.tenant_id,
+          assetId: asset.id,
+          assetRow: asset,
+          permissionLevel: 'MAINTAIN',
+          notFoundCode: 'ASSET_NOT_FOUND',
+          notFoundMessage: 'asset not found',
+        });
+        await assertRelatedVersionsInTenant(pool, asset.tenant_id, relatedVersionIdsFrom(content.deps));
+      } catch (error: any) {
+        return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
+      }
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const created = await freezeAssetVersion(client, { assetId: id, version: b.version, content: { schema: b.schema ?? null, deps: b.deps ?? [], acl: b.acl ?? {}, source: b.source ?? {} }, createdBy: process.env.AUTH_DISABLED === 'true' ? (b.createdBy ?? 'dev') : (req as any).auth?.userId });
+      const created = await freezeAssetVersion(client, { assetId: id, version: b.version, content, createdBy: process.env.AUTH_DISABLED === 'true' ? (b.createdBy ?? 'dev') : (req as any).auth?.userId });
       await client.query('COMMIT');
       return created;
     } catch (error: any) {
       await client.query('ROLLBACK').catch(() => {});
-      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error');
+      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
     } finally { client.release(); }
   });
 
@@ -194,6 +225,29 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     const current = await pool.query('SELECT * FROM asset_version WHERE asset_id=$1 AND version=$2', [id, version]);
     const assetVersion = current.rows[0];
     if (!assetVersion) return fail(reply, 404, 'VERSION_NOT_FOUND', 'version not found');
+    if (!isAssetAuthDisabled()) {
+      try {
+        const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [id])).rows[0];
+        if (!asset) return fail(reply, 404, 'VERSION_NOT_FOUND', 'version not found');
+        await authorizeSubresource(pool, req, {
+          action: ASSET_ACTIONS.versionPublish,
+          effect: 'write',
+          resourceType: 'asset_version',
+          resourceId: assetVersion.id,
+          routeTemplate: '/api/v1/assets/:id/versions/:version/publish',
+          pdpResource: `asset-version:${assetVersion.id}`,
+          objectTenantId: asset.tenant_id,
+          assetId: asset.id,
+          assetRow: asset,
+          versionId: assetVersion.id,
+          permissionLevel: 'MAINTAIN',
+          notFoundCode: 'VERSION_NOT_FOUND',
+          notFoundMessage: 'version not found',
+        });
+      } catch (error: any) {
+        return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
+      }
+    }
     // EAAGP-001 S2：已废弃版本不能再发布（生命周期单向 ACTIVE → DEPRECATED）。
     if (assetVersion.status === 'DEPRECATED') return fail(reply, 409, 'ASSET_VERSION_DEPRECATED', `version ${assetVersion.id} is deprecated${assetVersion.replaced_by_version_id ? `; use ${assetVersion.replaced_by_version_id}` : ''}`);
     const evaluation = await pool.query("SELECT id FROM asset_evaluation_runs WHERE asset_version_id=$1 AND content_digest=$2 AND status='passed' ORDER BY finished_at DESC LIMIT 1", [assetVersion.id, assetVersion.content_digest]);
@@ -204,6 +258,28 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/assets/:id/deprecate', async (req, reply) => {
     const { id } = req.params as any;
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [id])).rows[0];
+    if (!asset) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
+    if (!isAssetAuthDisabled()) {
+      try {
+        await authorizeSubresource(pool, req, {
+          action: ASSET_ACTIONS.versionDeprecate,
+          effect: 'write',
+          resourceType: 'asset_definition',
+          resourceId: asset.id,
+          routeTemplate: '/api/v1/assets/:id/deprecate',
+          pdpResource: `asset-version:${asset.id}`,
+          objectTenantId: asset.tenant_id,
+          assetId: asset.id,
+          assetRow: asset,
+          permissionLevel: 'MAINTAIN',
+          notFoundCode: 'ASSET_NOT_FOUND',
+          notFoundMessage: 'asset not found',
+        });
+      } catch (error: any) {
+        return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
+      }
+    }
     const { rows } = await pool.query("UPDATE asset_definition SET status='deprecated' WHERE id=$1 RETURNING *", [id]);
     if (!rows[0]) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
     return rows[0];
@@ -213,7 +289,22 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   // EAAGP-001 S6：same-asset / kind / 白名单 / parent digest / revision 统一由 variant-service 校验；
   // 错误码保持 S2 兼容（ASSET_VERSION_DEPRECATED 等）。
   app.post('/api/v1/variants', assetRouteHandler(pool, (req) => createVariant(pool, req)));
-  app.get('/api/v1/variants', async (req) => list(pool, 'variant', req, null));
+  app.get('/api/v1/variants', async (req, reply) => {
+    // 注册表没有 ast.variant.read。认证开启时失败关闭，且不列出任何变体行。
+    if (!isAssetAuthDisabled()) {
+      let failure: any;
+      try { assertRegisteredSubresourceAction('ast.variant.read'); }
+      catch (error) { failure = error; }
+      if (!failure) failure = { status: 403, code: 'ACTION_DENIED', message: 'ast.variant.read has no authorization decision binding' };
+      try {
+        await auditUnregisteredSubresource(pool, req, 'ast.variant.read', 'variant');
+      } catch (error: any) {
+        return fail(reply, error.status ?? 503, error.code ?? 'AUTHORIZATION_UNAVAILABLE', error.message ?? 'authorization audit could not be recorded');
+      }
+      return fail(reply, failure.status ?? 403, failure.code ?? 'ACTION_NOT_REGISTERED', failure.message ?? 'action is not registered');
+    }
+    return list(pool, 'variant', req, null);
+  });
 
   // ==================== 岗位 RoleDefinition + RolePackage ====================
   app.post('/api/v1/roles', async (req, reply) => {

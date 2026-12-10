@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { digestContent } from './compiler.js';
 import { freezeAssetVersion } from './asset-production.js';
 import { generateModelingArtifacts, mappingKey, runFixtureValidation, validateJsonSchema, validateStudioContent, type StudioContent } from './studio-validation.js';
+import { assertRegisteredSubresourceAction, auditUnregisteredSubresource, isAssetAuthDisabled } from './assets/subresource-boundary.js';
 
 type Db = Pool | PoolClient;
 const nowId = (prefix: string) => `${prefix}.${Date.now()}.${createHash('sha256').update(`${Math.random()}`).digest('hex').slice(0, 8)}`;
@@ -12,7 +13,15 @@ const fail = (reply: any, status: number, code: string, message: string) => repl
 const contentDigest = (content: StudioContent) => digestContent({ schema: content.schema ?? null, deps: content.deps ?? [], acl: content.acl ?? {}, source: content.source ?? {} });
 const passed = (checks: Array<{ passed: boolean; warning?: boolean }>) => checks.every((item) => item.passed || item.warning);
 
-async function loadDraft(db: Db, draftId: string) {
+async function loadDraft(db: Db, draftId: string, req?: any) {
+  if (!isAssetAuthDisabled()) {
+    let failure: unknown;
+    try { assertRegisteredSubresourceAction('ast.draft.read'); }
+    catch (error) { failure = error; }
+    if (!failure) failure = { status: 403, code: 'ACTION_DENIED', message: 'ast.draft.read has no authorization decision binding' };
+    await auditUnregisteredSubresource(db, req, 'ast.draft.read', 'asset_draft');
+    throw failure;
+  }
   const { rows } = await db.query(`SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status
     FROM asset_drafts d JOIN asset_definition a ON a.id=d.asset_id WHERE d.id=$1`, [draftId]);
   if (!rows[0]) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'studio draft not found' };
@@ -25,7 +34,7 @@ async function reviewMap(db: Db, draftId: string) {
 }
 
 async function validateDraft(pool: Pool, req: any) {
-  const draft = await loadDraft(pool, req.params.draftId);
+  const draft = await loadDraft(pool, req.params.draftId, req);
   const content = draft.content ?? {};
   const reviews = await reviewMap(pool, draft.id);
   const documents = draft.kind === 'knowledge' ? await pool.query('SELECT count(*)::int AS count FROM knowledge_documents WHERE draft_id=$1', [draft.id]) : null;
@@ -39,7 +48,7 @@ async function validateDraft(pool: Pool, req: any) {
 }
 
 async function runDraftTest(pool: Pool, req: any) {
-  const draft = await loadDraft(pool, req.params.draftId);
+  const draft = await loadDraft(pool, req.params.draftId, req);
   if (!['tool', 'skill'].includes(draft.kind)) throw { status: 422, code: 'FIXTURE_NOT_SUPPORTED', message: 'fixed fixtures are available for Tool and Skill drafts' };
   const input = req.body?.input ?? {};
   const datasetVersion = req.body?.datasetVersion;
@@ -100,7 +109,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
   };
 
   app.get('/api/v1/studio/drafts/:draftId', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     const [validations, tests, reviews, documents, snapshots] = await Promise.all([
       pool.query('SELECT * FROM studio_validation_runs WHERE draft_id=$1 ORDER BY created_at DESC LIMIT 30', [draft.id]),
       pool.query('SELECT * FROM studio_test_runs WHERE draft_id=$1 ORDER BY created_at DESC LIMIT 30', [draft.id]),
@@ -113,7 +122,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/studio/drafts/:draftId/validate', wrap((req) => validateDraft(pool, req)));
   app.post('/api/v1/studio/drafts/:draftId/tests', wrap((req) => runDraftTest(pool, req)));
   app.put('/api/v1/studio/drafts/:draftId/reviews/:reviewKey', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     if (draft.kind !== 'ontology') throw { status: 422, code: 'REVIEW_NOT_SUPPORTED', message: 'mapping reviews belong to Ontology drafts' };
     const decision = req.body?.decision;
     if (!['pending', 'confirmed', 'rejected'].includes(decision)) throw { status: 400, code: 'REVIEW_DECISION_REQUIRED', message: 'decision must be pending, confirmed or rejected' };
@@ -146,7 +155,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/documents', wrap(async (req) => {
     const body = req.body ?? {};
-    const draft = await loadDraft(pool, body.draftId);
+    const draft = await loadDraft(pool, body.draftId, req);
     if (draft.kind !== 'knowledge') throw { status: 422, code: 'KNOWLEDGE_DRAFT_REQUIRED', message: 'documents must belong to a Knowledge draft' };
     if (!body.title || !body.sourceUri || !body.sourceGeneration || typeof body.content !== 'string' || body.content.trim().length < 20) throw { status: 400, code: 'DOCUMENT_FIELDS_REQUIRED', message: 'title/sourceUri/sourceGeneration and at least 20 characters of imported content are required' };
     const digest = digestContent({ title: body.title, sourceUri: body.sourceUri, sourceGeneration: body.sourceGeneration, content: body.content, metadata: body.metadata ?? {}, acl: body.acl ?? {} });
@@ -160,7 +169,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
     return rows[0];
   }));
   app.post('/api/v1/knowledge-studio/snapshots', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.body?.draftId);
+    const draft = await loadDraft(pool, req.body?.draftId, req);
     if (draft.kind !== 'knowledge' || req.body?.revision !== draft.revision) throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'snapshot requires the latest Knowledge draft revision' };
     const digest = contentDigest(draft.content ?? {});
     const validation = (await pool.query(`SELECT id FROM studio_validation_runs WHERE draft_id=$1 AND draft_revision=$2 AND content_digest=$3 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [draft.id, draft.revision, digest])).rows[0];

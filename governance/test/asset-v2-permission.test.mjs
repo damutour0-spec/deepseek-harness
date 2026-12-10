@@ -93,6 +93,8 @@ before(async () => {
   await runMigrations(client);
   await client.query(`INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
     VALUES ($1,'Tool','P02 Permissions','u.owner-a','tenant-a','draft','tool')`, [ASSET]);
+  await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+    ('operator','asset-version:*','ast.version.freeze',NULL,'allow')`);
   await client.end();
 
   rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 8 });

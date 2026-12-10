@@ -144,6 +144,8 @@ before(async () => {
       };
     }
   });
+  await rawPool.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+    ('operator','asset-version:*','ast.version.freeze',NULL,'allow')`);
   registerAssets(app, rawPool);
   registerV1(app, rawPool);
   registerAssetProduction(app, rawPool);
@@ -421,7 +423,7 @@ test('U-01 负向：他租户创建 share 读不到本租户版本，且不写 s
   assert.equal(grants, 0);
 });
 
-test('U-05 L1：属主与非属主改写已冻结内容都返回 409，digest 不变', async () => {
+test('U-05 L1：属主改写已冻结内容返回 409，跨租户改写 404 且不泄露，digest 不变', async () => {
   const assetId = `tool.rs1.freeze.${RUN}`;
   const created = await call('POST', '/api/v1/assets', { body: { id: assetId, kind: 'tool', name: 'Freeze lock' } });
   assert.equal(created.status, 200, JSON.stringify(created.body));
@@ -442,8 +444,9 @@ test('U-05 L1：属主与非属主改写已冻结内容都返回 409，digest �
     auth: ownerB,
     body: { version: '1.0.0', schema: { name: 'foreign-rewrite' }, deps: [], acl: {}, source: {} },
   });
-  assert.equal(foreignRewrite.status, 409, JSON.stringify(foreignRewrite.body));
-  assert.equal(foreignRewrite.body.error.code, 'ASSET_VERSION_ALREADY_EXISTS');
+  assert.equal(foreignRewrite.status, 404, JSON.stringify(foreignRewrite.body));
+  assert.equal(foreignRewrite.body.error.code, 'ASSET_NOT_FOUND');
+  assert.equal(foreignRewrite.body.error.decisionId, undefined);
 
   const after = (await rawPool.query('SELECT content_digest, schema FROM asset_version WHERE id=$1', [`${assetId}@1.0.0`])).rows[0];
   assert.equal(after.content_digest, before.content_digest);

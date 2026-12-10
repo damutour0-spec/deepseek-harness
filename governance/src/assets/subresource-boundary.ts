@@ -1,0 +1,263 @@
+/**
+ * GAPA-R1-01 / R1-02：资产子资源的租户与 ShareGrant 边界。
+ *
+ * 租户只来自已验证 Principal（`buildPrincipal`），不采用请求体或查询参数里的租户。
+ * 允许与拒绝都调用现有 `evaluateDecision`，并把同一条 Decision 写入 `authorization_decisions`。
+ * 未注册或已废弃的 Action 在求值之前失败关闭，不造成本地 guard Decision。
+ * ShareGrant 的读动作不派生写；跨租户写默认拒绝。不可见对象与不存在使用同一 404 正文。
+ */
+import type { FastifyRequest } from 'fastify';
+import { resolveAction } from '../action-registry.js';
+import { canonicalRequestHash } from '../canonical-request.js';
+import { buildPrincipal, evaluateDecision, type AuthzDecision, type AuthzPrincipal } from '../pdp.js';
+import { recordRouteDecision, type RoutePepResult } from '../pep.js';
+import { requireAssetPermission, type AssetPermissionLevel } from '../asset-permission.js';
+import { activeGrantActions, SHAREABLE_ACTIONS } from './access.js';
+import { auditAssetAllow, type AssetAuditDb } from './audit-service.js';
+import {
+  actorOf, assetError, requestIdOf, type AssetRouteError,
+} from './identity.js';
+
+type Db = AssetAuditDb & { query(text: string, values?: unknown[]): Promise<{ rows: any[] }> };
+
+export interface SubresourceAuthzInput {
+  action: string;
+  effect: 'read' | 'write';
+  resourceType: string;
+  resourceId: string;
+  routeTemplate: string;
+  pdpResource: string;
+  objectTenantId: string;
+  assetId?: string | null;
+  assetRow?: any;
+  versionId?: string | null;
+  permissionLevel: AssetPermissionLevel;
+  /** 跨租户读要精确命中的 ShareGrant 动作。不在 SHAREABLE_ACTIONS 中则不能跨租户读。 */
+  shareAction?: string | null;
+  notFoundCode: string;
+  notFoundMessage: string;
+}
+
+export function isAssetAuthDisabled(): boolean {
+  return process.env.AUTH_DISABLED === 'true';
+}
+
+/** 未注册 / 歧义 / 废弃动作失败关闭。不读对象，避免用状态差异泄露存在性。 */
+export function assertRegisteredSubresourceAction(action: string): string {
+  const resolved = resolveAction(action);
+  if (resolved.kind !== 'canonical' && resolved.kind !== 'alias') {
+    throw assetError(403, 'ACTION_NOT_REGISTERED', 'action is not registered in the canonical action registry', {
+      action: typeof action === 'string' ? action : '',
+    });
+  }
+  if (resolved.entry.status === 'deprecated') {
+    throw assetError(403, 'ACTION_DENIED', 'deprecated actions cannot authorize new calls', { action: resolved.action });
+  }
+  return resolved.action;
+}
+
+function hidden(code: string, message: string): AssetRouteError {
+  return assetError(404, code, message);
+}
+
+function denied(status: number, code: string, message: string, decisionId: string): AssetRouteError {
+  const error = assetError(status, code, message);
+  error.decisionId = decisionId;
+  return error;
+}
+
+async function persistDecision(
+  db: Db,
+  req: any,
+  principal: AuthzPrincipal,
+  decision: AuthzDecision,
+  action: string,
+  resource: string,
+): Promise<void> {
+  const result: RoutePepResult = {
+    routeId: `asset.subresource.${action}`,
+    action,
+    mode: 'enforce',
+    enforced: true,
+    resource,
+    principal,
+    decision,
+    legacy: { allowed: true, code: null, status: null },
+    diff: decision.effect === 'PERMIT' ? 'MATCH' : 'PDP_STRICTER',
+    cacheHit: false,
+    failure: null,
+  };
+  try {
+    await recordRouteDecision(db, req as FastifyRequest, result);
+  } catch {
+    throw assetError(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization decision could not be recorded');
+  }
+}
+
+async function auditOutcome(
+  db: Db,
+  req: any,
+  input: SubresourceAuthzInput,
+  decision: AuthzDecision,
+  outcome: 'SUCCEEDED' | 'DENY',
+  reasonCode: string,
+): Promise<void> {
+  const actor = actorOf(req);
+  try {
+    await auditAssetAllow(db, {
+      tenantId: input.objectTenantId,
+      action: input.action,
+      resourceType: input.resourceType,
+      resourceId: input.resourceId,
+      outcome,
+      safeReasonCode: reasonCode,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId: requestIdOf(req),
+      decisionId: decision.decisionId,
+      policyVersion: decision.policyVersion,
+      policyDigest: decision.policyDigest,
+      payload: { reasonCode, effect: decision.effect },
+    });
+  } catch {
+    throw assetError(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization audit could not be recorded');
+  }
+}
+
+/**
+ * 已注册动作的对象级边界。AUTH_DISABLED 保持既有开发放行（生产配置禁止该模式）。
+ * 调用方必须已经确认对象存在；不存在与跨租户不可见都由调用方或本函数返回同一 404 正文。
+ */
+export async function authorizeSubresource(db: Db, req: any, input: SubresourceAuthzInput): Promise<{ decisionId: string; accessSource: 'OWNER' | 'SHARE' }> {
+  if (isAssetAuthDisabled()) return { decisionId: '', accessSource: 'OWNER' };
+  const action = assertRegisteredSubresourceAction(input.action);
+  const principal = buildPrincipal(req?.auth ?? {});
+  if (!principal) throw assetError(401, 'HUMAN_IDENTITY_REQUIRED', 'an authenticated principal is required');
+  const requestHash = canonicalRequestHash({
+    method: String(req?.method ?? 'POST'),
+    routeTemplate: input.routeTemplate,
+    pathParameters: (req?.params as Record<string, unknown>) ?? {},
+    query: (req?.query as Record<string, unknown>) ?? {},
+    body: req?.body ?? null,
+  });
+  let decision: AuthzDecision;
+  try {
+    const evaluated = await evaluateDecision(db, principal, {
+      action,
+      resource: input.pdpResource,
+      requestHash,
+      selectedTenantId: principal.selectedTenantId,
+      scope: principal.selectedTenantId,
+    });
+    decision = evaluated.decision;
+  } catch {
+    throw assetError(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization policy storage is unavailable');
+  }
+  await persistDecision(db, req, principal, decision, action, input.pdpResource);
+
+  const sameTenant = principal.tenantIds.includes(input.objectTenantId);
+  if (decision.effect !== 'PERMIT') {
+    await auditOutcome(db, req, input, decision, 'DENY', decision.reasonCode);
+    if (!sameTenant) throw hidden(input.notFoundCode, input.notFoundMessage);
+    throw denied(403, 'ACTION_DENIED', 'the authorization decision denied this action', decision.decisionId);
+  }
+  if (!sameTenant) {
+    const shareable = input.effect === 'read'
+      && typeof input.shareAction === 'string'
+      && (SHAREABLE_ACTIONS as readonly string[]).includes(input.shareAction);
+    if (!shareable) {
+      await auditOutcome(db, req, input, decision, 'DENY', input.effect === 'write' ? 'CROSS_TENANT_WRITE_DENIED' : 'CROSS_TENANT_READ_DENIED');
+      throw hidden(input.notFoundCode, input.notFoundMessage);
+    }
+    const versionId = input.versionId ?? '';
+    const granted = versionId
+      ? await activeGrantActions(db, { versionId, scope: principal.tenantIds, principalId: principal.subjectId })
+      : [];
+    const shareAction = input.shareAction ?? '';
+    if (!granted.includes(shareAction)) {
+      await auditOutcome(db, req, input, decision, 'DENY', 'SHARE_GRANT_ACTION_MISMATCH');
+      throw hidden(input.notFoundCode, input.notFoundMessage);
+    }
+    await auditOutcome(db, req, input, decision, 'SUCCEEDED', 'SHARE_GRANT_EXACT_ACTION');
+    return { decisionId: decision.decisionId, accessSource: 'SHARE' };
+  }
+  if (input.assetId) {
+    try {
+      await requireAssetPermission(db, req, {
+        assetId: input.assetId,
+        versionId: input.versionId ?? null,
+        level: input.permissionLevel,
+        action,
+        resourceType: input.resourceType,
+        resourceId: input.resourceId,
+        assetRow: input.assetRow,
+      });
+    } catch (error: any) {
+      await auditOutcome(db, req, input, decision, 'DENY', error?.code ?? 'ASSET_PERMISSION_DENIED');
+      const wrapped = assetError(error?.status ?? 403, error?.code ?? 'ASSET_PERMISSION_DENIED', error?.message ?? 'asset permission denied');
+      wrapped.decisionId = decision.decisionId;
+      throw wrapped;
+    }
+  }
+  await auditOutcome(db, req, input, decision, 'SUCCEEDED', 'ASSET_SUBRESOURCE_PERMIT');
+  return { decisionId: decision.decisionId, accessSource: 'OWNER' };
+}
+
+/** 关联版本缺失与属于其他租户使用同一 404，并且调用方不得继续写入。 */
+export async function assertRelatedVersionsInTenant(db: Db, tenantId: string, versionIds: string[]): Promise<void> {
+  const ids = [...new Set(versionIds.filter((id) => typeof id === 'string' && id.trim()).map((id) => id.trim()))];
+  if (!ids.length) return;
+  const rows = (await db.query(
+    `SELECT av.id, ad.tenant_id
+       FROM asset_version av JOIN asset_definition ad ON ad.id = av.asset_id
+      WHERE av.id = ANY($1::text[])`,
+    [ids],
+  )).rows;
+  const visible = new Set(rows.filter((row) => row.tenant_id === tenantId).map((row) => row.id));
+  if (ids.some((id) => !visible.has(id))) {
+    throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+  }
+}
+
+export function relatedVersionIdsFrom(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && item.trim()) ids.push(item.trim());
+    else if (item && typeof item === 'object' && typeof (item as any).versionId === 'string') ids.push((item as any).versionId.trim());
+  }
+  return ids;
+}
+
+export function principalTenantIds(req: any): string[] | null {
+  if (isAssetAuthDisabled()) return null;
+  const principal = buildPrincipal(req?.auth ?? {});
+  if (!principal) throw assetError(401, 'HUMAN_IDENTITY_REQUIRED', 'an authenticated principal is required');
+  return principal.tenantIds;
+}
+
+/**
+ * 未注册动作没有 PDP Decision。审计只记录失败关闭，decisionId 使用 unregistered: 前缀，
+ * 不写入 authorization_decisions，也不调用本地 guard。
+ */
+export async function auditUnregisteredSubresource(db: Db, req: any, action: string, resourceType: string): Promise<void> {
+  const principal = buildPrincipal(req?.auth ?? {});
+  const actor = actorOf(req);
+  try {
+    await auditAssetAllow(db, {
+      tenantId: principal?.selectedTenantId || principal?.tenantIds[0] || 'unknown',
+      action,
+      resourceType,
+      resourceId: '*',
+      outcome: 'DENY',
+      safeReasonCode: 'ACTION_NOT_REGISTERED',
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId: requestIdOf(req),
+      decisionId: `unregistered:${action}`,
+      payload: { reasonCode: 'ACTION_NOT_REGISTERED' },
+    });
+  } catch {
+    throw assetError(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization audit could not be recorded');
+  }
+}

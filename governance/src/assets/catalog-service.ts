@@ -85,7 +85,7 @@ export async function createAssetDefinition(pool: Pool, req: any): Promise<Recor
     const inserted = await client.query(
       `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, tags, source, license, revision)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,1) RETURNING *`,
-      [body.id.trim(), body.kind.trim(), String(body.name).trim(), typeof body.owner === 'string' ? body.owner : null, tenantId, status, canonicalKind, JSON.stringify(tags), JSON.stringify(source), license],
+      [body.id.trim(), body.kind.trim(), String(body.name).trim(), typeof body.owner === 'string' ? body.owner : (process.env.AUTH_DISABLED === 'true' ? null : actor.actorId), tenantId, status, canonicalKind, JSON.stringify(tags), JSON.stringify(source), license],
     );
     await auditAssetAllow(client, {
       tenantId, action: ASSET_ACTIONS.definitionCreate, resourceType: 'asset_definition', resourceId: inserted.rows[0].id,
