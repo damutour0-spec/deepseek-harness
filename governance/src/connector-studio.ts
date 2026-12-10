@@ -161,7 +161,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
     }
 
     // Connector Studio：一个 AssetDraft 对应一个连接实体，重复调用保持幂等。
-    const draft = await loadDraft(pool, draftId);
+    const draft = await loadDraft(pool, draftId, req);
     if (String(draft.kind ?? '').toLowerCase() !== 'connector') {
       throw { status: 422, code: 'KIND_MISMATCH', message: `connector entities require a connector draft, got ${draft.kind}` };
     }

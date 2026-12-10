@@ -1,0 +1,193 @@
+# GAPA-R1-03 交付记录
+
+日期：2026-12-10。基线：主线 `f66c66fed464ee262a2fe3380d47cc0c97e9ff71`（PR #44 已合并）。
+分支：`damutour0-spec/r1-03-action-pdp`。PR：待创建后回填。
+本记录不是 M1 验收，也不把历史 PASS 当作本切片证据。**生产 NOT ADMITTED。**
+
+## 结论
+
+- **R1-03 首批最小集：已完成并达到本切片 ready。** 两个读动作已通过既有 Registry 生成路径登记；`GET /api/v1/assets/:id/drafts`、Studio 草稿读/校验/测试、`GET /api/v1/variants` 已接入现有 `authorizeSubresource` → `evaluateDecision`，
+  允许与拒绝都产生真实 Decision 并写 `authorization_decisions` + `asset_audit_event`。
+- **没有新增并行动作名单，也没有手改快照。** `governance/src/action-registry.data.ts` 由
+  `node governance/scripts/gen-action-registry-snapshot.mjs` 从 `.tasks/review/EAAGP-003/action-registry.json` 生成（188 → 190 actions）。
+- **Studio 写/评审/冻结复用已登记动作。** 评审用 `ast.draft.update`，冻结用 `ast.version.freeze`；没有新增
+  `ast.draft.validate` 等专用动作。
+- **`POST /api/v1/assets` 的显式 `owner` 不再是授权。** 认证开启时普通用户只能以自身为 owner；只有 `admin` 角色可委托他人。
+  租户仍只来自 Principal，owner 相等不替代租户或 PDP。
+- **M1 未通过。** R1-04、R1-05、ACX-B-M1 与 M2 仍按各自依赖；本 PR 不合并，由独立 Kimi QA 复核。
+
+## 已登记 Action
+
+在 canonical 源 `.tasks/review/EAAGP-003/action-registry.json` 按现有条目结构登记两个动作，随后重生成快照：
+
+| Action | domain | resource | risk | alias | status |
+| --- | --- | --- | --- | --- | --- |
+| `ast.draft.read` | ast | AssetDraft | R0 | `asset.draft.read` | active |
+| `ast.variant.read` | ast | AssetVariant | R0 | `asset.variant.read` | active |
+
+生成结果：`wrote .../governance/src/action-registry.data.ts (190 actions)`；注册表从 188 条增至 190 条，`ast.*` 从 49 条增至 51 条。
+同步更新 `.tasks/review/EAAGP-001/architecture-design-package.md` 的 `rs0-registry-citation`（`actionCount: 190`、`astActionCount: 51`），
+以保持 C-7 静态校验与注册表一致。
+
+## 实际接入路径
+
+认证开启（`AUTH_DISABLED!=='true'`）时，下列路径先由服务端 `req.auth` 构建 Principal，再调用现有
+`evaluateDecision` 取得 Decision，并把同一条 Decision 写入 `authorization_decisions`；允许和拒绝都写 `asset_audit_event`。
+`AUTH_DISABLED=true` 的开发直读行为保持不变（生产配置禁止该模式）。
+
+| 路径 | Action | 结果 |
+| --- | --- | --- |
+| `GET /api/v1/assets/:id/drafts` | `ast.draft.read` | 同租户且有 VIEW → 200 并返回草稿；无策略/无权限 → 403 带真实 `decisionId`；跨租户 → 404 `ASSET_NOT_FOUND`，与不存在正文相同。 |
+| Studio `loadDraft` / `loadDraftForUpdate`（`governance/src/studio-helpers.ts`） | `ast.draft.read` | 各 Studio 子路径的草稿加载统一先取 Decision；缺失与跨租户都是 404 `DRAFT_NOT_FOUND`。 |
+| `GET /api/v1/studio/drafts/:draftId` | `ast.draft.read` | 读草稿与校验/测试历史。 |
+| `POST /api/v1/studio/drafts/:draftId/validate` | `ast.draft.read` | 校验属于读/校验路径，按本卡要求复用读动作。 |
+| `POST /api/v1/studio/drafts/:draftId/tests` | `ast.draft.read` | 固定夹具测试属于读/校验路径。 |
+| `PUT /api/v1/studio/drafts/:draftId/reviews/:reviewKey` | `ast.draft.update` | 评审是写动作，复用已登记 `ast.draft.update`（EDIT）。 |
+| `POST /api/v1/studio/drafts/:draftId/freeze` | `ast.version.freeze` | 冻结复用已登记 `ast.version.freeze`（MAINTAIN）；授权在事务外完成，Decision/审计不随业务前置失败回滚。 |
+| `GET /api/v1/variants` | `ast.variant.read` | 同租户 → 200；列表按 Principal 租户通过 `asset_definition.tenant_id` 下推到 SQL，不返回他租户变体；无策略 → 403 带真实 `decisionId`。 |
+
+### 与既有失败关闭语义的衔接
+
+- 未注册动作仍在读取对象和 PDP 求值之前失败关闭：`assertRegisteredSubresourceAction` 返回 403 `ACTION_NOT_REGISTERED`，
+  不写 `authorization_decisions`。测试用未登记的探测动作（如 `ast.draft.validate` / `ast.variant.review`）锁定该行为。
+- PDP 不可达时，上述路径返回 503 `AUTHORIZATION_UNAVAILABLE`，且不新增 `authorization_decisions`。
+- 跨租户仍按不可见对象投影 404；拒绝在目标租户审计链写 `DENY`。
+- 认证开启后，允许与拒绝的错误响应都带回真实 Decision 的 `decisionId`（`dec_` 前缀）；不再使用本地 guard 的
+  `unregistered:<action>` 冒充 PDP Decision。
+
+## Decision / 审计证据
+
+测试在真实 PostgreSQL（embedded-postgres，全量迁移）上执行，断言的是实际表行，不是 mock：
+
+- `authorization_decisions`：
+  - `action='ast.draft.read'` 同时存在 `decision='PERMIT'` 与 `decision='DENY'`；
+  - `action='ast.variant.read'` 同时存在 `decision='PERMIT'` 与 `decision='DENY'`；
+  - `action='ast.draft.update'` 存在 `PERMIT`（评审路径）；
+  - `action='ast.version.freeze'` 存在 `PERMIT`（冻结路径；事务外授权）。
+- `asset_audit_event`：
+  - 两个读动作都有 `outcome='SUCCEEDED'` 与 `outcome='DENY'`；
+  - 跨租户读写入 `safe_reason_code='CROSS_TENANT_READ_DENIED'`；
+  - AssetPermission 拒绝写入 `safe_reason_code='ASSET_PERMISSION_DENIED'`；
+  - PDP 拒绝写入 `outcome='DENY'` 且带真实 `decision_id`。
+- 跨租户与不存在的正文逐字节相等（`assert.deepEqual`），且不含 `decisionId`。
+- 拒绝/允许不会产生新的有效业务对象：草稿、版本、`eval_status`、变体列表的断言保留。
+
+## `POST /api/v1/assets` 的 owner 收紧
+
+`governance/src/assets/catalog-service.ts` 新增 `resolveCreatedAssetOwner`：
+
+- 认证开启且正文未给 `owner`：仍写成当前 actor（创建者获得 MAINTAIN 所需的 owner 关系）；
+- 认证开启且显式 `owner`：普通用户只能写自身（`Principal.subjectId`），否则 403 `ASSET_OWNER_FORBIDDEN`；
+  `admin` 角色可按现有 MAINTAIN 语义委托给其他 owner；
+- 空白/非字符串显式 `owner`：422 `ASSET_OWNER_INVALID`；
+- `AUTH_DISABLED=true`：保留原有开发用法（显式字符串或 null）。
+
+没有发明新的委托表或新模型；租户仍由 `resolveWriteTenant` / `assetTenantScope` 从 Principal 成员集合决定，
+owner 相等不替代租户检查，也不替代 PDP。若后续需要更完整的委托规则，属于独立设计任务，不在本卡扩大。
+
+## 测试与证据
+
+### 环境
+
+本机 Windows 用户名为非 ASCII，`embedded-postgres` 的 `initdb` 在 post-bootstrap 阶段报
+`invalid byte sequence for encoding "UTF8": 0xc1 0xf5`，host 无法运行数据库测试；WSL 返回 `WSL_E_ACCESS_DENIED`。
+因此按以下隔离方式执行，不连接生产：
+
+- Docker 内 `node:24`（Node `v24.23.0`、Linux）容器，源码以 bind mount 只读语义使用；`node_modules` 使用独立 named volume；
+- 独立一次性 `postgres:16` 容器，仅用于 `task-run-artifact-u11` 的 `DATABASE_URL`；与正在运行的 B-1 lab 容器不在同一进程/数据目录，
+  未进入 B-1 网络命名空间，未执行任何生产操作；
+- 测试结束后删除的全部容器/卷均为本卡自有，名称前缀 `r103-`。
+
+### 命令与结果
+
+```sh
+# 1) 快照与注册表
+node governance/scripts/gen-action-registry-snapshot.mjs        # 190 actions
+
+# 2) 构建
+npm run build                                                    # tsc 0 error；copy-erp-assets 成功
+
+# 3) 核心切片
+node --import tsx --test test/m1-r1-tenant-subresource.test.mjs  # 13/13 pass
+
+# 4) 相关回归
+node --import tsx --test --test-concurrency=2 \
+  test/sec-action-registry.test.mjs \
+  test/u12-action-registry-alignment.test.mjs \
+  test/asset-routes-s1.test.mjs \
+  test/asset-v2-permission.test.mjs \
+  test/asset-version-lifecycle.test.mjs \
+  test/sec-pdp-idempotency.test.mjs \
+  test/asset-v2-lifecycle.test.mjs \
+  test/asset-variant-s6.test.mjs \
+  test/rs1-idempotency-route-lock.test.mjs \
+  test/require-kind-case.test.mjs \
+  test/connector-studio-draft-binding.test.mjs                  # 101/101 pass
+
+# 5) 文档/静态注册表校验
+node --import tsx --test test/rs0-contract.test.mjs test/rs3-static-guard.test.mjs \
+  test/sec-action-registry.test.mjs test/u12-action-registry-alignment.test.mjs  # 33/33 pass
+
+# 6) 全量（DATABASE_URL 指向一次性 postgres:16，仅 task-run-artifact-u11 使用）
+DATABASE_URL=postgres://mfg:mfg@127.0.0.1:5432/mfg \
+  node --import tsx --test --test-concurrency=4 test/*.test.mjs # 1754/1754/0
+```
+
+全量汇总（实测）：
+
+| 树 | 文件 | 测 | 通过 | 失败 |
+| --- | --- | ---: | ---: | ---: |
+| 基线 `f66c66f`（任务给定） | 176 | 1747 | 1747 | 0 |
+| 本 PR | 176 | 1754 | 1754 | 0 |
+
+本 PR 新增 7 个用例（`m1-r1-tenant-subresource.test.mjs` 6 → 13），全部通过；没有删除或放宽既有断言，
+没有新增失败。失败项清单为空。
+
+`git diff --check`：退出码 0；无禁止文件、无生产 env/DB/Secret/`AUTHZ_PEP_MODE`/deploy 配置改动；
+仓库根未跟踪的 `package-lock.json` 未纳入提交。
+
+### GitHub regression
+
+PR 创建后核查 GitHub Actions。若仍因计费/额度出现 0 步骤或启动失败，按“未运行”单列，不写成代码失败或通过。
+**本轮本地/容器实测结果与 GitHub regression 状态分开记录。**
+
+## 未覆盖项 / 边界
+
+- **本批未登记 ReleaseManifest 或 lifecycle 迁移动作。** 相关路径保持既有租户门，不接本批新动作。
+- **未实现 `grantId` / `revocationEpoch`**，未改 `GAPC-P0-05.SHAPE` 的 Decision 字段，未新增 canonical kind，
+  未改 `CANONICAL_ASSET_KINDS`。
+- **Studio 模块级写子路径（schema/skill/tool/ontology/knowledge/connector）** 目前随 `loadDraft` 取得
+  `ast.draft.read` 读门；它们的写专用动作绑定不在本卡首批清单内，保留为后续切片。本卡只对
+  `/api/v1/studio/drafts/:draftId/**` 的评审/冻结追加了 `ast.draft.update` / `ast.version.freeze`。
+- 未执行 RS-4/5/6、R1-04、R1-05、M2；未接 B 线在跑任务；未执行 node-agent、真实 QMS/ERP、生产部署、B-1 新 24h 观测。
+- 本卡未部署；B-1 新 24h 观测结果仍未知，本记录不据此判断生产准入。
+
+## 回滚
+
+- 停止调用新登记动作即可回滚到“未接读路径”的行为；**不得把默认拒绝改成默认允许**。
+- 误拒合法流量时向前修复策略/AssetPermission 或用普通 revert 撤回本提交；不改写历史 Decision/审计。
+- 不 force-push / rebase 已推历史；本卡不是生产发布，回滚不涉及生产配置、数据库迁移或 B-1 观测。
+
+## 后续依赖
+
+- **R1-04：** SEC 消费这些 Decision 与审计。
+- **R1-05：** 同租户允许与跨租户拒绝的联合证据（integration/lab 环境标签）。
+- **ACX-B-M1：** 包装与验收；本 PR 不替代。
+- **R1-03 完成 ≠ M1 通过；生产 NOT ADMITTED。**
+
+## 改动文件
+
+- `.tasks/review/EAAGP-003/action-registry.json`（登记 2 个 Action）
+- `.tasks/review/EAAGP-001/architecture-design-package.md`（C-7 引用块计数同步）
+- `governance/src/action-registry.data.ts`（脚本生成）
+- `governance/src/assets/identity.ts`（`ASSET_ACTIONS.draftRead` / `variantRead`）
+- `governance/src/assets/subresource-boundary.ts`（`routeTemplateOf` 稳定模板）
+- `governance/src/assets/catalog-service.ts`（owner 信任收紧）
+- `governance/src/asset-production.ts`（draft 列表读接线）
+- `governance/src/v1.ts`（variant 列表读接线 + 租户下推）
+- `governance/src/studio-helpers.ts`（`loadDraft` / `loadDraftForUpdate` 读门，错误回填 `decisionId`）
+- `governance/src/domain-studios.ts`（Studio 读/校验/测试/评审/冻结接线，错误回填 `decisionId`）
+- `governance/src/connector-studio.ts`、`knowledge-studio.ts`、`ontology-studio.ts`、`schema-studio.ts`、
+  `skill-studio.ts`、`tool-studio.ts`（`loadDraft` 调用传入 `req`）
+- `governance/test/m1-r1-tenant-subresource.test.mjs`（新增 allow+deny、跨租户、无权限、未注册、PDP 失败、owner 伪造用例）
+- `.tasks/in-progress/GAPA-R1-03/delivery.md`（本记录）

@@ -33,9 +33,12 @@ export const ASSET_ACTIONS = {
   auditRead: 'ast.audit.read',
   // EAAGP-001 S3～S8：action-registry-v2 已登记的专业动作（不新增动作、不改契约方向）。
   draftCreate: 'ast.draft.create',
+  // GAPA-R1-03：已登记读动作。认证开启时读路径必须先取得真实 Decision，不能无 Decision 读。
+  draftRead: 'ast.draft.read',
   dependencyUpdate: 'ast.dependency.update',
   dependencyReadGraph: 'ast.dependency.readgraph',
   variantCreate: 'ast.variant.create',
+  variantRead: 'ast.variant.read',
   variantUpdate: 'ast.variant.update',
   variantRebase: 'ast.variant.rebase',
   variantMaterialize: 'ast.variant.materialize',

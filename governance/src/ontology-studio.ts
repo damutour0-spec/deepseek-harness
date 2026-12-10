@@ -39,7 +39,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Object Types CRUD ====================
 
   app.get('/api/v1/ontology-studio/drafts/:draftId/object-types', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     const ontology = getOntologyContent(draft);
     return { items: ontology.objectTypes, total: ontology.objectTypes.length };
@@ -47,7 +47,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/ontology-studio/drafts/:draftId/object-types', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     if (!body.name || !body.uri || !String(body.source ?? '').trim()) throw { status: 400, code: 'OBJECT_TYPE_FIELDS_REQUIRED', message: 'name, uri and source are required' };
     if (!/^[A-Z][A-Za-z0-9]*$/.test(body.name)) throw { status: 422, code: 'INVALID_OBJECT_TYPE_NAME', message: 'object type name must be PascalCase' };
@@ -80,7 +80,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/ontology-studio/drafts/:draftId/object-types/:objectTypeId', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
 
     const ontology = getOntologyContent(draft);
@@ -94,7 +94,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/ontology-studio/drafts/:draftId/object-types/:objectTypeId', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
 
     const ontology = getOntologyContent(draft);
@@ -116,7 +116,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/ontology-studio/drafts/:draftId/object-types/:objectTypeId/properties', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     if (!body.name || !body.dataType) throw { status: 400, code: 'PROPERTY_FIELDS_REQUIRED', message: 'name and dataType are required' };
 
@@ -145,7 +145,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/ontology-studio/drafts/:draftId/object-types/:objectTypeId/properties/:propertyId', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
 
     const ontology = getOntologyContent(draft);
@@ -162,7 +162,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/ontology-studio/drafts/:draftId/object-types/:objectTypeId/properties/:propertyId', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
 
     const ontology = getOntologyContent(draft);
@@ -182,7 +182,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/ontology-studio/drafts/:draftId/object-types/:objectTypeId/relations', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     if (!body.name || !body.targetTypeId || !body.relationType) {
       throw { status: 400, code: 'RELATION_FIELDS_REQUIRED', message: 'name, targetTypeId and relationType are required' };
@@ -213,7 +213,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/ontology-studio/drafts/:draftId/object-types/:objectTypeId/relations/:relationId', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
 
     const ontology = getOntologyContent(draft);
@@ -232,7 +232,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Term Mappings ====================
 
   app.get('/api/v1/ontology-studio/drafts/:draftId/term-mappings', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     const limit = Math.min(Number((req.query as any).limit ?? 50), 200);
     const { rows } = await pool.query(
@@ -244,7 +244,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/ontology-studio/drafts/:draftId/term-mappings', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     if (!body.sourceField || !body.targetTerm) {
       throw { status: 400, code: 'MAPPING_FIELDS_REQUIRED', message: 'sourceField and targetTerm are required' };
@@ -268,7 +268,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/ontology-studio/drafts/:draftId/term-mappings/:mappingId/reviews', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     if (!['pending', 'confirmed', 'rejected'].includes(body.reviewStatus)) {
       throw { status: 400, code: 'INVALID_REVIEW_STATUS', message: 'reviewStatus must be pending, confirmed or rejected' };
@@ -286,7 +286,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/ontology-studio/drafts/:draftId/term-mappings/:mappingId', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const { rowCount } = await pool.query(
       'DELETE FROM ontology_term_mappings WHERE id = $1 AND draft_id = $2',
       [req.params.mappingId, req.params.draftId],
@@ -299,7 +299,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/ontology-studio/drafts/:draftId/import-schema-fields', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     if (!body.schemaId || !Array.isArray(body.fields)) {
       throw { status: 400, code: 'IMPORT_FIELDS_REQUIRED', message: 'schemaId and fields[] are required' };
@@ -334,7 +334,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/ontology-studio/drafts/:draftId/ai-match', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
 
     const mappings = (await pool.query(
@@ -366,7 +366,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Validation ====================
 
   app.post('/api/v1/ontology-studio/drafts/:draftId/validate', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
 
     const content = draft.content ?? {};
@@ -410,7 +410,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Relation Graph ====================
 
   app.get('/api/v1/ontology-studio/drafts/:draftId/relation-graph', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     const ontology = getOntologyContent(draft);
 
@@ -447,7 +447,7 @@ export function registerOntologyStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Statistics ====================
 
   app.get('/api/v1/ontology-studio/drafts/:draftId/statistics', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'ontology');
     const ontology = getOntologyContent(draft);
 

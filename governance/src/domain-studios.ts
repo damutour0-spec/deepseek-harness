@@ -4,28 +4,76 @@ import { createHash } from 'node:crypto';
 import { digestContent } from './compiler.js';
 import { freezeAssetVersion } from './asset-production.js';
 import { generateModelingArtifacts, mappingKey, runFixtureValidation, validateJsonSchema, validateStudioContent, type StudioContent } from './studio-validation.js';
-import { assertRegisteredSubresourceAction, auditUnregisteredSubresource, isAssetAuthDisabled } from './assets/subresource-boundary.js';
+import { authorizeSubresource, isAssetAuthDisabled, routeTemplateOf } from './assets/subresource-boundary.js';
 
 type Db = Pool | PoolClient;
 const nowId = (prefix: string) => `${prefix}.${Date.now()}.${createHash('sha256').update(`${Math.random()}`).digest('hex').slice(0, 8)}`;
 const actor = (req: any, body?: any) => process.env.AUTH_DISABLED === 'true' ? (body?.createdBy ?? body?.decidedBy ?? 'dev') : req.auth?.userId;
-const fail = (reply: any, status: number, code: string, message: string) => reply.code(status).send({ error: { code, message } });
+const fail = (reply: any, status: number, code: string, message: string, decisionId?: string) => {
+  const error: Record<string, unknown> = { code, message };
+  if (decisionId) error.decisionId = decisionId;
+  return reply.code(status).send({ error });
+};
 const contentDigest = (content: StudioContent) => digestContent({ schema: content.schema ?? null, deps: content.deps ?? [], acl: content.acl ?? {}, source: content.source ?? {} });
 const passed = (checks: Array<{ passed: boolean; warning?: boolean }>) => checks.every((item) => item.passed || item.warning);
 
 async function loadDraft(db: Db, draftId: string, req?: any) {
-  if (!isAssetAuthDisabled()) {
-    let failure: unknown;
-    try { assertRegisteredSubresourceAction('ast.draft.read'); }
-    catch (error) { failure = error; }
-    if (!failure) failure = { status: 403, code: 'ACTION_DENIED', message: 'ast.draft.read has no authorization decision binding' };
-    await auditUnregisteredSubresource(db, req, 'ast.draft.read', 'asset_draft');
-    throw failure;
-  }
-  const { rows } = await db.query(`SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status
+  // GAPA-R1-03：`/api/v1/studio/drafts/:draftId/**` 的读/校验/测试统一走已登记 ast.draft.read。
+  // 先定位草稿再取真实 Decision；跨租户与不存在使用同一 404 正文。
+  const { rows } = await db.query(`SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status, a.owner AS asset_owner
     FROM asset_drafts d JOIN asset_definition a ON a.id=d.asset_id WHERE d.id=$1`, [draftId]);
-  if (!rows[0]) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'studio draft not found' };
-  return rows[0];
+  const draft = rows[0];
+  if (!draft) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'studio draft not found' };
+  if (!isAssetAuthDisabled()) {
+    await authorizeSubresource(db, req, {
+      action: 'ast.draft.read',
+      effect: 'read',
+      resourceType: 'asset_draft',
+      resourceId: draft.id,
+      routeTemplate: routeTemplateOf(req, '/api/v1/studio/drafts/:draftId'),
+      pdpResource: `asset-draft:${draft.asset_id}`,
+      objectTenantId: draft.tenant_id,
+      assetId: draft.asset_id,
+      assetRow: {
+        id: draft.asset_id,
+        tenant_id: draft.tenant_id,
+        owner: draft.asset_owner,
+        kind: draft.kind,
+        name: draft.asset_name,
+        status: draft.asset_status,
+      },
+      permissionLevel: 'VIEW',
+      notFoundCode: 'DRAFT_NOT_FOUND',
+      notFoundMessage: 'studio draft not found',
+    });
+  }
+  return draft;
+}
+
+/** GAPA-R1-03：Studio 写/评审复用已登记 ast.draft.update，不新增专用动作。 */
+async function authorizeDraftWrite(db: Db, req: any, draft: any, routeTemplate: string): Promise<void> {
+  if (isAssetAuthDisabled()) return;
+  await authorizeSubresource(db, req, {
+    action: 'ast.draft.update',
+    effect: 'write',
+    resourceType: 'asset_draft',
+    resourceId: draft.id,
+    routeTemplate,
+    pdpResource: `asset-draft:${draft.asset_id}`,
+    objectTenantId: draft.tenant_id,
+    assetId: draft.asset_id,
+    assetRow: {
+      id: draft.asset_id,
+      tenant_id: draft.tenant_id,
+      owner: draft.asset_owner,
+      kind: draft.kind,
+      name: draft.asset_name,
+      status: draft.asset_status,
+    },
+    permissionLevel: 'EDIT',
+    notFoundCode: 'DRAFT_NOT_FOUND',
+    notFoundMessage: 'studio draft not found',
+  });
 }
 
 async function reviewMap(db: Db, draftId: string) {
@@ -105,7 +153,7 @@ async function insertDraft(client: PoolClient, input: { assetId: string; kind: s
 
 export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
   const wrap = (handler: (req: any, reply: any) => Promise<any>) => async (req: any, reply: any) => {
-    try { return await handler(req, reply); } catch (error: any) { return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error'); }
+    try { return await handler(req, reply); } catch (error: any) { return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId); }
   };
 
   app.get('/api/v1/studio/drafts/:draftId', wrap(async (req) => {
@@ -123,6 +171,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/studio/drafts/:draftId/tests', wrap((req) => runDraftTest(pool, req)));
   app.put('/api/v1/studio/drafts/:draftId/reviews/:reviewKey', wrap(async (req) => {
     const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft, '/api/v1/studio/drafts/:draftId/reviews/:reviewKey');
     if (draft.kind !== 'ontology') throw { status: 422, code: 'REVIEW_NOT_SUPPORTED', message: 'mapping reviews belong to Ontology drafts' };
     const decision = req.body?.decision;
     if (!['pending', 'confirmed', 'rejected'].includes(decision)) throw { status: 400, code: 'REVIEW_DECISION_REQUIRED', message: 'decision must be pending, confirmed or rejected' };
@@ -134,10 +183,38 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
     return rows[0];
   }));
   app.post('/api/v1/studio/drafts/:draftId/freeze', wrap(async (req) => {
+    // GAPA-R1-03：Studio 冻结复用已登记 ast.version.freeze（MAINTAIN）。授权在事务外完成，
+    // 使 Decision 与审计不随业务前置失败回滚；跨租户与不存在仍使用同一 404 正文。
+    const preload = (await pool.query(`SELECT d.id, d.asset_id, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status, a.owner AS asset_owner
+      FROM asset_drafts d JOIN asset_definition a ON a.id=d.asset_id WHERE d.id=$1`, [req.params.draftId])).rows[0];
+    if (!preload) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'studio draft not found' };
+    if (!isAssetAuthDisabled()) {
+      await authorizeSubresource(pool, req, {
+        action: 'ast.version.freeze',
+        effect: 'write',
+        resourceType: 'asset_version',
+        resourceId: preload.id,
+        routeTemplate: '/api/v1/studio/drafts/:draftId/freeze',
+        pdpResource: `asset-version:${preload.asset_id}`,
+        objectTenantId: preload.tenant_id,
+        assetId: preload.asset_id,
+        assetRow: {
+          id: preload.asset_id,
+          tenant_id: preload.tenant_id,
+          owner: preload.asset_owner,
+          kind: preload.kind,
+          name: preload.asset_name,
+          status: preload.asset_status,
+        },
+        permissionLevel: 'MAINTAIN',
+        notFoundCode: 'DRAFT_NOT_FOUND',
+        notFoundMessage: 'studio draft not found',
+      });
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const draft = (await client.query('SELECT d.*,a.kind FROM asset_drafts d JOIN asset_definition a ON a.id=d.asset_id WHERE d.id=$1 FOR UPDATE', [req.params.draftId])).rows[0];
+      const draft = (await client.query(`SELECT d.*,a.kind FROM asset_drafts d JOIN asset_definition a ON a.id=d.asset_id WHERE d.id=$1 FOR UPDATE`, [req.params.draftId])).rows[0];
       if (!draft) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'studio draft not found' };
       if (req.body?.revision !== draft.revision) throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'freeze requires the latest draft revision' };
       const digest = contentDigest(draft.content ?? {});

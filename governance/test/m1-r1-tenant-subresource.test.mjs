@@ -15,6 +15,8 @@ import { registerV1 } from '../src/v1.ts';
 import { registerAssetProduction } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
 import { registerDomainStudios } from '../src/domain-studios.ts';
+import { assertRegisteredSubresourceAction } from '../src/assets/subresource-boundary.ts';
+import { resolveAction } from '../src/action-registry.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_m1_r1_subresource_test';
@@ -31,6 +33,8 @@ let baseUrl;
 const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const readerA = { userId: 'u.reader-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const observerA = { userId: 'u.observer-a', roles: ['observer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const deniedA = { userId: 'u.denied-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const adminA = { userId: 'u.admin-a', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 
 const ASSET_A = 'asset.m1.a';
@@ -84,11 +88,13 @@ before(async () => {
     ('operator','asset-version:*','ast.version.publish',NULL,'allow'),
     ('operator','asset-version:*','ast.version.deprecate',NULL,'allow'),
     ('operator','asset-draft:*','ast.draft.create',NULL,'allow'),
+    ('operator','asset-draft:*','ast.draft.read',NULL,'allow'),
     ('operator','asset-draft:*','ast.draft.update',NULL,'allow'),
     ('operator','asset-evaluation:*','ast.evaluation.append',NULL,'allow'),
     ('operator','asset-evaluation:*','ast.evaluation.read',NULL,'allow'),
     ('operator','asset-dependency:*','ast.dependency.readgraph',NULL,'allow'),
     ('operator','asset-impact:*','ast.impact.read',NULL,'allow'),
+    ('operator','asset-variant:*','ast.variant.read',NULL,'allow'),
     ('operator','asset-variant:*','ast.variant.materialize',NULL,'allow'),
     ('operator','release-evaluation:*','rbr.evaluation.read',NULL,'allow')`);
   await client.end();
@@ -363,33 +369,26 @@ test('路径 ID、正文关联 ID、图混入与游标都不能越权', async ()
   assert.deepEqual(filtered.body.items, []);
 });
 
-test('未注册动作失败关闭，重复草稿不产生第二行', async () => {
-  const existing = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`);
-  const missing = await call('GET', '/api/v1/assets/asset.m1.missing/drafts');
-  assert.equal(existing.status, 403, JSON.stringify(existing.body));
-  assert.equal(missing.status, 403, JSON.stringify(missing.body));
-  assert.deepEqual(existing.body, missing.body);
-  assert.equal(existing.body.error.code, 'ACTION_NOT_REGISTERED');
-  assert.equal(existing.body.error.decisionId, undefined);
-
-  const studioExisting = await call('POST', '/api/v1/studio/drafts/draft.m1.a/validate', {});
-  const studioMissing = await call('POST', '/api/v1/studio/drafts/draft.m1.missing/validate', {});
-  assert.equal(studioExisting.status, 403, JSON.stringify(studioExisting.body));
-  assert.equal(studioMissing.status, 403);
-  assert.deepEqual(studioExisting.body, studioMissing.body);
-
-  const variants = await call('GET', '/api/v1/variants');
-  assert.equal(variants.status, 403, JSON.stringify(variants.body));
-  assert.equal(variants.body.error.code, 'ACTION_NOT_REGISTERED');
-
-  const unregisteredDecisions = await count(
-    `SELECT count(*)::int AS n FROM authorization_decisions WHERE action IN ('ast.draft.read','ast.variant.read')`,
+test('未注册动作仍然失败关闭，重复草稿不产生第二行', async () => {
+  // GAPA-R1-03：draft/variant 读动作已登记，不再走未注册分支；未登记动作仍必须在
+  // 对象读取与 PDP 求值之前 403 ACTION_NOT_REGISTERED，且不落 authorization_decisions。
+  assert.throws(
+    () => assertRegisteredSubresourceAction('ast.draft.validate'),
+    (error) => error.status === 403 && error.code === 'ACTION_NOT_REGISTERED',
   );
-  assert.equal(unregisteredDecisions, 0);
-  const unregisteredAudits = await count(
-    `SELECT count(*)::int AS n FROM asset_audit_event WHERE outcome='DENY' AND safe_reason_code='ACTION_NOT_REGISTERED'`,
+  assert.throws(
+    () => assertRegisteredSubresourceAction('ast.variant.review'),
+    (error) => error.status === 403 && error.code === 'ACTION_NOT_REGISTERED',
   );
-  assert.ok(unregisteredAudits >= 1);
+  for (const action of ['ast.draft.read', 'ast.variant.read']) {
+    const resolved = resolveAction(action);
+    assert.equal(resolved.kind, 'canonical', action);
+    assert.equal(resolved.entry.status, 'active', action);
+  }
+  assert.equal(
+    await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action IN ('ast.draft.validate','ast.variant.review')`),
+    0,
+  );
 
   const replay = await call('POST', `/api/v1/assets/${ASSET_A}/drafts`, {
     body: { id: 'draft.m1.a', content: { schema: { name: 'draft-2' }, deps: [], acl: {}, source: {} } },
@@ -403,4 +402,242 @@ test('未注册动作失败关闭，重复草稿不产生第二行', async () =>
   assert.equal(conflict.body.error.code, 'DRAFT_ID_REUSED');
   assert.equal(await count(`SELECT count(*)::int AS n FROM asset_drafts WHERE id='draft.m1.a'`), 1);
   assert.equal((await rawPool.query('SELECT revision FROM asset_drafts WHERE id=$1', ['draft.m1.a'])).rows[0].revision, 2);
+});
+
+// ==================== GAPA-R1-03：已登记读动作的 allow + deny 成对用例 ====================
+
+test('草稿列表读：允许与拒绝都有真实 Decision 与审计，跨租户与不存在同一 404', async () => {
+  const permitBefore = await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='PERMIT'`);
+  const denyBefore = await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='DENY'`);
+
+  const allow = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: ownerA });
+  assert.equal(allow.status, 200, JSON.stringify(allow.body));
+  assert.ok(allow.body.items.some((item) => item.id === 'draft.m1.a'));
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='PERMIT'`) > permitBefore);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.read' AND outcome='SUCCEEDED'`) >= 1);
+
+  const denied = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: observerA });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal(denied.body.error.code, 'ACTION_DENIED');
+  assert.match(denied.body.error.decisionId, /^dec_/);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='DENY'`) > denyBefore);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.read' AND outcome='DENY'`) >= 1);
+
+  await rawPool.query(
+    `INSERT INTO asset_permission (id, asset_id, version_id, tenant_id, subject_kind, subject, permission, effect, granted_by)
+     VALUES ('perm.m1.deny.view', $1, NULL, 'tenant-a', 'user', 'u.denied-a', 'VIEW', 'DENY', 'u.owner-a')`,
+    [ASSET_A],
+  );
+  const deniedByPermission = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: deniedA });
+  assert.equal(deniedByPermission.status, 403, JSON.stringify(deniedByPermission.body));
+  assert.equal(deniedByPermission.body.error.code, 'ASSET_PERMISSION_DENIED');
+  assert.match(deniedByPermission.body.error.decisionId, /^dec_/);
+
+  const foreign = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: memberB });
+  const missing = await call('GET', '/api/v1/assets/asset.m1.missing/drafts', { auth: memberB });
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
+  assert.equal(missing.status, 404, JSON.stringify(missing.body));
+  assert.deepEqual(foreign.body, missing.body);
+  assert.equal(foreign.body.error.code, 'ASSET_NOT_FOUND');
+  assert.equal(foreign.body.error.decisionId, undefined);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.read' AND safe_reason_code='CROSS_TENANT_READ_DENIED'`) >= 1);
+});
+
+test('Studio 草稿读/校验/测试：允许与拒绝都有真实 Decision 与审计，跨租户仍 404', async () => {
+  const read = await call('GET', '/api/v1/studio/drafts/draft.m1.a', { auth: ownerA });
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal(read.body.draft.id, 'draft.m1.a');
+
+  const validate = await call('POST', '/api/v1/studio/drafts/draft.m1.a/validate', { auth: ownerA, body: {} });
+  assert.equal(validate.status, 200, JSON.stringify(validate.body));
+  assert.equal(validate.body.draft_id, 'draft.m1.a');
+
+  const testRun = await call('POST', '/api/v1/studio/drafts/draft.m1.a/tests', {
+    auth: ownerA,
+    body: { input: {}, datasetVersion: 'ds.m1.studio' },
+  });
+  assert.equal(testRun.status, 200, JSON.stringify(testRun.body));
+  assert.equal(testRun.body.draft_id, 'draft.m1.a');
+
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='PERMIT'`) >= 3);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.read' AND outcome='SUCCEEDED'`) >= 3);
+
+  const denied = await call('GET', '/api/v1/studio/drafts/draft.m1.a', { auth: observerA });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal(denied.body.error.code, 'ACTION_DENIED');
+  assert.match(denied.body.error.decisionId, /^dec_/);
+
+  const foreign = await call('GET', '/api/v1/studio/drafts/draft.m1.a', { auth: memberB });
+  const missing = await call('GET', '/api/v1/studio/drafts/draft.m1.missing', { auth: memberB });
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
+  assert.equal(missing.status, 404, JSON.stringify(missing.body));
+  assert.deepEqual(foreign.body, missing.body);
+  assert.equal(foreign.body.error.code, 'DRAFT_NOT_FOUND');
+  assert.equal(foreign.body.error.decisionId, undefined);
+
+  // Studio 写/评审复用已登记 ast.draft.update：允许的 Decision 来自 PDP，业务前置再返回 422。
+  const review = await call('PUT', '/api/v1/studio/drafts/draft.m1.a/reviews/rev.m1', {
+    auth: ownerA,
+    body: { decision: 'confirmed' },
+  });
+  assert.equal(review.status, 422, JSON.stringify(review.body));
+  assert.equal(review.body.error.code, 'REVIEW_NOT_SUPPORTED');
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT'`) >= 1);
+
+  const reviewDenied = await call('PUT', '/api/v1/studio/drafts/draft.m1.a/reviews/rev.m1', {
+    auth: readerA,
+    body: { decision: 'confirmed' },
+  });
+  assert.equal(reviewDenied.status, 403, JSON.stringify(reviewDenied.body));
+  assert.equal(reviewDenied.body.error.code, 'ASSET_PERMISSION_DENIED');
+  assert.match(reviewDenied.body.error.decisionId, /^dec_/);
+
+  const reviewByObserver = await call('PUT', '/api/v1/studio/drafts/draft.m1.a/reviews/rev.m1', {
+    auth: observerA,
+    body: { decision: 'confirmed' },
+  });
+  assert.equal(reviewByObserver.status, 403, JSON.stringify(reviewByObserver.body));
+  assert.equal(reviewByObserver.body.error.code, 'ACTION_DENIED');
+});
+
+test('Studio 冻结复用 ast.version.freeze：允许/拒绝都有 Decision 与审计，且不产生版本', async () => {
+  await rawPool.query(
+    `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by)
+     VALUES ('draft.m1.freeze', $1, $2, 1, 'u.owner-a')`,
+    [ASSET_A, JSON.stringify({ schema: { name: 'freeze' }, deps: [], acl: {}, source: {} })],
+  );
+  const allow = await call('POST', '/api/v1/studio/drafts/draft.m1.freeze/freeze', {
+    auth: ownerA,
+    body: { revision: 1, version: '9.9.9' },
+  });
+  assert.equal(allow.status, 409, JSON.stringify(allow.body));
+  assert.equal(allow.body.error.code, 'STUDIO_VALIDATION_REQUIRED');
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.version.freeze' AND decision='PERMIT'`) >= 1);
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_version WHERE id='asset.m1.a@9.9.9'`), 0);
+
+  const deny = await call('POST', '/api/v1/studio/drafts/draft.m1.freeze/freeze', {
+    auth: observerA,
+    body: { revision: 1, version: '9.9.9' },
+  });
+  assert.equal(deny.status, 403, JSON.stringify(deny.body));
+  assert.equal(deny.body.error.code, 'ACTION_DENIED');
+  assert.match(deny.body.error.decisionId, /^dec_/);
+
+  const foreign = await call('POST', '/api/v1/studio/drafts/draft.m1.freeze/freeze', {
+    auth: memberB,
+    body: { revision: 1, version: '9.9.9' },
+  });
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
+  assert.equal(foreign.body.error.code, 'DRAFT_NOT_FOUND');
+  assert.equal(foreign.body.error.decisionId, undefined);
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_version WHERE id='asset.m1.a@9.9.9'`), 0);
+});
+
+test('变体列表读：允许与拒绝都有 Decision，结果按 Principal 租户下推', async () => {
+  await rawPool.query(
+    `INSERT INTO variant (id, asset_id, parent_version_id, overlay, merge_rules, applicable_scope, owner, status, kind)
+     VALUES ('var.m1.a', $1, $2, '{}', '{}', '{}', 'u.owner-a', 'draft', 'skill'),
+            ('var.m1.b', $3, $4, '{}', '{}', '{}', 'u.member-b', 'draft', 'skill')`,
+    [ASSET_A, VERSION_A, ASSET_B, VERSION_B],
+  );
+  const allow = await call('GET', '/api/v1/variants', { auth: ownerA });
+  assert.equal(allow.status, 200, JSON.stringify(allow.body));
+  const ownIds = allow.body.items.map((item) => item.id);
+  assert.ok(ownIds.includes('var.m1.a'));
+  assert.equal(ownIds.includes('var.m1.b'), false);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.variant.read' AND decision='PERMIT'`) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.variant.read' AND outcome='SUCCEEDED'`) >= 1);
+
+  const other = await call('GET', '/api/v1/variants', { auth: memberB });
+  assert.equal(other.status, 200, JSON.stringify(other.body));
+  const otherIds = other.body.items.map((item) => item.id);
+  assert.ok(otherIds.includes('var.m1.b'));
+  assert.equal(otherIds.includes('var.m1.a'), false);
+
+  const denied = await call('GET', '/api/v1/variants', { auth: observerA });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal(denied.body.error.code, 'ACTION_DENIED');
+  assert.match(denied.body.error.decisionId, /^dec_/);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.variant.read' AND decision='DENY'`) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.variant.read' AND outcome='DENY'`) >= 1);
+});
+
+test('PDP 不可达仍 503 AUTHORIZATION_UNAVAILABLE，且不产生 Decision', async () => {
+  const before = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  await rawPool.query('ALTER TABLE policy RENAME TO policy_m1_unavailable');
+  try {
+    const drafts = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`);
+    assert.equal(drafts.status, 503, JSON.stringify(drafts.body));
+    assert.equal(drafts.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+    assert.equal(drafts.body.error.decisionId, undefined);
+
+    const variants = await call('GET', '/api/v1/variants');
+    assert.equal(variants.status, 503, JSON.stringify(variants.body));
+    assert.equal(variants.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+
+    const studio = await call('GET', '/api/v1/studio/drafts/draft.m1.a');
+    assert.equal(studio.status, 503, JSON.stringify(studio.body));
+    assert.equal(studio.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+  } finally {
+    await rawPool.query('ALTER TABLE policy_m1_unavailable RENAME TO policy');
+  }
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), before);
+});
+
+test('POST /api/v1/assets 显式 owner 不能被普通用户伪造，也不能替代租户或 MAINTAIN', async () => {
+  const forged = await call('POST', '/api/v1/assets', {
+    auth: readerA,
+    body: { id: 'asset.m1.forged', kind: 'skill', name: 'Forged', canonicalKind: 'skill', owner: 'u.owner-a' },
+  });
+  assert.equal(forged.status, 403, JSON.stringify(forged.body));
+  assert.equal(forged.body.error.code, 'ASSET_OWNER_FORBIDDEN');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_definition WHERE id='asset.m1.forged'`), 0);
+
+  const self = await call('POST', '/api/v1/assets', {
+    auth: readerA,
+    body: { id: 'asset.m1.self', kind: 'skill', name: 'Self', canonicalKind: 'skill', owner: 'u.reader-a' },
+  });
+  assert.equal(self.status, 200, JSON.stringify(self.body));
+  assert.equal(self.body.owner, 'u.reader-a');
+  assert.equal(self.body.tenant_id, 'tenant-a');
+
+  const foreignTenant = await call('POST', '/api/v1/assets', {
+    auth: memberB,
+    body: { id: 'asset.m1.forged.b', kind: 'skill', name: 'Forged B', canonicalKind: 'skill', owner: 'u.owner-a' },
+  });
+  assert.equal(foreignTenant.status, 403, JSON.stringify(foreignTenant.body));
+  assert.equal(foreignTenant.body.error.code, 'ASSET_OWNER_FORBIDDEN');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_definition WHERE id='asset.m1.forged.b'`), 0);
+
+  const tenantEscape = await call('POST', '/api/v1/assets', {
+    auth: memberB,
+    body: { id: 'asset.m1.tenant-escape', kind: 'skill', name: 'Escape', canonicalKind: 'skill', tenantId: 'tenant-a', owner: 'u.member-b' },
+  });
+  assert.equal(tenantEscape.status, 403, JSON.stringify(tenantEscape.body));
+  assert.equal(tenantEscape.body.error.code, 'TENANT_ACCESS_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_definition WHERE id='asset.m1.tenant-escape'`), 0);
+
+  const delegated = await call('POST', '/api/v1/assets', {
+    auth: adminA,
+    body: { id: 'asset.m1.delegated', kind: 'skill', name: 'Delegated', canonicalKind: 'skill', owner: 'u.delegated' },
+  });
+  assert.equal(delegated.status, 200, JSON.stringify(delegated.body));
+  assert.equal(delegated.body.owner, 'u.delegated');
+  assert.equal(delegated.body.tenant_id, 'tenant-a');
+
+  const invalid = await call('POST', '/api/v1/assets', {
+    auth: readerA,
+    body: { id: 'asset.m1.invalid-owner', kind: 'skill', name: 'Invalid', canonicalKind: 'skill', owner: '   ' },
+  });
+  assert.equal(invalid.status, 422, JSON.stringify(invalid.body));
+  assert.equal(invalid.body.error.code, 'ASSET_OWNER_INVALID');
+});
+
+test('draft/variant 读动作的 Decision 与审计成对存在', async () => {
+  for (const action of ['ast.draft.read', 'ast.variant.read']) {
+    assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action=$1 AND decision='PERMIT'`, [action]) >= 1, `${action} PERMIT`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action=$1 AND decision='DENY'`, [action]) >= 1, `${action} DENY`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action=$1 AND outcome='SUCCEEDED'`, [action]) >= 1, `${action} SUCCEEDED`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action=$1 AND outcome='DENY'`, [action]) >= 1, `${action} DENY`);
+  }
 });

@@ -65,6 +65,30 @@ function resolveWriteTenant(req: any, requested: unknown, ctx: AssetRouteContext
   throw assetError(400, 'TENANT_SELECTION_REQUIRED', 'tenantId is required when the identity has multiple tenants and no default', { tenants: scope });
 }
 
+/**
+ * GAPA-R1-03：正文显式 `owner` 不是授权。
+ *
+ * - `AUTH_DISABLED=true` 保持既有开发用法（显式字符串或 null），生产配置禁止该模式。
+ * - 认证开启时，普通用户只能把 owner 写成当前 Principal；`admin` 角色按现有 MAINTAIN 语义
+ *   可以委托给其他 owner。没有新的委托模型，也不把 owner 相等当成租户或 PDP 的替代。
+ *   租户仍只来自 `resolveWriteTenant` 的 Principal 成员集合。
+ */
+function resolveCreatedAssetOwner(req: any, requested: unknown, actorId: string, ctx: AssetRouteContext, tenantId: string): string | null {
+  if (process.env.AUTH_DISABLED === 'true') {
+    return typeof requested === 'string' ? requested : null;
+  }
+  if (requested === undefined || requested === null) return actorId;
+  if (typeof requested !== 'string' || !requested.trim()) {
+    throw assetError(422, 'ASSET_OWNER_INVALID', 'owner must be a non-empty string', { field: 'owner' });
+  }
+  const owner = requested.trim();
+  if (owner === actorId) return owner;
+  const roles: unknown[] = Array.isArray(req?.auth?.roles) ? req.auth.roles : [];
+  const admin = roles.some((role) => typeof role === 'string' && role.trim().toLowerCase() === 'admin');
+  if (admin) return owner;
+  throw assetDenialError(403, 'ASSET_OWNER_FORBIDDEN', 'only an administrator may assign another owner', ctx, tenantId);
+}
+
 /** `POST /api/v1/assets`：创建 Definition（保留 tags/source/license/canonicalKind）。 */
 export async function createAssetDefinition(pool: Pool, req: any): Promise<Record<string, unknown>> {
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -79,13 +103,14 @@ export async function createAssetDefinition(pool: Pool, req: any): Promise<Recor
   const ctx: AssetRouteContext = { action: ASSET_ACTIONS.definitionCreate, resourceType: 'asset_definition', resourceId: body.id.trim() };
   const tenantId = resolveWriteTenant(req, body.tenantId, ctx);
   const actor = actorOf(req);
+  const owner = resolveCreatedAssetOwner(req, body.owner, actor.actorId, ctx, tenantId);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const inserted = await client.query(
       `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, tags, source, license, revision)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,1) RETURNING *`,
-      [body.id.trim(), body.kind.trim(), String(body.name).trim(), typeof body.owner === 'string' ? body.owner : (process.env.AUTH_DISABLED === 'true' ? null : actor.actorId), tenantId, status, canonicalKind, JSON.stringify(tags), JSON.stringify(source), license],
+      [body.id.trim(), body.kind.trim(), String(body.name).trim(), owner, tenantId, status, canonicalKind, JSON.stringify(tags), JSON.stringify(source), license],
     );
     await auditAssetAllow(client, {
       tenantId, action: ASSET_ACTIONS.definitionCreate, resourceType: 'asset_definition', resourceId: inserted.rows[0].id,

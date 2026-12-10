@@ -86,7 +86,7 @@ export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Schema Draft Content ====================
 
   app.get('/api/v1/schema-studio/drafts/:draftId/content', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'schema');
     const content = draft.content ?? {};
     return {
@@ -99,7 +99,7 @@ export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/schema-studio/drafts/:draftId/content', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'schema');
     if (!Number.isInteger(body.revision)) throw { status: 400, code: 'REVISION_REQUIRED', message: 'revision is required for optimistic locking' };
 
@@ -148,7 +148,7 @@ export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/schema-studio/drafts/:draftId/import-from-connector', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'schema');
     if (!body.connectorId || !body.connectorVersionId || !Array.isArray(body.tables)) {
       throw { status: 400, code: 'IMPORT_FIELDS_REQUIRED', message: 'connectorId, connectorVersionId and tables[] are required' };
@@ -204,7 +204,7 @@ export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/schema-studio/drafts/:draftId/import-file', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'schema');
     if (!body.format || !body.fileContent) {
       throw { status: 400, code: 'FILE_FIELDS_REQUIRED', message: 'format and fileContent are required' };
@@ -266,7 +266,7 @@ export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/schema-studio/drafts/:draftId/apply-conversion', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'schema');
     if (!body.conversionType) throw { status: 400, code: 'CONVERSION_TYPE_REQUIRED', message: 'conversionType is required' };
 
@@ -309,7 +309,7 @@ export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/schema-studio/drafts/:draftId/ai-generate', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'schema');
 
     const result = await aiGenerateSchema(pool, {
@@ -337,7 +337,7 @@ export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Schema Validation ====================
 
   app.post('/api/v1/schema-studio/drafts/:draftId/validate', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'schema');
 
     const content = draft.content ?? {};
@@ -377,7 +377,7 @@ export function registerSchemaStudio(app: FastifyInstance, pool: Pool) {
   // ==================== AI Diagnosis ====================
 
   app.post('/api/v1/schema-studio/drafts/:draftId/ai-diagnose', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'schema');
 
     const lastValidation = (await pool.query(

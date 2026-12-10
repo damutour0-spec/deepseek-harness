@@ -140,14 +140,14 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Skill Content CRUD ====================
 
   app.get('/api/v1/skill-studio/drafts/:draftId/content', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
     return getSkillContent(draft);
   }));
 
   app.put('/api/v1/skill-studio/drafts/:draftId/content', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
     if (!Number.isInteger(body.revision)) throw { status: 400, code: 'REVISION_REQUIRED', message: 'revision is required' };
 
@@ -171,7 +171,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Syntax Validation ====================
 
   app.post('/api/v1/skill-studio/drafts/:draftId/validate-syntax', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
     const skill = getSkillContent(draft);
 
@@ -190,7 +190,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/skill-studio/drafts/:draftId/ai-generate', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
 
     const result = await aiGenerateSkill(pool, {
@@ -223,7 +223,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/skill-studio/drafts/:draftId/ai-optimize', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
     const skill = getSkillContent(draft);
 
@@ -244,7 +244,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Trigger Scenarios ====================
 
   app.get('/api/v1/skill-studio/drafts/:draftId/trigger-scenarios', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const { rows } = await pool.query(
       'SELECT * FROM skill_trigger_scenarios WHERE draft_id = $1 ORDER BY created_at',
       [req.params.draftId],
@@ -254,7 +254,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/skill-studio/drafts/:draftId/trigger-scenarios', wrap(async (req) => {
     const body = req.body as any;
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     if (!body.name) throw { status: 400, code: 'SCENARIO_NAME_REQUIRED', message: 'name is required' };
 
     const { rows } = await pool.query(
@@ -298,7 +298,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Dependencies ====================
 
   app.get('/api/v1/skill-studio/drafts/:draftId/dependencies', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
     const deps = draft.content?.deps ?? [];
     return { items: deps, total: deps.length };
@@ -306,7 +306,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/skill-studio/drafts/:draftId/dependencies', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
     if (!body.versionId) throw { status: 400, code: 'VERSION_ID_REQUIRED', message: 'versionId is required' };
     if (!body.versionId.includes('@') || /@(latest|stable)$/i.test(body.versionId)) {
@@ -331,7 +331,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/skill-studio/drafts/:draftId/dependencies/:versionId', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
 
     const deps = (draft.content?.deps ?? []).filter(
@@ -350,7 +350,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Dependency Closure Check ====================
 
   app.get('/api/v1/skill-studio/drafts/:draftId/dependency-closure', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
 
     const directDeps: string[] = (draft.content?.deps ?? []).map((d: any) =>
@@ -417,7 +417,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Regression Fixtures ====================
 
   app.get('/api/v1/skill-studio/drafts/:draftId/regression-fixtures', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const limit = Math.min(Number((req.query as any).limit ?? 50), 200);
     const { rows } = await pool.query(
       'SELECT * FROM skill_regression_fixtures WHERE draft_id = $1 ORDER BY created_at DESC LIMIT $2',
@@ -428,7 +428,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/skill-studio/drafts/:draftId/regression-fixtures', wrap(async (req) => {
     const body = req.body as any;
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     if (!body.name) throw { status: 400, code: 'FIXTURE_NAME_REQUIRED', message: 'name is required' };
 
     const { rows } = await pool.query(
@@ -456,7 +456,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/skill-studio/drafts/:draftId/run-regression', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
     if (!body.fixtureId) throw { status: 400, code: 'FIXTURE_ID_REQUIRED', message: 'fixtureId is required' };
 
@@ -490,7 +490,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Mutex Rules ====================
 
   app.get('/api/v1/skill-studio/drafts/:draftId/mutex-rules', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const { rows } = await pool.query(
       'SELECT * FROM skill_mutex_rules WHERE draft_id = $1 ORDER BY created_at',
       [req.params.draftId],
@@ -500,7 +500,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/skill-studio/drafts/:draftId/mutex-rules', wrap(async (req) => {
     const body = req.body as any;
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     if (!body.targetSkillId) throw { status: 400, code: 'TARGET_SKILL_REQUIRED', message: 'targetSkillId is required' };
 
     const { rows } = await pool.query(
@@ -525,7 +525,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Validation ====================
 
   app.post('/api/v1/skill-studio/drafts/:draftId/validate', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'skill');
 
     const content = draft.content ?? {};

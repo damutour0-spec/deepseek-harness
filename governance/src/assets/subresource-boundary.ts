@@ -42,6 +42,12 @@ export function isAssetAuthDisabled(): boolean {
   return process.env.AUTH_DISABLED === 'true';
 }
 
+/** 路由模板只用于 Decision.requestHash；取不到时用调用方给出的稳定模板，不拼具体路径参数。 */
+export function routeTemplateOf(req: any, fallback: string): string {
+  const template = req?.routeOptions?.url ?? req?.routerPath;
+  return typeof template === 'string' && template.startsWith('/') ? template : fallback;
+}
+
 /** 未注册 / 歧义 / 废弃动作失败关闭。不读对象，避免用状态差异泄露存在性。 */
 export function assertRegisteredSubresourceAction(action: string): string {
   const resolved = resolveAction(action);
