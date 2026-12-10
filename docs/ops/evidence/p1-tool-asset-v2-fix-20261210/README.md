@@ -4,7 +4,7 @@
 - Task：修复 Governance `p1-tool-asset-v2` 7 项既有失败（owner 任务卡；本文件对应修复 PR）
 - 分支：`damutour0-spec/p1-tool-asset-v2-fix`（从主线 `e23276f56f7951045ef19a2e7ce817251fd1b581` 新建独立 worktree）
 - 修复提交：见本分支/PR 的 `fix(governance): align p1 tool asset v2 fixture with MCP Server subtype`
-- 状态：**PENDING_QA**（本地验证完成；独立 Kimi QA 通过前，不把 `docs/ops/integration-acceptance-20261210.md` §6.4 改为 CLOSED）
+- 状态：**QA CONDITIONAL PASS（2026-12-10，复核对象 `ac27415`）**；唯一放行条件（本文档 §7 的 CI 表述）已在本提交修正，`docs/ops/integration-acceptance-20261210.md` §6.4 同步更新为 CLOSED。QA 报告：`C:/Users/刘国良/AppData/Local/Temp/p1-tool-asset-v2-pr43-qa-report-20261210.md`。
 
 ## 1. 根因
 
@@ -111,8 +111,8 @@ POST /api/v1/assets
 
 ## 7. 未覆盖 / NOT RUN
 
-- 独立 Kimi QA：**PENDING**（本 PR 交付后由独立 QA 复核；通过后才把 §6.4 改为 CLOSED）。
-- GitHub regression/CI：**NOT RUN**（本卡未触发，不写成通过，也不写成代码失败；以本地全量证据为准）。
+- 独立 Kimi QA：**CONDITIONAL PASS（2026-12-10，复核对象 `ac27415`）**；唯一放行条件（本文档 §7 的 CI 表述）已在本提交修正。QA 报告：`C:/Users/刘国良/AppData/Local/Temp/p1-tool-asset-v2-pr43-qa-report-20261210.md`。
+- GitHub regression/CI：**已触发两次；两次均在 0 步骤执行下被标记 FAILURE，原因是 GitHub 账户计费/额度限制；这不是代码测试失败，也不是 CI 通过。** PR #43 head `ac27415` 关联两次 `regression`：run `48538175324`（push 事件，2026-12-10T11:42:57Z）与 run `48538237007`（pull_request 事件，2026-12-10T11:43:19Z）；两次 job 的 `steps` 均为 0，annotation 为 “The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings”。功能回归以 §4 的独立 WSL 全量实测为准；CI 状态单列，不与功能通过混写。
 - `node-agent` `test/process-tree.test.mjs:56`（`TC-RUN-09` 进程树）既有 1 项失败：**不在本卡范围**，
   未运行/未修复；若根 `npm run test:core` 因其失败，应如实说明，不能宣称整个仓库全绿。
 - 真实 QMS Adapter / 真实 ERP 联调：**NOT RUN**（本测试为 mock fixture；真实环境验收另立）。
