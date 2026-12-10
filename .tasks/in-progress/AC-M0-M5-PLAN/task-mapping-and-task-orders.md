@@ -113,7 +113,7 @@
 
 ### 被引用 REQ 的反向索引
 
-下表只列本批已经引用的 REQ。同一 REQ 可以对应多项任务。`docs/requirements/` 里没有出现在下表的条目，不从目录删除，也不算本批任务的 UNMAPPED。`ACX-REQ-MAP-01` 的交付包含一份未引用清单，理由是「不在本批 M0–M5 范围」或「与冻结基线冲突因而不采用」。未引用清单待 Human 接受，本 PR 不改需求目录。
+下表只列本批已经引用的 REQ。同一 REQ 可以对应多项任务。依据里点名、但不作为映射目标的条目也列在这里，并写明非映射目标。`docs/requirements/` 里没有出现在下表的条目，不从目录删除，也不算本批任务的 UNMAPPED。`ACX-REQ-MAP-01` 的交付包含一份未引用清单，理由是「不在本批 M0–M5 范围」或「与冻结基线冲突因而不采用」。未引用清单待 Human 接受，本 PR 不改需求目录。
 
 | Req | 本批任务 |
 |---|---|
@@ -149,6 +149,7 @@
 | REQ-UI-001 | GAPA-R5-02 |
 | REQ-UI-007 | GAPA-R5-02；GAPC-P2-01 |
 | REQ-EVA-001 | GAPC-P1-02。不采用其中 L3 等于业务价值的句子 |
+| REQ-EVA-006 | GAPC-P1-01 依据中提及，非映射目标。该条是人工反馈，不是 CONFIRMED |
 | REQ-EVA-008 | GAPC-P1-03 |
 | REQ-NFR-001 | GAPA-R3-01；ACX-A-REL-01、REL-02、REL-03；ACX-B-M2 |
 | REQ-NFR-005 | 仅 GAPA-R5-01 的告警部分，经 EX-R5-ALERT |
