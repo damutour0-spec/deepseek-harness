@@ -166,7 +166,7 @@ test('S3 Connector：秘密原文与密钥形状请求被拒；跨租户 404 + �
 
   const crossTenant = await call('GET', '/api/v1/connectors/conn.s3.a/details', { auth: memberB });
   assert.equal(crossTenant.status, 404, JSON.stringify(crossTenant.body));
-  assert.ok(crossTenant.body.error.decisionId);
+  assert.equal(crossTenant.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
   const denial = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.asset.read' AND outcome='DENY' AND resource_type='connector' AND tenant_id='tenant-a' ORDER BY occurred_at DESC LIMIT 1",
   )).rows[0];

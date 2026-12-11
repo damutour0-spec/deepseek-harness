@@ -317,5 +317,5 @@ test('S4 历史不可覆盖：重复验证得到不同 validationId、相同 pat
 
   const denied = await call('GET', `/api/v1/validations/${encode(first.validationId)}`, { auth: memberB });
   assert.equal(denied.status, 404, JSON.stringify(denied.body));
-  assert.ok(denied.body.error.decisionId);
+  assert.equal(denied.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
 });

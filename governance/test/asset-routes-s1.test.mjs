@@ -3,7 +3,7 @@
 // 覆盖：
 //   1) 目录 canonicalKind/q/tags/owner/status 服务端筛选、稳定游标、tenant scope；
 //   2) POST 保留 tags/source/license/canonicalKind；PATCH revision 乐观锁 + canonical 六段键幂等；
-//   3) 版本列表/详情：同租户读原文，跨租户 404 且写拒绝审计（decisionId 证据）；
+//   3) 版本列表/详情：同租户读原文，跨租户 404 且写拒绝审计（隐藏 404 不投影 decisionId）；
 //   4) ShareGrant：动作/期限校验、共享后可见、撤权下一请求立即拒绝、逻辑撤销保留审计；
 //   5) 审计读取：auditor 可读且租户隔离，非 auditor 403；
 //   6) P0-1：只扩展 /api/v1/*，不注册无前缀 /assets 同名族；legacy + canonical 同进程不冲突。
@@ -222,7 +222,8 @@ test('S1 写入：POST 保留元数据；PATCH revision 乐观锁与 canonical �
 
   const foreign = await call('PATCH', '/api/v1/assets/asset.a.new', { auth: memberB, body: { revision: 2, name: 'Hijack' } });
   assert.equal(foreign.status, 404, 'cross-tenant update must not reveal existence');
-  assert.ok(foreign.body.error.decisionId);
+  assert.equal(foreign.body.error.decisionId, undefined, 'hidden 404 must not project the local guard decision id');
+  assert.doesNotMatch(JSON.stringify(foreign.body), /dec_/);
   const deniedAudit = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.definition.update' AND outcome='DENY' AND resource_id='asset.a.new' ORDER BY occurred_at DESC LIMIT 1",
   )).rows[0];
@@ -254,7 +255,8 @@ test('S1 版本：同租户读原文；跨租户 404 并写拒绝审计', async 
   const foreignVersion = await call('GET', `/api/v1/asset-versions/${encode('asset.a.skill@1.0.0')}`, { auth: memberB });
   assert.equal(foreignVersion.status, 404);
   assert.equal(foreignVersion.body.error.code, 'ASSET_VERSION_NOT_FOUND');
-  assert.ok(foreignVersion.body.error.decisionId);
+  assert.equal(foreignVersion.body.error.decisionId, undefined);
+  assert.doesNotMatch(JSON.stringify(foreignVersion.body), /dec_/);
   const versionDeny = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.version.read' AND outcome='DENY' AND resource_id=$1 ORDER BY occurred_at DESC LIMIT 1",
     ['asset.a.skill@1.0.0'],
@@ -264,12 +266,70 @@ test('S1 版本：同租户读原文；跨租户 404 并写拒绝审计', async 
 
   const foreignAsset = await call('GET', '/api/v1/assets/asset.a.skill', { auth: memberB });
   assert.equal(foreignAsset.status, 404);
-  assert.ok(foreignAsset.body.error.decisionId);
+  assert.equal(foreignAsset.body.error.decisionId, undefined);
+  assert.doesNotMatch(JSON.stringify(foreignAsset.body), /dec_/);
 
   const references = await call('GET', `/api/v1/asset-versions/${encode('asset.a.skill@1.0.0')}/references`, { auth: ownerA });
   assert.equal(references.status, 200);
   assert.deepEqual(references.body.references, []);
   assert.deepEqual(references.body.rolePackages, []);
+});
+
+test('S1 隐藏 404：跨租户与不存在同形、不投影 decisionId，服务端审计保留守卫 Decision', async () => {
+  const withoutRequestId = (res) => {
+    assert.ok(res.body?.error?.requestId, 'every asset error body must carry requestId');
+    const { requestId, ...fields } = res.body.error;
+    return fields;
+  };
+  const assertHidden404 = (res) => {
+    assert.equal(res.status, 404, JSON.stringify(res.body));
+    assert.deepEqual(Object.keys(res.body.error), ['code', 'message', 'requestId'], JSON.stringify(res.body));
+    assert.equal(res.body.error.decisionId, undefined);
+    assert.doesNotMatch(JSON.stringify(res.body), /dec_/, JSON.stringify(res.body));
+  };
+
+  // 1) 资产详情：跨租户（对象存在但不可见）与不存在必须逐字段一致（requestId 除外）。
+  const foreign = await call('GET', '/api/v1/assets/asset.a.skill', { auth: memberB });
+  const missing = await call('GET', '/api/v1/assets/asset.a.missing', { auth: memberB });
+  const missingAgain = await call('GET', '/api/v1/assets/asset.a.missing', { auth: memberB });
+  const foreignAgain = await call('GET', '/api/v1/assets/asset.a.skill', { auth: memberB });
+  for (const res of [foreign, missing, missingAgain, foreignAgain]) assertHidden404(res);
+  assert.deepEqual(withoutRequestId(foreign), withoutRequestId(missing));
+  assert.deepEqual(withoutRequestId(foreign), withoutRequestId(foreignAgain), 'repeat must not flip the side channel');
+  assert.deepEqual(withoutRequestId(missing), withoutRequestId(missingAgain));
+  assert.equal(foreign.body.error.code, 'ASSET_NOT_FOUND');
+
+  // 2) 版本详情同样不泄露：跨租户 404 与不存在 404 同形。
+  const foreignVersion = await call('GET', `/api/v1/asset-versions/${encode('asset.a.skill@1.0.0')}`, { auth: memberB });
+  const missingVersion = await call('GET', `/api/v1/asset-versions/${encode('asset.a.skill@9.9.9')}`, { auth: memberB });
+  for (const res of [foreignVersion, missingVersion]) assertHidden404(res);
+  assert.deepEqual(withoutRequestId(foreignVersion), withoutRequestId(missingVersion));
+  assert.equal(foreignVersion.body.error.code, 'ASSET_VERSION_NOT_FOUND');
+
+  // 3) 服务端拒绝审计仍保留本地守卫 Decision，供对账；不存在的对象不产生拒绝审计。
+  const assetDeny = (await rawPool.query(
+    "SELECT * FROM asset_audit_event WHERE action='ast.asset.read' AND outcome='DENY' AND resource_id='asset.a.skill' AND tenant_id='tenant-a' ORDER BY occurred_at DESC, sequence DESC LIMIT 1",
+  )).rows[0];
+  assert.ok(assetDeny, 'cross-tenant asset detail denial must be audited server-side');
+  assert.match(assetDeny.decision_id, /^dec_local_/);
+  const versionDeny = (await rawPool.query(
+    "SELECT * FROM asset_audit_event WHERE action='ast.version.read' AND outcome='DENY' AND resource_id=$1 AND tenant_id='tenant-a' ORDER BY occurred_at DESC, sequence DESC LIMIT 1",
+    ['asset.a.skill@1.0.0'],
+  )).rows[0];
+  assert.ok(versionDeny, 'cross-tenant version detail denial must be audited server-side');
+  assert.match(versionDeny.decision_id, /^dec_local_/);
+  const missingAudits = (await rawPool.query(
+    "SELECT count(*)::int AS n FROM asset_audit_event WHERE resource_id IN ($1,$2) AND outcome='DENY'",
+    ['asset.a.missing', 'asset.a.skill@9.9.9'],
+  )).rows[0].n;
+  assert.equal(missingAudits, 0, 'nonexistent objects must not create denial audit rows');
+
+  // 4) 同租户允许与非隐藏 403 的 Decision ID 语义不回退。
+  const allowed = await call('GET', '/api/v1/assets/asset.a.skill', { auth: ownerA });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  const explicit403 = await call('GET', '/api/v1/assets?tenantId=tenant-b', { auth: ownerA });
+  assert.equal(explicit403.status, 403);
+  assert.match(explicit403.body.error.decisionId, /^dec_local_/, 'non-hidden 403 must keep its local guard decision id');
 });
 
 test('S1 共享：动作/期限校验、共享后可见、撤权下一请求立即拒绝', async () => {

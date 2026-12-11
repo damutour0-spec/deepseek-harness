@@ -275,7 +275,7 @@ test('P0-2 租户隔离：跨租户读/写一律 404 且写拒绝审计，不产
   const write = await grant({ subjectKind: 'user', subject: 'u.member-b', permission: 'MAINTAIN' }, memberB);
   assert.equal(write.status, 404, JSON.stringify(write.body));
   assert.equal(write.body.error.code, 'ASSET_NOT_FOUND');
-  assert.ok(write.body.error.decisionId);
+  assert.equal(write.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
   assert.equal((await rawPool.query('SELECT count(*)::int AS n FROM asset_permission')).rows[0].n, before);
   const deny = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.permission.grant' AND outcome='DENY' AND tenant_id='tenant-a' ORDER BY occurred_at DESC LIMIT 1",

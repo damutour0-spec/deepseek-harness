@@ -224,18 +224,19 @@ test('非空假 approvalId 被拒绝，版本与发布事实都不变', async ()
   const res = await transition(versionId, { to: 'APPROVED', approvalId: 'apr.not.a.real.approval' });
   assert.equal(res.statusCode, 404, res.body);
   assert.equal(res.json().error.code, 'APPROVAL_NOT_FOUND');
-  assert.ok(res.json().error.decisionId);
+  assert.equal(res.json().error.decisionId, undefined, 'hidden 404 must not project a decision id');
   const after = await versionRow(versionId);
   assert.deepEqual(after, before);
   assert.equal(await eventCount(versionId, 'APPROVED'), 0);
-  const deny = (await authzRows(pool, 'approval:apr.not.a.real.approval')).find((row) => row.allowed === false);
-  assert.ok(deny);
-  assert.equal(deny.scope.dataScope.decisionId, res.json().error.decisionId);
   const assetDeny = (await pool.query(
     "SELECT decision_id FROM asset_audit_event WHERE resource_id=$1 AND outcome='DENY' AND safe_reason_code='APPROVAL_NOT_FOUND'",
     [versionId],
   )).rows[0];
-  assert.equal(assetDeny.decision_id, res.json().error.decisionId);
+  assert.ok(assetDeny, 'denial audit must be written server-side');
+  assert.match(assetDeny.decision_id, /^dec_/);
+  const deny = (await authzRows(pool, 'approval:apr.not.a.real.approval')).find((row) => row.allowed === false);
+  assert.ok(deny);
+  assert.equal(deny.scope.dataScope.decisionId, assetDeny.decision_id);
 });
 
 test('匹配的四眼审批可以消费一次，审批通过不等于 Release 已存在', async () => {
