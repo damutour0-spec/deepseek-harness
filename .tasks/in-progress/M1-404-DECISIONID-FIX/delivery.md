@@ -2,6 +2,8 @@
 
 日期：2026-12-11。基线：`090f6468e907941c873610d2304b490d5f77e879`
 （`origin/feat/eaagp001-ontology-skill`）。分支：`damutour0-spec/m1-404-decisionid-fix`。
+PR：[#53](https://github.com/damutour0-spec/deepseek-harness/pull/53)，base `feat/eaagp001-ontology-skill`。
+实现提交：`60d70ab`（交付记录最终提交见 PR HEAD）。
 本记录不是 M1 验收，不把本修复等同 M1 通过；本 PR 不合并。
 
 ## 结论
