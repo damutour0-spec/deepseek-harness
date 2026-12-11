@@ -32,7 +32,7 @@
 | policy apply（`ba4b2dd8…`）/ 二次 apply | **PASS**（id=18，target=1；二次 `idempotent no-op`） |
 | Phase B V4 / V6 / V7 | **PASS**（200 items=[]；403 `NODE_IDENTITY_MISMATCH`；403 `SHR_RESOURCE_NOT_REGISTERED`） |
 | 节点 N1–N7 / `T_switch` | **PASS**（N6 `07:31:29.55Z`；`T_switch` `07:31:33Z`；15s 轮询建立；legacy 停止；节点证据 `node/` 见 §10.1.1） |
-| 24h 观测（O1–O8） | **已起算**（`T_switch` 后基线全绿：O1=0、O2=31、O3=15.03s、O4=0、O5=0、O6 仅预期主体、O7 gap 15.06s、O8 未变） |
+| 24h 观测（O1–O8） | **PASS**（24h 完成，见 §11.3；O1=0、O2=5,777/严格 5,762、O3 max 15.650s、O4=0/0、O5=0、O6 仅预期主体、O7 gap 15.346s/16.564s、O8 未变） |
 | `AUTHZ_PEP_MODE` / `MARKET_*` / 准入 | **未动**（unset / 0 / 未做） |
 
 ---
@@ -356,6 +356,32 @@ docker exec deploy-postgres-1 psql -X -A -t -U mfg -d mfg_governance \
   -c "SELECT count(*) FROM authorization_decisions WHERE environment->>'routeId'='mkt.session.list' AND decided_at >= '$T'"   # 期望 0
 ```
 
+### 11.3 24h 结果（2026-12-11 封版）
+
+> 本节为 24h 观测结束后的归档补记（2026-12-11，只读复算）；完整报告见 [b-1-24h-acceptance-20261211.md](b-1-24h-acceptance-20261211.md)。观测期间**未部署、未改配置、未改数据库状态、未切 `AUTHZ_PEP_MODE`**。
+
+| 项 | 值 |
+|---|---|
+| 窗口 | `2026-12-10T07:31:33Z` → **`2026-12-11T07:31:33Z`**（严格 24h，未拼接） |
+| 封版摘要 | **`hourly/H24-final-summary-20261211T0735Z.txt`**（采集 `07:35Z`） |
+| 小时快照 | `hourly/H01-20261210T0835Z.txt` … `hourly/H23-20261211T0635Z.txt`，**23/23 PASS**（health 200、legacy 0、PERMIT 39–40/10min） |
+| 容器 / 镜像 | running、**restart 0**、`sha256:a038a1f5…a3c2`（24h 内未变） |
+
+| # | 24h 实测（`T_switch` 起算） | 判定 |
+|---|---|---|
+| O1 新路由 DENY | **0** | PASS |
+| O2 新路由 PERMIT | **5,777**（封版摘要口径；≈240.7/h）；严格 `[T,T+24h)` 复算 **5,762**；整点小时最低 **239/h**，无连续 <200/h | PASS |
+| O3 PERMIT max lag | **15.650s**（无 >60s、无 >300s） | PASS |
+| O4 5xx / 503 | **0 / 0**（`docker logs` 24h 195,849 行；`"statusCode":5`=0、`"statusCode":503`=0） | PASS |
+| O5 legacy `mkt.session.list` | **0** 新行 | PASS |
+| O6 主体 / 租户 | 仅 **`node.win.1 / node / tenant-a`** | PASS |
+| O7 心跳 / RIT | node **8,637** / instance **8,637**，全 `PERMIT`；max gap **15.346s / 16.564s**；RIT **52** 次全 `PERMIT`；非 PERMIT **0**；`TENANT_MISMATCH` **0** | PASS |
+| O8 开关 / 运行态 | `AUTHZ_PEP_MODE=<unset>`；`RUNTIME_IDENTITY_MODE=enforce`；env `b64e2353…` / compose `e9bb19f5…` 未变；health **200**；migrations **70**；policy 总数 **2**、**target=1** | PASS |
+
+> **O2 口径差异（如实登记）**：封版摘要 `PERMIT=5777` 的查询为 `decided_at >= T_switch`（无上界），采集时点 `07:35Z`，含 `07:31:33Z→07:35Z` 约 3.5 分钟的 **15** 条轮询；严格 24h 窗口复算为 **5,762**，逐小时合计亦为 `119 + 240×20 + 239×3 + 126 = 5,762`。两者均远超阈值，**不改变 PASS**；正式引用精确 24h 值时以 **5,762** 为准，`5,777` 保留为封版摘要原值。
+
+**24h 结论（技术）**：**B-1 24h PASS**——O1–O8 全达标，新路由稳定 ≈15s 轮询、legacy 归零、无 5xx、无心跳断档、开关与基线未漂移。**边界不变**：C 类（请求质量）**N/A**（无业务流量，N/A ≠ PASS）；**AC7-08/09 待 QA/SEC 正式签**（本文件不代签）；**AC8 生产回滚未演练**；`AUTHZ_PEP_MODE` 仍 unset、`MARKET_*` 未开；**生产准入 `NOT ADMITTED`**。
+
 ---
 
 ## 12. 偏差与发现
@@ -381,7 +407,7 @@ docker exec deploy-postgres-1 psql -X -A -t -U mfg -d mfg_governance \
 ## 13. NOT RUN（明确未执行，不得写成 PASS）
 
 - V8（生产无 service 证书；由 LAB 覆盖）
-- 24h 完整观测：**已起算（`T_switch=2026-12-10T07:31:33Z`），结果待 24h 后另附**（本文件只登记基线，不写“24h PASS”）
+- 24h 完整观测：**已完成**（`T_switch=2026-12-10T07:31:33Z` → `2026-12-11T07:31:33Z`；结果见 §11.3 与 [24h 验收报告](b-1-24h-acceptance-20261211.md)，技术 **PASS**；C 类 N/A、AC7-08/09 与 AC8 仍 NOT RUN/待签）
 - `AUTHZ_PEP_MODE` 设置、PEP enforce、D1-3、准入（**明确不做**）
 - 生产 R1/R2/R3（未触发；本窗口节点切换成功、policy 保留、镜像不回滚）
 - 节点原始 txt / `resident.log` 30 行原文 / `REPORT` 完整路径：**未归档**（Human 转达转写，原始留在 `node.win.1`）；W-6 的"实际任务名"仍未回传（见 §10.4）
