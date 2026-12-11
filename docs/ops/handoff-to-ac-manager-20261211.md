@@ -15,7 +15,7 @@
 | C1 enforce | `RUNTIME_IDENTITY_MODE=enforce`；`AUTHZ_PEP_MODE` **unset** |
 | AC7-08/09 | **CONDITIONAL**；C1 运行时负向生产 NOT RUN；AC7-09 B-1 路由 N/A |
 | AC8 | 计划 PREPARED；生产演练 **NOT RUN** |
-| 证书轮换 | **APPROVED（条件）/ 执行中**；窗口 `CERT-ROT-20261211-01`；RIT bump 1→2 |
+| 证书轮换 | **APPROVED（条件）/ PREPARED**；窗口 **2026-12-12 14:00–15:30**；ID `CERT-ROT-20261212-01`；节点心跳恢复为开窗前置；未执行 |
 | 准入 | **NOT ADMITTED** |
 
 ## 2. A/C 线已关闭项（不要重复）
