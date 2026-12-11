@@ -1,7 +1,8 @@
 # GAPA-R1-05 交付记录（真实集成验证）
 
 日期：2026-12-11。基线 commit：`8c6eac4cf89e920d83a81682480b3ce223364823`（PR #47 已合并）。
-分支：`damutour0-spec/r1-05-m1-gate`。性质：**VERIFICATION / INTEGRATION**，不是产品开发。
+分支：`damutour0-spec/r1-05-m1-gate`。PR：[#48](https://github.com/damutour0-spec/deepseek-harness/pull/48)，base `feat/eaagp001-ontology-skill`，不合并。
+验证记录提交：`f7e646f`（本 PR HEAD 以 PR #48 为准）。性质：**VERIFICATION / INTEGRATION**，不是产品开发。
 Requirement：REQ-SEC-002（同租户允许与跨租户拒绝都要证明）。本记录**不是** S4 场景验收，也不是生产准入。
 **M1 结论：BLOCKED；生产 NOT ADMITTED。** 逐项见 [`m1-joint-gate.md`](./m1-joint-gate.md)。
 
@@ -96,7 +97,8 @@ M1 仍为 **BLOCKED**，不是本次集成用例失败导致产品写坏，而�
 - `ACX-B-M1.SEQUENCE` / `ACX-B-M1.VERIFY` 的独立验收签署：本记录提供可复核证据，但仓库内没有这两张子任务的独立 Task Completion/QA 记录；等待 Kimi 独立复核。
 - 跨租户**消费路径**的“审批 tenant 与资产 tenant 不同”：资产路由在消费前先按对象租户投影 404，无法构造“同资产不同审批租户”的合法入口；本次用“错误 Tenant 请求 403 + 服务跨租户创建 403 + 审批行 tenant 绑定”覆盖。
 - 真正删除/吊销已消费审批的反向记录：不在 R1-04/R1-05 范围。
-- GitHub regression：见下。B-1 新 24h 观测、AC7/AC8、真实 QMS/ERP、生产部署：均不在本任务。
+- GitHub regression：本 PR #48 的 push `48707318168`（job `149721666346`）与 pull_request `48707349092`（job `149721771221`）均为 steps=0、runner 空，2 秒即 failure；注解指向账户付款/额度。单列为 **NOT RUN**，不写成代码失败或通过。
+- B-1 新 24h 观测、AC7/AC8、真实 QMS/ERP、生产部署：不在本任务。
 
 ## 命令与原始结果
 

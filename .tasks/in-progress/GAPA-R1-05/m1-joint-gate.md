@@ -117,7 +117,7 @@ v53/v58 种子的 `ontology/tool/knowledge/skill/context/mcp-server` 类型 `lif
 ### 6.6 独立验收与 CI
 
 - `ACX-B-M1.SEQUENCE`、`ACX-B-M1.VERIFY` 只有本任务提供的证据，没有独立 Task Completion / 独立 QA 签署；Kimi QA/见证复核待做。
-- GitHub regression：与本任务实现无关的既有 run 仍是 steps=0（账户付款/额度），单列为 **NOT RUN**，不写成代码失败或通过。
+- GitHub regression：本 PR #48 的 push `48707318168`（job `149721666346`）与 pull_request `48707349092`（job `149721771221`）均为 steps=0、runner 空，2 秒 failure，属账户付款/额度而非代码失败；单列为 **NOT RUN**，不写成代码失败或通过。
 - B-1 新 24h 观测、AC7/AC8、真实 QMS/ERP、生产部署：不在本任务。
 
 ## 7. 门判定
