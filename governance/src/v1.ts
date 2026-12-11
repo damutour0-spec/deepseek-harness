@@ -19,6 +19,12 @@ import {
   authorizeSubresource, isAssetAuthDisabled, principalTenantIds, relatedVersionIdsFrom,
 } from './assets/subresource-boundary.js';
 import {
+  PACKAGE_RELEASE_TRANSITION_ACTION,
+  approveGuardedPackageRelease,
+  isPackageReleaseAuthDisabled,
+  transitionGuardedPackageRelease,
+} from './package-release-auth.js';
+import {
   ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE,
   buildOntologyDependencyManifest,
   buildToolOnlyDependencyManifest,
@@ -608,35 +614,37 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
 
   const wrap = (handler: (req: any, reply: any) => Promise<any>) => async (req: any, reply: any) => {
     try { return await handler(req, reply); }
-    catch (e: any) { return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error'); }
+    catch (e: any) { return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error', e.decisionId); }
   };
 
-  // approve：状态、签名、审批人与 Outbox 在同一数据库事务中提交。
+  // approve：隔离开发保持原事务。正式路径消费 SEC 审批，并与签名、状态、Outbox 同一事务提交。
   app.post('/api/v1/package-releases/:id/approve', wrap(async (req) => {
-    const approvedBy = process.env.AUTH_DISABLED === 'true' ? 'dev' : req.auth?.userId;
-    if (!approvedBy) throw { status: 401, code: 'AUTHENTICATED_APPROVER_REQUIRED', message: 'server-side authenticated identity is required' };
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const current = await client.query('SELECT id, artifact_id, content_digest FROM package_release WHERE id=$1 FOR UPDATE', [req.params.id]);
-      if (!current.rows[0]) throw { status: 404, code: 'RELEASE_NOT_FOUND', message: 'release not found' };
-      const evaluationRunId = await assertArtifactApprovedEvaluation(client, current.rows[0].artifact_id, current.rows[0].content_digest);
-      const signed = signPackageRelease(current.rows[0]);
-      const rel = await transitionRelease(req.params.id, 'APPROVED', client);
-      const upd = await client.query(
-        `UPDATE package_release SET approved_by=$2, approved_at=now(), signed_at=now(), evaluation_run_id=$6,
-         signature=$3, signature_algorithm=$4, signature_key_id=$5 WHERE id=$1 RETURNING *`,
-        [rel.id, approvedBy, signed.signature, signed.algorithm, signed.keyId, evaluationRunId],
-      );
-      await enqueueOutbox(client, 'release', upd.rows[0].id, 'releases.approved', upd.rows[0]);
-      await client.query('COMMIT');
-      return upd.rows[0];
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
+    if (isPackageReleaseAuthDisabled()) {
+      const approvedBy = 'dev';
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const current = await client.query('SELECT id, artifact_id, content_digest FROM package_release WHERE id=$1 FOR UPDATE', [req.params.id]);
+        if (!current.rows[0]) throw { status: 404, code: 'RELEASE_NOT_FOUND', message: 'release not found' };
+        const evaluationRunId = await assertArtifactApprovedEvaluation(client, current.rows[0].artifact_id, current.rows[0].content_digest);
+        const signed = signPackageRelease(current.rows[0]);
+        const rel = await transitionRelease(req.params.id, 'APPROVED', client);
+        const upd = await client.query(
+          `UPDATE package_release SET approved_by=$2, approved_at=now(), signed_at=now(), evaluation_run_id=$6,
+           signature=$3, signature_algorithm=$4, signature_key_id=$5 WHERE id=$1 RETURNING *`,
+          [rel.id, approvedBy, signed.signature, signed.algorithm, signed.keyId, evaluationRunId],
+        );
+        await enqueueOutbox(client, 'release', upd.rows[0].id, 'releases.approved', upd.rows[0]);
+        await client.query('COMMIT');
+        return upd.rows[0];
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
     }
+    return approveGuardedPackageRelease(pool, req, transitionRelease);
   }));
 
   // 公钥只用于带外分发与审计；节点必须预置信任，不能在下载 Release 时动态信任新钥。
@@ -646,23 +654,39 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   });
 
   app.post('/api/v1/package-releases/:id/reject', wrap(async (req) => {
-    const approvedBy = process.env.AUTH_DISABLED === 'true' ? 'dev' : req.auth?.userId;
-    if (!approvedBy) throw { status: 401, code: 'AUTHENTICATED_APPROVER_REQUIRED', message: 'server-side authenticated identity is required' };
-    const rel = await transitionRelease(req.params.id, 'REJECTED');
-    const upd = await pool.query(
-      'UPDATE package_release SET approved_by=$2, approved_at=now() WHERE id=$1 RETURNING *',
-      [rel.id, approvedBy],
-    );
-    return upd.rows[0];
+    if (isPackageReleaseAuthDisabled()) {
+      const rel = await transitionRelease(req.params.id, 'REJECTED');
+      const upd = await pool.query(
+        'UPDATE package_release SET approved_by=$2, approved_at=now() WHERE id=$1 RETURNING *',
+        [rel.id, 'dev'],
+      );
+      return upd.rows[0];
+    }
+    return transitionGuardedPackageRelease(pool, req, {
+      to: 'REJECTED',
+      action: PACKAGE_RELEASE_TRANSITION_ACTION.reject,
+      routeTemplate: '/api/v1/package-releases/:id/reject',
+      transition: transitionRelease,
+      mutate: async (client, row, authz) => {
+        const upd = await client.query(
+          'UPDATE package_release SET approved_by=$2, approved_at=now() WHERE id=$1 RETURNING *',
+          [row.id, authz.actorId],
+        );
+        return upd.rows[0];
+      },
+    });
   }));
 
-  app.post('/api/v1/package-releases/:id/canary', wrap((req) => transitionRelease(req.params.id, 'CANARY')));
-  app.post('/api/v1/package-releases/:id/online-evaluate', wrap((req) => transitionRelease(req.params.id, 'ONLINE_EVALUATING')));
-  app.post('/api/v1/package-releases/:id/rollout', wrap((req) => transitionRelease(req.params.id, 'ROLLOUT')));
-  app.post('/api/v1/package-releases/:id/activate', wrap((req) => transitionRelease(req.params.id, 'ACTIVE')));
-  app.post('/api/v1/package-releases/:id/pause', wrap((req) => transitionRelease(req.params.id, 'PAUSED')));
-  app.post('/api/v1/package-releases/:id/resume', wrap((req) => transitionRelease(req.params.id, 'RESUME')));
-  app.post('/api/v1/package-releases/:id/supersede', wrap((req) => transitionRelease(req.params.id, 'SUPERSEDED')));
+  const guarded = (to: string, action: string | null, routeTemplate: string) => wrap((req) => transitionGuardedPackageRelease(pool, req, {
+    to, action, routeTemplate, transition: transitionRelease,
+  }));
+  app.post('/api/v1/package-releases/:id/canary', guarded('CANARY', PACKAGE_RELEASE_TRANSITION_ACTION.canary, '/api/v1/package-releases/:id/canary'));
+  app.post('/api/v1/package-releases/:id/online-evaluate', guarded('ONLINE_EVALUATING', null, '/api/v1/package-releases/:id/online-evaluate'));
+  app.post('/api/v1/package-releases/:id/rollout', guarded('ROLLOUT', PACKAGE_RELEASE_TRANSITION_ACTION.rollout, '/api/v1/package-releases/:id/rollout'));
+  app.post('/api/v1/package-releases/:id/activate', guarded('ACTIVE', null, '/api/v1/package-releases/:id/activate'));
+  app.post('/api/v1/package-releases/:id/pause', guarded('PAUSED', PACKAGE_RELEASE_TRANSITION_ACTION.pause, '/api/v1/package-releases/:id/pause'));
+  app.post('/api/v1/package-releases/:id/resume', guarded('RESUME', PACKAGE_RELEASE_TRANSITION_ACTION.resume, '/api/v1/package-releases/:id/resume'));
+  app.post('/api/v1/package-releases/:id/supersede', guarded('SUPERSEDED', null, '/api/v1/package-releases/:id/supersede'));
 
   app.get('/api/v1/package-releases', async (req) => list(pool, 'package_release', req, null));
   app.get('/api/v1/package-releases/:id', async (req, reply) => {
