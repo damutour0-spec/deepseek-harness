@@ -11,7 +11,7 @@
 - 数据来源：治理面**只读** SQL（`authorization_decisions`、`runtime_audit_event`、`node`、`policy`、`schema_migrations`）、`docker logs` 只读 grep、`healthz` 探活；**未部署、未改配置、未改数据库状态、未切 `AUTHZ_PEP_MODE`**
 - 报告性质：**技术观测验收**（Ops 汇总 + 只读复算）；**不替代** QA/SEC 具名签核，**不构成生产准入**
 
-> **结论：B-1 24h 观测（技术）PASS。** O1–O8 全部达标。`AUTHZ_PEP_MODE` 仍 unset、`MARKET_*` 未开、C 类业务流量 N/A、AC7-08/09 待 QA/SEC 正式签、AC8 生产回滚未演练、**生产准入 `NOT ADMITTED`**。
+> **结论：B-1 24h 观测（技术）PASS。** O1–O8 全部达标。`AUTHZ_PEP_MODE` 仍 unset、`MARKET_*` 未开、C 类业务流量 N/A、AC7-08/09（B-1 侧）经 QA+SEC 代理复核判 **CONDITIONAL**（[签认](b-1-ac7-ac8-signoff-20261211.md)）、AC8 生产回滚计划已出但**生产演练 `NOT RUN`**、**生产准入 `NOT ADMITTED`**。
 
 ---
 
@@ -21,8 +21,8 @@
 |---|---|---|
 | **B-1 24h 稳定性（技术）** | **PASS** | O1–O8 全达标；窗口连续、未拼接 |
 | C 类（请求质量） | **N/A** | 24h 内无业务工具调用/业务会话，分子分母为空；**N/A ≠ PASS** |
-| AC7-08/09（生产负向矩阵） | **待 QA/SEC 正式签** | 本报告只登记技术观测，**不代签**；LAB 14/14 不等于生产验收 |
-| AC8（生产回滚演练） | **未演练（NOT RUN）** | 本窗口未触发回滚，也无回滚演练 |
+| AC7-08/09（B-1 侧） | **CONDITIONAL（代理复核）** | 见 [签认](b-1-ac7-ac8-signoff-20261211.md)：B-1 路由生产负向 4/4 符合；C1 运行时身份负向仅 LAB 14/14、生产 `NOT RUN`；AC7-09 在 B-1 路由 **N/A ≠ PASS**；具名 QA/SEC 待补 |
+| AC8（生产回滚） | **计划 PREPARED / 演练 `NOT RUN`** | [签认与计划](b-1-ac7-ac8-signoff-20261211.md) 给出 R1–R4 触发/耗时/验证/证据/责任人；生产未演练，LAB 机械证据不等于生产 |
 | 生产准入 | **`NOT ADMITTED`** | `AUTHZ_PEP_MODE=enforce`、具名 QA/SEC 签核、AC7/AC8 仍是独立门禁 |
 
 ---
@@ -154,8 +154,8 @@
 | 项 | 状态 | 说明 |
 |---|---|---|
 | **C 类（请求质量）** | **N/A** | 24h 内无业务工具调用/业务会话，各比率分子分母为空；**N/A ≠ PASS**，不得据此关闭 C 类门禁 |
-| **AC7-08/09（生产负向矩阵）** | **待 QA/SEC 正式签** | 本报告仅登记 24h 技术观测；生产负向矩阵与具名签核由 QA/SEC 独立完成，**本文件不代签** |
-| **AC8（生产回滚演练）** | **未演练（NOT RUN）** | 本窗口未触发回滚；生产回滚演练仍是独立缺口 |
+| **AC7-08/09（B-1 侧）** | **CONDITIONAL（代理复核）** | 见 [签认](b-1-ac7-ac8-signoff-20261211.md)：B-1 路由生产负向 4/4 与边界回归 2/2 符合；C1 运行时身份负向仅 LAB 14/14、生产 `NOT RUN`；AC7-09 在 B-1 路由 `N/A`；具名 QA/SEC 未签 |
+| **AC8（生产回滚）** | **计划 PREPARED / 演练 `NOT RUN`** | 本窗口未触发回滚；R1–R4 计划见 [签认](b-1-ac7-ac8-signoff-20261211.md) §4；生产演练仍是独立缺口 |
 | **`AUTHZ_PEP_MODE=enforce`** | **未切** | 仍为 unset；PEP enforce/D1-3 不在本窗口范围 |
 | **`MARKET_*`** | **未开** | `.env.prod` 计数 0 |
 | **生产准入** | **`NOT ADMITTED`** | 24h 观测完成 ≠ 准入；需 enforce、AC7/AC8、QA/SEC 具名签核等独立门禁 |
@@ -168,8 +168,8 @@
 
 - `AUTHZ_PEP_MODE` 设置、PEP enforce、D1-3 生产启用
 - C 类请求质量（生产业务流量、LAB 夹具之外的百分比指标）
-- AC7-08/09 生产负向矩阵与 QA/SEC 具名签核
-- AC8 生产回滚演练
+- AC7-08/09 的 **C1 运行时身份剩余负向（生产）** 与 QA/SEC 具名签核（B-1 路由侧已由代理复核判 `CONDITIONAL`，见 [签认](b-1-ac7-ac8-signoff-20261211.md)）
+- AC8 生产回滚演练（计划已出，`NOT RUN`；见 [签认](b-1-ac7-ac8-signoff-20261211.md) §4）
 - 生产准入（`NOT ADMITTED`）
 - 节点重注册 / 证书轮换 / policy 变更（24h 内均未发生）
 
@@ -206,6 +206,7 @@ docker logs --since "$T" --until "$END" deploy-governance-1 2>&1 | grep -c '"sta
 
 - 本报告：`docs/ops/b-1-24h-acceptance-20261211.md`
 - 窗口执行证据（§11.3 引用本报告）：[b-1-deployment-evidence-20261210b.md](b-1-deployment-evidence-20261210b.md)
+- AC7-08/09（B-1 侧）签认与 AC8 生产回滚计划：[b-1-ac7-ac8-signoff-20261211.md](b-1-ac7-ac8-signoff-20261211.md)
 - 部署包：[b-1-deploy-package.md](b-1-deploy-package.md)
 - 节点侧一页卡：[b-1-node-side-ops-card.md](b-1-node-side-ops-card.md)
 
@@ -217,8 +218,8 @@ docker logs --since "$T" --until "$END" deploy-governance-1 2>&1 | grep -c '"sta
 B-1 24h 观测（T_switch=2026-12-10T07:31:33Z → 2026-12-11T07:31:33Z）
 技术结论：PASS（O1–O8 全达标）
 C 类：N/A（不得写成 PASS）
-AC7-08/09：待 QA/SEC 正式签核
-AC8：生产回滚未演练（NOT RUN）
+AC7-08/09（B-1 侧）：CONDITIONAL（QA+SEC 代理复核；见 b-1-ac7-ac8-signoff-20261211.md；剩余生产负向 NOT RUN）
+AC8：计划 PREPARED；生产回滚演练 NOT RUN
 生产准入：NOT ADMITTED
 
 Ops（汇总/复算）：刘国良（00002018）  签名：__________________  时间：____________（CST）
@@ -226,3 +227,19 @@ QA（独立复算/签核）：________________  签名：__________________  时
 SEC（书面结论）：____________________  签名：__________________  时间：____________（CST）
 Human（最终业务验收）：______________  签名：__________________  时间：____________（CST）
 ```
+
+---
+
+## 9. 后续状态（2026-12-11）：AC7 签认与 AC8 计划
+
+本报告归档后，QA+SEC 代理复核（只读/文档）出具了 [AC7-08/09（B-1 侧）签认与 AC8 生产回滚计划](b-1-ac7-ac8-signoff-20261211.md)。状态更新如下，**不改变本报告任何技术数值与边界**：
+
+| 项 | 本报告归档时 | 2026-12-11 更新 |
+|---|---|---|
+| AC7-08/09（B-1 侧） | 待 QA/SEC 正式签 | **`CONDITIONAL`（代理）**：B-1 路由生产负向 4/4 + 边界回归 2/2 符合；C1 运行时身份负向仅 LAB 14/14、生产 `NOT RUN`；AC7-09 在 B-1 路由 `N/A`（≠ PASS） |
+| AC8 | 未演练（NOT RUN） | **计划 `PREPARED`**（R1–R4：触发/耗时目标/验证/证据/责任人）；**生产演练仍 `NOT RUN`** |
+| QA/SEC 具名签署 | 待签（E-6） | **仍待签**（E-6 不适用准入）；代理结论不替代 |
+| C 类（请求质量） | N/A | **仍 `N/A`（≠ PASS）** |
+| 生产准入 | `NOT ADMITTED` | **仍 `NOT ADMITTED`** |
+
+> 24h 的 O1–O8 / H01–H23 / `PERMIT=5,762`（封版 5,777）数值不变；AC7/AC8 的判定边界以 [签认文档](b-1-ac7-ac8-signoff-20261211.md) 为准。

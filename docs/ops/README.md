@@ -6,6 +6,13 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-11
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-11 | [b-1-ac7-ac8-signoff-20261211.md](b-1-ac7-ac8-signoff-20261211.md) | **B-1 AC7-08/09（B-1 侧）签认 + AC8 生产回滚计划：`CONDITIONAL` / `PREPARED`** — 只读复核 O1–O8、5,762/5,777 口径、H01–H23、health/policy/AUTHZ；B-1 路由生产负向 V3/V5/V6/V7 **4/4** + V9 双分支 **2/2** 符合；C1 运行时身份负向仅 **LAB 14/14**（本次独立复跑 15/15 tests、0 `KNOWN_GAP`）、生产 `NOT RUN`；**AC7-09 在 B-1 路由 `N/A`（≠ PASS）**；F1–F3 已入 `R` 并回归；AC8 R1–R4 触发/耗时目标/验证/证据/责任人（目标为拟定值）；**生产演练 `NOT RUN`**；C 类 `N/A ≠ PASS`；E-6 具名 QA/SEC 未签；**准入 `NOT ADMITTED`** |
+| 2026-12-11 | [b-1-24h-acceptance-20261211.md](b-1-24h-acceptance-20261211.md) | **B-1 24h 观测验收（技术 PASS，准入 NOT ADMITTED）** — `T_switch=2026-12-10T07:31:33Z` → `2026-12-11T07:31:33Z`（连续 24h，未拼接）；O1–O8 全达标（O2 封版 5,777 / 严格 5,762、O3 15.650s、O4 0/0、O5 0、O7 心跳 8,637×2、O8 未变）；H01–H23 全 PASS；C 类 **N/A（≠ PASS）**；AC7-08/09 与 AC8 状态见签认文档；窗口证据 [b-1-deployment-evidence-20261210b.md](b-1-deployment-evidence-20261210b.md) |
+
 ## Post-P1：2026-12-09
 
 | 日期 | 文档 | 内容 |
