@@ -95,7 +95,9 @@ before(async () => {
     VALUES ($1,'Tool','P02 Permissions','u.owner-a','tenant-a','draft','tool')`, [ASSET]);
   await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
     ('operator','asset-version:*','ast.version.freeze',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.read',NULL,'allow'),
     ('operator','asset-version:*','ast.version.deprecate',NULL,'allow'),
+    ('admin','asset-version:*','ast.version.read',NULL,'allow'),
     ('admin','asset-version:*','ast.version.deprecate',NULL,'allow')`);
   await client.end();
 
