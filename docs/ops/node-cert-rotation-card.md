@@ -1,8 +1,8 @@
 # 节点侧 Ops 一页卡：`node.win.1` 客户端证书轮换
 
-> **窗口：2026-12-11（周五）现在（CST）｜ `CERT-ROT-20261211-01` ｜ 状态：`IN PROGRESS`（G0 治理面只读预检已做；节点心跳 stale、CSR 未到，**未签发/未切换**）**
+> **窗口：2026-12-12（周六）14:00–15:30 CST ｜ `CERT-ROT-20261212-01` ｜ 状态：`PREPARED / NOT RUN`**
 >
-> 本卡**仍未执行**任何签发/切换/替换/RIT bump。Owner 已于 2026-12-11 决定 **B：提前执行**，原 9 项条件全部保留（仅窗口时点提前，见[执行确认单](node-cert-rotation-confirmation-20261212.md)）；任何一步不符期望 → 按 §7/§8 停止/回滚，不“跳过验证”。
+> 本卡**未执行**任何签发/切换/替换/RIT bump；2026-12-11 晚亦未执行。Owner 最终决定 **A：窗口保持 2026-12-12 14:00–15:30 CST**，原 9 项条件全部保留（见[执行确认单](node-cert-rotation-confirmation-20261212.md)）；窗口前须先由刘国良在 **12-12 13:45 CST 前**恢复节点心跳，否则 S0。任何一步不符期望 → 按 §7/§8 停止/回滚，不“跳过验证”。
 > 配套方案（步骤编号 P0–P7、R1–R3 原文）：[`node-cert-rotation-plan.md`](node-cert-rotation-plan.md)（§6 执行、§7 回滚）。
 
 ## 0. 红线与边界
@@ -29,7 +29,7 @@
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$WINDOW = 'CERT-ROT-20261211-01'
+$WINDOW = 'CERT-ROT-20261212-01'
 $E  = "C:\eaagp\evidence\$WINDOW"
 $R  = "C:\eaagp\secrets\$WINDOW"
 $BK = "C:\eaagp\backups\$WINDOW"
@@ -110,7 +110,7 @@ icacls "$R\node.win.1.new.key" /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5
 ## 5. 治理面 CA 签发（`cocomao@10.0.6.185`，sudo；P2）
 
 ```bash
-W='CERT-ROT-20261211-01'; GW=/opt/eaagp/evidence/$W
+W='CERT-ROT-20261212-01'; GW=/opt/eaagp/evidence/$W
 sudo install -d -m 700 -o root -g root "$GW" "$GW/from-node" "$GW/new"
 sudo cp -p /path/to/node.win.1.new.csr "$GW/new/node.win.1.new.csr"   # 受控通道送入
 sudo openssl req -in "$GW/new/node.win.1.new.csr" -noout -verify -subject
@@ -188,7 +188,7 @@ Remove-Item $TOKEN_FILE -Force
 ADMIN_JWT='<同一管理员 short token>'
 curl -sS -X POST https://eaagp.lcetron.com:4433/api/v1/runtime/identity/revoke \
   -H "Authorization: Bearer $ADMIN_JWT" -H "content-type: application/json" \
-  -d '{"nodeId":"node.win.1","tenantId":"tenant-a","reason":"cert-rotation-CERT-ROT-20261211-01"}'
+  -d '{"nodeId":"node.win.1","tenantId":"tenant-a","reason":"cert-rotation-CERT-ROT-20261212-01"}'
 # 期望 {"nodeId":"node.win.1","revocationEpoch":2,"revoked":true}
 ```
 
@@ -339,7 +339,7 @@ r.end();
 ## 11. 签署（窗口时填写，不代签）
 
 ```text
-Window: CERT-ROT-20261211-01
+Window: CERT-ROT-20261212-01
 Old: serial=44D0…7064 fp=C3:2B:…:CE:6A notAfter=2036-11-16
 New: serial=________ fp=________ notAfter=________
 CA: Platform CA fp=02:C7:…:01:60  srl sha256 before/after=________
@@ -351,4 +351,4 @@ Rollback: NONE | R1 | R2 | R3
 节点操作人/见证人/CA 操作人/回滚负责人: ________ / ________ / ________ / ________
 ```
 
-**本文结束。状态：`IN PROGRESS`；窗口 `CERT-ROT-20261211-01`（2026-12-11 现在，CST）；签发待节点 CSR 到位、且 G0 节点心跳恢复后由 root 执行。**
+**本文结束。状态：`PREPARED / NOT RUN`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST）；前置：12-12 13:45 前恢复节点心跳并重做 G0；窗口内由治理面操作员 sudo 签发。**
