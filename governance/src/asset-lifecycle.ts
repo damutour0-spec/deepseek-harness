@@ -31,8 +31,9 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { digestContent } from './compiler.js';
 import { auditAssetAllow, assetRouteHandler } from './assets/audit-service.js';
-import { actorOf, assetDenialError, assetError, requestIdOf } from './assets/identity.js';
+import { actorOf, assetDenialError, assetError, localGuardDecision, requestIdOf } from './assets/identity.js';
 import { ASSET_V2_ACTIONS, requireAssetPermission } from './asset-permission.js';
+import { consumeApprovalForAssetRelease, isApprovalError } from './sec-approvals.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -234,6 +235,9 @@ export interface LifecycleTransitionRecord {
   contentDigest?: string | null;
   idempotencyKey: string;
   safeReasonCode?: string;
+  decisionId?: string | null;
+  policyVersion?: string | null;
+  policyDigest?: string | null;
 }
 
 /**
@@ -337,6 +341,11 @@ export async function recordLifecycleEvent(
     payload,
     payloadHash: digestContent(payload),
     classification: 'internal',
+    ...(input.decisionId ? {
+      decisionId: input.decisionId,
+      policyVersion: input.policyVersion ?? undefined,
+      policyDigest: input.policyDigest ?? undefined,
+    } : {}),
   });
   return { event: inserted, replayed: false };
 }
@@ -381,10 +390,76 @@ function normalizeTarget(value: unknown): VersionLifecycleTarget {
   return value.trim().toUpperCase() as VersionLifecycleTarget;
 }
 
-async function requiresApproval(db: Db, assetTypeCode: unknown): Promise<boolean> {
+export async function assetTypeRequiresApproval(db: Db, assetTypeCode: unknown): Promise<boolean> {
   if (!isNonEmptyString(assetTypeCode)) return false;
   const row = (await db.query('SELECT lifecycle_policy FROM asset_type WHERE code=$1', [assetTypeCode.trim()])).rows[0];
   return row?.lifecycle_policy?.requiresApproval === true;
+}
+
+function callerTenants(req: any): string[] | 'ANY' {
+  if (process.env.AUTH_DISABLED === 'true') return 'ANY';
+  const raw = req?.auth?.tenantIds;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0).map((item: string) => item.trim());
+}
+
+/**
+ * 在调用方事务内消费 SEC 审批。失败抛出带拒绝审计素材的资产错误，消费写入随事务回滚。
+ * Decision 标识沿用本地守卫的既有算法，不新造 PDP Decision，也不伪造审批人。
+ */
+async function consumeControlledApproval(
+  client: Db,
+  pool: Pool,
+  req: any,
+  input: {
+    approvalId: string;
+    tenantId: string;
+    action: string;
+    versionId: string;
+    digest: string;
+    approverId?: string | null;
+    allowReason: string;
+  },
+): Promise<{ decisionId: string; policyVersion: string; policyDigest: string }> {
+  const requestId = requestIdOf(req);
+  const actor = actorOf(req);
+  const guard = localGuardDecision({
+    action: input.action, resourceId: input.versionId, requestId, reasonCode: input.allowReason,
+  });
+  try {
+    await consumeApprovalForAssetRelease(client as any, {
+      principalId: actor.actorId,
+      tenantIds: callerTenants(req),
+      requestId,
+      auditPool: pool,
+    }, {
+      approvalId: input.approvalId,
+      tenantId: input.tenantId,
+      action: input.action,
+      resource: input.versionId,
+      assetVersionId: input.versionId,
+      digest: input.digest,
+      approverId: input.approverId ?? null,
+      decisionId: guard.decisionId,
+      denyDecisionId: (reasonCode) => localGuardDecision({
+        action: input.action, resourceId: input.versionId, requestId, reasonCode,
+      }).decisionId,
+    });
+    return guard;
+  } catch (error) {
+    if (!isApprovalError(error)) throw error;
+    const denied = localGuardDecision({
+      action: input.action, resourceId: input.versionId, requestId, reasonCode: error.code,
+    });
+    const wrapped = assetDenialError(error.status, error.code, error.message, {
+      action: input.action, resourceType: 'asset_version', resourceId: input.versionId,
+    }, input.tenantId);
+    wrapped.decisionId = denied.decisionId;
+    if (error.details && typeof error.details === 'object' && !Array.isArray(error.details)) {
+      wrapped.details = error.details as Record<string, unknown>;
+    }
+    throw wrapped;
+  }
 }
 
 /** GET /api/v1/asset-versions/:versionId/lifecycle —— 状态投影 + 事件历史（需要 VIEW）。 */
@@ -446,6 +521,11 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
     throw assetError(422, 'ASSET_LIFECYCLE_REASON_INVALID', 'reason must be a string');
   }
   const approvalId = isNonEmptyString(body.approvalId) ? body.approvalId.trim() : null;
+  let approverId: string | null = null;
+  if (body.approverId !== undefined && body.approverId !== null) {
+    if (!isNonEmptyString(body.approverId)) throw assetError(422, 'ASSET_APPROVER_ID_INVALID', 'approverId must be a non-empty string', { field: 'approverId' });
+    approverId = body.approverId.trim();
+  }
 
   if (target === 'APPROVED' && !approvalId) {
     throw assetError(422, LIFECYCLE_APPROVAL_ID_REQUIRED_CODE, 'APPROVED requires the SEC approvalId bound to this version', { field: 'approvalId' });
@@ -458,8 +538,10 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
       throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'a passed evaluation for this exact asset digest is required before EVALUATED/PUBLISHED');
     }
   }
-  if (target === 'PUBLISHED' && (await requiresApproval(pool, ctx.version.asset_type_code ?? assetRow?.asset_type_code))) {
-    if (!approvalId) throw assetError(409, LIFECYCLE_APPROVAL_REQUIRED_CODE, 'this asset type requires an approval before PUBLISHED', { field: 'approvalId' });
+  const publishNeedsApproval = target === 'PUBLISHED'
+    && await assetTypeRequiresApproval(pool, ctx.version.asset_type_code ?? assetRow?.asset_type_code);
+  if (publishNeedsApproval && !approvalId) {
+    throw assetError(409, LIFECYCLE_APPROVAL_REQUIRED_CODE, 'this asset type requires an approval before PUBLISHED', { field: 'approvalId' });
   }
 
   const effective = deriveLifecycleState(ctx.version, ctx.definition);
@@ -497,6 +579,27 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
         };
       }
     }
+    const mustConsume = target === 'APPROVED' || (
+      target === 'PUBLISHED' && await assetTypeRequiresApproval(client, locked.asset_type_code ?? assetRow?.asset_type_code)
+    );
+    let guard: { decisionId: string; policyVersion: string; policyDigest: string } | null = null;
+    if (mustConsume) {
+      if (!approvalId) {
+        throw assetError(target === 'APPROVED' ? 422 : 409, target === 'APPROVED' ? LIFECYCLE_APPROVAL_ID_REQUIRED_CODE : LIFECYCLE_APPROVAL_REQUIRED_CODE, 'a real SEC approval is required', { field: 'approvalId' });
+      }
+      if (!isNonEmptyString(locked.content_digest)) {
+        throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'the asset version has no content digest to bind to the approval');
+      }
+      guard = await consumeControlledApproval(client, pool, req, {
+        approvalId,
+        tenantId,
+        action: ASSET_LIFECYCLE_AUDIT_ACTIONS[target],
+        versionId,
+        digest: locked.content_digest,
+        approverId,
+        allowReason: `ASSET_VERSION_${target}`,
+      });
+    }
     const written = await recordLifecycleEvent(client, {
       assetId: locked.asset_id,
       versionId,
@@ -511,6 +614,9 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
       contentDigest: locked.content_digest ?? null,
       idempotencyKey,
       safeReasonCode: `ASSET_VERSION_${target}`,
+      decisionId: guard?.decisionId ?? null,
+      policyVersion: guard?.policyVersion ?? null,
+      policyDigest: guard?.policyDigest ?? null,
     });
     const fresh = (await client.query('SELECT * FROM asset_version WHERE id=$1', [versionId])).rows[0];
     const events = (await client.query(
@@ -523,6 +629,98 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
     };
   });
   return result;
+}
+
+/**
+ * 类型要求审批的既有发布路由：先消费 SEC 审批，再写现有 PUBLISHED 投影。
+ * 消费失败时事务回滚，不留下 current_version / APPROVED / PUBLISHED 事实。
+ * 不创建第二套 Release。审批已通过（SEC APPROVED）本身不是 Release。
+ */
+export async function publishConsumingApproval(
+  pool: Pool,
+  req: any,
+  input: { versionId: string; approvalId: string; approverId?: string | null; evaluationRunId?: string | null },
+): Promise<Record<string, unknown>> {
+  if (!isNonEmptyString(input.approvalId)) {
+    throw assetError(409, LIFECYCLE_APPROVAL_REQUIRED_CODE, 'this asset type requires an approval before publish', { field: 'approvalId' });
+  }
+  if (input.approverId !== undefined && input.approverId !== null && !isNonEmptyString(input.approverId)) {
+    throw assetError(422, 'ASSET_APPROVER_ID_INVALID', 'approverId must be a non-empty string', { field: 'approverId' });
+  }
+  const approvalId = input.approvalId.trim();
+  const approverId = isNonEmptyString(input.approverId) ? input.approverId.trim() : null;
+  return withTransaction(pool, async (client) => {
+    const locked = (await client.query('SELECT * FROM asset_version WHERE id=$1 FOR UPDATE', [input.versionId])).rows[0];
+    if (!locked) throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+    if (locked.status === 'DEPRECATED') {
+      throw assetError(409, LIFECYCLE_VERSION_DEPRECATED_CODE, `version ${input.versionId} is deprecated and cannot be published`);
+    }
+    const definition = (await client.query('SELECT * FROM asset_definition WHERE id=$1', [locked.asset_id])).rows[0];
+    const evaluation = await passedEvaluationForVersion(client, locked);
+    if (locked.eval_status !== 'passed' || !evaluation) {
+      throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'a passed evaluation for this exact asset digest is required before publish');
+    }
+    if (!isNonEmptyString(locked.content_digest)) {
+      throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'the asset version has no content digest to bind to the approval');
+    }
+    const tenantId = definition?.tenant_id;
+    if (!isNonEmptyString(tenantId)) throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+    const actor = actorOf(req);
+    const requestId = requestIdOf(req);
+    const guard = await consumeControlledApproval(client, pool, req, {
+      approvalId,
+      tenantId,
+      action: 'ast.version.publish',
+      versionId: locked.id,
+      digest: locked.content_digest,
+      approverId,
+      allowReason: 'ASSET_VERSION_PUBLISHED',
+    });
+    let from = deriveLifecycleState(locked, definition).state;
+    if (from === 'DEPRECATED') {
+      throw assetError(409, LIFECYCLE_VERSION_DEPRECATED_CODE, `version ${input.versionId} is deprecated and cannot be published`);
+    }
+    if (from === 'FROZEN') {
+      await recordLifecycleEvent(client, {
+        assetId: locked.asset_id,
+        versionId: locked.id,
+        toState: 'EVALUATED',
+        fromState: 'FROZEN',
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        requestId,
+        tenantId,
+        reason: 'evaluation observed while publishing (publish requires a passed digest-bound evaluation)',
+        contentDigest: locked.content_digest,
+        idempotencyKey: `asset-lifecycle:evaluate:${locked.id}:${locked.content_digest}:publish-observed`,
+        safeReasonCode: 'ASSET_EVALUATION_PASSED',
+      });
+      from = 'EVALUATED';
+    }
+    if (from !== 'EVALUATED' && from !== 'APPROVED' && from !== 'PUBLISHED') {
+      throw assetError(409, LIFECYCLE_TRANSITION_INVALID_CODE, `illegal lifecycle transition ${from} -> PUBLISHED`, { from, to: 'PUBLISHED' });
+    }
+    await recordLifecycleEvent(client, {
+      assetId: locked.asset_id,
+      versionId: locked.id,
+      toState: 'PUBLISHED',
+      fromState: from === 'PUBLISHED' ? null : from,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId,
+      tenantId,
+      reason: 'asset version published after SEC approval consumption',
+      approvalId,
+      contentDigest: locked.content_digest,
+      idempotencyKey: `asset-lifecycle:publish:${locked.id}:${locked.content_digest}`,
+      safeReasonCode: 'ASSET_VERSION_PUBLISHED',
+      decisionId: guard.decisionId,
+      policyVersion: guard.policyVersion,
+      policyDigest: guard.policyDigest,
+    });
+    const fresh = (await client.query('SELECT * FROM asset_version WHERE id=$1', [locked.id])).rows[0];
+    return { ...fresh, evaluation_run_id: input.evaluationRunId ?? evaluation.id };
+  });
 }
 
 // ==================== 既有路由的生命周期/审计观察器 ====================

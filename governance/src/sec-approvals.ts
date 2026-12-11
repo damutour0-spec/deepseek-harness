@@ -853,6 +853,12 @@ export async function consumeApproval(tx: Pick<PoolClient, 'query'>, ctx: Approv
   if (!isNonEmptyString(input.actionExecutionId)) throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'actionExecutionId is required');
   const projected = projectedStatus(row, now);
   if (projected === 'CONSUMED') {
+    // R1-04 把同一行消费到资产版本时不写 action_execution_id。那次消费不能被任意 executionId 当成幂等回放。
+    if (row.consumed_asset_version_id) {
+      throw fail(409, 'APPROVAL_ALREADY_CONSUMED', 'approval was consumed for an asset version', {
+        assetVersionId: row.consumed_asset_version_id, digest: row.consumed_digest ?? null,
+      });
+    }
     const recorded = row.action_execution_id ?? null;
     if (recorded && recorded !== input.actionExecutionId) {
       throw fail(409, 'APPROVAL_ALREADY_CONSUMED', 'approval was consumed by a different action execution', { actionExecutionId: recorded });
@@ -873,6 +879,230 @@ export async function consumeApproval(tx: Pick<PoolClient, 'query'>, ctx: Approv
     actionExecutionId: input.actionExecutionId, consumedAt: now.toISOString(),
   });
   return { approvalId: row.id, status: 'CONSUMED', consumedAt: iso(updated.consumed_at), actionExecutionId: updated.action_execution_id, idempotentReplay: false };
+}
+
+// ============================ 资产发布消费（GAPA-R1-04） ============================
+
+/**
+ * 受控资产审批/发布的消费。必须在调用方事务内调用。
+ * 绑定并核对 Approval、Tenant、Action、Resource、AssetVersion、Digest、Approver、Status。
+ * 审批必须真实存在、已批准、未过期、未撤销；四眼人数与申请人独立性按行内既有规则复核，不降低。
+ * 同一审批、同一版本、同一 Digest（且动作/资源相同）再次消费返回第一次结果。
+ * 同一审批已经消费到另一个版本或 Digest 时冲突，条件更新保证只有一个成功。
+ * 失败不改审批行；拒绝审计写在调用方事务之外。
+ */
+export interface AssetReleaseConsumptionInput {
+  approvalId: string;
+  tenantId: string;
+  action: string;
+  resource: string;
+  assetVersionId: string;
+  digest: string;
+  /** 调用方点名的审批人。给出时必须是已记录的 APPROVE 主体之一；不给出则以决策行为准。 */
+  approverId?: string | null;
+  /** 允许路径上的既有 Decision 标识，写入消费审计，不在这里新造 Decision。 */
+  decisionId?: string | null;
+  /** 拒绝路径按原因码计算同一个 Decision 标识，便于和资产拒绝审计对齐。 */
+  denyDecisionId?: (reasonCode: string) => string;
+}
+
+export interface AssetReleaseConsumptionResult {
+  approvalId: string;
+  status: 'CONSUMED';
+  consumedAt: string | null;
+  tenantId: string;
+  action: string;
+  resource: string;
+  assetVersionId: string;
+  digest: string;
+  approverId: string | null;
+  idempotentReplay: boolean;
+}
+
+function payloadObject(value: unknown): Obj | null {
+  if (isObj(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return isObj(parsed) ? parsed : null;
+    } catch { return null; }
+  }
+  return null;
+}
+
+function releaseBindingOf(payload: Obj | null): { action: string; resource: string; assetVersionId: string; digest: string } | null {
+  if (!payload) return null;
+  const action = payload.action;
+  const resource = payload.resource;
+  const assetVersionId = payload.assetVersionId;
+  const digest = payload.contentDigest;
+  if (!isNonEmptyString(action) || !isNonEmptyString(resource) || !isNonEmptyString(assetVersionId) || !isNonEmptyString(digest)) return null;
+  return { action: action.trim(), resource: resource.trim(), assetVersionId: assetVersionId.trim(), digest: digest.trim() };
+}
+
+function sameTarget(row: any, input: { action: string; resource: string; assetVersionId: string; digest: string }): boolean {
+  return row.consumed_asset_version_id === input.assetVersionId
+    && row.consumed_digest === input.digest
+    && row.consumed_action === input.action
+    && row.consumed_resource === input.resource;
+}
+
+export async function consumeApprovalForAssetRelease(
+  tx: Pick<PoolClient, 'query'>,
+  ctx: ApprovalCallerContext,
+  input: AssetReleaseConsumptionInput,
+): Promise<AssetReleaseConsumptionResult> {
+  const now = ctx?.now ?? new Date();
+  const approvalId = isNonEmptyString(input?.approvalId) ? input.approvalId.trim() : '';
+  const entry: AuditEntry = {
+    actor: ctx?.principalId || 'anonymous',
+    resource: `approval:${approvalId || 'unknown'}`,
+    action: SEC_APPROVAL_ACTIONS.consume,
+    requestId: ctx?.requestId ?? 'approval',
+    reason: 'APPROVAL_CONSUMED',
+    dataScope: {
+      tenantId: input?.tenantId ?? null,
+      action: input?.action ?? null,
+      resource: input?.resource ?? null,
+      assetVersionId: input?.assetVersionId ?? null,
+      digest: input?.digest ?? null,
+    },
+  };
+  try {
+    if (!ctx || !isNonEmptyString(ctx.principalId)) throw fail(401, 'HUMAN_IDENTITY_REQUIRED', 'approval consumption requires an authenticated principal');
+    if (!approvalId) throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'approvalId is required');
+    if (!isNonEmptyString(input.tenantId)) throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'tenantId is required');
+    if (!isNonEmptyString(input.action) || !isNonEmptyString(input.resource) || !isNonEmptyString(input.assetVersionId) || !isNonEmptyString(input.digest)) {
+      throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'action, resource, assetVersionId and digest are required');
+    }
+    const requested = {
+      tenantId: input.tenantId.trim(),
+      action: input.action.trim(),
+      resource: input.resource.trim(),
+      assetVersionId: input.assetVersionId.trim(),
+      digest: input.digest.trim(),
+      approverId: isNonEmptyString(input.approverId) ? input.approverId.trim() : null,
+    };
+    const row = (await tx.query('SELECT * FROM approvals WHERE id=$1 FOR UPDATE', [approvalId])).rows[0];
+    if (!row || !inTenants(ctx.tenantIds, row.tenant_id)) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+    const replay = (): AssetReleaseConsumptionResult => ({
+      approvalId: row.id,
+      status: 'CONSUMED',
+      consumedAt: iso(row.consumed_at),
+      tenantId: row.tenant_id,
+      action: row.consumed_action,
+      resource: row.consumed_resource,
+      assetVersionId: row.consumed_asset_version_id,
+      digest: row.consumed_digest,
+      approverId: row.consumed_approver_id ?? null,
+      idempotentReplay: true,
+    });
+    if (row.status === 'CONSUMED' || row.consumed_asset_version_id || row.consumed_at) {
+      if (sameTarget(row, requested) && row.tenant_id === requested.tenantId) return replay();
+      throw fail(409, 'APPROVAL_ALREADY_CONSUMED', 'approval was already consumed for a different target', {
+        assetVersionId: row.consumed_asset_version_id ?? null,
+        digest: row.consumed_digest ?? null,
+      });
+    }
+    if (row.expires_at != null && ms(row.expires_at) <= now.getTime()) {
+      throw fail(409, 'APPROVAL_EXPIRED', 'approval has expired');
+    }
+    const projected = projectedStatus(row, now);
+    if (projected === 'REVOKED' || row.status === 'REVOKED') throw fail(409, 'APPROVAL_REVOKED', 'approval was revoked');
+    if (projected !== 'APPROVED' || row.status !== 'APPROVED') {
+      throw fail(409, 'APPROVAL_NOT_APPROVED', `status ${projected} cannot be consumed`);
+    }
+    if (row.tenant_id !== requested.tenantId) throw fail(409, 'APPROVAL_TENANT_MISMATCH', 'approval tenant does not match the asset tenant');
+    const payload = payloadObject(row.payload);
+    let current: string | null = null;
+    try { current = payload ? approvalPayloadHash(payload) : null; } catch { current = null; }
+    if (!payload || current !== row.payload_hash) {
+      throw fail(409, 'APPROVAL_PAYLOAD_MISMATCH', 'stored payload no longer matches its payloadHash');
+    }
+    if (isNonEmptyString(payload.tenantId) && payload.tenantId.trim() !== requested.tenantId) {
+      throw fail(409, 'APPROVAL_TENANT_MISMATCH', 'approval payload tenant does not match the asset tenant');
+    }
+    const binding = releaseBindingOf(payload);
+    if (!binding) throw fail(409, 'APPROVAL_TARGET_UNBOUND', 'approval does not bind action, resource, asset version and digest');
+    if (binding.action !== requested.action) throw fail(409, 'APPROVAL_ACTION_MISMATCH', 'approval action does not match this release');
+    if (binding.resource !== requested.resource) throw fail(409, 'APPROVAL_RESOURCE_MISMATCH', 'approval resource does not match this release');
+    if (binding.assetVersionId !== requested.assetVersionId) throw fail(409, 'APPROVAL_VERSION_MISMATCH', 'approval asset version does not match this release');
+    if (binding.digest !== requested.digest) throw fail(409, 'APPROVAL_DIGEST_MISMATCH', 'approval digest does not match this release');
+    const decisions = (await tx.query(
+      `SELECT approver_id FROM approval_decisions
+        WHERE approval_id=$1 AND decision='APPROVE' AND approver_id IS NOT NULL`,
+      [row.id],
+    )).rows;
+    const sod = sodPrincipalsOf(approvalKind(row.approval_type), row);
+    const approvers: string[] = [];
+    const seen = new Set<string>();
+    let sodHit = false;
+    for (const decision of decisions) {
+      const approver = String(decision.approver_id).trim();
+      if (!approver) continue;
+      if (sod.some((principal) => samePrincipal(principal, approver))) { sodHit = true; continue; }
+      const key = approver.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      approvers.push(approver);
+    }
+    if (sodHit) throw fail(403, 'APPROVAL_SOD_VIOLATION', 'requester cannot be an approver of the approval being consumed');
+    const required = requiredApproverCountOf(row);
+    if (approvers.length < required) {
+      if (required >= SEC_APPROVAL_FOUR_EYES_COUNT) {
+        throw fail(409, 'APPROVAL_SECOND_APPROVER_REQUIRED', 'approval does not have enough distinct approvers', {
+          requiredApproverCount: required, distinctApprovers: approvers.length,
+        }, 'APPROVAL_SECOND_APPROVER_REQUIRED');
+      }
+      throw fail(409, 'APPROVAL_NOT_APPROVED', 'approval does not have the required approvers');
+    }
+    if (requested.approverId && !approvers.some((approver) => samePrincipal(approver, requested.approverId))) {
+      throw fail(409, 'APPROVAL_APPROVER_MISMATCH', 'approverId is not one of the recorded approvers');
+    }
+    const recordedApprover = [...approvers].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join(',');
+    const consumedAt = now.toISOString();
+    const updated = (await tx.query(
+      `UPDATE approvals
+          SET status='CONSUMED', consumed_at=$2, consumed_asset_version_id=$3, consumed_digest=$4,
+              consumed_action=$5, consumed_resource=$6, consumed_approver_id=$7, updated_at=$2
+        WHERE id=$1 AND status='APPROVED' AND consumed_at IS NULL
+        RETURNING *`,
+      [row.id, consumedAt, requested.assetVersionId, requested.digest, requested.action, requested.resource, recordedApprover],
+    )).rows[0];
+    if (!updated) throw fail(409, 'APPROVAL_ALREADY_CONSUMED', 'approval was consumed concurrently');
+    await auditAllow(tx, {
+      ...entry,
+      reason: 'APPROVAL_CONSUMED',
+      dataScope: {
+        ...entry.dataScope,
+        decisionId: input.decisionId ?? null,
+        approverId: recordedApprover,
+        consumedAt,
+        kind: row.approval_type,
+      },
+    });
+    await enqueueOutbox(tx, 'approval', row.id, 'approval.consumed.v1', {
+      approvalId: row.id, tenantId: row.tenant_id, kind: row.approval_type, subjectRef: row.subject_ref,
+      action: requested.action, resource: requested.resource, assetVersionId: requested.assetVersionId,
+      digest: requested.digest, approverId: recordedApprover, consumedAt,
+    });
+    return {
+      approvalId: updated.id, status: 'CONSUMED', consumedAt: iso(updated.consumed_at), tenantId: updated.tenant_id,
+      action: updated.consumed_action, resource: updated.consumed_resource, assetVersionId: updated.consumed_asset_version_id,
+      digest: updated.consumed_digest, approverId: updated.consumed_approver_id ?? null, idempotentReplay: false,
+    };
+  } catch (error) {
+    if (isApprovalError(error) && error.status !== 503 && !error.audited) {
+      const decisionId = input?.denyDecisionId?.(error.code) ?? null;
+      await auditDeny(ctx?.auditPool, {
+        ...entry,
+        reason: error.auditReason ?? error.code,
+        dataScope: { ...entry.dataScope, decisionId, code: error.code },
+      });
+      error.audited = true;
+    }
+    throw error;
+  }
 }
 
 // ============================ 过期 sweep（Q-09） ============================
