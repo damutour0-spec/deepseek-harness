@@ -162,6 +162,13 @@ DATABASE_URL=postgres://mfg@127.0.0.1:15441/mfg \
 `git diff --check`：无输出；未修改禁改文件；仓库根未跟踪的 `package-lock.json` 未纳入提交；
 本卡临时文件（归档、启动脚本、建库脚本）不纳入提交。
 
+### GitHub regression
+
+PR #52 的 self-hosted regression 目前为 **queued / NOT RUN**：实现提交 `6934f0b` 的 push `48742446786` /
+pull_request `48742548084`，交付记录提交 `d070015` 的 push `48742682965` / pull_request `48742692148`，
+均为 `status=queued`、`runner_id=null`、`steps=0`，自托管 runner 未接单。这不是代码通过，也不是代码失败；
+代码验证以上述 WSL 隔离实测为准。
+
 ### 新增用例覆盖
 
 - 5 个 Action 均为 canonical/active；未登记名称在读取前 403 `ACTION_NOT_REGISTERED`。
