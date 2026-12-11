@@ -5,6 +5,8 @@
 // “terminating connection due to administrator command”，
 // 或者迁移套件看到 “database system is shut down”。
 // 这里挡住那个 beforeExit 监听，并让 stop() 先等连接池/客户端结束。
+// 停库时后端还会对空闲连接发 57P01。node:test 把这次 uncaughtException
+// 算回已经结束的用例或 beforeEach，所以空闲客户端上的这条错误要吃掉。
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -40,6 +42,43 @@ for (const event of EXIT_HOOK_EVENTS) {
 }
 
 const { default: EmbeddedPostgresBase } = await import('embedded-postgres');
+
+// 即使 process.on 没拦住，模块里登记过的退出钩子也拆掉，避免 beforeExit 里 SIGINT 全部集群。
+const exitHookModule = await import('async-exit-hook');
+const exitHook = exitHookModule.default ?? exitHookModule;
+if (typeof exitHook.hookedEvents === 'function' && typeof exitHook.unhookEvent === 'function') {
+  for (const event of exitHook.hookedEvents()) exitHook.unhookEvent(event);
+}
+for (const event of EXIT_HOOK_EVENTS) {
+  for (const listener of process.listeners(event)) {
+    if (isEmbeddedExitHook(listener)) process.removeListener(event, listener);
+  }
+}
+
+function isAdminShutdownError(error) {
+  const code = error?.code ?? '';
+  const message = `${error?.message ?? ''}`;
+  return code === '57P01'
+    || message.includes('terminating connection due to administrator command')
+    || message.includes('the database system is shutting down')
+    || message.includes('database system is shut down');
+}
+
+// pg 在空闲连接上收到后端错误时会 pool.emit('error')；没有监听器就会变成 uncaughtException。
+function guardAdminShutdownEmit(proto) {
+  if (!proto || proto.emit?.name === 'embeddedPgGuardEmit') return;
+  const original = proto.emit;
+  function embeddedPgGuardEmit(type, ...args) {
+    if (type === 'error' && isAdminShutdownError(args[0]) && this.listenerCount('error') === 0) return false;
+    return original.apply(this, arguments);
+  }
+  proto.emit = embeddedPgGuardEmit;
+}
+
+const pgModule = await import('pg');
+const pg = pgModule.default ?? pgModule;
+guardAdminShutdownEmit(pg.Pool?.prototype);
+guardAdminShutdownEmit(pg.Client?.prototype);
 
 export function embeddedDataDir(here, name) {
   return join(here, `../.pgdata-test-${name}-${process.pid}-${randomUUID().slice(0, 8)}`);
@@ -78,7 +117,7 @@ export class EmbeddedPostgres extends EmbeddedPostgresBase {
     this.#resources.push(resource);
     if (typeof resource.on === 'function') {
       resource.on('error', (error) => {
-        if (this.#shuttingDown) return;
+        if (this.#shuttingDown || isAdminShutdownError(error)) return;
         process.nextTick(() => { throw error; });
       });
     }
@@ -93,18 +132,22 @@ export class EmbeddedPostgres extends EmbeddedPostgresBase {
   }
 
   async #drainAndStop() {
-    clearInterval(this.#timer);
-    for (const resource of this.#resources) {
-      try { await resource.end(); } catch { /* 已经关掉 */ }
-    }
-    const child = this.process;
-    const running = child && child.exitCode === null && child.signalCode === null;
-    if (running) {
-      await super.stop();
-      return;
-    }
-    if (this.options?.persistent === false && this.options.databaseDir) {
-      await rm(this.options.databaseDir, { recursive: true, force: true }).catch(() => {});
+    // 定时器留到停库结束再清，避免 beforeExit 在 end()/SIGINT 途中把退出钩子跑起来。
+    try {
+      for (const resource of this.#resources) {
+        try { await resource.end(); } catch { /* 已经关掉 */ }
+      }
+      const child = this.process;
+      const running = child && child.exitCode === null && child.signalCode === null;
+      if (running) {
+        await super.stop();
+        return;
+      }
+      if (this.options?.persistent === false && this.options.databaseDir) {
+        await rm(this.options.databaseDir, { recursive: true, force: true }).catch(() => {});
+      }
+    } finally {
+      clearInterval(this.#timer);
     }
   }
 }
