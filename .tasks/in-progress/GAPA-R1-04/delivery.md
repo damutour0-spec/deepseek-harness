@@ -2,12 +2,15 @@
 
 日期：2026-12-11。基线：主线 `355ba0cf6e4f14ebaac98e61547102dd7a2965e1`（PR #46 已合并）。
 分支：`damutour0-spec/r1-04-sec-consumption`。PR：[#47](https://github.com/damutour0-spec/deepseek-harness/pull/47)，base `feat/eaagp001-ontology-skill`。
-实现提交：`092d3d04777685b9b6794a4a073bb636438e5549`。
+实现提交：`092d3d04777685b9b6794a4a073bb636438e5549`。文档提交：`12dd0824f54ff5aa9732d27e9209fe857ab54357`。
+重放修复接在这两笔之后，与本记录同一提交。QA 复验时的 head 以 PR #47 为准。
 Requirement：REQ-SEC-004。本记录不是 M1 验收。**R1-04 完成不等于 M1 通过。生产 NOT ADMITTED。**
 
 ## 结论
 
 受控审批和受控发布不再把非空 `approvalId` 当成通过。A 侧只在 SEC 消费成功之后，才写现有的生命周期投影和既有发布事实。消费是 SEC 行上的条件更新，不是 A 侧查询，也不是本地字符串。
+
+已经处于受控目标状态时，不再看见事件就直接返回。`/lifecycle` 和既有 `/publish` 在任何新消费之前使用同一套重放判定。对得上原始事实才回放第一次结果；对不上就 409 或 404，新审批保持 `APPROVED`，`consumed_at` 为空。
 
 同一审批、同一版本、同一 Digest（动作、资源、租户也相同）再次消费返回第一次结果，不写第二次审计、outbox 或 Release。同一审批用于另一个 Digest 或版本时冲突，条件更新加行锁下只有一个成功。过期、撤销、主体/租户/动作/资源/版本/Digest 不符、假 approvalId、四眼不足、申请人自批都拒绝，并且不留下可被下游引用的有效 Release、APPROVED/PUBLISHED 投影或半截事实。
 
@@ -50,35 +53,81 @@ UPDATE approvals
 
 `consumeApprovalForAssetRelease(tx, ctx, input)` 必须由调用方在自己的事务里调用。它核对 Approval ID、Tenant、Action、Resource、AssetVersion、Digest、Approver、Status。允许审计用调用方事务；拒绝审计用 `ctx.auditPool` 自动提交，所以业务回滚后拒绝审计还在。Decision 标识沿用 `localGuardDecision`（`dec_local_…`，policy `asset-local-scope-guard-v1`），不调用 `pdp.ts`，不伪造 Human 或审批。
 
-资产侧 `transitionAssetVersionLifecycle`：目标 `APPROVED` 一律消费，动作 `ast.version.approve`。目标 `PUBLISHED` 只在 `asset_type.lifecycle_policy.requiresApproval === true` 时消费，动作 `ast.version.publish`。v53/v58 种子类型该标志为 false，既有“无 approvalId 也可发布”的测试保持原行为。消费失败抛出带 `auditDenial` 的资产错误，事务回滚，`recordLifecycleEvent` 不会执行。已经处于目标状态且已有生命周期事件时，仍在消费之前幂等返回。`APPROVED` 只写版本上的 `approval_id` 和生命周期投影，不把 `asset_definition` 标成 active，不写 `current_version`，不插入 `package_release`。
+资产侧 `transitionAssetVersionLifecycle`：目标 `APPROVED` 一律消费，动作 `ast.version.approve`。目标 `PUBLISHED` 只在 `asset_type.lifecycle_policy.requiresApproval === true` 时消费，动作 `ast.version.publish`。v53/v58 种子类型该标志为 false，既有“无 approvalId 也可发布”的测试保持原行为。消费失败抛出带 `auditDenial` 的资产错误，事务回滚，`recordLifecycleEvent` 不会执行。权限在事务和重放之前：生命周期走 `requireAssetPermission`（MAINTAIN，human），发布路由走既有 `authorizeSubresource`。早退不能绕过这两次核对。`APPROVED` 只写版本上的 `approval_id` 和生命周期投影，不把 `asset_definition` 标成 active，不写 `current_version`，不插入 `package_release`。
 
-既有 `POST /api/v1/assets/:id/versions/:version/publish`：类型不要求审批时仍走原来的 `asset_definition` 更新；类型要求审批时缺少 approvalId 返回 409 `ASSET_APPROVAL_REQUIRED`，否则 `publishConsumingApproval` 在同一事务里先消费，再写现有 EVALUATED（仅从 FROZEN 观察）和 PUBLISHED 投影。没有第二套 Release 模型。`package_release` 的 approve 路径没有改。
+既有 `POST /api/v1/assets/:id/versions/:version/publish`：类型不要求审批时仍走原来的 `asset_definition` 更新；类型要求审批时缺少 approvalId 返回 409 `ASSET_APPROVAL_REQUIRED`，否则 `publishConsumingApproval` 复用下面的重放判定。首次发布仍在同一事务里先消费，再写现有 EVALUATED（仅从 FROZEN 观察）和 PUBLISHED 投影。写入失败整笔回滚，不把 `CONSUMED` 改回 `APPROVED`。没有第二套 Release 模型。`package_release` 的 approve 路径没有改。
+
+### 受控目标的重放契约
+
+适用于 `APPROVED`，以及 `requiresApproval === true` 的 `PUBLISHED`。免审批类型、`FROZEN` / `EVALUATED` / `DEPRECATED`，以及不要求审批的 `PUBLISHED`，仍按原规则：已有目标事件就回放，没有事件才采纳。不把“已经处于目标状态”本身当成受控回放。
+
+两条路径都先取该版本、该目标状态最早的一条 `asset_lifecycle_event`。没有这条事件时按首次写入处理，受控目标仍先消费再写。有事件时：
+
+- 合法重放：事件上的 `approval_id` 和 `content_digest` 都非空，请求的 approvalId、版本、Digest、目标状态与该事件一致，并且调用方给出的 idempotency key 等于事件的 key，或者调用方没有给 key。返回第一次结果，`idempotentReplay=true`，不消费、不写第二个事件、不写第二条 `approval.consumed.v1`。原始审批之后过期也不重新进入消费，所以过期不破坏这次回放。
+- 未给 key 的特殊情况要写明：状态已经到达目标之后，生命周期接口的默认 key 会从 `from->target` 变成 `adopt:target`。不能用这把新默认 key 否定同一次事实。一旦调用方显式给了另一把 key，就不是回放。
+- 同键异载荷：给出的 key 等于原始事件 key，但 approvalId 或 Digest 不同，返回 409 `ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`，不消费。
+- 同一张原始审批但显式换一把 key：同样 409 `ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`。不写第二个事件，也不再消费。key 是事实身份的一部分，新 key 不是一次新发布。
+- 另一张调用方看得见的审批，key 不同且 Digest 仍一致：409 `ASSET_LIFECYCLE_REPLAY_MISMATCH`。该审批保持 `APPROVED`，`consumed_at` 为空，没有 `approval.consumed.v1`，没有新的生命周期事件或新投影。
+- 另一张看得见的审批但 key 相同，或 Digest 对不上：409 `ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`，同样不消费。
+- 审批不存在，或调用方的租户看不见：404 `APPROVAL_NOT_FOUND`。假 id 即使带上原始 key 也是 404，不先报同键冲突。
+- 原始事件缺少 `approval_id` 或 Digest，无法证明匹配：409 `ASSET_LIFECYCLE_REPLAY_MISMATCH`，不消费。
+
+发布路由不接受调用方另给 key。它的固定键是 `asset-lifecycle:publish:{versionId}:{digest}`，判定时始终当作“调用方提供了这把键”。因此只有这把键和原始审批、版本、Digest 一起对上才回放。生命周期接口用另一把键写成的 PUBLISHED，在发布路由上是 409 `ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`，不写第二个事件，也不把已消费的审批再消费一次。观察器只在 2xx 之后用同一把发布键补记；冲突响应不会再记一条无审批的 PUBLISHED。
 
 ## 测试
 
-环境：WSL2 `SUSE-Linux-Enterprise-15-SP6`，ext4 `/home/c1test`，用户 `c1test`，`LANG/LC_ALL=en_US.UTF-8`，Node `v24.19.0`。数据库测试用 `embedded-postgres`。全量套件的 `DATABASE_URL` 指向本卡一次性 `postgres:16`（容器 `r104-wg-pg`，`127.0.0.1:15442`，用户 `mfg`）。没有连接 B-1 lab、QA 或其它既有容器。测试结束后删除该容器。
+环境：WSL2 `SUSE-Linux-Enterprise-15-SP6`，ext4 `/home/c1test`，用户 `c1test`，`LANG/LC_ALL=en_US.UTF-8`，Node `v24.19.0`。定向用例用 `embedded-postgres`。全量套件的 `DATABASE_URL` 指向本卡一次性 `postgres:16`（容器 `r104-fix-pg`，从 WSL 经宿主 `10.255.255.254:15444` 连接，用户 `mfg`）。不用 `127.0.0.1` 转发，避免 WSL2 localhostForwarding 在端口抖动时把 U-11 挂住。没有连接 B-1 lab、QA 或其它既有容器。测试结束后删除该容器。
 
-本文件 `governance/test/sec-approval-asset-consumption.test.mjs` 用 `describe` 的 `concurrency: 1` 串行，避免文件内并发消费用例和 pool max 6 互相占满连接。断言没有放宽。11 个用例覆盖：成功、同键重复、冲突载荷、过期、撤销、并发消费，以及租户/动作/资源/版本/Digest 不符、非空假 approvalId、四眼不足、申请人自批。
+本文件 `governance/test/sec-approval-asset-consumption.test.mjs` 用 `describe` 的 `concurrency: 1` 串行。断言没有放宽，也没有删除或跳过既有断言。原 11 个用例仍覆盖成功、同键重复、冲突载荷、过期、撤销、并发消费，以及租户/动作/资源/版本/Digest 不符、非空假 approvalId、四眼不足、申请人自批。
+
+本次新增 12 个用例，把 QA 探针固化进仓库：
+
+- 已 `APPROVED` 再带假 id，以及第二张合法审批。跨租户调用先 404 `ASSET_NOT_FOUND`，不是 200 回放。
+- 已 `PUBLISHED` 再带假 id，以及第二张合法审批。
+- 发布路由上的同事实回放、假 id、第二张合法审批。第二张审批保持 `APPROVED`。
+- 同键同载荷回放；原始审批后来过期，同事实仍返回第一次结果。
+- 同键异载荷 409 `ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`。
+- 同一原始审批换一把显式 key，409，不写第二个事件。
+- 生命周期写成的发布事实，不能用发布路由的另一把键再记一次。
+- 消费成功后生命周期写入冲突，整笔回滚。审批回到 `APPROVED`，`consumed_at` 为空，没有允许审计，没有 `approval.consumed.v1`。产品代码不把 `CONSUMED` 改回 `APPROVED`。
+- `APPROVAL_APPROVER_MISMATCH`、`APPROVAL_PAYLOAD_MISMATCH`、`APPROVAL_TARGET_UNBOUND` 直接断言。
+- 原始事件没有审批绑定时，不能当成合法重放。
+
+负向用例核对没有新消费、没有新的目标事件、没有新的 `approval.consumed.v1`，定义状态、`current_version` 和生命周期投影也不出现新的有效副作用。定向回归另跑了 `asset-v2-lifecycle.test.mjs` 与 `asset-version-lifecycle.test.mjs`，18/18 通过，免审批发布的幂等回放仍在。
 
 ```sh
 npm run build
 # tsc -p tsconfig.json && node scripts/copy-erp-assets.mjs
 # exit 0
 
-DATABASE_URL=postgres://mfg:mfg@127.0.0.1:15442/mfg \
+DATABASE_URL=postgres://mfg:mfg@10.255.255.254:15444/mfg \
   npm test
 # node --import tsx --test test/*.test.mjs
-# 1770 pass / 0 fail / 0 skipped / 0 todo
+# 1782 pass / 0 fail / 0 skipped / 0 todo
+# duration_ms 157660.972201
 ```
 
 | 树 | 文件 | 测 | 通过 | 失败 |
 | --- | ---: | ---: | ---: | ---: |
 | 基线 `355ba0cf` | 178 | 1759 | 1759 | 0 |
-| 本次 | 179 | 1770 | 1770 | 0 |
+| PR #47 初版 `12dd082` | 179 | 1770 | 1770 | 0 |
+| 本次 | 179 | 1782 | 1782 | 0 |
 
-新增 11 个用例全部通过。没有删除、跳过或放宽既有断言。失败项清单为空。`git diff --check` 无输出。
+新增 12 个用例全部通过，没有新增失败。失败项清单为空。`git diff --check` 无输出。
 
-GitHub regression 未执行，记为 **NOT RUN**。不写成代码失败，也不写成通过。真实 QMS/ERP、生产部署和 B-1 观测不在本卡范围。
+GitHub regression 仍是 **NOT RUN**。QA 记录的 run `48690134798`（job `149663096704`）和 `48690126118`（job `149663065987`）都是 steps=[]、runner_id=0，注解为账户付款失败或需要提高 spending limit，作业没有启动。这不是代码通过，也不是代码失败。真实 QMS/ERP、生产部署和 B-1 观测不在本卡范围。
+
+## C-1 / C-2 行为
+
+| 请求 | `/lifecycle` | 既有 `/publish` |
+| --- | --- | --- |
+| 同原始审批、同版本、同 Digest，且 key 相同或调用方没给 key | 200，`idempotentReplay=true`，不二次消费 | 固定发布键与原始事件键一致时同样 200 回放 |
+| 同原始审批，但是另一把显式 key | 409 `ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`，不写第二个事件 | 生命周期用别的键写成的 PUBLISHED，在这条路由上同样 409 |
+| 假 approvalId | 404 `APPROVAL_NOT_FOUND` | 404 `APPROVAL_NOT_FOUND` |
+| 第二张合法审批 | 无自定义键时 409 `ASSET_LIFECYCLE_REPLAY_MISMATCH`；带上原始键时 409 `ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT` | 409 `ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT` |
+| 新审批结果 | 保持 `APPROVED`，`consumed_at` 为空，无 `approval.consumed.v1`，无新事件和新投影 | 相同 |
+
+跨租户调用在重放之前被拒绝。原始事件证明不了审批绑定时返回 409 `ASSET_LIFECYCLE_REPLAY_MISMATCH`，不消费。
 
 ## 未覆盖
 
