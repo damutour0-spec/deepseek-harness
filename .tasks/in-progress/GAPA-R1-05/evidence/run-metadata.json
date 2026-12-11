@@ -1,0 +1,64 @@
+{
+  "task": "GAPA-R1-05",
+  "date": "2026-12-11",
+  "commit": "8c6eac4cf89e920d83a81682480b3ce223364823",
+  "branch": "damutour0-spec/r1-05-m1-gate",
+  "baseCommit": "8c6eac4cf89e920d83a81682480b3ce223364823",
+  "host": "Windows / DSH workspace",
+  "node": "v24.19.0",
+  "governance": {
+    "entry": "node dist/index.js",
+    "port": 18085,
+    "baseUrl": "https://127.0.0.1:18085",
+    "authDisabled": false,
+    "jwt": "random LAB-only HMAC secret, real verifyToken middleware",
+    "tls": "LAB self-signed CA + server cert",
+    "mtls": "sec-client cert -> SERVICE_PRINCIPALS fingerprint -> serviceId=sec",
+    "pepMode": "shadow",
+    "withdrawEnabled": true,
+    "deploymentEnv": "lab"
+  },
+  "postgres": {
+    "image": "postgres:16",
+    "container": "r105-lab-pg",
+    "port": 15450,
+    "database": "mfg_r105",
+    "migrations": "72 applied via governance/scripts/migrate-up.mjs"
+  },
+  "isolation": {
+    "avoidedPorts": [15432, 15433, 15439, 15446, 3000, 5432, 4222, 13000, 13001],
+    "notTouched": "B-1/C-1 observation containers, production database, production secrets"
+  },
+  "identitySet": {
+    "tenant-a": ["u.owner.a", "u.view.a", "u.edit.a", "u.maintain.a", "u.outsider.a", "u.denied.a", "u.approver.a1", "u.approver.a2", "u.admin.a"],
+    "tenant-b": ["u.owner.b", "u.view.b", "u.edit.b", "u.maintain.b"],
+    "service": "service:sec (mTLS sec-client cert)"
+  },
+  "policy": {
+    "dbRows": 851,
+    "policyVersion": "pol_14be6d2d3ab58c2e",
+    "policyDigest": "sha256:14be6d2d3ab58c2eb803b30ec79707d3193213a57873894d0a7c2c85832b990b"
+  },
+  "contractsDoc": {
+    "path": "docs/architecture/03-cross-domain-contracts.md",
+    "versions": ["asset/1.0", "release/1.0", "identity/1.0", "authorization/1.0", "approval/1.0", "runtime/1.0", "audit/1.0", "idempotency/1.0"],
+    "sha256": "sha256:117eeee296a1b63aed42a4d62e4ba91eafd4786ec1de60621e742d13f206031b"
+  },
+  "acceptanceBaseline": {
+    "path": "docs/architecture/01-acceptance-criteria.md",
+    "sha256": "sha256:3f1fd2cc6470b4fac3f9a2674b68e5c151855d43b1b96d34120d675bb36a5f66"
+  },
+  "taskMap": {
+    "path": ".tasks/in-progress/AC-M0-M5-PLAN/task-mapping-and-task-orders.md",
+    "sha256": "sha256:05892517677744bbc727ea15de2dd16340314f8ce5fe8f6a3addf1dd768e3f49"
+  },
+  "run": {
+    "evidenceDir": ".tasks/in-progress/GAPA-R1-05/evidence/m1-full-run",
+    "scenarios": 8,
+    "checks": 250,
+    "pass": 245,
+    "fail": 1,
+    "notRun": 4
+  },
+  "productionAdmission": "NOT ADMITTED"
+}

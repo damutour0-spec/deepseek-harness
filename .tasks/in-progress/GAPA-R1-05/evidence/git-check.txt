@@ -1,0 +1,6 @@
+﻿=== git status --short ===
+?? .tasks/in-progress/GAPA-R1-05/
+?? governance/storage/
+?? package-lock.json
+=== git diff --check ===
+exit=0
