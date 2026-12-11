@@ -82,5 +82,29 @@
     "evidence": ".tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/",
     "wslRawLogsCommitted": false
   },
-  "productionAdmission": "NOT ADMITTED"
+  "productionAdmission": "NOT ADMITTED",
+  "statusRevision": {
+    "date": "2026-12-11",
+    "note": "Index of later mainline facts. Does not replace the lab run fields above, and does not mark M1 passed.",
+    "m1": "BLOCKED",
+    "m1Wait": "PR #51, #52, and #53 merge, then the joint gate",
+    "mainlineBranch": "feat/eaagp001-ontology-skill",
+    "mainlineHead": "6f888a2",
+    "pr55": "merged; U-11 isolated PG fix; five DATABASE_URL failures fixed and verified",
+    "mainlineRegression": {
+      "name": "Run complete regression",
+      "result": "passed",
+      "items": 1786,
+      "evidenceUpload": "failed with network ECONNRESET; infrastructure, not a test failure"
+    },
+    "pr54": { "commit": "cfdc854", "subject": "mcp-server fail-closed guard", "merged": true },
+    "governanceFailuresClosedBy": "PR #43 (seven failures; do not reopen or re-fix)",
+    "pr51pr52pr53": "updated from feat; CI queued on the self-hosted runner; QA in progress; not merged",
+    "ac7_08": "NOT RUN",
+    "ac7_09": "NOT RUN",
+    "ac8Production": "NOT RUN",
+    "certificateRotation": "planned 2026-12-12 14:00-15:30; not executed by this revision",
+    "productionAdmission": "NOT ADMITTED",
+    "labEvidenceUnchanged": true
+  }
 }

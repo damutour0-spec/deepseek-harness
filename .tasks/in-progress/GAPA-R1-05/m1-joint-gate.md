@@ -1,6 +1,6 @@
 # M1 Joint Gate 准备与结论（GAPA-R1-05）
 
-日期：2026-12-11。基线 commit：`8c6eac4cf89e920d83a81682480b3ce223364823`（PR #47 已合并）。
+日期：2026-12-11。集成验证基线 commit：`8c6eac4cf89e920d83a81682480b3ce223364823`（PR #47 已合并）。主线默认分支 `feat/eaagp001-ontology-skill` 的当前 HEAD 是 `6f888a2`（PR #55 的 U-11 隔离 PG 修复已合并）；该主线移动不改变本文件的 M1 BLOCKED 结论。
 性质：M1 联合门的证据准备与逐项核对，**不是**由本任务单方关闭 M1，也不启动 M2 或改变生产准入。
 记录 ID：`GAPA-R1-05-M1-GATE-2026-12-11`。
 独立 QA（Kimi，非本 PR 作者）对 PR #48 `f9b2881` 的证据质量判定 **CONDITIONAL PASS**，报告已原样归档为 [`qa-independent-witness-report.md`](./qa-independent-witness-report.md)，独立复跑证据在 `evidence/qa-independent-run/`。本修订只关闭其 §8 四项证据/脚本条件，不改变 M1 BLOCKED 结论，也不把缺陷写成已修复。
@@ -9,7 +9,29 @@
 
 **M1 = BLOCKED。**
 
-本任务补齐了 R1-05 的真实集成证据，并把 ACX-B-M1.SEQUENCE / VERIFY 可复核的材料整理出来；但强制清单仍有未关闭项（§6）。因此 M1 不能标成 **Security Foundation Passed**，生产仍是 **NOT ADMITTED**。本结论不因为本任务 245/250 检查通过而把 M1 记成 PASS，也不把 R1-03 首批或 R1-04 切片自动等同 M1。
+本任务补齐了 R1-05 的真实集成证据，并把 ACX-B-M1.SEQUENCE / VERIFY 可复核的材料整理出来；但强制清单仍有未关闭项（§6），且 PR #51、#52、#53 尚未合并，联合门未完成。因此 M1 不能标成 **Security Foundation Passed**，生产仍是 **NOT ADMITTED**。本结论不因为本任务 245/250 检查通过、主线回归 1786 项通过、或 PR #54/#55 已合并，而把 M1 记成 PASS，也不把 R1-03 首批、R1-04 切片或 U-11 修复自动等同 M1。
+
+## 0. 当前事实（2026-12-11 状态修订）
+
+本节只记录主线与相关 PR 的当前事实。它不改写后面的 LAB 数字，也不把已合并的局部实现写成 M1 通过。**M1 仍为 BLOCKED**，等待 PR #51、#52、#53 合并以及联合门。
+
+| 项 | 事实 | 本记录怎么用 |
+| --- | --- | --- |
+| 主线默认分支 | `feat/eaagp001-ontology-skill`，HEAD `6f888a2` | PR #55（U-11 隔离 PG 修复）已合并进主线 |
+| 主线 `Run complete regression` | **通过**，1786 项 | 发生在 PR #55 合并之后。同一次运行的证据上传因网络 `ECONNRESET` 失败，属基建，不是测试失败，也不是 M1 通过 |
+| PR #54 | `cfdc854`，mcp-server fail-closed 守卫，已合并 | 局部实现，不单独构成 M1 通过 |
+| 此前 7 项 governance 失败 | 已由 PR #43 关闭 | 不再作为待修项，本记录不重开、不再修 |
+| PR #51 / #52 / #53 | 已从 `feat` 更新；CI 在 self-hosted runner 排队；QA 进行中；尚未合并 | M1 继续等待这三张合并以及联合门。排队不是通过 |
+| U-11 | 五个 `DATABASE_URL` 失败 | 已由 PR #55 修复并验证。该修复不是 M1 通过 |
+| AC7-08 / AC7-09、AC8 生产部分 | **NOT RUN** | 不记为通过 |
+| 证书轮换 | 计划 2026-12-12 14:00–15:30 | 本修订不执行，不与该窗口叠加 |
+| 生产准入 | **NOT ADMITTED** | 技术通过（含主线回归 1786 项通过）不等于准入 |
+
+历史边界（本修订不改写）：
+
+- 集成验证仍相对产品基线 `8c6eac4`、验证 HEAD `f9b2881`。250 = 245 PASS / 1 FAIL / 4 NOT RUN 保持不变。§6.1–§6.5 未由本修订关闭。
+- PR #48 早期 regression（steps=0、账户付款/额度）仍是 **NOT RUN**，与主线后来的 1786 项通过是两件事。
+- 独立 QA 报告仍是对 `f9b2881` 的原样归档，本修订不改那份报告，也不改 LAB JSON 证据。
 
 ## 1. 强制清单逐项
 
@@ -53,15 +75,17 @@
 - PDP 不可达范围（修订）：把真实 `policy` 表临时改名后，**已接 PDP 的资产子资源读**（`GET /api/v1/assets/:id/drafts`）与 **Studio 写**（`ast.draft.update`）返回 **503 `AUTHORIZATION_UNAVAILABLE`**，前后 `authorization_decisions` 与业务行计数不变；`GET /api/v1/assets/:id` **未接 PDP**，policy 表缺失时仍返回 **200**，不能写成“asset 读均 503”。现场探针 `evidence/m1-full-run/pdp-down-scope-probe.json` 与独立 QA `evidence/qa-independent-run/gap-probes.json` 的 `p6_pdpDownScope` 一致。
 - 未注册 Action：`POST /authz/check {action:"ast.r105.unregistered"}` → 403 `ACTION_NOT_REGISTERED`，不写 Decision。
 
-SEQUENCE/VERIFY 的证据已具备，但这两张子任务**没有独立的 Task Completion / 独立 QA 记录**；本任务不能代替它们被验收。等待 Kimi 独立复核。
+SEQUENCE/VERIFY 的证据已具备。Kimi 对 PR #48 `f9b2881` 的证据质量已是 **CONDITIONAL PASS**（见 §6.6），但这不是这两张子任务的 Task Completion，也不能代替联合门。M1 仍等待 #51/#52/#53 合并与联合门。
 
 ## 4. XREG-01：契约版本/Digest、commit、身份/策略快照与旧证据有效性
 
 | 项 | 值 |
 | --- | --- |
-| 产品基线 commit | `8c6eac4cf89e920d83a81682480b3ce223364823` |
+| 产品基线 commit（LAB） | `8c6eac4cf89e920d83a81682480b3ce223364823` |
 | 验证运行 HEAD | `f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a`；`8c6eac4..f9b2881` 的产品代码 diff 为空 |
-| 本修订 commit | QA 条件关闭的 docs/scripts/evidence-only 提交（HEAD 以 PR #48 为准） |
+| QA 条件关闭 commit | docs/scripts/evidence-only；其后 PR #48 曾到 `8f5e323`（只并入 self-hosted regression workflow） |
+| 主线 HEAD（本状态修订时） | `feat/eaagp001-ontology-skill` @ `6f888a2`（PR #55 已合并）。不把主线 HEAD 换成 LAB 验证基线 |
+| 本状态修订 commit | 只改本目录记录文档（HEAD 以 PR #48 为准） |
 | 分支 | `damutour0-spec/r1-05-m1-gate` |
 | 契约版本 | `asset/1.0`、`release/1.0`、`identity/1.0`、`authorization/1.0`、`approval/1.0`、`runtime/1.0`、`audit/1.0`、`idempotency/1.0` |
 | 契约文件 | `docs/architecture/03-cross-domain-contracts.md` |
@@ -122,19 +146,21 @@ v53/v58 种子的 `ontology/tool/knowledge/skill/context/mcp-server` 类型 `lif
 ### 6.6 独立验收与 CI
 
 - `ACX-B-M1.SEQUENCE`、`ACX-B-M1.VERIFY` 只有本任务提供的证据，没有独立 Task Completion / 独立 QA 签署；Kimi 已对 PR #48 `f9b2881` 的证据质量给出 **CONDITIONAL PASS**，QD 报告原样归档在 [`qa-independent-witness-report.md`](./qa-independent-witness-report.md)，独立复跑证据在 `evidence/qa-independent-run/`。其 §8 四项条件已在本修订关闭（§6.1 侧信道表述、Decision 计数口径、PDP down 范围、`start-lab.ps1` 脱敏与 withdraw 开关）；形式签署与剩余路径闭环仍需 Manager/Owner。
-- GitHub regression：本 PR #48 的 push `48707318168`（job `149721666346`）、pull_request `48707349092`（job `149721771221`）以及 HEAD `f9b2881` 的 `48707472144`（job `149722190435`）、`48707478270`（job `149722209165`）均为 steps=0、runner 空，2 秒 failure，注解为账户付款/额度而非代码失败；单列为 **NOT RUN**，不写成代码失败或通过。本次 docs-only 修订 push 后的新 run 仍按同一口径读取。
-- B-1 新 24h 观测、AC7/AC8、真实 QMS/ERP、生产部署：不在本任务。
+- GitHub regression（PR #48 早期提交，历史）：push `48707318168`（job `149721666346`）、pull_request `48707349092`（job `149721771221`）以及 HEAD `f9b2881` 的 `48707472144`（job `149722190435`）、`48707478270`（job `149722209165`）均为 steps=0、runner 空，2 秒 failure，注解为账户付款/额度；单列为 **NOT RUN**，不写成代码失败或通过。
+- 主线回归（PR #55 合并后，`feat/eaagp001-ontology-skill` @ `6f888a2`）：`Run complete regression` **通过**（1786 项）。同一次运行的证据上传因网络 `ECONNRESET` 失败，记为基建，不记为测试失败，也不记为 M1 通过。
+- PR #51、#52、#53 已从 `feat` 更新，CI 在 self-hosted runner **排队**（排队不是通过），QA 进行中，尚未合并。M1 继续等待这三张合并与联合门。PR #54（`cfdc854`，mcp-server fail-closed 守卫）与 PR #55 已合并，仍是局部实现。此前 7 项 governance 失败已由 PR #43 关闭，不再重开、不再修。U-11 的五个 `DATABASE_URL` 失败已由 PR #55 修复并验证。
+- B-1 新 24h 观测、真实 QMS/ERP、生产部署：不在本任务。AC7-08、AC7-09 与 AC8 生产部分为 **NOT RUN**。证书轮换计划于 2026-12-12 14:00–15:30，本记录不执行、不与该窗口叠加。生产准入保持 **NOT ADMITTED**。
 
 ## 7. 门判定
 
 | 门 | 判定 | 依据 |
 | --- | --- | --- |
-| M1 Security Foundation Passed | **BLOCKED** | §6.1–§6.4 未关闭；§6.5 边界未决；SEQUENCE/VERIFY 未独立验收 |
+| M1 Security Foundation Passed | **BLOCKED** | 等待 PR #51/#52/#53 合并与联合门；§6.1–§6.4 未关闭；§6.5 边界未决；SEQUENCE/VERIFY 未独立验收。主线回归通过与 #54/#55 合并不等于 M1 通过 |
 | M2–M5 | 不评估 | 本任务不授权、不启动 |
-| 生产准入 | **NOT ADMITTED** | 本记录不是生产验收 |
+| 生产准入 | **NOT ADMITTED** | 技术通过不等于准入；AC7-08/09 与 AC8 生产部分 NOT RUN；本记录不是生产验收 |
 
 若 Owner 决定不按 QA 建议移除 §6.1 的 `decisionId`，必须书面同时接受“R1-05 不泄露 decisionId 要求被偏离”和“跨租户/不存在 404 字段差异构成存在性侧信道”；若把 §6.4 的 `package_release` 独立 approve 排除出 M1，也需正式范围裁定。即使接受 §6.1/§6.4，仍需先关闭 §6.2/§6.3 才可能把 M1 记为 PASS。本任务不自签这个接受。
 
 ## 8. 边界
 
-本文件只新增验证脚本、证据和报告；未改产品代码、B 线重叠文件、生产配置/数据库/Secret、`AUTHZ_PEP_MODE`、item 41 实现。所有运行证据使用同一 commit、同一套环境、同一组身份和同一份策略；临时 LAB/夹具不写成 S4 或生产验收。QA 报告与 `gap-probes`/`run-summary`/场景 JSON 已按原样归档；QA 的 WSL 原始日志未入库，报告中只引用可复核的 JSON 摘要，不提交 JWT Secret、私钥、口令或连接凭据。
+本文件只新增验证脚本、证据和报告；未改产品代码、B 线重叠文件、生产配置/数据库/Secret、`AUTHZ_PEP_MODE`、item 41 实现。所有运行证据使用同一 commit、同一套环境、同一组身份和同一份策略；临时 LAB/夹具不写成 S4 或生产验收。QA 报告与 `gap-probes`/`run-summary`/场景 JSON 已按原样归档；QA 的 WSL 原始日志未入库，报告中只引用可复核的 JSON 摘要，不提交 JWT Secret、私钥、口令或连接凭据。2026-12-11 的状态修订只改本目录的门记录与交付记录，不改产品代码、workflow、迁移或部署，不合并，不连接生产，不切换 `AUTHZ_PEP_MODE` 或 MARKET，也不进入 2026-12-12 的证书轮换窗口。
