@@ -34,6 +34,12 @@ export interface SubresourceAuthzInput {
   permissionLevel: AssetPermissionLevel;
   /** 跨租户读要精确命中的 ShareGrant 动作。不在 SHAREABLE_ACTIONS 中则不能跨租户读。 */
   shareAction?: string | null;
+  /** 调用方显式给出的租户选择器；只用于“该主体是否是所选租户成员”，不替代对象租户。 */
+  requestedTenant?: unknown;
+  /** 写入/生命周期动作要求 human 主体；在 PDP 求值前失败关闭。 */
+  requireHuman?: boolean;
+  /** 生命周期等路由由业务事实写成功审计，避免同一请求出现两条 SUCCEEDED 审计。 */
+  auditSuccess?: boolean;
   notFoundCode: string;
   notFoundMessage: string;
 }
@@ -134,11 +140,21 @@ async function auditOutcome(
  * 已注册动作的对象级边界。AUTH_DISABLED 保持既有开发放行（生产配置禁止该模式）。
  * 调用方必须已经确认对象存在；不存在与跨租户不可见都由调用方或本函数返回同一 404 正文。
  */
-export async function authorizeSubresource(db: Db, req: any, input: SubresourceAuthzInput): Promise<{ decisionId: string; accessSource: 'OWNER' | 'SHARE' }> {
+export async function authorizeSubresource(db: Db, req: any, input: SubresourceAuthzInput): Promise<{ decisionId: string; accessSource: 'OWNER' | 'SHARE'; policyVersion?: string; policyDigest?: string }> {
   if (isAssetAuthDisabled()) return { decisionId: '', accessSource: 'OWNER' };
   const action = assertRegisteredSubresourceAction(input.action);
   const principal = buildPrincipal(req?.auth ?? {});
   if (!principal) throw assetError(401, 'HUMAN_IDENTITY_REQUIRED', 'an authenticated principal is required');
+  if (input.requireHuman && (typeof req?.auth?.userId !== 'string' || !req.auth.userId)) {
+    throw assetError(401, 'HUMAN_IDENTITY_REQUIRED', 'this operation requires an authenticated human principal');
+  }
+  let requestedTenant: string | null = null;
+  if (input.requestedTenant !== undefined && input.requestedTenant !== null && input.requestedTenant !== '') {
+    if (typeof input.requestedTenant !== 'string') throw assetError(400, 'TENANT_ID_INVALID', 'tenantId must be a non-empty string');
+    const trimmed = input.requestedTenant.trim();
+    if (!trimmed) throw assetError(400, 'TENANT_ID_INVALID', 'tenantId must be a non-empty string');
+    requestedTenant = trimmed;
+  }
   const requestHash = canonicalRequestHash({
     method: String(req?.method ?? 'POST'),
     routeTemplate: input.routeTemplate,
@@ -160,6 +176,18 @@ export async function authorizeSubresource(db: Db, req: any, input: SubresourceA
     throw assetError(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization policy storage is unavailable');
   }
   await persistDecision(db, req, principal, decision, action, input.pdpResource);
+
+  // 显式 tenantId 选择器：只接受主体的权威租户成员集合；与对象租户不一致按不可见对象 404。
+  if (requestedTenant) {
+    if (!principal.tenantIds.includes(requestedTenant)) {
+      await auditOutcome(db, req, input, decision, 'DENY', 'TENANT_ACCESS_DENIED');
+      throw denied(403, 'TENANT_ACCESS_DENIED', 'principal is not a member of the requested tenant', decision.decisionId);
+    }
+    if (requestedTenant !== input.objectTenantId) {
+      await auditOutcome(db, req, input, decision, 'DENY', input.effect === 'write' ? 'CROSS_TENANT_WRITE_DENIED' : 'CROSS_TENANT_READ_DENIED');
+      throw hidden(input.notFoundCode, input.notFoundMessage);
+    }
+  }
 
   const sameTenant = principal.tenantIds.includes(input.objectTenantId);
   if (decision.effect !== 'PERMIT') {
@@ -185,7 +213,7 @@ export async function authorizeSubresource(db: Db, req: any, input: SubresourceA
       throw hidden(input.notFoundCode, input.notFoundMessage);
     }
     await auditOutcome(db, req, input, decision, 'SUCCEEDED', 'SHARE_GRANT_EXACT_ACTION');
-    return { decisionId: decision.decisionId, accessSource: 'SHARE' };
+    return { decisionId: decision.decisionId, accessSource: 'SHARE', policyVersion: decision.policyVersion, policyDigest: decision.policyDigest };
   }
   if (input.assetId) {
     try {
@@ -202,11 +230,14 @@ export async function authorizeSubresource(db: Db, req: any, input: SubresourceA
       await auditOutcome(db, req, input, decision, 'DENY', error?.code ?? 'ASSET_PERMISSION_DENIED');
       const wrapped = assetError(error?.status ?? 403, error?.code ?? 'ASSET_PERMISSION_DENIED', error?.message ?? 'asset permission denied');
       wrapped.decisionId = decision.decisionId;
+      if (error?.details) wrapped.details = error.details;
       throw wrapped;
     }
   }
-  await auditOutcome(db, req, input, decision, 'SUCCEEDED', 'ASSET_SUBRESOURCE_PERMIT');
-  return { decisionId: decision.decisionId, accessSource: 'OWNER' };
+  if (input.auditSuccess !== false) {
+    await auditOutcome(db, req, input, decision, 'SUCCEEDED', 'ASSET_SUBRESOURCE_PERMIT');
+  }
+  return { decisionId: decision.decisionId, accessSource: 'OWNER', policyVersion: decision.policyVersion, policyDigest: decision.policyDigest };
 }
 
 /** 关联版本缺失与属于其他租户使用同一 404，并且调用方不得继续写入。 */

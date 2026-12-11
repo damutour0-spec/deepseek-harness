@@ -156,6 +156,8 @@ before(async () => {
   );
   await pool.query(
     `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
+      ('operator','asset-version:*','ast.version.evaluate',NULL,'allow'),
+      ('operator','asset-version:*','ast.version.approve',NULL,'allow'),
       ('operator','asset-version:*','ast.version.publish',NULL,'allow')`,
   );
   releaseCount = (await pool.query('SELECT count(*)::int AS n FROM package_release')).rows[0].n;

@@ -159,6 +159,11 @@ function releaseFixtureDb() {
     evaluationRuns: [],
     roleDefinitions: [{ id: 'role.quality', tenant_id: 'tenant-a' }],
     manifests: [],
+    // GAPA-R1-03-MANIFEST-LIFECYCLE：路由已接真实 evaluateDecision，夹具需提供最小 policy /
+    // authorization_decisions / asset_audit_event 表行（仍是进程内桩，不是真实 PDP 存储）。
+    policies: [],
+    authorizationDecisions: [],
+    auditEvents: [],
     log: [],
   };
   const db = {
@@ -277,6 +282,54 @@ function releaseFixtureDb() {
         return { rows: version ? [{ eval_status: version.eval_status }] : [] };
       }
       if (sql.startsWith('SELECT asset_version_id FROM role_package_assets')) return { rows: state.rolePackageAssets };
+      // GAPA-R1-03-MANIFEST-LIFECYCLE：路由接真实 evaluateDecision / recordRouteDecision / asset_audit_event。
+      // 本夹具只模拟这三张表的必要 SQL，方便 P2-2 用例继续用进程内 release 图。
+      if (sql.startsWith('SELECT id, subject, resource, action, data_scope, effect FROM policy')
+        || sql.startsWith('SELECT id, effect, data_scope FROM policy')) {
+        const subjects = params[0] ?? [];
+        const requestResource = String(params[1] ?? '');
+        const requestAction = String(params[2] ?? '');
+        const scope = params[3];
+        const like = (pattern, value) => {
+          const escaped = String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return new RegExp(`^${escaped.replace(/\\\*/g, '.*')}$`).test(value);
+        };
+        const rows = state.policies
+          .filter((row) => subjects.includes(row.subject)
+            && like(row.resource, requestResource)
+            && (row.action === '*' || row.action === requestAction)
+            && (row.data_scope == null || row.data_scope === '*' || row.data_scope === scope))
+          .map((row) => (sql.startsWith('SELECT id, effect, data_scope')
+            ? { id: row.id, effect: row.effect, data_scope: row.data_scope }
+            : { id: row.id, subject: row.subject, resource: row.resource, action: row.action, data_scope: row.data_scope, effect: row.effect }));
+        return { rows };
+      }
+      if (sql.startsWith('INSERT INTO authorization_decisions')) {
+        state.authorizationDecisions.push({
+          id: params[0], subject: params[1], resource: params[2], action: params[3], environment: params[4],
+          policy_version: params[5], decision: params[6], reason: params[7], tenant_id: params[8],
+          subject_kind: params[9], request_id: params[10], policy_digest: params[11], request_hash: params[12],
+          resource_digest: params[13], filter_scope: params[14], obligations: params[15],
+        });
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.startsWith('SELECT COALESCE(MAX(sequence), 0)::int AS last_sequence')) {
+        const chainId = params[0];
+        const events = state.auditEvents.filter((row) => row.chain_id === chainId);
+        return { rows: [{ last_sequence: events.length, previous_hash: events.at(-1)?.event_hash ?? null }] };
+      }
+      if (sql.startsWith('INSERT INTO asset_audit_event')) {
+        state.auditEvents.push({
+          event_id: params[0], schema_version: params[1], chain_id: params[2], sequence: params[3],
+          tenant_id: params[4], occurred_at: params[5], actor_type: params[6], actor_id: params[7],
+          action: params[8], resource_type: params[9], resource_id: params[10], outcome: params[11],
+          safe_reason_code: params[12], request_id: params[13], trace_id: params[14], decision_id: params[15],
+          policy_version: params[16], policy_digest: params[17], payload_hash: params[18], execution_id: params[19],
+          classification: params[20], prev_event_hash: params[21], event_hash: params[22],
+          checkpoint_id: params[23], corrects_event_id: params[24],
+        });
+        return { rows: [], rowCount: 1 };
+      }
       throw new Error(`unhandled sql: ${sql}`);
     },
   };
@@ -479,6 +532,16 @@ test('release evaluation endpoint reports bound/stale/unevaluated via loadBoundE
 
 test('release manifest routes enforce principal and tenant authorization (P2-2)', async () => {
   const db = readyRelease();
+  // GAPA-R1-03-MANIFEST-LIFECYCLE：四个管理路由接真实 PDP 后的最小策略夹具。
+  db.state.policies.push(
+    { id: 'pol.issue', subject: 'editor', resource: 'release:*', action: 'rbr.manifest.issue', data_scope: null, effect: 'allow' },
+    { id: 'pol.read.release', subject: 'editor', resource: 'release:*', action: 'rbr.manifest.read', data_scope: null, effect: 'allow' },
+    { id: 'pol.read.manifest', subject: 'editor', resource: 'release-manifest:*', action: 'rbr.manifest.read', data_scope: null, effect: 'allow' },
+    { id: 'pol.verify', subject: 'editor', resource: 'release-manifest:*', action: 'rbr.manifest.verify', data_scope: null, effect: 'allow' },
+    { id: 'pol.admin.read.release', subject: 'admin', resource: 'release:*', action: 'rbr.manifest.read', data_scope: null, effect: 'allow' },
+    { id: 'pol.admin.read.manifest', subject: 'admin', resource: 'release-manifest:*', action: 'rbr.manifest.read', data_scope: null, effect: 'allow' },
+    { id: 'pol.deny.viewer', subject: 'viewer', resource: 'release-manifest:*', action: 'rbr.manifest.read', data_scope: null, effect: 'deny' },
+  );
   const saved = { auth: process.env.AUTH_DISABLED, priv: process.env.RELEASE_SIGNING_PRIVATE_KEY, pub: process.env.RELEASE_SIGNING_PUBLIC_KEY };
   const pair = generateKeyPairSync('ed25519');
   process.env.AUTH_DISABLED = 'false';
@@ -498,9 +561,14 @@ test('release manifest routes enforce principal and tenant authorization (P2-2)'
     assert.equal(node.statusCode, 403);
     assert.equal(node.json().error.code, 'NODE_PRINCIPAL_FORBIDDEN');
 
+    // 跨租户写按不可见对象 404 投影，与不存在的 Release 正文一致，不泄露存在性。
     const outsider = await app.inject({ method: 'POST', url: issueUrl, payload: {}, headers: auth({ userId: 'u.outsider', roles: ['editor'], tenantIds: ['tenant-b'] }) });
-    assert.equal(outsider.statusCode, 403);
-    assert.equal(outsider.json().error.code, 'TENANT_FORBIDDEN');
+    const missingIssue = await app.inject({ method: 'POST', url: '/api/v1/releases/rel.missing/release-manifests', payload: {}, headers: auth({ userId: 'u.member', roles: ['editor'], tenantIds: ['tenant-a'] }) });
+    assert.equal(outsider.statusCode, 404);
+    assert.equal(outsider.json().error.code, 'RELEASE_NOT_FOUND');
+    assert.equal(outsider.json().error.code, missingIssue.json().error.code);
+    assert.equal(outsider.json().error.message, missingIssue.json().error.message);
+    assert.equal(outsider.json().error.decisionId, undefined);
 
     const member = await app.inject({ method: 'POST', url: issueUrl, payload: {}, headers: auth({ userId: 'u.member', roles: ['editor'], tenantIds: ['tenant-a'] }) });
     assert.equal(member.statusCode, 200);
@@ -511,13 +579,19 @@ test('release manifest routes enforce principal and tenant authorization (P2-2)'
     assert.equal(envelope.manifest.createdBy, 'u.member');
     assert.equal(computeManifestContentDigest(envelope.manifest), envelope.contentDigest);
 
+    const issueAllow = db.state.auditEvents.find((event) => event.action === 'rbr.manifest.issue' && event.outcome === 'SUCCEEDED');
+    assert.ok(issueAllow, 'issue allow must write an audit event');
+    assert.match(issueAllow.decision_id, /^dec_/);
+    assert.ok(db.state.authorizationDecisions.some((decision) => decision.id === issueAllow.decision_id && decision.decision === 'PERMIT'));
+
     const manifestUrl = `/api/v1/release-manifests/${envelope.manifest.releaseManifestId}`;
     const crossTenantRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.outsider', roles: ['editor'], tenantIds: ['tenant-b'] }) });
-    assert.equal(crossTenantRead.statusCode, 403);
-    assert.equal(crossTenantRead.json().error.code, 'TENANT_FORBIDDEN');
+    assert.equal(crossTenantRead.statusCode, 404);
+    assert.equal(crossTenantRead.json().error.code, 'RELEASE_MANIFEST_NOT_FOUND');
+    assert.equal(crossTenantRead.json().error.decisionId, undefined);
     const nodeRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ nodeId: 'node.1', tenantId: 'tenant-a' }) });
     assert.equal(nodeRead.statusCode, 403);
-    const adminRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.admin', roles: ['admin'], tenantIds: [] }) });
+    const adminRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.admin', roles: ['admin'], tenantIds: ['tenant-a'] }) });
     assert.equal(adminRead.statusCode, 200);
     assert.equal(adminRead.json().contentDigest, envelope.contentDigest);
 
@@ -526,6 +600,16 @@ test('release manifest routes enforce principal and tenant authorization (P2-2)'
     const memberVerify = await app.inject({ method: 'POST', url: `${manifestUrl}/verify`, payload: {}, headers: auth({ userId: 'u.member', roles: ['editor'], tenantIds: ['tenant-a'] }) });
     assert.equal(memberVerify.statusCode, 200);
     assert.deepEqual(memberVerify.json(), { manifestId: envelope.manifest.releaseManifestId, status: 'ACTIVE', digestBound: true, signatureValid: true });
+
+    // 同租户显式 DENY：403 带真实 Decision，审计 decision_id 与 authorization_decisions 配对。
+    const viewerDenied = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.viewer', roles: ['viewer'], tenantIds: ['tenant-a'] }) });
+    assert.equal(viewerDenied.statusCode, 403);
+    assert.equal(viewerDenied.json().error.code, 'ACTION_DENIED');
+    assert.match(viewerDenied.json().error.decisionId, /^dec_/);
+    const viewerDecision = db.state.authorizationDecisions.find((decision) => decision.id === viewerDenied.json().error.decisionId);
+    assert.equal(viewerDecision?.decision, 'DENY');
+    assert.ok(db.state.auditEvents.some((event) => event.resource_id === envelope.manifest.releaseManifestId
+      && event.outcome === 'DENY' && event.decision_id === viewerDenied.json().error.decisionId));
 
     const nodeEval = await app.inject({ method: 'GET', url: '/api/v1/releases/rel.1/evaluation', headers: auth({ nodeId: 'node.1', tenantId: 'tenant-a' }) });
     assert.equal(nodeEval.statusCode, 403);
