@@ -74,7 +74,7 @@ function callerTenants(req: any): string[] {
 async function auditRelease(
   db: Db,
   allowed: boolean,
-  input: { actorId: string; action: string; releaseId: string; reason: string; decisionId?: string | null; requestId: string },
+  input: { actorId: string; action: string; releaseId: string; reason: string; decisionId?: string | null; requestId: string; tenantId?: string | null },
 ): Promise<void> {
   const write = db.query(AUTHZ_LOG_INSERT, [
     input.actorId,
@@ -83,7 +83,11 @@ async function auditRelease(
     JSON.stringify({
       requestId: input.requestId,
       reason: input.reason,
-      dataScope: { decisionId: input.decisionId ?? null, releaseId: input.releaseId },
+      dataScope: {
+        decisionId: input.decisionId ?? null,
+        releaseId: input.releaseId,
+        tenantId: input.tenantId ?? null,
+      },
     }),
     allowed,
   ]);
@@ -100,7 +104,7 @@ async function auditRelease(
 
 export async function auditPackageReleaseAllow(
   tx: Db,
-  input: { actorId: string; action: string; releaseId: string; decisionId: string; reason: string; requestId?: string },
+  input: { actorId: string; action: string; releaseId: string; decisionId: string; reason: string; requestId?: string; tenantId: string },
 ): Promise<void> {
   await auditRelease(tx, true, { ...input, requestId: input.requestId ?? 'package-release' });
 }
@@ -169,7 +173,11 @@ export async function authorizePackageRelease(
   if (principal.kind !== 'human') releaseError(403, 'AUTHZ_DENIED', 'package release transitions require a human principal');
   const release = await loadRelease(db, input.releaseId);
   if (!release?.owner_tenant_id) releaseError(404, 'RELEASE_NOT_FOUND', 'release not found');
-  const sameTenant = principal.tenantIds.includes(release.owner_tenant_id);
+  const ownerTenantId = String(release.owner_tenant_id);
+  // 成员资格仍看 tenantIds。Decision 的 selectedTenantId 与 scope 用属主租户，
+  // 避免 defaultTenantId 是另一个成员租户时，把允许证据记到错误租户。
+  const sameTenant = principal.tenantIds.includes(ownerTenantId);
+  const scopedPrincipal: AuthzPrincipal = { ...principal, selectedTenantId: ownerTenantId };
   const action = canonicalOrNull(input.action);
   const requestId = requestIdOf(req);
   if (!action) {
@@ -180,6 +188,7 @@ export async function authorizePackageRelease(
       releaseId: release.id,
       reason: 'ACTION_NOT_REGISTERED',
       requestId,
+      tenantId: ownerTenantId,
     });
     releaseError(403, 'ACTION_NOT_REGISTERED', 'no registered action authorizes this package release transition');
   }
@@ -193,18 +202,18 @@ export async function authorizePackageRelease(
   });
   let decision: AuthzDecision;
   try {
-    const evaluated = await evaluateDecision(db, principal, {
+    const evaluated = await evaluateDecision(db, scopedPrincipal, {
       action,
       resource,
       requestHash,
-      selectedTenantId: principal.selectedTenantId,
-      scope: principal.selectedTenantId,
+      selectedTenantId: ownerTenantId,
+      scope: ownerTenantId,
     });
     decision = evaluated.decision;
   } catch {
     releaseError(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization policy storage is unavailable');
   }
-  await persistDecision(db, req, principal, decision, action, resource);
+  await persistDecision(db, req, scopedPrincipal, decision, action, resource);
   if (!sameTenant) {
     await auditRelease(db, false, {
       actorId: principal.subjectId,
@@ -213,6 +222,7 @@ export async function authorizePackageRelease(
       reason: decision.effect === 'PERMIT' ? 'CROSS_TENANT_WRITE_DENIED' : decision.reasonCode,
       decisionId: decision.decisionId,
       requestId,
+      tenantId: ownerTenantId,
     });
     releaseError(404, 'RELEASE_NOT_FOUND', 'release not found');
   }
@@ -224,6 +234,7 @@ export async function authorizePackageRelease(
       reason: decision.reasonCode,
       decisionId: decision.decisionId,
       requestId,
+      tenantId: ownerTenantId,
     });
     releaseError(403, 'ACTION_DENIED', 'the authorization decision denied this action', decision.decisionId);
   }
@@ -312,6 +323,7 @@ export async function approveGuardedPackageRelease(pool: Pool, req: any, transit
       decisionId: authz.decisionId,
       reason: 'PACKAGE_RELEASE_APPROVED',
       requestId: requestIdOf(req),
+      tenantId: authz.tenantId,
     });
     await enqueueOutbox(client, 'release', updated.rows[0].id, 'releases.approved', updated.rows[0]);
     await client.query('COMMIT');
@@ -356,6 +368,7 @@ export async function transitionGuardedPackageRelease(
       decisionId: authz.decisionId,
       reason: 'PACKAGE_RELEASE_TRANSITION',
       requestId: requestIdOf(req),
+      tenantId: authz.tenantId,
     });
     await client.query('COMMIT');
     return updated;

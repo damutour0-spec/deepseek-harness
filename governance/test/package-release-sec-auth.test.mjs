@@ -24,6 +24,7 @@ const approverOnly = { userId: 'u.release.approve', roles: ['release-approver-on
 const viewer = { userId: 'u.release.viewer', roles: ['viewer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const foreign = { userId: 'u.release.foreign', roles: ['viewer'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 const blocked = { userId: 'u.release.blocked', roles: ['release-blocked'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const multiHomeB = { userId: 'u.release.multi', roles: ['release-operator'], tenantIds: ['tenant-a', 'tenant-b'], defaultTenantId: 'tenant-b' };
 const approverA = user('u.approver.a', 'mkt-grant-approver');
 const approverB = user('u.approver.b', 'mkt-grant-approver');
 const requesterHeaders = user('u.requester', 'mkt-grant-approver');
@@ -640,5 +641,44 @@ describe('package release sec auth', { concurrency: 1 }, () => {
     assert.equal(supersede.json().error.code, 'ACTION_NOT_REGISTERED');
     assert.equal((await releaseRow(live.releaseId)).status, 'ROLLOUT');
     assert.equal((await decisionsFor(live.releaseId)).filter((row) => row.action === 'rbr.release.execute' && row.decision === 'PERMIT').length >= 1, true);
+  });
+
+  test('多租户默认租户不是属主时，允许 Decision 和审计仍记在 Release 属主租户', async () => {
+    const digest = DIGEST('6');
+    const seeded = await seedRelease({ tenant: 'tenant-a', digest });
+    const created = await makeApproved(bindRelease(seeded.releaseId, digest));
+    const approved = await approveCall(seeded.releaseId, { approvalId: created.approvalId }, multiHomeB);
+    assert.equal(approved.statusCode, 200, approved.body);
+    assert.equal(approved.json().status, 'APPROVED');
+    assert.equal(approved.json().idempotentReplay, false);
+    assert.equal(approved.json().approved_by, multiHomeB.userId);
+    const permits = (await pool.query(
+      'SELECT tenant_id, decision FROM authorization_decisions WHERE resource=$1 AND decision=$2',
+      [packageReleaseResource(seeded.releaseId), 'PERMIT'],
+    )).rows;
+    assert.ok(permits.length >= 1);
+    for (const row of permits) assert.equal(row.tenant_id, 'tenant-a');
+    const allow = (await authzRows(pool, packageReleaseResource(seeded.releaseId)))
+      .filter((item) => item.allowed && item.scope.reason === 'PACKAGE_RELEASE_APPROVED');
+    assert.equal(allow.length, 1);
+    assert.equal(allow[0].scope.dataScope.tenantId, 'tenant-a');
+    assert.equal(await outboxCount(seeded.releaseId, 'releases.approved'), 1);
+
+    const otherDigest = DIGEST('7');
+    const other = await seedRelease({ tenant: 'tenant-c', digest: otherDigest });
+    const unused = await makeApproved(bindRelease(other.releaseId, otherDigest));
+    const hidden = await approveCall(other.releaseId, { approvalId: unused.approvalId }, multiHomeB);
+    assert.equal(hidden.statusCode, 404, hidden.body);
+    assert.equal(hidden.json().error.code, 'RELEASE_NOT_FOUND');
+    assert.equal(hidden.json().error.decisionId, undefined);
+    const hiddenRow = await releaseRow(other.releaseId);
+    assert.equal(hiddenRow.status, 'PENDING_APPROVAL');
+    assert.equal(hiddenRow.signature, null);
+    const unusedFact = await approvalFact(unused.approvalId);
+    assert.equal(unusedFact.status, 'APPROVED');
+    assert.equal(unusedFact.consumed_at, null);
+    assert.equal(unusedFact.consumed_package_release_id, null);
+    assert.equal(await outboxCount(other.releaseId, 'releases.approved'), 0);
+    assert.equal(await outboxCount(unused.approvalId, 'approval.consumed.v1'), 0);
   });
 });
