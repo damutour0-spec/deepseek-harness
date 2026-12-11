@@ -10,7 +10,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { createHash } from 'node:crypto';
-import { nowId, actor, wrap, loadDraft, requireKind, paginated } from './studio-helpers.js';
+import { nowId, actor, wrap, loadDraft, requireKind, paginated, authorizeDraftWrite } from './studio-helpers.js';
 import { digestContent } from './compiler.js';
 
 function digest(value: unknown): string {
@@ -55,7 +55,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/upload-document', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'knowledge');
     if (!body.title || !body.content || typeof body.content !== 'string') {
       throw { status: 400, code: 'DOCUMENT_FIELDS_REQUIRED', message: 'title and content are required' };
@@ -108,7 +109,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/import-url', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'knowledge');
     if (!body.url) throw { status: 400, code: 'URL_REQUIRED', message: 'url is required' };
 
@@ -140,7 +142,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/batch-import', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'knowledge');
     if (!Array.isArray(body.files) || !body.files.length) {
       throw { status: 400, code: 'FILES_REQUIRED', message: 'files[] is required' };
@@ -192,7 +195,7 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Parser Config ====================
 
   app.get('/api/v1/knowledge-studio/drafts/:draftId/parser-configs', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const { rows } = await pool.query(
       'SELECT * FROM knowledge_parser_configs WHERE draft_id = $1 ORDER BY created_at',
       [req.params.draftId],
@@ -202,7 +205,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/parser-configs', wrap(async (req) => {
     const body = req.body as any;
-    await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
 
     const { rows } = await pool.query(
       `INSERT INTO knowledge_parser_configs (id, draft_id, parser_type, file_type, config, chunk_strategy, metadata_extraction, created_by)
@@ -224,6 +228,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/knowledge-studio/drafts/:draftId/parser-configs/:configId', wrap(async (req) => {
     const body = req.body as any;
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rows } = await pool.query(
       `UPDATE knowledge_parser_configs
        SET config=$3, chunk_strategy=$4, metadata_extraction=$5, updated_at=now()
@@ -245,6 +251,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/knowledge-studio/drafts/:draftId/parser-configs/:configId', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rowCount } = await pool.query(
       'DELETE FROM knowledge_parser_configs WHERE id = $1 AND draft_id = $2',
       [req.params.configId, req.params.draftId],
@@ -257,7 +265,7 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/test-parser', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'knowledge');
     if (!body.content || typeof body.content !== 'string') {
       throw { status: 400, code: 'CONTENT_REQUIRED', message: 'content string is required for parser test' };
@@ -305,7 +313,7 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
   }
 
   app.get('/api/v1/knowledge-studio/drafts/:draftId/snapshots', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'knowledge');
     const { rows } = await pool.query(
       `SELECT s.id, s.draft_id, s.draft_revision, s.source_generation, s.content_digest, s.status, s.created_by, s.created_at,
@@ -321,7 +329,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/snapshots', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'knowledge');
     if (body.revision !== draft.revision) {
       throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'snapshot requires the latest Knowledge draft revision' };
@@ -419,7 +428,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/rollback', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'knowledge');
     if (!body.snapshotId) throw { status: 400, code: 'SNAPSHOT_ID_REQUIRED', message: 'snapshotId is required' };
 
@@ -469,7 +479,7 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
   // ==================== ACL Rules ====================
 
   app.get('/api/v1/knowledge-studio/drafts/:draftId/acl-rules', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const { rows } = await pool.query(
       'SELECT * FROM knowledge_acl_rules WHERE draft_id = $1 ORDER BY created_at',
       [req.params.draftId],
@@ -479,7 +489,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/acl-rules', wrap(async (req) => {
     const body = req.body as any;
-    await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     if (!body.role) throw { status: 400, code: 'ROLE_REQUIRED', message: 'role is required' };
 
     const { rows } = await pool.query(
@@ -498,6 +509,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/knowledge-studio/drafts/:draftId/acl-rules/:ruleId', wrap(async (req) => {
     const body = req.body as any;
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rows } = await pool.query(
       `UPDATE knowledge_acl_rules
        SET permissions=$3, document_filter=$4
@@ -512,6 +525,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/knowledge-studio/drafts/:draftId/acl-rules/:ruleId', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rowCount } = await pool.query(
       'DELETE FROM knowledge_acl_rules WHERE id = $1 AND draft_id = $2',
       [req.params.ruleId, req.params.draftId],
@@ -524,7 +539,7 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/test-permission', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'knowledge');
     if (!body.principal) throw { status: 400, code: 'PRINCIPAL_REQUIRED', message: 'principal is required' };
 
@@ -565,7 +580,7 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/search', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'knowledge');
     if (!body.snapshotId || !body.query) {
       throw { status: 400, code: 'SEARCH_FIELDS_REQUIRED', message: 'snapshotId and query are required' };
@@ -666,7 +681,7 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Search Statistics ====================
 
   app.get('/api/v1/knowledge-studio/drafts/:draftId/search-statistics', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'knowledge');
 
     const snapshots = (await pool.query(
@@ -721,7 +736,7 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Document List ====================
 
   app.get('/api/v1/knowledge-studio/drafts/:draftId/documents', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'knowledge');
     const { rows } = await pool.query(
       `SELECT d.id, d.draft_id, d.title, d.source_uri, d.source_generation, d.content_digest,
@@ -738,7 +753,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Document Delete ====================
 
   app.delete('/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'knowledge');
 
     const doc = (await pool.query(
@@ -758,7 +774,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId/acl', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'knowledge');
     if (!body?.acl || typeof body.acl !== 'object' || Array.isArray(body.acl)) {
       throw { status: 400, code: 'ACL_REQUIRED', message: 'acl object is required' };
@@ -791,7 +808,8 @@ export function registerKnowledgeStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/knowledge-studio/drafts/:draftId/documents/:documentId/reparse', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'knowledge');
 
     const doc = (await pool.query(

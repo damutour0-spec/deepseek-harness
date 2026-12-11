@@ -6,7 +6,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { createHash } from 'node:crypto';
-import { nowId, actor, wrap, loadDraft, requireKind, updateDraftContent, paginated } from './studio-helpers.js';
+import { nowId, actor, wrap, loadDraft, requireKind, updateDraftContent, paginated, authorizeDraftWrite } from './studio-helpers.js';
 import { aiGenerateSchema } from './ai-service.js';
 import { validateStudioContent, runFixtureValidation, validateJsonSchema, type StudioContent } from './studio-validation.js';
 
@@ -54,14 +54,15 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Runtime Contract ====================
 
   app.get('/api/v1/tool-studio/drafts/:draftId/contract', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'tool');
     return getToolContent(draft);
   }));
 
   app.put('/api/v1/tool-studio/drafts/:draftId/contract', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'tool');
     if (!Number.isInteger(body.revision)) throw { status: 400, code: 'REVISION_REQUIRED', message: 'revision is required' };
 
@@ -85,7 +86,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   // ==================== IO Schema ====================
 
   app.get('/api/v1/tool-studio/drafts/:draftId/io-schema', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'tool');
     const tool = getToolContent(draft);
     return { inputSchema: tool.inputSchema, outputSchema: tool.outputSchema };
@@ -93,7 +94,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/tool-studio/drafts/:draftId/io-schema', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'tool');
     if (!Number.isInteger(body.revision)) throw { status: 400, code: 'REVISION_REQUIRED', message: 'revision is required' };
 
@@ -111,7 +113,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/tool-studio/drafts/:draftId/ai-generate-schema', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     requireKind(draft, 'tool');
 
     const result = await aiGenerateSchema(pool, {
@@ -140,7 +143,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Connector Bindings ====================
 
   app.get('/api/v1/tool-studio/drafts/:draftId/bindings', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const { rows } = await pool.query(
       'SELECT * FROM tool_connector_bindings WHERE draft_id = $1 ORDER BY created_at',
       [req.params.draftId],
@@ -150,7 +153,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/tool-studio/drafts/:draftId/bindings', wrap(async (req) => {
     const body = req.body as any;
-    await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     if (!body.connectorId) throw { status: 400, code: 'CONNECTOR_ID_REQUIRED', message: 'connectorId is required' };
 
     const { rows } = await pool.query(
@@ -169,6 +173,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/tool-studio/drafts/:draftId/bindings/:bindingId', wrap(async (req) => {
     const body = req.body as any;
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rows } = await pool.query(
       `UPDATE tool_connector_bindings
        SET connector_version_id=$3, purpose=$4, call_config=$5
@@ -191,6 +197,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/tool-studio/drafts/:draftId/bindings/:bindingId', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rowCount } = await pool.query(
       'DELETE FROM tool_connector_bindings WHERE id = $1 AND draft_id = $2',
       [req.params.bindingId, req.params.draftId],
@@ -203,7 +211,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/tool-studio/drafts/:draftId/test-connection', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'tool');
 
     const bindingId = body.bindingId;
@@ -234,7 +242,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Fixture Tests ====================
 
   app.get('/api/v1/tool-studio/drafts/:draftId/fixtures', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const limit = Math.min(Number((req.query as any).limit ?? 50), 200);
     const { rows } = await pool.query(
       'SELECT * FROM tool_test_fixtures WHERE draft_id = $1 ORDER BY created_at DESC LIMIT $2',
@@ -245,7 +253,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/tool-studio/drafts/:draftId/fixtures', wrap(async (req) => {
     const body = req.body as any;
-    await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     if (!body.name) throw { status: 400, code: 'FIXTURE_NAME_REQUIRED', message: 'name is required' };
 
     const { rows } = await pool.query(
@@ -263,6 +272,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.put('/api/v1/tool-studio/drafts/:draftId/fixtures/:fixtureId', wrap(async (req) => {
     const body = req.body as any;
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rows } = await pool.query(
       `UPDATE tool_test_fixtures
        SET name=$3, description=$4, fixed_input=$5, expected_output=$6, expected_behaviors=$7, forbidden_strings=$8
@@ -279,6 +290,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/tool-studio/drafts/:draftId/fixtures/:fixtureId', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rowCount } = await pool.query(
       'DELETE FROM tool_test_fixtures WHERE id = $1 AND draft_id = $2',
       [req.params.fixtureId, req.params.draftId],
@@ -291,7 +304,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/tool-studio/drafts/:draftId/run-fixture', wrap(async (req) => {
     const body = req.body as any;
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'tool');
     if (!body.fixtureId) throw { status: 400, code: 'FIXTURE_ID_REQUIRED', message: 'fixtureId is required' };
 
@@ -327,7 +340,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Validation ====================
 
   app.post('/api/v1/tool-studio/drafts/:draftId/validate', wrap(async (req) => {
-    const draft = await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
     requireKind(draft, 'tool');
 
     const content = draft.content ?? {};
@@ -378,7 +391,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Test History ====================
 
   app.get('/api/v1/tool-studio/drafts/:draftId/test-history', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const limit = Math.min(Number((req.query as any).limit ?? 20), 100);
     const { rows } = await pool.query(
       'SELECT * FROM studio_test_runs WHERE draft_id = $1 ORDER BY created_at DESC LIMIT $2',
@@ -390,7 +403,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   // ==================== Dependencies ====================
 
   app.get('/api/v1/tool-studio/drafts/:draftId/dependencies', wrap(async (req) => {
-    await loadDraft(pool, req.params.draftId);
+    await loadDraft(pool, req.params.draftId, req);
     const { rows } = await pool.query(
       'SELECT * FROM tool_dependencies WHERE draft_id = $1 ORDER BY created_at',
       [req.params.draftId],
@@ -400,7 +413,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/tool-studio/drafts/:draftId/dependencies', wrap(async (req) => {
     const body = req.body as any;
-    await loadDraft(pool, req.params.draftId);
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     if (!body.assetId || !body.versionId) {
       throw { status: 400, code: 'DEPENDENCY_FIELDS_REQUIRED', message: 'assetId and versionId are required' };
     }
@@ -419,6 +433,8 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
   }));
 
   app.delete('/api/v1/tool-studio/drafts/:draftId/dependencies/:dependencyId', wrap(async (req) => {
+    const draft = await loadDraft(pool, req.params.draftId, req);
+    await authorizeDraftWrite(pool, req, draft);
     const { rowCount } = await pool.query(
       'DELETE FROM tool_dependencies WHERE id = $1 AND draft_id = $2',
       [req.params.dependencyId, req.params.draftId],
@@ -442,7 +458,7 @@ export function registerToolStudio(app: FastifyInstance, pool: Pool) {
     const body = req.body as any;
     if (!body.draftId) throw { status: 400, code: 'DRAFT_ID_REQUIRED', message: 'draftId is required' };
 
-    const draft = await loadDraft(pool, body.draftId);
+    const draft = await loadDraft(pool, body.draftId, req);
     requireKind(draft, 'tool');
 
     const result = await aiGenerateSchema(pool, {

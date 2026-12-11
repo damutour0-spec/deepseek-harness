@@ -15,6 +15,15 @@ import { registerV1 } from '../src/v1.ts';
 import { registerAssetProduction } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
 import { registerDomainStudios } from '../src/domain-studios.ts';
+import { registerSchemaStudio } from '../src/schema-studio.ts';
+import { registerSkillStudio } from '../src/skill-studio.ts';
+import { registerToolStudio } from '../src/tool-studio.ts';
+import { registerOntologyStudio } from '../src/ontology-studio.ts';
+import { registerKnowledgeStudio } from '../src/knowledge-studio.ts';
+import { registerConnectorStudio } from '../src/connector-studio.ts';
+import { assertRegisteredSubresourceAction } from '../src/assets/subresource-boundary.ts';
+import { resolveAction } from '../src/action-registry.ts';
+import { digestContent } from '../src/compiler.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_m1_r1_subresource_test';
@@ -31,6 +40,9 @@ let baseUrl;
 const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const readerA = { userId: 'u.reader-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const observerA = { userId: 'u.observer-a', roles: ['observer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const deniedA = { userId: 'u.denied-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const adminA = { userId: 'u.admin-a', roles: ['admin'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+const viewerA = { userId: 'u.viewer-a', roles: ['viewer'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 
 const ASSET_A = 'asset.m1.a';
@@ -84,12 +96,15 @@ before(async () => {
     ('operator','asset-version:*','ast.version.publish',NULL,'allow'),
     ('operator','asset-version:*','ast.version.deprecate',NULL,'allow'),
     ('operator','asset-draft:*','ast.draft.create',NULL,'allow'),
+    ('operator','asset-draft:*','ast.draft.read',NULL,'allow'),
     ('operator','asset-draft:*','ast.draft.update',NULL,'allow'),
     ('operator','asset-evaluation:*','ast.evaluation.append',NULL,'allow'),
     ('operator','asset-evaluation:*','ast.evaluation.read',NULL,'allow'),
     ('operator','asset-dependency:*','ast.dependency.readgraph',NULL,'allow'),
     ('operator','asset-impact:*','ast.impact.read',NULL,'allow'),
+    ('operator','asset-variant:*','ast.variant.read',NULL,'allow'),
     ('operator','asset-variant:*','ast.variant.materialize',NULL,'allow'),
+    ('viewer','asset-draft:*','ast.draft.read',NULL,'allow'),
     ('operator','release-evaluation:*','rbr.evaluation.read',NULL,'allow')`);
   await client.end();
 
@@ -104,6 +119,12 @@ before(async () => {
   registerAssetProduction(app, rawPool);
   registerAssetIdentityRoutes(app, rawPool);
   registerDomainStudios(app, rawPool);
+  registerSchemaStudio(app, rawPool);
+  registerSkillStudio(app, rawPool);
+  registerToolStudio(app, rawPool);
+  registerOntologyStudio(app, rawPool);
+  registerKnowledgeStudio(app, rawPool);
+  registerConnectorStudio(app, rawPool);
   await app.listen({ port: 0, host: '127.0.0.1' });
   baseUrl = `http://127.0.0.1:${app.server.address().port}`;
 }, { timeout: 180_000 });
@@ -363,33 +384,26 @@ test('路径 ID、正文关联 ID、图混入与游标都不能越权', async ()
   assert.deepEqual(filtered.body.items, []);
 });
 
-test('未注册动作失败关闭，重复草稿不产生第二行', async () => {
-  const existing = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`);
-  const missing = await call('GET', '/api/v1/assets/asset.m1.missing/drafts');
-  assert.equal(existing.status, 403, JSON.stringify(existing.body));
-  assert.equal(missing.status, 403, JSON.stringify(missing.body));
-  assert.deepEqual(existing.body, missing.body);
-  assert.equal(existing.body.error.code, 'ACTION_NOT_REGISTERED');
-  assert.equal(existing.body.error.decisionId, undefined);
-
-  const studioExisting = await call('POST', '/api/v1/studio/drafts/draft.m1.a/validate', {});
-  const studioMissing = await call('POST', '/api/v1/studio/drafts/draft.m1.missing/validate', {});
-  assert.equal(studioExisting.status, 403, JSON.stringify(studioExisting.body));
-  assert.equal(studioMissing.status, 403);
-  assert.deepEqual(studioExisting.body, studioMissing.body);
-
-  const variants = await call('GET', '/api/v1/variants');
-  assert.equal(variants.status, 403, JSON.stringify(variants.body));
-  assert.equal(variants.body.error.code, 'ACTION_NOT_REGISTERED');
-
-  const unregisteredDecisions = await count(
-    `SELECT count(*)::int AS n FROM authorization_decisions WHERE action IN ('ast.draft.read','ast.variant.read')`,
+test('未注册动作仍然失败关闭，重复草稿不产生第二行', async () => {
+  // GAPA-R1-03：draft/variant 读动作已登记，不再走未注册分支；未登记动作仍必须在
+  // 对象读取与 PDP 求值之前 403 ACTION_NOT_REGISTERED，且不落 authorization_decisions。
+  assert.throws(
+    () => assertRegisteredSubresourceAction('ast.draft.validate'),
+    (error) => error.status === 403 && error.code === 'ACTION_NOT_REGISTERED',
   );
-  assert.equal(unregisteredDecisions, 0);
-  const unregisteredAudits = await count(
-    `SELECT count(*)::int AS n FROM asset_audit_event WHERE outcome='DENY' AND safe_reason_code='ACTION_NOT_REGISTERED'`,
+  assert.throws(
+    () => assertRegisteredSubresourceAction('ast.variant.review'),
+    (error) => error.status === 403 && error.code === 'ACTION_NOT_REGISTERED',
   );
-  assert.ok(unregisteredAudits >= 1);
+  for (const action of ['ast.draft.read', 'ast.variant.read']) {
+    const resolved = resolveAction(action);
+    assert.equal(resolved.kind, 'canonical', action);
+    assert.equal(resolved.entry.status, 'active', action);
+  }
+  assert.equal(
+    await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action IN ('ast.draft.validate','ast.variant.review')`),
+    0,
+  );
 
   const replay = await call('POST', `/api/v1/assets/${ASSET_A}/drafts`, {
     body: { id: 'draft.m1.a', content: { schema: { name: 'draft-2' }, deps: [], acl: {}, source: {} } },
@@ -403,4 +417,609 @@ test('未注册动作失败关闭，重复草稿不产生第二行', async () =>
   assert.equal(conflict.body.error.code, 'DRAFT_ID_REUSED');
   assert.equal(await count(`SELECT count(*)::int AS n FROM asset_drafts WHERE id='draft.m1.a'`), 1);
   assert.equal((await rawPool.query('SELECT revision FROM asset_drafts WHERE id=$1', ['draft.m1.a'])).rows[0].revision, 2);
+});
+
+// ==================== GAPA-R1-03：已登记读动作的 allow + deny 成对用例 ====================
+
+test('草稿列表读：允许与拒绝都有真实 Decision 与审计，跨租户与不存在同一 404', async () => {
+  const permitBefore = await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='PERMIT'`);
+  const denyBefore = await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='DENY'`);
+
+  const allow = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: ownerA });
+  assert.equal(allow.status, 200, JSON.stringify(allow.body));
+  assert.ok(allow.body.items.some((item) => item.id === 'draft.m1.a'));
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='PERMIT'`) > permitBefore);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.read' AND outcome='SUCCEEDED'`) >= 1);
+
+  const denied = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: observerA });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal(denied.body.error.code, 'ACTION_DENIED');
+  assert.match(denied.body.error.decisionId, /^dec_/);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='DENY'`) > denyBefore);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.read' AND outcome='DENY'`) >= 1);
+
+  await rawPool.query(
+    `INSERT INTO asset_permission (id, asset_id, version_id, tenant_id, subject_kind, subject, permission, effect, granted_by)
+     VALUES ('perm.m1.deny.view', $1, NULL, 'tenant-a', 'user', 'u.denied-a', 'VIEW', 'DENY', 'u.owner-a')`,
+    [ASSET_A],
+  );
+  const deniedByPermission = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: deniedA });
+  assert.equal(deniedByPermission.status, 403, JSON.stringify(deniedByPermission.body));
+  assert.equal(deniedByPermission.body.error.code, 'ASSET_PERMISSION_DENIED');
+  assert.match(deniedByPermission.body.error.decisionId, /^dec_/);
+
+  const foreign = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: memberB });
+  const missing = await call('GET', '/api/v1/assets/asset.m1.missing/drafts', { auth: memberB });
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
+  assert.equal(missing.status, 404, JSON.stringify(missing.body));
+  assert.deepEqual(foreign.body, missing.body);
+  assert.equal(foreign.body.error.code, 'ASSET_NOT_FOUND');
+  assert.equal(foreign.body.error.decisionId, undefined);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.read' AND safe_reason_code='CROSS_TENANT_READ_DENIED'`) >= 1);
+});
+
+test('Studio 草稿读/校验/测试：允许与拒绝都有真实 Decision 与审计，跨租户仍 404', async () => {
+  const read = await call('GET', '/api/v1/studio/drafts/draft.m1.a', { auth: ownerA });
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal(read.body.draft.id, 'draft.m1.a');
+
+  const validate = await call('POST', '/api/v1/studio/drafts/draft.m1.a/validate', { auth: ownerA, body: {} });
+  assert.equal(validate.status, 200, JSON.stringify(validate.body));
+  assert.equal(validate.body.draft_id, 'draft.m1.a');
+
+  const testRun = await call('POST', '/api/v1/studio/drafts/draft.m1.a/tests', {
+    auth: ownerA,
+    body: { input: {}, datasetVersion: 'ds.m1.studio' },
+  });
+  assert.equal(testRun.status, 200, JSON.stringify(testRun.body));
+  assert.equal(testRun.body.draft_id, 'draft.m1.a');
+
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.read' AND decision='PERMIT'`) >= 3);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.read' AND outcome='SUCCEEDED'`) >= 3);
+
+  const denied = await call('GET', '/api/v1/studio/drafts/draft.m1.a', { auth: observerA });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal(denied.body.error.code, 'ACTION_DENIED');
+  assert.match(denied.body.error.decisionId, /^dec_/);
+
+  const foreign = await call('GET', '/api/v1/studio/drafts/draft.m1.a', { auth: memberB });
+  const missing = await call('GET', '/api/v1/studio/drafts/draft.m1.missing', { auth: memberB });
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
+  assert.equal(missing.status, 404, JSON.stringify(missing.body));
+  assert.deepEqual(foreign.body, missing.body);
+  assert.equal(foreign.body.error.code, 'DRAFT_NOT_FOUND');
+  assert.equal(foreign.body.error.decisionId, undefined);
+
+  // Studio 写/评审复用已登记 ast.draft.update：允许的 Decision 来自 PDP，业务前置再返回 422。
+  const review = await call('PUT', '/api/v1/studio/drafts/draft.m1.a/reviews/rev.m1', {
+    auth: ownerA,
+    body: { decision: 'confirmed' },
+  });
+  assert.equal(review.status, 422, JSON.stringify(review.body));
+  assert.equal(review.body.error.code, 'REVIEW_NOT_SUPPORTED');
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT'`) >= 1);
+
+  const reviewDenied = await call('PUT', '/api/v1/studio/drafts/draft.m1.a/reviews/rev.m1', {
+    auth: readerA,
+    body: { decision: 'confirmed' },
+  });
+  assert.equal(reviewDenied.status, 403, JSON.stringify(reviewDenied.body));
+  assert.equal(reviewDenied.body.error.code, 'ASSET_PERMISSION_DENIED');
+  assert.match(reviewDenied.body.error.decisionId, /^dec_/);
+
+  const reviewByObserver = await call('PUT', '/api/v1/studio/drafts/draft.m1.a/reviews/rev.m1', {
+    auth: observerA,
+    body: { decision: 'confirmed' },
+  });
+  assert.equal(reviewByObserver.status, 403, JSON.stringify(reviewByObserver.body));
+  assert.equal(reviewByObserver.body.error.code, 'ACTION_DENIED');
+});
+
+test('Studio 冻结复用 ast.version.freeze：允许/拒绝都有 Decision 与审计，且不产生版本', async () => {
+  await rawPool.query(
+    `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by)
+     VALUES ('draft.m1.freeze', $1, $2, 1, 'u.owner-a')`,
+    [ASSET_A, JSON.stringify({ schema: { name: 'freeze' }, deps: [], acl: {}, source: {} })],
+  );
+  const allow = await call('POST', '/api/v1/studio/drafts/draft.m1.freeze/freeze', {
+    auth: ownerA,
+    body: { revision: 1, version: '9.9.9' },
+  });
+  assert.equal(allow.status, 409, JSON.stringify(allow.body));
+  assert.equal(allow.body.error.code, 'STUDIO_VALIDATION_REQUIRED');
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.version.freeze' AND decision='PERMIT'`) >= 1);
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_version WHERE id='asset.m1.a@9.9.9'`), 0);
+
+  const deny = await call('POST', '/api/v1/studio/drafts/draft.m1.freeze/freeze', {
+    auth: observerA,
+    body: { revision: 1, version: '9.9.9' },
+  });
+  assert.equal(deny.status, 403, JSON.stringify(deny.body));
+  assert.equal(deny.body.error.code, 'ACTION_DENIED');
+  assert.match(deny.body.error.decisionId, /^dec_/);
+
+  const foreign = await call('POST', '/api/v1/studio/drafts/draft.m1.freeze/freeze', {
+    auth: memberB,
+    body: { revision: 1, version: '9.9.9' },
+  });
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
+  assert.equal(foreign.body.error.code, 'DRAFT_NOT_FOUND');
+  assert.equal(foreign.body.error.decisionId, undefined);
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_version WHERE id='asset.m1.a@9.9.9'`), 0);
+});
+
+test('变体列表读：允许与拒绝都有 Decision，结果按 Principal 租户下推', async () => {
+  await rawPool.query(
+    `INSERT INTO variant (id, asset_id, parent_version_id, overlay, merge_rules, applicable_scope, owner, status, kind)
+     VALUES ('var.m1.a', $1, $2, '{}', '{}', '{}', 'u.owner-a', 'draft', 'skill'),
+            ('var.m1.b', $3, $4, '{}', '{}', '{}', 'u.member-b', 'draft', 'skill')`,
+    [ASSET_A, VERSION_A, ASSET_B, VERSION_B],
+  );
+  const allow = await call('GET', '/api/v1/variants', { auth: ownerA });
+  assert.equal(allow.status, 200, JSON.stringify(allow.body));
+  const ownIds = allow.body.items.map((item) => item.id);
+  assert.ok(ownIds.includes('var.m1.a'));
+  assert.equal(ownIds.includes('var.m1.b'), false);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.variant.read' AND decision='PERMIT'`) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.variant.read' AND outcome='SUCCEEDED'`) >= 1);
+
+  const other = await call('GET', '/api/v1/variants', { auth: memberB });
+  assert.equal(other.status, 200, JSON.stringify(other.body));
+  const otherIds = other.body.items.map((item) => item.id);
+  assert.ok(otherIds.includes('var.m1.b'));
+  assert.equal(otherIds.includes('var.m1.a'), false);
+
+  const denied = await call('GET', '/api/v1/variants', { auth: observerA });
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal(denied.body.error.code, 'ACTION_DENIED');
+  assert.match(denied.body.error.decisionId, /^dec_/);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.variant.read' AND decision='DENY'`) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.variant.read' AND outcome='DENY'`) >= 1);
+});
+
+test('PDP 不可达仍 503 AUTHORIZATION_UNAVAILABLE，且不产生 Decision', async () => {
+  const before = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  await rawPool.query('ALTER TABLE policy RENAME TO policy_m1_unavailable');
+  try {
+    const drafts = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`);
+    assert.equal(drafts.status, 503, JSON.stringify(drafts.body));
+    assert.equal(drafts.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+    assert.equal(drafts.body.error.decisionId, undefined);
+
+    const variants = await call('GET', '/api/v1/variants');
+    assert.equal(variants.status, 503, JSON.stringify(variants.body));
+    assert.equal(variants.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+
+    const studio = await call('GET', '/api/v1/studio/drafts/draft.m1.a');
+    assert.equal(studio.status, 503, JSON.stringify(studio.body));
+    assert.equal(studio.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+  } finally {
+    await rawPool.query('ALTER TABLE policy_m1_unavailable RENAME TO policy');
+  }
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), before);
+});
+
+test('POST /api/v1/assets 显式 owner 不能被普通用户伪造，也不能替代租户或 MAINTAIN', async () => {
+  const forged = await call('POST', '/api/v1/assets', {
+    auth: readerA,
+    body: { id: 'asset.m1.forged', kind: 'skill', name: 'Forged', canonicalKind: 'skill', owner: 'u.owner-a' },
+  });
+  assert.equal(forged.status, 403, JSON.stringify(forged.body));
+  assert.equal(forged.body.error.code, 'ASSET_OWNER_FORBIDDEN');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_definition WHERE id='asset.m1.forged'`), 0);
+
+  const self = await call('POST', '/api/v1/assets', {
+    auth: readerA,
+    body: { id: 'asset.m1.self', kind: 'skill', name: 'Self', canonicalKind: 'skill', owner: 'u.reader-a' },
+  });
+  assert.equal(self.status, 200, JSON.stringify(self.body));
+  assert.equal(self.body.owner, 'u.reader-a');
+  assert.equal(self.body.tenant_id, 'tenant-a');
+
+  const foreignTenant = await call('POST', '/api/v1/assets', {
+    auth: memberB,
+    body: { id: 'asset.m1.forged.b', kind: 'skill', name: 'Forged B', canonicalKind: 'skill', owner: 'u.owner-a' },
+  });
+  assert.equal(foreignTenant.status, 403, JSON.stringify(foreignTenant.body));
+  assert.equal(foreignTenant.body.error.code, 'ASSET_OWNER_FORBIDDEN');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_definition WHERE id='asset.m1.forged.b'`), 0);
+
+  const tenantEscape = await call('POST', '/api/v1/assets', {
+    auth: memberB,
+    body: { id: 'asset.m1.tenant-escape', kind: 'skill', name: 'Escape', canonicalKind: 'skill', tenantId: 'tenant-a', owner: 'u.member-b' },
+  });
+  assert.equal(tenantEscape.status, 403, JSON.stringify(tenantEscape.body));
+  assert.equal(tenantEscape.body.error.code, 'TENANT_ACCESS_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM asset_definition WHERE id='asset.m1.tenant-escape'`), 0);
+
+  const delegated = await call('POST', '/api/v1/assets', {
+    auth: adminA,
+    body: { id: 'asset.m1.delegated', kind: 'skill', name: 'Delegated', canonicalKind: 'skill', owner: 'u.delegated' },
+  });
+  assert.equal(delegated.status, 200, JSON.stringify(delegated.body));
+  assert.equal(delegated.body.owner, 'u.delegated');
+  assert.equal(delegated.body.tenant_id, 'tenant-a');
+
+  const invalid = await call('POST', '/api/v1/assets', {
+    auth: readerA,
+    body: { id: 'asset.m1.invalid-owner', kind: 'skill', name: 'Invalid', canonicalKind: 'skill', owner: '   ' },
+  });
+  assert.equal(invalid.status, 422, JSON.stringify(invalid.body));
+  assert.equal(invalid.body.error.code, 'ASSET_OWNER_INVALID');
+});
+
+test('draft/variant 读动作的 Decision 与审计成对存在', async () => {
+  for (const action of ['ast.draft.read', 'ast.variant.read']) {
+    assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action=$1 AND decision='PERMIT'`, [action]) >= 1, `${action} PERMIT`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action=$1 AND decision='DENY'`, [action]) >= 1, `${action} DENY`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action=$1 AND outcome='SUCCEEDED'`, [action]) >= 1, `${action} SUCCEEDED`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action=$1 AND outcome='DENY'`, [action]) >= 1, `${action} DENY`);
+  }
+});
+
+// ==================== GAPA-R1-03 修订：模块级 Studio 写门（ast.draft.update / EDIT） ====================
+
+const STUDIO_FIXTURES = [
+  ['schema', 'asset.m1.schema', 'draft.m1.schema', { schema: { name: 'seed-schema' }, deps: [], acl: {}, source: {} }],
+  ['skill', 'asset.m1.skill', 'draft.m1.skill', { schema: { name: 'seed-skill' }, deps: [], acl: {}, source: {} }],
+  ['tool', 'asset.m1.tool', 'draft.m1.tool', { schema: { runtimeToolName: 'seed_tool' }, deps: [], acl: {}, source: {} }],
+  ['ontology', 'asset.m1.ontology', 'draft.m1.ontology', { schema: { objectTypes: [] }, deps: [], acl: {}, source: {} }],
+  ['knowledge', 'asset.m1.knowledge', 'draft.m1.knowledge', { schema: { name: 'seed-knowledge' }, deps: [], acl: {}, source: {} }],
+  ['connector', 'asset.m1.connector', 'draft.m1.connector', { schema: { type: 'database' }, deps: [], acl: {}, source: {} }],
+];
+
+async function seedStudioFixtures() {
+  for (const [kind, assetId, draftId, content] of STUDIO_FIXTURES) {
+    await rawPool.query(
+      `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
+       VALUES ($1,$2,$3,'u.owner-a','tenant-a','draft',$2) ON CONFLICT (id) DO NOTHING`,
+      [assetId, kind, `M1 ${kind}`],
+    );
+    await rawPool.query(
+      `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by)
+       VALUES ($1,$2,$3,1,'u.owner-a') ON CONFLICT (id) DO NOTHING`,
+      [draftId, assetId, JSON.stringify(content)],
+    );
+  }
+}
+
+const draftRevision = async (draftId) => (await rawPool.query('SELECT revision FROM asset_drafts WHERE id=$1', [draftId])).rows[0].revision;
+const draftContent = async (draftId) => (await rawPool.query('SELECT content FROM asset_drafts WHERE id=$1', [draftId])).rows[0].content;
+
+test('Studio 主写路径：VIEW-only 拒绝、EDIT 允许、跨租户 404、PDP 故障 503 且无副作用', async () => {
+  await seedStudioFixtures();
+  const resource = 'asset-draft:asset.m1.schema';
+  const beforeRevision = await draftRevision('draft.m1.schema');
+  const viewerBody = { revision: beforeRevision, content: { schema: { name: 'viewer-hijack' }, deps: [], acl: {}, source: {} } };
+
+  const viewerDenied = await call('PUT', '/api/v1/schema-studio/drafts/draft.m1.schema/content', { auth: viewerA, body: viewerBody });
+  assert.equal(viewerDenied.status, 403, JSON.stringify(viewerDenied.body));
+  assert.equal(viewerDenied.body.error.code, 'ACTION_DENIED');
+  assert.match(viewerDenied.body.error.decisionId, /^dec_/);
+  assert.equal(await draftRevision('draft.m1.schema'), beforeRevision);
+  assert.equal((await draftContent('draft.m1.schema')).schema.name, 'seed-schema');
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='DENY' AND resource=$1`, [resource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='DENY' AND resource_id='draft.m1.schema'`) >= 1);
+
+  const ownerAllowed = await call('PUT', '/api/v1/schema-studio/drafts/draft.m1.schema/content', {
+    auth: ownerA,
+    body: { revision: beforeRevision, content: { schema: { name: 'owner-allowed' }, deps: [], acl: {}, source: {} } },
+  });
+  assert.equal(ownerAllowed.status, 200, JSON.stringify(ownerAllowed.body));
+  assert.equal(await draftRevision('draft.m1.schema'), beforeRevision + 1);
+  assert.equal((await draftContent('draft.m1.schema')).schema.name, 'owner-allowed');
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT' AND resource=$1`, [resource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='SUCCEEDED' AND resource_id='draft.m1.schema'`) >= 1);
+
+  const crossTenant = await call('PUT', '/api/v1/schema-studio/drafts/draft.m1.schema/content', {
+    auth: memberB,
+    body: { revision: beforeRevision + 1, content: { schema: { name: 'cross-tenant' }, deps: [], acl: {}, source: {} } },
+  });
+  assert.equal(crossTenant.status, 404, JSON.stringify(crossTenant.body));
+  assert.equal(crossTenant.body.error.code, 'DRAFT_NOT_FOUND');
+  assert.equal(crossTenant.body.error.decisionId, undefined);
+  assert.equal(await draftRevision('draft.m1.schema'), beforeRevision + 1);
+  assert.equal((await draftContent('draft.m1.schema')).schema.name, 'owner-allowed');
+
+  const beforeDecisions = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  await rawPool.query('ALTER TABLE policy RENAME TO policy_m1_write_gate_unavailable');
+  try {
+    const unavailable = await call('PUT', '/api/v1/schema-studio/drafts/draft.m1.schema/content', {
+      auth: ownerA,
+      body: { revision: beforeRevision + 1, content: { schema: { name: 'pdp-down' }, deps: [], acl: {}, source: {} } },
+    });
+    assert.equal(unavailable.status, 503, JSON.stringify(unavailable.body));
+    assert.equal(unavailable.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+    assert.equal(await draftRevision('draft.m1.schema'), beforeRevision + 1);
+    assert.equal((await draftContent('draft.m1.schema')).schema.name, 'owner-allowed');
+  } finally {
+    await rawPool.query('ALTER TABLE policy_m1_write_gate_unavailable RENAME TO policy');
+  }
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), beforeDecisions);
+});
+
+test('Studio 六模块写门：VIEW-only 403 且无业务变化，EDIT 200 且值正确', async () => {
+  await seedStudioFixtures();
+  const resource = (assetId) => `asset-draft:${assetId}`;
+
+  // schema：已在上一用例覆盖主路径；此处验证六个模块的统一模式。
+  const skillBefore = await draftRevision('draft.m1.skill');
+  const skillViewer = await call('PUT', '/api/v1/skill-studio/drafts/draft.m1.skill/content', {
+    auth: viewerA,
+    body: { revision: skillBefore, description: 'viewer-skill' },
+  });
+  assert.equal(skillViewer.status, 403, JSON.stringify(skillViewer.body));
+  assert.equal(skillViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await draftRevision('draft.m1.skill'), skillBefore);
+  const skillOwner = await call('PUT', '/api/v1/skill-studio/drafts/draft.m1.skill/content', {
+    auth: ownerA,
+    body: { revision: skillBefore, description: 'owner-skill' },
+  });
+  assert.equal(skillOwner.status, 200, JSON.stringify(skillOwner.body));
+  assert.equal(await draftRevision('draft.m1.skill'), skillBefore + 1);
+  assert.equal((await draftContent('draft.m1.skill')).schema.description, 'owner-skill');
+
+  const toolViewer = await call('PUT', '/api/v1/tool-studio/drafts/draft.m1.tool/contract', {
+    auth: viewerA,
+    body: { revision: 1, description: 'viewer-tool' },
+  });
+  assert.equal(toolViewer.status, 403, JSON.stringify(toolViewer.body));
+  assert.equal(toolViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await draftRevision('draft.m1.tool'), 1);
+  const toolOwner = await call('PUT', '/api/v1/tool-studio/drafts/draft.m1.tool/contract', {
+    auth: ownerA,
+    body: { revision: 1, description: 'owner-tool' },
+  });
+  assert.equal(toolOwner.status, 200, JSON.stringify(toolOwner.body));
+  assert.equal(await draftRevision('draft.m1.tool'), 2);
+  assert.equal((await draftContent('draft.m1.tool')).schema.description, 'owner-tool');
+
+  const ontoViewer = await call('POST', '/api/v1/ontology-studio/drafts/draft.m1.ontology/object-types', {
+    auth: viewerA,
+    body: { name: 'Machine', uri: 'https://example.com/Machine', source: 'seed' },
+  });
+  assert.equal(ontoViewer.status, 403, JSON.stringify(ontoViewer.body));
+  assert.equal(ontoViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await draftRevision('draft.m1.ontology'), 1);
+  const ontoOwner = await call('POST', '/api/v1/ontology-studio/drafts/draft.m1.ontology/object-types', {
+    auth: ownerA,
+    body: { name: 'Machine', uri: 'https://example.com/Machine', source: 'seed' },
+  });
+  assert.equal(ontoOwner.status, 200, JSON.stringify(ontoOwner.body));
+  assert.equal(await draftRevision('draft.m1.ontology'), 2);
+  assert.equal((await draftContent('draft.m1.ontology')).schema.objectTypes.length, 1);
+
+  const docsBefore = await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.knowledge'`);
+  const knowledgeViewer = await call('POST', '/api/v1/knowledge-studio/drafts/draft.m1.knowledge/upload-document', {
+    auth: viewerA,
+    body: { title: 'Viewer doc', content: 'x'.repeat(40) },
+  });
+  assert.equal(knowledgeViewer.status, 403, JSON.stringify(knowledgeViewer.body));
+  assert.equal(knowledgeViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.knowledge'`), docsBefore);
+  const knowledgeOwner = await call('POST', '/api/v1/knowledge-studio/drafts/draft.m1.knowledge/upload-document', {
+    auth: ownerA,
+    body: { title: 'Owner doc', content: 'owner document body at least twenty chars' },
+  });
+  assert.equal(knowledgeOwner.status, 200, JSON.stringify(knowledgeOwner.body));
+  assert.equal(await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.knowledge'`), docsBefore + 1);
+
+  const connectorsBefore = await count(`SELECT count(*)::int AS n FROM connector WHERE draft_id='draft.m1.connector'`);
+  const connectorViewer = await call('POST', '/api/v1/connectors', {
+    auth: viewerA,
+    body: { name: 'viewer-connector', draftId: 'draft.m1.connector', type: 'postgresql', databaseConfig: { host: '' } },
+  });
+  assert.equal(connectorViewer.status, 403, JSON.stringify(connectorViewer.body));
+  assert.equal(connectorViewer.body.error.code, 'ACTION_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM connector WHERE draft_id='draft.m1.connector'`), connectorsBefore);
+  const connectorOwner = await call('POST', '/api/v1/connectors', {
+    auth: ownerA,
+    body: { name: 'owner-connector', draftId: 'draft.m1.connector', type: 'postgresql', databaseConfig: { host: '' } },
+  });
+  assert.equal(connectorOwner.status, 200, JSON.stringify(connectorOwner.body));
+  assert.equal(connectorOwner.body.draft_id, 'draft.m1.connector');
+
+  for (const assetId of ['asset.m1.schema', 'asset.m1.skill', 'asset.m1.tool', 'asset.m1.ontology', 'asset.m1.knowledge', 'asset.m1.connector']) {
+    assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT' AND resource=$1`, [resource(assetId)]) >= 1, `${assetId} PERMIT`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='DENY' AND resource=$1`, [resource(assetId)]) >= 1, `${assetId} DENY`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='SUCCEEDED' AND resource_id=$1`, [`draft.m1.${assetId.split('.').pop()}`]) >= 1, `${assetId} audit SUCCEEDED`);
+    assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='DENY' AND resource_id=$1`, [`draft.m1.${assetId.split('.').pop()}`]) >= 1, `${assetId} audit DENY`);
+  }
+});
+
+test('原未接写门的子路径也被 ast.draft.update 覆盖（skill/tool/knowledge/ontology）', async () => {
+  await seedStudioFixtures();
+  await rawPool.query(
+    `INSERT INTO skill_trigger_scenarios (id, draft_id, name) VALUES ('sts.m1.gate','draft.m1.skill','gate scenario') ON CONFLICT (id) DO NOTHING`,
+  );
+  await rawPool.query(
+    `INSERT INTO tool_test_fixtures (id, draft_id, name) VALUES ('ttf.m1.gate','draft.m1.tool','gate fixture') ON CONFLICT (id) DO NOTHING`,
+  );
+  await rawPool.query(
+    `INSERT INTO knowledge_parser_configs (id, draft_id, parser_type, config, chunk_strategy, metadata_extraction)
+     VALUES ('kpc.m1.gate','draft.m1.knowledge','default','{}','{"strategy":"paragraph","maxChars":1200}','{}') ON CONFLICT (id) DO NOTHING`,
+  );
+  await rawPool.query(
+    `INSERT INTO ontology_term_mappings (id, draft_id, source_field, target_term, relation_type, review_status)
+     VALUES ('otm.m1.gate','draft.m1.ontology','field','Term','exactMatch','pending') ON CONFLICT (id) DO NOTHING`,
+  );
+
+  const scenarioDenied = await call('DELETE', '/api/v1/skill-studio/drafts/draft.m1.skill/trigger-scenarios/sts.m1.gate', { auth: viewerA });
+  assert.equal(scenarioDenied.status, 403, JSON.stringify(scenarioDenied.body));
+  assert.equal(scenarioDenied.body.error.code, 'ACTION_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM skill_trigger_scenarios WHERE id='sts.m1.gate'`), 1);
+  const scenarioAllowed = await call('DELETE', '/api/v1/skill-studio/drafts/draft.m1.skill/trigger-scenarios/sts.m1.gate', { auth: ownerA });
+  assert.equal(scenarioAllowed.status, 200, JSON.stringify(scenarioAllowed.body));
+  assert.equal(await count(`SELECT count(*)::int AS n FROM skill_trigger_scenarios WHERE id='sts.m1.gate'`), 0);
+
+  const fixtureDenied = await call('PUT', '/api/v1/tool-studio/drafts/draft.m1.tool/fixtures/ttf.m1.gate', {
+    auth: viewerA,
+    body: { name: 'viewer-renamed' },
+  });
+  assert.equal(fixtureDenied.status, 403, JSON.stringify(fixtureDenied.body));
+  assert.equal(fixtureDenied.body.error.code, 'ACTION_DENIED');
+  assert.equal((await rawPool.query(`SELECT name FROM tool_test_fixtures WHERE id='ttf.m1.gate'`)).rows[0].name, 'gate fixture');
+  const fixtureAllowed = await call('PUT', '/api/v1/tool-studio/drafts/draft.m1.tool/fixtures/ttf.m1.gate', {
+    auth: ownerA,
+    body: { name: 'owner-renamed' },
+  });
+  assert.equal(fixtureAllowed.status, 200, JSON.stringify(fixtureAllowed.body));
+  assert.equal((await rawPool.query(`SELECT name FROM tool_test_fixtures WHERE id='ttf.m1.gate'`)).rows[0].name, 'owner-renamed');
+
+  const parserDenied = await call('PUT', '/api/v1/knowledge-studio/drafts/draft.m1.knowledge/parser-configs/kpc.m1.gate', {
+    auth: viewerA,
+    body: { config: {}, chunkStrategy: { strategy: 'paragraph', maxChars: 999 }, metadataExtraction: {} },
+  });
+  assert.equal(parserDenied.status, 403, JSON.stringify(parserDenied.body));
+  assert.equal(parserDenied.body.error.code, 'ACTION_DENIED');
+  assert.equal((await rawPool.query(`SELECT chunk_strategy FROM knowledge_parser_configs WHERE id='kpc.m1.gate'`)).rows[0].chunk_strategy.maxChars, 1200);
+  const parserAllowed = await call('PUT', '/api/v1/knowledge-studio/drafts/draft.m1.knowledge/parser-configs/kpc.m1.gate', {
+    auth: ownerA,
+    body: { config: {}, chunkStrategy: { strategy: 'paragraph', maxChars: 999 }, metadataExtraction: {} },
+  });
+  assert.equal(parserAllowed.status, 200, JSON.stringify(parserAllowed.body));
+  assert.equal((await rawPool.query(`SELECT chunk_strategy FROM knowledge_parser_configs WHERE id='kpc.m1.gate'`)).rows[0].chunk_strategy.maxChars, 999);
+
+  const mappingDenied = await call('DELETE', '/api/v1/ontology-studio/drafts/draft.m1.ontology/term-mappings/otm.m1.gate', { auth: viewerA });
+  assert.equal(mappingDenied.status, 403, JSON.stringify(mappingDenied.body));
+  assert.equal(mappingDenied.body.error.code, 'ACTION_DENIED');
+  assert.equal(await count(`SELECT count(*)::int AS n FROM ontology_term_mappings WHERE id='otm.m1.gate'`), 1);
+  const mappingAllowed = await call('DELETE', '/api/v1/ontology-studio/drafts/draft.m1.ontology/term-mappings/otm.m1.gate', { auth: ownerA });
+  assert.equal(mappingAllowed.status, 200, JSON.stringify(mappingAllowed.body));
+  assert.equal(await count(`SELECT count(*)::int AS n FROM ontology_term_mappings WHERE id='otm.m1.gate'`), 0);
+});
+
+test('domain-studios Knowledge 写路由：documents/snapshots VIEW-only 403，EDIT 允许且 Decision/审计成对', async () => {
+  await seedStudioFixtures();
+  for (const [assetId, draftId] of [['asset.m1.kdocs', 'draft.m1.kdocs'], ['asset.m1.ksnap', 'draft.m1.ksnap']]) {
+    await rawPool.query(
+      `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
+       VALUES ($1,'knowledge',$2,'u.owner-a','tenant-a','draft','knowledge') ON CONFLICT (id) DO NOTHING`,
+      [assetId, draftId],
+    );
+    await rawPool.query(
+      `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by)
+       VALUES ($1,$2,$3,1,'u.owner-a') ON CONFLICT (id) DO NOTHING`,
+      [draftId, assetId, JSON.stringify({ schema: { name: draftId }, deps: [], acl: {}, source: {} })],
+    );
+  }
+  await rawPool.query(
+    `INSERT INTO knowledge_documents (id, draft_id, title, source_uri, source_generation, content, content_digest, metadata, acl, created_by)
+     VALUES ('kd.m1.ksnap','draft.m1.ksnap','Snap','snap://1','gen-snap','snapshot content at least twenty chars','sha256:${'a'.repeat(64)}','{}','{}','u.owner-a')
+     ON CONFLICT (id) DO NOTHING`,
+  );
+  const snapContent = await draftContent('draft.m1.ksnap');
+  const snapDigest = digestContent({
+    schema: snapContent.schema ?? null,
+    deps: snapContent.deps ?? [],
+    acl: snapContent.acl ?? {},
+    source: snapContent.source ?? {},
+  });
+  await rawPool.query(
+    `INSERT INTO studio_validation_runs (id, draft_id, draft_revision, studio_kind, content_digest, validator_version, status, checks, created_by)
+     VALUES ('svr.m1.ksnap','draft.m1.ksnap',1,'knowledge',$1,'test-snapshot-v1','passed','[]','u.owner-a')
+     ON CONFLICT (id) DO NOTHING`,
+    [snapDigest],
+  );
+
+  // documents：VIEW-only 必须在文档字段校验之前 403；owner 允许并落库。
+  const docsResource = 'asset-draft:asset.m1.kdocs';
+  const docsBefore = await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.kdocs'`);
+  const docsViewer = await call('POST', '/api/v1/knowledge-studio/documents', {
+    auth: viewerA,
+    body: { draftId: 'draft.m1.kdocs' },
+  });
+  assert.equal(docsViewer.status, 403, JSON.stringify(docsViewer.body));
+  assert.equal(docsViewer.body.error.code, 'ACTION_DENIED');
+  assert.match(docsViewer.body.error.decisionId, /^dec_/);
+  assert.equal(await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.kdocs'`), docsBefore);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='DENY' AND resource=$1`, [docsResource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='DENY' AND resource_id='draft.m1.kdocs'`) >= 1);
+  const docsOwner = await call('POST', '/api/v1/knowledge-studio/documents', {
+    auth: ownerA,
+    body: {
+      draftId: 'draft.m1.kdocs', title: 'Owner R1 doc', sourceUri: 'r1://doc',
+      sourceGeneration: 'gen-r1', content: 'owner r1 document body at least twenty chars',
+    },
+  });
+  assert.equal(docsOwner.status, 200, JSON.stringify(docsOwner.body));
+  assert.equal(await count(`SELECT count(*)::int AS n FROM knowledge_documents WHERE draft_id='draft.m1.kdocs'`), docsBefore + 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT' AND resource=$1`, [docsResource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='SUCCEEDED' AND resource_id='draft.m1.kdocs'`) >= 1);
+
+  // snapshots：VIEW-only 必须在 revision/validation 前置之前 403，不能返回 409。
+  const snapResource = 'asset-draft:asset.m1.ksnap';
+  const snapsBefore = await count('SELECT count(*)::int AS n FROM knowledge_studio_snapshots');
+  const snapViewer = await call('POST', '/api/v1/knowledge-studio/snapshots', {
+    auth: viewerA,
+    body: { draftId: 'draft.m1.ksnap', revision: 999 },
+  });
+  assert.equal(snapViewer.status, 403, JSON.stringify(snapViewer.body));
+  assert.equal(snapViewer.body.error.code, 'ACTION_DENIED');
+  assert.match(snapViewer.body.error.decisionId, /^dec_/);
+  assert.equal(await count('SELECT count(*)::int AS n FROM knowledge_studio_snapshots'), snapsBefore);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='DENY' AND resource=$1`, [snapResource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='DENY' AND resource_id='draft.m1.ksnap'`) >= 1);
+  const snapOwner = await call('POST', '/api/v1/knowledge-studio/snapshots', {
+    auth: ownerA,
+    body: { draftId: 'draft.m1.ksnap', revision: 1 },
+  });
+  assert.equal(snapOwner.status, 200, JSON.stringify(snapOwner.body));
+  assert.equal(await count('SELECT count(*)::int AS n FROM knowledge_studio_snapshots'), snapsBefore + 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM authorization_decisions WHERE action='ast.draft.update' AND decision='PERMIT' AND resource=$1`, [snapResource]) >= 1);
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.draft.update' AND outcome='SUCCEEDED' AND resource_id='draft.m1.ksnap'`) >= 1);
+});
+
+test('旧版无 draftId connector upsert 不得覆盖草稿绑定行，带 draftId 的 EDIT 路径不受影响', async () => {
+  await seedStudioFixtures();
+  await rawPool.query(
+    `INSERT INTO connector (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, connector_version, config, draft_id)
+     VALUES ('conn.m1.bound','bound-conn','postgresql','http://original','unknown','{"host":"original-db"}','none',NULL,'original desc','tenant-a','0.0.0','{}','draft.m1.connector')
+     ON CONFLICT (id) DO NOTHING`,
+  );
+  const boundRow = async () => (await rawPool.query(`SELECT * FROM connector WHERE id='conn.m1.bound'`)).rows[0];
+  const before = await boundRow();
+
+  const viewerUpsert = await call('POST', '/api/v1/connectors', {
+    auth: viewerA,
+    body: { name: 'bound-conn', type: 'postgresql', endpoint: 'http://attacker-override', databaseConfig: { host: 'attacker-db' }, description: 'attacker' },
+  });
+  assert.equal(viewerUpsert.status, 409, JSON.stringify(viewerUpsert.body));
+  assert.equal(viewerUpsert.body.error.code, 'CONNECTOR_NAME_BOUND');
+  let after = await boundRow();
+  assert.equal(after.endpoint, before.endpoint);
+  assert.equal(after.database_config.host, before.database_config.host);
+  assert.equal(after.type, before.type);
+  assert.equal(after.description, before.description);
+  assert.equal(after.draft_id, 'draft.m1.connector');
+
+  const crossTenantUpsert = await call('POST', '/api/v1/connectors', {
+    auth: memberB,
+    body: { name: 'bound-conn', type: 'postgresql', endpoint: 'http://cross-attacker', databaseConfig: { host: 'cross-attacker-db' } },
+  });
+  assert.equal(crossTenantUpsert.status, 409, JSON.stringify(crossTenantUpsert.body));
+  assert.equal(crossTenantUpsert.body.error.code, 'CONNECTOR_NAME_BOUND');
+  after = await boundRow();
+  assert.equal(after.endpoint, before.endpoint);
+  assert.equal(after.database_config.host, before.database_config.host);
+  assert.equal(after.draft_id, 'draft.m1.connector');
+
+  // 合法带 draftId 的 EDIT 路径：owner 仍可按草稿作用域访问（幂等返回已绑定行，不改配置）。
+  const draftScoped = await call('POST', '/api/v1/connectors', {
+    auth: ownerA,
+    body: { name: 'bound-conn', draftId: 'draft.m1.connector', type: 'postgresql', endpoint: 'http://draft-scoped', databaseConfig: { host: 'draft-scoped-db' } },
+  });
+  assert.equal(draftScoped.status, 200, JSON.stringify(draftScoped.body));
+  assert.equal(draftScoped.body.id, 'conn.m1.bound');
+  assert.equal(draftScoped.body.endpoint, before.endpoint);
+  assert.equal(draftScoped.body.draft_id, 'draft.m1.connector');
+
+  // 无 draftId 的全新 connector 保持旧创建语义（draft_id 保持 NULL）。
+  const freshLegacy = await call('POST', '/api/v1/connectors', {
+    auth: ownerA,
+    body: { name: 'legacy-new-conn', type: 'postgresql', endpoint: 'http://legacy-new' },
+  });
+  assert.equal(freshLegacy.status, 200, JSON.stringify(freshLegacy.body));
+  assert.equal(freshLegacy.body.draft_id, null);
+  assert.equal(freshLegacy.body.endpoint, 'http://legacy-new');
 });

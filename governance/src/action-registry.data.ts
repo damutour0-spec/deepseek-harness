@@ -99,6 +99,16 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
       "status": "active"
     },
     {
+      "action": "ast.draft.read",
+      "domain": "ast",
+      "resource": "AssetDraft",
+      "risk": "R0",
+      "aliases": [
+        "asset.draft.read"
+      ],
+      "status": "active"
+    },
+    {
       "action": "ast.draft.update",
       "domain": "ast",
       "resource": "AssetDraft",
@@ -272,6 +282,16 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
       "risk": "R2",
       "aliases": [
         "asset.variant.create"
+      ],
+      "status": "active"
+    },
+    {
+      "action": "ast.variant.read",
+      "domain": "ast",
+      "resource": "AssetVariant",
+      "risk": "R0",
+      "aliases": [
+        "asset.variant.read"
       ],
       "status": "active"
     },

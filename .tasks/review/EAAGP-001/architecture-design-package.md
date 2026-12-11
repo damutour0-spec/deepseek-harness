@@ -947,8 +947,8 @@ EAAGP-002 在 RolePackage 创建时逐资产再次执行对象 PEP，保存引�
 
 <!-- rs0-registry-citation
 aliasVersion: aliases-v2
-actionCount: 188
-astActionCount: 49
+actionCount: 190
+astActionCount: 51
 -->
 
 「不可变版本」在一期只表示 L1：API 拒绝改写已冻结内容。数据库触发器与不可变约束属于 L2 DBA 专项，尚未成为本包事实。版本 id 的新写入形式是 `${assetId}@${version}`。闭包解析与 PEP 许可分开，见 `implementation-slices.md` §15。2026-11-17 FROZEN 不含 Dev 4 P0，该排除仍然有效。本节不批准实施。

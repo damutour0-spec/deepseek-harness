@@ -4,7 +4,7 @@
  */
 import type { Pool, PoolClient } from 'pg';
 import { createHash } from 'node:crypto';
-import { assertRegisteredSubresourceAction, auditUnregisteredSubresource, isAssetAuthDisabled } from './assets/subresource-boundary.js';
+import { authorizeSubresource, isAssetAuthDisabled, routeTemplateOf } from './assets/subresource-boundary.js';
 
 export type Db = Pool | PoolClient;
 
@@ -18,8 +18,10 @@ export function actor(req: any, body?: any): string | null {
     : (req as any).auth?.userId ?? null;
 }
 
-export function fail(reply: any, status: number, code: string, message: string) {
-  return reply.code(status).send({ error: { code, message } });
+export function fail(reply: any, status: number, code: string, message: string, decisionId?: string) {
+  const error: Record<string, unknown> = { code, message };
+  if (decisionId) error.decisionId = decisionId;
+  return reply.code(status).send({ error });
 }
 
 export function wrap(handler: (req: any, reply: any) => Promise<any>) {
@@ -27,42 +29,95 @@ export function wrap(handler: (req: any, reply: any) => Promise<any>) {
     try {
       return await handler(req, reply);
     } catch (error: any) {
-      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error');
+      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
     }
   };
 }
 
-async function rejectUnregisteredDraftRead(db: Db, req?: any): Promise<void> {
-  let failure: unknown;
-  try { assertRegisteredSubresourceAction('ast.draft.read'); }
-  catch (error) { failure = error; }
-  if (!failure) failure = { status: 403, code: 'ACTION_DENIED', message: 'ast.draft.read has no authorization decision binding' };
-  await auditUnregisteredSubresource(db, req, 'ast.draft.read', 'asset_draft');
-  throw failure;
+/** 资产行投影：authorizeSubresource 的 AssetPermission 只读 id/tenant_id/owner 等字段。 */
+function draftAssetRow(draft: any): Record<string, unknown> {
+  return {
+    id: draft.asset_id,
+    tenant_id: draft.tenant_id,
+    owner: draft.asset_owner,
+    kind: draft.kind,
+    name: draft.asset_name,
+    status: draft.asset_status,
+  };
+}
+
+/**
+ * GAPA-R1-03：Studio 草稿读统一走已登记 `ast.draft.read`。
+ *
+ * 认证开启时，先按 draftId 定位草稿（含所属资产租户/owner），再用现有 `authorizeSubresource`
+ * 取得真实 Decision 并写 `authorization_decisions`；允许与拒绝都写 `asset_audit_event`。
+ * 跨租户与不存在的草稿使用同一 404 正文（DRAFT_NOT_FOUND），不泄露存在性。
+ * `AUTH_DISABLED=true` 保持既有开发直读。
+ */
+async function authorizeDraftRead(db: Db, draft: any, req: any): Promise<void> {
+  if (isAssetAuthDisabled()) return;
+  await authorizeSubresource(db, req, {
+    action: 'ast.draft.read',
+    effect: 'read',
+    resourceType: 'asset_draft',
+    resourceId: draft.id,
+    routeTemplate: routeTemplateOf(req, '/api/v1/studio/drafts/:draftId'),
+    pdpResource: `asset-draft:${draft.asset_id}`,
+    objectTenantId: draft.tenant_id,
+    assetId: draft.asset_id,
+    assetRow: draftAssetRow(draft),
+    permissionLevel: 'VIEW',
+    notFoundCode: 'DRAFT_NOT_FOUND',
+    notFoundMessage: 'studio draft not found',
+  });
+}
+
+/**
+ * GAPA-R1-03：模块级 Studio 写门，复用评审路径已有的 `ast.draft.update`（EDIT）。
+ *
+ * 调用方必须先用 `loadDraft` 取得读门（`ast.draft.read`）；本函数只追加写门，保证
+ * “读不继承写”。同租户需要 EDIT，跨租户仍投影 404，VIEW-only 在写入前 403。
+ * Decision 与审计在业务写之前持久化；拒绝不会留下草稿内容/评审/版本等有效副作用。
+ */
+export async function authorizeDraftWrite(db: Db, req: any, draft: any, routeTemplate?: string): Promise<void> {
+  if (isAssetAuthDisabled()) return;
+  await authorizeSubresource(db, req, {
+    action: 'ast.draft.update',
+    effect: 'write',
+    resourceType: 'asset_draft',
+    resourceId: draft.id,
+    routeTemplate: routeTemplate ?? routeTemplateOf(req, '/api/v1/studio/drafts/:draftId'),
+    pdpResource: `asset-draft:${draft.asset_id}`,
+    objectTenantId: draft.tenant_id,
+    assetId: draft.asset_id,
+    assetRow: draftAssetRow(draft),
+    permissionLevel: 'EDIT',
+    notFoundCode: 'DRAFT_NOT_FOUND',
+    notFoundMessage: 'studio draft not found',
+  });
 }
 
 export async function loadDraft(db: Db, draftId: string, req?: any) {
-  // ast.draft.read 未注册。认证开启时在查询前失败关闭，缺失与存在返回同一错误。
-  if (!isAssetAuthDisabled()) await rejectUnregisteredDraftRead(db, req);
   const { rows } = await db.query(
-    `SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status
+    `SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status, a.owner AS asset_owner
      FROM asset_drafts d JOIN asset_definition a ON a.id = d.asset_id
      WHERE d.id = $1`,
     [draftId],
   );
   if (!rows[0]) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'studio draft not found' };
+  await authorizeDraftRead(db, rows[0], req);
   return rows[0];
 }
 
 export async function loadDraftForUpdate(client: PoolClient, draftId: string, req?: any) {
-  if (!isAssetAuthDisabled()) await rejectUnregisteredDraftRead(client, req);
   const { rows } = await client.query(
-    `SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status
+    `SELECT d.*, a.kind, a.name AS asset_name, a.tenant_id, a.status AS asset_status, a.owner AS asset_owner
      FROM asset_drafts d JOIN asset_definition a ON a.id = d.asset_id
      WHERE d.id = $1 FOR UPDATE`,
     [draftId],
   );
   if (!rows[0]) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'studio draft not found' };
+  await authorizeDraftRead(client, rows[0], req);
   return rows[0];
 }
 

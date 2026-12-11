@@ -14,8 +14,8 @@ import { assetRouteHandler } from './assets/audit-service.js';
 import { createVariant } from './variants/variant-service.js';
 import { ASSET_ACTIONS } from './assets/identity.js';
 import {
-  assertRegisteredSubresourceAction, assertRelatedVersionsInTenant, auditUnregisteredSubresource,
-  authorizeSubresource, isAssetAuthDisabled, relatedVersionIdsFrom,
+  assertRelatedVersionsInTenant,
+  authorizeSubresource, isAssetAuthDisabled, principalTenantIds, relatedVersionIdsFrom,
 } from './assets/subresource-boundary.js';
 import {
   ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE,
@@ -55,6 +55,19 @@ async function list(pool: Pool, table: string, req: any, tenantColumn: string | 
   if (tenantColumn && tenantId) { args.push(tenantId); sql += ` AND ${tenantColumn} = $${args.length}`; }
   if (cursor) { args.push(cursor); sql += ` AND id > $${args.length}`; }
   sql += ' ORDER BY id LIMIT $1';
+  const { rows } = await pool.query(sql, args);
+  return page(rows, limit);
+}
+
+async function listVariants(pool: Pool, req: any, tenants: string[] | null) {
+  // GAPA-R1-03：variant 表本身没有 tenant 列，跨租户可见性必须按所属 asset_definition 下推到 SQL。
+  const limit = Math.min(Number((req.query as any).limit ?? 50), 100);
+  const cursor = (req.query as any).cursor as string | undefined;
+  const args: unknown[] = [limit + 1];
+  let sql = `SELECT v.* FROM variant v JOIN asset_definition ad ON ad.id = v.asset_id WHERE 1=1`;
+  if (tenants) { args.push(tenants); sql += ` AND ad.tenant_id = ANY($${args.length}::text[])`; }
+  if (cursor) { args.push(cursor); sql += ` AND v.id > $${args.length}`; }
+  sql += ' ORDER BY v.id LIMIT $1';
   const { rows } = await pool.query(sql, args);
   return page(rows, limit);
 }
@@ -290,20 +303,28 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
   // 错误码保持 S2 兼容（ASSET_VERSION_DEPRECATED 等）。
   app.post('/api/v1/variants', assetRouteHandler(pool, (req) => createVariant(pool, req)));
   app.get('/api/v1/variants', async (req, reply) => {
-    // 注册表没有 ast.variant.read。认证开启时失败关闭，且不列出任何变体行。
-    if (!isAssetAuthDisabled()) {
-      let failure: any;
-      try { assertRegisteredSubresourceAction('ast.variant.read'); }
-      catch (error) { failure = error; }
-      if (!failure) failure = { status: 403, code: 'ACTION_DENIED', message: 'ast.variant.read has no authorization decision binding' };
-      try {
-        await auditUnregisteredSubresource(pool, req, 'ast.variant.read', 'variant');
-      } catch (error: any) {
-        return fail(reply, error.status ?? 503, error.code ?? 'AUTHORIZATION_UNAVAILABLE', error.message ?? 'authorization audit could not be recorded');
+    // GAPA-R1-03：ast.variant.read 已登记。认证开启时先取真实 Decision；允许与拒绝都写
+    // authorization_decisions + asset_audit_event。列表按 Principal 租户下推，不返回他租户行。
+    try {
+      const tenants = principalTenantIds(req);
+      if (!isAssetAuthDisabled()) {
+        await authorizeSubresource(pool, req, {
+          action: ASSET_ACTIONS.variantRead,
+          effect: 'read',
+          resourceType: 'variant',
+          resourceId: '*',
+          routeTemplate: '/api/v1/variants',
+          pdpResource: 'asset-variant:*',
+          objectTenantId: tenants?.[0] ?? 'unknown',
+          permissionLevel: 'VIEW',
+          notFoundCode: 'VARIANT_NOT_FOUND',
+          notFoundMessage: 'variant not found',
+        });
       }
-      return fail(reply, failure.status ?? 403, failure.code ?? 'ACTION_NOT_REGISTERED', failure.message ?? 'action is not registered');
+      return listVariants(pool, req, tenants);
+    } catch (error: any) {
+      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
     }
-    return list(pool, 'variant', req, null);
   });
 
   // ==================== 岗位 RoleDefinition + RolePackage ====================

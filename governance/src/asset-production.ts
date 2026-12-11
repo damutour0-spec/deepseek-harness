@@ -13,7 +13,7 @@ import { keyIdForPublicKey, loadReleaseSigningConfig } from './release-signing.j
 import { nowId } from './studio-helpers.js';
 import { ASSET_ACTIONS, assetError } from './assets/identity.js';
 import {
-  assertRegisteredSubresourceAction, assertRelatedVersionsInTenant, auditUnregisteredSubresource,
+  assertRelatedVersionsInTenant,
   authorizeSubresource, isAssetAuthDisabled, principalTenantIds, relatedVersionIdsFrom,
 } from './assets/subresource-boundary.js';
 import { materializeVariant } from './variants/materialization-service.js';
@@ -916,18 +916,26 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
     }
   };
   app.get('/api/v1/assets/:id/drafts', wrap(async (req) => {
-    // ast.draft.read 未注册，也不能在注册后落到无 Decision 的查询。认证开启时失败关闭且不读草稿。
+    // GAPA-R1-03：ast.draft.read 已登记。先确认资产存在，再取 Principal 与真实 Decision；
+    // 允许与拒绝都落 authorization_decisions + asset_audit_event。跨租户与不存在同一 404 正文。
+    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [req.params.id])).rows[0];
+    if (!asset) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
     if (!isAssetAuthDisabled()) {
-      let failure: unknown;
-      try { assertRegisteredSubresourceAction('ast.draft.read'); }
-      catch (error) { failure = error; }
-      if (!failure) failure = assetError(403, 'ACTION_DENIED', 'ast.draft.read has no authorization decision binding');
-      await auditUnregisteredSubresource(pool, req, 'ast.draft.read', 'asset_draft');
-      throw failure;
+      await authorizeSubresource(pool, req, {
+        action: ASSET_ACTIONS.draftRead,
+        effect: 'read',
+        resourceType: 'asset_draft',
+        resourceId: asset.id,
+        routeTemplate: '/api/v1/assets/:id/drafts',
+        pdpResource: `asset-draft:${asset.id}`,
+        objectTenantId: asset.tenant_id,
+        assetId: asset.id,
+        assetRow: asset,
+        permissionLevel: 'VIEW',
+        notFoundCode: 'ASSET_NOT_FOUND',
+        notFoundMessage: 'asset not found',
+      });
     }
-    const tenants = principalTenantIds(req);
-    const asset = (await pool.query('SELECT id, tenant_id FROM asset_definition WHERE id=$1', [req.params.id])).rows[0];
-    if (!asset || (tenants && !tenants.includes(asset.tenant_id))) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
     return { items: (await pool.query('SELECT * FROM asset_drafts WHERE asset_id=$1 ORDER BY updated_at DESC', [asset.id])).rows, nextCursor: null };
   }));
   app.post('/api/v1/assets/:id/drafts', wrap(async (req) => {
