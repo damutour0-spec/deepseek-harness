@@ -463,6 +463,44 @@ describe('package release sec auth', { concurrency: 1 }, () => {
     assert.equal((await releaseRow(namedSeed.releaseId)).status, 'PENDING_APPROVAL');
   });
 
+  test('其他 kind 即使携带四键也不能被 PackageRelease 消费', async () => {
+    const digest = DIGEST('k');
+    const otherKinds = [
+      'market-listing-review', 'market-automation-subscribe', 'market-grant-bulk-revoke',
+      'market-install', 'action', 'release', 'break-glass',
+    ];
+    for (const kind of otherKinds) {
+      const seeded = await seedRelease({ digest });
+      const created = await makeApproved(bindRelease(seeded.releaseId, digest));
+      await pool.query('UPDATE approvals SET approval_type=$2 WHERE id=$1', [created.approvalId, kind]);
+      const stored = (await pool.query('SELECT approval_type, payload, status FROM approvals WHERE id=$1', [created.approvalId])).rows[0];
+      const payload = typeof stored.payload === 'string' ? JSON.parse(stored.payload) : stored.payload;
+      assert.equal(stored.approval_type, kind);
+      assert.equal(stored.status, 'APPROVED');
+      assert.equal(payload.action, PACKAGE_RELEASE_TRANSITION_ACTION.approve);
+      assert.equal(payload.resource, packageReleaseResource(seeded.releaseId));
+      assert.equal(payload.packageReleaseId, seeded.releaseId);
+      assert.equal(payload.contentDigest, digest);
+
+      const res = await approveCall(seeded.releaseId, { approvalId: created.approvalId });
+      assert.equal(res.statusCode, 409, `${kind} ${res.body}`);
+      assert.equal(res.json().error.code, 'APPROVAL_KIND_MISMATCH');
+      const fact = await approvalFact(created.approvalId);
+      assert.equal(fact.status, 'APPROVED');
+      assert.equal(fact.consumed_at, null);
+      assert.equal(fact.consumed_package_release_id, null);
+      assert.equal(fact.consumed_asset_version_id, null);
+      assert.equal(fact.action_execution_id, null);
+      assert.equal((await releaseRow(seeded.releaseId)).status, 'PENDING_APPROVAL');
+      assert.equal((await releaseRow(seeded.releaseId)).signature, null);
+      assert.equal(await outboxCount(seeded.releaseId, 'releases.approved'), 0);
+      assert.equal(await outboxCount(created.approvalId, 'approval.consumed.v1'), 0);
+      const denies = (await authzRows(pool, `approval:${created.approvalId}`)).filter((row) => row.allowed === false && row.scope.reason === 'APPROVAL_KIND_MISMATCH');
+      assert.equal(denies.length, 1);
+      assert.equal(denies[0].scope.dataScope.kind, kind);
+    }
+  });
+
   test('同一审批不能批准另一个 Release，并发消费只有一个成功', async () => {
     const digest = DIGEST('9');
     const first = await seedRelease({ digest });

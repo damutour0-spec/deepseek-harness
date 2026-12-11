@@ -1115,8 +1115,15 @@ export async function consumeApprovalForAssetRelease(
 // ============================ PackageRelease 审批消费 ============================
 
 /**
+ * 本切片仍复用既有 market-agent-grant，不登记专用 PackageRelease SEC kind。
+ * 消费前必须断言 approval_type 等于该 kind。其他 kind 即使 APPROVED，
+ * 且 payload 带齐 action / resource / packageReleaseId / contentDigest，也拒绝。
+ */
+const PACKAGE_RELEASE_CONSUMPTION_KIND = APPROVAL_KINDS['market-agent-grant'].kind;
+
+/**
  * PackageRelease approve 的消费。必须在调用方事务内调用。
- * 绑定并核对 Approval、Tenant、Action、Resource、PackageRelease、Digest、Approver、Status。
+ * 绑定并核对 Approval kind、Tenant、Action、Resource、PackageRelease、Digest、Approver、Status。
  * 目标只读 payload.packageReleaseId。payload.assetVersionId 有值时拒绝，不把它写成发布 id。
  * 同一审批、同一 Release、同一 Digest（且动作/资源/租户相同）再次消费返回第一次结果。
  * 失败不改审批行；拒绝审计写在调用方事务之外。
@@ -1204,6 +1211,10 @@ export async function consumeApprovalForPackageRelease(
     };
     const row = (await tx.query('SELECT * FROM approvals WHERE id=$1 FOR UPDATE', [approvalId])).rows[0];
     if (!row || !inTenants(ctx.tenantIds, row.tenant_id)) throw fail(404, 'APPROVAL_NOT_FOUND', 'approval not found');
+    if (row.approval_type !== PACKAGE_RELEASE_CONSUMPTION_KIND) {
+      entry.dataScope = { ...entry.dataScope, kind: row.approval_type ?? null };
+      throw fail(409, 'APPROVAL_KIND_MISMATCH', 'approval kind cannot be consumed for a package release');
+    }
     const replay = (): PackageReleaseConsumptionResult => ({
       approvalId: row.id,
       status: 'CONSUMED',
