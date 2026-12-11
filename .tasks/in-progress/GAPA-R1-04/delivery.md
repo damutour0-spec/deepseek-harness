@@ -1,7 +1,8 @@
 # GAPA-R1-04 交付记录
 
 日期：2026-12-11。基线：主线 `355ba0cf6e4f14ebaac98e61547102dd7a2965e1`（PR #46 已合并）。
-分支：`damutour0-spec/r1-04-sec-consumption`。PR base：`feat/eaagp001-ontology-skill`。
+分支：`damutour0-spec/r1-04-sec-consumption`。PR：[#47](https://github.com/damutour0-spec/deepseek-harness/pull/47)，base `feat/eaagp001-ontology-skill`。
+实现提交：`092d3d04777685b9b6794a4a073bb636438e5549`。
 Requirement：REQ-SEC-004。本记录不是 M1 验收。**R1-04 完成不等于 M1 通过。生产 NOT ADMITTED。**
 
 ## 结论
