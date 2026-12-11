@@ -238,6 +238,14 @@ test('MCP Server / Tool 资产：freeze 前契约校验 + freeze 后类型投影
   assert.equal(providerAsset.status, 200, JSON.stringify(providerAsset.body));
   assert.equal(providerAsset.body.canonicalKind, 'tool');
 
+  // fail-closed 守卫（锁定 B 裁定）：只用 kind=mcp-server 创建必须被 422 拒绝，
+  // 防止后续以“把 mcp-server 补进 CANONICAL_ASSET_KINDS”的方式修绿夹具或放宽契约。
+  const invalidKind = await callJson('POST', '/api/v1/assets', {
+    id: 'mcp-server-kind-probe', kind: 'mcp-server', name: 'mcp-server kind probe', tenantId: TENANT,
+  });
+  assert.equal(invalidKind.status, 422, JSON.stringify(invalidKind.body));
+  assert.equal(invalidKind.body.error?.code, 'ASSET_KIND_INVALID', 'mcp-server must stay outside CANONICAL_ASSET_KINDS');
+
   const providerFreeze = await callJson('POST', `/api/v1/assets/${PROVIDER_ID}/versions`, {
     version: '1.0.0', schema: buildQmsMcpServerV1Content(),
   });
