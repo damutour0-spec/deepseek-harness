@@ -176,4 +176,9 @@ export const migrations = [
   // task_run_source_grant（仅撤权时插入）。不改 task_run 既有列，不把 input/result 当作授权产物。
   // run.task.read 只读元数据；产物字节仍属未登记的 run.artifact.read。
   'migration-v65-task-run-artifact.sql',
+  // GAPA-R1-04：SEC 审批消费目标（expand-only）。
+  // approvals 追加可空 consumed_asset_version_id / consumed_digest / consumed_action /
+  // consumed_resource / consumed_approver_id。不改历史审批正文，不把已消费行改回未消费。
+  // 受控资产生命周期在消费成功后才写既有 Release/发布投影。
+  'migration-v66-sec-approval-consumption.sql',
 ];

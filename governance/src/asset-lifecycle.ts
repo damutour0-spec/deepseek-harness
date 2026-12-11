@@ -31,8 +31,9 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { digestContent } from './compiler.js';
 import { auditAssetAllow, assetRouteHandler } from './assets/audit-service.js';
-import { actorOf, assetDenialError, assetError, requestIdOf } from './assets/identity.js';
+import { actorOf, assetDenialError, assetError, localGuardDecision, requestIdOf } from './assets/identity.js';
 import { ASSET_V2_ACTIONS, requireAssetPermission } from './asset-permission.js';
+import { consumeApprovalForAssetRelease, isApprovalError } from './sec-approvals.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -80,6 +81,8 @@ export const ASSET_LIFECYCLE_AUDIT_ACTIONS: Record<AssetLifecycleState, string> 
 export const LIFECYCLE_TRANSITION_INVALID_CODE = 'ASSET_LIFECYCLE_TRANSITION_INVALID';
 export const LIFECYCLE_TARGET_INVALID_CODE = 'ASSET_LIFECYCLE_TARGET_INVALID';
 export const LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE = 'ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT';
+/** 已有目标状态事件，但请求证明不了自己就是那一次事实。 */
+export const LIFECYCLE_REPLAY_MISMATCH_CODE = 'ASSET_LIFECYCLE_REPLAY_MISMATCH';
 export const LIFECYCLE_APPROVAL_REQUIRED_CODE = 'ASSET_APPROVAL_REQUIRED';
 export const LIFECYCLE_APPROVAL_ID_REQUIRED_CODE = 'ASSET_APPROVAL_ID_REQUIRED';
 export const LIFECYCLE_EVALUATION_REQUIRED_CODE = 'ASSET_EVALUATION_REQUIRED';
@@ -234,6 +237,9 @@ export interface LifecycleTransitionRecord {
   contentDigest?: string | null;
   idempotencyKey: string;
   safeReasonCode?: string;
+  decisionId?: string | null;
+  policyVersion?: string | null;
+  policyDigest?: string | null;
 }
 
 /**
@@ -248,13 +254,7 @@ export async function recordLifecycleEvent(
 ): Promise<{ event: any; replayed: boolean }> {
   const existing = (await client.query('SELECT * FROM asset_lifecycle_event WHERE idempotency_key=$1', [input.idempotencyKey])).rows[0];
   if (existing) {
-    if (existing.asset_version_id !== input.versionId || existing.to_state !== input.toState) {
-      throw assetError(409, LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'the lifecycle idempotency key was used for a different transition', {
-        idempotencyKey: input.idempotencyKey,
-        existing: { versionId: existing.asset_version_id, toState: existing.to_state },
-        requested: { versionId: input.versionId, toState: input.toState },
-      });
-    }
+    assertSameLifecycleFact(existing, input);
     return { event: existing, replayed: true };
   }
 
@@ -276,11 +276,12 @@ export async function recordLifecycleEvent(
   )).rows[0];
   if (!inserted) {
     const current = (await client.query('SELECT * FROM asset_lifecycle_event WHERE idempotency_key=$1', [input.idempotencyKey])).rows[0];
-    if (!current || current.to_state !== input.toState || current.asset_version_id !== input.versionId) {
+    if (!current) {
       throw assetError(409, LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'concurrent lifecycle write with a conflicting fact', {
         idempotencyKey: input.idempotencyKey,
       });
     }
+    assertSameLifecycleFact(current, input);
     return { event: current, replayed: true };
   }
 
@@ -337,6 +338,11 @@ export async function recordLifecycleEvent(
     payload,
     payloadHash: digestContent(payload),
     classification: 'internal',
+    ...(input.decisionId ? {
+      decisionId: input.decisionId,
+      policyVersion: input.policyVersion ?? undefined,
+      policyDigest: input.policyDigest ?? undefined,
+    } : {}),
   });
   return { event: inserted, replayed: false };
 }
@@ -381,10 +387,199 @@ function normalizeTarget(value: unknown): VersionLifecycleTarget {
   return value.trim().toUpperCase() as VersionLifecycleTarget;
 }
 
-async function requiresApproval(db: Db, assetTypeCode: unknown): Promise<boolean> {
+export async function assetTypeRequiresApproval(db: Db, assetTypeCode: unknown): Promise<boolean> {
   if (!isNonEmptyString(assetTypeCode)) return false;
   const row = (await db.query('SELECT lifecycle_policy FROM asset_type WHERE code=$1', [assetTypeCode.trim()])).rows[0];
   return row?.lifecycle_policy?.requiresApproval === true;
+}
+
+function callerTenants(req: any): string[] | 'ANY' {
+  if (process.env.AUTH_DISABLED === 'true') return 'ANY';
+  const raw = req?.auth?.tenantIds;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0).map((item: string) => item.trim());
+}
+
+/**
+ * 在调用方事务内消费 SEC 审批。失败抛出带拒绝审计素材的资产错误，消费写入随事务回滚。
+ * Decision 标识沿用本地守卫的既有算法，不新造 PDP Decision，也不伪造审批人。
+ */
+async function consumeControlledApproval(
+  client: Db,
+  pool: Pool,
+  req: any,
+  input: {
+    approvalId: string;
+    tenantId: string;
+    action: string;
+    versionId: string;
+    digest: string;
+    approverId?: string | null;
+    allowReason: string;
+  },
+): Promise<{ decisionId: string; policyVersion: string; policyDigest: string }> {
+  const requestId = requestIdOf(req);
+  const actor = actorOf(req);
+  const guard = localGuardDecision({
+    action: input.action, resourceId: input.versionId, requestId, reasonCode: input.allowReason,
+  });
+  try {
+    await consumeApprovalForAssetRelease(client as any, {
+      principalId: actor.actorId,
+      tenantIds: callerTenants(req),
+      requestId,
+      auditPool: pool,
+    }, {
+      approvalId: input.approvalId,
+      tenantId: input.tenantId,
+      action: input.action,
+      resource: input.versionId,
+      assetVersionId: input.versionId,
+      digest: input.digest,
+      approverId: input.approverId ?? null,
+      decisionId: guard.decisionId,
+      denyDecisionId: (reasonCode) => localGuardDecision({
+        action: input.action, resourceId: input.versionId, requestId, reasonCode,
+      }).decisionId,
+    });
+    return guard;
+  } catch (error) {
+    if (!isApprovalError(error)) throw error;
+    const denied = localGuardDecision({
+      action: input.action, resourceId: input.versionId, requestId, reasonCode: error.code,
+    });
+    const wrapped = assetDenialError(error.status, error.code, error.message, {
+      action: input.action, resourceType: 'asset_version', resourceId: input.versionId,
+    }, input.tenantId);
+    wrapped.decisionId = denied.decisionId;
+    if (error.details && typeof error.details === 'object' && !Array.isArray(error.details)) {
+      wrapped.details = error.details as Record<string, unknown>;
+    }
+    throw wrapped;
+  }
+}
+
+/**
+ * 受控目标（APPROVED，或类型要求审批的 PUBLISHED）在“已经处于该状态且已有事件”时的重放契约。
+ * 必须在任何新的审批消费之前调用。不把 CONSUMED 改回 APPROVED。
+ *
+ * 合法重放（返回，不消费、不写第二个事件或 Outbox）：
+ * - 请求的 approvalId、版本、Digest 与建立当前所处状态的那次事件一致，且
+ * - 调用方提供的 idempotencyKey 等于该事件的 key，或调用方没有提供 key。
+ * 未提供 key 时，默认 key 会因为当前状态已是目标而变成 adopt:键，不能用它否定同一次事实。
+ * 原始审批之后过期也不重新进入消费，所以过期不破坏这次回放。
+ *
+ * 同键异载荷：提供的 key 等于原始事件 key，但 approvalId 或 Digest 不同 → 409
+ * ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT。不消费。
+ * 同一张原始审批但显式换一把 key → 同样 409，不写第二个事件，也不再消费。
+ * 另一张可见审批，且请求键与原始事件键不同、Digest 仍一致 → 409 ASSET_LIFECYCLE_REPLAY_MISMATCH。
+ * 另一张可见审批但键相同，或 Digest 对不上 → 409 ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT。
+ * 新审批保持原状态，consumed_at 为空。
+ * 审批不存在或调用方看不见 → 404 APPROVAL_NOT_FOUND。发布路由始终带上它自己的固定键。
+ * 原始事件没有 approval_id 或 Digest，无法证明匹配 → 409 ASSET_LIFECYCLE_REPLAY_MISMATCH，不消费。
+ */
+/**
+ * 建立当前所处状态的那次迁移：该目标状态最新的一条事件，不是全历史最早的一条。
+ * PUBLISHED 不能退回再进入，所以最新一条就是唯一一条。再次 APPROVED 则绑到当前这一轮。
+ * 同一 occurred_at 再按 created_at、event_id 降序，同一次读取结果稳定。
+ * 查询跑在调用方事务里，能看见本事务已写入的行；版本行先 FOR UPDATE，并发迁移会排队。
+ */
+async function establishingLifecycleEvent(client: Db, versionId: string, target: string): Promise<any | null> {
+  return (await client.query(
+    `SELECT * FROM asset_lifecycle_event
+      WHERE asset_version_id=$1 AND to_state=$2
+      ORDER BY occurred_at DESC, created_at DESC, event_id DESC
+      LIMIT 1`,
+    [versionId, target],
+  )).rows[0] ?? null;
+}
+
+function defaultLifecycleKey(versionId: string, from: string, target: string): string {
+  return from === target
+    ? `asset-lifecycle:${versionId}:adopt:${target}`
+    : `asset-lifecycle:${versionId}:${from}->${target}`;
+}
+
+/** 同一幂等键已经记过账时，审批、Digest 或来源状态不同就不是同一次迁移。 */
+function assertSameLifecycleFact(existing: any, input: LifecycleTransitionRecord): void {
+  const sameVersion = existing.asset_version_id === input.versionId && existing.to_state === input.toState;
+  const requestedApproval = isNonEmptyString(input.approvalId) ? input.approvalId.trim() : null;
+  const existingApproval = isNonEmptyString(existing.approval_id) ? existing.approval_id : null;
+  const requestedDigest = isNonEmptyString(input.contentDigest) ? input.contentDigest.trim() : null;
+  const existingDigest = isNonEmptyString(existing.content_digest) ? existing.content_digest : null;
+  const approvalDiffers = !!requestedApproval && requestedApproval !== existingApproval;
+  const digestDiffers = !!requestedDigest && !!existingDigest && requestedDigest !== existingDigest;
+  const fromDiffers = !!input.fromState && !!existing.from_state && input.fromState !== existing.from_state;
+  if (sameVersion && !approvalDiffers && !digestDiffers && !fromDiffers) return;
+  throw assetError(409, LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'the lifecycle idempotency key was used for a different transition', {
+    idempotencyKey: input.idempotencyKey,
+    existing: {
+      versionId: existing.asset_version_id, toState: existing.to_state, fromState: existing.from_state ?? null,
+      approvalId: existingApproval, digest: existingDigest,
+    },
+    requested: {
+      versionId: input.versionId, toState: input.toState, fromState: input.fromState ?? null,
+      approvalId: requestedApproval, digest: requestedDigest,
+    },
+  });
+}
+
+async function assertControlledReplay(client: Db, req: any, input: {
+  versionId: string;
+  target: string;
+  approvalId: string;
+  digest: string;
+  idempotencyKey: string;
+  callerSuppliedKey: boolean;
+  tenantId: string;
+  action: string;
+}): Promise<void> {
+  const original = await establishingLifecycleEvent(client, input.versionId, input.target);
+  if (!original) return;
+  const originalApproval = isNonEmptyString(original.approval_id) ? original.approval_id : null;
+  const originalDigest = isNonEmptyString(original.content_digest) ? original.content_digest : null;
+  const sameKey = original.idempotency_key === input.idempotencyKey;
+  const sameBinding = originalApproval === input.approvalId
+    && originalDigest === input.digest
+    && original.asset_version_id === input.versionId
+    && original.to_state === input.target;
+  if (sameBinding && originalApproval && originalDigest && (sameKey || !input.callerSuppliedKey)) return;
+
+  const conflict = (code: string, message: string) => assetError(409, code, message, {
+    idempotencyKey: input.idempotencyKey,
+    originalKey: original.idempotency_key ?? null,
+    existing: { approvalId: originalApproval, digest: originalDigest, versionId: original.asset_version_id, toState: original.to_state },
+    requested: { approvalId: input.approvalId, digest: input.digest, versionId: input.versionId, toState: input.target },
+  });
+  if (!originalApproval || !originalDigest) {
+    throw conflict(LIFECYCLE_REPLAY_MISMATCH_CODE, 'the existing lifecycle fact does not record an approval binding that can prove this replay');
+  }
+  if (input.approvalId !== originalApproval) {
+    const row = (await client.query('SELECT id, tenant_id FROM approvals WHERE id=$1', [input.approvalId])).rows[0];
+    const tenants = callerTenants(req);
+    const visible = !!row && (tenants === 'ANY' || tenants.includes(row.tenant_id));
+    if (!visible) {
+      throw assetDenialError(404, 'APPROVAL_NOT_FOUND', 'approval not found', {
+        action: input.action, resourceType: 'asset_version', resourceId: input.versionId,
+      }, input.tenantId);
+    }
+    if (sameKey || originalDigest !== input.digest) {
+      throw conflict(LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'the lifecycle idempotency key was used for a different approval or digest');
+    }
+    throw conflict(LIFECYCLE_REPLAY_MISMATCH_CODE, 'this version is already in the target state under a different approval');
+  }
+  throw conflict(LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'the same approval cannot open a second lifecycle fact under a different idempotency key');
+}
+
+async function replayLifecycleResult(client: Db, version: any, definition: any): Promise<Record<string, unknown>> {
+  const events = (await client.query(
+    'SELECT * FROM asset_lifecycle_event WHERE asset_version_id=$1 ORDER BY occurred_at, event_id',
+    [version.id],
+  )).rows;
+  return {
+    ...versionLifecycleView({ version, definition, events }),
+    idempotentReplay: true,
+  };
 }
 
 /** GET /api/v1/asset-versions/:versionId/lifecycle —— 状态投影 + 事件历史（需要 VIEW）。 */
@@ -446,6 +641,11 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
     throw assetError(422, 'ASSET_LIFECYCLE_REASON_INVALID', 'reason must be a string');
   }
   const approvalId = isNonEmptyString(body.approvalId) ? body.approvalId.trim() : null;
+  let approverId: string | null = null;
+  if (body.approverId !== undefined && body.approverId !== null) {
+    if (!isNonEmptyString(body.approverId)) throw assetError(422, 'ASSET_APPROVER_ID_INVALID', 'approverId must be a non-empty string', { field: 'approverId' });
+    approverId = body.approverId.trim();
+  }
 
   if (target === 'APPROVED' && !approvalId) {
     throw assetError(422, LIFECYCLE_APPROVAL_ID_REQUIRED_CODE, 'APPROVED requires the SEC approvalId bound to this version', { field: 'approvalId' });
@@ -458,15 +658,19 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
       throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'a passed evaluation for this exact asset digest is required before EVALUATED/PUBLISHED');
     }
   }
-  if (target === 'PUBLISHED' && (await requiresApproval(pool, ctx.version.asset_type_code ?? assetRow?.asset_type_code))) {
-    if (!approvalId) throw assetError(409, LIFECYCLE_APPROVAL_REQUIRED_CODE, 'this asset type requires an approval before PUBLISHED', { field: 'approvalId' });
+  const publishNeedsApproval = target === 'PUBLISHED'
+    && await assetTypeRequiresApproval(pool, ctx.version.asset_type_code ?? assetRow?.asset_type_code);
+  if (publishNeedsApproval && !approvalId) {
+    throw assetError(409, LIFECYCLE_APPROVAL_REQUIRED_CODE, 'this asset type requires an approval before PUBLISHED', { field: 'approvalId' });
   }
 
   const effective = deriveLifecycleState(ctx.version, ctx.definition);
   const transitionKey = effective.state === target
     ? `asset-lifecycle:${versionId}:adopt:${target}`
     : `asset-lifecycle:${versionId}:${effective.state}->${target}`;
-  const idempotencyKey = isNonEmptyString(body.idempotencyKey) ? body.idempotencyKey.trim() : transitionKey;
+  const suppliedKey = isNonEmptyString(body.idempotencyKey) ? body.idempotencyKey.trim() : '';
+  const callerSuppliedKey = suppliedKey.length > 0;
+  const idempotencyKey = callerSuppliedKey ? suppliedKey : transitionKey;
 
   const result = await withTransaction(pool, async (client) => {
     // 锁行后重算，避免并发下用过期状态做判定。
@@ -479,23 +683,53 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
         from: current.state, to: target, allowed: [...(ASSET_LIFECYCLE_TRANSITIONS[current.state] ?? [])],
       });
     }
-    // 已处于目标状态：若事件历史里已有该事实 → 幂等回放（不重复写事件/审计）；
-    // 否则是历史行/既有路由留下的状态（无事件）→ 记一条 fromState=null 的“采纳”事件，不伪造迁移。
+    // 已处于目标状态且已有事件：免审批类型保持原有回放。
+    // 受控 APPROVED / PUBLISHED 在消费之前用同一套重放判定，不能看到事件就直接 200。
+    // 没有事件的历史行仍走后面的采纳写入，不伪造迁移。
+    const mustConsume = target === 'APPROVED' || (
+      target === 'PUBLISHED' && await assetTypeRequiresApproval(client, locked.asset_type_code ?? assetRow?.asset_type_code)
+    );
     if (current.state === target) {
-      const existingEvent = (await client.query(
-        'SELECT 1 FROM asset_lifecycle_event WHERE asset_version_id=$1 AND to_state=$2 LIMIT 1',
-        [versionId, target],
-      )).rows[0];
-      if (existingEvent) {
-        const replayedEvents = (await client.query(
-          'SELECT * FROM asset_lifecycle_event WHERE asset_version_id=$1 ORDER BY occurred_at, event_id',
-          [versionId],
-        )).rows;
-        return {
-          ...versionLifecycleView({ version: locked, definition, events: replayedEvents }),
-          idempotentReplay: true,
-        };
+      const establishing = await establishingLifecycleEvent(client, versionId, target);
+      if (establishing && !mustConsume) return replayLifecycleResult(client, locked, definition);
+      if (establishing && mustConsume) {
+        if (!approvalId) {
+          throw assetError(target === 'APPROVED' ? 422 : 409, target === 'APPROVED' ? LIFECYCLE_APPROVAL_ID_REQUIRED_CODE : LIFECYCLE_APPROVAL_REQUIRED_CODE, 'a real SEC approval is required', { field: 'approvalId' });
+        }
+        if (!isNonEmptyString(locked.content_digest)) {
+          throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'the asset version has no content digest to bind to the approval');
+        }
+        await assertControlledReplay(client, req, {
+          versionId, target, approvalId, digest: locked.content_digest, idempotencyKey, callerSuppliedKey, tenantId,
+          action: ASSET_LIFECYCLE_AUDIT_ACTIONS[target],
+        });
+        return replayLifecycleResult(client, locked, definition);
       }
+    }
+    // 第一轮沿用 from->target。退回后再进入是新轮次：键带上锁定行的 lifecycle_revision，
+    // 避免再次命中上一轮同一 (version, toState) 的默认键。调用方显式给的键保持原样。
+    let writeKey = callerSuppliedKey ? suppliedKey : defaultLifecycleKey(versionId, current.state, target);
+    if (!callerSuppliedKey && current.state !== target) {
+      const priorEntry = await establishingLifecycleEvent(client, versionId, target);
+      if (priorEntry) writeKey = `${writeKey}:rev:${Number(locked.lifecycle_revision ?? 1)}`;
+    }
+    let guard: { decisionId: string; policyVersion: string; policyDigest: string } | null = null;
+    if (mustConsume) {
+      if (!approvalId) {
+        throw assetError(target === 'APPROVED' ? 422 : 409, target === 'APPROVED' ? LIFECYCLE_APPROVAL_ID_REQUIRED_CODE : LIFECYCLE_APPROVAL_REQUIRED_CODE, 'a real SEC approval is required', { field: 'approvalId' });
+      }
+      if (!isNonEmptyString(locked.content_digest)) {
+        throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'the asset version has no content digest to bind to the approval');
+      }
+      guard = await consumeControlledApproval(client, pool, req, {
+        approvalId,
+        tenantId,
+        action: ASSET_LIFECYCLE_AUDIT_ACTIONS[target],
+        versionId,
+        digest: locked.content_digest,
+        approverId,
+        allowReason: `ASSET_VERSION_${target}`,
+      });
     }
     const written = await recordLifecycleEvent(client, {
       assetId: locked.asset_id,
@@ -509,8 +743,11 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
       reason,
       approvalId,
       contentDigest: locked.content_digest ?? null,
-      idempotencyKey,
+      idempotencyKey: writeKey,
       safeReasonCode: `ASSET_VERSION_${target}`,
+      decisionId: guard?.decisionId ?? null,
+      policyVersion: guard?.policyVersion ?? null,
+      policyDigest: guard?.policyDigest ?? null,
     });
     const fresh = (await client.query('SELECT * FROM asset_version WHERE id=$1', [versionId])).rows[0];
     const events = (await client.query(
@@ -523,6 +760,121 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
     };
   });
   return result;
+}
+
+/**
+ * 类型要求审批的既有发布路由。
+ * 已经 PUBLISHED 且已有事件时，先走与生命周期接口相同的重放判定，再决定是否消费。
+ * 这条路由的幂等键固定为 asset-lifecycle:publish:{versionId}:{digest}，调用方不能另给一把键。
+ * 只有该键与原始事件的审批、版本、Digest 一起对上才回放；对不上就失败，第二张审批保持 APPROVED。
+ * 生命周期接口写成的另一把键，在这里不是同一次事实，返回 409，不写第二个事件。
+ * 首次发布仍在同一事务里先消费再写事件。写入失败整笔回滚，不把 CONSUMED 改回 APPROVED。
+ * 不创建第二套 Release。审批已通过（SEC APPROVED）本身不是 Release。
+ */
+export async function publishConsumingApproval(
+  pool: Pool,
+  req: any,
+  input: { versionId: string; approvalId: string; approverId?: string | null; evaluationRunId?: string | null },
+): Promise<Record<string, unknown>> {
+  if (!isNonEmptyString(input.approvalId)) {
+    throw assetError(409, LIFECYCLE_APPROVAL_REQUIRED_CODE, 'this asset type requires an approval before publish', { field: 'approvalId' });
+  }
+  if (input.approverId !== undefined && input.approverId !== null && !isNonEmptyString(input.approverId)) {
+    throw assetError(422, 'ASSET_APPROVER_ID_INVALID', 'approverId must be a non-empty string', { field: 'approverId' });
+  }
+  const approvalId = input.approvalId.trim();
+  const approverId = isNonEmptyString(input.approverId) ? input.approverId.trim() : null;
+  return withTransaction(pool, async (client) => {
+    const locked = (await client.query('SELECT * FROM asset_version WHERE id=$1 FOR UPDATE', [input.versionId])).rows[0];
+    if (!locked) throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+    if (locked.status === 'DEPRECATED') {
+      throw assetError(409, LIFECYCLE_VERSION_DEPRECATED_CODE, `version ${input.versionId} is deprecated and cannot be published`);
+    }
+    const definition = (await client.query('SELECT * FROM asset_definition WHERE id=$1', [locked.asset_id])).rows[0];
+    const evaluation = await passedEvaluationForVersion(client, locked);
+    if (locked.eval_status !== 'passed' || !evaluation) {
+      throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'a passed evaluation for this exact asset digest is required before publish');
+    }
+    if (!isNonEmptyString(locked.content_digest)) {
+      throw assetError(409, LIFECYCLE_EVALUATION_REQUIRED_CODE, 'the asset version has no content digest to bind to the approval');
+    }
+    const tenantId = definition?.tenant_id;
+    if (!isNonEmptyString(tenantId)) throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+    const actor = actorOf(req);
+    const requestId = requestIdOf(req);
+    const publishKey = `asset-lifecycle:publish:${locked.id}:${locked.content_digest}`;
+    const current = deriveLifecycleState(locked, definition).state;
+    if (current === 'PUBLISHED') {
+      const establishing = await establishingLifecycleEvent(client, locked.id, 'PUBLISHED');
+      if (establishing) {
+        await assertControlledReplay(client, req, {
+          versionId: locked.id,
+          target: 'PUBLISHED',
+          approvalId,
+          digest: locked.content_digest,
+          idempotencyKey: publishKey,
+          callerSuppliedKey: true,
+          tenantId,
+          action: 'ast.version.publish',
+        });
+        const fresh = (await client.query('SELECT * FROM asset_version WHERE id=$1', [locked.id])).rows[0];
+        return { ...fresh, evaluation_run_id: input.evaluationRunId ?? evaluation.id, idempotentReplay: true };
+      }
+    }
+    const guard = await consumeControlledApproval(client, pool, req, {
+      approvalId,
+      tenantId,
+      action: 'ast.version.publish',
+      versionId: locked.id,
+      digest: locked.content_digest,
+      approverId,
+      allowReason: 'ASSET_VERSION_PUBLISHED',
+    });
+    let from = current;
+    if (from === 'DEPRECATED') {
+      throw assetError(409, LIFECYCLE_VERSION_DEPRECATED_CODE, `version ${input.versionId} is deprecated and cannot be published`);
+    }
+    if (from === 'FROZEN') {
+      await recordLifecycleEvent(client, {
+        assetId: locked.asset_id,
+        versionId: locked.id,
+        toState: 'EVALUATED',
+        fromState: 'FROZEN',
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        requestId,
+        tenantId,
+        reason: 'evaluation observed while publishing (publish requires a passed digest-bound evaluation)',
+        contentDigest: locked.content_digest,
+        idempotencyKey: `asset-lifecycle:evaluate:${locked.id}:${locked.content_digest}:publish-observed`,
+        safeReasonCode: 'ASSET_EVALUATION_PASSED',
+      });
+      from = 'EVALUATED';
+    }
+    if (from !== 'EVALUATED' && from !== 'APPROVED' && from !== 'PUBLISHED') {
+      throw assetError(409, LIFECYCLE_TRANSITION_INVALID_CODE, `illegal lifecycle transition ${from} -> PUBLISHED`, { from, to: 'PUBLISHED' });
+    }
+    await recordLifecycleEvent(client, {
+      assetId: locked.asset_id,
+      versionId: locked.id,
+      toState: 'PUBLISHED',
+      fromState: from === 'PUBLISHED' ? null : from,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      requestId,
+      tenantId,
+      reason: 'asset version published after SEC approval consumption',
+      approvalId,
+      contentDigest: locked.content_digest,
+      idempotencyKey: publishKey,
+      safeReasonCode: 'ASSET_VERSION_PUBLISHED',
+      decisionId: guard.decisionId,
+      policyVersion: guard.policyVersion,
+      policyDigest: guard.policyDigest,
+    });
+    const fresh = (await client.query('SELECT * FROM asset_version WHERE id=$1', [locked.id])).rows[0];
+    return { ...fresh, evaluation_run_id: input.evaluationRunId ?? evaluation.id };
+  });
 }
 
 // ==================== 既有路由的生命周期/审计观察器 ====================

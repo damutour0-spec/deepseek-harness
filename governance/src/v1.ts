@@ -10,7 +10,8 @@ import { loadReleaseSigningConfig, signPackageRelease } from './release-signing.
 import { assertArtifactApprovedEvaluation, freezeAssetVersion } from './asset-production.js';
 import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from './idempotency.js';
 import { createAssetDefinition, getAssetDetail, queryCatalog } from './assets/catalog-service.js';
-import { assetRouteHandler } from './assets/audit-service.js';
+import { assetRouteHandler, writeDenialAudit } from './assets/audit-service.js';
+import { assetTypeRequiresApproval, publishConsumingApproval } from './asset-lifecycle.js';
 import { createVariant } from './variants/variant-service.js';
 import { ASSET_ACTIONS } from './assets/identity.js';
 import {
@@ -265,6 +266,24 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     if (assetVersion.status === 'DEPRECATED') return fail(reply, 409, 'ASSET_VERSION_DEPRECATED', `version ${assetVersion.id} is deprecated${assetVersion.replaced_by_version_id ? `; use ${assetVersion.replaced_by_version_id}` : ''}`);
     const evaluation = await pool.query("SELECT id FROM asset_evaluation_runs WHERE asset_version_id=$1 AND content_digest=$2 AND status='passed' ORDER BY finished_at DESC LIMIT 1", [assetVersion.id, assetVersion.content_digest]);
     if (!evaluation.rows[0] || assetVersion.eval_status !== 'passed') return fail(reply, 409, 'ASSET_EVALUATION_REQUIRED', 'a passed evaluation for this exact asset digest is required before publish');
+    const assetForPolicy = (await pool.query('SELECT asset_type_code FROM asset_definition WHERE id=$1', [id])).rows[0];
+    if (await assetTypeRequiresApproval(pool, assetVersion.asset_type_code ?? assetForPolicy?.asset_type_code)) {
+      const body = (req.body ?? {}) as any;
+      const approvalId = typeof body?.approvalId === 'string' ? body.approvalId.trim() : '';
+      if (!approvalId) return fail(reply, 409, 'ASSET_APPROVAL_REQUIRED', 'this asset type requires an approval before publish');
+      try {
+        return await publishConsumingApproval(pool, req, {
+          versionId: assetVersion.id,
+          approvalId,
+          approverId: typeof body?.approverId === 'string' ? body.approverId : null,
+          evaluationRunId: evaluation.rows[0].id,
+        });
+      } catch (error: any) {
+        let decisionId = error?.decisionId as string | undefined;
+        if (error?.auditDenial) decisionId = await writeDenialAudit(pool, req, error.auditDenial) ?? undefined;
+        return fail(reply, error?.status ?? 500, error?.code ?? 'INTERNAL', error?.message ?? 'error', decisionId);
+      }
+    }
     await pool.query("UPDATE asset_definition SET status='active', current_version=$2, updated_at=now() WHERE id=$1", [id, version]);
     return { ...assetVersion, evaluation_run_id: evaluation.rows[0].id };
   });
