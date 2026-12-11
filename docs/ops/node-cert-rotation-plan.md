@@ -1,12 +1,62 @@
-# node.win.1 客户端证书轮换方案（B-1 后 / PREPARED / NOT RUN）
+# node.win.1 客户端证书轮换方案（B-1 后 / 前置已满足 / PREPARED / NOT RUN）
 
-- 状态：**PREPARED / NOT RUN**（只准备，不执行）
-- 日期：2026-12-09（Asia/Shanghai，UTC+08:00）
-- 授权：Human 已授权 **B-1 后轮换 `node.win.1` 证书**；本文只准备方案，**未签发、未吊销、未替换、未重启、未改库、未改 CA**。
+- 状态：**PREPARED / NOT RUN**（只准备，不执行）；**B-1 前置已满足**（`T_switch` + 24h PASS，2026-12-11）；**建议窗口 2026-12-12 14:00–15:30 CST**
+- 日期：2026-12-09（初稿）；**2026-12-11 更新**（B-1 关闭状态、当前节点事实、窗口建议）
+- 授权：Human 已授权 **B-1 后轮换 `node.win.1` 证书**；本文只准备方案，**未签发、未吊销、未替换、未重启、未改库、未改 CA**。窗口本身仍需 Human 书面批准（§0.0 前置清单）。
+- 配套一页卡（节点侧 Ops）：[`node-cert-rotation-card.md`](node-cert-rotation-card.md)（已发布到 `/opt/eaagp/console/dist/tools/b1/`，2026-12-11）。
 - 执行位置：治理面 `EAAGP`（`10.0.6.185`，只读核对）+ 节点 `node.win.1` 本机（管理员 PowerShell）。**节点私钥只允许在节点本机生成/保存**。
-- 关联：[B-1 部署包](b-1-deploy-package.md)、[B-1 执行证据（ABORTED @ S4）](b-1-deployment-evidence-20261209.md)、[节点侧 Ops 一页卡](b-1-node-side-ops-card.md)、[mTLS 私钥保管复核](mtls-private-key-custody-review.md)、[私钥驻留处置记录](mtls-key-custody-action-20261209.md)。
+- 关联：[B-1 部署包](b-1-deploy-package.md)、[B-1 执行证据（ABORTED @ S4）](b-1-deployment-evidence-20261209.md)、[B-1 24h 观测验收](b-1-24h-acceptance-20261211.md)、[B-1 节点侧 Ops 一页卡](b-1-node-side-ops-card.md)、[本方案节点侧一页卡](node-cert-rotation-card.md)、[mTLS 私钥保管复核](mtls-private-key-custody-review.md)、[私钥驻留处置记录](mtls-key-custody-action-20261209.md)。
 
 > **一句话：本方案默认只轮换 `node.win.1` 的客户端叶证书（同一 EAAGP Platform CA），由治理面人类管理员签发一次性 enrollment token，节点用“新证书 + token”执行 `POST /api/v1/nodes` 切换 DB 指纹，节点侧替换 cert/key 后重启 resident；旧证书在运行期立即 401，CA 级 CRL 当前不可用。SEC 2026-12-09 评估结论为“无需换 CA（有条件）”；若触发 §10.3 升级条件，本方案停止，转 CA 迁移窗口。**
+
+## 0.0 2026-12-11 更新：B-1 前置已满足 / 窗口建议
+
+### 0.0.1 B-1 已完成（`T_switch` + 24h PASS）
+
+| 项 | 事实 | 证据 |
+|---|---|---|
+| `T_switch` | **`2026-12-10T07:31:33Z`**（= 15:31:33 CST；首个 nodes 路由 `PERMIT`） | [b-1-24h-acceptance-20261211.md](b-1-24h-acceptance-20261211.md) §1 |
+| 24h 观察 | `2026-12-10T07:31:33Z` → `2026-12-11T07:31:33Z`（连续 24h，未拼接） | 同上 §2 |
+| O1–O8 | **全部 PASS**：新路由 `DENY=0`、`PERMIT` 5,762（严格）/5,777（封版）、max lag 15.650s、5xx/503 `0/0`、legacy 新行 0、主体仅 `node.win.1/node/tenant-a`、心跳 8,637×2 全 PERMIT、env/compose/health/restart/migrations/policy 未漂移 | 同上 §2、§5.1 |
+| 节点包 | 生产节点已装 **`1.0.0-p1-25-b1`**（zip `da353ff1…67ccb` / 207,318 B）；`RESIDENT_CONFIG=C:\eaagp\secrets\resident.env` | [b-1-deployment-evidence-20261210b.md](b-1-deployment-evidence-20261210b.md) §10.1.1（N1/N5） |
+| 会话路由 | **`SESSION_PENDING_ROUTE=nodes` 恰 1 行**（UTF-8 no BOM），24h 内未回退 legacy | 同上 N5/N7、24h 报告 O5 |
+| 边界（不得夸大） | AC7-08/09（B-1 侧）为 **`CONDITIONAL`（代理复核）**；AC8 生产回滚演练 **`NOT RUN`**；C 类 `N/A`；**生产准入 `NOT ADMITTED`** | [b-1-ac7-ac8-signoff-20261211.md](b-1-ac7-ac8-signoff-20261211.md) |
+
+> G0 的“B-1 已完成验收（含 24h 观察）+ 节点 p1-25-b1 已安装”**已满足**。AC7 具名 QA/SEC、AC8 生产演练、`AUTHZ_PEP_MODE=enforce`、生产准入是**独立门禁**，不属于本证书轮换窗口，也不因本窗口通过而关闭。
+
+### 0.0.2 当前节点/证书事实（2026-12-11 09:11–09:13Z 只读复核）
+
+| 项 | 当前值 |
+|---|---|
+| 节点 / 租户 / 状态 | `node.win.1` / `tenant-a` / `registered` + `enrolled` |
+| `certificate_fingerprint`（DB） | `C3:2B:8A:1F:91:3F:A2:94:FE:1A:5E:91:09:48:CF:E2:E5:48:52:CF:F7:DD:92:A5:37:65:8C:F1:5E:3A:CE:6A` |
+| `revocation_epoch` | **`1`**（本轮若执行 RIT bump → `2`） |
+| `last_seen` | `2026-12-11T09:12:06Z`（心跳新鲜） |
+| 证书 Subject / Issuer | `CN=node.win.1, O=EAAGP-Node` / `CN=EAAGP Platform CA, O=EAAGP` |
+| 证书 Serial | `44:D0:79:72:E6:7A:B2:8A:2E:D0:20:F2:87:A6:36:56:F2:8B:70:64` |
+| 有效期 | `notBefore=2026-11-19T02:06:51Z` / `notAfter=2036-11-16T02:06:51Z` |
+| 节点包 / 路由 | `1.0.0-p1-25-b1`；`SESSION_PENDING_ROUTE=nodes`；`NODE_ID=node.win.1`；`INSTANCE_ID=dsh.win.1` |
+| CA 证书 sha256 | `eea246733955a63b2391d617e06f15c7db1b2b98689f3415b0bf759f33b26ba2`（`deploy/mtls/eaagp-ca.pem` 与 `deploy/certs/eaagp-ca.pem` 同字节） |
+| CA 序列号文件 | `/opt/eaagp/deploy/mtls/eaagp-ca.srl`，sha256 `41276aec31ac35779903eea03f500fcfec3f4b99246578f696d6129520e64f6e`，当前值 `44D07972E67AB28A2ED020F287A63656F28B7064`（= 旧证书 serial），`644 root:root` |
+| 治理面运行态 | `healthz=200`；`deploy-governance-1` running / restart **0**（started `2026-12-10T06:54:42Z`）；`deploy-caddy-1` up 2 weeks |
+
+- 复核方式：治理面 SSH **只读**（`healthz`、`docker ps/inspect`、DB `SELECT`、`openssl x509`、`sha256sum`、`stat`）；**未读取任何私钥、未改任何文件/DB/容器**。私钥目录 `/opt/eaagp/secrets/mtls/` 为 `700 root:root`，`cocomao` 无读取权限（`stat` 返回 `Permission denied`，符合预期）。
+- 与 2026-12-09 初稿相比：指纹、serial、CA、trust_pool **均未变**；变化仅“节点包 p1-24 → p1-25-b1、路由 legacy → nodes、B-1 从 ABORTED 变为 24h PASS”。
+
+### 0.0.3 建议窗口与开窗前必须取得的 Human 批准项
+
+| 项 | 建议 / 状态 |
+|---|---|
+| 窗口 | **2026-12-12（周六）14:00–15:30 CST**（90 分钟；节点中断预计 5–15 分钟；治理面不重启） |
+| 与 SEC 30 天接受期 | 在 `2027-01-08` 之前，满足 SEC 2026-12-09 结论 A 的时限要求 |
+| 前置 1：Human 批准 | **需 Human 书面批准**窗口、范围（只换叶证书/同一 CA）、RIT bump、旧密钥销毁时点 |
+| 前置 2：节点侧 Ops | 刘国良现场（管理员 PowerShell）+ 具名见证人；`node.win.1` 无远程入口 |
+| 前置 3：RIT bump 预授权 | `POST /api/v1/runtime/identity/revoke`（admin/tenant admin），`revocation_epoch 1→2`；未批准则跳过并登记残余风险 |
+| 前置 4：旧证书失效确认 | 开窗前确认旧证书仍可用（基线 `200`）且**未** CA 吊销；切换后以 `401 node_certificate_not_enrolled` 为运行期失效证据 |
+| 前置 5：CRL NOT AVAILABLE 接受 | 平台 CA 无 CA database、治理面/Caddy 不消费 CRL/OCSP；Human 书面接受“CA 级吊销本窗口不可执行” |
+| 前置 6：证据封存 | 治理面 `700 root:root` + 节点 Administrators/SYSTEM；`SHA256SUMS`；私钥/token/`resident.env` 全文不入库、不入聊天 |
+
+> **本节只更新前置与建议窗口；P0–P7、R1–R3 命令仍是方案模板，未执行。** 窗口执行以 [`node-cert-rotation-card.md`](node-cert-rotation-card.md) 为准。
 
 ---
 
@@ -16,7 +66,7 @@
 2. **默认只换叶证书，不换 CA**：SEC 2026-12-09 评估结论为 **A（无需换 CA，有条件）**；新证书仍由 `EAAGP Platform CA` 签发，CN/SAN 保持 `node.win.1`，Caddy 的客户端 CA 信任池不变。若触发 §10.3 升级条件，本方案停止并转 CA 迁移。
 3. **运行时“吊销”= DB 指纹切换**：当前治理面按 `node.certificate_fingerprint` 映射节点身份；新证书注册成功后，旧证书立即 `401 node_certificate_not_enrolled`。CA 侧 CRL/OCSP **当前没有实现/没有 CA database**，不得把“已吊销/已 CRL”写成已验证。
 4. **新私钥只在节点生成**：治理面只接收 CSR（公钥）并签发证书；**禁止**把节点新私钥、`resident.env` 全文、enrollment token 复制到治理面、聊天、工单或证据包。
-5. **B-1 前置**：当前生产节点仍是 `1.0.0-p1-24`；`1.0.0-p1-25-b1` 仅构建/发布，B-1 2026-12-09 窗口 **ABORTED @ S4、R3 已回滚、N1–N7 NOT RUN**。本方案要求 **B-1 关闭/验收 + p1-25-b1 已安装并完成其 24h 观察** 后才开窗；否则先完成 B-1，不把两个变更混在一个窗口。
+5. **B-1 前置（2026-12-11 已满足）**：生产节点已装 `1.0.0-p1-25-b1`，`T_switch=2026-12-10T07:31:33Z`，24h 观察（至 `2026-12-11T07:31:33Z`）O1–O8 **PASS**（§0.0.1）。B-1 2026-12-09 窗口的 ABORTED/R3 残留已由 2026-12-10 窗口覆盖并关闭。**本窗口只做证书轮换，不重做/不混入 B-1 变更**。
 6. **不执行**：本文所有命令均为方案，未在本次会话执行；节点侧不可达，节点事实以既有证据为准，窗口前必须在节点本机复核。
 
 ### 0.1 步骤总览
@@ -34,7 +84,9 @@
 
 ---
 
-## 1. 现状（只读核对，2026-12-09 14:31–14:35 CST）
+## 1. 现状（只读核对：2026-12-09 14:31–14:35 CST 初稿；2026-12-11 09:11–09:13Z 复核）
+
+> 本节表格保留 2026-12-09 初稿值；**2026-12-11 复核确认所有证书/CA/指纹字段未变**，节点包与 B-1 状态以 §0.0.1/§1.3 为准。复核差异只写在对应小节。
 
 ### 1.1 节点身份与证书
 
@@ -59,7 +111,9 @@
 | 节点证书路径（目标） | `C:\eaagp\secrets\node.win.1.pem` |
 | 节点校验服务端的 CA | `C:\eaagp\secrets\server-ca.pem`（DigiCert Global Root G2，非客户端 CA） |
 
-> 节点侧实际文件名/路径由 `resident.env` 的 `MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE` 决定。上面的 `node.win.1.*` 是 2026-11-26 迁移证据与 N7 兜底路径；**窗口 P0 必须在节点本机按实际配置复核**，不得只按本文路径操作。
+> **2026-12-11 复核**：`last_seen` 现为 `2026-12-11T09:12:06Z`；指纹、serial、Subject/Issuer、SAN、有效期、`revocation_epoch=1` 与上表逐项一致（DB 指纹与证书指纹仍相等）。
+>
+> 节点侧实际文件名/路径由 `resident.env` 的 `MTLS_CLIENT_CERT_FILE` / `MTLS_CLIENT_KEY_FILE` / `MTLS_CA_FILE` 决定。上面的 `node.win.1.*` 是 2026-11-26 迁移证据与 N7 兜底路径；**窗口 P0 必须在节点本机按实际配置复核**，不得只按本文路径操作（2026-12-10 已证实 `RESIDENT_CONFIG=C:\eaagp\secrets\resident.env`）。
 
 ### 1.2 签发 CA 与信任链
 
@@ -88,11 +142,11 @@
 |---|---|
 | 目标 B-1 节点包 | `eaagp-node-pkg-1.0.0-p1-25-b1.zip`，sha256 `da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb`，`207,318 B`，72 文件 |
 | 发布状态 | 已构建/校验/发布到 `/opt/eaagp/console/dist/tools/`；URL 实测 200 / `application/zip` |
-| 生产节点当前包 | **`1.0.0-p1-24`**（B-1 证据 §0/§P0；节点未升级） |
-| B-1 2026-12-09 窗口 | **ABORTED @ S4**：F-13 前置检查命中既有 `policy#13`，未 apply policy；R3 已回滚镜像/源码；**N1–N7 节点段全部 NOT RUN，节点零改动** |
-| 本方案开窗前条件 | B-1 关闭/验收（含 24h 观察）**且** p1-25-b1 已安装、节点 `ready`/`drift=false`；否则 **S0 停止**，先完成 B-1 |
+| 生产节点当前包 | **`1.0.0-p1-25-b1`（已安装并运行，2026-12-10）**；`MANIFEST.package.version=1.0.0-p1-25-b1`；`node-agent/package.json` 仍显 `1.0.0-p1-24` 属已知标注差异，不是失败 | 24h 证据 N1/N5 |
+| B-1 当前状态 | **24h 观察 PASS**：`T_switch=2026-12-10T07:31:33Z` → `2026-12-11T07:31:33Z`，O1–O8 全达标；`SESSION_PENDING_ROUTE=nodes` 生效且 24h 未回退；2026-12-09 的 ABORTED @ S4 已被 2026-12-10 窗口取代 | [b-1-24h-acceptance-20261211.md](b-1-24h-acceptance-20261211.md) |
+| 本方案开窗前条件 | **已满足（2026-12-11）**：B-1 24h PASS + p1-25-b1 已安装 + 节点 `ready`/心跳正常。仍需 §0.0.3 的 6 项窗口前置（Human 批准等） | §0.0.1 / §0.0.3 |
 
-> 如果 Human 决定“B-1 不再重试、直接在 p1-24 上做证书轮换”，必须重新签发本方案的范围与前置；本文不把“p1-24 上轮换”作为默认路径，因为任务口径是 **B-1 后**。
+> 2026-12-10 窗口的节点侧差异（实际 `RESIDENT_CONFIG=C:\eaagp\secrets\resident.env`、`SESSION_PENDING_ROUTE` 首次未生效后重做）只影响 P0/P4 的路径与任务名取值，不改变本方案步骤。
 
 ### 1.4 私钥驻留与暴露时间线（轮换理由）
 
@@ -111,10 +165,11 @@
 
 | 类别 | 状态 |
 |---|---|
-| 治理面证书/CA/DB/信任池/服务健康 | **已只读实测**（2026-12-09 14:31–14:35 CST） |
-| 节点当前包 p1-24 / B-1 状态 | **以 B-1 证据为准**；本次未登录节点复跑 |
+| 治理面证书/CA/DB/信任池/服务健康 | **已只读实测**（2026-12-09 14:31–14:35 CST；**2026-12-11 09:11–09:13Z 复核一致**，见 §0.0.2） |
+| 节点当前包 / B-1 状态 | **已确认（证据）**：`1.0.0-p1-25-b1` 已安装；`T_switch`+24h PASS；本次未登录节点复跑，窗口 P0 仍须现场复核 |
 | CA 评估结论 | **已归档**：SEC 2026-12-09 结论 A（无需换 CA，有条件）；前提/升级条件/30 天风险接受见 §10 |
-| 节点 `resident.env` 实际路径、任务名、`C:\eaagp\secrets` ACL | **NOT VERIFIED**（节点不可达；窗口 P0 必须复核） |
+| 节点 `RESIDENT_CONFIG` 路径 | **已确认（证据）**：`C:\eaagp\secrets\resident.env`（B-1 N5 实际加载路径）；窗口 P0 再确认 |
+| 节点 `resident.env` 全文、任务名、`C:\eaagp\secrets` ACL | **NOT VERIFIED**（节点不可达；窗口 P0 必须复核；任务名按 `MfgDshNodeAgent*` 现场确认） |
 | 节点当前 cert/key 文件哈希 | **NOT VERIFIED**（同上） |
 | CA 私钥是否曾离开治理面/是否被复制 | **NOT VERIFIED**；不能凭迁移记录断定未泄露 |
 | CRL/OCSP 能力 | **不存在/未实现**（§6.7、§10） |
@@ -165,7 +220,7 @@
 
 | 门 | 条件 | 复核人 | 不满足时的动作 |
 |---|---|---|---|
-| **G0 B-1 关闭** | B-1 已完成验收（含 24h 观察）；节点包为 `1.0.0-p1-25-b1`；节点 `ready`/`drift=false`；B-1 无未关闭的 S4/回滚残留。若 B-1 延迟超过 SEC 30 天风险接受期（2027-01-08），须由 Human 决定“先做证书轮换（改范围）”或重新接受风险，不得默默延期 | 治理面 Ops + 见证人 | 先完成 B-1；本窗口取消 |
+| **G0 B-1 关闭** | **已满足（2026-12-11）**：B-1 24h 观察 PASS（`T_switch=2026-12-10T07:31:33Z` → `2026-12-11T07:31:33Z`，O1–O8）；节点包 `1.0.0-p1-25-b1` 已安装；节点在线/心跳正常；无未关闭的 S4/回滚残留。边界：AC7 具名 QA/SEC、AC8 生产演练、生产准入是独立门禁，不阻塞本窗口也不因本窗口关闭 | 治理面 Ops + 见证人 | 若复核实测不符 → S0；先修 B-1 事实，不带病开窗 |
 | **G1 CA 评估结论** | SEC 2026-12-09 结论为 **A：保留 Platform CA、只换节点证书**（有条件）；Human 确认接受 §10 前提与 30 天风险接受；若触发 §10.3 升级条件 → 本方案停止，转 CA 迁移 | Human + SEC | 结论不成立/条件不满足 → 只准备，不开窗 |
 | **G2 窗口授权** | Human 批准窗口、范围、RIT epoch 撤销、旧密钥销毁；指定操作人/见证人/CA 操作人/回滚负责人 | Human | 无签字 → 不开窗 |
 | **G3 节点可达/可维护** | 管理员 PowerShell 可登录 `node.win.1`；计划任务名已确认；无 RUNNING/STARTED TaskRun；磁盘/备份空间足够 | 节点 Ops + 见证人 | 节点不可达 → 只做治理面准备，节点步骤 NOT RUN |
@@ -207,7 +262,8 @@
 
 | 项 | 建议 |
 |---|---|
-| 最早时间 | B-1 验收 + 24h 观察完成后；生产准入前 |
+| 建议窗口（2026-12-11 定） | **2026-12-12（周六）14:00–15:30 CST**（90 分钟）；前置条件见 §0.0.3，未取得 Human 批准前窗口不成立 |
+| 最早时间 | B-1 验收 + 24h 观察完成后；生产准入前（**已满足**） |
 | 建议时长 | 90 分钟（含预检/签发/切换/验证/回滚余量） |
 | 节点中断 | 预计 **5–15 分钟**（停 resident → 切换 → 启动 → 首轮心跳/RIT） |
 | 治理面中断 | **无**（不重启 governance/Caddy；只读 DB + 签发文件操作） |
@@ -850,7 +906,7 @@ Start-Sleep -Seconds 20
 | 治理面 | 无重启、无部署；DB 仅 `node.certificate_fingerprint`（+ 可选 `revocation_epoch`）变化；审计新增注册/撤销记录 |
 | Caddy | 不变（同一 CA）；不 reload |
 | 服务端证书 | 不变 |
-| B-1 | 若 B-1 24h 观察未完成，轮换会造成心跳缺口/观察失败；因此必须 **B-1 验收后**再做 |
+| B-1 | 24h 观察**已于 2026-12-11 完成（PASS）**，本窗口不重复其变更；**不得**在窗口内改 policy/路由/节点包。若 B-1 出现新的回退/复开，本窗口暂停 |
 | 生产准入 | 本窗口不构成准入；仍需 QA/SEC/其他 gate |
 | 旧 key 风险 | 指纹切换后旧 key 不能作为节点认证；CA 私钥潜在暴露按 SEC 2026-12-09 结论 A 接受（有条件/30 天），若触发 §10.3 则升级换 CA |
 
@@ -879,7 +935,7 @@ Start-Sleep -Seconds 20
 4. **旧 RIT**：若 P4-3 未批准/失败，旧 key 换取的 RIT 在 TTL 内仍有效（最大 3600s）。
 5. **节点侧事实未复跑**：本会话节点不可达；P0 必须现场复核，否则计划假设可能不成立。
 6. **SEC 评估的 NOT RUN 未闭合**：CA-key 哈希全盘扫描、备份/快照/镜像层、shell history、Caddy 访问日志等仍未执行；本方案不把这些变成 PASS（§10.5）。
-7. **B-1 前置与 SEC 30 天接受期的冲突**：SEC 风险接受建议至 2027-01-08；若 B-1 验收/24h 观察不能在该期限前完成，不得默默延期——由 Human 决定“先做证书轮换（调整 G0/范围）”或重新接受风险。
+7. **B-1 前置与 SEC 30 天接受期**：**已解除（2026-12-11）**——B-1 24h PASS，建议窗口 2026-12-12 远早于 `2027-01-08`。若窗口延期到该期限之后，按 §10.3 第 8 项升级为换 CA 评估，不得默默延期。
 
 ---
 
@@ -994,6 +1050,7 @@ SEC 评估自身列出的 NOT RUN 仍然有效（**例外**：本文件 §1.1 �
 
 ## 11. 未执行 / NOT RUN（必须保留）
 
+- **2026-12-11 更新本身**：仅治理面**只读**查询（`healthz`、`docker ps/inspect`、DB `SELECT`、`openssl x509`、`sha256sum`、`stat`）与**静态文件发布**（`node-cert-rotation-card.md` → `/opt/eaagp/console/dist/tools/b1/`，`0644`）；未开窗、未执行卡片中任何轮换命令。
 - 未生成 CSR、未签发新证书、未替换 cert/key、未停/启 resident、未切换 DB 指纹、未 bump RIT epoch。
 - 未吊销旧证书、未生成/发布 CRL、未做 OCSP；当前平台 CA 无 CA database，CRL **NOT AVAILABLE**。
 - 未改 Caddy/Caddyfile/trust_pool、未改治理面 env/compose、未部署、未重启容器、未写 policy、未改迁移。
@@ -1179,4 +1236,4 @@ Operator/Witness/CA operator: <name/time/signature>
 
 ---
 
-**本文结束。状态：PREPARED / NOT RUN。**
+**本文结束。状态：PREPARED / NOT RUN；B-1 前置已满足（2026-12-11）；建议窗口 2026-12-12 14:00–15:30 CST，待 Human 批准。**
