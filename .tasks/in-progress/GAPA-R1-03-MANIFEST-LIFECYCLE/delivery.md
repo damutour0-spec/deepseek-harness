@@ -1,8 +1,8 @@
 # GAPA-R1-03-MANIFEST-LIFECYCLE 交付记录
 
 日期：2026-12-11。基线：`090f6468e907941c873610d2304b490d5f77e879`（默认 `feat`，self-hosted CI）。
-分支：`damutour0-spec/m1-manifest-lifecycle-pdp`。PR：待创建（本记录随 PR 更新）。
-实现提交：本记录同一提交（见 PR HEAD）。**本记录不是 M1 验收；本切片完成不等于 M1 通过。生产 NOT ADMITTED。**
+分支：`damutour0-spec/m1-manifest-lifecycle-pdp`。PR：[#52](https://github.com/damutour0-spec/deepseek-harness/pull/52)，base `feat/eaagp001-ontology-skill`。
+实现提交：`6934f0be729df65ca9d0343462e3217de24e3b7b`；交付记录最终提交见 PR HEAD。**本记录不是 M1 验收；本切片完成不等于 M1 通过。生产 NOT ADMITTED。**
 
 ## 结论
 
