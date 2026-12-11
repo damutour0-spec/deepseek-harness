@@ -32,10 +32,10 @@ const LEGACY_SHORT_NAMES = [
   'attachEvidence',
   'readGraph',
 ];
-// 这两处是 P0 审计/权限事件名，注释写明不改 action-registry。本片不改产品代码，只把它们冻成基线；多出来的名字失败并被点名。
+// GAPA-R1-03-MANIFEST-LIFECYCLE：ast.version.evaluate 已在 canonical 注册表登记，不再是基线例外。
+// 剩余的 ast.permission.read 仍是 P0 审计/权限事件名，本片不改 action-registry；多出来的名字失败并被点名。
 const KNOWN_UNREGISTERED_ACTIONS = [
   'src/asset-permission.ts ast.permission.read',
-  'src/ontology-delivery.ts ast.version.evaluate',
 ];
 
 const SEMANTIC_GROUPS = [

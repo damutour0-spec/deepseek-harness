@@ -150,6 +150,32 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
       "status": "active"
     },
     {
+      "action": "ast.version.evaluate",
+      "domain": "ast",
+      "resource": "AssetVersion",
+      "risk": "R2",
+      "aliases": [
+        "asset.version.evaluate"
+      ],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "显式生命周期迁移到 EVALUATED（既有评估事实的生命周期投影），不重新执行评估。",
+      "authorization": "同租户主体必须显式持有本动作；不因 ast.version.freeze、ast.version.publish 或 ast.evaluation.append 被隐含。未登记名称 403 ACTION_NOT_REGISTERED。"
+    },
+    {
+      "action": "ast.version.approve",
+      "domain": "ast",
+      "resource": "AssetVersion",
+      "risk": "R3",
+      "aliases": [
+        "asset.version.approve"
+      ],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "显式生命周期迁移到 APPROVED；SEC approvalId 的消费仍由既有生命周期/SEC 逻辑校验，本动作不替代审批。",
+      "authorization": "同租户主体必须显式持有本动作；不因 ast.version.publish 或 rbr.release.approve 被隐含。未登记名称 403 ACTION_NOT_REGISTERED。"
+    },
+    {
       "action": "ast.version.publish",
       "domain": "ast",
       "resource": "AssetVersion",
@@ -848,6 +874,45 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
         "release.approve"
       ],
       "status": "active"
+    },
+    {
+      "action": "rbr.manifest.issue",
+      "domain": "rbr",
+      "resource": "ReleaseManifest",
+      "risk": "R2",
+      "aliases": [
+        "rbr.release-manifest.issue"
+      ],
+      "status": "active",
+      "owner": "RBR",
+      "semantics": "从已发布 PackageRelease 签发当前 ACTIVE ReleaseManifest（签名信封），不改变 Release 状态。",
+      "authorization": "保留既有 Release 管理守卫；主体必须显式持有本动作，admin 角色名本身不构成授权。未登记名称 403 ACTION_NOT_REGISTERED。"
+    },
+    {
+      "action": "rbr.manifest.read",
+      "domain": "rbr",
+      "resource": "ReleaseManifest",
+      "risk": "R1",
+      "aliases": [
+        "rbr.release-manifest.read"
+      ],
+      "status": "active",
+      "owner": "RBR",
+      "semantics": "读取 PackageRelease 的 ACTIVE ReleaseManifest 或按 manifestId 读取信封。",
+      "authorization": "保留既有 Release 管理守卫；同租户主体必须显式持有本动作，跨租户按不可见对象 404 投影。未登记名称 403 ACTION_NOT_REGISTERED。"
+    },
+    {
+      "action": "rbr.manifest.verify",
+      "domain": "rbr",
+      "resource": "ReleaseManifest",
+      "risk": "R1",
+      "aliases": [
+        "rbr.release-manifest.verify"
+      ],
+      "status": "active",
+      "owner": "RBR",
+      "semantics": "对存储的 ReleaseManifest 复算 contentDigest 与 Ed25519 签名，不签发新清单。",
+      "authorization": "保留既有 Release 管理守卫；主体必须显式持有本动作，校验不改变 Manifest 状态。未登记名称 403 ACTION_NOT_REGISTERED。"
     },
     {
       "action": "rbr.rollout.create",

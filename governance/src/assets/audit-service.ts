@@ -159,8 +159,9 @@ export async function auditAssetAllow(
 }
 
 /**
- * 拒绝审计（best-effort）：不因审计存储故障吞掉原始拒绝，但把本地守卫的 decisionId
- * 回填到错误响应，用于 Demo／排障。
+ * 拒绝审计（best-effort）：不因审计存储故障吞掉原始拒绝。本地守卫的 decisionId 只写入
+ * 服务端 `asset_audit_event` 供对账；是否投影到响应由 `assetRouteHandler` 按状态决定
+ * （对外 404 不投影，避免存在性侧信道）。
  */
 export async function writeDenialAudit(db: AssetAuditDb, req: any, denial: AssetDenialAudit): Promise<string | null> {
   const actor = actorOf(req);
@@ -183,7 +184,7 @@ export async function writeDenialAudit(db: AssetAuditDb, req: any, denial: Asset
       payload: { resourceId: denial.resourceId, reasonCode: denial.reasonCode },
     });
   } catch {
-    // 拒绝路径不能在审计失败时变成 200；保持原拒绝并返回 decisionId 供对账。
+    // 拒绝路径不能在审计失败时变成 200；保持原拒绝，审计里的 decisionId 供对账。
   }
   return guard.decisionId;
 }
@@ -294,7 +295,14 @@ export async function listAssetAuditEvents(db: AssetAuditDb, req: any, options: 
   return { items: page.map(auditEventView), nextCursor: rows.length > limit ? encodeAuditCursor(page[page.length - 1]) : null };
 }
 
-/** 路由包：捕获 scope 守卫的拒绝并写审计，再投影带 requestId/decisionId 的统一错误。 */
+/**
+ * 路由包：捕获 scope 守卫的拒绝并写审计，再投影带 requestId 的统一错误。
+ *
+ * 不可见对象对外统一为 404；404 响应**不投影** decisionId，使“跨租户不可见”与
+ * “对象不存在”除 requestId 外逐字段一致，客户端无法用 `dec_local_*` 的有无推断资产是否存在。
+ * 服务端拒绝审计（`asset_audit_event.decision_id`）仍保留本地守卫 Decision 供对账。
+ * 非 404 的显式 403 保持既有 decisionId 语义不变。
+ */
 export function assetRouteHandler(
   pool: AssetAuditDb,
   handler: (req: any, reply: any) => Promise<unknown>,
@@ -312,7 +320,8 @@ export function assetRouteHandler(
         message: routeError?.message ?? 'asset route failed',
         requestId: requestIdOf(req),
       };
-      if (decisionId) body.decisionId = decisionId;
+      // 对外隐藏为 404 的拒绝不得携带 decisionId（跨租户 vs 不存在必须同形）。
+      if (decisionId && status !== 404) body.decisionId = decisionId;
       if (routeError?.details) body.details = routeError.details;
       return reply.code(status).send({ error: body });
     }

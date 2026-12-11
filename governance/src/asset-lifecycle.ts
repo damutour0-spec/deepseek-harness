@@ -33,6 +33,7 @@ import { digestContent } from './compiler.js';
 import { auditAssetAllow, assetRouteHandler } from './assets/audit-service.js';
 import { actorOf, assetDenialError, assetError, localGuardDecision, requestIdOf } from './assets/identity.js';
 import { ASSET_V2_ACTIONS, requireAssetPermission } from './asset-permission.js';
+import { assertRegisteredSubresourceAction, authorizeSubresource } from './assets/subresource-boundary.js';
 import { consumeApprovalForAssetRelease, isApprovalError } from './sec-approvals.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
@@ -400,9 +401,11 @@ function callerTenants(req: any): string[] | 'ANY' {
   return raw.filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0).map((item: string) => item.trim());
 }
 
+type LifecycleDecisionMeta = { decisionId: string; policyVersion?: string | null; policyDigest?: string | null };
+
 /**
  * 在调用方事务内消费 SEC 审批。失败抛出带拒绝审计素材的资产错误，消费写入随事务回滚。
- * Decision 标识沿用本地守卫的既有算法，不新造 PDP Decision，也不伪造审批人。
+ * Decision 使用本路由真实 PDP 求值结果；只有 AUTH_DISABLED 开发模式才回退到本地守卫标识。
  */
 async function consumeControlledApproval(
   client: Db,
@@ -416,13 +419,17 @@ async function consumeControlledApproval(
     digest: string;
     approverId?: string | null;
     allowReason: string;
+    decision?: LifecycleDecisionMeta | null;
   },
-): Promise<{ decisionId: string; policyVersion: string; policyDigest: string }> {
+): Promise<LifecycleDecisionMeta> {
   const requestId = requestIdOf(req);
   const actor = actorOf(req);
-  const guard = localGuardDecision({
+  const fallback = localGuardDecision({
     action: input.action, resourceId: input.versionId, requestId, reasonCode: input.allowReason,
   });
+  const decision = input.decision ?? fallback;
+  const deniedDecisionId = (reasonCode: string) => input.decision?.decisionId
+    ?? localGuardDecision({ action: input.action, resourceId: input.versionId, requestId, reasonCode }).decisionId;
   try {
     await consumeApprovalForAssetRelease(client as any, {
       principalId: actor.actorId,
@@ -437,21 +444,50 @@ async function consumeControlledApproval(
       assetVersionId: input.versionId,
       digest: input.digest,
       approverId: input.approverId ?? null,
-      decisionId: guard.decisionId,
-      denyDecisionId: (reasonCode) => localGuardDecision({
-        action: input.action, resourceId: input.versionId, requestId, reasonCode,
-      }).decisionId,
+      decisionId: decision.decisionId,
+      denyDecisionId: deniedDecisionId,
     });
-    return guard;
+    return decision;
   } catch (error) {
     if (!isApprovalError(error)) throw error;
-    const denied = localGuardDecision({
-      action: input.action, resourceId: input.versionId, requestId, reasonCode: error.code,
-    });
     const wrapped = assetDenialError(error.status, error.code, error.message, {
       action: input.action, resourceType: 'asset_version', resourceId: input.versionId,
     }, input.tenantId);
-    wrapped.decisionId = denied.decisionId;
+    if (input.decision) {
+      // 真实 PDP Decision 已存在：拒绝审计要与它配对，不能让错误回填覆盖成 dec_local_*。
+      wrapped.decisionId = input.decision.decisionId;
+      // assetDenialError 自带本地 guard 的 auditDenial；这里已写真实 Decision 审计，清掉避免二次覆盖。
+      wrapped.auditDenial = undefined;
+      try {
+        await auditAssetAllow(pool, {
+          tenantId: input.tenantId,
+          action: input.action,
+          resourceType: 'asset_version',
+          resourceId: input.versionId,
+          outcome: 'DENY',
+          safeReasonCode: error.code,
+          actorType: actor.actorType,
+          actorId: actor.actorId,
+          requestId,
+          decisionId: input.decision.decisionId,
+          policyVersion: input.decision.policyVersion ?? undefined,
+          policyDigest: input.decision.policyDigest ?? undefined,
+          payload: { reasonCode: error.code },
+        });
+      } catch {
+        // 拒绝路径不能在审计存储故障时变成 200；保留原始拒绝与真实 decisionId。
+      }
+    } else {
+      // AUTH_DISABLED 开发模式：沿用本地守卫拒绝审计。
+      const denied = localGuardDecision({
+        action: input.action, resourceId: input.versionId, requestId, reasonCode: error.code,
+      });
+      wrapped.decisionId = denied.decisionId;
+      wrapped.auditDenial = {
+        action: input.action, resourceType: 'asset_version', resourceId: input.versionId,
+        reasonCode: error.code, tenantId: input.tenantId,
+      };
+    }
     if (error.details && typeof error.details === 'object' && !Array.isArray(error.details)) {
       wrapped.details = error.details as Record<string, unknown>;
     }
@@ -618,24 +654,44 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
   const versionId = String(req.params.versionId);
   const body = (req.body ?? {}) as Record<string, unknown>;
   const target = normalizeTarget(body.to ?? body.state ?? body.lifecycleState);
+  const action = ASSET_LIFECYCLE_AUDIT_ACTIONS[target];
+  // 未登记动作在读取对象与求值之前 403 ACTION_NOT_REGISTERED，不产生本地 Decision。
+  assertRegisteredSubresourceAction(action);
   const ctx = await loadLifecycleContext(pool, versionId);
   if (!ctx) {
     throw assetDenialError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found', {
-      action: ASSET_LIFECYCLE_AUDIT_ACTIONS[target], resourceType: 'asset_version', resourceId: versionId,
+      action, resourceType: 'asset_version', resourceId: versionId,
     }, 'unknown');
   }
   const assetRow = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [ctx.version.asset_id])).rows[0];
-  const { tenantId, actor } = await requireAssetPermission(pool, req, {
-    assetId: ctx.version.asset_id,
-    versionId,
-    level: 'MAINTAIN',
-    action: ASSET_LIFECYCLE_AUDIT_ACTIONS[target],
+  const objectTenantId = assetRow?.tenant_id ?? ctx.definition?.tenant_id;
+  if (!isNonEmptyString(objectTenantId)) {
+    throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+  }
+  const authz = await authorizeSubresource(pool, req, {
+    action,
+    effect: 'write',
     resourceType: 'asset_version',
     resourceId: versionId,
-    requestedTenant: body.tenantId,
+    routeTemplate: '/api/v1/asset-versions/:versionId/lifecycle',
+    pdpResource: `asset-version:${versionId}`,
+    objectTenantId,
+    assetId: ctx.version.asset_id,
     assetRow,
+    versionId,
+    permissionLevel: 'MAINTAIN',
+    requestedTenant: body.tenantId,
     requireHuman: true,
+    // 成功审计由 recordLifecycleEvent 在业务事务内写，避免同一请求出现两条 SUCCEEDED 审计。
+    auditSuccess: false,
+    notFoundCode: 'ASSET_NOT_FOUND',
+    notFoundMessage: 'asset not found',
   });
+  const decision: LifecycleDecisionMeta | null = authz.decisionId
+    ? { decisionId: authz.decisionId, policyVersion: authz.policyVersion, policyDigest: authz.policyDigest }
+    : null;
+  const tenantId = objectTenantId;
+  const actor = actorOf(req);
   const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 500) : null;
   if (body.reason !== undefined && body.reason !== null && typeof body.reason !== 'string') {
     throw assetError(422, 'ASSET_LIFECYCLE_REASON_INVALID', 'reason must be a string');
@@ -713,7 +769,7 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
       const priorEntry = await establishingLifecycleEvent(client, versionId, target);
       if (priorEntry) writeKey = `${writeKey}:rev:${Number(locked.lifecycle_revision ?? 1)}`;
     }
-    let guard: { decisionId: string; policyVersion: string; policyDigest: string } | null = null;
+    let guard: LifecycleDecisionMeta | null = null;
     if (mustConsume) {
       if (!approvalId) {
         throw assetError(target === 'APPROVED' ? 422 : 409, target === 'APPROVED' ? LIFECYCLE_APPROVAL_ID_REQUIRED_CODE : LIFECYCLE_APPROVAL_REQUIRED_CODE, 'a real SEC approval is required', { field: 'approvalId' });
@@ -729,8 +785,10 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
         digest: locked.content_digest,
         approverId,
         allowReason: `ASSET_VERSION_${target}`,
+        decision,
       });
     }
+    const auditDecision = guard ?? decision;
     const written = await recordLifecycleEvent(client, {
       assetId: locked.asset_id,
       versionId,
@@ -745,9 +803,9 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
       contentDigest: locked.content_digest ?? null,
       idempotencyKey: writeKey,
       safeReasonCode: `ASSET_VERSION_${target}`,
-      decisionId: guard?.decisionId ?? null,
-      policyVersion: guard?.policyVersion ?? null,
-      policyDigest: guard?.policyDigest ?? null,
+      decisionId: auditDecision?.decisionId ?? null,
+      policyVersion: auditDecision?.policyVersion ?? null,
+      policyDigest: auditDecision?.policyDigest ?? null,
     });
     const fresh = (await client.query('SELECT * FROM asset_version WHERE id=$1', [versionId])).rows[0];
     const events = (await client.query(

@@ -195,7 +195,7 @@ test('S2 deprecate：同 replacedBy 幂等，不同 replacedBy 409，非法目�
   const unknownVersion = await deprecate(DEP, '9.9.9', {});
   assert.equal(unknownVersion.status, 404);
   assert.equal(unknownVersion.body.error.code, 'ASSET_VERSION_NOT_FOUND');
-  assert.ok(unknownVersion.body.error.decisionId);
+  assert.equal(unknownVersion.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
 });
 
 test('S2 deprecate：替换链成环 409 ASSET_VERSION_REPLACEMENT_CYCLE；替换目标已废弃 422', async () => {
@@ -288,7 +288,7 @@ test('S2 跨租户：deprecate 返回 404 且写拒绝审计', async () => {
   const res = await deprecate(MAIN, '2.0.0', {}, { auth: memberB });
   assert.equal(res.status, 404, JSON.stringify(res.body));
   assert.equal(res.body.error.code, 'ASSET_NOT_FOUND');
-  assert.ok(res.body.error.decisionId);
+  assert.equal(res.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
   const denial = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.version.deprecate' AND outcome='DENY' AND tenant_id='tenant-a' ORDER BY occurred_at DESC LIMIT 1",
   )).rows[0];

@@ -16,6 +16,9 @@ import {
   assertRelatedVersionsInTenant,
   authorizeSubresource, isAssetAuthDisabled, principalTenantIds, relatedVersionIdsFrom,
 } from './assets/subresource-boundary.js';
+import {
+  assertReleaseManifestAction, authorizeReleaseManifest,
+} from './assets/release-manifest-authz.js';
 import { materializeVariant } from './variants/materialization-service.js';
 import {
   collectKnowledgeContextManifestEntries,
@@ -603,6 +606,16 @@ async function impact(pool: Pool, req: any, reply: any) {
 // ==================== T4-ASSET：ReleaseManifest（契约 §2.1/§2.2/§3）与评估绑定 ====================
 
 export const RELEASE_MANIFEST_SCHEMA_VERSION = 'eaagp.release-manifest/v1';
+
+/**
+ * GAPA-R1-03-MANIFEST-LIFECYCLE：ReleaseManifest 管理动作（canonical Action Registry 已登记）。
+ * 不复用 rbr.release.create：它表示创建 PackageRelease，不是签发 Manifest。
+ */
+export const RELEASE_MANIFEST_ACTIONS = Object.freeze({
+  issue: 'rbr.manifest.issue',
+  read: 'rbr.manifest.read',
+  verify: 'rbr.manifest.verify',
+} as const);
 const PUBLISHABLE_RELEASE_STATUSES = new Set(['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE']);
 const MANIFEST_ENTRY_LIMIT = 512;
 const MANIFEST_SIZE_LIMIT_BYTES = 256 * 1024;
@@ -713,7 +726,7 @@ async function collectManifestEntries(db: Db, rolePackage: any, artifact: any, t
 
 async function loadReleaseGraph(db: Db, releaseId: string): Promise<{ release: any; artifact: any; rolePackage: any; tenantId: string }> {
   const release = (await db.query('SELECT * FROM package_release WHERE id=$1', [releaseId])).rows[0];
-  if (!release) throw { status: 404, code: 'RELEASE_NOT_FOUND', message: `release ${releaseId} not found` };
+  if (!release) throw { status: 404, code: 'RELEASE_NOT_FOUND', message: 'release not found' };
   const artifact = (await db.query('SELECT * FROM build_artifact WHERE id=$1', [release.artifact_id])).rows[0];
   if (!artifact) throw { status: 422, code: 'MF_ARTIFACT_UNRESOLVED', message: `artifact ${release.artifact_id} missing` };
   const rolePackage = (await db.query('SELECT * FROM role_package WHERE id=$1', [artifact.role_package_id])).rows[0];
@@ -1065,28 +1078,74 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
 
   // ==================== ReleaseManifest 签发与评估绑定（AC-2/AC-3）====================
 
+  // GAPA-R1-03-MANIFEST-LIFECYCLE：四个管理路由在保留 Release 管理守卫的同时接入真实 PDP。
+  // 未登记动作在读取对象前 403；跨租户按不可见对象 404；PDP 不可达 503；允许/拒绝都写 Decision + 审计。
   app.post('/api/v1/releases/:releaseId/release-manifests', wrap(async (req) => {
+    assertReleaseManifestAction(RELEASE_MANIFEST_ACTIONS.issue);
     const graph = await loadReleaseGraph(pool, req.params.releaseId);
-    requireReleaseManagementAccess(req, graph.tenantId);
+    await authorizeReleaseManifest(pool, req, {
+      action: RELEASE_MANIFEST_ACTIONS.issue,
+      effect: 'write',
+      resourceType: 'release_manifest',
+      resourceId: req.params.releaseId,
+      routeTemplate: '/api/v1/releases/:releaseId/release-manifests',
+      pdpResource: `release:${req.params.releaseId}`,
+      objectTenantId: graph.tenantId,
+      notFoundCode: 'RELEASE_NOT_FOUND',
+      notFoundMessage: 'release not found',
+    });
     return issueReleaseManifest(pool, { releaseId: req.params.releaseId, createdBy: actor(req, req.body), manifestId: (req.body as any)?.manifestId });
   }));
   app.get('/api/v1/releases/:releaseId/release-manifest', wrap(async (req) => {
+    assertReleaseManifestAction(RELEASE_MANIFEST_ACTIONS.read);
     const graph = await loadReleaseGraph(pool, req.params.releaseId);
-    requireReleaseManagementAccess(req, graph.tenantId);
+    await authorizeReleaseManifest(pool, req, {
+      action: RELEASE_MANIFEST_ACTIONS.read,
+      effect: 'read',
+      resourceType: 'release_manifest',
+      resourceId: req.params.releaseId,
+      routeTemplate: '/api/v1/releases/:releaseId/release-manifest',
+      pdpResource: `release:${req.params.releaseId}`,
+      objectTenantId: graph.tenantId,
+      notFoundCode: 'RELEASE_NOT_FOUND',
+      notFoundMessage: 'release not found',
+    });
     const row = await getActiveReleaseManifest(pool, req.params.releaseId);
     if (!row) throw { status: 404, code: 'RELEASE_MANIFEST_NOT_FOUND', message: 'no ACTIVE ReleaseManifest for this release' };
     return row;
   }));
   app.get('/api/v1/release-manifests/:id', wrap(async (req) => {
+    assertReleaseManifestAction(RELEASE_MANIFEST_ACTIONS.read);
     const row = (await pool.query('SELECT * FROM release_manifest WHERE id=$1', [req.params.id])).rows[0];
     if (!row) throw { status: 404, code: 'RELEASE_MANIFEST_NOT_FOUND', message: 'release manifest not found' };
-    requireReleaseManagementAccess(req, row.tenant_id);
+    await authorizeReleaseManifest(pool, req, {
+      action: RELEASE_MANIFEST_ACTIONS.read,
+      effect: 'read',
+      resourceType: 'release_manifest',
+      resourceId: row.id,
+      routeTemplate: '/api/v1/release-manifests/:id',
+      pdpResource: `release-manifest:${row.id}`,
+      objectTenantId: row.tenant_id,
+      notFoundCode: 'RELEASE_MANIFEST_NOT_FOUND',
+      notFoundMessage: 'release manifest not found',
+    });
     return manifestEnvelope(row);
   }));
   app.post('/api/v1/release-manifests/:id/verify', wrap(async (req) => {
+    assertReleaseManifestAction(RELEASE_MANIFEST_ACTIONS.verify);
     const row = (await pool.query('SELECT * FROM release_manifest WHERE id=$1', [req.params.id])).rows[0];
     if (!row) throw { status: 404, code: 'RELEASE_MANIFEST_NOT_FOUND', message: 'release manifest not found' };
-    requireReleaseManagementAccess(req, row.tenant_id);
+    await authorizeReleaseManifest(pool, req, {
+      action: RELEASE_MANIFEST_ACTIONS.verify,
+      effect: 'read',
+      resourceType: 'release_manifest',
+      resourceId: row.id,
+      routeTemplate: '/api/v1/release-manifests/:id/verify',
+      pdpResource: `release-manifest:${row.id}`,
+      objectTenantId: row.tenant_id,
+      notFoundCode: 'RELEASE_MANIFEST_NOT_FOUND',
+      notFoundMessage: 'release manifest not found',
+    });
     const config = loadReleaseSigningConfig(process.env);
     const trusted = [{ keyId: keyIdForPublicKey(config.publicKey), publicKey: config.publicKey }];
     return { manifestId: row.id, status: row.status, ...verifyReleaseManifest(row.manifest, trusted) };

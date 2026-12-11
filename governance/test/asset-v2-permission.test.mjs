@@ -94,7 +94,9 @@ before(async () => {
   await client.query(`INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
     VALUES ($1,'Tool','P02 Permissions','u.owner-a','tenant-a','draft','tool')`, [ASSET]);
   await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
-    ('operator','asset-version:*','ast.version.freeze',NULL,'allow')`);
+    ('operator','asset-version:*','ast.version.freeze',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.deprecate',NULL,'allow'),
+    ('admin','asset-version:*','ast.version.deprecate',NULL,'allow')`);
   await client.end();
 
   rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 8 });
@@ -273,7 +275,7 @@ test('P0-2 租户隔离：跨租户读/写一律 404 且写拒绝审计，不产
   const write = await grant({ subjectKind: 'user', subject: 'u.member-b', permission: 'MAINTAIN' }, memberB);
   assert.equal(write.status, 404, JSON.stringify(write.body));
   assert.equal(write.body.error.code, 'ASSET_NOT_FOUND');
-  assert.ok(write.body.error.decisionId);
+  assert.equal(write.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
   assert.equal((await rawPool.query('SELECT count(*)::int AS n FROM asset_permission')).rows[0].n, before);
   const deny = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.permission.grant' AND outcome='DENY' AND tenant_id='tenant-a' ORDER BY occurred_at DESC LIMIT 1",

@@ -98,6 +98,10 @@ before(async () => {
   [`${LEGACY}@1.0.0`, LEGACY, `sha256:${'7'.repeat(64)}`]);
   await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
     ('operator','asset-version:*','ast.version.freeze',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.evaluate',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.approve',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.publish',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.deprecate',NULL,'allow'),
     ('operator','asset-evaluation:*','ast.evaluation.append',NULL,'allow')`);
   await client.end();
 
@@ -300,7 +304,7 @@ test('P0-2 跨租户：读取生命周期 404 且写拒绝审计', async () => {
   const cross = await call('GET', `/api/v1/asset-versions/${encode(`${ASSET}@1.0.0`)}/lifecycle`, { auth: memberB });
   assert.equal(cross.status, 404, JSON.stringify(cross.body));
   assert.equal(cross.body.error.code, 'ASSET_NOT_FOUND');
-  assert.ok(cross.body.error.decisionId);
+  assert.equal(cross.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
   const deny = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.version.read' AND outcome='DENY' AND resource_id=$1 AND tenant_id='tenant-a'",
     [`${ASSET}@1.0.0`],

@@ -286,7 +286,7 @@ test('S5 候选：自动建议不创建映射；人工采纳只创建 PENDING �
 test('S5 跨租户：本体详情 404 + 拒绝审计', async () => {
   const denied = await call('GET', '/api/v1/ontologies/ont.a', { auth: memberB });
   assert.equal(denied.status, 404, JSON.stringify(denied.body));
-  assert.ok(denied.body.error.decisionId);
+  assert.equal(denied.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
   const audit = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.asset.read' AND outcome='DENY' AND resource_type='ontology' AND tenant_id='tenant-a' ORDER BY occurred_at DESC LIMIT 1",
   )).rows[0];
