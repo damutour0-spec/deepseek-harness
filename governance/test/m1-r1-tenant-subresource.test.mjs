@@ -1023,3 +1023,37 @@ test('旧版无 draftId connector upsert 不得覆盖草稿绑定行，带 draft
   assert.equal(freshLegacy.body.draft_id, null);
   assert.equal(freshLegacy.body.endpoint, 'http://legacy-new');
 });
+
+// #52 条件修复：主体默认租户 ≠ 对象租户时，Decision 落库必须用对象租户，与审计同口径。
+// 两个主体都是 tenant-a 成员但默认租户是 tenant-b；对象资产属于 tenant-a。
+const dualOperator = { userId: 'u.dual-operator', roles: ['operator'], tenantIds: ['tenant-a', 'tenant-b'], defaultTenantId: 'tenant-b' };
+const dualObserver = { userId: 'u.dual-observer', roles: ['observer'], tenantIds: ['tenant-a', 'tenant-b'], defaultTenantId: 'tenant-b' };
+
+test('多租户 Decision 归属：authorization_decisions.tenant_id 与审计同记对象租户（allow/deny）', async () => {
+  const allow = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: dualOperator });
+  assert.equal(allow.status, 200, JSON.stringify(allow.body));
+
+  const deny = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: dualObserver });
+  assert.equal(deny.status, 403, JSON.stringify(deny.body));
+  assert.equal(deny.body.error.code, 'ACTION_DENIED');
+  assert.match(deny.body.error.decisionId, /^dec_/);
+
+  for (const subject of [dualOperator.userId, dualObserver.userId]) {
+    const rows = (await rawPool.query(
+      `SELECT d.decision, d.tenant_id AS decision_tenant, e.tenant_id AS audit_tenant
+         FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+        WHERE d.subject=$1 AND d.action='ast.draft.read' AND e.action='ast.draft.read'
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`, [subject],
+    )).rows;
+    assert.equal(rows.length, 1, `no paired Decision/audit row for ${subject}`);
+    // 对象租户是 tenant-a；主体默认租户是 tenant-b，不得成为 Decision 的落库租户。
+    assert.equal(rows[0].decision_tenant, 'tenant-a', subject);
+    assert.equal(rows[0].audit_tenant, 'tenant-a', subject);
+    assert.equal(rows[0].decision_tenant, rows[0].audit_tenant, subject);
+  }
+  assert.equal(await count(
+    `SELECT count(*)::int AS n FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+      WHERE d.subject = ANY($1::text[]) AND d.tenant_id IS DISTINCT FROM e.tenant_id`,
+    [[dualOperator.userId, dualObserver.userId]],
+  ), 0);
+});

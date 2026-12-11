@@ -178,6 +178,35 @@ pull_request `48742548084`，交付记录提交 `d070015` 的 push `48742682965`
   同一事实回放不写第二个事件、不写第二条成功审计；拒绝与 503 不改变状态。
 - 所有成功审计 `decision_id` 不为 `dec_local_none`，Manifest 动作审计不存在 `dec_local_%`。
 
+## #52 条件修复：Decision 租户归属（2026-12-11）
+
+评审条件：`authorization_decisions.tenant_id` 必须与 `asset_audit_event.tenant_id` 同口径，
+即 Decision 证据记到对象租户，而不是主体默认租户。参照 #51 `package-release-auth.ts` 的同类修法。
+
+- `governance/src/assets/release-manifest-authz.ts`、`governance/src/assets/subresource-boundary.ts`：
+  `recordRouteDecision` 落库改用 `scopedPrincipal = { ...principal, selectedTenantId: objectTenantId }`
+  （`pep.ts` 的 `authorization_decisions.tenant_id` 取 `principal.selectedTenantId`）。
+  PDP 求值范围、租户可见性与 404 投影判定均不变。
+- 新增多租户用例：主体成员集合含 `tenant-a`、默认租户为 `tenant-b`，对象（Release / 资产）属于 `tenant-a`。
+  allow（operator PERMIT）与 deny（observer PDP DENY）两条路径都断言 Decision 与审计的 `tenant_id`
+  都是 `tenant-a`，按 `decision_id` 成对，且不存在不一致配对：
+  - `governance/test/m1-r1-manifest-lifecycle-pdp.test.mjs`（ReleaseManifest 读，走 `authorizeReleaseManifest`）
+  - `governance/test/m1-r1-tenant-subresource.test.mjs`（资产草稿列表读，走 `authorizeSubresource`）
+- 反向验证：临时回退两处落库调用后，两个新用例均以 `actual: 'tenant-b', expected: 'tenant-a'` 失败，
+  其余 24 个用例仍通过；恢复修复后 26/26 通过。证明新增用例确实覆盖该缺陷。
+
+### 验证（本机实测）
+
+- `node node_modules/typescript/bin/tsc -p governance/tsconfig.json --noEmit`：exit 0。
+- `node --import tsx --test test/m1-r1-manifest-lifecycle-pdp.test.mjs test/m1-r1-tenant-subresource.test.mjs`：
+  tests 26 / pass 26 / fail 0 / skipped 0。
+- `git diff --check`：无输出。
+
+### 仍存条件（不在本任务范围）
+
+- `admin` 的 `tenantIds: []` 语义变更属 owner 决策：本次未回退、未修改，保持 #52 现状。
+- `GET /lifecycle` 接 PDP 不在本切片范围：本次未接入。
+
 ## 未覆盖项 / 边界
 
 - 本切片完成 ≠ M1 通过；R1-05、ACX-B-M1、M2 仍按各自依赖。

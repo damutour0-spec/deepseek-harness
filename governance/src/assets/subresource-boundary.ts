@@ -175,7 +175,11 @@ export async function authorizeSubresource(db: Db, req: any, input: SubresourceA
   } catch {
     throw assetError(503, 'AUTHORIZATION_UNAVAILABLE', 'authorization policy storage is unavailable');
   }
-  await persistDecision(db, req, principal, decision, action, input.pdpResource);
+  // #52：Decision 与审计必须同租户落库。recordRouteDecision 用 principal.selectedTenantId 写
+  // authorization_decisions.tenant_id；主体默认租户与对象租户不同时会把证据记到错误租户。
+  // 落库用对象租户的 scopedPrincipal，与 asset_audit_event.tenant_id 同口径（参照 #51）。
+  const scopedPrincipal: AuthzPrincipal = { ...principal, selectedTenantId: input.objectTenantId };
+  await persistDecision(db, req, scopedPrincipal, decision, action, input.pdpResource);
 
   // 显式 tenantId 选择器：只接受主体的权威租户成员集合；与对象租户不一致按不可见对象 404。
   if (requestedTenant) {
