@@ -1,0 +1,235 @@
+{
+  "p1_assetDetail404": {
+    "assetId": "qa.gap.asset.mxig2rt2.7fee7bc1",
+    "crossStatus": 404,
+    "missingStatus": 404,
+    "crossErrorKeys": [
+      "code",
+      "message",
+      "requestId",
+      "decisionId"
+    ],
+    "missingErrorKeys": [
+      "code",
+      "message",
+      "requestId"
+    ],
+    "crossBody": {
+      "error": {
+        "code": "ASSET_NOT_FOUND",
+        "message": "asset not found",
+        "requestId": "26ca0966-90db-42b8-9d3e-d8a24c3fd0ca",
+        "decisionId": "dec_local_9e4ccbe80789be54c20ba1f2"
+      }
+    },
+    "missingBody": {
+      "error": {
+        "code": "ASSET_NOT_FOUND",
+        "message": "asset not found",
+        "requestId": "bcc0ec5f-0f85-4625-bac6-18c1fa6348c6"
+      }
+    },
+    "sameCodeAndMessage": true,
+    "decisionIdPresenceDiffers": true
+  },
+  "p2_legacyConnector": {
+    "noTokenStatus": 401,
+    "createByTenantBViewerForgingTenantA": {
+      "status": 200,
+      "body": {
+        "id": "connector.qa-legacy-1796960821625",
+        "name": "qa-legacy-1796960821625",
+        "type": "mcp",
+        "endpoint": "http://internal-a.example",
+        "status": "unknown",
+        "last_seen": null,
+        "updated_at": "2026-12-11T03:47:01.632Z",
+        "database_config": {},
+        "auth_type": "none",
+        "secret_ref": null,
+        "last_sync_at": null,
+        "sync_status": "never",
+        "draft_id": null,
+        "tenant_id": "tenant-a",
+        "description": null,
+        "connector_version": "0.0.0",
+        "config": {},
+        "endpoint_ref": null,
+        "data_scope": {},
+        "risk_level": "LOW",
+        "migration_source": "native",
+        "revision": 1,
+        "created_by": null,
+        "updated_by": null
+      }
+    },
+    "crossRead": {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "CONNECTOR_NOT_FOUND",
+          "message": "connector not found"
+        }
+      }
+    },
+    "crossUpdate": {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "CONNECTOR_NOT_FOUND",
+          "message": "connector not found"
+        }
+      }
+    },
+    "decisionDelta": 0,
+    "byId": {
+      "target": {
+        "id": "connector.qa-legacy-1796960821625",
+        "tenant_id": "tenant-a",
+        "endpoint": "http://internal-a.example"
+      },
+      "crossReadById": {
+        "status": 200,
+        "tenant_id": "tenant-a",
+        "endpoint": "http://internal-a.example"
+      },
+      "crossUpdateById": {
+        "status": 200,
+        "endpoint": "http://modified-by-tenant-b.example"
+      },
+      "listSeesTenantAConnector": true,
+      "decisionDelta": 0
+    }
+  },
+  "p3_modelingSessions": {
+    "createStatus": 200,
+    "generateStatus": 200,
+    "validateStatus": 200,
+    "validationResult": "passed",
+    "materializeStatus": 200,
+    "materializedCount": 6,
+    "materializedDefinitions": [
+      {
+        "id": "qa.mat.mxig2rw0.fc344dac.ontology",
+        "tenant_id": "default",
+        "owner": "u.view.b",
+        "kind": "ontology"
+      },
+      {
+        "id": "qa.mat.mxig2rw0.fc344dac.source",
+        "tenant_id": "default",
+        "owner": "u.view.b",
+        "kind": "sourceModel"
+      },
+      {
+        "id": "qa.mat.mxig2rw0.fc344dac.schema",
+        "tenant_id": "default",
+        "owner": "u.view.b",
+        "kind": "schema"
+      },
+      {
+        "id": "qa.mat.mxig2rw0.fc344dac.shacl",
+        "tenant_id": "default",
+        "owner": "u.view.b",
+        "kind": "schema"
+      },
+      {
+        "id": "qa.mat.mxig2rw0.fc344dac.r2rml",
+        "tenant_id": "default",
+        "owner": "u.view.b",
+        "kind": "mapping"
+      },
+      {
+        "id": "qa.mat.mxig2rw0.fc344dac.mapping",
+        "tenant_id": "default",
+        "owner": "u.view.b",
+        "kind": "mapping"
+      }
+    ],
+    "decisionDelta": 0
+  },
+  "p4_lifecycleAndManifest": {
+    "lifecycleStatus": 200,
+    "lifecycleState": "EVALUATED",
+    "lifecycleAuditRows": [
+      {
+        "action": "ast.version.evaluate",
+        "outcome": "SUCCEEDED",
+        "decision_id": "dec_local_none"
+      },
+      {
+        "action": "ast.evaluation.append",
+        "outcome": "SUCCEEDED",
+        "decision_id": "dec_f2ec0279-f2ee-4a2a-ab84-4813fe00517e"
+      },
+      {
+        "action": "ast.version.freeze",
+        "outcome": "SUCCEEDED",
+        "decision_id": "dec_local_none"
+      }
+    ],
+    "releaseManifestStatus": 404,
+    "releaseManifestBody": {
+      "error": {
+        "code": "RELEASE_NOT_FOUND",
+        "message": "release rel.qa.nonexistent not found"
+      }
+    },
+    "decisionDelta": 0
+  },
+  "p5_packageReleaseApprove": {
+    "fixtureNote": "role_definition/role_package/build_artifact/evaluation_runs/gate_decisions seeded via SQL; package_release created and approved via real HTTP API with LAB Ed25519 signing key",
+    "createStatus": 200,
+    "approveByTenantBViewer": {
+      "status": 200,
+      "id": "rel.qa.mxig3m4m",
+      "statusField": "APPROVED",
+      "approved_by": "u.view.b",
+      "hasSignature": true,
+      "error": null
+    },
+    "outbox": [
+      {
+        "event_type": "releases.approved"
+      }
+    ],
+    "decisionDelta": 0,
+    "consumedApprovalDelta": 0
+  },
+  "p6_pdpDownScope": {
+    "assetDetail": {
+      "status": 200,
+      "body": {
+        "id": "qa.gap.asset.mxig2rt2.7fee7bc1",
+        "kind": "skill",
+        "name": "QA gap asset",
+        "owner": "u.owner.a",
+        "tenant_id": "tenant-a",
+        "current_version": null,
+        "status": "draft",
+        "created_at": "2026-12-11T03:47:01.591Z",
+        "updated_at": "2026-12-11T03:47:01.591Z",
+        "tags": [],
+        "source": {},
+        "license": null,
+        "canonical_kind": "skill",
+        "revision": 1,
+        "asset_type_code": null,
+        "canonicalKind": "skill",
+        "accessSource": "OWNER",
+        "auditAvailable": false,
+        "versions": [],
+        "references": []
+      }
+    },
+    "draftList": {
+      "status": 503,
+      "body": {
+        "error": {
+          "code": "AUTHORIZATION_UNAVAILABLE",
+          "message": "authorization policy storage is unavailable"
+        }
+      }
+    }
+  }
+}

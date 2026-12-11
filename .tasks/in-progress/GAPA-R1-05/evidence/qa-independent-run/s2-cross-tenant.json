@@ -1,0 +1,684 @@
+{
+  "name": "s2-cross-tenant",
+  "startedAt": "2026-12-11T03:45:04.110Z",
+  "finishedAt": "2026-12-11T03:45:04.683Z",
+  "pass": 30,
+  "fail": 1,
+  "notRun": 0,
+  "checks": [
+    {
+      "id": "asset.s2.a.mxig0966.ee5900ef.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s2.a.mxig0966.ee5900ef",
+          "kind": "skill",
+          "name": "R105 asset.s2.a.mxig0966.ee5900ef",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:04.115Z",
+          "updated_at": "2026-12-11T03:45:04.115Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s2.b.mxig0966.dc3068ed.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s2.b.mxig0966.dc3068ed",
+          "kind": "skill",
+          "name": "R105 asset.s2.b.mxig0966.dc3068ed",
+          "owner": "u.owner.b",
+          "tenant_id": "tenant-b",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:04.124Z",
+          "updated_at": "2026-12-11T03:45:04.124Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s2.a.mxig0966.ee5900ef.grant.u.edit.a.EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.6ba97096-44bc-40e2-8923-0f88c97fd7c7",
+            "assetId": "asset.s2.a.mxig0966.ee5900ef",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.edit.a",
+            "permission": "EDIT",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:04.135Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "draft.s2.a.mxig0970.b83759f8.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s2.a.mxig0970.b83759f8",
+          "asset_id": "asset.s2.a.mxig0966.ee5900ef",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:04.157Z",
+          "updated_at": "2026-12-11T03:45:04.157Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "draft.s2.b.mxig0970.f643687d.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s2.b.mxig0970.f643687d",
+          "asset_id": "asset.s2.b.mxig0966.dc3068ed",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.owner.b",
+          "created_at": "2026-12-11T03:45:04.177Z",
+          "updated_at": "2026-12-11T03:45:04.177Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "freeze.asset.s2.a.mxig0966.ee5900ef@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s2.a.mxig0966.ee5900ef@1.0.0",
+          "asset_id": "asset.s2.a.mxig0966.ee5900ef",
+          "version": "1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "schema": {
+            "name": "r105"
+          },
+          "deps": [],
+          "acl": {},
+          "eval_status": "unevaluated",
+          "created_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:04.195Z",
+          "source": {
+            "origin": "r105-lab"
+          },
+          "draft_id": null,
+          "source_variant_id": null,
+          "source_variant_revision": null,
+          "status": "ACTIVE",
+          "replaced_by_version_id": null,
+          "deprecated_at": null,
+          "deprecated_by": null,
+          "deprecation_reason": null,
+          "lifecycle_revision": 1,
+          "asset_type_code": null,
+          "type_schema_version": null,
+          "source_digest": null,
+          "compiled_digest": null,
+          "compiler_version": null,
+          "lifecycle_state": null,
+          "lifecycle_state_at": null,
+          "approval_id": null
+        }
+      }
+    },
+    {
+      "id": "freeze.asset.s2.b.mxig0966.dc3068ed@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s2.b.mxig0966.dc3068ed@1.0.0",
+          "asset_id": "asset.s2.b.mxig0966.dc3068ed",
+          "version": "1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "schema": {
+            "name": "r105"
+          },
+          "deps": [],
+          "acl": {},
+          "eval_status": "unevaluated",
+          "created_by": "u.owner.b",
+          "created_at": "2026-12-11T03:45:04.230Z",
+          "source": {
+            "origin": "r105-lab"
+          },
+          "draft_id": null,
+          "source_variant_id": null,
+          "source_variant_revision": null,
+          "status": "ACTIVE",
+          "replaced_by_version_id": null,
+          "deprecated_at": null,
+          "deprecated_by": null,
+          "deprecation_reason": null,
+          "lifecycle_revision": 1,
+          "asset_type_code": null,
+          "type_schema_version": null,
+          "source_digest": null,
+          "compiled_digest": null,
+          "compiler_version": null,
+          "lifecycle_state": null,
+          "lifecycle_state_at": null,
+          "approval_id": null
+        }
+      }
+    },
+    {
+      "id": "eval.asset.s2.a.mxig0966.ee5900ef@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "aer.1796960704301",
+          "tenant_id": "tenant-a",
+          "asset_version_id": "asset.s2.a.mxig0966.ee5900ef@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "dataset_version": "ds.r105",
+          "gate_version": "gate.r105",
+          "status": "passed",
+          "checks": [
+            {
+              "key": "contentDigest",
+              "passed": true,
+              "evidence": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+            },
+            {
+              "key": "plaintextSecretScan",
+              "passed": true
+            },
+            {
+              "key": "dependencyClosure",
+              "passed": true,
+              "missing": []
+            },
+            {
+              "key": "schemaContent",
+              "passed": true
+            },
+            {
+              "key": "studioSpecializedValidation",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "studioFixedRegression",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": true,
+              "warning": true
+            }
+          ],
+          "created_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:04.303Z",
+          "finished_at": "2026-12-11T03:45:04.303Z"
+        }
+      }
+    },
+    {
+      "id": "eval.asset.s2.b.mxig0966.dc3068ed@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "aer.1796960704333",
+          "tenant_id": "tenant-b",
+          "asset_version_id": "asset.s2.b.mxig0966.dc3068ed@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "dataset_version": "ds.r105",
+          "gate_version": "gate.r105",
+          "status": "passed",
+          "checks": [
+            {
+              "key": "contentDigest",
+              "passed": true,
+              "evidence": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+            },
+            {
+              "key": "plaintextSecretScan",
+              "passed": true
+            },
+            {
+              "key": "dependencyClosure",
+              "passed": true,
+              "missing": []
+            },
+            {
+              "key": "schemaContent",
+              "passed": true
+            },
+            {
+              "key": "studioSpecializedValidation",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "studioFixedRegression",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": true,
+              "warning": true
+            }
+          ],
+          "created_by": "u.owner.b",
+          "created_at": "2026-12-11T03:45:04.335Z",
+          "finished_at": "2026-12-11T03:45:04.335Z"
+        }
+      }
+    },
+    {
+      "id": "asset.s2.a2.mxig09cq.3057d32a.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s2.a2.mxig09cq.3057d32a",
+          "kind": "skill",
+          "name": "R105 asset.s2.a2.mxig09cq.3057d32a",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:04.351Z",
+          "updated_at": "2026-12-11T03:45:04.351Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "freeze.asset.s2.a2.mxig09cq.3057d32a@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s2.a2.mxig09cq.3057d32a@1.0.0",
+          "asset_id": "asset.s2.a2.mxig09cq.3057d32a",
+          "version": "1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "schema": {
+            "name": "r105"
+          },
+          "deps": [],
+          "acl": {},
+          "eval_status": "unevaluated",
+          "created_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:04.373Z",
+          "source": {
+            "origin": "r105-lab"
+          },
+          "draft_id": null,
+          "source_variant_id": null,
+          "source_variant_revision": null,
+          "status": "ACTIVE",
+          "replaced_by_version_id": null,
+          "deprecated_at": null,
+          "deprecated_by": null,
+          "deprecation_reason": null,
+          "lifecycle_revision": 1,
+          "asset_type_code": null,
+          "type_schema_version": null,
+          "source_digest": null,
+          "compiled_digest": null,
+          "compiler_version": null,
+          "lifecycle_state": null,
+          "lifecycle_state_at": null,
+          "approval_id": null
+        }
+      }
+    },
+    {
+      "id": "eval.asset.s2.a2.mxig09cq.3057d32a@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "aer.1796960704437",
+          "tenant_id": "tenant-a",
+          "asset_version_id": "asset.s2.a2.mxig09cq.3057d32a@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "dataset_version": "ds.r105",
+          "gate_version": "gate.r105",
+          "status": "passed",
+          "checks": [
+            {
+              "key": "contentDigest",
+              "passed": true,
+              "evidence": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+            },
+            {
+              "key": "plaintextSecretScan",
+              "passed": true
+            },
+            {
+              "key": "dependencyClosure",
+              "passed": true,
+              "missing": []
+            },
+            {
+              "key": "schemaContent",
+              "passed": true
+            },
+            {
+              "key": "studioSpecializedValidation",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "studioFixedRegression",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": true,
+              "warning": true
+            }
+          ],
+          "created_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:04.439Z",
+          "finished_at": "2026-12-11T03:45:04.439Z"
+        }
+      }
+    },
+    {
+      "id": "GET asset: cross-tenant equals nonexistent 404",
+      "result": "PASS",
+      "details": {
+        "cross": "404|ASSET_NOT_FOUND|asset not found",
+        "missing": "404|ASSET_NOT_FOUND|asset not found"
+      }
+    },
+    {
+      "id": "GET asset: no existence/decisionId leak",
+      "result": "FAIL",
+      "details": {
+        "text": "{\"error\":{\"code\":\"ASSET_NOT_FOUND\",\"message\":\"asset not found\",\"requestId\":\"21ef2e39-9b95-4ab1-9abd-265a29234c45\",\"decisionId\":\"dec_local_97178e7bc83eb6df7bb4edeb\"}}"
+      }
+    },
+    {
+      "id": "GET drafts: cross-tenant equals nonexistent 404",
+      "result": "PASS",
+      "details": {
+        "cross": "404|ASSET_NOT_FOUND|asset not found",
+        "missing": "404|ASSET_NOT_FOUND|asset not found"
+      }
+    },
+    {
+      "id": "GET drafts: no existence/decisionId leak",
+      "result": "PASS",
+      "details": {
+        "text": "{\"error\":{\"code\":\"ASSET_NOT_FOUND\",\"message\":\"asset not found\"}}"
+      }
+    },
+    {
+      "id": "GET studio draft: cross-tenant equals nonexistent 404",
+      "result": "PASS",
+      "details": {
+        "cross": "404|DRAFT_NOT_FOUND|studio draft not found",
+        "missing": "404|DRAFT_NOT_FOUND|studio draft not found"
+      }
+    },
+    {
+      "id": "GET studio draft: no existence/decisionId leak",
+      "result": "PASS",
+      "details": {
+        "text": "{\"error\":{\"code\":\"DRAFT_NOT_FOUND\",\"message\":\"studio draft not found\"}}"
+      }
+    },
+    {
+      "id": "GET dependency graph: cross-tenant equals nonexistent 404",
+      "result": "PASS",
+      "details": {
+        "cross": "404|ASSET_VERSION_NOT_FOUND|asset version not found",
+        "missing": "404|ASSET_VERSION_NOT_FOUND|asset version not found"
+      }
+    },
+    {
+      "id": "GET dependency graph: no existence/decisionId leak",
+      "result": "PASS",
+      "details": {
+        "text": "{\"error\":{\"code\":\"ASSET_VERSION_NOT_FOUND\",\"message\":\"asset version not found\"}}"
+      }
+    },
+    {
+      "id": "cross-tenant draft create 404",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "ASSET_NOT_FOUND",
+            "message": "asset not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "cross-tenant draft create no row",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "cross-tenant evaluation append 404",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "VERSION_NOT_FOUND",
+            "message": "asset version not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "cross-tenant evaluation append no row",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "cross-tenant publish denied 404/403",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "VERSION_NOT_FOUND",
+            "message": "version not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "cross-tenant publish no lifecycle change",
+      "result": "PASS",
+      "details": {
+        "before": {
+          "lifecycle_state": "EVALUATED",
+          "status": "ACTIVE"
+        },
+        "after": {
+          "lifecycle_state": "EVALUATED",
+          "status": "ACTIVE"
+        }
+      }
+    },
+    {
+      "id": "body-linked foreign baseVersionId denied",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "ASSET_VERSION_NOT_FOUND",
+            "message": "asset version not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "body-linked foreign baseVersionId no row",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "evaluation list cannot see tenant-b rows",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "count": 2
+      }
+    },
+    {
+      "id": "cursor cannot pull tenant-b rows",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "cursorLeak": false
+      }
+    },
+    {
+      "id": "variant list excludes tenant-b assets",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "count": 0
+      }
+    }
+  ],
+  "ids": {
+    "asset.s2.a.mxig0966.ee5900ef.create": {
+      "id": "asset.s2.a.mxig0966.ee5900ef",
+      "kind": "skill",
+      "name": "R105 asset.s2.a.mxig0966.ee5900ef",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:04.115Z",
+      "updated_at": "2026-12-11T03:45:04.115Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    },
+    "asset.s2.b.mxig0966.dc3068ed.create": {
+      "id": "asset.s2.b.mxig0966.dc3068ed",
+      "kind": "skill",
+      "name": "R105 asset.s2.b.mxig0966.dc3068ed",
+      "owner": "u.owner.b",
+      "tenant_id": "tenant-b",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:04.124Z",
+      "updated_at": "2026-12-11T03:45:04.124Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    },
+    "asset.s2.a2.mxig09cq.3057d32a.create": {
+      "id": "asset.s2.a2.mxig09cq.3057d32a",
+      "kind": "skill",
+      "name": "R105 asset.s2.a2.mxig09cq.3057d32a",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:04.351Z",
+      "updated_at": "2026-12-11T03:45:04.351Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    }
+  },
+  "runId": "qa-independent-run",
+  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+}

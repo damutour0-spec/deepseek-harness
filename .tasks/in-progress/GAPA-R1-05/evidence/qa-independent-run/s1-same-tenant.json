@@ -1,0 +1,407 @@
+{
+  "name": "s1-same-tenant",
+  "startedAt": "2026-12-11T03:45:03.734Z",
+  "finishedAt": "2026-12-11T03:45:04.108Z",
+  "pass": 16,
+  "fail": 0,
+  "notRun": 0,
+  "checks": [
+    {
+      "id": "asset.s1.mxig08vr.5d4ae438.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s1.mxig08vr.5d4ae438",
+          "kind": "skill",
+          "name": "R105 asset.s1.mxig08vr.5d4ae438",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:03.759Z",
+          "updated_at": "2026-12-11T03:45:03.759Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s1.mxig08vr.5d4ae438.grant.u.view.a.VIEW",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.a1390ec8-98fd-4ad2-bd50-717a953d0b47",
+            "assetId": "asset.s1.mxig08vr.5d4ae438",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.view.a",
+            "permission": "VIEW",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:03.782Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "asset.s1.mxig08vr.5d4ae438.grant.u.edit.a.EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.75f902d2-bef4-452e-829b-893dc2cac113",
+            "assetId": "asset.s1.mxig08vr.5d4ae438",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.edit.a",
+            "permission": "EDIT",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:03.795Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "asset.s1.mxig08vr.5d4ae438.grant.u.maintain.a.MAINTAIN",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.63369198-c259-47ce-b7ff-53385fb1bf64",
+            "assetId": "asset.s1.mxig08vr.5d4ae438",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.maintain.a",
+            "permission": "MAINTAIN",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:03.808Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "VIEW read drafts 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "items": [],
+          "nextCursor": null
+        }
+      }
+    },
+    {
+      "id": "VIEW write denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires EDIT on asset asset.s1.mxig08vr.5d4ae438 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_109d6a3e-a522-46aa-81af-ceb374bdde77"
+          }
+        }
+      }
+    },
+    {
+      "id": "draft.s1.edit.mxig08zm.26b66d91.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s1.edit.mxig08zm.26b66d91",
+          "asset_id": "asset.s1.mxig08vr.5d4ae438",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.edit.a",
+          "created_at": "2026-12-11T03:45:03.897Z",
+          "updated_at": "2026-12-11T03:45:03.897Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "EDIT update draft 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s1.edit.mxig08zm.26b66d91",
+          "asset_id": "asset.s1.mxig08vr.5d4ae438",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 2,
+          "updated_by": "u.edit.a",
+          "created_at": "2026-12-11T03:45:03.897Z",
+          "updated_at": "2026-12-11T03:45:03.923Z",
+          "content": {
+            "schema": {
+              "name": "r105-edited"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "EDIT freeze denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires MAINTAIN on asset asset.s1.mxig08vr.5d4ae438 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_79f1e7a3-497b-4e36-bbed-41611b46fa3d"
+          }
+        }
+      }
+    },
+    {
+      "id": "EDIT publish denied 403/404 (no privilege escalation)",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "VERSION_NOT_FOUND",
+            "message": "version not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "EDIT deprecate denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires MAINTAIN on asset asset.s1.mxig08vr.5d4ae438 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_57e146e7-7334-4c0d-aad4-a23709a7ba29"
+          }
+        }
+      }
+    },
+    {
+      "id": "freeze.asset.s1.mxig08vr.5d4ae438@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s1.mxig08vr.5d4ae438@1.0.0",
+          "asset_id": "asset.s1.mxig08vr.5d4ae438",
+          "version": "1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "schema": {
+            "name": "r105"
+          },
+          "deps": [],
+          "acl": {},
+          "eval_status": "unevaluated",
+          "created_by": "u.maintain.a",
+          "created_at": "2026-12-11T03:45:03.987Z",
+          "source": {
+            "origin": "r105-lab"
+          },
+          "draft_id": null,
+          "source_variant_id": null,
+          "source_variant_revision": null,
+          "status": "ACTIVE",
+          "replaced_by_version_id": null,
+          "deprecated_at": null,
+          "deprecated_by": null,
+          "deprecation_reason": null,
+          "lifecycle_revision": 1,
+          "asset_type_code": null,
+          "type_schema_version": null,
+          "source_digest": null,
+          "compiled_digest": null,
+          "compiler_version": null,
+          "lifecycle_state": null,
+          "lifecycle_state_at": null,
+          "approval_id": null
+        }
+      }
+    },
+    {
+      "id": "MAINTAIN deprecate 200 or already-deprecated 409",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s1.mxig08vr.5d4ae438",
+          "kind": "skill",
+          "name": "R105 asset.s1.mxig08vr.5d4ae438",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": "1.0.0",
+          "status": "deprecated",
+          "created_at": "2026-12-11T03:45:03.759Z",
+          "updated_at": "2026-12-11T03:45:03.987Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null
+        }
+      }
+    },
+    {
+      "id": "explicit PDP DENY overrides AssetPermission EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ACTION_DENIED",
+            "message": "the authorization decision denied this action",
+            "decisionId": "dec_7c10f73b-85a4-4629-9219-5d5048586f8a"
+          }
+        }
+      }
+    },
+    {
+      "id": "PDP DENY produced no business side effect",
+      "result": "PASS",
+      "details": {
+        "beforeRev": 1,
+        "afterRev": 1
+      }
+    },
+    {
+      "id": "PDP allow without AssetPermission EDIT denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires EDIT on asset asset.s1.mxig08vr.5d4ae438 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_6e133e96-e06d-4725-bf69-eb8c734361cb"
+          }
+        }
+      }
+    }
+  ],
+  "ids": {
+    "asset.s1.mxig08vr.5d4ae438.create": {
+      "id": "asset.s1.mxig08vr.5d4ae438",
+      "kind": "skill",
+      "name": "R105 asset.s1.mxig08vr.5d4ae438",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:03.759Z",
+      "updated_at": "2026-12-11T03:45:03.759Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    },
+    "s1.viewDeny": "dec_109d6a3e-a522-46aa-81af-ceb374bdde77",
+    "s1.versionDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+    "s1.pdpDenyDecision": "dec_7c10f73b-85a4-4629-9219-5d5048586f8a",
+    "s1.decisions": [
+      {
+        "id": "dec_6e133e96-e06d-4725-bf69-eb8c734361cb",
+        "subject": "u.outsider.a",
+        "resource": "asset-draft:asset.s1.mxig08vr.5d4ae438",
+        "action": "ast.draft.create",
+        "decision": "PERMIT",
+        "reason": "EXPLICIT_ALLOW"
+      },
+      {
+        "id": "dec_7c10f73b-85a4-4629-9219-5d5048586f8a",
+        "subject": "u.edit.a",
+        "resource": "asset-draft:asset.s1.mxig08vr.5d4ae438",
+        "action": "ast.draft.update",
+        "decision": "DENY",
+        "reason": "EXPLICIT_DENY"
+      },
+      {
+        "id": "dec_95023377-fb5f-4993-9f9c-6377170fafde",
+        "subject": "u.edit.a",
+        "resource": "asset-draft:asset.s1.mxig08vr.5d4ae438",
+        "action": "ast.draft.create",
+        "decision": "PERMIT",
+        "reason": "EXPLICIT_ALLOW"
+      },
+      {
+        "id": "dec_dff8b868-7866-4105-8858-a28362be45a0",
+        "subject": "u.edit.a",
+        "resource": "asset-draft:asset.s1.mxig08vr.5d4ae438",
+        "action": "ast.draft.update",
+        "decision": "PERMIT",
+        "reason": "EXPLICIT_ALLOW"
+      },
+      {
+        "id": "dec_df4070cf-4483-4992-8d67-1c53547839dc",
+        "subject": "u.edit.a",
+        "resource": "asset-draft:asset.s1.mxig08vr.5d4ae438",
+        "action": "ast.draft.create",
+        "decision": "PERMIT",
+        "reason": "EXPLICIT_ALLOW"
+      },
+      {
+        "id": "dec_109d6a3e-a522-46aa-81af-ceb374bdde77",
+        "subject": "u.view.a",
+        "resource": "asset-draft:asset.s1.mxig08vr.5d4ae438",
+        "action": "ast.draft.create",
+        "decision": "PERMIT",
+        "reason": "EXPLICIT_ALLOW"
+      }
+    ]
+  },
+  "runId": "qa-independent-run",
+  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+}

@@ -1,0 +1,15 @@
+﻿{
+    "generatedAt":  "2026-12-11T04:00:13.9603471Z",
+    "commit":  "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a",
+    "branch":  "damutour0-spec/r1-05-m1-gate",
+    "baseUrl":  "https://127.0.0.1:18085",
+    "pgContainer":  "r105-lab-pg",
+    "pgPort":  15450,
+    "dbUrl":  "postgres://mfg:\u003credacted\u003e@127.0.0.1:15450/mfg_r105",
+    "jwtSecret":  "\u003credacted: LAB runtime only\u003e",
+    "servicePrincipalFingerprint":  "D9:09:01:64:0E:4A:31:67:72:5B:0C:6D:42:67:D8:DF:3C:0D:33:D4:79:53:C0:74:F6:3E:8C:BE:3B:C3:B2:96",
+    "certsDir":  "\u003cLAB temp dir; not committed\u003e",
+    "authDisabled":  "false",
+    "pepMode":  "shadow",
+    "secApprovalWithdrawEnabled":  "true"
+}
