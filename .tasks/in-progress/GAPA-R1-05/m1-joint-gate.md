@@ -3,6 +3,7 @@
 日期：2026-12-11。基线 commit：`8c6eac4cf89e920d83a81682480b3ce223364823`（PR #47 已合并）。
 性质：M1 联合门的证据准备与逐项核对，**不是**由本任务单方关闭 M1，也不启动 M2 或改变生产准入。
 记录 ID：`GAPA-R1-05-M1-GATE-2026-12-11`。
+独立 QA（Kimi，非本 PR 作者）对 PR #48 `f9b2881` 的证据质量判定 **CONDITIONAL PASS**，报告已原样归档为 [`qa-independent-witness-report.md`](./qa-independent-witness-report.md)，独立复跑证据在 `evidence/qa-independent-run/`。本修订只关闭其 §8 四项证据/脚本条件，不改变 M1 BLOCKED 结论，也不把缺陷写成已修复。
 
 ## 结论
 
@@ -18,7 +19,7 @@
 | GAPA-R1-02 | A / IMPLEMENTATION | PR #42 已合并；ShareGrant 只读版本，写不继承 | S3：精确版本读 200、写 404、写动作 422、撤销后 404 | DONE（按已合并范围） |
 | GAPA-R1-03 | B / IMPLEMENTATION | PR #46 已合并；六模块写门、Studio 读写、owner 收紧；交付记录明确披露 legacy connector / modeling 既有风险未修 | S4：六模块 VIEW/EDIT/跨租户/PDP 503/Decision+审计 | DONE（按已合并范围），但 §6 风险仍在 |
 | GAPA-R1-04 | B / IMPLEMENTATION | PR #47 已合并；SEC 审批消费后才写受控投影/发布事实；v66 迁移 | S6：101/101 通过，含成功、重放、再批准周期与全部负向 | DONE（按已合并范围） |
-| GAPA-R1-05 | A / VERIFICATION | 本任务 | S1–S7 联合证据；见 `delivery.md` | **未 DONE**：1 项要求的“不泄露 decisionId”失败 |
+| GAPA-R1-05 | A / VERIFICATION | 本任务 | S1–S7 联合证据；见 `delivery.md` | **未 DONE**：1 项要求的“不泄露 decisionId”失败，且跨租户/不存在 404 的字段差异构成存在性侧信道 |
 | ACX-B-M1.SEQUENCE | INTEGRATION | 无独立 TASK 记录；仓库只有路线图/任务映射 | 本文件 §2 记录实际顺序与重叠文件避让 | 证据就绪，**未独立验收** |
 | ACX-B-M1.VERIFY | VERIFICATION | 无独立 TASK 记录 | 本文件 §3 汇总允许/拒绝 Decision 与 PDP 不可达 | 证据就绪，**未独立验收** |
 | GAPC-P0-05.SHAPE | DECISION | M0 已接受记录形状（Decision 输入含 grant 标识/撤权 epoch）；`.IMPL` 仍属 M3 | 只读核对，未改 `pdp.ts` | DONE（形状层面） |
@@ -45,11 +46,11 @@
 
 同一次 `m1-full-run`、同一 commit、同一环境、同一身份集、同一策略快照。
 
-- `authorization_decisions`：PERMIT 347 / DENY 241（8 组场景合计；见 `s8-evidence-index.json`）。
+- Decision 计数（修订口径）：**单次 `m1-full-run` 增量 = 152 条 = 92 PERMIT / 60 DENY**。其中资产子资源强制路径（`environment.enforced=true`）**92 PERMIT / 2 DENY**；全局路由 PEP shadow（`enforced=false`）**58 DENY**，含 `sec` / `mkt-grant-approver` 审批路径的 `PDP_STRICTER`（`sec.approval.request` 12、`sec.approval.decide` 42、`sec.approval.withdraw` 1、`kcx.*` 3，本次为 `kcx.source.manage`）。先前 `347 PERMIT / 241 DENY`（588）是复用 LAB 库的**全表累计**，含本次运行前 436 条历史，不是本次新增；`s8-evidence-index.json` 现同时给出 `runStartedAt`、`runScopedDecisions`、`fullTableDecisions`、`enforcedBreakdown`、`shadowDenyByAction`，报告只把 run-scoped 当本次增量。
 - 允许样本：`ast.draft.create/update/read`、`ast.version.freeze/publish/deprecate/approve`、`ast.evaluation.append/read`、`ast.permission.grant`、`ast.share.create/revoke`、`ast.type.register`，均有 PERMIT 且写 `asset_audit_event`。
 - 拒绝样本：跨租户 draft/Studio/asset detail、AssetPermission 不足、显式 PDP DENY、未注册 Action、owner 伪造、错误审批绑定、过期/撤销/四眼不足/服务代批。
 - Decision 与审计成对：`authorization_decisions.id = asset_audit_event.decision_id` 的有 PERMIT+SUCCEEDED、PERMIT+DENY（AssetPermission 拒绝）、DENY+DENY 三类。
-- PDP 不可达：把真实 `policy` 表临时改名，Studio 写与 asset 读均返回 **503 `AUTHORIZATION_UNAVAILABLE`**；前后 `authorization_decisions` 与业务行计数不变，未执行。
+- PDP 不可达范围（修订）：把真实 `policy` 表临时改名后，**已接 PDP 的资产子资源读**（`GET /api/v1/assets/:id/drafts`）与 **Studio 写**（`ast.draft.update`）返回 **503 `AUTHORIZATION_UNAVAILABLE`**，前后 `authorization_decisions` 与业务行计数不变；`GET /api/v1/assets/:id` **未接 PDP**，policy 表缺失时仍返回 **200**，不能写成“asset 读均 503”。现场探针 `evidence/m1-full-run/pdp-down-scope-probe.json` 与独立 QA `evidence/qa-independent-run/gap-probes.json` 的 `p6_pdpDownScope` 一致。
 - 未注册 Action：`POST /authz/check {action:"ast.r105.unregistered"}` → 403 `ACTION_NOT_REGISTERED`，不写 Decision。
 
 SEQUENCE/VERIFY 的证据已具备，但这两张子任务**没有独立的 Task Completion / 独立 QA 记录**；本任务不能代替它们被验收。等待 Kimi 独立复核。
@@ -58,7 +59,9 @@ SEQUENCE/VERIFY 的证据已具备，但这两张子任务**没有独立的 Task
 
 | 项 | 值 |
 | --- | --- |
-| commit | `8c6eac4cf89e920d83a81682480b3ce223364823` |
+| 产品基线 commit | `8c6eac4cf89e920d83a81682480b3ce223364823` |
+| 验证运行 HEAD | `f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a`；`8c6eac4..f9b2881` 的产品代码 diff 为空 |
+| 本修订 commit | QA 条件关闭的 docs/scripts/evidence-only 提交（HEAD 以 PR #48 为准） |
 | 分支 | `damutour0-spec/r1-05-m1-gate` |
 | 契约版本 | `asset/1.0`、`release/1.0`、`identity/1.0`、`authorization/1.0`、`approval/1.0`、`runtime/1.0`、`audit/1.0`、`idempotency/1.0` |
 | 契约文件 | `docs/architecture/03-cross-domain-contracts.md` |
@@ -75,13 +78,13 @@ SEQUENCE/VERIFY 的证据已具备，但这两张子任务**没有独立的 Task
 | 场景 | 检查 | 结果 | 证据文件 |
 | --- | ---: | --- | --- |
 | 1 同租户 VIEW/EDIT/MAINTAIN + PDP vs AssetPermission | 16 | 16 PASS | `s1-same-tenant.json` |
-| 2 跨租户无泄露/无副作用 | 31 | 30 PASS / **1 FAIL** | `s2-cross-tenant.json` |
+| 2 跨租户无泄露/无副作用 | 31 | 30 PASS / **1 FAIL** | `s2-cross-tenant.json`：404 的 `code`/`message` 同形，但跨租户多 `decisionId`、不存在没有（存在性侧信道） |
 | 3 ShareGrant 精确读、不继承写 | 11 | 11 PASS | `s3-share-grant.json` |
 | 4 六模块 Studio 读/校验/测试/写门 | 71 | 67 PASS / 4 NOT RUN | `s4-six-studio.json` |
 | 5 owner 伪造/未注册/DENY/PDP down | 10 | 10 PASS | `s5-fail-closed.json` |
 | 6 SEC 审批与受控发布 + 负向 | 101 | 101 PASS | `s6-sec-approval.json` |
 | 7 负向副作用账本 | 5 | 5 PASS | `s7-negative-side-effects.json` |
-| 8 证据索引 | 5 | 5 PASS | `s8-evidence-index.json` |
+| 8 证据索引 | 5 | 5 PASS | `s8-evidence-index.json`：单次增量 152=92/60（enforced 92/2；shadow 58） |
 | **合计** | **250** | **245 PASS / 1 FAIL / 4 NOT RUN** | `run-summary.json` |
 
 负向副作用账本（S7）实测增量全 0：`package_release`、`market_grant`、`runtime_assignments`、`task_run`、`asset_drafts`、`asset_version`、`asset_evaluation_runs`、`connector`、`share_grant`、`approval_decisions`、`asset_permission`、`asset_lifecycle_event`、`outbox_events`。拒绝审计（`authz_log`/`asset_audit_event`）可以存在。
@@ -90,9 +93,11 @@ SEQUENCE/VERIFY 的证据已具备，但这两张子任务**没有独立的 Task
 
 以下各项**不隐瞒、不自行缩小 M1 范围**。
 
-### 6.1 R1-05 的 cross-tenant decisionId 泄漏（阻断）
+### 6.1 R1-05 的 cross-tenant asset detail 404：decisionId 存在性侧信道（阻断）
 
-`GET /api/v1/assets/:id` 对跨租户和不存在资产都返回 404 正文，带本地 scope 守卫 `decisionId=dec_local_…`。它不泄露存在性（两侧同 code/message），但违反本任务书“跨租户…不泄露 decisionId”的字面要求，故 R1-05 的对应检查 FAIL。修复建议：404 投影移除该字段（审计仍可保留），补回归断言。**M1 阻断项**。
+`GET /api/v1/assets/:id` 对跨租户真实存在的资产返回 404，正文 `error` 含 4 个键（`code`/`message`/`requestId`/`decisionId`）；对不存在的资产返回同样 `code`/`message`，但 `error` 只有 3 个键（无 `decisionId`）。`code`/`message` 虽相同，**字段有无不同**，客户端可用 `error.decisionId` 是否存在区分“他租户真实存在的 ID”与“不存在 ID”。这是可利用的**存在性侧信道（existence oracle）**，不是单纯排障字段，也不能再写“不泄露存在性”；同时违反 R1-05“不泄露 decisionId”的书面要求。故 R1-05 的对应检查 FAIL。修复建议：客户端 404 投影移除 `decisionId`（服务端 `asset_audit_event` 保留供对账），补“跨租户与不存在 404 除 `requestId` 外逐字段一致且不含 `decisionId`/`dec_`”的回归断言。**M1 阻断项**；是否接受该侧信道由 Owner 书面裁定，本记录不代签。
+
+证据：`evidence/m1-full-run/s2-cross-tenant.json` 的 `GET asset: 404 must not expose decisionId (cross vs nonexistent)`（`existenceSideChannel=true`）；`evidence/qa-independent-run/gap-probes.json` 的 `p1_assetDetail404`（`decisionIdPresenceDiffers=true`）。
 
 ### 6.2 item 41：legacy connector 与 modeling/sessions（阻断）
 
@@ -116,8 +121,8 @@ v53/v58 种子的 `ontology/tool/knowledge/skill/context/mcp-server` 类型 `lif
 
 ### 6.6 独立验收与 CI
 
-- `ACX-B-M1.SEQUENCE`、`ACX-B-M1.VERIFY` 只有本任务提供的证据，没有独立 Task Completion / 独立 QA 签署；Kimi QA/见证复核待做。
-- GitHub regression：本 PR #48 的 push `48707318168`（job `149721666346`）与 pull_request `48707349092`（job `149721771221`）均为 steps=0、runner 空，2 秒 failure，属账户付款/额度而非代码失败；单列为 **NOT RUN**，不写成代码失败或通过。
+- `ACX-B-M1.SEQUENCE`、`ACX-B-M1.VERIFY` 只有本任务提供的证据，没有独立 Task Completion / 独立 QA 签署；Kimi 已对 PR #48 `f9b2881` 的证据质量给出 **CONDITIONAL PASS**，QD 报告原样归档在 [`qa-independent-witness-report.md`](./qa-independent-witness-report.md)，独立复跑证据在 `evidence/qa-independent-run/`。其 §8 四项条件已在本修订关闭（§6.1 侧信道表述、Decision 计数口径、PDP down 范围、`start-lab.ps1` 脱敏与 withdraw 开关）；形式签署与剩余路径闭环仍需 Manager/Owner。
+- GitHub regression：本 PR #48 的 push `48707318168`（job `149721666346`）、pull_request `48707349092`（job `149721771221`）以及 HEAD `f9b2881` 的 `48707472144`（job `149722190435`）、`48707478270`（job `149722209165`）均为 steps=0、runner 空，2 秒 failure，注解为账户付款/额度而非代码失败；单列为 **NOT RUN**，不写成代码失败或通过。本次 docs-only 修订 push 后的新 run 仍按同一口径读取。
 - B-1 新 24h 观测、AC7/AC8、真实 QMS/ERP、生产部署：不在本任务。
 
 ## 7. 门判定
@@ -128,8 +133,8 @@ v53/v58 种子的 `ontology/tool/knowledge/skill/context/mcp-server` 类型 `lif
 | M2–M5 | 不评估 | 本任务不授权、不启动 |
 | 生产准入 | **NOT ADMITTED** | 本记录不是生产验收 |
 
-若 Owner 明确接受 §6.1 的本地守卫 ID（仅排障字段、无存在性泄露），并把 §6.4 的 `package_release` 独立 approve 排除出 M1，仍需先关闭 §6.2/§6.3 才可能把 M1 记为 PASS。本任务不自签这个接受。
+若 Owner 决定不按 QA 建议移除 §6.1 的 `decisionId`，必须书面同时接受“R1-05 不泄露 decisionId 要求被偏离”和“跨租户/不存在 404 字段差异构成存在性侧信道”；若把 §6.4 的 `package_release` 独立 approve 排除出 M1，也需正式范围裁定。即使接受 §6.1/§6.4，仍需先关闭 §6.2/§6.3 才可能把 M1 记为 PASS。本任务不自签这个接受。
 
 ## 8. 边界
 
-本文件只新增验证脚本、证据和报告；未改产品代码、B 线重叠文件、生产配置/数据库/Secret、`AUTHZ_PEP_MODE`、item 41 实现。所有运行证据使用同一 commit、同一套环境、同一组身份和同一份策略；临时 LAB/夹具不写成 S4 或生产验收。
+本文件只新增验证脚本、证据和报告；未改产品代码、B 线重叠文件、生产配置/数据库/Secret、`AUTHZ_PEP_MODE`、item 41 实现。所有运行证据使用同一 commit、同一套环境、同一组身份和同一份策略；临时 LAB/夹具不写成 S4 或生产验收。QA 报告与 `gap-probes`/`run-summary`/场景 JSON 已按原样归档；QA 的 WSL 原始日志未入库，报告中只引用可复核的 JSON 摘要，不提交 JWT Secret、私钥、口令或连接凭据。

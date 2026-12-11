@@ -16,7 +16,11 @@ mkdirSync(runtime, { recursive: true });
 
 const secFp = new X509Certificate(readFileSync(join(certs, 'sec-client.crt'))).fingerprint256;
 const jwtSecret = (await import('node:crypto')).randomBytes(48).toString('hex');
-const dbUrl = `postgres://mfg:r105labpass@127.0.0.1:${pgPort}/mfg_r105`;
+const pgPass = process.env.R105_PG_PASS;
+if (!process.env.R105_DATABASE_URL && !pgPass) {
+  throw new Error('R105_DATABASE_URL or R105_PG_PASS is required; no default LAB password is committed');
+}
+const dbUrl = process.env.R105_DATABASE_URL || `postgres://mfg:${pgPass}@127.0.0.1:${pgPort}/mfg_r105`;
 
 const vars = {
   DEPLOYMENT_ENV: 'lab',
@@ -79,10 +83,19 @@ const info = {
   certsDir: certs,
   authDisabled: 'false',
   pepMode: 'shadow',
+  secApprovalWithdrawEnabled: 'true',
 };
 writeFileSync(join(runtime, 'lab-env.json'), JSON.stringify(info, null, 2));
 const evidenceEnv = join(process.cwd(), '.tasks', 'in-progress', 'GAPA-R1-05', 'evidence', 'lab-env.json');
-try { writeFileSync(evidenceEnv, JSON.stringify({ ...info, jwtSecret: '<redacted: LAB runtime only>' }, null, 2)); } catch {}
+try {
+  writeFileSync(evidenceEnv, JSON.stringify({
+    ...info,
+    jwtSecret: '<redacted: LAB runtime only>',
+    dbUrl: info.dbUrl.replace(/:\/\/mfg:[^@]+@/, '://mfg:<redacted>@'),
+    certsDir: '<LAB temp dir; not committed>',
+    governancePid: '<runtime; not committed>',
+  }, null, 2));
+} catch {}
 if (!ready) {
   console.error('governance did not become ready; pid=' + child.pid);
   process.exit(1);

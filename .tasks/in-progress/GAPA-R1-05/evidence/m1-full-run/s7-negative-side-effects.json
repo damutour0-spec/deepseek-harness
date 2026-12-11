@@ -1,26 +1,26 @@
 {
   "name": "s7-negative-side-effects",
-  "startedAt": "2026-12-11T03:34:51.533Z",
-  "finishedAt": "2026-12-11T03:34:51.623Z",
+  "startedAt": "2026-12-11T03:54:46.909Z",
+  "finishedAt": "2026-12-11T03:54:47.014Z",
   "pass": 5,
   "fail": 0,
   "notRun": 0,
   "checks": [
     {
-      "id": "asset.s7.mxifn4i5.3a5a6121.create",
+      "id": "asset.s7.mxigcqv1.ad3dedbb.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s7.mxifn4i5.3a5a6121",
+          "id": "asset.s7.mxigcqv1.ad3dedbb",
           "kind": "skill",
-          "name": "R105 asset.s7.mxifn4i5.3a5a6121",
+          "name": "R105 asset.s7.mxigcqv1.ad3dedbb",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:51.536Z",
-          "updated_at": "2026-12-11T03:34:51.536Z",
+          "created_at": "2026-12-11T03:54:46.913Z",
+          "updated_at": "2026-12-11T03:54:46.913Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -33,14 +33,14 @@
       }
     },
     {
-      "id": "asset.s7.mxifn4i5.3a5a6121.grant.u.edit.a.EDIT",
+      "id": "asset.s7.mxigcqv1.ad3dedbb.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.ad1e9b4a-a682-4b42-827b-84ee88cb7d3b",
-            "assetId": "asset.s7.mxifn4i5.3a5a6121",
+            "id": "perm.f20c9cd1-ef7c-4ec1-8742-403600a6133c",
+            "assetId": "asset.s7.mxigcqv1.ad3dedbb",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -48,7 +48,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:51.544Z",
+            "grantedAt": "2026-12-11T03:54:46.922Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -59,19 +59,19 @@
       }
     },
     {
-      "id": "draft.s7.mxifn4ii.54c10399.create",
+      "id": "draft.s7.mxigcqvi.fb609d21.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s7.mxifn4ii.54c10399",
-          "asset_id": "asset.s7.mxifn4i5.3a5a6121",
+          "id": "draft.s7.mxigcqvi.fb609d21",
+          "asset_id": "asset.s7.mxigcqv1.ad3dedbb",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:51.557Z",
-          "updated_at": "2026-12-11T03:34:51.557Z",
+          "created_at": "2026-12-11T03:54:46.939Z",
+          "updated_at": "2026-12-11T03:54:46.939Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -116,16 +116,16 @@
     }
   ],
   "ids": {
-    "asset.s7.mxifn4i5.3a5a6121.create": {
-      "id": "asset.s7.mxifn4i5.3a5a6121",
+    "asset.s7.mxigcqv1.ad3dedbb.create": {
+      "id": "asset.s7.mxigcqv1.ad3dedbb",
       "kind": "skill",
-      "name": "R105 asset.s7.mxifn4i5.3a5a6121",
+      "name": "R105 asset.s7.mxigcqv1.ad3dedbb",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:51.536Z",
-      "updated_at": "2026-12-11T03:34:51.536Z",
+      "created_at": "2026-12-11T03:54:46.913Z",
+      "updated_at": "2026-12-11T03:54:46.913Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -153,5 +153,5 @@
     }
   },
   "runId": "m1-full-run",
-  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+  "envCommit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a"
 }

@@ -12,6 +12,8 @@ const h = makeHttp(env);
 const pool = poolOf(env);
 const evidenceDir = join(process.cwd(), '.tasks', 'in-progress', 'GAPA-R1-05', 'evidence', runId);
 mkdirSync(evidenceDir, { recursive: true });
+// Decision increments must be scoped to this run, not the whole LAB database.
+const RUN_STARTED_AT = new Date().toISOString();
 
 const R = {
   A: 'tenant-a', B: 'tenant-b',
@@ -180,7 +182,26 @@ async function scenario2() {
     const c = await h.human(R.editA, method, crossPath);
     const m = await h.human(R.editA, method, missingPath);
     ec.check(`${label}: cross-tenant equals nonexistent 404`, c.status === 404 && m.status === 404 && denialShape(c) === denialShape(m), { cross: denialShape(c), missing: denialShape(m) });
-    ec.check(`${label}: no existence/decisionId leak`, !denialLeaks(c), { text: c.text.slice(0, 300) });
+    if (label === 'GET asset') {
+      // The asset-detail 404 only adds the local-guard decisionId for the cross-tenant case,
+      // while a nonexistent asset ID returns the same code/message without that field.
+      const crossKeys = Object.keys(c.json?.error ?? {});
+      const missingKeys = Object.keys(m.json?.error ?? {});
+      const crossHasDecisionId = crossKeys.includes('decisionId');
+      const missingHasDecisionId = missingKeys.includes('decisionId');
+      ec.check(
+        `${label}: 404 must not expose decisionId (cross vs nonexistent)`,
+        !crossHasDecisionId && !missingHasDecisionId,
+        {
+          crossKeys, missingKeys, crossHasDecisionId, missingHasDecisionId,
+          sameCodeAndMessage: denialShape(c) === denialShape(m),
+          existenceSideChannel: crossHasDecisionId !== missingHasDecisionId,
+          crossBody: c.json, missingBody: m.json,
+        },
+      );
+    } else {
+      ec.check(`${label}: no existence/decisionId leak`, !denialLeaks(c), { text: c.text.slice(0, 300) });
+    }
   }
 
   const dBefore = Number((await pool.query('SELECT count(*)::int AS n FROM asset_drafts WHERE asset_id=$1', [B])).rows[0].n);
@@ -666,17 +687,43 @@ async function scenario7() {
 async function scenario8() {
   const ec = new Evidence('s8-evidence-index');
   const policy = (await pool.query('SELECT count(*)::int AS n FROM policy')).rows[0].n;
-  const decisions = (await pool.query("SELECT decision, count(*)::int AS n FROM authorization_decisions GROUP BY decision ORDER BY decision")).rows;
-  const policyVersion = (await pool.query("SELECT policy_version FROM authorization_decisions ORDER BY decided_at DESC LIMIT 1")).rows[0]?.policy_version ?? null;
+  const fullTableDecisions = (await pool.query("SELECT decision, count(*)::int AS n FROM authorization_decisions GROUP BY decision ORDER BY decision")).rows;
+  const runDecisions = (await pool.query(
+    "SELECT decision, count(*)::int AS n FROM authorization_decisions WHERE decided_at >= $1 GROUP BY decision ORDER BY decision",
+    [RUN_STARTED_AT],
+  )).rows;
+  const enforcedBreakdown = (await pool.query(
+    `SELECT COALESCE(environment->>'enforced','unknown') AS enforced, decision, count(*)::int AS n
+       FROM authorization_decisions WHERE decided_at >= $1
+      GROUP BY 1,2 ORDER BY 1,2`, [RUN_STARTED_AT],
+  )).rows;
+  const shadowDenyByAction = (await pool.query(
+    `SELECT action, count(*)::int AS n FROM authorization_decisions
+      WHERE decided_at >= $1 AND decision='DENY' AND COALESCE(environment->>'enforced','false') <> 'true'
+      GROUP BY action ORDER BY n DESC`, [RUN_STARTED_AT],
+  )).rows;
+  const runCount = runDecisions.reduce((sum, row) => sum + Number(row.n), 0);
+  const policyVersion = (await pool.query(
+    'SELECT policy_version FROM authorization_decisions WHERE decided_at >= $1 ORDER BY decided_at DESC LIMIT 1', [RUN_STARTED_AT],
+  )).rows[0]?.policy_version
+    ?? (await pool.query('SELECT policy_version FROM authorization_decisions ORDER BY decided_at DESC LIMIT 1')).rows[0]?.policy_version ?? null;
   const digests = (await pool.query("SELECT id, content_digest FROM asset_version ORDER BY created_at DESC LIMIT 10")).rows;
   const approvals = (await pool.query("SELECT id, status, consumed_action, consumed_digest FROM approvals ORDER BY created_at DESC LIMIT 10")).rows;
   const audit = (await pool.query("SELECT action, outcome, count(*)::int AS n FROM asset_audit_event GROUP BY action, outcome ORDER BY action, outcome LIMIT 40")).rows;
-  ec.check('Authorization decisions include PERMIT and DENY', decisions.some((r) => r.decision === 'PERMIT') && decisions.some((r) => r.decision === 'DENY'), { decisions });
+  ec.check(
+    'Authorization decisions include PERMIT and DENY',
+    runDecisions.some((r) => r.decision === 'PERMIT') && runDecisions.some((r) => r.decision === 'DENY'),
+    { runStartedAt: RUN_STARTED_AT, runScoped: runDecisions, runTotal: runCount, fullTable: fullTableDecisions, enforcedBreakdown, shadowDenyByAction },
+  );
   ec.check('policy snapshot recorded', Number(policy) > 0 && Boolean(policyVersion), { policyRows: policy, policyVersion });
   ec.check('asset digests recorded', digests.length > 0 && digests.every((d) => typeof d.content_digest === 'string' && d.content_digest.startsWith('sha256:')), { digests });
   ec.check('approval facts recorded', approvals.length > 0, { approvals });
   ec.check('audit fact pairs recorded', audit.length > 0, { audit });
-  ec.id('s8.index', { policyRows: policy, policyVersion, decisions, digests, approvals, audit });
+  ec.id('s8.index', {
+    runStartedAt: RUN_STARTED_AT, policyRows: policy, policyVersion,
+    runScopedDecisions: runDecisions, runTotal: runCount, fullTableDecisions,
+    enforcedBreakdown, shadowDenyByAction, digests, approvals, audit,
+  });
   ewrite('s8', ec);
   return ec;
 }

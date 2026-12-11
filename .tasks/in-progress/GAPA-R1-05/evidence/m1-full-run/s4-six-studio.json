@@ -1,26 +1,26 @@
 {
   "name": "s4-six-studio",
-  "startedAt": "2026-12-11T03:34:49.536Z",
-  "finishedAt": "2026-12-11T03:34:50.339Z",
+  "startedAt": "2026-12-11T03:54:44.718Z",
+  "finishedAt": "2026-12-11T03:54:45.546Z",
   "pass": 67,
   "fail": 0,
   "notRun": 4,
   "checks": [
     {
-      "id": "asset.s4.schema.mxifn2yo.abb48856.create",
+      "id": "asset.s4.schema.mxigcp66.87b72ae2.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s4.schema.mxifn2yo.abb48856",
+          "id": "asset.s4.schema.mxigcp66.87b72ae2",
           "kind": "schema",
-          "name": "R105 asset.s4.schema.mxifn2yo.abb48856",
+          "name": "R105 asset.s4.schema.mxigcp66.87b72ae2",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:49.539Z",
-          "updated_at": "2026-12-11T03:34:49.539Z",
+          "created_at": "2026-12-11T03:54:44.723Z",
+          "updated_at": "2026-12-11T03:54:44.723Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -33,14 +33,14 @@
       }
     },
     {
-      "id": "asset.s4.schema.mxifn2yo.abb48856.grant.u.view.a.VIEW",
+      "id": "asset.s4.schema.mxigcp66.87b72ae2.grant.u.view.a.VIEW",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.478fd2fd-a418-4cc0-ae1c-1af13bec2799",
-            "assetId": "asset.s4.schema.mxifn2yo.abb48856",
+            "id": "perm.3a5fab87-744d-4ccf-9f41-2522f515a82f",
+            "assetId": "asset.s4.schema.mxigcp66.87b72ae2",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -48,7 +48,7 @@
             "permission": "VIEW",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.547Z",
+            "grantedAt": "2026-12-11T03:54:44.731Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -59,14 +59,14 @@
       }
     },
     {
-      "id": "asset.s4.schema.mxifn2yo.abb48856.grant.u.edit.a.EDIT",
+      "id": "asset.s4.schema.mxigcp66.87b72ae2.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.98aa5b4f-9b93-4106-a552-533bddef6624",
-            "assetId": "asset.s4.schema.mxifn2yo.abb48856",
+            "id": "perm.8a100f40-ea80-4b8a-8a5b-ca4e43ea1b4e",
+            "assetId": "asset.s4.schema.mxigcp66.87b72ae2",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -74,7 +74,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.555Z",
+            "grantedAt": "2026-12-11T03:54:44.740Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -85,19 +85,19 @@
       }
     },
     {
-      "id": "draft.s4.schema.mxifn2yo.6fc07ddf.create",
+      "id": "draft.s4.schema.mxigcp66.96995ffa.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s4.schema.mxifn2yo.6fc07ddf",
-          "asset_id": "asset.s4.schema.mxifn2yo.abb48856",
+          "id": "draft.s4.schema.mxigcp66.96995ffa",
+          "asset_id": "asset.s4.schema.mxigcp66.87b72ae2",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.569Z",
-          "updated_at": "2026-12-11T03:34:49.569Z",
+          "created_at": "2026-12-11T03:54:44.755Z",
+          "updated_at": "2026-12-11T03:54:44.755Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -116,14 +116,14 @@
         "status": 200,
         "body": {
           "draft": {
-            "id": "draft.s4.schema.mxifn2yo.6fc07ddf",
-            "asset_id": "asset.s4.schema.mxifn2yo.abb48856",
+            "id": "draft.s4.schema.mxigcp66.96995ffa",
+            "asset_id": "asset.s4.schema.mxigcp66.87b72ae2",
             "base_version_id": null,
             "content_uri": null,
             "revision": 1,
             "updated_by": "u.owner.a",
-            "created_at": "2026-12-11T03:34:49.569Z",
-            "updated_at": "2026-12-11T03:34:49.569Z",
+            "created_at": "2026-12-11T03:54:44.755Z",
+            "updated_at": "2026-12-11T03:54:44.755Z",
             "content": {
               "schema": {
                 "name": "r105"
@@ -133,7 +133,7 @@
             "asset_type_code": null,
             "schema_version": null,
             "kind": "schema",
-            "asset_name": "R105 asset.s4.schema.mxifn2yo.abb48856",
+            "asset_name": "R105 asset.s4.schema.mxigcp66.87b72ae2",
             "tenant_id": "tenant-a",
             "asset_status": "draft",
             "asset_owner": "u.owner.a"
@@ -152,8 +152,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "svr.1796960089613.e80a9201",
-          "draft_id": "draft.s4.schema.mxifn2yo.6fc07ddf",
+          "id": "svr.1796961284793.1faf6378",
+          "draft_id": "draft.s4.schema.mxigcp66.96995ffa",
           "draft_revision": 1,
           "studio_kind": "schema",
           "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
@@ -177,7 +177,7 @@
             }
           ],
           "created_by": "u.view.a",
-          "created_at": "2026-12-11T03:34:49.613Z",
+          "created_at": "2026-12-11T03:54:44.793Z",
           "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
         }
       }
@@ -197,8 +197,8 @@
         "body": {
           "error": {
             "code": "ASSET_PERMISSION_DENIED",
-            "message": "principal requires EDIT on asset asset.s4.schema.mxifn2yo.abb48856 (denied by explicit grant or insufficient permission)",
-            "decisionId": "dec_4fa4bdb6-2b70-4f1f-8f6a-c019934e6c90"
+            "message": "principal requires EDIT on asset asset.s4.schema.mxigcp66.87b72ae2 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_b19789c4-d4d0-4e34-9f1c-c9a37ae4ec9b"
           }
         }
       }
@@ -217,14 +217,14 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s4.schema.mxifn2yo.6fc07ddf",
-          "asset_id": "asset.s4.schema.mxifn2yo.abb48856",
+          "id": "draft.s4.schema.mxigcp66.96995ffa",
+          "asset_id": "asset.s4.schema.mxigcp66.87b72ae2",
           "base_version_id": null,
           "content_uri": null,
           "revision": 2,
           "updated_by": "u.edit.a",
-          "created_at": "2026-12-11T03:34:49.569Z",
-          "updated_at": "2026-12-11T03:34:49.662Z",
+          "created_at": "2026-12-11T03:54:44.755Z",
+          "updated_at": "2026-12-11T03:54:44.842Z",
           "content": {
             "acl": {},
             "deps": [],
@@ -233,7 +233,7 @@
             },
             "source": {
               "studio": "schema",
-              "updatedAt": "2026-12-11T03:34:49.661Z"
+              "updatedAt": "2026-12-11T03:54:44.842Z"
             }
           },
           "name": null,
@@ -256,20 +256,20 @@
       }
     },
     {
-      "id": "asset.s4.skill.mxifn2yo.145d6f73.create",
+      "id": "asset.s4.skill.mxigcp66.2095f465.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s4.skill.mxifn2yo.145d6f73",
+          "id": "asset.s4.skill.mxigcp66.2095f465",
           "kind": "skill",
-          "name": "R105 asset.s4.skill.mxifn2yo.145d6f73",
+          "name": "R105 asset.s4.skill.mxigcp66.2095f465",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:49.680Z",
-          "updated_at": "2026-12-11T03:34:49.680Z",
+          "created_at": "2026-12-11T03:54:44.858Z",
+          "updated_at": "2026-12-11T03:54:44.858Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -282,14 +282,14 @@
       }
     },
     {
-      "id": "asset.s4.skill.mxifn2yo.145d6f73.grant.u.view.a.VIEW",
+      "id": "asset.s4.skill.mxigcp66.2095f465.grant.u.view.a.VIEW",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.8ac28adf-cc20-43e8-8ad0-db4e3b544ea6",
-            "assetId": "asset.s4.skill.mxifn2yo.145d6f73",
+            "id": "perm.7244691b-2d4c-455a-a5f5-f1e52b059fae",
+            "assetId": "asset.s4.skill.mxigcp66.2095f465",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -297,7 +297,7 @@
             "permission": "VIEW",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.689Z",
+            "grantedAt": "2026-12-11T03:54:44.867Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -308,14 +308,14 @@
       }
     },
     {
-      "id": "asset.s4.skill.mxifn2yo.145d6f73.grant.u.edit.a.EDIT",
+      "id": "asset.s4.skill.mxigcp66.2095f465.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.38c65b01-27fc-464a-82fd-720c395d6a6e",
-            "assetId": "asset.s4.skill.mxifn2yo.145d6f73",
+            "id": "perm.9039af76-9df1-4673-a2e0-ce45e0ecae54",
+            "assetId": "asset.s4.skill.mxigcp66.2095f465",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -323,7 +323,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.697Z",
+            "grantedAt": "2026-12-11T03:54:44.876Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -334,19 +334,19 @@
       }
     },
     {
-      "id": "draft.s4.skill.mxifn2yo.e523529c.create",
+      "id": "draft.s4.skill.mxigcp66.169a006c.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s4.skill.mxifn2yo.e523529c",
-          "asset_id": "asset.s4.skill.mxifn2yo.145d6f73",
+          "id": "draft.s4.skill.mxigcp66.169a006c",
+          "asset_id": "asset.s4.skill.mxigcp66.2095f465",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.713Z",
-          "updated_at": "2026-12-11T03:34:49.713Z",
+          "created_at": "2026-12-11T03:54:44.893Z",
+          "updated_at": "2026-12-11T03:54:44.893Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -365,14 +365,14 @@
         "status": 200,
         "body": {
           "draft": {
-            "id": "draft.s4.skill.mxifn2yo.e523529c",
-            "asset_id": "asset.s4.skill.mxifn2yo.145d6f73",
+            "id": "draft.s4.skill.mxigcp66.169a006c",
+            "asset_id": "asset.s4.skill.mxigcp66.2095f465",
             "base_version_id": null,
             "content_uri": null,
             "revision": 1,
             "updated_by": "u.owner.a",
-            "created_at": "2026-12-11T03:34:49.713Z",
-            "updated_at": "2026-12-11T03:34:49.713Z",
+            "created_at": "2026-12-11T03:54:44.893Z",
+            "updated_at": "2026-12-11T03:54:44.893Z",
             "content": {
               "schema": {
                 "name": "r105"
@@ -382,7 +382,7 @@
             "asset_type_code": null,
             "schema_version": null,
             "kind": "skill",
-            "asset_name": "R105 asset.s4.skill.mxifn2yo.145d6f73",
+            "asset_name": "R105 asset.s4.skill.mxigcp66.2095f465",
             "tenant_id": "tenant-a",
             "asset_status": "draft",
             "asset_owner": "u.owner.a"
@@ -401,8 +401,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "svr.1796960089743.9033a117",
-          "draft_id": "draft.s4.skill.mxifn2yo.e523529c",
+          "id": "svr.1796961284923.8ddbae93",
+          "draft_id": "draft.s4.skill.mxigcp66.169a006c",
           "draft_revision": 1,
           "studio_kind": "skill",
           "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
@@ -446,7 +446,7 @@
             }
           ],
           "created_by": "u.view.a",
-          "created_at": "2026-12-11T03:34:49.743Z",
+          "created_at": "2026-12-11T03:54:44.923Z",
           "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
         }
       }
@@ -457,8 +457,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "str.1796960089759.0318ecf2",
-          "draft_id": "draft.s4.skill.mxifn2yo.e523529c",
+          "id": "str.1796961284937.7b1bb9b6",
+          "draft_id": "draft.s4.skill.mxigcp66.169a006c",
           "draft_revision": 1,
           "test_kind": "skill-deterministic-fixture",
           "dataset_version": "ds.r105",
@@ -566,7 +566,7 @@
             }
           ],
           "created_by": "u.view.a",
-          "created_at": "2026-12-11T03:34:49.759Z"
+          "created_at": "2026-12-11T03:54:44.937Z"
         }
       }
     },
@@ -578,8 +578,8 @@
         "body": {
           "error": {
             "code": "ASSET_PERMISSION_DENIED",
-            "message": "principal requires EDIT on asset asset.s4.skill.mxifn2yo.145d6f73 (denied by explicit grant or insufficient permission)",
-            "decisionId": "dec_0ce332e3-4606-40cd-9e7d-1101bf9830b6"
+            "message": "principal requires EDIT on asset asset.s4.skill.mxigcp66.2095f465 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_28486976-406f-4cde-ada4-cd340ba4f357"
           }
         }
       }
@@ -611,14 +611,14 @@
             "tags": []
           },
           "draft": {
-            "id": "draft.s4.skill.mxifn2yo.e523529c",
-            "asset_id": "asset.s4.skill.mxifn2yo.145d6f73",
+            "id": "draft.s4.skill.mxigcp66.169a006c",
+            "asset_id": "asset.s4.skill.mxigcp66.2095f465",
             "base_version_id": null,
             "content_uri": null,
             "revision": 2,
             "updated_by": "u.edit.a",
-            "created_at": "2026-12-11T03:34:49.713Z",
-            "updated_at": "2026-12-11T03:34:49.806Z",
+            "created_at": "2026-12-11T03:54:44.893Z",
+            "updated_at": "2026-12-11T03:54:44.984Z",
             "content": {
               "acl": {},
               "deps": [],
@@ -636,7 +636,7 @@
               },
               "source": {
                 "studio": "skill",
-                "updatedAt": "2026-12-11T03:34:49.806Z"
+                "updatedAt": "2026-12-11T03:54:44.984Z"
               }
             },
             "name": null,
@@ -660,20 +660,20 @@
       }
     },
     {
-      "id": "asset.s4.tool.mxifn2yo.7e5e1c7e.create",
+      "id": "asset.s4.tool.mxigcp66.f5fdd830.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s4.tool.mxifn2yo.7e5e1c7e",
+          "id": "asset.s4.tool.mxigcp66.f5fdd830",
           "kind": "tool",
-          "name": "R105 asset.s4.tool.mxifn2yo.7e5e1c7e",
+          "name": "R105 asset.s4.tool.mxigcp66.f5fdd830",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:49.827Z",
-          "updated_at": "2026-12-11T03:34:49.827Z",
+          "created_at": "2026-12-11T03:54:45.005Z",
+          "updated_at": "2026-12-11T03:54:45.005Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -686,14 +686,14 @@
       }
     },
     {
-      "id": "asset.s4.tool.mxifn2yo.7e5e1c7e.grant.u.view.a.VIEW",
+      "id": "asset.s4.tool.mxigcp66.f5fdd830.grant.u.view.a.VIEW",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.793fa87f-72b7-4fc5-bf9b-b15c2a32a28b",
-            "assetId": "asset.s4.tool.mxifn2yo.7e5e1c7e",
+            "id": "perm.d8aaa39b-5eba-41a1-94ad-7e11fb6cd1bc",
+            "assetId": "asset.s4.tool.mxigcp66.f5fdd830",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -701,7 +701,7 @@
             "permission": "VIEW",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.836Z",
+            "grantedAt": "2026-12-11T03:54:45.014Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -712,14 +712,14 @@
       }
     },
     {
-      "id": "asset.s4.tool.mxifn2yo.7e5e1c7e.grant.u.edit.a.EDIT",
+      "id": "asset.s4.tool.mxigcp66.f5fdd830.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.a6259529-8068-4462-912d-473b5c4c96e9",
-            "assetId": "asset.s4.tool.mxifn2yo.7e5e1c7e",
+            "id": "perm.15f605ec-c06a-4ebb-baae-5f9886b697ef",
+            "assetId": "asset.s4.tool.mxigcp66.f5fdd830",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -727,7 +727,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.844Z",
+            "grantedAt": "2026-12-11T03:54:45.023Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -738,19 +738,19 @@
       }
     },
     {
-      "id": "draft.s4.tool.mxifn2yo.33cec0b8.create",
+      "id": "draft.s4.tool.mxigcp66.b33519ed.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s4.tool.mxifn2yo.33cec0b8",
-          "asset_id": "asset.s4.tool.mxifn2yo.7e5e1c7e",
+          "id": "draft.s4.tool.mxigcp66.b33519ed",
+          "asset_id": "asset.s4.tool.mxigcp66.f5fdd830",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.862Z",
-          "updated_at": "2026-12-11T03:34:49.862Z",
+          "created_at": "2026-12-11T03:54:45.040Z",
+          "updated_at": "2026-12-11T03:54:45.040Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -769,14 +769,14 @@
         "status": 200,
         "body": {
           "draft": {
-            "id": "draft.s4.tool.mxifn2yo.33cec0b8",
-            "asset_id": "asset.s4.tool.mxifn2yo.7e5e1c7e",
+            "id": "draft.s4.tool.mxigcp66.b33519ed",
+            "asset_id": "asset.s4.tool.mxigcp66.f5fdd830",
             "base_version_id": null,
             "content_uri": null,
             "revision": 1,
             "updated_by": "u.owner.a",
-            "created_at": "2026-12-11T03:34:49.862Z",
-            "updated_at": "2026-12-11T03:34:49.862Z",
+            "created_at": "2026-12-11T03:54:45.040Z",
+            "updated_at": "2026-12-11T03:54:45.040Z",
             "content": {
               "schema": {
                 "name": "r105"
@@ -786,7 +786,7 @@
             "asset_type_code": null,
             "schema_version": null,
             "kind": "tool",
-            "asset_name": "R105 asset.s4.tool.mxifn2yo.7e5e1c7e",
+            "asset_name": "R105 asset.s4.tool.mxigcp66.f5fdd830",
             "tenant_id": "tenant-a",
             "asset_status": "draft",
             "asset_owner": "u.owner.a"
@@ -805,8 +805,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "svr.1796960089892.b4f7567e",
-          "draft_id": "draft.s4.tool.mxifn2yo.33cec0b8",
+          "id": "svr.1796961285068.f2a62d3e",
+          "draft_id": "draft.s4.tool.mxigcp66.b33519ed",
           "draft_revision": 1,
           "studio_kind": "tool",
           "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
@@ -860,7 +860,7 @@
             }
           ],
           "created_by": "u.view.a",
-          "created_at": "2026-12-11T03:34:49.893Z",
+          "created_at": "2026-12-11T03:54:45.068Z",
           "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
         }
       }
@@ -871,8 +871,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "str.1796960089907.65e49661",
-          "draft_id": "draft.s4.tool.mxifn2yo.33cec0b8",
+          "id": "str.1796961285082.6cac6480",
+          "draft_id": "draft.s4.tool.mxigcp66.b33519ed",
           "draft_revision": 1,
           "test_kind": "tool-deterministic-fixture",
           "dataset_version": "ds.r105",
@@ -957,7 +957,7 @@
             }
           ],
           "created_by": "u.view.a",
-          "created_at": "2026-12-11T03:34:49.907Z"
+          "created_at": "2026-12-11T03:54:45.082Z"
         }
       }
     },
@@ -969,8 +969,8 @@
         "body": {
           "error": {
             "code": "ASSET_PERMISSION_DENIED",
-            "message": "principal requires EDIT on asset asset.s4.tool.mxifn2yo.7e5e1c7e (denied by explicit grant or insufficient permission)",
-            "decisionId": "dec_b10aa38d-401a-4cdb-9351-c4a36483afd0"
+            "message": "principal requires EDIT on asset asset.s4.tool.mxigcp66.f5fdd830 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_0d13cf73-3ba9-4fb9-834a-980cfce4cf48"
           }
         }
       }
@@ -1019,14 +1019,14 @@
             "dependencies": []
           },
           "draft": {
-            "id": "draft.s4.tool.mxifn2yo.33cec0b8",
-            "asset_id": "asset.s4.tool.mxifn2yo.7e5e1c7e",
+            "id": "draft.s4.tool.mxigcp66.b33519ed",
+            "asset_id": "asset.s4.tool.mxigcp66.f5fdd830",
             "base_version_id": null,
             "content_uri": null,
             "revision": 2,
             "updated_by": "u.edit.a",
-            "created_at": "2026-12-11T03:34:49.862Z",
-            "updated_at": "2026-12-11T03:34:49.948Z",
+            "created_at": "2026-12-11T03:54:45.040Z",
+            "updated_at": "2026-12-11T03:54:45.127Z",
             "content": {
               "acl": {},
               "deps": [],
@@ -1061,7 +1061,7 @@
               },
               "source": {
                 "studio": "tool",
-                "updatedAt": "2026-12-11T03:34:49.948Z"
+                "updatedAt": "2026-12-11T03:54:45.127Z"
               }
             },
             "name": null,
@@ -1085,20 +1085,20 @@
       }
     },
     {
-      "id": "asset.s4.ontology.mxifn2yo.d2764692.create",
+      "id": "asset.s4.ontology.mxigcp66.ee307fbc.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s4.ontology.mxifn2yo.d2764692",
+          "id": "asset.s4.ontology.mxigcp66.ee307fbc",
           "kind": "ontology",
-          "name": "R105 asset.s4.ontology.mxifn2yo.d2764692",
+          "name": "R105 asset.s4.ontology.mxigcp66.ee307fbc",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:49.962Z",
-          "updated_at": "2026-12-11T03:34:49.962Z",
+          "created_at": "2026-12-11T03:54:45.145Z",
+          "updated_at": "2026-12-11T03:54:45.145Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -1111,14 +1111,14 @@
       }
     },
     {
-      "id": "asset.s4.ontology.mxifn2yo.d2764692.grant.u.view.a.VIEW",
+      "id": "asset.s4.ontology.mxigcp66.ee307fbc.grant.u.view.a.VIEW",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.0dcfbd68-174e-4c47-85f6-769063645712",
-            "assetId": "asset.s4.ontology.mxifn2yo.d2764692",
+            "id": "perm.bc63aef1-479f-4d7b-9cc5-a8cf9bdfa3b5",
+            "assetId": "asset.s4.ontology.mxigcp66.ee307fbc",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -1126,7 +1126,7 @@
             "permission": "VIEW",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.970Z",
+            "grantedAt": "2026-12-11T03:54:45.154Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -1137,14 +1137,14 @@
       }
     },
     {
-      "id": "asset.s4.ontology.mxifn2yo.d2764692.grant.u.edit.a.EDIT",
+      "id": "asset.s4.ontology.mxigcp66.ee307fbc.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.58893445-a81d-453e-8ca7-7b60ee207cfc",
-            "assetId": "asset.s4.ontology.mxifn2yo.d2764692",
+            "id": "perm.2df6c5d9-8c99-4b7f-b7b5-dd3b52211771",
+            "assetId": "asset.s4.ontology.mxigcp66.ee307fbc",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -1152,7 +1152,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.977Z",
+            "grantedAt": "2026-12-11T03:54:45.162Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -1163,19 +1163,19 @@
       }
     },
     {
-      "id": "draft.s4.ontology.mxifn2yo.b0d623af.create",
+      "id": "draft.s4.ontology.mxigcp66.493967f6.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s4.ontology.mxifn2yo.b0d623af",
-          "asset_id": "asset.s4.ontology.mxifn2yo.d2764692",
+          "id": "draft.s4.ontology.mxigcp66.493967f6",
+          "asset_id": "asset.s4.ontology.mxigcp66.ee307fbc",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.991Z",
-          "updated_at": "2026-12-11T03:34:49.991Z",
+          "created_at": "2026-12-11T03:54:45.178Z",
+          "updated_at": "2026-12-11T03:54:45.178Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -1194,14 +1194,14 @@
         "status": 200,
         "body": {
           "draft": {
-            "id": "draft.s4.ontology.mxifn2yo.b0d623af",
-            "asset_id": "asset.s4.ontology.mxifn2yo.d2764692",
+            "id": "draft.s4.ontology.mxigcp66.493967f6",
+            "asset_id": "asset.s4.ontology.mxigcp66.ee307fbc",
             "base_version_id": null,
             "content_uri": null,
             "revision": 1,
             "updated_by": "u.owner.a",
-            "created_at": "2026-12-11T03:34:49.991Z",
-            "updated_at": "2026-12-11T03:34:49.991Z",
+            "created_at": "2026-12-11T03:54:45.178Z",
+            "updated_at": "2026-12-11T03:54:45.178Z",
             "content": {
               "schema": {
                 "name": "r105"
@@ -1211,7 +1211,7 @@
             "asset_type_code": null,
             "schema_version": null,
             "kind": "ontology",
-            "asset_name": "R105 asset.s4.ontology.mxifn2yo.d2764692",
+            "asset_name": "R105 asset.s4.ontology.mxigcp66.ee307fbc",
             "tenant_id": "tenant-a",
             "asset_status": "draft",
             "asset_owner": "u.owner.a"
@@ -1230,8 +1230,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "svr.1796960090016.9878c975",
-          "draft_id": "draft.s4.ontology.mxifn2yo.b0d623af",
+          "id": "svr.1796961285204.3eb8858a",
+          "draft_id": "draft.s4.ontology.mxigcp66.493967f6",
           "draft_revision": 1,
           "studio_kind": "ontology",
           "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
@@ -1300,7 +1300,7 @@
             }
           ],
           "created_by": "u.view.a",
-          "created_at": "2026-12-11T03:34:50.016Z",
+          "created_at": "2026-12-11T03:54:45.204Z",
           "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
         }
       }
@@ -1320,8 +1320,8 @@
         "body": {
           "error": {
             "code": "ASSET_PERMISSION_DENIED",
-            "message": "principal requires EDIT on asset asset.s4.ontology.mxifn2yo.d2764692 (denied by explicit grant or insufficient permission)",
-            "decisionId": "dec_d5062019-f223-477a-9eb0-a0d4e937ba07"
+            "message": "principal requires EDIT on asset asset.s4.ontology.mxigcp66.ee307fbc (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_8bf61f0b-d0fb-4560-a6b9-81e69bc6c0e0"
           }
         }
       }
@@ -1341,8 +1341,8 @@
         "status": 200,
         "body": {
           "objectType": {
-            "id": "ot.r105typemxifn3cn",
-            "name": "R105Typemxifn3cn",
+            "id": "ot.r105typemxigcpkb",
+            "name": "R105Typemxigcpkb",
             "uri": "https://r105.example/type",
             "description": "",
             "parentTypeId": null,
@@ -1354,17 +1354,17 @@
             "permission": {
               "read": "ontology.read"
             },
-            "createdAt": "2026-12-11T03:34:50.058Z"
+            "createdAt": "2026-12-11T03:54:45.248Z"
           },
           "draft": {
-            "id": "draft.s4.ontology.mxifn2yo.b0d623af",
-            "asset_id": "asset.s4.ontology.mxifn2yo.d2764692",
+            "id": "draft.s4.ontology.mxigcp66.493967f6",
+            "asset_id": "asset.s4.ontology.mxigcp66.ee307fbc",
             "base_version_id": null,
             "content_uri": null,
             "revision": 2,
             "updated_by": "u.edit.a",
-            "created_at": "2026-12-11T03:34:49.991Z",
-            "updated_at": "2026-12-11T03:34:50.058Z",
+            "created_at": "2026-12-11T03:54:45.178Z",
+            "updated_at": "2026-12-11T03:54:45.248Z",
             "content": {
               "acl": {},
               "deps": [],
@@ -1388,13 +1388,13 @@
                 "functions": [],
                 "objectTypes": [
                   {
-                    "id": "ot.r105typemxifn3cn",
+                    "id": "ot.r105typemxigcpkb",
                     "uri": "https://r105.example/type",
-                    "name": "R105Typemxifn3cn",
+                    "name": "R105Typemxigcpkb",
                     "links": [],
                     "source": "r105",
                     "identity": "id",
-                    "createdAt": "2026-12-11T03:34:50.058Z",
+                    "createdAt": "2026-12-11T03:54:45.248Z",
                     "relations": [],
                     "permission": {
                       "read": "ontology.read"
@@ -1407,7 +1407,7 @@
               },
               "source": {
                 "studio": "ontology",
-                "updatedAt": "2026-12-11T03:34:50.058Z"
+                "updatedAt": "2026-12-11T03:54:45.248Z"
               }
             },
             "name": null,
@@ -1431,20 +1431,20 @@
       }
     },
     {
-      "id": "knowledge.s4.mxifn2yo.8af4f94c.create",
+      "id": "knowledge.s4.mxigcp66.df98230a.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "knowledge.s4.mxifn2yo.8af4f94c",
+          "id": "knowledge.s4.mxigcp66.df98230a",
           "kind": "knowledge",
-          "name": "R105 knowledge.s4.mxifn2yo.8af4f94c",
+          "name": "R105 knowledge.s4.mxigcp66.df98230a",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:50.073Z",
-          "updated_at": "2026-12-11T03:34:50.073Z",
+          "created_at": "2026-12-11T03:54:45.265Z",
+          "updated_at": "2026-12-11T03:54:45.265Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -1457,14 +1457,14 @@
       }
     },
     {
-      "id": "knowledge.s4.mxifn2yo.8af4f94c.grant.u.view.a.VIEW",
+      "id": "knowledge.s4.mxigcp66.df98230a.grant.u.view.a.VIEW",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.a1c14bfd-4ad5-4d06-8923-fedde6146c89",
-            "assetId": "knowledge.s4.mxifn2yo.8af4f94c",
+            "id": "perm.09c12c27-51d4-456b-b678-b40b1c85f9ca",
+            "assetId": "knowledge.s4.mxigcp66.df98230a",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -1472,7 +1472,7 @@
             "permission": "VIEW",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:50.079Z",
+            "grantedAt": "2026-12-11T03:54:45.275Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -1483,14 +1483,14 @@
       }
     },
     {
-      "id": "knowledge.s4.mxifn2yo.8af4f94c.grant.u.edit.a.EDIT",
+      "id": "knowledge.s4.mxigcp66.df98230a.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.6ffef7e6-f8b6-4aa3-94b5-4a80201cc0af",
-            "assetId": "knowledge.s4.mxifn2yo.8af4f94c",
+            "id": "perm.ded28908-f8e1-479f-ac24-2c42a23e05ea",
+            "assetId": "knowledge.s4.mxigcp66.df98230a",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -1498,7 +1498,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:50.087Z",
+            "grantedAt": "2026-12-11T03:54:45.285Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -1509,19 +1509,19 @@
       }
     },
     {
-      "id": "draft.s4.knowledge.mxifn2yo.5cd9f38c.create",
+      "id": "draft.s4.knowledge.mxigcp66.b57294a0.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s4.knowledge.mxifn2yo.5cd9f38c",
-          "asset_id": "knowledge.s4.mxifn2yo.8af4f94c",
+          "id": "draft.s4.knowledge.mxigcp66.b57294a0",
+          "asset_id": "knowledge.s4.mxigcp66.df98230a",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:50.101Z",
-          "updated_at": "2026-12-11T03:34:50.101Z",
+          "created_at": "2026-12-11T03:54:45.302Z",
+          "updated_at": "2026-12-11T03:54:45.302Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -1540,14 +1540,14 @@
         "status": 200,
         "body": {
           "draft": {
-            "id": "draft.s4.knowledge.mxifn2yo.5cd9f38c",
-            "asset_id": "knowledge.s4.mxifn2yo.8af4f94c",
+            "id": "draft.s4.knowledge.mxigcp66.b57294a0",
+            "asset_id": "knowledge.s4.mxigcp66.df98230a",
             "base_version_id": null,
             "content_uri": null,
             "revision": 1,
             "updated_by": "u.owner.a",
-            "created_at": "2026-12-11T03:34:50.101Z",
-            "updated_at": "2026-12-11T03:34:50.101Z",
+            "created_at": "2026-12-11T03:54:45.302Z",
+            "updated_at": "2026-12-11T03:54:45.302Z",
             "content": {
               "schema": {
                 "name": "r105"
@@ -1557,7 +1557,7 @@
             "asset_type_code": null,
             "schema_version": null,
             "kind": "knowledge",
-            "asset_name": "R105 knowledge.s4.mxifn2yo.8af4f94c",
+            "asset_name": "R105 knowledge.s4.mxigcp66.df98230a",
             "tenant_id": "tenant-a",
             "asset_status": "draft",
             "asset_owner": "u.owner.a"
@@ -1576,8 +1576,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "svr.1796960090129.2ec88a13",
-          "draft_id": "draft.s4.knowledge.mxifn2yo.5cd9f38c",
+          "id": "svr.1796961285329.497a8647",
+          "draft_id": "draft.s4.knowledge.mxigcp66.b57294a0",
           "draft_revision": 1,
           "studio_kind": "knowledge",
           "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
@@ -1621,7 +1621,7 @@
             }
           ],
           "created_by": "u.view.a",
-          "created_at": "2026-12-11T03:34:50.129Z",
+          "created_at": "2026-12-11T03:54:45.329Z",
           "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
         }
       }
@@ -1641,8 +1641,8 @@
         "body": {
           "error": {
             "code": "ASSET_PERMISSION_DENIED",
-            "message": "principal requires EDIT on asset knowledge.s4.mxifn2yo.8af4f94c (denied by explicit grant or insufficient permission)",
-            "decisionId": "dec_b624e75b-f0f3-4ffb-911c-0e875be93e85"
+            "message": "principal requires EDIT on asset knowledge.s4.mxigcp66.df98230a (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_5a3e7948-ae84-4aa3-8290-47155b042d98"
           }
         }
       }
@@ -1661,8 +1661,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "kpc.1796960090189.9367f240",
-          "draft_id": "draft.s4.knowledge.mxifn2yo.5cd9f38c",
+          "id": "kpc.1796961285392.e8a20b26",
+          "draft_id": "draft.s4.knowledge.mxigcp66.b57294a0",
           "parser_type": "md",
           "file_type": null,
           "config": {},
@@ -1672,8 +1672,8 @@
           },
           "metadata_extraction": {},
           "created_by": "u.edit.a",
-          "created_at": "2026-12-11T03:34:50.189Z",
-          "updated_at": "2026-12-11T03:34:50.189Z"
+          "created_at": "2026-12-11T03:54:45.393Z",
+          "updated_at": "2026-12-11T03:54:45.393Z"
         }
       }
     },
@@ -1691,20 +1691,20 @@
       }
     },
     {
-      "id": "asset.s4.connector.mxifn2yo.4eb22a89.create",
+      "id": "asset.s4.connector.mxigcp66.1ac557b7.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s4.connector.mxifn2yo.4eb22a89",
+          "id": "asset.s4.connector.mxigcp66.1ac557b7",
           "kind": "connector",
-          "name": "R105 asset.s4.connector.mxifn2yo.4eb22a89",
+          "name": "R105 asset.s4.connector.mxigcp66.1ac557b7",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:50.212Z",
-          "updated_at": "2026-12-11T03:34:50.212Z",
+          "created_at": "2026-12-11T03:54:45.413Z",
+          "updated_at": "2026-12-11T03:54:45.413Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -1717,14 +1717,14 @@
       }
     },
     {
-      "id": "asset.s4.connector.mxifn2yo.4eb22a89.grant.u.view.a.VIEW",
+      "id": "asset.s4.connector.mxigcp66.1ac557b7.grant.u.view.a.VIEW",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.db73b73d-f879-449d-853c-4f81b87788c4",
-            "assetId": "asset.s4.connector.mxifn2yo.4eb22a89",
+            "id": "perm.cb752cd8-1173-4856-96a8-feb76619f1e4",
+            "assetId": "asset.s4.connector.mxigcp66.1ac557b7",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -1732,7 +1732,7 @@
             "permission": "VIEW",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:50.221Z",
+            "grantedAt": "2026-12-11T03:54:45.421Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -1743,14 +1743,14 @@
       }
     },
     {
-      "id": "asset.s4.connector.mxifn2yo.4eb22a89.grant.u.edit.a.EDIT",
+      "id": "asset.s4.connector.mxigcp66.1ac557b7.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.c8bd2ca2-2a42-4c57-b775-1720f1ac8e1d",
-            "assetId": "asset.s4.connector.mxifn2yo.4eb22a89",
+            "id": "perm.70c84784-13a7-485c-b6f1-13c2cf842703",
+            "assetId": "asset.s4.connector.mxigcp66.1ac557b7",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -1758,7 +1758,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:50.229Z",
+            "grantedAt": "2026-12-11T03:54:45.429Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -1769,19 +1769,19 @@
       }
     },
     {
-      "id": "draft.s4.connector.mxifn2yo.91c38f1e.create",
+      "id": "draft.s4.connector.mxigcp66.48141d0d.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s4.connector.mxifn2yo.91c38f1e",
-          "asset_id": "asset.s4.connector.mxifn2yo.4eb22a89",
+          "id": "draft.s4.connector.mxigcp66.48141d0d",
+          "asset_id": "asset.s4.connector.mxigcp66.1ac557b7",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:50.243Z",
-          "updated_at": "2026-12-11T03:34:50.243Z",
+          "created_at": "2026-12-11T03:54:45.445Z",
+          "updated_at": "2026-12-11T03:54:45.445Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -1800,14 +1800,14 @@
         "status": 200,
         "body": {
           "draft": {
-            "id": "draft.s4.connector.mxifn2yo.91c38f1e",
-            "asset_id": "asset.s4.connector.mxifn2yo.4eb22a89",
+            "id": "draft.s4.connector.mxigcp66.48141d0d",
+            "asset_id": "asset.s4.connector.mxigcp66.1ac557b7",
             "base_version_id": null,
             "content_uri": null,
             "revision": 1,
             "updated_by": "u.owner.a",
-            "created_at": "2026-12-11T03:34:50.243Z",
-            "updated_at": "2026-12-11T03:34:50.243Z",
+            "created_at": "2026-12-11T03:54:45.445Z",
+            "updated_at": "2026-12-11T03:54:45.445Z",
             "content": {
               "schema": {
                 "name": "r105"
@@ -1817,7 +1817,7 @@
             "asset_type_code": null,
             "schema_version": null,
             "kind": "connector",
-            "asset_name": "R105 asset.s4.connector.mxifn2yo.4eb22a89",
+            "asset_name": "R105 asset.s4.connector.mxigcp66.1ac557b7",
             "tenant_id": "tenant-a",
             "asset_status": "draft",
             "asset_owner": "u.owner.a"
@@ -1836,8 +1836,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "svr.1796960090277.af6ae940",
-          "draft_id": "draft.s4.connector.mxifn2yo.91c38f1e",
+          "id": "svr.1796961285471.eb2eee5b",
+          "draft_id": "draft.s4.connector.mxigcp66.48141d0d",
           "draft_revision": 1,
           "studio_kind": "connector",
           "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
@@ -1861,7 +1861,7 @@
             }
           ],
           "created_by": "u.view.a",
-          "created_at": "2026-12-11T03:34:50.278Z",
+          "created_at": "2026-12-11T03:54:45.472Z",
           "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
         }
       }
@@ -1881,8 +1881,8 @@
         "body": {
           "error": {
             "code": "ASSET_PERMISSION_DENIED",
-            "message": "principal requires EDIT on asset asset.s4.connector.mxifn2yo.4eb22a89 (denied by explicit grant or insufficient permission)",
-            "decisionId": "dec_f55e6dcc-a839-4718-9ae7-877d2becd2cb"
+            "message": "principal requires EDIT on asset asset.s4.connector.mxigcp66.1ac557b7 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_d085eb4d-291b-48a8-9da5-d90e33ae124f"
           }
         }
       }
@@ -1901,19 +1901,19 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "connector.r105-conn-mxifn3jw",
-          "name": "r105-conn-mxifn3jw",
+          "id": "connector.r105-conn-mxigcprs",
+          "name": "r105-conn-mxigcprs",
           "type": "mcp",
           "endpoint": null,
           "status": "unknown",
           "last_seen": null,
-          "updated_at": "2026-12-11T03:34:50.318Z",
+          "updated_at": "2026-12-11T03:54:45.521Z",
           "database_config": {},
           "auth_type": "none",
           "secret_ref": null,
           "last_sync_at": null,
           "sync_status": "never",
-          "draft_id": "draft.s4.connector.mxifn2yo.91c38f1e",
+          "draft_id": "draft.s4.connector.mxigcp66.48141d0d",
           "tenant_id": "default",
           "description": null,
           "connector_version": "0.0.0",
@@ -1958,8 +1958,8 @@
       "id": "PDP unreachable writes no Decision",
       "result": "PASS",
       "details": {
-        "before": 521,
-        "after": 521
+        "before": 85,
+        "after": 85
       }
     },
     {
@@ -1976,83 +1976,83 @@
       "details": {
         "rows": [
           {
-            "id": "dec_9aa1ab15-1630-438d-b926-52ac73fd04a9",
+            "id": "dec_37512896-c6f2-414c-b499-24ce6380a5bb",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:asset.s4.connector.mxifn2yo.4eb22a89",
-            "event_id": "event_d4568aee-d5b0-46a8-b0cf-0ba0fc41d1a5",
+            "resource": "asset-draft:asset.s4.connector.mxigcp66.1ac557b7",
+            "event_id": "event_2c37e954-b924-4e97-a936-d46bcc15cb44",
             "outcome": "SUCCEEDED"
           },
           {
-            "id": "dec_f55e6dcc-a839-4718-9ae7-877d2becd2cb",
+            "id": "dec_d085eb4d-291b-48a8-9da5-d90e33ae124f",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:asset.s4.connector.mxifn2yo.4eb22a89",
-            "event_id": "event_bae560af-21bd-4e99-abde-e88d41688589",
+            "resource": "asset-draft:asset.s4.connector.mxigcp66.1ac557b7",
+            "event_id": "event_612c5901-19d3-4138-9390-d544c99ed3af",
             "outcome": "DENY"
           },
           {
-            "id": "dec_c4d9a442-0db7-40fe-91c0-269f7583462e",
+            "id": "dec_f98623fa-e007-4372-bca7-29e7d463673a",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:knowledge.s4.mxifn2yo.8af4f94c",
-            "event_id": "event_c08986cb-161a-46f3-8ef0-1eeebe921c6f",
+            "resource": "asset-draft:knowledge.s4.mxigcp66.df98230a",
+            "event_id": "event_3bb1065d-92f2-4773-87fe-f3fb55c872db",
             "outcome": "SUCCEEDED"
           },
           {
-            "id": "dec_b624e75b-f0f3-4ffb-911c-0e875be93e85",
+            "id": "dec_5a3e7948-ae84-4aa3-8290-47155b042d98",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:knowledge.s4.mxifn2yo.8af4f94c",
-            "event_id": "event_e81409a5-b4b9-4ac0-9fc1-5d7f26f95771",
+            "resource": "asset-draft:knowledge.s4.mxigcp66.df98230a",
+            "event_id": "event_73a61f17-864f-4d93-bba2-2c81a5fd0515",
             "outcome": "DENY"
           },
           {
-            "id": "dec_32b81f76-e222-4133-be1a-0440f5565e67",
+            "id": "dec_ddf9d3e4-b386-4b68-972e-ee3bb46412b6",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:asset.s4.ontology.mxifn2yo.d2764692",
-            "event_id": "event_10f72109-8b07-4c17-b23a-062583c46593",
+            "resource": "asset-draft:asset.s4.ontology.mxigcp66.ee307fbc",
+            "event_id": "event_27206521-1a11-4220-a325-de11bd1004fa",
             "outcome": "SUCCEEDED"
           },
           {
-            "id": "dec_d5062019-f223-477a-9eb0-a0d4e937ba07",
+            "id": "dec_8bf61f0b-d0fb-4560-a6b9-81e69bc6c0e0",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:asset.s4.ontology.mxifn2yo.d2764692",
-            "event_id": "event_f5f0d349-fd97-4d27-bbd9-5616e6012531",
+            "resource": "asset-draft:asset.s4.ontology.mxigcp66.ee307fbc",
+            "event_id": "event_1dda60d5-9a3f-4c5b-acb9-af94ef29406f",
             "outcome": "DENY"
           },
           {
-            "id": "dec_391e9b1d-64e6-4c06-9432-772d9f180e69",
+            "id": "dec_c521c408-4cde-4fb5-a775-8c832c377991",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:asset.s4.tool.mxifn2yo.7e5e1c7e",
-            "event_id": "event_4062638b-b09b-4f43-bd43-59812979ead1",
+            "resource": "asset-draft:asset.s4.tool.mxigcp66.f5fdd830",
+            "event_id": "event_7fb5160f-3e68-45fb-965b-4cf3ead54084",
             "outcome": "SUCCEEDED"
           },
           {
-            "id": "dec_b10aa38d-401a-4cdb-9351-c4a36483afd0",
+            "id": "dec_0d13cf73-3ba9-4fb9-834a-980cfce4cf48",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:asset.s4.tool.mxifn2yo.7e5e1c7e",
-            "event_id": "event_5ab37ec0-9dba-449e-bd76-0f4394ee252d",
+            "resource": "asset-draft:asset.s4.tool.mxigcp66.f5fdd830",
+            "event_id": "event_2b188e9d-9f8d-4927-bd8a-2bf59fcf8c97",
             "outcome": "DENY"
           },
           {
-            "id": "dec_ae7c3249-aeda-4803-afdc-f861b2cf0e0d",
+            "id": "dec_f5565b0b-2a97-47f3-b98b-ce2ecf5685ea",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:asset.s4.skill.mxifn2yo.145d6f73",
-            "event_id": "event_4d4a68a4-90a0-444d-90a2-ce0bf7e96e39",
+            "resource": "asset-draft:asset.s4.skill.mxigcp66.2095f465",
+            "event_id": "event_e01dd9e3-b8d6-4785-acbc-9494392f5f9f",
             "outcome": "SUCCEEDED"
           },
           {
-            "id": "dec_0ce332e3-4606-40cd-9e7d-1101bf9830b6",
+            "id": "dec_28486976-406f-4cde-ada4-cd340ba4f357",
             "decision": "PERMIT",
             "action": "ast.draft.update",
-            "resource": "asset-draft:asset.s4.skill.mxifn2yo.145d6f73",
-            "event_id": "event_b24195f3-1c23-4018-8e56-cbaaf9b64afc",
+            "resource": "asset-draft:asset.s4.skill.mxigcp66.2095f465",
+            "event_id": "event_380b1489-4ed8-4e84-a754-8a1971bc866f",
             "outcome": "DENY"
           }
         ]
@@ -2062,23 +2062,23 @@
       "id": "Studio write Decisions exist (PERMIT+DENY)",
       "result": "PASS",
       "details": {
-        "decCount": 50,
-        "decisionsBefore": 38,
-        "validationsBefore": 16
+        "decCount": 14,
+        "decisionsBefore": 2,
+        "validationsBefore": 0
       }
     }
   ],
   "ids": {
-    "asset.s4.schema.mxifn2yo.abb48856.create": {
-      "id": "asset.s4.schema.mxifn2yo.abb48856",
+    "asset.s4.schema.mxigcp66.87b72ae2.create": {
+      "id": "asset.s4.schema.mxigcp66.87b72ae2",
       "kind": "schema",
-      "name": "R105 asset.s4.schema.mxifn2yo.abb48856",
+      "name": "R105 asset.s4.schema.mxigcp66.87b72ae2",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:49.539Z",
-      "updated_at": "2026-12-11T03:34:49.539Z",
+      "created_at": "2026-12-11T03:54:44.723Z",
+      "updated_at": "2026-12-11T03:54:44.723Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2088,16 +2088,16 @@
       "canonicalKind": "schema",
       "accessSource": "OWNER"
     },
-    "asset.s4.skill.mxifn2yo.145d6f73.create": {
-      "id": "asset.s4.skill.mxifn2yo.145d6f73",
+    "asset.s4.skill.mxigcp66.2095f465.create": {
+      "id": "asset.s4.skill.mxigcp66.2095f465",
       "kind": "skill",
-      "name": "R105 asset.s4.skill.mxifn2yo.145d6f73",
+      "name": "R105 asset.s4.skill.mxigcp66.2095f465",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:49.680Z",
-      "updated_at": "2026-12-11T03:34:49.680Z",
+      "created_at": "2026-12-11T03:54:44.858Z",
+      "updated_at": "2026-12-11T03:54:44.858Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2107,16 +2107,16 @@
       "canonicalKind": "skill",
       "accessSource": "OWNER"
     },
-    "asset.s4.tool.mxifn2yo.7e5e1c7e.create": {
-      "id": "asset.s4.tool.mxifn2yo.7e5e1c7e",
+    "asset.s4.tool.mxigcp66.f5fdd830.create": {
+      "id": "asset.s4.tool.mxigcp66.f5fdd830",
       "kind": "tool",
-      "name": "R105 asset.s4.tool.mxifn2yo.7e5e1c7e",
+      "name": "R105 asset.s4.tool.mxigcp66.f5fdd830",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:49.827Z",
-      "updated_at": "2026-12-11T03:34:49.827Z",
+      "created_at": "2026-12-11T03:54:45.005Z",
+      "updated_at": "2026-12-11T03:54:45.005Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2126,16 +2126,16 @@
       "canonicalKind": "tool",
       "accessSource": "OWNER"
     },
-    "asset.s4.ontology.mxifn2yo.d2764692.create": {
-      "id": "asset.s4.ontology.mxifn2yo.d2764692",
+    "asset.s4.ontology.mxigcp66.ee307fbc.create": {
+      "id": "asset.s4.ontology.mxigcp66.ee307fbc",
       "kind": "ontology",
-      "name": "R105 asset.s4.ontology.mxifn2yo.d2764692",
+      "name": "R105 asset.s4.ontology.mxigcp66.ee307fbc",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:49.962Z",
-      "updated_at": "2026-12-11T03:34:49.962Z",
+      "created_at": "2026-12-11T03:54:45.145Z",
+      "updated_at": "2026-12-11T03:54:45.145Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2145,16 +2145,16 @@
       "canonicalKind": "ontology",
       "accessSource": "OWNER"
     },
-    "knowledge.s4.mxifn2yo.8af4f94c.create": {
-      "id": "knowledge.s4.mxifn2yo.8af4f94c",
+    "knowledge.s4.mxigcp66.df98230a.create": {
+      "id": "knowledge.s4.mxigcp66.df98230a",
       "kind": "knowledge",
-      "name": "R105 knowledge.s4.mxifn2yo.8af4f94c",
+      "name": "R105 knowledge.s4.mxigcp66.df98230a",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:50.073Z",
-      "updated_at": "2026-12-11T03:34:50.073Z",
+      "created_at": "2026-12-11T03:54:45.265Z",
+      "updated_at": "2026-12-11T03:54:45.265Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2164,16 +2164,16 @@
       "canonicalKind": "knowledge",
       "accessSource": "OWNER"
     },
-    "asset.s4.connector.mxifn2yo.4eb22a89.create": {
-      "id": "asset.s4.connector.mxifn2yo.4eb22a89",
+    "asset.s4.connector.mxigcp66.1ac557b7.create": {
+      "id": "asset.s4.connector.mxigcp66.1ac557b7",
       "kind": "connector",
-      "name": "R105 asset.s4.connector.mxifn2yo.4eb22a89",
+      "name": "R105 asset.s4.connector.mxigcp66.1ac557b7",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:50.212Z",
-      "updated_at": "2026-12-11T03:34:50.212Z",
+      "created_at": "2026-12-11T03:54:45.413Z",
+      "updated_at": "2026-12-11T03:54:45.413Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2185,5 +2185,5 @@
     }
   },
   "runId": "m1-full-run",
-  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+  "envCommit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a"
 }

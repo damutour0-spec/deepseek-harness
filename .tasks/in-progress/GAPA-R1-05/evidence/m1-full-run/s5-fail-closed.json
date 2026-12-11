@@ -1,26 +1,26 @@
 {
   "name": "s5-fail-closed",
-  "startedAt": "2026-12-11T03:34:50.341Z",
-  "finishedAt": "2026-12-11T03:34:50.384Z",
+  "startedAt": "2026-12-11T03:54:45.547Z",
+  "finishedAt": "2026-12-11T03:54:45.598Z",
   "pass": 10,
   "fail": 0,
   "notRun": 0,
   "checks": [
     {
-      "id": "asset.s5.mxifn3l1.101a45e0.create",
+      "id": "asset.s5.mxigcpt7.abaa486e.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s5.mxifn3l1.101a45e0",
+          "id": "asset.s5.mxigcpt7.abaa486e",
           "kind": "skill",
-          "name": "R105 asset.s5.mxifn3l1.101a45e0",
+          "name": "R105 asset.s5.mxigcpt7.abaa486e",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:50.344Z",
-          "updated_at": "2026-12-11T03:34:50.344Z",
+          "created_at": "2026-12-11T03:54:45.551Z",
+          "updated_at": "2026-12-11T03:54:45.551Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -33,14 +33,14 @@
       }
     },
     {
-      "id": "asset.s5.mxifn3l1.101a45e0.grant.u.view.a.VIEW",
+      "id": "asset.s5.mxigcpt7.abaa486e.grant.u.view.a.VIEW",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.ce27a68c-b093-4453-b038-dbfb051a24fa",
-            "assetId": "asset.s5.mxifn3l1.101a45e0",
+            "id": "perm.c8777796-6cd7-4cd2-b855-14b59e04d84c",
+            "assetId": "asset.s5.mxigcpt7.abaa486e",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -48,7 +48,7 @@
             "permission": "VIEW",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:50.351Z",
+            "grantedAt": "2026-12-11T03:54:45.560Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -67,8 +67,8 @@
           "error": {
             "code": "ASSET_OWNER_FORBIDDEN",
             "message": "only an administrator may assign another owner",
-            "requestId": "a824cca5-cf05-4bc4-b0fd-4e3908741007",
-            "decisionId": "dec_local_1a776c00e60100f6d7328224"
+            "requestId": "65a12bc8-d611-4ba9-8379-f9956dde8e1c",
+            "decisionId": "dec_local_0ab7dd1833dc5ab9fbbc76e1"
           }
         }
       }
@@ -82,7 +82,7 @@
           "error": {
             "code": "ACTION_NOT_REGISTERED",
             "message": "action is not registered in the canonical action registry",
-            "requestId": "60644409-6382-4f68-a46c-e330b15c9ccb",
+            "requestId": "0d661278-8e87-4cd1-a7fc-d40a737c1dc7",
             "actionRegistry": {
               "state": "unregistered",
               "aliasVersion": "aliases-v2",
@@ -101,7 +101,7 @@
           "error": {
             "code": "ACTION_DENIED",
             "message": "the authorization decision denied this action",
-            "decisionId": "dec_495b81a5-1b4e-499e-a43b-8760bbdb7673"
+            "decisionId": "dec_596182cd-5e0b-4bfa-bc6b-02d635b7bcb6"
           }
         }
       }
@@ -139,8 +139,8 @@
       "id": "PDP unavailable writes no Decision",
       "result": "PASS",
       "details": {
-        "before": 522,
-        "after": 522
+        "before": 86,
+        "after": 86
       }
     },
     {
@@ -155,16 +155,16 @@
     }
   ],
   "ids": {
-    "asset.s5.mxifn3l1.101a45e0.create": {
-      "id": "asset.s5.mxifn3l1.101a45e0",
+    "asset.s5.mxigcpt7.abaa486e.create": {
+      "id": "asset.s5.mxigcpt7.abaa486e",
       "kind": "skill",
-      "name": "R105 asset.s5.mxifn3l1.101a45e0",
+      "name": "R105 asset.s5.mxigcpt7.abaa486e",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:50.344Z",
-      "updated_at": "2026-12-11T03:34:50.344Z",
+      "created_at": "2026-12-11T03:54:45.551Z",
+      "updated_at": "2026-12-11T03:54:45.551Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -174,8 +174,8 @@
       "canonicalKind": "skill",
       "accessSource": "OWNER"
     },
-    "s5.denyDecision": "dec_495b81a5-1b4e-499e-a43b-8760bbdb7673"
+    "s5.denyDecision": "dec_596182cd-5e0b-4bfa-bc6b-02d635b7bcb6"
   },
   "runId": "m1-full-run",
-  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+  "envCommit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a"
 }

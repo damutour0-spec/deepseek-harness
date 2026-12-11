@@ -1,6 +1,46 @@
-﻿=== git status --short ===
-?? .tasks/in-progress/GAPA-R1-05/
-?? governance/storage/
+=== HEAD ===
+f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a
+
+=== git status --short (task area / untracked root) ===
+M  .tasks/in-progress/GAPA-R1-05/delivery.md
+M  .tasks/in-progress/GAPA-R1-05/evidence/git-check.txt
+M  .tasks/in-progress/GAPA-R1-05/evidence/lab-env.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/pdp-down-scope-probe.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/run-summary.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/s1-same-tenant.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/s2-cross-tenant.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/s3-share-grant.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/s4-six-studio.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/s5-fail-closed.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/s6-sec-approval.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/s7-negative-side-effects.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-full-run/s8-evidence-index.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/m1-inputs.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/gap-probes.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/run-metadata.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/run-summary.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/s1-same-tenant.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/s2-cross-tenant.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/s3-share-grant.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/s4-six-studio.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/s5-fail-closed.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/s6-sec-approval.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/s7-negative-side-effects.json
+A  .tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/s8-evidence-index.json
+M  .tasks/in-progress/GAPA-R1-05/evidence/run-metadata.json
+M  .tasks/in-progress/GAPA-R1-05/lab/README.md
+A  .tasks/in-progress/GAPA-R1-05/lab/health-probe.mjs
+A  .tasks/in-progress/GAPA-R1-05/lab/pdp-down-probe.mjs
+M  .tasks/in-progress/GAPA-R1-05/lab/scenarios.mjs
+M  .tasks/in-progress/GAPA-R1-05/lab/start-gov.mjs
+M  .tasks/in-progress/GAPA-R1-05/lab/start-lab.ps1
+M  .tasks/in-progress/GAPA-R1-05/m1-joint-gate.md
+A  .tasks/in-progress/GAPA-R1-05/qa-independent-witness-report.md
 ?? package-lock.json
-=== git diff --check ===
+
+=== git diff --check (working tree) ===
 exit=0
+
+
+=== non-task product/migration changes ===
+?? governance/storage/

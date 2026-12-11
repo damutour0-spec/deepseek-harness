@@ -1,9 +1,10 @@
 {
   "task": "GAPA-R1-05",
   "date": "2026-12-11",
-  "commit": "8c6eac4cf89e920d83a81682480b3ce223364823",
+  "productBaselineCommit": "8c6eac4cf89e920d83a81682480b3ce223364823",
+  "validatedHead": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a",
+  "productDiffFromBaseline": "empty (8c6eac4..f9b2881 touches only .tasks/in-progress/GAPA-R1-05)",
   "branch": "damutour0-spec/r1-05-m1-gate",
-  "baseCommit": "8c6eac4cf89e920d83a81682480b3ce223364823",
   "host": "Windows / DSH workspace",
   "node": "v24.19.0",
   "governance": {
@@ -11,7 +12,7 @@
     "port": 18085,
     "baseUrl": "https://127.0.0.1:18085",
     "authDisabled": false,
-    "jwt": "random LAB-only HMAC secret, real verifyToken middleware",
+    "jwt": "random LAB-only HMAC secret, real verifyToken middleware; runtime secret not committed",
     "tls": "LAB self-signed CA + server cert",
     "mtls": "sec-client cert -> SERVICE_PRINCIPALS fingerprint -> serviceId=sec",
     "pepMode": "shadow",
@@ -23,7 +24,8 @@
     "container": "r105-lab-pg",
     "port": 15450,
     "database": "mfg_r105",
-    "migrations": "72 applied via governance/scripts/migrate-up.mjs"
+    "migrations": "72 applied via governance/scripts/migrate-up.mjs",
+    "state": "fresh empty database for the corrected run"
   },
   "isolation": {
     "avoidedPorts": [15432, 15433, 15439, 15446, 3000, 5432, 4222, 13000, 13001],
@@ -38,6 +40,19 @@
     "dbRows": 851,
     "policyVersion": "pol_14be6d2d3ab58c2e",
     "policyDigest": "sha256:14be6d2d3ab58c2eb803b30ec79707d3193213a57873894d0a7c2c85832b990b"
+  },
+  "decisions": {
+    "runScoped": { "permit": 92, "deny": 60, "total": 152 },
+    "enforcedTrue": { "permit": 92, "deny": 2 },
+    "shadowRoutePep": { "deny": 58, "note": "includes sec.approval.request/decide/withdraw PDP_STRICTER for sec/mkt-grant-approver" },
+    "fullTableAtRunEnd": { "permit": 92, "deny": 60, "total": 152, "note": "fresh DB; the earlier committed 347/241 was a reused-LAB full-table cumulative including 436 pre-run decisions" }
+  },
+  "pdpDownScope": {
+    "pdpWiredDraftList": 503,
+    "pdpWiredStudioWrite": 503,
+    "assetDetailNotPdpWired": 200,
+    "decisionDelta": 0,
+    "probe": "evidence/m1-full-run/pdp-down-scope-probe.json"
   },
   "contractsDoc": {
     "path": "docs/architecture/03-cross-domain-contracts.md",
@@ -58,7 +73,14 @@
     "checks": 250,
     "pass": 245,
     "fail": 1,
-    "notRun": 4
+    "notRun": 4,
+    "notRunReason": "fixed fixtures only exist for Tool/Skill drafts"
+  },
+  "independentQa": {
+    "verdict": "CONDITIONAL PASS (evidence quality); M1 BLOCKED",
+    "report": ".tasks/in-progress/GAPA-R1-05/qa-independent-witness-report.md",
+    "evidence": ".tasks/in-progress/GAPA-R1-05/evidence/qa-independent-run/",
+    "wslRawLogsCommitted": false
   },
   "productionAdmission": "NOT ADMITTED"
 }

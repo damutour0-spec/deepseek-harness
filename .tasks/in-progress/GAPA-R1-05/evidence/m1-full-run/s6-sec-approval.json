@@ -1,26 +1,26 @@
 {
   "name": "s6-sec-approval",
-  "startedAt": "2026-12-11T03:34:50.385Z",
-  "finishedAt": "2026-12-11T03:34:51.532Z",
+  "startedAt": "2026-12-11T03:54:45.599Z",
+  "finishedAt": "2026-12-11T03:54:46.908Z",
   "pass": 101,
   "fail": 0,
   "notRun": 0,
   "checks": [
     {
-      "id": "asset.s6.mxifn3m9.a03f0f51.create",
+      "id": "asset.s6.mxigcpun.740720aa.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s6.mxifn3m9.a03f0f51",
+          "id": "asset.s6.mxigcpun.740720aa",
           "kind": "skill",
-          "name": "R105 asset.s6.mxifn3m9.a03f0f51",
+          "name": "R105 asset.s6.mxigcpun.740720aa",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:50.388Z",
-          "updated_at": "2026-12-11T03:34:50.388Z",
+          "created_at": "2026-12-11T03:54:45.602Z",
+          "updated_at": "2026-12-11T03:54:45.602Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -33,14 +33,14 @@
       }
     },
     {
-      "id": "asset.s6.mxifn3m9.a03f0f51.grant.u.maintain.a.MAINTAIN",
+      "id": "asset.s6.mxigcpun.740720aa.grant.u.maintain.a.MAINTAIN",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.1602c5f6-f1f4-43eb-8296-e82f5c2dcdb8",
-            "assetId": "asset.s6.mxifn3m9.a03f0f51",
+            "id": "perm.2f1becb8-5348-4af2-86d5-fc0d1b7a26f8",
+            "assetId": "asset.s6.mxigcpun.740720aa",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -48,7 +48,7 @@
             "permission": "MAINTAIN",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:50.395Z",
+            "grantedAt": "2026-12-11T03:54:45.610Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -59,13 +59,13 @@
       }
     },
     {
-      "id": "freeze.asset.s6.mxifn3m9.a03f0f51@1.0.0",
+      "id": "freeze.asset.s6.mxigcpun.740720aa@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
-          "asset_id": "asset.s6.mxifn3m9.a03f0f51",
+          "id": "asset.s6.mxigcpun.740720aa@1.0.0",
+          "asset_id": "asset.s6.mxigcpun.740720aa",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "schema": {
@@ -75,7 +75,7 @@
           "acl": {},
           "eval_status": "unevaluated",
           "created_by": "u.maintain.a",
-          "created_at": "2026-12-11T03:34:50.408Z",
+          "created_at": "2026-12-11T03:54:45.625Z",
           "source": {
             "origin": "r105-lab"
           },
@@ -100,14 +100,14 @@
       }
     },
     {
-      "id": "eval.asset.s6.mxifn3m9.a03f0f51@1.0.0",
+      "id": "eval.asset.s6.mxigcpun.740720aa@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "aer.1796960090432",
+          "id": "aer.1796961285653",
           "tenant_id": "tenant-a",
-          "asset_version_id": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+          "asset_version_id": "asset.s6.mxigcpun.740720aa@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "dataset_version": "ds.r105",
           "gate_version": "gate.r105",
@@ -148,19 +148,19 @@
             }
           ],
           "created_by": "u.maintain.a",
-          "created_at": "2026-12-11T03:34:50.432Z",
-          "finished_at": "2026-12-11T03:34:50.432Z"
+          "created_at": "2026-12-11T03:54:45.653Z",
+          "finished_at": "2026-12-11T03:54:45.653Z"
         }
       }
     },
     {
-      "id": "lifecycle.asset.s6.mxifn3m9.a03f0f51@1.0.0.EVALUATED",
+      "id": "lifecycle.asset.s6.mxigcpun.740720aa@1.0.0.EVALUATED",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "versionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
-          "assetId": "asset.s6.mxifn3m9.a03f0f51",
+          "versionId": "asset.s6.mxigcpun.740720aa@1.0.0",
+          "assetId": "asset.s6.mxigcpun.740720aa",
           "version": "1.0.0",
           "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "typeSchemaVersion": null,
@@ -183,14 +183,14 @@
             "evalStatus": "passed"
           },
           "lifecycleRevision": 3,
-          "lifecycleStateAt": "2026-12-11T03:34:50.436Z",
+          "lifecycleStateAt": "2026-12-11T03:54:45.658Z",
           "events": [
             {
-              "eventId": "ale.0b9f0e4f-aabe-465d-a548-3d34f7790528",
+              "eventId": "ale.2cba2891-fa93-4da1-a6b1-66963f754311",
               "eventType": "ASSET_VERSION_FROZEN",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": null,
               "toState": "FROZEN",
               "actorType": "human",
@@ -198,15 +198,15 @@
               "reason": "asset version frozen via existing freeze route",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "occurredAt": "2026-12-11T03:34:50.416Z"
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:54:45.634Z"
             },
             {
-              "eventId": "ale.f03a7df4-44fc-4e69-a56d-acb5e9242702",
+              "eventId": "ale.074c32ab-d04d-4c7f-b98b-f8917014486e",
               "eventType": "ASSET_VERSION_EVALUATED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "FROZEN",
               "toState": "EVALUATED",
               "actorType": "human",
@@ -214,8 +214,8 @@
               "reason": "typed evaluation passed and bound to the frozen content digest",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960090432",
-              "occurredAt": "2026-12-11T03:34:50.436Z"
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796961285653",
+              "occurredAt": "2026-12-11T03:54:45.658Z"
             }
           ],
           "idempotentReplay": true
@@ -228,14 +228,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+          "approvalId": "apr.mxigcpx6.3149c59070284dcb",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "payloadHashExpected": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "expiresAt": "2026-12-12T03:34:50.458Z",
-          "createdAt": "2026-12-11T03:34:50.458Z"
+          "payloadHash": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "payloadHashExpected": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "expiresAt": "2026-12-12T03:54:45.690Z",
+          "createdAt": "2026-12-11T03:54:45.690Z"
         }
       }
     },
@@ -245,10 +245,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+          "approvalId": "apr.mxigcpx6.3149c59070284dcb",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.482Z",
+          "decidedAt": "2026-12-11T03:54:45.720Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -258,7 +258,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3o0.0qvujk",
+            "subjectRef": "agr.r105.mxigcpwo.92h6wl",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -271,10 +271,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+          "approvalId": "apr.mxigcpx6.3149c59070284dcb",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.509Z",
+          "decidedAt": "2026-12-11T03:54:45.754Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -283,7 +283,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3o0.0qvujk",
+            "subjectRef": "agr.r105.mxigcpwo.92h6wl",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -296,8 +296,8 @@
       "details": {
         "status": 200,
         "body": {
-          "versionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
-          "assetId": "asset.s6.mxifn3m9.a03f0f51",
+          "versionId": "asset.s6.mxigcpun.740720aa@1.0.0",
+          "assetId": "asset.s6.mxigcpun.740720aa",
           "version": "1.0.0",
           "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "typeSchemaVersion": null,
@@ -311,7 +311,7 @@
             "DEPRECATED"
           ],
           "terminal": false,
-          "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+          "approvalId": "apr.mxigcpx6.3149c59070284dcb",
           "legacy": {
             "versionStatus": "ACTIVE",
             "definitionStatus": "draft",
@@ -319,14 +319,14 @@
             "evalStatus": "passed"
           },
           "lifecycleRevision": 4,
-          "lifecycleStateAt": "2026-12-11T03:34:50.526Z",
+          "lifecycleStateAt": "2026-12-11T03:54:45.774Z",
           "events": [
             {
-              "eventId": "ale.0b9f0e4f-aabe-465d-a548-3d34f7790528",
+              "eventId": "ale.2cba2891-fa93-4da1-a6b1-66963f754311",
               "eventType": "ASSET_VERSION_FROZEN",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": null,
               "toState": "FROZEN",
               "actorType": "human",
@@ -334,15 +334,15 @@
               "reason": "asset version frozen via existing freeze route",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "occurredAt": "2026-12-11T03:34:50.416Z"
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:54:45.634Z"
             },
             {
-              "eventId": "ale.f03a7df4-44fc-4e69-a56d-acb5e9242702",
+              "eventId": "ale.074c32ab-d04d-4c7f-b98b-f8917014486e",
               "eventType": "ASSET_VERSION_EVALUATED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "FROZEN",
               "toState": "EVALUATED",
               "actorType": "human",
@@ -350,24 +350,24 @@
               "reason": "typed evaluation passed and bound to the frozen content digest",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960090432",
-              "occurredAt": "2026-12-11T03:34:50.436Z"
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796961285653",
+              "occurredAt": "2026-12-11T03:54:45.658Z"
             },
             {
-              "eventId": "ale.c2e7e2c0-c356-44c9-9bf7-3846fde786a7",
+              "eventId": "ale.acd876ad-352c-4390-8554-fe159a9c6955",
               "eventType": "ASSET_VERSION_APPROVED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "EVALUATED",
               "toState": "APPROVED",
               "actorType": "human",
               "actor": "u.maintain.a",
               "reason": null,
-              "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+              "approvalId": "apr.mxigcpx6.3149c59070284dcb",
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:EVALUATED->APPROVED",
-              "occurredAt": "2026-12-11T03:34:50.526Z"
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:EVALUATED->APPROVED",
+              "occurredAt": "2026-12-11T03:54:45.774Z"
             }
           ],
           "idempotentReplay": false
@@ -379,7 +379,7 @@
       "result": "PASS",
       "details": {
         "status": "CONSUMED",
-        "target": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+        "target": "asset.s6.mxigcpun.740720aa@1.0.0",
         "digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
         "action": "ast.version.approve"
       }
@@ -389,35 +389,35 @@
       "result": "PASS",
       "details": {
         "lifecycle_state": "APPROVED",
-        "approval_id": "apr.mxifn3oa.e391c2208b6141a8"
+        "approval_id": "apr.mxigcpx6.3149c59070284dcb"
       }
     },
     {
       "id": "APPROVED lifecycle event bound to approval+digest",
       "result": "PASS",
       "details": {
-        "event_id": "ale.c2e7e2c0-c356-44c9-9bf7-3846fde786a7",
-        "idempotency_key": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:EVALUATED->APPROVED",
+        "event_id": "ale.acd876ad-352c-4390-8554-fe159a9c6955",
+        "idempotency_key": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:EVALUATED->APPROVED",
         "tenant_id": "tenant-a",
-        "asset_id": "asset.s6.mxifn3m9.a03f0f51",
-        "asset_version_id": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+        "asset_id": "asset.s6.mxigcpun.740720aa",
+        "asset_version_id": "asset.s6.mxigcpun.740720aa@1.0.0",
         "event_type": "ASSET_VERSION_APPROVED",
         "from_state": "EVALUATED",
         "to_state": "APPROVED",
         "actor_type": "human",
         "actor": "u.maintain.a",
         "reason": null,
-        "approval_id": "apr.mxifn3oa.e391c2208b6141a8",
+        "approval_id": "apr.mxigcpx6.3149c59070284dcb",
         "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-        "occurred_at": "2026-12-11T03:34:50.526Z",
-        "created_at": "2026-12-11T03:34:50.522Z"
+        "occurred_at": "2026-12-11T03:54:45.774Z",
+        "created_at": "2026-12-11T03:54:45.767Z"
       }
     },
     {
       "id": "allow audit APPROVAL_CONSUMED present",
       "result": "PASS",
       "details": {
-        "consumedAudit": 9
+        "consumedAudit": 1
       }
     },
     {
@@ -438,8 +438,8 @@
       "details": {
         "status": 200,
         "body": {
-          "versionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
-          "assetId": "asset.s6.mxifn3m9.a03f0f51",
+          "versionId": "asset.s6.mxigcpun.740720aa@1.0.0",
+          "assetId": "asset.s6.mxigcpun.740720aa",
           "version": "1.0.0",
           "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "typeSchemaVersion": null,
@@ -453,7 +453,7 @@
             "DEPRECATED"
           ],
           "terminal": false,
-          "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+          "approvalId": "apr.mxigcpx6.3149c59070284dcb",
           "legacy": {
             "versionStatus": "ACTIVE",
             "definitionStatus": "draft",
@@ -461,14 +461,14 @@
             "evalStatus": "passed"
           },
           "lifecycleRevision": 4,
-          "lifecycleStateAt": "2026-12-11T03:34:50.526Z",
+          "lifecycleStateAt": "2026-12-11T03:54:45.774Z",
           "events": [
             {
-              "eventId": "ale.0b9f0e4f-aabe-465d-a548-3d34f7790528",
+              "eventId": "ale.2cba2891-fa93-4da1-a6b1-66963f754311",
               "eventType": "ASSET_VERSION_FROZEN",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": null,
               "toState": "FROZEN",
               "actorType": "human",
@@ -476,15 +476,15 @@
               "reason": "asset version frozen via existing freeze route",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "occurredAt": "2026-12-11T03:34:50.416Z"
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:54:45.634Z"
             },
             {
-              "eventId": "ale.f03a7df4-44fc-4e69-a56d-acb5e9242702",
+              "eventId": "ale.074c32ab-d04d-4c7f-b98b-f8917014486e",
               "eventType": "ASSET_VERSION_EVALUATED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "FROZEN",
               "toState": "EVALUATED",
               "actorType": "human",
@@ -492,24 +492,24 @@
               "reason": "typed evaluation passed and bound to the frozen content digest",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960090432",
-              "occurredAt": "2026-12-11T03:34:50.436Z"
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796961285653",
+              "occurredAt": "2026-12-11T03:54:45.658Z"
             },
             {
-              "eventId": "ale.c2e7e2c0-c356-44c9-9bf7-3846fde786a7",
+              "eventId": "ale.acd876ad-352c-4390-8554-fe159a9c6955",
               "eventType": "ASSET_VERSION_APPROVED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "EVALUATED",
               "toState": "APPROVED",
               "actorType": "human",
               "actor": "u.maintain.a",
               "reason": null,
-              "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+              "approvalId": "apr.mxigcpx6.3149c59070284dcb",
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:EVALUATED->APPROVED",
-              "occurredAt": "2026-12-11T03:34:50.526Z"
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:EVALUATED->APPROVED",
+              "occurredAt": "2026-12-11T03:54:45.774Z"
             }
           ],
           "idempotentReplay": true
@@ -525,13 +525,13 @@
       }
     },
     {
-      "id": "lifecycle.asset.s6.mxifn3m9.a03f0f51@1.0.0.EVALUATED",
+      "id": "lifecycle.asset.s6.mxigcpun.740720aa@1.0.0.EVALUATED",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "versionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
-          "assetId": "asset.s6.mxifn3m9.a03f0f51",
+          "versionId": "asset.s6.mxigcpun.740720aa@1.0.0",
+          "assetId": "asset.s6.mxigcpun.740720aa",
           "version": "1.0.0",
           "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "typeSchemaVersion": null,
@@ -546,7 +546,7 @@
             "DEPRECATED"
           ],
           "terminal": false,
-          "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+          "approvalId": "apr.mxigcpx6.3149c59070284dcb",
           "legacy": {
             "versionStatus": "ACTIVE",
             "definitionStatus": "draft",
@@ -554,14 +554,14 @@
             "evalStatus": "passed"
           },
           "lifecycleRevision": 5,
-          "lifecycleStateAt": "2026-12-11T03:34:50.555Z",
+          "lifecycleStateAt": "2026-12-11T03:54:45.808Z",
           "events": [
             {
-              "eventId": "ale.0b9f0e4f-aabe-465d-a548-3d34f7790528",
+              "eventId": "ale.2cba2891-fa93-4da1-a6b1-66963f754311",
               "eventType": "ASSET_VERSION_FROZEN",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": null,
               "toState": "FROZEN",
               "actorType": "human",
@@ -569,15 +569,15 @@
               "reason": "asset version frozen via existing freeze route",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "occurredAt": "2026-12-11T03:34:50.416Z"
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:54:45.634Z"
             },
             {
-              "eventId": "ale.f03a7df4-44fc-4e69-a56d-acb5e9242702",
+              "eventId": "ale.074c32ab-d04d-4c7f-b98b-f8917014486e",
               "eventType": "ASSET_VERSION_EVALUATED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "FROZEN",
               "toState": "EVALUATED",
               "actorType": "human",
@@ -585,31 +585,31 @@
               "reason": "typed evaluation passed and bound to the frozen content digest",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960090432",
-              "occurredAt": "2026-12-11T03:34:50.436Z"
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796961285653",
+              "occurredAt": "2026-12-11T03:54:45.658Z"
             },
             {
-              "eventId": "ale.c2e7e2c0-c356-44c9-9bf7-3846fde786a7",
+              "eventId": "ale.acd876ad-352c-4390-8554-fe159a9c6955",
               "eventType": "ASSET_VERSION_APPROVED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "EVALUATED",
               "toState": "APPROVED",
               "actorType": "human",
               "actor": "u.maintain.a",
               "reason": null,
-              "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+              "approvalId": "apr.mxigcpx6.3149c59070284dcb",
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:EVALUATED->APPROVED",
-              "occurredAt": "2026-12-11T03:34:50.526Z"
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:EVALUATED->APPROVED",
+              "occurredAt": "2026-12-11T03:54:45.774Z"
             },
             {
-              "eventId": "ale.306b3eca-d32e-4c61-8d82-8400a4dea914",
+              "eventId": "ale.d5ea23b1-3615-44b8-8305-28ffd0891c3e",
               "eventType": "ASSET_VERSION_EVALUATED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "APPROVED",
               "toState": "EVALUATED",
               "actorType": "human",
@@ -617,8 +617,8 @@
               "reason": "r105 reopen",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:APPROVED->EVALUATED:rev:4",
-              "occurredAt": "2026-12-11T03:34:50.555Z"
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:APPROVED->EVALUATED:rev:4",
+              "occurredAt": "2026-12-11T03:54:45.808Z"
             }
           ],
           "idempotentReplay": false
@@ -634,7 +634,7 @@
           "error": {
             "code": "ASSET_APPROVAL_ID_REQUIRED",
             "message": "APPROVED requires the SEC approvalId bound to this version",
-            "requestId": "f0ee344f-0d2b-4999-a1fe-be63cabb8ce5",
+            "requestId": "13804f9d-70b8-4b81-b119-0b0cb1f83f51",
             "details": {
               "field": "approvalId"
             }
@@ -651,8 +651,8 @@
           "error": {
             "code": "APPROVAL_NOT_FOUND",
             "message": "approval not found",
-            "requestId": "36bc6e67-9a24-4f40-9f40-f4a765dfc52e",
-            "decisionId": "dec_local_01e1449106b7225f25ab0a9f"
+            "requestId": "8fa5c20d-679a-45a2-940b-385cba21fe47",
+            "decisionId": "dec_local_580120b51473eb1243a2bb98"
           }
         }
       }
@@ -671,14 +671,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn3rq.81ce3fd0ad0443e2",
+          "approvalId": "apr.mxigcq1b.b4fe80f998524684",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:a26046613914d3b428924ec309993e199736b37945f393a95a457aa7c527820f",
-          "payloadHashExpected": "sha256:a26046613914d3b428924ec309993e199736b37945f393a95a457aa7c527820f",
-          "expiresAt": "2026-12-12T03:34:50.582Z",
-          "createdAt": "2026-12-11T03:34:50.582Z"
+          "payloadHash": "sha256:f4b3897087437bd7b1722bd8eeaa6814191860881af8adebf27be11e4f136da7",
+          "payloadHashExpected": "sha256:f4b3897087437bd7b1722bd8eeaa6814191860881af8adebf27be11e4f136da7",
+          "expiresAt": "2026-12-12T03:54:45.839Z",
+          "createdAt": "2026-12-11T03:54:45.839Z"
         }
       }
     },
@@ -688,10 +688,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3rq.81ce3fd0ad0443e2",
+          "approvalId": "apr.mxigcq1b.b4fe80f998524684",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.607Z",
+          "decidedAt": "2026-12-11T03:54:45.863Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -701,7 +701,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3rk.xrdqsw",
+            "subjectRef": "agr.r105.mxigcq14.fexman",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -714,10 +714,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3rq.81ce3fd0ad0443e2",
+          "approvalId": "apr.mxigcq1b.b4fe80f998524684",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.634Z",
+          "decidedAt": "2026-12-11T03:54:45.895Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -726,7 +726,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3rk.xrdqsw",
+            "subjectRef": "agr.r105.mxigcq14.fexman",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -742,8 +742,8 @@
           "error": {
             "code": "APPROVAL_DIGEST_MISMATCH",
             "message": "approval digest does not match this release",
-            "requestId": "4c39b343-78b9-461b-8d41-f8cd52036584",
-            "decisionId": "dec_local_8d0df1ea6d6f9d9b6aeec6dd"
+            "requestId": "4edfbf1a-f54c-43fe-ad75-4b014acc1563",
+            "decisionId": "dec_local_f8a448f3d5d9447e21013a21"
           }
         }
       }
@@ -778,14 +778,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn3tz.0046a7143c0b4a04",
+          "approvalId": "apr.mxigcq3r.5a62382c406145d8",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:ab1dab3442ac6e9fb3310cc3e4f57fe82a5ed026a2f3cd1cbe2b40aa0b826d3c",
-          "payloadHashExpected": "sha256:ab1dab3442ac6e9fb3310cc3e4f57fe82a5ed026a2f3cd1cbe2b40aa0b826d3c",
-          "expiresAt": "2026-12-12T03:34:50.663Z",
-          "createdAt": "2026-12-11T03:34:50.663Z"
+          "payloadHash": "sha256:e037f723e17428f88a71c2260a136360fc91813a2db6495c59c2b552a23bf3f5",
+          "payloadHashExpected": "sha256:e037f723e17428f88a71c2260a136360fc91813a2db6495c59c2b552a23bf3f5",
+          "expiresAt": "2026-12-12T03:54:45.926Z",
+          "createdAt": "2026-12-11T03:54:45.926Z"
         }
       }
     },
@@ -795,10 +795,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3tz.0046a7143c0b4a04",
+          "approvalId": "apr.mxigcq3r.5a62382c406145d8",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.684Z",
+          "decidedAt": "2026-12-11T03:54:45.956Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -808,7 +808,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3tt.bbfd2q",
+            "subjectRef": "agr.r105.mxigcq3k.hozprs",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -821,10 +821,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3tz.0046a7143c0b4a04",
+          "approvalId": "apr.mxigcq3r.5a62382c406145d8",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.710Z",
+          "decidedAt": "2026-12-11T03:54:45.988Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -833,7 +833,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3tt.bbfd2q",
+            "subjectRef": "agr.r105.mxigcq3k.hozprs",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -849,8 +849,8 @@
           "error": {
             "code": "APPROVAL_ACTION_MISMATCH",
             "message": "approval action does not match this release",
-            "requestId": "b3f59e8b-dc1b-4020-b901-58473c5ae405",
-            "decisionId": "dec_local_18a5ea51408b935435188ec2"
+            "requestId": "cc178826-5cdc-4868-b634-632fd77f6f7e",
+            "decisionId": "dec_local_b2180dfa2a09a592f3f346ed"
           }
         }
       }
@@ -885,14 +885,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn3w5.5610fd79280e426b",
+          "approvalId": "apr.mxigcq6e.9b51b621473c4d05",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:82cb2cc238f8d6b0671dabc3f878c4a9be9ddeae3220526e33bdcb0615f23f18",
-          "payloadHashExpected": "sha256:82cb2cc238f8d6b0671dabc3f878c4a9be9ddeae3220526e33bdcb0615f23f18",
-          "expiresAt": "2026-12-12T03:34:50.741Z",
-          "createdAt": "2026-12-11T03:34:50.741Z"
+          "payloadHash": "sha256:0ee5afeee2ab7c6b31b0711fcabfbce5a620bee2de80ddb947fbc38f10990cf5",
+          "payloadHashExpected": "sha256:0ee5afeee2ab7c6b31b0711fcabfbce5a620bee2de80ddb947fbc38f10990cf5",
+          "expiresAt": "2026-12-12T03:54:46.022Z",
+          "createdAt": "2026-12-11T03:54:46.022Z"
         }
       }
     },
@@ -902,10 +902,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3w5.5610fd79280e426b",
+          "approvalId": "apr.mxigcq6e.9b51b621473c4d05",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.763Z",
+          "decidedAt": "2026-12-11T03:54:46.047Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -915,7 +915,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3vx.f959v1",
+            "subjectRef": "agr.r105.mxigcq66.2mmipw",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -928,10 +928,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3w5.5610fd79280e426b",
+          "approvalId": "apr.mxigcq6e.9b51b621473c4d05",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.796Z",
+          "decidedAt": "2026-12-11T03:54:46.077Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -940,7 +940,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3vx.f959v1",
+            "subjectRef": "agr.r105.mxigcq66.2mmipw",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -956,8 +956,8 @@
           "error": {
             "code": "APPROVAL_RESOURCE_MISMATCH",
             "message": "approval resource does not match this release",
-            "requestId": "ee8334e7-7812-4faf-910a-969731ddcbc1",
-            "decisionId": "dec_local_5eb13754cce5e94255382f0a"
+            "requestId": "4f19d919-babd-4e39-8623-d866abdea2ac",
+            "decisionId": "dec_local_5760985e62b97c9be4ae3647"
           }
         }
       }
@@ -987,20 +987,20 @@
       }
     },
     {
-      "id": "asset.s6.other.mxifn3ya.d58136b4.create",
+      "id": "asset.s6.other.mxigcq8p.8e62f7cf.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s6.other.mxifn3ya.d58136b4",
+          "id": "asset.s6.other.mxigcq8p.8e62f7cf",
           "kind": "skill",
-          "name": "R105 asset.s6.other.mxifn3ya.d58136b4",
+          "name": "R105 asset.s6.other.mxigcq8p.8e62f7cf",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:50.821Z",
-          "updated_at": "2026-12-11T03:34:50.821Z",
+          "created_at": "2026-12-11T03:54:46.109Z",
+          "updated_at": "2026-12-11T03:54:46.109Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -1013,13 +1013,13 @@
       }
     },
     {
-      "id": "freeze.asset.s6.other.mxifn3ya.d58136b4@1.0.0",
+      "id": "freeze.asset.s6.other.mxigcq8p.8e62f7cf@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s6.other.mxifn3ya.d58136b4@1.0.0",
-          "asset_id": "asset.s6.other.mxifn3ya.d58136b4",
+          "id": "asset.s6.other.mxigcq8p.8e62f7cf@1.0.0",
+          "asset_id": "asset.s6.other.mxigcq8p.8e62f7cf",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "schema": {
@@ -1029,7 +1029,7 @@
           "acl": {},
           "eval_status": "unevaluated",
           "created_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:50.835Z",
+          "created_at": "2026-12-11T03:54:46.126Z",
           "source": {
             "origin": "r105-lab"
           },
@@ -1059,14 +1059,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn3zd.f14792867cdb4ca3",
+          "approvalId": "apr.mxigcq9t.61222ac2a99540c0",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:37aff641dba8734ccaa89cb098187c7a5c3fa9b50c1147ef1d80a359e1e5713e",
-          "payloadHashExpected": "sha256:37aff641dba8734ccaa89cb098187c7a5c3fa9b50c1147ef1d80a359e1e5713e",
-          "expiresAt": "2026-12-12T03:34:50.857Z",
-          "createdAt": "2026-12-11T03:34:50.857Z"
+          "payloadHash": "sha256:a90909639b745d5814ed6da0c030e9cf765cc7f593f865825bc23dfabbf8b90f",
+          "payloadHashExpected": "sha256:a90909639b745d5814ed6da0c030e9cf765cc7f593f865825bc23dfabbf8b90f",
+          "expiresAt": "2026-12-12T03:54:46.145Z",
+          "createdAt": "2026-12-11T03:54:46.145Z"
         }
       }
     },
@@ -1076,10 +1076,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3zd.f14792867cdb4ca3",
+          "approvalId": "apr.mxigcq9t.61222ac2a99540c0",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.891Z",
+          "decidedAt": "2026-12-11T03:54:46.170Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -1089,7 +1089,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3z4.3huoe2",
+            "subjectRef": "agr.r105.mxigcq9m.nkugqm",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -1102,10 +1102,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn3zd.f14792867cdb4ca3",
+          "approvalId": "apr.mxigcq9t.61222ac2a99540c0",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.922Z",
+          "decidedAt": "2026-12-11T03:54:46.201Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -1114,7 +1114,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn3z4.3huoe2",
+            "subjectRef": "agr.r105.mxigcq9m.nkugqm",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -1130,8 +1130,8 @@
           "error": {
             "code": "APPROVAL_VERSION_MISMATCH",
             "message": "approval asset version does not match this release",
-            "requestId": "64b7efdf-8852-4616-b693-d6eb537220ac",
-            "decisionId": "dec_local_2585a28e1ed2544d96bb9546"
+            "requestId": "8cd90031-6a7a-4390-9c61-c5ae37fb4c4d",
+            "decisionId": "dec_local_9a5478d0293a7658b6698c0b"
           }
         }
       }
@@ -1166,14 +1166,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn421.f4f9248fe89e4d77",
+          "approvalId": "apr.mxigcqca.625d3c723db84324",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "payloadHashExpected": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "expiresAt": "2026-12-12T03:34:50.953Z",
-          "createdAt": "2026-12-11T03:34:50.953Z"
+          "payloadHash": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "payloadHashExpected": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "expiresAt": "2026-12-12T03:54:46.233Z",
+          "createdAt": "2026-12-11T03:54:46.233Z"
         }
       }
     },
@@ -1183,10 +1183,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn421.f4f9248fe89e4d77",
+          "approvalId": "apr.mxigcqca.625d3c723db84324",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:50.977Z",
+          "decidedAt": "2026-12-11T03:54:46.274Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -1196,7 +1196,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn41u.c6l5q0",
+            "subjectRef": "agr.r105.mxigcqc2.2h28po",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -1212,8 +1212,8 @@
           "error": {
             "code": "APPROVAL_NOT_APPROVED",
             "message": "status PENDING cannot be consumed",
-            "requestId": "cb0fd297-ae7f-447b-82c5-f4453858a097",
-            "decisionId": "dec_local_3653363be6d4b5ccab32881c"
+            "requestId": "c333bb3a-7448-468f-b385-e216b1cc4230",
+            "decisionId": "dec_local_3e225c778f19019f9b563817"
           }
         }
       }
@@ -1251,7 +1251,7 @@
           "error": {
             "code": "APPROVAL_SECOND_APPROVER_REQUIRED",
             "message": "this approver already approved this approval; a different second approver is required",
-            "requestId": "27baa375-83bc-42ff-b5ad-fc355c66e36c",
+            "requestId": "5e9cdb8d-e530-456e-8765-a8dd41fa8f11",
             "details": {
               "approvalsReceived": 1,
               "requiredApproverCount": 2,
@@ -1270,7 +1270,7 @@
           "error": {
             "code": "APPROVAL_DECIDE_HUMAN_ONLY",
             "message": "node or service principals cannot decide approvals",
-            "requestId": "c92f01d8-0e2e-4c23-b00c-e7843e8ffee5"
+            "requestId": "bedd6185-576e-45a8-ba54-c6eba201818b"
           }
         }
       }
@@ -1281,14 +1281,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn43y.916ee7871efb48ea",
+          "approvalId": "apr.mxigcqf3.0c593abe063743ef",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "payloadHashExpected": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "expiresAt": "2026-12-12T03:34:51.022Z",
-          "createdAt": "2026-12-11T03:34:51.022Z"
+          "payloadHash": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "payloadHashExpected": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "expiresAt": "2026-12-12T03:54:46.335Z",
+          "createdAt": "2026-12-11T03:54:46.335Z"
         }
       }
     },
@@ -1298,10 +1298,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn43y.916ee7871efb48ea",
+          "approvalId": "apr.mxigcqf3.0c593abe063743ef",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.043Z",
+          "decidedAt": "2026-12-11T03:54:46.360Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -1311,7 +1311,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn43s.ztzici",
+            "subjectRef": "agr.r105.mxigcqex.3jja5q",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -1324,10 +1324,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn43y.916ee7871efb48ea",
+          "approvalId": "apr.mxigcqf3.0c593abe063743ef",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.069Z",
+          "decidedAt": "2026-12-11T03:54:46.393Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -1336,7 +1336,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn43s.ztzici",
+            "subjectRef": "agr.r105.mxigcqex.3jja5q",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -1352,8 +1352,8 @@
           "error": {
             "code": "APPROVAL_EXPIRED",
             "message": "approval has expired",
-            "requestId": "11174a0d-f3e5-49b0-80f2-ca483d621670",
-            "decisionId": "dec_local_b5c2bda33ac3748835cd3173"
+            "requestId": "537511ef-e9f0-4342-98b6-1dfa114be753",
+            "decisionId": "dec_local_0bc585ac993aea3e0b4bd40f"
           }
         }
       }
@@ -1388,14 +1388,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn465.816b4bc110bd47bb",
+          "approvalId": "apr.mxigcqho.f2375d38e1784fd7",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "payloadHashExpected": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "expiresAt": "2026-12-12T03:34:51.100Z",
-          "createdAt": "2026-12-11T03:34:51.100Z"
+          "payloadHash": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "payloadHashExpected": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "expiresAt": "2026-12-12T03:54:46.428Z",
+          "createdAt": "2026-12-11T03:54:46.428Z"
         }
       }
     },
@@ -1405,10 +1405,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn465.816b4bc110bd47bb",
+          "approvalId": "apr.mxigcqho.f2375d38e1784fd7",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.128Z",
+          "decidedAt": "2026-12-11T03:54:46.452Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -1418,7 +1418,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn45z.1q2mnu",
+            "subjectRef": "agr.r105.mxigcqhg.b5teei",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -1431,7 +1431,7 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn465.816b4bc110bd47bb",
+          "approvalId": "apr.mxigcqho.f2375d38e1784fd7",
           "status": "REVOKED",
           "idempotentReplay": false,
           "withdrawnBy": "service:sec",
@@ -1449,8 +1449,8 @@
           "error": {
             "code": "APPROVAL_REVOKED",
             "message": "approval was revoked",
-            "requestId": "228f1a76-f467-4ad0-9cde-923e7e08980f",
-            "decisionId": "dec_local_00b39345919fffca066078f1"
+            "requestId": "181662e5-a38f-499e-a76b-b4c3a0476d53",
+            "decisionId": "dec_local_e275c6f32e771f9bf62b2ab2"
           }
         }
       }
@@ -1488,8 +1488,8 @@
           "error": {
             "code": "TENANT_ACCESS_DENIED",
             "message": "SSO user is not a member of the requested tenant",
-            "requestId": "2cd3a995-3792-4a27-a84f-90d58e3ec3ba",
-            "decisionId": "dec_local_a4e2982ad11c67ea9ace8c5a"
+            "requestId": "e0db1649-68e9-4431-ad30-d10e0cf3a005",
+            "decisionId": "dec_local_ee398a0d82d6b3538cd189fc"
           }
         }
       }
@@ -1508,7 +1508,7 @@
           "error": {
             "code": "TENANT_ACCESS_DENIED",
             "message": "service principal cannot select another tenant",
-            "requestId": "dacf1dc5-c9bc-433a-b7e9-cfe14303bc82"
+            "requestId": "8d93e2d7-3177-48f6-85b1-a218c29f970d"
           }
         }
       }
@@ -1519,14 +1519,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn48e.f07618dec9b7452e",
+          "approvalId": "apr.mxigcqk0.5c7acc6944954770",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "payloadHashExpected": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "expiresAt": "2026-12-12T03:34:51.182Z",
-          "createdAt": "2026-12-11T03:34:51.182Z"
+          "payloadHash": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "payloadHashExpected": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "expiresAt": "2026-12-12T03:54:46.511Z",
+          "createdAt": "2026-12-11T03:54:46.511Z"
         }
       }
     },
@@ -1536,10 +1536,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn48e.f07618dec9b7452e",
+          "approvalId": "apr.mxigcqk0.5c7acc6944954770",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.205Z",
+          "decidedAt": "2026-12-11T03:54:46.538Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -1549,7 +1549,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn487.p8nqgq",
+            "subjectRef": "agr.r105.mxigcqjt.sivkjc",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -1562,10 +1562,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn48e.f07618dec9b7452e",
+          "approvalId": "apr.mxigcqk0.5c7acc6944954770",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.241Z",
+          "decidedAt": "2026-12-11T03:54:46.570Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -1574,7 +1574,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn487.p8nqgq",
+            "subjectRef": "agr.r105.mxigcqjt.sivkjc",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -1587,8 +1587,8 @@
       "details": {
         "status": 200,
         "body": {
-          "versionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
-          "assetId": "asset.s6.mxifn3m9.a03f0f51",
+          "versionId": "asset.s6.mxigcpun.740720aa@1.0.0",
+          "assetId": "asset.s6.mxigcpun.740720aa",
           "version": "1.0.0",
           "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "typeSchemaVersion": null,
@@ -1602,7 +1602,7 @@
             "DEPRECATED"
           ],
           "terminal": false,
-          "approvalId": "apr.mxifn48e.f07618dec9b7452e",
+          "approvalId": "apr.mxigcqk0.5c7acc6944954770",
           "legacy": {
             "versionStatus": "ACTIVE",
             "definitionStatus": "draft",
@@ -1610,14 +1610,14 @@
             "evalStatus": "passed"
           },
           "lifecycleRevision": 6,
-          "lifecycleStateAt": "2026-12-11T03:34:51.263Z",
+          "lifecycleStateAt": "2026-12-11T03:54:46.592Z",
           "events": [
             {
-              "eventId": "ale.0b9f0e4f-aabe-465d-a548-3d34f7790528",
+              "eventId": "ale.2cba2891-fa93-4da1-a6b1-66963f754311",
               "eventType": "ASSET_VERSION_FROZEN",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": null,
               "toState": "FROZEN",
               "actorType": "human",
@@ -1625,15 +1625,15 @@
               "reason": "asset version frozen via existing freeze route",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "occurredAt": "2026-12-11T03:34:50.416Z"
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:54:45.634Z"
             },
             {
-              "eventId": "ale.f03a7df4-44fc-4e69-a56d-acb5e9242702",
+              "eventId": "ale.074c32ab-d04d-4c7f-b98b-f8917014486e",
               "eventType": "ASSET_VERSION_EVALUATED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "FROZEN",
               "toState": "EVALUATED",
               "actorType": "human",
@@ -1641,31 +1641,31 @@
               "reason": "typed evaluation passed and bound to the frozen content digest",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxifn3m9.a03f0f51@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960090432",
-              "occurredAt": "2026-12-11T03:34:50.436Z"
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxigcpun.740720aa@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796961285653",
+              "occurredAt": "2026-12-11T03:54:45.658Z"
             },
             {
-              "eventId": "ale.c2e7e2c0-c356-44c9-9bf7-3846fde786a7",
+              "eventId": "ale.acd876ad-352c-4390-8554-fe159a9c6955",
               "eventType": "ASSET_VERSION_APPROVED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "EVALUATED",
               "toState": "APPROVED",
               "actorType": "human",
               "actor": "u.maintain.a",
               "reason": null,
-              "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+              "approvalId": "apr.mxigcpx6.3149c59070284dcb",
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:EVALUATED->APPROVED",
-              "occurredAt": "2026-12-11T03:34:50.526Z"
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:EVALUATED->APPROVED",
+              "occurredAt": "2026-12-11T03:54:45.774Z"
             },
             {
-              "eventId": "ale.306b3eca-d32e-4c61-8d82-8400a4dea914",
+              "eventId": "ale.d5ea23b1-3615-44b8-8305-28ffd0891c3e",
               "eventType": "ASSET_VERSION_EVALUATED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "APPROVED",
               "toState": "EVALUATED",
               "actorType": "human",
@@ -1673,24 +1673,24 @@
               "reason": "r105 reopen",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:APPROVED->EVALUATED:rev:4",
-              "occurredAt": "2026-12-11T03:34:50.555Z"
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:APPROVED->EVALUATED:rev:4",
+              "occurredAt": "2026-12-11T03:54:45.808Z"
             },
             {
-              "eventId": "ale.bf7b012e-72e7-454d-aa69-71025a86a313",
+              "eventId": "ale.133fbcc7-8dbc-4129-8684-256935733217",
               "eventType": "ASSET_VERSION_APPROVED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.mxifn3m9.a03f0f51",
-              "assetVersionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+              "assetId": "asset.s6.mxigcpun.740720aa",
+              "assetVersionId": "asset.s6.mxigcpun.740720aa@1.0.0",
               "fromState": "EVALUATED",
               "toState": "APPROVED",
               "actorType": "human",
               "actor": "u.maintain.a",
               "reason": null,
-              "approvalId": "apr.mxifn48e.f07618dec9b7452e",
+              "approvalId": "apr.mxigcqk0.5c7acc6944954770",
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:EVALUATED->APPROVED:rev:5",
-              "occurredAt": "2026-12-11T03:34:51.263Z"
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:EVALUATED->APPROVED:rev:5",
+              "occurredAt": "2026-12-11T03:54:46.592Z"
             }
           ],
           "idempotentReplay": false
@@ -1710,14 +1710,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn4b0.13bd532a5f1c45a6",
+          "approvalId": "apr.mxigcqmm.431f244c6d284c25",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "payloadHashExpected": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-          "expiresAt": "2026-12-12T03:34:51.276Z",
-          "createdAt": "2026-12-11T03:34:51.276Z"
+          "payloadHash": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "payloadHashExpected": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+          "expiresAt": "2026-12-12T03:54:46.606Z",
+          "createdAt": "2026-12-11T03:54:46.606Z"
         }
       }
     },
@@ -1727,10 +1727,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn4b0.13bd532a5f1c45a6",
+          "approvalId": "apr.mxigcqmm.431f244c6d284c25",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.300Z",
+          "decidedAt": "2026-12-11T03:54:46.631Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -1740,7 +1740,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn4au.nexsd8",
+            "subjectRef": "agr.r105.mxigcqmf.ku1eyu",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -1753,10 +1753,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn4b0.13bd532a5f1c45a6",
+          "approvalId": "apr.mxigcqmm.431f244c6d284c25",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.325Z",
+          "decidedAt": "2026-12-11T03:54:46.661Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -1765,7 +1765,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn4au.nexsd8",
+            "subjectRef": "agr.r105.mxigcqmf.ku1eyu",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -1781,20 +1781,20 @@
           "error": {
             "code": "ASSET_LIFECYCLE_REPLAY_MISMATCH",
             "message": "this version is already in the target state under a different approval",
-            "requestId": "f4d075b2-434d-47c2-bd4b-925697ca6c5b",
+            "requestId": "7479e819-051d-4240-ac2b-e125a7da51ce",
             "details": {
-              "idempotencyKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:adopt:APPROVED",
-              "originalKey": "asset-lifecycle:asset.s6.mxifn3m9.a03f0f51@1.0.0:EVALUATED->APPROVED:rev:5",
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:adopt:APPROVED",
+              "originalKey": "asset-lifecycle:asset.s6.mxigcpun.740720aa@1.0.0:EVALUATED->APPROVED:rev:5",
               "existing": {
-                "approvalId": "apr.mxifn48e.f07618dec9b7452e",
+                "approvalId": "apr.mxigcqk0.5c7acc6944954770",
                 "digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-                "versionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+                "versionId": "asset.s6.mxigcpun.740720aa@1.0.0",
                 "toState": "APPROVED"
               },
               "requested": {
-                "approvalId": "apr.mxifn4b0.13bd532a5f1c45a6",
+                "approvalId": "apr.mxigcqmm.431f244c6d284c25",
                 "digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-                "versionId": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+                "versionId": "asset.s6.mxigcpun.740720aa@1.0.0",
                 "toState": "APPROVED"
               }
             }
@@ -1819,8 +1819,8 @@
         "status": 200,
         "body": {
           "type": {
-            "code": "r105approvalfn4cv",
-            "type": "r105approvalfn4cv",
+            "code": "r105approvalgcqos",
+            "type": "r105approvalgcqos",
             "displayName": "R105 Approval Type",
             "schemaVersion": "eaagp.r105approval/v1",
             "contentModel": "bounded_json",
@@ -1831,7 +1831,7 @@
             },
             "limits": {},
             "status": "active",
-            "createdAt": "2026-12-11T03:34:51.346Z",
+            "createdAt": "2026-12-11T03:54:46.688Z",
             "schemas": [
               {
                 "schemaVersion": "eaagp.r105approval/v1",
@@ -1853,20 +1853,20 @@
       }
     },
     {
-      "id": "asset.s6.pub.mxifn4d6.42d28a07.create",
+      "id": "asset.s6.pub.mxigcqp6.3c8d4d13.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s6.pub.mxifn4d6.42d28a07",
+          "id": "asset.s6.pub.mxigcqp6.3c8d4d13",
           "kind": "skill",
-          "name": "R105 asset.s6.pub.mxifn4d6.42d28a07",
+          "name": "R105 asset.s6.pub.mxigcqp6.3c8d4d13",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:51.357Z",
-          "updated_at": "2026-12-11T03:34:51.357Z",
+          "created_at": "2026-12-11T03:54:46.702Z",
+          "updated_at": "2026-12-11T03:54:46.702Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -1879,14 +1879,14 @@
       }
     },
     {
-      "id": "asset.s6.pub.mxifn4d6.42d28a07.grant.u.maintain.a.MAINTAIN",
+      "id": "asset.s6.pub.mxigcqp6.3c8d4d13.grant.u.maintain.a.MAINTAIN",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.d9344f4e-5876-42bd-840b-0e7e232efaee",
-            "assetId": "asset.s6.pub.mxifn4d6.42d28a07",
+            "id": "perm.31039eb4-daec-4f76-9f34-390506870368",
+            "assetId": "asset.s6.pub.mxigcqp6.3c8d4d13",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -1894,7 +1894,7 @@
             "permission": "MAINTAIN",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:51.364Z",
+            "grantedAt": "2026-12-11T03:54:46.711Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -1905,13 +1905,13 @@
       }
     },
     {
-      "id": "freeze.asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
+      "id": "freeze.asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
-          "asset_id": "asset.s6.pub.mxifn4d6.42d28a07",
+          "id": "asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
+          "asset_id": "asset.s6.pub.mxigcqp6.3c8d4d13",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "schema": {
@@ -1921,7 +1921,7 @@
           "acl": {},
           "eval_status": "unevaluated",
           "created_by": "u.maintain.a",
-          "created_at": "2026-12-11T03:34:51.380Z",
+          "created_at": "2026-12-11T03:54:46.728Z",
           "source": {
             "origin": "r105-lab"
           },
@@ -1946,14 +1946,14 @@
       }
     },
     {
-      "id": "eval.asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
+      "id": "eval.asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "aer.1796960091407",
+          "id": "aer.1796961286758",
           "tenant_id": "tenant-a",
-          "asset_version_id": "asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
+          "asset_version_id": "asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "dataset_version": "ds.r105",
           "gate_version": "gate.r105",
@@ -1994,23 +1994,23 @@
             }
           ],
           "created_by": "u.maintain.a",
-          "created_at": "2026-12-11T03:34:51.407Z",
-          "finished_at": "2026-12-11T03:34:51.407Z"
+          "created_at": "2026-12-11T03:54:46.759Z",
+          "finished_at": "2026-12-11T03:54:46.759Z"
         }
       }
     },
     {
-      "id": "lifecycle.asset.s6.pub.mxifn4d6.42d28a07@1.0.0.EVALUATED",
+      "id": "lifecycle.asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0.EVALUATED",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "versionId": "asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
-          "assetId": "asset.s6.pub.mxifn4d6.42d28a07",
+          "versionId": "asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
+          "assetId": "asset.s6.pub.mxigcqp6.3c8d4d13",
           "version": "1.0.0",
           "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "typeSchemaVersion": null,
-          "assetTypeCode": "r105approvalfn4cv",
+          "assetTypeCode": "r105approvalgcqos",
           "state": "EVALUATED",
           "stateSource": "PROJECTION",
           "replayedFromEvents": "EVALUATED",
@@ -2029,14 +2029,14 @@
             "evalStatus": "passed"
           },
           "lifecycleRevision": 3,
-          "lifecycleStateAt": "2026-12-11T03:34:51.412Z",
+          "lifecycleStateAt": "2026-12-11T03:54:46.763Z",
           "events": [
             {
-              "eventId": "ale.8877d700-4f36-47d8-a680-aab8f64ac5a7",
+              "eventId": "ale.14330ce1-692c-45f4-8eb5-a9816990eeca",
               "eventType": "ASSET_VERSION_FROZEN",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.pub.mxifn4d6.42d28a07",
-              "assetVersionId": "asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
+              "assetId": "asset.s6.pub.mxigcqp6.3c8d4d13",
+              "assetVersionId": "asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
               "fromState": null,
               "toState": "FROZEN",
               "actorType": "human",
@@ -2044,15 +2044,15 @@
               "reason": "asset version frozen via existing freeze route",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.pub.mxifn4d6.42d28a07@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "occurredAt": "2026-12-11T03:34:51.388Z"
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:54:46.738Z"
             },
             {
-              "eventId": "ale.f2e76dcc-c2f9-4dd8-bbbb-b55b536c6521",
+              "eventId": "ale.5f81dcd1-4e92-4ffc-ad8a-c3c36fad457e",
               "eventType": "ASSET_VERSION_EVALUATED",
               "tenantId": "tenant-a",
-              "assetId": "asset.s6.pub.mxifn4d6.42d28a07",
-              "assetVersionId": "asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
+              "assetId": "asset.s6.pub.mxigcqp6.3c8d4d13",
+              "assetVersionId": "asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
               "fromState": "FROZEN",
               "toState": "EVALUATED",
               "actorType": "human",
@@ -2060,8 +2060,8 @@
               "reason": "typed evaluation passed and bound to the frozen content digest",
               "approvalId": null,
               "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
-              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.pub.mxifn4d6.42d28a07@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960091407",
-              "occurredAt": "2026-12-11T03:34:51.412Z"
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796961286758",
+              "occurredAt": "2026-12-11T03:54:46.763Z"
             }
           ],
           "idempotentReplay": true
@@ -2087,14 +2087,14 @@
       "details": {
         "status": 201,
         "body": {
-          "approvalId": "apr.mxifn4fl.69b75bbf1667483a",
+          "approvalId": "apr.mxigcqs4.29618f6218c64651",
           "kind": "market-agent-grant",
           "status": "PENDING",
           "activationState": "N/A",
-          "payloadHash": "sha256:c5b294d8c17826240236dac8a15ac9682be80dcef76c3c52297a8f83417adb40",
-          "payloadHashExpected": "sha256:c5b294d8c17826240236dac8a15ac9682be80dcef76c3c52297a8f83417adb40",
-          "expiresAt": "2026-12-12T03:34:51.441Z",
-          "createdAt": "2026-12-11T03:34:51.441Z"
+          "payloadHash": "sha256:e43336bbfaa5e8e0b9500b3b59618bc0f4e0a0fe8f206b593d85e90361167a19",
+          "payloadHashExpected": "sha256:e43336bbfaa5e8e0b9500b3b59618bc0f4e0a0fe8f206b593d85e90361167a19",
+          "expiresAt": "2026-12-12T03:54:46.804Z",
+          "createdAt": "2026-12-11T03:54:46.804Z"
         }
       }
     },
@@ -2104,10 +2104,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn4fl.69b75bbf1667483a",
+          "approvalId": "apr.mxigcqs4.29618f6218c64651",
           "status": "PENDING",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.465Z",
+          "decidedAt": "2026-12-11T03:54:46.830Z",
           "activationState": "N/A",
           "approvalsReceived": 1,
           "requiredApproverCount": 2,
@@ -2117,7 +2117,7 @@
           "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn4fg.5bilkz",
+            "subjectRef": "agr.r105.mxigcqrx.didym6",
             "next": "PENDING",
             "activationReceiptId": null
           }
@@ -2130,10 +2130,10 @@
       "details": {
         "status": 200,
         "body": {
-          "approvalId": "apr.mxifn4fl.69b75bbf1667483a",
+          "approvalId": "apr.mxigcqs4.29618f6218c64651",
           "status": "APPROVED",
           "decision": "APPROVE",
-          "decidedAt": "2026-12-11T03:34:51.493Z",
+          "decidedAt": "2026-12-11T03:54:46.861Z",
           "activationState": "ACTIVATION_PENDING",
           "approvalsReceived": 2,
           "requiredApproverCount": 2,
@@ -2142,7 +2142,7 @@
           "secondApproverRequired": false,
           "effect": {
             "kind": "market-agent-grant",
-            "subjectRef": "agr.r105.mxifn4fg.5bilkz",
+            "subjectRef": "agr.r105.mxigcqrx.didym6",
             "next": "ACTIVATION_PENDING",
             "activationReceiptId": null
           }
@@ -2155,8 +2155,8 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
-          "asset_id": "asset.s6.pub.mxifn4d6.42d28a07",
+          "id": "asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
+          "asset_id": "asset.s6.pub.mxigcqp6.3c8d4d13",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "schema": {
@@ -2166,7 +2166,7 @@
           "acl": {},
           "eval_status": "passed",
           "created_by": "u.maintain.a",
-          "created_at": "2026-12-11T03:34:51.380Z",
+          "created_at": "2026-12-11T03:54:46.728Z",
           "source": {
             "origin": "r105-lab"
           },
@@ -2179,15 +2179,15 @@
           "deprecated_by": null,
           "deprecation_reason": null,
           "lifecycle_revision": 4,
-          "asset_type_code": "r105approvalfn4cv",
+          "asset_type_code": "r105approvalgcqos",
           "type_schema_version": null,
           "source_digest": null,
           "compiled_digest": null,
           "compiler_version": null,
           "lifecycle_state": "PUBLISHED",
-          "lifecycle_state_at": "2026-12-11T03:34:51.524Z",
+          "lifecycle_state_at": "2026-12-11T03:54:46.898Z",
           "approval_id": null,
-          "evaluation_run_id": "aer.1796960091407"
+          "evaluation_run_id": "aer.1796961286758"
         }
       }
     },
@@ -2214,16 +2214,16 @@
     }
   ],
   "ids": {
-    "asset.s6.mxifn3m9.a03f0f51.create": {
-      "id": "asset.s6.mxifn3m9.a03f0f51",
+    "asset.s6.mxigcpun.740720aa.create": {
+      "id": "asset.s6.mxigcpun.740720aa",
       "kind": "skill",
-      "name": "R105 asset.s6.mxifn3m9.a03f0f51",
+      "name": "R105 asset.s6.mxigcpun.740720aa",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:50.388Z",
-      "updated_at": "2026-12-11T03:34:50.388Z",
+      "created_at": "2026-12-11T03:54:45.602Z",
+      "updated_at": "2026-12-11T03:54:45.602Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2234,25 +2234,25 @@
       "accessSource": "OWNER"
     },
     "s6.successApproval": {
-      "approvalId": "apr.mxifn3oa.e391c2208b6141a8",
+      "approvalId": "apr.mxigcpx6.3149c59070284dcb",
       "kind": "market-agent-grant",
       "status": "PENDING",
       "activationState": "N/A",
-      "payloadHash": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-      "payloadHashExpected": "sha256:4e41036f88c983c66242388f2de64d20283e5c11062ca3f9602f497c3b2c976e",
-      "expiresAt": "2026-12-12T03:34:50.458Z",
-      "createdAt": "2026-12-11T03:34:50.458Z"
+      "payloadHash": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+      "payloadHashExpected": "sha256:2938dcddedec5bfd12e24a6917d99cdbc77b19b497370a449ab4c7359f529eb3",
+      "expiresAt": "2026-12-12T03:54:45.690Z",
+      "createdAt": "2026-12-11T03:54:45.690Z"
     },
-    "asset.s6.other.mxifn3ya.d58136b4.create": {
-      "id": "asset.s6.other.mxifn3ya.d58136b4",
+    "asset.s6.other.mxigcq8p.8e62f7cf.create": {
+      "id": "asset.s6.other.mxigcq8p.8e62f7cf",
       "kind": "skill",
-      "name": "R105 asset.s6.other.mxifn3ya.d58136b4",
+      "name": "R105 asset.s6.other.mxigcq8p.8e62f7cf",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:50.821Z",
-      "updated_at": "2026-12-11T03:34:50.821Z",
+      "created_at": "2026-12-11T03:54:46.109Z",
+      "updated_at": "2026-12-11T03:54:46.109Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2262,16 +2262,16 @@
       "canonicalKind": "skill",
       "accessSource": "OWNER"
     },
-    "asset.s6.pub.mxifn4d6.42d28a07.create": {
-      "id": "asset.s6.pub.mxifn4d6.42d28a07",
+    "asset.s6.pub.mxigcqp6.3c8d4d13.create": {
+      "id": "asset.s6.pub.mxigcqp6.3c8d4d13",
       "kind": "skill",
-      "name": "R105 asset.s6.pub.mxifn4d6.42d28a07",
+      "name": "R105 asset.s6.pub.mxigcqp6.3c8d4d13",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:51.357Z",
-      "updated_at": "2026-12-11T03:34:51.357Z",
+      "created_at": "2026-12-11T03:54:46.702Z",
+      "updated_at": "2026-12-11T03:54:46.702Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -2282,11 +2282,11 @@
       "accessSource": "OWNER"
     },
     "s6.finalFact": {
-      "success": "apr.mxifn3oa.e391c2208b6141a8",
-      "cycle": "apr.mxifn48e.f07618dec9b7452e",
-      "publish": "apr.mxifn4fl.69b75bbf1667483a"
+      "success": "apr.mxigcpx6.3149c59070284dcb",
+      "cycle": "apr.mxigcqk0.5c7acc6944954770",
+      "publish": "apr.mxigcqs4.29618f6218c64651"
     }
   },
   "runId": "m1-full-run",
-  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+  "envCommit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a"
 }

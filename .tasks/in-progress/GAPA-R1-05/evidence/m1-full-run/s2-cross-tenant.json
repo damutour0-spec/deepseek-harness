@@ -1,26 +1,26 @@
 {
   "name": "s2-cross-tenant",
-  "startedAt": "2026-12-11T03:34:49.123Z",
-  "finishedAt": "2026-12-11T03:34:49.451Z",
+  "startedAt": "2026-12-11T03:54:44.278Z",
+  "finishedAt": "2026-12-11T03:54:44.628Z",
   "pass": 30,
   "fail": 1,
   "notRun": 0,
   "checks": [
     {
-      "id": "asset.s2.a.mxifn2n7.4ec8c9ed.create",
+      "id": "asset.s2.a.mxigcoty.ac9146aa.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s2.a.mxifn2n7.4ec8c9ed",
+          "id": "asset.s2.a.mxigcoty.ac9146aa",
           "kind": "skill",
-          "name": "R105 asset.s2.a.mxifn2n7.4ec8c9ed",
+          "name": "R105 asset.s2.a.mxigcoty.ac9146aa",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:49.126Z",
-          "updated_at": "2026-12-11T03:34:49.126Z",
+          "created_at": "2026-12-11T03:54:44.281Z",
+          "updated_at": "2026-12-11T03:54:44.281Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -33,20 +33,20 @@
       }
     },
     {
-      "id": "asset.s2.b.mxifn2n7.e383219e.create",
+      "id": "asset.s2.b.mxigcoty.3e65c44c.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s2.b.mxifn2n7.e383219e",
+          "id": "asset.s2.b.mxigcoty.3e65c44c",
           "kind": "skill",
-          "name": "R105 asset.s2.b.mxifn2n7.e383219e",
+          "name": "R105 asset.s2.b.mxigcoty.3e65c44c",
           "owner": "u.owner.b",
           "tenant_id": "tenant-b",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:49.132Z",
-          "updated_at": "2026-12-11T03:34:49.132Z",
+          "created_at": "2026-12-11T03:54:44.287Z",
+          "updated_at": "2026-12-11T03:54:44.287Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -59,14 +59,14 @@
       }
     },
     {
-      "id": "asset.s2.a.mxifn2n7.4ec8c9ed.grant.u.edit.a.EDIT",
+      "id": "asset.s2.a.mxigcoty.ac9146aa.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.0c7c7843-052f-4848-8482-40badf24189d",
-            "assetId": "asset.s2.a.mxifn2n7.4ec8c9ed",
+            "id": "perm.4b5fa683-336f-4daf-ab59-44cb51421f22",
+            "assetId": "asset.s2.a.mxigcoty.ac9146aa",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -74,7 +74,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.139Z",
+            "grantedAt": "2026-12-11T03:54:44.295Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -85,19 +85,19 @@
       }
     },
     {
-      "id": "draft.s2.a.mxifn2nq.280948d0.create",
+      "id": "draft.s2.a.mxigcoui.a02fc85e.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s2.a.mxifn2nq.280948d0",
-          "asset_id": "asset.s2.a.mxifn2n7.4ec8c9ed",
+          "id": "draft.s2.a.mxigcoui.a02fc85e",
+          "asset_id": "asset.s2.a.mxigcoty.ac9146aa",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.153Z",
-          "updated_at": "2026-12-11T03:34:49.153Z",
+          "created_at": "2026-12-11T03:54:44.312Z",
+          "updated_at": "2026-12-11T03:54:44.312Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -110,19 +110,19 @@
       }
     },
     {
-      "id": "draft.s2.b.mxifn2nq.1c2602e5.create",
+      "id": "draft.s2.b.mxigcoui.cfa57981.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "draft.s2.b.mxifn2nq.1c2602e5",
-          "asset_id": "asset.s2.b.mxifn2n7.e383219e",
+          "id": "draft.s2.b.mxigcoui.cfa57981",
+          "asset_id": "asset.s2.b.mxigcoty.3e65c44c",
           "base_version_id": null,
           "content_uri": null,
           "revision": 1,
           "updated_by": "u.owner.b",
-          "created_at": "2026-12-11T03:34:49.166Z",
-          "updated_at": "2026-12-11T03:34:49.166Z",
+          "created_at": "2026-12-11T03:54:44.327Z",
+          "updated_at": "2026-12-11T03:54:44.327Z",
           "content": {
             "schema": {
               "name": "r105"
@@ -135,13 +135,13 @@
       }
     },
     {
-      "id": "freeze.asset.s2.a.mxifn2n7.4ec8c9ed@1.0.0",
+      "id": "freeze.asset.s2.a.mxigcoty.ac9146aa@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s2.a.mxifn2n7.4ec8c9ed@1.0.0",
-          "asset_id": "asset.s2.a.mxifn2n7.4ec8c9ed",
+          "id": "asset.s2.a.mxigcoty.ac9146aa@1.0.0",
+          "asset_id": "asset.s2.a.mxigcoty.ac9146aa",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "schema": {
@@ -151,7 +151,7 @@
           "acl": {},
           "eval_status": "unevaluated",
           "created_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.178Z",
+          "created_at": "2026-12-11T03:54:44.340Z",
           "source": {
             "origin": "r105-lab"
           },
@@ -176,13 +176,13 @@
       }
     },
     {
-      "id": "freeze.asset.s2.b.mxifn2n7.e383219e@1.0.0",
+      "id": "freeze.asset.s2.b.mxigcoty.3e65c44c@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s2.b.mxifn2n7.e383219e@1.0.0",
-          "asset_id": "asset.s2.b.mxifn2n7.e383219e",
+          "id": "asset.s2.b.mxigcoty.3e65c44c@1.0.0",
+          "asset_id": "asset.s2.b.mxigcoty.3e65c44c",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "schema": {
@@ -192,7 +192,7 @@
           "acl": {},
           "eval_status": "unevaluated",
           "created_by": "u.owner.b",
-          "created_at": "2026-12-11T03:34:49.204Z",
+          "created_at": "2026-12-11T03:54:44.368Z",
           "source": {
             "origin": "r105-lab"
           },
@@ -217,14 +217,14 @@
       }
     },
     {
-      "id": "eval.asset.s2.a.mxifn2n7.4ec8c9ed@1.0.0",
+      "id": "eval.asset.s2.a.mxigcoty.ac9146aa@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "aer.1796960089231",
+          "id": "aer.1796961284400",
           "tenant_id": "tenant-a",
-          "asset_version_id": "asset.s2.a.mxifn2n7.4ec8c9ed@1.0.0",
+          "asset_version_id": "asset.s2.a.mxigcoty.ac9146aa@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "dataset_version": "ds.r105",
           "gate_version": "gate.r105",
@@ -265,20 +265,20 @@
             }
           ],
           "created_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.232Z",
-          "finished_at": "2026-12-11T03:34:49.232Z"
+          "created_at": "2026-12-11T03:54:44.400Z",
+          "finished_at": "2026-12-11T03:54:44.400Z"
         }
       }
     },
     {
-      "id": "eval.asset.s2.b.mxifn2n7.e383219e@1.0.0",
+      "id": "eval.asset.s2.b.mxigcoty.3e65c44c@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "aer.1796960089253",
+          "id": "aer.1796961284422",
           "tenant_id": "tenant-b",
-          "asset_version_id": "asset.s2.b.mxifn2n7.e383219e@1.0.0",
+          "asset_version_id": "asset.s2.b.mxigcoty.3e65c44c@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "dataset_version": "ds.r105",
           "gate_version": "gate.r105",
@@ -319,26 +319,26 @@
             }
           ],
           "created_by": "u.owner.b",
-          "created_at": "2026-12-11T03:34:49.253Z",
-          "finished_at": "2026-12-11T03:34:49.253Z"
+          "created_at": "2026-12-11T03:54:44.422Z",
+          "finished_at": "2026-12-11T03:54:44.422Z"
         }
       }
     },
     {
-      "id": "asset.s2.a2.mxifn2r1.c1f2d7b7.create",
+      "id": "asset.s2.a2.mxigcoy7.fa09da31.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s2.a2.mxifn2r1.c1f2d7b7",
+          "id": "asset.s2.a2.mxigcoy7.fa09da31",
           "kind": "skill",
-          "name": "R105 asset.s2.a2.mxifn2r1.c1f2d7b7",
+          "name": "R105 asset.s2.a2.mxigcoy7.fa09da31",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:49.264Z",
-          "updated_at": "2026-12-11T03:34:49.264Z",
+          "created_at": "2026-12-11T03:54:44.434Z",
+          "updated_at": "2026-12-11T03:54:44.434Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -351,13 +351,13 @@
       }
     },
     {
-      "id": "freeze.asset.s2.a2.mxifn2r1.c1f2d7b7@1.0.0",
+      "id": "freeze.asset.s2.a2.mxigcoy7.fa09da31@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s2.a2.mxifn2r1.c1f2d7b7@1.0.0",
-          "asset_id": "asset.s2.a2.mxifn2r1.c1f2d7b7",
+          "id": "asset.s2.a2.mxigcoy7.fa09da31@1.0.0",
+          "asset_id": "asset.s2.a2.mxigcoy7.fa09da31",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "schema": {
@@ -367,7 +367,7 @@
           "acl": {},
           "eval_status": "unevaluated",
           "created_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.278Z",
+          "created_at": "2026-12-11T03:54:44.448Z",
           "source": {
             "origin": "r105-lab"
           },
@@ -392,14 +392,14 @@
       }
     },
     {
-      "id": "eval.asset.s2.a2.mxifn2r1.c1f2d7b7@1.0.0",
+      "id": "eval.asset.s2.a2.mxigcoy7.fa09da31@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "aer.1796960089301",
+          "id": "aer.1796961284472",
           "tenant_id": "tenant-a",
-          "asset_version_id": "asset.s2.a2.mxifn2r1.c1f2d7b7@1.0.0",
+          "asset_version_id": "asset.s2.a2.mxigcoy7.fa09da31@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "dataset_version": "ds.r105",
           "gate_version": "gate.r105",
@@ -440,8 +440,8 @@
             }
           ],
           "created_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.301Z",
-          "finished_at": "2026-12-11T03:34:49.301Z"
+          "created_at": "2026-12-11T03:54:44.472Z",
+          "finished_at": "2026-12-11T03:54:44.472Z"
         }
       }
     },
@@ -454,10 +454,39 @@
       }
     },
     {
-      "id": "GET asset: no existence/decisionId leak",
+      "id": "GET asset: 404 must not expose decisionId (cross vs nonexistent)",
       "result": "FAIL",
       "details": {
-        "text": "{\"error\":{\"code\":\"ASSET_NOT_FOUND\",\"message\":\"asset not found\",\"requestId\":\"76f2dad0-6314-412b-ac0f-4516ea948568\",\"decisionId\":\"dec_local_6f4b12ac9ce44584fce566ec\"}}"
+        "crossKeys": [
+          "code",
+          "message",
+          "requestId",
+          "decisionId"
+        ],
+        "missingKeys": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "crossHasDecisionId": true,
+        "missingHasDecisionId": false,
+        "sameCodeAndMessage": true,
+        "existenceSideChannel": true,
+        "crossBody": {
+          "error": {
+            "code": "ASSET_NOT_FOUND",
+            "message": "asset not found",
+            "requestId": "133af6d6-6e40-4442-a270-b6ff7f2f2c78",
+            "decisionId": "dec_local_570640b94b316b1f6ecf0ce5"
+          }
+        },
+        "missingBody": {
+          "error": {
+            "code": "ASSET_NOT_FOUND",
+            "message": "asset not found",
+            "requestId": "062390a6-2f15-48f2-a0b0-9fb1d0779b88"
+          }
+        }
       }
     },
     {
@@ -600,7 +629,7 @@
       "result": "PASS",
       "details": {
         "status": 200,
-        "count": 13
+        "count": 2
       }
     },
     {
@@ -621,16 +650,16 @@
     }
   ],
   "ids": {
-    "asset.s2.a.mxifn2n7.4ec8c9ed.create": {
-      "id": "asset.s2.a.mxifn2n7.4ec8c9ed",
+    "asset.s2.a.mxigcoty.ac9146aa.create": {
+      "id": "asset.s2.a.mxigcoty.ac9146aa",
       "kind": "skill",
-      "name": "R105 asset.s2.a.mxifn2n7.4ec8c9ed",
+      "name": "R105 asset.s2.a.mxigcoty.ac9146aa",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:49.126Z",
-      "updated_at": "2026-12-11T03:34:49.126Z",
+      "created_at": "2026-12-11T03:54:44.281Z",
+      "updated_at": "2026-12-11T03:54:44.281Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -640,16 +669,16 @@
       "canonicalKind": "skill",
       "accessSource": "OWNER"
     },
-    "asset.s2.b.mxifn2n7.e383219e.create": {
-      "id": "asset.s2.b.mxifn2n7.e383219e",
+    "asset.s2.b.mxigcoty.3e65c44c.create": {
+      "id": "asset.s2.b.mxigcoty.3e65c44c",
       "kind": "skill",
-      "name": "R105 asset.s2.b.mxifn2n7.e383219e",
+      "name": "R105 asset.s2.b.mxigcoty.3e65c44c",
       "owner": "u.owner.b",
       "tenant_id": "tenant-b",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:49.132Z",
-      "updated_at": "2026-12-11T03:34:49.132Z",
+      "created_at": "2026-12-11T03:54:44.287Z",
+      "updated_at": "2026-12-11T03:54:44.287Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -659,16 +688,16 @@
       "canonicalKind": "skill",
       "accessSource": "OWNER"
     },
-    "asset.s2.a2.mxifn2r1.c1f2d7b7.create": {
-      "id": "asset.s2.a2.mxifn2r1.c1f2d7b7",
+    "asset.s2.a2.mxigcoy7.fa09da31.create": {
+      "id": "asset.s2.a2.mxigcoy7.fa09da31",
       "kind": "skill",
-      "name": "R105 asset.s2.a2.mxifn2r1.c1f2d7b7",
+      "name": "R105 asset.s2.a2.mxigcoy7.fa09da31",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:49.264Z",
-      "updated_at": "2026-12-11T03:34:49.264Z",
+      "created_at": "2026-12-11T03:54:44.434Z",
+      "updated_at": "2026-12-11T03:54:44.434Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -680,5 +709,5 @@
     }
   },
   "runId": "m1-full-run",
-  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+  "envCommit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a"
 }

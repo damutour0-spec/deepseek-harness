@@ -1,26 +1,26 @@
 {
   "name": "s3-share-grant",
-  "startedAt": "2026-12-11T03:34:49.452Z",
-  "finishedAt": "2026-12-11T03:34:49.534Z",
+  "startedAt": "2026-12-11T03:54:44.628Z",
+  "finishedAt": "2026-12-11T03:54:44.718Z",
   "pass": 11,
   "fail": 0,
   "notRun": 0,
   "checks": [
     {
-      "id": "asset.s3.mxifn2wc.ef060c87.create",
+      "id": "asset.s3.mxigcp3o.7ceb2c95.create",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s3.mxifn2wc.ef060c87",
+          "id": "asset.s3.mxigcp3o.7ceb2c95",
           "kind": "skill",
-          "name": "R105 asset.s3.mxifn2wc.ef060c87",
+          "name": "R105 asset.s3.mxigcp3o.7ceb2c95",
           "owner": "u.owner.a",
           "tenant_id": "tenant-a",
           "current_version": null,
           "status": "draft",
-          "created_at": "2026-12-11T03:34:49.455Z",
-          "updated_at": "2026-12-11T03:34:49.455Z",
+          "created_at": "2026-12-11T03:54:44.631Z",
+          "updated_at": "2026-12-11T03:54:44.631Z",
           "tags": [],
           "source": {},
           "license": null,
@@ -33,14 +33,14 @@
       }
     },
     {
-      "id": "asset.s3.mxifn2wc.ef060c87.grant.u.view.a.VIEW",
+      "id": "asset.s3.mxigcp3o.7ceb2c95.grant.u.view.a.VIEW",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.9315bc7d-ffed-43fb-a328-c1d5a406517b",
-            "assetId": "asset.s3.mxifn2wc.ef060c87",
+            "id": "perm.cf902011-8171-45d0-9500-cf12715570b6",
+            "assetId": "asset.s3.mxigcp3o.7ceb2c95",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -48,7 +48,7 @@
             "permission": "VIEW",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.462Z",
+            "grantedAt": "2026-12-11T03:54:44.640Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -59,14 +59,14 @@
       }
     },
     {
-      "id": "asset.s3.mxifn2wc.ef060c87.grant.u.edit.a.EDIT",
+      "id": "asset.s3.mxigcp3o.7ceb2c95.grant.u.edit.a.EDIT",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
           "permission": {
-            "id": "perm.5b8c9379-3e1d-4ad5-9f19-67235e840562",
-            "assetId": "asset.s3.mxifn2wc.ef060c87",
+            "id": "perm.249034cf-d0cd-42c5-8e81-0e50326d7ea3",
+            "assetId": "asset.s3.mxigcp3o.7ceb2c95",
             "versionId": null,
             "tenantId": "tenant-a",
             "subjectKind": "user",
@@ -74,7 +74,7 @@
             "permission": "EDIT",
             "effect": "ALLOW",
             "grantedBy": "u.owner.a",
-            "grantedAt": "2026-12-11T03:34:49.469Z",
+            "grantedAt": "2026-12-11T03:54:44.651Z",
             "revokedAt": null,
             "revokedBy": null,
             "revocationReason": null,
@@ -85,13 +85,13 @@
       }
     },
     {
-      "id": "freeze.asset.s3.mxifn2wc.ef060c87@1.0.0",
+      "id": "freeze.asset.s3.mxigcp3o.7ceb2c95@1.0.0",
       "result": "PASS",
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s3.mxifn2wc.ef060c87@1.0.0",
-          "asset_id": "asset.s3.mxifn2wc.ef060c87",
+          "id": "asset.s3.mxigcp3o.7ceb2c95@1.0.0",
+          "asset_id": "asset.s3.mxigcp3o.7ceb2c95",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "schema": {
@@ -101,7 +101,7 @@
           "acl": {},
           "eval_status": "unevaluated",
           "created_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.483Z",
+          "created_at": "2026-12-11T03:54:44.666Z",
           "source": {
             "origin": "r105-lab"
           },
@@ -131,25 +131,25 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "grant_824c1b02-5355-4654-93b7-31405f0c5718",
+          "id": "grant_28f3fba6-21d9-4ce6-a72c-2481529c26ff",
           "tenantId": "tenant-a",
-          "versionId": "asset.s3.mxifn2wc.ef060c87@1.0.0",
-          "assetId": "asset.s3.mxifn2wc.ef060c87",
+          "versionId": "asset.s3.mxigcp3o.7ceb2c95@1.0.0",
+          "assetId": "asset.s3.mxigcp3o.7ceb2c95",
           "ownerTenantId": "tenant-a",
           "granteeTenantId": "tenant-b",
           "granteeSubjectId": null,
           "actions": [
             "ast.version.read"
           ],
-          "expiresAt": "2026-12-11T04:34:49.495Z",
+          "expiresAt": "2026-12-11T04:54:44.677Z",
           "revokedAt": null,
           "revokedBy": null,
           "revocationReason": null,
           "revision": 1,
           "status": "ACTIVE",
           "createdBy": "u.owner.a",
-          "createdAt": "2026-12-11T03:34:49.499Z",
-          "updatedAt": "2026-12-11T03:34:49.499Z"
+          "createdAt": "2026-12-11T03:54:44.681Z",
+          "updatedAt": "2026-12-11T03:54:44.681Z"
         }
       }
     },
@@ -159,13 +159,13 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "asset.s3.mxifn2wc.ef060c87@1.0.0",
-          "asset_id": "asset.s3.mxifn2wc.ef060c87",
+          "id": "asset.s3.mxigcp3o.7ceb2c95@1.0.0",
+          "asset_id": "asset.s3.mxigcp3o.7ceb2c95",
           "version": "1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
           "eval_status": "unevaluated",
           "created_by": "u.owner.a",
-          "created_at": "2026-12-11T03:34:49.483Z",
+          "created_at": "2026-12-11T03:54:44.666Z",
           "draft_id": null,
           "source_variant_id": null,
           "source_variant_revision": null,
@@ -175,7 +175,7 @@
           "compiled_digest": null,
           "compiler_version": null,
           "lifecycle_state": "FROZEN",
-          "lifecycle_state_at": "2026-12-11T03:34:49.491Z",
+          "lifecycle_state_at": "2026-12-11T03:54:44.674Z",
           "approval_id": null,
           "tenantId": "tenant-a",
           "assetKind": "skill",
@@ -223,7 +223,7 @@
           "error": {
             "code": "SHARE_ACTION_NOT_ALLOWED",
             "message": "ShareGrant only allows read actions: ast.version.read, ast.content.read",
-            "requestId": "a314f63e-6cf1-4899-9160-c90f05bbee41",
+            "requestId": "a7c6926e-1bf2-465b-8a6e-7b2235f1fd00",
             "details": {
               "forbidden": [
                 "ast.draft.update"
@@ -243,25 +243,25 @@
       "details": {
         "status": 200,
         "body": {
-          "id": "grant_824c1b02-5355-4654-93b7-31405f0c5718",
+          "id": "grant_28f3fba6-21d9-4ce6-a72c-2481529c26ff",
           "tenantId": "tenant-a",
-          "versionId": "asset.s3.mxifn2wc.ef060c87@1.0.0",
-          "assetId": "asset.s3.mxifn2wc.ef060c87",
+          "versionId": "asset.s3.mxigcp3o.7ceb2c95@1.0.0",
+          "assetId": "asset.s3.mxigcp3o.7ceb2c95",
           "ownerTenantId": "tenant-a",
           "granteeTenantId": "tenant-b",
           "granteeSubjectId": null,
           "actions": [
             "ast.version.read"
           ],
-          "expiresAt": "2026-12-11T04:34:49.495Z",
-          "revokedAt": "2026-12-11T03:34:49.525Z",
+          "expiresAt": "2026-12-11T04:54:44.677Z",
+          "revokedAt": "2026-12-11T03:54:44.708Z",
           "revokedBy": "u.owner.a",
           "revocationReason": "r105 revoke",
           "revision": 2,
           "status": "REVOKED",
           "createdBy": "u.owner.a",
-          "createdAt": "2026-12-11T03:34:49.499Z",
-          "updatedAt": "2026-12-11T03:34:49.525Z"
+          "createdAt": "2026-12-11T03:54:44.681Z",
+          "updatedAt": "2026-12-11T03:54:44.708Z"
         }
       }
     },
@@ -274,24 +274,24 @@
           "error": {
             "code": "ASSET_VERSION_NOT_FOUND",
             "message": "asset version not found",
-            "requestId": "8eab3253-c300-4ca5-9dd6-3131a3ec10b4",
-            "decisionId": "dec_local_7c6fd6269b93160822faeb37"
+            "requestId": "534a99bb-a002-4f93-a215-ba8ffcaae9fb",
+            "decisionId": "dec_local_302c94bef06f0bf9d315159b"
           }
         }
       }
     }
   ],
   "ids": {
-    "asset.s3.mxifn2wc.ef060c87.create": {
-      "id": "asset.s3.mxifn2wc.ef060c87",
+    "asset.s3.mxigcp3o.7ceb2c95.create": {
+      "id": "asset.s3.mxigcp3o.7ceb2c95",
       "kind": "skill",
-      "name": "R105 asset.s3.mxifn2wc.ef060c87",
+      "name": "R105 asset.s3.mxigcp3o.7ceb2c95",
       "owner": "u.owner.a",
       "tenant_id": "tenant-a",
       "current_version": null,
       "status": "draft",
-      "created_at": "2026-12-11T03:34:49.455Z",
-      "updated_at": "2026-12-11T03:34:49.455Z",
+      "created_at": "2026-12-11T03:54:44.631Z",
+      "updated_at": "2026-12-11T03:54:44.631Z",
       "tags": [],
       "source": {},
       "license": null,
@@ -301,8 +301,8 @@
       "canonicalKind": "skill",
       "accessSource": "OWNER"
     },
-    "s3.shareId": "grant_824c1b02-5355-4654-93b7-31405f0c5718"
+    "s3.shareId": "grant_28f3fba6-21d9-4ce6-a72c-2481529c26ff"
   },
   "runId": "m1-full-run",
-  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+  "envCommit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a"
 }

@@ -1,0 +1,546 @@
+{
+  "name": "s8-evidence-index",
+  "startedAt": "2026-12-11T03:45:07.305Z",
+  "finishedAt": "2026-12-11T03:45:07.311Z",
+  "pass": 5,
+  "fail": 0,
+  "notRun": 0,
+  "checks": [
+    {
+      "id": "Authorization decisions include PERMIT and DENY",
+      "result": "PASS",
+      "details": {
+        "decisions": [
+          {
+            "decision": "DENY",
+            "n": 60
+          },
+          {
+            "decision": "PERMIT",
+            "n": 92
+          }
+        ]
+      }
+    },
+    {
+      "id": "policy snapshot recorded",
+      "result": "PASS",
+      "details": {
+        "policyRows": 851,
+        "policyVersion": "pol_14be6d2d3ab58c2e"
+      }
+    },
+    {
+      "id": "asset digests recorded",
+      "result": "PASS",
+      "details": {
+        "digests": [
+          {
+            "id": "asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "asset.s6.other.mxig0awy.ea577130@1.0.0",
+            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "asset.s3.mxig09m4.d6afbc60@1.0.0",
+            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "asset.s2.a2.mxig09cq.3057d32a@1.0.0",
+            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "asset.s2.b.mxig0966.dc3068ed@1.0.0",
+            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "asset.s2.a.mxig0966.ee5900ef@1.0.0",
+            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "asset.s1.mxig08vr.5d4ae438@1.0.0",
+            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          }
+        ]
+      }
+    },
+    {
+      "id": "approval facts recorded",
+      "result": "PASS",
+      "details": {
+        "approvals": [
+          {
+            "id": "apr.mxig0bgw.d316c34f19a843cc",
+            "status": "CONSUMED",
+            "consumed_action": "ast.version.publish",
+            "consumed_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "apr.mxig0bal.0071e40ad2664d14",
+            "status": "APPROVED",
+            "consumed_action": null,
+            "consumed_digest": null
+          },
+          {
+            "id": "apr.mxig0b7i.eb2ee4d359144a02",
+            "status": "CONSUMED",
+            "consumed_action": "ast.version.approve",
+            "consumed_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+          },
+          {
+            "id": "apr.mxig0b58.04e99fb7d2a54a25",
+            "status": "REVOKED",
+            "consumed_action": null,
+            "consumed_digest": null
+          },
+          {
+            "id": "apr.mxig0b2j.0bbbf16c6cad49f5",
+            "status": "APPROVED",
+            "consumed_action": null,
+            "consumed_digest": null
+          },
+          {
+            "id": "apr.mxig0b0b.3304b187ccd8462e",
+            "status": "PENDING",
+            "consumed_action": null,
+            "consumed_digest": null
+          },
+          {
+            "id": "apr.mxig0axz.9aee962dcb8549c9",
+            "status": "APPROVED",
+            "consumed_action": null,
+            "consumed_digest": null
+          },
+          {
+            "id": "apr.mxig0au3.29d667e000a34e41",
+            "status": "APPROVED",
+            "consumed_action": null,
+            "consumed_digest": null
+          },
+          {
+            "id": "apr.mxig0arg.a9e43fea88754a5b",
+            "status": "APPROVED",
+            "consumed_action": null,
+            "consumed_digest": null
+          },
+          {
+            "id": "apr.mxig0aoz.93a008d45e7145d2",
+            "status": "APPROVED",
+            "consumed_action": null,
+            "consumed_digest": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "audit fact pairs recorded",
+      "result": "PASS",
+      "details": {
+        "audit": [
+          {
+            "action": "ast.asset.read",
+            "outcome": "DENY",
+            "n": 1
+          },
+          {
+            "action": "ast.definition.create",
+            "outcome": "DENY",
+            "n": 2
+          },
+          {
+            "action": "ast.definition.create",
+            "outcome": "SUCCEEDED",
+            "n": 16
+          },
+          {
+            "action": "ast.dependency.readgraph",
+            "outcome": "DENY",
+            "n": 1
+          },
+          {
+            "action": "ast.draft.create",
+            "outcome": "DENY",
+            "n": 6
+          },
+          {
+            "action": "ast.draft.create",
+            "outcome": "SUCCEEDED",
+            "n": 13
+          },
+          {
+            "action": "ast.draft.read",
+            "outcome": "DENY",
+            "n": 9
+          },
+          {
+            "action": "ast.draft.read",
+            "outcome": "SUCCEEDED",
+            "n": 27
+          },
+          {
+            "action": "ast.draft.update",
+            "outcome": "DENY",
+            "n": 7
+          },
+          {
+            "action": "ast.draft.update",
+            "outcome": "SUCCEEDED",
+            "n": 7
+          },
+          {
+            "action": "ast.evaluation.append",
+            "outcome": "DENY",
+            "n": 1
+          },
+          {
+            "action": "ast.evaluation.append",
+            "outcome": "SUCCEEDED",
+            "n": 5
+          },
+          {
+            "action": "ast.evaluation.read",
+            "outcome": "SUCCEEDED",
+            "n": 3
+          },
+          {
+            "action": "ast.permission.grant",
+            "outcome": "SUCCEEDED",
+            "n": 22
+          },
+          {
+            "action": "ast.share.create",
+            "outcome": "SUCCEEDED",
+            "n": 1
+          },
+          {
+            "action": "ast.share.revoke",
+            "outcome": "SUCCEEDED",
+            "n": 1
+          },
+          {
+            "action": "ast.type.register",
+            "outcome": "SUCCEEDED",
+            "n": 1
+          },
+          {
+            "action": "ast.variant.read",
+            "outcome": "SUCCEEDED",
+            "n": 1
+          },
+          {
+            "action": "ast.version.approve",
+            "outcome": "DENY",
+            "n": 10
+          },
+          {
+            "action": "ast.version.approve",
+            "outcome": "SUCCEEDED",
+            "n": 2
+          },
+          {
+            "action": "ast.version.deprecate",
+            "outcome": "DENY",
+            "n": 1
+          },
+          {
+            "action": "ast.version.deprecate",
+            "outcome": "SUCCEEDED",
+            "n": 1
+          },
+          {
+            "action": "ast.version.evaluate",
+            "outcome": "SUCCEEDED",
+            "n": 6
+          },
+          {
+            "action": "ast.version.freeze",
+            "outcome": "DENY",
+            "n": 1
+          },
+          {
+            "action": "ast.version.freeze",
+            "outcome": "SUCCEEDED",
+            "n": 16
+          },
+          {
+            "action": "ast.version.publish",
+            "outcome": "DENY",
+            "n": 1
+          },
+          {
+            "action": "ast.version.publish",
+            "outcome": "SUCCEEDED",
+            "n": 3
+          },
+          {
+            "action": "ast.version.read",
+            "outcome": "DENY",
+            "n": 1
+          }
+        ]
+      }
+    }
+  ],
+  "ids": {
+    "s8.index": {
+      "policyRows": 851,
+      "policyVersion": "pol_14be6d2d3ab58c2e",
+      "decisions": [
+        {
+          "decision": "DENY",
+          "n": 60
+        },
+        {
+          "decision": "PERMIT",
+          "n": 92
+        }
+      ],
+      "digests": [
+        {
+          "id": "asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "asset.s6.other.mxig0awy.ea577130@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "asset.s3.mxig09m4.d6afbc60@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "asset.s2.a2.mxig09cq.3057d32a@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "asset.s2.b.mxig0966.dc3068ed@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "asset.s2.a.mxig0966.ee5900ef@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "asset.s1.mxig08vr.5d4ae438@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        }
+      ],
+      "approvals": [
+        {
+          "id": "apr.mxig0bgw.d316c34f19a843cc",
+          "status": "CONSUMED",
+          "consumed_action": "ast.version.publish",
+          "consumed_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "apr.mxig0bal.0071e40ad2664d14",
+          "status": "APPROVED",
+          "consumed_action": null,
+          "consumed_digest": null
+        },
+        {
+          "id": "apr.mxig0b7i.eb2ee4d359144a02",
+          "status": "CONSUMED",
+          "consumed_action": "ast.version.approve",
+          "consumed_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+        },
+        {
+          "id": "apr.mxig0b58.04e99fb7d2a54a25",
+          "status": "REVOKED",
+          "consumed_action": null,
+          "consumed_digest": null
+        },
+        {
+          "id": "apr.mxig0b2j.0bbbf16c6cad49f5",
+          "status": "APPROVED",
+          "consumed_action": null,
+          "consumed_digest": null
+        },
+        {
+          "id": "apr.mxig0b0b.3304b187ccd8462e",
+          "status": "PENDING",
+          "consumed_action": null,
+          "consumed_digest": null
+        },
+        {
+          "id": "apr.mxig0axz.9aee962dcb8549c9",
+          "status": "APPROVED",
+          "consumed_action": null,
+          "consumed_digest": null
+        },
+        {
+          "id": "apr.mxig0au3.29d667e000a34e41",
+          "status": "APPROVED",
+          "consumed_action": null,
+          "consumed_digest": null
+        },
+        {
+          "id": "apr.mxig0arg.a9e43fea88754a5b",
+          "status": "APPROVED",
+          "consumed_action": null,
+          "consumed_digest": null
+        },
+        {
+          "id": "apr.mxig0aoz.93a008d45e7145d2",
+          "status": "APPROVED",
+          "consumed_action": null,
+          "consumed_digest": null
+        }
+      ],
+      "audit": [
+        {
+          "action": "ast.asset.read",
+          "outcome": "DENY",
+          "n": 1
+        },
+        {
+          "action": "ast.definition.create",
+          "outcome": "DENY",
+          "n": 2
+        },
+        {
+          "action": "ast.definition.create",
+          "outcome": "SUCCEEDED",
+          "n": 16
+        },
+        {
+          "action": "ast.dependency.readgraph",
+          "outcome": "DENY",
+          "n": 1
+        },
+        {
+          "action": "ast.draft.create",
+          "outcome": "DENY",
+          "n": 6
+        },
+        {
+          "action": "ast.draft.create",
+          "outcome": "SUCCEEDED",
+          "n": 13
+        },
+        {
+          "action": "ast.draft.read",
+          "outcome": "DENY",
+          "n": 9
+        },
+        {
+          "action": "ast.draft.read",
+          "outcome": "SUCCEEDED",
+          "n": 27
+        },
+        {
+          "action": "ast.draft.update",
+          "outcome": "DENY",
+          "n": 7
+        },
+        {
+          "action": "ast.draft.update",
+          "outcome": "SUCCEEDED",
+          "n": 7
+        },
+        {
+          "action": "ast.evaluation.append",
+          "outcome": "DENY",
+          "n": 1
+        },
+        {
+          "action": "ast.evaluation.append",
+          "outcome": "SUCCEEDED",
+          "n": 5
+        },
+        {
+          "action": "ast.evaluation.read",
+          "outcome": "SUCCEEDED",
+          "n": 3
+        },
+        {
+          "action": "ast.permission.grant",
+          "outcome": "SUCCEEDED",
+          "n": 22
+        },
+        {
+          "action": "ast.share.create",
+          "outcome": "SUCCEEDED",
+          "n": 1
+        },
+        {
+          "action": "ast.share.revoke",
+          "outcome": "SUCCEEDED",
+          "n": 1
+        },
+        {
+          "action": "ast.type.register",
+          "outcome": "SUCCEEDED",
+          "n": 1
+        },
+        {
+          "action": "ast.variant.read",
+          "outcome": "SUCCEEDED",
+          "n": 1
+        },
+        {
+          "action": "ast.version.approve",
+          "outcome": "DENY",
+          "n": 10
+        },
+        {
+          "action": "ast.version.approve",
+          "outcome": "SUCCEEDED",
+          "n": 2
+        },
+        {
+          "action": "ast.version.deprecate",
+          "outcome": "DENY",
+          "n": 1
+        },
+        {
+          "action": "ast.version.deprecate",
+          "outcome": "SUCCEEDED",
+          "n": 1
+        },
+        {
+          "action": "ast.version.evaluate",
+          "outcome": "SUCCEEDED",
+          "n": 6
+        },
+        {
+          "action": "ast.version.freeze",
+          "outcome": "DENY",
+          "n": 1
+        },
+        {
+          "action": "ast.version.freeze",
+          "outcome": "SUCCEEDED",
+          "n": 16
+        },
+        {
+          "action": "ast.version.publish",
+          "outcome": "DENY",
+          "n": 1
+        },
+        {
+          "action": "ast.version.publish",
+          "outcome": "SUCCEEDED",
+          "n": 3
+        },
+        {
+          "action": "ast.version.read",
+          "outcome": "DENY",
+          "n": 1
+        }
+      ]
+    }
+  },
+  "runId": "qa-independent-run",
+  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+}

@@ -17,12 +17,13 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `start-lab.ps1` | 创建 postgres 容器、跑真实迁移、生成 LAB 证书并首次启动（历史脚本，仅作参考） |
-| `start-gov.mjs` | 以固定、可复现的 env 启动已构建的治理进程，写 `lab-env.json` |
+| `start-lab.ps1` | 创建 postgres 容器、跑真实迁移、生成 LAB 证书并启动治理进程；设置 `SEC_APPROVAL_WITHDRAW_ENABLED=true`，写入仓库证据前脱敏 `jwtSecret`/DB 口令 |
+| `start-gov.mjs` | 以固定、可复现的 env 启动已构建的治理进程；写脱敏后的证据 `lab-env.json` |
 | `stop-lab.ps1` | 停止自建进程并删除自建容器 |
 | `seed.mjs` | 基础 LAB 数据：两租户、人类 Actor、角色、PDP 策略 |
 | `lib.mjs` | 真实 HTTPS 客户端（Bearer / mTLS）、PostgreSQL、证据收集 |
-| `scenarios.mjs` | 场景 1–8 的实际 API 操作与数据库核对 |
+| `scenarios.mjs` | 场景 1–8 的实际 API 操作与数据库核对；s8 按 `RUN_STARTED_AT` 统计单次 Decision 增量 |
+| `pdp-down-probe.mjs` | 限定 PDP 断库范围：子资源读/Studio 写 503，`GET /assets/:id` 仍 200 |
 | `m1-inputs.mjs` | 采集 commit/PR 顺序、契约 Digest、PDP 快照、身份快照 |
 
 ## 复现
@@ -35,26 +36,34 @@ npm run build
 cd ..
 
 # 2) 启动一次性 PostgreSQL 16 与治理进程；进程/容器名与端口均独立
+#    脚本生成随机 LAB DB 口令，运行时只写入 %LOCALAPPDATA%\Temp\r105-lab\lab-env.json
 powershell -NoProfile -ExecutionPolicy Bypass -File .tasks/in-progress/GAPA-R1-05/lab/start-lab.ps1
-# 若容器已在运行，可改用：
-$env:R105_RUNTIME="$env:LOCALAPPDATA\Temp\r105-lab"
-node .tasks/in-progress/GAPA-R1-05/lab/start-gov.mjs governance 15450 18085
+# 若容器已在运行、只需重启进程，从运行时 temp 文件带出连接串：
+# $env:R105_RUNTIME="$env:LOCALAPPDATA\Temp\r105-lab"
+# $env:R105_DATABASE_URL=(Get-Content "$env:R105_RUNTIME\lab-env.json" -Raw | ConvertFrom-Json).dbUrl
+# node .tasks/in-progress/GAPA-R1-05/lab/start-gov.mjs governance 15450 18085
 
 # 3) 基础数据
 node .tasks/in-progress/GAPA-R1-05/lab/seed.mjs
 
 # 4) 全部场景（单 commit / 单环境 / 单身份集 / 单策略）
+#    全新空库时 s8 的单次增量应为 92 PERMIT / 60 DENY = 152
 node .tasks/in-progress/GAPA-R1-05/lab/scenarios.mjs all m1-full-run
 
-# 5) M1 输入
+# 5) PDP 断库范围探针（不计入 250）
+node .tasks/in-progress/GAPA-R1-05/lab/pdp-down-probe.mjs
+
+# 6) M1 输入
 node .tasks/in-progress/GAPA-R1-05/lab/m1-inputs.mjs
 
-# 6) 清理
+# 7) 清理
 powershell -NoProfile -ExecutionPolicy Bypass -File .tasks/in-progress/GAPA-R1-05/lab/stop-lab.ps1
 ```
 
-`start-gov.mjs` 会在 `%LOCALAPPDATA%\Temp\r105-lab` 写入 `lab-env.json`（含本次 LAB 的 `JWT_SECRET`）。该文件只在本机临时目录，不进入仓库。证据目录里的 `lab-env.json` 已脱敏。
+`start-lab.ps1` / `start-gov.mjs` 只把 `JWT_SECRET`、DB 口令等运行时 Secret 写到 `%LOCALAPPDATA%\Temp\r105-lab\lab-env.json`（本机临时目录，不进入仓库）。写入仓库 `evidence/lab-env.json` 的是脱敏副本：`jwtSecret` 固定为 `<redacted: LAB runtime only>`，`dbUrl` 口令为 `<redacted>`。
 
 ## 结果
 
-`evidence/m1-full-run/`：8 个场景组，250 项检查，245 PASS / 1 FAIL / 4 NOT RUN。唯一失败是 `GET /api/v1/assets/:id` 跨租户 404 正文含本地 scope 守卫 `decisionId`（见 `delivery.md` 的产品发现）。4 项 NOT RUN 是 schema/ontology/knowledge/connector 的“固定夹具测试”，代码只对 Tool/Skill 提供该端点，工具执行会返回 422 `FIXTURE_NOT_SUPPORTED`。
+`evidence/m1-full-run/`：8 个场景组，250 项检查，245 PASS / 1 FAIL / 4 NOT RUN。唯一失败是 `GET /api/v1/assets/:id`：跨租户 404 比不存在 404 多一个 `decisionId` 字段，构成存在性侧信道（见 `delivery.md` 的产品发现）。4 项 NOT RUN 是 schema/ontology/knowledge/connector 的“固定夹具测试”，代码只对 Tool/Skill 提供该端点，工具执行会返回 422 `FIXTURE_NOT_SUPPORTED`。
+
+Decision 单次增量：152 = 92 PERMIT / 60 DENY；资产子资源强制路径 92/2，shadow 路由 58 DENY。`s8-evidence-index.json` 同时保留全表累计与 run-scoped 两个口径。独立 QA 报告与复跑证据见 `qa-independent-witness-report.md` 和 `evidence/qa-independent-run/`。

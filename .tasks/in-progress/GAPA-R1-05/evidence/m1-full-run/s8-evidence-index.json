@@ -1,7 +1,7 @@
 {
   "name": "s8-evidence-index",
-  "startedAt": "2026-12-11T03:34:51.624Z",
-  "finishedAt": "2026-12-11T03:34:51.628Z",
+  "startedAt": "2026-12-11T03:54:47.015Z",
+  "finishedAt": "2026-12-11T03:54:47.022Z",
   "pass": 5,
   "fail": 0,
   "notRun": 0,
@@ -10,14 +10,61 @@
       "id": "Authorization decisions include PERMIT and DENY",
       "result": "PASS",
       "details": {
-        "decisions": [
+        "runStartedAt": "2026-12-11T03:54:44.015Z",
+        "runScoped": [
           {
             "decision": "DENY",
-            "n": 241
+            "n": 60
           },
           {
             "decision": "PERMIT",
-            "n": 347
+            "n": 92
+          }
+        ],
+        "runTotal": 152,
+        "fullTable": [
+          {
+            "decision": "DENY",
+            "n": 60
+          },
+          {
+            "decision": "PERMIT",
+            "n": 92
+          }
+        ],
+        "enforcedBreakdown": [
+          {
+            "enforced": "false",
+            "decision": "DENY",
+            "n": 58
+          },
+          {
+            "enforced": "true",
+            "decision": "DENY",
+            "n": 2
+          },
+          {
+            "enforced": "true",
+            "decision": "PERMIT",
+            "n": 92
+          }
+        ],
+        "shadowDenyByAction": [
+          {
+            "action": "sec.approval.decide",
+            "n": 42
+          },
+          {
+            "action": "sec.approval.request",
+            "n": 12
+          },
+          {
+            "action": "kcx.source.manage",
+            "n": 3
+          },
+          {
+            "action": "sec.approval.withdraw",
+            "n": 1
           }
         ]
       }
@@ -36,43 +83,35 @@
       "details": {
         "digests": [
           {
-            "id": "asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
+            "id": "asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
             "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "asset.s6.other.mxifn3ya.d58136b4@1.0.0",
+            "id": "asset.s6.other.mxigcq8p.8e62f7cf@1.0.0",
             "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+            "id": "asset.s6.mxigcpun.740720aa@1.0.0",
             "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "asset.s3.mxifn2wc.ef060c87@1.0.0",
+            "id": "asset.s3.mxigcp3o.7ceb2c95@1.0.0",
             "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "asset.s2.a2.mxifn2r1.c1f2d7b7@1.0.0",
+            "id": "asset.s2.a2.mxigcoy7.fa09da31@1.0.0",
             "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "asset.s2.b.mxifn2n7.e383219e@1.0.0",
+            "id": "asset.s2.b.mxigcoty.3e65c44c@1.0.0",
             "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "asset.s2.a.mxifn2n7.4ec8c9ed@1.0.0",
+            "id": "asset.s2.a.mxigcoty.ac9146aa@1.0.0",
             "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "asset.s1.mxifn2h3.64fb69a5@1.0.0",
-            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
-          },
-          {
-            "id": "asset.s6.pub.mxifkr00.cb41be1b@1.0.0",
-            "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
-          },
-          {
-            "id": "asset.s6.other.mxifkqcp.0696f70d@1.0.0",
+            "id": "asset.s1.mxigcomo.d2f67a5f@1.0.0",
             "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           }
         ]
@@ -84,61 +123,61 @@
       "details": {
         "approvals": [
           {
-            "id": "apr.mxifn4fl.69b75bbf1667483a",
+            "id": "apr.mxigcqs4.29618f6218c64651",
             "status": "CONSUMED",
             "consumed_action": "ast.version.publish",
             "consumed_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "apr.mxifn4b0.13bd532a5f1c45a6",
+            "id": "apr.mxigcqmm.431f244c6d284c25",
             "status": "APPROVED",
             "consumed_action": null,
             "consumed_digest": null
           },
           {
-            "id": "apr.mxifn48e.f07618dec9b7452e",
+            "id": "apr.mxigcqk0.5c7acc6944954770",
             "status": "CONSUMED",
             "consumed_action": "ast.version.approve",
             "consumed_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
           },
           {
-            "id": "apr.mxifn465.816b4bc110bd47bb",
+            "id": "apr.mxigcqho.f2375d38e1784fd7",
             "status": "REVOKED",
             "consumed_action": null,
             "consumed_digest": null
           },
           {
-            "id": "apr.mxifn43y.916ee7871efb48ea",
+            "id": "apr.mxigcqf3.0c593abe063743ef",
             "status": "APPROVED",
             "consumed_action": null,
             "consumed_digest": null
           },
           {
-            "id": "apr.mxifn421.f4f9248fe89e4d77",
+            "id": "apr.mxigcqca.625d3c723db84324",
             "status": "PENDING",
             "consumed_action": null,
             "consumed_digest": null
           },
           {
-            "id": "apr.mxifn3zd.f14792867cdb4ca3",
+            "id": "apr.mxigcq9t.61222ac2a99540c0",
             "status": "APPROVED",
             "consumed_action": null,
             "consumed_digest": null
           },
           {
-            "id": "apr.mxifn3w5.5610fd79280e426b",
+            "id": "apr.mxigcq6e.9b51b621473c4d05",
             "status": "APPROVED",
             "consumed_action": null,
             "consumed_digest": null
           },
           {
-            "id": "apr.mxifn3tz.0046a7143c0b4a04",
+            "id": "apr.mxigcq3r.5a62382c406145d8",
             "status": "APPROVED",
             "consumed_action": null,
             "consumed_digest": null
           },
           {
-            "id": "apr.mxifn3rq.81ce3fd0ad0443e2",
+            "id": "apr.mxigcq1b.b4fe80f998524684",
             "status": "APPROVED",
             "consumed_action": null,
             "consumed_digest": null
@@ -154,147 +193,142 @@
           {
             "action": "ast.asset.read",
             "outcome": "DENY",
-            "n": 4
+            "n": 1
           },
           {
             "action": "ast.definition.create",
             "outcome": "DENY",
-            "n": 9
+            "n": 2
           },
           {
             "action": "ast.definition.create",
             "outcome": "SUCCEEDED",
-            "n": 61
+            "n": 16
           },
           {
             "action": "ast.dependency.readgraph",
             "outcome": "DENY",
-            "n": 4
+            "n": 1
           },
           {
             "action": "ast.draft.create",
             "outcome": "DENY",
+            "n": 6
+          },
+          {
+            "action": "ast.draft.create",
+            "outcome": "SUCCEEDED",
+            "n": 13
+          },
+          {
+            "action": "ast.draft.read",
+            "outcome": "DENY",
+            "n": 9
+          },
+          {
+            "action": "ast.draft.read",
+            "outcome": "SUCCEEDED",
             "n": 27
           },
           {
-            "action": "ast.draft.create",
-            "outcome": "SUCCEEDED",
-            "n": 51
-          },
-          {
-            "action": "ast.draft.read",
-            "outcome": "DENY",
-            "n": 33
-          },
-          {
-            "action": "ast.draft.read",
-            "outcome": "SUCCEEDED",
-            "n": 99
-          },
-          {
             "action": "ast.draft.update",
             "outcome": "DENY",
-            "n": 25
+            "n": 7
           },
           {
             "action": "ast.draft.update",
             "outcome": "SUCCEEDED",
-            "n": 25
+            "n": 7
           },
           {
             "action": "ast.evaluation.append",
             "outcome": "DENY",
-            "n": 4
+            "n": 1
           },
           {
             "action": "ast.evaluation.append",
             "outcome": "SUCCEEDED",
-            "n": 19
+            "n": 5
           },
           {
             "action": "ast.evaluation.read",
             "outcome": "SUCCEEDED",
-            "n": 11
-          },
-          {
-            "action": "ast.permission.grant",
-            "outcome": "DENY",
-            "n": 4
+            "n": 3
           },
           {
             "action": "ast.permission.grant",
             "outcome": "SUCCEEDED",
-            "n": 81
+            "n": 22
           },
           {
             "action": "ast.share.create",
             "outcome": "SUCCEEDED",
-            "n": 4
+            "n": 1
           },
           {
             "action": "ast.share.revoke",
             "outcome": "SUCCEEDED",
-            "n": 3
+            "n": 1
           },
           {
             "action": "ast.type.register",
             "outcome": "SUCCEEDED",
-            "n": 3
+            "n": 1
           },
           {
             "action": "ast.variant.read",
             "outcome": "SUCCEEDED",
-            "n": 4
+            "n": 1
           },
           {
             "action": "ast.version.approve",
             "outcome": "DENY",
-            "n": 41
+            "n": 10
           },
           {
             "action": "ast.version.approve",
             "outcome": "SUCCEEDED",
-            "n": 8
+            "n": 2
           },
           {
             "action": "ast.version.deprecate",
             "outcome": "DENY",
-            "n": 3
+            "n": 1
           },
           {
             "action": "ast.version.deprecate",
             "outcome": "SUCCEEDED",
-            "n": 3
+            "n": 1
           },
           {
             "action": "ast.version.evaluate",
             "outcome": "SUCCEEDED",
-            "n": 23
+            "n": 6
           },
           {
             "action": "ast.version.freeze",
             "outcome": "DENY",
+            "n": 1
+          },
+          {
+            "action": "ast.version.freeze",
+            "outcome": "SUCCEEDED",
+            "n": 16
+          },
+          {
+            "action": "ast.version.publish",
+            "outcome": "DENY",
+            "n": 1
+          },
+          {
+            "action": "ast.version.publish",
+            "outcome": "SUCCEEDED",
             "n": 3
-          },
-          {
-            "action": "ast.version.freeze",
-            "outcome": "SUCCEEDED",
-            "n": 60
-          },
-          {
-            "action": "ast.version.publish",
-            "outcome": "DENY",
-            "n": 4
-          },
-          {
-            "action": "ast.version.publish",
-            "outcome": "SUCCEEDED",
-            "n": 12
           },
           {
             "action": "ast.version.read",
             "outcome": "DENY",
-            "n": 3
+            "n": 1
           }
         ]
       }
@@ -302,117 +336,156 @@
   ],
   "ids": {
     "s8.index": {
+      "runStartedAt": "2026-12-11T03:54:44.015Z",
       "policyRows": 851,
       "policyVersion": "pol_14be6d2d3ab58c2e",
-      "decisions": [
+      "runScopedDecisions": [
         {
           "decision": "DENY",
-          "n": 241
+          "n": 60
         },
         {
           "decision": "PERMIT",
-          "n": 347
+          "n": 92
+        }
+      ],
+      "runTotal": 152,
+      "fullTableDecisions": [
+        {
+          "decision": "DENY",
+          "n": 60
+        },
+        {
+          "decision": "PERMIT",
+          "n": 92
+        }
+      ],
+      "enforcedBreakdown": [
+        {
+          "enforced": "false",
+          "decision": "DENY",
+          "n": 58
+        },
+        {
+          "enforced": "true",
+          "decision": "DENY",
+          "n": 2
+        },
+        {
+          "enforced": "true",
+          "decision": "PERMIT",
+          "n": 92
+        }
+      ],
+      "shadowDenyByAction": [
+        {
+          "action": "sec.approval.decide",
+          "n": 42
+        },
+        {
+          "action": "sec.approval.request",
+          "n": 12
+        },
+        {
+          "action": "kcx.source.manage",
+          "n": 3
+        },
+        {
+          "action": "sec.approval.withdraw",
+          "n": 1
         }
       ],
       "digests": [
         {
-          "id": "asset.s6.pub.mxifn4d6.42d28a07@1.0.0",
+          "id": "asset.s6.pub.mxigcqp6.3c8d4d13@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "asset.s6.other.mxifn3ya.d58136b4@1.0.0",
+          "id": "asset.s6.other.mxigcq8p.8e62f7cf@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "asset.s6.mxifn3m9.a03f0f51@1.0.0",
+          "id": "asset.s6.mxigcpun.740720aa@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "asset.s3.mxifn2wc.ef060c87@1.0.0",
+          "id": "asset.s3.mxigcp3o.7ceb2c95@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "asset.s2.a2.mxifn2r1.c1f2d7b7@1.0.0",
+          "id": "asset.s2.a2.mxigcoy7.fa09da31@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "asset.s2.b.mxifn2n7.e383219e@1.0.0",
+          "id": "asset.s2.b.mxigcoty.3e65c44c@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "asset.s2.a.mxifn2n7.4ec8c9ed@1.0.0",
+          "id": "asset.s2.a.mxigcoty.ac9146aa@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "asset.s1.mxifn2h3.64fb69a5@1.0.0",
-          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
-        },
-        {
-          "id": "asset.s6.pub.mxifkr00.cb41be1b@1.0.0",
-          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
-        },
-        {
-          "id": "asset.s6.other.mxifkqcp.0696f70d@1.0.0",
+          "id": "asset.s1.mxigcomo.d2f67a5f@1.0.0",
           "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         }
       ],
       "approvals": [
         {
-          "id": "apr.mxifn4fl.69b75bbf1667483a",
+          "id": "apr.mxigcqs4.29618f6218c64651",
           "status": "CONSUMED",
           "consumed_action": "ast.version.publish",
           "consumed_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "apr.mxifn4b0.13bd532a5f1c45a6",
+          "id": "apr.mxigcqmm.431f244c6d284c25",
           "status": "APPROVED",
           "consumed_action": null,
           "consumed_digest": null
         },
         {
-          "id": "apr.mxifn48e.f07618dec9b7452e",
+          "id": "apr.mxigcqk0.5c7acc6944954770",
           "status": "CONSUMED",
           "consumed_action": "ast.version.approve",
           "consumed_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
         },
         {
-          "id": "apr.mxifn465.816b4bc110bd47bb",
+          "id": "apr.mxigcqho.f2375d38e1784fd7",
           "status": "REVOKED",
           "consumed_action": null,
           "consumed_digest": null
         },
         {
-          "id": "apr.mxifn43y.916ee7871efb48ea",
+          "id": "apr.mxigcqf3.0c593abe063743ef",
           "status": "APPROVED",
           "consumed_action": null,
           "consumed_digest": null
         },
         {
-          "id": "apr.mxifn421.f4f9248fe89e4d77",
+          "id": "apr.mxigcqca.625d3c723db84324",
           "status": "PENDING",
           "consumed_action": null,
           "consumed_digest": null
         },
         {
-          "id": "apr.mxifn3zd.f14792867cdb4ca3",
+          "id": "apr.mxigcq9t.61222ac2a99540c0",
           "status": "APPROVED",
           "consumed_action": null,
           "consumed_digest": null
         },
         {
-          "id": "apr.mxifn3w5.5610fd79280e426b",
+          "id": "apr.mxigcq6e.9b51b621473c4d05",
           "status": "APPROVED",
           "consumed_action": null,
           "consumed_digest": null
         },
         {
-          "id": "apr.mxifn3tz.0046a7143c0b4a04",
+          "id": "apr.mxigcq3r.5a62382c406145d8",
           "status": "APPROVED",
           "consumed_action": null,
           "consumed_digest": null
         },
         {
-          "id": "apr.mxifn3rq.81ce3fd0ad0443e2",
+          "id": "apr.mxigcq1b.b4fe80f998524684",
           "status": "APPROVED",
           "consumed_action": null,
           "consumed_digest": null
@@ -422,151 +495,146 @@
         {
           "action": "ast.asset.read",
           "outcome": "DENY",
-          "n": 4
+          "n": 1
         },
         {
           "action": "ast.definition.create",
           "outcome": "DENY",
-          "n": 9
+          "n": 2
         },
         {
           "action": "ast.definition.create",
           "outcome": "SUCCEEDED",
-          "n": 61
+          "n": 16
         },
         {
           "action": "ast.dependency.readgraph",
           "outcome": "DENY",
-          "n": 4
+          "n": 1
         },
         {
           "action": "ast.draft.create",
           "outcome": "DENY",
+          "n": 6
+        },
+        {
+          "action": "ast.draft.create",
+          "outcome": "SUCCEEDED",
+          "n": 13
+        },
+        {
+          "action": "ast.draft.read",
+          "outcome": "DENY",
+          "n": 9
+        },
+        {
+          "action": "ast.draft.read",
+          "outcome": "SUCCEEDED",
           "n": 27
         },
         {
-          "action": "ast.draft.create",
-          "outcome": "SUCCEEDED",
-          "n": 51
-        },
-        {
-          "action": "ast.draft.read",
-          "outcome": "DENY",
-          "n": 33
-        },
-        {
-          "action": "ast.draft.read",
-          "outcome": "SUCCEEDED",
-          "n": 99
-        },
-        {
           "action": "ast.draft.update",
           "outcome": "DENY",
-          "n": 25
+          "n": 7
         },
         {
           "action": "ast.draft.update",
           "outcome": "SUCCEEDED",
-          "n": 25
+          "n": 7
         },
         {
           "action": "ast.evaluation.append",
           "outcome": "DENY",
-          "n": 4
+          "n": 1
         },
         {
           "action": "ast.evaluation.append",
           "outcome": "SUCCEEDED",
-          "n": 19
+          "n": 5
         },
         {
           "action": "ast.evaluation.read",
           "outcome": "SUCCEEDED",
-          "n": 11
-        },
-        {
-          "action": "ast.permission.grant",
-          "outcome": "DENY",
-          "n": 4
+          "n": 3
         },
         {
           "action": "ast.permission.grant",
           "outcome": "SUCCEEDED",
-          "n": 81
+          "n": 22
         },
         {
           "action": "ast.share.create",
           "outcome": "SUCCEEDED",
-          "n": 4
+          "n": 1
         },
         {
           "action": "ast.share.revoke",
           "outcome": "SUCCEEDED",
-          "n": 3
+          "n": 1
         },
         {
           "action": "ast.type.register",
           "outcome": "SUCCEEDED",
-          "n": 3
+          "n": 1
         },
         {
           "action": "ast.variant.read",
           "outcome": "SUCCEEDED",
-          "n": 4
+          "n": 1
         },
         {
           "action": "ast.version.approve",
           "outcome": "DENY",
-          "n": 41
+          "n": 10
         },
         {
           "action": "ast.version.approve",
           "outcome": "SUCCEEDED",
-          "n": 8
+          "n": 2
         },
         {
           "action": "ast.version.deprecate",
           "outcome": "DENY",
-          "n": 3
+          "n": 1
         },
         {
           "action": "ast.version.deprecate",
           "outcome": "SUCCEEDED",
-          "n": 3
+          "n": 1
         },
         {
           "action": "ast.version.evaluate",
           "outcome": "SUCCEEDED",
-          "n": 23
+          "n": 6
         },
         {
           "action": "ast.version.freeze",
           "outcome": "DENY",
+          "n": 1
+        },
+        {
+          "action": "ast.version.freeze",
+          "outcome": "SUCCEEDED",
+          "n": 16
+        },
+        {
+          "action": "ast.version.publish",
+          "outcome": "DENY",
+          "n": 1
+        },
+        {
+          "action": "ast.version.publish",
+          "outcome": "SUCCEEDED",
           "n": 3
-        },
-        {
-          "action": "ast.version.freeze",
-          "outcome": "SUCCEEDED",
-          "n": 60
-        },
-        {
-          "action": "ast.version.publish",
-          "outcome": "DENY",
-          "n": 4
-        },
-        {
-          "action": "ast.version.publish",
-          "outcome": "SUCCEEDED",
-          "n": 12
         },
         {
           "action": "ast.version.read",
           "outcome": "DENY",
-          "n": 3
+          "n": 1
         }
       ]
     }
   },
   "runId": "m1-full-run",
-  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+  "envCommit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a"
 }

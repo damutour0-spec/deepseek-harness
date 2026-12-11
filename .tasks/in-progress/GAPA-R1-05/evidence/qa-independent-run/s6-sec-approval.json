@@ -1,0 +1,2292 @@
+{
+  "name": "s6-sec-approval",
+  "startedAt": "2026-12-11T03:45:05.843Z",
+  "finishedAt": "2026-12-11T03:45:07.193Z",
+  "pass": 101,
+  "fail": 0,
+  "notRun": 0,
+  "checks": [
+    {
+      "id": "asset.s6.mxig0aib.2c1acd7e.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s6.mxig0aib.2c1acd7e",
+          "kind": "skill",
+          "name": "R105 asset.s6.mxig0aib.2c1acd7e",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:05.847Z",
+          "updated_at": "2026-12-11T03:45:05.847Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s6.mxig0aib.2c1acd7e.grant.u.maintain.a.MAINTAIN",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.f3ff557c-d132-4ef9-a3cb-e47bbd470bbc",
+            "assetId": "asset.s6.mxig0aib.2c1acd7e",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.maintain.a",
+            "permission": "MAINTAIN",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.858Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "freeze.asset.s6.mxig0aib.2c1acd7e@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+          "asset_id": "asset.s6.mxig0aib.2c1acd7e",
+          "version": "1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "schema": {
+            "name": "r105"
+          },
+          "deps": [],
+          "acl": {},
+          "eval_status": "unevaluated",
+          "created_by": "u.maintain.a",
+          "created_at": "2026-12-11T03:45:05.880Z",
+          "source": {
+            "origin": "r105-lab"
+          },
+          "draft_id": null,
+          "source_variant_id": null,
+          "source_variant_revision": null,
+          "status": "ACTIVE",
+          "replaced_by_version_id": null,
+          "deprecated_at": null,
+          "deprecated_by": null,
+          "deprecation_reason": null,
+          "lifecycle_revision": 1,
+          "asset_type_code": null,
+          "type_schema_version": null,
+          "source_digest": null,
+          "compiled_digest": null,
+          "compiler_version": null,
+          "lifecycle_state": null,
+          "lifecycle_state_at": null,
+          "approval_id": null
+        }
+      }
+    },
+    {
+      "id": "eval.asset.s6.mxig0aib.2c1acd7e@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "aer.1796960705911",
+          "tenant_id": "tenant-a",
+          "asset_version_id": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "dataset_version": "ds.r105",
+          "gate_version": "gate.r105",
+          "status": "passed",
+          "checks": [
+            {
+              "key": "contentDigest",
+              "passed": true,
+              "evidence": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+            },
+            {
+              "key": "plaintextSecretScan",
+              "passed": true
+            },
+            {
+              "key": "dependencyClosure",
+              "passed": true,
+              "missing": []
+            },
+            {
+              "key": "schemaContent",
+              "passed": true
+            },
+            {
+              "key": "studioSpecializedValidation",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "studioFixedRegression",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": true,
+              "warning": true
+            }
+          ],
+          "created_by": "u.maintain.a",
+          "created_at": "2026-12-11T03:45:05.913Z",
+          "finished_at": "2026-12-11T03:45:05.913Z"
+        }
+      }
+    },
+    {
+      "id": "lifecycle.asset.s6.mxig0aib.2c1acd7e@1.0.0.EVALUATED",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "versionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+          "assetId": "asset.s6.mxig0aib.2c1acd7e",
+          "version": "1.0.0",
+          "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "typeSchemaVersion": null,
+          "assetTypeCode": null,
+          "state": "EVALUATED",
+          "stateSource": "PROJECTION",
+          "replayedFromEvents": "EVALUATED",
+          "allowedTransitions": [
+            "APPROVED",
+            "PUBLISHED",
+            "FROZEN",
+            "DEPRECATED"
+          ],
+          "terminal": false,
+          "approvalId": null,
+          "legacy": {
+            "versionStatus": "ACTIVE",
+            "definitionStatus": "draft",
+            "currentVersion": "1.0.0",
+            "evalStatus": "passed"
+          },
+          "lifecycleRevision": 3,
+          "lifecycleStateAt": "2026-12-11T03:45:05.916Z",
+          "events": [
+            {
+              "eventId": "ale.d82526ec-08ae-436a-9a2e-756c8f908f23",
+              "eventType": "ASSET_VERSION_FROZEN",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": null,
+              "toState": "FROZEN",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "asset version frozen via existing freeze route",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:45:05.888Z"
+            },
+            {
+              "eventId": "ale.cc6e2ccf-8f39-492f-a052-6997daacd2a4",
+              "eventType": "ASSET_VERSION_EVALUATED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "FROZEN",
+              "toState": "EVALUATED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "typed evaluation passed and bound to the frozen content digest",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960705911",
+              "occurredAt": "2026-12-11T03:45:05.916Z"
+            }
+          ],
+          "idempotentReplay": true
+        }
+      }
+    },
+    {
+      "id": "s6.success: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "payloadHashExpected": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "expiresAt": "2026-12-12T03:45:05.944Z",
+          "createdAt": "2026-12-11T03:45:05.944Z"
+        }
+      }
+    },
+    {
+      "id": "success: first vote pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:05.974Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0akr.4kwu8l",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "success: second vote APPROVED",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.003Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0akr.4kwu8l",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "controlled APPROVED 200 after consuming real approval",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "versionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+          "assetId": "asset.s6.mxig0aib.2c1acd7e",
+          "version": "1.0.0",
+          "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "typeSchemaVersion": null,
+          "assetTypeCode": null,
+          "state": "APPROVED",
+          "stateSource": "PROJECTION",
+          "replayedFromEvents": "APPROVED",
+          "allowedTransitions": [
+            "PUBLISHED",
+            "EVALUATED",
+            "DEPRECATED"
+          ],
+          "terminal": false,
+          "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+          "legacy": {
+            "versionStatus": "ACTIVE",
+            "definitionStatus": "draft",
+            "currentVersion": "1.0.0",
+            "evalStatus": "passed"
+          },
+          "lifecycleRevision": 4,
+          "lifecycleStateAt": "2026-12-11T03:45:06.021Z",
+          "events": [
+            {
+              "eventId": "ale.d82526ec-08ae-436a-9a2e-756c8f908f23",
+              "eventType": "ASSET_VERSION_FROZEN",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": null,
+              "toState": "FROZEN",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "asset version frozen via existing freeze route",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:45:05.888Z"
+            },
+            {
+              "eventId": "ale.cc6e2ccf-8f39-492f-a052-6997daacd2a4",
+              "eventType": "ASSET_VERSION_EVALUATED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "FROZEN",
+              "toState": "EVALUATED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "typed evaluation passed and bound to the frozen content digest",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960705911",
+              "occurredAt": "2026-12-11T03:45:05.916Z"
+            },
+            {
+              "eventId": "ale.88ab04e3-1c8c-43e5-aa16-5eb16bf994e7",
+              "eventType": "ASSET_VERSION_APPROVED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "EVALUATED",
+              "toState": "APPROVED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": null,
+              "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:EVALUATED->APPROVED",
+              "occurredAt": "2026-12-11T03:45:06.021Z"
+            }
+          ],
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "approval CONSUMED with bound target",
+      "result": "PASS",
+      "details": {
+        "status": "CONSUMED",
+        "target": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+        "digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+        "action": "ast.version.approve"
+      }
+    },
+    {
+      "id": "version projection APPROVED with approvalId",
+      "result": "PASS",
+      "details": {
+        "lifecycle_state": "APPROVED",
+        "approval_id": "apr.mxig0al4.bfa2b656ba5e44d3"
+      }
+    },
+    {
+      "id": "APPROVED lifecycle event bound to approval+digest",
+      "result": "PASS",
+      "details": {
+        "event_id": "ale.88ab04e3-1c8c-43e5-aa16-5eb16bf994e7",
+        "idempotency_key": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:EVALUATED->APPROVED",
+        "tenant_id": "tenant-a",
+        "asset_id": "asset.s6.mxig0aib.2c1acd7e",
+        "asset_version_id": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+        "event_type": "ASSET_VERSION_APPROVED",
+        "from_state": "EVALUATED",
+        "to_state": "APPROVED",
+        "actor_type": "human",
+        "actor": "u.maintain.a",
+        "reason": null,
+        "approval_id": "apr.mxig0al4.bfa2b656ba5e44d3",
+        "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+        "occurred_at": "2026-12-11T03:45:06.021Z",
+        "created_at": "2026-12-11T03:45:06.017Z"
+      }
+    },
+    {
+      "id": "allow audit APPROVAL_CONSUMED present",
+      "result": "PASS",
+      "details": {
+        "consumedAudit": 1
+      }
+    },
+    {
+      "id": "approval.consumed.v1 outbox written",
+      "result": "PASS",
+      "details": {
+        "outbox": 1
+      }
+    },
+    {
+      "id": "no package_release fabricated by approve",
+      "result": "PASS",
+      "details": {}
+    },
+    {
+      "id": "legal replay 200 idempotentReplay",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "versionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+          "assetId": "asset.s6.mxig0aib.2c1acd7e",
+          "version": "1.0.0",
+          "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "typeSchemaVersion": null,
+          "assetTypeCode": null,
+          "state": "APPROVED",
+          "stateSource": "PROJECTION",
+          "replayedFromEvents": "APPROVED",
+          "allowedTransitions": [
+            "PUBLISHED",
+            "EVALUATED",
+            "DEPRECATED"
+          ],
+          "terminal": false,
+          "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+          "legacy": {
+            "versionStatus": "ACTIVE",
+            "definitionStatus": "draft",
+            "currentVersion": "1.0.0",
+            "evalStatus": "passed"
+          },
+          "lifecycleRevision": 4,
+          "lifecycleStateAt": "2026-12-11T03:45:06.021Z",
+          "events": [
+            {
+              "eventId": "ale.d82526ec-08ae-436a-9a2e-756c8f908f23",
+              "eventType": "ASSET_VERSION_FROZEN",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": null,
+              "toState": "FROZEN",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "asset version frozen via existing freeze route",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:45:05.888Z"
+            },
+            {
+              "eventId": "ale.cc6e2ccf-8f39-492f-a052-6997daacd2a4",
+              "eventType": "ASSET_VERSION_EVALUATED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "FROZEN",
+              "toState": "EVALUATED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "typed evaluation passed and bound to the frozen content digest",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960705911",
+              "occurredAt": "2026-12-11T03:45:05.916Z"
+            },
+            {
+              "eventId": "ale.88ab04e3-1c8c-43e5-aa16-5eb16bf994e7",
+              "eventType": "ASSET_VERSION_APPROVED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "EVALUATED",
+              "toState": "APPROVED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": null,
+              "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:EVALUATED->APPROVED",
+              "occurredAt": "2026-12-11T03:45:06.021Z"
+            }
+          ],
+          "idempotentReplay": true
+        }
+      }
+    },
+    {
+      "id": "legal replay no second event/consume",
+      "result": "PASS",
+      "details": {
+        "evBeforeReplay": 1,
+        "outboxBeforeReplay": 1
+      }
+    },
+    {
+      "id": "lifecycle.asset.s6.mxig0aib.2c1acd7e@1.0.0.EVALUATED",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "versionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+          "assetId": "asset.s6.mxig0aib.2c1acd7e",
+          "version": "1.0.0",
+          "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "typeSchemaVersion": null,
+          "assetTypeCode": null,
+          "state": "EVALUATED",
+          "stateSource": "PROJECTION",
+          "replayedFromEvents": "EVALUATED",
+          "allowedTransitions": [
+            "APPROVED",
+            "PUBLISHED",
+            "FROZEN",
+            "DEPRECATED"
+          ],
+          "terminal": false,
+          "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+          "legacy": {
+            "versionStatus": "ACTIVE",
+            "definitionStatus": "draft",
+            "currentVersion": "1.0.0",
+            "evalStatus": "passed"
+          },
+          "lifecycleRevision": 5,
+          "lifecycleStateAt": "2026-12-11T03:45:06.051Z",
+          "events": [
+            {
+              "eventId": "ale.d82526ec-08ae-436a-9a2e-756c8f908f23",
+              "eventType": "ASSET_VERSION_FROZEN",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": null,
+              "toState": "FROZEN",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "asset version frozen via existing freeze route",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:45:05.888Z"
+            },
+            {
+              "eventId": "ale.cc6e2ccf-8f39-492f-a052-6997daacd2a4",
+              "eventType": "ASSET_VERSION_EVALUATED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "FROZEN",
+              "toState": "EVALUATED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "typed evaluation passed and bound to the frozen content digest",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960705911",
+              "occurredAt": "2026-12-11T03:45:05.916Z"
+            },
+            {
+              "eventId": "ale.88ab04e3-1c8c-43e5-aa16-5eb16bf994e7",
+              "eventType": "ASSET_VERSION_APPROVED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "EVALUATED",
+              "toState": "APPROVED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": null,
+              "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:EVALUATED->APPROVED",
+              "occurredAt": "2026-12-11T03:45:06.021Z"
+            },
+            {
+              "eventId": "ale.28f35a0c-8cf1-42cf-a224-790735290caf",
+              "eventType": "ASSET_VERSION_EVALUATED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "APPROVED",
+              "toState": "EVALUATED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "r105 reopen",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:APPROVED->EVALUATED:rev:4",
+              "occurredAt": "2026-12-11T03:45:06.051Z"
+            }
+          ],
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "APPROVED without approvalId 422",
+      "result": "PASS",
+      "details": {
+        "status": 422,
+        "body": {
+          "error": {
+            "code": "ASSET_APPROVAL_ID_REQUIRED",
+            "message": "APPROVED requires the SEC approvalId bound to this version",
+            "requestId": "9cdc472f-bc7b-42d0-be16-bca3c033305a",
+            "details": {
+              "field": "approvalId"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "fake approvalId: 404 APPROVAL_NOT_FOUND",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "APPROVAL_NOT_FOUND",
+            "message": "approval not found",
+            "requestId": "d5149a98-f33a-4c47-bbc5-bc19c50c7f35",
+            "decisionId": "dec_local_3b618464424eeaea730f42df"
+          }
+        }
+      }
+    },
+    {
+      "id": "fake approvalId: no new lifecycle event",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "s6.wrongDigest: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0aoz.93a008d45e7145d2",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:896e5c1ee6b12378afbf65df9e3fd496a25ae41f5843df97f8ee18b9cc100c7c",
+          "payloadHashExpected": "sha256:896e5c1ee6b12378afbf65df9e3fd496a25ae41f5843df97f8ee18b9cc100c7c",
+          "expiresAt": "2026-12-12T03:45:06.083Z",
+          "createdAt": "2026-12-11T03:45:06.083Z"
+        }
+      }
+    },
+    {
+      "id": "s6.wrongDigest: first human approval 200 pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0aoz.93a008d45e7145d2",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.110Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0aos.tt9oqj",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.wrongDigest: second human approval 200 approved",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0aoz.93a008d45e7145d2",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.141Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0aos.tt9oqj",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong digest: 409 APPROVAL_DIGEST_MISMATCH",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "APPROVAL_DIGEST_MISMATCH",
+            "message": "approval digest does not match this release",
+            "requestId": "082afe78-8b81-4f6c-94d3-43bbb6c2cbae",
+            "decisionId": "dec_local_f3be6297f2e1322ac19415c0"
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong digest: approval not consumed",
+      "result": "PASS",
+      "details": {
+        "status": "APPROVED",
+        "consumed_at": null
+      }
+    },
+    {
+      "id": "wrong digest: no approval.consumed.v1",
+      "result": "PASS",
+      "details": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "id": "wrong digest: no new lifecycle event",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "s6.wrongAction: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0arg.a9e43fea88754a5b",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:cec549386c96cb72b325f932476b551fff4f14b9b1ba34a0a2d0718bc77ec9d6",
+          "payloadHashExpected": "sha256:cec549386c96cb72b325f932476b551fff4f14b9b1ba34a0a2d0718bc77ec9d6",
+          "expiresAt": "2026-12-12T03:45:06.172Z",
+          "createdAt": "2026-12-11T03:45:06.172Z"
+        }
+      }
+    },
+    {
+      "id": "s6.wrongAction: first human approval 200 pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0arg.a9e43fea88754a5b",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.199Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0ara.dwswye",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.wrongAction: second human approval 200 approved",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0arg.a9e43fea88754a5b",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.231Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0ara.dwswye",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong action: 409 APPROVAL_ACTION_MISMATCH",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "APPROVAL_ACTION_MISMATCH",
+            "message": "approval action does not match this release",
+            "requestId": "965bdfab-af5e-4002-bff3-c0ce2260d22d",
+            "decisionId": "dec_local_6e84d710b05e84c4bdbeed3a"
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong action: approval not consumed",
+      "result": "PASS",
+      "details": {
+        "status": "APPROVED",
+        "consumed_at": null
+      }
+    },
+    {
+      "id": "wrong action: no approval.consumed.v1",
+      "result": "PASS",
+      "details": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "id": "wrong action: no new lifecycle event",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "s6.wrongResource: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0au3.29d667e000a34e41",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:b12ea10ae05b684aaf5d7c76dbc81b8731275bc25f92e98f046070d71c7f9062",
+          "payloadHashExpected": "sha256:b12ea10ae05b684aaf5d7c76dbc81b8731275bc25f92e98f046070d71c7f9062",
+          "expiresAt": "2026-12-12T03:45:06.267Z",
+          "createdAt": "2026-12-11T03:45:06.267Z"
+        }
+      }
+    },
+    {
+      "id": "s6.wrongResource: first human approval 200 pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0au3.29d667e000a34e41",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.311Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0aty.kkn0ub",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.wrongResource: second human approval 200 approved",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0au3.29d667e000a34e41",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.341Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0aty.kkn0ub",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong resource: 409 APPROVAL_RESOURCE_MISMATCH",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "APPROVAL_RESOURCE_MISMATCH",
+            "message": "approval resource does not match this release",
+            "requestId": "e0073215-582f-4b9d-8560-e9385e6bef62",
+            "decisionId": "dec_local_0199083ce9127fdaba25e6d3"
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong resource: approval not consumed",
+      "result": "PASS",
+      "details": {
+        "status": "APPROVED",
+        "consumed_at": null
+      }
+    },
+    {
+      "id": "wrong resource: no approval.consumed.v1",
+      "result": "PASS",
+      "details": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "id": "wrong resource: no new lifecycle event",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "asset.s6.other.mxig0awy.ea577130.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s6.other.mxig0awy.ea577130",
+          "kind": "skill",
+          "name": "R105 asset.s6.other.mxig0awy.ea577130",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:06.374Z",
+          "updated_at": "2026-12-11T03:45:06.374Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "freeze.asset.s6.other.mxig0awy.ea577130@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s6.other.mxig0awy.ea577130@1.0.0",
+          "asset_id": "asset.s6.other.mxig0awy.ea577130",
+          "version": "1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "schema": {
+            "name": "r105"
+          },
+          "deps": [],
+          "acl": {},
+          "eval_status": "unevaluated",
+          "created_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:06.390Z",
+          "source": {
+            "origin": "r105-lab"
+          },
+          "draft_id": null,
+          "source_variant_id": null,
+          "source_variant_revision": null,
+          "status": "ACTIVE",
+          "replaced_by_version_id": null,
+          "deprecated_at": null,
+          "deprecated_by": null,
+          "deprecation_reason": null,
+          "lifecycle_revision": 1,
+          "asset_type_code": null,
+          "type_schema_version": null,
+          "source_digest": null,
+          "compiled_digest": null,
+          "compiler_version": null,
+          "lifecycle_state": null,
+          "lifecycle_state_at": null,
+          "approval_id": null
+        }
+      }
+    },
+    {
+      "id": "s6.wrongVersion: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0axz.9aee962dcb8549c9",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:e5e133eb941c7e79cb786a0ca6cd23648607e45408e801a8d8337bded540bd0a",
+          "payloadHashExpected": "sha256:e5e133eb941c7e79cb786a0ca6cd23648607e45408e801a8d8337bded540bd0a",
+          "expiresAt": "2026-12-12T03:45:06.407Z",
+          "createdAt": "2026-12-11T03:45:06.407Z"
+        }
+      }
+    },
+    {
+      "id": "s6.wrongVersion: first human approval 200 pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0axz.9aee962dcb8549c9",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.432Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0axt.h5opsq",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.wrongVersion: second human approval 200 approved",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0axz.9aee962dcb8549c9",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.462Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0axt.h5opsq",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong version: 409 APPROVAL_VERSION_MISMATCH",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "APPROVAL_VERSION_MISMATCH",
+            "message": "approval asset version does not match this release",
+            "requestId": "8e668ae3-d05e-4ed1-aef9-b275574f52c6",
+            "decisionId": "dec_local_1ddaaa82f15a8ead52c7b184"
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong version: approval not consumed",
+      "result": "PASS",
+      "details": {
+        "status": "APPROVED",
+        "consumed_at": null
+      }
+    },
+    {
+      "id": "wrong version: no approval.consumed.v1",
+      "result": "PASS",
+      "details": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "id": "wrong version: no new lifecycle event",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "s6.oneVote: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0b0b.3304b187ccd8462e",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "payloadHashExpected": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "expiresAt": "2026-12-12T03:45:06.490Z",
+          "createdAt": "2026-12-11T03:45:06.490Z"
+        }
+      }
+    },
+    {
+      "id": "oneVote: first vote pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0b0b.3304b187ccd8462e",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.518Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0b06.np5sc8",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "insufficient four-eye: 409 APPROVAL_SECOND_APPROVER_REQUIRED|APPROVAL_NOT_APPROVED",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "APPROVAL_NOT_APPROVED",
+            "message": "status PENDING cannot be consumed",
+            "requestId": "6b66bcf7-6551-45b0-a6a8-0e58f7f28884",
+            "decisionId": "dec_local_b40ce6202ae521845fb65cae"
+          }
+        }
+      }
+    },
+    {
+      "id": "insufficient four-eye: approval not consumed",
+      "result": "PASS",
+      "details": {
+        "status": "PENDING",
+        "consumed_at": null
+      }
+    },
+    {
+      "id": "insufficient four-eye: no approval.consumed.v1",
+      "result": "PASS",
+      "details": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "id": "insufficient four-eye: no new lifecycle event",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "same approver twice rejected 409",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "APPROVAL_SECOND_APPROVER_REQUIRED",
+            "message": "this approver already approved this approval; a different second approver is required",
+            "requestId": "89eafd39-1357-4216-9305-010a4500a0f8",
+            "details": {
+              "approvalsReceived": 1,
+              "requiredApproverCount": 2,
+              "reason": "SAME_APPROVER"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "service identity cannot decide (self-approval blocked)",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "APPROVAL_DECIDE_HUMAN_ONLY",
+            "message": "node or service principals cannot decide approvals",
+            "requestId": "e8f845a5-eeb1-4a15-81cd-92111cc447b9"
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.expired: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0b2j.0bbbf16c6cad49f5",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "payloadHashExpected": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "expiresAt": "2026-12-12T03:45:06.570Z",
+          "createdAt": "2026-12-11T03:45:06.570Z"
+        }
+      }
+    },
+    {
+      "id": "s6.expired: first human approval 200 pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0b2j.0bbbf16c6cad49f5",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.595Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0b2d.337tq4",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.expired: second human approval 200 approved",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0b2j.0bbbf16c6cad49f5",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.635Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0b2d.337tq4",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "expired approval: 409 APPROVAL_EXPIRED",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "APPROVAL_EXPIRED",
+            "message": "approval has expired",
+            "requestId": "7d6ec020-47af-4229-bc65-b97cc1956dda",
+            "decisionId": "dec_local_ee5f7ad5db65eb72323b6288"
+          }
+        }
+      }
+    },
+    {
+      "id": "expired approval: approval not consumed",
+      "result": "PASS",
+      "details": {
+        "status": "APPROVED",
+        "consumed_at": null
+      }
+    },
+    {
+      "id": "expired approval: no approval.consumed.v1",
+      "result": "PASS",
+      "details": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "id": "expired approval: no new lifecycle event",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "s6.revoked: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0b58.04e99fb7d2a54a25",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "payloadHashExpected": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "expiresAt": "2026-12-12T03:45:06.668Z",
+          "createdAt": "2026-12-11T03:45:06.668Z"
+        }
+      }
+    },
+    {
+      "id": "revoked: first vote pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0b58.04e99fb7d2a54a25",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.691Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0b54.zdrryo",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "withdraw 200 REVOKED",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0b58.04e99fb7d2a54a25",
+          "status": "REVOKED",
+          "idempotentReplay": false,
+          "withdrawnBy": "service:sec",
+          "onBehalfOf": "service:sec",
+          "withdrawMode": "SELF"
+        }
+      }
+    },
+    {
+      "id": "revoked approval: 409 APPROVAL_REVOKED",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "APPROVAL_REVOKED",
+            "message": "approval was revoked",
+            "requestId": "c6fa0635-d468-4b0a-8444-a3fce35ba416",
+            "decisionId": "dec_local_25f6a993188513c165c979f5"
+          }
+        }
+      }
+    },
+    {
+      "id": "revoked approval: approval not consumed",
+      "result": "PASS",
+      "details": {
+        "status": "REVOKED",
+        "consumed_at": null
+      }
+    },
+    {
+      "id": "revoked approval: no approval.consumed.v1",
+      "result": "PASS",
+      "details": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "id": "revoked approval: no new lifecycle event",
+      "result": "PASS",
+      "details": {
+        "before": 1,
+        "after": 1
+      }
+    },
+    {
+      "id": "wrong-tenant request denied before consumption",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "TENANT_ACCESS_DENIED",
+            "message": "SSO user is not a member of the requested tenant",
+            "requestId": "f809a4f4-6a6c-4306-84d9-7747d8f505a6",
+            "decisionId": "dec_local_2d4b47a1f9ec6ca29b0a5370"
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong-tenant request did not consume",
+      "result": "PASS",
+      "details": {}
+    },
+    {
+      "id": "service cannot create approval for another tenant 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "TENANT_ACCESS_DENIED",
+            "message": "service principal cannot select another tenant",
+            "requestId": "33f629a1-8d62-4ee1-b4ce-c7aa5d7decdd"
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.cycle: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0b7i.eb2ee4d359144a02",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "payloadHashExpected": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "expiresAt": "2026-12-12T03:45:06.749Z",
+          "createdAt": "2026-12-11T03:45:06.749Z"
+        }
+      }
+    },
+    {
+      "id": "s6.cycle: first human approval 200 pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0b7i.eb2ee4d359144a02",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.779Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0b7a.10p2f7",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.cycle: second human approval 200 approved",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0b7i.eb2ee4d359144a02",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.810Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0b7a.10p2f7",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "re-approval cycle 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "versionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+          "assetId": "asset.s6.mxig0aib.2c1acd7e",
+          "version": "1.0.0",
+          "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "typeSchemaVersion": null,
+          "assetTypeCode": null,
+          "state": "APPROVED",
+          "stateSource": "PROJECTION",
+          "replayedFromEvents": "APPROVED",
+          "allowedTransitions": [
+            "PUBLISHED",
+            "EVALUATED",
+            "DEPRECATED"
+          ],
+          "terminal": false,
+          "approvalId": "apr.mxig0b7i.eb2ee4d359144a02",
+          "legacy": {
+            "versionStatus": "ACTIVE",
+            "definitionStatus": "draft",
+            "currentVersion": "1.0.0",
+            "evalStatus": "passed"
+          },
+          "lifecycleRevision": 6,
+          "lifecycleStateAt": "2026-12-11T03:45:06.836Z",
+          "events": [
+            {
+              "eventId": "ale.d82526ec-08ae-436a-9a2e-756c8f908f23",
+              "eventType": "ASSET_VERSION_FROZEN",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": null,
+              "toState": "FROZEN",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "asset version frozen via existing freeze route",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:45:05.888Z"
+            },
+            {
+              "eventId": "ale.cc6e2ccf-8f39-492f-a052-6997daacd2a4",
+              "eventType": "ASSET_VERSION_EVALUATED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "FROZEN",
+              "toState": "EVALUATED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "typed evaluation passed and bound to the frozen content digest",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.mxig0aib.2c1acd7e@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960705911",
+              "occurredAt": "2026-12-11T03:45:05.916Z"
+            },
+            {
+              "eventId": "ale.88ab04e3-1c8c-43e5-aa16-5eb16bf994e7",
+              "eventType": "ASSET_VERSION_APPROVED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "EVALUATED",
+              "toState": "APPROVED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": null,
+              "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:EVALUATED->APPROVED",
+              "occurredAt": "2026-12-11T03:45:06.021Z"
+            },
+            {
+              "eventId": "ale.28f35a0c-8cf1-42cf-a224-790735290caf",
+              "eventType": "ASSET_VERSION_EVALUATED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "APPROVED",
+              "toState": "EVALUATED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "r105 reopen",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:APPROVED->EVALUATED:rev:4",
+              "occurredAt": "2026-12-11T03:45:06.051Z"
+            },
+            {
+              "eventId": "ale.f83d5ddc-7670-4047-bb54-46fdf0e0cb25",
+              "eventType": "ASSET_VERSION_APPROVED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.mxig0aib.2c1acd7e",
+              "assetVersionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+              "fromState": "EVALUATED",
+              "toState": "APPROVED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": null,
+              "approvalId": "apr.mxig0b7i.eb2ee4d359144a02",
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:EVALUATED->APPROVED:rev:5",
+              "occurredAt": "2026-12-11T03:45:06.836Z"
+            }
+          ],
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "re-approval cycle consumed new approval once",
+      "result": "PASS",
+      "details": {
+        "status": "CONSUMED"
+      }
+    },
+    {
+      "id": "s6.second: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0bal.0071e40ad2664d14",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "payloadHashExpected": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+          "expiresAt": "2026-12-12T03:45:06.860Z",
+          "createdAt": "2026-12-11T03:45:06.860Z"
+        }
+      }
+    },
+    {
+      "id": "s6.second: first human approval 200 pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0bal.0071e40ad2664d14",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.908Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0bab.vqqqeh",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.second: second human approval 200 approved",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0bal.0071e40ad2664d14",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:06.944Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0bab.vqqqeh",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "second approval on target state 409 replay/conflict",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "ASSET_LIFECYCLE_REPLAY_MISMATCH",
+            "message": "this version is already in the target state under a different approval",
+            "requestId": "50afac31-334b-4950-8783-a031e3b5792c",
+            "details": {
+              "idempotencyKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:adopt:APPROVED",
+              "originalKey": "asset-lifecycle:asset.s6.mxig0aib.2c1acd7e@1.0.0:EVALUATED->APPROVED:rev:5",
+              "existing": {
+                "approvalId": "apr.mxig0b7i.eb2ee4d359144a02",
+                "digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+                "versionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+                "toState": "APPROVED"
+              },
+              "requested": {
+                "approvalId": "apr.mxig0bal.0071e40ad2664d14",
+                "digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+                "versionId": "asset.s6.mxig0aib.2c1acd7e@1.0.0",
+                "toState": "APPROVED"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "second approval stays APPROVED unconsumed",
+      "result": "PASS",
+      "details": {}
+    },
+    {
+      "id": "second approval wrote no new event",
+      "result": "PASS",
+      "details": {}
+    },
+    {
+      "id": "asset type with requiresApproval registered",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "type": {
+            "code": "r105approvalg0bdi",
+            "type": "r105approvalg0bdi",
+            "displayName": "R105 Approval Type",
+            "schemaVersion": "eaagp.r105approval/v1",
+            "contentModel": "bounded_json",
+            "manifestType": null,
+            "deliveryChannels": [],
+            "lifecyclePolicy": {
+              "requiresApproval": true
+            },
+            "limits": {},
+            "status": "active",
+            "createdAt": "2026-12-11T03:45:06.970Z",
+            "schemas": [
+              {
+                "schemaVersion": "eaagp.r105approval/v1",
+                "status": "active",
+                "validatorId": "asset-type-structural-skeleton/v1",
+                "compilerId": null,
+                "compilerVersion": null,
+                "jsonSchema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            ],
+            "evaluators": [],
+            "adapters": []
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "asset.s6.pub.mxig0bdu.4420fa9b.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s6.pub.mxig0bdu.4420fa9b",
+          "kind": "skill",
+          "name": "R105 asset.s6.pub.mxig0bdu.4420fa9b",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:06.982Z",
+          "updated_at": "2026-12-11T03:45:06.982Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s6.pub.mxig0bdu.4420fa9b.grant.u.maintain.a.MAINTAIN",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.f66f9c67-f4c6-47c1-8aaa-0b6eae8899e4",
+            "assetId": "asset.s6.pub.mxig0bdu.4420fa9b",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.maintain.a",
+            "permission": "MAINTAIN",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:06.989Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "freeze.asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+          "asset_id": "asset.s6.pub.mxig0bdu.4420fa9b",
+          "version": "1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "schema": {
+            "name": "r105"
+          },
+          "deps": [],
+          "acl": {},
+          "eval_status": "unevaluated",
+          "created_by": "u.maintain.a",
+          "created_at": "2026-12-11T03:45:07.011Z",
+          "source": {
+            "origin": "r105-lab"
+          },
+          "draft_id": null,
+          "source_variant_id": null,
+          "source_variant_revision": null,
+          "status": "ACTIVE",
+          "replaced_by_version_id": null,
+          "deprecated_at": null,
+          "deprecated_by": null,
+          "deprecation_reason": null,
+          "lifecycle_revision": 1,
+          "asset_type_code": null,
+          "type_schema_version": null,
+          "source_digest": null,
+          "compiled_digest": null,
+          "compiler_version": null,
+          "lifecycle_state": null,
+          "lifecycle_state_at": null,
+          "approval_id": null
+        }
+      }
+    },
+    {
+      "id": "eval.asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "aer.1796960707041",
+          "tenant_id": "tenant-a",
+          "asset_version_id": "asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "dataset_version": "ds.r105",
+          "gate_version": "gate.r105",
+          "status": "passed",
+          "checks": [
+            {
+              "key": "contentDigest",
+              "passed": true,
+              "evidence": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538"
+            },
+            {
+              "key": "plaintextSecretScan",
+              "passed": true
+            },
+            {
+              "key": "dependencyClosure",
+              "passed": true,
+              "missing": []
+            },
+            {
+              "key": "schemaContent",
+              "passed": true
+            },
+            {
+              "key": "studioSpecializedValidation",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "studioFixedRegression",
+              "passed": true,
+              "evidence": "not-required"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": true,
+              "warning": true
+            }
+          ],
+          "created_by": "u.maintain.a",
+          "created_at": "2026-12-11T03:45:07.043Z",
+          "finished_at": "2026-12-11T03:45:07.043Z"
+        }
+      }
+    },
+    {
+      "id": "lifecycle.asset.s6.pub.mxig0bdu.4420fa9b@1.0.0.EVALUATED",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "versionId": "asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+          "assetId": "asset.s6.pub.mxig0bdu.4420fa9b",
+          "version": "1.0.0",
+          "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "typeSchemaVersion": null,
+          "assetTypeCode": "r105approvalg0bdi",
+          "state": "EVALUATED",
+          "stateSource": "PROJECTION",
+          "replayedFromEvents": "EVALUATED",
+          "allowedTransitions": [
+            "APPROVED",
+            "PUBLISHED",
+            "FROZEN",
+            "DEPRECATED"
+          ],
+          "terminal": false,
+          "approvalId": null,
+          "legacy": {
+            "versionStatus": "ACTIVE",
+            "definitionStatus": "draft",
+            "currentVersion": "1.0.0",
+            "evalStatus": "passed"
+          },
+          "lifecycleRevision": 3,
+          "lifecycleStateAt": "2026-12-11T03:45:07.047Z",
+          "events": [
+            {
+              "eventId": "ale.0ffd96dc-634b-464d-a748-1a9a349e66a4",
+              "eventType": "ASSET_VERSION_FROZEN",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.pub.mxig0bdu.4420fa9b",
+              "assetVersionId": "asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+              "fromState": null,
+              "toState": "FROZEN",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "asset version frozen via existing freeze route",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:freeze:asset.s6.pub.mxig0bdu.4420fa9b@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "occurredAt": "2026-12-11T03:45:07.018Z"
+            },
+            {
+              "eventId": "ale.c6079d86-50f1-40aa-9acf-8a79ab66bfcd",
+              "eventType": "ASSET_VERSION_EVALUATED",
+              "tenantId": "tenant-a",
+              "assetId": "asset.s6.pub.mxig0bdu.4420fa9b",
+              "assetVersionId": "asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+              "fromState": "FROZEN",
+              "toState": "EVALUATED",
+              "actorType": "human",
+              "actor": "u.maintain.a",
+              "reason": "typed evaluation passed and bound to the frozen content digest",
+              "approvalId": null,
+              "contentDigest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+              "idempotencyKey": "asset-lifecycle:evaluate:asset.s6.pub.mxig0bdu.4420fa9b@1.0.0:sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538:aer.1796960707041",
+              "occurredAt": "2026-12-11T03:45:07.047Z"
+            }
+          ],
+          "idempotentReplay": true
+        }
+      }
+    },
+    {
+      "id": "requiresApproval publish without approvalId 409",
+      "result": "PASS",
+      "details": {
+        "status": 409,
+        "body": {
+          "error": {
+            "code": "ASSET_APPROVAL_REQUIRED",
+            "message": "this asset type requires an approval before publish"
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.publish: service approval create 200/201",
+      "result": "PASS",
+      "details": {
+        "status": 201,
+        "body": {
+          "approvalId": "apr.mxig0bgw.d316c34f19a843cc",
+          "kind": "market-agent-grant",
+          "status": "PENDING",
+          "activationState": "N/A",
+          "payloadHash": "sha256:9aa8af7e2f529a4b4aa424cb322ecc60d59c2019b7f23ef86e4f58891ff92fca",
+          "payloadHashExpected": "sha256:9aa8af7e2f529a4b4aa424cb322ecc60d59c2019b7f23ef86e4f58891ff92fca",
+          "expiresAt": "2026-12-12T03:45:07.087Z",
+          "createdAt": "2026-12-11T03:45:07.087Z"
+        }
+      }
+    },
+    {
+      "id": "s6.publish: first human approval 200 pending",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0bgw.d316c34f19a843cc",
+          "status": "PENDING",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:07.124Z",
+          "activationState": "N/A",
+          "approvalsReceived": 1,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 1,
+          "distinctApprovers": 1,
+          "secondApproverRequired": true,
+          "pendingCode": "APPROVAL_SECOND_APPROVER_REQUIRED",
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0bgn.3lr1gk",
+            "next": "PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "s6.publish: second human approval 200 approved",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "approvalId": "apr.mxig0bgw.d316c34f19a843cc",
+          "status": "APPROVED",
+          "decision": "APPROVE",
+          "decidedAt": "2026-12-11T03:45:07.154Z",
+          "activationState": "ACTIVATION_PENDING",
+          "approvalsReceived": 2,
+          "requiredApproverCount": 2,
+          "approvalsRemaining": 0,
+          "distinctApprovers": 2,
+          "secondApproverRequired": false,
+          "effect": {
+            "kind": "market-agent-grant",
+            "subjectRef": "agr.r105.mxig0bgn.3lr1gk",
+            "next": "ACTIVATION_PENDING",
+            "activationReceiptId": null
+          }
+        }
+      }
+    },
+    {
+      "id": "controlled publish 200 after consuming approval",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s6.pub.mxig0bdu.4420fa9b@1.0.0",
+          "asset_id": "asset.s6.pub.mxig0bdu.4420fa9b",
+          "version": "1.0.0",
+          "content_digest": "sha256:9876a18b280f2782edbbdf1c8a378f4691125176d3935eccdfbd53b2bcd0e538",
+          "schema": {
+            "name": "r105"
+          },
+          "deps": [],
+          "acl": {},
+          "eval_status": "passed",
+          "created_by": "u.maintain.a",
+          "created_at": "2026-12-11T03:45:07.011Z",
+          "source": {
+            "origin": "r105-lab"
+          },
+          "draft_id": null,
+          "source_variant_id": null,
+          "source_variant_revision": null,
+          "status": "ACTIVE",
+          "replaced_by_version_id": null,
+          "deprecated_at": null,
+          "deprecated_by": null,
+          "deprecation_reason": null,
+          "lifecycle_revision": 4,
+          "asset_type_code": "r105approvalg0bdi",
+          "type_schema_version": null,
+          "source_digest": null,
+          "compiled_digest": null,
+          "compiler_version": null,
+          "lifecycle_state": "PUBLISHED",
+          "lifecycle_state_at": "2026-12-11T03:45:07.183Z",
+          "approval_id": null,
+          "evaluation_run_id": "aer.1796960707041"
+        }
+      }
+    },
+    {
+      "id": "publish approval CONSUMED for ast.version.publish",
+      "result": "PASS",
+      "details": {
+        "status": "CONSUMED",
+        "action": "ast.version.publish"
+      }
+    },
+    {
+      "id": "published projection written (definition active/current)",
+      "result": "PASS",
+      "details": {
+        "status": "active",
+        "current_version": "1.0.0"
+      }
+    },
+    {
+      "id": "PUBLISHED lifecycle event bound to approval",
+      "result": "PASS",
+      "details": {}
+    }
+  ],
+  "ids": {
+    "asset.s6.mxig0aib.2c1acd7e.create": {
+      "id": "asset.s6.mxig0aib.2c1acd7e",
+      "kind": "skill",
+      "name": "R105 asset.s6.mxig0aib.2c1acd7e",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:05.847Z",
+      "updated_at": "2026-12-11T03:45:05.847Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    },
+    "s6.successApproval": {
+      "approvalId": "apr.mxig0al4.bfa2b656ba5e44d3",
+      "kind": "market-agent-grant",
+      "status": "PENDING",
+      "activationState": "N/A",
+      "payloadHash": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+      "payloadHashExpected": "sha256:b76185160244b80c59ebf6ddea9d8b046abf3854875e66cbbaff85c47f336ce3",
+      "expiresAt": "2026-12-12T03:45:05.944Z",
+      "createdAt": "2026-12-11T03:45:05.944Z"
+    },
+    "asset.s6.other.mxig0awy.ea577130.create": {
+      "id": "asset.s6.other.mxig0awy.ea577130",
+      "kind": "skill",
+      "name": "R105 asset.s6.other.mxig0awy.ea577130",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:06.374Z",
+      "updated_at": "2026-12-11T03:45:06.374Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    },
+    "asset.s6.pub.mxig0bdu.4420fa9b.create": {
+      "id": "asset.s6.pub.mxig0bdu.4420fa9b",
+      "kind": "skill",
+      "name": "R105 asset.s6.pub.mxig0bdu.4420fa9b",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:06.982Z",
+      "updated_at": "2026-12-11T03:45:06.982Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    },
+    "s6.finalFact": {
+      "success": "apr.mxig0al4.bfa2b656ba5e44d3",
+      "cycle": "apr.mxig0b7i.eb2ee4d359144a02",
+      "publish": "apr.mxig0bgw.d316c34f19a843cc"
+    }
+  },
+  "runId": "qa-independent-run",
+  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+}

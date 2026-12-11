@@ -1,0 +1,46 @@
+{
+  "generatedAt": "2026-12-11T03:54:52.620Z",
+  "commit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a",
+  "scope": {
+    "sampledAsset": "asset.s4.schema.mxigcp66.87b72ae2",
+    "sampledDraft": "draft.s4.schema.mxigcp66.96995ffa",
+    "assetDetailNotPdpWired": {
+      "status": 200,
+      "expected": 200,
+      "body": {
+        "id": "asset.s4.schema.mxigcp66.87b72ae2",
+        "kind": "schema",
+        "name": "R105 asset.s4.schema.mxigcp66.87b72ae2",
+        "owner": "u.owner.a",
+        "tenant_id": "tenant-a",
+        "current_version": null,
+        "status": "draft",
+        "created_at": "2026-12-11T03:54:44.723Z",
+        "updated_at": "2026-12-11T03:54:44.723Z",
+        "tags": [],
+        "source": {},
+        "license": null,
+        "canonical_kind": "schema",
+        "revision": 1,
+        "asset_type_code": null,
+        "canonicalKind": "schema",
+        "accessSource": "OWNER",
+        "auditAvailable": false,
+        "versions": [],
+        "references": []
+      }
+    },
+    "pdpWiredDraftList": {
+      "status": 503,
+      "expected": 503,
+      "code": "AUTHORIZATION_UNAVAILABLE"
+    },
+    "pdpWiredStudioWrite": {
+      "status": 503,
+      "expected": 503,
+      "code": "AUTHORIZATION_UNAVAILABLE"
+    },
+    "decisionDelta": 0
+  },
+  "pass": true
+}

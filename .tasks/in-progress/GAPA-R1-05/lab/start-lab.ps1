@@ -30,7 +30,9 @@ if ($existing -contains $Container) {
 
 # 1. PostgreSQL 16 container (test-only credentials)
 Step "starting postgres:16 container $Container on 127.0.0.1:$PgPort"
-$pgPass = 'r105labpass'
+# Random LAB-only DB password; kept in the temp runtime env, never in repository evidence.
+$pgPass = if ($env:R105_PG_PASS) { $env:R105_PG_PASS } else { [guid]::NewGuid().ToString('N') }
+$env:R105_PG_PASS = $pgPass
 docker run -d --name $Container `
   -e POSTGRES_USER=mfg -e POSTGRES_PASSWORD=$pgPass -e POSTGRES_DB=mfg_r105 `
   -p "127.0.0.1:${PgPort}:5432" postgres:16 | Out-Null
@@ -97,6 +99,8 @@ $env:MTLS_REQUIRE_CLIENT_CERT = 'false'
 $env:SERVICE_PRINCIPALS = $svcJson
 $env:SERVICE_TENANT_ID = 'tenant-a'
 $env:AUTHZ_PEP_MODE = 'shadow'
+# LAB-only: exercise the real "consume after withdrawal" negative. Default is off.
+$env:SEC_APPROVAL_WITHDRAW_ENABLED = 'true'
 $env:NATS_URL = 'nats://127.0.0.1:1'
 $stdout = Join-Path $Logs 'governance.out.log'
 $stderr = Join-Path $Logs 'governance.err.log'
@@ -112,11 +116,11 @@ $pidValue = $proc.Id
 
 # 7. wait for healthz over TLS
 $ready = $false
-$probe = 'const https=require("https");const req=https.get({host:"127.0.0.1",port:Number(process.argv[1]),path:"/healthz",rejectUnauthorized:false,timeout:2000},r=>{let d="";r.on("data",c=>d+=c);r.on("end",()=>{process.stdout.write(d);});});req.on("error",()=>process.exit(1));req.on("timeout",()=>{req.destroy();process.exit(1);});'
+$probeScript = Join-Path $Lab 'health-probe.mjs'
 for ($i = 0; $i -lt 120; $i++) {
   if ($proc.HasExited) { break }
-  $probeOut = & node -e $probe "$GovPort" 2>$null
-  if ($LASTEXITCODE -eq 0 -and "$probeOut" -match '"status":"ok"') { $ready = $true; break }
+  $probeOut = & node $probeScript "$GovPort" 2>$null
+  if ($LASTEXITCODE -eq 0) { $ready = $true; break }
   Start-Sleep -Milliseconds 500
 }
 if (-not $ready) {
@@ -140,8 +144,17 @@ $envInfo = [ordered]@{
   logsDir = $Logs
   authDisabled = 'false'
   pepMode = 'shadow'
+  secApprovalWithdrawEnabled = 'true'
 }
 $envInfo | ConvertTo-Json | Out-File (Join-Path $Runtime 'lab-env.json') -Encoding utf8
-# copy non-secret env pointer into evidence folder
-$envInfo | ConvertTo-Json | Out-File (Join-Path (Join-Path $Lab '..\evidence') 'lab-env.json') -Encoding utf8
+# The evidence copy is sanitized BEFORE writing: never persist the LAB JWT secret
+# or the database password into the repository.
+$redacted = [ordered]@{}
+foreach ($key in $envInfo.Keys) { $redacted[$key] = $envInfo[$key] }
+$redacted.jwtSecret = '<redacted: LAB runtime only>'
+$redacted.dbUrl = "postgres://mfg:<redacted>@127.0.0.1:$PgPort/mfg_r105"
+$redacted.certsDir = '<LAB temp dir; not committed>'
+$redacted.Remove('logsDir')
+$redacted.Remove('governancePid')
+$redacted | ConvertTo-Json | Out-File (Join-Path (Join-Path $Lab '..\evidence') 'lab-env.json') -Encoding utf8
 Step "ready: governance pid=$pidValue base=$($envInfo.baseUrl) pg=$PgPort"
