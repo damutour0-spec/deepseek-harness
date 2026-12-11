@@ -577,8 +577,9 @@ test('变体列表读：允许与拒绝都有 Decision，结果按 Principal 租
   assert.ok(await count(`SELECT count(*)::int AS n FROM asset_audit_event WHERE action='ast.variant.read' AND outcome='DENY'`) >= 1);
 });
 
-test('PDP 不可达仍 503 AUTHORIZATION_UNAVAILABLE，且不产生 Decision', async () => {
-  const before = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+test('PDP 不可达仍 503 AUTHORIZATION_UNAVAILABLE，且不产生 Decision 或审计', async () => {
+  const beforeDecisions = await count('SELECT count(*)::int AS n FROM authorization_decisions');
+  const beforeAudits = await count('SELECT count(*)::int AS n FROM asset_audit_event');
   await rawPool.query('ALTER TABLE policy RENAME TO policy_m1_unavailable');
   try {
     const drafts = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`);
@@ -589,14 +590,17 @@ test('PDP 不可达仍 503 AUTHORIZATION_UNAVAILABLE，且不产生 Decision', a
     const variants = await call('GET', '/api/v1/variants');
     assert.equal(variants.status, 503, JSON.stringify(variants.body));
     assert.equal(variants.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+    assert.equal(variants.body.error.decisionId, undefined);
 
     const studio = await call('GET', '/api/v1/studio/drafts/draft.m1.a');
     assert.equal(studio.status, 503, JSON.stringify(studio.body));
     assert.equal(studio.body.error.code, 'AUTHORIZATION_UNAVAILABLE');
+    assert.equal(studio.body.error.decisionId, undefined);
   } finally {
     await rawPool.query('ALTER TABLE policy_m1_unavailable RENAME TO policy');
   }
-  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), before);
+  assert.equal(await count('SELECT count(*)::int AS n FROM authorization_decisions'), beforeDecisions);
+  assert.equal(await count('SELECT count(*)::int AS n FROM asset_audit_event'), beforeAudits);
 });
 
 test('POST /api/v1/assets 显式 owner 不能被普通用户伪造，也不能替代租户或 MAINTAIN', async () => {
@@ -1056,6 +1060,73 @@ test('多租户 Decision 归属：authorization_decisions.tenant_id 与审计同
       WHERE d.subject = ANY($1::text[]) AND d.tenant_id IS DISTINCT FROM e.tenant_id`,
     [[dualOperator.userId, dualObserver.userId]],
   ), 0);
+});
+
+// S1：默认租户是 tenant-b、对象在 tenant-a，且主体是对象租户成员时，求值 scope 必须是对象租户。
+// 夹具策略只匹配一个 data_scope。data_scope 为空的 operator allow 不能参与，否则两种 scope 都会 PERMIT。
+const scopeReader = { userId: 'u.s1-scope', roles: ['s1-scope'], tenantIds: ['tenant-a', 'tenant-b'], defaultTenantId: 'tenant-b' };
+
+function draftReadScopeDigest(tenantId) {
+  return digestContent({
+    resource: `asset-draft:${ASSET_A}`,
+    action: 'ast.draft.read',
+    scope: tenantId,
+    selectedTenantId: tenantId,
+    context: null,
+  });
+}
+
+test('多租户求值 scope：默认租户不等于对象租户时按对象租户匹配策略，allow/deny 审计成对', async () => {
+  await rawPool.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect)
+     VALUES ('s1-scope','asset-draft:*','ast.draft.read','tenant-a','allow')`,
+  );
+  try {
+    const allow = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: scopeReader });
+    assert.equal(allow.status, 200, JSON.stringify(allow.body));
+    const allowRows = (await rawPool.query(
+      `SELECT d.id, d.decision, d.tenant_id AS decision_tenant, d.resource_digest, e.tenant_id AS audit_tenant, e.outcome, e.decision_id
+         FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+        WHERE d.subject=$1 AND d.action='ast.draft.read' AND e.action='ast.draft.read'
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+      [scopeReader.userId],
+    )).rows;
+    assert.equal(allowRows.length, 1);
+    assert.equal(allowRows[0].decision, 'PERMIT');
+    assert.equal(allowRows[0].outcome, 'SUCCEEDED');
+    assert.equal(allowRows[0].decision_id, allowRows[0].id);
+    assert.equal(allowRows[0].decision_tenant, 'tenant-a');
+    assert.equal(allowRows[0].audit_tenant, 'tenant-a');
+    assert.equal(allowRows[0].resource_digest, draftReadScopeDigest('tenant-a'));
+    assert.notEqual(allowRows[0].resource_digest, draftReadScopeDigest('tenant-b'));
+
+    await rawPool.query(
+      `UPDATE policy SET data_scope='tenant-b'
+        WHERE subject='s1-scope' AND resource='asset-draft:*' AND action='ast.draft.read'`,
+    );
+    const deny = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: scopeReader });
+    assert.equal(deny.status, 403, JSON.stringify(deny.body));
+    assert.equal(deny.body.error.code, 'ACTION_DENIED');
+    assert.match(deny.body.error.decisionId, /^dec_/);
+    const denyRows = (await rawPool.query(
+      `SELECT d.id, d.decision, d.tenant_id AS decision_tenant, d.resource_digest, e.tenant_id AS audit_tenant, e.outcome, e.decision_id
+         FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+        WHERE d.subject=$1 AND d.action='ast.draft.read' AND e.action='ast.draft.read' AND d.decision='DENY'
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+      [scopeReader.userId],
+    )).rows;
+    assert.equal(denyRows.length, 1);
+    assert.equal(denyRows[0].outcome, 'DENY');
+    assert.equal(denyRows[0].decision_id, denyRows[0].id);
+    assert.equal(denyRows[0].decision_tenant, 'tenant-a');
+    assert.equal(denyRows[0].audit_tenant, 'tenant-a');
+    assert.equal(denyRows[0].resource_digest, draftReadScopeDigest('tenant-a'));
+    assert.notEqual(denyRows[0].id, allowRows[0].id);
+  } finally {
+    await rawPool.query(
+      `DELETE FROM policy WHERE subject='s1-scope' AND resource='asset-draft:*' AND action='ast.draft.read'`,
+    );
+  }
 });
 
 // 历史兼容（owner 决策）：平台 admin 的 tenantIds:[] 在子资源边界仍租户无关。语义收紧另开卡。
