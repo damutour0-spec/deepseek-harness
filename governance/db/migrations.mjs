@@ -181,4 +181,8 @@ export const migrations = [
   // consumed_resource / consumed_approver_id。不改历史审批正文，不把已消费行改回未消费。
   // 受控资产生命周期在消费成功后才写既有 Release/发布投影。
   'migration-v66-sec-approval-consumption.sql',
+  // GAPA-R1-04 package release：审批消费目标区分 PackageRelease 与 AssetVersion。
+  // 追加可空 consumed_package_release_id，并替换 v66 的 CHECK，使两类目标互斥。
+  // 不把 package id 写入 consumed_asset_version_id，不改历史审批正文。
+  'migration-v67-package-release-approval-consumption.sql',
 ];
