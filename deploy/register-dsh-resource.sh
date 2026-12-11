@@ -1,9 +1,9 @@
-﻿#!/bin/bash
+#!/bin/bash
 # 注册 node.win.1 的 DSHResource（Ed25519 挑战签名），输出 resourceId
 # 走 compose 内 caddy:4433（SNI=eaagp.lcetron.com，CA 校验，跳过主机名）
 set -u
 BASE=https://caddy:4433
-TOKEN=enr.edf347fc06c2e23489015c750e875ab3
+TOKEN="${EAAGP_ENROLL_TOKEN:?set EAAGP_ENROLL_TOKEN}"
 CERT_B64=$(base64 -w0 /opt/eaagp/secrets/mtls/node.win.1.pem)
 KEY_B64=$(base64 -w0 /opt/eaagp/secrets/mtls/node.win.1.key)
 CA_B64=$(base64 -w0 /opt/eaagp/secrets/mtls/server-ca.pem)

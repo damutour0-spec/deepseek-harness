@@ -2,7 +2,7 @@
 # 测试 mTLS 节点注册（经 Caddy 转发指纹）
 set -u
 BASE=https://eaagp.lcetron.com:4433
-TOKEN=enr.edf347fc06c2e23489015c750e875ab3
+TOKEN="${EAAGP_ENROLL_TOKEN:?set EAAGP_ENROLL_TOKEN}"
 CERT=/opt/eaagp/secrets/mtls/node.win.1.pem
 KEY=/opt/eaagp/secrets/mtls/node.win.1.key
 CA=/opt/eaagp/secrets/mtls/server-ca.pem
