@@ -39,6 +39,12 @@ jobs:
           openssl version
           google-chrome --version
 
+      - name: Assert DSH version lock
+        working-directory: governance
+        env:
+          DSH_VERSION: ${{ vars.DSH_VERSION }}
+        run: npm run test:dsh-version
+
       - name: Run complete regression
         env:
           CHROME_PATH: /usr/bin/google-chrome

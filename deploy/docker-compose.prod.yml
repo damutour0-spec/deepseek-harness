@@ -1,0 +1,151 @@
+# EAAGP 生产部署（云服务器 + Caddy HTTPS）
+# 用法：cp .env.prod.example .env.prod（填值）→ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# 安全：Postgres/NATS/治理 不暴露公网端口；仅 Caddy 暴露 80/443。
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mfg
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: mfg_governance
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../governance/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    # 不映射端口（仅内网）
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mfg -d mfg_governance"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2.10
+    restart: unless-stopped
+    command: ["-js"]
+    # 不映射端口（仅内网）
+
+  governance:
+    build: ../governance
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      DATABASE_URL: postgres://mfg:${POSTGRES_PASSWORD}@postgres:5432/mfg_governance
+      PORT: "3000"
+      NATS_URL: nats://nats:4222
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
+      AUTH_DISABLED: ${AUTH_DISABLED:-false}
+      AUTH_COOKIE_SECURE: "true"
+      WECOM_CORP_ID: ${WECOM_CORP_ID}
+      WECOM_CORP_SECRET: ${WECOM_CORP_SECRET}
+      WECOM_AGENT_ID: ${WECOM_AGENT_ID}
+      AUTH_REDIRECT_URI: ${AUTH_REDIRECT_URI}
+      SERVICE_TENANT_ID: ${SERVICE_TENANT_ID:-default}
+      # P0-7 QA F-01：显式声明生产环境。此前容器 NODE_ENV 未设置（=null），
+      # 使「生产禁止 mock」守卫（erp-config.ts#assertMockAllowedInEnvironment）形同虚设。
+      NODE_ENV: production
+      # ERP 适配器模式：显式声明优先（mock/real）。**默认 real**（生产语义），
+      # 未配置 BaseURL/SecretRef 时 MCP 调用 fail-closed（ERP_CONFIG_INVALID），
+      # 不会静默跑 fixture。E2E-1 mock 窗口需在 .env.prod 显式设 mock（见下）。
+      ERP_ADAPTER_MODE: ${ERP_ADAPTER_MODE:-real}
+      # 【QA F-01/N-04 修正】默认 **false（fail-closed）**：未显式豁免时生产 mock 被拒绝。
+      # E2E-1 mock 窗口必须在服务器 .env.prod 显式写 ERP_ALLOW_MOCK_IN_PRODUCTION=true
+      # 并在变更记录登记开启时间/原因/移除日期；E2E-1 通过后删除/置 false 并切 real。
+      # 不得在非 mock E2E 窗口长期保留 true；详见 docs/ops/p0-7-deploy-runbook.md §4.3/§4.4。
+      ERP_ALLOW_MOCK_IN_PRODUCTION: ${ERP_ALLOW_MOCK_IN_PRODUCTION:-false}
+      # task-76：ERP 后端实现。mock（默认，fixture）/ http（legacy REST）/ oracle-db（Oracle 11g 直连）。
+      # 生产真机窗口：ERP_ADAPTER_MODE=real + ERP_BACKEND=oracle-db（thin 不支持 11.2，必须 thick）。
+      # 兼容性：未显式设置时 mock 模式→mock、real 模式→http（见契约 §5.3）；legacy HTTP 部署需显式 http。
+      ERP_BACKEND: ${ERP_BACKEND:-mock}
+      ERP_DB_CLIENT_LIB_DIR: ${ERP_DB_CLIENT_LIB_DIR:-/opt/oracle/instantclient_19_28}
+      ERP_DB_CONNECT_STRING: ${ERP_DB_CONNECT_STRING:-}
+      ERP_DB_USER: ${ERP_DB_USER:-}
+      # 只允许 SecretRef（env:<NAME> / file:<path>）；容器内挂载为 /run/secrets/erp-oracle.json。
+      # 不得把口令写进 .env.prod / compose / 镜像层。
+      ERP_DB_PASSWORD_SECRET: ${ERP_DB_PASSWORD_SECRET:-file:/run/secrets/erp-oracle.json}
+      # task-83：写路径 = SSH 程序（默认，fglrun czzp003），读仍 oracle-db；回滚 ERP_WRITE_BACKEND=db-update。
+      # 这些变量由 env_file: .env.prod 原样注入（不在 compose 写死，避免覆盖服务器 .env.prod 的值）：
+      #   ERP_WRITE_BACKEND / ERP_SSH_HOST / ERP_SSH_PORT / ERP_SSH_USER /
+      #   ERP_SSH_PASSWORD_SECRET / ERP_SSH_HOST_KEY_SHA256 /
+      #   ERP_SSH_READY_TIMEOUT_MS / ERP_SSH_EXEC_TIMEOUT_MS
+      # 口令 SecretRef 复用下方已有只读挂载 ../.runtime/security:/run/secrets:ro
+      # （服务器放置 /opt/eaagp/.runtime/security/erp-ssh.json，root 0600；无需新增挂载）。
+      # 禁止 ERP_SSH_PASSWORD（明文哨兵，出现即 ERP_CONFIG_INVALID）。
+      # node-oracledb thick 加载 libclntsh.so 及其依赖（与 Dockerfile ENV 同值）。
+      LD_LIBRARY_PATH: /opt/oracle/instantclient_19_28
+      # P1-12：节点任务卡报告回传（POST /api/v1/node-tasks/:taskId/report）。
+      # token 由 .env.prod 注入（≥32 字节随机值；生成/轮换见 docs/ops/node-task-report-runbook.md）。
+      # 缺失时 compose 直接拒绝启动（fail-closed）；治理面自身也会以 500 NODE_TASK_REPORT_TOKEN_NOT_CONFIGURED 兜底。
+      NODE_TASK_REPORT_TOKEN: ${NODE_TASK_REPORT_TOKEN:?NODE_TASK_REPORT_TOKEN required}
+      # 容器内证据目录；下方 volumes 把宿主 ${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence} 绑定挂载到这里。
+      # 生产默认落 `<宿主 evidence>/node-tasks/<taskId>/`（Human 2026-11-26 决策）；
+      # 代码自身默认是 /data/node-task-evidence（不设本 env 时），compose 显式指向 node-tasks 子目录。
+      NODE_TASK_EVIDENCE_DIR: ${NODE_TASK_EVIDENCE_DIR:-/data/node-task-evidence/node-tasks}
+      # P1-13：RAGFlow Knowledge 引擎 Adapter（生产 remote）。运行手册：
+      # docs/ops/p1-13-ragflow-remote-runbook.md。
+      # API Key 只允许 SecretRef：file:/run/secrets/ragflow.json（宿主
+      # /opt/eaagp/.runtime/security/ragflow.json，root 0600；复用下方只读挂载），
+      # 禁止把明文 Key 写进 .env.prod / compose / 镜像层。
+      RAGFLOW_MODE: ${RAGFLOW_MODE:-remote}
+      RAGFLOW_BASE_URL: ${RAGFLOW_BASE_URL:-http://10.0.3.82:9380}
+      RAGFLOW_API_KEY_SECRET: ${RAGFLOW_API_KEY_SECRET:-file:/run/secrets/ragflow.json}
+      # 超时（毫秒）：整体请求 / 连接（等待响应头）/ 解析轮询总时长 / 轮询间隔。
+      RAGFLOW_TIMEOUT_MS: ${RAGFLOW_TIMEOUT_MS:-15000}
+      RAGFLOW_CONNECT_TIMEOUT_MS: ${RAGFLOW_CONNECT_TIMEOUT_MS:-5000}
+      RAGFLOW_INDEX_POLL_TIMEOUT_MS: ${RAGFLOW_INDEX_POLL_TIMEOUT_MS:-60000}
+      RAGFLOW_INDEX_POLL_INTERVAL_MS: ${RAGFLOW_INDEX_POLL_INTERVAL_MS:-1000}
+      # P1-14：QMS 真实后端（MySQL 8.0 只读）。运行手册：
+      # docs/ops/p1-tool-qms-runbook.md。
+      # 生产默认 mysql（真实只读后端）；测试/离线窗口显式设 QMS_DB_MODE=mock。
+      # 连接信息只允许 SecretRef：file:/run/secrets/qms-mysql.json（宿主
+      # /opt/eaagp/.runtime/security/qms-mysql.json，root 0600；复用下方只读挂载），
+      # 禁止把密码写进 .env.prod / compose / 镜像层（QMS_MYSQL_PASSWORD 出现即拒绝）。
+      QMS_DB_MODE: ${QMS_DB_MODE:-mysql}
+      QMS_MYSQL_SECRET: ${QMS_MYSQL_SECRET:-file:/run/secrets/qms-mysql.json}
+      # 连接池 / 超时（毫秒）：单次查询预算含取连接，硬上限 10000ms。
+      QMS_DB_POOL_MAX: ${QMS_DB_POOL_MAX:-4}
+      QMS_DB_CONNECT_TIMEOUT_MS: ${QMS_DB_CONNECT_TIMEOUT_MS:-5000}
+      QMS_DB_QUERY_TIMEOUT_MS: ${QMS_DB_QUERY_TIMEOUT_MS:-8000}
+      # P1-16：QMS MCP HTTP 端点（POST /api/v1/integrations/qms/mcp）。
+      # 工具调用由节点带 x-eaagp-session-id / x-eaagp-task-id；服务端加载 ACTIVE
+      # SessionManifest + TaskRun 并把结论落 authorization_decisions / tool_invocations /
+      # runtime_audit_event。可选 pin：发现期（initialize/tools/list）使用的精确版本；
+      # 留空 = 该租户最新可消费版本；执行路径永远使用 SessionManifest Entry 的精确版本。
+      # 运行手册：docs/ops/p1-tool-qms-runbook.md §9-§12。
+      QMS_TOOL_VERSION_ID: ${QMS_TOOL_VERSION_ID:-}
+      # 非敏感覆盖（可选；不设则用 SecretRef payload；可指向只读副本）：
+      #   QMS_MYSQL_HOST / QMS_MYSQL_PORT / QMS_MYSQL_DATABASE（由 env_file 原样注入）
+    volumes:
+      - ../.runtime/security:/run/secrets:ro
+      # P1-12：任务卡报告证据（宿主 /opt/eaagp/evidence → 容器 /data/node-task-evidence）。
+      - ${EAAGP_EVIDENCE_DIR:-/opt/eaagp/evidence}:/data/node-task-evidence
+      # task-76：Oracle Instant Client 19.28（服务器已安装，只读挂载；不在镜像内分发）。
+      - /opt/oracle/instantclient_19_28:/opt/oracle/instantclient_19_28:ro
+    # 不映射端口（仅内网，经 caddy 反代）
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "4433:4433"
+      - "8080:8080"
+    volumes:
+      - ./Caddyfile.4433:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
+      - caddy-data:/data
+      - caddy-config:/config
+      - ../console/dist:/srv/console:ro
+    depends_on:
+      - governance
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:

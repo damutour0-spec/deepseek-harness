@@ -1,0 +1,6 @@
+- insert:
+    - id: mfg-ontology-provider
+      name: '@mfg/ontology-provider'
+      # 根目录由节点注入 DSH 子进程的环境变量 MFG_ONTOLOGY_DIR 提供
+      # （P0-5：ARTIFACT_ROOT/<INSTANCE_ID>/ontologies）；config 留空避免把未展开模板当路径。
+      config: {}

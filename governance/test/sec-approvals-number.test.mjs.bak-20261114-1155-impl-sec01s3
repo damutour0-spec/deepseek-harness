@@ -1,0 +1,89 @@
+// TC-P1-IMPL-SEC-01 第 3 步追加：QA N1（架构师裁定，Manager 转达）。
+// 三类 kind 的整个 payload 递归检查：JSON number 只接受 Number.isSafeInteger 为真且不是 -0；
+// 有限小数、非有限数、超出安全范围的整数、-0 一律 400 APPROVAL_PAYLOAD_INVALID。小数和大整数只能用字符串传。
+import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
+import { approvalPayloadHash, createApproval, isApprovalError, normalizeApprovalPayload } from '../src/sec-approvals.ts';
+import { grantPayload, grantRef, listingPayload, makeApp, startDb, subscriptionPayload, svc } from './sec-approvals-fixture.mjs';
+
+let env; let pool; let app;
+before(async () => { env = await startDb('number'); pool = env.pool; app = await makeApp(pool); });
+after(async () => { await app?.close(); await env?.stop(); });
+
+const ctx = { principalId: 'u.requester', tenantIds: ['tenant-a'], auditPool: pool };
+async function create(input) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const out = await createApproval(client, ctx, input);
+    await client.query('COMMIT');
+    return out;
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+}
+const grant = (payload) => ({ kind: 'market-agent-grant', tenantId: 'tenant-a', subjectType: 'USAGE_GRANT', subjectRef: grantRef(), payload });
+const sub = (payload) => ({ kind: 'market-automation-subscribe', tenantId: 'tenant-a', subjectType: 'AUTOMATION_SUBSCRIPTION', subjectRef: `sub.${grantRef().slice(4)}`, payload });
+let lst = 0;
+const listing = (payload) => ({ kind: 'market-listing-review', tenantId: 'tenant-a', subjectType: 'LISTING', subjectRef: `lst_num${++lst}`, payload });
+const rejectedAt = (path) => (e) => isApprovalError(e) && e.status === 400 && e.code === 'APPROVAL_PAYLOAD_INVALID' && e.message.includes(path);
+
+const BAD = [
+  ['有限小数 1.5', 1.5, 'must be an integer'],
+  ['有限小数 -0.001', -0.001, 'must be an integer'],
+  ['非有限数 Infinity', Infinity, 'must be a finite number'],
+  ['非有限数 -Infinity', -Infinity, 'must be a finite number'],
+  ['非有限数 NaN', NaN, 'must be a finite number'],
+  ['超出安全范围 2^53', 2 ** 53, 'exceeds the safe integer range'],
+  ['超出安全范围 -(2^53)', -(2 ** 53), 'exceeds the safe integer range'],
+  ['-0', -0, 'must not be -0'],
+];
+
+test('QA N1 normalizeApprovalPayload：顶层、对象内、数组内的每种拒绝情形都 400，且报出路径', () => {
+  for (const [label, v, why] of BAD) {
+    assert.throws(() => normalizeApprovalPayload({ n: v }), (e) => rejectedAt('$.n')(e) && e.message.includes(why), label);
+    assert.throws(() => normalizeApprovalPayload({ a: { b: { c: v } } }), rejectedAt('$.a.b.c'), label);
+    assert.throws(() => normalizeApprovalPayload({ arr: [1, [2, v]] }), rejectedAt('$.arr[1][1]'), label);
+    assert.throws(() => normalizeApprovalPayload({ arr: [{ x: v }] }), rejectedAt('$.arr[0].x'), label);
+    assert.throws(() => approvalPayloadHash({ a: [{ b: v }] }), rejectedAt('$.a[0].b'), label);
+  }
+});
+
+test('QA N1 安全整数（含 0、负数、±MAX_SAFE_INTEGER）与字符串形式的小数/大整数照常接受', () => {
+  const ok = { z: 0, neg: -7, max: Number.MAX_SAFE_INTEGER, min: Number.MIN_SAFE_INTEGER, nested: [{ d: '0.2', big: '9007199254740993' }] };
+  assert.deepEqual(normalizeApprovalPayload(ok), ok);
+  assert.match(approvalPayloadHash(ok), /^sha256:[0-9a-f]{64}$/);
+});
+
+test('QA N1 三类 kind 经 createApproval：对象内与数组内的非法 number 均 400，不写库', async () => {
+  const before = Number((await pool.query('SELECT count(*) FROM approvals')).rows[0].count);
+  for (const [label, v] of BAD) {
+    // grant：嵌套对象内（owner.extra）与数组内（subject.orgPositionIds 混入数字）。
+    await assert.rejects(create(grant(grantPayload({ owner: { ...grantPayload().owner, weight: v } }))), rejectedAt('$.owner.weight'), `grant ${label}`);
+    const gp = grantPayload();
+    await assert.rejects(create(grant({ ...gp, subject: { ...gp.subject, orgPositionIds: ['pos.a', v] } })), rejectedAt('$.subject.orgPositionIds[1]'), `grant[] ${label}`);
+    // subscription：failurePolicy.alert.onFailureRate（契约示例为小数，见 automation-subscription-contract.md:88）与 allowedCapabilities.skills[0] 内。
+    const sp = subscriptionPayload();
+    await assert.rejects(create(sub({ ...sp, failurePolicy: { ...sp.failurePolicy, alert: { onFailureRate: v } } })), rejectedAt('$.failurePolicy.alert.onFailureRate'), `sub ${label}`);
+    const skills = [{ ...sp.allowedCapabilities.skills[0], score: v }];
+    await assert.rejects(create(sub({ ...sp, allowedCapabilities: { ...sp.allowedCapabilities, skills } })), rejectedAt('$.allowedCapabilities.skills[0].score'), `sub[] ${label}`);
+    // listing：顶层 revisionNo 与数组内。
+    await assert.rejects(create(listing(listingPayload({ revisionNo: v }))), rejectedAt('$.revisionNo'), `listing ${label}`);
+    await assert.rejects(create(listing(listingPayload({ tags: ['a', { w: v }] }))), rejectedAt('$.tags[1].w'), `listing[] ${label}`);
+  }
+  assert.equal(Number((await pool.query('SELECT count(*) FROM approvals')).rows[0].count), before);
+  // 字符串形式照常通过。
+  const sp = subscriptionPayload();
+  await create(sub({ ...sp, failurePolicy: { ...sp.failurePolicy, alert: { onFailureRate: '0.2' } } }));
+  await create(grant(grantPayload({ owner: { ...grantPayload().owner, weight: '9007199254740993' } })));
+});
+
+test('QA N1 HTTP 原始 JSON：1.5、1e400（解析为 Infinity）、9007199254740993、-0 在嵌套位置都 400', async () => {
+  const gp = grantPayload();
+  for (const raw of ['1.5', '1e400', '9007199254740993', '-0', '-0.0']) {
+    const body = JSON.stringify({ kind: 'market-agent-grant', tenantId: 'tenant-a', subjectType: 'USAGE_GRANT', subjectRef: grantRef(), payload: { ...gp, extra: { list: ['__N__'] } } })
+      .replace('"__N__"', raw);
+    const res = await app.inject({ method: 'POST', url: '/api/v1/approvals', headers: { ...svc, 'content-type': 'application/json' }, payload: body });
+    assert.equal(res.statusCode, 400, `${raw}: ${res.body}`);
+    assert.equal(res.json().error.code, 'APPROVAL_PAYLOAD_INVALID', raw);
+    assert.match(res.json().error.message, /\$\.extra\.list\[0\]/, raw);
+  }
+});

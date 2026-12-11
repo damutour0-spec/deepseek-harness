@@ -1,0 +1,52 @@
+# 本地开发环境（治理面 + Postgres + NATS）
+# 用法：docker compose up -d --build
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mfg
+      POSTGRES_PASSWORD: mfg
+      POSTGRES_DB: mfg_governance
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../governance/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mfg -d mfg_governance"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2.10
+    restart: unless-stopped
+    command: ["-js"]
+    ports:
+      - "4222:4222"
+
+  governance:
+    build: ../governance
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://mfg:mfg@postgres:5432/mfg_governance
+      PORT: "3000"
+      NATS_URL: nats://nats:4222
+      JWT_SECRET: dev-change-me
+      AUTH_DISABLED: "true"   # 本地开发跳过鉴权；接企业微信后删除此行并配 WECOM_* / AUTH_REDIRECT_URI
+      RELEASE_SIGNING_PRIVATE_KEY_FILE: /run/secrets/release-signing-private.pem
+      RELEASE_SIGNING_PUBLIC_KEY_FILE: /run/secrets/release-signing-public.pem
+    volumes:
+      - ../.runtime/security/release-signing-private.pem:/run/secrets/release-signing-private.pem:ro
+      - ../.runtime/security/release-signing-public.pem:/run/secrets/release-signing-public.pem:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+volumes:
+  pgdata:

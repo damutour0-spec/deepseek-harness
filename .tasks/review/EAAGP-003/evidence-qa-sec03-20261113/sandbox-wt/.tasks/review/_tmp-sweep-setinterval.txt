@@ -1,0 +1,59 @@
+.\governance\README.md.bak-20261113-auto:31:- **TTL**锛歚POST /api/v1/automation/dispatches/ttl-sweep`锛決UEUED 瓒呮椂 鈫?`REJECTED(EVT_QUEUE_TTL_EXCEEDED)`锛汸AUSED 鍐荤粨 TTL锛汥RAINING/CLOSED 鎷掔粷銆?.\governance\README.md.bak-20261113-auto:34:- **绉熸埛绾ц鑹诧紙D-14锛?*锛歚automation-operator` 涓?*绉熸埛绾?*瑙掕壊銆傛墍鏈夊彉鏇寸鐐癸紙`/dispatch`銆乣/retry`銆乣/replay`銆乣/tool-state`銆乣/ttl-sweep`锛変粠璁よ瘉涓婁笅鏂囧彇鍞竴/default tenant锛?*涓嶅緱鐢辫姹備綋/鏌ヨ鍙傛暟鑷姤**锛涜法绉熸埛瀵硅薄杩斿洖 404锛沗ttl-sweep` 鍙鐞嗘湰绉熸埛銆?.\governance\README.md:31:- **TTL**锛歚POST /api/v1/automation/dispatches/ttl-sweep`锛決UEUED 瓒呮椂 鈫?`REJECTED(EVT_QUEUE_TTL_EXCEEDED)`锛汸AUSED 鍐荤粨 TTL锛汥RAINING/CLOSED 鎷掔粷銆?.\governance\README.md:34:- **绉熸埛绾ц鑹诧紙D-14锛?*锛歚automation-operator` 涓?*绉熸埛绾?*瑙掕壊銆傛墍鏈夊彉鏇寸鐐癸紙`/dispatch`銆乣/retry`銆乣/replay`銆乣/tool-state`銆乣/ttl-sweep`锛変粠璁よ瘉涓婁笅鏂囧彇鍞竴/default tenant锛?*涓嶅緱鐢辫姹備綋/鏌ヨ鍙傛暟鑷姤**锛涜法绉熸埛瀵硅薄杩斿洖 404锛沗ttl-sweep` 鍙鐞嗘湰绉熸埛銆?.\node-agent\node-agent.mjs:869:  setInterval(heartbeat, HEARTBEAT_MS);
+.\node-agent\node-agent.mjs:870:  setInterval(() => runExclusiveLoop('reconcile', reconcile), RECONCILE_MS);
+.\node-agent\node-agent.mjs:871:  setInterval(() => runExclusiveLoop('pollTasks', pollTasks), POLL_MS);
+.\web-legacy\src\pages\Approvals.tsx:21:    const t = setInterval(() => load(), 5000);
+.\web-legacy\src\components\CrudPage.tsx:61:    const t = setInterval(reload, autoRefresh);
+.\docs\EAAGP-004-v2-杩涘睍-2026-11-13.md:90:- **AUTO tenant 杩囨护**锛氣渽 `automation-operator` 瀹?*绉熸埛绾?*锛沗/dispatch|/retry|/replay|/tool-state|/ttl-sweep` 鍏ㄦ寜 `tenantOf(req)`锛沗ttl-sweep` 鍙壂鏈鎴枫€?.\node-agent\resident.mjs:183:  setInterval(() => {
+.\governance\TC-AUTO-01-completion.md:19:- **绉熸埛绾ц鑹诧紙D-14锛?*锛歚automation-operator` 涓虹鎴风骇锛沗/dispatch`銆乣/retry`銆乣/replay`銆乣/tool-state`銆乣/ttl-sweep` 浠庤璇佷笂涓嬫枃鍙栧敮涓€/default tenant锛屼笉鎺ュ彈 body/query 鑷姤锛涜法绉熸埛瀵硅薄 404锛沗ttl-sweep` 鍙壂鏈鎴枫€?.\governance\TC-AUTO-01-completion.md:21:- **TTL**锛歚sweepQueueTtl` 瀵?QUEUED 璁＄畻鏈夋晥骞撮緞锛涜秴 `queueTtlMs` 鈫?`REJECTED(EVT_QUEUE_TTL_EXCEEDED)`锛汸AUSED 鍐荤粨锛坄ttl_paused_at/paused_total_ms`锛夛紝鎭㈠ ACTIVE 鍚庢寜鏈夋晥鏃堕暱璁＄畻锛涜秴 `maxPauseHoldMs` 鈫?`EVT_POOL_PAUSED_TIMEOUT`銆?.\governance\test\automation-dispatch.test.mjs:127:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs:141:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs:152:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs:339:test('ttl-sweep 鍙壂鎻忔湰绉熸埛', async () => {
+.\governance\test\automation-dispatch.test.mjs:344:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs:352:  assert.equal(bRow.status, 'QUEUED', 'A 绉熸埛 sweep 涓嶅緱澶勭悊 B 绉熸埛');
+.\governance\test\automation-dispatch.test.mjs:490:  const bad = await inject({ method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep?tenantId=tenant-z', payload: {} });
+.\governance\test\automation-dispatch.test.mjs:493:  const log = await pool.query("SELECT * FROM authz_log WHERE action='auto.dispatch.ttl-sweep' AND allowed=false ORDER BY id DESC LIMIT 1");
+.\node-agent\test\process-tree.test.mjs:50:  const script = "const{spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});console.log(c.pid);setInterval(()=>{},1000)";
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-tc02:127:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-tc02:141:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-tc02:152:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-tc02:339:test('ttl-sweep 鍙壂鎻忔湰绉熸埛', async () => {
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-tc02:344:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-tc02:352:  assert.equal(bRow.status, 'QUEUED', 'A 绉熸埛 sweep 涓嶅緱澶勭悊 B 绉熸埛');
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-tc02:490:  const bad = await inject({ method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep?tenantId=tenant-z', payload: {} });
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-tc02:493:  const log = await pool.query("SELECT * FROM authz_log WHERE action='auto.dispatch.ttl-sweep' AND allowed=false ORDER BY id DESC LIMIT 1");
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-s4:118:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-s4:132:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-s4:143:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-s4:330:test('ttl-sweep 鍙壂鎻忔湰绉熸埛', async () => {
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-s4:335:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-s4:343:  assert.equal(bRow.status, 'QUEUED', 'A 绉熸埛 sweep 涓嶅緱澶勭悊 B 绉熸埛');
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-s4:481:  const bad = await inject({ method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep?tenantId=tenant-z', payload: {} });
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-s4:484:  const log = await pool.query("SELECT * FROM authz_log WHERE action='auto.dispatch.ttl-sweep' AND allowed=false ORDER BY id DESC LIMIT 1");
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-g2:118:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-g2:132:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-g2:143:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-g2:330:test('ttl-sweep 鍙壂鎻忔湰绉熸埛', async () => {
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-g2:335:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-g2:343:  assert.equal(bRow.status, 'QUEUED', 'A 绉熸埛 sweep 涓嶅緱澶勭悊 B 绉熸埛');
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-g2:476:  const bad = await inject({ method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep?tenantId=tenant-z', payload: {} });
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto-g2:479:  const log = await pool.query("SELECT * FROM authz_log WHERE action='auto.dispatch.ttl-sweep' AND allowed=false ORDER BY id DESC LIMIT 1");
+.\governance\TC-AUTO-01-completion.md.bak-20261113-auto:19:- **绉熸埛绾ц鑹诧紙D-14锛?*锛歚automation-operator` 涓虹鎴风骇锛沗/dispatch`銆乣/retry`銆乣/replay`銆乣/tool-state`銆乣/ttl-sweep` 浠庤璇佷笂涓嬫枃鍙栧敮涓€/default tenant锛屼笉鎺ュ彈 body/query 鑷姤锛涜法绉熸埛瀵硅薄 404锛沗ttl-sweep` 鍙壂鏈鎴枫€?.\governance\TC-AUTO-01-completion.md.bak-20261113-auto:21:- **TTL**锛歚sweepQueueTtl` 瀵?QUEUED 璁＄畻鏈夋晥骞撮緞锛涜秴 `queueTtlMs` 鈫?`REJECTED(EVT_QUEUE_TTL_EXCEEDED)`锛汸AUSED 鍐荤粨锛坄ttl_paused_at/paused_total_ms`锛夛紝鎭㈠ ACTIVE 鍚庢寜鏈夋晥鏃堕暱璁＄畻锛涜秴 `maxPauseHoldMs` 鈫?`EVT_POOL_PAUSED_TIMEOUT`銆?.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto:116:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto:130:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto:141:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto:328:test('ttl-sweep 鍙壂鎻忔湰绉熸埛', async () => {
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto:333:    method: 'POST', url: '/api/v1/automation/dispatches/ttl-sweep',
+.\governance\test\automation-dispatch.test.mjs.bak-20261113-auto:341:  assert.equal(bRow.status, 'QUEUED', 'A 绉熸埛 sweep 涓嶅緱澶勭悊 B 绉熸埛');
+.\governance\src\automation\dispatch.ts:314:export async function sweepQueueTtl(pool: Pool, req: any, input: AnyRow = {}) {
+.\governance\src\automation\dispatch.ts:316:  const tenant = await tenantFor(pool, req, 'auto.dispatch.ttl-sweep');
+.\governance\src\automation\dispatch.ts:714:  app.post('/api/v1/automation/dispatches/ttl-sweep', wrap(async (req) => sweepQueueTtl(pool, req, req.body ?? {})));
+.\governance\src\automation\dispatch.ts.bak-20261113-auto:251:export async function sweepQueueTtl(pool: Pool, req: any, input: AnyRow = {}) {
+.\governance\src\automation\dispatch.ts.bak-20261113-auto:531:  app.post('/api/v1/automation/dispatches/ttl-sweep', wrap(async (req) => sweepQueueTtl(pool, req, req.body ?? {})));
+.\governance\src\automation\dispatch.ts.bak-20261113-auto-s4:314:export async function sweepQueueTtl(pool: Pool, req: any, input: AnyRow = {}) {
+.\governance\src\automation\dispatch.ts.bak-20261113-auto-s4:316:  const tenant = await tenantFor(pool, req, 'auto.dispatch.ttl-sweep');
+.\governance\src\automation\dispatch.ts.bak-20261113-auto-s4:692:  app.post('/api/v1/automation/dispatches/ttl-sweep', wrap(async (req) => sweepQueueTtl(pool, req, req.body ?? {})));
+.\governance\src\automation\dispatch.ts.bak-20261113-auto-tc02:314:export async function sweepQueueTtl(pool: Pool, req: any, input: AnyRow = {}) {
+.\governance\src\automation\dispatch.ts.bak-20261113-auto-tc02:316:  const tenant = await tenantFor(pool, req, 'auto.dispatch.ttl-sweep');
+.\governance\src\automation\dispatch.ts.bak-20261113-auto-tc02:692:  app.post('/api/v1/automation/dispatches/ttl-sweep', wrap(async (req) => sweepQueueTtl(pool, req, req.body ?? {})));
+.\governance\src\node-agent.ts:21:  let timer: ReturnType<typeof setInterval> | null = null;
+.\governance\src\node-agent.ts:56:      timer = setInterval(() => {
+.\governance\src\outbox.ts:66:  const timer = setInterval(() => { void tick(); }, intervalMs);

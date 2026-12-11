@@ -1,0 +1,32 @@
+diff --git a/governance/db/migrations.mjs b/governance/db/migrations.mjs
+index 8f4dd8e..7bfea21 100644
+--- a/governance/db/migrations.mjs
++++ b/governance/db/migrations.mjs
+@@ -24,6 +24,7 @@ export const migrations = [
+   'migration-v31-tenant-authz.sql',
+   'migration-v31-studio-backends.sql',
+   'migration-p2-tool-dependencies.sql',
++  'migration-v31-sec-resource-revocation.sql',
+   'migration-v31-review-hold.sql',
+   'migration-v31-resource-tool-events.sql',
+   'migration-v31-automation-dispatch.sql',
+diff --git a/governance/src/index.ts b/governance/src/index.ts
+index 52fdfe7..1099704 100644
+--- a/governance/src/index.ts
++++ b/governance/src/index.ts
+@@ -42,6 +42,7 @@ import { registerFltToolEvents } from './flt-tool-events.js';
+ import { registerLeaseV1 } from './lease-v1.js';
+ import { registerEvalLevels } from './eval-levels.js';
+ import { registerSamplesV1 } from './samples-v1.js';
++import { registerSecResourceRevocation } from './sec-resource-revocation.js';
+ import { registerTaskRunReview } from './task-run-review.js';
+ import { registerAutomationDispatch } from './automation/dispatch.js';
+ import { startOutboxRelay } from './outbox.js';
+@@ -137,6 +138,7 @@ registerFltToolEvents(app, pool); // TC-FLT-01 工具事件实时上报（/api/v
+ registerLeaseV1(app, pool);      // v3.1 离线授权租约（/api/v1）
+ registerEvalLevels(app, pool);   // v3.1 L0/L2 评估聚合（/api/v1）
+ registerSamplesV1(app, pool);    // v3.1 回归样本沉淀（/api/v1）
++registerSecResourceRevocation(app, pool); // TC-SEC-02 资源吊销双人复核/R-05 202
+ registerTaskRunReview(app, pool);    // TC-RUN-03 结果投递闸门 + ReviewHold（H-13 一期）
+ registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
+ 

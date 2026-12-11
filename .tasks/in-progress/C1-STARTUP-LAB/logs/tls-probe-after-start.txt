@@ -1,0 +1,22 @@
+Follow-up probes against the still-running skip container. These are not the startup timer.
+
+Verified HTTPS with the test CA, revocation check disabled because the test certificate has no CRL
+(Windows curl/schannel otherwise returns curl exit 60, "the revocation status is unknown"):
+
+  curl --ssl-no-revoke --cacert <test CA> --resolve localhost:13000:127.0.0.1 https://localhost:13000/healthz
+  body: {"status":"ok","ts":1796348090872}
+  http_code=200
+  curl_exit=0
+
+Plaintext HTTP to the same published port, which is what deploy/Caddyfile.4433 does
+(reverse_proxy governance:3000, no https:// upstream):
+
+  curl http://127.0.0.1:13000/healthz
+  TCP connection established
+  curl: (52) Empty reply from server
+  curl_exit=52
+
+The startup healthz probes in the TSV used curl -k after schannel rejected the test
+certificate for the same revocation reason. The server log for that probe records
+statusCode 200. The later --ssl-no-revoke probe shows the certificate presented is the
+test certificate signed by C1-STARTUP-LAB-TEST-CA-NOT-PRODUCTION.

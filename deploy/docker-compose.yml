@@ -1,5 +1,8 @@
 # 本地开发环境（治理面 + Postgres + NATS）
 # 用法：docker compose up -d --build
+# 治理容器镜像含 db/，启动时按 governance/db/migrations.mjs 对现有 pgdata 补齐待执行迁移（只追加，不重建卷），账本表为 schema_migrations。
+# 演示与升级不要使用 docker compose down -v 或 docker volume rm，否则会清空 pgdata。
+# ../governance/db/schema.sql 挂到 initdb 只在空数据目录首次初始化时生效；已有卷靠治理容器启动迁移补齐。
 services:
   postgres:
     image: postgres:16
@@ -34,7 +37,10 @@ services:
       PORT: "3000"
       NATS_URL: nats://nats:4222
       JWT_SECRET: dev-change-me
-      AUTH_DISABLED: "true"   # 本地开发跳过鉴权；接企业微信后删除此行并配 WECOM_* / AUTH_REDIRECT_URI
+      # 部署默认开启登录校验：无 token 的请求返回 401，不再放行未认证请求。
+      # 本地开发确需跳过鉴权时，在启动命令前显式设置 AUTH_DISABLED=true（见 docs/部署与验证清单.md §2.3）；
+      # 不要改这里的默认值，也不要用于生产。接企业微信后另配 WECOM_* / AUTH_REDIRECT_URI。
+      AUTH_DISABLED: "${AUTH_DISABLED:-false}"
       RELEASE_SIGNING_PRIVATE_KEY_FILE: /run/secrets/release-signing-private.pem
       RELEASE_SIGNING_PUBLIC_KEY_FILE: /run/secrets/release-signing-public.pem
     volumes:

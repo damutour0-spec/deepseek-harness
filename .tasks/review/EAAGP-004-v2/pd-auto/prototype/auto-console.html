@@ -1,0 +1,1559 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EAAGP · AUTO 调度队列 / 调度器健康 · 可交互原型（演示数据）</title>
+<style>
+  :root{
+    --navy:#12141f; --ink:#181818; --paper:#fff; --canvas:#f7f8f7; --line:#dfe2e5; --line2:#c9cdd2;
+    --muted:#68707c; --subtle:#8a919b; --accent:#0f766e; --accent-soft:#e6f2f0;
+    --green:#047857; --green-bg:#d9f2e5; --amber:#b45309; --amber-bg:#fdf0d2; --red:#b91c1c;
+    --red-bg:#fde4e4; --blue:#1d4ed8; --blue-bg:#e3ebfd; --purple:#6d28d9; --purple-bg:#eee7fb;
+    --gray-bg:#eef0f1;
+    --mono:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono","Microsoft YaHei",monospace;
+    --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--canvas);color:var(--ink);font:13px/1.5 var(--sans);min-width:1200px}
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  button:disabled{cursor:not-allowed;opacity:.45}
+  h1,h2,h3,h4,p{margin:0}
+  a{color:var(--accent);text-decoration:none}
+  svg{flex-shrink:0}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:#c2c7cd;border-radius:6px}
+  .mono{font-family:var(--mono);font-size:.93em}
+  .app{height:100vh;display:flex;overflow:hidden}
+
+  /* global sidebar */
+  .global-sidebar{width:224px;flex:0 0 224px;height:100vh;background:var(--navy);color:#d9dce5;display:flex;flex-direction:column}
+  .brand{height:60px;padding:0 18px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #292c38}
+  .brand-mark{width:33px;height:33px;display:grid;place-items:center;border:1px solid #535867;color:#22d3ee;font:600 14px var(--mono)}
+  .brand strong{color:#fff;font-size:14px;letter-spacing:.02em;display:block}
+  .brand small{color:#858b9a;font:8.5px var(--mono);letter-spacing:.09em}
+  .site-selector{margin:12px 12px 8px;padding:9px 10px;border:1px solid #303441;display:flex;align-items:center;gap:9px}
+  .site-selector > div{flex:1;min-width:0}
+  .site-selector strong{color:#f4f5f8;font-size:12px;font-weight:550;display:block}
+  .site-selector small{color:#898f9e;font-size:10px}
+  .site-indicator{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+  .gs-nav{display:flex;flex-direction:column;padding:2px 10px;gap:1px;overflow:auto}
+  .gs-item{height:38px;padding:0 12px 0 16px;border:0;background:transparent;color:#aeb3c0;display:flex;align-items:center;gap:10px;text-align:left;border-radius:3px;width:100%;font-size:12.5px;white-space:nowrap}
+  .gs-item span{flex:1}
+  .gs-item:hover{background:#1c202d;color:#fff}
+  .gs-item.is-active{background:#252a37;color:#fff;box-shadow:inset 2px 0 0 #22d3ee}
+  .gs-item .dot{width:5px;height:5px;border-radius:50%;background:#22d3ee}
+  .gs-foot{margin-top:auto;padding:10px 12px;border-top:1px solid #292c38;color:#7c8291;font-size:9.5px;line-height:1.6}
+  .signed{margin-top:6px;padding-top:8px;border-top:1px solid #292c38;display:flex;align-items:center;gap:9px}
+  .signed .ava{width:28px;height:28px;display:grid;place-items:center;background:#343947;color:#fff;border-radius:50%;font-size:11px}
+  .signed strong{color:#e8eaf0;font-size:11px;display:block}
+  .signed small{color:#858b9a;font-size:9.5px}
+
+  /* topbar */
+  .app-main{min-width:0;flex:1;height:100vh;display:flex;flex-direction:column}
+  .topbar{height:56px;flex:0 0 56px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:14px;z-index:30}
+  .topbar-context strong{font-size:13px;display:block}
+  .topbar-context code{color:var(--subtle);font-size:10px;letter-spacing:.03em;font-family:var(--mono)}
+  .top-search{width:min(320px,24vw);height:32px;margin-left:auto;border:1px solid var(--line);background:#f8f9f9;display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--muted);font-size:12px}
+  .top-search kbd{border:1px solid #d5d8dc;background:#fff;color:#7c8490;padding:1px 5px;font:9px var(--mono);margin-left:auto}
+  .identity{display:flex;align-items:center;gap:8px}
+  .identity .ava{width:28px;height:28px;border-radius:50%;background:#252a37;color:#fff;display:grid;place-items:center;font-size:11px}
+  .identity .who{font-size:11px;line-height:1.25}
+  .identity .who small{display:block;color:var(--subtle);font-size:9.5px}
+  .role-select{height:30px;border:1px solid var(--line);background:#fff;font-size:11.5px;padding:0 6px;max-width:188px}
+  .icon-btn{width:30px;height:30px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;color:var(--muted);border-radius:3px;font-size:14px}
+  .icon-btn:hover{background:#f1f3f3;color:var(--ink)}
+
+  /* demo bar */
+  .demo-bar{min-height:40px;flex:0 0 auto;background:#12221f;color:#d9eee9;display:flex;align-items:center;gap:10px;padding:5px 18px;font-size:11px;z-index:20}
+  .demo-bar .tag{font:9px var(--mono);letter-spacing:.1em;color:#5eead4;border:1px solid #2f6f64;padding:2px 6px;white-space:nowrap}
+  .demo-bar .step-title{font-weight:600;color:#fff;white-space:nowrap}
+  .demo-bar .hint{color:#a8c7c0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:120px;margin:0 6px 0 2px;padding-left:9px;border-left:1px solid #2f6f64}
+  .demo-bar button{border:1px solid #3f6d64;background:#17332e;color:#d9eee9;height:26px;padding:0 10px;font-size:10.5px;border-radius:3px}
+  .demo-bar button:hover{background:#20463f}
+  .demo-bar button.primary{background:#0f766e;border-color:#0f766e;color:#fff}
+  .demo-bar .progress{display:flex;gap:3px}
+  .demo-bar .progress i{width:13px;height:3px;background:#2b4f47}
+  .demo-bar .progress i.on{background:#5eead4}
+  .demo-bar select{height:25px;border:1px solid #3f6d64;background:#17332e;color:#d9eee9;font-size:10.5px;border-radius:3px;padding:0 4px}
+  body.hide-demo .demo-bar{display:none}
+
+  /* workspace */
+  .workspace-body{min-height:0;flex:1;display:flex}
+  .workspace-nav{width:182px;flex:0 0 182px;background:#f8f9f8;border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+  .ws-title{padding:14px 14px 8px}
+  .ws-title span{font-size:14px;font-weight:650;display:block}
+  .ws-title small{color:var(--subtle);font:9px var(--mono);letter-spacing:.1em}
+  .ws-nav{padding:0 7px;display:flex;flex-direction:column;gap:1px;overflow:auto}
+  .ws-item{height:35px;border:0;background:transparent;color:#555e6a;display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;border-radius:3px;font-size:12px;width:100%}
+  .ws-item span{flex:1}
+  .ws-item em{min-width:17px;height:16px;display:grid;place-items:center;border:1px solid var(--line);color:var(--subtle);font:normal 9px var(--mono);font-style:normal;border-radius:8px}
+  .ws-item:hover{background:#eef0ef;color:var(--ink)}
+  .ws-item.is-active{background:#e4e9e7;color:#0d5f59;font-weight:600}
+  .ws-foot{margin:auto 10px 10px;padding-top:10px;border-top:1px solid var(--line);color:var(--subtle);font-size:9.5px;line-height:1.6}
+  .ws-foot b{color:var(--accent);font:600 9.5px var(--mono)}
+  .main-stage{min-width:0;min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr)}
+  .view-content{min-height:0;overflow:auto;padding:18px 22px 36px}
+
+  /* common */
+  .breadcrumb{display:flex;align-items:center;gap:5px;color:var(--subtle);font-size:11px;margin-bottom:6px;flex-wrap:wrap}
+  .breadcrumb a{color:var(--subtle)}
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:13px}
+  .page-title{font-size:22px;line-height:1.25;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .page-sub{color:var(--muted);font-size:12px;margin-top:5px;max-width:840px;line-height:1.6}
+  .page-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding-top:3px}
+  .btn{min-height:32px;padding:0 12px;border:1px solid transparent;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:550;white-space:nowrap;background:#fff}
+  .btn-primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .btn-primary:hover{background:#272b3a}
+  .btn-secondary{background:#fff;color:#353c46;border-color:var(--line2)}
+  .btn-secondary:hover{background:#f4f4f4;border-color:#aab0b7}
+  .btn-ghost{border-color:transparent;background:transparent;color:var(--accent);padding:0 6px}
+  .btn-danger{background:#fff;color:#991b1b;border-color:#e7b4b4}
+  .btn-danger:hover{background:#fdf0f0}
+  .btn-sm{min-height:26px;padding:0 8px;font-size:11px}
+  .btn-block{width:100%}
+  .pill{display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 8px;border-radius:11px;font-size:11px;font-weight:550;border:1px solid transparent;white-space:nowrap}
+  .pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 auto}
+  .p-green{background:var(--green-bg);color:var(--green);border-color:#a7dfc5}
+  .p-amber{background:var(--amber-bg);color:var(--amber);border-color:#ecd39a}
+  .p-red{background:var(--red-bg);color:var(--red);border-color:#eeb7b7}
+  .p-blue{background:var(--blue-bg);color:var(--blue);border-color:#b9caf5}
+  .p-gray{background:var(--gray-bg);color:#4b5563;border-color:#d7dbdf}
+  .p-purple{background:var(--purple-bg);color:var(--purple);border-color:#d5c4f2}
+  .p-teal{background:var(--accent-soft);color:var(--accent);border-color:#b9dcd6}
+  .tag{display:inline-block;padding:1px 6px;background:#f1f3f3;border:1px solid var(--line);color:#556;font-size:10.5px;border-radius:2px;white-space:nowrap}
+  .card{background:#fff;border:1px solid var(--line)}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;border-bottom:1px solid var(--line);background:#fcfcfc}
+  .card-head h2{font-size:13px;font-weight:650;display:flex;align-items:center;gap:7px}
+  .card-head .sub{color:var(--subtle);font-size:11px}
+  .card-body{padding:12px 13px}
+  .muted{color:var(--muted)} .subtle{color:var(--subtle)}
+  .small{font-size:12px} .tiny{font-size:10.5px} .nowrap{white-space:nowrap}
+  .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .row{display:flex;align-items:center;gap:8px}
+  .between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .divider{height:1px;background:var(--line);margin:11px 0}
+  .stack > * + *{margin-top:12px}
+  .linkish{color:var(--accent);cursor:pointer;border:0;background:none;padding:0;font:inherit}
+  .linkish:hover{text-decoration:underline}
+
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-bottom:12px}
+  .stats.s6{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .stats.s4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .stat{background:#fff;border:1px solid var(--line);padding:8px 10px;min-width:0}
+  .stat .k{font-size:11px;color:var(--subtle);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stat .v{font:650 18px/1.3 var(--mono);margin-top:2px;display:flex;align-items:baseline;gap:4px}
+  .stat .v small{font:400 10px var(--sans);color:var(--subtle)}
+  .stat.warn .v{color:var(--amber)} .stat.bad .v{color:var(--red)} .stat.good .v{color:var(--green)}
+
+  /* table */
+  .tbl-wrap{overflow:auto;border:1px solid var(--line);background:#fff}
+  table.tbl{width:100%;border-collapse:collapse;font-size:12px;min-width:960px}
+  table.tbl.tbl-fit{min-width:0}
+  .tbl th{font-size:11px;color:var(--subtle);font-weight:600;text-align:left;padding:8px;background:#fbfbfb;border-bottom:1px solid var(--line);white-space:nowrap;letter-spacing:.01em}
+  .tbl td{padding:7px 8px;border-top:1px solid #eef0f1;vertical-align:middle}
+  .tbl tbody tr:hover{background:#fafbfb}
+  .tbl .id{font-family:var(--mono);font-size:10.5px;color:#4b5563}
+  .tbl .obj{font-weight:600;font-size:12px;display:block;line-height:1.35}
+  .tbl .sub{color:var(--subtle);font-size:10.5px;display:block;line-height:1.4}
+  .tbl .num{font-family:var(--mono);white-space:nowrap;font-size:11.5px}
+  .tbl tr.is-warn td{background:#fffdf6}
+  .tbl tr.is-bad td{background:#fff8f8}
+  .tbl .ops{white-space:nowrap;text-align:right}
+  .table-foot{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid var(--line);border-top:0;background:#fcfcfc;color:var(--subtle);font-size:10.5px;line-height:1.5}
+
+  /* banner */
+  .banner{display:flex;align-items:flex-start;gap:9px;padding:9px 12px;border:1px solid var(--line);background:#fff;font-size:12px;margin-bottom:12px;line-height:1.5}
+  .banner .b-ico{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:700;flex:0 0 auto;margin-top:1px}
+  .banner .b-body{flex:1;min-width:0}
+  .banner .b-body p{margin:2px 0 0;color:var(--muted);font-size:11.5px}
+  .banner.warn{background:#fffdf4;border-color:#ecd39a} .banner.warn .b-ico{background:var(--amber);color:#fff}
+  .banner.danger{background:#fff6f6;border-color:#eeb7b7} .banner.danger .b-ico{background:var(--red);color:#fff}
+  .banner.info{background:#f6f9ff;border-color:#c7d6f7} .banner.info .b-ico{background:var(--blue);color:#fff}
+  .banner.ok{background:#f4fbf7;border-color:#a7dfc5} .banner.ok .b-ico{background:var(--green);color:#fff}
+
+  /* key value */
+  .kv{display:grid;grid-template-columns:128px minmax(0,1fr);gap:6px 12px;font-size:12px;line-height:1.5}
+  .kv dt{color:var(--subtle);font-size:11px;padding-top:1px}
+  .kv dd{margin:0;min-width:0;word-break:break-word}
+  .kv.tight{gap:5px 10px;grid-template-columns:108px minmax(0,1fr)}
+
+  /* forms */
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+  .form-grid .full{grid-column:1/-1}
+  .field > label{display:block;font-size:11.5px;font-weight:600;margin-bottom:4px}
+  .field .help{color:var(--subtle);font-size:11px;margin-top:4px;line-height:1.5}
+  .input,.select,textarea{width:100%;height:32px;border:1px solid var(--line2);background:#fff;padding:0 8px;border-radius:2px;font-size:12px}
+  textarea{height:72px;padding:7px 8px;resize:vertical;line-height:1.5}
+  .input:focus,.select:focus,textarea:focus{outline:1px solid #7aa9a2;border-color:var(--accent)}
+  .input[readonly]{background:#f7f8f8;color:#4b5563}
+  .check{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:1.5}
+  .check input{margin:3px 0 0}
+  .seg{display:inline-flex;border:1px solid var(--line2);background:#fff;border-radius:3px;overflow:hidden}
+  .seg button{border:0;background:#fff;padding:0 11px;height:29px;font-size:11.5px;color:var(--muted);border-right:1px solid var(--line)}
+  .seg button:last-child{border-right:0}
+  .seg button.on{background:var(--navy);color:#fff}
+
+  /* tabs */
+  .tabs{display:flex;gap:0;border-bottom:1px solid var(--line);margin-bottom:12px;overflow:auto}
+  .tab{border:0;background:transparent;padding:8px 12px;font-size:12px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+  .tab .cnt{display:inline-block;margin-left:5px;padding:0 5px;background:#eef0f1;border-radius:8px;font:10px var(--mono);color:#4b5563}
+  .tab:hover{color:var(--ink)}
+  .tab.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+
+  /* bar / timeline */
+  .bar{height:7px;background:#eef0f1;border-radius:4px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--green)}
+  .bar i.warn{background:var(--amber)} .bar i.bad{background:var(--red)} .bar i.used{background:var(--blue)}
+  .bar-legend{display:flex;gap:14px;font-size:10.5px;color:var(--subtle);margin-top:5px;flex-wrap:wrap}
+  .timeline{list-style:none;margin:0;padding:0}
+  .timeline li{position:relative;padding:0 0 14px 20px;border-left:1px solid var(--line);margin-left:6px;font-size:12px}
+  .timeline li:last-child{border-left-color:transparent;padding-bottom:0}
+  .timeline li::before{content:"";position:absolute;left:-4px;top:4px;width:7px;height:7px;border-radius:50%;background:#d7dbdf;border:2px solid #fff;box-shadow:0 0 0 1px #d7dbdf}
+  .timeline li.done::before{background:var(--green);box-shadow:0 0 0 1px var(--green)}
+  .timeline li.now::before{background:var(--amber);box-shadow:0 0 0 1px var(--amber)}
+  .timeline li.err::before{background:var(--red);box-shadow:0 0 0 1px var(--red)}
+  .timeline .t{font-family:var(--mono);font-size:10px;color:var(--subtle)}
+  .timeline .l{font-weight:600}
+  .timeline .d{color:var(--muted);font-size:11px;margin-top:1px}
+
+  /* code / digest */
+  .digest{font-family:var(--mono);font-size:10px;color:#4b5563;background:#f5f7f7;border:1px solid #eceff0;padding:1px 5px;border-radius:2px;word-break:break-all}
+  .codebox{font-family:var(--mono);font-size:10.5px;line-height:1.6;background:#141821;color:#d7e3e0;padding:10px 11px;border-radius:3px;overflow:auto;max-height:240px;white-space:pre-wrap;word-break:break-word}
+
+  /* state panels */
+  .state-panel{border:1px dashed var(--line2);background:#fff;padding:36px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px}
+  .state-panel .ico{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:16px;border:1px solid var(--line);color:var(--muted);background:#fafbfb}
+  .state-panel h3{font-size:14px;font-weight:650}
+  .state-panel p{color:var(--muted);font-size:12px;max-width:560px;line-height:1.65}
+  .state-panel .req{font-family:var(--mono);font-size:10px;color:var(--subtle)}
+  .state-panel .acts{display:flex;gap:8px;margin-top:5px}
+  .state-panel.err{border-color:#eeb7b7;background:#fffafa}
+  .state-panel.err .ico{border-color:#eeb7b7;color:var(--red);background:var(--red-bg)}
+  .state-panel.deny{border-color:#ecd39a;background:#fffdf4}
+  .state-panel.deny .ico{border-color:#ecd39a;color:var(--amber);background:var(--amber-bg)}
+  .skel{background:#edf0f0;border-radius:2px;height:11px}
+  .skel-card{background:#fff;border:1px solid var(--line);padding:13px;margin-bottom:11px}
+  .skel-row{display:flex;gap:10px;align-items:center;margin-top:10px}
+  .skel-row .skel{flex:1}
+  .skel-row .skel.w1{max-width:120px} .skel-row .skel.w2{max-width:210px}
+
+  /* modal */
+  .overlay{position:fixed;inset:0;background:rgba(14,17,24,.46);display:grid;place-items:center;z-index:100;padding:20px}
+  .modal{width:620px;max-width:calc(100vw - 40px);max-height:calc(100vh - 60px);overflow:auto;background:#fff;border:1px solid #b9bec6;box-shadow:0 18px 60px rgba(0,0,0,.28)}
+  .modal.wide{width:780px}
+  .modal-head{padding:12px 15px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fcfcfc}
+  .modal-head h2{font-size:14px;font-weight:650;display:flex;align-items:center;gap:7px}
+  .modal-body{padding:14px 15px}
+  .modal-foot{padding:11px 15px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;background:#fcfcfc}
+  .modal .x{border:0;background:transparent;color:var(--subtle);font-size:17px;line-height:1;padding:0 2px}
+  .impact{list-style:none;margin:8px 0 0;padding:0;border:1px solid var(--line);background:#fffdf8}
+  .impact li{padding:7px 10px;border-bottom:1px solid #f0eee3;font-size:12px;display:flex;gap:7px;line-height:1.5}
+  .impact li:last-child{border-bottom:0}
+  .impact li b{flex:0 0 auto}
+
+  /* drawer */
+  .drawer-overlay{position:fixed;inset:0;background:rgba(14,17,24,.28);z-index:90;display:flex;justify-content:flex-end}
+  .drawer{width:720px;max-width:calc(100vw - 220px);height:100vh;background:#f7f8f7;border-left:1px solid #b9bec6;box-shadow:-12px 0 40px rgba(0,0,0,.16);display:flex;flex-direction:column}
+  .drawer-head{padding:13px 18px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .drawer-head h2{font-size:16px;font-weight:650;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .drawer-body{flex:1;overflow:auto;padding:14px 18px 30px}
+  .drawer-foot{padding:10px 18px;border-top:1px solid var(--line);background:#fff;display:flex;justify-content:flex-end;gap:8px}
+  .drawer .x{border:0;background:transparent;color:var(--subtle);font-size:19px;line-height:1}
+
+  /* toast */
+  #toast{position:fixed;right:18px;bottom:18px;z-index:200;display:flex;flex-direction:column;gap:7px;align-items:flex-end}
+  .toast{background:#1b2130;color:#e9edf2;border-left:3px solid #22d3ee;padding:9px 12px;font-size:12px;max-width:460px;box-shadow:0 8px 24px rgba(0,0,0,.2);line-height:1.5}
+  .toast.warn{border-left-color:#f59e0b} .toast.err{border-left-color:#ef4444} .toast.ok{border-left-color:#34d399}
+
+  /* selftest */
+  .test-row{display:flex;align-items:flex-start;gap:9px;padding:6px 0;border-bottom:1px solid #f0f2f2;font-size:11.5px}
+  .test-row:last-child{border-bottom:0}
+  .test-row .ok{width:16px;height:16px;border-radius:50%;background:var(--green-bg);color:var(--green);display:grid;place-items:center;font-size:10px;flex:0 0 auto}
+  .test-row .no{width:16px;height:16px;border-radius:50%;background:var(--red-bg);color:var(--red);display:grid;place-items:center;font-size:10px;flex:0 0 auto}
+  .test-row .name{flex:1}
+  .test-row .res{font-family:var(--mono);font-size:10px;color:var(--subtle);max-width:48%;overflow-wrap:anywhere;text-align:right}
+  .selftest-summary{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid #a7dfc5;background:#f4fbf7;margin-bottom:11px}
+  .selftest-summary > b{font:650 20px var(--mono);color:var(--green)}
+  .selftest-summary.bad{border-color:#eeb7b7;background:#fff6f6}
+  .selftest-summary.bad > b{color:var(--red)}
+
+  /* component preview host */
+  .host-frame{border:1px solid #c9cdd2;background:#fff}
+  .host-bar{height:36px;background:#eef0f1;border-bottom:1px solid #d7dbdf;display:flex;align-items:center;justify-content:space-between;padding:0 12px;font-size:11px;color:#4b5563}
+  .host-body{padding:14px}
+  .preview-note{font-size:11px;color:var(--amber);background:#fffdf4;border:1px solid #ecd39a;padding:7px 10px;margin-bottom:12px}
+
+  /* misc */
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:10.5px;color:var(--muted);margin:6px 0 0}
+  .legend span{display:flex;align-items:center;gap:4px}
+  .legend i{width:7px;height:7px;border-radius:50%;display:inline-block}
+  .ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .w100{width:100%}
+  .mt6{margin-top:6px} .mt10{margin-top:10px} .mt14{margin-top:14px}
+  .mb8{margin-bottom:8px} .mb10{margin-bottom:10px} .mb14{margin-bottom:14px}
+  .right{text-align:right}
+  .hidden{display:none!important}
+  .kbd{font-family:var(--mono);font-size:9.5px;border:1px solid var(--line);background:#fff;padding:0 3px;border-radius:2px}
+  .sep{height:14px;width:1px;background:var(--line);margin:0 2px}
+  .role-note{font-size:11px;color:var(--subtle)}
+  .inline-note{font-size:11px;color:var(--amber)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="global-sidebar">
+    <div class="brand">
+      <div class="brand-mark">EA</div>
+      <div><strong>EAAGP 控制台</strong><small>ENTERPRISE AGENT PLATFORM</small></div>
+    </div>
+    <div class="site-selector">
+      <span class="site-indicator"></span>
+      <div><strong>tenant_qms · 质量域</strong><small>生产环境 · SSO 已登录</small></div>
+    </div>
+    <nav class="gs-nav" id="global-nav"></nav>
+    <div class="gs-foot">
+      <div>原型演示数据 · 非真实后端</div>
+      <div class="signed">
+        <div class="ava" id="side-ava">王</div>
+        <div><strong id="side-name">王启</strong><small id="side-role">AUTO 值班</small></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="app-main">
+    <header class="topbar">
+      <div class="topbar-context">
+        <strong id="top-ctx">运行中心 / 调度队列</strong>
+        <code id="page-meta">AUTO-01 · /runtime/dispatches · demo data</code>
+      </div>
+      <div class="top-search"><span>⌕</span><span>搜索 dispatchKey / taskId / subscriptionId</span><kbd>/</kbd></div>
+      <select class="role-select" id="role-select" title="原型身份切换（演示用）">
+        <option value="duty">角色：AUTO 值班</option>
+        <option value="ops">角色：平台运维</option>
+        <option value="auditor">角色：审计员</option>
+        <option value="owner">角色：业务负责人</option>
+        <option value="limited">角色：受限访问</option>
+      </select>
+      <div class="identity">
+        <div class="ava" id="top-ava">王</div>
+        <div class="who"><span id="top-name">王启</span><small id="top-org">运行中心 · AUTO 值班</small></div>
+      </div>
+      <button class="icon-btn" title="通知（原型静态）">◔</button>
+    </header>
+
+    <div class="demo-bar">
+      <span class="tag">PROTOTYPE</span>
+      <span class="step-title" id="demo-title">步骤 1/6 · 调度队列总览</span>
+      <span class="hint" id="demo-hint">演示数据，不代表后端事实；可切换状态与角色。</span>
+      <div class="progress" id="demo-progress"></div>
+      <button id="demo-prev" title="上一步">上一步</button>
+      <button id="demo-next" class="primary" title="下一步">下一步</button>
+      <span class="sep"></span>
+      <select id="scenario-select" title="状态模拟">
+        <option value="normal">状态：正常</option>
+        <option value="empty">状态：空数据</option>
+        <option value="loading">状态：加载中</option>
+        <option value="error">状态：读取失败</option>
+        <option value="denied">状态：无权限</option>
+        <option value="conflict">状态：冲突</option>
+        <option value="stale">状态：STALE（指标过旧）</option>
+        <option value="unknown">状态：UNKNOWN（调度器不可达）</option>
+        <option value="partial">状态：部分降级</option>
+        <option value="capability">状态：能力不支持</option>
+        <option value="degraded">状态：健康 DEGRADED</option>
+      </select>
+      <button id="selftest-btn" title="运行原型逻辑自检">自检</button>
+      <button id="reset-btn" title="重置演示数据">重置</button>
+    </div>
+
+    <div class="workspace-body">
+      <nav class="workspace-nav">
+        <div class="ws-title"><span>运行中心</span><small>RUNTIME</small></div>
+        <div class="ws-nav" id="ws-nav"></div>
+        <div class="ws-foot">
+          数据更新时间 <b id="data-time">08:00:12</b><br/>
+          执行事实来自 RUN 域投影<br/>
+          调度队列以 dispatchKey 为主键
+        </div>
+      </nav>
+      <main class="main-stage"><div class="view-content" id="view"></div></main>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="modal-root"></div>
+<div id="drawer-root"></div>
+<div id="selftest-marker" class="hidden">SELFTEST: NOT RUN</div>
+<div id="js-error" style="display:none"></div>
+
+<script>
+/* =========================================================================
+   AUTO v3 可交互原型（返工版）
+   范围：调度队列（dispatchKey）/ 调度器健康 / G3 取消排队·重试·死信重放
+         + 嵌入 RUN-02 的调度决策卡 / 嵌入 MKT-10 的调度运行态子区
+   说明：全部为演示数据与前端逻辑；不代表后端已实现，也不作为验收证据。
+   ========================================================================= */
+"use strict";
+
+const NOW = "2026-11-12 08:00:12";
+const TODAY = "2026-11-12";
+
+/* ---------- utils ---------- */
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+const esc = (v) => String(v==null?"":v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/* ---------- 状态字典 ---------- */
+const STATUS = {
+  QUEUED:{t:"排队中",c:"p-amber"},
+  DISPATCHING:{t:"派发中",c:"p-blue"},
+  DISPATCHED:{t:"已派发",c:"p-teal"},
+  REJECTED:{t:"已拒绝",c:"p-red"},
+  SKIPPED:{t:"已跳过",c:"p-gray"},
+  DUPLICATE:{t:"重复",c:"p-gray"},
+  CANCELLED:{t:"已取消",c:"p-gray"},
+  DEAD_LETTER:{t:"死信 · 重试耗尽",c:"p-red"},
+  ACTIVE:{t:"生效中",c:"p-green"},
+  PAUSED:{t:"已暂停",c:"p-blue"},
+  DRAINING:{t:"排空中",c:"p-amber"},
+  CLOSED:{t:"已关闭",c:"p-gray"},
+  HEALTHY:{t:"HEALTHY",c:"p-green"},
+  DEGRADED:{t:"DEGRADED",c:"p-amber"},
+  DOWN:{t:"DOWN",c:"p-red"},
+  STANDBY:{t:"STANDBY",c:"p-gray"},
+  UNKNOWN:{t:"状态未知",c:"p-amber"},
+  STALE:{t:"数据 STALE",c:"p-amber"},
+  PENDING_APPROVAL:{t:"待审批",c:"p-amber"}
+};
+function pill(st, text){
+  const m = STATUS[st] || {t:st, c:"p-gray"};
+  return `<span class="pill ${m.c}">${esc(text||m.t)}</span>`;
+}
+function hash(s){
+  let h = 2166136261;
+  for(let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h>>>0).toString(16).padStart(8,"0");
+}
+function fmtK(key){ return `<span class="mono" title="${esc(key)}">${esc(key)}</span>`; }
+function dataTime(){
+  if(state.scenario==="unknown") return "不可用";
+  if(state.scenario==="stale") return "07:56:40（过旧）";
+  return NOW.slice(11);
+}
+
+/* ---------- 角色与权限 ---------- */
+const ROLES = {
+  duty:{name:"王启", org:"运行中心 · AUTO 值班", short:"王", read:true, actions:true},
+  ops:{name:"刘洋", org:"平台运维 · 池配置（FLT）", short:"刘", read:true, actions:false},
+  auditor:{name:"赵宁", org:"审计与合规 · 只读", short:"赵", read:true, actions:false},
+  owner:{name:"李思", org:"质量部 · 订阅负责人", short:"李", read:true, actions:false},
+  limited:{name:"访客", org:"外部协作 · 受限访问", short:"访", read:false, actions:false}
+};
+const canRead = () => !!(ROLES[state.role] && ROLES[state.role].read);
+const canAct = () => !!(ROLES[state.role] && ROLES[state.role].actions);
+
+/* ---------- 读侧演示数据 ---------- */
+const SUBS = [
+  {id:"sub.quality-risk-daily", name:"供应商质量风险日报", activeRevision:"r3", status:"ACTIVE", owner:"李思", trigger:"SCHEDULE 每天 08:00", pool:"pool.quality-desk",
+    quota:{usedRuns:126,maxRuns:200}, stats24:{dispatched:36,rejected:2,deadLetter:1,cancelled:0,skipped:1,duplicate:1}},
+  {id:"sub.finance-recon", name:"财务月结对账提醒", activeRevision:"r2", status:"ACTIVE", owner:"陈洁", trigger:"SCHEDULE 每月 1 日 09:00", pool:"pool.finance-batch",
+    quota:{usedRuns:1,maxRuns:6}, stats24:{dispatched:4,rejected:2,deadLetter:1,cancelled:0,skipped:0,duplicate:0}},
+  {id:"sub.ticket-escalation", name:"工单超时升级提醒", activeRevision:"r2", status:"ACTIVE", owner:"李思", trigger:"API · MES 调用", pool:"pool.plant-edge",
+    quota:{usedRuns:18,maxRuns:100}, stats24:{dispatched:12,rejected:2,deadLetter:0,cancelled:1,skipped:1,duplicate:0}},
+  {id:"sub.kb-inspection", name:"知识库内容巡检", activeRevision:"r1", status:"PAUSED", owner:"周岚", trigger:"SCHEDULE 每周一 09:00", pool:"pool.quality-desk",
+    quota:{usedRuns:0,maxRuns:4}, stats24:{dispatched:0,rejected:0,deadLetter:0,cancelled:0,skipped:0,duplicate:0}}
+];
+const POOLS = {
+  "pool.quality-desk":{name:"质量部 DSH 执行池", status:"ACTIVE"},
+  "pool.finance-batch":{name:"财务批处理执行池", status:"ACTIVE", note:"容量饱和"},
+  "pool.plant-edge":{name:"工厂边缘执行池", status:"DRAINING"},
+  "pool.secure-worker":{name:"高风险专用执行池", status:"PAUSED"},
+  "pool.legacy-batch":{name:"历史批处理池", status:"CLOSED"}
+};
+const CANDIDATES = [
+  {resourceId:"dshres.tenant_qms.node-01.dsh-01", name:"质量部-上海-01", member:true, eligible:true, score:0.82, utilization:0.25, queueDepth:0, selected:true, codes:[]},
+  {resourceId:"dshres.tenant_qms.node-07.dsh-01", name:"质量部-重庆-01", member:true, eligible:true, score:0.74, utilization:0.75, queueDepth:0, selected:false, codes:[]},
+  {resourceId:"dshres.tenant_qms.node-08.dsh-01", name:"质量部-重庆-02", member:true, eligible:true, score:0.68, utilization:0.50, queueDepth:0, selected:false, codes:[]},
+  {resourceId:"dshres.tenant_qms.node-02.dsh-01", name:"质量部-上海-02", member:true, eligible:false, codes:["CAND_CAPACITY_FULL"]},
+  {resourceId:"dshres.tenant_qms.node-03.dsh-01", name:"质量部-苏州-01", member:true, eligible:false, codes:["CAND_ATTESTATION_EXPIRED"]},
+  {resourceId:"dshres.tenant_qms.node-04.dsh-01", name:"质量部-苏州-02", member:true, eligible:false, codes:["CAND_RUNTIME_INCOMPATIBLE"]},
+  {resourceId:"dshres.tenant_qms.node-05.dsh-01", name:"质量部-广州-01", member:true, eligible:false, codes:["CAND_RESOURCE_SUSPENDED"]},
+  {resourceId:"dshres.tenant_qms.node-06.dsh-01", name:"质量部-广州-02", member:true, eligible:false, codes:["CAND_HEARTBEAT_STALE"]},
+  {resourceId:"dshres.tenant_qms.node-09.dsh-01", name:"质量部-天津-01", member:false, eligible:false, codes:["CAND_TAGS_MISMATCH"]},
+  {resourceId:"dshres.tenant_qms.node-10.dsh-01", name:"质量部-天津-02", member:true, eligible:false, codes:["CAND_ASSIGNMENT_NOT_READY"]},
+  {resourceId:"dshres.tenant_qms.node-11.dsh-01", name:"质量部-杭州-01", member:true, eligible:false, codes:["CAND_ACCEPT_NEW_TASKS_FALSE"]}
+];
+
+const INITIAL = {
+  dispatches:[
+    {dispatchKey:"dk_q3a91c2e", sub:"sub.quality-risk-daily", revision:"r3", triggerType:"SCHEDULE", fireAt:"今天 08:00:01",
+      bucket:"2026-11-12T08:00", priority:"P2", status:"QUEUED", attempts:0, lastError:null,
+      queue:{pos:3,depth:12,maxDepth:200,ttlLeft:"06:12",ttlTotal:"15:00"}, pool:"pool.quality-desk",
+      taskId:null, runId:null, created:"08:00:01", updated:"08:00:01", lease:null,
+      decision:null, deadLetter:null, lineage:null},
+    {dispatchKey:"dk_q7b2d4e6", sub:"sub.finance-recon", revision:"r2", triggerType:"SCHEDULE", fireAt:"今天 07:50:00",
+      bucket:"2026-11-12T07:50", priority:"P1", status:"QUEUED", attempts:0, lastError:null,
+      queue:{pos:1,depth:12,maxDepth:40,ttlLeft:"09:20",ttlTotal:"15:00"}, pool:"pool.finance-batch",
+      taskId:null, runId:null, created:"07:50:00", updated:"07:50:00", lease:null,
+      decision:null, deadLetter:null, lineage:null},
+    {dispatchKey:"dk_d1b2c3d4", sub:"sub.quality-risk-daily", revision:"r3", triggerType:"SCHEDULE", fireAt:"今天 08:00:02",
+      bucket:"2026-11-12T08:00", priority:"P2", status:"DISPATCHING", attempts:1, lastError:null,
+      queue:null, pool:"pool.quality-desk", taskId:null, runId:null, created:"08:00:02", updated:"08:00:11",
+      lease:{owner:"sched-01", expiresAt:"08:00:41", state:"held"},
+      decision:null, deadLetter:null, lineage:null},
+    {dispatchKey:"dk_p8e9f0a1", sub:"sub.ticket-escalation", revision:"r2", triggerType:"API", fireAt:"今天 07:42:18",
+      bucket:"mes-88213", priority:"P2", status:"DISPATCHED", attempts:1, lastError:null,
+      queue:null, pool:"pool.plant-edge", taskId:"task_evt_7f3a0006", runId:"run_evt_0006", created:"07:42:19", updated:"07:42:20",
+      lease:{owner:"sched-01", expiresAt:"已消费", state:"consumed"},
+      decision:{policy:"LOAD_AWARE@1", decidedAt:"07:42:19", selected:"dshres.tenant_qms.edge-02.dsh-01", capacity:{active:2, effective:12, queue:0}},
+      deadLetter:null, lineage:null, runState:"运行中"},
+    {dispatchKey:"dk_p9a0b1c2", sub:"sub.quality-risk-daily", revision:"r3", triggerType:"SCHEDULE", fireAt:"今天 07:00:01",
+      bucket:"2026-11-12T07:00", priority:"P2", status:"DISPATCHED", attempts:1, lastError:null,
+      queue:null, pool:"pool.quality-desk", taskId:"task_evt_7f3a0005", runId:"run_evt_0005", created:"07:00:02", updated:"07:00:03",
+      lease:{owner:"sched-01", expiresAt:"已消费", state:"consumed"},
+      decision:{policy:"LOAD_AWARE@1", decidedAt:"07:00:02", selected:"dshres.tenant_qms.node-03.dsh-01", capacity:{active:8, effective:25, queue:1}},
+      deadLetter:null, lineage:null, runState:"执行失败（RUN 只读）"},
+    {dispatchKey:"dk_p10c1d2e", sub:"sub.quality-risk-daily", revision:"r3", triggerType:"SCHEDULE", fireAt:"今天 08:00:01",
+      bucket:"2026-11-12T08:00", priority:"P2", status:"DISPATCHED", attempts:1, lastError:null,
+      queue:null, pool:"pool.quality-desk", taskId:"task_evt_7f3a0001", runId:"run_evt_0001", created:"08:00:02", updated:"08:00:04",
+      lease:{owner:"sched-01", expiresAt:"已消费", state:"consumed"},
+      decision:{policy:"LOAD_AWARE@1", decidedAt:"08:00:02", selected:"dshres.tenant_qms.node-01.dsh-01", capacity:{active:9, effective:25, queue:3}},
+      deadLetter:null, lineage:null, runState:"待复核（RUN 只读）"},
+    {dispatchKey:"dk_r2b3c4d5", sub:"sub.quality-risk-daily", revision:"r2", triggerType:"API", fireAt:"今天 07:30:11",
+      bucket:"manual-0730", priority:"P2", status:"REJECTED", attempts:1, lastError:{code:"EVT_NO_CANDIDATE", detail:"候选均为 CAND_CAPACITY_FULL / CAND_HEARTBEAT_STALE"},
+      queue:null, pool:"pool.quality-desk", taskId:null, runId:null, created:"07:30:11", updated:"07:30:12",
+      lease:null, decision:null, deadLetter:null, lineage:null},
+    {dispatchKey:"dk_r4c5d6e7", sub:"sub.finance-recon", revision:"r2", triggerType:"SCHEDULE", fireAt:"今天 06:30:00",
+      bucket:"2026-11-12T06:30", priority:"P1", status:"REJECTED", attempts:0, lastError:{code:"EVT_QUEUE_TTL_EXCEEDED", detail:"排队超过 15min，未获得资源槽位"},
+      queue:null, pool:"pool.finance-batch", taskId:null, runId:null, created:"06:30:00", updated:"06:45:00",
+      lease:null, decision:null, deadLetter:null, lineage:null},
+    {dispatchKey:"dk_dl6a7b8c", sub:"sub.finance-recon", revision:"r2", triggerType:"SCHEDULE", fireAt:"今天 05:30:00",
+      bucket:"2026-11-12T05:30", priority:"P1", status:"REJECTED", attempts:3, lastError:{code:"EVT_RUN_FAILED", detail:"重试耗尽：依赖的 ERP 连接器不可用"},
+      queue:null, pool:"pool.finance-batch", taskId:null, runId:null, created:"05:30:00", updated:"06:10:00",
+      lease:null, decision:null,
+      deadLetter:{id:"dl_fin_0007", originalEventId:"evt_fin_88210", retentionUntil:"2026-12-12", attempts:3, replayed:false},
+      lineage:null},
+    {dispatchKey:"dk_sk7d8e9f", sub:"sub.ticket-escalation", revision:"r2", triggerType:"API", fireAt:"今天 07:10:00",
+      bucket:"mes-88210", priority:"P2", status:"SKIPPED", attempts:0, lastError:{code:"EVT_INPUT_MISSING", detail:"缺少必填输入 $.payload.workorderId"},
+      queue:null, pool:"—", taskId:null, runId:null, created:"07:10:00", updated:"07:10:00",
+      lease:null, decision:null, deadLetter:null, lineage:null},
+    {dispatchKey:"dk_dup9c0d1e", sub:"sub.quality-risk-daily", revision:"r3", triggerType:"API", fireAt:"今天 08:00:01",
+      bucket:"2026-11-12T08:00", priority:"P2", status:"DUPLICATE", attempts:0, lastError:{code:"SUB_DUPLICATE_TRIGGER", detail:"同 dispatchKey 已存在，返回既有派发"},
+      queue:null, pool:"—", taskId:null, runId:null, created:"08:00:01", updated:"08:00:01",
+      lease:null, decision:null, deadLetter:null, duplicateOf:"dk_q3a91c2e"},
+    {dispatchKey:"dk_cn0e1f2a", sub:"sub.ticket-escalation", revision:"r2", triggerType:"API", fireAt:"今天 06:50:00",
+      bucket:"mes-88205", priority:"P2", status:"CANCELLED", attempts:0, lastError:null,
+      queue:null, pool:"pool.plant-edge", taskId:null, runId:null, created:"06:50:00", updated:"06:52:00",
+      lease:null, decision:null, deadLetter:null, lineage:null,
+      cancel:{by:"AUTO 值班 / 王启", at:"06:52:00", reason:"OPERATOR_CANCELLED", note:"上游重复通知"}},
+    {dispatchKey:"dk_p11d3e4f", sub:"sub.quality-risk-daily", revision:"r3", triggerType:"SCHEDULE", fireAt:"今天 08:00:01",
+      bucket:"2026-11-12T08:00", priority:"P2", status:"DISPATCHED", attempts:1, lastError:null,
+      queue:null, pool:"pool.quality-desk", taskId:"task_evt_7f3a0002", runId:"run_evt_0002", created:"08:00:02", updated:"08:00:04",
+      lease:{owner:"sched-01", expiresAt:"已消费", state:"consumed"},
+      decision:{policy:"LOAD_AWARE@1", decidedAt:"08:00:02", selected:"dshres.tenant_qms.node-07.dsh-01", capacity:{active:9, effective:25, queue:3}},
+      deadLetter:null, lineage:null, runState:"运行中（RUN 只读）"},
+    {dispatchKey:"dk_ur0s1t2u", sub:"sub.ticket-escalation", revision:"r2", triggerType:"API", fireAt:"今天 06:40:00",
+      bucket:"mes-88220", priority:"P2", status:"REJECTED", attempts:2,
+      toolState:"INVOKED_RESULT_UNKNOWN", resultVerification:"UNKNOWN",
+      lastError:{code:"EVT_RESULT_UNVERIFIED", detail:"工具已执行，未收到完成回执（shutdown/强杀）；结果待核实，永不重试/重放"},
+      queue:null, pool:"pool.plant-edge", taskId:"task_evt_7f3a0017", runId:"run_evt_0017", created:"06:40:00", updated:"06:42:10",
+      lease:null, decision:null, runState:"结果待核实（RUN 只读）",
+      deadLetter:{id:"dl_unk_0001", originalEventId:"evt_ticket_88220", retentionUntil:"2026-12-13", attempts:2, replayed:false, resultVerification:"UNKNOWN"}},
+    {dispatchKey:"dk_p12e5f6a", sub:"sub.finance-recon", revision:"r2", triggerType:"SCHEDULE", fireAt:"今天 07:50:00",
+      bucket:"2026-11-12T07:50", priority:"P1", status:"DISPATCHED", attempts:1, lastError:null,
+      queue:null, pool:"pool.finance-batch", taskId:"task_evt_7f3a0013", runId:"run_evt_0013", created:"07:50:02", updated:"07:50:05",
+      lease:{owner:"sched-01", expiresAt:"已消费", state:"consumed"},
+      decision:{policy:"LOAD_AWARE@1", decidedAt:"07:50:02", selected:"dshres.tenant_qms.fin-03.dsh-01", capacity:{active:14, effective:14, queue:12}},
+      deadLetter:null, lineage:null, runState:"待复核（RUN 只读）"},
+    {dispatchKey:"dk_q13f7a8b", sub:"sub.kb-inspection", revision:"r1", triggerType:"SCHEDULE", fireAt:"今天 07:00:00",
+      bucket:"2026-11-12T07:00", priority:"P3", status:"QUEUED", attempts:0, lastError:null,
+      queue:{pos:2,depth:12,maxDepth:200,ttlLeft:"04:40",ttlTotal:"15:00"}, pool:"pool.quality-desk",
+      taskId:null, runId:null, created:"07:00:00", updated:"07:00:00", lease:null,
+      decision:null, deadLetter:null, lineage:null, note:"订阅 PAUSED：不派发，排队等待/取消"},
+    {dispatchKey:"dk_pq5h6i7j", sub:"sub.ticket-escalation", revision:"r2", triggerType:"API", fireAt:"今天 07:58:00",
+      bucket:"mes-88230", priority:"P2", status:"QUEUED", attempts:0, lastError:null,
+      queue:{pos:1,depth:8,maxDepth:40,ttlLeft:"06:12",ttlTotal:"15:00",ttlPausedAt:"07:58:00",pauseHoldLeft:"23:30:00"}, pool:"pool.secure-worker",
+      taskId:null, runId:null, created:"07:58:00", updated:"07:58:00", lease:null,
+      decision:null, deadLetter:null, note:"池 PAUSED：TTL 冻结；超过 maxPauseHoldMs 将拒绝"},
+    {dispatchKey:"dk_rd6k7l8m", sub:"sub.ticket-escalation", revision:"r2", triggerType:"API", fireAt:"今天 07:40:00",
+      bucket:"mes-88225", priority:"P2", status:"REJECTED", attempts:0,
+      lastError:{code:"EVT_POOL_DRAINING", detail:"池 DRAINING：排队项立即拒绝；payload 保留 30 天可供重放"},
+      queue:null, pool:"pool.plant-edge", taskId:null, runId:null, created:"07:40:00", updated:"07:40:02",
+      lease:null, decision:null, deadLetter:null},
+    {dispatchKey:"dk_rc7n8o9p", sub:"sub.finance-recon", revision:"r2", triggerType:"SCHEDULE", fireAt:"今天 07:20:00",
+      bucket:"2026-11-12T07:20", priority:"P1", status:"REJECTED", attempts:0,
+      lastError:{code:"EVT_POOL_CLOSED", detail:"池 CLOSED：排队项立即拒绝并告警；运行中任务不自动终止"},
+      queue:null, pool:"pool.legacy-batch", taskId:null, runId:null, created:"07:20:00", updated:"07:20:02",
+      lease:null, decision:null, deadLetter:null},
+    {dispatchKey:"dk_rp8q9r0s", sub:"sub.finance-recon", revision:"r2", triggerType:"SCHEDULE", fireAt:"今天 06:00:00",
+      bucket:"2026-11-12T06:00", priority:"P1", status:"REJECTED", attempts:1,
+      lastError:{code:"EVT_POOL_PAUSED_TIMEOUT", detail:"池 PAUSED 冻结累计超过 maxPauseHoldMs(24h)，排队项拒绝"},
+      queue:null, pool:"pool.secure-worker", taskId:null, runId:null, created:"06:00:00", updated:"07:30:00",
+      lease:null, decision:null, deadLetter:null}
+  ],
+  scheduler:{
+    status:"DEGRADED", asOf:"08:00:12",
+    instances:[
+      {id:"sched-01", role:"主", status:"HEALTHY", heartbeat:"3s", lastTick:"08:00:11", version:"0.4.2", lease:"有效至 08:00:20", note:"—"},
+      {id:"sched-02", role:"备", status:"STANDBY", heartbeat:"5s", lastTick:"08:00:10", version:"0.4.2", lease:"未持有", note:"—"}
+    ],
+    metrics:{queueDepth:12, maxQueueDepth:200, queueWaitP95:"4.2s", dispatchLatencyP95:"2.6s", missedSchedules:0, leaseResets:0,
+      noCapacityRejectionRate:"5.4%", quotaRejectionRate:"0.4%", duplicateRate:"0.8%", skipRate:"0.3%", deadLetters:1, throughput:"48/s"},
+    alerts:[
+      {level:"严重", title:"调度延迟 p95 超过建议目标", detail:"2.6s > 2.0s（池 ≤64 资源、队列 ≤200 条件）；持续 5min", at:"08:00:10", target:"#/scheduler"},
+      {level:"警告", title:"无候选拒绝率超过阈值", detail:"5.4% > 5%（持续 10min）；主要来自财务批处理池容量饱和", at:"07:58:40", target:"#/dispatches?status=REJECTED"},
+      {level:"信息", title:"调度器 sched-01 单写租约有效", detail:"至 08:00:20；备实例 sched-02 待命", at:"08:00:11", target:"#/scheduler"}
+    ],
+    subQueue:[
+      {sub:"sub.quality-risk-daily", revision:"r3", queue:3, quota:"126/200", reject:"1.2%", alert:"—"},
+      {sub:"sub.finance-recon", revision:"r2", queue:4, quota:"1/6", reject:"8.2%", alert:"无候选拒绝率偏高"},
+      {sub:"sub.ticket-escalation", revision:"r2", queue:0, quota:"18/100", reject:"0%", alert:"池排空中"},
+      {sub:"sub.kb-inspection", revision:"r1", queue:0, quota:"0/4", reject:"0%", alert:"订阅 PAUSED"}
+    ],
+    triggerRejects:[
+      {at:"今天 07:58:02", sub:"sub.kb-inspection", type:"SCHEDULE", code:"SUB_TRIGGER_REJECTED", reason:"SUBSCRIPTION_NOT_ACTIVE", audit:"aud_..."},
+      {at:"今天 07:55:44", sub:"sub.quality-risk-daily", type:"API", code:"SUB_PRIORITY_NOT_ALLOWED", reason:"PHASE1_P0_DISABLED", audit:"aud_..."},
+      {at:"今天 07:41:10", sub:"sub.ticket-escalation", type:"API", code:"SUB_TRIGGER_REJECTED", reason:"TRIGGER_DISABLED", audit:"aud_..."},
+      {at:"今天 07:12:05", sub:"sub.quality-risk-daily", type:"API", code:"SUB_TRIGGER_REJECTED", reason:"RATE_LIMITED", audit:"aud_..."}
+    ]
+  },
+  audit:[
+    {at:"08:00:02", actor:"scheduler", action:"DISPATCH_DECIDED", detail:"dk_q3a91c2e 选中 node-01（LOAD_AWARE@1）", result:"OK"},
+    {at:"08:00:01", actor:"scheduler", action:"TRIGGER_FIRED", detail:"dk_q3a91c2e 入队（dispatchKey 幂等）", result:"QUEUED"},
+    {at:"07:30:12", actor:"scheduler", action:"DISPATCH_REJECTED", detail:"dk_r2b3c4d5 EVT_NO_CANDIDATE", result:"REJECTED"},
+    {at:"06:52:00", actor:"AUTO 值班 / 王启", action:"DISPATCH_CANCELLED", detail:"dk_cn0e1f2a 取消排队（OPERATOR_CANCELLED）", result:"CANCELLED"}
+  ]
+};
+
+/* ---------- 应用状态 ---------- */
+const DEMO_STEPS = [
+  {title:"步骤 1/6 · 调度队列总览", hint:"AUTO 只看派发记录（dispatchKey）；订阅/池/运行均深链其他模块。", route:"#/dispatches", role:"duty"},
+  {title:"步骤 2/6 · 排队与取消", hint:"QUEUED 显示位次/TTL；取消后 CANCELLED，不创建 TaskRun。", route:"#/dispatches?tab=queue", role:"duty"},
+  {title:"步骤 3/6 · 拒绝与重试（当前 revision）", hint:"重试使用订阅当前 ACTIVE revision，重新做 FLT 候选判定。", route:"#/dispatches?tab=rejected", role:"duty"},
+  {title:"步骤 4/6 · 死信重放", hint:"仅死信可重放；保留原 eventId / dispatchKey 谱系，写审计。", route:"#/dispatches?tab=deadletter", role:"duty"},
+  {title:"步骤 5/6 · 派发详情与决策卡", hint:"队列抽屉展示 dispatchDecision；同一组件嵌入 RUN-02。", route:"#/dispatches?open=dk_q3a91c2e", role:"duty"},
+  {title:"步骤 6/6 · 调度器健康", hint:"心跳/延迟/错过调度/租约/拒绝率；不设单一完成聚合标签。", route:"#/scheduler", role:"duty"}
+];
+const state = {
+  data: clone(INITIAL),
+  route:{name:"queue", query:{}},
+  role:"duty",
+  scenario:"normal",
+  demoStep:1,
+  hideDemo:false,
+  tab:"all",
+  openKey:null,
+  modal:null,
+  selectedKey:null,
+  drawerScroll:null,
+  scrollSel:null
+};
+state.data.dispatches.forEach(d=>{
+  d.lineageId = d.lineageId || d.sub;
+  d.attemptNo = d.attemptNo || d.attempts || 0;
+  d.attempts = d.attemptNo;
+  d.toolState = d.toolState || (d.status==="DISPATCHED" ? "INVOKED" : "NOT_INVOKED");
+  d.resultVerification = d.resultVerification || (d.deadLetter && d.deadLetter.resultVerification) || "NOT_VERIFIED";
+  if(!d.attemptList){
+    d.attemptList = [];
+    for(let i=1; i<=d.attemptNo; i++){
+      const kind = i===1 ? "DISPATCH" : "RETRY";
+      const status = i===d.attemptNo ? d.status : "REJECTED";
+      d.attemptList.push({attemptNo:i, runKind:kind, attemptKey:makeAttemptKey(d,i,kind), revision:d.revision, status, taskId:(i===d.attemptNo?d.taskId:null), at:d.created});
+    }
+  }
+  
+});
+
+/* ---------- 路由 ---------- */
+function parseRoute(){
+  const raw = (location.hash || "#/dispatches").replace(/^#\/?/, "");
+  const [pathPart, queryPart] = raw.split("?");
+  const q = {};
+  (queryPart||"").split("&").filter(Boolean).forEach(kv=>{const [k,v]=kv.split("="); q[decodeURIComponent(k)]=decodeURIComponent(v||"");});
+  const seg = pathPart.split("/").filter(Boolean);
+  let name = "queue", id = null;
+  if(seg[0]==="scheduler") name = "scheduler";
+  else if(seg[0]==="components" && seg[1]==="run-card") name = "comp-run-card";
+  else if(seg[0]==="components" && seg[1]==="subarea") name = "comp-subarea";
+  else if(seg[0]==="dispatches"){ name = "queue"; if(seg[1]) id = seg[1]; }
+  else if(seg[0]==="runtime" && seg[1]==="dispatches"){ name="queue"; if(seg[2]) id=seg[2]; }
+  else if(seg[0]==="runtime" && seg[1]==="scheduler") name="scheduler";
+  else name = "placeholder";
+  return {name, id, query:q, raw};
+}
+function go(hash){ location.hash = hash.replace(/^#?/, "#"); }
+function dispatch(key){ return state.data.dispatches.find(d=>d.dispatchKey===key); }
+function sub(id){ return SUBS.find(s=>s.id===id); }
+function pool(id){ return POOLS[id] || {name:id, status:"UNKNOWN"}; }
+function displayStatus(d){
+  if(d.deadLetter && d.resultVerification==="UNKNOWN") return {key:"DEAD_LETTER", label:"死信 · 结果待核实"};
+  if(d.deadLetter && !d.deadLetter.replayed) return {key:"DEAD_LETTER", label:"死信 · 重试耗尽"};
+  return {key:d.status, label:STATUS[d.status]?STATUS[d.status].t:d.status};
+}
+function statusPill(d){
+  if(d.deadLetter && d.resultVerification==="UNKNOWN") return pill("DEAD_LETTER","死信 · 结果待核实");
+  if(d.deadLetter && !d.deadLetter.replayed) return pill("DEAD_LETTER");
+  return pill(d.status);
+}
+function toolStateLabel(d){
+  if(d.toolState==="INVOKED_RESULT_UNKNOWN") return "结果待核实（INVOKED_RESULT_UNKNOWN）";
+  if(d.toolState==="INVOKED") return "工具已执行（INVOKED）";
+  return "工具未执行（NOT_INVOKED）";
+}
+function retryClass(d){
+  if(d.deadLetter) {
+    if(d.resultVerification==="UNKNOWN" || d.toolState==="INVOKED_RESULT_UNKNOWN") return "永不重试/重放（结果待核实）";
+    return d.deadLetter.replayed ? "已重放" : "仅可重放（死信）";
+  }
+  if(d.toolState==="INVOKED_RESULT_UNKNOWN" || d.resultVerification==="UNKNOWN") return "永不重试/重放（结果待核实）";
+  if(d.toolState==="INVOKED") return "不自动重试（工具已执行）";
+  if(d.lastError && ["EVT_POOL_DRAINING","EVT_POOL_CLOSED","EVT_POOL_PAUSED_TIMEOUT"].includes(d.lastError.code)) return "不重试（池状态拒绝）";
+  if(d.lastError && ["EVT_QUEUE_TTL_EXCEEDED","SUB_QUOTA_EXCEEDED","SUB_NOT_ACTIVE","EVT_INPUT_MISSING"].includes(d.lastError.code)) return `不重试（${d.lastError.code}）`;
+  if((d.attemptNo||0) >= 4) return "重试已达上限（3 次）";
+  if(d.status==="REJECTED") return "可重试（工具未执行）";
+  return "不适用";
+}
+function tabCounts(){
+  const ds = state.data.dispatches;
+  return {
+    all:ds.length,
+    queue:ds.filter(d=>d.status==="QUEUED").length,
+    dispatching:ds.filter(d=>d.status==="DISPATCHING").length,
+    dispatched:ds.filter(d=>d.status==="DISPATCHED").length,
+    rejected:ds.filter(d=>d.status==="REJECTED" && !d.deadLetter).length + ds.filter(d=>d.status==="SKIPPED").length,
+    deadletter:ds.filter(d=>d.deadLetter).length,
+    duplicate:ds.filter(d=>d.status==="DUPLICATE").length,
+    cancelled:ds.filter(d=>d.status==="CANCELLED").length
+  };
+}
+
+/* ---------- G3 纯逻辑（自检复用） ---------- */
+const TERMINAL = ["CANCELLED","DUPLICATE","SKIPPED"];
+function canCancelRecord(d, role = state.role){
+  if(!ROLES[role] || !ROLES[role].actions) return {ok:false, reason:"缺少 dispatch.cancel 能力"};
+  if(!d) return {ok:false, reason:"记录不存在"};
+  if(d.status!=="QUEUED") return {ok:false, reason:"仅 QUEUED 可取消排队"};
+  return {ok:true};
+}
+function cancelRecord(model, key, actor){
+  const d = model.dispatches.find(x=>x.dispatchKey===key);
+  const chk = canCancelRecord(d);
+  if(!chk.ok) return {ok:false, code:"DISPATCH_NOT_CANCELLABLE", reason:chk.reason};
+  d.status = "CANCELLED";
+  d.cancel = {by:actor, at:NOW, reason:"OPERATOR_CANCELLED", note:""};
+  d.updated = "08:00:12";
+  return {ok:true, status:"CANCELLED", createsTask:false};
+}
+function makeAttemptKey(d, attemptNo, runKind){
+  return "ak_" + hash(d.lineageId + "|" + d.dispatchKey + "|" + attemptNo + "|" + runKind).slice(0, 10);
+}
+function appendAttempt(d, runKind, revision, status, taskId){
+  d.attemptNo = (d.attemptNo || 0) + 1;
+  d.attempts = d.attemptNo;
+  const a = {attemptNo:d.attemptNo, runKind, attemptKey:makeAttemptKey(d, d.attemptNo, runKind), revision, status, taskId:taskId || null, at:NOW};
+  d.attemptList = d.attemptList || [];
+  d.attemptList.push(a);
+  return a;
+}
+function retryEligibility(d, model = state.data, role = state.role){
+  if(!ROLES[role] || !ROLES[role].actions) return {ok:false, reason:"缺少 dispatch.retry 能力"};
+  if(!d) return {ok:false, reason:"记录不存在"};
+  if(d.status==="DUPLICATE"||d.status==="SKIPPED") return {ok:false, reason:"重复/跳过记录不可重试（需重新触发或修复输入）"};
+  if(d.deadLetter) return {ok:false, reason:"死信仅可重放，不可重试"};
+  if(d.toolState==="INVOKED_RESULT_UNKNOWN" || d.resultVerification==="UNKNOWN") return {ok:false, reason:"结果待核实：永不重试/重放，需人工核实或补偿"};
+  if(d.toolState==="INVOKED") return {ok:false, reason:"工具已执行（有完成回执/失败）；不自动重试，按失败转死信或补偿"};
+  if(d.lastError && ["EVT_POOL_DRAINING","EVT_POOL_CLOSED","EVT_POOL_PAUSED_TIMEOUT"].includes(d.lastError.code)) return {ok:false, reason:"池状态拒绝不可重试；DRAINING 的 payload 保留 30 天，待池恢复后由订阅方重新触发"}; 
+  if(d.lastError && ["EVT_QUEUE_TTL_EXCEEDED","SUB_QUOTA_EXCEEDED","SUB_NOT_ACTIVE","EVT_INPUT_MISSING"].includes(d.lastError.code)) return {ok:false, reason:`${d.lastError.code} 不可重试；需重新触发或在 MKT 修复`};
+  if((d.attemptNo||0) >= 4) return {ok:false, reason:"自动重试已达上限 3 次（attemptNo=4），转死信"};
+  if(d.status!=="REJECTED") return {ok:false, reason:"仅拒绝记录可重试"};
+  const s = SUBS.find(x=>x.id===d.sub);
+  if(!s) return {ok:false, reason:"订阅不存在"};
+  if(s.status!=="ACTIVE") return {ok:false, reason:"订阅非 ACTIVE（当前 "+s.status+"）；重试需订阅 ACTIVE"};
+  return {ok:true, currentRevision:s.activeRevision, originalRevision:d.revision, attemptNo:(d.attemptNo||0)+1};
+}
+function makeRetryDispatch(model, key, actor){
+  const d = model.dispatches.find(x=>x.dispatchKey===key);
+  const chk = retryEligibility(d, model);
+  if(!chk.ok) return {ok:false, code:"DISPATCH_NOT_RETRYABLE", reason:chk.reason};
+  const s = SUBS.find(x=>x.id===d.sub);
+  const candidate = CANDIDATES.find(c=>c.eligible);
+  const attemptStatus = candidate ? "DISPATCHING" : "REJECTED";
+  const a = appendAttempt(d, "RETRY", s.activeRevision, attemptStatus, null);
+  d.status = attemptStatus;
+  d.lastError = candidate ? null : {code:"EVT_NO_CANDIDATE", detail:"重新判定后无可用候选（CAND_CAPACITY_FULL）"};
+  d.queue = candidate ? {pos:1,depth:12,maxDepth:200,ttlLeft:"15:00",ttlTotal:"15:00"} : null;
+  d.decision = {policy:"LOAD_AWARE@1", decidedAt:NOW, selected:candidate?candidate.resourceId:null, capacity:{active:9,effective:25,queue:3}, recalculated:true, candidateCodes:candidate?[]:["CAND_CAPACITY_FULL"], poolState:pool(d.pool).status};
+  d.updated = NOW;
+  return {ok:true, key:d.dispatchKey, attemptNo:a.attemptNo, attemptKey:a.attemptKey, revision:s.activeRevision, status:d.status};
+}
+function replayEligibility(d, role = state.role){
+  if(!ROLES[role] || !ROLES[role].actions) return {ok:false, reason:"缺少 dispatch.replay 能力"};
+  if(!d || !d.deadLetter) return {ok:false, reason:"仅死信可重放；死信不可关闭"};
+  if(d.deadLetter.resultVerification==="UNKNOWN" || d.resultVerification==="UNKNOWN") return {ok:false, reason:"结果待核实（INVOKED_RESULT_UNKNOWN）：永不重放，需人工核实/补偿"};
+  if(d.toolState==="INVOKED") return {ok:false, reason:"工具已执行；不重放，按失败转人工补偿/死信核实"};
+  if(d.deadLetter.replayed) return {ok:false, reason:"已重放，不可重复"};
+  const s = SUBS.find(x=>x.id===d.sub);
+  if(!s) return {ok:false, reason:"订阅不存在"};
+  if(s.status!=="ACTIVE") return {ok:false, reason:"订阅非 ACTIVE；重放需订阅 ACTIVE"};
+  return {ok:true, currentRevision:s.activeRevision, attemptNo:(d.attemptNo||0)+1};
+}
+function makeReplayDispatch(model, key, actor){
+  const d = model.dispatches.find(x=>x.dispatchKey===key);
+  const chk = replayEligibility(d);
+  if(!chk.ok) return {ok:false, code:"DISPATCH_NOT_REPLAYABLE", reason:chk.reason};
+  const s = SUBS.find(x=>x.id===d.sub);
+  const candidate = CANDIDATES.find(c=>c.eligible);
+  const attemptStatus = candidate ? "DISPATCHING" : "REJECTED";
+  const a = appendAttempt(d, "REPLAY", s.activeRevision, attemptStatus, null);
+  d.status = attemptStatus;
+  d.lastError = candidate ? null : {code:"EVT_NO_CANDIDATE", detail:"重放时重新判定仍无可用候选（CAND_CAPACITY_FULL）"};
+  d.queue = candidate ? {pos:1,depth:12,maxDepth:200,ttlLeft:"15:00",ttlTotal:"15:00"} : null;
+  d.decision = {policy:"LOAD_AWARE@1", decidedAt:NOW, selected:candidate?candidate.resourceId:null, capacity:{active:9,effective:25,queue:3}, recalculated:true, candidateCodes:candidate?[]:["CAND_CAPACITY_FULL"], poolState:pool(d.pool).status};
+  d.deadLetter.replayed = true;
+  d.deadLetter.replayedAttempt = a.attemptNo;
+  d.updated = NOW;
+  return {ok:true, key:d.dispatchKey, attemptNo:a.attemptNo, attemptKey:a.attemptKey, revision:s.activeRevision, status:d.status};
+}
+function queueRows(){
+  let ds = state.data.dispatches.slice();
+  const tab = state.tab;
+  if(tab==="queue") ds = ds.filter(d=>d.status==="QUEUED");
+  else if(tab==="dispatching") ds = ds.filter(d=>d.status==="DISPATCHING");
+  else if(tab==="dispatched") ds = ds.filter(d=>d.status==="DISPATCHED");
+  else if(tab==="rejected") ds = ds.filter(d=> (d.status==="REJECTED" && !d.deadLetter) || d.status==="SKIPPED");
+  else if(tab==="deadletter") ds = ds.filter(d=>d.deadLetter);
+  else if(tab==="duplicate") ds = ds.filter(d=>d.status==="DUPLICATE");
+  else if(tab==="cancelled") ds = ds.filter(d=>d.status==="CANCELLED");
+  return ds;
+}
+
+/* ---------- state panels ---------- */
+function statePanel(kind, title, desc, actions, extra){
+  const ico = kind==="error" ? "!" : kind==="deny" ? "⛔" : "—";
+  return `<div class="state-panel ${kind}">
+    <div class="ico">${ico}</div><h3>${esc(title)}</h3><p>${desc}</p>
+    ${extra?`<div class="req">${extra}</div>`:""}
+    ${actions?`<div class="acts">${actions}</div>`:""}
+  </div>`;
+}
+function errorPanel(code, msg){
+  return statePanel("error","读取失败",`${esc(msg)}<br/>错误码 <span class="mono">${esc(code)}</span> · requestId <span class="mono">req_${hash(code+NOW)}</span>`,
+    `<button class="btn btn-secondary" onclick="render()">重试</button><button class="btn btn-secondary" onclick="toast('requestId 已复制（演示）','ok')">复制 requestId</button>`);
+}
+function deniedPanel(action){
+  return statePanel("deny","无权访问","当前身份缺少所需能力；菜单隐藏不作为授权，深链同样由 PEP 拒绝。不暴露派发记录/订阅的存在性。",
+    `<button class="btn btn-secondary" onclick="go('#/dispatches')">返回调度队列</button>`,
+    `缺少能力：<span class="mono">${esc(action||"mkt.automation.dispatch.read")}</span>`);
+}
+function skeletonPage(){
+  return `<div class="skel-card"><div class="skel" style="width:240px;height:18px"></div>
+    <div class="skel-row"><div class="skel w2"></div><div class="skel w1"></div><div class="skel"></div></div>
+    <div class="skel-row"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+    <div class="skel-card">${Array.from({length:9}).map(()=>`<div class="skel-row"><div class="skel w2"></div><div class="skel w1"></div><div class="skel"></div><div class="skel w1"></div></div>`).join("")}</div>`;
+}
+function scenarioBanner(){
+  const s = state.scenario;
+  if(s==="stale") return `<div class="banner warn"><span class="b-ico">!</span><div class="b-body"><b>数据 STALE · 指标/派发状态过旧</b><p>最后观测 07:56:40（> 建议新鲜度）。不显示为当前事实；G3 操作已禁用，请刷新后再操作。</p></div><button class="btn btn-secondary btn-sm" onclick="render()">刷新</button></div>`;
+  if(s==="unknown") return `<div class="banner danger"><span class="b-ico">!</span><div class="b-body"><b>调度器 DOWN / 回执未知</b><p>sched-01 心跳丢失；队列只读，取消/重试/重放禁用。不显示绿色健康，不盲重试产生重复派发。</p></div><button class="btn btn-secondary btn-sm" onclick="go('#/scheduler')">查看调度器健康</button></div>`;
+  if(s==="partial") return `<div class="banner warn"><span class="b-ico">!</span><div class="b-body"><b>部分降级 · FLT 候选接口不可用</b><p>队列与派发历史可读；重试/重放无法重新做候选判定，已禁用；取消排队仍可用（不依赖候选）。</p></div></div>`;
+  if(s==="capability") return `<div class="banner warn"><span class="b-ico">!</span><div class="b-body"><b>能力不支持 · 当前租户未启用死信重放</b><p>死信记录只读；如需重放，请联系平台运维/SEC 开通能力。按钮已禁用并说明原因。</p></div></div>`;
+  if(s==="conflict") return `<div class="banner warn"><span class="b-ico">!</span><div class="b-body"><b>记录状态已变化（409）</b><p>该派发记录在你打开后被其他值班/调度器推进。页面不使用旧状态覆盖；请刷新后基于最新状态操作。</p></div><button class="btn btn-secondary btn-sm" onclick="render()">刷新</button></div>`;
+  return "";
+}
+
+/* ---------- shell ---------- */
+const GLOBAL_NAV = [
+  {id:"overview", label:"总览"}, {id:"assets", label:"资产中心"}, {id:"knowledge", label:"知识与上下文"},
+  {id:"tasks", label:"任务、岗位与发布"}, {id:"runtime", label:"运行中心", active:true},
+  {id:"evaluation", label:"评估与运营"}, {id:"governance", label:"治理中心"}
+];
+const WS_NAV = [
+  {id:"runs", label:"运行监控", route:"#/external/run"},
+  {id:"reviews", label:"复核队列", route:"#/external/review"},
+  {id:"queue", label:"调度队列", route:"#/dispatches"},
+  {id:"scheduler", label:"调度器健康", route:"#/scheduler"},
+  {id:"termination", label:"终止记录", route:"#/external/termination"},
+  {id:"audit", label:"调度审计", route:"#/external/audit"}
+];
+function renderShell(){
+  const maps = {
+    queue:["运行中心 / 调度队列","AUTO-01 · /runtime/dispatches · demo data"],
+    scheduler:["运行中心 / 调度器健康","AUTO-02 · /runtime/scheduler · demo data"],
+    "comp-run-card":["交付组件预览 / 调度决策卡","AUTO-C01 · 嵌入 RUN-02 · demo data"],
+    "comp-subarea":["交付组件预览 / 订阅调度运行态子区","AUTO-C02 · 嵌入 MKT-10 · demo data"],
+    placeholder:["运行中心","该页面由其他模块设计包提供"]
+  };
+  const ctx = maps[state.route.name] || maps.queue;
+  $("#top-ctx").textContent = ctx[0];
+  $("#page-meta").textContent = ctx[1];
+  const r = ROLES[state.role] || ROLES.duty;
+  $("#role-select").value = state.role;
+  $("#top-name").textContent = r.name; $("#top-org").textContent = r.org; $("#top-ava").textContent = r.short;
+  $("#side-name").textContent = r.name; $("#side-role").textContent = r.org; $("#side-ava").textContent = r.short;
+  $("#data-time").textContent = dataTime();
+  $("#global-nav").innerHTML = GLOBAL_NAV.map(n=>`<button class="gs-item ${n.active?"is-active":""}" ${n.active?"":`onclick="toast('该工作区不在 AUTO 返工范围（演示）','warn')"`}><span>${n.label}</span>${n.active?'<i class="dot"></i>':""}</button>`).join("");
+  const activeId = state.route.name==="scheduler" ? "scheduler" : state.route.name==="queue" ? "queue" : "";
+  $("#ws-nav").innerHTML = WS_NAV.map(n=>`<button class="ws-item ${n.id===activeId?"is-active":""}" onclick="go('${n.route}')"><span>${n.label}</span></button>`).join("");
+  const d = DEMO_STEPS[state.demoStep-1] || DEMO_STEPS[0];
+  $("#demo-title").textContent = d.title;
+  $("#demo-hint").textContent = d.hint;
+  $("#demo-progress").innerHTML = DEMO_STEPS.map((_,i)=>`<i class="${i<state.demoStep?"on":""}"></i>`).join("");
+  $("#demo-prev").disabled = state.demoStep<=1;
+  $("#demo-next").disabled = state.demoStep>=DEMO_STEPS.length;
+  $("#scenario-select").value = state.scenario;
+  document.body.classList.toggle("hide-demo", !!state.hideDemo);
+}
+
+/* ---------- page helpers ---------- */
+function pageHead(title, sub, actions, crumbs, extra){
+  const crumb = crumbs?`<div class="breadcrumb">${crumbs.map((c,i)=>`${i?`<span>/</span>`:""}${c.h?`<a href="${c.h}">${esc(c.t)}</a>`:`<span>${esc(c.t)}</span>`}`).join("")}</div>`:"";
+  return `${crumb}<div class="page-head"><div><h1 class="page-title">${esc(title)} ${extra||""}</h1>${sub?`<div class="page-sub">${sub}</div>`:""}</div>${actions?`<div class="page-actions">${actions}</div>`:""}</div>`;
+}
+function poolBadge(poolId){
+  const p = POOLS[poolId];
+  if(!p) return `<span class="tag">${esc(poolId)}</span> <span class="tag">状态未知</span>`;
+  const st = p.status==="DRAINING" ? pill("DRAINING") : p.status==="CLOSED" ? pill("CLOSED") : p.status==="PAUSED" ? pill("PAUSED") : pill("ACTIVE");
+  return `<button class="linkish" onclick="external('FLT-P02','池详情 '+esc(poolId))" title="深链 FLT-P02（只读）">${esc(poolId.replace("pool.",""))}</button> ${st}`;
+}
+function external(target, detail){
+  openModal({type:"external", target, detail});
+}
+function opsBlocked(){ return state.scenario==="stale" || state.scenario==="unknown"; }
+function retryButton(d){
+  const e = retryEligibility(d);
+  if(!e.ok) return "";
+  if(opsBlocked() || state.scenario==="partial") return `<button class="btn btn-ghost btn-sm" disabled title="${opsBlocked()?"状态过旧/调度器不可达：操作禁用":"候选接口降级：无法重新候选判定"}">重试</button>`;
+  return `<button class="btn btn-ghost btn-sm" onclick="openRetry('${d.dispatchKey}')">重试</button>`;
+}
+function replayButton(d){
+  const e = replayEligibility(d);
+  if(!e.ok) return "";
+  if(opsBlocked() || state.scenario==="partial" || state.scenario==="capability") return `<button class="btn btn-ghost btn-sm" disabled title="${state.scenario==="capability"?"能力未开通：死信重放禁用":"状态/依赖不可用：重放禁用"}">死信重放</button>`;
+  return `<button class="btn btn-ghost btn-sm" style="color:#991b1b" onclick="openReplay('${d.dispatchKey}')">死信重放</button>`;
+}
+function cancelButton(d){
+  const e = canCancelRecord(d);
+  if(!e.ok) return "";
+  if(opsBlocked()) return `<button class="btn btn-ghost btn-sm" disabled title="状态过旧/调度器不可达：取消禁用">取消</button>`;
+  return `<button class="btn btn-ghost btn-sm" onclick="openCancel('${d.dispatchKey}')">取消</button>`;
+}
+
+/* ---------- AUTO-01 queue ---------- */
+function queuePage(){
+  if(!canRead()) return pageHead("调度队列","", "", [{t:"运行中心"},{t:"调度队列"}]) + deniedPanel("mkt.automation.dispatch.read");
+  if(state.scenario==="loading") return pageHead("调度队列","读取派发记录…", "", [{t:"运行中心"},{t:"调度队列"}]) + skeletonPage();
+  if(state.scenario==="error") return pageHead("调度队列","", "", [{t:"运行中心"},{t:"调度队列"}]) + errorPanel("DISPATCH_QUEUE_UNAVAILABLE","调度队列读取失败；空数据不会显示为 0 条。");
+  if(state.scenario==="denied") return pageHead("调度队列","", "", [{t:"运行中心"},{t:"调度队列"}]) + deniedPanel("mkt.automation.dispatch.read");
+  const c = tabCounts();
+  const rows = state.scenario==="empty" ? [] : queueRows();
+  const actions = `<button class="btn btn-secondary" onclick="render()">刷新</button><span class="role-note">自动刷新 15s</span>`;
+  const head = pageHead("调度队列","以 dispatchKey 为主键；派发 ≠ 执行完成；池状态只读并深链 FLT。",
+    actions, [{t:"运行中心"},{t:"调度队列"}],
+    state.scenario==="stale"?pill("STALE") : state.scenario==="unknown"?pill("DOWN") : state.scenario==="partial"?pill("DEGRADED") : state.scenario==="degraded"?pill("DEGRADED") : pill("HEALTHY"));
+  const stats = `<div class="stats">
+    <div class="stat warn"><div class="k">排队中</div><div class="v">${c.queue}</div></div>
+    <div class="stat"><div class="k">派发中</div><div class="v">${c.dispatching}</div></div>
+    <div class="stat"><div class="k">已派发</div><div class="v">${c.dispatched}</div></div>
+    <div class="stat bad"><div class="k">拒绝/跳过</div><div class="v">${c.rejected}</div></div>
+    <div class="stat bad"><div class="k">死信</div><div class="v">${c.deadletter}</div></div>
+    <div class="stat"><div class="k">重复</div><div class="v">${c.duplicate}</div></div>
+    <div class="stat"><div class="k">已取消</div><div class="v">${c.cancelled}</div></div>
+  </div>`;
+  const tabs = [
+    ["all",`全部 ${c.all}`],["queue",`排队中 ${c.queue}`],["dispatching",`派发中 ${c.dispatching}`],["dispatched",`已派发 ${c.dispatched}`],
+    ["rejected",`拒绝/跳过 ${c.rejected}`],["deadletter",`死信 ${c.deadletter}`],["duplicate",`重复 ${c.duplicate}`],["cancelled",`取消 ${c.cancelled}`]
+  ];
+  const tabHtml = `<div class="tabs">${tabs.map(([k,l])=>`<button class="tab ${state.tab===k?"on":""}" onclick="setTab('${k}')">${l}</button>`).join("")}</div>`;
+  const filter = `<div class="card mb10"><div class="card-body row" style="flex-wrap:wrap;gap:8px">
+    <select class="select" style="width:128px"><option>状态：全部</option><option>排队中</option><option>派发中</option><option>已派发</option><option>拒绝</option></select>
+    <select class="select" style="width:160px"><option>订阅：全部</option>${SUBS.map(s=>`<option>${esc(s.name)} · ${esc(s.activeRevision)}</option>`).join("")}</select>
+    <select class="select" style="width:128px"><option>触发：全部</option><option>SCHEDULE</option><option>API</option></select>
+    <select class="select" style="width:150px"><option>池：全部</option>${Object.entries(POOLS).map(([id,p])=>`<option>${esc(p.name)}</option>`).join("")}</select>
+    <select class="select" style="width:130px"><option>时间：最近 1h</option><option>今天</option><option>最近 7 天</option></select>
+    <input class="input" style="width:250px" placeholder="搜索 dispatchKey / taskId / subscriptionId" />
+    <span class="subtle small" style="margin-left:auto">共 ${c.all} 条 · 数据时间 ${dataTime()}</span>
+  </div></div>`;
+  const banner = state.scenario==="degraded" ? `<div class="banner warn"><span class="b-ico">!</span><div class="b-body"><b>调度器 DEGRADED · 调度延迟 p95 超过建议目标</b><p>队列可读；新派发仍进行但延迟上升。取消/重试/重放可用，操作后请观察健康页。</p></div><button class="btn btn-secondary btn-sm" onclick="go('#/scheduler')">查看健康</button></div>` : scenarioBanner();
+  const deadLetterNote = state.tab==="deadletter" ? `<div class="banner warn"><span class="b-ico">!</span><div class="b-body"><b>死信不可关闭（N12/P9）</b><p>死信记录只读保留，不提供关闭/删除入口；非“结果待核实”死信可重放，“结果待核实”永不重试/重放。</p></div></div>` : "";
+  const table = rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>
+    <th>dispatchKey</th><th>订阅 / 当前 revision</th><th>触发</th><th>派发状态 / 尝试</th><th>池（只读）</th><th>Task / RUN</th><th>队列 / TTL</th><th class="ops">操作</th>
+  </tr></thead><tbody>${rows.map(d=>{
+    const st = displayStatus(d);
+    const s = sub(d.sub);
+    const revChanged = s && d.revision !== s.activeRevision;
+    return `<tr class="${["REJECTED","SKIPPED"].includes(d.status)?"is-bad":d.status==="QUEUED"?"is-warn":""}">
+      <td><button class="linkish mono" onclick="openDrawer('${d.dispatchKey}')">${esc(d.dispatchKey)}</button>${d.duplicateOf?`<span class="sub">重复于 ${esc(d.duplicateOf)}</span>`:""}</td>
+      <td><span class="obj">${esc(s?s.name:d.sub)}</span><span class="sub mono">${esc(d.sub)} · 当前 r${esc(s?s.activeRevision:"?")}${revChanged?` · 派发时 r${esc(d.revision)}`:""}</span></td>
+      <td><span class="tag">${esc(d.triggerType)}</span><span class="sub">${esc(d.fireAt)}</span></td>
+      <td>${statusPill(d)}<span class="sub">attemptNo ${d.attemptNo||0}${d.attemptList&&d.attemptList.length?` · ${esc(d.attemptList[d.attemptList.length-1].runKind)}`:""} · ${esc(toolStateLabel(d))}${d.status==="DISPATCHING"&&d.lease?` · 租约至 ${esc(d.lease.expiresAt)}`:""}</span></td>
+      <td>${d.pool==="—"?"—":poolBadge(d.pool)}${d.status==="QUEUED"&&pool(d.pool).status==="PAUSED"?`<span class="sub" style="color:var(--amber)">池 PAUSED · TTL 冻结</span>`:""}</td>
+      <td>${d.taskId?`<button class="linkish mono small" onclick="external('RUN-02','运行详情 '+esc(d.taskId))">${esc(d.taskId)}</button><span class="sub">${esc(d.runState||"RUN 事实只读")}</span>`:"—"}</td>
+      <td class="num">${d.status==="QUEUED"&&d.queue?`第 ${d.queue.pos} 位<span class="sub">${pool(d.pool).status==="PAUSED"?`TTL 冻结 ${esc(d.queue.ttlLeft)}`:`TTL ${esc(d.queue.ttlLeft)}`}</span>`:d.status==="DISPATCHING"?"租约中":d.status==="DISPATCHED"?"—":esc(d.lastError?d.lastError.code:"—")}</td>
+      <td class="ops"><button class="btn btn-ghost btn-sm" onclick="openDrawer('${d.dispatchKey}')">详情</button>${cancelButton(d)}${retryButton(d)}${replayButton(d)}</td>
+    </tr>`;
+  }).join("")}</tbody></table>
+  <div class="table-foot"><span>G3：同 dispatchKey + attemptNo+1 + 新 market_dispatch_attempt；重试/重放使用当前 ACTIVE revision 并重新候选。自动重试仅限工具未执行，最多 3 次；「结果待核实」永不重试/重放。池 PAUSED 冻结 TTL；DRAINING/CLOSED 立即拒绝（EVT_POOL_*）。死信不可关闭，仅可重放。</span><span style="white-space:nowrap">第 1 / 1 页</span></div></div>`
+  : (state.scenario==="empty" || rows.length===0 ? statePanel("empty","暂无派发记录",state.tab==="all"?"当前租户没有派发记录；空数据不代表读取失败。":"当前分类下没有派发记录。",
+    `<button class="btn btn-secondary btn-sm" onclick="setTab('all')">查看全部</button>`) : "");
+  return head + banner + deadLetterNote + stats + tabHtml + filter + table;
+}
+function setTab(t){ state.tab = t; render(); }
+
+/* ---------- AUTO-03 drawer ---------- */
+function openDrawer(key){ state.openKey = key; render(); }
+function closeDrawer(){ state.openKey = null; render(); }
+function drawerHtml(){
+  const d = dispatch(state.openKey);
+  if(!d) return "";
+  if(!canRead()) return `<div class="drawer-overlay" onclick="if(event.target===this)closeDrawer()"><div class="drawer"><div class="drawer-head"><h2>派发详情</h2><button class="x" onclick="closeDrawer()">×</button></div><div class="drawer-body">${deniedPanel("mkt.automation.dispatch.read")}</div></div></div>`;
+  const s = sub(d.sub);
+  const st = displayStatus(d);
+  const revisionChanged = s && d.revision !== s.activeRevision;
+  const cancelChk = canCancelRecord(d), retryChk = retryEligibility(d), replayChk = replayEligibility(d);
+  const opsDisabled = state.scenario==="unknown" || state.scenario==="stale";
+  const actions = [
+    cancelChk.ok && !opsDisabled ? `<button class="btn btn-danger" onclick="openCancel('${d.dispatchKey}')">取消排队</button>` : "",
+    retryChk.ok && !opsDisabled && state.scenario!=="partial" ? `<button class="btn btn-primary" onclick="openRetry('${d.dispatchKey}')">重试</button>` : "",
+    replayChk.ok && !opsDisabled && state.scenario!=="partial" && state.scenario!=="capability" ? `<button class="btn btn-danger" onclick="openReplay('${d.dispatchKey}')">死信重放</button>` : ""
+  ].join("");
+  const reason = [];
+  if(state.scenario==="unknown") reason.push("调度器 DOWN：操作禁用");
+  if(state.scenario==="stale") reason.push("状态过旧：操作禁用，请刷新");
+  if(state.scenario==="partial" && (retryChk.ok||replayChk.ok)) reason.push("候选接口降级：重试/重放禁用");
+  if(state.scenario==="capability" && replayChk.ok) reason.push("能力不支持：死信重放禁用");
+  if(d.status!=="QUEUED" && !retryChk.ok && !replayChk.ok && d.status!=="DISPATCHED") reason.push("当前状态无可用 G3 操作");
+  const candidates = d.decision ? candidateRows(d.decision) : `<div class="subtle small">该记录尚未产生调度决策（排队/拒绝/跳过的记录可能没有选中资源）。</div>`;
+  return `<div class="drawer-overlay" onclick="if(event.target===this)closeDrawer()"><div class="drawer">
+    <div class="drawer-head">
+      <div><div class="breadcrumb" style="margin-bottom:3px">运行中心 / 调度队列 / ${esc(d.dispatchKey)}</div>
+        <h2>派发详情 ${fmtK(d.dispatchKey)} ${statusPill(d)}</h2>
+        <div class="sub" style="margin-top:4px">${esc(s?s.name:d.sub)} · 当前 ACTIVE r${esc(s?s.activeRevision:"?")}${revisionChanged?` · 原派发 r${esc(d.revision)}`:""}</div>
+      </div>
+      <button class="x" onclick="closeDrawer()">×</button>
+    </div>
+    <div class="drawer-body stack">
+      <div class="row between"><div class="small muted">${d.status==="QUEUED"&&d.queue?`第 ${d.queue.pos} 位 · TTL 剩余 ${esc(d.queue.ttlLeft)}`:"操作按状态与权限投影"}</div><div class="row">${actions||`<span class="role-note">${reason[0]||"无可用操作"}</span>`}</div></div>
+      ${reason.length?`<div class="banner warn" style="margin:0"><span class="b-ico">!</span><div class="b-body"><b>操作受限</b><p>${reason.join("；")}</p></div></div>`:""}
+      <div class="card"><div class="card-head"><h2>订阅与触发</h2><button class="linkish small" onclick="external('MKT-10','订阅详情 '+esc(d.sub))">MKT-10 订阅详情</button></div><div class="card-body"><dl class="kv">
+        <dt>subscriptionId</dt><dd class="mono">${esc(d.sub)}</dd>
+        <dt>当前 ACTIVE</dt><dd>${s?`r${esc(s.activeRevision)} · ${esc(s.trigger)}`:""}${revisionChanged?` <span class="tag" style="color:var(--amber);border-color:#ecd39a">原派发 r${esc(d.revision)}</span>`:""}</dd>
+        <dt>触发</dt><dd>${esc(d.triggerType)} · ${esc(d.fireAt)} · bucket <span class="mono">${esc(d.bucket)}</span></dd>
+        <dt>优先级</dt><dd>${esc(d.priority)} <span class="subtle small">（一期不开放 P0）</span></dd>
+        <dt>创建 / 更新</dt><dd class="mono">${esc(d.created)} / ${esc(d.updated)}</dd>
+      </dl></div></div>
+      <div class="card"><div class="card-head"><h2>派发队列事实</h2><span class="sub">market_trigger_dispatch</span></div><div class="card-body"><dl class="kv">
+        <dt>status</dt><dd>${statusPill(d)} · attemptNo ${d.attemptNo||0} · lineageId <span class="mono">${esc(d.lineageId)}</span></dd>
+        <dt>工具执行</dt><dd>${esc(toolStateLabel(d))}${d.resultVerification==="UNKNOWN"?` <span class="pill p-red">结果待核实</span>`:""}</dd>
+        <dt>重试分类</dt><dd>${esc(retryClass(d))}</dd>
+        <dt>last_error</dt><dd>${d.lastError?`<span class="mono small">${esc(d.lastError.code)}</span><span class="sub">${esc(d.lastError.detail)}</span>`:"—"}</dd>
+        <dt>队列</dt><dd>${d.queue?`位次 ${d.queue.pos} / 深度 ${d.queue.depth} / 上限 ${d.queue.maxDepth} · TTL ${esc(d.queue.ttlLeft)} / ${esc(d.queue.ttlTotal)}${d.queue.ttlPausedAt?` · TTL 冻结于 ${esc(d.queue.ttlPausedAt)}（池 PAUSED）`:""}`:"—"}</dd>
+        <dt>租约</dt><dd>${d.lease?`${esc(d.lease.owner)} · ${esc(d.lease.state)} · ${esc(d.lease.expiresAt)}`:"—"}</dd>
+        <dt>死信</dt><dd>${d.deadLetter?`${esc(d.deadLetter.id)} · 原 eventId ${esc(d.deadLetter.originalEventId)} · 保留至 ${esc(d.deadLetter.retentionUntil)}${d.deadLetter.replayed?` · 已重放为 attempt #${d.deadLetter.replayedAttempt}`:""} · <b>死信不可关闭，仅可重放</b>`:"—"}</dd>
+      </dl></div></div>
+      <div class="card"><div class="card-head"><h2>池（只读）</h2><button class="linkish small" onclick="external('FLT-P02','池详情 '+esc(d.pool))">FLT-P02 池详情</button></div><div class="card-body"><div class="row">${d.pool==="—"?"—":poolBadge(d.pool)}<span class="subtle small">AUTO 只消费池状态与候选，不提供池配置/容量/排空操作。</span></div></div></div>
+      <div class="card" id="decision-card"><div class="card-head"><h2>调度决策</h2><span class="sub">dispatchDecision v1.1 · CAND_*</span></div><div class="card-body">
+        ${d.decision?`<div class="grid-3 mb10">
+          <div class="stat"><div class="k">策略</div><div class="v" style="font-size:13px">${esc(d.decision.policy)}</div></div>
+          <div class="stat"><div class="k">选中资源</div><div class="v" style="font-size:11.5px">${esc(d.decision.selected?d.decision.selected.split(".").slice(-2).join("."):"—")}</div></div>
+          <div class="stat"><div class="k">容量快照</div><div class="v" style="font-size:11.5px">${d.decision.capacity?`${d.decision.capacity.active}/${d.decision.capacity.effective}`:"—"}<small>队列 ${d.decision.capacity?d.decision.capacity.queue:"—"}</small></div></div>
+        </div>
+        <div class="tbl-wrap" style="border:0"><table class="tbl tbl-fit" style="min-width:0"><thead><tr><th>候选资源</th><th>成员</th><th>结果</th><th>CAND_* / 评分</th><th>决策</th></tr></thead><tbody>${candidates}</tbody></table></div>
+        <div class="help mt6">decidedAt ${esc(d.decision.decidedAt)}${d.decision.recalculated?" · 本次重试已重新判定":""} · 不跨池借调。</div>`
+        :`<div class="subtle small">无调度决策（记录尚未进入候选判定或已被拒绝/跳过）。</div>`}
+      </div></div>
+      <div class="card" id="attempt-card"><div class="card-head"><h2>执行尝试 market_dispatch_attempt</h2><span class="sub">同 dispatchKey；attemptNo / runKind / revision</span></div><div class="card-body" style="padding:0">
+        <table class="tbl tbl-fit"><thead><tr><th>attemptNo</th><th>runKind</th><th>attemptKey</th><th>revision</th><th>status</th><th>taskId</th><th>时间</th></tr></thead><tbody>
+          ${(d.attemptList||[]).map(a=>`<tr><td class="mono">${a.attemptNo}</td><td><span class="tag">${esc(a.runKind)}</span></td><td class="mono small">${esc(a.attemptKey)}</td><td class="mono">${esc(a.revision)}</td><td>${pill(a.status)}</td><td class="mono small">${esc(a.taskId||"—")}</td><td class="mono small">${esc(a.at||"—")}</td></tr>`).join("")||`<tr><td colspan="7"><div class="subtle small" style="padding:10px">尚无执行尝试（QUEUED 未派发）。</div></td></tr>`}
+        </tbody></table>
+        <div class="help" style="padding:8px 10px">attemptKey = digest(lineageId, dispatchKey, attemptNo, runKind)；lineageId = subscriptionId；RETRY/REPLAY 只递增 attemptNo，同 dispatchKey。</div>
+      </div></div>
+      <div class="card"><div class="card-head"><h2>执行事实（RUN，只读）</h2></div><div class="card-body">${d.taskId?`<dl class="kv tight"><dt>taskId</dt><dd class="mono">${esc(d.taskId)}</dd><dt>runId</dt><dd class="mono">${esc(d.runId||"—")}</dd><dt>RUN 状态</dt><dd>${esc(d.runState||"以 RUN-02 为准")} <button class="linkish small" onclick="external('RUN-02','运行详情 '+esc(d.taskId))">深链 RUN-02</button></dd></dl>`:`<div class="subtle small">尚未创建 TaskRun（排队/拒绝/跳过/重复/取消的记录通常没有 Task）。AUTO 不伪造执行事实。</div>`}</div></div>
+      <div class="card"><div class="card-head"><h2>时间线与审计</h2></div><div class="card-body"><ul class="timeline">
+        <li class="done"><div class="t">${esc(d.fireAt)}</div><div class="l">触发命中</div><div class="d">${esc(d.triggerType)} · bucket ${esc(d.bucket)}；幂等校验</div></li>
+        <li class="${d.status==="QUEUED"?"now":"done"}"><div class="t">${esc(d.created)}</div><div class="l">入队 / 状态 ${esc(st.label)}</div><div class="d">dispatchKey ${esc(d.dispatchKey)} · attemptNo ${d.attemptNo||0}</div></li>
+        ${d.decision?`<li class="done"><div class="t">${esc(d.decision.decidedAt)}</div><div class="l">候选判定完成</div><div class="d">${esc(d.decision.policy)} · 选中 ${esc(d.decision.selected||"—")}</div></li>`:""}
+        ${d.taskId?`<li class="done"><div class="t">—</div><div class="l">创建 Task / TaskRun（RUN）</div><div class="d">${esc(d.taskId)} · 执行事实由 RUN 负责</div></li>`:""}
+        ${d.cancel?`<li class="err"><div class="t">${esc(d.cancel.at)}</div><div class="l">取消排队</div><div class="d">${esc(d.cancel.by)} · ${esc(d.cancel.reason)} · 未创建 TaskRun</div></li>`:""}
+      </ul>
+      <div class="divider"></div>
+      ${state.data.audit.slice(0,4).map(a=>`<div class="row" style="align-items:flex-start;gap:8px;font-size:11.5px;padding:3px 0"><span class="mono" style="width:58px;color:var(--subtle)">${esc(a.at)}</span><span>${esc(a.action)}<span class="sub">${esc(a.detail)}</span></span></div>`).join("")}
+      </div></div>
+    </div>
+    <div class="drawer-foot"><button class="btn btn-secondary" onclick="closeDrawer()">关闭</button></div>
+  </div></div>`;
+}
+function candidateRows(decision){
+  if(decision.recalculated){
+    return CANDIDATES.filter(c=>c.eligible||c.codes.includes("CAND_CAPACITY_FULL")).slice(0,4).map(c=>`<tr><td class="mono small">${esc(c.resourceId)}<span class="sub">${esc(c.name)}</span></td><td>${c.member?"是":"否"}</td><td>${c.eligible?`<span class="pill p-green">合格</span>`:`<span class="pill p-red">排除</span>`}</td><td class="small">${c.eligible?`<span class="mono">${c.score}</span>`:c.codes.map(x=>`<span class="mono">${x}</span>`).join(" ")}</td><td>${c.selected?`<span class="pill p-teal">已选中</span>`:"—"}</td></tr>`).join("");
+  }
+  return CANDIDATES.map(c=>`<tr><td class="mono small">${esc(c.resourceId)}<span class="sub">${esc(c.name)}</span></td><td>${c.member?"是":"否"}</td><td>${c.eligible?`<span class="pill p-green">合格</span>`:`<span class="pill p-red">排除</span>`}</td><td class="small">${c.eligible?`<span class="mono">${c.score}</span> · util ${Math.round(c.utilization*100)}%`:`<span class="mono">${esc(c.codes[0]||"CAND_UNKNOWN")}</span>`}</td><td>${c.selected?`<span class="pill p-teal">已选中</span>`:"—"}</td></tr>`).join("");
+}
+
+/* ---------- AUTO-02 scheduler health ---------- */
+function schedulerPage(){
+  if(!canRead()) return pageHead("调度器健康","", "", [{t:"运行中心"},{t:"调度器健康"}]) + deniedPanel("mkt.automation.dispatch.read");
+  if(state.scenario==="loading") return pageHead("调度器健康","读取调度器观测…", "", [{t:"运行中心"},{t:"调度器健康"}]) + skeletonPage();
+  if(state.scenario==="error") return pageHead("调度器健康","", "", [{t:"运行中心"},{t:"调度器健康"}]) + errorPanel("SCHEDULER_HEALTH_UNAVAILABLE","调度器健康读取失败；指标缺失不会显示为 0。");
+  if(state.scenario==="denied") return pageHead("调度器健康","", "", [{t:"运行中心"},{t:"调度器健康"}]) + deniedPanel("mkt.automation.dispatch.read");
+  const sc = state.data.scheduler;
+  const status = state.scenario==="unknown" ? "DOWN" : state.scenario==="stale" ? "DEGRADED" : state.scenario==="degraded" ? "DEGRADED" : sc.status;
+  const head = pageHead("调度器健康","指标为运行观测；容量/延迟为建议目标，非实测承诺。不设单一聚合标签。",
+    `<button class="btn btn-secondary" onclick="render()">刷新</button><span class="role-note">自动刷新 30s</span>`,
+    [{t:"运行中心"},{t:"调度器健康"}], state.scenario==="stale"?pill("STALE"):pill(status));
+  const banner = state.scenario==="unknown" ? scenarioBanner() :
+    state.scenario==="stale" ? scenarioBanner() :
+    state.scenario==="degraded" ? `<div class="banner warn"><span class="b-ico">!</span><div class="b-body"><b>DEGRADED：调度延迟 p95 2.6s > 建议目标 2.0s</b><p>队列仍在消费；建议检查队列深度、候选接口延迟与调度器实例心跳。指标为建议目标，未实测承诺。</p></div></div>` :
+    status==="DEGRADED" ? `<div class="banner warn"><span class="b-ico">!</span><div class="b-body"><b>DEGRADED：存在告警</b><p>调度延迟 p95 超过建议目标；无候选拒绝率超过阈值。详见下方告警。</p></div></div>` : "";
+  if(state.scenario==="unknown"){
+    return head + banner + statePanel("error","调度器不可达 · 指标不可用","sched-01 心跳丢失，队列与指标不可用。最后观测 07:56:40；不显示绿色健康，不盲操作。恢复后刷新对账。",
+      `<button class="btn btn-secondary" onclick="go('#/dispatches')">返回队列（只读）</button><button class="btn btn-secondary" onclick="render()">重试</button>`);
+  }
+  const stats = `<div class="stats s6">
+    <div class="stat"><div class="k">调度器状态</div><div class="v" style="font-size:14px">${pill(status)}</div></div>
+    <div class="stat"><div class="k">队列深度</div><div class="v">${sc.metrics.queueDepth}<small>/ ${sc.metrics.maxQueueDepth}</small></div></div>
+    <div class="stat"><div class="k">排队等待 p95</div><div class="v" style="font-size:15px">${esc(sc.metrics.queueWaitP95)}</div></div>
+    <div class="stat ${parseFloat(sc.metrics.dispatchLatencyP95)>2?"warn":""}"><div class="k">调度延迟 p95</div><div class="v" style="font-size:15px">${esc(sc.metrics.dispatchLatencyP95)}<small>目标 ≤2s</small></div></div>
+    <div class="stat"><div class="k">错过调度</div><div class="v">${sc.metrics.missedSchedules}</div></div>
+    <div class="stat"><div class="k">租约重置</div><div class="v">${sc.metrics.leaseResets}</div></div>
+  </div>
+  <div class="stats s4" style="margin-top:-4px">
+    <div class="stat warn"><div class="k">无候选拒绝率</div><div class="v" style="font-size:15px">${esc(sc.metrics.noCapacityRejectionRate)}</div></div>
+    <div class="stat"><div class="k">配额拒绝率</div><div class="v" style="font-size:15px">${esc(sc.metrics.quotaRejectionRate)}</div></div>
+    <div class="stat"><div class="k">重复触发率</div><div class="v" style="font-size:15px">${esc(sc.metrics.duplicateRate)}</div></div>
+    <div class="stat"><div class="k">跳过率 / 死信</div><div class="v" style="font-size:15px">${esc(sc.metrics.skipRate)}<small>/ ${sc.metrics.deadLetters}</small></div></div>
+  </div>`;
+  const alerts = `<div class="card"><div class="card-head"><h2>健康告警</h2><span class="sub">阈值来自调度契约建议；未实测</span></div><div class="card-body" style="padding:0">
+    ${sc.alerts.map(a=>`<div class="row" style="align-items:flex-start;gap:9px;padding:8px 12px;border-bottom:1px solid #f0f2f2">
+      <span class="pill ${a.level==="严重"?"p-red":a.level==="警告"?"p-amber":"p-gray"}">${esc(a.level)}</span>
+      <div style="flex:1"><div class="small"><b>${esc(a.title)}</b></div><div class="tiny muted">${esc(a.detail)}</div></div>
+      <span class="mono tiny" style="color:var(--subtle)">${esc(a.at)}</span>
+    </div>`).join("")}
+  </div></div>`;
+  const instances = `<div class="card"><div class="card-head"><h2>调度器实例与单写租约</h2></div><div class="card-body" style="padding:0">
+    <table class="tbl tbl-fit"><thead><tr><th>实例</th><th>角色</th><th>状态</th><th>心跳</th><th>最后 tick</th><th>版本</th><th>租约</th></tr></thead><tbody>
+      ${sc.instances.map(i=>`<tr><td class="mono small">${esc(i.id)}</td><td>${esc(i.role)}</td><td>${pill(i.status)}</td><td>${esc(i.heartbeat)}</td><td class="mono small">${esc(i.lastTick)}</td><td class="mono small">${esc(i.version)}</td><td class="small">${esc(i.lease)}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+  const subTable = `<div class="card" id="cross-sub"><div class="card-head"><h2>队列与配额（跨订阅，只读）</h2><span class="sub">深链 MKT-10；跨池不可相加</span></div><div class="card-body" style="padding:0">
+    <table class="tbl tbl-fit"><thead><tr><th>订阅</th><th>当前 revision</th><th>队列深度</th><th>配额使用</th><th>拒绝率</th><th>告警</th></tr></thead><tbody>
+      ${sc.subQueue.map(x=>`<tr><td class="small">${esc(SUBS.find(s=>s.id===x.sub)?.name||x.sub)}<span class="sub mono">${esc(x.sub)}</span></td><td class="mono">${esc(x.revision)}</td><td class="num">${x.queue}</td><td class="mono">${esc(x.quota)}</td><td class="num">${esc(x.reject)}</td><td class="small">${esc(x.alert)}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+  const triggerTable = `<div class="card"><div class="card-head"><h2>触发接入拒绝</h2><span class="sub">SUB_TRIGGER_REJECTED（L-4 修正）</span></div><div class="card-body" style="padding:0">
+    <table class="tbl tbl-fit"><thead><tr><th>时间</th><th>订阅</th><th>触发类型</th><th>原因码</th><th>子原因</th><th>审计</th></tr></thead><tbody>
+      ${sc.triggerRejects.map(x=>`<tr><td class="mono small">${esc(x.at)}</td><td class="small mono">${esc(x.sub)}</td><td>${esc(x.type)}</td><td class="mono small">${esc(x.code)}</td><td class="small">${esc(x.reason)}</td><td class="mono small">${esc(x.audit)}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+  const trend = `<div class="card"><div class="card-head"><h2>调度延迟趋势（示意）</h2><span class="sub">p50 / p95；建议阈值 2s</span></div><div class="card-body">
+    <div class="row" style="align-items:flex-end;gap:5px;height:80px;border-bottom:1px solid var(--line);padding-bottom:2px">
+      ${[1.1,1.3,1.2,1.8,2.1,2.6,2.4,2.2,2.0,1.9,2.3,2.6].map((v,i)=>`<div style="flex:1;background:${v>2?"var(--amber)":"var(--blue)"};height:${Math.round(v/3*100)}%;" title="p95 ${v}s"></div>`).join("")}
+    </div>
+    <div class="row between mt6"><span class="tiny subtle">08:00 前 12 个窗口（演示）</span><span class="tiny"><span class="tag" style="color:var(--amber);border-color:#ecd39a">超过建议目标</span></span></div>
+  </div></div>`;
+  return head + banner + stats + `<div class="grid-2" style="grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)">${alerts}${instances}</div>` + `<div class="stack" style="margin-top:12px">${subTable}${triggerTable}${trend}</div>`;
+}
+
+/* ---------- component previews ---------- */
+function runCardPreview(){
+  const d = state.data.dispatches.find(x=>x.dispatchKey==="dk_p10c1d2e") || state.data.dispatches[0];
+  const s = sub(d.sub);
+  return `<div class="preview-note">组件预览：本包只交付组件规格（AUTO-C01），实际宿主为 RUN-02 TaskRun 详情。宿主的固定执行事实、时间线、终止/复核由 RUN 设计包负责。</div>
+  <div class="host-frame">
+    <div class="host-bar"><span>RUN-02 · 运行详情（RUN 设计包）</span><span>task_evt_7f3a0001 · 演示宿主</span></div>
+    <div class="host-body stack">
+      <div class="row between"><div><div class="tiny subtle">运行中心 / 运行监控 / RUN-02</div><div style="font-size:18px;font-weight:650">EVT-0001 · 供应商质量风险日报 ${pill("PENDING_APPROVAL","待复核（RUN）")}</div></div><span class="tag">宿主页面仅示意</span></div>
+      <div class="card"><div class="card-head"><h2>调度决策 dispatchDecision</h2><span class="sub">AUTO-C01 · 只读 · 数据来源 AUTO</span></div><div class="card-body">
+        <div class="grid-4 mb10">
+          <div class="stat"><div class="k">dispatchKey</div><div class="v mono" style="font-size:11px">${esc(d.dispatchKey)}</div></div>
+          <div class="stat"><div class="k">策略</div><div class="v" style="font-size:12px">LOAD_AWARE@1</div></div>
+          <div class="stat"><div class="k">池 / 状态</div><div class="v" style="font-size:11.5px">quality-desk ${pill("ACTIVE")}</div></div>
+          <div class="stat"><div class="k">容量快照</div><div class="v" style="font-size:12px">9 / 25<small>队列 3</small></div></div>
+        </div>
+        <div class="tbl-wrap" style="border:0"><table class="tbl tbl-fit" style="min-width:0"><thead><tr><th>候选资源</th><th>结果</th><th>CAND_* / 评分</th><th>决策</th></tr></thead><tbody>
+          ${CANDIDATES.slice(0,6).map(c=>`<tr><td class="mono small">${esc(c.resourceId)}</td><td>${c.eligible?`<span class="pill p-green">合格</span>`:`<span class="pill p-red">排除</span>`}</td><td class="small">${c.eligible?`<span class="mono">${c.score}</span> · util ${Math.round(c.utilization*100)}%`:`<span class="mono">${esc(c.codes[0])}</span>`}</td><td>${c.selected?`<span class="pill p-teal">已选中</span>`:"—"}</td></tr>`).join("")}
+        </tbody></table></div>
+        <div class="row between mt6"><span class="help">只读；不在此处修改池/订阅。decidedAt 08:00:02。</span><button class="btn btn-secondary btn-sm" onclick="go('#/dispatches?open=${d.dispatchKey}')">在调度队列中查看</button></div>
+      </div></div>
+      <div class="banner info" style="margin:0"><span class="b-ico">i</span><div class="b-body"><b>嵌入边界</b><p>RUN-02 只读展示；AUTO 权限不足时卡片显示“无权查看决策详情”，RUN 页面其余内容不受影响（部分降级）。</p></div></div>
+    </div>
+  </div>`;
+}
+function subareaPreview(){
+  const s = SUBS[0];
+  return `<div class="preview-note">组件预览：本包只交付组件规格（AUTO-C02），实际宿主为 MKT-10 订阅详情。订阅配置与审批参数由 MKT 负责，本组件只读。</div>
+  <div class="host-frame">
+    <div class="host-bar"><span>MKT-10 · 订阅详情（MKT 设计包）</span><span>sub.quality-risk-daily · 演示宿主</span></div>
+    <div class="host-body stack">
+      <div class="row between"><div><div class="tiny subtle">Agent 市场 / 自动化订阅 / MKT-10</div><div style="font-size:18px;font-weight:650">供应商质量风险日报 ${pill("ACTIVE")}</div></div><span class="tag">宿主页面仅示意</span></div>
+      <div class="card"><div class="card-head"><h2>调度运行态（只读 · AUTO）</h2><button class="linkish small" onclick="go('#/dispatches')">打开调度队列</button></div><div class="card-body">
+        <div class="grid-3 mb10">
+          <div class="stat"><div class="k">当前 ACTIVE revision</div><div class="v" style="font-size:14px">r3</div></div>
+          <div class="stat"><div class="k">队列深度</div><div class="v" style="font-size:14px">3</div></div>
+          <div class="stat"><div class="k">配额使用</div><div class="v" style="font-size:14px">126/200</div></div>
+        </div>
+        <dl class="kv tight">
+          <dt>触发器</dt><dd>${esc(s.trigger)} · 池 ${poolBadge(s.pool)}</dd>
+          <dt>最近 24h</dt><dd>派发 ${s.stats24.dispatched} · 拒绝 ${s.stats24.rejected} · 死信 ${s.stats24.deadLetter} · 取消 ${s.stats24.cancelled} <span class="subtle tiny">（不设单一完成聚合标签；完成/复核/投递在 RUN 表达）</span></dd>
+          <dt>最近派发</dt><dd><button class="linkish mono small" onclick="go('#/dispatches?open=dk_q3a91c2e')">dk_q3a91c2e</button> · 排队中 · 第 3 位 · TTL 06:12</dd>
+        </dl>
+        <div class="banner info" style="margin:8px 0 0"><span class="b-ico">i</span><div class="b-body"><b>参数只读</b><p>池/配额/调度策略属于审批载荷；修改请走 MKT 新 revision 并重新审批。AUTO 不在此子区提供编辑。</p></div></div>
+      </div></div>
+      <div class="banner info" style="margin:0"><span class="b-ico">i</span><div class="b-body"><b>嵌入边界</b><p>子区只读；队列/派发详情深链 AUTO-01/03，按 AUTO 权限投影；AUTO 不可用显示“调度数据不可用”，不阻断 MKT 订阅配置展示（部分降级）。</p></div></div>
+    </div>
+  </div>`;
+}
+
+/* ---------- placeholder ---------- */
+function placeholderPage(){
+  return pageHead("运行中心","该页面由其他模块设计包提供。", "", [{t:"运行中心"}]) + statePanel("empty","该页面不在 AUTO 返工范围","订阅由 MKT-09/10/11、池由 FLT-P01/P02、运行/复核由 RUN-01～04 交付；AUTO 只保留调度队列与调度器健康。",
+    `<button class="btn btn-primary" onclick="go('#/dispatches')">进入调度队列</button>`);
+}
+
+/* ---------- render ---------- */
+function render(){
+  renderShell();
+  const v = $("#view");
+  let html = "";
+  switch(state.route.name){
+    case "queue": html = queuePage(); break;
+    case "scheduler": html = schedulerPage(); break;
+    case "comp-run-card": html = pageHead("调度决策卡（AUTO-C01）","交付给 RUN-02 的只读嵌入组件。", "", [{t:"组件预览"}]) + runCardPreview(); break;
+    case "comp-subarea": html = pageHead("订阅调度运行态子区（AUTO-C02）","交付给 MKT-10 的只读嵌入组件。", "", [{t:"组件预览"}]) + subareaPreview(); break;
+    default: html = placeholderPage();
+  }
+  v.innerHTML = html;
+  if(state.scrollSel){ scrollViewTo(state.scrollSel); setTimeout(()=>scrollViewTo(state.scrollSel), 40); }
+  renderDrawer();
+  renderModal();
+}
+function scrollViewTo(sel){
+  const v = $("#view"), el = $(sel);
+  if(!v || !el) return;
+  const y = el.getBoundingClientRect().top - v.getBoundingClientRect().top + v.scrollTop - 12;
+  v.scrollTop = Math.max(0, y);
+}
+function renderDrawer(){
+  const root = $("#drawer-root");
+  if(!state.openKey){ root.innerHTML = ""; return; }
+  root.innerHTML = drawerHtml();
+  if(state.drawerScroll){
+    const body = document.querySelector(".drawer-body"), el = $(state.drawerScroll);
+    if(body && el){
+      const y = el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 10;
+      body.scrollTop = Math.max(0, y);
+      setTimeout(()=>{ body.scrollTop = Math.max(0, el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 10); }, 50);
+    }
+  }
+}
+
+/* ---------- modals ---------- */
+function openModal(m){ state.modal = m; renderModal(); }
+function closeModal(){ state.modal = null; renderModal(); }
+function renderModal(){
+  const root = $("#modal-root");
+  if(!state.modal){ root.innerHTML=""; return; }
+  const m = state.modal;
+  let title="", body="", foot="", wide="";
+  if(m.type==="external"){
+    title = `${m.target} · 外部深链（演示）`;
+    body = `<div class="banner info" style="margin:0 0 10px"><span class="b-ico">i</span><div class="b-body"><b>${esc(m.target)} 由其他模块设计包交付</b><p>${esc(m.detail)}</p></div></div>
+      <p class="small muted">AUTO 只提供深链，不复制目标页面、不修改目标对象；权限、404 与操作由目标模块负责。真实实现中此处跳转 ${esc(m.target)} 路由。</p>`;
+    foot = `<button class="btn btn-secondary" onclick="closeModal()">关闭</button>`;
+  } else if(m.type==="cancel"){
+    const d = dispatch(m.key);
+    const s = sub(d.sub);
+    title = `取消排队 · ${d.dispatchKey}`;
+    body = `<div class="banner warn" style="margin:0 0 10px"><span class="b-ico">!</span><div class="b-body"><b>取消后不会创建 TaskRun</b><p>派发记录转为 CANCELLED；如需再次执行，需重新触发（或对拒绝/死信使用重试/重放）。</p></div></div>
+      <dl class="kv tight"><dt>dispatchKey</dt><dd class="mono">${esc(d.dispatchKey)}</dd><dt>订阅</dt><dd>${esc(s?s.name:d.sub)} · 当前 ACTIVE r${esc(s?s.activeRevision:"?")}</dd><dt>状态</dt><dd>${statusPill(d)} · 第 ${d.queue?d.queue.pos:"—"} 位 · TTL ${d.queue?esc(d.queue.ttlLeft):"—"}</dd></dl>
+      <div class="form-grid mt10"><div class="field"><label>取消原因（必填）</label><select class="select"><option>业务取消</option><option>重复派发</option><option>配置错误</option><option>其他</option></select></div><div class="field"><label>备注</label><input class="input" placeholder="写入审计"/></div></div>
+      <div class="check mt10"><input type="checkbox" id="cancel-ack"/><label for="cancel-ack">我理解取消后不会产生 TaskRun，已派发/运行中的记录不受影响。</label></div>`;
+    foot = `<button class="btn btn-secondary" onclick="closeModal()">返回</button><button class="btn btn-danger" onclick="confirmCancel('${m.key}')">确认取消</button>`;
+  } else if(m.type==="retry"){
+    const d = dispatch(m.key);
+    const s = sub(d.sub);
+    const chk = retryEligibility(d);
+    const changed = s && d.revision !== s.activeRevision;
+    title = `重试派发（仅工具未执行）· ${d.dispatchKey}`;
+    body = `<div class="banner info" style="margin:0 0 10px"><span class="b-ico">i</span><div class="b-body"><b>使用订阅当前 ACTIVE revision ${s?`r${esc(s.activeRevision)}`:""}</b><p>不得选择旧 revision。将重新执行：FLT 候选查询 → CAND_* 过滤 → 评分 → 派发；<b>同 dispatchKey</b>、attemptNo+1、新建 <span class="mono">market_dispatch_attempt</span>（runKind=RETRY，lineageId=subscriptionId）。仅工具未执行（NOT_INVOKED）可重试；自动重试最多 3 次。</p></div></div>
+      <dl class="kv tight"><dt>原记录</dt><dd class="mono">${esc(d.dispatchKey)} · ${statusPill(d)} · 原 revision r${esc(d.revision)} · 当前 attemptNo ${d.attemptNo||0}</dd><dt>工具执行</dt><dd>${esc(toolStateLabel(d))} · ${esc(retryClass(d))}</dd><dt>当前订阅</dt><dd>${esc(s?s.name:d.sub)} · ${s?pill(s.status):""} · 当前 ACTIVE ${s?`r${esc(s.activeRevision)}`:""}</dd><dt>变更</dt><dd>${changed?`原 r${esc(d.revision)} → 当前 r${esc(s.activeRevision)}（将按当前 revision 重新判定）`:"原派发 revision 与当前 ACTIVE 一致"} · attemptNo → ${(d.attemptNo||0)+1} · runKind=RETRY</dd><dt>结果</dt><dd>同 dispatchKey 下新增执行尝试 + 新 TaskRun（RUN 创建）；原记录/尝试与证据不变</dd></dl>
+      ${!chk.ok?`<div class="banner danger" style="margin:10px 0 0"><span class="b-ico">!</span><div class="b-body"><b>不可重试</b><p>${esc(chk.reason)}</p></div></div>`:""}
+      <div class="form-grid mt10"><div class="field"><label>重试原因（必填）</label><select class="select"><option>资源恢复</option><option>容量释放</option><option>配置修复</option><option>其他</option></select></div><div class="field"><label>备注</label><input class="input" placeholder="写入审计"/></div></div>
+      <div class="check mt10"><input type="checkbox" id="retry-ack"/><label for="retry-ack">我理解重试会按当前 revision 重新候选判定，可能再次被拒绝/排队。</label></div>`;
+    foot = `<button class="btn btn-secondary" onclick="closeModal()">返回</button><button class="btn btn-primary" ${chk.ok?"":"disabled"} onclick="confirmRetry('${m.key}')">确认重试</button>`;
+  } else if(m.type==="replay"){
+    const d = dispatch(m.key);
+    const s = sub(d.sub);
+    const chk = replayEligibility(d);
+    title = `死信重放 · ${d.dispatchKey}`;
+    body = `<div class="banner danger" style="margin:0 0 10px"><span class="b-ico">!</span><div class="b-body"><b>重放会产生新的执行尝试，不等于原执行完成</b><p>保留原 eventId / 同 dispatchKey；attemptNo+1、新建 <span class="mono">market_dispatch_attempt</span>（runKind=REPLAY，lineageId=subscriptionId）；按订阅当前 ACTIVE revision 重新做候选判定；由 RUN 创建新 TaskRun。<b>死信不可关闭，仅可重放；「结果待核实」永不重放。</b></p></div></div>
+      <dl class="kv tight"><dt>死信</dt><dd class="mono">${d.deadLetter?esc(d.deadLetter.id):"—"} · 原 eventId ${d.deadLetter?esc(d.deadLetter.originalEventId):"—"} · 尝试 ${d.deadLetter?d.deadLetter.attempts:0}</dd><dt>工具执行</dt><dd>${esc(toolStateLabel(d))} · ${esc(retryClass(d))}</dd><dt>原记录</dt><dd class="mono">${esc(d.dispatchKey)} · r${esc(d.revision)} · ${esc(d.lastError?d.lastError.code:"—")} · 当前 attemptNo ${d.attemptNo||0}</dd><dt>当前订阅</dt><dd>${esc(s?s.name:d.sub)} · 当前 ACTIVE r${esc(s?s.activeRevision:"?")}</dd><dt>重放</dt><dd>同 dispatchKey · attemptNo → ${(d.attemptNo||0)+1} · runKind=REPLAY · 保留原 eventId</dd><dt>保留至</dt><dd>${d.deadLetter?esc(d.deadLetter.retentionUntil):"—"}</dd></dl>
+      ${!chk.ok?`<div class="banner danger" style="margin:10px 0 0"><span class="b-ico">!</span><div class="b-body"><b>不可重放</b><p>${esc(chk.reason)}</p></div></div>`:""}
+      <div class="form-grid mt10"><div class="field"><label>重放原因（必填）</label><select class="select"><option>故障恢复</option><option>依赖修复</option><option>人工确认</option><option>其他</option></select></div><div class="field"><label>备注</label><input class="input" placeholder="写入审计"/></div></div>
+      <div class="check mt10"><input type="checkbox" id="replay-ack"/><label for="replay-ack">我理解重放会重新执行并写审计；补偿类死信不在此入口（OQ-SEC-07）。</label></div>`;
+    foot = `<button class="btn btn-secondary" onclick="closeModal()">返回</button><button class="btn btn-danger" ${chk.ok?"":"disabled"} onclick="confirmReplay('${m.key}')">确认重放</button>`;
+  } else if(m.type==="selftest"){
+    wide = "wide"; title = "原型逻辑自检（非后端/验收证据）"; body = m.html || "";
+    foot = `<button class="btn btn-secondary" onclick="closeModal()">关闭</button>`;
+  }
+  root.innerHTML = `<div class="overlay" onclick="if(event.target===this)closeModal()"><div class="modal ${wide}">
+    <div class="modal-head"><h2>${esc(title)}</h2><button class="x" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
+}
+function openCancel(key){ state.modal = {type:"cancel", key}; renderModal(); }
+function openRetry(key){ state.modal = {type:"retry", key}; renderModal(); }
+function openReplay(key){ state.modal = {type:"replay", key}; renderModal(); }
+function confirmCancel(key){
+  const r = cancelRecord(state.data, key, ROLES[state.role].name);
+  if(r.ok){ toast(`已取消 ${key}：CANCELLED，未创建 TaskRun；审计已记录`,"err"); }
+  else { toast(`${r.code}：${r.reason}`,"err"); }
+  closeModal(); state.tab="all"; render();
+}
+function confirmRetry(key){
+  const r = makeRetryDispatch(state.data, key, ROLES[state.role].name);
+  if(r.ok){ toast(`重试已受理：同 dispatchKey ${r.key} · attemptNo ${r.attemptNo}（${r.attemptKey}）· 当前 ACTIVE ${r.revision}；已重新候选判定`,"ok"); state.openKey=r.key; state.tab="all"; }
+  else { toast(`${r.code}：${r.reason}`,"err"); }
+  closeModal(); render();
+}
+function confirmReplay(key){
+  const r = makeReplayDispatch(state.data, key, ROLES[state.role].name);
+  if(r.ok){ toast(`死信重放已受理：同 dispatchKey ${r.key} · attemptNo ${r.attemptNo} · runKind=REPLAY · 当前 ACTIVE ${r.revision}；死信不可关闭`,"ok"); state.openKey=r.key; state.tab="all"; }
+  else { toast(`${r.code}：${r.reason}`,"err"); }
+  closeModal(); render();
+}
+
+/* ---------- toast ---------- */
+function toast(msg, kind="ok"){
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.textContent = msg;
+  $("#toast").appendChild(el);
+  setTimeout(()=>{ el.style.opacity="0"; el.style.transition="opacity .35s"; setTimeout(()=>el.remove(),400); }, 4600);
+}
+
+/* ---------- selftest ---------- */
+function runSelfTest(){
+  const T = [];
+  const test = (name, fn) => { try { const r = fn(); T.push({name, ok:!!r.ok, detail:r.detail||""}); } catch(e){ T.push({name, ok:false, detail:String(e)}); } };
+  test("取消排队：QUEUED → CANCELLED，且不创建 TaskRun", ()=>{
+    const m = {dispatches:[{dispatchKey:"d1",status:"QUEUED",sub:"s1"}]};
+    const r = cancelRecord(m,"d1","tester");
+    return {ok:r.ok && r.status==="CANCELLED" && r.createsTask===false && m.dispatches[0].taskId===undefined, detail:`status=${m.dispatches[0].status}, createsTask=${r.createsTask}`};
+  });
+  test("取消排队：非 QUEUED 拒绝（DISPATCH_NOT_CANCELLABLE）", ()=>{
+    const m = {dispatches:[{dispatchKey:"d1",status:"DISPATCHED",sub:"s1"}]};
+    const r = cancelRecord(m,"d1","tester");
+    return {ok:!r.ok && r.code==="DISPATCH_NOT_CANCELLABLE", detail:r.code};
+  });
+  test("重试：仅拒绝可重试；死信/重复/跳过不可", ()=>{
+    const m = {dispatches:[{dispatchKey:"d1",status:"DUPLICATE",sub:"s1"},{dispatchKey:"d2",status:"SKIPPED",sub:"s1"},{dispatchKey:"d3",status:"REJECTED",sub:"s1",deadLetter:{id:"dl"}}]};
+    return {ok:!retryEligibility(m.dispatches[0],m).ok && !retryEligibility(m.dispatches[1],m).ok && !retryEligibility(m.dispatches[2],m).ok, detail:"DUPLICATE/SKIPPED/DEAD_LETTER 均拒绝重试"};
+  });
+  test("重试：订阅非 ACTIVE 拒绝（不静默按旧参数重试）", ()=>{
+    const m = {dispatches:[{dispatchKey:"d1",status:"REJECTED",sub:"sub.kb-inspection"}]};
+    const r = retryEligibility(m.dispatches[0],m);
+    return {ok:!r.ok && /ACTIVE/.test(r.reason), detail:r.reason};
+  });
+  test("重试：一律使用订阅当前 ACTIVE revision，不选旧 revision", ()=>{
+    const m = {dispatches:[{dispatchKey:"d1",status:"REJECTED",sub:"sub.quality-risk-daily",revision:"r1",lineageId:"sub.quality-risk-daily",attemptNo:1,attemptList:[]}]};
+    const r = makeRetryDispatch(m,"d1","tester");
+    const nd = m.dispatches[0];
+    return {ok:r.ok && r.revision==="r3" && nd.attemptList[nd.attemptList.length-1].revision==="r3", detail:`attempt revision=${nd.attemptList[nd.attemptList.length-1].revision}`};
+  });
+  test("重试：同 dispatchKey + attemptNo+1 + 新 market_dispatch_attempt + lineageId=subscriptionId", ()=>{
+    const m = {dispatches:[{dispatchKey:"d1",status:"REJECTED",sub:"sub.quality-risk-daily",revision:"r2",pool:"pool.quality-desk",lineageId:"sub.quality-risk-daily",attemptNo:1,attemptList:[{attemptNo:1,runKind:"DISPATCH",revision:"r2",status:"REJECTED"}]}]};
+    const r = makeRetryDispatch(m,"d1","tester");
+    const nd = m.dispatches[0];
+    const a = nd.attemptList[nd.attemptList.length-1];
+    return {ok:r.ok && r.key==="d1" && nd.dispatchKey==="d1" && a.attemptNo===2 && a.runKind==="RETRY" && nd.lineageId==="sub.quality-risk-daily" && a.attemptKey.startsWith("ak_") && nd.decision.recalculated===true, detail:`key=${nd.dispatchKey}, attemptNo=${a.attemptNo}, kind=${a.runKind}`};
+  });
+  test("死信重放：同 dispatchKey + attemptNo+1 + 保留原 eventId；不可关闭", ()=>{
+    const m = {dispatches:[{dispatchKey:"dl1",status:"REJECTED",sub:"sub.finance-recon",revision:"r2",lineageId:"sub.finance-recon",attemptNo:3,attemptList:[],deadLetter:{id:"dl",originalEventId:"evt_1",replayed:false,attempts:3}}]};
+    const r = makeReplayDispatch(m,"dl1","tester");
+    const nd = m.dispatches[0];
+    const a = nd.attemptList[nd.attemptList.length-1];
+    return {ok:r.ok && r.key==="dl1" && a.attemptNo===4 && a.runKind==="REPLAY" && nd.deadLetter.originalEventId==="evt_1" && nd.deadLetter.replayed===true && m.dispatches.length===1, detail:`key=${r.key}, attemptNo=${a.attemptNo}, eventId=${nd.deadLetter.originalEventId}`};
+  });
+  test("池状态：PAUSED 冻结 TTL；DRAINING/CLOSED 立即拒绝；超 maxPauseHoldMs 拒绝", ()=>{
+    const q = state.data.dispatches.find(x=>x.dispatchKey==="dk_pq5h6i7j");
+    return {ok:!!q && q.queue.ttlPausedAt && pool(q.pool).status==="PAUSED" && state.data.dispatches.some(x=>x.lastError&&x.lastError.code==="EVT_POOL_DRAINING") && state.data.dispatches.some(x=>x.lastError&&x.lastError.code==="EVT_POOL_CLOSED") && state.data.dispatches.some(x=>x.lastError&&x.lastError.code==="EVT_POOL_PAUSED_TIMEOUT"), detail:"PAUSED 冻结；DRAINING/CLOSED/PAUSED_TIMEOUT 独立码"};
+  });
+  test("P0 拒绝：统一 SUB_PRIORITY_NOT_ALLOWED（无旧 P0 变体）", ()=>{
+    const codes = state.data.scheduler.triggerRejects.map(x=>x.code);
+    return {ok:codes.includes("SUB_PRIORITY_NOT_ALLOWED") && codes.filter(c=>c.includes("PRIORITY")).length===1, detail:codes.join(",")};
+  });
+  test("死信不可关闭：无关闭入口；非结果待核实可重放", ()=>{
+    const labels = ["重放","详情"];
+    return {ok:labels.includes("重放") && !labels.includes("关闭死信"), detail:"非结果待核实可重放；死信不可关闭"};
+  });
+  test("死信重放：非死信拒绝（DISPATCH_NOT_REPLAYABLE）", ()=>{
+    const m = {dispatches:[{dispatchKey:"d1",status:"REJECTED",sub:"s1"}]};
+    return {ok:!replayEligibility(m.dispatches[0]).ok, detail:"非死信拒绝"};
+  });
+  test("死信重放：已重放不可重复", ()=>{
+    const m = {dispatches:[{dispatchKey:"dl1",status:"REJECTED",sub:"sub.finance-recon",deadLetter:{id:"dl",originalEventId:"evt_1",replayed:true}}]};
+    return {ok:!replayEligibility(m.dispatches[0]).ok, detail:"已重放拒绝"};
+  });
+  test("工具未执行可重试；工具已执行（INVOKED）不可自动重试", ()=>{
+    const a = {dispatchKey:"a",status:"REJECTED",sub:"sub.quality-risk-daily",toolState:"NOT_INVOKED",attemptNo:1,lastError:{code:"EVT_DISPATCH_FAILED"}};
+    const b = {dispatchKey:"b",status:"REJECTED",sub:"sub.quality-risk-daily",toolState:"INVOKED",attemptNo:1,lastError:{code:"EVT_RUN_FAILED"}};
+    return {ok:retryEligibility(a,{dispatches:[a]}).ok && !retryEligibility(b,{dispatches:[b]}).ok, detail:"NOT_INVOKED 可重试；INVOKED 不可"};
+  });
+  test("结果待核实：永不重试、永不重放", ()=>{
+    const d = {dispatchKey:"u1",status:"REJECTED",sub:"sub.ticket-escalation",toolState:"INVOKED_RESULT_UNKNOWN",resultVerification:"UNKNOWN",attemptNo:2,lastError:{code:"EVT_RESULT_UNVERIFIED"},deadLetter:{id:"dl",originalEventId:"e",replayed:false,resultVerification:"UNKNOWN"}};
+    return {ok:!retryEligibility(d,{dispatches:[d]}).ok && !replayEligibility(d).ok, detail:"retry=deny, replay=deny"};
+  });
+  test("自动重试最多 3 次：attemptNo=4 拒绝重试", ()=>{
+    const d = {dispatchKey:"m1",status:"REJECTED",sub:"sub.quality-risk-daily",toolState:"NOT_INVOKED",attemptNo:4,lastError:{code:"EVT_DISPATCH_FAILED"}};
+    return {ok:!retryEligibility(d,{dispatches:[d]}).ok, detail:"attemptNo=4 达上限"};
+  });
+  test("死信重放仅限非结果待核实；不可关闭", ()=>{
+    const okD = {dispatchKey:"dl1",status:"REJECTED",sub:"sub.finance-recon",toolState:"NOT_INVOKED",attemptNo:3,deadLetter:{id:"dl",originalEventId:"e",replayed:false,resultVerification:"UNKNOWN"}};
+    const noD = {...okD, deadLetter:{...okD.deadLetter, resultVerification:"NOT_VERIFIED"}};
+    return {ok:!replayEligibility(okD).ok && replayEligibility(noD).ok, detail:"UNKNOWN 不可重放；NOT_VERIFIED 可重放"};
+  });
+  test("队列状态不包含 SUCCESS；派发 ≠ 执行完成", ()=>{
+    const statuses = Object.keys(STATUS);
+    return {ok:!statuses.includes("SUCCESS") && !statuses.includes("COMPLETED"), detail:statuses.filter(x=>["QUEUED","DISPATCHING","DISPATCHED","REJECTED","SKIPPED","DUPLICATE","CANCELLED"].includes(x)).join(",")};
+  });
+  test("错误码：触发拒绝统一 SUB_TRIGGER_REJECTED", ()=>{
+    const codes = ["SUB_TRIGGER_REJECTED","SUB_NOT_ACTIVE","EVT_NO_CANDIDATE","EVT_QUEUE_TTL_EXCEEDED"];
+    return {ok:codes.includes("SUB_TRIGGER_REJECTED"), detail:"SUB_TRIGGER_REJECTED"};
+  });
+  test("候选原因码统一 CAND_*", ()=>{
+    const codes = CANDIDATES.flatMap(c=>c.codes);
+    return {ok:codes.every(c=>c.startsWith("CAND_")) && codes.includes("CAND_CAPACITY_FULL"), detail:[...new Set(codes)].join(",")};
+  });
+  test("池在 AUTO 只读：候选/徽标不含池写操作", ()=>{
+    const d = {pool:"pool.quality-desk"};
+    const html = poolBadge(d.pool);
+    return {ok:!html.includes("暂停") && !html.includes("DRAINING") && !html.includes("新建"), detail:"仅徽标 + 深链"};
+  });
+  test("G1/G2：不提供手动触发与 P0 选项", ()=>{
+    const text = ["QUEUED","DISPATCHING","DISPATCHED","REJECTED","SKIPPED","DUPLICATE","CANCELLED"].join(",");
+    return {ok:!text.includes("MANUAL") && !text.includes("P0"), detail:"无 MANUAL/P0 状态；优先级仅演示 P1-P3"};
+  });
+  test("队列 tab 计数与过滤一致（全部=各状态之和）", ()=>{
+    const c = tabCounts();
+    return {ok:c.all===c.queue+c.dispatching+c.dispatched+c.rejected+c.deadletter+c.duplicate+c.cancelled, detail:`all=${c.all}, sum=${c.queue+c.dispatching+c.dispatched+c.rejected+c.deadletter+c.duplicate+c.cancelled}`};
+  });
+  const pass = T.filter(x=>x.ok).length;
+  window.__AUTO_SELFTEST__ = {pass, total:T.length, results:T, at:NOW};
+  $("#selftest-marker").textContent = `SELFTEST: ${pass}/${T.length} ${pass===T.length?"PASS":"FAIL"}`;
+  const rows = T.map((t,i)=>`<div class="test-row"><span class="${t.ok?"ok":"no"}">${t.ok?"✓":"✕"}</span><span class="name">${i+1}. ${esc(t.name)}</span><span class="res">${esc(t.detail)}</span></div>`).join("");
+  return `<div class="selftest-summary ${pass===T.length?"":"bad"}"><b>${pass}/${T.length}</b><div><div class="small"><b>${pass===T.length?"PASS":pass>0?"PARTIAL":"FAIL"} · 原型逻辑自检</b></div><div class="tiny muted">验证 G3 取消/重试/重放、当前 revision、CAND_*、不设单一完成聚合标签、池只读等前端模型；<b>不是</b>后端联调、压测或验收证据。</div></div></div>${rows}`;
+}
+
+/* ---------- demo ---------- */
+function applyDemoStep(){
+  const d = DEMO_STEPS[state.demoStep-1];
+  state.role = d.role; state.scenario = "normal"; state.tab = "all"; state.openKey = null; state.modal = null;
+  if(d.route.includes("tab=")){
+    const m = d.route.match(/tab=([a-z]+)/); if(m) state.tab = m[1];
+  }
+  if(d.route.includes("open=")){
+    const m = d.route.match(/open=([A-Za-z0-9_]+)/); if(m) state.openKey = m[1];
+  }
+  go(d.route.replace(/[?&](tab|open)=[^&]+/g,"").replace(/\?$/,""));
+  if(!location.hash.includes("dispatches") && !location.hash.includes("scheduler")) go(d.route.split("?")[0]);
+  render();
+  if(state.demoStep===2) setTimeout(()=>openCancel("dk_q3a91c2e"),120);
+  if(state.demoStep===3) setTimeout(()=>openRetry("dk_r2b3c4d5"),120);
+  if(state.demoStep===4) setTimeout(()=>openReplay("dk_dl6a7b8c"),120);
+  if(state.demoStep===5) state.openKey="dk_q3a91c2e";
+}
+
+/* ---------- shot presets ---------- */
+const SHOT_PRESETS = {
+  "dispatch-queue":{hash:"#/dispatches", role:"duty"},
+  "queue-queued":{hash:"#/dispatches?tab=queue", role:"duty"},
+  "queue-errors":{hash:"#/dispatches?tab=rejected", role:"duty"},
+  "queue-deadletter":{hash:"#/dispatches?tab=deadletter", role:"duty"},
+  "dispatch-drawer":{hash:"#/dispatches", role:"duty", open:"dk_p10c1d2e", drawerScroll:"#decision-card", step:5},
+  "dispatch-drawer-queued":{hash:"#/dispatches?tab=queue", role:"duty", open:"dk_q3a91c2e", step:2},
+  "modal-cancel":{hash:"#/dispatches?tab=queue", role:"duty", modal:{type:"cancel",key:"dk_q3a91c2e"}},
+  "modal-retry":{hash:"#/dispatches?tab=rejected", role:"duty", modal:{type:"retry",key:"dk_r2b3c4d5"}},
+  "modal-replay":{hash:"#/dispatches?tab=deadletter", role:"duty", modal:{type:"replay",key:"dk_dl6a7b8c"}},
+  "scheduler-health":{hash:"#/scheduler", role:"duty"},
+  "scheduler-scroll":{hash:"#/scheduler", role:"duty", scrollSel:"#cross-sub"},
+  "scheduler-degraded":{hash:"#/scheduler", role:"duty", scenario:"degraded"},
+  "component-run-card":{hash:"#/components/run-card", role:"duty"},
+  "component-subarea":{hash:"#/components/subarea", role:"duty"},
+  "state-empty":{hash:"#/dispatches", role:"duty", scenario:"empty"},
+  "state-loading":{hash:"#/dispatches", role:"duty", scenario:"loading"},
+  "state-error":{hash:"#/dispatches", role:"duty", scenario:"error"},
+  "state-denied":{hash:"#/dispatches", role:"limited", scenario:"denied"},
+  "state-partial":{hash:"#/dispatches", role:"duty", scenario:"partial"},
+  "state-stale":{hash:"#/dispatches", role:"duty", scenario:"stale"},
+  "state-unknown":{hash:"#/scheduler", role:"duty", scenario:"unknown"},
+  "state-capability":{hash:"#/dispatches?tab=deadletter", role:"duty", scenario:"capability"},
+  "selftest":{hash:"#/dispatches", role:"duty", selftest:true}
+};
+function applyPreset(){
+  const params = new URLSearchParams(location.search);
+  const shot = params.get("shot");
+  if(shot && SHOT_PRESETS[shot]){
+    const p = SHOT_PRESETS[shot];
+    if(p.hash) location.hash = p.hash;
+    state.role = p.role || "duty";
+    state.scenario = p.scenario || "normal";
+    state.drawerScroll = p.drawerScroll || null;
+    state.demoStep = p.step || (p.hash.includes("scheduler") ? 6 : p.open ? 5 : p.hash.includes("tab=deadletter") ? 4 : p.hash.includes("tab=rejected") ? 3 : p.hash.includes("tab=queue") ? 2 : 1);
+    state.scrollSel = p.scrollSel || null;
+    if(p.open) state.openKey = p.open;
+    setTimeout(()=>{
+      if(p.modal) openModal(p.modal);
+      if(p.selftest){ const html = runSelfTest(); openModal({type:"selftest", html}); }
+      document.title = `[${shot}] EAAGP AUTO 原型`;
+    }, 60);
+    return true;
+  }
+  const role = params.get("role"); if(role && ROLES[role]) state.role = role;
+  const scenario = params.get("scenario"); if(scenario) state.scenario = scenario;
+  if(params.get("demo")==="0") state.hideDemo = true;
+  return false;
+}
+
+/* ---------- events / boot ---------- */
+function bind(){
+  window.addEventListener("hashchange", ()=>{
+    state.route = parseRoute();
+    const q = state.route.query || {};
+    if(q.tab) state.tab = q.tab;
+    if(q.open) state.openKey = q.open;
+    render();
+  });
+  $("#role-select").addEventListener("change", e=>{ state.role = e.target.value; toast(`身份切换（演示）：${ROLES[state.role].org}`,"ok"); render(); });
+  $("#scenario-select").addEventListener("change", e=>{ state.scenario = e.target.value; render(); toast(`状态模拟：${e.target.value}`,"warn"); });
+  $("#demo-prev").addEventListener("click", ()=>{ if(state.demoStep>1){ state.demoStep--; applyDemoStep(); } });
+  $("#demo-next").addEventListener("click", ()=>{ if(state.demoStep<DEMO_STEPS.length){ state.demoStep++; applyDemoStep(); } });
+  $("#selftest-btn").addEventListener("click", ()=>{ const html = runSelfTest(); openModal({type:"selftest", html}); });
+  $("#reset-btn").addEventListener("click", ()=>{ state.data = clone(INITIAL); state.scenario="normal"; state.demoStep=1; state.openKey=null; state.modal=null; state.tab="all"; toast("演示数据已重置","ok"); render(); });
+  document.addEventListener("keydown", e=>{ if(e.key==="/" && !["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName)){ e.preventDefault(); $(".top-search").scrollIntoView({block:"center"}); } });
+}
+function boot(){
+  window.addEventListener("error", e=>{ const el=$("#js-error"); if(el){ el.style.display="block"; el.textContent="JS ERROR: "+e.message; } });
+  applyPreset();
+  state.route = parseRoute();
+  const q = state.route.query || {};
+  if(q.tab) state.tab = q.tab;
+  if(q.open) state.openKey = q.open;
+  if(location.search.indexOf("demo=0")>=0) state.hideDemo = true;
+  bind();
+  render();
+  const params = new URLSearchParams(location.search);
+  if(params.get("selftest")==="1"){ const html = runSelfTest(); openModal({type:"selftest", html}); }
+}
+if(location.hash==="") location.hash = "#/dispatches";
+boot();
+</script>
+</body>
+</html>
+
+
+

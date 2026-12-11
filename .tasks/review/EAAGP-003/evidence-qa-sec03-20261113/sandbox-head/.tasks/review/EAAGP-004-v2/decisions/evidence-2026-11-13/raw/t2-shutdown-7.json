@@ -1,0 +1,218 @@
+{
+  "run": 7,
+  "sessionId": "t2.1794534833038",
+  "eventTypes": [
+    {
+      "at": 5283,
+      "method": "session.event",
+      "type": "permission/preset",
+      "dataKeys": [
+        "preset"
+      ]
+    },
+    {
+      "at": 5284,
+      "method": "session.event",
+      "type": "sandbox/mode",
+      "dataKeys": [
+        "mode"
+      ]
+    },
+    {
+      "at": 5284,
+      "method": "session.event",
+      "type": "approval/policy",
+      "dataKeys": [
+        "policy"
+      ]
+    },
+    {
+      "at": 5286,
+      "method": "session.event",
+      "type": "agent/inbox/spliced",
+      "dataKeys": [
+        "target",
+        "start",
+        "inserted"
+      ]
+    },
+    {
+      "at": 5287,
+      "method": "session.status",
+      "type": null,
+      "dataKeys": [
+        "sessionId",
+        "status"
+      ]
+    },
+    {
+      "at": 5287,
+      "method": "session.event",
+      "type": "turn/start",
+      "dataKeys": [
+        "turn"
+      ]
+    },
+    {
+      "at": 5288,
+      "method": "session.event",
+      "type": "agent/inbox/spliced",
+      "dataKeys": [
+        "target",
+        "start",
+        "removedCount",
+        "inserted"
+      ]
+    },
+    {
+      "at": 5347,
+      "method": "session.event",
+      "type": "step/start",
+      "dataKeys": [
+        "turn",
+        "step"
+      ]
+    },
+    {
+      "at": 5350,
+      "method": "session.event",
+      "type": "system/message",
+      "dataKeys": [
+        "turn",
+        "step",
+        "message"
+      ]
+    },
+    {
+      "at": 5352,
+      "method": "session.event",
+      "type": "user/message",
+      "dataKeys": [
+        "content",
+        "source",
+        "role",
+        "id"
+      ]
+    },
+    {
+      "at": 5353,
+      "method": "session.event",
+      "type": "user/message",
+      "dataKeys": [
+        "content",
+        "source",
+        "role",
+        "id"
+      ]
+    },
+    {
+      "at": 5353,
+      "method": "session.event",
+      "type": "user/message",
+      "dataKeys": [
+        "content",
+        "source",
+        "role",
+        "id"
+      ]
+    },
+    {
+      "at": 5354,
+      "method": "session.event",
+      "type": "user/message",
+      "dataKeys": [
+        "content",
+        "source",
+        "role",
+        "id"
+      ]
+    },
+    {
+      "at": 5354,
+      "method": "session.event",
+      "type": "user/message",
+      "dataKeys": [
+        "content",
+        "source",
+        "role",
+        "id"
+      ]
+    },
+    {
+      "at": 5359,
+      "method": "session.event",
+      "type": "request/header",
+      "dataKeys": [
+        "header",
+        "reason"
+      ]
+    },
+    {
+      "at": 5359,
+      "method": "session.event",
+      "type": "request/context",
+      "dataKeys": [
+        "provider",
+        "model",
+        "contextWindow"
+      ]
+    },
+    {
+      "at": 5361,
+      "method": "session.event",
+      "type": "session/title",
+      "dataKeys": [
+        "title",
+        "messageSeqs",
+        "source"
+      ]
+    },
+    {
+      "at": 6174,
+      "method": "session.event",
+      "type": "session-log-deepseek/delivery-accepted",
+      "dataKeys": [
+        "sessionId",
+        "sessionFormatVersion",
+        "throughSeq"
+      ]
+    },
+    {
+      "at": 7422,
+      "method": "session.event",
+      "type": "assistant/message",
+      "dataKeys": [
+        "turn",
+        "step",
+        "message",
+        "usage",
+        "stream"
+      ]
+    },
+    {
+      "at": 7423,
+      "method": "session.event",
+      "type": "tool/call",
+      "dataKeys": [
+        "turn",
+        "step",
+        "callId",
+        "name",
+        "arguments"
+      ]
+    }
+  ],
+  "toolSeenAt": 7423,
+  "shutdownSentAt": 7431,
+  "shutdownReplyAt": 7446,
+  "exitedAt": 7529,
+  "markerExists": false,
+  "exitCode": 0,
+  "stderrTail": "dsh: warning: 1 entry did not activate\norca-agent-hooks (@deepseek-ai/dsh-hooks-claude-code): failed to import: Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@deepseek-ai/dsh-hooks-claude-code' imported from C:\\Users\\刘国良\\.dsh\\profiles\\sdk\\\n    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:331:9)\n    at packageResolve (node:internal/modules/esm/resolve:797:25)\n    at moduleResolve (node:internal/modules/esm/resolve:886:18)\n    at defaultResolve (node:internal/modules/esm/resolve:1019:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:705:20)\n    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:725:38)\n    at nextStep (node:internal/modules/customization_hooks:189:26)\n    at resolve (file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/AppData/Local/Programs/DeepSeek%20Harness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js:43:20)\n    at nextStep (node:internal/modules/customization_hooks:189:26)\n    at resolveWithHooks (node:internal/modules/customization_hooks:418:10)\n[llm-deepseek-api-key] model listing from https://api.deepseek.com/models loaded 2 model(s), skipped 0 row(s)\n",
+  "promptReply": {
+    "messageId": "b15df882-0630-41ef-8e87-43c14405d73b"
+  },
+  "shutdownReply": {},
+  "exitSignal": null,
+  "elapsedAfterShutdownMs": 98
+}

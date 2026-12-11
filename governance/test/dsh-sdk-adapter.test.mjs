@@ -70,7 +70,7 @@ test('SDK adapter performs real deploy/activate/rollback and honest session cont
     await adapter.restoreCheckpoint('run.fake', checkpoint);
     await assert.rejects(adapter.restoreCheckpoint('run.fake', { ...checkpoint, contentDigest: 'sha256:bad' }), /does not match/);
     await adapter.resumeTask('run.fake', JSON.stringify(checkpoint));
-    await assert.rejects(adapter.pauseTask('run.fake'), /does not support pausing/);
+    await assert.rejects(adapter.pauseTask('run.fake'), /task pause is not supported/);
     await assert.rejects(adapter.cancelTask('run.fake'), /does not support cancelling/);
 
     await adapter.activate(artifacts[1], 'instance.test');
@@ -150,6 +150,6 @@ test('SDK adapter rejects digest mismatches before persisting artifacts', async 
 test('legacy headless entry uses the same real SDK contract', async () => {
   const adapter = createDshAdapter({ dshCli: 'unused' });
   assert.deepEqual(await adapter.validateArtifact({ id: 'ba.1', contentDigest: 'sha256:abc' }), { ok: true });
-  await assert.rejects(adapter.pauseTask('run.1'), /does not support pausing/);
+  await assert.rejects(adapter.pauseTask('run.1'), /task pause is not supported/);
   await assert.rejects(adapter.cancelTask('run.1'), /does not support cancelling/);
 });

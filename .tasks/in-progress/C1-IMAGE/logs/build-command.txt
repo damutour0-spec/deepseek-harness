@@ -1,0 +1,6 @@
+﻿BUILD_START_UTC=2026-12-03T14:40:49.0946681Z
+PLATFORM=linux/amd64
+TAG=eaagp-governance:c1-56a231b
+CONTEXT=C:\Users\刘国良\AppData\Local\Temp\eaagp-c1-candidate-56a231b\governance
+BUILD_EXIT=0
+BUILD_END_UTC=2026-12-03T14:40:49.8817949Z

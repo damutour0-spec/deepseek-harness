@@ -1,0 +1,60 @@
+497:NUMSTAT bak-cancelscope->current: 12	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md.bak-20261113-cancelscope" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\task-order.md"
+498:
+499:===== PREFIX CHECK: task-order bak-cancelscope->current =====
+500:  older size=19016 sha=FC4A0C5DA14E605258A522CCF18B2B96E1F2FED82566873221F6A393B4830D3D
+501:  newer size=21106 sha=F566CB314EE25ADE2C0659FA6CA164462B6B63BD0282071456BFFCE1602D6F8A
+502:  RESULT: STRICT APPEND
+503:  suffix bytes=2090
+504:  added 12 lines L165-L176
+505:    +L165 [LF] 
+506:    +L166 [LF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+507:    +L167 [LF] 
+508:    +L168 [LF] > 只追加，不改上文：第 149–164 行的「SEC-01 对齐注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 154 行「`CANCELLED` 只适用于 SP3 强杀路径」的表述**：那句话把范围写小了，上一条更正注的其余内容不变，`./human-decision-checklist.md` 末尾已同步追加同名更正注。
+509:    +L169 [LF] 
+510:    +L170 [LF] 1. **`CANCELLED` 覆盖两条路径**：
+511:    +L171 [LF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+512:    +L172 [LF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+513:    +L173 [LF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+514:    +L174 [LF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+515:    +L175 [LF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+516:    +L176 [LF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+517:
+518:----- task-order current from 140 L140-176 total=176 -----
+519:  L140 [LF]    - 003 内冲突位置：`./human-decision-checklist.md` 第 82 行「`SP0`≤1s／`SP1`≤工具 timeout（默认 30s）／`SP2`≤5s＋executor／`SP3`」，以及 `./architecture-design-package.md` 第 117 行的 `SP0`～`SP3`。两处与 H-12 的 DSH 映射语义不一致（QA 已记录，见 `./qa-t4-cgate.md` 第 78 行）。TaskRun 取消以 H-12 映射为准。
+520:  L141 [LF] 3. **一期终止状态仍为 `CANCELLED`**：SP3 强杀后一期沿用 `CANCELLED`，不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，二期再评估。
+521:  L142 [LF]    - 来源：`decision-log-2026-11-13.md` 第 144–148 行（§6「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）。
+522:  L143 [LF]    - 出入：`h12-h13-execution-and-review-gate.md` 第 38 行原文仍写「超过宽限……自动升级 SP3，并记 `TERMINATED_UNCERTAIN`」，已被上述 §6 决定覆盖。003 内冲突位置：`./human-decision-checklist.md` 第 80、81、83 行（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`），以及 `./architecture-design-package.md` 第 117 行的 `TERMINATED_PARTIAL`（QA 记录见 `./qa-t4-cgate.md` 第 79 行）。一期 TaskRun 终止状态按 `CANCELLED` 对齐。
+523:  L144 [LF] 
+524:  L145 [LF] ### 4. 状态说明
+525:  L146 [LF] 
+526:  L147 [LF] - D-18 已由 Human 于 2026-11-13 15:34（UTC+8）CONFIRMED（`decision-log-2026-11-13.md` 第 239–247 行）。同一文件第 221 行标题和第 229 行状态仍保留「PROPOSED」字样；`tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md` 第 4 行（SEC 复核「未进行」）、第 5 行和第 49 行状态仍为 PROPOSED。以上均未改动，留给 Manager 处理。
+527:  L148 [LF] - QA 在 `./qa-t4-cgate.md` 第 121 行建议把对齐注加在 `human-decision-checklist.md`（第 80–83、173 行）和 `permission-matrix.md`（第 238 行）等处。本次按 SEC-01 任务只在本文件追加，上述位置在第 3 节逐条列出；是否在原位再加引用注，由 Manager 决定。
+528:  L149 [LF] 
+529:  L150 [LF] ## SEC-01 对齐注更正（2026-11-13）
+530:  L151 [LF] 
+531:  L152 [LF] > 只追加，不改上文：第 141、143 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正本文件「SEC-01 对齐注」第 3 节第 3 条（第 141–143 行）的适用范围，与 `./human-decision-checklist.md` 末尾「SEC-01 引用注更正（2026-11-13）」口径一致。
+532:  L153 [LF] 
+533:  L154 [LF] 1. **`CANCELLED` 只适用于 SP3 强杀路径**：第 141 行标题「一期终止状态仍为 `CANCELLED`」和第 143 行末句「一期 TaskRun 终止状态按 `CANCELLED` 对齐」把范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀后的终止码：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+534:  L155 [LF] 2. **TERMINATED 终止链以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+535:  L156 [LF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+536:  L157 [LF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+537:  L158 [LF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+538:  L159 [LF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+539:  L160 [LF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+540:  L161 [LF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+541:  L162 [LF] 
+542:  L163 [LF]    因此，第 143 行列出的 `./human-decision-checklist.md` 第 80、81、83 行（`OFFLINE_HALTED→TERMINATED`、`TERMINATED_UNCERTAIN`、`TERMINATED_PARTIAL`）和 `./architecture-design-package.md` 第 117 行的 `TERMINATED_PARTIAL`，都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+543:  L164 [LF] 3. **其余不变**：第 141 行关于 SP3 强杀沿用 `CANCELLED` 的决定本身，第 142 行的来源，以及第 2 条（SP 分级按 H-12 SP1→SP2→SP3 映射），都维持原样。
+544:  L165 [LF] 
+545:  L166 [LF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+546:  L167 [LF] 
+547:  L168 [LF] > 只追加，不改上文：第 149–164 行的「SEC-01 对齐注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 154 行「`CANCELLED` 只适用于 SP3 强杀路径」的表述**：那句话把范围写小了，上一条更正注的其余内容不变，`./human-decision-checklist.md` 末尾已同步追加同名更正注。
+548:  L169 [LF] 
+549:  L170 [LF] 1. **`CANCELLED` 覆盖两条路径**：
+550:  L171 [LF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+551:  L172 [LF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+552:  L173 [LF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+553:  L174 [LF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+554:  L175 [LF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+555:  L176 [LF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+556:

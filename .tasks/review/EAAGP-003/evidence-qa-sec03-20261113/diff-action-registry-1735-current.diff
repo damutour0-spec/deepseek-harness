@@ -1,0 +1,23 @@
+diff --git "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735" "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"
+index d518c49..7089b19 100644
+--- "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1735"	
++++ "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json"	
+@@ -104,17 +104,17 @@
+     {"action":"sec.auditraw.read","domain":"sec","resource":"AuditRaw","risk":"R3","aliases":["audit.raw.read","sec.audit.raw.read"],"status":"active"},
+     {"action":"sec.audit.export","domain":"sec","resource":"ExportJob","risk":"R3","aliases":["audit.export"],"status":"active"},
+     {"action":"sec.audit.verify","domain":"sec","resource":"AuditCheckpoint","risk":"R2","aliases":["audit.integrity.verify"],"status":"active"},
+     {"action":"sec.secretref.read","domain":"sec","resource":"SecretRef","risk":"R1","aliases":["secret.reference.read","sec.secret.ref.read"],"status":"active"},
+     {"action":"sec.secret.resolve","domain":"sec","resource":"SecretRef","risk":"R3","aliases":["secret.resolve"],"status":"active"},
+     {"action":"sec.secret.rotate","domain":"sec","resource":"SecretRef","risk":"R3","aliases":["secret.rotate"],"status":"active"},
+     {"action":"sec.egress.invoke","domain":"sec","resource":"Egress","risk":"R3","aliases":["egress.invoke","gateway.egress"],"status":"active"},
+     {"action":"sec.egress.manage","domain":"sec","resource":"EgressPolicy","risk":"R3","aliases":["egress.policy.manage"],"status":"active"},
+-    {"action":"sec.gatewayrules.manage","domain":"sec","resource":"GatewayRule","risk":"R3","aliases":[],"status":"active","owner":"SEC"},
++    {"action":"sec.gatewayrules.manage","domain":"sec","resource":"GatewayRule","risk":"R3","aliases":["gateway.rules.write"],"status":"active","owner":"SEC"},
+     {"action":"sec.resourcerevocation.approve","domain":"sec","resource":"ResourceRevocation","risk":"R3","aliases":["sec.resource.revoke.approve"],"status":"active","owner":"SEC"},
+     {"action":"sec.resourcerevocation.breakglass","domain":"sec","resource":"ResourceRevocation","risk":"R3","aliases":["sec.resource.revoke.breakglass"],"status":"active","owner":"SEC"},
+     {"action":"sec.resourcerevocation.review","domain":"sec","resource":"ResourceRevocation","risk":"R2","aliases":["sec.resource.revoke.post_review"],"status":"active","owner":"SEC"},
+     {"action":"sec.resourcerevocation.read","domain":"sec","resource":"ResourceRevocation","risk":"R1","aliases":["sec.resource.revoke.read"],"status":"active","owner":"SEC"},
+     {"action":"sec.securityincident.create","domain":"sec","resource":"SecurityIncident","risk":"R2","aliases":["sec.security_incident.create"],"status":"active","owner":"SEC"},
+ 
+     {"action":"mkt.catalog.read","domain":"mkt","resource":"Catalog","risk":"R1","aliases":["market.catalog.read"],"status":"active"},
+     {"action":"mkt.package.read","domain":"mkt","resource":"MarketplacePackage","risk":"R1","aliases":["market.package.read"],"status":"deprecated"},

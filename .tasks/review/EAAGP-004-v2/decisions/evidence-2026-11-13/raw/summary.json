@@ -1,0 +1,260 @@
+{
+  "generatedAt": "2026-11-13T01:58:05.801Z",
+  "environment": {
+    "os": "Windows 11 Pro 10.0.26200",
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700F (12C/20T)",
+    "ramGB": 31.8,
+    "dsh": "0.2.2-rc.1",
+    "runtimeNode": "24.21.0 (bundled)",
+    "shell": "PowerShell 5.1.26100.9711",
+    "note": "DSH SDK profile over stdio JSON-RPC; telemetry disabled; model deepseek-official/deepseek-chat"
+  },
+  "t1": {
+    "cold": {
+      "initMs": 2325,
+      "rssMB": 281.2,
+      "peakMB": 288.5,
+      "privateMB": 215.2
+    },
+    "warmConcurrent8": [
+      {
+        "pid": 31360,
+        "initMs": 2734,
+        "wsMB": 281.8,
+        "peakMB": 289.3
+      },
+      {
+        "pid": 48524,
+        "initMs": 2714,
+        "wsMB": 282.1,
+        "peakMB": 289.4
+      },
+      {
+        "pid": 55712,
+        "initMs": 2708,
+        "wsMB": 282.1,
+        "peakMB": 289.5
+      },
+      {
+        "pid": 50500,
+        "initMs": 2706,
+        "wsMB": 281.7,
+        "peakMB": 289
+      },
+      {
+        "pid": 44748,
+        "initMs": 3003,
+        "wsMB": 278.5,
+        "peakMB": 285.8
+      },
+      {
+        "pid": 52836,
+        "initMs": 2694,
+        "wsMB": 282,
+        "peakMB": 289.4
+      },
+      {
+        "pid": 51624,
+        "initMs": 2770,
+        "wsMB": 278.9,
+        "peakMB": 286.2
+      },
+      {
+        "pid": 53680,
+        "initMs": 2695,
+        "wsMB": 280.7,
+        "peakMB": 288.2
+      }
+    ],
+    "warmSequential5": [
+      2332,
+      2202,
+      2317,
+      2365,
+      2443
+    ],
+    "warmCombined": {
+      "n": 13,
+      "p50": 2695,
+      "p95": 3003,
+      "min": 2202,
+      "max": 3003
+    },
+    "memory": {
+      "avgRssMB": 281,
+      "maxRssMB": 282.1,
+      "avgPeakMB": 288.4,
+      "maxPeakMB": 289.5,
+      "avgPrivateMB": 214.4,
+      "eightProcessTotalMB": 2248
+    }
+  },
+  "t2": [
+    {
+      "run": 4,
+      "toolSeenMs": 4867,
+      "shutdownSentMs": 4961,
+      "replyMs": 139,
+      "exitMs": 187,
+      "exitCode": 0,
+      "markerExists": false
+    },
+    {
+      "run": 5,
+      "toolSeenMs": 12310,
+      "shutdownSentMs": 12410,
+      "replyMs": 157,
+      "exitMs": 208,
+      "exitCode": 0,
+      "markerExists": false
+    },
+    {
+      "run": 6,
+      "toolSeenMs": 5557,
+      "shutdownSentMs": 5656,
+      "replyMs": 130,
+      "exitMs": 191,
+      "exitCode": 0,
+      "markerExists": false
+    },
+    {
+      "run": 7,
+      "toolSeenMs": 7423,
+      "shutdownSentMs": 7431,
+      "replyMs": 15,
+      "exitMs": 98,
+      "exitCode": 0,
+      "markerExists": false
+    }
+  ],
+  "t3": [
+    {
+      "run": 5,
+      "mode": "launcher",
+      "cmdPid": 48932,
+      "runtimePid": 2996,
+      "beforeRuntime": true,
+      "beforeTree": [
+        "child:34404=true",
+        "grand:58596=true"
+      ],
+      "afterRuntime": false,
+      "afterTree": [
+        "child:34404=false",
+        "grand:58596=false"
+      ],
+      "orphanPids": [],
+      "portBefore": true,
+      "portAfter": false,
+      "kill": "Stop-Process launcher cmd pid"
+    },
+    {
+      "run": 6,
+      "mode": "runtime",
+      "cmdPid": 59180,
+      "runtimePid": 45308,
+      "beforeRuntime": true,
+      "beforeTree": [
+        "child:14320=true",
+        "grand:58472=true"
+      ],
+      "afterRuntime": false,
+      "afterTree": [
+        "child:14320=false",
+        "grand:58472=false"
+      ],
+      "orphanPids": [],
+      "portBefore": true,
+      "portAfter": false,
+      "kill": "Stop-Process DSH runtime pid"
+    },
+    {
+      "run": 7,
+      "mode": "tree",
+      "cmdPid": 54812,
+      "runtimePid": 54460,
+      "beforeRuntime": true,
+      "beforeTree": [
+        "child:38184=true",
+        "grand:57564=true"
+      ],
+      "afterRuntime": false,
+      "afterTree": [
+        "child:38184=false",
+        "grand:57564=false"
+      ],
+      "orphanPids": [],
+      "portBefore": true,
+      "portAfter": false,
+      "kill": "taskkill /T /F launcher pid"
+    }
+  ],
+  "t4": [
+    {
+      "run": "44275",
+      "firstGuardMs": 1794534651843,
+      "flagWrittenMs": 1794534652763,
+      "firstStoppedMs": 1794534658147,
+      "stopLatencyMs": 5384,
+      "allowedAfterFlag": 0,
+      "steps": [
+        {
+          "step": 1,
+          "exists": true
+        },
+        {
+          "step": 2,
+          "exists": false
+        },
+        {
+          "step": 3,
+          "exists": false
+        }
+      ]
+    },
+    {
+      "run": "23561",
+      "firstGuardMs": 1794534727165,
+      "flagWrittenMs": 1794534728013,
+      "firstStoppedMs": 1794534735653,
+      "stopLatencyMs": 7640,
+      "allowedAfterFlag": 0,
+      "steps": [
+        {
+          "step": 1,
+          "exists": true
+        },
+        {
+          "step": 2,
+          "exists": false
+        },
+        {
+          "step": 3,
+          "exists": false
+        }
+      ]
+    },
+    {
+      "run": "45570",
+      "firstGuardMs": 1794534749676,
+      "flagWrittenMs": 1794534750564,
+      "firstStoppedMs": 1794534756445,
+      "stopLatencyMs": 5881,
+      "allowedAfterFlag": 0,
+      "steps": [
+        {
+          "step": 1,
+          "exists": true
+        },
+        {
+          "step": 2,
+          "exists": false
+        },
+        {
+          "step": 3,
+          "exists": false
+        }
+      ]
+    }
+  ]
+}

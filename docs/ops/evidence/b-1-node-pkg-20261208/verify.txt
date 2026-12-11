@@ -1,0 +1,16 @@
+  [PASS] archive-readable: 74 entries, sha256=da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb
+  [PASS] no-duplicate-entries: 74 unique entries
+  [PASS] manifest-present: schemaVersion=eaagp.node-pkg-manifest/v1 version=1.0.0-p1-25-b1
+  [PASS] manifest-schema: eaagp.node-pkg-manifest/v1
+  [PASS] manifest-file-count: 72 files
+  [PASS] install-present: INSTALL.txt present
+  [PASS] no-extra-entries: archive contains exactly the manifest payload
+  [PASS] payload-present: 72 payload files present
+  [PASS] payload-digest: 72 files match size+sha256
+  [PASS] manifest-payload-digest: sha256:8e97ac33eddc0bec8903765cc91ec15de906288127b7cbfc0aa5cc1b1611d385
+  [PASS] deterministic-archive: fixed 1980-01-01 timestamp, no extra fields
+  [PASS] no-credential-files: no .jwt/.pem/.key/.p12/.env/backup entries
+  [PASS] no-secret-content: 74 entries scanned, 0 findings
+  [PASS] sibling-manifest: archive sha256/size match eaagp-node-pkg-1.0.0-p1-25-b1.manifest.json
+  [PASS] sibling-manifest-payload: file list matches embedded manifest
+verify-node-pkg: PASS

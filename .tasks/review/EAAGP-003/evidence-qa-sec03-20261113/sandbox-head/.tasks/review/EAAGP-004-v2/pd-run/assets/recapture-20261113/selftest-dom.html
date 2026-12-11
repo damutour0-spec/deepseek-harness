@@ -1,0 +1,1991 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440, initial-scale=1">
+<title>EAAGP RUN 鍘熷瀷鑷 路 24/24 PASS</title>
+<style>
+:root{
+  --navy:#12141f; --ink:#181818; --paper:#ffffff; --off:#f4f4f4; --canvas:#f7f8f7;
+  --line:#dfe2e5; --line2:#c9cdd2; --muted:#68707c; --subtle:#8a919b;
+  --accent:#0f766e; --cyan:#22d3ee; --green:#047857; --amber:#b45309; --red:#b91c1c; --blue:#1d4ed8;
+  --mono:"JetBrains Mono","SFMono-Regular",Consolas,"Microsoft YaHei",monospace;
+  --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:13px/1.5 var(--sans);color:var(--ink);background:var(--canvas);overflow:hidden}
+button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit}
+button:disabled{cursor:not-allowed;opacity:.42}
+select,input{font:inherit}
+h1,h2,h3,h4,p{margin:0}
+code,.mono{font-family:var(--mono)}
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-thumb{background:#c2c7cd;border-radius:6px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ============ shell ============ */
+.app-shell{height:100vh;display:flex;min-width:1180px;background:var(--canvas)}
+.global-sidebar{width:224px;flex:0 0 224px;height:100vh;background:var(--navy);color:#d9dce5;display:flex;flex-direction:column}
+.brand{height:64px;padding:0 18px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #292c38}
+.brand-mark{width:32px;height:32px;display:grid;place-items:center;border:1px solid #535867;color:var(--cyan);font:600 13px var(--mono)}
+.brand strong{display:block;color:#fff;font-size:14px;letter-spacing:.02em}
+.brand small{display:block;color:#858b9a;font:8.5px var(--mono);letter-spacing:.09em;margin-top:2px}
+.site-selector{margin:14px 12px 10px;padding:9px 10px;border:1px solid #303441;display:flex;align-items:center;gap:9px}
+.site-selector strong{display:block;color:#f4f5f8;font-size:11.5px;font-weight:550}
+.site-selector small{display:block;color:#898f9e;font-size:9.5px;margin-top:1px}
+.site-indicator{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+.global-nav{display:flex;flex-direction:column;padding:6px 10px;gap:1px}
+.global-nav button{height:36px;padding:0 11px;color:#aeb3c0;display:flex;align-items:center;gap:10px;text-align:left;border-radius:3px;font-size:12px}
+.global-nav button span{flex:1}
+.global-nav button:hover{background:#1c202d;color:#fff}
+.global-nav button.is-active{background:#252a37;color:#fff;box-shadow:inset 2px 0 0 var(--cyan)}
+.sidebar-bottom{margin-top:auto;padding:11px 12px;border-top:1px solid #292c38}
+.sidebar-bottom>button{width:100%;color:#979dab;display:flex;gap:9px;align-items:center;padding:7px 9px;text-align:left;font-size:11px}
+.sidebar-bottom>button:hover{color:#fff}
+.signed-user{margin-top:8px;padding:10px 6px 2px;border-top:1px solid #292c38;display:flex;align-items:center;gap:9px}
+.signed-user>span{width:27px;height:27px;display:grid;place-items:center;background:#343947;color:#fff;border-radius:50%;font-size:11px}
+.signed-user strong{display:block;color:#e8eaf0;font-size:11px}
+.signed-user small{display:block;color:#858b9a;font-size:9px}
+
+.app-main{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh}
+.topbar{height:52px;flex:0 0 52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 18px}
+.topbar-context{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:11px;white-space:nowrap}
+.topbar-context code{color:var(--subtle);font-size:9px;border:1px solid var(--line);padding:1px 5px;border-radius:2px}
+.demo-chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border:1px solid #eadfbf;background:#fffaf0;color:#8a6412;font:9px var(--mono);letter-spacing:.04em}
+.topbar-search{flex:1;max-width:330px;height:30px;display:flex;align-items:center;gap:7px;border:1px solid var(--line2);background:#fff;padding:0 9px;color:var(--subtle);font-size:10px;margin-left:auto}
+.topbar-search input{flex:1;border:0;outline:0;font-size:10.5px;color:var(--ink);background:transparent}
+.topbar-search kbd{font:9px var(--mono);color:var(--subtle);border:1px solid var(--line);padding:0 4px}
+.topbar-actions{display:flex;align-items:center;gap:10px}
+.sync-state{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:9.5px;white-space:nowrap}
+.sync-state i{width:6px;height:6px;border-radius:50%;background:#34d399}
+.identity{display:flex;align-items:center;gap:8px;padding-left:11px;border-left:1px solid var(--line);font-size:10px;color:var(--muted);white-space:nowrap}
+.identity b{color:var(--ink);font-weight:600}
+
+.workspace-body{flex:1;min-height:0;display:flex}
+.workspace-nav{width:184px;flex:0 0 184px;background:#f8f9f8;border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:auto}
+.workspace-nav__title{padding:18px 16px 12px;display:flex;flex-direction:column;gap:3px}
+.workspace-nav__title span{font-size:13px;font-weight:650}
+.workspace-nav__title small{color:var(--subtle);font:8.5px var(--mono);letter-spacing:.1em}
+.workspace-nav nav{padding:0 9px;display:flex;flex-direction:column;gap:1px}
+.workspace-nav nav button{height:34px;color:#555e6a;display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;border-radius:3px;font-size:11px}
+.workspace-nav nav button span{flex:1}
+.workspace-nav nav button em{min-width:15px;height:15px;display:grid;place-items:center;border:1px solid var(--line2);color:var(--subtle);font:normal 8.5px var(--mono);border-radius:2px}
+.workspace-nav nav button:hover{background:#eef0ef;color:var(--ink)}
+.workspace-nav nav button.is-active{background:#e4e9e7;color:#0d5f59;font-weight:600}
+.workspace-nav__section{margin:14px 14px 0;padding-top:12px;border-top:1px solid var(--line)}
+.workspace-nav__section>span{display:block;color:var(--subtle);font-size:9px;margin:0 4px 6px}
+.workspace-nav__section button{width:100%;display:flex;align-items:center;gap:7px;padding:6px 4px;color:var(--muted);text-align:left;font-size:10px}
+.workspace-nav__section button:hover{color:var(--accent)}
+.workspace-nav__health{margin:auto 12px 13px;padding-top:12px;border-top:1px solid var(--line)}
+.workspace-nav__health div{display:flex;justify-content:space-between;color:var(--muted);font-size:9.5px}
+.workspace-nav__health strong{color:var(--accent);font:600 10px var(--mono)}
+.workspace-nav__health p{color:var(--subtle);font-size:9px;margin-top:4px;line-height:1.5}
+.main-stage{flex:1;min-width:0;min-height:0;overflow:auto}
+.view-content{padding:18px 22px 34px;max-width:1280px}
+
+/* ============ common ============ */
+.page-head{display:flex;justify-content:space-between;gap:18px;margin-bottom:15px}
+.breadcrumb{display:flex;align-items:center;gap:4px;color:var(--subtle);font-size:9.5px;margin-bottom:7px}
+.breadcrumb button{color:var(--subtle);font-size:9.5px;padding:0}
+.breadcrumb button:hover{color:var(--accent)}
+.eyebrow{display:block;color:var(--subtle);font:8.5px var(--mono);letter-spacing:.1em;margin-bottom:5px}
+.page-head h1{font-size:21px;line-height:1.22;letter-spacing:-.02em;font-weight:650}
+.page-head p{color:var(--muted);font-size:10.5px;line-height:1.6;margin-top:6px;max-width:700px}
+.head-actions{display:flex;gap:7px;align-items:flex-start;padding-top:15px;flex-wrap:wrap;justify-content:flex-end}
+.btn{min-height:30px;padding:0 11px;border:1px solid transparent;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:10.5px;font-weight:550;white-space:nowrap}
+.btn--primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+.btn--primary:hover{background:#272b3a}
+.btn--secondary{background:#fff;color:#353c46;border-color:var(--line2)}
+.btn--secondary:hover{background:var(--off)}
+.btn--danger{background:#fff;color:#a32626;border-color:#e0b4b4}
+.btn--danger:hover{background:#fdf3f3}
+.btn--danger-solid{background:#a32626;color:#fff;border-color:#a32626}
+.btn--text{color:var(--accent);padding:0 4px;min-height:24px}
+.btn--small{min-height:26px;padding:0 8px;font-size:9.5px}
+.btn--full{width:100%}
+.metrics{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--line);background:#fff;margin-bottom:13px}
+.metrics>div{padding:10px 12px;border-right:1px solid var(--line)}
+.metrics>div:last-child{border-right:0}
+.metrics span{display:block;color:var(--muted);font-size:9.5px}
+.metrics strong{display:block;font:600 21px var(--mono);color:var(--navy);line-height:1.15;margin-top:1px}
+.metrics small{display:block;color:var(--subtle);font-size:8.5px;margin-top:1px}
+.metrics .is-alert strong{color:var(--amber)}
+.metrics .is-danger strong{color:var(--red)}
+.notice{display:flex;gap:8px;align-items:flex-start;padding:8px 11px;border:1px solid;border-radius:2px;font-size:10px;line-height:1.6;margin-bottom:12px}
+.notice b{font-weight:650}
+.notice--warn{border-color:#eadfbf;background:#fffaf0;color:#76591d}
+.notice--danger{border-color:#f0c3c3;background:#fef3f2;color:#8f1d1d}
+.notice--info{border-color:#c9d8ea;background:#f3f7fc;color:#274f7a}
+.notice--ok{border-color:#bfe3d2;background:#effaf4;color:#145c44}
+.notice .ico{flex:0 0 auto;font:600 11px var(--mono);margin-top:0}
+.notice code{font:9px var(--mono);background:rgba(0,0,0,.04);padding:0 3px}
+.tabs{display:flex;gap:1px;border-bottom:1px solid var(--line);margin-bottom:11px}
+.tabs button{height:33px;padding:0 12px;border-bottom:2px solid transparent;color:var(--muted);font-size:10.5px;display:flex;align-items:center;gap:5px}
+.tabs button:hover{color:var(--ink)}
+.tabs button.is-active{color:var(--ink);border-bottom-color:var(--accent);font-weight:650}
+.tabs em{font:normal 8.5px var(--mono);color:var(--subtle);border:1px solid var(--line);padding:0 4px;border-radius:2px}
+.tabs .tabs-note{margin-left:auto;color:var(--subtle);font-size:9px;display:flex;align-items:center}
+.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:9px}
+.filters select,.filters input{height:28px;border:1px solid var(--line2);background:#fff;border-radius:2px;padding:0 7px;font-size:10px;color:#3e454e}
+.filters .search{min-width:190px;flex:1;max-width:280px}
+.filters .spacer{flex:1}
+.chips{display:flex;gap:5px;align-items:center;color:var(--subtle);font-size:9px;margin:-3px 0 9px}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line2);background:#fff;padding:1px 6px;border-radius:2px;font-size:9px;color:var(--muted)}
+.panel{background:#fff;border:1px solid var(--line)}
+.table-wrap{overflow-x:auto}
+table.data{width:100%;border-collapse:collapse;text-align:left}
+table.data th{height:32px;background:#f6f7f7;border-bottom:1px solid var(--line);padding:0 8px;color:#6d7580;font-size:8.5px;font-weight:600;white-space:nowrap}
+table.data td{padding:8px;border-bottom:1px solid #eceeef;font-size:9.5px;color:#3e454e;vertical-align:middle}
+table.data tbody tr{cursor:pointer;transition:background .1s}
+table.data tbody tr:hover{background:#f7f9f8}
+table.data tbody tr.is-quiet{cursor:default}
+table.data tbody tr:last-child td{border-bottom:0}
+table.data td .mono{font-size:9px}
+.table-foot{display:flex;justify-content:space-between;align-items:center;padding:8px 11px;border-top:1px solid var(--line);color:var(--subtle);font-size:9px;background:#fff}
+.row-title{display:flex;flex-direction:column;gap:1px}
+.row-title strong{font-size:10px;font-weight:600;color:var(--ink)}
+.row-title code{color:var(--muted);font-size:8.5px}
+.row-sub{display:block;color:var(--subtle);font-size:8.5px;margin-top:1px}
+.actions{display:flex;gap:2px;align-items:center;flex-wrap:wrap}
+.link{color:var(--accent);font-size:9.5px;padding:0}
+.link:hover{text-decoration:underline}
+.muted{color:var(--muted)}
+.subtle{color:var(--subtle)}
+.mono-sm{font:9px var(--mono)}
+.nowrap{white-space:nowrap}
+
+/* ============ pills / tags / bars ============ */
+.pill{display:inline-flex;align-items:center;gap:5px;min-height:19px;padding:1px 7px;border:1px solid;border-radius:2px;font-size:9px;font-weight:600;white-space:nowrap;line-height:1.35}
+.pill i{width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.pill--run{color:#1d4ed8;border-color:#bfd3f5;background:#eef4ff}
+.pill--ok{color:#047857;border-color:#bfe3d2;background:#effaf4}
+.pill--warn{color:#a16207;border-color:#ecd9a4;background:#fffaf0}
+.pill--danger{color:#b91c1c;border-color:#f0c3c3;background:#fef3f2}
+.pill--neutral{color:#5d6670;border-color:#d7dbe0;background:#f7f8f8}
+.pill--info{color:#0f766e;border-color:#b9dcd8;background:#eff7f6}
+.tag{display:inline-block;font-size:8.5px;padding:0 5px;border-radius:2px;border:1px solid;white-space:nowrap}
+.tag--high{color:#b91c1c;border-color:#f0c3c3;background:#fef3f2}
+.tag--mid{color:#a16207;border-color:#ecd9a4;background:#fffaf0}
+.tag--low{color:#5d6670;border-color:#d7dbe0;background:#f7f8f8}
+.tag--mode{color:#274f7a;border-color:#c9d8ea;background:#f3f7fc;font-family:var(--mono);font-size:8px}
+.bar{height:5px;background:#edf0ef;border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar--warn i{background:#d9a12b}
+.bar--danger i{background:#d65b5b}
+.bar--muted i{background:#aab6b1}
+.bar-label{display:flex;justify-content:space-between;gap:6px;font:8.5px var(--mono);color:var(--subtle);margin-top:2px}
+
+/* ============ detail ============ */
+.detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:13px;align-items:start}
+.detail-main{min-width:0;display:flex;flex-direction:column;gap:12px}
+.rail{display:flex;flex-direction:column;gap:11px;min-width:0}
+.card{background:#fff;border:1px solid var(--line)}
+.card-head{padding:8px 11px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card-head h3{margin:0;font-size:11px;font-weight:650}
+.card-head .eyebrow{margin:0}
+.card-body{padding:10px 11px}
+.card-body>.hint{color:var(--subtle);font-size:9px;line-height:1.55;margin-top:7px}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:9.5px;border-bottom:1px dotted #eef0f1}
+.kv:last-child{border-bottom:0}
+.kv dt{color:var(--muted);flex:0 0 auto}
+.kv dd{margin:0;text-align:right;color:#2f353d;font-family:var(--mono);font-size:8.8px;overflow-wrap:anywhere;min-width:0}
+.kv dd.plain{font-family:var(--sans);font-size:9.5px}
+.section{padding:11px 12px;border-top:1px solid var(--line)}
+.section:first-child{border-top:0}
+.section h4{font-size:10.5px;margin-bottom:7px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.section h4 code{font:8.5px var(--mono);color:var(--subtle)}
+.timeline{display:flex;align-items:flex-start}
+.step{flex:1;position:relative;padding-right:8px;min-width:0}
+.step::before{content:"";position:absolute;left:13px;right:0;top:7px;height:1px;background:var(--line2)}
+.step:last-child::before{display:none}
+.step .dot{width:15px;height:15px;border-radius:50%;border:1px solid var(--line2);background:#fff;display:grid;place-items:center;font:8px var(--mono);position:relative;z-index:1;color:var(--subtle)}
+.step.done .dot{background:#e7f5ee;border-color:#7cc3a1;color:#047857}
+.step.now .dot{background:#fff7e6;border-color:#e0b356;color:#a16207;font-weight:700}
+.step.err .dot{background:#fdecec;border-color:#e2a1a1;color:#b91c1c}
+.step strong{display:block;font-size:9.5px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step small{display:block;color:var(--subtle);font:8px var(--mono);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vtimeline{display:flex;flex-direction:column}
+.vtimeline .vrow{display:flex;gap:9px;position:relative;padding-bottom:11px}
+.vtimeline .vrow:last-child{padding-bottom:0}
+.vtimeline .vrow::before{content:"";position:absolute;left:6px;top:14px;bottom:0;width:1px;background:var(--line)}
+.vtimeline .vrow:last-child::before{display:none}
+.vdot{width:13px;height:13px;flex:0 0 13px;border-radius:50%;border:1px solid var(--line2);background:#fff;display:grid;place-items:center;font:7px var(--mono);color:var(--subtle);margin-top:1px;position:relative;z-index:1}
+.vrow.done .vdot{background:#e7f5ee;border-color:#7cc3a1;color:#047857}
+.vrow.now .vdot{background:#fff7e6;border-color:#e0b356;color:#a16207;font-weight:700}
+.vrow.err .vdot{background:#fdecec;border-color:#e2a1a1;color:#b91c1c}
+.vbody{min-width:0;flex:1}
+.vbody strong{display:block;font-size:10px}
+.vbody small{display:block;color:var(--subtle);font:8.5px var(--mono);margin-top:1px}
+.vbody p{color:var(--muted);font-size:9px;margin-top:2px;line-height:1.5}
+.progress-row{display:flex;align-items:center;gap:9px}
+.progress-row .bar{flex:1}
+.progress-row b{font:600 10px var(--mono);color:var(--ink);white-space:nowrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.mini-card{border:1px solid var(--line);padding:8px 9px;background:#fcfdfc}
+.mini-card span{display:block;color:var(--subtle);font-size:8.5px}
+.mini-card strong{display:block;font-size:10.5px;margin-top:2px}
+.mini-card code{display:block;color:var(--muted);font:8px var(--mono);margin-top:2px;overflow-wrap:anywhere}
+.hint{color:var(--subtle);font-size:9px;line-height:1.6}
+.hint b{color:var(--muted)}
+.list-plain{display:flex;flex-direction:column;gap:6px}
+.list-plain .li{display:flex;gap:7px;font-size:9.5px;color:#3e454e}
+.list-plain .li i{color:var(--subtle);font-style:normal;font-family:var(--mono);font-size:8.5px;margin-top:1px}
+.risk-list .li i{color:var(--red)}
+.kbd{font:8.5px var(--mono);border:1px solid var(--line2);border-bottom-width:2px;border-radius:2px;padding:0 4px;color:var(--muted);background:#fff}
+
+/* ============ state boxes / skeleton ============ */
+.state-box{padding:44px 22px;text-align:center;background:#fff;border:1px solid var(--line);color:var(--muted)}
+.state-box .state-ico{font:600 20px var(--mono);color:var(--subtle);letter-spacing:.05em}
+.state-box h3{margin:8px 0 5px;color:var(--ink);font-size:13px}
+.state-box p{margin:0 auto 13px;max-width:520px;font-size:10px;line-height:1.7}
+.state-box .req{font:9px var(--mono);color:var(--subtle);border:1px solid var(--line);display:inline-block;padding:1px 6px;margin-bottom:12px}
+.state-box .state-actions{display:flex;gap:7px;justify-content:center}
+.sk{background:linear-gradient(90deg,#eef0ef 25%,#f6f7f6 37%,#eef0ef 63%);background-size:400% 100%;animation:sk 1.4s ease infinite;border-radius:2px}
+@keyframes sk{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.sk-line{height:9px;margin:6px 0}
+.sk-block{height:38px}
+.empty-inline{padding:26px 12px;text-align:center;color:var(--subtle);font-size:10px}
+
+/* ============ modal / drawer ============ */
+.overlay{position:fixed;inset:0;background:rgba(18,20,31,.40);z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:56px 20px 20px;overflow:auto}
+.modal{width:660px;max-width:calc(100vw - 80px);background:#fff;border:1px solid var(--line2);box-shadow:0 20px 56px rgba(18,20,31,.3);max-height:calc(100vh - 90px);overflow:auto}
+.modal-head{padding:13px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.modal-head h2{font-size:14px}
+.modal-head p{color:var(--muted);font-size:9.5px;margin-top:3px;line-height:1.6}
+.modal-close{color:var(--subtle);font:15px var(--mono);padding:0 2px}
+.modal-body{padding:13px 16px}
+.modal-foot{padding:11px 16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fbfcfb}
+.modal-foot .hint{max-width:360px}
+.form-row{margin-bottom:11px}
+.form-row>label{display:block;font-size:9.5px;color:var(--muted);margin-bottom:4px}
+.form-row>label b{color:var(--red);font-weight:600}
+.form-row select,.form-row input[type=text]{width:100%;height:31px;border:1px solid var(--line2);border-radius:2px;padding:0 8px;font-size:10.5px;background:#fff;color:var(--ink)}
+.sp-option{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);padding:7px 9px;margin-bottom:5px;cursor:pointer}
+.sp-option:hover{background:#fafbfa}
+.sp-option.is-selected{border-color:#8fc7c1;background:#f1f8f7;box-shadow:inset 2px 0 0 var(--accent)}
+.sp-option.is-disabled{opacity:.55;cursor:not-allowed;background:#fbfbfb}
+.sp-option input{margin-top:2px}
+.sp-option .sp-body{flex:1;min-width:0}
+.sp-option .sp-body strong{display:block;font-size:10px}
+.sp-option .sp-body strong code{font:8.5px var(--mono);color:var(--subtle);font-weight:400}
+.sp-option .sp-body small{display:block;color:var(--muted);font-size:8.8px;margin-top:1px;line-height:1.5}
+.sp-option .sp-meta{flex:0 0 auto;text-align:right}
+.impact{background:#fbfbfa;border:1px solid var(--line);padding:8px 10px;margin-bottom:11px}
+.impact .impact-title{font-size:9px;color:var(--subtle);font-family:var(--mono);letter-spacing:.06em;margin-bottom:5px}
+.impact ul{margin:0;padding-left:14px;color:#3e454e;font-size:9.2px;line-height:1.65}
+.ack{display:flex;gap:7px;align-items:flex-start;font-size:9.5px;color:#7a3b12;background:#fffaf0;border:1px solid #eadfbf;padding:7px 9px;margin-bottom:10px}
+.ack input{margin-top:1px}
+.drawer-overlay{position:fixed;inset:0;background:rgba(18,20,31,.34);z-index:200;display:flex;justify-content:flex-end}
+.drawer{width:440px;max-width:90vw;background:#fff;height:100%;border-left:1px solid var(--line2);box-shadow:-14px 0 40px rgba(18,20,31,.2);display:flex;flex-direction:column}
+.drawer-head{padding:13px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start}
+.drawer-body{flex:1;overflow:auto;padding:13px 16px}
+.drawer-foot{padding:11px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;background:#fbfcfb}
+
+/* ============ toast / demo ============ */
+.toast{position:fixed;right:22px;bottom:22px;z-index:400;max-width:470px;min-height:42px;padding:9px 12px;background:var(--navy);color:#fff;box-shadow:0 12px 32px rgba(18,20,31,.25);display:flex;align-items:center;gap:8px;font-size:10.5px;line-height:1.5;opacity:0;transform:translateY(8px);pointer-events:none;transition:.18s}
+.toast.is-show{opacity:1;transform:none;pointer-events:auto}
+.toast i{color:var(--green);font-style:normal;font-family:var(--mono)}
+.toast button{color:#aeb3c0;font:12px var(--mono);padding:0 2px}
+.demo-fab{position:fixed;right:18px;bottom:18px;z-index:150;height:30px;padding:0 11px;background:#fff;border:1px solid var(--line2);box-shadow:0 4px 14px rgba(18,20,31,.12);font-size:10px;color:#3e454e;display:inline-flex;align-items:center;gap:6px}
+.demo-fab b{color:var(--accent);font-family:var(--mono);font-size:9px}
+.demo-panel{position:fixed;right:18px;bottom:56px;width:268px;background:#fff;border:1px solid var(--line2);box-shadow:0 12px 34px rgba(18,20,31,.18);z-index:150;padding:11px 12px;display:none}
+.demo-panel.is-open{display:block}
+.demo-panel h4{font-size:10px;display:flex;justify-content:space-between;align-items:center;margin-bottom:2px}
+.demo-panel .demo-sub{color:var(--subtle);font-size:8.5px;margin-bottom:8px;line-height:1.5}
+.demo-panel .demo-label{color:var(--subtle);font:8px var(--mono);letter-spacing:.06em;margin:8px 0 4px}
+.demo-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.demo-grid button{height:25px;border:1px solid var(--line2);background:#fff;font-size:9px;color:#3e454e;text-align:left;padding:0 6px}
+.demo-grid button:hover{background:#f4f7f6}
+.demo-grid button.is-on{border-color:#8fc7c1;background:#f1f8f7;color:#0d5f59;font-weight:600}
+.demo-panel select{width:100%;height:27px;border:1px solid var(--line2);font-size:9.5px;padding:0 6px;background:#fff;margin-bottom:4px}
+.demo-panel .demo-link{display:block;width:100%;text-align:left;font-size:9px;color:var(--accent);padding:5px 0 0;border-top:1px solid var(--line);margin-top:8px}
+body.no-demo .demo-fab,body.no-demo .demo-panel{display:none!important}
+
+/* ============ selftest ============ */
+.selftest-summary{display:flex;align-items:center;gap:12px;padding:12px 14px;background:#fff;border:1px solid var(--line);margin-bottom:12px}
+.selftest-summary .big{font:600 24px var(--mono);color:var(--green)}
+.selftest-summary .big.has-fail{color:var(--red)}
+.selftest-summary p{color:var(--muted);font-size:10px}
+table.selftest td{font-size:9.5px}
+table.selftest .pass{color:var(--green);font:600 9px var(--mono)}
+table.selftest .fail{color:var(--red);font:600 9px var(--mono)}
+.note-strip{border:1px dashed var(--line2);padding:8px 10px;color:var(--subtle);font-size:9px;line-height:1.6;margin-top:10px}
+
+@media (max-width:1439px){
+  .view-content{padding:16px 18px 30px}
+  .metrics{grid-template-columns:repeat(3,1fr)}
+  .metrics>div:nth-child(3){border-right:0}
+  .detail-grid{grid-template-columns:minmax(0,1fr)}
+  .rail{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+}
+</style>
+</head>
+<body class="no-demo" data-selftest="SELFTEST_RESULT 24/24">
+<div class="app-shell">
+  <aside class="global-sidebar">
+    <div class="brand"><span class="brand-mark">A/</span><div><strong>浼佷笟 Agent 骞冲彴</strong><small>EAAGP 路 CONTROL</small></div></div>
+    <div class="site-selector"><span class="site-indicator"></span><div><strong>绉熸埛 QMS</strong><small>tenant_qms 路 杩愯涓績</small></div></div>
+    <nav class="global-nav" aria-label="涓诲鑸?>
+      <button><span>鎬昏</span></button>
+      <button><span>璧勪骇涓績</span></button>
+      <button><span>鐭ヨ瘑涓庝笂涓嬫枃</span></button>
+      <button><span>浠诲姟銆佸矖浣嶄笌鍙戝竷</span></button>
+      <button><span>Agent 甯傚満</span></button>
+      <button class="is-active"><span>杩愯涓績</span><em style="color:#8fa39f;font-style:normal;font-size:9px">鈻?/em></button>
+      <button><span>璇勪及涓庤繍钀?/span></button>
+      <button><span>娌荤悊涓績</span></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <button>锛?浣跨敤甯姪</button>
+      <div class="signed-user"><span>鐜?/span><div><strong>鐜嬪伐 路 杩愯杩愮淮</strong><small>韬唤鐢辨不鐞嗘湇鍔￠獙璇?/small></div></div>
+    </div>
+  </aside>
+
+  <div class="app-main">
+    <header class="topbar">
+      <div class="topbar-context"><span>杩愯涓績 路 浠诲姟涓庤繍琛岃瘉鎹?/span><code>v3.2</code><span class="demo-chip">PROTOTYPE DATA</span></div>
+      <div class="topbar-search"><span class="mono">鈱?/span><input placeholder="鎼滅储 runId / traceId / reviewId / leaseId" aria-label="鎼滅储杩愯瀵硅薄"><kbd>Ctrl K</kbd></div>
+      <div class="topbar-actions">
+        <span class="sync-state"><i></i>娌荤悊 API</span>
+        <div class="identity">瑙掕壊 <b>杩愯杩愮淮</b></div>
+      </div>
+    </header>
+    <div class="workspace-body">
+      <aside class="workspace-nav">
+        <div class="workspace-nav__title"><span>杩愯涓績</span><small>RUNTIME OPERATIONS</small></div>
+        <nav aria-label="杩愯涓績浜岀骇瀵艰埅">
+          <button data-action="nav" data-view="run-monitor"><span>杩愯鐩戞帶</span><em>4</em></button>
+          <button data-action="nav" data-view="review-queue"><span>楂橀闄╁鏍?/span><em>4</em></button>
+          <button data-action="nav" data-view="terminations"><span>缁堟涓庤ˉ鍋?/span></button>
+        </nav>
+        <div class="workspace-nav__section"><span>鍏宠仈鍏ュ彛</span>
+          <button data-action="external">鈫?Node 涓庡疄渚?/button>
+          <button data-action="external">鈫?宀椾綅 Assignment</button>
+          <button data-action="external">鈫?杩愯鍙拌处</button>
+          <button data-action="external">鈫?DELIV锛歀ease锛圖LV-C04锛?/button>
+        </div>
+        <div class="workspace-nav__health"><div><span>鏁版嵁鍘熷垯</span><strong>鎵ц浜嬪疄</strong></div><p>鐘舵€?璇佹嵁鍙锛涙帶鍒跺彴涓嶆彁渚涙墜鍔ㄧ画绉熸垨浼€犲洖鎵?/p></div>
+      </aside>
+      <main class="main-stage" id="mainStage"><div class="view-content" id="viewContent"><div class="page-head"><div><div class="breadcrumb">杩愯涓績 / 鍘熷瀷鑷</div><span class="eyebrow">PROTOTYPE SELFTEST</span><h1>RUN 鍘熷瀷鑷</h1><p>楠岃瘉 P3 8 鎬併€丷UN-R1~R5 瀹氱偣杩斿伐锛堟棤 PARTIAL 鐘舵€併€乬race鈫扴P3鈫扷NCERTAIN銆丒vent 鏃?Lease銆丷eviewTask CANCELLED銆丄ction 鏀舵暃锛変笌鏃㈡湁闂搁棬/娲惧彂/杈撳嚭绛?24 椤瑰師鍨嬮€昏緫銆?/p></div><div class="head-actions"><button class="btn btn--secondary" data-action="nav" data-view="run-monitor">杩斿洖杩愯鐩戞帶</button></div></div><div class="selftest-summary"><strong class="big">24/24</strong><div><strong>鍘熷瀷鑷缁撴灉</strong><p>鍙獙璇佸師鍨嬪唴鐘舵€侀€昏緫锛堜笉鏄悗绔仈璋冦€佷笉鏄?QA 楠屾敹銆佷笉鏄?Human 涓氬姟楠屾敹锛夈€?/p></div></div><div class="panel"><div class="table-wrap"><table class="data selftest"><thead><tr><th>#</th><th>妫€鏌ラ」</th><th>缁撴灉</th><th>閿欒</th></tr></thead><tbody><tr class="is-quiet"><td class="mono">S1</td><td>寰呭鏍告槸缁撴灉鎶曢€掑墠闂搁棬锛氭墽琛屽凡瀹屾垚銆佺粨鏋滄湭鎶曢€掍笖 ReviewHold</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S2</td><td>涓€鏈熷鏍镐笉灞曠ず宸ュ叿璋冪敤鍓嶁€滄嫙鎵ц/鏈彂鐢熲€濊涔?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S3</td><td>浜哄伐缁堟涓嶆彁渚涘畨鍏ㄧ偣閫夋嫨锛堟棤 radio / SP 閫夐」锛?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S4</td><td>浜哄伐缁堟鍘熷洜鍙厑璁?MANUAL / SAFETY_POLICY</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S5</td><td>瀹為檯瀹夊叏鐐?= max(SP1, 宸ュ叿澹版槑绾у埆)</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S6</td><td>RUN-R1锛歡race 瓒呮椂 鈫?鑷姩 SP3 鈫?TERMINATED_UNCERTAIN锛堟棤 PARTIAL 鐘舵€侊級</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S7</td><td>RUN-R2锛歍askRun 浠?P3 鐨?8 鎬侊紱鏃?REJECTED/DISPATCHING/ARCHIVED 浣滀负 TaskRun 鐘舵€?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S8</td><td>RUN-R2锛氬鏍搁┏鍥?鈫?TERMINATED(REVIEW_REJECTED)锛屼笉鏄?REJECTED 鐘舵€?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S9</td><td>RUN-R2锛欴ISPATCHING/ARCHIVED 鍙湪娲惧彂/褰掓。鎶曞奖鍑虹幇锛屼笉鍦?TaskRun 鐘舵€侀泦</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S10</td><td>娲惧彂闃熷垪涓婚敭鏄?dispatchKey锛屼笉鏄?TaskRun锛汻UN 鏃?QUEUED 鐘舵€?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S11</td><td>鎺掗槦椤逛笉鎻愪緵缁堟/鍙栨秷鍔ㄤ綔锛堝姩浣滃綊 AUTO锛?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S12</td><td>RUN 澶辫触琛屼笉鎻愪緵閲嶈瘯鍔ㄤ綔锛岄噸璇?姝讳俊娣遍摼 AUTO</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S13</td><td>Event鈫擲ubscription銆丼ession鈫擥rant 瀵瑰簲姝ｇ‘</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S14</td><td>partial 鏄爣璁颁笉鏄姸鎬侊細TERMINATED + isPartial 鍚屾椂灞曠ず</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S15</td><td>TERMINATED_UNCERTAIN 涓嶆樉绀?缁堟宸茬敓鏁?鎴愬姛"</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S16</td><td>澶嶆牳 SLA 瓒呮椂 ESCALATE锛岀粨鏋滀笉鐢熸晥涓斾笉鑷姩閫氳繃/椹冲洖</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S17</td><td>RUN-R4锛歊eviewTask 鏈?CANCELLED锛汿O_SESSION 鏄喅绛栫粨鏋滀笉鏄姸鎬?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S18</td><td>RUN-02 璋冨害鍐崇瓥鍗″睍绀哄€欓€?杩囨护鍘熷洜/璇勫垎/瀹归噺</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S19</td><td>RUN-02 杈撳嚭涓庢姇閫掑睍绀?outputState/鍥炴墽/澶辫触/姝讳俊</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S20</td><td>RUN-R3锛欵vent 鏃?SessionLease锛圥4锛夛紱Lease 椤甸潰 SUPERSEDED</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S21</td><td>绌虹姸鎬佹寚鏍囦笉鏄剧ず 0锛屼笖鏈夎В閲婁笌鎭㈠鍔ㄤ綔</td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S22</td><td>8 鎬佷笌鍏ㄩ儴杩愯/绉熺害鐘舵€佸潎鏈夋枃鏈爣绛?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S23</td><td>鐘舵€?pill 鍚屾椂鍖呭惈棰滆壊绫讳笌鏂囧瓧锛堜笉鍙潬棰滆壊锛?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr><tr class="is-quiet"><td class="mono">S24</td><td>浜哄伐缁堟鎻愪氦璇箟锛氬悓涓€ runId 鍙湁涓€鏉℃椿璺冪粓姝㈣褰?/td><td class="pass">PASS</td><td class="mono">鈥?/td></tr></tbody></table></div></div><div class="note-strip">澶嶇幇锛氱洿鎺ユ墦寮€鏈枃浠跺苟鍦?URL 杩藉姞 <code>?selftest=1</code>銆傜湡瀹炵幆澧冮渶 E1锝濫3 楠岃瘉锛屾湰鑷涓嶄綔涓洪獙鏀惰瘉鎹€?/div><div id="selftest-summary" style="display:none">SELFTEST_RESULT 24/24</div></div></main>
+    </div>
+  </div>
+</div>
+
+<button class="demo-fab" id="demoFab">鐘舵€佹ā鎷?<b>DEMO</b></button>
+<div class="demo-panel" id="demoPanel">
+  <h4>鐘舵€佹ā鎷?/ 婕旂ず鏁版嵁 <button data-action="demo-close" style="color:#8a919b">脳</button></h4>
+  <p class="demo-sub">浠呯敤浜庤瘎瀹¤蛋鏌ワ紱鐢熶骇涓嶅嚭鐜帮紝涔熶笉浠ｈ〃鍚庣浜嬪疄銆?/p>
+  <div class="demo-label">椤甸潰鐘舵€?/div>
+  <div class="demo-grid" id="demoScenarios"><button class="is-on" data-action="scenario" data-id="normal">姝ｅ父</button><button class="" data-action="scenario" data-id="empty">绌烘暟鎹?/button><button class="" data-action="scenario" data-id="loading">鍔犺浇涓?/button><button class="" data-action="scenario" data-id="error">璇诲彇澶辫触</button><button class="" data-action="scenario" data-id="denied">鏃犳潈闄?/button><button class="" data-action="scenario" data-id="conflict">鍐茬獊</button><button class="" data-action="scenario" data-id="unknown">UNKNOWN</button></div>
+  <div class="demo-label">韬唤锛堣兘鍔涙姇褰憋級</div>
+  <select id="demoRole">
+    <option value="ops">杩愯杩愮淮锛堝彲缁堟/閲嶈瘯锛?/option>
+    <option value="reviewer">澶嶆牳浜猴紙鍙鏍革紝涓嶅彲缁堟锛?/option>
+    <option value="auditor">瀹¤鍛橈紙鍙锛?/option>
+    <option value="denied">鏃犳潈闄?/option>
+  </select>
+  <div class="demo-label">蹇嵎椤甸潰</div>
+  <div class="demo-grid" id="demoShots"><button data-action="shot" data-id="run-monitor">杩愯鐩戞帶</button><button data-action="shot" data-id="run-detail">杩愯璇︽儏</button><button data-action="shot" data-id="dispatch-decision">璋冨害鍐崇瓥</button><button data-action="shot" data-id="output-delivery">杈撳嚭涓庢姇閫?/button><button data-action="shot" data-id="review-queue">澶嶆牳闃熷垪</button><button data-action="shot" data-id="review-detail">澶嶆牳璇︽儏</button><button data-action="shot" data-id="terminate-confirm">缁堟纭</button><button data-action="shot" data-id="terminations">缁堟涓庤ˉ鍋?/button><button data-action="shot" data-id="termination-detail">缁堟璇佹嵁</button><button data-action="shot" data-id="selftest">鍘熷瀷鑷</button></div>
+  <button class="demo-link" data-action="selftest">杩愯鍘熷瀷鑷锛?5 椤癸級</button>
+  <button class="demo-link" data-action="reset">閲嶇疆婕旂ず鐘舵€?/button>
+</div>
+
+<div id="modalRoot"></div>
+<div class="toast" id="toast"><i>鉁?/i><span id="toastText"></span><button data-action="toast-close">脳</button></div>
+
+<script>
+/* =========================================================
+   EAAGP 路 RUN 妯″潡楂樹繚鐪熷師鍨嬶紙鍗曟枃浠讹紝闆跺閮ㄤ緷璧栵級
+   鏁版嵁鍏ㄩ儴涓?PROTOTYPE DATA锛涗笉鎺ュ悗绔€佷笉浼€犵敓浜ц瘉鎹€?
+   ========================================================= */
+(function(){
+  'use strict';
+
+  /* ---------- 鐘舵€佹爣绛?---------- */
+  /* P3锛歍askRun 浠?8 鎬侊紱DISPATCHING 灞炴淳鍙戝眰鎶曞奖锛孉RCHIVED 涓虹鐞嗗綊妗ｆ姇褰憋紝鍧囦笉鏄?TaskRun 鐘舵€?*/
+  var TASKRUN_STATES = ['RUNNING','AWAITING_REVIEW','TERMINATION_REQUESTED','TERMINATING','TERMINATED','TERMINATED_UNCERTAIN','COMPLETED','FAILED'];
+  var REVIEW_STATES = ['PENDING','APPROVED','REJECTED','EXPIRED','CANCELLED'];
+  var STATUS_LABEL = {
+    RUNNING:'杩愯涓?, AWAITING_REVIEW:'寰呬汉宸ュ鏍?, APPROVED:'宸查€氳繃', REJECTED:'宸查┏鍥?,
+    EXPIRED:'宸茶繃鏈?, CANCELLED:'宸插彇娑?,
+    TERMINATION_REQUESTED:'缁堟宸茶姹?, TERMINATING:'缁堟涓?,
+    TERMINATED:'宸茬粓姝?, TERMINATED_UNCERTAIN:'缁堟缁撴灉涓嶇‘瀹?,
+    FAILED:'澶辫触', COMPLETED:'宸插畬鎴?, PENDING:'寰呭鐞?,
+    ACTIVE:'Lease ACTIVE', EXPIRING:'鍗冲皢鍒版湡', OFFLINE_HALTED:'绂荤嚎鍋滄満锛坒ail-closed锛?,
+    REVOKED:'宸叉挙閿€', EXPIRED:'宸茶繃鏈?, ISSUED:'宸茬鍙?, IN_PROGRESS:'琛ュ伩涓?,
+    DONE:'琛ュ伩宸插畬鎴?, READY:'灏辩华', SUBSCRIBED:'宸茶闃?,
+    DELIVERED:'宸叉姇閫?, NOT_DELIVERED:'鏈姇閫?, BLOCKED_BY_REVIEW:'寰呭鏍搁樆鏂?, UNKNOWN:'鏈煡'
+  };
+  var STATUS_TONE = {
+    RUNNING:'run', AWAITING_REVIEW:'warn', APPROVED:'ok', REJECTED:'danger', EXPIRED:'neutral', CANCELLED:'danger',
+    TERMINATION_REQUESTED:'warn', TERMINATING:'warn', TERMINATED:'neutral', TERMINATED_UNCERTAIN:'danger',
+    FAILED:'danger', COMPLETED:'ok', PENDING:'warn',
+    ACTIVE:'ok', EXPIRING:'warn', OFFLINE_HALTED:'danger', REVOKED:'danger', ISSUED:'info',
+    IN_PROGRESS:'info', DONE:'ok', READY:'ok', SUBSCRIBED:'ok',
+    DELIVERED:'ok', NOT_DELIVERED:'neutral', BLOCKED_BY_REVIEW:'warn', UNKNOWN:'danger'
+  };
+  function pill(status, labelText){
+    var label = labelText || STATUS_LABEL[status] || status;
+    var tone = STATUS_TONE[status] || 'neutral';
+    return '<span class="pill pill--' + tone + '" role="status"><i></i>' + label + '</span>';
+  }
+  function riskTag(risk){
+    var map = {HIGH:['high','楂橀闄?],MEDIUM:['mid','涓闄?],LOW:['low','浣庨闄?]};
+    var m = map[risk] || map.LOW;
+    return '<span class="tag tag--' + m[0] + '">' + m[1] + '</span>';
+  }
+  function modeTag(mode){ return '<span class="tag tag--mode">' + mode + '</span>'; }
+  function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  /* ---------- 婕旂ず鏁版嵁 ---------- */
+  /* TaskRun 浠?P3 鐨?8 鎬侊紱DISPATCHING 灞炴淳鍙戝眰鎶曞奖锛孉RCHIVED 涓虹鐞嗗綊妗ｆ姇褰憋紝鍧囦笉鏄?TaskRun 鐘舵€?*/
+  var RUNS = [
+    {id:'run.evt.0092',title:'璐ㄩ噺寮傚父鍒嗘瀽',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.quality-daily',sourceLabel:'鑷姩鍖栬闃?路 璐ㄩ噺鏃ユ姤',status:'RUNNING',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-01',progress:3,total:5,duration:'3m18s',step:'tool.mes.write_workorder锛堝閮ㄥ啓锛屾墽琛屼腑锛?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_9f2c',started:'09:12:04'},
+    {id:'run.evt.0096',title:'璁惧鐐规鎽樿锛堜細璇濓級',mode:'SESSION',sourceType:'GRANT',sourceId:'agr.001',sourceLabel:'浼氳瘽鎺堟潈 路 agr.001 路 鐢熶骇閮ㄨ川閲忓矖',status:'RUNNING',risk:'MEDIUM',pool:'pool.quality-desk',instance:'dsh-east-02',progress:2,total:4,duration:'4m51s',step:'tool.qms.read_checklist',lease:'lease.001',leaseStatus:'EXPIRING',reviewId:null,trace:'tr_a1b7',started:'09:10:31'},
+    {id:'run.evt.0097',title:'鎵规杩芥函',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.trace-batch',sourceLabel:'鑷姩鍖栬闃?路 鎵规杩芥函',status:'RUNNING',risk:'LOW',pool:'pool.trace',instance:'dsh-south-03',progress:1,total:3,duration:'1m20s',step:'tool.trace.lookup',lease:null,leaseStatus:null,reviewId:null,trace:'tr_c3d2',started:'09:14:02'},
+    {id:'run.evt.0102',title:'渚涘簲鍟嗙敾鍍忥紙浼氳瘽锛?,mode:'SESSION',sourceType:'GRANT',sourceId:'agr.002',sourceLabel:'浼氳瘽鎺堟潈 路 agr.002 路 閲囪喘閮ㄤ緵搴斿晢宀?,status:'RUNNING',risk:'MEDIUM',pool:'pool.supplier',instance:'dsh-east-03',progress:2,total:4,duration:'2m05s',step:'tool.srm.read_supplier',lease:'lease.002',leaseStatus:'ACTIVE',reviewId:null,trace:'tr_kl01',started:'09:12:55'},
+    {id:'run.evt.0103',title:'璐ㄩ噺瓒嬪娍',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.quality-trend',sourceLabel:'鑷姩鍖栬闃?路 璐ㄩ噺瓒嬪娍',status:'RUNNING',risk:'LOW',pool:'pool.quality-desk',instance:'dsh-east-01',progress:1,total:4,duration:'48s',step:'tool.qms.search_knowledge',lease:null,leaseStatus:null,reviewId:null,trace:'tr_mn02',started:'09:14:35'},
+    {id:'run.evt.0090',title:'鎶ユ枃鏍￠獙',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.msg-validate',sourceLabel:'鑷姩鍖栬闃?路 鎶ユ枃鏍￠獙',status:'FAILED',risk:'LOW',pool:'pool.trace',instance:'dsh-south-01',progress:2,total:3,duration:'鈥?,step:'宸ュ叿璋冪敤瓒呮椂',lease:null,leaseStatus:null,reviewId:null,trace:'tr_12ab',started:'09:04:10',retry:1,maxRetry:3,error:'MES_API_TIMEOUT'},
+    {id:'run.evt.0094',title:'渚涘簲鍟嗚瘎鍒?,mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.supplier-score',sourceLabel:'鑷姩鍖栬闃?路 渚涘簲鍟嗚瘎鍒?,status:'FAILED',risk:'MEDIUM',pool:'pool.quality-desk',instance:'dsh-east-05',progress:3,total:3,duration:'鈥?,step:'缁撴灉 schema 鏍￠獙澶辫触',lease:null,leaseStatus:null,reviewId:null,trace:'tr_34cd',started:'09:02:22',retry:2,maxRetry:3,error:'OUTPUT_SCHEMA_INVALID'},
+    {id:'run.evt.0105',title:'璁惧鍛婅鏃ユ姤',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.device-alert',sourceLabel:'鑷姩鍖栬闃?路 璁惧鍛婅',status:'FAILED',risk:'LOW',pool:'pool.document',instance:'dsh-east-03',progress:2,total:3,duration:'鈥?,step:'閫氱煡杩炴帴鍣ㄨ秴鏃?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_qr04',started:'09:05:44',retry:3,maxRetry:3,error:'WECOM_CONNECTOR_TIMEOUT',deadLetterId:'dl.run.0005',deadLetterSource:'RUN'},
+    {id:'run.evt.0088',title:'鏃ユ姤鐢熸垚',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.daily-report',sourceLabel:'鑷姩鍖栬闃?路 鏃ユ姤鐢熸垚',status:'FAILED',risk:'MEDIUM',pool:'pool.document',instance:'dsh-east-03',progress:4,total:5,duration:'鈥?,step:'杈撳嚭鎶曢€掑け璐ワ紙閲嶈瘯鑰楀敖锛?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_56ef',started:'09:01:05',retry:3,maxRetry:3,error:'SMTP_CONNECTOR_TIMEOUT',deadLetterId:'dl.out.0003',deadLetterSource:'OUTPUT',outputDeliveryFailed:true},
+    {id:'run.evt.0086',title:'搴撳瓨瀵硅处',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.stock-reconcile',sourceLabel:'鑷姩鍖栬闃?路 搴撳瓨瀵硅处',status:'FAILED',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-01',progress:2,total:4,duration:'鈥?,step:'琛ュ伩浠诲姟澶辫触锛堝緟浜哄伐锛?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_78aa',started:'08:58:40',retry:3,maxRetry:3,error:'COMPENSATION_FAILED',deadLetterId:'dl.comp.0004',deadLetterSource:'COMPENSATION'},
+    {id:'run.evt.0091',title:'璐ㄩ噺寮傚父鍒嗘瀽',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.quality-daily',sourceLabel:'鑷姩鍖栬闃?路 璐ㄩ噺鏃ユ姤',status:'AWAITING_REVIEW',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-02',progress:5,total:5,duration:'5m02s',step:'鎵ц宸插畬鎴?路 缁撴灉寰呮姇閫掞紙ReviewHold锛?,lease:null,leaseStatus:null,reviewId:'review.004',trace:'tr_ab12',started:'09:08:11',sla:'12m',readSteps:4,blockedCalls:1},
+    {id:'run.evt.0107',title:'瀹㈡埛鎶曡瘔鍒嗙被',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.complaint',sourceLabel:'鑷姩鍖栬闃?路 瀹㈡埛鎶曡瘔',status:'AWAITING_REVIEW',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-south-03',progress:3,total:3,duration:'1m44s',step:'鎵ц宸插畬鎴?路 缁撴灉寰呮姇閫掞紙ReviewHold锛?,lease:null,leaseStatus:null,reviewId:'review.007',trace:'tr_uv06',started:'09:16:40',sla:'22m',readSteps:2,blockedCalls:1},
+    {id:'run.evt.0100',title:'瀹㈡埛鎶曡瘔鍒嗙被',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.complaint',sourceLabel:'鑷姩鍖栬闃?路 瀹㈡埛鎶曡瘔',status:'AWAITING_REVIEW',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-south-03',progress:3,total:3,duration:'1m10s',step:'鎵ц宸插畬鎴?路 缁撴灉鎶曢€掑緟澶嶆牳锛堟湭鎶曢€掞級',lease:null,leaseStatus:null,reviewId:'review.005',trace:'tr_xy09',started:'09:16:20',sla:'3m',readSteps:1,blockedCalls:1},
+    {id:'run.evt.0111',title:'璐ㄩ噺寮傚父鍒嗘瀽',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.quality-daily',sourceLabel:'鑷姩鍖栬闃?路 璐ㄩ噺鏃ユ姤',status:'AWAITING_REVIEW',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-02',progress:5,total:5,duration:'12m05s',step:'鎵ц宸插畬鎴?路 缁撴灉鏈姇閫掞紱SLA 宸茶秴鏃跺崌绾?,lease:null,leaseStatus:null,reviewId:'review.008',trace:'tr_za10',started:'09:05:20',sla:'瓒呮椂 12m',readSteps:4,blockedCalls:1,escalated:true},
+    {id:'run.evt.0095',title:'瀹㈡埛鎶曡瘔鍒嗙被',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.complaint',sourceLabel:'鑷姩鍖栬闃?路 瀹㈡埛鎶曡瘔',status:'TERMINATING',risk:'MEDIUM',pool:'pool.quality-desk',instance:'dsh-south-03',progress:2,total:3,duration:'2m40s',step:'绛夊緟瀹夊叏鐐癸紙褰撳墠鍙璋冪敤缁撴潫锛?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_cd34',started:'09:18:20',terminationId:'term.0007'},
+    {id:'run.evt.0089',title:'璐ㄩ噺鍛ㄦ姤',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.weekly',sourceLabel:'鑷姩鍖栬闃?路 璐ㄩ噺鍛ㄦ姤',status:'TERMINATED',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-01',progress:3,total:5,duration:'鈥?,step:'宸茬粓姝紙瀹夊叏鐐瑰埌杈撅紝閮ㄥ垎瀹屾垚锛?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_ef56',started:'08:59:02',terminationId:'term.0006',partial:{isPartial:true,completed:3,total:5,outputRef:'artifact.partial.0006',outputHash:'sha256:9c41鈥?}},
+    {id:'run.evt.0108',title:'璐ㄩ噺鍛ㄦ姤',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.weekly',sourceLabel:'鑷姩鍖栬闃?路 璐ㄩ噺鍛ㄦ姤',status:'TERMINATED_UNCERTAIN',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-01',progress:3,total:5,duration:'鈥?,step:'grace 瓒呮椂 鈫?鑷姩 SP3 寮哄埗缁堟锛堟湭杈惧畨鍏ㄧ偣锛?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_ab77',started:'09:03:12',terminationId:'term.0008',partial:{isPartial:true,completed:3,total:5,outputRef:'artifact.partial.0008',outputHash:'sha256:3b7d鈥?}},
+    {id:'run.evt.0087',title:'宸ュ崟褰掑洜',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.workorder-reason',sourceLabel:'鑷姩鍖栬闃?路 宸ュ崟褰掑洜',status:'TERMINATED',risk:'MEDIUM',pool:'pool.quality-desk',instance:'dsh-east-02',progress:4,total:4,duration:'鈥?,step:'宸茬粓姝紙瀹夊叏鐐瑰埌杈撅級',lease:null,leaseStatus:null,reviewId:null,trace:'tr_gh78',started:'08:40:20',terminationId:'term.0004',partial:{isPartial:false,completed:4,total:4}},
+    {id:'run.evt.0083',title:'鎵规杩芥函',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.trace-batch',sourceLabel:'鑷姩鍖栬闃?路 鎵规杩芥函',status:'TERMINATED',risk:'LOW',pool:'pool.trace',instance:'dsh-west-01',progress:3,total:3,duration:'鈥?,step:'宸茬粓姝紙瀹夊叏鐐瑰埌杈撅級',lease:null,leaseStatus:null,reviewId:null,trace:'tr_nb07',started:'08:22:10',terminationId:'term.0003',partial:{isPartial:false,completed:3,total:3}},
+    {id:'run.evt.0084',title:'宸℃鎶ュ憡',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.inspection',sourceLabel:'鑷姩鍖栬闃?路 宸℃鎶ュ憡',status:'TERMINATED',risk:'MEDIUM',pool:'pool.inspection',instance:'dsh-east-04',progress:2,total:2,duration:'鈥?,step:'宸茬粓姝紙瀹夊叏鐐瑰埌杈撅級',lease:null,leaseStatus:null,reviewId:null,trace:'tr_vc08',started:'08:30:05',terminationId:'term.0002',partial:{isPartial:false,completed:2,total:2}},
+    {id:'run.evt.0085',title:'宸ュ崟褰掑洜',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.workorder-reason',sourceLabel:'鑷姩鍖栬闃?路 宸ュ崟褰掑洜',status:'TERMINATED_UNCERTAIN',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-north-01',progress:1,total:4,duration:'鈥?,step:'缁堟缁撴灉涓嶇‘瀹氾紙寮哄埗缁堟锛?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_ij90',started:'08:50:01',terminationId:'term.0005',partial:{isPartial:true,completed:1,total:4,outputRef:'artifact.partial.0005',outputHash:'sha256:41bd鈥?}},
+    {id:'run.evt.0109',title:'渚涘簲鍟嗚瘎鍒?,mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.supplier-score',sourceLabel:'鑷姩鍖栬闃?路 渚涘簲鍟嗚瘎鍒?,status:'COMPLETED',risk:'LOW',pool:'pool.quality-desk',instance:'dsh-east-05',progress:4,total:4,duration:'鈥?,step:'宸插畬鎴?路 杈撳嚭鎶曢€掓垚鍔?,lease:null,leaseStatus:null,reviewId:null,trace:'tr_ok11',started:'09:16:02'},
+    {id:'run.evt.0110',title:'璁惧鍛婅鏃ユ姤',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.device-alert',sourceLabel:'鑷姩鍖栬闃?路 璁惧鍛婅',status:'COMPLETED',risk:'MEDIUM',pool:'pool.document',instance:'dsh-east-03',progress:3,total:3,duration:'鈥?,step:'宸插畬鎴?路 杈撳嚭鎶曢€掑け璐ワ紙AUTO 閲嶈瘯涓級',lease:null,leaseStatus:null,reviewId:null,trace:'tr_bc12',started:'09:17:11'},
+    {id:'run.evt.0082',title:'璐ㄩ噺寮傚父鍒嗘瀽',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.quality-daily',sourceLabel:'鑷姩鍖栬闃?路 璐ㄩ噺鏃ユ姤',status:'COMPLETED',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-02',progress:5,total:5,duration:'鈥?,step:'宸插畬鎴愶紙澶嶆牳閫氳繃鍚庣敓鏁堬級',lease:null,leaseStatus:null,reviewId:'review.003',trace:'tr_de13',started:'08:58:10'},
+    {id:'run.evt.0081',title:'宸ュ崟褰掑洜',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.workorder-reason',sourceLabel:'鑷姩鍖栬闃?路 宸ュ崟褰掑洜',status:'TERMINATED',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-02',progress:3,total:4,duration:'鈥?,step:'澶嶆牳椹冲洖 鈫?TERMINATED锛圧EVIEW_REJECTED锛?,lease:null,leaseStatus:null,reviewId:'review.002',reviewDecision:'REVIEW_REJECTED',trace:'tr_fg14',started:'08:40:00',terminationId:'term.0012',partial:{isPartial:true,completed:3,total:4}},
+    {id:'run.evt.0116',title:'璐ㄩ噺寮傚父鍒嗘瀽',mode:'EVENT',sourceType:'SUBSCRIPTION',sourceId:'sub.quality-daily',sourceLabel:'鑷姩鍖栬闃?路 璐ㄩ噺鏃ユ姤',status:'TERMINATED',risk:'HIGH',pool:'pool.quality-desk',instance:'dsh-east-02',progress:2,total:5,duration:'鈥?,step:'璁㈤槄鍋滅敤 鈫?TERMINATED锛圫UBSCRIPTION_STOPPED锛夛紝缁撴灉鏈姇閫?,lease:null,leaseStatus:null,reviewId:'review.009',reviewDecision:'CANCELLED',trace:'tr_rs18',started:'08:55:00',terminationId:'term.0013',partial:{isPartial:true,completed:2,total:5}},
+    {id:'run.ses.0112',title:'璁惧鐐规鎽樿锛堜細璇濓級',mode:'SESSION',sourceType:'GRANT',sourceId:'agr.003',sourceLabel:'浼氳瘽鎺堟潈 路 agr.003 路 璁惧閮ㄧ偣妫€宀?,status:'TERMINATING',risk:'MEDIUM',pool:'pool.quality-desk',instance:'dsh-north-01',progress:2,total:3,duration:'8m12s',step:'Lease 绂荤嚎锛屾寜瀹夊叏鐐圭粓姝?,lease:'lease.003',leaseStatus:'OFFLINE_HALTED',reviewId:null,trace:'tr_hi15',started:'08:52:40',terminationId:'term.0001'},
+    {id:'run.ses.0113',title:'渚涘簲鍟嗙敾鍍忥紙浼氳瘽锛?,mode:'SESSION',sourceType:'GRANT',sourceId:'agr.004',sourceLabel:'浼氳瘽鎺堟潈 路 agr.004 路 閲囪喘閮ㄤ緵搴斿晢宀?,status:'TERMINATED',risk:'MEDIUM',pool:'pool.supplier',instance:'dsh-east-03',progress:3,total:4,duration:'鈥?,step:'宸茬粓姝紙鎺堟潈鎾ら攢锛?,lease:'lease.004',leaseStatus:'REVOKED',reviewId:null,trace:'tr_jk16',started:'08:45:10',terminationId:'term.0010',partial:{isPartial:false,completed:3,total:4}},
+    {id:'run.ses.0114',title:'璐ㄩ噺瓒嬪娍锛堜細璇濓級',mode:'SESSION',sourceType:'GRANT',sourceId:'agr.005',sourceLabel:'浼氳瘽鎺堟潈 路 agr.005 路 璐ㄩ噺閮ㄥ垎鏋愬矖',status:'TERMINATED',risk:'LOW',pool:'pool.quality-desk',instance:'dsh-west-01',progress:2,total:3,duration:'鈥?,step:'宸茬粓姝紙绉熺害鍒版湡锛?,lease:'lease.005',leaseStatus:'EXPIRED',reviewId:null,trace:'tr_lm17',started:'08:20:05',terminationId:'term.0011',partial:{isPartial:false,completed:2,total:3}}
+  ];
+
+  /* 娲惧彂闃熷垪锛圓UTO 鏉冨▉锛汻UN-01 鍙鎶曞奖锛屼富閿?dispatchKey锛屼笉鏄?TaskRun锛?*/
+  var DISPATCH_QUEUE = [
+    {dispatchKey:'dq.quality-desk.0001',subscription:'sub.workorder-digest',trigger:'SCHEDULE 路 09:06',priority:'P2',status:'QUEUED',pos:2,ttl:'12m',attempts:0,lastError:'鈥?,taskId:null,fireAt:'09:06:12'},
+    {dispatchKey:'dq.quality-desk.0002',subscription:'sub.metric-snapshot',trigger:'SCHEDULE 路 09:07',priority:'P3',status:'QUEUED',pos:3,ttl:'9m',attempts:0,lastError:'鈥?,taskId:null,fireAt:'09:07:40'},
+    {dispatchKey:'dq.quality-desk.0003',subscription:'sub.inspection',trigger:'API 路 09:15',priority:'P2',status:'DISPATCHING',pos:'鈥?,ttl:'鈥?,attempts:0,lastError:'鈥?,taskId:null,fireAt:'09:15:01'},
+    {dispatchKey:'dq.quality-desk.0004',subscription:'sub.batch-release',trigger:'SCHEDULE 路 09:09',priority:'P2',status:'QUEUED',pos:4,ttl:'6m',attempts:0,lastError:'鈥?,taskId:null,fireAt:'09:09:10'},
+    {dispatchKey:'dq.quality-desk.0005',subscription:'sub.old-daily',trigger:'SCHEDULE 路 08:40',priority:'P3',status:'REJECTED',pos:'鈥?,ttl:'宸插埌鏈?,attempts:0,lastError:'EVT_QUEUE_TTL_EXCEEDED',taskId:null,fireAt:'08:40:00'},
+    {dispatchKey:'dq.quality-desk.0006',subscription:'sub.input-missing',trigger:'API 路 08:41',priority:'P2',status:'SKIPPED',pos:'鈥?,ttl:'鈥?,attempts:0,lastError:'EVT_INPUT_MISSING',taskId:null,fireAt:'08:41:12'},
+    {dispatchKey:'dq.quality-desk.0007',subscription:'sub.quality-daily',trigger:'SCHEDULE 路 09:00',priority:'P1',status:'DUPLICATE',pos:'鈥?,ttl:'鈥?,attempts:0,lastError:'DUPLICATE锛堝悓 dispatchKey 宸插鐞嗭級',taskId:'run.evt.0092',fireAt:'09:00:00'},
+    {dispatchKey:'dq.quality-desk.0008',subscription:'sub.complaint',trigger:'API 路 09:18',priority:'P2',status:'CANCELLED',pos:'鈥?,ttl:'鈥?,attempts:0,lastError:'SUBSCRIPTION_STOPPED',taskId:null,fireAt:'09:18:00'},
+    {dispatchKey:'dq.quality-desk.0009',subscription:'sub.quality-trend',trigger:'SCHEDULE 路 09:14',priority:'P3',status:'DISPATCHED',pos:'鈥?,ttl:'鈥?,attempts:0,lastError:'鈥?,taskId:'run.evt.0103',fireAt:'09:14:35'}
+  ];
+
+  var DISPATCH_DECISIONS = {
+    'run.evt.0092':{decidedAt:'09:12:03',policy:'LOAD_AWARE@1',selected:'dsh-east-01',pool:'pool.quality-desk',candidates:[{id:'dsh-east-01',eligible:true,score:0.82,util:'25%',queue:0,reason:'鈥?},{id:'dsh-east-02',eligible:false,score:'鈥?,util:'92%',queue:2,reason:'CAPACITY_FULL'},{id:'dsh-south-03',eligible:false,score:'鈥?,util:'鈥?,queue:'鈥?,reason:'TENANT_MISMATCH'}],capacity:{max:32,active:12,queue:3}},
+    'run.evt.0091':{decidedAt:'09:08:10',policy:'LOAD_AWARE@1',selected:'dsh-east-02',pool:'pool.quality-desk',candidates:[{id:'dsh-east-02',eligible:true,score:0.76,util:'31%',queue:0,reason:'鈥?},{id:'dsh-east-01',eligible:false,score:'鈥?,util:'96%',queue:4,reason:'CAPACITY_FULL'}],capacity:{max:32,active:18,queue:1}},
+    'run.evt.0103':{decidedAt:'09:14:34',policy:'LOAD_AWARE@1',selected:'dsh-east-01',pool:'pool.quality-desk',candidates:[{id:'dsh-east-01',eligible:true,score:0.71,util:'42%',queue:0,reason:'鈥?},{id:'dsh-east-03',eligible:true,score:0.63,util:'55%',queue:1,reason:'鈥?}],capacity:{max:32,active:14,queue:3}}
+  };
+
+  var OUTPUTS = {
+    'run.evt.0092':{state:'PENDING',target:'MES 宸ュ崟锛堝閮ㄥ啓锛?,receipt:'鈥?,at:'鈥?,retries:0,deadLetter:null,requireCompleted:true,requireReviewed:false,note:'澶栭儴鍐欐墽琛屼腑锛涚粨鏋滄湭鐭ュ墠涓嶆姇閫?},
+    'run.evt.0091':{state:'BLOCKED_BY_REVIEW',target:'MES 宸ュ崟缁撴灉',receipt:'鈥?,at:'鈥?,retries:0,deadLetter:null,requireCompleted:true,requireReviewed:true,note:'鎵ц宸插畬鎴愶紱缁撴灉鍦ㄦ姇閫掑墠寰呭鏍革紙ReviewHold锛夛紝灏氭湭鎶曢€?},
+    'run.evt.0089':{state:'NOT_DELIVERED',target:'璐ㄩ噺鍛ㄦ姤锛堥偖浠讹級',receipt:'鈥?,at:'鈥?,retries:0,deadLetter:null,requireCompleted:true,requireReviewed:false,note:'缁堟鍚庝笉鎶曢€掞紱鍙繚鐣?partial 浜х墿寮曠敤'},
+    'run.evt.0108':{state:'NOT_DELIVERED',target:'璐ㄩ噺鍛ㄦ姤锛堥偖浠讹級',receipt:'鈥?,at:'鈥?,retries:0,deadLetter:null,requireCompleted:true,requireReviewed:false,note:'grace 瓒呮椂缁堟锛岀粨鏋滄湭瀹屾垚'},
+    'run.evt.0085':{state:'UNKNOWN',target:'MES 宸ュ崟锛堝閮ㄥ啓锛?,receipt:'鈥?,at:'鈥?,retries:0,deadLetter:null,requireCompleted:true,requireReviewed:false,note:'缁堟缁撴灉涓嶇‘瀹氾紱杈撳嚭鏄惁鍙戠敓鏈煡'},
+    'run.evt.0109':{state:'DELIVERED',target:'QMS 宸ュ崟 / MES',receipt:'rcpt.0109',at:'09:21:02',retries:0,deadLetter:null,requireCompleted:true,requireReviewed:false,note:'鎶曢€掑洖鎵у凡纭'},
+    'run.evt.0110':{state:'FAILED',target:'浼佷笟寰俊 / 璐ㄩ噺缇?,receipt:'鈥?,at:'09:22:10',retries:2,deadLetter:'dl.out.0002',requireCompleted:true,requireReviewed:false,note:'WECOM_CONNECTOR_TIMEOUT锛涙姇閫掗噸璇曠敱 AUTO 鎵ц'},
+    'run.evt.0082':{state:'DELIVERED',target:'QMS 宸ュ崟 / MES',receipt:'rcpt.0082',at:'09:18:05',retries:0,deadLetter:null,requireCompleted:true,requireReviewed:true,note:'澶嶆牳閫氳繃鍚庢姇閫掓垚鍔?},
+    'run.evt.0081':{state:'NOT_DELIVERED',target:'MES 宸ュ崟',receipt:'鈥?,at:'鈥?,retries:0,deadLetter:null,requireCompleted:true,requireReviewed:true,note:'澶嶆牳椹冲洖锛岀粨鏋滀笉鐢熸晥'}
+  };
+
+  var RUN_EXTRA = {
+    'run.evt.0092':{release:'rel.quality-desk',releaseDigest:'sha256:8f1c鈥2',artifact:'art.quality-desk.2',artifactDigest:'sha256:3a9e鈥?1',rolePackage:'rp.quality-analysis@1.2',contextSnapshot:'cs.20261111.0912',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-01.quality',dataScope:'QMS-READ 路 MES-READ 路 MES-WRITE',trigger:'SCHEDULE 路 姣忔棩 09:00',sourceRevision:'sub.quality-daily@r7 路 effectiveState=ACTIVE',inFlight:'tool.mes.write_workorder锛堝閮ㄥ啓锛?,output:'鎵ц涓紙3/5 姝ワ級锛涘閮ㄥ啓缁撴灉鏈繑鍥?},
+    'run.evt.0096':{release:'rel.quality-desk',releaseDigest:'sha256:8f1c鈥2',artifact:'art.quality-desk.2',artifactDigest:'sha256:3a9e鈥?1',rolePackage:'rp.quality-analysis@1.2',contextSnapshot:'cs.20261111.0910',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-02.quality',dataScope:'QMS-READ',trigger:'SESSION 路 鐢ㄦ埛鍚姩',sourceRevision:'grant agr.001 路 缁勭粐宀椾綅 鐢熶骇閮ㄨ川閲忓矖 路 effectiveState=ACTIVE',inFlight:'tool.qms.read_checklist',output:'杩涜涓紙2/4 姝ワ級'},
+    'run.evt.0091':{release:'rel.quality-desk',releaseDigest:'sha256:8f1c鈥2',artifact:'art.quality-desk.2',artifactDigest:'sha256:3a9e鈥?1',rolePackage:'rp.quality-analysis@1.2',contextSnapshot:'cs.20261111.0908',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-02.quality',dataScope:'QMS-READ 路 MES-WRITE',trigger:'SCHEDULE 路 姣忔棩 09:00',sourceRevision:'sub.quality-daily@r7 路 effectiveState=ACTIVE',inFlight:null,reviewId:'review.004',output:'鎵ц宸插畬鎴愶紱缁撴灉鍦ㄦ姇閫掑墠绛夊緟澶嶆牳锛圧eviewHold锛夛紝灏氭湭鎶曢€?},
+    'run.evt.0095':{release:'rel.complaint',releaseDigest:'sha256:2b7d鈥4',artifact:'art.complaint.1',artifactDigest:'sha256:5e11鈥8',rolePackage:'rp.complaint-classify@1.0',contextSnapshot:'cs.20261111.0918',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-south-03.complaint',dataScope:'CRM-READ 路 WECOM-SEND',trigger:'API 路 浜嬩欢瑙﹀彂',sourceRevision:'sub.complaint@r3 路 effectiveState=STOPPED',inFlight:'tool.crm.read_ticket锛堝彧璇伙級',output:'鎵ц涓紙2/3 姝ワ級锛涚瓑寰呭畨鍏ㄧ偣'},
+    'run.evt.0089':{release:'rel.quality-weekly',releaseDigest:'sha256:1c9a鈥?8',artifact:'art.quality-weekly.3',artifactDigest:'sha256:7d02鈥e',rolePackage:'rp.quality-report@1.3',contextSnapshot:'cs.20261111.0859',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-01.quality',dataScope:'QMS-READ 路 MES-WRITE 路 WECOM-SEND',trigger:'SCHEDULE 路 姣忓懆涓€ 09:00',sourceRevision:'sub.weekly@r2 路 effectiveState=STOPPED',inFlight:null,output:'宸茬粓姝紙瀹夊叏鐐癸級锛沺artial 浜х墿 artifact.partial.0006'},
+    'run.evt.0108':{release:'rel.quality-weekly',releaseDigest:'sha256:1c9a鈥?8',artifact:'art.quality-weekly.3',artifactDigest:'sha256:7d02鈥e',rolePackage:'rp.quality-report@1.3',contextSnapshot:'cs.20261111.0903',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-01.quality',dataScope:'QMS-READ 路 MES-WRITE',trigger:'SCHEDULE 路 姣忓懆涓€ 09:00',sourceRevision:'sub.weekly@r2 路 effectiveState=STOPPED',inFlight:null,output:'grace 瓒呮椂缁堟锛涙湭杈惧畨鍏ㄧ偣锛岄儴鍒嗗畬鎴?},
+    'run.evt.0085':{release:'rel.workorder',releaseDigest:'sha256:90fe鈥?1',artifact:'art.workorder.1',artifactDigest:'sha256:aa13鈥?f',rolePackage:'rp.workorder-reason@1.1',contextSnapshot:'cs.20261111.0850',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-north-01.workorder',dataScope:'MES-READ 路 MES-WRITE',trigger:'SCHEDULE 路 姣?2 灏忔椂',sourceRevision:'sub.workorder-reason@r4 路 effectiveState=REVOKED',inFlight:null,output:'缁堟缁撴灉涓嶇‘瀹氾紱杈撳嚭鏄惁鍙戠敓鏈煡'},
+    'run.evt.0087':{release:'rel.workorder',releaseDigest:'sha256:90fe鈥?1',artifact:'art.workorder.1',artifactDigest:'sha256:aa13鈥?f',rolePackage:'rp.workorder-reason@1.1',contextSnapshot:'cs.20261111.0840',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-02.workorder',dataScope:'MES-READ',trigger:'SCHEDULE 路 姣?2 灏忔椂',sourceRevision:'sub.workorder-reason@r4 路 effectiveState=ACTIVE',inFlight:null,output:'宸茬粓姝紙瀹夊叏鐐癸級锛涙棤鏈煡鍓綔鐢?},
+    'run.evt.0109':{release:'rel.supplier',releaseDigest:'sha256:4d1e鈥?a',artifact:'art.supplier.2',artifactDigest:'sha256:6f2b鈥1',rolePackage:'rp.supplier-score@1.1',contextSnapshot:'cs.20261111.0916',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-05.supplier',dataScope:'SRM-READ',trigger:'SCHEDULE 路 姣忔棩 09:15',sourceRevision:'sub.supplier-score@r5 路 effectiveState=ACTIVE',inFlight:null,output:'宸插畬鎴愶紱杈撳嚭鎶曢€掓垚鍔燂紙rcpt.0109锛?},
+    'run.evt.0110':{release:'rel.device-alert',releaseDigest:'sha256:7a3c鈥?2',artifact:'art.device-alert.1',artifactDigest:'sha256:2e8d鈥?4',rolePackage:'rp.device-alert@1.0',contextSnapshot:'cs.20261111.0917',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-03.device',dataScope:'IOT-READ 路 WECOM-SEND',trigger:'SCHEDULE 路 姣忔棩 09:15',sourceRevision:'sub.device-alert@r2 路 effectiveState=ACTIVE',inFlight:null,output:'宸插畬鎴愶紱杈撳嚭鎶曢€掑け璐ワ紙AUTO 閲嶈瘯涓級'},
+    'run.evt.0082':{release:'rel.quality-desk',releaseDigest:'sha256:8f1c鈥2',artifact:'art.quality-desk.2',artifactDigest:'sha256:3a9e鈥?1',rolePackage:'rp.quality-analysis@1.2',contextSnapshot:'cs.20261111.0858',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-02.quality',dataScope:'QMS-READ 路 MES-WRITE',trigger:'SCHEDULE 路 姣忔棩 09:00',sourceRevision:'sub.quality-daily@r7 路 effectiveState=ACTIVE',inFlight:null,output:'宸插畬鎴愶紱澶嶆牳閫氳繃鍚庢姇閫掓垚鍔?},
+    'run.evt.0081':{release:'rel.workorder',releaseDigest:'sha256:90fe鈥?1',artifact:'art.workorder.1',artifactDigest:'sha256:aa13鈥?f',rolePackage:'rp.workorder-reason@1.1',contextSnapshot:'cs.20261111.0840',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-02.workorder',dataScope:'MES-READ 路 MES-WRITE',trigger:'SCHEDULE 路 姣?2 灏忔椂',sourceRevision:'sub.workorder-reason@r4 路 effectiveState=ACTIVE',inFlight:null,output:'澶嶆牳椹冲洖 鈫?TERMINATED(REVIEW_REJECTED)锛涙墽琛屽凡瀹屾垚锛岀粨鏋滄湭鎶曢€?},
+    'run.evt.0116':{release:'rel.quality-desk',releaseDigest:'sha256:8f1c鈥2',artifact:'art.quality-desk.2',artifactDigest:'sha256:3a9e鈥?1',rolePackage:'rp.quality-analysis@1.2',contextSnapshot:'cs.20261111.0855',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-east-02.quality',dataScope:'QMS-READ 路 MES-WRITE',trigger:'SCHEDULE 路 姣忔棩 09:00',sourceRevision:'sub.quality-daily@r7 路 effectiveState=STOPPED',inFlight:null,output:'璁㈤槄鍋滅敤 鈫?TERMINATED(SUBSCRIPTION_STOPPED)锛涚粨鏋滄湭鎶曢€?},
+    'run.ses.0112':{release:'rel.quality-desk',releaseDigest:'sha256:8f1c鈥2',artifact:'art.quality-desk.2',artifactDigest:'sha256:3a9e鈥?1',rolePackage:'rp.quality-analysis@1.2',contextSnapshot:'cs.20261111.0852',runtime:'dsh 0.2.1-rc.3',assignment:'asg.dsh-north-01.quality',dataScope:'QMS-READ',trigger:'SESSION 路 鐢ㄦ埛鍚姩',sourceRevision:'grant agr.003 路 缁勭粐宀椾綅 璁惧閮ㄧ偣妫€宀?路 effectiveState=ACTIVE',inFlight:null,output:'Lease 绂荤嚎锛屾寜瀹夊叏鐐圭粓姝腑'}
+  };
+
+  var TOOLS = {
+    'run.evt.0092':[
+      {tool:'tool.qms.search_knowledge',mode:'GATEWAY',risk:'LOW',at:'09:12:12',cost:'1.2s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:1a2b鈥?,res:'sha256:9f01鈥?},
+      {tool:'tool.mes.read_workorder',mode:'GATEWAY',risk:'LOW',at:'09:12:20',cost:'0.8s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:2b3c鈥?,res:'sha256:7e12鈥?},
+      {tool:'tool.mes.write_workorder',mode:'GATEWAY',risk:'HIGH',at:'09:15:02',cost:'杩涜涓?,result:'IN_FLIGHT',effect:'鏈煡',comp:'REQUIRES_MANUAL',compStatus:'PENDING',args:'sha256:3c4d鈥?,res:'鈥?}
+    ],
+    'run.evt.0096':[
+      {tool:'tool.qms.read_checklist',mode:'GATEWAY',risk:'LOW',at:'09:10:40',cost:'0.8s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:0a11鈥?,res:'sha256:1b01鈥?},
+      {tool:'tool.qms.search_knowledge',mode:'GATEWAY',risk:'LOW',at:'09:12:02',cost:'1.0s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:0a12鈥?,res:'sha256:1b02鈥?}
+    ],
+    'run.evt.0091':[
+      {tool:'tool.qms.search_knowledge',mode:'GATEWAY',risk:'LOW',at:'09:08:20',cost:'1.1s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:4d5e鈥?,res:'sha256:6a01鈥?},
+      {tool:'tool.mes.read_workorder',mode:'GATEWAY',risk:'LOW',at:'09:08:31',cost:'0.9s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:5e6f鈥?,res:'sha256:6b02鈥?},
+      {tool:'tool.mes.write_workorder',mode:'GATEWAY',risk:'HIGH',at:'09:10:02',cost:'1.2s',result:'OK',effect:'宸插彂鐢?,comp:'REQUIRES_MANUAL',compStatus:'PENDING',args:'sha256:6f70鈥?,res:'sha256:7a11鈥?}
+    ],
+    'run.evt.0081':[
+      {tool:'tool.mes.read_workorder',mode:'GATEWAY',risk:'LOW',at:'08:40:10',cost:'0.7s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:a1鈥?,res:'sha256:b1鈥?},
+      {tool:'tool.mes.update_workorder',mode:'GATEWAY',risk:'HIGH',at:'08:45:00',cost:'鈥?,result:'BLOCKED_BY_REVIEW',effect:'鏈彂鐢?,comp:'鈥?,compStatus:'鈥?,args:'sha256:a2鈥?,'res':'鈥?}
+    ],
+    'run.evt.0116':[
+      {tool:'tool.qms.search_knowledge',mode:'GATEWAY',risk:'LOW',at:'08:55:10',cost:'0.9s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:a3鈥?,res:'sha256:b3鈥?},
+      {tool:'tool.mes.read_workorder',mode:'GATEWAY',risk:'LOW',at:'08:55:20',cost:'0.6s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:a4鈥?,res:'sha256:b4鈥?},
+      {tool:'tool.mes.write_workorder',mode:'GATEWAY',risk:'HIGH',at:'08:56:00',cost:'鈥?,result:'BLOCKED_BY_REVIEW',effect:'鏈彂鐢?,comp:'鈥?,compStatus:'鈥?,args:'sha256:a5鈥?,'res':'鈥?}
+    ],
+    'run.evt.0089':[
+      {tool:'tool.qms.search_knowledge',mode:'GATEWAY',risk:'LOW',at:'08:59:12',cost:'1.0s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:7a81鈥?,res:'sha256:5c01鈥?},
+      {tool:'tool.mes.write_workorder',mode:'GATEWAY',risk:'HIGH',at:'09:00:41',cost:'1.4s',result:'OK',effect:'宸插彂鐢?,comp:'REQUIRES_MANUAL',compStatus:'PENDING',args:'sha256:8b92鈥?,res:'sha256:5c02鈥?},
+      {tool:'tool.wecom.send_message',mode:'CONNECTOR',risk:'HIGH',at:'09:01:02',cost:'鏈煡',result:'UNKNOWN',effect:'鏈煡',comp:'REQUIRES_MANUAL',compStatus:'PENDING',args:'sha256:9ca3鈥?,res:'鈥?}
+    ],
+    'run.evt.0085':[
+      {tool:'tool.mes.read_workorder',mode:'GATEWAY',risk:'LOW',at:'08:50:10',cost:'0.9s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:ab14鈥?,res:'sha256:4d01鈥?},
+      {tool:'tool.mes.write_workorder',mode:'GATEWAY',risk:'HIGH',at:'08:54:02',cost:'瓒呮椂',result:'UNKNOWN',effect:'鏈煡',comp:'REQUIRES_MANUAL',compStatus:'PENDING',args:'sha256:bc25鈥?,res:'鈥?}
+    ],
+    'run.evt.0095':[
+      {tool:'tool.crm.read_ticket',mode:'GATEWAY',risk:'LOW',at:'09:18:25',cost:'0.7s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:cd36鈥?,res:'sha256:3e02鈥?},
+      {tool:'tool.qms.classify',mode:'GATEWAY',risk:'LOW',at:'09:18:40',cost:'1.3s',result:'OK',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:de47鈥?,res:'sha256:3e03鈥?},
+      {tool:'tool.crm.read_ticket',mode:'GATEWAY',risk:'LOW',at:'09:19:58',cost:'杩涜涓?,result:'IN_FLIGHT',effect:'鏃?,comp:'NONE',compStatus:'鈥?,args:'sha256:ef58鈥?,res:'鈥?}
+    ]
+  };
+
+  var EVIDENCE = {
+    'run.evt.0092':[
+      {type:'DISPATCH_DECISION',ref:'dd.0092',digest:'sha256:aa01鈥?,sig:'key.9f2c',at:'09:12:03',note:'鍊欓€?3 / 閫変腑 dsh-east-01'},
+      {type:'TOOL_EXECUTION',ref:'te.0092.1',digest:'sha256:aa02鈥?,sig:'key.9f2c',at:'09:12:20',note:'tool.mes.read_workorder'},
+      {type:'TOOL_EXECUTION',ref:'te.0092.2',digest:'鈥?,sig:'鈥?,at:'09:15:02',note:'鍐欏叆杩涜涓紝灏氭棤缁撴灉璇佹嵁'}
+    ],
+    'run.evt.0091':[
+      {type:'DISPATCH_DECISION',ref:'dd.0091',digest:'sha256:bb01鈥?,sig:'key.ab12',at:'09:08:10',note:'楂橀闄?鈫?鍓綔鐢ㄥ墠澶嶆牳闂搁棬'},
+      {type:'TOOL_EXECUTION',ref:'te.0091.1',digest:'sha256:bb02鈥?,sig:'key.ab12',at:'09:08:31',note:'鍙姝ラ锛堝凡瀹屾垚锛?},
+      {type:'REVIEW_REQUIRED',ref:'review.004',digest:'sha256:bb03鈥?,sig:'key.ab12',at:'09:10:02',note:'PDP 鍛戒腑 HIGH_RISK_DELIVERY锛涙墽琛屽凡瀹屾垚锛岀粨鏋滃湪鎶曢€掑墠寰呭鏍?}
+    ],
+    'run.evt.0089':[
+      {type:'DISPATCH_DECISION',ref:'dd.0089',digest:'sha256:cc01鈥?,sig:'key.ef56',at:'08:59:01',note:'鈥?},
+      {type:'TOOL_EXECUTION',ref:'te.0089.1',digest:'sha256:cc02鈥?,sig:'key.ef56',at:'09:00:41',note:'write_workorder 宸插彂鐢?},
+      {type:'TERMINATION',ref:'term.0006',digest:'sha256:7e2a鈥?,sig:'key.ef56',at:'09:01:04',note:'TERMINATED 路 瀹夊叏鐐瑰埌杈?路 isPartial=true'},
+      {type:'COMPENSATION_REQUIRED',ref:'comp.0006',digest:'sha256:cc03鈥?,sig:'key.ef56',at:'09:01:04',note:'2 椤?REQUIRES_MANUAL'}
+    ],
+    'run.evt.0085':[
+      {type:'DISPATCH_DECISION',ref:'dd.0085',digest:'sha256:dd01鈥?,sig:'key.ij90',at:'08:50:00',note:'鈥?},
+      {type:'TERMINATION',ref:'term.0005',digest:'sha256:1f90鈥?,sig:'key.ij90',at:'08:55:12',note:'TERMINATED_UNCERTAIN 路 grace 瓒呮椂鍚庡己鍒剁粓姝?},
+      {type:'TOOL_EXECUTION',ref:'te.0085.1',digest:'鈥?,sig:'鈥?,at:'08:54:02',note:'鍐欏叆缁撴灉鏈煡锛坰ideEffectUnknown锛?}
+    ],
+    'run.evt.0109':[
+      {type:'DISPATCH_DECISION',ref:'dd.0109',digest:'sha256:ee01鈥?,sig:'key.ok11',at:'09:16:01',note:'鍊欓€?2 / 閫変腑 dsh-east-05'},
+      {type:'TOOL_EXECUTION',ref:'te.0109.1',digest:'sha256:ee02鈥?,sig:'key.ok11',at:'09:19:40',note:'鍙 + 璁＄畻瀹屾垚'},
+      {type:'OUTPUT_DELIVERY',ref:'rcpt.0109',digest:'sha256:ee03鈥?,sig:'key.ok11',at:'09:21:02',note:'杈撳嚭鎶曢€掓垚鍔燂紙requireCompleted=true锛?}
+    ]
+  };
+
+  var REVIEWS = [
+    {id:'review.004',runId:'run.evt.0091',title:'璐ㄩ噺寮傚父鍒嗘瀽 路 鎶曢€?MES 宸ュ崟缁撴灉',status:'PENDING',risk:'HIGH',source:'sub.quality-daily',reason:'缁撴灉鎶曢€掑埌 MES锛圚IGH_RISK_DELIVERY锛?,summary:'鎵ц 4 姝ュ畬鎴?路 缁撴灉鏈姇閫?,slaLeft:'12m',reviewer:'寰呰棰?,submittedBy:'绯荤粺锛堣皟搴︼級',submittedAt:'09:08:11',rules:['policy.pol_20261101 / HIGH_RISK_DELIVERY','dataScope MES-WRITE','椋庨櫓绛夌骇 HIGH 鈫?缁撴灉鎶曢€掑墠浜哄伐澶嶆牳'],output:'寰呮姇閫掞細鍐欏叆 MES 宸ュ崟缁撴灉 1 鏉?路 鍏宠仈鎵规 B-2026-11锛堟湭鎶曢€掞級',readSteps:['鎵ц锛氳鍙栧伐鍗?WO-20261111-0087','鎵ц锛氭绱?QMS 鐭ヨ瘑搴?路 寮傚父鍒ゅ畾瑙勫垯','鎵ц锛氱敓鎴愬綊鍥犵粨璁?,'鎵ц锛氱粍瑁呭緟鎶曢€掔粨鏋?],blockedCalls:[{toolId:'delivery:mes.workorder',mode:'OUTPUT',risk:'HIGH',effect:'鏈姇閫?,args:'sha256:6f70鈥?}]},
+    {id:'review.005',runId:'run.evt.0100',title:'瀹㈡埛鎶曡瘔鍒嗙被 路 鎶曢€掍紒涓氬井淇℃秷鎭?,status:'PENDING',risk:'HIGH',source:'sub.complaint',reason:'缁撴灉鎶曢€掑埌浼佷笟寰俊锛堝閮ㄩ€氫俊锛?,summary:'鎵ц 3 姝ュ畬鎴?路 缁撴灉鏈姇閫?,slaLeft:'3m',reviewer:'鏉庡伐',submittedBy:'绯荤粺锛堣皟搴︼級',submittedAt:'09:16:20',rules:['policy.pol_20261101 / EXTERNAL_COMM'],output:'寰呮姇閫掞細鍙戦€佸鎴烽€氱煡 2 鏉★紙鏈姇閫掞級',readSteps:['鎵ц锛氳鍙栧伐鍗曚笌瀹㈡埛鎶曡瘔璁板綍','鎵ц锛氬垎绫诲垽瀹?,'鎵ц锛氱粍瑁呴€氱煡鍐呭'],blockedCalls:[{toolId:'delivery:wecom.message',mode:'OUTPUT',risk:'HIGH',effect:'鏈姇閫?,args:'sha256:9c01鈥?}]},
+    {id:'review.006',runId:'run.evt.0101',title:'搴撳瓨瀵硅处 路 鎶曢€掑垹闄よ鍒?,status:'PENDING',risk:'HIGH',source:'sub.stock-reconcile',reason:'缁撴灉鎶曢€掑垹闄よ鍒掞紙鐮村潖鎬э級',summary:'鎵ц 4 姝ュ畬鎴?路 缁撴灉鏈姇閫?,slaLeft:'34m',reviewer:'寰呰棰?,submittedBy:'绯荤粺锛堣皟搴︼級',submittedAt:'09:18:22',rules:['policy.pol_20261101 / DESTRUCTIVE_WRITE'],output:'寰呮姇閫掞細鍒犻櫎 3 鏉′复鏃惰褰曠殑鎵ц缁撴灉锛堟湭鎶曢€掞級',readSteps:['鎵ц锛氳鍙栧簱瀛樺揩鐓?,'鎵ц锛氭瘮瀵瑰樊寮?,'鎵ц锛氱敓鎴愬垹闄よ鍒?,'鎵ц锛氱粍瑁呭緟鎶曢€掔粨鏋?],blockedCalls:[{toolId:'delivery:mes.delete_temp',mode:'OUTPUT',risk:'HIGH',effect:'鏈姇閫?,args:'sha256:9d02鈥?}]},
+    {id:'review.007',runId:'run.evt.0107',title:'瀹㈡埛鎶曡瘔鍒嗙被 路 鎶曢€掍紒涓氬井淇℃秷鎭?,status:'PENDING',risk:'HIGH',source:'sub.complaint',reason:'缁撴灉鎶曢€掑埌浼佷笟寰俊锛堝閮ㄩ€氫俊锛?,summary:'鎵ц 2 姝ュ畬鎴?路 缁撴灉鏈姇閫?,slaLeft:'22m',reviewer:'寰呰棰?,submittedBy:'绯荤粺锛堣皟搴︼級',submittedAt:'09:16:40',rules:['policy.pol_20261101 / EXTERNAL_COMM'],output:'寰呮姇閫掞細鍙戦€佸鎴烽€氱煡 1 鏉★紙鏈姇閫掞級',readSteps:['鎵ц锛氳鍙栨姇璇夎褰?,'鎵ц锛氬垎绫诲垽瀹?],blockedCalls:[{toolId:'delivery:wecom.message',mode:'OUTPUT',risk:'HIGH',effect:'鏈姇閫?,args:'sha256:9e03鈥?}]},
+    {id:'review.008',runId:'run.evt.0111',title:'璐ㄩ噺寮傚父鍒嗘瀽 路 鎶曢€?MES 宸ュ崟缁撴灉',status:'PENDING',escalated:true,escalation:'REVIEW_SLA_EXCEEDED 鈫?ESCALATE锛堢粨鏋滀笉鎶曢€掞級',escalatedTo:'瀹夊叏鍊肩彮缁勯暱',risk:'HIGH',source:'sub.quality-daily',reason:'缁撴灉鎶曢€掑埌 MES锛圚IGH_RISK_DELIVERY锛?,summary:'鎵ц 4 姝ュ畬鎴?路 缁撴灉鏈姇閫?,slaLeft:'瓒呮椂 12m',reviewer:'鍊肩彮缁勯暱锛堝凡鍗囩骇锛?,submittedBy:'绯荤粺锛堣皟搴︼級',submittedAt:'09:05:20',rules:['policy.pol_20261101 / HIGH_RISK_DELIVERY','SLA 瓒呮椂 鈫?ESCALATE锛屼笉鑷姩閫氳繃/椹冲洖'],output:'寰呮姇閫掞細鍐欏叆 MES 宸ュ崟缁撴灉 1 鏉★紙鏈姇閫掞紱瓒呮椂涓嶈嚜鍔ㄧ敓鏁堬級',readSteps:['鎵ц锛氳鍙栧伐鍗?,'鎵ц锛氭绱㈢煡璇嗗簱','鎵ц锛氱敓鎴愬綊鍥犵粨璁?,'鎵ц锛氱粍瑁呭緟鎶曢€掔粨鏋?],blockedCalls:[{toolId:'delivery:mes.workorder',mode:'OUTPUT',risk:'HIGH',effect:'鏈姇閫?,args:'sha256:9f04鈥?}]},
+    {id:'review.003',runId:'run.evt.0082',title:'璐ㄩ噺寮傚父鍒嗘瀽 路 鎶曢€?MES 宸ュ崟缁撴灉',status:'APPROVED',risk:'HIGH',source:'sub.quality-daily',reason:'缁撴灉鎶曢€掑埌 MES锛圚IGH_RISK_DELIVERY锛?,summary:'宸查€氳繃 路 缁撴灉宸叉姇閫?,slaLeft:'宸插畬鎴?,reviewer:'鏉庡伐',submittedBy:'绯荤粺锛堣皟搴︼級',submittedAt:'08:58:10',decidedBy:'鏉庡伐',decidedAt:'09:18:03',decision:'APPROVED',output:'宸叉姇閫掞細鍐欏叆 MES 宸ュ崟缁撴灉 1 鏉?,readSteps:['鎵ц锛氳鍙栧伐鍗?,'鎵ц锛氭绱㈢煡璇嗗簱'],blockedCalls:[{toolId:'delivery:mes.workorder',mode:'OUTPUT',risk:'HIGH',effect:'宸叉姇閫?,args:'sha256:a105鈥?}]},
+    {id:'review.002',runId:'run.evt.0081',title:'宸ュ崟褰掑洜 路 鎶曢€掑伐鍗曠姸鎬佸彉鏇?,status:'REJECTED',risk:'HIGH',source:'sub.workorder-reason',reason:'缁撴灉鎶曢€掑彉鏇?MES 宸ュ崟鐘舵€?,summary:'宸查┏鍥?路 缁撴灉鏈姇閫?,slaLeft:'宸插畬鎴?,reviewer:'鐜嬪伐',submittedBy:'绯荤粺锛堣皟搴︼級',submittedAt:'08:40:00',decidedBy:'鐜嬪伐',decidedAt:'08:52:31',decision:'REJECTED',output:'鏈姇閫?,readSteps:['鎵ц锛氳鍙栧伐鍗?],blockedCalls:[{toolId:'delivery:mes.update_workorder',mode:'OUTPUT',risk:'HIGH',effect:'鏈姇閫?,args:'sha256:a206鈥?}]},
+    {id:'review.009',runId:'run.evt.0116',title:'璐ㄩ噺寮傚父鍒嗘瀽 路 鎶曢€?MES 宸ュ崟缁撴灉',status:'CANCELLED',risk:'HIGH',source:'sub.quality-daily',reason:'璁㈤槄鍋滅敤锛圖3锛?,summary:'鏉ユ簮鍋滅敤 路 澶嶆牳鍙栨秷 路 缁撴灉鏈姇閫?,slaLeft:'宸插彇娑?,reviewer:'鈥?,submittedBy:'绯荤粺锛堣皟搴︼級',submittedAt:'08:55:00',cancelledBy:'system:subscription-stopped',cancelledAt:'08:56:10',decision:'CANCELLED',output:'鏈姇閫?,readSteps:['鎵ц锛氳鍙栧伐鍗?,'鎵ц锛氭绱㈢煡璇嗗簱'],blockedCalls:[{toolId:'delivery:mes.workorder',mode:'OUTPUT',risk:'HIGH',effect:'鏈姇閫?,args:'sha256:b307鈥?}]}
+  ];
+
+  var TERMINATIONS = [
+    {id:'term.0007',runId:'run.evt.0095',status:'TERMINATING',trigger:'system:subscription-stopped',reason:'SUBSCRIPTION_STOPPED',reasonRef:'sub.complaint',safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'09:20:00',deadline:'09:20:10',evidenceDeadline:'09:20:30',safePointAt:null,terminatedAt:null,partial:null,effects:[],evidence:'pending',epoch:43,autoEscalated:false},
+    {id:'term.0006',runId:'run.evt.0089',status:'TERMINATED',trigger:'system:subscription-stopped',reason:'SUBSCRIPTION_STOPPED',reasonRef:'sub.weekly',safePoint:'SP2_ABORT_TOOL',requestedAt:'09:01:00',deadline:'09:01:10',evidenceDeadline:'09:01:30',safePointAt:'09:01:03',terminatedAt:'09:01:04',partial:{isPartial:true,completed:3,total:5,outputRef:'artifact.partial.0006',outputHash:'sha256:9c41鈥7',pendingSteps:['4 宸ュ崟鍐欏叆','5 缁撴灉姹囨€?]},effects:[{toolId:'tool.mes.write_workorder',mode:'GATEWAY',occurred:true,unknown:false,compensation:'REQUIRES_MANUAL',status:'PENDING',args:'sha256:8b92鈥?},{toolId:'tool.wecom.send_message',mode:'CONNECTOR',occurred:false,unknown:true,compensation:'REQUIRES_MANUAL',status:'PENDING',args:'sha256:9ca3鈥?}],evidence:'sha256:7e2a鈥?c',epoch:43,autoEscalated:false},
+    {id:'term.0008',runId:'run.evt.0108',status:'TERMINATED_UNCERTAIN',trigger:'system:timeout',reason:'TIMEOUT',reasonRef:'policy.terminationGraceMs',safePoint:'SP3_FORCE_KILL',requestedAt:'09:05:00',deadline:'09:05:10',evidenceDeadline:'09:05:30',safePointAt:null,terminatedAt:'09:05:12',partial:{isPartial:true,completed:3,total:5,outputRef:'artifact.partial.0008',outputHash:'sha256:3b7d鈥2',pendingSteps:['4 宸ュ崟鍐欏叆','5 缁撴灉姹囨€?]},effects:[{toolId:'tool.mes.write_workorder',mode:'GATEWAY',occurred:false,unknown:true,compensation:'REQUIRES_MANUAL',status:'PENDING',args:'sha256:8c03鈥?}],evidence:'sha256:2d4f鈥?8',epoch:42,autoEscalated:true,graceExpired:true},
+    {id:'term.0005',runId:'run.evt.0085',status:'TERMINATED_UNCERTAIN',trigger:'system:resource-revoked',reason:'RESOURCE_INVALID',reasonRef:'dsh-north-01',safePoint:'SP3_FORCE_KILL',requestedAt:'08:55:00',deadline:'08:55:10',evidenceDeadline:'08:55:30',safePointAt:null,terminatedAt:'08:55:12',partial:{isPartial:true,completed:1,total:4,outputRef:'artifact.partial.0005',outputHash:'sha256:41bd鈥?a',pendingSteps:['2 褰掑洜鍒嗘瀽','3 宸ュ崟鍐欏叆','4 缁撴灉姹囨€?]},effects:[{toolId:'tool.mes.write_workorder',mode:'GATEWAY',occurred:false,unknown:true,compensation:'REQUIRES_MANUAL',status:'PENDING',args:'sha256:bc25鈥?}],evidence:'sha256:1f90鈥?4',epoch:43,autoEscalated:true,graceExpired:true},
+    {id:'term.0004',runId:'run.evt.0087',status:'TERMINATED',trigger:'manual:鐜嬪伐',reason:'MANUAL',reasonRef:null,safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'08:41:00',deadline:'08:41:10',evidenceDeadline:'08:41:30',safePointAt:'08:41:08',terminatedAt:'08:41:09',partial:{isPartial:false,completed:4,total:4,outputRef:null,outputHash:null,pendingSteps:[]},effects:[],evidence:'sha256:55c0鈥?8',epoch:42,autoEscalated:false},
+    {id:'term.0003',runId:'run.evt.0083',status:'TERMINATED',trigger:'system:subscription-expired',reason:'SUBSCRIPTION_STOPPED',reasonRef:'sub.trace-batch',safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'08:31:40',deadline:'08:31:50',evidenceDeadline:'08:32:10',safePointAt:'08:31:47',terminatedAt:'08:31:48',partial:{isPartial:false,completed:3,total:3,outputRef:null,outputHash:null,pendingSteps:[]},effects:[],evidence:'sha256:22e1鈥?b',epoch:41,autoEscalated:false},
+    {id:'term.0002',runId:'run.evt.0084',status:'TERMINATED',trigger:'system:subscription-stopped',reason:'SUBSCRIPTION_STOPPED',reasonRef:'sub.inspection',safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'08:38:00',deadline:'08:38:10',evidenceDeadline:'08:38:30',safePointAt:'08:38:09',terminatedAt:'08:38:10',partial:{isPartial:false,completed:2,total:2,outputRef:null,outputHash:null,pendingSteps:[]},effects:[],evidence:'sha256:9a77鈥?1',epoch:42,autoEscalated:false},
+    {id:'term.0001',runId:'run.ses.0112',status:'TERMINATING',trigger:'system:lease-expired',reason:'LEASE_EXPIRED',reasonRef:'lease.003',safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'09:03:05',deadline:'09:03:15',evidenceDeadline:'09:03:35',safePointAt:null,terminatedAt:null,partial:null,effects:[],evidence:'pending',epoch:43,autoEscalated:false},
+    {id:'term.0010',runId:'run.ses.0113',status:'TERMINATED',trigger:'system:grant-revoke',reason:'GRANT_REVOKED',reasonRef:'agr.004',safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'08:47:00',deadline:'08:47:10',evidenceDeadline:'08:47:30',safePointAt:'08:47:05',terminatedAt:'08:47:06',partial:{isPartial:false,completed:3,total:4,outputRef:null,outputHash:null,pendingSteps:[]},effects:[],evidence:'sha256:6b2c鈥?0',epoch:42,autoEscalated:false},
+    {id:'term.0011',runId:'run.ses.0114',status:'TERMINATED',trigger:'system:lease-expired',reason:'LEASE_EXPIRED',reasonRef:'lease.005',safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'08:25:30',deadline:'08:25:40',evidenceDeadline:'08:26:00',safePointAt:'08:25:34',terminatedAt:'08:25:35',partial:{isPartial:false,completed:2,total:3,outputRef:null,outputHash:null,pendingSteps:[]},effects:[],evidence:'sha256:8c7d鈥?6',epoch:41,autoEscalated:false},
+    {id:'term.0012',runId:'run.evt.0081',status:'TERMINATED',trigger:'review:REJECTED',reason:'REVIEW_REJECTED',reasonRef:'review.002',safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'08:52:31',deadline:'08:52:41',evidenceDeadline:'08:53:01',safePointAt:'08:52:32',terminatedAt:'08:52:32',partial:{isPartial:true,completed:3,total:4,outputRef:null,outputHash:null,pendingSteps:['4 缁撴灉姹囨€?]},effects:[],evidence:'sha256:3a91鈥2',epoch:42,autoEscalated:false,reviewDecision:'REVIEW_REJECTED'},
+    {id:'term.0013',runId:'run.evt.0116',status:'TERMINATED',trigger:'system:subscription-stopped',reason:'SUBSCRIPTION_STOPPED',reasonRef:'sub.quality-daily',safePoint:'SP1_AFTER_CURRENT_TOOL',requestedAt:'08:56:10',deadline:'08:56:20',evidenceDeadline:'08:56:40',safePointAt:'08:56:11',terminatedAt:'08:56:12',partial:{isPartial:true,completed:2,total:5,outputRef:null,outputHash:null,pendingSteps:['3 澶栭儴鍐欙紙鏈彂鐢燂級','4 缁撴灉姹囨€?,'5 鎶曢€?]},effects:[],evidence:'sha256:5d2e鈥?9',epoch:42,autoEscalated:false}
+  ];
+
+  var LEASES = [
+    {id:'lease.001',runId:'run.evt.0096',resource:'dsh-east-02',source:'agr.001',status:'EXPIRING',remaining:'18s',pct:6,seq:3,epoch:42,lastRenew:'4m42s 鍓?},
+    {id:'lease.002',runId:'run.evt.0102',resource:'dsh-east-03',source:'agr.002',status:'ACTIVE',remaining:'3m55s',pct:78,seq:2,epoch:42,lastRenew:'15s 鍓?},
+    {id:'lease.003',runId:'run.ses.0112',resource:'dsh-north-01',source:'agr.003',status:'OFFLINE_HALTED',remaining:'宸茶繃 2m',pct:0,seq:5,epoch:43,lastRenew:'2m 鍓?},
+    {id:'lease.004',runId:'run.ses.0113',resource:'dsh-east-03',source:'agr.004',status:'REVOKED',remaining:'宸叉挙閿€',pct:0,seq:2,epoch:43,lastRenew:'1m 鍓?},
+    {id:'lease.005',runId:'run.ses.0114',resource:'dsh-west-01',source:'agr.005',status:'EXPIRED',remaining:'宸茶繃鏈?8m',pct:0,seq:2,epoch:41,lastRenew:'13m 鍓?}
+  ];
+
+  var COMPENSATIONS = [
+    {id:'comp.0006a',termId:'term.0006',toolId:'tool.mes.write_workorder',mode:'REQUIRES_MANUAL',status:'PENDING',sla:'4h',owner:'寰呮寚娲?},
+    {id:'comp.0006b',termId:'term.0006',toolId:'tool.wecom.send_message',mode:'REQUIRES_MANUAL',status:'PENDING',sla:'4h',owner:'寰呮寚娲?},
+    {id:'comp.0008a',termId:'term.0008',toolId:'tool.mes.write_workorder',mode:'REQUIRES_MANUAL',status:'PENDING',sla:'2h',owner:'鏉庡伐'},
+    {id:'comp.0005a',termId:'term.0005',toolId:'tool.mes.write_workorder',mode:'REQUIRES_MANUAL',status:'PENDING',sla:'1h',owner:'鏉庡伐'}
+  ];
+
+  /* ---------- 杩愯鎬?---------- */
+  var state = {
+    view:'run-monitor', tab:'running', detailTab:'overview',
+    runId:'run.evt.0092', reviewId:'review.004', termId:'term.0006', leaseId:'lease.003',
+    scenario:'normal', role:'ops', modal:null, backView:null,
+    term:{reason:'', ref:''},
+    compensation:{decision:'APPROVE', reason:''},
+    lastDecision:null, conflict:false, selftest:null, unknown:false, demoOpen:false
+  };
+
+  var SCENARIOS = [
+    ['normal','姝ｅ父'],['empty','绌烘暟鎹?],['loading','鍔犺浇涓?],['error','璇诲彇澶辫触'],
+    ['denied','鏃犳潈闄?],['conflict','鍐茬獊'],['unknown','UNKNOWN']
+  ];
+  var SHOTS = [
+    ['run-monitor','杩愯鐩戞帶'],['run-detail','杩愯璇︽儏'],['dispatch-decision','璋冨害鍐崇瓥'],
+    ['output-delivery','杈撳嚭涓庢姇閫?],['review-queue','澶嶆牳闃熷垪'],['review-detail','澶嶆牳璇︽儏'],
+    ['terminate-confirm','缁堟纭'],['terminations','缁堟涓庤ˉ鍋?],['termination-detail','缁堟璇佹嵁'],
+    ['selftest','鍘熷瀷鑷']
+  ];
+  var SHOT_MAP = {
+    'run-monitor':{view:'run-monitor',tab:'running'},
+    'run-monitor-review':{view:'run-monitor',tab:'review'},
+    'run-monitor-failed':{view:'run-monitor',tab:'failed'},
+    'run-monitor-terminating':{view:'run-monitor',tab:'terminating'},
+    'run-monitor-terminated':{view:'run-monitor',tab:'terminated'},
+    'run-monitor-dispatch':{view:'run-monitor',tab:'dispatch'},
+    'run-detail':{view:'run-detail',runId:'run.evt.0092'},
+    'run-detail-session-lease':{view:'run-detail',runId:'run.evt.0096'},
+    'run-detail-dispatch':{view:'run-detail',runId:'run.evt.0092',detailTab:'dispatch'},
+    'run-detail-output':{view:'run-detail',runId:'run.evt.0109',detailTab:'output'},
+    'run-detail-review':{view:'run-detail',runId:'run.evt.0091'},
+    'run-detail-terminating':{view:'run-detail',runId:'run.evt.0095'},
+    'run-detail-partial':{view:'run-detail',runId:'run.evt.0089'},
+    'run-detail-grace-uncertain':{view:'run-detail',runId:'run.evt.0108'},
+    'run-detail-uncertain':{view:'run-detail',runId:'run.evt.0085'},
+    'run-detail-rejected':{view:'run-detail',runId:'run.evt.0081'},
+    'run-detail-completed':{view:'run-detail',runId:'run.evt.0109'},
+    'terminate-confirm':{view:'run-detail',runId:'run.evt.0092',modal:'terminate'},
+    'review-queue':{view:'review-queue',tab:'pending'},
+    'review-queue-escalated':{view:'review-queue',tab:'escalated'},
+    'review-queue-cancelled':{view:'review-queue',tab:'cancelled'},
+    'review-detail':{view:'review-detail',reviewId:'review.004'},
+    'review-detail-escalated':{view:'review-detail',reviewId:'review.008'},
+    'review-detail-cancelled':{view:'review-detail',reviewId:'review.009'},
+    'terminations':{view:'terminations',tab:'all'},
+    'termination-detail':{view:'termination-detail',termId:'term.0006'},
+    'termination-grace-uncertain':{view:'termination-detail',termId:'term.0008'},
+    'termination-uncertain':{view:'termination-detail',termId:'term.0005'},
+    'state-empty':{view:'run-monitor',scenario:'empty'},
+    'state-loading':{view:'run-monitor',scenario:'loading'},
+    'state-error':{view:'run-monitor',scenario:'error'},
+    'state-denied':{view:'run-monitor',scenario:'denied'},
+    'state-conflict':{view:'review-detail',reviewId:'review.004',scenario:'conflict'},
+    'state-unknown':{view:'run-detail',runId:'run.evt.0092',scenario:'unknown'},
+    'selftest':{view:'selftest'}
+  };
+
+  /* ---------- 宸ュ叿鍑芥暟 ---------- */
+  function fmtRun(id){ return id; }
+  function getRun(id){ for(var i=0;i<RUNS.length;i++){ if(RUNS[i].id===id) return RUNS[i]; } return RUNS[0]; }
+  function getReview(id){ for(var i=0;i<REVIEWS.length;i++){ if(REVIEWS[i].id===id) return REVIEWS[i]; } return REVIEWS[0]; }
+  function getTerm(id){ for(var i=0;i<TERMINATIONS.length;i++){ if(TERMINATIONS[i].id===id) return TERMINATIONS[i]; } return TERMINATIONS[0]; }
+  function getLease(id){ for(var i=0;i<LEASES.length;i++){ if(LEASES[i].id===id) return LEASES[i]; } return LEASES[0]; }
+  function extra(run){ return RUN_EXTRA[run.id] || {release:'鈥?,releaseDigest:'鈥?,artifact:'鈥?,artifactDigest:'鈥?,rolePackage:'鈥?,contextSnapshot:'鈥?,runtime:'鈥?,assignment:run.instance||'鈥?,dataScope:'鈥?,trigger:run.sourceLabel,sourceRevision:'鈥?,inFlight:null,output:'鈥?}; }
+  function toolsOf(run){ return TOOLS[run.id] || TOOLS['run.evt.0092']; }
+  function evidenceOf(run){ return EVIDENCE[run.id] || EVIDENCE['run.evt.0092']; }
+  function dispatchOf(run){
+    if(DISPATCH_DECISIONS[run.id]) return DISPATCH_DECISIONS[run.id];
+    return {decidedAt:addSec(run.started,1),policy:'LOAD_AWARE@1',selected:run.instance||'鈥?,pool:run.pool,candidates:[{id:run.instance||'鈥?,eligible:true,score:'鈥?,util:'鈥?,queue:0,reason:'鈥?}],capacity:{max:32,active:12,queue:0}};
+  }
+  function outputOf(run){ return OUTPUTS[run.id] || {state:'PENDING',target:'鈥?,receipt:'鈥?,at:'鈥?,retries:0,deadLetter:null,requireCompleted:true,requireReviewed:false,note:'鈥?}; }
+  function getDispatch(key){ for(var i=0;i<DISPATCH_QUEUE.length;i++){ if(DISPATCH_QUEUE[i].dispatchKey===key) return DISPATCH_QUEUE[i]; } return DISPATCH_QUEUE[0]; }
+
+  /* D2锛氫汉宸ョ粓姝笉閫夊畨鍏ㄧ偣锛涘疄闄?= max(SP1, 宸ュ叿澹版槑绾у埆) */
+  function toolDeclaredSafePoint(run){
+    var e=extra(run);
+    var tools=toolsOf(run);
+    var declared='SP1_AFTER_CURRENT_TOOL';
+    for(var i=0;i<tools.length;i++){
+      var t=tools[i];
+      if(t.risk==='HIGH' && (t.mode==='GATEWAY'||t.mode==='CONNECTOR')){
+        if(t.tool.indexOf('write')>=0 || t.tool.indexOf('send')>=0 || t.tool.indexOf('delete')>=0 || t.tool.indexOf('update')>=0){ declared='SP2_ABORT_TOOL'; }
+      }
+    }
+    if(!e.inFlight && tools.every(function(t){return t.risk!=='HIGH';})) declared='SP1_AFTER_CURRENT_TOOL';
+    var rank={'SP0_IMMEDIATE':0,'SP1_AFTER_CURRENT_TOOL':1,'SP2_ABORT_TOOL':2,'SP3_FORCE_KILL':3};
+    return rank[declared]>=rank['SP1_AFTER_CURRENT_TOOL'] ? declared : 'SP1_AFTER_CURRENT_TOOL';
+  }
+  function actualSafePoint(run){
+    var declared=toolDeclaredSafePoint(run);
+    return {level:declared, platformFloor:'SP1_AFTER_CURRENT_TOOL', declared:declared, formula:'max(SP1, 宸ュ叿澹版槑 '+declared+')'};
+  }
+  function partialTag(obj){
+    if(!obj) return '<span class="subtle">鈥?/span>';
+    if(!obj.isPartial) return '<span class="tag tag--low">瀹屾暣</span>';
+    return '<span class="tag tag--mid">閮ㄥ垎瀹屾垚 '+obj.completed+'/'+obj.total+'</span>';
+  }
+
+  function btns(actions){
+    if(!actions || !actions.length) return '<span class="subtle" style="font-size:9px">鈥?/span>';
+    var html = '';
+    for(var i=0;i<actions.length;i++){
+      var a = actions[i];
+      var cls = a.kind==='danger' ? 'btn btn--danger btn--small' : (a.kind==='primary' ? 'btn btn--primary btn--small' : 'btn btn--secondary btn--small');
+      html += '<button class="'+cls+'" data-action="'+a.action+'" data-id="'+esc(a.id||'')+'"'+(a.disabled?' disabled title="'+esc(a.reason||'')+'"':'')+'>'+a.label+'</button>';
+    }
+    return '<span class="actions">'+html+'</span>';
+  }
+
+  function head(opts){
+    return '<div class="page-head"><div>'+
+      '<div class="breadcrumb">'+opts.crumbs+'</div>'+
+      '<span class="eyebrow">'+opts.eyebrow+'</span>'+
+      '<h1>'+opts.title+'</h1>'+
+      (opts.desc?'<p>'+opts.desc+'</p>':'')+
+      '</div><div class="head-actions">'+(opts.actions||'')+'</div></div>';
+  }
+  function crumb(parts){
+    var html='';
+    for(var i=0;i<parts.length;i++){
+      if(i) html+='<span>/</span>';
+      if(parts[i].href) html+='<button data-action="'+parts[i].href.action+'" data-id="'+esc(parts[i].href.id||'')+'" data-view="'+esc(parts[i].href.view||'')+'">'+parts[i].label+'</button>';
+      else html+='<span>'+parts[i].label+'</span>';
+    }
+    return html;
+  }
+  function metric(items){
+    var html='<div class="metrics">';
+    for(var i=0;i<items.length;i++){
+      var it=items[i];
+      var cls = it.tone==='alert' ? ' class="is-alert"' : (it.tone==='danger' ? ' class="is-danger"' : '');
+      html+='<div'+cls+'><span>'+it.label+'</span><strong>'+it.value+'</strong><small>'+it.note+'</small></div>';
+    }
+    return html+'</div>';
+  }
+  function notice(kind, ico, html){
+    return '<div class="notice notice--'+kind+'"><span class="ico">'+ico+'</span><div>'+html+'</div></div>';
+  }
+  function emptyBox(title, desc, actions){
+    return '<div class="state-box"><div class="state-ico">鈭?/div><h3>'+title+'</h3><p>'+desc+'</p><div class="state-actions">'+(actions||'')+'</div></div>';
+  }
+  function errorBox(msg, code, reqId, retryAction){
+    return '<div class="state-box"><div class="state-ico">!</div><h3>璇诲彇澶辫触</h3><p>'+msg+'</p><span class="req">'+code+' 路 requestId '+reqId+'</span><div class="state-actions"><button class="btn btn--secondary" data-action="'+(retryAction||'reload')+'">閲嶈瘯</button></div></div>';
+  }
+  function deniedBox(scope){
+    return '<div class="state-box"><div class="state-ico">403</div><h3>鏃犳潈闄愯闂?/h3><p>褰撳墠瑙掕壊缂哄皯 <code>'+scope+'</code>銆備负閬垮厤娉勯湶璧勬簮鏄惁瀛樺湪锛屾湰椤典笉灞曠ず瀵硅薄 ID銆佺姸鎬佹垨鏁忔劅瀛楁銆?/p><span class="req">requestId req_denied_7e21</span><div class="state-actions"><button class="btn btn--secondary" data-action="nav" data-view="run-monitor">杩斿洖杩愯鐩戞帶</button></div></div>';
+  }
+  function skeletonList(){
+    var rows='';
+    for(var i=0;i<5;i++){
+      rows+='<tr class="is-quiet"><td><div class="sk sk-line" style="width:120px"></div><div class="sk sk-line" style="width:80px"></div></td><td><div class="sk sk-line" style="width:90px"></div></td><td><div class="sk sk-line" style="width:72px"></div></td><td><div class="sk sk-line" style="width:34px"></div></td><td><div class="sk sk-line" style="width:86px"></div></td><td><div class="sk sk-line" style="width:70px"></div></td><td><div class="sk sk-line" style="width:60px"></div></td><td><div class="sk sk-line" style="width:66px"></div></td></tr>';
+    }
+    return '<div class="panel"><div class="table-wrap"><table class="data"><thead><tr><th>TaskRun / 鏍囬</th><th>妯″紡路鏉ユ簮</th><th>鐘舵€?/th><th>椋庨櫓</th><th>姹?/ 瀹炰緥</th><th>鍏抽敭淇℃伅</th><th>Lease</th><th>鎿嶄綔</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
+  }
+  function skeletonMetrics(){
+    var cells='';
+    for(var i=0;i<5;i++){ cells+='<div><div class="sk sk-line" style="width:52px"></div><div class="sk sk-line" style="width:38px;height:18px"></div></div>'; }
+    return '<div class="metrics">'+cells+'</div>';
+  }
+
+  /* =========================================================
+     椤甸潰娓叉煋
+     ========================================================= */
+
+  /* ---------- RUN-01 杩愯鐩戞帶锛圥18锛涙淳鍙戦槦鍒椾负 AUTO 鍙鎶曞奖锛?---------- */
+  function runKeyInfo(r, tab){
+    if(tab==='review') return '<span class="nowrap">SLA <b>'+esc(r.sla||'鈥?)+'</b></span><span class="row-sub">鎵ц宸插畬鎴?路 缁撴灉鏈姇閫?/span>';
+    if(tab==='failed') return '<span class="nowrap">閲嶈瘯 <b>'+(r.retry||0)+'/'+(r.maxRetry||3)+'</b> 路 '+esc(r.error||'鈥?)+'</span><span class="row-sub">'+(r.deadLetterId?'姝讳俊 '+esc(r.deadLetterId)+'锛?+esc(r.deadLetterSource||'RUN')+'锛孉UTO锛?:'閲嶈瘯鐢?AUTO 鎵ц')+'</span>';
+    if(tab==='terminating') return '<span class="nowrap">瀹夊叏鐐?'+esc((getTerm(r.terminationId)||{}).safePoint||'鈥?)+'</span><span class="row-sub">deadline '+esc((getTerm(r.terminationId)||{}).deadline||'鈥?)+'</span>';
+    if(tab==='terminated') return '<span class="nowrap">'+esc(r.step)+'</span><span class="row-sub">'+partialTag(r.partial)+'</span>';
+    return '<span class="nowrap">'+esc(r.step)+'</span><span class="row-sub">杩涘害 '+(r.progress||0)+'/'+(r.total||0)+' 路 '+esc(r.duration||'鈥?)+'</span>';
+  }
+  function leaseCell(r){
+    if(r.lease){ return '<span class="nowrap">'+esc(r.lease)+'</span><span class="row-sub">'+pill(r.leaseStatus||'ACTIVE')+'</span>'; }
+    if(r.mode==='EVENT'){ return '<span class="subtle">鈥?/span><span class="row-sub">Event 鏃?SessionLease锛圥4锛?/span>'; }
+    if(r.status==='AWAITING_REVIEW'){ return '<span class="subtle">鈥?/span><span class="row-sub">澶嶆牳鏈熷崰妲?Lease 寰?Human锛圚-1锛?/span>'; }
+    return '<span class="subtle">鈥?/span>';
+  }
+  function escapeHtml(s){ return esc(s); }
+  function runRowActions(r, tab){
+    var acts=[];
+    acts.push({label:'鏌ョ湅',action:'open-run',id:r.id,kind:'secondary'});
+    if(state.role==='ops'){
+      if(['RUNNING','AWAITING_REVIEW'].indexOf(r.status)>=0){ acts.push({label:'缁堟',action:'open-terminate',id:r.id,kind:'danger'}); }
+    }
+    if(r.status==='AWAITING_REVIEW' && (state.role==='ops'||state.role==='reviewer')){ acts.push({label:'澶嶆牳',action:'open-review',id:r.reviewId,kind:'primary'}); }
+    if(r.status==='FAILED'){ acts.push({label:'AUTO 閲嶈瘯 鈫?,action:'auto-link',id:r.id,kind:'secondary'}); }
+    if(r.terminationId){ acts.push({label:'缁堟璇佹嵁',action:'open-term',id:r.terminationId,kind:'secondary'}); }
+    return btns(acts);
+  }
+  function filterBar(tab){
+    var statusLabel=({running:'杩愯涓?,review:'寰呬汉宸ュ鏍?,failed:'澶辫触/姝讳俊',terminating:'缁堟涓?,terminated:'宸茬粓姝?,dispatch:'娲惧彂闃熷垪锛圓UTO锛?}[tab]||'鍏ㄩ儴');
+    return '<div class="filters">'+
+      '<select aria-label="妯″紡"><option>妯″紡锛氬叏閮?/option><option>SESSION</option><option>EVENT</option></select>'+
+      '<select aria-label="鏉ユ簮"><option>鏉ユ簮锛氬叏閮?/option><option>鑷姩鍖栬闃?/option><option>浼氳瘽鎺堟潈</option></select>'+
+      '<select aria-label="鎵ц姹?><option>鎵ц姹狅細鍏ㄩ儴</option><option>pool.quality-desk</option><option>pool.trace</option></select>'+
+      '<select aria-label="瀹炰緥"><option>瀹炰緥锛氬叏閮?/option><option>dsh-east-01</option><option>dsh-east-02</option></select>'+
+      '<select aria-label="椋庨櫓"><option>椋庨櫓锛氬叏閮?/option><option>楂橀闄?/option><option>涓闄?/option><option>浣庨闄?/option></select>'+
+      (tab==='failed'?'<select aria-label="杈撳嚭鐘舵€?><option>杈撳嚭锛氬叏閮?/option><option>宸叉姇閫?/option><option>鎶曢€掑け璐?/option><option>姝讳俊锛圓UTO锛?/option></select>':'')+
+      '<input class="search" placeholder="鎼滅储 runId / traceId" aria-label="鎼滅储杩愯" />'+
+      '<button class="btn btn--text btn--small" data-action="reload">娓呴櫎绛涢€?/button>'+
+      '</div><div class="chips">宸查€夛細<span class="chip">鐘舵€?= '+statusLabel+'</span><span class="chip">绉熸埛 = tenant_qms</span>'+(tab==='dispatch'?'<span class="chip">鏉ユ簮锛欰UTO 璋冨害鎶曞奖</span>':'')+'</div>';
+  }
+  function dispatchTable(){
+    var rows='';
+    for(var i=0;i<DISPATCH_QUEUE.length;i++){
+      var d=DISPATCH_QUEUE[i];
+      var tone = d.status==='QUEUED'?'neutral':(d.status==='DISPATCHING'||d.status==='DISPATCHED'?'info':(d.status==='REJECTED'||d.status==='SKIPPED'?'danger':'warn'));
+      rows+='<tr class="is-quiet"><td><div class="row-title"><strong>'+esc(d.subscription)+'</strong><code>'+esc(d.dispatchKey)+'</code></div></td>'+
+        '<td>'+esc(d.trigger)+'</td><td>'+esc(d.priority)+'</td>'+
+        '<td><span class="pill pill--'+tone+'"><i></i>'+esc(d.status)+'</span></td>'+
+        '<td>'+(d.status==='QUEUED'?'#'+esc(d.pos)+' 路 TTL '+esc(d.ttl):'鈥?)+'</td>'+
+        '<td>'+esc(d.attempts)+'</td><td class="mono">'+esc(d.lastError)+'</td>'+
+        '<td>'+(d.taskId?'<span class="mono">'+esc(d.taskId)+'</span>':'鈥?)+'</td>'+
+        '<td><button class="btn btn--secondary btn--small" data-action="auto-link" data-id="'+esc(d.dispatchKey)+'">鍦?AUTO 鏌ョ湅 鈫?/button></td></tr>';
+    }
+    return '<div class="notice notice--info"><span class="ico">i</span><div><b>娲惧彂闃熷垪鏄?AUTO 鏉冨▉瀵硅薄锛坉ispatchKey锛夛紝涓嶆槸 TaskRun銆?/b>浠诲姟灏氭湭鍒涘缓锛堟棤 runId锛夛紱鎺掗槦椤圭殑鍙栨秷銆侀噸璇曚笌姝讳俊閲嶆斁鐢?AUTO 澶勭悊锛孯UN 鍙鎶曞奖 + 娣遍摼锛屼笉鎻愪緵缁堟/鍙栨秷鍔ㄤ綔銆傛湭娲惧彂缁撴灉锛圧EJECTED/SKIPPED/DUPLICATE/CANCELLED锛夊悓鏍峰湪姝ゅ彧璇诲睍绀恒€?/div></div>'+
+      '<div class="panel"><div class="table-wrap"><table class="data"><thead><tr><th>璁㈤槄 / dispatchKey</th><th>瑙﹀彂</th><th>浼樺厛绾?/th><th>娲惧彂鐘舵€?/th><th>鎺掗槦浣嶆 / TTL</th><th>attempts</th><th>鏈€鍚庣粨鏋?/th><th>taskId锛堣嫢宸插垱寤猴級</th><th>鎿嶄綔</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="table-foot"><span>鍏?'+DISPATCH_QUEUE.length+' 鏉?路 鏉ユ簮 AUTO 璋冨害闃熷垪</span><span>RUN 涓嶆寔鏈夋淳鍙戦槦鍒楀啓鏉冮檺</span></div></div>';
+  }
+  function renderRunMonitor(){
+    var tab = state.tab || 'running';
+    var listMap = {
+      running: RUNS.filter(function(r){return r.status==='RUNNING';}),
+      review: RUNS.filter(function(r){return r.status==='AWAITING_REVIEW';}),
+      failed: RUNS.filter(function(r){return r.status==='FAILED';}),
+      terminating: RUNS.filter(function(r){return r.status==='TERMINATION_REQUESTED'||r.status==='TERMINATING';}),
+      terminated: RUNS.filter(function(r){return r.status==='TERMINATED'||r.status==='TERMINATED_UNCERTAIN';})
+    };
+    var rows = listMap[tab] || [];
+    var counts = {
+      running: listMap.running.length,
+      review: listMap.review.length,
+      failed: listMap.failed.length,
+      terminating: listMap.terminating.length,
+      terminated: listMap.terminated.length,
+      queue: DISPATCH_QUEUE.filter(function(d){return d.status==='QUEUED';}).length,
+      notDispatched: DISPATCH_QUEUE.filter(function(d){return ['REJECTED','SKIPPED','DUPLICATE','CANCELLED'].indexOf(d.status)>=0;}).length
+    };
+    var content = '';
+    var pageDesc='杩愯涓殑 TaskRun銆佸緟澶嶆牳銆佸け璐ヤ笌姝讳俊锛堝彧璇伙級銆佺粓姝笌娲惧彂闃熷垪鎶曞奖锛涙墽琛屼簨瀹炰互 RUN 涓哄噯銆?;
+    if(state.scenario==='loading'){
+      content = skeletonMetrics() + notice('info','i','姝ｅ湪璇诲彇 RUN 鎵ц浜嬪疄涓?AUTO 娲惧彂鎶曞奖鈥?) + skeletonList();
+      return head({crumbs:'杩愯涓績 / 杩愯鐩戞帶',eyebrow:'RUN OBSERVABILITY',title:'杩愯鐩戞帶',desc:pageDesc,actions:'<button class="btn btn--secondary" disabled>鍒锋柊</button>'}) + content;
+    }
+    if(state.scenario==='error'){
+      content = metric([{label:'杩愯涓?,value:'鈥?,note:'璇诲彇澶辫触'},{label:'寰呭鏍?,value:'鈥?,note:'璇诲彇澶辫触'},{label:'澶辫触涓庢淇?,value:'鈥?,note:'璇诲彇澶辫触'},{label:'缁堟涓?,value:'鈥?,note:'璇诲彇澶辫触'},{label:'娲惧彂闃熷垪锛圓UTO锛?,value:'鈥?,note:'璇诲彇澶辫触'}]) + '<div class="panel">'+errorBox('RUN 鍒楄〃璇诲彇澶辫触锛岄〉闈笉浼氭妸澶辫触鏄剧ず涓洪浂锛涘凡鍔犺浇鏁版嵁鏈洿鏂帮紝璇峰嬁鎹鍒ゆ柇杩愯鐘舵€併€?,'RUN_API_UNAVAILABLE','req_9f2c71','reload')+'</div>';
+      return head({crumbs:'杩愯涓績 / 杩愯鐩戞帶',eyebrow:'RUN OBSERVABILITY',title:'杩愯鐩戞帶',desc:pageDesc,actions:'<button class="btn btn--secondary" data-action="reload">閲嶈瘯</button>'}) + content;
+    }
+    if(state.scenario==='denied' || state.role==='denied'){
+      return head({crumbs:'杩愯涓績 / 杩愯鐩戞帶',eyebrow:'RUN OBSERVABILITY',title:'杩愯鐩戞帶',desc:pageDesc,actions:''}) + deniedBox('run.run.read');
+    }
+    var emptyFlag = state.scenario==='empty';
+    content += metric([
+      {label:'杩愯涓?,value: emptyFlag?'鈥?:String(counts.running),note:'鍚皟搴︿腑锛圱askRun 宸插垱寤猴級'},
+      {label:'寰呭鏍?,value: emptyFlag?'鈥?:String(counts.review),note:'缁撴灉鏈姇閫?路 ReviewHold',tone:emptyFlag?'':'alert'},
+      {label:'澶辫触涓庢淇?,value: emptyFlag?'鈥?:String(counts.failed),note:'姝讳俊 '+counts.failed+' 鏉★紙AUTO 澶勭疆锛?,tone:emptyFlag?'':'danger'},
+      {label:'缁堟涓?,value: emptyFlag?'鈥?:String(counts.terminating),note:'绛夊緟瀹夊叏鐐?},
+      {label:'娲惧彂闃熷垪锛圓UTO锛?,value: emptyFlag?'鈥?:String(counts.queue),note:'鏈淳鍙?'+counts.notDispatched+' 路 鍙鎶曞奖'}
+    ]);
+    if(!emptyFlag){
+      content += notice('warn','鈻?,'<b>Event 绾挎棤瀹归噺锛堟潵婧?AUTO 娲惧彂鎶曞奖锛夛細</b>pool.quality-desk 鍓╀綑妲戒綅 0锛屾帓闃?'+counts.queue+' 鏉★紝鏈€鏃╃瓑寰?9m12s锛涢槦鍒?TTL 15 鍒嗛挓鍒版湡灏嗘嫆缁濓紙涓嶉潤榛樹涪寮冿級銆?<span class="link" data-action="auto-link">鎵撳紑 AUTO 璋冨害闃熷垪 鈫?/span>');
+    }
+    content += '<div class="tabs">'+
+      tabBtn('running','杩愯涓?, emptyFlag?0:counts.running) +
+      tabBtn('review','寰呭鏍?, emptyFlag?0:counts.review) +
+      tabBtn('failed','澶辫触涓庢淇?, emptyFlag?0:counts.failed) +
+      tabBtn('terminating','缁堟涓?, emptyFlag?0:counts.terminating) +
+      tabBtn('terminated','宸茬粓姝?, emptyFlag?0:counts.terminated) +
+      tabBtn('dispatch','娲惧彂闃熷垪锛圓UTO锛?, emptyFlag?0:counts.queue) +
+      '<span class="tabs-note">鎵ц浜嬪疄鏇存柊浜?12s 鍓?/span></div>';
+    content += filterBar(tab);
+    if(emptyFlag){
+      content += '<div class="panel">'+emptyBox('褰撳墠鏍囩涓嬫病鏈夎繍琛岃褰?,'鍙兘鏄‘瀹炴病鏈夋暟鎹紝涔熷彲鑳芥槸绛涢€夋潯浠惰繃绐勩€傜┖鏁版嵁涓嶄細琚樉绀轰负璇诲彇澶辫触锛涢殣钘?鏃犳潈闄愮殑杩愯涔熶笉浼氳鍏ャ€傛淳鍙戦槦鍒楁潵鑷?AUTO锛屼笉灞炰簬 TaskRun銆?,'<button class="btn btn--secondary" data-action="reload">娓呴櫎绛涢€?/button>')+'</div>';
+    } else if(tab==='dispatch'){
+      content += dispatchTable();
+    } else if(rows.length===0){
+      content += '<div class="panel">'+emptyBox('褰撳墠鏍囩涓嬫病鏈夎繍琛岃褰?,'绌烘暟鎹笉浼氳鏄剧ず涓鸿鍙栧け璐ワ紱闅愯棌/鏃犳潈闄愮殑杩愯涔熶笉浼氳鍏ャ€?,'<button class="btn btn--secondary" data-action="reload">娓呴櫎绛涢€?/button>')+'</div>';
+    } else {
+      var trs='';
+      for(var i=0;i<rows.length;i++){
+        var r=rows[i];
+        trs += '<tr data-action="open-run" data-id="'+r.id+'">'+
+          '<td><div class="row-title"><strong>'+esc(r.title)+'</strong><code>'+esc(r.id)+'</code></div></td>'+
+          '<td>'+modeTag(r.mode)+'<span class="row-sub">'+esc(r.sourceLabel)+'</span></td>'+
+          '<td>'+pill(r.status)+'</td>'+
+          '<td>'+riskTag(r.risk)+'</td>'+
+          '<td><span class="nowrap">'+esc(r.pool)+'</span><span class="row-sub mono">'+esc(r.instance||'鈥?)+'</span></td>'+
+          '<td>'+runKeyInfo(r,tab)+'</td>'+
+          '<td>'+leaseCell(r)+'</td>'+
+          '<td onclick="event.stopPropagation()">'+runRowActions(r,tab)+'</td>'+
+          '</tr>';
+      }
+      content += '<div class="panel"><div class="table-wrap"><table class="data"><thead><tr><th>TaskRun / 鏍囬</th><th>妯″紡路鏉ユ簮</th><th>鐘舵€?/th><th>椋庨櫓</th><th>姹?/ 瀹炰緥</th><th>鍏抽敭淇℃伅</th><th>Lease</th><th>鎿嶄綔</th></tr></thead><tbody>'+trs+'</tbody></table></div><div class="table-foot"><span>绗?1鈥?+rows.length+' 鏉?/ 鍏?'+rows.length+' 鏉?/span><span>娓告爣鍒嗛〉 路 姣忛〉 20</span></div></div>';
+    }
+    content += '<div class="note-strip">RUN 鍙灞曠ず宸叉湁 TaskRun 鐨勬墽琛屼簨瀹烇紱<b>鎺掗槦銆侀噸璇曘€佹淇￠噸鏀惧綊 AUTO 娲惧彂灞?/b>锛圧UN 涓嶆彁渚涙寜閽級銆傛垚鍔熻繍琛屽彲鐢ㄧ姸鎬佺瓫閫?COMPLETED / 杈撳嚭鎶曢€掔姸鎬佹绱紱涓嶈鐙珛"鎴愬姛"鏍囩銆?/div>';
+    return head({
+      crumbs:'杩愯涓績 / <b>杩愯鐩戞帶</b>',
+      eyebrow:'RUN OBSERVABILITY 路 P18',
+      title:'杩愯鐩戞帶',
+      desc:pageDesc,
+      actions:'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button><button class="btn btn--secondary" data-action="auto-link">AUTO 璋冨害闃熷垪 鈫?/button>'
+    }) + content;
+  }
+  function tabBtn(key,label,count){
+    return '<button class="'+(state.tab===key?'is-active':'')+'" data-action="tab" data-id="'+key+'">'+label+'<em>'+(count||0)+'</em></button>';
+  }
+
+  /* ---------- RUN-02 TaskRun 璇︽儏 ---------- */
+  function bannerFor(run){
+    var e=extra(run);
+    var term=run.terminationId?getTerm(run.terminationId):null;
+    switch(run.status){
+      case 'AWAITING_REVIEW':
+        return notice('warn','鈻?,'<b>缁撴灉鎶曢€掑墠闂搁棬锛氭墽琛屽凡瀹屾垚锛岀粨鏋滄湭鎶曢€掋€?/b>澶嶆牳鏈熼棿宸查噴鏀炬墽琛屾Ы浣?Lease锛?b>ReviewHold</b>锛夛紱閫氳繃鍚庢寜 payloadHash 鎶曢€掞紱椹冲洖/璁㈤槄鍋滄涓嶆姇閫掋€係LA 鍓╀綑 '+esc(run.sla||'鈥?)+'銆?<span class="link" data-action="open-review" data-id="'+esc(run.reviewId)+'">鏌ョ湅澶嶆牳浠诲姟 鈫?/span>');
+      case 'TERMINATION_REQUESTED':
+      case 'TERMINATING':
+        return notice('info','i','<b>宸茶姹傜粓姝?鈮?宸茬粓姝€?/b>鍘熷洜 '+esc(term?term.reason:'鈥?)+' 路 鏈瀹為檯瀹夊叏鐐?'+esc(term?term.safePoint:'鈥?)+'锛堜汉宸ヤ笉閫夛紝=max(SP1, 宸ュ叿澹版槑)锛壜?鍦ㄩ€旇皟鐢?'+esc(e.inFlight||'鏃?)+'锛沝eadline '+esc(term?term.deadline:'鈥?)+'锛岃秴杩?grace 鑷姩鍗囩骇 SP3 骞舵爣璁?TERMINATED_UNCERTAIN銆?);
+      case 'TERMINATED':
+        if(run.reviewDecision==='REVIEW_REJECTED'){
+          return notice('danger','鉁?,'<b>澶嶆牳椹冲洖 鈫?宸茬粓姝紙TERMINATED锛宺eason=REVIEW_REJECTED锛夈€?/b>鎵ц宸插畬鎴愩€佺粨鏋滄湭鎶曢€掞紱partial 鎸夊疄闄呮楠よ褰曪紱鍙浆浼氳瘽浜哄伐澶勭悊銆?);
+        }
+        if(run.partial && run.partial.isPartial){
+          return notice('warn','鈻?,'<b>宸茬粓姝紙瀹夊叏鐐瑰埌杈撅級銆?/b>鐘舵€?<code>TERMINATED</code> + 鏍囪 <b>isPartial=true</b>锛氶儴鍒嗗畬鎴?'+run.partial.completed+'/'+run.partial.total+'锛?b>partial 鏄爣璁帮紝涓嶆槸鐘舵€?/b>锛屼笉寰椾綔涓哄畬鏁寸粨鏋滐紱宸插畬鎴愪簨瀹炴湭琚敼鍐欍€?);
+        }
+        return notice('ok','鉁?,'<b>宸茬粓姝紙瀹夊叏鐐瑰埌杈撅級銆?/b>鐘舵€?<code>TERMINATED</code>锛屾棤 isPartial 鏍囪锛涘凡瀹屾垚浜嬪疄涓嶆敼鍐欍€?);
+      case 'TERMINATED_UNCERTAIN':
+        return notice('danger','!','<b>缁堟缁撴灉涓嶇‘瀹氾紙TERMINATED_UNCERTAIN锛夈€?/b>瓒呰繃 grace 鍚庣敱绯荤粺鑷姩鍗囩骇 SP3 寮哄埗缁堟锛堟垨缁堟璇佹嵁鎴鏈洖浼狅級锛涘瓨鍦ㄦ湭鐭ュ壇浣滅敤锛岄渶浜哄伐琛ヨ瘉骞惰繘鍏ヨˉ鍋块槦鍒椼€?);
+      case 'FAILED':
+        return notice('danger','!','<b>鎵ц澶辫触锛?/b>'+esc(run.error||'鈥?)+' 路 閲嶈瘯 '+(run.retry||0)+'/'+(run.maxRetry||3)+'锛堢敱 AUTO 鎵ц锛夈€?+(run.deadLetterId?' 宸茶繘鍏ユ淇?<code>'+esc(run.deadLetterId)+'</code>锛堟潵婧?'+esc(run.deadLetterSource||'RUN')+'锛夛紝鍦?AUTO 澶勭疆銆?:'')+' <span class="link" data-action="auto-link">鎵撳紑 AUTO 閲嶈瘯/姝讳俊 鈫?/span>');
+      case 'COMPLETED':
+        var o=outputOf(run);
+        return notice(o.state==='FAILED'?'warn':'ok', o.state==='FAILED'?'鈻?:'鉁?,'<b>宸插畬鎴愩€?/b>杈撳嚭鎶曢€掞細'+esc(o.state)+' 路 鐩爣 '+esc(o.target)+' 路 鍥炴墽 '+esc(o.receipt)+'锛涙姇閫掑け璐?閲嶈瘯鐢?AUTO 澶勭悊銆?<span class="link" data-action="detail-tab" data-id="output">鏌ョ湅杈撳嚭涓庢姇閫?鈫?/span>');
+      case 'RUNNING':
+        return notice('ok','鈼?,'<b>杩愯涓細</b>'+(run.mode==='SESSION'?'Lease '+esc(run.leaseStatus||'鈥?):'Event 鏃?SessionLease锛圥4锛?)+'锛涘綋鍓嶅伐鍏疯皟鐢?'+esc(e.inFlight||'鏃?)+'銆?);
+      default:
+        return '';
+    }
+  }
+  function addSec(hms, n){
+    var p=String(hms||'00:00:00').split(':');
+    var s=parseInt(p[0]||'0',10)*3600+parseInt(p[1]||'0',10)*60+parseInt(p[2]||'0',10)+n;
+    var h=Math.floor(s/3600)%24, m=Math.floor((s%3600)/60), ss=s%60;
+    function pad(v){ return (v<10?'0':'')+v; }
+    return pad(h)+':'+pad(m)+':'+pad(ss);
+  }
+  function timelineSteps(run){
+    var review = !!run.reviewId;
+    var reviewObj = review ? getReview(run.reviewId) : null;
+    var term = run.terminationId ? getTerm(run.terminationId) : null;
+    var steps = [
+      {label:'璋冨害',time:addSec(run.started,1),state:'pending'},
+      {label:'杩愯',time:addSec(run.started,2),state:'pending'}
+    ];
+    if(review) steps.push({label:'浜哄伐澶嶆牳',time:reviewObj?reviewObj.submittedAt:'鈥?,state:'pending'});
+    steps.push({label:'缁堟璇锋眰',time:'鈥?,state:'pending'});
+    steps.push({label:'瀹夊叏鐐?瀹介檺',time:'鈥?,state:'pending'});
+    steps.push({label:'缁堟€?,time:'鈥?,state:'pending'});
+    function setFrom(i,state,time){ if(steps[i]){ steps[i].state=state; if(time) steps[i].time=time; } }
+    var termIdx=steps.length-3, safeIdx=steps.length-2, endIdx=steps.length-1;
+    if(run.status==='RUNNING'){ setFrom(0,'done'); setFrom(1,'now'); }
+    else if(run.status==='AWAITING_REVIEW'){ setFrom(0,'done'); setFrom(1,'done'); if(review) setFrom(2,'now',reviewObj?reviewObj.submittedAt:''); }
+    else if(run.status==='TERMINATING'||run.status==='TERMINATION_REQUESTED'){
+      setFrom(0,'done'); setFrom(1,'done'); if(review) setFrom(2,'done');
+      setFrom(termIdx,'done',term?term.requestedAt:''); setFrom(safeIdx,'now');
+    } else if(run.status==='TERMINATED'){
+      setFrom(0,'done'); setFrom(1,'done'); if(review) setFrom(2,'done');
+      setFrom(termIdx,'done',term?term.requestedAt:''); setFrom(safeIdx,'done',term&&term.safePointAt?term.safePointAt:''); setFrom(endIdx,'done',term?term.terminatedAt:'');
+    } else if(run.status==='TERMINATED_UNCERTAIN'){
+      setFrom(0,'done'); setFrom(1,'done'); if(review) setFrom(2,'done');
+      setFrom(termIdx,'done',term?term.requestedAt:''); setFrom(safeIdx,'err',term&&term.autoEscalated?'鏈揪锛坓race 瓒呮椂鈫扴P3锛?:'鏈揪锛堝己鍒?SP3锛?); setFrom(endIdx,'err',term?term.terminatedAt:'');
+    } else if(run.status==='COMPLETED'){
+      setFrom(0,'done'); setFrom(1,'done'); if(review) setFrom(2,'done'); setFrom(endIdx,'done');
+    } else if(run.status==='FAILED'){
+      setFrom(0,'done'); setFrom(1,'err',run.started); setFrom(endIdx,'err');
+    }
+    var html='<div class="timeline">';
+    for(var i=0;i<steps.length;i++){
+      var s=steps[i];
+      var cls = s.state==='done'?'done':(s.state==='now'?'now':(s.state==='err'?'err':''));
+      var mark = s.state==='done'?'鉁?:(s.state==='now'?'鈼?:(s.state==='err'?'鉁?:'鈼?));
+      html+='<div class="step '+cls+'"><span class="dot">'+mark+'</span><strong>'+s.label+'</strong><small>'+esc(s.time||'鈥?)+'</small></div>';
+    }
+    return html+'</div>';
+  }
+  function detailTabs(run){
+    var tabs=[['overview','姒傝'],['dispatch','璋冨害鍐崇瓥'],['tools','宸ュ叿涓庡壇浣滅敤'],['output','杈撳嚭涓庢姇閫?],['evidence','璇佹嵁'],['term','缁堟'],['review','澶嶆牳']];
+    var html='<div class="tabs">';
+    for(var i=0;i<tabs.length;i++){
+      var t=tabs[i];
+      html+='<button class="'+(state.detailTab===t[0]?'is-active':'')+'" data-action="detail-tab" data-id="'+t[0]+'">'+t[1]+
+        (t[0]==='tools'?'<em>'+toolsOf(run).length+'</em>':'')+
+        (t[0]==='term'&&run.terminationId?'<em>1</em>':'')+
+        (t[0]==='review'&&run.reviewId?'<em>1</em>':'')+
+        '</button>';
+    }
+    return html+'</div>';
+  }
+  function dispatchBody(run){
+    var d=dispatchOf(run);
+    var cRows='';
+    for(var i=0;i<d.candidates.length;i++){
+      var c=d.candidates[i];
+      cRows+='<tr class="is-quiet"><td class="mono">'+esc(c.id)+'</td><td>'+(c.eligible?'<span class="pill pill--ok"><i></i>ELIGIBLE</span>':'<span class="pill pill--danger"><i></i>FILTERED</span>')+'</td><td>'+esc(c.reason)+'</td><td class="mono">'+esc(c.score)+'</td><td class="mono">'+esc(c.util)+'</td><td class="mono">'+esc(c.queue)+'</td></tr>';
+    }
+    return '<div class="section"><h4>璋冨害鍐崇瓥 <code>'+esc(d.policy)+'</code></h4><dl>'+kv('decidedAt',d.decidedAt)+kv('pool',d.pool)+kv('selected',d.selected)+kv('policy',d.policy)+kv('capacity','max '+d.capacity.max+' / active '+d.capacity.active+' / queue '+d.capacity.queue)+'</dl><div class="hint">鏉ユ簮锛欰UTO 璋冨害鍣?dispatchDecision锛汻UN-02 鍙灞曠ず锛屼笉閲嶆柊璋冨害銆?/div></div>'+
+      '<div class="section"><h4>鍊欓€変笌杩囨护鍘熷洜</h4><div class="table-wrap"><table class="data"><thead><tr><th>璧勬簮</th><th>缁撹</th><th>杩囨护鍘熷洜</th><th>score</th><th>utilization</th><th>queueDepth</th></tr></thead><tbody>'+cRows+'</tbody></table></div>'+
+      '<div class="note-strip">娲惧彂璁板綍涓婚敭鏄?dispatchKey锛圓UTO 鏉冨▉锛夛紱TaskRun 鍙褰曢€変腑缁撴灉涓庡喕缁撶増鏈紝涓嶅鍒舵淳鍙戦槦鍒椼€?/div></div>';
+  }
+  function outputBody(run){
+    var o=outputOf(run);
+    var stateTone = o.state==='DELIVERED'?'ok':(o.state==='FAILED'||o.state==='UNKNOWN'?'danger':(o.state==='BLOCKED_BY_REVIEW'||o.state==='NOT_DELIVERED'?'warn':'neutral'));
+    return '<div class="section"><h4>杈撳嚭涓庢姇閫?/h4><div class="grid2">'+
+      '<div class="mini-card"><span>outputState</span><strong>'+pill(o.state)+'</strong></div>'+
+      '<div class="mini-card"><span>鎶曢€掔洰鏍?/span><strong>'+esc(o.target)+'</strong></div>'+
+      '<div class="mini-card"><span>鎶曢€掑洖鎵?/span><code>'+esc(o.receipt)+'</code></div>'+
+      '<div class="mini-card"><span>鎶曢€掓椂闂?/span><strong class="mono">'+esc(o.at)+'</strong></div>'+
+      '<div class="mini-card"><span>閲嶈瘯娆℃暟</span><strong>'+o.retries+'</strong></div>'+
+      '<div class="mini-card"><span>姝讳俊</span><code>'+esc(o.deadLetter||'鈥?)+'</code></div>'+
+      '</div><div class="hint" style="margin-top:8px">'+esc(o.note)+'</div></div>'+
+      '<div class="section"><h4>杈撳嚭濂戠害</h4><div class="grid2">'+
+      '<div class="mini-card"><span>requireCompleted</span><strong>'+(o.requireCompleted?'true':'false')+'</strong></div>'+
+      '<div class="mini-card"><span>requireReviewed</span><strong>'+(o.requireReviewed?'true':'false')+'</strong></div>'+
+      '</div><div class="hint" style="margin-top:8px">partial / 缁堟 / 鏈鏍搁€氳繃鐨勭粨鏋滄寜濂戠害鎷掔粷鎶曢€掞紱鎶曢€掑け璐ョ殑閲嶈瘯涓庢淇″綊 AUTO銆?/div></div>';
+  }
+
+  function overviewBody(run){
+    var e=extra(run);
+    var tools=toolsOf(run);
+    var lastTool=tools[tools.length-1]||{tool:'鈥?,at:'鈥?,result:'鈥?};
+    var out = '<div class="section"><h4>褰撳墠鎵ц <code>'+esc(run.status)+'</code></h4>'+
+      '<div class="progress-row"><div class="bar '+((run.partial&&run.partial.isPartial)?'bar--warn':'')+'"><i style="width:'+Math.round((run.progress||0)/(run.total||1)*100)+'%"></i></div><b>'+(run.progress||0)+'/'+(run.total||0)+'</b></div>'+
+      '<div class="hint" style="margin-top:6px">'+esc(run.step)+' 路 '+esc(run.duration||'')+'</div>'+
+      '<div class="grid2" style="margin-top:9px">'+
+        '<div class="mini-card"><span>鎵ц/杈撳嚭</span><strong>'+esc(e.output)+'</strong></div>'+
+        '<div class="mini-card"><span>鏁版嵁鑼冨洿</span><strong class="mono" style="font-size:9px">'+esc(e.dataScope)+'</strong></div>'+
+      '</div></div>';
+    out += '<div class="section"><h4>鏈€杩戜簨浠?/h4><div class="vtimeline">'+
+      vrow('done','璋冨害 / 鍒涘缓',esc(run.started)+' 路 dispatchDecision','閫変腑 '+esc(dispatchOf(run).selected)+'锛汿askRun 鍐荤粨鐗堟湰')+
+      vrow('done','寮€濮嬫墽琛?,esc(addSec(run.started,2))+' 路 '+(run.mode==='SESSION'?'Lease 婵€娲?:'AUTO 娲惧彂'),'鈥?)+
+      vrow(run.status==='FAILED'?'err':((run.status==='AWAITING_REVIEW')?'now':'done'),'鏈€杩戝伐鍏?闂搁棬',esc(lastTool.at)+' 路 '+esc(lastTool.tool),'缁撴灉 '+esc(lastTool.result))+
+      (run.reviewId?vrow(run.status==='AWAITING_REVIEW'?'now':'done','澶嶆牳闂搁棬','PDP 鍛戒腑楂橀闄?,run.status==='AWAITING_REVIEW'?'鎵ц宸插畬鎴愩€佺粨鏋滄湭鎶曢€掞紱ReviewHold 绛夊緟浜哄伐澶嶆牳':'宸插喅绛?):'')+
+      '</div></div>';
+    out += '<div class="section"><h4>宸ュ叿涓庡壇浣滅敤鎽樿</h4><div class="list-plain">';
+    for(var i=0;i<tools.length;i++){
+      var t=tools[i];
+      out+='<div class="li"><i>'+esc(t.mode)+'</i><span>'+esc(t.tool)+' 路 '+esc(t.result)+' 路 鍓綔鐢?'+esc(t.effect)+'</span></div>';
+    }
+    return out+'</div></div>';
+  }
+  function vrow(kind,title,meta,desc){
+    var mark=kind==='done'?'鉁?:(kind==='now'?'鈼?:(kind==='err'?'鉁?:'鈼?));
+    return '<div class="vrow '+kind+'"><span class="vdot">'+mark+'</span><div class="vbody"><strong>'+title+'</strong><small>'+esc(meta)+'</small>'+(desc?'<p>'+esc(desc)+'</p>':'')+'</div></div>';
+  }
+  function toolsBody(run){
+    var tools=toolsOf(run);
+    var rows='';
+    for(var i=0;i<tools.length;i++){
+      var t=tools[i];
+      var resCls = t.result==='OK'?'ok':(t.result==='UNKNOWN'?'warn':(t.result==='IN_FLIGHT'?'run':'warn'));
+      rows+='<tr class="is-quiet"><td><code>'+esc(t.tool)+'</code></td><td>'+esc(t.mode)+'</td><td>'+riskTag(t.risk)+'</td><td class="mono">'+esc(t.at)+'</td><td>'+esc(t.cost)+'</td><td><span class="pill pill--'+resCls+'"><i></i>'+esc(t.result)+'</span></td><td>'+esc(t.effect)+'</td><td>'+esc(t.comp)+'<span class="row-sub">'+esc(t.compStatus)+'</span></td><td class="mono">'+esc(t.args)+'</td></tr>';
+    }
+    return '<div class="panel"><div class="table-wrap"><table class="data"><thead><tr><th>宸ュ叿</th><th>妯″紡</th><th>椋庨櫓</th><th>寮€濮?/th><th>鑰楁椂</th><th>缁撴灉</th><th>鍓綔鐢?/th><th>琛ュ伩</th><th>argsHash</th></tr></thead><tbody>'+rows+'</tbody></table></div></div><div class="note-strip">宸ュ叿璋冪敤璇佹嵁鍙睍绀烘憳瑕佷笌鍝堝笇锛涙晱鎰熷弬鏁?缁撴灉鍘熸枃闇€棰濆鎺堟潈骞跺啓 SENSITIVE_VIEW 瀹¤銆傛湰鍦板伐鍏凤紙LOCAL锛夐渶 ToolGrant + 鏈湴 PEP銆?/div>';
+  }
+  function evidenceBody(run){
+    var ev=evidenceOf(run);
+    var rows='';
+    for(var i=0;i<ev.length;i++){
+      var x=ev[i];
+      rows+='<tr class="is-quiet"><td><code>'+esc(x.type)+'</code></td><td class="mono">'+esc(x.ref)+'</td><td class="mono">'+esc(x.digest)+'</td><td class="mono">'+esc(x.sig)+'</td><td class="mono">'+esc(x.at)+'</td><td>'+esc(x.note)+'</td><td><button class="link">鏌ョ湅</button></td></tr>';
+    }
+    return '<div class="panel"><div class="table-wrap"><table class="data"><thead><tr><th>璇佹嵁绫诲瀷</th><th>寮曠敤</th><th>digest</th><th>绛惧悕 keyId</th><th>鏃堕棿</th><th>璇存槑</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div></div><div class="note-strip">璇佹嵁 = 鎽樿 + 绛惧悕 + 缁戝畾锛坮unId / manifestDigest / nonce / sequence锛夛紱鏃犵鍚嶄笉鏄剧ず"宸查獙璇?銆傝瘉鎹彧杩藉姞锛屼笉淇敼鍘嗗彶浜嬩欢銆?/div>';
+  }
+  function termBody(run){
+    var term=run.terminationId?getTerm(run.terminationId):null;
+    if(!term) return '<div class="panel"><div class="empty-inline">灏氭湭浜х敓缁堟璁板綍銆傜粓姝㈣姹傛彁浜ゅ悗浼氱敓鎴?termination 璁板綍骞舵樉绀哄畨鍏ㄧ偣銆乸artial 鏍囪涓庡壇浣滅敤琛ュ伩銆?/div></div>';
+    return '<div class="section"><h4>缁堟瀛楁 <span class="subtle" style="font-weight:400">锛堜汉宸ュ彧閫夊師鍥狅紝涓嶉€夊畨鍏ㄧ偣锛?/span></h4><dl>'+
+      kv('requestedAt',term.requestedAt)+kv('requestedBy',term.trigger)+kv('reason',term.reason)+kv('reasonRef',term.reasonRef)+kv('safePoint锛堝疄闄咃級',term.safePoint)+kv('deadlineAt',term.deadline)+kv('evidenceDeadline',term.evidenceDeadline||'鈥?)+kv('safePointReachedAt',term.safePointAt||'鈥?)+kv('terminatedAt',term.terminatedAt||'鈥?)+kv('status',term.status)+kv('revocationEpoch',term.epoch)+
+      '</dl>'+(term.autoEscalated?'<div class="hint" style="color:#b91c1c;margin-top:6px">瓒呰繃 grace 鑷姩鍗囩骇 SP3 寮哄埗缁堟锛岀粨鏋滄爣璁?TERMINATED_UNCERTAIN銆?/div>':'')+'</div>'+
+      '<div class="section"><h4>partial 鏍囪 <span class="subtle" style="font-weight:400">锛坕sPartial 鏄爣璁帮紝涓嶆槸鐘舵€侊級</span></h4>'+
+      (term.partial?'<div class="grid2"><div class="mini-card"><span>isPartial</span><strong>'+(term.partial.isPartial?'true':'false')+'</strong></div><div class="mini-card"><span>瀹屾垚姝ラ</span><strong>'+term.partial.completed+'/'+term.partial.total+'</strong></div><div class="mini-card"><span>outputRef</span><code>'+esc(term.partial.outputRef||'鈥?)+'</code></div><div class="mini-card"><span>outputHash</span><code>'+esc(term.partial.outputHash||'鈥?)+'</code></div></div>'+(term.partial.isPartial?'<div class="hint" style="margin-top:7px">鏈畬鎴愭楠わ細'+term.partial.pendingSteps.join('銆?)+'銆?b>partial 涓嶅緱浣滀负瀹屾暣缁撴灉浣跨敤銆?/b></div>':'') : '<div class="hint">鏃?partial 鏍囪</div>')+
+      '</div>'+
+      '<div class="section"><h4>鍓綔鐢ㄤ笌琛ュ伩</h4>'+ (term.effects.length? sideEffectsTable(term.effects) : '<div class="empty-inline">鏃犲閮ㄥ壇浣滅敤</div>') +'</div>';
+  }
+  function sideEffectsTable(effects){
+    var rows='';
+    for(var i=0;i<effects.length;i++){
+      var e=effects[i];
+      rows+='<tr class="is-quiet"><td><code>'+esc(e.toolId)+'</code></td><td>'+esc(e.mode)+'</td><td>'+(e.occurred?'<span class="pill pill--warn"><i></i>宸插彂鐢?/span>':(e.unknown?'<span class="pill pill--danger"><i></i>鏈煡</span>':'<span class="pill pill--neutral"><i></i>鏈彂鐢?/span>'))+'</td><td>'+esc(e.compensation)+'</td><td>'+pill(e.status)+'</td><td class="mono">'+esc(e.args||'鈥?)+'</td></tr>';
+    }
+    return '<div class="table-wrap"><table class="data"><thead><tr><th>toolId</th><th>妯″紡</th><th>鍙戠敓/鏈煡</th><th>琛ュ伩妯″紡</th><th>琛ュ伩鐘舵€?/th><th>argsHash</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  }
+  function reviewBody(run){
+    var rev=run.reviewId?getReview(run.reviewId):null;
+    if(!rev) return '<div class="panel"><div class="empty-inline">璇ヨ繍琛屾病鏈夊鏍镐换鍔★紙闈為珮椋庨櫓鎴栨湭鍛戒腑 PDP 瑙勫垯锛夈€?/div></div>';
+    return '<div class="section"><h4>澶嶆牳浠诲姟 <code>'+esc(rev.id)+'</code>'+(rev.escalated?' <span class="tag tag--high">宸插崌绾?/span>':'')+'</h4><dl>'+
+      kv('status',rev.status)+kv('risk',rev.risk)+kv('椋庨櫓鍘熷洜',rev.reason)+kv('SLA',rev.slaLeft)+kv('澶嶆牳浜?,rev.reviewer)+
+      '</dl>'+(rev.escalation?'<div class="hint" style="color:#a16207">'+esc(rev.escalation)+'</div>':'')+'</div>'+
+      '<div class="section"><h4>宸插畬鎴愮殑鎵ц姝ラ涓庣粨鏋?/h4><div class="list-plain">'+(rev.readSteps||[]).map(function(s){return '<div class="li"><i>鉁?/i><span>'+esc(s)+'</span></div>';}).join('')+'</div></div>'+
+      '<div class="section"><h4>寰呮姇閫掕緭鍑猴紙鏈姇閫掞級</h4><div class="list-plain">'+(rev.blockedCalls||[]).map(function(c){return '<div class="li"><i>鈴?/i><span>'+esc(c.toolId)+' 路 鐘舵€?'+esc(c.effect)+' 路 '+esc(c.args)+'</span></div>';}).join('')+'</div>'+
+      '<div class="hint" style="margin-top:6px">鎵ц宸插畬鎴愶紱缁撴灉鍦ㄦ姇閫掑墠澶嶆牳锛屽鏍告湡闂存湭鎶曢€掋€?/div>'+
+      (rev.status==='PENDING'?'<div style="margin-top:8px"><button class="btn btn--primary btn--small" data-action="open-review" data-id="'+rev.id+'">鎵撳紑澶嶆牳浠诲姟</button></div>':'')+'</div>';
+  }
+  function kv(k,v){ return '<div class="kv"><dt>'+k+'</dt><dd>'+esc(v==null||v===''?'鈥?:v)+'</dd></div>'; }
+  function railFacts(run){
+    var e=extra(run);
+    return '<div class="card"><div class="card-head"><h3>鍥哄畾鎵ц浜嬪疄</h3><span class="eyebrow">IMMUTABLE</span></div><div class="card-body">'+
+      kv('Release',e.release)+kv('Release digest',e.releaseDigest)+kv('Artifact',e.artifact)+kv('Artifact digest',e.artifactDigest)+kv('RolePackage',e.rolePackage)+kv('ContextSnapshot',e.contextSnapshot)+kv('Runtime',e.runtime)+kv('Assignment',e.assignment)+kv('鏉ユ簮鐗堟湰',e.sourceRevision)+
+      '<div class="hint">鍒涘缓 TaskRun 鏃跺喕缁撴淳鍙戝綋鏃跺凡鐢熸晥鐨勭増鏈紱閲嶈瘯鐢?AUTO 鎵ц涓斾笉寰楁崲鐗堟湰锛堟棤 PIN锛夈€?/div></div></div>';
+  }
+  function railLease(run){
+    if(run.mode==='EVENT' && !run.lease){
+      return '<div class="card"><div class="card-head"><h3>Lease</h3></div><div class="card-body"><div class="hint">Event TaskRun 鏃?SessionLease锛圥4 宸插畾锛夈€侲vent 鐨?fail-closed 鐢辨淳鍙戦棬绂?+ ToolGrant TTL + revocationEpoch 鎵胯浇锛屼笉浣跨敤 Lease銆?/div></div></div>';
+    }
+    if(run.status==='AWAITING_REVIEW'){
+      return '<div class="card"><div class="card-head"><h3>Lease</h3><span class="tag tag--mid">鎸?H-1 鏂规 A</span></div><div class="card-body"><div class="hint">澶嶆牳鏈熼棿榛樿閲婃斁鎵ц妲戒綅涓?Lease锛屾敼鎸?ReviewHold锛圚-1 鎺ㄨ崘鏂规 A锛屽緟 Human 绛炬壒锛夛紱鏈〉涓嶆樉绀?TTL 鍊掕鏃躲€?/div></div></div>';
+    }
+    if(!run.lease) return '<div class="card"><div class="card-head"><h3>Lease</h3></div><div class="card-body"><div class="hint">璇ヨ繍琛屾湭鎸佹湁 Lease锛堥潪 Session / 宸茬粓姝級銆?/div></div></div>';
+    var l=getLease(run.lease);
+    var tone = l.status==='OFFLINE_HALTED'?'danger':(l.status==='EXPIRING'?'warn':(l.status==='REVOKED'?'danger':(l.status==='ACTIVE'?'ok':'neutral')));
+    var pct = Math.max(2,l.pct||80);
+    return '<div class="card"><div class="card-head"><h3>Lease锛堝彧璇绘憳瑕侊級</h3>'+pill(l.status)+'</div><div class="card-body">'+
+      '<div class="kv"><dt>leaseId</dt><dd>'+esc(l.id)+'</dd></div>'+
+      '<div class="kv"><dt>鍓╀綑 TTL</dt><dd>'+esc(l.remaining)+'</dd></div>'+
+      '<div class="bar '+(l.status==='EXPIRING'?'bar--warn':(l.status==='OFFLINE_HALTED'?'bar--danger':''))+'" style="margin:6px 0 2px"><i style="width:'+pct+'%"></i></div>'+
+      '<div class="kv"><dt>sequence</dt><dd>'+l.seq+'</dd></div><div class="kv"><dt>revocationEpoch</dt><dd>'+l.epoch+'</dd></div><div class="kv"><dt>鏈€鍚庣画绉?/dt><dd>'+esc(l.lastRenew)+'</dd></div>'+
+      '<div class="hint">Lease 鏁版嵁/API/椤甸潰鏉冨▉褰?DELIV锛圖LV-C04锛孉5锛夛紱RUN 鍙鎽樿骞跺湪澶辨晥鏃惰繘鍏ョ粓姝㈤摼銆?/div>'+
+      '<div style="margin-top:7px"><button class="btn btn--secondary btn--small btn--full" data-action="auto-link">鍦?DELIV 鏌ョ湅 Lease 鈫?/button></div>'+
+      '</div></div>';
+  }
+  function railReview(run){
+    if(!run.reviewId) return '';
+    var rev=getReview(run.reviewId);
+    return '<div class="card"><div class="card-head"><h3>楂橀闄╁鏍?/h3>'+pill(rev.status, rev.status==='PENDING'?'寰呭鏍?:null)+(rev.escalated?'<span class="tag tag--high">宸插崌绾?/span>':'')+'</div><div class="card-body">'+
+      '<div class="kv"><dt>reviewTaskId</dt><dd>'+esc(rev.id)+'</dd></div><div class="kv"><dt>椋庨櫓鍘熷洜</dt><dd class="plain">'+esc(rev.reason)+'</dd></div><div class="kv"><dt>SLA</dt><dd>'+esc(rev.slaLeft)+'</dd></div><div class="kv"><dt>澶嶆牳浜?/dt><dd class="plain">'+esc(rev.reviewer)+'</dd></div>'+
+      (rev.escalated?'<div class="hint" style="color:#a16207">SLA 瓒呮椂宸插崌绾э紝缁撴灉涓嶆姇閫掞紱瓒呮椂涓嶈嚜鍔ㄩ€氳繃/椹冲洖銆?/div>':'<div class="hint">鎵ц宸插畬鎴愩€佺粨鏋滄湭鎶曢€掞紱ReviewHold 宸查噴鏀炬墽琛屾Ы浣嶃€?/div>')+
+      '<div style="margin-top:7px"><button class="btn btn--primary btn--small btn--full" data-action="open-review" data-id="'+rev.id+'">鎵撳紑澶嶆牳浠诲姟</button></div></div></div>';
+  }
+  function railAudit(run){
+    return '<div class="card"><div class="card-head"><h3>瀹¤涓庡叧鑱?/h3></div><div class="card-body">'+
+      kv('traceId',run.trace)+kv('requestId','req_'+run.trace.slice(3))+kv('鏉ユ簮',run.sourceId)+
+      '<div class="hint" style="margin-top:6px"><span class="link" data-action="auto-link">AUTO 璋冨害 鈫?/span> 路 <span class="link">鏉ユ簮璁㈤槄/鎺堟潈 鈫?/span> 路 <span class="link">杩愯鍙拌处 鈫?/span> 路 <span class="link">瀹¤涓查摼 鈫?/span></div></div></div>';
+  }
+  function renderRunDetail(){
+    var run=getRun(state.runId);
+    if(state.scenario==='loading'){
+      return head({crumbs:'杩愯涓績 / 杩愯鐩戞帶 / '+esc(run.id),eyebrow:'TASKRUN',title:esc(run.title),desc:'璇诲彇杩愯璇︽儏涓€?,actions:''}) + skeletonMetrics() + '<div class="detail-grid"><div class="detail-main"><div class="panel" style="padding:14px"><div class="sk sk-line" style="width:60%"></div><div class="sk sk-line" style="width:90%"></div><div class="sk sk-block" style="margin-top:12px"></div></div></div><div class="rail"><div class="panel" style="padding:14px"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line" style="width:70%"></div></div></div></div>';
+    }
+    if(state.scenario==='error'){
+      return head({crumbs:'杩愯涓績 / 杩愯鐩戞帶 / '+esc(run.id),eyebrow:'TASKRUN',title:esc(run.title),desc:esc(run.id),actions:'<button class="btn btn--secondary" data-action="reload">閲嶈瘯</button>'}) + '<div class="panel">'+errorBox('杩愯璇︽儏璇诲彇澶辫触锛涘凡鍔犺浇鐨勫垎鍖轰繚鐣欙紝澶辫触鍒嗗尯涓嶆樉绀轰负闆躲€?,'RUN_DETAIL_UNAVAILABLE','req_4b1d02','reload')+'</div>';
+    }
+    if(state.scenario==='denied' || state.role==='denied'){
+      return head({crumbs:'杩愯涓績 / 杩愯鐩戞帶',eyebrow:'TASKRUN',title:'杩愯璇︽儏',desc:'',actions:''}) + deniedBox('run.run.read');
+    }
+    var actions = '';
+    if(state.role==='ops' || state.role==='reviewer'){
+      if(run.status==='AWAITING_REVIEW'){ actions += '<button class="btn btn--primary" data-action="open-review" data-id="'+esc(run.reviewId)+'">澶嶆牳鈥?/button>'; }
+      if(['RUNNING','AWAITING_REVIEW'].indexOf(run.status)>=0 && state.role==='ops'){
+        actions += '<button class="btn btn--danger" data-action="open-terminate" data-id="'+run.id+'">缁堟鈥?/button>';
+      }
+      if(run.status==='FAILED'){ actions += '<button class="btn btn--secondary" data-action="auto-link" data-id="'+run.id+'">AUTO 閲嶈瘯/姝讳俊 鈫?/button>'; }
+    }
+    actions = '<button class="btn btn--secondary" data-action="reload">鍒锋柊</button><button class="btn btn--secondary" data-action="detail-tab" data-id="evidence">鏌ョ湅璇佹嵁</button>' + actions;
+
+    var content = head({
+      crumbs: crumb([{label:'杩愯涓績'},{label:'杩愯鐩戞帶',href:{action:'nav',view:'run-monitor'}},{label:esc(run.id)}]),
+      eyebrow:'TASKRUN 路 '+esc(run.mode)+' 路 '+esc(run.trace),
+      title: esc(run.title)+' '+pill(run.status)+(run.partial&&run.partial.isPartial?' '+partialTag(run.partial):''),
+      desc:'<b>'+esc(run.id)+'</b> 路 鏉ユ簮 '+esc(run.sourceLabel)+' 路 姹?'+esc(run.pool)+' 路 瀹炰緥 '+esc(run.instance||'鈥?),
+      actions: actions
+    });
+    content += bannerFor(run);
+    if(state.scenario==='unknown'){
+      content += notice('danger','?','<b>鎵ц鐘舵€?UNKNOWN锛?/b>鑺傜偣蹇冭烦涓柇 2m锛屾渶鍚庡凡鐭?RUNNING锛?b>涓嶈褰撲綔鎴愬姛鎴栧け璐?/b>銆傝绛夊緟瀵硅处鎴栨寜绂荤嚎 fail-closed 澶勭悊銆?<button class="btn btn--secondary btn--small" data-action="reload">鍙瀵硅处</button>');
+    }
+    content += '<div class="detail-grid"><div class="detail-main">';
+    content += '<div class="card"><div class="card-head"><h3>鐘舵€佹椂闂寸嚎</h3><span class="eyebrow">EXECUTION TIMELINE</span></div><div class="card-body">'+timelineSteps(run)+'</div></div>';
+    content += '<div class="card"><div class="card-head"><h3>鎵ц鏄庣粏</h3><span class="eyebrow">RUN FACT</span></div><div class="card-body" style="padding-bottom:0">'+detailTabs(run)+'</div>'+
+      (state.detailTab==='overview'?overviewBody(run):state.detailTab==='dispatch'?dispatchBody(run):state.detailTab==='tools'?toolsBody(run):state.detailTab==='output'?outputBody(run):state.detailTab==='evidence'?evidenceBody(run):state.detailTab==='term'?termBody(run):reviewBody(run))+'</div>';
+    content += '</div><div class="rail">'+railFacts(run)+railLease(run)+railReview(run)+railAudit(run)+'</div></div>';
+    return content;
+  }
+
+  /* ---------- RUN-03 澶嶆牳闃熷垪锛圥19锛?---------- */
+  function renderReviewQueue(){
+    var tab = state.tab||'pending';
+    if(['pending','escalated','approved','rejected','cancelled'].indexOf(tab)<0) tab='pending';
+    var pendingList = REVIEWS.filter(function(r){return r.status==='PENDING' && !r.escalated;});
+    var escalatedList = REVIEWS.filter(function(r){return r.status==='PENDING' && r.escalated;});
+    var approvedList = REVIEWS.filter(function(r){return r.status==='APPROVED';});
+    var rejectedList = REVIEWS.filter(function(r){return r.status==='REJECTED';});
+    var cancelledList = REVIEWS.filter(function(r){return r.status==='CANCELLED';});
+    var rows = tab==='pending'?pendingList:(tab==='escalated'?escalatedList:(tab==='approved'?approvedList:(tab==='rejected'?rejectedList:cancelledList)));
+    rows = rows.slice().sort(function(a,b){ return (parseInt(a.slaLeft,10)||999)- (parseInt(b.slaLeft,10)||999); });
+    var content = '';
+    if(state.scenario==='denied'||state.role==='denied'){ return head({crumbs:'杩愯涓績 / 楂橀闄╁鏍?,eyebrow:'HIGH-RISK REVIEW QUEUE 路 P19',title:'楂橀闄╁鏍搁槦鍒?,desc:'楂橀闄╄嚜鍔ㄥ寲缁撴灉闇€浜哄伐澶嶆牳鍚庢墠鐢熸晥锛汸DP 鍒ゅ畾 + PEP 闃绘柇銆?,actions:'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button>'})+deniedBox('mkt.automation.review'); }
+    if(state.scenario==='loading'){ return head({crumbs:'杩愯涓績 / 楂橀闄╁鏍?,eyebrow:'HIGH-RISK REVIEW QUEUE 路 P19',title:'楂橀闄╁鏍搁槦鍒?,desc:'璇诲彇澶嶆牳闃熷垪涓€?,actions:''}) + skeletonMetrics()+skeletonList(); }
+    if(state.scenario==='error'){ return head({crumbs:'杩愯涓績 / 楂橀闄╁鏍?,eyebrow:'HIGH-RISK REVIEW QUEUE 路 P19',title:'楂橀闄╁鏍搁槦鍒?,desc:'楂橀闄╄嚜鍔ㄥ寲缁撴灉闇€浜哄伐澶嶆牳鍚庢墠鐢熸晥銆?,actions:'<button class="btn btn--secondary" data-action="reload">閲嶈瘯</button>'}) + '<div class="panel">'+errorBox('澶嶆牳闃熷垪璇诲彇澶辫触锛涗笉鎶婂け璐ユ樉绀轰负绌洪槦鍒椼€?,'RUN_REVIEW_UNAVAILABLE','req_bb21a9','reload')+'</div>'; }
+    content += head({
+      crumbs:'杩愯涓績 / 楂橀闄╁鏍?,
+      eyebrow:'HIGH-RISK REVIEW QUEUE 路 P19',
+      title:'楂橀闄╁鏍搁槦鍒?,
+      desc:'P18/P19 褰?RUN锛圤Q-PDRUN-01 宸插喅锛夛紱涓€鏈熷彧鍋氱粨鏋滄姇閫掗椄闂細鎵ц宸插畬鎴愩€佺粨鏋滃湪鎶曢€掑墠澶嶆牳锛汻eviewHold 閲婃斁妲戒綅銆?,
+      actions:'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button>'
+    });
+    content += metric([
+      {label:'寰呭鏍?,value:state.scenario==='empty'?'鈥?:String(pendingList.length),note:'缁撴灉鏈姇閫?,tone:state.scenario==='empty'?'':'alert'},
+      {label:'SLA 瓒呮椂鍗囩骇',value:state.scenario==='empty'?'鈥?:String(escalatedList.length),note:'ESCALATE 路 涓嶈嚜鍔ㄩ€氳繃',tone:state.scenario==='empty'?'':'danger'},
+      {label:'宸查€氳繃',value:state.scenario==='empty'?'鈥?:String(approvedList.length),note:'宸叉姇閫?寰呮姇閫?},
+      {label:'宸查┏鍥?,value:state.scenario==='empty'?'鈥?:String(rejectedList.length),note:'鏈姇閫?路 鍙浆浼氳瘽'},
+      {label:'宸插彇娑?,value:state.scenario==='empty'?'鈥?:String(cancelledList.length),note:'鏉ユ簮鍋滅敤 路 D3'}
+    ]);
+    content += notice('warn','鈻?,'<b>涓€鏈熺粨鏋滄姇閫掗椄闂細</b>浠诲姟鎵ц宸插畬鎴愶紝缁撴灉鍦ㄦ姇閫掑墠澶嶆牳锛涘鏍告湡闂翠笉鎶曢€掍换浣曠粨鏋滐紝ReviewHold 宸查噴鏀炬墽琛屾Ы浣?Lease銆傞€氳繃鍚庢寜 payloadHash 鎶曢€掞紱椹冲洖/璁㈤槄鍋滄涓嶆姇閫掋€係LA 瓒呮椂 <code>REVIEW_SLA_EXCEEDED</code> <b>ESCALATE 鈫?杩囨湡涓嶆姇閫?/b>锛屼笉鑷姩閫氳繃/椹冲洖銆?);
+    content += '<div class="tabs">'+tabBtn2('pending','寰呭鏍?,pendingList.length,tab)+tabBtn2('escalated','SLA 瓒呮椂鍗囩骇',escalatedList.length,tab)+tabBtn2('approved','宸查€氳繃',approvedList.length,tab)+tabBtn2('rejected','宸查┏鍥?,rejectedList.length,tab)+tabBtn2('cancelled','宸插彇娑?,cancelledList.length,tab)+'<span class="tabs-note">鎸?SLA 鍗囧簭</span></div>';
+    content += '<div class="filters"><select><option>澶嶆牳鐘舵€侊細鏈鏍革紙COMPLETED锛?/option><option>宸插鏍哥敓鏁?/option><option>鎶曢€掓垚鍔?/option><option>鎶曢€掑け璐?/option></select><select><option>椋庨櫓锛氶珮椋庨櫓</option></select><select><option>鏉ユ簮锛氬叏閮?/option></select><select><option>澶嶆牳绛栫暐锛歳eviewPolicy路鍏ㄩ儴</option></select><select><option>SLA锛氬叏閮?/option></select><input class="search" placeholder="鎼滅储 reviewId / runId" /></div>';
+    if(state.scenario==='empty' || rows.length===0){
+      content += '<div class="panel">'+emptyBox('娌℃湁'+({pending:'寰呭鏍?,escalated:'瓒呮椂鍗囩骇',approved:'宸查€氳繃',rejected:'宸查┏鍥?,cancelled:'宸插彇娑?}[tab])+'鐨勫鏍镐换鍔?,'闃熷垪涓虹┖璇存槑褰撳墠娌℃湁鍛戒腑澶嶆牳绛栫暐鐨勭粨鏋滐紱绌烘暟鎹笉浼氭樉绀轰负璇诲彇澶辫触锛屼篃涓嶄唬琛ㄧ郴缁熺┖闂层€?,'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button>')+'</div>';
+    } else {
+      var trs='';
+      for(var i=0;i<rows.length;i++){
+        var r=rows[i];
+        trs+='<tr data-action="open-review" data-id="'+r.id+'"><td><div class="row-title"><strong>'+esc(r.title)+'</strong><code>'+esc(r.id)+'</code></div></td>'+
+          '<td><span class="nowrap">'+esc(r.source)+'</span><span class="row-sub mono">'+esc(r.runId)+'</span></td>'+
+          '<td>'+riskTag(r.risk)+'<span class="row-sub">'+esc(r.reason)+'</span></td>'+
+          '<td>'+esc(r.summary)+(r.escalated?'<span class="row-sub" style="color:#a16207">'+esc(r.escalation||'宸插崌绾?)+'</span>':'')+'</td>'+
+          '<td><span class="nowrap">'+esc(r.slaLeft)+'</span></td>'+
+          '<td>'+esc(r.reviewer)+'</td>'+
+          '<td><button class="btn btn--secondary btn--small" data-action="open-review" data-id="'+r.id+'">鎵撳紑</button></td></tr>';
+      }
+      content += '<div class="panel"><div class="table-wrap"><table class="data"><thead><tr><th>澶嶆牳浠诲姟 / 杩愯</th><th>鏉ユ簮</th><th>椋庨櫓鍘熷洜</th><th>寰呮姇閫掔粨鏋?/th><th>SLA</th><th>澶嶆牳浜?/th><th>鎿嶄綔</th></tr></thead><tbody>'+trs+'</tbody></table></div></div>';
+    }
+    content += '<div class="note-strip">澶嶆牳浜鸿祫鏍兼寜璁㈤槄 <code>reviewPolicy.reviewerRole</code> 涓庤亴璐ｅ垎绂伙紙璁㈤槄璐熻矗浜?鐢宠浜?瀹℃壒浜猴級鍒ゅ畾锛涜秴鏃跺崌绾т笉鏀瑰彉"浜哄伐浣滃嚭鍐冲畾"鐨勮姹傘€?code>TO_SESSION</code> 鏄喅绛栫粨鏋滐紝涓嶆槸 ReviewTask 鐘舵€併€?/div>';
+    return content;
+  }
+  function tabBtn2(key,label,count,activeKey){ var active=(activeKey||state.tab)===key; return '<button class="'+(active?'is-active':'')+'" data-action="tab" data-id="'+key+'">'+label+'<em>'+count+'</em></button>'; }
+
+  /* ---------- RUN-04 澶嶆牳璇︽儏 ---------- */
+  function renderReviewDetail(){
+    var rev=getReview(state.reviewId);
+    var conflict = state.scenario==='conflict';
+    var effectiveStatus = conflict ? 'APPROVED' : rev.status;
+    var decidedBy = conflict ? '鏉庡伐' : rev.decidedBy;
+    var decidedAt = conflict ? '09:18:03' : rev.decidedAt;
+    var content = head({
+      crumbs: crumb([{label:'杩愯涓績'},{label:'楂橀闄╁鏍?,href:{action:'nav',view:'review-queue'}},{label:esc(rev.id)}]),
+      eyebrow:'REVIEW TASK 路 '+esc(rev.id),
+      title:'澶嶆牳锛?+esc(rev.title)+' '+pill(effectiveStatus, effectiveStatus==='PENDING'?'寰呭鏍?:null)+(rev.escalated?' <span class="tag tag--high">SLA 瓒呮椂鍗囩骇</span>':''),
+      desc:'杩愯 <b>'+esc(rev.runId)+'</b> 路 鏉ユ簮 '+esc(rev.source)+' 路 鎻愪氦浜?'+esc(rev.submittedBy)+' 路 鎻愪氦 '+esc(rev.submittedAt),
+      actions:'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button>'
+    });
+    if(state.scenario==='denied'||state.role==='denied'){ return content+deniedBox('mkt.automation.review'); }
+    if(state.scenario==='loading'){ content += '<div class="panel" style="padding:14px"><div class="sk sk-line" style="width:40%"></div><div class="sk sk-block" style="margin-top:12px"></div><div class="sk sk-line"></div><div class="sk sk-line" style="width:80%"></div></div>'; return content; }
+    if(state.scenario==='error'){ content += '<div class="panel">'+errorBox('澶嶆牳璇︽儏璇诲彇澶辫触锛涜瘉鎹笌鍐崇瓥鍧囦笉鍙敤锛岃鍕挎嵁姝ゅ喅绛栥€?,'RUN_REVIEW_DETAIL_UNAVAILABLE','req_cc88f1','reload')+'</div>'; return content; }
+    if(conflict){
+      content += notice('danger','!','<b>璇ュ鏍镐换鍔″凡琚?'+decidedBy+' 浜?'+decidedAt+' 澶勭悊锛圓PPROVED锛夈€?/b> 浣犵殑鍐崇瓥鏈彁浜わ紝鏈鐩栦粬浜哄喅绛栥€?);
+    } else if(effectiveStatus==='CANCELLED'){
+      content += notice('danger','鉁?,'<b>澶嶆牳浠诲姟宸插彇娑堬紙CANCELLED锛孌3锛夛細</b>鏉ユ簮璁㈤槄鍋滅敤/鍒版湡/鎾ら攢锛岀粨鏋滀笉鎶曢€掞紱涓嶈涓哄鏍镐汉椹冲洖锛屾樉绀衡€滅粓姝⒙锋湭鐢熸晥鈥濓紱缁撴灉鍙淇濈暀銆?);
+    } else if(rev.escalated){
+      content += notice('danger','!','<b>SLA 瓒呮椂宸插崌绾э細</b>'+esc(rev.escalation||'ESCALATE')+' 路 鍗囩骇鑷?'+esc(rev.escalatedTo||'鍊肩彮缁勯暱')+'銆傜粨鏋滀粛涓嶆姇閫掞紱<b>瓒呮椂涓嶈嚜鍔ㄩ€氳繃锛屼篃涓嶈嚜鍔ㄩ┏鍥?/b>锛圧EVIEW_SLA_EXCEEDED锛夈€?);
+    } else {
+      content += notice('warn','鈻?,'<b>缁撴灉鏈姇閫掞細</b>鎵ц宸插畬鎴愶紝杈撳嚭鍦ㄦ姇閫掑墠绛夊緟澶嶆牳锛汻eviewHold 宸查噴鏀炬墽琛屾Ы浣?Lease銆係LA 鍓╀綑 '+esc(rev.slaLeft)+'銆?);
+    }
+    content += '<div class="detail-grid"><div class="detail-main">';
+    content += '<div class="card"><div class="card-head"><h3>椋庨櫓涓庤瘉鎹?/h3><span class="eyebrow">PDP / PEP EVIDENCE</span></div><div class="card-body">'+
+      '<div class="section" style="padding-top:0"><h4>PDP 鍛戒腑瑙勫垯</h4><div class="list-plain risk-list">';
+    for(var i=0;i<(rev.rules||[]).length;i++){ content += '<div class="li"><i>!</i><span>'+esc(rev.rules[i])+'</span></div>'; }
+    content += '</div></div>'+
+      '<div class="section"><h4>宸插畬鎴愮殑鎵ц姝ラ涓庣粨鏋?/h4><div class="list-plain">'+(rev.readSteps||[]).map(function(s){return '<div class="li"><i>鉁?/i><span>'+esc(s)+'</span></div>';}).join('')+'</div></div>'+
+      '<div class="section"><h4>寰呮姇閫掕緭鍑猴紙鏈姇閫掞級</h4><div class="table-wrap"><table class="data"><thead><tr><th>鎶曢€掔洰鏍?/th><th>妯″紡</th><th>椋庨櫓</th><th>鐘舵€?/th><th>outputHash</th></tr></thead><tbody>'+
+      (rev.blockedCalls||[]).map(function(c){return '<tr class="is-quiet"><td><code>'+esc(c.toolId)+'</code></td><td>'+esc(c.mode)+'</td><td>'+riskTag(c.risk)+'</td><td><span class="pill '+(conflict?'pill--ok':'pill--warn')+'"><i></i>'+esc(conflict?'宸叉姇閫?:c.effect)+'</span></td><td class="mono">'+esc(c.args)+'</td></tr>';}).join('')+
+      '</tbody></table></div><div class="hint" style="margin-top:6px">鎵ц宸插畬鎴愶紱缁撴灉鍦ㄦ姇閫掑墠澶嶆牳锛屽鏍告湡闂存湭鎶曢€掋€傞€氳繃鍚庢寜 payloadHash 鎶曢€掋€?/div></div>'+
+      '<div class="section"><h4>ReviewHold</h4><div class="list-plain"><div class="li"><i>鉁?/i><span>鎵ц妲戒綅锛氬凡閲婃斁锛堝彲閲嶆柊璋冨害锛?/span></div><div class="li"><i>鉁?/i><span>Lease锛氬凡閲婃斁锛堜笉 bump epoch锛?/span></div><div class="li"><i>'+(conflict?'鉁?:'鈴?)+'</i><span>缁撴灉鎶曢€掞細'+(conflict?'宸叉姇閫?:'鏈姇閫?)+'锛坧ayloadHash 缁戝畾锛?/span></div></div></div>'+
+      '<div class="section"><h4>寰呮姇閫掔粨鏋?/h4><div class="hint">'+esc(rev.output)+'</div></div>'+
+      '<div class="section"><h4>鏃堕棿绾?/h4><div class="vtimeline">'+
+      vrow('done','鎵ц瀹屾垚 / 杩涘叆鎶曢€掗椄闂?,esc(rev.submittedAt)+' 路 AWAITING_REVIEW','鎵ц宸插畬鎴愶紝缁撴灉鏈姇閫掞紱ReviewHold 閲婃斁妲戒綅')+
+      vrow(effectiveStatus==='PENDING'?'now':'done','浜哄伐澶嶆牳','SLA '+esc(rev.slaLeft),effectiveStatus==='PENDING'?'绛夊緟澶嶆牳浜哄喅绛?:'宸插喅绛栵細'+effectiveStatus+' 路 '+esc(decidedBy||'')+' '+esc(decidedAt||''))+
+      (rev.escalated?vrow('now','SLA 瓒呮椂鍗囩骇','ESCALATE','鍗囩骇閫氱煡宸插彂鍑猴紱缁撴灉浠嶄笉鎶曢€?):'')+
+      '</div></div></div></div>';
+    content += '</div><div class="rail">';
+    var canDecide = (effectiveStatus==='PENDING') && !conflict && state.role==='reviewer';
+    var disabled = !canDecide;
+    var reasonDisabled = disabled ? ' disabled' : '';
+    content += '<div class="card"><div class="card-head"><h3>鍐崇瓥</h3>'+pill(effectiveStatus, effectiveStatus==='PENDING'?'寰呭鏍?:null)+'</div><div class="card-body">';
+    content += '<div class="form-row"><label>鍐崇瓥 <b>*</b></label><div style="display:flex;flex-direction:column;gap:5px">'+
+      '<button class="btn btn--primary btn--full" data-action="review-decide" data-id="APPROVED"'+(disabled?' disabled':'')+'>閫氳繃骞舵姇閫?/button>'+
+      '<button class="btn btn--secondary btn--full" data-action="review-decide" data-id="REJECTED"'+(disabled?' disabled':'')+'>椹冲洖</button>'+
+      '<button class="btn btn--secondary btn--full" data-action="review-decide" data-id="TO_SESSION"'+(disabled?' disabled':'')+'>杞細璇濆鐞?/button></div></div>'+
+      '<div class="form-row"><label>椹冲洖鍘熷洜鐮?<b>*</b></label><select'+reasonDisabled+'><option>閫夋嫨鍘熷洜鐮佲€?/option><option>椋庨櫓瓒呭嚭鎺堟潈鑼冨洿</option><option>鏁版嵁鑼冨洿涓嶇</option><option>杈撳嚭璐ㄩ噺涓嶆弧瓒?/option></select></div>'+
+      '<div class="form-row"><label>澶嶆牳澶囨敞</label><input type="text" placeholder="鍙€夛紝鍐欏叆瀹¤"'+reasonDisabled+' /></div>';
+    if(conflict) content += '<div class="hint" style="color:#b91c1c">宸茬敱 '+esc(decidedBy)+' 鍐崇瓥锛屽喅绛栧尯绂佺敤锛涗笉鍙鐩栦粬浜哄喅绛栥€?/div>';
+    else if(state.role!=='reviewer') content += '<div class="hint">浠呭鏍镐汉锛坮eviewPolicy.reviewerRole锛夊彲鍐崇瓥锛涜繍琛岃繍缁?瀹¤鍛樺彧璇汇€?/div>';
+    else content += '<div class="hint">鑱岃矗鍒嗙锛氳闃呰礋璐ｄ汉/鐢宠浜?瀹℃壒浜?鈮?褰撳墠澶嶆牳浜猴紱鎻愪氦浜?'+esc(rev.submittedBy)+'銆傚喅绛?nonce <code>dn_'+esc(rev.id.slice(-3))+'_7f</code>锛堜竴娆℃€э級銆?/div>';
+    content += '<div class="note-strip" style="margin-top:9px">鎶曢€掓垚鍔?鈮?涓氬姟鎴愬姛锛氫粛椤讳笟鍔＄粨鏋滄牳瀹炪€?b>杞細璇?/b>鍙敓鎴愬緟鍔炲苟鎶曢€掑埌璁㈤槄璐熻矗浜?DSH D05锛岀敱鎸佹湁鏁?Grant 鐨勪笟鍔＄敤鎴峰惎鍔ㄤ細璇濓紱RUN 璁板綍 TO_SESSION 涓庡洖鎵с€?/div></div></div>';
+    content += '<div class="card"><div class="card-head"><h3>寰呮姇閫掔粨鏋?/h3>'+(conflict?'<span class="pill pill--ok"><i></i>宸叉姇閫?/span>':(rev.escalated?'<span class="tag tag--high">瓒呮椂鏈姇閫?/span>':'<span class="tag tag--high">鏈姇閫?/span>'))+'</div><div class="card-body"><div class="hint">'+esc(rev.output)+'</div><div class="hint" style="margin-top:6px">'+(conflict?'澶嶆牳宸茬敱浠栦汉閫氳繃锛岀粨鏋滄寜 payloadHash 鎶曢€掞紱鏈鎿嶄綔鏈敼鍙樹簨瀹炪€?:(rev.escalated?'SLA 瓒呮椂鍗囩骇鍚庣粨鏋滀粛涓嶆姇閫掞紱闇€浜哄伐鍐崇瓥鎴栨寜绛栫暐澶勭疆銆?:'澶嶆牳鏈熼棿涓嶆姇閫掞紱閫氳繃鍚庢寜 payloadHash/effectKey exactly-once 鎶曢€掋€?))+'</div></div></div>';
+    content += '</div></div>';
+    return content;
+  }
+
+  /* ---------- RUN-05 缁堟涓庤ˉ鍋?---------- */
+  function renderTerminations(){
+    var tab=state.tab||'all';
+    var list = TERMINATIONS.filter(function(t){
+      if(tab==='terminating') return t.status==='TERMINATING'||t.status==='TERMINATION_REQUESTED';
+      if(tab==='terminated') return t.status==='TERMINATED';
+      if(tab==='partialMarker') return t.status==='TERMINATED' && t.partial && t.partial.isPartial;
+      if(tab==='uncertain') return t.status==='TERMINATED_UNCERTAIN';
+      if(tab==='compensation') return t.effects.some(function(e){return e.status==='PENDING';});
+      return true;
+    });
+    var content = head({
+      crumbs:'杩愯涓績 / 缁堟涓庤ˉ鍋?,
+      eyebrow:'TERMINATION & COMPENSATION 路 ADR-14',
+      title:'缁堟涓庤ˉ鍋?,
+      desc:'P3 缁堟閾撅細TERMINATION_REQUESTED 鈫?TERMINATING 鈫?TERMINATED / TERMINATED_UNCERTAIN锛沢race 瓒呮椂 鈫?鑷姩 SP3 鈫?TERMINATED_UNCERTAIN銆?閮ㄥ垎瀹屾垚"鏄?isPartial 鏍囪锛屼笉鏄姸鎬併€?,
+      actions:'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button>'
+    });
+    if(state.scenario==='denied'||state.role==='denied'){ return content+deniedBox('run.termination.read'); }
+    if(state.scenario==='loading'){ content+=skeletonMetrics()+skeletonList(); return content; }
+    if(state.scenario==='error'){ content+='<div class="panel">'+errorBox('缁堟璁板綍璇诲彇澶辫触锛涘け璐ヤ笉浠ョ┖鍒楄〃鍛堢幇銆?,'RUN_TERMINATION_UNAVAILABLE','req_ee31c7','reload')+'</div>'; return content; }
+    var terminatingCount = TERMINATIONS.filter(function(t){return t.status==='TERMINATING'||t.status==='TERMINATION_REQUESTED';}).length;
+    var terminatedCount = TERMINATIONS.filter(function(t){return t.status==='TERMINATED';}).length;
+    var partialMarkerCount = TERMINATIONS.filter(function(t){return t.status==='TERMINATED' && t.partial && t.partial.isPartial;}).length;
+    var uncertainCount = TERMINATIONS.filter(function(t){return t.status==='TERMINATED_UNCERTAIN';}).length;
+    var compPendingCount = COMPENSATIONS.filter(function(c){return c.status==='PENDING';}).length;
+    content += metric([
+      {label:'缁堟涓?,value:state.scenario==='empty'?'鈥?:String(terminatingCount),note:'鏈揪瀹夊叏鐐?,tone:state.scenario==='empty'?'':'alert'},
+      {label:'宸茬粓姝?,value:state.scenario==='empty'?'鈥?:String(terminatedCount),note:'瀹夊叏鐐瑰埌杈?},
+      {label:'閮ㄥ垎瀹屾垚锛堟爣璁帮級',value:state.scenario==='empty'?'鈥?:String(partialMarkerCount),note:'TERMINATED + isPartial',tone:state.scenario==='empty'?'':'alert'},
+      {label:'UNCERTAIN',value:state.scenario==='empty'?'鈥?:String(uncertainCount),note:'瓒?grace 鑷姩 SP3',tone:state.scenario==='empty'?'':'danger'},
+      {label:'琛ュ伩寰呭缃?,value:state.scenario==='empty'?'鈥?:String(compPendingCount),note:'REQUIRES_MANUAL'}
+    ]);
+    content += notice('warn','鈻?,'<b>宸插畬鎴愪簨瀹炰笉鏀瑰啓銆?/b>缁堟鍙柊澧炴爣娉紝涓嶇鏀瑰巻鍙?TaskRun/宸ュ叿缁撴灉/瀹¤锛?b>partial 鏄爣璁颁笉鏄姸鎬?/b>锛?b>grace 瓒呮椂涓嶄細浜х敓 PARTIAL 鐘舵€?/b>鈥斺€旂郴缁熻嚜鍔ㄥ崌绾?SP3 骞剁疆 <code>TERMINATED_UNCERTAIN</code>銆備笉鍙€嗗閮ㄥ壇浣滅敤涓嶄細鑷姩鍥炴粴锛屽彧鑳借浆浜哄伐琛ュ伩銆?);
+    content += '<div class="tabs">'+tabBtn3('all','鍏ㄩ儴',TERMINATIONS.length)+tabBtn3('terminating','缁堟涓?,terminatingCount)+tabBtn3('terminated','宸茬粓姝?,terminatedCount)+tabBtn3('partialMarker','閮ㄥ垎瀹屾垚',partialMarkerCount)+tabBtn3('uncertain','UNCERTAIN',uncertainCount)+tabBtn3('compensation','琛ュ伩寰呭缃?,compPendingCount)+'</div>';
+    if(state.scenario==='empty'||list.length===0){
+      content += '<div class="panel">'+emptyBox('娌℃湁绗﹀悎鏉′欢鐨勭粓姝㈣褰?,'缁堟璁板綍鍙拷鍔犮€佷笉鍒犻櫎锛涚┖鏁版嵁涓嶄唬琛ㄧ郴缁熸湭鍙戠敓缁堟锛屽彲鑳借绛涢€夋潯浠舵帓闄ゃ€?,'<button class="btn btn--secondary" data-action="reload">娓呴櫎绛涢€?/button>')+'</div>';
+    } else {
+      var trs='';
+      for(var i=0;i<list.length;i++){
+        var t=list[i];
+        trs+='<tr data-action="open-term" data-id="'+t.id+'"><td><div class="row-title"><strong>'+esc(t.id)+'</strong><code>'+esc(t.runId)+'</code></div></td>'+
+          '<td><span class="nowrap">'+esc(t.trigger)+'</span><span class="row-sub">'+esc(t.reason)+'</span></td>'+
+          '<td><span class="nowrap">'+esc(t.safePoint)+'</span>'+(t.autoEscalated?'<span class="row-sub" style="color:#b91c1c">grace 瓒呮椂鑷姩 SP3 鈫?UNCERTAIN</span>':'')+'</td>'+
+          '<td class="mono nowrap">'+esc(t.requestedAt)+' 鈫?'+esc(t.safePointAt||'鈥?)+' 鈫?'+esc(t.terminatedAt||'鈥?)+'</td>'+
+          '<td>'+pill(t.status)+'</td>'+
+          '<td>'+partialTag(t.partial)+'</td>'+
+          '<td>'+(t.effects.length?t.effects.filter(function(e){return e.status==='PENDING';}).length+' 寰呬汉宸?:'鈥?)+'</td></tr>';
+      }
+      content += '<div class="panel"><div class="table-wrap"><table class="data"><thead><tr><th>缁堟璁板綍 / TaskRun</th><th>瑙﹀彂婧?/ 鍘熷洜</th><th>瀹夊叏鐐癸紙瀹為檯锛?/th><th>鍙戣捣 鈫?瀹夊叏鐐?鈫?缁堟</th><th>鐘舵€?/th><th>isPartial</th><th>鍓綔鐢ㄨˉ鍋?/th></tr></thead><tbody>'+trs+'</tbody></table></div></div>';
+    }
+    content += '<div class="note-strip">琛ュ伩澶勭疆鎸?P5锛氳 <code>run.compensation.read</code>锛涘缃鎵?<code>sec.compensation.approve</code>锛圕-1锛屽緟 SEC 纭锛夈€傝ˉ鍋垮彧鑳芥樉寮忋€佺粡瀹℃壒鎵ц锛岀姝㈣嚜鍔ㄥ洖婊氫笟鍔″啓鍏ワ紱UNKNOWN 鍓綔鐢ㄤ紭鍏堢骇鏈€楂橈紱琛ュ伩姝讳俊闅?OQ-SEC-07銆?/div>';
+    return content;
+  }
+  function tabBtn3(key,label,count){ return '<button class="'+(state.tab===key?'is-active':'')+'" data-action="tab" data-id="'+key+'">'+label+'<em>'+count+'</em></button>'; }
+
+  /* ---------- RUN-06 缁堟璇佹嵁璇︽儏 ---------- */
+  function renderTerminationDetail(){
+    var t=getTerm(state.termId);
+    var run=getRun(t.runId);
+    var content = head({
+      crumbs: crumb([{label:'杩愯涓績'},{label:'缁堟涓庤ˉ鍋?,href:{action:'nav',view:'terminations'}},{label:esc(t.id)}]),
+      eyebrow:'TERMINATION EVIDENCE 路 '+esc(t.id),
+      title:'缁堟璇佹嵁锛?+esc(t.runId)+' '+pill(t.status)+(t.partial&&t.partial.isPartial?' '+partialTag(t.partial):''),
+      desc:'瑙﹀彂 '+esc(t.trigger)+' 路 鍘熷洜 '+esc(t.reason)+' 路 瀹為檯瀹夊叏鐐?'+esc(t.safePoint)+'锛堜汉宸ヤ笉閫夛級路 epoch '+t.epoch,
+      actions:'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button><button class="btn btn--secondary" data-action="open-run" data-id="'+esc(t.runId)+'">鏌ョ湅杩愯</button>'
+    });
+    if(state.scenario==='denied'||state.role==='denied'){ return content+deniedBox('run.evidence.read'); }
+    if(state.scenario==='loading'){ content+='<div class="panel" style="padding:14px"><div class="sk sk-line" style="width:50%"></div><div class="sk sk-block" style="margin-top:12px"></div></div>'; return content; }
+    if(state.scenario==='error'){ content+='<div class="panel">'+errorBox('缁堟璇佹嵁璇诲彇澶辫触锛涚姸鎬佷笌璇佹嵁涓嶄竴鑷存椂浠ユ渶鏂扮粓姝㈣褰曚负鍑嗭紝璇峰嬁鎹缁撴銆?,'TERMINATION_EVIDENCE_UNAVAILABLE','req_ff02be','reload')+'</div>'; return content; }
+    var tone = t.status==='TERMINATED_UNCERTAIN'?'danger':(t.status==='TERMINATING'?'info':'ok');
+    var msg = t.status==='TERMINATED_UNCERTAIN'?'<b>缁堟缁撴灉涓嶇‘瀹氾紙TERMINATED_UNCERTAIN锛夛細</b>瓒呭嚭 grace锛堟垨缁堟璇佹嵁鎴鏈洖浼狅級鍚庣郴缁熻嚜鍔ㄥ崌绾?SP3 寮哄埗缁堟锛涙湭杈惧畨鍏ㄧ偣锛屾湭鐭ュ壇浣滅敤闇€浜哄伐纭涓庤ˉ鍋匡紝<b>涓嶆樉绀轰负鎴愬姛</b>銆?
+      : t.status==='TERMINATING'?'<b>缁堟涓細</b>宸茶姹傜粓姝?鈮?宸茬粓姝紱姝ｅ湪绛夊緟瀹夊叏鐐癸紝deadline '+esc(t.deadline)+'銆?
+      : (t.reviewDecision==='REVIEW_REJECTED'?'<b>澶嶆牳椹冲洖 鈫?宸茬粓姝紙TERMINATED锛宺eason=REVIEW_REJECTED锛夈€?/b>鎵ц宸插畬鎴愩€佺粨鏋滄湭鎶曢€掞紱partial 鎸夊疄闄呮楠よ褰曪紱鍙浆浼氳瘽銆?
+      : (t.partial&&t.partial.isPartial?'<b>宸茬粓姝紙瀹夊叏鐐瑰埌杈撅級锛?/b>鐘舵€?<code>TERMINATED</code> + 鏍囪 <b>isPartial=true</b>锛?+t.partial.completed+'/'+t.partial.total+'锛夆€斺€攑artial 鏄爣璁颁笉鏄姸鎬侊紱宸插畬鎴愪簨瀹炴湭鏀瑰啓銆?
+      : '<b>宸茬粓姝紙瀹夊叏鐐瑰埌杈撅級锛?/b>鐘舵€?<code>TERMINATED</code>锛屾棤 isPartial 鏍囪锛涘凡瀹屾垚浜嬪疄鏈敼鍐欍€?));
+    content += notice(tone, t.status==='TERMINATED_UNCERTAIN'?'!':(t.status==='TERMINATING'?'i':'鉁?), msg);
+    content += '<div class="detail-grid"><div class="detail-main">';
+    content += '<div class="card"><div class="card-head"><h3>缁堟鐘舵€佹椂闂寸嚎</h3><span class="eyebrow">FULL TERMINATION CHAIN</span></div><div class="card-body"><div class="vtimeline">'+
+      vrow('done','TERMINATION_REQUESTED',esc(t.requestedAt)+' 路 '+esc(t.trigger),'缁堟璇锋眰宸插彈鐞嗭紱寮€濮嬮樆鏂柊宸ュ叿璋冪敤')+
+      vrow('done','TERMINATING',esc(t.requestedAt)+' 路 epoch '+t.epoch,'鏈湴 PEP 鎷掔粷鏂拌皟鐢紱绛夊緟瀹夊叏鐐?)+
+      vrow(t.safePointAt?'done':(t.status==='TERMINATING'?'now':'err'),'SAFE_POINT_REACHED',esc(t.safePointAt||'鈥?)+' 路 '+esc(t.safePoint),t.safePointAt?'鍒拌揪瀹夊叏鐐癸紝璁板綍宸插彂鐢熻皟鐢ㄧ粨鏋?:(t.status==='TERMINATED_UNCERTAIN'?'grace 瓒呮椂/璇佹嵁鎴锛岃嚜鍔ㄥ崌绾?SP3 寮哄埗缁堟':'灏氭湭鍒拌揪瀹夊叏鐐?))+
+      vrow(t.terminatedAt?(t.status==='TERMINATED_UNCERTAIN'?'err':'done'):'now',esc(t.status),esc(t.terminatedAt||'鈥?),t.status==='TERMINATED_UNCERTAIN'?'寮哄埗缁堟锛屾爣璁扮粨鏋滀笉纭畾':'瀹夊叏鐐圭粨鏉?)+
+      '</div></div></div>';
+    content += '<div class="card"><div class="card-head"><h3>缁堟瀛楁</h3><span class="eyebrow">TERMINATION</span></div><div class="card-body"><div class="grid2">'+
+      '<div class="mini-card"><span>requestedAt</span><strong class="mono">'+esc(t.requestedAt)+'</strong></div>'+
+      '<div class="mini-card"><span>requestedBy</span><strong class="mono">'+esc(t.trigger)+'</strong></div>'+
+      '<div class="mini-card"><span>reason</span><strong class="mono">'+esc(t.reason)+'</strong></div>'+
+      '<div class="mini-card"><span>reasonRef</span><strong class="mono">'+esc(t.reasonRef||'鈥?)+'</strong></div>'+
+      '<div class="mini-card"><span>safePoint锛堝疄闄咃級</span><strong class="mono">'+esc(t.safePoint)+'</strong></div>'+
+      '<div class="mini-card"><span>deadlineAt锛坓race锛?/span><strong class="mono">'+esc(t.deadline)+'</strong></div>'+
+      '<div class="mini-card"><span>evidenceDeadline</span><strong class="mono">'+esc(t.evidenceDeadline||'鈥?)+'</strong></div>'+
+      '<div class="mini-card"><span>safePointReachedAt</span><strong class="mono">'+esc(t.safePointAt||'鈥?)+'</strong></div>'+
+      '<div class="mini-card"><span>terminatedAt</span><strong class="mono">'+esc(t.terminatedAt||'鈥?)+'</strong></div>'+
+      '<div class="mini-card"><span>revocationEpoch</span><strong class="mono">'+t.epoch+'</strong></div>'+
+      '</div><div class="hint" style="margin-top:8px">status <code>'+esc(t.status)+'</code>'+(t.autoEscalated?' 路 <b style="color:#b91c1c">grace 瓒呮椂宸茶嚜鍔ㄥ崌绾?SP3</b>':'')+'銆備汉宸ョ粓姝笉閫夊畨鍏ㄧ偣锛氬疄闄?= max(SP1, 宸ュ叿澹版槑绾у埆)锛涚粓姝㈣褰曞彧杩藉姞锛屼笉鏀瑰啓宸插畬鎴愪簨瀹炪€?/div></div></div>';
+    content += '<div class="card"><div class="card-head"><h3>partial 鏍囪锛坕sPartial锛?/h3>'+pill(t.status)+(t.partial&&t.partial.isPartial?' <span class="tag tag--mid">閮ㄥ垎瀹屾垚 '+t.partial.completed+'/'+t.partial.total+'</span>':'')+'</div><div class="card-body">';
+    if(t.partial){
+      content += '<div class="progress-row"><div class="bar '+(t.partial.isPartial?'bar--warn':'')+'"><i style="width:'+Math.round(t.partial.completed/t.partial.total*100)+'%"></i></div><b>'+t.partial.completed+'/'+t.partial.total+'</b></div>'+
+        '<dl style="margin-top:8px">'+kv('isPartial',String(t.partial.isPartial))+kv('outputRef',t.partial.outputRef||'鈥?)+kv('outputHash',t.partial.outputHash||'鈥?)+'</dl>'+
+        (t.partial.isPartial?'<div class="hint" style="margin-top:7px;color:#a16207"><b>鏈畬鎴愭楠わ細</b>'+esc(t.partial.pendingSteps.join('銆?))+'銆?b>partial 鏄爣璁帮紝涓嶆槸缁堟鐘舵€侊紱涓嶅緱浣滀负瀹屾暣缁撴灉浣跨敤銆?/b></div>':'');
+    }
+    content += '</div></div>';
+    content += '<div class="card"><div class="card-head"><h3>鍓綔鐢ㄦ竻鍗曚笌琛ュ伩</h3><button class="btn btn--secondary btn--small" data-action="open-compensation"'+(state.role==='auditor'?' disabled':'')+'>琛ュ伩鍐崇瓥</button></div><div class="card-body">'+
+      (t.effects.length? sideEffectsTable(t.effects) : '<div class="empty-inline">鏃犲閮ㄥ壇浣滅敤锛屾棤闇€琛ュ伩</div>')+
+      '<div class="hint" style="margin-top:8px">琛ュ伩妯″紡锛歂ONE / IDEMPOTENT_RETRY / COMPENSATABLE锛堥渶瀹℃壒锛? REQUIRES_MANUAL锛堣浆浜哄伐锛夈€?b>绂佹鑷姩鍥炴粴涓氬姟鍐欏叆銆?/b>琛ュ伩澶辫触杩涙淇″綊灞為殢 OQ-SEC-07锛堜笉褰?AUTO 杩愯姝讳俊锛夈€?/div></div></div>';
+    content += '</div><div class="rail">';
+    content += '<div class="card"><div class="card-head"><h3>璇佹嵁涓庣鍚?/h3><span class="eyebrow">EVIDENCE</span></div><div class="card-body">'+
+      kv('terminationEvidence',t.evidence)+kv('绛惧悕绠楁硶','ed25519')+kv('keyId','key.'+esc(t.runId.slice(-4)))+kv('purpose','termination-evidence锛堝緟 OQ-42 鎵╁睍锛?)+kv('signedAt',t.terminatedAt||'鈥?)+
+      '<div class="hint">璇佹嵁浠?digest 涓轰富銆佸師鏂囦笉钀藉簱锛涗笉鍙敼鍐欙細閲嶈瘯/鎾ら攢涓嶆敼鍙樺凡钀藉簱璇佹嵁銆?/div>'+
+      '<div style="margin-top:7px"><button class="btn btn--secondary btn--small btn--full" data-action="download-evidence"'+(state.role==='auditor'?' disabled title="瀹¤鍛樹粎鍙"':'')+'>涓嬭浇璇佹嵁锛堥渶鎺堟潈 + 瀹¤锛?/button></div></div></div>';
+    content += '<div class="card"><div class="card-head"><h3>鍏宠仈</h3></div><div class="card-body">'+
+      kv('runId',t.runId)+kv('trigger',t.trigger)+kv('Lease / Session',run.lease?run.lease+'锛圫ession锛?:'鈥旓紙Event 鏃?SessionLease锛?)+kv('auditRef','audit.'+esc(t.id.slice(-4)))+
+      '<div class="hint" style="margin-top:6px"><span class="link" data-action="open-run" data-id="'+esc(t.runId)+'">杩愯璇︽儏 鈫?/span> 路 <span class="link">瀹¤涓查摼 鈫?/span></div></div></div>';
+    content += '<div class="card"><div class="card-head"><h3>鎿嶄綔鎻愮ず</h3></div><div class="card-body"><div class="hint">琛ュ伩璇诲彇闇€ <code>run.compensation.read</code>锛涘缃鎵硅蛋 <code>sec.compensation.approve</code>锛圕-1锛屽緟 SEC 纭锛夈€俇NKNOWN 鍓綔鐢ㄤ紭鍏堢骇鏈€楂橈紝蹇呴』浜哄伐纭銆?/div></div></div>';
+    content += '</div></div>';
+    return content;
+  }
+
+  /* ---------- RUN-07 Lease 鐘舵€侊紙SUPERSEDED锛氶〉闈㈡潈濞佸綊 DELIV DLV-C04锛?---------- */
+  function renderLeases(){
+    var content = head({
+      crumbs:'杩愯涓績 / Lease 鐘舵€侊紙宸?SUPERSEDED锛?,
+      eyebrow:'SUPERSEDED 路 SESSION LEASE',
+      title:'Lease 鐘舵€侊紙SUPERSEDED锛?,
+      desc:'鎸?P4/A5锛歋essionLease 鏁版嵁/API/椤甸潰鏉冨▉褰?DELIV锛圖LV-C04锛夛紱RUN 鍙湪杩愯璇︽儏灞曠ず鍙鎽樿骞跺湪澶辨晥鏃惰繘鍏ョ粓姝㈤摼銆傛湰椤典粎鍘嗗彶鍙傝€冿紝涓嶅啀浣滀负 RUN 椤甸潰銆?,
+      actions:'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button>'
+    });
+    content += notice('danger','!','<b>SUPERSEDED锛?/b>鏈〉闈紙鍘?RUN-07/08锛夊凡鎸?P4/A5 绉讳氦 DELIV DLV-C04锛汻UN 涓嶇鍙戙€佷笉缁銆佷笉鍚婇攢 Lease锛屼篃涓嶅垽 Lease 鏈夋晥鎬с€侲vent TaskRun 涓€鏈?b>鏃?SessionLease</b>锛圥4锛夛紝Event fail-closed 鐢辨淳鍙戦棬绂?+ ToolGrant TTL + revocationEpoch 鎵胯浇銆?);
+    if(state.scenario==='denied'||state.role==='denied'){ return content+deniedBox('run.lease.read'); }
+    if(state.scenario==='loading'){ content+=skeletonMetrics()+skeletonList(); return content; }
+    if(state.scenario==='error'){ content+='<div class="panel">'+errorBox('Lease 鍒楄〃璇诲彇澶辫触锛涚绾︾姸鎬佹湭鐭ユ椂鎸夌绾?fail-closed 澶勭悊銆?,'RUN_LEASE_UNAVAILABLE','req_a71c33','reload')+'</div>'; return content; }
+    var activeLeases = LEASES.filter(function(x){return x.status==='ACTIVE';}).length;
+    var expiringLeases = LEASES.filter(function(x){return x.status==='EXPIRING';}).length;
+    var offlineLeases = LEASES.filter(function(x){return x.status==='OFFLINE_HALTED';}).length;
+    var revokedLeases = LEASES.filter(function(x){return x.status==='REVOKED';}).length;
+    var expiredLeases = LEASES.filter(function(x){return x.status==='EXPIRED';}).length;
+    content += metric([
+      {label:'ACTIVE',value:state.scenario==='empty'?'鈥?:String(activeLeases),note:'绉熺害鏈夋晥'},
+      {label:'30s 鍐呭埌鏈?,value:state.scenario==='empty'?'鈥?:String(expiringLeases),note:'UI 娲剧敓瑙嗗浘',tone:state.scenario==='empty'?'':'alert'},
+      {label:'OFFLINE_HALTED',value:state.scenario==='empty'?'鈥?:String(offlineLeases),note:'绂荤嚎鍋滄満',tone:state.scenario==='empty'?'':'danger'},
+      {label:'REVOKED',value:state.scenario==='empty'?'鈥?:String(revokedLeases),note:'宸叉挙閿€'},
+      {label:'EXPIRED',value:state.scenario==='empty'?'鈥?:String(expiredLeases),note:'宸茶繃鏈?}
+    ]);
+    content += notice('info','i','<b>椤甸潰褰掑睘锛?/b>鎸?P4/A5锛孲essionLease 椤甸潰鏉冨▉褰?DELIV锛圖LV-C04锛夛紱鏈〉涓?<b>SUPERSEDED 鍘嗗彶鍙傝€?/b>锛屽彧璇诲睍绀?Session 绉熺害銆侲vent TaskRun 涓€鏈熸棤 SessionLease锛圥4锛夛紝鍥犳涓嶅湪姝ゅ垪銆?);
+    content += notice('warn','鈻?,'<b>楂橀闄╁伐鍏?offlinePolicy=FORBIDDEN锛?/b>鎺у埗闈笉鍙揪鍗虫嫆缁濓紝涓嶅厑璁哥绾挎墽琛岋紱浣庨闄╀换鍔′粎鍏佽 TTL 鍐呯户缁苟缂撳瓨璇佹嵁寰呰ˉ浼犮€?);
+    content += '<div class="filters"><select><option>鐘舵€侊細鍏ㄩ儴</option></select><select><option>璧勬簮锛氬叏閮?/option></select><select><option>鎺堟潈锛氬叏閮?/option></select><select><option>妯″紡锛歋ESSION</option></select><input class="search" placeholder="鎼滅储 leaseId / runId" /></div>';
+    if(state.scenario==='empty'){
+      content += '<div class="panel">'+emptyBox('褰撳墠娌℃湁 Session Lease','Lease 鍙湪浼氳瘽 Ready 鍚庣鍙戯紱绌烘暟鎹笉浠ｈ〃鎺堟潈寮傚父銆傛棤 Lease 鏃朵笉浜х敓鎵ц鏉冿紱Event 杩愯鏄惁鏈?Lease 寰?Architect銆?,'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button>')+'</div>';
+      return content;
+    }
+    var trs='';
+    for(var i=0;i<LEASES.length;i++){
+      var l=LEASES[i];
+      var cls = l.status==='EXPIRING'?'bar--warn':(l.status==='OFFLINE_HALTED'?'bar--danger':(l.status==='REVOKED'||l.status==='EXPIRED'?'bar--muted':''));
+      trs+='<tr data-action="open-lease" data-id="'+l.id+'"><td><span class="mono">'+esc(l.id)+'</span><span class="row-sub mono">'+esc(l.runId)+'</span></td>'+
+        '<td class="mono">'+esc(l.resource)+'</td><td class="mono">'+esc(l.source)+'</td><td>'+pill(l.status)+'</td>'+
+        '<td style="min-width:96px"><div class="bar '+cls+'"><i style="width:'+l.pct+'%"></i></div><span class="row-sub">'+esc(l.remaining)+'</span></td>'+
+        '<td class="mono">'+l.seq+'</td><td class="mono">'+l.epoch+'</td><td>'+esc(l.lastRenew)+'</td></tr>';
+    }
+    content += '<div class="panel"><div class="table-wrap"><table class="data"><thead><tr><th>Lease / 鍏宠仈杩愯</th><th>璧勬簮</th><th>鎺堟潈</th><th>鐘舵€?/th><th>鍓╀綑 TTL</th><th>sequence</th><th>epoch</th><th>鏈€鍚庣画绉?/th></tr></thead><tbody>'+trs+'</tbody></table></div></div>';
+    content += '<div class="note-strip">Lease 鐢?DSH 蹇冭烦/缁椹卞姩锛屾帶鍒堕潰鍙灞曠ず锛?b>涓嶆彁渚涙墜鍔ㄧ画绉?/b>銆傛挙閿€/鍒版湡/绂荤嚎閮戒細瑙﹀彂缁堟娴佺▼锛堣缁堟涓庤ˉ鍋匡級銆?/div>';
+    return content;
+  }
+
+  /* ---------- RUN-08 Lease 璇︽儏锛圫UPERSEDED锛氶〉闈㈡潈濞佸綊 DELIV DLV-C04锛?---------- */
+  function renderLeaseDetail(){
+    var l=getLease(state.leaseId);
+    var run=getRun(l.runId);
+    var content = head({
+      crumbs: crumb([{label:'杩愯涓績'},{label:'Lease锛圫UPERSEDED锛?,href:{action:'nav',view:'leases'}},{label:esc(l.id)}]),
+      eyebrow:'SUPERSEDED 路 LEASE '+esc(l.id),
+      title:esc(l.id)+' 路 '+esc(l.resource)+' '+pill(l.status),
+      desc:'鍏宠仈杩愯 <b>'+esc(l.runId)+'</b> 路 鎺堟潈 '+esc(l.source)+' 路 sequence '+l.seq+' 路 revocationEpoch '+l.epoch+' 路 椤甸潰鏉冨▉ DELIV DLV-C04',
+      actions:'<button class="btn btn--secondary" data-action="reload">鍒锋柊</button>'
+    });
+    content += notice('danger','!','<b>SUPERSEDED锛?/b>Lease 椤甸潰鏉冨▉褰?DELIV锛圖LV-C04锛孭4/A5锛夈€俁UN 鍙湪杩愯璇︽儏灞曠ず鍙鎽樿锛涗笉鎻愪緵缁銆佸悐閿€鎴栨湁鏁堟€у垽瀹氥€?);
+    if(state.scenario==='denied'||state.role==='denied'){ return content+deniedBox('run.lease.read'); }
+    if(state.scenario==='loading'){ content+='<div class="panel" style="padding:14px"><div class="sk sk-line" style="width:50%"></div><div class="sk sk-block" style="margin-top:12px"></div></div>'; return content; }
+    if(state.scenario==='error'){ content+='<div class="panel">'+errorBox('Lease 璇︽儏璇诲彇澶辫触锛涗笉寰楁妸澶辫触褰撲綔绉熺害鏈夋晥銆?,'RUN_LEASE_DETAIL_UNAVAILABLE','req_b0d912','reload')+'</div>'; return content; }
+    if(l.status==='OFFLINE_HALTED'){
+      content += notice('danger','!','<b>绂荤嚎 fail-closed锛?/b>杩炵画 3 娆＄画绉熷け璐ワ紝宸茶繘鍏ョ绾挎ā寮忥紱楂橀闄╁伐鍏?FORBIDDEN锛屽凡鍋滄鏂板伐鍏疯皟鐢ㄣ€備綆椋庨櫓浠诲姟浠呭厑璁?TTL 鍐呯户缁苟缂撳瓨璇佹嵁锛屾仮澶嶅悗蹇呴』缁/澶嶈瘉鎴愬姛鎵嶅彲缁х画銆?);
+    } else if(l.status==='EXPIRING'){
+      content += notice('warn','鈻?,'<b>绉熺害鍗冲皢鍒版湡锛?/b>鍓╀綑 '+esc(l.remaining)+'锛涘埌鏈熷悗鍋滄鏂板伐鍏疯皟鐢紙OFFLINE_HALTED / fail-closed锛夛紝涓嶇瓑寰呬汉宸ュ鐞嗐€?);
+    } else if(l.status==='REVOKED'){
+      content += notice('danger','!','<b>绉熺害宸叉挙閿€锛?/b>revocationEpoch '+l.epoch+' 宸叉帹閫侊紱鏂板伐鍏疯皟鐢ㄨ鏈湴 PEP 鎷掔粷锛岃繍琛屾寜瀹夊叏鐐圭粓姝€?);
+    } else if(l.status==='EXPIRED'){
+      content += notice('warn','鈻?,'<b>绉熺害宸茶繃鏈燂細</b>'+esc(l.remaining)+'锛涜绉熺害涓嶅啀鏈夋晥锛屽悗缁皟鐢ㄤ竴寰嬫嫆缁濄€?);
+    } else {
+      content += notice('ok','鉁?,'<b>绉熺害鏈夋晥锛?/b>鍓╀綑 '+esc(l.remaining)+'锛涚画绉熺敱 DSH 蹇冭烦椹卞姩锛屾帶鍒跺彴鍙銆?);
+    }
+    content += '<div class="detail-grid"><div class="detail-main">';
+    content += '<div class="card"><div class="card-head"><h3>绉熺害鏃堕棿绾?/h3><span class="eyebrow">RENEWAL / OFFLINE</span></div><div class="card-body"><div class="vtimeline">'+
+      vrow('done','ISSUED','08:50:00 路 '+esc(l.id),'绛惧彂鏃剁粦瀹?session/manifestDigest/nonce')+
+      vrow('done','ACTIVE','08:50:05 路 sequence 1','棣栦釜娑堟伅/宸ュ叿璋冪敤鍓嶆縺娲?)+
+      vrow('done','RENEWED','08:55:05 路 sequence '+l.seq,'lastRenew '+esc(l.lastRenew))+
+      (l.status==='OFFLINE_HALTED'
+        ? vrow('err','RENEW FAILED 脳3','09:01鈥?9:03 路 CONTROL_PLANE_UNREACHABLE','杈惧埌绂荤嚎鍒ゅ畾闃堝€硷紙3 娆?/ 鈮?脳蹇冭烦闂撮殧锛?)+vrow('err','OFFLINE_HALTED','09:03:05 路 expiresAt 09:05','楂橀闄╁伐鍏?FORBIDDEN锛涘仠姝㈡柊宸ュ叿璋冪敤')
+        : vrow('done','褰撳墠鐘舵€?,esc(l.status)+' 路 '+esc(l.remaining),'鈥?))+
+      '</div></div></div>';
+    content += '<div class="card"><div class="card-head"><h3>缁澶辫触璁板綍</h3><span class="eyebrow">HEARTBEAT</span></div><div class="card-body">'+
+      '<div class="table-wrap"><table class="data"><thead><tr><th>娆℃暟</th><th>鏃堕棿</th><th>閿欒鐮?/th><th>鏃堕挓鍋忓樊</th><th>缁撴灉</th></tr></thead><tbody>'+
+      '<tr class="is-quiet"><td>1</td><td class="mono">09:01:05</td><td>LEASE_RENEW_TIMEOUT</td><td>12ms</td><td>澶辫触</td></tr>'+
+      '<tr class="is-quiet"><td>2</td><td class="mono">09:02:05</td><td>LEASE_RENEW_TIMEOUT</td><td>15ms</td><td>澶辫触</td></tr>'+
+      '<tr class="is-quiet"><td>3</td><td class="mono">09:03:05</td><td>CONTROL_PLANE_UNREACHABLE</td><td>鈥?/td><td>杩涘叆绂荤嚎</td></tr>'+
+      '</tbody></table></div><div class="hint" style="margin-top:7px">鏃堕挓瀹瑰樊 鈮?0s锛涜秴宸嫆缁濈画绉?涓婃姤銆傜绾跨獥鍙ｅ唴涓嶅厑璁告柊浼氳瘽銆佹柊 Event 浠诲姟銆佹柊宸ュ叿鎺堟潈銆?/div></div></div>';
+    content += '</div><div class="rail">';
+    content += '<div class="card"><div class="card-head"><h3>鍏宠仈</h3></div><div class="card-body">'+kv('runId',l.runId)+kv('resource',l.resource)+kv('grant/subscription',l.source)+kv('sequence',l.seq)+kv('revocationEpoch',l.epoch)+kv('clockSkew','12ms锛堝宸?60s锛?)+'</div></div>';
+    content += '<div class="card"><div class="card-head"><h3>绂荤嚎绛栫暐</h3><span class="eyebrow">OQ-46</span></div><div class="card-body"><div class="list-plain">'+
+      '<div class="li"><i>脳</i><span>楂橀闄╁伐鍏?<code>offlinePolicy=FORBIDDEN</code>锛氭帶鍒堕潰涓嶅彲杈惧嵆鎷掔粷</span></div>'+
+      '<div class="li"><i>路</i><span>浣庨闄╁伐鍏?<code>TTL_ONLY</code>锛歍TL 鍐呭厑璁革紝璇佹嵁鏈湴缂撳瓨</span></div>'+
+      '<div class="li"><i>路</i><span>璇佹嵁 outbox 寰呰ˉ浼?<b>3</b> 鏉★紱鎭㈠鍚庣画绉?澶嶈瘉鎴愬姛鎵嶅彲缁х画</span></div>'+
+      '</div></div></div>';
+    var termId=run.terminationId||null;
+    content += '<div class="card"><div class="card-head"><h3>鍏宠仈缁堟</h3></div><div class="card-body">'+
+      (termId
+        ? '<div class="hint">璇ョ绾﹀凡瑙﹀彂缁堟娴佺▼锛屽叧鑱旂粓姝㈣褰曞彲鏌ャ€?/div><div style="margin-top:7px"><button class="btn btn--primary btn--small btn--full" data-action="open-term" data-id="'+termId+'">鏌ョ湅缁堟璇佹嵁</button></div>'
+        : '<div class="hint">灏氭湭瑙﹀彂缁堟锛涘埌鏈熸湭缁鏃朵細鑷姩杩涘叆缁堟娴佺▼銆?/div><div style="margin-top:7px"><button class="btn btn--secondary btn--small btn--full" disabled title="灏氭湭浜х敓缁堟璁板綍">鏌ョ湅缁堟璇佹嵁</button></div>')+'</div></div>';
+    content += '<div class="card"><div class="card-head"><h3>鎿嶄綔绾︽潫</h3></div><div class="card-body"><div class="hint">鎺у埗鍙?b>涓嶆彁渚?/b>鎵嬪姩缁銆佸績璺冲啓鍏ユ垨寮哄埗鎵ц锛涚画绉?绂荤嚎鍒ゅ畾鍙兘鐢?DSH 杩愯鏃朵笌鎺у埗闈㈠畬鎴愩€?/div></div></div>';
+    content += '</div></div>';
+    return content;
+  }
+
+  /* ---------- 妯℃€侊細缁堟纭锛圖2锛氫汉宸ヤ笉閫夊畨鍏ㄧ偣锛?---------- */
+  function renderTerminateModal(){
+    var run=getRun(state.runId);
+    var e=extra(run);
+    var t=state.term;
+    var ap=actualSafePoint(run);
+    var reasonOptions = [['','璇烽€夋嫨缁堟鍘熷洜鈥?],['MANUAL','MANUAL锛堜汉宸ョ粓姝級'],['SAFETY_POLICY','SAFETY_POLICY锛堝畨鍏ㄧ瓥鐣ワ紝闇€ SEC 瀹氫箟锛?]];
+    var opts='';
+    for(var i=0;i<reasonOptions.length;i++){ opts+='<option value="'+reasonOptions[i][0]+'"'+(t.reason===reasonOptions[i][0]?' selected':'')+'>'+reasonOptions[i][1]+'</option>'; }
+    var sysReasons = run.mode==='SESSION'
+      ? 'GRANT_REVOKED / RESOURCE_INVALID / LEASE_EXPIRED / OFFLINE_HALTED锛堢敱 P15/N3/Lease 鑷姩鍐欏叆锛?
+      : 'SUBSCRIPTION_STOPPED / RESOURCE_INVALID / TIMEOUT / QUOTA_EXCEEDED锛堢敱 P16/AUTO/FLT 鑷姩鍐欏叆锛?;
+    var confirmDisabled = !t.reason;
+    return '<div class="overlay" data-action="overlay-close"><div class="modal" onclick="event.stopPropagation()">'+
+      '<div class="modal-head"><div><h2>缁堟 TaskRun锛堜笉鍙挙閿€锛?/h2><p>'+esc(run.id)+' 路 '+esc(run.title)+' 路 褰撳墠 '+esc(STATUS_LABEL[run.status]||run.status)+' 路 '+riskTag(run.risk)+' 路 '+modeTag(run.mode)+' '+esc(run.sourceLabel)+'</p></div><button class="modal-close" data-action="close-modal">脳</button></div>'+
+      '<div class="modal-body">'+
+      notice('warn','鈻?,'<b>鍏堥樆鏂€佸悗鏀跺熬锛?/b>缁堟浼氬厛璁?Lease/ToolGrant 澶辨晥骞舵帹閫?epoch锛屼娇鏂板伐鍏疯皟鐢ㄧ珛鍗宠鎷掞紱鍐嶆寜瀹夊叏鐐圭粨鏉熷綋鍓嶈皟鐢ㄣ€傚凡瀹屾垚浜嬪疄涓嶆敼鍐欍€備笉鍙€嗗閮ㄥ壇浣滅敤涓嶄細鑷姩鍥炴粴锛屽皢杩涘叆琛ュ伩闃熷垪锛堥渶浜哄伐纭鍚庢墽琛岋級銆?)+
+      '<div class="form-row"><label>缁堟鍘熷洜 <b>*</b> <span class="subtle" style="font-weight:400">锛堜汉宸ュ彧鍏佽 MANUAL / SAFETY_POLICY锛?/span></label><select id="termReason">'+opts+'</select></div>'+
+      '<div class="form-row"><label>鍏宠仈寮曠敤 reasonRef锛堝彲閫夛級</label><input type="text" id="termRef" value="'+esc(t.ref)+'" placeholder="濡?'+esc(run.sourceType==='GRANT'?'agr.001':'sub.quality-daily')+'" /></div>'+
+      '<div class="impact"><div class="impact-title">瀹為檯瀹夊叏鐐癸紙鍙锛屼汉宸ヤ笉閫夛級</div><ul>'+
+        '<li><b>'+esc(ap.level)+'</b> = max(骞冲彴涓嬮檺 '+esc(ap.platformFloor)+', 宸ュ叿澹版槑 '+esc(ap.declared)+')</li>'+
+        '<li>宸ュ叿澹版槑鏉ヨ嚜 ToolRegistry <code>terminationPolicy</code>锛涜繍琛屾椂涓嶅緱閫夋嫨浣庝簬澹版槑鐨勭骇鍒€係P0/SP2/SP3 涓?Architect proposed 鍒嗙骇锛?b>闈炰汉宸ラ€夐」</b>銆?/li>'+
+        '<li>瓒呰繃 grace锛堥粯璁?10s锛夋湭杈惧畨鍏ㄧ偣锛氱郴缁熻嚜鍔ㄥ崌绾?<b>SP3</b>锛岀粨鏋滄爣璁?<code>TERMINATED_UNCERTAIN</code>銆?/li>'+
+      '</ul></div>'+
+      '<div class="impact"><div class="impact-title">绯荤粺瑙﹀彂鍘熷洜锛堝彧璇伙紝鐢辨潵婧愬啓鍏ワ紝浜哄伐涓嶅彲閫夛級</div><ul><li>'+esc(sysReasons)+'</li><li>浜哄伐閫夋嫨绯荤粺鍘熷洜浼氶€犳垚"Grant 浠?ACTIVE 浣嗚褰曠О宸叉挙閿€"鐨勫亣浜嬪疄锛屽洜姝ょ姝€?/li></ul></div>'+
+      '<div class="impact"><div class="impact-title">褰卞搷鑼冨洿锛堟湇鍔＄棰勬锛屽彧璇伙級</div><ul>'+
+        '<li>鍦ㄩ€斿伐鍏凤細'+esc(e.inFlight||'鏃?)+'锛涘綋鍓嶅閮ㄥ壇浣滅敤锛?+(run.status==='AWAITING_REVIEW'?'<b>鎸夊疄闄呯粨鏋滆褰曪紙鎵ц宸插畬鎴愶紱缁撴灉鏈姇閫掞級</b>':'鎸夊疄闄呯粨鏋滆褰?)+'</li>'+
+        '<li>涓嬫父杈撳嚭濂戠害 <code>requireCompleted=true</code> 鈫?缁堟鍚庢湰娆¤緭鍑轰笉鎶曢€?/li>'+
+        '<li>partial锛?+(run.partial?('宸插畬鎴?'+run.partial.completed+'/'+run.partial.total):('褰撳墠 '+run.progress+'/'+run.total))+'锛涚粓姝㈠悗浠?isPartial 鏍囪璁板綍锛屼笉浼€犲畬鏁寸粨鏋?/li>'+
+        '<li>瀹¤锛?code>TERMINATION_REQUESTED</code> / <code>SAFE_POINT_REACHED</code> / <code>TERMINATED*</code>锛涜ˉ鍋跨姸鎬佸崟鐙褰?/li>'+
+      '</ul></div>'+
+      '<div class="hint">骞傜瓑锛氬悓涓€ runId 鍙湁涓€鏉℃椿璺冪粓姝㈣褰曪紱閲嶅鎻愪氦杩斿洖鏃㈡湁 terminationId锛?00锛夛紝涓嶅洜鍘熷洜涓嶅悓鏂板缓鎴栧垽鍐茬獊銆傛彁浜ゅ墠鏍￠獙 <code>expectedStatus</code>锛圕AS锛夈€?/div>'+
+      '</div>'+
+      '<div class="modal-foot"><span class="hint">鍘熷瀷婕旂ず锛氭彁浜ゅ悗杩涘叆 TERMINATING锛堝凡璇锋眰缁堟 鈮?宸茬粓姝級銆?/span><div style="display:flex;gap:7px"><button class="btn btn--secondary" data-action="close-modal">鍙栨秷</button><button class="btn btn--danger-solid" id="termConfirm" data-action="confirm-terminate"'+(confirmDisabled?' disabled':'')+'>纭缁堟</button></div></div>'+
+      '</div></div>';
+  }
+
+  /* ---------- 妯℃€侊細琛ュ伩鍐崇瓥 ---------- */
+  function renderCompensationModal(){
+    var t=getTerm(state.termId);
+    return '<div class="overlay" data-action="overlay-close"><div class="modal" style="width:560px" onclick="event.stopPropagation()">'+
+      '<div class="modal-head"><div><h2>琛ュ伩鍐崇瓥</h2><p>'+esc(t.id)+' 路 '+esc(t.runId)+' 路 '+t.effects.length+' 椤瑰壇浣滅敤寰呭缃?/p></div><button class="modal-close" data-action="close-modal">脳</button></div>'+
+      '<div class="modal-body">'+notice('warn','鈻?,'琛ュ伩鏄?b>鏄惧紡銆佺粡瀹℃壒</b>鐨勫彈鎺у姩浣滐紱EAAGP 涓嶇洿鎺ュ啓涓氬姟绯荤粺锛岀姝㈣嚜鍔ㄥ洖婊氫笟鍔″啓鍏ャ€俇NKNOWN 鍓綔鐢ㄤ紭鍏堢骇鏈€楂樸€?)+
+      '<div class="form-row"><label>鍐崇瓥 <b>*</b></label><div style="display:flex;flex-direction:column;gap:6px">'+
+      '<label class="sp-option '+(state.compensation.decision==='APPROVE'?'is-selected':'')+'"><input type="radio" name="compDecision" value="APPROVE" checked /><span class="sp-body"><strong>纭琛ュ伩</strong><small>鎸夎ˉ鍋挎ā寮忕敓鎴愬彈鎺у姩浣滐紙骞傜瓑銆佸鎵广€佸璁★級</small></span></label>'+
+      '<label class="sp-option"><input type="radio" name="compDecision" value="REJECT" /><span class="sp-body"><strong>鎷掔粷琛ュ伩</strong><small>璁板綍鎷掔粷鍘熷洜锛涗笉鏀瑰彉涓氬姟浜嬪疄锛屼繚鎸?PENDING/FAILED 璁板綍</small></span></label>'+
+      '<label class="sp-option"><input type="radio" name="compDecision" value="MANUAL" /><span class="sp-body"><strong>杞汉宸ュ缃?/strong><small>杩涘叆浜哄伐琛ュ伩闃熷垪锛屾寜 SLA 鍒嗘淳璐ｄ换浜?/small></span></label>'+
+      '</div></div>'+
+      '<div class="form-row"><label>鍐崇瓥鍘熷洜 <b>*</b></label><input type="text" placeholder="蹇呭～锛屽啓鍏ュ璁? id="compReason" /></div>'+
+      '</div><div class="modal-foot"><span class="hint">鍐崇瓥 nonce 涓€娆℃€э紱琛ュ伩澶辫触鎸夌瓥鐣ヤ笂闄愰噸璇曞苟杩涙淇°€?/span><div style="display:flex;gap:7px"><button class="btn btn--secondary" data-action="close-modal">鍙栨秷</button><button class="btn btn--primary" data-action="confirm-compensation">鎻愪氦鍐崇瓥</button></div></div>'+
+      '</div></div>';
+  }
+
+  function renderModal(){
+    if(state.modal==='terminate') return renderTerminateModal();
+    if(state.modal==='compensation') return renderCompensationModal();
+    return '';
+  }
+
+  /* ---------- 鑷 ---------- */
+  function selftestChecks(){
+    var checks=[];
+    var add=function(name,fn){ var pass=false,detail=''; try{ pass=!!fn(); }catch(e){ detail=String(e && e.message || e); pass=false; } checks.push({name:name,pass:pass,detail:detail}); };
+
+    var awaiting = RUNS.filter(function(r){return r.status==='AWAITING_REVIEW';})[0];
+    var running = RUNS.filter(function(r){return r.status==='RUNNING';})[0];
+
+    add('寰呭鏍告槸缁撴灉鎶曢€掑墠闂搁棬锛氭墽琛屽凡瀹屾垚銆佺粨鏋滄湭鎶曢€掍笖 ReviewHold', function(){
+      var b=bannerFor(awaiting);
+      return b.indexOf('缁撴灉鎶曢€掑墠闂搁棬')>=0 && b.indexOf('缁撴灉鏈姇閫?)>=0 && b.indexOf('ReviewHold')>=0;
+    });
+    add('涓€鏈熷鏍镐笉灞曠ず宸ュ叿璋冪敤鍓嶁€滄嫙鎵ц/鏈彂鐢熲€濊涔?, function(){
+      var html=renderReviewDetailFor('review.004');
+      return html.indexOf('寰呮姇閫掕緭鍑?)>=0 && html.indexOf('ReviewHold')>=0 && html.indexOf('鎷熸墽琛?)<0 && html.indexOf('鏈彂鐢?)<0;
+    });
+    add('浜哄伐缁堟涓嶆彁渚涘畨鍏ㄧ偣閫夋嫨锛堟棤 radio / SP 閫夐」锛?, function(){
+      var old=state.modal; state.modal=null; var html=renderTerminateModal(); state.modal=old;
+      return html.indexOf('name="safePoint"')<0 && html.indexOf('SP0_IMMEDIATE')<0 && html.indexOf('瀹為檯瀹夊叏鐐癸紙鍙锛屼汉宸ヤ笉閫夛級')>=0;
+    });
+    add('浜哄伐缁堟鍘熷洜鍙厑璁?MANUAL / SAFETY_POLICY', function(){
+      var old=state.modal; state.modal=null; var html=renderTerminateModal(); state.modal=old;
+      return html.indexOf('MANUAL锛堜汉宸ョ粓姝級')>=0 && html.indexOf('SAFETY_POLICY锛堝畨鍏ㄧ瓥鐣?)>=0 && html.indexOf('GRANT_REVOKED锛堟巿鏉冩挙閿€锛?)<0;
+    });
+    add('瀹為檯瀹夊叏鐐?= max(SP1, 宸ュ叿澹版槑绾у埆)', function(){
+      return actualSafePoint(getRun('run.evt.0092')).level==='SP2_ABORT_TOOL' && actualSafePoint(getRun('run.evt.0096')).level==='SP1_AFTER_CURRENT_TOOL';
+    });
+    add('RUN-R1锛歡race 瓒呮椂 鈫?鑷姩 SP3 鈫?TERMINATED_UNCERTAIN锛堟棤 PARTIAL 鐘舵€侊級', function(){
+      var legacy='TERMINATED'+'_PARTIAL';
+      var t=getTerm('term.0008');
+      var noPartial = TASKRUN_STATES.indexOf(legacy)<0 && !STATUS_LABEL[legacy] &&
+        !RUNS.some(function(r){return r.status===legacy;}) && !TERMINATIONS.some(function(x){return x.status===legacy;});
+      return t.status==='TERMINATED_UNCERTAIN' && t.autoEscalated===true && t.safePoint==='SP3_FORCE_KILL' && t.graceExpired===true && noPartial;
+    });
+    add('RUN-R2锛歍askRun 浠?P3 鐨?8 鎬侊紱鏃?REJECTED/DISPATCHING/ARCHIVED 浣滀负 TaskRun 鐘舵€?, function(){
+      var okLen=TASKRUN_STATES.length===8;
+      var okRuns=RUNS.every(function(r){return TASKRUN_STATES.indexOf(r.status)>=0;});
+      return okLen && okRuns && TASKRUN_STATES.indexOf('REJECTED')<0 && TASKRUN_STATES.indexOf('DISPATCHING')<0 && TASKRUN_STATES.indexOf('ARCHIVED')<0;
+    });
+    add('RUN-R2锛氬鏍搁┏鍥?鈫?TERMINATED(REVIEW_REJECTED)锛屼笉鏄?REJECTED 鐘舵€?, function(){
+      var r=getRun('run.evt.0081');
+      return r.status==='TERMINATED' && r.reviewDecision==='REVIEW_REJECTED' && r.terminationId==='term.0012';
+    });
+    add('RUN-R2锛欴ISPATCHING/ARCHIVED 鍙湪娲惧彂/褰掓。鎶曞奖鍑虹幇锛屼笉鍦?TaskRun 鐘舵€侀泦', function(){
+      return DISPATCH_QUEUE.some(function(d){return d.status==='DISPATCHING';}) && TASKRUN_STATES.indexOf('DISPATCHING')<0 && TASKRUN_STATES.indexOf('ARCHIVED')<0;
+    });
+    add('娲惧彂闃熷垪涓婚敭鏄?dispatchKey锛屼笉鏄?TaskRun锛汻UN 鏃?QUEUED 鐘舵€?, function(){
+      var hasQueuedRun=RUNS.some(function(r){return r.status==='QUEUED';});
+      return DISPATCH_QUEUE.length>0 && !hasQueuedRun && dispatchTable().indexOf('dispatchKey')>=0;
+    });
+    add('鎺掗槦椤逛笉鎻愪緵缁堟/鍙栨秷鍔ㄤ綔锛堝姩浣滃綊 AUTO锛?, function(){
+      var html=dispatchTable();
+      return html.indexOf('open-terminate')<0 && html.indexOf('data-action="cancel"')<0 && html.indexOf('鍦?AUTO 鏌ョ湅')>=0;
+    });
+    add('RUN 澶辫触琛屼笉鎻愪緵閲嶈瘯鍔ㄤ綔锛岄噸璇?姝讳俊娣遍摼 AUTO', function(){
+      var failed=RUNS.filter(function(r){return r.status==='FAILED';})[0];
+      var acts=runRowActions(failed,'failed');
+      return acts.indexOf('open-retry')<0 && acts.indexOf('AUTO 閲嶈瘯')>=0;
+    });
+    add('Event鈫擲ubscription銆丼ession鈫擥rant 瀵瑰簲姝ｇ‘', function(){
+      var okEvent=RUNS.filter(function(r){return r.mode==='EVENT';}).every(function(r){return r.sourceType==='SUBSCRIPTION' && r.sourceId.indexOf('sub.')===0;});
+      var okSession=RUNS.filter(function(r){return r.mode==='SESSION';}).every(function(r){return r.sourceType==='GRANT' && r.sourceId.indexOf('agr.')===0;});
+      var termGrantOk=getTerm('term.0010').trigger.indexOf('grant-revoke')>=0 && getRun(getTerm('term.0010').runId).mode==='SESSION';
+      var termSubOk=getTerm('term.0006').trigger.indexOf('subscription')>=0 && getRun(getTerm('term.0006').runId).mode==='EVENT';
+      return okEvent && okSession && termGrantOk && termSubOk;
+    });
+    add('partial 鏄爣璁颁笉鏄姸鎬侊細TERMINATED + isPartial 鍚屾椂灞曠ず', function(){
+      var html=renderTerminationDetailFor('term.0006');
+      return getTerm('term.0006').status==='TERMINATED' && html.indexOf('TERMINATED')>=0 && html.indexOf('isPartial')>=0 && html.indexOf('瀹夊叏鐐瑰埌杈?)>=0;
+    });
+    add('TERMINATED_UNCERTAIN 涓嶆樉绀?缁堟宸茬敓鏁?鎴愬姛"', function(){
+      var html=renderTerminationDetailFor('term.0005');
+      return html.indexOf('缁堟宸茬敓鏁?)<0 && html.indexOf('缁堟缁撴灉涓嶇‘瀹?)>=0 && html.indexOf('缁堟鎴愬姛')<0;
+    });
+    add('澶嶆牳 SLA 瓒呮椂 ESCALATE锛岀粨鏋滀笉鐢熸晥涓斾笉鑷姩閫氳繃/椹冲洖', function(){
+      var r=getReview('review.008');
+      var html=renderReviewDetailFor('review.008');
+      return r.escalated===true && html.indexOf('SLA 瓒呮椂宸插崌绾?)>=0 && html.indexOf('涓嶈嚜鍔ㄩ€氳繃')>=0 && html.indexOf('REVIEW_SLA_EXCEEDED')>=0;
+    });
+    add('RUN-R4锛歊eviewTask 鏈?CANCELLED锛汿O_SESSION 鏄喅绛栫粨鏋滀笉鏄姸鎬?, function(){
+      var cancelled=getReview('review.009');
+      var copy=JSON.parse(JSON.stringify(getReview('review.004')));
+      decideReview(copy,'TO_SESSION');
+      var html=renderReviewDetailFor('review.009');
+      return cancelled.status==='CANCELLED' && REVIEW_STATES.indexOf('CANCELLED')>=0 && REVIEW_STATES.indexOf('TO_SESSION')<0 &&
+        copy.status==='CANCELLED' && copy.decision==='TO_SESSION' && html.indexOf('澶嶆牳浠诲姟宸插彇娑?)>=0;
+    });
+    add('RUN-02 璋冨害鍐崇瓥鍗″睍绀哄€欓€?杩囨护鍘熷洜/璇勫垎/瀹归噺', function(){
+      var html=dispatchBody(getRun('run.evt.0092'));
+      return html.indexOf('鍊欓€変笌杩囨护鍘熷洜')>=0 && html.indexOf('CAPACITY_FULL')>=0 && html.indexOf('score')>=0 && html.indexOf('capacity')>=0;
+    });
+    add('RUN-02 杈撳嚭涓庢姇閫掑睍绀?outputState/鍥炴墽/澶辫触/姝讳俊', function(){
+      var ok=outputBody(getRun('run.evt.0109'));
+      var bad=outputBody(getRun('run.evt.0110'));
+      var c1=ok.indexOf('宸叉姇閫?)>=0, c2=ok.indexOf('rcpt.0109')>=0, c3=bad.indexOf('澶辫触')>=0, c4=bad.indexOf('dl.out.0002')>=0;
+      if(!(c1&&c2&&c3&&c4)) throw new Error(JSON.stringify({c1:c1,c2:c2,c3:c3,c4:c4}));
+      return true;
+    });
+    add('RUN-R3锛欵vent 鏃?SessionLease锛圥4锛夛紱Lease 椤甸潰 SUPERSEDED', function(){
+      var allSession=LEASES.every(function(l){var r=getRun(l.runId);return r && r.mode==='SESSION' && l.source.indexOf('agr.')===0;});
+      var rail=railLease(getRun('run.evt.0092'));
+      var leasePage=renderLeases(), leaseDetail=renderLeaseDetailFor('lease.003');
+      return allSession && rail.indexOf('SessionLease')>=0 && rail.indexOf('P4')>=0 &&
+        leasePage.indexOf('SUPERSEDED')>=0 && leaseDetail.indexOf('SUPERSEDED')>=0;
+    });
+    add('绌虹姸鎬佹寚鏍囦笉鏄剧ず 0锛屼笖鏈夎В閲婁笌鎭㈠鍔ㄤ綔', function(){
+      state.scenario='empty'; var html=renderRunMonitor(); state.scenario='normal';
+      return html.indexOf('<strong>0</strong>')<0 && html.indexOf('褰撳墠鏍囩涓嬫病鏈夎繍琛岃褰?)>=0 && html.indexOf('娓呴櫎绛涢€?)>=0;
+    });
+    add('8 鎬佷笌鍏ㄩ儴杩愯/绉熺害鐘舵€佸潎鏈夋枃鏈爣绛?, function(){
+      for(var i=0;i<TASKRUN_STATES.length;i++){ if(!STATUS_LABEL[TASKRUN_STATES[i]]) return false; }
+      for(var j=0;j<RUNS.length;j++){ if(!STATUS_LABEL[RUNS[j].status]) return false; }
+      for(var k=0;k<LEASES.length;k++){ if(!STATUS_LABEL[LEASES[k].status]) return false; }
+      return true;
+    });
+    add('鐘舵€?pill 鍚屾椂鍖呭惈棰滆壊绫讳笌鏂囧瓧锛堜笉鍙潬棰滆壊锛?, function(){
+      var html=pill('AWAITING_REVIEW');
+      return html.indexOf('pill--warn')>=0 && html.indexOf('寰呬汉宸ュ鏍?)>=0;
+    });
+    add('浜哄伐缁堟鎻愪氦璇箟锛氬悓涓€ runId 鍙湁涓€鏉℃椿璺冪粓姝㈣褰?, function(){
+      var existing=TERMINATIONS.filter(function(t){return t.runId==='run.evt.0095' && (t.status==='TERMINATING'||t.status==='TERMINATION_REQUESTED');});
+      return existing.length===1 && renderTerminateModal().indexOf('鍚屼竴 runId 鍙湁涓€鏉℃椿璺冪粓姝㈣褰?)>=0;
+    });
+    return checks;
+  }
+  function terminateConfirmEnabled(t){
+    if(!t.reason) return false;
+    return t.reason==='MANUAL' || t.reason==='SAFETY_POLICY';
+  }
+  function renderTerminationDetailFor(id){
+    var old=state.termId; state.termId=id; var html=renderTerminationDetail(); state.termId=old; return html;
+  }
+  function renderReviewDetailFor(id){
+    var oldR=state.reviewId, oldS=state.scenario; state.reviewId=id; state.scenario='normal'; var html=renderReviewDetail(); state.reviewId=oldR; state.scenario=oldS; return html;
+  }
+  function renderLeaseDetailFor(id){
+    var old=state.leaseId; state.leaseId=id; var html=renderLeaseDetail(); state.leaseId=old; return html;
+  }
+  function decideReview(rev,decision){
+    if(rev.status!=='PENDING') return false;
+    if(decision==='TO_SESSION'){ rev.status='CANCELLED'; rev.decision='TO_SESSION'; return true; }
+    rev.status=decision==='APPROVED'?'APPROVED':'REJECTED';
+    rev.decision=decision;
+    return true;
+  }
+  function isReviewDecidable(rev){ return rev.status==='PENDING'; }
+  function renderSelftest(){
+    var checks=selftestChecks();
+    var pass=0; for(var i=0;i<checks.length;i++){ if(checks[i].pass) pass++; }
+    state.selftest={pass:pass,total:checks.length};
+    var rows='';
+    for(var j=0;j<checks.length;j++){
+      var c=checks[j];
+      rows+='<tr class="is-quiet"><td class="mono">S'+(j+1)+'</td><td>'+esc(c.name)+'</td><td class="'+(c.pass?'pass':'fail')+'">'+(c.pass?'PASS':'FAIL')+'</td><td class="mono">'+(c.detail?esc(c.detail):'鈥?)+'</td></tr>';
+    }
+    var summary = '<div class="selftest-summary"><strong class="big'+(pass<checks.length?' has-fail':'')+'">'+pass+'/'+checks.length+'</strong><div><strong>鍘熷瀷鑷缁撴灉</strong><p>鍙獙璇佸師鍨嬪唴鐘舵€侀€昏緫锛堜笉鏄悗绔仈璋冦€佷笉鏄?QA 楠屾敹銆佷笉鏄?Human 涓氬姟楠屾敹锛夈€?/p></div></div>';
+    var content = head({crumbs:'杩愯涓績 / 鍘熷瀷鑷',eyebrow:'PROTOTYPE SELFTEST',title:'RUN 鍘熷瀷鑷',desc:'楠岃瘉 P3 8 鎬併€丷UN-R1~R5 瀹氱偣杩斿伐锛堟棤 PARTIAL 鐘舵€併€乬race鈫扴P3鈫扷NCERTAIN銆丒vent 鏃?Lease銆丷eviewTask CANCELLED銆丄ction 鏀舵暃锛変笌鏃㈡湁闂搁棬/娲惧彂/杈撳嚭绛?24 椤瑰師鍨嬮€昏緫銆?,actions:'<button class="btn btn--secondary" data-action="nav" data-view="run-monitor">杩斿洖杩愯鐩戞帶</button>'})+
+      summary + '<div class="panel"><div class="table-wrap"><table class="data selftest"><thead><tr><th>#</th><th>妫€鏌ラ」</th><th>缁撴灉</th><th>閿欒</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'+
+      '<div class="note-strip">澶嶇幇锛氱洿鎺ユ墦寮€鏈枃浠跺苟鍦?URL 杩藉姞 <code>?selftest=1</code>銆傜湡瀹炵幆澧冮渶 E1锝濫3 楠岃瘉锛屾湰鑷涓嶄綔涓洪獙鏀惰瘉鎹€?/div>'+
+      '<div id="selftest-summary" style="display:none">SELFTEST_RESULT '+pass+'/'+checks.length+'</div>';
+    document.title='EAAGP RUN 鍘熷瀷鑷 路 '+pass+'/'+checks.length+' PASS';
+    return content;
+  }
+
+  /* =========================================================
+     娓叉煋璋冨害 / 浜嬩欢
+     ========================================================= */
+  function applyScenario(){
+    var s=state.scenario;
+    if(s==='unknown') state.detailTab='overview';
+  }
+  function render(){
+    applyScenario();
+    var view=state.view;
+    var html='';
+    if(view==='run-monitor') html=renderRunMonitor();
+    else if(view==='run-detail') html=renderRunDetail();
+    else if(view==='review-queue') html=renderReviewQueue();
+    else if(view==='review-detail') html=renderReviewDetail();
+    else if(view==='terminations') html=renderTerminations();
+    else if(view==='termination-detail') html=renderTerminationDetail();
+    else if(view==='leases') html=renderLeases();
+    else if(view==='lease-detail') html=renderLeaseDetail();
+    else if(view==='selftest') html=renderSelftest();
+    document.getElementById('viewContent').innerHTML=html;
+    document.getElementById('modalRoot').innerHTML=renderModal();
+    updateNav();
+    updateDemo();
+    var badge=document.getElementById('selftest-summary');
+    if(badge){ document.body.setAttribute('data-selftest',badge.textContent); }
+  }
+  function updateNav(){
+    var map={ 'run-monitor':'run-monitor','run-detail':'run-monitor','review-queue':'review-queue','review-detail':'review-queue','terminations':'terminations','termination-detail':'terminations','leases':'leases','lease-detail':'leases','selftest':'' };
+    var active=map[state.view];
+    var btns=document.querySelectorAll('.workspace-nav nav button');
+    for(var i=0;i<btns.length;i++){
+      btns[i].classList.toggle('is-active',btns[i].getAttribute('data-view')===active);
+    }
+    var idEl=document.querySelector('.identity b');
+    if(idEl) idEl.textContent=ROLE_LABEL[state.role]||state.role;
+  }
+  function updateDemo(){
+    var sc=document.getElementById('demoScenarios');
+    if(sc){
+      var html='';
+      for(var i=0;i<SCENARIOS.length;i++){
+        html+='<button class="'+(state.scenario===SCENARIOS[i][0]?'is-on':'')+'" data-action="scenario" data-id="'+SCENARIOS[i][0]+'">'+SCENARIOS[i][1]+'</button>';
+      }
+      sc.innerHTML=html;
+    }
+    var sh=document.getElementById('demoShots');
+    if(sh){
+      var h='';
+      for(var j=0;j<SHOTS.length;j++){
+        h+='<button data-action="shot" data-id="'+SHOTS[j][0]+'">'+SHOTS[j][1]+'</button>';
+      }
+      sh.innerHTML=h;
+    }
+    var role=document.getElementById('demoRole');
+    if(role) role.value=state.role;
+    document.getElementById('demoPanel').classList.toggle('is-open',state.demoOpen);
+  }
+  var toastTimer=null;
+  function toast(msg,kind){
+    var t=document.getElementById('toast');
+    document.getElementById('toastText').textContent=msg;
+    t.classList.add('is-show');
+    if(toastTimer) clearTimeout(toastTimer);
+    toastTimer=setTimeout(function(){ t.classList.remove('is-show'); }, 4200);
+  }
+  function goShot(name){
+    var m=SHOT_MAP[name];
+    if(!m) return;
+    if(m.view) state.view=m.view;
+    if(m.tab) state.tab=m.tab; else if(m.view==='run-monitor') state.tab='running';
+    if(m.runId) state.runId=m.runId;
+    if(m.reviewId) state.reviewId=m.reviewId;
+    if(m.termId) state.termId=m.termId;
+    if(m.leaseId) state.leaseId=m.leaseId;
+    if(m.scenario) state.scenario=m.scenario; else state.scenario='normal';
+    state.modal=m.modal||null;
+    state.detailTab=m.detailTab||'overview';
+    render();
+  }
+
+  /* ---------- 浜嬩欢濮旀墭 ---------- */
+  document.addEventListener('click', function(ev){
+    var el=ev.target.closest('[data-action]');
+    if(!el) return;
+    var action=el.getAttribute('data-action');
+    var id=el.getAttribute('data-id');
+    if(action==='nav'){ state.view=el.getAttribute('data-view'); state.scenario='normal'; state.modal=null; if(state.view==='run-monitor') state.tab='running'; if(state.view==='review-queue') state.tab='pending'; if(state.view==='terminations') state.tab='all'; render(); return; }
+    if(action==='tab'){ state.tab=id; state.scenario='normal'; render(); return; }
+    if(action==='detail-tab'){ state.detailTab=id; render(); return; }
+    if(action==='open-run'){ state.backView=state.view; state.view='run-detail'; state.runId=id||state.runId; state.scenario='normal'; state.detailTab='overview'; render(); return; }
+    if(action==='open-review'){ state.backView=state.view; state.view='review-detail'; state.reviewId=id||state.reviewId; state.scenario='normal'; render(); return; }
+    if(action==='open-term'){ state.view='termination-detail'; state.termId=id||state.termId; state.scenario='normal'; render(); return; }
+    if(action==='open-lease'){ state.view='lease-detail'; state.leaseId=id||state.leaseId; state.scenario='normal'; render(); return; }
+    if(action==='open-terminate'){
+      state.runId=id||state.runId;
+      var r=getRun(state.runId);
+      state.term={reason:'',ref:r.sourceId};
+      state.modal='terminate'; render(); return;
+    }
+    if(action==='auto-link'){ toast('宸叉墦寮€ AUTO 璋冨害闃熷垪锛堝師鍨嬩笉浜х敓鐪熷疄璺宠浆锛夛細鎺掗槦/鍙栨秷銆侀噸璇曘€佹淇￠噸鏀惧潎鍦?AUTO锛汻UN 鍙灞曠ず銆?); return; }
+    if(action==='open-compensation'){ state.modal='compensation'; render(); return; }
+    if(action==='close-modal'||action==='overlay-close'){ state.modal=null; render(); return; }
+    if(action==='demo-close'){ state.demoOpen=false; render(); return; }
+    if(action==='demo-open'){ state.demoOpen=true; render(); return; }
+    if(action==='scenario'){ state.scenario=id==='normal'?'normal':id; render(); return; }
+    if(action==='shot'){ goShot(id); return; }
+    if(action==='role'){ state.role=id; render(); return; }
+    if(action==='selftest'){ window.location.search='?selftest=1&panel=0'; return; }
+    if(action==='reset'){ state.scenario='normal'; state.role='ops'; state.modal=null; goShot('run-monitor'); toast('婕旂ず鐘舵€佸凡閲嶇疆'); return; }
+    if(action==='reload'){ render(); toast('宸插埛鏂帮紙鍘熷瀷鏁版嵁锛屾湭鎺ュ悗绔級'); return; }
+    if(action==='external'){ toast('璇ュ叆鍙ｇ敱鏃㈡湁鎺у埗鍙伴〉闈㈡壙鎺ワ紝涓嶅湪 RUN 璁捐鑼冨洿'); return; }
+    if(action==='toast-close'){ document.getElementById('toast').classList.remove('is-show'); return; }
+    if(action==='download-evidence'){ toast('涓嬭浇璇佹嵁闇€ run.evidence.read + 瀹¤鎺堟潈锛堝師鍨嬩笉浜х敓鐪熷疄瀵煎嚭锛?); return; }
+
+    if(action==='confirm-terminate'){
+      var r2=getRun(state.runId);
+      if(!terminateConfirmEnabled(state.term)) return;
+      var existing=null;
+      for(var i=0;i<TERMINATIONS.length;i++){ if(TERMINATIONS[i].runId===r2.id && ['TERMINATING','TERMINATION_REQUESTED','TERMINATED','TERMINATED_UNCERTAIN'].indexOf(TERMINATIONS[i].status)>=0) existing=TERMINATIONS[i]; }
+      if(existing){ state.modal=null; toast('骞傜瓑鍛戒腑锛氳繑鍥炴棦鏈夌粓姝㈣褰?'+existing.id+'锛堟湭閲嶅缁堟锛?); state.view='termination-detail'; state.termId=existing.id; render(); return; }
+      var ap=actualSafePoint(r2);
+      var newId='term.'+String(TERMINATIONS.length+1).padStart(4,'0');
+      var nt={id:newId,runId:r2.id,status:'TERMINATING',trigger:'manual:鐜嬪伐',reason:state.term.reason,reasonRef:state.term.ref||null,safePoint:ap.level,requestedAt:'09:21:30',deadline:'09:21:40',evidenceDeadline:'09:22:00',safePointAt:null,terminatedAt:null,partial:null,effects:[],evidence:'pending',epoch:(r2.lease?43:42),autoEscalated:false};
+      TERMINATIONS.unshift(nt);
+      r2.status='TERMINATING'; r2.terminationId=newId; r2.step='绛夊緟瀹夊叏鐐癸紙褰撳墠璋冪敤缁撴潫锛?; r2.duration='2m40s';
+      state.modal=null; state.detailTab='overview'; state.view='run-detail';
+      toast('宸茶姹傜粓姝紙'+newId+'锛夛細瀹為檯瀹夊叏鐐?'+ap.level+'锛涘凡璇锋眰缁堟 鈮?宸茬粓姝?);
+      render(); return;
+    }
+    if(action==='review-decide'){
+      var rev=getReview(state.reviewId);
+      if(rev.status!=='PENDING'){ state.scenario='conflict'; state.modal=null; toast('409 鍐茬獊锛氳澶嶆牳浠诲姟宸茶浠栦汉澶勭悊'); render(); return; }
+      if(state.role!=='reviewer'){ toast('403锛氫粎澶嶆牳浜哄彲鍐崇瓥锛坮eviewPolicy.reviewerRole锛?); return; }
+      decideReview(rev,id);
+      var run5=getRun(rev.runId);
+      if(run5){
+        if(id==='APPROVED'){ run5.status='RUNNING'; run5.step='澶嶆牳閫氳繃锛岀粨鏋滄寜 payloadHash 鎶曢€?; }
+        else if(id==='TO_SESSION'){ run5.status='TERMINATED'; run5.reviewDecision='REVIEW_REJECTED'; run5.step='宸茶浆浼氳瘽寰呭姙锛堟姇閫?DSH D05锛夛紱缁撴灉鏈姇閫?; }
+        else { run5.status='TERMINATED'; run5.reviewDecision='REVIEW_REJECTED'; run5.step='澶嶆牳椹冲洖 鈫?TERMINATED锛圧EVIEW_REJECTED锛?; }
+      }
+      $toastDone(rev,id); return;
+    }
+    if(action==='confirm-compensation'){
+      var reason=document.getElementById('compReason');
+      if(!reason||!reason.value.trim()){ toast('璇峰～鍐欏喅绛栧師鍥狅紙蹇呭～锛?); return; }
+      state.modal=null; toast('琛ュ伩鍐崇瓥宸叉彁浜わ紙鍘熷瀷锛夛細灏嗗啓鍏ュ璁★紱琛ュ伩澶辫触鎸夌瓥鐣ヤ笂闄愰噸璇曞苟杩涙淇★紙褰掑睘 OQ-SEC-07锛?); render(); return;
+    }
+  });
+
+  function $toastDone(rev,id){
+    state.modal=null;
+    toast('澶嶆牳宸叉彁浜わ細'+rev.id+' 鈫?'+ (id==='APPROVED'?'APPROVED锛堟寜 payloadHash 鎶曢€掞級':(id==='REJECTED'?'REJECTED锛堟湭鎶曢€掞紝鍙浆浼氳瘽锛?:'TO_SESSION锛堣浆浼氳瘽澶勭悊锛?)));
+    state.view='review-queue'; state.tab='pending'; render();
+  }
+
+  document.addEventListener('change', function(ev){
+    var t=ev.target;
+    if(t.id==='termReason'){ state.term.reason=t.value; syncTerminateControls(); }
+    else if(t.id==='termRef'){ state.term.ref=t.value; }
+    else if(t.id==='demoRole'){ state.role=t.value; state.scenario='normal'; render(); }
+  });
+  document.addEventListener('input', function(ev){
+    var t=ev.target;
+    if(t.id==='termRef'){ state.term.ref=t.value; }
+    else if(t.id==='compReason'){ }
+  });
+  function syncTerminateControls(){
+    var btn=document.getElementById('termConfirm');
+    if(btn) btn.disabled=!terminateConfirmEnabled(state.term);
+  }
+  var ROLE_LABEL={ops:'杩愯杩愮淮',reviewer:'澶嶆牳浜?,auditor:'瀹¤鍛?,denied:'鏃犳潈闄?};
+
+
+  document.getElementById('demoFab').addEventListener('click', function(){ state.demoOpen=!state.demoOpen; updateDemo(); });
+
+  /* ---------- 鍒濆鍖?---------- */
+  (function init(){
+    var q=new URLSearchParams(window.location.search);
+    if(q.get('panel')==='0') document.body.classList.add('no-demo');
+    if(q.get('selftest')==='1'){ state.view='selftest'; state.demoOpen=false; render(); return; }
+    var shot=q.get('shot');
+    if(shot && SHOT_MAP[shot]){
+      var m=SHOT_MAP[shot];
+      state.view=m.view||'run-monitor';
+      state.tab=m.tab|| (m.view==='run-monitor'?'running':state.tab);
+      if(m.runId) state.runId=m.runId;
+      if(m.reviewId) state.reviewId=m.reviewId;
+      if(m.termId) state.termId=m.termId;
+      if(m.leaseId) state.leaseId=m.leaseId;
+      state.scenario=m.scenario||'normal';
+      state.modal=m.modal||null;
+      state.detailTab=m.detailTab||'overview';
+      if(m.modal==='terminate'){
+        var r=getRun(state.runId);
+        state.term={reason:'',ref:r.sourceId};
+      }
+    } else if(shot==='run-detail-review'){ state.view='run-detail'; state.runId='run.evt.0091'; }
+    var qtab=q.get('tab'); if(qtab){ state.tab=qtab; }
+    if(q.get('scenario')) state.scenario=q.get('scenario');
+    if(q.get('role')) state.role=q.get('role');
+    if(q.get('demo')==='1') state.demoOpen=true;
+    render();
+  })();
+
+  /* 鏆撮湶鍙鑷缁撴灉锛屼究浜?dump-dom 鍙栬瘉 */
+  window.__EAAGP_RUN_PD__ = {
+    version:'prototype-1.0.0',
+    runs:RUNS.length,
+    selftest:function(){ var c=selftestChecks(); var p=0; for(var i=0;i<c.length;i++){ if(c[i].pass) p++; } return {pass:p,total:c.length,checks:c}; }
+  };
+})();
+</script>
+
+
+</body></html>

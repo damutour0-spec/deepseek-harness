@@ -1,0 +1,12 @@
+﻿[project]
+name = "mcp-connector-github"
+version = "0.1.0"
+description = "GitHub MCP 工具连接器（只读优先 + 写操作审批）"
+requires-python = ">=3.10"
+dependencies = [
+  "mcp>=1.0.0,<2.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DSH 客户端 · 企业 Agent（原型）</title>
+<style>
+  :root{
+    --ink:#1b1d21; --muted:#6b7280; --subtle:#9aa1aa; --line:#e3e6e8; --paper:#fff; --canvas:#f4f5f6;
+    --rail:#12151a; --rail-2:#1b2027; --accent:#0f766e; --accent-soft:#e6f2f0;
+    --green:#047857; --green-bg:#d9f2e5; --amber:#b45309; --amber-bg:#fdf0d2; --red:#b91c1c; --red-bg:#fde4e4; --blue:#1d4ed8; --blue-bg:#e3ebfd;
+    --mono:"JetBrains Mono",Consolas,"Microsoft YaHei",monospace;
+    --sans:Inter,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{font:13px/1.5 var(--sans);background:#dfe3e6;color:var(--ink);padding:14px;min-width:1100px}
+  .window{height:calc(100vh - 28px);background:var(--canvas);border:1px solid #c3c9ce;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(18,21,26,.18)}
+  .titlebar{height:44px;flex:0 0 44px;background:#f7f8f9;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 14px}
+  .traffic{display:flex;gap:5px}
+  .traffic i{width:9px;height:9px;border-radius:50%;background:#d1d5d9;display:block}
+  .traffic i:nth-child(1){background:#f2b8b5}.traffic i:nth-child(2){background:#f5d48a}.traffic i:nth-child(3){background:#a8d5b5}
+  .app-name{font-weight:650;font-size:12px;letter-spacing:.02em}
+  .app-name small{display:block;font:8px var(--mono);color:var(--subtle);letter-spacing:.1em}
+  .workspace{font-size:10px;color:var(--muted);border-left:1px solid var(--line);padding-left:12px}
+  .resource-badge{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;color:#0d5f59;background:var(--accent-soft);border:1px solid #b9dcd6;border-radius:10px;padding:2px 8px}
+  .resource-badge.warn{color:#92400e;background:#fffbeb;border-color:#ecd39a}
+  .spacer{flex:1}
+  .user{font-size:10.5px;color:#3d4550}
+  .user small{display:block;color:var(--subtle);font-size:9px}
+  .body{flex:1;min-height:0;display:flex}
+  .rail{width:224px;flex:0 0 224px;background:var(--rail);color:#cfd4da;display:flex;flex-direction:column;padding:12px 10px}
+  .new-chat{height:34px;border:1px solid #2e3640;border-radius:4px;background:#1a1f26;color:#e8ebee;font-size:11px;display:flex;align-items:center;gap:7px;padding:0 10px}
+  .rail-section{margin:16px 8px 6px;font:9px var(--mono);letter-spacing:.11em;color:#7f8792}
+  .rail-item{border:0;background:transparent;color:#b9c0c8;height:32px;border-radius:4px;padding:0 9px;display:flex;align-items:center;gap:8px;text-align:left;font-size:11.5px}
+  .rail-item:hover{background:#1c222a;color:#fff}
+  .rail-item.active{background:#232b34;color:#fff;box-shadow:inset 2px 0 0 #5eead4}
+  .rail-item .dot{margin-left:auto;width:5px;height:5px;border-radius:50%;background:#5eead4}
+  .rail-session{font-size:10.5px;color:#8f97a2;padding:6px 9px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rail-session:hover{background:#1c222a;color:#d5dae0}
+  .rail-bottom{margin-top:auto;border-top:1px solid #262e37;padding:10px 8px 2px;color:#7f8792;font-size:10px;display:flex;flex-direction:column;gap:7px}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--canvas)}
+  .main-head{height:58px;flex:0 0 58px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 20px;gap:12px}
+  .main-head h1{font-size:14px;font-weight:650;margin:0}
+  .main-head p{margin:2px 0 0;color:var(--muted);font-size:10px}
+  .content{flex:1;min-height:0;overflow:auto;padding:18px 20px}
+  .btn{height:31px;padding:0 12px;border-radius:4px;border:1px solid var(--line);background:#fff;font-size:11px;color:#333b45;display:inline-flex;align-items:center;gap:6px}
+  .btn:hover{background:#f5f6f7}
+  .btn-primary{background:#12151a;border-color:#12151a;color:#fff}
+  .btn-primary:hover{background:#272c34}
+  .btn-sm{height:27px;padding:0 9px;font-size:10px}
+  .btn-danger{color:#991b1b;border-color:#e6b5b5;background:#fff}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;border-radius:10px;padding:1px 7px;border:1px solid transparent;white-space:nowrap}
+  .pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+  .p-green{background:var(--green-bg);color:var(--green);border-color:#a7dfc5}
+  .p-amber{background:var(--amber-bg);color:var(--amber);border-color:#ecd39a}
+  .p-red{background:var(--red-bg);color:var(--red);border-color:#eeb7b7}
+  .p-blue{background:var(--blue-bg);color:var(--blue);border-color:#b9caf5}
+  .p-gray{background:#eef0f1;color:#4b5563;border-color:#d7dbdf}
+  .badge{display:inline-block;padding:1px 6px;background:#f1f3f3;border:1px solid var(--line);color:#556;font-size:9px;border-radius:2px}
+  .mono{font-family:var(--mono);font-size:.92em}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .agent-card{background:#fff;border:1px solid var(--line);border-radius:5px;padding:13px;display:flex;flex-direction:column;gap:7px;min-height:168px}
+  .agent-card h3{font-size:13px;margin:0}
+  .agent-card p{color:var(--muted);font-size:10px;line-height:1.55;flex:1;margin:0}
+  .agent-card .meta{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:9px;color:var(--muted)}
+  .agent-card .foot{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #eef0f1;padding-top:8px;font-size:9.5px;color:var(--subtle)}
+  .banner{display:flex;gap:8px;padding:9px 11px;border:1px solid;border-radius:4px;font-size:10.5px;margin-bottom:12px;line-height:1.6}
+  .b-warn{background:#fffbeb;border-color:#ecd39a;color:#92400e}
+  .b-danger{background:#fef2f2;border-color:#f0c2c2;color:#991b1b}
+  .b-info{background:#eff6ff;border-color:#c7d7f8;color:#1e40af}
+  .b-ok{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+  .summary{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:5px;background:#fff;margin-bottom:12px}
+  .summary > div{padding:9px 12px;border-right:1px solid var(--line)}
+  .summary > div:last-child{border-right:0}
+  .summary span{font-size:9px;color:var(--subtle);display:block}
+  .summary b{font:600 16px var(--mono);display:block;margin-top:2px}
+  .load-table{background:#fff;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+  .load-row{display:grid;grid-template-columns:106px minmax(0,1fr) 50px 150px 74px;gap:8px;align-items:center;padding:8px 11px;border-bottom:1px solid #eef0f1;font-size:10px}
+  .load-row:last-child{border-bottom:0}
+  .load-row.failed{background:#fef7f7}
+  .load-row .type{font:9px var(--mono);color:var(--subtle);text-transform:uppercase}
+  .load-row .name b{display:block;font-size:10.5px}
+  .load-row .name small{color:var(--subtle);font-size:9px}
+  .load-row .reason{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8a5a12}
+  .status{text-align:right}
+  .spinner{width:12px;height:12px;border:2px solid #cbd5d3;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;display:inline-block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .gate{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-top:1px solid var(--line);background:#fcfcfc;font-size:10px}
+  .gate.ok{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+  .gate.warn{background:#fffbeb;border-color:#ecd39a;color:#92400e}
+  .chat{background:#fff;border:1px solid var(--line);border-radius:5px;min-height:360px;display:flex;flex-direction:column}
+  .chat-head{padding:10px 13px;border-bottom:1px solid var(--line);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .chat-log{flex:1;padding:13px;display:flex;flex-direction:column;gap:9px;overflow:auto}
+  .msg{max-width:76%;padding:8px 10px;border:1px solid var(--line);background:#fbfcfc;border-radius:5px;font-size:11px;line-height:1.65}
+  .msg.user{align-self:flex-end;background:#eaf2f0;border-color:#cfe0dc}
+  .msg .who{display:block;font:8.5px var(--mono);color:var(--subtle);margin-bottom:3px}
+  .composer{border-top:1px solid var(--line);padding:9px;display:flex;gap:7px;background:#fcfcfc}
+  .composer input{flex:1;height:32px;border:1px solid var(--line);border-radius:4px;padding:0 9px;font-size:11px}
+  .toolbox{background:#fff;border:1px solid var(--line);border-radius:5px;margin-top:12px}
+  .toolbox h4{margin:0;padding:9px 12px;border-bottom:1px solid var(--line);font-size:10.5px}
+  .tool-row{display:grid;grid-template-columns:86px 1fr 110px;gap:8px;padding:7px 12px;border-bottom:1px solid #eef0f1;font-size:9.5px}
+  .tool-row:last-child{border-bottom:0}
+  .empty{border:1px dashed #c9cdd2;background:#fcfcfc;padding:36px 20px;text-align:center;color:var(--muted);border-radius:5px}
+  .empty h3{font-size:13px;color:var(--ink);margin:0 0 5px}
+  .empty p{font-size:10.5px;line-height:1.6;max-width:480px;margin:0 auto 12px}
+  .deny{background:#fff;border:1px solid var(--line);border-radius:5px;padding:32px 30px;max-width:700px;margin:24px auto}
+  .deny .code{font:9.5px var(--mono);color:var(--red);letter-spacing:.05em}
+  .deny h2{font-size:17px;margin:8px 0 6px}
+  .deny p{color:var(--muted);font-size:11px;line-height:1.7}
+  .reqid{margin-top:10px;font:9px var(--mono);color:var(--subtle)}
+  .footer{color:var(--subtle);font-size:9px;margin-top:12px;line-height:1.6}
+  .demo{display:none;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#12151a;color:#fff;border-radius:4px;padding:7px 10px;font-size:10px;gap:8px;align-items:center;z-index:9}
+  .demo button{background:#1f2630;border:1px solid #3a4451;color:#dfe5ea;height:23px;padding:0 8px;font-size:9px;border-radius:3px}
+  body.show-demo .demo{display:flex}
+  .selftest{background:#fff;border:1px solid var(--line);border-radius:5px;padding:0}
+  .selftest table{width:100%;border-collapse:collapse;font-size:10.5px}
+  .selftest th,.selftest td{text-align:left;padding:8px 11px;border-bottom:1px solid #eef0f1}
+  .selftest th{font-size:9px;color:var(--subtle);background:#fafbfa}
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar">
+    <div class="traffic"><i></i><i></i><i></i></div>
+    <div class="app-name">DeepSeek Harness<small>ENTERPRISE · DSH CLIENT</small></div>
+    <div class="workspace">企业版 · tenant_qms</div>
+    <span class="resource-badge" id="resourceBadge">已注册资源 dsh_qms_01</span>
+    <div class="spacer"></div>
+    <div class="user">生产部 · 王敏<small>SSO 身份 · 组织岗位：经营分析岗</small></div>
+    <button class="btn btn-sm" id="demoToggle" type="button">演示</button>
+  </div>
+  <div class="body">
+    <aside class="rail">
+      <button class="new-chat" type="button" data-act="new">＋ 新建会话</button>
+      <div class="rail-section">最近会话</div>
+      <div class="rail-session">质量异常分析 · 10:52</div>
+      <div class="rail-session">经营日报 · 昨天</div>
+      <div class="rail-section">企业能力</div>
+      <button class="rail-item active" type="button" data-act="view" data-view="market">企业 Agent 市场<span class="dot"></span></button>
+      <button class="rail-item" type="button" data-act="view" data-view="agents">我的岗位</button>
+      <button class="rail-item" type="button" data-act="view" data-view="automation">自动化</button>
+      <div class="rail-section">本地</div>
+      <div class="rail-session">插件与工具</div>
+      <div class="rail-session">设置</div>
+      <div class="rail-bottom"><span>企业 Agent 由 EAAGP 治理</span><span>上架/审批在管理后台</span></div>
+    </aside>
+    <main class="main">
+      <div class="main-head" id="mainHead"></div>
+      <div class="content" id="content"></div>
+    </main>
+  </div>
+</div>
+<div class="demo" id="demoBar">
+  <span>DSH 演示</span>
+  <button type="button" data-act="demo" data-step="1">1 选择 Agent</button>
+  <button type="button" data-act="demo" data-step="2">2 装载失败</button>
+  <button type="button" data-act="demo" data-step="3">3 重试 Ready</button>
+  <button type="button" data-act="demo" data-step="4">4 会话/终止</button>
+</div>
+<script>
+'use strict';
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const short = (d, n) => { const s = String(d || ''); return s.length > (n || 26) ? s.slice(0, n || 26) + '…' + s.slice(-6) : s; };
+const fakeDigest = (seed) => { let h = 2166136261 >>> 0; for (let i = 0; i < String(seed).length; i++) { h ^= String(seed).charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } let out = ''; for (let i = 0; i < 8; i++) { h = Math.imul(h ^ (h >>> 13), 16777619) >>> 0; out += (h >>> 0).toString(16).padStart(8, '0'); } return 'sha256:' + out; };
+const DIG = { rel: fakeDigest('rel_001'), manifest: fakeDigest('session_manifest_1') };
+const AGENTS = [
+  { id: 'lst_001', title: '经营分析专家', edition: 'v1.2', domain: '经营分析', summary: '基于经营指标与财务数据做经营/销售/成本分析，输出结论与证据。', risk: 'MEDIUM', revision: 'lrev_002', scope: 'FIN-READ', granted: true },
+  { id: 'lst_002', title: '设备巡检助手', edition: 'v2.0', domain: '设备管理', summary: '按巡检计划生成点检任务与异常工单建议。', risk: 'LOW', revision: 'lrev_011', scope: 'EAM-READ', granted: false },
+  { id: 'lst_003', title: '供应商风险日报', edition: 'v1.0', domain: '供应链', summary: '汇总供应商交付、质量与合规风险，生成每日简报。', risk: 'MEDIUM', revision: 'lrev_021', scope: 'SRM-READ', granted: false },
+  { id: 'lst_004', title: '合同条款审查', edition: 'v1.1', domain: '法务', summary: '辅助审查采购合同关键条款并提示风险。', risk: 'HIGH', revision: 'lrev_031', scope: 'CLM-READ', granted: false },
+  { id: 'lst_005', title: '工艺参数优化建议', edition: 'v0.9', domain: '工艺', summary: '基于历史批次给出工艺参数调整建议（只读建议）。', risk: 'HIGH', revision: 'lrev_041', scope: 'MES-READ', granted: false },
+];
+let S = {
+  view: 'market', registered: true, ready: false, terminated: false, started: false,
+  items: [], messages: [], toolLog: [], note: '', sessionId: 'ses_8f3c2a', lease: 'lease_9f2a',
+  selected: AGENTS[0], selftest: null,
+};
+function items(initial) {
+  const base = [
+    { type: 'RoleDefinition', name: '经营分析专家 v1.2', mode: 'CONFIG', ver: 'v1.2 · lrev_002', mandatory: true },
+    { type: 'Skill', name: '经营分析框架', mode: 'ARTIFACT', ver: 'skill.fin 1.4', mandatory: true },
+    { type: 'Tool', name: 'ERP 查询', mode: 'GATEWAY', ver: 'erp_query / schema sha256:…', mandatory: true },
+    { type: 'Tool', name: '本地 Excel 处理', mode: 'LOCAL', ver: 'local_excel / executor 3.0', mandatory: true },
+    { type: 'Knowledge Base', name: '经营指标知识库', mode: 'CONNECTOR', ver: 'kb_fin_001', mandatory: false },
+    { type: 'Policy', name: 'Grant grant_001', mode: 'CONFIG', ver: 'policy_v3', mandatory: true },
+    { type: 'Model', name: '企业模型 profile', mode: 'REFERENCE', ver: 'model.enterprise.l3', mandatory: true },
+    { type: 'Memory', name: '用户允许的历史上下文', mode: 'REFERENCE', ver: 'scope 7d', mandatory: false },
+    { type: 'Runtime Config', name: '默认运行参数', mode: 'CONFIG', ver: '120s / 并发 2', mandatory: true },
+  ];
+  return base.map((x) => Object.assign({}, x, { status: initial ? 'LOADING' : 'LOADED', reason: '' }));
+}
+function mandatoryOk() { return S.items.every((x) => !x.mandatory || x.status === 'LOADED' || x.status === 'APPLIED'); }
+function pill(status) {
+  const map = { LOADED: 'p-green', APPLIED: 'p-green', LOADING: 'p-blue', FAILED: 'p-red' };
+  return '<span class="pill ' + (map[status] || 'p-gray') + '">' + esc(status) + '</span>';
+}
+function risk(r) { return r === 'HIGH' ? '<span class="pill p-red">风险高</span>' : r === 'MEDIUM' ? '<span class="pill p-amber">风险中</span>' : '<span class="pill p-green">风险低</span>'; }
+function head(title, sub, actions) {
+  $('#mainHead').innerHTML = '<div><h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p></div><div>' + (actions || '') + '</div>';
+}
+function setView(v) { S.view = v; render(); $('#content').scrollTop = 0; }
+function start(agent) {
+  S.selected = agent || S.selected; S.started = true; S.ready = false; S.terminated = false;
+  S.items = items(true); S.messages = []; S.toolLog = []; S.note = '正在解析版本与依赖、装载资源…';
+  S.view = 'loading'; render();
+  setTimeout(() => { if (!S) return; snapshot(); render(); }, 800);
+}
+function snapshot() {
+  S.items = items(false);
+  const local = S.items.find((x) => x.name.indexOf('本地 Excel') >= 0);
+  local.status = 'FAILED'; local.reason = 'MKT_TOOL_EXECUTOR_UNAVAILABLE · 本地执行器未就绪';
+  S.ready = false;
+  S.note = '强制项未完成：本地 Excel 处理（LOCAL）失败，会话不能 Ready。';
+}
+function retry() {
+  const f = S.items.find((x) => x.status === 'FAILED'); if (!f) { render(); return; }
+  f.status = 'LOADING'; render();
+  setTimeout(() => {
+    f.status = 'LOADED'; S.ready = mandatoryOk();
+    S.note = S.ready ? '全部强制资源就绪；已生成签名 Ready 证据（演示），EAAGP 校验后激活 Lease。' : '仍有强制项未就绪。';
+    render();
+  }, 600);
+}
+function enter() {
+  if (!mandatoryOk()) return;
+  S.ready = true; S.view = 'session';
+  S.messages = [{ who: 'agent', text: '我是经营分析专家 v1.2。当前会话固定 release ' + short(DIG.rel, 18) + '，数据范围 FIN-READ。你可以让我做经营/销售/成本分析。' }];
+  S.toolLog = [{ tool: 'ERP 查询', mode: 'GATEWAY', status: 'READY' }, { tool: '本地 Excel 处理', mode: 'LOCAL', status: 'ToolGrant ISSUED' }];
+  render();
+}
+function send() {
+  const i = $('#chatInput'); const t = i ? i.value.trim() : ''; if (!t) return;
+  S.messages.push({ who: 'user', text: t });
+  S.messages.push({ who: 'agent', text: '（原型演示）已接收「' + t + '」。调用：ERP 查询（Gateway）+ 本地 Excel（LOCAL，ToolGrant 有效），结果写入 TaskRun 证据。' });
+  S.toolLog.push({ tool: '本地 Excel 处理', mode: 'LOCAL', status: 'SUCCESS · 证据已回传' });
+  render();
+}
+function terminate() {
+  S.terminated = true; S.ready = false;
+  S.messages.push({ who: 'agent', text: '授权已撤销/会话已终止：停止新工具调用，按安全点结束，partial 标记并写入审计；历史证据保留。' });
+  S.toolLog.push({ tool: '会话', mode: 'LEASE', status: 'TERMINATED' });
+  render();
+}
+function render() {
+  const reg = S.registered;
+  $('#resourceBadge').textContent = reg ? '已注册资源 dsh_qms_01' : '未注册资源 · 目录不可见';
+  $('#resourceBadge').className = 'resource-badge' + (reg ? '' : ' warn');
+  if (!reg) { head('企业 Agent 市场', '未注册资源无法访问'); $('#content').innerHTML = gate(); return; }
+  if (S.view === 'market') return renderMarket();
+  if (S.view === 'agents') return renderAgents();
+  if (S.view === 'loading') return renderLoading();
+  if (S.view === 'session') return renderSession();
+  if (S.view === 'automation') { head('自动化', '订阅状态、运行历史、待复核结果（Event 线下一步）'); $('#content').innerHTML = '<div class="empty"><h3>Event 线将在下一步实现</h3><p>Session 链路已可走查；自动化订阅、执行池调度、高风险复核与停用终止的设计已定义，原型待补。</p></div>'; return; }
+  if (S.view === 'selftest') return renderSelftest();
+  renderMarket();
+}
+function gate() {
+  return '<div class="deny"><div class="code">MKT_DSH_RESOURCE_UNREGISTERED · HTTP 403</div><h2>设备未注册或不合规，无法访问企业 Agent 市场</h2><p>企业 Agent 市场只对已注册、合规且属于当前租户的 DSH 资源开放。未注册资源不会返回任何目录条目（不泄露目录）。</p><div class="reqid">resourceId: dsh_unknown · tenant_qms · requestId: req_' + short(fakeDigest('dsh-reg')) + '</div><div style="margin-top:12px"><button class="btn btn-primary" type="button" data-act="register">模拟完成注册（演示）</button></div></div>';
+}
+function renderMarket() {
+  head('企业 Agent 市场', '仅已注册 DSH 资源可见 · 消费视图 · 授权/审批在管理后台', '<button class="btn btn-sm" type="button" data-act="view" data-view="agents">我的岗位</button>');
+  $('#content').innerHTML = '<div class="grid">' + AGENTS.map((a) => '<article class="agent-card"><div style="display:flex;justify-content:space-between;gap:8px"><span class="badge">' + esc(a.domain) + '</span>' + risk(a.risk) + '</div><h3>' + esc(a.title) + ' <span class="mono" style="font-size:10px;color:#9aa1aa">' + esc(a.edition) + '</span></h3><p>' + esc(a.summary) + '</p><div class="meta"><span>固定 <b class="mono">' + esc(a.revision) + '</b></span><span class="badge">' + esc(a.scope) + '</span><span>' + (a.granted ? 'Grant ACTIVE' : '未授权') + '</span></div><div class="foot"><span>' + (a.granted ? '组织岗位：经营分析岗' : '需申请授权') + '</span>' + (a.granted ? '<button class="btn btn-primary btn-sm" type="button" data-act="start" data-id="' + esc(a.id) + '">启动会话</button>' : '<button class="btn btn-sm" type="button" data-act="apply">申请授权</button>') + '</div></article>').join('') + '</div><div class="footer">启动前校验：Grant 固定版本 + 已注册资源 + 池可用性 + 强制资源可装载；任一不满足都不会进入会话。</div>';
+}
+function renderAgents() {
+  head('我的岗位', '授权到组织岗位；固定版本；长期有效（撤销/离岗失效）', '<button class="btn btn-sm" type="button" data-act="view" data-view="market">去市场</button>');
+  $('#content').innerHTML = '<div class="load-table"><div class="load-row" style="background:#fafbfa;font-size:9px;color:#9aa1aa"><span>岗位</span><span>固定版本 / 授权范围</span><span>状态</span><span>组织岗位</span><span>操作</span></div><div class="load-row"><span class="type">AGENT</span><div class="name"><b>经营分析专家 v1.2</b><small>grant_001 · FIN-READ</small></div><span>' + (S.terminated ? '<span class="pill p-red">已终止</span>' : '<span class="pill p-green">ACTIVE</span>') + '</span><span class="tiny">经营分析岗</span><span class="status"><button class="btn btn-primary btn-sm" type="button" data-act="start" data-id="lst_001">启动会话</button></span></div></div><div class="footer">不产生 per-user 安装；启动时按 SessionManifest 装载。</div>';
+}
+function renderLoading() {
+  const mandatory = S.items.filter((x) => x.mandatory);
+  const loaded = mandatory.filter((x) => x.status === 'LOADED' || x.status === 'APPLIED').length;
+  const failed = S.items.filter((x) => x.status === 'FAILED').length;
+  const ok = mandatoryOk();
+  head('正在准备会话 · 经营分析专家 v1.2', 'Grant 固定版本 lrev_002 · SessionManifest ' + short(DIG.manifest, 24) + ' · 不产生 per-user 安装', ok ? '<span class="pill p-green">READY 待进入</span>' : '<span class="pill p-amber">装载中 / 阻断</span>');
+  $('#content').innerHTML = '<div class="summary"><div><span>强制资源</span><b>' + loaded + '/' + mandatory.length + '</b></div><div><span>失败资源</span><b style="color:' + (failed ? '#b91c1c' : '#333') + '">' + failed + '</b></div><div><span>SessionManifest</span><b style="font-size:11px">已签名</b></div><div><span>Lease</span><b style="font-size:11px">待激活</b></div></div>' +
+    '<div class="load-table">' + S.items.map((x) => '<div class="load-row ' + (x.status === 'FAILED' ? 'failed' : '') + '"><span class="type">' + esc(x.type) + '</span><div class="name"><b>' + esc(x.name) + (x.mandatory ? ' *' : '') + '</b><small>' + esc(x.mode) + ' · ' + esc(x.ver) + '</small></div><span class="tiny" style="color:#9aa1aa">' + (x.mandatory ? '强制' : '可选') + '</span><span class="reason tiny" title="' + esc(x.reason || '') + '">' + esc(x.reason || '') + '</span><span class="status">' + (x.status === 'LOADING' ? '<span class="spinner"></span>' : pill(x.status)) + '</span></div>').join('') + '</div>' +
+    '<div class="gate ' + (ok ? 'ok' : 'warn') + '"><span>' + esc(S.note) + '</span><span style="display:flex;gap:7px"><button class="btn btn-sm" type="button" data-act="retry"' + (failed ? '' : ' disabled') + '>重试失败项</button><button class="btn btn-primary btn-sm" type="button" data-act="enter"' + (ok ? '' : ' disabled') + '>生成 Ready 并进入会话</button></span></div>' +
+    '<div class="footer">Tool/Policy/Runtime 缺失必须 fail-closed；本地工具需 ToolGrant + 本地 PEP；Ready 证据校验通过后才激活 Lease。</div>';
+}
+function renderSession() {
+  head('经营分析专家 v1.2', 'Lease ' + (S.terminated ? 'TERMINATED' : 'ACTIVE') + ' · release ' + short(DIG.rel, 18) + ' · 数据范围 FIN-READ', '<button class="btn btn-sm" type="button" data-act="view" data-view="market">返回市场</button> <button class="btn btn-danger btn-sm" type="button" data-act="terminate"' + (S.terminated ? ' disabled' : '') + '>撤销授权并终止（演示）</button>');
+  $('#content').innerHTML = (S.terminated ? '<div class="banner b-danger"><span>⚠</span><span>会话已终止：停止新工具调用；partial 标记；已完成事实与证据保留。</span></div>' : '') +
+    '<div class="chat"><div class="chat-head"><span class="pill ' + (S.terminated ? 'p-red' : 'p-green') + '">' + (S.terminated ? 'TERMINATED' : 'Lease ACTIVE') + '</span><span class="badge">' + esc(S.sessionId) + '</span><span class="badge">' + esc(S.lease) + '</span><span class="badge">release ' + esc(short(DIG.rel, 16)) + '</span><span class="badge">FIN-READ</span></div><div class="chat-log">' + S.messages.map((m) => '<div class="msg ' + (m.who === 'user' ? 'user' : '') + '"><span class="who">' + (m.who === 'user' ? '你' : '经营分析专家') + '</span>' + esc(m.text) + '</div>').join('') + '</div><div class="composer"><input id="chatInput" placeholder="输入任务内容（Enter 发送）" ' + (S.terminated ? 'disabled' : '') + '/><button class="btn btn-primary" type="button" data-act="send"' + (S.terminated ? ' disabled' : '') + '>发送</button></div></div>' +
+    '<div class="toolbox"><h4>工具调用与证据（演示）</h4>' + S.toolLog.map((t) => '<div class="tool-row"><span class="mono">' + esc(t.mode) + '</span><span>' + esc(t.tool) + '</span><span>' + esc(t.status) + '</span></div>').join('') + '</div>' +
+    '<div class="footer">会话内固定 release；切换版本需新授权/新会话；撤销/停用 → 立即终止。</div>';
+}
+function runSelfTest() {
+  const results = [];
+  const ok = (name, cond) => results.push({ name, pass: Boolean(cond) });
+  S.registered = true; S.items = items(true); snapshot();
+  ok('装载：本地工具强制项失败时不可 Ready', mandatoryOk() === false);
+  S.items.find((x) => x.status === 'FAILED').status = 'LOADED';
+  ok('装载：重试后强制项全部就绪', mandatoryOk() === true);
+  enter();
+  ok('Ready：进入会话且 Lease ACTIVE', S.view === 'session' && S.ready === true);
+  terminate();
+  ok('终止：ready=false 且会话已终止', S.terminated === true && S.ready === false);
+  S.selftest = results; S.view = 'selftest'; S.registered = true; render();
+}
+function renderSelftest() {
+  const rs = S.selftest || []; const passed = rs.filter((r) => r.pass).length;
+  head('DSH 原型自检', '仅验证演示状态变化，不是后端/验收证据', '<span class="pill ' + (passed === rs.length ? 'p-green' : 'p-red') + '">' + passed + ' / ' + rs.length + ' 通过</span>');
+  $('#content').innerHTML = '<div class="selftest"><table><thead><tr><th>#</th><th>检查项</th><th>结果</th></tr></thead><tbody>' + rs.map((r, i) => '<tr><td class="mono">' + (i + 1) + '</td><td>' + esc(r.name) + '</td><td>' + (r.pass ? '<span class="pill p-green">PASS</span>' : '<span class="pill p-red">FAIL</span>') + '</td></tr>').join('') + '</tbody></table></div><div class="footer">运行方式：URL 追加 ?selftest=1。</div>';
+}
+function demoStep(n) {
+  S.registered = true;
+  if (n === 1) { S.ready = false; S.started = false; S.terminated = false; S.view = 'market'; }
+  if (n === 2) { S.started = true; S.items = items(true); snapshot(); S.view = 'loading'; }
+  if (n === 3) { S.items = items(false); S.ready = true; S.note = '全部强制资源就绪；已生成签名 Ready 证据（演示），EAAGP 校验后激活 Lease。'; S.view = 'loading'; }
+  if (n === 4) { S.items = items(false); S.ready = true; S.terminated = false; S.view = 'session'; S.messages = [{ who: 'agent', text: '我是经营分析专家 v1.2。当前会话固定 release ' + short(DIG.rel, 18) + '，数据范围 FIN-READ。' }]; S.toolLog = [{ tool: 'ERP 查询', mode: 'GATEWAY', status: 'READY' }, { tool: '本地 Excel 处理', mode: 'LOCAL', status: 'ToolGrant ISSUED' }]; }
+  render();
+}
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-act]'); if (!el) return;
+  const act = el.getAttribute('data-act');
+  if (act === 'view') setView(el.getAttribute('data-view'));
+  if (act === 'start') start(AGENTS.find((a) => a.id === el.getAttribute('data-id')) || AGENTS[0]);
+  if (act === 'retry') retry();
+  if (act === 'enter') enter();
+  if (act === 'send') send();
+  if (act === 'terminate') terminate();
+  if (act === 'register') { S.registered = true; render(); }
+  if (act === 'apply') alert('原型：请在管理后台完成授权（演示）');
+  if (act === 'new') { S.view = 'market'; render(); }
+  if (act === 'demo') demoStep(Number(el.getAttribute('data-step')));
+});
+document.addEventListener('input', (ev) => { if (ev.target.id === 'chatInput') { /* keep */ } });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target && ev.target.id === 'chatInput') send(); });
+(function boot() {
+  const p = new URLSearchParams(location.search);
+  if (p.get('selftest') === '1') { runSelfTest(); return; }
+  const shot = p.get('shot');
+  if (p.get('demo') === '1') document.body.classList.add('show-demo');
+  if (shot === 'dsh-market') setView('market');
+  else if (shot === 'dsh-agents') setView('agents');
+  else if (shot === 'dsh-unregistered') { S.registered = false; setView('market'); }
+  else if (shot === 'dsh-loading') { S.started = true; S.items = items(true); snapshot(); S.view = 'loading'; render(); }
+  else if (shot === 'dsh-ready') { S.items = items(false); S.ready = true; S.note = '全部强制资源就绪；已生成签名 Ready 证据（演示），EAAGP 校验后激活 Lease。'; S.view = 'loading'; render(); }
+  else if (shot === 'dsh-session') { demoStep(4); }
+  else if (shot === 'dsh-terminated') { demoStep(4); terminate(); }
+  else render();
+})();
+</script>
+</body>
+</html>

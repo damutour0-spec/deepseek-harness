@@ -78,8 +78,10 @@ test('OAuth callback contract issues a signed token and consumes browser-bound s
     assert.equal([...harness.states.values()][0].browserNonceHash.includes(nonce), false, 'plaintext nonce must not be persisted');
     const callbackUrl = `/auth/wecom/callback?code=lab-code&state=${encodeURIComponent(state)}`;
     const callback = await app.inject({ method: 'GET', url: callbackUrl, headers: { cookie } });
-    assert.equal(callback.statusCode, 200, callback.body);
-    assert.equal(verifyToken(callback.json().token).sub, 'alice');
+    assert.equal(callback.statusCode, 302, callback.body);
+    const callbackCookies = String(callback.headers['set-cookie']);
+    assert.match(callbackCookies, /mfg_token=/);
+    assert.equal(verifyToken(decodeURIComponent(callbackCookies.match(/mfg_token=([^;]+)/)[1])).sub, 'alice');
     assert.equal(harness.users.get('alice').status, 'active');
     assert.equal(harness.calls.some((call) => call.sql.includes('INSERT INTO user_tenants')), false, 'new SSO users require explicit tenant assignment');
     const replay = await app.inject({ method: 'GET', url: callbackUrl, headers: { cookie } });

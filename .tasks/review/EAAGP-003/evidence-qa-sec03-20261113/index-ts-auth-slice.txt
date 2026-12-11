@@ -1,0 +1,114 @@
+index.ts total lines=151
+----- auth-related lines -----
+14:import { registerAuth } from './auth.js';
+15:import { verifyToken } from './auth.js';
+65:// 人员身份使用短期 Bearer token；节点身份来自已验证的 TLS peer certificate。
+66:const PUBLIC_PREFIXES = ['/healthz', '/admin', '/auth/wecom/login', '/auth/wecom/callback'];
+69:  if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
+70:  const fingerprint = peerCertificateFingerprint(req.raw.socket);
+71:  if (fingerprint) {
+72:    // TC-FLT-02：服务间 mTLS 身份。SERVICE_PRINCIPALS = {"<cert-sha256>":"sec|flt"}；
+73:    // 仅由已验证的 peer certificate 指纹映射，绝不接受请求体/请求头自报。
+76:    const serviceId = servicePrincipals[fingerprint];
+78:      (req as any).auth = { serviceId, serviceTenantId: process.env.SERVICE_TENANT_ID ?? 'default', fingerprint };
+81:    if (req.method === 'POST' && req.url === '/api/v1/nodes') { (req as any).auth = { nodeEnrollment: true, fingerprint }; return; }
+82:    const enrolled = await pool.query('SELECT id,tenant_id FROM node WHERE certificate_fingerprint=$1 AND enrollment_status=$2', [fingerprint, 'enrolled']);
+83:    if (!enrolled.rows[0]) return reply.code(401).send({ error: 'node_certificate_not_enrolled' });
+84:    (req as any).auth = { nodeId: enrolled.rows[0].id, tenantId: enrolled.rows[0].tenant_id, fingerprint };
+87:  const payload = verifyToken((req.headers.authorization ?? '').replace(/^Bearer /, ''));
+88:  if (!payload) return reply.code(401).send({ error: 'unauthorized' });
+96:  (req as any).auth = {
+
+----- L60-200 -----
+60:app.get('/admin', async (_req, reply) => {
+61:  const html = readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
+62:  return reply.type('text/html').send(html);
+63:});
+64:
+65:// 人员身份使用短期 Bearer token；节点身份来自已验证的 TLS peer certificate。
+66:const PUBLIC_PREFIXES = ['/healthz', '/admin', '/auth/wecom/login', '/auth/wecom/callback'];
+67:app.addHook('onRequest', async (req, reply) => {
+68:  if (PUBLIC_PREFIXES.some((p) => req.url.startsWith(p))) return;
+69:  if (process.env.AUTH_DISABLED === 'true') { (req as any).auth = { userId: 'dev', roles: ['admin'] }; return; }
+70:  const fingerprint = peerCertificateFingerprint(req.raw.socket);
+71:  if (fingerprint) {
+72:    // TC-FLT-02：服务间 mTLS 身份。SERVICE_PRINCIPALS = {"<cert-sha256>":"sec|flt"}；
+73:    // 仅由已验证的 peer certificate 指纹映射，绝不接受请求体/请求头自报。
+74:    let servicePrincipals: Record<string, string> = {};
+75:    try { servicePrincipals = JSON.parse(process.env.SERVICE_PRINCIPALS ?? '{}'); } catch { servicePrincipals = {}; }
+76:    const serviceId = servicePrincipals[fingerprint];
+77:    if (serviceId === 'sec' || serviceId === 'flt') {
+78:      (req as any).auth = { serviceId, serviceTenantId: process.env.SERVICE_TENANT_ID ?? 'default', fingerprint };
+79:      return;
+80:    }
+81:    if (req.method === 'POST' && req.url === '/api/v1/nodes') { (req as any).auth = { nodeEnrollment: true, fingerprint }; return; }
+82:    const enrolled = await pool.query('SELECT id,tenant_id FROM node WHERE certificate_fingerprint=$1 AND enrollment_status=$2', [fingerprint, 'enrolled']);
+83:    if (!enrolled.rows[0]) return reply.code(401).send({ error: 'node_certificate_not_enrolled' });
+84:    (req as any).auth = { nodeId: enrolled.rows[0].id, tenantId: enrolled.rows[0].tenant_id, fingerprint };
+85:    return;
+86:  }
+87:  const payload = verifyToken((req.headers.authorization ?? '').replace(/^Bearer /, ''));
+88:  if (!payload) return reply.code(401).send({ error: 'unauthorized' });
+89:  const user = await pool.query('SELECT status FROM users WHERE id=$1', [payload.sub]);
+90:  if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
+91:  const [roles, memberships] = await Promise.all([
+92:    pool.query('SELECT role FROM role_assignment WHERE user_id=$1', [payload.sub]),
+93:    pool.query(`SELECT ut.tenant_id,ut.is_default FROM user_tenants ut
+94:      JOIN tenants t ON t.id=ut.tenant_id WHERE ut.user_id=$1 AND t.status='active'`, [payload.sub]),
+95:  ]);
+96:  (req as any).auth = {
+97:    userId: payload.sub,
+98:    roles: roles.rows.map((row) => row.role),
+99:    tenantIds: memberships.rows.map((row) => row.tenant_id),
+100:    defaultTenantId: memberships.rows.find((row) => row.is_default)?.tenant_id ?? null,
+101:  };
+102:});
+103:
+104:// 模块挂载
+105:registerAssets(app, pool);       // M1-1 资产 CRUD
+106:registerSemantics(app, pool);    // M1-2 语义注册表
+107:registerPresets(app, pool);      // M1-3 岗位档案
+108:registerInstances(app, pool);    // M2-1 实例注册/心跳
+109:registerLedger(app, pool);       // M2-2 运行台账
+110:registerPolicy(app, pool);       // M3-2 RBAC/ABAC 授权
+111:registerAuth(app, pool);         // M3-1 企业微信 SSO
+112:registerSkills(app, pool);       // M1-5 中心技能库
+113:registerEval(app, pool);         // M4-1/2/3 评估 + 门禁
+114:registerDashboard(app, pool);    // M2-3 运行看板聚合
+115:registerAudit(app, pool);        // M3-4 审计导出
+116:registerFlywheel(app, pool);     // M5-1 Skill 沉淀流水线
+117:registerSpaces(app, pool);       // M2-5 团队空间
+118:registerTasks(app, pool);        // M2-4 任务生命周期
+119:registerKnowledge(app, pool);    // 知识库
+120:registerUsage(app, pool);        // 模型用量/成本
+121:registerUsers(app, pool);        // 用户/组织
+122:registerConnectors(app, pool);   // MCP 连接器
+123:registerApprovals(app, pool);    // 移动审批
+124:registerGateway(app, pool);      // 数据网关（脱敏/限流）
+125:registerV1(app, pool);           // v3.1 五层资产模型（/api/v1）
+126:registerAssetProduction(app, pool); // v3.1 草稿、依赖、评估与 Variant 生产契约
+127:registerDomainStudios(app, pool);  // v3.1 Tool/Skill/Ontology/Knowledge/Modeling 专项工作区
+128:registerContextStudio(app, pool);  // v3.1 ContextProvider 组合、权限与注入预览
+129:registerConnectorStudio(app, pool); // v3.1 Connector Studio: metadata sync, health, change proposals
+130:registerSchemaStudio(app, pool);    // v3.1 Schema Studio: import, mapping, validation
+131:registerOntologyStudio(app, pool);  // v3.1 Ontology Studio: object types, relations, term mappings
+132:registerToolStudio(app, pool);      // v3.1 Tool Studio: bindings, fixtures, runtime contract
+133:registerSkillStudio(app, pool);     // v3.1 Skill Studio: triggers, regression, mutex, AI
+134:registerKnowledgeStudio(app, pool); // v3.1 Knowledge Studio: documents, parser, ACL, search
+135:registerFleetV1(app, pool);      // v3.1 Node/实例/任务（/api/v1）
+136:registerEventsV1(app, pool);     // v3.1 统一运行证据（/api/v1）
+137:registerFltToolEvents(app, pool); // TC-FLT-01 工具事件实时上报（/api/v1）
+138:registerLeaseV1(app, pool);      // v3.1 离线授权租约（/api/v1）
+139:registerEvalLevels(app, pool);   // v3.1 L0/L2 评估聚合（/api/v1）
+140:registerSamplesV1(app, pool);    // v3.1 回归样本沉淀（/api/v1）
+141:registerSecResourceRevocation(app, pool); // TC-SEC-02 资源吊销双人复核/R-05 202
+142:registerTaskRunReview(app, pool);    // TC-RUN-03 结果投递闸门 + ReviewHold（H-13 一期）
+143:registerAutomationDispatch(app, pool); // TC-AUTO-01 派发表硬规则/TTL/重试分类/死信
+144:
+145:// Outbox Relay：轮询待发布事件 → NATS（保证写操作与消息一致性）
+146:startOutboxRelay(pool);
+147:
+148:const port = Number(process.env.PORT ?? 3000);
+149:app.listen({ port, host: '0.0.0.0' }).then(() => {
+150:  app.log.info(`governance listening on :${port}`);
+151:});

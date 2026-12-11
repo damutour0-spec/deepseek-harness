@@ -1,0 +1,272 @@
+{
+  "pgPort": 51293,
+  "dataDir": "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-004-v2\\qa\\evidence-auto-g2-s4-20261113\\probe\\pgdata-qa-probe-31524",
+  "g2": {
+    "M0_control": {
+      "pre_flt_state_NOT_INVOKED": "PASS",
+      "tool_state_INVOKED": "PASS",
+      "NEW_row_deepEqual_incl_updated_at": "PASS",
+      "NEW_exactly_two_APPLIED": "PASS",
+      "OLD_some_REJECTED_REGRESSION_to_NOT_INVOKED": "FAIL: The expression evaluated to a falsy value:",
+      "retry_409_DISPATCH_TOOL_INVOKED": "PASS",
+      "observed_audits": [
+        "APPLIED:NOT_INVOKED->INVOKED_RESULT_UNKNOWN",
+        "APPLIED:INVOKED_RESULT_UNKNOWN->INVOKED"
+      ],
+      "observed_tool_state": "INVOKED"
+    },
+    "M1_flt_filter_removed": {
+      "pre_flt_state_NOT_INVOKED": "PASS",
+      "tool_state_INVOKED": "PASS",
+      "NEW_row_deepEqual_incl_updated_at": "PASS",
+      "NEW_exactly_two_APPLIED": "FAIL: Expected values to be strictly deep-equal:",
+      "OLD_some_REJECTED_REGRESSION_to_NOT_INVOKED": "PASS",
+      "retry_409_DISPATCH_TOOL_INVOKED": "PASS",
+      "observed_audits": [
+        "APPLIED:NOT_INVOKED->INVOKED_RESULT_UNKNOWN",
+        "APPLIED:INVOKED_RESULT_UNKNOWN->INVOKED",
+        "REJECTED_REGRESSION:INVOKED->NOT_INVOKED"
+      ],
+      "observed_tool_state": "INVOKED"
+    },
+    "M2_flt_filter_and_auto_guard_removed": {
+      "pre_flt_state_NOT_INVOKED": "PASS",
+      "tool_state_INVOKED": "FAIL: Expected values to be strictly equal:",
+      "NEW_row_deepEqual_incl_updated_at": "FAIL: Expected values to be strictly deep-equal:",
+      "NEW_exactly_two_APPLIED": "FAIL: Expected values to be strictly deep-equal:",
+      "OLD_some_REJECTED_REGRESSION_to_NOT_INVOKED": "FAIL: The expression evaluated to a falsy value:",
+      "retry_409_DISPATCH_TOOL_INVOKED": "FAIL: Expected values to be strictly equal:",
+      "observed_audits": [
+        "APPLIED:NOT_INVOKED->INVOKED_RESULT_UNKNOWN",
+        "APPLIED:INVOKED_RESULT_UNKNOWN->INVOKED",
+        "APPLIED:INVOKED->NOT_INVOKED"
+      ],
+      "observed_tool_state": "NOT_INVOKED"
+    }
+  },
+  "g2_flt_unknown_after_invoked": {
+    "flt_state": "INVOKED_RESULT_UNKNOWN",
+    "tool_state": "INVOKED",
+    "audits": [
+      "APPLIED:NOT_INVOKED->INVOKED_RESULT_UNKNOWN",
+      "APPLIED:INVOKED_RESULT_UNKNOWN->INVOKED",
+      "REJECTED_REGRESSION:INVOKED->INVOKED_RESULT_UNKNOWN"
+    ]
+  },
+  "s4": {
+    "cross_vs_nonexistent_404": {
+      "dispatch": {
+        "crossTenant": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "nonexistent": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "identical": true
+      },
+      "retry": {
+        "crossTenant": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "nonexistent": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "identical": true
+      },
+      "replay": {
+        "crossTenant": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "nonexistent": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "identical": true
+      },
+      "replay(无理由)": {
+        "crossTenant": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "nonexistent": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "identical": true
+      },
+      "tool-state": {
+        "crossTenant": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "nonexistent": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "identical": true
+      },
+      "tool-state(无理由)": {
+        "crossTenant": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "nonexistent": [
+          404,
+          "{\"error\":\"DISPATCH_NOT_FOUND\",\"message\":\"派发记录不存在\"}"
+        ],
+        "identical": true
+      }
+    },
+    "authz_rows_for_nonexistent": 0,
+    "authz_rows_cross": [
+      [
+        "auto.dispatch.dispatch",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "callerTenant": "tenant-a",
+          "actualTenants": [
+            "tenant-b"
+          ]
+        }
+      ],
+      [
+        "auto.dispatch.retry",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "callerTenant": "tenant-a",
+          "actualTenants": [
+            "tenant-b"
+          ]
+        }
+      ],
+      [
+        "auto.dispatch.replay",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "callerTenant": "tenant-a",
+          "actualTenants": [
+            "tenant-b"
+          ]
+        }
+      ],
+      [
+        "auto.dispatch.replay",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "callerTenant": "tenant-a",
+          "actualTenants": [
+            "tenant-b"
+          ]
+        }
+      ],
+      [
+        "auto.dispatch.tool-state",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "callerTenant": "tenant-a",
+          "actualTenants": [
+            "tenant-b"
+          ]
+        }
+      ],
+      [
+        "auto.dispatch.tool-state",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "callerTenant": "tenant-a",
+          "actualTenants": [
+            "tenant-b"
+          ]
+        }
+      ]
+    ],
+    "selector_denied": {
+      "list": [
+        403,
+        "TENANT_ACCESS_DENIED"
+      ],
+      "create": [
+        403,
+        "TENANT_ACCESS_DENIED"
+      ],
+      "ttl-sweep": [
+        403,
+        "TENANT_ACCESS_DENIED"
+      ],
+      "dispatch(按 key + 选择器)": [
+        403,
+        "TENANT_ACCESS_DENIED"
+      ]
+    },
+    "selector_authz_rows": [
+      [
+        "auto.dispatch.list",
+        "automation_dispatch:*",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "requestedTenant": "tenant-b",
+          "memberTenants": [
+            "tenant-a"
+          ]
+        }
+      ],
+      [
+        "auto.dispatch.create",
+        "automation_dispatch:*",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "requestedTenant": "tenant-b",
+          "memberTenants": [
+            "tenant-a"
+          ]
+        }
+      ],
+      [
+        "auto.dispatch.ttl-sweep",
+        "automation_dispatch:*",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "requestedTenant": "tenant-b",
+          "memberTenants": [
+            "tenant-a"
+          ]
+        }
+      ],
+      [
+        "auto.dispatch.dispatch",
+        "automation_dispatch:dk_fe37fb7cd82978c72b052382",
+        {
+          "decision": "DENY",
+          "reason": "TENANT_MISMATCH",
+          "requestedTenant": "tenant-b",
+          "memberTenants": [
+            "tenant-a"
+          ]
+        }
+      ]
+    ],
+    "selector_leak_rows": 0,
+    "body_tenantId_ignored": [
+      200,
+      "tenant-a"
+    ],
+    "admin_without_membership_list": [
+      403,
+      "TENANT_MEMBERSHIP_REQUIRED"
+    ]
+  }
+}

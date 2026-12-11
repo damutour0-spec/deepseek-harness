@@ -1,0 +1,182 @@
+{
+  "run": 7,
+  "mode": "tree",
+  "cmdPid": 54812,
+  "runtimePid": 54460,
+  "treePids": [
+    {
+      "role": "child",
+      "pid": 38184,
+      "ppid": 45832
+    },
+    {
+      "role": "grand",
+      "pid": 57564,
+      "ppid": 38184
+    }
+  ],
+  "before": {
+    "treeAlive": [
+      {
+        "role": "child",
+        "pid": 38184,
+        "alive": true
+      },
+      {
+        "role": "grand",
+        "pid": 57564,
+        "alive": true
+      }
+    ],
+    "runtimeAlive": true
+  },
+  "kill": "�ɹ�: ����ֹ PID 24012 (���� PID 57564 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 56292 (���� PID 38184 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 57564 (���� PID 38184 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 38184 (���� PID 45832 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 46696 (���� PID 53956 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 45832 (���� PID 53956 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 53956 (���� PID 54528 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 54528 (���� PID 54068 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 54068 (���� PID 54460 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 8616 (���� PID 54812 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 54460 (���� PID 54812 �ӽ���)�Ľ��̡�\r\n�ɹ�: ����ֹ PID 54812 (���� PID 50092 �ӽ���)�Ľ��̡�",
+  "after": {
+    "treeAlive": [
+      {
+        "role": "child",
+        "pid": 38184,
+        "alive": false
+      },
+      {
+        "role": "grand",
+        "pid": 57564,
+        "alive": false
+      }
+    ],
+    "runtimeAlive": false,
+    "cmdAlive": false
+  },
+  "orphans": [],
+  "portBefore": true,
+  "portAfter": false,
+  "notes": [],
+  "killTarget": {
+    "label": "taskkill /T /F launcher pid",
+    "target": 54812
+  },
+  "eventTypes": [
+    {
+      "at": 2280,
+      "type": "permission/preset"
+    },
+    {
+      "at": 2280,
+      "type": "sandbox/mode"
+    },
+    {
+      "at": 2281,
+      "type": "approval/policy"
+    },
+    {
+      "at": 2282,
+      "type": "agent/inbox/spliced"
+    },
+    {
+      "at": 2282,
+      "type": "turn/start"
+    },
+    {
+      "at": 2283,
+      "type": "agent/inbox/spliced"
+    },
+    {
+      "at": 2842,
+      "type": "step/start"
+    },
+    {
+      "at": 2842,
+      "type": "system/message"
+    },
+    {
+      "at": 2842,
+      "type": "user/message"
+    },
+    {
+      "at": 2842,
+      "type": "user/message"
+    },
+    {
+      "at": 2842,
+      "type": "user/message"
+    },
+    {
+      "at": 2842,
+      "type": "user/message"
+    },
+    {
+      "at": 2842,
+      "type": "user/message"
+    },
+    {
+      "at": 2842,
+      "type": "request/header"
+    },
+    {
+      "at": 2842,
+      "type": "request/context"
+    },
+    {
+      "at": 2842,
+      "type": "session/title"
+    },
+    {
+      "at": 2972,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 4441,
+      "type": "assistant/message"
+    },
+    {
+      "at": 4441,
+      "type": "tool/call"
+    },
+    {
+      "at": 4441,
+      "type": "job/registered"
+    },
+    {
+      "at": 4461,
+      "type": "tool/result"
+    },
+    {
+      "at": 4462,
+      "type": "step/end"
+    },
+    {
+      "at": 4470,
+      "type": "step/start"
+    },
+    {
+      "at": 5508,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 6167,
+      "type": "assistant/message"
+    },
+    {
+      "at": 6167,
+      "type": "step/end"
+    },
+    {
+      "at": 6167,
+      "type": "turn/end"
+    }
+  ],
+  "toolCalls": [
+    {
+      "at": 4441,
+      "name": "pwsh",
+      "args": "{\"description\": \"Run spawn-tree script\", \"command\": \"node \\\"E:\\\\work\\\\deepseek harness\\\\.tmp\\\\exp-d1-20261113\\\\spawn-tree.mjs\\\"\", \"run_in_background\": true}"
+    }
+  ],
+  "toolResults": [
+    {
+      "at": 4461,
+      "text": "started background job pwsh-196a776f1fa44151"
+    }
+  ],
+  "elapsedMs": 15766
+}

@@ -1,0 +1,80 @@
+221|### D-18：R3 动作执行前审批与二期工具调用闸门的边界（PROPOSED）
+222|
+223|- 来源：TC-D3-ARC-03，文件 `../../tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md`。SEC 尚未复核。
+224|- 问题：D-SEC-04 的 R3 动作执行前审批是否属于二期「工具调用闸门」？
+225|- 选项：A 不属于：执行前同步审批一期生效，二期只新增挂起/恢复式工具调用复核 / B 属于：R3 执行前审批整体推迟到二期。
+226|- 推荐：A。依据 H-13 原文（一期保留 PR-41 同步逐次审批）、p1-review-gate「复核≠执行前审批」、D-2 只推迟执行中副作用阻断。选 B 会把治理面 R3 审批一起推迟，降低已签批的安全不变量。
+227|- 影响：不改 ADR-0010/0012，不改 H-12/H-13/D-2；需 SEC 在 003 追加口径注；PR-41 的 Action 归属转 TC-D3-SEC-03。
+228|- 是否改已批准文件：否（只追加口径注）。
+229|- 状态：**PROPOSED**（待 SEC 复核后，再请 Human 确认）。
+230|
+231|### S6 错误码分场景（Manager 入账）
+232|
+233|- 来源：SEC 对 D-14 的契约答复 S6；AUTO 已按此实现。交接文件：`auto-d14-sec-flt-handoff-2026-11-13.md`。
+234|- 规则：
+235|  1. 路径寻址（含 `dispatchKey`）跨租户 → 404 `DISPATCH_NOT_FOUND`（防止枚举；本条登记为「不向调用方暴露资源是否存在」的例外）。
+236|  2. 显式选择器不匹配（调用方不属于目标租户） → 403 `TENANT_ACCESS_DENIED`。
+237|- 状态：Manager 已记录 SEC/AUTO 已对齐的契约；非正式 Human CONFIRMED。
+238|
+239|### D-18 确认（2026-11-13 15:34，UTC+8，Human CONFIRMED）
+240|
+241|- 来源：Human 2026-11-13 15:34「确认 D-18（含 SEC 两条补充）」。SEC 已核对引文并同意选项 A。
+242|- 确认内容：D-SEC-04 的 R3 动作执行前审批不属于二期「工具调用闸门」，一期即生效；二期只新增运行中挂起、复核后按 payloadHash 恢复。
+243|- 一并确认的两条补充（SEC 提出，不是反对 A）：
+244|  1. 一期 fail-closed：若运行期 R3 工具在二期本应走 `gatePoint=TOOL_CALL`，一期不得因闸门未建而无审批放行。应走边界表第 2 行（PR-41 同步逐次审批，TaskRun 保持 RUNNING、PEP 阻塞），或拒绝该次调用。
+245|  2. PR-41 的 canonical Action 不应复用 `mkt.automation.review`（注册表中 domain=mkt、resource=ReviewTask、risk=R2）。逐次审批是 SEC 执行前审批，应走已登记的 `sec.approval.request` / `sec.approval.decide` / `sec.approval.consume`（consume 为 R3），不新增第 5 类 kind。正式判定放在 TC-D3-SEC-03；建议将 `p1-review-gate.md:255` 的复用写法改为提案更正。
+246|- 003 口径注由 SEC 在 F1 之后随 SEC-01 追加。
+247|- 状态：由 PROPOSED 改为 **CONFIRMED**。
+248|
+249|### S9 终止入口租户口径（Manager 入账，对齐 S6）
+250|
+251|- 来源：SEC 对 RUN S9 五个契约问题的答复；Manager 2026-11-13 15:45（UTC+8）采纳。
+252|- 规则：
+253|  1. 路径寻址跨租户对外返回 404 `RUN_NOT_FOUND`（防枚举，同 S6）；`authz_log` 仍记 `TENANT_ACCESS_DENIED` / `TENANT_MISMATCH`。
+254|  2. `TENANT_MEMBERSHIP_REQUIRED` 不与其他错误码合并；必须先校成员资格再查 run，避免无成员时用 403/404 泄露对象是否存在。
+255|  3. 不新建 outbox；成功路径补 `authz_log allowed=true`，口径同 `task.cancel`。
+256|  4. `/terminate` 一并传入 `allowedTenantIds` 做事务内钉住，对外 404 与审计口径与上相同。
+257|  5. 身份契约：HTTP 人工通道仍为 `requireUser()` + `SYSTEM_TERMINATION_ROLES`；进程内调用走 `requestTermination(..., allowedTenantIds)`；若 HTTP 跨模块回调，允许 `serviceId`（与 `/cancel` 一致），租户取 `serviceTenantId`，拒绝节点证书。
+258|- 状态：Manager 已记录 SEC/RUN 已对齐的契约；非正式 Human CONFIRMED。第 5 条入账后由 RUN 实施。
+259|
+260|### S4 / G2 / SEC F1 / 归属 / 提交授权（2026-11-13 16:44，UTC+8，Human CONFIRMED）
+261|
+262|- 来源：Human（li）2026-11-13 16:44 在 Manager 会话回复「都同意」「4我改的你合并」。
+263|- **S4：CONFIRMED。** 一期 AUTO 端点上的 admin 按租户级处理，不开跨租户运维通道。由 AUTO 在 G2 之后实施，错误码按 S6，并补测试；经 QA 复验后再提交。
+264|- **AUTO G2 只改测试的拆法：CONFIRMED。** 不改生产代码。
+265|- **SEC F1：CONFIRMED。** li 另于 16:43 在 SEC 会话确认。范围 F1–F3，F4 延后。
+266|- **归属：** `governance/src/skill-studio.ts` 的 126 行未提交改动，以及 14:18–14:22 对 `dispatch.ts` / `flt-tool-events.ts` / 测试的改动，均为 li 本人所改；并入各自批次提交。
+267|- **提交授权（D-16）：** 16:44 授权提交已过 QA 复验的批次，每批单独提交。未授权推送。
+268|- 本节「仍待 Human」中的 S4 至此关闭。
+269|
+270|### D-19 break-glass 一期口径（2026-11-13 17:06，UTC+8，Human CONFIRMED）
+271|
+272|- 决定：一期 break-glass（紧急撤权）按「单人即时执行 + 24 小时内另一主体事后复核」。permission-matrix 第 232 行「双人」解释为事后复核的第二主体，而非执行前双人审批。
+273|- 条件：执行须带 securityIncidentId；复核须在 24h 内由执行人以外的主体完成；需执行前双人把关的撤权走普通 approve 路径。
+274|- 依据：SEC-02 报告与 pd-sec break-glass「先执行、后复核」设计；Manager 建议，li 原话「按你的建议」。
+275|- 落地：现有 SEC F1–F3 实现无需改代码；SEC 在 SEC-03 登记该口径（只追加）。
+276|
+277|## Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围（ARC-04 / RUN OQ）
+278|
+279|- §6（:144-148）的 CANCELLED 终态适用于：取消路径（RUNNING→CANCEL_REQUESTED→节点 POST /cancelled，fleet-v1.ts:521-565）与 SP3 强杀路径。与现有代码一致。
+280|- 复核到期、复核驳回、AWAITING_REVIEW 下外部终止（task-run-review.ts expireReview/驳回/requestTermination）保持 TERMINATED 链。
+281|- 一期不新增 OFFLINE_HALTED；TERMINATED_PARTIAL 是标志不是状态；TERMINATED_UNCERTAIN 一期不写入。
+282|- 节点离线且 Lease 到期的收口：登记 DRAFT-ARC-OQ-01（`.tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md`），由 li 在 001–003 验收时拍板。
+283|- 宽限期口径（单段 vs SP2→SP3 两段 10s）与 H-12:38 冲突，待 li 决定，决定后另行追加。
+284|- 本条为 Manager 澄清，li 在 001–003 验收时一并确认。
+285|
+286|## D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）
+287|
+288|- D-20（li 2026-11-13 17:31 确认）：修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s（node-agent.mjs SP1_STOP_GRACE_MS），SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）。与现有代码一致，不改代码。上轮“不采用 SP2/SP3”的裁定作废。
+289|- 本条取代上节「Manager 裁定 2026-11-13 17:30」中“宽限期口径……待 li 决定”一条。
+290|
+291|## Manager 裁定补记 2026-11-13 17:32–18:03（SEC-03/05、GW、RUN）
+292|
+293|- 17:32 GW P1-01：一期网关租户规则用资源名前缀 `tenant:<id>:<resource>`（严格解析，禁嵌套/伪造），无前缀=全局仅平台管理员可写；gateway_rule.tenant_id 列为二期 OQ。开 TC-GW-P1-02（/check 跨租户限流、GET rules、mask、check 请求体 tenantId 以身份为准）。
+294|- 17:37 SEC-03/05：角色正式名 `tenant-gateway-admin`，`tenant-admin` 为 alias，不扩大 tenant_admin；role_assignment 一期方案 C（租户管理员单租户，授予/使用 fail-closed）、二期方案 A（加 tenant_id）；auth.permissions 映射接入归 SEC（SEC-05），接入前文档一律写“当前仅按角色生效”；认可 `sec.securityincident.create`（R2）及 alias；冻结前补齐 owner。
+295|- 17:44 GW：进程内限流计数→二期 OQ（Redis），一期单实例部署；开低优先级 TC-GW-FE-01（web-legacy 适配）。
+296|- 17:47 SEC：gateway.rules.read / gateway.mask / gateway.ratelimit 仅为审计动作名，不挂 canonical；claimedSessionId 二期方向：会话登记方校验归属后 sessionVerified=true（二期 OQ）；sessionId 与 version check claimedResourceId 均列 SEC-05 一期已知限制。
+297|- 18:03 RUN/GW：开 TC-RUN-10（旧 /tasks 无租户过滤与对象级授权，先方案 A 补授权 / B 一期下线，待 Manager 裁定）；GW 证据日志改名 .txt 而非强制加入；授权 GW 在 P1-02 QA 后于 gateway.ts 实现方案 C 使用侧拒绝；governance 全量测试须 `--test-concurrency=1`。
+298|- 18:11 SEC/GW：(a) alias `execute` 有歧义（rbr.role.execute / run.tool.invoke），裸 execute 不自动解析，写入 ambiguousAliases，代码与审计须写全名；(b) 代理侧 GW_EGRESS_* 原因码一期只写代理日志，条件：带 tenant/principal/requestId 可与 authz_log 关联并纳入审计保留，二期拒绝类回写 authz_log；(c) 新标 deprecated 条目不写入 JSON retirements（维持 17:37）；(d) 网关未映射 mkt.tool.execute 由 SEC 与 GW 在 SEC-05 对账。
+299|- OQ-52（原 DRAFT-ARC-OQ-01，节点离线/Lease 到期收口）Q1–Q4 待 li 在 001–003 验收时勾选。
+300|- 以上为 Manager 裁定，非 li 决策；属 li 决策的仅 D-19、D-20。

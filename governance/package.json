@@ -6,12 +6,13 @@
   "scripts": {
     "predev": "node scripts/assert-node-runtime.mjs",
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-erp-assets.mjs",
     "prestart": "node scripts/assert-node-runtime.mjs",
     "start": "node dist/index.js",
-    "migrate": "psql \"$DATABASE_URL\" -f db/schema.sql",
+    "migrate": "node scripts/migrate-up.mjs",
     "pretest": "node scripts/assert-node-runtime.mjs",
     "test": "node --import tsx --test test/*.test.mjs",
+    "test:dsh-version": "node --import tsx scripts/assert-dsh-version.mjs",
     "pretest:runtime": "node scripts/assert-node-runtime.mjs",
     "test:runtime": "node scripts/test-runtime.mjs",
     "pretest:mtls": "node scripts/assert-node-runtime.mjs",
@@ -25,8 +26,11 @@
   "dependencies": {
     "casbin": "^5.34.0",
     "fastify": "^5.12.7",
+    "mysql2": "^3.24.6",
     "nats": "^2.21.0",
-    "pg": "^8.12.0"
+    "oracledb": "^6.9.0",
+    "pg": "^8.12.0",
+    "ssh2": "^1.17.0"
   },
   "overrides": {
     "csv-parse": "^7.0.2",
@@ -35,6 +39,7 @@
   "devDependencies": {
     "@types/node": "^20.14.0",
     "@types/pg": "^8.11.6",
+    "@types/ssh2": "^1.15.6",
     "embedded-postgres": "^18.4.0-beta.17",
     "tsx": "^4.16.0",
     "typescript": "^5.5.4"

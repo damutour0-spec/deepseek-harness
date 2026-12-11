@@ -1,31 +1,473 @@
 // src/fleet-v1.ts —— Node / RuntimeInstance / TaskRun（v3.1 §7，/api/v1 前缀）
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import { peerCertificateFingerprint } from './tls.js';
+import { clientCertificateFingerprint } from './tls.js';
 import { digestContent } from './compiler.js';
 import { composeGovernedContext } from './context-service.js';
 import { sealContextDelivery, validateContextPublicKey } from './context-delivery.js';
 import { authorizeAssignment, authorizeInstance, authorizeNode, authorizeSnapshot, authorizeTask, requireUser, singleTenant, tenantScope } from './fleet-auth.js';
+import { TASKRUN_TRANSITIONS, SLOT_OCCUPYING_STATUSES } from './task-run-state.js';
+import { normalizeOutputTarget } from './result-delivery-pdp.js';
+import { lateReportActorOf, recordLateReportIfSwept } from './task-run-late-report.js';
+import { turnErrorOf } from './task-run-turn-error.js';
+// C2-4（task-15）：任务终态释放占用（契约 lease-generation.md §3.1/§3.3）。
+import { releaseTaskRunLeaseBinding, TASK_TERMINAL_RELEASE_REASONS } from './delivery/lease-occupancy.js';
+// P0-5b：节点 capability 上报规范化（ONTOLOGY gate 事实源；见 delivery/capabilities.ts）。
+import { normalizeNodeCapabilities } from './delivery/capabilities.js';
+// P1-7：节点/运行时心跳接入 Runtime Identity（RIT 优先；过渡开关见 runtime-identity/pep.ts）。
+import { attachRuntimeIdentityToRequest, authorizeRuntimeOperation } from './runtime-identity/pep.js';
+import { recordRuntimeAuditEvent } from './runtime-identity/audit.js';
+import { RUNTIME_IDENTITY_GATEWAY_AUDIENCE } from './runtime-identity/claims.js';
+import { declareEndpointAudience } from './runtime-identity/audience-registry.js';
+
+/** P1-7 心跳端点（G1-B 端点受众注册表键；两个心跳均要求 gateway 受众）。 */
+export const NODE_HEARTBEAT_PATH = '/api/v1/nodes/:id/heartbeat';
+export const RUNTIME_INSTANCE_HEARTBEAT_PATH = '/api/v1/runtime-instances/:id/heartbeat';
 
 const WHITELIST = [
   'deployArtifact', 'activateArtifact', 'rollbackArtifact',
   'pauseNewTasks', 'resumeNewTasks',
-  'pauseTask', 'resumeTask', 'cancelTask',
+  'cancelTask',
   'refreshPolicy', 'rotateCredential', 'collectDiagnostics',
 ];
 
-function fail(reply: any, code: number, ecode: string, message: string) {
-  return reply.code(code).send({ error: { code: ecode, message } });
+function fail(reply: any, code: number, ecode: string, message: string, details?: Record<string, unknown>) {
+  return reply.code(code).send({ error: { code: ecode, message, ...(details ? { details } : {}) } });
+}
+
+const DEPLOYABLE_RELEASE_STATUSES = ['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'];
+
+// EAAGP-C2-LEASE / C2-1：TaskRun ↔ SessionLease 绑定（docs/contracts/lease-generation.md）。
+// 强制模式（task-order §9.1 Manager 裁定）：**默认 enforce**——未设置环境变量时新任务必须绑定
+// SessionLease，历史无绑定任务不得 dispatch；仅显式 `LEASE_ENFORCEMENT=shadow` 才降级为只观测不阻断。
+// 空值/未知值一律按 fail-closed 视为 enforce，shadow 只保留给运维回滚与个别旧路径测试。
+const LEASE_ENFORCEMENT_ENV = 'LEASE_ENFORCEMENT';
+type LeaseEnforcementMode = 'enforce' | 'shadow';
+
+function leaseEnforcementMode(): LeaseEnforcementMode {
+  return String(process.env[LEASE_ENFORCEMENT_ENV] ?? '').trim().toLowerCase() === 'shadow' ? 'shadow' : 'enforce';
+}
+
+function leaseBindingEnforced(): boolean {
+  return leaseEnforcementMode() === 'enforce';
+}
+
+/** 已进入终止流程/已终止的会话不允许再绑定新 TaskRun（防止创建永不执行的运行）。 */
+const SESSION_NOT_BINDABLE_STATUSES = ['TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED'];
+
+type LeaseBindingTarget = { leaseId: string; sessionId: string; leaseGeneration: number };
+
+/** 既能接 Pool 也能接 PoolClient 的最小查询接口（事务内复用同一连接）。 */
+type LeaseGateDb = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
+
+/**
+ * C2-1 创建前置校验（顺序按 task card §2：租户 → 会话归属 → 会话状态）：
+ * lease 必须存在、与 TaskRun 同租户、属于请求的 marketSession、且该会话未终止。
+ * 返回绑定时快照的当前 lease_generation（续租不改变它，见契约 §4.2）。
+ */
+async function resolveLeaseBindingTarget(
+  db: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+  leaseId: string,
+  sessionId: string,
+  taskTenantId: string,
+): Promise<LeaseBindingTarget> {
+  const lease = (await db.query(
+    'SELECT lease_id,tenant_id,session_id,lease_generation FROM market_lease WHERE lease_id=$1 FOR SHARE',
+    [leaseId],
+  )).rows[0];
+  if (!lease) throw { status: 404, code: 'LEASE_NOT_FOUND', message: 'session lease not found' };
+  if (lease.tenant_id !== taskTenantId) {
+    throw { status: 403, code: 'LEASE_TENANT_MISMATCH', message: 'session lease belongs to another tenant' };
+  }
+  if (lease.session_id !== sessionId) {
+    throw { status: 409, code: 'LEASE_SESSION_MISMATCH', message: 'session lease does not belong to the requested market session' };
+  }
+  const session = (await db.query('SELECT status FROM market_session WHERE session_id=$1', [sessionId])).rows[0];
+  if (!session) throw { status: 404, code: 'SESSION_NOT_FOUND', message: 'market session not found' };
+  if (SESSION_NOT_BINDABLE_STATUSES.includes(session.status)) {
+    throw { status: 409, code: 'SESSION_TERMINATED', message: `market session is ${session.status}; new TaskRuns cannot bind to it` };
+  }
+  return { leaseId, sessionId, leaseGeneration: Number(lease.lease_generation) };
+}
+
+/**
+ * C2-2（task-13 / AC-4 / AC-5）：`DISPATCHING → RUNNING` 前的 Lease 有效性 + generation 门禁。
+ *
+ * 契约依据：docs/contracts/lease-generation.md §3.3（进入 RUNNING 复核 generation 且 lease 有效）、
+ * §4.4（校验点 2：事务内比较 binding.generation == lease.generation，过期/状态失败仍需拒绝）、
+ * §5（错误码归属：LEASE_* 只由 DELIV 产生，RUN/FLT 只消费/透传，不新增目标码）。
+ *
+ * 硬约束：
+ * - 必须在**与状态迁移同一事务**内调用（本函数由 transitionTaskRun 在 RUNNING 事务中调用）；
+ * - 对 ACTIVE binding 行与 market_lease 行 `FOR SHARE`：与并发续租/清扫/撤销的排他写串行化，
+ *   避免「校验通过后、提交前过期」的竞态（校验的可见性延续到事务提交）。
+ * - 失败一律抛结构化错误，任务状态保持不变（DISPATCHING→FAILED 不是 task-run-state 允许的边，
+ *   因此不伪造 FAILED），绝不进入 RUNNING。
+ *
+ * 校验顺序（task card 顺序，错误码可优先状态）：tenant → session → status/expiry → generation。
+ * 其中 status=EXPIRED（已清扫）按契约 §5「LEASE_EXPIRED = 已过期（含清扫后）」返回 LEASE_EXPIRED；
+ * ISSUED/REVOKED/OFFLINE_HALTED 返回 LEASE_NOT_ACTIVE。
+ */
+async function assertRunningLeaseGate(db: LeaseGateDb, task: any): Promise<void> {
+  // 1) 占用关系权威：必须有 ACTIVE binding（历史 session_id IS NULL 的无绑定任务在这里被拒）。
+  if (!task.session_id) {
+    throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun predates SessionLease binding (session_id is NULL) and cannot enter RUNNING' };
+  }
+  const binding = (await db.query(
+    `SELECT binding_id,lease_id,tenant_id,session_id,lease_generation
+       FROM task_run_lease_binding WHERE task_run_id=$1 AND status='ACTIVE' FOR SHARE`,
+    [task.id],
+  )).rows[0];
+  if (!binding) {
+    throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun has no ACTIVE task_run_lease_binding and cannot enter RUNNING' };
+  }
+
+  // 2) Lease 有效性 + generation（与 C2-7 完成门禁共用同一实现，锁序 task_run → binding → lease）。
+  await assertBoundLeaseValid(db, task, binding, 'enter RUNNING');
+}
+
+type LeaseGateLogger = { warn?: (info: Record<string, unknown>, message: string) => void };
+
+/** 与状态迁移同事务执行的门禁开关（C2-2 RUNNING 门禁 / C2-7 完成门禁 / C2-4 终态释放）。 */
+type TransitionGateOptions = {
+  runningLeaseGate?: boolean;
+  completionLeaseGate?: boolean;
+  /**
+   * C2-4（task-15）：任务进入终态时，同一事务内释放占用所用的 `release_reason`
+   * （取值见 `TASK_TERMINAL_RELEASE_REASONS`）；未设置 = 不释放。
+   */
+  releaseLeaseBinding?: string;
+  logger?: LeaseGateLogger;
+  /** OBS-2（task-21）：节点显式上报的 DSH runtime session（可选，历史节点不传）。 */
+  runtimeSession?: RuntimeSessionReport;
+};
+
+// ==================== OBS-2（task-21 / v51）：DSH Runtime Session 关联 ====================
+// 契约（权威）：docs/contracts/session-observability.md §9.1。
+// 硬约束：runtime session 标识只能由节点**显式上报**；**不得**从 `result.events[*].sessionId` 推断
+//（实测该字段是 taskId，见契约 §2.1 #4 / F2），也不得用节点本地路径冒充。
+// 字段全部可选：历史节点不传仍可用（列为 NULL，读侧以 null + RUNTIME_SESSION_NOT_RECORDED 表达）。
+
+export type RuntimeSessionReport = {
+  ref?: string;
+  status?: string;
+  startedAt?: Date;
+  endedAt?: Date;
+};
+
+type RuntimeSessionLogger = { warn?: (info: Record<string, unknown>, message: string) => void };
+
+function parseReportTimestamp(value: unknown): Date | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
+function parseReportString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, 256) : undefined;
+}
+
+/**
+ * 解析节点上报的可选 runtime session 字段（camelCase，与 v51 列一一对应）：
+ * `runtimeSessionRef` / `runtimeSessionStatus` / `runtimeStartedAt` / `runtimeEndedAt`。
+ * 非法值不新增错误码（§6.2 目标码不放宽）：按「未上报」处理并记录 warn。
+ */
+export function normalizeRuntimeSessionReport(body: unknown, logger?: RuntimeSessionLogger): RuntimeSessionReport | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const source = body as Record<string, unknown>;
+  const ref = parseReportString(source.runtimeSessionRef);
+  if (source.runtimeSessionRef !== undefined && source.runtimeSessionRef !== null && ref === undefined) {
+    logger?.warn?.({ field: 'runtimeSessionRef' }, 'ignored invalid runtimeSessionRef (must be a non-empty string)');
+  }
+  const status = parseReportString(source.runtimeSessionStatus)?.slice(0, 64);
+  const startedAt = parseReportTimestamp(source.runtimeStartedAt);
+  if (source.runtimeStartedAt !== undefined && startedAt === undefined) {
+    logger?.warn?.({ field: 'runtimeStartedAt' }, 'ignored invalid runtimeStartedAt (must be an ISO-8601 timestamp)');
+  }
+  const endedAt = parseReportTimestamp(source.runtimeEndedAt);
+  if (source.runtimeEndedAt !== undefined && endedAt === undefined) {
+    logger?.warn?.({ field: 'runtimeEndedAt' }, 'ignored invalid runtimeEndedAt (must be an ISO-8601 timestamp)');
+  }
+  if (ref === undefined && status === undefined && startedAt === undefined && endedAt === undefined) return undefined;
+  return { ref, status, startedAt, endedAt };
+}
+
+/**
+ * v51 列写入片段：必须与状态/结果落库在**同一 UPDATE、同一事务**内执行。
+ *
+ * 语义（task-21 卡）：
+ * - `runtime_session_ref`：以**首次非空**上报为准（`COALESCE(既有, 新值)`，不覆盖已有非空值）；
+ * - `runtime_session_started_at`：首次写入；进入 RUNNING 时若节点未给值且已上报 ref，则以 now() 记首次开始；
+ * - `runtime_session_ended_at`：终态（COMPLETED/FAILED/CANCELLED/TERMINATED/ARCHIVED）或结果上报时写入，
+ *   已有值不覆盖；无 ref 的任务不写（历史任务保持 NULL，避免伪造结束时间）。
+ *
+ * @param base 本片段首个参数编号（调用方已有 `base - 1` 个参数）。
+ */
+export function runtimeSessionWriteSql(
+  base: number,
+  report: RuntimeSessionReport | undefined,
+  options: { startedNow?: boolean; endedNow?: boolean } = {},
+): { sql: string; values: unknown[] } {
+  const at = (offset: number) => `$${base + offset - 1}`;
+  const ref = at(1);
+  const status = at(2);
+  const startedAt = at(3);
+  const endedAt = at(4);
+  const startedNow = at(5);
+  const endedNow = at(6);
+  const sql = [
+    `runtime_session_ref=COALESCE(runtime_session_ref,${ref})`,
+    `runtime_session_status=COALESCE(${status},runtime_session_status)`,
+    `runtime_started_at=COALESCE(runtime_started_at,${startedAt}::timestamptz,`
+      + `CASE WHEN ${startedNow}::boolean AND COALESCE(runtime_session_ref,${ref}) IS NOT NULL THEN now() END)`,
+    `runtime_ended_at=COALESCE(runtime_ended_at,${endedAt}::timestamptz,`
+      + `CASE WHEN ${endedNow}::boolean AND COALESCE(runtime_session_ref,${ref}) IS NOT NULL THEN now() END)`,
+  ].join(', ');
+  return {
+    sql,
+    values: [
+      report?.ref ?? null,
+      report?.status ?? null,
+      report?.startedAt ?? null,
+      report?.endedAt ?? null,
+      options.startedNow === true,
+      options.endedNow === true,
+    ],
+  };
+}
+
+/** 占用关系行（task_run_lease_binding）在门禁内需要的最小投影。 */
+type LeaseBindingRow = {
+  binding_id: string;
+  lease_id: string;
+  tenant_id: string;
+  session_id: string;
+  lease_generation: number;
+};
+
+/**
+ * RUNNING 门禁与完成/结果上报门禁共用的「绑定 Lease 有效性 + generation」校验。
+ *
+ * 调用方约束（与契约 §4.4 一致）：
+ * - 必须在**与状态/结果落库同一事务**内调用；
+ * - 调用前必须已按 `task_run → task_run_lease_binding → market_lease` 顺序持有行锁，
+ *   本函数只补 `FOR SHARE` lease 锁，绝不反向先锁 lease；
+ * - 失败一律抛结构化 409/403/404，调用方事务回滚，状态/结果不变。
+ *
+ * @param attempt 动作短语，用于错误消息（如 `enter RUNNING`、`be reported as COMPLETED`）
+ */
+async function assertBoundLeaseValid(
+  db: LeaseGateDb,
+  task: any,
+  binding: LeaseBindingRow,
+  attempt: string,
+): Promise<void> {
+  // Lease 行共享锁 + `expires_at <= now()` 由数据库判定（避免应用与数据库时钟偏差）。
+  const lease = (await db.query(
+    `SELECT lease_id,tenant_id,session_id,status,lease_generation,(expires_at <= now()) AS expired
+       FROM market_lease WHERE lease_id=$1 FOR SHARE`,
+    [binding.lease_id],
+  )).rows[0];
+  if (!lease) {
+    // FK 保证 binding 存在时 lease 不会被删；防御性保留契约 §5 的 404 语义。
+    throw { status: 404, code: 'LEASE_NOT_FOUND', message: 'session lease bound to this TaskRun no longer exists' };
+  }
+
+  // 同租户：以节点租户（task_run → runtime_instance → node）为权威，degrade 到 binding 快照。
+  const tenantRow = (await db.query(
+    `SELECT n.tenant_id FROM task_run t
+       JOIN runtime_instance ri ON ri.id=t.runtime_instance_id
+       JOIN node n ON n.id=ri.node_id
+      WHERE t.id=$1`,
+    [task.id],
+  )).rows[0];
+  const taskTenantId = tenantRow?.tenant_id ?? binding.tenant_id;
+  if (lease.tenant_id !== taskTenantId) {
+    throw {
+      status: 403,
+      code: 'LEASE_TENANT_MISMATCH',
+      message: 'session lease bound to this TaskRun belongs to another tenant',
+      details: { leaseId: lease.lease_id, leaseTenantId: lease.tenant_id, taskTenantId },
+    };
+  }
+
+  // 属于绑定的 session（binding 为权威，lease 必须与其一致）。
+  if (lease.session_id !== binding.session_id) {
+    throw {
+      status: 409,
+      code: 'LEASE_SESSION_MISMATCH',
+      message: 'session lease bound to this TaskRun does not belong to the bound market session',
+      details: { leaseId: lease.lease_id, leaseSessionId: lease.session_id, bindingSessionId: binding.session_id },
+    };
+  }
+
+  // 状态 + 有效期：非 ACTIVE 拒绝；ACTIVE 但已过期（含已清扫为 EXPIRED）→ LEASE_EXPIRED。
+  if (lease.status === 'REVOKED' || lease.status === 'ISSUED' || lease.status === 'OFFLINE_HALTED') {
+    throw {
+      status: 409,
+      code: 'LEASE_NOT_ACTIVE',
+      message: `session lease status ${lease.status} cannot ${attempt}`,
+      details: { leaseId: lease.lease_id, leaseStatus: lease.status },
+    };
+  }
+  if (lease.status === 'EXPIRED' || lease.expired) {
+    throw {
+      status: 409,
+      code: 'LEASE_EXPIRED',
+      message: `session lease has expired; the TaskRun must not ${attempt}`,
+      details: { leaseId: lease.lease_id, leaseStatus: lease.status },
+    };
+  }
+  if (lease.status !== 'ACTIVE') {
+    throw {
+      status: 409,
+      code: 'LEASE_NOT_ACTIVE',
+      message: `session lease status ${lease.status} cannot ${attempt}`,
+      details: { leaseId: lease.lease_id, leaseStatus: lease.status },
+    };
+  }
+
+  // generation：绑定时快照必须等于当前 lease 代际（普通续租不变，清扫/撤销/重签才 +1，契约 §4.2）。
+  const bindingGeneration = Number(binding.lease_generation);
+  const currentGeneration = Number(lease.lease_generation);
+  if (!Number.isInteger(bindingGeneration) || bindingGeneration !== currentGeneration) {
+    throw {
+      status: 409,
+      code: 'LEASE_GENERATION_STALE',
+      message: `lease generation ${binding.lease_generation} is stale; current is ${lease.lease_generation}`,
+      details: { leaseId: lease.lease_id, bindingGeneration: binding.lease_generation, currentGeneration: lease.lease_generation },
+    };
+  }
+}
+
+/**
+ * C2-7（task-order C2-7 / AC-9 / AC-11）：完成与结果上报（`→ COMPLETED` / `→ AWAITING_REVIEW`）前的
+ * SessionLease + generation 门禁，与 `assertRunningLeaseGate` 同风格、同锁序。
+ *
+ * 契约依据：docs/contracts/lease-generation.md §3.3（任务终态前复核占用）、§4.4 校验点 3
+ * （complete/fail/late-report/termination evidence 回传 generation，陈旧执行者 `LEASE_GENERATION_STALE`）、
+ * §5（错误码归属：LEASE_* 由 DELIV 产生，RUN/FLT 只消费/透传，不新增目标码）。
+ *
+ * 行为：
+ * - **有 ACTIVE binding**：复核租户/session/status/有效期/generation（与 RUNNING 门禁同一实现），
+ *   失败 → 409/403/404；绝不落 COMPLETED、绝不进入 AWAITING_REVIEW。
+ * - **存在但非 ACTIVE 的 binding**（C2-5 清扫置 `REVOKED`，或生命周期释放置 `RELEASED`）：一律拒绝；
+ *   lease 已过期/已清扫 → `LEASE_EXPIRED`，否则 → `LEASE_NOT_ACTIVE`（卡片要求「binding REVOKED → 409」）。
+ * - **没有任何 binding**（C2 之前的历史任务，`session_id` 多为 NULL）：保持既有完成行为并记录一条
+ *   warn，**不得凭空 400/409 破坏历史任务**；历史 COMPLETED 记录永不改写（契约 §6.3）。
+ *
+ * 锁序（硬约束）：调用方已锁 `task_run`，本函数再锁 `task_run_lease_binding` → `market_lease`，
+ * 与 `assertRunningLeaseGate`、`lease-sweep.ts` 完全一致，避免与清扫/续租并发形成死锁环。
+ */
+export async function assertCompletionLeaseGate(
+  db: LeaseGateDb,
+  task: any,
+  logger?: LeaseGateLogger,
+): Promise<'ENFORCED' | 'SKIPPED_NO_BINDING'> {
+  // 1) 占用关系权威：只认 ACTIVE binding；与清扫/续租的排他写串行化（共享锁延续到事务提交）。
+  const binding: LeaseBindingRow | undefined = (await db.query(
+    `SELECT binding_id,lease_id,tenant_id,session_id,lease_generation
+       FROM task_run_lease_binding WHERE task_run_id=$1 AND status='ACTIVE' FOR SHARE`,
+    [task.id],
+  )).rows[0];
+  if (binding) {
+    await assertBoundLeaseValid(db, task, binding, 'be reported as COMPLETED');
+    return 'ENFORCED';
+  }
+
+  // 2) 没有 ACTIVE binding：区分「历史从未绑定」与「占用已被收口（REVOKED/RELEASED）」。
+  const settled: (LeaseBindingRow & { status: string; release_reason: string | null }) | undefined = (await db.query(
+    `SELECT binding_id,lease_id,tenant_id,session_id,lease_generation,status,release_reason
+       FROM task_run_lease_binding WHERE task_run_id=$1
+      ORDER BY bound_at DESC, binding_id DESC LIMIT 1`,
+    [task.id],
+  )).rows[0];
+  if (!settled) {
+    logger?.warn?.(
+      { taskRunId: task.id, sessionId: task.session_id ?? null, reason: 'NO_LEASE_BINDING' },
+      '[lease] completion without task_run_lease_binding: historical TaskRun keeps its pre-C2 behavior (not blocked)',
+    );
+    return 'SKIPPED_NO_BINDING';
+  }
+
+  // 3) 占用已 REVOKED/RELEASED：先按同一锁序锁住其 lease 行，再按契约 §5 给出最精确的错误码。
+  const lease = (await db.query(
+    `SELECT lease_id,status,lease_generation,(expires_at <= now()) AS expired
+       FROM market_lease WHERE lease_id=$1 FOR SHARE`,
+    [settled.lease_id],
+  )).rows[0];
+  const details = {
+    bindingId: settled.binding_id,
+    bindingStatus: settled.status,
+    releaseReason: settled.release_reason ?? null,
+    leaseId: settled.lease_id,
+    leaseStatus: lease?.status ?? null,
+  };
+  if (lease && (lease.status === 'EXPIRED' || lease.expired)) {
+    throw {
+      status: 409,
+      code: 'LEASE_EXPIRED',
+      message: 'session lease has expired; the TaskRun must not be reported as COMPLETED',
+      details,
+    };
+  }
+  throw {
+    status: 409,
+    code: 'LEASE_NOT_ACTIVE',
+    message: `task_run_lease_binding status ${settled.status} no longer allows a successful result`,
+    details,
+  };
 }
 
 export function registerFleetV1(app: FastifyInstance, pool: Pool) {
+  // G1-B：声明心跳端点受众（启动期与 RUNTIME_AUDIENCE_REGISTRY 比对；不一致即启动失败）。
+  declareEndpointAudience(app, {
+    id: 'fleet.node.heartbeat',
+    method: 'POST',
+    path: NODE_HEARTBEAT_PATH,
+    audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+    module: 'fleet-v1.ts',
+    registrar: 'registerFleetV1',
+  });
+  declareEndpointAudience(app, {
+    id: 'fleet.runtime-instance.heartbeat',
+    method: 'POST',
+    path: RUNTIME_INSTANCE_HEARTBEAT_PATH,
+    audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+    module: 'fleet-v1.ts',
+    registrar: 'registerFleetV1',
+  });
+  // 运维可观测（task-19）：启动即打印当前强制模式；模式显式切换后，首个 /api/v1 请求再次打印，
+  // 便于确认默认值没有被悄悄改回 shadow。
+  let loggedLeaseMode: LeaseEnforcementMode | null = null;
+  const logLeaseEnforcementMode = (log: any): void => {
+    const mode = leaseEnforcementMode();
+    if (loggedLeaseMode === mode) return;
+    loggedLeaseMode = mode;
+    const configured = process.env[LEASE_ENFORCEMENT_ENV] ?? null;
+    log?.info?.(
+      { enforcementMode: mode, envVar: LEASE_ENFORCEMENT_ENV, configured },
+      `[lease] TaskRun SessionLease enforcement mode: ${mode}`,
+    );
+    const normalized = String(configured ?? '').trim().toLowerCase();
+    if (mode === 'shadow') {
+      log?.warn?.({ enforcementMode: mode }, '[lease] LEASE_ENFORCEMENT=shadow: binding is observed but NOT enforced (rollback path only)');
+    } else if (normalized && normalized !== 'enforce') {
+      log?.warn?.({ configured }, `[lease] unrecognized ${LEASE_ENFORCEMENT_ENV} value; fail-closed as enforce`);
+    }
+  };
+  logLeaseEnforcementMode(app.log);
+
   // 统一对象级授权：节点只能写自己的运行对象；人员只能管理 SSO 租户内对象。
   // 开发模式保持既有冒烟链兼容，生产认证由全局 onRequest 提供权威身份。
   app.addHook('preHandler', async (req, reply) => {
-    if (process.env.AUTH_DISABLED === 'true') return;
     const path = new URL(req.url, 'http://fleet.local').pathname;
     if (!path.startsWith('/api/v1/')) return;
+    logLeaseEnforcementMode(req.log);
+    if (process.env.AUTH_DISABLED === 'true') return;
     const b = (req.body ?? {}) as any;
     const id = (req.params as any)?.id;
     try {
@@ -65,9 +507,10 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         await authorizeTask(pool, req, id, { nodeOnly: true });
       } else if (/^\/api\/v1\/context-snapshots\/[^/]+$/.test(path)) {
         await authorizeSnapshot(pool, req, id);
-      } else if (/^\/api\/v1\/task-runs\/[^/]+\/(dispatch|start|pause|paused|resume|complete|fail|cancel|cancelled|archive)$/.test(path)) {
+      } else if (/^\/api\/v1\/task-runs\/[^/]+\/(dispatch|start|complete|fail|cancel|cancelled|archive)$/.test(path)) {
         const action = path.split('/').at(-1)!;
-        if (['start', 'paused', 'complete', 'fail', 'cancelled'].includes(action)) await authorizeTask(pool, req, id, { nodeOnly: true });
+        if (['start', 'complete', 'fail', 'cancelled'].includes(action)) await authorizeTask(pool, req, id, { nodeOnly: true });
+        else if (action === 'cancel' && (req as any).auth?.serviceId) await authorizeTask(pool, req, id);
         else { requireUser(req); await authorizeTask(pool, req, id); }
       } else if (path === '/api/v1/runtime-assignments' && req.method === 'POST') {
         requireUser(req);
@@ -103,7 +546,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   // 证书身份只从 TLS socket 提取；请求体不能绑定或轮换证书。
   app.post('/api/v1/nodes', async (req, reply) => {
     const b = req.body as any;
-    const certificateFingerprint = peerCertificateFingerprint(req.raw.socket);
+    const certificateFingerprint = clientCertificateFingerprint(req as unknown as { raw?: { socket?: unknown }; headers?: Record<string, string | string[] | undefined> });
     if (process.env.MTLS_REQUIRE_CLIENT_CERT === 'true' && !certificateFingerprint) return fail(reply, 401, 'CLIENT_CERTIFICATE_REQUIRED', 'verified client certificate is required');
     if (!b.id) return fail(reply, 400, 'NODE_ID_REQUIRED', 'id is required');
     if (!b.enrollmentToken) return fail(reply, 401, 'ENROLLMENT_TOKEN_REQUIRED', 'enrollment token is required');
@@ -129,6 +572,8 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     );
     return rows[0];
   });
+  // P1-E3-08：node-agent 的启动恢复依赖本端点的身份收敛语义：node 身份只返回本节点，
+  // 证书指纹 → 节点的映射由全局 onRequest（index.ts）完成；不要改成按租户返回全部节点。
   app.get('/api/v1/nodes', async (req) => {
     const requested = (req.query as any).tenantId as string | undefined;
     const scope = (req as any).tenantScope ?? (requested ? [requested] : []);
@@ -140,10 +585,55 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     const { rows } = await pool.query(sql, args);
     return { items: rows, nextCursor: null };
   });
-  app.post('/api/v1/nodes/:id/heartbeat', async (req, reply) => {
+  app.post(NODE_HEARTBEAT_PATH, async (req, reply) => {
     const { id } = req.params as any;
-    const { rows } = await pool.query('UPDATE node SET last_seen=now() WHERE id=$1 RETURNING *', [id]);
+    const b = (req.body ?? {}) as any;
+    // P1-7：心跳是运行侧操作。RIT 存在时验证并交叉校验 nodeId；无 RIT 按 RUNTIME_IDENTITY_MODE
+    // 处理（默认 shadow 兼容 P0 节点；enforce 下 401 RUNTIME_IDENTITY_REQUIRED）。
+    const runtimeAuthorization = await authorizeRuntimeOperation(req as any, {
+      db: pool,
+      audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+      action: 'runtime.node.heartbeat',
+      resource: `node:${String(id)}`,
+      requireIdentity: true,
+      requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
+    });
+    attachRuntimeIdentityToRequest(req as any, runtimeAuthorization);
+    if (!runtimeAuthorization.allowed) {
+      const failure = runtimeAuthorization.error!;
+      return reply.code(failure.status).send({ error: { code: failure.code, message: failure.message, ...(failure.details ? { details: failure.details } : {}) } });
+    }
+    if (runtimeAuthorization.identity?.nodeId && runtimeAuthorization.identity.nodeId !== id) {
+      return fail(reply, 409, 'RUNTIME_DELEGATION_MISMATCH', 'runtime identity node does not match the heartbeat target', {
+        tokenNodeId: runtimeAuthorization.identity.nodeId, targetNodeId: id,
+      });
+    }
+    // P0-5b：capabilities 是 additive 字段；旧节点不发送时保持既有心跳语义（不清空历史记录）。
+    // 只接受数组；非数组/非法项被规范化丢弃（未知能力名保留，gate 只识别已知名）。
+    const capabilities = normalizeNodeCapabilities(b.capabilities);
+    const { rows } = capabilities === null
+      ? await pool.query('UPDATE node SET last_seen=now() WHERE id=$1 RETURNING *', [id])
+      : await pool.query(
+        'UPDATE node SET last_seen=now(), capabilities=$2::jsonb WHERE id=$1 RETURNING *',
+        [id, JSON.stringify(capabilities)],
+      );
     if (!rows[0]) return fail(reply, 404, 'NODE_NOT_FOUND', 'node not found');
+    // P1-7：RIT 路径写运行侧审计（六字段；心跳无会话 → session/task/grant 为 null）。DB 不可用即 fail-closed。
+    if (runtimeAuthorization.identity) {
+      try {
+        await recordRuntimeAuditEvent(pool, {
+          runtimeActor: runtimeAuthorization.runtimeActor!,
+          action: 'runtime.node.heartbeat',
+          resource: `node:${id}`,
+          outcome: 'PERMIT',
+          reasonCode: 'HEARTBEAT_ACCEPTED',
+          requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
+          details: { capabilityCount: Array.isArray(capabilities) ? capabilities.length : null },
+        });
+      } catch {
+        return reply.code(503).send({ error: { code: 'RUNTIME_AUDIT_UNAVAILABLE', message: 'runtime audit persistence failed; heartbeat rejected', requestId: (req as any).id ?? null } });
+      }
+    }
     return rows[0];
   });
 
@@ -187,21 +677,75 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   });
 
   // 心跳 + 上报 ObservedState
-  app.post('/api/v1/runtime-instances/:id/heartbeat', async (req, reply) => {
+  app.post(RUNTIME_INSTANCE_HEARTBEAT_PATH, async (req, reply) => {
     const { id } = req.params as any;
     const b = req.body as any;
+    // P1-7：同节点心跳——运行侧操作优先使用 RIT；RIT 的 nodeId 必须拥有实例归属。
+    const runtimeAuthorization = await authorizeRuntimeOperation(req as any, {
+      db: pool,
+      audience: RUNTIME_IDENTITY_GATEWAY_AUDIENCE,
+      action: 'runtime.instance.heartbeat',
+      resource: `runtime-instance:${String(id)}`,
+      requireIdentity: true,
+      requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
+    });
+    attachRuntimeIdentityToRequest(req as any, runtimeAuthorization);
+    if (!runtimeAuthorization.allowed) {
+      const failure = runtimeAuthorization.error!;
+      return reply.code(failure.status).send({ error: { code: failure.code, message: failure.message, ...(failure.details ? { details: failure.details } : {}) } });
+    }
+    if (runtimeAuthorization.identity?.nodeId) {
+      const owner = await pool.query('SELECT node_id FROM runtime_instance WHERE id=$1', [id]);
+      const ownerNodeId = owner.rows[0] ? String(owner.rows[0].node_id) : null;
+      if (ownerNodeId && ownerNodeId !== runtimeAuthorization.identity.nodeId) {
+        return fail(reply, 409, 'RUNTIME_DELEGATION_MISMATCH', 'runtime identity node does not own the runtime instance', {
+          tokenNodeId: runtimeAuthorization.identity.nodeId, instanceNodeId: ownerNodeId, instanceId: id,
+        });
+      }
+    }
     const { rows } = await pool.query(
       'UPDATE runtime_instance SET observed_artifact_id=$2, observed_digest=$3, status=$4, accept_new_tasks=$5, last_heartbeat=now() WHERE id=$1 RETURNING *',
       [id, b.observedArtifactId ?? null, b.observedDigest ?? null, b.status ?? 'ready', b.acceptNewTasks ?? false],
     );
     if (!rows[0]) return fail(reply, 404, 'INSTANCE_NOT_FOUND', 'instance not found');
+    if (runtimeAuthorization.identity) {
+      try {
+        await recordRuntimeAuditEvent(pool, {
+          runtimeActor: runtimeAuthorization.runtimeActor!,
+          action: 'runtime.instance.heartbeat',
+          resource: `runtime-instance:${id}`,
+          outcome: 'PERMIT',
+          reasonCode: 'HEARTBEAT_ACCEPTED',
+          requestId: typeof (req as any).id === 'string' ? (req as any).id : null,
+          details: { status: b.status ?? 'ready', acceptNewTasks: b.acceptNewTasks ?? false },
+        });
+      } catch {
+        return reply.code(503).send({ error: { code: 'RUNTIME_AUDIT_UNAVAILABLE', message: 'runtime audit persistence failed; heartbeat rejected', requestId: (req as any).id ?? null } });
+      }
+    }
     return rows[0];
   });
 
   // 设置 DesiredState（目标 PackageRelease + 是否接新任务）
+  // B12：与 Assignment 共用可部署白名单；未知字段（如 releaseId）必须 400，不得静默忽略。
   app.put('/api/v1/runtime-instances/:id/desired', async (req, reply) => {
     const { id } = req.params as any;
-    const b = req.body as any;
+    const b = (req.body ?? {}) as any;
+    if (b === null || typeof b !== 'object' || Array.isArray(b)) {
+      return fail(reply, 400, 'DESIRED_STATE_INVALID', 'request body must be an object');
+    }
+    const allowed = new Set(['desiredReleaseId', 'acceptNewTasks']);
+    const unknown = Object.keys(b).filter((key) => !allowed.has(key));
+    if (unknown.length) {
+      return fail(reply, 400, 'DESIRED_STATE_UNKNOWN_FIELD', `unknown field(s): ${unknown.join(', ')}`);
+    }
+    if (b.desiredReleaseId) {
+      const target = await pool.query('SELECT id, status FROM package_release WHERE id=$1', [b.desiredReleaseId]);
+      if (!target.rows[0]) return fail(reply, 404, 'RELEASE_NOT_FOUND', 'package release not found');
+      if (!DEPLOYABLE_RELEASE_STATUSES.includes(target.rows[0].status)) {
+        return fail(reply, 409, 'RELEASE_NOT_DEPLOYABLE', 'package release is not approved for deployment');
+      }
+    }
     const { rows } = await pool.query(
       'UPDATE runtime_instance SET desired_release_id=$2, accept_new_tasks=$3, updated_at=now() WHERE id=$1 RETURNING *',
       [id, b.desiredReleaseId ?? null, b.acceptNewTasks ?? false],
@@ -242,7 +786,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
 
   function assertAssignmentReady(a: any, expectedReleaseId?: string): void {
     if (!a) throw { status: 404, code: 'ASSIGNMENT_NOT_FOUND', message: 'runtime assignment not found' };
-    if (!['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'].includes(a.release_status)) {
+    if (!DEPLOYABLE_RELEASE_STATUSES.includes(a.release_status)) {
       throw { status: 409, code: 'ASSIGNMENT_RELEASE_NOT_DEPLOYABLE', message: `release ${a.desired_release_id} is not deployable` };
     }
     if (expectedReleaseId && a.desired_release_id !== expectedReleaseId) {
@@ -261,6 +805,22 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
   app.post('/api/v1/task-runs', async (req, reply) => {
     const b = req.body as any;
     if (b.input === undefined || b.input === null) return fail(reply, 400, 'TASK_INPUT_REQUIRED', 'input is required');
+    // C2-1：新任务必须绑定 SessionLease（marketSessionId 或 sessionId 别名）。
+    const bindingEnforced = leaseBindingEnforced();
+    const requestedLeaseId = typeof b.leaseId === 'string' && b.leaseId.trim() ? b.leaseId.trim() : null;
+    const requestedSessionId = typeof b.marketSessionId === 'string' && b.marketSessionId.trim()
+      ? b.marketSessionId.trim()
+      : typeof b.sessionId === 'string' && b.sessionId.trim() ? b.sessionId.trim() : null;
+    if (bindingEnforced && (!requestedLeaseId || !requestedSessionId)) {
+      return fail(reply, 400, 'TASK_LEASE_BINDING_REQUIRED', 'leaseId and marketSessionId are required to create a TaskRun bound to a SessionLease');
+    }
+    if (!bindingEnforced && (requestedLeaseId || requestedSessionId)) {
+      // shadow 只观测、不写未校验的占用（契约 §6.5：先 shadow 观察历史调用，再切 enforce）。
+      req.log?.warn?.(
+        { leaseId: requestedLeaseId, marketSessionId: requestedSessionId, taskRunId: b.id ?? null, enforcement: 'shadow' },
+        'LEASE_ENFORCEMENT=shadow: lease binding fields observed but not enforced',
+      );
+    }
     let assignmentId = b.assignmentId as string | undefined;
     if (!assignmentId && b.runtimeInstanceId) {
       const candidates = await pool.query('SELECT id FROM runtime_assignments WHERE runtime_instance_id=$1 ORDER BY id', [b.runtimeInstanceId]);
@@ -287,6 +847,11 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
 
       const id = typeof b.id === 'string' && b.id.startsWith('run.') ? b.id : `run.${Date.now()}`;
       const snapshotId = `ctx.${id}`;
+      // TC-RUN-03：输出目标在派发时冻结（来源订阅/模板决定），结果投递闸门据此判定。
+      if (b.outputTarget !== undefined && b.outputTarget !== null && (typeof b.outputTarget !== 'object' || Array.isArray(b.outputTarget))) {
+        return fail(reply, 400, 'OUTPUT_TARGET_INVALID', 'outputTarget must be an object');
+      }
+      const outputTarget = b.outputTarget ? normalizeOutputTarget(b.outputTarget) : null;
       const contextInput = b.contextComposition ?? {};
       let principal = contextInput.principal ?? { roles: ['admin'], scopes: [] };
       if (process.env.AUTH_DISABLED !== 'true') {
@@ -327,14 +892,29 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         schemaVersion: 1, ...binding, contexts: composed.injected,
       }, a.context_public_key, a.context_key_id, binding) : null;
       await client.query('BEGIN');
+      // C2-1：绑定校验与 binding 写入必须与 task_run 创建同一事务（lease 行加共享锁，防并发撤销/重签）。
+      let leaseBinding: LeaseBindingTarget | null = null;
+      if (bindingEnforced && requestedLeaseId && requestedSessionId) {
+        leaseBinding = await resolveLeaseBindingTarget(client, requestedLeaseId, requestedSessionId, a.tenant_id);
+      }
       await client.query(
         `INSERT INTO task_run
          (id,runtime_instance_id,assignment_id,package_release_id,role_package_id,artifact_id,
-          runtime_type,runtime_version,input,status,context_delivery_required)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10)`,
+          runtime_type,runtime_version,input,status,context_delivery_required,output_target,session_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10,$11,$12)`,
         [id, a.runtime_instance_id, assignmentId, a.desired_release_id, a.role_package_id, a.artifact_id,
-          a.artifact_runtime_type, a.artifact_runtime_version ?? a.instance_runtime_version, b.input, deliveryRequired],
+          a.artifact_runtime_type, a.artifact_runtime_version ?? a.instance_runtime_version, b.input, deliveryRequired,
+          outputTarget ? JSON.stringify(outputTarget) : null, leaseBinding?.sessionId ?? null],
       );
+      if (leaseBinding) {
+        // 占用关系权威：binding 的 lease_generation 是创建时的快照，不随续租变化（契约 §3.1/§4.2）。
+        await client.query(
+          `INSERT INTO task_run_lease_binding
+           (binding_id,task_run_id,lease_id,tenant_id,session_id,lease_generation,status)
+           VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE')`,
+          [`trlb.${randomUUID()}`, id, leaseBinding.leaseId, a.tenant_id, leaseBinding.sessionId, leaseBinding.leaseGeneration],
+        );
+      }
       await client.query(
         `INSERT INTO context_snapshots
          (id,task_run_id,stable_asset_versions,work_context_refs,runtime_context_hash,principal,provider_ids,source_refs,manifest,status,token_budget,estimated_tokens,injected_tokens,denied_count,trimmed_count,conflict_count,stable_tokens,observed_at,expires_at)
@@ -451,52 +1031,216 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
     };
   });
 
-  // TaskRun 状态机（§3.6.1）
-  const TASKRUN_TRANSITIONS: Record<string, string[]> = {
-    DISPATCHING: ['PENDING'],
-    RUNNING: ['DISPATCHING', 'RESUMING'],
-    PAUSE_REQUESTED: ['RUNNING'],
-    PAUSED: ['PAUSE_REQUESTED'],
-    RESUMING: ['PAUSED'],
-    COMPLETED: ['RUNNING', 'PAUSED'],
-    FAILED: ['RUNNING', 'PAUSED'],
-    CANCEL_REQUESTED: ['RUNNING', 'PAUSED'],
-    CANCELLED: ['CANCEL_REQUESTED'],
-    ARCHIVED: ['COMPLETED', 'FAILED', 'CANCELLED'],
-  };
+  // TaskRun 状态机（§3.6.1，TC-RUN-03 按 C3 接入复核与终止链；见 task-run-state.ts）
+  const TASKRUN_TRANSITIONS_GUARD = TASKRUN_TRANSITIONS;
 
-  async function transitionTaskRun(id: string, to: string, checkpointRef?: string, result?: unknown): Promise<any> {
-    const cur = await pool.query('SELECT * FROM task_run WHERE id=$1', [id]);
+  // C2-1 历史兼容：`task_run.session_id IS NULL` 的任务只读可查，enforce 下一律不得进入 DISPATCHING/RUNNING，
+  // 避免无 Lease 绑定的任务被执行（AC「历史无绑定任务 dispatch → 409」）。
+  async function assertTaskRunLeaseBound(task: any): Promise<void> {
+    if (!task.session_id) {
+      throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun predates SessionLease binding (session_id is NULL) and cannot be dispatched' };
+    }
+    const active = await pool.query("SELECT 1 FROM task_run_lease_binding WHERE task_run_id=$1 AND status='ACTIVE'", [task.id]);
+    if (!active.rows[0]) {
+      throw { status: 409, code: 'TASK_LEASE_BINDING_REQUIRED', message: 'this TaskRun has no ACTIVE task_run_lease_binding and cannot be dispatched' };
+    }
+  }
+
+  /**
+   * C2-2（task-13）：`DISPATCHING → RUNNING` 的 Lease 门禁与状态迁移必须**同一事务**（契约 §4.4 校验点 2）。
+   * C2-7（task-27）：`→ COMPLETED` 的完成门禁同样与状态落库同一事务（契约 §4.4 校验点 3）。
+   * C2-4（task-15）：**终态**（COMPLETED/FAILED/CANCELLED/ARCHIVED）占用释放与状态落库同一事务
+   * （契约 §3.3「任务终态 → RELEASED」）；其它目标状态保持既有行为（不引入事务）。
+   */
+  async function transitionTaskRun(
+    id: string,
+    to: string,
+    checkpointRef?: string,
+    result?: unknown,
+    logger?: LeaseGateLogger,
+    runtimeSession?: RuntimeSessionReport,
+  ): Promise<any> {
+    const runningLeaseGate = to === 'RUNNING' && leaseBindingEnforced();
+    const completionLeaseGate = to === 'COMPLETED' && leaseBindingEnforced();
+    // C2-4：终态必须释放占用（即使 LEASE_ENFORCEMENT=shadow——释放是生命周期收口，不是门禁）。
+    const releaseLeaseBinding = TASK_TERMINAL_RELEASE_REASONS[to];
+    if (runningLeaseGate || completionLeaseGate || releaseLeaseBinding !== undefined) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const row = await applyTaskRunTransition(client, id, to, checkpointRef, result, {
+          runningLeaseGate, completionLeaseGate, releaseLeaseBinding, logger, runtimeSession,
+        });
+        await client.query('COMMIT');
+        return row;
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
+    }
+    return applyTaskRunTransition(pool, id, to, checkpointRef, result, { logger, runtimeSession });
+  }
+
+  async function applyTaskRunTransition(
+    db: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> },
+    id: string,
+    to: string,
+    checkpointRef: string | undefined,
+    result: unknown,
+    options: TransitionGateOptions = {},
+  ): Promise<any> {
+    // 门禁/释放要求与写入同事务，且先锁 task_run（锁序 task_run → binding → lease）。
+    const lockTaskRun = options.runningLeaseGate === true || options.completionLeaseGate === true
+      || options.releaseLeaseBinding !== undefined;
+    const cur = await db.query(lockTaskRun ? 'SELECT * FROM task_run WHERE id=$1 FOR UPDATE' : 'SELECT * FROM task_run WHERE id=$1', [id]);
     if (!cur.rows[0]) throw { status: 404, code: 'RUN_NOT_FOUND', message: 'task run not found' };
     const task = cur.rows[0];
     const from = task.status as string;
-    if (!(TASKRUN_TRANSITIONS[to] ?? []).includes(from)) {
+    if (!(TASKRUN_TRANSITIONS_GUARD[to] ?? []).includes(from)) {
       throw { status: 409, code: 'RUN_INVALID_TRANSITION', message: `cannot ${to.toLowerCase()} from ${from}` };
+    }
+    // C2-1：进入执行前必须有 ACTIVE binding；同时覆盖历史卡在 DISPATCHING 的无绑定任务（start → RUNNING）。
+    // RUNNING 的绑定/租约/代际校验已并入同一事务（assertRunningLeaseGate），此处不重复。
+    if ((to === 'DISPATCHING' || to === 'RUNNING') && leaseBindingEnforced() && !options.runningLeaseGate) {
+      await assertTaskRunLeaseBound(task);
+    }
+    // C2-2：RUNNING 前门禁——binding ACTIVE、同租户、同 session、status ACTIVE、未过期、generation 一致。
+    if (options.runningLeaseGate && to === 'RUNNING') {
+      await assertRunningLeaseGate(db, task);
+    }
+    // C2-7：完成路径门禁——过期/撤销/陈旧 generation 一律 409，绝不落 COMPLETED；
+    // 历史无绑定任务保持既有行为（门禁内部记录 warn 后返回 SKIPPED_NO_BINDING）。
+    if (options.completionLeaseGate && to === 'COMPLETED') {
+      await assertCompletionLeaseGate(db, task, options.logger);
     }
     if (to === 'DISPATCHING' && task.assignment_id) {
       assertAssignmentReady(await loadAssignment(task.assignment_id), task.package_release_id);
     }
-    const r = await pool.query(
-      'UPDATE task_run SET status=$2, checkpoint_ref=COALESCE($3, checkpoint_ref), result=COALESCE($4, result), updated_at=now() WHERE id=$1 AND status=$5 RETURNING *',
-      [id, to, checkpointRef ?? null, result === undefined ? null : JSON.stringify(result), from],
+    // H-1=A 槽位口径：AWAITING_REVIEW 不占执行槽位；上限默认 0=不限制（既有行为不变）。
+    if (to === 'DISPATCHING') {
+      const limit = Number(process.env.TASK_RUN_MAX_CONCURRENT_PER_INSTANCE ?? '0');
+      if (limit > 0) {
+        const active = await db.query('SELECT count(*)::int AS n FROM task_run WHERE runtime_instance_id=$1 AND status = ANY($2::text[]) AND id<>$3', [task.runtime_instance_id, SLOT_OCCUPYING_STATUSES, id]);
+        if (Number(active.rows[0]?.n ?? 0) >= limit) {
+          throw { status: 409, code: 'TASK_RUN_CAPACITY_EXHAUSTED', message: `runtime instance reached max concurrent runs (${limit}); awaiting-review runs do not occupy a slot` };
+        }
+      }
+    }
+    // OBS-2（task-21）：runtime session 关联与状态迁移同一 UPDATE/同一事务（expand-only，全部可选）。
+    const runtimeSession = runtimeSessionWriteSql(6, options.runtimeSession, {
+      startedNow: to === 'RUNNING',
+      endedNow: options.releaseLeaseBinding !== undefined,
+    });
+    const r = await db.query(
+      `UPDATE task_run SET status=$2, checkpoint_ref=COALESCE($3, checkpoint_ref), result=COALESCE($4, result), updated_at=now(), ${runtimeSession.sql} WHERE id=$1 AND status=$5 RETURNING *`,
+      [id, to, checkpointRef ?? null, result === undefined ? null : JSON.stringify(result), from, ...runtimeSession.values],
     );
     if (!r.rows[0]) throw { status: 409, code: 'RUN_CONFLICT', message: 'concurrent update' };
+    // C2-4（task-15）：终态收口占用——同一事务内把该任务 ACTIVE binding 置 RELEASED（不删行）。
+    // 幂等/异常路径：无 ACTIVE binding（已释放/被清扫置 REVOKED/历史无绑定）时只读不写。
+    // 注意：这里**不**终止 Session、**不**写 market_lease；Session 释放只能经
+    // `releaseSessionLeaseIfUnoccupied`（要求 ACTIVE 绑定数为 0，见契约 §3.3）。
+    if (options.releaseLeaseBinding !== undefined) {
+      await releaseTaskRunLeaseBinding(db, id, options.releaseLeaseBinding, { logger: options.logger });
+    }
     return r.rows[0];
   }
 
+  // TC-P1-CLOSE-RUN-01（OQ-52 Q4，Manager 裁定第 4(c) 项）：离线 sweep 收口后的迟到上报
+  // 仍回原 409、终态不变，只追加证据（normalized_run_event）与审计（authz_log）。
+  const LATE_REPORT_ACTIONS: Record<string, string> = { start: 'RUNNING', complete: 'COMPLETED', fail: 'FAILED', cancelled: 'CANCELLED' };
   const wrapRun = (handler: (req: any) => Promise<any>) => async (req: any, reply: any) => {
     try { return await handler(req); }
-    catch (e: any) { return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error'); }
+    catch (e: any) {
+      if (e?.status === 409 && (e.code === 'RUN_INVALID_TRANSITION' || e.code === 'RUN_CONFLICT')) {
+        const action = new URL(req.url, 'http://fleet.local').pathname.split('/').at(-1) ?? '';
+        if (LATE_REPORT_ACTIONS[action]) {
+          await recordLateReportIfSwept(pool, {
+            taskRunId: req.params?.id, action, attemptedStatus: LATE_REPORT_ACTIONS[action],
+            actor: lateReportActorOf(req), errorCode: e.code,
+          }).catch((evidenceError) => req.log?.warn?.({ err: evidenceError, taskRunId: req.params?.id }, 'late report evidence write failed'));
+        }
+      }
+      return fail(reply, e.status ?? 500, e.code ?? 'INTERNAL', e.message ?? 'error', e.details);
+    }
   };
 
   app.post('/api/v1/task-runs/:id/dispatch', wrapRun((req) => transitionTaskRun(req.params.id, 'DISPATCHING')));
-  app.post('/api/v1/task-runs/:id/start', wrapRun((req) => transitionTaskRun(req.params.id, 'RUNNING')));
-  app.post('/api/v1/task-runs/:id/pause', wrapRun((req) => transitionTaskRun(req.params.id, 'PAUSE_REQUESTED', (req.body as any)?.checkpointRef)));
-  app.post('/api/v1/task-runs/:id/paused', wrapRun((req) => transitionTaskRun(req.params.id, 'PAUSED')));
-  app.post('/api/v1/task-runs/:id/resume', wrapRun((req) => transitionTaskRun(req.params.id, 'RESUMING', (req.body as any)?.checkpointRef)));
-  app.post('/api/v1/task-runs/:id/complete', wrapRun((req) => transitionTaskRun(req.params.id, 'COMPLETED', undefined, (req.body as any)?.result)));
+  // OBS-2（task-21）：start/complete 接受**可选** runtime session 上报（不改变既有状态机行为）。
+  app.post('/api/v1/task-runs/:id/start', wrapRun((req) => transitionTaskRun(
+    req.params.id, 'RUNNING', undefined, undefined, req.log,
+    normalizeRuntimeSessionReport(req.body, req.log),
+  )));
+  // H-12 / TC-RUN-04：一期不提供暂停；任何入口都不得发起暂停，统一 409。
+  app.post('/api/v1/task-runs/:id/pause', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
+  app.post('/api/v1/task-runs/:id/paused', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause is not supported; stop and re-run instead'));
+  // 项目计划 §6 RUN（2026-11-13）：/resume 与 /pause 同口径。一期无暂停即无恢复；不进入状态迁移、不查库，
+  // 未认证与已认证请求一律 409 PAUSE_NOT_SUPPORTED，避免借 /resume 探测对象是否存在。
+  app.post('/api/v1/task-runs/:id/resume', async (_req, reply) => fail(reply, 409, 'PAUSE_NOT_SUPPORTED', 'task pause/resume is not supported; stop and re-run instead'));
+  // TC-RUN-03：带 outputTarget 的运行必须走结果投递闸门，`/complete` 不得绕道投递。
+  app.post('/api/v1/task-runs/:id/complete', wrapRun(async (req) => {
+    const body = (req.body ?? {}) as any;
+    if (body.outputTarget !== undefined) {
+      throw { status: 400, code: 'RESULT_DELIVERY_VIA_GATE_REQUIRED', message: 'result delivery must go through POST /api/v1/task-runs/:id/result so the delivery gate applies' };
+    }
+    const current = await pool.query('SELECT output_target FROM task_run WHERE id=$1', [req.params.id]);
+    if (current.rows[0]?.output_target) {
+      throw { status: 409, code: 'RESULT_DELIVERY_REQUIRED', message: 'this TaskRun has a frozen outputTarget; submit its result through POST /api/v1/task-runs/:id/result (delivery gate)' };
+    }
+    // P1-E3-02：complete 不得把事件流中的 turn/end error 静默标为 COMPLETED。
+    const turnError = turnErrorOf(body?.result?.events);
+    if (turnError) {
+      throw { status: 422, code: 'TURN_ENDED_WITH_ERROR', message: `turn/end.reason.kind=error cannot be completed (${turnError.code}); report failure via POST /api/v1/task-runs/:id/fail` };
+    }
+    return transitionTaskRun(req.params.id, 'COMPLETED', undefined, body?.result, req.log, normalizeRuntimeSessionReport(body, req.log));
+  }));
   app.post('/api/v1/task-runs/:id/fail', wrapRun((req) => transitionTaskRun(req.params.id, 'FAILED', undefined, (req.body as any)?.result)));
-  app.post('/api/v1/task-runs/:id/cancel', wrapRun((req) => transitionTaskRun(req.params.id, 'CANCEL_REQUESTED')));
+  app.post('/api/v1/task-runs/:id/cancel', wrapRun(async (req) => {
+    // TC-FLT-02：取消请求必须记录发起人 + 原因；服务身份只来自已验证 mTLS（req.auth.serviceId），
+    // 不接受请求体/请求头自报。人工原因仅 MANUAL/SAFETY_POLICY；服务身份不得使用 MANUAL。
+    const body = (req.body ?? {}) as any;
+    const auth = (req as any).auth ?? {};
+    const serviceId = auth.serviceId as string | undefined;
+    const userId = auth.userId as string | undefined;
+    if (!serviceId && !userId) throw { status: 401, code: 'HUMAN_OR_SERVICE_IDENTITY_REQUIRED', message: 'cancel requires an authenticated user or service principal' };
+    const actor = serviceId
+      ? { type: 'SERVICE', id: `service.${serviceId}` }
+      : { type: 'USER', id: userId! };
+    if (body.requestedBy) {
+      const requested = body.requestedBy as any;
+      const requestedId = String(requested.id ?? '');
+      const matches = requested.type === actor.type && (requestedId === actor.id || requestedId === serviceId);
+      if (!matches) throw { status: 403, code: 'CANCEL_FORBIDDEN', message: 'requestedBy does not match the authenticated principal' };
+    }
+    const reason = body.reason;
+    if (reason !== 'MANUAL' && reason !== 'SAFETY_POLICY') {
+      throw { status: 400, code: 'TERMINATION_REASON_NOT_ALLOWED', message: 'cancel reason must be MANUAL or SAFETY_POLICY' };
+    }
+    if (actor.type === 'SERVICE' && reason === 'MANUAL') {
+      throw { status: 400, code: 'TERMINATION_REASON_NOT_ALLOWED', message: 'service principals may only cancel with SAFETY_POLICY' };
+    }
+    const idempotencyKey = typeof body.idempotencyKey === 'string' && body.idempotencyKey ? body.idempotencyKey : null;
+    if (idempotencyKey) {
+      const existing = await pool.query('SELECT * FROM task_cancel_request WHERE task_run_id=$1 AND idempotency_key=$2', [req.params.id, idempotencyKey]);
+      if (existing.rows[0]) return { requestId: existing.rows[0].request_id, status: 'CANCEL_REQUESTED', requestedBy: { type: existing.rows[0].requested_by_type, id: existing.rows[0].requested_by_id }, reason: existing.rows[0].reason, duplicated: true };
+    }
+    await authorizeTask(pool, req, req.params.id);
+    const requestId = `cancel.${randomUUID()}`;
+    const via = serviceId ? `mTLS(service.${serviceId})` : 'SSO';
+    await pool.query(
+      `INSERT INTO task_cancel_request (request_id,task_run_id,requested_by_type,requested_by_id,reason,via,outcome,idempotency_key)
+       VALUES ($1,$2,$3,$4,$5,$6,'ACCEPTED',$7)`,
+      [requestId, req.params.id, actor.type, actor.id, reason, via, idempotencyKey],
+    );
+    await pool.query(
+      `INSERT INTO authz_log (user_id,resource,action,data_scope,allowed) VALUES ($1,$2,'task.cancel',$3,true)`,
+      [actor.id, `task_run:${req.params.id}`, reason],
+    );
+    const task = await transitionTaskRun(req.params.id, 'CANCEL_REQUESTED');
+    return { requestId, status: task.status, task, requestedBy: actor, reason, via, duplicated: false };
+  }));
   app.post('/api/v1/task-runs/:id/cancelled', wrapRun((req) => transitionTaskRun(req.params.id, 'CANCELLED')));
   app.post('/api/v1/task-runs/:id/archive', wrapRun((req) => transitionTaskRun(req.params.id, 'ARCHIVED')));
 
@@ -535,7 +1279,7 @@ export function registerFleetV1(app: FastifyInstance, pool: Pool) {
         [b.desiredReleaseId],
       );
       if (!target.rows[0]) return fail(reply, 404, 'RELEASE_NOT_FOUND', 'package release not found');
-      if (!['APPROVED', 'CANARY', 'ONLINE_EVALUATING', 'ROLLOUT', 'ACTIVE'].includes(target.rows[0].status)) {
+      if (!DEPLOYABLE_RELEASE_STATUSES.includes(target.rows[0].status)) {
         return fail(reply, 409, 'RELEASE_NOT_DEPLOYABLE', 'package release is not approved for deployment');
       }
       if (target.rows[0].role_id !== b.roleId) {

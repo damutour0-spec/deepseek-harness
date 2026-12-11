@@ -1,0 +1,19 @@
+*   Trying 127.0.0.1:18443...
+* schannel: disabled automatic use of client certificate
+* schannel: using IP address, SNI is not supported by OS.
+* ALPN: curl offers http/1.1
+* schannel: added 1 certificate(s) from CA file 'certs\ca.crt'
+* schannel: connection hostname (127.0.0.1) matched cert's IP address!
+* ALPN: server accepted http/1.1
+* Established connection to 127.0.0.1 (127.0.0.1 port 18443) from 127.0.0.1 port 58750
+* using HTTP/1.x
+> GET /healthz HTTP/1.1
+> Host: 127.0.0.1:18443
+> User-Agent: curl/8.22.0
+> Accept: */*
+>
+* Request completely sent off
+* Recv failure: Connection was aborted
+* schannel: recv returned error 56
+* closing connection #0
+curl: (56) Recv failure: Connection was aborted

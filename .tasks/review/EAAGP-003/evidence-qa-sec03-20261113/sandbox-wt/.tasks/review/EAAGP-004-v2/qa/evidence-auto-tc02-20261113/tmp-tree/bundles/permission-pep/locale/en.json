@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Permission PEP",
+    "description": "Applies tool allow/deny and write-tool guard from the central policy."
+  }
+}

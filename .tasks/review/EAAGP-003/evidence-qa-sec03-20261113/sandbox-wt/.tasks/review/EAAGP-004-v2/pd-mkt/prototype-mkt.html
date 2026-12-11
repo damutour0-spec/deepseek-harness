@@ -1,0 +1,1758 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EAAGP 路 MKT 浼佷笟 Agent 甯傚満 路 鍙氦浜掑師鍨嬶紙EAAGP-004-v2 / 闃舵浜?路 杩斿伐鐗堬級</title>
+<style>
+
+:root{
+  --navy:#12141f; --ink:#181818; --paper:#fff; --canvas:#f7f8f7; --line:#dfe2e5; --line2:#c9cdd2;
+  --muted:#68707c; --subtle:#8a919b; --accent:#0f766e; --accent-soft:#e6f2f0;
+  --green:#047857; --green-bg:#d9f2e5; --amber:#b45309; --amber-bg:#fdf0d2; --red:#b91c1c;
+  --red-bg:#fde4e4; --blue:#1d4ed8; --blue-bg:#e3ebfd; --purple:#6d28d9; --purple-bg:#eee7fb;
+  --gray-bg:#eef0f1;
+  --mono:"JetBrains Mono","SFMono-Regular",Consolas,"Liberation Mono","Microsoft YaHei",monospace;
+  --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:#dfe3e6;color:var(--ink);font:13px/1.5 var(--sans);min-width:1180px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.45}
+h1,h2,h3,h4,p{margin:0}
+a{color:var(--accent);text-decoration:none}
+svg{flex-shrink:0}
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-thumb{background:#c2c7cd;border-radius:6px}
+.mono{font-family:var(--mono);font-size:.92em}
+.muted{color:var(--muted)}.subtle{color:var(--subtle)}
+.small{font-size:10px}.tiny{font-size:9px}.nowrap{white-space:nowrap}
+.row{display:flex;align-items:center;gap:8px}
+.between{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.stack{display:flex;flex-direction:column;gap:10px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+.divider{height:1px;background:var(--line);margin:12px 0}
+
+/* ============ 控制台骨架 ============ */
+.app{height:100vh;display:flex;overflow:hidden}
+.global-sidebar{width:224px;flex:0 0 224px;height:100vh;background:var(--navy);color:#d9dce5;display:flex;flex-direction:column}
+.brand{height:68px;padding:0 18px;display:flex;align-items:center;gap:11px;border-bottom:1px solid #292c38}
+.brand-mark{width:33px;height:33px;display:grid;place-items:center;border:1px solid #535867;color:#22d3ee;font:600 14px var(--mono)}
+.brand strong{color:#fff;font-size:15px;letter-spacing:.02em;display:block}
+.brand small{color:#858b9a;font:9px var(--mono);letter-spacing:.09em}
+.site-selector{margin:14px 12px 10px;padding:10px;border:1px solid #303441;display:flex;align-items:center;gap:9px}
+.site-selector>div{flex:1;min-width:0}
+.site-selector strong{color:#f4f5f8;font-size:12px;font-weight:550;display:block}
+.site-selector small{color:#898f9e;font-size:10px}
+.site-indicator{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+.gs-nav{display:flex;flex-direction:column;padding:4px 10px;gap:2px;overflow:auto}
+.gs-item{height:38px;padding:0 11px;border:0;background:transparent;color:#aeb3c0;display:flex;align-items:center;gap:10px;text-align:left;border-radius:3px;width:100%}
+.gs-item span{flex:1}
+.gs-item:hover{background:#1c202d;color:#fff}
+.gs-item.is-active{background:#252a37;color:#fff;box-shadow:inset 2px 0 0 #22d3ee}
+.gs-foot{margin-top:auto;padding:12px;border-top:1px solid #292c38}
+.signed{margin-top:8px;padding:10px 6px 0;border-top:1px solid #292c38;display:flex;align-items:center;gap:9px}
+.signed .ava{width:29px;height:29px;display:grid;place-items:center;background:#343947;color:#fff;border-radius:50%;font-size:11px}
+.signed strong{color:#e8eaf0;font-size:11px;display:block}
+.signed small{color:#858b9a;font-size:9px}
+.app-main{min-width:0;flex:1;height:100vh;display:flex;flex-direction:column}
+.topbar{height:58px;flex:0 0 58px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 18px;gap:16px;z-index:30}
+.topbar-context strong{font-size:12px;display:block}
+.topbar-context code{color:var(--subtle);font-size:9px;letter-spacing:.05em;font-family:var(--mono)}
+.top-search{width:min(320px,24vw);height:32px;margin-left:auto;border:1px solid var(--line);background:#f8f9f9;display:flex;align-items:center;gap:8px;padding:0 9px;color:var(--muted);font-size:11px}
+.top-search kbd{border:1px solid #d5d8dc;background:#fff;color:#7c8490;padding:1px 5px;font:9px var(--mono);margin-left:auto}
+.identity{display:flex;align-items:center;gap:8px}
+.identity .ava{width:28px;height:28px;border-radius:50%;background:#252a37;color:#fff;display:grid;place-items:center;font-size:11px}
+.identity .who{font-size:11px;line-height:1.25}
+.identity .who small{display:block;color:var(--subtle);font-size:9px}
+.role-select{height:30px;border:1px solid var(--line);background:#fff;font-size:11px;padding:0 6px;max-width:180px}
+.workspace-body{min-height:0;flex:1;display:flex}
+.workspace-nav{width:184px;flex:0 0 184px;background:#f8f9f8;border-right:1px solid var(--line);display:flex;flex-direction:column}
+.ws-title{padding:18px 16px 10px}
+.ws-title span{font-size:14px;font-weight:650;display:block}
+.ws-title small{color:var(--subtle);font:9px var(--mono);letter-spacing:.1em}
+.ws-nav{padding:0 8px;display:flex;flex-direction:column;gap:2px}
+.ws-item{height:36px;border:0;background:transparent;color:#555e6a;display:flex;align-items:center;gap:8px;padding:0 10px;text-align:left;border-radius:3px;font-size:12px;width:100%}
+.ws-item span{flex:1}
+.ws-item em{min-width:17px;height:16px;display:grid;place-items:center;border:1px solid var(--line);color:var(--subtle);font:normal 9px var(--mono);font-style:normal;background:#fff}
+.ws-item:hover{background:#eef0ef;color:var(--ink)}
+.ws-item.is-active{background:#e4e9e7;color:#0d5f59;font-weight:600}
+.ws-foot{margin:auto 12px 12px;padding-top:12px;border-top:1px solid var(--line);color:var(--subtle);font-size:10px;line-height:1.6}
+.ws-foot b{color:var(--accent);font:600 10px var(--mono)}
+.main-stage{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column}
+.view-content{min-height:0;overflow:auto;padding:20px 22px 30px}
+
+/* ============ 通用组件 ============ */
+.breadcrumb{display:flex;align-items:center;gap:5px;color:var(--subtle);font-size:10px;margin-bottom:8px}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:14px}
+.page-title{font-size:21px;line-height:1.3;font-weight:650;letter-spacing:-.01em}
+.page-title small{font:11px var(--mono);color:var(--subtle);margin-left:8px;font-weight:400}
+.page-sub{color:var(--muted);font-size:11px;margin-top:5px;max-width:820px}
+.page-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding-top:4px}
+.btn{min-height:32px;padding:0 12px;border:1px solid transparent;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:550;white-space:nowrap;background:#fff}
+.btn-primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+.btn-primary:hover{background:#272b3a}
+.btn-secondary{background:#fff;color:#353c46;border-color:var(--line2)}
+.btn-secondary:hover{background:#f4f4f4;border-color:#aab0b7}
+.btn-ghost{border-color:transparent;background:transparent;color:var(--accent);padding:0 6px}
+.btn-danger{background:#fff;color:#991b1b;border-color:#e7b4b4}
+.btn-danger:hover{background:#fdf0f0}
+.btn-sm{min-height:26px;padding:0 8px;font-size:10px}
+.btn-block{width:100%}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:12px;font-size:10px;font-weight:550;border:1px solid transparent;white-space:nowrap}
+.pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.p-green{background:var(--green-bg);color:var(--green);border-color:#a7dfc5}
+.p-amber{background:var(--amber-bg);color:var(--amber);border-color:#ecd39a}
+.p-red{background:var(--red-bg);color:var(--red);border-color:#eeb7b7}
+.p-blue{background:var(--blue-bg);color:var(--blue);border-color:#b9caf5}
+.p-gray{background:var(--gray-bg);color:#4b5563;border-color:#d7dbdf}
+.p-purple{background:var(--purple-bg);color:var(--purple);border-color:#d5c4f2}
+.p-teal{background:var(--accent-soft);color:var(--accent);border-color:#b9dcd6}
+.tag{display:inline-block;padding:1px 6px;background:#f1f3f3;border:1px solid var(--line);color:#556;font-size:9.5px;border-radius:2px}
+.card{background:#fff;border:1px solid var(--line)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-bottom:1px solid var(--line);background:#fcfcfc}
+.card-head h2{font-size:12px;font-weight:650;display:flex;align-items:center;gap:7px}
+.card-head .sub{color:var(--subtle);font-size:10px}
+.card-body{padding:13px}
+.kv{display:grid;grid-template-columns:118px minmax(0,1fr);gap:8px 12px;font-size:11px}
+.kv dt{color:var(--subtle)}
+.kv dd{margin:0;color:#333b45;min-width:0;overflow-wrap:anywhere}
+.digest{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:9.5px;background:#f2f5f4;border:1px solid #e2e7e5;padding:1px 5px;color:#0f5f59;border-radius:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.banner{display:flex;align-items:flex-start;gap:9px;padding:9px 12px;border:1px solid;font-size:11px;margin-bottom:12px;border-radius:3px}
+.banner strong{display:block;margin-bottom:2px}
+.b-warn{background:#fffbeb;border-color:#eed9a4;color:#92400e}
+.b-info{background:#eff6ff;border-color:#c7d7f8;color:#1e40af}
+.b-danger{background:#fef2f2;border-color:#f0c2c2;color:#991b1b}
+.b-success{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+.b-gray{background:#f8f9f9;border-color:#dfe2e5;color:#4b5563}
+.banner .i{width:15px;height:15px;margin-top:1px;flex:0 0 auto}
+.empty{padding:38px 20px;text-align:center;color:var(--muted);border:1px dashed var(--line2);background:#fcfcfc}
+.empty .glyph{width:44px;height:44px;border:1px solid var(--line2);display:grid;place-items:center;margin:0 auto 10px;color:var(--subtle);background:#fff}
+.empty h3{font-size:13px;color:var(--ink);margin-bottom:5px}
+.empty p{font-size:11px;line-height:1.6;max-width:460px;margin:0 auto 12px}
+.error-panel,.deny-panel,.notfound{border:1px solid var(--line);background:#fff;padding:34px 30px;max-width:660px;margin:34px auto}
+.error-panel .code,.deny-panel .code{font:10px var(--mono);color:var(--red);letter-spacing:.06em}
+.error-panel h2,.deny-panel h2{font-size:17px;margin:8px 0 6px}
+.error-panel p,.deny-panel p{color:var(--muted);font-size:11px;line-height:1.7}
+.reqid{margin-top:12px;font:9.5px var(--mono);color:var(--subtle)}
+.skeleton{background:linear-gradient(90deg,#eef0f0 25%,#f6f7f7 37%,#eef0f0 63%);background-size:400% 100%;animation:sk 1.2s ease infinite;border-radius:2px}
+@keyframes sk{0%{background-position:100% 50%}100%{background-position:0 50%}}
+.sk-line{height:10px;margin-bottom:9px}
+.sk-card{height:150px;border:1px solid var(--line);background:#fff;padding:14px}
+.spinner{width:14px;height:14px;border:2px solid #cbd5d3;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* 表格 */
+.tbl-wrap{background:#fff;border:1px solid var(--line);overflow:hidden}
+.tbl{width:100%;border-collapse:collapse;font-size:11px}
+.tbl th{text-align:left;font-size:9.5px;font-weight:600;color:var(--subtle);background:#fafbfa;padding:8px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:9px 11px;border-bottom:1px solid #eef0f1;vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:hover{background:#fcfdfc}
+.tbl .main-cell b{display:block;font-size:11.5px;font-weight:600;color:#222}
+.tbl .main-cell small{color:var(--subtle);font-size:9.5px}
+.tbl .right{text-align:right}
+.tbl .actions{white-space:nowrap;text-align:right}
+.tbl .muted-cell{color:var(--muted)}
+.tbl tr.is-dim td{color:var(--subtle);background:#fcfcfc}
+
+/* 统计条 */
+.stat-strip{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid var(--line);background:#fff;margin-bottom:12px}
+.stat-strip>div{padding:10px 13px;border-right:1px solid var(--line)}
+.stat-strip>div:last-child{border-right:0}
+.stat-strip span{font-size:9.5px;color:var(--subtle);display:block}
+.stat-strip b{font:600 17px var(--mono);display:block;margin-top:2px}
+.stat-strip small{color:var(--subtle);font-size:9px}
+
+/* 筛选条 */
+.filterbar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.input,.select{height:31px;border:1px solid var(--line);background:#fff;padding:0 9px;font-size:11px;border-radius:3px;min-width:0}
+.input:focus,.select:focus,.textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(15,118,110,.12)}
+.input-search{width:250px;display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;height:31px;padding:0 9px}
+.input-search input{border:0;outline:none;flex:1;font-size:11px;background:transparent}
+.textarea{height:auto;min-height:62px;padding:8px 9px;resize:vertical;width:100%;line-height:1.6;border:1px solid var(--line);border-radius:3px;font-size:11px}
+.list-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 10px;color:var(--muted);font-size:10.5px}
+
+/* 目录卡片 */
+.catalog-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.listing-card{background:#fff;border:1px solid var(--line);display:flex;flex-direction:column;min-height:192px;transition:border-color .15s,box-shadow .15s}
+.listing-card:hover{border-color:var(--line2);box-shadow:0 3px 10px rgba(18,20,31,.05)}
+.lc-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px 0}
+.lc-title{padding:7px 12px 0;font-size:13.5px;font-weight:650;line-height:1.35}
+.lc-title small{font:10px var(--mono);color:var(--subtle);margin-left:5px;font-weight:400}
+.lc-sum{color:var(--muted);font-size:10.5px;line-height:1.55;padding:5px 12px 8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lc-meta{padding:0 12px 8px;display:flex;flex-wrap:wrap;gap:4px 8px;font-size:9.5px;color:var(--muted)}
+.lc-meta b{font-weight:600;color:#333b45}
+.caps{display:flex;flex-wrap:wrap;gap:4px;padding:0 12px 9px}
+.cap{display:inline-flex;align-items:center;gap:3px;font-size:9px;border:1px solid var(--line);padding:1px 5px;border-radius:2px;color:#9aa1aa}
+.cap.on{color:var(--accent);border-color:#b9dcd6;background:var(--accent-soft)}
+.cap.blocked{color:#b45309;border-color:#ecd39a;background:#fffbeb}
+.cap.off-line{text-decoration:line-through;color:#b6bcc4}
+.lc-foot{margin-top:auto;border-top:1px solid #eef0f1;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:9.5px;color:var(--subtle)}
+.lc-foot button{border:0;background:transparent;color:var(--accent);font-size:10px;display:flex;align-items:center;gap:3px;padding:0}
+.load-more{display:flex;justify-content:center;margin-top:14px}
+
+/* 详情 */
+.detail-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+.detail-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.detail-title{font-size:22px;font-weight:650;line-height:1.3;margin:2px 0 3px}
+.detail-title small{font:11px var(--mono);color:var(--subtle);margin-left:8px;font-weight:400}
+.detail-sum{color:var(--muted);font-size:11.5px;line-height:1.6;max-width:700px;margin-top:4px}
+.cap-strip{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);background:#fff;margin:14px 0}
+.cap-cell{padding:9px 12px;border-right:1px solid var(--line);font-size:10px;display:flex;flex-direction:column;gap:2px}
+.cap-cell:last-child{border-right:0}
+.cap-cell strong{font-size:11px;display:flex;align-items:center;gap:5px}
+.cap-cell em{font-style:normal;color:var(--subtle);font-size:9px;line-height:1.4}
+.cap-cell.on strong{color:var(--green)}
+.cap-cell.off strong{color:#8a0f0f}
+.coverage{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.evidence{border:1px solid var(--line);background:#fff}
+.ev-row{display:grid;grid-template-columns:120px minmax(0,1fr) 128px;gap:10px;padding:9px 12px;border-bottom:1px solid #eef0f1;align-items:center;font-size:10.5px}
+.ev-row:last-child{border-bottom:0}
+.ev-row .label{color:var(--subtle);display:flex;flex-direction:column}
+.ev-row .label b{color:#333b45;font-weight:600;font-size:10.5px}
+.ev-row .val{min-width:0}
+.ev-row .id{font-family:var(--mono);font-size:10px;color:#333b45}
+.ev-row .state{text-align:right}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 0}
+.tab{border:0;border-bottom:2px solid transparent;background:transparent;padding:8px 11px;font-size:11px;color:var(--muted);margin-bottom:-1px}
+.tab.on{border-bottom-color:var(--accent);color:#0d5f59;font-weight:600}
+
+/* 步骤条 */
+.stepper{display:flex;align-items:center;gap:0;border:1px solid var(--line);background:#fff;margin-bottom:12px;overflow:hidden}
+.step{flex:1;display:flex;align-items:center;gap:7px;padding:9px 12px;border-right:1px solid var(--line);font-size:10.5px;color:var(--subtle);min-width:0}
+.step:last-child{border-right:0}
+.step i{width:18px;height:18px;border-radius:50%;border:1px solid var(--line2);display:grid;place-items:center;font:normal 9.5px var(--mono);font-style:normal;flex:0 0 auto;background:#fff}
+.step b{font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step.done{color:var(--green);background:#f7fcf9}
+.step.done i{border-color:#a7dfc5;background:var(--green-bg);color:var(--green)}
+.step.on{color:#0d5f59;background:var(--accent-soft);font-weight:600}
+.step.on i{border-color:var(--accent);background:var(--accent);color:#fff}
+
+/* 裁剪矩阵 / 审核清单 */
+.trim-table{width:100%;border-collapse:collapse;font-size:10.5px}
+.trim-table th{text-align:left;font-size:9px;color:var(--subtle);padding:7px 10px;border-bottom:1px solid var(--line);background:#fafbfa;white-space:nowrap}
+.trim-table td{padding:7px 10px;border-bottom:1px solid #eef0f1;vertical-align:middle}
+.trim-table tr:last-child td{border-bottom:0}
+.trim-table tr.off td{background:#fcfcfc;color:var(--subtle)}
+.check-row{display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px dashed #eef0f1;font-size:10.5px}
+.check-row:last-child{border-bottom:0}
+.check-row .mark{width:15px;height:15px;border-radius:50%;display:grid;place-items:center;font-size:9px;flex:0 0 auto;margin-top:1px}
+.m-ok{background:var(--green-bg);color:var(--green);border:1px solid #a7dfc5}
+.m-warn{background:var(--amber-bg);color:var(--amber);border:1px solid #ecd39a}
+.m-no{background:var(--red-bg);color:var(--red);border:1px solid #eeb7b7}
+.mut{color:var(--subtle)}
+.decision{background:#fff;border:1px solid var(--line);position:sticky;top:0}
+.decision .card-body{padding:12px}
+.radio-row{display:flex;gap:8px;margin-bottom:10px}
+.radio-opt{flex:1;border:1px solid var(--line);border-radius:3px;padding:8px 10px;font-size:10.5px;display:flex;align-items:center;gap:7px;background:#fff}
+.radio-opt.on{border-color:var(--accent);background:var(--accent-soft);color:#0d5f59;font-weight:600}
+.radio-opt i{width:12px;height:12px;border-radius:50%;border:1px solid var(--line2);display:block;flex:0 0 auto}
+.radio-opt.on i{border:3px solid var(--accent);background:#fff}
+.field{margin-bottom:10px}
+.field label{display:block;font-size:9.5px;color:var(--subtle);margin-bottom:4px}
+.field .input,.field .select,.field .textarea{width:100%}
+.help{font-size:9.5px;color:var(--subtle);line-height:1.5;margin-top:3px}
+.warn-inline{color:var(--amber);font-size:10px}
+.kv-compact{display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 10px;font-size:10.5px}
+.kv-compact dt{color:var(--subtle)}
+.kv-compact dd{margin:0;color:#333b45;overflow-wrap:anywhere}
+.code-block{font:9.5px/1.6 var(--mono);background:#0f1720;color:#cbd5d1;padding:11px 12px;border-radius:3px;white-space:pre-wrap;overflow:auto;max-height:230px}
+.code-block .k{color:#7dd3c0}.code-block .s{color:#f0c987}.code-block .c{color:#6b7d7a}
+.mono-badge{font:9px var(--mono);padding:1px 5px;border:1px solid var(--line);border-radius:2px;background:#fafbfa;color:#3d4550;white-space:nowrap}
+.trigger-chip{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;border:1px solid #b9dcd6;background:var(--accent-soft);color:#0d5f59;padding:2px 7px;border-radius:10px;white-space:nowrap}
+.radio-cards{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.radio-card{border:1px solid var(--line);border-radius:3px;padding:9px 11px;background:#fff;font-size:10.5px}
+.radio-card.on{border-color:var(--accent);background:var(--accent-soft)}
+.radio-card.disabled{background:#fafafa;color:var(--subtle);border-style:dashed}
+.radio-card b{display:block;font-size:11px;margin-bottom:2px}
+.radio-card small{color:var(--subtle);font-size:9px;line-height:1.45;display:block}
+.mini-timeline{display:flex;flex-direction:column;gap:0}
+.tl-row{display:grid;grid-template-columns:13px minmax(0,1fr);gap:8px;font-size:10px;padding:5px 0}
+.tl-dot{width:7px;height:7px;border-radius:50%;background:var(--line2);margin-top:4px}
+.tl-dot.ok{background:var(--green)}.tl-dot.warn{background:var(--amber)}.tl-dot.bad{background:var(--red)}
+.tl-row b{font-weight:600;color:#333b45}
+.tl-row small{color:var(--subtle);display:block;font-size:9px}
+.tag-list{display:flex;flex-wrap:wrap;gap:5px}
+
+/* ============ DSH 客户端 ============ */
+.dsh-wrap{height:100vh;padding:14px;background:#dfe3e6}
+.window{height:100%;background:#f4f5f6;border:1px solid #c3c9ce;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(18,21,26,.18)}
+.titlebar{height:44px;flex:0 0 44px;background:#f7f8f9;border-bottom:1px solid #e3e6e8;display:flex;align-items:center;gap:12px;padding:0 14px}
+.traffic{display:flex;gap:5px}
+.traffic i{width:9px;height:9px;border-radius:50%;background:#d1d5d9;display:block}
+.traffic i:nth-child(1){background:#f2b8b5}.traffic i:nth-child(2){background:#f5d48a}.traffic i:nth-child(3){background:#a8d5b5}
+.app-name{font-weight:650;font-size:12px;letter-spacing:.02em}
+.app-name small{display:block;font:8px var(--mono);color:var(--subtle);letter-spacing:.1em}
+.workspace{font-size:10px;color:var(--muted);border-left:1px solid #e3e6e8;padding-left:12px}
+.resource-badge{display:inline-flex;align-items:center;gap:5px;font-size:9.5px;color:#0d5f59;background:var(--accent-soft);border:1px solid #b9dcd6;border-radius:10px;padding:2px 8px}
+.resource-badge.warn{color:#92400e;background:#fffbeb;border-color:#ecd39a}
+.resource-badge.bad{color:#991b1b;background:#fef2f2;border-color:#f0c2c2}
+.spacer{flex:1}
+.user{font-size:10.5px;color:#3d4550}
+.user small{display:block;color:var(--subtle);font-size:9px}
+.dsh-body{flex:1;min-height:0;display:flex}
+.rail{width:224px;flex:0 0 224px;background:#12151a;color:#cfd4da;display:flex;flex-direction:column;padding:12px 10px}
+.new-chat{height:34px;border:1px solid #2e3640;border-radius:4px;background:#1a1f26;color:#e8ebee;font-size:11px;display:flex;align-items:center;gap:7px;padding:0 10px}
+.rail-section{margin:16px 8px 6px;font:9px var(--mono);letter-spacing:.11em;color:#7f8792}
+.rail-item{border:0;background:transparent;color:#b9c0c8;height:32px;border-radius:4px;padding:0 9px;display:flex;align-items:center;gap:8px;text-align:left;font-size:11.5px;width:100%}
+.rail-item:hover{background:#1c222a;color:#fff}
+.rail-item.active{background:#232b34;color:#fff;box-shadow:inset 2px 0 0 #5eead4}
+.rail-item .dot{margin-left:auto;width:5px;height:5px;border-radius:50%;background:#5eead4}
+.rail-session{font-size:10.5px;color:#8f97a2;padding:6px 9px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail-bottom{margin-top:auto;border-top:1px solid #262e37;padding:10px 8px 2px;color:#7f8792;font-size:10px;display:flex;flex-direction:column;gap:7px}
+.dsh-main{flex:1;min-width:0;display:flex;flex-direction:column;background:#f4f5f6}
+.main-head{height:58px;flex:0 0 58px;background:#fff;border-bottom:1px solid #e3e6e8;display:flex;align-items:center;justify-content:space-between;padding:0 20px;gap:12px}
+.main-head h1{font-size:14px;font-weight:650;margin:0}
+.main-head p{margin:2px 0 0;color:var(--muted);font-size:10px}
+.dsh-content{flex:1;min-height:0;overflow:auto;padding:18px 20px}
+.agent-card{background:#fff;border:1px solid #e3e6e8;border-radius:5px;padding:13px;display:flex;flex-direction:column;gap:7px;min-height:176px}
+.agent-card h3{font-size:13px;margin:0}
+.agent-card h3 small{font:9px var(--mono);color:var(--subtle);font-weight:400;margin-left:5px}
+.agent-card p{color:var(--muted);font-size:10px;line-height:1.55;flex:1;margin:0}
+.agent-card .meta{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:9px;color:var(--muted)}
+.agent-card .meta b{color:#333b45;font-weight:600}
+.agent-card .foot{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #eef0f1;padding-top:8px;font-size:9.5px;color:var(--subtle);gap:8px}
+.gate{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);background:#fff;border-radius:5px;font-size:10px;margin-bottom:12px}
+.gate.ok{background:#f0fdf4;border-color:#b7e4c7;color:#166534}
+.gate.warn{background:#fffbeb;border-color:#ecd39a;color:#92400e}
+.gate.bad{background:#fef2f2;border-color:#f0c2c2;color:#991b1b}
+.gate .gate-items{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.gate .gi{display:inline-flex;align-items:center;gap:4px}
+.gate .gi b{font-weight:600}
+.dsh-denry{background:#fff;border:1px solid #e3e6e8;border-radius:5px;padding:32px 30px;max-width:720px;margin:24px auto}
+.dsh-denry .code{font:9.5px var(--mono);color:var(--red);letter-spacing:.05em}
+.dsh-denry h2{font-size:17px;margin:8px 0 6px}
+.dsh-denry p{color:var(--muted);font-size:11px;line-height:1.7}
+.dsh-denry ul{color:var(--muted);font-size:11px;line-height:1.8;padding-left:18px;margin:8px 0 0}
+.footer-note{color:var(--subtle);font-size:9px;margin-top:12px;line-height:1.6}
+
+/* 原型状态切换浮层（截图时默认隐藏） */
+.dock{display:none;position:fixed;right:14px;bottom:14px;z-index:99;background:#12151a;color:#dbe2e6;border-radius:5px;padding:9px 11px;font-size:10px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:560px}
+body.with-dock .dock{display:flex;flex-direction:column;gap:7px}
+.dock .dock-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.dock b{color:#5eead4;font:9px var(--mono);letter-spacing:.08em;margin-right:4px}
+.dock button{border:1px solid #34404c;background:#1b222b;color:#cfd6dc;height:22px;padding:0 7px;font-size:9px;border-radius:3px}
+.dock button.on{background:#0f766e;border-color:#0f766e;color:#fff}
+.toast{display:none;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#12151a;color:#fff;padding:8px 14px;border-radius:4px;font-size:11px;z-index:100;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast.show{display:block}
+
+
+/* ===== 返工增量：effectiveState / 激活回执 / 终止链 / 只读投影 / 深链 ===== */
+.p-cyan{background:#e0f2fe;color:#0369a1;border-color:#bae6fd}
+.deep-link{display:inline-flex;align-items:center;gap:3px;font-size:9.5px;color:#1d4ed8;border:1px solid #c7d7f8;background:#eff6ff;padding:1px 6px;border-radius:2px;white-space:nowrap}
+.sec-badge{display:inline-flex;align-items:center;gap:3px;font:9px var(--mono);letter-spacing:.04em;color:#5b21b6;background:#f3e8ff;border:1px solid #ddd0f5;padding:1px 5px;border-radius:2px;white-space:nowrap}
+.activation{border:1px solid var(--line);background:#fff;margin-top:12px}
+.activation.act-pending{border-color:#b9caf5;background:#f8faff}
+.activation.act-failed{border-color:#eeb7b7;background:#fffafa}
+.activation.act-lost{border-color:#ecd39a;background:#fffdf5}
+.activation.act-changed{border-color:#eeb7b7;background:#fffafa}
+.activation .act-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11px;font-weight:600}
+.activation .act-body{padding:10px 12px;display:grid;grid-template-columns:110px minmax(0,1fr) 110px minmax(0,1fr);gap:6px 14px;font-size:10px}
+.activation .act-body dt{color:var(--subtle);margin:0}
+.activation .act-body dd{margin:0;color:#333b45;font-family:var(--mono);font-size:9.5px;overflow-wrap:anywhere}
+.act-note{grid-column:1/-1;color:var(--muted);font-family:var(--sans);font-size:10px;line-height:1.6;margin-top:2px}
+.act-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.term-chain{border:1px solid var(--line);background:#fff;margin-top:12px}
+.term-row{display:grid;grid-template-columns:150px minmax(0,1fr) 150px;gap:10px;padding:8px 12px;border-bottom:1px solid #eef0f1;align-items:center;font-size:10px}
+.term-row:last-child{border-bottom:0}
+.term-row .t-name{font-family:var(--mono);font-size:9.5px;color:#333b45}
+.term-row .t-desc{color:var(--muted);min-width:0}
+.term-row .t-state{text-align:right}
+.auto-panel{border:1px solid var(--line);background:#fcfdfc;margin-top:12px}
+.auto-panel .auto-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);background:#f8faf9}
+.auto-panel .auto-head h3{font-size:11px;font-weight:650;display:flex;align-items:center;gap:6px}
+.auto-grid{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid #eef0f1}
+.auto-grid>div{padding:9px 12px;border-right:1px solid #eef0f1}
+.auto-grid>div:last-child{border-right:0}
+.auto-grid span{font-size:9px;color:var(--subtle);display:block}
+.auto-grid b{font:600 14px var(--mono);display:block;margin-top:2px}
+.dispatch-card{padding:9px 12px;border-bottom:1px solid #eef0f1;font-size:9.5px;line-height:1.7;color:var(--muted)}
+.dispatch-card b{color:#333b45}
+.dispatch-card .mono{font-size:9px}
+.auto-foot{padding:8px 12px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.dual-rev{display:inline-flex;align-items:center;gap:4px;font-size:9px;border:1px solid var(--line);background:#fff;padding:1px 5px;border-radius:2px;white-space:nowrap}
+.dual-rev.active{color:var(--green);border-color:#a7dfc5;background:var(--green-bg)}
+.dual-rev.pending{color:var(--amber);border-color:#ecd39a;background:var(--amber-bg)}
+.dual-rev.discarded{color:var(--subtle);text-decoration:line-through}
+.switch{position:relative;display:inline-block;width:30px;height:16px;background:#cbd2d8;border-radius:8px;vertical-align:middle}
+.switch.on{background:var(--accent)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s}
+.switch.on::after{left:16px}
+.state-legend{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:9.5px;color:var(--subtle);margin-top:8px}
+.masked{position:relative;border:1px dashed var(--line2);background:#fafbfb;padding:14px;text-align:center;font-size:10px;color:var(--muted)}
+.masked b{display:block;color:#333b45;margin-bottom:3px;font-size:10.5px}
+.timeline-wide{border-left:2px solid var(--line);margin:6px 0 0 6px;padding-left:12px;display:flex;flex-direction:column;gap:8px}
+.tl-item{position:relative;font-size:10px;line-height:1.6}
+.tl-item::before{content:"";position:absolute;left:-17px;top:5px;width:7px;height:7px;border-radius:50%;background:var(--line2)}
+.tl-item.ok::before{background:var(--green)}.tl-item.warn::before{background:var(--amber)}.tl-item.bad::before{background:var(--red)}
+.tl-item b{display:block;font-weight:600;color:#333b45}
+.tl-item small{color:var(--subtle);font-size:9px}
+.q-help{font-size:9.5px;color:var(--muted);line-height:1.6;padding:8px 12px;border-top:1px dashed var(--line);background:#fcfcfc}
+
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<div class="dock" id="dock"></div>
+<script>
+/* =========================================================
+   EAAGP · MKT 模块可交互原型（EAAGP-004-v2 / 阶段二 · 返工版 2026-11-12）
+   - 仅设计演示，不含生产逻辑
+   - URL：?p=<page>&s=<state>&v=<variant>&role=<applicant|admin|reviewer|publisher>&dock=1
+   - 采纳决策：A1/A2/B1/C1/C2/D3/E1/E2/F2/G5；effectiveState；SEC/AUTO/FLT/DELIV 边界
+   ========================================================= */
+(function () {
+  'use strict';
+
+  var qs = new URLSearchParams(location.search);
+  var PAGE = qs.get('p') || 'mkt-catalog';
+  var STATE = qs.get('s') || 'normal';
+  var VARIANT = qs.get('v') || '';
+  var DOCK = qs.get('dock') === '1';
+
+  var ROLES = {
+    applicant: { name: '李四', ava: '李', label: '业务用户', org: '质量部', pos: 'pos.quality.analyst · 质量分析岗', scope: 'mine' },
+    admin: { name: '周敏', ava: '周', label: '授权管理员', org: '质量部', pos: 'pos.quality.admin · 授权管理员', scope: 'all' },
+    publisher: { name: '张工', ava: '张', label: '岗位负责人', org: '质量部', pos: 'pos.quality.owner · 岗位负责人', scope: 'mine' },
+    reviewer: { name: '刘建国', ava: '刘', label: '审批人（SEC）', org: '安全与治理部', pos: 'sec.approver · 审批人', scope: 'sec' }
+  };
+  var ROLEKEY = ROLES[qs.get('role')] ? qs.get('role') : 'applicant';
+  var ROLE = ROLES[ROLEKEY];
+
+  /* ---------------- 基础工具 ---------------- */
+  function pill(kind, text) { return '<span class="pill p-' + kind + '">' + text + '</span>'; }
+  var STATUS = {
+    /* effectiveState（服务端权威，前端只渲染） */
+    WAITING_APPROVAL: ['amber', '待审批'],
+    ACTIVATION_PENDING: ['blue', '审批通过 · 等待激活'],
+    ACTIVE: ['green', '已生效'],
+    ACTIVATION_FAILED: ['red', '激活失败'],
+    RECEIPT_LOST: ['amber', '回执丢失'],
+    PARAM_CHANGED: ['red', '参数变化 · 旧审批失效'],
+    REJECTED: ['red', '已驳回'],
+    REVOKED: ['red', '已撤销'],
+    EXPIRED: ['gray', '已到期'],
+    SUPERSEDED: ['gray', '已被取代'],
+    PAUSED: ['blue', '已暂停'],
+    STOPPED: ['red', '已停止'],
+    DRAFT: ['gray', '草稿'],
+    PENDING_APPROVAL: ['amber', '待审批'],
+    PENDING: ['amber', '待处理'],
+    APPROVED: ['green', '已通过'],
+    INVALIDATED: ['red', '已失效'],
+    CONSUMED: ['gray', '已消费'],
+    /* 上架发布有效状态 */
+    IN_REVIEW: ['amber', '审核中'],
+    WAITING_REVIEW: ['amber', '待审核'],
+    PUBLISH_PENDING: ['blue', '审批通过 · 等待发布'],
+    PUBLISHED: ['green', '已上架'],
+    PUBLISH_FAILED: ['red', '发布失败'],
+    PUBLISH_UNKNOWN: ['amber', '发布回执丢失'],
+    UNLISTED: ['gray', '已下架'],
+    /* 资源门禁 */
+    REGISTERED: ['green', '已注册 · 证明有效'],
+    NOT_REGISTERED: ['red', '未注册'],
+    SUSPENDED: ['red', '已暂停'],
+    RESOURCE_REVOKED: ['red', '已吊销'],
+    ATTESTATION_EXPIRED: ['amber', '证明已过期'],
+    /* 终止链（RUN 只读投影） */
+    TERMINATION_REQUESTED: ['amber', '终止请求中'],
+    TERMINATING: ['amber', '终止中'],
+    TERMINATED: ['gray', '已终止'],
+    TERMINATED_UNCERTAIN: ['red', '终止 · 不确定'],
+    OFFLINE_HALTED: ['red', '离线暂停（fail-closed）'],
+    AWAITING_REVIEW: ['amber', '待复核'],
+    /* 其它 */
+    MEDIUM: ['amber', '风险中'],
+    LOW: ['green', '风险低'],
+    HIGH: ['red', '风险高'],
+    COMPATIBLE: ['green', '兼容'],
+    INCOMPATIBLE: ['red', '不兼容'],
+    UNKNOWN: ['amber', 'UNKNOWN'],
+    STALE: ['amber', 'STALE'],
+    ENABLED: ['green', '已启用'],
+    DISABLED: ['gray', '已关闭'],
+    NOENV: ['amber', '无可用执行环境']
+  };
+  function st(key, override) {
+    if (override) return pill(override[0], override[1]);
+    var s = STATUS[key];
+    return s ? pill(s[0], s[1]) : pill('gray', key);
+  }
+  function tag(t) { return '<span class="tag">' + t + '</span>'; }
+  function dig(v) { return '<span class="digest">' + v + '</span>'; }
+  function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function mono(v) { return '<span class="mono">' + v + '</span>'; }
+  function banner(kind, strong, text) {
+    var icon = (kind === 'danger' || kind === 'warn') ? '!' : 'i';
+    return '<div class="banner b-' + kind + '"><span class="i" style="display:grid;place-items:center;border:1px solid currentColor;border-radius:50%;font:700 9px var(--mono)">' + icon + '</span><div><strong>' + strong + '</strong>' + text + '</div></div>';
+  }
+  function secLink(path, label) {
+    return '<a class="deep-link" href="#" data-demo="深链 SEC · ' + path + '（审批/授权管理归 SEC，MKT 不重复建页）">SEC · ' + label + ' ↗</a>';
+  }
+  function deepLink(path, label) {
+    return '<a class="deep-link" href="#" data-demo="深链 ' + path + '（该页面由主责模块提供）">' + label + ' ↗</a>';
+  }
+  function pageHead(o) {
+    return '<div class="breadcrumb">' + (o.crumb || '') + '</div>' +
+      '<div class="page-head"><div><div class="page-title">' + o.title + (o.titleSmall ? '<small>' + o.titleSmall + '</small>' : '') + '</div>' +
+      (o.sub ? '<p class="page-sub">' + o.sub + '</p>' : '') + '</div>' +
+      '<div class="page-actions">' + (o.actions || '') + '</div></div>';
+  }
+  function emptyPanel(title, desc, actions, hint) {
+    return '<div class="empty"><div class="glyph">◌</div><h3>' + title + '</h3><p>' + desc + '</p>' + (actions || '') +
+      (hint ? '<div class="tiny subtle" style="margin-top:10px">' + hint + '</div>' : '') + '</div>';
+  }
+  function errorPanel(code, title, desc, reqid) {
+    return '<div class="error-panel"><div class="code">' + code + '</div><h2>' + title + '</h2><p>' + desc + '</p>' +
+      '<div class="row" style="margin-top:14px"><button class="btn btn-secondary" data-demo="重试：重新读取，不产生副作用">重试</button><button class="btn btn-ghost" data-demo="已复制 requestId">复制 requestId</button></div>' +
+      '<div class="reqid">requestId: ' + (reqid || 'req_01HQ8Z9K3F2N7Q') + ' · traceId: tr_01HQ8Z9K3F2N7Q</div></div>';
+  }
+  function denyPanel(code, title, desc, action, reqid) {
+    return '<div class="deny-panel"><div class="code">' + code + '</div><h2>' + title + '</h2><p>' + desc + '</p>' +
+      '<div class="banner b-gray" style="margin:12px 0 0"><div>缺少能力：<span class="mono">' + (action || 'mkt.catalog.read') + '</span> · 能力投影由 SEC PEP 判定，前端不推断权限；深链统一返回本页，不泄露对象存在性。</div></div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn btn-secondary" data-demo="返回有权限的页面">返回有权限的页面</button><button class="btn btn-ghost" data-demo="已提交权限申请">申请权限</button></div>' +
+      '<div class="reqid">requestId: ' + (reqid || 'req_01HQ8Z9K3F2N7Q') + '</div></div>';
+  }
+  function skeletonCards(n) {
+    var out = '<div class="catalog-grid">';
+    for (var i = 0; i < (n || 6); i++) out += '<div class="sk-card"><div class="skeleton sk-line" style="width:46%"></div><div class="skeleton sk-line" style="width:82%;height:14px"></div><div class="skeleton sk-line" style="width:97%"></div><div class="skeleton sk-line" style="width:73%"></div><div class="skeleton sk-line" style="width:56%;margin-top:18px"></div><div class="skeleton sk-line" style="width:38%"></div></div>';
+    return out + '</div>';
+  }
+  function skeletonTable(rows, cols) {
+    var out = '<div class="tbl-wrap"><div style="padding:10px 12px;border-bottom:1px solid var(--line)"><div class="skeleton sk-line" style="width:120px;margin:0"></div></div>';
+    for (var i = 0; i < (rows || 6); i++) {
+      out += '<div style="display:flex;gap:18px;padding:13px 12px;border-bottom:1px solid #eef0f1">';
+      for (var c = 0; c < (cols || 5); c++) out += '<div class="skeleton sk-line" style="flex:1;margin:0"></div>';
+      out += '</div>';
+    }
+    return out + '</div>';
+  }
+  function skeletonDetail() {
+    return '<div class="detail-layout"><div class="stack"><div class="card"><div class="card-body"><div class="skeleton sk-line" style="width:40%;height:14px"></div><div class="skeleton sk-line" style="width:88%"></div><div class="skeleton sk-line" style="width:70%"></div></div></div><div class="card"><div class="card-head"><div class="skeleton sk-line" style="width:90px;margin:0"></div></div><div class="card-body"><div class="skeleton sk-line" style="width:92%"></div><div class="skeleton sk-line" style="width:84%"></div><div class="skeleton sk-line" style="width:88%"></div><div class="skeleton sk-line" style="width:62%"></div></div></div></div><div class="card"><div class="card-head"><div class="skeleton sk-line" style="width:80px;margin:0"></div></div><div class="card-body"><div class="skeleton sk-line" style="width:90%"></div><div class="skeleton sk-line" style="width:76%"></div></div></div></div>';
+  }
+  function statStrip(items) {
+    var out = '<div class="stat-strip">';
+    items.forEach(function (it) { out += '<div><span>' + it[0] + '</span><b>' + it[1] + '</b><small>' + it[2] + '</small></div>'; });
+    return out + '</div>';
+  }
+  function stateBanner() {
+    if (STATE === 'stale') return banner('warn', '证据已过期（STALE）：申请与提交被阻断', 'EVA 评估证据超过新鲜度阈值；页面不得显示“通过/安全”。请重新评估或刷新后重试。');
+    if (STATE === 'conflict') return banner('danger', '冲突（409）：旧审批 / 旧修订已失效', '参数或版本在提交后发生变化：旧审批 INVALIDATED，业务对象回 DRAFT；请基于最新版本重新提交，禁止沿用旧审批。');
+    if (STATE === 'unknown') return banner('warn', '状态/回执未知（UNKNOWN）：不得视为成功', '缺少权威回执（最后观测 10:05:11，服务端时钟）。请按 approvalId 幂等查询或刷新；前端不得用计时器推断 RECEIPT_LOST。');
+    return '';
+  }
+  function activationBox(a, opts) {
+    opts = opts || {};
+    if (!a) return '';
+    var cls = a.state === 'ACTIVATION_PENDING' ? 'act-pending' : a.state === 'ACTIVATION_FAILED' ? 'act-failed' : a.state === 'RECEIPT_LOST' ? 'act-lost' : a.state === 'PARAM_CHANGED' ? 'act-changed' : '';
+    var rows = '';
+    rows += '<dt>激活状态</dt><dd>' + st(a.state) + '</dd>';
+    rows += '<dt>回执 ID</dt><dd>' + (a.receiptId ? mono(a.receiptId) : '—') + '</dd>';
+    rows += '<dt>激活截止</dt><dd>' + (a.deadlineAt || '—') + '</dd>';
+    if (a.failureCode) rows += '<dt>失败码</dt><dd>' + mono(a.failureCode) + '</dd>';
+    if (a.failureReason) rows += '<dt>失败原因</dt><dd style="font-family:var(--sans)">' + a.failureReason + '</dd>';
+    rows += '<dt>最近查询</dt><dd>' + (a.lastQueriedAt || '—') + '</dd>';
+    var note = '';
+    if (a.state === 'ACTIVATION_PENDING') note = '审批通过 ≠ 已生效：仅 MKT 回执 ACTIVE 且校验通过后才置「已生效」。本页不显示已授权。';
+    if (a.state === 'ACTIVATION_FAILED') note = '激活失败：可重试激活（不新建审批、不改 payload）。失败原因需展示，不得显示成功。';
+    if (a.state === 'RECEIPT_LOST') note = '回执丢失（服务端按 activationDeadline 判定，前端计时器不得判定）。按 approvalId 幂等重查，仍不得显示已生效。';
+    if (a.state === 'PARAM_CHANGED') note = '参数变化：旧审批 INVALIDATED，业务对象回 DRAFT；需重新提交申请/新 revision。';
+    var actions = '';
+    if (a.retryable && (a.state === 'ACTIVATION_FAILED' || a.state === 'RECEIPT_LOST')) {
+      if (ROLEKEY === 'admin') {
+        actions = '<button class="btn btn-sm btn-primary" data-demo="已调用 POST /agent-grants/{id}/retry-activation（或订阅对应端点）：单飞、不新建审批、attempt+1">重试激活</button>' +
+          '<button class="btn btn-sm btn-secondary" data-demo="已按 approvalId 幂等查询激活回执">按 approvalId 查询</button>';
+      } else {
+        actions = '<span class="help" style="margin:0">当前角色无重试激活权限（mkt.grant.manage / mkt.automation.manage）</span>' +
+          '<button class="btn btn-sm btn-secondary" data-demo="已复制申请说明">联系授权管理员</button>';
+      }
+    } else if (a.state === 'RECEIPT_LOST') {
+      actions = '<button class="btn btn-sm btn-secondary" data-demo="已按 approvalId 幂等查询激活回执（GET /approvals/{id}/activation-receipt）">幂等查询回执</button>';
+    } else if (a.state === 'PARAM_CHANGED') {
+      actions = '<a class="btn btn-sm btn-secondary" href="?p=' + (PAGE === 'mkt-grant-detail' ? 'mkt-grant-wizard&v=step1' : 'mkt-sub-wizard&v=step1') + '">重新提交</a>';
+    }
+    return '<div class="activation ' + cls + '"><div class="act-head"><span>激活回执（activation）</span>' + st(a.state) + '</div>' +
+      '<div class="act-body"><dl style="display:contents">' + rows + '</dl><div class="act-note">' + note + '</div>' +
+      (actions ? '<div class="act-actions">' + actions + '</div>' : '') + '</div></div>';
+  }
+  function terminationBox(t) {
+    if (!t) return '';
+    var rows = t.items.map(function (it) {
+      return '<div class="term-row"><span class="t-name">' + it[0] + '</span><span class="t-desc">' + it[1] + '</span><span class="t-state">' + st(it[2]) + '</span></div>';
+    }).join('');
+    return '<div class="term-chain"><div class="card-head" style="background:#fcfcfc"><h2>终止进度 <span class="sec-badge">RUN 只读投影</span></h2><span class="sub">' + t.requestedAt + ' · 原因 ' + t.reason + ' · epoch ' + t.epoch + '</span></div>' +
+      rows + '<div class="q-help">先阻断新工具调用（Lease/ToolGrant 失效 + epoch 递增），再按安全点结束；<b>partial 是标记不是状态</b>；不重写已完成事实；超 grace → TERMINATED_UNCERTAIN。' + deepLink('/run/terminations', '运行监控（RUN）') + ' ' + deepLink('/audit/terminations', '终止审计') + '</div></div>';
+  }
+  function autoPanel(a) {
+    return '<div class="auto-panel"><div class="auto-head"><h3>调度与配额 <span class="auto-badge sec-badge" style="color:#0d5f59;background:var(--accent-soft);border-color:#b9dcd6">AUTO 只读投影</span> <span class="tag">无手动触发（G1）</span> <span class="tag">P0 不可用（G2）</span></h3><span class="sub">AUTO 主责 · MKT-10 只读嵌入（A2/A4）</span></div>' +
+      '<div class="auto-grid"><div><span>今日触发</span><b>' + a.triggered + '</b><small class="tiny subtle">成功 ' + a.ok + ' · 排队 ' + a.queued + '</small></div><div><span>队列深度</span><b>' + a.queueDepth + '</b><small class="tiny subtle">最老 ' + a.oldest + '</small></div><div><span>配额</span><b>' + a.quota + '</b><small class="tiny subtle">DAY · 并发 ' + a.concurrent + '</small></div><div><span>池状态</span><b>' + a.pool + '</b><small class="tiny subtle">' + a.poolNote + '</small></div></div>' +
+      '<div class="dispatch-card"><b>最近调度决策</b> ' + mono(a.dispatchKey) + ' · ' + a.decisionTime + '<br>候选 ' + a.candidates + ' → 过滤 ' + a.filtered + '（' + a.filterReason + '）→ 选择 ' + mono(a.selected) + ' · 池容量快照 ' + a.capacitySnapshot + '<br><span style="color:var(--subtle)">重试 / 死信重放 / 取消排队归 AUTO（G3）；控制台手动触发一期不开放（G1）；P0 优先级不可用（G2）；MKT 只展示只读结果。</span></div>' +
+      '<div class="auto-foot">' + deepLink('/automation/queue', '调度队列（AUTO）') + deepLink('/run', '运行监控（RUN）') + '</div></div>';
+  }
+  function dualRev(a, p) {
+    return '<div class="row" style="gap:5px"><span class="dual-rev active">活动修订 rev' + a + '</span>' + (p ? '<span class="dual-rev pending">待审修订 rev' + p + '</span>' : '') + '</div>';
+  }
+  function roleChip() {
+    return '<div class="identity"><div class="ava">' + ROLE.ava + '</div><div class="who">' + ROLE.name + ' · ' + ROLE.label + '<small>' + ROLE.pos + '</small></div>' +
+      '<select class="role-select" data-role="' + ROLEKEY + '"><option value="applicant"' + (ROLEKEY === 'applicant' ? ' selected' : '') + '>业务用户（本人岗位）</option><option value="admin"' + (ROLEKEY === 'admin' ? ' selected' : '') + '>授权管理员</option><option value="publisher"' + (ROLEKEY === 'publisher' ? ' selected' : '') + '>岗位负责人</option><option value="reviewer"' + (ROLEKEY === 'reviewer' ? ' selected' : '') + '>审批人（SEC）</option></select></div>';
+  }
+
+  /* ---------------- 演示数据 ---------------- */
+  var L = {
+    id: 'lst_001', title: '质量异常分析岗位', edition: 'v1.2', rev: 3, lrev: 'lrev_003',
+    digest: 'sha256:8f3c41e27b9d04a6c5e1f0b2d7a94c3e', domain: '质量管理', owner: '质量部 · 张工',
+    desc: '面向质量部的质量异常分析岗，读取工单与 NCR 数据，输出异常定位、风险等级与处置建议。',
+    risk: 'MEDIUM', modes: ['SESSION', 'EVENT'], eval: 'PASSED', scope: 'QMS-READ', newer: { rev: 4, lrev: 'lrev_004', edition: 'v1.3', status: 'IN_REVIEW' }
+  };
+  var G = {
+    activeId: 'agr_01HQG7K9T2M4X8', pendingId: 'agr_01HQG7M2B8R4K1', failedId: 'agr_01HQG7P4C1N9S2'
+  };
+  var S = { activeId: 'sub_01HQSUBS8A1', pendingRev2: 'sub_01HQSUBS8B2' };
+
+  /* ---------------- 控制台外壳 ---------------- */
+  var CONSOLE_NAV = [
+    ['mkt-catalog', '市场目录', ''],
+    ['mkt-my-listings', '我的上架', ''],
+    ['mkt-my-grants', '我的授权申请', '4'],
+    ['mkt-my-subs', '我的订阅', '3']
+  ];
+  function activeNav() {
+    if (PAGE === 'mkt-listing') return 'mkt-catalog';
+    if (PAGE === 'mkt-listing-editor') return 'mkt-my-listings';
+    if (PAGE === 'mkt-grant-wizard' || PAGE === 'mkt-grant-detail') return 'mkt-my-grants';
+    if (PAGE === 'mkt-sub-wizard' || PAGE === 'mkt-sub-detail') return 'mkt-my-subs';
+    return PAGE;
+  }
+  function consoleShell(content) {
+    var active = activeNav();
+    var ws = CONSOLE_NAV.map(function (it) {
+      return '<a class="ws-item' + (it[0] === active ? ' is-active' : '') + '" href="?p=' + it[0] + '&role=' + ROLEKEY + '"><span>' + it[1] + '</span>' + (it[2] ? '<em>' + it[2] + '</em>' : '') + '</a>';
+    }).join('');
+    return '<div class="app">' +
+      '<aside class="global-sidebar">' +
+      '<div class="brand"><div class="brand-mark">A/</div><div><strong>Agent 平台</strong><small>ASSET &amp; GOVERNANCE</small></div></div>' +
+      '<div class="site-selector"><span class="site-indicator"></span><div><strong>治理控制面</strong><small>tenant_qms · 质量与制造部</small></div></div>' +
+      '<nav class="gs-nav">' + ['总览', '资产中心', '知识与上下文', '任务、岗位与发布', 'Agent 市场', '运行中心'].map(function (g) {
+        return '<button class="gs-item ' + (g === 'Agent 市场' ? 'is-active' : '') + '" data-demo="' + g + '（本原型仅覆盖 MKT 市场域；审批/调度/运行在对应模块）"><span>' + g + '</span></button>';
+      }).join('') + '</nav>' +
+      '<div class="gs-foot"><div class="signed"><div class="ava">' + ROLE.ava + '</div><div><strong>' + ROLE.name + ' · ' + ROLE.label + '</strong><small>身份由治理服务验证</small></div></div></div>' +
+      '</aside>' +
+      '<div class="app-main"><div class="topbar"><div class="topbar-context"><strong>企业资产与治理控制面</strong><code>tenant_qms / MARKETPLACE</code></div>' +
+      '<div class="top-search">⌕ 搜索岗位、申请、订阅…<kbd>Ctrl K</kbd></div>' + roleChip() + '</div>' +
+      '<div class="workspace-body"><aside class="workspace-nav"><div class="ws-title"><span>Agent 市场</span><small>MARKETPLACE · MKT</small></div><nav class="ws-nav">' + ws + '</nav>' +
+      '<div class="ws-foot"><b>MKT</b> 发现 / 上架 / 申请 / 我的申请 / 我的订阅<br>' +
+      '<span style="display:block;margin-top:6px">审批与授权管理 → SEC P05/P06/P02</span>' +
+      '<a class="deep-link" style="margin-top:4px" href="#" data-demo="深链 SEC 审批中心 /governance/approvals（审批/授权管理/撤销归 SEC）">SEC 审批中心 ↗</a>' +
+      '<span style="display:block;margin-top:4px">调度/运行 → AUTO / RUN</span></div></aside>' +
+      '<main class="main-stage"><div class="view-content">' + content + '</div></main></div></div></div>';
+  }
+
+  /* ---------------- MKT-01 市场目录 ---------------- */
+  function listingCard(x) {
+    var modeChips = x.modes.map(function (m) { return '<span class="trigger-chip">' + m + '</span>'; }).join(' ');
+    var eventOnly = x.modes.length === 1 && x.modes[0] === 'EVENT';
+    var grantPill = eventOnly ? (x.sub === 'WAITING_APPROVAL' ? st('WAITING_APPROVAL') : x.sub === 'ACTIVE' ? st('ACTIVE') : st('REVOKED', ['gray', '未授权'])) :
+      x.grant === 'ACTIVE' ? st('ACTIVE') :
+      x.grant === 'ACTIVATION_PENDING' ? st('ACTIVATION_PENDING') :
+        x.grant === 'WAITING_APPROVAL' ? st('WAITING_APPROVAL') : st('REVOKED', ['gray', '未授权']);
+    var caps = '<span class="cap on">可见</span>' +
+      (x.requestable === false ? '<span class="cap blocked">不可申请</span>' : '<span class="cap on">可申请</span>') +
+      (x.grant === 'ACTIVE' ? '<span class="cap on">已生效</span>' : '') +
+      (x.modes.indexOf('SESSION') >= 0 ? '<span class="cap">可在 DSH 使用</span>' : '');
+    return '<article class="listing-card"><div class="lc-top"><span class="tag">' + x.domain + '</span><div class="row" style="gap:5px">' + st(x.risk) + st(x.listStatus || 'PUBLISHED') + '</div></div>' +
+      '<h3 class="lc-title">' + x.title + '<small>' + x.edition + '</small></h3>' +
+      '<p class="lc-sum">' + x.summary + '</p>' +
+      '<div class="lc-meta"><span>固定 <b>' + x.rev + '</b></span><span>评估 <b>' + x.eval + '</b></span><span>数据范围 <b>' + x.scope + '</b></span></div>' +
+      '<div class="row" style="gap:5px;padding:0 12px 6px">' + modeChips + grantPill + (x.newer ? '<span class="dual-rev pending">新版本 ' + x.newer + '</span>' : '') + '</div>' +
+      '<div class="caps">' + caps + '</div>' +
+      '<div class="lc-foot"><span>' + x.owner + ' · 更新 ' + x.updated + '</span><a href="?p=mkt-listing&role=' + ROLEKEY + '">查看详情 →</a></div></article>';
+  }
+  function pageCatalog() {
+    var head = pageHead({
+      crumb: 'Agent 市场 / 市场目录',
+      title: '市场目录',
+      sub: '本租户内部目录 · 只展示当前身份有权发现的条目 · 固定版本不可静默替换；审批与授权管理由 SEC 提供（MKT 深链）。',
+      actions: '<button class="btn btn-secondary" data-demo="已刷新目录">刷新</button>' + secLink('/governance/grants', '我的授权（P01）')
+    });
+    if (STATE === 'loading') return head + skeletonCards(6);
+    if (STATE === 'error') return head + errorPanel('SHR_CATALOG_UNAVAILABLE', '目录读取失败', '治理服务上游不可用；本次失败不会显示为“0 个条目”。请稍后重试，筛选条件已保留。');
+    if (STATE === 'denied') return head + denyPanel('403 MKT_FORBIDDEN', '无权查看市场目录', '当前身份缺少 mkt.catalog.read 能力；目录与计数不会返回任何隐藏条目。', 'mkt.catalog.read');
+    if (STATE === 'empty') {
+      return head + stateBanner() +
+        '<div class="filterbar"><div class="input-search">⌕ <input placeholder="搜索名称、场景、标签…" value="设备巡检" /></div><select class="select"><option>领域：全部</option></select><select class="select"><option>执行模式：全部</option></select><button class="btn btn-ghost" data-demo="已清空筛选">清空筛选</button></div>' +
+        emptyPanel('没有符合筛选条件的岗位', '当前租户目录中不存在匹配“设备巡检”的条目；筛选为空 ≠ 读取失败，也不会显示隐藏条目。', '<button class="btn btn-secondary" data-demo="已清空筛选">清空筛选</button><a class="btn btn-ghost" href="?p=mkt-catalog&role=' + ROLEKEY + '">返回全部</a>');
+    }
+    var cards = [
+      { domain: '质量管理', risk: 'MEDIUM', title: '质量异常分析岗位', edition: 'v1.2', summary: '读取工单与 NCR，输出异常定位、风险等级与处置建议；支持会话与定时日报。', rev: 'lrev_003', eval: 'PASSED', scope: 'QMS-READ', modes: ['SESSION', 'EVENT'], grant: 'ACTIVE', owner: '质量部', updated: '11-10', newer: 'v1.3 审核中' },
+      { domain: '设备管理', risk: 'LOW', title: '设备巡检助手', edition: 'v2.0', summary: '按巡检计划生成点检任务与异常工单建议；自动化订阅按池调度。', rev: 'lrev_011', eval: 'PASSED', scope: 'EAM-READ', modes: ['EVENT'], grant: 'NONE', owner: '设备部', updated: '11-09' },
+      { domain: '供应链', risk: 'MEDIUM', title: '供应商风险日报', edition: 'v1.0', summary: '汇总供应商交付、质量与合规风险，生成每日简报并推送复核队列。', rev: 'lrev_021', eval: 'PASSED', scope: 'SRM-READ', modes: ['EVENT'], grant: 'NONE', sub: 'WAITING_APPROVAL', owner: '供应链部', updated: '11-08' },
+      { domain: '法务', risk: 'HIGH', title: '合同条款审查', edition: 'v1.1', summary: '辅助审查采购合同关键条款并提示风险；高风险动作需人工复核。', rev: 'lrev_031', eval: 'PASSED', scope: 'CLM-READ', modes: ['SESSION'], grant: 'NONE', owner: '法务部', updated: '11-07' },
+      { domain: '工艺', risk: 'HIGH', title: '工艺参数优化建议', edition: 'v0.9', summary: '基于历史批次给出工艺参数调整建议（只读建议）。', rev: 'lrev_041', eval: '样本不足', scope: 'MES-READ', modes: ['SESSION'], grant: 'NONE', requestable: false, owner: '工艺部', updated: '11-06' },
+      { domain: '经营分析', risk: 'LOW', title: '经营分析专家', edition: 'v1.2', summary: '基于经营指标与财务数据做经营/销售/成本分析，输出结论与证据。', rev: 'lrev_002', eval: 'PASSED', scope: 'FIN-READ', modes: ['SESSION'], grant: 'ACTIVE', owner: '经营部', updated: '11-05' }
+    ];
+    return head + stateBanner() +
+      '<div class="filterbar"><div class="input-search">⌕ <input placeholder="搜索名称、场景、标签…" /></div>' +
+      '<select class="select"><option>领域：全部</option><option>质量管理</option></select>' +
+      '<select class="select"><option>执行模式：全部</option><option>SESSION</option><option>EVENT</option></select>' +
+      '<select class="select"><option>场景：全部</option></select><select class="select"><option>标签：全部</option></select>' +
+      '<select class="select"><option>所有者：全部</option></select><select class="select"><option>风险：全部</option></select>' +
+      '<select class="select"><option>兼容性：全部</option></select>' +
+      '<button class="btn btn-ghost" data-demo="已清空筛选">清空筛选</button></div>' +
+      '<div class="list-summary"><span>共 6 个岗位 · 当前显示 6 个 · 本租户目录（发现 ≠ 可申请 ≠ 已生效）</span><span>能力投影来自 SEC PEP · 更新 10:12</span></div>' +
+      '<div class="catalog-grid">' + cards.map(listingCard).join('') + '</div>' +
+      '<div class="load-more"><button class="btn btn-secondary btn-sm" data-demo="已加载全部条目">已显示全部</button></div>' +
+      '<div class="footer-note" style="color:var(--subtle);font-size:9px;margin-top:12px">固定版本 + digest；列表不含隐藏条目；EVENT-only 条目不提供会话入口；SESSION-only 条目不提供订阅入口。</div>';
+  }
+
+  /* ---------------- MKT-02 条目详情 ---------------- */
+  function pageListing() {
+    if (STATE === 'loading') return pageHead({ crumb: 'Agent 市场 / 市场目录 / …', title: '条目详情' }) + skeletonDetail();
+    if (STATE === 'denied') {
+      return pageHead({ crumb: 'Agent 市场 / 市场目录', title: '条目不存在或无权访问', actions: '<a class="btn btn-secondary" href="?p=mkt-catalog&role=' + ROLEKEY + '">返回目录</a>' }) +
+        '<div class="notfound" style="border:1px solid var(--line);background:#fff;padding:34px 30px;max-width:640px;margin:34px auto"><div class="big" style="font:600 56px/1 var(--mono);color:var(--line2)">404</div><h2 style="font-size:18px;margin:13px 0 7px">未找到该条目</h2><p style="color:var(--muted);font-size:11px;line-height:1.7">条目可能已下架、被隐藏，或当前身份无权发现。为避免泄露存在性，已下架 / 无权 / 不存在统一返回本页。</p><div class="reqid">requestId: req_01HQ8ZB4M1 · 不泄露对象标题、数量与审批人</div></div>';
+    }
+    var hasSession = L.modes.indexOf('SESSION') >= 0;
+    var hasEvent = L.modes.indexOf('EVENT') >= 0;
+    var actions = '';
+    if (hasSession) {
+      if (L.grant === 'ACTIVE') actions += '<a class="btn btn-secondary" href="?p=mkt-grant-detail&v=active&role=' + ROLEKEY + '">查看我的授权</a>';
+      else if (L.grant === 'ACTIVATION_PENDING') actions += '<a class="btn btn-secondary" href="?p=mkt-grant-detail&v=activation-pending&role=' + ROLEKEY + '">申请等待激活</a>';
+      else actions += '<a class="btn btn-primary" href="?p=mkt-grant-wizard&v=step1&role=' + ROLEKEY + '">申请会话授权</a>';
+      if (L.grant === 'ACTIVE' && L.newer.status === 'PUBLISHED') actions += '<a class="btn btn-secondary" href="?p=mkt-grant-wizard&v=step1&role=' + ROLEKEY + '">基于新版本申请</a>';
+      if (L.grant === 'ACTIVE' && L.newer.status === 'IN_REVIEW') actions += '<span class="tag" style="align-self:center;color:var(--amber);border-color:#ecd39a">新版本审核中，暂不可申请</span>';
+    }
+    if (hasEvent) actions += '<a class="btn btn-secondary" href="?p=mkt-sub-wizard&v=step1&role=' + ROLEKEY + '">申请自动化订阅</a>';
+    if (!hasSession) actions += '<span class="tag" style="align-self:center">该版本仅支持 EVENT（无会话入口）</span>';
+    var head = pageHead({
+      crumb: 'Agent 市场 / 市场目录 / ' + L.title + ' ' + L.edition,
+      title: L.title,
+      titleSmall: L.edition + ' · ' + L.lrev,
+      sub: L.desc,
+      actions: actions
+    });
+    var newVersion = '<div class="banner b-info"><div><strong>新版本 ' + L.newer.edition + '（rev ' + L.newer.rev + '，' + (L.newer.status === 'IN_REVIEW' ? '审核中' : '已上架') + '）</strong>' +
+      (L.grant === 'ACTIVE' ? '当前已生效授权固定 ' + L.lrev + '，不会自动升级；新版本需新授权/新审批（PR-33 / REQ-MKT-006）。' : '可基于最新已上架版本提交申请；进行中的申请不改绑版本。') + '</div></div>';
+    var caps = '<div class="cap-strip">' +
+      '<div class="cap-cell on"><strong>✓ 可见</strong><em>SEC 目录投影</em></div>' +
+      '<div class="cap-cell on"><strong>✓ 可申请</strong><em>目标 + 数据范围</em></div>' +
+      '<div class="cap-cell ' + (L.grant === 'ACTIVE' ? 'on' : 'off') + '"><strong>' + (L.grant === 'ACTIVE' ? '✓ 已生效' : '✕ 未生效') + '</strong><em>' + (L.grant === 'ACTIVE' ? 'Grant ACTIVE（岗位）' : '需申请并激活') + '</em></div>' +
+      '<div class="cap-cell ' + (hasSession ? 'on' : '') + '"><strong>' + (hasSession ? (STATE === 'stale' ? '✕ 已阻断' : '✓ 可在 DSH 使用') : '— 不适用') + '</strong><em>' + (hasSession ? (STATE === 'stale' ? 'EVA STALE' : '固定版本 + PEP') : '仅 EVENT') + '</em></div></div>';
+    var left = '<div class="card"><div class="card-head"><h2>固定版本证据 <span class="sub">只读 · 权威在 RBR / EVA / FLT</span></h2><span class="row">' + tag('本租户内部') + st('MEDIUM') + '</span></div>' +
+      '<div class="card-body"><div class="evidence">' +
+      '<div class="ev-row"><div class="label"><b>RolePackage</b><span>RBR 权威</span></div><div class="val"><div class="id">rpkg_001</div>' + dig('sha256:5b2e88c1f4a77d0e') + '</div><div class="state">' + st('PUBLISHED', ['green', '已冻结']) + '</div></div>' +
+      '<div class="ev-row"><div class="label"><b>PackageRelease</b><span>RBR 权威</span></div><div class="val"><div class="id">rel_001 · v1.2.0</div>' + dig('sha256:c4d9a7e0b1f3826d') + '</div><div class="state">' + st('PUBLISHED', ['green', '可部署']) + '</div></div>' +
+      '<div class="ev-row"><div class="label"><b>EvaluationRun</b><span>EVA 权威</span></div><div class="val"><div class="id">evr_001 · 质量异常分析评估</div>' + dig('sha256:9a71c3d5e6b2f480') + '</div><div class="state">' + (STATE === 'stale' ? st('STALE') : st('PUBLISHED', ['green', 'PASSED · CURRENT'])) + '</div></div>' +
+      '<div class="ev-row"><div class="label"><b>兼容性</b><span>FLT 投影</span></div><div class="val">Runtime ≥ 0.2.1 · 池 pool.quality-desk</div><div class="state">' + (STATE === 'unknown' ? st('UNKNOWN') : st('COMPATIBLE')) + '</div></div>' +
+      '<div class="ev-row"><div class="label"><b>数据范围</b><span>只读声明</span></div><div class="val">' + L.scope + '（申请时只能取子集）</div><div class="state">' + tag('只减不增') + '</div></div>' +
+      '<div class="ev-row"><div class="label"><b>风险声明</b><span>riskProfile</span></div><div class="val">中风险 · 高风险动作：无外部写；运行时由 PEP 判定</div><div class="state">' + st('MEDIUM') + '</div></div></div>' +
+      '<div class="masked" style="margin-top:10px"><b>截图与敏感证据：需授权查看（PR-15）</b>敏感证据不随目录返回；授权后由 SEC 审计敏感查看（SENSITIVE_VIEW）。</div></div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>能力上限 <span class="sub">capabilityManifest · 申请时只能取子集</span></h2><span class="row"><span class="trigger-chip">SESSION</span><span class="trigger-chip">EVENT</span></span></div><div class="card-body">' +
+      '<table class="trim-table"><thead><tr><th>维度</th><th>能力项（精确版本 + digest）</th><th>申请时可裁剪</th></tr></thead><tbody>' +
+      '<tr><td>Skill</td><td>skill.quality.anomaly-analysis@1.4.0 · skill.quality.root-cause@1.1.0 · skill.report.export@2.0.0</td><td>✓ 允许裁剪</td></tr>' +
+      '<tr><td>Tool</td><td>tool.mes.read_workorder@2.1.0 · tool.qms.read_ncr@1.6.0 · tool.notify.wecom@1.2.0</td><td>✓ 允许裁剪</td></tr>' +
+      '<tr><td>Context</td><td>ctx.quality.workorder@1.0.0 · ctx.quality.history@1.3.0</td><td>✓ 允许裁剪</td></tr>' +
+      '<tr><td>DataScope</td><td>QMS-READ · MES-READ</td><td>✓ 允许裁剪</td></tr></tbody></table>' +
+      '<div class="q-help">EVENT 模式同样适用裁剪：订阅 proposal 的 allowedCapabilities ⊆ manifest，capabilityDigest 纳入 payloadHash（G5）。</div></div></div>' +
+      '<div class="tabs" style="margin-top:12px"><button class="tab on">概览与场景</button><button class="tab" data-demo="修订历史：rev3 已上架 / rev4 审核中">修订历史</button><button class="tab" data-demo="治理事实：上架/审核/申请/激活/审计事件（只读）">治理事实</button></div>';
+    var right = '<div class="card"><div class="card-head"><h2>我的授权</h2><span class="sec-badge">SEC 投影</span></div><div class="card-body">' +
+      (L.grant === 'ACTIVE'
+        ? '<div class="kv-compact"><dt>Grant</dt><dd class="mono">' + G.activeId + '</dd><dt>有效状态</dt><dd>' + st('ACTIVE') + '</dd><dt>组织岗位</dt><dd>pos.quality.analyst</dd><dt>固定版本</dt><dd>' + L.lrev + '（rev ' + L.rev + '）</dd><dt>能力</dt><dd>6 / 10（已裁剪）</dd></div>' +
+        '<div class="q-help">授权已生效；新版本 ' + L.newer.edition + ' 需新申请/新审批，不会自动升级。</div>' +
+        '<div class="row" style="margin-top:8px"><a class="btn btn-secondary btn-sm btn-block" href="?p=mkt-grant-detail&v=active&role=' + ROLEKEY + '">查看申请详情</a></div>'
+        : '<div class="banner b-gray" style="margin:0 0 8px"><div>尚未获得该岗位的有效授权。申请后进入审批；审批通过还需激活回执才生效。</div></div><div class="row"><a class="btn btn-primary btn-sm btn-block" href="?p=mkt-grant-wizard&v=step1&role=' + ROLEKEY + '">申请会话授权</a></div>') +
+      '</div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>我的订阅</h2><span class="sec-badge">SEC 投影</span></div><div class="card-body"><div class="kv-compact"><dt>订阅</dt><dd class="mono">' + S.activeId + '</dd><dt>有效状态</dt><dd>' + st('ACTIVE') + '</dd><dt>固定版本</dt><dd>rev ' + L.rev + ' · ' + L.lrev + '</dd></div><div class="row" style="margin-top:8px"><a class="btn btn-secondary btn-sm btn-block" href="?p=mkt-sub-detail&v=active&role=' + ROLEKEY + '">查看订阅</a></div></div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>修订历史</h2><span class="sub">不可变</span></div><div class="card-body"><div class="mini-timeline">' +
+      '<div class="tl-row"><span class="tl-dot warn"></span><div><b>rev 4 · v1.3 · 审核中</b><small>2026-11-12 · 新增 EVENT 裁剪声明</small></div></div>' +
+      '<div class="tl-row"><span class="tl-dot ok"></span><div><b>rev 3 · v1.2 · 已上架</b><small>2026-11-10 · digest ' + L.digest.slice(0, 18) + '…</small></div></div>' +
+      '<div class="tl-row"><span class="tl-dot"></span><div><b>rev 2 · v1.1 · 已被取代</b><small>2026-11-03</small></div></div></div></div></div>';
+    return head + stateBanner() + newVersion + caps + '<div class="detail-layout"><div class="stack">' + left + '</div><div class="stack">' + right + '</div></div>';
+  }
+
+  /* ---------------- MKT-03 我的上架 ---------------- */
+  function pageMyListings() {
+    var head = pageHead({
+      crumb: 'Agent 市场 / 我的上架',
+      title: '我的上架',
+      sub: '上架只引用 RBR/EVA 的 ID 与 digest；已发布修订不可原地改写；可同时存在「活动修订 + 待审修订」。审核与发布由 SEC 审批链完成，MKT 展示只读状态。',
+      actions: '<a class="btn btn-primary" href="?p=mkt-listing-editor&v=step1&role=' + ROLEKEY + '">新建上架</a>'
+    });
+    if (STATE === 'loading') return head + skeletonTable(5, 6);
+    if (STATE === 'error') return head + errorPanel('SHR_LISTINGS_UNAVAILABLE', '我的上架读取失败', '列表服务暂不可用；页面不会显示为“0 条”。已保留筛选条件，可直接重试。');
+    if (STATE === 'denied') return head + denyPanel('403 MKT_FORBIDDEN', '无权查看上架', '当前身份缺少发布方能力；如需发布，请联系岗位负责人或市场管理员。', 'mkt.listing.read');
+    if (STATE === 'empty') return head + emptyPanel('尚未创建上架', '从已冻结、依赖闭合、评估合格的 RolePackage 创建第一个上架草稿。', '<a class="btn btn-primary" href="?p=mkt-listing-editor&v=step1&role=' + ROLEKEY + '">新建上架</a>');
+    var conflictBanner = STATE === 'conflict' ? banner('danger', '保存冲突（409）：revisionDigest 已变化', '你基于旧修订编辑，服务端已有更新修订。为避免覆盖，已阻止保存；请基于最新修订重新编辑。') : '';
+    var rows = '' +
+      '<tr><td class="main-cell"><b>质量异常分析岗位</b><small>lst_001 · 质量管理</small></td><td>' + dualRev('3', '4') + '<div class="tiny subtle" style="margin-top:3px">活动 v1.2 · 待审 v1.3</div></td><td>' + st('PUBLISHED') + '</td><td><span class="tag">SESSION</span> <span class="tag">EVENT</span></td><td>evr_001 PASSED · rel_001</td><td class="muted-cell">11-12 10:20</td>' +
+      '<td class="actions"><a class="btn btn-ghost btn-sm" href="?p=mkt-listing&role=' + ROLEKEY + '">详情</a>' + secLink('/governance/approvals/apr_lrv_04', '审核进度 P06') + '<button class="btn btn-ghost btn-sm" data-demo="MVP 默认关闭 withdraw（SEC 契约 §8），仅提示撤回需 SEC 开关">撤回（关闭）</button></td></tr>' +
+      '<tr><td class="main-cell"><b>设备巡检助手</b><small>lst_002 · 设备管理</small></td><td>rev 1 · v2.0</td><td>' + st('PUBLISHED') + '</td><td><span class="tag">EVENT</span></td><td>evr_004 PASSED · rel_002</td><td class="muted-cell">11-09 14:05</td><td class="actions"><a class="btn btn-ghost btn-sm" href="?p=mkt-listing&role=' + ROLEKEY + '">详情</a></td></tr>' +
+      '<tr><td class="main-cell"><b>合同条款审查</b><small>lst_004 · 法务</small></td><td>rev 1 · v1.1</td><td>' + st('REJECTED') + '</td><td><span class="tag">SESSION</span></td><td>evr_006 PASSED · rel_003</td><td class="muted-cell">11-12 09:40</td>' +
+      '<td class="actions"><a class="btn btn-ghost btn-sm" href="?p=mkt-listing-editor&v=step1&role=' + ROLEKEY + '">基于此创建新修订</a>' + secLink('/governance/approvals/apr_lrv_03', '驳回原因 P06') + '</td></tr>' +
+      '<tr><td class="main-cell"><b>供应商风险日报</b><small>lst_003 · 供应链</small></td><td>rev 1 · v1.0</td><td>' + st('UNLISTED') + '</td><td><span class="tag">EVENT</span></td><td>evr_007 PASSED · rel_004</td><td class="muted-cell">11-11 16:30</td>' +
+      '<td class="actions"><button class="btn btn-ghost btn-sm" data-demo="重新上架需要新审核；已生效订阅继续运行（E1）">重新上架</button>' + secLink('/governance/approvals', '历史审核 P05') + '</td></tr>' +
+      '<tr><td class="main-cell"><b>经营分析专家</b><small>lst_006 · 经营分析</small></td><td>rev 1 · v1.2（草稿）</td><td>' + st('DRAFT') + '</td><td><span class="tag">SESSION</span></td><td>evr_009 PASSED · rel_005</td><td class="muted-cell">11-12 08:10</td>' +
+      '<td class="actions"><a class="btn btn-ghost btn-sm" href="?p=mkt-listing-editor&v=step3&role=' + ROLEKEY + '">继续编辑</a><span class="tag" style="color:var(--amber);border-color:#ecd39a">待补全：缺少支持信息</span></td></tr>';
+    return head + banner('gray', '活动修订 + 待审修订可并存', '编辑已上架条目生成待审修订，活动修订继续生效；审核通过后原子切换，运行中任务不热切换。同一时刻最多一个待审修订。') +
+      (STATE === 'stale' ? banner('warn', '来源评估已变化（STALE）', '待审修订引用的 EvaluationRun 已过期；重新评估后才能继续审核。') : '') +
+      conflictBanner +
+      '<div class="list-summary"><span>共 5 个上架 · 含 1 个待审修订 · 审核/发布回执由 SEC 提供</span><a class="btn btn-ghost btn-sm" href="#" data-demo="深链 SEC 审批中心 /governance/approvals">在 SEC 审批中心查看全部 ↗</a></div>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>上架对象</th><th>修订（活动 / 待审）</th><th>有效状态</th><th>执行模式</th><th>来源证据</th><th>更新时间</th><th class="right">操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="footer-note" style="color:var(--subtle);font-size:9px;margin-top:10px">发布回执：审批通过 ≠ 已上架。PUBLISH_PENDING → PUBLISHED；失败 PUBLISH_FAILED；回执丢失 PUBLISH_UNKNOWN（服务端判定，前端不推断）。</div>';
+  }
+
+  /* ---------------- MKT-04 修订编辑器 ---------------- */
+  function pageListingEditor() {
+    var m = /step(\d)/.exec(VARIANT); var step = m ? Number(m[1]) : 1;
+    var head = pageHead({
+      crumb: 'Agent 市场 / 我的上架 / ' + (step >= 2 ? '新建修订（草稿）' : '新建上架'),
+      title: 'ListingRevision 编辑器',
+      titleSmall: 'lst_007 · 草稿',
+      sub: '来源只引用 RBR/EVA 的 ID 与 digest；执行模式、能力上限、自动化声明进入 Revision 后不可原地修改；提交后由 SEC 审核（market-listing-review），发布回执才置已上架。',
+      actions: '<button class="btn btn-secondary" data-demo="已保存草稿（revisionDigest 更新）">保存草稿</button>'
+    });
+    if (STATE === 'loading') return head + skeletonDetail();
+    if (STATE === 'denied') return head + denyPanel('403 MKT_FORBIDDEN', '无权创建上架', '当前身份缺少 mkt.listing.create 能力。', 'mkt.listing.create');
+    var steps = ['来源与版本', '展示元数据', '执行模式与能力', '提交审核'];
+    var stepper = '<div class="stepper">' + steps.map(function (s, i) {
+      var n = i + 1, cls = n < step ? 'done' : n === step ? 'on' : '';
+      return '<div class="step ' + cls + '"><i>' + (n < step ? '✓' : n) + '</i><b>' + s + '</b></div>';
+    }).join('') + '</div>';
+    if (step === 1) {
+      return head + (STATE === 'stale' ? banner('warn', '来源已 STALE，不可创建', '所选来源的评估证据已过期或样本不足；请重新评估后再创建上架。') : '') + stepper +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>选择上架来源 <span class="sub">仅列出满足条件的候选；资格由服务端计算</span></h2></div><div class="card-body" style="padding:0">' +
+        '<table class="tbl"><thead><tr><th>RolePackage / Release</th><th>评估</th><th>冻结 / 闭包</th><th>资质</th><th class="right">选择</th></tr></thead><tbody>' +
+        '<tr><td class="main-cell"><b>rpkg_001 · rel_001（v1.2.0）</b><small>质量异常分析岗位 · 质量部</small></td><td>evr_001 PASSED · CURRENT</td><td>已冻结 · 闭包完整</td><td>' + st('PUBLISHED', ['green', '可上架']) + '</td><td class="right"><input type="radio" name="src" checked /></td></tr>' +
+        '<tr><td class="main-cell"><b>rpkg_004 · rel_005（v2.0.0）</b><small>设备巡检助手 · 设备部</small></td><td>evr_004 PASSED · CURRENT</td><td>已冻结 · 闭包完整</td><td>' + st('PUBLISHED', ['green', '可上架']) + '</td><td class="right"><input type="radio" name="src" /></td></tr>' +
+        '<tr class="is-dim"><td class="main-cell"><b>rpkg_009 · rel_009（草稿）</b><small>合同条款审查 · 法务部</small></td><td>evr_006 INSUFFICIENT · 样本不足</td><td>未冻结 · 闭包不完整</td><td>' + st('REJECTED', ['red', '不可选']) + '<div class="tiny subtle" style="margin-top:3px">未冻结 / 闭包缺失 / 评估样本不足</div></td><td class="right"><input type="radio" disabled /></td></tr>' +
+        '</tbody></table></div></div>' +
+        '<div class="card"><div class="card-head"><h2>来源校验结论</h2></div><div class="card-body"><div class="check-row"><span class="mark m-ok">✓</span><div><b>已冻结 RolePackage</b><div class="mut">rpkg_001 · signed · digest 与 Release 一致</div></div></div>' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>依赖闭包完整</b><div class="mut">Skill / Tool / Context 全部可解析，无跨租户引用</div></div></div>' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>评估合格且新鲜</b><div class="mut">evr_001 PASSED · EVA 心跳 2 小时前</div></div></div></div></div></div>' +
+        wizNav('mkt-listing-editor', 0, 2, '下一步：展示元数据');
+    }
+    if (step === 2) {
+      return head + stepper +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>展示元数据（Revision 内容）</h2><span class="sub">必填缺失不能发布</span></div><div class="card-body">' +
+        '<div class="field"><label>标题 *</label><input class="input" value="质量异常分析岗位" /></div>' +
+        '<div class="field"><label>一句话价值 *</label><textarea class="textarea">读取工单与 NCR 数据，输出质量异常定位、风险等级与处置建议。</textarea></div>' +
+        '<div class="grid-2"><div class="field"><label>领域 *</label><select class="select"><option>质量管理</option></select></div><div class="field"><label>版本说明 *</label><input class="input" value="v1.3 · 新增 EVENT 能力裁剪" /></div></div>' +
+        '<div class="field"><label>适用场景 *</label><div class="tag-list">' + tag('质量异常分析') + tag('供应商质量') + tag('日常巡检') + '</div></div>' +
+        '<div class="field"><label>所有者 / 支持方式 *</label><input class="input" value="质量部 · 张工 / 企业微信值班" /></div>' +
+        '<div class="help">首个修订不显示「相对 rev 0」差异；后续修订展示与前一修订的差异。</div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>可见性与风险</h2><span class="sub">枚举对齐 SEC 契约 §4.1</span></div><div class="card-body">' +
+        '<div class="field"><label>可见范围 *</label><select class="select"><option>TENANT（租户内部）</option><option>ORG_POSITION（指定组织岗位）</option><option>PUBLIC（本平台公开，二期）</option></select></div>' +
+        '<div class="field"><label>风险等级 *</label><select class="select"><option>MEDIUM 风险中</option><option>LOW</option><option>HIGH</option></select></div>' +
+        '<div class="field"><label>数据范围 *</label><div class="tag-list">' + tag('QMS-READ') + tag('MES-READ') + '</div><div class="help">数据范围来自 RolePackage 声明，上架不得扩大。</div></div>' +
+        '<div class="field"><label>高风险动作声明</label><textarea class="textarea">无外部写；企业微信通知仅在订阅输出为 WEBHOOK 时需要复核。</textarea></div>' +
+        '<div class="field"><label>截图引用（不复制二进制）</label><input class="input" value="artifact://market/listings/lst_007/rev1/overview.png" /></div>' +
+        '</div></div></div>' + wizNav('mkt-listing-editor', 1, 3, '下一步：执行模式与能力');
+    }
+    if (step === 3) {
+      return head + stepper + stateBanner() +
+        banner('info', '能力上限只读，来自 RolePackage', 'capabilityManifest 是本次上架可提供的最大集合；会话授权与事件订阅都只能在其内裁剪（GR-INV-02 / G5）。') +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>执行模式 <span class="sub">决定详情页入口与申请类型</span></h2></div><div class="card-body">' +
+        '<div class="radio-cards"><div class="radio-card on"><b>☑ SESSION 会话使用权</b><small>组织岗位授权 → DSH「我的岗位」→ 启动会话；不产生 per-user 安装。</small></div>' +
+        '<div class="radio-card on"><b>☑ EVENT 自动化订阅权</b><small>触发器 + 任务模板 + 执行池；订阅审批 + 激活后由调度器创建 Task(mode=EVENT)。</small></div></div>' +
+        '<div class="help" style="margin-top:8px">至少选择一种模式；本修订声明 BOTH。仅 EVENT 的条目不会出现会话申请入口。</div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>capabilityManifest <span class="sub">只读 · 来自 rpkg_001</span></h2></div><div class="card-body">' +
+        '<table class="trim-table"><thead><tr><th>维度</th><th>能力项</th></tr></thead><tbody>' +
+        '<tr><td>Skill（3）</td><td>skill.quality.anomaly-analysis@1.4.0<br>skill.quality.root-cause@1.1.0<br>skill.report.export@2.0.0</td></tr>' +
+        '<tr><td>Tool（3）</td><td>tool.mes.read_workorder@2.1.0 · CONNECTOR<br>tool.qms.read_ncr@1.6.0 · CONNECTOR<br>tool.notify.wecom@1.2.0 · GATEWAY</td></tr>' +
+        '<tr><td>Context（2）</td><td>ctx.quality.workorder@1.0.0 · ctx.quality.history@1.3.0</td></tr>' +
+        '<tr><td>DataScope（2）</td><td>QMS-READ · MES-READ</td></tr></tbody></table></div></div></div>' +
+        '<div class="grid-2" style="margin-top:12px"><div class="card"><div class="card-head"><h2>automationSpec <span class="sub">EVENT 模式所需</span></h2></div><div class="card-body"><div class="kv-compact"><dt>触发类型</dt><dd>SCHEDULE / API（一期）</dd><dt>输出契约</dt><dd class="mono">schema.quality.anomaly-report@1.0.0</dd><dt>建议并发</dt><dd>≤ 4</dd><dt>建议时长</dt><dd>≤ 15 分钟</dd><dt>建议复核</dt><dd>POLICY_DRIVEN · HIGH 风险</dd></div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>runtimeRequirements</h2></div><div class="card-body"><div class="kv-compact"><dt>Runtime</dt><dd>&gt;= 0.2.1</dd><dt>必需能力</dt><dd>executable · governable</dd><dt>资源要求</dt><dd>已注册 DSH 资源 + attestation 有效</dd><dt>执行模式</dt><dd>GATEWAY / CONNECTOR</dd></div></div></div></div>' +
+        wizNav('mkt-listing-editor', 2, 4, '下一步：提交审核');
+    }
+    return head + stepper +
+      banner('gray', '提交后由 SEC 审核（market-listing-review）', 'MKT 不提供审核决策页；审核与发布回执由 SEC 审批中心 P05/P06 处理。职责分离由 SEC 保证，发布方不能自审。') +
+      '<div class="detail-layout"><div class="stack"><div class="card"><div class="card-head"><h2>提交前确认</h2></div><div class="card-body">' +
+      '<div class="check-row"><span class="mark m-ok">✓</span><div><b>来源绑定完整</b><div class="mut">rpkg_001 / rel_001 / evr_001 · digest 齐备</div></div></div>' +
+      '<div class="check-row"><span class="mark m-ok">✓</span><div><b>必填元数据完整</b><div class="mut">标题 / 场景 / 风险 / 数据范围 / 所有者 / 支持 / 可见范围</div></div></div>' +
+      '<div class="check-row"><span class="mark m-ok">✓</span><div><b>执行模式与能力声明一致</b><div class="mut">BOTH · capabilityManifest 来自 RolePackage</div></div></div>' +
+      '<div class="check-row"><span class="mark m-ok">✓</span><div><b>版本说明与截图引用</b><div class="mut">v1.3 · artifact 引用（不复制二进制）</div></div></div>' +
+      '</div></div></div><div class="card"><div class="card-head"><h2>提交摘要</h2></div><div class="card-body"><div class="kv-compact"><dt>Listing</dt><dd class="mono">lst_007（新）或 lst_001（新修订）</dd><dt>Revision</dt><dd>DRAFT → IN_REVIEW / PUBLISH_PENDING</dd><dt>审批 kind</dt><dd class="mono">market-listing-review</dd><dt>可见范围</dt><dd>TENANT</dd><dt>审核/发布</dt><dd>SEC P05/P06 · 回执驱动</dd></div>' +
+      '<div class="divider"></div><div class="row" style="justify-content:flex-end"><a class="btn btn-secondary" href="?p=mkt-listing-editor&v=step3&role=' + ROLEKEY + '">上一步</a><button class="btn btn-primary" data-demo="已提交审核（202）：SEC 审批待办已创建；通过后等待发布回执，不直接显示已上架">提交审核</button></div></div></div></div>';
+  }
+  function wizNav(page, prevStep, nextStep, nextLabel) {
+    var back = prevStep ? '<a class="btn btn-secondary" href="?p=' + page + '&v=step' + prevStep + '&role=' + ROLEKEY + '">上一步</a>' : '';
+    var next = nextStep ? '<a class="btn btn-primary" href="?p=' + page + '&v=step' + nextStep + '&role=' + ROLEKEY + '">' + (nextLabel || '下一步') + '</a>' : '';
+    return '<div class="row" style="justify-content:flex-end;margin-top:12px">' + back + next + '</div>';
+  }
+
+  /* ---------------- MKT-05 我的授权申请 ---------------- */
+  function pageMyGrants() {
+    var head = pageHead({
+      crumb: 'Agent 市场 / 我的授权申请',
+      title: '我的授权申请',
+      sub: '申请方视角：审批、撤销、授权管理由 SEC 提供（P01/P02/P05/P06，MKT 深链）；审批通过 ≠ 已生效，页面只渲染服务端 effectiveState 与激活回执。',
+      actions: '<a class="btn btn-primary" href="?p=mkt-grant-wizard&v=step1&role=' + ROLEKEY + '">' + (ROLEKEY === 'admin' ? '代申请授权' : '新建授权申请') + '</a>'
+    });
+    if (STATE === 'loading') return head + skeletonTable(7, 7);
+    if (STATE === 'error') return head + errorPanel('SHR_GRANTS_UNAVAILABLE', '授权申请读取失败', '授权服务暂不可用；页面不会显示为“0 条”。请重试。');
+    if (STATE === 'denied') return head + denyPanel('403 MKT_FORBIDDEN', '无权查看授权申请', '查看他人申请需授权管理员能力；业务用户只能查看本人申请。', 'mkt.grant.read');
+    if (STATE === 'empty') return head + emptyPanel('还没有授权申请', '在 DSH 或控制台发起申请；审批通过后还需激活回执才生效。', '<a class="btn btn-primary" href="?p=mkt-grant-wizard&v=step1&role=' + ROLEKEY + '">新建授权申请</a><a class="btn btn-ghost" href="?p=mkt-catalog&role=' + ROLEKEY + '">去市场目录</a>');
+    var rows = '' +
+      grantRow('agr_01HQG7K9T2M4X8', '质量异常分析岗位 v1.2', 'rev 3 · lrev_003', 'pos.quality.analyst', '6/10', 'ACTIVE', 'APPROVED', '已生效', 'active') +
+      grantRow('agr_01HQG7M2B8R4K1', '质量异常分析岗位 v1.2', 'rev 3 · lrev_003', 'pos.quality.analyst', '6/10', 'WAITING_APPROVAL', 'PENDING', '11-12 10:02', 'waiting') +
+      grantRow('agr_01HQG7N3C2P5R8', '经营分析专家 v1.2', 'rev 1 · lrev_002', 'pos.biz.analyst', '4/6', 'ACTIVATION_PENDING', 'APPROVED', '10-04 已通过', 'activation-pending') +
+      grantRow('agr_01HQG7P4C1N9S2', '设备巡检助手 v2.0', 'rev 1 · lrev_011', 'pos.equipment.engineer', '5/7', 'ACTIVATION_FAILED', 'APPROVED', '10-03 失败', 'activation-failed') +
+      grantRow('agr_01HQG7Q5D4R6T2', '供应商风险日报 v1.0', 'rev 2 · lrev_021', 'pos.supply.analyst', '3/5', 'RECEIPT_LOST', 'APPROVED', '10-02 回执丢失', 'receipt-lost') +
+      grantRow('agr_01HQG7R6E7S8V5', '合同条款审查 v1.1', 'rev 1 · lrev_031', 'pos.legal.counsel', '4/6', 'PARAM_CHANGED', 'INVALIDATED', '10-01 参数变化', 'param-changed') +
+      grantRow('agr_01HQG7S7F1W9Y3', '工艺参数优化建议 v0.9', 'rev 1 · lrev_041', 'pos.process.engineer', '2/4', 'REJECTED', 'REJECTED', '09-30 驳回', 'rejected') +
+      grantRow('agr_01HQG7T9G6X4Y1', '经营分析专家 v1.1', 'rev 0 · lrev_001', 'pos.biz.analyst', '6/6', 'REVOKED', 'APPROVED', '11-10 撤销', 'revoked') +
+      (ROLEKEY === 'admin' ? grantRow('agr_01HQG7V2H8Z3A4', '质量异常分析岗位 v1.2', 'rev 3 · lrev_003', 'pos.dept.quality', '8/10', 'WAITING_APPROVAL', 'PENDING', '代申请 · 11-12 11:20', 'waiting', true) : '');
+    return head + banner('blue', '审批 / 撤销 / 授权管理归 SEC', '本页为申请方只读视图：审批请前往 SEC 审批中心 P05/P06，撤销与授权管理请前往 SEC P01/P02（批次撤权走 SEC P12）。MKT 不重复建页、不重复决策入口。') +
+      statStrip([['待审批', '2', 'WAITING_APPROVAL'], ['等待激活', '1', 'ACTIVATION_PENDING'], ['激活失败', '1', '可重试'], ['已生效', '1', 'ACTIVE'], ['回执丢失', '1', '按 approvalId 重查']]) +
+      '<div class="filterbar"><div class="input-search">⌕ <input placeholder="搜索申请 / 岗位 / Grant…" /></div>' +
+      '<select class="select"><option>有效状态：全部</option><option>待审批</option><option>等待激活</option><option>激活失败</option><option>回执丢失</option><option>已生效</option><option>已驳回</option></select>' +
+      '<select class="select"><option>岗位：全部</option></select><select class="select"><option>申请范围：' + (ROLEKEY === 'admin' ? '全部 / 代申请' : '本人') + '</option></select>' +
+      '<button class="btn btn-ghost" data-demo="已清空筛选">清空筛选</button></div>' +
+      '<div class="list-summary"><span>共 ' + (ROLEKEY === 'admin' ? '9' : '8') + ' 条申请 · 只读视图 · 审批深链 SEC</span><span>effectiveState 由服务端计算，前端不推断</span></div>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>申请 / Grant</th><th>岗位版本（固定）</th><th>组织岗位</th><th>能力 / 数据范围</th><th>有效状态</th><th>审批状态</th><th class="right">操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="footer-note" style="color:var(--subtle);font-size:9px;margin-top:10px">审批通过后进入 ACTIVATION_PENDING，等待 MKT 激活回执；激活失败可重试激活（不新建审批）；回执丢失由服务端按 deadline 判定。</div>';
+  }
+  function grantRow(id, listing, rev, pos, cap, eff, approval, note, variant, daishn) {
+    var oper = '<a class="btn btn-ghost btn-sm" href="?p=mkt-grant-detail&v=' + variant + '&role=' + ROLEKEY + '">查看申请</a>' +
+      '<a class="btn btn-ghost btn-sm" href="#" data-demo="深链 SEC 审批中心 P06 /governance/approvals/{approvalId}">SEC 审批</a>';
+    return '<tr><td class="main-cell"><b class="mono" style="font-size:10px">' + id + '</b><small>' + (daishn ? '代申请 · 申请人 李四' : '申请人：' + ROLE.name) + '</small></td>' +
+      '<td class="main-cell"><b>' + listing + '</b><small>' + rev + '</small></td>' +
+      '<td class="mono" style="font-size:9.5px">' + pos + '</td>' +
+      '<td>' + cap + '<div class="tiny subtle">capabilityDigest 已绑定</div></td>' +
+      '<td>' + st(eff) + '</td><td>' + approval + '<div class="tiny subtle">' + note + '</div></td><td class="actions">' + oper + '</td></tr>';
+  }
+
+  /* ---------------- MKT-06 授权申请向导 ---------------- */
+  function pageGrantWizard() {
+    var m = /step(\d)/.exec(VARIANT); var step = m ? Number(m[1]) : 1;
+    var head = pageHead({
+      crumb: 'Agent 市场 / 我的授权申请 / 新建授权申请',
+      title: '授权申请',
+      titleSmall: 'market-agent-grant · 草稿',
+      sub: '主体是组织岗位；能力必须是 ListingRevision capabilityManifest 的子集且默认最小集；固定版本；提交后由 SEC 审批，审批通过还需激活回执才生效。',
+      actions: '<button class="btn btn-secondary" data-demo="草稿已保存（幂等键由服务端生成）">保存草稿</button>'
+    });
+    if (STATE === 'loading') return head + skeletonDetail();
+    if (STATE === 'denied') return head + denyPanel('403 MKT_FORBIDDEN', '无权申请授权', '当前身份缺少 mkt.grant.request。', 'mkt.grant.request');
+    var steps = ['选择岗位与版本', '授权主体', '能力裁剪', '环境与用途', '预览提交'];
+    var stepper = '<div class="stepper">' + steps.map(function (s, i) {
+      var n = i + 1, cls = n < step ? 'done' : n === step ? 'on' : '';
+      return '<div class="step ' + cls + '"><i>' + (n < step ? '✓' : n) + '</i><b>' + s + '</b></div>';
+    }).join('') + '</div>';
+    if (step === 1) {
+      return head + stepper + stateBanner() +
+        '<div class="card"><div class="card-head"><h2>选择岗位与固定版本 <span class="sub">只列 PUBLISHED 修订；新版本需新申请</span></h2></div><div class="card-body" style="padding:0">' +
+        '<table class="tbl"><thead><tr><th>Listing</th><th>固定修订</th><th>执行模式</th><th>评估</th><th class="right">选择</th></tr></thead><tbody>' +
+        '<tr><td class="main-cell"><b>质量异常分析岗位 v1.2</b><small>lst_001 · 质量管理 · 所有者 质量部</small></td><td>rev 3 · lrev_003 ' + dig('sha256:8f3c…a1d2') + '</td><td><span class="tag">SESSION</span> <span class="tag">EVENT</span></td><td>' + st('PUBLISHED', ['green', 'PASSED · CURRENT']) + '</td><td class="right"><input type="radio" name="ver" checked /></td></tr>' +
+        '<tr><td class="main-cell"><b>经营分析专家 v1.2</b><small>lst_006 · 经营分析 · 所有者 经营部</small></td><td>rev 1 · lrev_002 ' + dig('sha256:61b2…c730') + '</td><td><span class="tag">SESSION</span></td><td>' + st('PUBLISHED', ['green', 'PASSED · CURRENT']) + '</td><td class="right"><input type="radio" name="ver" /></td></tr>' +
+        '<tr class="is-dim"><td class="main-cell"><b>质量异常分析岗位 v1.3</b><small>lst_001 · 新版本审核中（不可申请）</small></td><td>rev 4 · lrev_004</td><td><span class="tag">SESSION</span> <span class="tag">EVENT</span></td><td>' + st('IN_REVIEW') + '</td><td class="right"><input type="radio" disabled /></td></tr>' +
+        '</tbody></table></div></div>' +
+        '<div class="banner b-info" style="margin-top:12px"><div><strong>版本固定规则</strong>申请绑定所选修订的 revisionDigest + Release digest；审批通过后不可原地改绑。新版本上架后需新申请/新审批，已生效授权不会自动升级（PR-33）。</div></div>' +
+        wizNav('mkt-grant-wizard', 0, 2, '下一步：授权主体');
+    }
+    if (step === 2) {
+      var posRows;
+      if (ROLEKEY === 'admin') {
+        posRows = '<tr><td class="main-cell"><b>质量分析岗</b><small>pos.quality.analyst</small></td><td>SEC 岗位投影</td><td>12</td><td class="right"><input type="checkbox" checked /></td></tr>' +
+          '<tr><td class="main-cell"><b>质量部</b><small>pos.dept.quality</small></td><td>SEC 岗位投影</td><td>48</td><td class="right"><input type="checkbox" /></td></tr>' +
+          '<tr><td class="main-cell"><b>设备工程师岗</b><small>pos.equipment.engineer</small></td><td>SEC 岗位投影</td><td>8</td><td class="right"><input type="checkbox" /></td></tr>';
+      } else {
+        posRows = '<tr><td class="main-cell"><b>质量分析岗</b><small>pos.quality.analyst（本人）</small></td><td>SEC 岗位投影</td><td>12</td><td class="right"><input type="checkbox" checked /></td></tr>' +
+          '<tr><td class="main-cell"><b>质量部</b><small>pos.dept.quality（本人所属）</small></td><td>SEC 岗位投影</td><td>48</td><td class="right"><input type="checkbox" checked /></td></tr>' +
+          '<tr class="is-dim"><td class="main-cell"><b>设备工程师岗</b><small>pos.equipment.engineer（非本人岗位）</small></td><td>业务用户不可选</td><td>8</td><td class="right"><input type="checkbox" disabled /></td></tr>';
+      }
+      return head + stepper +
+        (ROLEKEY === 'admin' ? banner('warn', '管理员代申请：提交后不得审批同一申请', '职责分离由 SEC PEP 保证：代申请的申请人 ≠ 审批人；不得自审。') : '') +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>授权主体：组织岗位 <span class="sub">业务用户仅本人岗位；授权管理员可代申请</span></h2></div><div class="card-body">' +
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>组织岗位</th><th>来源</th><th>成员数</th><th class="right">选中</th></tr></thead><tbody>' + posRows +
+        '<tr class="is-dim"><td class="main-cell"><b>供应商质量岗（已停用）</b><small>pos.supplier.quality</small></td><td>SEC 岗位投影</td><td>0</td><td class="right"><input type="checkbox" disabled /></td></tr>' +
+        '</tbody></table></div>' +
+        '<div class="help" style="margin-top:8px">岗位必须 ACTIVE 且属于当前租户；orgPositionDigest 在审批时快照，运行期按当前有效岗位取交集（只减不增）。岗位投影不可用时选择器禁用，不允许手填岗位 ID（OQ-28）。</div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>不变量校验</h2></div><div class="card-body">' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>GR-INV-01 主体为组织岗位</b><div class="mut">已选 2 个有效岗位</div></div></div>' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>租户一致</b><div class="mut">tenant_qms，不跨租户</div></div></div>' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>申请人资格</b><div class="mut">' + ROLE.pos + ' · mkt.grant.request</div></div></div>' +
+        (ROLEKEY === 'admin' ? '<div class="check-row"><span class="mark m-warn">!</span><div><b>职责分离提示</b><div class="mut">代申请提交后，你不能审批该申请（SEC PEP / PR-21）。</div></div></div>' : '') +
+        '</div></div></div>' + wizNav('mkt-grant-wizard', 1, 3, '下一步：能力裁剪');
+    }
+    if (step === 3) {
+      var trim = [
+        ['Skill', 'skill.quality.anomaly-analysis', '1.4.0', 'sha256:1a2b…9f10'],
+        ['Skill', 'skill.quality.root-cause', '1.1.0', 'sha256:3c4d…8e20'],
+        ['Skill', 'skill.report.export', '2.0.0', 'sha256:5e6f…7d30'],
+        ['Tool', 'tool.mes.read_workorder', '2.1.0 · CONNECTOR', 'sha256:7a8b…6c40'],
+        ['Tool', 'tool.qms.read_ncr', '1.6.0 · CONNECTOR', 'sha256:9c0d…5b50'],
+        ['Tool', 'tool.notify.wecom', '1.2.0 · GATEWAY', 'sha256:1e2f…4a60'],
+        ['Context', 'ctx.quality.workorder', '1.0.0', 'sha256:3a4b…3c70'],
+        ['Context', 'ctx.quality.history', '1.3.0', 'sha256:5c6d…2d80'],
+        ['DataScope', 'QMS-READ', '—', '—'],
+        ['DataScope', 'MES-READ', '—', '—']
+      ];
+      var rows = trim.map(function (r, i) {
+        return '<tr class="off" data-trim="' + i + '"><td>' + r[0] + '</td><td class="mono">' + r[1] + '</td><td>' + r[2] + '</td><td class="mono tiny">' + r[3] + '</td><td><input type="checkbox" /></td><td><span class="tag">未授予</span></td></tr>';
+      }).join('');
+      return head + stepper + stateBanner() +
+        banner('blue', '默认最小集：全部未勾选（OQ-35 已裁定）', '勾选 = 授予。不提供默认全选；如需一次授予全部能力，请显式核对风险并说明用途。capabilityDigest = digest(canonical(allowedCapabilities))，审批与运行期 PEP 均校验。') +
+        '<div class="detail-layout"><div class="stack"><div class="card"><div class="card-head"><h2>能力裁剪 <span class="sub">源：lrev_003 capabilityManifest（10 项）</span></h2><span class="row"><b class="mono" id="trimCount">已选 0 / 10</b><button class="btn btn-sm btn-secondary" data-demo="全选为显式危险操作：需说明理由并在审批中复核（不推荐）">按上限全选</button></span></div><div class="card-body" style="padding:0">' +
+        '<table class="trim-table" id="trimTable"><thead><tr><th>维度</th><th>能力项</th><th>版本</th><th>内容 digest</th><th>授予</th><th>结果</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="q-help">允许「仅会话/无工具」授权，但 0 项选择时需在用途中显式说明（契约 §10.2），不自动补全。</div></div></div>' +
+        '<div class="card" style="margin-top:12px"><div class="card-head"><h2>版本固定与数据范围</h2></div><div class="card-body"><div class="kv-compact"><dt>revisionDigest</dt><dd>' + dig('sha256:8f3c…a1d2') + '</dd><dt>Release digest</dt><dd>' + dig('sha256:c4d9…3826') + '</dd><dt>数据范围来源</dt><dd>清单上限 QMS-READ / MES-READ（按授予项收窄）</dd></div></div></div></div>' +
+        '<div class="card decision"><div class="card-head"><h2>不变量校验</h2></div><div class="card-body">' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>GR-INV-02 能力子集</b><div class="mut">授予项必须来自 capabilityManifest</div></div></div>' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>GR-INV-03 固定版本</b><div class="mut">revisionNo + revisionDigest + Release digest</div></div></div>' +
+        '<div class="check-row"><span class="mark m-warn">!</span><div><b>当前 0 项</b><div class="mut">需用途说明；否则仅会话可用</div></div></div>' +
+        '<div class="divider"></div><div class="kv-compact"><dt>capabilityDigest</dt><dd>' + dig('sha256:4f8a…e7c1') + '</dd><dt>既有 Grant 对比</dt><dd>agr_…9K 授予 6 项；本申请为独立裁剪</dd></div>' +
+        '<div class="divider"></div><a class="btn btn-primary btn-block" href="?p=mkt-grant-wizard&v=step4&role=' + ROLEKEY + '">下一步：环境与用途</a>' +
+        '</div></div></div>';
+    }
+    if (step === 4) {
+      return head + stepper + stateBanner() +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>环境约束</h2><span class="sub">不绑定单客户端 · 每次启动选一个岗位</span></div><div class="card-body">' +
+        '<div class="field"><label>租户 *</label><input class="input" value="tenant_qms（不可跨租户）" disabled /></div>' +
+        '<div class="field"><label>Fleet 标签 *</label><div class="tag-list">' + tag('plant-shanghai') + tag('quality-desk') + '</div><div class="help">运行期只允许匹配标签且 attestation 有效的已注册 DSH 资源。</div></div>' +
+        '<div class="field"><label>运行时最低版本 *</label><input class="input" value="&gt;= 0.2.1" /></div>' +
+        '<div class="field"><label>允许执行模式 *</label><div class="tag-list">' + tag('GATEWAY') + tag('CONNECTOR') + '</div></div>' +
+        '<div class="field"><label>允许资源（多选；空 = 约束范围内任意已注册资源）</label><select class="select"><option>不限定（空）</option><option>dshres.plant-shanghai.node-01</option><option>dshres.plant-shanghai.node-02</option></select></div>' +
+        '<div class="help">registeredResourceRequired = true（M-03 固定）；不允许跨租户。</div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>用途与有效期</h2></div><div class="card-body">' +
+        '<div class="field"><label>用途 *（审批依据；0 能力时需说明仅会话用途）</label><textarea class="textarea">质量部分析岗日常异常分析，申请读取工单与 NCR 的能力子集。</textarea></div>' +
+        '<div class="field"><label>有效期 *</label><div class="radio-row" style="margin-bottom:0"><button class="radio-opt on"><i></i>长期有效（默认）</button><button class="radio-opt"><i></i>指定到期</button></div><div class="help">默认 expiresAt = null；到期转 EXPIRED，运行中会话进入终止链。</div></div>' +
+        '<div class="field"><label>数据范围确认 *</label><div class="tag-list">' + tag('QMS-READ') + '</div></div>' +
+        '<div class="field"><label>幂等键（只读，服务端生成）</label><input class="input mono" value="idem_01HQG7K9T2M4X8_grant" disabled /></div>' +
+        (ROLEKEY === 'admin' ? '<div class="check-row"><span class="mark m-warn">!</span><div><b>代申请职责分离</b><div class="mut">提交后你不能审批该申请（SEC PEP）。</div></div></div>' : '') +
+        '</div></div></div>' +
+        '<div class="row" style="justify-content:flex-end;margin-top:12px"><a class="btn btn-secondary" href="?p=mkt-grant-wizard&v=step3&role=' + ROLEKEY + '">上一步</a><a class="btn btn-primary" href="?p=mkt-grant-wizard&v=step5&role=' + ROLEKEY + '">下一步：预览</a></div>';
+    }
+    return head + stepper + stateBanner() +
+      '<div class="detail-layout"><div class="stack"><div class="card"><div class="card-head"><h2>canonical proposal <span class="sub">提交后不可变更；变更 = 新申请</span></h2><span class="tag">eaagp.grant-proposal/v1</span></div><div class="card-body">' +
+      '<div class="code-block">{ <span class="k">"schemaVersion"</span>: <span class="s">"eaagp.grant-proposal/v1"</span>,\n' +
+      '  <span class="k">"tenantId"</span>: <span class="s">"tenant_qms"</span>,\n' +
+      '  <span class="k">"subject"</span>: { <span class="k">"type"</span>: <span class="s">"ORG_POSITION"</span>, <span class="k">"orgPositionIds"</span>: [<span class="s">"pos.quality.analyst"</span>, <span class="s">"pos.dept.quality"</span>] },\n' +
+      '  <span class="k">"listingId"</span>: <span class="s">"lst_001"</span>, <span class="k">"revisionNo"</span>: 3, <span class="k">"revisionDigest"</span>: <span class="s">"sha256:8f3c…a1d2"</span>,\n' +
+      '  <span class="k">"source"</span>: { <span class="k">"rolePackageId"</span>: <span class="s">"rpkg_001"</span>, <span class="k">"releaseId"</span>: <span class="s">"rel_001"</span>, <span class="k">"releaseContentDigest"</span>: <span class="s">"sha256:c4d9…3826"</span> },\n' +
+      '  <span class="k">"allowedCapabilities"</span>: { <span class="k">"skills"</span>: [], <span class="k">"tools"</span>: [], <span class="k">"contexts"</span>: [], <span class="k">"dataScopes"</span>: [] },\n' +
+      '  <span class="k">"capabilityDigest"</span>: <span class="s">"sha256:4f8a…e7c1"</span>,\n' +
+      '  <span class="k">"environmentConstraints"</span>: { <span class="k">"fleetTags"</span>: [<span class="s">"plant-shanghai"</span>, <span class="s">"quality-desk"</span>] },\n' +
+      '  <span class="k">"purpose"</span>: <span class="s">"质量部分析岗日常异常分析"</span>, <span class="k">"expiresAt"</span>: null }\n' +
+      '<span class="c">// payloadHash = digest(canonical(proposal)) · 审批通过后仍有激活阶段</span>\n' +
+      '<span class="k">payloadHash</span>: <span class="s">sha256:2b7e4c1a…9d83</span></div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>提交后的状态（C1）</h2></div><div class="card-body"><div class="timeline-wide">' +
+      '<div class="tl-item ok"><b>提交成功（202）</b><small>effectiveState = WAITING_APPROVAL · SEC 审批待办创建</small></div>' +
+      '<div class="tl-item warn"><b>SEC 审批通过</b><small>effectiveState = ACTIVATION_PENDING · 不显示已授权</small></div>' +
+      '<div class="tl-item ok"><b>MKT 激活回执 ACTIVE</b><small>effectiveState = ACTIVE · 才可被 DSH 使用</small></div>' +
+      '<div class="tl-item bad"><b>失败 / 回执丢失 / 参数变化</b><small>ACTIVATION_FAILED / RECEIPT_LOST / PARAM_CHANGED；不显示成功</small></div></div></div></div></div>' +
+      '<div class="card decision"><div class="card-head"><h2>提交</h2></div><div class="card-body">' +
+      '<div class="check-row"><span class="mark m-ok">✓</span><div><b>能力为 manifest 子集</b><div class="mut">当前 0 项（需用途说明）· digest 一致</div></div></div>' +
+      '<div class="check-row"><span class="mark m-ok">✓</span><div><b>固定版本</b><div class="mut">rev 3 · rel_001 · 非 latest</div></div></div>' +
+      '<div class="check-row"><span class="mark m-ok">✓</span><div><b>组织岗位有效</b><div class="mut">2 个 ACTIVE 岗位 · digest 快照</div></div></div>' +
+      '<div class="divider"></div><div class="kv-compact"><dt>审批 kind</dt><dd class="mono">market-agent-grant</dd><dt>审批方</dt><dd>SEC 审批中心 P05/P06</dd><dt>提交后</dt><dd>WAITING_APPROVAL（202）</dd></div>' +
+      '<div class="divider"></div><button class="btn btn-primary btn-block" data-demo="已提交：effectiveState=WAITING_APPROVAL，SEC 审批待办已创建（202）">提交审批</button></div></div></div>';
+  }
+
+  /* ---------------- MKT-07 授权申请详情（申请方只读） ---------------- */
+  function pageGrantDetail() {
+    var v = VARIANT || 'active';
+    var VAR = {
+      'waiting': { eff: 'WAITING_APPROVAL', approval: 'PENDING', title: '审批中', banner: banner('blue', '审批由 SEC 处理（MKT 只读）', '申请已提交 SEC 审批中心；本页不提供决策入口。审批通过后进入「等待激活」，仍需 MKT 激活回执。') },
+      'activation-pending': { eff: 'ACTIVATION_PENDING', approval: 'APPROVED', title: '等待激活', banner: banner('info', '审批通过 ≠ 已生效', '请等待 MKT 激活回执；只有回执 ACTIVE 且校验通过才置「已生效」。') },
+      'activation-failed': { eff: 'ACTIVATION_FAILED', approval: 'APPROVED', title: '激活失败', banner: banner('danger', '激活失败（可重试激活）', '固定版本/环境校验失败；重试激活不新建审批、不改 payload。若参数已变化，必须重新审批。') },
+      'receipt-lost': { eff: 'RECEIPT_LOST', approval: 'APPROVED', title: '回执丢失', banner: banner('warn', '回执丢失（服务端判定）', '超过 activationDeadline 未收到有效回执；按 approvalId 幂等重查，不显示已生效。') },
+      'param-changed': { eff: 'PARAM_CHANGED', approval: 'INVALIDATED', title: '参数变化 · 旧审批失效', banner: banner('danger', '旧审批已 INVALIDATED', '审批后参数/能力/版本发生变化：旧的审批与激活失效，业务对象回 DRAFT；请重新提交申请。') },
+      'active': { eff: 'ACTIVE', approval: 'APPROVED', title: '已生效', banner: '' },
+      'revoked': { eff: 'REVOKED', approval: 'APPROVED', title: '已撤销', banner: banner('danger', '授权已撤销：运行中会话进入终止链', '撤销由 SEC P01/P02 执行；MKT 只读展示终止进度（RUN 投影）。已完成事实不改写。') },
+      'rejected': { eff: 'REJECTED', approval: 'REJECTED', title: '已驳回', banner: banner('gray', '审批已驳回', '驳回原因见 SEC 审批详情；可调整参数后重新提交。') }
+    };
+    var cur = VAR[v] || VAR.active;
+    var head = pageHead({
+      crumb: 'Agent 市场 / 我的授权申请 / ' + G.pendingId,
+      title: '授权申请详情',
+      titleSmall: G.pendingId,
+      sub: '质量异常分析岗位 v1.2 · 组织岗位 2 个 · capabilityDigest sha256:4f8a…e7c1 · 申请方只读视图',
+      actions: secLink('/governance/approvals/apr_g_02', '审批详情 P06') + secLink('/governance/grants/' + G.pendingId, '授权管理 P02')
+    });
+    if (STATE === 'loading') return head + skeletonDetail();
+    if (STATE === 'denied') {
+      return pageHead({ crumb: 'Agent 市场 / 我的授权申请', title: '申请不存在或无权访问', actions: '<a class="btn btn-secondary" href="?p=mkt-my-grants&role=' + ROLEKEY + '">返回我的申请</a>' }) +
+        '<div class="notfound" style="border:1px solid var(--line);background:#fff;padding:34px 30px;max-width:640px;margin:34px auto"><div class="big" style="font:600 56px/1 var(--mono);color:var(--line2)">404</div><h2 style="font-size:18px;margin:13px 0 7px">未找到该申请</h2><p style="color:var(--muted);font-size:11px;line-height:1.7">业务用户只能查看本人申请；他人申请、被隐藏或不存在统一返回本页，不泄露存在性。</p><div class="reqid">requestId: req_01HQ9A2K4M · 不含对象标题/数量</div></div>';
+    }
+    var eff = cur.eff;
+    var activation = v === 'activation-pending' ? { state: 'ACTIVATION_PENDING', receiptId: 'rcpt_01HQ9A3F2K', deadlineAt: '2026-11-12 10:05:30', lastQueriedAt: '10:04:12', retryable: false } :
+      v === 'activation-failed' ? { state: 'ACTIVATION_FAILED', receiptId: 'rcpt_01HQ9A3F2K', deadlineAt: '2026-11-12 10:05:30', failureCode: 'MKT_NO_DEPLOYABLE_RELEASE', failureReason: '固定 Release rel_001 在目标池无兼容资源（候选 0）', lastQueriedAt: '10:04:12', retryable: true } :
+        v === 'receipt-lost' ? { state: 'RECEIPT_LOST', receiptId: '—', deadlineAt: '2026-11-12 10:05:30', lastQueriedAt: '10:06:40', retryable: true } :
+          v === 'param-changed' ? { state: 'PARAM_CHANGED', receiptId: 'rcpt_01HQ9A3F2K', failureCode: 'PAYLOAD_HASH_MISMATCH', failureReason: '审批后 allowedCapabilities 由 6/10 变为 5/10', lastQueriedAt: '10:04:12', retryable: false } : null;
+    var term = v === 'revoked' ? {
+      requestedAt: '2026-11-11 15:02', reason: 'GRANT_REVOKED · 岗位职责调整', epoch: 7,
+      items: [
+        ['ses_01HQ7K… (SESSION)', '运行中会话：收到终止指令，按安全点结束', 'TERMINATING'],
+        ['ses_01HQ7M… (SESSION)', '到达安全点，证据落库（isPartial=true；partial 为标记，非状态）', 'TERMINATED'],
+        ['ses_01HQ7P… (SESSION)', '已结束（无副作用）', 'TERMINATED'],
+        ['lease_01HQ7Q…', 'Lease 失效（epoch 递增）', 'TERMINATED'],
+        ['toolgrant_01HQ7R…', 'ToolGrant 撤销，新工具调用拒绝', 'TERMINATED']
+      ]
+    } : null;
+    var main = cur.banner + (v === 'activation-pending' ? activationBox(activation) : '') + (v === 'activation-failed' || v === 'receipt-lost' || v === 'param-changed' ? activationBox(activation) : '') +
+      (STATE === 'stale' ? banner('warn', '来源证据 STALE', '审批/激活依赖的固定版本证据已过期；本页不显示“可生效”，需重新评估或重新申请。') : '') +
+      '<div class="detail-layout"><div class="stack">' +
+      '<div class="card"><div class="card-head"><h2>申请与绑定事实</h2><span class="row">' + st(eff) + tag('固定版本') + '<span class="sec-badge">申请方只读</span></span></div><div class="card-body">' +
+      '<div class="kv"><dt>授权主体</dt><dd><span class="mono">pos.quality.analyst</span> · <span class="mono">pos.dept.quality</span><div class="tiny subtle">来源：SEC 岗位投影 · orgPositionDigest ' + dig('sha256:71b2…a904') + (ROLEKEY === 'admin' ? ' · 代申请（申请人李四）' : ' · 本人岗位') + '</div></dd>' +
+      '<dt>岗位版本</dt><dd>质量异常分析岗位 v1.2 · rev 3 · ' + dig('sha256:8f3c…a1d2') + '</dd>' +
+      '<dt>来源证据</dt><dd>RolePackage <span class="mono">rpkg_001</span> ' + dig('sha256:5b2e…7d0e') + '<br>Release <span class="mono">rel_001</span> ' + dig('sha256:c4d9…3826') + '<br>EvaluationRun <span class="mono">evr_001</span> PASSED ' + dig('sha256:9a71…b480') + '</dd>' +
+      '<dt>环境约束</dt><dd>tenant_qms · fleetTags plant-shanghai / quality-desk · Runtime ≥ 0.2.1 · 执行模式 GATEWAY / CONNECTOR · registeredResourceRequired = true</dd>' +
+      '<dt>用途</dt><dd>质量部分析岗日常异常分析</dd>' +
+      '<dt>有效期</dt><dd>' + (v === 'revoked' ? '长期（已于 2026-11-11 15:02 撤销）' : '长期（expiresAt = null）') + '</dd>' +
+      '<dt>申请人 / 时间</dt><dd>' + (ROLEKEY === 'admin' ? '李四（业务用户）' : '李四（本人）') + ' · 2026-11-12 10:02</dd></div></div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>能力裁剪结果 <span class="sub">6 / 10 · 只减不增</span></h2><span class="row"><span class="mono tiny">capabilityDigest sha256:4f8a…e7c1</span>' + st('PUBLISHED', ['green', '⊆ manifest']) + '</span></div><div class="card-body" style="padding:0">' +
+      '<table class="trim-table"><thead><tr><th>维度</th><th>授予能力</th><th>版本</th><th>内容 digest</th><th>状态</th></tr></thead><tbody>' +
+      '<tr><td>Skill</td><td class="mono">skill.quality.anomaly-analysis</td><td>1.4.0</td><td class="mono tiny">sha256:1a2b…9f10</td><td><span class="tag" style="color:var(--accent)">授予</span></td></tr>' +
+      '<tr><td>Skill</td><td class="mono">skill.quality.root-cause</td><td>1.1.0</td><td class="mono tiny">sha256:3c4d…8e20</td><td><span class="tag" style="color:var(--accent)">授予</span></td></tr>' +
+      '<tr><td>Tool</td><td class="mono">tool.mes.read_workorder</td><td>2.1.0 · CONNECTOR</td><td class="mono tiny">sha256:7a8b…6c40</td><td><span class="tag" style="color:var(--accent)">授予</span></td></tr>' +
+      '<tr><td>Tool</td><td class="mono">tool.qms.read_ncr</td><td>1.6.0 · CONNECTOR</td><td class="mono tiny">sha256:9c0d…5b50</td><td><span class="tag" style="color:var(--accent)">授予</span></td></tr>' +
+      '<tr><td>Context</td><td class="mono">ctx.quality.workorder</td><td>1.0.0</td><td class="mono tiny">sha256:3a4b…3c70</td><td><span class="tag" style="color:var(--accent)">授予</span></td></tr>' +
+      '<tr><td>DataScope</td><td class="mono">QMS-READ</td><td>—</td><td>—</td><td><span class="tag" style="color:var(--accent)">授予</span></td></tr>' +
+      '<tr class="off"><td colspan="5" class="mut">已裁剪：skill.report.export@2.0.0 · tool.notify.wecom@1.2.0 · ctx.quality.history@1.3.0 · MES-READ</td></tr></tbody></table></div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>审批绑定（SEC 权威）</h2><span class="row">' + st('APPROVED', ['green', '审批通过']) + secLink('/governance/approvals/apr_g_02', '查看审批 P06') + '</span></div><div class="card-body"><div class="kv-compact"><dt>approvalId</dt><dd class="mono">apr_g_02_01HQ9A</dd><dt>kind</dt><dd class="mono">market-agent-grant</dd><dt>payloadHash</dt><dd>' + dig('sha256:2b7e4c1a…9d83') + '</dd><dt>决策</dt><dd>APPROVED · 2026-11-12 10:03（SEC）</dd><dt>职责分离</dt><dd>申请 ≠ 审批 ✓（SEC PEP）</dd><dt>激活</dt><dd>' + (activation ? st(activation.state) : (eff === 'ACTIVE' ? st('ACTIVE') : '—')) + '</dd></div>' +
+      '<div class="q-help">审批与撤销入口在 SEC：审批中心 P05/P06；授权管理与单条撤销 P01/P02；批量撤权 P12（二次审批）。MKT 只读展示。</div></div></div>' +
+      (term ? terminationBox(term) : '') +
+      '</div>' +
+      '<div class="card decision"><div class="card-head"><h2>生命周期与下一步</h2></div><div class="card-body">' +
+      (v === 'waiting' ? '<div class="check-row"><span class="mark m-ok">✓</span><div><b>等待 SEC 审批</b><div class="mut">审批在 SEC 审批中心 P05/P06 处理</div></div></div>' + '<a class="btn btn-secondary btn-block" href="#" data-demo="深链 SEC 审批详情 /governance/approvals/apr_g_02">前往 SEC 查看审批</a>'
+        : v === 'activation-pending' ? '<div class="check-row"><span class="mark m-ok">✓</span><div><b>等待激活回执</b><div class="mut">回执 ACTIVE 后才生效；不显示已授权</div></div></div>' + '<button class="btn btn-secondary btn-block" data-demo="已按 approvalId 幂等查询激活回执">查询激活回执</button>'
+          : v === 'activation-failed' ? '<div class="check-row"><span class="mark m-no">✕</span><div><b>激活失败</b><div class="mut">' + activation.failureCode + ' · ' + activation.failureReason + '</div></div></div>' + (ROLEKEY === 'admin' ? '<button class="btn btn-primary btn-block" data-demo="已调用 retry-activation：单飞、不新建审批、attempt+1">重试激活（授权管理员）</button>' : '<div class="banner b-gray" style="margin:8px 0"><div>重试激活需授权管理员（mkt.grant.manage）；请联系周敏。</div></div><button class="btn btn-secondary btn-block" data-demo="已发送通知给授权管理员">通知授权管理员</button>')
+            : v === 'receipt-lost' ? '<div class="check-row"><span class="mark m-warn">!</span><div><b>回执丢失</b><div class="mut">服务端按 deadline 判定；前端不推断</div></div></div><button class="btn btn-secondary btn-block" data-demo="已幂等重查激活回执">幂等查询回执</button>'
+              : v === 'param-changed' ? '<div class="check-row"><span class="mark m-no">✕</span><div><b>旧审批失效</b><div class="mut">业务对象回 DRAFT，需重新提交</div></div></div><a class="btn btn-primary btn-block" href="?p=mkt-grant-wizard&v=step1&role=' + ROLEKEY + '">重新提交申请</a>'
+                : v === 'rejected' ? '<div class="check-row"><span class="mark m-no">✕</span><div><b>已驳回</b><div class="mut">原因见 SEC 审批详情；可调整后重新提交</div></div></div><a class="btn btn-secondary btn-block" href="?p=mkt-grant-wizard&v=step1&role=' + ROLEKEY + '">调整后重新申请</a>'
+                  : v === 'revoked' ? '<div class="check-row"><span class="mark m-no">✕</span><div><b>已撤销</b><div class="mut">新任务拒绝；运行中会话按终止链处理</div></div></div><a class="btn btn-secondary btn-block" href="#" data-demo="深链 SEC 授权管理 P02 查看撤销记录">前往 SEC 查看撤销记录</a>'
+                    : '<div class="check-row"><span class="mark m-ok">✓</span><div><b>已生效</b><div class="mut">DSH「我的岗位」可见；每次启动选一个岗位（B2）</div></div></div>' +
+                    '<div class="banner b-info" style="margin:8px 0"><div><strong>新版本 v1.3（rev4）审核中</strong>已生效授权固定 rev3，不会自动升级；新版本需新申请（PR-33）。</div></div>' +
+                    '<a class="btn btn-secondary btn-block" href="?p=mkt-grant-wizard&v=step1&role=' + ROLEKEY + '">基于新版本申请</a>') +
+      '<div class="divider"></div><div class="kv-compact"><dt>撤销 / 批量撤权</dt><dd>' + secLink('/governance/grants/' + G.pendingId, '授权管理 P02') + '</dd><dt>审计</dt><dd>' + deepLink('/audit/market', '市场审计（SEC）') + '</dd></div>' +
+      '</div></div></div>';
+    return head + main;
+  }
+
+  /* ---------------- MKT-08 我的订阅 ---------------- */
+  function pageMySubs() {
+    var head = pageHead({
+      crumb: 'Agent 市场 / 我的订阅',
+      title: '我的订阅',
+      sub: '订阅对象与页面归 MKT；调度/运行/复核归 AUTO/RUN（只读投影 + 深链）；审批与撤销归 SEC。审批通过 ≠ 生效（激活回执）。',
+      actions: '<a class="btn btn-primary" href="?p=mkt-sub-wizard&v=step1&role=' + ROLEKEY + '">新建订阅</a>'
+    });
+    if (STATE === 'loading') return head + skeletonTable(7, 7);
+    if (STATE === 'error') return head + errorPanel('SHR_SUBSCRIPTIONS_UNAVAILABLE', '订阅列表读取失败', '订阅服务暂不可用；页面不会显示为“0 条”。请重试。');
+    if (STATE === 'denied') return head + denyPanel('403 MKT_FORBIDDEN', '无权查看订阅', '查看订阅需要 mkt.automation.read。', 'mkt.automation.read');
+    if (STATE === 'empty') return head + emptyPanel('还没有自动化订阅', '从支持 EVENT 的岗位创建订阅；审批通过并激活后由调度器按计划触发。', '<a class="btn btn-primary" href="?p=mkt-sub-wizard&v=step1&role=' + ROLEKEY + '">新建订阅</a><a class="btn btn-ghost" href="?p=mkt-catalog&role=' + ROLEKEY + '">去市场目录</a>');
+    var rows = '' +
+      subRow('sub_01HQSUBS8A1', '质量异常分析岗位 v1.2', 'rev 1 · lrev_003', 'SCHEDULE 0 8 * * * · Asia/Shanghai', 'pool.quality-desk', '200/日 · 并发 4', 'ACTIVE', 'active', dualRev('1', '2')) +
+      subRow('sub_01HQSUBSB2', '供应商风险日报 v1.0', 'rev 1 · lrev_021', 'API /triggers/supplier-risk:fire', 'pool.supplier-ops', '100/日 · 并发 2', 'ACTIVE', 'active-unlisted', '') +
+      subRow('sub_01HQSUBSC3', '设备巡检助手 v2.0', 'rev 1 · lrev_011', 'SCHEDULE 0 7 * * 1', 'pool.equipment-field', '50/周 · 并发 2', 'PAUSED', 'paused', '') +
+      subRow('sub_01HQSUBSD4', '经营分析专家 v1.2', 'rev 1 · lrev_002', 'SCHEDULE 0 18 * * *', 'pool.biz-ops', '30/日 · 并发 2', 'ACTIVATION_FAILED', 'activation-failed', '') +
+      subRow('sub_01HQSUBSE5', '合同条款审查 v1.1', 'rev 1 · lrev_031', 'SCHEDULE 0 9 * * *', 'pool.legal-review', '20/日 · 并发 1', 'STOPPED', 'stopped', '') +
+      subRow('sub_01HQSUBSF6', '供应商风险日报 v1.0', 'rev 2 · lrev_021', 'SCHEDULE 30 16 * * *', 'pool.supplier-ops', '100/日 · 并发 2', 'WAITING_APPROVAL', 'waiting', '') +
+      subRow('sub_01HQSUBSG7', '质量异常分析岗位 v1.2', 'rev 1 · lrev_003', 'API /triggers/anomaly:fire', 'pool.quality-desk', '200/日 · 并发 4', 'RECEIPT_LOST', 'receipt-lost', '');
+    return head + banner('blue', '订阅归 MKT，但运行不归 MKT', '调度队列 / 调度决策 / 配额 / 运行 / 复核由 AUTO、RUN 提供（MKT-10 只读嵌入并深链）；审批与撤销由 SEC 提供；MKT 只维护订阅对象与 revision。') +
+      (STATE === 'stale' ? banner('warn', '执行池容量不足（STALE）', 'pool.quality-desk 容量 8 / 使用 8；新触发将排队，超 queueTtl 明确拒绝（不静默丢弃）。') : '') +
+      statStrip([['已生效', '2', '含 1 个活动+待审'], ['待审批', '1', 'WAITING_APPROVAL'], ['暂停', '1', '复核照常'], ['激活失败', '1', '可重试'], ['终止 · 未生效', '1', 'D3']]) +
+      '<div class="filterbar"><div class="input-search">⌕ <input placeholder="搜索订阅 / 岗位 / 触发器…" /></div>' +
+      '<select class="select"><option>有效状态：全部</option><option>已生效</option><option>待审批</option><option>暂停</option><option>激活失败</option><option>终止·未生效</option></select>' +
+      '<select class="select"><option>触发器：全部</option><option>SCHEDULE</option><option>API</option></select>' +
+      '<select class="select"><option>执行池：全部</option></select><button class="btn btn-ghost" data-demo="已清空筛选">清空筛选</button></div>' +
+      '<div class="list-summary"><span>共 7 个订阅 · 活动修订 + 待审修订可并存（E2）· 下架后已生效订阅继续（E1）</span><span>effectiveState 服务端权威</span></div>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>订阅</th><th>岗位版本（固定）</th><th>触发器</th><th>执行池 / 配额</th><th>修订</th><th>有效状态</th><th class="right">操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="footer-note" style="color:var(--subtle);font-size:9px;margin-top:10px">审批通过后进入 ACTIVATION_PENDING；激活回执 ACTIVE 才生效。停用（STOPPED）时运行中任务进终止链；PAUSED 期间待复核仍可处理（D3）。</div>';
+  }
+  function subRow(id, listing, rev, trigger, pool, quota, eff, variant, dual) {
+    return '<tr><td class="main-cell"><b class="mono" style="font-size:10px">' + id + '</b><small>负责人：' + ROLE.name + '</small></td>' +
+      '<td class="main-cell"><b>' + listing + '</b><small>' + rev + '</small></td>' +
+      '<td><span class="trigger-chip">' + trigger.split(' ')[0] + '</span><div class="tiny mono" style="margin-top:3px;color:var(--subtle)">' + trigger.substring(trigger.indexOf(' ') + 1) + '</div></td>' +
+      '<td>' + pool + '<div class="tiny subtle">' + quota + '</div></td>' +
+      '<td>' + (dual || '<span class="dual-rev active">rev 1</span>') + '</td>' +
+      '<td>' + st(eff) + (variant === 'stopped' ? '<div class="tiny" style="color:var(--red);margin-top:3px">派生：终止 · 未生效</div>' : '') + (eff === 'ACTIVE' && variant === 'active-unlisted' ? '<div class="tiny" style="color:var(--amber);margin-top:3px">Listing 已下架 · 继续运行</div>' : '') + '</td>' +
+      '<td class="actions"><a class="btn btn-ghost btn-sm" href="?p=mkt-sub-detail&v=' + variant + '&role=' + ROLEKEY + '">详情</a><a class="btn btn-ghost btn-sm" href="#" data-demo="深链 SEC 审批详情（订阅 kind）">SEC 审批</a></td></tr>';
+  }
+
+  /* ---------------- MKT-09 订阅申请向导 ---------------- */
+  function pageSubWizard() {
+    var m = /step(\d)/.exec(VARIANT); var step = m ? Number(m[1]) : 1;
+    var head = pageHead({
+      crumb: 'Agent 市场 / 我的订阅 / 新建订阅',
+      title: '自动化订阅申请',
+      titleSmall: 'market-automation-subscribe · 草稿',
+      sub: '订阅绑定池/标签而非单客户端；触发器、模板、配额、输出、失败与复核策略、Event 能力裁剪与负责人均进入审批载荷；审批通过后仍需激活回执。',
+      actions: '<button class="btn btn-secondary" data-demo="草稿已保存">保存草稿</button>'
+    });
+    if (STATE === 'loading') return head + skeletonDetail();
+    if (STATE === 'denied') return head + denyPanel('403 MKT_FORBIDDEN', '无权申请自动化订阅', '当前身份缺少 mkt.automation.subscribe。', 'mkt.automation.subscribe');
+    var steps = ['岗位版本', '触发器', '任务模板', '执行池与调度', '配额 / 输出 / 失败 / 复核', '能力裁剪 / 负责人 / 提交'];
+    var stepper = '<div class="stepper">' + steps.map(function (s, i) {
+      var n = i + 1, cls = n < step ? 'done' : n === step ? 'on' : '';
+      return '<div class="step ' + cls + '"><i>' + (n < step ? '✓' : n) + '</i><b>' + s + '</b></div>';
+    }).join('') + '</div>';
+    if (step === 1) {
+      return head + stepper + stateBanner() +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>选择支持 EVENT 的固定版本</h2></div><div class="card-body"><div class="kv-compact"><dt>Listing</dt><dd>质量异常分析岗位 v1.2 <span class="mono">lst_001</span></dd><dt>Revision</dt><dd>rev 3 · lrev_003 · ' + st('PUBLISHED') + '</dd><dt>executionModes</dt><dd>SESSION + EVENT（本次选 EVENT）</dd><dt>revisionDigest</dt><dd>' + dig('sha256:8f3c…a1d2') + '</dd></div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>automationSpec（只读）</h2></div><div class="card-body"><div class="kv-compact"><dt>输出契约</dt><dd class="mono">schema.quality.anomaly-report@1.0.0</dd><dt>建议并发</dt><dd>≤ 4</dd><dt>建议时长</dt><dd>≤ 15 分钟</dd><dt>高风险复核</dt><dd>POLICY_DRIVEN · SLA 120 分钟</dd></div></div></div></div>' +
+        wizNav('mkt-sub-wizard', 0, 2, '下一步：触发器');
+    }
+    if (step === 2) {
+      return head + stepper + stateBanner() +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>触发器类型 <span class="sub">一期支持 SCHEDULE / API</span></h2></div><div class="card-body">' +
+        '<div class="radio-cards"><div class="radio-card on"><b>SCHEDULE 定时</b><small>cron 按租户时区解释；catchUp=false 停机不补跑。</small></div>' +
+        '<div class="radio-card"><b>API 调用</b><small>外部系统带签名/token 调用；幂等键由调用方提供。</small></div></div>' +
+        '<div class="grid-2" style="margin-top:10px"><div class="field"><label>cron *</label><input class="input mono" value="0 8 * * *" /></div><div class="field"><label>时区 *</label><input class="input" value="Asia/Shanghai" /></div></div>' +
+        '<div class="field"><label>去重键 *</label><input class="input mono" value="quality-anomaly-daily" /><div class="help">dispatchKey = digest({subscriptionId, triggerType, dedupKey, bucket})，至少一次投递、至多一次建 Task。</div></div>' +
+        '<div class="grid-2"><div class="field"><label>去重窗口（秒）</label><input class="input" value="300" /></div><div class="field"><label>停机补跑</label><select class="select"><option>catchUp = false（不补跑）</option></select></div></div>' +
+        '<div class="banner b-gray" style="margin-top:8px"><div><strong>下次触发预览</strong>2026-11-13 08:00:00 +08:00 · 计划点即 bucket（精确到分钟）</div></div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>一期不支持的触发器（P1）</h2></div><div class="card-body">' +
+        '<div class="radio-card disabled" style="margin-bottom:8px"><b>MONITOR_EVENT 监控事件（二期 / P1）</b><small>OQ-32 已裁定二期；配置 schema 预留。</small></div>' +
+        '<div class="radio-card disabled"><b>DATA_ARRIVAL 数据到达（二期 / P1）</b><small>需要防抖与重放保护；二期开放。</small></div>' +
+        '<div class="help" style="margin-top:8px">控制台手动触发一期不开放（G1）；P0 优先级准入不开放（G2）：向导不提供 P0；若客户端提交 P0 → <b>400 SUB_PRIORITY_NOT_ALLOWED</b>（P9），服务端拒绝。</div></div></div></div>' +
+        wizNav('mkt-sub-wizard', 1, 3, '下一步：任务模板');
+    }
+    if (step === 3) {
+      return head + stepper +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>任务模板 <span class="sub">不可原地修改</span></h2></div><div class="card-body">' +
+        '<div class="field"><label>指令模板 *</label><textarea class="textarea">对指定工单执行质量异常分析，输出风险等级与建议；仅读取 QMS / MES 数据。</textarea></div>' +
+        '<div class="field"><label>输入映射 *</label><div class="code-block" style="background:#f4f5f4;color:#333;border:1px solid var(--line)">[ { "target": "input.workorderId", "from": "$.payload.workorderId", "required": true } ]</div></div>' +
+        '<div class="grid-2"><div class="field"><label>输出 schema *</label><input class="input mono" value="schema.quality.anomaly-report@1.0.0" /></div><div class="field"><label>模型配置</label><input class="input mono" value="mp.quality.default" /></div></div>' +
+        '<div class="field"><label>templateDigest</label><input class="input mono" value="sha256:6d1a…c4b7（保存后计算）" disabled /></div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>模板校验</h2></div><div class="card-body"><div class="check-row"><span class="mark m-ok">✓</span><div><b>输出 schema 可解析</b><div class="mut">版本固定，不允许 latest</div></div></div>' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>输入映射合法</b><div class="mut">受限 JSONPath；required 缺失 → SKIPPED_INPUT_MISSING（不重试）</div></div></div>' +
+        '<div class="check-row"><span class="mark m-ok">✓</span><div><b>数据范围 ⊆ 岗位声明</b><div class="mut">QMS-READ / MES-READ 均在 lrev_003 内</div></div></div></div></div></div>' +
+        wizNav('mkt-sub-wizard', 2, 4, '下一步：执行池与调度');
+    }
+    if (step === 4) {
+      return head + stepper +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>执行池 / 标签 <span class="sub">池定义归 FLT（R-06）</span></h2></div><div class="card-body">' +
+        '<div class="radio-row"><button class="radio-opt on"><i></i>按执行池</button><button class="radio-opt"><i></i>按标签</button></div>' +
+        '<div class="field"><label>执行池 *（只引用 poolId，不复制池配置）</label><select class="select"><option>pool.quality-desk</option><option>pool.supplier-ops</option></select></div>' +
+        '<div class="field"><label>需要的能力标签 *</label><div class="tag-list">' + tag('executable') + tag('governable') + '</div></div>' +
+        '<div class="field"><label>运行时最低版本 *</label><input class="input" value="&gt;= 0.2.1" /></div>' +
+        '<div class="banner b-info" style="margin-top:8px"><div><strong>候选按 D5 动态计算</strong>候选资源与容量由 AUTO 在派发时按池/标签/兼容/负载计算；<b>跨池容量不可相加</b>；本页不展示静态“可用容量”结论，只展示池引用与策略。</div></div>' +
+        '<div class="help">审批只校验 poolId 非空与格式（软引用）；池不存在/不兼容会导致激活失败（ACTIVATION_FAILED），页面需展示 failureCode。</div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>调度策略</h2></div><div class="card-body">' +
+        '<div class="grid-2"><div class="field"><label>负载策略 *</label><select class="select"><option>LOAD_AWARE</option></select></div><div class="field"><label>优先级 *</label><select class="select"><option>P2</option><option>P1</option></select><div class="help">P0 一期不开放（G2）；提交 P0 返回 400 SUB_PRIORITY_NOT_ALLOWED（P9）。</div></div></div>' +
+        '<div class="grid-2"><div class="field"><label>最大并发 *</label><input class="input" value="4" /></div><div class="field"><label>超时</label><input class="input" value="15 分钟" /></div></div>' +
+        '<div class="grid-2"><div class="field"><label>排队 TTL</label><input class="input" value="15 分钟" /></div><div class="field"><label>重试次数</label><input class="input" value="2" /></div></div>' +
+        '<div class="help">无容量排队 + 告警，超 queueTtl 明确拒绝（EVT_QUEUE_TTL_EXCEEDED）；重试/死信/取消排队归 AUTO（G3）。</div></div></div></div>' +
+        wizNav('mkt-sub-wizard', 3, 5, '下一步：配额 / 输出 / 复核');
+    }
+    if (step === 5) {
+      return head + stepper + stateBanner() +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>配额</h2></div><div class="card-body"><div class="grid-2"><div class="field"><label>周期</label><select class="select"><option>DAY</option></select></div><div class="field"><label>maxRuns</label><input class="input" value="200" /></div></div><div class="grid-2"><div class="field"><label>maxConcurrent</label><input class="input" value="4" /></div><div class="field"><label>单次最长时长</label><input class="input" value="30 分钟" /></div></div><div class="field"><label>maxTokens</label><input class="input" value="2000000" /></div><div class="help">配额在创建 Task 前与工具调用前双层判定；超限拒绝并告警。</div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>输出目标</h2></div><div class="card-body"><div class="field"><label>输出类型 *</label><select class="select"><option>SESSION_ARTIFACT</option><option>WEBHOOK</option><option>KB_WRITE</option><option>REVIEW_QUEUE</option></select></div><div class="field"><label>目标引用 *</label><input class="input" value="space.quality.reports" /></div><div class="check-row"><span class="mark m-ok">✓</span><div><b>requireCompleted = true</b><div class="mut">partial / 待复核结果不得作为正常输出投递</div></div></div><div class="check-row"><span class="mark m-ok">✓</span><div><b>requireReviewed = true</b><div class="mut">高风险任务复核通过后才生效（C2）</div></div></div></div></div></div>' +
+        '<div class="grid-2" style="margin-top:12px"><div class="card"><div class="card-head"><h2>失败策略（可配置）</h2></div><div class="card-body"><div class="field"><label>重试</label><input class="input" value="2 次 · 指数退避 30 秒起" /></div><div class="field"><label>死信</label><input class="input" value="启用 · 保留 30 天 · dlq.quality" /></div><div class="field"><label>失败率告警</label><input class="input" value="&gt; 20%（窗口 10）→ console + 企业微信" /></div><div class="field"><label>partial 处理</label><select class="select"><option>HOLD_FOR_REVIEW</option></select></div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>复核策略（可配置）</h2></div><div class="card-body"><div class="field"><label>模式 *</label><select class="select"><option>POLICY_DRIVEN</option><option>ALWAYS</option><option>NEVER</option></select></div><div class="field"><label>风险阈值 / 复核角色</label><input class="input" value="HIGH · role.quality.reviewer" /></div><div class="grid-2"><div class="field"><label>SLA</label><input class="input" value="120 分钟" /></div><div class="field"><label>超时</label><select class="select"><option>ESCALATE → 过期不生效（不自动通过）</option></select></div></div><div class="field"><label>驳回</label><select class="select"><option>DISCARD</option><option>TO_SESSION</option></select></div><div class="help">复核是<b>副作用/生效前闸门</b>（C2）：PDP 高危 → PEP 在第一个外部副作用或输出投递处阻断 → AWAITING_REVIEW；复核前不得产生外部副作用。</div></div></div></div>' +
+        wizNav('mkt-sub-wizard', 4, 6, '下一步：能力裁剪 / 负责人');
+    }
+    var trimRows = [
+      ['Skill', 'skill.quality.anomaly-analysis', '1.4.0'],
+      ['Skill', 'skill.quality.root-cause', '1.1.0'],
+      ['Tool', 'tool.mes.read_workorder (CONNECTOR)', '2.1.0'],
+      ['Tool', 'tool.qms.read_ncr (CONNECTOR)', '1.6.0'],
+      ['Context', 'ctx.quality.workorder', '1.0.0'],
+      ['DataScope', 'QMS-READ', '—']
+    ];
+    return head + stepper + stateBanner() +
+      '<div class="detail-layout"><div class="stack"><div class="card"><div class="card-head"><h2>Event 能力裁剪 <span class="sub">allowedCapabilities ⊆ manifest（G5）</span></h2><span class="row"><b class="mono" id="trimCount">已选 0 / 6</b>' + st('PUBLISHED', ['green', '⊆ manifest']) + '</span></div><div class="card-body" style="padding:0">' +
+      '<table class="trim-table" id="trimTable"><thead><tr><th>维度</th><th>能力项</th><th>版本</th><th>授予</th></tr></thead><tbody>' +
+      trimRows.map(function (r, i) { return '<tr class="off" data-trim="' + i + '"><td>' + r[0] + '</td><td class="mono">' + r[1] + '</td><td>' + r[2] + '</td><td><input type="checkbox" /></td></tr>'; }).join('') +
+      '</tbody></table><div class="q-help">capabilityDigest 纳入订阅 payloadHash；运行期 PEP 逐次校验（G5）。默认最小集，不默认全选。</div></div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>负责人用户 <span class="sub">联系/告警/复核 SoD 比较，不作授权主体</span></h2></div><div class="card-body"><div class="grid-2"><div class="field"><label>负责人 *</label><input class="input" value="李四（lisi@qms.example）" /></div><div class="field"><label>组织单元</label><input class="input" value="质量部 / pos.dept.quality" /></div></div><div class="grid-2"><div class="field"><label>告警渠道</label><input class="input" value="console + 企业微信" /></div><div class="field"><label>复核 SoD 比较对象</label><input class="input" value="负责人 ≠ 复核人" disabled /></div></div><div class="help">订阅主体为 SEC 同步的组织岗位/组织单元（OQ-28）；负责人不是授权主体。主体岗位失效处理待 Human 另定（N10），MKT 建议自动暂停 + 通知。</div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>提案摘要</h2></div><div class="card-body"><div class="coverage"><div><div class="kv-compact"><dt>岗位版本</dt><dd>质量异常分析岗位 v1.2 · lrev_003</dd><dt>触发器</dt><dd>SCHEDULE 0 8 * * * · Asia/Shanghai</dd><dt>模板</dt><dd>templateDigest ' + dig('sha256:6d1a…c4b7') + '</dd><dt>执行池</dt><dd>pool.quality-desk（LOAD_AWARE · P2）</dd></div></div><div><div class="kv-compact"><dt>配额</dt><dd>200 次/日 · 并发 4 · 30 分钟</dd><dt>输出</dt><dd>SESSION_ARTIFACT · 需完成 + 需复核</dd><dt>复核</dt><dd>POLICY_DRIVEN · HIGH · SLA 120 分钟</dd><dt>payloadHash</dt><dd>' + dig('sha256:91f3…6a2d') + '</dd></div></div></div></div></div></div>' +
+      '<div class="card decision"><div class="card-head"><h2>提交</h2></div><div class="card-body">' +
+      '<div class="check-row"><span class="mark m-ok">✓</span><div><b>版本/池/策略完整</b><div class="mut">lrev_003 · pool 软引用 · 复核 SLA 已填</div></div></div>' +
+      '<div class="check-row"><span class="mark m-warn">!</span><div><b>能力当前 0 项</b><div class="mut">Event 无工具能力时需用途说明</div></div></div>' +
+      '<div class="divider"></div><div class="kv-compact"><dt>审批 kind</dt><dd class="mono">market-automation-subscribe</dd><dt>审批方</dt><dd>SEC P05/P06</dd><dt>提交后</dt><dd>WAITING_APPROVAL（202）→ 审批通过后 ACTIVATION_PENDING</dd></div>' +
+      '<div class="divider"></div><button class="btn btn-primary btn-block" data-demo="已提交：effectiveState=WAITING_APPROVAL，SEC 审批待办已创建（202）">提交审批</button></div></div></div>';
+  }
+
+  /* ---------------- MKT-10 订阅详情（MKT + AUTO 只读嵌入） ---------------- */
+  function pageSubDetail() {
+    var autoTab = VARIANT === 'auto';
+    var v = autoTab ? 'active' : (VARIANT || 'active');
+    var VAR = {
+      'active': { eff: 'ACTIVE', note: '', banner: '' },
+      'active-unlisted': { eff: 'ACTIVE', note: '', banner: banner('warn', 'Listing 已下架（E1）：已生效订阅继续运行', '下架只禁止新申请/编辑订阅；已生效订阅继续按计划调度。下架不追溯撤销已签发授权/订阅。') },
+      'dual': { eff: 'ACTIVE', note: '', banner: banner('info', '活动修订 + 待审修订并存（E2）', '活动修订 rev1 继续运行；待审修订 rev2 等待 SEC 审批，通过并激活后原子切换。驳回/过期/激活失败直接丢弃待审修订，活动修订继续。同一时刻最多一个待审修订。') },
+      'waiting': { eff: 'WAITING_APPROVAL', note: '', banner: banner('blue', '审批在 SEC（MKT 只读）', '提交后进入 WAITING_APPROVAL；本页不提供决策入口。审批通过后进入等待激活，仍需激活回执。') },
+      'activation-pending': { eff: 'ACTIVATION_PENDING', note: '', banner: banner('info', '审批通过 ≠ 已生效', '等待 MKT 激活回执；回执 ACTIVE 后才由调度器按计划触发。') },
+      'activation-failed': { eff: 'ACTIVATION_FAILED', note: '', banner: banner('danger', '激活失败（可重试）', '常见原因：池不存在/不兼容、版本不可部署、配额非法；需展示 failureCode。') },
+      'receipt-lost': { eff: 'RECEIPT_LOST', note: '', banner: banner('warn', '回执丢失（服务端判定）', '按 approvalId 幂等重查；不显示已生效。') },
+      'paused': { eff: 'PAUSED', note: '', banner: banner('info', '已暂停：不再新建 Task，复核照常（D3）', 'pauseMode = DRAIN，已受理队列执行完；PAUSED 期间待复核运行仍可处理（复核不受暂停影响）。恢复需重新校验审批与版本。') },
+      'stopped': { eff: 'STOPPED', note: '', banner: banner('danger', '已停用：运行中任务进入终止链 · 派生展示「终止 · 未生效」', 'effectiveState=STOPPED（P2 枚举）；本页派生展示「终止 · 未生效」：AWAITING_REVIEW 运行进入终止链、副作用不执行、复核任务关闭（不记复核人驳回）、结果只读保留。确需使用由持有效 Grant 用户在 DSH 转会话。') }
+    };
+    var cur = VAR[v] || VAR.active;
+    var head = pageHead({
+      crumb: 'Agent 市场 / 我的订阅 / ' + S.activeId,
+      title: '订阅详情',
+      titleSmall: S.activeId,
+      sub: '质量异常分析岗位 v1.2 · SCHEDULE 0 8 * * * · pool.quality-desk · 需复核',
+      actions: (v === 'paused' ? '<button class="btn btn-secondary" data-demo="恢复订阅需重新校验审批/版本/池可用；不重新审批（这不是任务暂停的恢复）">恢复订阅</button><button class="btn btn-danger" data-demo="停用：运行中任务进入终止链">停用订阅</button>' :
+        (v === 'active' || v === 'active-unlisted' || v === 'dual') ? '<button class="btn btn-secondary" data-demo="暂停订阅（不是任务暂停）：不再新建 Task，已受理队列 DRAIN；PAUSED 时复核照常；任务暂停已取消（H-12/C3）">暂停订阅</button><button class="btn btn-danger" data-demo="停用：运行中任务进入终止链；终态「终止·未生效」">停用订阅</button><button class="btn btn-secondary" data-demo="编辑生成待审修订（E2），活动修订继续运行，需重新审批">编辑（新修订）</button>' :
+          '<a class="btn btn-secondary" href="?p=mkt-my-subs&role=' + ROLEKEY + '">返回我的订阅</a>') + secLink('/governance/approvals/apr_sub_02', '审批 P06')
+    });
+    if (STATE === 'loading') return head + skeletonDetail();
+    if (STATE === 'denied') {
+      return pageHead({ crumb: 'Agent 市场 / 我的订阅', title: '订阅不存在或无权访问', actions: '<a class="btn btn-secondary" href="?p=mkt-my-subs&role=' + ROLEKEY + '">返回我的订阅</a>' }) +
+        '<div class="notfound" style="border:1px solid var(--line);background:#fff;padding:34px 30px;max-width:640px;margin:34px auto"><div class="big" style="font:600 56px/1 var(--mono);color:var(--line2)">404</div><h2 style="font-size:18px;margin:13px 0 7px">未找到该订阅</h2><p style="color:var(--muted);font-size:11px;line-height:1.7">业务用户只能查看本人负责/申请或被授权的订阅；他人订阅与不存在统一返回本页。</p><div class="reqid">requestId: req_01HQ9B7K2P</div></div>';
+    }
+    if (autoTab) {
+      return head + banner('info', '调度与配额（AUTO 只读投影，A2）', 'AUTO 在 MKT-10 嵌入只读调度子区：排队 / 调度决策 / 配额。重试、死信重放、取消排队归 AUTO（G3）；运行与复核归 RUN；池定义与容量归 FLT（R-06）。订阅暂停/恢复是唯一运行期状态操作；任务暂停已取消（H-12/C3）；不提供手动触发（G1）与 P0（G2）。') +
+        '<div class="tabs" style="margin:0 0 12px"><button class="tab" data-demo="订阅配置在主视图查看">订阅配置</button><button class="tab on">调度与配额（AUTO 只读）</button><button class="tab" data-demo="修订历史在主视图查看">修订历史</button><button class="tab" data-demo="运行与复核归 RUN">运行与复核（RUN）</button></div>' +
+        autoPanel({ triggered: 6, ok: 4, queued: 2, queueDepth: 2, oldest: '3 分钟', quota: '6 / 200', concurrent: '1 / 4', pool: '容量 8 / 使用 5', poolNote: '候选按 D5 动态计算', dispatchKey: 'sha256:3e2f…a1', decisionTime: '11-12 08:00:03', candidates: '4', filtered: '2', filterReason: 'drift / 标签不匹配', selected: 'dshres.plant-shanghai.node-02', capacitySnapshot: '8 / 5 / 3' }) +
+        '<div class="grid-2" style="margin-top:12px"><div class="card"><div class="card-head"><h2>队列与最近触发</h2><span class="sec-badge">AUTO</span></div><div class="card-body" style="padding:0"><table class="tbl"><thead><tr><th>触发时间</th><th>dispatchKey</th><th>状态</th><th>调度结果</th></tr></thead><tbody>' +
+        '<tr><td>11-12 08:00</td><td class="mono tiny">sha256:3e2f…a1</td><td>' + st('ACTIVE', ['green', 'DISPATCHED']) + '</td><td>选择 node-02 · 1 个 Task</td></tr>' +
+        '<tr><td>11-12 08:00</td><td class="mono tiny">sha256:5d7a…c9</td><td>' + st('PENDING', ['amber', 'QUEUED']) + '</td><td>容量不足排队（≤ 15 min TTL）</td></tr>' +
+        '<tr><td>11-11 08:00</td><td class="mono tiny">sha256:7c8d…e2</td><td>' + st('ACTIVE', ['gray', 'DUPLICATE']) + '</td><td>幂等去重，未创建 Task</td></tr>' +
+        '</tbody></table></div></div><div class="card"><div class="card-head"><h2>运行期控制（MKT 仅允许项）</h2></div><div class="card-body"><div class="check-row"><span class="mark m-ok">✓</span><div><b>trigger.enabled 开关</b><div class="mut">开关变化需审计；不改变触发器类型/去重键</div></div></div><div class="check-row"><span class="mark m-ok">✓</span><div><b>暂停 / 恢复订阅</b><div class="mut">暂停订阅 ≠ 任务暂停；任务暂停已取消（H-12/C3，/pause 409）；恢复需重新校验审批/版本/池可用</div></div></div><div class="check-row"><span class="mark m-warn">!</span><div><b>参数变更</b><div class="mut">必须生成新修订并重新审批（A2）</div></div></div><div class="divider"></div><div class="row">' + deepLink('/automation/queue', '调度队列（AUTO）') + deepLink('/run', '运行监控（RUN）') + '</div></div></div></div>';
+    }
+    var activation = v === 'activation-pending' ? { state: 'ACTIVATION_PENDING', receiptId: 'rcpt_01HQ9B2C4D', deadlineAt: '2026-11-12 11:05:30', lastQueriedAt: '11:04:02', retryable: false } :
+      v === 'activation-failed' ? { state: 'ACTIVATION_FAILED', receiptId: 'rcpt_01HQ9B2C4D', deadlineAt: '2026-11-12 11:05:30', failureCode: 'EVT_POOL_INCOMPATIBLE', failureReason: 'pool.biz-ops 无兼容已注册资源（候选 0）', lastQueriedAt: '11:04:02', retryable: true } :
+        v === 'receipt-lost' ? { state: 'RECEIPT_LOST', deadlineAt: '2026-11-12 11:05:30', lastQueriedAt: '11:06:10', retryable: true } : null;
+    var term = v === 'stopped' ? {
+      requestedAt: '2026-11-12 09:40', reason: 'SUBSCRIPTION_STOPPED · 版本升级', epoch: 3,
+      items: [
+        ['tsk_01HQ9C1 (EVENT)', '待复核运行 → 终止链；副作用被 PEP 阻断（派生：终止 · 未生效）', 'STOPPED'],
+        ['tsk_01HQ9C2 (EVENT)', '运行中 → 安全点结束（isPartial=true；partial 为标记，非状态）', 'TERMINATED'],
+        ['tsk_01HQ9C3 (EVENT)', '已排队 → CANCELLED（派发层）', 'TERMINATED'],
+        ['review_01HQ9C4', '复核任务关闭（不记复核人驳回），结果只读保留', 'TERMINATED'],
+        ['lease_01HQ9C5', 'Lease 失效（epoch 递增）', 'TERMINATED']
+      ]
+    } : null;
+    var pendingRev = v === 'dual';
+    var termBlock = term ? terminationBox(term) : '';
+    var main = cur.banner + (activation ? activationBox(activation) : '') +
+      stateBanner() +
+      '<div class="detail-layout"><div class="stack">' +
+      '<div class="card"><div class="card-head"><h2>订阅配置（审批载荷只读）</h2><span class="row">' + st(cur.eff) + (v === 'stopped' ? '<span class="tag" style="color:var(--red);border-color:#eeb7b7">派生：终止 · 未生效</span>' : '') + (pendingRev ? dualRev('1', '2') : '<span class="dual-rev active">活动修订 rev1</span>') + tag('固定版本') + '</span></div><div class="card-body"><div class="coverage"><div><div class="kv-compact"><dt>岗位版本</dt><dd>质量异常分析岗位 v1.2 · rev 3 · ' + dig('sha256:8f3c…a1d2') + '</dd><dt>触发器</dt><dd><span class="trigger-chip">SCHEDULE</span> 0 8 * * * · Asia/Shanghai · catchUp=false</dd><dt>去重键</dt><dd class="mono">quality-anomaly-daily · 窗口 300s</dd><dt>任务模板</dt><dd>quality-anomaly-daily · templateDigest ' + dig('sha256:6d1a…c4b7') + '</dd></div></div>' +
+      '<div><div class="kv-compact"><dt>执行池</dt><dd>pool.quality-desk · LOAD_AWARE · P2（池归 FLT）</dd><dt>配额</dt><dd>200 次/日 · 并发 4 · 30 分钟 · queueTtl 15 分钟</dd><dt>输出</dt><dd>SESSION_ARTIFACT · space.quality.reports · 需完成 + 需复核</dd><dt>复核</dt><dd>POLICY_DRIVEN · HIGH · role.quality.reviewer · SLA 120 分钟 · 超时 ESCALATE</dd><dt>负责人</dt><dd>李四（lisi@qms.example）· 质量部 · 告警 console + 企业微信</dd></div></div></div>' +
+      '<div class="row" style="margin-top:8px;gap:6px">' + tag('能力裁剪：6 项') + tag('capabilityDigest sha256:4f8a…e7c1') + '<span class="sec-badge">Event 适用裁剪（G5）</span></div>' +
+      '<div class="q-help">参数变更（触发器/模板/池/配额/输出/失败/复核）必须生成新修订并重新审批；运行期只允许 trigger.enabled 与<b>订阅</b>暂停/恢复（A2）；任务暂停已取消（H-12/C3）。控制台手动触发（G1）与 P0（G2）不提供。</div></div></div>' +
+      termBlock + '<div class="card" style="margin-top:12px"><div class="card-head"><h2>修订历史 <span class="sub">不可变快照 · 活动 + 待审</span></h2></div><div class="card-body" style="padding:0"><table class="tbl"><thead><tr><th>修订</th><th>payloadHash</th><th>审批</th><th>状态</th><th>时间</th></tr></thead><tbody>' +
+      '<tr><td>rev 1（活动）</td><td class="mono tiny">sha256:91f3…6a2d</td><td>APR_SUB_01 APPROVED</td><td>' + st('ACTIVE') + '</td><td>11-11 06:05</td></tr>' +
+      (pendingRev ? '<tr><td>rev 2（待审）</td><td class="mono tiny">sha256:7c2e…b3d1</td><td>APR_SUB_02 PENDING</td><td>' + st('WAITING_APPROVAL') + '</td><td>11-12 10:20</td></tr><tr class="is-dim"><td colspan="5" class="mut">待审修订被驳回/过期/激活失败 → 直接丢弃，活动修订继续；通过并激活后原子切换，运行中任务不热切换。</td></tr>' : '') +
+      '</tbody></table></div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>最近运行 <span class="sec-badge">RUN 只读投影</span></h2><span class="sub">复核是副作用/生效前闸门（C2）</span>' + deepLink('/run', '运行监控（RUN）') + '</div><div class="card-body" style="padding:0"><table class="tbl"><thead><tr><th>触发时间</th><th>dispatchKey</th><th>状态</th><th>Task / TaskRun</th><th>复核</th><th class="right">证据</th></tr></thead><tbody>' +
+      '<tr><td>11-12 08:00</td><td class="mono tiny">sha256:3e2f…a1</td><td>' + st('ACTIVE', ['green', 'COMPLETED · 已复核生效']) + '</td><td class="mono tiny">tsk_01HQ9C1 / run_01HQ9C1</td><td>' + st('APPROVED') + '</td><td class="actions"><button class="btn btn-ghost btn-sm" data-demo="只读证据：结果引用 + 签名">查看</button></td></tr>' +
+      '<tr><td>11-11 08:00</td><td class="mono tiny">sha256:9b1c…d4</td><td>' + (v === 'stopped' ? st('STOPPED') : st('AWAITING_REVIEW')) + '</td><td class="mono tiny">tsk_01HQ9B2 / run_01HQ9B2</td><td>' + (v === 'stopped' ? '<span class="tag">复核任务已关闭</span>' : st('PENDING')) + '</td><td class="actions">' + (v === 'stopped' ? '<button class="btn btn-ghost btn-sm" data-demo="终止链：副作用不执行、复核任务关闭、结果只读保留（D3）">查看</button>' : deepLink('/run/review', '去复核（RUN）')) + '</td></tr>' +
+      '<tr><td>11-10 08:00</td><td class="mono tiny">sha256:7c8d…e2</td><td>' + st('ACTIVE', ['gray', 'DUPLICATE']) + '</td><td class="muted-cell">未创建 Task（幂等去重）</td><td>—</td><td class="actions"><button class="btn btn-ghost btn-sm" data-demo="重复触发已去重，不产生副作用">查看</button></td></tr>' +
+      '</tbody></table></div></div>' +
+      autoPanel({ triggered: 6, ok: 4, queued: 2, queueDepth: 2, oldest: '3 分钟', quota: '6 / 200', concurrent: '1 / 4', pool: '容量 8 / 使用 5', poolNote: '候选按 D5 动态计算', dispatchKey: 'sha256:3e2f…a1', decisionTime: '11-12 08:00:03', candidates: '4', filtered: '2', filterReason: 'drift / 标签不匹配', selected: 'dshres.plant-shanghai.node-02', capacitySnapshot: '8 / 5 / 3' }) +
+      '</div>' +
+      '<div class="card decision"><div class="card-head"><h2>运行期控制</h2><span class="sub">仅 A2 允许项</span></div><div class="card-body">' +
+      ((v === 'active' || v === 'active-unlisted' || v === 'dual' || v === 'paused') ?
+        '<div class="between" style="padding:6px 0"><span style="font-size:10.5px">触发器开关 trigger.enabled</span><span class="switch ' + (v === 'paused' ? '' : 'on') + '" data-demo="触发器开关变化需审计；不得改变触发器类型/去重键"></span></div>' +
+        '<div class="help">开关状态变化需审计；不改变审批参数。</div>' +
+        '<div class="divider"></div><div class="check-row"><span class="mark m-ok">✓</span><div><b>暂停 / 恢复订阅</b><div class="mut">暂停的是订阅（不再新建 Task；DRAIN 已受理队列），不是任务暂停；任务暂停已取消（H-12/C3，RUN /pause 返回 409）；需暂缓请停止后重新运行</div></div></div>' +
+        '<div class="check-row"><span class="mark m-warn">!</span><div><b>停用</b><div class="mut">进入终止链，终态「终止 · 未生效」；不可逆</div></div></div>' +
+        '<div class="q-help"><b>订阅暂停 ≠ 任务暂停</b>：订阅暂停（PAUSED）停止新派发、可恢复；任务暂停已取消（H-12/C3），界面不提供任务暂停按钮，<span class="mono">/pause</span> 返回 409；「稍后继续」= 停止后重新运行。</div><div class="help">编辑（新修订）→ 待审修订，活动修订继续运行（E2）；下架后编辑等同新申请，拒绝（E1）。</div>'
+        : v === 'stopped' ? '<div class="kv-compact"><dt>终止原因</dt><dd>SUBSCRIPTION_STOPPED · 版本升级</dd><dt>终止时间</dt><dd>2026-11-12 09:40</dd><dt>终态</dt><dd>终止 · 未生效（副作用不执行）</dd><dt>复核任务</dt><dd>已关闭（不记复核人驳回）</dd></div><div class="row" style="margin-top:8px;gap:6px">' + deepLink('/run/terminations', '终止证据（RUN）') + deepLink('/audit/terminations', '终止审计') + '</div>'
+        : '<div class="check-row"><span class="mark m-ok">✓</span><div><b>审批在 SEC</b><div class="mut">本页不提供决策；审批通过后等待激活</div></div></div><a class="btn btn-secondary btn-block" href="#" data-demo="深链 SEC 审批详情 /governance/approvals/apr_sub_02">前往 SEC 审批中心</a>') +
+      '<div class="divider"></div><div class="kv-compact"><dt>approvalId</dt><dd class="mono">apr_sub_02_main</dd><dt>payloadHash</dt><dd>' + dig('sha256:91f3…6a2d') + '</dd><dt>审批 / 撤销</dt><dd>' + secLink('/governance/approvals/apr_sub_02', 'SEC P06') + '</dd></div>' +
+      '</div></div></div>';
+    return head + main;
+  }
+
+  /* ---------------- DSH 外壳 ---------------- */
+  function dshShell(content, opts) {
+    opts = opts || {};
+    var nav = [['dsh-market', '企业 Agent 市场'], ['dsh-requests', '我的申请'], ['dsh-agents', '我的岗位'], ['dsh-automation', '自动化']].map(function (it) {
+      return '<a class="rail-item' + (PAGE === it[0] ? ' active' : '') + '" href="?p=' + it[0] + '&role=' + ROLEKEY + '">' + it[1] + '</a>';
+    }).join('');
+    return '<div class="dsh-wrap"><div class="window">' +
+      '<div class="titlebar"><div class="traffic"><i></i><i></i><i></i></div>' +
+      '<div class="app-name">DeepSeek Harness<small>ENTERPRISE · DSH CLIENT</small></div>' +
+      '<div class="workspace">企业版 · tenant_qms</div>' + (opts.badge || '<span class="resource-badge">资源自检通过 · dshres.quality-01 · attestation 有效</span>') +
+      '<div class="spacer"></div><div class="user">质量部 · 李四<small>SSO 身份 · 组织岗位：质量分析岗</small></div>' +
+      '<button class="btn btn-sm" data-demo="演示模式：状态可在 URL 中切换（?s=&v=）；身份由 SSO 提供">演示</button></div>' +
+      '<div class="dsh-body"><aside class="rail"><button class="new-chat" data-demo="新建本地会话（会话装载由 DELIV 负责）">＋ 新建会话</button>' +
+      '<div class="rail-section">最近会话</div><div class="rail-session">质量异常分析 · 10:52</div><div class="rail-session">经营日报 · 昨天</div>' +
+      '<div class="rail-section">企业能力</div>' + nav +
+      '<div class="rail-section">本地</div><div class="rail-session">插件与工具</div><div class="rail-session">设置</div>' +
+      '<div class="rail-bottom"><span>企业 Agent 由 EAAGP 治理</span><span>上架/审批在管理后台 · 消费面只读</span></div></aside>' +
+      '<main class="dsh-main"><div class="main-head">' + (opts.head || '') + '</div><div class="dsh-content">' + content + '</div></main></div></div></div>';
+  }
+  function dshHead(title, sub, actions) {
+    return '<div><h1>' + title + '</h1><p>' + sub + '</p></div><div class="row">' + (actions || '') + '</div>';
+  }
+  function gateItems(items) {
+    return '<div class="gate-items">' + items.map(function (g) {
+      return '<span class="gi"><b>' + (g[1] === 'ok' ? '✓' : g[1] === 'warn' ? '!' : '✕') + '</b> ' + g[0] + '</span>';
+    }).join('') + '</div>';
+  }
+  var GATES = {
+    not_registered: { code: 'SHR_RESOURCE_NOT_REGISTERED', cls: 'bad', title: '当前 DSH 资源未注册，企业 Agent 市场不可用', desc: '资源自检未通过（FLT 资源状态：未注册）。按契约：列表接口返回 <span class="mono">200 {items: []}</span>（不泄露目录），动作接口返回 403。为 fail-closed，本页不渲染任何条目。', items: ['资源：dshres.quality-02（未注册）', 'attestation：无', '租户绑定：无法验证', '目录接口：200 + 空列表（不展示条目）'], guide: '联系 IT 在「资源/执行器」完成注册与证明后重新打开客户端。' },
+    suspended: { code: 'SHR_RESOURCE_SUSPENDED', cls: 'bad', title: '当前 DSH 资源已暂停，不可访问市场', desc: '资源自检：已暂停（SUSPENDED）。企业 Agent 市场立即不可见且不可启动新会话；运行中会话按终止策略处理。列表返回 200 + 空，动作返回 403。', items: ['资源：dshres.quality-01 · SUSPENDED', 'attestation：证明有效', '运行中会话：按终止策略处理', '恢复：由 FLT/安全管理员恢复'], guide: '联系运维/安全管理员确认暂停原因并恢复资源。' },
+    revoked: { code: 'SHR_RESOURCE_REVOKED', cls: 'bad', title: '当前 DSH 资源已吊销，不可访问市场', desc: '资源自检：已吊销（REVOKED）。列表 200 + 空，动作 403；不提供任何匿名只读目录或 token-only 回退路径。', items: ['资源：dshres.quality-01 · REVOKED', '证明：已吊销', '恢复：需重新注册/复证', '审计：资源 access 拒绝已记录'], guide: '按安全流程重新注册并完成证明；不得用旧证书继续访问。' },
+    attestation_expired: { code: 'SHR_ATTESTATION_EXPIRED', cls: 'warn', title: '资源证明已过期，市场只读不可启动', desc: '资源自检：attestation 已过期（> attestationExpiresAt）。列表 200 + 空（不泄露目录），动作 403；不显示 ready、不允许启动。', items: ['资源：dshres.quality-01', 'attestation：2026-11-12 09:00 已过期', '目录：200 + 空', '动作：403 SHR_ATTESTATION_EXPIRED'], guide: '完成复证（attest）后重新打开客户端。' },
+    check_unavailable: { code: 'SHR_RESOURCE_CHECK_UNAVAILABLE', cls: 'warn', title: '资源自检不可用（fail-closed）', desc: '无法取得资源状态（FLT/SEC 自检接口不可用）。按 fail-closed：不展示目录、不启动会话，不伪造“可读目录”。', items: ['自检接口：不可用', '目录：不请求/不展示', '动作：拒绝', '重试：稍后重试或联系管理员'], guide: '等待资源状态服务恢复后重新校验。' }
+  };
+  /* ---------------- DSH-01 企业 Agent 市场 ---------------- */
+  function pageDshMarket() {
+    var gateKey = VARIANT && GATES[VARIANT] ? VARIANT : (STATE === 'denied' ? 'not_registered' : (STATE === 'unknown' ? 'check_unavailable' : ''));
+    var head = dshHead('企业 Agent 市场', '仅已注册资源可见 · 发现 / 申请 / 会话 · 上架与审批在管理后台', '<a class="btn btn-sm" href="?p=dsh-requests&role=' + ROLEKEY + '">我的申请</a>');
+    if (gateKey) {
+      var g = GATES[gateKey];
+      return dshShell('<div class="dsh-denry"><div class="code">403 ' + g.code + '</div><h2>' + g.title + '</h2><p>' + g.desc + '</p><ul>' + g.items.map(function (i) { return '<li>' + i + '</li>'; }).join('') + '</ul>' +
+        '<div class="banner b-gray" style="margin-top:12px"><div>接口行为：<span class="mono">GET /api/v1/market/dsh/listings</span> → <span class="mono">200 {items: []}</span>；<span class="mono">POST /api/v1/sessions</span> → 403 ' + g.code + '。<b>不得</b>把空列表渲染成“暂无条目”，也不得展示只读目录。</div></div>' +
+        '<div class="row" style="margin-top:14px"><button class="btn btn-secondary" data-demo="已重新执行资源自检">重新校验资源</button>' + deepLink('/dsh/resource-status', '资源状态（FLT）') + '</div>' +
+        '<div class="reqid">处理指引：' + g.guide + '</div></div>',
+        { badge: '<span class="resource-badge bad">资源自检未通过</span>', head: head });
+    }
+    if (STATE === 'loading') {
+      return dshShell('<div class="gate ok">' + gateItems([['资源自检通过', 'ok'], ['目录加载中', 'ok']]) + '<span>读取目录…</span></div><div class="grid">' + [1, 2, 3, 4, 5, 6].map(function () { return '<div class="agent-card"><div class="skeleton sk-line" style="width:40%"></div><div class="skeleton sk-line" style="width:70%;height:13px"></div><div class="skeleton sk-line" style="width:95%"></div><div class="skeleton sk-line" style="width:60%"></div></div>'; }).join('') + '</div>', { head: head });
+    }
+    var gate = '<div class="gate ok">' + gateItems([['资源已注册', 'ok'], ['attestation 有效（2026-12-10）', 'ok'], ['租户 tenant_qms', 'ok'], ['resourceId 由服务端解析（非客户端自报）', 'ok']]) + '<span>资源自检（FLT）</span></div>';
+    var cards = [
+      { domain: '质量', risk: 'MEDIUM', title: '质量异常分析岗位', version: 'v1.2', summary: '读取工单与 NCR，输出异常定位、风险等级与处置建议。', lrev: 'lrev_003', scope: 'QMS-READ', modes: ['SESSION', 'EVENT'], grant: 'ACTIVE', note: '已生效 · 可启动会话', newer: 'v1.3 审核中' },
+      { domain: '经营', risk: 'LOW', title: '经营分析专家', version: 'v1.2', summary: '基于经营指标与财务数据做经营/销售/成本分析。', lrev: 'lrev_002', scope: 'FIN-READ', modes: ['SESSION'], grant: 'ACTIVE', note: '已生效 · 可启动会话' },
+      { domain: '设备', risk: 'LOW', title: '设备巡检助手', version: 'v2.0', summary: '按巡检计划生成点检任务与异常工单建议。', lrev: 'lrev_011', scope: 'EAM-READ', modes: ['EVENT'], grant: 'NONE', note: '仅自动化；订阅在管理后台申请' },
+      { domain: '供应链', risk: 'MEDIUM', title: '供应商风险日报', version: 'v1.0', summary: '汇总供应商交付、质量与合规风险，生成每日简报。', lrev: 'lrev_021', scope: 'SRM-READ', modes: ['EVENT'], grant: 'NONE', sub: 'WAITING_APPROVAL', note: '订阅审批中' },
+      { domain: '法务', risk: 'HIGH', title: '合同条款审查', version: 'v1.1', summary: '辅助审查采购合同关键条款并提示风险。', lrev: 'lrev_031', scope: 'CLM-READ', modes: ['SESSION'], grant: 'NONE', note: '未授权 · 可申请会话授权' },
+      { domain: '工艺', risk: 'HIGH', title: '工艺参数优化建议', version: 'v0.9', summary: '基于历史批次给出工艺参数调整建议（只读）。', lrev: 'lrev_041', scope: 'MES-READ', modes: ['SESSION'], grant: 'NONE', requestable: false, note: '评估样本不足 · 暂不可申请' }
+    ];
+    function dshCard(x) {
+      var cta = '';
+      if (x.requestable === false) cta = '<button class="btn btn-sm" disabled>暂不可申请</button>';
+      else if (x.grant === 'ACTIVE' && x.modes.indexOf('SESSION') >= 0) cta = '<a class="btn btn-sm btn-primary" href="?p=dsh-agent-detail&role=' + ROLEKEY + '">启动会话</a>';
+      else if (x.grant === 'WAITING_APPROVAL') cta = '<button class="btn btn-sm" disabled>审批中</button>';
+      else if (x.modes.indexOf('SESSION') >= 0) cta = '<a class="btn btn-sm" href="?p=dsh-grant-wizard&v=step1&role=' + ROLEKEY + '">申请会话授权</a>';
+      else cta = '<button class="btn btn-sm" data-demo="EVENT 线订阅在管理后台申请（MKT-09/10）；DSH 仅展示状态与结果">订阅在后台申请</button>';
+      var eo = x.modes.length === 1 && x.modes[0] === 'EVENT';
+      var gp = eo ? (x.sub === 'WAITING_APPROVAL' ? st('WAITING_APPROVAL') : st('REVOKED', ['gray', '未授权'])) : (x.grant === 'ACTIVE' ? st('ACTIVE') : x.grant === 'WAITING_APPROVAL' ? st('WAITING_APPROVAL') : st('REVOKED', ['gray', '未授权']));
+      return '<article class="agent-card"><div class="between"><span class="badge">' + x.domain + '</span><div class="row" style="gap:5px">' + st(x.risk) + gp + '</div></div>' +
+        '<h3>' + x.title + '<small>' + x.version + '</small></h3><p>' + x.summary + '</p>' +
+        '<div class="meta"><span>固定 <b>' + x.lrev + '</b></span><span>数据范围 <b>' + x.scope + '</b></span><span>模式 <b>' + x.modes.join(' / ') + '</b></span>' + (x.newer ? '<span style="color:var(--amber)">新版本 ' + x.newer + '</span>' : '') + '</div>' +
+        '<div class="foot"><span>' + x.note + '</span><div class="row" style="gap:6px"><a class="btn btn-sm" href="?p=dsh-listing&role=' + ROLEKEY + '">详情</a>' + cta + '</div></div></article>';
+    }
+    if (STATE === 'empty') {
+      return dshShell(gate + '<div class="empty" style="margin-top:10px"><div class="glyph">◌</div><h3>暂无可见条目（已通过资源门禁）</h3><p>资源自检通过，但当前组织岗位/授权范围内没有可见的企业 Agent。这不代表资源门禁失败；可联系管理员申请授权。</p><button class="btn btn-sm btn-secondary" data-demo="已重新拉取目录">刷新目录</button></div>', { head: head });
+    }
+    return dshShell(gate +
+      (STATE === 'stale' ? '<div class="banner b-warn"><span>!</span><div><strong>授权即将到期 / 池容量不足</strong>设备巡检助手授权将于 2026-12-01 到期（提示，不阻断）；质量工位池当前无空闲容量，启动可能排队。已完成会话不受影响。</div></div>' : '') +
+      '<div class="filterbar" style="margin-top:10px"><div class="input-search">⌕ <input placeholder="搜索岗位、场景、标签…" /></div><select class="select"><option>领域：全部</option></select><select class="select"><option>模式：全部</option><option>SESSION</option><option>EVENT</option></select><select class="select"><option>风险：全部</option></select><button class="btn btn-ghost" data-demo="已清空筛选">清空筛选</button></div>' +
+      '<div class="grid">' + cards.map(dshCard).join('') + '</div>' +
+      '<div class="footer-note">启动前校验：Grant 生效 + 已注册资源 + 池级部署/可用性 + Release 验签 + executor；任一不满足不进入会话。SESSION 只能启动绑定的单一岗位（B2）；EVENT 仅展示订阅状态与结果。</div>',
+      { head: head });
+  }
+
+  /* ---------------- DSH-02 条目详情 ---------------- */
+  function pageDshListing() {
+    var head = dshHead('质量异常分析岗位 v1.2', '固定版本 lrev_003 · 能力上限 · 申请前只读', '<a class="btn btn-sm" href="?p=dsh-market&role=' + ROLEKEY + '">返回市场</a>');
+    if (STATE === 'denied') {
+      return dshShell('<div class="dsh-denry"><div class="code">403 SHR_RESOURCE_NOT_REGISTERED</div><h2>资源自检未通过，无法查看条目</h2><p>未注册/暂停/吊销/证明过期的资源不返回条目详情（PR-28），不泄露目录。</p><div class="reqid">requestId: req_01HQ9D1</div></div>', { badge: '<span class="resource-badge bad">资源自检未通过</span>', head: head });
+    }
+    var hasSession = true, hasEvent = true;
+    var cta = '<a class="btn btn-primary" href="?p=dsh-grant-wizard&v=step1&role=' + ROLEKEY + '">申请会话授权</a>';
+    return dshShell(
+      '<div class="cap-strip"><div class="cap-cell on"><strong>✓ 可见</strong><em>已注册资源</em></div><div class="cap-cell on"><strong>✓ 可申请</strong><em>本人岗位</em></div><div class="cap-cell"><strong>— 未授权</strong><em>需申请 + 审批 + 激活</em></div><div class="cap-cell on"><strong>✓ 会话</strong><em>生效后可启动</em></div></div>' +
+      '<div class="detail-layout" style="grid-template-columns:minmax(0,1fr) 300px"><div class="stack">' +
+      '<div class="card"><div class="card-head"><h2>固定版本与证据</h2><span class="row">' + st('PUBLISHED') + st('MEDIUM') + '</span></div><div class="card-body"><div class="kv-compact"><dt>ListingRevision</dt><dd>rev 3 · lrev_003 · ' + dig('sha256:8f3c…a1d2') + '</dd><dt>RolePackage / Release</dt><dd class="mono">rpkg_001 / rel_001</dd><dt>评估</dt><dd>' + st('PUBLISHED', ['green', 'PASSED · CURRENT']) + ' · evr_001</dd><dt>数据范围</dt><dd>QMS-READ · MES-READ（申请只能取子集）</dd><dt>风险</dt><dd>' + st('MEDIUM') + ' · 无外部写；PEP 运行时判定</dd><dt>执行模式</dt><dd>' + tag('SESSION') + ' ' + tag('EVENT') + '</dd></div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>能力上限 <span class="sub">申请时只能裁剪，不能增加</span></h2></div><div class="card-body" style="padding:0"><table class="trim-table"><thead><tr><th>维度</th><th>能力</th><th>版本</th></tr></thead><tbody>' +
+      '<tr><td>Skill</td><td class="mono">skill.quality.anomaly-analysis</td><td>1.4.0</td></tr><tr><td>Skill</td><td class="mono">skill.quality.root-cause</td><td>1.1.0</td></tr><tr><td>Tool</td><td class="mono">tool.mes.read_workorder · CONNECTOR</td><td>2.1.0</td></tr><tr><td>Context</td><td class="mono">ctx.quality.workorder</td><td>1.0.0</td></tr><tr><td>DataScope</td><td class="mono">QMS-READ</td><td>—</td></tr></tbody></table></div></div>' +
+      '<div class="card"><div class="card-head"><h2>适用方式</h2></div><div class="card-body"><div class="check-row"><span class="mark m-ok">✓</span><div><b>会话（SESSION）</b><div class="mut">申请授权 → 审批 → 激活 → 我的岗位 → 启动（每次选一个岗位，B2）</div></div></div><div class="check-row"><span class="mark m-ok">✓</span><div><b>自动化（EVENT）</b><div class="mut">订阅在管理后台申请；DSH 只读展示运行与复核结果</div></div></div></div></div></div>' +
+      '<div class="stack"><div class="card"><div class="card-head"><h2>申请授权</h2></div><div class="card-body"><p style="color:var(--muted);font-size:10.5px;line-height:1.7">以本人组织岗位申请；能力默认最小集；审批由 SEC，审批通过后仍需激活回执。</p>' + cta +
+      '<div class="help" style="margin-top:8px">申请记录见「我的申请」；不产生 per-user 安装。</div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>风险与数据</h2></div><div class="card-body"><div class="help" style="line-height:1.7">数据范围只读；输出可能包含质量数据摘要。高风险动作由 PEP 判定；本条目声明的外部写为无。</div></div></div></div></div>',
+      { head: head });
+  }
+
+  /* ---------------- DSH-03 授权申请向导 ---------------- */
+  function pageDshGrantWizard() {
+    var m = /step(\d)/.exec(VARIANT); var step = m ? Number(m[1]) : 1;
+    var head = dshHead('申请会话授权', '以本人组织岗位申请 · 能力默认最小集 · 审批在管理后台', '<a class="btn btn-sm" href="?p=dsh-market&role=' + ROLEKEY + '">取消</a>');
+    if (STATE === 'denied') {
+      return dshShell('<div class="dsh-denry"><div class="code">403 SHR_RESOURCE_NOT_REGISTERED</div><h2>资源自检未通过，无法申请</h2><p>DSH 申请接口执行资源门禁；未注册/暂停/吊销/证明过期返回 403，不暴露任何申请入口。</p><div class="reqid">requestId: req_01HQ9E3</div></div>', { badge: '<span class="resource-badge bad">资源自检未通过</span>', head: head });
+    }
+    var steps = ['岗位与版本', '能力裁剪', '环境与提交'];
+    var stepper = '<div class="stepper" style="margin-bottom:12px">' + steps.map(function (s, i) {
+      var n = i + 1, cls = n < step ? 'done' : n === step ? 'on' : '';
+      return '<div class="step ' + cls + '"><i>' + (n < step ? '✓' : n) + '</i><b>' + s + '</b></div>';
+    }).join('') + '</div>';
+    if (step === 1) {
+      return dshShell(stepper +
+        '<div class="banner b-info"><div><strong>业务用户在 DSH 以本人岗位申请（B1）</strong>授权主体是组织岗位；管理员可在控制台代申请，但不得审批同一申请（SoD）。</div></div>' +
+        '<div class="grid-2"><div class="card"><div class="card-head"><h2>选择岗位版本</h2></div><div class="card-body"><div class="kv-compact"><dt>Listing</dt><dd>质量异常分析岗位 v1.2 <span class="mono">lst_001</span></dd><dt>Revision</dt><dd>rev 3 · lrev_003 · ' + st('PUBLISHED') + '</dd><dt>revisionDigest</dt><dd>' + dig('sha256:8f3c…a1d2') + '</dd></div><div class="help">新版本 v1.3 审核中；申请绑定固定版本，不自动升级（PR-33）。</div></div></div>' +
+        '<div class="card"><div class="card-head"><h2>本人组织岗位</h2></div><div class="card-body"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>岗位</th><th>来源</th><th class="right">选中</th></tr></thead><tbody><tr><td class="main-cell"><b>质量分析岗</b><small>pos.quality.analyst（本人）</small></td><td>SEC 投影</td><td class="right"><input type="checkbox" checked /></td></tr><tr><td class="main-cell"><b>质量部</b><small>pos.dept.quality（本人所属）</small></td><td>SEC 投影</td><td class="right"><input type="checkbox" checked /></td></tr></tbody></table></div><div class="help" style="margin-top:6px">岗位投影不可用时禁用并提示（OQ-28）。</div></div></div></div>' +
+        wizNav('dsh-grant-wizard', 0, 2, '下一步：能力裁剪'), { head: head });
+    }
+    if (step === 2) {
+      var rows = [
+        ['Skill', 'skill.quality.anomaly-analysis', '1.4.0'], ['Skill', 'skill.quality.root-cause', '1.1.0'],
+        ['Tool', 'tool.mes.read_workorder (CONNECTOR)', '2.1.0'], ['Tool', 'tool.qms.read_ncr (CONNECTOR)', '1.6.0'],
+        ['Context', 'ctx.quality.workorder', '1.0.0'], ['DataScope', 'QMS-READ', '—']
+      ].map(function (r, i) { return '<tr class="off" data-trim="' + i + '"><td>' + r[0] + '</td><td class="mono">' + r[1] + '</td><td>' + r[2] + '</td><td><input type="checkbox" /></td></tr>'; }).join('');
+      return dshShell(stepper +
+        '<div class="banner b-info"><div><strong>默认最小集（全部未选）</strong>可只申请会话、不授予工具能力；0 项需在用途中说明。capabilityDigest 绑定审批。</div></div>' +
+        '<div class="card"><div class="card-head"><h2>能力裁剪 <span class="sub">capabilityManifest 子集</span></h2><b class="mono" id="trimCount">已选 0 / 6</b></div><div class="card-body" style="padding:0"><table class="trim-table" id="trimTable"><thead><tr><th>维度</th><th>能力</th><th>版本</th><th>授予</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+        wizNav('dsh-grant-wizard', 1, 3, '下一步：环境与提交'), { head: head });
+    }
+    return dshShell(stepper +
+      '<div class="grid-2"><div class="card"><div class="card-head"><h2>环境与用途</h2></div><div class="card-body">' +
+      '<div class="field"><label>执行环境</label><select class="select"><option>自动匹配本人已注册资源（plant-shanghai / quality-desk）</option></select><div class="help">Grant 只约束执行环境范围，不绑定设备；启动时再校验资源与池。</div></div>' +
+      '<div class="field"><label>用途 *（审批依据）</label><textarea class="textarea">质量分析岗日常异常分析，申请读取工单与 NCR 的会话授权。</textarea></div>' +
+      '<div class="field"><label>有效期</label><input class="input" value="长期有效（默认）" disabled /></div>' +
+      '<div class="field"><label>数据范围</label><div class="tag-list">' + tag('QMS-READ') + '</div></div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>提交后</h2></div><div class="card-body"><div class="timeline-wide"><div class="tl-item ok"><b>提交成功（202）</b><small>我的申请：待审批</small></div><div class="tl-item warn"><b>SEC 审批通过</b><small>等待激活（不显示已授权）</small></div><div class="tl-item ok"><b>激活回执 ACTIVE</b><small>我的岗位出现岗位，可启动会话</small></div></div><button class="btn btn-primary btn-block" style="margin-top:10px" data-demo="已提交：待审批；可在「我的申请」查看（审批在 SEC）">提交申请</button></div></div></div>',
+      { head: head });
+  }
+
+  /* ---------------- DSH-04 我的申请 ---------------- */
+  function pageDshRequests() {
+    var head = dshHead('我的申请', '授权/订阅申请状态 · 审批在管理后台 · 通过并激活后才生效', '<a class="btn btn-sm" href="?p=dsh-market&role=' + ROLEKEY + '">去市场</a>');
+    if (STATE === 'denied') {
+      return dshShell('<div class="dsh-denry"><div class="code">403 SHR_RESOURCE_NOT_REGISTERED</div><h2>资源自检未通过，无法查看申请</h2><p>未注册/暂停/吊销/证明过期不返回任何申请信息（PR-28）。</p><div class="reqid">requestId: req_01HQ9F2</div></div>', { badge: '<span class="resource-badge bad">资源自检未通过</span>', head: head });
+    }
+    if (STATE === 'empty') {
+      return dshShell('<div class="empty"><div class="glyph">◌</div><h3>还没有申请记录</h3><p>在「企业 Agent 市场」选择支持 SESSION 的岗位并申请授权；申请状态会显示在这里。</p><a class="btn btn-sm btn-secondary" href="?p=dsh-market&role=' + ROLEKEY + '">去企业 Agent 市场</a></div>', { head: head });
+    }
+    var rows = [
+      ['agr_01HQG7M2B8R4K1', '质量异常分析岗位 v1.2', '会话授权（Grant）', 'WAITING_APPROVAL', '11-12 10:02 提交', '待 SEC 审批'],
+      ['agr_01HQG7N3C2P5R8', '经营分析专家 v1.2', '会话授权（Grant）', 'ACTIVATION_PENDING', '11-12 09:40 审批通过', '等待激活回执'],
+      ['agr_01HQG7P4C1N9S2', '设备巡检助手 v2.0', '会话授权（Grant）', 'ACTIVATION_FAILED', '11-11 16:20', '激活失败 · 无兼容资源'],
+      ['agr_01HQG7Q5D4R6T2', '供应商风险日报 v1.0', '自动化订阅', 'RECEIPT_LOST', '11-11 15:10', '回执丢失 · 按 approvalId 重查'],
+      ['agr_01HQG7S7F1W9Y3', '合同条款审查 v1.1', '会话授权（Grant）', 'REJECTED', '11-10 14:30', '已驳回 · 原因见 SEC'],
+      ['agr_01HQG7K9T2M4X8', '质量异常分析岗位 v1.2', '会话授权（Grant）', 'ACTIVE', '11-11 15:00', '已生效']
+    ];
+    return dshShell('<div class="load-table" style="background:#fff;border:1px solid var(--line);border-radius:5px">' +
+      rows.map(function (r) {
+        return '<div style="display:grid;grid-template-columns:1.5fr 1fr 120px 110px 260px;gap:10px;align-items:center;padding:11px 13px;border-bottom:1px solid #eef0f1;font-size:10.5px">' +
+          '<div><b style="font-size:11px">' + r[1] + '</b><div class="mono tiny" style="color:var(--subtle)">' + r[0] + ' · ' + r[2] + '</div></div>' +
+          '<div class="muted">' + r[4] + '<div class="tiny subtle">' + r[5] + '</div></div>' +
+          '<div>' + st(r[3]) + '</div>' +
+          '<div class="tiny subtle">' + (r[3] === 'ACTIVATION_FAILED' || r[3] === 'RECEIPT_LOST' ? '需授权管理员处理' : r[3] === 'REJECTED' ? '可调整后重提' : '只读') + '</div>' +
+          '<div style="text-align:right"><a class="btn btn-sm" href="?p=dsh-request-detail&v=' + (r[3] === 'WAITING_APPROVAL' ? 'waiting' : r[3] === 'ACTIVATION_PENDING' ? 'activation-pending' : r[3] === 'ACTIVATION_FAILED' ? 'activation-failed' : r[3] === 'RECEIPT_LOST' ? 'receipt-lost' : r[3] === 'REJECTED' ? 'rejected' : 'active') + '&role=' + ROLEKEY + '">查看详情</a> ' + secLink('/governance/approvals', '审批') + '</div></div>';
+      }).join('') + '</div>' +
+      '<div class="footer-note">业务用户只查看本人申请；审批/撤销在 SEC。激活相关操作（重试激活）需授权管理员。</div>', { head: head });
+  }
+
+  /* ---------------- DSH-05 申请详情（只读） ---------------- */
+  function pageDshRequestDetail() {
+    var v = VARIANT || 'waiting';
+    var VAR = {
+      'waiting': { eff: 'WAITING_APPROVAL', banner: banner('blue', '待 SEC 审批', '审批在管理后台（SEC P05/P06）处理；本页只读。审批通过后进入等待激活。') },
+      'activation-pending': { eff: 'ACTIVATION_PENDING', banner: banner('info', '审批通过 · 等待激活', '审批通过 ≠ 已生效；等待激活回执。DSH 不显示“已授权”。') },
+      'activation-failed': { eff: 'ACTIVATION_FAILED', banner: banner('danger', '激活失败', '需授权管理员在后台重试激活（不新建审批）；失败原因见激活回执。') },
+      'receipt-lost': { eff: 'RECEIPT_LOST', banner: banner('warn', '回执丢失', '服务端按 deadline 判定；按 approvalId 幂等重查，不显示已生效。') },
+      'rejected': { eff: 'REJECTED', banner: banner('gray', '已驳回', '驳回原因见 SEC 审批详情；可调整能力/用途后重新申请。') },
+      'active': { eff: 'ACTIVE', banner: banner('green', '已生效', '可在「我的岗位」启动会话；每次启动选一个岗位（B2）。') }
+    };
+    var cur = VAR[v] || VAR.waiting;
+    var head = dshHead('申请详情', '申请方只读 · 审批/撤销在 SEC · 激活回执由 MKT 展示', '<a class="btn btn-sm" href="?p=dsh-requests&role=' + ROLEKEY + '">返回我的申请</a>');
+    var activation = v === 'activation-pending' ? { state: 'ACTIVATION_PENDING', receiptId: 'rcpt_01HQ9G1', deadlineAt: '2026-11-12 11:05:30', lastQueriedAt: '11:04:30', retryable: false } :
+      v === 'activation-failed' ? { state: 'ACTIVATION_FAILED', receiptId: 'rcpt_01HQ9G1', deadlineAt: '2026-11-12 11:05:30', failureCode: 'MKT_NO_DEPLOYABLE_RELEASE', failureReason: '固定 Release 不可部署（目标池无兼容资源）', lastQueriedAt: '11:04:30', retryable: true } :
+        v === 'receipt-lost' ? { state: 'RECEIPT_LOST', deadlineAt: '2026-11-12 11:05:30', lastQueriedAt: '11:06:20', retryable: true } : null;
+    return dshShell(cur.banner + (activation ? activationBox(activation) : '') +
+      '<div class="grid-2" style="margin-top:12px"><div class="card"><div class="card-head"><h2>申请与固定版本</h2>' + st(cur.eff) + '</div><div class="card-body"><div class="kv-compact"><dt>申请</dt><dd class="mono">agr_01HQG7M2B8R4K1</dd><dt>岗位版本</dt><dd>质量异常分析岗位 v1.2 · rev 3 · ' + dig('sha256:8f3c…a1d2') + '</dd><dt>组织岗位</dt><dd>pos.quality.analyst · pos.dept.quality</dd><dt>能力</dt><dd>6 / 10（capabilityDigest 已绑定）</dd><dt>用途</dt><dd>质量分析岗日常异常分析</dd></div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>状态时间线</h2><span class="sec-badge">SEC/激活回执</span></div><div class="card-body"><div class="timeline-wide">' +
+      '<div class="tl-item ok"><b>提交申请</b><small>11-12 10:02 · WAITING_APPROVAL</small></div>' +
+      '<div class="tl-item ' + (v === 'waiting' ? 'warn' : 'ok') + '"><b>SEC 审批</b><small>' + (v === 'waiting' ? '等待中（审批中心 P05/P06）' : '11-12 10:04 通过') + '</small></div>' +
+      (v === 'rejected' ? '<div class="tl-item bad"><b>驳回</b><small>理由代码：SCOPE_NOT_MINIMAL · 意见见 SEC</small></div>' : '') +
+      (activation ? '<div class="tl-item ' + (v === 'activation-pending' ? 'warn' : 'bad') + '"><b>激活</b><small>' + (v === 'activation-pending' ? '等待回执' : v === 'activation-failed' ? '激活失败 · ' + activation.failureCode : '回执丢失') + '</small></div>' : '') +
+      (v === 'active' ? '<div class="tl-item ok"><b>已生效</b><small>11-12 10:05 · Grant ACTIVE</small></div>' : '') +
+      '</div></div></div></div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>下一步</h2></div><div class="card-body"><div class="check-row"><span class="mark ' + (v === 'active' ? 'm-ok' : 'm-warn') + '">' + (v === 'active' ? '✓' : '!') + '</span><div><b>' + (v === 'active' ? '可在「我的岗位」启动会话' : '审批/激活在后台处理') + '</b><div class="mut">' + (v === 'active' ? '启动时选岗位并绑定单一岗位；每次工具调用 PEP 校验' : '业务用户无审批/重试激活权限；如需重试激活请联系授权管理员') + '</div></div></div>' +
+      '<div class="row" style="margin-top:10px">' + secLink('/governance/approvals', '审批详情') + (v === 'rejected' ? '<a class="btn btn-sm btn-secondary" href="?p=dsh-grant-wizard&v=step1&role=' + ROLEKEY + '">调整后重新申请</a>' : '') + '</div></div></div>', { head: head });
+  }
+
+  /* ---------------- DSH-06 我的岗位 ---------------- */
+  function pageDshAgents() {
+    var head = dshHead('我的岗位', '已生效 UsageGrant · 按组织岗位继承 · 固定版本 · 能力按授权子集展示', '<a class="btn btn-sm" href="?p=dsh-market&role=' + ROLEKEY + '">去市场</a>');
+    if (STATE === 'denied') {
+      return dshShell('<div class="dsh-denry"><div class="code">403 SHR_RESOURCE_NOT_REGISTERED</div><h2>资源自检未通过，无法查看我的岗位</h2><p>未注册/暂停/吊销/证明过期的资源不返回任何授权岗位信息。</p><div class="reqid">requestId: req_01HQ9H1</div></div>', { badge: '<span class="resource-badge bad">资源自检未通过</span>', head: head });
+    }
+    if (STATE === 'empty') {
+      return dshShell('<div class="empty"><div class="glyph">◌</div><h3>还没有已生效的岗位</h3><p>授权由管理后台审批并激活；生效后岗位会出现在这里，并可按固定版本启动会话。</p><a class="btn btn-sm btn-secondary" href="?p=dsh-market&role=' + ROLEKEY + '">去企业 Agent 市场申请</a></div>', { head: head });
+    }
+    var agents = [
+      { domain: '质量', title: '质量异常分析岗位', version: 'v1.2', state: 'ACTIVE', positions: '质量分析岗 · 质量部', caps: '6 / 10（Skills 2 · Tools 2 · Context 1 · QMS-READ）', env: 'plant-shanghai / quality-desk', eff: '长期有效', can: true, warn: '新版本 v1.3 可申请', warnColor: 'var(--amber)' },
+      { domain: '经营', title: '经营分析专家', version: 'v1.2', state: 'ACTIVE', positions: '经营分析岗', caps: '4 / 6（Skills 2 · Tools 1 · Context 1 · FIN-READ）', env: 'campus-hq', eff: '长期有效', can: true },
+      { domain: '设备', title: '设备巡检助手', version: 'v2.0', state: 'ACTIVE', positions: '设备工程师岗', caps: '5 / 7（Skills 1 · Tools 3 · Context 1 · EAM-READ）', env: 'plant-shanghai', eff: '2026-12-01 到期', can: false, noenv: true },
+      { domain: '法务', title: '合同条款审查', version: 'v1.1', state: 'REVOKED', positions: '法务顾问岗', caps: '已撤销 · 运行中会话已终止', env: 'campus-hq', eff: '2026-11-11 15:02 撤销', can: false }
+    ];
+    var grid = '<div class="grid">' + agents.map(function (a) {
+      var dim = a.state === 'REVOKED';
+      return '<article class="agent-card' + (dim ? ' is-dim' : '') + '" style="' + (dim ? 'opacity:.72' : '') + '"><div class="between"><span class="badge">' + a.domain + '</span><div class="row" style="gap:5px">' + st(a.state) + (a.noenv ? st('NOENV') : '') + '</div></div>' +
+        '<h3>' + a.title + '<small>' + a.version + '</small></h3>' +
+        '<p>' + a.positions + '<br>' + a.caps + '<br>环境：' + a.env + '<br>有效期：' + a.eff + '</p>' +
+        '<div class="meta">' + (a.warn ? '<span style="color:' + a.warnColor + '">' + a.warn + '</span>' : '<span>固定版本</span>') + (a.noenv ? '<span style="color:var(--amber)">授权已生效，但无可用执行环境</span>' : '') + '</div>' +
+        '<div class="foot"><span>' + (dim ? '授权已撤销，不可启动' : a.noenv ? 'S-NOENV：池级部署不可用' : '能力与数据范围由 PEP 校验') + '</span>' +
+        (dim ? '<button class="btn btn-sm" disabled>已撤销</button>' :
+          a.noenv ? '<div class="row" style="gap:6px"><a class="btn btn-sm" href="?p=dsh-agent-detail&v=noenv&role=' + ROLEKEY + '">详情</a><button class="btn btn-sm" disabled>启动会话</button></div>' :
+            '<div class="row" style="gap:6px"><a class="btn btn-sm" href="?p=dsh-agent-detail&role=' + ROLEKEY + '">详情</a><a class="btn btn-sm btn-primary" href="?p=dsh-agent-detail&role=' + ROLEKEY + '">启动会话</a></div>') +
+        '</div></article>';
+    }).join('') + '</div>';
+    return dshShell(grid + '<div class="footer-note">授权主体为组织岗位：离岗 / 岗位停用后自动失去访问；撤销授权会立即终止运行中会话（安全点、partial）。S-NOENV 表示授权已生效但池级部署/执行环境不可用，禁止启动。</div>', { head: head });
+  }
+
+  /* ---------------- DSH-07 岗位详情 / 启动前校验 ---------------- */
+  function pageDshAgentDetail() {
+    var noenv = VARIANT === 'noenv';
+    var expiring = STATE === 'stale';
+    var head = dshHead('质量异常分析岗位 v1.2', 'Grant agr_01HQG7K9T2M4X8 · 组织岗位授权 · 固定版本 lrev_003', '<a class="btn btn-sm" href="?p=dsh-agents&role=' + ROLEKEY + '">返回我的岗位</a>');
+    if (STATE === 'denied') {
+      return dshShell('<div class="dsh-denry"><div class="code">403 SHR_RESOURCE_NOT_REGISTERED</div><h2>无法查看该岗位</h2><p>资源自检未通过或岗位不在本人授权范围；不返回岗位详情。</p><div class="reqid">requestId: req_01HQ9J2</div></div>', { badge: '<span class="resource-badge bad">资源自检未通过</span>', head: head });
+    }
+    var gates = [
+      ['身份与租户', 'ok', 'principal 有效 · tenant_qms · SSO 会话有效'],
+      ['资源已注册/证明', 'ok', 'dshres.quality-01 · attestation 2026-12-10 · 租户绑定 ✓'],
+      ['Grant 有效', 'ok', 'ACTIVE · 岗位交集 2 · 未过期' + (expiring ? '（临近到期，提示不阻断）' : '')],
+      ['固定版本一致', 'ok', 'lrev_003 / rpkg_001 / rel_001 digest 与 Grant 固定值一致'],
+      ['能力与数据范围', 'ok', '6 项能力 + QMS-READ（子集）· GATEWAY / CONNECTOR'],
+      ['池级部署 / 可用性', noenv ? 'bad' : 'ok', noenv ? 'S-NOENV：pool.quality-desk 池级部署不可用 / 无兼容资源' : '池级部署可用 · 至少一个兼容已注册资源'],
+      ['Release 签名 / executor', noenv ? 'bad' : 'ok', noenv ? '无法完成 Release 验签 / executor 检查' : 'Release 验签通过 · executor 可装载']
+    ];
+    var gateCls = noenv ? 'bad' : expiring ? 'warn' : 'ok';
+    var content = '<div class="gate ' + gateCls + '">' + gateItems(gates) + '<span>启动前校验（PEP + 装配）</span></div>' +
+      (noenv ? '<div class="banner b-warn"><span>!</span><div><strong>S-NOENV：授权已生效，但当前无可用执行环境</strong>Grant 本身有效，但池级部署不可用 / 无兼容已注册资源。启动被禁用，不伪造 ready；请刷新或联系运维。</div></div>' : '') +
+      (expiring ? '<div class="banner b-warn"><span>!</span><div><strong>授权即将到期（提示，不阻断）</strong>Grant 在 expiresAt 到达前仍有效；到期后转 EXPIRED 并终止运行中会话。请提前续期/新申请。</div></div>' : '') +
+      '<div class="detail-layout" style="grid-template-columns:minmax(0,1fr) 300px"><div class="stack">' +
+      '<div class="card"><div class="card-head"><h2>授权能力子集 <span class="sub">DSH 只展示被授予的能力</span></h2><span class="row">' + st('ACTIVE') + tag('固定版本') + '</span></div><div class="card-body" style="padding:0"><table class="trim-table"><thead><tr><th>维度</th><th>能力</th><th>版本</th><th>说明</th></tr></thead><tbody>' +
+      '<tr><td>Skill</td><td class="mono">skill.quality.anomaly-analysis</td><td>1.4.0</td><td>能力子集</td></tr><tr><td>Skill</td><td class="mono">skill.quality.root-cause</td><td>1.1.0</td><td>能力子集</td></tr>' +
+      '<tr><td>Tool</td><td class="mono">tool.mes.read_workorder</td><td>2.1.0 · CONNECTOR</td><td>只读</td></tr><tr><td>Tool</td><td class="mono">tool.qms.read_ncr</td><td>1.6.0 · CONNECTOR</td><td>只读</td></tr>' +
+      '<tr><td>Context</td><td class="mono">ctx.quality.workorder</td><td>1.0.0</td><td>会话上下文</td></tr><tr><td>DataScope</td><td class="mono">QMS-READ</td><td>—</td><td>数据范围</td></tr></tbody></table></div></div>' +
+      '<div class="card"><div class="card-head"><h2>固定版本证据</h2><span class="sub">启动时再次校验</span></div><div class="card-body"><div class="kv-compact"><dt>ListingRevision</dt><dd>rev 3 · lrev_003 · ' + dig('sha256:8f3c…a1d2') + '</dd><dt>RolePackage / Release</dt><dd class="mono">rpkg_001 / rel_001</dd><dt>releaseContentDigest</dt><dd>' + dig('sha256:c4d9…3826') + '</dd><dt>capabilityDigest</dt><dd>' + dig('sha256:4f8a…e7c1') + '</dd></div></div></div></div>' +
+      '<div class="stack"><div class="card"><div class="card-head"><h2>启动会话</h2><span class="sec-badge">唯一入口 E-01</span></div><div class="card-body">' +
+      '<div class="field"><label>使用岗位 *（启动时绑定单一岗位，B2）</label><select class="select"><option>质量分析岗（pos.quality.analyst）</option><option>质量部（pos.dept.quality）</option></select><div class="help">一个用户有多个岗位时，只能选择一个；只有一个候选时自动带入。</div></div>' +
+      '<div class="field"><label>任务目的 *（写入审计）</label><textarea class="textarea">分析 2026-11-12 夜班批次质量异常原因。</textarea></div>' +
+      '<div class="help" style="margin-bottom:10px">启动唯一入口：<span class="mono">POST /api/v1/market/sessions</span>（E-01，DELIV，响应 <b>202</b>），携带 <span class="mono">orgPositionId</span>；Action <span class="mono">mkt.session.create</span>；Task 由 RUN 绑定（<span class="mono">POST /internal/run/tasks:bind</span>）；G-09 已 SUPERSEDED。执行与 /dsh/* 相同资源门禁。</div>' +
+      '<button class="btn btn-primary btn-block"' + (noenv ? ' disabled' : '') + ' data-demo="已调用 E-01 POST /sessions（202 受理；Action mkt.session.create；orgPositionId 绑定单一岗位）：Task 由 RUN 绑定">启动会话</button>' +
+      (noenv ? '<div class="help" style="color:var(--amber);margin-top:6px">S-NOENV：启动已禁用</div>' : '') +
+      '<div class="divider"></div><div class="kv-compact"><dt>Grant</dt><dd class="mono">agr_01HQG7K9T2M4X8</dd><dt>组织岗位</dt><dd>pos.quality.analyst · pos.dept.quality</dd><dt>有效期</dt><dd>长期（撤销即失效）</dd><dt>新版本</dt><dd>v1.3 审核中 · 需新申请</dd></div>' +
+      '</div></div><div class="card"><div class="card-head"><h2>撤销与终止</h2></div><div class="card-body"><div class="help" style="line-height:1.7">撤销授权或岗位失效后：新任务立即拒绝；运行中会话进入终止链（REQUESTED → TERMINATING → TERMINATED / PARTIAL / UNCERTAIN / OFFLINE_HALTED），安全点结束并标记 partial。已完成事实不改写。</div></div></div></div></div>';
+    return dshShell(content, { head: head });
+  }
+
+  /* ---------------- DSH-08 自动化（只读投影） ---------------- */
+  function pageDshAutomation() {
+    var head = dshHead('自动化', '订阅状态 / 运行历史 / 待复核 · AUTO/RUN 只读投影', '<a class="btn btn-sm" href="?p=dsh-market&role=' + ROLEKEY + '">去市场</a>');
+    if (STATE === 'empty') return dshShell('<div class="empty"><div class="glyph">◌</div><h3>暂无自动化订阅</h3><p>自动化订阅在管理后台申请；生效后这里展示只读状态与运行结果。</p></div>', { head: head });
+    return dshShell('<div class="banner b-info"><div><strong>只读投影：订阅归 MKT，调度/运行/复核归 AUTO/RUN</strong>DSH 不提供停启/触发/终止/重试操作；如需操作请前往管理后台对应模块。</div></div>' +
+      '<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
+      [['质量异常分析 · 每日质量异常日报', 'SCHEDULE 0 8 * * *', 'ACTIVE', '今日 08:00 成功 · 已复核生效', 'rev1（活动）'],
+        ['供应商风险日报', 'API /triggers/supplier-risk:fire', 'ACTIVE', '最近触发 11-12 09:10 · 待复核 1', 'rev1（活动）'],
+        ['设备巡检助手 · 周报', 'SCHEDULE 0 7 * * 1', 'PAUSED', '已暂停 · 不再新建 Task · 复核照常', 'rev1']].map(function (r) {
+        return '<article class="agent-card"><div class="between"><span class="badge">自动化</span>' + st(r[2]) + '</div><h3>' + r[0] + '</h3><p class="mono" style="font-size:9.5px">' + r[1] + '</p><div class="meta"><span>' + r[4] + '</span><span>' + r[3] + '</span></div><div class="foot"><span>只读</span><div class="row" style="gap:6px">' + deepLink('/run', '运行历史（RUN）') + deepLink('/automation/queue', '调度（AUTO）') + '</div></div></article>';
+      }).join('') + '</div>' +
+      '<div class="card" style="margin-top:12px"><div class="card-head"><h2>待复核 <span class="sec-badge">RUN P19 只读</span></h2><span class="sub">复核是副作用/生效前闸门（C2）</span>' + deepLink('/run/review', '去 RUN 处理') + '</div><div class="card-body" style="padding:0"><table class="tbl"><thead><tr><th>运行</th><th>订阅</th><th>风险原因</th><th>状态</th><th class="right">证据</th></tr></thead><tbody>' +
+      '<tr><td class="mono tiny">run_01HQ9B2</td><td>质量异常分析日报</td><td>高风险：输出含质量结论</td><td>' + st('AWAITING_REVIEW') + '</td><td class="actions"><button class="btn btn-ghost btn-sm" data-demo="只读证据：结果引用 + 签名；复核决策在 RUN">查看</button></td></tr>' +
+      '</tbody></table></div></div>' +
+      '<div class="footer-note">订阅停用（STOPPED）时 AWAITING_REVIEW 运行进入终止链，终态「终止 · 未生效」，副作用不执行、复核任务关闭、结果只读保留（D3）。</div>', { head: head });
+  }
+
+  /* ---------------- 路由 ---------------- */
+  var ROUTES = {
+    'mkt-catalog': { title: '市场目录', render: pageCatalog, shell: 'console' },
+    'mkt-listing': { title: '条目详情', render: pageListing, shell: 'console' },
+    'mkt-my-listings': { title: '我的上架', render: pageMyListings, shell: 'console' },
+    'mkt-listing-editor': { title: '修订编辑器', render: pageListingEditor, shell: 'console' },
+    'mkt-my-grants': { title: '我的授权申请', render: pageMyGrants, shell: 'console' },
+    'mkt-grant-wizard': { title: '授权申请', render: pageGrantWizard, shell: 'console' },
+    'mkt-grant-detail': { title: '授权申请详情', render: pageGrantDetail, shell: 'console' },
+    'mkt-my-subs': { title: '我的订阅', render: pageMySubs, shell: 'console' },
+    'mkt-sub-wizard': { title: '订阅申请', render: pageSubWizard, shell: 'console' },
+    'mkt-sub-detail': { title: '订阅详情', render: pageSubDetail, shell: 'console' },
+    'dsh-market': { title: 'DSH 企业 Agent 市场', render: pageDshMarket, shell: 'dsh' },
+    'dsh-listing': { title: 'DSH 条目详情', render: pageDshListing, shell: 'dsh' },
+    'dsh-grant-wizard': { title: 'DSH 申请授权', render: pageDshGrantWizard, shell: 'dsh' },
+    'dsh-requests': { title: 'DSH 我的申请', render: pageDshRequests, shell: 'dsh' },
+    'dsh-request-detail': { title: 'DSH 申请详情', render: pageDshRequestDetail, shell: 'dsh' },
+    'dsh-agents': { title: 'DSH 我的岗位', render: pageDshAgents, shell: 'dsh' },
+    'dsh-agent-detail': { title: 'DSH 岗位详情', render: pageDshAgentDetail, shell: 'dsh' },
+    'dsh-automation': { title: 'DSH 自动化', render: pageDshAutomation, shell: 'dsh' }
+  };
+  function render() {
+    var route = ROUTES[PAGE] || ROUTES['mkt-catalog'];
+    var content;
+    try { content = route.render(); }
+    catch (e) { content = errorPanel('PROTOTYPE_RENDER_ERROR', '原型渲染错误', String(e && e.message || e)); }
+    document.getElementById('app').innerHTML = route.shell === 'console' ? consoleShell(content) : content;
+    document.title = 'EAAGP MKT · ' + route.title + (STATE !== 'normal' ? '（' + STATE + '）' : '');
+    document.body.classList.toggle('with-dock', DOCK);
+    bindInteractions();
+  }
+
+  /* ---------------- 交互（原型级） ---------------- */
+  function toast(msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.classList.remove('show'); }, 2400);
+  }
+  function bindInteractions() {
+    document.querySelectorAll('[data-demo]').forEach(function (b) {
+      if (b._bound) return; b._bound = true;
+      b.addEventListener('click', function (e) { if (b.tagName !== 'A') e.preventDefault(); toast(b.getAttribute('data-demo')); });
+    });
+    document.querySelectorAll('.radio-opt').forEach(function (b) {
+      if (b._bound) return; b._bound = true;
+      b.addEventListener('click', function () {
+        var group = b.parentNode.querySelectorAll('.radio-opt');
+        var wasOn = b.classList.contains('on');
+        group.forEach(function (o) { o.classList.remove('on'); });
+        if (!wasOn) b.classList.add('on');
+      });
+    });
+    document.querySelectorAll('.switch').forEach(function (s) {
+      if (s._bound) return; s._bound = true;
+      s.addEventListener('click', function () { s.classList.toggle('on'); });
+    });
+    var trimTable = document.getElementById('trimTable');
+    if (trimTable) {
+      trimTable.querySelectorAll('tbody tr').forEach(function (tr) {
+        var cb = tr.querySelector('input[type=checkbox]');
+        if (!cb || cb.disabled) return;
+        cb.addEventListener('change', function () {
+          if (cb.checked) tr.classList.remove('off'); else tr.classList.add('off');
+          var n = trimTable.querySelectorAll('tbody input[type=checkbox]:checked').length;
+          var total = trimTable.querySelectorAll('tbody input[type=checkbox]').length;
+          var el = document.getElementById('trimCount');
+          if (el) el.textContent = '已选 ' + n + ' / ' + total;
+        });
+      });
+    }
+    var roleSel = document.querySelector('.role-select');
+    if (roleSel && !roleSel._bound) {
+      roleSel._bound = true;
+      roleSel.addEventListener('change', function () {
+        location.search = '?p=' + PAGE + '&s=' + STATE + '&v=' + VARIANT + '&role=' + roleSel.value + (DOCK ? '&dock=1' : '');
+      });
+    }
+  }
+  function buildDock() {
+    if (!DOCK) return;
+    var pages = [
+      ['mkt-catalog', '目录'], ['mkt-listing', '条目详情'], ['mkt-my-listings', '我的上架'], ['mkt-listing-editor', '修订编辑'],
+      ['mkt-my-grants', '我的授权'], ['mkt-grant-wizard', '授权申请'], ['mkt-grant-detail', '授权详情'],
+      ['mkt-my-subs', '我的订阅'], ['mkt-sub-wizard', '订阅申请'], ['mkt-sub-detail', '订阅详情'],
+      ['dsh-market', 'DSH 市场'], ['dsh-listing', 'DSH 详情'], ['dsh-grant-wizard', 'DSH 申请'],
+      ['dsh-requests', 'DSH 申请列表'], ['dsh-request-detail', 'DSH 申请详情'], ['dsh-agents', 'DSH 岗位'],
+      ['dsh-agent-detail', 'DSH 启动前'], ['dsh-automation', 'DSH 自动化']
+    ];
+    var states = ['normal', 'empty', 'loading', 'error', 'denied', 'conflict', 'stale', 'unknown'];
+    var pageRow = pages.map(function (p) {
+      return '<a class="btn' + (p[0] === PAGE ? ' on' : '') + '" style="display:inline-flex;align-items:center;text-decoration:none" href="?p=' + p[0] + '&s=' + STATE + '&role=' + ROLEKEY + '&dock=1">' + p[1] + '</a>';
+    }).join('');
+    var stateRow = states.map(function (s) {
+      return '<a class="btn' + (s === STATE ? ' on' : '') + '" style="display:inline-flex;align-items:center;text-decoration:none" href="?p=' + PAGE + '&s=' + s + '&v=' + VARIANT + '&role=' + ROLEKEY + '&dock=1">' + s + '</a>';
+    }).join('');
+    document.getElementById('dock').innerHTML = '<div class="dock-row"><b>PAGE</b>' + pageRow + '</div><div class="dock-row"><b>STATE</b>' + stateRow + '</div><div class="dock-row" style="color:#8b98a1;font-size:9px">原型切换器（截图默认隐藏）；完整 URL/哈希见 07-screenshot-evidence.md</div>';
+  }
+  render();
+  buildDock();
+  document.getElementById('toast').addEventListener('click', function () { this.classList.remove('show'); });
+})();
+
+</script>
+</body>
+</html>

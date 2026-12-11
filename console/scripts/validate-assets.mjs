@@ -72,6 +72,13 @@ try {
   }
   if (!appReady) throw new Error('Application navigation did not render')
   await evaluate(`[...document.querySelectorAll('.global-nav button')].find((item) => item.textContent.includes('资产中心')).click()`)
+  let catalogNav = false
+  for (let attempt = 0; attempt < 40 && !catalogNav; attempt += 1) {
+    catalogNav = await evaluate(`[...document.querySelectorAll('.workspace-nav nav button')].some((item) => item.textContent.includes('资产目录与版本'))`)
+    if (!catalogNav) await sleep(250)
+  }
+  if (!catalogNav) throw new Error('资产目录与版本 navigation did not render')
+  await evaluate(`[...document.querySelectorAll('.workspace-nav nav button')].find((item) => item.textContent.includes('资产目录与版本')).click()`)
   let catalogReady = false
   for (let attempt = 0; attempt < 80 && !catalogReady; attempt += 1) {
     catalogReady = await evaluate(`document.querySelectorAll('.asset-catalog-table tbody > tr:not(.platform-detail-row)').length > 0`)

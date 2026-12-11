@@ -1,0 +1,58 @@
+# 任务卡验收记录（2026-11-13）
+
+- 依据：`task-cards-2026-11-13.md` 各卡完成标准；`decision-log-2026-11-13.md` D-1～D-4
+- 核对时间：2026-11-13 11:10–11:20（UTC+8），只读核对，未改动、暂存或提交任何文件
+- 结论：**暂不整体验收**。31 张：通过 15，有条件通过 7，不通过 6，无证据 2，证据不足 1
+- 测试：node-agent **33/33**；governance **86/86**（内嵌 PG）；`tsc --noEmit` **0**；语法检查 0；`assert-dsh-version` PASS（lock 与本机均为 0.2.2-rc.1）
+- 注：PATH 默认 node 为 v16（微信开发者工具自带），测试需用 `C:\Program Files\nodejs\node.exe`（v24.19.0）
+
+## 1. 逐卡结论
+
+| 卡号 | 主责 | 结论 | 证据 / 问题 |
+|---|---|---|---|
+| TC-MGR-01 | Manager | 通过 | `decision-log.md` L136–143 §L H-12/H-13 CONFIRMED；`adopted-decisions.md` L97–98 |
+| TC-RUN-01 | RUN | 通过 | `architect/immediate-termination.md` §4.4 DSH 机制映射（SP1–SP3、10s 宽限、30s 证据截止、ACP 切换条件） |
+| TC-RUN-02 | RUN | 通过 | `p1-review-gate.md` §2.5 一期范围与二期前提 |
+| TC-RUN-03 | RUN | **不通过** | 代码文件存在，但 `registerTaskRunReview` 未在 `index.ts` 注册；`fleet-v1.ts` 迁移表无 AWAITING_REVIEW，`/complete` 直达 COMPLETED；无测试 |
+| TC-RUN-04 | RUN | 有条件通过 | `/pause`、`/paused` → 409 `PAUSE_NOT_SUPPORTED`；`pauseTask` 报错已改；迁移表无 PAUSED。残留：fleet-v1 L13–14、L68 路由正则仍含 pause/paused/resume |
+| TC-RUN-05 | RUN | 有条件通过 | 每任务一进程（`rpcClients` 按 taskId），并行，300MB/任务、上限 16。**阻塞**：全局 `sensitiveContextActive`（L138/663/698）并行下会被其他任务清除，敏感上下文任务的 stderr 可能被打印 |
+| TC-RUN-06 | RUN | 通过 | `pollCancellations` → `requestTaskCancel` → `setTaskStopFlag`（L603–620）；PEP 停止标志测试通过 |
+| TC-RUN-07 | RUN | 通过 | `killProcessTree` 使用 `taskkill /T /F`，POSIX 递归；进程树测试通过 |
+| TC-RUN-08 | RUN | 有条件通过 | 取消 → SP1 → 10s → shutdown → 10s → SP3 已接通并有测试。SP3 后节点上报 `cancelled`，契约 §4.4 要求 `TERMINATED_UNCERTAIN` + `escalatedToSp3`；治理侧仍为 CANCEL_REQUESTED→CANCELLED |
+| TC-RUN-09 | RUN | 有条件通过 | 取消入口、并行、测试均有；遗留同 RUN-05、RUN-08；缺取消链路端到端测试 |
+| TC-AUTO-01 | AUTO | **不通过** | 无派发键去重、TTL、重试分类、死信的代码与测试；`pd-auto/tc-auto-2026-11-13.md` 自述 proposed |
+| TC-AUTO-02 | AUTO | 通过 | `p9-subscription-fields.md` §6.1、`automation-subscription-contract.md` §9.1 可重试清单 |
+| TC-SEC-01 | SEC | 通过 | PEP 拒绝 schedule/tool-schedule/webhook；`dsh-trigger-guard.test.mjs` 通过并纳入 CI |
+| TC-SEC-02 | SEC | 通过 | `migration-v31-sec-resource-revocation.sql` SoD 约束；`sec-resource-revocation.ts` R-05 202 REQUESTED；PG 测试通过 |
+| TC-GW-01 | GW | 通过 | `gateway-policy.ts` + enforcement 测试；证据 18/18。证据文件版本号仍写 0.2.1-rc.3，需更新 |
+| TC-GW-02 | GW | **无证据** | 2026-11-13 11:05 新建，未开工 |
+| TC-FLT-01 | FLT | **不通过** | 无工具事件实时上报与落盘代码，仅设计认领 |
+| TC-FLT-02 | FLT | **不通过** | 无取消发起人与原因落库；`/cancel` 不带 reason/actor |
+| TC-MGR-02 | Manager | 通过 | 四项实测通过，不切 ACP（decision-log §4） |
+| TC-ARC-01 | Architect | 通过（抽查） | 早前已核对 |
+| TC-ARC-02 | Architect | 通过（抽查） | `module-impact-plans/mkt.md` L16、`implementation-slices.md` L67 `flt_pool` |
+| TC-MGR-03 | Manager | 证据不足 | 仅见 `decision-log.md` L132 冲突记录，未找到解释注本身，请指出位置 |
+| TC-MGR-04 | Manager | 有条件通过 | OQ-45 见 `p6-new-oq-and-renumber.md`；仍有 58 处 OQ-37 未逐处核对 |
+| TC-PD-01 | 各 PD | 通过（沿用） | 已标完成，本轮未复查 |
+| TC-PD-RUN-01 | RUN PD | 有条件通过 | 交互说明已去暂停、原因仅 MANUAL/SAFETY_POLICY；截图为 11-12 旧图，需重截 |
+| TC-PD-RUN-02 | RUN PD | 有条件通过 | ReviewHold、无「成功」标签、「终止·未生效」均有；`wireframe.md` L64「复核期占槽」与 H-1 矛盾 |
+| TC-PD-AUTO-01 | AUTO PD | 通过 | 删除 P01–P09，池仅徽标与深链 |
+| TC-PD-MKT-01 | MKT PD | 通过 | `pd-mkt/02-wireframe.md` §10.1–10.5 |
+| TC-PD-SEC-01 | SEC PD | 通过 | `pd-sec/13-...`、截图 25–27；整包仍 DRAFT |
+| TC-PD-FLT-01 | FLT PD | 通过 | `pd-flt/entry-deeplink-catalog.md`，预留进程数与并发上限 |
+
+## 2. 签字前必须解决
+
+| # | 问题 | 主责 | 关联卡 |
+|---|---|---|---|
+| 1 | 全部改动未提交（HEAD 仍为 11-10 `b65b784`，新文件与测试未跟踪）；先过 QA 再分批提交 | Manager / 各模块 | 全部 |
+| 2 | `permission-pep/index.js` 混有 SP1、SEC-01 与其他任务改动，`agent/status` 兜底注释与代码不符；拆分后独立提交 | RUN + SEC | RUN-06、SEC-01 |
+| 3 | 结果投递闸门未接线：注册路由、`/complete` 经闸门、补测试 | RUN | RUN-03 |
+| 4 | `sensitiveContextActive` 改为按任务记录 | RUN | RUN-05、RUN-09 |
+| 5 | SP3 后状态口径：改为 `TERMINATED_UNCERTAIN`，或在 decision-log 记明「一期沿用 CANCELLED」 | RUN（Manager 定口径） | RUN-08 |
+| 6 | 仅设计未实现，不得标完成 | AUTO / FLT / GW | AUTO-01、FLT-01、FLT-02、GW-02 |
+| 7 | 小修：wireframe L64、GW-01 证据版本号、RUN 截图重截、任务卡文件状态与完成标记更新、MGR-03 解释注位置 | 各 PD / GW / Manager | 见上表 |
+
+## 3. 复验方式
+
+修复后按同一方法复验：语法检查、node-agent `node --test test/*.test.mjs`、governance `tsc --noEmit` 与 `node --import tsx --test test/*.test.mjs`，并逐卡对照完成标准。

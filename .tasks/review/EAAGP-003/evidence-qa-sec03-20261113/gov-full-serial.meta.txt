@@ -1,0 +1,4 @@
+pid=31484
+started=2026-11-13 18:03:14 Asia/Shanghai
+cmd=node --import tsx --test --test-reporter=tap --test-concurrency=1 test/*.test.mjs
+cwd=E:\work\deepseek harness\governance

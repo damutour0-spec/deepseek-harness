@@ -1,0 +1,166 @@
+// TC-SEC-02：资源吊销双人复核 / 事件号 / R-05 202（真实 PostgreSQL）
+import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import EmbeddedPostgres from 'embedded-postgres';
+import { Client, Pool } from 'pg';
+import {
+  SEC_RESOURCE_REVOCATION_TTL_MS,
+  registerSecResourceRevocation,
+} from '../src/sec-resource-revocation.ts';
+
+const PORT = Number(process.env.TEST_PG_PORT_SEC_REVOCATION ?? 55452);
+const DB = 'mfg_sec_revocation_test';
+const USER = 'mfg';
+const PASS = 'mfg';
+
+let epg;
+let pool;
+let app;
+
+function auth(userId, roles = ['admin', 'sec-approver']) {
+  return { userId, roles, tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+}
+
+async function makeApp(pool) {
+  const instance = Fastify({ logger: false });
+  instance.addHook('onRequest', async (req) => {
+    const userId = String(req.headers['x-principal'] ?? 'u.ops');
+    const roles = String(req.headers['x-roles'] ?? 'admin,sec-approver').split(',').filter(Boolean);
+    req.auth = auth(userId, roles);
+  });
+  registerSecResourceRevocation(instance, pool);
+  await instance.ready();
+  return instance;
+}
+
+before(async () => {
+  epg = new EmbeddedPostgres({ databaseDir: `.pgdata-test-sec-revocation-${process.pid}`, user: USER, password: PASS, port: PORT, persistent: false });
+  await epg.initialise();
+  await epg.start();
+  await epg.createDatabase(DB);
+
+  const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });
+  await client.connect();
+  const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
+  const { migrations } = await import('../db/migrations.mjs');
+  for (const file of migrations) {
+    const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
+    for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
+      await client.query(statement);
+    }
+  }
+  await client.end();
+  pool = new Pool({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB, max: 4 });
+  app = await makeApp(pool);
+});
+
+after(async () => {
+  await app?.close().catch(() => {});
+  await pool?.end().catch(() => {});
+  await epg?.stop().catch(() => {});
+});
+
+const inject = (options) => app.inject(options);
+
+test('security incident sequence is tenant+day scoped and keeps external SOC reference', async () => {
+  const first = await inject({ method: 'POST', url: '/api/v1/sec/security-incidents', headers: { 'x-principal': 'u.ops' }, payload: { reason: '证书泄露', externalIncidentRef: 'INC-1' } });
+  assert.equal(first.statusCode, 201, first.body);
+  assert.match(first.json().securityIncidentId, /^sec-inc-\d{8}-0001$/);
+  const second = await inject({ method: 'POST', url: '/api/v1/sec/security-incidents', headers: { 'x-principal': 'u.ops' }, payload: { reason: '第二次' } });
+  assert.equal(second.statusCode, 201, second.body);
+  assert.match(second.json().securityIncidentId, /^sec-inc-\d{8}-0002$/);
+  assert.equal(first.json().externalIncidentRef, 'INC-1');
+});
+
+test('R-05 returns 202 REQUESTED and leaves resource state unchanged', async () => {
+  const incident = await inject({ method: 'POST', url: '/api/v1/sec/security-incidents', headers: { 'x-principal': 'u.ops' }, payload: {} });
+  const incidentId = incident.json().securityIncidentId;
+  const requested = await inject({
+    method: 'POST', url: '/api/v1/market/dsh/resources/dsh-res.0194/revoke', headers: { 'x-principal': 'u.ops' },
+    payload: { reason: 'SECURITY_INCIDENT', securityIncidentId: incidentId, impact: { sessions: 2 }, expectedRevision: 7 },
+  });
+  assert.equal(requested.statusCode, 202, requested.body);
+  const body = requested.json();
+  assert.equal(body.status, 'REQUESTED');
+  assert.equal(body.resourceState, 'UNCHANGED');
+  assert.match(body.revocationRequestId, /^rvk\./);
+  assert.match(body.payloadHash, /^sha256:[0-9a-f]{64}$/);
+  const ttl = new Date(body.expiresAt).getTime() - Date.now();
+  assert.ok(Math.abs(ttl - SEC_RESOURCE_REVOCATION_TTL_MS) < 5000, `TTL expected ~15min, got ${ttl}ms`);
+});
+
+test('request and approve must be different principals (SOD_VIOLATION)', async () => {
+  const incident = await inject({ method: 'POST', url: '/api/v1/sec/security-incidents', headers: { 'x-principal': 'u.ops' }, payload: {} });
+  const requested = await inject({
+    method: 'POST', url: '/api/v1/market/dsh/resources/dsh-res.0194/revoke', headers: { 'x-principal': 'u.ops' },
+    payload: { reason: 'SECURITY_INCIDENT', securityIncidentId: incident.json().securityIncidentId },
+  });
+  const id = requested.json().revocationRequestId;
+  const same = await inject({ method: 'POST', url: `/api/v1/sec/resource-revocations/${id}/decide`, headers: { 'x-principal': 'u.ops' }, payload: { decision: 'APPROVE' } });
+  assert.equal(same.statusCode, 403, same.body);
+  assert.equal(same.json().error.code, 'SOD_VIOLATION');
+  const still = await inject({ method: 'GET', url: `/api/v1/sec/resource-revocations/${id}`, headers: { 'x-principal': 'u.auditor' } });
+  assert.equal(still.json().status, 'REQUESTED');
+
+  const decided = await inject({ method: 'POST', url: `/api/v1/sec/resource-revocations/${id}/decide`, headers: { 'x-principal': 'u.approver' }, payload: { decision: 'APPROVE', reason: '另一主体审批' } });
+  assert.equal(decided.statusCode, 200, decided.body);
+  assert.equal(decided.json().status, 'APPROVED');
+  assert.equal(decided.json().approvedBy, 'u.approver');
+  const again = await inject({ method: 'POST', url: `/api/v1/sec/resource-revocations/${id}/decide`, headers: { 'x-principal': 'u.approver2' }, payload: { decision: 'APPROVE' } });
+  assert.equal(again.statusCode, 409, again.body);
+});
+
+test('database constraint also forbids the same principal as approver', async () => {
+  await assert.rejects(
+    pool.query(`INSERT INTO sec_resource_revocation
+      (id, tenant_id, resource_id, reason, security_incident_id, status, payload_hash, requested_by, approved_by, expires_at)
+      VALUES ('rvk.bad.sod','tenant-a','dsh-res.0194','x','sec-inc-20260101-0001','APPROVED','sha256:x','u.same','u.same', now()+interval '15 minutes')`),
+    (error) => error.code === '23514' && /sec_resource_revocation_sod/.test(error.message),
+  );
+});
+
+test('expired request cannot be approved', async () => {
+  const incident = await inject({ method: 'POST', url: '/api/v1/sec/security-incidents', headers: { 'x-principal': 'u.ops' }, payload: {} });
+  const requested = await inject({
+    method: 'POST', url: '/api/v1/market/dsh/resources/dsh-res.0201/revoke', headers: { 'x-principal': 'u.ops' },
+    payload: { reason: 'POLICY_CHANGE', securityIncidentId: incident.json().securityIncidentId },
+  });
+  const id = requested.json().revocationRequestId;
+  await pool.query('UPDATE sec_resource_revocation SET expires_at=now()-interval \'1 minute\' WHERE id=$1', [id]);
+  const decided = await inject({ method: 'POST', url: `/api/v1/sec/resource-revocations/${id}/decide`, headers: { 'x-principal': 'u.approver' }, payload: { decision: 'APPROVE' } });
+  assert.equal(decided.statusCode, 410, decided.body);
+  assert.equal(decided.json().error.code, 'REVOCATION_REQUEST_EXPIRED');
+  // QA P1-3：410 不得回滚 EXPIRED；查询必须持久化为 EXPIRED（不是 REQUESTED）。
+  const persisted = await inject({ method: 'GET', url: `/api/v1/sec/resource-revocations/${id}`, headers: { 'x-principal': 'u.auditor' } });
+  assert.equal(persisted.json().status, 'EXPIRED', persisted.body);
+});
+
+test('break-glass executes immediately, requires incident, and post-review cannot be the same principal', async () => {
+  const incident = await inject({ method: 'POST', url: '/api/v1/sec/security-incidents', headers: { 'x-principal': 'u.sec' }, payload: { mode: 'BREAK_GLASS', externalIncidentRef: 'INC-BG-1' } });
+  const incidentId = incident.json().securityIncidentId;
+  assert.match(incidentId, /^sec-inc-\d{8}-\d{4}$/);
+  const bg = await inject({
+    method: 'POST', url: '/api/v1/sec/resource-revocations/break-glass', headers: { 'x-principal': 'u.sec' },
+    payload: { resourceId: 'dsh-res.0187', reason: 'CERT_REVOKED', securityIncidentId: incidentId },
+  });
+  assert.equal(bg.statusCode, 202, bg.body);
+  assert.equal(bg.json().status, 'BREAK_GLASS_EXECUTED');
+  assert.equal(bg.json().resourceState, 'REVOKED');
+  const id = bg.json().revocationRequestId;
+  const same = await inject({ method: 'POST', url: `/api/v1/sec/resource-revocations/${id}/post-review`, headers: { 'x-principal': 'u.sec' }, payload: {} });
+  assert.equal(same.statusCode, 403, same.body);
+  assert.equal(same.json().error.code, 'SOD_VIOLATION');
+  const reviewed = await inject({ method: 'POST', url: `/api/v1/sec/resource-revocations/${id}/post-review`, headers: { 'x-principal': 'u.reviewer' }, payload: { reason: '24h 内复核' } });
+  assert.equal(reviewed.statusCode, 200, reviewed.body);
+  assert.equal(reviewed.json().status, 'POST_REVIEWED');
+});
+
+test('list endpoint exposes REQUESTED/APPROVED for P05 resource revocation view', async () => {
+  const response = await inject({ method: 'GET', url: '/api/v1/sec/resource-revocations?status=REQUESTED', headers: { 'x-principal': 'u.auditor' } });
+  assert.equal(response.statusCode, 200, response.body);
+  assert.ok(Array.isArray(response.json().items));
+  assert.ok(response.json().items.every((item) => item.status === 'REQUESTED'));
+});

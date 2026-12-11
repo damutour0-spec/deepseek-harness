@@ -1,0 +1,4 @@
+﻿other test runners at start: 0
+run-legacy-resume :: pgPort=62509 :: tests 1 | pass 1 | fail 0 :: ECONNRESET/EADDRINUSE=0 :: 2026-11-13T17:43:51.21313 -> exit=0 end 2026-11-13T17:44:44.7619669+08:00
+run-tenant-termination :: pgPort=62511 :: tests 11 | pass 11 | fail 0 :: ECONNRESET/EADDRINUSE=0 :: 2026-11-13T17:43:51.30104 -> exit=0 end 2026-11-13T17:44:49.7522290+08:00
+automation-dispatch :: pgPort=62513 :: tests 32 | pass 32 | fail 0 :: ECONNRESET/EADDRINUSE=0 :: 2026-11-13T17:43:51.37294 -> exit=0 end 2026-11-13T17:44:51.8763573+08:00

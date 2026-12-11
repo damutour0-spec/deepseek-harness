@@ -30,8 +30,25 @@ export function keyIdForPublicKey(publicKey: string): string {
   return 'key.' + createHash('sha256').update(publicKey.trim()).digest('hex').slice(0, 16);
 }
 
-function readKey(value: string | undefined, file: string | undefined): string | null {
-  if (file) return readFileSync(file, 'utf8').trim();
+/** 缺配发布签名私钥时的治理错误码（HTTP 503，避免被包装成 500 INTERNAL）。不进入 §6.2 的 17 个目标码。 */
+export const RELEASE_SIGNING_KEY_REQUIRED = 'RELEASE_SIGNING_KEY_REQUIRED';
+
+function signingKeyRequiredError(message: string): Error & { status: number; statusCode: number; code: string } {
+  const error = new Error(message) as Error & { status: number; statusCode: number; code: string };
+  error.status = 503;
+  error.statusCode = 503;
+  error.code = RELEASE_SIGNING_KEY_REQUIRED;
+  return error;
+}
+
+function readKey(value: string | undefined, file: string | undefined, fileEnvName: string): string | null {
+  if (file) {
+    try {
+      return readFileSync(file, 'utf8').trim();
+    } catch {
+      throw signingKeyRequiredError(`${fileEnvName} could not be read`);
+    }
+  }
   return value ? value.replace(/\\n/g, '\n').trim() : null;
 }
 
@@ -42,8 +59,8 @@ export function loadReleaseSigningConfig(env: NodeJS.ProcessEnv = process.env): 
   publicKey: string;
   keyId: string;
 } {
-  let privateKey = readKey(env.RELEASE_SIGNING_PRIVATE_KEY, env.RELEASE_SIGNING_PRIVATE_KEY_FILE);
-  let publicKey = readKey(env.RELEASE_SIGNING_PUBLIC_KEY, env.RELEASE_SIGNING_PUBLIC_KEY_FILE);
+  let privateKey = readKey(env.RELEASE_SIGNING_PRIVATE_KEY, env.RELEASE_SIGNING_PRIVATE_KEY_FILE, 'RELEASE_SIGNING_PRIVATE_KEY_FILE');
+  let publicKey = readKey(env.RELEASE_SIGNING_PUBLIC_KEY, env.RELEASE_SIGNING_PUBLIC_KEY_FILE, 'RELEASE_SIGNING_PUBLIC_KEY_FILE');
   if (!privateKey && env.AUTH_DISABLED === 'true') {
     // 仅隔离开发环境提供便利；正式环境必须显式配置持久私钥。
     if (!developmentKeys) {
@@ -56,7 +73,7 @@ export function loadReleaseSigningConfig(env: NodeJS.ProcessEnv = process.env): 
     privateKey = developmentKeys.privateKey;
     publicKey = developmentKeys.publicKey;
   }
-  if (!privateKey) throw new Error('RELEASE_SIGNING_PRIVATE_KEY or RELEASE_SIGNING_PRIVATE_KEY_FILE is required');
+  if (!privateKey) throw signingKeyRequiredError('RELEASE_SIGNING_PRIVATE_KEY or RELEASE_SIGNING_PRIVATE_KEY_FILE is required');
   if (!publicKey) publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString();
   return { privateKey, publicKey, keyId: keyIdForPublicKey(publicKey) };
 }

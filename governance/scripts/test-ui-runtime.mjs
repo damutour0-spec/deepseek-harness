@@ -89,7 +89,11 @@ async function main() {
   console.log('[UI 4/5] Creating browser-test lineage through real APIs...');
   const fixture = spawn(process.execPath, ['scripts/ui-fixture.mjs', reportPath], {
     cwd: governanceDir,
-    env: { ...process.env, CONTROL_PLANE: apiOrigin },
+    env: {
+      ...process.env,
+      CONTROL_PLANE: apiOrigin,
+      DATABASE_URL: `postgres://${db.user}:${db.password}@127.0.0.1:${pgPort}/${db.database}`,
+    },
     stdio: 'inherit',
   });
   const [fixtureCode] = await once(fixture, 'exit');

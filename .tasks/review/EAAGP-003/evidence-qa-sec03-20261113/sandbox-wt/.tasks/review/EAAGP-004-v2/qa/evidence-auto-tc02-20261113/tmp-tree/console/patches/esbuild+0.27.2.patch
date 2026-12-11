@@ -1,0 +1,14 @@
+diff --git a/node_modules/esbuild/lib/main.js b/node_modules/esbuild/lib/main.js
+index 65bacc8..e81a682 100644
+--- a/node_modules/esbuild/lib/main.js
++++ b/node_modules/esbuild/lib/main.js
+@@ -771,7 +771,8 @@ function createChannel(streamIn) {
+         });
+       }
+     };
+-    if ((typeof input === "string" || input instanceof Uint8Array) && input.length > 1024 * 1024) {
++    // Windows workaround: avoid the temp-file handoff race for normal application bundles.
++    if ((typeof input === "string" || input instanceof Uint8Array) && input.length > 64 * 1024 * 1024) {
+       let next = start;
+       start = () => fs3.writeFile(input, next);
+     }

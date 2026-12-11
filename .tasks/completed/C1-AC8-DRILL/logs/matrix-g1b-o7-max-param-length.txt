@@ -1,0 +1,18 @@
+# test/g1b-o7-max-param-length.test.mjs
+# exit=0 signal= duration_ms=527
+# node=v24.19.0
+# tap tests=null pass=null fail=null cancelled=null skipped=null
+(node:32652) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:44492) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32m✔ O-7：maxParamLength 超长参数 → 414，且应用层钩子/错误处理器全部不执行（无法审计） [90m(196.8747ms)[39m[39m
+[32m✔ O-7：frameworkErrors 是唯一框架层入口（本卡未采用；记录其会接管全部框架错误） [90m(2.931ms)[39m[39m
+[34mℹ tests 2[39m
+[34mℹ suites 0[39m
+[34mℹ pass 2[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 447.4996[39m

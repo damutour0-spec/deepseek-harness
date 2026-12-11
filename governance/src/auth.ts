@@ -6,6 +6,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { issueToken } from './auth-tokens.js';
+import { SINGLE_TENANT_GRANT_ROLES, SINGLE_TENANT_GRANT_CODE, lockRoleTenantSubject, activeTenantsOf } from './policy.js';
+import {
+  PLATFORM_ADMIN_ROLES, TENANT_ADMIN_ROLES, ROUTE_SECURITY,
+  auditRouteAllow, authorizeRouteOrDeny, denyRoute, routeRequestId, parseBoundedLimit,
+} from './route-security.js';
+// P1-7：Runtime Identity（机器身份）端点。注册放在认证模块内，避免修改禁止范围 `index.ts`。
+import { registerRuntimeIdentityRoutes } from './runtime-identity/routes.js';
 
 export { verifyToken } from './auth-tokens.js';
 
@@ -68,7 +75,6 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
       [hash(state), hash(nonce)],
     );
     if (!consumed.rows[0]) return reply.code(401).send({ error: 'invalid_or_reused_oauth_state' });
-    reply.header('set-cookie', `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0`);
     const at = await wecomAccessToken();
     const uiRes = await fetch(`https://qyapi.weixin.qq.com/cgi-bin/user/getuserinfo?access_token=${at}&code=${code}`);
     const ui = (await uiRes.json()) as { UserId?: string };
@@ -76,7 +82,14 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     await pool.query(`INSERT INTO users (id,name,status) VALUES ($1,$2,'active') ON CONFLICT (id) DO UPDATE SET synced_at=now()`, [ui.UserId, ui.UserId]);
     const user = await pool.query("SELECT status FROM users WHERE id=$1", [ui.UserId]);
     if (user.rows[0]?.status !== 'active') return reply.code(403).send({ error: 'user_not_active' });
-    return { token: issueToken(ui.UserId), userId: ui.UserId };
+    // 登录成功：写 HttpOnly token cookie 并回跳管理台（B 方案：cookie 会话）
+    const secure = process.env.AUTH_COOKIE_SECURE === 'true' ? '; Secure' : '';
+    reply.header('set-cookie', [
+      `${OAUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/auth/wecom/callback; Max-Age=0`,
+      `mfg_token=${issueToken(ui.UserId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600${secure}`,
+    ]);
+    const redirectTo = typeof req.query === 'object' && req.query && typeof (req.query as any).redirect === 'string' && String((req.query as any).redirect).startsWith('/') ? String((req.query as any).redirect) : '/';
+    return reply.redirect(redirectTo);
   });
 
   app.get('/auth/me', async (req, reply) => {
@@ -98,16 +111,44 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     return { items: rows.map((row: any) => ({ tenantId: row.tenant_id, isDefault: row.is_default, code: row.code, name: row.name })) };
   });
 
-  const requireTenantAdmin = (req: any, reply: any): boolean => {
+  /**
+   * 成员管理调用者校验（EAAGP-003 S0 高危补丁）：
+   *   - 仅真人身份；平台 admin 可管理任意 active 租户；
+   *   - 租户级管理角色（tenant-gateway-admin / tenant-admin）只能管理自己 active 成员资格内的目标租户
+   *     （一期 role_assignment 无 tenant 维度，因此用 user_tenants 成员资格作为目标租户边界）；
+   *   - 目标租户不在调用者成员资格内 → 403 TENANT_MEMBERSHIP_REQUIRED 并写拒绝审计；
+   *   - AUTH_DISABLED=true 跳过调用者校验（同 index.ts 注入的 dev admin），目标用户/租户校验仍生效。
+   */
+  const requireTenantAdmin = async (req: any, reply: any, targetUserId: string, targetTenantId: string): Promise<boolean> => {
     if (process.env.AUTH_DISABLED === 'true') return true;
     const identity = req.auth;
     if (!identity?.userId) { reply.code(401).send({ error: 'unauthorized' }); return false; }
-    if (!(identity.roles ?? []).includes('admin')) { reply.code(403).send({ error: 'tenant_admin_required' }); return false; }
+    const roles: string[] = (Array.isArray(identity.roles) ? identity.roles : []).map((role: unknown) => String(role).trim().toLowerCase());
+    const platformAdmin = roles.some((role) => PLATFORM_ADMIN_ROLES.includes(role));
+    const tenantAdmin = roles.some((role) => TENANT_ADMIN_ROLES.includes(role));
+    // 保持既有错误形状（tenant-admin-auth.test.mjs 依赖 error === 'tenant_admin_required'）。
+    if (!platformAdmin && !tenantAdmin) { reply.code(403).send({ error: 'tenant_admin_required' }); return false; }
+    if (platformAdmin) return true;
+    const tenantIds: string[] = Array.isArray(identity.tenantIds) ? identity.tenantIds.filter((id: unknown): id is string => typeof id === 'string' && Boolean(id)) : [];
+    if (!targetTenantId || !tenantIds.includes(targetTenantId)) {
+      const requestId = routeRequestId(req);
+      await pool.query(
+        'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
+        [
+          String(identity.userId ?? 'anonymous'),
+          `user_tenants:${targetUserId}:${targetTenantId}`,
+          'sec.membership.manage',
+          JSON.stringify({ requestId, reason: 'TENANT_MEMBERSHIP_REQUIRED', dataScope: { targetUserId, targetTenantId, callerTenantIds: tenantIds } }),
+          false,
+        ],
+      ).catch(() => {});
+      return reply.code(403).send({ error: { code: 'TENANT_MEMBERSHIP_REQUIRED', message: 'the caller is not an active member of the target tenant', requestId } });
+    }
     return true;
   };
   app.put('/auth/users/:userId/tenants/:tenantId', async (req, reply) => {
-    if (!requireTenantAdmin(req, reply)) return;
     const { userId, tenantId } = req.params as any;
+    if (!(await requireTenantAdmin(req, reply, userId, tenantId))) return;
     const isDefault = (req.body as any)?.isDefault === true;
     const target = await pool.query(`SELECT
       (SELECT status FROM users WHERE id=$1) AS user_status,
@@ -117,6 +158,34 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // TC-SEC-06 / SEC-05 方案 C 成员侧：持租户级管理角色的用户加入后若有 2 个及以上 active 租户，fail-closed 拒绝。
+      // 与 policy.ts POST /roles/assign 对同一 userId 取 pg_advisory_xact_lock，锁内读取角色和成员资格。
+      await lockRoleTenantSubject(client, userId);
+      // EAAGP-003 S1：role_assignment 已租户化。先按租户收窄「持有租户级管理角色」的判定范围：
+      //   - 目标租户（本次要加入的）；
+      //   - 调用方仍为成员的租户（tenant_id IN user_tenants，覆盖回填后的历史行）；
+      //   - global quarantine 与未回填（NULL）行（fail-closed：仍计为持有）。
+      // 不能只按目标租户过滤，否则「在 t1 持 tenant-admin、再加入 t2」的跨租户跨度会漏检。
+      const held = await client.query(
+        `SELECT role FROM role_assignment WHERE user_id=$1 AND lower(btrim(role)) = ANY($2)
+           AND (tenant_id IS NULL OR tenant_id = $3 OR tenant_id = 'global'
+                OR tenant_id IN (SELECT tenant_id FROM user_tenants WHERE user_id=$1))`,
+        [userId, SINGLE_TENANT_GRANT_ROLES, tenantId],
+      );
+      if (held.rows.length) {
+        const after = new Set([...(await activeTenantsOf(client, userId)), tenantId]);
+        if (after.size >= 2) {
+          await client.query('ROLLBACK').catch(() => {});
+          const auth = (req as any).auth ?? {};
+          const requestId = String((req as any).id ?? 'auth');
+          await pool.query('INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)', [
+            String(auth.userId ?? 'anonymous'), `user_tenants:${userId}:${tenantId}`, 'sec.membership.manage',
+            JSON.stringify({ requestId, reason: SINGLE_TENANT_GRANT_CODE, dataScope: { targetUserId: userId, tenantId, heldRoles: held.rows.map((r: any) => r.role), activeTenantCountAfter: after.size } }),
+            false,
+          ]).catch(() => {});
+          return reply.code(403).send({ error: { code: SINGLE_TENANT_GRANT_CODE, message: `user holds a tenant-level admin role and would belong to ${after.size} active tenants; phase-1 rule (SEC-05 option C)`, requestId } });
+        }
+      }
       if (isDefault) await client.query('UPDATE user_tenants SET is_default=false WHERE user_id=$1', [userId]);
       const { rows } = await client.query(`INSERT INTO user_tenants (user_id,tenant_id,is_default) VALUES ($1,$2,$3)
         ON CONFLICT (user_id,tenant_id) DO UPDATE SET is_default=EXCLUDED.is_default RETURNING *`, [userId, tenantId, isDefault]);
@@ -128,8 +197,8 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
     } finally { client.release(); }
   });
   app.delete('/auth/users/:userId/tenants/:tenantId', async (req, reply) => {
-    if (!requireTenantAdmin(req, reply)) return;
     const { userId, tenantId } = req.params as any;
+    if (!(await requireTenantAdmin(req, reply, userId, tenantId))) return;
     const { rows } = await pool.query('DELETE FROM user_tenants WHERE user_id=$1 AND tenant_id=$2 RETURNING *', [userId, tenantId]);
     if (!rows[0]) return reply.code(404).send({ error: 'tenant_membership_not_found' });
     return { userId, tenantId, revoked: true };
@@ -155,10 +224,26 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
   }
 
   // 组织同步：全量（无参数）或增量（userids 数组，来自企业微信变更回调）
-  app.post('/auth/sync', async (req) => {
-    const b = (req.body ?? {}) as any;
-    const userids = Array.isArray(b.userids) ? (b.userids as string[]) : undefined;
+  // EAAGP-003 S0 高危补丁：仅平台管理员可触发；允许/拒绝都写 authz_log（sec.identity.sync）；
+  // allow 审计写失败 → 503 AUTHORIZATION_UNAVAILABLE，且不启动同步（fail-closed）。
+  app.post('/auth/sync', async (req, reply) => {
+    if (!(await authorizeRouteOrDeny(pool, ROUTE_SECURITY.authSync, req, reply))) return;
+    const rawBody = req.body;
+    if (rawBody !== undefined && rawBody !== null && (typeof rawBody !== 'object' || Array.isArray(rawBody))) {
+      return denyRoute(pool, ROUTE_SECURITY.authSync, req, reply, { status: 400, code: 'AUTH_SYNC_INVALID', message: 'request body must be a JSON object' });
+    }
+    const b = (rawBody ?? {}) as any;
+    if (b.userids !== undefined && (!Array.isArray(b.userids) || b.userids.some((uid: unknown) => typeof uid !== 'string' || !uid.trim()))) {
+      return denyRoute(pool, ROUTE_SECURITY.authSync, req, reply, { status: 400, code: 'AUTH_SYNC_INVALID', message: 'userids must be an array of non-empty strings' });
+    }
+    const userids = Array.isArray(b.userids) ? (b.userids as string[]).map((uid) => uid.trim()) : undefined;
     const mode = userids ? 'incremental' : 'full';
+    const audited = await auditRouteAllow(pool, ROUTE_SECURITY.authSync, req, {
+      reason: 'PLATFORM_ADMIN', resource: 'org_sync_run:*', dataScope: { mode, requestedUserCount: userids?.length ?? null },
+    });
+    if (!audited) {
+      return reply.code(503).send({ error: { code: 'AUTHORIZATION_UNAVAILABLE', message: 'audit persistence unavailable; identity sync not started', requestId: routeRequestId(req) } });
+    }
     const run = await pool.query('INSERT INTO org_sync_run (mode) VALUES ($1) RETURNING id', [mode]);
     const runId = run.rows[0].id;
     let departments = 0;
@@ -220,17 +305,56 @@ export function registerAuth(app: FastifyInstance, pool: Pool) {
   });
 
   // 单用户吊销（配合企业微信「成员删除」回调，实现即时吊销）
+  // EAAGP-003 S0 高危补丁：仅平台管理员；目标用户必须存在且为 active（404 RESOURCE_NOT_FOUND）；
+  // allow/deny 都写 authz_log；allow 审计失败 → 503 且不执行吊销（fail-closed）。
   app.post('/auth/revoke', async (req, reply) => {
-    const b = req.body as any;
-    if (!b.userId) return reply.code(400).send({ error: 'userId_required' });
-    await pool.query("UPDATE users SET status='left' WHERE id=$1", [b.userId]);
-    await pool.query('DELETE FROM role_assignment WHERE user_id=$1', [b.userId]);
-    return { userId: b.userId, revoked: true };
+    if (!(await authorizeRouteOrDeny(pool, ROUTE_SECURITY.authRevoke, req, reply))) return;
+    const rawBody = req.body;
+    if (rawBody !== undefined && rawBody !== null && (typeof rawBody !== 'object' || Array.isArray(rawBody))) {
+      return denyRoute(pool, ROUTE_SECURITY.authRevoke, req, reply, { status: 400, code: 'AUTH_REVOKE_INVALID', message: 'request body must be a JSON object' });
+    }
+    const b = (rawBody ?? {}) as any;
+    const userId = typeof b.userId === 'string' ? b.userId.trim() : '';
+    if (!userId) {
+      return denyRoute(pool, ROUTE_SECURITY.authRevoke, req, reply, { status: 400, code: 'AUTH_REVOKE_INVALID', message: 'userId is required' });
+    }
+    const target = await pool.query('SELECT status FROM users WHERE id=$1', [userId]);
+    if (target.rows[0]?.status !== 'active') {
+      return denyRoute(pool, ROUTE_SECURITY.authRevoke, req, reply,
+        { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'target user is not an active identity' },
+        { targetUserId: userId, resource: `user:${userId}`, dataScope: { targetUserId: userId } });
+    }
+    const audited = await auditRouteAllow(pool, ROUTE_SECURITY.authRevoke, req, {
+      reason: 'PLATFORM_ADMIN', resource: `user:${userId}`, dataScope: { targetUserId: userId },
+    });
+    if (!audited) {
+      return reply.code(503).send({ error: { code: 'AUTHORIZATION_UNAVAILABLE', message: 'audit persistence unavailable; revoke not executed', requestId: routeRequestId(req) } });
+    }
+    await pool.query("UPDATE users SET status='left' WHERE id=$1", [userId]);
+    await pool.query('DELETE FROM role_assignment WHERE user_id=$1', [userId]);
+    return { userId, revoked: true };
   });
 
   // 同步批次记录
-  app.get('/auth/sync-runs', async () => {
-    const { rows } = await pool.query('SELECT * FROM org_sync_run ORDER BY id DESC LIMIT 50');
+  // EAAGP-003 S0 高危补丁：仅平台管理员；limit 显式校验（默认 50，上限 500）。
+  app.get('/auth/sync-runs', async (req, reply) => {
+    if (!(await authorizeRouteOrDeny(pool, ROUTE_SECURITY.syncRuns, req, reply))) return;
+    const { limit } = (req.query ?? {}) as { limit?: unknown };
+    const parsedLimit = parseBoundedLimit(limit, { defaultValue: 50, max: 500 });
+    if (parsedLimit === null) {
+      return denyRoute(pool, ROUTE_SECURITY.syncRuns, req, reply, { status: 400, code: 'SYNC_RUNS_QUERY_INVALID', message: 'limit must be an integer between 1 and 500' });
+    }
+    const { rows } = await pool.query('SELECT * FROM org_sync_run ORDER BY id DESC LIMIT $1', [parsedLimit]);
     return rows;
   });
+
+  /**
+   * P1-7 Runtime Identity（RIT）端点：POST /api/v1/runtime/identity/token、
+   * GET /api/v1/runtime/identity/keys、POST /api/v1/runtime/identity/revoke。
+   *
+   * 为什么在这里注册（不是 index.ts）：本卡硬约束禁止修改 `index.ts`，但 RIT 是生产
+   * 必须可达的认证端点；认证模块同时承担 human SSO 与 machine identity，语义一致。
+   * 三个端点各自做主体校验（节点 mTLS / 服务身份 / 管理员）与审计，不复用 human JWT 会话。
+   */
+  registerRuntimeIdentityRoutes(app, pool);
 }

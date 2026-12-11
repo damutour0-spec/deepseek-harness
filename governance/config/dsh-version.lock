@@ -1,0 +1,7 @@
+{
+  "lockedVersion": "0.2.2-rc.1",
+  "upgradePolicy": "EXACT_LOCK",
+  "regressionRequired": true,
+  "note": "权威来源：本文件（SEC/GW 2026-11-13 协同）。Human 2026-11-13 批准方案 A：锁 0.2.2-rc.1（四项实测 T-1~T-4 均在该版本通过）。生效条件：SEC 安全基线（TC-SEC-01 禁用触发器/升级断言）在 0.2.2-rc.1 通过。变更记录：2026-11-13 由 0.2.1-rc.3 → 0.2.2-rc.1。",
+  "updatedAt": "2026-11-13"
+}

@@ -1,0 +1,67 @@
+SHA_BEFORE=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+ Image c1v3lab-governance:latest Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 636B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 451B done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/node:22-slim
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [1/7] FROM docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+#5 resolve docker.io/library/node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da 0.0s done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 699B done
+#6 DONE 0.0s
+
+#7 [3/7] COPY package.json /app/package.json
+#7 CACHED
+
+#8 [5/7] COPY server.js /app/server.js
+#8 CACHED
+
+#9 [2/7] WORKDIR /app
+#9 CACHED
+
+#10 [4/7] COPY marker.txt /app/marker.txt
+#10 CACHED
+
+#11 [6/7] COPY src /app/src
+#11 CACHED
+
+#12 [7/7] RUN mkdir -p /app/dist/runtime-identity  && cp /app/src/runtime-identity/audience-registry.ts /app/dist/runtime-identity/audience-registry.js  && test -s /app/dist/runtime-identity/audience-registry.js
+#12 CACHED
+
+#13 exporting to image
+#13 exporting layers done
+#13 exporting manifest sha256:39b4ef793416651fb3ba946bd6c9f6935ff2d5a36a3a99d8ba67a240e2be919d done
+#13 exporting config sha256:4b9e674c794a4f50ec6b41ddf93eb8ab023ee568ed1400831adc1bdfc75de4fb done
+#13 exporting attestation manifest sha256:1623e73579029b19318820e1f1e6b270df51c0c4173ab75a84955018a4e0f009 0.0s done
+#13 exporting manifest list sha256:6521c6e4b45be9288dd728009fedbad85fd80857b6376974457b6c037d4fa009
+#13 exporting manifest list sha256:6521c6e4b45be9288dd728009fedbad85fd80857b6376974457b6c037d4fa009 0.0s done
+#13 naming to docker.io/library/c1v3lab-governance:latest done
+#13 unpacking to docker.io/library/c1v3lab-governance:latest done
+#13 DONE 0.1s
+
+#14 resolving provenance for metadata file
+#14 DONE 0.0s
+ Image c1v3lab-governance:latest Built 
+ Container c1v3lab-governance-1 Recreate 
+ Container c1v3lab-governance-1 Recreated 
+ Container c1v3lab-governance-1 Starting 
+ Container c1v3lab-governance-1 Started 
+IMAGE_AFTER_REBUILD=sha256:6521c6e4b45be9288dd728009fedbad85fd80857b6376974457b6c037d4fa009
+MARKER_IN_CONTAINER=pre-deploy-92f05d7
+JS_IN_CONTAINER=export const marker = "pre-deploy-92f05d7";
+ROLLBACK_TAG_ID=sha256:56eaf9dcbece9799d8ba7cc5b575858994b67b4956e506eed556f9e9b36213d6
+SHA_AFTER=9b9eac68ac58becf44f49a4fbf9dcc704f120865a967e41c081dc048184551d6
+RC=0

@@ -1,0 +1,55 @@
+1:========== SEC-05 FILE ATTRS ==========
+2:sec-03-reconcile-2026-11-13.md.bak-20261113-sec05: SHA256=A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C Size=23447 BOM=False Style=LF CRLF=0 LF=247 CR=0 InvalidUTF8=False Lines=247
+3:sec-03-reconcile-2026-11-13.md: SHA256=BFA1323B384FA46128CC4F26896001BE3E37D246882ED3F5E6DD0BA0B1EE1588 Size=25854 BOM=False Style=LF CRLF=0 LF=268 CR=0 InvalidUTF8=False Lines=268
+4:permission-matrix.md.bak-20261113-sec05: SHA256=D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D Size=51188 BOM=False Style=LF CRLF=0 LF=341 CR=0 InvalidUTF8=False Lines=341
+5:permission-matrix.md: SHA256=CA90EB121F9CEF8A58BACC33829C93775EA0E11204A57E9491745771715C7809 Size=52186 BOM=False Style=LF CRLF=0 LF=348 CR=0 InvalidUTF8=False Lines=348
+6:
+7:========== SEC-05 NUMSTAT / PREFIX ==========
+8:NUMSTAT reconcile bak-sec05 -> current: 21	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-sec05" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md"
+9:
+10:===== PREFIX CHECK: reconcile bak-sec05 -> current =====
+11:  older size=23447 sha=A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C
+12:  newer size=25854 sha=BFA1323B384FA46128CC4F26896001BE3E37D246882ED3F5E6DD0BA0B1EE1588
+13:  RESULT: STRICT APPEND
+14:  suffix bytes=2407
+15:  added 21 lines L248-L268
+16:    +L248 [LF] 
+17:    +L249 [LF] ## 11. Manager 裁定（2026-11-13 17:37）
+18:    +L250 [LF] 
+19:    +L251 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。本节是 TC-D3-SEC-05 卡（§7.1、§10.2、§10.3）的 Manager 定案，属实施口径。
+20:    +L252 [LF] 
+21:    +L253 [LF] 1. **角色定名（定案）**：正式角色名为 `tenant-gateway-admin`；`tenant-admin`（`governance/src/gateway.ts:82` 占位）记为旧名（alias）。逻辑角色 `tenant_admin`（`./permission-matrix.md:220`）的范围不扩大，不包括网关规则。§10.1 的「SEC 建议」据此定案；`./permission-matrix.md` 末尾已追加定案注，原行未改。
+22:    +L254 [LF] 2. **`role_assignment`（定案，对应 §10.3）**：
+23:    +L255 [LF]    - 一期按方案 **C**：持有租户级管理角色的用户只能属于一个租户。授予时（`governance/src/policy.ts:26` 写入 `role_assignment`）校验 `user_tenants` 只有 1 条；使用时（如 `gateway.ts` 的规则写入判定）若 `tenantIds.length !== 1`，fail-closed 拒绝。
+24:    +L256 [LF]    - 二期按方案 **A**：`role_assignment` 增加 `tenant_id`。
+25:    +L257 [LF]    - 方案 B 不采用。
+26:    +L258 [LF] 3. **权限点映射接入（定案，SEC 实现项，列入本卡）**：
+27:    +L259 [LF]    - 归属 SEC，作为 TC-D3-SEC-05 的实现项。
+28:    +L260 [LF]    - 范围：生产认证钩子 `governance/src/index.ts:96-101`，以及 `AUTH_DISABLED`（`:69`）、服务 mTLS、节点证书分支，都要填 `auth.permissions`（由角色→权限点映射表经注册表 canonical/aliases 解析生成）。
+29:    +L261 [LF]    - 接入完成前的统一口径：**当前只按角色生效**。任何文档都不对外宣称「可以按权限点单独授予」。
+30:    +L262 [LF]    - 已核对到的不符合口径的表述：
+31:    +L263 [LF]      - `./permission-matrix.md:279`（SEC-01 F1 小节）写「也可以通过 `auth.permissions` 显式授予」。已在该文件末尾追加更正注，原行未改。
+32:    +L264 [LF]      - QA 报告 `../EAAGP-004-v2/qa/sec-f1-f3-resource-revocation-reverify-2026-11-13.md:110`（L3）写「显式权限点的路径已经可用」。这是 QA 的文档，SEC 未改，提请 QA／Manager 处理。
+33:    +L265 [LF] 4. **注册表（定案）**：
+34:    +L266 [LF]    - 认可 `sec.securityincident.create`（R2，`./action-registry.json:117`）及别名 `sec.security_incident.create`。
+35:    +L267 [LF]    - 认可一期不写 `retirements`（替代关系见 §8）。
+36:    +L268 [LF]    - **冻结前置项（本卡待办）**：注册表改为 `frozen` 之前，给已有条目补齐 `owner`。本轮只登记，不改 `./action-registry.json`。
+37:NUMSTAT perm-matrix bak-sec05 -> current: 7	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md.bak-20261113-sec05" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\permission-matrix.md"
+38:
+39:===== PREFIX CHECK: perm-matrix bak-sec05 -> current =====
+40:  older size=51188 sha=D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D
+41:  newer size=52186 sha=CA90EB121F9CEF8A58BACC33829C93775EA0E11204A57E9491745771715C7809
+42:  RESULT: STRICT APPEND
+43:  suffix bytes=998
+44:  added 7 lines L342-L348
+45:    +L342 [LF] 
+46:    +L343 [LF] ### 5. Manager 定案与口径更正（2026-11-13 17:37）
+47:    +L344 [LF] 
+48:    +L345 [LF] > 只追加，不改上文。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8）。详见 [SEC-03 对账结果](./sec-03-reconcile-2026-11-13.md) §11。
+49:    +L346 [LF] 
+50:    +L347 [LF] - **角色定案**：第 333 行「SEC 建议，待 Manager 确认」已由 Manager 定案。正式角色名为 `tenant-gateway-admin`，`tenant-admin` 记为旧名（alias）；`tenant_admin`（第 220 行）的范围不扩大。
+51:    +L348 [LF] - **更正第 279 行**：第 279 行「也可以通过 `auth.permissions` 显式授予」与生产链路不符。生产认证钩子 `governance/src/index.ts:96-101`，以及 `AUTH_DISABLED`、服务 mTLS、节点证书分支，都不填 `auth.permissions`，所以这三个权限点**当前只按角色生效**，不能按权限点单独授予。权限点映射接入归 SEC，是 TC-D3-SEC-05 的实现项；接入完成前，本文件各处一律按「当前只按角色生效」理解（第 341 行「生效前提」同此口径）。
+52:
+53:bak-sec05 reconcile equals prior current A14B8919...1A0C? A14B8919E2A5587C06A0214D332A48AF678C4DE767D7A45E6B47E1B48E0E1A0C
+54:bak-sec05 perm-matrix equals prior current D8B0C118...661D? D8B0C1181C1A2058D0D362576A9FFCBE6BC783319F236D9725A2F51B6F29661D
+55:

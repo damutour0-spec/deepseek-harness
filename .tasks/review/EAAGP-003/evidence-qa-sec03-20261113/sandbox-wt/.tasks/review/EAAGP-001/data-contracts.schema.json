@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eaagp.local/design/EAAGP-001/data-contracts.schema.json",
+  "title": "EAAGP-001 proposed design data contracts",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "assetVersion",
+    "shareGrant",
+    "variant",
+    "candidate",
+    "impactAnalysis",
+    "dependencyClosure",
+    "assetAuditEvent"
+  ],
+  "properties": {
+    "assetVersion": {"$ref": "#/$defs/assetVersion"},
+    "shareGrant": {"$ref": "#/$defs/shareGrant"},
+    "variant": {"$ref": "#/$defs/variant"},
+    "candidate": {"$ref": "#/$defs/candidate"},
+    "impactAnalysis": {"$ref": "#/$defs/impactAnalysis"},
+    "dependencyClosure": {"$ref": "#/$defs/dependencyClosure"},
+    "assetAuditEvent": {"$ref": "#/$defs/assetAuditEvent"}
+  },
+  "$defs": {
+    "assetVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","assetId","tenantId","version","revision","lifecycleStatus","contentDigest","frozenContent"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^av_"},
+        "assetId": {"type": "string", "pattern": "^asset_"},
+        "tenantId": {"type": "string", "pattern": "^tenant_"},
+        "version": {"type": "integer", "minimum": 1},
+        "revision": {"type": "integer", "minimum": 1},
+        "canonicalKind": {"type": "string", "enum": ["skill","prompt","tool","schema","ontology","context"]},
+        "lifecycleStatus": {"enum": ["ACTIVE","DEPRECATED"]},
+        "contentDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "deprecatedAt": {"type": ["string","null"], "format": "date-time"},
+        "replacedByVersionId": {"type": ["string","null"]},
+        "frozenContent": {"type": "object"}
+      }
+    },
+    "shareGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","versionId","ownerTenantId","granteeTenantId","actions","expiresAt","revokedAt"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^grant_"},
+        "versionId": {"type": "string", "pattern": "^av_"},
+        "ownerTenantId": {"type": "string", "pattern": "^tenant_"},
+        "granteeTenantId": {"type": "string", "pattern": "^tenant_"},
+        "actions": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["ast.version.read","ast.content.read"]}
+        },
+        "expiresAt": {"type": "string", "format": "date-time"},
+        "revokedAt": {"type": ["string","null"], "format": "date-time"},
+        "revokedBy": {"type": ["string","null"]},
+        "revision": {"type": "integer", "minimum": 1}
+      }
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","assetId","parentVersionId","revision","parentDigest","overlay","mergeRules","materializerVersion"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^var_"},
+        "assetId": {"type": "string", "pattern": "^asset_"},
+        "parentVersionId": {"type": "string", "pattern": "^av_"},
+        "kind": {"type": "string", "enum": ["skill","prompt"]},
+        "revision": {"type": "integer", "minimum": 1},
+        "parentDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "overlay": {"type": "object"},
+        "mergeRules": {"type": "object"},
+        "materializerVersion": {"type": "string"}
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","tenantId","sourceTaskRunId","sourceDigest","revision","status","gates"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^cand_"},
+        "tenantId": {"type": "string", "pattern": "^tenant_"},
+        "sourceTaskRunId": {"type": "string"},
+        "sourceDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "revision": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["COLLECTED","SANITIZATION_PENDING","GENERALIZATION_PENDING","REVIEW_PENDING","REGRESSION_PENDING","APPROVED","HANDED_OFF","REJECTED","BLOCKED","EXPIRED"]},
+        "gates": {
+          "type": "object",
+          "required": ["sanitized","generalized","reviewed","regressed","sourceAuthorized"],
+          "properties": {
+            "sanitized": {"type": "boolean"},
+            "generalized": {"type": "boolean"},
+            "reviewed": {"type": "boolean"},
+            "regressed": {"type": "boolean"},
+            "sourceAuthorized": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "impactAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analysisId","rootVersionId","snapshotAt","dependencySnapshotDigest","partial","truncated","safeToProceed"],
+      "properties": {
+        "analysisId": {"type": "string", "pattern": "^impact_"},
+        "rootVersionId": {"type": "string", "pattern": "^av_"},
+        "snapshotAt": {"type": "string", "format": "date-time"},
+        "dependencySnapshotDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "partial": {"type": "boolean"},
+        "truncated": {"type": "boolean"},
+        "safeToProceed": {"type": "boolean"},
+        "algorithmVersion": {"type": "string"}
+      }
+    },
+    "dependencyClosure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ownerVersionId","closureSnapshotId","closureSchemaVersion","resolvedAt","dependencyDigest","closureDigest","knowledgeSnapshots","compatibilityResults","aclDecisions","nodes","edges","algorithmVersion","partial","truncated"],
+      "properties": {
+        "ownerVersionId": {"type": "string", "pattern": "^av_"},
+        "closureSnapshotId": {"type": "string", "pattern": "^dcs_"},
+        "closureSchemaVersion": {"type": "string", "const": "closure-v1"},
+        "resolvedAt": {"type": "string", "format": "date-time"},
+        "dependencyDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "closureDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "knowledgeSnapshots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["snapshotId","contentDigest","aclDigest"],
+            "additionalProperties": false,
+            "properties": {
+              "snapshotId": {"type": "string"},
+              "contentDigest": {"type": "string"},
+              "aclDigest": {"type": "string"}
+            }
+          }
+        },
+        "compatibilityResults": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["subjectVersionId","validationId","result","validatorVersion"],
+            "additionalProperties": false,
+            "properties": {
+              "subjectVersionId": {"type": "string"},
+              "validationId": {"type": "string"},
+              "result": {"enum": ["compatible","incompatible","unknown"]},
+              "validatorVersion": {"type": "string"}
+            }
+          }
+        },
+        "aclDecisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["versionId","action","effect","reasonCode","decisionId"],
+            "additionalProperties": false,
+            "properties": {
+              "versionId": {"type": "string"},
+              "action": {"type": "string", "pattern": "^ast\\.[a-z0-9]+\\.[a-z0-9]+$"},
+              "effect": {"enum": ["PERMIT","DENY"]},
+              "reasonCode": {"type": "string"},
+              "decisionId": {"type": "string"}
+            }
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["versionId","contentDigest","canonicalKind","lifecycleStatus","ownerTenantId"],
+            "properties": {
+              "versionId": {"type": "string"},
+              "contentDigest": {"type": "string"},
+              "canonicalKind": {"type": "string"},
+              "lifecycleStatus": {"type": "string"},
+              "ownerTenantId": {"type": "string"}
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["sourceVersionId","targetVersionId","relationType"],
+            "properties": {
+              "sourceVersionId": {"type": "string"},
+              "targetVersionId": {"type": "string"},
+              "relationType": {"enum": ["hard","weak","derived"]}
+            }
+          }
+        },
+        "algorithmVersion": {"type": "string"},
+        "partial": {"type": "boolean"},
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "assetAuditEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","principalKind","principalSubjectId","selectedTenantId","action","objectType","objectId","effect","decisionId","requestId","createdAt"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^audit_"},
+        "principalKind": {"enum": ["human","node","service","runtime"]},
+        "principalSubjectId": {"type": "string"},
+        "principalTenantIdsDigest": {"type": ["string","null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+        "selectedTenantId": {"type": "string", "pattern": "^tenant_"},
+        "action": {"type": "string", "pattern": "^ast\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "objectType": {"type": "string"},
+        "objectId": {"type": "string"},
+        "versionId": {"type": ["string","null"]},
+        "contentDigest": {"type": ["string","null"]},
+        "effect": {"enum": ["PERMIT","DENY"]},
+        "reasonCode": {"type": "string"},
+        "decisionId": {"type": "string"},
+        "policyVersion": {"type": "string"},
+        "policyDigest": {"type": ["string","null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+        "requestId": {"type": "string"},
+        "revision": {"type": "integer"},
+        "metadataDigest": {"type": ["string","null"]},
+        "createdAt": {"type": "string", "format": "date-time"}
+      }
+    }
+  }
+}

@@ -11,8 +11,22 @@ export type TestRun = { id: string; draft_revision: number; dataset_version: str
 export type StudioData = { draft: StudioDraft; validations: ValidationRun[]; tests: TestRun[]; reviews: Array<{ review_key: string; decision: string; decided_by: string; decided_at: string }>; documents: any[]; snapshots: any[] }
 type Page<T> = { items: T[]; nextCursor: string | null }
 
+/** C2：从资产 id 末段推导合法 DSH runtimeToolName；无法推导时回退 read，避免带入 01、空段或大小写非法默认值。 */
+export function deriveRuntimeToolName(assetId: string): string {
+  const last = String(assetId ?? '').split('.').pop() ?? ''
+  const normalized = last
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-')
+    .replace(/^[^a-z]+/, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+  return /^[a-z][a-z0-9_-]{0,62}$/.test(normalized) ? normalized : 'read'
+}
+
 export function useStudio(kind: string, initialContent: (assetId: string) => any, onNotify: (message: string) => void) {
-  const catalog = useFetch<Page<StudioAsset>>('/api/v1/assets?limit=100')
+  // 治理目录按 id 做 keyset 分页。工作室必须让服务端按 kind 过滤，
+  // 否则资产总数超过一页后，新建资产会从浏览器列表里"消失"（刷新后无法再选中）。
+  const catalog = useFetch<Page<StudioAsset>>(`/api/v1/assets?limit=100&kind=${encodeURIComponent(kind)}`)
   const assets = useMemo(() => (catalog.data?.items ?? []).filter((item) => item.kind.toLowerCase() === kind.toLowerCase()), [catalog.data, kind])
   const [assetId, setAssetId] = useState<string | null>(null)
   const activeAsset = assets.find((item) => item.id === assetId) ?? assets[0] ?? null

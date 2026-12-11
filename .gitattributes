@@ -1,0 +1,28 @@
+# 测试夹具按 LF 版本化/检出。
+# 背景（QA P0 F-04a / C5-1）：governance/test/ontology-validator.test.mjs 用含 "\n" 的
+# 字符串对夹具做文本变异（mutate），Windows 上 core.autocrlf=true 检出为 CRLF 时模块级
+# `mutation did not apply` 断言会直接失败；本规则保证任何机器/clone 都得到 LF 夹具。
+governance/test/fixtures/ontology/*.yaml text eol=lf
+
+# 部署/冒烟脚本是 bash（在 Linux 上以 #!/bin/bash 执行）；CRLF 会破坏 shebang 与
+# 命令解析。固定 LF，避免 core.autocrlf=true 的检出把脚本变成不可执行。
+deploy/*.sh text eol=lf
+
+# policy/校验 SQL 固定 LF：Windows 上 core.autocrlf=true 会检出 CRLF，导致
+# psql 执行与「按字节复算 sha256 / 行数差集」在窗口内口径失真。生产 window 以
+# `deploy/*.sql` 的 LF 版本为准（C-7/B-1 只读复核亦按此字节比对）。
+deploy/*.sql text eol=lf
+
+# mTLS 私钥驻留处置证据（2026-12-09）：按字节保存，确保 SHA256SUMS 在任何
+# 机器/clone（含 core.autocrlf=true 的 Windows）上都能逐文件复算一致。
+docs/ops/evidence/mtls-key-custody-20261209/** -text
+
+# C1-IMAGE v3 清单按 git blob 的 LF 字节校验。只钉 .tasks 下的 bash、
+# 这份清单、四份 v3 文档和本次故障注入日志。其余文件保持原样。
+.tasks/**/*.sh text eol=lf
+.tasks/in-progress/C1-IMAGE/sha256-manifest-v3.txt text eol=lf
+.tasks/in-progress/C1-IMAGE/deploy-package-v3.md text eol=lf
+.tasks/in-progress/C1-IMAGE/v2-v3-diff.md text eol=lf
+.tasks/in-progress/C1-IMAGE/failure-injection-test-report.md text eol=lf
+.tasks/in-progress/C1-IMAGE/build-evidence.md text eol=lf
+.tasks/in-progress/C1-IMAGE/logs/v3-failure-injection/** text eol=lf

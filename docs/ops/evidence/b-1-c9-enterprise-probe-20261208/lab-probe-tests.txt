@@ -1,0 +1,136 @@
+DATE_UTC=2026-12-08T06:25:00Z
+NODE=v24.19.0  NODE_OLD=v16.13.1  PROBE_SHA256=2ff406f46ac762f5d3d5b018ba4c5bca2b04e04dd11f66051ffde1a6bd273098
+LAB_CERT_DIR=.runtime/b-1-lab-drill-20261209/certs (B-1 LAB test CA fixture; NOT enterprise CA)
+
+=== T1 env vars -> 200 ===
+--- node b-1-enterprise-ca-probe.mjs --url https://127.0.0.1:19443/healthz --json ---
+PROBE_URL=https://127.0.0.1:19443/healthz
+PROBE_METHOD=GET
+PROBE_HTTP_STATUS=200
+PROBE_TLS_PROTOCOL=TLSv1.3
+PROBE_TLS_CIPHER=TLS_AES_256_GCM_SHA384
+PROBE_PEER_SUBJECT=127.0.0.1
+PROBE_PEER_ISSUER=EAAGP B-1 LAB Test CA
+PROBE_PEER_VALID_TO=Jan  7 05:49:22 2027 GMT
+PROBE_CLIENT_CERT_AUTHORIZED=true
+PROBE_CLIENT_CERT_SENT=true
+PROBE_HTTP_CONTENT_TYPE=application/json
+PROBE_ELAPSED_MS=16
+PROBE_ERROR_CODE=NONE
+PROBE_RESULT=PASS
+PROBE_BODY={"status":"ok","lab":true}
+PROBE_JSON={"PROBE_URL":"https://127.0.0.1:19443/healthz","PROBE_METHOD":"GET","PROBE_HTTP_STATUS":200,"PROBE_TLS_PROTOCOL":"TLSv1.3","PROBE_TLS_CIPHER":"TLS_AES_256_GCM_SHA384","PROBE_PEER_SUBJECT":"127.0.0.1","PROBE_PEER_ISSUER":"EAAGP B-1 LAB Test CA","PROBE_PEER_VALID_TO":"Jan  7 05:49:22 2027 GMT","PROBE_CLIENT_CERT_AUTHORIZED":true,"PROBE_CLIENT_CERT_SENT":true,"PROBE_HTTP_CONTENT_TYPE":"application/json","PROBE_ELAPSED_MS":16,"PROBE_ERROR_CODE":"NONE","PROBE_RESULT":"PASS","PROBE_BODY":"{\"status\":\"ok\",\"lab\":true}","ts":"2026-12-08T06:25:01.225Z"}
+EXIT=0
+
+=== T2 flags (localhost SAN) -> 200 ===
+--- node probe --cert/--key/--ca --url https://localhost:19443/healthz ---
+PROBE_URL=https://localhost:19443/healthz
+PROBE_METHOD=GET
+PROBE_HTTP_STATUS=200
+PROBE_TLS_PROTOCOL=TLSv1.3
+PROBE_TLS_CIPHER=TLS_AES_256_GCM_SHA384
+PROBE_PEER_SUBJECT=127.0.0.1
+PROBE_PEER_ISSUER=EAAGP B-1 LAB Test CA
+PROBE_PEER_VALID_TO=Jan  7 05:49:22 2027 GMT
+PROBE_CLIENT_CERT_AUTHORIZED=true
+PROBE_CLIENT_CERT_SENT=true
+PROBE_HTTP_CONTENT_TYPE=application/json
+PROBE_ELAPSED_MS=23
+PROBE_ERROR_CODE=NONE
+PROBE_RESULT=PASS
+PROBE_BODY={"status":"ok","lab":true}
+EXIT=0
+
+=== T3 wrong CA -> exit 2 ===
+--- node probe --ca server.crt (wrong) ---
+PROBE_URL=https://127.0.0.1:19443/healthz
+PROBE_METHOD=GET
+PROBE_HTTP_STATUS=none
+PROBE_TLS_PROTOCOL=none
+PROBE_TLS_CIPHER=none
+PROBE_PEER_SUBJECT=<none>
+PROBE_CLIENT_CERT_AUTHORIZED=false
+PROBE_CLIENT_CERT_SENT=true
+PROBE_ELAPSED_MS=9
+PROBE_ERROR_CODE=SELF_SIGNED_CERT_IN_CHAIN
+PROBE_RESULT=FAIL
+PROBE_ERROR_MESSAGE=self-signed certificate in certificate chain
+EXIT=2
+
+=== T4 no client cert -> exit 2 ===
+--- node probe --no-client-cert --ca ca.crt ---
+PROBE_URL=https://127.0.0.1:19443/healthz
+PROBE_METHOD=GET
+PROBE_HTTP_STATUS=none
+PROBE_TLS_PROTOCOL=none
+PROBE_TLS_CIPHER=none
+PROBE_PEER_SUBJECT=<none>
+PROBE_CLIENT_CERT_AUTHORIZED=false
+PROBE_CLIENT_CERT_SENT=false
+PROBE_ELAPSED_MS=8
+PROBE_ERROR_CODE=ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED
+PROBE_RESULT=FAIL
+PROBE_ERROR_MESSAGE=F8CB0000:error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:openssl\ssl\record\rec_layer_s3.c:918:SSL alert number 116 
+EXIT=2
+
+=== T5 missing key -> exit 2 ===
+--- node probe --cert only ---
+ERROR: 缺少客户端证书/私钥。请提供 --cert/--key，或设置 MTLS_CLIENT_CERT_FILE / MTLS_CLIENT_KEY_FILE。
+       （仅做 TLS 可达性诊断时可用 --no-client-cert）
+EXIT=2
+
+=== T6 plain http rejected -> exit 2 ===
+--- node probe --url http://... ---
+ERROR: 探针只允许 https://（收到 http:）
+EXIT=2
+
+=== T7 non-2xx -> exit 2 ===
+--- node probe --url /healthz2 (404) ---
+PROBE_URL=https://127.0.0.1:19443/healthz2
+PROBE_METHOD=GET
+PROBE_HTTP_STATUS=404
+PROBE_TLS_PROTOCOL=TLSv1.3
+PROBE_TLS_CIPHER=TLS_AES_256_GCM_SHA384
+PROBE_PEER_SUBJECT=127.0.0.1
+PROBE_PEER_ISSUER=EAAGP B-1 LAB Test CA
+PROBE_PEER_VALID_TO=Jan  7 05:49:22 2027 GMT
+PROBE_CLIENT_CERT_AUTHORIZED=true
+PROBE_CLIENT_CERT_SENT=true
+PROBE_HTTP_CONTENT_TYPE=application/json
+PROBE_ELAPSED_MS=12
+PROBE_ERROR_CODE=HTTP_404
+PROBE_RESULT=FAIL
+PROBE_BODY={"error":"not_found"}
+PROBE_FAILED: HTTP 404（期望 2xx；mTLS 拒绝通常表现为 401/403 或 TLS alert）
+EXIT=2
+
+=== T8 unknown flag -> exit 2 ===
+--- node probe --bogus ---
+ERROR: 未知参数 --bogus
+B-1 企业 CA 只读探针（GET /healthz）
+
+用法: node b-1-enterprise-ca-probe.mjs [--cert <pem>] [--key <pem>] [--ca <pem>]
+        [--url <https-url>] [--timeout <ms>] [--servername <name>] [--json] [--no-client-cert] [--help]
+
+证书也可由环境变量提供: MTLS_CLIENT_CERT_FILE / MTLS_CLIENT_KEY_FILE / MTLS_CA_FILE
+成功 exit 0；任何失败 exit 2。
+EXIT=2
+
+=== T9 Node 16 compatibility -> 200 ===
+--- old node (D:\Program Files (x86)\Tencent\微信web开发者工具\node.exe) probe --url https://127.0.0.1:19443/healthz ---
+PROBE_URL=https://127.0.0.1:19443/healthz
+PROBE_METHOD=GET
+PROBE_HTTP_STATUS=200
+PROBE_TLS_PROTOCOL=TLSv1.3
+PROBE_TLS_CIPHER=TLS_AES_256_GCM_SHA384
+PROBE_PEER_SUBJECT=127.0.0.1
+PROBE_PEER_ISSUER=EAAGP B-1 LAB Test CA
+PROBE_PEER_VALID_TO=Jan  7 05:49:22 2027 GMT
+PROBE_CLIENT_CERT_AUTHORIZED=true
+PROBE_CLIENT_CERT_SENT=true
+PROBE_HTTP_CONTENT_TYPE=application/json
+PROBE_ELAPSED_MS=12
+PROBE_ERROR_CODE=NONE
+PROBE_RESULT=PASS
+PROBE_BODY={"status":"ok","lab":true}
+EXIT=0

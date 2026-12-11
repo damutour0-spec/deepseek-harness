@@ -1,0 +1,113 @@
+diff --git "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-action-registry.json" "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1725"
+index 5b7fc49..085af35 100644
+--- "a/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\evidence-qa-sec03-20261113\\head-action-registry.json"	
++++ "b/E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\action-registry.json.bak-20261113-1725"	
+@@ -1,10 +1,11 @@
+ {
+-  "schemaVersion": "action-registry-v1",
++  "schemaVersion": "action-registry-v2",
+   "registryId": "eaagp-action-registry-2026-11-06",
+   "status": "proposed",
+-  "aliasVersion": "aliases-v1",
++  "aliasVersion": "aliases-v2",
++  "v2Changes": "T4-CGATE (2026-11-11): added mkt.* listing/grant/automation/pool/session/tool/resource/audit/compensation/task actions and dsh.* resource actions for platform v2.1 (ADR-8/10/11/12); marked the market-install approval kind as retired (ADR-13).",
+   "actions": [
+     {"action":"ast.definition.create","domain":"ast","resource":"AssetDefinition","risk":"R1","aliases":["asset.definition.create"],"status":"active"},
+     {"action":"ast.definition.read","domain":"ast","resource":"AssetDefinition","risk":"R0","aliases":["asset.definition.read"],"status":"active"},
+     {"action":"ast.definition.update","domain":"ast","resource":"AssetDefinition","risk":"R1","aliases":["asset.definition.update"],"status":"active"},
+     {"action":"ast.asset.list","domain":"ast","resource":"Asset","risk":"R0","aliases":["asset.list"],"status":"active"},
+@@ -110,13 +111,53 @@
+     {"action":"sec.egress.manage","domain":"sec","resource":"EgressPolicy","risk":"R3","aliases":["egress.policy.manage"],"status":"active"},
+ 
+     {"action":"mkt.catalog.read","domain":"mkt","resource":"Catalog","risk":"R1","aliases":["market.catalog.read"],"status":"active"},
+     {"action":"mkt.package.read","domain":"mkt","resource":"MarketplacePackage","risk":"R1","aliases":["market.package.read"],"status":"active"},
+     {"action":"mkt.package.publish","domain":"mkt","resource":"MarketplacePackage","risk":"R3","aliases":["market.publish"],"status":"active"},
+-    {"action":"mkt.install.request","domain":"mkt","resource":"InstallRequest","risk":"R2","aliases":["market.install.request"],"status":"active"},
+-    {"action":"mkt.install.approve","domain":"mkt","resource":"InstallRequest","risk":"R3","aliases":["market.install.approve"],"status":"active"},
+-    {"action":"mkt.install.execute","domain":"mkt","resource":"InstallSnapshot","risk":"R3","aliases":["market.install"],"status":"active"},
++    {"action":"mkt.listing.create","domain":"mkt","resource":"Listing","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.listing.update","domain":"mkt","resource":"Listing","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.listing.submit","domain":"mkt","resource":"Listing","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.listing.review","domain":"mkt","resource":"ListingRevision","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.listing.unlist","domain":"mkt","resource":"Listing","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.grant.request","domain":"mkt","resource":"UsageGrant","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.grant.read","domain":"mkt","resource":"UsageGrant","risk":"R0","aliases":[],"status":"active"},
++    {"action":"mkt.grant.approve","domain":"mkt","resource":"UsageGrant","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.grant.revoke","domain":"mkt","resource":"UsageGrant","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.grant.manage","domain":"mkt","resource":"UsageGrant","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.automation.subscribe","domain":"mkt","resource":"AutomationSubscription","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.automation.manage","domain":"mkt","resource":"AutomationSubscription","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.automation.read","domain":"mkt","resource":"AutomationSubscription","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.automation.approve","domain":"mkt","resource":"AutomationSubscription","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.automation.review","domain":"mkt","resource":"ReviewTask","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.automation.terminate","domain":"mkt","resource":"TaskRun","risk":"R3","aliases":[],"status":"active"},
++    {"action":"mkt.automation.trigger","domain":"mkt","resource":"AutomationSubscription","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.pool.read","domain":"mkt","resource":"ExecutionPool","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.pool.manage","domain":"mkt","resource":"ExecutionPool","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.session.create","domain":"mkt","resource":"Session","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.session.read","domain":"mkt","resource":"Session","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.session.ready","domain":"mkt","resource":"Session","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.session.heartbeat","domain":"mkt","resource":"Session","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.session.terminate","domain":"mkt","resource":"Session","risk":"R3","aliases":[],"status":"active"},
++    {"action":"mkt.tool.read","domain":"mkt","resource":"Tool","risk":"R0","aliases":[],"status":"active"},
++    {"action":"mkt.tool.manage","domain":"mkt","resource":"Tool","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.tool.grant","domain":"mkt","resource":"ToolGrant","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.tool.execute","domain":"mkt","resource":"ToolExecution","risk":"R3","aliases":[],"status":"active"},
++    {"action":"mkt.resource.read","domain":"mkt","resource":"DSHResource","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.resource.manage","domain":"mkt","resource":"DSHResource","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.audit.read","domain":"mkt","resource":"MarketplaceAuditEvent","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.audit.export","domain":"mkt","resource":"MarketplaceExportJob","risk":"R3","aliases":[],"status":"active"},
++    {"action":"mkt.compensation.read","domain":"mkt","resource":"CompensationTask","risk":"R1","aliases":[],"status":"active"},
++    {"action":"mkt.compensation.manage","domain":"mkt","resource":"CompensationTask","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.task.start","domain":"mkt","resource":"Task","risk":"R2","aliases":[],"status":"active"},
++    {"action":"mkt.install.request","domain":"mkt","resource":"InstallRequest","risk":"R2","aliases":["market.install.request"],"status":"deprecated"},
++    {"action":"mkt.install.approve","domain":"mkt","resource":"InstallRequest","risk":"R3","aliases":["market.install.approve"],"status":"deprecated"},
++    {"action":"mkt.install.execute","domain":"mkt","resource":"InstallSnapshot","risk":"R3","aliases":["market.install"],"status":"deprecated"},
++    {"action":"mkt.install.read","domain":"mkt","resource":"InstallSnapshot","risk":"R1","aliases":[],"status":"active"},
++
++    {"action":"dsh.resource.register","domain":"dsh","resource":"DSHResource","risk":"R2","aliases":[],"status":"active"},
++    {"action":"dsh.resource.attest","domain":"dsh","resource":"DSHResource","risk":"R2","aliases":[],"status":"active"},
++    {"action":"dsh.resource.heartbeat","domain":"dsh","resource":"DSHResource","risk":"R1","aliases":[],"status":"active"},
+ 
+     {"action":"fleet.node.heartbeat","domain":"fleet","resource":"Node","risk":"R1","aliases":[],"status":"active"},
+     {"action":"fleet.node.read","domain":"fleet","resource":"Node","risk":"R0","aliases":["node.read"],"status":"active"},
+     {"action":"fleet.node.manage","domain":"fleet","resource":"Node","risk":"R2","aliases":["node.manage"],"status":"active"},
+     {"action":"fleet.instance.read","domain":"fleet","resource":"RuntimeInstance","risk":"R0","aliases":["instance.read"],"status":"active"},
+@@ -145,7 +186,37 @@
+   ],
+   "ambiguousAliases": {
+     "asset.read": ["ast.definition.read", "ast.version.read"],
+     "role.execute": ["rbr.role.execute", "rbr.release.execute"],
+     "execute": ["rbr.role.execute", "run.tool.invoke"]
++  },
++  "retirements": {
++    "market-install": {
++      "kind": "approvalKind",
++      "replacedBy": ["market-agent-grant", "market-automation-subscribe"],
++      "adr": "ADR-13 (docs/adr/0011-market-install-retirement.md)",
++      "scope": "readAndReplayOnly",
++      "note": "T4-CGATE C-01：M-05 规定 market-install 退役；历史审批/安装快照保留只读并映射到 UsageGrant/AutomationSubscription（迁移方案 OQ-31，待 Human/Manager）。新写一律使用两类替代 kind。"
++    },
++    "mkt.install.execute": {
++      "kind": "action",
++      "replacedBy": ["mkt.grant.request", "mkt.automation.subscribe"],
++      "adr": "ADR-13 (docs/adr/0011-market-install-retirement.md)",
++      "scope": "newWritesForbidden",
++      "note": "旧安装链降级为 Event／池级部署参考；alias market.install 仅用于历史回放解析，不得进入新写入路径。"
++    },
++    "mkt.install.request": {
++      "kind": "action",
++      "replacedBy": ["mkt.grant.request"],
++      "adr": "ADR-13 (docs/adr/0011-market-install-retirement.md)",
++      "scope": "newWritesForbidden",
++      "note": "会话使用权申请由 UsageGrant 承担（ADR-8）。"
++    },
++    "mkt.install.approve": {
++      "kind": "action",
++      "replacedBy": ["mkt.grant.approve", "mkt.automation.approve"],
++      "adr": "ADR-13 (docs/adr/0011-market-install-retirement.md)",
++      "scope": "newWritesForbidden",
++      "note": "审批按 kind 分离（M-05）：会话授权与自动化订阅分别审批。"
++    }
+   }
+ }

@@ -12,7 +12,7 @@
 .registration-stepper button.is-active > span { color: #fff; border-color: var(--accent); background: var(--accent); }
 .registration-stepper button.is-done { color: #407565; }
 .registration-stepper button.is-done > span { border-color: #8db9a8; background: #edf5f1; }
-.registration-body { min-height: 430px; overflow: auto; }
+.registration-body { min-height: 0; flex: 1 1 auto; overflow: auto; }
 .registration-section { padding: 21px 24px 24px; }
 .registration-section-title { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
 .registration-section-title > span { padding-top: 2px; color: var(--accent); font: 10px var(--mono); }
@@ -341,6 +341,9 @@
 .studio-inline-create input { width: 100%; height: 30px; padding: 0 7px; border: 1px solid var(--line); background: #fff; font-size: 8px; }
 .studio-action-cluster { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .studio-action-cluster input { width: 75px; height: 29px; padding: 0 7px; border: 1px solid var(--line); background: #fff; font: 8px var(--mono); }
+.studio-actions { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 13px; border-top: 1px solid var(--line); background: #f7f8f7; }
+.studio-actions .button { display: flex; align-items: center; gap: 5px; }
+@media (max-width: 576px) { .studio-actions { flex-direction: column; } .studio-actions .button { width: 100%; justify-content: center; } }
 .studio-form-workbench { display: flex; flex: 1; flex-direction: column; gap: 13px; padding: 17px; }
 .studio-form-workbench--compact { flex: 0; }
 .studio-form-workbench label, .ontology-validation-workspace label { display: flex; flex: 1; flex-direction: column; gap: 6px; color: var(--muted); font-size: 9px; }

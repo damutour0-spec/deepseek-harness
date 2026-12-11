@@ -26,6 +26,7 @@ function npm(project, script) {
 const core = [
   ['governance', 'build'],
   ['governance', 'test'],
+  ['governance', 'test:dsh-version'],
   ['node-agent', 'test'],
   ['governance', 'test:runtime'],
   ['governance', 'test:mtls'],

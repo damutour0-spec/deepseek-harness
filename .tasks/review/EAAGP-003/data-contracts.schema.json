@@ -1,0 +1,461 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eaagp.local/design/EAAGP-003/data-contracts.schema.json",
+  "title": "EAAGP-003 proposed security data contracts",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["principal", "resourceRef", "decision", "approvalRequest", "approvalDecision", "rbrApprovalRound", "actionExecution", "idempotencyRecord", "offlineLease", "leaseUsage", "auditEvent", "auditCheckpoint", "exportJob"],
+  "properties": {
+    "principal": {"$ref": "#/$defs/principal"},
+    "resourceRef": {"$ref": "#/$defs/resourceRef"},
+    "decision": {"$ref": "#/$defs/decision"},
+    "authorizationRequest": {"$ref": "#/$defs/authorizationRequest"},
+    "approvalRequest": {"$ref": "#/$defs/approvalRequest"},
+    "approvalDecision": {"$ref": "#/$defs/approvalDecision"},
+    "rbrApprovalRound": {"$ref": "#/$defs/rbrApprovalRound"},
+    "actionExecution": {"$ref": "#/$defs/actionExecution"},
+    "idempotencyRecord": {"$ref": "#/$defs/idempotencyRecord"},
+    "offlineLease": {"$ref": "#/$defs/offlineLease"},
+    "leaseUsage": {"$ref": "#/$defs/leaseUsage"},
+    "auditEvent": {"$ref": "#/$defs/auditEvent"},
+    "auditCheckpoint": {"$ref": "#/$defs/auditCheckpoint"},
+    "exportJob": {"$ref": "#/$defs/exportJob"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "nullableString": {"type": ["string", "null"]},
+    "principal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "kind", "subjectId", "tenantIds", "selectedTenantId", "roles", "attributes", "statusVersion", "membershipVersion", "roleVersion", "authn", "runtimeBinding"],
+      "properties": {
+        "schemaVersion": {"enum": ["principal-v1", "principal-v2"]},
+        "kind": {"enum": ["human", "node", "service", "runtime", "org-position", "dsh-resource"]},
+        "subjectId": {"type": "string", "minLength": 1},
+        "tenantIds": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "selectedTenantId": {"type": ["string", "null"]},
+        "roles": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "attributes": {"type": "object"},
+        "statusVersion": {"type": "integer", "minimum": 1},
+        "membershipVersion": {"type": "integer", "minimum": 0},
+        "roleVersion": {"type": "integer", "minimum": 0},
+        "authn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "strength", "credentialId", "authenticatedAt"],
+          "properties": {
+            "method": {"enum": ["sso", "mtls", "service-credential", "runtime-attestation", "dsh-resource-attestation"]},
+            "strength": {"enum": ["NORMAL", "STRONG"]},
+            "credentialId": {"type": "string"},
+            "authenticatedAt": {"type": "string", "format": "date-time"}
+          }
+        },
+        "runtimeBinding": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["taskRunId", "assignmentId", "artifactId", "contentDigest"],
+          "properties": {
+            "taskRunId": {"type": "string"},
+            "assignmentId": {"type": "string"},
+            "artifactId": {"type": "string"},
+            "contentDigest": {"$ref": "#/$defs/hash"}
+          }
+        },
+        "subjectRef": {"type": "string", "minLength": 1},
+        "orgPositionIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "resourceDigest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "resourceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "type", "id", "tenantId", "parentRefs", "attributes", "resourceVersion", "resourceDigest"],
+      "properties": {
+        "schemaVersion": {"const": "resource-v1"},
+        "type": {"type": "string"},
+        "id": {"type": "string"},
+        "tenantId": {"type": "string"},
+        "parentRefs": {"type": "array", "items": {"type": "object", "required": ["type", "id"], "properties": {"type": {"type": "string"}, "id": {"type": "string"}}}},
+        "attributes": {"type": "object"},
+        "resourceVersion": {"type": "integer", "minimum": 1},
+        "resourceDigest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "effect", "reasonCode", "decisionId", "policyVersion", "policyDigest", "evaluatedAt", "resourceDigest", "requestHash", "cacheKey", "cacheExpiresAt", "obligations"],
+      "properties": {
+        "schemaVersion": {"enum": ["decision-v1", "decision-v2"]},
+        "effect": {"enum": ["PERMIT", "DENY"]},
+        "reasonCode": {"type": "string"},
+        "decisionId": {"type": "string"},
+        "policyVersion": {"type": "string"},
+        "policyDigest": {"$ref": "#/$defs/hash"},
+        "evaluatedAt": {"type": "string", "format": "date-time"},
+        "resourceDigest": {"$ref": "#/$defs/hash"},
+        "requestHash": {"$ref": "#/$defs/hash"},
+        "cacheKey": {"type": ["string", "null"]},
+        "cacheExpiresAt": {"type": ["string", "null"], "format": "date-time"},
+        "obligations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["approvalRequired", "onlineRequired", "leaseRequired", "mfaRequired", "auditProfile", "redactionProfile"],
+          "properties": {
+            "approvalRequired": {"type": "boolean"},
+            "onlineRequired": {"type": "boolean"},
+            "leaseRequired": {"type": "boolean"},
+            "mfaRequired": {"type": "boolean"},
+            "auditProfile": {"enum": ["metadata", "sensitive", "export"]},
+            "redactionProfile": {"enum": ["none", "metadata-only", "policy-masked"]}
+          }
+        },
+        "decisionType": {"enum": ["authorize", "grant", "revoke", "subscribe", "approve", "terminate", "review", "dispatch"]},
+        "subjectKind": {"enum": ["human", "node", "service", "runtime", "org-position", "dsh-resource"]},
+        "subjectId": {"type": "string", "minLength": 1},
+        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      }
+    },
+    "authorizationRequest": {
+      "type": "object",
+      "description": "PEP→PDP authorization request (EAAGP-003 S0 D-01). The request carries only action / selector / environment / scope / context / tenant; identity (and the authoritative tenant) are derived from the authenticated Principal and MUST NOT appear here. The response reuses $defs.decision. Added without changing the 13 required contract families.",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "action", "selector", "environment", "scope", "context", "tenant"],
+      "properties": {
+        "schemaVersion": {"const": "authorization-request-v1"},
+        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "selector": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["resourceType", "resourceId"],
+          "properties": {
+            "resourceType": {"type": "string", "minLength": 1},
+            "resourceId": {"type": "string", "minLength": 1},
+            "parentRefs": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["type", "id"], "properties": {"type": {"type": "string", "minLength": 1}, "id": {"type": "string", "minLength": 1}}}},
+            "selectorDigest": {"$ref": "#/$defs/hash"}
+          }
+        },
+        "environment": {"enum": ["dev", "test", "prod"]},
+        "scope": {"type": ["array", "null"], "items": {"type": "string", "minLength": 1}},
+        "context": {"type": "object"},
+        "tenant": {"type": ["string", "null"], "minLength": 1, "description": "tenant selector; must resolve to one of Principal.tenantIds (null = principal default)"}
+      }
+    },
+    "approvalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "id", "kind", "tenantId", "requesterSubjectId", "action", "resourceRef", "canonicalPayload", "payloadHash", "dataScope", "environment", "risk", "policyVersion", "policyDigest", "requiredDecisionRule", "nonceHash", "status", "round", "rbrRoundId", "createdAt", "expiresAt", "consumedAt", "actionExecutionId", "revision"],
+      "properties": {
+        "schemaVersion": {"enum": ["approval-v1", "approval-v2"]},
+        "id": {"type": "string"},
+        "kind": {"enum": ["action", "release", "market-install", "break-glass", "market-listing-review", "market-agent-grant", "market-automation-subscribe"]},
+        "tenantId": {"type": "string"},
+        "requesterSubjectId": {"type": "string"},
+        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "resourceRef": {"$ref": "#/$defs/resourceRef"},
+        "canonicalPayload": {"type": "object"},
+        "payloadHash": {"$ref": "#/$defs/hash"},
+        "dataScope": {"type": "array", "items": {"type": "string"}},
+        "environment": {"enum": ["dev", "test", "prod"]},
+        "risk": {"enum": ["R0", "R1", "R2", "R3"]},
+        "policyVersion": {"type": "string"},
+        "policyDigest": {"$ref": "#/$defs/hash"},
+        "requiredDecisionRule": {"type": "object", "required": ["quorum", "separationOfDuty"], "properties": {"quorum": {"type": "integer", "minimum": 1}, "separationOfDuty": {"type": "boolean"}}},
+        "nonceHash": {"$ref": "#/$defs/hash"},
+        "status": {"enum": ["PENDING", "APPROVED", "CONSUMED", "REJECTED", "EXPIRED", "REVOKED", "STALE", "SUPERSEDED"]},
+        "round": {"type": "integer", "minimum": 1},
+        "rbrRoundId": {"type": ["string", "null"]},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "expiresAt": {"type": "string", "format": "date-time"},
+        "consumedAt": {"type": ["string", "null"], "format": "date-time"},
+        "actionExecutionId": {"type": ["string", "null"]},
+        "revision": {"type": "integer", "minimum": 1}
+      }
+    },
+    "approvalPayloadMarketListingReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "listingId", "revisionNo", "revisionDigest", "sourceDigest", "capabilityDigest", "dataClassification", "environment"],
+      "properties": {
+        "schemaVersion": {"const": "approval-payload-listing-review-v1"},
+        "listingId": {"type": "string", "minLength": 1},
+        "revisionNo": {"type": "integer", "minimum": 1},
+        "revisionDigest": {"$ref": "#/$defs/hash"},
+        "sourceDigest": {"$ref": "#/$defs/hash"},
+        "capabilityDigest": {"$ref": "#/$defs/hash"},
+        "dataClassification": {"enum": ["INTERNAL", "CONFIDENTIAL", "RESTRICTED"]},
+        "environment": {"enum": ["dev", "test", "prod"]},
+        "separationOfDuty": {"type": "boolean"}
+      }
+    },
+    "approvalPayloadMarketAgentGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "grantId", "orgPositionIds", "listingId", "revisionNo", "revisionDigest", "releaseId", "releaseContentDigest", "capabilityDigest", "dataScopes", "environment"],
+      "properties": {
+        "schemaVersion": {"const": "approval-payload-agent-grant-v1"},
+        "grantId": {"type": "string", "minLength": 1},
+        "orgPositionIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "listingId": {"type": "string", "minLength": 1},
+        "revisionNo": {"type": "integer", "minimum": 1},
+        "revisionDigest": {"$ref": "#/$defs/hash"},
+        "releaseId": {"type": "string", "minLength": 1},
+        "releaseContentDigest": {"$ref": "#/$defs/hash"},
+        "capabilityDigest": {"$ref": "#/$defs/hash"},
+        "executionModes": {"type": "array", "uniqueItems": true, "items": {"enum": ["GATEWAY", "LOCAL", "CONNECTOR"]}},
+        "dataScopes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "environment": {"enum": ["dev", "test", "prod"]},
+        "expiresAt": {"type": ["string", "null"], "format": "date-time"}
+      }
+    },
+    "approvalPayloadMarketAutomationSubscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "subscriptionId", "listingId", "revisionNo", "revisionDigest", "releaseId", "releaseContentDigest", "triggerType", "templateDigest", "parameterDigest", "dataScopes", "environment"],
+      "properties": {
+        "schemaVersion": {"const": "approval-payload-automation-subscribe-v1"},
+        "subscriptionId": {"type": "string", "minLength": 1},
+        "listingId": {"type": "string", "minLength": 1},
+        "revisionNo": {"type": "integer", "minimum": 1},
+        "revisionDigest": {"$ref": "#/$defs/hash"},
+        "releaseId": {"type": "string", "minLength": 1},
+        "releaseContentDigest": {"$ref": "#/$defs/hash"},
+        "triggerType": {"enum": ["SCHEDULE", "API", "MONITOR_EVENT", "DATA_ARRIVAL"]},
+        "templateDigest": {"$ref": "#/$defs/hash"},
+        "parameterDigest": {"$ref": "#/$defs/hash"},
+        "dataScopes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "maxRuns": {"type": "integer", "minimum": 1},
+        "reviewMode": {"enum": ["POLICY_DRIVEN", "ALWAYS", "NEVER"]},
+        "environment": {"enum": ["dev", "test", "prod"]}
+      }
+    },
+    "approvalDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "id", "approvalId", "round", "approverSubjectId", "decision", "reason", "decidedAt", "authnStrength", "payloadHash", "policyDigest"],
+      "properties": {
+        "schemaVersion": {"const": "approval-decision-v1"},
+        "id": {"type": "string"},
+        "approvalId": {"type": "string"},
+        "round": {"type": "integer", "minimum": 1},
+        "approverSubjectId": {"type": "string"},
+        "decision": {"enum": ["APPROVE", "REJECT"]},
+        "reason": {"type": "string"},
+        "decidedAt": {"type": "string", "format": "date-time"},
+        "authnStrength": {"enum": ["NORMAL", "STRONG"]},
+        "payloadHash": {"$ref": "#/$defs/hash"},
+        "policyDigest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "rbrApprovalRound": {
+      "type": "object",
+      "description": "RBR 对 SEC ApprovalRequest 的业务投影（C-03 两阶段）。SEC 是审批、nonce 与 ActionExecution 的唯一权威：SEC Request=CONSUMED 而业务 receipt 尚未核实时，Round 只能投影 CONSUME_PENDING（禁止重消费、不得显示审批已消费成功）；只有 ActionExecution.state=SUCCEEDED、reconciliationState 已核实、businessReceiptDigest 非空并经 RBR Release CAS 与同一 payloadHash 核实后，Round 才投影 CONSUMED。",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "rbrRoundId", "rbrReleaseId", "round", "artifactId", "contentDigest", "evaluationDigest", "targetSelectorDigest", "approvalRequestId", "status", "revision"],
+      "properties": {
+        "schemaVersion": {"const": "rbr-approval-round-v1"},
+        "rbrRoundId": {"type": "string"},
+        "rbrReleaseId": {"type": "string"},
+        "round": {"type": "integer", "minimum": 1},
+        "artifactId": {"type": "string"},
+        "contentDigest": {"$ref": "#/$defs/hash"},
+        "evaluationDigest": {"$ref": "#/$defs/hash"},
+        "targetSelectorDigest": {"$ref": "#/$defs/hash"},
+        "approvalRequestId": {"type": "string"},
+        "status": {
+          "enum": ["PENDING", "APPROVED", "CONSUME_PENDING", "CONSUMED", "REJECTED", "EXPIRED", "REVOKED", "STALE", "SUPERSEDED", "QUARANTINED"],
+          "description": "CONSUME_PENDING：SEC Request 已原子消费、业务 receipt 未核实（持久化态，不是成功态）；CONSUMED：唯一 business receipt 与 Release CAS 已核实。"
+        },
+        "revision": {"type": "integer", "minimum": 1}
+      }
+    },
+    "actionExecution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "id", "approvalId", "tenantId", "action", "nonceHash", "payloadHash", "requestHash", "executorSubjectId", "connector", "businessReceiptRef", "businessReceiptDigest", "state", "acceptedAt", "startedAt", "finishedAt", "resultDigest", "errorCode", "reconciliationState"],
+      "properties": {
+        "schemaVersion": {"const": "action-execution-v1"},
+        "id": {"type": "string"},
+        "approvalId": {"type": "string"},
+        "tenantId": {"type": "string"},
+        "action": {"type": "string"},
+        "nonceHash": {"$ref": "#/$defs/hash"},
+        "payloadHash": {"$ref": "#/$defs/hash"},
+        "requestHash": {"$ref": "#/$defs/hash"},
+        "executorSubjectId": {"type": "string"},
+        "connector": {"type": "string"},
+        "businessReceiptRef": {"type": ["string", "null"]},
+        "businessReceiptDigest": {"type": ["string", "null"]},
+        "state": {"enum": ["ACCEPTED", "RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN"]},
+        "acceptedAt": {"type": "string", "format": "date-time"},
+        "startedAt": {"type": ["string", "null"], "format": "date-time"},
+        "finishedAt": {"type": ["string", "null"], "format": "date-time"},
+        "resultDigest": {"type": ["string", "null"]},
+        "errorCode": {"type": ["string", "null"]},
+        "reconciliationState": {"enum": ["NOT_REQUIRED", "PENDING", "RECONCILED_SUCCEEDED", "RECONCILED_FAILED"]}
+      }
+    },
+    "idempotencyRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "tenantId", "actorKind", "actorId", "method", "routeTemplate", "idempotencyKey", "requestHash", "state", "responseStatus", "responseBodyRef", "responseDigest", "executionId", "createdAt", "expiresAt", "legacyState"],
+      "properties": {
+        "schemaVersion": {"const": "idempotency-v1"},
+        "tenantId": {"type": "string"},
+        "actorKind": {"enum": ["human", "node", "service", "runtime", "org-position", "dsh-resource"]},
+        "actorId": {"type": "string"},
+        "method": {"type": "string"},
+        "routeTemplate": {"type": "string"},
+        "idempotencyKey": {"type": "string"},
+        "requestHash": {"$ref": "#/$defs/hash"},
+        "state": {"enum": ["IN_PROGRESS", "SUCCEEDED", "FAILED_RETRYABLE", "FAILED_FINAL", "UNKNOWN"]},
+        "responseStatus": {"type": ["integer", "null"]},
+        "responseBodyRef": {"type": ["string", "null"]},
+        "responseDigest": {"type": ["string", "null"]},
+        "executionId": {"type": ["string", "null"]},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "expiresAt": {"type": "string", "format": "date-time"},
+        "legacyState": {"enum": ["NOT_LEGACY", "LEGACY_QUARANTINED"]}
+      }
+    },
+    "offlineLease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["leaseVersion", "leaseId", "keyId", "signature", "tenantId", "nodeId", "runtimeInstanceId", "assignmentId", "artifactId", "contentDigest", "allowedActions", "dataScope", "environment", "riskCeiling", "policyVersion", "policyDigest", "revocationEpoch", "notBefore", "issuedAt", "expiresAt", "maxTtlSeconds", "quota", "maxRuns", "usedRuns", "payloadConstraints", "issuerDecisionId"],
+      "properties": {
+        "leaseVersion": {"const": "lease-v2"},
+        "leaseId": {"type": "string"},
+        "keyId": {"type": "string"},
+        "signature": {"type": "string"},
+        "tenantId": {"type": "string"},
+        "nodeId": {"type": "string"},
+        "runtimeInstanceId": {"type": "string"},
+        "assignmentId": {"type": "string"},
+        "artifactId": {"type": "string"},
+        "contentDigest": {"$ref": "#/$defs/hash"},
+        "allowedActions": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true, "not": {"contains": {"const": "*"}}},
+        "dataScope": {"type": "array", "items": {"type": "string"}},
+        "environment": {"enum": ["dev", "test", "prod"]},
+        "riskCeiling": {"enum": ["R0", "R1", "R2"]},
+        "policyVersion": {"type": "string"},
+        "policyDigest": {"$ref": "#/$defs/hash"},
+        "revocationEpoch": {"type": "integer", "minimum": 0},
+        "notBefore": {"type": "string", "format": "date-time"},
+        "issuedAt": {"type": "string", "format": "date-time"},
+        "expiresAt": {"type": "string", "format": "date-time"},
+        "maxTtlSeconds": {"type": "integer", "minimum": 1},
+        "quota": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maxRuns", "maxToolCalls", "maxBytes", "perActionLimits"],
+          "properties": {
+            "maxRuns": {"type": "integer", "minimum": 1},
+            "maxToolCalls": {"type": "integer", "minimum": 0},
+            "maxBytes": {"type": "integer", "minimum": 0},
+            "perActionLimits": {"type": "object"}
+          }
+        },
+        "maxRuns": {"type": "integer", "minimum": 1},
+        "usedRuns": {"type": "integer", "minimum": 0},
+        "payloadConstraints": {"type": "object"},
+        "issuerDecisionId": {"type": "string"}
+      }
+    },
+    "leaseUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "leaseId", "nodeId", "assignmentId", "sequence", "executionId", "action", "payloadHash", "nonceHash", "quotaDelta", "occurredAt", "resultDigest", "businessReceiptDigest"],
+      "properties": {
+        "schemaVersion": {"const": "lease-usage-v1"},
+        "leaseId": {"type": "string"},
+        "nodeId": {"type": "string"},
+        "assignmentId": {"type": "string"},
+        "sequence": {"type": "integer", "minimum": 1},
+        "executionId": {"type": "string"},
+        "action": {"type": "string"},
+        "payloadHash": {"$ref": "#/$defs/hash"},
+        "nonceHash": {"$ref": "#/$defs/hash"},
+        "quotaDelta": {"type": "object"},
+        "occurredAt": {"type": "string", "format": "date-time"},
+        "resultDigest": {"type": ["string", "null"]},
+        "businessReceiptDigest": {"type": ["string", "null"]}
+      }
+    },
+    "auditEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eventId", "schemaVersion", "chainId", "sequence", "tenantId", "occurredAt", "actorType", "actorId", "action", "resourceType", "resourceId", "outcome", "safeReasonCode", "requestId", "traceId", "decisionId", "policyVersion", "policyDigest", "payloadHash", "executionId", "classification", "prevEventHash", "eventHash", "checkpointId", "correctsEventId"],
+      "properties": {
+        "eventId": {"type": "string"},
+        "schemaVersion": {"const": "audit-event-v1"},
+        "chainId": {"type": "string"},
+        "sequence": {"type": "integer", "minimum": 1},
+        "tenantId": {"type": "string"},
+        "occurredAt": {"type": "string", "format": "date-time"},
+        "actorType": {"enum": ["human", "node", "service", "runtime", "org-position", "dsh-resource"]},
+        "actorId": {"type": "string"},
+        "action": {"type": "string"},
+        "resourceType": {"type": "string"},
+        "resourceId": {"type": "string"},
+        "outcome": {"enum": ["PERMIT", "DENY", "ACCEPTED", "SUCCEEDED", "FAILED", "UNKNOWN"]},
+        "safeReasonCode": {"type": "string"},
+        "requestId": {"type": "string"},
+        "traceId": {"type": "string"},
+        "decisionId": {"type": "string"},
+        "policyVersion": {"type": "string"},
+        "policyDigest": {"$ref": "#/$defs/hash"},
+        "payloadHash": {"$ref": "#/$defs/hash"},
+        "executionId": {"type": ["string", "null"]},
+        "classification": {"enum": ["public", "internal", "confidential", "restricted"]},
+        "prevEventHash": {"$ref": "#/$defs/hash"},
+        "eventHash": {"$ref": "#/$defs/hash"},
+        "checkpointId": {"type": ["string", "null"]},
+        "correctsEventId": {"type": ["string", "null"]}
+      }
+    },
+    "auditCheckpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "checkpointId", "chainId", "fromSequence", "toSequence", "headEventHash", "merkleRoot", "signedAt", "keyId", "signature", "externalAnchorRef", "externalAnchoredAt", "verificationState"],
+      "properties": {
+        "schemaVersion": {"const": "audit-checkpoint-v1"},
+        "checkpointId": {"type": "string"},
+        "chainId": {"type": "string"},
+        "fromSequence": {"type": "integer", "minimum": 1},
+        "toSequence": {"type": "integer", "minimum": 1},
+        "headEventHash": {"$ref": "#/$defs/hash"},
+        "merkleRoot": {"$ref": "#/$defs/hash"},
+        "signedAt": {"type": "string", "format": "date-time"},
+        "keyId": {"type": "string"},
+        "signature": {"type": "string"},
+        "externalAnchorRef": {"type": "string"},
+        "externalAnchoredAt": {"type": "string", "format": "date-time"},
+        "verificationState": {"enum": ["PENDING", "VERIFIED", "FAILED"]}
+      }
+    },
+    "exportJob": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "exportJobId", "tenantId", "requesterSubjectId", "filterCanonical", "filterHash", "includesRaw", "rowCount", "manifestDigest", "classification", "destination", "status", "requestedAt", "expiresAt", "downloadGrantHash", "deliveryReceiptDigest"],
+      "properties": {
+        "schemaVersion": {"const": "audit-export-v1"},
+        "exportJobId": {"type": "string"},
+        "tenantId": {"type": "string"},
+        "requesterSubjectId": {"type": "string"},
+        "filterCanonical": {"type": "object"},
+        "filterHash": {"$ref": "#/$defs/hash"},
+        "includesRaw": {"type": "boolean"},
+        "rowCount": {"type": "integer", "minimum": 0},
+        "manifestDigest": {"$ref": "#/$defs/hash"},
+        "classification": {"enum": ["public", "internal", "confidential", "restricted"]},
+        "destination": {"type": "string"},
+        "status": {"enum": ["REQUESTED", "AUTHORIZED", "GENERATING", "READY", "DOWNLOADED", "DELIVERED", "DENIED", "EXPIRED", "REVOKED", "FAILED"]},
+        "requestedAt": {"type": "string", "format": "date-time"},
+        "expiresAt": {"type": "string", "format": "date-time"},
+        "downloadGrantHash": {"type": ["string", "null"]},
+        "deliveryReceiptDigest": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

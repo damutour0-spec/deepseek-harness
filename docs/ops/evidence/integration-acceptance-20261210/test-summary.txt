@@ -1,0 +1,67 @@
+# 集成验收证据摘要（2026-12-10）
+
+对应验收记录：[`../../integration-acceptance-20261210.md`](../../integration-acceptance-20261210.md)
+
+## 1. 合并事实
+
+- `integration/eaagp-20261207` tip：`e2dd581a86302eae12175fc3782887a0909feb90`（fetch 后 `origin` 一致）
+- 主线合并前 HEAD：`c3671057ca8bf5ae5b8fd20c6a09ea59d50a69c0`（`origin/feat/eaagp001-ontology-skill`）
+- merge-base：`8bc095af9b2c13817b48002ee602495ec37dc12f`
+- merge commit：`e712b02837355dcc40285cbb1c064b5413da128f`（父 = `c367105` + `e2dd581`）
+- 推送：fast-forward `c367105..e712b02` → `refs/heads/feat/eaagp001-ontology-skill`；未 force/rebase
+- 规模：相对主线 134 files changed / +12463 / −31（114 A、20 M、0 D）；合入 integration 侧 47 个提交
+
+## 2. 冲突
+
+- 唯一冲突 `.gitattributes`：双方追加 eol 规则，取并集（保留 `.tasks/**/*.sh`、C1-IMAGE 清单；新增 `deploy/*.sql` LF、mTLS 证据 `-text`）
+- 代码/测试文件 0 冲突；`git grep` 无冲突标记；两侧 diff 均无文件删除
+- `git diff --check` 仅 integration 既有证据文本的尾随空白/EOF 空行（非本次解决引入）
+
+## 3. 环境
+
+- Docker 镜像 `node:24`（Node v24.23.0，Debian 12 bookworm，digest `sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc`）
+- 隔离 `postgres:18`（用户 `mfg`；全量合并树 `mfg_u11`、基线 `mfg_base`，均为空库/独立库）
+- 容器内非 root 用户 `c1test`；`LANG=LC_ALL=C.UTF-8`
+- 仓库复制到容器本地 `/work`（合并树）、`/work-base`（`c367105` 基线）运行；未连生产、未动 `deploy-*` 容器
+- 依赖：`governance`、`console` 各 `npm ci` + `npm install-scripts approve --all` + `npm rebuild`
+
+## 4. 命令与结果（合并树 e712b02）
+
+| 命令 | 结果 |
+|---|---|
+| 根 `npm run test:core` | 在 governance test 处失败；后续步骤单独补跑（见下） |
+| `governance: npm run build` | PASS（tsc 无错误；复制 2 个 ERP asset） |
+| `governance: npm test` | 1747 tests / 1740 pass / **7 fail** / 0 skip / 0 todo（194.3 s） |
+| `governance: npm run test:dsh-version` | PASS（lock `0.2.2-rc.1`、`EXACT_LOCK`） |
+| `node-agent: npm test` | 298 tests / 294 pass / **1 fail** / 3 skip |
+| `governance: npm run test:runtime` | PASS（`Runtime regression suites passed`） |
+| `governance: npm run test:mtls` | PASS（`"ok": true`、`testCa: true`） |
+| `console: npm run build` | PASS（vite，3.50 s） |
+| `console: npm run lint` | PASS（0 error / 11 warning） |
+| `governance: npm run test:ui` | NOT RUN |
+
+## 5. 失败明细（均与基线一致，非本次合并引入）
+
+governance（7 项，全部在 `governance/test/p1-tool-asset-v2.test.mjs`）：
+
+1. MCP Server / Tool 资产：freeze 前契约校验 + freeze 后类型投影 + digest 复算
+2. `asset-types/:code/validate`：Tool v2 / MCP Server v1 走真校验（skeleton=false）
+3. mock 全链：RolePackage 精确版本 → BuildArtifact dependency_manifest.tools → ReleaseManifest/SessionManifest TOOL Entry
+4. QMS mock 运行时：tools/list 可见 + tools/call 经 PDP 放行 + authorization_decisions + tool_invocations 落行
+5. 权限负向：无 Grant / 无 permissionRef / 跨租户 / PDP 显式 DENY / Manifest 无 Entry 全部 DENY
+6. ERP 兼容：permissionRef→PDP 映射对 erp 逐字不变；qms 资源不与 erp 串台
+7. tool_invocations 缺口关闭：P0 0 行 → P1 全链后至少 1 行 SUCCEEDED
+
+观测原因（未修改）：用例创建 `canonicalKind: "mcp-server"`，当前 `CANONICAL_ASSET_KINDS` 不含该值（422 `ASSET_KIND_INVALID`），后继步骤级联 422/404。
+
+node-agent（1 项）：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 kill 无子进程残留`（容器 PID 命名空间下判定失败）。
+
+## 6. 基线对照
+
+| 套件 | c367105（合并前主线） | e712b02（合并后） | 差异 |
+|---|---|---|---|
+| governance test 全量 | 1723 tests / 1716 pass / 7 fail / 0 skip（178.0 s） | 1747 / 1740 / 7 / 0（194.3 s） | +24 tests、+24 pass，失败集合相同（同 7 项），**0 新增失败** |
+| `p1-tool-asset-v2.test.mjs` 单文件 | 11 tests / 4 pass / 7 fail | 同（全量内） | 0 差异 |
+| node-agent test | 296 / 292 / 1 fail / 3 skip | 298 / 294 / 1 fail / 3 skip | +2 tests（session-client）、+2 pass；同一项失败 |
+
+结论：合并树与基线相比无新增失败；仅新增 integration 侧测试资产（合计 +24 个 governance 用例、+2 个 node-agent 用例，均 pass）。

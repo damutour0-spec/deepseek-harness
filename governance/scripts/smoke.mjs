@@ -101,7 +101,13 @@ await check('台账查询', () => j(`/ledger?who=${USER}`));
 // M3-2 授权
 await check('角色分配', () => post('/roles/assign', { userId: USER, role: 'pmc' }));
 await check('授权策略', () => post('/policy', { subject: 'pmc', resource: 'tool.mes.*', action: 'read' }));
-await check('授权检查', () => j(`/authz/check?user=${USER}&resource=${ASSET}&action=read`));
+await check('授权检查', async () => {
+  // 身份只取认证上下文；不再传 ?user=。断言 Principal + Decision 已返回。
+  const decision = await j(`/authz/check?resource=${ASSET}&action=read&list=true`);
+  if (!decision.principal || !decision.decision || !decision.decision.policyDigest) {
+    throw new Error('缺少 principal/decision/policyDigest');
+  }
+});
 
 // M1-5 技能
 await check('注册技能', () => post('/skills', { name: SKILL, description: '质检 SOP', content: '# 质检 SOP' }));

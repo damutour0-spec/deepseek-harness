@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "asset.schema.json",
+  "title": "统一资产注册（蓝图 §6.2）",
+  "type": "object",
+  "required": ["id", "kind", "name", "version", "owner"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "全局唯一、语义化、命名空间前缀，如 tool.mes.read_workorder",
+      "pattern": "^[a-z]+(\\.[a-z0-9_-]+)+$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["tool", "skill", "ontology", "knowledge", "preset", "agent", "dataProduct"]
+    },
+    "name": { "type": "string" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "owner": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "schema": { "type": "object", "description": "出入参 JSON Schema（Typert 托管）" },
+    "deps": { "type": "array", "items": { "type": "string" } },
+    "acl": {
+      "type": "object",
+      "properties": {
+        "roles": { "type": "array", "items": { "type": "string" }, "description": "RBAC 角色" },
+        "dataScopes": { "type": "array", "items": { "type": "string" }, "description": "ABAC 数据范围" }
+      }
+    },
+    "status": { "type": "string", "enum": ["active", "deprecated"] }
+  }
+}

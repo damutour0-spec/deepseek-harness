@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "topology": "HTTPS for all; verified client certificate for node identity; Bearer SSO for humans",
+  "testCa": true,
+  "enterpriseCaVerified": false,
+  "externalWeComOAuthVerified": false,
+  "checks": {
+    "certificateMaterialGenerated": true,
+    "realHttpsWithoutClientCertificate": true,
+    "bearerSsoWithoutClientCertificate": true,
+    "sameCertificateRestartIdempotent": true,
+    "untrustedCertificateRejected": true,
+    "crossNodeRejectedBeforeMutation": true,
+    "instanceAndEventOwnership": true,
+    "usedTokenCannotRotateCertificate": true,
+    "crossTenantEnrollmentGuard": true,
+    "newTokenRotatesAndRevokesOldCertificate": true
+  }
+}

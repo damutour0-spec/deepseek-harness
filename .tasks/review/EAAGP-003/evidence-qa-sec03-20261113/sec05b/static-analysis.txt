@@ -1,0 +1,24 @@
+=== FILE HASHES ===
+bak path E:\work\deepseek harness\.tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md.bak-20261113-sec05b
+bak sha 6CAE15AAEC55B5225F8973D554C8EBD0724249B60AD2E6D3182F241FD749258A size 31142
+cur path E:\work\deepseek harness\.tasks\review\EAAGP-003\sec-03-reconcile-2026-11-13.md
+cur sha 29E615BECBC2B50C4AC95EA1D5637FF8232E26717DB3FFA1274B998646D49B80 size 35452
+claimed bak 6CAE15AAEC55B5225F8973D554C8EBD0724249B60AD2E6D3182F241FD749258A
+claimed cur 29E615BE...9B80
+bak_match_claimed True
+prefix_ok True
+delta_bytes 4310
+bak enc {'bom': False, 'crlf': 0, 'lf': 317, 'cr': 0, 'utf8': True, 'fffd': False, 'size': 31142, 'lines': 317}
+cur enc {'bom': False, 'crlf': 0, 'lf': 357, 'cr': 0, 'utf8': True, 'fffd': False, 'size': 35452, 'lines': 357}
+bak_lines 317 cur_lines 357 added 40
+first_diff_line 318
+strict_append_line_start 318
+added_line_range L318-L357
+added_count 40
+added_bytes enc {'bom': False, 'crlf': 0, 'lf': 40, 'cr': 0, 'utf8': True, 'fffd': False, 'size': 4310, 'lines': 40}
+bak_endswith_LF True bak_endswith_CRLF False
+numstat_stdout 40	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md.bak-20261113-sec05b" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\sec-03-reconcile-2026-11-13.md"
+numstat_stderr 
+numstat_rc 1
+stat ...iew\\EAAGP-003\\sec-03-reconcile-2026-11-13.md" | 40 ++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)

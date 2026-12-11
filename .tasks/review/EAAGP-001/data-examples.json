@@ -1,0 +1,163 @@
+{
+  "assetVersion": {
+    "id": "asset_001@1.0.0",
+    "assetId": "asset_001",
+    "tenantId": "tenant_a",
+    "version": "1.0.0",
+    "revision": 1,
+    "canonicalKind": "skill",
+    "lifecycleStatus": "ACTIVE",
+    "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
+    "deprecatedAt": null,
+    "replacedByVersionId": null,
+    "frozenContent": {
+      "kind": "prompt",
+      "body": "approved example"
+    }
+  },
+  "principal": {
+    "schemaVersion": "principal-v1",
+    "kind": "human",
+    "subjectId": "user_001",
+    "tenantIds": ["tenant_a"],
+    "selectedTenantId": "tenant_a",
+    "roles": ["role_asset_owner"],
+    "attributes": {"department": "pilot", "clearance": "internal"},
+    "statusVersion": 3,
+    "membershipVersion": 5,
+    "roleVersion": 7,
+    "authn": {
+      "method": "sso",
+      "strength": "STRONG",
+      "credentialId": "cred_001",
+      "authenticatedAt": "2026-11-06T09:55:00Z"
+    },
+    "runtimeBinding": null
+  },
+  "decision": {
+    "schemaVersion": "decision-v1",
+    "effect": "PERMIT",
+    "reasonCode": "OWNER_SAME_TENANT",
+    "decisionId": "dec_001",
+    "policyVersion": "pol_v1",
+    "policyDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    "evaluatedAt": "2026-11-06T09:59:59Z",
+    "resourceDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
+    "requestHash": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+    "cacheKey": null,
+    "cacheExpiresAt": null,
+    "obligations": {
+      "approvalRequired": false,
+      "onlineRequired": true,
+      "leaseRequired": false,
+      "mfaRequired": false,
+      "auditProfile": "metadata",
+      "redactionProfile": "none"
+    }
+  },
+  "shareGrant": {
+    "id": "grant_001",
+    "versionId": "asset_001@1.0.0",
+    "ownerTenantId": "tenant_a",
+    "granteeTenantId": "tenant_b",
+    "actions": ["ast.version.read", "ast.content.read"],
+    "expiresAt": "2026-12-31T23:59:59Z",
+    "revokedAt": null,
+    "revokedBy": null,
+    "revision": 1
+  },
+  "variant": {
+    "id": "var_001",
+    "assetId": "asset_001",
+    "parentVersionId": "asset_001@1.0.0",
+    "kind": "skill",
+    "revision": 2,
+    "parentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905",
+    "overlay": {
+      "body": "tenant-safe overlay"
+    },
+    "mergeRules": {
+      "strategy": "three-way"
+    },
+    "materializerVersion": "materializer-v1"
+  },
+  "candidate": {
+    "id": "cand_001",
+    "tenantId": "tenant_a",
+    "sourceTaskRunId": "task_001",
+    "sourceDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "revision": 4,
+    "status": "HANDED_OFF",
+    "gates": {
+      "sanitized": true,
+      "generalized": true,
+      "reviewed": true,
+      "regressed": true,
+      "sourceAuthorized": true
+    }
+  },
+  "impactAnalysis": {
+    "analysisId": "impact_001",
+    "rootVersionId": "asset_001@1.0.0",
+    "snapshotAt": "2026-11-06T12:00:00Z",
+    "dependencySnapshotDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "partial": false,
+    "truncated": false,
+    "safeToProceed": true,
+    "algorithmVersion": "impact-v1"
+  },
+  "dependencyClosure": {
+    "ownerVersionId": "asset_001@1.0.0",
+    "closureSnapshotId": "dcs_av_001",
+    "closureSchemaVersion": "closure-v1",
+    "resolvedAt": "2026-11-09T10:00:00Z",
+    "dependencyDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "closureDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "knowledgeSnapshots": [
+      {"snapshotId": "ks_sop_2026_01", "contentDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "aclDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"}
+    ],
+    "compatibilityResults": [
+      {"subjectVersionId": "asset_schema_001@1.0.0", "validationId": "sval_001", "result": "compatible", "validatorVersion": "jsonschema-validator-v1"}
+    ],
+    "aclDecisions": [
+      {"versionId": "asset_001@1.0.0", "action": "ast.version.consume", "effect": "PERMIT", "reasonCode": "OWNER_SAME_TENANT", "decisionId": "dec_001"}
+    ],
+    "nodes": [
+      {"versionId": "asset_001@1.0.0", "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_a"},
+      {"versionId": "asset_schema_001@1.0.0", "contentDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "canonicalKind": "schema", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_a"}
+    ],
+    "edges": [
+      {"sourceVersionId": "asset_001@1.0.0", "targetVersionId": "asset_schema_001@1.0.0", "relationType": "hard"}
+    ],
+    "algorithmVersion": "closure-v1",
+    "partial": false,
+    "truncated": false
+  },
+  "assetAuditEvent": {
+    "eventId": "event_001",
+    "schemaVersion": "audit-event-v1",
+    "chainId": "tenant_a:2026-11-06:a",
+    "sequence": 1,
+    "tenantId": "tenant_a",
+    "occurredAt": "2026-11-06T10:00:00Z",
+    "actorType": "human",
+    "actorId": "user_001",
+    "action": "ast.version.freeze",
+    "resourceType": "asset_version",
+    "resourceId": "asset_001@1.0.0",
+    "outcome": "PERMIT",
+    "safeReasonCode": "OWNER_SAME_TENANT",
+    "requestId": "req_001",
+    "traceId": "trace_001",
+    "decisionId": "dec_001",
+    "policyVersion": "pol_v1",
+    "policyDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    "payloadHash": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "executionId": null,
+    "classification": "internal",
+    "prevEventHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "eventHash": "sha256:c26809beb7c2901b8aee8772ba65a18c02d4e05f8f3e0aba86a4e13a218abdbc",
+    "checkpointId": null,
+    "correctsEventId": null
+  }
+}

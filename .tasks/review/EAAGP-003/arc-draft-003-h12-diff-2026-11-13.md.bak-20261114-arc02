@@ -1,0 +1,304 @@
+# DRAFT-ARC-11：EAAGP-003 权限与审计 · 与 H-12 的差异稿
+
+- 编号：**DRAFT-ARC-11**（草案号；正式卡号待 Manager 发）
+- 编写：Architect（Grok Bot 执行者），2026-11-13（UTC+8）
+- 状态：DRAFT。只读调查 + 本新文件；**未修改 EAAGP-003 任何原文件**；未 git add/commit/push（D-16）。
+- 基准：H-12 原文 `.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:16,32-43`（CONFIRMED，`:6`）。H-12 之后又有已入账的决定，凡覆盖 H-12 某一句的，本文写明出处并采用后者，同时保留 H-12 原文对照。
+- 与 SEC-01 对齐注的关系：SEC 已在 `.tasks/review/EAAGP-003/task-order.md:112-148` 追加“SEC-01 对齐注”，其中 §3 第 1～3 条（`:135-143`）已覆盖 pause、SP 分级、CANCELLED 三类冲突。本文**不重复**其结论，只做三件事：① 给每条冲突补一条 H-12 原文对照和对齐口径；② 补 SEC-01 注没有列的位置；③ 列出与 SEC-01 注的口径分歧（§4）。
+- 行号口径：EAAGP-003 文件取 2026-11-13 17:0x（UTC+8）工作区版本（多数为已修改未提交状态）；其余为已提交版本。
+
+## 1. H-12 原文要点（对齐基准）
+
+| 要点 | H-12 原文位置 | 原文摘录 |
+|---|---|---|
+| 执行模型 | `h12-h13…md:16` | “每个 TaskRun 起一个独立的 DSH 进程” |
+| 取消映射 | `:34-37` | “取消映射保持 D1/D2 不变：SP1：权限插件拒绝新的工具调用，正在跑的工具跑完…SP2：对本任务进程发 `shutdown`。SP3：强制结束本任务的整棵进程树” |
+| 宽限与升级 | `:38` | “超过宽限（OQ-50=10 秒，H-4）自动升级 SP3，并记 `TERMINATED_UNCERTAIN`；证据截止仍为 OQ-51=30 秒” |
+| 无暂停 | `:39` | “契约与界面不提供暂停：`/pause` 返回 409，界面不显示暂停按钮。「稍后继续」统一为停止后重新运行” |
+| 取消通道 | `:43` | “SEC / FLT 的取消发起通道按现行权限规则，不在本条变更” |
+
+**SP0 怎么处理**：H-12 原文**没有提到 SP0**，只写了 SP1→SP2→SP3，并说“保持 D1/D2 不变”（`:34`）。D1：“SP1 是平台默认下限”（`.tasks/review/EAAGP-004-v2/decisions/adopted-decisions.md:16`）；D2：“实际 = `max(SP1, 工具声明级别)`”（`:17`）；终止契约同样写 `effectiveSafePoint = max(SP1_AFTER_CURRENT_TOOL, toolRegistry.terminationPolicy)`（`.tasks/review/EAAGP-004-v2/architect/immediate-termination.md:157`）。所以 `SP0_IMMEDIATE`（`immediate-termination.md:151`）可以保留为 ToolRegistry 的声明值，但**一期 TaskRun 取消时 SP0 永远不会成为实际级别**，起点就是 SP1。
+
+**覆盖 H-12 `:38` 的后续决定**：`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144-148`“SP3 强杀后的终止码：一期沿用 `CANCELLED`（不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造）；二期再评估。影响：TC-RUN-09 的 SP3 路径保持 `CANCELLED`”。该日志状态为 CONFIRMED（`:3`）。H-12 `:38` 的“记 `TERMINATED_UNCERTAIN`”因此一期不执行。
+
+## 2. 冲突清单（EAAGP-003 位置 → H-12 口径）
+
+“SEC-01”列：✔ = SEC-01 注已列出；＋ = 本文补充。
+
+| # | 位置 | 原文摘录 | 冲突点 | 对齐口径（依据） | SEC-01 |
+|---|---|---|---|---|---|
+| 1 | `EAAGP-003/human-decision-checklist.md:82` | “`SP0`≤1s／`SP1`≤工具 timeout（默认 30s）／`SP2`≤5s＋executor／`SP3` 强制终止” | ① 列出了 SP0 作为可用级别；② SP1 允许等到工具 timeout 30s，但 H-12 规定超 10s 宽限即升级；③ SP2 写成 executor 协作取消，H-12 是对本任务进程发 `shutdown` | 一期 TaskRun 取消起点 SP1（D1/D2）；SP1=停止标志拒绝新调用、在途跑完；超 10s 宽限升级；SP2=本任务进程 `shutdown`；SP3=本任务整棵进程树强杀（H-12 `:34-38`）。实测：SP1 停止延迟 5.4–7.6 s、SP2 立即中断、SP3 `taskkill /T /F` 整树（`EAAGP-004-v2/decisions/four-experiments-2026-11-13.md:116,128,135`）。该行数值来源是终止契约 `immediate-termination.md:151-154`（早于 H-12），属上游未回灌 | ✔（:140，未写 SP0 处理与 30s/10s 矛盾） |
+| 2 | `EAAGP-003/architecture-design-package.md:117` | “当前调用只在安全点（`SP0`～`SP3`）收尾，超宽限记 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`” | ① SP0；② `TERMINATED_PARTIAL`；③ 超宽限记 `TERMINATED_UNCERTAIN` | 安全点同第 1 条；partial 只是标记不是状态（C3，`adopted-decisions.md:15`；实现 `governance/src/task-run-state.ts:14`“无 `TERMINATED_PARTIAL` 状态”）；超宽限→SP3 路径一期记 `CANCELLED`（`decision-log-2026-11-13.md:147`） | ✔（:140、:143 只列了 SP0～SP3 与 `TERMINATED_PARTIAL`；＋ 同一行的 `TERMINATED_UNCERTAIN`） |
+| 3 | `EAAGP-003/human-decision-checklist.md:81` | “高风险终止上限 ≤45s（含宽限）…超期转 `TERMINATED_UNCERTAIN`” | ① 超期状态；② 45s 上限与 H-12“10s 宽限后升级 SP3、证据截止 30s”（`:38`）口径不同 | 状态：SP3 路径一期 `CANCELLED`（`:147`）；时限：以 10s 宽限 + 30s 证据截止为准，45s 需 SEC 说明来源或改为引用 OQ-50/51 | ✔（:143 列了状态）；＋ 45s 时限 |
+| 4 | `EAAGP-003/human-decision-checklist.md:83` | “终止宽限 `terminationGraceMs` 默认 10000ms｜超期→`TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`” | 宽限值一致；超期状态冲突 | 宽限 10000ms 与 H-12 `:38`、OQ-50 一致，保留；超期→SP3→一期 `CANCELLED`；partial 作标记 | ✔ |
+| 5 | `EAAGP-003/human-decision-checklist.md:80` | “断线／离线｜fail-closed：短 TTL 到期即停，恢复后补记 `OFFLINE_HALTED→TERMINATED`” | `OFFLINE_HALTED` 不在 TaskRun 状态集（`task-run-state.ts:20-36`） | fail-closed 本身与 ADR-0012（`docs/adr/0012-immediate-termination.md:15`）一致，保留；`OFFLINE_HALTED` 不作 TaskRun 状态。离线到期后落 `TERMINATED` 还是 `CANCELLED`，H-12 与 decision-log §6 都没写（§6 只管 SP3 强杀路径）→ **待 RUN 定**，见 §4 分歧 A | ✔（SEC-01 按 `CANCELLED` 对齐；本文认为依据不足） |
+| 6 | `EAAGP-003/human-decision-checklist.md:173` | “可暂停运行发送 pause／cancel，但命令已发与实际生效分事件” | TaskRun 暂停 | `/pause` 一律 409，无暂停按钮（H-12 `:39`）；只保留 cancel；“命令已发≠已生效”的分事件要求保留 | ✔（:137） |
+| 7 | `EAAGP-003/permission-matrix.md:238` | “已批准运行可发 pause／cancel，但‘命令已发’与‘实际暂停’分事件” | 同上 | 同上；“实际暂停”改读为“实际取消/终止” | ✔（:137） |
+| 8 | `EAAGP-003/architecture-design-package.md:116` | “可暂停运行另发命令并记录实际生效” | 同上 | 同上 | ✔（:137） |
+| 9 | `EAAGP-003/sequence-diagrams.md:166-167` | “按策略发 pause／cancel commandId”“实际 PAUSED／CANCELLED 另事件” | 出现 TaskRun `PAUSED` 事件 | 删去 pause/PAUSED 语义，只保留 cancel→`CANCELLED`（或终止链） | ✔（:137） |
+| 10 | `EAAGP-003/permission-matrix.md:196` | “operator→TaskRun／`run.task.control`｜合法状态、commandId…实际生效另事件” | 没写 pause，但 `run.task.control` 的动作范围未限定，第 7 条把 pause 归在“已批准运行”下 | `run.task.control` 只含 cancel（来自 Manager 的 TC-D3-SEC-01 卡片 `.tasks/review/eaagp-001-003-audit-retro-2026-11-13.md:131`，不是决策日志条目；H-12 `:39` 去掉暂停后，可用的 TaskRun 控制只剩取消）；取消通道权限不变（H-12 `:43`） | ＋ |
+
+**冲突条目合计 10 条**（SEC-01 已列 9 条，本文新增第 10 条，另补充 3 处细节：第 1 条 SP0 与 30s/10s、第 2 条 `TERMINATED_UNCERTAIN`、第 3 条 45s）。
+
+## 3. 已核实、不构成冲突的位置
+
+| 位置 | 原文摘录 | 判断 |
+|---|---|---|
+| `EAAGP-003/permission-matrix.md:117` | “`rbr.release.pause`／`rbr.release.resume`” | 是 PackageRelease 发布控制的暂停，不是 TaskRun 暂停；与 H-12 无关（SEC-01 `:137` 结论相同） |
+| `EAAGP-003/human-decision-checklist.md:55` | “已部署实例是否暂停、降级或只禁止新运行，必须在附加条件中明确” | 共享撤销政策里的部署实例处置，不是 TaskRun pause；建议 SEC 后续改写时避免“暂停”一词，非 H-12 冲突 |
+| `EAAGP-003/permission-matrix.md:158,161` | “立即终止＋安全点＋partial”“`mkt.automation.terminate`｜立即终止” | 与 ADR-0012、H-12 一致（partial 作标记即可） |
+| `EAAGP-003/idempotency-vector-mkt-draft.json:303` | `"safePoint": "SP1_AFTER_CURRENT_TOOL"` | 与 D1“SP1 为下限”一致 |
+| EAAGP-003 其余文件 | `acceptance-plan.md`、`ui-preview.md`、`verification-guide.md`、`data-structures.md`、`adr-contract-drafts.md`、`gap-analysis.md`、`implementation-slices.md`、`data-contracts.schema.json`、`action-registry.json` | 检索 `pause|PAUSED|暂停|SP[0-3]|TERMINATED|OFFLINE_HALTED|shutdown|进程|ACP|挂起` 无 TaskRun 执行模型相关命中；未发现“共享 DSH 进程”的表述 |
+
+## 4. 与 SEC-01 注 / Manager 口径的分歧
+
+- **分歧 A：“一期终止状态保持 CANCELLED”的适用范围。** Manager 口径和 SEC-01 注（`task-order.md:141-143`，并把 `human-decision-checklist.md:80、81、83` 都按 `CANCELLED` 对齐）把它写成一期 TaskRun 的通用终止状态。但出处 `decision-log-2026-11-13.md:144-148` 只针对“**SP3 强杀后**的终止码”，影响写的是“TC-RUN-09 的 SP3 路径”。同时：
+  - C3 已采纳“按终止契约走完整状态链；partial 是标记不是状态；`TERMINATED_UNCERTAIN` 补进 TaskRun；派发层用 `CANCELLED`”（`adopted-decisions.md:15`）；
+  - 已实现的状态机含 `TERMINATION_REQUESTED → TERMINATING → TERMINATED / TERMINATED_UNCERTAIN`（`governance/src/task-run-state.ts:31-35`），复核驳回等走 `TERMINATED`（`:10-13,51-54`）。
+  
+  建议口径：**一期“取消 / SP3 强杀”路径记 `CANCELLED`；撤权、订阅停止等外部终止事件仍走终止链，终态 `TERMINATED`；`TERMINATED_PARTIAL` 不存在（partial 为标记）；`TERMINATED_UNCERTAIN` 状态存在但一期 SP3 路径不写入。** 第 5 条离线到期落哪个终态，需 RUN 或 Manager 明确。
+- **分歧 B：H-12 原文 vs 后续决定。** H-12 `:38` 原文写“超宽限自动升级 SP3，并记 `TERMINATED_UNCERTAIN`”，Manager 的“保持 CANCELLED”与 H-12 原文字面不一致。本文以 H-12 为基准，但采用同为 CONFIRMED、时间更晚（2026-11-13，H-12 为 11-12）的 decision-log §6 覆盖这一句（SEC-01 注 `:143` 也同样处理）。如 Manager 坚持“以 H-12 原文为准”，则第 2～4 条应改为 `TERMINATED_UNCERTAIN`，需 Manager 裁定。
+- **分歧 C：“暂停在途返回 409”。** Manager 口径写“在途”，H-12 `:39` 原文是“`/pause` 返回 409”，不限于在途/运行中（SEC-01 注 `:136` 已指出）。本文按 H-12 原文：任何状态下调用 `/pause` 都返回 409。
+- **分歧 D：SP0。** SEC-01 注 `:138-140` 没有写 SP0 怎么处理；本文按 D1/D2 写明一期 SP0 不会成为实际级别（§1）。
+- **分歧 E：SP1 时长。** SEC-01 注没有点出 `human-decision-checklist.md:82` 的“SP1≤工具 timeout 默认 30s”与 H-12“10s 宽限后升级”的矛盾。另：实测报告 `four-experiments-2026-11-13.md:117` 写“超过 grace 才升级 SP2/SP3”，H-12 `:38` 写“自动升级 SP3”，两者措辞不同，以 H-12 为准，建议 RUN 在终止契约“DSH 机制映射”一节（H-12 `:45`）统一。
+
+## 5. 建议处置（不在本稿执行）
+
+1. SEC 在 003 原位（`human-decision-checklist.md:80-83,173`、`permission-matrix.md:196,238`、`architecture-design-package.md:116-117`、`sequence-diagrams.md:166-167`）是否加“见 SEC-01 对齐注”的引用注，由 Manager 决定（同 SEC-01 注 `:148`）。
+2. 分歧 A、B 请 Manager 在 decision-log 明确“一期 CANCELLED”的适用范围，再由 SEC 修订 SEC-01 注措辞（追加，不改原文）。
+3. 第 3 条 45s、第 5 条离线终态交 RUN/SEC 确认。
+
+## 更正注（2026-11-13 17:1x，UTC+8，Architect 追加）
+
+> 只追加，不改上文。本稿写成后，SEC 于 17:03（UTC+8）在 003 原文件中间插入了“SEC-01 对齐注引用”，导致部分行号下移。
+
+- **行号更正**：上文第 2 节第 6 条及第 5 节第 1 条中的 `EAAGP-003/human-decision-checklist.md:173`，现为 **`:175`**（原文“可暂停运行发送 pause／cancel…”未变，只是因为 `:91` 插入引用注而下移 2 行）。`:55`、`:80-83`、`:82` 不受影响；`permission-matrix.md:117,158,161,196,238`、`architecture-design-package.md:116-117`、`sequence-diagrams.md:166-167` 经复核行号不变。
+- **SEC 已加的原位引用注**：`human-decision-checklist.md:91`（指向第 80–83 行，口径为“一期终止状态仍为 `CANCELLED`；取消按 H-12 SP1→SP2→SP3”）、`human-decision-checklist.md:176`（TaskRun 不支持暂停）、`permission-matrix.md:239`（同上，并注明 `rbr.release.pause` 不受影响）。因此第 5 节第 1 条中这三处已有引用注；`architecture-design-package.md:116-117`、`sequence-diagrams.md:166-167`、`permission-matrix.md:196` 仍无原位引用注。
+- **分歧 A 同样适用于新引用注**：`human-decision-checklist.md:91` 把第 80–83 行的终止状态整体对齐为 `CANCELLED`，与本稿第 4 节分歧 A（§6 只覆盖 SP3 强杀路径）存在同样的口径差异。
+- **流程提示**：上述引用注是插在原文件中间，不在末尾；是否符合“只在末尾追加”的规则，由 Manager 判定。本稿未改动这些文件。
+
+## Manager 裁定（2026-11-13 17:07，UTC+8；Architect 按 Manager 两版裁定合并追加）
+
+> 只追加，不改上文。从本节起，引用一律写成“路径:行号 + 小节标题或原文片段”。下列行号已于 2026-11-13 17:09（UTC+8）在工作区重新核对，与上文及更正注一致（只有 `human-decision-checklist.md` 的“可暂停运行”一行已由更正注从 :173 改为 :175）。本稿自身的位置写作“本稿:行号”。
+
+### 1. 卡号与状态
+
+- 草案 ARC-11 的正式卡号为 **TC-D3-ARC-04**（本稿:3 写的“DRAFT-ARC-11”就此对应）。
+- 状态：**TC-D3-ARC-04 仍为草案**。待 SEC-03 / QA-02 复核，并等第 7 节三项 RUN 开放项回复后再定稿。
+
+### 2. SEC 原位插入的引用注不算违规
+
+- Manager 已按 QA 建议授权插入（先备份，只插入、不改原行）。QA 建议原文是 `.tasks/review/EAAGP-003/qa-t4-cgate.md:121`「5. 条件（提交 D-16 批 1 之前）」第 1 条：“**口径对齐注（TC-D3-SEC-01）：** 在 `human-decision-checklist.md`（:80-83、:173）、`permission-matrix.md:238` 等处追加对齐注……”。注意：该行写的 `:173` 是插入前的行号，现为 `:175`。
+- 涉及的插入位置：
+  - `.tasks/review/EAAGP-003/human-decision-checklist.md:91`“SEC-01 对齐注引用……上表第 80–83 行的终止状态”
+  - `.tasks/review/EAAGP-003/human-decision-checklist.md:176`“SEC-01 对齐注引用……TaskRun 不支持暂停”
+  - `.tasks/review/EAAGP-003/permission-matrix.md:239`“SEC-01 对齐注引用……TaskRun 不支持暂停”
+- 本稿:78「更正注 · 流程提示」中“是否符合‘只在末尾追加’的规则”的表述就此**收回**。
+- 另：本稿:71 更正注标题里的时间“17:1x”有误，实际追加时间是 17:06（UTC+8）。
+
+### 3. 分歧 B 定稿：CANCELLED 只适用于 SP3 强杀路径
+
+依据 `.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」，以及 `:148`“影响：TC-RUN-09 的 SP3 路径保持 `CANCELLED`。”按字面范围：
+
+- “一期沿用 `CANCELLED`”**只适用于 SP3 强杀路径**。它覆盖的是 `.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:38`“超过宽限……自动升级 SP3，并记 `TERMINATED_UNCERTAIN`”中的终止码。
+- 现有 TERMINATED 终止链**本稿不改**，但**列为待 RUN 确认的开放项**（第 7 节第 3 项）。该终止链包括：
+  - `.tasks/review/EAAGP-004-v2/decisions/adopted-decisions.md:15`「C3」“按终止契约走完整状态链；partial 是标记不是状态；TERMINATED_UNCERTAIN 补进 TaskRun”
+  - `governance/src/task-run-state.ts:31`“TERMINATION_REQUESTED: ['RUNNING', 'AWAITING_REVIEW', 'DISPATCHING']”
+  - `governance/src/task-run-state.ts:35`“ARCHIVED: ['COMPLETED', 'FAILED', 'CANCELLED', 'TERMINATED', 'TERMINATED_UNCERTAIN']”
+- 这一裁定同时了结了本稿:55「分歧 A」提出的适用范围问题。本稿:59 建议口径中的“一期‘取消 / SP3 强杀’路径记 `CANCELLED`”收窄为“**SP3 强杀路径**记 `CANCELLED`”；本稿:60「分歧 B」末句“如 Manager 坚持以 H-12 原文为准……需 Manager 裁定”不再适用。
+
+本稿中凡写 `CANCELLED` 的口径，一律限定在 SP3 路径。逐条修订如下：
+
+| 冲突 # | 位置（本稿 → 003 原文） | 原稿口径 | 修订后口径 |
+|---|---|---|---|
+| 2 | 本稿:31 → `.tasks/review/EAAGP-003/architecture-design-package.md:117`“超宽限记 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`” | 超宽限→SP3 路径一期记 `CANCELLED` | 超宽限升级 SP3 强杀的，一期记 `CANCELLED`。非 SP3 路径的终止（撤权等外部终止）沿用现有终止链（`TERMINATED`／`TERMINATED_UNCERTAIN`），本稿不改，待 RUN 确认。`TERMINATED_PARTIAL` 不存在（`governance/src/task-run-state.ts:14`“**无** `TERMINATED_PARTIAL` 状态”）。 |
+| 3 | 本稿:32 → `.tasks/review/EAAGP-003/human-decision-checklist.md:81`「高风险终止上限 ≤45s（含宽限）」“超期转 `TERMINATED_UNCERTAIN`” | 状态：SP3 路径一期 `CANCELLED` | 只有经 SP3 强杀收尾的，才记 `CANCELLED`。其它情形按现有终止链，待 RUN 确认。45s 时限问题本次裁定未涉及，维持原稿“需 SEC 说明来源”。 |
+| 4 | 本稿:33 → `.tasks/review/EAAGP-003/human-decision-checklist.md:83`「终止宽限 `terminationGraceMs`」“超期→`TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`” | 超期→SP3→一期 `CANCELLED` | 同第 2 条：SP3 路径记 `CANCELLED`，其它情形按现有终止链待 RUN 确认。partial 只作标记。 |
+| 5 | 本稿:34 → `.tasks/review/EAAGP-003/human-decision-checklist.md:80`「断线／离线」“恢复后补记 `OFFLINE_HALTED→TERMINATED`” | 待 RUN 定 | 不套用 `CANCELLED`（离线到期不是 SP3 强杀路径）。列为开放项，见第 7 节第 1 项。 |
+| 9 | 本稿:38 → `.tasks/review/EAAGP-003/sequence-diagrams.md:167`“实际 PAUSED／CANCELLED 另事件” | 只保留 cancel→`CANCELLED`（或终止链） | 删去 PAUSED。cancel 升级到 SP3 强杀的，记 `CANCELLED`。未到 SP3 就结束的取消，终态以现有实现为准，本稿不改，并入第 7 节第 3 项待 RUN 确认。 |
+
+SEC 映射范围偏大：`.tasks/review/EAAGP-003/human-decision-checklist.md:91`“对 TaskRun 以对齐注为准：一期终止状态仍为 `CANCELLED`”把第 80–83 行的终止状态整体映射为 `CANCELLED`，超出 §6 的 SP3 路径范围。Manager 已要求 SEC 追加收窄注。本稿不改该文件。
+
+### 4. 分歧 C 定稿：任何 /pause 都返回 409
+
+- 以 `.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:39`“契约与界面不提供暂停：`/pause` 返回 409”为准。**任何** `/pause` 都返回 409，不限于“在途”。Manager 已确认其“在途”一词用词不严。
+- 这也与 RUN 已实现的 resume 统一返回 409 一致。代码证据（已提交 `3b63a42`“fix(run): TC-RUN-09 resume 统一 409……”）：
+  - `governance/src/fleet-v1.ts:503`“app.post('/api/v1/task-runs/:id/pause'……fail(reply, 409, 'PAUSE_NOT_SUPPORTED'”
+  - `governance/src/fleet-v1.ts:505-507`“/resume 与 /pause 同口径。一期无暂停即无恢复……一律 409 PAUSE_NOT_SUPPORTED”
+  - 测试 `governance/test/run-tenant-termination.test.mjs:318`“/resume returns 409 PAUSE_NOT_SUPPORTED for anonymous, same-tenant, cross-tenant and unknown ids”
+- 附带发现（不在本裁定范围）：旧接口 `governance/src/tasks.ts:66-70`「// 恢复」`app.post('/tasks/:id/resume'……transition(id, 'running'……)` 仍会迁移状态，不返回 409；同文件 `:61-63` 的 `/tasks/:id/pause` 已返回 409。是否需要统一，请 RUN 判断。
+
+### 5. 冲突 #5 OFFLINE_HALTED
+
+列为开放项，由 RUN 定（Manager 已询问 RUN）。原文：`.tasks/review/EAAGP-003/human-decision-checklist.md:80`「断线／离线」“恢复后补记 `OFFLINE_HALTED→TERMINATED`”。见第 7 节第 1 项。
+
+### 6. 分歧 E 定稿
+
+- SP 升级级别以 `.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:38`“自动升级 SP3”为准。`.tasks/review/EAAGP-004-v2/decisions/four-experiments-2026-11-13.md:117`“超过 grace（OQ-50=10 s）才升级 SP2/SP3”中的“SP2/SP3”不采用。
+- `.tasks/review/EAAGP-003/human-decision-checklist.md:82`「安全点分级」“`SP1`≤工具 timeout（默认 30s）”与 H-12 `:38`“超过宽限（OQ-50=10 秒……）”不一致。**本稿不写定值**，列为开放项，待 RUN 给出实现依据后再定（第 7 节第 2 项）。本稿:30 第 1 条中“超 10s 宽限升级”一句，相应改读为“超宽限升级，宽限取值待定”。
+
+### 7. SP0
+
+维持原稿处理，见本稿:20「SP0 怎么处理」。
+
+### 未决项
+
+| # | 未决项 | 涉及原文 | 负责方 |
+|---|---|---|---|
+| 1 | `OFFLINE_HALTED`：离线到期后落哪个终态，以及 `OFFLINE_HALTED` 是否进 TaskRun 状态集 | `.tasks/review/EAAGP-003/human-decision-checklist.md:80`「断线／离线」“`OFFLINE_HALTED→TERMINATED`” | RUN |
+| 2 | SP1 grace：SP1 30s 与 10s grace 不一致 | `.tasks/review/EAAGP-003/human-decision-checklist.md:82`“`SP1`≤工具 timeout（默认 30s）”；`.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:38`“超过宽限（OQ-50=10 秒，H-4）” | RUN |
+| 3 | TERMINATED 链处置：非 SP3 路径的终止（含未到 SP3 的取消）是否仍按 C3 终止链落 `TERMINATED`／`TERMINATED_UNCERTAIN` | `.tasks/review/EAAGP-004-v2/decisions/adopted-decisions.md:15`「C3」；`governance/src/task-run-state.ts:31`“TERMINATION_REQUESTED: [...]”、`:35`“ARCHIVED: [...]” | RUN |
+
+## 更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）
+
+> 只追加，不改上文。追加人：Architect，2026-11-13（UTC+8）。输入：Manager 裁定（2026-11-13 17:22）；RUN 只读说明 `.tasks/review/EAAGP-003/run-oq-arc04-2026-11-13.md`（下称“RUN 说明”）。本节引用的行号在写入前（17:27，UTC+8）已重新核对。`architecture-design-package.md`、`sequence-diagrams.md` 的 SHA256 前缀为 `6259048527FA5B7D`、`839526E3BDDCE3D0`，与 QA 记录一致（`.tasks/review/EAAGP-003/qa-t4-cgate-cond1-correction-reverify-2026-11-13.md:126-127`「7. 仍作备注、归架构师的两处」），说明两文件未被改动。
+
+### 1. 口径变化：CANCELLED 的适用范围从“只覆盖 SP3”扩为“取消和 SP3 路径”
+
+- **上轮**（本稿:99「3. 分歧 B 定稿：CANCELLED 只适用于 SP3 强杀路径」）：`CANCELLED` 只用于 SP3 强杀。
+- **本轮（Manager 17:22 裁定 (1)）**：`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」覆盖**取消路径和 SP3 路径**。
+  - 取消路径指 `RUNNING → CANCEL_REQUESTED → CANCELLED`：
+    - 状态表：`governance/src/task-run-state.ts:28-29`“CANCEL_REQUESTED: ['RUNNING'], CANCELLED: ['CANCEL_REQUESTED']”。
+    - 接口：`governance/src/fleet-v1.ts:521`“/api/v1/task-runs/:id/cancel”、`:565`“/api/v1/task-runs/:id/cancelled”。
+    - 节点在 SP1/SP2/SP3 任一级收尾后都上报 `/cancelled`：`node-agent/node-agent.mjs:644`、`:721`、`:740`“/task-runs/${task.id}/cancelled”。
+  - TERMINATED 链保持：`governance/src/task-run-state.ts:31-34`「终止链（C3 / D3）」；`governance/src/task-run-review.ts:490`、`:626`、`:734`“finalStatus: 'TERMINATED'”。
+  - 不加 `OFFLINE_HALTED`：已复核 `governance/src`、`node-agent` 中都没有该标识（见第 5 节）。
+- **与 decision-log 字面范围的差异（提请 Manager 入账）**：§6 原文 `:148` 写的是“影响：TC-RUN-09 的 SP3 路径保持 `CANCELLED`”，字面上只覆盖 SP3。把范围扩到未升到 SP3 的取消，属于 Manager 本轮的裁定，不是 §6 原文。不过它与现有实现一致（见上），也与 RUN 说明 :54“一期「取消 / SP3 强杀」路径终态保持 `CANCELLED`”一致。建议 Manager 在 decision-log 追加一条，写明这一范围。
+- **SEC 已追加的更正注仍写“只适用于 SP3”，与本轮裁定冲突**：
+  - `.tasks/review/EAAGP-003/human-decision-checklist.md:271`“**`CANCELLED` 只适用于 SP3 强杀后的终止码**”
+  - `.tasks/review/EAAGP-003/task-order.md:154`“**`CANCELLED` 只适用于 SP3 强杀路径**”
+
+  需要 SEC 再追加一条，把范围扩为“取消和 SP3 路径”。本稿不改这两个文件；checklist 末尾的 ARC 更正注里也点明了这一点。
+
+### 2. 受 (1)(2) 影响的冲突条目：修订后口径
+
+时限的依据：
+- `.tasks/review/EAAGP-004-v2/decisions/adopted-decisions.md:89`“**H-4** | **OQ-50=10s / OQ-51=30s**”
+- `node-agent/node-agent.mjs:52-53`“TC-RUN-09：SP1 停止标志后等待多久自动进入 SP2……`DSH_SP1_STOP_GRACE_MS ?? 10000`”
+- `node-agent/node-agent.mjs:50-51`“SP2 shutdown 后等待进程退出的宽限；超时自动升级 SP3……`DSH_TERMINATION_GRACE_MS ?? 10000`”
+- `governance/src/task-run-review.ts:50-51`“TERMINATION_GRACE_MS = 10_000; TERMINATION_EVIDENCE_DEADLINE_MS = 30_000”
+
+| # | 003 位置（原文片段） | 修订后口径（取代本稿 §2 与「Manager 裁定」节的对应口径） |
+|---|---|---|
+| 1 | `human-decision-checklist.md:82`「安全点分级」“`SP1`≤工具 timeout（默认 30s）／`SP2`≤5s＋executor” | SP1 = 停止标志、拒绝新调用、在途工具跑完，**停止宽限 10s** 后升 SP2；SP2 = 对本任务进程发 `shutdown`，**终止宽限 10s**（OQ-50）后升 SP3；SP3 = 杀整棵进程树。“工具 timeout 默认 30s”只是单次工具调用的超时（`governance/src/tool-studio.ts:27`“timeoutMs: 30000”），不作取消时限。SP0 维持原稿处理（本稿:20「SP0 怎么处理」）。本稿:137-138（「6. 分歧 E 定稿」）中“不写定值”的说法就此作废。 |
+| 2 | `architecture-design-package.md:117`“超宽限记 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`” | 见第 3 节（QA 归 ARC 的两处）。 |
+| 3 | `human-decision-checklist.md:81`「高风险终止上限」“≤45s（含宽限）……超期转 `TERMINATED_UNCERTAIN`” | 时限：45s 改为引用 **10s 停止宽限 + 10s 终止宽限（OQ-50）+ 30s 证据截止（OQ-51）**；代码里没有 45s 常量（RUN 说明 :103，已复核）。状态：取消/SP3 路径记 `CANCELLED`；已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。`TERMINATED_UNCERTAIN` 状态保留，但一期没有写入路径（`governance/src/task-run-review.ts:210` 只在类型中出现；生产写入都是 `'TERMINATED'`，见 `:490/:626/:734`）。 |
+| 4 | `human-decision-checklist.md:83`「终止宽限 `terminationGraceMs`」“超期→`TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN`” | 10000ms 保留（= OQ-50）。超期则升 SP3：取消/SP3 路径记 `CANCELLED`；终止链记 `TERMINATED`。`TERMINATED_PARTIAL` 不是状态，partial 记为 `termination.partial` 标记（`governance/src/task-run-state.ts:14`）。 |
+| 5 | `human-decision-checklist.md:80`「断线／离线」“恢复后补记 `OFFLINE_HALTED→TERMINATED`” | 不加 `OFFLINE_HALTED`。fail-closed 保留（`docs/adr/0012-immediate-termination.md:15`“离线：Lease 到期 fail-closed”）。离线且 Lease 到期时的终态与收口权，转新 OQ **DRAFT-ARC-OQ-01**（第 6 节）。 |
+| 8 | `architecture-design-package.md:116`“可暂停运行另发命令” | 见第 3 节。 |
+| 9 | `sequence-diagrams.md:166-167`“按策略发 pause／cancel”“实际 PAUSED／CANCELLED” | 见第 3 节。本稿:118 中“未到 SP3 就结束的取消，终态以现有实现为准”改为：**取消路径无论在哪一级收尾，都记 `CANCELLED`**。 |
+
+#6、#7、#10 不受影响，维持原口径（TaskRun 无暂停，`/pause` 返回 409；`run.task.control` 只含 cancel）。
+
+### 3. QA 归 ARC 的两处：最终对齐口径
+
+依据 `.tasks/review/EAAGP-003/qa-t4-cgate-cond1-correction-reverify-2026-11-13.md:122`「7. 仍作备注、归架构师的两处」。
+
+**(a) `architecture-design-package.md:116`“……在线高风险每次重检；可暂停运行另发命令并记录实际生效；……”**
+
+改读为：撤权命中运行中的 TaskRun 时，**只发取消命令**（TaskRun 无暂停：`.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:39`“`/pause` 返回 409”；`governance/src/fleet-v1.ts:503`“/api/v1/task-runs/:id/pause……409, 'PAUSE_NOT_SUPPORTED'”）。“命令已发 ≠ 实际生效”分事件记录的要求保留。同行其余内容（撤权事务、在线高风险重检、离线短 TTL）不变。
+
+**(b) `architecture-design-package.md:117`“当前调用只在安全点（`SP0`～`SP3`）收尾，超宽限记 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 并保留 partial 事实”**
+
+改读为：
+- **安全点**：一期有效级别从 SP1 起（`.tasks/review/EAAGP-004-v2/decisions/adopted-decisions.md:16-17`「D1」「D2」），SP0 不作为有效级别。升级顺序为 SP1 → 10s 停止宽限 → SP2 `shutdown` → 10s 终止宽限（OQ-50）→ SP3 杀整树；证据截止 30s（OQ-51）。
+- **终态**：取消/SP3 路径记 `CANCELLED`；已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。`TERMINATED_PARTIAL` 不是状态，partial 事实以 `termination.partial` 标记保留。`TERMINATED_UNCERTAIN` 状态保留，一期不写入。
+- **撤权命中 RUNNING 时的实现缺口**：控制面终止只接受 `AWAITING_REVIEW`（`governance/src/task-run-review.ts:704-706`“TERMINATION_NOT_APPLICABLE_IN_STATE”）。运行中任务只能走节点 SP 链取消，按 (1) 记 `CANCELLED`；但撤权自动触发取消的调用方尚未接上（RUN 说明 :34“入口已具备、调用方待接”，已复核：`requestTermination` 只被 `:987`、`:1015` 两个 HTTP 入口调用）。这一缺口与离线收口一并登记在 DRAFT-ARC-OQ-01 的“关联”中。
+- 同行“在线 ≤5s”、DSH 资源 epoch/租约撤销等其余内容不变。
+
+**(c) `sequence-diagrams.md:166`“P->>R: 按策略发 pause／cancel commandId”、`:167`“R-->>P: 实际 PAUSED／CANCELLED 另事件；命令已发≠已生效”**
+
+改读为：
+- `:166`：P 只发 **cancel** commandId，不发 pause。
+- `:167`：R 回报实际 `CANCELLED`（取消/SP3 路径）作为另一事件；“命令已发 ≠ 已生效”保留。若任务已在 `AWAITING_REVIEW`，则走 TERMINATED 链，记 `TERMINATED`。
+- 不再出现 TaskRun `PAUSED`。
+- `:168`“已签发离线租约无法即时撤回”与 DRAFT-ARC-OQ-01 相关。
+
+以上三处已在各自文件末尾追加简短更正注，均未插入中间、未改原行。
+
+### 4. 关闭开放项
+
+本稿:144「未决项」中的三项均据 Manager 17:22 裁定关闭：
+
+| # | 开放项 | 关闭口径 |
+|---|---|---|
+| 1 | `OFFLINE_HALTED` | 不加入 TaskRun 状态集（代码中无此状态）。离线终态与收口权转新 OQ DRAFT-ARC-OQ-01。 |
+| 2 | SP1 grace | 取 10s（停止宽限）；SP2 后再取 10s 终止宽限（OQ-50）；证据截止 30s（OQ-51）。checklist :81/:82 的数值变更待 li 在 001–003 验收时确认。 |
+| 3 | TERMINATED 链处置 | 保持 C3 / `task-run-state.ts` 现有终止链；`CANCELLED` 只用于取消和 SP3 路径。 |
+
+### 5. 对 RUN 说明的复核
+
+**已核实一致**：
+- `governance/src/task-run-state.ts:20-36` 没有 `OFFLINE_HALTED`；`governance/src`、`node-agent` 的代码中也检索不到。
+- `node-agent/node-agent.mjs:50-53`（两个 10000 默认值）、`:296-313`、`:622-635`、`:641-646`、`:718-722`、`:739-741`。
+- `governance/src/task-run-review.ts:50-51`、`:475`、`:532`（到期只在复核决策时落地，未见后台 sweep）、`:704-706`、`:734`。
+- `governance/src/fleet-v1.ts:521`、`:562`、`:565`、`:647`。
+- `governance/src/tool-studio.ts:27`。
+- `.tasks/review/EAAGP-004-v2/architect/immediate-termination.md:152`、`:159`、`:160`。
+- `.tasks/review/EAAGP-004-v2/decisions/adopted-decisions.md:89`。
+- `docs/adr/0012-immediate-termination.md:15`。
+
+**不一致或需注意**：
+1. RUN 说明 :69 写“全仓 `.ts/.js/.mjs` 无该标识；仅出现在文档”。设计原型 HTML 里有 `OFFLINE_HALTED`，作为 Lease 状态出现，例如 `.tasks/review/EAAGP-004-v2/pd-run/prototype/index.html:424`、`.tasks/review/EAAGP-004-v2/pd-run/ui-state-matrix.md:96`“B-OFF 离线……"OFFLINE_HALTED · 高风险工具禁止 · RUN 消费后进入终止链"”。那里是 Lease 状态而非 TaskRun 状态，不影响结论，但 PD-RUN 的设计稿需同步。
+2. **Manager 口径“OQ-51 的 10s/10s/30s”**：按 `.tasks/review/EAAGP-004-v2/decisions/adopted-decisions.md:89`，OQ-51 只是 30s 证据截止，OQ-50 是 10s 终止宽限。**10s 停止宽限（SP1→SP2）只是代码默认值**（`node-agent/node-agent.mjs:52`“TC-RUN-09”），决策记录中**未找到**出处。
+3. **两段宽限与 H-12 字面的差异**：`.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:38` 只写了一段宽限：“超过宽限（OQ-50=10 秒，H-4）自动升级 SP3”。Manager 裁定 (2) 和代码是两段（SP1 →10s→ SP2 →10s→ SP3），与 `.tasks/review/EAAGP-004-v2/decisions/four-experiments-2026-11-13.md:117`“超过 grace……才升级 SP2/SP3”一致。因此上轮本稿:137「6. 分歧 E 定稿」中“‘SP2/SP3’不采用”与本轮裁定相矛盾，建议改读为“依次升级 SP2、SP3”，并由 Manager 确认后入账 decision-log。
+4. RUN 说明 :34 引 `task-run-review.ts:653-762` 为 `requestTermination`；函数实际从 `:657` 开始（`:653` 是注释起点），不影响结论。
+
+### 6. 新 OQ 登记
+
+- **DRAFT-ARC-OQ-01**（正式 OQ 号待 Manager 发）：节点离线且 Lease 到期时，`RUNNING`／`DISPATCHING`／`CANCEL_REQUESTED` 三种 TaskRun 的终态与收口权，以及节点恢复后迟到上报的处理。
+- 方案页：`.tasks/review/EAAGP-003/arc-draft-oq-offline-lease-expiry-2026-11-13.md`。
+
+### 7. 状态
+
+TC-D3-ARC-04 仍为草案（设计对齐稿）。等待 QA 复核与 SEC-03 回复；`human-decision-checklist.md` :81/:82 的数值变更待 li 在 001–003 验收时确认；DRAFT-ARC-OQ-01 待 li 拍板。
+
+## 补充注（D-20，2026-11-13 17:31 UTC+8）
+
+> 只追加，不改上文。追加人：Architect。
+
+**决策出处**（`.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md`，工作区未提交）：
+- `:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」
+- `:288`“D-20（li 2026-11-13 17:31 确认）：修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s（node-agent.mjs SP1_STOP_GRACE_MS），SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）。与现有代码一致，不改代码。上轮“不采用 SP2/SP3”的裁定作废。”
+- `:289`“本条取代上节「Manager 裁定 2026-11-13 17:30」中‘宽限期口径……待 li 决定’一条。”
+
+**CANCELLED 范围**：已入账于同文件 `:277`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围（ARC-04 / RUN OQ）」。`:279`“§6（:144-148）的 CANCELLED 终态适用于：取消路径……与 SP3 强杀路径”；`:284`“本条为 Manager 澄清，li 在 001–003 验收时一并确认。”
+
+据此：
+1. **两段宽限已由 Human（li）采纳**。它修改了 `.tasks/review/EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:38` 的单段写法（“超过宽限（OQ-50=10 秒，H-4）自动升级 SP3”）。
+2. **本稿第三轮更正注中下列口径据 D-20 有效**：
+   - 本稿:183（冲突 #1，checklist :82）“SP1 = 停止标志……**停止宽限 10s** 后升 SP2；SP2……**终止宽限 10s**（OQ-50）后升 SP3”
+   - 本稿:185（冲突 #3，checklist :81）“45s 改为引用 **10s 停止宽限 + 10s 终止宽限（OQ-50）+ 30s 证据截止（OQ-51）**”
+   - 本稿:204「3. QA 归 ARC 的两处」(b)“升级顺序为 SP1 → 10s 停止宽限 → SP2 `shutdown` → 10s 终止宽限（OQ-50）→ SP3 杀整树”
+   - 本稿:226（开放项 #2 SP1 grace）“取 10s（停止宽限）；SP2 后再取 10s 终止宽限（OQ-50）；证据截止 30s（OQ-51）”
+3. **作废**：本稿:137「6. 分歧 E 定稿」中“`four-experiments-2026-11-13.md:117`……中的‘SP2/SP3’不采用”一句作废；`four-experiments-2026-11-13.md:117`“超过 grace……才升级 SP2/SP3”与 D-20 一致。本稿:138 中“**本稿不写定值**”一句同时失效。本稿:244 的建议（“改读为‘依次升级 SP2、SP3’……由 Manager 确认后入账”）已由 D-20 实现。
+4. **10s 停止宽限的出处**：本稿:243 写的是决策记录中“未找到”。现在它的出处是 D-20（decision-log `:288`）。OQ 编号不变：OQ-50 = 10s 终止宽限，OQ-51 = 30s 证据截止。
+5. **状态**：本稿:254 中“`human-decision-checklist.md` :81/:82 的数值变更待 li 在 001–003 验收时确认”，其宽限数值部分已由 D-20 确认。CANCELLED 范围仍按 decision-log `:284` 由 li 在验收时一并确认。TC-D3-ARC-04 仍为草案，待 QA 复核与 SEC-03。DRAFT-ARC-OQ-01 不涉及宽限数值，不受影响。
+
+## 追加注（QA 非阻断注记 (2)，2026-11-13 17:48）
+
+只追加，不改上文。追加人：Architect，2026-11-13（UTC+8）。对应 QA 报告 `.tasks/review/EAAGP-003/qa-arc04-r3-oq01-design-reverify-2026-11-13.md` 非阻断注记 (2)。写入前已按 UTF-8 在仓库复核。
+
+更正对 `governance/src/tasks.ts:66-70` 的描述。该描述位于本稿 :129（「### 4. 分岔 C 定稿：任何 /pause 都返回 409」），原文为：旧接口 `/tasks/:id/resume`「// 恢复」`transition(id, 'running')` 仍会迁移状态、不返回 409。其后的「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」（:152 起）未改写该条。相对**当前工作区**该描述已过时。
+
+核实结果（2026-11-13 17:48，UTC+8）：
+
+- **HEAD（已提交）**：d��库 HEAD 为 `3c1ed6f`（`feat(sec): SEC F1-F3 resource revocation…`，提交时间 2026-11-13 17:45:17 +0800）。`git show HEAD:governance/src/tasks.ts` 的 `:66-70` 仍是「// 恢复」+ `app.post('/tasks/:id/resume'… transition(id, 'running', undefined, reply))`，会做状态迁移、不返回 409。最后一次触及该文件的已提交记录为 `e6ddc93`（2026-11-13 13:21:32 +0800，`feat(run): 实现 TC-RUN-04/09…`）。`fleet-v1.ts` 的 `/api/v1/task-runs/:id/resume` 已在 `3b63a42` 统一 409，与本稿 :125-128 一致，不在本条范围内。
+- **工作区（未提交）**：`git status --porcelain -- governance/src/tasks.ts` 为 ` M governance/src/tasks.ts`（已修改、未暂存、未提交）。工作区 `:66-70` 现为：注释写明「项目计划 §6 RUN / TC-RUN-09b：legacy /resume 与 /pause 同口径。一期无暂停即无恢复；不进入状态迁移、不查库，未认证与已认证请求一律 409 PAUSE_NOT_SUPPORTED」。实现为 `return reply.code(409).send({ error: { code: 'PAUSE_NOT_SUPPORTED', message: 'task pause/resume is not supported; stop and re-run instead' } })`。`git diff HEAD -- governance/src/tasks.ts` 仅此一段（:63 之后的 resume 路由）。RUN 尚未提交该改动。
+- 口径：提交前仍以 HEAD 为准；提交后以该提交为准。本注不改 :129 原文。
+
+## 勘误（2026-11-13 17:51）
+
+本稿上一节「追加注（QA 非阻断注记 (2)，2026-11-13 17:48）」中，「**HEAD（已提交）**」一句的「仓库」在写入时损坏为 `d` 加两个替换符（U+FFFD）。应读作：「仓库 HEAD 为 `3c1ed6f`」。其余核实内容不变。
+
+## 指向注（2026-11-14，TC-P1-CLOSE-ARC-01 第二轮）：OQ-52 Q4
+
+> 只追加，不改上文：第 59 行、第 205 行原文未改。追加人：Architect（Grok Bot 执行者），2026-11-14（UTC+8）。下文「Manager 2026-11-14 00:22 处理意见」是 Manager 转述，不是 li 已确认。
+
+1. **被取代的分句**：
+   - 第 59 行（§4「与 SEC-01 注 / Manager 口径的分歧」分歧 A 的建议口径）末分句「`TERMINATED_UNCERTAIN` 状态存在但一期 SP3 路径不写入。」及其后「第 5 条离线到期落哪个终态，需 RUN 或 Manager 明确」。
+   - 第 205 行（§3「QA 归 ARC 的两处」(b) 的「终态」条）末分句「`TERMINATED_UNCERTAIN` 状态保留，一期不写入。」
+   - 上述「一期不写入」已被 OQ-52 Q4 取代：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:412-421`「OQ-52 收口」，提交 `b7d5de4`。第 421 行把第 281 行「TERMINATED_UNCERTAIN 一期不写入」改为「TERMINATED_UNCERTAIN 一期写入」（方案 3：节点离线且 Lease 到期时，控制面走终止链，原因 `LEASE_EXPIRED`）。第 59 行「离线到期落哪个终态」由此闭合。
+2. **不变**：SP3 强杀路径一期仍记 `CANCELLED`（决策日志第 144–148 行 §6，第 421 行未改 §6），取消路径记 `CANCELLED`，`AWAITING_REVIEW` 下外部终止走 TERMINATED 链（决策日志第 416–417 行）；`TERMINATED_PARTIAL` 不是状态（第 420 行）。第 59 行、第 205 行中的这些部分仍有效。
+3. **待 li 确认**：Q4 的触发范围，即是否只限离线且 Lease 到期，以及离线判定口径。Manager 2026-11-14 00:22 处理意见：Q1–Q3 按方案 3 读；一期按 `node.last_seen` 超过 300s 判离线；`../EAAGP-004-v2/architect/immediate-termination.md:160` 按两段收口读（先 `TERMINATING`，30s 后落 `TERMINATED_UNCERTAIN`）。以上均待 li 确认。
+4. **同步注位置**：`./architecture-design-package.md:281-296`「OQ-52 Q4 同步注（2026-11-14，TC-P1-CLOSE-ARC-01）」；`./human-decision-checklist.md:333-342`（同名）。OQ 方案页 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md` 本注不改。

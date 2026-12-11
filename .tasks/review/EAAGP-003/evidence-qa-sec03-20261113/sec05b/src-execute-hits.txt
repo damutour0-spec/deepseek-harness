@@ -1,0 +1,6 @@
+BARE:
+
+WORD:
+governance/src/policy.ts:5:  *   action=read|write|execute|*，data_scope=ABAC 数据范围（空/* = 不限）。
+
+MKT:

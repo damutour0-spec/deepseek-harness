@@ -1,0 +1,921 @@
+NODE v24.19.0 USER c1test PWD /home/c1test/c1-gov
+
+added 105 packages, and audited 106 packages in 24s
+
+26 packages are looking for funding
+  run `npm fund` for details
+
+1 high severity vulnerability
+
+To address all issues, run:
+  npm audit fix
+
+Run `npm audit` for details.
+npm warn allow-scripts 4 packages have install scripts not yet covered by allowScripts:
+npm warn allow-scripts   @embedded-postgres/linux-x64@18.4.0-beta.17 (postinstall: node scripts/hydrate-symlinks.js)
+npm warn allow-scripts   esbuild@0.28.2 (postinstall: node install.js)
+npm warn allow-scripts   oracledb@6.9.0 (install: node package/install.js)
+npm warn allow-scripts   ssh2@1.17.0 (install: node install.js)
+npm warn allow-scripts
+npm warn allow-scripts Run `npm approve-scripts --allow-scripts-pending` to review, or `npm approve-scripts <pkg>` to allow.
+NPM_CI_EXIT 0
+TSC_EXIT 0
+TAP version 13
+# Subtest: L3：已验签 token + 声明会话经 Manifest 复核 → actor 补齐 session/task/grant/delegatedBy
+ok 1 - L3：已验签 token + 声明会话经 Manifest 复核 → actor 补齐 session/task/grant/delegatedBy
+  ---
+  duration_ms: 5.330529
+  type: 'test'
+  ...
+# Subtest: L3：声明会话不存在 → actor 保持 null，声明值不落库（不信任未验证输入）
+ok 2 - L3：声明会话不存在 → actor 保持 null，声明值不落库（不信任未验证输入）
+  ---
+  duration_ms: 1.825295
+  type: 'test'
+  ...
+# Subtest: L3：声明 delegatedBy 与 Manifest principal 不一致 → 关联失败且不写声明值
+ok 3 - L3：声明 delegatedBy 与 Manifest principal 不一致 → 关联失败且不写声明值
+  ---
+  duration_ms: 1.519287
+  type: 'test'
+  ...
+# Subtest: L3：未验签 token → 占位 actor，声明会话不关联（TOKEN_UNVERIFIED）
+ok 4 - L3：未验签 token → 占位 actor，声明会话不关联（TOKEN_UNVERIFIED）
+  ---
+  duration_ms: 0.771808
+  type: 'test'
+  ...
+# Subtest: L3：aud 越界（不在允许集）→ tokenAudience 仍取自已验签 payload 且标记 registered=false
+ok 5 - L3：aud 越界（不在允许集）→ tokenAudience 仍取自已验签 payload 且标记 registered=false
+  ---
+  duration_ms: 1.979003
+  type: 'test'
+  ...
+# Subtest: O-1：调用方 details 不能覆盖服务端事实（requestUrl / requestIdTag / tokenAudience 最后展开）
+ok 6 - O-1：调用方 details 不能覆盖服务端事实（requestUrl / requestIdTag / tokenAudience 最后展开）
+  ---
+  duration_ms: 1.834896
+  type: 'test'
+  ...
+# Subtest: O-1：requestIdTag 确定性、非明文、与明文长度无关
+ok 7 - O-1：requestIdTag 确定性、非明文、与明文长度无关
+  ---
+  duration_ms: 0.994882
+  type: 'test'
+  ...
+# Subtest: O-5：未路由拒绝按窗口限速（默认 20 行/60s），拒绝返回值不变且聚合行补记被抑制行数
+ok 8 - O-5：未路由拒绝按窗口限速（默认 20 行/60s），拒绝返回值不变且聚合行补记被抑制行数
+  ---
+  duration_ms: 7.701181
+  type: 'test'
+  ...
+# Subtest: R-1：限速键不含 METHOD——方法轮换不能放大每窗口 20 行的上限
+ok 9 - R-1：限速键不含 METHOD——方法轮换不能放大每窗口 20 行的上限
+  ---
+  duration_ms: 6.397601
+  type: 'test'
+  ...
+# Subtest: R-2：被窗口抑制的未路由拒绝不再触发 L3 会话关联 DB 查询
+ok 10 - R-2：被窗口抑制的未路由拒绝不再触发 L3 会话关联 DB 查询
+  ---
+  duration_ms: 10.52845
+  type: 'test'
+  ...
+# Subtest: O-5：限速只作用于未路由/非规范路径；已登记端点的拒绝仍逐条写
+ok 11 - O-5：限速只作用于未路由/非规范路径；已登记端点的拒绝仍逐条写
+  ---
+  duration_ms: 1.398367
+  type: 'test'
+  ...
+# Subtest: O-6：超长 query 值逐项截断并标记 requestUrlQueryValueTruncated
+ok 12 - O-6：超长 query 值逐项截断并标记 requestUrlQueryValueTruncated
+  ---
+  duration_ms: 0.617828
+  type: 'test'
+  ...
+# Subtest: C3/L4：未路由 / 非规范路径的审计 resource 使用常量，不写入攻击者可控 URL
+ok 13 - C3/L4：未路由 / 非规范路径的审计 resource 使用常量，不写入攻击者可控 URL
+  ---
+  duration_ms: 1.033255
+  type: 'test'
+  ...
+# Subtest: C3/L4：requestUrl 截断到固定上限、不拆分代理对，空值返回 null
+ok 14 - C3/L4：requestUrl 截断到固定上限、不拆分代理对，空值返回 null
+  ---
+  duration_ms: 0.351844
+  type: 'test'
+  ...
+# Subtest: O-2：requestUrlOriginalLength 记录原始长度事实（整数、不含原文、不受脱敏/截断影响）
+ok 15 - O-2：requestUrlOriginalLength 记录原始长度事实（整数、不含原文、不受脱敏/截断影响）
+  ---
+  duration_ms: 0.208786
+  type: 'test'
+  ...
+# Subtest: C3/L4：resource 同样有固定上限（路由 PEP 的请求体声明值也不能撑爆审计）
+ok 16 - C3/L4：resource 同样有固定上限（路由 PEP 的请求体声明值也不能撑爆审计）
+  ---
+  duration_ms: 0.100617
+  type: 'test'
+  ...
+# Subtest: O-6：敏感 query 键的值替换为 [REDACTED]，其余键按原顺序保留
+ok 17 - O-6：敏感 query 键的值替换为 [REDACTED]，其余键按原顺序保留
+  ---
+  duration_ms: 0.182589
+  type: 'test'
+  ...
+# Subtest: O-6：query 值逐项截断（64 字符）+ 整体 512 截断，标记分别上报
+ok 18 - O-6：query 值逐项截断（64 字符）+ 整体 512 截断，标记分别上报
+  ---
+  duration_ms: 0.127771
+  type: 'test'
+  ...
+# Subtest: O-6：脱敏在整体截断之前完成——截断不会把凭据"截回来"，也不会丢脱敏标记
+ok 19 - O-6：脱敏在整体截断之前完成——截断不会把凭据"截回来"，也不会丢脱敏标记
+  ---
+  duration_ms: 0.123052
+  type: 'test'
+  ...
+# Subtest: O-1：requestIdTag 确定性、非明文、定长；非法输入为 null
+ok 20 - O-1：requestIdTag 确定性、非明文、定长；非法输入为 null
+  ---
+  duration_ms: 0.236321
+  type: 'test'
+  ...
+# Subtest: O-5：只有未路由 / 非规范路径的拒绝属于"行数无界"（已登记/未登记路由不参与限速）
+ok 21 - O-5：只有未路由 / 非规范路径的拒绝属于"行数无界"（已登记/未登记路由不参与限速）
+  ---
+  duration_ms: 0.299061
+  type: 'test'
+  ...
+# Subtest: R-1：限速键的资源维度不含 METHOD（方法轮换不产生新键）
+ok 22 - R-1：限速键的资源维度不含 METHOD（方法轮换不产生新键）
+  ---
+  duration_ms: 0.357494
+  type: 'test'
+  ...
+# Subtest: G1-B registry：resolve 端点显式登记为 eaagp-runtime-resolve，其余运行侧端点登记为 eaagp-gateway
+ok 23 - G1-B registry：resolve 端点显式登记为 eaagp-runtime-resolve，其余运行侧端点登记为 eaagp-gateway
+  ---
+  duration_ms: 1.534363
+  type: 'test'
+  ...
+# Subtest: G1-B default：未登记端点（含前缀 / 方法不匹配）一律默认 eaagp-gateway，且只返回单值受众
+ok 24 - G1-B default：未登记端点（含前缀 / 方法不匹配）一律默认 eaagp-gateway，且只返回单值受众
+  ---
+  duration_ms: 0.24074
+  type: 'test'
+  ...
+# Subtest: G1-B normalization：query / fragment 被剥离；尾斜杠 / `//` / 编码 / 反斜杠 / 控制字符一律不归一
+ok 25 - G1-B normalization：query / fragment 被剥离；尾斜杠 / `//` / 编码 / 反斜杠 / 控制字符一律不归一
+  ---
+  duration_ms: 0.278064
+  type: 'test'
+  ...
+# Subtest: G1-B drift：声明与注册表逐条一致时启动断言通过（含 Fastify 路由存在性校验）
+ok 26 - G1-B drift：声明与注册表逐条一致时启动断言通过（含 Fastify 路由存在性校验）
+  ---
+  duration_ms: 57.024115
+  type: 'test'
+  ...
+# Subtest: G1-B drift：缺少路由声明 → 启动失败（missing）
+ok 27 - G1-B drift：缺少路由声明 → 启动失败（missing）
+  ---
+  duration_ms: 0.492987
+  type: 'test'
+  ...
+# Subtest: G1-B drift：注册表多出未声明端点 → 启动失败（extra）
+ok 28 - G1-B drift：注册表多出未声明端点 → 启动失败（extra）
+  ---
+  duration_ms: 0.208999
+  type: 'test'
+  ...
+# Subtest: G1-B drift：路由声明的受众与注册表不一致 → 启动失败
+ok 29 - G1-B drift：路由声明的受众与注册表不一致 → 启动失败
+  ---
+  duration_ms: 0.157824
+  type: 'test'
+  ...
+# Subtest: G1-B drift：注册表有条目但 app 上无对应 Fastify 路由 → 启动失败
+ok 30 - G1-B drift：注册表有条目但 app 上无对应 Fastify 路由 → 启动失败
+  ---
+  duration_ms: 1.649741
+  type: 'test'
+  ...
+# Subtest: G1-B drift：注册表只有默认受众（resolve 缺失）→ 启动失败
+ok 31 - G1-B drift：注册表只有默认受众（resolve 缺失）→ 启动失败
+  ---
+  duration_ms: 0.303454
+  type: 'test'
+  ...
+# Subtest: G1-B declaration：同端点双受众 / 同 id 双路径 / 非法路径 / 非法受众 → 抛错
+ok 32 - G1-B declaration：同端点双受众 / 同 id 双路径 / 非法路径 / 非法受众 → 抛错
+  ---
+  duration_ms: 0.613725
+  type: 'test'
+  ...
+# Subtest: G1-B declaration：重复声明同一端点同受众是幂等的（生产装配多次 build 不误报）
+ok 33 - G1-B declaration：重复声明同一端点同受众是幂等的（生产装配多次 build 不误报）
+  ---
+  duration_ms: 0.143201
+  type: 'test'
+  ...
+# Subtest: C5：app 不暴露 hasRoute() → 启动断言 fail-closed（不再静默跳过路由校验）
+ok 34 - C5：app 不暴露 hasRoute() → 启动断言 fail-closed（不再静默跳过路由校验）
+  ---
+  duration_ms: 1.685616
+  type: 'test'
+  ...
+# Subtest: C5：hasRoute 存在但不是函数 → 同样启动失败
+ok 35 - C5：hasRoute 存在但不是函数 → 同样启动失败
+  ---
+  duration_ms: 0.366962
+  type: 'test'
+  ...
+# Subtest: C5：hasRoute() 抛异常 → 异常穿透，启动失败（不得降级运行）
+ok 36 - C5：hasRoute() 抛异常 → 异常穿透，启动失败（不得降级运行）
+  ---
+  duration_ms: 92.542005
+  type: 'test'
+  ...
+# Subtest: C5：真实 Fastify 实例（hasRoute 可用）不受影响——全路由装配仍通过
+ok 37 - C5：真实 Fastify 实例（hasRoute 可用）不受影响——全路由装配仍通过
+  ---
+  duration_ms: 4.16307
+  type: 'test'
+  ...
+# Subtest: O-7：maxParamLength 超长参数 → 414，且应用层钩子/错误处理器全部不执行（无法审计）
+ok 38 - O-7：maxParamLength 超长参数 → 414，且应用层钩子/错误处理器全部不执行（无法审计）
+  ---
+  duration_ms: 184.09658
+  type: 'test'
+  ...
+# Subtest: O-7：frameworkErrors 是唯一框架层入口（本卡未采用；记录其会接管全部框架错误）
+ok 39 - O-7：frameworkErrors 是唯一框架层入口（本卡未采用；记录其会接管全部框架错误）
+  ---
+  duration_ms: 5.190761
+  type: 'test'
+  ...
+# [evidence] tool v1.0.1 digests = {"version":"tool.qms.search_quality_records@1.0.1","inputDigest":"sha256:f5101b103336fc0e68fb193fcd2aa48a35591dd8f20331afc2bbfa7422af216f","outputDigest":"sha256:bfc740c775b4935f105184d7f93dbcdc118c3d09557d37d8a46727aac4bf6331","contractDigest":"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b","v1_0_0":{"inputDigest":"sha256:bd22dba22a6e686e3f27540f659ff3be4e254e6d4f1d365159edca484af12c15","outputDigest":"sha256:051f9eb673ea3162a3ed8b2ea6d5bf356c1ff1ee7ffb7d7f389f10179ca8df8f","contractDigest":"sha256:dee2c530fa5b61073301ecdd837f7179c0ba41958f25cb6d4fb4beffb6954824"}}
+# Subtest: P1-16：buildQmsToolV2Content() 生成的 v1.0.1 digest 与 v1.0.0 基线不同且可复算
+ok 40 - P1-16：buildQmsToolV2Content() 生成的 v1.0.1 digest 与 v1.0.0 基线不同且可复算
+  ---
+  duration_ms: 1.703824
+  type: 'test'
+  ...
+# Subtest: 无认证 → 401（不猜租户、不执行工具）
+ok 41 - 无认证 → 401（不猜租户、不执行工具）
+  ---
+  duration_ms: 79.804749
+  type: 'test'
+  ...
+# Subtest: human 认证 + tools/list：只暴露 1 个工具、permissionRef/namespace/digest 与冻结版本一致
+ok 42 - human 认证 + tools/list：只暴露 1 个工具、permissionRef/namespace/digest 与冻结版本一致
+  ---
+  duration_ms: 9.748795
+  type: 'test'
+  ...
+# [evidence] tool_invocations row = {"id":"tinv_44af6aa4a6ff460cc79b32f80ef5a0a8","tenant_id":"tenant-a","session_id":"ses.qms.p116","task_run_id":"run.qms.p116","tool_version_id":"tool.qms.search_quality_records@1.0.1","authz_decision_id":"ad_tool_1693a1dd2feece24b4dc8311281f22ee","status":"SUCCEEDED","tool_content_digest":"sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b","result_digest":"sha256:dbbf9f8381688a46b9d884e8236fa2850d1de8be2d08341c11aae301e7c669e0"}
+# [evidence] runtime_audit_event row = {"event_id":"ra_ea2bfde7ce2af257fa496a41ba22cc3f","outcome":"PERMIT","runtime_identity":"qms-mcp-human:human:u.qms","session_id":"ses.qms.p116","task_id":"run.qms.p116","grant_id":"grant.qms.p116","asset_version_id":"tool.qms.search_quality_records@1.0.1","item_count":1}
+# Subtest: PERMIT：manifest Entry/Grant/dataScope + PDP allow → mock 结果 + tool_invocations + runtime_audit_event
+ok 43 - PERMIT：manifest Entry/Grant/dataScope + PDP allow → mock 结果 + tool_invocations + runtime_audit_event
+  ---
+  duration_ms: 7.718659
+  type: 'test'
+  ...
+# Subtest: DENY：PDP 显式 deny / 无 Grant / dataScope 缺失 / Entry digest 不匹配 → 均不触达 Adapter
+ok 44 - DENY：PDP 显式 deny / 无 Grant / dataScope 缺失 / Entry digest 不匹配 → 均不触达 Adapter
+  ---
+  duration_ms: 16.11991
+  type: 'test'
+  ...
+# Subtest: DENY：无会话/无 TaskRun 声明 → 前置门禁拒绝（不触达 Adapter，写 DENY 审计）
+ok 45 - DENY：无会话/无 TaskRun 声明 → 前置门禁拒绝（不触达 Adapter，写 DENY 审计）
+  ---
+  duration_ms: 3.913384
+  type: 'test'
+  ...
+# Subtest: DENY：会话声明指向他人租户 → 不能借用（SessionManifest 租户不匹配 → SESSION_REQUIRED）
+ok 46 - DENY：会话声明指向他人租户 → 不能借用（SessionManifest 租户不匹配 → SESSION_REQUIRED）
+  ---
+  duration_ms: 7.367765
+  type: 'test'
+  ...
+# Subtest: RIT（enforce）：scope qms.tool.invoke + runtime 身份策略 → PERMIT；无 scope → 403 且留拒绝审计
+ok 47 - RIT（enforce）：scope qms.tool.invoke + runtime 身份策略 → PERMIT；无 scope → 403 且留拒绝审计
+  ---
+  duration_ms: 12.430841
+  type: 'test'
+  ...
+# Subtest: RIT（enforce）无 token 的工具调用 → 401 RUNTIME_IDENTITY_REQUIRED
+ok 48 - RIT（enforce）无 token 的工具调用 → 401 RUNTIME_IDENTITY_REQUIRED
+  ---
+  duration_ms: 2.960489
+  type: 'test'
+  ...
+# Subtest: RIT（enforce）受众隔离（G1-B）：aud=eaagp-runtime-resolve 的 token 打 QMS 工具门 → 401 AUDIENCE_MISMATCH + DENY 审计
+ok 49 - RIT（enforce）受众隔离（G1-B）：aud=eaagp-runtime-resolve 的 token 打 QMS 工具门 → 401 AUDIENCE_MISMATCH + DENY 审计
+  ---
+  duration_ms: 4.389603
+  type: 'test'
+  ...
+# Subtest: Adapter 失败 → ERROR 审计 + tool_invocations FAILED（无伪造结果）
+ok 50 - Adapter 失败 → ERROR 审计 + tool_invocations FAILED（无伪造结果）
+  ---
+  duration_ms: 2.643685
+  type: 'test'
+  ...
+# Subtest: 审计写失败 → 503 RUNTIME_AUDIT_UNAVAILABLE，工具结果被扣留（fail-closed）
+ok 51 - 审计写失败 → 503 RUNTIME_AUDIT_UNAVAILABLE，工具结果被扣留（fail-closed）
+  ---
+  duration_ms: 2.549216
+  type: 'test'
+  ...
+# Subtest: 运行时不可用（无可用 Tool 版本）→ 503 + 域内码 QMS_TOOL_VERSION_UNAVAILABLE
+ok 52 - 运行时不可用（无可用 Tool 版本）→ 503 + 域内码 QMS_TOOL_VERSION_UNAVAILABLE
+  ---
+  duration_ms: 1.883404
+  type: 'test'
+  ...
+# Subtest: 无任何可消费 Tool 版本 → 503 QMS_TOOL_VERSION_UNAVAILABLE（不猜 latest）
+ok 53 - 无任何可消费 Tool 版本 → 503 QMS_TOOL_VERSION_UNAVAILABLE（不猜 latest）
+  ---
+  duration_ms: 1.954718
+  type: 'test'
+  ...
+# Subtest: GET adapter-status：无认证 401；已认证只暴露模式/池状态，不含密码或 SecretRef 内容
+ok 54 - GET adapter-status：无认证 401；已认证只暴露模式/池状态，不含密码或 SecretRef 内容
+  ---
+  duration_ms: 2.441669
+  type: 'test'
+  ...
+# Subtest: 生产装配：buildGovernanceApp 注册 QMS POST/GET/DELETE + adapter-status；懒构造不阻断启动
+ok 55 - 生产装配：buildGovernanceApp 注册 QMS POST/GET/DELETE + adapter-status；懒构造不阻断启动
+  ---
+  duration_ms: 466.283826
+  type: 'test'
+  ...
+# Subtest: qmsToolEntryOfManifest / toolVersionIdOfEntry：只认 TOOL Entry，版本 id 为 <assetId>@<version>
+ok 56 - qmsToolEntryOfManifest / toolVersionIdOfEntry：只认 TOOL Entry，版本 id 为 <assetId>@<version>
+  ---
+  duration_ms: 0.271357
+  type: 'test'
+  ...
+# Subtest: QMS 域内错误码不进入 TARGET_ERROR_CODES（冻结的错误码表不被本卡扩写）
+ok 57 - QMS 域内错误码不进入 TARGET_ERROR_CODES（冻结的错误码表不被本卡扩写）
+  ---
+  duration_ms: 0.315513
+  type: 'test'
+  ...
+# Subtest: DENY（G4 回归）：TaskRun session_id 为 NULL → SESSION_REQUIRED（禁止借用任意合法会话）
+ok 58 - DENY（G4 回归）：TaskRun session_id 为 NULL → SESSION_REQUIRED（禁止借用任意合法会话）
+  ---
+  duration_ms: 7.146605
+  type: 'test'
+  ...
+# The files belonging to this database system will be owned by user "c1test".
+# This user must also own the server process.
+# The database cluster will be initialized with this locale configuration:
+#   locale provider:   libc
+#   LC_COLLATE:  C
+#   LC_CTYPE:    C
+#   LC_MESSAGES: en_US.utf8
+#   LC_MONETARY: C
+#   LC_NUMERIC:  C
+#   LC_TIME:     C
+# The default database encoding has accordingly been set to "SQL_ASCII".
+# The default text search configuration will be set to "english".
+# Data page checksums are enabled.
+# creating directory /home/c1test/c1-gov/.pgdata-test-p1-7b-bearer-rit-1264 ... ok
+# creating subdirectories ... 
+# ok
+# selecting dynamic shared memory implementation ... posix
+# selecting default "max_connections" ... 
+# 100
+# selecting default "shared_buffers" ... 
+# 128MB
+# selecting default time zone ... 
+# Asia/Shanghai
+# creating configuration files ... 
+# ok
+# running bootstrap script ... 
+# ok
+# performing post-bootstrap initialization ... 
+# ok
+# syncing data to disk ... 
+# ok
+# Success. You can now start the database server using:
+#     '/home/c1test/c1-gov/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /home/c1test/c1-gov/.pgdata-test-p1-7b-bearer-rit-1264 -l logfile start
+# 2026-12-03 20:37:58.105 CST [1536] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+# 2026-12-03 20:37:58.105 CST [1536] LOG:  listening on IPv4 address "127.0.0.1", port 41939
+# 2026-12-03 20:37:58.112 CST [1536] LOG:  listening on Unix socket "/tmp/.s.PGSQL.41939"
+# 2026-12-03 20:37:58.119 CST [1542] LOG:  database system was shut down at 2026-12-03 20:37:56 CST
+# 2026-12-03 20:37:58.123 CST [1536] LOG:  database system is ready to accept connections
+# Subtest: 纯 Bearer RIT（无 mTLS）：生产 onRequest 通过，stub PEP 收到 runtimeIdentity + runtimeBinding
+ok 59 - 纯 Bearer RIT（无 mTLS）：生产 onRequest 通过，stub PEP 收到 runtimeIdentity + runtimeBinding
+  ---
+  duration_ms: 3847.532
+  type: 'test'
+  ...
+# Subtest: 纯 Bearer RIT 可到达真实生产路由（GET /api/v1/nodes 只返回本节点）
+ok 60 - 纯 Bearer RIT 可到达真实生产路由（GET /api/v1/nodes 只返回本节点）
+  ---
+  duration_ms: 4.997306
+  type: 'test'
+  ...
+# Subtest: G1-B/RI-03（生产装配）：aud=eaagp-runtime-resolve 的 RIT 打 /gateway/mcp/check → 受众门 401 AUDIENCE_MISMATCH，不进入路由
+ok 61 - G1-B/RI-03（生产装配）：aud=eaagp-runtime-resolve 的 RIT 打 /gateway/mcp/check → 受众门 401 AUDIENCE_MISMATCH，不进入路由
+  ---
+  duration_ms: 6.949518
+  type: 'test'
+  ...
+# Subtest: G1-B/AC2（生产装配）：aud=eaagp-gateway 的 RIT 打 resolve 端点 → 受众门 401 AUDIENCE_MISMATCH（默认 gateway 反向隔离）
+ok 62 - G1-B/AC2（生产装配）：aud=eaagp-gateway 的 RIT 打 resolve 端点 → 受众门 401 AUDIENCE_MISMATCH（默认 gateway 反向隔离）
+  ---
+  duration_ms: 4.450817
+  type: 'test'
+  ...
+# Subtest: G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校验——resolve 受众 RIT 打 /api/v1/nodes → 401
+ok 63 - G1-B 默认策略（生产装配）：未登记端点按 eaagp-gateway 校验——resolve 受众 RIT 打 /api/v1/nodes → 401
+  ---
+  duration_ms: 11.641279
+  type: 'test'
+  ...
+# Subtest: G1-OL/O-5（生产装配）：未路由受众拒绝审计按窗口限速，401 语义/错误形状不变
+ok 64 - G1-OL/O-5（生产装配）：未路由受众拒绝审计按窗口限速，401 语义/错误形状不变
+  ---
+  duration_ms: 61.78325
+  type: 'test'
+  ...
+# Subtest: 真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403
+ok 65 - 真实 route-PEP（shadow）以 RIT 身份求值：human-only 路由 DENY 决策落库，请求仍被 handler 守卫 403
+  ---
+  duration_ms: 9.427445
+  type: 'test'
+  ...
+# Subtest: 真实 route-PEP（enforce）不因纯 Bearer RIT 放行：403 且拒绝落 authz_log
+ok 66 - 真实 route-PEP（enforce）不因纯 Bearer RIT 放行：403 且拒绝落 authz_log
+  ---
+  duration_ms: 6.642047
+  type: 'test'
+  ...
+# Subtest: 非法 RIT：篡改签名（签名字节真实改变）→ 401 RUNTIME_IDENTITY_INVALID，且不进入 handler
+ok 67 - 非法 RIT：篡改签名（签名字节真实改变）→ 401 RUNTIME_IDENTITY_INVALID，且不进入 handler
+  ---
+  duration_ms: 1.973353
+  type: 'test'
+  ...
+# Subtest: 非法 RIT：篡改 payload（扩展 exp 与 scope）但保留原签名 → 401 验签失败，且不进入 handler
+ok 68 - 非法 RIT：篡改 payload（扩展 exp 与 scope）但保留原签名 → 401 验签失败，且不进入 handler
+  ---
+  duration_ms: 1.768565
+  type: 'test'
+  ...
+# Subtest: 非法 RIT：未知 kid（非本部署密钥签发）→ 401 RUNTIME_KEY_UNKNOWN
+ok 69 - 非法 RIT：未知 kid（非本部署密钥签发）→ 401 RUNTIME_KEY_UNKNOWN
+  ---
+  duration_ms: 1.138689
+  type: 'test'
+  ...
+# Subtest: 非法 RIT：未登记 scope（签名有效）→ 401 RUNTIME_IDENTITY_INVALID（scope 属完整校验）
+ok 70 - 非法 RIT：未登记 scope（签名有效）→ 401 RUNTIME_IDENTITY_INVALID（scope 属完整校验）
+  ---
+  duration_ms: 1.323015
+  type: 'test'
+  ...
+# Subtest: 过期 RIT（签名有效）→ 401 RUNTIME_IDENTITY_EXPIRED
+ok 71 - 过期 RIT（签名有效）→ 401 RUNTIME_IDENTITY_EXPIRED
+  ---
+  duration_ms: 1.18632
+  type: 'test'
+  ...
+# Subtest: 已撤销 RIT（jti 黑名单）→ 401 RUNTIME_IDENTITY_REVOKED
+ok 72 - 已撤销 RIT（jti 黑名单）→ 401 RUNTIME_IDENTITY_REVOKED
+  ---
+  duration_ms: 4.902088
+  type: 'test'
+  ...
+# Subtest: 跨租户 RIT（签名有效但 tenant claim 与服务端 node 行不符）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH
+ok 73 - 跨租户 RIT（签名有效但 tenant claim 与服务端 node 行不符）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH
+  ---
+  duration_ms: 2.338849
+  type: 'test'
+  ...
+# Subtest: human token 行为不变：有效 human token 照旧通过 onRequest
+ok 74 - human token 行为不变：有效 human token 照旧通过 onRequest
+  ---
+  duration_ms: 2.428835
+  type: 'test'
+  ...
+# Subtest: human token 行为不变：非法 human token 仍 401 {error:"unauthorized"}
+ok 75 - human token 行为不变：非法 human token 仍 401 {error:"unauthorized"}
+  ---
+  duration_ms: 0.567339
+  type: 'test'
+  ...
+# 2026-12-03 20:38:00.318 CST [1536] LOG:  received fast shutdown request
+# 2026-12-03 20:38:00.321 CST [1536] LOG:  aborting any active transactions
+# 2026-12-03 20:38:00.322 CST [1536] LOG:  background worker "logical replication launcher" (PID 1545) exited with exit code 1
+# 2026-12-03 20:38:00.322 CST [1540] LOG:  shutting down
+# 2026-12-03 20:38:00.327 CST [1540] LOG:  checkpoint starting: shutdown immediate
+# 2026-12-03 20:38:03.435 CST [1540] LOG:  checkpoint complete: wrote 1538 buffers (9.4%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.023 s, sync=3.067 s, total=3.113 s; sync files=1295, longest=0.018 s, average=0.003 s; distance=11528 kB, estimate=11528 kB; lsn=0/22CAA80, redo lsn=0/22CAA80
+# 2026-12-03 20:38:03.445 CST [1536] LOG:  database system is shut down
+# The files belonging to this database system will be owned by user "c1test".
+# This user must also own the server process.
+# The database cluster will be initialized with this locale configuration:
+#   locale provider:   libc
+#   LC_COLLATE:  C
+#   LC_CTYPE:    C
+#   LC_MESSAGES: en_US.utf8
+#   LC_MONETARY: C
+#   LC_NUMERIC:  C
+#   LC_TIME:     C
+# The default database encoding has accordingly been set to "SQL_ASCII".
+# The default text search configuration will be set to "english".
+# Data page checksums are enabled.
+# creating directory /home/c1test/c1-gov/.pgdata-test-p1-5-resolve-1265 ... ok
+# creating subdirectories ... 
+# ok
+# selecting dynamic shared memory implementation ... posix
+# selecting default "max_connections" ... 
+# 100
+# selecting default "shared_buffers" ... 
+# 128MB
+# selecting default time zone ... 
+# Asia/Shanghai
+# creating configuration files ... 
+# ok
+# running bootstrap script ... 
+# ok
+# performing post-bootstrap initialization ... 
+# ok
+# syncing data to disk ... 
+# ok
+# Success. You can now start the database server using:
+#     '/home/c1test/c1-gov/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /home/c1test/c1-gov/.pgdata-test-p1-5-resolve-1265 -l logfile start
+# 2026-12-03 20:37:57.867 CST [1510] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+# 2026-12-03 20:37:57.867 CST [1510] LOG:  listening on IPv4 address "127.0.0.1", port 45109
+# 2026-12-03 20:37:57.877 CST [1510] LOG:  listening on Unix socket "/tmp/.s.PGSQL.45109"
+# 2026-12-03 20:37:57.885 CST [1518] LOG:  database system was shut down at 2026-12-03 20:37:56 CST
+# 2026-12-03 20:37:57.890 CST [1510] LOG:  database system is ready to accept connections
+# Subtest: Runtime Resolve 正向：10 检查点全通过 → REFERENCE 结果含来源/版本/digest + Decision + Audit
+ok 76 - Runtime Resolve 正向：10 检查点全通过 → REFERENCE 结果含来源/版本/digest + Decision + Audit
+  ---
+  duration_ms: 4095.83641
+  type: 'test'
+  ...
+# Subtest: P1-15 Runtime Resolve adopt：使用 adopt build 的 datasetId/providerRef，校验来源/版本/digest
+ok 77 - P1-15 Runtime Resolve adopt：使用 adopt build 的 datasetId/providerRef，校验来源/版本/digest
+  ---
+  duration_ms: 22.329102
+  type: 'test'
+  ...
+# Subtest: Runtime Resolve 正向：CONTEXT_RESOLVE → Provider ACL + 来源/digest + context.resolve Decision
+ok 78 - Runtime Resolve 正向：CONTEXT_RESOLVE → Provider ACL + 来源/digest + context.resolve Decision
+  ---
+  duration_ms: 11.918287
+  type: 'test'
+  ...
+# Subtest: P1：无 RIT → 401 RUNTIME_IDENTITY_REQUIRED（不返回任何内容）
+ok 79 - P1：无 RIT → 401 RUNTIME_IDENTITY_REQUIRED（不返回任何内容）
+  ---
+  duration_ms: 2.645832
+  type: 'test'
+  ...
+# Subtest: HTTP P1：无凭据 → 401 RUNTIME_IDENTITY_REQUIRED（不返回 CHUNK）
+ok 80 - HTTP P1：无凭据 → 401 RUNTIME_IDENTITY_REQUIRED（不返回 CHUNK）
+  ---
+  duration_ms: 2.520852
+  type: 'test'
+  ...
+# Subtest: HTTP P1：human admin JWT 不是运行身份 → 401 RUNTIME_LEGACY_JWT_FORBIDDEN + DENY 审计
+ok 81 - HTTP P1：human admin JWT 不是运行身份 → 401 RUNTIME_LEGACY_JWT_FORBIDDEN + DENY 审计
+  ---
+  duration_ms: 3.905804
+  type: 'test'
+  ...
+# Subtest: HTTP P1：错误 audience 的合法 RIT → 401 RUNTIME_IDENTITY_AUDIENCE_MISMATCH（enforce 口径）
+ok 82 - HTTP P1：错误 audience 的合法 RIT → 401 RUNTIME_IDENTITY_AUDIENCE_MISMATCH（enforce 口径）
+  ---
+  duration_ms: 8.600147
+  type: 'test'
+  ...
+# Subtest: HTTP P1：错误 scope 的合法 RIT → 403 RUNTIME_IDENTITY_SCOPE_DENIED（enforce 口径）
+ok 83 - HTTP P1：错误 scope 的合法 RIT → 403 RUNTIME_IDENTITY_SCOPE_DENIED（enforce 口径）
+  ---
+  duration_ms: 7.481033
+  type: 'test'
+  ...
+# Subtest: HTTP P1：跨租户 RIT（node-b / tenant-b）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH（enforce 口径）
+ok 84 - HTTP P1：跨租户 RIT（node-b / tenant-b）→ 403 RUNTIME_IDENTITY_TENANT_MISMATCH（enforce 口径）
+  ---
+  duration_ms: 7.115798
+  type: 'test'
+  ...
+# Subtest: G2/AC4（G1-B）：shadow 只折叠响应、不折叠审计——受众拒绝留下可辨识 DENY（AUDIENCE_MISMATCH + shadowFolded）
+ok 85 - G2/AC4（G1-B）：shadow 只折叠响应、不折叠审计——受众拒绝留下可辨识 DENY（AUDIENCE_MISMATCH + shadowFolded）
+  ---
+  duration_ms: 7.368107
+  type: 'test'
+  ...
+# Subtest: AC1（G1-B）：无 mTLS、仅 Bearer RIT（aud=eaagp-runtime-resolve）→ 生产受众门放行，POST /api/v1/runtime/resolve 200
+ok 86 - AC1（G1-B）：无 mTLS、仅 Bearer RIT（aud=eaagp-runtime-resolve）→ 生产受众门放行，POST /api/v1/runtime/resolve 200
+  ---
+  duration_ms: 15.574662
+  type: 'test'
+  ...
+# Subtest: AC2（G1-B）：aud=eaagp-gateway 的合法 RIT 打 resolve → 受众门 401 AUDIENCE_MISMATCH，且 DENY 审计可辨
+ok 87 - AC2（G1-B）：aud=eaagp-gateway 的合法 RIT 打 resolve → 受众门 401 AUDIENCE_MISMATCH，且 DENY 审计可辨
+  ---
+  duration_ms: 7.698921
+  type: 'test'
+  ...
+# Subtest: R2（G1-B）：百分号编码变体 /api/v1/runtime/%72esolve 经路由器解码到 resolve → 受众门仍选 resolve 受众（200）
+ok 88 - R2（G1-B）：百分号编码变体 /api/v1/runtime/%72esolve 经路由器解码到 resolve → 受众门仍选 resolve 受众（200）
+  ---
+  duration_ms: 12.384559
+  type: 'test'
+  ...
+# Subtest: R2（G1-B）：尾斜杠变体（Fastify 默认 404）不得获得 resolve 受众——方向为 fail-closed
+ok 89 - R2（G1-B）：尾斜杠变体（Fastify 默认 404）不得获得 resolve 受众——方向为 fail-closed
+  ---
+  duration_ms: 7.203324
+  type: 'test'
+  ...
+# Subtest: P4：请求不在 Manifest 的 assetVersionId → 409 RT_ENTRY_VERSION_MISMATCH，且不触达 Provider
+ok 90 - P4：请求不在 Manifest 的 assetVersionId → 409 RT_ENTRY_VERSION_MISMATCH，且不触达 Provider
+  ---
+  duration_ms: 7.136678
+  type: 'test'
+  ...
+# Subtest: P4：请求一个不在会话内的 Entry → 409 RT_ENTRY_NOT_IN_SESSION；indexBuildId 漂移 → RT_ENTRY_VERSION_MISMATCH
+ok 91 - P4：请求一个不在会话内的 Entry → 409 RT_ENTRY_NOT_IN_SESSION；indexBuildId 漂移 → RT_ENTRY_VERSION_MISMATCH
+  ---
+  duration_ms: 17.629785
+  type: 'test'
+  ...
+# Subtest: P8：PDP DENY → 403 KNOWLEDGE_ACCESS_DENIED，Decision/Audit 各 1 行 DENY，响应无 chunk
+ok 92 - P8：PDP DENY → 403 KNOWLEDGE_ACCESS_DENIED，Decision/Audit 各 1 行 DENY，响应无 chunk
+  ---
+  duration_ms: 15.747124
+  type: 'test'
+  ...
+# Subtest: P8：CONTEXT PDP DENY → 403 CONTEXT_RESOLVE_DENIED
+ok 93 - P8：CONTEXT PDP DENY → 403 CONTEXT_RESOLVE_DENIED
+  ---
+  duration_ms: 12.757314
+  type: 'test'
+  ...
+# Subtest: P9：Provider 返回与环境不符的 chunk → 502 RT_PROVIDER_RESULT_MISMATCH（整批丢弃 + DENY 审计）
+ok 94 - P9：Provider 返回与环境不符的 chunk → 502 RT_PROVIDER_RESULT_MISMATCH（整批丢弃 + DENY 审计）
+  ---
+  duration_ms: 11.495293
+  type: 'test'
+  ...
+# Subtest: P9：超 topK 结果 → 502 RT_PROVIDER_RESULT_INVALID
+ok 95 - P9：超 topK 结果 → 502 RT_PROVIDER_RESULT_INVALID
+  ---
+  duration_ms: 10.045151
+  type: 'test'
+  ...
+# Subtest: P9：required + Provider 不可用 → 503 KNOWLEDGE_PROVIDER_UNAVAILABLE；optional → 200 dataComplete:false + limitation
+ok 96 - P9：required + Provider 不可用 → 503 KNOWLEDGE_PROVIDER_UNAVAILABLE；optional → 200 dataComplete:false + limitation
+  ---
+  duration_ms: 31.633489
+  type: 'test'
+  ...
+# Subtest: P9：Provider ACL 全部拒绝 + required → 403 KNOWLEDGE_PROVIDER_DENIED
+ok 97 - P9：Provider ACL 全部拒绝 + required → 403 KNOWLEDGE_PROVIDER_DENIED
+  ---
+  duration_ms: 21.413398
+  type: 'test'
+  ...
+# Subtest: P2：会话状态不允许解析 → 409 RT_SESSION_NOT_ACTIVE
+ok 98 - P2：会话状态不允许解析 → 409 RT_SESSION_NOT_ACTIVE
+  ---
+  duration_ms: 15.910222
+  type: 'test'
+  ...
+# Subtest: P3：Lease 过期 → 403 RT_LEASE_EXPIRED；revocationEpoch 落后 → 403 RT_REVOCATION_EPOCH_STALE
+ok 99 - P3：Lease 过期 → 403 RT_LEASE_EXPIRED；revocationEpoch 落后 → 403 RT_REVOCATION_EPOCH_STALE
+  ---
+  duration_ms: 17.760882
+  type: 'test'
+  ...
+# Subtest: 跨租户：RIT 租户与会话不一致 → 403（不返回内容）；索引构建租户漂移 → 409 KNOWLEDGE_TENANT_MISMATCH
+ok 100 - 跨租户：RIT 租户与会话不一致 → 403（不返回内容）；索引构建租户漂移 → 409 KNOWLEDGE_TENANT_MISMATCH
+  ---
+  duration_ms: 20.627054
+  type: 'test'
+  ...
+# Subtest: 构建/版本在会话内废弃 → 下次 Resolve 在 P9 拒绝（不回落旧内容）
+ok 101 - 构建/版本在会话内废弃 → 下次 Resolve 在 P9 拒绝（不回落旧内容）
+  ---
+  duration_ms: 12.947251
+  type: 'test'
+  ...
+# Subtest: CONTEXT：未绑定资产的 Provider → 409 CONTEXT_PROVIDER_ASSET_UNBOUND（fail-closed）
+ok 102 - CONTEXT：未绑定资产的 Provider → 409 CONTEXT_PROVIDER_ASSET_UNBOUND（fail-closed）
+  ---
+  duration_ms: 18.688748
+  type: 'test'
+  ...
+# Subtest: D1-3 默认关闭：低分命中仍按原样返回（refusal=null，relevance 回显 gate=off/候选得分）
+ok 103 - D1-3 默认关闭：低分命中仍按原样返回（refusal=null，relevance 回显 gate=off/候选得分）
+  ---
+  duration_ms: 9.25189
+  type: 'test'
+  ...
+# Subtest: D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略版本/阈值/得分/来源元数据）且不返回正文
+ok 104 - D1-3 低相关拒答：低于阈值返回 EVIDENCE_INSUFFICIENT（策略版本/阈值/得分/来源元数据）且不返回正文
+  ---
+  duration_ms: 11.725665
+  type: 'test'
+  ...
+# Subtest: D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤低分但保留来源/版本/digest）
+ok 105 - D1-3 相关命中：阈值以上正常返回（dataComplete=true，过滤低分但保留来源/版本/digest）
+  ---
+  duration_ms: 8.815007
+  type: 'test'
+  ...
+# Subtest: D1-3 阈值边界：score == threshold 通过；score 略低于 threshold 拒答
+ok 106 - D1-3 阈值边界：score == threshold 通过；score 略低于 threshold 拒答
+  ---
+  duration_ms: 19.107536
+  type: 'test'
+  ...
+# Subtest: D1-3 无证据拒答：Provider 返回 0 条 → NO_EVIDENCE（门关闭也拒答），审计记录策略版本
+ok 107 - D1-3 无证据拒答：Provider 返回 0 条 → NO_EVIDENCE（门关闭也拒答），审计记录策略版本
+  ---
+  duration_ms: 9.900798
+  type: 'test'
+  ...
+# Subtest: D1-3 租户范围：门只对白名单租户生效；其他租户保持原行为（不全局开启）
+ok 108 - D1-3 租户范围：门只对白名单租户生效；其他租户保持原行为（不全局开启）
+  ---
+  duration_ms: 10.385615
+  type: 'test'
+  ...
+# Subtest: D1-3 无分数 fail-closed：阈值生效但 Provider 未给 score → SCORE_UNAVAILABLE
+ok 109 - D1-3 无分数 fail-closed：阈值生效但 Provider 未给 score → SCORE_UNAVAILABLE
+  ---
+  duration_ms: 9.240474
+  type: 'test'
+  ...
+# Subtest: 请求结构：schemaVersion/kind/indexBuildId/topK 非法 → 422 RT_REQUEST_INVALID（不触达 Provider/Session）
+ok 110 - 请求结构：schemaVersion/kind/indexBuildId/topK 非法 → 422 RT_REQUEST_INVALID（不触达 Provider/Session）
+  ---
+  duration_ms: 1.452087
+  type: 'test'
+  ...
+# 2026-12-03 20:38:00.526 CST [1510] LOG:  received fast shutdown request
+# 2026-12-03 20:38:00.527 CST [1510] LOG:  aborting any active transactions
+# 2026-12-03 20:38:00.528 CST [1510] LOG:  background worker "logical replication launcher" (PID 1521) exited with exit code 1
+# 2026-12-03 20:38:00.528 CST [1516] LOG:  shutting down
+# 2026-12-03 20:38:00.531 CST [1516] LOG:  checkpoint starting: shutdown immediate
+# 2026-12-03 20:38:03.439 CST [1516] LOG:  checkpoint complete: wrote 1694 buffers (10.3%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.032 s, sync=2.858 s, total=2.911 s; sync files=1300, longest=0.011 s, average=0.003 s; distance=11778 kB, estimate=11778 kB; lsn=0/2309328, redo lsn=0/2309328
+# 2026-12-03 20:38:03.446 CST [1510] LOG:  database system is shut down
+# The files belonging to this database system will be owned by user "c1test".
+# This user must also own the server process.
+# The database cluster will be initialized with this locale configuration:
+#   locale provider:   libc
+#   LC_COLLATE:  C
+#   LC_CTYPE:    C
+#   LC_MESSAGES: en_US.utf8
+#   LC_MONETARY: C
+#   LC_NUMERIC:  C
+#   LC_TIME:     C
+# The default database encoding has accordingly been set to "SQL_ASCII".
+# The default text search configuration will be set to "english".
+# Data page checksums are enabled.
+# creating directory /home/c1test/c1-gov/.pgdata-test-p17-rit-pep-1276 ... ok
+# creating subdirectories ... 
+# ok
+# selecting dynamic shared memory implementation ... posix
+# selecting default "max_connections" ... 
+# 100
+# selecting default "shared_buffers" ... 
+# 128MB
+# selecting default time zone ... 
+# Asia/Shanghai
+# creating configuration files ... 
+# ok
+# running bootstrap script ... 
+# ok
+# performing post-bootstrap initialization ... 
+# ok
+# syncing data to disk ... 
+# ok
+# Success. You can now start the database server using:
+#     '/home/c1test/c1-gov/node_modules/@embedded-postgres/linux-x64/native/bin/pg_ctl' -D /home/c1test/c1-gov/.pgdata-test-p17-rit-pep-1276 -l logfile start
+# 2026-12-03 20:37:57.884 CST [1512] LOG:  starting PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+# 2026-12-03 20:37:57.884 CST [1512] LOG:  listening on IPv4 address "127.0.0.1", port 39319
+# 2026-12-03 20:37:57.893 CST [1512] LOG:  listening on Unix socket "/tmp/.s.PGSQL.39319"
+# 2026-12-03 20:37:57.904 CST [1528] LOG:  database system was shut down at 2026-12-03 20:37:56 CST
+# 2026-12-03 20:37:57.912 CST [1512] LOG:  database system is ready to accept connections
+# Subtest: POST /runtime/identity/token issues a RIT for the enrolled node and audits it
+ok 111 - POST /runtime/identity/token issues a RIT for the enrolled node and audits it
+  ---
+  duration_ms: 3992.498377
+  type: 'test'
+  ...
+# Subtest: human admin cannot mint a RIT by default (admin JWT is not a runtime identity)
+ok 112 - human admin cannot mint a RIT by default (admin JWT is not a runtime identity)
+  ---
+  duration_ms: 3.989893
+  type: 'test'
+  ...
+# Subtest: GET /runtime/identity/keys publishes public keys only
+ok 113 - GET /runtime/identity/keys publishes public keys only
+  ---
+  duration_ms: 3.468005
+  type: 'test'
+  ...
+# Subtest: RI-08: admin JWT on the runtime tool gate is 401 RUNTIME_LEGACY_JWT_FORBIDDEN (default deny)
+ok 114 - RI-08: admin JWT on the runtime tool gate is 401 RUNTIME_LEGACY_JWT_FORBIDDEN (default deny)
+  ---
+  duration_ms: 7.37436
+  type: 'test'
+  ...
+# Subtest: RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audit writes
+ok 115 - RI-06: RIT without erp.tool.invoke scope is 403 and never reaches PDP/audit writes
+  ---
+  duration_ms: 10.939415
+  type: 'test'
+  ...
+# Subtest: RI-09: authorized RIT tool call writes the six audit fields into decisions + erp_audit_event
+ok 116 - RI-09: authorized RIT tool call writes the six audit fields into decisions + erp_audit_event
+  ---
+  duration_ms: 17.960878
+  type: 'test'
+  ...
+# Subtest: RI-12: runtime audit storage unavailable fails the gateway check closed (503)
+ok 117 - RI-12: runtime audit storage unavailable fails the gateway check closed (503)
+  ---
+  duration_ms: 9.66301
+  type: 'test'
+  ...
+# Subtest: gateway MCP check accepts a valid RIT and writes runtime_audit_event
+ok 118 - gateway MCP check accepts a valid RIT and writes runtime_audit_event
+  ---
+  duration_ms: 9.782329
+  type: 'test'
+  ...
+# Subtest: RI-04: a tenant-b RIT cannot select tenant-a on the gateway check
+ok 119 - RI-04: a tenant-b RIT cannot select tenant-a on the gateway check
+  ---
+  duration_ms: 8.133292
+  type: 'test'
+  ...
+# Subtest: RI-03: a runtime-resolve token replayed at the gateway is rejected (audience mismatch)
+ok 120 - RI-03: a runtime-resolve token replayed at the gateway is rejected (audience mismatch)
+  ---
+  duration_ms: 7.893836
+  type: 'test'
+  ...
+# Subtest: RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP tool gate is rejected and audited
+ok 121 - RI-03b (ERP, G1-B): a runtime-resolve audience token replayed at the ERP tool gate is rejected and audited
+  ---
+  duration_ms: 11.638003
+  type: 'test'
+  ...
+# Subtest: RI-05: revoked jti and stale epoch are rejected on the gateway check
+ok 122 - RI-05: revoked jti and stale epoch are rejected on the gateway check
+  ---
+  duration_ms: 15.909011
+  type: 'test'
+  ...
+# Subtest: enforce mode without any runtime identity is 401 RUNTIME_IDENTITY_REQUIRED
+ok 123 - enforce mode without any runtime identity is 401 RUNTIME_IDENTITY_REQUIRED
+  ---
+  duration_ms: 3.466472
+  type: 'test'
+  ...
+# Subtest: POST /runtime/identity/revoke: admin revokes a jti and a whole node (epoch+1)
+ok 124 - POST /runtime/identity/revoke: admin revokes a jti and a whole node (epoch+1)
+  ---
+  duration_ms: 11.153453
+  type: 'test'
+  ...
+# Subtest: non-admin cannot revoke; tenant admin is limited to its own tenant
+ok 125 - non-admin cannot revoke; tenant admin is limited to its own tenant
+  ---
+  duration_ms: 2.827142
+  type: 'test'
+  ...
+# 2026-12-03 20:38:00.053 CST [1512] LOG:  received fast shutdown request
+# 2026-12-03 20:38:00.057 CST [1512] LOG:  aborting any active transactions
+# 2026-12-03 20:38:00.058 CST [1512] LOG:  background worker "logical replication launcher" (PID 1531) exited with exit code 1
+# 2026-12-03 20:38:00.058 CST [1526] LOG:  shutting down
+# 2026-12-03 20:38:00.060 CST [1526] LOG:  checkpoint starting: shutdown immediate
+# 2026-12-03 20:38:03.092 CST [1526] LOG:  checkpoint complete: wrote 1542 buffers (9.4%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.022 s, sync=2.996 s, total=3.035 s; sync files=1294, longest=0.013 s, average=0.003 s; distance=11497 kB, estimate=11497 kB; lsn=0/22C2F48, redo lsn=0/22C2F48
+# 2026-12-03 20:38:03.105 CST [1512] LOG:  database system is shut down
+1..125
+# tests 125
+# suites 0
+# pass 125
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8354.178653
+TEST_EXIT 0

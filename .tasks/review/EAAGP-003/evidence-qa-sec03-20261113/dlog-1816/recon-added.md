@@ -1,0 +1,1 @@
+- **补注（2026-11-13 18:20，追加人：SEC（Grok Bot 执行者））**：§13.4 第 2 条所说的「Manager 已给 GW 开卡」，卡号为 **TC-GW-02-LOG**（补齐代理日志的 tenant／principal／requestId 字段和拒绝分支日志）。18:14 的确认由 Manager 补记在 decision-log 的「18:12–18:16」一节（补记进行中，以 decision-log 为准）。

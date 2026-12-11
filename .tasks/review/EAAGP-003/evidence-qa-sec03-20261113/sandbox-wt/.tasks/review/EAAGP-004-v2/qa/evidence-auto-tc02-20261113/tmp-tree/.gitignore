@@ -1,0 +1,56 @@
+# Dependencies and package-manager caches
+node_modules/
+.npm-cache/
+.npm-logs/
+.pipcache/
+
+# Build and coverage outputs
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local runtime state and test evidence
+.runtime/
+.tmp/
+**/.pgdata*/
+console/ui-validation/
+node-agent/artifacts/
+node-agent/.dsh-home/
+node-agent/.dsh-inspect/
+node-agent/.formal-connectivity/
+console/team-ui-validation/
+console/tsc-check.txt
+console/tsc-out.txt
+
+# Logs and crash dumps
+*.log
+debug.log
+*.dmp
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+node-agent/config.env
+node-agent/resident.env
+eval/fixtures/session-*.jsonl
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python local environments
+.venv/
+__pycache__/
+*.py[cod]
+
+# OS and editor state
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local archives
+*.zip

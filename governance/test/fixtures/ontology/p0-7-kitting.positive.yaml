@@ -1,0 +1,119 @@
+# EAAGP-PHASE2-P0 / P0-3 正向 fixture：ERP 工单齐套检查（P0-7 场景 v0.1，Q1~Q3 未确认）
+# 依据：docs/planning/P0-3-Ontology-Validator-场景输入.md §1/§2
+# 说明：
+#   - 5 ObjectType / 5 Relation / 5 Action / 2 Rule；Action.toolRef 与 dependencies.tools 精确版本一致。
+#   - WorkOrderMaterial.availableQty / shortQty 是 M1-A 派生属性（由 eaagp.check_kitting 计算），
+#     Rule 只做同对象比较，不使用 sum() 等聚合。
+#   - metadata.version=0.1.0 是 P0-7 场景草案版本；正式生产版本待 Q1~Q3 确认后由 P0-7 定。
+apiVersion: eaagp.io/v1
+kind: Ontology
+metadata:
+  name: erp-kitting
+  version: 0.1.0
+  description: ERP 工单齐套检查语义（鼎捷 GP5.1；Q1~Q3 待 Human 确认）
+  labels: { domain: manufacturing, source: erp-gp51 }
+domain:
+  id: manufacturing
+  name: 制造业务
+dependencies:
+  tenantId: tenant-a
+  tools:
+    - { toolRef: erp.query_work_order, assetId: tool.erp.query_work_order, versionId: assetv_erp_query_work_order_20261124, tenantId: tenant-a }
+    - { toolRef: erp.query_work_order_materials, assetId: tool.erp.query_work_order_materials, versionId: assetv_erp_query_work_order_materials_20261124, tenantId: tenant-a }
+    - { toolRef: erp.query_inventory_availability, assetId: tool.erp.query_inventory_availability, versionId: assetv_erp_query_inventory_availability_20261124, tenantId: tenant-a }
+    - { toolRef: eaagp.check_kitting, assetId: tool.eaagp.check_kitting, versionId: assetv_eaagp_check_kitting_20261124, tenantId: tenant-a }
+    - { toolRef: erp.update_work_order_status, assetId: tool.erp.update_work_order_status, versionId: assetv_erp_update_work_order_status_20261124, tenantId: tenant-a }
+objects:
+  - id: WorkOrder
+    name: 生产工单
+    primaryKey: workOrderNo
+    properties:
+      - { name: workOrderNo, type: string, required: true, description: 工单号（sfb01） }
+      - { name: status, type: enum, values: ["1", "2", "3", "4", "5", "6", "7", "8"], required: true, description: ERP sfb04 状态码（Q2 目标值待确认） }
+      - { name: productCode, type: string, required: true, description: 产品编码（sfb05） }
+      - { name: qty, type: number, required: true, description: 工单数量（sfb08） }
+      - { name: plannedStart, type: date, description: 计划开工日（sfb13） }
+      - { name: sourceOrderNo, type: string, description: 来源订单（sfb22；Q1 待确认） }
+      - { name: line, type: string, description: 产线 }
+  - id: WorkOrderMaterial
+    name: 工单备料
+    primaryKey: workOrderNo
+    properties:
+      - { name: workOrderNo, type: string, required: true, description: 工单号（sfa01） }
+      - { name: materialCode, type: string, required: true, description: 料件编码（sfa03） }
+      - { name: requiredQty, type: number, required: true, description: 应发量（sfa05） }
+      - { name: issuedQty, type: number, description: 已发量（sfa06） }
+      - { name: unpreparedQty, type: number, description: 未备量（sfa25） }
+      - { name: warehouse, type: string, description: 仓库（sfa30） }
+      - { name: availableQty, type: number, derived: true, derivedBy: eaagp.check_kitting, description: 派生：可用量（check_kitting 计算） }
+      - { name: shortQty, type: number, derived: true, derivedBy: eaagp.check_kitting, description: 派生：缺料量（check_kitting 计算） }
+  - id: Material
+    name: 料件
+    primaryKey: materialCode
+    properties:
+      - { name: materialCode, type: string, required: true, description: 料件编码（ima01） }
+      - { name: name, type: string, description: 品名（ima02） }
+      - { name: unit, type: string, description: 单位（ima25） }
+      - { name: availableQty, type: number, description: 可用量（ima262；聚合口径 Q3 待定） }
+  - id: Inventory
+    name: 库存明细
+    primaryKey: materialCode
+    properties:
+      - { name: materialCode, type: string, required: true, description: 料件编码（img01） }
+      - { name: warehouse, type: string, required: true, description: 仓库（img02） }
+      - { name: location, type: string, description: 库位（img03） }
+      - { name: lot, type: string, description: 批号（img04） }
+      - { name: qty, type: number, required: true, description: 库存量（img10） }
+      - { name: availableFlag, type: string, description: 可用标志（img23；过滤口径待确认） }
+  - id: Warehouse
+    name: 仓库
+    primaryKey: warehouseCode
+    properties:
+      - { name: warehouseCode, type: string, required: true, description: 仓库编码（img02 去重） }
+      - { name: name, type: string, description: 仓库名称 }
+relations:
+  - { id: wo_has_materials, from: WorkOrder, to: WorkOrderMaterial, type: has_many, cardinality: one_to_many, description: 工单→备料行 }
+  - { id: material_belongs_to_wo, from: WorkOrderMaterial, to: WorkOrder, type: belongs_to, cardinality: many_to_one }
+  - { id: material_refers_to_material, from: WorkOrderMaterial, to: Material, type: refers_to, cardinality: many_to_one }
+  - { id: material_stocked_in_inventory, from: Material, to: Inventory, type: stocked_in, cardinality: one_to_many }
+  - { id: inventory_in_warehouse, from: Inventory, to: Warehouse, type: in, cardinality: many_to_one }
+actions:
+  - id: query_work_order
+    name: 查询工单
+    target: WorkOrder
+    toolRef: erp.query_work_order
+    input: { workOrderNo: string }
+    output: [WorkOrder]
+  - id: query_work_order_materials
+    name: 查询备料
+    target: WorkOrderMaterial
+    toolRef: erp.query_work_order_materials
+    input: { workOrderNo: string }
+    output: [WorkOrderMaterial]
+  - id: query_inventory_availability
+    name: 查询可用库存
+    target: Inventory
+    toolRef: erp.query_inventory_availability
+    input: { materialCodes: "string[]", warehouse: string }
+    output: [Inventory]
+  - id: check_kitting
+    name: 齐套判定
+    target: WorkOrderMaterial
+    toolRef: eaagp.check_kitting
+    input: { workOrderNo: string, lines: "object[]" }
+    output: [WorkOrderMaterial]
+  - id: release_work_order
+    name: 变更工单状态
+    target: WorkOrder
+    toolRef: erp.update_work_order_status
+    input: { workOrderNo: string, targetStatus: string, reason: string, idempotencyKey: string }
+    output: [WorkOrder]
+rules:
+  - id: kitting_full
+    name: 每行可用量满足应发
+    severity: error
+    expression: { op: gte, left: WorkOrderMaterial.availableQty, right: WorkOrderMaterial.requiredQty }
+  - id: no_shortage
+    name: 无缺料
+    severity: error
+    expression: { op: eq, left: WorkOrderMaterial.shortQty, right: 0 }

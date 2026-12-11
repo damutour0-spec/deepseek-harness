@@ -38,16 +38,47 @@ test('artifact payload uses the compiler contract and full digest', () => {
     dependency_manifest: { patch: [{ id: 'preset-quality' }] },
     profile_bundle_refs: ['@deepseek-ai/dsh-base'],
     compiler_version: 'dsh-compiler-1.0.0',
-    runtime_version: '0.2.1-rc.2',
+    runtime_version: '0.2.2-rc.1',
   };
   const payload = artifactPayload(artifact);
   assert.deepEqual(payload, {
     patch: [{ id: 'preset-quality' }],
     profileBundleRefs: ['@deepseek-ai/dsh-base'],
     compilerVersion: 'dsh-compiler-1.0.0',
-    runtimeVersion: '0.2.1-rc.2',
+    runtimeVersion: '0.2.2-rc.1',
   });
   assert.match(digestOf(payload), /^sha256:[0-9a-f]{64}$/);
+});
+
+test('artifact payload binds knowledge only for v2 artifacts and preserves legacy shape', () => {
+  const knowledge = {
+    assetId: 'knowledge.mfg-quality',
+    assetVersionId: 'knowledge.mfg-quality@1.0.0',
+    version: '1.0.0',
+    digest: `sha256:${'c'.repeat(64)}`,
+  };
+  const v2 = artifactPayload({
+    dependency_manifest: { patch: [{ id: 'preset-quality' }], contentDigestSchema: 'eaagp.build-content-digest/v2', knowledge: [knowledge] },
+    profile_bundle_refs: ['@deepseek-ai/dsh-base'],
+    compiler_version: 'dsh-compiler-1.0.0',
+    runtime_version: '0.2.2-rc.1',
+  });
+  assert.deepEqual(v2, {
+    patch: [{ id: 'preset-quality' }],
+    profileBundleRefs: ['@deepseek-ai/dsh-base'],
+    compilerVersion: 'dsh-compiler-1.0.0',
+    runtimeVersion: '0.2.2-rc.1',
+    contentDigestSchema: 'eaagp.build-content-digest/v2',
+    knowledge: [knowledge],
+  });
+  const legacy = artifactPayload({
+    dependency_manifest: { patch: [{ id: 'preset-quality' }], knowledge: [knowledge] },
+    profile_bundle_refs: ['@deepseek-ai/dsh-base'],
+    compiler_version: 'dsh-compiler-1.0.0',
+    runtime_version: '0.2.2-rc.1',
+  });
+  assert.equal(Object.hasOwn(legacy, 'knowledge'), false, 'legacy artifacts must keep the v1 payload');
+  assert.equal(Object.hasOwn(legacy, 'contentDigestSchema'), false);
 });
 
 test('task prompt comes from persisted TaskRun input and uses rc3 content blocks', () => {
@@ -176,7 +207,7 @@ test('PEP emits actual activation evidence and persistable write-denial evidence
       guard: (guard) => { guards.push(guard); return () => {}; },
       schemas: (scope) => {
         assert.equal(scope, agent);
-        return [{ name: 'read' }];
+        return [{ name: 'read' }, { name: 'edit' }];
       },
     },
     on: (type, listener) => { listeners.set(type, listener); return () => {}; },
@@ -191,13 +222,26 @@ test('PEP emits actual activation evidence and persistable write-denial evidence
   assert.equal(events.length, 0);
   listeners.get('sdk-preset/bound')(agent, 'role.test');
   listeners.get('agent/status')({ agent });
-  assert.deepEqual(restrictions, [{ allow: ['read'], deny: ['edit'] }]);
+  assert.deepEqual(restrictions, [{ allow: ['read'], deny: ['edit', 'schedule', 'tool-schedule', 'webhook'] }]);
   assert.equal(events.length, 1, 'activation is reported only once per agent');
   assert.deepEqual(events[0], {
     sessionId: 'session.test',
     type: 'plugin:mfg/permission-pep/activated',
     data: {
-      presetId: 'role.test', toolAllow: ['read'], toolDeny: ['edit'], guardWrites: true, visibleTools: ['read'],
+      presetId: 'role.test',
+      toolAllow: ['read'],
+      toolAllowResolved: ['read'],
+      toolAllowUnresolved: [],
+      toolAllowAmbiguous: [],
+      toolAllowMappings: { read: 'read' },
+      toolAllowMode: 'allow-mask',
+      restrictApplied: true,
+      restrictFilter: { allow: ['read'], deny: ['edit', 'schedule', 'tool-schedule', 'webhook'] },
+      toolDeny: ['edit', 'schedule', 'tool-schedule', 'webhook'],
+      toolDenyResolved: ['edit'],
+      guardWrites: true,
+      mcpGatewayEnforcement: true,
+      visibleTools: ['edit', 'read'],
     },
   });
   assert.match(guards[0]({ name: 'write', agent }), /blocked by policy/);
@@ -234,8 +278,10 @@ test('node security overlay closes session persistence and secondary Provider ex
   assert.equal(effective.get('session-persistence-jsonl').disabled, true);
   assert.equal(effective.get('session-projection-cache').disabled, true);
   assert.deepEqual(effective.get('session-telemetry-otel').config, { mode: 'DISABLED' });
-  assert.equal(rows.at(-1).id, 'session-telemetry-otel');
-  assert.equal(dshSecurityPatch().length, 5);
+  assert.equal(effective.get('schedule').disabled, true);
+  assert.equal(effective.get('tool-schedule').disabled, true);
+  assert.equal(rows.at(-1).id, 'tool-schedule');
+  assert.equal(dshSecurityPatch().length, 7);
   assert.equal(dshSpawnOptions('dsh', 'linux').env.DSH_TELEMETRY_MODE, 'DISABLED');
 });
 

@@ -1,0 +1,253 @@
+90:    +L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+91:    +L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+92:NUMSTAT bak-1729->bak-cancelscope: 23	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1729" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-cancelscope"
+93:
+94:===== PREFIX CHECK: bak-1729 -> bak-cancelscope =====
+95:  older size=23025 sha=022FBB08E3D838688B7C55DD15D5CC1E35FE7E4CAEFE8889E242C3B9DF136C0B
+96:  newer size=25466 sha=87EAC5EF307DFA558B593282E373F53AEFEF08E910B7F88C0E5BE2F8F980D1F9
+97:  RESULT: STRICT APPEND
+98:  suffix bytes=2441
+99:  added 23 lines L283-L305
+100:    +L283 [LF] 
+101:    +L284 [LF] ## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+102:    +L285 [LF] 
+103:    +L286 [LF] > 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+104:    +L287 [LF] 
+105:    +L288 [LF] 依据：
+106:    +L289 [LF] - decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+107:    +L290 [LF] - H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+108:    +L291 [LF] - H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+109:    +L292 [LF] - RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+110:    +L293 [LF] 
+111:    +L294 [LF] 1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+112:    +L295 [LF] 2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+113:    +L296 [LF] 3. **第 80、83 行终止状态**：
+114:    +L297 [LF]    - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+115:    +L298 [LF]    - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+116:    +L299 [LF]    - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+117:    +L300 [LF]    - 第 83 行的 10000ms 宽限保留。
+118:    +L301 [LF]    - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+119:    +L302 [LF] 4. **与本文件已有 SEC 注的冲突**：
+120:    +L303 [LF]    - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+121:    +L304 [LF]    - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+122:    +L305 [LF]    - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+123:NUMSTAT bak-cancelscope->bak-1733: 12	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-cancelscope" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1733"
+124:
+125:===== PREFIX CHECK: bak-cancelscope -> bak-1733 =====
+126:  older size=25466 sha=87EAC5EF307DFA558B593282E373F53AEFEF08E910B7F88C0E5BE2F8F980D1F9
+127:  newer size=27617 sha=0A17EDF63C28FF4BE992AE7B38252AB3DB8765ADB7B9D86C6DEB324C082203D5
+128:  RESULT: STRICT APPEND
+129:  suffix bytes=2151
+130:  added 12 lines L306-L317
+131:    +L306 [CRLF] 
+132:    +L307 [CRLF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+133:    +L308 [CRLF] 
+134:    +L309 [CRLF] > 只追加，不改上文：第 266–282 行的「SEC-01 引用注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 271 行「`CANCELLED` 只适用于 SP3 强杀后的终止码」的表述**：那句话把范围写小了，上一条更正注的其余内容不变。本条与上文「ARC-04 更正注」第 3 条一致，回应该注第 4 条中对第 271 行的更正请求。
+135:    +L310 [CRLF] 
+136:    +L311 [CRLF] 1. **`CANCELLED` 覆盖两条路径**：
+137:    +L312 [CRLF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+138:    +L313 [CRLF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+139:    +L314 [CRLF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+140:    +L315 [CRLF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+141:    +L316 [CRLF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+142:    +L317 [CRLF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+143:NUMSTAT bak-1733->current: 14	0	"E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md.bak-20261113-1733" => "E:\\work\\deepseek harness\\.tasks\\review\\EAAGP-003\\human-decision-checklist.md"
+144:
+145:===== PREFIX CHECK: bak-1733 -> current =====
+146:  older size=27617 sha=0A17EDF63C28FF4BE992AE7B38252AB3DB8765ADB7B9D86C6DEB324C082203D5
+147:  newer size=28946 sha=DAE57EADF0742F870B20F649E5FBB49C2215ADD507763225843116AFFDF49ECC
+148:  RESULT: STRICT APPEND
+149:  suffix bytes=1329
+150:  added 14 lines L318-L331
+151:    +L318 [LF] 
+152:    +L319 [LF] ## 补充注（D-20，2026-11-13 17:31 UTC+8）
+153:    +L320 [LF] 
+154:    +L321 [LF] > 只追加，不改上文；第 81、82 行原文仍未改。追加人：Architect。
+155:    +L322 [LF] 
+156:    +L323 [LF] 依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」，`:288`“修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s……SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）”。
+157:    +L324 [LF] 
+158:    +L325 [LF] - 两段宽限已由 Human（li）采纳，修改了 H-12:38 的单段写法。
+159:    +L326 [LF] - 上方「ARC-04 更正注」中以下两条据此有效：
+160:    +L327 [LF]   - 第 294 行（第 81 行改引用 **10s 停止宽限 + 10s 终止宽限（OQ-50）+ 30s 证据截止（OQ-51）**）
+161:    +L328 [LF]   - 第 295 行（第 82 行 SP1 改为 **10s**）
+162:    +L329 [LF] - 第 305 行“第 82 行的 SP1 时限按第 2 条改为 10s”同样有效。
+163:    +L330 [LF] - CANCELLED 覆盖取消路径和 SP3 路径一条，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认（`:284`）。
+164:    +L331 [LF] - 第 271 行 SEC 注“`CANCELLED` 只适用于 SP3 强杀后的终止码”已由 SEC 在第 307–317 行「SEC-01 更正注二（2026-11-13，Manager 裁定）」更正（第 311 行“**`CANCELLED` 覆盖两条路径**”），与本注一致。
+165:
+166:----- bak-1729 tail L260-282 total=282 -----
+167:  L260 [CRLF] 1. Manager 可据本决策组织 C-01～C-07 联合评审和后续实施规划；Architect 不自行修改 ADR 接受状态或任务状态。
+168:  L261 [CRLF] 2. 后续编码、Migration、生产权限变更和企业 E3 仍须各自 Task Order、实施条件和责任人；本清单不是直接生产操作授权。
+169:  L262 [CRLF] 3. 空白的人员清单、TTL／quota、保留制度、外部材料等必须在对应实施切片前补齐；未补齐不得解释为无限范围授权。
+170:  L263 [CRLF] 4. 已批准设计中的安全不变量不得降低：禁止自审、R3 永不离线、raw／export 分权、版本不明失败关闭、UNKNOWN 不盲重试。
+171:  L264 [CRLF] 5. DESIGN-E0 历史结果只保留为参考模型证据；E1～E3、QA、INTEGRATION、ACCEPTED 在实际完成前全部保持 NOT RUN。
+172:  L265 [CRLF] 6. 本文件保留“先不批准、随后明确批准”的更正痕迹；若后续变更决策，必须创建新的决策版本并逐项重新签批。
+173:  L266 [CRLF] 
+174:  L267 [CRLF] ## SEC-01 引用注更正（2026-11-13）
+175:  L268 [CRLF] 
+176:  L269 [CRLF] > 只追加，不改上文：第 91 行和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），已获 Manager 授权。本条只更正第 91 行「SEC-01 对齐注引用」的适用范围。
+177:  L270 [CRLF] 
+178:  L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+179:  L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+180:  L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+181:  L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+182:  L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+183:  L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+184:  L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+185:  L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+186:  L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+187:  L280 [CRLF] 
+188:  L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+189:  L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+190:
+191:----- bak-cancelscope from 270 L270-305 total=305 -----
+192:  L270 [CRLF] 
+193:  L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+194:  L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+195:  L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+196:  L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+197:  L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+198:  L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+199:  L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+200:  L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+201:  L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+202:  L280 [CRLF] 
+203:  L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+204:  L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+205:  L283 [LF] 
+206:  L284 [LF] ## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+207:  L285 [LF] 
+208:  L286 [LF] > 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+209:  L287 [LF] 
+210:  L288 [LF] 依据：
+211:  L289 [LF] - decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+212:  L290 [LF] - H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+213:  L291 [LF] - H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+214:  L292 [LF] - RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+215:  L293 [LF] 
+216:  L294 [LF] 1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+217:  L295 [LF] 2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+218:  L296 [LF] 3. **第 80、83 行终止状态**：
+219:  L297 [LF]    - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+220:  L298 [LF]    - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+221:  L299 [LF]    - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+222:  L300 [LF]    - 第 83 行的 10000ms 宽限保留。
+223:  L301 [LF]    - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+224:  L302 [LF] 4. **与本文件已有 SEC 注的冲突**：
+225:  L303 [LF]    - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+226:  L304 [LF]    - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+227:  L305 [LF]    - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+228:
+229:----- bak-1733 from 270 L270-317 total=317 -----
+230:  L270 [CRLF] 
+231:  L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+232:  L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+233:  L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+234:  L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+235:  L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+236:  L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+237:  L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+238:  L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+239:  L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+240:  L280 [CRLF] 
+241:  L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+242:  L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+243:  L283 [LF] 
+244:  L284 [LF] ## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+245:  L285 [LF] 
+246:  L286 [LF] > 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+247:  L287 [LF] 
+248:  L288 [LF] 依据：
+249:  L289 [LF] - decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+250:  L290 [LF] - H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+251:  L291 [LF] - H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+252:  L292 [LF] - RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+253:  L293 [LF] 
+254:  L294 [LF] 1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+255:  L295 [LF] 2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+256:  L296 [LF] 3. **第 80、83 行终止状态**：
+257:  L297 [LF]    - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+258:  L298 [LF]    - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+259:  L299 [LF]    - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+260:  L300 [LF]    - 第 83 行的 10000ms 宽限保留。
+261:  L301 [LF]    - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+262:  L302 [LF] 4. **与本文件已有 SEC 注的冲突**：
+263:  L303 [LF]    - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+264:  L304 [LF]    - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+265:  L305 [LF]    - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+266:  L306 [CRLF] 
+267:  L307 [CRLF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+268:  L308 [CRLF] 
+269:  L309 [CRLF] > 只追加，不改上文：第 266–282 行的「SEC-01 引用注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 271 行「`CANCELLED` 只适用于 SP3 强杀后的终止码」的表述**：那句话把范围写小了，上一条更正注的其余内容不变。本条与上文「ARC-04 更正注」第 3 条一致，回应该注第 4 条中对第 271 行的更正请求。
+270:  L310 [CRLF] 
+271:  L311 [CRLF] 1. **`CANCELLED` 覆盖两条路径**：
+272:  L312 [CRLF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+273:  L313 [CRLF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+274:  L314 [CRLF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+275:  L315 [CRLF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+276:  L316 [CRLF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+277:  L317 [CRLF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+278:
+279:----- current checklist from 270 L270-331 total=331 -----
+280:  L270 [CRLF] 
+281:  L271 [CRLF] 1. **`CANCELLED` 只适用于 SP3 强杀后的终止码**：第 91 行把上表第 80–83 行的终止状态整体对应到 `CANCELLED`，范围写大了。decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）只覆盖 SP3 强杀路径：第 146 行是 SP3 强杀后节点上报 `cancelled` 的问题，第 147 行决定一期沿用 `CANCELLED`、不做 `TERMINATED_UNCERTAIN` + `escalatedToSp3` 改造，第 148 行写明影响范围是 TC-RUN-09 的 SP3 路径。
+282:  L272 [CRLF] 2. **其余终止状态以 `governance/src/task-run-state.ts` 现状为准，待 RUN 确认**：该文件（mtime 2026-11-13 11:17，UTC+8；SHA256 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`）的现状如下：
+283:  L273 [CRLF]    - 第 4–7 行：保留历史状态（其中有 `CANCEL_REQUESTED`／`CANCELLED`），同时按 C3 接入 `TERMINATION_REQUESTED`／`TERMINATING`／`TERMINATED`／`TERMINATED_UNCERTAIN`。
+284:  L274 [CRLF]    - 第 12–13 行：外部终止事件必须经 `AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`。
+285:  L275 [CRLF]    - 第 14 行：没有 `TERMINATED_PARTIAL` 状态，partial 是 `termination.partial` 标记。
+286:  L276 [CRLF]    - 第 29 行：`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入。
+287:  L277 [CRLF]    - 第 31–34 行：终止链转换，`TERMINATED_UNCERTAIN` 只能从 `TERMINATING` 转入。
+288:  L278 [CRLF]    - 第 39–42 行：C3 的 8 个权威运行态。
+289:  L279 [CRLF]    - 另外，在 `governance/src/*.ts` 中检索不到 `OFFLINE_HALTED`。
+290:  L280 [CRLF] 
+291:  L281 [CRLF]    因此，第 80 行的 `OFFLINE_HALTED→TERMINATED`、第 81 行的 `TERMINATED_UNCERTAIN`、第 83 行的 `TERMINATED_PARTIAL`／`TERMINATED_UNCERTAIN` 都不按 `CANCELLED` 对齐。它们和代码现状怎么对应，待 RUN 确认。
+292:  L282 [CRLF] 3. **SP 分级部分不变**：第 91 行中第 82 行安全点分级以 H-12 的 SP1→SP2→SP3 映射为准的那部分，维持原样。
+293:  L283 [LF] 
+294:  L284 [LF] ## ARC-04 更正注（Manager 裁定 2026-11-13 17:22，UTC+8）
+295:  L285 [LF] 
+296:  L286 [LF] > 只追加，不改上文；第 80–83 行、第 91 行及 SEC 更正注（第 267–282 行）原文均未改。追加人：Architect。状态：**设计对齐注，待 QA 复核；本文件的数值变更待 li 在 001–003 验收时确认。** 详见 ARC-04 草稿 `./arc-draft-003-h12-diff-2026-11-13.md` 末尾「更正注（Manager 裁定 17:22 UTC+8，含 RUN 输入）」。
+297:  L287 [LF] 
+298:  L288 [LF] 依据：
+299:  L289 [LF] - decision-log §6（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:144`「SP3 强杀后的终止码：一期沿用 `CANCELLED`」）
+300:  L290 [LF] - H-12（`../EAAGP-004-v2/decisions/h12-h13-execution-and-review-gate.md:34-38`「取消映射保持 D1/D2 不变」）
+301:  L291 [LF] - H-4 / OQ-50、OQ-51（`../EAAGP-004-v2/decisions/adopted-decisions.md:89`“OQ-50=10s / OQ-51=30s”）
+302:  L292 [LF] - RUN 说明 `./run-oq-arc04-2026-11-13.md` §1–§3
+303:  L293 [LF] 
+304:  L294 [LF] 1. **第 81 行「高风险终止上限」**：“≤45s（含宽限）”改为引用 **10s 停止宽限（SP1→SP2）+ 10s 终止宽限（SP2→SP3，OQ-50）+ 30s 证据截止（OQ-51）**。“超期转 `TERMINATED_UNCERTAIN`”按第 3 条处理。
+305:  L295 [LF] 2. **第 82 行「安全点分级」**：“`SP1`≤工具 timeout（默认 30s）”改为 **10s**（停止宽限）。工具 timeout 默认 30s 只是单次工具调用超时，不作取消时限。SP2 指对本任务进程发 `shutdown`；SP0 不作为一期有效级别（D1/D2）。
+306:  L296 [LF] 3. **第 80、83 行终止状态**：
+307:  L297 [LF]    - `CANCELLED` 适用于**取消路径和 SP3 路径**（`RUNNING → CANCEL_REQUESTED → CANCELLED`）。
+308:  L298 [LF]    - 已在 `AWAITING_REVIEW` 的外部终止走 TERMINATED 链，记 `TERMINATED`。
+309:  L299 [LF]    - `TERMINATED_PARTIAL` 不是状态（partial 记为标记）；`TERMINATED_UNCERTAIN` 一期不写入。
+310:  L300 [LF]    - 第 83 行的 10000ms 宽限保留。
+311:  L301 [LF]    - 第 80 行不加 `OFFLINE_HALTED`（代码中无此状态），fail-closed 保留；离线且 Lease 到期时的终态与收口权另见 `./arc-draft-oq-offline-lease-expiry-2026-11-13.md`（DRAFT-ARC-OQ-01）。
+312:  L302 [LF] 4. **与本文件已有 SEC 注的冲突**：
+313:  L303 [LF]    - 第 271 行“`CANCELLED` 只适用于 SP3 强杀后的终止码”比本裁定窄，本裁定还覆盖未升到 SP3 的取消路径。请 SEC 追加更正。
+314:  L304 [LF]    - 第 281 行“待 RUN 确认”已由 RUN 说明与本裁定闭合。
+315:  L305 [LF]    - 第 282 行“SP 分级部分不变”中的 H-12 映射保留，但第 82 行的 SP1 时限按第 2 条改为 10s。
+316:  L306 [CRLF] 
+317:  L307 [CRLF] ## SEC-01 更正注二（2026-11-13，Manager 裁定）
+318:  L308 [CRLF] 
+319:  L309 [CRLF] > 只追加，不改上文：第 266–282 行的「SEC-01 引用注更正」和其他原行都没有改。追加人：SEC（Grok Bot 执行者），2026-11-13（UTC+8），依据 Manager 最新裁定。**本条替代第 271 行「`CANCELLED` 只适用于 SP3 强杀后的终止码」的表述**：那句话把范围写小了，上一条更正注的其余内容不变。本条与上文「ARC-04 更正注」第 3 条一致，回应该注第 4 条中对第 271 行的更正请求。
+320:  L310 [CRLF] 
+321:  L311 [CRLF] 1. **`CANCELLED` 覆盖两条路径**：
+322:  L312 [CRLF]    - **取消路径**：`RUNNING → CANCEL_REQUESTED → CANCELLED`。`governance/src/fleet-v1.ts` 第 521–564 行是 `POST /api/v1/task-runs/:id/cancel`：校验发起人和原因，写 `task_cancel_request`，在第 559 行写 `authz_log`（`task.cancel`），在第 562 行转入 `CANCEL_REQUESTED`。第 565 行是节点上报的 `POST /api/v1/task-runs/:id/cancelled`，转入 `CANCELLED`。对应 `governance/src/task-run-state.ts` 第 28 行（`CANCEL_REQUESTED` 只能从 `RUNNING` 转入）和第 29 行（`CANCELLED` 只能从 `CANCEL_REQUESTED` 转入）。
+323:  L313 [CRLF]    - **SP3 强杀路径**：一期沿用 `CANCELLED`（`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md` 第 144–148 行）。
+324:  L314 [CRLF] 2. **以下情况走 TERMINATED 链，不记 `CANCELLED`**：
+325:  L315 [CRLF]    - 复核到期和复核驳回：`AWAITING_REVIEW → TERMINATED` 直达边，见 `task-run-state.ts` 第 33 行和第 51–54 行（`REVIEW_DIRECT_TERMINATION_REASONS`：`REVIEW_REJECTED`、`REVIEW_EXPIRED_NOT_EFFECTIVE`、`OUTPUT_DELIVERY_DENIED`）。复核到期的实现见 `governance/src/task-run-review.ts` 第 484–501 行。
+326:  L316 [CRLF]    - `AWAITING_REVIEW` 下的外部终止：`AWAITING_REVIEW → TERMINATION_REQUESTED → TERMINATING → TERMINATED*`，见 `task-run-state.ts` 第 12–13 行和第 31–33 行。
+327:  L317 [CRLF] 3. 核对时 `task-run-state.ts` 的 SHA256 为 `4CF4A3F070C4B8BA433FAD5CD7E563270B77C5231AC7A43BCC7A778499511AFC`，`fleet-v1.ts` 的 SHA256 为 `150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236`，均为 2026-11-13 17:3x（UTC+8）工作区文件。
+328:  L318 [LF] 
+329:  L319 [LF] ## 补充注（D-20，2026-11-13 17:31 UTC+8）
+330:  L320 [LF] 
+331:  L321 [LF] > 只追加，不改上文；第 81、82 行原文仍未改。追加人：Architect。
+332:  L322 [LF] 
+333:  L323 [LF] 依据：`../EAAGP-004-v2/decisions/decision-log-2026-11-13.md:286`「D-20 宽限期口径（Human CONFIRMED，2026-11-13 17:31）」，`:288`“修订 H-12:38 单段宽限。撤权强杀采用两段宽限：SP1 停止后等 10s……SP2 shutdown 后等 10s（OQ-50），然后 SP3 强杀；证据 30s 截止（OQ-51）”。
+334:  L324 [LF] 
+335:  L325 [LF] - 两段宽限已由 Human（li）采纳，修改了 H-12:38 的单段写法。
+336:  L326 [LF] - 上方「ARC-04 更正注」中以下两条据此有效：
+337:  L327 [LF]   - 第 294 行（第 81 行改引用 **10s 停止宽限 + 10s 终止宽限（OQ-50）+ 30s 证据截止（OQ-51）**）
+338:  L328 [LF]   - 第 295 行（第 82 行 SP1 改为 **10s**）
+339:  L329 [LF] - 第 305 行“第 82 行的 SP1 时限按第 2 条改为 10s”同样有效。
+340:  L330 [LF] - CANCELLED 覆盖取消路径和 SP3 路径一条，已入账于同一决策日志 `:277-284`「Manager 裁定 2026-11-13 17:30 — CANCELLED 适用范围」，由 li 在 001–003 验收时一并确认（`:284`）。
+341:  L331 [LF] - 第 271 行 SEC 注“`CANCELLED` 只适用于 SP3 强杀后的终止码”已由 SEC 在第 307–317 行「SEC-01 更正注二（2026-11-13，Manager 裁定）」更正（第 311 行“**`CANCELLED` 覆盖两条路径**”），与本注一致。
+342:

@@ -1,0 +1,2796 @@
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-asset-s1-15356 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-asset^-s1^-15356^" -l logfile start
+
+
+2026-11-19 09:32:25.844 CST [39860] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:32:25.847 CST [39860] LOG:  listening on IPv6 address "::1", port 61754
+
+2026-11-19 09:32:25.847 CST [39860] LOG:  listening on IPv4 address "127.0.0.1", port 61754
+
+2026-11-19 09:32:26.232 CST [19020] LOG:  database system was shut down at 2026-11-19 09:32:13 CST
+
+2026-11-19 09:32:26.261 CST [39860] LOG:  database system is ready to accept connections
+
+✔ S1 目录：服务端筛选、稳定游标与租户 scope (16060.7398ms)
+✔ S1 写入：POST 保留元数据；PATCH revision 乐观锁与 canonical 幂等键 (77.0992ms)
+✔ S1 版本：同租户读原文；跨租户 404 并写拒绝审计 (62.0437ms)
+✔ S1 共享：动作/期限校验、共享后可见、撤权下一请求立即拒绝 (198.6443ms)
+✔ S1 审计：auditor 可读且租户隔离；非 auditor 403 (92.2747ms)
+✔ S1 边界：只扩展 /api/v1，不注册无前缀 /assets 同名族 (4.6658ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-asset-s2-36872 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-asset^-s2^-36872^" -l logfile start
+
+
+2026-11-19 09:32:55.030 CST [38964] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:32:55.034 CST [38964] LOG:  listening on IPv6 address "::1", port 65449
+
+2026-11-19 09:32:55.034 CST [38964] LOG:  listening on IPv4 address "127.0.0.1", port 65449
+
+2026-11-19 09:32:55.315 CST [24692] LOG:  database system was shut down at 2026-11-19 09:32:32 CST
+
+2026-11-19 09:32:55.350 CST [38964] LOG:  database system is ready to accept connections
+
+✔ S2 deprecate：ACTIVE → DEPRECATED，保留 contentDigest，写 replacedBy 与审计 (27826.4004ms)
+✔ S2 deprecate：同 replacedBy 幂等，不同 replacedBy 409，非法目标 422 (58.0028ms)
+✔ S2 deprecate：替换链成环 409 ASSET_VERSION_REPLACEMENT_CYCLE；替换目标已废弃 422 (45.6971ms)
+✔ S2 引用保护：新组包／新冻结依赖／Variant 派生与物化／publish 拒绝废弃版本 (77.7502ms)
+✔ S2 历史可复现：废弃版本详情／引用仍返回原 digest 与 RolePackage 历史引用 (96.69ms)
+✔ S2 审计：auditor 可读 deprecate 事件 (2.5133ms)
+✔ S2 跨租户：deprecate 返回 404 且写拒绝审计 (12.3533ms)
+✔ S2 幂等：deprecate 使用 canonical 六段键，重复请求回放首响应且不二次执行 (14.8279ms)
+✔ S2 兼容：资产级 POST /api/v1/assets/:id/deprecate 仍可用 (14.208ms)
+✔ OAuth callback contract issues a signed token and consumes browser-bound state once (151.7963ms)
+✔ OAuth callback without its browser nonce fails before consuming state or calling provider (3.3142ms)
+✔ tokens require valid signature, temporal claims, issuer and audience (1.2503ms)
+✔ production refuses the development JWT secret (0.3497ms)
+✔ peer certificate identity comes only from a verified TLS socket (0.1598ms)
+✔ TLS server requires a certificate/key pair and a CA when client certificates are enforced (0.1604ms)
+✔ production deployment rejects weak authentication and transport configuration before listen (0.7312ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-auto-dispatch-29132 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-auto-dispatch-29132 -l logfile start
+
+
+2026-11-19 09:33:34.961 CST [32936] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:33:34.965 CST [32936] LOG:  listening on IPv6 address "::1", port 61361
+
+2026-11-19 09:33:34.965 CST [32936] LOG:  listening on IPv4 address "127.0.0.1", port 61361
+
+2026-11-19 09:33:35.293 CST [39860] LOG:  database system was shut down at 2026-11-19 09:33:02 CST
+
+2026-11-19 09:33:35.418 CST [32936] LOG:  database system is ready to accept connections
+
+✔ dispatchKey 去重：第二次投递 DUPLICATE，不建第二个 Task (59732.2287ms)
+✔ QUEUED 超 TTL → REJECTED(EVT_QUEUE_TTL_EXCEEDED)，不静默丢弃 (254.2209ms)
+✔ PAUSED 冻结 TTL；恢复 ACTIVE 后按有效时长判断 (501.8738ms)
+✔ 重试：仅工具未执行可重试；同 dispatchKey/attemptNo+1 + 新 TaskRun (442.8222ms)
+✔ 重试分类：INVOKED / INVOKED_RESULT_UNKNOWN / 达到上限均不可重试 (632.4436ms)
+✔ 结果待核实（INVOKED_RESULT_UNKNOWN）永不重试、永不重放 (224.408ms)
+✔ 死信不可关闭；仅可重放（非结果待核实） (298.6493ms)
+✔ 纯函数分类表可独立复用 (0.2583ms)
+✔ AUTO 接线：STARTED 无 FINISHED → INVOKED_RESULT_UNKNOWN，重试 409 且进死信 (497.5429ms)
+✔ AUTO 接线：STARTED+FINISHED → INVOKED，重试 409 DISPATCH_TOOL_INVOKED (422.7276ms)
+✔ AUTO 接线：无工具事件保持 NOT_INVOKED，可重试 (419.7319ms)
+✔ 租户隔离：跨租户调用变更端点被拒（404），不泄露/不修改 (364.5952ms)
+✔ 租户隔离：tenantId 不能由请求体自报；create 使用 auth 租户 (105.2038ms)
+✔ ttl-sweep 只扫描本租户 (287.186ms)
+✔ G1：HTTP /tool-state 只进不退，回退 409 TOOL_STATE_REGRESSION，记录不变 (214.3506ms)
+✔ S3：人工 /tool-state 与 /replay 缺理由 400 REASON_REQUIRED (118.827ms)
+✔ G2：进程内 syncToolStateForTaskRun 返回值契约 + 审计 (169.4804ms)
+✔ G2：并发同步也不回退（带条件 UPDATE） (181.3422ms)
+[flt-tool-events] TOOL_EVENT_GAP runtimeInstanceId=dsh.a taskRunId=run.b3acbc28-3f83-4f02-8dfc-19aa24c74fa7 last=2 got=4
+✔ G2：乱序事件（新调用只有 FINISHED）不把 INVOKED 改回可重试 (255.5561ms)
+✔ G3：同步内部出错写 tool_state_sync_failed 并抛异常；审计也失败时抛 AUDIT_FAILED (28.8804ms)
+✔ S2：?tenantId= 合法选择器生效；非成员租户 403 TENANT_ACCESS_DENIED 并写 authz_log (82.6658ms)
+✔ S7：同一 dispatchKey 在不同租户可共存，互不影响 (177.6584ms)
+✔ S8：路径寻址跨租户 404 且写 authz_log（DENY / TENANT_MISMATCH） (85.9801ms)
+✔ S5：服务身份与节点证书调用人工端点 403 AUTOMATION_HUMAN_ONLY (64.2287ms)
+✔ S4：admin 对别租户 dispatch 调列表/dispatch/retry/replay/tool-state → 不可见或 404 DISPATCH_NOT_FOUND，不改记录，写 authz_log (290.2542ms)
+✔ S4：admin 带 ?tenantId=别租户 列表/创建 → 403 TENANT_ACCESS_DENIED 并写 authz_log (65.663ms)
+✔ S4：admin 访问本租户正例仍通过（创建/显式 ?tenantId=本租户/dispatch/tool-state/列表） (116.006ms)
+✔ TC-AUTO-02(a)：HTTP /tool-state 回退 409 响应不变，并写 REJECTED_REGRESSION 审计（口径同进程内，含 actor/reason） (300.3224ms)
+✔ TC-AUTO-02(a)：回退被拒审计写不进 → 500 TOOL_STATE_AUDIT_FAILED，事务回滚、记录不变（fail-closed） (89.6251ms)
+[flt-tool-events] tool_state 回退已忽略 eventId=evt.run.f492f55b-d16a-4c64-89b0-df932344cdb0.b.s dispatchKey=dk_fea4f771cdd9d51fb00c01c8 current=INVOKED attempted=INVOKED_RESULT_UNKNOWN
+✔ TC-AUTO-02(b)：FLT HTTP 端到端，派发已 INVOKED 后新调用只有 STARTED → 推导 UNKNOWN，AUTO 拒绝回退，派发仍 INVOKED (315.9579ms)
+✔ TC-AUTO-02(c)：shouldSyncDerivedState 各分支 (0.4603ms)
+✔ TC-AUTO-02(d)：admin 本租户 retry 与 replay 正例（replay 必带 reason） (272.3611ms)
+✔ TC-AUTO-02b：HTTP 回退被拒审计写不进 → 500，错误体为 GW 结构 {error:{code,message,requestId}}，回滚 (254.6175ms)
+✔ TC-AUTO-02b 并发：UPDATE 命中 0 行且当前已等于尝试值 → 200 NO_CHANGE（同现有无变化响应），不写回退审计 (197.0848ms)
+✔ TC-AUTO-02b 并发：UPDATE 命中 0 行且当前已推进更远 → 409 TOOL_STATE_REGRESSION 并写 REJECTED_REGRESSION 审计 (349.9409ms)
+✔ TC-AUTO-02b 并发：UPDATE 命中 0 行且记录已不存在 → 404 DISPATCH_NOT_FOUND，回滚 (119.8675ms)
+✔ TC-AUTO-02b 并发：UPDATE 命中 0 行但当前仍落后 → 按当前值重试一次生效；再落空 409 TOOL_STATE_CONFLICT 回滚 (242.6338ms)
+✔ DSH compiler emits a deterministic full SHA-256 digest (1.5701ms)
+✔ compiler and node agree after JSONB reorders nested object keys (0.3925ms)
+✔ new compiler rejects a Tool AssetVersion without a runtime binding (0.3048ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-connector-29452 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ...
+ 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-connector^-29452^" -l logfile start
+
+
+2026-11-19 09:34:47.852 CST [34196] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:34:47.857 CST [34196] LOG:  listening on IPv6 address "::1", port 51345
+
+2026-11-19 09:34:47.857 CST [34196] LOG:  listening on IPv4 address "127.0.0.1", port 51345
+
+2026-11-19 09:34:48.697 CST [35276] LOG:  database system was shut down at 2026-11-19 09:34:11 CST
+
+2026-11-19 09:34:48.798 CST [34196] LOG:  database system is ready to accept connections
+
+✔ 新建 Connector 草稿时实体 404，POST 后以 draftId 可读、可改、可测连接 (59443.0045ms)
+✔ 重复 POST 保持幂等，同一资产的新草稿复用同一连接实体 (170.2089ms)
+✔ Connector 草稿保存后可校验并冻结版本 (82.2409ms)
+✔ 不同资产复用同名 Connector 时拒绝接管 (98.7812ms)
+✔ context composition preserves fixed priority and trims lower sections first (1.7656ms)
+✔ stable context over budget fails closed instead of trimming policy (0.2916ms)
+✔ lower priority context cannot override a stable key (0.2016ms)
+✔ token estimate handles Chinese without claiming a model tokenizer (0.1275ms)
+✔ X25519 context delivery round-trips stable and dynamic context without exposing plaintext in envelope (2.773ms)
+✔ context delivery authentication rejects ciphertext and AAD binding tampering (1.0515ms)
+✔ context delivery rejects the wrong recipient key and expired payloads (1.2953ms)
+✔ context payload validation fails closed on malformed context items and binding changes (0.2727ms)
+✔ session lease: ISSUED -> ACTIVE requires Ready; sequence stays stable (5.6295ms)
+✔ session lease: renewal is gated by renewAfter, monotonic sequence and live authorization (1.8631ms)
+✔ session lease: revocation advances the epoch irreversibly and offline policy is fail-closed (1.6276ms)
+✔ ready evidence: valid evidence activates the lease and yields READY (3.0457ms)
+✔ ready evidence: optional failure must be explicit and yields DEGRADED_READY (2.9333ms)
+✔ ready evidence: mandatory/digest/PEP/runtime/time failures are fail-closed (5.0594ms)
+✔ ready evidence: binding, replay, revocation, resource and signature checks reject (4.7338ms)
+✔ ready evidence: a valid READY evidence for another session cannot activate this lease (2.5293ms)
+✔ 跨层对接：治理面签发 Manifest → 节点验签/装载/签名 Ready → 治理面 11 步通过并激活 Lease (13.6654ms)
+✔ 跨层对接：可选 connector 不可用时两端一致判定 DEGRADED（DD-31 可切换） (3.5607ms)
+✔ 跨层对接：节点拒绝被篡改的治理面 Manifest（digest/签名） (2.1748ms)
+✔ 跨层对接：治理面拒绝非资源身份密钥签名的 Ready 证据与重放 nonce (2.6872ms)
+✔ 跨层对接：节点侧验签规则与治理面一致（schema/audience/tenant/lease/nonce/entries） (2.1253ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+
+creating directory .pgdata-test-deliv-session-8884-mwmvohin ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-deliv-session-8884-mwmvohin -l logfile start
+
+
+2026-11-19 09:35:51.088 CST [41700] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:35:51.091 CST [41700] LOG:  listening on IPv6 address "::1", port 49172
+
+2026-11-19 09:35:51.092 CST [41700] LOG:  listening on IPv4 address "127.0.0.1", port 49172
+
+2026-11-19 09:35:51.525 CST [41896] LOG:  database system was shut down at 2026-11-19 09:35:13 CST
+
+2026-11-19 09:35:51.595 CST [41700] LOG:  database system is ready to accept connections
+
+✔ E2 session protocol flag is on and node-agent wiring loads (42409.7502ms)
+✔ E2-MSG: E-01 → E-02 → node-agent 装载 → E-03 全链路 (94.1028ms)
+✔ E2-MANIFEST: E-02 返回完整签名 Manifest + X-EAAGP-Manifest-Digest (79.743ms)
+✔ E2-DEGRADED: 可选 KB 未连通 → DEGRADED_READY 且 Lease ACTIVE（DD-31 显式降级） (50.0841ms)
+✔ E2-IDEM: E-01 同键同载荷重放、同键异载荷 409 (55.4208ms)
+✔ E2-READY-REPLAY: E-03 同键重放返回首次结果；换键重放 409 (88.1758ms)
+✔ E2-TAMPER: 篡改 Ready 证据被签名校验拒绝；LOAD_FAILED 后可用新键重试成功 (64.3025ms)
+✔ E2-GATE: 资源暂停后 E-01 被资源门禁拒绝（SHR_RESOURCE_SUSPENDED） (30.7964ms)
+✔ session manifest: builds a signed, digest-bound manifest with a pinned release and an ISSUED lease (6.4984ms)
+✔ session manifest: tampering, wrong audience, expired lease and nonce replay fail closed (2.5942ms)
+✔ session manifest: grant, resource and release invariants reject escalation and stale bindings (3.7534ms)
+✔ session manifest: release signature/digest and entry schema are fail-closed (2.3072ms)
+✔ session manifest: a signed manifest cannot be forged with a different signing key (1.0965ms)
+✔ session manifest: unsupported schemaVersion is rejected without downgrade (0.1241ms)
+✔ session manifest: build rejects an unrestricted optional entry with an invalid delivery (0.7597ms)
+✔ session manifest: lease TTL is clamped by the grant expiry (0.8755ms)
+(node:9816) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+MFG_POLICY_EVENT {"sessionId":"activation.ba.role.adapter-a.9816.1795052155949","type":"plugin:mfg/permission-pep/activated","data":{"presetId":"role.adapter-a"}}
+MFG_POLICY_EVENT {"sessionId":"activation.ba.role.adapter-a.9816.1795052156045","type":"plugin:mfg/permission-pep/activated","data":{"presetId":"role.adapter-a"}}
+MFG_POLICY_EVENT {"sessionId":"activation.ba.role.adapter-b.9816.1795052156140","type":"plugin:mfg/permission-pep/activated","data":{"presetId":"role.adapter-b"}}
+MFG_POLICY_EVENT {"sessionId":"activation.ba.role.adapter-a.9816.1795052156232","type":"plugin:mfg/permission-pep/activated","data":{"presetId":"role.adapter-a"}}
+MFG_POLICY_EVENT {"sessionId":"activation.ba.role.adapter-a.9816.1795052158485","type":"plugin:mfg/permission-pep/activated","data":{"presetId":"role.adapter-a"}}
+✔ SDK adapter performs real deploy/activate/rollback and honest session controls (2673.8865ms)
+✔ SDK adapter security overlay closes secondary exports but retains local resume persistence (0.3688ms)
+✔ SDK adapter rejects digest mismatches before persisting artifacts (7.4512ms)
+✔ legacy headless entry uses the same real SDK contract (0.397ms)
+✔ version lock allows only the exact locked version (0.8498ms)
+✔ lock file is the single source of truth and a lock change is picked up (2.121ms)
+✔ node-agent locked runtime versions match the GW lock file (0.5496ms)
+✔ Docker runtime stage includes the version lock config (P1-2) (0.2989ms)
+✔ gateway version policy exposes lock and rejects mismatched DSH with audit (102.0425ms)
+✔ version check fails closed when audit persistence fails (2.6048ms)
+✔ SSO tenant selector is constrained by authoritative memberships and default (1.8138ms)
+✔ node tenant and object ownership fail closed across nodes and tenants (0.356ms)
+✔ instance, Assignment and TaskRun ownership use the same node boundary (0.4338ms)
+✔ Fleet routes reject cross-node heartbeat and task completion before mutation (106.735ms)
+✔ Fleet routes allow owning node heartbeat but require humans for DesiredState (4.6632ms)
+✔ Fleet routes enforce SSO tenant scope for management and list queries (3.8872ms)
+✔ enrollment tenant is derived from SSO identity rather than caller input (5.5888ms)
+✔ multi-tenant admin cannot move an existing node with an enrollment token (3.5202ms)
+✔ development mode retains existing unauthenticated runtime regression contract (3.0387ms)
+✔ event ingestion rejects cross-node and forged tenant before any event insert (3.6239ms)
+✔ owning node event identity is server-derived and event lists remain tenant scoped (5.6865ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-fleet-enroll-296 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-fleet-enroll-296 -l logfile start
+
+
+2026-11-19 09:36:28.614 CST [37268] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:36:28.618 CST [37268] LOG:  listening on IPv6 address "::1", port 51890
+
+2026-11-19 09:36:28.618 CST [37268] LOG:  listening on IPv4 address "127.0.0.1", port 51890
+
+2026-11-19 09:36:29.069 CST [29660] LOG:  database system was shut down at 2026-11-19 09:36:03 CST
+
+2026-11-19 09:36:29.233 CST [37268] LOG:  database system is ready to accept connections
+
+✔ :117 绑定其它节点的 token → 401 TOKEN_NODE_MISMATCH，节点不落库、token 不被消费 (35820.0364ms)
+✔ :117 先于 :119：已用 token 绑定 node A 时注册 node B 返回 TOKEN_NODE_MISMATCH 而不是 TOKEN_USED (2.484ms)
+✔ :119 唯一可达路径：legacy 行 used=true 且 node_id IS NULL → 401 TOKEN_USED (4.8201ms)
+✔ :119 对合法场景不生效：已用 token + 同节点 + 同证书重注册 200 幂等，且不重复建节点 (6.0675ms)
+✔ :122-123 换证书必须签发新 token：节点已有指纹与本次证书不一致 → 403 CERTIFICATE_ROTATION_REQUIRES_NEW_TOKEN (2.349ms)
+✔ :120 过期 token → 401 TOKEN_EXPIRED（先于节点落库） (1.6602ms)
+✔ :112/:113/:115 缺 id / 缺 token / 未知 token 的入参分支 (2.7022ms)
+✔ :111 强制 mTLS 且无客户端证书 → 401 CLIENT_CERTIFICATE_REQUIRED，token 保持未消费 (2.251ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-flt-auto-toolstate-4792 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-flt-auto-toolstate-4792 -l logfile start
+
+
+2026-11-19 09:37:09.296 CST [3676] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:37:09.300 CST [3676] LOG:  listening on IPv6 address "::1", port 58252
+
+2026-11-19 09:37:09.300 CST [3676] LOG:  listening on IPv4 address "127.0.0.1", port 58252
+
+2026-11-19 09:37:09.699 CST [39404] LOG:  database system was shut down at 2026-11-19 09:36:39 CST
+
+2026-11-19 09:37:09.780 CST [3676] LOG:  database system is ready to accept connections
+
+✔ 事件到达 STARTED+FINISHED → 派发 tool_state 置为 INVOKED (40239.0587ms)
+✔ INVOKED 之后重试被拒绝（DISPATCH_TOOL_INVOKED） (17.7178ms)
+✔ 重复事件幂等：同一 eventId 不推进、不标失败 (18.1145ms)
+[flt-tool-events] tool_state 回退已忽略 eventId=tev.run.db21cade-4239-402e-9362-0099e39fc3eb.b.started dispatchKey=dk_5a58615d57447dabce9baa65 current=INVOKED attempted=INVOKED_RESULT_UNKNOWN
+✔ 乱序事件不回退：已 INVOKED 后再到 UNKNOWN 时 AUTO 返回 REGRESSION，FLT 不标失败 (17.7263ms)
+✔ 乱序推导为 NOT_INVOKED 时不把该状态传给 AUTO (14.559ms)
+[flt-tool-events] AUTO tool_state 同步失败（不影响事件落库）: tool_state 同步失败：simulated-db-unavailable
+✔ 同步抛异常时在事件记录上写下失败时间与原因，上报仍成功 (11.6746ms)
+✔ 找不到派发记录时事件仍接受，不标失败 (3.5503ms)
+✔ 派发已是终态时事件仍接受，已 INVOKED 不再变化、不标失败 (52.1655ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-flt-resource-12204-mwmvr93b ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-flt-resource-12204-mwmvr93b -l logfile start
+
+
+2026-11-19 09:37:55.712 CST [41552] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:37:55.716 CST [41552] LOG:  listening on IPv6 address "::1", port 63546
+
+2026-11-19 09:37:55.716 CST [41552] LOG:  listening on IPv4 address "127.0.0.1", port 63546
+
+2026-11-19 09:37:56.160 CST [29496] LOG:  database system was shut down at 2026-11-19 09:37:22 CST
+
+2026-11-19 09:37:56.261 CST [41552] LOG:  database system is ready to accept connections
+
+✔ E2-REG: R-20 挑战 + R-01 注册；Ed25519/租户/节点绑定；重复注册 409 (48943.0589ms)
+✔ E2-READ: R-09 列表/统计/筛选、R-10 详情 ETag、R-04 证明历史 (12.5082ms)
+✔ E2-HEARTBEAT: R-03 心跳只写 observed_*，声明容量不被覆盖；旧 sequence 标记 stale (9.7105ms)
+✔ E2-GATE-ALLOW: 已注册资源动作放行；列表 200 空 + 审计 ALLOW_EMPTY/ALLOW (4.1041ms)
+✔ E2-ATTEST-EXPIRED: 证明 TTL 到期 → 动作 403 SHR_ATTESTATION_EXPIRED(retryable) / 列表 200 空；复证恢复 (70.2674ms)
+✔ E2-ATTEST-INVALID: 验签失败 403 且不延长有效期；状态 INVALID_SECURITY → 门禁 fail-closed (10.8277ms)
+✔ E2-SUSPEND: R-05 CAS（428/409）、暂停后动作 403/心跳 403、管理面仍可见 + R-19 DENY (8.6009ms)
+✔ E2-REVOKE: R-05 202 REQUESTED 不改状态；SEC 审批通过后资源共享置 REVOKED，门禁 403 (13.7291ms)
+✔ E2-GATE-UNREG: 未注册 403 SHR_RESOURCE_NOT_REGISTERED、列表 200 空；跨节点/跨租户 (5.9843ms)
+✔ E2-CAPACITY-UNKNOWN: 未上报容量 → slots/freeGlobal=null（不是 0）；legacyInstance 可列 (5.9755ms)
+✔ E2-AUDIT: R-19 过滤/范围限制；角色无权读 403 AUTHZ_DENIED (2.8846ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+
+creating directory .pgdata-test-flt-tool-41296 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ...
+ 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-flt-tool-41296 -l logfile start
+
+
+2026-11-19 09:38:40.770 CST [9220] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:38:40.774 CST [9220] LOG:  listening on IPv6 address "::1", port 50590
+
+2026-11-19 09:38:40.774 CST [9220] LOG:  listening on IPv4 address "127.0.0.1", port 50590
+
+2026-11-19 09:38:41.128 CST [29464] LOG:  database system was shut down at 2026-11-19 09:38:13 CST
+
+2026-11-19 09:38:41.392 CST [9220] LOG:  database system is ready to accept connections
+
+2026-11-19 09:38:44.476 CST [39560] ERROR:  relation "market_trigger_dispatch" does not exist at character 15
+2026-11-19 09:38:44.476 CST [39560] STATEMENT:  SELECT * FROM market_trigger_dispatch WHERE (run_id=$1 OR task_id=$1) AND tenant_id=$2
+	        ORDER BY updated_at DESC LIMIT 1 FOR UPDATE
+
+2026-11-19 09:38:44.640 CST [39268] ERROR:  relation "outbox_events" does not exist at character 13
+2026-11-19 09:38:44.640 CST [39268] STATEMENT:  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,$2,$3,$4,$5)
+
+[flt-tool-events] AUTO tool_state 同步失败（不影响事件落库）: tool_state 同步失败且审计写入失败：relation "market_trigger_dispatch" does not exist
+2026-11-19 09:38:44.641 CST [39560] ERROR:  column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist at character 46
+2026-11-19 09:38:44.641 CST [39560] STATEMENT:  UPDATE flt_resource_tool_event
+	          SET tool_state_sync_failed_at = now(), tool_state_sync_error = $2
+	        WHERE event_id = $1
+
+[flt-tool-events] 写入 tool_state 同步失败标记失败: column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist
+2026-11-19 09:38:44.708 CST [38588] ERROR:  relation "market_trigger_dispatch" does not exist at character 15
+2026-11-19 09:38:44.708 CST [38588] STATEMENT:  SELECT * FROM market_trigger_dispatch WHERE (run_id=$1 OR task_id=$1) AND tenant_id=$2
+	        ORDER BY updated_at DESC LIMIT 1 FOR UPDATE
+
+2026-11-19 09:38:44.762 CST [17220] ERROR:  relation "outbox_events" does not exist at character 13
+2026-11-19 09:38:44.762 CST [17220] STATEMENT:  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,$2,$3,$4,$5)
+
+[flt-tool-events] AUTO tool_state 同步失败（不影响事件落库）: tool_state 同步失败且审计写入失败：relation "market_trigger_dispatch" does not exist
+2026-11-19 09:38:44.762 CST [38588] ERROR:  column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist at character 46
+2026-11-19 09:38:44.762 CST [38588] STATEMENT:  UPDATE flt_resource_tool_event
+	          SET tool_state_sync_failed_at = now(), tool_state_sync_error = $2
+	        WHERE event_id = $1
+
+[flt-tool-events] 写入 tool_state 同步失败标记失败: column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist
+2026-11-19 09:38:44.819 CST [34636] ERROR:  relation "market_trigger_dispatch" does not exist at character 15
+2026-11-19 09:38:44.819 CST [34636] STATEMENT:  SELECT * FROM market_trigger_dispatch WHERE (run_id=$1 OR task_id=$1) AND tenant_id=$2
+	        ORDER BY updated_at DESC LIMIT 1 FOR UPDATE
+
+2026-11-19 09:38:44.873 CST [20644] ERROR:  relation "outbox_events" does not exist at character 13
+2026-11-19 09:38:44.873 CST [20644] STATEMENT:  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,$2,$3,$4,$5)
+
+[flt-tool-events] AUTO tool_state 同步失败（不影响事件落库）: tool_state 同步失败且审计写入失败：relation "market_trigger_dispatch" does not exist
+2026-11-19 09:38:44.874 CST [34636] ERROR:  column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist at character 46
+2026-11-19 09:38:44.874 CST [34636] STATEMENT:  UPDATE flt_resource_tool_event
+	          SET tool_state_sync_failed_at = now(), tool_state_sync_error = $2
+	        WHERE event_id = $1
+
+[flt-tool-events] 写入 tool_state 同步失败标记失败: column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist
+✔ TC-FLT-01: STARTED → FINISHED 落库，状态 COMPLETED；重复 eventId 幂等 (34206.2274ms)
+2026-11-19 09:38:44.982 CST [24616] ERROR:  relation "market_trigger_dispatch" does not exist at character 15
+2026-11-19 09:38:44.982 CST [24616] STATEMENT:  SELECT * FROM market_trigger_dispatch WHERE (run_id=$1 OR task_id=$1) AND tenant_id=$2
+	        ORDER BY updated_at DESC LIMIT 1 FOR UPDATE
+
+2026-11-19 09:38:45.036 CST [36036] ERROR:  relation "outbox_events" does not exist at character 13
+2026-11-19 09:38:45.036 CST [36036] STATEMENT:  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,$2,$3,$4,$5)
+
+[flt-tool-events] AUTO tool_state 同步失败（不影响事件落库）: tool_state 同步失败且审计写入失败：relation "market_trigger_dispatch" does not exist
+2026-11-19 09:38:45.036 CST [24616] ERROR:  column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist at character 46
+2026-11-19 09:38:45.036 CST [24616] STATEMENT:  UPDATE flt_resource_tool_event
+	          SET tool_state_sync_failed_at = now(), tool_state_sync_error = $2
+	        WHERE event_id = $1
+
+[flt-tool-events] 写入 tool_state 同步失败标记失败: column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist
+✔ TC-FLT-01: 只有 STARTED（强杀/失联）→ INVOKED_RESULT_UNKNOWN；无事件 → NOT_INVOKED (162.5449ms)
+2026-11-19 09:38:45.096 CST [31964] ERROR:  relation "market_trigger_dispatch" does not exist at character 15
+2026-11-19 09:38:45.096 CST [31964] STATEMENT:  SELECT * FROM market_trigger_dispatch WHERE (run_id=$1 OR task_id=$1) AND tenant_id=$2
+	        ORDER BY updated_at DESC LIMIT 1 FOR UPDATE
+
+2026-11-19 09:38:45.151 CST [37704] ERROR:  relation "outbox_events" does not exist at character 13
+2026-11-19 09:38:45.151 CST [37704] STATEMENT:  INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload) VALUES ($1,$2,$3,$4,$5)
+
+[flt-tool-events] AUTO tool_state 同步失败（不影响事件落库）: tool_state 同步失败且审计写入失败：relation "market_trigger_dispatch" does not exist
+2026-11-19 09:38:45.152 CST [31964] ERROR:  column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist at character 46
+2026-11-19 09:38:45.152 CST [31964] STATEMENT:  UPDATE flt_resource_tool_event
+	          SET tool_state_sync_failed_at = now(), tool_state_sync_error = $2
+	        WHERE event_id = $1
+
+[flt-tool-events] 写入 tool_state 同步失败标记失败: column "tool_state_sync_failed_at" of relation "flt_resource_tool_event" does not exist
+[flt-tool-events] TOOL_EVENT_GAP runtimeInstanceId=dsh-1 taskRunId=run-2 last=1 got=3
+✔ TC-FLT-01: sequence 缺口返回 gap=true（TOOL_EVENT_GAP 信号） (60.2479ms)
+✔ TC-FLT-02: 人工取消必须带 MANUAL/SAFETY_POLICY，并记录发起人+原因 (192.6992ms)
+✔ TC-FLT-02: 服务身份由认证注入，只允许 SAFETY_POLICY，不接受自报 MANUAL (107.105ms)
+✔ allowlisted egress is allowed and audited (100.6143ms)
+✔ unauthorized domain is rejected with audit (4.6135ms)
+✔ deny rule overrides allow and private metadata address is blocked (3.085ms)
+✔ MCP allowlisted tool is allowed and audited (2.3208ms)
+✔ unauthorized and denylisted MCP tools are rejected with audit (2.7338ms)
+✔ audit persistence failure fails closed even for allowlisted targets (3.5448ms)
+✔ missing target or MCP identity is a 400 without allow (2.1961ms)
+✔ DNS resolution to private/metadata IP is rejected (rebinding) (2.2862ms)
+✔ mixed public/private DNS answers are rejected fail-closed (2.4926ms)
+✔ DNS answer as IPv4-mapped private IPv6 is rejected (2.8735ms)
+✔ DNS resolution failure is rejected fail-closed (1.8933ms)
+✔ public IP literal is checked without DNS (1.781ms)
+✔ host normalization rejects schemes, userinfo and malformed targets (0.8552ms)
+✔ private and metadata addresses are denied by default (0.8161ms)
+✔ IPv4-mapped IPv6 private/metadata addresses are normalized and denied (P1-1) (0.3378ms)
+✔ domain allowlist matches exact and subdomain wildcards, deny wins (0.3624ms)
+✔ deny rule takes precedence over allow rule and default is deny (0.1656ms)
+✔ MCP allow/deny matches server+tool and runtimeToolName (0.368ms)
+✔ policy loads from environment lists and defaults to deny (0.2439ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-gateway-round2-39304 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-gateway^-round2^-39304^" -l logfile start
+
+
+2026-11-19 09:39:10.958 CST [41260] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:39:10.961 CST [41260] LOG:  listening on IPv6 address "::1", port 53011
+
+2026-11-19 09:39:10.961 CST [41260] LOG:  listening on IPv4 address "127.0.0.1", port 53011
+
+2026-11-19 09:39:11.416 CST [30684] LOG:  database system was shut down at 2026-11-19 09:38:48 CST
+
+2026-11-19 09:39:11.474 CST [41260] LOG:  database system is ready to accept connections
+
+✔ 真实 PG：租户 1 成员只得到全局 + tenant:1: 规则；SQL 层不返回 tenant:10/11/1_/1.0/2 的行 (26627.603ms)
+✔ 真实 PG：租户 10 成员看不到 tenant:1:；租户 1_ 成员不会匹配 tenant:10 / tenant:11（_ 不是通配符） (8.2256ms)
+✔ 真实 PG：多租户成员（1、2）得到两个租户的规则，仍不含 10 / 11 (3.9554ms)
+✔ 真实 PG：节点证书主体按证书租户过滤；无租户用户只看到全局规则 (17.4859ms)
+✔ 真实 PG：平台管理员看到全部（含不合规旧规则名，便于清理） (1.8048ms)
+✔ 方案C：tenant-gateway-admin 属于两个租户时写本租户规则也被拒绝（403 + 审计） (39.6685ms)
+✔ 方案C：tenant-gateway-admin 多租户即使有 defaultTenantId 也不放宽 (3.5091ms)
+✔ 方案C：tenant-gateway-admin 没有任何租户时 fail-closed (1.7388ms)
+✔ 方案C 正例：tenant-gateway-admin 恰好一个租户（重复项去重）可写本租户规则 (11.5301ms)
+✔ 方案C：tenant-admin 属于两个租户时写本租户规则也被拒绝（403 + 审计） (14.6173ms)
+✔ 方案C：tenant-admin 多租户即使有 defaultTenantId 也不放宽 (1.8109ms)
+✔ 方案C：tenant-admin 没有任何租户时 fail-closed (3.663ms)
+✔ 方案C 正例：tenant-admin 恰好一个租户（重复项去重）可写本租户规则 (9.4423ms)
+✔ 方案C：审计 data_scope 记录目标租户，dataScope=tenant:<id> (1.7115ms)
+✔ 方案C 不影响平台管理员（即使同时持有租户管理角色且属于多个租户） (2.1109ms)
+✔ 方案C 不改变普通多租户成员的限流检查口径（仍是 TENANT_SELECTION_REQUIRED / 请求体 tenantId 选择） (28.1595ms)
+✔ gateway.ts 注释：gateway.rules.write 已登记于 SEC-03（canonical sec.gatewayrules.manage），角色定名注释保持 (0.6284ms)
+✔ resolveRateLimitMaxKeys：默认值、环境变量覆盖、非法值回退默认并告警 (0.2426ms)
+✔ 限流计数键达到上限：新键 503 GATEWAY_RATELIMIT_CAPACITY 并写审计；已有键继续计数；跨窗口过期清理后恢复 (62.7585ms)
+✔ 限流计数上限可由环境变量 GATEWAY_RATELIMIT_MAX_KEYS 设置；非法值回退默认（不会变成 0 而全部拒绝） (15.0252ms)
+✔ 容量拒绝时审计写不进也仍然拒绝（503，不放行） (8.1651ms)
+✔ parseRuleResource：Unicode 格式字符、全角/兼容字符、百分号编码的 tenant: 一律 invalid (0.4562ms)
+✔ parseRuleResource：合法全局 / 租户规则不受加固影响（含无害的百分号与非法百分号序列） (0.5991ms)
+✔ 平台管理员用非法 / 伪装前缀创建规则：400 且写 deny 审计（allowed=false），不落库 (52.7321ms)
+✔ 平台管理员缺 resource：400 resource_required，也写 deny 审计 (1.0434ms)
+✔ mask / check 对伪装前缀资源返回 400 GATEWAY_RULE_TENANT_INVALID，不查规则 (75.9471ms)
+✔ 前缀边界（写）：租户 1 的管理员不能写 tenant:10:x / tenant:1_:x，可写 tenant:1:x (47.5238ms)
+✔ 前缀边界（读 / 脱敏）：租户 1 成员读 tenant:10:erp 被拒且不查库，读 tenant:1:erp 正常 (31.0559ms)
+✔ 前缀边界（限流计数）：租户 1 成员不能为 tenant:10:erp 计数；tenant:1:erp 的计数键属于租户 1 (45.4763ms)
+✔ 前缀边界（GET 过滤）：租户 1 成员只得到全局 + tenant:1: 规则；SQL 参数为精确前缀 tenant:1: (15.4523ms)
+✔ GET 过滤：平台管理员不带过滤条件，看到全部 (15.6141ms)
+✔ placeholder permission name is gateway.rules.write (pending SEC-03) (9.8564ms)
+✔ unauthenticated request is rejected 401 and audited (29.73ms)
+✔ logged-in user without admin role cannot change mask fields or rate limit (3.3435ms)
+✔ node and service principals are rejected (human-only management action) (22.1757ms)
+✔ tenant admin cannot write another tenant rule (cross-tenant) and deny is audited (2.111ms)
+✔ body tenantId is ignored; tenant comes from rule namespace + authenticated membership (1.7562ms)
+✔ tenant admin cannot write global (non-tenant) rules (2.0627ms)
+✔ permission-holder without membership of the rule tenant is rejected (1.5927ms)
+✔ deny still returns 403 when authz_log write fails (no silent allow) (6.7716ms)
+✔ platform admin may write global rules (allowed + audited) (16.7168ms)
+✔ platform admin may write any tenant rule (14.712ms)
+✔ tenant admin may write own tenant rules (1.1753ms)
+✔ permission gateway.rules.write held by a multi-tenant user is rejected even for own-tenant rules (option C) (1.1355ms)
+✔ permission gateway.rules.write held by a single-tenant user grants own-tenant write (13.6316ms)
+✔ permission gateway.rules.write held by a single-tenant user cannot write another tenant rule (cross-tenant) (15.2782ms)
+✔ allowed write fails closed (503, no rule write) when authz_log is unavailable (16.1102ms)
+✔ validation: missing resource and malformed tenant namespace are 400 for authorized callers (30.4853ms)
+✔ parseRuleResource accepts global and well-formed tenant rules (9.9633ms)
+✔ parseRuleResource rejects nested / forged / malformed prefixes (0.2379ms)
+✔ platform admin cannot create nested or forged prefix rules (400, no write) (41.9104ms)
+✔ tenant gateway admin forging a nested prefix is rejected and audited (16.5028ms)
+✔ tenant-gateway-admin may write own-tenant rules (15.0286ms)
+✔ tenant-gateway-admin cannot write another tenant's rules (cross-tenant, audited) (15.8308ms)
+✔ tenant-gateway-admin cannot write global rules (15.8093ms)
+✔ tenant-admin may write own-tenant rules (15.58ms)
+✔ tenant-admin cannot write another tenant's rules (cross-tenant, audited) (15.6961ms)
+✔ tenant-admin cannot write global rules (15.6166ms)
+✔ role-based path works without any permissions mapping (auth.permissions absent) (14.7389ms)
+✔ GET /gateway/rules: tenant member sees only global + own-tenant rules (15.7516ms)
+✔ GET /gateway/rules: node principal sees only its certificate tenant (15.671ms)
+✔ GET /gateway/rules: user without membership sees only global rules (15.5773ms)
+✔ GET /gateway/rules: platform admin sees all rules (including legacy names) (3.0704ms)
+✔ GET /gateway/rules: unauthenticated is rejected 401 and audited (1.252ms)
+✔ mask: cross-tenant resource is rejected before any rule lookup and audited (10.333ms)
+✔ mask: cross-tenant answer is identical whether or not the rule exists (no enumeration) (31.679ms)
+✔ mask: own-tenant and global rules are applied (14.9756ms)
+✔ mask: forged prefix is a 400 (15.2339ms)
+✔ check: cross-tenant prefixed resource is rejected and audited (cannot burn other tenant quota) (15.5245ms)
+✔ check: global resource quota is bucketed per tenant; tenant A exhausting it does not affect tenant B (46.3214ms)
+✔ check: body tenantId of a non-member tenant is rejected and audited (14.7149ms)
+✔ check: multi-tenant user without default must select a tenant (30.8314ms)
+✔ check: node principal counts against its certificate tenant (17.5426ms)
+✔ check: own-tenant prefixed resource allowed (15.5001ms)
+✔ egress: user claiming another tenant is rejected and audited (13.6662ms)
+✔ egress: node claiming another tenant is rejected and audited (15.3118ms)
+✔ egress: service claiming another tenant is rejected and audited (21.8603ms)
+✔ egress: matching tenant is verified; audit tenantId is authoritative and sessionId is only claimed (10.3137ms)
+✔ egress: without tenantId the tenant is derived from identity (no rejection) (14.1155ms)
+✔ egress: invalid tenantId type is a 400 and audited (1.1985ms)
+✔ mcp: user claiming another tenant is rejected and audited (15.1502ms)
+✔ mcp: node claiming another tenant is rejected and audited (14.9224ms)
+✔ mcp: service claiming another tenant is rejected and audited (15.708ms)
+✔ mcp: matching tenant is verified; audit tenantId is authoritative and sessionId is only claimed (1.2718ms)
+✔ mcp: without tenantId the tenant is derived from identity (no rejection) (14.9035ms)
+✔ mcp: invalid tenantId type is a 400 and audited (16.0207ms)
+✔ version: user claiming another tenant is rejected and audited (14.3222ms)
+✔ version: node claiming another tenant is rejected and audited (15.0335ms)
+✔ version: service claiming another tenant is rejected and audited (15.6006ms)
+✔ version: matching tenant is verified; audit tenantId is authoritative and sessionId is only claimed (17.1287ms)
+✔ version: without tenantId the tenant is derived from identity (no rejection) (16.893ms)
+✔ version: invalid tenantId type is a 400 and audited (1.8542ms)
+✔ mcp: PEP-shaped call (Bearer user, sessionId only, no tenantId) still allowed (11.4539ms)
+✔ egress: multi-tenant user without tenantId is recorded with its tenant list, not rejected (15.611ms)
+✔ platform admin may select any tenant on check endpoints (recorded as selector) (1.749ms)
+✔ principal：令牌只记 SHA-256 前 16 位；显式 principal 优先；无凭据为 null；证书无法解析时有明确标识 (12.7643ms)
+✔ HTTP 允许：一行日志，tenant 取网关身份租户，requestId 与 authz_log 关联 (18.8001ms)
+✔ HTTP 网关拒绝（域名）：403，日志 allowed=false，tenant/requestId 来自网关 (3.592ms)
+✔ HTTP 非绝对 URL（原先不写日志）：400 + 日志，requestId 本地生成，不调用网关 (2.3993ms)
+✔ HTTP 端口拒绝：403 + 完整字段日志（tenant=null，本地 requestId） (2.0996ms)
+✔ HTTP 网关不可达：503，日志 GW_EGRESS_GATEWAY_UNAVAILABLE，requestId 本地生成，tenant=null (2.7857ms)
+✔ 网关无响应（超时）：503 fail-closed，requestId 本地生成 (218.7844ms)
+✔ 网关审计不可用：503，日志带网关 requestId 与身份租户 (3.1153ms)
+✔ 网关 401（代理凭据错误）：503，日志 GATEWAY_HTTP_401，不记录令牌 (2.116ms)
+✔ QA 条件③：网关放行但 pinnedIp 缺失 → HTTP 与 CONNECT 都 503 拒绝，不连上游，日志 GW_EGRESS_PINNED_IP_MISSING (4.533ms)
+✔ QA 条件③：网关放行但 pinnedIp 非法（非 IP） → HTTP 与 CONNECT 都 503 拒绝，不连上游，日志 GW_EGRESS_PINNED_IP_MISSING (2.5041ms)
+✔ QA 条件③：网关放行但 pinnedIp 非法（主机名） → HTTP 与 CONNECT 都 503 拒绝，不连上游，日志 GW_EGRESS_PINNED_IP_MISSING (2.7955ms)
+✔ HTTP 上游失败（原先不写日志）：502，先记允许、再记 GW_EGRESS_UPSTREAM_FAILED，同一 requestId / tenant (2.4012ms)
+✔ CONNECT 允许：一行日志，kind=connect，port=443，tenant=plant-a (2.6281ms)
+✔ CONNECT 网关拒绝：403 + 日志 (1.8847ms)
+✔ CONNECT 目标非法（原先不写日志）：400 + 日志 (1.6857ms)
+✔ CONNECT 端口拒绝：403 + 完整字段日志 (1.4975ms)
+✔ CONNECT 上游失败（原先不写日志）：502 + 日志，requestId 与允许行一致 (2.1829ms)
+✔ onDecision 回调（旧接口）收到与日志相同的条目；默认 log 写 stdout JSON 行 (1.8053ms)
+✔ resolveTimeoutMs：合法值生效；非数字 / 非正数 / 小数 / 超范围回落默认并告警；未配置不告警 (0.2776ms)
+✔ fromEnv / createEgressProxy：非法 GW_EGRESS_TIMEOUT_MS 回落默认并告警，代理仍 fail-closed 工作 (2.6602ms)
+✔ isLoopbackHost / resolveListen：默认 127.0.0.1；非回环需 GW_EGRESS_ALLOW_NON_LOOPBACK=true 且带告警 (0.6288ms)
+✔ CLI：GW_EGRESS_LISTEN_HOST=0.0.0.0 且未显式允许 → 启动拒绝（退出码 1，错误日志） (88.1145ms)
+✔ CLI：显式 GW_EGRESS_ALLOW_NON_LOOPBACK=true 时通过地址检查并在启动日志写告警（用不可绑定的 TEST-NET 地址，避免真实对外监听） (94.1122ms)
+✔ CLI：默认监听 127.0.0.1，无非回环告警；非法 GW_EGRESS_TIMEOUT_MS 写告警后照常启动 (92.4514ms)
+{"ts":"2026-11-19T01:39:17.962Z","kind":"http","host":"allowed.test","port":80,"allowed":true,"code":"EGRESS_ALLOWED","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-1"}
+✔ allowed HTTP: proxy calls /gateway/egress/check, dials only pinnedIp, preserves Host, strips proxy headers (28.672ms)
+{"ts":"2026-11-19T01:39:17.967Z","kind":"http","host":"evil.test","port":80,"allowed":false,"code":"EGRESS_DOMAIN_DENIED","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-2"}
+{"ts":"2026-11-19T01:39:17.968Z","kind":"http","host":"x.blocked.test","port":80,"allowed":false,"code":"EGRESS_DOMAIN_DENIED","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-3"}
+✔ unauthorized domain is refused 403 by the proxy, never dialed, audited deny (3.3735ms)
+{"ts":"2026-11-19T01:39:17.970Z","kind":"http","host":"private.test","port":80,"allowed":false,"code":"EGRESS_DNS_PRIVATE_IP_DENIED","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-4"}
+✔ domain resolving to a private IP is refused (EGRESS_DNS_PRIVATE_IP_DENIED), never dialed (2.1239ms)
+{"ts":"2026-11-19T01:39:17.973Z","kind":"http","host":"rebind.test","port":80,"allowed":true,"code":"EGRESS_ALLOWED","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-5"}
+{"ts":"2026-11-19T01:39:17.975Z","kind":"http","host":"rebind.test","port":80,"allowed":false,"code":"EGRESS_DNS_PRIVATE_IP_DENIED","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-6"}
+✔ DNS rebinding after check cannot redirect the connection: proxy uses the checked pinnedIp and never resolves itself (4.4906ms)
+{"ts":"2026-11-19T01:39:17.976Z","kind":"connect","host":"allowed.test","port":443,"allowed":true,"code":"EGRESS_ALLOWED","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-7"}
+✔ CONNECT to allowed host:443 tunnels to pinnedIp (2.2192ms)
+{"ts":"2026-11-19T01:39:17.980Z","kind":"connect","host":"evil.test","port":443,"allowed":false,"code":"EGRESS_DOMAIN_DENIED","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-8"}
+{"ts":"2026-11-19T01:39:17.981Z","kind":"connect","host":"allowed.test","port":8443,"allowed":false,"code":"GW_EGRESS_PORT_DENIED","tenant":null,"principal":"token:sha256:9861dfcc84dd4d5b","requestId":"proxy-417e7151-f82f-44b0-a641-af803ac1687e"}
+✔ CONNECT to denied host or non-443 port is refused; port check happens before any gateway call (3.5182ms)
+{"ts":"2026-11-19T01:39:17.982Z","kind":"http","host":"allowed.test","port":8080,"allowed":false,"code":"GW_EGRESS_PORT_DENIED","tenant":null,"principal":"token:sha256:9861dfcc84dd4d5b","requestId":"proxy-6f618a81-644c-492d-b55f-699c49d63c5c"}
+✔ plain HTTP to non-80 port is refused without a gateway call (1.0978ms)
+{"ts":"2026-11-19T01:39:17.983Z","kind":"http","host":"allowed.test","port":80,"allowed":false,"code":"GATEWAY_AUDIT_UNAVAILABLE","tenant":"plant-a","principal":"token:sha256:9861dfcc84dd4d5b","requestId":"req-9"}
+✔ fail-closed: gateway audit failure (503) → proxy 503, not dialed (1.3913ms)
+{"ts":"2026-11-19T01:39:17.985Z","kind":"http","host":"allowed.test","port":80,"allowed":false,"code":"GATEWAY_HTTP_401","tenant":null,"principal":null,"requestId":"proxy-8e24aae6-5890-4243-ac55-f0aea3f2ef52"}
+✔ fail-closed: proxy without gateway credentials is refused (gateway 401 → proxy 503) (2.1687ms)
+{"ts":"2026-11-19T01:39:17.989Z","kind":"http","host":"allowed.test","port":80,"allowed":false,"code":"GW_EGRESS_GATEWAY_UNAVAILABLE","tenant":null,"principal":"token:sha256:9861dfcc84dd4d5b","requestId":"proxy-a9a987d3-8ff3-429c-9a50-055c292e48e2"}
+{"ts":"2026-11-19T01:39:17.990Z","kind":"connect","host":"allowed.test","port":443,"allowed":false,"code":"GW_EGRESS_GATEWAY_UNAVAILABLE","tenant":null,"principal":"token:sha256:9861dfcc84dd4d5b","requestId":"proxy-0979d4c5-e448-4b15-b056-5a066a1f1afc"}
+✔ fail-closed: gateway unreachable → proxy 503 for HTTP and CONNECT (4.5506ms)
+{"ts":"2026-11-19T01:39:17.991Z","kind":"http","host":null,"port":null,"allowed":false,"code":"GW_EGRESS_ABSOLUTE_HTTP_URL_REQUIRED","tenant":null,"principal":"token:sha256:9861dfcc84dd4d5b","requestId":"proxy-63af4fdc-dab8-4a4e-8daf-82b595fb2980"}
+✔ non-absolute request line is rejected (proxy is not an open reverse proxy) (0.8537ms)
+✔ createEgressProxy refuses to start without a gateway URL (0.3256ms)
+✔ 白名单：本地生成的 requestId 符合 requestId 白名单 (8.5465ms)
+✔ sanitizeGatewayValues：合规原样保留；不合规替换且记录不含原值 (0.9653ms)
+✔ 网关不可用：HTTP / CONNECT 本地生成的 requestId 符合白名单，无替换日志 (12.3665ms)
+✔ 网关返回不合规 requestId（回车换行注入）：HTTP / CONNECT 都替换为 proxy-<uuid>，写替换日志，不回显不记原值 (5.4827ms)
+✔ 网关返回不合规 requestId（仅换行）：HTTP / CONNECT 都替换为 proxy-<uuid>，写替换日志，不回显不记原值 (3.8081ms)
+✔ 网关返回不合规 requestId（超长）：HTTP / CONNECT 都替换为 proxy-<uuid>，写替换日志，不回显不记原值 (3.1612ms)
+✔ 网关返回不合规 requestId（特殊字符）：HTTP / CONNECT 都替换为 proxy-<uuid>，写替换日志，不回显不记原值 (3.0916ms)
+✔ 网关返回不合规 requestId（空格）：HTTP / CONNECT 都替换为 proxy-<uuid>，写替换日志，不回显不记原值 (2.9019ms)
+✔ 网关返回不合规 requestId（全角）：HTTP / CONNECT 都替换为 proxy-<uuid>，写替换日志，不回显不记原值 (3.5855ms)
+✔ 网关返回不合规 requestId（旧测试格式）：HTTP / CONNECT 都替换为 proxy-<uuid>，写替换日志，不回显不记原值 (2.971ms)
+✔ 网关返回不合规 code（回车换行注入）：替换为 GATEWAY_RESPONSE_INVALID，写替换日志，不回显不记原值 (3.2528ms)
+✔ 网关返回不合规 code（小写）：替换为 GATEWAY_RESPONSE_INVALID，写替换日志，不回显不记原值 (2.436ms)
+✔ 网关返回不合规 code（超长）：替换为 GATEWAY_RESPONSE_INVALID，写替换日志，不回显不记原值 (2.2811ms)
+✔ 网关返回不合规 code（特殊字符）：替换为 GATEWAY_RESPONSE_INVALID，写替换日志，不回显不记原值 (2.2976ms)
+✔ 网关返回不合规 code（空串）：替换为 GATEWAY_RESPONSE_INVALID，写替换日志，不回显不记原值 (2.9108ms)
+✔ requestId 与 code 同时不合规：一行替换日志列出两个字段 (1.9ms)
+✔ 合规值原样透传（requestId=3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b，code=EGRESS_DOMAIN_DENIED），无替换日志 (2.4193ms)
+✔ 合规值原样透传（requestId=proxy-3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b，code=EGRESS_DOMAIN_DENIED），无替换日志 (2.3858ms)
+✔ 合规值原样透传（requestId=req-1a，code=EGRESS_DOMAIN_DENIED），无替换日志 (2.1134ms)
+✔ 放行但 requestId 不合规：仍按网关判定放行（替换不改变判定），日志 requestId 为替换值 (2.7326ms)
+✔ index.ts：genReqId 为 randomUUID，未配置 requestIdHeader（不从请求头取值） (9.9224ms)
+✔ egress/check 放行：requestId 为 UUID，且与 authz_log.data_scope.requestId 一致 (29.9141ms)
+✔ egress/check 拒绝 / 审计失败 / 缺目标：requestId 均为 UUID；写审计的分支与 authz_log 一致 (47.7744ms)
+✔ POST /gateway/rules 拒绝：响应 requestId 与 authz_log 一致 (2.8434ms)
+✔ 多次请求的 requestId 各不相同（50 次，混合分支） (716.3377ms)
+✔ 模拟进程重启：两次独立启动的 app 实例之间不撞号（对照：Fastify 默认 req-N 会撞号） (1102.9151ms)
+✔ 模拟进程重启：两个独立 node 子进程用同一 genReqId 表达式生成的 requestId 不相交 (146.6846ms)
+✔ 请求头 request-id / x-request-id 不会被透传为 requestId（requestIdHeader 未启用） (2.1642ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory .pgdata-test-market-grant-38980-ad193725 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ...
+ 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-market-grant-38980-ad193725 -l logfile start
+
+
+2026-11-19 09:39:46.188 CST [41244] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:39:46.192 CST [41244] LOG:  listening on IPv6 address "::1", port 58690
+
+2026-11-19 09:39:46.192 CST [41244] LOG:  listening on IPv4 address "127.0.0.1", port 58690
+
+2026-11-19 09:39:46.516 CST [8784] LOG:  database system was shut down at 2026-11-19 09:39:23 CST
+
+2026-11-19 09:39:46.561 CST [41244] LOG:  database system is ready to accept connections
+
+✔ create requires Idempotency-Key and rejects unprojected org positions (GR-INV-01) (29322.0033ms)
+✔ capabilities are an exact subset of revision capabilityManifest and cannot escalate (GR-INV-02) (8.1782ms)
+✔ grant pins only the current PUBLISHED revision, never latest or history (GR-INV-03) (5.1656ms)
+✔ create is idempotent per Idempotency-Key; same key with a different request conflicts (7.3043ms)
+✔ submit creates a real SEC approval whose payloadHash binds every pinned field (K2) (27.3678ms)
+✔ SEC decision does not activate the grant; MKT activation verifies payloadHash and pins ACTIVE (19.9052ms)
+✔ tampered approval payload blocks activation and never writes ACTIVE (8.7436ms)
+✔ revoke is idempotent, bumps revocationEpoch and denies new sessions (GR-INV-06) (20.6832ms)
+✔ expiry is projected on reads and only a CAS command persists EXPIRED (19.2948ms)
+✔ grants are tenant-scoped and list supports status / org-position filters (17.3052ms)
+✔ authorization: missing action is denied; feature flag disables writes only (1.8344ms)
+✔ DELIV S3.1 consumes the authoritative grant projection (not a request body) (18.9628ms)
+✔ Listing submit/publish uses the real SEC approval end-to-end (AC-1), then Grant pins it (AC-2) (23.9877ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-market-listing-5480 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-market^-listing^-5480^" -l logfile start
+
+
+2026-11-19 09:40:24.635 CST [40568] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:40:24.639 CST [40568] LOG:  listening on IPv6 address "::1", port 61632
+2026-11-19 09:40:24.639 CST [40568] LOG:  listening on IPv4 address "127.0.0.1", port 61632
+
+2026-11-19 09:40:25.324 CST [40000] LOG:  database system was shut down at 2026-11-19 09:39:54 CST
+
+2026-11-19 09:40:25.486 CST [40568] LOG:  database system is ready to accept connections
+
+✔ same tenant can create a listing and draft revision lrev_001; CAS conflict returns 409 and does not overwrite (55994.7999ms)
+✔ sources store references only; market tables have no binary columns and reject binary screenshot payloads (D1) (45.8004ms)
+✔ submit is rejected when the source is unfrozen, dependencies are open, evaluation is STALE, or evaluation is not current (207.0871ms)
+✔ submit moves the listing to IN_REVIEW, creates lrev_002, calls the mock SEC client, and blocks self-review (SoD) (66.0475ms)
+✔ catalog and detail are tenant-scoped; cross-tenant and unlisted/hidden items return 404 without leaking existence (91.0963ms)
+✔ after unlist the item leaves the catalog, history revisions remain, and relist / new-revision APIs are absent or rejected (111.7868ms)
+✔ reserved visibility column stays inert and has no API switch (OQ-05) (120.8517ms)
+✔ write APIs are unavailable when market.listing.enabled is off (1.2341ms)
+✔ write APIs return AUTHZ_DENIED when the required action is missing (40.8895ms)
+✔ caller claiming a tenant outside their membership is rejected with 403 (0.5871ms)
+✔ Outbox marks sent only after publisher acknowledgement (1.0047ms)
+✔ NATS failure keeps event pending with error and exponential retry (0.2586ms)
+✔ E0 documented vector: dependencyDigest / closureSnapshotId / closureDigest are reproducible (1.4276ms)
+✔ E0 mock closure: required C-06 consumer fields, determinism and D-S0-03 versionId form (1.7076ms)
+✔ E0 consumer failure-close rules block partial/truncated/deprecated/incompatible/DENY/digest tamper (3.396ms)
+✔ E0 D-S0-05: evaluation evidence has an independent digest and invalid evidence blocks freeze (0.7321ms)
+✔ E0 appendix A projection: nodes→assets, usageType/sequence from RoleDefinition only, no freeze fields (0.4591ms)
+✔ E0 canonical JSON: UTF-8 object keys sort by Unicode code point, arrays keep order (0.3873ms)
+✔ E0 mock closure stays test-only: production module does not import or call the closure producer (0.5773ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-rbr-role-def-41260-18852696 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-rbr-role-def-41260-18852696 -l logfile start
+
+
+2026-11-19 09:41:17.739 CST [40656] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:41:17.743 CST [40656] LOG:  listening on IPv6 address "::1", port 61663
+
+2026-11-19 09:41:17.743 CST [40656] LOG:  listening on IPv4 address "127.0.0.1", port 61663
+
+2026-11-19 09:41:18.083 CST [36380] LOG:  database system was shut down at 2026-11-19 09:40:54 CST
+
+2026-11-19 09:41:18.113 CST [40656] LOG:  database system is ready to accept connections
+
+✔ B migration: RoleDefinition gains definition_json/revision/history; no closure/frozen columns or tables (30278.056ms)
+✔ POST create: revision=1, ETag, canonical definitionDigest, audit and revision history (25.2649ms)
+2026-11-19 09:41:21.211 CST [39248] ERROR:  duplicate key value violates unique constraint "role_definition_pkey"
+2026-11-19 09:41:21.211 CST [39248] DETAIL:  Key (id)=(role.quality) already exists.
+2026-11-19 09:41:21.211 CST [39248] STATEMENT:  INSERT INTO role_definition
+	       (id, name, description, owner, tenant_id, status, definition_json, revision, definition_digest, role_key, created_by, updated_by, created_at, updated_at)
+	     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,1,$8,$9,$10,$10,$11,$11)
+	     RETURNING *
+
+2026-11-19 09:41:21.213 CST [39248] ERROR:  duplicate key value violates unique constraint "role_definition_tenant_role_key_uq"
+2026-11-19 09:41:21.213 CST [39248] DETAIL:  Key (tenant_id, role_key)=(tenant-a, quality-anomaly) already exists.
+2026-11-19 09:41:21.213 CST [39248] STATEMENT:  INSERT INTO role_definition
+	       (id, name, description, owner, tenant_id, status, definition_json, revision, definition_digest, role_key, created_by, updated_by, created_at, updated_at)
+	     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,1,$8,$9,$10,$10,$11,$11)
+	     RETURNING *
+
+✔ POST create rejects duplicate id / duplicate roleKey per tenant; same roleKey in another tenant is allowed (9.5607ms)
+✔ GET returns current revision + ETag; If-None-Match yields 304 (5.537ms)
+✔ PUT with If-Match increments revision, recomputes digest, appends history and allowed audit (7.0792ms)
+✔ stale If-Match returns 409 REVISION_CONFLICT with currentRevision + fieldDiff and does not write (3.2997ms)
+✔ concurrent PUT with the same If-Match: exactly one succeeds, the other gets 409 (188.6218ms)
+✔ If-Match is mandatory and malformed values are 400; wildcard is accepted (3.5757ms)
+✔ validation: unknown field / immutable server field 422; definitionJson.revision conflict 409 (4.4325ms)
+✔ legacy RoleDefinition: first edit is revision 2, lowercase status normalizes, no fabricated revision 1 history (3.6831ms)
+2026-11-19 09:41:21.440 CST [40156] ERROR:  relation "authz_log" does not exist at character 13
+2026-11-19 09:41:21.440 CST [40156] STATEMENT:  INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)
+
+✔ write path fails closed 503 when authz_log is unavailable; revision does not move (5.7838ms)
+✔ authenticated tenant isolation and write guard: cross-tenant 404, non-owner 403, owner/admin allowed (13.5759ms)
+✔ composition with registerV1: no duplicate routes; legacy POST /roles is readable/editable through the B API (78.3894ms)
+✔ definitionDigestOf is canonical: key order does not change the digest (1.7038ms)
+✔ If-Match parses strong/weak/quoted/raw/wildcard and rejects malformed values (0.8777ms)
+✔ extractRoleDefinitionBody supports explicit definitionJson and direct RoleDefinition body (0.2795ms)
+✔ validateRoleDefinition enforces editable fields, server-managed fields and status enum (0.4207ms)
+✔ definitionFieldDiff returns stable top-level before/after changes (0.2338ms)
+✔ roleDefinitionView projects legacy lowercase status and revision, with null server principals when unknown (1.0773ms)
+✔ roleDefinitionActor uses authenticated identity, never request body (0.2091ms)
+✔ PackageRelease uses full Ed25519 signatures and verifies with a pinned public key (2.0705ms)
+✔ tampering, unknown keys and missing signatures fail closed (0.6996ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-role-assignment-tenant-41368 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-role^-assignment^-tenant^-41368^" -l logfile start
+
+
+2026-11-19 09:41:48.860 CST [40664] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:41:48.864 CST [40664] LOG:  listening on IPv6 address "::1", port 57764
+
+2026-11-19 09:41:48.864 CST [40664] LOG:  listening on IPv4 address "127.0.0.1", port 57764
+
+2026-11-19 09:41:49.363 CST [29496] LOG:  database system was shut down at 2026-11-19 09:41:24 CST
+
+2026-11-19 09:41:49.519 CST [40664] LOG:  database system is ready to accept connections
+
+✔ expand：tenant_id 列可空 + 租户索引；旧 (user_id, role) 主键保留 (35641.1065ms)
+✔ backfill：user_tenants 权威、默认租户优先、无 active 成员 → global quarantine、0 空值 (3.698ms)
+✔ 幂等：迁移可重跑，行数/分布/空值不变 (4.9581ms)
+✔ 租户化读取：GET /roles/:user 按 tenant 过滤；成员校验、quarantine 与未选租户 fail-closed (122.1279ms)
+✔ 授予写租户：单租户校验生效、多租户写默认租户、无成员写 global quarantine (222.9131ms)
+✔ 成员加入侧：跨租户跨度判定读取 role_assignment 时带 tenant（t1 持 tenant-admin → 加入 t2 被拒） (20.7766ms)
+✔ 启动门禁：registry 全部 action 已注册、Resolver 存在、id/path 无重复 (1.636ms)
+✔ 模式：默认 shadow；enforce 全局／白名单／shadow 白名单；非法值回退 shadow (0.5509ms)
+✔ shadow：旧守卫允许、PDP DENY → 请求仍 200，只记录 PDP_STRICTER (102.1109ms)
+✔ shadow：旧守卫拒绝、PDP PERMIT → 仍 403（shadow PERMIT 不放行），记录 PDP_LOOSER (3.9054ms)
+✔ enforce：PDP DENY → 403 ACTION_DENIED，写拒绝审计，handler 不执行 (3.3094ms)
+✔ enforce：PDP PERMIT + 旧守卫允许 → 200，并落 Decision 证据（enforced=true） (2.3215ms)
+✔ enforce：PDP 存储不可用 → 503 AUTHORIZATION_UNAVAILABLE（fail-closed） (2.1624ms)
+✔ enforce：Decision 审计写失败 → 503（不执行 handler） (2.3841ms)
+✔ AUTH_DISABLED=true：跳过 PEP（不写 Decision），旧口径仍生效 (4.0917ms)
+✔ /authz/check 与 public 路由不被 route PEP 拦截（无 canonical Action） (1.8437ms)
+✔ POST /auth/sync：平台管理员 allow，写 allow 审计（sec.identity.sync） (107.4169ms)
+✔ POST /auth/sync：operator / 未认证 / node 身份均 deny，并写拒绝审计 (7.5147ms)
+✔ POST /auth/sync：userids 非字符串数组 → 400 AUTH_SYNC_INVALID，不启动同步 (2.6798ms)
+✔ POST /auth/revoke：平台管理员 allow，目标 active 用户被吊销并写 allow 审计 (2.7346ms)
+✔ POST /auth/revoke：operator deny；admin 对不存在/非 active 目标 404；缺 userId 400 (4.8359ms)
+✔ GET /roles/:user：平台管理员与本人 allow，其他用户 deny 且不查询目标存在性 (4.3004ms)
+✔ GET /auth/sync-runs：平台管理员 allow；operator deny；非法 limit 400 (2.5988ms)
+✔ GET /audit/events：admin/auditor allow，operator deny；非法 limit/since 400 (3.9527ms)
+✔ GET /audit/authz：admin/auditor allow，operator deny；service 身份 deny (3.3034ms)
+✔ AUTH_DISABLED=true：6 条路由 allow（dev 身份），且 allow 审计主体为 dev (4.2974ms)
+✔ AUTH_DISABLED=true：6 条路由 deny（目标/参数校验仍生效） (5.1024ms)
+✔ registry：6 条高危路由均已登记、带 human principal 与 route-guard 执行点 (0.719ms)
+✔ registry：覆盖敏感路由族且无重复键 (0.1887ms)
+✔ registry：每条 security 元数据结构完整（principal/caller/tenantScope/audit/enforcement） (0.2136ms)
+✔ registry：action 均为 action-registry 中已登记的 canonical Action (0.4447ms)
+✔ registry：SEC 审批路径与 sec-approvals.ts 的常量一致（防路径漂移） (0.1135ms)
+✔ registry：角色常量与 policy 的授予白名单同值，审计读取角色可从已有角色名找到 (0.5334ms)
+✔ registry：模板匹配可用于实际路径，且不误匹配其他方法 (0.5559ms)
+✔ 平台管理员可管理任意 active 租户（不受调用者成员资格限制） (102.4489ms)
+✔ 租户级管理员只能管理自己 active 成员资格内的目标租户 (8.4264ms)
+✔ 租户级管理员没有 tenantIds（无法判定成员资格）时 fail-closed (2.8565ms)
+✔ 非管理员保持既有 tenant_admin_required，且不触碰数据库 (2.5042ms)
+✔ 未认证调用者 401；目标用户/租户非 active 时 404（平台管理员也生效） (2.9006ms)
+✔ DELETE 成员：本人租户允许，他租户拒绝且不删除成员关系 (2.8919ms)
+✔ AUTH_DISABLED=true：调用者检查跳过，但目标用户/租户校验仍生效 (2.6209ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-run-legacy-resume-40368 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-run-legacy-resume-40368 -l logfile start
+
+
+2026-11-19 09:42:25.214 CST [32592] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:42:25.217 CST [32592] LOG:  listening on IPv6 address "::1", port 53686
+
+2026-11-19 09:42:25.217 CST [32592] LOG:  listening on IPv4 address "127.0.0.1", port 53686
+
+2026-11-19 09:42:25.744 CST [30444] LOG:  database system was shut down at 2026-11-19 09:42:03 CST
+
+2026-11-19 09:42:25.766 CST [32592] LOG:  database system is ready to accept connections
+
+✔ TC-RUN-10：旧 /tasks/:id/resume 对任意调用者返回 410 DEPRECATED_ENDPOINT，且不查库、不改状态 (24433.8392ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-run-legacy-tasks-410-41560 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-run-legacy-tasks-410-41560 -l logfile start
+
+
+2026-11-19 09:42:52.380 CST [10320] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:42:52.383 CST [10320] LOG:  listening on IPv6 address "::1", port 49658
+
+2026-11-19 09:42:52.384 CST [10320] LOG:  listening on IPv4 address "127.0.0.1", port 49658
+
+2026-11-19 09:42:52.748 CST [32504] LOG:  database system was shut down at 2026-11-19 09:42:29 CST
+
+2026-11-19 09:42:52.797 CST [10320] LOG:  database system is ready to accept connections
+
+✔ TC-RUN-10：匿名请求旧 /tasks 各路由由全局鉴权钩子返回 401，且不改变预置任务状态 (26280.6554ms)
+✔ TC-RUN-10：已认证请求旧 /tasks 各路由返回 410 DEPRECATED_ENDPOINT，且不改变预置任务状态 (163.1362ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-run-offline-40576 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-run-offline-40576 -l logfile start
+
+
+2026-11-19 09:43:23.234 CST [41932] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:43:23.238 CST [41932] LOG:  listening on IPv6 address "::1", port 52729
+
+2026-11-19 09:43:23.238 CST [41932] LOG:  listening on IPv4 address "127.0.0.1", port 52729
+
+2026-11-19 09:43:23.624 CST [38688] LOG:  database system was shut down at 2026-11-19 09:42:57 CST
+
+2026-11-19 09:43:23.954 CST [41932] LOG:  database system is ready to accept connections
+
+✔ 两段收口：首次 sweep 到 TERMINATING，截止前不变，过了 30s 证据截止才落 TERMINATED_UNCERTAIN，并有审计 (31207.9778ms)
+✔ 三种来源状态 RUNNING / DISPATCHING / CANCEL_REQUESTED 都能进入收口链并落 TERMINATED_UNCERTAIN (942.3893ms)
+✔ 条件不成立时不写入：候选为空、来源状态不符、行锁内复核不再成立（续租 / 心跳恢复）均不改状态 (426.0469ms)
+✔ CANCEL_REQUESTED → TERMINATION_REQUESTED 新边只允许系统 sweep：通用校验、人工入口与 HTTP 终止都被拒 (274.3998ms)
+✔ 迟到上报：completed / cancelled / fail / start / result 一律 409，记 normalized_run_event 证据与 authz_log 审计，终态不变 (1238.6586ms)
+✔ 终态不可回退：TERMINATED_UNCERTAIN 不被节点回调、人工取消 / 终止、再次 sweep 或心跳恢复改写 (944.0835ms)
+✔ 并发与乱序不倒退：sweep 与迟到 complete 竞争、并发 sweep、迟到 cancelled 先于第二段、心跳恢复 (3179.0162ms)
+✔ 默认候选判定（li 2026-11-14 09:29 裁定）：node.last_seen 超过 300 秒即选中，不要求 Lease、不看实例心跳、last_seen 为空不选中 (1.6827ms)
+✔ 300 秒阈值边界：离线 299 秒不收口，301 秒收口；阈值可由参数与环境变量配置 (215.9806ms)
+✔ sweep 端点鉴权：未认证 401、节点 / 服务身份 403、角色不对 403、跨租户 403，均不改状态并留拒绝审计 (207.975ms)
+✔ sweep 端点：没有 Lease 的离线运行被收口，绑定的 Lease 被吊销，不在三种来源状态的不收口；截止前再调不落终态 (286.0336ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-run-tenant-30144 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-run-tenant-30144 -l logfile start
+
+
+2026-11-19 09:44:05.310 CST [38896] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:44:05.314 CST [38896] LOG:  listening on IPv6 address "::1", port 59342
+
+2026-11-19 09:44:05.314 CST [38896] LOG:  listening on IPv4 address "127.0.0.1", port 59342
+
+2026-11-19 09:44:05.679 CST [39008] LOG:  database system was shut down at 2026-11-19 09:43:40 CST
+
+2026-11-19 09:44:05.975 CST [38896] LOG:  database system is ready to accept connections
+
+✔ S9: cross-tenant termination-request is denied, run unchanged, denial audited (33905.0158ms)
+✔ S9: requester without any tenant membership is denied for existing and unknown runs (41.2153ms)
+✔ S9: unknown run returns 404 and is audited without leaking tenant (760.2332ms)
+✔ S9: same-tenant termination-request still follows the D3 termination chain (163.3456ms)
+✔ S9: requestTermination pins tenant inside the transaction (internal callers) (78.4979ms)
+✔ S9: /terminate cross-tenant is 404, audited as task.terminate with real reason (46.9933ms)
+✔ S9: /terminate same-tenant succeeds and writes authz_log allowed=true (18.4999ms)
+✔ S9: /terminate without membership is 403 for existing and unknown ids (13.8184ms)
+✔ S9: HTTP service principal can terminate with serviceTenantId; body tenantId is ignored (19.3941ms)
+✔ S9: node certificate cannot call termination-request or terminate (12.6436ms)
+✔ plan §6 RUN: /resume returns 409 PAUSE_NOT_SUPPORTED for anonymous, same-tenant, cross-tenant and unknown ids (5.116ms)
+✔ D-05：governance 快照与设计包 action-registry.json 一致（运行时不读 .tasks） (2.1794ms)
+✔ D-03／D-07／D-08：sweep／withdraw／suspend 均为已登记 canonical Action (0.276ms)
+✔ D-05：resolveAction 区分 canonical／唯一别名／歧义别名／未注册 (0.15ms)
+✔ D-07：权限点别名在边界归一（调用方持旧串或 canonical 均可） (0.1984ms)
+✔ D-05：/authz/check 自 S2 起默认 enforce；显式 shadow／false 才回退 (0.2303ms)
+✔ D-02：审批目标 8 态；INVALIDATED→STALE、WITHDRAWN→REVOKED；UNKNOWN 只读兼容 (0.1406ms)
+✔ D-04：17 类目标码（第 18 类是 202 + execution.state=UNKNOWN，不是错误码）与 HTTP 状态齐备 (0.1235ms)
+✔ D-04：默认 legacy 保持旧码（不追加字段）；target 模式返回目标码并保留 legacyCode (0.2185ms)
+✔ D-01：selector／environment／scope 输入归一 (0.3254ms)
+✔ D-01：buildAuthorizationRequest 只产出契约七字段，身份从 Principal 派生 (0.4852ms)
+✔ D-06：IdempotencyRecord state 目标 5 值，一期 FAILED 只读兼容，DB CHECK 文本同值 (0.1247ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-sec-approvals-arc04-31800-1cd3f1c1 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ...
+ 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-approvals-arc04-31800-1cd3f1c1 -l logfile start
+
+
+2026-11-19 09:44:40.402 CST [35292] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:44:40.406 CST [35292] LOG:  listening on IPv6 address "::1", port 51654
+
+2026-11-19 09:44:40.406 CST [35292] LOG:  listening on IPv4 address "127.0.0.1", port 51654
+
+2026-11-19 09:44:41.099 CST [38804] LOG:  database system was shut down at 2026-11-19 09:44:15 CST
+
+2026-11-19 09:44:41.848 CST [35292] LOG:  database system is ready to accept connections
+
+✔ §3.2 超期未扫的 PENDING 原样再提交（HTTP）：201 新审批；旧行 EXPIRED，带审计与 outbox（source=LAZY_CREATE） (50201.466ms)
+✔ §3.2 同一 Idempotency-Key 命中超期未扫的 PENDING：旧行置 EXPIRED，重放响应 status 走投影（EXPIRED），不以 PENDING 返回 (129.1479ms)
+✔ §3.2 调用方事务回滚 → 惰性过期与新建一起回滚 (36.2845ms)
+✔ §4.2 revisionNo：grant / 订阅 listingRef / listing 都接受非空字符串并原样透传；空串与对象拒绝 (196.6106ms)
+✔ §8 poolSelector：任何模式 poolId 必填；mode 只能 POOL/TAGS；TAGS 要求非空 fleetTags (189.7757ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+
+creating directory .pgdata-test-sec-approvals-authdisabled-20288-59503506 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-approvals-authdisabled-20288-59503506 -l logfile start
+
+
+2026-11-19 09:45:42.005 CST [40796] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:45:42.008 CST [40796] LOG:  listening on IPv6 address "::1", port 52037
+
+2026-11-19 09:45:42.008 CST [40796] LOG:  listening on IPv4 address "127.0.0.1", port 52037
+
+2026-11-19 09:45:42.509 CST [38564] LOG:  database system was shut down at 2026-11-19 09:45:08 CST
+
+2026-11-19 09:45:42.634 CST [40796] LOG:  database system is ready to accept connections
+
+✔ (a) 不带 tenantId 选择器可读取并决策非 default 租户的审批；带选择器只返回该租户 (55501.8044ms)
+2026-11-19 09:46:00.724 CST [40568] ERROR:  new row for relation "approval_decisions" violates check constraint "approval_decisions_sod_chk"
+2026-11-19 09:46:00.724 CST [40568] DETAIL:  Failing row contains (ad.dev, apr.mwmw2el6.4dfb44fee54a4b09, dev, APPROVE, null, 2026-11-19 09:46:00.724129+08, null, null, 1, null, null, API,  DEV ).
+2026-11-19 09:46:00.724 CST [40568] STATEMENT:  INSERT INTO approval_decisions (id, approval_id, approver_id, decision, decision_source, requester_principal_id) VALUES ('ad.dev', $1, 'dev', 'APPROVE', 'API', ' DEV ')
+
+✔ (b) dev 经 HTTP 创建后，dev 自己下发 nonce 或决策 → 403 APPROVAL_SOD_VIOLATION；直接 INSERT 被 DB CHECK 拒绝（23514） (112.9211ms)
+✔ (c) nonce、payloadHash、过期在 AUTH_DISABLED 下照常生效 (123.9363ms)
+✔ (d) HTTP 创建时 payload.tenantId ≠ tenantId 仍 400 APPROVAL_PAYLOAD_INVALID (117.0835ms)
+✔ governance/src 下只有 sec-approvals.ts / sec-approval-kinds.ts 能写 approvals / approval_decisions / approval_nonce (13.4532ms)
+✔ src/market/** 不 import 审批表写路径以外的 SEC 内部（只能经 sec-approvals.ts 导出函数） (1.4365ms)
+✔ sec-approval-kinds.ts 不含 SQL (0.3742ms)
+✔ v1.ts 不再注册 /api/v1/approvals；index.ts 注册 registerSecApprovals (0.4857ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory .pgdata-test-sec-approvals-create-32580-a71c3728 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ...
+ 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-approvals-create-32580-a71c3728 -l logfile start
+
+
+2026-11-19 09:46:28.206 CST [35880] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:46:28.210 CST [35880] LOG:  listening on IPv6 address "::1", port 57061
+
+2026-11-19 09:46:28.210 CST [35880] LOG:  listening on IPv4 address "127.0.0.1", port 57061
+
+2026-11-19 09:46:28.571 CST [41028] LOG:  database system was shut down at 2026-11-19 09:46:04 CST
+
+2026-11-19 09:46:28.631 CST [35880] LOG:  database system is ready to accept connections
+
+✔ 注册表：三类 MKT kind REGISTERED，bulk PROPOSED_NOT_REGISTERED，market-install DEPRECATED；审批角色（Q-01） (38812.8413ms)
+✔ E-5：approvalPayloadHash = 去排除字段 + NFC + digestContent；不改 canonicalJson (0.9296ms)
+✔ 进程内创建：PENDING / N/A、默认 24h、存 NFC payload、审计 sec.approval.request 与 outbox 同事务 (643.6812ms)
+✔ 调用方事务回滚 → 审批、审计、outbox 一起消失（不悬挂） (5.0985ms)
+✔ kind / subject / payload 校验错误码 (269.122ms)
+✔ 订阅 v1.1：P0 拒绝；listing：evaluationStatus 非 PASSED → 409 (8.0945ms)
+✔ 幂等：同键同载荷返回首个（idempotentReplay）；同 Idempotency-Key 异载荷 409 IDEMPOTENT_CONFLICT (5.7938ms)
+✔ 拒绝审计写在调用方事务外（回滚后仍在） (2.0653ms)
+✔ HTTP POST /api/v1/approvals：只放行 serviceId===sec；201 / 重放 200 + Idempotent-Replay；头体 key 不一致 400 (28.1811ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory .pgdata-test-sec-approvals-decide-41868-75ed1742 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-approvals-decide-41868-75ed1742 -l logfile start
+
+
+2026-11-19 09:47:06.483 CST [36372] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:47:06.486 CST [36372] LOG:  listening on IPv6 address "::1", port 50564
+
+2026-11-19 09:47:06.486 CST [36372] LOG:  listening on IPv4 address "127.0.0.1", port 50564
+
+2026-11-19 09:47:06.857 CST [14896] LOG:  database system was shut down at 2026-11-19 09:46:46 CST
+
+2026-11-19 09:47:06.921 CST [36372] LOG:  database system is ready to accept connections
+
+✔ E-10 1/2/3：节点与服务 403 HUMAN_ONLY；未认证 401；无审批角色 403（读行之前，存在与否同一响应） (34720.9909ms)
+✔ E-10 4：不存在 404；跨租户 404，拒绝审计记 TENANT_ACCESS_DENIED（Q-01b 对 admin 同样生效） (5.6295ms)
+✔ E-10 5：持有别的 kind 审批角色但不含本 kind → 403 AUTHZ_DENIED (4.0863ms)
+✔ E-10 6：参数校验（decision / expectedPayloadHash / nonce / REJECT reason） (7.4015ms)
+✔ 正常批准：ACTIVATION_PENDING、nonce 消费、审计与 outbox 同事务；重复 nonce 先于状态检查返回首次结果 200（E-10 9） (15.9758ms)
+✔ admin 也能审批（Q-01）；REJECT 需理由 (8.3657ms)
+✔ E-10 12 SoD：申请人（含 admin）不得批准或拒绝；订阅 owner.userId 不得审批 (10.7686ms)
+✔ E-10 13 nonce：别人的 nonce / 不存在 → INVALID；过期 → EXPIRED；最多 3 个未消费 (23.694ms)
+✔ E-1 (b)：expectedPayloadHash 不符 → 409，状态仍 PENDING、无 decision 行、nonce 未消费、拒绝审计 payloadHashResult=MISMATCH (8.9825ms)
+✔ E-1 (a)：存储 payload 被篡改 → STALE（D-02，原 INVALIDATED）先提交再 409，outbox approval.invalidated.v1 (7.4847ms)
+✔ E-10 11 / E-11：决策时已过期 → 先提交 EXPIRED（含 outbox）再 409 APPROVAL_EXPIRED (8.5823ms)
+2026-11-19 09:47:18.828 CST [41360] ERROR:  new row for relation "approval_decisions" violates check constraint "approval_decisions_sod_chk"
+2026-11-19 09:47:18.828 CST [41360] DETAIL:  Failing row contains (ad.t, apr.mwmw42w9.450c03a365d84fb1, Service:Sec , APPROVE, null, 2026-11-19 09:47:18.82812+08, null, null, 1, null, null, API, service:sec).
+2026-11-19 09:47:18.828 CST [41360] STATEMENT:  INSERT INTO approval_decisions (id, approval_id, approver_id, decision, requester_principal_id) VALUES ('ad.t', $1, 'Service:Sec ', 'APPROVE', 'service:sec')
+
+✔ DB 兜底：approval_decisions 申请人 = 审批人被 CHECK 拒绝 (3.5803ms)
+2026-11-19 09:47:18.893 CST [40832] ERROR:  relation "authz_log" does not exist at character 13
+2026-11-19 09:47:18.893 CST [40832] STATEMENT:  INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)
+
+✔ 审计写失败 → 503 AUTHZ_AUDIT_UNAVAILABLE，整体回滚（状态不变、nonce 未消费） (70.7412ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory .pgdata-test-sec-approvals-lifecycle-22860-f62fa131 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-approvals-lifecycle-22860-f62fa131 -l logfile start
+
+
+2026-11-19 09:47:44.842 CST [33192] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:47:44.846 CST [33192] LOG:  listening on IPv6 address "::1", port 59271
+
+2026-11-19 09:47:44.846 CST [33192] LOG:  listening on IPv4 address "127.0.0.1", port 59271
+
+2026-11-19 09:47:45.241 CST [26752] LOG:  database system was shut down at 2026-11-19 09:47:22 CST
+
+2026-11-19 09:47:45.400 CST [33192] LOG:  database system is ready to accept connections
+
+✔ APPROVAL_SWEEP_ROLES 暂定 admin / automation-operator（li 待确认，改动只改常量） (31644.5676ms)
+✔ GET 列表 / 详情：超期 PENDING 投影为 EXPIRED、canDecide=false，库里仍是 PENDING；status=PENDING 筛选排除超期 (116.0017ms)
+✔ GET 读权限：无审批角色 403；节点 403；未认证 401；跨租户详情 404、列表不可见；分页游标；非法筛选 400 (21.7812ms)
+✔ nonce 下发遇到已过期 → 先提交 EXPIRED 再 409（E-11 写路径惰性过期） (10.7202ms)
+✔ 撤回：开关默认关 409；打开后只有申请人能撤回，幂等 (12.9478ms)
+✔ E-12-4a 方案 B：同租户 mkt.*.manage 代申请人撤回，审计记录操作人与申请人 (46.9919ms)
+✔ invalidateApproval（D-02）：PENDING → STALE；APPROVED+ACTIVATION_PENDING → STALE+PARAM_CHANGED；getApprovalForSubject (18.3963ms)
+✔ sweep 鉴权（N2 / RUN-01）：节点、服务 403；未认证 401；非 APPROVAL_SWEEP_ROLES 403；拒绝均写审计 (5.6225ms)
+✔ sweep：只收超期 PENDING，同事务审计 + outbox；忽略请求体 now；每批 ≤200，剩余下次继续 (84.2571ms)
+✔ consumeApproval（D-02 CONSUMED）：APPROVED→CONSUMED 幂等、换 executionId 409、审计写 canonical sec.approval.consume (12.8971ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-sec-approvals-migration-39120-46b2da02 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-approvals-migration-39120-46b2da02 -l logfile start
+
+
+2026-11-19 09:48:32.418 CST [28244] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:48:32.421 CST [28244] LOG:  listening on IPv6 address "::1", port 58460
+
+2026-11-19 09:48:32.422 CST [28244] LOG:  listening on IPv4 address "127.0.0.1", port 58460
+
+2026-11-19 09:48:32.743 CST [27796] LOG:  database system was shut down at 2026-11-19 09:47:56 CST
+
+2026-11-19 09:48:33.074 CST [28244] LOG:  database system is ready to accept connections
+
+✔ 代码枚举 = 写死期望（出处见上） (44809.2661ms)
+✔ D-02 词表映射：INVALIDATED→STALE、WITHDRAWN→REVOKED；UNKNOWN 只读；其他值 fail-closed (0.3183ms)
+✔ DB CHECK = 代码枚举，且均已 VALIDATE (164.0805ms)
+✔ migration 文本：每个 CHECK 先 NOT VALID 再单独 VALIDATE CONSTRAINT (0.8232ms)
+2026-11-19 09:48:39.341 CST [6420] ERROR:  new row for relation "approvals" violates check constraint "approvals_approval_type_chk"
+2026-11-19 09:48:39.341 CST [6420] DETAIL:  Failing row contains (apr.bad, tenant-a, automation-subscription, null, null, null, PENDING, null, 2026-11-19 09:48:39.340781+08, null, null, null, null, null, null, null, null, N/A, 1, 0, null, null, 2026-11-19 09:48:39.340781+08, null, null).
+2026-11-19 09:48:39.341 CST [6420] STATEMENT:  INSERT INTO approvals (id, tenant_id, approval_type) VALUES ('apr.bad','tenant-a','automation-subscription')
+
+✔ approval_type CHECK 拒绝未登记值；历史值 action 可写入 (60.2769ms)
+2026-11-19 09:48:39.468 CST [41848] ERROR:  new row for relation "approvals" violates check constraint "approvals_status_chk"
+2026-11-19 09:48:39.468 CST [41848] DETAIL:  Failing row contains (apr.status, tenant-a, action, null, null, null, INVALIDATED, null, 2026-11-19 09:48:39.401178+08, null, null, null, null, null, null, null, null, N/A, 1, 0, null, null, 2026-11-19 09:48:39.401178+08, null, null).
+2026-11-19 09:48:39.468 CST [41848] STATEMENT:  UPDATE approvals SET status='INVALIDATED' WHERE id='apr.status'
+
+2026-11-19 09:48:39.523 CST [41016] ERROR:  new row for relation "approvals" violates check constraint "approvals_status_chk"
+2026-11-19 09:48:39.523 CST [41016] DETAIL:  Failing row contains (apr.status, tenant-a, action, null, null, null, WITHDRAWN, null, 2026-11-19 09:48:39.401178+08, null, null, null, null, null, null, null, null, N/A, 1, 0, null, null, 2026-11-19 09:48:39.401178+08, null, null).
+2026-11-19 09:48:39.523 CST [41016] STATEMENT:  UPDATE approvals SET status='WITHDRAWN' WHERE id='apr.status'
+
+2026-11-19 09:48:39.748 CST [33872] ERROR:  duplicate key value violates unique constraint "approvals_action_execution_uq"
+2026-11-19 09:48:39.748 CST [33872] DETAIL:  Key (action_execution_id)=(axe.1) already exists.
+2026-11-19 09:48:39.748 CST [33872] STATEMENT:  UPDATE approvals SET action_execution_id='axe.1' WHERE id='apr.status2'
+
+✔ D-02 DB：旧值 INVALIDATED／WITHDRAWN 被 CHECK 拒绝（回填后新写 fail-closed）；CONSUMED 可写 (348.1682ms)
+2026-11-19 09:48:39.818 CST [41428] ERROR:  new row for relation "approval_decisions" violates check constraint "approval_decisions_requester_present_chk"
+2026-11-19 09:48:39.818 CST [41428] DETAIL:  Failing row contains (ad.rp1, apr.rp, u.a, APPROVE, null, 2026-11-19 09:48:39.8183+08, null, null, 1, null, null, API, null).
+2026-11-19 09:48:39.818 CST [41428] STATEMENT:  INSERT INTO approval_decisions (id, approval_id, approver_id, decision, decision_source) VALUES ('ad.rp1','apr.rp','u.a','APPROVE','API')
+
+✔ ARC-04 §2.2 requester_present_chk：decision_source=API 且 requester_principal_id 为 NULL 被拒（23514）；非 API 来源放行 (273.8291ms)
+✔ 可重跑：整套 migrations 再执行一遍不报错 (9669.7073ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-sec-approvals-number-41512-15ad1ffa ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-approvals-number-41512-15ad1ffa -l logfile start
+
+
+2026-11-19 09:49:16.585 CST [32632] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:49:16.588 CST [32632] LOG:  listening on IPv6 address "::1", port 51531
+
+2026-11-19 09:49:16.589 CST [32632] LOG:  listening on IPv4 address "127.0.0.1", port 51531
+
+2026-11-19 09:49:17.071 CST [32228] LOG:  database system was shut down at 2026-11-19 09:48:54 CST
+
+2026-11-19 09:49:17.101 CST [32632] LOG:  database system is ready to accept connections
+
+✔ QA N1 (a) onFailureRate:0.2 的订阅 payload 经真实 PG JSONB 写入再读出，复算 hash 与写入时一致，且可正常批准（不被判篡改） (28904.3846ms)
+✔ QA N1 (a) 补充：其他有限小数（0.1、1e-7、0.30000000000000004、123.456、-2.5、5e-324）经 JSONB 往返 hash 不变 (17.6239ms)
+✔ QA N1 保留规则：非有限数、超出安全范围的整数仍 400；有限小数与安全整数接受 (1.135ms)
+✔ QA N1 (b) -0 在顶层、对象内、数组内（含多层）都 400 并报出路径；+0 照常接受 (0.2918ms)
+✔ QA N1 (b) 三类 kind 经 createApproval：顶层、对象内、数组内的 -0 均 400，不写库 (4.4588ms)
+✔ QA N1 (b) HTTP 原始 JSON 中嵌套的 -0 / -0.0 → 400；0.2 → 201 (65.0379ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-sec-pdp-idem-31400 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-sec^-pdp^-idem^-31400^" -l logfile start
+
+
+2026-11-19 09:49:53.943 CST [28820] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:49:53.947 CST [28820] LOG:  listening on IPv6 address "::1", port 52113
+
+2026-11-19 09:49:53.947 CST [28820] LOG:  listening on IPv4 address "127.0.0.1", port 52113
+
+2026-11-19 09:49:54.324 CST [18128] LOG:  database system was shut down at 2026-11-19 09:49:25 CST
+
+2026-11-19 09:49:54.399 CST [28820] LOG:  database system is ready to accept connections
+
+✔ PDP：只信认证上下文，返回 Principal + Decision + filterScope 并落两类审计 (43533.2432ms)
+✔ PDP：拒绝 caller 自报身份（query.user / body.principal） (37.0843ms)
+✔ PDP：显式 deny 优先于 allow；policyDigest 随策略内容变化 (14.9654ms)
+✔ PDP：无匹配 / 无角色均默认拒绝 (18.4996ms)
+✔ PDP：非成员 tenant 选择器 403，且不发放 Decision (5.1269ms)
+✔ PDP：POST /authz/check 支持 PEP 请求（resource 对象），身份仍取认证上下文 (22.9596ms)
+✔ PDP：filterScope 真实下推到 SQL 后再过滤 tenant (16.9831ms)
+✔ PDP：策略存储故障 fail-closed 503 AUTHORIZATION_UNAVAILABLE (4.8013ms)
+✔ D-01：authorizationRequest 只含 action/selector/environment/scope/context/tenant，身份与 tenant 由 Principal 派生 (37.5687ms)
+✔ D-01：一期 resource／tenantId 仍被接受；非法 environment 400 AUTHORIZATION_INPUT_INVALID (30.8027ms)
+✔ D-05 shadow（显式回退）：AUTHZ_ACTION_REGISTRY_SHADOW=true 时未注册 Action 只记录不拦截 (17.6345ms)
+✔ D-05 enforce（S2 起默认）：未注册 403 ACTION_NOT_REGISTERED；歧义别名 403 ACTION_ALIAS_AMBIGUOUS（审计写真实原因） (29.3827ms)
+✔ D-07：唯一别名在边界归一到 canonical 后求值，审计只写 canonical (17.9866ms)
+✔ 资产前缀：同键同载荷返回首响应，写 canonical IdempotencyRecord，不使用旧全局表 (30.9868ms)
+✔ 资产前缀：同键异载荷 409 且不执行第二次写入 (29.9756ms)
+✔ 资产前缀：不同 actor / tenant 各自成键，不共享首响应 (35.8719ms)
+✔ 资产前缀：历史全局 key 标 LEGACY_QUARANTINED，不回放旧响应 (11.6324ms)
+✔ 资产前缀：同键 IN_PROGRESS → 409，不第二次执行 (13.4371ms)
+✔ 资产前缀：4xx 不缓存，修正请求后可用同键重试 (22.2532ms)
+✔ 资产前缀：route_template 使用注册模板而非真实 URL（path 参数归一） (26.4929ms)
+✔ 非资产路由：旧 request_idempotency 钩子保持生效（不被替换） (29.3354ms)
+✔ D-06：FAILED_FINAL 不重新执行（无首响应 409 IDEMPOTENCY_FINAL_FAILURE） (6.9694ms)
+✔ D-06：一期 FAILED（只读兼容值）仍按可重试处理，重试成功后记 SUCCEEDED (11.6439ms)
+✔ D-06：FAILED_FINAL 有首响应时按首响应回放，不重新执行 (12.0476ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-sec-policy-write-caller-41660 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-sec^-policy^-write^-caller^-41660^" -l logfile start
+
+
+2026-11-19 09:50:40.848 CST [34904] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:50:40.852 CST [34904] LOG:  listening on IPv6 address "::1", port 52663
+
+2026-11-19 09:50:40.852 CST [34904] LOG:  listening on IPv4 address "127.0.0.1", port 52663
+
+2026-11-19 09:50:41.789 CST [41520] LOG:  database system was shut down at 2026-11-19 09:50:09 CST
+
+2026-11-19 09:50:41.830 CST [34904] LOG:  database system is ready to accept connections
+
+✔ 平台管理员：允许写入策略，写 allow 审计（sec.policy.write） (36427.9703ms)
+✔ 非平台 admin（operator / tenant-admin / 无角色）：403 AUTHZ_DENIED，写拒绝审计，不写策略行 (121.8633ms)
+✔ 未认证：401 HUMAN_IDENTITY_REQUIRED，写拒绝审计 (26.6066ms)
+✔ 节点 / 服务身份：403 POLICY_WRITE_HUMAN_ONLY，写拒绝审计 (21.9573ms)
+✔ 平台 admin 角色名大小写 / 空白变体可以写入 (46.6565ms)
+✔ 缺 subject / resource / action：在通过调用者校验后返回 400 POLICY_WRITE_INVALID，写拒绝审计 (116.6098ms)
+✔ 允许审计写失败：503 AUTHZ_AUDIT_UNAVAILABLE，策略表无残留 (7.8821ms)
+✔ AUTH_DISABLED=true：调用者身份检查被跳过，非平台 admin / 未认证也可写入，并写 allow 审计 (196.4395ms)
+✔ AUTH_DISABLED=true：审计与 fail-closed 仍然生效（allow 审计失败 → 503，策略表无残留） (6.4748ms)
+✔ pool.connect() 失败：503 AUTHZ_AUDIT_UNAVAILABLE（fail-closed），不写策略行、不写 allow 审计；AUTH_DISABLED 下同样生效 (30.2584ms)
+✔ effect 只允许 allow / deny（trim 后）；缺省 / null / 空白默认 allow (125.8743ms)
+✔ effect 非 allow / deny：400 POLICY_WRITE_INVALID，写拒绝审计，不写策略行；调用者校验仍先于参数校验 (186.7954ms)
+✔ 拒绝审计写入失败：仍返回原拒绝码（403 / 401 / 400），不写策略行、不写审计行；AUTH_DISABLED 下参数拒绝同样如此 (110.3412ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-sec-revocation-41176-238ee1b5 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-sec-revocation-41176-238ee1b5 -l logfile start
+
+
+2026-11-19 09:51:21.809 CST [40432] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:51:21.815 CST [40432] LOG:  listening on IPv6 address "::1", port 49201
+
+2026-11-19 09:51:21.815 CST [40432] LOG:  listening on IPv4 address "127.0.0.1", port 49201
+
+2026-11-19 09:51:22.377 CST [5088] LOG:  database system was shut down at 2026-11-19 09:50:47 CST
+
+2026-11-19 09:51:22.428 CST [40432] LOG:  database system is ready to accept connections
+
+✔ security incident sequence is tenant+day scoped and keeps external SOC reference (49177.3272ms)
+✔ R-05 returns 202 REQUESTED and leaves resource state unchanged (113.0627ms)
+✔ request and approve must be different principals (SOD_VIOLATION) (14.0532ms)
+2026-11-19 09:51:34.926 CST [40292] ERROR:  new row for relation "sec_resource_revocation" violates check constraint "sec_resource_revocation_sod"
+2026-11-19 09:51:34.926 CST [40292] DETAIL:  Failing row contains (rvk.bad.sod, tenant-a, dsh-res.0194, null, x, null, sec-inc-20260101-0001, null, APPROVED, sha256:x, {}, u.same, 2026-11-19 09:51:34.926643+08, 2026-11-19 10:06:34.926643+08, u.same, null, null, null, null, null, null, null, null, null, null, 2026-11-19 09:51:34.926643+08, 2026-11-19 09:51:34.926643+08).
+2026-11-19 09:51:34.926 CST [40292] STATEMENT:  INSERT INTO sec_resource_revocation
+	      (id, tenant_id, resource_id, reason, security_incident_id, status, payload_hash, requested_by, approved_by, expires_at)
+	      VALUES ('rvk.bad.sod','tenant-a','dsh-res.0194','x','sec-inc-20260101-0001','APPROVED','sha256:x','u.same','u.same', now()+interval '15 minutes')
+
+✔ database constraint also forbids the same principal as approver (1.1945ms)
+✔ expired request cannot be approved (67.3014ms)
+✔ K1: expired path updates exactly the addressed row (affected-row-count assertion) (12.9982ms)
+✔ K1: EXPIRED update affecting 0 rows is logged/warned and fails closed instead of returning 410 (129.2797ms)
+✔ break-glass executes immediately, requires incident, and post-review cannot be the same principal (18.9149ms)
+✔ list endpoint exposes REQUESTED/APPROVED for P05 resource revocation view (1.9255ms)
+✔ F1: body tenantId outside auth.tenantIds is rejected with 403 TENANT_ACCESS_DENIED and audited (6.7322ms)
+✔ F1: body tenantId inside membership is honoured (multi-tenant principal) (4.2338ms)
+✔ F1: path-addressed cross-tenant revocation returns 404 and authz_log records the real reason (14.9869ms)
+✔ F1: principal without tenant membership is rejected before any lookup (2.1874ms)
+✔ roles without the permission get 403 AUTHZ_DENIED (request / decide) (11.5498ms)
+✔ F2: admin / security-approver cannot self-approve or self-reject their own request (role-independent SoD) (27.8162ms)
+✔ F3: break-glass without sec.resource.revoke.breakglass is rejected even for admin / approvers (10.9067ms)
+✔ F3: break-glass referencing a security incident older than 24h is rejected (fail-closed) (33.0723ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-sec-role-grant-caller-444 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-sec^-role^-grant^-caller^-444^" -l logfile start
+
+
+2026-11-19 09:52:10.285 CST [27452] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:52:10.288 CST [27452] LOG:  listening on IPv6 address "::1", port 63155
+
+2026-11-19 09:52:10.288 CST [27452] LOG:  listening on IPv4 address "127.0.0.1", port 63155
+
+2026-11-19 09:52:10.699 CST [38044] LOG:  database system was shut down at 2026-11-19 09:51:38 CST
+
+2026-11-19 09:52:10.747 CST [27452] LOG:  database system is ready to accept connections
+
+✔ 平台管理员：可给他人授予任意角色（含 admin），写 allow 审计；重复授予同样写审计 (35977.6932ms)
+✔ 角色名归一化：INSERT 用与校验一致的去首尾空白后的值；不转小写（下游角色匹配区分大小写） (253.8819ms)
+✔ AUTHZ_AUDIT_UNAVAILABLE：allow 审计写失败 → 503，整体回滚，role_assignment 无残留（含方案 C 角色） (89.5111ms)
+✔ tenant-admin / tenant-gateway-admin 不具备授予权（一期只允许平台 admin）：403 AUTHZ_DENIED 并写审计 (271.1395ms)
+✔ 普通用户、无角色用户、未认证、节点 / 服务身份：拒绝并写审计 (121.2983ms)
+✔ 任何角色都不能自授：平台管理员也不例外（大小写 / 空白变体同样） (468.1855ms)
+✔ ROLE_GRANT_INVALID：目标用户不存在 / 非 active / 缺 userId 或 role → 400 并写拒绝审计 (528.6237ms)
+✔ 读取成员资格失败：fail-closed 403 AUTHZ_DENIED，服务端日志带原因与 requestId，审计可写时写拒绝审计 (217.4429ms)
+✔ 方案 C 仍生效：平台管理员给多租户用户授予 tenant-gateway-admin 被拒（错误码沿用 TENANT_ADMIN_SINGLE_TENANT_REQUIRED） (119.809ms)
+✔ 成员侧：持 tenant-gateway-admin / tenant-admin 的用户加入第二个 active 租户被拒，写审计（sec.membership.manage） (523.3631ms)
+✔ AUTH_DISABLED=true：调用者身份检查被跳过（跟随 requireTenantAdmin），非平台 admin / 未认证也可给他人授予 (530.9037ms)
+✔ AUTH_DISABLED=true：禁止自授（含 dev 身份）仍然生效 (31.2519ms)
+✔ AUTH_DISABLED=true：目标用户有效性仍然生效（不存在 / 非 active → 400） (113.499ms)
+✔ AUTH_DISABLED=true：审计与事务仍然生效（allow 审计失败 → 503，role_assignment 无残留） (55.2369ms)
+✔ AUTH_DISABLED=true：单租户校验仍然生效（与已提交独立测试文件口径一致；本卡不改该文件） (122.6221ms)
+✔ AUTH_DISABLED=true：成员侧拦截仍然生效 (99.7759ms)
+✔ 并发：同一用户同时「授予 tenant-gateway-admin」与「加入第二个租户」，只成功一个 (2717.45ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-sec-role-grant-auth-disabled-26024 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-sec^-role^-grant^-auth^-disabled^-26024^" -l logfile start
+
+
+2026-11-19 09:53:21.215 CST [22704] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:53:21.219 CST [22704] LOG:  listening on IPv6 address "::1", port 53897
+
+2026-11-19 09:53:21.219 CST [22704] LOG:  listening on IPv4 address "127.0.0.1", port 53897
+
+2026-11-19 09:53:21.642 CST [41760] LOG:  database system was shut down at 2026-11-19 09:52:24 CST
+
+2026-11-19 09:53:21.712 CST [22704] LOG:  database system is ready to accept connections
+
+✔ AUTH_DISABLED=true：给有 2 个 active 租户的用户授予 tenant-gateway-admin → 403 TENANT_ADMIN_SINGLE_TENANT_REQUIRED，写拒绝审计 (63728.1925ms)
+✔ AUTH_DISABLED=true 对照：只有 1 个租户的用户授予 tenant-gateway-admin 成功，不写拒绝审计 (49.5319ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory E:/work/deepseek harness/governance/.mgr19-baseline/governance/.pgdata-test-sec-role-grant-37576 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"E^:^\work^\deepseek^ harness^\governance^\^.mgr19^-baseline^\governance^\^.pgdata^-test^-sec^-role^-grant^-37576^" -l logfile start
+
+
+2026-11-19 09:53:58.192 CST [41388] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:53:58.196 CST [41388] LOG:  listening on IPv6 address "::1", port 51409
+
+2026-11-19 09:53:58.196 CST [41388] LOG:  listening on IPv4 address "127.0.0.1", port 51409
+
+2026-11-19 09:53:58.764 CST [31984] LOG:  database system was shut down at 2026-11-19 09:53:28 CST
+
+2026-11-19 09:53:59.478 CST [41388] LOG:  database system is ready to accept connections
+
+✔ 单租户用户：授予 tenant-gateway-admin 成功，不写拒绝审计 (35824.5625ms)
+✔ 多租户用户：授予 tenant-gateway-admin 被拒，写 1 条拒绝审计，不写 role_assignment (75.122ms)
+✔ 无租户用户：被拒并写拒绝审计 (15.7794ms)
+✔ 别名 tenant-admin（含大小写、空白变体）同样被拦 (59.8809ms)
+✔ 其他角色不受影响：多租户 / 无租户用户仍可授予 operator 等角色 (38.0613ms)
+✔ 非 active 租户不计入：1 个 active + 1 个 suspended 视为单租户，授予成功 (5.5027ms)
+✔ 无法判定：userId 缺失、成员资格查询失败，一律 fail-closed (19.2718ms)
+✔ 审计写入失败不吞掉拒绝：仍返回 403，且不写 role_assignment (14.6176ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-manifest-40268 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-manifest-40268 -l logfile start
+
+
+2026-11-19 09:54:35.330 CST [40076] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:54:35.334 CST [40076] LOG:  listening on IPv6 address "::1", port 55441
+
+2026-11-19 09:54:35.334 CST [40076] LOG:  listening on IPv4 address "127.0.0.1", port 55441
+
+2026-11-19 09:54:36.039 CST [39784] LOG:  database system was shut down at 2026-11-19 09:54:05 CST
+
+2026-11-19 09:54:36.107 CST [40076] LOG:  database system is ready to accept connections
+
+2026-11-19 09:54:45.373 CST [40468] ERROR:  duplicate key value violates unique constraint "release_manifest_active_per_release"
+2026-11-19 09:54:45.373 CST [40468] DETAIL:  Key (tenant_id, release_id)=(tenant-a, rel.pg) already exists.
+2026-11-19 09:54:45.373 CST [40468] STATEMENT:  INSERT INTO release_manifest (id, tenant_id, release_id, role_id, role_package_id, role_package_digest, release_content_digest, artifact_id, content_digest, manifest)
+	    VALUES ($1, 'tenant-a', 'rel.pg', 'role.pg', 'rp.pg@1.0.0', 'sha256:rp-pg-1', 'sha256:art-pg', 'ba.pg', $2, '{}'::jsonb)
+
+✔ schema guard: partial unique index rejects a second ACTIVE manifest per (tenant, release) (41988.3584ms)
+✔ reissue on real PostgreSQL demotes ACTIVE before INSERT and never hits 23505 (P1-1) (62.6779ms)
+✔ RBR-03 (N6): unpinned release has no binding and cannot issue a manifest (2.6706ms)
+✔ RBR-03 (N6): pinned evaluation belonging to another release is STALE on real PostgreSQL (5.2836ms)
+✔ RBR-03 (N6): pinned evaluation belonging to another artifact is STALE on real PostgreSQL (3.0888ms)
+✔ RBR-03: runArtifactEvaluation persists evaluation_binding_digest and runtime_version on real PostgreSQL (5.8422ms)
+✔ skill bundle digest is canonical: key order and array position decide, not insertion order (8.5741ms)
+✔ skill bundle files are content-addressed with per-file digests and stable filesDigest (0.6345ms)
+✔ freezeSkillBundle is idempotent per version and rejects content drift (immutable skillVersion) (1.6481ms)
+✔ verifySkillBundle rehashes stored files and detects tampering (1.2865ms)
+✔ legacy skill registry returns canonical contentDigest and refuses silent content edits (101.2138ms)
+✔ issued ReleaseManifest carries typed entries and both digest bindings (AC-2) (4.7771ms)
+✔ ReleaseManifest round-trips through JSON-stable storage and re-signing detects tampering (0.9285ms)
+✔ reissue supersedes the previous ACTIVE manifest instead of mutating history (INV-03) (1.5985ms)
+✔ reissue without semantic change is idempotent and demotes ACTIVE before INSERT (P1-1) (1.2977ms)
+✔ manifest issuance enforces contract limits (512 entries / 256 KiB) (P2-3) (13.162ms)
+✔ verifyReleaseManifest fails closed on missing signature or untrusted key (P2-3) (0.7599ms)
+✔ manifest issuance is fail-closed on unpublished release or unbound evaluation (INV-06) (0.4559ms)
+✔ artifact evaluation can bind to a release with its exact digest (AC-3) (0.6781ms)
+✔ evaluation rejects release/artifact mismatch and stale digests fail-closed (INV-02) (0.3957ms)
+✔ release evaluation endpoint reports bound/stale/unevaluated via loadBoundEvaluation semantics (AC-3) (0.1503ms)
+✔ release manifest routes enforce principal and tenant authorization (P2-2) (11.9801ms)
+✔ ReleaseManifest issues from every dispatchable release status incl. ONLINE_EVALUATING (R-1) (2.0736ms)
+✔ R-2: unpinned release is not bound even when a passed release-bound evaluation exists (0.159ms)
+✔ R-2: pinned evaluation must belong to this release and artifact (0.2357ms)
+✔ RBR-03: evaluationBindingDigest covers artifact/dataset/gate/runtime/baseline, not time or result (0.2202ms)
+✔ RBR-03: legacy rows without a stored digest are recomputed without rewriting history (0.1421ms)
+✔ RBR-03: evaluation creation persists the binding digest and runtime version (0.2397ms)
+✔ RBR-03: a newer failed evaluation with the same binding re-blocks issuance (ARC-03 transition gap) (0.3506ms)
+✔ RBR-03: changed dataset/gate/runtime binding marks the pinned evaluation STALE (BINDING_CHANGED) (0.2678ms)
+✔ RBR-03: evaluation endpoint labels binding problems as stale and gate failures as failed (QA-RBR00 N1) (5.652ms)
+✔ RBR-03: approval pin selection skips superseded evidence and fails closed (pin 选择) (0.5144ms)
+✔ JSON Schema validates nested required fields and boundaries (1.2711ms)
+✔ Tool fixture is deterministic and never represents a production call (0.5983ms)
+✔ Ontology validation blocks unreviewed semantic mappings (0.3066ms)
+✔ Modeling separates facts, contract, ontology, constraints and mappings (0.6226ms)
+✔ TC-RUN-10：旧 /tasks/:id/pause 返回 410 DEPRECATED_ENDPOINT (0.5895ms)
+The files belonging to this database system will be owned by user "<非UTF8字节>".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory .pgdata-test-run-review-35584 ... 
+ok
+
+creating subdirectories ... 
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+100
+selecting default "shared_buffers" ... 
+128MB
+selecting default time zone ... 
+Asia/Shanghai
+creating configuration files ... 
+ok
+running bootstrap script ... 
+ok
+
+performing post-bootstrap initialization ... 
+ok
+syncing data to disk ... 
+ok
+
+Success. You can now start the database server using:
+
+    ^"E^:^\work^\deepseek^ harness^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-run-review-35584 -l logfile start
+
+
+2026-11-19 09:55:15.399 CST [18164] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-11-19 09:55:15.402 CST [18164] LOG:  listening on IPv6 address "::1", port 55461
+
+2026-11-19 09:55:15.403 CST [18164] LOG:  listening on IPv4 address "127.0.0.1", port 55461
+
+2026-11-19 09:55:16.121 CST [40312] LOG:  database system was shut down at 2026-11-19 09:54:49 CST
+
+2026-11-19 09:55:16.172 CST [18164] LOG:  database system is ready to accept connections
+
+✔ PDP: low-risk internal result is not gated; high-risk external target requires review (32240.7801ms)
+✔ C3 state table: review edges exist and external stop cannot jump AWAITING_REVIEW -> TERMINATED (0.2506ms)
+✔ high-risk result is held before delivery, ReviewHold releases slot and lease, no delivery entry exists (115.1522ms)
+✔ released slot is reschedulable: another run can dispatch while the first awaits review (38.3514ms)
+✔ approval delivers exactly once under the frozen payloadHash; wrong hash is rejected (67.3544ms)
+✔ rejection terminates the run through the review verdict edge and never delivers (19.5261ms)
+✔ subscription stop during review cancels the review task and follows the termination chain (D3) (23.815ms)
+✔ human termination reason whitelist: system reasons are rejected; MANUAL follows the chain (64.0876ms)
+✔ low-risk internal result completes immediately through the delivery ledger (no review) (20.8455ms)
+✔ review expiry never auto-approves: gate EXPIRED -> TERMINATED(REVIEW_EXPIRED_NOT_EFFECTIVE) (27.9644ms)
+✔ review queue and review holds expose pending work for the console (3.0612ms)
+✔ non-admin SSO cannot grant or revoke tenant membership (117.7121ms)
+✔ admin can grant and revoke membership and revoked identity fails closed (7.8853ms)
+ℹ tests 656
+ℹ suites 0
+ℹ pass 656
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1389842.8266
+
+# exit=0  HEAD=2e541fd5daf79d8d895c5150b3530bc4485615c6  files=67
+# command: node --import tsx --test --test-concurrency=1 --test-force-exit --test-timeout=180000 <66 tracked + fleet-enrollment-token.test.mjs>
+# started=2026-11-19T09:32:11+08:00  finished=2026-11-19T09:55:21+08:00  duration_ms=1389842.83

@@ -1,0 +1,25 @@
+﻿# LAB C1 rollback drill - sanitized key fields (env values/key material omitted; full raw capture stays in .runtime, gitignored)
+phase=enforce
+timestamp_utc=2026-12-08T02:04:56.226Z
+governance_id=3eb6cc893442c96631b7d58935a416b5b1963fdea9cb01a39b2e51972c85d440
+governance_image_id=sha256:624862f2bc78643c4038ba9f8d34a1eeb17cfc93ece0b11ca11642e47ec6feeb
+governance_started=2026-12-08T02:04:55.23456302Z
+governance_restartcount=0
+governance_config_hash_label=ce83478e657c90d2aa01149542dc4a0ed05348c7a46c60ba45471f1439469192
+postgres_id=37b4cfc0cec69d03f1b18026d84f5a40d1ea780aa38f867feecbc9a3833685cd
+postgres_started=2026-12-08T01:57:38.799161136Z
+nats_id=c55531a5063df5e2af62f947603f6b715057717e9fce932811abfbdf542d99fc
+env_sorted_sha256=1194bb92f492633041d60ada5e568dec13a30f125f08e3507529f5e9178fcc4e
+RUNTIME_IDENTITY_MODE_container=enforce
+RUNTIME_IDENTITY_MODE_container_state=SET
+runtime_identity_mode_module=enforce
+healthz_1=200 latency_s=0.0233 body={"status":"ok","ts":1796695497418}
+healthz_2=200 latency_s=0.0215 body={"status":"ok","ts":1796695497440}
+healthz_3=200 latency_s=0.0229 body={"status":"ok","ts":1796695497464}
+migrations_count=70
+migrations_ledger_md5=bd85933d220212118bee824bcf747308
+migrations_max_applied_at=2026-12-08 01:57:48.860094+00
+runtime_audit_event_count=1
+migrate_log_line=[migrate] 完成 applied=0 skipped=70 total=70
+heartbeat_probe_status=401
+heartbeat_probe_body={"error":{"code":"RUNTIME_IDENTITY_REQUIRED","message":"a runtime identity token is required for this operation"}}

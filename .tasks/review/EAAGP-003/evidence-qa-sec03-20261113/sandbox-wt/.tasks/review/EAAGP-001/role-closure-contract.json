@@ -1,0 +1,152 @@
+{
+  "$comment": "EAAGP-001 与 EAAGP-002 之间的权威依赖闭包契约（proposed，正式编号待 Manager 分配）。闭包只由资产域服务端计算；EAAGP-002 不信任任何客户端自报闭包。",
+  "contractId": "eaagp-role-closure-contract-2026-11-09",
+  "closureSchemaVersion": "closure-v1",
+  "status": "proposed",
+  "parties": {
+    "producer": "EAAGP-001 数字资产中心（batch-consume-check / 组包前置检查接口，见 architecture-design-package.md §4.8）",
+    "consumer": "EAAGP-002 岗位和发布中心（RolePackage 创建，frozenPayload 绑定快照）"
+  },
+  "authority": {
+    "computation": "dependencyClosure 由资产域服务端从认证上下文构建的 Principal 出发递归计算；调用者身份不作为授权依据，请求体自报身份仅作为提示。",
+    "principalSchema": {
+      "kind": ["human", "node", "service", "runtime"],
+      "fields": ["kind", "subjectId", "tenantIds", "selectedTenantId", "schemaVersion=principal-v1"]
+    },
+    "decisionSchema": {
+      "effect": ["PERMIT", "DENY"],
+      "fields": ["effect", "decisionId", "reasonCode", "policyVersion", "policyDigest"]
+    },
+    "clientSelfReportPolicy": "客户端自报的 dependencyClosure／closureDigest／dependencyDigest 与权威计算不一致时整体失败（CLOSURE_MISMATCH）；自报值永不覆盖服务端快照。",
+    "pdpAvailability": "PDP 不可用时写操作 fail-closed（503 AUTHORIZATION_UNAVAILABLE），不得以缓存或空闭包继续组包。"
+  },
+  "closureSnapshotFields": {
+    "closureSnapshotId": {
+      "type": "string",
+      "pattern": "^dcs_",
+      "semantics": "版本化权威闭包快照的稳定标识；内容变化即生成新标识。",
+      "mapsToRbr": "rolePackage.frozenPayload.dependencyClosureSnapshotId"
+    },
+    "dependencyDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "semantics": "SHA-256(规范化 {nodes, edges, knowledgeSnapshots, compatibilityResults, aclDecisions, algorithmVersion})。",
+      "mapsToRbr": "rolePackage.frozenPayload.dependencyDigest"
+    },
+    "closureSchemaVersion": {
+      "type": "string",
+      "const": "closure-v1",
+      "semantics": "闭包结构版本；EAAGP-002 拒绝不认识的版本。",
+      "mapsToRbr": "校验字段，不直接存储"
+    },
+    "resolvedAt": {
+      "type": "string",
+      "format": "date-time",
+      "semantics": "权威闭包解析时间，用于审计与失效追溯。",
+      "mapsToRbr": "审计追溯字段"
+    },
+    "knowledgeSnapshots": {
+      "type": "array",
+      "items": ["snapshotId", "contentDigest", "aclDigest"],
+      "semantics": "闭包内知识资产的版本化快照及其 ACL 摘要。",
+      "mapsToRbr": "rolePackage.frozenPayload.knowledgeSnapshots（同构，snapshotId/contentDigest/aclDigest 逐字段一致）"
+    },
+    "compatibilityResults": {
+      "type": "array",
+      "items": ["subjectVersionId", "validationId", "result", "validatorVersion"],
+      "semantics": "闭包内 Schema／本体兼容结论，result ∈ compatible／incompatible／unknown。",
+      "mapsToRbr": "组包门禁输入；incompatible 或 unknown 阻止生产消费"
+    },
+    "aclDecisions": {
+      "type": "array",
+      "items": ["versionId", "action", "effect", "reasonCode", "decisionId"],
+      "semantics": "闭包每一跳的权威 PEP 决策记录；action 为 SEC 注册表 canonical 名称，effect ∈ PERMIT／DENY。",
+      "mapsToRbr": "可追溯决策证据；RolePackage 保存 consumeDecisions 的 decisionId 列表"
+    },
+    "nodes": {
+      "type": "array",
+      "items": ["versionId", "contentDigest", "canonicalKind", "lifecycleStatus", "ownerTenantId"],
+      "semantics": "闭包节点；ownerTenantId 由服务端按版本解析，与 Principal.selectedTenantId 不得混用。",
+      "mapsToRbr": "逐版本精确 versionId＋contentDigest 绑定"
+    },
+    "edges": {
+      "type": "array",
+      "items": ["sourceVersionId", "targetVersionId", "relationType"],
+      "semantics": "依赖边，relationType ∈ hard／weak／derived；闭包只沿 hard 边递归，derived／weak 记录可见性。",
+      "mapsToRbr": "依赖结构证据"
+    },
+    "partial": {
+      "type": "boolean",
+      "semantics": "true=预算内未遍历完，整体失败，不创建部分生产包。",
+      "mapsToRbr": "partial=true 时 RolePackage 创建必须失败"
+    },
+    "truncated": {
+      "type": "boolean",
+      "semantics": "true=结果被截断，同 partial 处理。",
+      "mapsToRbr": "truncated=true 时 RolePackage 创建必须失败"
+    }
+  },
+  "sharePolicy": {
+    "basis": "H-SEC-02（Human／2026-11-09）",
+    "shareableActions": ["ast.version.read", "ast.content.read"],
+    "forbiddenActions": ["ast.version.consume", "ast.version.export", "ast.draft.update", "ast.version.freeze", "ast.version.deprecate", "ast.variant.create", "ast.share.create"],
+    "consumeModel": "跨租户消费不存在 ShareGrant consume 授权；消费者必须先 Variant／materialize 为本租户自有派生版本，再消费自有版本（MATERIALIZED_OWN_VERSION／OWNER_SAME_TENANT）。闭包中他租户节点仅以 read 类决策记录可见性。"
+  },
+  "invalidationRules": [
+    "任一依赖边（增删改）变化 → 新 dependencyDigest 与 closureSnapshotId，引用旧快照的 RolePackage 判定失效。",
+    "任一 ShareGrant／ACL 创建、撤权或到期 → 受影响闭包重算，旧快照失效；撤权在下一请求即时生效。",
+    "任一 knowledgeSnapshot 版本或 ACL 变化 → dependencyDigest 变化。",
+    "任一节点版本 deprecated、评估证据失效或 contentDigest 变化 → 旧快照失效，阻止新消费。",
+    "closureSchemaVersion 或 algorithmVersion 升级 → EAAGP-002 必须重新组包，不得混用版本。"
+  ],
+  "failureSemantics": {
+    "CONSUME_DENIED": "任一版本 consume PEP 返回 DENY，整体失败，不创建部分生产包。",
+    "CLOSURE_INCOMPLETE": "闭包 partial/truncated，整体失败。",
+    "CLOSURE_MISMATCH": "客户端自报闭包与权威计算不一致，整体失败。",
+    "EVALUATION_INVALID": "任一版本评估证据无效，整体失败。",
+    "DEPRECATED_VERSION": "任一版本 deprecated，整体失败。",
+    "AUTHORIZATION_UNAVAILABLE": "PDP 不可用，写操作 fail-closed，返回 503。"
+  },
+  "example": {
+    "request": {
+      "versionIds": ["av_002"],
+      "consumerContext": {"rolePackageId": "rp_001", "purpose": "role_package_create"},
+      "requestId": "req_demo_001"
+    },
+    "serverPrincipal": {"kind": "service", "subjectId": "rbr-rolesvc", "tenantIds": ["tenant_b"], "selectedTenantId": "tenant_b", "schemaVersion": "principal-v1"},
+    "closureSnapshot": {
+      "closureSnapshotId": "dcs_av_002_demo",
+      "closureSchemaVersion": "closure-v1",
+      "resolvedAt": "2026-11-09T10:00:00Z",
+      "dependencyDigest": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "nodes": [
+        {"versionId": "av_002", "contentDigest": "sha256:ff7beb8d5069b84384f5618a7e4540d0bcc014240403c050cc797bb147108905", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_b"},
+        {"versionId": "av_001", "contentDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "canonicalKind": "skill", "lifecycleStatus": "ACTIVE", "ownerTenantId": "tenant_a"}
+      ],
+      "edges": [
+        {"sourceVersionId": "av_002", "targetVersionId": "av_001", "relationType": "derived"}
+      ],
+      "knowledgeSnapshots": [
+        {"snapshotId": "ks_sop_2026_01", "contentDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "aclDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}
+      ],
+      "compatibilityResults": [],
+      "aclDecisions": [
+        {"versionId": "av_002", "action": "ast.version.consume", "effect": "PERMIT", "reasonCode": "MATERIALIZED_OWN_VERSION", "decisionId": "dec_002"},
+        {"versionId": "av_001", "action": "ast.version.read", "effect": "PERMIT", "reasonCode": "EXPLICIT_SHARE_GRANT_READ", "decisionId": "dec_001"},
+        {"versionId": "av_001", "action": "ast.version.consume", "effect": "DENY", "reasonCode": "CROSS_TENANT_CONSUME_NOT_SHAREABLE", "decisionId": "dec_003"}
+      ],
+      "closureDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "algorithmVersion": "closure-v1",
+      "partial": false,
+      "truncated": false
+    },
+    "consumeDecisions": [
+      {"versionId": "av_002", "effect": "PERMIT", "decisionId": "dec_002", "policyVersion": "pol_001", "policyDigest": "sha256:abababababababababababababababababababababababababababababababab", "reasonCode": "MATERIALIZED_OWN_VERSION"}
+    ],
+    "rolePackageBinding": {
+      "dependencyClosureSnapshotId": "dcs_av_002_demo",
+      "dependencyDigest": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "consumeDecisionIds": ["dec_002"]
+    }
+  }
+}

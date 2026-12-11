@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eaagp.local/design/EAAGP-003/action-registry.schema.json",
+  "title": "EAAGP canonical Action registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "registryId", "status", "aliasVersion", "actions", "ambiguousAliases"],
+  "properties": {
+    "schemaVersion": {"enum": ["action-registry-v1", "action-registry-v2"]},
+    "registryId": {"type": "string", "minLength": 1},
+    "status": {"enum": ["proposed", "frozen"], "description": "冻结时点（Manager 2026-11-13 17:19 裁定，TC-D3-SEC-03）：QA-02 通过且 li 完成 EAAGP-001～003 目标设计验收后，由 Manager 改为 frozen；此前保持 proposed。"},
+    "aliasVersion": {"type": "string", "minLength": 1},
+    "v2Changes": {"type": "string", "minLength": 1},
+    "actions": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/action"}
+    },
+    "retirements": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/retirement"}
+    },
+    "ambiguousAliases": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 2,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"}
+      }
+    }
+  },
+  "$defs": {
+    "retirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "replacedBy", "adr", "scope"],
+      "properties": {
+        "kind": {"enum": ["action", "approvalKind"]},
+        "replacedBy": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "adr": {"type": "string", "minLength": 1},
+        "scope": {"enum": ["newWritesForbidden", "readAndReplayOnly"]},
+        "note": {"type": "string"}
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "domain", "resource", "risk", "aliases", "status"],
+      "properties": {
+        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "domain": {"enum": ["ast", "rbr", "sec", "mkt", "fleet", "run", "kcx", "dsh"]},
+        "resource": {"type": "string", "minLength": 1},
+        "risk": {"enum": ["R0", "R1", "R2", "R3"]},
+        "aliases": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "owner": {"enum": ["AST", "RBR", "SEC", "MKT", "FLT", "RUN", "KCX", "DSH", "GW", "AUTO", "DELIV"], "description": "可选：权威模块（H-3，前缀不代表权威；TC-D3-SEC-03 起新增条目填写）。"},
+        "status": {"enum": ["active", "deprecated"]},
+        "semantics": {"type": "string", "minLength": 1, "description": "动作语义。U-12 起新增条目必填；不参与别名解析。"},
+        "authorization": {"type": "string", "minLength": 1, "description": "授权规则。U-12 起新增条目必填。未登记名称不得靠本字段或别名白名单放行。"}
+      }
+    }
+  }
+}

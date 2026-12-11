@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "version": "1.0.0-p1-25-b1",
+  "zip": "../../../deploy/dist/eaagp-node-pkg-1.0.0-p1-25-b1.zip",
+  "zipSha256": "da353ff1ef312a27842fe808ca57777547060eaa9024dc0b1c46939895067ccb",
+  "zipSize": 207318,
+  "manifest": "../../../deploy/dist/eaagp-node-pkg-1.0.0-p1-25-b1.manifest.json",
+  "fileCount": 72,
+  "totalBytes": 509601,
+  "payloadDigest": "sha256:8e97ac33eddc0bec8903765cc91ec15de906288127b7cbfc0aa5cc1b1611d385",
+  "secretFindings": 0
+}

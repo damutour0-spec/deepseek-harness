@@ -1,0 +1,198 @@
+﻿2026-11-13T17:23:13.5829470+08:00
+7f475c76a26d212632f898d8afec213c7df441f5
+7f475c7 feat(auto): TC-AUTO-01 D-14 租户级派发与 tool_state 单调同步接口
+0b5624f docs(governance): 决策日志 §9 Manager 追加记录（D-17、D-18、S6、S9、S4/G2/SEC F1/归属/提交授权）
+b85582f fix(studio): TC-D3-AST-02 / EAAGP-101 E1、F1、B1 修复
+ M ../.tasks/review/EAAGP-001/scenario-validation-report.md
+ M ../.tasks/review/EAAGP-001/task-order.md
+ M ../.tasks/review/EAAGP-002/adr-contract-drafts.md
+ M ../.tasks/review/EAAGP-002/scenario-validation-report.md
+ M ../.tasks/review/EAAGP-003/action-registry.json
+ M ../.tasks/review/EAAGP-003/action-registry.schema.json
+ M ../.tasks/review/EAAGP-003/adr-contract-drafts.md
+ M ../.tasks/review/EAAGP-003/architecture-design-package.md
+ M ../.tasks/review/EAAGP-003/data-contracts.schema.json
+ M ../.tasks/review/EAAGP-003/data-structures.md
+ M ../.tasks/review/EAAGP-003/human-decision-checklist.md
+ M ../.tasks/review/EAAGP-003/manager-design-acceptance-results.json
+ M ../.tasks/review/EAAGP-003/permission-matrix.md
+ M ../.tasks/review/EAAGP-003/scenario-validation-report.md
+ M ../.tasks/review/EAAGP-003/task-order.md
+ M ../.tasks/review/EAAGP-003/verification-guide.md
+ M ../.tasks/review/EAAGP-004-v2/OQ-closure-and-parallel-plan.md
+ M ../.tasks/review/EAAGP-004-v2/architect/automation-subscription-contract.md
+ M ../.tasks/review/EAAGP-004-v2/architect/scheduling-and-capacity.md
+ M ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md
+ M ../.tasks/review/EAAGP-004-v2/pd-auto/tc-auto-2026-11-13.md
+ M ../.tasks/review/EAAGP-004-v2/pd-flt/tc-flt-2026-11-13.md
+ M ../.tasks/review/cross-domain-joint-review-check.py
+ M ../.tasks/review/cross-domain-joint-review-results.json
+ M ../.tasks/review/validation/results/EAAGP-001.json
+ M ../.tasks/review/validation/results/EAAGP-002.json
+ M ../.tasks/review/validation/results/EAAGP-003.json
+ M ../.tasks/review/validation/sec_scenarios.py
+ M README.md
+ M db/migrations.mjs
+ M src/asset-production.ts
+ M src/flt-tool-events.ts
+ M src/index.ts
+ M src/skill-studio.ts
+ M src/skills.ts
+ M src/tasks.ts
+ M test/automation-dispatch.test.mjs
+?? ../.tasks/approved/EAAGP-101-STUDIO-IMPL/qa-review-report.md
+?? ../.tasks/approved/T4-ASSET/
+?? ../.tasks/approved/T4-AUTO/
+?? ../.tasks/approved/T4-CGATE/
+?? ../.tasks/approved/T4-DELIV/
+?? ../.tasks/approved/T4-FLT/
+?? ../.tasks/approved/T4-GW/
+?? ../.tasks/approved/T4-MKT/
+?? ../.tasks/approved/T4-RUN/
+?? ../.tasks/approved/T4-SEC/
+?? ../.tasks/review/EAAGP-001/demo-script-test-report.md
+?? ../.tasks/review/EAAGP-001/demo-script.md.bak-20261113-ast02
+?? ../.tasks/review/EAAGP-001/task-order.md.bak-20261113-1529
+?? ../.tasks/review/EAAGP-001/tc-d3-arc-01-v21-diff-2026-11-13.md
+?? ../.tasks/review/EAAGP-002/adr-contract-drafts.md.bak-20261113-1529
+?? ../.tasks/review/EAAGP-002/tc-d3-arc-02-v21-diff-2026-11-13.md
+?? ../.tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md
+?? ../.tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md.bak-20261113-1706
+?? ../.tasks/review/EAAGP-003/arc-draft-003-h12-diff-2026-11-13.md.bak-20261113-1710
+?? ../.tasks/review/EAAGP-003/human-decision-checklist.md.bak-20261113-1703
+?? ../.tasks/review/EAAGP-003/human-decision-checklist.md.bak-20261113-1711
+?? ../.tasks/review/EAAGP-003/idempotency-vector-mkt-draft.json
+?? ../.tasks/review/EAAGP-003/migration-sequence-extension-proposal.json
+?? ../.tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-1702
+?? ../.tasks/review/EAAGP-003/permission-matrix.md.bak-20261113-1703
+?? ../.tasks/review/EAAGP-003/qa-t4-cgate-cond1-correction-reverify-2026-11-13.md
+?? ../.tasks/review/EAAGP-003/qa-t4-cgate-cond1-sec01-sec02-reverify-2026-11-13.md
+?? ../.tasks/review/EAAGP-003/qa-t4-cgate.md
+?? ../.tasks/review/EAAGP-003/run-oq-arc04-2026-11-13.md
+?? ../.tasks/review/EAAGP-003/t4-cgate-delivery-report.md
+?? ../.tasks/review/EAAGP-003/task-order.md.bak-20261113-1659
+?? ../.tasks/review/EAAGP-003/task-order.md.bak-20261113-1715
+?? ../.tasks/review/EAAGP-004-v2/decisions/acceptance-2026-11-13.md.bak-20261113-mgr
+?? ../.tasks/review/EAAGP-004-v2/decisions/acceptance-2026-11-13.md.bak-20261113-r2
+?? ../.tasks/review/EAAGP-004-v2/decisions/acceptance-2026-11-13.md.bak-20261113-r3
+?? ../.tasks/review/EAAGP-004-v2/decisions/auto-d14-sec-flt-handoff-2026-11-13.md
+?? ../.tasks/review/EAAGP-004-v2/decisions/auto-d14-sec-flt-handoff-2026-11-13.md.bak-20261113-auto-s4note
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d13
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d17
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d18
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d18c
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d19
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d4
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-d4v2
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-mgr
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-s4
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-s6
+?? ../.tasks/review/EAAGP-004-v2/decisions/decision-log-2026-11-13.md.bak-20261113-s9term
+?? ../.tasks/review/EAAGP-004-v2/decisions/manager-handover-2026-11-13.md.bak-20261113-mgr
+?? ../.tasks/review/EAAGP-004-v2/decisions/task-cards-2026-11-13.md.bak-20261113
+?? ../.tasks/review/EAAGP-004-v2/decisions/task-cards-2026-11-13.md.bak-20261113-gw02
+?? ../.tasks/review/EAAGP-004-v2/pd-auto/10-auto-human-review-3points.md
+?? ../.tasks/review/EAAGP-004-v2/pd-deliv/deliv-human-review-3points.md
+?? ../.tasks/review/EAAGP-004-v2/pd-flt/dsh-resource-actions-ledger.md
+?? ../.tasks/review/EAAGP-004-v2/pd-flt/enterprise-ca-mtls-onboarding.md
+?? ../.tasks/review/EAAGP-004-v2/pd-flt/flt-human-review-3points.md
+?? ../.tasks/review/EAAGP-004-v2/pd-gw/gw-human-review-3points.md
+?? ../.tasks/review/EAAGP-004-v2/pd-mkt/10-mkt-human-review-3points.md
+?? ../.tasks/review/EAAGP-004-v2/pd-mkt/11-mkt-oq-disposition.md
+?? ../.tasks/review/EAAGP-004-v2/pd-mkt/12-t4-mkt-kickoff-checklist.md
+?? ../.tasks/review/EAAGP-004-v2/pd-mkt/13-tc-d3-mkt-01-action-route-reconciliation.md
+?? ../.tasks/review/EAAGP-004-v2/pd-run/run-human-review-3points.md
+?? ../.tasks/review/EAAGP-004-v2/pd-sec/15-sec-human-review-3points.md
+?? ../.tasks/review/EAAGP-004-v2/qa/auto-g2-s4-reverify-2026-11-13.md
+?? ../.tasks/review/EAAGP-004-v2/qa/evidence-auto-g2-s4-20261113/
+?? ../.tasks/review/EAAGP-004-v2/qa/evidence-mkt-t4-s1-port-20261113/
+?? ../.tasks/review/EAAGP-004-v2/qa/evidence-run09b-20261113/
+?? ../.tasks/review/EAAGP-004-v2/qa/evidence-sec-f1f3-20261113/
+?? ../.tasks/review/EAAGP-004-v2/qa/flt-three-cards-reverify-2026-11-13.md
+?? ../.tasks/review/EAAGP-004-v2/qa/market-listing.test.mjs.before-qa-fix-2026-11-13
+?? ../.tasks/review/EAAGP-004-v2/qa/mkt-t4-s1-port-coverage-reverify-2026-11-13.md
+?? ../.tasks/review/EAAGP-004-v2/qa/mkt-t4-s1-reverify-2026-11-13.md
+?? ../.tasks/review/EAAGP-004-v2/qa/sec-f1-f3-resource-revocation-reverify-2026-11-13.md
+?? ../.tasks/review/eaagp-001-003-audit-retro-2026-11-13.md
+?? ../.tasks/review/project-plan-2026-11-13.md.bak-20261113-d13
+?? ../.tasks/review/tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md
+?? ../.tasks/review/tc-d3-arc-03-r3-approval-vs-tool-gate-2026-11-13.md.bak-20261113-1702
+?? ../console/src/App.tsx.bak-20261113-ast02
+?? ../docs/EAAGP-004-v2-进展-2026-11-13.md
+?? README.md.bak-20261113-auto
+?? TC-AUTO-01-completion.md.bak-20261113-auto
+?? db/migration-v31-flt-tool-state-sync-failed.sql
+?? db/migration-v31-market-listing.sql
+?? db/migration-v31-sec-resource-revocation.sql
+?? db/migration-v31-skill-manifest.sql
+?? db/migrations.mjs.bak-20261113-auto
+?? db/migrations.mjs.bak-20261113-flt
+?? scripts/demo-walkthrough-test.mjs.bak-20261113-ast02
+?? scripts/dev-demo-test.mjs
+?? src/automation/dispatch.ts.bak-20261113-auto
+?? src/automation/dispatch.ts.bak-20261113-auto-s4
+?? src/fleet-v1.ts.bak-20261113-run
+?? src/flt-tool-events.ts.bak-20261113-flt
+?? src/gateway.ts.bak-20261113-gwp1
+?? src/knowledge-studio.ts.bak-20261113-ast02
+?? src/market/
+?? src/sec-resource-revocation.ts
+?? src/sec-resource-revocation.ts.bak-20261113-1644
+?? src/task-run-review.ts.bak-20261113-run
+?? src/task-run-review.ts.bak-20261113-s9sec
+?? src/tasks.ts.bak-20261113-run09b
+?? test/automation-dispatch.test.mjs.bak-20261113-auto
+?? test/automation-dispatch.test.mjs.bak-20261113-auto-g2
+?? test/automation-dispatch.test.mjs.bak-20261113-auto-s4
+?? test/flt-auto-toolstate.test.mjs
+?? test/market-listing.test.mjs
+?? test/run-legacy-resume.test.mjs
+?? test/run-tenant-termination.test.mjs.bak-20261113-s9fix
+?? test/run-tenant-termination.test.mjs.bak-20261113-s9sec
+?? test/sec-resource-revocation.test.mjs
+?? test/sec-resource-revocation.test.mjs.bak-20261113-1644
+?? test/skill-manifest-pg.test.mjs
+?? test/skill-manifest.test.mjs
+4A054BB76FB9405D19D49A4232B1B3D46909349893739859B79F8B724A677726  2026-11-13 17:17:53  3703  tasks.ts
+4209D71A61051283FFBDA31CAF4AE8939DE13221D078C42CECD221A3F2186AC5  2026-11-13 11:31:59  3413  tasks.ts.bak-20261113-run09b
+150BAA84944F78DDB13C8B84730E573ACFA1D42331C75EB09FE3E8F8DDD67236  2026-11-13 15:22:54  42883  fleet-v1.ts
+9E31254B2A2F69EDF83B155F141EE76BFB0C7A0B90AB04FDCF2C2A3BAC969873  2026-11-13 13:25:30  42599  fleet-v1.ts.bak-20261113-run
+A915067B3B53F7909E3D91C04C45F0B09B5247D1F68944BBE3C1A23432B99A9A  2026-11-13 15:53:57  48784  task-run-review.ts
+CCAFF505DC344E289CBC854F32B875F0BA665D23E85B2205193F5198CFBF700E  2026-11-13 11:27:55  43994  task-run-review.ts.bak-20261113-run
+306A251623FEEBABB90B1DD840FE8664017D5A31E2906804D94805DFE936C63A  2026-11-13 15:22:54  45705  task-run-review.ts.bak-20261113-s9sec
+9B4EBA3898AD156E25B839CA10B0822CF9BF08FD51778EFCA1C6C9A3A43EB806  2026-11-13 17:18:03  4622  run-legacy-resume.test.mjs
+
+Name                                  CreationTime        LastWriteTime      
+----                                  ------------        -------------      
+.pgdata-demo                          2026/11/9 15:00:19  2026/11/9 15:00:35 
+.pgdata-demo-test                     2026/11/9 15:04:01  2026/11/13 16:08:46
+.pgdata-test-auto-dispatch-1560       2026/11/13 15:23:07 2026/11/13 15:23:32
+.pgdata-test-auto-dispatch-2072       2026/11/13 16:52:32 2026/11/13 16:54:13
+.pgdata-test-auto-dispatch-26504      2026/11/13 16:45:03 2026/11/13 16:45:05
+.pgdata-test-auto-dispatch-26592      2026/11/13 15:47:07 2026/11/13 15:47:10
+.pgdata-test-flt-auto-toolstate-26856 2026/11/13 16:45:03 2026/11/13 16:45:05
+.pgdata-test-flt-auto-toolstate-3828  2026/11/13 15:47:08 2026/11/13 15:47:11
+.pgdata-test-flt-tool-16836           2026/11/13 15:47:08 2026/11/13 15:47:11
+.pgdata-test-flt-tool-22760           2026/11/13 16:45:03 2026/11/13 16:45:11
+.pgdata-test-flt-tool-33720           2026/11/13 12:47:04 2026/11/13 12:47:41
+.pgdata-test-manifest-2460            2026/11/13 15:47:08 2026/11/13 15:47:11
+.pgdata-test-manifest-28740           2026/11/13 16:45:03 2026/11/13 16:45:11
+.pgdata-test-market-listing-1120      2026/11/13 16:49:52 2026/11/13 16:51:16
+.pgdata-test-market-listing-22056     2026/11/13 15:47:08 2026/11/13 15:47:11
+.pgdata-test-market-listing-22412     2026/11/13 15:42:36 2026/11/13 15:44:50
+.pgdata-test-market-listing-26940     2026/11/13 16:45:03 2026/11/13 16:45:09
+.pgdata-test-mtls-33976               2026/11/11 15:37:58 2026/11/11 15:38:17
+.pgdata-test-mtls-53392               2026/11/11 15:37:02 2026/11/11 15:37:28
+.pgdata-test-run-review-14356         2026/11/13 12:46:43 2026/11/13 12:47:41
+.pgdata-test-run-review-5076          2026/11/13 15:47:08 2026/11/13 15:47:14
+.pgdata-test-run-review-8980          2026/11/13 16:45:04 2026/11/13 16:45:12
+.pgdata-test-run-tenant-14028         2026/11/13 15:33:38 2026/11/13 15:33:40
+.pgdata-test-run-tenant-1600          2026/11/13 15:41:13 2026/11/13 15:41:55
+.pgdata-test-run-tenant-18120         2026/11/13 15:27:15 2026/11/13 15:28:27
+.pgdata-test-run-tenant-19376         2026/11/13 16:45:04 2026/11/13 16:45:12
+.pgdata-test-run-tenant-28952         2026/11/13 15:24:52 2026/11/13 15:26:33
+.pgdata-test-run-tenant-9996          2026/11/13 15:47:08 2026/11/13 15:47:13
+.pgdata-test-ui-35568                 2026/11/5 10:33:31  2026/11/5 10:33:33 
+
+
+

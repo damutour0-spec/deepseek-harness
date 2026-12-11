@@ -1,0 +1,79 @@
+R1 LAB DRILL - node session pending route rollback
+UTC_START=2026-12-08T05:48:40Z (phase A)
+CONFIG_LOAD_ORDER=config.env then resident.env then process.env (resident.mjs parseEnvText; node-agent config.env auto-load equivalent)
+
+PHASE A baseline: SESSION_PENDING_ROUTE unset => legacy
+UTC=2026-12-08T05:48:40.666Z
+PID=21184
+CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\resident.env
+BASE_CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\config.env
+NODE_ID=node.win.1
+SESSION_API_BASE=/market/sessions
+SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1
+SESSION_PENDING_ROUTE=legacy
+REQUEST_PATH=/market/sessions?status=MANIFEST_READY&resourceId=dshres.tenant-a.node.win.1.dsh.win.1
+LIST_OK=true ITEMS=0
+ELAPSED_MS=3
+
+PHASE B after resident.env += SESSION_PENDING_ROUTE=nodes
+UTC=2026-12-08T05:48:45.491Z
+PID=21184
+CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\resident.env
+BASE_CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\config.env
+NODE_ID=node.win.1
+SESSION_API_BASE=/market/sessions
+SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1
+SESSION_PENDING_ROUTE=nodes
+REQUEST_PATH=/nodes/node.win.1/sessions?status=MANIFEST_READY&resourceId=dshres.tenant-a.node.win.1.dsh.win.1
+LIST_OK=true ITEMS=0
+ELAPSED_MS=3
+
+PHASE C after resident.env rollback (line removed)
+UTC=2026-12-08T05:48:51.646Z
+PID=44960
+CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\resident.env
+BASE_CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\config.env
+NODE_ID=node.win.1
+SESSION_API_BASE=/market/sessions
+SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1
+SESSION_PENDING_ROUTE=legacy
+REQUEST_PATH=/market/sessions?status=MANIFEST_READY&resourceId=dshres.tenant-a.node.win.1.dsh.win.1
+LIST_OK=true ITEMS=0
+ELAPSED_MS=2
+
+PHASE D precedence trap: resident.env line removed, config.env SESSION_PENDING_ROUTE=nodes
+UTC=2026-12-08T05:48:56.956Z
+PID=37468
+CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\resident.env
+BASE_CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\config.env
+NODE_ID=node.win.1
+SESSION_API_BASE=/market/sessions
+SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1
+SESSION_PENDING_ROUTE=nodes
+REQUEST_PATH=/nodes/node.win.1/sessions?status=MANIFEST_READY&resourceId=dshres.tenant-a.node.win.1.dsh.win.1
+LIST_OK=true ITEMS=0
+ELAPSED_MS=2
+
+PHASE D2 config.env SESSION_PENDING_ROUTE=legacy
+UTC=2026-12-08T05:48:57.065Z
+PID=53820
+CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\resident.env
+BASE_CONFIG_FILE=E:\work\deepseek harness\.runtime\b-1-lab-drill-20261209\r1\config.env
+NODE_ID=node.win.1
+SESSION_API_BASE=/market/sessions
+SESSION_RESOURCE_ID=dshres.tenant-a.node.win.1.dsh.win.1
+SESSION_PENDING_ROUTE=legacy
+REQUEST_PATH=/market/sessions?status=MANIFEST_READY&resourceId=dshres.tenant-a.node.win.1.dsh.win.1
+LIST_OK=true ITEMS=0
+ELAPSED_MS=2
+
+RESIDENT_HASH_BEFORE=75B001B27DF61A560689A9AF34BD72B784692194C7ED1658A1F73D46AD26FD8F
+RESIDENT_HASH_AFTER=75B001B27DF61A560689A9AF34BD72B784692194C7ED1658A1F73D46AD26FD8F
+RESIDENT_RESTORED=True
+RESIDENT_LINE_COUNT_BEFORE=5 AFTER=5
+CONFIG_ENV_LINE_COUNT=6
+MEASURED_PHASE_A_WALL_MS=153.99
+MEASURED_PHASE_B_WALL_MS=103.37
+MEASURED_PHASE_C_COPY_MS=31.44 PROCESS_WALL_MS=132.39 TOTAL_TO_LEGACY_MS=163.83
+BEHAVIOR_ROLLBACK=legacy path restored: /market/sessions?status=MANIFEST_READY&resourceId=... requests resumed
+NOTE=harness runs the real session-client path selection in a node process; no mTLS/registration/full resident supervisor

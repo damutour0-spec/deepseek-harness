@@ -1,0 +1,7 @@
+- insert:
+    - id: mfg-artifact-skill-provider
+      name: '@mfg/artifact-skill-provider'
+      config:
+        # 节点会话产物根目录；由治理面 patch 下发为节点约定路径，
+        # 也可用环境变量 MFG_ARTIFACT_SKILLS_DIR 覆盖（便于 CLI 手工验证）。
+        sessionsRoot: '{{MFG_ARTIFACT_SKILLS_DIR}}'

@@ -1,0 +1,40 @@
+name: Agent 协作任务卡
+description: 为独立开发或并行 Agent 工作流定义清晰边界
+title: "[Task] "
+labels: []
+body:
+  - type: textarea
+    id: objective
+    attributes:
+      label: 目标与验收结果
+      description: 说明要解决的问题和可观察结果。
+    validations:
+      required: true
+  - type: textarea
+    id: ownership
+    attributes:
+      label: 主责目录与禁止修改目录
+      description: 并行任务必须填写；公共文件冲突由唯一集成负责人处理。
+    validations:
+      required: true
+  - type: textarea
+    id: contracts
+    attributes:
+      label: 基线与接口契约
+      description: 基线提交，以及涉及或禁止变更的 API、schema、事件、Artifact 和权限边界。
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: 验收命令与证据
+      description: 测试命令、通过条件、报告路径和验证级别。
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: 依赖、未覆盖项与回滚
+      description: 依赖工作流、明确不验证的内容以及回滚方式。
+    validations:
+      required: true

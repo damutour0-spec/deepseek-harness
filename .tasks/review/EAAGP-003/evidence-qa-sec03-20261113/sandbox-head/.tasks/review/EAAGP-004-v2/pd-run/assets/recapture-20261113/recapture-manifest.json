@@ -1,0 +1,365 @@
+{
+    "capturedAt":  "2026-11-13T15:32:20+08:00",
+    "capturedBy":  "RUN 模块（Grok Bot 执行者）",
+    "card":  "TC-PD-RUN-01",
+    "browser":  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "browserVersion":  "157.0.4341.46",
+    "window":  "1440x960",
+    "prototype":  ".tasks/review/EAAGP-004-v2/pd-run/prototype/index.html",
+    "prototypeSha256":  "c5fe55fd5e48d2b830f487d51d95110c0bb90bd48a5cd6d9629787d16e6a2542",
+    "prototypeMtime":  "2026-11-13T11:20:44+08:00",
+    "selftest":  "24/24",
+    "dataNature":  "PROTOTYPE DATA（不代表后端事实）",
+    "shots":  [
+                  {
+                      "file":  "01-run-monitor-running.png",
+                      "url":  "?shot=run-monitor\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  141107,
+                      "sha256":  "5eb88c93f07b469ad0110f3e10e72d0a8edcd7188b6f8a33768852215c41e9a8",
+                      "oldSha256":  "e398dd0e88fe5f77ad1973472c1ed21a95a34df894c6e2fa60ccbcaa1c04d47f",
+                      "oldMtime":  "2026-11-12T15:30:55+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "02-run-monitor-review.png",
+                      "url":  "?shot=run-monitor-review\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  131659,
+                      "sha256":  "25cccd46cbe837e2fd301dc2c9aa036b0274256b63ef6f27eedbd8039a93857d",
+                      "oldSha256":  "25cccd46cbe837e2fd301dc2c9aa036b0274256b63ef6f27eedbd8039a93857d",
+                      "oldMtime":  "2026-11-13T11:23:08+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "03-run-monitor-failed.png",
+                      "url":  "?shot=run-monitor-failed\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  144059,
+                      "sha256":  "203210b04717c5fb5f5634cbbba8d25196f51b9efd52897dd8dcbfad6c30d32a",
+                      "oldSha256":  "d8b942fc50772843d2feef62fb744a2ceabf5498923f3991abb125155c570650",
+                      "oldMtime":  "2026-11-12T15:30:57+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "04-run-monitor-terminating.png",
+                      "url":  "?shot=run-monitor-terminating\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  113517,
+                      "sha256":  "855b673a09995ab68c9516bde04e2fae0b16a31d339803970fd7943bee2c2330",
+                      "oldSha256":  "12454de2324a41b7903779693369a097f82ed1d64922c1352d3c877227723fc7",
+                      "oldMtime":  "2026-11-12T15:30:58+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "05-run-monitor-terminated.png",
+                      "url":  "?shot=run-monitor-terminated\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  152811,
+                      "sha256":  "0a804525e4cad2f09dd42a9cc3755e65e0b66d7a28bcd1f9e28211c4aeb7e79d",
+                      "oldSha256":  "3c3692a6d102d2a7305e9b2022a87d1dda0c3d390cb81f9bac4084c2603ec333",
+                      "oldMtime":  "2026-11-12T15:31:00+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "06-run-monitor-dispatch.png",
+                      "url":  "?shot=run-monitor-dispatch\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  152183,
+                      "sha256":  "4cd30d4053175a689e44ab02db773ae3f9b70fb9ee707ebcf6e55fb89969ad4d",
+                      "oldSha256":  "004a5fab1e3c6ab15baa81255bf3d0d01a07ab1d70e6c271b1340dcdecac11aa",
+                      "oldMtime":  "2026-11-12T15:31:01+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "07-run-detail-running.png",
+                      "url":  "?shot=run-detail\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  128368,
+                      "sha256":  "f77c49a233bdf5e567265dc56245e4565a5033b6d67d25ef735a5e242a58d0a4",
+                      "oldSha256":  "f77c49a233bdf5e567265dc56245e4565a5033b6d67d25ef735a5e242a58d0a4",
+                      "oldMtime":  "2026-11-13T11:19:32+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "08-run-detail-session-lease.png",
+                      "url":  "?shot=run-detail-session-lease\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  132527,
+                      "sha256":  "e9045acae96e604c5dea2f5d69772f1fda7a53209b705d53d36a7e1df3fa2570",
+                      "oldSha256":  "e9045acae96e604c5dea2f5d69772f1fda7a53209b705d53d36a7e1df3fa2570",
+                      "oldMtime":  "2026-11-12T15:31:03+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "09-run-detail-dispatch.png",
+                      "url":  "?shot=run-detail-dispatch\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  128232,
+                      "sha256":  "33b5f808c7186598a1862f02f74e864ce64ebc31b449d526a03723fba4cff8c4",
+                      "oldSha256":  "33b5f808c7186598a1862f02f74e864ce64ebc31b449d526a03723fba4cff8c4",
+                      "oldMtime":  "2026-11-12T15:31:05+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "10-run-detail-output.png",
+                      "url":  "?shot=run-detail-output\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  116125,
+                      "sha256":  "d8c388b0929fa59779e9c800768916de2e42ca6d6a1ba43d4205c3bf44bad425",
+                      "oldSha256":  "d8c388b0929fa59779e9c800768916de2e42ca6d6a1ba43d4205c3bf44bad425",
+                      "oldMtime":  "2026-11-12T15:31:06+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "11-run-detail-review.png",
+                      "url":  "?shot=run-detail-review\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  147217,
+                      "sha256":  "b90547f6d2aee5aed727ea501ec525e09011a05e9e06e2a5da6ce00d739369e8",
+                      "oldSha256":  "b90547f6d2aee5aed727ea501ec525e09011a05e9e06e2a5da6ce00d739369e8",
+                      "oldMtime":  "2026-11-13T11:19:34+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "12-run-detail-terminating.png",
+                      "url":  "?shot=run-detail-terminating\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  132396,
+                      "sha256":  "05162a33867514ce9f31a0d9b909f11b5e1e2d8ae05aeff80f1da0ecbe0f37ea",
+                      "oldSha256":  "05162a33867514ce9f31a0d9b909f11b5e1e2d8ae05aeff80f1da0ecbe0f37ea",
+                      "oldMtime":  "2026-11-12T15:31:09+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "13-run-detail-partial.png",
+                      "url":  "?shot=run-detail-partial\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  131256,
+                      "sha256":  "2e6db3147c66ea9877188bb2640b3f8b00d7ca56424d0502bc18ca8db70ec76e",
+                      "oldSha256":  "2e6db3147c66ea9877188bb2640b3f8b00d7ca56424d0502bc18ca8db70ec76e",
+                      "oldMtime":  "2026-11-12T15:31:10+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "14-run-detail-grace-uncertain.png",
+                      "url":  "?shot=run-detail-grace-uncertain\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  133651,
+                      "sha256":  "6a61a85b18b845753977e4aa038fc22efafdfbd36dd07cd283988bf108a81f9c",
+                      "oldSha256":  "6a61a85b18b845753977e4aa038fc22efafdfbd36dd07cd283988bf108a81f9c",
+                      "oldMtime":  "2026-11-12T15:31:11+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "15-run-detail-uncertain.png",
+                      "url":  "?shot=run-detail-uncertain\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  130430,
+                      "sha256":  "b2a9fff498b5a5d2474d07726a9b95a3d7cb685d2ff8a2c9e060ac39634b5a88",
+                      "oldSha256":  "b2a9fff498b5a5d2474d07726a9b95a3d7cb685d2ff8a2c9e060ac39634b5a88",
+                      "oldMtime":  "2026-11-12T15:31:13+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "16-run-detail-rejected.png",
+                      "url":  "?shot=run-detail-rejected\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  139601,
+                      "sha256":  "86410066412df6a91d1fb4779d37e643b8fd976ae3327267536d7cf6a3949a43",
+                      "oldSha256":  "7d73e80bbc2f55d9646cd870d3d4d1ff5c41208d1ad9b26246d3c9cad8f9a2c8",
+                      "oldMtime":  "2026-11-12T15:35:10+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "17-run-detail-completed.png",
+                      "url":  "?shot=run-detail-completed\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  127235,
+                      "sha256":  "d659381e54d1e29e8b9aff90a39788d4ee0567ef7ec61c2cd9d36c3b8714577f",
+                      "oldSha256":  "d659381e54d1e29e8b9aff90a39788d4ee0567ef7ec61c2cd9d36c3b8714577f",
+                      "oldMtime":  "2026-11-12T15:31:16+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "18-terminate-confirm.png",
+                      "url":  "?shot=terminate-confirm\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  172289,
+                      "sha256":  "4c5b885d4327b494325ed779d10d6701a8c5a8b6d0649c7fda7dc61670968ce5",
+                      "oldSha256":  "4c5b885d4327b494325ed779d10d6701a8c5a8b6d0649c7fda7dc61670968ce5",
+                      "oldMtime":  "2026-11-12T15:31:19+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "19-review-queue.png",
+                      "url":  "?shot=review-queue\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  124613,
+                      "sha256":  "bee52d048b22126dd66bf63fae639e9d5b05aee996c574f4166677f32789275c",
+                      "oldSha256":  "bee52d048b22126dd66bf63fae639e9d5b05aee996c574f4166677f32789275c",
+                      "oldMtime":  "2026-11-13T11:19:35+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "20-review-queue-escalated.png",
+                      "url":  "?shot=review-queue-escalated\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  102306,
+                      "sha256":  "376cff609759388b6e78d313076fc1cdffe268e5e8f184af1e9b42534659f0f9",
+                      "oldSha256":  "376cff609759388b6e78d313076fc1cdffe268e5e8f184af1e9b42534659f0f9",
+                      "oldMtime":  "2026-11-13T11:19:36+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "21-review-queue-cancelled.png",
+                      "url":  "?shot=review-queue-cancelled\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  98930,
+                      "sha256":  "246b7437e59dda843e3b85a9579da992a38e2b34732eb27bf480c2d291ec143c",
+                      "oldSha256":  "246b7437e59dda843e3b85a9579da992a38e2b34732eb27bf480c2d291ec143c",
+                      "oldMtime":  "2026-11-13T11:23:09+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "22-review-detail.png",
+                      "url":  "?shot=review-detail\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  131628,
+                      "sha256":  "b85a25ca9004459f023049f08fa320f997db140f02f08f25f84191e318d6a5eb",
+                      "oldSha256":  "32e6d161939651034503f247420109de32fbc9c35c9fd0beaaae79c4da8baa32",
+                      "oldMtime":  "2026-11-13T11:19:37+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "23-review-detail-escalated.png",
+                      "url":  "?shot=review-detail-escalated\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  134434,
+                      "sha256":  "dea93c79d6224db33ac68130b5282e961a60e35f9d9cfce88f4670de8465e097",
+                      "oldSha256":  "dd8e6e5aa90b3ccaa83babd89d03d8b6dc06ed57d93de6a3097c8ad0c427ae91",
+                      "oldMtime":  "2026-11-13T11:19:39+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "24-review-detail-cancelled.png",
+                      "url":  "?shot=review-detail-cancelled\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  120381,
+                      "sha256":  "fecf4464c7e4892a734cae85e77e3f1c54fe18b441acfaf12012c0b1ad8d6d9d",
+                      "oldSha256":  "4055962972eb676f402fd1ee4ceabd4ec52999d63c4dd39f846a19aa5b51c182",
+                      "oldMtime":  "2026-11-13T11:19:40+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "25-review-detail-conflict.png",
+                      "url":  "?shot=state-conflict\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  129886,
+                      "sha256":  "e57b4e5aae0d620d3e0e667abb94549e17bf51d188700c9e006ccef5dbd1639a",
+                      "oldSha256":  "dee5ce43d5cbb1a2ce41f74cf283c77d3d2ce6258507a0e4e46ff02e54fc7c46",
+                      "oldMtime":  "2026-11-13T11:21:24+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "26-terminations.png",
+                      "url":  "?shot=terminations\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  164998,
+                      "sha256":  "e765e770cde8978145e1a10491e656676d164346121c317176f2396a8fdd9cf9",
+                      "oldSha256":  "e765e770cde8978145e1a10491e656676d164346121c317176f2396a8fdd9cf9",
+                      "oldMtime":  "2026-11-12T15:31:29+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "27-termination-detail.png",
+                      "url":  "?shot=termination-detail\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  131756,
+                      "sha256":  "3bedb268382ae11b283ac4121de3c681c88fb2de1832dc21f0190f8e6aad7af5",
+                      "oldSha256":  "3bedb268382ae11b283ac4121de3c681c88fb2de1832dc21f0190f8e6aad7af5",
+                      "oldMtime":  "2026-11-12T15:31:30+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "28-termination-grace-uncertain.png",
+                      "url":  "?shot=termination-grace-uncertain\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  134928,
+                      "sha256":  "c2f909a89b26e3764ac8dcf5b8ffcdddec494039079a7325c98c893ad6b0642e",
+                      "oldSha256":  "c2f909a89b26e3764ac8dcf5b8ffcdddec494039079a7325c98c893ad6b0642e",
+                      "oldMtime":  "2026-11-12T15:31:31+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "29-termination-uncertain.png",
+                      "url":  "?shot=termination-uncertain\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  136591,
+                      "sha256":  "413c73051cecb45f8fa2eae49285613de5ed331a27bb44ffa9202d656bdb1a7e",
+                      "oldSha256":  "413c73051cecb45f8fa2eae49285613de5ed331a27bb44ffa9202d656bdb1a7e",
+                      "oldMtime":  "2026-11-12T15:31:33+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "30-state-empty.png",
+                      "url":  "?shot=state-empty\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  88873,
+                      "sha256":  "fb8fe374043d8f57c7fff6496c36d8764a9a6423308c09dd2b45f799ddb4c9f5",
+                      "oldSha256":  "b808a53d5dc5d7fa180dc1d12336cc90c9eb07ed5b3532269a58bbb01c9dea07",
+                      "oldMtime":  "2026-11-12T15:31:34+08:00",
+                      "identicalToOld":  false
+                  },
+                  {
+                      "file":  "31-state-loading.png",
+                      "url":  "?shot=state-loading\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  59940,
+                      "sha256":  "391bde8fffb2e3fec773baa97c3975cd46524ca9b1f26aef8c74fa2b2c45db0e",
+                      "oldSha256":  "391bde8fffb2e3fec773baa97c3975cd46524ca9b1f26aef8c74fa2b2c45db0e",
+                      "oldMtime":  "2026-11-12T15:31:35+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "32-state-error.png",
+                      "url":  "?shot=state-error\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  64170,
+                      "sha256":  "5c69f5d75106d9f34fa8632dc93ddb3b400ad2df5621f429d3fd6c7b830a92c8",
+                      "oldSha256":  "5c69f5d75106d9f34fa8632dc93ddb3b400ad2df5621f429d3fd6c7b830a92c8",
+                      "oldMtime":  "2026-11-12T15:31:36+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "33-state-denied.png",
+                      "url":  "?shot=state-denied\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  58657,
+                      "sha256":  "1bd13fe4dc4f7d4546e6d52596e8d7382ee43f8ac85e6bab11f989642b8e1dfa",
+                      "oldSha256":  "1bd13fe4dc4f7d4546e6d52596e8d7382ee43f8ac85e6bab11f989642b8e1dfa",
+                      "oldMtime":  "2026-11-12T15:31:38+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "34-state-unknown.png",
+                      "url":  "?shot=state-unknown\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  135082,
+                      "sha256":  "03f34a4d90616fe538140f73eadb4deb19839cb87fa42d2b16a70d8e8b4fa6f2",
+                      "oldSha256":  "03f34a4d90616fe538140f73eadb4deb19839cb87fa42d2b16a70d8e8b4fa6f2",
+                      "oldMtime":  "2026-11-12T15:31:39+08:00",
+                      "identicalToOld":  true
+                  },
+                  {
+                      "file":  "35-selftest.png",
+                      "url":  "?selftest=1\u0026panel=0",
+                      "exitCode":  0,
+                      "bytes":  128072,
+                      "sha256":  "b8d30b9d0afcc45295325dc7af4d612f788724db8330da6b762e20772829cdc2",
+                      "oldSha256":  "86c78ff46ecbb74ae391a612525a674f93a203759b9e397ef9107186df35df09",
+                      "oldMtime":  "2026-11-12T15:38:57+08:00",
+                      "identicalToOld":  false
+                  }
+              ]
+}

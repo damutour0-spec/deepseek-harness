@@ -1,0 +1,182 @@
+{
+  "run": 5,
+  "mode": "launcher",
+  "cmdPid": 48932,
+  "runtimePid": 2996,
+  "treePids": [
+    {
+      "role": "child",
+      "pid": 34404,
+      "ppid": 57196
+    },
+    {
+      "role": "grand",
+      "pid": 58596,
+      "ppid": 34404
+    }
+  ],
+  "before": {
+    "treeAlive": [
+      {
+        "role": "child",
+        "pid": 34404,
+        "alive": true
+      },
+      {
+        "role": "grand",
+        "pid": 58596,
+        "alive": true
+      }
+    ],
+    "runtimeAlive": true
+  },
+  "kill": "done",
+  "after": {
+    "treeAlive": [
+      {
+        "role": "child",
+        "pid": 34404,
+        "alive": false
+      },
+      {
+        "role": "grand",
+        "pid": 58596,
+        "alive": false
+      }
+    ],
+    "runtimeAlive": false,
+    "cmdAlive": false
+  },
+  "orphans": [],
+  "portBefore": true,
+  "portAfter": false,
+  "notes": [],
+  "killTarget": {
+    "label": "Stop-Process launcher cmd pid",
+    "target": 48932
+  },
+  "eventTypes": [
+    {
+      "at": 3650,
+      "type": "permission/preset"
+    },
+    {
+      "at": 3651,
+      "type": "sandbox/mode"
+    },
+    {
+      "at": 3651,
+      "type": "approval/policy"
+    },
+    {
+      "at": 3653,
+      "type": "agent/inbox/spliced"
+    },
+    {
+      "at": 3654,
+      "type": "turn/start"
+    },
+    {
+      "at": 3655,
+      "type": "agent/inbox/spliced"
+    },
+    {
+      "at": 4306,
+      "type": "step/start"
+    },
+    {
+      "at": 4306,
+      "type": "system/message"
+    },
+    {
+      "at": 4306,
+      "type": "user/message"
+    },
+    {
+      "at": 4306,
+      "type": "user/message"
+    },
+    {
+      "at": 4306,
+      "type": "user/message"
+    },
+    {
+      "at": 4306,
+      "type": "user/message"
+    },
+    {
+      "at": 4306,
+      "type": "user/message"
+    },
+    {
+      "at": 4306,
+      "type": "request/header"
+    },
+    {
+      "at": 4306,
+      "type": "request/context"
+    },
+    {
+      "at": 4306,
+      "type": "session/title"
+    },
+    {
+      "at": 5334,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 6886,
+      "type": "assistant/message"
+    },
+    {
+      "at": 6886,
+      "type": "tool/call"
+    },
+    {
+      "at": 6893,
+      "type": "job/registered"
+    },
+    {
+      "at": 6956,
+      "type": "tool/result"
+    },
+    {
+      "at": 6956,
+      "type": "step/end"
+    },
+    {
+      "at": 7590,
+      "type": "step/start"
+    },
+    {
+      "at": 8869,
+      "type": "session-log-deepseek/delivery-accepted"
+    },
+    {
+      "at": 11807,
+      "type": "assistant/message"
+    },
+    {
+      "at": 11807,
+      "type": "step/end"
+    },
+    {
+      "at": 11807,
+      "type": "turn/end"
+    }
+  ],
+  "toolCalls": [
+    {
+      "at": 6886,
+      "name": "pwsh",
+      "args": "{\"description\": \"Run spawn-tree.mjs until terminated\", \"command\": \"node \\\"E:\\\\work\\\\deepseek harness\\\\.tmp\\\\exp-d1-20261113\\\\spawn-tree.mjs\\\"\", \"run_in_background\": true}"
+    }
+  ],
+  "toolResults": [
+    {
+      "at": 6956,
+      "text": "started background job pwsh-0ac32003aeea43d5"
+    }
+  ],
+  "elapsedMs": 17963
+}

@@ -1,0 +1,406 @@
+{
+  "schemaVersion": "cross-domain-idempotency-vectors-v1",
+  "status": "PROPOSED_MKT_DRAFT_NOT_SHARED_AUTHORITY",
+  "owner": "SEC Full-stack Developer Agent（T4-CGATE C-05 提案）",
+  "targetSharedPath": ".tasks/review/validation/cross-domain-idempotency-vectors.json",
+  "authorityNote": "跨域幂等向量由 Manager Agent（唯一集成人）冻结。本文件是 SEC 侧 MKT／DSH 扩展草案，不得冒充共享权威文件，也不得覆盖既有 8 个 IDEM-* 向量；合并须由 Manager 执行。",
+  "uniqueKey": [
+    "tenant_id",
+    "actor_kind",
+    "actor_id",
+    "method",
+    "route_template",
+    "idempotency_key"
+  ],
+  "canonicalRequestFields": [
+    "method",
+    "routeTemplate",
+    "pathParameters",
+    "query?",
+    "body"
+  ],
+  "canonicalization": "UTF-8；递归对象键排序；无 insignificant whitespace；数组默认保序，仅 setFields 声明的数组按字典序排序；method 大写；routeTemplate 取服务端已注册模板；Idempotency-Key／Authorization／Cookie／Principal／自报 tenant／actor／trace 不进 body hash",
+  "hashAlgorithm": ".tasks/review/validation/common.py::digest（对 canonical JSON 取 sha256）",
+  "routeTemplates": [
+    {
+      "method": "POST",
+      "routeTemplate": "/api/v1/market/agent-grants",
+      "action": "mkt.grant.request"
+    },
+    {
+      "method": "POST",
+      "routeTemplate": "/api/v1/market/automation-subscriptions",
+      "action": "mkt.automation.subscribe"
+    },
+    {
+      "method": "POST",
+      "routeTemplate": "/api/v1/market/sessions",
+      "action": "mkt.session.create"
+    },
+    {
+      "method": "POST",
+      "routeTemplate": "/api/v1/market/sessions/:sessionId/terminate",
+      "action": "mkt.session.terminate"
+    },
+    {
+      "method": "POST",
+      "routeTemplate": "/api/v1/market/dsh/resources/register",
+      "action": "dsh.resource.register"
+    }
+  ],
+  "vectors": [
+    {
+      "id": "MKT-IDEM-01-SAME-KEY-SAME-PAYLOAD",
+      "scope": {
+        "tenantId": "tenant_a",
+        "actorKind": "human",
+        "actorId": "user_a",
+        "method": "POST",
+        "idempotencyKey": "K",
+        "routeTemplate": "/api/v1/market/agent-grants"
+      },
+      "request": {
+        "method": "POST",
+        "routeTemplate": "/api/v1/market/agent-grants",
+        "pathParameters": {},
+        "body": {
+          "kind": "market-agent-grant",
+          "listingId": "lst_001",
+          "revisionNo": 3,
+          "revisionDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "releaseId": "rel_001",
+          "releaseContentDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "orgPositionIds": [
+            "pos.dept.quality",
+            "pos.quality.analyst"
+          ],
+          "capabilityRefs": [
+            "skill.quality.anomaly-analysis@1.4.0",
+            "tool.mes.read_workorder@2.1.0"
+          ],
+          "dataScopes": [
+            "QMS-READ"
+          ],
+          "environment": "prod"
+        }
+      },
+      "expected": {
+        "requestHash": "sha256:271d096b72cd459231f0f3ea48a63722f2dd32b4b3bac74df2b41ac7ebfd1352",
+        "outcome": "REPLAY_FIRST_RESPONSE",
+        "businessCalls": 1,
+        "approval": "同一 ApprovalRequest 复用，不新建 PENDING"
+      },
+      "setFields": [
+        "orgPositionIds",
+        "capabilityRefs",
+        "dataScopes"
+      ]
+    },
+    {
+      "id": "MKT-IDEM-02-SAME-KEY-DIFFERENT-PAYLOAD",
+      "scope": {
+        "tenantId": "tenant_a",
+        "actorKind": "human",
+        "actorId": "user_a",
+        "method": "POST",
+        "idempotencyKey": "K",
+        "routeTemplate": "/api/v1/market/agent-grants"
+      },
+      "request": {
+        "method": "POST",
+        "routeTemplate": "/api/v1/market/agent-grants",
+        "pathParameters": {},
+        "body": {
+          "kind": "market-agent-grant",
+          "listingId": "lst_001",
+          "revisionNo": 3,
+          "revisionDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "releaseId": "rel_001",
+          "releaseContentDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "orgPositionIds": [
+            "pos.dept.quality",
+            "pos.quality.analyst"
+          ],
+          "capabilityRefs": [
+            "skill.extra@1.0.0",
+            "skill.quality.anomaly-analysis@1.4.0",
+            "tool.mes.read_workorder@2.1.0"
+          ],
+          "dataScopes": [
+            "QMS-READ"
+          ],
+          "environment": "prod"
+        }
+      },
+      "expected": {
+        "requestHash": "sha256:563545ffa4a85d42d3cbbb161e98627b40643e1b8f03788a936f61d4ef90cd1a",
+        "outcome": "CONFLICT",
+        "httpStatus": 409,
+        "code": "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD",
+        "businessCalls": 0,
+        "approvalEffect": "旧 ApprovalRequest 转 STALE；新 payloadHash 新建请求（GR-INV-04）"
+      },
+      "setFields": [
+        "orgPositionIds",
+        "capabilityRefs",
+        "dataScopes"
+      ]
+    },
+    {
+      "id": "MKT-IDEM-03-CROSS-TENANT-ISOLATION",
+      "scope": {
+        "tenantId": "tenant_b",
+        "actorKind": "human",
+        "actorId": "user_a",
+        "method": "POST",
+        "idempotencyKey": "K",
+        "routeTemplate": "/api/v1/market/agent-grants"
+      },
+      "request": {
+        "method": "POST",
+        "routeTemplate": "/api/v1/market/agent-grants",
+        "pathParameters": {},
+        "body": {
+          "kind": "market-agent-grant",
+          "listingId": "lst_001",
+          "revisionNo": 3,
+          "revisionDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "releaseId": "rel_001",
+          "releaseContentDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "orgPositionIds": [
+            "pos.dept.quality",
+            "pos.quality.analyst"
+          ],
+          "capabilityRefs": [
+            "skill.quality.anomaly-analysis@1.4.0",
+            "tool.mes.read_workorder@2.1.0"
+          ],
+          "dataScopes": [
+            "QMS-READ"
+          ],
+          "environment": "prod"
+        }
+      },
+      "expected": {
+        "requestHash": "sha256:271d096b72cd459231f0f3ea48a63722f2dd32b4b3bac74df2b41ac7ebfd1352",
+        "outcome": "INDEPENDENT_RECORD",
+        "businessCalls": 1,
+        "firstResponseShared": false
+      },
+      "setFields": [
+        "orgPositionIds",
+        "capabilityRefs",
+        "dataScopes"
+      ]
+    },
+    {
+      "id": "MKT-IDEM-04-V2-ACTOR-KIND-ISOLATION",
+      "note": "验证 C-02 新增 actorKind（org-position／dsh-resource）在六段唯一键中彼此隔离，不共享首响应。",
+      "scopes": [
+        {
+          "tenantId": "tenant_a",
+          "actorKind": "human",
+          "actorId": "user_a",
+          "method": "POST",
+          "idempotencyKey": "K",
+          "routeTemplate": "/api/v1/market/sessions"
+        },
+        {
+          "tenantId": "tenant_a",
+          "actorKind": "org-position",
+          "actorId": "pos.quality.analyst",
+          "method": "POST",
+          "idempotencyKey": "K",
+          "routeTemplate": "/api/v1/market/sessions"
+        },
+        {
+          "tenantId": "tenant_a",
+          "actorKind": "dsh-resource",
+          "actorId": "dshr_001",
+          "method": "POST",
+          "idempotencyKey": "K",
+          "routeTemplate": "/api/v1/market/sessions"
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "routeTemplate": "/api/v1/market/sessions",
+        "pathParameters": {},
+        "body": {
+          "grantId": "agr.001",
+          "listingId": "lst_001",
+          "revisionNo": 3,
+          "environment": "prod",
+          "poolSelector": {
+            "mode": "POOL",
+            "poolId": "pool.quality-desk"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "THREE_INDEPENDENT_RECORDS",
+        "distinctKeySegments": 3,
+        "businessCalls": 3,
+        "requestHash": "sha256:9f62a02d0f6e4296718d0328e15c9d72809aeb827a87cb36beb7d879635c95cc"
+      }
+    },
+    {
+      "id": "MKT-IDEM-05-SESSION-CREATE-PRINCIPAL-ISOLATION",
+      "scope": {
+        "tenantId": "tenant_a",
+        "actorKind": "human",
+        "actorId": "user_b",
+        "method": "POST",
+        "idempotencyKey": "K",
+        "routeTemplate": "/api/v1/market/sessions"
+      },
+      "request": {
+        "method": "POST",
+        "routeTemplate": "/api/v1/market/sessions",
+        "pathParameters": {},
+        "body": {
+          "grantId": "agr.001",
+          "listingId": "lst_001",
+          "revisionNo": 3,
+          "environment": "prod",
+          "poolSelector": {
+            "mode": "POOL",
+            "poolId": "pool.quality-desk"
+          }
+        }
+      },
+      "expected": {
+        "requestHash": "sha256:9f62a02d0f6e4296718d0328e15c9d72809aeb827a87cb36beb7d879635c95cc",
+        "outcome": "INDEPENDENT_RECORD",
+        "businessCalls": 1,
+        "firstResponseShared": false,
+        "note": "同 tenant 同 key 但 actorId 不同：不得复用 user_a 的会话响应"
+      }
+    },
+    {
+      "id": "MKT-IDEM-06-ROUTE-TEMPLATE-NORMALIZATION",
+      "note": "两个真实路径归一到同一模板与 path 参数；未注册真实路径拒绝，不猜模板。",
+      "actualPaths": [
+        "/api/v1/market/sessions/ses_001/terminate",
+        "/api/v1/market/sessions/ses_001/terminate/"
+      ],
+      "scope": {
+        "tenantId": "tenant_a",
+        "actorKind": "human",
+        "actorId": "user_a",
+        "method": "POST",
+        "idempotencyKey": "K",
+        "routeTemplate": "/api/v1/market/sessions/:sessionId/terminate"
+      },
+      "request": {
+        "method": "POST",
+        "routeTemplate": "/api/v1/market/sessions/:sessionId/terminate",
+        "pathParameters": {
+          "sessionId": "ses_001"
+        },
+        "body": {
+          "reason": "GRANT_REVOKED",
+          "safePoint": "SP1_AFTER_CURRENT_TOOL"
+        }
+      },
+      "expected": {
+        "requestHash": "sha256:b9432a48a006cfe88a06f46dd2594a4f89384fc1a5a3359078007788bd9788e5",
+        "outcome": "SAME_CANONICAL_REQUEST",
+        "registeredRouteRequired": true,
+        "unregisteredPathError": "ROUTE_NOT_REGISTERED"
+      }
+    },
+    {
+      "id": "MKT-IDEM-07-DSH-REGISTER-RETRY-SAME-FINGERPRINT",
+      "scope": {
+        "tenantId": "tenant_a",
+        "actorKind": "dsh-resource",
+        "actorId": "dshr_001",
+        "method": "POST",
+        "idempotencyKey": "K",
+        "routeTemplate": "/api/v1/market/dsh/resources/register"
+      },
+      "request": {
+        "method": "POST",
+        "routeTemplate": "/api/v1/market/dsh/resources/register",
+        "pathParameters": {},
+        "body": {
+          "resourceFingerprint": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "tenantId": "tenant_a",
+          "fleetTags": [
+            "plant-shanghai",
+            "quality-desk"
+          ],
+          "attestationChallengeId": "chal_001",
+          "runtimeVersion": "0.2.1"
+        }
+      },
+      "expected": {
+        "requestHash": "sha256:0900e6f1120c83ca8a2ca079f24d4521fc549cf8345106524cd88b6613672900",
+        "outcome": "REPLAY_FIRST_RESPONSE",
+        "businessCalls": 1,
+        "effect": "超时重试不产生第二份 DSHResource；attestation 挑战只消费一次"
+      }
+    },
+    {
+      "id": "MKT-IDEM-08-AUTOMATION-PARAMETER-CHANGE",
+      "scope": {
+        "tenantId": "tenant_a",
+        "actorKind": "human",
+        "actorId": "user_a",
+        "method": "POST",
+        "idempotencyKey": "K",
+        "routeTemplate": "/api/v1/market/automation-subscriptions"
+      },
+      "request": {
+        "method": "POST",
+        "routeTemplate": "/api/v1/market/automation-subscriptions",
+        "pathParameters": {},
+        "body": {
+          "kind": "market-automation-subscribe",
+          "listingId": "lst_001",
+          "revisionNo": 3,
+          "releaseId": "rel_001",
+          "triggerType": "SCHEDULE",
+          "templateDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+          "parameterDigest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "dataScopes": [
+            "QMS-READ"
+          ],
+          "maxRuns": 200,
+          "environment": "prod"
+        }
+      },
+      "expected": {
+        "requestHash": "sha256:e57c984fe4a609a145affbdfee2c3b157b02c33faad29d6ffbd2f9abffcc878a",
+        "outcome": "CONFLICT",
+        "httpStatus": 409,
+        "code": "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD",
+        "businessCalls": 0,
+        "approvalEffect": "parameterDigest 变化必须重审（market-automation-subscribe），旧 nonce 不复用"
+      }
+    },
+    {
+      "id": "MKT-IDEM-09-LEGACY-INSTALL-KEY-QUARANTINE",
+      "note": "market-install 退役后历史全局安装 key 只读隔离，不与新 mkt.grant.*／mkt.automation.* 六段键合并。",
+      "legacy": {
+        "scope": "GLOBAL_LEGACY",
+        "idempotencyKey": "K",
+        "tenantId": null,
+        "actorId": null,
+        "actorKind": null,
+        "routeTemplate": "/api/v1/market/installs"
+      },
+      "expected": {
+        "outcome": "LEGACY_QUARANTINED",
+        "guessPrincipal": false,
+        "replayLegacyResponse": false,
+        "mergeIntoNewScope": false,
+        "replacementRoutes": [
+          "/api/v1/market/agent-grants",
+          "/api/v1/market/automation-subscriptions"
+        ]
+      }
+    }
+  ]
+}

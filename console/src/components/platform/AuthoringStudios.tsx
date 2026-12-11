@@ -4,10 +4,10 @@ import { Braces, CheckCircle2, Code2, FileCheck2, FileText, FlaskConical, GitBra
 import { post } from '@/api'
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon'
 import { StudioAssetBrowser, StudioBoundary, ValidationEvidence } from './studio-shared'
-import { useStudio, type TestRun } from './useStudio'
+import { useStudio, deriveRuntimeToolName, type TestRun } from './useStudio'
 
 type Props = { onNotify: (message: string) => void }
-const toolInitial = (assetId: string) => ({ schema: { runtimeToolName: assetId.split('.').at(-1)?.replace(/[^a-z0-9_-]/g, '-') ?? 'read', description: '', inputSchema: { type: 'object', properties: {} }, outputSchema: { type: 'object', properties: {} }, timeoutMs: 10000, risk: 'read-only' }, deps: [], acl: {}, source: { studio: 'tool', studioValidationRequired: true } })
+const toolInitial = (assetId: string) => ({ schema: { runtimeToolName: deriveRuntimeToolName(assetId), description: '', inputSchema: { type: 'object', properties: {} }, outputSchema: { type: 'object', properties: {} }, timeoutMs: 10000, risk: 'read-only' }, deps: [], acl: {}, source: { studio: 'tool', studioValidationRequired: true } })
 const skillInitial = () => ({ schema: { description: '', whenToUse: '', instructions: '# 目标\n\n# 执行步骤\n\n# 输出约束\n', outputSchema: { type: 'object', properties: {} } }, deps: [], acl: {}, source: { studio: 'skill', studioValidationRequired: true } })
 
 function StudioActions({ busy, dirty, onSave, onValidate, onFreeze, version, setVersion }: { busy: boolean; dirty: boolean; onSave: () => void; onValidate: () => void; onFreeze: () => void; version: string; setVersion: (value: string) => void }) {

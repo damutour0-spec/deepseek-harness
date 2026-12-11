@@ -1,0 +1,4 @@
+# EAAGP-003 S0 D-01～D-08：TypeScript 检查证据（2026-11-17，Asia/Shanghai）
+# command: cd governance && "C:\Program Files\nodejs\node.exe" node_modules\typescript\bin\tsc -p tsconfig.json --noEmit
+# exit code: 0
+# output: (empty)

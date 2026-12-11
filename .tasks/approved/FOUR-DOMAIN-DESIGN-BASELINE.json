@@ -1,0 +1,1106 @@
+{
+  "schemaVersion": "eaagp-design-baseline-v1",
+  "capturedAt": "2026-11-09T14:19:22+08:00",
+  "baseCommit": "a099aabfe6bc13a81a8f16e9d889a791f3a3efe4",
+  "approval": {
+    "approver": "Human（项目所有者）",
+    "date": "2026-11-06",
+    "evidence": "第一次会话回复“可以”批准 EAAGP-001～004；第二次回复“可以”确认启动第一批 001～003"
+  },
+  "baselineType": "Git HEAD + working-tree design-input, returned-deliverable, verification-tool and result hashes",
+  "execution": {
+    "EAAGP-001": {
+      "status": "REVIEW",
+      "authorityDirectory": ".tasks/review/EAAGP-001",
+      "branch": "docs/EAAGP-001-asset-gap-design",
+      "worktree": ".tmp/worktrees/EAAGP-001"
+    },
+    "EAAGP-002": {
+      "status": "REVIEW",
+      "authorityDirectory": ".tasks/review/EAAGP-002",
+      "branch": "docs/EAAGP-002-role-release-gap-design",
+      "worktree": ".tmp/worktrees/EAAGP-002"
+    },
+    "EAAGP-003": {
+      "status": "REVIEW",
+      "authorityDirectory": ".tasks/review/EAAGP-003",
+      "branch": "docs/EAAGP-003-security-audit-gap-design",
+      "worktree": ".tmp/worktrees/EAAGP-003"
+    }
+  },
+  "documentScope": [
+    "AGENTS.md、README.md、CONTRIBUTING.md",
+    "docs/ 下当前全部文件",
+    ".tasks/README.md",
+    "四领域总安排、四份 Task Order 和四份 Architect 分工卡",
+    "EAAGP-001～003 原始设计交付、Manager 初审及可验证性补充包",
+    "DESIGN-E0 验证脚本、JSON 结构化结果和静态界面预览",
+    "Human 独立会话启动包与后续执行分工规则",
+    "Human 设计优化启动包、统一跨域优化约束与返工门禁",
+    "EAAGP-003 Human 决策清单、Manager 设计验收报告、交叉检查脚本与结构化结果",
+    "001～003 设计优化报告、001 Studio 专项设计和 003 静态预览生成脚本",
+    "C-01～C-07 跨域联合评审报告、检查脚本、结构化结果与 19-wave 共享文件顺序",
+    "四领域设计证据基线刷新与范围／哈希校验脚本",
+    "SEC Action 注册表、返工响应、幂等草案向量及 2026-11-09 联合复审证据"
+  ],
+  "notes": [
+    "代码基线固定为 baseCommit；设计输入、交付、验证脚本和结果以本清单 SHA-256 固定，未创建 Git commit。",
+    "001～003 的权威任务目录为 review，004 保持 approved／READY；分支与 Worktree 仅保留执行溯源信息。",
+    "与本设计无关的根目录历史文档删除、临时文件和未跟踪数据文件不纳入本设计基线。",
+    "任何已登记输入、交付、脚本或结果发生变化时，必须评估影响并重新固化基线，不得静默沿用原结论。",
+    "DESIGN-E0 PASS 仅证明目标契约参考模型内部一致，不表示生产实现、独立 QA、Manager 集成验收或 Human 目标设计验收通过。",
+    "自本轮评审起由 Human 启动独立执行会话；Manager 只准备启动包、登记 Assignment、协调和验收，不直接启动执行 Agent。",
+    "Human 对当前设计不满意；新 Full-stack／Security 评审暂缓，由 Human 启动 Architect 优化会话，优化后仍需复审，不自动进入 QA。",
+    "2026-11-09 SEC Manager 复审为 PASS（P1=0、P2=0）；三域 DESIGN-E0 为 46/46 PASS，仍不是生产测试、QA 或 Human ACCEPTED。",
+    "2026-11-09 联合复审为 CHANGES_REQUIRED：C-01、C-02、C-04、C-05、C-06 开放，C-03、C-07 设计对齐；W00 不得退出，不授权生产实施。"
+  ],
+  "fileHashAlgorithm": "SHA-256",
+  "fileCount": 209,
+  "files": [
+    {
+      "path": ".tasks/README.md",
+      "bytes": 3486,
+      "sha256": "ae6abb5ad3997234237ed2fc1546d3459e436cf36847581b1d6b25db896e510a"
+    },
+    {
+      "path": ".tasks/approved/EAAGP-004/architect-assignment.md",
+      "bytes": 4779,
+      "sha256": "c963bc6ea3ad28b0107c3be38daa66b5bf25dd9da4a37c2a3e7d14ab4f44e4a5"
+    },
+    {
+      "path": ".tasks/approved/EAAGP-004/task-order.md",
+      "bytes": 10516,
+      "sha256": "5fed7659f6f0fdc02cf923ca9aec0f4a0a634d0cac535bae75a135bdefab7197"
+    },
+    {
+      "path": ".tasks/approved/FOUR-DOMAIN-DESIGN-PLAN.md",
+      "bytes": 11871,
+      "sha256": "c4876288dbec4598c62938cd8a53c45108ae0819956e15ca2c29e8ac60f72b84"
+    },
+    {
+      "path": ".tasks/review/DESIGN-OPTIMIZATION-LAUNCH-PACKAGES.md",
+      "bytes": 22570,
+      "sha256": "caf5f71bfd4612dbc19bb3966c179786a29007ee28bb6c34d3ac6b57b21f0220"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/acceptance-plan.md",
+      "bytes": 20175,
+      "sha256": "87091620392b6181cc3d10df31d349d2d98e026b0c93b5fe307021dbd3cb07e4"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/adr-contract-drafts.md",
+      "bytes": 20026,
+      "sha256": "4dce46ef75fd01fa118ee741f590b808e6c5d0f0791d3fa63b163be66ed1486d"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/architect-assignment.md",
+      "bytes": 3820,
+      "sha256": "619b097f366a1c1746a0495e2eb46386938a887ac723a3706a4c12cd812bfac9"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/architecture-design-package.md",
+      "bytes": 61560,
+      "sha256": "f5628f540a59b635d2430bfbfb0da8aabd1ca3b4ff7f275beaeddc97a49c3bf6"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/backend-dev-spec.md",
+      "bytes": 46698,
+      "sha256": "b1d37fec1893351a026c4f2257e63a1c55f8ef6e9e600b5e788aaa07b7c6b78f"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/connector-studio-atomic-design.md",
+      "bytes": 55554,
+      "sha256": "0216d73a14c1f0fcfcf22669950d9424e795b037b01922496639b8cc4b44caa0"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/current-state-matrix.md",
+      "bytes": 23253,
+      "sha256": "d7aae90fb3211916d6ffd672c6f9e7bedf1bf83480969dee2c0b77ccec01aa1a"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/data-contracts.schema.json",
+      "bytes": 7891,
+      "sha256": "1f67c449d10ec4a2d31a18bf05c62cd2e5853437295b7dc98f3a0c89313335eb"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/data-examples.json",
+      "bytes": 3265,
+      "sha256": "3f17afe604471413ad4f2f08df42769081cf9a34889faac58bf45920c5229ef0"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/data-structures.md",
+      "bytes": 7689,
+      "sha256": "163f1b2429b944f4ea8a4650b3b0036b0ad631ad0793d2d94173837462ce283c"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/design-optimization-report.md",
+      "bytes": 32954,
+      "sha256": "f32a08ee5dab6723428fea9a7d0157c7f16cfe740442088e55f11a134b3fc2ff"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/dev-context-a-backend.md",
+      "bytes": 4270,
+      "sha256": "5de191abf4dabd75c777c87c1a04c29bc23e79eb0719f26681aa6fef05f51846"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/dev-context-b-frontend.md",
+      "bytes": 5030,
+      "sha256": "85a469761108356d16d90c9fcfb84df3b85a8e4c4857a6e10d555c567e76ecff"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/dev-context-c-ontology-skill.md",
+      "bytes": 6277,
+      "sha256": "cd2ef091f0629517d582052273b296356de946a25bb42fd25b421af2c8cbc05e"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/dev-context-d-tool-knowledge.md",
+      "bytes": 8832,
+      "sha256": "73bf8649c797cab0ef2cc790217c97ef628f193edbcfc41bce8733e666f06667"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/frontend-dev-spec.md",
+      "bytes": 38028,
+      "sha256": "b6e485a28c8527b5390a4aba4a836aadffd3bd2cd5e029ae685eaa502de94e17"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/gap-analysis.md",
+      "bytes": 15878,
+      "sha256": "458124506650eb0fd56989cbc7118e963a0a8cb3a60b6c96865cd38e96a44b06"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/implementation-slices.md",
+      "bytes": 53107,
+      "sha256": "38b0dd3aa0df6ef7709961195674043ceee8bf5cc9b7dd176a96f28e1d8d8e6a"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/implementation-task-plan.md",
+      "bytes": 18323,
+      "sha256": "5f1dbbaee6a208c946dd58c0054c9c30383b71006b76b1a3668d294d79348487"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/knowledge-studio-atomic-design.md",
+      "bytes": 100102,
+      "sha256": "67974f6926c10bbf08183daa13507c105f8f4f966ec4d617ae54f3c69c425147"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/manager-context-integration.md",
+      "bytes": 9634,
+      "sha256": "8a2acbf7ced5e43f9e9a9c9392fb1c6cfc19f86612b7a58257bd1e4485615a79"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/ontology-studio-atomic-design.md",
+      "bytes": 97264,
+      "sha256": "dde9e93871804b492529961890d690ded810d86d97b201773cf26792240e88fb"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/scenario-validation-report.md",
+      "bytes": 3033,
+      "sha256": "2734cda97696c80f61328f17e41736814064345f4f823d80e6aa1461d20fa04c"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/schema-studio-atomic-design.md",
+      "bytes": 114749,
+      "sha256": "27ec533f5b7f14ca23a2409091920f38123ba41da94abb618c8f5d94ec2a419c"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/sequence-diagrams.md",
+      "bytes": 5619,
+      "sha256": "cfa337f419847edae51b2938e4779a0d0568c3e3fd1063dc5c24835b2eff436b"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/skill-studio-atomic-design.md",
+      "bytes": 89432,
+      "sha256": "35bf233becedc3293ff0626c064e40e6b6ef0aa335cfaaf29c46d7a2b6b90802"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/studio-detailed-design.md",
+      "bytes": 246160,
+      "sha256": "009e699f5b7b1f874fd41d96f166b3fa570527cd8426bc430f714c0c044944f4"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/task-completion-report.md",
+      "bytes": 9434,
+      "sha256": "75119b30d4c77e8b2f2aed5c371ab8a5f87d74157a4852dceb54547ec327dfba"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/task-order.md",
+      "bytes": 9569,
+      "sha256": "ac13313f44fbc6c89ba8d68c9d857493ce0b4c48a93808b534dd0f8635f68ef5"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/tool-studio-atomic-design.md",
+      "bytes": 101941,
+      "sha256": "2fa5c03667e348b257be21d07392a338da2ca9083ded4ef886d26b4556b39feb"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/ui-preview.md",
+      "bytes": 6528,
+      "sha256": "9d9fc2c5b5ecb7119246a3590c3f47612bc56c386699222be9dc9a472179b096"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/ui-preview.png",
+      "bytes": 122634,
+      "sha256": "adc0dab1964d37645439a5a77ceaf7bd3853f37487f1e0c85f852ae50dee2ce2"
+    },
+    {
+      "path": ".tasks/review/EAAGP-001/verification-guide.md",
+      "bytes": 2427,
+      "sha256": "2715fcf52c87c2cd26d6b956995bdf7fd702c27077acc81f9eb7846753c12b53"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/acceptance-plan.md",
+      "bytes": 32082,
+      "sha256": "daf317157c22683065b76b662f4b4f54f67e29bcdb600b912c0a4addf71e7b6d"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/adr-contract-drafts.md",
+      "bytes": 3020,
+      "sha256": "d93c8ce79e13c75b6b967a6fc7533e8c95255332a6942f27e0fde411e57b3e53"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/architect-assignment.md",
+      "bytes": 3828,
+      "sha256": "f56b0ead42613e9c2e18bb3d279f20f490cadf78d184d8b7591dcf9b121a7749"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/architecture-design-package.md",
+      "bytes": 72218,
+      "sha256": "60111665769015daeb33ad4908e34c268b4accb2eaa66258a116256a2771b8a8"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/current-state-matrix.md",
+      "bytes": 27398,
+      "sha256": "64f64276ef11aa455a69cb2075257810516c068bd03c4416324d610a9914e0bd"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/data-contracts.schema.json",
+      "bytes": 77043,
+      "sha256": "b08c0b630687ae15506b37fb31e33a129889dfaad63246b79dcf6cb9b164280b"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/data-examples.json",
+      "bytes": 29463,
+      "sha256": "5866e90524ec9485eb79babdf17c691e5ca1a7966936480dc5918102f6125391"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/data-structures.md",
+      "bytes": 30933,
+      "sha256": "4fc508c7dce64b2106e3d9a8ba3abc045c1256ff55b71066e93c30fc1ac3b649"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/design-optimization-report.md",
+      "bytes": 31076,
+      "sha256": "327475aad75fa417cff37f7714cef16bc4a884fda1b7a4e593d2c35fc356b7bb"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/gap-analysis.md",
+      "bytes": 15040,
+      "sha256": "a0ee400e922e61810d135d731c93dead1049f4a194eb87d638fd02f5d8ac8b57"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/implementation-slices.md",
+      "bytes": 24385,
+      "sha256": "b7f08bc43f9db6a03cefb3e71528b0399c81d94ed96096900ee13002401a94d1"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/release-state-machine.md",
+      "bytes": 34690,
+      "sha256": "87ba260981450e87e7526ef77ae2439bf3b36d22d7cb918eba13dcb59760f79d"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/render-ui-preview.ps1",
+      "bytes": 22328,
+      "sha256": "7608b155cbeb7f9b8bc2466722fc5c9a0e0dd35862cd039c8855b29c9823d943"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/scenario-validation-report.md",
+      "bytes": 4761,
+      "sha256": "e12c69028552d37a9e24467e2ba67d23a73a8bdc0959ee8cc2e1ea2bc54d7957"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/sequence-diagrams.md",
+      "bytes": 11366,
+      "sha256": "3beec500770c81ae525336db56eaf0a5cf6a7bd4cd4090b179e3907fbd469bd1"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/task-completion-report.md",
+      "bytes": 13834,
+      "sha256": "3f74ed596905c0d35fd2b88b7b1b75cc4782209c0c43906bb67e0f75ecd08f32"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/task-order.md",
+      "bytes": 8955,
+      "sha256": "d43158f704313afec26d6c12e8c85fb19cdb0e2e9f68e15f80400b3bac4cfb8b"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/ui-preview.md",
+      "bytes": 24967,
+      "sha256": "cadbb7ed0dabdd3057030619b59a6aadd3300b8e44f416752f53437a1a64f8b6"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/ui-preview.png",
+      "bytes": 347220,
+      "sha256": "ac85e30590b4fe42ddfed2b14328805df5d151de4160d34a1ee08953643b92bc"
+    },
+    {
+      "path": ".tasks/review/EAAGP-002/verification-guide.md",
+      "bytes": 4677,
+      "sha256": "8c7aa63ac4e51f24c975290ac364d2ff5b2477e7b5bb461e591f6c7f33750359"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/acceptance-plan.md",
+      "bytes": 20476,
+      "sha256": "9693db766cabb77d856843a88d167694eb829b5a4ad75560bbcad448b388bc79"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/action-registry.json",
+      "bytes": 19342,
+      "sha256": "1088963425828aa26b3fed6062a84230c528e11800750d8ca87c09d1abfec37f"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/action-registry.schema.json",
+      "bytes": 1606,
+      "sha256": "6dbd5e537f924c260407779d21aa61af74d4f12de8ecb5fb2ad1d8942bf57854"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/adr-contract-drafts.md",
+      "bytes": 9976,
+      "sha256": "12ebacb771733de835fe417ee065cccef42a7104064d76b085d769d66789d822"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/architect-assignment.md",
+      "bytes": 3934,
+      "sha256": "0fe025a16971064445e768ac5c9a544d8eec887d6370b23b4306249b60532cd8"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/architecture-design-package.md",
+      "bytes": 21316,
+      "sha256": "090bca903c81eabd04a9fdcdae898cfebf6a7d96a50c880f2158c09732fbb195"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/cross-domain-joint-review.txt",
+      "bytes": 15406,
+      "sha256": "639fbdac452575cfbc83df37b8b4ef2f1e3494a30ed0e7773e68339f0eff848e"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/current-state-matrix.md",
+      "bytes": 14411,
+      "sha256": "b4bbddebe8dfcc41138404f4e7e1cabfca8e31665af5db539ac8ed8844c8c6ee"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/data-contracts.schema.json",
+      "bytes": 19622,
+      "sha256": "b3f0c3a7581b8df4a87e1de499e56037692df49263fc8657a44f882da8bcfea7"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/data-examples.json",
+      "bytes": 11187,
+      "sha256": "6ee9db40ed0953bc77e894e71c2486bcf90d9bfc238be927437417ac7e429d0c"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/data-structures.md",
+      "bytes": 17619,
+      "sha256": "b87b4d55dacebd346d65e012e55329217cb9e2d83fafc39eb69ca7ba9c377990"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/design-optimization-report.md",
+      "bytes": 23555,
+      "sha256": "b6e0139790a280d8f1dddfe46a5a7549c55bc2092decfd6242c5dbffc79b8983"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/gap-analysis.md",
+      "bytes": 6944,
+      "sha256": "4199d9d8b82185b75077e1d4f8faf05dd24105f30f0e8ef86c78be87685c77fa"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/human-decision-checklist.md",
+      "bytes": 16235,
+      "sha256": "9bcbc01263e48688d8459a1ca88f79029042fb91e7db56ed1ecf01a3f5066df3"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/idempotency-vector-draft.json",
+      "bytes": 4592,
+      "sha256": "5da3b4a6d2759cb8ba634d3cd5a683d0020c52ea45518e4c016724dbe79deeed"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/implementation-slices.md",
+      "bytes": 13475,
+      "sha256": "c9c2add17103a7e29f6e3909637150fcd1b5f190ce9542619677c2922cd99a7f"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/manager-design-acceptance-check.py",
+      "bytes": 9327,
+      "sha256": "4f137642fb289936034ffd46f9bbb21c72ef0ade107f1a2a4b551c87e6c14943"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/manager-design-acceptance-results.json",
+      "bytes": 5253,
+      "sha256": "e5661433912d6e4e609042929c1332455b8c904258f60576ada6af198762fcf0"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/manager-design-acceptance.md",
+      "bytes": 12976,
+      "sha256": "f085020b8235c1324e5e29af70cff74c7c388771f001824ff2dbb6ba479db289"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/manager-rework-response.md",
+      "bytes": 8466,
+      "sha256": "def43ed0dc9eea3e17622a5ce2636d635dc71e10fbad81a5194220f90e7dddb9"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/permission-matrix.md",
+      "bytes": 31495,
+      "sha256": "6806fe7c5dd4c723933e089ef8a2d6427977d646329e2529bda850071b80263b"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/render-ui-preview.py",
+      "bytes": 6534,
+      "sha256": "a59829e16c124545e4ce788f5ae52f3945f75274c5b263d7fb595aaad27eaab4"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/scenario-validation-report.md",
+      "bytes": 5347,
+      "sha256": "2113e53cb4887cee10cd33cdacf39624fefa00a9cb57f826a368a7f6fe486757"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/sequence-diagrams.md",
+      "bytes": 12311,
+      "sha256": "839526e3bddce3d0484d464625843e5c266dc780434da54772236a837a37b221"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/task-completion-report.md",
+      "bytes": 10973,
+      "sha256": "7b609ab443be7fc2ae5684eabb2ecf6001158e523970ce8dadbecb8141a45cb5"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/task-order.md",
+      "bytes": 9468,
+      "sha256": "61353dada1b80385a7a78c5d35fa23b35a70916574860af5247e6f3a0fbaebcf"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/ui-preview.md",
+      "bytes": 6008,
+      "sha256": "7eea4ae72c3297acb0e48bbb9c0e1c059510327ffa9303b1a2f7f4ac38d3b5f4"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/ui-preview.png",
+      "bytes": 383606,
+      "sha256": "37930ed6b09fc604bb0304458c50465bbbab1305f299bc4bf72e095e22b181e0"
+    },
+    {
+      "path": ".tasks/review/EAAGP-003/verification-guide.md",
+      "bytes": 4421,
+      "sha256": "4f91bb8a883d4b6343d94fb45a9cbc6ff4eb3d7d2f572e1a88dee68a2329610c"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/SESSION-LAUNCH-PACKAGE.md",
+      "bytes": 27088,
+      "sha256": "2695cb46258324bfdb9d8c7b901260b70f33709e26efe840d2a9d33a29c28541"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/_gen.py",
+      "bytes": 4201,
+      "sha256": "a7f72ffffb5d0cdb453e3c9c5e0c475665e6c45c2c0e6ca68fa0332194088ca3"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/acceptance-plan.md",
+      "bytes": 598,
+      "sha256": "985182e7853b4565a45a076bcd9467b9354fa04cf8d1d8bbb7e9c06fac166eac"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/action-contract-proposals.json",
+      "bytes": 1881,
+      "sha256": "9dbaa545fd642cc1ab6c9598ff913c60d996e50594550bf3108abceac716e625"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/adr-contract-drafts.md",
+      "bytes": 1005,
+      "sha256": "bf47b503ca33d3bcc9baf018852cbfacbf8092051fe3c5c13f61654a35deb8a9"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/architecture-design-package.md",
+      "bytes": 1388,
+      "sha256": "eb64f7141a6d579d0172f7713abb028719211f42fb5e75484a48375a676ee5ef"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/cross-domain-contract-map.md",
+      "bytes": 1475,
+      "sha256": "1120bd5638a08802a195d4df1d305350b71e3e7b28e4f503478118145787164d"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/current-state-matrix.md",
+      "bytes": 5947,
+      "sha256": "99ae851f60d225f124049c185a547726ba3ecf757bfffbd85202ba9958b57b5a"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/data-contracts.schema.json",
+      "bytes": 6278,
+      "sha256": "78513cc0b060d6a72d12488cb57bbefd2d39f93f2f98eb12e39dd2efb0de9b01"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/data-examples.json",
+      "bytes": 5695,
+      "sha256": "6ebb92ff28fe26c3cfd78c9e2893fdec8b8f961fd8e96f06215190dbc710c641"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/data-structures.md",
+      "bytes": 1556,
+      "sha256": "aa4e3521eee91eeb3e92f23163911801c54f776f62e7e98575fc1613b6c6cbe7"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/human-decision-checklist.md",
+      "bytes": 1027,
+      "sha256": "fba1a3f0e93b296d71ecb5bf4cadc778c5658d2722fe7bc78a8ad5cee4a0cdf4"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/implementation-slices.md",
+      "bytes": 929,
+      "sha256": "4ff5d760688a8756d6fcdfdfa210861338b11f271fd2e050157cb8c3887e09b8"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/manager-design-acceptance-check.py",
+      "bytes": 19378,
+      "sha256": "5e96625d122554449c7a4aa987045185c85ff7cc65fbabbdfce9be487e58557d"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/manager-design-acceptance-results.json",
+      "bytes": 11525,
+      "sha256": "bcf5bfdda59425106ad26e718ab9f6755c5028d1dbf480b43a419e72b02eed87"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/manager-design-acceptance.md",
+      "bytes": 8168,
+      "sha256": "cefde863ddc86e09cacfbde381a9f9828e8eea4070cbdd2ff0348a94fe4aa0e2"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/manager-rework-package.md",
+      "bytes": 11216,
+      "sha256": "fb5beb2b04d9ca6f0bdb4d484c6684d7481d1f39da277e3081571ce5955b83bb"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/marketplace-state-machines.md",
+      "bytes": 1290,
+      "sha256": "e4a0311aa570679348442362f8b2d47c60755eebaaaddb2408ee0575b0788f23"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/permission-matrix.md",
+      "bytes": 1474,
+      "sha256": "05219cf8d5704d93c77b034bce735d2017cc208c8b4cb9f4810bde08a83441fa"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/render-ui-preview.py",
+      "bytes": 2016,
+      "sha256": "a35639a8f18b24dbb2b6ddd2258451fb383162339769f0723f6c3acc6fce0dcb"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/reuse-and-gap-analysis.md",
+      "bytes": 1417,
+      "sha256": "d5d07fc65118fa2a926b25101f1bd5ff40072072f393219ee65192da8cb21b13"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/scenario-validation-report.md",
+      "bytes": 1720,
+      "sha256": "52b1cb113916aef61a7a02917ea4b1a467fe91d0f97ecea135d47c6ba10a773a"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/sequence-diagrams.md",
+      "bytes": 1209,
+      "sha256": "d4dbf6986ed65b985c6829fe15f0a6f92f699f96212495f43ea8d7c85a109992"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/task-completion-report.md",
+      "bytes": 2050,
+      "sha256": "b48f1af5eec9cffca2a084ea8658ad806ff3ccdecc1c20e0659aaaa25bf8a05b"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/ui-preview.md",
+      "bytes": 10947,
+      "sha256": "cdfe37f3b8a522c1086523cd37a08b2e8c742ecb7f919c212b21c229751f4391"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/ui-preview.png",
+      "bytes": 62828,
+      "sha256": "27a14758575f4cfe1c8ac78de0bc2902da5079f2e5eee69e7f6abb5c8e6e248c"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/validation/mkt_scenarios.py",
+      "bytes": 1541,
+      "sha256": "3fc29cd1c0deb049ceedfc272539b7e7899335818135859ba3ad9258c484cda3"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/validation/results/EAAGP-004.json",
+      "bytes": 3411,
+      "sha256": "99cf6b644effb3fac216de8de18f725b1154cf6c8a1e3d350b39c7f80f18bb31"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/validation/run_validation.py",
+      "bytes": 9634,
+      "sha256": "70534eea01ee27002ae54d7b16401ad4c9e48e98d98d4a20ad204cbbf60ac290"
+    },
+    {
+      "path": ".tasks/review/EAAGP-004/verification-guide.md",
+      "bytes": 889,
+      "sha256": "8cd8f52e60c60497541b72dc02d12ed2bea41ca7ed90c59754005126ab752368"
+    },
+    {
+      "path": ".tasks/review/SESSION-LAUNCH-PACKAGES.md",
+      "bytes": 21320,
+      "sha256": "9bae73dd033a7bcc0a4f37bd72644c1c6dd7fd8f884fbba27bb05d4f44843802"
+    },
+    {
+      "path": ".tasks/review/check-design-document-links.py",
+      "bytes": 1527,
+      "sha256": "a2703340e9904e8cd8665ec9c304baf98d8da9ac6f001c641631a24fe10e77cc"
+    },
+    {
+      "path": ".tasks/review/cross-domain-implementation-sequence.json",
+      "bytes": 6635,
+      "sha256": "f55e5a52f4fb96a82b772e3494d5bcafaed6e8c44fbb7ea3e69fcb8114ef0cdc"
+    },
+    {
+      "path": ".tasks/review/cross-domain-joint-review-check.py",
+      "bytes": 17465,
+      "sha256": "c6e3536498d0b5215d8c1ecd86279a62c9043075046b03a1e3a44eb2d276265d"
+    },
+    {
+      "path": ".tasks/review/cross-domain-joint-review-results.json",
+      "bytes": 9699,
+      "sha256": "e373ae11b3c9bdecac843202d45a81f377c9f97d4128ac2dbcfa254174f8a059"
+    },
+    {
+      "path": ".tasks/review/cross-domain-joint-review.md",
+      "bytes": 15821,
+      "sha256": "6fdb0a6136e916410566bd3be49f639de0933fbf5ad54064523542c0f924d2ff"
+    },
+    {
+      "path": ".tasks/review/manager-integration-review.md",
+      "bytes": 14052,
+      "sha256": "163afc184a549569fa6192f0b52c52bb3b71c986ef02611aaffb7a3c5ddd20a4"
+    },
+    {
+      "path": ".tasks/review/refresh-design-baseline.py",
+      "bytes": 5805,
+      "sha256": "11ac47291e5ceecad5289b8727ba8bc892e9a3a17a9962f7b1978a08cb6c49b4"
+    },
+    {
+      "path": ".tasks/review/validation/README.md",
+      "bytes": 1998,
+      "sha256": "20e65f1359d5b64b1c7ce91b369faac30f51cc90812878ca6f6f630d2b1f54f4"
+    },
+    {
+      "path": ".tasks/review/validation/ast_scenarios.py",
+      "bytes": 12858,
+      "sha256": "e743b7e3734ef8a6b6b8319e9ee26c30bbdf06fc60b1b5e7b30108371202d13e"
+    },
+    {
+      "path": ".tasks/review/validation/common.py",
+      "bytes": 792,
+      "sha256": "cfe4ea30f7e4912e44f595f15f405a6b1d17228fd472adadf56ec8e066f1899e"
+    },
+    {
+      "path": ".tasks/review/validation/rbr_scenarios.py",
+      "bytes": 38707,
+      "sha256": "01b5e59fbef66060456cbcb144c727c41c7079c94e9acb0a14c1ca794681abb2"
+    },
+    {
+      "path": ".tasks/review/validation/results/EAAGP-001.json",
+      "bytes": 4109,
+      "sha256": "90b2a21dee5254685d2ceb0d66ab5a599cc1518e8bb588e4e13b495111977190"
+    },
+    {
+      "path": ".tasks/review/validation/results/EAAGP-002.json",
+      "bytes": 5994,
+      "sha256": "94fa772938fff0144798fe2966469693c870b7d88509f11f107ad0bc0f1a0331"
+    },
+    {
+      "path": ".tasks/review/validation/results/EAAGP-003.json",
+      "bytes": 7282,
+      "sha256": "55159e8ecb9cb6e4c30136d8a787919a4f2000094bee1893ea81e15cc92aaed3"
+    },
+    {
+      "path": ".tasks/review/validation/run_validation.py",
+      "bytes": 13236,
+      "sha256": "efe77a85083edadb42683c0fe7b18a50fb4185715a1574ddb50d17b168a8b57d"
+    },
+    {
+      "path": ".tasks/review/validation/sec_scenarios.py",
+      "bytes": 49173,
+      "sha256": "c9d98f0cdf28c7075e3af3b9aeb974610b49094d5ea97740a851de3a5fa01daf"
+    },
+    {
+      "path": "AGENTS.md",
+      "bytes": 2743,
+      "sha256": "3bf5b0518b370acb676e60f1d4f3b5dddbe3bcd880ef57930694ccda3bbc5e64"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "bytes": 2738,
+      "sha256": "60929f7be4ef44f3d16eac70750687d2d40751d5126f9e4381dc06b047cbbba7"
+    },
+    {
+      "path": "README.md",
+      "bytes": 4234,
+      "sha256": "1043b8cb6c70cd732e1927b3c25e92b4a584df3f79bf319da566a0312bd41128"
+    },
+    {
+      "path": "docs/DEMO功能恢复清单.md",
+      "bytes": 8517,
+      "sha256": "e5d77ebaaef94df61cf170f915154eb7bdb915eb49868bab73d4cd1d5dcc9aaf"
+    },
+    {
+      "path": "docs/README.md",
+      "bytes": 5953,
+      "sha256": "f9b554e13c1a8b018d66cf7222b24091ba49f1cf3fbfcad7a023badcc88ec898"
+    },
+    {
+      "path": "docs/adr/0001-mcp-tool-boundary.md",
+      "bytes": 1107,
+      "sha256": "672151727cb7816a0ec260d3a331545c0d8ed14c0d3bf58f14d1cf76e9ffb1eb"
+    },
+    {
+      "path": "docs/adr/0002-tool-namespace.md",
+      "bytes": 891,
+      "sha256": "c46fb0392cafb2d358e165c09d2c39babfde141e4005e990d49c2093fc4efdfa"
+    },
+    {
+      "path": "docs/adr/0003-five-layer-asset-model.md",
+      "bytes": 2887,
+      "sha256": "d486b66d402804bc61083292f94b637e5741268af4ef29480d40b8b2815f8f29"
+    },
+    {
+      "path": "docs/adr/0004-detailed-design-roadmap.md",
+      "bytes": 1885,
+      "sha256": "1d8e4a4a9d753b8e82d3f7411a3c25409cba683414e16411be43e8f9e7a13e84"
+    },
+    {
+      "path": "docs/adr/0005-assignment-authority.md",
+      "bytes": 3278,
+      "sha256": "0f8bffb268c8c97a81efff3b5e2830beea152f240ae05295bb1c263b6b2c64d9"
+    },
+    {
+      "path": "docs/adr/README.md",
+      "bytes": 629,
+      "sha256": "2eabfb3293776aafdee3bf338125bff16322e1799d841a8ff980d0f6ef3ceffb"
+    },
+    {
+      "path": "docs/architecture/企业Agent平台详细方案设计-v3.1.md",
+      "bytes": 108184,
+      "sha256": "80397466dc6279534d9cf32f621a056642e78e702c8ce070db7748722dd466e2"
+    },
+    {
+      "path": "docs/architecture/技术方案.md",
+      "bytes": 15077,
+      "sha256": "acba5d6f860e2821750657bc66651866dfe4da2890262d6b060ba032d46816c5"
+    },
+    {
+      "path": "docs/architecture/架构图.md",
+      "bytes": 3664,
+      "sha256": "40ac409f2f5178cec561c4793e769007647713904681db654cb0b781377de74a"
+    },
+    {
+      "path": "docs/architecture/架构图.svg",
+      "bytes": 9852,
+      "sha256": "d30ff1dc7c6330101206056090b544477cad3e22bd291f28af84042e2696b2ba"
+    },
+    {
+      "path": "docs/architecture/架构蓝图.md",
+      "bytes": 29294,
+      "sha256": "9251792e632c50651ccc7d0eac41be2e8eb401356858c5628b6f45f8326d5629"
+    },
+    {
+      "path": "docs/assets/asset.schema.json",
+      "bytes": 1280,
+      "sha256": "9fb1d84bd3a1b2269fb9e5be5ff4497741b61e4bda5f080116f6fc852aef7144"
+    },
+    {
+      "path": "docs/assets/preset.schema.json",
+      "bytes": 1853,
+      "sha256": "d0cf1eb332bd41df428a3d1bfa67c80f3dfcacb966d965190cb422ce9b2ab135"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/01-concept-model.png",
+      "bytes": 168538,
+      "sha256": "480701db0431ca07561656e4dded5b83d4d4f00dd672545b2af18d9c94d4c933"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/02-target-context.png",
+      "bytes": 243447,
+      "sha256": "b71e97b97aec8f5aafdabba6d0cff9a6c790ca1277705021e7fed6bafade2e94"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/03-current-context.png",
+      "bytes": 211066,
+      "sha256": "4e8eb3425ec12302d7ff26fdcbc598f5c54abd02d145ad095aed47a3f8804cec"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/04-target-release.png",
+      "bytes": 148452,
+      "sha256": "295f0c9322965f549529b0a0977e19bf83b73696e29fb27f22822b37e6da189d"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/05-current-release.png",
+      "bytes": 192082,
+      "sha256": "8af718e69979607fac059743e7ca1a8e985de85dc6a4b850590f0665df442e7e"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/06-target-enrollment.png",
+      "bytes": 186731,
+      "sha256": "62a3dd51645b04aad378e287e3409e43d53abba7aa458f1503ab88f185dd8a84"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/07-target-activation.png",
+      "bytes": 202581,
+      "sha256": "d6021dda55a25b644b486efe67aec68b2b724d7660593b98bac153262514f7e4"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/08-target-task-run.png",
+      "bytes": 174558,
+      "sha256": "e960bce02090a1d263b8c4333d60b874242ee0cb60b634741545cc3dec1ef7bb"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/09-current-task-run.png",
+      "bytes": 223818,
+      "sha256": "0f2d0ce29e19b63348b22e9acc2cf9fd049f648f01bb3c4ba5f7256a76ee605a"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/10-target-offline-recovery.png",
+      "bytes": 261056,
+      "sha256": "6c7b5b320c109e798aa37353dfa19838de0b50161404ed7ac80d9c8a21a4a14c"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/11-current-system-recovery.png",
+      "bytes": 210921,
+      "sha256": "4f9c0e74dcec02a7e576c16d5008491d5b9353d7ea7e9d7b9592a590fe97aebe"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/12-target-rollback.png",
+      "bytes": 201203,
+      "sha256": "3698b5c41d783a738c9da364fc77d6f99130df4724fc7a216aa7a05256cad57f"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/13-business-compensation.png",
+      "bytes": 96281,
+      "sha256": "b01624707829204e71673e0ec61931793799861c6122849d278d9869648951c8"
+    },
+    {
+      "path": "docs/assets/system-interaction-v3.1/14-console-async-feedback.png",
+      "bytes": 164588,
+      "sha256": "fefad7b5bc2596379cffc15dc68d3a62bcab21079c10c7803f13b83c38f0b9de"
+    },
+    {
+      "path": "docs/collaboration/01-COLLABORATION-STANDARD.md",
+      "bytes": 6781,
+      "sha256": "7ff4960af52e694ce22b55867c03b8f6a3d45e0bf0e16470aa58cc41ed839ce6"
+    },
+    {
+      "path": "docs/collaboration/02-AGENT-ROLE-DEFINITION.md",
+      "bytes": 9379,
+      "sha256": "193399fd1cc8689a013d70bce729240324f2525e7bd683045611bdfc15a770e5"
+    },
+    {
+      "path": "docs/collaboration/03-TASK-ORDER-STANDARD.md",
+      "bytes": 5052,
+      "sha256": "2e56de48643832482bda891b6f5ce867d1ed85d2bf8529edb44f30a6afd5d41a"
+    },
+    {
+      "path": "docs/collaboration/04-DELIVERY-AND-ACCEPTANCE.md",
+      "bytes": 4989,
+      "sha256": "26dc21983102f54cf8c2feda0562e55974d759e8e8629abafad8a78944f3f34d"
+    },
+    {
+      "path": "docs/collaboration/05-CROSS-PLATFORM-EXECUTION.md",
+      "bytes": 5292,
+      "sha256": "6b640cc97c86a9bb9038684a4e2cebb92e4b087bcb35417a58cddead8186e5aa"
+    },
+    {
+      "path": "docs/collaboration/README.md",
+      "bytes": 1561,
+      "sha256": "675a6ff9bcf2dff368d129d85dd737521c44312b96e474e345fe2627c502defa"
+    },
+    {
+      "path": "docs/collaboration/prompts/ARCHITECT-AGENT.md",
+      "bytes": 15560,
+      "sha256": "b69ba17bcef5ca9ec36ad595c3daf0ba54669b2a3a6d505bb9376fb510d70f8e"
+    },
+    {
+      "path": "docs/collaboration/prompts/FULLSTACK-ASSET-CENTER.md",
+      "bytes": 8094,
+      "sha256": "62539dcf46e5b35becd0aea7b1467c381f5b972792b5b1bf9d31c1f49b666e7a"
+    },
+    {
+      "path": "docs/collaboration/prompts/FULLSTACK-ENTERPRISE-AGENT-MARKETPLACE.md",
+      "bytes": 9902,
+      "sha256": "4a6a4c0cbb543f68b5bcd4e62deb4d1ab0412121d1d08dc51c56c7dbdf8b8fcc"
+    },
+    {
+      "path": "docs/collaboration/prompts/FULLSTACK-ROLE-RELEASE.md",
+      "bytes": 8266,
+      "sha256": "12af5451a58f621273cc008a1dcd8fa6b28f897b5cc54ae381834e1933a91b79"
+    },
+    {
+      "path": "docs/collaboration/prompts/FULLSTACK-SECURITY-AUDIT.md",
+      "bytes": 8517,
+      "sha256": "b8b6ebab0a4fbf312c752b28d3b2b5a64a25f81646f79839f0f916874a729710"
+    },
+    {
+      "path": "docs/requirements/00-product-scope.md",
+      "bytes": 3097,
+      "sha256": "4ac9bbefecbcc28afee69208aaa4d69ad7e9ab467d048ea62c00c1958b1aeef8"
+    },
+    {
+      "path": "docs/requirements/README.md",
+      "bytes": 4186,
+      "sha256": "0cf2ec94692fa416d2f52e09f30069f146eac0a96bc652aa05b2c0a4f1c81d88"
+    },
+    {
+      "path": "docs/requirements/REQ-AST-asset-center.md",
+      "bytes": 2702,
+      "sha256": "e467a1d2c8de4a483eb02f599038138b23bd542c513d6d96d74c46f3544aaa2e"
+    },
+    {
+      "path": "docs/requirements/REQ-EVA-evaluation-operations.md",
+      "bytes": 2115,
+      "sha256": "8b30b01730f425b57e056d54db1b7c08a11eac6b9939e0ffacbc776665a29cf5"
+    },
+    {
+      "path": "docs/requirements/REQ-FLT-fleet-runtime.md",
+      "bytes": 2338,
+      "sha256": "22685b4137c70f279d35454cf505d85c6789a1048d3d5d8f354e1d0ac188d3e9"
+    },
+    {
+      "path": "docs/requirements/REQ-KCX-knowledge-context.md",
+      "bytes": 2182,
+      "sha256": "4805563d00e33538936cf16eed107833263d6d99e233306ff28746ca5b6cf21d"
+    },
+    {
+      "path": "docs/requirements/REQ-MKT-enterprise-agent-marketplace.md",
+      "bytes": 5322,
+      "sha256": "ad674d3b3d4ae4401edacf154bdc3e07fb47a69cc390c657de1264ef62415f0f"
+    },
+    {
+      "path": "docs/requirements/REQ-NFR-reliability-operations.md",
+      "bytes": 2653,
+      "sha256": "691452f55ab982b9338c8398e94565e340d74bd7c5208205fe0eccf9786c2f3c"
+    },
+    {
+      "path": "docs/requirements/REQ-PILOT-quality-analysis.md",
+      "bytes": 2142,
+      "sha256": "aa2a9ed903baba2197fa704c77f725d1ad1a795d6143caee2209dcddd2e00010"
+    },
+    {
+      "path": "docs/requirements/REQ-RBR-role-build-release.md",
+      "bytes": 2327,
+      "sha256": "6ed752d4848934ee4ee4d9c638a07099db86923f44348d2e09a8e27ca455b00d"
+    },
+    {
+      "path": "docs/requirements/REQ-RUN-task-evidence.md",
+      "bytes": 2246,
+      "sha256": "b4f815ed0bd534f9439800b162c0e9078a5c6dc71da51f567769c3c3d359714d"
+    },
+    {
+      "path": "docs/requirements/REQ-SEC-security-audit.md",
+      "bytes": 2682,
+      "sha256": "7550e9d853fab11345ff9879be6f8c5f860a3d90a1ac92d9f321a677743f9cda"
+    },
+    {
+      "path": "docs/requirements/REQ-UI-console.md",
+      "bytes": 2232,
+      "sha256": "31fbf8fb24bfbbab1025d147132b91d4db78a34097060360b84d34b8c222fb62"
+    },
+    {
+      "path": "docs/requirements/TEMPLATE.md",
+      "bytes": 821,
+      "sha256": "37f356d1d566bc366c0b696dc4b610f117d3f4e6846dd7205cc413e63500a378"
+    },
+    {
+      "path": "docs/requirements/TRACEABILITY.md",
+      "bytes": 2344,
+      "sha256": "2341558dbe5fa4d21bf4a9cd936d608cf47dfb44a44092a13140b706e96a1969"
+    },
+    {
+      "path": "docs/交付说明.md",
+      "bytes": 3156,
+      "sha256": "487fff734f0ab60bbc8cc800c8e9b199b38f015c2434315764b25310d5ec19be"
+    },
+    {
+      "path": "docs/剩余工作实施指引.md",
+      "bytes": 4443,
+      "sha256": "d9c15a7415810cfacee1084d01497686cb593019f567115873ead651c28cce37"
+    },
+    {
+      "path": "docs/多Agent协作与项目治理.md",
+      "bytes": 3066,
+      "sha256": "cf81322fa556a1cb563ba3d724feb997ced6101e72a63adf2faf3648f01d1d33"
+    },
+    {
+      "path": "docs/平台交付验收报告.md",
+      "bytes": 4026,
+      "sha256": "4d1ae4eacd29496d114b316a4dfb4ec0240e7957638f34ba1d0fdb77e45b4734"
+    },
+    {
+      "path": "docs/开发计划-v3.1.md",
+      "bytes": 13890,
+      "sha256": "526a747f6d4aef85da3b8c0a94664edf914b9f782c6ee67fc1dd3cc666fb54cc"
+    },
+    {
+      "path": "docs/开发计划.md",
+      "bytes": 6617,
+      "sha256": "6bd2eed8760c5c0d142e324f0c77c569e38e6c23186bdeb3d70940272f8d81b4"
+    },
+    {
+      "path": "docs/方案冲突与差距清单.md",
+      "bytes": 5437,
+      "sha256": "979c648defe1f2260d02372fac15d196ce115745f0214b819802c40b04c2f9b8"
+    },
+    {
+      "path": "docs/测试与CI.md",
+      "bytes": 4334,
+      "sha256": "7b4126ead029d707b174c7c07ad358ebf0776e2602c214bcba70b4b14f7aa116"
+    },
+    {
+      "path": "docs/系统交互与时序图-v3.1-渲染版.md",
+      "bytes": 2120,
+      "sha256": "42634dca54eacd7f0941e920191642d8c5aeb08c0468dd5e0bc948cac08cf595"
+    },
+    {
+      "path": "docs/系统交互与时序图-v3.1.md",
+      "bytes": 30781,
+      "sha256": "04d5f443764e3481d7b585675f982770fefd2dc59a3cfaca2a8dfc224a009fc3"
+    },
+    {
+      "path": "docs/能力清单.md",
+      "bytes": 8925,
+      "sha256": "2f5d6c5200ae41161f47ca6fb0551a0842cfab57770b732e05dcbf3d282a7926"
+    },
+    {
+      "path": "docs/部署与验证清单.md",
+      "bytes": 7330,
+      "sha256": "18dabea9ad489c326db4b1953b5476060a2493e997e6a52ff1067549fab8aaf3"
+    },
+    {
+      "path": "docs/项目归档-2026-10-30.md",
+      "bytes": 15496,
+      "sha256": "7a89d35df57c3e278ea44d5e9137a0a405e184385d049e31255690d9ff19a102"
+    },
+    {
+      "path": "docs/项目归档-2026-11-02.md",
+      "bytes": 20325,
+      "sha256": "70929fbc2ceeb670afc1f2eb35ac9238481fd96cd984a4094d4d5061f6a9c7b6"
+    },
+    {
+      "path": "docs/项目归档-2026-11-03.md",
+      "bytes": 7332,
+      "sha256": "e82b772cf6cf637a246c53564e0de5f59e9f3a3a55c254d5ed8aae327eaf4e44"
+    },
+    {
+      "path": "docs/项目归档-2026-11-04.md",
+      "bytes": 16744,
+      "sha256": "ad335c4edf6da5310086e93aa1046caf3a095893a1c35ac98a0492baa1e0407b"
+    },
+    {
+      "path": "docs/项目总结与上线落地规划.md",
+      "bytes": 6741,
+      "sha256": "f84e75374975313caeb0141d719ffb69a8736712103c0dbdc49dde03acb4c9e4"
+    }
+  ]
+}

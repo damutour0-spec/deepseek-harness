@@ -1,0 +1,65 @@
+name: regression
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    # PostgreSQL refuses to run as the administrator account used by Windows runners.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            governance/package-lock.json
+            console/package-lock.json
+
+      - name: Install governance dependencies
+        working-directory: governance
+        run: npm ci
+
+      - name: Install console dependencies
+        working-directory: console
+        run: npm ci
+
+      - name: Verify native test prerequisites
+        run: |
+          openssl version
+          google-chrome --version
+
+      - name: Assert DSH version lock
+        working-directory: governance
+        env:
+          DSH_VERSION: ${{ vars.DSH_VERSION }}
+        run: npm run test:dsh-version
+
+      - name: Run complete regression
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: npm test
+
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-evidence
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+          path: |
+            .runtime/*verification.json
+            .runtime/ui-asset-production-fixture.json
+            console/ui-validation/**/validation-result.json
+            console/ui-validation/**/*validation-result.json

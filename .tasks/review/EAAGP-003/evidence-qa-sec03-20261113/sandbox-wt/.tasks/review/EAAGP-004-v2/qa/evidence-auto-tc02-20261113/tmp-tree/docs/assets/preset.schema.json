@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "preset.schema.json",
+  "title": "数字员工岗位档案（蓝图 §4.4）",
+  "description": "数字员工 = 岗位（编排多 Agent + 人），对岗位结果负责。Agent 是任务执行单元。",
+  "type": "object",
+  "required": ["id", "post"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^preset\\.[a-z0-9_-]+$" },
+    "post": { "type": "string", "description": "岗位名（对齐组织/企业微信岗位）" },
+    "description": { "type": "string", "description": "岗位说明书" },
+    "responsibilities": {
+      "type": "array", "items": { "type": "string" },
+      "description": "职责：能做什么"
+    },
+    "boundaries": {
+      "type": "array", "items": { "type": "string" },
+      "description": "边界：不能做什么（越界转人工/他岗）"
+    },
+    "kpi": { "type": "array", "items": { "type": "string" }, "description": "岗位 KPI → 对接评估" },
+    "permissions": {
+      "type": "object",
+      "properties": {
+        "roles": { "type": "array", "items": { "type": "string" } },
+        "dataScopes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "skills": { "type": "array", "items": { "type": "string" } },
+    "tools": { "type": "array", "items": { "type": "string" } },
+    "knowledge": { "type": "array", "items": { "type": "string" } },
+    "agentTemplates": {
+      "type": "array", "items": { "type": "string" },
+      "description": "可编排的 Agent 模板（任务层）"
+    },
+    "humanCheckpoints": {
+      "type": "array", "items": { "type": "string" },
+      "description": "必须人工的环节"
+    },
+    "memory": { "type": "object", "description": "记忆策略 {scope, ttl}" },
+    "runtime": { "type": "object", "description": "运行时 {sandbox, audit}" }
+  }
+}

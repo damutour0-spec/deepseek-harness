@@ -11,7 +11,10 @@ function membershipPool(memberships) {
   const calls = [];
   const client = { query: async (sql, args) => {
     calls.push({ sql, args });
-    if (sql === 'BEGIN' || sql === 'COMMIT') return { rows: [] };
+    if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+    // TC-SEC-06：成员加入在事务内先取 advisory lock、再查租户级管理角色（本用例中不持有）。
+    if (sql.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [{}] };
+    if (sql.startsWith('SELECT role FROM role_assignment')) return { rows: [] };
     if (sql.startsWith('UPDATE user_tenants SET is_default=false')) {
       for (const membership of memberships) membership.is_default = false;
       return { rows: [] };

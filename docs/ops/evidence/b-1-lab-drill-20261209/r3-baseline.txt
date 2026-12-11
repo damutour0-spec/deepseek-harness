@@ -1,0 +1,23 @@
+phase       : new-baseline
+utc         : 2026-12-08T05:47:37.2173036Z
+container   : 2cbe70ee4db3
+image       : 0021e71eec58
+configHash  : d49ae3d8c0c0fddb0e04263602db428815874aee0a4eed702e49ad38c171fb83
+healthz     : 200
+nodeRoute   : 400
+legacyRoute : 400
+migrations  : 70
+restarts    : 0
+
+R3_ROLLBACK_OK=True compose_ms=3875.18 total_ms=4385.41 healthz=200 nodeRoute=404
+
+phase       : old-after-rollback
+utc         : 2026-12-08T05:47:41.9411002Z
+container   : a24855f37faa
+image       : 624862f2bc78
+configHash  : ea924c5aac7fb917f814688bf3fa1a9741200d1e394336f527a3054d3ca58bee
+healthz     : 200
+nodeRoute   : 404
+legacyRoute : 400
+migrations  : 70
+restarts    : 0

@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSH × Ontology 企业级 Agent 平台 — 演示</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #161d2e; --panel2: #1c2539; --border: #263049;
+    --text: #d7dee9; --dim: #8b95ab; --accent: #4da3ff; --ok: #3ecf8e;
+    --warn: #f0b429; --err: #ff6b6b; --approval: #c792ea; --audit: #64d2ff;
+    --mono: 'Cascadia Code', Consolas, 'JetBrains Mono', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.55 -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ── header ── */
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--panel); flex: 0 0 auto; }
+  header h1 { font-size: 15px; font-weight: 600; letter-spacing: .3px; }
+  header .sub { color: var(--dim); font-size: 12px; }
+  .controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .controls button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 13px; transition: .15s; }
+  .controls button:hover { border-color: var(--accent); color: var(--accent); }
+  .controls button.primary { background: var(--accent); color: #0b1220; font-weight: 600; border-color: var(--accent); }
+  .controls button.primary:hover { filter: brightness(1.1); }
+  .status-pill { font-size: 12px; padding: 4px 10px; border-radius: 20px; border: 1px solid var(--border); color: var(--dim); }
+  .status-pill.playing { color: var(--ok); border-color: var(--ok); }
+
+  /* ── layout ── */
+  .stage { flex: 1; display: grid; grid-template-columns: 340px 1fr 380px; min-height: 0; }
+  .pane { min-height: 0; display: flex; flex-direction: column; }
+  .pane-title { padding: 10px 16px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--dim); border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+
+  /* ── model pane (left) ── */
+  .model-pane { border-right: 1px solid var(--border); background: var(--panel); }
+  .model-body { flex: 1; overflow: auto; padding: 10px 12px; }
+  pre.code { font-family: var(--mono); font-size: 12px; line-height: 1.5; color: #b8c4d8; white-space: pre; }
+  pre.code .ln { color: #3d4a63; user-select: none; }
+  pre.code .hl { background: rgba(77,163,255,.16); outline: 1px solid rgba(77,163,255,.35); border-radius: 3px; }
+  pre.code .k { color: #7fb4ff; } pre.code .s { color: #9fd68a; } pre.code .c { color: #5c6878; font-style: italic; }
+
+  /* ── main pane ── */
+  .main-pane { background: var(--bg); }
+  .steps-bar { display: flex; gap: 4px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex: 0 0 auto; overflow-x: auto; }
+  .step-chip { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 16px; background: var(--panel2); border: 1px solid var(--border); color: var(--dim); font-size: 12px; white-space: nowrap; cursor: pointer; transition: .15s; }
+  .step-chip .n { width: 18px; height: 18px; border-radius: 50%; background: #2a3550; display: flex; align-items: center; justify-content: center; font-size: 10px; }
+  .step-chip.active { border-color: var(--accent); color: var(--text); background: rgba(77,163,255,.12); }
+  .step-chip.active .n { background: var(--accent); color: #0b1220; }
+  .step-chip.done { border-color: var(--ok); color: var(--ok); }
+  .step-chip.done .n { background: var(--ok); color: #0b1220; }
+  .step-chip.fail { border-color: var(--err); color: var(--err); }
+
+  .scene { flex: 1; overflow: auto; padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .step-head { display: flex; align-items: baseline; gap: 10px; padding-bottom: 8px; border-bottom: 1px dashed var(--border); margin-bottom: 4px; }
+  .step-head .tag { font-size: 12px; color: var(--accent); font-weight: 600; }
+  .step-head .ttl { font-size: 16px; font-weight: 600; }
+  .step-head .dsc { color: var(--dim); font-size: 12px; }
+
+  .msg { max-width: 86%; border-radius: 10px; padding: 10px 14px; font-size: 13px; animation: rise .25s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .msg.user { align-self: flex-end; background: rgba(77,163,255,.14); border: 1px solid rgba(77,163,255,.35); }
+  .msg.agent { align-self: flex-start; background: var(--panel2); border: 1px solid var(--border); }
+  .msg .who { font-size: 11px; color: var(--dim); margin-bottom: 3px; }
+  .msg.user .who { color: var(--accent); }
+
+  .toolcard { align-self: stretch; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; animation: rise .3s ease; }
+  .toolcard .tc-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel2); }
+  .toolcard .tc-name { font-family: var(--mono); font-size: 12.5px; color: var(--accent); }
+  .toolcard .badge { margin-left: auto; font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border); color: var(--dim); }
+  .toolcard .badge.running { color: var(--warn); border-color: var(--warn); }
+  .toolcard .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .toolcard .badge.approval { color: var(--approval); border-color: var(--approval); }
+  .toolcard .tc-body { padding: 10px 12px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; color: #aeb9cc; }
+  .toolcard .tc-sec { padding: 6px 12px; font-size: 11px; color: var(--dim); border-top: 1px dashed var(--border); font-family: var(--mono); }
+  .toolcard .tc-sec b { color: var(--text); }
+
+  .approval-box { align-self: center; min-width: 340px; background: linear-gradient(160deg, #241b3a, #1c2539); border: 1px solid var(--approval); border-radius: 12px; padding: 14px 18px; animation: rise .3s ease; }
+  .approval-box .ap-title { color: var(--approval); font-weight: 600; font-size: 13px; margin-bottom: 8px; }
+  .approval-box .ap-row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 3px 0; }
+  .approval-box .ap-row b { font-family: var(--mono); color: var(--text); }
+  .approval-box .ap-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .approval-box button { flex: 1; padding: 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); cursor: pointer; font-size: 13px; }
+  .approval-box button:hover { border-color: var(--approval); }
+  .approval-box button.allow { background: rgba(62,207,142,.12); border-color: var(--ok); color: var(--ok); }
+
+  .note { align-self: stretch; border: 1px dashed var(--border); border-radius: 8px; padding: 10px 14px; color: var(--dim); font-size: 12.5px; background: rgba(255,255,255,.02); }
+  .note b { color: var(--text); }
+
+  /* ── log pane (right) ── */
+  .log-pane { border-left: 1px solid var(--border); background: #10141f; }
+  .log-body { flex: 1; overflow: auto; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.7; }
+  .log-line { white-space: pre-wrap; word-break: break-all; }
+  .log-line .ts { color: #4a5878; }
+  .log-line .lvl { display: inline-block; width: 52px; font-weight: 600; }
+  .log-line.INFO .lvl { color: var(--dim); } .log-line.OK .lvl { color: var(--ok); }
+  .log-line.WARN .lvl { color: var(--warn); } .log-line.ERROR .lvl { color: var(--err); }
+  .log-line.AUDIT .lvl { color: var(--audit); } .log-line.APPROVAL .lvl { color: var(--approval); }
+  .log-line .msg { color: #a9b4c8; }
+  .log-line.ERROR .msg { color: var(--err); }
+
+  .cursor { display: inline-block; width: 7px; height: 14px; background: var(--accent); vertical-align: -2px; animation: blink .8s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  @media (max-width: 1100px) { .stage { grid-template-columns: 1fr; overflow: auto; } body { overflow: auto; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>DSH × Ontology 企业级 Agent 平台</h1>
+  <span class="sub">演示：数据接入 → 本体语义 → 权限/审批 → 多 Agent 执行 → 审计闭环</span>
+  <span class="status-pill" id="statusPill">就绪</span>
+  <div class="controls">
+    <button id="btnPrev" title="上一步">⏮ 上一步</button>
+    <button id="btnPlay" class="primary">▶ 自动播放</button>
+    <button id="btnNext" title="下一步">⏭ 下一步</button>
+    <button id="btnReset" title="重置">↺ 重置</button>
+  </div>
+</header>
+
+<div class="stage">
+  <!-- ── 左：本体模型 ── -->
+  <aside class="pane model-pane">
+    <div class="pane-title">本体模型 ontology.yaml（销售履约域）</div>
+    <div class="model-body"><pre class="code" id="modelCode"></pre></div>
+  </aside>
+
+  <!-- ── 中：主舞台 ── -->
+  <main class="pane main-pane">
+    <div class="steps-bar" id="stepsBar"></div>
+    <div class="scene" id="scene"></div>
+  </main>
+
+  <!-- ── 右：运行日志 ── -->
+  <aside class="pane log-pane">
+    <div class="pane-title">运行日志（会话事件 · 审批事件 · 审计）</div>
+    <div class="log-body" id="logBody"></div>
+  </aside>
+</div>
+
+<script>
+'use strict';
+/* ═══════════════════════════════════════════════════════════════════
+   演示数据：本体模型（与 ontology/ontology.yaml 一致的精简版）
+   ═══════════════════════════════════════════════════════════════════ */
+const MODEL_LINES = [
+  ['meta:', 0], ['  name: sales-fulfillment      # 域：销售履约', 0],
+  ['  version: 0.1.0      compatibility: additive-only', 0],
+  ['roles:', 0],
+  ['  - { name: order-viewer,    permissions: [read:sales, read:production] }', 0],
+  ['  - { name: order-planner,   permissions: [.., write:sales:reschedule] }', 0],
+  ['  - { name: order-approver,  permissions: [approve:sales:reschedule] }', 0],
+  ['objectTypes:', 1],
+  ['  - name: SalesOrder        # 销售订单（源自 ERP）', 1],
+  ['    source: ontology_view_sales_order', 1],
+  ['    identity: orderNo       # 稳定全局键', 1],
+  ['    properties: orderNo / customerId / amount / status / deliveryDate', 1],
+  ['    links: [ toWorkOrders -> WorkOrder (1:N) ]', 1],
+  ['    permission.read: read:sales   # 对象级行级权限', 1],
+  ['  - name: WorkOrder         # 生产工单（源自 MES）', 1],
+  ['    source: ontology_view_work_order', 1],
+  ['    identity: woNo', 1],
+  ['    properties: woNo / salesOrderNo / lineId / qty / dueDate / status', 1],
+  ['    permission.read: read:production', 1],
+  ['functions:', 2],
+  ['  - name: order_overview    # 跨系统复合查询', 2],
+  ['    params: { customerId: string, status?: string }', 2],
+  ['    returns: [SalesOrder]   permission: read:sales   maxRows: 100', 2],
+  ['    impl.sql: 左连 ERP 订单 × MES 工单（行级权限由视图注入）', 2],
+  ['  - name: production_line_status', 2],
+  ['    params: { lineId: string }   permission: read:production', 2],
+  ['    impl.api: {{MES_BASE}}/lines/{lineId}/status  # 经数据网关', 2],
+  ['actions:', 3],
+  ['  - name: reschedule_order  # 调整承诺交期（写操作·受控）', 3],
+  ['    target: SalesOrder   permission: write:sales:reschedule', 3],
+  ['    approval: { required: true, level: L2 }   # L2 部门主管审批', 3],
+  ['    validations: status in [pending, confirmed]; newDueDate > today()', 3],
+  ['    execution: { mode: change-request, routing: { targetSystem: ERP, queue: order-delivery-change } }', 3],
+  ['    compensation: revert_order_delivery_date   # Saga 补偿', 3],
+  ['    audit.recordBeforeAfter: true', 3],
+];
+
+/* ═══════════════════════════════════════════════════════════════════
+   演示剧本：7 步
+   ═══════════════════════════════════════════════════════════════════ */
+const STEPS = [
+  { t: '元数据盘点',  d: 'Step 0：用元数据平台盘点目标域（表 / 字段 / 关键血缘），产出建模输入清单' },
+  { t: '本体建模',    d: 'Step 1：中间相遇建模——对象 / 链接 / 函数 / 动作，模型代码化进 Git' },
+  { t: '语义校验',    d: 'Step 2：CI 校验器执行规则（引用完整性 / 安全治理 / 命名规范）' },
+  { t: '工具派生',    d: 'Step 3：模型 → MCP 网关自动派生工具，注册进 ctx.tools（零手写代码）' },
+  { t: 'Agent 查询',  d: 'Step 4~5：Agent 调用只读函数，函数执行器鉴权 → SQL（行级权限注入）→ 返回' },
+  { t: '写操作审批',  d: 'Step 6：Agent 触发 Action，五段管线：鉴权→校验→L2 审批→执行→审计' },
+  { t: '审计闭环',    d: 'Step 7：审计双写（会话事件 + 本体 Action 日志），决策链完整可追溯' },
+];
+
+/* 演示数据：模拟 ERP / MES 数据 */
+const DB = {
+  orders: [
+    { orderNo: 'ORD-1001', customerId: 'C1001', customerName: '华东精密制造', amount: 128000, status: 'confirmed', deliveryDate: '2026-04-18' },
+    { orderNo: 'ORD-1002', customerId: 'C1001', customerName: '华东精密制造', amount: 56000,  status: 'pending',   deliveryDate: '2026-05-02' },
+  ],
+  workOrders: [
+    { woNo: 'WO-2211', salesOrderNo: 'ORD-1001', lineId: 'L3', qty: 500,  dueDate: '2026-04-12', status: 'running' },
+    { woNo: 'WO-2212', salesOrderNo: 'ORD-1001', lineId: 'L3', qty: 300,  dueDate: '2026-04-15', status: 'running' },
+    { woNo: 'WO-2230', salesOrderNo: 'ORD-1002', lineId: 'L5', qty: 200,  dueDate: '2026-04-25', status: 'planned' },
+  ],
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   状态机与播放控制
+   ═══════════════════════════════════════════════════════════════════ */
+let step = -1;            // 当前步骤索引（-1 = 初始）
+let playing = false;      // 自动播放中
+let gen = 0;              // 世代 token：用于取消进行中的异步步骤
+let run = false;          // 是否已开始（控制日志初始行）
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function log(lvl, msg) {
+  const el = document.createElement('div');
+  el.className = 'log-line ' + lvl;
+  const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '.' + String(Date.now() % 1000).padStart(3, '0');
+  el.innerHTML = `<span class="ts">${ts}</span> <span class="lvl">${lvl}</span><span class="msg">${msg}</span>`;
+  $('logBody').appendChild(el);
+  $('logBody').scrollTop = $('logBody').scrollHeight;
+}
+
+function sceneAdd(el) { $('scene').appendChild(el); $('scene').scrollTop = $('scene').scrollHeight; }
+
+function msgBox(kind, who, text, cursor = false) {
+  const m = document.createElement('div');
+  m.className = 'msg ' + kind;
+  m.innerHTML = `<div class="who">${who}</div><span class="txt">${text}${cursor ? '<span class="cursor"></span>' : ''}</span>`;
+  sceneAdd(m);
+  return m;
+}
+
+async function typeText(el, text, ms = 16) {
+  const span = el.querySelector('.txt');
+  const cursorEl = span.querySelector('.cursor');
+  const full = text;
+  span.textContent = '';
+  for (let i = 0; i <= full.length; i++) {
+    if (genChanged()) return;
+    span.textContent = full.slice(0, i);
+    if (cursorEl) span.appendChild(cursorEl);
+    await sleep(ms);
+  }
+}
+
+function toolCard(name, badge, badgeCls) {
+  const c = document.createElement('div');
+  c.className = 'toolcard';
+  c.innerHTML = `<div class="tc-head"><span class="tc-name">${name}</span><span class="badge ${badgeCls}">${badge}</span></div>`;
+  sceneAdd(c);
+  return c;
+}
+function setBadge(card, badge, cls) {
+  const b = card.querySelector('.badge');
+  b.textContent = badge; b.className = 'badge ' + cls;
+}
+function cardAppend(card, section, html) {
+  const s = document.createElement('div');
+  s.className = 'tc-sec';
+  s.innerHTML = `<b>${section}</b> ${html}`;
+  card.appendChild(s);
+  card.scrollIntoView({ block: 'nearest' });
+}
+
+function genChanged() { return gen !== curGen(); }
+let curGen = () => gen;
+
+/* 步骤执行体：每步是 async 函数，返回后进入下一步 */
+async function runStep(i) {
+  const g = ++gen;             // 新世代：取消旧步骤的残余异步
+  const chip = document.querySelectorAll('.step-chip')[i];
+  chip.classList.add('active');
+  const stepInfo = STEPS[i];
+
+  // 步骤头
+  const head = document.createElement('div');
+  head.className = 'step-head';
+  head.innerHTML = `<span class="tag">STEP ${i}</span><span class="ttl">${stepInfo.t}</span><span class="dsc">${stepInfo.d}</span>`;
+  sceneAdd(head);
+
+  if (g !== gen) return;
+
+  try {
+    switch (i) {
+      /* ── Step 0 元数据盘点 ── */
+      case 0: {
+        const n = document.createElement('div');
+        n.className = 'note';
+        n.innerHTML = `<b>盘点输出（建模输入清单）：</b>ERP.orders（20 列）· ERP.customers · MES.work_orders（15 列）· 血缘：orders.customer_id → customers.id；work_orders.sales_order_no → orders.order_no`;
+        sceneAdd(n);
+        log('INFO', '元数据平台导出目标域 schema 与血缘（sales-fulfillment 域）');
+        await sleep(1500);
+        break;
+      }
+      /* ── Step 1 本体建模 ── */
+      case 1: {
+        const n = document.createElement('div');
+        n.className = 'note';
+        n.innerHTML = `<b>建模结果：</b>2 对象类型（SalesOrder / WorkOrder）+ 1 链接 + 2 只读函数 + 1 写动作（reschedule_order）。<br>模型代码化进 Git，等待 CI 校验。`;
+        sceneAdd(n);
+        log('INFO', '提交本体模型变更集 v0.0.9 → v0.1.0（sales-fulfillment）');
+        await sleep(1500);
+        break;
+      }
+      /* ── Step 2 语义校验 ── */
+      case 2: {
+        const checks = [
+          ['V-020', '链接引用完整性', 'OK', 'OK'],
+          ['V-021', '权限点引用存在（read:sales / write:sales:reschedule …）', 'OK', 'OK'],
+          ['V-030', '动作 compensation 必填', 'OK', 'OK'],
+          ['V-032', '函数 maxRows > 0（防全表扫描）', 'OK', 'OK'],
+          ['V-037', '敏感字段脱敏声明（amount 已声明 masking）', 'OK', 'OK'],
+          ['V-015', '派生工具名唯一性（query_* / action_*）', 'OK', 'OK'],
+          ['V-041', '向后兼容 diff（vs 上一发布版本）', 'OK', 'OK'],
+        ];
+        for (const [code, rule, lvl, res] of checks) {
+          if (g !== gen) return;
+          const n = document.createElement('div');
+          n.className = 'note';
+          n.style.borderColor = 'var(--ok)';
+          n.style.color = 'var(--ok)';
+          n.innerHTML = `<b>[${code}]</b> ${rule} — ${res}`;
+          sceneAdd(n);
+          log(res === 'OK' ? 'OK' : lvl, `校验器: ${code} ${rule}`);
+          await sleep(420);
+        }
+        log('OK', '校验通过：ERROR 0 / WARN 0 —— 变更集允许发布');
+        break;
+      }
+      /* ── Step 3 工具派生 ── */
+      case 3: {
+        const tools = [
+          { n: 'mcp__ontology__query_order_overview',      desc: '查询订单全链路（订单+工单+进度）', p: 'read:sales' },
+          { n: 'mcp__ontology__query_production_line_status', desc: '产线负荷', p: 'read:production' },
+          { n: 'mcp__ontology__action_reschedule_order',   desc: '调整承诺交期（发起变更请求，L2 审批，ERP 侧执行）', p: 'write:sales:reschedule' },
+        ];
+        for (const t of tools) {
+          if (g !== gen) return;
+          const c = toolCard(t.n, '已注册', 'ok');
+          cardAppend(c, 'schema', '由模型自动生成（zod）');
+          cardAppend(c, '权限点', `<span style="color:var(--warn)">${t.p}</span>`);
+          cardAppend(c, 'desc', t.desc);
+          log('OK', `ctx.tools.register(${t.n}) — schema 由模型派生，平台代码零改动`);
+          await sleep(800);
+        }
+        const n = document.createElement('div');
+        n.className = 'note';
+        n.innerHTML = `<b>Apollo 式发布：</b>变更集 → 灰度租户 → 全量；MCP 服务器热同步（dsh-mcp-client 重连），已有会话工具 schema 保持稳定。`;
+        sceneAdd(n);
+        break;
+      }
+      /* ── Step 4~5 Agent 查询 ── */
+      case 4: {
+        await sleep(300);
+        const u = msgBox('user', '用户 · 华东精密制造 生产计划员', '帮我查一下客户 C1001 的订单全链路状态，看 ORD-1001 是否来得及在 4/18 交付，如果紧张就调整交期。');
+        await typeText(u, u.querySelector('.txt').textContent, 8);
+        const a = msgBox('agent', 'Agent · 供应链分析（preset: standard / 工具面: 本体 query_* + action_*）', '', true);
+        await typeText(a, '收到。我先调用本体只读函数查询订单全链路，评估交付风险后再决定是否发起调整。', 14);
+        await sleep(600);
+
+        // 工具调用 1：query_order_overview
+        const c1 = toolCard('mcp__ontology__query_order_overview', '运行中', 'running');
+        cardAppend(c1, 'arguments', JSON.stringify({ customerId: 'C1001' }));
+        log('INFO', 'tools/call: mcp__ontology__query_order_overview { customerId: "C1001" }');
+        await sleep(700);
+        const fn1 = document.createElement('div');
+        fn1.className = 'note';
+        fn1.innerHTML = `<b>函数执行器</b> ① 权限判定：order-viewer 角色含 read:sales ✓ &nbsp; ② SQL 执行（行级权限注入：tenant=default, roleScope）&nbsp; ③ 返回 ≤ maxRows(100)`;
+        sceneAdd(fn1);
+        await sleep(900);
+        const rows = DB.orders.filter(o => o.customerId === 'C1001').map(o => ({
+          ...o, workOrders: DB.workOrders.filter(w => w.salesOrderNo === o.orderNo),
+        }));
+        setBadge(c1, '完成', 'ok');
+        cardAppend(c1, 'result', JSON.stringify(rows, null, 1).replace(/\n/g, ' '));
+        log('OK', 'query_order_overview → 2 条订单 + 3 条工单（跨 ERP×MES 关联）');
+        log('AUDIT', 'data-access: userId=planner.chen, agent=supply-chain, tool=query_order_overview, rows=2');
+
+        const a2 = msgBox('agent', 'Agent', '', true);
+        await typeText(a2, 'ORD-1001 的两张工单（WO-2211/WO-2212）计划 4/12、4/15 完成，当前都在生产中（running），**预计 4/15 可完工，赶得上 4/18 交付，但缓冲只有 3 天**，存在延误风险。建议把交期顺延至 4/22 以留出安全余量。', 12);
+        break;
+      }
+      /* ── Step 6 写操作审批 ── */
+      case 5: {
+        const a = msgBox('agent', 'Agent', '', true);
+        await typeText(a, 'ORD-1001 已确认（confirmed），符合调整条件。我现在发起变更请求：交期 4/18 → 4/22，附调整原因（平台 L2 审批 + ERP 侧确认执行）。', 13);
+        await sleep(500);
+
+        const c2 = toolCard('mcp__ontology__action_reschedule_order', '管线执行中', 'running');
+        cardAppend(c2, 'arguments', JSON.stringify({ orderNo: 'ORD-1001', newDueDate: '2026-04-22', reason: '工单缓冲不足 3 天，风险偏高，顺延至 4/22 留出安全余量' }));
+        log('INFO', 'tools/call: mcp__ontology__action_reschedule_order { orderNo: "ORD-1001", ... }');
+
+        // ① 鉴权
+        await sleep(600);
+        const s1 = document.createElement('div');
+        s1.className = 'note';
+        s1.innerHTML = `<b>① 鉴权（三层叠加）</b> Action 权限 write:sales:reschedule ✓ ∧ 对象级权限（ORD-1001 行可写）✓ → <span style="color:var(--ok)">通过</span>`;
+        sceneAdd(s1);
+        log('OK', 'action/reschedule_order: 鉴权通过（角色 order-planner ∧ 对象级权限）');
+        await sleep(700);
+
+        // ② 校验
+        const s2 = document.createElement('div');
+        s2.className = 'note';
+        s2.innerHTML = `<b>② 业务校验</b> status=confirmed ∈ [pending, confirmed] ✓ · newDueDate(4/22) &gt; today ✓ · ≤ 90 天 ✓ · 幂等键 ORD-1001:2026-04-22 未命中 → <span style="color:var(--ok)">通过</span>`;
+        sceneAdd(s2);
+        log('OK', 'action/reschedule_order: validations 4/4 通过，幂等键未命中');
+        await sleep(700);
+
+        // ③ 审批 L2
+        setBadge(c2, '等待审批', 'approval');
+        log('APPROVAL', 'approval/asked: action=reschedule_order, level=L2, reason=工单缓冲不足...');
+        const ab = document.createElement('div');
+        ab.className = 'approval-box';
+        ab.innerHTML = `
+          <div class="ap-title">⛔ L2 审批 · 调整承诺交期</div>
+          <div class="ap-row"><span>申请人</span><b>Agent · supply-chain（代 planner.chen）</b></div>
+          <div class="ap-row"><span>单据</span><b>ORD-1001 → 2026-04-22</b></div>
+          <div class="ap-row"><span>原因</span><b>工单缓冲不足 3 天，交付风险偏高</b></div>
+          <div class="ap-row"><span>审批人</span><b>李经理 · 销售履约部（order-approver）</b></div>
+          <div class="ap-actions">
+            <button class="allow" data-d="allow">✔ 同意</button>
+            <button data-d="reject">✖ 驳回</button>
+          </div>`;
+        sceneAdd(ab);
+        const decision = await new Promise((res) => {
+          const h = (e) => { res(e.target.dataset.d); ab.querySelectorAll('button').forEach(b => b.removeEventListener('click', h)); };
+          ab.querySelectorAll('button').forEach(b => b.addEventListener('click', h));
+          // 超时模拟"李经理正在处理"（8 秒未操作视为同意，保证自动播放可走完）
+          setTimeout(() => { res('allow'); }, 8000);
+        });
+        if (g !== gen) return;
+        ab.remove();
+        if (decision === 'allow') {
+          log('APPROVAL', 'approval/decided: allowed-once, approver=李经理(li.manager)');
+          const s3 = document.createElement('div');
+          s3.className = 'note';
+          s3.style.borderColor = 'var(--approval)';
+          s3.innerHTML = `<b>③ 审批结果</b> <span style="color:var(--approval)">allowed-once（一次性授权）</span> · 审批人：李经理 · 审计事件已落库`;
+          sceneAdd(s3);
+        } else {
+          log('APPROVAL', 'approval/decided: rejected, approver=李经理(li.manager)');
+          const s3 = document.createElement('div');
+          s3.className = 'note';
+          s3.style.borderColor = 'var(--err)';
+          s3.innerHTML = `<b>③ 审批结果</b> <span style="color:var(--err)">rejected</span> · 动作未执行，Agent 收到拒绝并停止重试`;
+          sceneAdd(s3);
+          setBadge(c2, '已驳回', 'fail');
+          await sleep(1200);
+          break;
+        }
+        await sleep(600);
+
+        // ④ 执行
+        const s4 = document.createElement('div');
+        s4.className = 'note';
+        s4.innerHTML = `<b>④ 执行（归源系统 · 变更请求式）</b> 生成变更请求 request#CR-2026-0418 → 路由到 <span style="color:var(--approval)">ERP 人工队列 order-delivery-change</span> → 李经理在系统内确认执行 → 回执: <span style="color:var(--ok)">executed</span> · deliveryDate: 2026-04-18 → 2026-04-22`;
+        sceneAdd(s4);
+        setBadge(c2, '已执行', 'ok');
+        log('OK', 'action/reschedule_order: 变更请求 CR-2026-0418 已生成并路由至 ERP 队列，回执 executed（deliveryDate 2026-04-18 → 2026-04-22）');
+        await sleep(700);
+
+        // ⑤ 审计
+        cardAppend(c2, 'audit', 'recordBeforeAfter=true → before/after 快照已落库');
+        log('AUDIT', 'action/requested → executed: { action: reschedule_order, requestId: CR-2026-0418, orderNo: ORD-1001, before: 2026-04-18, after: 2026-04-22, actor: Agent(supply-chain) via planner.chen, approver: li.manager (平台 L2), executor: ERP 系统内确认 }');
+        const a3 = msgBox('agent', 'Agent', '', true);
+        await typeText(a3, '✅ 已完成：ORD-1001 交期调整为 2026-04-22，经李经理 L2 审批通过，变更已透传 ERP 并留痕审计。WO-2211/2212 生产计划无需调整，缓冲恢复至 7 天。', 12);
+        break;
+      }
+      /* ── Step 7 审计闭环 ── */
+      case 6: {
+        const n = document.createElement('div');
+        n.className = 'note';
+        n.innerHTML = `<b>审计双写闭环：</b><br>① DSH 会话事件（session log）：tools/call、approval/asked、approval/decided、action/requested<br>② 本体 Action 日志（网关 → SIEM）：谁（用户/Agent）、发起什么变更请求（requestId）、改了什么（before/after）、谁批准（平台 L2）、谁执行（ERP 系统内确认）、为何（reason）<br><br><b>决策链完整可追溯</b> —— "ORD-1001 为什么从 4/18 改到 4/22"：<br>Agent 分析（工单缓冲 3 天风险）→ 发起变更请求 → 李经理平台审批 → ERP 系统内确认执行 → 双写审计。`;
+        sceneAdd(n);
+        log('INFO', '演示结束：7 步闭环（盘点 → 建模 → 校验 → 派生 → 查询 → 审批写 → 审计）');
+        await sleep(1200);
+        break;
+      }
+    }
+  } catch (e) {
+    log('ERROR', '步骤异常: ' + e.message);
+  }
+
+  chip.classList.remove('active');
+  chip.classList.add('done');
+  if (g !== gen) return;
+  if (playing && i < STEPS.length - 1) { scheduleNext(); }
+  else if (i === STEPS.length - 1) { playing = false; updatePlayBtn(); }
+}
+
+let nextTimer = null;
+function scheduleNext() {
+  nextTimer = setTimeout(() => { if (playing) { step++; runStep(step); } }, 400);
+}
+
+/* ── 控制 ── */
+function updatePlayBtn() {
+  $('btnPlay').textContent = playing ? '⏸ 暂停' : '▶ 自动播放';
+  $('statusPill').textContent = playing ? '播放中' : (step >= 0 ? '已暂停' : '就绪');
+  $('statusPill').className = 'status-pill' + (playing ? ' playing' : '');
+}
+function resetAll() {
+  gen++; playing = false; step = -1; clearTimeout(nextTimer);
+  $('scene').innerHTML = ''; $('logBody').innerHTML = '';
+  document.querySelectorAll('.step-chip').forEach((c, i) => { c.className = 'step-chip'; });
+  updatePlayBtn();
+  if (!run) { run = true; log('INFO', 'DSH × Ontology 演示启动：profile=web, 本体网关=ontology(mcp), preset=standard'); }
+  else log('INFO', '演示已重置');
+}
+$('btnReset').onclick = resetAll;
+$('btnPlay').onclick = () => {
+  playing = !playing; updatePlayBtn();
+  if (playing && step < STEPS.length - 1) {
+    if (step < 0) { step = 0; runStep(0); }
+    else if (!nextTimer) scheduleNext();
+  }
+};
+$('btnNext').onclick = () => {
+  playing = false; updatePlayBtn(); gen++;
+  if (step < STEPS.length - 1) { step++; runStep(step); }
+};
+$('btnPrev').onclick = async () => {
+  playing = false; updatePlayBtn(); gen++;
+  if (step > 0) {
+    // 重放上一步之前的内容：清空舞台，串行重放 0..target（避免并发步骤互相取消）
+    const target = step - 1;
+    $('scene').innerHTML = '';
+    document.querySelectorAll('.step-chip').forEach((c) => { c.className = 'step-chip'; });
+    step = -1;
+    for (let i = 0; i <= target; i++) { step = i; await runStep(i); }
+  }
+};
+$('btnPrev').title = '回到上一步（重放该步之前全部内容）';
+
+/* ── 步骤条渲染 ── */
+(function init() {
+  const bar = $('stepsBar');
+  STEPS.forEach((s, i) => {
+    const c = document.createElement('div');
+    c.className = 'step-chip';
+    c.innerHTML = `<span class="n">${i}</span>${s.t}`;
+    c.onclick = () => { playing = false; updatePlayBtn(); gen++; step = i; runStep(i); };
+    bar.appendChild(c);
+  });
+  // 模型代码渲染（行号 + 步骤分组高亮由 runStep 切换，这里只做静态着色）
+  const code = $('modelCode');
+  let out = '';
+  MODEL_LINES.forEach(([line, group], i) => {
+    const ln = String(i + 1).padStart(2, ' ');
+    const colored = line
+      .replace(/(#[^\n]*)/g, '<span class="c">$1</span>')
+      .replace(/([a-zA-Z_][\w]*:)/g, '<span class="k">$1</span>')
+      .replace(/'([^']*)'/g, '<span class="s">\'$1\'</span>');
+    out += `<span class="ln">${ln}</span> ${colored}\n`;
+  });
+  code.innerHTML = out;
+  log('INFO', '本体网关已连接：ontology (mcp/stdio) · 工具命名空间 mcp__ontology__*');
+  log('INFO', '提示：点击 ▶ 自动播放，或逐条 ⏭；审批步骤可手动同意/驳回');
+})();
+</script>
+</body>
+</html>

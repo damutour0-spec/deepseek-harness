@@ -5,3 +5,5 @@
         toolAllow: []
         toolDeny: []
         guardWrites: true
+        mcpGateway:
+          enforce: true

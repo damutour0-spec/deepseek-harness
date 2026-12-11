@@ -1,0 +1,38 @@
+# TC-GW-02 出站代理强制点 · 本机冒烟证据
+# 时间：2026-11-13 17:49（UTC+8），机器：开发机 DESKTOP-FM5A8SQ（Windows）
+# 证据等级：E1（不是 E2）。真实公网 DNS + 真实出站 + 真实 curl.exe；
+#   治理面网关为 registerGateway 进程内实例，authz_log 为内存假实现（未落 Postgres）；
+#   代理身份为测试 Bearer token 映射的服务身份 flt / 租户 smoke-tenant；无真实节点、无宿主防火墙。
+# 组件：deploy/egress-proxy/gw-egress-proxy.mjs（未注入 dial，直接连接 pinnedIp）
+# 策略：egress.default=deny，allow=[www.baidu.com, localtest.me]
+# 备注：本网络 example.com DNS 解析失败（ENOTFOUND，11 s），首轮以 example.com 为白名单时代理 2 s 超时 → 503 GW_EGRESS_GATEWAY_UNAVAILABLE（fail-closed 行为符合预期），改用 www.baidu.com 重跑。
+# 用例与结果：
+#   1 HTTP 白名单 www.baidu.com            → 200（经 pinnedIp 240e:ff:e020:99b:0:ff:b099:cff1）
+#   2 HTTPS CONNECT 白名单 www.baidu.com   → CONNECT 200，TLS 200（SNI 保留原域名）
+#   3 HTTP 未授权 www.qq.com               → 403 EGRESS_DOMAIN_DENIED
+#   4 HTTPS CONNECT 未授权 www.qq.com      → CONNECT 403
+#   5 白名单域名解析到回环 localtest.me    → 403 EGRESS_DNS_PRIVATE_IP_DENIED（resolvedIps ::1,127.0.0.1）
+#   6 CONNECT 非 443（www.baidu.com:8443）  → 403 GW_EGRESS_PORT_DENIED（未调用网关）
+# ---- 原始输出 ----
+START PROXY_PORT=56675
+--- 1 allowed http www.baidu.com
+
+HTTP/1.1 200 OK
+code=200
+--- 2 allowed https www.baidu.com (CONNECT, TLS SNI kept)
+connect=200 code=200 remote=127.0.0.1
+--- 3 denied domain http www.qq.com
+HTTP/1.1 403 Forbidden
+x-eaagp-egress: EGRESS_DOMAIN_DENIED
+code=403
+--- 4 denied https www.qq.com
+connect=403 code=000
+--- 5 allowlisted public name resolving to loopback (localtest.me)
+HTTP/1.1 403 Forbidden
+x-eaagp-egress: EGRESS_DNS_PRIVATE_IP_DENIED
+code=403
+--- 6 port denied https www.baidu.com:8443
+connect=403 code=000
+EVENTS=[{"kind":"http","host":"www.baidu.com","port":80,"allowed":true,"code":"EGRESS_ALLOWED","pinnedIp":"240e:ff:e020:99b:0:ff:b099:cff1","requestId":"req-1"},{"kind":"connect","host":"www.baidu.com","port":443,"allowed":true,"code":"EGRESS_ALLOWED","pinnedIp":"240e:ff:e020:99b:0:ff:b099:cff1","requestId":"req-2"},{"kind":"http","host":"www.qq.com","port":80,"allowed":false,"code":"EGRESS_DOMAIN_DENIED","pinnedIp":null,"requestId":"req-3"},{"kind":"connect","host":"www.qq.com","port":443,"allowed":false,"code":"EGRESS_DOMAIN_DENIED","pinnedIp":null,"requestId":"req-4"},{"kind":"http","host":"localtest.me","port":80,"allowed":false,"code":"EGRESS_DNS_PRIVATE_IP_DENIED","pinnedIp":null,"requestId":"req-5"},{"kind":"connect","host":"www.baidu.com","port":8443,"allowed":false,"code":"GW_EGRESS_PORT_DENIED"}]
+AUDITS=[{"actor":"flt","resource":"egress:www.baidu.com","action":"gateway.egress","allowed":true,"data":{"requestId":"req-1","reason":"EGRESS_DOMAIN_ALLOWED","dataScope":"{\"claimedTenantId\":null,\"claimedSessionId\":null,\"sessionVerified\":false,\"tenantId\":\"smoke-tenant\",\"tenantSource\":\"identity\",\"resolvedIps\":[\"240e:ff:e020:99b:0:ff:b099:cff1\",\"240e:ff:e020:98c:0:ff:b061:c306\",\"183.2.172.177\"],\"pinnedIp\":\"240e:ff:e020:99b:0:ff:b099:cff1\",\"blockedIp\":null}"}},{"actor":"flt","resource":"egress:www.baidu.com","action":"gateway.egress","allowed":true,"data":{"requestId":"req-2","reason":"EGRESS_DOMAIN_ALLOWED","dataScope":"{\"claimedTenantId\":null,\"claimedSessionId\":null,\"sessionVerified\":false,\"tenantId\":\"smoke-tenant\",\"tenantSource\":\"identity\",\"resolvedIps\":[\"240e:ff:e020:99b:0:ff:b099:cff1\",\"240e:ff:e020:98c:0:ff:b061:c306\",\"183.2.172.177\"],\"pinnedIp\":\"240e:ff:e020:99b:0:ff:b099:cff1\",\"blockedIp\":null}"}},{"actor":"flt","resource":"egress:www.qq.com","action":"gateway.egress","allowed":false,"data":{"requestId":"req-3","reason":"EGRESS_DOMAIN_DENIED","dataScope":"{\"claimedTenantId\":null,\"claimedSessionId\":null,\"sessionVerified\":false,\"tenantId\":\"smoke-tenant\",\"tenantSource\":\"identity\",\"resolvedIps\":[],\"pinnedIp\":null,\"blockedIp\":null}"}},{"actor":"flt","resource":"egress:www.qq.com","action":"gateway.egress","allowed":false,"data":{"requestId":"req-4","reason":"EGRESS_DOMAIN_DENIED","dataScope":"{\"claimedTenantId\":null,\"claimedSessionId\":null,\"sessionVerified\":false,\"tenantId\":\"smoke-tenant\",\"tenantSource\":\"identity\",\"resolvedIps\":[],\"pinnedIp\":null,\"blockedIp\":null}"}},{"actor":"flt","resource":"egress:localtest.me","action":"gateway.egress","allowed":false,"data":{"requestId":"req-5","reason":"EGRESS_DNS_PRIVATE_IP_DENIED","dataScope":"{\"claimedTenantId\":null,\"claimedSessionId\":null,\"sessionVerified\":false,\"tenantId\":\"smoke-tenant\",\"tenantSource\":\"identity\",\"resolvedIps\":[\"::1\",\"127.0.0.1\"],\"pinnedIp\":null,\"blockedIp\":\"::1\"}"}}]
+EXIT 0

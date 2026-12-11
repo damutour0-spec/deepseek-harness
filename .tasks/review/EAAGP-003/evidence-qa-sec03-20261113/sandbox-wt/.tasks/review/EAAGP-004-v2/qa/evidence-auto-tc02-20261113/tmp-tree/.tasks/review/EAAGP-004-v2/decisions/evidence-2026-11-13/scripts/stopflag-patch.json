@@ -1,0 +1,33 @@
+[
+  {
+    "insert": [
+      {
+        "id": "agent-preset-registry",
+        "name": "@deepseek-ai/dsh-agent-preset-registry",
+        "config": { "default": "role.exp-stopflag" }
+      },
+      {
+        "id": "preset-role-exp-stopflag",
+        "name": "@deepseek-ai/dsh-agent-preset",
+        "config": {
+          "id": "role.exp-stopflag",
+          "name": "role.exp-stopflag",
+          "order": 100,
+          "plugins": [
+            {
+              "id": "exp-stopflag",
+              "name": "file:///E:/work/deepseek%20harness/.tmp/exp-d1-20261113/stopflag-plugin/index.js",
+              "config": { "presetId": "role.exp-stopflag" }
+            }
+          ],
+          "description": "experiment: SP1 stop flag guard"
+        }
+      },
+      {
+        "id": "sdk-preset-binding",
+        "name": "file:///E:/work/deepseek%20harness/bundles/sdk-preset-binding/index.js",
+        "config": { "presetId": "role.exp-stopflag" }
+      }
+    ]
+  }
+]

@@ -36,7 +36,11 @@ async function waitForHealthz(child, timeoutMs = 45000) {
 function runScript(path) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path], {
-      env: { ...process.env, BASE_URL },
+      env: {
+        ...process.env,
+        BASE_URL,
+        DATABASE_URL: `postgres://${DB_USER}:${DB_PASS}@127.0.0.1:${PG_PORT}/${DB}`,
+      },
       stdio: 'inherit',
     });
     child.on('error', reject);

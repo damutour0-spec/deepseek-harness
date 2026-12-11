@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eaagp.local/design/EAAGP-001/data-contracts.schema.json",
+  "title": "EAAGP-001 proposed design data contracts",
+  "$comment": "跨域权威：EAAGP-003 的 $defs.auditEvent / $defs.principal / $defs.decision 是唯一机读权威。本文件中同名字段集是 001 侧逐字段镜像，不得新增 AST-only 字段；5 字段 principalSummary / decisionSummary 只是展示与审计摘要投影，不能作为发给 003 的 Principal/Decision 请求。投影与字段映射见 adr-contract-drafts.md 的 P2-1 节。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "assetVersion",
+    "principal",
+    "decision",
+    "shareGrant",
+    "variant",
+    "candidate",
+    "impactAnalysis",
+    "dependencyClosure",
+    "assetAuditEvent"
+  ],
+  "properties": {
+    "assetVersion": {"$ref": "#/$defs/assetVersion"},
+    "principal": {"$ref": "#/$defs/principal"},
+    "decision": {"$ref": "#/$defs/decision"},
+    "shareGrant": {"$ref": "#/$defs/shareGrant"},
+    "variant": {"$ref": "#/$defs/variant"},
+    "candidate": {"$ref": "#/$defs/candidate"},
+    "impactAnalysis": {"$ref": "#/$defs/impactAnalysis"},
+    "dependencyClosure": {"$ref": "#/$defs/dependencyClosure"},
+    "assetAuditEvent": {"$ref": "#/$defs/assetAuditEvent"}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "principal": {
+      "$comment": "与 EAAGP-003 data-contracts.schema.json $defs.principal 逐字段一致（12 必填）；003 是唯一权威。001 不在此定义第二套 Principal 语义。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "kind", "subjectId", "tenantIds", "selectedTenantId", "roles", "attributes", "statusVersion", "membershipVersion", "roleVersion", "authn", "runtimeBinding"],
+      "properties": {
+        "schemaVersion": {"enum": ["principal-v1", "principal-v2"]},
+        "kind": {"enum": ["human", "node", "service", "runtime", "org-position", "dsh-resource"]},
+        "subjectId": {"type": "string", "minLength": 1},
+        "tenantIds": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "selectedTenantId": {"type": ["string", "null"]},
+        "roles": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "attributes": {"type": "object"},
+        "statusVersion": {"type": "integer", "minimum": 1},
+        "membershipVersion": {"type": "integer", "minimum": 0},
+        "roleVersion": {"type": "integer", "minimum": 0},
+        "authn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "strength", "credentialId", "authenticatedAt"],
+          "properties": {
+            "method": {"enum": ["sso", "mtls", "service-credential", "runtime-attestation", "dsh-resource-attestation"]},
+            "strength": {"enum": ["NORMAL", "STRONG"]},
+            "credentialId": {"type": "string"},
+            "authenticatedAt": {"type": "string", "format": "date-time"}
+          }
+        },
+        "runtimeBinding": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["taskRunId", "assignmentId", "artifactId", "contentDigest"],
+          "properties": {
+            "taskRunId": {"type": "string"},
+            "assignmentId": {"type": "string"},
+            "artifactId": {"type": "string"},
+            "contentDigest": {"$ref": "#/$defs/hash"}
+          }
+        },
+        "subjectRef": {"type": "string", "minLength": 1},
+        "orgPositionIds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "resourceDigest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "principalSummary": {
+      "$comment": "5 字段展示/摘要投影（role-closure-contract.json 的 principalSchema 同形）。不是 003 Principal 请求对象，不得作为授权输入；权威对象见 $defs.principal。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "kind", "subjectId", "tenantIds", "selectedTenantId"],
+      "properties": {
+        "schemaVersion": {"const": "principal-v1"},
+        "kind": {"enum": ["human", "node", "service", "runtime", "org-position", "dsh-resource"]},
+        "subjectId": {"type": "string", "minLength": 1},
+        "tenantIds": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "selectedTenantId": {"type": ["string", "null"]}
+      }
+    },
+    "decision": {
+      "$comment": "与 EAAGP-003 data-contracts.schema.json $defs.decision 逐字段一致（12 必填）；003 是唯一权威，001 不保存并行审批/授权 Decision。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "effect", "reasonCode", "decisionId", "policyVersion", "policyDigest", "evaluatedAt", "resourceDigest", "requestHash", "cacheKey", "cacheExpiresAt", "obligations"],
+      "properties": {
+        "schemaVersion": {"enum": ["decision-v1", "decision-v2"]},
+        "effect": {"enum": ["PERMIT", "DENY"]},
+        "reasonCode": {"type": "string"},
+        "decisionId": {"type": "string"},
+        "policyVersion": {"type": "string"},
+        "policyDigest": {"$ref": "#/$defs/hash"},
+        "evaluatedAt": {"type": "string", "format": "date-time"},
+        "resourceDigest": {"$ref": "#/$defs/hash"},
+        "requestHash": {"$ref": "#/$defs/hash"},
+        "cacheKey": {"type": ["string", "null"]},
+        "cacheExpiresAt": {"type": ["string", "null"], "format": "date-time"},
+        "obligations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["approvalRequired", "onlineRequired", "leaseRequired", "mfaRequired", "auditProfile", "redactionProfile"],
+          "properties": {
+            "approvalRequired": {"type": "boolean"},
+            "onlineRequired": {"type": "boolean"},
+            "leaseRequired": {"type": "boolean"},
+            "mfaRequired": {"type": "boolean"},
+            "auditProfile": {"enum": ["metadata", "sensitive", "export"]},
+            "redactionProfile": {"enum": ["none", "metadata-only", "policy-masked"]}
+          }
+        },
+        "decisionType": {"enum": ["authorize", "grant", "revoke", "subscribe", "approve", "terminate", "review", "dispatch"]},
+        "subjectKind": {"enum": ["human", "node", "service", "runtime", "org-position", "dsh-resource"]},
+        "subjectId": {"type": "string", "minLength": 1},
+        "action": {"type": "string", "pattern": "^(ast|rbr|sec|mkt|fleet|run|kcx|dsh)\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "reasonCodes": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      }
+    },
+    "decisionSummary": {
+      "$comment": "5 字段展示/审计摘要投影（effect/decisionId/reasonCode/policyVersion/policyDigest）。不是 003 Decision 请求对象；权威对象见 $defs.decision。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effect", "decisionId", "reasonCode", "policyVersion", "policyDigest"],
+      "properties": {
+        "effect": {"enum": ["PERMIT", "DENY"]},
+        "decisionId": {"type": "string"},
+        "reasonCode": {"type": "string"},
+        "policyVersion": {"type": "string"},
+        "policyDigest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "aclDecision": {
+      "$comment": "闭包逐跳授权决策的只读投影：versionId + action + effect/reasonCode/decisionId 五字段，与 role-closure-contract.json 的 aclDecisions 同形。它不是一份完整 SEC Decision，不得反向发送给 003 作为授权输入；policyVersion/policyDigest 等完整字段只在 003 $defs.decision 中，本投影不复制。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["versionId", "action", "effect", "reasonCode", "decisionId"],
+      "properties": {
+        "versionId": {"type": "string"},
+        "action": {"type": "string", "pattern": "^ast\\.[a-z0-9]+\\.[a-z0-9]+$"},
+        "effect": {"enum": ["PERMIT", "DENY"]},
+        "reasonCode": {"type": "string"},
+        "decisionId": {"type": "string"}
+      }
+    },
+    "assetVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","assetId","tenantId","version","revision","lifecycleStatus","contentDigest","frozenContent"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
+        "assetId": {"type": "string", "pattern": "^asset_"},
+        "tenantId": {"type": "string", "pattern": "^tenant_"},
+        "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+        "revision": {"type": "integer", "minimum": 1},
+        "canonicalKind": {"type": "string", "enum": ["skill","tool","ontology","knowledge","preset","agent","dataProduct","schema","context"]},
+        "lifecycleStatus": {"enum": ["ACTIVE","DEPRECATED"]},
+        "contentDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "deprecatedAt": {"type": ["string","null"], "format": "date-time"},
+        "replacedByVersionId": {"type": ["string","null"]},
+        "frozenContent": {"type": "object"}
+      }
+    },
+    "shareGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","versionId","ownerTenantId","granteeTenantId","actions","expiresAt","revokedAt"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^grant_"},
+        "versionId": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
+        "ownerTenantId": {"type": "string", "pattern": "^tenant_"},
+        "granteeTenantId": {"type": "string", "pattern": "^tenant_"},
+        "actions": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["ast.version.read","ast.content.read"]}
+        },
+        "expiresAt": {"type": "string", "format": "date-time"},
+        "revokedAt": {"type": ["string","null"], "format": "date-time"},
+        "revokedBy": {"type": ["string","null"]},
+        "revision": {"type": "integer", "minimum": 1}
+      }
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","assetId","parentVersionId","revision","parentDigest","overlay","mergeRules","materializerVersion"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^var_"},
+        "assetId": {"type": "string", "pattern": "^asset_"},
+        "parentVersionId": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
+        "kind": {"type": "string", "enum": ["skill","prompt"]},
+        "revision": {"type": "integer", "minimum": 1},
+        "parentDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "overlay": {"type": "object"},
+        "mergeRules": {"type": "object"},
+        "materializerVersion": {"type": "string"}
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","tenantId","sourceTaskRunId","sourceDigest","revision","status","gates"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^cand_"},
+        "tenantId": {"type": "string", "pattern": "^tenant_"},
+        "sourceTaskRunId": {"type": "string"},
+        "sourceDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "revision": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["COLLECTED","SANITIZATION_PENDING","GENERALIZATION_PENDING","REVIEW_PENDING","REGRESSION_PENDING","APPROVED","HANDED_OFF","REJECTED","BLOCKED","EXPIRED"]},
+        "gates": {
+          "type": "object",
+          "required": ["sanitized","generalized","reviewed","regressed","sourceAuthorized"],
+          "properties": {
+            "sanitized": {"type": "boolean"},
+            "generalized": {"type": "boolean"},
+            "reviewed": {"type": "boolean"},
+            "regressed": {"type": "boolean"},
+            "sourceAuthorized": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "impactAnalysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analysisId","rootVersionId","snapshotAt","dependencySnapshotDigest","partial","truncated","safeToProceed"],
+      "properties": {
+        "analysisId": {"type": "string", "pattern": "^impact_"},
+        "rootVersionId": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
+        "snapshotAt": {"type": "string", "format": "date-time"},
+        "dependencySnapshotDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "partial": {"type": "boolean"},
+        "truncated": {"type": "boolean"},
+        "safeToProceed": {"type": "boolean"},
+        "algorithmVersion": {"type": "string"}
+      }
+    },
+    "dependencyClosure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ownerVersionId","closureSnapshotId","closureSchemaVersion","resolvedAt","dependencyDigest","closureDigest","knowledgeSnapshots","compatibilityResults","aclDecisions","nodes","edges","algorithmVersion","partial","truncated"],
+      "properties": {
+        "ownerVersionId": {"type": "string", "pattern": "^asset_[A-Za-z0-9][A-Za-z0-9._-]*@\\d+\\.\\d+\\.\\d+$"},
+        "closureSnapshotId": {"type": "string", "pattern": "^dcs_"},
+        "closureSchemaVersion": {"type": "string", "const": "closure-v1"},
+        "resolvedAt": {"type": "string", "format": "date-time"},
+        "dependencyDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "closureDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "knowledgeSnapshots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["snapshotId","contentDigest","aclDigest"],
+            "additionalProperties": false,
+            "properties": {
+              "snapshotId": {"type": "string"},
+              "contentDigest": {"type": "string"},
+              "aclDigest": {"type": "string"}
+            }
+          }
+        },
+        "compatibilityResults": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["subjectVersionId","validationId","result","validatorVersion"],
+            "additionalProperties": false,
+            "properties": {
+              "subjectVersionId": {"type": "string"},
+              "validationId": {"type": "string"},
+              "result": {"enum": ["compatible","incompatible","unknown"]},
+              "validatorVersion": {"type": "string"}
+            }
+          }
+        },
+        "aclDecisions": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/aclDecision"}
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["versionId","contentDigest","canonicalKind","lifecycleStatus","ownerTenantId"],
+            "properties": {
+              "versionId": {"type": "string"},
+              "contentDigest": {"type": "string"},
+              "canonicalKind": {"type": "string"},
+              "lifecycleStatus": {"type": "string"},
+              "ownerTenantId": {"type": "string"}
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["sourceVersionId","targetVersionId","relationType"],
+            "properties": {
+              "sourceVersionId": {"type": "string"},
+              "targetVersionId": {"type": "string"},
+              "relationType": {"enum": ["hard","weak","derived"]}
+            }
+          }
+        },
+        "algorithmVersion": {"type": "string"},
+        "partial": {"type": "boolean"},
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "assetAuditEvent": {
+      "$comment": "EAAGP-003 $defs.auditEvent 的逐字段镜像（26 必填）。003 是唯一权威；001 不新增 principalKind/objectType/effect/metadataDigest 等并行字段，历史本地字段映射见 adr-contract-drafts.md P2-1 表。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eventId", "schemaVersion", "chainId", "sequence", "tenantId", "occurredAt", "actorType", "actorId", "action", "resourceType", "resourceId", "outcome", "safeReasonCode", "requestId", "traceId", "decisionId", "policyVersion", "policyDigest", "payloadHash", "executionId", "classification", "prevEventHash", "eventHash", "checkpointId", "correctsEventId"],
+      "properties": {
+        "eventId": {"type": "string"},
+        "schemaVersion": {"const": "audit-event-v1"},
+        "chainId": {"type": "string"},
+        "sequence": {"type": "integer", "minimum": 1},
+        "tenantId": {"type": "string"},
+        "occurredAt": {"type": "string", "format": "date-time"},
+        "actorType": {"enum": ["human", "node", "service", "runtime", "org-position", "dsh-resource"]},
+        "actorId": {"type": "string"},
+        "action": {"type": "string"},
+        "resourceType": {"type": "string"},
+        "resourceId": {"type": "string"},
+        "outcome": {"enum": ["PERMIT", "DENY", "ACCEPTED", "SUCCEEDED", "FAILED", "UNKNOWN"]},
+        "safeReasonCode": {"type": "string"},
+        "requestId": {"type": "string"},
+        "traceId": {"type": "string"},
+        "decisionId": {"type": "string"},
+        "policyVersion": {"type": "string"},
+        "policyDigest": {"$ref": "#/$defs/hash"},
+        "payloadHash": {"$ref": "#/$defs/hash"},
+        "executionId": {"type": ["string", "null"]},
+        "classification": {"enum": ["public", "internal", "confidential", "restricted"]},
+        "prevEventHash": {"$ref": "#/$defs/hash"},
+        "eventHash": {"$ref": "#/$defs/hash"},
+        "checkpointId": {"type": ["string", "null"]},
+        "correctsEventId": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

@@ -1,0 +1,175 @@
+﻿{
+    "generator":  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "renderedStartedAt":  "2026-11-11T15:32:11+08:00",
+    "renderedFinishedAt":  "2026-11-11T15:32:58+08:00",
+    "viewport":  "1440x900",
+    "prototype":  "prototype/deliv-prototype.html",
+    "note":  "Screenshots are prototype renders with PROTOTYPE demo data; not backend/acceptance evidence.",
+    "shots":  [
+                  {
+                      "file":  "01-manifest-verify.png",
+                      "page":  "dv-01",
+                      "pageName":  "DV-01 会话准备 / Manifest 校验",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  171945,
+                      "sha256":  "4e66ea96f53edb6968558a33455a75ae7e409010f68b4068cea317ffd42963f0",
+                      "url":  "?shot=dv-01\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:13+08:00"
+                  },
+                  {
+                      "file":  "02-loading.png",
+                      "page":  "dv-02",
+                      "pageName":  "DV-02 类型化装载清单（强制/可选）",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  187305,
+                      "sha256":  "342820192f8cc2298dedd652deaa2d269aa868da63c2f68b53701137bd73bbb5",
+                      "url":  "?shot=dv-02\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:15+08:00"
+                  },
+                  {
+                      "file":  "03-load-failed.png",
+                      "page":  "dv-03",
+                      "pageName":  "DV-03 装载失败（强制项 fail-closed）",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  168884,
+                      "sha256":  "ab2b1ec20b19586675f26499eb93dee7bfdbe6d2e3928a655353b3202664d9c8",
+                      "url":  "?shot=dv-03\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:19+08:00"
+                  },
+                  {
+                      "file":  "04-degraded.png",
+                      "page":  "dv-04",
+                      "pageName":  "DV-04 可选降级 DEGRADED_READY（DD-31）",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  201146,
+                      "sha256":  "1a177e11e4d0dff6dfd6f1e4d81b14e5e3311ae88eaaafe0330d394c70e74b28",
+                      "url":  "?shot=dv-04\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:22+08:00"
+                  },
+                  {
+                      "file":  "05-ready-evidence.png",
+                      "page":  "dv-05",
+                      "pageName":  "DV-05 Ready 证据与 EAAGP 校验",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  197147,
+                      "sha256":  "ccb990bc690408de2db569240bba2bf38527a2ecc9f68d341cd18088a7736733",
+                      "url":  "?shot=dv-05\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:24+08:00"
+                  },
+                  {
+                      "file":  "05b-ready-evidence-invalid.png",
+                      "page":  "dv-05b",
+                      "pageName":  "DV-05b Ready 证据被拒绝",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  201998,
+                      "sha256":  "7af40ebcf0a9a3a5a3d003a09cc4e9d7357c23797775699fbb0f0675e301ee70",
+                      "url":  "?shot=dv-05b\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:26+08:00"
+                  },
+                  {
+                      "file":  "06-session.png",
+                      "page":  "dv-06",
+                      "pageName":  "DV-06 DSH 会话（固定版本/工具子集/数据范围）",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  156958,
+                      "sha256":  "075327462b7534cfe2b3a4509c8499b6d3f44b6a09889d1f8780fd163e94c4d3",
+                      "url":  "?shot=dv-06\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:28+08:00"
+                  },
+                  {
+                      "file":  "07-terminated.png",
+                      "page":  "dv-07",
+                      "pageName":  "DV-07 立即终止（TERMINATED partial）",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  174109,
+                      "sha256":  "40c2553fa7376e6e08b7799075f673bcc1f7e39ecf9fe4be29c68aae5d6de4d9",
+                      "url":  "?shot=dv-07\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:32+08:00"
+                  },
+                  {
+                      "file":  "08-offline-halted.png",
+                      "page":  "dv-08",
+                      "pageName":  "DV-08 离线挂起（OFFLINE_HALTED）",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  152786,
+                      "sha256":  "69314674bc36c5639d450d33319183f85bea3ecac0925f549e2ef76961724571",
+                      "url":  "?shot=dv-08\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:39+08:00"
+                  },
+                  {
+                      "file":  "09-manifest-superseded.png",
+                      "page":  "dv-09",
+                      "pageName":  "DV-09 Manifest 被取代（SM_SUPERSEDED）",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  160697,
+                      "sha256":  "eecd87d6ef7ec9592149e35ac2b0e0fd2df0eb0b1b9fb2e216328d29926b021b",
+                      "url":  "?shot=dv-09\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:41+08:00"
+                  },
+                  {
+                      "file":  "10-admin-session-evidence.png",
+                      "page":  "a1",
+                      "pageName":  "A1 会话证据 P22",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  175127,
+                      "sha256":  "ebf165327474ee13cba3e48a99ff6b041cfab6b75aefb5acf9369a42bedceaba",
+                      "url":  "?shot=a1\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:45+08:00"
+                  },
+                  {
+                      "file":  "11-admin-load-diagnosis.png",
+                      "page":  "a2",
+                      "pageName":  "A2 装载失败诊断",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  156190,
+                      "sha256":  "461a62aa032a444d8dfca6b19e65f6d12e58086748d6265233da61273cddac80",
+                      "url":  "?shot=a2\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:47+08:00"
+                  },
+                  {
+                      "file":  "12-admin-release-manifest.png",
+                      "page":  "a3",
+                      "pageName":  "A3 ReleaseManifest 详情",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  172399,
+                      "sha256":  "edec8c24dfac7fff515fd0893a98cef1955154bf6cd4cb953aa62f3222cd3f19",
+                      "url":  "?shot=a3\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:49+08:00"
+                  },
+                  {
+                      "file":  "13-admin-lease-monitor.png",
+                      "page":  "a4",
+                      "pageName":  "A4 SessionLease 监控",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  154177,
+                      "sha256":  "7b0db6545a3ea475b8574613719601a1cf841c91a9b2c8a5ec8a2c7e1ac06b00",
+                      "url":  "?shot=a4\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:50+08:00"
+                  },
+                  {
+                      "file":  "14-selftest.png",
+                      "page":  "selftest",
+                      "pageName":  "自检（原型逻辑，不是验收证据）",
+                      "width":  1440,
+                      "height":  900,
+                      "bytes":  117580,
+                      "sha256":  "96041bf55e30426f498aa8be418789dad9872939ee221cedc3a0551ef8216336",
+                      "url":  "?shot=selftest\u0026shots=1",
+                      "renderedAt":  "2026-11-11T15:32:57+08:00"
+                  }
+              ]
+}

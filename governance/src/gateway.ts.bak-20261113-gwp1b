@@ -1,0 +1,382 @@
+import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import {
+  evaluateEgressWithDns,
+  evaluateMcpTool,
+  loadGatewayPolicy,
+  type DnsLookupFn,
+  type GatewayPolicy,
+} from './gateway-policy.js';
+import {
+  evaluateDshVersion,
+  loadDshVersionLock,
+  type DshVersionLock,
+} from './dsh-version-policy.js';
+import { requireUser, tenantScope } from './fleet-auth.js';
+
+// 对 payload 按字段路径（点分隔）递归脱敏
+function maskPath(obj: any, path: string): any {
+  const parts = path.split('.');
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (cur == null || typeof cur !== 'object' || cur[parts[i]] === undefined) return obj;
+    cur = cur[parts[i]];
+  }
+  if (cur != null && typeof cur === 'object' && cur[parts[parts.length - 1]] !== undefined) {
+    cur[parts[parts.length - 1]] = '***';
+  }
+  return obj;
+}
+
+interface GatewayOptions {
+  policy?: GatewayPolicy;
+  dshVersionLock?: DshVersionLock;
+  /** 测试注入；生产使用 node:dns/promises.lookup。 */
+  dnsLookup?: DnsLookupFn;
+}
+
+interface AuditDecision {
+  actor: string;
+  resource: string;
+  action: string;
+  dataScope: string;
+  allowed: boolean;
+  requestId: string;
+  reason: string;
+}
+
+// 审计是强制项：审计写入失败时拒绝放行（fail-closed），不允许无证据的 allow。
+async function auditDecision(pool: Pool, decision: AuditDecision): Promise<void> {
+  await pool.query(
+    'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,$5)',
+    [
+      decision.actor,
+      decision.resource,
+      decision.action,
+      JSON.stringify({
+        requestId: decision.requestId,
+        reason: decision.reason,
+        dataScope: decision.dataScope,
+      }),
+      decision.allowed,
+    ],
+  );
+}
+
+function requestIdOf(req: any): string {
+  return String(req?.id ?? req?.requestId ?? 'gateway');
+}
+
+/**
+ * TC-GW-P1-01：网关规则（脱敏字段 / 限流）写入必须校验管理权限，并按租户限定。
+ * 权限点名为占位：`gateway.rules.write`，待 SEC 在 SEC-03 登记定名后替换（tenant-admin 角色名同为占位）。
+ * - 平台管理员：角色 admin（与 auth.ts requireTenantAdmin、asset-production 的 admin 口径一致），可写全局规则和任意租户规则。
+ * - 租户管理员：角色 tenant-admin（占位）或 auth.permissions 含占位权限点，只能写本租户命名空间的规则
+ *   `tenant:<tenantId>:<resource>`；租户成员资格复用 fleet-auth.tenantScope（只认认证上下文，请求体 tenantId 一律忽略）。
+ *   gateway_rule 表目前没有 tenant_id 列，未带租户前缀的规则是全局规则，只允许平台管理员写。
+ * - 节点证书 / 服务身份一律拒绝（人工管理动作）。
+ * - 拒绝总写 authz_log（allowed=false；写失败不吞掉原始拒绝）；允许先写 authz_log（allowed=true），写失败 fail-closed 503。
+ */
+export const GATEWAY_RULES_WRITE_PERMISSION = 'gateway.rules.write'; // 占位权限点，待 SEC-03 定名
+const GATEWAY_PLATFORM_ADMIN_ROLES = ['admin'];
+const GATEWAY_TENANT_ADMIN_ROLES = ['tenant-admin']; // 占位角色名，待 SEC-03 定名
+const TENANT_RULE_PREFIX = 'tenant:';
+
+/** 解析规则所属租户：无前缀返回 null（全局规则）；前缀格式错误返回 ''。 */
+export function ruleTenantOf(resource: string): string | null {
+  if (!resource.startsWith(TENANT_RULE_PREFIX)) return null;
+  const rest = resource.slice(TENANT_RULE_PREFIX.length);
+  const idx = rest.indexOf(':');
+  if (idx <= 0 || idx === rest.length - 1) return '';
+  return rest.slice(0, idx);
+}
+
+type RuleWriteDecision =
+  | { allowed: true; reason: string; scope: string }
+  | { allowed: false; status: number; reason: string; message: string; scope: string };
+
+function principalOf(req: any): string {
+  const auth = req?.auth ?? {};
+  return String(auth.userId ?? auth.serviceId ?? auth.nodeId ?? 'anonymous');
+}
+
+function decideRuleWrite(req: any, resource: string): RuleWriteDecision {
+  const ruleTenant = ruleTenantOf(resource);
+  const scope = ruleTenant === null ? 'global' : `tenant:${ruleTenant}`;
+  if (process.env.AUTH_DISABLED === 'true') return { allowed: true, reason: 'AUTH_DISABLED', scope };
+  const auth = (req as any).auth ?? {};
+  if (auth.nodeId || auth.serviceId || auth.nodeEnrollment) {
+    return { allowed: false, status: 403, reason: 'GATEWAY_RULES_HUMAN_ONLY', message: 'node or service principals cannot write gateway rules', scope };
+  }
+  try {
+    requireUser(req);
+  } catch (error: any) {
+    return { allowed: false, status: error?.status ?? 401, reason: error?.code ?? 'HUMAN_IDENTITY_REQUIRED', message: error?.message ?? 'authenticated user required', scope };
+  }
+  const roles: string[] = Array.isArray(auth.roles) ? auth.roles : [];
+  const permissions: string[] = Array.isArray(auth.permissions) ? auth.permissions : [];
+  if (roles.some((role) => GATEWAY_PLATFORM_ADMIN_ROLES.includes(role))) {
+    return { allowed: true, reason: 'PLATFORM_ADMIN', scope };
+  }
+  const tenantAdmin = roles.some((role) => GATEWAY_TENANT_ADMIN_ROLES.includes(role))
+    || permissions.includes(GATEWAY_RULES_WRITE_PERMISSION);
+  if (!tenantAdmin) {
+    return { allowed: false, status: 403, reason: 'AUTHZ_DENIED', message: `${GATEWAY_RULES_WRITE_PERMISSION} is required`, scope };
+  }
+  if (ruleTenant === null) {
+    return { allowed: false, status: 403, reason: 'GATEWAY_RULES_PLATFORM_SCOPE', message: 'global gateway rules require a platform admin; tenant admins may only write tenant:<tenantId>:<resource>', scope };
+  }
+  try {
+    tenantScope(req, ruleTenant);
+  } catch (error: any) {
+    return { allowed: false, status: error?.status ?? 403, reason: error?.code ?? 'TENANT_ACCESS_DENIED', message: error?.message ?? 'tenant access denied', scope };
+  }
+  return { allowed: true, reason: 'TENANT_ADMIN', scope };
+}
+
+export function registerGateway(app: FastifyInstance, pool: Pool, options: GatewayOptions = {}) {
+  const policy = options.policy ?? loadGatewayPolicy();
+  const dshVersionLock = options.dshVersionLock ?? loadDshVersionLock();
+
+  // 规则列表
+  app.get('/gateway/rules', async () => {
+    const { rows } = await pool.query('SELECT * FROM gateway_rule ORDER BY resource');
+    return rows;
+  });
+
+  // 创建/更新规则
+  app.post('/gateway/rules', async (req, reply) => {
+    // TC-GW-P1-01：先鉴权（管理权限 + 租户限定），拒绝写 authz_log，再校验参数和落库。
+    const b = (req.body ?? {}) as any;
+    const requestId = requestIdOf(req);
+    const resource = typeof b.resource === 'string' ? b.resource : String(b.resource ?? '');
+    const decision = decideRuleWrite(req, resource);
+    const audit: AuditDecision = {
+      actor: principalOf(req),
+      resource: `gateway_rule:${resource || 'unknown'}`,
+      action: GATEWAY_RULES_WRITE_PERMISSION,
+      dataScope: decision.scope,
+      allowed: decision.allowed,
+      requestId,
+      reason: decision.reason,
+    };
+    if (!decision.allowed) {
+      await auditDecision(pool, audit).catch(() => {});
+      return reply.code(decision.status).send({
+        error: { code: decision.reason, message: decision.message, requestId },
+      });
+    }
+    if (!b.resource) return reply.code(400).send({ error: 'resource_required' });
+    if (ruleTenantOf(resource) === '') {
+      return reply.code(400).send({
+        error: { code: 'GATEWAY_RULE_TENANT_INVALID', message: 'tenant rules must use tenant:<tenantId>:<resource>', requestId },
+      });
+    }
+    try {
+      await auditDecision(pool, audit);
+    } catch {
+      return reply.code(503).send({
+        error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
+      });
+    }
+    const { rows } = await pool.query(
+      `INSERT INTO gateway_rule (id, resource, mask_fields, rate_limit) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (resource) DO UPDATE SET mask_fields=EXCLUDED.mask_fields, rate_limit=EXCLUDED.rate_limit, updated_at=now()
+       RETURNING *`,
+      [`gateway.${resource}`, resource, b.maskFields ?? [], b.rateLimit ?? 60],
+    );
+    return rows[0];
+  });
+
+  // 脱敏：对 payload 按该资源的 mask_fields 打码
+  app.post('/gateway/mask', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.resource || b.payload === undefined) return reply.code(400).send({ error: 'resource_payload_required' });
+    const { rows } = await pool.query('SELECT mask_fields FROM gateway_rule WHERE resource=$1', [b.resource]);
+    const fields = (rows[0]?.mask_fields ?? []) as string[];
+    const masked = JSON.parse(JSON.stringify(b.payload));
+    for (const f of fields) maskPath(masked, f);
+    return { resource: b.resource, payload: masked };
+  });
+
+  // 限流检查（进程内计数，简单版；生产换 Redis 计数）
+  const counters = new Map<string, { window: number; count: number }>();
+  app.post('/gateway/check', async (req, reply) => {
+    const b = req.body as any;
+    if (!b.resource) return reply.code(400).send({ error: 'resource_required' });
+    const { rows } = await pool.query('SELECT rate_limit FROM gateway_rule WHERE resource=$1', [b.resource]);
+    const limit = rows[0]?.rate_limit ?? 60;
+    const now = Math.floor(Date.now() / 60000);
+    const c = counters.get(b.resource) ?? { window: now, count: 0 };
+    if (c.window !== now) {
+      c.window = now;
+      c.count = 0;
+    }
+    c.count += 1;
+    counters.set(b.resource, c);
+    return { resource: b.resource, allowed: c.count <= limit, count: c.count, limit };
+  });
+
+  // 出站域名白名单检查（TC-GW-01）+ DNS 解析后二次校验（GW-02）
+  // 调用方：网关出站代理/HTTP 客户端在发起请求前必须调用本接口；
+  // 部署层还必须用 egress proxy/防火墙拦截所有直连流量，防止绕过。
+  app.post('/gateway/egress/check', async (req, reply) => {
+    const b = req.body as any;
+    const requestId = requestIdOf(req);
+    if (!b || (!b.url && !b.host)) {
+      return reply.code(400).send({
+        error: { code: 'EGRESS_TARGET_REQUIRED', message: 'url or host is required', requestId },
+      });
+    }
+    const decision = await evaluateEgressWithDns(
+      policy,
+      String(b.url ?? b.host),
+      options.dnsLookup,
+    );
+    try {
+      await auditDecision(pool, {
+        actor: (req as any).auth?.userId ?? 'gateway',
+        resource: `egress:${decision.host ?? String(b.url ?? b.host)}`,
+        action: 'gateway.egress',
+        dataScope: JSON.stringify({
+          sessionId: b.sessionId ?? null,
+          tenantId: b.tenantId ?? null,
+          resolvedIps: decision.resolvedIps,
+          pinnedIp: decision.pinnedIp,
+          blockedIp: decision.blockedIp,
+        }),
+        allowed: decision.allowed,
+        requestId,
+        reason: decision.reason,
+      });
+    } catch {
+      return reply.code(503).send({
+        error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
+      });
+    }
+    if (!decision.allowed) {
+      return reply.code(403).send({
+        error: {
+          code: decision.reason,
+          message: `egress to ${decision.host ?? 'unknown host'} denied by gateway policy`,
+          requestId,
+        },
+        host: decision.host,
+        resolvedIps: decision.resolvedIps,
+        blockedIp: decision.blockedIp,
+      });
+    }
+    return {
+      allowed: true,
+      host: decision.host,
+      matchedRule: decision.matchedRule,
+      resolvedIps: decision.resolvedIps,
+      pinnedIp: decision.pinnedIp,
+      requestId,
+    };
+  });
+
+  // MCP Server/Tool 白名单检查（TC-GW-01）
+  // 支持 server+tool 或 runtimeToolName（mcp__<server>__<tool>）。
+  app.post('/gateway/mcp/check', async (req, reply) => {
+    const b = req.body as any;
+    const requestId = requestIdOf(req);
+    if (!b || (!b.server && !b.runtimeToolName)) {
+      return reply.code(400).send({
+        error: { code: 'MCP_TOOL_REQUIRED', message: 'server/tool or runtimeToolName is required', requestId },
+      });
+    }
+    const decision = evaluateMcpTool(policy, {
+      server: b.server,
+      tool: b.tool,
+      runtimeToolName: b.runtimeToolName,
+    });
+    try {
+      await auditDecision(pool, {
+        actor: (req as any).auth?.userId ?? 'gateway',
+        resource: `mcp:${decision.server ?? 'unknown'}:${decision.tool ?? 'unknown'}`,
+        action: 'gateway.mcp',
+        dataScope: String(b.sessionId ?? b.tenantId ?? ''),
+        allowed: decision.allowed,
+        requestId,
+        reason: decision.reason,
+      });
+    } catch {
+      return reply.code(503).send({
+        error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
+      });
+    }
+    if (!decision.allowed) {
+      return reply.code(403).send({
+        error: {
+          code: decision.reason,
+          message: `MCP tool ${decision.server ?? '?'}:${decision.tool ?? '?'} denied by gateway policy`,
+          requestId,
+        },
+        server: decision.server,
+        tool: decision.tool,
+      });
+    }
+    return {
+      allowed: true,
+      server: decision.server,
+      tool: decision.tool,
+      matchedRule: decision.matchedRule,
+      requestId,
+    };
+  });
+
+  // DSH 版本锁定检查（TC-SEC-03 联动）
+  // 锁定版本唯一来源：governance/config/dsh-version.lock；未匹配则拒绝，不静默放行。
+  app.get('/gateway/version-policy', async () => ({
+    lockedVersion: dshVersionLock.lockedVersion,
+    upgradePolicy: dshVersionLock.upgradePolicy,
+    regressionRequired: dshVersionLock.regressionRequired,
+    updatedAt: dshVersionLock.updatedAt ?? null,
+    note: dshVersionLock.note ?? null,
+  }));
+
+  app.post('/gateway/version/check', async (req, reply) => {
+    const b = req.body as any;
+    const requestId = requestIdOf(req);
+    const actual = typeof b?.version === 'string' ? b.version : null;
+    const decision = evaluateDshVersion(dshVersionLock, actual);
+    try {
+      await auditDecision(pool, {
+        actor: (req as any).auth?.userId ?? 'gateway',
+        resource: `dsh-version:${actual ?? 'unknown'}`,
+        action: 'gateway.dsh-version',
+        dataScope: String(b?.resourceId ?? b?.tenantId ?? ''),
+        allowed: decision.allowed,
+        requestId,
+        reason: decision.reason,
+      });
+    } catch {
+      return reply.code(503).send({
+        error: { code: 'GATEWAY_AUDIT_UNAVAILABLE', message: 'audit persistence failed; request denied', requestId },
+      });
+    }
+    if (!decision.allowed) {
+      const status = decision.reason === 'DSH_VERSION_UNKNOWN' ? 400 : 409;
+      return reply.code(status).send({
+        error: {
+          code: decision.reason,
+          message:
+            decision.reason === 'DSH_VERSION_UNKNOWN'
+              ? 'DSH runtime version is required'
+              : `DSH runtime ${actual} is not the locked version ${dshVersionLock.lockedVersion}`,
+          requestId,
+        },
+        lockedVersion: dshVersionLock.lockedVersion,
+        actualVersion: actual,
+        upgradePolicy: dshVersionLock.upgradePolicy,
+      });
+    }
+    return {
+      allowed: true,
+      lockedVersion: dshVersionLock.lockedVersion,
+      actualVersion: actual,
+      requestId,
+    };
+  });
+}

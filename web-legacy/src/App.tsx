@@ -37,7 +37,7 @@ const NAV: { path: string; label: string; exact?: boolean; adminOnly?: boolean }
   { path: '/knowledge', label: '知识库' },
   { path: '/fleet', label: '舰队' },
   { path: '/ledger', label: '台账' },
-  { path: '/tasks', label: '任务' },
+  { path: '/tasks', label: '任务（已下线）' },
   { path: '/eval', label: '评估' },
   { path: '/releases', label: '构建发布' },
   { path: '/authz', label: '授权', adminOnly: true },
