@@ -8,7 +8,8 @@
  *   - 跨租户仅通过有效 ShareGrant 可见（见 access.ts）；不可见对象对外 404，拒绝写审计。
  *
  * 错误口径（architecture-design-package.md §6.1）：`{ error: { code, message, requestId, details? } }`；
- * 拒绝额外带本地 scope 守卫的 `decisionId`（不是 003 PDP Decision）。
+ * 非 404 的显式拒绝额外带本地 scope 守卫的 `decisionId`（不是 003 PDP Decision）；对外隐藏为 404
+ * 的拒绝不投影该字段，守卫 Decision 只保留在服务端 `asset_audit_event` 供对账。
  */
 import type { Pool } from 'pg';
 import {

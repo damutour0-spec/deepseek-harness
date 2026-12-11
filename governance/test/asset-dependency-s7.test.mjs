@@ -262,5 +262,5 @@ test('S7 影响分析：direct/indirect/runtime、兼容证据与建议；只读
 
   const denied = await call('GET', `/api/v1/impact-analyses/${encode(created.body.analysisId)}`, { auth: memberB });
   assert.equal(denied.status, 404, JSON.stringify(denied.body));
-  assert.ok(denied.body.error.decisionId);
+  assert.equal(denied.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
 });

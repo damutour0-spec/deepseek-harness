@@ -300,7 +300,7 @@ test('P0-2 跨租户：读取生命周期 404 且写拒绝审计', async () => {
   const cross = await call('GET', `/api/v1/asset-versions/${encode(`${ASSET}@1.0.0`)}/lifecycle`, { auth: memberB });
   assert.equal(cross.status, 404, JSON.stringify(cross.body));
   assert.equal(cross.body.error.code, 'ASSET_NOT_FOUND');
-  assert.ok(cross.body.error.decisionId);
+  assert.equal(cross.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
   const deny = (await rawPool.query(
     "SELECT * FROM asset_audit_event WHERE action='ast.version.read' AND outcome='DENY' AND resource_id=$1 AND tenant_id='tenant-a'",
     [`${ASSET}@1.0.0`],

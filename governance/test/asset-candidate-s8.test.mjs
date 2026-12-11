@@ -351,5 +351,5 @@ test('S8 来源撤权：TaskRun revoked 后 BLOCKED 且拒绝 Handoff；跨租�
   assert.equal(ownTRun.status, 200, JSON.stringify(ownTRun.body));
   const deniedRead = await call('GET', `/api/v1/candidates/${encode(ownTRun.body.candidateId)}`, { auth: ownerA });
   assert.equal(deniedRead.status, 404, JSON.stringify(deniedRead.body));
-  assert.ok(deniedRead.body.error.decisionId);
+  assert.equal(deniedRead.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
 });

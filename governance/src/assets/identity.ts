@@ -83,7 +83,7 @@ export interface AssetRouteContext {
   resourceId?: string | null;
 }
 
-/** 拒绝审计素材：由路由包一层写 asset_audit_event，再把 decisionId 投影到错误响应。 */
+/** 拒绝审计素材：由路由包一层写 asset_audit_event；decisionId 只用于服务端对账，404 不投影。 */
 export interface AssetDenialAudit {
   action: string;
   resourceType: string;

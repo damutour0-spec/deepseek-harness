@@ -258,5 +258,5 @@ test('S6 materializerVersion 变化产生新 key 与新版本；parent 废弃拒
 
   const crossTenant = await call('GET', '/api/v1/variants/var.s6.a', { auth: memberB });
   assert.equal(crossTenant.status, 404, JSON.stringify(crossTenant.body));
-  assert.ok(crossTenant.body.error.decisionId);
+  assert.equal(crossTenant.body.error.decisionId, undefined, 'hidden 404 must not project a decision id');
 });
