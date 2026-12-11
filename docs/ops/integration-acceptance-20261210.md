@@ -3,6 +3,7 @@
 - 日期：2026-12-10（CST）
 - 执行：集成 Agent（本会话）；Human 授权 integration 收口
 - 状态：**MERGED / PUSHED（代码面）；回归 CONDITIONAL（7 项既有失败，非本次合并引入）；生产未部署、未改生产**
+- 后续代码面事实（2026-12-11 CST，见 §11）：PR #54 已 merge（merge commit `cfdc85445873d52f357c4590756dd84387b7f18b`，父 `090f646` + `b79a3ab`）；**GitHub Actions `NOT RUN`（无 workflow run；不得写成 CI PASS）**；独立 QA 对新增 fail-closed 守卫 **PENDING（待签，未代签）**；§6.4 状态保持 **CLOSED**
 - Human/Owner 结论（2026-12-10 CST，见 §10）：**CONDITIONALLY ACCEPTED — CODE INTEGRATION ONLY**（有条件接受，仅限代码集成范围；**不等于无条件质量验收**）
 - 范围：`integration/eaagp-20261207` → `feat/eaagp001-ontology-skill`（B 线 C1/B-1 合入主线，A/C 线保持）
 - 并行事实：**已中止的 B-1 部署窗口（2026-12-09）24h NOT RUN（S4 中止，未进入 policy/节点切换）**；据 Owner 2026-12-10 告知，另一 manager agent 正在执行独立 B-1 24h 检测——**当前 IN PROGRESS，预计 2026-12-11 16:00（+0800）结束，结果未知**（Owner 转述，非本文独立验证，不用于判定 24h/AC7/AC8）；**本卡不判 AC7/AC8**，不部署、不迁移、不写生产库、不改 `.env.prod`
@@ -126,7 +127,7 @@ node-agent 失败 1 项：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 k
 1. **B-1 24h：已中止窗口 NOT RUN；另一 manager agent 独立观测 IN PROGRESS、结果未知**：2026-12-09 窗口 S4 中止（未进入 policy/节点切换），该窗口 O1–O8 全部未执行；据 Owner 2026-12-10 告知，另一 manager agent 的独立 B-1 24h 检测当前进行中，预计 2026-12-11 16:00（+0800）结束、结果未知，Owner 转述未独立验证，不得写成已完成/成功，也不得用作本次集成验收通过证据；B-1 结论仍以 `docs/ops/b-1-deployment-evidence-*.md` 与后续窗口为准。
 2. **AC7/AC8 未判**：本卡不判 AC7/AC8；相关矩阵/生产证据仍 `NOT RUN`，不得由本记录推导为通过。
 3. **QA/SEC 具名签署待补**：E-6 仍是 Human override，W-0…W-9 / QA-1/2 / SEC-1/2 具名签署未补；本记录不代签。
-4. **A/C 线 7 项既有测试失败 — CLOSED（独立 Kimi QA CONDITIONAL PASS，2026-12-10；终审 PASS，复核对象 `370649aa`；唯一放行条件为证据文档 CI 表述，已修正）**：`p1-tool-asset-v2.test.mjs` 夹具把 `mcp-server` 当 canonical kind；已按 Owner 接受的 M0 口径（`mcp-server` 为 Tool 的展示/提供者子类型，非 canonical kind、`manifest_type` 为空、非可消费 Release 条目）改为合法 `canonicalKind: tool`，并补断言锁定 `canonical_kind=tool` / `asset_type_code=mcp-server`。仅改测试夹具，未删/skip/放宽断言、未改业务代码。独立 Kimi QA 终审报告已稳定归档为 [`evidence/p1-tool-asset-v2-fix-20261210/kimi-qa-final-370649aa.md`](evidence/p1-tool-asset-v2-fix-20261210/kimi-qa-final-370649aa.md)（临时原件 `p1-tool-asset-v2-pr43-qa-final-370649aa-20261210.md`；前序 CONDITIONAL PASS 报告 `p1-tool-asset-v2-pr43-qa-report-20261210.md` 为临时文件、未入库），终审确认前序实测：单文件 **11/11**、相关回归 **227/227**、governance 全量 **1747/1747/0**（基线 **1747/1740/7**，**0 新增失败**）、`npm run build` tsc 通过、`git diff --check` 通过；证据见 [`evidence/p1-tool-asset-v2-fix-20261210/README.md`](evidence/p1-tool-asset-v2-fix-20261210/README.md)。**边界：** `node-agent` `TC-RUN-09` 既有失败未修复、不在本卡范围；真实 QMS/ERP 联调、生产部署/生产 DB/Secret/Gate/准入仍 NOT RUN/未触碰；GitHub `regression` 已触发两次但均因账户计费/额度限制在 0 步骤执行下被标记 FAILURE，**不是 CI 通过，也不是代码测试失败**。本 CLOSED 不宣称生产准入，不解除 B 线其他任务、AC7/AC8 或 B-1 24h 状态。
+4. **A/C 线 7 项既有测试失败 — CLOSED（独立 Kimi QA CONDITIONAL PASS，2026-12-10；终审 PASS，复核对象 `370649aa`；唯一放行条件为证据文档 CI 表述，已修正）**：`p1-tool-asset-v2.test.mjs` 夹具把 `mcp-server` 当 canonical kind；已按 Owner 接受的 M0 口径（`mcp-server` 为 Tool 的展示/提供者子类型，非 canonical kind、`manifest_type` 为空、非可消费 Release 条目）改为合法 `canonicalKind: tool`，并补断言锁定 `canonical_kind=tool` / `asset_type_code=mcp-server`。仅改测试夹具，未删/skip/放宽断言、未改业务代码。独立 Kimi QA 终审报告已稳定归档为 [`evidence/p1-tool-asset-v2-fix-20261210/kimi-qa-final-370649aa.md`](evidence/p1-tool-asset-v2-fix-20261210/kimi-qa-final-370649aa.md)（临时原件 `p1-tool-asset-v2-pr43-qa-final-370649aa-20261210.md`；前序 CONDITIONAL PASS 报告 `p1-tool-asset-v2-pr43-qa-report-20261210.md` 为临时文件、未入库），终审确认前序实测：单文件 **11/11**、相关回归 **227/227**、governance 全量 **1747/1747/0**（基线 **1747/1740/7**，**0 新增失败**）、`npm run build` tsc 通过、`git diff --check` 通过；证据见 [`evidence/p1-tool-asset-v2-fix-20261210/README.md`](evidence/p1-tool-asset-v2-fix-20261210/README.md)。**边界：** `node-agent` `TC-RUN-09` 既有失败未修复、不在本卡范围；真实 QMS/ERP 联调、生产部署/生产 DB/Secret/Gate/准入仍 NOT RUN/未触碰；GitHub `regression` 已触发两次但均因账户计费/额度限制在 0 步骤执行下被标记 FAILURE，**不是 CI 通过，也不是代码测试失败**。本 CLOSED 不宣称生产准入，不解除 B 线其他任务、AC7/AC8 或 B-1 24h 状态。**2026-12-11 二次独立复验（基线 `090f646`）**：修前临时还原夹具为 `d309588` 版本复现 **4 pass / 7 fail**（首错 `422 ASSET_KIND_INVALID`），修后 **11/11**；相关回归 **227/227**；governance 全量 **1786/1786/0**；`npm run build` tsc 0。另新增 1 条 fail-closed 断言锁定 `kind=mcp-server` 仍须 422、不新增 canonical kind。证据见 [`ac7-tool-asset-v2-fix-report.md`](ac7-tool-asset-v2-fix-report.md)。
 5. **node-agent `TC-RUN-09`**：容器环境下的进程树残留判定失败，需在目标环境（Windows 节点）复核。
 6. **integration/eaagp-20261207 不再推进**：其 tip 保持 `e2dd581`；后续以主线为准（是否归档由该线 owner 决定）。
 7. 本记录的独立 QA / 见证栏留空，待具名人员填写。
@@ -197,3 +198,45 @@ node-agent 失败 1 项：`test/process-tree.test.mjs:56` `TC-RUN-09 进程树 k
 本签署仅确认“代码集成面符合 §10.1 五项”，并接受 §10.2 五项作为附带条件；§10.3 六项**明确不授权**。任何将本记录解读为“质量验收通过”“可上生产”“AC7/AC8 已过”或“B-1 已收口”的引用均属越权解释，以本 §10 为准。
 
 签署栏以 §9 为准：Human/Owner 行已签（2026-12-10 CST，批准，结论同上）；独立 QA / 见证人 / SEC 三行留空待补，未代签。
+
+## 11. 追记：PR #54 合并与 CI 状态（2026-12-11 CST）
+
+> 本节只追记 PR #54 的合并事实与状态，**不改写 §1–§10**；**不改变** Human/Owner 于 2026-12-10 的签署结论、§10.2 保留项与 §10.3 不授权项。
+
+### 11.1 合并事实
+
+| 项 | 值 |
+|---|---|
+| PR | [#54](https://github.com/damutour0-spec/deepseek-harness/pull/54) `test(governance): AC7 p1-tool-asset-v2 独立复验 + mcp-server fail-closed 守卫（A/B=B，7 项清零）` |
+| base / head | `feat/eaagp001-ontology-skill` ← `damutour0-spec/ac7-tool-asset-v2-r5` |
+| head commit（第二父） | `b79a3ab42b7ce381aa6d7b19c5532552db2a3b7b` |
+| **merge commit（第一父 `090f646` + 第二父 `b79a3ab`）** | **`cfdc85445873d52f357c4590756dd84387b7f18b`** |
+| mergedAt | `2026-12-11T10:13:29Z`（= 2026-12-11 18:13:29 CST） |
+| 合并方式 | GitHub merge commit；保留第二父历史（非 rebase / 非 squash） |
+| 变更规模 | 3 files changed, +143 / −1：`governance/test/p1-tool-asset-v2.test.mjs` +8（`kind=mcp-server` fail-closed 守卫）、`docs/ops/ac7-tool-asset-v2-fix-report.md` +134、本文件 §6.4 +1/−1 |
+| **记录时远端 HEAD** | **`cfdc85445873d52f357c4590756dd84387b7f18b`**（`git ls-remote origin refs/heads/feat/eaagp001-ontology-skill`，2026-12-11 18:15 CST） |
+| 本地主线 worktree | `E:\work\deepseek harness\.tmp\main-line`：`git fetch` 后 `git merge --ff-only origin/feat/eaagp001-ontology-skill`，`e23276f → cfdc854`（0 ahead / 0 behind；未 force / 未 rebase / 未 reset） |
+
+### 11.2 CI 状态：**NOT RUN**
+
+- 记录时 `gh run list --commit cfdc85445873d52f357c4590756dd84387b7f18b` 返回 **0 条 workflow run**；PR #54 正文亦写明“GitHub Actions：未触发/未验证，不写成 CI 通过”。
+- 因此 CI 状态是 **`NOT RUN`**：**不是 CI PASS，也不是 CI FAIL**；不得引用为“CI 通过”“Actions 全绿”或“已由 CI 验证”。
+- PR 所述测试（单文件 11/11、相关回归 227/227、governance 1786/1786/0、`tsc` 0）为 **PR 作者自测/报告**，不是本卡独立执行、不是 CI 结果；本卡本次只做文档追记，未重跑测试，不把其升级为独立验收结论。
+
+### 11.3 独立 QA：**PENDING（待签，不代签）**
+
+- PR #54 新增的 `kind=mcp-server` fail-closed 守卫，其独立 QA 复核为 **PENDING**（PR 正文“未覆盖 / NOT RUN”明示）。
+- 本记录**不代签、不写 QA PASS**；§9 的“独立 QA”行保持空白。该待签项不改变 PR #54 已合并的事实，但不得写成“已复核/已通过/QA PASS”。
+
+### 11.4 §6.4 状态：保持 **CLOSED**
+
+- §6.4（即 §6 第 4 项，A/C 线 7 项既有测试失败）**保持 CLOSED**：本次追记**未重开、未改写**其结论。
+- CLOSED 的依据仍是 PR #43（`ac27415` / merge `7558bda`）修复 + 独立 Kimi QA 终审 PASS（复核对象 `370649aa`）；PR #54 的第二次独立复验（基线 `090f646`）与新增守卫是该 CLOSED 的**补充证据**，不是新的验收结论，也不改变其边界（`node-agent` `TC-RUN-09`、真实 QMS/ERP 联调、生产部署/准入仍 NOT RUN/未触碰）。
+- 该 CLOSED 仍不宣称生产准入，不解除 AC7/AC8、B-1 或 24h 状态。
+
+### 11.5 边界
+
+- 本节只做文档追记；未部署、未重启、未改生产、未写生产库、未改 `.env.prod`、未跑 CI、未代签。
+- 不改变 §10 的 5 项同意 / 5 项保留 / 6 项不授权，不改变 AC7/AC8、B-1 24h、企业 CA/企微、生产准入的既定状态。
+- 本追记提交推送后，远端 HEAD 以 `git ls-remote` 为准；本文件不自引用自身提交 SHA。
+- 同批文档：[`node-cert-rotation-confirmation-20261212.md`](node-cert-rotation-confirmation-20261212.md)（Human 有条件批准 9 项；仅批准记录，`NOT EXECUTED`）。
