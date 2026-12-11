@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import Fastify from 'fastify';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAutomationDispatch } from '../src/automation/dispatch.ts';
 import { registerFltToolEvents } from '../src/flt-tool-events.ts';

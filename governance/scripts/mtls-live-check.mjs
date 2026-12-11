@@ -8,7 +8,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } f
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres from '../test/embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { issueToken } from '../src/auth-tokens.ts';
 import { migrations } from '../db/migrations.mjs';
@@ -84,7 +84,7 @@ try {
   await epg.initialise();
   await epg.start();
   await epg.createDatabase(DB);
-  const client = new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB });
+  const client = epg.track(new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB }));
   await client.connect();
   for (const file of migrations) {
     const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');

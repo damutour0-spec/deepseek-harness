@@ -12,10 +12,10 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import EmbeddedPostgres from 'embedded-postgres';
+import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { migrations } from '../db/migrations.mjs';
 
@@ -23,7 +23,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_p17_runtime_identity_migration_test';
 const USER = 'mfg';
 const PASS = 'mfg';
-const PG_DIR = join(HERE, `../.pgdata-test-p17-rit-${process.pid}`);
 const V59 = 'migration-v59-phase2-runtime-identity.sql';
 
 let epg;
@@ -52,11 +51,15 @@ async function applyFiles(db, files) {
 
 before(async () => {
   const port = await freePort();
-  epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
-  await epg.initialise();
-  await epg.start();
+  epg = await bootEmbeddedPostgres({
+    databaseDir: embeddedDataDir(HERE, 'p17-rit'),
+    user: USER,
+    password: PASS,
+    port,
+    persistent: false,
+  });
   await epg.createDatabase(DB);
-  client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  client = epg.track(new Client({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
   await client.connect();
   // 先应用除 v59 外的全部迁移 → 构造历史数据 → 再应用 v59（验证 expand-only 回填）。
   await applyFiles(client, migrations.filter((file) => file !== V59));

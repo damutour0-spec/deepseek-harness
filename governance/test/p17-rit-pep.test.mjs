@@ -10,11 +10,11 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
-import EmbeddedPostgres from 'embedded-postgres';
+import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import Fastify from 'fastify';
 import { migrations } from '../db/migrations.mjs';
@@ -38,7 +38,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_p17_runtime_identity_pep_test';
 const USER = 'mfg';
 const PASS = 'mfg';
-const PG_DIR = join(HERE, `../.pgdata-test-p17-rit-pep-${process.pid}`);
 const ERP_PATH = '/api/v1/integrations/erp/mcp';
 
 const KEY = generateKeyPairSync('ed25519');
@@ -136,11 +135,15 @@ function toolCall(workOrderNo) {
 
 before(async () => {
   const port = await freePort();
-  epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
-  await epg.initialise();
-  await epg.start();
+  epg = await bootEmbeddedPostgres({
+    databaseDir: embeddedDataDir(HERE, 'p17-rit-pep'),
+    user: USER,
+    password: PASS,
+    port,
+    persistent: false,
+  });
   await epg.createDatabase(DB);
-  client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  client = epg.track(new Client({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
   await client.connect();
   await applyFiles(client, migrations);
   await client.query(`
@@ -153,7 +156,7 @@ before(async () => {
     `INSERT INTO policy (subject, resource, action, data_scope, effect)
      VALUES ('runtime:node:node-001','erp-tool:*','erp.tool.invoke',NULL,'allow')`,
   );
-  pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  pool = epg.track(new Pool({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
   setRuntimeEnv();
 });
 

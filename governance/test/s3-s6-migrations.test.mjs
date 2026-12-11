@@ -11,17 +11,17 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
-import EmbeddedPostgres from 'embedded-postgres';
+import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_003_s3_s6_migrations_test';
 const USER = 'mfg';
 const PASS = 'mfg';
-const PG_DIR = join(HERE, `../.pgdata-test-003-s3-s6-${process.pid}`);
+let pgDir;
 const MIGRATION_FILES = [
   'migration-v41-sec-action-execution.sql',
   'migration-v42-offline-lease-v2.sql',
@@ -71,11 +71,10 @@ async function rejectsWith(db, sql, pattern) {
 before(async () => {
   try {
     const port = await freePort();
-    epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
-    await epg.initialise();
-    await epg.start();
+    pgDir = embeddedDataDir(HERE, '003-s3-s6');
+    epg = await bootEmbeddedPostgres({ databaseDir: pgDir, user: USER, password: PASS, port, persistent: false });
     await epg.createDatabase(DB);
-    const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+    const client = epg.track(new Client({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
     await client.connect();
     await applyMigrations(client, PREREQUISITES);
     // 迁移登记检查：三个迁移必须且只能登记一次。
@@ -87,7 +86,7 @@ before(async () => {
     }
     await applyMigrations(client, MIGRATION_FILES);
     await client.end();
-    pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 4 });
+    pool = epg.track(new Pool({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB, max: 4 }));
   } catch (error) {
     process.exitCode = 1;
     throw error;
@@ -97,7 +96,7 @@ before(async () => {
 after(async () => {
   await pool?.end().catch(() => {});
   await epg?.stop().catch(() => {});
-  try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  try { rmSync(epg?.options?.databaseDir ?? pgDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
 });
 
 // ============================== v41 S4 ==============================

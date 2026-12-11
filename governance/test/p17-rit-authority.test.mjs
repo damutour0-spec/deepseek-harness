@@ -8,11 +8,11 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
-import EmbeddedPostgres from 'embedded-postgres';
+import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { migrations } from '../db/migrations.mjs';
 import {
@@ -38,7 +38,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_p17_runtime_identity_authority_test';
 const USER = 'mfg';
 const PASS = 'mfg';
-const PG_DIR = join(HERE, `../.pgdata-test-p17-rit-authz-${process.pid}`);
 const NOW = () => Math.floor(Date.now() / 1000);
 const DIGEST = `sha256:${'a'.repeat(64)}`;
 
@@ -102,11 +101,15 @@ async function issue(overrides = {}) {
 before(async () => {
   process.env.JWT_SECRET = JWT_ENV.JWT_SECRET;
   const port = await freePort();
-  epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false });
-  await epg.initialise();
-  await epg.start();
+  epg = await bootEmbeddedPostgres({
+    databaseDir: embeddedDataDir(HERE, 'p17-rit-authz'),
+    user: USER,
+    password: PASS,
+    port,
+    persistent: false,
+  });
   await epg.createDatabase(DB);
-  client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  client = epg.track(new Client({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
   await client.connect();
   await applyFiles(client, migrations);
   await client.query(`

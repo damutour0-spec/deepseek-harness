@@ -2,9 +2,10 @@
 // No Docker, existing database, NATS, or long-lived process is required.
 import './assert-node-runtime.mjs';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres from '../test/embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 
 const PG_PORT = Number(process.env.TEST_PG_PORT ?? 55432);
@@ -50,7 +51,7 @@ function runScript(path) {
 
 async function main() {
   const epg = new EmbeddedPostgres({
-    databaseDir: './.pgdata-test-runtime',
+    databaseDir: `./.pgdata-test-runtime-${process.pid}`,
     user: DB_USER,
     password: DB_PASS,
     port: PG_PORT,
@@ -65,7 +66,7 @@ async function main() {
     await epg.createDatabase(DB);
 
     console.log('[2/4] Applying all database migrations...');
-    const client = new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB });
+    const client = epg.track(new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB }));
     await client.connect();
     const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
     const { migrations } = await import('../db/migrations.mjs');
@@ -97,7 +98,11 @@ async function main() {
     }
     return 0;
   } finally {
-    if (governance && !governance.killed) governance.kill();
+    if (governance && governance.exitCode === null && !governance.killed) {
+      const exited = once(governance, 'exit');
+      governance.kill();
+      await Promise.race([exited, wait(5000)]);
+    }
     await epg.stop().catch(() => {});
   }
 }

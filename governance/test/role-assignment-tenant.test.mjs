@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { GLOBAL_TENANT_ID, SINGLE_TENANT_GRANT_CODE, registerPolicy } from '../src/policy.ts';
 import { registerAuth } from '../src/auth.ts';

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres from '../test/embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import { migrations } from '../db/migrations.mjs';
 
@@ -25,10 +25,12 @@ const sleep = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms));
 let epg;
 let governance;
 
-function stopProcess(child) {
+async function stopProcess(child) {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, 'exit');
   if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   else child.kill('SIGTERM');
+  await Promise.race([exited, sleep(5000)]);
 }
 
 async function run(script, env = {}) {
@@ -65,7 +67,7 @@ async function main() {
   await epg.createDatabase(db.database);
 
   console.log('[UI 2/5] Applying all migrations...');
-  const client = new Client({ host: 'localhost', port: pgPort, user: db.user, password: db.password, database: db.database });
+  const client = epg.track(new Client({ host: 'localhost', port: pgPort, user: db.user, password: db.password, database: db.database }));
   await client.connect();
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
   for (const file of migrations) {
@@ -130,7 +132,7 @@ try {
   failed = true;
   failure = error;
 } finally {
-  stopProcess(governance);
+  await stopProcess(governance);
   if (epg) await epg.stop().catch(() => {});
   await rm(databaseDir, { recursive: true, force: true }).catch(() => {});
 }
