@@ -98,6 +98,10 @@ before(async () => {
   [`${LEGACY}@1.0.0`, LEGACY, `sha256:${'7'.repeat(64)}`]);
   await client.query(`INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES
     ('operator','asset-version:*','ast.version.freeze',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.evaluate',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.approve',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.publish',NULL,'allow'),
+    ('operator','asset-version:*','ast.version.deprecate',NULL,'allow'),
     ('operator','asset-evaluation:*','ast.evaluation.append',NULL,'allow')`);
   await client.end();
 
