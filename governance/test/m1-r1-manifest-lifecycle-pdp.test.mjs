@@ -413,3 +413,48 @@ test('多租户 Decision 归属：authorization_decisions.tenant_id 与审计同
     [[dualOperator.userId, dualObserver.userId]],
   ), 0);
 });
+
+// 历史兼容（owner 决策）：平台 admin 的 tenantIds:[] 仍租户无关。语义收紧另开卡。
+// 非 admin 的空租户与跨租户仍按不可见对象 404，不因该例外放宽。
+const adminNone = { userId: 'u.admin-none', roles: ['admin'], tenantIds: [] };
+const emptyOperator = { userId: 'u.empty-op', roles: ['operator'], tenantIds: [] };
+
+test('admin tenantIds:[] 仍可读取 ReleaseManifest；非 admin 空租户与跨租户仍 404', async () => {
+  assert.ok(await count(`SELECT count(*)::int AS n FROM release_manifest WHERE id='rmf.m1.mf'`) >= 1, 'rmf.m1.mf must already exist');
+  await rawPool.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect)
+     VALUES ('admin','release-manifest:*','rbr.manifest.read',NULL,'allow')`,
+  );
+  try {
+    const allowed = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: adminNone });
+    assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+    assert.equal(allowed.body.manifest.releaseManifestId, 'rmf.m1.mf');
+    const paired = (await rawPool.query(
+      `SELECT d.decision, d.tenant_id AS decision_tenant, e.tenant_id AS audit_tenant
+         FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+        WHERE d.subject=$1 AND d.action='rbr.manifest.read' AND e.outcome='SUCCEEDED'
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+      [adminNone.userId],
+    )).rows;
+    assert.equal(paired.length, 1);
+    assert.equal(paired[0].decision, 'PERMIT');
+    assert.equal(paired[0].decision_tenant, 'tenant-a');
+    assert.equal(paired[0].audit_tenant, 'tenant-a');
+
+    const emptyRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: emptyOperator });
+    const crossRead = await call('GET', '/api/v1/release-manifests/rmf.m1.mf', { auth: memberB });
+    const missing = await call('GET', '/api/v1/release-manifests/rmf.m1.missing', { auth: ownerA });
+    assert.equal(emptyRead.status, 404, JSON.stringify(emptyRead.body));
+    assert.equal(crossRead.status, 404, JSON.stringify(crossRead.body));
+    assert.equal(emptyRead.body.error.code, 'RELEASE_MANIFEST_NOT_FOUND');
+    assert.equal(crossRead.body.error.code, 'RELEASE_MANIFEST_NOT_FOUND');
+    assert.equal(emptyRead.body.error.decisionId, undefined);
+    assert.equal(crossRead.body.error.decisionId, undefined);
+    assert.equal(emptyRead.body.error.message, missing.body.error.message);
+    assert.equal(crossRead.body.error.message, missing.body.error.message);
+  } finally {
+    await rawPool.query(
+      `DELETE FROM policy WHERE subject='admin' AND resource='release-manifest:*' AND action='rbr.manifest.read'`,
+    );
+  }
+});

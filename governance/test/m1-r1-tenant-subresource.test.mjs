@@ -1057,3 +1057,48 @@ test('多租户 Decision 归属：authorization_decisions.tenant_id 与审计同
     [[dualOperator.userId, dualObserver.userId]],
   ), 0);
 });
+
+// 历史兼容（owner 决策）：平台 admin 的 tenantIds:[] 在子资源边界仍租户无关。语义收紧另开卡。
+// 非 admin 空租户、跨租户，以及「有别的租户成员资格的 admin」仍 404，不放宽隔离。
+const adminNone = { userId: 'u.admin-none', roles: ['admin'], tenantIds: [] };
+const adminOtherTenant = { userId: 'u.admin-b', roles: ['admin'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
+const emptyOperator = { userId: 'u.empty-op', roles: ['operator'], tenantIds: [] };
+
+test('admin tenantIds:[] 仍可读取资产草稿；非 admin 空租户、跨租户与他租户 admin 仍 404', async () => {
+  assert.ok(await count(`SELECT count(*)::int AS n FROM asset_drafts WHERE id='draft.m1.a'`) >= 1, 'draft.m1.a must already exist');
+  await rawPool.query(
+    `INSERT INTO policy (subject, resource, action, data_scope, effect)
+     VALUES ('admin','asset-draft:*','ast.draft.read',NULL,'allow')`,
+  );
+  try {
+    const allowed = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: adminNone });
+    assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+    assert.ok(allowed.body.items.some((item) => item.id === 'draft.m1.a'));
+    const paired = (await rawPool.query(
+      `SELECT d.decision, d.tenant_id AS decision_tenant, e.tenant_id AS audit_tenant
+         FROM asset_audit_event e JOIN authorization_decisions d ON d.id = e.decision_id
+        WHERE d.subject=$1 AND d.action='ast.draft.read' AND e.outcome='SUCCEEDED'
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1`,
+      [adminNone.userId],
+    )).rows;
+    assert.equal(paired.length, 1);
+    assert.equal(paired[0].decision, 'PERMIT');
+    assert.equal(paired[0].decision_tenant, 'tenant-a');
+    assert.equal(paired[0].audit_tenant, 'tenant-a');
+
+    const emptyRead = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: emptyOperator });
+    const crossRead = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: memberB });
+    const otherAdmin = await call('GET', `/api/v1/assets/${ASSET_A}/drafts`, { auth: adminOtherTenant });
+    const missing = await call('GET', '/api/v1/assets/asset.m1.missing/drafts', { auth: memberB });
+    for (const denied of [emptyRead, crossRead, otherAdmin]) {
+      assert.equal(denied.status, 404, JSON.stringify(denied.body));
+      assert.equal(denied.body.error.code, 'ASSET_NOT_FOUND');
+      assert.equal(denied.body.error.decisionId, undefined);
+      assert.deepEqual(denied.body, missing.body);
+    }
+  } finally {
+    await rawPool.query(
+      `DELETE FROM policy WHERE subject='admin' AND resource='asset-draft:*' AND action='ast.draft.read'`,
+    );
+  }
+});

@@ -204,8 +204,49 @@ pull_request `48742548084`，交付记录提交 `d070015` 的 push `48742682965`
 
 ### 仍存条件（不在本任务范围）
 
-- `admin` 的 `tenantIds: []` 语义变更属 owner 决策：本次未回退、未修改，保持 #52 现状。
 - `GET /lifecycle` 接 PDP 不在本切片范围：本次未接入。
+
+## admin `tenantIds: []` 语义保留（2026-12-11）
+
+owner 决策：本切片**保留**平台 admin 的 `tenantIds: []` 旧语义，并披露。这是历史兼容，不是新的放宽。
+语义收紧（空租户 admin 改为失败关闭）另开卡，不在本提交里做，也不通过改测试预期来掩盖。
+
+改动前，`requireReleaseManagementAccess` 用原始 `auth.roles` 判定平台 admin，admin 与对象租户无关，
+`tenantIds: []` 仍可管理 ReleaseManifest。`#52` 接入 PDP 后，`buildPrincipal` 对显式空 `tenantIds`
+的人类主体清空角色，admin 因此变成 `NO_ROLE_ASSIGNMENT`。当时把 `skill-manifest.test.mjs` 的夹具改成
+`tenantIds: ['tenant-a']` 才保住 200，等于用测试预期盖住了行为变化。本提交把该夹具恢复为 `tenantIds: []`，
+并保持 200。
+
+- 只在新产品路径补回角色：`release-manifest-authz` 与 `subresource-boundary` 在调用 PDP 前，
+  若主体是平台 admin 且 `tenantIds` 显式为 `[]`，只把 `admin` 补回求值主体。其他角色保持清空。
+  不修改全局 `buildPrincipal`，市场等其他 PDP 调用点的「无租户则无角色」不变。
+- 可见性：这两条路径把该 admin 视为租户无关，因此显式 admin allow 策略仍能 PERMIT。
+  子资源上的 AssetPermission 仍走授权行：admin 默认 MAINTAIN，显式 DENY 仍优先；
+  不把 `assetTenantScope` 的空成员资格拒绝套到这个历史例外上。
+- 有其他租户成员资格的 admin 在子资源上仍只看成员集合，不因本例外跨租户。
+- 非 admin 的空 `tenantIds` 与跨租户仍按不可见对象 404，正文与不存在一致，不返回 decisionId。
+- 列表查询仍用成员集合做 SQL 过滤。空数组成员看不到其他租户的行。
+
+回归：
+
+- `skill-manifest.test.mjs`：admin `tenantIds: []` 读清单仍 200；editor `tenantIds: []` 仍 404。
+- `m1-r1-manifest-lifecycle-pdp.test.mjs`：admin 空租户读清单 200，Decision 与审计的 `tenant_id` 都是对象租户；
+  operator 空租户与跨租户仍 404。
+- `m1-r1-tenant-subresource.test.mjs`：admin 空租户读草稿 200，Decision 与审计同记对象租户；
+  operator 空租户、跨租户、以及只属于其他租户的 admin 仍 404。
+
+### 验证（本机实测）
+
+- Windows Node v24.19.0：`node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` exit 0。
+- Windows Node v24.19.0：`node --import tsx --test test/skill-manifest.test.mjs`：
+  tests 28 / pass 28 / fail 0 / skipped 0。
+- SUSE c1test、ext4、Node v24.19.0、`LANG=en_US.UTF-8`：同一 `tsc --noEmit` exit 0。
+  `node --import tsx --test --test-concurrency=1` 跑
+  `m1-r1-manifest-lifecycle-pdp.test.mjs`、`m1-r1-tenant-subresource.test.mjs`、
+  `asset-v2-lifecycle.test.mjs`、`asset-v2-permission.test.mjs`：
+  tests 46 / pass 46 / fail 0 / skipped 0。
+  其中两条新回归（admin 空租户放行，非 admin 空租户/跨租户仍 404）都通过。
+- 未合并、未改 base、未 force-push、未接 `GET /lifecycle` PDP、未切 PEP/MARKET。
 
 ## 未覆盖项 / 边界
 

@@ -591,9 +591,17 @@ test('release manifest routes enforce principal and tenant authorization (P2-2)'
     assert.equal(crossTenantRead.json().error.decisionId, undefined);
     const nodeRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ nodeId: 'node.1', tenantId: 'tenant-a' }) });
     assert.equal(nodeRead.statusCode, 403);
-    const adminRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.admin', roles: ['admin'], tenantIds: ['tenant-a'] }) });
+    // 历史兼容（owner 决策）：平台 admin 的 tenantIds:[] 仍租户无关，保持改动前的 200。
+    // 语义收紧另开卡。不要把空数组改成某个租户来掩盖真实行为。
+    const adminRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.admin', roles: ['admin'], tenantIds: [] }) });
     assert.equal(adminRead.statusCode, 200);
     assert.equal(adminRead.json().contentDigest, envelope.contentDigest);
+    // 非 admin 的空 tenantIds 不享受该例外：角色仍被清空，按不可见对象 404，与跨租户同形。
+    const emptyTenantRead = await app.inject({ method: 'GET', url: manifestUrl, headers: auth({ userId: 'u.empty', roles: ['editor'], tenantIds: [] }) });
+    assert.equal(emptyTenantRead.statusCode, 404);
+    assert.equal(emptyTenantRead.json().error.code, 'RELEASE_MANIFEST_NOT_FOUND');
+    assert.equal(emptyTenantRead.json().error.decisionId, undefined);
+    assert.equal(emptyTenantRead.json().error.message, crossTenantRead.json().error.message);
 
     const nodeVerify = await app.inject({ method: 'POST', url: `${manifestUrl}/verify`, payload: {}, headers: auth({ nodeId: 'node.1', tenantId: 'tenant-a' }) });
     assert.equal(nodeVerify.statusCode, 403);
