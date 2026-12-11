@@ -776,4 +776,147 @@ test('原始事件没有审批绑定时不能当作合法重放', async () => {
   assert.equal(version.definition_status, 'draft');
   assert.equal(version.current_version, null);
 });
+
+test('退回 EVALUATED 后默认键再次批准写入当前轮次，旧审批不能回放', async () => {
+  const digest = DIGEST('s');
+  const versionId = 'asset.r104.cycle@1.0.0';
+  await insertAsset('asset.r104.cycle', versionId, digest);
+  const first = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const approved = await transition(versionId, { to: 'APPROVED', approvalId: first.approvalId });
+  assert.equal(approved.statusCode, 200, approved.body);
+  assert.equal(approved.json().idempotentReplay, false);
+  const firstReplay = await transition(versionId, { to: 'APPROVED', approvalId: first.approvalId });
+  assert.equal(firstReplay.statusCode, 200, firstReplay.body);
+  assert.equal(firstReplay.json().idempotentReplay, true);
+  assert.equal(await eventCount(versionId, 'APPROVED'), 1);
+  const back = await transition(versionId, { to: 'EVALUATED' });
+  assert.equal(back.statusCode, 200, back.body);
+  assert.equal((await versionRow(versionId)).lifecycle_state, 'EVALUATED');
+  const second = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const again = await transition(versionId, { to: 'APPROVED', approvalId: second.approvalId });
+  assert.equal(again.statusCode, 200, again.body);
+  assert.equal(again.json().idempotentReplay, false);
+  assert.equal(await eventCount(versionId, 'APPROVED'), 2);
+  assert.equal((await versionRow(versionId)).approval_id, second.approvalId);
+  assert.equal((await versionRow(versionId)).lifecycle_state, 'APPROVED');
+  assert.equal((await approvalFact(second.approvalId)).status, 'CONSUMED');
+  assert.equal(await consumedOutbox(second.approvalId), 1);
+  assert.equal(await consumedOutbox(first.approvalId), 1);
+  const replaySecond = await transition(versionId, { to: 'APPROVED', approvalId: second.approvalId });
+  assert.equal(replaySecond.statusCode, 200, replaySecond.body);
+  assert.equal(replaySecond.json().idempotentReplay, true);
+  assert.equal(await eventCount(versionId, 'APPROVED'), 2);
+  assert.equal(await consumedOutbox(second.approvalId), 1);
+  const replayFirst = await transition(versionId, { to: 'APPROVED', approvalId: first.approvalId });
+  assert.equal(replayFirst.statusCode, 409, replayFirst.body);
+  assert.equal(replayFirst.json().error.code, 'ASSET_LIFECYCLE_REPLAY_MISMATCH');
+  assert.equal(await eventCount(versionId, 'APPROVED'), 2);
+  assert.equal((await versionRow(versionId)).approval_id, second.approvalId);
+  assert.equal(await consumedOutbox(first.approvalId), 1);
+  assert.equal((await approvalFact(first.approvalId)).status, 'CONSUMED');
+});
+
+test('显式新键再次批准后，当前审批可回放，旧审批被拒绝', async () => {
+  const digest = DIGEST('t');
+  const versionId = 'asset.r104.cycle.key@1.0.0';
+  await insertAsset('asset.r104.cycle.key', versionId, digest);
+  const first = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const approved = await transition(versionId, { to: 'APPROVED', approvalId: first.approvalId });
+  assert.equal(approved.statusCode, 200, approved.body);
+  const back = await transition(versionId, { to: 'EVALUATED' });
+  assert.equal(back.statusCode, 200, back.body);
+  const second = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const key = `asset-lifecycle:${versionId}:cycle-2`;
+  const again = await transition(versionId, { to: 'APPROVED', approvalId: second.approvalId, idempotencyKey: key });
+  assert.equal(again.statusCode, 200, again.body);
+  assert.equal(again.json().idempotentReplay, false);
+  assert.equal(await eventCount(versionId, 'APPROVED'), 2);
+  assert.equal((await versionRow(versionId)).approval_id, second.approvalId);
+  assert.equal(await consumedOutbox(second.approvalId), 1);
+  const withKey = await transition(versionId, { to: 'APPROVED', approvalId: second.approvalId, idempotencyKey: key });
+  assert.equal(withKey.statusCode, 200, withKey.body);
+  assert.equal(withKey.json().idempotentReplay, true);
+  const withoutKey = await transition(versionId, { to: 'APPROVED', approvalId: second.approvalId });
+  assert.equal(withoutKey.statusCode, 200, withoutKey.body);
+  assert.equal(withoutKey.json().idempotentReplay, true);
+  assert.equal(await consumedOutbox(second.approvalId), 1);
+  assert.equal(await eventCount(versionId, 'APPROVED'), 2);
+  const old = await transition(versionId, { to: 'APPROVED', approvalId: first.approvalId });
+  assert.equal(old.statusCode, 409, old.body);
+  assert.equal(old.json().error.code, 'ASSET_LIFECYCLE_REPLAY_MISMATCH');
+  assert.equal(await eventCount(versionId, 'APPROVED'), 2);
+  assert.equal((await versionRow(versionId)).approval_id, second.approvalId);
+  assert.equal(await consumedOutbox(first.approvalId), 1);
+});
+
+test('再次批准命中上一轮事件且审批或 Digest 不同时整笔回滚', async () => {
+  const digest = DIGEST('u');
+  const versionId = 'asset.r104.cycle.conflict@1.0.0';
+  await insertAsset('asset.r104.cycle.conflict', versionId, digest);
+  const first = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const approved = await transition(versionId, { to: 'APPROVED', approvalId: first.approvalId });
+  assert.equal(approved.statusCode, 200, approved.body);
+  const oldKey = (await pool.query(
+    'SELECT idempotency_key FROM asset_lifecycle_event WHERE asset_version_id=$1 AND to_state=$2 ORDER BY occurred_at, event_id LIMIT 1',
+    [versionId, 'APPROVED'],
+  )).rows[0].idempotency_key;
+  const back = await transition(versionId, { to: 'EVALUATED' });
+  assert.equal(back.statusCode, 200, back.body);
+  const second = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const conflict = await transition(versionId, { to: 'APPROVED', approvalId: second.approvalId, idempotencyKey: oldKey });
+  assert.equal(conflict.statusCode, 409, conflict.body);
+  assert.equal(conflict.json().error.code, 'ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT');
+  await assertUnconsumed(second.approvalId, versionId, 'APPROVED', 1);
+  assert.equal((await versionRow(versionId)).lifecycle_state, 'EVALUATED');
+  assert.equal((await versionRow(versionId)).approval_id, first.approvalId);
+
+  const digestVersion = 'asset.r104.cycle.digest@1.0.0';
+  const digestAsset = 'asset.r104.cycle.digest';
+  await insertAsset(digestAsset, digestVersion, digest);
+  const bound = await makeApproved(bind(digestVersion, digest, 'ast.version.approve'));
+  const digestKey = `asset-lifecycle:${digestVersion}:EVALUATED->APPROVED`;
+  await pool.query(
+    `INSERT INTO asset_lifecycle_event
+       (event_id, idempotency_key, tenant_id, asset_id, asset_version_id, event_type, from_state, to_state, actor_type, actor, approval_id, content_digest)
+     VALUES ($1,$2,'tenant-a',$3,$4,'ASSET_VERSION_APPROVED','EVALUATED','APPROVED','human','u.owner-a',$5,$6)`,
+    ['ale.r104.cycle.digest', digestKey, digestAsset, digestVersion, bound.approvalId, DIGEST('z')],
+  );
+  const digestConflict = await transition(digestVersion, { to: 'APPROVED', approvalId: bound.approvalId, idempotencyKey: digestKey });
+  assert.equal(digestConflict.statusCode, 409, digestConflict.body);
+  assert.equal(digestConflict.json().error.code, 'ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT');
+  await assertUnconsumed(bound.approvalId, digestVersion, 'APPROVED', 1);
+  assert.equal((await versionRow(digestVersion)).lifecycle_state, 'EVALUATED');
+  assert.equal((await versionRow(digestVersion)).approval_id, null);
+});
+
+test('并发再次批准只有当前这一轮能成功', async () => {
+  const digest = DIGEST('v');
+  const versionId = 'asset.r104.cycle.race@1.0.0';
+  await insertAsset('asset.r104.cycle.race', versionId, digest);
+  const first = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const approved = await transition(versionId, { to: 'APPROVED', approvalId: first.approvalId });
+  assert.equal(approved.statusCode, 200, approved.body);
+  const back = await transition(versionId, { to: 'EVALUATED' });
+  assert.equal(back.statusCode, 200, back.body);
+  const left = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const right = await makeApproved(bind(versionId, digest, 'ast.version.approve'));
+  const [one, two] = await Promise.all([
+    transition(versionId, { to: 'APPROVED', approvalId: left.approvalId }),
+    transition(versionId, { to: 'APPROVED', approvalId: right.approvalId }),
+  ]);
+  const results = [one, two];
+  assert.equal(results.filter((item) => item.statusCode === 200).length, 1, results.map((item) => item.body).join('\n'));
+  assert.equal(results.filter((item) => item.statusCode === 409).length, 1);
+  assert.equal(await eventCount(versionId, 'APPROVED'), 2);
+  const facts = await Promise.all([approvalFact(left.approvalId), approvalFact(right.approvalId)]);
+  const consumed = facts.filter((fact) => fact.status === 'CONSUMED');
+  const waiting = facts.filter((fact) => fact.status === 'APPROVED' && fact.consumed_at == null);
+  assert.equal(consumed.length, 1);
+  assert.equal(waiting.length, 1);
+  assert.equal(await consumedOutbox(left.approvalId) + await consumedOutbox(right.approvalId), 1);
+  const version = await versionRow(versionId);
+  assert.equal(version.lifecycle_state, 'APPROVED');
+  assert.ok(version.approval_id === left.approvalId || version.approval_id === right.approvalId);
+  assert.equal((await approvalFact(version.approval_id)).status, 'CONSUMED');
+});
 });

@@ -254,13 +254,7 @@ export async function recordLifecycleEvent(
 ): Promise<{ event: any; replayed: boolean }> {
   const existing = (await client.query('SELECT * FROM asset_lifecycle_event WHERE idempotency_key=$1', [input.idempotencyKey])).rows[0];
   if (existing) {
-    if (existing.asset_version_id !== input.versionId || existing.to_state !== input.toState) {
-      throw assetError(409, LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'the lifecycle idempotency key was used for a different transition', {
-        idempotencyKey: input.idempotencyKey,
-        existing: { versionId: existing.asset_version_id, toState: existing.to_state },
-        requested: { versionId: input.versionId, toState: input.toState },
-      });
-    }
+    assertSameLifecycleFact(existing, input);
     return { event: existing, replayed: true };
   }
 
@@ -282,11 +276,12 @@ export async function recordLifecycleEvent(
   )).rows[0];
   if (!inserted) {
     const current = (await client.query('SELECT * FROM asset_lifecycle_event WHERE idempotency_key=$1', [input.idempotencyKey])).rows[0];
-    if (!current || current.to_state !== input.toState || current.asset_version_id !== input.versionId) {
+    if (!current) {
       throw assetError(409, LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'concurrent lifecycle write with a conflicting fact', {
         idempotencyKey: input.idempotencyKey,
       });
     }
+    assertSameLifecycleFact(current, input);
     return { event: current, replayed: true };
   }
 
@@ -469,7 +464,7 @@ async function consumeControlledApproval(
  * 必须在任何新的审批消费之前调用。不把 CONSUMED 改回 APPROVED。
  *
  * 合法重放（返回，不消费、不写第二个事件或 Outbox）：
- * - 请求的 approvalId、版本、Digest 与建立该状态的最早事件一致，且
+ * - 请求的 approvalId、版本、Digest 与建立当前所处状态的那次事件一致，且
  * - 调用方提供的 idempotencyKey 等于该事件的 key，或调用方没有提供 key。
  * 未提供 key 时，默认 key 会因为当前状态已是目标而变成 adopt:键，不能用它否定同一次事实。
  * 原始审批之后过期也不重新进入消费，所以过期不破坏这次回放。
@@ -483,14 +478,50 @@ async function consumeControlledApproval(
  * 审批不存在或调用方看不见 → 404 APPROVAL_NOT_FOUND。发布路由始终带上它自己的固定键。
  * 原始事件没有 approval_id 或 Digest，无法证明匹配 → 409 ASSET_LIFECYCLE_REPLAY_MISMATCH，不消费。
  */
+/**
+ * 建立当前所处状态的那次迁移：该目标状态最新的一条事件，不是全历史最早的一条。
+ * PUBLISHED 不能退回再进入，所以最新一条就是唯一一条。再次 APPROVED 则绑到当前这一轮。
+ * 同一 occurred_at 再按 created_at、event_id 降序，同一次读取结果稳定。
+ * 查询跑在调用方事务里，能看见本事务已写入的行；版本行先 FOR UPDATE，并发迁移会排队。
+ */
 async function establishingLifecycleEvent(client: Db, versionId: string, target: string): Promise<any | null> {
   return (await client.query(
     `SELECT * FROM asset_lifecycle_event
       WHERE asset_version_id=$1 AND to_state=$2
-      ORDER BY occurred_at, event_id
+      ORDER BY occurred_at DESC, created_at DESC, event_id DESC
       LIMIT 1`,
     [versionId, target],
   )).rows[0] ?? null;
+}
+
+function defaultLifecycleKey(versionId: string, from: string, target: string): string {
+  return from === target
+    ? `asset-lifecycle:${versionId}:adopt:${target}`
+    : `asset-lifecycle:${versionId}:${from}->${target}`;
+}
+
+/** 同一幂等键已经记过账时，审批、Digest 或来源状态不同就不是同一次迁移。 */
+function assertSameLifecycleFact(existing: any, input: LifecycleTransitionRecord): void {
+  const sameVersion = existing.asset_version_id === input.versionId && existing.to_state === input.toState;
+  const requestedApproval = isNonEmptyString(input.approvalId) ? input.approvalId.trim() : null;
+  const existingApproval = isNonEmptyString(existing.approval_id) ? existing.approval_id : null;
+  const requestedDigest = isNonEmptyString(input.contentDigest) ? input.contentDigest.trim() : null;
+  const existingDigest = isNonEmptyString(existing.content_digest) ? existing.content_digest : null;
+  const approvalDiffers = !!requestedApproval && requestedApproval !== existingApproval;
+  const digestDiffers = !!requestedDigest && !!existingDigest && requestedDigest !== existingDigest;
+  const fromDiffers = !!input.fromState && !!existing.from_state && input.fromState !== existing.from_state;
+  if (sameVersion && !approvalDiffers && !digestDiffers && !fromDiffers) return;
+  throw assetError(409, LIFECYCLE_IDEMPOTENCY_CONFLICT_CODE, 'the lifecycle idempotency key was used for a different transition', {
+    idempotencyKey: input.idempotencyKey,
+    existing: {
+      versionId: existing.asset_version_id, toState: existing.to_state, fromState: existing.from_state ?? null,
+      approvalId: existingApproval, digest: existingDigest,
+    },
+    requested: {
+      versionId: input.versionId, toState: input.toState, fromState: input.fromState ?? null,
+      approvalId: requestedApproval, digest: requestedDigest,
+    },
+  });
 }
 
 async function assertControlledReplay(client: Db, req: any, input: {
@@ -675,6 +706,13 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
         return replayLifecycleResult(client, locked, definition);
       }
     }
+    // 第一轮沿用 from->target。退回后再进入是新轮次：键带上锁定行的 lifecycle_revision，
+    // 避免再次命中上一轮同一 (version, toState) 的默认键。调用方显式给的键保持原样。
+    let writeKey = callerSuppliedKey ? suppliedKey : defaultLifecycleKey(versionId, current.state, target);
+    if (!callerSuppliedKey && current.state !== target) {
+      const priorEntry = await establishingLifecycleEvent(client, versionId, target);
+      if (priorEntry) writeKey = `${writeKey}:rev:${Number(locked.lifecycle_revision ?? 1)}`;
+    }
     let guard: { decisionId: string; policyVersion: string; policyDigest: string } | null = null;
     if (mustConsume) {
       if (!approvalId) {
@@ -705,7 +743,7 @@ export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Pro
       reason,
       approvalId,
       contentDigest: locked.content_digest ?? null,
-      idempotencyKey,
+      idempotencyKey: writeKey,
       safeReasonCode: `ASSET_VERSION_${target}`,
       decisionId: guard?.decisionId ?? null,
       policyVersion: guard?.policyVersion ?? null,
