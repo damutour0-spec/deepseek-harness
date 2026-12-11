@@ -1,7 +1,7 @@
 # AC-CI-U11-ISOLATED-PG 交付记录
 
 日期：2026-12-11。基线：`feat/eaagp001-ontology-skill` `da9c2b1dbf5d682d9b54663af6c448292ffd26d3`。
-分支：`damutour0-spec/u11-isolated-pg-fix`。PR base 同为 `feat/eaagp001-ontology-skill`。PR 链接在开出后回填。
+分支：`damutour0-spec/u11-isolated-pg-fix`。PR：https://github.com/damutour0-spec/deepseek-harness/pull/55 ，base `feat/eaagp001-ontology-skill`。代码提交 `c405cbe95ac7db4f0db3c2b81c607fe721a91422`。
 本记录不是 M1 验收。本切片完成不等于 M1 通过。M2 与生产不启动。未合并。
 
 ## 结论
@@ -39,5 +39,7 @@ WSL 发行版 `SUSE-Linux-Enterprise-15-SP6`，`/etc/os-release` 为 SUSE Linux 
 - 未跑仓库根目录 `npm test`（console、浏览器、mTLS、runtime）。本任务要求的是 governance 全量、tsc/build 和相关回归。
 - 未在 Windows 账户下跑 embedded-postgres。该账户名不是合法 UTF-8，initdb 会失败；验收环境是上面的 WSL。
 - 未对生产库执行迁移，未改生产配置。
-- CI 在 PR 开出后另记。queued 或 Setup 失败不会写成测试通过。
+- PR：https://github.com/damutour0-spec/deepseek-harness/pull/55 。head `c405cbe95ac7db4f0db3c2b81c607fe721a91422`。
+- push 触发的 regression run [48770299251](https://github.com/damutour0-spec/deepseek-harness/actions/runs/48770299251) 第一次 Checkout 失败：`git upload-pack: not our ref c405cbe95ac7db4f0db3c2b81c607fe721a91422`。那一次测试没有跑，不算通过。同一 run 随后重试，Checkout 成功，并且 Run complete regression 与 Upload verification evidence 都是 success。job conclusion 为 success。
+- pull_request 触发的 run [48770339176](https://github.com/damutour0-spec/deepseek-harness/actions/runs/48770339176) 随后也完成。Checkout、Run complete regression、Upload verification evidence 都是 success。job conclusion 为 success。没有 review。未合并。
 - 失败路径探针只存在于 WSL 副本，跑完已从 `u11-new.test.mjs` 恢复。提交树没有这条抛错。
