@@ -143,5 +143,42 @@
     "certificateRotation": "2026-12-12 14:00-15:30; not executed by this revision",
     "productionAdmission": "NOT ADMITTED",
     "labEvidenceUnchanged": true
+  },
+  "signoff20261212": {
+    "date": "2026-12-12",
+    "id": "GAPA-R1-05-M1-SIGNOFF-2026-12-12",
+    "signer": "Grok",
+    "report": ".tasks/in-progress/GAPA-R1-05/qa-signoff-20261212.md",
+    "note": "Index only. Does not replace the lab run fields above.",
+    "mainlineBranch": "feat/eaagp001-ontology-skill",
+    "mainlineHead": "65141db9c29c5dcf90762ebbe3fe77ee84a86ade",
+    "sequence": "PASS",
+    "verify": "CONDITIONAL PASS",
+    "m1SecurityFoundation": "PASS with disclosed residuals and boundaries",
+    "section6_5": "Owner decision 2026-12-12: M2-before boundary; M1 does not require every type to be approval-controlled",
+    "merges": {
+      "51": "0b3c45c95c256eca06135be13f9a218c69881089",
+      "52": "b11f31298587cfb8a16773a3137fbcb890ee0cf1",
+      "53": "7543d801710e99a7b9ba3b81c04f30e5e33c5262",
+      "60": "65141db9c29c5dcf90762ebbe3fe77ee84a86ade",
+      "61": "c29b1906c516bb945927e06a50eaee27fbdd1132"
+    },
+    "headPushRegression": {
+      "run": 48924219834,
+      "conclusion": "failure",
+      "failedStep": "Run complete regression",
+      "cause": "test:ui timed out waiting for http://127.0.0.1:9667/json/version",
+      "governanceTestsInSameJob": "1834 fail 0",
+      "nodeAgentTestsInSameJob": "298 fail 0",
+      "notHostedGreen": true
+    },
+    "ac7_08": "NOT RUN",
+    "ac7_09": "NOT RUN",
+    "ac8Production": "NOT RUN",
+    "productionAdmission": "NOT ADMITTED",
+    "labEvidenceUnchanged": true,
+    "migrationsRun": false,
+    "productionConnected": false,
+    "pepOrMarketSwitched": false
   }
 }
