@@ -13,6 +13,8 @@
 
 本记录只证明：在隔离的实验室进程里，节点装载门对合法 v1/v2/v3 工件和合法 SessionManifest 给出了与脚本预期一致的摘要、版本和本地 Ready，并且列出的负向输入在落盘或回传 Ready 之前被拒绝。它不证明 DSH 进程真的执行过，也不代替另一平台的独立 QA。
 
+后续残留补证见 [residual-evidence.md](residual-evidence.md)。下面的 17/17 与结果 JSON 仍是 PR #81 当时的运行。`activationGate` 现已改为调用 `deploy()` 使用的 `assertArtifactDigest`。`expectedDigest` 不一致拒绝、一致通过，以及外层 `sessionId`、`revocationEpoch`、`audience` 的篡改拒绝和合法值放行，记在 node-agent 测试里。M4 仍然不通过。
+
 ## 1. 环境
 
 命令（仓库根目录）：
@@ -66,7 +68,7 @@ summary 17/17 failed 0
 
 ## 2. 正向
 
-装载门与 `node-agent.mjs` 的 `deploy()` 在 `mkdir` 之前的顺序相同：`artifactPayload` → `digestOf` → 与 `content_digest` 比较 → `assertOntologyProjectionBound` → 才写 `lab-activation.json`。`deploy()` 本身未调用，因此没有 `cordis.patch.yml`，也没有 `active.json`。这里的 `GATE_PASS` 是这道门通过，不是 DSH 激活完成。
+装载门在写 `lab-activation.json` 之前调用 `deploy()` 的 `assertArtifactDigest`（复算 `content_digest`，并在传入 `expectedDigest` 时再比较），然后 `assertOntologyProjectionBound`。这次 17 项没有传入 `expectedDigest`。`deploy()` 本身未调用，因此没有 `cordis.patch.yml`，也没有 `active.json`。这里的 `GATE_PASS` 是这道门通过，不是 DSH 激活完成。
 
 | 用例 | 口径 | Digest | 版本 / Ready | 落盘 |
 |---|---|---|---|---|
