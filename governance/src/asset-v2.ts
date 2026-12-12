@@ -5,6 +5,7 @@
  *   - AssetType Registry（类型注册/查询/校验入口骨架）
  *   - 最小 AssetPermission（VIEW/EDIT/MAINTAIN + tenant）
  *   - AssetVersion 生命周期（事件 → 投影 + 显式迁移 API）
+ *   - GAPC-P0-01：按租户回读已铸造 Release（只读，不改 package_release 状态机）
  *   - 既有冻结/评估/发布路由的生命周期事件与审计补齐观察器
  *
  * 挂载点：`src/assets/routes.ts` 的 registerAssetIdentityRoutes（由 index.ts 调用），
@@ -14,12 +15,14 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { installAssetVersionLifecycleObserver, registerAssetLifecycleRoutes } from './asset-lifecycle.js';
 import { registerAssetPermissionRoutes } from './asset-permission.js';
+import { registerReleaseAuthorityRoutes } from './release-authority-read.js';
 import { registerAssetTypeRegistry } from './asset-type-registry.js';
 
 export function registerAssetV2(app: FastifyInstance, pool: Pool): void {
   registerAssetTypeRegistry(app, pool);
   registerAssetPermissionRoutes(app, pool);
   registerAssetLifecycleRoutes(app, pool);
+  registerReleaseAuthorityRoutes(app, pool);
   installAssetVersionLifecycleObserver(app, pool);
 }
 
