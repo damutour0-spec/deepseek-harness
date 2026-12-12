@@ -947,7 +947,7 @@ EAAGP-002 在 RolePackage 创建时逐资产再次执行对象 PEP，保存引�
 
 <!-- rs0-registry-citation
 aliasVersion: aliases-v2
-actionCount: 197
+actionCount: 198
 astActionCount: 55
 -->
 
