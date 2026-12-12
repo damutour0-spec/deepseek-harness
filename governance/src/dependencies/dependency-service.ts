@@ -4,7 +4,11 @@
  * 语义（adr-contract-drafts.md D-AST-05 决策 1）：
  *   - relationType 至少 hard / weak / derived；历史 'uses' 不重写，读取时按 required 归一为 hard/weak；
  *   - 写边要求 source 版本属于调用者租户；target 版本必须对调用者可见（同租户或有效共享）；
- *   - 添加 hard 边若形成环，仍记录边但在响应中返回 cycleWarning（生产准入由图分析/冻结门禁阻断）。
+ *   - 新的 hard 边在同一事务内按版本 ID 顺序锁定相关版本行；hard 环回滚插入，不留行。
+ *   - Weak 与 Derived 不走这条拒绝，也不计入 Hard 环。历史边的 relation_type 不改写。
+ *   - 只锁本条边的两个端点挡不住互不相交的多边并发（例如同时写下一条更长的环）。
+ *     因此 hard 写入先取事务级咨询锁，再锁相关版本行，避免这些边一起提交。
+ *     冻结事务里的复查仍由 GAPA-R3-03 负责，本模块不改 asset-lifecycle。
  */
 import type { Pool } from 'pg';
 import { digestContent } from '../compiler.js';
@@ -14,6 +18,9 @@ import {
 import {
   asString, auditSuccess, bodyOf, iso, ownedAsset, queryOf, visibleVersion, withTransaction,
 } from '../slices/shared.js';
+
+/** 所有 hard 边写入共用一把事务咨询锁，提交或回滚时释放。 */
+const HARD_EDGE_ADVISORY_LOCK = 'governance.asset_dependencies.hard_edge';
 
 export const DEPENDENCY_RELATION_TYPES = Object.freeze(['hard', 'weak', 'derived'] as const);
 export type DependencyRelationType = (typeof DEPENDENCY_RELATION_TYPES)[number];
@@ -65,6 +72,45 @@ function cyclePathFor(edges: any[], sourceVersionId: string, targetVersionId: st
   return null;
 }
 
+function isHardRelation(row: { relation_type?: unknown; required?: unknown }): boolean {
+  return normalizeRelationType(row) === 'hard';
+}
+
+/**
+ * hard 写入的相关版本：新边两端，加上已有 hard 边（含按 required 归一成 hard 的历史 `uses`）的两端。
+ * 按版本 ID 逐行锁定，避免一条语句在排序前按堆顺序加锁。
+ */
+async function lockHardEdgeVersions(
+  client: { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> },
+  sourceVersionId: string,
+  targetVersionId: string,
+): Promise<void> {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1::text))', [HARD_EDGE_ADVISORY_LOCK]);
+  const rows = (await client.query(
+    `SELECT source_version_id, target_version_id, relation_type, required FROM asset_dependencies`,
+  )).rows;
+  const ids = new Set<string>([sourceVersionId, targetVersionId]);
+  for (const row of rows) {
+    if (!isHardRelation(row)) continue;
+    ids.add(String(row.source_version_id));
+    ids.add(String(row.target_version_id));
+  }
+  for (const id of [...ids].sort()) {
+    await client.query('SELECT id FROM asset_version WHERE id=$1 FOR UPDATE', [id]);
+  }
+}
+
+async function hardCyclePath(
+  client: { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> },
+  sourceVersionId: string,
+  targetVersionId: string,
+): Promise<string[] | null> {
+  const rows = (await client.query(
+    `SELECT source_version_id, target_version_id, relation_type, required FROM asset_dependencies`,
+  )).rows;
+  return cyclePathFor(rows.filter((row) => isHardRelation(row)), sourceVersionId, targetVersionId);
+}
+
 /** `POST /api/v1/dependencies` */
 export async function createDependency(pool: Pool, req: any): Promise<Record<string, unknown>> {
   const body = bodyOf(req);
@@ -88,6 +134,7 @@ export async function createDependency(pool: Pool, req: any): Promise<Record<str
   const dependencyId = `dep.${digestContent({ sourceVersionId, targetVersionId, relationType, sourcePath, required }).slice(7, 31)}`;
   const actor = req?.auth?.userId ?? 'dev';
   return withTransaction(pool, async (client) => {
+    if (relationType === 'hard') await lockHardEdgeVersions(client, sourceVersionId, targetVersionId);
     const inserted = (await client.query(
       `INSERT INTO asset_dependencies
          (dependency_id, tenant_id, source_version_id, target_version_id, relation_type, source_path, required,
@@ -104,8 +151,14 @@ export async function createDependency(pool: Pool, req: any): Promise<Record<str
         AND COALESCE(source_path, '') = COALESCE($4, '')`,
       [sourceVersionId, targetVersionId, relationType, sourcePath],
     )).rows[0];
-    const allEdges = await loadEdgeRows(client);
-    const cyclePath = cyclePathFor(allEdges, sourceVersionId, targetVersionId);
+    if (relationType === 'hard' && inserted) {
+      const hardCycle = await hardCyclePath(client, sourceVersionId, targetVersionId);
+      if (hardCycle) {
+        throw assetError(422, 'DEPENDENCY_HARD_CYCLE', 'hard dependency cycle is not allowed', { cyclePath: hardCycle });
+      }
+    }
+    const allEdges = relationType === 'hard' ? [] : await loadEdgeRows(client);
+    const cyclePath = relationType === 'hard' ? null : cyclePathFor(allEdges, sourceVersionId, targetVersionId);
     if (inserted) {
       await auditSuccess(client, req, {
         tenantId: source.tenant_id,
