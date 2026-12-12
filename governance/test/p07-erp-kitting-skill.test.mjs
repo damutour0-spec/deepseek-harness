@@ -84,17 +84,24 @@ test('P0-4 集成：BuildArtifact(patch/dependency_manifest) → 节点落盘 �
         ontologies: [{
           assetId: 'ontology.erp-kitting',
           versionId: 'assetv_ontology_erp_kitting_20261125',
+          version: '0.2.0',
           compiledDigest: ontology.compiledDigest,
           schemaVersion: 'eaagp.ontology/v1',
           required: true,
         }],
       },
       policies: {},
-    }, COMPILER_VERSION, RUNTIME_VERSION, {});
+    }, COMPILER_VERSION, RUNTIME_VERSION, {}, [], [{
+      assetId: 'ontology.erp-kitting',
+      assetVersionId: 'assetv_ontology_erp_kitting_20261125',
+      version: '0.2.0',
+      compiledDigest: ontology.compiledDigest,
+    }]);
     assert.deepEqual(pkg.patch.at(-1), { id: 'mfg-ontology-provider', name: '@mfg/ontology-provider', config: {} });
     const dependencyManifest = {
       schemaVersion: 'eaagp.build-dependency-manifest/v1',
       rolePackageId: 'role.kitting-checker@1.0.0',
+      ...(pkg.contentDigestSchema ? { contentDigestSchema: pkg.contentDigestSchema } : {}),
       ontologies: [{
         assetId: 'ontology.erp-kitting',
         assetVersionId: 'assetv_ontology_erp_kitting_20261125',

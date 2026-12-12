@@ -45,6 +45,12 @@ function respond(status, body, headers = {}, raw = null) {
 
 /** 治理面 BuildArtifact：assets.ontologies → dependency_manifest.ontologies（P0-4b §6.2 形状）。 */
 const governanceArtifact = () => {
+  const ontologyDependency = {
+    assetId: ONTOLOGY_ASSET_ID,
+    assetVersionId: 'assetv_ontology_erp_kitting_20261124',
+    version: ONTOLOGY_VERSION,
+    compiledDigest: ONTOLOGY_DIGEST,
+  };
   const compiled = compileDshPackage({
     role_id: ROLE_ID,
     assets: {
@@ -52,20 +58,22 @@ const governanceArtifact = () => {
       skills: [],
       ontologies: [{
         assetId: ONTOLOGY_ASSET_ID,
-        versionId: 'assetv_ontology_erp_kitting_20261124',
+        versionId: ontologyDependency.assetVersionId,
+        version: ONTOLOGY_VERSION,
         compiledDigest: ONTOLOGY_DIGEST,
         schemaVersion: 'eaagp.ontology/v1',
         required: true,
       }],
     },
     policies: {},
-  }, COMPILER_VERSION, RUNTIME_VERSION, BINDINGS);
+  }, COMPILER_VERSION, RUNTIME_VERSION, BINDINGS, [], [ontologyDependency]);
   const dependencyManifest = {
     schemaVersion: 'eaagp.build-dependency-manifest/v1',
     rolePackageId: 'role.kitting-checker@1.0.0',
+    ...(compiled.contentDigestSchema ? { contentDigestSchema: compiled.contentDigestSchema } : {}),
     ontologies: [{
       assetId: ONTOLOGY_ASSET_ID,
-      assetVersionId: 'assetv_ontology_erp_kitting_20261124',
+      assetVersionId: ontologyDependency.assetVersionId,
       version: ONTOLOGY_VERSION,
       compiledDigest: ONTOLOGY_DIGEST,
       contentDigest: ONTOLOGY_DIGEST,
@@ -84,13 +92,15 @@ test('方案 A 端到端：BuildArtifact → 节点落盘 → prompt 可读路�
     const sessionArtifactRoot = join(artifactRoot, INSTANCE_ID, 'sessions');
     const artifact = governanceArtifact();
 
-    // 1) patch 注入：有 ontologies 的 BuildArtifact 挂载只读 provider，且 patch 参与 content_digest。
+    // 1) patch 注入：有 ontologies 的 BuildArtifact 挂载只读 provider，且 patch + 投影参与 v3 content_digest。
     assert.deepEqual(artifact.compiled.patch.at(-1), { id: 'mfg-ontology-provider', name: '@mfg/ontology-provider', config: {} });
     assert.equal(artifact.contentDigest, digestContent({
       patch: artifact.compiled.patch,
       profileBundleRefs: artifact.compiled.profileBundleRefs,
       compilerVersion: COMPILER_VERSION,
       runtimeVersion: RUNTIME_VERSION,
+      contentDigestSchema: artifact.compiled.contentDigestSchema,
+      ontologies: artifact.compiled.ontologies,
     }));
 
     // 2) 节点装载（P0-5）：签名 SessionManifest 的 ONTOLOGY Entry → 校验 → 内容寻址落盘。

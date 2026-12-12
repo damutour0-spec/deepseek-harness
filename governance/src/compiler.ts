@@ -11,11 +11,15 @@ export interface DshBuildOutput {
   contentDigestSchema?: string;
   /** 参与 contentDigest 的 knowledge 精确依赖（与 dependency_manifest.knowledge 同形状）。 */
   knowledge?: BuildKnowledgeDependency[];
+  /** 参与 contentDigest 的 ontology 精确依赖（与 dependency_manifest.ontologies 同形状，归一化后）。 */
+  ontologies?: BuildOntologyDependency[];
 }
 
 /** BuildArtifact contentDigest 口径。v1 = 既有 `{patch,profileBundleRefs,compilerVersion,runtimeVersion}`。 */
 export const BUILD_CONTENT_DIGEST_SCHEMA_V1 = 'eaagp.build-content-digest/v1';
 export const BUILD_CONTENT_DIGEST_SCHEMA_V2 = 'eaagp.build-content-digest/v2';
+/** v3：在 v1/v2 之上把 `dependency_manifest.ontologies[]` 的精确依赖纳入摘要（ADR-0024）。 */
+export const BUILD_CONTENT_DIGEST_SCHEMA_V3 = 'eaagp.build-content-digest/v3';
 
 /** dependency_manifest.knowledge 的最小固定事实；`assetVersionId` 固定 id+version，`digest` 固定内容。 */
 export interface BuildKnowledgeDependency {
@@ -24,6 +28,21 @@ export interface BuildKnowledgeDependency {
   version: string;
   digest: string;
 }
+
+/**
+ * dependency_manifest.ontologies[] 的最小固定事实。
+ * 这四个字段决定节点实际装载/注入的 Ontology 内容寻址对象，缺一不可：
+ * `assetId`/`version` 决定索引路径，`compiledDigest` 决定读取的字节，`assetVersionId` 固定不可变版本。
+ */
+export interface BuildOntologyDependency {
+  assetId: string;
+  assetVersionId: string;
+  version: string;
+  compiledDigest: string;
+}
+
+/** 已签 patch 中 Ontology Provider 行的插件名；节点与治理面必须按此名严格对齐。 */
+export const ONTOLOGY_PROVIDER_PLUGIN_NAME = '@mfg/ontology-provider';
 
 function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -53,8 +72,96 @@ export function normalizeBuildKnowledgeDependencies(input: unknown): BuildKnowle
 }
 
 /**
- * 工件 digest payload。knowledge 非空 → v2（新增 `contentDigestSchema` + `knowledge`）；
- * 否则逐字节保持 v1，保证 tools-only / skill-only 新构建与历史工件摘要不变。
+ * 归一化 ontologies 依赖：只保留固定四字段，按 `assetVersionId` code point 排序并去重。
+ * 与 knowledge 相同，排序/去重必须发生在 digest 之前，避免 JSONB 往返或调用顺序改变摘要。
+ */
+export function normalizeBuildOntologyDependencies(input: unknown): BuildOntologyDependency[] {
+  if (!Array.isArray(input)) return [];
+  const byVersion = new Map<string, BuildOntologyDependency>();
+  for (const item of input) {
+    if (!item || typeof item !== 'object') continue;
+    const assetId = trimmed((item as any).assetId);
+    const assetVersionId = trimmed((item as any).assetVersionId ?? (item as any).versionId);
+    const version = trimmed((item as any).version);
+    const compiledDigest = trimmed((item as any).compiledDigest ?? (item as any).contentDigest);
+    if (!assetId || !assetVersionId || !version || !compiledDigest) continue;
+    byVersion.set(assetVersionId, { assetId, assetVersionId, version, compiledDigest });
+  }
+  return [...byVersion.values()].sort((left, right) => (
+    left.assetVersionId < right.assetVersionId ? -1 : left.assetVersionId > right.assetVersionId ? 1 : 0
+  ));
+}
+
+function ontologyProviderRows(patch: unknown): any[] {
+  if (!Array.isArray(patch)) return [];
+  return patch.filter((row) => row && typeof row === 'object' && (row as any).name === ONTOLOGY_PROVIDER_PLUGIN_NAME);
+}
+
+/**
+ * 校验 BuildArtifact 的 Ontology 投影是否受摘要保护（ADR-0024）。
+ *
+ * - v3 + 非空 `ontologies`：投影必须与已签 patch 中的唯一 Ontology Provider 行严格一致；
+ * - 历史 v1/v2/无 marker + 非空 `ontologies`：**fail-closed**，旧口径无法证明投影未脱离
+ *   工件完整性保护，必须按 v3 重新构建（不得静默放行）；
+ * - 无投影时：patch 中不得出现 Ontology Provider 行（避免装载未声明的投影）。
+ *
+ * 返回参与摘要的归一化投影，供调用方在摘要通过后使用，而不是重新读取原始数组。
+ */
+export function assertArtifactOntologyProjection(artifact: any): BuildOntologyDependency[] {
+  const manifest = artifact?.dependency_manifest ?? artifact?.dependencyManifest ?? {};
+  const marker = manifest?.contentDigestSchema;
+  if (marker !== undefined && marker !== BUILD_CONTENT_DIGEST_SCHEMA_V1
+    && marker !== BUILD_CONTENT_DIGEST_SCHEMA_V2 && marker !== BUILD_CONTENT_DIGEST_SCHEMA_V3) {
+    throw { status: 422, code: 'ARTIFACT_DIGEST_SCHEMA_UNSUPPORTED', message: `unsupported artifact contentDigestSchema: ${String(marker)}` };
+  }
+  const raw = manifest?.ontologies;
+  if (raw !== undefined && raw !== null && !Array.isArray(raw)) {
+    throw { status: 422, code: 'ARTIFACT_ONTOLOGY_PROJECTION_INVALID', message: 'dependency_manifest.ontologies must be an array' };
+  }
+  const declared = Array.isArray(raw) ? raw : [];
+  const ontologies = normalizeBuildOntologyDependencies(declared);
+  if (ontologies.length !== declared.length) {
+    throw {
+      status: 422,
+      code: 'ARTIFACT_ONTOLOGY_PROJECTION_INVALID',
+      message: 'dependency_manifest.ontologies contains invalid, incomplete or duplicate entries',
+    };
+  }
+  const providers = ontologyProviderRows(manifest?.patch);
+  if (ontologies.length) {
+    if (marker !== BUILD_CONTENT_DIGEST_SCHEMA_V3) {
+      throw {
+        status: 422,
+        code: 'ARTIFACT_ONTOLOGY_PROJECTION_UNBOUND',
+        message: `artifact declares ${ontologies.length} ontology dependency(ies) but contentDigestSchema is ${String(marker ?? 'legacy')}; rebuild as ${BUILD_CONTENT_DIGEST_SCHEMA_V3}`,
+      };
+    }
+    if (providers.length !== 1) {
+      throw {
+        status: 422,
+        code: 'ARTIFACT_ONTOLOGY_PROVIDER_MISMATCH',
+        message: `artifact must contain exactly one signed ${ONTOLOGY_PROVIDER_PLUGIN_NAME} patch row for its ontology projection, found ${providers.length}`,
+      };
+    }
+    return ontologies;
+  }
+  if (marker === BUILD_CONTENT_DIGEST_SCHEMA_V3) {
+    throw { status: 422, code: 'ARTIFACT_ONTOLOGY_PROJECTION_EMPTY', message: 'v3 artifact must declare at least one ontology dependency' };
+  }
+  if (providers.length) {
+    throw {
+      status: 422,
+      code: 'ARTIFACT_ONTOLOGY_PROVIDER_MISMATCH',
+      message: `artifact has a signed ${ONTOLOGY_PROVIDER_PLUGIN_NAME} patch row but no ontology projection`,
+    };
+  }
+  return ontologies;
+}
+
+/**
+ * 工件 digest payload。ontologies 非空 → v3（在 v1/v2 之上追加 ontologies）；
+ * knowledge 非空且无 ontologies → v2；否则逐字节保持 v1，保证 tools-only / skill-only
+ * 新构建与历史工件摘要不变。
  */
 export interface BuildContentDigestPayload {
   patch: any[];
@@ -63,6 +170,7 @@ export interface BuildContentDigestPayload {
   runtimeVersion: unknown;
   contentDigestSchema?: string;
   knowledge?: BuildKnowledgeDependency[];
+  ontologies?: BuildOntologyDependency[];
 }
 
 export function buildContentDigestPayload(input: {
@@ -71,6 +179,7 @@ export function buildContentDigestPayload(input: {
   compilerVersion: unknown;
   runtimeVersion: unknown;
   knowledge?: unknown;
+  ontologies?: unknown;
 }): BuildContentDigestPayload {
   const base: BuildContentDigestPayload = {
     patch: Array.isArray(input.patch) ? input.patch : [],
@@ -79,6 +188,15 @@ export function buildContentDigestPayload(input: {
     runtimeVersion: input.runtimeVersion,
   };
   const knowledge = normalizeBuildKnowledgeDependencies(input.knowledge);
+  const ontologies = normalizeBuildOntologyDependencies(input.ontologies);
+  if (ontologies.length) {
+    return {
+      ...base,
+      contentDigestSchema: BUILD_CONTENT_DIGEST_SCHEMA_V3,
+      ontologies,
+      ...(knowledge.length ? { knowledge } : {}),
+    };
+  }
   if (!knowledge.length) return base;
   return { ...base, contentDigestSchema: BUILD_CONTENT_DIGEST_SCHEMA_V2, knowledge };
 }
@@ -86,15 +204,18 @@ export function buildContentDigestPayload(input: {
 /** 由已持久化 artifact 行复算 digest payload；读取端按工件自身口径，不重算/不改写历史工件。 */
 export function buildArtifactContentDigestPayload(artifact: any): BuildContentDigestPayload {
   const manifest = artifact?.dependency_manifest ?? artifact?.dependencyManifest ?? {};
-  const knowledge = manifest?.contentDigestSchema === BUILD_CONTENT_DIGEST_SCHEMA_V2
+  const marker = manifest?.contentDigestSchema;
+  const knowledge = marker === BUILD_CONTENT_DIGEST_SCHEMA_V2 || marker === BUILD_CONTENT_DIGEST_SCHEMA_V3
     ? manifest.knowledge
     : [];
+  const ontologies = marker === BUILD_CONTENT_DIGEST_SCHEMA_V3 ? manifest.ontologies : [];
   return buildContentDigestPayload({
     patch: manifest?.patch ?? [],
     profileBundleRefs: artifact?.profile_bundle_refs ?? artifact?.profileBundleRefs ?? [],
     compilerVersion: artifact?.compiler_version ?? artifact?.compilerVersion,
     runtimeVersion: artifact?.runtime_version ?? artifact?.runtimeVersion,
     knowledge,
+    ontologies,
   });
 }
 
@@ -153,8 +274,10 @@ export async function loadDshKnowledgeBindings(db: QueryDb, rolePackageId: strin
 }
 
 /**
- * 编译岗位包。第五个参数仅用于新构建：非空 knowledge 依赖使 contentDigest 进入 v2；
- * 不传/空数组时 patch 与 digest 与历史实现逐字节一致（由回归测试锁定）。
+ * 编译岗位包。第五/第六个参数仅用于新构建：非空 knowledge 依赖使 contentDigest 进入 v2；
+ * 非空 ontology 依赖使 contentDigest 进入 v3。不传/空数组时 patch 与 digest 与历史实现逐字节一致。
+ * 历史工件评估允许 `assets.ontologies` 非空但第六参数为空（按旧口径复算，不重写历史）；
+ * 新构建必须把同一份 ontology 闭包传入，否则 v3 无法证明投影受保护。
  */
 export function compileDshPackage(
   rolePackage: any,
@@ -162,6 +285,7 @@ export function compileDshPackage(
   runtimeVersion: string,
   toolBindings: Record<string, string> = {},
   knowledgeDependencies: readonly BuildKnowledgeDependency[] = [],
+  ontologyDependencies: readonly (BuildOntologyDependency | Record<string, unknown>)[] = [],
 ): DshBuildOutput {
   const roleId: string = rolePackage.role_id;
   const assets = rolePackage.assets ?? {};
@@ -243,8 +367,30 @@ export function compileDshPackage(
   const profileBundleRefs = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app'];
 
   const knowledge = normalizeBuildKnowledgeDependencies(knowledgeDependencies);
+  const ontologyDigest = normalizeBuildOntologyDependencies(ontologyDependencies);
+  if (ontologyDigest.length) {
+    // 新构建的摘要投影必须与同一份岗位包声明的 ontology 集合严格一致；
+    // 否则 patch 的 provider 行与摘要投影会分叉，节点必须 fail-closed。
+    const declaredById = new Map<string, any>(ontologies.map((item: any) => [
+      trimmed(item?.versionId ?? item?.assetVersionId),
+      item,
+    ]));
+    const exactMatch = ontologyDigest.length === declaredById.size && ontologyDigest.every((item) => {
+      const declared = declaredById.get(item.assetVersionId);
+      return Boolean(declared)
+        && trimmed(declared.assetId) === item.assetId
+        && trimmed(declared.compiledDigest ?? declared.contentDigest) === item.compiledDigest;
+    });
+    if (!exactMatch) {
+      throw {
+        status: 422,
+        code: 'ONTOLOGY_DEPENDENCY_MISMATCH',
+        message: 'ontology digest dependencies must match the RolePackage assets.ontologies closure exactly',
+      };
+    }
+  }
   const contentDigest = digestContent(buildContentDigestPayload({
-    patch, profileBundleRefs, compilerVersion, runtimeVersion, knowledge,
+    patch, profileBundleRefs, compilerVersion, runtimeVersion, knowledge, ontologies: ontologyDigest,
   }));
 
   return {
@@ -252,8 +398,14 @@ export function compileDshPackage(
     profileBundleRefs,
     patch,
     contentDigest,
-    ...(knowledge.length
-      ? { contentDigestSchema: BUILD_CONTENT_DIGEST_SCHEMA_V2, knowledge }
-      : {}),
+    ...(ontologyDigest.length
+      ? {
+        contentDigestSchema: BUILD_CONTENT_DIGEST_SCHEMA_V3,
+        ontologies: ontologyDigest,
+        ...(knowledge.length ? { knowledge } : {}),
+      }
+      : knowledge.length
+        ? { contentDigestSchema: BUILD_CONTENT_DIGEST_SCHEMA_V2, knowledge }
+        : {}),
   };
 }

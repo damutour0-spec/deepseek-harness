@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileDshPackage } from '../src/compiler.ts';
+import { compileDshPackage, digestContent } from '../src/compiler.ts';
 import { createDshSdkAdapter, runtimePatch } from '../src/dsh-sdk-adapter.ts';
 import { createDshAdapter } from '../src/dsh-adapter.ts';
 
@@ -140,6 +140,85 @@ test('SDK adapter rejects digest mismatches before persisting artifacts', async 
   try {
     await assert.rejects(adapter.deploy({ id: artifact.id }, 'instance.test'), /digest mismatch/);
     assert.equal(existsSync(join(dir, `artifacts/instance.test/${artifact.id}/package.json`)), false);
+  } finally {
+    await adapter.close();
+    await closeServer(server);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('SDK adapter rejects unbound or tampered ontology projections before persisting artifacts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-sdk-ontology-digest-'));
+  const ontology = {
+    assetId: 'ontology.erp-kitting',
+    assetVersionId: 'assetv_ontology_erp_kitting_20261124',
+    version: '1.0.0',
+    compiledDigest: `sha256:${'a'.repeat(64)}`,
+  };
+  const compiled = compileDshPackage({
+    role_id: 'role.ontology-digest',
+    assets: {
+      tools: [],
+      skills: [],
+      ontologies: [{
+        assetId: ontology.assetId,
+        versionId: ontology.assetVersionId,
+        version: ontology.version,
+        compiledDigest: ontology.compiledDigest,
+        schemaVersion: 'eaagp.ontology/v1',
+      }],
+    },
+  }, 'test-compiler', '0.2.1-rc.3', {}, [], [ontology]);
+  const v3 = {
+    id: 'ba.ontology-digest',
+    dependency_manifest: {
+      patch: compiled.patch,
+      contentDigestSchema: compiled.contentDigestSchema,
+      ontologies: compiled.ontologies,
+    },
+    profile_bundle_refs: compiled.profileBundleRefs,
+    compiler_version: 'test-compiler',
+    runtime_version: '0.2.1-rc.3',
+    content_digest: compiled.contentDigest,
+  };
+  let served = v3;
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(served));
+  });
+  const address = await listen(server);
+  const adapter = createDshSdkAdapter({
+    dshCli: 'unused', controlPlane: `http://127.0.0.1:${address.port}`,
+    artifactRoot: join(dir, 'artifacts'), bundleRoot: join(workspace, 'bundles'),
+  });
+  try {
+    // 替换 compiledDigest（实际加载字节）但保留旧 content_digest → 摘要失败。
+    served = structuredClone(v3);
+    served.dependency_manifest.ontologies[0].compiledDigest = `sha256:${'b'.repeat(64)}`;
+    await assert.rejects(adapter.deploy({ id: v3.id }, 'instance.test'), /digest mismatch/);
+    assert.equal(existsSync(join(dir, `artifacts/instance.test/${v3.id}/package.json`)), false);
+
+    // 历史 v1 工件携带非空投影：即使旧摘要可复算，也必须 fail-closed 要求按 v3 重建。
+    served = {
+      ...v3,
+      dependency_manifest: { patch: compiled.patch, ontologies: compiled.ontologies },
+      content_digest: digestContent({
+        patch: compiled.patch,
+        profileBundleRefs: compiled.profileBundleRefs,
+        compilerVersion: 'test-compiler',
+        runtimeVersion: '0.2.1-rc.3',
+      }),
+    };
+    await assert.rejects(adapter.deploy({ id: v3.id }, 'instance.test'), (error) => {
+      assert.equal(error.code, 'ARTIFACT_ONTOLOGY_PROJECTION_UNBOUND');
+      return true;
+    });
+    assert.equal(existsSync(join(dir, `artifacts/instance.test/${v3.id}/package.json`)), false);
+
+    // 合法 v3 工件仍可部署与物化。
+    served = v3;
+    await adapter.deploy({ id: v3.id }, 'instance.test');
+    assert.equal(existsSync(join(dir, `artifacts/instance.test/${v3.id}/cordis.patch.yml`)), true);
   } finally {
     await adapter.close();
     await closeServer(server);

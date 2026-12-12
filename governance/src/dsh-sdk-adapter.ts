@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, renameSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildArtifactContentDigestPayload, digestContent } from './compiler.js';
+import { assertArtifactOntologyProjection, buildArtifactContentDigestPayload, digestContent } from './compiler.js';
 import type { ExecutionAdapter, RuntimeCapabilities, ObservedRuntimeState, NormalizedRunEvent } from './adapter.js';
 
 interface ArtifactRecord { id: string; digest: string; presetId: string }
@@ -231,6 +231,9 @@ export function createDshSdkAdapter(config: DshSdkConfig = {}): DshSdkAdapter {
     const expected = artifact.content_digest ?? artifact.contentDigest;
     if (!full.content_digest || digest !== full.content_digest) throw new Error(`digest mismatch: expected ${full.content_digest ?? 'missing'}, got ${digest}`);
     if (expected && digest !== expected) throw new Error(`release/artifact digest mismatch: ${expected} vs ${digest}`);
+    // ADR-0024：Ontology 投影必须由 v3 摘要保护，并与已签 patch 的唯一 Provider 行一致；
+    // 历史 v1/v2 工件携带非空投影一律 fail-closed，不进入本地物化。
+    assertArtifactOntologyProjection(full);
     const presetId = payload.patch.find((row: any) => row.name === '@deepseek-ai/dsh-agent-preset-registry')?.config?.default;
     if (typeof presetId !== 'string' || !presetId) throw new Error('artifact has no default agent preset registry entry');
     const dir = join(artifactRoot, target, id);
