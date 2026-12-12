@@ -141,6 +141,38 @@ async function readJson(response) {
   }
 }
 
+/**
+ * R4-01 E-02 整改：外层 `session`/`lease` 副本不得覆盖已验签 Manifest 的内容。
+ *
+ * 仅在响应里出现外层副本字段时逐项比对；缺失的外层字段不推断（节点继续用签名
+ * Manifest 的值）。任一与签名 Manifest 冲突即 fail-closed，且在装载/Ready 之前就拒绝，
+ * 避免把未签名副本当成授权依据。
+ */
+function assertOuterCopyConsistent(manifest, payload) {
+  const outerSession = payload?.session && typeof payload.session === 'object' ? payload.session : null;
+  const outerLease = (outerSession?.lease && typeof outerSession.lease === 'object' ? outerSession.lease : null)
+    ?? (payload?.lease && typeof payload.lease === 'object' ? payload.lease : null);
+  const mismatches = [];
+  if (outerSession) {
+    if (outerSession.sessionId !== undefined && outerSession.sessionId !== manifest.sessionId) mismatches.push('session.sessionId');
+    if (outerSession.tenantId !== undefined && outerSession.tenantId !== manifest.tenantId) mismatches.push('session.tenantId');
+    if (outerSession.sessionManifestDigest !== undefined
+      && outerSession.sessionManifestDigest !== manifest.contentDigest) mismatches.push('session.sessionManifestDigest');
+    if (outerSession.revocationEpoch !== undefined
+      && outerSession.revocationEpoch !== manifest.revocationEpoch) mismatches.push('session.revocationEpoch');
+  }
+  if (outerLease) {
+    if (outerLease.leaseId !== undefined && outerLease.leaseId !== manifest.lease?.leaseId) mismatches.push('lease.leaseId');
+    if (outerLease.nonce !== undefined && outerLease.nonce !== manifest.lease?.nonce) mismatches.push('lease.nonce');
+    if (outerLease.audience !== undefined && outerLease.audience !== manifest.lease?.audience) mismatches.push('lease.audience');
+  }
+  if (mismatches.length) {
+    fail('SES_OUTER_COPY_MISMATCH',
+      `E-02 outer copy ${mismatches.join(', ')} disagrees with the signed SessionManifest`);
+  }
+  return { outerSession, outerLease };
+}
+
 async function resolveOption(value, context) {
   return typeof value === 'function' ? value(context) : value;
 }
@@ -223,6 +255,9 @@ export function createSessionProtocol(options = {}) {
     if (!manifest || typeof manifest !== 'object' || manifest.schemaVersion !== SESSION_MANIFEST_SCHEMA_VERSION) {
       fail('SESSION_FETCH_FAILED', 'E-02 response does not contain a supported SessionManifest');
     }
+    if (manifest.sessionId !== sessionId) {
+      fail('SESSION_FETCH_FAILED', `E-02 returned SessionManifest for session ${String(manifest.sessionId)}, expected ${sessionId}`);
+    }
     const headerDigest = headerValue(response.headers, 'x-eaagp-manifest-digest');
     assertManifestDigestHeader(manifest, headerDigest ?? null);
     const verification = assertSessionManifest(manifest, {
@@ -232,6 +267,8 @@ export function createSessionProtocol(options = {}) {
       expectedTenantId: tenantId ?? undefined,
       usedNonces: nonceStore.all(),
     });
+    // 验签通过后先做外层副本一致性检查：冲突立即拒绝，不进入装载。
+    assertOuterCopyConsistent(manifest, payload);
     return {
       manifest,
       verification,
@@ -242,26 +279,22 @@ export function createSessionProtocol(options = {}) {
     };
   }
 
-  function sessionFrom(fetched, sessionId) {
+  function sessionFrom(fetched) {
     const manifest = fetched.manifest;
     const serverSession = fetched.session ?? {};
-    const lease = serverSession.lease ?? fetched.lease ?? {
-      leaseId: manifest.lease.leaseId,
-      nonce: manifest.lease.nonce,
-      sequence: manifest.lease.sequence,
-      status: 'ISSUED',
-    };
+    const outerLease = serverSession.lease ?? fetched.lease ?? null;
     return {
-      sessionId,
-      tenantId: serverSession.tenantId ?? manifest.tenantId,
+      sessionId: manifest.sessionId,
+      // 签名覆盖的字段一律用已验签 Manifest；外层副本只保留签名里没有的运行态字段。
+      tenantId: manifest.tenantId,
       status: serverSession.status ?? 'MANIFEST_READY',
-      sessionManifestDigest: serverSession.sessionManifestDigest ?? manifest.contentDigest,
-      revocationEpoch: serverSession.revocationEpoch ?? manifest.revocationEpoch,
+      sessionManifestDigest: manifest.contentDigest,
+      revocationEpoch: manifest.revocationEpoch,
       lease: {
-        leaseId: lease.leaseId,
-        nonce: lease.nonce,
-        sequence: lease.sequence,
-        status: lease.status ?? 'ISSUED',
+        leaseId: manifest.lease.leaseId,
+        nonce: manifest.lease.nonce,
+        sequence: manifest.lease.sequence,
+        status: outerLease?.status ?? 'ISSUED',
       },
       manifestStatus: serverSession.manifestStatus ?? 'ACTIVE',
       grant: serverSession.grant ?? null,
@@ -365,7 +398,7 @@ export function createSessionProtocol(options = {}) {
   async function runSession(sessionId) {
     const fetched = await fetchManifest(sessionId);
     const manifest = fetched.manifest;
-    const session = sessionFrom(fetched, sessionId);
+    const session = sessionFrom(fetched);
     const loadReport = await loadSession(manifest, session);
     const evidence = await buildEvidence({
       manifest,

@@ -467,6 +467,13 @@ export function verifySessionManifest(manifest, options = {}) {
   const now = nowMs(options.now);
   const skew = options.clockSkewMs ?? 60_000;
   const usedNonces = new Set(options.usedNonces ?? []);
+  // R4-01 E-02 整改：生命周期发现（C2-3 Lease 续租）只需要证明外层 lease 副本绑定到
+  // 已验签的 SessionManifest。签名内的 lease 窗口是签发时快照，续租后服务端
+  // sequence/expiresAt 会推进，过期快照不能拿来否定活着的 Lease；因此该调用方可以
+  // 显式跳过窗口与 nonce 两项。schema/digest/签名/audience/tenant/entries 仍然强制。
+  // 默认两项均为 true，装载路径行为不变。
+  const enforceLeaseWindow = options.enforceLeaseWindow !== false;
+  const enforceNonce = options.enforceNonce !== false;
   const failures = [];
   const checks = {};
 
@@ -500,11 +507,15 @@ export function verifySessionManifest(manifest, options = {}) {
 
   const issued = Date.parse(manifest?.lease?.issuedAt);
   const expires = Date.parse(manifest?.lease?.expiresAt);
-  checks.leaseActive = Number.isFinite(issued) && Number.isFinite(expires) && issued - skew <= now && now <= expires + skew;
+  checks.leaseActive = enforceLeaseWindow
+    ? Number.isFinite(issued) && Number.isFinite(expires) && issued - skew <= now && now <= expires + skew
+    : true;
   if (!checks.leaseActive) failures.push({ code: 'LEASE_EXPIRED', message: 'manifest lease is not currently valid' });
 
   const nonce = manifest?.lease?.nonce;
-  checks.nonceUnused = typeof nonce === 'string' && nonce.length > 0 && !usedNonces.has(nonce);
+  checks.nonceUnused = enforceNonce
+    ? typeof nonce === 'string' && nonce.length > 0 && !usedNonces.has(nonce)
+    : true;
   if (!checks.nonceUnused) failures.push({ code: 'SM_NONCE_REPLAYED', message: 'manifest lease nonce is missing or already used' });
 
   checks.leaseSequence = Number.isInteger(manifest?.lease?.sequence) && manifest.lease.sequence >= 1;

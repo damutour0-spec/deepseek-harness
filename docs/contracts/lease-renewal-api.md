@@ -190,6 +190,7 @@ POST /api/v1/market/sessions/:sessionId/lease/renew
    - `LEASE_SESSION_MISMATCH`/`LEASE_TENANT_MISMATCH`/404 → 停止（配置错误/越权），告警。
 5. **不得**把续租成功视为工具授权（见 [lease-vs-authz.md](./lease-vs-authz.md)）。
 6. **证据**：每次续租尝试记录 `leaseId/sequence/generation/result/reasonCode/requestId`；失败/宽限/恢复进 TaskRun 证据或审计。
+7. **E-02 外层 lease 绑定（R4-01）**：节点从 E-02 发现 RUNNING 会话的 Lease 时，必须先验签 `payload.manifest`，并要求外层 lease 的 `leaseId`/`nonce` 与签名 `manifest.lease` 一致；无签名 Manifest 或不一致时不得登记/续租（fail-closed）。签名内 lease 窗口是签发时快照，续租后以服务端活 Lease 的 `sequence`/`expiresAt` 为准。
 
 ## 7. 审计事件（建议）
 
