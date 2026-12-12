@@ -35,6 +35,7 @@ const DB = 'mfg_gapa_r2_01_legacy_asset_map_test';
 const USER = 'mfg';
 const PASS = 'mfg';
 const V70 = 'migration-v70-legacy-asset-version-map.sql';
+const V71 = 'migration-v71-acx-a-type-schema-seed.sql';
 /** 本机（Windows 中文路径）可用 ASCII 数据目录覆盖；CI/Linux 默认落在 governance/.pgdata-test-*。 */
 const PG_DIR = process.env.GAPA_R2_01_PGDATA_DIR || embeddedDataDir(HERE, 'gapa-r2-01');
 const DIGEST_ALPHA = `sha256:${'a'.repeat(64)}`;
@@ -138,7 +139,7 @@ after(async () => {
 });
 
 test('v70 已登记在末尾，且只新增 append-only 表与最新 revision 视图', async () => {
-  assert.equal(migrations.at(-1), V70);
+  assert.equal(migrations.at(-1), V71);
   const tables = (await client.query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name='legacy_asset_version_map'",
   )).rows.map((row) => row.table_name);
