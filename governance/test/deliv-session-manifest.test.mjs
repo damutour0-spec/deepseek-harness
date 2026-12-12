@@ -1,7 +1,10 @@
 // TC-P1-IMPL-DELIV-01 切片 S3.1：SessionManifest 生成/签发/验签 + 不变量。
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { generateKeyPairSync } from 'node:crypto';
+import { keyIdForPublicKey } from '../src/release-signing.ts';
 import {
+  RELEASE_MANIFEST_SCHEMA_VERSION,
   SESSION_MANIFEST_SCHEMA_VERSION,
   bodyDigest,
   signDetached,
@@ -180,6 +183,61 @@ test('session manifest: a signed manifest cannot be forged with a different sign
     now: T0,
   });
   assert.equal(verification.checks.signatureValid, false);
+});
+
+test('session manifest: body signingKeyId must match signature.keyId (R4-01)', () => {
+  const consistent = fixture.buildSession();
+  const consistentCheck = verifySessionManifest(consistent.manifest, {
+    trustedKeys: fixture.trustedSessionKeys,
+    now: T0,
+  });
+  assert.equal(consistentCheck.ok, true, JSON.stringify(consistentCheck.failures));
+  assert.equal(consistentCheck.checks.signingKeyBound, true);
+  assert.equal(consistent.manifest.signingKeyId, consistent.manifest.signature.keyId);
+
+  const other = generateKeyPairSync('ed25519');
+  const otherPublicKey = other.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const otherConfig = {
+    privateKey: other.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    publicKey: otherPublicKey,
+    keyId: keyIdForPublicKey(otherPublicKey),
+  };
+  const bothKeys = [
+    { keyId: fixture.releaseConfig.keyId, publicKey: fixture.releaseConfig.publicKey },
+    { keyId: otherConfig.keyId, publicKey: otherConfig.publicKey },
+  ];
+  const release = fixture.buildReleaseManifest();
+  const mismatchedRelease = {
+    ...release,
+    signature: signDetached('release-manifest', RELEASE_MANIFEST_SCHEMA_VERSION, release.contentDigest, otherConfig),
+  };
+  assert.equal(mismatchedRelease.signingKeyId, fixture.releaseConfig.keyId);
+  assert.notEqual(mismatchedRelease.signature.keyId, mismatchedRelease.signingKeyId);
+  assert.equal(
+    verifyDetached(mismatchedRelease.signature, 'release-manifest', RELEASE_MANIFEST_SCHEMA_VERSION, release.contentDigest, bothKeys),
+    true,
+  );
+  expectCode(() => fixture.buildSession({
+    releaseManifest: mismatchedRelease,
+    releaseTrustedKeys: bothKeys,
+  }), 'MF_SIGNING_KEY_MISMATCH');
+
+  const mismatchedSession = {
+    ...consistent.manifest,
+    signature: signDetached('session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, consistent.contentDigest, otherConfig),
+  };
+  const sessionCheck = verifySessionManifest(mismatchedSession, {
+    trustedKeys: [
+      ...fixture.trustedSessionKeys,
+      { keyId: otherConfig.keyId, publicKey: otherConfig.publicKey },
+    ],
+    now: T0,
+  });
+  assert.equal(sessionCheck.checks.signatureValid, true);
+  assert.equal(sessionCheck.checks.contentDigest, true);
+  assert.equal(sessionCheck.checks.signingKeyBound, false);
+  assert.equal(sessionCheck.ok, false);
+  assert.ok(sessionCheck.failures.some((failure) => failure.code === 'SM_SIGNING_KEY_MISMATCH'));
 });
 
 test('session manifest: unsupported schemaVersion is rejected without downgrade', () => {

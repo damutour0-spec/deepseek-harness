@@ -490,6 +490,14 @@ export function verifySessionManifest(manifest, options = {}) {
     failures.push({ code: 'SM_SIGNATURE_INVALID', message: 'SessionManifest signature is invalid' });
   }
 
+  // R4-01：信封验签通过仍不够。body.signingKeyId 与 signature.keyId 不一致时 fail-closed。
+  checks.signingKeyBound = typeof manifest?.signingKeyId === 'string'
+    && manifest.signingKeyId.length > 0
+    && manifest.signingKeyId === manifest?.signature?.keyId;
+  if (!checks.signingKeyBound) {
+    failures.push({ code: 'SM_SIGNING_KEY_MISMATCH', message: 'SessionManifest signingKeyId does not match signature.keyId' });
+  }
+
   checks.audience = options.expectedResourceId === undefined
     ? true
     : manifest?.lease?.audience === options.expectedResourceId && manifest?.resource?.resourceId === options.expectedResourceId;

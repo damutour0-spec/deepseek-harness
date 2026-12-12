@@ -48,8 +48,9 @@ test('SessionManifest: 治理面签发的 manifest 通过 schema/digest/签名/a
   assert.equal(result.ok, true, JSON.stringify(result.failures));
   assert.deepEqual(Object.keys(result.checks).sort(), [
     'audience', 'contentDigest', 'entriesValid', 'leaseActive', 'leaseSequence',
-    'nonceUnused', 'schemaVersion', 'signatureValid', 'tenant',
+    'nonceUnused', 'schemaVersion', 'signatureValid', 'signingKeyBound', 'tenant',
   ]);
+  assert.equal(result.checks.signingKeyBound, true);
   assert.deepEqual(result.failures, []);
   assert.equal(result.checks.contentDigest, true);
   assert.equal(result.checks.signatureValid, true);
@@ -90,6 +91,40 @@ test('SessionManifest: 伪造签名/未受信密钥一律 SM_SIGNATURE_INVALID',
   const result = verify(signedByOther);
   assert.equal(result.ok, false);
   assert.ok(failureCodes(result).includes('SM_SIGNATURE_INVALID'));
+});
+
+test('SessionManifest: body signingKeyId 与信封 keyId 不一致时拒绝，一致时通过', () => {
+  const matched = verify();
+  assert.equal(matched.ok, true, JSON.stringify(matched.failures));
+  assert.equal(matched.checks.signingKeyBound, true);
+  assert.equal(matched.checks.signatureValid, true);
+
+  const otherKey = createKey();
+  const mismatched = {
+    ...fixture.manifest,
+    signature: signEnvelope(
+      'session-manifest',
+      fixture.manifest.schemaVersion,
+      fixture.manifest.contentDigest,
+      otherKey,
+    ),
+  };
+  const trustedKeys = [
+    ...fixture.trustedSessionKeys,
+    { keyId: otherKey.keyId, publicKey: otherKey.publicKey },
+  ];
+  const result = verify(mismatched, { trustedKeys });
+  assert.equal(result.checks.signatureValid, true);
+  assert.equal(result.checks.contentDigest, true);
+  assert.equal(result.checks.signingKeyBound, false);
+  assert.equal(result.ok, false);
+  assert.ok(failureCodes(result).includes('SM_SIGNING_KEY_MISMATCH'));
+  expectCode(() => assertSessionManifest(mismatched, {
+    trustedKeys,
+    now: fixture.now,
+    expectedResourceId: fixture.resource.resourceId,
+    expectedTenantId: fixture.resource.tenantId,
+  }), 'SM_SIGNING_KEY_MISMATCH');
 });
 
 test('SessionManifest: audience 与 tenant 必须绑定本资源', () => {

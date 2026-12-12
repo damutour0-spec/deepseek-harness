@@ -428,6 +428,10 @@ function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys?: Trus
   }
   const digest = bodyDigest(manifest);
   if (manifest.contentDigest !== digest) fail(409, 'MF_DIGEST_MISMATCH', 'ReleaseManifest contentDigest does not bind its body');
+  // R4-01：签发会话前，ReleaseManifest 的 body signingKeyId 必须与信封 keyId 相同，不得只信信封。
+  if (typeof manifest.signingKeyId !== 'string' || manifest.signingKeyId.length === 0 || manifest.signingKeyId !== manifest.signature?.keyId) {
+    fail(422, 'MF_SIGNING_KEY_MISMATCH', 'ReleaseManifest signingKeyId does not match signature.keyId');
+  }
   if (!trustedKeys || trustedKeys.length === 0) {
     fail(422, 'MF_SIGNATURE_INVALID', 'ReleaseManifest must be verified against a trust store before session issuance (INV-06)');
   }
@@ -860,6 +864,14 @@ export function verifySessionManifest(manifest: Record<string, any>, options: Ve
   }
   if (!checks.signatureValid && !failures.some((failure) => failure.code === 'SM_SIGNATURE_INVALID')) {
     failures.push({ code: 'SM_SIGNATURE_INVALID', message: 'SessionManifest signature is invalid' });
+  }
+
+  // R4-01：信封验签通过仍不够。body.signingKeyId 与 signature.keyId 不一致时 fail-closed。
+  checks.signingKeyBound = typeof manifest?.signingKeyId === 'string'
+    && manifest.signingKeyId.length > 0
+    && manifest.signingKeyId === manifest?.signature?.keyId;
+  if (!checks.signingKeyBound) {
+    failures.push({ code: 'SM_SIGNING_KEY_MISMATCH', message: 'SessionManifest signingKeyId does not match signature.keyId' });
   }
 
   checks.audience = options.expectedResourceId === undefined

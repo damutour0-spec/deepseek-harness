@@ -687,6 +687,10 @@ export function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys
   const digestBound = computeManifestContentDigest(manifest) === manifest.contentDigest;
   const envelope = manifest.signature;
   if (!envelope || envelope.purpose !== 'release-manifest') throw { status: 422, code: 'MF_SIGNATURE_MISSING', message: 'release manifest signature envelope is missing or mis-purposed' };
+  // R4-01：body 的 signingKeyId 与信封 keyId 必须是同一把密钥。只按信封查信任库会让审计主体和轮换对象指向另一把密钥。
+  if (typeof manifest.signingKeyId !== 'string' || manifest.signingKeyId.length === 0 || manifest.signingKeyId !== envelope.keyId) {
+    throw { status: 422, code: 'MF_SIGNING_KEY_MISMATCH', message: 'release manifest signingKeyId does not match signature.keyId' };
+  }
   const trusted = trustedKeys.find((key) => key.keyId === envelope.keyId);
   if (!trusted) throw { status: 401, code: 'MF_KEY_UNTRUSTED', message: `unknown release-manifest signing key ${envelope.keyId}` };
   const signatureValid = edVerify(null, Buffer.from(manifestSignatureInput(manifest.schemaVersion, 'release-manifest', manifest.contentDigest), 'utf8'), createPublicKey(trusted.publicKey), Buffer.from(envelope.value, 'base64url'));

@@ -40,6 +40,7 @@ import {
 import { registerGlobalRuntimeIdentityGate } from '../src/global-runtime-auth.ts';
 import { loadReleaseTrustedKeys } from '../src/delivery/schema.ts';
 import { computeManifestContentDigest, signManifestBody } from '../src/asset-production.ts';
+import { loadReleaseSigningConfig } from '../src/release-signing.ts';
 import { issueRuntimeIdentity } from '../src/runtime-identity/index.ts';
 import { RagFlowError, defaultRagFlowAdapter } from '../src/integrations/ragflow-adapter.ts';
 import { createMockRagFlowAdapter } from '../src/integrations/ragflow-mock.ts';
@@ -170,6 +171,8 @@ function releaseManifest(entries, overrides = {}) {
     createdAt: '2026-11-25T00:00:00.000Z',
     createdBy: 'tester',
     ...overrides,
+    // 与 signManifestBody 使用同一把发布密钥。夹具以前漏写 body signingKeyId，信封仍带 keyId。
+    signingKeyId: loadReleaseSigningConfig(process.env).keyId,
   };
   const contentDigest = computeManifestContentDigest(body);
   return { ...body, contentDigest, signature: signManifestBody(contentDigest, process.env) };
