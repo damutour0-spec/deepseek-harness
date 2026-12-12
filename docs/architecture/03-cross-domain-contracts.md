@@ -3,14 +3,15 @@
 | 项 | 内容 |
 |---|---|
 | Baseline ID | AC-BASELINE-2026-12-09 |
-| Version | 1.0.0 |
+| Version | 1.0.1 |
 | Status | **FROZEN** |
 | 确认日期 | 2026-12-09 |
+| 勘误 | 1.0.1（2026-12-12）。依据 [ADR-0023](../adr/0023-baseline-six-asset-classes.md)（accepted，Owner / Human）。只改 §2 Asset 的资产类别名单。`asset/1.0` 契约版本不因本次勘误改变。1.0.0 原文保留在 [00-architecture-baseline.md](00-architecture-baseline.md) §8。这是分类勘误，不表示六类已经完成 |
 | 架构决策负责人 | Human |
 | 领域 Owner | **A** 资产生产化（Asset / Release）；**B** 安全治理与 Runtime 基础（Principal / Decision / Approval / Action Registry / 审计契约 / 幂等契约）；**C** 资产消费与业务价值验证（RolePackage 消费发布、Listing / Application / Grant、价值观察）；**RUN** 执行（Assignment、装载、TaskRun、运行证据） |
 | 适用范围 | Asset、Release、Identity、Authorization、Approval、Runtime、Audit、Idempotency 八份跨主线契约的版本、Owner、消费者、兼容性与验收证据。不含线级载荷和错误码表。 |
 | 已知未决事项 | 受保护操作全量清单、撤权收尾算法、指标阈值、生产准入、六类扩展字段、Gap Assessment。见 [00-architecture-baseline.md](00-architecture-baseline.md) §6。 |
-| 决策记录 | [ADR-002](decisions/ADR-002-a-c-b-run-boundaries.md) |
+| 决策记录 | [ADR-002](decisions/ADR-002-a-c-b-run-boundaries.md)；类别勘误见 [ADR-0023](../adr/0023-baseline-six-asset-classes.md) |
 
 > **冻结的是架构基线和验收标准，不是代码实现。** 后续修改必须关联 ADR，不得直接修改已冻结的架构原则。Gap Assessment 若发现代码与基线冲突，记录差距并提出修正，不迁就现有实现改基线。
 
@@ -49,7 +50,7 @@
 
 必填公共字段：Asset ID、Type、Version、Status、Owner、Tenant、Digest、Lifecycle。
 
-类型化扩展字段按 Type 定义。Ontology、Skill、Tool、Knowledge、Schema、Connector 共享统一生命周期和版本体系。不要求六类资产完全相同的配置结构。扩展字段不得替代上述公共字段，不得成为第二套版本号。
+类型化扩展字段按 Type 定义。Skill、Tool、Knowledge、Context、Ontology、Schema 共享统一生命周期和版本体系。不要求六类资产完全相同的配置结构。扩展字段不得替代上述公共字段，不得成为第二套版本号。Connector 不是资产类别，保留为交付通道（Manifest `entry.delivery` 的 `CONNECTOR`，以及 `mcp-connectors/` 接入目录）。1.0.0 原文保留在 [00-architecture-baseline.md](00-architecture-baseline.md) §8。本段是分类勘误，不表示六类已经完成生产化，也不改 `asset/1.0` 的契约版本。
 
 版本 ID 由 A 铸造。冻结后的 Version 与 Digest 不再改写。新内容铸造新 Version。
 

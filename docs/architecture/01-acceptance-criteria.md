@@ -3,14 +3,15 @@
 | 项 | 内容 |
 |---|---|
 | Baseline ID | AC-BASELINE-2026-12-09 |
-| Version | 1.0.0 |
+| Version | 1.0.1 |
 | Status | **FROZEN** |
 | 确认日期 | 2026-12-09 |
+| 勘误 | 1.0.1（2026-12-12）。依据 [ADR-0023](../adr/0023-baseline-six-asset-classes.md)（accepted，Owner / Human）。只改 §2「模型一致性」的资产类别名单。1.0.0 原文保留在 [00-architecture-baseline.md](00-architecture-baseline.md) §8。这是分类勘误，不表示六类已经完成 |
 | 架构决策负责人 | Human |
 | 领域 Owner | **A** 资产生产化（Asset / Release）；**B** 安全治理与 Runtime 基础（Principal / Decision / Approval / Action Registry / 审计契约 / 幂等契约）；**C** 资产消费与业务价值验证（RolePackage 消费发布、Listing / Application / Grant、价值观察）；**RUN** 执行（Assignment、装载、TaskRun、运行证据） |
 | 适用范围 | A 闭环、C 闭环、跨域负向场景的口径、证据与环境。适用于真实集成环境或隔离 LAB。不含生产准入，不含数值 SLO。 |
 | 已知未决事项 | 指标数值阈值、时间窗和样本量未冻结。受保护操作全量清单、撤权收尾算法、六类扩展字段、Gap Assessment 结果未冻结。见 [00-architecture-baseline.md](00-architecture-baseline.md) §6。 |
-| 决策记录 | [ADR-002](decisions/ADR-002-a-c-b-run-boundaries.md) |
+| 决策记录 | [ADR-002](decisions/ADR-002-a-c-b-run-boundaries.md)；类别勘误见 [ADR-0023](../adr/0023-baseline-six-asset-classes.md) |
 
 > **冻结的是架构基线和验收标准，不是代码实现。** 后续修改必须关联 ADR，不得直接修改已冻结的架构原则。Gap Assessment 若发现代码与基线冲突，记录差距并提出修正，不迁就现有实现改基线。
 
@@ -62,8 +63,10 @@ A 只产出 Release。授权分配是闭环中的下游验证点：A 要看到�
 | 跨 Runtime 可用 | Release 以公共契约被 Runtime 消费，而不是被某个 Studio 私有装载器消费 | 装载走 Runtime 契约；公共字段与 Digest 足够识别该版本；类型化扩展字段不构成第二套版本。多 Runtime 的生产认证不在本步 | Runtime 身份、Release 引用、Digest 一致的装载记录 |
 | 质量门禁 | 未验证、依赖不闭合或未经受控审批的版本不能成为 Release | 负向「未批准发布阻断」成立；通过门禁的 Release 能指出审批与验证记录 | 拒绝记录，以及成功路径上的验证 ID、审批 ID |
 | 运营可视 | 闭环各步可查询，且能分开看见资产、版本、审批和消费 | 能回答：哪个资产、哪一版、谁批准、谁在消费。可视查询本身不构成授权 | 按 Tenant、Asset ID、Release、TaskRun 检索到的审计与状态 |
-| 模型一致性 | 六类资产共享公共字段、生命周期和版本体系 | Ontology、Skill、Tool、Knowledge、Schema、Connector 都能呈现 Asset ID、Type、Version、Status、Owner、Tenant、Digest、Lifecycle。配置结构可以不同 | 至少两类资产的公共字段对照；类型化扩展字段不替代公共身份 |
+| 模型一致性 | 六类资产共享公共字段、生命周期和版本体系 | Skill、Tool、Knowledge、Context、Ontology、Schema 都能呈现 Asset ID、Type、Version、Status、Owner、Tenant、Digest、Lifecycle。配置结构可以不同。Connector 不是资产类别，不按资产呈现上述字段；它保留为交付通道（Manifest `entry.delivery` 的 `CONNECTOR`，以及 `mcp-connectors/` 接入目录） | 至少两类资产的公共字段对照；类型化扩展字段不替代公共身份。本行不是六类已经完成的证据 |
 | 发布完整性 | Release 引用的版本集合与 Digest 集合封闭 | 缺依赖、未冻结版本、Digest 不一致都不能发布 | Release 清单、依赖闭包、Digest 清单 |
+
+「模型一致性」一行的类别名单在 1.0.1 调整。1.0.0 原文不删除，保留在 [00-architecture-baseline.md](00-architecture-baseline.md) §8。
 
 跨 Runtime 可用证明的是契约可被 Runtime 消费。环境里只有一个 Runtime 时，证据仍然必须走 Runtime 装载契约。不得用「已有第二个生产 Runtime」作为本步的通过条件，也不得因此改口径。
 

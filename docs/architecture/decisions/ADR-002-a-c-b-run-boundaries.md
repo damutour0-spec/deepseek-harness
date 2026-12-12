@@ -1,14 +1,16 @@
 # ADR-002. A/C/B/RUN 边界：生产、消费、执行与治理契约
 
 - Baseline ID：AC-BASELINE-2026-12-09
-- Version：1.0.0
+- Version：1.0.1
 - 状态：**FROZEN**
 - 确认日期：2026-12-09
+- 勘误：1.0.1（2026-12-12）。依据 [ADR-0023](../../adr/0023-baseline-six-asset-classes.md)（accepted，Owner / Human）。只改 D3.1 的资产类别名单。1.0.0 原文保留在文末版本变更记录。这是分类勘误，不表示六类已经完成
 - 架构决策负责人：Human
 - 领域 Owner：**A** 资产生产化（Asset / Release）；**B** 安全治理与 Runtime 基础（Principal / Decision / Approval / Action Registry / 审计契约 / 幂等契约）；**C** 资产消费与业务价值验证（RolePackage 消费发布、Listing / Application / Grant、价值观察）；**RUN** 执行（Assignment、装载、TaskRun、运行证据）
 - 适用范围：A/C 主线架构基线。B 与 RUN 在集成、数据所有权和治理契约上受本决定约束。不含代码实现和生产准入。
 - 已知未决事项：受保护操作全量清单、撤权收尾算法、指标数值阈值、生产准入、六类资产的逐类型扩展字段、Gap Assessment 结果。详见 [00-architecture-baseline.md](../00-architecture-baseline.md) §6。
-- 澄清注记：2026-12-09，见文末。本次不递增 Version。Human 确认前，注记与已改写的正文一起读。
+- 澄清注记：2026-12-09，见文末。该次澄清不递增 Version。Human 确认前，注记与已改写的正文一起读。
+- 版本变更：2026-12-12，依据已接受的 ADR-0023，Version 1.0.0 → 1.0.1。只改 D3.1 的资产类别名单。1.0.0 原文保留在文末版本变更记录。
 
 > **冻结的是架构基线和验收标准，不是代码实现。** 后续修改必须关联 ADR，不得直接修改已冻结的架构原则。Gap Assessment 若发现代码与基线冲突，记录差距并提出修正，不迁就现有实现改基线。
 
@@ -47,7 +49,7 @@ Human 已冻结第 2 步：验收标准、集成关系、跨域契约。本 ADR 
 
 ### D3. 三个技术约束
 
-1. **Asset Model V2。** 公共字段为 Asset ID、Type、Version、Status、Owner、Tenant、Digest、Lifecycle，外加类型化扩展字段。各 Studio 共享统一生命周期和版本体系。不要求六类资产（Ontology、Skill、Tool、Knowledge、Schema、Connector）完全相同的配置结构。
+1. **Asset Model V2。** 公共字段为 Asset ID、Type、Version、Status、Owner、Tenant、Digest、Lifecycle，外加类型化扩展字段。各 Studio 共享统一生命周期和版本体系。不要求六类资产（Skill、Tool、Knowledge、Context、Ontology、Schema）完全相同的配置结构。Connector 不是资产类别，保留为交付通道（Manifest `entry.delivery` 的 `CONNECTOR`，以及 `mcp-connectors/` 接入目录）。1.0.0 原文保留在文末版本变更记录。本条是分类勘误，不表示六类已经完成生产化。
 2. **撤权与运行时策略。** 撤权后，运行中 TaskRun 的后续每次受保护 Tool 调用也应重新经 PDP 检查。安全收尾由明确策略决定，不依赖 Runtime 自行判断。
 3. **身份追踪。** Human Actor、Agent/Runtime Principal、Enterprise Service Identity 三种关系以及委托执行关系可审计。不因企业服务账号丢失实际发起人。
 
@@ -129,6 +131,21 @@ Kimi 复核为 CONDITIONAL PASS。下面两条只消除分册之间的措辞冲�
 澄清后的口径：规定的受控发布和授权动作，含本阶段全部 Grant，必须无条件走四眼审批。不得因尚未列入「其他受保护操作」清单而跳过。普通内部操作不必纳入审批体系。未批准不得发布。OI-1 仍然只开放其余受保护操作的全量清单，不开放受控发布和本阶段 Grant 的四眼。
 
 同步正文：02 §4.1；01 §2.1 中把「是否四眼」系于受保护操作的那一句，改为与本注记相同的口径。
+
+## 版本变更记录
+
+2026-12-09 的澄清注记仍然有效，并且仍然不因该次澄清本身而升版。1.0.1 只记录 ADR-0023 授权的名单勘误。D1–D4 的其余条文不改。
+
+| 版本 | 日期 | 依据 | 范围 |
+|---|---|---|---|
+| 1.0.0 | 2026-12-09 | Human 冻结 | 本决定初版。D3.1 将六类写为 Ontology、Skill、Tool、Knowledge、Schema、Connector |
+| 1.0.1 | 2026-12-12 | [ADR-0023](../../adr/0023-baseline-six-asset-classes.md)（accepted，2026-12-12，Owner / Human） | 只改 D3.1 的资产类别名单 |
+
+1.0.0 的 D3.1 原文保留如下，不再作为现行资产类别：
+
+> 不要求六类资产（Ontology、Skill、Tool、Knowledge、Schema、Connector）完全相同的配置结构。
+
+现行六类为 Skill、Tool、Knowledge、Context、Ontology、Schema。Connector 保留为交付通道（Manifest `entry.delivery` 的 `CONNECTOR`，以及 `mcp-connectors/` 接入目录），不是资产类别。四处冻结位置的原文汇总见 [00-architecture-baseline.md](../00-architecture-baseline.md) §8。本记录不表示六类已经完成生产化，不修改 ADR-0014 或 ADR-0019 的状态，也不授权代码、迁移或生产变更。
 
 ## 如何修改本决定
 

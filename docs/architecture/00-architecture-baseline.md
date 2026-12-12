@@ -3,14 +3,15 @@
 | 项 | 内容 |
 |---|---|
 | Baseline ID | AC-BASELINE-2026-12-09 |
-| Version | 1.0.0 |
+| Version | 1.0.1 |
 | Status | **FROZEN** |
 | 确认日期 | 2026-12-09 |
+| 勘误 | 1.0.1（2026-12-12）。依据 [ADR-0023](../adr/0023-baseline-six-asset-classes.md)（accepted，Owner / Human）。只改 §4 第 1 条的资产类别名单，1.0.0 原文保留在 §8。这是分类勘误，不表示六类已经完成 |
 | 架构决策负责人 | Human |
 | 领域 Owner | **A** 资产生产化（Asset / Release）；**B** 安全治理与 Runtime 基础（Principal / Decision / Approval / Action Registry / 审计契约 / 幂等契约）；**C** 资产消费与业务价值验证（RolePackage 消费发布、Listing / Application / Grant、价值观察）；**RUN** 执行（Assignment、装载、TaskRun、运行证据） |
 | 适用范围 | A/C 主线的架构边界、验收标准与跨域契约。B 与 RUN 在和 A/C 的集成、数据所有权、治理契约上受本基线约束。不含代码实现、数据库迁移、生产配置和生产准入。 |
 | 已知未决事项 | 见 §6。数值阈值、收尾算法、受保护操作全量清单、六类资产的逐类型扩展字段、Gap Assessment 结果均未在本步冻结。 |
-| 决策记录 | [ADR-002](decisions/ADR-002-a-c-b-run-boundaries.md) |
+| 决策记录 | [ADR-002](decisions/ADR-002-a-c-b-run-boundaries.md)；类别勘误见 [ADR-0023](../adr/0023-baseline-six-asset-classes.md) |
 
 > **冻结的是架构基线和验收标准，不是代码实现。** 后续修改必须关联 ADR，不得直接修改已冻结的架构原则。Gap Assessment 若发现代码与基线冲突，记录差距并提出修正，不迁就现有实现改基线。
 
@@ -58,7 +59,7 @@ B 回答「这一次、这个主体、这个租户、这个动作，现在是否
 
 ## 4. 三个技术约束
 
-1. **Asset Model V2。** 统一公共字段：Asset ID、Type、Version、Status、Owner、Tenant、Digest、Lifecycle。类型化扩展字段按资产类型各自定义。各 Studio 共享统一生命周期和版本体系。不要求六类资产完全相同的配置结构。本基线所称六类资产，指 Ontology、Skill、Tool、Knowledge、Schema、Connector 六个 Studio 所生产的资产。
+1. **Asset Model V2。** 统一公共字段：Asset ID、Type、Version、Status、Owner、Tenant、Digest、Lifecycle。类型化扩展字段按资产类型各自定义。各 Studio 共享统一生命周期和版本体系。不要求六类资产完全相同的配置结构。本基线所称六类资产，指 Skill、Tool、Knowledge、Context、Ontology、Schema。Connector 不是资产类别，保留为交付通道：只出现在 Manifest `entry.delivery`（取值 `CONNECTOR`）和 `mcp-connectors/` 接入目录中。移出资产类别不移除其接入能力、运行状态、健康检查、连接授权和审计治理；作为交付通道，它仍受适用的身份认证、权限控制、运行时策略和审计约束。1.0.0 将 Connector 列入六类的原文保留在 §8，不再作为现行类别。本条是分类勘误，不表示六类已经完成生产化。
 2. **撤权与运行时策略。** 撤权后，运行中 TaskRun 的后续每次受保护 Tool 调用也应重新经 PDP 检查。安全收尾由明确策略决定，不依赖 Runtime 自行判断。Runtime 执行策略，不选择策略。
 3. **身份追踪。** 三种身份关系必须可区分并可审计：Human Actor、Agent/Runtime Principal、Enterprise Service Identity。委托执行关系可审计。企业服务账号执行时，仍须保留实际发起人，不因企业服务账号丢失实际发起人。
 
@@ -102,3 +103,32 @@ B 回答「这一次、这个主体、这个租户、这个动作，现在是否
 | `docs/adr/0018` Runtime 身份与委托 | 身份契约必须保住 Human Actor、Runtime Principal 与委托关系。企业服务身份不能覆盖实际发起人 |
 
 这些引用不改变既有 ADR 自己的状态，也不把它们的实现参数（令牌格式、TTL、表名）升格为本基线的冻结内容。实现参数与本基线冲突时，记入 Gap Assessment。
+
+## 8. 版本变更记录
+
+本表记录冻结正文的名单勘误。1.0.1 只调整资产类别口径。它不表示六类资产已经完成生产化，不改变 M2/M4 门状态，不修改 ADR-0014 或 ADR-0019 的状态，也不授权代码、迁移或生产变更。
+
+| 版本 | 日期 | 依据 | 范围 | 名单 |
+|---|---|---|---|---|
+| 1.0.0 | 2026-12-09 | Human 冻结 | 基线初版。五份分册同版 | Ontology、Skill、Tool、Knowledge、Schema、Connector |
+| 1.0.1 | 2026-12-12 | [ADR-0023](../adr/0023-baseline-six-asset-classes.md)（accepted，2026-12-12，Owner / Human） | 本文件 §4 第 1 条；[01-acceptance-criteria.md](01-acceptance-criteria.md) §2「模型一致性」；[03-cross-domain-contracts.md](03-cross-domain-contracts.md) §2；[ADR-002](decisions/ADR-002-a-c-b-run-boundaries.md) D3.1。[02-domain-ownership-and-integration.md](02-domain-ownership-and-integration.md) 未改名单，仍为 1.0.0。`asset/1.0` 契约版本不变 | Skill、Tool、Knowledge、Context、Ontology、Schema。Connector 不再列为资产类别，保留为交付通道 |
+
+### 1.0.0 原文（保留，不再作为现行资产类别）
+
+以下四句是 1.0.0 冻结原文。本勘误不删除它们。现行口径以各处正文为准。
+
+1. 本文件 §4 第 1 条：
+   > 本基线所称六类资产，指 Ontology、Skill、Tool、Knowledge、Schema、Connector 六个 Studio 所生产的资产。
+2. [01-acceptance-criteria.md](01-acceptance-criteria.md) §2「模型一致性」成立条件：
+   > Ontology、Skill、Tool、Knowledge、Schema、Connector 都能呈现 Asset ID、Type、Version、Status、Owner、Tenant、Digest、Lifecycle。配置结构可以不同
+3. [03-cross-domain-contracts.md](03-cross-domain-contracts.md) §2：
+   > Ontology、Skill、Tool、Knowledge、Schema、Connector 共享统一生命周期和版本体系。
+4. [ADR-002](decisions/ADR-002-a-c-b-run-boundaries.md) D3.1：
+   > 不要求六类资产（Ontology、Skill、Tool、Knowledge、Schema、Connector）完全相同的配置结构。
+
+### 1.0.1 现行口径
+
+- 六类为 Skill、Tool、Knowledge、Context、Ontology、Schema。
+- Connector 保留为交付通道：Manifest `entry.delivery` 的合法取值包含 `CONNECTOR`；`mcp-connectors/` 仍是外部系统接入目录。
+- Connector 从资产类别中移出，不表示其接入能力、运行状态、健康检查、连接授权和审计治理被移除。作为交付通道，它仍须接受适用的身份认证、权限控制、运行时策略和审计约束。
+- 本勘误不新增或删除 `asset_type` 种子，不改 `delivery_channels`，不改迁移或产品代码。分类调整不是「六类已完成」的证据。
