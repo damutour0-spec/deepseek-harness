@@ -16,3 +16,6 @@ deploy/*.sql text eol=lf
 # mTLS 私钥驻留处置证据（2026-12-09）：按字节保存，确保 SHA256SUMS 在任何
 # 机器/clone（含 core.autocrlf=true 的 Windows）上都能逐文件复算一致。
 docs/ops/evidence/mtls-key-custody-20261209/** -text
+
+# 证书轮换收窗证据（2026-12-12）：同上，按字节保存，确保 SHA256SUMS.txt 可复算。
+docs/ops/evidence/cert-rot-20261212/** -text

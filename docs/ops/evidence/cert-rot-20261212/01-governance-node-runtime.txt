@@ -1,0 +1,22 @@
+﻿CAPTURE_UTC=2026-12-12T07:21:02Z..07:21:17Z
+ACTOR=cocomao@10.0.6.185 (governance host, read-only)
+BOUNDARY=SELECT/GET/openssl x509/openssl verify/docker logs/docker ps only; no writes, no restarts
+SECRETS=none (public certs, DB metadata, HTTP status only)
+
+=== node ===
+     id     | name | tenant_id |   status   | enrollment_status | revocation_epoch |                                     certificate_fingerprint                                     |           last_seen           | heartbeat_age  
+------------+------+-----------+------------+-------------------+------------------+-------------------------------------------------------------------------------------------------+-------------------------------+----------------
+ node.win.1 |      | tenant-a  | registered | enrolled          |                2 | E0:57:0D:5D:74:F4:31:C1:8B:A9:40:E4:13:53:34:FA:8A:2B:F1:10:06:B2:F9:79:F0:71:6D:2F:BA:1A:54:CA | 2026-12-12 07:21:00.032994+00 | 00:00:02.87855
+(1 row)
+
+=== runtime_instance ===
+  node_id   | runtime_type | runtime_version | status | accept_new_tasks |        last_heartbeat         |     hb_age      
+------------+--------------+-----------------+--------+------------------+-------------------------------+-----------------
+ node.win.1 | dsh          | 0.2.2-rc.1      | ready  | t                | 2026-12-12 07:21:00.048543+00 | 00:00:03.170973
+(1 row)
+
+=== flt_dsh_resource ===
+             resource_id              | tenant_id |  node_id   | registration_status | attestation_state |                                     certificate_fingerprint                                     |        attested_at         | last_seen | heartbeat_sequence | revision 
+--------------------------------------+-----------+------------+---------------------+-------------------+-------------------------------------------------------------------------------------------------+----------------------------+-----------+--------------------+----------
+ dshres.tenant-a.node.win.1.dsh.win.1 | tenant-a  | node.win.1 | REGISTERED          | VALID             | E0:57:0D:5D:74:F4:31:C1:8B:A9:40:E4:13:53:34:FA:8A:2B:F1:10:06:B2:F9:79:F0:71:6D:2F:BA:1A:54:CA | 2026-12-12 07:05:17.731+00 |           |                    |       75
+(1 row)

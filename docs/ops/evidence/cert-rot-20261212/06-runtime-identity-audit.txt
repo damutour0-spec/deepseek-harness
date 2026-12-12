@@ -1,0 +1,15 @@
+﻿CAPTURE_UTC=2026-12-12T07:21:02Z..07:21:17Z
+ACTOR=cocomao@10.0.6.185 (governance host, read-only)
+BOUNDARY=SELECT/GET/openssl x509/openssl verify/docker logs/docker ps only; no writes, no restarts
+SECRETS=none (public certs, DB metadata, HTTP status only)
+
+        occurred_at         |         action         | outcome |       reason_code       |                                                                                                                 details                                                                                                                 
+----------------------------+------------------------+---------+-------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 2026-12-12 06:26:39.393+00 | runtime.identity.issue | PERMIT  | RUNTIME_IDENTITY_ISSUED | {"exp": 1797058599, "jti": "rit_wGrlBIUnGFfFK5IAAOdzTZS_", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+ 2026-12-12 07:05:14.447+00 | runtime.identity.issue | PERMIT  | RUNTIME_IDENTITY_ISSUED | {"exp": 1797060914, "jti": "rit_3tktWXTiYxIUfLRUqutWKPtJ", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+ 2026-12-12 07:05:14.661+00 | runtime.identity.issue | PERMIT  | RUNTIME_IDENTITY_ISSUED | {"exp": 1797060914, "jti": "rit_ol5LdX6iH8Z10dcOGsGUbo8k", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+ 2026-12-12 07:18:54.094+00 | runtime.identity.issue | PERMIT  | RUNTIME_IDENTITY_ISSUED | {"exp": 1797060234, "jti": "rit_qDot69n30_ilT43EUm0-Ycfd", "kind": "node", "scope": ["mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+(4 rows)
+
+heartbeats_90m=260
+max_hb_gap_90m_s=709.372000

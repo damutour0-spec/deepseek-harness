@@ -1,0 +1,18 @@
+﻿CAPTURE_UTC=2026-12-12T07:21:02Z..07:21:17Z
+ACTOR=cocomao@10.0.6.185 (governance host, read-only)
+BOUNDARY=SELECT/GET/openssl x509/openssl verify/docker logs/docker ps only; no writes, no restarts
+SECRETS=none (public certs, DB metadata, HTTP status only)
+
+subject=CN = node.win.1, O = EAAGP-Node
+issuer=CN = EAAGP Platform CA, O = EAAGP
+serial=44D07972E67AB28A2ED020F287A63656F28B7066
+sha256 Fingerprint=E0:57:0D:5D:74:F4:31:C1:8B:A9:40:E4:13:53:34:FA:8A:2B:F1:10:06:B2:F9:79:F0:71:6D:2F:BA:1A:54:CA
+notBefore=Dec 12 06:44:06 2026 GMT
+notAfter=Dec 12 06:44:06 2027 GMT
+X509v3 Subject Alternative Name: 
+    DNS:node.win.1, IP Address:0.0.0.0
+/opt/eaagp/console/dist/tools/b1/node.win.1.new.pem: OK
+eb404d224294043b30b8b8467ccef3e8eb02389b7f480f690d2972b63faba44b  /opt/eaagp/console/dist/tools/b1/node.win.1.new.pem
+
+=== CA serial file ===
+srl_now=44D07972E67AB28A2ED020F287A63656F28B7066

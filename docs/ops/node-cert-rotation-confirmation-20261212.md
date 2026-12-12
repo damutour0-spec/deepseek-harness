@@ -1,16 +1,17 @@
-# node.win.1 客户端证书轮换窗口确认（Human 决定 A：恢复 2026-12-12 窗口 / PREPARED）
+# node.win.1 客户端证书轮换窗口确认（Human 决定 A：恢复 2026-12-12 窗口；收窗 `COMPLETED / CONDITIONAL`）
 
 - 窗口 ID：**`CERT-ROT-20261212-01`**（2026-12-11 晚“决定 B 提前”期间临时使用的 `CERT-ROT-20261211-01` 已随 A 恢复而**停用**；两个 ID 下**均未签发任何证书/token**，无产物需迁移）
 - 窗口：**2026-12-12（周六）14:00–15:30 CST**（90 分钟；节点中断预计 5–15 分钟；治理面不重启）
 - 批准日期：2026-12-11（CST）；**最终决定：A —— 窗口保持原定 2026-12-12，2026-12-11 晚不执行**
 - 批准人：**Human / Owner（EAAGP 决策人）**
 - 执行 / 见证：**刘国良**（节点 Ops，管理员 PowerShell）、**黄国庆**（见证人）
-- 状态：**`PREPARED / NOT RUN`**（只记录批准、前置与命令；**未签发、未切换、未替换、未重启、未 bump、未销毁、未生成 key/CSR**）
+- 状态：**`COMPLETED / CONDITIONAL`**（2026-12-12 15:22:41 CST 窗内收窗；证书已轮换、新证书生效、旧证书运行期 401、V4/V6/V7 符合、心跳/epoch/health 正常、5xx=0；**附 D-6/D-7 SQL 旁路偏差、D-8 约 2m28s 403 影响面、D-9 序列号跳号、D-10 治理面旧副本、旧 key 未销毁、24h 未观测、QA/SEC 未签**。原 `PREPARED / NOT RUN` 作为 §1/§7 历史保留）
+- 收窗证据：**[`node-cert-rotation-evidence-20261212.md`](node-cert-rotation-evidence-20261212.md)** + [`evidence/cert-rot-20261212/`](evidence/cert-rot-20261212/README.md)；服务器归档 `/opt/eaagp/evidence/CERT-ROT-20261212-01/`
 - 适用对象：**仅 `node.win.1` 的客户端叶证书**（同一 `EAAGP Platform CA`）；不换 CA、不动其他节点
 - 批准条件：**原 9 项全部保留、原文不变**（§2）；无任何条件被豁免或放宽
 - 配套方案 / 一页卡：`docs/ops/node-cert-rotation-plan.md`、`docs/ops/node-cert-rotation-card.md`（同分支 `docs/d-h-erp-ssh-rotation-runbook`）
 
-> **一句话：Human 决定 A —— 窗口维持 2026-12-12 14:00–15:30 CST，2026-12-11 晚不签发、不生成 CSR、不 bump RIT；9 项条件原样保留，状态回到 `PREPARED / NOT RUN`。2026-12-11 晚曾按“决定 B 提前”做过一次治理面 **只读** G0 基线预检（发现节点心跳自 18:29 CST 起已停），该结果保留为 D-1 基线并转为“窗口前必须修复+复检”的条目；窗口内 G0 仍需在 12-12 13:45 后重新取证。窗口内 CA 签发由治理面操作员以 sudo 执行（§4 已备好命令），Agent 不代签、不操作节点。**
+> **一句话：窗口按决定 A 于 2026-12-12 14:00–15:30 CST 执行并窗内收窗，状态由 `PREPARED / NOT RUN` 转为 `COMPLETED / CONDITIONAL`。新证书 serial `…7066` / 指纹 `E0:57:…:54:CA` 已在 `node.win.1` 生效，旧证书返回 401 `node_certificate_not_enrolled`，V4 `200 items=[]`、V6 `403 NODE_IDENTITY_MISMATCH`、V7 `403 SHR_RESOURCE_NOT_REGISTERED`，心跳 age ≤3s、`revocation_epoch=2`、health 200、近 15/90 分钟 5xx=0。但 RIT bump 与 `flt_dsh_resource` 指纹同步改走 SQL（D-6/D-7）、同步前出现约 2m28s 节点路由 403（D-8）、CA 序列号跳号（D-9）、治理面仍留旧证书/旧 key 副本（D-10），且旧 key 未销毁、24h 稳定性未观测、QA/SEC 未具名签署 —— 因此不能写 PASS/准入，AC7/AC8 与生产准入结论不变。**
 
 ---
 
@@ -185,7 +186,7 @@ chmod 644 "$GW/new/node.win.1.new.pem" "$GW/new/node.win.1.new.csr"
 
 ---
 
-## 7. NOT RUN（截至本记录更新：2026-12-11 20:25 CST）
+## 7. 窗口前 NOT RUN（历史快照：截至 2026-12-11 20:25 CST；窗口内已执行部分见 §8.1）
 
 - **2026-12-11 晚（决定 B 期间）只做了文档与治理面只读查询**：未生成 key/CSR、未签发证书、未签发 enrollment token、未切换 DB 指纹、未替换 cert/key、未停/启 resident、未 bump RIT、未做旧证书 401 实测、未做 24h 观察。
 - 未做 CA 级吊销、未生成/发布 CRL、未做 OCSP（平台 CA 无 CA database，`CRL NOT AVAILABLE`）。
@@ -212,6 +213,30 @@ chmod 644 "$GW/new/node.win.1.new.pem" "$GW/new/node.win.1.new.csr"
 
 ---
 
+## 8.1 收窗记录（2026-12-12 15:22:41 CST，窗内）
+
+**状态：`COMPLETED / CONDITIONAL`**。详细证据与判定见 [`node-cert-rotation-evidence-20261212.md`](node-cert-rotation-evidence-20261212.md)（附 [`evidence/cert-rot-20261212/`](evidence/cert-rot-20261212/README.md)）；服务器归档 `/opt/eaagp/evidence/CERT-ROT-20261212-01/`（报告 + 6 份只读取证 + `SHA256SUMS`）。
+
+| 条件 | 收窗判定 | 关键读数（2026-12-12 15:21 CST 实测） |
+|---|---|---|
+| 1 窗口固定 14:00–15:30 | **符合** | 关键动作 14:26–15:22，**15:22:41 窗内收窗**，未延长 |
+| 2 双人 / 见证 / 不代签 | **待签署**（人员按指定，签名栏留空） | §8 未填；Agent 未代签 |
+| 3 仅叶证书、同 CA、不动治理面 | **符合** | Issuer 仍 `EAAGP Platform CA`；`restart=0`（governance/caddy/postgres）；未改 env/compose/policy |
+| 4 RIT bump 1→2 + 审计 | **值符合、证据不合规** | `revocation_epoch=2`（实测）；**无 `runtime.identity.revoke` 审计**；SQL 直改 = **D-6** |
+| 5 旧证书 401 + 新证书 200 | **符合** | 旧证书 401（07:14:28.834Z，`f7d4ecdc…`）；新证书 200（156×）；DB 指纹 = 新 |
+| 6 接受 `CRL NOT AVAILABLE` | **符合** | 未做 CA 级吊销；旧证书标记 `RETIRED / runtime-revoked; CA-CRL NOT AVAILABLE` |
+| 7 旧 key 加密隔离 ≥24h | **未完成** | 备份目录 `backup-20261212-150513` 存在、**未销毁**；**加密隔离/密文哈希/口令分离未见证据** |
+| 8 证据封存 + SHA256SUMS + Ops/QA 签 | **部分** | 治理面目录 `700 root:root` + `SHA256SUMS` 已落；节点侧未核；**QA 未签** |
+| 9 边界与停止（不含 CA/PEP/MARKET、不构成准入） | **符合** | AC7 `CONDITIONAL` / AC8 演练 `NOT RUN` / 准入 `NOT ADMITTED` 不变 |
+
+**收窗登记的偏差**：D-6（RIT bump 走 SQL，无撤销审计）、D-7（`flt_dsh_resource.certificate_fingerprint` 走 SQL 同步）、D-8（修复前约 2m28s 节点路由 403）、D-9（CA 序列号 `…7064→…7066` 跳号，serial `…7065` 无产物）、D-10（治理面仍留旧证书/旧 key 副本）、D-11（收窗时最新 RIT scope 仅 `mkt.session.read`）、D-12（证据目录经一次性 busybox 容器落 `root:root`）、D-13（旧证书基线 `200` 未留证）。逐条见证据报告 §5。
+
+**收窗未决**：QA 独立复核/具名签署；SEC 对 D-6/D-7/D-9 的意见；旧证书基线 `200` 原文补交（D-13）；旧 key（含治理面副本）销毁；`T_SWITCH(≈2026-12-12 15:03:38 CST)+24h`≈**2026-12-13 15:03 CST** 的稳定性观测；节点侧证据 ACL 与 `SHA256SUMS` 交叉核对；D-11 RIT scope 确认。
+
+> 收窗 `COMPLETED` 仅指“证书轮换本体完成且技术验证通过”；`CONDITIONAL` 指上述未决项闭合前**不得**表述为窗口 PASS、不得据此关闭 AC7/AC8 或宣告生产准入。
+
+---
+
 ## 9. 参考与关联
 
 - 配套方案 / 节点侧一页卡：[`node-cert-rotation-plan.md`](node-cert-rotation-plan.md)、[`node-cert-rotation-card.md`](node-cert-rotation-card.md)。
@@ -219,4 +244,4 @@ chmod 644 "$GW/new/node.win.1.new.pem" "$GW/new/node.win.1.new.csr"
 - [mTLS 私钥保管复核](mtls-private-key-custody-review.md)、[私钥驻留处置（2026-12-09）](mtls-key-custody-action-20261209.md)。
 - [EAAGP 集成验收追记（PR #54）](integration-acceptance-20261210.md)。
 
-**本文结束。状态：`PREPARED / NOT RUN`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST）；9 项条件保留；窗口前须先恢复节点心跳（12-12 13:45 前）并重做 G0，窗口内由治理面操作员用 sudo 按 §4 签发。**
+**本文结束。状态：`COMPLETED / CONDITIONAL`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST），2026-12-12 15:22:41 CST 窗内收窗；新证书 serial `44D07972E67AB28A2ED020F287A63656F28B7066` / 指纹 `E0:57:…:54:CA` 生效，旧证书 401 `node_certificate_not_enrolled`，V4/V6/V7 符合，心跳 age ≤3s、`revocation_epoch=2`、health 200、5xx=0。附 D-6/D-7 SQL 旁路、D-8 约 2m28s 403、D-9 序列号跳号、D-10 治理面旧副本、D-11 RIT scope 等偏差；旧 key 未销毁、24h 稳定性未观测、QA/SEC 未签 —— 未决项闭合前不得写 PASS、不得关闭 AC7/AC8、不得宣告生产准入。**

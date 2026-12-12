@@ -1,0 +1,21 @@
+﻿CAPTURE_UTC=2026-12-12T07:21:02Z..07:21:17Z
+ACTOR=cocomao@10.0.6.185 (governance host, read-only)
+BOUNDARY=SELECT/GET/openssl x509/openssl verify/docker logs/docker ps only; no writes, no restarts
+SECRETS=none (public certs, DB metadata, HTTP status only)
+
+healthz_http=200
+deploy-governance-1|Up 2 days
+deploy-postgres-1|Up 8 days (healthy)
+deploy-nats-1|Up 2 weeks
+deploy-caddy-1|Up 2 weeks
+
+gov_5xx_15m=0
+gov_401_15m=1
+gov_403_15m=27
+gov_5xx_90m=0
+== status histogram 90m ==
+   2933 "statusCode":200
+      2 "statusCode":202
+      3 "statusCode":401
+     44 "statusCode":403
+      2 "statusCode":405
