@@ -24,6 +24,7 @@ import {
   collectKnowledgeContextManifestEntries,
   entryTypeForUsageType,
 } from './delivery/knowledge-context-entry.js';
+import { protectedColumnsForToolSchema } from './tools/tool-lifecycle.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>; connect?: () => Promise<{ query: Db['query']; release?: () => void }> };
 type DependencyInput = { versionId: string; relationType?: string; sourcePath?: string; required?: boolean; reviewStatus?: string };
@@ -107,7 +108,24 @@ async function wouldCycle(db: Db, source: string, target: string) {
   return false;
 }
 
-export async function freezeAssetVersion(db: Db, input: { assetId: string; version: string; content: VersionContent; createdBy: string | null; draftId?: string; variantId?: string; variantRevision?: number }) {
+/** 冻结 INSERT 时一次写完的版本内容列。未给出的列保持空，不在 INSERT 之后补 UPDATE。 */
+export type FreezeProtectedColumns = {
+  contentDigest?: string;
+  compiledDigest?: string | null;
+  sourceDigest?: string | null;
+  assetTypeCode?: string | null;
+  typeSchemaVersion?: string | null;
+  /** 投影列。Tool 冻结在同一条 INSERT 里写成 FROZEN，避免响应之后再改版本行。 */
+  lifecycleState?: string | null;
+};
+
+function resolveProtectedColumns(schema: unknown, explicit?: FreezeProtectedColumns): FreezeProtectedColumns {
+  const detected = protectedColumnsForToolSchema(schema);
+  if (!detected && !explicit) return {};
+  return { ...(detected ?? {}), ...(explicit ?? {}) };
+}
+
+export async function freezeAssetVersion(db: Db, input: { assetId: string; version: string; content: VersionContent; createdBy: string | null; draftId?: string; variantId?: string; variantRevision?: number; protectedColumns?: FreezeProtectedColumns }) {
   const definition = await db.query('SELECT * FROM asset_definition WHERE id=$1', [input.assetId]);
   const asset = definition.rows[0];
   if (!asset) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
@@ -139,12 +157,21 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
     throw { status: 409, code: 'ASSET_VERSION_ALREADY_EXISTS', message: `asset version ${versionId} is already frozen` };
   }
   const digest = digestContent({ schema: input.content.schema ?? null, deps: dependencies, acl: input.content.acl ?? {}, source: input.content.source ?? {} });
+  const protectedColumns = resolveProtectedColumns(input.content.schema, input.protectedColumns);
+  const contentDigest = protectedColumns.contentDigest ?? digest;
   let inserted;
   try {
     inserted = await db.query(
-      `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, source, draft_id, source_variant_id, source_variant_revision)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'unevaluated',$8,$9,$10,$11,$12) RETURNING *`,
-      [versionId, input.assetId, version, digest, input.content.schema ?? null, JSON.stringify(dependencies), input.content.acl ?? {}, input.createdBy, input.content.source ?? {}, input.draftId ?? null, input.variantId ?? null, input.variantRevision ?? null],
+      `INSERT INTO asset_version
+         (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, source, draft_id, source_variant_id, source_variant_revision,
+          compiled_digest, source_digest, asset_type_code, type_schema_version, lifecycle_state, lifecycle_state_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'unevaluated',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
+               CASE WHEN $17::text IS NULL THEN NULL ELSE now() END)
+       RETURNING *`,
+      [
+        versionId, input.assetId, version, contentDigest, input.content.schema ?? null, JSON.stringify(dependencies), input.content.acl ?? {}, input.createdBy, input.content.source ?? {}, input.draftId ?? null, input.variantId ?? null, input.variantRevision ?? null,
+        protectedColumns.compiledDigest ?? null, protectedColumns.sourceDigest ?? null, protectedColumns.assetTypeCode ?? null, protectedColumns.typeSchemaVersion ?? null, protectedColumns.lifecycleState ?? null,
+      ],
     );
   } catch (error: any) {
     if (error?.code === '23505') {
@@ -164,6 +191,12 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
     await freezeSkillBundle(db, { assetVersionId: versionId, skill: skillContentPayloadFromSchema(input.content.schema), createdBy: input.createdBy });
   }
   await db.query('UPDATE asset_definition SET current_version=$2, updated_at=now() WHERE id=$1', [input.assetId, version]);
+  if (protectedColumns.assetTypeCode) {
+    await db.query(
+      'UPDATE asset_definition SET asset_type_code=$2, updated_at=now() WHERE id=$1 AND (asset_type_code IS DISTINCT FROM $2)',
+      [input.assetId, protectedColumns.assetTypeCode],
+    );
+  }
   return inserted.rows[0];
 }
 

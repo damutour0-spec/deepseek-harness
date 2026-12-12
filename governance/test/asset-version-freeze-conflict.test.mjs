@@ -78,6 +78,37 @@ test('同一版本再次冻结（含改 schema）→ 409 ASSET_VERSION_ALREADY_E
   assert.equal(still.content_digest, first.content_digest);
 });
 
+test('受保护列随 INSERT 参数写入，冻结函数不再 UPDATE asset_version', async () => {
+  const sqls = [];
+  const db = memoryDb();
+  const original = db.query.bind(db);
+  db.query = async (sql, params) => {
+    sqls.push(sql);
+    return original(sql, params);
+  };
+  const contractDigest = `sha256:${'c'.repeat(64)}`;
+  const created = await freezeAssetVersion(db, {
+    assetId: 'skill.e37.01',
+    version: '1.0.0',
+    content,
+    createdBy: 'tester',
+    protectedColumns: {
+      contentDigest: contractDigest,
+      compiledDigest: contractDigest,
+      sourceDigest: `sha256:${'d'.repeat(64)}`,
+      assetTypeCode: 'context',
+      typeSchemaVersion: 'eaagp.context/v1',
+    },
+  });
+  assert.equal(created.content_digest, contractDigest);
+  const insert = sqls.find((sql) => /INSERT INTO asset_version/.test(sql));
+  assert.match(insert, /compiled_digest/);
+  assert.match(insert, /source_digest/);
+  assert.match(insert, /asset_type_code/);
+  assert.match(insert, /type_schema_version/);
+  assert.equal(sqls.filter((sql) => /UPDATE\s+asset_version/i.test(sql)).length, 0);
+});
+
 test('并发下唯一约束 23505 也被映射为 409，而不是 500', async () => {
   const db = memoryDb();
   const originalQuery = db.query.bind(db);

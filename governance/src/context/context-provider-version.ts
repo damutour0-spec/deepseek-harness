@@ -9,11 +9,10 @@
  *   - 评估：`asset_evaluation_runs` 记录**真实执行**的 `context.provider-contract/1` 确定性校验结果；
  *   - 注册投影：`context_provider_definitions`（v62 扩列 asset_id / asset_version_id / provider_ref / delivery）。
  *
- * 与 P0 freeze 的已知偏差（与 P1-3 Knowledge 同口径，见实施注记）：
- *   `freezeAssetVersion` 的 `content_digest` 是 {schema,deps,acl,source} 信封 digest；
+ * 与 P0 信封 digest 的差异在冻结 INSERT 时写完：
  *   context 契约要求 `content_digest` = provider 声明 canonical JSON 复算值。
- *   因此在**同一事务**内完成 P0 freeze 后，立即把 content_digest/compiled_digest 对齐为契约 digest，
- *   再写 FROZEN 事件；任一步失败整体回滚。
+ *   `compiled_digest`、`source_digest`、`asset_type_code`、`type_schema_version` 与它同一条 INSERT 写入。
+ *   随后只写 FROZEN 事件（投影列）。任一步失败整体回滚，不再在 INSERT 之后更新这些内容列。
  */
 import type { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -93,17 +92,15 @@ export async function freezeContextProviderVersion(pool: Pool, req: any, input: 
       version: versionLabel,
       content: { schema: content, deps: [], acl: {}, source: {} },
       createdBy: actor.actorId,
+      protectedColumns: {
+        contentDigest,
+        compiledDigest: contentDigest,
+        sourceDigest: digestContent({ providerId: input.providerId, providerRef, tenantId }),
+        assetTypeCode: CONTEXT_ASSET_TYPE_CODE,
+        typeSchemaVersion: CONTEXT_SCHEMA_VERSION,
+      },
     });
-    // 契约 §7 第 3 项：content_digest 对齐为 provider 声明 canonical JSON digest（同一事务）。
-    const aligned = (await client.query(
-      `UPDATE asset_version
-          SET content_digest=$2, compiled_digest=$2, source_digest=$3,
-              asset_type_code=$4, type_schema_version=$5
-        WHERE id=$1
-        RETURNING *`,
-      [versionId, contentDigest, digestContent({ providerId: input.providerId, providerRef, tenantId }), CONTEXT_ASSET_TYPE_CODE, CONTEXT_SCHEMA_VERSION],
-    )).rows[0];
-    if (!aligned) throw contextError(409, 'ASSET_VERSION_ALREADY_EXISTS', `asset version ${versionId} disappeared during freeze`);
+    if (!frozen?.id) throw contextError(409, 'ASSET_VERSION_ALREADY_EXISTS', `asset version ${versionId} disappeared during freeze`);
     await client.query(
       'UPDATE asset_definition SET asset_type_code=$2, updated_at=now() WHERE id=$1 AND (asset_type_code IS DISTINCT FROM $2)',
       [assetId, CONTEXT_ASSET_TYPE_CODE],
@@ -123,7 +120,7 @@ export async function freezeContextProviderVersion(pool: Pool, req: any, input: 
       safeReasonCode: 'ASSET_VERSION_FROZEN',
     });
     await client.query('COMMIT');
-    return { versionId, contentDigest, version: aligned, content };
+    return { versionId, contentDigest, version: frozen, content };
   } catch (error: any) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;

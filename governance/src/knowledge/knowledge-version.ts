@@ -7,12 +7,11 @@
  *   - Document Manifest 以 `asset_artifact(kind='COMPILED')` 承载（inline NDJSON ≤1 MiB，正文/chunk 不入库）；
  *   - 生命周期事件仍写 `asset_lifecycle_event`（FROZEN）与 `asset_audit_event`（复用 P0-2 `recordLifecycleEvent`）。
  *
- * 与 P0 freeze 的唯一偏差（已登记 docs/contracts/phase2-p1-knowledge-implementation-notes.md）：
- *   `freezeAssetVersion` 原先把 `content_digest` 算成 `{schema,deps,acl,source}` 信封 digest；
+ * 与 P0 信封 digest 的差异在冻结 INSERT 时写完（见实施注记）：
  *   Knowledge v2 契约要求 `asset_version.content_digest` = 契约 §4.3 的 contentDigest。
- *   因此本服务在**同一事务内**调用 P0 freeze 完成不可变版本/依赖/秘密扫描后，立即把
- *   content_digest/compiled_digest/source_digest 对齐为契约 digest，随后写 artifact 与 FROZEN 事件；
- *   任一步失败整体回滚，不会留下「版本存在但 artifact 缺失」或 digest 不一致的行。
+ *   `compiled_digest`、`source_digest`、`asset_type_code`、`type_schema_version` 与它同一条 INSERT 写入。
+ *   随后写 artifact 与 FROZEN 事件。任一步失败整体回滚，不会留下「版本存在但 artifact 缺失」或 digest 不一致的行，
+ *   也不再在 INSERT 之后更新这些内容列。
  *
  * 写入顺序（契约 §8）：manifest 字节 + digest 先算 → 创建 asset_version → 写 asset_artifact → 复算 digest。
  */
@@ -123,27 +122,21 @@ export async function createKnowledgeVersion(
       createdBy: typeof body.createdBy === 'string' && body.createdBy.trim()
         ? body.createdBy.trim()
         : (process.env.AUTH_DISABLED === 'true' ? 'dev' : (req?.auth?.userId ?? null)),
+      protectedColumns: {
+        contentDigest: plan.contentDigest,
+        compiledDigest: plan.contentDigest,
+        sourceDigest: plan.sourceDigest,
+        assetTypeCode: 'knowledge',
+        typeSchemaVersion: KNOWLEDGE_SCHEMA_VERSION,
+      },
     });
-
-    // 2) 契约 §4.3：content_digest = 复算的 eaagp.knowledge/v2 contentDigest（同一事务内对齐）。
-    const aligned = (await client.query(
-      `UPDATE asset_version
-          SET content_digest=$2,
-              compiled_digest=$2,
-              source_digest=$3,
-              asset_type_code='knowledge',
-              type_schema_version=$4
-        WHERE id=$1
-        RETURNING *`,
-      [versionId, plan.contentDigest, plan.sourceDigest, KNOWLEDGE_SCHEMA_VERSION],
-    )).rows[0];
-    if (!aligned) throw assetError(409, KNOWLEDGE_ERROR_CODES.VERSION_IMMUTABLE, `asset version ${versionId} disappeared during freeze`);
+    if (!frozen?.id) throw assetError(409, KNOWLEDGE_ERROR_CODES.VERSION_IMMUTABLE, `asset version ${versionId} disappeared during freeze`);
     await client.query(
       'UPDATE asset_definition SET asset_type_code=$2, updated_at=now() WHERE id=$1 AND (asset_type_code IS DISTINCT FROM $2)',
       [assetId, 'knowledge'],
     );
 
-    // 3) Document Manifest 落 asset_artifact(COMPILED)：正文/chunk 不入库，只存 manifest 元数据字节。
+    // 2) Document Manifest 落 asset_artifact(COMPILED)：正文/chunk 不入库，只存 manifest 元数据字节。
     const artifact = (await client.query(
       `INSERT INTO asset_artifact
          (artifact_id, asset_version_id, tenant_id, kind, media_type, digest, size_bytes, uri, inline_json, meta, created_by)
@@ -171,7 +164,7 @@ export async function createKnowledgeVersion(
       ],
     )).rows[0];
 
-    // 4) FROZEN 生命周期事件 + 审计（同一事务；复用 P0-2 recordLifecycleEvent，action=ast.version.freeze）。
+    // 3) FROZEN 生命周期事件 + 审计（同一事务；复用 P0-2 recordLifecycleEvent，action=ast.version.freeze）。
     await recordLifecycleEvent(client, {
       assetId,
       versionId,
@@ -190,7 +183,7 @@ export async function createKnowledgeVersion(
     await client.query('COMMIT');
     const fresh = (await pool.query('SELECT * FROM asset_version WHERE id=$1', [versionId])).rows[0];
     return {
-      version: knowledgeVersionView(fresh ?? aligned, artifact),
+      version: knowledgeVersionView(fresh ?? frozen, artifact),
       plan,
       artifact: {
         artifactId: artifact.artifact_id,
