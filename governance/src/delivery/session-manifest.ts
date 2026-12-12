@@ -7,9 +7,10 @@
 import { randomUUID } from 'node:crypto';
 import { digestContent } from '../compiler.js';
 import {
-  RELEASE_MANIFEST_SCHEMA_VERSION,
-  SESSION_MANIFEST_SCHEMA_VERSION,
+  SESSION_MANIFEST_SCHEMA_VERSION_V2,
   assertDigest,
+  isSupportedReleaseManifestSchema,
+  isSupportedSessionManifestSchema,
   assertNoLatest,
   bodyDigest,
   fail,
@@ -423,7 +424,7 @@ function capabilityIndex(entries: ManifestEntry[]): { skills: Set<string>; tools
 }
 
 function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys?: TrustedKey[]): string {
-  if (manifest?.schemaVersion !== RELEASE_MANIFEST_SCHEMA_VERSION) {
+  if (!isSupportedReleaseManifestSchema(manifest?.schemaVersion)) {
     fail(400, 'MF_UNSUPPORTED_VERSION', `unsupported ReleaseManifest schemaVersion ${String(manifest?.schemaVersion)}`);
   }
   const digest = bodyDigest(manifest);
@@ -717,7 +718,7 @@ export function buildSessionManifest(input: BuildSessionManifestInput): BuildSes
   assertNoLatest(resolvedVersion.reason, 'resolvedVersion.reason');
 
   const body: Record<string, any> = {
-    schemaVersion: SESSION_MANIFEST_SCHEMA_VERSION,
+    schemaVersion: SESSION_MANIFEST_SCHEMA_VERSION_V2,
     sessionManifestId,
     sessionId,
     tenantId,
@@ -770,7 +771,7 @@ export function buildSessionManifest(input: BuildSessionManifestInput): BuildSes
   const manifest: Record<string, any> = {
     ...body,
     contentDigest,
-    signature: signDetached('session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, contentDigest, input.signing),
+    signature: signDetached('session-manifest', SESSION_MANIFEST_SCHEMA_VERSION_V2, contentDigest, input.signing),
   };
   if (Buffer.byteLength(JSON.stringify(manifest), 'utf8') > MAX_MANIFEST_BYTES) {
     fail(422, 'MF_TOO_LARGE', 'serialized SessionManifest exceeds 256 KiB');
@@ -849,7 +850,7 @@ export function verifySessionManifest(manifest: Record<string, any>, options: Ve
   const failures: Array<{ code: string; message: string }> = [];
   const checks: Record<string, boolean> = {};
 
-  checks.schemaVersion = manifest?.schemaVersion === SESSION_MANIFEST_SCHEMA_VERSION;
+  checks.schemaVersion = isSupportedSessionManifestSchema(manifest?.schemaVersion);
   if (!checks.schemaVersion) failures.push({ code: 'MF_UNSUPPORTED_VERSION', message: `unsupported SessionManifest schemaVersion ${String(manifest?.schemaVersion)}` });
 
   const computed = manifest?.contentDigest ? bodyDigest(manifest) : null;
@@ -858,7 +859,9 @@ export function verifySessionManifest(manifest: Record<string, any>, options: Ve
 
   checks.signatureValid = false;
   try {
-    checks.signatureValid = computed !== null && verifyDetached(manifest.signature, 'session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, computed, options.trustedKeys);
+    checks.signatureValid = checks.schemaVersion
+      && computed !== null
+      && verifyDetached(manifest.signature, 'session-manifest', manifest.schemaVersion, computed, options.trustedKeys);
   } catch (error: any) {
     failures.push({ code: 'SM_SIGNATURE_INVALID', message: error?.message ?? 'SessionManifest signature invalid' });
   }

@@ -127,6 +127,18 @@ test('SessionManifest: body signingKeyId 与信封 keyId 不一致时拒绝，�
   }), 'SM_SIGNING_KEY_MISMATCH');
 });
 
+test('SessionManifest v2: 替换 signedAt 破坏签名；v1 的 signedAt 仍不在签名内 (R4-01)', () => {
+  const v2 = fixture.signManifest({ ...fixture.manifest, schemaVersion: 'eaagp.session-manifest/v2' });
+  const signed = verify(v2);
+  assert.equal(signed.ok, true, JSON.stringify(signed.failures));
+  const tampered = { ...v2, signature: { ...v2.signature, signedAt: '2020-01-01T00:00:00.000Z' } };
+  assert.equal(bodyDigest(tampered), v2.contentDigest);
+  assert.ok(failureCodes(verify(tampered)).includes('SM_SIGNATURE_INVALID'));
+
+  const v1 = { ...fixture.manifest, signature: { ...fixture.manifest.signature, signedAt: '2020-01-01T00:00:00.000Z' } };
+  assert.equal(verify(v1).checks.signatureValid, true);
+});
+
 test('SessionManifest: audience 与 tenant 必须绑定本资源', () => {
   const wrongAudience = fixture.signManifest({
     ...fixture.manifest,

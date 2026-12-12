@@ -3,6 +3,7 @@
 // 与治理面 `governance/src/delivery/` 的纯函数层共享同一 wire 契约：
 //   - canonical JSON（键排序、undefined 省略/数组内转 null）→ contentDigest
 //   - 域分隔签名输入 `EAAGP/<schemaVersion>/<purpose>\n<digest>`（Ed25519, base64url）
+//   - session-manifest v2 在下一行追加 canonical signedAt，不回退到 v1 输入
 //   - SessionManifest 装载前校验（resource-manifest-contract §6.1 第 1～6 步）
 //
 // 节点安装包自包含（仅 Node 内置模块），因此不 import 治理面 TypeScript 构建产物；
@@ -13,7 +14,9 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { dirname, join } from 'node:path';
 
 export const SESSION_MANIFEST_SCHEMA_VERSION = 'eaagp.session-manifest/v1';
+export const SESSION_MANIFEST_SCHEMA_VERSION_V2 = 'eaagp.session-manifest/v2';
 export const SESSION_LEASE_SCHEMA_VERSION = 'eaagp.session-lease/v1';
+const SIGNED_AT_CANONICAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 export const READY_EVIDENCE_SCHEMA_VERSION = 'eaagp.ready-evidence/v1';
 
 // P0-5：`ONTOLOGY` 为 P0-4 新增的 ARTIFACT 交付类型（旧包/旧节点不含）。
@@ -171,8 +174,17 @@ export function keyIdForPublicKey(publicKey) {
   return 'key.' + createHash('sha256').update(String(publicKey).trim()).digest('hex').slice(0, 16);
 }
 
-export function signatureInput(schemaVersion, purpose, digest) {
-  return `EAAGP/${schemaVersion}/${purpose}\n${digest}`;
+export function isSupportedSessionManifestSchema(schemaVersion) {
+  return schemaVersion === SESSION_MANIFEST_SCHEMA_VERSION || schemaVersion === SESSION_MANIFEST_SCHEMA_VERSION_V2;
+}
+
+export function signatureInput(schemaVersion, purpose, digest, signedAt) {
+  const base = `EAAGP/${schemaVersion}/${purpose}\n${digest}`;
+  if (schemaVersion !== SESSION_MANIFEST_SCHEMA_VERSION_V2) return base;
+  if (typeof signedAt !== 'string' || !SIGNED_AT_CANONICAL.test(signedAt)) {
+    fail('SIG_SIGNED_AT_INVALID', 'session manifest v2 signature requires signedAt as UTC ISO-8601 with milliseconds');
+  }
+  return `${base}\n${signedAt}`;
 }
 
 export function parseTrustedKeys(text, source = 'trusted keys') {
@@ -200,7 +212,7 @@ export function signEnvelope(purpose, schemaVersion, digest, identity, signedAt 
   if (!identity?.privateKey) fail('SESSION_IDENTITY_MISSING', 'signing identity is required');
   const value = edSign(
     null,
-    Buffer.from(signatureInput(schemaVersion, purpose, digest), 'utf8'),
+    Buffer.from(signatureInput(schemaVersion, purpose, digest, signedAt), 'utf8'),
     identity.privateKey,
   ).toString('base64url');
   return { alg: 'ed25519', keyId: identity.keyId, purpose, signedAt, value };
@@ -214,7 +226,7 @@ export function verifyEnvelope(envelope, purpose, schemaVersion, digest, trusted
   try {
     return edVerify(
       null,
-      Buffer.from(signatureInput(schemaVersion, purpose, digest), 'utf8'),
+      Buffer.from(signatureInput(schemaVersion, purpose, digest, envelope.signedAt), 'utf8'),
       createPublicKey(trusted.publicKey),
       Buffer.from(envelope.value, 'base64url'),
     );
@@ -470,7 +482,7 @@ export function verifySessionManifest(manifest, options = {}) {
   const failures = [];
   const checks = {};
 
-  checks.schemaVersion = manifest?.schemaVersion === SESSION_MANIFEST_SCHEMA_VERSION;
+  checks.schemaVersion = isSupportedSessionManifestSchema(manifest?.schemaVersion);
   if (!checks.schemaVersion) {
     failures.push({ code: 'MF_UNSUPPORTED_VERSION', message: `unsupported SessionManifest schemaVersion ${String(manifest?.schemaVersion)}` });
   }
@@ -481,8 +493,9 @@ export function verifySessionManifest(manifest, options = {}) {
 
   checks.signatureValid = false;
   try {
-    checks.signatureValid = computed !== null
-      && verifyEnvelope(manifest?.signature, 'session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, computed, options.trustedKeys);
+    checks.signatureValid = checks.schemaVersion
+      && computed !== null
+      && verifyEnvelope(manifest?.signature, 'session-manifest', manifest.schemaVersion, computed, options.trustedKeys);
   } catch (error) {
     failures.push({ code: 'SM_SIGNATURE_INVALID', message: error?.message ?? 'SessionManifest signature invalid' });
   }

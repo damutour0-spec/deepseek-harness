@@ -47,6 +47,7 @@ import type {
 } from './ontology-types.js';
 import {
   RELEASE_MANIFEST_SCHEMA_VERSION,
+  RELEASE_MANIFEST_SCHEMA_VERSION_V2,
   computeManifestContentDigest,
   getActiveReleaseManifest,
   issueReleaseManifest,
@@ -1233,7 +1234,7 @@ export async function issueOntologyAwareReleaseManifest(pool: Pool, input: Issue
       env,
     });
     const baseManifest = base?.manifest;
-    if (!baseManifest || baseManifest.schemaVersion !== RELEASE_MANIFEST_SCHEMA_VERSION) {
+    if (!baseManifest || (baseManifest.schemaVersion !== RELEASE_MANIFEST_SCHEMA_VERSION && baseManifest.schemaVersion !== RELEASE_MANIFEST_SCHEMA_VERSION_V2)) {
       throw assetError(422, 'MF_UNSUPPORTED_VERSION', `unsupported ReleaseManifest schemaVersion ${String(baseManifest?.schemaVersion)}`);
     }
     const ontologyEntries = await collectOntologyManifestEntries(client, rolePackage, tenantId);
@@ -1247,7 +1248,8 @@ export async function issueOntologyAwareReleaseManifest(pool: Pool, input: Issue
     const { contentDigest: _omitDigest, signature: _omitSignature, ...baseBody } = baseManifest;
     const body: Record<string, any> = { ...baseBody, entries };
     const contentDigest = computeManifestContentDigest(body);
-    const signature = signManifestBody(contentDigest, env);
+    const signedAt = new Date().toISOString();
+    const signature = signManifestBody(contentDigest, env, { schemaVersion: baseManifest.schemaVersion, signedAt });
     const augmented: Record<string, any> = { ...body, contentDigest, signature };
     if (Buffer.byteLength(JSON.stringify(augmented), 'utf8') > 256 * 1024) {
       throw assetError(422, 'MF_TOO_LARGE', 'serialized ReleaseManifest exceeds 256 KiB');
@@ -1264,7 +1266,7 @@ export async function issueOntologyAwareReleaseManifest(pool: Pool, input: Issue
           content_digest, manifest, signature, signing_key_id, status, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13,$14,$15,$16::jsonb,$17::jsonb,$18,'ACTIVE',$19)`,
       [
-        augmentedManifestId, RELEASE_MANIFEST_SCHEMA_VERSION, tenantId, input.releaseId, rolePackage.role_id, rolePackage.id,
+        augmentedManifestId, baseManifest.schemaVersion, tenantId, input.releaseId, rolePackage.role_id, rolePackage.id,
         rolePackage.content_digest, baseManifest.releaseContentDigest, baseManifest.artifactId,
         baseManifest.compilerVersion ?? null, JSON.stringify(baseManifest.runtimeRequirements ?? {}),
         JSON.stringify(entries), baseManifest.evaluationRunId ?? null, baseManifest.evaluationDigest ?? null,

@@ -16,7 +16,7 @@
 // 待 O-03 解除后，正确接线是把 `collectManifestEntries` 的 `entryType` 查询改为 `entryTypeForUsageType()`，
 // 并调用 `collectKnowledgeContextManifestEntries`（见实施注记 §8 偏差 2）。
 import { digestContent } from '../compiler.js';
-import { signManifestBody } from '../asset-production.js';
+import { RELEASE_MANIFEST_SCHEMA_VERSION_V2, signManifestBody } from '../asset-production.js';
 import type { EntryType, ManifestEntry } from './session-manifest.js';
 import { parseAccessScope } from './session-manifest.js';
 import { fail } from './schema.js';
@@ -279,7 +279,10 @@ export function withKnowledgeContextEntries(
   const appended = applied.filter((entry) => !keys.has(`${entry.type}|${entry.ref}`));
   const nextEntries = appended.length ? [...existing, ...appended] : existing;
   const contentDigest = digestContent({ ...baseBody, entries: nextEntries });
-  const signature = signManifestBody(contentDigest, env);
+  const signedAt = new Date().toISOString();
+  const signature = baseBody.schemaVersion === RELEASE_MANIFEST_SCHEMA_VERSION_V2
+    ? signManifestBody(contentDigest, env, { schemaVersion: RELEASE_MANIFEST_SCHEMA_VERSION_V2, signedAt })
+    : signManifestBody(contentDigest, env);
   const manifest = { ...baseBody, entries: nextEntries, contentDigest, signature };
   if (Buffer.byteLength(JSON.stringify(manifest), 'utf8') > 256 * 1024) {
     fail(422, 'MF_TOO_LARGE', 'serialized ReleaseManifest exceeds 256 KiB');

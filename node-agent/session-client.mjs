@@ -10,7 +10,7 @@
 // 传输、时钟、运行时探针与信任库全部注入，生产由 node-agent.mjs 提供 mTLS transport。
 import {
   SessionProtocolError,
-  SESSION_MANIFEST_SCHEMA_VERSION,
+  isSupportedSessionManifestSchema,
   assertManifestDigestHeader,
   assertSessionManifest,
   digestOf,
@@ -220,7 +220,7 @@ export function createSessionProtocol(options = {}) {
       );
     }
     const manifest = payload?.manifest ?? payload;
-    if (!manifest || typeof manifest !== 'object' || manifest.schemaVersion !== SESSION_MANIFEST_SCHEMA_VERSION) {
+    if (!manifest || typeof manifest !== 'object' || !isSupportedSessionManifestSchema(manifest.schemaVersion)) {
       fail('SESSION_FETCH_FAILED', 'E-02 response does not contain a supported SessionManifest');
     }
     const headerDigest = headerValue(response.headers, 'x-eaagp-manifest-digest');

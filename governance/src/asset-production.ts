@@ -662,6 +662,8 @@ async function impact(pool: Pool, req: any, reply: any) {
 // ==================== T4-ASSET：ReleaseManifest（契约 §2.1/§2.2/§3）与评估绑定 ====================
 
 export const RELEASE_MANIFEST_SCHEMA_VERSION = 'eaagp.release-manifest/v1';
+export const RELEASE_MANIFEST_SCHEMA_VERSION_V2 = 'eaagp.release-manifest/v2';
+const SIGNED_AT_CANONICAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /**
  * GAPA-R1-03-MANIFEST-LIFECYCLE：ReleaseManifest 管理动作（canonical Action Registry 已登记）。
@@ -681,19 +683,32 @@ const MANIFEST_SIZE_LIMIT_BYTES = 256 * 1024;
 // KB/MEMORY 仅历史只读，新构建禁止产出（entryTypeForUsageType fail-closed）。
 // 该映射函数与 `collectKnowledgeContextManifestEntries` 在同模块，生产/签发同源，避免出现第二套规则。
 
-// 域分隔签名输入，防跨用途重放（契约 §2.2）
-export function manifestSignatureInput(schemaVersion: string, purpose: string, bodyDigest: string): string {
-  return `EAAGP/${schemaVersion}/${purpose}\n${bodyDigest}`;
+// 域分隔签名输入，防跨用途重放（契约 §2.2）。
+// v1 止于 contentDigest。v2 追加 canonical signedAt，且不得回退到 v1 输入。
+// 字节必须与 delivery/schema.ts 的 signatureMaterial 一致。
+export function manifestSignatureInput(schemaVersion: string, purpose: string, bodyDigest: string, signedAt?: string): string {
+  const base = `EAAGP/${schemaVersion}/${purpose}\n${bodyDigest}`;
+  if (schemaVersion !== RELEASE_MANIFEST_SCHEMA_VERSION_V2) return base;
+  if (typeof signedAt !== 'string' || !SIGNED_AT_CANONICAL.test(signedAt)) {
+    throw { status: 422, code: 'SIG_SIGNED_AT_INVALID', message: 'release manifest v2 signature requires signedAt as UTC ISO-8601 with milliseconds' };
+  }
+  return `${base}\n${signedAt}`;
 }
 
-export function signManifestBody(bodyDigest: string, env: NodeJS.ProcessEnv = process.env): Record<string, unknown> {
+export function signManifestBody(
+  bodyDigest: string,
+  env: NodeJS.ProcessEnv = process.env,
+  options?: { schemaVersion?: string; signedAt?: string },
+): Record<string, unknown> {
   const config = loadReleaseSigningConfig(env);
-  const value = edSign(null, Buffer.from(manifestSignatureInput(RELEASE_MANIFEST_SCHEMA_VERSION, 'release-manifest', bodyDigest), 'utf8'), config.privateKey).toString('base64url');
-  return { alg: 'ed25519', keyId: config.keyId, purpose: 'release-manifest', signedAt: new Date().toISOString(), value };
+  const schemaVersion = options?.schemaVersion ?? RELEASE_MANIFEST_SCHEMA_VERSION;
+  const signedAt = options?.signedAt ?? new Date().toISOString();
+  const value = edSign(null, Buffer.from(manifestSignatureInput(schemaVersion, 'release-manifest', bodyDigest, signedAt), 'utf8'), config.privateKey).toString('base64url');
+  return { alg: 'ed25519', keyId: config.keyId, purpose: 'release-manifest', signedAt, value };
 }
 
-// 两级 digest 绑定校验：L1 contentDigest 覆盖条目（含每个 entry digest 与 RolePackage/Release/Evaluation digest）；
-// L2 Ed25519 签名覆盖 contentDigest。计算 contentDigest 时排除 digest/signature 自身（§2.1）。
+// 两级绑定：contentDigest 覆盖 body（排除 digest/signature 自身）。
+// Ed25519：v1 只覆盖 contentDigest；v2 同时覆盖信封上的 canonical signedAt。
 export function computeManifestContentDigest(manifestBody: Record<string, unknown>): string {
   const { contentDigest: _omit, signature: _omitSignature, ...body } = manifestBody;
   return digestContent(body);
@@ -709,7 +724,7 @@ export function verifyReleaseManifest(manifest: Record<string, any>, trustedKeys
   }
   const trusted = trustedKeys.find((key) => key.keyId === envelope.keyId);
   if (!trusted) throw { status: 401, code: 'MF_KEY_UNTRUSTED', message: `unknown release-manifest signing key ${envelope.keyId}` };
-  const signatureValid = edVerify(null, Buffer.from(manifestSignatureInput(manifest.schemaVersion, 'release-manifest', manifest.contentDigest), 'utf8'), createPublicKey(trusted.publicKey), Buffer.from(envelope.value, 'base64url'));
+  const signatureValid = edVerify(null, Buffer.from(manifestSignatureInput(manifest.schemaVersion, 'release-manifest', manifest.contentDigest, envelope.signedAt), 'utf8'), createPublicKey(trusted.publicKey), Buffer.from(envelope.value, 'base64url'));
   return { digestBound, signatureValid };
 }
 
@@ -817,7 +832,7 @@ export async function issueReleaseManifest(db: Db, input: { releaseId: string; c
   if (!binding.bound) throw { status: 409, code: 'EVALUATION_STALE', message: `evaluation ${binding.run.id} cannot be bound to release ${release.id} (status=${binding.run.status}, applicability=${binding.applicability}, reasons=${binding.staleReasons.join(',') || 'NONE'})` };
   const entries = await collectManifestEntries(db, rolePackage, artifact, tenantId);
   const buildBody = (releaseManifestId: string, createdAt: string, createdBy: string | null, signingKeyId: string): Record<string, unknown> => ({
-    schemaVersion: RELEASE_MANIFEST_SCHEMA_VERSION,
+    schemaVersion: RELEASE_MANIFEST_SCHEMA_VERSION_V2,
     releaseManifestId,
     tenantId,
     roleId: rolePackage.role_id,
@@ -843,12 +858,14 @@ export async function issueReleaseManifest(db: Db, input: { releaseId: string; c
   // 重建 body 后比对 digest；语义等价则原样返回，不产生新行（随机 id/时间戳不再破坏幂等）。
   if (active) {
     const reused = buildBody(active.manifest.releaseManifestId, active.manifest.createdAt, active.manifest.createdBy, active.manifest.signingKeyId);
+    // 重建体是 v2。已存 v1 的 schemaVersion 不同，digest 对不上，下次签发 SUPERSEDE，不改写历史行。
     if (digestContent(reused) === active.content_digest) return manifestEnvelope(active, { unchanged: true });
   }
   const signingKeyId = loadReleaseSigningConfig(env).keyId;
   const body = buildBody(input.manifestId ?? nowId('rmf'), new Date().toISOString(), input.createdBy, signingKeyId);
   const contentDigest = digestContent(body);
-  const signature = signManifestBody(contentDigest, env);
+  const signedAt = new Date().toISOString();
+  const signature = signManifestBody(contentDigest, env, { schemaVersion: RELEASE_MANIFEST_SCHEMA_VERSION_V2, signedAt });
   const manifest: Record<string, any> = { ...body, contentDigest, signature };
   if (Buffer.byteLength(JSON.stringify(manifest), 'utf8') > MANIFEST_SIZE_LIMIT_BYTES) throw { status: 422, code: 'MF_TOO_LARGE', message: 'serialized ReleaseManifest exceeds 256 KiB' };
   const demoteActive = async (runner: Pick<Db, 'query'>) => {
@@ -857,7 +874,7 @@ export async function issueReleaseManifest(db: Db, input: { releaseId: string; c
   const insertSql = `INSERT INTO release_manifest (id, schema_version, tenant_id, release_id, role_id, role_package_id, role_package_digest, release_content_digest, artifact_id, compiler_version, runtime_requirements, entries, evaluation_run_id, evaluation_digest, content_digest, manifest, signature, signing_key_id, status, created_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'ACTIVE',$19)`;
   const insertParams = [
-    manifest.releaseManifestId, RELEASE_MANIFEST_SCHEMA_VERSION, tenantId, release.id, rolePackage.role_id, rolePackage.id, rolePackage.content_digest,
+    manifest.releaseManifestId, RELEASE_MANIFEST_SCHEMA_VERSION_V2, tenantId, release.id, rolePackage.role_id, rolePackage.id, rolePackage.content_digest,
     release.content_digest, artifact.id, artifact.compiler_version, rolePackage.runtime_requirements ?? {}, JSON.stringify(entries), binding.run.id, manifest.evaluationDigest,
     contentDigest, JSON.stringify(manifest), JSON.stringify(signature), (signature as any).keyId, input.createdBy,
   ];

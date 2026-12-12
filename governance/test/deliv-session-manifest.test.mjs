@@ -5,7 +5,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { keyIdForPublicKey } from '../src/release-signing.ts';
 import {
   RELEASE_MANIFEST_SCHEMA_VERSION,
-  SESSION_MANIFEST_SCHEMA_VERSION,
+  SESSION_MANIFEST_SCHEMA_VERSION_V2,
   bodyDigest,
   signDetached,
   verifyDetached,
@@ -26,7 +26,7 @@ test('session manifest: builds a signed, digest-bound manifest with a pinned rel
   const result = fixture.buildSession();
   const { manifest, lease } = result;
 
-  assert.equal(manifest.schemaVersion, SESSION_MANIFEST_SCHEMA_VERSION);
+  assert.equal(manifest.schemaVersion, SESSION_MANIFEST_SCHEMA_VERSION_V2);
   assert.equal(manifest.tenantId, 'tenant-a');
   assert.equal(manifest.releaseId, 'rel_001');
   assert.equal(manifest.releaseManifestDigest, fixture.buildReleaseManifest().contentDigest);
@@ -36,7 +36,7 @@ test('session manifest: builds a signed, digest-bound manifest with a pinned rel
   assert.equal(result.contentDigest, bodyDigest(manifest));
   assert.equal(manifest.contentDigest, bodyDigest(manifest));
   assert.equal(manifest.signature.purpose, 'session-manifest');
-  assert.equal(verifyDetached(manifest.signature, 'session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, result.contentDigest, fixture.trustedSessionKeys), true);
+  assert.equal(verifyDetached(manifest.signature, 'session-manifest', manifest.schemaVersion, result.contentDigest, fixture.trustedSessionKeys), true);
 
   // 条目必须是 ReleaseManifest 的精确子集，且强制项齐全。
   const releaseEntries = fixture.buildReleaseManifest().entries;
@@ -173,7 +173,7 @@ test('session manifest: a signed manifest cannot be forged with a different sign
     ...result.manifest,
     signature: signDetached(
       'session-manifest',
-      SESSION_MANIFEST_SCHEMA_VERSION,
+      result.manifest.schemaVersion,
       result.contentDigest,
       fixture.leaseConfig,
     ),
@@ -224,7 +224,7 @@ test('session manifest: body signingKeyId must match signature.keyId (R4-01)', (
 
   const mismatchedSession = {
     ...consistent.manifest,
-    signature: signDetached('session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, consistent.contentDigest, otherConfig),
+    signature: signDetached('session-manifest', consistent.manifest.schemaVersion, consistent.contentDigest, otherConfig),
   };
   const sessionCheck = verifySessionManifest(mismatchedSession, {
     trustedKeys: [
@@ -240,8 +240,25 @@ test('session manifest: body signingKeyId must match signature.keyId (R4-01)', (
   assert.ok(sessionCheck.failures.some((failure) => failure.code === 'SM_SIGNING_KEY_MISMATCH'));
 });
 
+test('session manifest v2: replacing signedAt breaks the signature and leaves contentDigest unchanged (R4-01)', () => {
+  const { manifest, contentDigest } = fixture.buildSession();
+  assert.equal(manifest.schemaVersion, SESSION_MANIFEST_SCHEMA_VERSION_V2);
+  const tampered = {
+    ...manifest,
+    signature: { ...manifest.signature, signedAt: '2020-01-01T00:00:00.000Z' },
+  };
+  assert.equal(bodyDigest(tampered), contentDigest);
+  const verification = verifySessionManifest(tampered, {
+    trustedKeys: fixture.trustedSessionKeys,
+    now: T0,
+  });
+  assert.equal(verification.checks.contentDigest, true);
+  assert.equal(verification.checks.signatureValid, false);
+  assert.equal(verification.ok, false);
+});
+
 test('session manifest: unsupported schemaVersion is rejected without downgrade', () => {
-  const verification = verifySessionManifest({ schemaVersion: 'eaagp.session-manifest/v2', entries: [] }, {
+  const verification = verifySessionManifest({ schemaVersion: 'eaagp.session-manifest/v9', entries: [] }, {
     trustedKeys: fixture.trustedSessionKeys,
   });
   assert.equal(verification.checks.schemaVersion, false);

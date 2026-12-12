@@ -12,7 +12,7 @@ process.env.AUTH_DISABLED = 'true';
 
 const { canonicalJson, digestContent } = await import('../src/compiler.ts');
 const { buildSkillBundle, freezeSkillBundle, verifySkillBundle, skillContentPayloadFromSchema } = await import('../src/skill-studio.ts');
-const { issueReleaseManifest, verifyReleaseManifest, computeManifestContentDigest, loadBoundEvaluation, manifestSignatureInput, RELEASE_MANIFEST_SCHEMA_VERSION, runArtifactEvaluation, registerAssetProduction, computeEvaluationBindingDigest, evaluationBindingDigestForRun, evaluateEvaluationApplicability, assertArtifactApprovedEvaluation } = await import('../src/asset-production.ts');
+const { issueReleaseManifest, verifyReleaseManifest, computeManifestContentDigest, loadBoundEvaluation, manifestSignatureInput, RELEASE_MANIFEST_SCHEMA_VERSION, RELEASE_MANIFEST_SCHEMA_VERSION_V2, runArtifactEvaluation, registerAssetProduction, computeEvaluationBindingDigest, evaluationBindingDigestForRun, evaluateEvaluationApplicability, assertArtifactApprovedEvaluation } = await import('../src/asset-production.ts');
 const { registerSkills } = await import('../src/skills.ts');
 
 // ==================== AC-1：canonical contentDigest ====================
@@ -360,7 +360,7 @@ test('issued ReleaseManifest carries typed entries and both digest bindings (AC-
   assert.equal(envelope.manifest.status, undefined);
   assert.equal(envelope.status, 'ACTIVE');
   const manifest = envelope.manifest;
-  assert.equal(manifest.schemaVersion, RELEASE_MANIFEST_SCHEMA_VERSION);
+  assert.equal(manifest.schemaVersion, RELEASE_MANIFEST_SCHEMA_VERSION_V2);
   assert.equal(manifest.rolePackageDigest, 'sha256:role-package-1');
   assert.equal(manifest.releaseContentDigest, fixtureArtifactDigest);
   assert.ok(manifest.evaluationDigest && manifest.evaluationRunId === 'evr.1');
@@ -391,6 +391,14 @@ test('ReleaseManifest round-trips through JSON-stable storage and re-signing det
   assert.notEqual(computeManifestContentDigest(stored), stored.contentDigest);
   // 签名输入必须含 schemaVersion+purpose 域分隔（防跨用途重放）
   assert.equal(manifestSignatureInput(RELEASE_MANIFEST_SCHEMA_VERSION, 'release-manifest', 'sha256:x'), `EAAGP/${RELEASE_MANIFEST_SCHEMA_VERSION}/release-manifest\nsha256:x`);
+  assert.equal(
+    manifestSignatureInput(RELEASE_MANIFEST_SCHEMA_VERSION_V2, 'release-manifest', 'sha256:x', '2026-12-12T00:00:00.000Z'),
+    `EAAGP/${RELEASE_MANIFEST_SCHEMA_VERSION_V2}/release-manifest\nsha256:x\n2026-12-12T00:00:00.000Z`,
+  );
+  assert.throws(
+    () => manifestSignatureInput(RELEASE_MANIFEST_SCHEMA_VERSION_V2, 'release-manifest', 'sha256:x'),
+    (error) => error.code === 'SIG_SIGNED_AT_INVALID',
+  );
 });
 
 test('reissue supersedes the previous ACTIVE manifest instead of mutating history (INV-03)', async () => {
@@ -452,6 +460,19 @@ test('verifyReleaseManifest fails closed on missing signature or untrusted key (
   assert.throws(() => verifyReleaseManifest(envelope.manifest, [{ keyId: 'key.unknown', publicKey: 'unused' }]), (error) => error.status === 401 && error.code === 'MF_KEY_UNTRUSTED');
 });
 
+test('v2 ReleaseManifest binds signedAt; replacing it fails verification without changing contentDigest (R4-01)', async () => {
+  const db = readyRelease();
+  const envelope = await issueReleaseManifest(db, { releaseId: 'rel.1', createdBy: 'svc.test' });
+  assert.equal(envelope.manifest.schemaVersion, RELEASE_MANIFEST_SCHEMA_VERSION_V2);
+  const config = (await import('../src/release-signing.ts')).loadReleaseSigningConfig(process.env);
+  const keys = [{ keyId: config.keyId, publicKey: config.publicKey }];
+  assert.deepEqual(verifyReleaseManifest(envelope.manifest, keys), { digestBound: true, signatureValid: true });
+  const tampered = structuredClone(envelope.manifest);
+  tampered.signature = { ...tampered.signature, signedAt: '2020-01-01T00:00:00.000Z' };
+  assert.equal(computeManifestContentDigest(tampered), tampered.contentDigest);
+  assert.equal(verifyReleaseManifest(tampered, keys).signatureValid, false);
+});
+
 test('verifyReleaseManifest rejects a body signingKeyId that differs from signature.keyId (R4-01)', async () => {
   const db = readyRelease();
   const envelope = await issueReleaseManifest(db, { releaseId: 'rel.1', createdBy: 'svc.test' });
@@ -469,7 +490,7 @@ test('verifyReleaseManifest rejects a body signingKeyId that differs from signat
   const otherKeyId = keyIdForPublicKey(otherPublicKey);
   const value = edSign(
     null,
-    Buffer.from(manifestSignatureInput(envelope.manifest.schemaVersion, 'release-manifest', envelope.manifest.contentDigest), 'utf8'),
+    Buffer.from(manifestSignatureInput(envelope.manifest.schemaVersion, 'release-manifest', envelope.manifest.contentDigest, envelope.manifest.signature.signedAt), 'utf8'),
     other.privateKey,
   ).toString('base64url');
   const mismatched = {
