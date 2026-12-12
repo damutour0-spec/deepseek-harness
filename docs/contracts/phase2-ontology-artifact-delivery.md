@@ -382,23 +382,32 @@ body：`{ "ontologies": [{ "assetId": "ontology.erp-kitting", "versionId": "onto
   > `eaagp.build-content-digest/v2`，`content_digest` 额外覆盖 `dependency_manifest.knowledge`
   > （精确 `assetId/assetVersionId/version/digest`）；仅有 ontology/tool、无 knowledge 的构建保持上述
   > 原语义逐字节不变。历史工件不重算、不重写，按自身 `contentDigestSchema` marker 选择 v1/v2 读取口径。
+  > **Errata（2026-12-12，ADR-0024，待 Owner 批准）**：`assets.ontologies` 非空的新构建进入
+  > `eaagp.build-content-digest/v3`，`content_digest` 额外覆盖 `dependency_manifest.ontologies` 的
+  > 精确 `assetId/assetVersionId/version/compiledDigest`（按 `assetVersionId` 排序去重）。v3 工件必须且只能有
+  > 一条 `@mfg/ontology-provider` patch 行；无投影时不得出现该行。历史 v1/v2 工件携带非空 `ontologies`
+  > 不得 Ready（评估 `ontologyProjectionBound=false`；节点/adapter 部署拒绝），必须按 v3 重建；旧
+  > `content_digest` 不改写。详见 [ADR-0024](../adr/0024-artifact-content-digest-ontology.md)。
 
 **patch 注入（P0-7 / task-64）**：
 
 - `assets.ontologies` 非空时，`patch` 在既有行（含 task-8 `artifact-skill-provider`）之后追加：
   `{ "id": "mfg-ontology-provider", "name": "@mfg/ontology-provider", "config": {} }`
   （与 SKILL provider 同模式；根目录由节点 `MFG_ONTOLOGY_DIR` 提供，**不写节点绝对路径**）；
-- 该行参与 `content_digest = digestContent({patch, profileBundleRefs, compilerVersion, runtimeVersion})`：
-  同一 RolePackage（含 ontologies）两次构建摘要相同；去掉 ontologies 后摘要必须不同；
+- 该行参与 `content_digest`；v3 工件（有 ontologies）还额外覆盖 `dependency_manifest.ontologies` 的
+  四字段精确投影：
+  同一 RolePackage（含 ontologies）两次构建摘要相同；去掉或替换 ontologies 后摘要必须不同；
   节点 `artifactPayload()/digestOf()` 在 JSONB 键乱序后仍得到同一摘要（跨端一致）；
-- 行内容只表达“挂载只读读取桥”，不含具体 ontology 版本/digest → 不同 ontology 版本不改变 patch/摘要；
-  绑定事实由 `dependency_manifest.ontologies + closureDigest` 与 ReleaseManifest 固定；
+- 行内容只表达“挂载只读读取桥”，不含具体 ontology 版本/digest；具体版本/digest 由 v3 摘要、
+  `dependency_manifest.ontologies + closureDigest` 与 ReleaseManifest 固定 → 不同 ontology 版本改变
+  **content_digest**（patch 行本身不变）；
 - **无 ontologies（缺省/空数组）时 patch 与 `content_digest` 逐字节不变**（回归测试按字节比较）；
 - 节点 `runtimePatch()` 把 `@mfg/ontology-provider` 本地化为 `bundles/ontology-provider/index.js` 的
   file URL；bundle 缺失时节点部署 fail-closed（`local DSH plugin not found`）。
 
-> 已知影响：task-64 之前构建的“含 ontologies”旧 Artifact 的 `content_digest` 不含该行；
-> `runArtifactEvaluation` 用当前 compiler 复算会报 `reproducibleBuild=false`（见 §8.1(7)）。
+> 已知影响：task-64 之前构建的“含 ontologies”旧 Artifact 的 `content_digest` 不含 v3 投影；
+> `runArtifactEvaluation` 用当前 compiler 按旧口径复算仍可 `reproducibleBuild=true`，但
+> `ontologyProjectionBound=false` 使评估/激活失败，必须按 v3 重建（ADR-0024）。
 > 处置：按新 compiler 重新构建（新 artifact），旧行保持不可变、不重写。
 
 ### 6.3 ReleaseManifest

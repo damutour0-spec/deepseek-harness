@@ -106,6 +106,14 @@ export async function createToolBuildArtifact(pool: Pool, req: any): Promise<Rec
   const rolePackage = (await pool.query('SELECT * FROM role_package WHERE id=$1', [rolePackageId])).rows[0];
   if (!rolePackage) throw assetError(404, 'ROLE_PACKAGE_NOT_FOUND', `role package ${rolePackageId} not found`, { rolePackageId });
   const manifest = await buildToolDependencyManifest(pool, rolePackageId);
+  const roleAssets = rolePackage.assets && typeof rolePackage.assets === 'object' ? rolePackage.assets as Record<string, any> : {};
+  if (Array.isArray(roleAssets.ontologies) && roleAssets.ontologies.length) {
+    // ADR-0024：tool-only manifest 不携带 ontology 投影；带 ontology 的岗位包必须走
+    // /api/v1/build-artifacts（v3 摘要），否则会产出 Provider 行与投影不一致、节点主动拒绝的工件。
+    throw assetError(422, 'TOOL_BUILD_ONTOLOGY_UNSUPPORTED',
+      `role package ${rolePackageId} declares ontologies; use /api/v1/build-artifacts for a v3 ontology-bound artifact`,
+      { rolePackageId });
+  }
   const compilerVersion = typeof body.compilerVersion === 'string' && body.compilerVersion.trim()
     ? body.compilerVersion.trim() : 'dsh-compiler-0.3.0';
   const runtimeVersion = typeof body.runtimeVersion === 'string' && body.runtimeVersion.trim()

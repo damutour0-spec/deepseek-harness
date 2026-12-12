@@ -530,14 +530,19 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
       const knowledgeDependencies = Array.isArray((knowledgeContext as any).knowledge)
         ? (knowledgeContext as any).knowledge
         : [];
-      out = compileDshPackage(rp.rows[0], compilerVersion, runtimeVersion, toolBindings, knowledgeDependencies);
+      // ADR-0024：ontology 精确依赖先解析为闭包，再作为同一份投影传入编译；非空时 contentDigest 进入 v3。
+      const ontologyClosure = declaredOntologies.length
+        ? await buildOntologyDependencyManifest(pool, rp.rows[0].id)
+        : null;
+      const ontologyDependencies = Array.isArray(ontologyClosure?.ontologies) ? ontologyClosure!.ontologies : [];
+      out = compileDshPackage(rp.rows[0], compilerVersion, runtimeVersion, toolBindings, knowledgeDependencies, ontologyDependencies);
       // P1-C2：tools 闭包不再依赖 ontology 声明；无 ontology 但有 assets.tools 时写同形状 tools（无 tools 时保持 {patch}）。
       const toolOnlyManifest = declaredOntologies.length
         ? null
         : await buildToolOnlyDependencyManifest(pool, rp.rows[0].id);
       const digestSchema = out.contentDigestSchema ? { contentDigestSchema: out.contentDigestSchema } : {};
       dependencyManifest = declaredOntologies.length
-        ? { patch: out.patch, ...digestSchema, ...(await buildOntologyDependencyManifest(pool, rp.rows[0].id)), ...knowledgeContext }
+        ? { patch: out.patch, ...digestSchema, ...ontologyClosure!, ...knowledgeContext }
         : { patch: out.patch, ...digestSchema, ...(toolOnlyManifest ?? {}), ...knowledgeContext };
     } catch (error: any) {
       return fail(reply, error.status ?? 500, error.code ?? 'BUILD_FAILED', error.message ?? 'artifact compilation failed');

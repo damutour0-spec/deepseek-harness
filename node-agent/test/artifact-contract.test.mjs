@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // 必须在动态导入前固定测试配置，避免被忽略的本机 config.env 影响干净环境。
 process.env.INSTANCE_ID = 'test-instance';
 process.env.ARTIFACT_ROOT = 'artifacts-test';
-const { artifactPayload, assertNodeProductionConfig, canPollTasks, canRunLoop, digestOf, dshArguments, dshCommand, dshSecurityPatch, dshSpawnOptions, errorMessage, findActivation, nodeMtlsOptions, parseTrustedReleaseKeys, policyEventFromStderr, promptContent, releaseSigningPayload, runtimePatch, selectAssignmentTarget, taskMatchesAssignment, taskPrompt, verifyReleaseSignature } = await import('../node-agent.mjs');
+const { artifactPayload, assertNodeProductionConfig, assertOntologyProjectionBound, canPollTasks, canRunLoop, digestOf, dshArguments, dshCommand, dshSecurityPatch, dshSpawnOptions, errorMessage, findActivation, nodeMtlsOptions, parseTrustedReleaseKeys, policyEventFromStderr, promptContent, releaseSigningPayload, runtimePatch, selectAssignmentTarget, taskMatchesAssignment, taskPrompt, verifyReleaseSignature } = await import('../node-agent.mjs');
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { apply as applyPep, isWriteTool } from '../../bundles/permission-pep/index.js';
 import { apply as applyPresetBinding } from '../../bundles/sdk-preset-binding/index.js';
@@ -79,6 +79,109 @@ test('artifact payload binds knowledge only for v2 artifacts and preserves legac
   });
   assert.equal(Object.hasOwn(legacy, 'knowledge'), false, 'legacy artifacts must keep the v1 payload');
   assert.equal(Object.hasOwn(legacy, 'contentDigestSchema'), false);
+});
+
+const ONTOLOGY_PROVIDER = { id: 'mfg-ontology-provider', name: '@mfg/ontology-provider', config: {} };
+const ontology = (overrides = {}) => ({
+  assetId: 'ontology.erp-kitting',
+  assetVersionId: 'assetv_ontology_erp_kitting_20261124',
+  version: '1.0.0',
+  compiledDigest: `sha256:${'a'.repeat(64)}`,
+  // 以下字段只用于证明读取端归一化：摘要只覆盖四个固定事实。
+  contentDigest: `sha256:${'a'.repeat(64)}`,
+  schemaVersion: 'eaagp.ontology/v1',
+  toolRefs: ['erp.query_work_order'],
+  counts: { objects: 2 },
+  ...overrides,
+});
+const v3Artifact = (ontologies = [ontology()], patch = [ONTOLOGY_PROVIDER]) => ({
+  dependency_manifest: {
+    patch,
+    contentDigestSchema: 'eaagp.build-content-digest/v3',
+    ontologies,
+  },
+  profile_bundle_refs: ['@deepseek-ai/dsh-base'],
+  compiler_version: 'dsh-compiler-0.4.0',
+  runtime_version: '0.2.2-rc.1',
+});
+
+test('artifact payload binds ontology projection only for v3 artifacts and normalizes it', () => {
+  const artifact = v3Artifact([
+    ontology({ assetId: 'ontology.z', assetVersionId: 'assetv_z', version: '2.0.0', compiledDigest: `sha256:${'b'.repeat(64)}` }),
+    ontology(),
+    ontology(), // 重复条目在摘要前去重
+  ]);
+  const payload = artifactPayload(artifact);
+  assert.equal(payload.contentDigestSchema, 'eaagp.build-content-digest/v3');
+  assert.deepEqual(payload.ontologies, [
+    { assetId: 'ontology.erp-kitting', assetVersionId: 'assetv_ontology_erp_kitting_20261124', version: '1.0.0', compiledDigest: `sha256:${'a'.repeat(64)}` },
+    { assetId: 'ontology.z', assetVersionId: 'assetv_z', version: '2.0.0', compiledDigest: `sha256:${'b'.repeat(64)}` },
+  ]);
+  // 数组顺序不影响摘要：排序发生在 canonical 摘要之前。
+  const reversed = v3Artifact([...artifact.dependency_manifest.ontologies].reverse());
+  assert.equal(digestOf(artifactPayload(reversed)), digestOf(payload));
+
+  // v2 即使携带 ontologies 也不进入 payload（历史口径），必须由 assertOntologyProjectionBound 拒绝。
+  const v2WithOntology = v3Artifact();
+  v2WithOntology.dependency_manifest.contentDigestSchema = 'eaagp.build-content-digest/v2';
+  assert.equal(Object.hasOwn(artifactPayload(v2WithOntology), 'ontologies'), false);
+  assert.throws(() => assertOntologyProjectionBound(v2WithOntology), /rebuild as eaagp\.build-content-digest\/v3/);
+});
+
+test('ontology projection tampering or replacement changes the artifact digest', () => {
+  const artifact = v3Artifact();
+  const original = digestOf(artifactPayload(artifact));
+  const tamper = (mutate) => {
+    const next = structuredClone(artifact);
+    mutate(next);
+    return digestOf(artifactPayload(next));
+  };
+  // 替换 assetId（装载路径）/ version（路径）/ compiledDigest（实际字节）/ assetVersionId（不可变版本）
+  assert.notEqual(tamper((next) => { next.dependency_manifest.ontologies[0].assetId = 'ontology.other'; }), original);
+  assert.notEqual(tamper((next) => { next.dependency_manifest.ontologies[0].version = '9.9.9'; }), original);
+  assert.notEqual(tamper((next) => { next.dependency_manifest.ontologies[0].compiledDigest = `sha256:${'c'.repeat(64)}`; }), original);
+  assert.notEqual(tamper((next) => { next.dependency_manifest.ontologies[0].assetVersionId = 'assetv_other'; }), original);
+  // 删除/新增投影条目同样改变摘要。
+  assert.notEqual(tamper((next) => { next.dependency_manifest.ontologies = []; }), original);
+  assert.notEqual(tamper((next) => {
+    next.dependency_manifest.ontologies.push(ontology({ assetId: 'ontology.extra', assetVersionId: 'assetv_extra' }));
+  }), original);
+});
+
+test('ontology projection must be bound by v3 digest and match the signed Provider row', () => {
+  const artifact = v3Artifact();
+  assert.deepEqual(assertOntologyProjectionBound(artifact), [
+    { assetId: 'ontology.erp-kitting', assetVersionId: 'assetv_ontology_erp_kitting_20261124', version: '1.0.0', compiledDigest: `sha256:${'a'.repeat(64)}` },
+  ]);
+
+  // 历史 v1（无 marker）或 v2 携带非空投影：不得静默放行，必须按 v3 重建。
+  for (const marker of [undefined, 'eaagp.build-content-digest/v2', 'eaagp.build-content-digest/v1']) {
+    const legacy = structuredClone(artifact);
+    if (marker === undefined) delete legacy.dependency_manifest.contentDigestSchema;
+    else legacy.dependency_manifest.contentDigestSchema = marker;
+    assert.throws(() => assertOntologyProjectionBound(legacy), /rebuild as eaagp\.build-content-digest\/v3/);
+  }
+
+  // v3 空投影 / 未知 marker / 非法数组 / 重复条目。
+  assert.throws(() => assertOntologyProjectionBound(v3Artifact([])), /at least one ontology dependency/);
+  assert.throws(() => assertOntologyProjectionBound({
+    ...artifact, dependency_manifest: { ...artifact.dependency_manifest, contentDigestSchema: 'eaagp.build-content-digest/v9' },
+  }), /unsupported artifact contentDigestSchema/);
+  assert.throws(() => assertOntologyProjectionBound({
+    ...artifact, dependency_manifest: { ...artifact.dependency_manifest, ontologies: 'nope' },
+  }), /must be an array/);
+  assert.throws(() => assertOntologyProjectionBound(v3Artifact([ontology(), ontology()])), /invalid, incomplete or duplicate/);
+  assert.throws(() => assertOntologyProjectionBound(v3Artifact([{ assetId: 'ontology.incomplete' }])), /invalid, incomplete or duplicate/);
+
+  // Provider 行必须唯一且与投影严格一致。
+  assert.throws(() => assertOntologyProjectionBound(v3Artifact([ontology()], [])), /exactly one signed/);
+  assert.throws(() => assertOntologyProjectionBound(v3Artifact([ontology()], [ONTOLOGY_PROVIDER, ONTOLOGY_PROVIDER])), /exactly one signed/);
+  assert.throws(() => assertOntologyProjectionBound({
+    dependency_manifest: { patch: [ONTOLOGY_PROVIDER] },
+    profile_bundle_refs: [],
+    compiler_version: 'cv',
+    runtime_version: 'rv',
+  }), /Provider|provider/);
 });
 
 test('task prompt comes from persisted TaskRun input and uses rc3 content blocks', () => {

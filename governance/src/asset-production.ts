@@ -3,6 +3,8 @@ import type { Pool } from 'pg';
 import { createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import {
   BUILD_CONTENT_DIGEST_SCHEMA_V2,
+  BUILD_CONTENT_DIGEST_SCHEMA_V3,
+  assertArtifactOntologyProjection,
   compileDshPackage,
   digestContent,
   loadDshKnowledgeBindings,
@@ -359,12 +361,25 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
     });
   }
   const toolBindings = await loadDshToolBindings(pool, rolePackage.id);
-  // P1-BA-KD：只有 v2 工件把 knowledge 复算进 digest。历史工件（无 marker）继续按 v1 复算，
+  // P1-BA-KD / ADR-0024：只有 v2/v3 工件把 knowledge 复算进 digest。历史工件（无 marker）继续按 v1 复算，
   // 因此既有 knowledge+tool 工件仍 reproducibleBuild=true，不因新口径被判失败/改写。
-  const knowledgeDependencies = artifact.dependency_manifest?.contentDigestSchema === BUILD_CONTENT_DIGEST_SCHEMA_V2
+  const digestSchema = artifact.dependency_manifest?.contentDigestSchema;
+  const knowledgeDependencies = digestSchema === BUILD_CONTENT_DIGEST_SCHEMA_V2 || digestSchema === BUILD_CONTENT_DIGEST_SCHEMA_V3
     ? await loadDshKnowledgeBindings(pool, rolePackage.id)
     : [];
-  const compiled = compileDshPackage(rolePackage, artifact.compiler_version, artifact.runtime_version, toolBindings, knowledgeDependencies);
+  // ADR-0024：只有 v3 工件把 ontology 投影复算进 digest；历史工件按旧口径复算，
+  // 但其非空投影不得 Ready（见下方 ontologyProjectionBound 检查）。
+  const ontologyDependencies = digestSchema === BUILD_CONTENT_DIGEST_SCHEMA_V3
+    ? artifact.dependency_manifest?.ontologies
+    : [];
+  let ontologyProjection: { passed: boolean; evidence: string; error?: string };
+  try {
+    const bound = assertArtifactOntologyProjection(artifact);
+    ontologyProjection = { passed: true, evidence: bound.map((item) => item.assetVersionId).join(',') || 'none' };
+  } catch (error: any) {
+    ontologyProjection = { passed: false, evidence: error?.code ?? 'invalid', error: error?.message ?? String(error) };
+  }
+  const compiled = compileDshPackage(rolePackage, artifact.compiler_version, artifact.runtime_version, toolBindings, knowledgeDependencies, ontologyDependencies);
   // E3-7 #2：结构化资产闭包。逐项固定精确版本/摘要/资产评估 id，并校验声明与引用一致。
   const closureRefs = (await pool.query(
     `SELECT rpa.asset_version_id, rpa.usage_type, av.asset_id, av.version, av.content_digest, av.eval_status,
@@ -396,6 +411,7 @@ export async function runArtifactEvaluation(pool: Pool, req: any, reply: any) {
     { key: 'reproducibleBuild', passed: compiled.contentDigest === artifact.content_digest, evidence: compiled.contentDigest },
     { key: 'runtimePinned', passed: Boolean(artifact.runtime_version && artifact.compiler_version) },
     { key: 'dependencyManifest', passed: Boolean(artifact.dependency_manifest) },
+    { key: 'ontologyProjectionBound', ...ontologyProjection },
     closure,
     { key: 'plaintextSecretScan', passed: secretFindings(artifact.dependency_manifest).length === 0 },
   ];

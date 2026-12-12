@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { compileDshPackage, digestContent } from '../src/compiler.ts';
+import { BUILD_CONTENT_DIGEST_SCHEMA_V3, compileDshPackage, digestContent } from '../src/compiler.ts';
 import { artifactPayload, digestOf as nodeDigestOf, runtimePatch } from '../../node-agent/node-agent.mjs';
 
 const ROLE_ID = 'role.kitting-checker';
@@ -20,6 +20,7 @@ const SKILL = { assetId: 'skill.erp-kitting@1.0.0' };
 const ONTOLOGY = {
   assetId: 'ontology.erp-kitting',
   versionId: 'assetv_ontology_erp_kitting_20261124',
+  version: '1.0.0',
   compiledDigest: 'sha256:' + 'a'.repeat(64),
   schemaVersion: 'eaagp.ontology/v1',
   required: true,
@@ -58,10 +59,10 @@ const expectedPatch = ({ roleId = ROLE_ID, toolAllow = ['erp.query_work_order'],
 
 const PROVIDER_ROW = { id: 'mfg-ontology-provider', name: '@mfg/ontology-provider', config: {} };
 
-test('assets.ontologies 非空 → patch 追加 @mfg/ontology-provider，且 content_digest 覆盖该行', () => {
-  const compiled = compileDshPackage(rolePackage({ assets: { ontologies: [ONTOLOGY] } }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS);
+test('assets.ontologies 非空 → patch 追加 @mfg/ontology-provider，且 content_digest 以 v3 覆盖投影', () => {
+  const compiled = compileDshPackage(rolePackage({ assets: { ontologies: [ONTOLOGY] } }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS, [], [ONTOLOGY]);
   // 确定性：同输入两次编译逐字节相同。
-  const again = compileDshPackage(rolePackage({ assets: { ontologies: [ONTOLOGY] } }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS);
+  const again = compileDshPackage(rolePackage({ assets: { ontologies: [ONTOLOGY] } }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS, [], [ONTOLOGY]);
   assert.equal(JSON.stringify(again), JSON.stringify(compiled));
 
   // provider 行在既有 SKILL provider 之后追加，既有行（含 SKILL provider）顺序/内容不变。
@@ -71,12 +72,22 @@ test('assets.ontologies 非空 → patch 追加 @mfg/ontology-provider，且 con
   assert.deepEqual(compiled.patch.at(-1).config, {}, 'provider 根目录来自节点 MFG_ONTOLOGY_DIR，不写绝对路径');
   assert.deepEqual(compiled.profileBundleRefs, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app']);
 
-  // patch 参与 content_digest。
+  // patch 与 ontology 投影共同参与 v3 content_digest。
+  const ontologyProjection = [{
+    assetId: ONTOLOGY.assetId,
+    assetVersionId: ONTOLOGY.versionId,
+    version: ONTOLOGY.version,
+    compiledDigest: ONTOLOGY.compiledDigest,
+  }];
+  assert.deepEqual(compiled.ontologies, ontologyProjection);
+  assert.equal(compiled.contentDigestSchema, BUILD_CONTENT_DIGEST_SCHEMA_V3);
   const withProvider = digestContent({
     patch: compiled.patch,
     profileBundleRefs: compiled.profileBundleRefs,
     compilerVersion: COMPILER_VERSION,
     runtimeVersion: RUNTIME_VERSION,
+    contentDigestSchema: BUILD_CONTENT_DIGEST_SCHEMA_V3,
+    ontologies: ontologyProjection,
   });
   assert.equal(compiled.contentDigest, withProvider);
   assert.match(compiled.contentDigest, /^sha256:[0-9a-f]{64}$/);
@@ -95,7 +106,11 @@ test('assets.ontologies 非空 → patch 追加 @mfg/ontology-provider，且 con
     return value;
   };
   const persisted = reverseKeys({
-    dependency_manifest: { patch: compiled.patch },
+    dependency_manifest: {
+      patch: compiled.patch,
+      contentDigestSchema: compiled.contentDigestSchema,
+      ontologies: compiled.ontologies,
+    },
     profile_bundle_refs: compiled.profileBundleRefs,
     compiler_version: COMPILER_VERSION,
     runtime_version: RUNTIME_VERSION,
@@ -139,7 +154,7 @@ test('无 ontologies（缺省/空数组）→ patch 与 content_digest 逐字节
 
 test('节点 runtimePatch 能解析 @mfg/ontology-provider（bundle 存在即挂载，缺失即 fail-closed）', () => {
   const bundlesRoot = fileURLToPath(new URL('../../bundles/', import.meta.url));
-  const compiled = compileDshPackage(rolePackage({ assets: { ontologies: [ONTOLOGY] } }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS);
+  const compiled = compileDshPackage(rolePackage({ assets: { ontologies: [ONTOLOGY] } }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS, [], [ONTOLOGY]);
   const overlay = runtimePatch({ patch: compiled.patch }, bundlesRoot);
   const inserted = overlay[0].insert;
   const providerRow = inserted.find((row) => typeof row.name === 'string' && row.name.endsWith('/ontology-provider/index.js'));
@@ -153,15 +168,15 @@ test('节点 runtimePatch 能解析 @mfg/ontology-provider（bundle 存在即挂
   assert.ok(inserted.some((row) => row.id === 'session-persistence-jsonl' && row.disabled === true));
 });
 
-test('不同 Ontology 内容不改变 patch 行（绑定事实由 dependency_manifest/Manifest 承载）', () => {
-  const first = compileDshPackage(rolePackage({ assets: { ontologies: [ONTOLOGY] } }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS);
+test('不同 Ontology 内容改变 content_digest（投影不再能绕过工件完整性）但 patch 行不变', () => {
+  const first = compileDshPackage(rolePackage({ assets: { ontologies: [ONTOLOGY] } }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS, [], [ONTOLOGY]);
+  const changedOntology = { ...ONTOLOGY, assetId: 'ontology.erp-other', versionId: 'assetv_other', compiledDigest: 'sha256:' + 'b'.repeat(64) };
   const second = compileDshPackage(rolePackage({
-    assets: {
-      ontologies: [{ ...ONTOLOGY, assetId: 'ontology.erp-other', versionId: 'assetv_other', compiledDigest: 'sha256:' + 'b'.repeat(64) }],
-    },
-  }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS);
-  // provider 行只 mount 读取桥；具体 ontology 版本/digest 由 P0-4b closureDigest 与 ReleaseManifest 固定，
-  // 因此同一运行时下 patch 不应因 ontology 不同而产生节点相关的摘要漂移。
+    assets: { ontologies: [changedOntology] },
+  }), COMPILER_VERSION, RUNTIME_VERSION, BINDINGS, [], [changedOntology]);
+  // provider 行只 mount 读取桥；具体 ontology 版本/digest 由 v3 摘要与 ReleaseManifest 固定。
   assert.deepEqual(second.patch, first.patch);
-  assert.equal(second.contentDigest, first.contentDigest);
+  // ADR-0024：替换投影必须改变工件摘要，否则节点无法发现“投影与已签内容不一致”。
+  assert.notEqual(second.contentDigest, first.contentDigest);
+  assert.notDeepEqual(second.ontologies, first.ontologies);
 });

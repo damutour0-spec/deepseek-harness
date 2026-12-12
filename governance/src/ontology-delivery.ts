@@ -1089,7 +1089,9 @@ export async function createOntologyBuildArtifact(pool: Pool, input: CreateOntol
   const toolBindings = await loadDshToolBindings(pool, input.rolePackageId);
   // P1-BA-KD：与原生构建入口一致的 knowledge 依赖固定 + v2 contentDigest（无 knowledge 时保持历史口径）。
   const knowledgeDependencies = await loadDshKnowledgeBindings(pool, input.rolePackageId);
-  const compiled = compileDshPackage(closure.rolePackage, compilerVersion, runtimeVersion, toolBindings, knowledgeDependencies);
+  // ADR-0024：ontology 闭包同时作为 v3 摘要投影与 dependency_manifest 的同一份事实。
+  const ontologyDependencies = closure.dependencyManifest.ontologies;
+  const compiled = compileDshPackage(closure.rolePackage, compilerVersion, runtimeVersion, toolBindings, knowledgeDependencies, ontologyDependencies);
   const dependencyManifest = {
     ...closure.dependencyManifest,
     ...(knowledgeDependencies.length ? { knowledge: knowledgeDependencies } : {}),

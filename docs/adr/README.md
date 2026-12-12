@@ -44,3 +44,4 @@
 | 0021 | [端点受众注册表（G1-B：路由专用受众门）](./0021-endpoint-audience-registry.md) | accepted（实现完成；生产未部署） |
 | 0022 | [租户级配置覆盖（tenant_config：租户 > 全局 > 内置默认）](./0022-tenant-config-override.md) | accepted（实现/迁移/测试完成；生产未应用、未开启门） |
 | 0023 | [冻结基线的资产清单改为生产六类，Connector 保留为交付通道](./0023-baseline-six-asset-classes.md) | accepted（2026-12-12，Owner / Human；接受后另开 docs-only PR 更新冻结正文） |
+| 0024 | [BuildArtifact contentDigest 绑定 Ontology 依赖（v3 口径）](./0024-artifact-content-digest-ontology.md) | proposed（安全边界 L2；合并需 Owner 批准） |
