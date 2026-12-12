@@ -36,6 +36,7 @@ import { ASSET_V2_ACTIONS } from './asset-permission.js';
 import { assertRegisteredSubresourceAction, authorizeSubresource, isLegacyEmptyTenantPlatformAdmin } from './assets/subresource-boundary.js';
 import { buildPrincipal } from './pdp.js';
 import { consumeApprovalForAssetRelease, isApprovalError } from './sec-approvals.js';
+import { isUndecidedArchiveRequest, rejectUndecidedAssetArchive } from './assets/retirement.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -685,6 +686,8 @@ export async function getAssetVersionLifecycle(pool: Pool, req: any): Promise<Re
 export async function transitionAssetVersionLifecycle(pool: Pool, req: any): Promise<Record<string, unknown>> {
   const versionId = String(req.params.versionId);
   const body = (req.body ?? {}) as Record<string, unknown>;
+  // 归档不是生命周期词。未决关闭前拒绝，且不写事件、投影或审计。
+  if (isUndecidedArchiveRequest(body.to ?? body.state ?? body.lifecycleState)) rejectUndecidedAssetArchive();
   const target = normalizeTarget(body.to ?? body.state ?? body.lifecycleState);
   const action = ASSET_LIFECYCLE_AUDIT_ACTIONS[target];
   // 未登记动作在读取对象与求值之前 403 ACTION_NOT_REGISTERED，不产生本地 Decision。

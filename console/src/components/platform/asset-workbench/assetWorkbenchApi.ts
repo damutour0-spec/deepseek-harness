@@ -489,7 +489,10 @@ const LIFECYCLE_LABELS: Record<string, string> = {
 
 export function lifecycleLabel(state: string | null | undefined): string {
   if (!state) return '未知'
-  return LIFECYCLE_LABELS[state] ?? state
+  const token = state.trim()
+  if (token === 'deprecated' || token === '停用') return '已废弃（DEPRECATED）'
+  if (token.toLowerCase() === 'archive' || token.toLowerCase() === 'archived' || token === '归档') return '未决，不写入新状态'
+  return LIFECYCLE_LABELS[token] ?? token
 }
 
 /** 生命周期步进器的展示序：当前状态 index，已废弃单独标记为终态。 */

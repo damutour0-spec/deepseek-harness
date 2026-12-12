@@ -14,6 +14,7 @@ import { assetRouteHandler, writeDenialAudit } from './assets/audit-service.js';
 import { assetTypeRequiresApproval, publishConsumingApproval } from './asset-lifecycle.js';
 import { createVariant } from './variants/variant-service.js';
 import { ASSET_ACTIONS } from './assets/identity.js';
+import { retireAssetDefinition } from './assets/retirement.js';
 import {
   assertRelatedVersionsInTenant,
   authorizeSubresource, isAssetAuthDisabled, principalTenantIds, relatedVersionIdsFrom,
@@ -301,7 +302,7 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     if (!asset) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
     if (!isAssetAuthDisabled()) {
       try {
-        await authorizeSubresource(pool, req, {
+        const decision = await authorizeSubresource(pool, req, {
           action: ASSET_ACTIONS.versionDeprecate,
           effect: 'write',
           resourceType: 'asset_definition',
@@ -314,14 +315,34 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
           permissionLevel: 'MAINTAIN',
           notFoundCode: 'ASSET_NOT_FOUND',
           notFoundMessage: 'asset not found',
+          // 成功审计由 retireAssetDefinition 里的生命周期事件配对写入，避免只留下授权审计。
+          auditSuccess: false,
         });
+        try {
+          return await retireAssetDefinition(pool, req, id, decision);
+        } catch (error: any) {
+          const body: Record<string, unknown> = {
+            code: error?.code ?? 'INTERNAL',
+            message: error?.message ?? 'error',
+          };
+          if (error?.decisionId) body.decisionId = error.decisionId;
+          if (error?.details) body.details = error.details;
+          return reply.code(error?.status ?? 500).send({ error: body });
+        }
       } catch (error: any) {
         return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
       }
     }
-    const { rows } = await pool.query("UPDATE asset_definition SET status='deprecated' WHERE id=$1 RETURNING *", [id]);
-    if (!rows[0]) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
-    return rows[0];
+    try {
+      return await retireAssetDefinition(pool, req, id, null);
+    } catch (error: any) {
+      const body: Record<string, unknown> = {
+        code: error?.code ?? 'INTERNAL',
+        message: error?.message ?? 'error',
+      };
+      if (error?.details) body.details = error.details;
+      return reply.code(error?.status ?? 500).send({ error: body });
+    }
   });
 
   // ==================== Variant 派生 ====================

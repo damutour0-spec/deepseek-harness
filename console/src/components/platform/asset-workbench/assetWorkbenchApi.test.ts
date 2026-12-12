@@ -187,6 +187,10 @@ describe('asset workbench API client', () => {
 describe('asset lifecycle projection helpers', () => {
   it('labels and indexes the seven lifecycle states', () => {
     expect(lifecycleLabel('PUBLISHED')).toBe('已发布')
+    expect(lifecycleLabel('DEPRECATED')).toBe('已废弃')
+    expect(lifecycleLabel('deprecated')).toBe('已废弃（DEPRECATED）')
+    expect(lifecycleLabel('停用')).toBe('已废弃（DEPRECATED）')
+    expect(lifecycleLabel('归档')).toBe('未决，不写入新状态')
     expect(lifecycleLabel('SOMETHING_ELSE')).toBe('SOMETHING_ELSE')
     expect(lifecycleLabel(null)).toBe('未知')
     expect(lifecycleIndex('DRAFT')).toBe(0)
