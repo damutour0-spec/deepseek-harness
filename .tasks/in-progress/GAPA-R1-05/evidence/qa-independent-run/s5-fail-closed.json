@@ -1,0 +1,181 @@
+{
+  "name": "s5-fail-closed",
+  "startedAt": "2026-12-11T03:45:05.785Z",
+  "finishedAt": "2026-12-11T03:45:05.841Z",
+  "pass": 10,
+  "fail": 0,
+  "notRun": 0,
+  "checks": [
+    {
+      "id": "asset.s5.mxig0agp.b87415ab.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s5.mxig0agp.b87415ab",
+          "kind": "skill",
+          "name": "R105 asset.s5.mxig0agp.b87415ab",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:05.790Z",
+          "updated_at": "2026-12-11T03:45:05.790Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s5.mxig0agp.b87415ab.grant.u.view.a.VIEW",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.6047e7ca-5e76-4748-a3f2-716fc8ca7e55",
+            "assetId": "asset.s5.mxig0agp.b87415ab",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.view.a",
+            "permission": "VIEW",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.800Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "owner forgery rejected 403 ASSET_OWNER_FORBIDDEN",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_OWNER_FORBIDDEN",
+            "message": "only an administrator may assign another owner",
+            "requestId": "9dad08db-ace8-4282-b4dc-f8b9c30eae6a",
+            "decisionId": "dec_local_82f96d3ad91f82205e2a7282"
+          }
+        }
+      }
+    },
+    {
+      "id": "unregistered Action fails closed 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ACTION_NOT_REGISTERED",
+            "message": "action is not registered in the canonical action registry",
+            "requestId": "7ca86063-983f-4391-beb7-ffddb953d25e",
+            "actionRegistry": {
+              "state": "unregistered",
+              "aliasVersion": "aliases-v2",
+              "canonical": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "explicit PDP DENY fails closed 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ACTION_DENIED",
+            "message": "the authorization decision denied this action",
+            "decisionId": "dec_b96bbd35-ca10-4ab5-8bf0-0f9e5562aa44"
+          }
+        }
+      }
+    },
+    {
+      "id": "explicit PDP DENY recorded as DENY",
+      "result": "PASS",
+      "details": {
+        "decision": "DENY",
+        "action": "ast.draft.read",
+        "subject": "u.denied.a"
+      }
+    },
+    {
+      "id": "explicit PDP DENY no business row",
+      "result": "PASS",
+      "details": {
+        "draftCountBefore": 0
+      }
+    },
+    {
+      "id": "PDP unavailable 503 fail-closed",
+      "result": "PASS",
+      "details": {
+        "status": 503,
+        "body": {
+          "error": {
+            "code": "AUTHORIZATION_UNAVAILABLE",
+            "message": "authorization policy storage is unavailable"
+          }
+        }
+      }
+    },
+    {
+      "id": "PDP unavailable writes no Decision",
+      "result": "PASS",
+      "details": {
+        "before": 86,
+        "after": 86
+      }
+    },
+    {
+      "id": "missing token 401",
+      "result": "PASS",
+      "details": {
+        "status": 401,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    }
+  ],
+  "ids": {
+    "asset.s5.mxig0agp.b87415ab.create": {
+      "id": "asset.s5.mxig0agp.b87415ab",
+      "kind": "skill",
+      "name": "R105 asset.s5.mxig0agp.b87415ab",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:05.790Z",
+      "updated_at": "2026-12-11T03:45:05.790Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    },
+    "s5.denyDecision": "dec_b96bbd35-ca10-4ab5-8bf0-0f9e5562aa44"
+  },
+  "runId": "qa-independent-run",
+  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+}

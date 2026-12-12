@@ -666,7 +666,6 @@ export async function getAssetVersionLifecycle(pool: Pool, req: any): Promise<Re
     permissionLevel: 'VIEW',
     requestedTenant: (req.query as any)?.tenantId,
     // 成员按对象租户求值（设计第 3 节 S1 的内联口径），避免用默认租户的策略判断别的租户对象。
-    evaluateInObjectTenant: true,
     // 不传 shareAction：跨租户 ShareGrant 不能打开生命周期历史。
     notFoundCode: 'ASSET_NOT_FOUND',
     notFoundMessage: 'asset not found',

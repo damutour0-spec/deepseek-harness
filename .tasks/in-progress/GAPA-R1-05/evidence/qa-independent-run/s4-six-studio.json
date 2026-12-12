@@ -1,0 +1,2189 @@
+{
+  "name": "s4-six-studio",
+  "startedAt": "2026-12-11T03:45:04.810Z",
+  "finishedAt": "2026-12-11T03:45:05.783Z",
+  "pass": 67,
+  "fail": 0,
+  "notRun": 4,
+  "checks": [
+    {
+      "id": "asset.s4.schema.mxig09pm.ee4b3ee6.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s4.schema.mxig09pm.ee4b3ee6",
+          "kind": "schema",
+          "name": "R105 asset.s4.schema.mxig09pm.ee4b3ee6",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:04.817Z",
+          "updated_at": "2026-12-11T03:45:04.817Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "schema",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "schema",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s4.schema.mxig09pm.ee4b3ee6.grant.u.view.a.VIEW",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.ca186db1-221e-47fc-9bfe-af239d4aa939",
+            "assetId": "asset.s4.schema.mxig09pm.ee4b3ee6",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.view.a",
+            "permission": "VIEW",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:04.829Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "asset.s4.schema.mxig09pm.ee4b3ee6.grant.u.edit.a.EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.5ef58122-334e-42e1-808a-92ef420893c0",
+            "assetId": "asset.s4.schema.mxig09pm.ee4b3ee6",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.edit.a",
+            "permission": "EDIT",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:04.840Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "draft.s4.schema.mxig09pm.29b98344.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s4.schema.mxig09pm.29b98344",
+          "asset_id": "asset.s4.schema.mxig09pm.ee4b3ee6",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:04.861Z",
+          "updated_at": "2026-12-11T03:45:04.861Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "schema: VIEW read 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "draft": {
+            "id": "draft.s4.schema.mxig09pm.29b98344",
+            "asset_id": "asset.s4.schema.mxig09pm.ee4b3ee6",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 1,
+            "updated_by": "u.owner.a",
+            "created_at": "2026-12-11T03:45:04.861Z",
+            "updated_at": "2026-12-11T03:45:04.861Z",
+            "content": {
+              "schema": {
+                "name": "r105"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null,
+            "kind": "schema",
+            "asset_name": "R105 asset.s4.schema.mxig09pm.ee4b3ee6",
+            "tenant_id": "tenant-a",
+            "asset_status": "draft",
+            "asset_owner": "u.owner.a"
+          },
+          "validations": [],
+          "tests": [],
+          "reviews": [],
+          "documents": [],
+          "snapshots": []
+        }
+      }
+    },
+    {
+      "id": "schema: VIEW validate 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "svr.1796960704912.90efbe2c",
+          "draft_id": "draft.s4.schema.mxig09pm.29b98344",
+          "draft_revision": 1,
+          "studio_kind": "schema",
+          "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
+          "validator_version": "studio-schema-validator-v1",
+          "status": "failed",
+          "checks": [
+            {
+              "key": "exactDependencies",
+              "passed": true,
+              "message": "所有生产依赖必须固定 AssetVersion，禁止 latest/stable"
+            },
+            {
+              "key": "aclDeclared",
+              "passed": false,
+              "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": false,
+              "message": "必须记录来源与工作室契约版本"
+            }
+          ],
+          "created_by": "u.view.a",
+          "created_at": "2026-12-11T03:45:04.914Z",
+          "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
+        }
+      }
+    },
+    {
+      "id": "schema: viewer fixture tests",
+      "result": "NOT RUN",
+      "details": {
+        "reason": "fixed fixtures are only defined for Tool and Skill drafts"
+      }
+    },
+    {
+      "id": "schema: VIEW write denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires EDIT on asset asset.s4.schema.mxig09pm.ee4b3ee6 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_382c8ea4-6864-4d9e-b637-5138b4cd46fc"
+          }
+        }
+      }
+    },
+    {
+      "id": "schema: VIEW write no revision change",
+      "result": "PASS",
+      "details": {
+        "beforeRev": 1,
+        "afterViewRev": 1
+      }
+    },
+    {
+      "id": "schema: EDIT write allowed",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s4.schema.mxig09pm.29b98344",
+          "asset_id": "asset.s4.schema.mxig09pm.ee4b3ee6",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 2,
+          "updated_by": "u.edit.a",
+          "created_at": "2026-12-11T03:45:04.861Z",
+          "updated_at": "2026-12-11T03:45:04.979Z",
+          "content": {
+            "acl": {},
+            "deps": [],
+            "schema": {
+              "name": "r105-schema"
+            },
+            "source": {
+              "studio": "schema",
+              "updatedAt": "2026-12-11T03:45:04.977Z"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "schema: cross-tenant write 404",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "DRAFT_NOT_FOUND",
+            "message": "studio draft not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "asset.s4.skill.mxig09pm.3dd728c8.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s4.skill.mxig09pm.3dd728c8",
+          "kind": "skill",
+          "name": "R105 asset.s4.skill.mxig09pm.3dd728c8",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:05.001Z",
+          "updated_at": "2026-12-11T03:45:05.001Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "skill",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "skill",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s4.skill.mxig09pm.3dd728c8.grant.u.view.a.VIEW",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.06068055-2568-4ca3-9634-51e289814501",
+            "assetId": "asset.s4.skill.mxig09pm.3dd728c8",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.view.a",
+            "permission": "VIEW",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.012Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "asset.s4.skill.mxig09pm.3dd728c8.grant.u.edit.a.EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.953983ac-21a0-4bff-bcd1-9df6ac090775",
+            "assetId": "asset.s4.skill.mxig09pm.3dd728c8",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.edit.a",
+            "permission": "EDIT",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.024Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "draft.s4.skill.mxig09pm.792e8072.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s4.skill.mxig09pm.792e8072",
+          "asset_id": "asset.s4.skill.mxig09pm.3dd728c8",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:05.047Z",
+          "updated_at": "2026-12-11T03:45:05.047Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "skill: VIEW read 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "draft": {
+            "id": "draft.s4.skill.mxig09pm.792e8072",
+            "asset_id": "asset.s4.skill.mxig09pm.3dd728c8",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 1,
+            "updated_by": "u.owner.a",
+            "created_at": "2026-12-11T03:45:05.047Z",
+            "updated_at": "2026-12-11T03:45:05.047Z",
+            "content": {
+              "schema": {
+                "name": "r105"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null,
+            "kind": "skill",
+            "asset_name": "R105 asset.s4.skill.mxig09pm.3dd728c8",
+            "tenant_id": "tenant-a",
+            "asset_status": "draft",
+            "asset_owner": "u.owner.a"
+          },
+          "validations": [],
+          "tests": [],
+          "reviews": [],
+          "documents": [],
+          "snapshots": []
+        }
+      }
+    },
+    {
+      "id": "skill: VIEW validate 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "svr.1796960705085.be52408e",
+          "draft_id": "draft.s4.skill.mxig09pm.792e8072",
+          "draft_revision": 1,
+          "studio_kind": "skill",
+          "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
+          "validator_version": "studio-skill-validator-v1",
+          "status": "failed",
+          "checks": [
+            {
+              "key": "exactDependencies",
+              "passed": true,
+              "message": "所有生产依赖必须固定 AssetVersion，禁止 latest/stable"
+            },
+            {
+              "key": "aclDeclared",
+              "passed": false,
+              "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": false,
+              "message": "必须记录来源与工作室契约版本"
+            },
+            {
+              "key": "skillDescription",
+              "passed": false,
+              "message": "DSH Skill description 不能为空"
+            },
+            {
+              "key": "whenToUse",
+              "passed": false,
+              "message": "必须声明 whenToUse 触发边界"
+            },
+            {
+              "key": "instructions",
+              "passed": false,
+              "message": "SKILL.md 指令正文至少需要 40 个字符"
+            },
+            {
+              "key": "dependencyClosure",
+              "passed": false,
+              "message": "Skill 必须显式固定至少一个 Tool、Knowledge 或 Schema 依赖；纯指令 Skill 也须固定输出契约"
+            }
+          ],
+          "created_by": "u.view.a",
+          "created_at": "2026-12-11T03:45:05.087Z",
+          "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
+        }
+      }
+    },
+    {
+      "id": "skill: VIEW tests 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "str.1796960705109.f72df89b",
+          "draft_id": "draft.s4.skill.mxig09pm.792e8072",
+          "draft_revision": 1,
+          "test_kind": "skill-deterministic-fixture",
+          "dataset_version": "ds.r105",
+          "status": "failed",
+          "input": {},
+          "output": {
+            "executionMode": "deterministic-fixture",
+            "externalSystemCalled": false,
+            "modelInvoked": false,
+            "fixtureDigestInput": null,
+            "fixtureDigestOutput": null,
+            "detail": {
+              "contractErrors": [
+                {
+                  "key": "aclDeclared",
+                  "passed": false,
+                  "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+                },
+                {
+                  "key": "sourceDeclared",
+                  "passed": false,
+                  "message": "必须记录来源与工作室契约版本"
+                },
+                {
+                  "key": "skillDescription",
+                  "passed": false,
+                  "message": "DSH Skill description 不能为空"
+                },
+                {
+                  "key": "whenToUse",
+                  "passed": false,
+                  "message": "必须声明 whenToUse 触发边界"
+                },
+                {
+                  "key": "instructions",
+                  "passed": false,
+                  "message": "SKILL.md 指令正文至少需要 40 个字符"
+                },
+                {
+                  "key": "dependencyClosure",
+                  "passed": false,
+                  "message": "Skill 必须显式固定至少一个 Tool、Knowledge 或 Schema 依赖；纯指令 Skill 也须固定输出契约"
+                }
+              ],
+              "outputErrors": [],
+              "forbiddenHits": []
+            },
+            "note": "仅校验固定 Skill 回归夹具，不是模型质量评估"
+          },
+          "checks": [
+            {
+              "key": "contract.exactDependencies",
+              "passed": true,
+              "message": "所有生产依赖必须固定 AssetVersion，禁止 latest/stable"
+            },
+            {
+              "key": "contract.aclDeclared",
+              "passed": false,
+              "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+            },
+            {
+              "key": "contract.sourceDeclared",
+              "passed": false,
+              "message": "必须记录来源与工作室契约版本"
+            },
+            {
+              "key": "contract.skillDescription",
+              "passed": false,
+              "message": "DSH Skill description 不能为空"
+            },
+            {
+              "key": "contract.whenToUse",
+              "passed": false,
+              "message": "必须声明 whenToUse 触发边界"
+            },
+            {
+              "key": "contract.instructions",
+              "passed": false,
+              "message": "SKILL.md 指令正文至少需要 40 个字符"
+            },
+            {
+              "key": "contract.dependencyClosure",
+              "passed": false,
+              "message": "Skill 必须显式固定至少一个 Tool、Knowledge 或 Schema 依赖；纯指令 Skill 也须固定输出契约"
+            },
+            {
+              "key": "draftContract",
+              "passed": false,
+              "message": "aclDeclared、sourceDeclared、skillDescription、whenToUse、instructions、dependencyClosure"
+            },
+            {
+              "key": "fixtureOutputSchema",
+              "passed": true,
+              "message": "固定输出符合声明的 outputSchema"
+            },
+            {
+              "key": "forbiddenContent",
+              "passed": true,
+              "message": "固定输出未命中禁止内容规则"
+            },
+            {
+              "key": "notModelEvaluation",
+              "passed": true,
+              "message": "本结果只验证固定夹具与程序规则，不代表模型质量或业务效果"
+            }
+          ],
+          "created_by": "u.view.a",
+          "created_at": "2026-12-11T03:45:05.112Z"
+        }
+      }
+    },
+    {
+      "id": "skill: VIEW write denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires EDIT on asset asset.s4.skill.mxig09pm.3dd728c8 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_397429e5-0b17-40d0-9b9c-087bbc100957"
+          }
+        }
+      }
+    },
+    {
+      "id": "skill: VIEW write no revision change",
+      "result": "PASS",
+      "details": {
+        "beforeRev": 1,
+        "afterViewRev": 1
+      }
+    },
+    {
+      "id": "skill: EDIT write allowed",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "content": {
+            "description": "r105 skill",
+            "whenToUse": "",
+            "skillMarkdown": "",
+            "outputSchema": {
+              "type": "object",
+              "properties": {}
+            },
+            "displayName": "",
+            "owner": "",
+            "tags": []
+          },
+          "draft": {
+            "id": "draft.s4.skill.mxig09pm.792e8072",
+            "asset_id": "asset.s4.skill.mxig09pm.3dd728c8",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 2,
+            "updated_by": "u.edit.a",
+            "created_at": "2026-12-11T03:45:05.047Z",
+            "updated_at": "2026-12-11T03:45:05.161Z",
+            "content": {
+              "acl": {},
+              "deps": [],
+              "schema": {
+                "tags": [],
+                "owner": "",
+                "whenToUse": "",
+                "description": "r105 skill",
+                "displayName": "",
+                "outputSchema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "skillMarkdown": ""
+              },
+              "source": {
+                "studio": "skill",
+                "updatedAt": "2026-12-11T03:45:05.159Z"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null
+          }
+        }
+      }
+    },
+    {
+      "id": "skill: cross-tenant write 404",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "DRAFT_NOT_FOUND",
+            "message": "studio draft not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "asset.s4.tool.mxig09pm.0e2c542b.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s4.tool.mxig09pm.0e2c542b",
+          "kind": "tool",
+          "name": "R105 asset.s4.tool.mxig09pm.0e2c542b",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:05.176Z",
+          "updated_at": "2026-12-11T03:45:05.176Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "tool",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "tool",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s4.tool.mxig09pm.0e2c542b.grant.u.view.a.VIEW",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.4d4bc1c4-7da5-484a-ac7c-c7e82b637a02",
+            "assetId": "asset.s4.tool.mxig09pm.0e2c542b",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.view.a",
+            "permission": "VIEW",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.184Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "asset.s4.tool.mxig09pm.0e2c542b.grant.u.edit.a.EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.05de09eb-4849-4095-a3dc-7875236cbc87",
+            "assetId": "asset.s4.tool.mxig09pm.0e2c542b",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.edit.a",
+            "permission": "EDIT",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.191Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "draft.s4.tool.mxig09pm.57842d16.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s4.tool.mxig09pm.57842d16",
+          "asset_id": "asset.s4.tool.mxig09pm.0e2c542b",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:05.207Z",
+          "updated_at": "2026-12-11T03:45:05.207Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "tool: VIEW read 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "draft": {
+            "id": "draft.s4.tool.mxig09pm.57842d16",
+            "asset_id": "asset.s4.tool.mxig09pm.0e2c542b",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 1,
+            "updated_by": "u.owner.a",
+            "created_at": "2026-12-11T03:45:05.207Z",
+            "updated_at": "2026-12-11T03:45:05.207Z",
+            "content": {
+              "schema": {
+                "name": "r105"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null,
+            "kind": "tool",
+            "asset_name": "R105 asset.s4.tool.mxig09pm.0e2c542b",
+            "tenant_id": "tenant-a",
+            "asset_status": "draft",
+            "asset_owner": "u.owner.a"
+          },
+          "validations": [],
+          "tests": [],
+          "reviews": [],
+          "documents": [],
+          "snapshots": []
+        }
+      }
+    },
+    {
+      "id": "tool: VIEW validate 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "svr.1796960705230.8d2de06a",
+          "draft_id": "draft.s4.tool.mxig09pm.57842d16",
+          "draft_revision": 1,
+          "studio_kind": "tool",
+          "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
+          "validator_version": "studio-tool-validator-v1",
+          "status": "failed",
+          "checks": [
+            {
+              "key": "exactDependencies",
+              "passed": true,
+              "message": "所有生产依赖必须固定 AssetVersion，禁止 latest/stable"
+            },
+            {
+              "key": "aclDeclared",
+              "passed": false,
+              "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": false,
+              "message": "必须记录来源与工作室契约版本"
+            },
+            {
+              "key": "runtimeToolName",
+              "passed": false,
+              "message": "Tool 必须声明合法且稳定的 DSH runtimeToolName"
+            },
+            {
+              "key": "toolDescription",
+              "passed": false,
+              "message": "Tool 必须提供可读用途说明"
+            },
+            {
+              "key": "inputSchema",
+              "passed": false,
+              "message": "inputSchema 必须是 JSON Schema 对象"
+            },
+            {
+              "key": "outputSchema",
+              "passed": false,
+              "message": "outputSchema 必须是 JSON Schema 对象"
+            },
+            {
+              "key": "timeout",
+              "passed": false,
+              "message": "timeoutMs 必须为 1–120000 的整数"
+            },
+            {
+              "key": "riskDeclared",
+              "passed": false,
+              "message": "必须声明 read-only、managed-write 或 recommend-only 风险级别"
+            }
+          ],
+          "created_by": "u.view.a",
+          "created_at": "2026-12-11T03:45:05.232Z",
+          "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
+        }
+      }
+    },
+    {
+      "id": "tool: VIEW tests 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "str.1796960705245.6a1a238e",
+          "draft_id": "draft.s4.tool.mxig09pm.57842d16",
+          "draft_revision": 1,
+          "test_kind": "tool-deterministic-fixture",
+          "dataset_version": "ds.r105",
+          "status": "failed",
+          "input": {},
+          "output": {
+            "executionMode": "deterministic-fixture",
+            "externalSystemCalled": false,
+            "modelInvoked": false,
+            "fixtureDigestInput": null,
+            "fixtureDigestOutput": null,
+            "detail": {
+              "inputErrors": [
+                "$: schema must be an object"
+              ],
+              "outputErrors": [
+                "$: schema must be an object"
+              ]
+            },
+            "note": "仅校验固定 Tool 请求与响应，不是生产连接测试"
+          },
+          "checks": [
+            {
+              "key": "contract.exactDependencies",
+              "passed": true,
+              "message": "所有生产依赖必须固定 AssetVersion，禁止 latest/stable"
+            },
+            {
+              "key": "contract.aclDeclared",
+              "passed": false,
+              "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+            },
+            {
+              "key": "contract.sourceDeclared",
+              "passed": false,
+              "message": "必须记录来源与工作室契约版本"
+            },
+            {
+              "key": "contract.runtimeToolName",
+              "passed": false,
+              "message": "Tool 必须声明合法且稳定的 DSH runtimeToolName"
+            },
+            {
+              "key": "contract.toolDescription",
+              "passed": false,
+              "message": "Tool 必须提供可读用途说明"
+            },
+            {
+              "key": "contract.inputSchema",
+              "passed": false,
+              "message": "inputSchema 必须是 JSON Schema 对象"
+            },
+            {
+              "key": "contract.outputSchema",
+              "passed": false,
+              "message": "outputSchema 必须是 JSON Schema 对象"
+            },
+            {
+              "key": "contract.timeout",
+              "passed": false,
+              "message": "timeoutMs 必须为 1–120000 的整数"
+            },
+            {
+              "key": "contract.riskDeclared",
+              "passed": false,
+              "message": "必须声明 read-only、managed-write 或 recommend-only 风险级别"
+            },
+            {
+              "key": "fixtureInputSchema",
+              "passed": false,
+              "message": "$: schema must be an object"
+            },
+            {
+              "key": "fixtureOutputSchema",
+              "passed": false,
+              "message": "$: schema must be an object"
+            },
+            {
+              "key": "productionIsolation",
+              "passed": true,
+              "message": "固定夹具运行不得携带生产 endpoint，也未调用外部 Tool"
+            }
+          ],
+          "created_by": "u.view.a",
+          "created_at": "2026-12-11T03:45:05.247Z"
+        }
+      }
+    },
+    {
+      "id": "tool: VIEW write denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires EDIT on asset asset.s4.tool.mxig09pm.0e2c542b (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_dbcc810a-50f0-421c-94d4-8023b0644c8b"
+          }
+        }
+      }
+    },
+    {
+      "id": "tool: VIEW write no revision change",
+      "result": "PASS",
+      "details": {
+        "beforeRev": 1,
+        "afterViewRev": 1
+      }
+    },
+    {
+      "id": "tool: EDIT write allowed",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "contract": {
+            "runtimeToolName": "",
+            "description": "r105 tool",
+            "displayName": "",
+            "owner": "",
+            "tags": [],
+            "runtimeConfig": {
+              "riskLevel": "read-only",
+              "timeoutMs": 30000,
+              "retryCount": 0,
+              "concurrencyLimit": 10
+            },
+            "sideEffects": {
+              "modifiesFileSystem": false,
+              "callsExternalAPI": false,
+              "writesToDatabase": false,
+              "sendsMessages": false,
+              "other": []
+            },
+            "inputSchema": {
+              "type": "object",
+              "properties": {}
+            },
+            "outputSchema": {
+              "type": "object",
+              "properties": {}
+            },
+            "dependencies": []
+          },
+          "draft": {
+            "id": "draft.s4.tool.mxig09pm.57842d16",
+            "asset_id": "asset.s4.tool.mxig09pm.0e2c542b",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 2,
+            "updated_by": "u.edit.a",
+            "created_at": "2026-12-11T03:45:05.207Z",
+            "updated_at": "2026-12-11T03:45:05.296Z",
+            "content": {
+              "acl": {},
+              "deps": [],
+              "schema": {
+                "tags": [],
+                "owner": "",
+                "description": "r105 tool",
+                "displayName": "",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "sideEffects": {
+                  "other": [],
+                  "sendsMessages": false,
+                  "callsExternalAPI": false,
+                  "writesToDatabase": false,
+                  "modifiesFileSystem": false
+                },
+                "dependencies": [],
+                "outputSchema": {
+                  "type": "object",
+                  "properties": {}
+                },
+                "runtimeConfig": {
+                  "riskLevel": "read-only",
+                  "timeoutMs": 30000,
+                  "retryCount": 0,
+                  "concurrencyLimit": 10
+                },
+                "runtimeToolName": ""
+              },
+              "source": {
+                "studio": "tool",
+                "updatedAt": "2026-12-11T03:45:05.294Z"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null
+          }
+        }
+      }
+    },
+    {
+      "id": "tool: cross-tenant write 404",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "DRAFT_NOT_FOUND",
+            "message": "studio draft not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "asset.s4.ontology.mxig09pm.bd01e3f6.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s4.ontology.mxig09pm.bd01e3f6",
+          "kind": "ontology",
+          "name": "R105 asset.s4.ontology.mxig09pm.bd01e3f6",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:05.315Z",
+          "updated_at": "2026-12-11T03:45:05.315Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "ontology",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "ontology",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s4.ontology.mxig09pm.bd01e3f6.grant.u.view.a.VIEW",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.4a1f72b7-1458-467f-98b0-c9680fafc3e8",
+            "assetId": "asset.s4.ontology.mxig09pm.bd01e3f6",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.view.a",
+            "permission": "VIEW",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.328Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "asset.s4.ontology.mxig09pm.bd01e3f6.grant.u.edit.a.EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.9256fab3-42f0-4a56-be81-4243403e845f",
+            "assetId": "asset.s4.ontology.mxig09pm.bd01e3f6",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.edit.a",
+            "permission": "EDIT",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.339Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "draft.s4.ontology.mxig09pm.02284270.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s4.ontology.mxig09pm.02284270",
+          "asset_id": "asset.s4.ontology.mxig09pm.bd01e3f6",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:05.359Z",
+          "updated_at": "2026-12-11T03:45:05.359Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "ontology: VIEW read 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "draft": {
+            "id": "draft.s4.ontology.mxig09pm.02284270",
+            "asset_id": "asset.s4.ontology.mxig09pm.bd01e3f6",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 1,
+            "updated_by": "u.owner.a",
+            "created_at": "2026-12-11T03:45:05.359Z",
+            "updated_at": "2026-12-11T03:45:05.359Z",
+            "content": {
+              "schema": {
+                "name": "r105"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null,
+            "kind": "ontology",
+            "asset_name": "R105 asset.s4.ontology.mxig09pm.bd01e3f6",
+            "tenant_id": "tenant-a",
+            "asset_status": "draft",
+            "asset_owner": "u.owner.a"
+          },
+          "validations": [],
+          "tests": [],
+          "reviews": [],
+          "documents": [],
+          "snapshots": []
+        }
+      }
+    },
+    {
+      "id": "ontology: VIEW validate 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "svr.1796960705391.256c9ebe",
+          "draft_id": "draft.s4.ontology.mxig09pm.02284270",
+          "draft_revision": 1,
+          "studio_kind": "ontology",
+          "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
+          "validator_version": "studio-ontology-validator-v1",
+          "status": "failed",
+          "checks": [
+            {
+              "key": "exactDependencies",
+              "passed": true,
+              "message": "所有生产依赖必须固定 AssetVersion，禁止 latest/stable"
+            },
+            {
+              "key": "aclDeclared",
+              "passed": false,
+              "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": false,
+              "message": "必须记录来源与工作室契约版本"
+            },
+            {
+              "key": "ontologyMeta",
+              "passed": false,
+              "message": "本体 meta 必须声明 name/domain 与 additive-only"
+            },
+            {
+              "key": "objectTypes",
+              "passed": false,
+              "message": "对象类型必须采用 PascalCase，并包含 source、identity 与 properties"
+            },
+            {
+              "key": "uniqueObjects",
+              "passed": true,
+              "message": "对象类型 URI 名称必须唯一"
+            },
+            {
+              "key": "linkReferences",
+              "passed": true,
+              "message": "对象链接不得引用未定义类型"
+            },
+            {
+              "key": "permissionReferences",
+              "passed": true,
+              "message": "所有权限点必须在 roles 中定义"
+            },
+            {
+              "key": "functionLimits",
+              "passed": true,
+              "message": "只读函数必须设置 maxRows 与 impl"
+            },
+            {
+              "key": "actionCompensation",
+              "passed": true,
+              "message": "动作必须声明执行模式与补偿步骤"
+            },
+            {
+              "key": "mappingReview",
+              "passed": true,
+              "message": "所有语义映射候选必须人工确认或拒绝"
+            },
+            {
+              "key": "confirmedMappingTargets",
+              "passed": true,
+              "message": "已确认映射必须引用稳定目标术语 URI"
+            }
+          ],
+          "created_by": "u.view.a",
+          "created_at": "2026-12-11T03:45:05.393Z",
+          "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
+        }
+      }
+    },
+    {
+      "id": "ontology: viewer fixture tests",
+      "result": "NOT RUN",
+      "details": {
+        "reason": "fixed fixtures are only defined for Tool and Skill drafts"
+      }
+    },
+    {
+      "id": "ontology: VIEW write denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires EDIT on asset asset.s4.ontology.mxig09pm.bd01e3f6 (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_82b545d1-b06a-4887-a261-6811598bd53d"
+          }
+        }
+      }
+    },
+    {
+      "id": "ontology: VIEW write no revision change",
+      "result": "PASS",
+      "details": {
+        "beforeRev": 1,
+        "afterViewRev": 1
+      }
+    },
+    {
+      "id": "ontology: EDIT write allowed",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "objectType": {
+            "id": "ot.r105typemxig0a6m",
+            "name": "R105Typemxig0a6m",
+            "uri": "https://r105.example/type",
+            "description": "",
+            "parentTypeId": null,
+            "source": "r105",
+            "identity": "id",
+            "properties": [],
+            "relations": [],
+            "links": [],
+            "permission": {
+              "read": "ontology.read"
+            },
+            "createdAt": "2026-12-11T03:45:05.446Z"
+          },
+          "draft": {
+            "id": "draft.s4.ontology.mxig09pm.02284270",
+            "asset_id": "asset.s4.ontology.mxig09pm.bd01e3f6",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 2,
+            "updated_by": "u.edit.a",
+            "created_at": "2026-12-11T03:45:05.359Z",
+            "updated_at": "2026-12-11T03:45:05.448Z",
+            "content": {
+              "acl": {},
+              "deps": [],
+              "schema": {
+                "meta": {
+                  "name": "",
+                  "domain": "",
+                  "version": "0.1.0",
+                  "compatibility": "additive-only"
+                },
+                "roles": [
+                  {
+                    "name": "reader",
+                    "permissions": [
+                      "ontology.read"
+                    ]
+                  }
+                ],
+                "actions": [],
+                "mappings": [],
+                "functions": [],
+                "objectTypes": [
+                  {
+                    "id": "ot.r105typemxig0a6m",
+                    "uri": "https://r105.example/type",
+                    "name": "R105Typemxig0a6m",
+                    "links": [],
+                    "source": "r105",
+                    "identity": "id",
+                    "createdAt": "2026-12-11T03:45:05.446Z",
+                    "relations": [],
+                    "permission": {
+                      "read": "ontology.read"
+                    },
+                    "properties": [],
+                    "description": "",
+                    "parentTypeId": null
+                  }
+                ]
+              },
+              "source": {
+                "studio": "ontology",
+                "updatedAt": "2026-12-11T03:45:05.446Z"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null
+          }
+        }
+      }
+    },
+    {
+      "id": "ontology: cross-tenant write 404",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "DRAFT_NOT_FOUND",
+            "message": "studio draft not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "knowledge.s4.mxig09pm.94e2815d.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "knowledge.s4.mxig09pm.94e2815d",
+          "kind": "knowledge",
+          "name": "R105 knowledge.s4.mxig09pm.94e2815d",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:05.469Z",
+          "updated_at": "2026-12-11T03:45:05.469Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "knowledge",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "knowledge",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "knowledge.s4.mxig09pm.94e2815d.grant.u.view.a.VIEW",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.900e261d-c16b-4bf1-bb4d-a97b5890fc61",
+            "assetId": "knowledge.s4.mxig09pm.94e2815d",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.view.a",
+            "permission": "VIEW",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.483Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "knowledge.s4.mxig09pm.94e2815d.grant.u.edit.a.EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.86eb0b51-8a64-4dd6-8a87-817c42a63993",
+            "assetId": "knowledge.s4.mxig09pm.94e2815d",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.edit.a",
+            "permission": "EDIT",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.498Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "draft.s4.knowledge.mxig09pm.5719e230.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s4.knowledge.mxig09pm.5719e230",
+          "asset_id": "knowledge.s4.mxig09pm.94e2815d",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:05.519Z",
+          "updated_at": "2026-12-11T03:45:05.519Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "knowledge: VIEW read 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "draft": {
+            "id": "draft.s4.knowledge.mxig09pm.5719e230",
+            "asset_id": "knowledge.s4.mxig09pm.94e2815d",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 1,
+            "updated_by": "u.owner.a",
+            "created_at": "2026-12-11T03:45:05.519Z",
+            "updated_at": "2026-12-11T03:45:05.519Z",
+            "content": {
+              "schema": {
+                "name": "r105"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null,
+            "kind": "knowledge",
+            "asset_name": "R105 knowledge.s4.mxig09pm.94e2815d",
+            "tenant_id": "tenant-a",
+            "asset_status": "draft",
+            "asset_owner": "u.owner.a"
+          },
+          "validations": [],
+          "tests": [],
+          "reviews": [],
+          "documents": [],
+          "snapshots": []
+        }
+      }
+    },
+    {
+      "id": "knowledge: VIEW validate 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "svr.1796960705552.81505433",
+          "draft_id": "draft.s4.knowledge.mxig09pm.5719e230",
+          "draft_revision": 1,
+          "studio_kind": "knowledge",
+          "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
+          "validator_version": "studio-knowledge-validator-v1",
+          "status": "failed",
+          "checks": [
+            {
+              "key": "exactDependencies",
+              "passed": true,
+              "message": "所有生产依赖必须固定 AssetVersion，禁止 latest/stable"
+            },
+            {
+              "key": "aclDeclared",
+              "passed": false,
+              "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": false,
+              "message": "必须记录来源与工作室契约版本"
+            },
+            {
+              "key": "knowledgeDescription",
+              "passed": false,
+              "message": "知识资产必须提供用途说明"
+            },
+            {
+              "key": "parserVersion",
+              "passed": false,
+              "message": "必须固定结构解析器版本"
+            },
+            {
+              "key": "chunkStrategy",
+              "passed": false,
+              "message": "必须声明确定性的证据切分策略"
+            },
+            {
+              "key": "knowledgeDocuments",
+              "passed": false,
+              "message": "至少需要一份固定外部代次的真实导入文档"
+            }
+          ],
+          "created_by": "u.view.a",
+          "created_at": "2026-12-11T03:45:05.554Z",
+          "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
+        }
+      }
+    },
+    {
+      "id": "knowledge: viewer fixture tests",
+      "result": "NOT RUN",
+      "details": {
+        "reason": "fixed fixtures are only defined for Tool and Skill drafts"
+      }
+    },
+    {
+      "id": "knowledge: VIEW write denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires EDIT on asset knowledge.s4.mxig09pm.94e2815d (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_34a20391-5691-473d-b830-4b920a1e74e9"
+          }
+        }
+      }
+    },
+    {
+      "id": "knowledge: VIEW write no revision change",
+      "result": "PASS",
+      "details": {
+        "beforeRev": 1,
+        "afterViewRev": 1
+      }
+    },
+    {
+      "id": "knowledge: EDIT write allowed",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "kpc.1796960705618.ecd9cc2e",
+          "draft_id": "draft.s4.knowledge.mxig09pm.5719e230",
+          "parser_type": "md",
+          "file_type": null,
+          "config": {},
+          "chunk_strategy": {
+            "maxChars": 1200,
+            "strategy": "paragraph"
+          },
+          "metadata_extraction": {},
+          "created_by": "u.edit.a",
+          "created_at": "2026-12-11T03:45:05.620Z",
+          "updated_at": "2026-12-11T03:45:05.620Z"
+        }
+      }
+    },
+    {
+      "id": "knowledge: cross-tenant write 404",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "DRAFT_NOT_FOUND",
+            "message": "studio draft not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "asset.s4.connector.mxig09pm.d4d3f81b.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "asset.s4.connector.mxig09pm.d4d3f81b",
+          "kind": "connector",
+          "name": "R105 asset.s4.connector.mxig09pm.d4d3f81b",
+          "owner": "u.owner.a",
+          "tenant_id": "tenant-a",
+          "current_version": null,
+          "status": "draft",
+          "created_at": "2026-12-11T03:45:05.649Z",
+          "updated_at": "2026-12-11T03:45:05.649Z",
+          "tags": [],
+          "source": {},
+          "license": null,
+          "canonical_kind": "tool",
+          "revision": 1,
+          "asset_type_code": null,
+          "canonicalKind": "tool",
+          "accessSource": "OWNER"
+        }
+      }
+    },
+    {
+      "id": "asset.s4.connector.mxig09pm.d4d3f81b.grant.u.view.a.VIEW",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.8d3b691e-ab9f-4ad4-a649-cf4c73ce4641",
+            "assetId": "asset.s4.connector.mxig09pm.d4d3f81b",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.view.a",
+            "permission": "VIEW",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.657Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "asset.s4.connector.mxig09pm.d4d3f81b.grant.u.edit.a.EDIT",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "permission": {
+            "id": "perm.ea92831e-41a5-4cc5-9f46-2b6e3b379e47",
+            "assetId": "asset.s4.connector.mxig09pm.d4d3f81b",
+            "versionId": null,
+            "tenantId": "tenant-a",
+            "subjectKind": "user",
+            "subject": "u.edit.a",
+            "permission": "EDIT",
+            "effect": "ALLOW",
+            "grantedBy": "u.owner.a",
+            "grantedAt": "2026-12-11T03:45:05.666Z",
+            "revokedAt": null,
+            "revokedBy": null,
+            "revocationReason": null,
+            "active": true
+          },
+          "idempotentReplay": false
+        }
+      }
+    },
+    {
+      "id": "draft.s4.connector.mxig09pm.070a4881.create",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "draft.s4.connector.mxig09pm.070a4881",
+          "asset_id": "asset.s4.connector.mxig09pm.d4d3f81b",
+          "base_version_id": null,
+          "content_uri": null,
+          "revision": 1,
+          "updated_by": "u.owner.a",
+          "created_at": "2026-12-11T03:45:05.681Z",
+          "updated_at": "2026-12-11T03:45:05.681Z",
+          "content": {
+            "schema": {
+              "name": "r105"
+            }
+          },
+          "name": null,
+          "asset_type_code": null,
+          "schema_version": null
+        }
+      }
+    },
+    {
+      "id": "connector: VIEW read 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "draft": {
+            "id": "draft.s4.connector.mxig09pm.070a4881",
+            "asset_id": "asset.s4.connector.mxig09pm.d4d3f81b",
+            "base_version_id": null,
+            "content_uri": null,
+            "revision": 1,
+            "updated_by": "u.owner.a",
+            "created_at": "2026-12-11T03:45:05.681Z",
+            "updated_at": "2026-12-11T03:45:05.681Z",
+            "content": {
+              "schema": {
+                "name": "r105"
+              }
+            },
+            "name": null,
+            "asset_type_code": null,
+            "schema_version": null,
+            "kind": "connector",
+            "asset_name": "R105 asset.s4.connector.mxig09pm.d4d3f81b",
+            "tenant_id": "tenant-a",
+            "asset_status": "draft",
+            "asset_owner": "u.owner.a"
+          },
+          "validations": [],
+          "tests": [],
+          "reviews": [],
+          "documents": [],
+          "snapshots": []
+        }
+      }
+    },
+    {
+      "id": "connector: VIEW validate 200",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "svr.1796960705704.7752f76f",
+          "draft_id": "draft.s4.connector.mxig09pm.070a4881",
+          "draft_revision": 1,
+          "studio_kind": "connector",
+          "content_digest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15",
+          "validator_version": "studio-connector-validator-v1",
+          "status": "failed",
+          "checks": [
+            {
+              "key": "exactDependencies",
+              "passed": true,
+              "message": "所有生产依赖必须固定 AssetVersion，禁止 latest/stable"
+            },
+            {
+              "key": "aclDeclared",
+              "passed": false,
+              "message": "草稿必须显式保存 ACL 对象，空对象表示未授予额外范围"
+            },
+            {
+              "key": "sourceDeclared",
+              "passed": false,
+              "message": "必须记录来源与工作室契约版本"
+            }
+          ],
+          "created_by": "u.view.a",
+          "created_at": "2026-12-11T03:45:05.706Z",
+          "contentDigest": "sha256:e8276556694698ba5c089e5719e0834cf4dc4c2c5f1c752b2347c743d4660c15"
+        }
+      }
+    },
+    {
+      "id": "connector: viewer fixture tests",
+      "result": "NOT RUN",
+      "details": {
+        "reason": "fixed fixtures are only defined for Tool and Skill drafts"
+      }
+    },
+    {
+      "id": "connector: VIEW write denied 403",
+      "result": "PASS",
+      "details": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "ASSET_PERMISSION_DENIED",
+            "message": "principal requires EDIT on asset asset.s4.connector.mxig09pm.d4d3f81b (denied by explicit grant or insufficient permission)",
+            "decisionId": "dec_da57c297-d2cc-48a3-ab47-19d03c51826a"
+          }
+        }
+      }
+    },
+    {
+      "id": "connector: VIEW write no revision change",
+      "result": "PASS",
+      "details": {
+        "beforeRev": 1,
+        "afterViewRev": 1
+      }
+    },
+    {
+      "id": "connector: EDIT write allowed",
+      "result": "PASS",
+      "details": {
+        "status": 200,
+        "body": {
+          "id": "connector.r105-conn-mxig0af2",
+          "name": "r105-conn-mxig0af2",
+          "type": "mcp",
+          "endpoint": null,
+          "status": "unknown",
+          "last_seen": null,
+          "updated_at": "2026-12-11T03:45:05.752Z",
+          "database_config": {},
+          "auth_type": "none",
+          "secret_ref": null,
+          "last_sync_at": null,
+          "sync_status": "never",
+          "draft_id": "draft.s4.connector.mxig09pm.070a4881",
+          "tenant_id": "default",
+          "description": null,
+          "connector_version": "0.0.0",
+          "config": {},
+          "endpoint_ref": null,
+          "data_scope": {},
+          "risk_level": "LOW",
+          "migration_source": "native",
+          "revision": 1,
+          "created_by": null,
+          "updated_by": null
+        }
+      }
+    },
+    {
+      "id": "connector: cross-tenant write 404",
+      "result": "PASS",
+      "details": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "DRAFT_NOT_FOUND",
+            "message": "studio draft not found"
+          }
+        }
+      }
+    },
+    {
+      "id": "PDP unreachable 503 AUTHORIZATION_UNAVAILABLE",
+      "result": "PASS",
+      "details": {
+        "status": 503,
+        "body": {
+          "error": {
+            "code": "AUTHORIZATION_UNAVAILABLE",
+            "message": "authorization policy storage is unavailable"
+          }
+        }
+      }
+    },
+    {
+      "id": "PDP unreachable writes no Decision",
+      "result": "PASS",
+      "details": {
+        "before": 85,
+        "after": 85
+      }
+    },
+    {
+      "id": "PDP unreachable writes no business row",
+      "result": "PASS",
+      "details": {
+        "before": 2,
+        "after": 2
+      }
+    },
+    {
+      "id": "Studio write Decision+audit paired",
+      "result": "PASS",
+      "details": {
+        "rows": [
+          {
+            "id": "dec_a08646f2-eb69-405b-a35a-1e8506a46f32",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:asset.s4.connector.mxig09pm.d4d3f81b",
+            "event_id": "event_f44f665e-7bef-4c8b-8e9c-61702007553c",
+            "outcome": "SUCCEEDED"
+          },
+          {
+            "id": "dec_da57c297-d2cc-48a3-ab47-19d03c51826a",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:asset.s4.connector.mxig09pm.d4d3f81b",
+            "event_id": "event_578fcc18-b773-4493-af24-5c020d8af937",
+            "outcome": "DENY"
+          },
+          {
+            "id": "dec_de928cd5-1f22-49fa-a029-b18c1ef8ec88",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:knowledge.s4.mxig09pm.94e2815d",
+            "event_id": "event_2c13fc1b-0752-46d6-a6e9-84375750eb95",
+            "outcome": "SUCCEEDED"
+          },
+          {
+            "id": "dec_34a20391-5691-473d-b830-4b920a1e74e9",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:knowledge.s4.mxig09pm.94e2815d",
+            "event_id": "event_e4a3a870-72ea-4d4f-9cdc-48199c16f6e7",
+            "outcome": "DENY"
+          },
+          {
+            "id": "dec_f38a4d90-29bb-429f-a6cd-9b0581290df4",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:asset.s4.ontology.mxig09pm.bd01e3f6",
+            "event_id": "event_0d18097a-4448-4078-963a-a37f02248e60",
+            "outcome": "SUCCEEDED"
+          },
+          {
+            "id": "dec_82b545d1-b06a-4887-a261-6811598bd53d",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:asset.s4.ontology.mxig09pm.bd01e3f6",
+            "event_id": "event_2b954e17-5a16-4887-85da-8fd6d7a1de62",
+            "outcome": "DENY"
+          },
+          {
+            "id": "dec_30853578-e6a3-4955-8b49-d0209ffbc2ba",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:asset.s4.tool.mxig09pm.0e2c542b",
+            "event_id": "event_1ec3d4ac-4758-4d71-86ab-6bc279e94bc8",
+            "outcome": "SUCCEEDED"
+          },
+          {
+            "id": "dec_dbcc810a-50f0-421c-94d4-8023b0644c8b",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:asset.s4.tool.mxig09pm.0e2c542b",
+            "event_id": "event_b046d66a-ab4a-4bdd-b2c5-d27388578bd4",
+            "outcome": "DENY"
+          },
+          {
+            "id": "dec_1bd8cd2d-cd97-4d16-b98b-8f6454ca2600",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:asset.s4.skill.mxig09pm.3dd728c8",
+            "event_id": "event_7b750d07-b0c2-42e4-afd3-9f5f787008ab",
+            "outcome": "SUCCEEDED"
+          },
+          {
+            "id": "dec_397429e5-0b17-40d0-9b9c-087bbc100957",
+            "decision": "PERMIT",
+            "action": "ast.draft.update",
+            "resource": "asset-draft:asset.s4.skill.mxig09pm.3dd728c8",
+            "event_id": "event_0300633f-f1c5-4839-8caa-1232bd53e0ff",
+            "outcome": "DENY"
+          }
+        ]
+      }
+    },
+    {
+      "id": "Studio write Decisions exist (PERMIT+DENY)",
+      "result": "PASS",
+      "details": {
+        "decCount": 14,
+        "decisionsBefore": 2,
+        "validationsBefore": 0
+      }
+    }
+  ],
+  "ids": {
+    "asset.s4.schema.mxig09pm.ee4b3ee6.create": {
+      "id": "asset.s4.schema.mxig09pm.ee4b3ee6",
+      "kind": "schema",
+      "name": "R105 asset.s4.schema.mxig09pm.ee4b3ee6",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:04.817Z",
+      "updated_at": "2026-12-11T03:45:04.817Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "schema",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "schema",
+      "accessSource": "OWNER"
+    },
+    "asset.s4.skill.mxig09pm.3dd728c8.create": {
+      "id": "asset.s4.skill.mxig09pm.3dd728c8",
+      "kind": "skill",
+      "name": "R105 asset.s4.skill.mxig09pm.3dd728c8",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:05.001Z",
+      "updated_at": "2026-12-11T03:45:05.001Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "skill",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "skill",
+      "accessSource": "OWNER"
+    },
+    "asset.s4.tool.mxig09pm.0e2c542b.create": {
+      "id": "asset.s4.tool.mxig09pm.0e2c542b",
+      "kind": "tool",
+      "name": "R105 asset.s4.tool.mxig09pm.0e2c542b",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:05.176Z",
+      "updated_at": "2026-12-11T03:45:05.176Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "tool",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "tool",
+      "accessSource": "OWNER"
+    },
+    "asset.s4.ontology.mxig09pm.bd01e3f6.create": {
+      "id": "asset.s4.ontology.mxig09pm.bd01e3f6",
+      "kind": "ontology",
+      "name": "R105 asset.s4.ontology.mxig09pm.bd01e3f6",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:05.315Z",
+      "updated_at": "2026-12-11T03:45:05.315Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "ontology",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "ontology",
+      "accessSource": "OWNER"
+    },
+    "knowledge.s4.mxig09pm.94e2815d.create": {
+      "id": "knowledge.s4.mxig09pm.94e2815d",
+      "kind": "knowledge",
+      "name": "R105 knowledge.s4.mxig09pm.94e2815d",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:05.469Z",
+      "updated_at": "2026-12-11T03:45:05.469Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "knowledge",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "knowledge",
+      "accessSource": "OWNER"
+    },
+    "asset.s4.connector.mxig09pm.d4d3f81b.create": {
+      "id": "asset.s4.connector.mxig09pm.d4d3f81b",
+      "kind": "connector",
+      "name": "R105 asset.s4.connector.mxig09pm.d4d3f81b",
+      "owner": "u.owner.a",
+      "tenant_id": "tenant-a",
+      "current_version": null,
+      "status": "draft",
+      "created_at": "2026-12-11T03:45:05.649Z",
+      "updated_at": "2026-12-11T03:45:05.649Z",
+      "tags": [],
+      "source": {},
+      "license": null,
+      "canonical_kind": "tool",
+      "revision": 1,
+      "asset_type_code": null,
+      "canonicalKind": "tool",
+      "accessSource": "OWNER"
+    }
+  },
+  "runId": "qa-independent-run",
+  "envCommit": "8c6eac4cf89e920d83a81682480b3ce223364823"
+}

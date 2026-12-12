@@ -1,0 +1,72 @@
+{
+  "reviewer": "Kimi independent QA / witness (not the PR author)",
+  "date": "2026-12-11",
+  "pr": 48,
+  "headCommit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a",
+  "productCodeCommit": "8c6eac4cf89e920d83a81682480b3ce223364823",
+  "productDiffHeadVsBase": "empty for governance/, node-agent/, deploy/, bundles/, console/",
+  "host": "Windows / DSH workspace",
+  "node": "v24.19.0",
+  "docker": "29.9.2",
+  "governance": {
+    "entry": "node dist/index.js (built from HEAD via npm ci && npm run build)",
+    "baseUrl": "https://127.0.0.1:18086",
+    "authDisabled": "false",
+    "tls": "QA LAB self-signed CA + server cert",
+    "mtls": "QA LAB sec-client cert -> SERVICE_PRINCIPALS fingerprint -> serviceId=sec",
+    "pepMode": "shadow (route PEP default; asset.subresource.* self-enforce with pepMode=enforce)",
+    "withdrawEnabled": true,
+    "deploymentEnv": "lab",
+    "releaseSigning": "QA LAB ephemeral Ed25519 keypair (configured only for gap probe p5)"
+  },
+  "postgres": {
+    "image": "postgres:16 (16.15)",
+    "container": "r105-qa-pg",
+    "port": 15451,
+    "database": "mfg_r105",
+    "migrationsApplied": 72,
+    "initialState": "empty database before migrate-up + seed.mjs"
+  },
+  "policy": {
+    "dbRows": 851,
+    "policyVersion": "pol_14be6d2d3ab58c2e",
+    "policyDigest": "sha256:14be6d2d3ab58c2eb803b30ec79707d3193213a57873894d0a7c2c85832b990b"
+  },
+  "run": {
+    "runId": "qa-independent-run",
+    "checks": 250,
+    "pass": 245,
+    "fail": 1,
+    "notRun": 4,
+    "exitCode": 1,
+    "failCheckIds": ["GET asset: no existence/decisionId leak"],
+    "notRunCheckIds": [
+      "schema: viewer fixture tests",
+      "ontology: viewer fixture tests",
+      "knowledge: viewer fixture tests",
+      "connector: viewer fixture tests"
+    ]
+  },
+  "decisionsOnCleanDb": {
+    "total": 152,
+    "permit": 92,
+    "deny": 60,
+    "enforcedAssetSubresource": { "permit": 92, "deny": 2 },
+    "shadowRoutePep": {
+      "deny": 58,
+      "note": "approvals.create/nonce/decide/withdraw and kcx.parser-config.create recorded DENY with enforced=false because seed.mjs grants no PDP allow rows to sec service or mkt-grant-approver"
+    },
+    "authorM1FullRunCumulative": { "permit": 347, "deny": 241, "total": 588, "priorRowsBeforeRun": 436 }
+  },
+  "decisionAuditPairs": {
+    "PERMIT+SUCCEEDED": 69,
+    "PERMIT+DENY": 25,
+    "DENY+DENY": 2
+  },
+  "cleanup": {
+    "governanceProcessStopped": true,
+    "containerRemoved": true,
+    "b1c1DeployContainersTouched": false
+  },
+  "productionAdmission": "NOT ADMITTED"
+}

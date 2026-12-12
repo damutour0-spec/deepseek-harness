@@ -1,0 +1,210 @@
+{
+  "generatedAt": "2026-12-11T03:54:52.868Z",
+  "commit": "f9b2881cc0f2dea0e18f442b79a3f928c9b2dd0a",
+  "branch": "damutour0-spec/r1-05-m1-gate",
+  "commitDate": "2026-12-11T11:39:45+08:00",
+  "headIsAfter46": true,
+  "headIsAfter42": true,
+  "sequence": [
+    {
+      "pr": 42,
+      "merge": "c367105",
+      "title": "m1-a-tenant-isolation",
+      "changed": {
+        "merge": "c367105",
+        "files": [
+          ".tasks/in-progress/GAPA-R1-01-R1-02/delivery.md",
+          "governance/src/asset-production.ts",
+          "governance/src/assets/catalog-service.ts",
+          "governance/src/assets/subresource-boundary.ts",
+          "governance/src/domain-studios.ts",
+          "governance/src/studio-helpers.ts",
+          "governance/src/v1.ts",
+          "governance/test/asset-v2-lifecycle.test.mjs",
+          "governance/test/asset-v2-permission.test.mjs",
+          "governance/test/asset-variant-s6.test.mjs",
+          "governance/test/asset-version-lifecycle.test.mjs",
+          "governance/test/m1-r1-tenant-subresource.test.mjs",
+          "governance/test/rs1-idempotency-route-lock.test.mjs",
+          "governance/test/sec-pdp-idempotency.test.mjs",
+          "governance/test/skill-manifest-pg.test.mjs"
+        ],
+        "touchesProtected": []
+      }
+    },
+    {
+      "pr": 46,
+      "merge": "355ba0c",
+      "title": "r1-03-action-pdp",
+      "changed": {
+        "merge": "355ba0c",
+        "files": [
+          ".tasks/in-progress/GAPA-R1-03/delivery.md",
+          ".tasks/review/EAAGP-001/architecture-design-package.md",
+          ".tasks/review/EAAGP-003/action-registry.json",
+          "governance/src/action-registry.data.ts",
+          "governance/src/asset-production.ts",
+          "governance/src/assets/catalog-service.ts",
+          "governance/src/assets/identity.ts",
+          "governance/src/assets/subresource-boundary.ts",
+          "governance/src/connector-studio.ts",
+          "governance/src/domain-studios.ts",
+          "governance/src/knowledge-studio.ts",
+          "governance/src/ontology-studio.ts",
+          "governance/src/schema-studio.ts",
+          "governance/src/skill-studio.ts",
+          "governance/src/studio-helpers.ts",
+          "governance/src/tool-studio.ts",
+          "governance/src/v1.ts",
+          "governance/test/m1-r1-tenant-subresource.test.mjs"
+        ],
+        "touchesProtected": []
+      }
+    },
+    {
+      "pr": 47,
+      "merge": "8c6eac4",
+      "title": "r1-04-sec-consumption",
+      "changed": {
+        "merge": "8c6eac4",
+        "files": [
+          ".tasks/in-progress/GAPA-R1-04/delivery.md",
+          "governance/db/migration-v66-sec-approval-consumption.sql",
+          "governance/db/migrations.mjs",
+          "governance/src/asset-lifecycle.ts",
+          "governance/src/sec-approvals.ts",
+          "governance/src/v1.ts",
+          "governance/test/sec-approval-asset-consumption.test.mjs"
+        ],
+        "touchesProtected": []
+      }
+    }
+  ],
+  "contracts": {
+    "asset-evaluation-closure.md": "sha256:c15172bd529435e5cfd8971404401e98397c9f7d5f6b557be51cd186265b1081",
+    "asset-lifecycle-events.md": "sha256:9c1cc32f1b9430ba587fd45047dcd4a5136b70a7cb547de37a5e6f4a9106881e",
+    "d1-3-agent-refusal-termination.md": "sha256:79b4d2fc32fdd849c4fda05bac295d3103cad45d57c75aa0f526ac066e35f5ad",
+    "dsh-tool-name-mapping.md": "sha256:14967d857fa135e6183bbec4bdaf6aeb65a035763df18b538a07d6b992d7faac",
+    "lease-generation.md": "sha256:72e1bafd5374fd6f8a4620938f20c8664064b0fd49940bd0817e8ad7d8781d8a",
+    "lease-renewal-api.md": "sha256:b7ecb7afd4edcc44317147b01a2351b4e09e9c8c9b369a82f723fa19988c9153",
+    "lease-vs-authz.md": "sha256:c92a48cb290716dbb4a39375d0d0ddf6794fb07e1acb9969a9955f81ac348c34",
+    "ontology-schema-v1.json": "sha256:ec2d885cff18e179147ea2c979d3a51afc461c880261021db1294a23f584faa2",
+    "phase2-erp-mcp-adapter.md": "sha256:be26c39552826af834be8d5a9e5d692b62933851ea88ab4c9e2c1f62d702479c",
+    "phase2-ontology-artifact-delivery.md": "sha256:31ee49af4955665e41e04229ec09cc9caf375a018690c481642479be0abbc5f2",
+    "phase2-ontology-contract.md": "sha256:0cc2d7c8bbc15b6fbe30e4678276002351095eff638188ebc2b7d12ec58e9691",
+    "phase2-p1-asset-unified-contract.md": "sha256:6249d477605e8a3f464d8567bd007e4ae954e8cfcc3ef4aa34c4550ea7dccf26",
+    "phase2-p1-context-implementation-notes.md": "sha256:39581866c2614ed29a78688e042e55f74c921e7a80b2e4ba9302bb28917ccbb9",
+    "phase2-p1-contract-errata-2026-11-25.md": "sha256:2816fc15c44a8eaffa84417d3b561cf2a21bd2377108df99ffbd7d6f04086032",
+    "phase2-p1-grant-knowledge-wiring.md": "sha256:e5aeef32277f28890f69249ce0a07a21434d1a1285e9b3648f96e62824910d87",
+    "phase2-p1-knowledge-contract-errata-d14-adopt.md": "sha256:b1a3f2959549fc8629c0daa36ce25f8f64b4cc6ea618f48944436826de06704e",
+    "phase2-p1-knowledge-implementation-notes.md": "sha256:a7cd15fc6a8987d5bff5e267f300d959244bdeea64a3127552557d43b7bccb7a",
+    "phase2-p1-knowledge-model.md": "sha256:5acb6b73bb53b1736e5a7ababee99c627fb43312dd2ed43921b0ac39b94db4cf",
+    "phase2-p1-legacy-approval-api.md": "sha256:d689805f976e8f57aacd67f749e1ae9b463b432456e1a23f58c218ae16a80154",
+    "phase2-p1-manifest-knowledge-context-implementation-notes.md": "sha256:5f7a747b7cefb91469b5249800662ddfd271958d8ea32988ec90b0ce16126d14",
+    "phase2-p1-manifest-knowledge-context.md": "sha256:e17aef232e379ba1f590fea911961ad704f8bdae3c82b22bbd2109a92df97816",
+    "phase2-p1-mkt-application-subscription-impl-notes.md": "sha256:47910fb2e5c26824fd22a8c0763c265501f51ea57565d8e99f9f8a97f91b35f3",
+    "phase2-p1-mkt-sec-run.md": "sha256:6996ff0c851b4c212420f7a42305de505ae639f8b4129e38c9861de4e3693550",
+    "phase2-p1-p1-10-production-wiring.md": "sha256:7dd9d995bf0742ebfd08fc98dfa44b2d0be54b5babc990e544e0e72f7edcb961",
+    "phase2-p1-runtime-identity-audit.md": "sha256:897d4a2991db1e00b803240e23216d1614312acffd7ada7dae6ce24453169c25",
+    "phase2-p1-scenario-a-production-order-risk.md": "sha256:3fb0c08a48772dd0f0b1c073b72a884041fa71f88fd01481a36d3f95743dc4cd",
+    "phase2-p1-scenario-b-qms-quality-records.md": "sha256:222ab2590b5fd22e428a695ad6697ce45450772c262755f9614ba8177da577c6",
+    "phase2-p1-tool-implementation-notes.md": "sha256:5d3f33991c1a4e6f20f1c25babebe81780bba10131f32bd9c68303401fba3510",
+    "phase2-p1-tool-model.md": "sha256:5ffa93d569bfb27a4011f5d08398029dfd6c0547f5e2cc498fbf904ff7ba0cac",
+    "session-artifact-content.md": "sha256:012eb2ad1de53afacd3bb719b199e07f50016262404819f2c9172582274ae3cd",
+    "session-observability.md": "sha256:a40b58776dcd67e92ca48dfc70fe2e489518a96876b5ab8b73a4b9e37828a46f"
+  },
+  "pdp": {
+    "policyDigest": "sha256:14be6d2d3ab58c2eb803b30ec79707d3193213a57873894d0a7c2c85832b990b",
+    "policyVersion": "pol_14be6d2d3ab58c2e",
+    "dbPolicyRows": 851
+  },
+  "identity": {
+    "tenant-a": [
+      {
+        "user_id": "u.admin.a",
+        "role": "admin"
+      },
+      {
+        "user_id": "u.approver.a1",
+        "role": "mkt-grant-approver"
+      },
+      {
+        "user_id": "u.approver.a2",
+        "role": "mkt-grant-approver"
+      },
+      {
+        "user_id": "u.denied.a",
+        "role": "denied-role"
+      },
+      {
+        "user_id": "u.edit.a",
+        "role": "operator"
+      },
+      {
+        "user_id": "u.maintain.a",
+        "role": "operator"
+      },
+      {
+        "user_id": "u.outsider.a",
+        "role": "operator"
+      },
+      {
+        "user_id": "u.owner.a",
+        "role": "operator"
+      },
+      {
+        "user_id": "u.view.a",
+        "role": "operator"
+      }
+    ],
+    "tenant-b": [
+      {
+        "user_id": "u.edit.b",
+        "role": "operator"
+      },
+      {
+        "user_id": "u.maintain.b",
+        "role": "operator"
+      },
+      {
+        "user_id": "u.owner.b",
+        "role": "operator"
+      },
+      {
+        "user_id": "u.view.b",
+        "role": "operator"
+      }
+    ]
+  },
+  "counts": {
+    "tenants": 3,
+    "users": 13,
+    "policy": 851,
+    "authorization_decisions": 152,
+    "approvals": 11,
+    "approval_decisions": 20,
+    "asset_version": 8,
+    "asset_lifecycle_event": 17,
+    "outbox_events": 35,
+    "package_release": 0,
+    "market_grant": 0,
+    "runtime_assignments": 0,
+    "task_run": 0
+  },
+  "disclosures": {
+    "registeredReleaseManifestOrLifecycleActions": false,
+    "packageReleaseApproveConsumesSecApproval": false,
+    "seedRequiresApprovalFalseTypes": [
+      "ontology",
+      "tool",
+      "knowledge",
+      "skill",
+      "context",
+      "mcp-server"
+    ],
+    "item41": {
+      "legacyConnectorNoDraftIdHasNoAuthz": "governance/src/connector-studio.ts POST /api/v1/connectors without draftId: no loadDraft/authorize, tenantId from body (default \"default\")",
+      "modelingSessionsHaveNoAuthorization": "governance/src/domain-studios.ts /api/v1/modeling/sessions* routes wrap handlers without authorizeSubresource; materialize creates asset_definition/asset_drafts"
+    }
+  }
+}

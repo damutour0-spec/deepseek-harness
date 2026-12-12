@@ -6,6 +6,9 @@
  * 未注册或已废弃的 Action 在求值之前失败关闭，不造成本地 guard Decision。
  * ShareGrant 的读动作不派生写；跨租户写默认拒绝。不可见对象与不存在使用同一 404 正文。
  *
+ * 求值 scope：成员集合包含对象租户时用对象租户，否则用调用方已选租户。
+ * 落库 `tenant_id` 始终是对象租户。空 `tenantIds` 的平台 admin 仍按已选租户（空）求值。
+ *
  * 历史兼容（owner 已决策，语义收紧另开卡）：平台 admin 且 `tenantIds: []` 仍租户无关。
  * `buildPrincipal` 会清空这类主体的角色；本路径只把 `admin` 补回后再求值，不改全局 PDP。
  * 非 admin 的空租户与跨租户隔离保持拒绝。
@@ -43,7 +46,6 @@ export interface SubresourceAuthzInput {
    * 与 ReleaseManifest 的求值口径对齐；否则仍用调用方已选租户。
    * 默认关闭，避免在本卡把 S1 的求值口径扩散到其他子资源路由。
    */
-  evaluateInObjectTenant?: boolean;
   /** 调用方显式给出的租户选择器；只用于“该主体是否是所选租户成员”，不替代对象租户。 */
   requestedTenant?: unknown;
   /** 写入/生命周期动作要求 human 主体；在 PDP 求值前失败关闭。 */
@@ -200,17 +202,17 @@ export async function authorizeSubresource(db: Db, req: any, input: SubresourceA
   });
   let decision: AuthzDecision;
   try {
-    // GAPA 后续（S1 按需内联）：调用方是对象租户成员时按对象租户求值，避免用调用方默认租户的
-    // 策略结论去判断另一个租户的对象；非成员仍用调用方已选租户（随后投影为 404）。
-    const evaluationTenantId = input.evaluateInObjectTenant && principal.tenantIds.includes(input.objectTenantId)
+    // 与 authorizeReleaseManifest 相同：成员包含对象租户才按对象租户求值。
+    // 非成员（含 tenantIds:[] 的平台 admin）继续用调用方已选租户，不扩大例外。
+    const selectedTenantId = principal.tenantIds.includes(input.objectTenantId)
       ? input.objectTenantId
       : principal.selectedTenantId;
     const evaluated = await evaluateDecision(db, principal, {
       action,
       resource: input.pdpResource,
       requestHash,
-      selectedTenantId: evaluationTenantId,
-      scope: evaluationTenantId,
+      selectedTenantId,
+      scope: selectedTenantId,
     });
     decision = evaluated.decision;
   } catch {
