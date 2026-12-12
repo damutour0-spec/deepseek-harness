@@ -112,7 +112,7 @@ test('P0-2 Registry：首批四类型 + P1 追加类型可查询，列表不含�
   const list = await call('GET', '/api/v1/asset-types');
   assert.equal(list.status, 200, JSON.stringify(list.body));
   // P0-2 四类型 + P1-2 v58 追加的 context / mcp-server（只追加、不覆盖 P0 行）。
-  assert.deepEqual(list.body.items.map((item) => item.code), ['context', 'knowledge', 'mcp-server', 'ontology', 'skill', 'tool']);
+  assert.deepEqual(list.body.items.map((item) => item.code), ['context', 'knowledge', 'mcp-server', 'ontology', 'schema', 'skill', 'tool']);
   assert.ok(list.body.items.every((item) => item.schemaVersions.length >= 1));
   assert.ok(list.body.items.every((item) => item.jsonSchema === undefined));
   assert.deepEqual(list.body.items.find((item) => item.code === 'ontology').deliveryChannels, ['ARTIFACT']);
@@ -121,7 +121,7 @@ test('P0-2 Registry：首批四类型 + P1 追加类型可查询，列表不含�
   assert.equal(list.body.items.find((item) => item.code === 'knowledge').manifestType, 'KNOWLEDGE');
 
   const active = await call('GET', '/api/v1/asset-types?status=active');
-  assert.equal(active.body.items.length, 6);
+  assert.equal(active.body.items.length, 7);
   const invalid = await call('GET', '/api/v1/asset-types?status=retired');
   assert.equal(invalid.status, 400);
   assert.equal(invalid.body.error.code, 'ASSET_TYPE_INVALID');

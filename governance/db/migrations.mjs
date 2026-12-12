@@ -195,4 +195,9 @@ export const migrations = [
   // 依据 .tasks/in-progress/AC-M2-PLAN/m2-task-plan-20261212.md §4.1 GAPA-R2-01；
   // 设计/回滚见 docs/assets/legacy-asset-version-map.md。
   'migration-v70-legacy-asset-version-map.sql',
+  // ACX-A-TYPE-SCHEMA.SEED：补上 asset_type.code=schema 类型注册行与 eaagp.schema/v1 骨架 schema
+  // （expand-only）。Schema 的类型化配置 dialect=json-schema / dialectVersion=2020-12 以类型 schema
+  // 的 x-schema-dialect / x-schema-dialect-version 声明，不改变 schema_details 写路径；manifest_type
+  // 保持 NULL（Schema 不是 SessionManifest 条目）。依据 m2-task-plan-20261212.md §4.1。
+  'migration-v71-acx-a-type-schema-seed.sql',
 ];
