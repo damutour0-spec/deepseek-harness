@@ -189,4 +189,10 @@ export const migrations = [
   'migration-v68-modeling-session-tenant.sql',
   // PackageRelease 专用 SEC kind：只扩展 approval_type / subject_type CHECK。
   'migration-v69-package-release-approval-kind.sql',
+  // GAPA-R2-01：旧单表 asset(id, version) → 权威 asset_definition / asset_version 对照表（expand-only）。
+  // 新增 append-only 表 legacy_asset_version_map + 最新 revision 视图；只追加对照行，不改写旧 asset 与
+  // asset_version 冻结内容/digest。未映射、目标缺失、Digest 漂移在读取侧失败关闭。
+  // 依据 .tasks/in-progress/AC-M2-PLAN/m2-task-plan-20261212.md §4.1 GAPA-R2-01；
+  // 设计/回滚见 docs/assets/legacy-asset-version-map.md。
+  'migration-v70-legacy-asset-version-map.sql',
 ];
