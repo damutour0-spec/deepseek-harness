@@ -29,10 +29,11 @@ export function createKey() {
 function signManifestBody(body, key) {
   const { contentDigest: _contentDigest, signature: _signature, ...rest } = body;
   const contentDigest = bodyDigest(rest);
+  const schemaVersion = rest.schemaVersion || SESSION_MANIFEST_SCHEMA_VERSION;
   return {
     ...rest,
     contentDigest,
-    signature: signEnvelope('session-manifest', SESSION_MANIFEST_SCHEMA_VERSION, contentDigest, key),
+    signature: signEnvelope('session-manifest', schemaVersion, contentDigest, key),
   };
 }
 

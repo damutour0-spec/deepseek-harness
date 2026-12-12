@@ -8,9 +8,14 @@ import { canonicalJson, digestContent } from '../compiler.js';
 import { keyIdForPublicKey } from '../release-signing.js';
 
 export const RELEASE_MANIFEST_SCHEMA_VERSION = 'eaagp.release-manifest/v1';
+export const RELEASE_MANIFEST_SCHEMA_VERSION_V2 = 'eaagp.release-manifest/v2';
 export const SESSION_MANIFEST_SCHEMA_VERSION = 'eaagp.session-manifest/v1';
+export const SESSION_MANIFEST_SCHEMA_VERSION_V2 = 'eaagp.session-manifest/v2';
 export const SESSION_LEASE_SCHEMA_VERSION = 'eaagp.session-lease/v1';
 export const READY_EVIDENCE_SCHEMA_VERSION = 'eaagp.ready-evidence/v1';
+
+/** Date.toISOString() 的原文字节。v2 签名覆盖这串字符，不覆盖解析后的时刻。 */
+const SIGNED_AT_CANONICAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export type ManifestPurpose =
   | 'release-manifest'
@@ -63,9 +68,35 @@ export function bodyDigest(body: Record<string, any>): string {
   return digestContent(rest);
 }
 
-/** 契约 §2.2：域分隔签名输入，防跨用途/跨版本重放。 */
+/** 契约 §2.2：域分隔签名输入，防跨用途/跨版本重放。v1 字节止于 digest。 */
 export function signatureInput(schemaVersion: string, purpose: ManifestPurpose, digest: string): string {
   return `EAAGP/${schemaVersion}/${purpose}\n${digest}`;
+}
+
+export function signedAtBoundSchema(schemaVersion: string): boolean {
+  return schemaVersion === RELEASE_MANIFEST_SCHEMA_VERSION_V2
+    || schemaVersion === SESSION_MANIFEST_SCHEMA_VERSION_V2;
+}
+
+export function isSupportedReleaseManifestSchema(schemaVersion: unknown): schemaVersion is string {
+  return schemaVersion === RELEASE_MANIFEST_SCHEMA_VERSION || schemaVersion === RELEASE_MANIFEST_SCHEMA_VERSION_V2;
+}
+
+export function isSupportedSessionManifestSchema(schemaVersion: unknown): schemaVersion is string {
+  return schemaVersion === SESSION_MANIFEST_SCHEMA_VERSION || schemaVersion === SESSION_MANIFEST_SCHEMA_VERSION_V2;
+}
+
+/**
+ * v1（以及 lease / ready-evidence）维持 `EAAGP/<schema>/<purpose>\n<digest>`。
+ * v2 在下一行追加 canonical `signedAt`。v2 不得回退到不含时间的输入。
+ */
+export function signatureMaterial(schemaVersion: string, purpose: string, digest: string, signedAt?: string): string {
+  const base = signatureInput(schemaVersion, purpose as ManifestPurpose, digest);
+  if (!signedAtBoundSchema(schemaVersion)) return base;
+  if (typeof signedAt !== 'string' || !SIGNED_AT_CANONICAL.test(signedAt)) {
+    fail(422, 'SIG_SIGNED_AT_INVALID', 'v2 signature input requires signedAt as UTC ISO-8601 with milliseconds');
+  }
+  return `${base}\n${signedAt}`;
 }
 
 export function assertDigest(value: unknown): string {
@@ -172,7 +203,7 @@ export function signDetached(
   config: SigningConfig,
   signedAt: string = new Date().toISOString(),
 ): SignatureEnvelope {
-  const value = edSign(null, Buffer.from(signatureInput(schemaVersion, purpose, digest), 'utf8'), config.privateKey).toString('base64url');
+  const value = edSign(null, Buffer.from(signatureMaterial(schemaVersion, purpose, digest, signedAt), 'utf8'), config.privateKey).toString('base64url');
   return { alg: 'ed25519', keyId: config.keyId, purpose, signedAt, value };
 }
 
@@ -187,11 +218,12 @@ export function verifyDetached(
   if (envelope.purpose !== purpose) fail(422, 'SIG_PURPOSE_MISMATCH', `signature purpose ${String(envelope.purpose)} != ${purpose}`);
   const trusted = trustedKeys.find((key) => key.keyId === envelope.keyId);
   if (!trusted) fail(401, 'SIG_KEY_UNTRUSTED', `signing key is not trusted for purpose ${purpose}: ${String(envelope.keyId)}`);
+  const material = signatureMaterial(schemaVersion, purpose, digest, envelope.signedAt);
   let valid = false;
   try {
     valid = edVerify(
       null,
-      Buffer.from(signatureInput(schemaVersion, purpose, digest), 'utf8'),
+      Buffer.from(material, 'utf8'),
       createPublicKey(trusted.publicKey),
       Buffer.from(envelope.value, 'base64url'),
     );
