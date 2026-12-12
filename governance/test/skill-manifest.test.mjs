@@ -38,7 +38,7 @@ test('skill bundle digest is canonical: key order and array position decide, not
   assert.notEqual(edited.contentDigest, first.contentDigest);
 });
 
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto';
 function require$sha256(text) { return createHash('sha256').update(text, 'utf8').digest('hex'); }
 
 test('skill bundle files are content-addressed with per-file digests and stable filesDigest', () => {
@@ -450,6 +450,40 @@ test('verifyReleaseManifest fails closed on missing signature or untrusted key (
   const unsigned = { ...envelope.manifest, signature: null };
   assert.throws(() => verifyReleaseManifest(unsigned, []), (error) => error.status === 422 && error.code === 'MF_SIGNATURE_MISSING');
   assert.throws(() => verifyReleaseManifest(envelope.manifest, [{ keyId: 'key.unknown', publicKey: 'unused' }]), (error) => error.status === 401 && error.code === 'MF_KEY_UNTRUSTED');
+});
+
+test('verifyReleaseManifest rejects a body signingKeyId that differs from signature.keyId (R4-01)', async () => {
+  const db = readyRelease();
+  const envelope = await issueReleaseManifest(db, { releaseId: 'rel.1', createdBy: 'svc.test' });
+  const { keyIdForPublicKey, loadReleaseSigningConfig } = await import('../src/release-signing.ts');
+  const config = loadReleaseSigningConfig(process.env);
+  assert.equal(envelope.manifest.signingKeyId, config.keyId);
+  assert.equal(envelope.manifest.signature.keyId, config.keyId);
+  assert.deepEqual(
+    verifyReleaseManifest(envelope.manifest, [{ keyId: config.keyId, publicKey: config.publicKey }]),
+    { digestBound: true, signatureValid: true },
+  );
+
+  const other = generateKeyPairSync('ed25519');
+  const otherPublicKey = other.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const otherKeyId = keyIdForPublicKey(otherPublicKey);
+  const value = edSign(
+    null,
+    Buffer.from(manifestSignatureInput(envelope.manifest.schemaVersion, 'release-manifest', envelope.manifest.contentDigest), 'utf8'),
+    other.privateKey,
+  ).toString('base64url');
+  const mismatched = {
+    ...envelope.manifest,
+    signature: { ...envelope.manifest.signature, keyId: otherKeyId, value },
+  };
+  const trusted = [
+    { keyId: config.keyId, publicKey: config.publicKey },
+    { keyId: otherKeyId, publicKey: otherPublicKey },
+  ];
+  assert.throws(
+    () => verifyReleaseManifest(mismatched, trusted),
+    (error) => error.status === 422 && error.code === 'MF_SIGNING_KEY_MISMATCH',
+  );
 });
 
 test('manifest issuance is fail-closed on unpublished release or unbound evaluation (INV-06)', async () => {
