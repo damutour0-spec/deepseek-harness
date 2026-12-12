@@ -613,6 +613,13 @@ export function createLeaseRenewalManager(options = {}) {
    * 签名内的 lease 窗口/sequence 是签发时快照，续租后由服务端推进，故只跳过这两项窗口校验。
    */
   function verifySignedLeaseBinding(payload, sessionId) {
+    // R4-01 QA ②：没有 SESSION_RESOURCE_ID 时 audience 校验会被跳过，等于放弃
+    // “这份 Manifest 是给本资源的”这一签名绑定。Lease 发现必须 fail-closed。
+    if (typeof resourceId !== 'string' || !resourceId.trim()) {
+      const error = new Error('SESSION_RESOURCE_ID is required: cannot verify E-02 manifest audience for lease discovery');
+      error.code = 'SM_RESOURCE_ID_UNCONFIGURED';
+      throw error;
+    }
     const manifest = payload?.manifest;
     if (!manifest || typeof manifest !== 'object') {
       const error = new Error('E-02 response has no signed SessionManifest; refusing to track the unsigned lease copy');
@@ -622,7 +629,7 @@ export function createLeaseRenewalManager(options = {}) {
     assertSessionManifest(manifest, {
       trustedKeys: sessionTrustedKeys(),
       now: new Date(now()),
-      expectedResourceId: resourceId ?? undefined,
+      expectedResourceId: resourceId,
       expectedTenantId: tenantId ?? undefined,
       enforceLeaseWindow: false,
       enforceNonce: false,
@@ -644,8 +651,16 @@ export function createLeaseRenewalManager(options = {}) {
       error.code = 'LEASE_MANIFEST_MISMATCH';
       throw error;
     }
-    if (outerLease.nonce !== undefined && outerLease.nonce !== signedLease.nonce) {
-      const error = new Error('E-02 outer lease nonce does not match the signed SessionManifest lease');
+    // R4-01 QA ①：nonce 必须强制一致。外层缺 nonce 时不能拿外层 sequence/expires
+    // 去登记“活 Lease”，否则等于接受一份无法绑定到签名 Manifest 的状态。
+    const signedNonce = typeof signedLease.nonce === 'string' && signedLease.nonce ? signedLease.nonce : null;
+    if (!signedNonce) {
+      const error = new Error('signed SessionManifest lease has no nonce; cannot bind the outer lease copy');
+      error.code = 'LEASE_MANIFEST_MISMATCH';
+      throw error;
+    }
+    if (outerLease.nonce !== signedNonce) {
+      const error = new Error('E-02 outer lease nonce is missing or does not match the signed SessionManifest lease');
       error.code = 'LEASE_MANIFEST_MISMATCH';
       throw error;
     }
@@ -1698,6 +1713,9 @@ let leaseRenewalLoopTimer = null;
 let ritRefreshTimer = null;
 function startAuxRuntimeLoops() {
   if (!attestationLoopTimer) attestationLoopTimer = setInterval(() => { renewAttestation().catch(() => {}); }, ATTEST_RENEW_MS);
+  // R4-01 QA ④：Lease 续租服务的是“已经 RUNNING 的任务”，不随 SESSION_PROTOCOL_ENABLED 关闭——
+  // 关闭会话装载不应让已运行任务的 Lease 过期。前提是 SESSION_RESOURCE_ID 与会话信任库已配置；
+  // 缺失时每条发现由 verifySignedLeaseBinding() fail-closed（不登记、不续租），不会退化成信任外层副本。
   if (!leaseRenewalLoopTimer) leaseRenewalLoopTimer = setInterval(() => { leaseRenewal.pulse().catch(() => {}); }, LEASE_RENEW_CHECK_MS);
   // P1-19：RIT 周期续期（仅到期前窗口内发请求；失败按 provider 退避，不影响主循环）。
   if (!ritRefreshTimer && RIT_CONFIG.enabled) {

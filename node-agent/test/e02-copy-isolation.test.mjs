@@ -108,6 +108,10 @@ test('E-02 外层副本与签名 Manifest 一致：行为不变', async () => {
   const result = await createProtocol(transport).runSession(SESSION_ID);
   assert.equal(result.ok, true, JSON.stringify(result.preflight?.steps ?? result));
   assert.equal(result.phase, 'submitted');
+  // 外层 resource 只补充指纹等运行态；Ready 证据的资源绑定仍取签名 Manifest。
+  const posted = JSON.parse(transport.calls[1].init.body);
+  assert.equal(posted.resource.resourceId, fixture.manifest.resource.resourceId);
+  assert.equal(posted.resource.attestationDigest, fixture.manifest.resource.attestationDigest);
 });
 
 test('E-02 外层 lease 被篡改：装载前 fail-closed，不发送 Ready', async () => {
@@ -160,6 +164,26 @@ test('E-02 外层运行态字段不能放宽本地预检：status/manifestStatus
     assert.equal(result.ok, false, field);
     assert.equal(result.phase, 'preflight', field);
     assert.equal(result.errorCode, errorCode, field);
+    assert.equal(transport.calls.length, 1, `${field}: must not submit Ready`);
+  }
+});
+
+test('E-02 外层 resource 只能阻止不能放行', async () => {
+  const cases = [
+    ['status', { status: 'SUSPENDED' }],
+    ['resourceId', { resourceId: 'dshres.attacker' }],
+    ['tenantId', { tenantId: 'tenant-b' }],
+    ['attestationDigest', { attestationDigest: D('0') }],
+    ['attestationExpiresAt', { attestationExpiresAt: '2020-01-01T00:00:00.000Z' }],
+  ];
+  for (const [field, patch] of cases) {
+    const transport = createTransport({
+      session: consistentSession({ resource: { ...fixture.resource, ...patch } }),
+    });
+    const result = await createProtocol(transport).runSession(SESSION_ID);
+    assert.equal(result.ok, false, field);
+    assert.equal(result.phase, 'preflight', field);
+    assert.equal(result.errorCode, 'READY_RESOURCE_NOT_ELIGIBLE', field);
     assert.equal(transport.calls.length, 1, `${field}: must not submit Ready`);
   }
 });

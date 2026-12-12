@@ -324,6 +324,90 @@ test('E-02 外层 lease 与签名 Manifest 不一致：不登记、不续租（f
   assert.ok(warnings.some((line) => /does not match the signed SessionManifest lease/.test(line)));
 });
 
+test('E-02 外层 lease 缺 nonce：拒绝登记外层 sequence/expires（nonce 强制一致）', async () => {
+  const warnings = [];
+  const requested = [];
+  const manifest = signedLeaseManifest();
+  const request = async (url, init = {}) => {
+    requested.push({ url: String(url), method: init.method });
+    if (String(url).includes('/task-runs')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ items: [{ id: 'run.node.1', status: 'RUNNING', session_id: 'ses.node.1' }] }),
+      };
+    }
+    if (String(url).includes('/manifest')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          manifest,
+          session: {
+            sessionId: 'ses.node.1',
+            // 缺 nonce：sequence/expires 再“像活 Lease”也不能登记。
+            lease: {
+              leaseId: 'lease.node.1', sequence: 4, leaseGeneration: 7, status: 'ACTIVE',
+              issuedAt: iso(BASE - 240_000), expiresAt: iso(BASE + 60_000), renewAfter: iso(BASE - 60_000),
+            },
+          },
+        }),
+      };
+    }
+    throw new Error(`unexpected renewal request ${url}`);
+  };
+  const manager = createLeaseRenewalManager({
+    request, control: 'http://control/api/v1', instanceId: 'dsh.node.1', now: () => BASE,
+    logger: { ...quietLogger, warn: (line) => warnings.push(String(line)) },
+    ...verifiedBinding(),
+  });
+  const result = await manager.pulse();
+  assert.deepEqual(result, { checked: 0, renewed: 0 });
+  assert.equal(manager.leases.size, 0);
+  assert.equal(requested.some((item) => item.method === 'POST'), false);
+  assert.ok(warnings.some((line) => /nonce is missing or does not match/.test(line)));
+});
+
+test('未配置 SESSION_RESOURCE_ID：Lease 发现 fail-closed，不跳过 audience', async () => {
+  const warnings = [];
+  const requested = [];
+  const manifest = signedLeaseManifest();
+  const request = async (url, init = {}) => {
+    requested.push({ url: String(url), method: init.method });
+    if (String(url).includes('/task-runs')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ items: [{ id: 'run.node.1', status: 'RUNNING', session_id: 'ses.node.1' }] }),
+      };
+    }
+    if (String(url).includes('/manifest')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          manifest,
+          session: {
+            sessionId: 'ses.node.1',
+            lease: {
+              leaseId: 'lease.node.1', nonce: manifest.lease.nonce, sequence: 1, leaseGeneration: 7, status: 'ACTIVE',
+              issuedAt: iso(BASE - 240_000), expiresAt: iso(BASE + 60_000), renewAfter: iso(BASE - 60_000),
+            },
+          },
+        }),
+      };
+    }
+    throw new Error(`unexpected renewal request ${url}`);
+  };
+  const manager = createLeaseRenewalManager({
+    request, control: 'http://control/api/v1', instanceId: 'dsh.node.1', now: () => BASE,
+    logger: { ...quietLogger, warn: (line) => warnings.push(String(line)) },
+    ...verifiedBinding(),
+    resourceId: null,
+  });
+  const result = await manager.pulse();
+  assert.deepEqual(result, { checked: 0, renewed: 0 });
+  assert.equal(manager.leases.size, 0);
+  assert.equal(requested.some((item) => item.method === 'POST'), false);
+  assert.ok(warnings.some((line) => /SESSION_RESOURCE_ID is required/.test(line)));
+});
+
 test('E-02 响应没有签名 Manifest：拒绝登记外层 lease（不再静默信任传输外层）', async () => {
   const warnings = [];
   const requested = [];
