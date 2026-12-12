@@ -119,8 +119,15 @@ export type FreezeProtectedColumns = {
   lifecycleState?: string | null;
 };
 
-function resolveProtectedColumns(schema: unknown, explicit?: FreezeProtectedColumns): FreezeProtectedColumns {
-  const detected = protectedColumnsForToolSchema(schema);
+/** Tool / MCP Server 才按内容 schemaVersion 填受保护列。Schema、Knowledge、Context 等不得因正文里的 schemaVersion 被写成 tool。 */
+function isToolCanonicalAsset(asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined): boolean {
+  const canonical = typeof asset?.canonical_kind === 'string' ? asset.canonical_kind.trim().toLowerCase() : '';
+  const kind = typeof asset?.kind === 'string' ? asset.kind.trim().toLowerCase() : '';
+  return canonical === 'tool' || kind === 'tool';
+}
+
+function resolveProtectedColumns(asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined, schema: unknown, explicit?: FreezeProtectedColumns): FreezeProtectedColumns {
+  const detected = isToolCanonicalAsset(asset) ? protectedColumnsForToolSchema(schema) : null;
   if (!detected && !explicit) return {};
   return { ...(detected ?? {}), ...(explicit ?? {}) };
 }
@@ -157,7 +164,7 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
     throw { status: 409, code: 'ASSET_VERSION_ALREADY_EXISTS', message: `asset version ${versionId} is already frozen` };
   }
   const digest = digestContent({ schema: input.content.schema ?? null, deps: dependencies, acl: input.content.acl ?? {}, source: input.content.source ?? {} });
-  const protectedColumns = resolveProtectedColumns(input.content.schema, input.protectedColumns);
+  const protectedColumns = resolveProtectedColumns(asset, input.content.schema, input.protectedColumns);
   const contentDigest = protectedColumns.contentDigest ?? digest;
   let inserted;
   try {

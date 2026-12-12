@@ -15,6 +15,7 @@ import { freezeAssetVersion } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
 import { digestContent } from '../src/compiler.ts';
 import { registerContextStudio } from '../src/context-studio.ts';
+import { registerSchemaGovernanceRoutes } from '../src/schemas/routes.ts';
 import { registerV1 } from '../src/v1.ts';
 import {
   QMS_TOOL_ID,
@@ -216,6 +217,7 @@ describe('隔离库：三条冻结路径的受保护列与回滚', () => {
     registerV1(app, pool);
     registerAssetIdentityRoutes(app, pool);
     registerContextStudio(app, pool);
+    registerSchemaGovernanceRoutes(app, pool);
     await app.ready();
   });
 
@@ -348,6 +350,36 @@ describe('隔离库：三条冻结路径的受保护列与回滚', () => {
     assert.notEqual(frozen.status, 200, JSON.stringify(frozen.body));
     assert.equal((await client.query("SELECT count(*)::int AS n FROM asset_version WHERE asset_id='knowledge.r2rollback'")).rows[0].n, 0);
     assert.equal((await client.query("SELECT count(*)::int AS n FROM asset_artifact WHERE asset_version_id='knowledge.r2rollback@1.0.0'")).rows[0].n, 0);
+  });
+
+  test('Schema 内容带 eaagp.tool/v2 时不得写成 tool，也不覆盖 asset_definition.asset_type_code', async () => {
+    const schemaId = 'schema.r2notool';
+    const schema = { schemaVersion: 'eaagp.tool/v2', name: 'probe', type: 'object' };
+    const created = await callKnowledgeJson(app, 'POST', '/api/v1/schemas', {
+      id: schemaId,
+      name: 'Not a tool',
+      version: '1.0.0',
+      tenantId: TENANT,
+      schema,
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const versionId = `${schemaId}@1.0.0`;
+    const row = await assertProtectedMatchesInsert(versionId);
+    assert.equal(row.asset_type_code, null);
+    assert.equal(row.type_schema_version, null);
+    assert.equal(row.lifecycle_state, null);
+    assert.equal(row.compiled_digest, null);
+    assert.equal(row.content_digest, digestContent({
+      schema, deps: [], acl: {}, source: { dialect: 'json-schema', dialectVersion: '2020-12', governance: 'S4' },
+    }));
+    assert.notEqual(row.content_digest, digestContent(schema));
+    const definition = (await client.query(
+      'SELECT kind, canonical_kind, asset_type_code FROM asset_definition WHERE id=$1',
+      [schemaId],
+    )).rows[0];
+    assert.equal(definition.kind, 'Schema');
+    assert.equal(definition.canonical_kind, 'schema');
+    assert.equal(definition.asset_type_code, null);
   });
 
   test('Tool 冻结事务回滚不留版本行', async () => {
