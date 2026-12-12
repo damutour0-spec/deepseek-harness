@@ -43,6 +43,28 @@
   `modeling_sessions.tenant_id` 作为对象租户。
 - `materialize` 创建的 `asset_definition` 使用会话租户（`asset_drafts` 通过 `asset_id` 归属同一资产）。
 
+### 4.1 全局唯一的 connector.name 与跨租户 upsert
+
+`connector.name` 在 `governance/db/schema.sql` 是全局 `UNIQUE`，而 `POST /api/v1/connectors`
+（无 `draftId`）以 `ON CONFLICT (name) DO UPDATE` 做注册/演示 upsert。修复后的顺序与规则：
+
+1. 先由 Principal 解析租户并通过 `ast.connector.manage`（write）授权；未通过写门的调用方
+   不会在授权前收到 409 名称占用响应（不泄露名称状态）。
+2. 再按 `name` 读取现有行的 `tenant_id` / `draft_id`：
+   - 已绑定 Studio 草稿 → `409 CONNECTOR_NAME_BOUND`，不接管、不返回该行；
+   - 属于其他租户 → `409 CONNECTOR_NAME_TENANT_CONFLICT`，不覆盖、不返回该行（含 `secret_ref`）。
+3. upsert 的 `ON CONFLICT ... DO UPDATE` 增加 `WHERE connector.draft_id IS NULL AND
+   connector.tenant_id = EXCLUDED.tenant_id`，并发窗口下也不会 UPDATE 其他租户的行；
+   返回空行时同样 fail-closed 409，绝不 `RETURNING` 对方行。
+4. 同租户同名 upsert 保持原更新语义（仅更新 type/endpoint/database_config/description）。
+
+带 `draftId` 的 Studio 路径同样增加租户校验：同名行属于其他租户时 409 `CONNECTOR_NAME_CONFLICT`，
+不允许借同名草稿接管对方的连接配置。
+
+`test-connection` 与 `health-check` 会写 `connector_health_snapshots` 并更新 `connector.status`，
+因此改为走写门（legacy 为 `ast.connector.manage` write，草稿绑定为 `ast.draft.update` EDIT），
+VIEW-only 主体得到 403 且不产生健康快照/状态副作用。
+
 ## 5. 数据库
 
 新增 `governance/db/migration-v68-modeling-session-tenant.sql`（expand-only）：
@@ -60,8 +82,9 @@ CREATE INDEX IF NOT EXISTS idx_modeling_sessions_tenant ON modeling_sessions(ten
 | --- | --- | --- | --- | --- |
 | `GET /api/v1/connectors` | 必需 | Principal 成员集合过滤 | `ast.connector.manage` (read) | 401/403/503 |
 | `GET /api/v1/connectors/:id` | 必需 | connector.tenant_id | 同上 | 跨租户/不存在 404 |
-| `POST /api/v1/connectors`（无 `draftId`） | 必需 | Principal（body 仅选择器） | `ast.connector.manage` (write) | 401/403/503 |
+| `POST /api/v1/connectors`（无 `draftId`） | 必需 | Principal（body 仅选择器） | `ast.connector.manage` (write) | 401/403/503；跨租户同名 409，不覆盖/不返回对方行 |
 | `PUT/DELETE /api/v1/connectors/:id` | 必需 | connector.tenant_id | 同上 | 跨租户/不存在 404 |
+| `test-connection` / `health-check` | 必需 | connector.tenant_id | write（`ast.connector.manage` 或 `ast.draft.update`） | VIEW-only 403，无健康快照/状态副作用 |
 | connector 元数据/健康/变更提议子资源 | 必需 | connector.tenant_id | read/write 对应动作 | 同上 |
 | `GET /api/v1/modeling/sessions` | 必需 | Principal 成员集合过滤 | `ast.modeling.manage` (read) | 401/403/503 |
 | `GET /api/v1/modeling/sessions/:id` | 必需 | session.tenant_id | 同上 | 跨租户/不存在 404 |
@@ -75,6 +98,8 @@ CREATE INDEX IF NOT EXISTS idx_modeling_sessions_tenant ON modeling_sessions(ten
 `governance/test/m1-6.2-legacy-connector-modeling-auth.test.mjs`（真实 embedded PostgreSQL + 全量迁移，
 `AUTH_DISABLED=false`）覆盖：未认证 401、无策略 403、跨租户 404 且无副作用、PDP 不可达 503 且无 Decision/审计增量、
 未注册 Action 403、允许/拒绝 Decision 与审计成对、body 租户不能越权，以及 `materialize` 只创建会话租户下的资产。
+补充跨租户同名无 `draftId` upsert 的负向用例（租户 B 409 且 A 行逐字段不变、响应不含 A 的 `id`/`secret_ref`），
+以及 `test-connection`/`health-check` 对 VIEW-only 主体 403 且无健康快照/状态副作用。
 
 既有 `m1-r1-tenant-subresource.test.mjs` 的 legacy connector 用例保留原有 upsert/幂等/同名冲突语义；
 只补充新 Action 的测试策略行，不放宽断言。

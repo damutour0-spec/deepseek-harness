@@ -211,6 +211,95 @@ test('legacy connector：跨租户读/写/删都 404 且无副作用，列表按
   assert.ok(listA.body.items.every((item) => item.tenant_id === 'tenant-a'));
 });
 
+test('legacy connector：跨租户同名无 draftId upsert 409 fail-closed，不覆盖也不泄露对方行', async () => {
+  const name = 'conn.shared-name';
+  const createdA = await call('POST', '/api/v1/connectors', {
+    auth: operatorA,
+    body: {
+      name,
+      type: 'postgresql',
+      endpoint: 'http://a-shared.internal',
+      databaseConfig: { host: 'a-shared-db' },
+      secretRef: 'secretref.tenant-a-only',
+      description: 'tenant a owned',
+    },
+  });
+  assert.equal(createdA.status, 200, JSON.stringify(createdA.body));
+  assert.equal(createdA.body.tenant_id, 'tenant-a');
+  assert.equal(createdA.body.secret_ref, 'secretref.tenant-a-only');
+
+  const rowSql = `SELECT id, tenant_id, endpoint, database_config, secret_ref, description, draft_id, status
+                    FROM connector WHERE name = $1`;
+  const before = (await pool.query(rowSql, [name])).rows[0];
+  assert.ok(before, 'tenant A row must exist');
+
+  // 租户 B 用同名 POST：必须被拒，且响应不得包含 A 的行字段（尤其 secret_ref/id）。
+  const crossTenant = await call('POST', '/api/v1/connectors', {
+    auth: operatorB,
+    body: {
+      name,
+      type: 'postgresql',
+      endpoint: 'http://b-attacker.internal',
+      databaseConfig: { host: 'b-attacker-db' },
+      secretRef: 'secretref.tenant-b-attacker',
+      description: 'attacker takeover',
+    },
+  });
+  assert.equal(crossTenant.status, 409, JSON.stringify(crossTenant.body));
+  assert.equal(crossTenant.body.error.code, 'CONNECTOR_NAME_TENANT_CONFLICT');
+  const serialized = JSON.stringify(crossTenant.body);
+  assert.equal(serialized.includes('secretref.tenant-a-only'), false);
+  assert.equal(serialized.includes(before.id), false);
+  assert.equal(crossTenant.body.secret_ref, undefined);
+  assert.equal(crossTenant.body.tenant_id, undefined);
+  assert.equal(crossTenant.body.id, undefined);
+
+  // A 行必须逐字段不变（含 secret_ref/endpoint/database_config/status），且全局仍只有一行。
+  const after = (await pool.query(rowSql, [name])).rows[0];
+  assert.deepEqual(after, before);
+  assert.equal(after.tenant_id, 'tenant-a');
+  assert.equal(await count('SELECT count(*)::int AS n FROM connector WHERE name=$1', [name]), 1);
+
+  // 同租户同名 upsert 保留原更新语义，跨租户防护不得误伤。
+  const sameTenant = await call('POST', '/api/v1/connectors', {
+    auth: operatorA,
+    body: { name, type: 'postgresql', endpoint: 'http://a-shared-v2.internal', databaseConfig: { host: 'a-shared-v2' } },
+  });
+  assert.equal(sameTenant.status, 200, JSON.stringify(sameTenant.body));
+  assert.equal(sameTenant.body.id, before.id);
+  assert.equal(sameTenant.body.tenant_id, 'tenant-a');
+  assert.equal(sameTenant.body.endpoint, 'http://a-shared-v2.internal');
+  assert.equal(sameTenant.body.secret_ref, 'secretref.tenant-a-only');
+  assert.equal(sameTenant.body.draft_id, null);
+});
+
+test('test-connection/health-check 是变更动作：VIEW 主体 403 且无健康快照/状态副作用', async () => {
+  const row = (await pool.query(`SELECT id, status FROM connector WHERE name='conn.legacy.a'`)).rows[0];
+  assert.ok(row, 'conn.legacy.a must exist from the previous allow test');
+
+  for (const path of [`/api/v1/connectors/${encodeURIComponent(row.id)}/test-connection`,
+    `/api/v1/connectors/${encodeURIComponent(row.id)}/health-check`]) {
+    const snapshotBefore = await count(
+      'SELECT count(*)::int AS n FROM connector_health_snapshots WHERE connector_id=$1', [row.id],
+    );
+    const denied = await call('POST', path, { auth: observerA });
+    assert.equal(denied.status, 403, `${path}: ${JSON.stringify(denied.body)}`);
+    assert.equal(denied.body.error.code, 'ACTION_DENIED');
+    assert.match(denied.body.error.decisionId, /^dec_/);
+    assert.equal(await count(
+      'SELECT count(*)::int AS n FROM connector_health_snapshots WHERE connector_id=$1', [row.id],
+    ), snapshotBefore);
+    const current = (await pool.query('SELECT status, last_seen FROM connector WHERE id=$1', [row.id])).rows[0];
+    assert.equal(current.status, row.status);
+  }
+
+  const allowed = await call('POST', `/api/v1/connectors/${encodeURIComponent(row.id)}/test-connection`, { auth: operatorA });
+  assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+  assert.ok(await count(
+    'SELECT count(*)::int AS n FROM connector_health_snapshots WHERE connector_id=$1', [row.id],
+  ) >= 1);
+});
+
 test('modeling sessions：租户取自 Principal，跨租户 404，允许/拒绝都有 Decision 与审计', async () => {
   const escape = await call('POST', '/api/v1/modeling/sessions', {
     auth: operatorA,

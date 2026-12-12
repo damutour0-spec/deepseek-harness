@@ -224,22 +224,30 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
     // ast.draft.update 写门直接改写 endpoint/database_config/type/description。
     if (!draftId) {
       // GAPA-M1-6.2：租户只来自 Principal（body.tenantId 仅作成员选择器，缺省不再取 'default'
-      // 作为可信来源）；先做绑定名冲突预检，冲突不写业务行也不产生授权副作用。
+      // 作为可信来源）。先授权再查询同名行：未通过写门的调用方不会从 409 获得名称占用信息，
+      // 授权失败也不会读写任何业务行。
       const tenantId = resolvePrincipalWriteTenant(req, body.tenantId);
-      const bound = await pool.query(
-        'SELECT id FROM connector WHERE name = $1 AND draft_id IS NOT NULL LIMIT 1',
-        [body.name],
-      );
-      if (bound.rows[0]) {
-        throw { status: 409, code: 'CONNECTOR_NAME_BOUND', message: 'connector name is already bound to a studio draft; use the draft-scoped connector route' };
-      }
       const id = body.id ?? `connector.${body.name}`;
       await authorizeConnectorWrite(pool, req, { id, tenant_id: tenantId, draft_id: null });
+
+      // `connector.name` 是全局 UNIQUE。无 draftId 的 upsert 不得跨租户覆盖同名行：
+      // 预检给出明确错误，真正的防覆盖由下面 upsert 的 WHERE 条件原子保证
+      // （并发同名时也不会把其他租户的行 UPDATE 掉，且不会 RETURNING 对方行/secret_ref）。
+      const existing = (await pool.query(
+        'SELECT id, tenant_id, draft_id FROM connector WHERE name = $1 LIMIT 1',
+        [body.name],
+      )).rows[0];
+      if (existing?.draft_id) {
+        throw { status: 409, code: 'CONNECTOR_NAME_BOUND', message: 'connector name is already bound to a studio draft; use the draft-scoped connector route' };
+      }
+      if (existing && existing.tenant_id !== tenantId) {
+        throw { status: 409, code: 'CONNECTOR_NAME_TENANT_CONFLICT', message: 'connector name is already owned by another tenant' };
+      }
       const { rows } = await pool.query(
         `INSERT INTO connector (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, connector_version, config)
          VALUES ($1,$2,$3,$4,'unknown',$5,$6,$7,$8,$9,$10,$11)
          ON CONFLICT (name) DO UPDATE SET type=EXCLUDED.type, endpoint=EXCLUDED.endpoint, database_config=EXCLUDED.database_config, description=EXCLUDED.description, updated_at=now()
-         WHERE connector.draft_id IS NULL
+         WHERE connector.draft_id IS NULL AND connector.tenant_id = EXCLUDED.tenant_id
          RETURNING *`,
         [
           id, body.name, body.type ?? 'mcp', body.endpoint ?? null,
@@ -249,7 +257,12 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
         ],
       );
       if (!rows[0]) {
-        throw { status: 409, code: 'CONNECTOR_NAME_BOUND', message: 'connector name is already bound to a studio draft; use the draft-scoped connector route' };
+        // 预检后的并发窗口：同名行被其他租户创建或被绑定到草稿。fail-closed，且不回读对方行。
+        const raced = (await pool.query('SELECT draft_id FROM connector WHERE name = $1 LIMIT 1', [body.name])).rows[0];
+        if (raced?.draft_id) {
+          throw { status: 409, code: 'CONNECTOR_NAME_BOUND', message: 'connector name is already bound to a studio draft; use the draft-scoped connector route' };
+        }
+        throw { status: 409, code: 'CONNECTOR_NAME_TENANT_CONFLICT', message: 'connector name is already owned by another tenant' };
       }
       return rows[0];
     }
@@ -272,6 +285,11 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
     const sameName = await pool.query('SELECT * FROM connector WHERE name = $1', [body.name]);
     const existing = sameName.rows[0];
     if (existing) {
+      // 与无 draftId 分支同口径：全局唯一的 name 也不能让其他资产/租户借同名草稿接管
+      // 本租户的连接配置（会把对方行的 secret_ref 读进响应）。
+      if (existing.tenant_id !== draft.tenant_id) {
+        throw { status: 409, code: 'CONNECTOR_NAME_CONFLICT', message: `connector name ${body.name} is already owned by another tenant` };
+      }
       if (existing.draft_id) {
         // B3：仅当占用该名称的草稿仍指向一份仍然存在的其他资产时拒绝。
         // 草稿或资产已删除时允许接管，避免「列表无记录但再建同名仍冲突」死锁。
@@ -299,6 +317,7 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
       `INSERT INTO connector (id, name, type, endpoint, status, database_config, auth_type, secret_ref, description, tenant_id, connector_version, config, draft_id)
        VALUES ($1,$2,$3,$4,'unknown',$5,$6,$7,$8,$9,$10,$11,$12)
        ON CONFLICT (name) DO UPDATE SET draft_id=EXCLUDED.draft_id, updated_at=now()
+       WHERE connector.tenant_id = EXCLUDED.tenant_id
        RETURNING *`,
       [
         id, body.name, body.type ?? 'mcp', body.endpoint ?? null,
@@ -307,6 +326,10 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
         body.connectorVersion ?? '0.0.0', body.config ?? {}, draftId,
       ],
     );
+    if (!rows[0]) {
+      // 预检后的并发窗口内同名行被其他租户创建/绑定：fail-closed，不返回对方行。
+      throw { status: 409, code: 'CONNECTOR_NAME_CONFLICT', message: `connector name ${body.name} is already owned by another tenant` };
+    }
     return rows[0];
   }));
 
@@ -341,7 +364,9 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/connectors/:id/test-connection', wrap(async (req) => {
     const connector = await loadConnector(pool, req.params.id, req);
-    await authorizeConnectorRead(pool, req, connector);
+    // 该路由会写 connector_health_snapshots 与 connector.status，按变更动作走写门
+    // （legacy 为 ast.connector.manage write；draft 绑定为 ast.draft.update EDIT）。
+    await authorizeConnectorWrite(pool, req, connector);
     const result = await simulateTestConnection(connector);
     const latencyMs = result.latencyMs;
     const status = result.status === 'ok' ? 'up' : 'down';
@@ -470,7 +495,8 @@ export function registerConnectorStudio(app: FastifyInstance, pool: Pool) {
 
   app.post('/api/v1/connectors/:id/health-check', wrap(async (req) => {
     const connector = await loadConnector(pool, req.params.id, req);
-    await authorizeConnectorRead(pool, req, connector);
+    // 与 test-connection 同口径：会插入健康快照并更新 connector 状态，必须通过写门。
+    await authorizeConnectorWrite(pool, req, connector);
     const testResult = await simulateTestConnection(connector);
 
     const { rows } = await pool.query(
