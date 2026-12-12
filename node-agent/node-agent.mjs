@@ -1444,14 +1444,28 @@ async function startRuntime(artifact) {
 }
 
 // ==================== download / verify / activate / rollback ====================
+/**
+ * deploy() 落盘前的摘要门，也是 release expectedDigest 的唯一比较点。
+ * content_digest 必须等于 payload 复算值；传入 expectedDigest 时还必须与它一致。
+ * 本函数不写盘、不启动运行时。任一不符直接抛错。
+ */
+export function assertArtifactDigest(full, expectedDigest) {
+  const payload = artifactPayload(full);
+  const digest = digestOf(payload);
+  if (!full.content_digest || digest !== full.content_digest) {
+    throw new Error(`digest mismatch: ${full.content_digest ?? 'missing'} vs ${digest}`);
+  }
+  if (expectedDigest && digest !== expectedDigest) {
+    throw new Error(`release/artifact digest mismatch: ${expectedDigest} vs ${digest}`);
+  }
+  return { payload, digest };
+}
+
 async function deploy(artifactId, expectedDigest) {
   const res = await transportRequest(`${CONTROL}/build-artifacts/${artifactId}`);
   if (!res.ok) throw new Error(`download artifact ${artifactId} failed: ${res.status}`);
   const full = await res.json();
-  const payload = artifactPayload(full);
-  const digest = digestOf(payload);
-  if (!full.content_digest || digest !== full.content_digest) throw new Error(`digest mismatch: ${full.content_digest ?? 'missing'} vs ${digest}`);
-  if (expectedDigest && digest !== expectedDigest) throw new Error(`release/artifact digest mismatch: ${expectedDigest} vs ${digest}`);
+  const { payload, digest } = assertArtifactDigest(full, expectedDigest);
   // ADR-0024：摘要通过后仍必须证明 Ontology 投影受 v3 摘要保护且与已签 patch 的 Provider 行一致。
   // 历史 v1/v2 工件携带非空投影时在此 fail-closed，不进入本地落盘/装载。
   const boundOntologies = assertOntologyProjectionBound(full);

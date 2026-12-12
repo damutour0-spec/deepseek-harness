@@ -43,6 +43,7 @@ process.env.SESSION_PROTOCOL_ENABLED = 'false';
 
 const {
   artifactPayload,
+  assertArtifactDigest,
   assertOntologyProjectionBound,
   createLeaseRenewalManager,
   digestOf,
@@ -123,17 +124,23 @@ function seal(artifact) {
   return { ...artifact, content_digest: digestOf(payload) };
 }
 
-function activationGate(artifact, sink) {
+function activationGate(artifact, sink, expectedDigest) {
   const before = filesOf(sink);
-  const payload = artifactPayload(artifact);
-  const digest = digestOf(payload);
-  if (!artifact.content_digest || digest !== artifact.content_digest) {
-    const error = new Error(`digest mismatch: ${artifact.content_digest ?? 'missing'} vs ${digest}`);
-    error.code = 'DIGEST_MISMATCH';
+  // 摘要与 release expectedDigest 比较走 deploy() 的同一函数，不再手写一份。
+  // 这里仍然不调用 deploy()：deploy() 接下来会写 cordis.patch.yml 并探测 MCP，
+  // activate() 还会 startRuntime。本实验没有 DSH，不能把那两步冒充成已执行。
+  let checked;
+  try {
+    checked = assertArtifactDigest(artifact, expectedDigest);
+  } catch (error) {
+    error.code = String(error?.message ?? '').startsWith('release/artifact digest mismatch')
+      ? 'EXPECTED_DIGEST_MISMATCH'
+      : 'DIGEST_MISMATCH';
     error.filesBefore = before;
     error.filesAfter = filesOf(sink);
     throw error;
   }
+  const { payload, digest } = checked;
   const bound = assertOntologyProjectionBound(artifact);
   const presetId = payload.patch.find((row) => row.name === '@deepseek-ai/dsh-agent-preset-registry')?.config?.default;
   if (typeof presetId !== 'string' || !presetId) {
