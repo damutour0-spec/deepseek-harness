@@ -1,5 +1,6 @@
 // EAAGP-001 S7（授权依赖图、闭包与只读影响分析）E0 测试。
-//   - 依赖边 relationType hard/weak/derived；添加成环边返回 cycleWarning；
+//   - 依赖边 relationType hard/weak/derived。只含 hard 的环在写入时拒绝，不留行。
+//     回路若经过 weak 或 derived，不按 Hard 拒绝；读接口仍可把含 hard 边的路径标成 hard。
 //   - 授权闭包只含可见节点；隐藏节点不出现且 partial=true；
 //   - depth/edge 预算触发 truncated；
 //   - 持久化 Closure 可复读；
@@ -194,13 +195,16 @@ test('S7 预算：maxEdges 截断显式 truncated；持久化 Closure 可复读'
   assert.deepEqual(reread.body.nodes.map((node) => node.versionId).sort(), [A, B, C, D].sort());
 });
 
-test('S7 环检测：hard 环返回完整路径与 cycleType', async () => {
+test('S7 环检测：经过 weak/derived 的回路不是 Hard 环，读接口仍标出含 hard 边的路径', async () => {
   const closing = await addEdge(A, D, 'hard');
   assert.equal(closing.status, 200, JSON.stringify(closing.body));
-  assert.equal(closing.body.cycleWarning.hasCycle, true);
-  const warningPath = closing.body.cycleWarning.cyclePath;
-  assert.equal(warningPath[0], warningPath[warningPath.length - 1], 'cycle path must be closed');
-  assert.ok(warningPath.includes(A) && warningPath.includes(B) && warningPath.includes(C) && warningPath.includes(D));
+  // 回路是 A→D hard、D→C derived、C→B weak、B→A hard。Weak 与 Derived 不计入 Hard 环，所以写入保留且不返回 cycleWarning。
+  assert.equal(closing.body.cycleWarning.hasCycle, false);
+  const stored = await rawPool.query(
+    `SELECT count(*)::int AS n FROM asset_dependencies WHERE source_version_id=$1 AND target_version_id=$2 AND relation_type='hard'`,
+    [A, D],
+  );
+  assert.equal(stored.rows[0].n, 1);
 
   const detection = await call('GET', `/api/v1/dependency-graph/cycle-detection?rootVersionId=${encode(A)}`);
   assert.equal(detection.status, 200, JSON.stringify(detection.body));
