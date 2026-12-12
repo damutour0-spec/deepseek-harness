@@ -898,17 +898,6 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
       "status": "active"
     },
     {
-      "action": "rbr.release.approval.decide",
-      "domain": "rbr",
-      "resource": "PackageRelease",
-      "risk": "R3",
-      "aliases": [],
-      "status": "active",
-      "owner": "RBR",
-      "semantics": "决定 package-release-approve。不授予 rbr.release.approve，也不代替发布路径上的消费。",
-      "authorization": "只在该 kind 的审批决策路径识别 rbr-release-approver。平台 admin 仍可批。不写入全局 PDP，也不把 mkt-grant-approver 映射到本动作。未登记名称 403 ACTION_NOT_REGISTERED。"
-    },
-    {
       "action": "rbr.manifest.issue",
       "domain": "rbr",
       "resource": "ReleaseManifest",

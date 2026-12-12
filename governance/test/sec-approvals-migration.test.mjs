@@ -92,13 +92,13 @@ test('migration 文本：每个 CHECK 先 NOT VALID 再单独 VALIDATE CONSTRAIN
   assert.ok(v34.indexOf("SET status = 'WITHDRAWN'") < v34.indexOf(SHRUNK), 'backfill 必须早于 shrink');
 });
 
-test('v32 保持历史 CHECK；v68 才扩展 type 与 subject，不改历史审批', () => {
+test('v32 保持历史 CHECK；v69 才扩展 type 与 subject，不改历史审批', () => {
   const v32 = readFileSync(new URL('../db/migration-v32-sec-approvals.sql', import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
   assert.equal(v32.includes('package-release-approve'), false);
   assert.equal(v32.includes('PACKAGE_RELEASE'), false);
   assert.match(v32, /approval_type IN \('market-listing-review','market-agent-grant','market-automation-subscribe','market-grant-bulk-revoke','market-install','action','release','break-glass'\)/);
   assert.match(v32, /subject_type IN \('USAGE_GRANT','AUTOMATION_SUBSCRIPTION','LISTING','BULK_REVOCATION','TOOL_ACTION'\)/);
-  const sql = readFileSync(new URL('../db/migration-v68-package-release-approval-kind.sql', import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
+  const sql = readFileSync(new URL('../db/migration-v69-package-release-approval-kind.sql', import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
   assert.match(sql, /package-release-approve/);
   assert.match(sql, /PACKAGE_RELEASE/);
   assert.match(sql, /ADD CONSTRAINT approvals_approval_type_chk CHECK[^;]*NOT VALID;/);
