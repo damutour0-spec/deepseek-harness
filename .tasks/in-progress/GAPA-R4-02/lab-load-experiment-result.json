@@ -1,0 +1,293 @@
+{
+  "experimentId": "GAPA-R4-02-LOAD-20261212",
+  "role": "experiment-author",
+  "m4Pass": false,
+  "qaSignoff": false,
+  "productionTouched": false,
+  "baseline": "feat/eaagp001-ontology-skill",
+  "environment": {
+    "deploymentEnv": "lab",
+    "node": "v24.19.0",
+    "platform": "win32",
+    "instanceId": "lab-r4-02",
+    "controlPlane": "http://127.0.0.1:9",
+    "labRoot": "C:\\Users\\刘国良\\AppData\\Local\\Temp\\gapa-r4-02-5ObTC1",
+    "hadDatabaseUrl": false,
+    "databaseUrlUsed": false,
+    "governanceCompilerImported": true
+  },
+  "notRun": [
+    {
+      "id": "governance-release-manifest-verify",
+      "reason": "verifyReleaseManifest lives in governance/src/asset-production.ts, which imports the governance package graph. This worktree has no governance/node_modules, so that import was not attempted.",
+      "ci": "On WSL c1test, ext4, Node 24, UTF-8: cd governance && node --import tsx --test test/skill-manifest.test.mjs"
+    },
+    {
+      "id": "dsh-process-and-cordis-patch",
+      "reason": "node-agent deploy() is not exported and continues into DSH startRuntime after the digest gate. This experiment stops at that gate and does not write cordis.patch.yml or active.json.",
+      "ci": "A later R4-02 execution drill must start DSH in an isolated lab and compare the execution receipt digest with the signed artifact. This run does not do that."
+    },
+    {
+      "id": "governance-http-mtls-e03",
+      "reason": "No governance server was started. The Ready POST is answered by the in-process lab transport, which is not E-03.",
+      "ci": "governance/test/deliv-node-agent-protocol.test.mjs on the CI node:24 job, with DATABASE_URL unset and embedded Postgres on ext4 UTF-8."
+    }
+  ],
+  "cases": [
+    {
+      "id": "artifact-v1-gate",
+      "ok": true,
+      "expect": "pass",
+      "summary": "v1 payload digest matches the sealed artifact and the gate wrote one activation record",
+      "digest": "sha256:3d4a9eecbc7ddc620c2d104351288d36102e5c7fa146572b49016779ce9f5ecf",
+      "schema": "eaagp.build-content-digest/v1",
+      "runtimeVersion": "0.2.2-rc.1",
+      "ready": "GATE_PASS",
+      "files": [
+        "lab-activation.json"
+      ]
+    },
+    {
+      "id": "artifact-v2-gate",
+      "ok": true,
+      "expect": "pass",
+      "summary": "v2 payload includes the knowledge dependency and its digest differs from v1",
+      "digest": "sha256:734fea1b4c3d7a455612842b6e3f2b182470689c63d66308223de32c54f6e4cd",
+      "schema": "eaagp.build-content-digest/v2",
+      "runtimeVersion": "0.2.2-rc.1",
+      "ready": "GATE_PASS",
+      "files": [
+        "lab-activation.json"
+      ]
+    },
+    {
+      "id": "artifact-v3-gate",
+      "ok": true,
+      "expect": "pass",
+      "summary": "v3 payload binds the ontology projection and matches the single provider row",
+      "digest": "sha256:699f8707a6e3d6b734165077b95dd1c502f2b11f105e67ee83f8298126095732",
+      "schema": "eaagp.build-content-digest/v3",
+      "runtimeVersion": "0.2.2-rc.1",
+      "ready": "GATE_PASS",
+      "ontologyCount": 1,
+      "files": [
+        "lab-activation.json"
+      ]
+    },
+    {
+      "id": "security-patch-does-not-change-signed-digest",
+      "ok": true,
+      "expect": "observe",
+      "summary": "the seven local security rows are outside artifactPayload, so they do not change the signed digest",
+      "digest": "sha256:699f8707a6e3d6b734165077b95dd1c502f2b11f105e67ee83f8298126095732",
+      "securityRows": [
+        "session-log-deepseek",
+        "plugin-package-inventory-deepseek",
+        "session-persistence-jsonl",
+        "session-projection-cache",
+        "session-telemetry-otel",
+        "schedule",
+        "tool-schedule"
+      ],
+      "cordisPatch": "NOT RUN"
+    },
+    {
+      "id": "governance-compiler-parity",
+      "ok": true,
+      "expect": "pass",
+      "summary": "governance compiler digest matches the node payload for v1, v2 and v3",
+      "digests": {
+        "v1": "sha256:3d4a9eecbc7ddc620c2d104351288d36102e5c7fa146572b49016779ce9f5ecf",
+        "v2": "sha256:734fea1b4c3d7a455612842b6e3f2b182470689c63d66308223de32c54f6e4cd",
+        "v3": "sha256:699f8707a6e3d6b734165077b95dd1c502f2b11f105e67ee83f8298126095732"
+      },
+      "unbound": "ARTIFACT_ONTOLOGY_PROJECTION_UNBOUND"
+    },
+    {
+      "id": "session-manifest-v1-load",
+      "ok": true,
+      "expect": "pass",
+      "summary": "v1 SessionManifest verified, loaded, and submitted local Ready evidence",
+      "schema": "eaagp.session-manifest/v1",
+      "digest": "sha256:cc13e0b48c7f534ae3701e20c5aa3d694a2be7ed07902d0ff62cf0e6b2a6d2e3",
+      "loadStatus": "READY",
+      "readyResult": "READY",
+      "phase": "submitted",
+      "calls": [
+        "GET",
+        "POST"
+      ],
+      "files": [
+        "ses.test-001",
+        "ses.test-001\\artifacts",
+        "ses.test-001\\artifacts\\SKILL.skill.quality.anomaly-analysis@1.4.0"
+      ]
+    },
+    {
+      "id": "session-manifest-v2-load",
+      "ok": true,
+      "expect": "pass",
+      "summary": "v2 SessionManifest binds signedAt, then loads and submits local Ready evidence",
+      "schema": "eaagp.session-manifest/v2",
+      "digest": "sha256:2a196cb189e6915c3e699c74329bf99fc07e97cbcce8823eae28703b976b47af",
+      "signedAt": "2026-12-12T09:38:18.671Z",
+      "loadStatus": "READY",
+      "readyResult": "READY",
+      "phase": "submitted",
+      "calls": [
+        "GET",
+        "POST"
+      ]
+    },
+    {
+      "id": "ontology-entry-load",
+      "ok": true,
+      "expect": "pass",
+      "summary": "compiled ontology bytes loaded at the signed digest and schema",
+      "digest": "sha256:49c9f7429a7aaad6c3c6729a3e87af6c47e39f0311457b3aa22f16633a87e2f5",
+      "schema": "eaagp.ontology/v1",
+      "version": "0.1.0",
+      "status": "LOADED",
+      "readyResult": "READY",
+      "files": [
+        "ontologies",
+        "ontologies\\ontology.erp-kitting",
+        "ontologies\\ontology.erp-kitting\\0.1.0",
+        "ontologies\\ontology.erp-kitting\\0.1.0\\entry.json",
+        "ontologies\\ontology.erp-kitting\\0.1.0\\ontology.json",
+        "ses.test-001",
+        "ses.test-001\\artifacts",
+        "ses.test-001\\artifacts\\SKILL.skill.quality.anomaly-analysis@1.4.0"
+      ]
+    },
+    {
+      "id": "reject-signing-key-mismatch",
+      "ok": true,
+      "expect": "reject",
+      "summary": "body signingKeyId disagrees with signature.keyId; load did not start and no Ready was posted",
+      "code": "SM_SIGNING_KEY_MISMATCH",
+      "message": "SessionManifest signingKeyId does not match signature.keyId",
+      "filesAfter": null,
+      "calls": [
+        "GET"
+      ],
+      "files": []
+    },
+    {
+      "id": "reject-ontology-projection-tamper",
+      "ok": true,
+      "expect": "reject",
+      "summary": "replacing compiledDigest changes the payload digest and the gate writes nothing",
+      "code": "DIGEST_MISMATCH",
+      "message": "digest mismatch: sha256:699f8707a6e3d6b734165077b95dd1c502f2b11f105e67ee83f8298126095732 vs sha256:59d11fc140cb08503ebd65db2ea0b7d3cb2e12b387e9c24c23c77bb6916f929b",
+      "filesAfter": [],
+      "files": []
+    },
+    {
+      "id": "reject-legacy-ontology-projection",
+      "ok": true,
+      "expect": "reject",
+      "summary": "a v1 artifact with a non-empty ontology projection is fail-closed before any write",
+      "message": "artifact declares 1 ontology dependency(ies) but contentDigestSchema is legacy; rebuild as eaagp.build-content-digest/v3",
+      "files": []
+    },
+    {
+      "id": "reject-provider-row-mismatch",
+      "ok": true,
+      "expect": "reject",
+      "summary": "zero or two ontology-provider rows are rejected and no activation record is written",
+      "missing": "artifact must contain exactly one signed @mfg/ontology-provider patch row for its ontology projection, found 0",
+      "duplicated": "artifact must contain exactly one signed @mfg/ontology-provider patch row for its ontology projection, found 2"
+    },
+    {
+      "id": "reject-v2-signedAt-tamper",
+      "ok": true,
+      "expect": "reject",
+      "summary": "replacing v2 signedAt invalidates the signature before load or Ready",
+      "code": "SM_SIGNATURE_INVALID",
+      "message": "SessionManifest signature is invalid",
+      "filesAfter": null,
+      "calls": [
+        "GET"
+      ],
+      "files": []
+    },
+    {
+      "id": "observe-v1-signedAt-unbound",
+      "ok": true,
+      "expect": "observe",
+      "summary": "ADR-0025 leaves stored v1 signedAt outside the signature. Replacing it still verifies. This is not a v2 pass.",
+      "schema": "eaagp.session-manifest/v1",
+      "signedAt": "2020-01-01T00:00:00.000Z",
+      "loadStatus": "READY",
+      "phase": "submitted"
+    },
+    {
+      "id": "reject-outer-lease-copy",
+      "ok": true,
+      "expect": "reject",
+      "summary": "tampered outer session or lease fields fail closed before load and Ready",
+      "outcomes": [
+        {
+          "name": "leaseId",
+          "code": "SES_OUTER_COPY_MISMATCH",
+          "calls": [
+            "GET"
+          ],
+          "files": []
+        },
+        {
+          "name": "nonce",
+          "code": "SES_OUTER_COPY_MISMATCH",
+          "calls": [
+            "GET"
+          ],
+          "files": []
+        },
+        {
+          "name": "tenantId",
+          "code": "SES_OUTER_COPY_MISMATCH",
+          "calls": [
+            "GET"
+          ],
+          "files": []
+        },
+        {
+          "name": "digest",
+          "code": "SES_OUTER_COPY_MISMATCH",
+          "calls": [
+            "GET"
+          ],
+          "files": []
+        }
+      ]
+    },
+    {
+      "id": "lease-discovery-binds-signed-manifest",
+      "ok": true,
+      "expect": "pass",
+      "summary": "lease discovery tracks the outer lease only after it matches the signed leaseId and nonce",
+      "leaseId": "lease.test-001",
+      "tracked": 1,
+      "calls": [
+        "GET"
+      ]
+    },
+    {
+      "id": "reject-missing-nonce-and-leaseId",
+      "ok": true,
+      "expect": "reject",
+      "summary": "missing outer nonce, missing leaseId, empty signed nonce, and a load nonce mismatch leave no lease and no files",
+      "outerNonce": "LEASE_MANIFEST_MISMATCH",
+      "outerLeaseId": "LEASE_NOT_FOUND",
+      "signedNonce": "SM_NONCE_REPLAYED",
+      "loadNonce": "SM_NONCE_MISMATCH",
+      "trackedAfterReject": 0
+    }
+  ],
+  "summary": {
+    "total": 17,
+    "passed": 17,
+    "failed": 0
+  }
+}
