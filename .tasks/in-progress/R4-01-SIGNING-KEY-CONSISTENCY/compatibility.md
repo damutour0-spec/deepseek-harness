@@ -15,6 +15,7 @@
 - L2 `buildSessionManifest` 写 `signingKeyId: input.signing.keyId`，并用同一个 `input.signing` 调用 `signDetached`。
 - `signingKeyId` 随 PR #38（`cb4c7d0`）进入主线，与上述签发写法同时出现。仓库里没有“有信封、body 没有 signingKeyId”的另一代 schema。
 - 测试夹具（`deliv-fixture.mjs`、`session-fixtures.mjs`）把 `signingKeyId` 设成签名密钥的 `keyId`。仓库内没有一份已提交的 Manifest 样本是 body 与信封密钥不一致的。
+- PR #76 的 42 个 CI 失败也不是库里的历史行。`p1-manifest-knowledge-context.test.mjs`、`p1-runtime-resolve.test.mjs`、`p1-10-manifest-wiring.test.mjs` 的手写 ReleaseManifest 只调用 `signManifestBody`，body 漏了 `signingKeyId`。其中「历史 KB/MEMORY」测的是 P0 条目形态（`KB`/`MEMORY` 仍可验签），不是一份已落库且密钥不一致的 Manifest。夹具已改为写入与信封相同的 `loadReleaseSigningConfig().keyId`，条目形态不变。
 
 因此，按现行签发代码产生的 Manifest 继续通过验签。本变更不增加放行开关。
 

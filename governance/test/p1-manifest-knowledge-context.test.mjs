@@ -23,7 +23,7 @@ import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { digestContent } from '../src/compiler.ts';
-import { keyIdForPublicKey } from '../src/release-signing.ts';
+import { keyIdForPublicKey, loadReleaseSigningConfig } from '../src/release-signing.ts';
 import {
   computeManifestContentDigest,
   signManifestBody,
@@ -156,6 +156,8 @@ function releaseManifest(entries, overrides = {}) {
     createdAt: '2026-11-25T00:00:00.000Z',
     createdBy: 'tester',
     ...overrides,
+    // 与 signManifestBody 使用同一把发布密钥。夹具以前漏写 body signingKeyId，信封仍带 keyId。
+    signingKeyId: loadReleaseSigningConfig(process.env).keyId,
   };
   const contentDigest = computeManifestContentDigest(body);
   return { ...body, contentDigest, signature: signManifestBody(contentDigest, process.env) };

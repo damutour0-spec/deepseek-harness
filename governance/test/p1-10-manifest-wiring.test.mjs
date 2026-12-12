@@ -47,6 +47,7 @@ import {
 } from '../src/delivery/session-manifest.ts';
 import { grantCapabilityDigest } from '../src/delivery/grant-knowledge.ts';
 import { loadReleaseTrustedKeys } from '../src/delivery/schema.ts';
+import { loadReleaseSigningConfig } from '../src/release-signing.ts';
 import { resolveRuntimeReference } from '../src/delivery/runtime-resolve.ts';
 import { issueRuntimeIdentity } from '../src/runtime-identity/index.ts';
 import {
@@ -163,6 +164,8 @@ function manualReleaseManifest(entries, overrides = {}) {
     createdAt: '2026-11-26T00:00:00.000Z',
     createdBy: 'tester',
     ...overrides,
+    // 与 signManifestBody 使用同一把发布密钥。夹具以前漏写 body signingKeyId，信封仍带 keyId。
+    signingKeyId: loadReleaseSigningConfig(process.env).keyId,
   };
   const contentDigest = computeManifestContentDigest(body);
   return { ...body, contentDigest, signature: signManifestBody(contentDigest, process.env) };
