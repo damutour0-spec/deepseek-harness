@@ -71,6 +71,7 @@ test('配置：listing / grant 为四眼（2），订阅仍单票（历史契约
   assert.equal(SEC_APPROVAL_FOUR_EYES_COUNT, 2);
   assert.equal(APPROVAL_KINDS['market-agent-grant'].requiredApproverCount, 2);
   assert.equal(APPROVAL_KINDS['market-listing-review'].requiredApproverCount, 2);
+  assert.equal(APPROVAL_KINDS['package-release-approve'].requiredApproverCount, 2);
   assert.equal(APPROVAL_KINDS['market-automation-subscribe'].requiredApproverCount, 1);
 });
 

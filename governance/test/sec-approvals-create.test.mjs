@@ -32,6 +32,13 @@ test('注册表：三类 MKT kind REGISTERED，bulk PROPOSED_NOT_REGISTERED，ma
   assert.equal(APPROVAL_KINDS['market-listing-review'].status, 'REGISTERED');
   assert.equal(APPROVAL_KINDS['market-grant-bulk-revoke'].status, 'PROPOSED_NOT_REGISTERED');
   assert.equal(APPROVAL_KINDS['market-install'].status, 'DEPRECATED');
+  assert.equal(APPROVAL_KINDS['package-release-approve'].status, 'REGISTERED');
+  assert.equal(APPROVAL_KINDS['package-release-approve'].requiredApproverCount, 2);
+  assert.equal(APPROVAL_KINDS['package-release-approve'].activationOnApprove, 'N/A');
+  assert.equal(APPROVAL_KINDS['package-release-approve'].decideAction, 'rbr.release.approval.decide');
+  assert.equal(APPROVAL_KINDS['package-release-approve'].subjectType, 'PACKAGE_RELEASE');
+  assert.deepEqual(APPROVAL_KINDS['package-release-approve'].approverRoles, [SEC_APPROVAL_APPROVER_ROLES.packageRelease]);
+  assert.equal(SEC_APPROVAL_APPROVER_ROLES.packageRelease, 'rbr-release-approver');
   assert.deepEqual(APPROVAL_KINDS['market-agent-grant'].approverRoles, [SEC_APPROVAL_APPROVER_ROLES.grant]);
   assert.equal(SEC_APPROVAL_APPROVER_ROLES.grant, 'mkt-grant-approver');
   assert.equal(SEC_APPROVAL_APPROVER_ROLES.automation, 'mkt-automation-approver');

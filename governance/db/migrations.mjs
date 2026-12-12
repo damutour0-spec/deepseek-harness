@@ -186,7 +186,7 @@ export const migrations = [
   // 不把 package id 写入 consumed_asset_version_id，不改历史审批正文。
   'migration-v67-package-release-approval-consumption.sql',
   // GAPA-M1-6.2: tenant-scope modeling sessions (expand-only).
-  // Adds modeling_sessions.tenant_id; historical rows default to 'default'. No existing column/constraint changes.
-  // Supports the registered ast.modeling.manage tenant boundary and tenant-pushed list queries.
   'migration-v68-modeling-session-tenant.sql',
+  // PackageRelease 专用 SEC kind：只扩展 approval_type / subject_type CHECK。
+  'migration-v69-package-release-approval-kind.sql',
 ];

@@ -1,5 +1,5 @@
-// PackageRelease approve 消费真实 SEC 审批，后续状态端点走认证、租户与已注册 PDP。
-// 真实 PostgreSQL（embedded-postgres）+ 全量迁移。E0 夹具，不是生产验收。
+// PackageRelease approve 只消费 package-release-approve。market-agent-grant 不再能批准发布。
+// 真实 PostgreSQL（embedded-postgres）+ 全量迁移。不是生产验收。
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import test, { after, before, describe } from 'node:test';
@@ -11,8 +11,8 @@ import {
   PACKAGE_RELEASE_FAIL_CLOSED, PACKAGE_RELEASE_TRANSITION_ACTION, packageReleaseResource,
 } from '../src/package-release-auth.ts';
 import {
-  consumeApproval, consumeApprovalForAssetRelease, consumeApprovalForPackageRelease,
-  createApproval, isApprovalError, registerSecApprovals,
+  approvalPayloadHash, consumeApproval, consumeApprovalForAssetRelease, consumeApprovalForPackageRelease,
+  createApproval, isApprovalError, PACKAGE_RELEASE_ID_PATTERN, registerSecApprovals,
 } from '../src/sec-approvals.ts';
 import {
   authzRows, grantPayload, grantRef, nonceFor, startDb, user,
@@ -25,9 +25,11 @@ const viewer = { userId: 'u.release.viewer', roles: ['viewer'], tenantIds: ['ten
 const foreign = { userId: 'u.release.foreign', roles: ['viewer'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
 const blocked = { userId: 'u.release.blocked', roles: ['release-blocked'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const multiHomeB = { userId: 'u.release.multi', roles: ['release-operator'], tenantIds: ['tenant-a', 'tenant-b'], defaultTenantId: 'tenant-b' };
-const approverA = user('u.approver.a', 'mkt-grant-approver');
-const approverB = user('u.approver.b', 'mkt-grant-approver');
-const requesterHeaders = user('u.requester', 'mkt-grant-approver');
+const approverA = user('u.approver.a', 'rbr-release-approver');
+const approverB = user('u.approver.b', 'rbr-release-approver');
+const requesterHeaders = user('u.requester', 'rbr-release-approver');
+const grantApproverA = user('u.grant.a', 'mkt-grant-approver');
+const grantApproverB = user('u.grant.b', 'mkt-grant-approver');
 
 let env;
 let pool;
@@ -37,6 +39,21 @@ let savedEnv;
 
 function bindRelease(releaseId, digest, action = PACKAGE_RELEASE_TRANSITION_ACTION.approve, resource = packageReleaseResource(releaseId)) {
   return { action, resource, packageReleaseId: releaseId, contentDigest: digest };
+}
+
+function releasePayload(binding, tenantId = 'tenant-a') {
+  const payload = {
+    schemaVersion: 'eaagp.package-release-approval/v1',
+    tenantId,
+    packageReleaseId: binding.packageReleaseId,
+    contentDigest: binding.contentDigest,
+    action: binding.action,
+    resource: binding.resource,
+  };
+  for (const key of ['assetVersionId', 'releaseId', 'releaseContentDigest']) {
+    if (binding[key] !== undefined) payload[key] = binding[key];
+  }
+  return payload;
 }
 
 async function approveVote(approvalId, payloadHash, headers) {
@@ -49,16 +66,17 @@ async function approveVote(approvalId, payloadHash, headers) {
 }
 
 async function makeApproved(binding, { votes = 2, tenantId = 'tenant-a', requester = 'u.requester' } = {}) {
-  const payload = grantPayload({ ...binding, tenantId });
+  const payload = releasePayload(binding, tenantId);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const created = await createApproval(client, {
       principalId: requester, tenantIds: [tenantId], requestId: 'pkgrel-create', auditPool: pool,
     }, {
-      kind: 'market-agent-grant', tenantId, subjectType: 'USAGE_GRANT', subjectRef: grantRef(), payload,
+      kind: 'package-release-approve', tenantId, subjectType: 'PACKAGE_RELEASE', subjectRef: binding.packageReleaseId, payload,
     });
     await client.query('COMMIT');
+    if (votes < 1) return created;
     const first = await approveVote(created.approvalId, created.payloadHash, approverA);
     assert.equal(first.statusCode, 200, first.body);
     if (votes > 1) {
@@ -113,6 +131,14 @@ function call(url, { auth, body, noauth } = {}) {
 
 function approveCall(releaseId, body, auth = operator) {
   return call(`/api/v1/package-releases/${releaseId}/approve`, { auth, body });
+}
+
+async function rewritePayload(approvalId, patch) {
+  const stored = (await pool.query('SELECT payload FROM approvals WHERE id=$1', [approvalId])).rows[0].payload;
+  const payload = { ...(typeof stored === 'string' ? JSON.parse(stored) : stored), ...patch };
+  await pool.query('UPDATE approvals SET payload=$2::jsonb, payload_hash=$3 WHERE id=$1', [
+    approvalId, JSON.stringify(payload), approvalPayloadHash(payload),
+  ]);
 }
 
 async function releaseRow(id) {
@@ -208,6 +234,7 @@ describe('package release sec auth', { concurrency: 1 }, () => {
     }
     assert.deepEqual([...PACKAGE_RELEASE_FAIL_CLOSED], ['online-evaluate', 'activate', 'supersede']);
     assert.equal(resolveAction('rbr.release.approve').kind, 'canonical');
+    assert.equal(resolveAction('rbr.release.approval.decide').kind, 'canonical');
   });
 
   test('v67 发布消费列可空，且不能和资产目标同时写入', async () => {
@@ -329,6 +356,9 @@ describe('package release sec auth', { concurrency: 1 }, () => {
     assert.match(approved.json().signature, /^ed25519:/);
     const fact = await approvalFact(created.approvalId);
     assert.equal(fact.status, 'CONSUMED');
+    const typed = (await pool.query('SELECT approval_type, activation_state FROM approvals WHERE id=$1', [created.approvalId])).rows[0];
+    assert.equal(typed.approval_type, 'package-release-approve');
+    assert.equal(typed.activation_state, 'N/A');
     assert.ok(fact.consumed_at);
     assert.equal(fact.consumed_package_release_id, seeded.releaseId);
     assert.equal(fact.consumed_digest, digest);
@@ -403,14 +433,15 @@ describe('package release sec auth', { concurrency: 1 }, () => {
     assert.equal((await approvalFact(wrongTenantApproval.approvalId)).status, 'APPROVED');
 
     const cases = [
-      ['APPROVAL_DIGEST_MISMATCH', bindRelease(seeded.releaseId, DIGEST('f'))],
-      ['APPROVAL_RELEASE_MISMATCH', { ...bindRelease(seeded.releaseId, digest), packageReleaseId: 'rel.pkgrel.other' }],
-      ['APPROVAL_ACTION_MISMATCH', bindRelease(seeded.releaseId, digest, 'rbr.release.start')],
-      ['APPROVAL_RESOURCE_MISMATCH', bindRelease(seeded.releaseId, digest, PACKAGE_RELEASE_TRANSITION_ACTION.approve, 'package-release:other')],
-      ['APPROVAL_TARGET_UNBOUND', { assetVersionId: seeded.releaseId, action: PACKAGE_RELEASE_TRANSITION_ACTION.approve, resource: packageReleaseResource(seeded.releaseId), contentDigest: digest }],
+      ['APPROVAL_DIGEST_MISMATCH', bindRelease(seeded.releaseId, DIGEST('f')), null],
+      ['APPROVAL_RELEASE_MISMATCH', bindRelease('rel.pkgrel.other', digest), { resource: packageReleaseResource(seeded.releaseId) }],
+      ['APPROVAL_ACTION_MISMATCH', bindRelease(seeded.releaseId, digest), { action: 'rbr.release.start' }],
+      ['APPROVAL_RESOURCE_MISMATCH', bindRelease(seeded.releaseId, digest), { resource: 'package-release:other' }],
+      ['APPROVAL_TARGET_UNBOUND', bindRelease(seeded.releaseId, digest), { assetVersionId: seeded.releaseId }],
     ];
-    for (const [code, binding] of cases) {
+    for (const [code, binding, patch] of cases) {
       const created = await makeApproved(binding);
+      if (patch) await rewritePayload(created.approvalId, patch);
       const res = await approveCall(seeded.releaseId, { approvalId: created.approvalId });
       assert.equal(res.statusCode, 409, `${code} ${res.body}`);
       assert.equal(res.json().error.code, code);
@@ -464,9 +495,9 @@ describe('package release sec auth', { concurrency: 1 }, () => {
   });
 
   test('其他 kind 即使携带四键也不能被 PackageRelease 消费', async () => {
-    const digest = DIGEST('k');
+    const digest = DIGEST('0');
     const otherKinds = [
-      'market-listing-review', 'market-automation-subscribe', 'market-grant-bulk-revoke',
+      'market-agent-grant', 'market-listing-review', 'market-automation-subscribe', 'market-grant-bulk-revoke',
       'market-install', 'action', 'release', 'break-glass',
     ];
     for (const kind of otherKinds) {
@@ -718,5 +749,384 @@ describe('package release sec auth', { concurrency: 1 }, () => {
     assert.equal(unusedFact.consumed_package_release_id, null);
     assert.equal(await outboxCount(other.releaseId, 'releases.approved'), 0);
     assert.equal(await outboxCount(unused.approvalId, 'approval.consumed.v1'), 0);
+  });
+
+  test('subjectRef 接受发布 id 字符集，错 kind 字段在创建时拒绝', async () => {
+    const digest = DIGEST('0');
+    const customId = 'caller-release_1';
+    const timedId = `rel.${Date.now()}`;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const custom = await createApproval(client, {
+        principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-subject', auditPool: pool,
+      }, {
+        kind: 'package-release-approve', tenantId: 'tenant-a', subjectType: 'PACKAGE_RELEASE', subjectRef: customId,
+        payload: releasePayload(bindRelease(customId, digest)),
+      });
+      const timed = await createApproval(client, {
+        principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-subject-rel', auditPool: pool,
+      }, {
+        kind: 'package-release-approve', tenantId: 'tenant-a', subjectType: 'PACKAGE_RELEASE', subjectRef: timedId,
+        payload: releasePayload(bindRelease(timedId, digest)),
+      });
+      await client.query('COMMIT');
+      assert.equal(custom.status, 'PENDING');
+      assert.equal(timed.status, 'PENDING');
+      const rows = (await pool.query('SELECT subject_ref FROM approvals WHERE id = ANY($1::text[]) ORDER BY subject_ref', [[custom.approvalId, timed.approvalId]])).rows;
+      assert.deepEqual(rows.map((row) => row.subject_ref).sort(), [customId, timedId].sort());
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    await assert.rejects(
+      makeApproved(bindRelease('rel.bad id', digest)),
+      (error) => isApprovalError(error) && error.code === 'APPROVAL_SUBJECT_INVALID',
+    );
+    const mismatch = await pool.connect();
+    try {
+      await mismatch.query('BEGIN');
+      await assert.rejects(createApproval(mismatch, {
+        principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-subject-mismatch', auditPool: pool,
+      }, {
+        kind: 'package-release-approve', tenantId: 'tenant-a', subjectType: 'PACKAGE_RELEASE', subjectRef: 'rel.subject.other',
+        payload: releasePayload(bindRelease('rel.subject.one', digest)),
+      }), (error) => isApprovalError(error) && error.code === 'APPROVAL_SUBJECT_INVALID');
+    } finally {
+      await mismatch.query('ROLLBACK').catch(() => {});
+      mismatch.release();
+    }
+    for (const extra of [
+      { releaseId: 'rel.same' },
+      { releaseContentDigest: digest },
+      { assetVersionId: 'asset.same' },
+    ]) {
+      await assert.rejects(
+        makeApproved({ ...bindRelease(`rel.forbidden.${extra.releaseId ? 'id' : extra.assetVersionId ? 'asset' : 'digest'}`, digest), ...extra }),
+        (error) => isApprovalError(error) && error.code === 'APPROVAL_PAYLOAD_INVALID',
+      );
+    }
+    await assert.rejects(
+      makeApproved(bindRelease('rel.bad.action', digest, 'rbr.release.start')),
+      (error) => isApprovalError(error) && error.code === 'APPROVAL_PAYLOAD_INVALID',
+    );
+  });
+
+  test('四眼的第二票不能来自申请人，grant 角色不能决定新 kind', async () => {
+    const digest = DIGEST('2');
+    const seeded = await seedRelease({ digest });
+    const partial = await makeApproved(bindRelease(seeded.releaseId, digest), { votes: 1 });
+    const requesterVote = await nonceFor(app, partial.approvalId, requesterHeaders);
+    assert.equal(requesterVote.statusCode, 403, requesterVote.body);
+    assert.equal(requesterVote.json().error.code, 'APPROVAL_SOD_VIOLATION');
+    assert.equal((await releaseRow(seeded.releaseId)).status, 'PENDING_APPROVAL');
+    assert.equal((await approvalFact(partial.approvalId)).status, 'PENDING');
+
+    const grantVote = await nonceFor(app, partial.approvalId, grantApproverA);
+    assert.equal(grantVote.statusCode, 403, grantVote.body);
+    assert.equal(grantVote.json().error.code, 'AUTHZ_DENIED');
+    assert.equal((await approvalFact(partial.approvalId)).consumed_at, null);
+
+    const grantPayloadBody = grantPayload({ tenantId: 'tenant-a' });
+    const grantClient = await pool.connect();
+    let grantId;
+    try {
+      await grantClient.query('BEGIN');
+      grantId = (await createApproval(grantClient, {
+        principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-grant-role', auditPool: pool,
+      }, {
+        kind: 'market-agent-grant', tenantId: 'tenant-a', subjectType: 'USAGE_GRANT', subjectRef: grantRef(), payload: grantPayloadBody,
+      })).approvalId;
+      await grantClient.query('COMMIT');
+    } catch (error) {
+      await grantClient.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      grantClient.release();
+    }
+    const releaseRole = await nonceFor(app, grantId, approverA);
+    assert.equal(releaseRole.statusCode, 403, releaseRole.body);
+    assert.equal(releaseRole.json().error.code, 'AUTHZ_DENIED');
+  });
+
+  test('硬切换后 market-agent-grant 即使字段碰巧对齐也不能批准发布', async () => {
+    const digest = DIGEST('0');
+    const seeded = await seedRelease({ digest });
+    const payload = grantPayload({
+      tenantId: 'tenant-a',
+      releaseId: seeded.releaseId,
+      releaseContentDigest: digest,
+      packageReleaseId: seeded.releaseId,
+      contentDigest: digest,
+      action: PACKAGE_RELEASE_TRANSITION_ACTION.approve,
+      resource: packageReleaseResource(seeded.releaseId),
+    });
+    const client = await pool.connect();
+    let created;
+    try {
+      await client.query('BEGIN');
+      created = await createApproval(client, {
+        principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-old-kind', auditPool: pool,
+      }, {
+        kind: 'market-agent-grant', tenantId: 'tenant-a', subjectType: 'USAGE_GRANT', subjectRef: grantRef(), payload,
+      });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    const first = await approveVote(created.approvalId, created.payloadHash, grantApproverA);
+    const second = await approveVote(created.approvalId, created.payloadHash, grantApproverB);
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(second.statusCode, 200, second.body);
+    assert.equal(second.json().status, 'APPROVED');
+    const res = await approveCall(seeded.releaseId, { approvalId: created.approvalId });
+    assert.equal(res.statusCode, 409, res.body);
+    assert.equal(res.json().error.code, 'APPROVAL_KIND_MISMATCH');
+    assert.equal((await releaseRow(seeded.releaseId)).status, 'PENDING_APPROVAL');
+    assert.equal((await approvalFact(created.approvalId)).status, 'APPROVED');
+    assert.equal((await approvalFact(created.approvalId)).consumed_package_release_id, null);
+    assert.equal(await outboxCount(seeded.releaseId, 'releases.approved'), 0);
+  });
+
+  test('仍为 APPROVED 的新 kind 不能被通用执行消费，之后发布路径仍能消费', async () => {
+    const digest = DIGEST('2');
+    const seeded = await seedRelease({ digest });
+    const created = await makeApproved(bindRelease(seeded.releaseId, digest));
+    const execution = await pool.connect();
+    try {
+      await execution.query('BEGIN');
+      await assert.rejects(
+        consumeApproval(execution, { principalId: operator.userId, tenantIds: ['tenant-a'], auditPool: pool }, {
+          approvalId: created.approvalId, actionExecutionId: 'axe.pkgrel.early',
+        }),
+        (error) => isApprovalError(error) && error.code === 'APPROVAL_KIND_MISMATCH',
+      );
+      await execution.query('ROLLBACK');
+    } finally {
+      execution.release();
+    }
+    const before = await approvalFact(created.approvalId);
+    assert.equal(before.status, 'APPROVED');
+    assert.equal(before.action_execution_id, null);
+    assert.equal(before.consumed_at, null);
+    const approved = await approveCall(seeded.releaseId, { approvalId: created.approvalId });
+    assert.equal(approved.statusCode, 200, approved.body);
+    assert.equal(approved.json().idempotentReplay, false);
+    const after = await approvalFact(created.approvalId);
+    assert.equal(after.status, 'CONSUMED');
+    assert.equal(after.consumed_package_release_id, seeded.releaseId);
+    assert.equal(after.action_execution_id, null);
+  });
+
+  test('创建发布 id 与 subjectRef 共用安全字符集，空格和非法字符在创建时拒绝', async () => {
+    const digest = DIGEST('4');
+    const seeded = await seedRelease({ digest });
+    const goodId = `caller-release_${seq}`;
+    assert.equal(PACKAGE_RELEASE_ID_PATTERN.test(goodId), true);
+    const good = await call('/api/v1/package-releases', { body: { artifactId: seeded.artifactId, id: goodId } });
+    assert.equal(good.statusCode, 200, good.body);
+    assert.equal(good.json().id, goodId);
+    assert.equal(good.json().status, 'PENDING_APPROVAL');
+    const omitted = await call('/api/v1/package-releases', { body: { artifactId: seeded.artifactId } });
+    assert.equal(omitted.statusCode, 200, omitted.body);
+    assert.match(omitted.json().id, /^rel\.[0-9]+$/);
+    const illegal = ['rel.bad id', 'rel.bad/id', '发布', '', ' rel.ok', 'rel.ok ', 'rel.bad\tid', 'rel.bad\nid'];
+    for (const id of illegal) {
+      assert.equal(PACKAGE_RELEASE_ID_PATTERN.test(id), false, JSON.stringify(id));
+      const bad = await call('/api/v1/package-releases', { body: { artifactId: seeded.artifactId, id } });
+      assert.equal(bad.statusCode, 400, `${JSON.stringify(id)} ${bad.body}`);
+      assert.equal(bad.json().error.code, 'RELEASE_ID_INVALID');
+      const stored = (await pool.query('SELECT id FROM package_release WHERE id=$1', [id])).rows;
+      assert.equal(stored.length, 0, JSON.stringify(id));
+    }
+    for (const subjectRef of ['rel.bad id', 'rel/x', '', ' ', '发布', 'rel.bad\nid']) {
+      await assert.rejects(
+        makeApproved(bindRelease(subjectRef, digest), { votes: 0 }),
+        (error) => isApprovalError(error) && error.code === 'APPROVAL_SUBJECT_INVALID',
+        JSON.stringify(subjectRef),
+      );
+    }
+  });
+
+  test('新 kind 的 subjectType 必须是 PACKAGE_RELEASE', async () => {
+    const digest = DIGEST('5');
+    const subjectRef = `rel.subject.type.${++seq}`;
+    for (const subjectType of ['USAGE_GRANT', 'PACKAGE', 'LISTING']) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await assert.rejects(createApproval(client, {
+          principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-subject-type', auditPool: pool,
+        }, {
+          kind: 'package-release-approve', tenantId: 'tenant-a', subjectType, subjectRef,
+          payload: releasePayload(bindRelease(subjectRef, digest)),
+        }), (error) => isApprovalError(error) && error.code === 'APPROVAL_SUBJECT_INVALID');
+      } finally {
+        await client.query('ROLLBACK').catch(() => {});
+        client.release();
+      }
+    }
+    const rows = (await pool.query('SELECT id FROM approvals WHERE subject_ref=$1', [subjectRef])).rows;
+    assert.equal(rows.length, 0);
+  });
+
+  test('admin 批新 kind 仍要两名不同主体，通过后 activation 保持 N/A', async () => {
+    const digest = DIGEST('6');
+    const seeded = await seedRelease({ digest });
+    const created = await makeApproved(bindRelease(seeded.releaseId, digest), { votes: 0 });
+    const stored = await approvalFact(created.approvalId);
+    assert.equal(stored.status, 'PENDING');
+    const count = (await pool.query('SELECT required_approver_count, activation_state FROM approvals WHERE id=$1', [created.approvalId])).rows[0];
+    assert.equal(count.required_approver_count, 2);
+    assert.equal(count.activation_state, 'N/A');
+    const adminA = user('u.admin.a', 'admin');
+    const adminB = user('u.admin.b', 'admin');
+    const first = await approveVote(created.approvalId, created.payloadHash, adminA);
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(first.json().status, 'PENDING');
+    assert.equal(first.json().activationState, 'N/A');
+    assert.equal(first.json().secondApproverRequired, true);
+    assert.equal(first.json().approvalsReceived, 1);
+    const again = await nonceFor(app, created.approvalId, adminA);
+    assert.equal(again.statusCode, 409, again.body);
+    assert.equal(again.json().error.code, 'APPROVAL_SECOND_APPROVER_REQUIRED');
+    assert.equal((await approvalFact(created.approvalId)).status, 'PENDING');
+    const second = await approveVote(created.approvalId, created.payloadHash, adminB);
+    assert.equal(second.statusCode, 200, second.body);
+    assert.equal(second.json().status, 'APPROVED');
+    assert.equal(second.json().activationState, 'N/A');
+    assert.equal(second.json().approvalsReceived, 2);
+    const done = (await pool.query('SELECT status, activation_state, approvals_received FROM approvals WHERE id=$1', [created.approvalId])).rows[0];
+    assert.equal(done.status, 'APPROVED');
+    assert.equal(done.activation_state, 'N/A');
+    assert.equal(done.approvals_received, 2);
+    assert.equal((await releaseRow(seeded.releaseId)).status, 'PENDING_APPROVAL');
+  });
+
+  test('rbr-release-approver 不能粗读 SEC 审批，仍能决定自己的 kind', async () => {
+    const digest = DIGEST('8');
+    const seeded = await seedRelease({ digest });
+    const created = await makeApproved(bindRelease(seeded.releaseId, digest), { votes: 0 });
+    const grantClient = await pool.connect();
+    let grantId;
+    try {
+      await grantClient.query('BEGIN');
+      grantId = (await createApproval(grantClient, {
+        principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-read-grant', auditPool: pool,
+      }, {
+        kind: 'market-agent-grant', tenantId: 'tenant-a', subjectType: 'USAGE_GRANT', subjectRef: grantRef(), payload: grantPayload({ tenantId: 'tenant-a' }),
+      })).approvalId;
+      await grantClient.query('COMMIT');
+    } catch (error) {
+      await grantClient.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      grantClient.release();
+    }
+    const list = await app.inject({ method: 'GET', url: '/api/v1/approvals', headers: approverA });
+    assert.equal(list.statusCode, 403, list.body);
+    assert.equal(list.json().error.code, 'AUTHZ_DENIED');
+    const own = await app.inject({ method: 'GET', url: `/api/v1/approvals/${created.approvalId}`, headers: approverA });
+    assert.equal(own.statusCode, 403, own.body);
+    const other = await app.inject({ method: 'GET', url: `/api/v1/approvals/${grantId}`, headers: approverA });
+    assert.equal(other.statusCode, 403, other.body);
+    const adminRead = await app.inject({ method: 'GET', url: `/api/v1/approvals/${created.approvalId}`, headers: user('u.admin.read', 'admin') });
+    assert.equal(adminRead.statusCode, 200, adminRead.body);
+    assert.equal(adminRead.json().kind, 'package-release-approve');
+    const grantRead = await app.inject({ method: 'GET', url: `/api/v1/approvals/${grantId}`, headers: grantApproverA });
+    assert.equal(grantRead.statusCode, 200, grantRead.body);
+    const permitted = await app.inject({
+      method: 'GET', url: `/api/v1/approvals/${created.approvalId}`,
+      headers: { 'x-test-auth': JSON.stringify({ userId: 'u.release.read', roles: ['rbr-release-approver'], permissions: ['sec.approval.read'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' }) },
+    });
+    assert.equal(permitted.statusCode, 200, permitted.body);
+    const nonce = await nonceFor(app, created.approvalId, approverA);
+    assert.equal(nonce.statusCode, 200, nonce.body);
+    const grantNonce = await nonceFor(app, grantId, approverA);
+    assert.equal(grantNonce.statusCode, 403, grantNonce.body);
+    assert.equal(grantNonce.json().error.code, 'AUTHZ_DENIED');
+  });
+
+  test('SEC 服务能创建新 kind，发布路径只消费', async () => {
+    const digest = DIGEST('a');
+    const releaseId = `rel.sec.producer.${++seq}`;
+    const payload = releasePayload(bindRelease(releaseId, digest));
+    const created = await app.inject({
+      method: 'POST', url: '/api/v1/approvals',
+      headers: { 'x-service': 'sec', 'x-service-tenant': 'tenant-a' },
+      payload: { kind: 'package-release-approve', tenantId: 'tenant-a', subjectType: 'PACKAGE_RELEASE', subjectRef: releaseId, payload },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    assert.equal(created.json().kind, 'package-release-approve');
+    assert.equal(created.json().status, 'PENDING');
+    assert.equal(created.json().activationState, 'N/A');
+    const row = (await pool.query('SELECT approval_type, required_approver_count, activation_state FROM approvals WHERE id=$1', [created.json().approvalId])).rows[0];
+    assert.equal(row.approval_type, 'package-release-approve');
+    assert.equal(row.required_approver_count, 2);
+    assert.equal(row.activation_state, 'N/A');
+    for (const headers of [user('u.admin', 'admin'), { 'x-service': 'flt' }, approverA]) {
+      const denied = await app.inject({
+        method: 'POST', url: '/api/v1/approvals', headers,
+        payload: { kind: 'package-release-approve', tenantId: 'tenant-a', subjectType: 'PACKAGE_RELEASE', subjectRef: `${releaseId}.other`, payload: releasePayload(bindRelease(`${releaseId}.x`, digest)) },
+      });
+      assert.equal(denied.statusCode, 403, `${JSON.stringify(headers)} ${denied.body}`);
+      assert.equal(denied.json().error.code, 'AUTHZ_DENIED');
+    }
+  });
+
+  test('未消费的新 kind 不能走资产消费，已消费回放要核对 approval_type', async () => {
+    const digest = DIGEST('c');
+    const seeded = await seedRelease({ digest });
+    const pending = await makeApproved(bindRelease(seeded.releaseId, digest));
+    const assetTry = await pool.connect();
+    try {
+      await assetTry.query('BEGIN');
+      await assert.rejects(consumeApprovalForAssetRelease(assetTry, {
+        principalId: operator.userId, tenantIds: ['tenant-a'], auditPool: pool,
+      }, {
+        approvalId: pending.approvalId, tenantId: 'tenant-a', action: 'ast.version.approve',
+        resource: 'asset.pkgrel.kind', assetVersionId: 'asset.pkgrel.kind', digest,
+      }), (error) => isApprovalError(error) && error.code === 'APPROVAL_KIND_MISMATCH');
+      await assetTry.query('ROLLBACK');
+    } finally {
+      assetTry.release();
+    }
+    const untouched = await approvalFact(pending.approvalId);
+    assert.equal(untouched.status, 'APPROVED');
+    assert.equal(untouched.consumed_at, null);
+    assert.equal(untouched.consumed_asset_version_id, null);
+    assert.equal(untouched.consumed_package_release_id, null);
+
+    const marked = await pool.connect();
+    try {
+      await marked.query('BEGIN');
+      await marked.query("UPDATE approvals SET status='CONSUMED', consumed_at=now() WHERE id=$1", [pending.approvalId]);
+      await assert.rejects(consumeApproval(marked, {
+        principalId: operator.userId, tenantIds: ['tenant-a'], auditPool: pool,
+      }, { approvalId: pending.approvalId, actionExecutionId: 'axe.pkgrel.replay.kind' }),
+      (error) => isApprovalError(error) && error.code === 'APPROVAL_KIND_MISMATCH');
+      await marked.query('ROLLBACK');
+    } finally {
+      marked.release();
+    }
+    assert.equal((await approvalFact(pending.approvalId)).status, 'APPROVED');
+
+    const approved = await approveCall(seeded.releaseId, { approvalId: pending.approvalId });
+    assert.equal(approved.statusCode, 200, approved.body);
+    await pool.query("UPDATE approvals SET approval_type='action' WHERE id=$1", [pending.approvalId]);
+    const replay = await approveCall(seeded.releaseId, { approvalId: pending.approvalId });
+    assert.equal(replay.statusCode, 409, replay.body);
+    assert.equal(replay.json().error.code, 'APPROVAL_KIND_MISMATCH');
+    assert.equal((await releaseRow(seeded.releaseId)).status, 'APPROVED');
+    assert.equal(await outboxCount(seeded.releaseId, 'releases.approved'), 1);
+    const fact = await approvalFact(pending.approvalId);
+    assert.equal(fact.status, 'CONSUMED');
+    assert.equal(fact.consumed_package_release_id, seeded.releaseId);
   });
 });

@@ -24,6 +24,7 @@ import {
   isPackageReleaseAuthDisabled,
   transitionGuardedPackageRelease,
 } from './package-release-auth.js';
+import { PACKAGE_RELEASE_ID_PATTERN } from './sec-approval-kinds.js';
 import {
   ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE,
   buildOntologyDependencyManifest,
@@ -569,15 +570,24 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     SUPERSEDED: ['ACTIVE'],
   };
 
-  // 创建发布（PENDING_APPROVAL）
+  // 创建发布（PENDING_APPROVAL）。id 与审批 subjectRef 共用 PACKAGE_RELEASE_ID_PATTERN，原样拒绝非法字符。
   app.post('/api/v1/package-releases', async (req, reply) => {
     const b = req.body as any;
-    if (!b.artifactId) return fail(reply, 400, 'ARTIFACT_REQUIRED', 'artifactId is required');
+    const requestedId = b?.id;
+    let releaseId: string;
+    if (requestedId === undefined || requestedId === null) {
+      releaseId = `rel.${Date.now()}`;
+    } else if (typeof requestedId !== 'string' || !PACKAGE_RELEASE_ID_PATTERN.test(requestedId)) {
+      return fail(reply, 400, 'RELEASE_ID_INVALID', 'package release id may only contain letters, digits, ".", "_" and "-"');
+    } else {
+      releaseId = requestedId;
+    }
+    if (!b?.artifactId) return fail(reply, 400, 'ARTIFACT_REQUIRED', 'artifactId is required');
     const art = await pool.query('SELECT * FROM build_artifact WHERE id=$1', [b.artifactId]);
     if (!art.rows[0]) return fail(reply, 404, 'ARTIFACT_NOT_FOUND', 'artifact not found');
     const { rows } = await pool.query(
       "INSERT INTO package_release (id, artifact_id, content_digest, target_selector, status) VALUES ($1,$2,$3,$4,'PENDING_APPROVAL') RETURNING *",
-      [b.id ?? `rel.${Date.now()}`, b.artifactId, art.rows[0].content_digest, b.targetSelector ?? {}],
+      [releaseId, b.artifactId, art.rows[0].content_digest, b.targetSelector ?? {}],
     );
     return rows[0];
   });
