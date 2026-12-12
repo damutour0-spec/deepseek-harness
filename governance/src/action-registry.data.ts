@@ -587,6 +587,28 @@ export const ACTION_REGISTRY_DATA: ActionRegistryData = {
       "authorization": "不由 ast.asset.read 或 sec.secretref.read 蕴含。无本动作时响应省略 endpointRef。未登记名称 403 ACTION_NOT_REGISTERED。"
     },
     {
+      "action": "ast.connector.manage",
+      "domain": "ast",
+      "resource": "Connector",
+      "risk": "R2",
+      "aliases": [],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "管理未绑定 Studio 草稿的 legacy Connector 实体：创建、读取、更新、删除及其元数据/健康/变更提议子资源。绑定草稿的 Connector 仍走 ast.draft.read / ast.draft.update。",
+      "authorization": "租户只来自已验证 Principal，不接受请求体缺省；同租户主体必须显式持有本动作。不由 ast.connector.discover、ast.connector.acceptproposal 或 ast.draft.update 蕴含。未登记名称 403 ACTION_NOT_REGISTERED。"
+    },
+    {
+      "action": "ast.modeling.manage",
+      "domain": "ast",
+      "resource": "ModelingSession",
+      "risk": "R2",
+      "aliases": [],
+      "status": "active",
+      "owner": "AST",
+      "semantics": "管理 Modeling Studio 会话的创建、读取、结构生成、候选评审、联合校验与物化。物化创建的 asset_definition / asset_drafts 使用会话所属租户。",
+      "authorization": "租户只来自已验证 Principal，不接受请求体缺省；同租户主体必须显式持有本动作。不由 ast.schema.validate、ast.candidate.review、ast.draft.create 或 ast.asset.read 蕴含。未登记名称 403 ACTION_NOT_REGISTERED。"
+    },
+    {
       "action": "rbr.role.read",
       "domain": "rbr",
       "resource": "RoleDefinition",

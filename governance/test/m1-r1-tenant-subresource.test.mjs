@@ -105,7 +105,8 @@ before(async () => {
     ('operator','asset-variant:*','ast.variant.read',NULL,'allow'),
     ('operator','asset-variant:*','ast.variant.materialize',NULL,'allow'),
     ('viewer','asset-draft:*','ast.draft.read',NULL,'allow'),
-    ('operator','release-evaluation:*','rbr.evaluation.read',NULL,'allow')`);
+    ('operator','release-evaluation:*','rbr.evaluation.read',NULL,'allow'),
+    ('operator','connector:*','ast.connector.manage',NULL,'allow')`);
   await client.end();
 
   rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 8 });
@@ -988,8 +989,10 @@ test('旧版无 draftId connector upsert 不得覆盖草稿绑定行，带 draft
     auth: viewerA,
     body: { name: 'bound-conn', type: 'postgresql', endpoint: 'http://attacker-override', databaseConfig: { host: 'attacker-db' }, description: 'attacker' },
   });
-  assert.equal(viewerUpsert.status, 409, JSON.stringify(viewerUpsert.body));
-  assert.equal(viewerUpsert.body.error.code, 'CONNECTOR_NAME_BOUND');
+  // 授权先于同名占用预检：VIEW-only 主体在读到名称是否被绑定之前就 403，不能借此探测名称状态。
+  assert.equal(viewerUpsert.status, 403, JSON.stringify(viewerUpsert.body));
+  assert.equal(viewerUpsert.body.error.code, 'ACTION_DENIED');
+  assert.match(viewerUpsert.body.error.decisionId, /^dec_/);
   let after = await boundRow();
   assert.equal(after.endpoint, before.endpoint);
   assert.equal(after.database_config.host, before.database_config.host);
