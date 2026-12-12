@@ -37,7 +37,7 @@
 | `ASSET_VERSION_EVALUATED` | `EVALUATED` | 既有评估路由（`POST /api/v1/asset-evaluation-runs`，status=passed 且绑定同一 `content_digest`） | `ast.version.evaluate` | `asset-lifecycle:evaluate:<versionId>:<contentDigest>:<evaluationRunId>` |
 | `ASSET_VERSION_APPROVED` | `APPROVED` | 显式生命周期迁移（策略要求审批时） | `ast.version.approve` | `asset-lifecycle:<versionId>:<from>->APPROVED` |
 | `ASSET_VERSION_PUBLISHED` | `PUBLISHED` | 既有发布路由（`POST /api/v1/assets/:id/versions/:version/publish`）或显式迁移 | `ast.version.publish` | `asset-lifecycle:publish:<versionId>:<contentDigest>` |
-| `ASSET_VERSION_DEPRECATED` | `DEPRECATED` | 显式迁移 / 既有 `deprecate` 路由（S2 已冻结的事件语义） | `ast.version.deprecate` | `asset-lifecycle:<versionId>:<from>->DEPRECATED` |
+| `ASSET_VERSION_DEPRECATED` | `DEPRECATED` | 显式迁移、版本级 `POST /api/v1/assets/:id/versions/:version/deprecate`、资产级 `POST /api/v1/assets/:id/deprecate`。后两条在同一事务写本事件和业务审计；授权 Decision 不能代替这条配对 | `ast.version.deprecate` | `asset-lifecycle:<versionId>:<from>->DEPRECATED` |
 
 约束：
 
@@ -105,10 +105,23 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 `ASSET_TYPE_CONTENT_INVALID`、`ASSET_TYPE_CONTENT_TOO_LARGE`、
 `ASSET_LIFECYCLE_TRANSITION_INVALID`、`ASSET_LIFECYCLE_TARGET_INVALID`、`ASSET_LIFECYCLE_IDEMPOTENCY_CONFLICT`、
 `ASSET_LIFECYCLE_REASON_INVALID`、`ASSET_APPROVAL_REQUIRED`、`ASSET_APPROVAL_ID_REQUIRED`、
+`ASSET_ARCHIVE_UNDECIDED`、
 `ASSET_PERMISSION_DENIED`、`ASSET_PERMISSION_CONFLICT`、`ASSET_PERMISSION_INVALID`、
 `ASSET_PERMISSION_TENANT_MISMATCH`、`ASSET_PERMISSION_VERSION_INVALID`、`ASSET_PERMISSION_NOT_FOUND`。
 
 复用既有错误码：`ASSET_EVALUATION_REQUIRED`、`ASSET_VERSION_DEPRECATED`、`ASSET_NOT_FOUND`、`ASSET_VERSION_NOT_FOUND`（语义不变）。
+
+`ASSET_ARCHIVE_UNDECIDED`（HTTP 409）：归档别名 `archive` / `archived` / `归档`（忽略大小写和首尾空白）出现在
+`POST /api/v1/assets/:id/archive`、`POST /api/v1/assets/:id/versions/:version/archive`、
+`POST /api/v1/asset-versions/:versionId/archive`，或生命周期请求的 `to` / `state` / `lifecycleState`。
+不写 `asset_lifecycle_event`，不写新状态列，不把该词投影到 `lifecycle_state`。HD-1 未关闭前保持失败关闭。
+
+资产级 `POST /api/v1/assets/:id/deprecate`：任一版本的有效状态是 `DRAFT` 或 `VALIDATED` 时，整笔
+`409 ASSET_LIFECYCLE_TRANSITION_INVALID`（与显式生命周期同一码、同一 `from -> DEPRECATED` 文案）。
+不改 `asset_definition.status`，也不改该资产的其他版本。`FROZEN` / `EVALUATED` / `APPROVED` / `PUBLISHED`
+仍按迁移表进入现有 `DEPRECATED`，并在同一事务写入 `ASSET_VERSION_DEPRECATED` 与
+`asset_audit_event`（`action=ast.version.deprecate`，`safe_reason_code=ASSET_VERSION_DEPRECATED`，`outcome=SUCCEEDED`）。
+重复停用不再写第二条事件或第二条业务审计。
 
 校验入口的失败码：HTTP 层仍是 `422 ASSET_TYPE_CONTENT_INVALID`（P0-2 语义不变）；`ontology` 的稳定域内码
 （`ONT_*`）在 `error.details.diagnostics[].code/path`，并 additively 提供 `error.details.firstError`。这些 `ONT_*`
@@ -138,4 +151,5 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-12 | GAPA-R3-04：登记 `ASSET_ARCHIVE_UNDECIDED`。资产级停用在 `DRAFT`/`VALIDATED` 上整笔 409。资产级与版本级停用补齐 `ASSET_VERSION_DEPRECATED` 事件和 `ast.version.deprecate` 业务审计配对。不新增生命周期词。 |
 | 2026-11-24 | C1 / QA F-01：`POST /api/v1/asset-types/ontology/validate` 由结构骨架改为 P0-3 真 Compiler/Validator（四层报告 + `ONT_*`）；非 ontology 类型保留骨架并显式 `skeleton:true`。P0-2 响应字段语义与 HTTP 形状不变，仅新增 additive 字段。 |

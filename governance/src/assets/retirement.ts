@@ -3,7 +3,13 @@
  * 不新增生命周期词，不新增状态列，不改冻结正文与 content_digest。
  */
 import type { Pool } from 'pg';
-import { actorOf, assetError } from './identity.js';
+import {
+  ASSET_LIFECYCLE_TRANSITIONS,
+  LIFECYCLE_TRANSITION_INVALID_CODE,
+  deriveLifecycleState,
+  recordLifecycleEvent,
+} from '../asset-lifecycle.js';
+import { actorOf, assetError, requestIdOf } from './identity.js';
 
 export const ASSET_ARCHIVE_UNDECIDED_CODE = 'ASSET_ARCHIVE_UNDECIDED';
 export const RETIREMENT_LIFECYCLE_STATE = 'DEPRECATED' as const;
@@ -26,51 +32,82 @@ export function rejectUndecidedAssetArchive(): never {
   );
 }
 
+/** DRAFT/VALIDATED 不能进入 DEPRECATED。与显式生命周期同一 409，不写事件、不改其他版本。 */
+export function rejectBlockedDeprecation(from: string, extra?: Record<string, unknown>): never {
+  const allowed = (ASSET_LIFECYCLE_TRANSITIONS as Record<string, readonly string[]>)[from] ?? [];
+  throw assetError(
+    409,
+    LIFECYCLE_TRANSITION_INVALID_CODE,
+    `illegal lifecycle transition ${from} -> DEPRECATED`,
+    { from, to: 'DEPRECATED', allowed: [...allowed], ...extra },
+  );
+}
+
+const BLOCKED_DEPRECATION_STATES = new Set(['DRAFT', 'VALIDATED']);
+
 /**
- * 资产级停用：定义状态仍用既有 `deprecated`，版本状态与投影都写成现有 `DEPRECATED`。
- * 不改 content_digest，不写新的生命周期词。
+ * 资产级停用：定义状态仍用既有 `deprecated`。
+ * 任一版本处于 DRAFT/VALIDATED 时整笔拒绝，不改定义、不改其余版本。
+ * 允许迁移的版本在同一事务写 `ASSET_VERSION_DEPRECATED` 事件和 `ast.version.deprecate` 业务审计。
+ * 不改 content_digest，不写新的生命周期词。授权审计不能代替这条业务配对。
  */
-export async function retireAssetDefinition(pool: Pool, req: any, assetId: string): Promise<Record<string, unknown>> {
+export async function retireAssetDefinition(
+  pool: Pool,
+  req: any,
+  assetId: string,
+  decision?: { decisionId?: string; policyVersion?: string; policyDigest?: string } | null,
+): Promise<Record<string, unknown>> {
   const actor = actorOf(req);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const updated = (await client.query(
-      "UPDATE asset_definition SET status='deprecated' WHERE id=$1 RETURNING *",
-      [assetId],
-    )).rows[0];
-    if (!updated) {
+    const definition = (await client.query('SELECT * FROM asset_definition WHERE id=$1 FOR UPDATE', [assetId])).rows[0];
+    if (!definition) {
       await client.query('ROLLBACK');
       throw assetError(404, 'ASSET_NOT_FOUND', 'asset not found');
     }
-    const retired = (await client.query(
-      `UPDATE asset_version
-          SET status='DEPRECATED',
-              lifecycle_state='DEPRECATED',
-              lifecycle_state_at=now(),
-              deprecated_at=COALESCE(deprecated_at, now()),
-              deprecated_by=COALESCE(deprecated_by, $2),
-              lifecycle_revision=lifecycle_revision+1
-        WHERE asset_id=$1 AND status IS DISTINCT FROM 'DEPRECATED'
-        RETURNING id, content_digest`,
-      [assetId, actor.actorId],
-    )).rows;
-    const aligned = (await client.query(
-      `UPDATE asset_version
-          SET lifecycle_state='DEPRECATED',
-              lifecycle_state_at=COALESCE(lifecycle_state_at, now())
-        WHERE asset_id=$1
-          AND status='DEPRECATED'
-          AND lifecycle_state IS DISTINCT FROM 'DEPRECATED'
-        RETURNING id`,
+    const versions = (await client.query('SELECT * FROM asset_version WHERE asset_id=$1 FOR UPDATE', [assetId])).rows;
+    const planned = versions.map((row) => ({ row, from: deriveLifecycleState(row, definition).state }));
+    const blocked = planned.filter((item) => BLOCKED_DEPRECATION_STATES.has(item.from));
+    if (blocked.length > 0) {
+      rejectBlockedDeprecation(blocked[0].from, { blockedVersionIds: blocked.map((item) => item.row.id) });
+    }
+    const updated = (await client.query(
+      "UPDATE asset_definition SET status='deprecated', updated_at=now() WHERE id=$1 RETURNING *",
       [assetId],
-    )).rows;
+    )).rows[0];
+    const retired: string[] = [];
+    const aligned: string[] = [];
+    for (const item of planned) {
+      if (item.from === 'DEPRECATED') continue;
+      const wasDeprecated = item.row.status === 'DEPRECATED';
+      await recordLifecycleEvent(client, {
+        assetId,
+        versionId: item.row.id,
+        toState: 'DEPRECATED',
+        fromState: item.from,
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        requestId: requestIdOf(req),
+        tenantId: definition.tenant_id,
+        reason: null,
+        contentDigest: item.row.content_digest ?? null,
+        idempotencyKey: `asset-lifecycle:${item.row.id}:${item.from}->DEPRECATED`,
+        safeReasonCode: 'ASSET_VERSION_DEPRECATED',
+        decisionId: decision?.decisionId ?? null,
+        policyVersion: decision?.policyVersion ?? null,
+        policyDigest: decision?.policyDigest ?? null,
+      });
+      if (wasDeprecated) aligned.push(item.row.id);
+      else retired.push(item.row.id);
+    }
     await client.query('COMMIT');
     return {
       ...updated,
       lifecycleStatus: RETIREMENT_LIFECYCLE_STATE,
-      retiredVersionIds: retired.map((row) => row.id),
-      alignedVersionIds: aligned.map((row) => row.id),
+      retiredVersionIds: retired,
+      alignedVersionIds: aligned,
+      idempotentReplay: retired.length === 0 && aligned.length === 0,
     };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});

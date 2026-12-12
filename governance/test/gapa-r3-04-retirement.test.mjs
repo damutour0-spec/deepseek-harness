@@ -52,8 +52,9 @@ async function runMigrations(client) {
   }
 }
 
-async function call(method, path, body) {
-  const headers = { 'x-test-auth': JSON.stringify(owner) };
+async function call(method, path, body, options = {}) {
+  const headers = { 'x-test-auth': JSON.stringify(options.auth ?? owner) };
+  if (options.headers) Object.assign(headers, options.headers);
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(`${baseUrl}${path}`, {
     method,
@@ -61,7 +62,38 @@ async function call(method, path, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
+  return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null };
+}
+
+async function insertVersionedAsset(assetId, versions) {
+  await rawPool.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, tags, source, license)
+     VALUES ($1,'Skill',$2,'u.owner-a','tenant-a','active','skill','[]','{}',NULL)`,
+    [assetId, assetId],
+  );
+  for (const version of versions) {
+    await rawPool.query(
+      `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, lifecycle_state)
+       VALUES ($1,$2,$3,$4,'{"name":"r304"}','[]','{}','passed','u.owner-a',$5)`,
+      [`${assetId}@${version.label}`, assetId, version.label, version.digest ?? DIGEST, version.state],
+    );
+  }
+}
+
+async function deprecationPair(versionId) {
+  const events = (await rawPool.query(
+    `SELECT event_type, from_state, to_state, content_digest
+       FROM asset_lifecycle_event WHERE asset_version_id=$1 AND event_type='ASSET_VERSION_DEPRECATED'`,
+    [versionId],
+  )).rows;
+  const audits = (await rawPool.query(
+    `SELECT action, outcome, safe_reason_code
+       FROM asset_audit_event
+      WHERE resource_id=$1 AND action='ast.version.deprecate' AND outcome='SUCCEEDED'
+        AND safe_reason_code='ASSET_VERSION_DEPRECATED'`,
+    [versionId],
+  )).rows;
+  return { events, audits };
 }
 
 function assertNoNewLifecycleWord(value, label) {
@@ -164,6 +196,12 @@ test('GAPA-R3-04 废弃前后的生产引用，停用映射到 DEPRECATED，归�
   assert.equal(version.status, 'DEPRECATED');
   assert.equal(version.lifecycle_state, 'DEPRECATED');
   assert.equal(version.content_digest, DIGEST, 'deprecation must not rewrite the historical digest');
+  const paired = await deprecationPair(VERSION);
+  assert.equal(paired.events.length, 1);
+  assert.equal(paired.audits.length, 1);
+  assert.equal(paired.events[0].from_state, 'PUBLISHED');
+  assert.equal(paired.events[0].to_state, 'DEPRECATED');
+  assert.equal(paired.events[0].content_digest, DIGEST);
   assert.equal(historical.content_digest, (await rawPool.query(
     'SELECT content_digest FROM role_package WHERE id=$1',
     ['role.r304@1.0.0'],
@@ -219,6 +257,130 @@ test('GAPA-R3-04 废弃前后的生产引用，停用映射到 DEPRECATED，归�
   assert.equal(otherRow.status, 'DEPRECATED');
   assert.equal(otherRow.lifecycle_state, 'DEPRECATED');
   assert.equal(otherRow.content_digest, DIGEST);
+  const otherPair = await deprecationPair(otherVersion);
+  assert.equal(otherPair.events.length, 1);
+  assert.equal(otherPair.audits.length, 1);
+  assert.equal(otherPair.events[0].to_state, 'DEPRECATED');
+
+  const repeatAsset = 'asset.r304.repeat';
+  await insertVersionedAsset(repeatAsset, [{ label: '1.0.0', state: 'PUBLISHED' }]);
+  const repeatVersion = `${repeatAsset}@1.0.0`;
+  const repeatFirst = await call('POST', `/api/v1/assets/${encodeURIComponent(repeatAsset)}/deprecate`, {});
+  assert.equal(repeatFirst.status, 200, JSON.stringify(repeatFirst.body));
+  assert.equal(repeatFirst.body.idempotentReplay, false);
+  const repeatSecond = await call('POST', `/api/v1/assets/${encodeURIComponent(repeatAsset)}/deprecate`, {});
+  assert.equal(repeatSecond.status, 200, JSON.stringify(repeatSecond.body));
+  assert.equal(repeatSecond.body.idempotentReplay, true);
+  assert.deepEqual(repeatSecond.body.retiredVersionIds, []);
+  const repeatPair = await deprecationPair(repeatVersion);
+  assert.equal(repeatPair.events.length, 1, 'repeat without an idempotency key must not write a second event');
+  assert.equal(repeatPair.audits.length, 1, 'repeat without an idempotency key must not write a second business audit');
+
+  const keyedAsset = 'asset.r304.keyed';
+  await insertVersionedAsset(keyedAsset, [{ label: '1.0.0', state: 'PUBLISHED' }]);
+  const keyedVersion = `${keyedAsset}@1.0.0`;
+  const keyedFirst = await call('POST', `/api/v1/assets/${encodeURIComponent(keyedAsset)}/deprecate`, {}, {
+    headers: { 'idempotency-key': 'r304-asset-deprecate' },
+  });
+  assert.equal(keyedFirst.status, 200, JSON.stringify(keyedFirst.body));
+  const keyedSecond = await call('POST', `/api/v1/assets/${encodeURIComponent(keyedAsset)}/deprecate`, {}, {
+    headers: { 'idempotency-key': 'r304-asset-deprecate' },
+  });
+  assert.equal(keyedSecond.status, 200, JSON.stringify(keyedSecond.body));
+  assert.equal(keyedSecond.headers.get('x-idempotency-replayed'), 'true');
+  assert.deepEqual(keyedSecond.body, keyedFirst.body);
+  const keyedPair = await deprecationPair(keyedVersion);
+  assert.equal(keyedPair.events.length, 1);
+  assert.equal(keyedPair.audits.length, 1);
+
+  const versionKeyAsset = 'asset.r304.vkey';
+  await insertVersionedAsset(versionKeyAsset, [{ label: '1.0.0', state: 'PUBLISHED' }]);
+  const versionKeyId = `${versionKeyAsset}@1.0.0`;
+  const versionKeyPath = `/api/v1/assets/${encodeURIComponent(versionKeyAsset)}/versions/${encodeURIComponent('1.0.0')}/deprecate`;
+  const versionKeyFirst = await call('POST', versionKeyPath, { reason: 'retire keyed' }, {
+    headers: { 'idempotency-key': 'r304-version-deprecate' },
+  });
+  assert.equal(versionKeyFirst.status, 200, JSON.stringify(versionKeyFirst.body));
+  const versionKeyReplay = await call('POST', versionKeyPath, { reason: 'retire keyed' }, {
+    headers: { 'idempotency-key': 'r304-version-deprecate' },
+  });
+  assert.equal(versionKeyReplay.headers.get('x-idempotency-replayed'), 'true');
+  assert.deepEqual(versionKeyReplay.body, versionKeyFirst.body);
+  const versionKeyAgain = await call('POST', versionKeyPath, { reason: 'retire keyed' });
+  assert.equal(versionKeyAgain.status, 200, JSON.stringify(versionKeyAgain.body));
+  assert.equal(versionKeyAgain.body.idempotentReplay, true);
+  const versionKeyPair = await deprecationPair(versionKeyId);
+  assert.equal(versionKeyPair.events.length, 1);
+  assert.equal(versionKeyPair.audits.length, 1);
+
+  const mixed = 'asset.r304.mixed';
+  await insertVersionedAsset(mixed, [
+    { label: '1.0.0', state: 'PUBLISHED' },
+    { label: '1.1.0', state: 'DRAFT' },
+  ]);
+  const mixedDenied = await call('POST', `/api/v1/assets/${encodeURIComponent(mixed)}/deprecate`, {});
+  assert.equal(mixedDenied.status, 409, JSON.stringify(mixedDenied.body));
+  assert.equal(mixedDenied.body.error.code, 'ASSET_LIFECYCLE_TRANSITION_INVALID');
+  assert.match(mixedDenied.body.error.message, /DRAFT -> DEPRECATED/);
+  assert.deepEqual(mixedDenied.body.error.details.blockedVersionIds, [`${mixed}@1.1.0`]);
+  assert.equal((await rawPool.query('SELECT status FROM asset_definition WHERE id=$1', [mixed])).rows[0].status, 'active');
+  assert.equal((await rawPool.query('SELECT lifecycle_state FROM asset_version WHERE id=$1', [`${mixed}@1.0.0`])).rows[0].lifecycle_state, 'PUBLISHED');
+  assert.equal((await rawPool.query('SELECT lifecycle_state, status FROM asset_version WHERE id=$1', [`${mixed}@1.1.0`])).rows[0].lifecycle_state, 'DRAFT');
+  assert.equal((await deprecationPair(`${mixed}@1.0.0`)).events.length, 0);
+  assert.equal((await deprecationPair(`${mixed}@1.1.0`)).events.length, 0);
+
+  const validated = 'asset.r304.validated';
+  await insertVersionedAsset(validated, [{ label: '1.0.0', state: 'VALIDATED' }]);
+  const validatedDenied = await call('POST', `/api/v1/assets/${encodeURIComponent(validated)}/deprecate`, {});
+  assert.equal(validatedDenied.status, 409, JSON.stringify(validatedDenied.body));
+  assert.equal(validatedDenied.body.error.code, 'ASSET_LIFECYCLE_TRANSITION_INVALID');
+  assert.match(validatedDenied.body.error.message, /VALIDATED -> DEPRECATED/);
+  assert.equal((await rawPool.query('SELECT status FROM asset_definition WHERE id=$1', [validated])).rows[0].status, 'active');
+  assert.equal((await deprecationPair(`${validated}@1.0.0`)).events.length, 0);
+
+  const versionDraft = 'asset.r304.vdraft';
+  await insertVersionedAsset(versionDraft, [{ label: '1.0.0', state: 'DRAFT' }]);
+  const versionDraftDenied = await call(
+    'POST',
+    `/api/v1/assets/${encodeURIComponent(versionDraft)}/versions/${encodeURIComponent('1.0.0')}/deprecate`,
+    { reason: 'should fail' },
+  );
+  assert.equal(versionDraftDenied.status, 409, JSON.stringify(versionDraftDenied.body));
+  assert.equal(versionDraftDenied.body.error.code, 'ASSET_LIFECYCLE_TRANSITION_INVALID');
+  assert.equal((await rawPool.query(
+    'SELECT status, lifecycle_state FROM asset_version WHERE id=$1',
+    [`${versionDraft}@1.0.0`],
+  )).rows[0].lifecycle_state, 'DRAFT');
+  assert.equal((await deprecationPair(`${versionDraft}@1.0.0`)).events.length, 0);
+
+  const aliasEvents = (await rawPool.query('SELECT count(*)::int AS n FROM asset_lifecycle_event')).rows[0].n;
+  const aliasBodies = [
+    { to: 'archive' },
+    { to: 'ARCHIVE' },
+    { to: 'Archived' },
+    { to: ' archived ' },
+    { to: '归档' },
+    { to: ' 归档 ' },
+    { state: 'archived' },
+    { lifecycleState: 'ARCHIVE' },
+  ];
+  for (const body of aliasBodies) {
+    const alias = await call('POST', `/api/v1/asset-versions/${encodeURIComponent(VERSION)}/lifecycle`, body);
+    assert.equal(alias.status, 409, JSON.stringify({ body: alias.body, request: body }));
+    assert.equal(alias.body.error.code, 'ASSET_ARCHIVE_UNDECIDED');
+    assertNoNewLifecycleWord(alias.body, 'archive alias');
+  }
+  assert.equal((await rawPool.query('SELECT count(*)::int AS n FROM asset_lifecycle_event')).rows[0].n, aliasEvents);
+
+  const stranger = { userId: 'u.member-r304', roles: ['member'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+  const guarded = 'asset.r304.guarded';
+  await insertVersionedAsset(guarded, [{ label: '1.0.0', state: 'PUBLISHED' }]);
+  const forbidden = await call('POST', `/api/v1/assets/${encodeURIComponent(guarded)}/deprecate`, {}, { auth: stranger });
+  assert.equal(forbidden.status, 403, JSON.stringify(forbidden.body));
+  assert.equal(forbidden.body.error.code, 'ACTION_DENIED');
+  assert.equal((await rawPool.query('SELECT status FROM asset_definition WHERE id=$1', [guarded])).rows[0].status, 'active');
+  assert.equal((await rawPool.query('SELECT lifecycle_state FROM asset_version WHERE id=$1', [`${guarded}@1.0.0`])).rows[0].lifecycle_state, 'PUBLISHED');
+  assert.equal((await deprecationPair(`${guarded}@1.0.0`)).events.length, 0);
 
   const states = (await rawPool.query(
     'SELECT DISTINCT lifecycle_state FROM asset_version WHERE lifecycle_state IS NOT NULL',

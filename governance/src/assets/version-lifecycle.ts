@@ -18,13 +18,13 @@
  * 分号块，本卡在 service 层做引用保护，并在实施报告标 `NOT RUN`（见 S2 报告）。
  */
 import type { Pool } from 'pg';
-import { digestContent } from '../compiler.js';
-import { auditAssetAllow } from './audit-service.js';
+import { deriveLifecycleState, recordLifecycleEvent } from '../asset-lifecycle.js';
+import { isOwnerTenant, loadAssetRow } from './access.js';
 import {
   actorOf, ASSET_ACTIONS, AssetRouteContext, assetDenialError, assetError, assetTenantScope,
   requestIdOf, requireHumanActor,
 } from './identity.js';
-import { isOwnerTenant, loadAssetRow } from './access.js';
+import { rejectBlockedDeprecation } from './retirement.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -168,50 +168,51 @@ export async function deprecateAssetVersion(pool: Pool, req: any): Promise<Recor
   const requestedReplacedBy = normalizeReplacedBy(body.replacedBy ?? body.replacedByVersionId);
 
   if (lifecycleStatusOf(row) === 'DEPRECATED') return deprecateReplay(row, requestedReplacedBy);
+  const preview = deriveLifecycleState(row, asset);
+  if (preview.state === 'DRAFT' || preview.state === 'VALIDATED') rejectBlockedDeprecation(preview.state, { versionId: row.id });
 
-  const replacement = await resolveReplacement(pool, { assetId, versionId: row.id, replacedBy: requestedReplacedBy });
+  await resolveReplacement(pool, { assetId, versionId: row.id, replacedBy: requestedReplacedBy });
   const actor = actorOf(req);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const updated = (await client.query(
-      `UPDATE asset_version
-          SET status='DEPRECATED', lifecycle_state='DEPRECATED', lifecycle_state_at=now(),
-              replaced_by_version_id=$3, deprecated_at=now(), deprecated_by=$4,
-              deprecation_reason=$5, lifecycle_revision=lifecycle_revision+1
-        WHERE asset_id=$1 AND version=$2 AND status='ACTIVE'
-        RETURNING *`,
-      [assetId, versionLabel, requestedReplacedBy, actor.actorId, reason],
+    const locked = (await client.query(
+      'SELECT * FROM asset_version WHERE asset_id=$1 AND version=$2 FOR UPDATE',
+      [assetId, versionLabel],
     )).rows[0];
-    if (!updated) {
-      // 并发：另一个请求已经废弃；先回滚再按幂等／冲突口径返回。
+    if (!locked) {
       await client.query('ROLLBACK');
-      const current = (await pool.query('SELECT * FROM asset_version WHERE asset_id=$1 AND version=$2', [assetId, versionLabel])).rows[0];
-      if (!current) throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
-      return deprecateReplay(current, requestedReplacedBy);
+      throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
     }
-    const payload = {
+    if (lifecycleStatusOf(locked) === 'DEPRECATED') {
+      await client.query('ROLLBACK');
+      return deprecateReplay(locked, requestedReplacedBy);
+    }
+    const current = deriveLifecycleState(locked, asset);
+    if (current.state === 'DRAFT' || current.state === 'VALIDATED') {
+      rejectBlockedDeprecation(current.state, { versionId: locked.id });
+    }
+    const fromState = current.state === 'DEPRECATED' ? null : current.state;
+    await recordLifecycleEvent(client, {
       assetId,
-      versionId: updated.id,
-      version: updated.version,
-      contentDigest: updated.content_digest,
-      replacedBy: requestedReplacedBy,
-      reason,
-      replacementDigest: replacement?.content_digest ?? null,
-    };
-    await auditAssetAllow(client, {
-      tenantId: asset.tenant_id,
-      action: ASSET_ACTIONS.versionDeprecate,
-      resourceType: 'asset_version',
-      resourceId: updated.id,
-      safeReasonCode: 'ASSET_VERSION_DEPRECATED',
+      versionId: locked.id,
+      toState: 'DEPRECATED',
+      fromState,
       actorType: actor.actorType,
       actorId: actor.actorId,
       requestId: requestIdOf(req),
-      payload,
-      payloadHash: digestContent(payload),
-      classification: 'internal',
+      tenantId: asset.tenant_id,
+      reason,
+      contentDigest: locked.content_digest ?? null,
+      idempotencyKey: fromState
+        ? `asset-lifecycle:${locked.id}:${fromState}->DEPRECATED`
+        : `asset-lifecycle:${locked.id}:adopt:DEPRECATED`,
+      safeReasonCode: 'ASSET_VERSION_DEPRECATED',
     });
+    const updated = (await client.query(
+      'UPDATE asset_version SET replaced_by_version_id=$2 WHERE id=$1 RETURNING *',
+      [locked.id, requestedReplacedBy],
+    )).rows[0];
     await client.query('COMMIT');
     return versionLifecycleView(updated);
   } catch (error) {
