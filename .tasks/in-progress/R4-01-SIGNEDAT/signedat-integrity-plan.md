@@ -8,6 +8,7 @@
 | 任务 | R4-01 四项整改之 P1：`signedAt` 完整性。字段清单 §11 |
 | 基线 | `feat/eaagp001-ontology-skill` @ `26b0124`（PR #78） |
 | 依据 | `.tasks/in-progress/GAPA-R4-01/manifest-field-list-draft.md` §1.4、§11 P1；`governance/src/asset-production.ts`、`governance/src/delivery/schema.ts`、`governance/src/delivery/session-manifest.ts`、`node-agent/session-protocol.mjs` |
+| 决策记录 | [ADR-0025](../../../docs/adr/0025-manifest-signedat-binding.md)（proposed）。schema、`SIG_SIGNED_AT_INVALID` 与兼容边界以该 ADR 为准 |
 | 性质 | 实验室分支。不合并即不进入主线。不连生产，不做数据迁移，不宣布 M4 装载验收通过 |
 
 ## 0. 问题
@@ -65,7 +66,9 @@ TSA 令牌若要成为证据，它自己必须被签名覆盖，或本身就是�
 3. 版本在已签名的 body 里，不能靠改信封把 v2 降成 v1。
 4. v1 验签字节保持原样，不削弱已有签名。
 
-本分支按此实现，不另留未决的字节布局。布局就是 §1.A 的两行文本。三处实现必须产出同一字节：`governance/src/delivery/schema.ts` 的 `signatureMaterial`、`governance/src/asset-production.ts` 的 `manifestSignatureInput`、`node-agent/session-protocol.mjs` 的 `signatureInput`（节点只对 `eaagp.session-manifest/v2` 追加时间；ReleaseManifest 不在节点验）。
+本分支按此实现，不另留未决的字节布局。布局就是 §1.A 的两行文本，并记入 ADR-0025。三处实现必须产出同一字节：`governance/src/delivery/schema.ts` 的 `signatureMaterial`、`governance/src/asset-production.ts` 的 `manifestSignatureInput`、`node-agent/session-protocol.mjs` 的 `signatureInput`（节点只对 `eaagp.session-manifest/v2` 追加时间；ReleaseManifest 不在节点验）。
+
+v2 的 `signedAt` 缺失或不是 `Date.toISOString()` 原文时，签名材料函数返回 `422 SIG_SIGNED_AT_INVALID`，不进入 `edVerify`。格式合法但字符被替换时，验签结果为签名无效；会话装载把这次失败记成 `SM_SIGNATURE_INVALID`。节点 `verifyEnvelope` 捕获 `SIG_SIGNED_AT_INVALID` 后返回 false，装载侧同样是 `SM_SIGNATURE_INVALID`。
 
 ## 3. 兼容性
 
@@ -111,11 +114,13 @@ TSA 令牌若要成为证据，它自己必须被签名覆盖，或本身就是�
 4. 用 v1 的 schema 去验一个 v2 签名，失败。没有降级成功路径。
 5. 非毫秒形式（如去掉 `.000`）在 v2 上直接 `SIG_SIGNED_AT_INVALID`，不进入 `edVerify`。
 6. v1 SessionManifest 与 `session-lease` 在替换 `signedAt` 后签名仍然有效。这是有意锁住的残余，避免把未修复的对象写成已修复。
-7. 未知 schema（如 `eaagp.session-manifest/v9`）仍拒绝，不降级。
+7. SessionManifest 的未知 schema（如 `eaagp.session-manifest/v9`）仍拒绝，不降级。`verifyReleaseManifest` 对未知 schema 的行为见 §9，本卡不改。
 
-2026-12-12 本机 Node 24.19.0 跑过：`signedat-integrity`、`deliv-session-manifest`、`skill-manifest`、`deliv-node-agent-protocol`，以及 node-agent 的 `session-manifest` 与 `session-ready`（28/28）。这些通过只说明上述用例当时是绿的。
+2026-12-12 本机 Node 24.19.0 跑过：`signedat-integrity`、`deliv-session-manifest`、`skill-manifest`、`deliv-node-agent-protocol`（47/47），以及 node-agent 的 `session-manifest` 与 `session-ready`（28/28）。补 ADR 与回退章节后再跑了一次 `tsc -p tsconfig.json --noEmit`（退出码 0）和同一组定向测试。这些通过只说明上述用例当时是绿的。
 
 未跑：全量治理回归、真实装载、生产验签。那些结果不能从本文件推断。
+
+PR #79 在补本回退章节之前，GitHub 上 `regression/regression` 的 push 与 pull_request 两次检查均为成功。那次成功不覆盖本文件后续提交；新提交会重新触发 CI。
 
 ## 7. 本文件不声称的事
 
@@ -124,3 +129,35 @@ TSA 令牌若要成为证据，它自己必须被签名覆盖，或本身就是�
 - 不声称历史 Manifest 的 `signedAt` 已经不可篡改。
 - 不声称 lease / ready-evidence 的签名时间已经绑定。
 - 不声称生产准入。生产仍是 **NOT ADMITTED**。
+
+## 8. 回退
+
+本 PR 未合并，也没有生产写入。回退不连接生产，不改历史行。
+
+### 8.1 不合并
+
+不合并 PR #79，运行时与已存 Manifest 都没有变化。已存 v1 继续按旧签名字节验签。
+
+### 8.2 合并前撤销本分支
+
+相对基线 `26b0124`，用 `git revert` 撤销本分支上的实现提交与本说明提交。不要用 reset 改写已经推送的历史。撤销后：
+
+1. `issueReleaseManifest` 与 `buildSessionManifest` 回到 v1。新签发的 `signedAt` 再次不在签名输入里。这是退回原来的缺口，不是把修复留下。
+2. 实验室如果已经用本分支签发了 v2，旧验签器只认 `EAAGP/<schema>/<purpose>\n<contentDigest>`。v2 签名对不上，验签失败并关闭。不要 UPDATE 这些行，把它们改写成 v1 字节。
+3. 这些 v2 对象还要继续使用时，在撤销后的签发器上重新签发。旧行按既有 SUPERSEDE 规则留下，不删除。
+4. 已存 v1 在撤销前后都按旧字节验签。
+5. 治理面与节点一起撤销。只撤一边时，另一边对已签发的 v2 fail-closed，不会把 v2 当成 v1 放行。
+
+### 8.3 禁止的回退
+
+- 禁止保留 `eaagp.release-manifest/v2` 或 `eaagp.session-manifest/v2`，却从签名输入里拿掉 `signedAt`。
+- 禁止 v2 验签失败时再试 v1 输入。
+- 禁止为了回退去重写、删除或迁移生产 Manifest。本卡没有生产写入。
+
+## 9. 后续项（本卡不实现）
+
+QA 非阻塞提示。这里只记录，不改代码：
+
+1. `verifyReleaseManifest` 不拒绝未知 schema。只有精确的 `eaagp.release-manifest/v2` 才把 `signedAt` 纳入签名输入；其它 schema 走旧输入。SessionManifest 会拒绝未知 schema，这条 Release 路径目前不会。
+2. `withKnowledgeContextEntries` 只在 base 正好是 v2 时用 v2 输入重签。其它 schema 走 `signManifestBody` 的默认路径，签名输入里的 schema 字符串是 v1。未知 schema 的 body 可能因此签出验不过的结果；函数本身不先拒绝。
+3. `signManifestBody(digest, env)` 默认签 v1，以便手写 v1 夹具保持原样。调用方若持有 v2 body 却不传入 `schemaVersion`，签出来的输入与 body 不一致。

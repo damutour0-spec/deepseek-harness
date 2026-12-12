@@ -45,3 +45,4 @@
 | 0022 | [租户级配置覆盖（tenant_config：租户 > 全局 > 内置默认）](./0022-tenant-config-override.md) | accepted（实现/迁移/测试完成；生产未应用、未开启门） |
 | 0023 | [冻结基线的资产清单改为生产六类，Connector 保留为交付通道](./0023-baseline-six-asset-classes.md) | accepted（2026-12-12，Owner / Human；接受后另开 docs-only PR 更新冻结正文） |
 | 0024 | [BuildArtifact contentDigest 绑定 Ontology 依赖（v3 口径）](./0024-artifact-content-digest-ontology.md) | proposed（安全边界 L2；合并需 Owner 批准） |
+| 0025 | [Manifest v2 签名绑定 signedAt](./0025-manifest-signedat-binding.md) | proposed（实验室，PR #79；未合并；不是 M4 通过） |
