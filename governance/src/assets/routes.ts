@@ -21,6 +21,7 @@ import {
 import {
   createShareGrant, getShareGrant, listShareGrants, revokeShareGrant,
 } from './share-grant-service.js';
+import { rejectUndecidedAssetArchive } from './retirement.js';
 import { deprecateAssetVersion } from './version-lifecycle.js';
 import { registerAssetV2 } from '../asset-v2.js';
 import { registerToolAssetGovernanceRoutes } from '../tools/tool-governance.js';
@@ -44,6 +45,11 @@ export function registerAssetIdentityRoutes(app: FastifyInstance, pool: Pool): v
   // S2 版本生命周期：deprecate + replacedBy（历史读取保留 digest，新消费拒绝）。
   // 路由在 /api/v1/assets 前缀内，POST 自动落到 canonical 六段键幂等记录。
   app.post('/api/v1/assets/:id/versions/:version/deprecate', assetRouteHandler(pool, (req) => deprecateAssetVersion(pool, req)));
+
+  // GAPA-R3-04：归档请求失败关闭，不写入新状态。停用仍走 deprecate → DEPRECATED。
+  app.post('/api/v1/assets/:id/archive', assetRouteHandler(pool, async () => rejectUndecidedAssetArchive()));
+  app.post('/api/v1/assets/:id/versions/:version/archive', assetRouteHandler(pool, async () => rejectUndecidedAssetArchive()));
+  app.post('/api/v1/asset-versions/:versionId/archive', assetRouteHandler(pool, async () => rejectUndecidedAssetArchive()));
 
   // ==================== 精确版本与引用 ====================
   app.get('/api/v1/asset-versions/:versionId', assetRouteHandler(pool, (req) => getAssetVersionDetail(pool, req)));

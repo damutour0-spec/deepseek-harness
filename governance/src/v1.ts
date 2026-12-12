@@ -14,6 +14,7 @@ import { assetRouteHandler, writeDenialAudit } from './assets/audit-service.js';
 import { assetTypeRequiresApproval, publishConsumingApproval } from './asset-lifecycle.js';
 import { createVariant } from './variants/variant-service.js';
 import { ASSET_ACTIONS } from './assets/identity.js';
+import { retireAssetDefinition } from './assets/retirement.js';
 import {
   assertRelatedVersionsInTenant,
   authorizeSubresource, isAssetAuthDisabled, principalTenantIds, relatedVersionIdsFrom,
@@ -319,9 +320,11 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
         return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
       }
     }
-    const { rows } = await pool.query("UPDATE asset_definition SET status='deprecated' WHERE id=$1 RETURNING *", [id]);
-    if (!rows[0]) return fail(reply, 404, 'ASSET_NOT_FOUND', 'asset not found');
-    return rows[0];
+    try {
+      return await retireAssetDefinition(pool, req, id);
+    } catch (error: any) {
+      return fail(reply, error?.status ?? 500, error?.code ?? 'INTERNAL', error?.message ?? 'error', error?.decisionId);
+    }
   });
 
   // ==================== Variant 派生 ====================

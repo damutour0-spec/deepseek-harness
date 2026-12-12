@@ -176,7 +176,8 @@ export async function deprecateAssetVersion(pool: Pool, req: any): Promise<Recor
     await client.query('BEGIN');
     const updated = (await client.query(
       `UPDATE asset_version
-          SET status='DEPRECATED', replaced_by_version_id=$3, deprecated_at=now(), deprecated_by=$4,
+          SET status='DEPRECATED', lifecycle_state='DEPRECATED', lifecycle_state_at=now(),
+              replaced_by_version_id=$3, deprecated_at=now(), deprecated_by=$4,
               deprecation_reason=$5, lifecycle_revision=lifecycle_revision+1
         WHERE asset_id=$1 AND version=$2 AND status='ACTIVE'
         RETURNING *`,
