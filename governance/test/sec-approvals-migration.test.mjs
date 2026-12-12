@@ -1,5 +1,5 @@
 // TC-P1-IMPL-SEC-01 + EAAGP-003 S0 D-02：migration-v32/v34 —— DB CHECK 与代码枚举一致、
-// approval_type 8 值（架构师 Q-03 评审条件）、NOT VALID + VALIDATE、可重跑；
+// approval_type 9 值（架构师 Q-03 的 8 值 + package-release-approve）、NOT VALID + VALIDATE、可重跑；
 // D-02 起 approvals.status 目标 8 态（INVALIDATED→STALE、WITHDRAWN→REVOKED、新增 CONSUMED），
 // 只读历史态 UNKNOWN 保留，旧值经 migration-v34 回填后退出 CHECK。
 import assert from 'node:assert/strict';
@@ -9,19 +9,21 @@ import { APPROVAL_KIND, APPROVAL_STATUS, APPROVAL_STATUS_DB_VALUES, APPROVAL_STA
 import { runMigrations, startDb } from './sec-approvals-fixture.mjs';
 
 /**
- * 写死的期望 approval_type 值（共 8 个）：
- * - 5 个 kind：.tasks/review/EAAGP-004-v2/architect/contract-rework/approvals-schema-migration.md:230（APPROVAL_KIND 草案）；
- * - 3 个历史值 action / release / break-glass：.tasks/review/EAAGP-003/data-contracts.schema.json:126（kind enum）。
+ * 写死的期望 approval_type 值（共 9 个）：
+ * - 5 个市场 kind：.tasks/review/EAAGP-004-v2/architect/contract-rework/approvals-schema-migration.md:230（APPROVAL_KIND 草案）；
+ * - package-release-approve：PackageRelease 专用 kind，不把历史值 release 提升为注册 kind；
+ * - 3 个历史值 action / release / break-glass：.tasks/review/EAAGP-003/data-contracts.schema.json（kind enum）。
  * 运行时不读 .tasks（Q-03）。
  */
 const EXPECTED_APPROVAL_TYPES = [
   'market-listing-review', 'market-agent-grant', 'market-automation-subscribe', 'market-grant-bulk-revoke', 'market-install',
+  'package-release-approve',
   'action', 'release', 'break-glass',
 ];
 /** D-02 目标词表（data-contracts.schema.json `$defs.approvalRequest.status` 同值）。 */
 const EXPECTED_STATUS = ['PENDING', 'APPROVED', 'CONSUMED', 'REJECTED', 'EXPIRED', 'REVOKED', 'STALE', 'SUPERSEDED'];
 const EXPECTED_ACTIVATION = ['N/A', 'ACTIVATION_PENDING', 'ACTIVE', 'ACTIVATION_FAILED', 'RECEIPT_LOST', 'PARAM_CHANGED'];
-const EXPECTED_KINDS = ['market-listing-review', 'market-agent-grant', 'market-automation-subscribe', 'market-grant-bulk-revoke', 'market-install'];
+const EXPECTED_KINDS = ['market-listing-review', 'market-agent-grant', 'market-automation-subscribe', 'market-grant-bulk-revoke', 'market-install', 'package-release-approve'];
 
 let env;
 before(async () => { env = await startDb('migration'); });
@@ -40,7 +42,7 @@ const same = (a, b) => assert.deepEqual([...a].sort(), [...b].sort());
 
 test('代码枚举 = 写死期望（出处见上）', () => {
   same(APPROVAL_TYPE_DB_VALUES, EXPECTED_APPROVAL_TYPES);
-  assert.equal(APPROVAL_TYPE_DB_VALUES.length, 8);
+  assert.equal(APPROVAL_TYPE_DB_VALUES.length, 9);
   same(APPROVAL_KIND, EXPECTED_KINDS);
   same(APPROVAL_STATUS, EXPECTED_STATUS);
   same(ACTIVATION_STATE, EXPECTED_ACTIVATION);
@@ -90,9 +92,27 @@ test('migration 文本：每个 CHECK 先 NOT VALID 再单独 VALIDATE CONSTRAIN
   assert.ok(v34.indexOf("SET status = 'WITHDRAWN'") < v34.indexOf(SHRUNK), 'backfill 必须早于 shrink');
 });
 
-test('approval_type CHECK 拒绝未登记值；历史值 action 可写入', async () => {
+test('v68 只扩展 type 与 subject，不改历史审批', () => {
+  const sql = readFileSync(new URL('../db/migration-v68-package-release-approval-kind.sql', import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
+  assert.match(sql, /package-release-approve/);
+  assert.match(sql, /PACKAGE_RELEASE/);
+  assert.match(sql, /ADD CONSTRAINT approvals_approval_type_chk CHECK[^;]*NOT VALID;/);
+  assert.match(sql, /VALIDATE CONSTRAINT approvals_approval_type_chk;/);
+  assert.match(sql, /ADD CONSTRAINT approvals_subject_type_chk CHECK[^;]*NOT VALID;/);
+  assert.match(sql, /VALIDATE CONSTRAINT approvals_subject_type_chk;/);
+  assert.equal(/UPDATE\s+approvals/i.test(sql), false);
+  assert.match(sql, /'action'/);
+  assert.match(sql, /'release'/);
+  assert.match(sql, /'break-glass'/);
+});
+
+test('approval_type CHECK 拒绝未登记值；历史值 action / release / break-glass 与新 kind 可写入', async () => {
   await assert.rejects(env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type) VALUES ('apr.bad','tenant-a','automation-subscription')"), (e) => e.code === '23514');
   await env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type) VALUES ('apr.legacy','tenant-a','action')");
+  await env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type) VALUES ('apr.relhist','tenant-a','release')");
+  await env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type) VALUES ('apr.bg','tenant-a','break-glass')");
+  await env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type, subject_type) VALUES ('apr.pkgkind','tenant-a','package-release-approve','PACKAGE_RELEASE')");
+  await assert.rejects(env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type, subject_type) VALUES ('apr.badsub','tenant-a','action','PACKAGE')"), (e) => e.code === '23514');
   const r = (await env.pool.query("SELECT status, activation_state FROM approvals WHERE id='apr.legacy'")).rows[0];
   assert.equal(r.status, 'PENDING');
   assert.equal(r.activation_state, 'N/A');

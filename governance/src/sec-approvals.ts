@@ -302,6 +302,9 @@ export async function createApproval(tx: Pick<PoolClient, 'query'>, ctx: Approva
     const errors = def.validatePayload(payload);
     if (payload.tenantId !== undefined && payload.tenantId !== tenantId) errors.push('payload.tenantId must equal tenantId');
     if (errors.length) throw fail(400, 'APPROVAL_PAYLOAD_INVALID', 'payload does not match the kind schema', { errors });
+    if (def.kind === 'package-release-approve' && payload.packageReleaseId !== subjectRef) {
+      throw fail(400, 'APPROVAL_SUBJECT_INVALID', 'subjectRef must equal packageReleaseId');
+    }
     const pre = def.preconditions?.(payload);
     if (pre) throw pre;
     const payloadHash = approvalPayloadHash(payload);
@@ -872,6 +875,10 @@ export async function consumeApproval(tx: Pick<PoolClient, 'query'>, ctx: Approv
     return { approvalId: row.id, status: 'CONSUMED', consumedAt: iso(row.consumed_at), actionExecutionId: recorded ?? input.actionExecutionId, idempotentReplay: true };
   }
   if (projected !== 'APPROVED') throw fail(409, 'APPROVAL_NOT_PENDING', `status ${projected} cannot be consumed`);
+  // 专用发布 kind 只能走 PackageRelease 消费。仍为 APPROVED 时不写 action_execution_id。
+  if (row.approval_type === APPROVAL_KINDS['package-release-approve'].kind) {
+    throw fail(409, 'APPROVAL_KIND_MISMATCH', 'package release approvals cannot be consumed as an action execution');
+  }
   const updated = (await tx.query(
     `UPDATE approvals SET status='CONSUMED', consumed_at=$2, action_execution_id=$3, updated_at=$2
       WHERE id=$1 AND status='APPROVED' RETURNING *`,
@@ -1115,11 +1122,10 @@ export async function consumeApprovalForAssetRelease(
 // ============================ PackageRelease 审批消费 ============================
 
 /**
- * 本切片仍复用既有 market-agent-grant，不登记专用 PackageRelease SEC kind。
- * 消费前必须断言 approval_type 等于该 kind。其他 kind 即使 APPROVED，
- * 且 payload 带齐 action / resource / packageReleaseId / contentDigest，也拒绝。
+ * PackageRelease 只消费 package-release-approve。硬切换：market-agent-grant 即使带了
+ * packageReleaseId / contentDigest（或 releaseId 碰巧相同）也拒绝，不设双读窗口。
  */
-const PACKAGE_RELEASE_CONSUMPTION_KIND = APPROVAL_KINDS['market-agent-grant'].kind;
+const PACKAGE_RELEASE_CONSUMPTION_KIND = APPROVAL_KINDS['package-release-approve'].kind;
 
 /**
  * PackageRelease approve 的消费。必须在调用方事务内调用。

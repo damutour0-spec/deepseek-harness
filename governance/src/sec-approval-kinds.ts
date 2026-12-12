@@ -32,12 +32,13 @@ export const APPROVAL_STATUS_DB_VALUES = [...APPROVAL_STATUS, ...APPROVAL_STATUS
 export const APPROVAL_DECISION = ['APPROVE', 'REJECT'] as const;
 export const ACTIVATION_STATE = ['N/A', 'ACTIVATION_PENDING', 'ACTIVE', 'ACTIVATION_FAILED', 'RECEIPT_LOST', 'PARAM_CHANGED'] as const;
 export const PAYLOAD_HASH_RESULT = ['MATCH', 'MISMATCH', 'UNKNOWN'] as const;
-export const SUBJECT_TYPE = ['USAGE_GRANT', 'AUTOMATION_SUBSCRIPTION', 'LISTING', 'BULK_REVOCATION', 'TOOL_ACTION'] as const;
-/** 审批 kind（代码注册表覆盖这 5 个）。 */
-export const APPROVAL_KIND = ['market-listing-review', 'market-agent-grant', 'market-automation-subscribe', 'market-grant-bulk-revoke', 'market-install'] as const;
+export const SUBJECT_TYPE = ['USAGE_GRANT', 'AUTOMATION_SUBSCRIPTION', 'LISTING', 'BULK_REVOCATION', 'TOOL_ACTION', 'PACKAGE_RELEASE'] as const;
+/** 审批 kind（代码注册表覆盖这 6 个）。`package-release-approve` 只服务 PackageRelease，不替代市场 kind。 */
+export const APPROVAL_KIND = ['market-listing-review', 'market-agent-grant', 'market-automation-subscribe', 'market-grant-bulk-revoke', 'market-install', 'package-release-approve'] as const;
 /**
- * approvals.approval_type 的 DB CHECK 允许值（架构师 Q-03 评审条件）：5 个 kind + data-contracts.schema.json 中已有的
- * 3 个历史值 action / release / break-glass，共 8 个。历史值不进入代码注册表（createApproval 对其返回 APPROVAL_KIND_UNKNOWN）。
+ * approvals.approval_type 的 DB CHECK 允许值（架构师 Q-03 评审条件）：6 个 kind + data-contracts.schema.json 中已有的
+ * 3 个历史值 action / release / break-glass，共 9 个。历史值不进入代码注册表（createApproval 对其返回 APPROVAL_KIND_UNKNOWN）。
+ * 历史值 `release` 不是 PackageRelease 的注册 kind。
  */
 export const APPROVAL_TYPE_DB_VALUES = [...APPROVAL_KIND, 'action', 'release', 'break-glass'] as const;
 export const APPROVAL_DECISION_SOURCE = ['API', 'LEGACY_ADAPTER', 'MIGRATION'] as const;
@@ -79,6 +80,8 @@ export const SEC_APPROVAL_APPROVER_ROLES = {
   grant: 'mkt-grant-approver',
   automation: 'mkt-automation-approver',
   listing: 'mkt-listing-reviewer',
+  /** 只在 package-release-approve 的决策路径识别。不写入全局 PDP，也不映射 mkt-grant-approver。 */
+  packageRelease: 'rbr-release-approver',
 } as const;
 
 /** 注册表 canonical Action（.tasks/review/EAAGP-003/action-registry.json）。
@@ -306,10 +309,49 @@ function validateListingPayload(p: Obj): string[] {
   return c.errors;
 }
 
+/**
+ * POST /api/v1/package-releases 把调用方 `id` 或默认 `rel.${Date.now()}` 原样写入 TEXT，
+ * 不要求 `agr.` 前缀。仓库里这些 id 的字符集是字母、数字、`.`、`_`、`-`（含 `rel.*` 与调用方自定义 id）。
+ */
+export const PACKAGE_RELEASE_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+export const PACKAGE_RELEASE_APPROVAL_SCHEMA = 'eaagp.package-release-approval/v1';
+/** 与 package-release-auth.ts 的 approve 动作同一字符串。本文件不引用该模块，避免循环依赖。 */
+export const PACKAGE_RELEASE_APPROVAL_ACTION = 'rbr.release.approve';
+
+function packageReleaseApprovalResource(id: string): string {
+  return `package-release:${id}`;
+}
+
+function foreignReleaseField(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  return true;
+}
+
+/**
+ * package-release-approve 只接受发布字段。
+ * `releaseId` / `releaseContentDigest` 是 grant 字段：出现且非空则拒绝，不读取、不映射成 packageReleaseId。
+ * `assetVersionId` 非空同样拒绝，避免把资产审批正文塞进来。
+ */
+function validatePackageReleasePayload(p: Obj): string[] {
+  const c = new PayloadCheck(p);
+  c.equals('schemaVersion', PACKAGE_RELEASE_APPROVAL_SCHEMA);
+  c.str('tenantId');
+  c.str('packageReleaseId');
+  c.digest('contentDigest');
+  c.equals('action', PACKAGE_RELEASE_APPROVAL_ACTION);
+  if (isNonEmptyString(p.packageReleaseId)) c.equals('resource', packageReleaseApprovalResource(p.packageReleaseId));
+  else c.str('resource');
+  for (const key of ['assetVersionId', 'releaseId', 'releaseContentDigest']) {
+    if (foreignReleaseField(p[key])) c.errors.push(`${key} must not be set`);
+  }
+  return c.errors;
+}
+
 // ============================ 四眼审批（Human 技术项 2） ============================
 
 /**
- * 四眼审批计数：listing / grant 必须由**两名不同真实主体**分别投 APPROVE，且两人都不是申请人。
+ * 四眼审批计数：listing / grant / package-release-approve 必须由**两名不同真实主体**分别投 APPROVE，且两人都不是申请人。
  * 本常量只决定新写入的 `approvals.required_approver_count`；已有行按库内已存计数读取，
  * 历史 `required_approver_count=1` 的审批仍可由一票完成（见 sec-approvals.ts 的 requiredApproverCountOf）。
  * 不提供运行时环境变量开关：降低审批人数属于安全边界变更，必须走代码评审与部署授权。
@@ -346,7 +388,8 @@ const noPayload = () => ['kind is not accepting new approvals'];
  * 一期静态注册表：三类 MKT kind 为 REGISTERED（Q-02 含 market-listing-review）；bulk 为 PROPOSED_NOT_REGISTERED（ADR-15 批准前不得注册）；
  * market-install 为 DEPRECATED。subjectRef 前缀：grant 只收 agr.（Q-08），订阅 sub.，listing lst_，批量 bkr.。
  * 与 M1「建 sec_approval_kind 表」的偏差已登记（Q-03）；一期没有 sec.approval.allowProposed 运行时开关。
- * 四眼（Human 技术项 2）：grant / listing 为 SEC_APPROVAL_FOUR_EYES_COUNT（2）；订阅仍为一票（本期范围外）。
+ * 四眼（Human 技术项 2）：grant / listing / package-release-approve 为 SEC_APPROVAL_FOUR_EYES_COUNT（2）；订阅仍为一票（本期范围外）。
+ * package-release-approve 的审批角色只挂在该 kind 上；activationOnApprove 为 N/A，生效是发布路径上的消费。
  */
 export const APPROVAL_KINDS: Readonly<Record<ApprovalKindName, ApprovalKindDefinition>> = Object.freeze({
   'market-agent-grant': {
@@ -382,6 +425,13 @@ export const APPROVAL_KINDS: Readonly<Record<ApprovalKindName, ApprovalKindDefin
     subjectType: 'TOOL_ACTION', subjectRefPattern: /^tool:.+$/,
     decideAction: null, approverRoles: [], requiredApproverCount: 1,
     activationOnApprove: 'N/A', mismatchCode: 'APPROVAL_PAYLOAD_MISMATCH', validatePayload: noPayload,
+  },
+  'package-release-approve': {
+    kind: 'package-release-approve', status: 'REGISTERED', schemaVersion: PACKAGE_RELEASE_APPROVAL_SCHEMA,
+    subjectType: 'PACKAGE_RELEASE', subjectRefPattern: PACKAGE_RELEASE_ID_PATTERN,
+    decideAction: 'rbr.release.approval.decide', approverRoles: [SEC_APPROVAL_APPROVER_ROLES.packageRelease],
+    requiredApproverCount: SEC_APPROVAL_FOUR_EYES_COUNT,
+    activationOnApprove: 'N/A', mismatchCode: 'APPROVAL_PAYLOAD_MISMATCH', validatePayload: validatePackageReleasePayload,
   },
 });
 
