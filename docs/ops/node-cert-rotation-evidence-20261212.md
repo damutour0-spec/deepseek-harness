@@ -217,4 +217,14 @@ docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -c \
   "select decided_at,subject,decision,reason from authorization_decisions where decided_at > now()-interval '100 minutes' order by decided_at desc limit 5"
 ```
 
-**本文结束。状态：`COMPLETED / CONDITIONAL`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST），15:22:41 CST 窗内收窗；新证书 `E0:57:…:54:CA`/serial `…7066` 生效，旧证书 401，V4/V6/V7 符合；偏差 D-6/D-7（SQL 旁路）、D-8（2m28s 403）、D-9（已知重签，非未知证书）、D-10（治理面旧副本）、D-11（RIT scope）；旧 key 未销毁、24h 未观测、QA/SEC 未签。**
+## 7. Owner 追认（2026-12-12）
+
+| 项 | 决定 | 记录 |
+|---|---|---|
+| **D-6** RIT bump SQL | **追认**：以 DB 更新完成，`epoch=2` 有效；补审计说明，**不重做** | Owner 2026-12-12 批准 |
+| **D-7** 资源指纹 SQL | **追认**：`flt_dsh_resource.certificate_fingerprint` 同步为轮换必要步骤，不视为越权 | Owner 2026-12-12 批准 |
+| **D-10** 治理面旧 cert/key | **批准清理**：24h 观测 PASS + QA/SEC 签认后，**双人 sudo** 清理；先取证后删除 | Owner 2026-12-12 批准 |
+
+> D-10 当前 **NOT RUN**：旧 cert/key 仍保留；在 24h 观测与 QA/SEC 签认完成前不删除。
+
+**本文结束。状态：`COMPLETED / CONDITIONAL`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST），15:22:41 CST 窗内收窗；新证书 `E0:57:…:54:CA`/serial `…7066` 生效，旧证书 401，V4/V6/V7 符合；偏差 D-6/D-7（SQL 旁路，Owner 已追认）、D-8（2m28s 403）、D-9（已知重签，非未知证书）、D-10（治理面旧副本，已批准 24h 后清理）、D-11（RIT scope）；旧 key 未销毁、24h 未观测、QA/SEC 未签。**
