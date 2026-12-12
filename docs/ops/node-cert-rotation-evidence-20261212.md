@@ -5,7 +5,7 @@
 - **对象**：仅 `node.win.1` 客户端叶证书（同一 `EAAGP Platform CA`：`CN=EAAGP Platform CA, O=EAAGP`）；不换 CA、不动其他节点
 - **执行 / 见证**：刘国良（节点 Ops）/ 黄国庆（见证人）——按窗口记录；**本报告由 Ops/QA Agent 只读整理，不代签**
 - **收窗时间**：2026-12-12 15:22:41 CST（采集窗口 15:21:02–15:21:17 CST，全部只读）
-- **一句话**：新证书 `E0:57:…:54:CA`（serial `…7066`）已在 `node.win.1` 生效，旧证书在运行期返回 **401 `node_certificate_not_enrolled`**，V4/V6/V7 三探针符合预期，心跳 age ≤3s、`revocation_epoch=2`、health 200、近 15/90 分钟 5xx=0；但因 **RIT bump 与 `flt_dsh_resource` 指纹改走 SQL（D-6/D-7）**、`flt` 指纹同步前出现约 **2m28s 的 403 影响面（D-8）**、签发序列号跳号（D-9）、治理面仍留旧证书/旧 key 副本（D-10）、旧 key 未销毁、24h 未观测与 QA/SEC 未签，**只能判 `CONDITIONAL`，不构成 AC7/AC8 判定或生产准入**。
+- **一句话**：新证书 `E0:57:…:54:CA`（serial `…7066`）已在 `node.win.1` 生效，旧证书在运行期返回 **401 `node_certificate_not_enrolled`**，V4/V6/V7 三探针符合预期，心跳 age ≤3s、`revocation_epoch=2`、health 200、近 15/90 分钟 5xx=0；但因 **RIT bump 与 `flt_dsh_resource` 指纹改走 SQL（D-6/D-7）**、`flt` 指纹同步前出现约 **2m28s 的 403 影响面（D-8）**、签发序列号 +2 为已知重签（D-9，非未知证书）、治理面仍留旧证书/旧 key 副本（D-10）、旧 key 未销毁、24h 未观测与 QA/SEC 未签，**只能判 `CONDITIONAL`，不构成 AC7/AC8 判定或生产准入**。
 
 > 边界声明：本报告的所有治理面数值均为 **只读查询实测**（`psql SELECT`、`docker logs`、`openssl x509/verify`、`curl /healthz`、`docker ps`）；**未改 env/compose/policy、未重启容器、未改 DB、未部署**。节点本机证据（`C:\eaagp\…`）**在本会话不可读**，相关条目按窗口记录引用并明确标注 `节点侧（未独立复核）`。旧私钥、token、`resident.env` 全文、完整 Authorization 头均**未进入本报告或证据包**。
 
@@ -97,7 +97,7 @@
 | **D-6** | **RIT bump 未走管理员 API**：无管理员 API 会话，改用 SQL `UPDATE node SET revocation_epoch=2 WHERE id='node.win.1'` | 条件 4 要求 `POST /api/v1/runtime/identity/revoke` 并留 `revocationEpoch=2/revoked=true`、`runtime.identity.revoke`/`RUNTIME_IDENTITY_NODE_REVOKED` 审计。实际：epoch 值 = 2（实测），但**无 API 响应、无撤销审计行**；不满足条件 4 的证据口径 | 登记；**需 Owner/SEC 追认 SQL 变更并补审计说明**；旧 RIT 未复放，仅以 epoch + 到期推断 |
 | **D-7** | **`flt_dsh_resource.certificate_fingerprint` 用 SQL 同步为新指纹**（否则 `SHR_ATTESTATION_INVALID`） | 该字段属资源注册/attestation 链路，正常应由节点 attestation 流程写入；SQL 直改为旁路写入，未留变更审计 | 登记；需 QA/SEC 复核“旁路写 + 无审计”是否可接受；后续 attestation 已 `VALID`、`attested_at=15:05:17` |
 | **D-8** | **D-7 修复前的 403 影响面**：07:11:59.8–07:14:27.9Z（约 **2m28s**），节点自身 `/nodes/node.win.1/sessions` 连续 **403**（27 次） | 原因（**推断**）：`flt` 指纹仍旧 → `SHR_ATTESTATION_INVALID`（gate 级 403，无决策行；响应体未落治理面日志）；期间节点会话清单拉取失败，心跳未中断、未产生 5xx | 随 D-7 同步恢复 200；**必须计入条件 4/5 的“影响可控”判断**，不得只写“无异常” |
-| **D-9** | **签发序列号跳号**：`eaagp-ca.srl` 由 `…7064`（=旧证书 serial）前进至 `…7066`，新证书 serial `…7066`，即 **+2** | 按 `openssl x509 -CAserial` 语义一次签发生成 +1；**serial `…7065` 无产物、无记录**。可能：①一次未登记的签发尝试（若签发成功，其证书/私钥去向未知）；②窗口前 srl 已被他人推进。**当前无法区分** | **未决**：需核对 CA 主机 shell 历史/文件时间线，确认是否存在 serial `…7065` 证书；若有，按“未知私钥证书”评估 |
+| **D-9** | **签发序列号 +2（已知重签，非未登记签发）**：`eaagp-ca.srl` 由 `…7064` 前进至 `…7066` | 实际发生 2 次签发：①2026-12-12T06:42:45Z serial `…7065`，CSR `O=EAAGP`；②2026-12-12T06:44:06Z serial `…7066`，CSR `O=EAAGP-Node`（同一新私钥）。首次签发件被第二次覆盖，**未分发、未注册、未替换**；无未知私钥 | **已解释**：属已知重签；保留两次签发命令/时间/CSR 记录，SEC 确认即可关闭 |
 | **D-10** | **治理面仍存旧证书/旧 key 副本**：`/opt/eaagp/deploy/mtls/node.win.1.pem` 实测仍为旧证书（`C3:2B:…`，serial `…7064`）；`/opt/eaagp/secrets/mtls/` 下旧 `node.win.1.key` 副本未能列目录（需 sudo，本会话不可用） | 条件 7 要求销毁**节点侧与治理面副本**；旧证书文件与 DB 期望不一致，存在误用风险；旧 key 若仍在治理面，属私钥驻留（历史 D-5 风险未完全消除） | **未决**：24h 后随旧 key 一并处置，先 `sudo` 列目录取证；在销毁前不得删除（R2 需要） |
 | **D-11** | **RIT scope 收窄**：07:18:54Z 续取的 RIT scope 仅 `mkt.session.read`，缺 `qms.tool.invoke` | 条件 4 要求“新 RIT scope 含 `qms.tool.invoke,mkt.session.read`”；07:05:14Z 两张满足，收窗时在用的最新 RIT 不满足。若属 resident 按用途申请窄 scope 则正常，但**未取得节点侧申请参数** | **观察项**：需节点侧确认申请 scope；若工具调用依赖该 RIT，可能在下次续期后 403 |
 | **D-12** | **证据目录属主落地方式**：`cocomao` 无免密 sudo，`/opt/eaagp/evidence/CERT-ROT-20261212-01/` 由一次性 `busybox` 容器以 root 创建（`install -d -m 700 -o root -g root` 等价），随后容器内 `cp` + `chown 600 root:root` | 目的：满足条件 8 的 `700 root:root`；**未启动/重启任何服务容器**，helper 容器 `--rm` 一次性退出 | 登记；目录/文件属主与权限已实测（见证据包 `SHA256SUMS` 与 `stat`）；不计入窗口服务变更 |
@@ -116,7 +116,7 @@
 | **R2 时限** | 备份时间 `2026-12-12 15:05:13 CST`；条件 7 要求旧 key 加密隔离 **≥24h** 且 QA/SEC 复核后才销毁 → **R2 至少保留至 2026-12-13 15:05 CST** |
 | **R3** | 旧 key 销毁或旧证书 CA 吊销后**不可回滚**，须按新变更重新签发（本窗口未做 CA 级吊销） |
 | **CA/CRL** | `CRL NOT AVAILABLE: platform CA has no openssl ca database; governance/Caddy do not consume CRL/OCSP`。旧证书标记 `RETIRED / runtime-revoked; CA-CRL NOT AVAILABLE`；**未做 CA 级吊销，不得写“已吊销/CRL 已发布/OCSP 通过”** |
-| **残余风险** | ①D-9 可能存在的 serial `…7065` 未知私钥证书；②治理面旧 key 副本（D-10）在销毁前仍可被用于“代节点”身份；③D-11 收窄 RIT 对 `qms.tool.invoke` 的潜在影响；④24h 稳定性未观测 |
+| **残余风险** | ①D-10 治理面旧 key 副本在销毁前仍可被用于“代节点”身份；②D-11 收窄 RIT 对 `qms.tool.invoke` 的潜在影响；③24h 稳定性未观测；④D-6/D-7 SQL 旁路无 API 审计 |
 
 ---
 
@@ -167,7 +167,7 @@
 | 3 | **旧 key 销毁**（条件 7） | 刘国良 / 黄国庆 / SEC | 需先补：加密隔离方式（AES-256 或等效）、密文哈希、口令分离保管记录；≥24h 后 QA/SEC 签署再销毁；**同时销毁治理面旧 key 副本（D-10）**；销毁留时间/路径/权限/操作人/见证人 |
 | 4 | **24h 稳定性观测** | Ops | `T_SWITCH(≈07:03:38Z)+24h` ≈ **2026-12-13 15:03 CST**；指标：心跳 ≤30s、无 >2min 断档、5xx=0、RIT 续期正常、无 `SHR_ATTESTATION_INVALID` 复现 |
 | 5 | **D-8 影响面复核** | Ops + QA | 统计 07:11:59–07:14:27Z 期间是否有业务会话拉取失败/任务延迟；本次仅观测到 27 次 403、无 5xx |
-| 6 | **D-9 序列号跳号调查** | 治理面 Ops / SEC | 确认是否存在 serial `…7065` 证书；若有，评估私钥未知风险并按需吊销/换发 |
+| 6 | **D-9 序列号 +2 记录** | 治理面 Ops / SEC | 已解释为两次签发（7065 `O=EAAGP` 被 7066 `O=EAAGP-Node` 覆盖，同一新 key）；SEC 确认该记录，无需按未知证书处理 |
 | 7 | **D-11 RIT scope 确认** | 节点 Ops | 取节点侧 RIT 申请参数，确认 `mkt.session.read`-only 为设计行为还是缺陷 |
 | 8 | **节点侧证据完整性** | 刘国良 / 黄国庆 | `C:\eaagp\evidence\CERT-ROT-20261212-01\` ACL=`Administrators`+`SYSTEM`、`SHA256SUMS` 与治理面交叉核对 |
 | 9 | **D-12 证据目录属主合规** | Ops | 本次已达成 `700 root:root`/`600 root:root` 且 `sha256sum -c` 8/8 OK；若 QA/SEC 不接受“一次性容器落盘”方式，须由 Ops 以 sudo 重放一次归档（结果等价） |
@@ -217,4 +217,4 @@ docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -c \
   "select decided_at,subject,decision,reason from authorization_decisions where decided_at > now()-interval '100 minutes' order by decided_at desc limit 5"
 ```
 
-**本文结束。状态：`COMPLETED / CONDITIONAL`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST），15:22:41 CST 窗内收窗；新证书 `E0:57:…:54:CA`/serial `…7066` 生效，旧证书 401，V4/V6/V7 符合；偏差 D-6/D-7（SQL 旁路）、D-8（2m28s 403）、D-9（跳号）、D-10（治理面旧副本）、D-11（RIT scope）；旧 key 未销毁、24h 未观测、QA/SEC 未签。**
+**本文结束。状态：`COMPLETED / CONDITIONAL`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST），15:22:41 CST 窗内收窗；新证书 `E0:57:…:54:CA`/serial `…7066` 生效，旧证书 401，V4/V6/V7 符合；偏差 D-6/D-7（SQL 旁路）、D-8（2m28s 403）、D-9（已知重签，非未知证书）、D-10（治理面旧副本）、D-11（RIT scope）；旧 key 未销毁、24h 未观测、QA/SEC 未签。**
