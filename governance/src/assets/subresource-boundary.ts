@@ -41,6 +41,11 @@ export interface SubresourceAuthzInput {
   permissionLevel: AssetPermissionLevel;
   /** 跨租户读要精确命中的 ShareGrant 动作。不在 SHAREABLE_ACTIONS 中则不能跨租户读。 */
   shareAction?: string | null;
+  /**
+   * GAPA 后续（GET lifecycle）：成员集合包含对象租户时，`selectedTenantId`/`scope` 都用对象租户，
+   * 与 ReleaseManifest 的求值口径对齐；否则仍用调用方已选租户。
+   * 默认关闭，避免在本卡把 S1 的求值口径扩散到其他子资源路由。
+   */
   /** 调用方显式给出的租户选择器；只用于“该主体是否是所选租户成员”，不替代对象租户。 */
   requestedTenant?: unknown;
   /** 写入/生命周期动作要求 human 主体；在 PDP 求值前失败关闭。 */

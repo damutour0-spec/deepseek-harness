@@ -32,8 +32,9 @@ import type { Pool } from 'pg';
 import { digestContent } from './compiler.js';
 import { auditAssetAllow, assetRouteHandler } from './assets/audit-service.js';
 import { actorOf, assetDenialError, assetError, localGuardDecision, requestIdOf } from './assets/identity.js';
-import { ASSET_V2_ACTIONS, requireAssetPermission } from './asset-permission.js';
-import { assertRegisteredSubresourceAction, authorizeSubresource } from './assets/subresource-boundary.js';
+import { ASSET_V2_ACTIONS } from './asset-permission.js';
+import { assertRegisteredSubresourceAction, authorizeSubresource, isLegacyEmptyTenantPlatformAdmin } from './assets/subresource-boundary.js';
+import { buildPrincipal } from './pdp.js';
 import { consumeApprovalForAssetRelease, isApprovalError } from './sec-approvals.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
@@ -618,25 +619,56 @@ async function replayLifecycleResult(client: Db, version: any, definition: any):
   };
 }
 
-/** GET /api/v1/asset-versions/:versionId/lifecycle —— 状态投影 + 事件历史（需要 VIEW）。 */
+/**
+ * GET /api/v1/asset-versions/:versionId/lifecycle —— 状态投影 + 事件历史（需要 VIEW）。
+ *
+ * GAPA 后续（A/C 第 1 节）：读路径也经统一的对象级守卫调用 `evaluateDecision`
+ * （`ast.version.read` / `effect: 'read'` / `VIEW`，不接 ShareGrant）。跨租户与非成员
+ * 继续投影 404 且不返回 decisionId；同租户拒绝 403 并带 decisionId。
+ * 本路由**不继承**「空 `tenantIds` 的平台 admin 视为租户无关」例外（T1 未落地）：
+ * 该主体在求值前失败关闭为 403 `TENANT_MEMBERSHIP_REQUIRED`，不产生 PDP Decision。
+ */
 export async function getAssetVersionLifecycle(pool: Pool, req: any): Promise<Record<string, unknown>> {
   const versionId = String(req.params.versionId);
+  const action = assertRegisteredSubresourceAction('ast.version.read');
   const ctx = await loadLifecycleContext(pool, versionId);
   if (!ctx) {
     throw assetDenialError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found', {
-      action: 'ast.version.read', resourceType: 'asset_version', resourceId: versionId,
+      action, resourceType: 'asset_version', resourceId: versionId,
     }, 'unknown');
   }
   const assetRow = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [ctx.version.asset_id])).rows[0];
-  await requireAssetPermission(pool, req, {
-    assetId: ctx.version.asset_id,
-    versionId,
-    level: 'VIEW',
-    action: 'ast.version.read',
+  const objectTenantId = assetRow?.tenant_id ?? ctx.definition?.tenant_id;
+  if (!isNonEmptyString(objectTenantId)) {
+    throw assetError(404, 'ASSET_VERSION_NOT_FOUND', 'asset version not found');
+  }
+  // 空 tenantIds 的平台 admin 例外只覆盖历史子资源路径，不扩散到生命周期历史。
+  // T1 落地前本路由失败关闭；T1 落地后该分支应随例外一起删除。
+  if (process.env.AUTH_DISABLED !== 'true') {
+    const built = buildPrincipal(req?.auth ?? {});
+    if (built && isLegacyEmptyTenantPlatformAdmin(req?.auth ?? {}, built)) {
+      throw assetDenialError(403, 'TENANT_MEMBERSHIP_REQUIRED', 'SSO user has no tenant membership', {
+        action, resourceType: 'asset_version', resourceId: versionId,
+      }, objectTenantId);
+    }
+  }
+  await authorizeSubresource(pool, req, {
+    action,
+    effect: 'read',
     resourceType: 'asset_version',
     resourceId: versionId,
-    requestedTenant: (req.query as any)?.tenantId,
+    routeTemplate: '/api/v1/asset-versions/:versionId/lifecycle',
+    pdpResource: `asset-version:${versionId}`,
+    objectTenantId,
+    assetId: ctx.version.asset_id,
     assetRow,
+    versionId,
+    permissionLevel: 'VIEW',
+    requestedTenant: (req.query as any)?.tenantId,
+    // 成员按对象租户求值（设计第 3 节 S1 的内联口径），避免用默认租户的策略判断别的租户对象。
+    // 不传 shareAction：跨租户 ShareGrant 不能打开生命周期历史。
+    notFoundCode: 'ASSET_NOT_FOUND',
+    notFoundMessage: 'asset not found',
   });
   const events = (await pool.query(
     'SELECT * FROM asset_lifecycle_event WHERE asset_version_id=$1 ORDER BY occurred_at, event_id',
