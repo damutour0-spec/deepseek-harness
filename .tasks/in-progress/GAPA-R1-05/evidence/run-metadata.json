@@ -106,5 +106,42 @@
     "certificateRotation": "planned 2026-12-12 14:00-15:30; not executed by this revision",
     "productionAdmission": "NOT ADMITTED",
     "labEvidenceUnchanged": true
+  },
+  "closeOut20261212": {
+    "date": "2026-12-12",
+    "id": "GAPA-R1-05-M1-GATE-CLOSEOUT-2026-12-12",
+    "note": "Index of later mainline closures. Does not replace the lab run fields above, and does not mark M1 passed.",
+    "m1": "BLOCKED",
+    "m1Wait": "section 6.5 owner decision, independent SEQUENCE/VERIFY sign-off, and the joint gate",
+    "implementationBlockers": "closed",
+    "mainlineBranch": "feat/eaagp001-ontology-skill",
+    "mainlineHead": "c29b1906c516bb945927e06a50eaee27fbdd1132",
+    "closures": {
+      "6.1": { "pr": 53, "merge": "7543d801710e99a7b9ba3b81c04f30e5e33c5262", "note": "hidden 404 does not project decisionId" },
+      "6.2": { "pr": 61, "merge": "c29b1906c516bb945927e06a50eaee27fbdd1132", "note": "cross-tenant connector name upsert blocked; v68 expand-only" },
+      "6.3": { "pr": 52, "merge": "b11f31298587cfb8a16773a3137fbcb890ee0cf1", "note": "release manifest and lifecycle use authorizeSubresource, PDP, and tenant" },
+      "6.4": { "pr": 51, "merge": "0b3c45c95c256eca06135be13f9a218c69881089", "note": "package release approve consumes SEC; wrong approval_type is rejected" }
+    },
+    "section6_5": "open; owner has not decided whether M1 requires every type to be approval-controlled",
+    "alsoMerged": {
+      "54": "cfdc85445873d52f357c4590756dd84387b7f18b",
+      "55": "6f888a206833229fef112b2a36d8f0c89e30b80f",
+      "59": "8ae4d0f8ab3665812a971ee17487a6e451f0ce4e"
+    },
+    "hostedRegression": {
+      "runner": "ubuntu-latest",
+      "sinceCommit": "e5a3724b122d4ad4e691f67d1736c7ed8654ab2e",
+      "headRun": 48918297703,
+      "headResult": "success",
+      "completeRegression": "success",
+      "evidenceUpload": "success",
+      "countsReplaced": false
+    },
+    "ac7_08": "NOT RUN",
+    "ac7_09": "NOT RUN",
+    "ac8Production": "NOT RUN",
+    "certificateRotation": "2026-12-12 14:00-15:30; not executed by this revision",
+    "productionAdmission": "NOT ADMITTED",
+    "labEvidenceUnchanged": true
   }
 }

@@ -1,15 +1,33 @@
 # GAPA-R1-05 交付记录（真实集成验证）
 
-日期：2026-12-11。集成验证基线 commit：`8c6eac4cf89e920d83a81682480b3ce223364823`（PR #47 已合并）。主线默认分支 `feat/eaagp001-ontology-skill` 当前 HEAD 为 `6f888a2`（PR #55 已合并）；见下方状态修订。
-分支：`damutour0-spec/r1-05-m1-gate`。PR：[#48](https://github.com/damutour0-spec/deepseek-harness/pull/48)，base `feat/eaagp001-ontology-skill`，不合并、不改 base。
-验证记录提交：`f7e646f`；QA 条件修订见本 PR 后续 docs-only commit；2026-12-11 状态修订只更新门记录与本交付记录（HEAD 以 PR #48 为准）。性质：**VERIFICATION / INTEGRATION**，不是产品开发。
+日期：2026-12-11（LAB）；2026-12-12 关闭记录。集成验证基线 commit：`8c6eac4cf89e920d83a81682480b3ce223364823`（PR #47 已合并）。主线默认分支 `feat/eaagp001-ontology-skill` 当前 HEAD 为 `c29b1906`（PR #61 已合并）。2026-12-11 时的主线 HEAD `6f888a2` 保留为历史时点。
+验证分支：`damutour0-spec/r1-05-m1-gate`。PR：[#48](https://github.com/damutour0-spec/deepseek-harness/pull/48)，base `feat/eaagp001-ontology-skill`。本关闭记录分支：`docs/m1-gate-closeout-20261212`。
+验证记录提交：`f7e646f`；QA 条件修订见 PR #48 后续 docs-only commit。性质：**VERIFICATION / INTEGRATION**，不是产品开发。
 Requirement：REQ-SEC-002（同租户允许与跨租户拒绝都要证明）。本记录**不是** S4 场景验收，也不是生产准入。
-**M1 结论：BLOCKED；生产 NOT ADMITTED。** 逐项见 [`m1-joint-gate.md`](./m1-joint-gate.md) §0 与 §7。等待 PR #51/#52/#53 合并与联合门。主线回归通过不等于 M1 通过，也不等于生产准入。
-独立 QA 报告（CONDITIONAL PASS）已原样归档：[`qa-independent-witness-report.md`](./qa-independent-witness-report.md)；QA 独立复跑证据在 `evidence/qa-independent-run/`。本状态修订不改那份报告，也不改 LAB JSON 证据索引。
+**M1 结论：BLOCKED；生产 NOT ADMITTED。** 逐项见 [`m1-joint-gate.md`](./m1-joint-gate.md) §0 与 §7。实现型阻断 §6.1–§6.4 已关闭，待 §6.5 决策 + SEQUENCE/VERIFY 独立签署 + 联合门。hosted 回归全绿不等于 M1 通过，也不等于生产准入。
+独立 QA 报告（CONDITIONAL PASS）已原样归档：[`qa-independent-witness-report.md`](./qa-independent-witness-report.md)；QA 独立复跑证据在 `evidence/qa-independent-run/`。2026-12-12 不改那份报告，也不改 LAB 场景 JSON 的计数。索引只追加 `evidence/run-metadata.json` 的 `closeOut20261212`。
 
-## 状态修订（2026-12-11）
+## 关闭记录（2026-12-12）
 
-下面只更新主线与相关 PR 的事实。LAB 的 250 = 245 PASS / 1 FAIL / 4 NOT RUN、F-1 侧信道、§6.1–§6.5，以及独立 QA 对 `f9b2881` 的 CONDITIONAL PASS，都保持原样。已合并的局部实现不写成 M1 通过。
+下面只更新门状态，使本交付记录与 [`m1-joint-gate.md`](./m1-joint-gate.md) 一致。LAB 的 250 = 245 PASS / 1 FAIL / 4 NOT RUN 保持原样，不重跑。
+
+**M1 仍为 BLOCKED。** 实现型阻断已关闭，待 §6.5 决策 + 独立签署 + 联合门。生产仍是 **NOT ADMITTED**。AC7-08、AC7-09 与 AC8 生产部分仍是 **NOT RUN**。
+
+| 项 | 关闭 |
+| --- | --- |
+| §6.1 decisionId 存在性侧信道 | PR #53，merge `7543d801`。隐藏 404 不投影 `decisionId`。历史 LAB 的 1 FAIL 不改写 |
+| §6.2 legacy connector / modeling sessions | PR #61，merge `c29b1906`。跨租户 name upsert 阻断；v68 expand-only |
+| §6.3 ReleaseManifest / lifecycle | PR #52，merge `b11f3129`。接 `authorizeSubresource` / PDP / 租户 |
+| §6.4 `package_release` 独立 approve | PR #51，merge `0b3c45c9`。消费 SEC，并断言错误 `approval_type` |
+| §6.5 `requiresApproval=false` | 仍开放。Owner 决定 M1 是否要求全类型受控 |
+| hosted CI | 自 `e5a3724` 起 `ubuntu-latest`。当前 HEAD 的 push [48918297703](https://github.com/damutour0-spec/deepseek-harness/actions/runs/48918297703) 中 `Run complete regression` 与证据上传均为 success。逐笔 run 见门记录 §6.6 |
+| 仍未覆盖 | AC7-08 / AC7-09 / AC8 生产部分 **NOT RUN**。证书轮换 2026-12-12 14:00–15:30。本修订不执行该窗口，不连接生产，不切换 PEP/MARKET，不跑迁移 |
+
+PR #54（`cfdc854`）与 PR #55（`6f888a2`）此前已合并。PR #59（merge `8ae4d0f`）修复测试停库夹具，hosted 在此之后保持全绿。这些都不是 M1 通过。
+
+## 状态修订（2026-12-11，历史时点）
+
+本节是 2026-12-11 的原文，当时 PR #51/#52/#53 尚未合并。当前事实以上面的 2026-12-12 关闭记录和 [`m1-joint-gate.md`](./m1-joint-gate.md) §0 为准。LAB 的 250 = 245 PASS / 1 FAIL / 4 NOT RUN 以及独立 QA 对 `f9b2881` 的 CONDITIONAL PASS 仍保持原样。
 
 **M1 仍为 BLOCKED**，等待 PR #51、#52、#53 合并以及联合门。生产仍是 **NOT ADMITTED**。技术通过不等于准入。
 
@@ -34,7 +52,9 @@ PR #48 早期 regression（steps=0、账户付款/额度）仍单列为 **NOT RU
 
 Decision 计数口径：**单次 `m1-full-run` 增量 152 = 92 PERMIT / 60 DENY**，其中资产子资源强制路径（`environment.enforced=true`）**92 PERMIT / 2 DENY**，全局路由 PEP shadow（`enforced=false`）**58 DENY**（含 `sec` / `mkt-grant-approver` 审批路径的 `PDP_STRICTER`）。先前 `347 PERMIT / 241 DENY` 是复用 LAB 库的全表累计（含本次运行前 436 条历史），不是本次增量；本修订已改为按 `RUN_STARTED_AT` 统计并在 `s8-evidence-index.json` 中同时列出两者。负向副作用仍为 14 张业务表增量 0。
 
-M1 仍为 **BLOCKED**，不是本次集成用例失败导致产品写坏，而是强制清单里的若干项在基线上仍未关闭：R1-05 的 decisionId 存在性侧信道、item 41 的 legacy connector 与 modeling/sessions 未授权路径、ReleaseManifest/lifecycle 未接已注册 Action、`package_release` 独立 approve 未消费 SEC 审批、ACX-B-M1.SEQUENCE/.VERIFY 尚无独立验收记录，以及 R1-03 首批/R1-04 `requiresApproval=false` 边界。**本修订只修正证据与脚本表述，不把上述缺陷写成已修复；Owner 是否接受 decisionId 侧信道或调整 M1 范围，由 Owner 另行裁定，QA/Worker 不代签。**
+下面这段是 2026-12-11 LAB 当时的结论。§6.1–§6.4 的实现关闭见文首 2026-12-12 记录，不把这段改写成当时已经修复。
+
+M1 在该基线上为 **BLOCKED**，不是这次集成用例把产品写坏，而是当时强制清单仍有未关闭项：R1-05 的 decisionId 存在性侧信道、item 41 的 legacy connector 与 modeling/sessions 未授权路径、ReleaseManifest/lifecycle 未接已注册 Action、`package_release` 独立 approve 未消费 SEC 审批、ACX-B-M1.SEQUENCE/.VERIFY 尚无独立验收记录，以及 R1-03 首批/R1-04 `requiresApproval=false` 边界。**2026-12-11 的修订只修正证据与脚本表述，不把上述缺陷写成已修复。** 其中前四项已由后来的 PR #53/#61/#52/#51 关闭；§6.5 与独立签署仍开放。Owner 不由本记录代签。
 
 ## 环境与隔离
 
@@ -131,7 +151,7 @@ GET 一个不存在的资产 ID，返回同样 `code`/`message`，但 `error` �
 ## 未执行 / NOT RUN
 
 - schema/ontology/knowledge/connector 的固定夹具 tests：代码只对 Tool/Skill 开放该端点，其他类型会 422 `FIXTURE_NOT_SUPPORTED`。Tool 与 Skill 已实际执行。
-- `ACX-B-M1.SEQUENCE` / `ACX-B-M1.VERIFY` 的独立验收签署：Kimi 对证据质量已是 CONDITIONAL PASS，但这不是 Task Completion，也不能代替联合门。M1 仍等待 PR #51/#52/#53 合并与联合门。
+- `ACX-B-M1.SEQUENCE` / `ACX-B-M1.VERIFY` 的独立验收签署：Kimi 对证据质量已是 CONDITIONAL PASS，但这不是 Task Completion，也不能代替联合门。实现型阻断 §6.1–§6.4 已于 2026-12-12 记为关闭；独立签署与联合门仍未完成。§6.5 仍待 Owner 决定。
 - 跨租户**消费路径**的“审批 tenant 与资产 tenant 不同”：资产路由在消费前先按对象租户投影 404，无法构造“同资产不同审批租户”的合法入口；本次用“错误 Tenant 请求 403 + 服务跨租户创建 403 + 审批行 tenant 绑定”覆盖。
 - 真正删除/吊销已消费审批的反向记录：不在 R1-04/R1-05 范围。
 - GitHub regression（PR #48 早期提交）：push `48707318168`（job `149721666346`）与 pull_request `48707349092`（job `149721771221`）均为 steps=0、runner 空，2 秒即 failure；注解指向账户付款/额度。单列为 **NOT RUN**，不写成代码失败或通过。主线在 PR #55 合并后的 `Run complete regression` 是另一次运行：**通过** 1786 项；该次证据上传的 `ECONNRESET` 是基建失败，不是这 1786 项里的测试失败。
