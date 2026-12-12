@@ -12,7 +12,7 @@ import {
 } from '../src/package-release-auth.ts';
 import {
   approvalPayloadHash, consumeApproval, consumeApprovalForAssetRelease, consumeApprovalForPackageRelease,
-  createApproval, isApprovalError, registerSecApprovals,
+  createApproval, isApprovalError, PACKAGE_RELEASE_ID_PATTERN, registerSecApprovals,
 } from '../src/sec-approvals.ts';
 import {
   authzRows, grantPayload, grantRef, nonceFor, startDb, user,
@@ -76,6 +76,7 @@ async function makeApproved(binding, { votes = 2, tenantId = 'tenant-a', request
       kind: 'package-release-approve', tenantId, subjectType: 'PACKAGE_RELEASE', subjectRef: binding.packageReleaseId, payload,
     });
     await client.query('COMMIT');
+    if (votes < 1) return created;
     const first = await approveVote(created.approvalId, created.payloadHash, approverA);
     assert.equal(first.statusCode, 200, first.body);
     if (votes > 1) {
@@ -921,5 +922,211 @@ describe('package release sec auth', { concurrency: 1 }, () => {
     assert.equal(after.status, 'CONSUMED');
     assert.equal(after.consumed_package_release_id, seeded.releaseId);
     assert.equal(after.action_execution_id, null);
+  });
+
+  test('创建发布 id 与 subjectRef 共用安全字符集，空格和非法字符在创建时拒绝', async () => {
+    const digest = DIGEST('4');
+    const seeded = await seedRelease({ digest });
+    const goodId = `caller-release_${seq}`;
+    assert.equal(PACKAGE_RELEASE_ID_PATTERN.test(goodId), true);
+    const good = await call('/api/v1/package-releases', { body: { artifactId: seeded.artifactId, id: goodId } });
+    assert.equal(good.statusCode, 200, good.body);
+    assert.equal(good.json().id, goodId);
+    assert.equal(good.json().status, 'PENDING_APPROVAL');
+    const omitted = await call('/api/v1/package-releases', { body: { artifactId: seeded.artifactId } });
+    assert.equal(omitted.statusCode, 200, omitted.body);
+    assert.match(omitted.json().id, /^rel\.[0-9]+$/);
+    const illegal = ['rel.bad id', 'rel.bad/id', '发布', '', ' rel.ok', 'rel.ok ', 'rel.bad\tid', 'rel.bad\nid'];
+    for (const id of illegal) {
+      assert.equal(PACKAGE_RELEASE_ID_PATTERN.test(id), false, JSON.stringify(id));
+      const bad = await call('/api/v1/package-releases', { body: { artifactId: seeded.artifactId, id } });
+      assert.equal(bad.statusCode, 400, `${JSON.stringify(id)} ${bad.body}`);
+      assert.equal(bad.json().error.code, 'RELEASE_ID_INVALID');
+      const stored = (await pool.query('SELECT id FROM package_release WHERE id=$1', [id])).rows;
+      assert.equal(stored.length, 0, JSON.stringify(id));
+    }
+    for (const subjectRef of ['rel.bad id', 'rel/x', '', ' ', '发布', 'rel.bad\nid']) {
+      await assert.rejects(
+        makeApproved(bindRelease(subjectRef, digest), { votes: 0 }),
+        (error) => isApprovalError(error) && error.code === 'APPROVAL_SUBJECT_INVALID',
+        JSON.stringify(subjectRef),
+      );
+    }
+  });
+
+  test('新 kind 的 subjectType 必须是 PACKAGE_RELEASE', async () => {
+    const digest = DIGEST('5');
+    const subjectRef = `rel.subject.type.${++seq}`;
+    for (const subjectType of ['USAGE_GRANT', 'PACKAGE', 'LISTING']) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await assert.rejects(createApproval(client, {
+          principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-subject-type', auditPool: pool,
+        }, {
+          kind: 'package-release-approve', tenantId: 'tenant-a', subjectType, subjectRef,
+          payload: releasePayload(bindRelease(subjectRef, digest)),
+        }), (error) => isApprovalError(error) && error.code === 'APPROVAL_SUBJECT_INVALID');
+      } finally {
+        await client.query('ROLLBACK').catch(() => {});
+        client.release();
+      }
+    }
+    const rows = (await pool.query('SELECT id FROM approvals WHERE subject_ref=$1', [subjectRef])).rows;
+    assert.equal(rows.length, 0);
+  });
+
+  test('admin 批新 kind 仍要两名不同主体，通过后 activation 保持 N/A', async () => {
+    const digest = DIGEST('6');
+    const seeded = await seedRelease({ digest });
+    const created = await makeApproved(bindRelease(seeded.releaseId, digest), { votes: 0 });
+    const stored = await approvalFact(created.approvalId);
+    assert.equal(stored.status, 'PENDING');
+    const count = (await pool.query('SELECT required_approver_count, activation_state FROM approvals WHERE id=$1', [created.approvalId])).rows[0];
+    assert.equal(count.required_approver_count, 2);
+    assert.equal(count.activation_state, 'N/A');
+    const adminA = user('u.admin.a', 'admin');
+    const adminB = user('u.admin.b', 'admin');
+    const first = await approveVote(created.approvalId, created.payloadHash, adminA);
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(first.json().status, 'PENDING');
+    assert.equal(first.json().activationState, 'N/A');
+    assert.equal(first.json().secondApproverRequired, true);
+    assert.equal(first.json().approvalsReceived, 1);
+    const again = await nonceFor(app, created.approvalId, adminA);
+    assert.equal(again.statusCode, 409, again.body);
+    assert.equal(again.json().error.code, 'APPROVAL_SECOND_APPROVER_REQUIRED');
+    assert.equal((await approvalFact(created.approvalId)).status, 'PENDING');
+    const second = await approveVote(created.approvalId, created.payloadHash, adminB);
+    assert.equal(second.statusCode, 200, second.body);
+    assert.equal(second.json().status, 'APPROVED');
+    assert.equal(second.json().activationState, 'N/A');
+    assert.equal(second.json().approvalsReceived, 2);
+    const done = (await pool.query('SELECT status, activation_state, approvals_received FROM approvals WHERE id=$1', [created.approvalId])).rows[0];
+    assert.equal(done.status, 'APPROVED');
+    assert.equal(done.activation_state, 'N/A');
+    assert.equal(done.approvals_received, 2);
+    assert.equal((await releaseRow(seeded.releaseId)).status, 'PENDING_APPROVAL');
+  });
+
+  test('rbr-release-approver 不能粗读 SEC 审批，仍能决定自己的 kind', async () => {
+    const digest = DIGEST('8');
+    const seeded = await seedRelease({ digest });
+    const created = await makeApproved(bindRelease(seeded.releaseId, digest), { votes: 0 });
+    const grantClient = await pool.connect();
+    let grantId;
+    try {
+      await grantClient.query('BEGIN');
+      grantId = (await createApproval(grantClient, {
+        principalId: 'u.requester', tenantIds: ['tenant-a'], requestId: 'pkgrel-read-grant', auditPool: pool,
+      }, {
+        kind: 'market-agent-grant', tenantId: 'tenant-a', subjectType: 'USAGE_GRANT', subjectRef: grantRef(), payload: grantPayload({ tenantId: 'tenant-a' }),
+      })).approvalId;
+      await grantClient.query('COMMIT');
+    } catch (error) {
+      await grantClient.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      grantClient.release();
+    }
+    const list = await app.inject({ method: 'GET', url: '/api/v1/approvals', headers: approverA });
+    assert.equal(list.statusCode, 403, list.body);
+    assert.equal(list.json().error.code, 'AUTHZ_DENIED');
+    const own = await app.inject({ method: 'GET', url: `/api/v1/approvals/${created.approvalId}`, headers: approverA });
+    assert.equal(own.statusCode, 403, own.body);
+    const other = await app.inject({ method: 'GET', url: `/api/v1/approvals/${grantId}`, headers: approverA });
+    assert.equal(other.statusCode, 403, other.body);
+    const adminRead = await app.inject({ method: 'GET', url: `/api/v1/approvals/${created.approvalId}`, headers: user('u.admin.read', 'admin') });
+    assert.equal(adminRead.statusCode, 200, adminRead.body);
+    assert.equal(adminRead.json().kind, 'package-release-approve');
+    const grantRead = await app.inject({ method: 'GET', url: `/api/v1/approvals/${grantId}`, headers: grantApproverA });
+    assert.equal(grantRead.statusCode, 200, grantRead.body);
+    const permitted = await app.inject({
+      method: 'GET', url: `/api/v1/approvals/${created.approvalId}`,
+      headers: { 'x-test-auth': JSON.stringify({ userId: 'u.release.read', roles: ['rbr-release-approver'], permissions: ['sec.approval.read'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' }) },
+    });
+    assert.equal(permitted.statusCode, 200, permitted.body);
+    const nonce = await nonceFor(app, created.approvalId, approverA);
+    assert.equal(nonce.statusCode, 200, nonce.body);
+    const grantNonce = await nonceFor(app, grantId, approverA);
+    assert.equal(grantNonce.statusCode, 403, grantNonce.body);
+    assert.equal(grantNonce.json().error.code, 'AUTHZ_DENIED');
+  });
+
+  test('SEC 服务能创建新 kind，发布路径只消费', async () => {
+    const digest = DIGEST('a');
+    const releaseId = `rel.sec.producer.${++seq}`;
+    const payload = releasePayload(bindRelease(releaseId, digest));
+    const created = await app.inject({
+      method: 'POST', url: '/api/v1/approvals',
+      headers: { 'x-service': 'sec', 'x-service-tenant': 'tenant-a' },
+      payload: { kind: 'package-release-approve', tenantId: 'tenant-a', subjectType: 'PACKAGE_RELEASE', subjectRef: releaseId, payload },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    assert.equal(created.json().kind, 'package-release-approve');
+    assert.equal(created.json().status, 'PENDING');
+    assert.equal(created.json().activationState, 'N/A');
+    const row = (await pool.query('SELECT approval_type, required_approver_count, activation_state FROM approvals WHERE id=$1', [created.json().approvalId])).rows[0];
+    assert.equal(row.approval_type, 'package-release-approve');
+    assert.equal(row.required_approver_count, 2);
+    assert.equal(row.activation_state, 'N/A');
+    for (const headers of [user('u.admin', 'admin'), { 'x-service': 'flt' }, approverA]) {
+      const denied = await app.inject({
+        method: 'POST', url: '/api/v1/approvals', headers,
+        payload: { kind: 'package-release-approve', tenantId: 'tenant-a', subjectType: 'PACKAGE_RELEASE', subjectRef: `${releaseId}.other`, payload: releasePayload(bindRelease(`${releaseId}.x`, digest)) },
+      });
+      assert.equal(denied.statusCode, 403, `${JSON.stringify(headers)} ${denied.body}`);
+      assert.equal(denied.json().error.code, 'AUTHZ_DENIED');
+    }
+  });
+
+  test('未消费的新 kind 不能走资产消费，已消费回放要核对 approval_type', async () => {
+    const digest = DIGEST('c');
+    const seeded = await seedRelease({ digest });
+    const pending = await makeApproved(bindRelease(seeded.releaseId, digest));
+    const assetTry = await pool.connect();
+    try {
+      await assetTry.query('BEGIN');
+      await assert.rejects(consumeApprovalForAssetRelease(assetTry, {
+        principalId: operator.userId, tenantIds: ['tenant-a'], auditPool: pool,
+      }, {
+        approvalId: pending.approvalId, tenantId: 'tenant-a', action: 'ast.version.approve',
+        resource: 'asset.pkgrel.kind', assetVersionId: 'asset.pkgrel.kind', digest,
+      }), (error) => isApprovalError(error) && error.code === 'APPROVAL_KIND_MISMATCH');
+      await assetTry.query('ROLLBACK');
+    } finally {
+      assetTry.release();
+    }
+    const untouched = await approvalFact(pending.approvalId);
+    assert.equal(untouched.status, 'APPROVED');
+    assert.equal(untouched.consumed_at, null);
+    assert.equal(untouched.consumed_asset_version_id, null);
+    assert.equal(untouched.consumed_package_release_id, null);
+
+    const marked = await pool.connect();
+    try {
+      await marked.query('BEGIN');
+      await marked.query("UPDATE approvals SET status='CONSUMED', consumed_at=now() WHERE id=$1", [pending.approvalId]);
+      await assert.rejects(consumeApproval(marked, {
+        principalId: operator.userId, tenantIds: ['tenant-a'], auditPool: pool,
+      }, { approvalId: pending.approvalId, actionExecutionId: 'axe.pkgrel.replay.kind' }),
+      (error) => isApprovalError(error) && error.code === 'APPROVAL_KIND_MISMATCH');
+      await marked.query('ROLLBACK');
+    } finally {
+      marked.release();
+    }
+    assert.equal((await approvalFact(pending.approvalId)).status, 'APPROVED');
+
+    const approved = await approveCall(seeded.releaseId, { approvalId: pending.approvalId });
+    assert.equal(approved.statusCode, 200, approved.body);
+    await pool.query("UPDATE approvals SET approval_type='action' WHERE id=$1", [pending.approvalId]);
+    const replay = await approveCall(seeded.releaseId, { approvalId: pending.approvalId });
+    assert.equal(replay.statusCode, 409, replay.body);
+    assert.equal(replay.json().error.code, 'APPROVAL_KIND_MISMATCH');
+    assert.equal((await releaseRow(seeded.releaseId)).status, 'APPROVED');
+    assert.equal(await outboxCount(seeded.releaseId, 'releases.approved'), 1);
+    const fact = await approvalFact(pending.approvalId);
+    assert.equal(fact.status, 'CONSUMED');
+    assert.equal(fact.consumed_package_release_id, seeded.releaseId);
   });
 });

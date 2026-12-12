@@ -19,7 +19,7 @@ import { enqueueOutbox } from './outbox.js';
 import { buildPrincipal, evaluateDecision, type AuthzDecision, type AuthzPrincipal } from './pdp.js';
 import { recordRouteDecision, type RoutePepResult } from './pep.js';
 import { signPackageRelease } from './release-signing.js';
-import { consumeApprovalForPackageRelease } from './sec-approvals.js';
+import { APPROVAL_KINDS, consumeApprovalForPackageRelease } from './sec-approvals.js';
 
 type Db = { query(text: string, values?: unknown[]): Promise<{ rows: any[] }> };
 
@@ -274,16 +274,20 @@ export async function approveGuardedPackageRelease(pool: Pool, req: any, transit
     if (!row) releaseError(404, 'RELEASE_NOT_FOUND', 'release not found');
     if (row.status === 'APPROVED') {
       const consumedRows = (await client.query(
-        `SELECT id, tenant_id, consumed_digest, consumed_action, consumed_resource
+        `SELECT id, tenant_id, approval_type, consumed_digest, consumed_action, consumed_resource
            FROM approvals
           WHERE consumed_package_release_id=$1 AND status='CONSUMED' AND consumed_asset_version_id IS NULL`,
         [releaseId],
       )).rows;
-      const same = consumedRows.find((item) => item.id === approvalId
-        && item.tenant_id === authz.tenantId
-        && item.consumed_digest === row.content_digest
-        && item.consumed_action === authz.action
-        && item.consumed_resource === resource);
+      const hit = consumedRows.find((item) => item.id === approvalId);
+      if (hit && hit.approval_type !== APPROVAL_KINDS['package-release-approve'].kind) {
+        releaseError(409, 'APPROVAL_KIND_MISMATCH', 'replayed approval is not a package-release approval', authz.decisionId);
+      }
+      const same = hit
+        && hit.tenant_id === authz.tenantId
+        && hit.consumed_digest === row.content_digest
+        && hit.consumed_action === authz.action
+        && hit.consumed_resource === resource;
       if (!same) releaseError(409, 'PACKAGE_RELEASE_REPLAY_MISMATCH', 'this release is already approved under a different approval', authz.decisionId);
       await client.query('COMMIT');
       const fresh = (await client.query('SELECT * FROM package_release WHERE id=$1', [releaseId])).rows[0];

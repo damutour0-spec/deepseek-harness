@@ -35,7 +35,7 @@ import { boundaryErrorCode } from './error-codes.js';
 import { singleTenant, tenantScope } from './fleet-auth.js';
 import { samePrincipal } from './sec-resource-revocation.js';
 import {
-  ACTIVATION_STATE, APPROVAL_KIND, APPROVAL_STATUS, APPROVAL_STATUS_LEGACY_MAP, APPROVAL_STATUS_READ_ONLY_LEGACY, APPROVAL_KINDS, ApprovalError, approvalFail, SEC_APPROVAL_ACTIONS, SEC_APPROVAL_ADMIN_ROLES, SEC_APPROVAL_FOUR_EYES_COUNT, anyApproverRoles, approvalKind, approvalPayloadHash, approvalStatusStorageValues, isApprovalError, isNonEmptyString, isObj, normalizeApprovalPayload, normalizeApprovalStatus,
+  ACTIVATION_STATE, APPROVAL_KIND, APPROVAL_STATUS, APPROVAL_STATUS_LEGACY_MAP, APPROVAL_STATUS_READ_ONLY_LEGACY, APPROVAL_KINDS, ApprovalError, approvalFail, SEC_APPROVAL_ACTIONS, SEC_APPROVAL_ADMIN_ROLES, SEC_APPROVAL_FOUR_EYES_COUNT, anyApproverRoles, approvalKind, approvalPayloadHash, approvalStatusStorageValues, coarseReaderRoles, isApprovalError, isNonEmptyString, isObj, normalizeApprovalPayload, normalizeApprovalStatus,
   type ApprovalKindDefinition, type ApprovalStatus, type Obj,
 } from './sec-approval-kinds.js';
 export * from './sec-approval-kinds.js';
@@ -491,7 +491,7 @@ function requireKindDecider(auth: Auth, kind: string): ApprovalKindDefinition {
   return def;
 }
 
-/** 读：sec 服务、admin、任一审批角色或 sec.approval.read（TC-D3-SEC-05 的 GET 读权限点）。 */
+/** 读：sec 服务、admin、市场类审批角色或 sec.approval.read。rbr-release-approver 不因此获得粗读。 */
 function requireReader(auth: Auth): void {
   if (authDisabled()) return;
   if (auth.nodeId || auth.nodeEnrollment) throw fail(403, 'AUTHZ_DENIED', 'node principals cannot read approvals');
@@ -500,7 +500,7 @@ function requireReader(auth: Auth): void {
     throw fail(403, 'AUTHZ_DENIED', `${SEC_APPROVAL_ACTIONS.read} is required`);
   }
   if (!auth.userId) throw fail(401, 'HUMAN_IDENTITY_REQUIRED', 'approval read requires an authenticated principal');
-  if (!hasAnyRole(auth, anyApproverRoles()) && !hasPermission(auth, SEC_APPROVAL_ACTIONS.read)) throw fail(403, 'AUTHZ_DENIED', `${SEC_APPROVAL_ACTIONS.read} is required`);
+  if (!hasAnyRole(auth, coarseReaderRoles()) && !hasPermission(auth, SEC_APPROVAL_ACTIONS.read)) throw fail(403, 'AUTHZ_DENIED', `${SEC_APPROVAL_ACTIONS.read} is required`);
 }
 
 /** 调用者可见租户；null = 不限（仅 AUTH_DISABLED 且未带选择器）。Q-01b：审批对象租户必须在 tenantIds 里（admin 也一样）。 */
@@ -857,6 +857,9 @@ export async function consumeApproval(tx: Pick<PoolClient, 'query'>, ctx: Approv
   const projected = projectedStatus(row, now);
   if (projected === 'CONSUMED') {
     // R1-04 把同一行消费到资产版本时不写 action_execution_id。那次消费不能被任意 executionId 当成幂等回放。
+    if (row.approval_type === APPROVAL_KINDS['package-release-approve'].kind && !row.consumed_asset_version_id && !row.consumed_package_release_id) {
+      throw fail(409, 'APPROVAL_KIND_MISMATCH', 'package release approvals cannot be replayed as an action execution');
+    }
     if (row.consumed_asset_version_id) {
       throw fail(409, 'APPROVAL_ALREADY_CONSUMED', 'approval was consumed for an asset version', {
         assetVersionId: row.consumed_asset_version_id, digest: row.consumed_digest ?? null,
@@ -1011,12 +1014,20 @@ export async function consumeApprovalForAssetRelease(
       idempotentReplay: true,
     });
     if (row.status === 'CONSUMED' || row.consumed_asset_version_id || row.consumed_package_release_id || row.consumed_at) {
-      if (sameTarget(row, requested) && row.tenant_id === requested.tenantId) return replay();
+      if (sameTarget(row, requested) && row.tenant_id === requested.tenantId) {
+        if (row.approval_type === APPROVAL_KINDS['package-release-approve'].kind) {
+          throw fail(409, 'APPROVAL_KIND_MISMATCH', 'package release approvals cannot be replayed as an asset release');
+        }
+        return replay();
+      }
       throw fail(409, 'APPROVAL_ALREADY_CONSUMED', 'approval was already consumed for a different target', {
         assetVersionId: row.consumed_asset_version_id ?? null,
         packageReleaseId: row.consumed_package_release_id ?? null,
         digest: row.consumed_digest ?? null,
       });
+    }
+    if (row.approval_type === APPROVAL_KINDS['package-release-approve'].kind) {
+      throw fail(409, 'APPROVAL_KIND_MISMATCH', 'package release approvals cannot be consumed as an asset release');
     }
     if (row.expires_at != null && ms(row.expires_at) <= now.getTime()) {
       throw fail(409, 'APPROVAL_EXPIRED', 'approval has expired');

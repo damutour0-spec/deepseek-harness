@@ -36,13 +36,11 @@ ALTER TABLE approvals DROP CONSTRAINT IF EXISTS approvals_payload_hash_result_ch
 ALTER TABLE approvals ADD CONSTRAINT approvals_payload_hash_result_chk CHECK (payload_hash_result IS NULL OR payload_hash_result IN ('MATCH','MISMATCH','UNKNOWN')) NOT VALID;
 ALTER TABLE approvals VALIDATE CONSTRAINT approvals_payload_hash_result_chk;
 ALTER TABLE approvals DROP CONSTRAINT IF EXISTS approvals_subject_type_chk;
-ALTER TABLE approvals ADD CONSTRAINT approvals_subject_type_chk CHECK (subject_type IS NULL OR subject_type IN ('USAGE_GRANT','AUTOMATION_SUBSCRIPTION','LISTING','BULK_REVOCATION','TOOL_ACTION','PACKAGE_RELEASE')) NOT VALID;
+ALTER TABLE approvals ADD CONSTRAINT approvals_subject_type_chk CHECK (subject_type IS NULL OR subject_type IN ('USAGE_GRANT','AUTOMATION_SUBSCRIPTION','LISTING','BULK_REVOCATION','TOOL_ACTION')) NOT VALID;
 ALTER TABLE approvals VALIDATE CONSTRAINT approvals_subject_type_chk;
--- approval_type：注册 kind + 历史值 action / release / break-glass。
--- 含 package-release-approve / PACKAGE_RELEASE，避免整套 SQL 重放时把 v68 放宽后的行重新判失败。
--- 已应用过旧 v32 的库不会重跑本文件，由 migration-v68 做同样的扩展。
+-- approval_type：5 个 kind + data-contracts.schema.json 中的 3 个历史值 action / release / break-glass（架构师 Q-03 评审条件）。
 ALTER TABLE approvals DROP CONSTRAINT IF EXISTS approvals_approval_type_chk;
-ALTER TABLE approvals ADD CONSTRAINT approvals_approval_type_chk CHECK (approval_type IN ('market-listing-review','market-agent-grant','market-automation-subscribe','market-grant-bulk-revoke','market-install','package-release-approve','action','release','break-glass')) NOT VALID;
+ALTER TABLE approvals ADD CONSTRAINT approvals_approval_type_chk CHECK (approval_type IN ('market-listing-review','market-agent-grant','market-automation-subscribe','market-grant-bulk-revoke','market-install','action','release','break-glass')) NOT VALID;
 ALTER TABLE approvals VALIDATE CONSTRAINT approvals_approval_type_chk;
 ALTER TABLE approvals DROP CONSTRAINT IF EXISTS approvals_required_approver_count_chk;
 ALTER TABLE approvals ADD CONSTRAINT approvals_required_approver_count_chk CHECK (required_approver_count >= 1 AND required_approver_count <= 5 AND approvals_received >= 0) NOT VALID;

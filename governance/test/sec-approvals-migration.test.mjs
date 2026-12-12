@@ -92,7 +92,12 @@ test('migration 文本：每个 CHECK 先 NOT VALID 再单独 VALIDATE CONSTRAIN
   assert.ok(v34.indexOf("SET status = 'WITHDRAWN'") < v34.indexOf(SHRUNK), 'backfill 必须早于 shrink');
 });
 
-test('v68 只扩展 type 与 subject，不改历史审批', () => {
+test('v32 保持历史 CHECK；v68 才扩展 type 与 subject，不改历史审批', () => {
+  const v32 = readFileSync(new URL('../db/migration-v32-sec-approvals.sql', import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
+  assert.equal(v32.includes('package-release-approve'), false);
+  assert.equal(v32.includes('PACKAGE_RELEASE'), false);
+  assert.match(v32, /approval_type IN \('market-listing-review','market-agent-grant','market-automation-subscribe','market-grant-bulk-revoke','market-install','action','release','break-glass'\)/);
+  assert.match(v32, /subject_type IN \('USAGE_GRANT','AUTOMATION_SUBSCRIPTION','LISTING','BULK_REVOCATION','TOOL_ACTION'\)/);
   const sql = readFileSync(new URL('../db/migration-v68-package-release-approval-kind.sql', import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
   assert.match(sql, /package-release-approve/);
   assert.match(sql, /PACKAGE_RELEASE/);
@@ -140,8 +145,18 @@ test('ARC-04 §2.2 requester_present_chk：decision_source=API 且 requester_pri
   await env.pool.query("INSERT INTO approval_decisions (id, approval_id, approver_id, decision, decision_source, requester_principal_id) VALUES ('ad.rp3','apr.rp','u.c','APPROVE','API','u.req')");
 });
 
-test('可重跑：整套 migrations 再执行一遍不报错', async () => {
+test('可重跑：旧 v32 不放宽 CHECK；去掉仅 v68 允许的行后整套 migrations 仍可再执行', async () => {
+  // 历史 v32 的 VALIDATE 只接受当时的 CHECK。重放前拿掉后来才合法的行，不改 v32 语义。
+  const laterOnly = `SELECT id FROM approvals WHERE approval_type = 'package-release-approve' OR subject_type = 'PACKAGE_RELEASE'`;
+  await env.pool.query(`DELETE FROM action_execution WHERE approval_id IN (${laterOnly})`);
+  await env.pool.query(`DELETE FROM rbr_approval_round WHERE approval_request_id IN (${laterOnly})`);
+  await env.pool.query(`DELETE FROM approval_decisions WHERE approval_id IN (${laterOnly})`);
+  await env.pool.query(`DELETE FROM approval_nonce WHERE approval_id IN (${laterOnly})`);
+  await env.pool.query(`DELETE FROM approvals WHERE approval_type = 'package-release-approve' OR subject_type = 'PACKAGE_RELEASE'`);
   const c = env.connect();
   await c.connect();
   try { await runMigrations(c); } finally { await c.end(); }
+  same(await checkValues('approvals', 'approvals_approval_type_chk'), EXPECTED_APPROVAL_TYPES);
+  same(await checkValues('approvals', 'approvals_subject_type_chk'), SUBJECT_TYPE);
+  await env.pool.query("INSERT INTO approvals (id, tenant_id, approval_type, subject_type) VALUES ('apr.pkgkind.replay','tenant-a','package-release-approve','PACKAGE_RELEASE')");
 });

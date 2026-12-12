@@ -310,8 +310,9 @@ function validateListingPayload(p: Obj): string[] {
 }
 
 /**
- * POST /api/v1/package-releases 把调用方 `id` 或默认 `rel.${Date.now()}` 原样写入 TEXT，
- * 不要求 `agr.` 前缀。仓库里这些 id 的字符集是字母、数字、`.`、`_`、`-`（含 `rel.*` 与调用方自定义 id）。
+ * 发布 id 与 package-release-approve 的 subjectRef 共用这一字符集。
+ * POST /api/v1/package-releases 省略 id 时默认 `rel.${Date.now()}`，也落在这个集合里。
+ * 创建时按原样校验、不 trim：空串、空白和其它字符直接拒绝，避免库里出现事后无法做成 subjectRef 的 id。
  */
 export const PACKAGE_RELEASE_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 export const PACKAGE_RELEASE_APPROVAL_SCHEMA = 'eaagp.package-release-approval/v1';
@@ -426,6 +427,8 @@ export const APPROVAL_KINDS: Readonly<Record<ApprovalKindName, ApprovalKindDefin
     decideAction: null, approverRoles: [], requiredApproverCount: 1,
     activationOnApprove: 'N/A', mismatchCode: 'APPROVAL_PAYLOAD_MISMATCH', validatePayload: noPayload,
   },
+  // 生产者是 SEC 服务：HTTP POST /api/v1/approvals 只放行 serviceId==='sec'，与其它 kind 走同一条 createApproval。
+  // 发布批准路径只消费已有审批，不在 POST /package-releases 里创建这一行。
   'package-release-approve': {
     kind: 'package-release-approve', status: 'REGISTERED', schemaVersion: PACKAGE_RELEASE_APPROVAL_SCHEMA,
     subjectType: 'PACKAGE_RELEASE', subjectRefPattern: PACKAGE_RELEASE_ID_PATTERN,
@@ -439,9 +442,22 @@ export function approvalKind(kind: unknown): ApprovalKindDefinition | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(APPROVAL_KINDS, kind) ? APPROVAL_KINDS[kind as ApprovalKindName] : null;
 }
 
-/** 所有 REGISTERED kind 的审批角色并集（含 admin），用于 Q-05 读行前的粗粒度权限。 */
+/** 决策入口的粗粒度角色：admin 与全部 REGISTERED kind 的审批角色。具体 kind 仍由决策路径再收窄。 */
 export function anyApproverRoles(): string[] {
   const roles = new Set<string>(SEC_APPROVAL_ADMIN_ROLES);
   for (const def of Object.values(APPROVAL_KINDS)) if (def.status === 'REGISTERED') def.approverRoles.forEach((r) => roles.add(r));
+  return [...roles];
+}
+
+/**
+ * 粗读角色。rbr-release-approver 不在这里：它只参加 package-release-approve 的决策，
+ * 不能凭这个角色读取其它 SEC 审批。读仍可用 admin 或 sec.approval.read。
+ */
+export function coarseReaderRoles(): string[] {
+  const roles = new Set<string>(SEC_APPROVAL_ADMIN_ROLES);
+  for (const def of Object.values(APPROVAL_KINDS)) {
+    if (def.status !== 'REGISTERED' || def.kind === 'package-release-approve') continue;
+    def.approverRoles.forEach((role) => roles.add(role));
+  }
   return [...roles];
 }
