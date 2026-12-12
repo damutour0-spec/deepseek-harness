@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import Fastify from 'fastify';
 

@@ -15,7 +15,7 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client } from 'pg';
 import {
   assertAssetTypeRegistered, getAssetType, listAssetTypes, resolveTypeSchemaVersion,

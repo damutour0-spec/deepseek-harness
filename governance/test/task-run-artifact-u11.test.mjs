@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import test, { after, before, describe } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import EmbeddedPostgres from 'embedded-postgres';
+import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { actionEntry } from '../src/action-registry.ts';
 import { registerCandidateGovernanceRoutes } from '../src/candidates/routes.ts';
@@ -142,7 +142,8 @@ async function seed(client) {
 async function openU11Once() {
   const port = await freePort();
   const dataDir = join(HERE, `../.pgdata-test-u11-${process.pid}-${randomUUID().slice(0, 8)}`);
-  const epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
+  const epg = await bootEmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
+  const actualDir = epg.options.databaseDir;
   let client;
   let isolatedPool;
   let app;
@@ -154,23 +155,21 @@ async function openU11Once() {
         await isolatedPool?.end().catch(() => {});
         await client?.end().catch(() => {});
         await epg.stop().catch(() => {});
-        rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+        rmSync(actualDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
       })();
     }
     return closing;
   };
   try {
-    await epg.initialise();
-    await epg.start();
     await epg.createDatabase(DB);
-    client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+    client = epg.track(new Client({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
     await client.connect();
     await runMigrations(client);
     await reapplyArtifactMigration(client);
     await seed(client);
     await client.end();
     client = undefined;
-    isolatedPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
+    isolatedPool = epg.track(new Pool({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB, max: 6 }));
     app = Fastify({ logger: false });
     app.addHook('onRequest', async (req) => {
       const raw = req.headers['x-test-auth'];

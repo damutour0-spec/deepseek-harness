@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import Fastify from 'fastify';
-import EmbeddedPostgres from 'embedded-postgres';
+import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerAssetProduction } from '../src/asset-production.ts';
 import { ASSET_LIFECYCLE_AUDIT_ACTIONS, registerAssetLifecycleRoutes } from '../src/asset-lifecycle.ts';
