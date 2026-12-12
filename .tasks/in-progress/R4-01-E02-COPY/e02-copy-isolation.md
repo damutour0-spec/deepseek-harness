@@ -98,7 +98,7 @@ E-02 `GET /api/v1/market/sessions/{sessionId}/manifest` 的响应同时包含：
 
 ### 3.4 `docs/contracts/lease-renewal-api.md`
 
-- §6 节点侧契约新增第 7 条：E-02 发现 Lease 必须先验签 Manifest 并绑定 `leaseId`/`nonce`；无签名或不一致 fail-closed。仅补充节点侧行为，不改签名格式/API。
+- §6 节点侧契约新增第 7 条：E-02 发现 Lease 必须先验签 Manifest 并绑定 `leaseId`/`nonce`；无签名、缺 nonce、无 `SESSION_RESOURCE_ID` 或不一致均 fail-closed；该循环独立于 `SESSION_PROTOCOL_ENABLED`。仅补充节点侧行为，不改签名格式/API。
 
 ## 4. 测试与证据
 
