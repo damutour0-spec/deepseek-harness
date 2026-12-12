@@ -1,7 +1,7 @@
 # GAPA-R1-05 交付记录（真实集成验证）
 
 日期：2026-12-11（LAB）；2026-12-12 关闭记录。集成验证基线 commit：`8c6eac4cf89e920d83a81682480b3ce223364823`（PR #47 已合并）。主线默认分支 `feat/eaagp001-ontology-skill` 当前 HEAD 为 `c29b1906`（PR #61 已合并）。2026-12-11 时的主线 HEAD `6f888a2` 保留为历史时点。
-验证分支：`damutour0-spec/r1-05-m1-gate`。PR：[#48](https://github.com/damutour0-spec/deepseek-harness/pull/48)，base `feat/eaagp001-ontology-skill`。本关闭记录分支：`docs/m1-gate-closeout-20261212`。
+验证分支：`damutour0-spec/r1-05-m1-gate`。PR：[#48](https://github.com/damutour0-spec/deepseek-harness/pull/48)，base `feat/eaagp001-ontology-skill`。本关闭记录分支：`docs/m1-gate-closeout-20261212`。PR：[#62](https://github.com/damutour0-spec/deepseek-harness/pull/62)，不合并。
 验证记录提交：`f7e646f`；QA 条件修订见 PR #48 后续 docs-only commit。性质：**VERIFICATION / INTEGRATION**，不是产品开发。
 Requirement：REQ-SEC-002（同租户允许与跨租户拒绝都要证明）。本记录**不是** S4 场景验收，也不是生产准入。
 **M1 结论：BLOCKED；生产 NOT ADMITTED。** 逐项见 [`m1-joint-gate.md`](./m1-joint-gate.md) §0 与 §7。实现型阻断 §6.1–§6.4 已关闭，待 §6.5 决策 + SEQUENCE/VERIFY 独立签署 + 联合门。hosted 回归全绿不等于 M1 通过，也不等于生产准入。

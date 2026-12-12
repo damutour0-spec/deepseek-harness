@@ -93,7 +93,7 @@ SEQUENCE/VERIFY 的证据已具备。Kimi 对 PR #48 `f9b2881` 的证据质量�
 | 主线 HEAD（2026-12-12 关闭记录） | `feat/eaagp001-ontology-skill` @ `c29b1906`（PR #61 已合并）。不把主线 HEAD 换成 LAB 验证基线 |
 | 主线 HEAD（2026-12-11 状态修订时） | `6f888a2`（PR #55 已合并）。历史时点 |
 | 本状态修订 commit | 2026-12-11 只改本目录记录文档（HEAD 以 PR #48 为准）。2026-12-12 关闭记录同样只改文档 |
-| 分支 | 验证分支 `damutour0-spec/r1-05-m1-gate`。本关闭记录分支 `docs/m1-gate-closeout-20261212` |
+| 分支 | 验证分支 `damutour0-spec/r1-05-m1-gate`。本关闭记录分支 `docs/m1-gate-closeout-20261212`，PR [#62](https://github.com/damutour0-spec/deepseek-harness/pull/62)，不合并 |
 | 契约版本 | `asset/1.0`、`release/1.0`、`identity/1.0`、`authorization/1.0`、`approval/1.0`、`runtime/1.0`、`audit/1.0`、`idempotency/1.0` |
 | 契约文件 | `docs/architecture/03-cross-domain-contracts.md` |
 | 契约 Digest | `sha256:117eeee296a1b63aed42a4d62e4ba91eafd4786ec1de60621e742d13f206031b` |
