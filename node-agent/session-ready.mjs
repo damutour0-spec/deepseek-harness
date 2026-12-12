@@ -242,6 +242,11 @@ export function validateReadyEvidenceLocal(input = {}) {
     if (!resource) {
       return { delegated: true, detail: 'resource status/attestation expiry are authoritative on E-03' };
     }
+    // 外层 resource 只能作为额外的阻断条件：它不能指向与本签名 Manifest 不同的资源，
+    // 否则等于用未签名副本替换授权对象（R4-01 E-02 resource 方向）。
+    if (resource.resourceId && resource.resourceId !== manifest.resource?.resourceId) {
+      fail('READY_RESOURCE_NOT_ELIGIBLE', 'registered resource does not match the manifest resource');
+    }
     if (resource.status !== 'REGISTERED') fail('READY_RESOURCE_NOT_ELIGIBLE', `resource status ${resource.status} is not REGISTERED`);
     if (resource.tenantId !== session.tenantId) fail('READY_RESOURCE_NOT_ELIGIBLE', 'resource tenant does not match session tenant');
     const attestationExpiry = Date.parse(resource.attestationExpiresAt);

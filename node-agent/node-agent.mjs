@@ -13,7 +13,7 @@ import { createEventOutbox } from './event-outbox.mjs';
 import { createToolEventReporter } from './tool-events.mjs';
 import { contextSecrets, decryptContextDelivery, loadOrCreateContextIdentity, redactContextSecrets } from './context-delivery.mjs';
 import { assertNodeProductionConfig, nodeMtlsOptions, transportRequest as requestWithMtls } from './transport.mjs';
-import { createNonceStore, loadOrCreateResourceIdentity, loadSessionTrustedKeys } from './session-protocol.mjs';
+import { assertSessionManifest, createNonceStore, loadOrCreateResourceIdentity, loadSessionTrustedKeys } from './session-protocol.mjs';
 import { buildOntologyAgentIndex, ontologyPromptBlock } from './ontology-agent-index.mjs';
 import { describeErpMcpRegistration, erpMcpPatchRows, probeErpMcpEndpoint, resolveErpMcpRegistration } from './erp-mcp.mjs';
 // P1-16：QMS MCP（单只读工具）注册配置生成；token/会话/任务只经 DSH 子进程 env 注入。
@@ -579,6 +579,11 @@ export function createLeaseRenewalManager(options = {}) {
     graceMs = LEASE_RENEW_GRACE_MS,
     maxBackoffMs = 60_000,
     minBackoffMs = 1_000,
+    // R4-01 E-02 整改：E-02 外层 session/lease 副本未签名，发现 Lease 时先用签名
+    // SessionManifest 做绑定校验（签名/digest/audience/tenant + leaseId/nonce）。
+    trustedKeys = null,
+    resourceId = process.env.SESSION_RESOURCE_ID ?? null,
+    tenantId = process.env.SESSION_TENANT_ID ?? null,
   } = options;
   /** @type {Map<string, any>} leaseId → 本地 Lease 状态（仅内存；进程重启由 renewBefore 重新发现）。 */
   const leases = new Map();
@@ -590,6 +595,76 @@ export function createLeaseRenewalManager(options = {}) {
   function parseMs(value) {
     const ms = typeof value === 'number' ? value : Date.parse(String(value ?? ''));
     return Number.isFinite(ms) ? ms : null;
+  }
+
+  function sessionTrustedKeys() {
+    if (trustedKeys) return trustedKeys;
+    return loadSessionTrustedKeys({
+      ...process.env,
+      SESSION_TRUSTED_PUBLIC_KEYS_FILE: process.env.SESSION_TRUSTED_PUBLIC_KEYS_FILE
+        ?? (existsSync(DEFAULT_TRUSTED_SESSION_KEYS_FILE) ? DEFAULT_TRUSTED_SESSION_KEYS_FILE : undefined),
+    });
+  }
+
+  /**
+   * R4-01 E-02 整改：E-02 外层 lease 副本只能作为“活 Lease 状态”登记，且必须先绑定到
+   * 已验签的 SessionManifest。签名/digest/audience/tenant 任一失败，或外层 leaseId/nonce
+   * 与签名 lease 不一致时，一律 fail-closed，不登记、不续租。
+   * 签名内的 lease 窗口/sequence 是签发时快照，续租后由服务端推进，故只跳过这两项窗口校验。
+   */
+  function verifySignedLeaseBinding(payload, sessionId) {
+    // R4-01 QA ②：没有 SESSION_RESOURCE_ID 时 audience 校验会被跳过，等于放弃
+    // “这份 Manifest 是给本资源的”这一签名绑定。Lease 发现必须 fail-closed。
+    if (typeof resourceId !== 'string' || !resourceId.trim()) {
+      const error = new Error('SESSION_RESOURCE_ID is required: cannot verify E-02 manifest audience for lease discovery');
+      error.code = 'SM_RESOURCE_ID_UNCONFIGURED';
+      throw error;
+    }
+    const manifest = payload?.manifest;
+    if (!manifest || typeof manifest !== 'object') {
+      const error = new Error('E-02 response has no signed SessionManifest; refusing to track the unsigned lease copy');
+      error.code = 'LEASE_MANIFEST_UNVERIFIED';
+      throw error;
+    }
+    assertSessionManifest(manifest, {
+      trustedKeys: sessionTrustedKeys(),
+      now: new Date(now()),
+      expectedResourceId: resourceId,
+      expectedTenantId: tenantId ?? undefined,
+      enforceLeaseWindow: false,
+      enforceNonce: false,
+    });
+    if (manifest.sessionId !== sessionId) {
+      const error = new Error(`signed SessionManifest sessionId ${String(manifest.sessionId)} does not match ${sessionId}`);
+      error.code = 'LEASE_SESSION_MISMATCH';
+      throw error;
+    }
+    const outerLease = payload?.session?.lease ?? payload?.lease ?? null;
+    if (!outerLease?.leaseId) {
+      const error = new Error('E-02 response has no lease');
+      error.code = 'LEASE_NOT_FOUND';
+      throw error;
+    }
+    const signedLease = manifest.lease ?? {};
+    if (outerLease.leaseId !== signedLease.leaseId) {
+      const error = new Error('E-02 outer leaseId does not match the signed SessionManifest lease');
+      error.code = 'LEASE_MANIFEST_MISMATCH';
+      throw error;
+    }
+    // R4-01 QA ①：nonce 必须强制一致。外层缺 nonce 时不能拿外层 sequence/expires
+    // 去登记“活 Lease”，否则等于接受一份无法绑定到签名 Manifest 的状态。
+    const signedNonce = typeof signedLease.nonce === 'string' && signedLease.nonce ? signedLease.nonce : null;
+    if (!signedNonce) {
+      const error = new Error('signed SessionManifest lease has no nonce; cannot bind the outer lease copy');
+      error.code = 'LEASE_MANIFEST_MISMATCH';
+      throw error;
+    }
+    if (outerLease.nonce !== signedNonce) {
+      const error = new Error('E-02 outer lease nonce is missing or does not match the signed SessionManifest lease');
+      error.code = 'LEASE_MANIFEST_MISMATCH';
+      throw error;
+    }
+    return outerLease;
   }
 
   function normalizeLease(input = {}, sessionId = null) {
@@ -639,9 +714,12 @@ export function createLeaseRenewalManager(options = {}) {
     return merged;
   }
 
-  /** 从一次 Ready/E-02 结果登记 Lease（session.runSession 的 submission.lease 含 generation）。 */
+  /**
+   * 从一次 Ready 结果登记 Lease。E-03 响应的 lease 是服务端刚校验过 Ready 的运行态；
+   * 回退只允许用已验签的 `manifest.lease`，不得回退到 E-02 外层 `session.lease` 副本。
+   */
   function trackFromSession(sessionId, result = {}) {
-    const lease = result?.submission?.lease ?? result?.session?.lease ?? result?.lease ?? null;
+    const lease = result?.submission?.lease ?? result?.manifest?.lease ?? null;
     if (!lease) return null;
     return track(lease, sessionId);
   }
@@ -650,7 +728,7 @@ export function createLeaseRenewalManager(options = {}) {
     return leases.get(leaseId) ?? null;
   }
 
-  /** E-02 发现 RUNNING 会话的当前 Lease（节点身份 mTLS；响应受 mTLS 保护，不在此复验 Manifest）。 */
+  /** E-02 发现 RUNNING 会话的当前 Lease（节点身份 mTLS；先绑定已验签 SessionManifest）。 */
   async function resolveLeaseForSession(sessionId) {
     const response = await request(`${control}${manifestPath(sessionId)}`, {
       method: 'GET',
@@ -662,12 +740,7 @@ export function createLeaseRenewalManager(options = {}) {
       error.code = payload?.error?.code ?? null;
       throw error;
     }
-    const lease = payload?.session?.lease ?? payload?.lease ?? null;
-    if (!lease?.leaseId) {
-      const error = new Error('E-02 response has no lease');
-      error.code = 'LEASE_NOT_FOUND';
-      throw error;
-    }
+    const lease = verifySignedLeaseBinding(payload, sessionId);
     return track(lease, sessionId);
   }
 
@@ -1717,6 +1790,9 @@ let leaseRenewalLoopTimer = null;
 let ritRefreshTimer = null;
 function startAuxRuntimeLoops() {
   if (!attestationLoopTimer) attestationLoopTimer = setInterval(() => { renewAttestation().catch(() => {}); }, ATTEST_RENEW_MS);
+  // R4-01 QA ④：Lease 续租服务的是“已经 RUNNING 的任务”，不随 SESSION_PROTOCOL_ENABLED 关闭——
+  // 关闭会话装载不应让已运行任务的 Lease 过期。前提是 SESSION_RESOURCE_ID 与会话信任库已配置；
+  // 缺失时每条发现由 verifySignedLeaseBinding() fail-closed（不登记、不续租），不会退化成信任外层副本。
   if (!leaseRenewalLoopTimer) leaseRenewalLoopTimer = setInterval(() => { leaseRenewal.pulse().catch(() => {}); }, LEASE_RENEW_CHECK_MS);
   // P1-19：RIT 周期续期（仅到期前窗口内发请求；失败按 provider 退避，不影响主循环）。
   if (!ritRefreshTimer && RIT_CONFIG.enabled) {
