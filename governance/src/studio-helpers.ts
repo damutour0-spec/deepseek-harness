@@ -4,7 +4,11 @@
  */
 import type { Pool, PoolClient } from 'pg';
 import { createHash } from 'node:crypto';
-import { authorizeSubresource, isAssetAuthDisabled, routeTemplateOf } from './assets/subresource-boundary.js';
+import {
+  authorizeSubresource, isAssetAuthDisabled, routeTemplateOf, type SubresourceAuthzInput,
+} from './assets/subresource-boundary.js';
+import { assetTenantScope } from './assets/identity.js';
+import { buildPrincipal } from './pdp.js';
 
 export type Db = Pool | PoolClient;
 
@@ -167,3 +171,45 @@ export async function updateDraftContent(
   }
   return rows[0];
 }
+
+/**
+ * GAPA-M1-6.2：没有对象租户的写入口，租户只来自已验证 Principal。
+ *
+ * `requested`（body.tenantId）只是成员集合内的选择器：不属于 `auth.tenantIds` 时 403
+ * `TENANT_ACCESS_DENIED`，与资产写入口一致。`AUTH_DISABLED=true` 保持既有本地开发语义
+ * （请求体或 `default`），生产配置禁止该模式。空租户成员 fail-closed 403。
+ */
+export function resolvePrincipalWriteTenant(req: any, requested?: unknown): string {
+  if (isAssetAuthDisabled()) {
+    return typeof requested === 'string' && requested.trim() ? requested.trim() : 'default';
+  }
+  const scope = assetTenantScope(req, requested);
+  if (scope === null) return 'default';
+  if (!scope.length) {
+    throw { status: 403, code: 'TENANT_MEMBERSHIP_REQUIRED', message: 'SSO user has no tenant membership' };
+  }
+  const requestedTenant = typeof requested === 'string' && requested.trim() ? requested.trim() : undefined;
+  if (requestedTenant) return requestedTenant;
+  const principal = buildPrincipal(req?.auth ?? {});
+  if (!principal) {
+    throw { status: 401, code: 'HUMAN_IDENTITY_REQUIRED', message: 'an authenticated principal is required' };
+  }
+  return principal.selectedTenantId ?? scope[0];
+}
+
+/**
+ * GAPA-M1-6.2：租户级（非资产）保护动作。
+ *
+ * 复用 `authorizeSubresource`：注册表校验 → PDP 求值 → Decision 落库 → 允许/拒绝审计配对。
+ * 不传 `assetId`，因为 legacy connector 与建模会话不是资产，不适用 AssetPermission；
+ * 租户隔离由 `objectTenantId` + Principal 成员集合保证，跨租户投影为调用方给的同一 404。
+ */
+export async function authorizeTenantScoped(
+  db: Db,
+  req: any,
+  input: Omit<SubresourceAuthzInput, 'assetId' | 'assetRow'>,
+): Promise<void> {
+  if (isAssetAuthDisabled()) return;
+  await authorizeSubresource(db, req, input);
+}
+

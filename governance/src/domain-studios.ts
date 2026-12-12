@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { digestContent } from './compiler.js';
 import { freezeAssetVersion } from './asset-production.js';
 import { generateModelingArtifacts, mappingKey, runFixtureValidation, validateJsonSchema, validateStudioContent, type StudioContent } from './studio-validation.js';
-import { authorizeSubresource, isAssetAuthDisabled, routeTemplateOf } from './assets/subresource-boundary.js';
-import { authorizeDraftWrite } from './studio-helpers.js';
+import { authorizeSubresource, isAssetAuthDisabled, principalTenantIds, routeTemplateOf } from './assets/subresource-boundary.js';
+import { authorizeDraftWrite, authorizeTenantScoped, resolvePrincipalWriteTenant } from './studio-helpers.js';
 
 type Db = Pool | PoolClient;
 const nowId = (prefix: string) => `${prefix}.${Date.now()}.${createHash('sha256').update(`${Math.random()}`).digest('hex').slice(0, 8)}`;
@@ -115,16 +115,43 @@ function principalAllowed(acl: any, principal: any) {
   return roleAllowed && scopeAllowed;
 }
 
-async function modelingSession(db: Db, id: string) {
+async function modelingSession(db: Db, id: string, req?: any) {
+  // GAPA-M1-6.2：认证先于对象读取，未认证不因 ID 是否存在而得到 404/200 差异。
+  if (req) principalTenantIds(req);
   const { rows } = await db.query('SELECT * FROM modeling_sessions WHERE id=$1', [id]);
   if (!rows[0]) throw { status: 404, code: 'MODELING_SESSION_NOT_FOUND', message: 'modeling session not found' };
   return rows[0];
 }
 
-async function insertDraft(client: PoolClient, input: { assetId: string; kind: string; name: string; content: StudioContent; createdBy: string | null }) {
-  await client.query('INSERT INTO asset_definition (id,kind,name,owner,tenant_id,source) VALUES ($1,$2,$3,$4,$5,$6)', [input.assetId, input.kind, input.name, input.createdBy, 'default', input.content.source ?? {}]);
+async function insertDraft(client: PoolClient, input: { assetId: string; kind: string; name: string; content: StudioContent; createdBy: string | null; tenantId: string }) {
+  await client.query('INSERT INTO asset_definition (id,kind,name,owner,tenant_id,source) VALUES ($1,$2,$3,$4,$5,$6)', [input.assetId, input.kind, input.name, input.createdBy, input.tenantId, input.content.source ?? {}]);
   return (await client.query('INSERT INTO asset_drafts (id,asset_id,content,revision,updated_by) VALUES ($1,$2,$3,1,$4) RETURNING *', [nowId('draft'), input.assetId, input.content, input.createdBy])).rows[0];
 }
+
+/**
+ * GAPA-M1-6.2：Modeling Studio 会话统一走已登记的 `ast.modeling.manage`。
+ *
+ * 租户取会话行上的 `tenant_id`（由创建时的 Principal 决定）；Principal 不属于该租户时
+ * 投影与不存在相同的 `MODELING_SESSION_NOT_FOUND` 404。允许与拒绝都写
+ * `authorization_decisions` + `asset_audit_event`；PDP/审计不可用即 503 fail-closed。
+ * 物化（materialize）创建的 asset_definition/asset_drafts 使用同一会话租户。
+ */
+async function authorizeModelingSession(db: Db, req: any, session: any, effect: 'read' | 'write'): Promise<void> {
+  if (isAssetAuthDisabled()) return;
+  await authorizeTenantScoped(db, req, {
+    action: 'ast.modeling.manage',
+    effect,
+    resourceType: 'modeling_session',
+    resourceId: session.id,
+    routeTemplate: routeTemplateOf(req, '/api/v1/modeling/sessions/:id'),
+    pdpResource: `modeling-session:${session.id}`,
+    objectTenantId: session.tenant_id ?? 'default',
+    permissionLevel: effect === 'write' ? 'EDIT' : 'VIEW',
+    notFoundCode: 'MODELING_SESSION_NOT_FOUND',
+    notFoundMessage: 'modeling session not found',
+  });
+}
+
 
 export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
   const wrap = (handler: (req: any, reply: any) => Promise<any>) => async (req: any, reply: any) => {
@@ -269,29 +296,75 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
     return { ...run, results, snapshotDigest: snapshot.content_digest, sourceGeneration: snapshot.source_generation };
   }));
 
-  app.get('/api/v1/modeling/sessions', wrap(async () => ({ items: (await pool.query('SELECT id,name,fact_snapshot_id,fact_digest,parser_version,validation,materialized,revision,created_at,updated_at FROM modeling_sessions ORDER BY created_at DESC LIMIT 100')).rows, nextCursor: null })));
+  app.get('/api/v1/modeling/sessions', wrap(async (req) => {
+    // GAPA-M1-6.2：列表按 Principal 的权威租户下推；PDP 允许与拒绝都写 Decision + 审计。
+    const tenants = principalTenantIds(req);
+    if (!isAssetAuthDisabled()) {
+      if (!tenants || tenants.length === 0) throw { status: 403, code: 'TENANT_MEMBERSHIP_REQUIRED', message: 'SSO user has no tenant membership' };
+      await authorizeTenantScoped(pool, req, {
+        action: 'ast.modeling.manage',
+        effect: 'read',
+        resourceType: 'modeling_session',
+        resourceId: '*',
+        routeTemplate: '/api/v1/modeling/sessions',
+        pdpResource: 'modeling-session:*',
+        objectTenantId: tenants[0],
+        permissionLevel: 'VIEW',
+        notFoundCode: 'MODELING_SESSION_NOT_FOUND',
+        notFoundMessage: 'modeling session not found',
+      });
+    }
+    const { rows } = await pool.query(
+      `SELECT id,name,fact_snapshot_id,fact_digest,parser_version,validation,materialized,revision,created_at,updated_at
+         FROM modeling_sessions
+        WHERE ($1::text[] IS NULL OR tenant_id = ANY($1::text[]))
+        ORDER BY created_at DESC LIMIT 100`,
+      [tenants],
+    );
+    return { items: rows, nextCursor: null };
+  }));
   app.post('/api/v1/modeling/sessions', wrap(async (req) => {
     const body = req.body ?? {};
+    // GAPA-M1-6.2：租户只来自 Principal；body.tenantId 仅是成员集合内的选择器。
+    const tenantId = resolvePrincipalWriteTenant(req, body.tenantId);
     if (!body.name || !body.source?.connectionRef || !body.source?.secretRef || !Array.isArray(body.facts?.tables) || !body.facts.tables.length) throw { status: 400, code: 'MODELING_FIELDS_REQUIRED', message: 'name, source.connectionRef, source.secretRef and imported facts.tables are required' };
     for (const table of body.facts.tables) {
       if (!table.name || !Array.isArray(table.columns) || !table.columns.length || table.columns.some((column: any) => !column.name || !column.type)) throw { status: 422, code: 'INVALID_STRUCTURAL_FACTS', message: 'each table requires a name and typed columns' };
     }
+    await authorizeTenantScoped(pool, req, {
+      action: 'ast.modeling.manage',
+      effect: 'write',
+      resourceType: 'modeling_session',
+      resourceId: body.id ?? `modeling-session:${body.name}`,
+      routeTemplate: '/api/v1/modeling/sessions',
+      pdpResource: 'modeling-session:*',
+      objectTenantId: tenantId,
+      permissionLevel: 'EDIT',
+      notFoundCode: 'MODELING_SESSION_NOT_FOUND',
+      notFoundMessage: 'modeling session not found',
+    });
     const factDigest = digestContent(body.facts);
     const factSnapshotId = body.factSnapshotId ?? `dbfs.${createHash('sha256').update(factDigest).digest('hex').slice(0, 20)}`;
-    const { rows } = await pool.query(`INSERT INTO modeling_sessions (id,name,source,facts,fact_snapshot_id,fact_digest,parser_version,created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [nowId('model'), body.name, body.source, body.facts, factSnapshotId, factDigest, body.parserVersion ?? 'imported-relational-facts-v1', actor(req, body)]);
+    const { rows } = await pool.query(`INSERT INTO modeling_sessions (id,name,source,facts,fact_snapshot_id,fact_digest,parser_version,created_by,tenant_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [nowId('model'), body.name, body.source, body.facts, factSnapshotId, factDigest, body.parserVersion ?? 'imported-relational-facts-v1', actor(req, body), tenantId]);
     return rows[0];
   }));
-  app.get('/api/v1/modeling/sessions/:id', wrap(async (req) => modelingSession(pool, req.params.id)));
+  app.get('/api/v1/modeling/sessions/:id', wrap(async (req) => {
+    const session = await modelingSession(pool, req.params.id, req);
+    await authorizeModelingSession(pool, req, session, 'read');
+    return session;
+  }));
   app.post('/api/v1/modeling/sessions/:id/generate', wrap(async (req) => {
-    const session = await modelingSession(pool, req.params.id);
+    const session = await modelingSession(pool, req.params.id, req);
+    await authorizeModelingSession(pool, req, session, 'write');
     if (req.body?.revision !== session.revision) throw { status: 409, code: 'MODELING_REVISION_CONFLICT', message: 'generation requires the latest session revision' };
     const generated = generateModelingArtifacts(session.facts);
     const { rows } = await pool.query(`UPDATE modeling_sessions SET artifacts=$2,candidates=$3,validation='{}',materialized='[]',revision=revision+1,updated_at=now() WHERE id=$1 AND revision=$4 RETURNING *`, [session.id, { jsonSchema: generated.jsonSchema, ontology: generated.ontology, shacl: generated.shacl, r2rml: generated.r2rml }, JSON.stringify(generated.candidates), session.revision]);
     return rows[0];
   }));
   app.put('/api/v1/modeling/sessions/:id/candidates/:candidateId', wrap(async (req) => {
-    const session = await modelingSession(pool, req.params.id);
+    const session = await modelingSession(pool, req.params.id, req);
+    await authorizeModelingSession(pool, req, session, 'write');
     if (!['pending', 'confirmed', 'rejected'].includes(req.body?.decision)) throw { status: 400, code: 'REVIEW_DECISION_REQUIRED', message: 'decision must be pending, confirmed or rejected' };
     let found = false;
     const candidates = session.candidates.map((item: any) => {
@@ -304,7 +377,8 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
     return rows[0];
   }));
   app.post('/api/v1/modeling/sessions/:id/validate', wrap(async (req) => {
-    const session = await modelingSession(pool, req.params.id);
+    const session = await modelingSession(pool, req.params.id, req);
+    await authorizeModelingSession(pool, req, session, 'write');
     if (req.body?.revision !== session.revision) throw { status: 409, code: 'MODELING_REVISION_CONFLICT', message: 'validation requires the latest session revision' };
     const artifacts = session.artifacts ?? {};
     const candidates = session.candidates ?? [];
@@ -321,6 +395,10 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
     return rows[0];
   }));
   app.post('/api/v1/modeling/sessions/:id/materialize', wrap(async (req) => {
+    // GAPA-M1-6.2：授权在事务之外完成，使 Decision/审计不随业务前置失败回滚；
+    // 跨租户与不存在使用同一 404，拒绝不会创建任何 asset_definition/asset_drafts。
+    const preload = await modelingSession(pool, req.params.id, req);
+    await authorizeModelingSession(pool, req, preload, 'write');
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -330,6 +408,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
       if (session.materialized?.length) throw { status: 409, code: 'MODELING_ALREADY_MATERIALIZED', message: 'this session revision has already created asset drafts' };
       const prefix = req.body?.assetPrefix ?? `model.${session.id}`;
       const createdBy = actor(req, req.body);
+      const tenantId = session.tenant_id ?? 'default';
       const source = { studio: 'modeling', factSnapshotId: session.fact_snapshot_id, factDigest: session.fact_digest, parserVersion: session.parser_version, validation: session.validation };
       const confirmed = session.candidates.filter((item: any) => item.decision === 'confirmed');
       const definitions = [
@@ -343,7 +422,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
       const materialized = [];
       for (const definition of definitions) {
         const assetId = `${prefix}.${definition.suffix}`;
-        const draft = await insertDraft(client, { assetId, kind: definition.kind, name: definition.name, createdBy, content: { schema: definition.schema, deps: [], acl: {}, source: { ...source, artifactKind: definition.suffix } } });
+        const draft = await insertDraft(client, { assetId, kind: definition.kind, name: definition.name, createdBy, tenantId, content: { schema: definition.schema, deps: [], acl: {}, source: { ...source, artifactKind: definition.suffix } } });
         materialized.push({ assetId, draftId: draft.id, kind: definition.kind, status: 'draft', factSnapshotId: session.fact_snapshot_id });
       }
       const { rows } = await client.query('UPDATE modeling_sessions SET materialized=$2,updated_at=now() WHERE id=$1 RETURNING *', [session.id, JSON.stringify(materialized)]);

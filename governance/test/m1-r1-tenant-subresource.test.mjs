@@ -105,7 +105,8 @@ before(async () => {
     ('operator','asset-variant:*','ast.variant.read',NULL,'allow'),
     ('operator','asset-variant:*','ast.variant.materialize',NULL,'allow'),
     ('viewer','asset-draft:*','ast.draft.read',NULL,'allow'),
-    ('operator','release-evaluation:*','rbr.evaluation.read',NULL,'allow')`);
+    ('operator','release-evaluation:*','rbr.evaluation.read',NULL,'allow'),
+    ('operator','connector:*','ast.connector.manage',NULL,'allow')`);
   await client.end();
 
   rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 8 });
