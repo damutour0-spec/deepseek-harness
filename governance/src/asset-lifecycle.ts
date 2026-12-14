@@ -38,6 +38,7 @@ import { assertRegisteredSubresourceAction, authorizeSubresource, isLegacyEmptyT
 import { buildPrincipal } from './pdp.js';
 import { consumeApprovalForAssetRelease, isApprovalError } from './sec-approvals.js';
 import { isUndecidedArchiveRequest, rejectUndecidedAssetArchive } from './assets/retirement.js';
+import { normalizeRelationType } from './dependencies/dependency-service.js';
 import { enqueueOutbox } from './outbox.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
@@ -1013,6 +1014,60 @@ export async function publishConsumingApproval(
 // ==================== 既有冻结/评估/发布路由的同事务事实 ====================
 
 /**
+ * GAPA-R3-03：冻结事务内的 hard 环兜底复查。
+ *
+ * R3-02 已经在写边事务里拒绝新的 hard 环，但这里不能省略：历史边、写入任务上线前留下的环，
+ * 以及写锁没有覆盖到的长环并发，都可能在依赖图里留下 hard 环。复查只看 `relation_type=hard`
+ * 的边（含按 required 归一成 hard 的历史 `uses`），Weak/Derived 边不参与，因此弱环/派生环
+ * 不会被当成 hard 环阻断。检查在调用方事务内只读，不写表；发现环时抛错，由调用方整笔回滚。
+ *
+ * 返回从待冻结版本沿 hard 边可达的首个环路径（首尾同节点），无环返回 null。
+ */
+async function hardCycleInFreezeClosure(client: Db, versionId: string): Promise<string[] | null> {
+  const rows = (await client.query(
+    'SELECT source_version_id, target_version_id, relation_type, required FROM asset_dependencies',
+  )).rows;
+  const adjacency = new Map<string, string[]>();
+  for (const row of rows) {
+    if (normalizeRelationType(row) !== 'hard') continue;
+    const source = String(row.source_version_id);
+    adjacency.set(source, [...(adjacency.get(source) ?? []), String(row.target_version_id)]);
+  }
+  // 迭代 DFS：state 0=未访问 1=在栈上 2=已完成；parent 用来还原环路径，避免深递归。
+  const state = new Map<string, 0 | 1 | 2>();
+  const parent = new Map<string, string>();
+  const stack: Array<{ id: string; next: number }> = [{ id: versionId, next: 0 }];
+  state.set(versionId, 1);
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    const nextIds = adjacency.get(frame.id) ?? [];
+    if (frame.next >= nextIds.length) {
+      state.set(frame.id, 2);
+      stack.pop();
+      continue;
+    }
+    const next = nextIds[frame.next];
+    frame.next += 1;
+    const mark = state.get(next) ?? 0;
+    if (mark === 1) {
+      // 回边 frame.id → next：沿 parent 把 next..frame.id 的树路径接上，首尾都是 next。
+      const chain = [frame.id];
+      let cursor: string | undefined = frame.id;
+      while (cursor !== next && cursor !== undefined) {
+        cursor = parent.get(cursor);
+        if (cursor !== undefined) chain.push(cursor);
+      }
+      return [...chain].reverse().concat(next);
+    }
+    if (mark === 2) continue;
+    state.set(next, 1);
+    parent.set(next, frame.id);
+    stack.push({ id: next, next: 0 });
+  }
+  return null;
+}
+
+/**
  * 既有冻结路由（POST /api/v1/assets/:id/versions、.../drafts/:draftId/freeze）在**调用方事务内**
  * 写 FROZEN 事实：投影 + 生命周期事件 + 业务审计 + Outbox。调用方必须已 BEGIN，并在本函数返回后 COMMIT。
  */
@@ -1027,6 +1082,14 @@ export async function recordFrozenAssetVersionFacts(
   if (!ctx) return null;
   // 新冻结版本必须是 FROZEN；已有更强事实（历史行/重放）不回调。
   if (deriveLifecycleState(ctx.version, ctx.definition).state !== 'FROZEN') return null;
+  // GAPA-R3-03：写任何生命周期事实前，先在本事务内复查 hard 环；有环则抛错，调用方整笔回滚，
+  // 版本行/依赖边/投影/事件/审计/Outbox 都不会留下。
+  const hardCycle = await hardCycleInFreezeClosure(client, ctx.version.id);
+  if (hardCycle) {
+    throw assetError(422, 'DEPENDENCY_HARD_CYCLE', 'the version dependency closure contains a hard cycle', {
+      cyclePath: hardCycle,
+    });
+  }
   const actor = actorOf(req);
   return recordLifecycleEvent(client, {
     assetId: ctx.version.asset_id,
