@@ -46,3 +46,7 @@ CREATE ROLE eaagp_app NOLOGIN
 ## 后续项
 
 QA 建议再收紧 `eaagp_app` 对审计表和追加表的 `DELETE` / `UPDATE`。那超出本卡。本卡只到 `asset_version`。审计表和追加表的收紧要另开一卡，本次不改那些 `GRANT`。
+
+## 误伤
+
+`REVOKE` 已经生效、旧 `UPDATE` 得到 `42501` 时，按 [gapa-r2-02-recovery.md](gapa-r2-02-recovery.md) 向前修投影。默认不回滚，不把内容列加回可更新名单，不恢复 `DELETE`。那份说明不发放 `UPDATE`。
