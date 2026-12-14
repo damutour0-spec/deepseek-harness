@@ -16,6 +16,7 @@ import { bootEmbeddedPostgres, embeddedDataDir, freePort } from './embedded-pg-l
 import { runMigrations } from '../scripts/migrate-up.mjs';
 import { registerAssets } from '../src/assets.ts';
 import { insertCanonicalAsset } from '../src/canonical-asset-create.ts';
+import { principalAllowed } from '../src/context-service.ts';
 import { LEGACY_WRITE_GUARD_MODE_ENV, registerLegacyWriteGuard } from '../src/legacy-write-guard.ts';
 import { registerSemantics } from '../src/semantics.ts';
 
@@ -166,7 +167,7 @@ test('一次创建只增加权威行，开关不双写，失败不回落旧表',
       [body.authoritativeAssetId],
     )).rows[0];
     const version = (await admin.query(
-      'SELECT id, asset_id, version, content_digest, schema FROM asset_version WHERE id=$1',
+      'SELECT id, asset_id, version, content_digest, schema, acl FROM asset_version WHERE id=$1',
       [body.authoritativeVersionId],
     )).rows[0];
     assert.equal(definition.current_version, '1.2.3');
@@ -175,6 +176,10 @@ test('一次创建只增加权威行，开关不双写，失败不回落旧表',
     assert.equal(version.version, '1.2.3');
     assert.equal(version.content_digest, body.contentDigest);
     assert.deepEqual(version.schema, { name: 'alpha' });
+    assert.deepEqual(version.acl.scopes, ['plant']);
+    assert.deepEqual(version.acl.dataScopes, ['plant']);
+    assert.equal(principalAllowed(version.acl, { roles: ['reader'], scopes: ['warehouse'] }), false);
+    assert.equal(principalAllowed(version.acl, { roles: ['reader'], scopes: ['plant'] }), true);
     assert.equal((await admin.query('SELECT count(*)::int AS n FROM asset WHERE id=$1', [body.id])).rows[0].n, 0);
     assert.equal((await admin.query(
       'SELECT count(*)::int AS n FROM asset WHERE id=$1',
@@ -313,6 +318,44 @@ test('一次创建只增加权威行，开关不双写，失败不回落旧表',
     assert.equal(afterRole.definition, afterOff.definition + 1);
     assert.equal(afterRole.version, afterOff.version + 1);
     assert.equal((await admin.query('SELECT count(*)::int AS n FROM asset WHERE id=$1', ['tool.r203.role'])).rows[0].n, 0);
+
+    process.env[LEGACY_WRITE_GUARD_MODE_ENV] = 'warn';
+    const deprecatedNew = await post(app, '/assets/skill.r203.alpha/deprecate', {});
+    assert.equal(deprecatedNew.statusCode, 200, deprecatedNew.body);
+    assert.equal(deprecatedNew.json.id, 'skill.r203.alpha');
+    assert.equal(deprecatedNew.json.status, 'deprecated');
+    assert.equal(deprecatedNew.json.authoritativeAssetId, 'skill.r203.alpha');
+    assert.equal(deprecatedNew.json.authoritativeVersionId, 'skill.r203.alpha@1.2.3');
+    assert.deepEqual(deprecatedNew.json.acl_scopes, ['plant']);
+    assert.equal((await admin.query(
+      "SELECT status FROM asset_definition WHERE id='skill.r203.alpha'",
+    )).rows[0].status, 'deprecated');
+    assert.equal((await admin.query(
+      "SELECT content_digest FROM asset_version WHERE id='skill.r203.alpha@1.2.3'",
+    )).rows[0].content_digest, body.contentDigest);
+    assert.equal((await admin.query(
+      'SELECT count(*)::int AS n FROM asset WHERE id=$1',
+      ['skill.r203.alpha'],
+    )).rows[0].n, 0);
+
+    const deprecatedOld = await post(app, '/assets/skill.hist.keep/deprecate', {});
+    assert.equal(deprecatedOld.statusCode, 200, deprecatedOld.body);
+    assert.equal(deprecatedOld.json.id, 'skill.hist.keep');
+    assert.equal(deprecatedOld.json.status, 'deprecated');
+    assert.equal((await admin.query(
+      "SELECT status FROM asset WHERE id='skill.hist.keep'",
+    )).rows[0].status, 'deprecated');
+
+    const missing = await post(app, '/assets/skill.r203.missing/deprecate', {});
+    assert.equal(missing.statusCode, 404, missing.body);
+    assert.equal(missing.json.error, 'not_found');
+
+    process.env[LEGACY_WRITE_GUARD_MODE_ENV] = 'enforce';
+    const blockedDeprecate = await post(app, '/assets/metric.oee/deprecate', {});
+    assert.equal(blockedDeprecate.statusCode, 410, blockedDeprecate.body);
+    assert.equal((await admin.query(
+      "SELECT status FROM asset_definition WHERE id='metric.oee'",
+    )).rows[0].status, 'active');
     const protectedRow = (await admin.query(
       `SELECT schema, content_digest FROM asset_version WHERE id='tool.r203.role@1.0.0'`,
     )).rows[0];

@@ -3,7 +3,8 @@
  * 命名空间约定见 docs/assets/asset.schema.json
  *
  * GAPA-R2-03：`POST /assets` 只写 `asset_definition` / `asset_version`。
- * 读路径仍只读旧表，投影留给 R2-04。废弃仍只更新已有旧行，不产生新身份。
+ * 读路径仍只读旧表，投影留给 R2-04。废弃先更新已有旧行；没有旧行时只更新
+ * 权威定义的 status，不产生新身份，也不改版本内容。
  */
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -82,14 +83,47 @@ export function registerAssets(app: FastifyInstance, pool: Pool) {
     }
   });
 
-  // 废弃（不物理删除，保留审计）
+  // 废弃（不物理删除，保留审计）。旧行仍走旧表。R2-03 的新资产不在旧表，
+  // 404 之前只把权威定义 status 改为 deprecated，不改 asset_version 内容列。
   app.post('/assets/:id/deprecate', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const { rows } = await pool.query(
+    const legacy = await pool.query(
       "UPDATE asset SET status='deprecated', updated_at=now() WHERE id=$1 RETURNING *",
       [id],
     );
-    if (!rows[0]) return reply.code(404).send({ error: 'not_found', id });
-    return rows[0];
+    if (legacy.rows[0]) return legacy.rows[0];
+    const definition = await pool.query(
+      `UPDATE asset_definition
+          SET status='deprecated', updated_at=now()
+        WHERE id=$1
+        RETURNING id, kind, name, owner, tags, status, current_version, created_at, updated_at`,
+      [id],
+    );
+    const row = definition.rows[0];
+    if (!row) return reply.code(404).send({ error: 'not_found', id });
+    const version = row.current_version
+      ? (await pool.query(
+          'SELECT id, version, schema, deps, acl FROM asset_version WHERE asset_id=$1 AND version=$2',
+          [id, row.current_version],
+        )).rows[0]
+      : null;
+    const acl = version?.acl ?? {};
+    return {
+      id: row.id,
+      kind: row.kind,
+      name: row.name,
+      version: version?.version ?? row.current_version,
+      owner: row.owner,
+      tags: row.tags ?? [],
+      schema: version?.schema ?? null,
+      deps: version?.deps ?? [],
+      acl_roles: acl.roles ?? [],
+      acl_scopes: acl.dataScopes ?? acl.scopes ?? [],
+      status: row.status,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      authoritativeAssetId: row.id,
+      authoritativeVersionId: version?.id ?? null,
+    };
   });
 }

@@ -96,7 +96,10 @@ export async function insertCanonicalAsset(
   const aclScopes = input.aclScopes ?? [];
   const schema = input.schema ?? null;
   const schemaParam = schema === null ? null : JSON.stringify(schema);
-  const acl = { roles: aclRoles, dataScopes: aclScopes };
+  // 请求体沿用旧字段 dataScopes。context-service、domain-studios、knowledge-studio
+  // 读的是 acl.scopes；只写 dataScopes 时 scopes 为空，空数组表示不限制。
+  // 两个键写同一份范围，不改消费者。
+  const acl = { roles: aclRoles, scopes: aclScopes, dataScopes: aclScopes };
   const source = {};
   const contentDigest = digestContent({ schema, deps, acl, source });
   const client: QueryClient = await pool.connect();
@@ -134,7 +137,7 @@ export async function insertCanonicalAsset(
       schema: stored.schema,
       deps: stored.deps,
       acl_roles: storedAcl.roles ?? aclRoles,
-      acl_scopes: storedAcl.dataScopes ?? aclScopes,
+      acl_scopes: storedAcl.dataScopes ?? storedAcl.scopes ?? aclScopes,
       status: row.status,
       created_at: row.created_at,
       updated_at: row.updated_at,
