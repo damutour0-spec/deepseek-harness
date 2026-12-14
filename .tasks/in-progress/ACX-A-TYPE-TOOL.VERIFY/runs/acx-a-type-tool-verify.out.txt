@@ -1,0 +1,84 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+
+Data page checksums are enabled.
+
+
+creating directory Z:/.pgdata-test-acx-a-tool-verify-27788 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\^.pgdata^-test^-acx^-a^-tool^-verify^-27788^" -l logfile start
+
+
+2026-12-14 21:14:40.956 CST [30276] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-14 21:14:40.961 CST [30276] LOG:  listening on IPv6 address "::1", port 63565
+
+2026-12-14 21:14:40.961 CST [30276] LOG:  listening on IPv4 address "127.0.0.1", port 63565
+
+2026-12-14 21:14:41.300 CST [11752] LOG:  database system was shut down at 2026-12-14 21:14:39 CST
+
+2026-12-14 21:14:41.307 CST [30276] LOG:  database system is ready to accept connections
+
+[evidence][env] PostgreSQL 18.4 | PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+[evidence][row-1] created tool asset tool.qms.search_quality_records (canonical_kind=tool, tenant=tenant-a) and provider mcp-server-qms (canonical_kind=tool, asset_type=mcp-server); asset_type tool.manifest_type=TOOL, mcp-server.manifest_type=NULL
+✔ Row 1 创建：Tool 资产经 canonical create 创建；asset_type 种子可查；mcp-server 不是 canonical kind (5102.5762ms)
+[evidence][row-2] eaagp.tool/v2 seeded (validator=eaagp.tool-validation/v2, skeleton=false); valid content accepted with inputDigest/outputDigest/PDP; 5 invalid contract forms rejected with no asset_version rows
+✔ Row 2 类型化配置：eaagp.tool/v2 注册与真校验；字段/摘要/秘密/风险/权限契约拒绝 (29.2094ms)
+[evidence][row-3] frozen tool.qms.search_quality_records@1.0.0: asset_type_code=tool, type_schema_version=eaagp.tool/v2, lifecycle_state=INSERT:FROZEN, content_digest=sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4, compiled_digest=sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b
+✔ Row 3 版本冻结：POST /assets/:id/versions 同一条 INSERT 写齐受保护列与 FROZEN；重复/非精确版本拒绝 (14.1111ms)
+2026-12-14 21:14:43.531 CST [6956] ERROR:  ACX_VERIFY_PROTECTED_COLUMN_UPDATED
+2026-12-14 21:14:43.531 CST [6956] CONTEXT:  PL/pgSQL function acx_tool_verify_forbid_protected_update() line 13 at RAISE
+2026-12-14 21:14:43.531 CST [6956] STATEMENT:  UPDATE asset_version SET content_digest=$2 WHERE id=$1
+
+[evidence][row-4] content_digest=sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4 (envelope), compiled_digest=sha256:6980daa2345c71f46b95689265d5368e2df3a8b4515ef500b68d56a781940a2b (tool contract); protected UPDATE rejected; view digest/PDP consistent
+✔ Row 4 Digest：envelope digest 与 Tool 契约 digest 可复算；AssetVersion 内容列不可 UPDATE (3.1079ms)
+[evidence][row-5] tool provider pinned to mcp-server-qms@1.0.0 (asset_type=mcp-server, manifest_type=NULL, lifecycle=FROZEN); missing/unfrozen provider rejected TOOL_PROVIDER_VERSION_NOT_FOUND; RolePackage dependency on unpublished tool rejected 409 ASSET_VERSION_NOT_PUBLISHED
+✔ Row 5 依赖：Tool→MCP Server provider 精确版本被校验；RolePackage 拒绝未评估/未发布版本 (7.5509ms)
+[evidence][row-6] seeded evaluators active: tool.input-output-schema,tool.permission-ref,tool.risk-param-constraints,tool.secret-scan; publish before evaluation rejected 409 ASSET_EVALUATION_REQUIRED; evaluation aer.acx.tool.verify passed (contentDigest/plaintextSecretScan/dependencyClosure); published lifecycle_state=PUBLISHED, definition.status=active
+✔ Row 6 验证：Tool evaluator 种子、真实 asset evaluation 与 publish 门禁 (12.7709ms)
+[evidence][row-7][gap-probe] {"http":200,"status":"failed","failedChecks":[{"key":"reproducibleBuild","passed":false}],"checks":[{"key":"reproducibleBuild","passed":false},{"key":"runtimePinned","passed":true},{"key":"dependencyManifest","passed":true},{"key":"ontologyProjectionBound","passed":true},{"key":"assetEvaluationClosure","passed":true},{"key":"plaintextSecretScan","passed":true}],"error":null}
+[evidence][row-7] tool-build-artifact ba.tool.b790e169-5884-4641-b022-c0433775fab8 content_digest=sha256:bcb28491b19c9cbb16ccb5463797925f3599e93797e0487b876560ded08c1816; general build-artifact ba.acx.tool.verify.general content_digest=sha256:700add532800f3fd7632fa78ef84c5973a35b1c972dabfb5907be658dd36a42c; both dependency_manifest.tools[0]={"digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","assetId":"tool.qms.search_quality_records","version":"1.0.0","protocol":"MCP","namespace":"qms","executionMode":"gateway","permissionRef":"qms.tool.invoke","assetVersionId":"tool.qms.search_quality_records@1.0.0","runtimeToolName":"qms.search_quality_records"}
+[evidence][row-7][gap] tools-only artifact uses eaagp.tool-build-artifact/v1 digest (ADR-0020 §负面), not the generic compileDshPackage digest; the real evaluation/Release path below therefore uses the canonical /api/v1/build-artifacts artifact. This card does not claim tools-only artifact technical-evaluation PASS.
+✔ Row 7 BuildArtifact：tools-only 与通用构建产物固定 Tool 精确版本与 Digest (16.758ms)
+[evidence][row-8] release rel.acx.tool.verify status=APPROVED -> ReleaseManifest rmf.acx.tool.verify ACTIVE; TOOL entry assetVersionId=tool.qms.search_quality_records@1.0.0 version=1.0.0 digest=sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4; signatureValid=true; SessionManifest TOOL entry matches; no release.CONSUMABLE written
+✔ Row 8 Release：真实 artifact 评估 + APPROVED 签发 ReleaseManifest TOOL Entry（version+digest）；SessionManifest 消费同一版本与 Digest (24.5541ms)
+[evidence][negative] mcp-server (manifest_type=NULL, lifecycle=PUBLISHED) rejected by tool-build-artifacts/build-artifacts 422 ONT_DEPENDENCY_INVALID and release-manifests 422 MF_ENTRY_TYPE_UNSUPPORTED(details.manifestType=null, assetTypeCode=mcp-server); build_artifact and release_manifest row counts unchanged
+✔ 反向：mcp-server（manifest_type NULL）不得进入 BuildArtifact 或 ReleaseManifest 可消费条目 (27.6705ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6032.0569

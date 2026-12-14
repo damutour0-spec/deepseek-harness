@@ -1,0 +1,63 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with locale "C".
+The default text search configuration will be set to "english".
+
+
+Data page checksums are enabled.
+
+
+
+creating directory Z:/.pgdata-test-gapc-p0-01-3276-aba8df3a ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\^.pgdata^-test^-gapc^-p0^-01^-3276^-aba8df3a^" -l logfile start
+
+
+2026-12-14 21:15:19.187 CST [31912] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-14 21:15:19.195 CST [31912] LOG:  listening on IPv6 address "::1", port 64330
+
+2026-12-14 21:15:19.195 CST [31912] LOG:  listening on IPv4 address "127.0.0.1", port 64330
+
+2026-12-14 21:15:19.433 CST [31656] LOG:  database system was shut down at 2026-12-14 21:15:18 CST
+
+2026-12-14 21:15:19.482 CST [31912] LOG:  database system is ready to accept connections
+
+✔ 已发布且已批准的 Release 回读 A 铸造的五字段，Digest 来自库行 (6154.6556ms)
+✔ Digest 不符被拒绝，库中的 Digest 不变，可消费计数不增加 (16.899ms)
+✔ 未批准与未冻结被拒绝，且不标成可消费 (48.3556ms)
+✔ 空租户在读库前拒绝，其他租户看不到这条 Release (63.1576ms)
+✔ 读模型源码不写版本行，也不改 package_release 状态机 (1.1471ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7032.9036

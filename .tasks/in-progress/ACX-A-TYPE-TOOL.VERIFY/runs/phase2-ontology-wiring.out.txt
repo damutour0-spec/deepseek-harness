@@ -1,0 +1,90 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+
+creating directory Z:/.pgdata-test-p04b-ontology-34188 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+Success. You can now start the database server using:
+
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\^.pgdata^-test^-p04b^-ontology^-34188^" -l logfile start
+
+
+2026-12-14 21:15:28.759 CST [12704] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-14 21:15:28.763 CST [12704] LOG:  listening on IPv6 address "::1", port 51597
+2026-12-14 21:15:28.763 CST [12704] LOG:  listening on IPv4 address "127.0.0.1", port 51597
+
+2026-12-14 21:15:29.113 CST [30240] LOG:  database system was shut down at 2026-12-14 21:15:27 CST
+
+2026-12-14 21:15:29.120 CST [12704] LOG:  database system is ready to accept connections
+
+✔ P0-4b 生产注册 smoke：src/index.ts 装配包含 Ontology delivery 全部路由 (5883.7254ms)
+✔ P0-4b 基线：无 ontologies 的 RolePackage/Build 与既有行为一致 (113.8544ms)
+P0-4B-EVIDENCE {
+  "rolePackageId": "role.kitting-checker@wiring-1.0.0",
+  "rolePackageDigest": "sha256:920ecd6f5e922e26e6a83e2dd340a4b6b9808bd71ead2d0dd3dacdcdfdc1b72d",
+  "ontologyVersionId": "assetv_ontology_erp_kitting_20261124",
+  "ontologyCompiledDigest": "sha256:e7c617d95f522541ae774c5e5e9a5841ceb33501ad3a4eabaf372620c4f60017",
+  "artifactId": "ba.p04b.wiring.001",
+  "artifactContentDigest": "sha256:d3ae3b5973e4159f96c175f0e73ff93d6e71a443698062ba70ee3ccd6d1f242e",
+  "dependencyManifestClosureDigest": "sha256:0e22351ea976aa8c56c11dba17313b75b41ef4f06b686aaa173ab46f620870e5",
+  "dependencyManifestOntologies": 1,
+  "dependencyManifestTools": 5,
+  "evaluationRunId": "evr.1797254131639",
+  "evaluationClosure": {
+    "passed": true,
+    "declaredTotal": 5,
+    "referencedTotal": 5
+  }
+}
+✔ P0-4b HTTP E2E：freeze(assetv_) → evaluate → publish → RolePackage(ontologies) → Build(dependency_manifest) → 闭包通过 (85.9678ms)
+✔ P0-4b RolePackage 负向：非精确 @ 形态 / 未冻结 / 未评估 / 非 ontology / ToolRef 未绑定 全部拒绝 (50.0438ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6888.6553

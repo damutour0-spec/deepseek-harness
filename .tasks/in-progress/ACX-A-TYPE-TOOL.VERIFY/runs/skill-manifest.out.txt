@@ -1,0 +1,40 @@
+✔ skill bundle digest is canonical: key order and array position decide, not insertion order (8.3417ms)
+✔ skill bundle files are content-addressed with per-file digests and stable filesDigest (0.6751ms)
+✔ freezeSkillBundle refuses to stage when verified bytes were not supplied (0.4253ms)
+✔ freezeSkillBundle is idempotent per version and rejects content drift (immutable skillVersion) (5.0689ms)
+✔ verifySkillBundle rehashes stored files and detects tampering (2.3777ms)
+✔ skill content changes do not assign the legacy skill digest column (0.5114ms)
+✔ legacy skill registry returns canonical contentDigest and refuses silent content edits (128.7393ms)
+✔ issued ReleaseManifest carries typed entries and both digest bindings (AC-2) (5.7607ms)
+✔ ReleaseManifest round-trips through JSON-stable storage and re-signing detects tampering (1.1778ms)
+✔ reissue supersedes the previous ACTIVE manifest instead of mutating history (INV-03) (2.256ms)
+✔ reissue without semantic change is idempotent and demotes ACTIVE before INSERT (P1-1) (1.541ms)
+✔ manifest issuance enforces contract limits (512 entries / 256 KiB) (P2-3) (18.1524ms)
+✔ verifyReleaseManifest fails closed on missing signature or untrusted key (P2-3) (0.8423ms)
+✔ v2 ReleaseManifest binds signedAt; replacing it fails verification without changing contentDigest (R4-01) (1.1064ms)
+✔ verifyReleaseManifest rejects a body signingKeyId that differs from signature.keyId (R4-01) (1.1638ms)
+✔ manifest issuance is fail-closed on unpublished release or unbound evaluation (INV-06) (0.3892ms)
+✔ artifact evaluation can bind to a release with its exact digest (AC-3) (1.1399ms)
+✔ evaluation rejects release/artifact mismatch and stale digests fail-closed (INV-02) (0.5852ms)
+✔ release evaluation endpoint reports bound/stale/unevaluated via loadBoundEvaluation semantics (AC-3) (0.1711ms)
+✔ release manifest routes enforce principal and tenant authorization (P2-2) (16.555ms)
+✔ ReleaseManifest issues from every dispatchable release status incl. ONLINE_EVALUATING (R-1) (4.1275ms)
+✔ R-2: unpinned release is not bound even when a passed release-bound evaluation exists (0.2713ms)
+✔ R-2: pinned evaluation must belong to this release and artifact (0.4733ms)
+✔ RBR-03: evaluationBindingDigest covers artifact/dataset/gate/runtime/baseline, not time or result (0.4703ms)
+✔ RBR-03: legacy rows without a stored digest are recomputed without rewriting history (0.2576ms)
+✔ RBR-03: evaluation creation persists the binding digest and runtime version (0.5952ms)
+✔ RBR-03: a newer failed evaluation with the same binding re-blocks issuance (ARC-03 transition gap) (0.7097ms)
+✔ RBR-03: changed dataset/gate/runtime binding marks the pinned evaluation STALE (BINDING_CHANGED) (0.5626ms)
+✔ RBR-03: evaluation endpoint labels binding problems as stale and gate failures as failed (QA-RBR00 N1) (8.2769ms)
+✔ RBR-03: approval pin selection skips superseded evidence and fails closed (pin 选择) (1.0371ms)
+✔ artifact evaluation writes role_definition tenant_id without releaseId (not default) (0.5397ms)
+✔ artifact evaluation fails closed when role_definition tenant_id is missing (0.4344ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 257.4002
