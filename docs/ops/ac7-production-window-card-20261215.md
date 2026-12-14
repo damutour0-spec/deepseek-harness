@@ -20,7 +20,7 @@
 2. `RUNTIME_IDENTITY_MODE=enforce`；`AUTHZ_PEP_MODE` unset；`MARKET_*` unset
 3. node.win.1 在线、新证书 `E0:57:…:54:CA`、epoch=2、nodes 4/min
 4. harness：`deploy/ac7-production-negative-probe.mjs` sha 记录；`--dry-run` READY
-5. **人类 admin 会话可用**（签发/撤销 RIT）；不可用 → S0 NO-GO
+5. **人类 admin 会话：刘国良（00002018，admin/tenant-a）本人登录企业微信 SSO 提供**；不可用 → S0 NO-GO
 6. 测试证书：`C:\eaagp\secrets\node.win.1.pem/.key` + `server-ca.pem`，权限 600
 7. token 文件 ACL 600，不写日志；证据目录 700
 8. 双人/QA/SEC 在线
