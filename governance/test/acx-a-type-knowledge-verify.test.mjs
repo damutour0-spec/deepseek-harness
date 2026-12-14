@@ -25,6 +25,7 @@ import { Client, Pool } from 'pg';
 
 import { issueReleaseManifest, registerAssetProduction, verifyReleaseManifest } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
+import { registerDependencyGovernanceRoutes } from '../src/dependencies/routes.ts';
 import { registerV1 } from '../src/v1.ts';
 import { KNOWLEDGE_ERROR_CODES } from '../src/knowledge/knowledge-contract.ts';
 import {
@@ -48,6 +49,8 @@ const exec = promisify(execFile);
 const ASSET_ID = 'knowledge.acx.verify';
 const VERSION = '1.0.0';
 const VERSION_ID = `${ASSET_ID}@${VERSION}`;
+const TOOL_ASSET_ID = 'tool.acx.verify.dep';
+const TOOL_VERSION_ID = `${TOOL_ASSET_ID}@${VERSION}`;
 const ROLE_ID = 'role.acx.knowledge.verify';
 const ROLE_PACKAGE_ID = `${ROLE_ID}@1.0.0`;
 const RELEASE_ID = 'rel.acx.knowledge.verify';
@@ -190,6 +193,7 @@ before(async () => {
   registerV1(app, pool);
   registerAssetIdentityRoutes(app, pool);
   registerAssetProduction(app, pool);
+  registerDependencyGovernanceRoutes(app, pool);
   await app.ready();
   fixture = buildKnowledgeFixture({
     description: EXTERNAL_BODY,
@@ -250,6 +254,28 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
   assert.equal(view.body.digestMatches, true);
   assert.equal(view.body.contentDigestRecomputed, contentDigest);
 
+  const freezeDeps = (await pool.query('SELECT deps FROM asset_version WHERE id=$1', [VERSION_ID])).rows[0].deps;
+  assert.deepEqual(freezeDeps, [], 'knowledge freeze still writes an empty deps array');
+  const tool = await call('POST', '/api/v1/assets', {
+    id: TOOL_ASSET_ID, kind: 'tool', name: 'ACX knowledge verify tool', tenantId: TENANT,
+  });
+  assert.equal(tool.status, 200, JSON.stringify(tool.body));
+  const toolVersion = await call('POST', `/api/v1/assets/${TOOL_ASSET_ID}/versions`, {
+    version: VERSION,
+    schema: { runtimeToolName: 'acx.verify.lookup' },
+    deps: [],
+  });
+  assert.equal(toolVersion.status, 200, JSON.stringify(toolVersion.body));
+  const edge = await call('POST', '/api/v1/dependencies', {
+    tenantId: TENANT,
+    sourceVersionId: VERSION_ID,
+    targetVersionId: TOOL_VERSION_ID,
+    relationType: 'hard',
+  });
+  assert.equal(edge.status, 200, JSON.stringify(edge.body));
+  assert.equal(edge.body.targetVersionId, TOOL_VERSION_ID);
+  assert.equal(edge.body.relationType, 'hard');
+
   const evaluated = await call('POST', `/api/v1/knowledge/versions/${encodeURIComponent(VERSION_ID)}/evaluate`, {
     datasetVersion: 'ds.acx.knowledge.verify',
     reason: 'ACX-A-TYPE-KNOWLEDGE.VERIFY dependency closure',
@@ -259,11 +285,12 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
   const dependency = (evaluated.body.checks ?? []).find((check) => check.key === 'dependencyClosure');
   assert.equal(dependency.passed, true);
   assert.deepEqual(dependency.missing ?? [], []);
-  const dependencyCount = Number((await pool.query(
-    'SELECT count(*)::int AS n FROM asset_dependencies WHERE source_version_id=$1',
+  const dependencyRows = (await pool.query(
+    'SELECT target_version_id, relation_type FROM asset_dependencies WHERE source_version_id=$1 ORDER BY target_version_id',
     [VERSION_ID],
-  )).rows[0].n);
-  assert.equal(dependencyCount, 0);
+  )).rows;
+  assert.deepEqual(dependencyRows, [{ target_version_id: TOOL_VERSION_ID, relation_type: 'hard' }]);
+  const dependencyCount = dependencyRows.length;
 
   const published = await call('POST', `/api/v1/assets/${ASSET_ID}/versions/${VERSION}/publish`, {});
   assert.equal(published.status, 200, JSON.stringify(published.body));
@@ -378,7 +405,17 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
     },
     freeze: { lifecycleState: 'FROZEN', eventDigest: freezeEvent.content_digest, artifactKind: compiled.kind },
     digest: { contentDigest, digestMatches: true, unchangedAfterRelease: true },
-    dependency: { dependencyClosure: true, assetDependencyCount: dependencyCount },
+    dependency: {
+      form: 'resolved-edge',
+      emptySetOnly: false,
+      freezeDeps: [],
+      sourceVersionId: VERSION_ID,
+      targetVersionId: TOOL_VERSION_ID,
+      targetKind: 'tool',
+      relationType: 'hard',
+      dependencyClosure: true,
+      assetDependencyCount: dependencyCount,
+    },
     verification: {
       indexBuildId: built.body.indexBuildId,
       status: 'PUBLISHED',
