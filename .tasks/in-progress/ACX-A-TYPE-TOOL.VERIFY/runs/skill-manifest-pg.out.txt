@@ -1,0 +1,81 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+
+creating directory .pgdata-test-manifest-34812 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-manifest-34812 -l logfile start
+
+
+2026-12-14 21:26:38.596 CST [29100] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-14 21:26:38.600 CST [29100] LOG:  listening on IPv6 address "::1", port 55441
+
+2026-12-14 21:26:38.601 CST [29100] LOG:  listening on IPv4 address "127.0.0.1", port 55441
+
+2026-12-14 21:26:38.943 CST [29656] LOG:  database system was shut down at 2026-12-14 21:26:37 CST
+
+2026-12-14 21:26:38.957 CST [29100] LOG:  database system is ready to accept connections
+
+2026-12-14 21:26:41.284 CST [14992] ERROR:  duplicate key value violates unique constraint "release_manifest_active_per_release"
+2026-12-14 21:26:41.284 CST [14992] DETAIL:  Key (tenant_id, release_id)=(tenant-a, rel.pg) already exists.
+2026-12-14 21:26:41.284 CST [14992] STATEMENT:  INSERT INTO release_manifest (id, tenant_id, release_id, role_id, role_package_id, role_package_digest, release_content_digest, artifact_id, content_digest, manifest)
+	    VALUES ($1, 'tenant-a', 'rel.pg', 'role.pg', 'rp.pg@1.0.0', 'sha256:rp-pg-1', 'sha256:art-pg', 'ba.pg', $2, '{}'::jsonb)
+
+✔ schema guard: partial unique index rejects a second ACTIVE manifest per (tenant, release) (5485.4711ms)
+✔ reissue on real PostgreSQL demotes ACTIVE before INSERT and never hits 23505 (P1-1) (37.1991ms)
+✔ RBR-03 (N6): unpinned release has no binding and cannot issue a manifest (1.8215ms)
+✔ RBR-03 (N6): pinned evaluation belonging to another release is STALE on real PostgreSQL (3.1535ms)
+✔ RBR-03 (N6): pinned evaluation belonging to another artifact is STALE on real PostgreSQL (1.6119ms)
+✔ RBR-03: runArtifactEvaluation persists evaluation_binding_digest and runtime_version on real PostgreSQL (11.8962ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6218.9251

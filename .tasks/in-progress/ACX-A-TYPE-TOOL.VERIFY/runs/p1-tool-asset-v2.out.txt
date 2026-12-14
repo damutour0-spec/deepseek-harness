@@ -1,0 +1,83 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+
+
+creating directory Z:/.pgdata-test-p1-tool-asset-27620 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\^.pgdata^-test^-p1^-tool^-asset^-27620^" -l logfile start
+
+
+2026-12-14 21:26:31.251 CST [12104] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-14 21:26:31.255 CST [12104] LOG:  listening on IPv6 address "::1", port 57157
+2026-12-14 21:26:31.255 CST [12104] LOG:  listening on IPv4 address "127.0.0.1", port 57157
+
+2026-12-14 21:26:31.502 CST [25880] LOG:  database system was shut down at 2026-12-14 21:26:30 CST
+
+2026-12-14 21:26:31.512 CST [12104] LOG:  database system is ready to accept connections
+
+✔ v58 迁移：context/mcp-server 类型 + 四类 schema 版本 + P0 骨架只读 + KB→KNOWLEDGE (5282.7527ms)
+✔ v58 迁移可重入：重复应用两次不重复种子、不覆盖 P0 行、KB 不复活 (9.6707ms)
+✔ MCP Server / Tool 资产：freeze 前契约校验 + freeze 后类型投影 + digest 复算 (129.035ms)
+✔ asset-types/:code/validate：Tool v2 / MCP Server v1 走真校验（skeleton=false） (4.5565ms)
+[evidence] dependency_manifest.tools = [{"digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","assetId":"tool.qms.search_quality_records","version":"1.0.0","protocol":"MCP","namespace":"qms","executionMode":"gateway","permissionRef":"qms.tool.invoke","assetVersionId":"tool.qms.search_quality_records@1.0.0","runtimeToolName":"qms.search_quality_records"}]
+[evidence] ReleaseManifest TOOL entry = {"type":"TOOL","ref":"tool.qms.search_quality_records","assetVersionId":"tool.qms.search_quality_records@1.0.0","version":"1.0.0","digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","delivery":"GATEWAY","mandatory":true,"metadata":{"runtimeToolName":"qms.search_quality_records","schemaDigest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","executionMode":"gateway","riskClass":"READ","namespace":"qms","paramConstraintsDigest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}}
+[evidence] SessionManifest TOOL entry = {"type":"TOOL","ref":"tool.qms.search_quality_records","version":"1.0.0","digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","delivery":"GATEWAY","mandatory":true,"metadata":{"runtimeToolName":"qms.search_quality_records","schemaDigest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","executionMode":"gateway","riskClass":"READ","namespace":"qms","paramConstraintsDigest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}}
+✔ mock 全链：RolePackage 精确版本 → BuildArtifact dependency_manifest.tools → ReleaseManifest/SessionManifest TOOL Entry (33.1773ms)
+[evidence] tool_invocations row = {"id":"tinv_bf20f3dc3d74a001d8c4a3fd0a0d8aaa","tenant_id":"tenant-a","session_id":"ses.qms.1","task_run_id":"run.qms.1","tool_asset_id":"tool.qms.search_quality_records","tool_version_id":"tool.qms.search_quality_records@1.0.0","runtime_tool_name":"qms.search_quality_records","authz_decision_id":"ad_tool_eede9e35e4ec2e89cb11eb342a37d90c","status":"SUCCEEDED","tool_content_digest":"sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4","result_digest":"sha256:ce3bf3f76a835924e86f2a6717f9043e9e7c5d5d3c044fb32e6e260171f97ed3","result_status":"SUCCEEDED"}
+✔ QMS mock 运行时：tools/list 可见 + tools/call 经 PDP 放行 + authorization_decisions + tool_invocations 落行 (12.1341ms)
+✔ 权限负向：无 Grant / 无 permissionRef / 跨租户 / PDP 显式 DENY / Manifest 无 Entry 全部 DENY (8.8307ms)
+✔ ERP 兼容：permissionRef→PDP 映射对 erp 逐字不变；qms 资源不与 erp 串台 (0.682ms)
+✔ 新产物门：KB/MEMORY 只读历史别名，新构建断言 MF_LEGACY_ENTRY_TYPE_FORBIDDEN (0.2988ms)
+✔ QMS Adapter：mock 固定输出；真实 QMS 模式 fail-closed；非法参数不触达 Adapter (0.2885ms)
+✔ tool_invocations 缺口关闭：P0 0 行 → P1 全链后至少 1 行 SUCCEEDED（P0 表结构兼容） (1.705ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6273.1544
