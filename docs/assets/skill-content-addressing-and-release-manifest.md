@@ -8,7 +8,8 @@
 ## 1. Skill 内容寻址（AC-1）
 
 - `governance/src/skill-studio.ts::buildSkillBundle`：Skill 内容冻结为两文件 bundle（`SKILL.md` + canonical `skill.json`），逐文件 `sha256:` 摘要；`contentDigest = digestContent({description, whenToUse, skillMarkdown, outputSchema})`、`filesDigest = digestContent(files)`，语义与契约 §2.1/INV-09 一致（键排序、UTF-8、排除 volatile 字段）。
-- `freezeSkillBundle`：AssetVersion 冻结（`kind='skill'`）在同一事务写入 `skill_bundle` 表（新 migration：`migration-v31-skill-manifest.sql`），bundle 文件同步落对象存储（`storage.ts`，key=`skill-bundle.<filesDigest>`）。同一版本重写仅当 digest 完全一致时幂等，否则 `409 IMMUTABLE_SKILL_VERSION`（INV-03）。
+- `stageVerifiedSkillBundle`：必须在冻结事务 `BEGIN` 之前调用。bundle 文件先写入 `storage.ts` 的一次性暂存键（`staging.<random>`，不按 `filesDigest` 覆盖已有对象），再回读核对 Digest 与大小；核对失败不留下可引用的 uri。
+- `freezeSkillBundle`：不写对象存储。缺少已回读对象时直接 `409 ARTIFACT_VERIFY_FAILED`。核对通过后只在同一事务写入 `skill_bundle`（`migration-v31-skill-manifest.sql`），把 `object_uri` 指到已回读对象。同一版本仅当 digest 完全一致时幂等返回，否则 `409 IMMUTABLE_SKILL_VERSION`（INV-03）；暂存内容与本次冻结内容不一致同样是 `409 ARTIFACT_VERIFY_FAILED`。
 - `verifySkillBundle`：按存储 bytes 重算 digest 并与 `files_digest`/对象存储双重比对。
 - 旧注册表（`/skills`，M1-5）：POST 即计算 canonical `content_digest` 入库；PATCH 内容变化必须显式提升 `version`，否则 `409 IMMUTABLE_SKILL_VERSION`；GET 返回 `contentDigest`。
 - 路由：`GET /api/v1/skill-studio/versions/:versionId/bundle`、`POST /api/v1/skill-studio/versions/:versionId/verify-bundle`。
