@@ -78,8 +78,23 @@ buildSpecDigest         = digestContent({ assetVersionId, contentDigest, documen
 - `asset_version.content_digest` = `contentDigest`（契约 §4.3）；`asset_version.source_digest` = `sourceDigest`；
   `documentManifestDigest` = `asset_artifact.digest`；
 - `knowledge_index_build.content_digest/document_manifest_digest` 是构建时快照，必须等于 Version 权威值；
-- `indexBuildDigest`（供 P1-5 Entry `metadata.indexBuildDigest`）= `verification_digest ?? build_spec_digest`；
+- 可消费 Release 的 `metadata.indexBuildDigest` 只等于 `verification_digest`。缺验证结果则 `bindKnowledgeReleaseReference` 拒绝（422 `KNOWLEDGE_REFERENCE_INCOMPLETE`），不用 `build_spec_digest` 顶替。实现在 `governance/src/knowledge/knowledge-release-reference.ts`。
+- `knowledgeIndexBuildView.indexBuildDigest` 仍是构建读模型：尚未写出 `verification_digest` 时回显 `build_spec_digest`。该回显不进入 Release 引用。
 - 测试独立复算（不经产品 helper）并锁定 NDJSON 字节 digest、JSONB 往返后 `digestContent` 不变。
+
+### 3.1 Release 引用闭包（ACX-A-TYPE-KNOWLEDGE.REFERENCE-CLOSURE）
+
+`collectKnowledgeEntry` 在写入 KNOWLEDGE Entry 前调用 `bindKnowledgeReleaseReference`。五项与错误码：
+
+| 引用字段 | 来源 | 缺失或非法 |
+|---|---|---|
+| `provider` | `knowledge_index_build.provider_ref` | `KNOWLEDGE_REFERENCE_INCOMPLETE`（`missingField=provider`） |
+| `exactVersion` | `asset_version.version`，拒绝 `latest`/`stable` | `missingField=exactVersion` |
+| `identity` | `asset_version.id`，必须等于 `assetId@exactVersion` | `missingField=identity` |
+| `contentIntegrity` | `asset_version.content_digest` | `missingField=contentIntegrity` |
+| `verificationResult` | `knowledge_index_build.verification_digest` | `missingField=verificationResult` |
+
+另外三个 422：`KNOWLEDGE_EXTERNAL_ACL_NOT_AUTHORITY`（外部 ACL 被当作 PDP 跳过）、`KNOWLEDGE_EXTERNAL_MODEL_NOT_ASSET`（引擎表结构被当作 Asset Model）、`KNOWLEDGE_EXTERNAL_BODY_FORBIDDEN`（引用或 BuildArtifact 投影带了外部正文）。`knowledge.*` 资产的 provider 与两枚 digest 走契约正则；历史 `kb.*` 短摘要只要求五项非空且身份形状正确。不改 `knowledge-version.ts` 的 INSERT 顺序。
 
 ## 4. API 与权限（契约 §8）
 

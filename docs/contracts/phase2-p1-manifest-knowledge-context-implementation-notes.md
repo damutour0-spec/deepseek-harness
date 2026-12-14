@@ -14,6 +14,7 @@
   - `governance/src/market/grant.ts`（Grant 第五维权威实现：canonical/resolve/create/snapshot）
   - `governance/src/delivery/grant-knowledge.ts`（P1-3c 起为委托兼容层 + `@deprecated` 只读投影/自检）
   - `governance/src/delivery/knowledge-context-entry.ts`（生产者映射 `USAGE_TYPE_TO_ENTRY` + DB 采集）
+  - `governance/src/knowledge/knowledge-release-reference.ts`（可消费 Release 的五项引用闭包）
   - `governance/src/delivery/capabilities.ts`（节点能力门 `knowledge.reference.v1` / `context.provider.v1`）
   - `governance/src/delivery/runtime-resolve.ts`（`POST /api/v1/runtime/resolve`，10 检查点）
   - `governance/src/delivery/session-api.ts`（在 `registerDeliverySessions` 内注册运行期路由）
@@ -134,8 +135,10 @@ LEGACY_USAGE_TYPES  = ['kb', 'memory']  → MF_LEGACY_ENTRY_TYPE_FORBIDDEN
 - KNOWLEDGE：版本 `lifecycle_state=PUBLISHED`；`knowledge_index_build.status=PUBLISHED`；显式
   `resolved_config.indexBuildId` 优先，未指定且唯一 PUBLISHED 自动选择，多 build → `409 KNOWLEDGE_INDEX_BUILD_AMBIGUOUS`，
   无 build → `409 KNOWLEDGE_INDEX_BUILD_NOT_FOUND`；`required` 取 `resolved_config.required` → 版本内容 `required` → 缺失 422；
-  `digest = asset_version.content_digest`；`metadata.indexBuildDigest = verification_digest ?? build_spec_digest`；
+  `digest = asset_version.content_digest`；`metadata.indexBuildDigest` 只取 `verification_digest`（缺则 422 `KNOWLEDGE_REFERENCE_INCOMPLETE`，不用 `build_spec_digest` 顶替）；
+  五项引用由 `bindKnowledgeReleaseReference` 检查后才进入可消费 Release；
   `accessScope` 默认 `tenant:<release tenant>`，`resolved_config.accessScope` 只能收窄（其它租户 → 409）。
+  外部 ACL 被当作 PDP 跳过 → `KNOWLEDGE_EXTERNAL_ACL_NOT_AUTHORITY`；引擎表被当作 Asset Model → `KNOWLEDGE_EXTERNAL_MODEL_NOT_ASSET`；复制外部正文 → `KNOWLEDGE_EXTERNAL_BODY_FORBIDDEN`。
 - CONTEXT：版本 PUBLISHED；`context_provider_definitions.asset_version_id=version.id AND status='active'`（缺失 →
   `409 CONTEXT_PROVIDER_ASSET_UNBOUND`）；`indexBuildId=null`；`providerRef=provider.provider_ref`；`required` 缺省 true。
 - `withKnowledgeContextEntries(baseManifest, entries, env)`：在既有 ReleaseManifest body 上追加、重算 contentDigest、
