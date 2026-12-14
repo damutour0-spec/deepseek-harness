@@ -1,0 +1,16 @@
+✔ provider list/get：读取已落盘 compiled JSON，返回 digest/schemaVersion 与原文 (21.7026ms)
+✔ provider fail-closed：落盘文件被替换后 get 返回 undefined 并记录 digest 错误，不返回内容 (13.9794ms)
+✔ provider fail-closed：候选 digest 与装载记录不一致时拒绝（不按目录名信任） (12.1684ms)
+✔ provider 空目录/未配置根：list 为空且 complete=true，get 返回 undefined（不抛） (1.0271ms)
+✔ provider 环境变量 MFG_ONTOLOGY_DIR 回退，以及 apply(ctx) 在没有注册点时是 no-op (12.0063ms)
+✔ readOntologyArtifact：文件不存在返回 null；ONTOLOGY_BYTES 未落盘时可被独立校验 (1.0087ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 174.491
+
+EXIT_CODE=0

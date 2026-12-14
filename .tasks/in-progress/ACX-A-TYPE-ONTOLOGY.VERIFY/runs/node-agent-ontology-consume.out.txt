@@ -1,0 +1,13 @@
+✔ ONTOLOGY 正常消费：下载 compiled JSON、digest/size/schema 校验通过、内容寻址落盘、loadReport 上报 (22.6126ms)
+✔ 生产接线：createNodeSessionProtocol 默认走内容路由消费 ONTOLOGY，Ready 证据携带 ONTOLOGY 装载事实 (17.4988ms)
+✔ 同一 ONTOLOGY 重复装载是幂等的：相同字节不覆盖、loadReport 一致 (16.1129ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 172.8538
+
+EXIT_CODE=0

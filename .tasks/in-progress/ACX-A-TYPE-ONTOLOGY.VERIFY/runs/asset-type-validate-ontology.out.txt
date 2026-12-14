@@ -1,0 +1,79 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+
+creating directory Z:/.pgdata-test-c1-validate-ontology-11540 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\^.pgdata^-test^-c1^-validate^-ontology^-11540^" -l logfile start
+
+
+2026-12-14 21:46:13.731 CST [35168] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-14 21:46:13.735 CST [35168] LOG:  listening on IPv6 address "::1", port 60660
+
+2026-12-14 21:46:13.735 CST [35168] LOG:  listening on IPv4 address "127.0.0.1", port 60660
+
+2026-12-14 21:46:13.957 CST [35820] LOG:  database system was shut down at 2026-12-14 21:46:12 CST
+
+2026-12-14 21:46:13.964 CST [35168] LOG:  database system is ready to accept connections
+
+✔ C1 正向：合法 Ontology（含 primaryKey）走 P0-3 真校验 → valid=true + 四层 PASS (5198.4874ms)
+✔ C1 正向：YAML source 入口同样走 P0-3（5 对象 / 5 Action 的 M1 fixture） (15.2708ms)
+✔ C1 负向：无 objects → valid=false + ONT_SCHEMA_INVALID @ /objects（旧骨架会假阳性） (9.1073ms)
+✔ C1 负向：无 primaryKey → valid=false + ONT_SCHEMA_INVALID @ /objects/0/primaryKey (16.9972ms)
+✔ C1 负向：无效 toolRef → valid=false + ONT_TOOL_REF_INVALID @ /actions/0/toolRef (16.9619ms)
+✔ C1 负向（fail-closed）：空 payload 不再 valid=true (19.6727ms)
+✔ C1 骨架类型标识：tool/knowledge/skill 保留骨架但显式 validatorId + skeleton:true (29.4203ms)
+✔ C1 骨架类型：非法内容仍是骨架 422（diagnostics 形状不变） (15.7376ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6491.2957
+
+EXIT_CODE=0

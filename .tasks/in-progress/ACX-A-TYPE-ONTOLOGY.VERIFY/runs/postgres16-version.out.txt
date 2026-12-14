@@ -1,0 +1,3 @@
+COMMAND: docker run --rm postgres:16 postgres --version
+postgres (PostgreSQL) 16.15 (Debian 16.15-1.pgdg13+2)
+EXIT_CODE=0
