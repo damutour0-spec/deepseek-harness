@@ -19,3 +19,6 @@ docs/ops/evidence/mtls-key-custody-20261209/** -text
 
 # 证书轮换收窗证据（2026-12-12）：同上，按字节保存，确保 SHA256SUMS.txt 可复算。
 docs/ops/evidence/cert-rot-20261212/** -text
+
+# 证书轮换 24h 聚合独立复算证据（2026-12-14）：同上，按字节保存，确保 SHA256SUMS.txt 可复算。
+docs/ops/evidence/cert-rot-24h-20261214/** -text

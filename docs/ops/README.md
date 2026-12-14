@@ -6,6 +6,12 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-14
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-14 | [cert-rot-24h-qa-sec-signoff-20261214.md](cert-rot-24h-qa-sec-signoff-20261214.md) | **`CERT-ROT-20261212-01` 24h QA/SEC 独立复核与签认：`PASS_WITH_GAP`** — 严格窗口 `[2026-12-12T07:03:38Z, +24h)` 独立复算（非复述）：`mkt.session.node.list` **PERMIT=5763 / DENY=0**、legacy **0 行**、应用日志 **195,612 行 5xx=0/503=0**、心跳 **8,627×2** 全 PERMIT（max gap **15.091 s**、>120 s 断档 **0**）、RIT **52 次全 PERMIT**、`revocation_epoch=2`、新指纹 node=flt `E0:57:…:54:CA`、healthz **200**、容器 **restart=0**；**`SNAPSHOT_GAP`**：`hourly/` 仅两个 **11 B 无效占位文件**（R01 为固定文本、R02–R06 未采集），以连续源系统复算**有条件补偿**（对技术结论可接受、对证据档案合规不可接受）；SEC：D-6/D-7 **`CONDITIONAL ACCEPT`**（Owner 追认、无 `runtime.identity.revoke` 审计）、D-8 **`ACCEPT`**（2m28s gate 403 影响可控）、**D-9 `CONFIRMED`**（`…7065→…7066` 已知重签、同一新 key、未分发）、D-11 降级观察、**D-14 `OPEN/P1`**（`/tmp` 旧 key 归档 **664 世界可读**、6 个轮换 `/tmp` 脚本含明文 sudo 口令、失效证据文件）；**D-10 清理清单 `PREPARED / NOT RUN`**（A1–A7 治理面 + B1–B7 节点侧、顺序/双人/取证/销毁/局限）；AC7 `CONDITIONAL` / AC8 `NOT RUN` / 准入 `NOT ADMITTED` 不变；证据 [`evidence/cert-rot-24h-20261214/`](evidence/cert-rot-24h-20261214/README.md) |
+
 ## Post-P1：2026-12-11
 
 | 日期 | 文档 | 内容 |

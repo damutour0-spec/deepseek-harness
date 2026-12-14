@@ -1,0 +1,45 @@
+CAPTURE_UTC=2026-12-14T01:58Z..02:05Z
+ACTOR=independent QA/SEC review session (read-only), cocomao@10.0.6.185
+BOUNDARY=psql SELECT / curl / docker inspect only
+
+=== 1. node state (review time) ===
+$ docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -At -F'|' -c \
+  "select id,status,enrollment_status,revocation_epoch,certificate_fingerprint,now()-last_seen from node where id='node.win.1';"
+node.win.1|registered|enrolled|2|E0:57:0D:5D:74:F4:31:C1:8B:A9:40:E4:13:53:34:FA:8A:2B:F1:10:06:B2:F9:79:F0:71:6D:2F:BA:1A:54:CA|00:00:00.669677
+
+(second sample minutes later)
+node.win.1|registered|2|00:00:08.411824
+
+=== 2. flt_dsh_resource state (review time) ===
+$ ... "select resource_id,registration_status,attestation_state,attested_at from flt_dsh_resource where node_id='node.win.1';"
+dshres.tenant-a.node.win.1.dsh.win.1|REGISTERED|VALID|2026-12-14 00:05:17.967+00
+
+$ ... "select certificate_fingerprint from node where id='node.win.1';
+       select certificate_fingerprint from flt_dsh_resource where node_id='node.win.1';"
+E0:57:0D:5D:74:F4:31:C1:8B:A9:40:E4:13:53:34:FA:8A:2B:F1:10:06:B2:F9:79:F0:71:6D:2F:BA:1A:54:CA
+E0:57:0D:5D:74:F4:31:C1:8B:A9:40:E4:13:53:34:FA:8A:2B:F1:10:06:B2:F9:79:F0:71:6D:2F:BA:1A:54:CA
+
+NOTE: flt attestation refreshed at 2026-12-14T00:05:17Z with the NEW fingerprint -> the attestation
+      pipeline keeps the new fingerprint; the D-7 SQL sync was a one-off bootstrap, not a standing state.
+
+=== 3. healthz + container restarts ===
+$ curl -s -o /dev/null -w 'healthz=%{http_code}\n' http://127.0.0.1:8080/healthz
+healthz=200
+
+$ docker inspect --format '{{.Name}} restart={{.RestartCount}} started={{.State.StartedAt}}' \
+    deploy-governance-1 deploy-caddy-1 deploy-postgres-1
+/deploy-governance-1 restart=0 started=2026-12-10T06:54:42.908160754Z
+/deploy-caddy-1 restart=0 started=2026-11-25T05:59:35.554031386Z
+/deploy-postgres-1 restart=0 started=2026-12-04T04:01:55.831542295Z
+
+=> No restart since the rotation window; governance process has been up continuously since 2026-12-10.
+
+=== 4. RIT renewal in strict 24h window ===
+52 issues, all PERMIT (see 01-db-aggregates.txt). TTL 1800 s -> ~48/day expected; 52 observed
+(consistent with renewals after transient scope narrowing, no failures).
+Scope completeness: mkt.session.read missing 0/52; qms.tool.invoke missing 1/52
+(the single 2026-12-12T07:18:54.094Z RIT in D-11; later renewals carry both scopes; latest in-window
+RIT 2026-12-13T06:46:38.035Z = ["qms.tool.invoke","mkt.session.read"]).
+
+MEAN_CADENCE:
+  node route: 5763/24h -> 14.9925 s; heartbeats 8627/24h -> 10.0148 s (matches expected polling).

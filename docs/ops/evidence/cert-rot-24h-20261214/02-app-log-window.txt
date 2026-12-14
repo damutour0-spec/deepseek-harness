@@ -1,0 +1,43 @@
+CAPTURE_UTC=2026-12-14T01:58Z..02:05Z
+ACTOR=independent QA/SEC review session (read-only), cocomao@10.0.6.185
+BOUNDARY=docker logs reads only; no writes
+WINDOW_STRICT=--since 1797059018 --until 1797145418  (= 2026-12-12T07:03:38Z .. 2026-12-13T07:03:38Z)
+SCOPE=governance application log (container stdout). Caddy access log has no status= field -> Caddy 502/504 NOT covered.
+
+=== 1. line count + 5xx/503 in strict 24h window ===
+$ docker logs --since 1797059018 --until 1797145418 deploy-governance-1 2>&1 \
+  | awk '{n++} /"statusCode":5[0-9][0-9]/{c++} /"statusCode":503/{d++} END{print "lines="n"  5xx="c+0"  503="d+0}'
+lines=195612  5xx=0  503=0
+
+=== 2. statusCode histogram in strict 24h window ===
+$ docker logs --since 1797059018 --until 1797145418 deploy-governance-1 2>&1 \
+  | grep -o '"statusCode":[0-9][0-9][0-9]' | sort | uniq -c
+  97767 "statusCode":200
+      1 "statusCode":202
+      3 "statusCode":401
+     34 "statusCode":403
+      1 "statusCode":405
+
+=== 3. all 401/403 timestamps: first / last / count ===
+$ docker logs ... | grep -E '"statusCode":(401|403)' \
+  | sed -E 's/.*"time":([0-9]+).*"statusCode":([0-9]+).*/\1 \2/' | sort -n \
+  | awk 'NR==1{first=$0} {last=$0; n++} END{print "count="n; print "first="first; print "last="last}'
+count=37
+first=1797059018660 401   # 2026-12-12T07:03:38.660Z  (old-cert probe / switch point)
+last=1797059668834 401    # 2026-12-12T07:14:28.834Z  (old cert -> 401, reqId f7d4ecdc...)
+
+=== 4. error-signature counts in strict 24h window ===
+$ docker logs ... | awk '/SHR_ATTESTATION_INVALID/{a++} /NODE_IDENTITY_MISMATCH/{b++}
+  /SHR_RESOURCE_NOT_REGISTERED/{c++} /AUTHZ_DENIED/{d++} /PDP_UNAVAILABLE|AUTHORIZATION_UNAVAILABLE/{e++}
+  END{print ...}'
+SHR_ATTESTATION_INVALID=0  NODE_IDENTITY_MISMATCH=0  SHR_RESOURCE_NOT_REGISTERED=0
+AUTHZ_DENIED=0  PEP_UNAVAILABLE=0
+
+INTERPRETATION:
+- 5xx=0 / 503=0 over 195,612 lines (B-1 24h precedent: 195,849 lines, 0/0) -> PASS (app layer).
+- All 37 4xx rows fall inside the first 10m51s of the window (07:03:38.660Z..07:14:28.834Z):
+  3x401 (old-cert switch/probe) + 34x403 (V6/V7 negative probes + D-8 27 handler 403s + probe repeats).
+  No 4xx after 07:14:28.834Z for the remaining ~23h49m of the window.
+- 405x1 is the known health-probe-on-non-GET behavior; 202x1 is a normal accepted request.
+- GATE-level 403 bodies are not written to the governance app log, so error codes for V6/V7/D-8 are
+  taken from the window evidence package (05-http-probes-401-403.txt), not re-derived here.

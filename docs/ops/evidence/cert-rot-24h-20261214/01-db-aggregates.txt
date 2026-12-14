@@ -1,0 +1,73 @@
+CAPTURE_UTC=2026-12-14T01:58Z..02:05Z
+SERVER_DATE_UTC=2026-12-14T02:04:53Z (CST 2026-12-14T10:04:53+0800)
+ACTOR=independent QA/SEC review session (read-only), cocomao@10.0.6.185
+BOUNDARY=docker exec psql SELECT only; no writes, no restarts, no deletes
+WINDOW_STRICT=[2026-12-12T07:03:38Z, 2026-12-13T07:03:38Z)  (T_SWITCH + 24h)
+SECRETS=none (counts/status/timestamps only)
+
+=== 1. node-route decisions in strict 24h window ===
+$ docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -At -F'|' -c \
+  "select coalesce(environment->>'routeId','(none)') rid, decision, count(*) from authorization_decisions
+   where decided_at >= '2026-12-12T07:03:38Z' and decided_at < '2026-12-13T07:03:38Z'
+   and subject like '%node.win.1%' group by 1,2 order by 3 desc;"
+mkt.session.node.list|PERMIT|5763
+
+=== 2. all decisions in strict 24h window ===
+$ ... "select decision, count(*) from authorization_decisions where decided_at >= '...' and decided_at < '...' group by 1 order by 2 desc;"
+PERMIT|5763
+
+=== 3. legacy route in strict 24h window ===
+$ ... "select coalesce(environment->>'routeId','(none)'), decision, count(*) from authorization_decisions
+       where decided_at >= '...' and decided_at < '...' and environment->>'routeId' = 'mkt.session.list' group by 1,2;"
+(0 rows)
+
+=== 4. heartbeat continuity in strict 24h window ===
+$ ... "with e as (select occurred_at, lag(occurred_at) over (order by occurred_at) p from runtime_audit_event
+       where action='runtime.node.heartbeat' and occurred_at >= '...' and occurred_at < '...')
+       select count(*) total, round(max(extract(epoch from occurred_at-p))::numeric,3) max_gap_s,
+       count(*) filter (where occurred_at-p > interval '120 seconds') gaps_gt120s from e;"
+8627|15.091|0
+
+=== 5. audit actions in strict 24h window ===
+$ ... "select action, outcome, count(*) from runtime_audit_event
+       where occurred_at >= '...' and occurred_at < '...' group by 1,2 order by 3 desc limit 12;"
+runtime.instance.heartbeat|PERMIT|8627
+runtime.node.heartbeat|PERMIT|8627
+runtime.identity.issue|PERMIT|52
+
+=== 6. RIT issues per hour (latest 6 hours) + latest scopes ===
+$ ... "select to_char(date_trunc('hour',occurred_at),'MM-DD HH24') h, count(*) from runtime_audit_event
+       where action='runtime.identity.issue' and occurred_at >= '...' and occurred_at < '...' group by 1 order by 1 desc limit 6;"
+12-13 06|2
+12-13 05|2
+12-13 04|2
+12-13 03|2
+12-13 02|2
+12-13 01|2
+
+$ ... "select occurred_at, details->>'scope' from runtime_audit_event
+       where action='runtime.identity.issue' and occurred_at >= '...' and occurred_at < '...'
+       order by occurred_at desc limit 3;"
+2026-12-13 06:46:38.035+00|["qms.tool.invoke", "mkt.session.read"]
+2026-12-13 06:17:37.536+00|["qms.tool.invoke", "mkt.session.read"]
+2026-12-13 05:48:37.066+00|["qms.tool.invoke", "mkt.session.read"]
+
+=== 7. RIT scope completeness in strict 24h window ===
+$ ... "select count(*) total, count(*) filter (where not ((details->>'scope')::jsonb ? 'qms.tool.invoke')) missing_qms,
+       count(*) filter (where not ((details->>'scope')::jsonb ? 'mkt.session.read')) missing_mkt
+       from runtime_audit_event where action='runtime.identity.issue' and occurred_at >= '...' and occurred_at < '...';"
+52|1|0
+
+=== 8. revoke audit rows (any time) ===
+$ ... "select count(*) from runtime_audit_event where action like 'runtime.identity.revoke%'
+       or reason_code='RUNTIME_IDENTITY_NODE_REVOKED';"
+0
+
+NOTE: 0 revoke-audit rows is D-6 (RIT bump done by SQL, Owner-ratified). It is recorded here as
+      fact; it is NOT evidence that revocation "passed" the condition-4 audit standard.
+
+ARITHMETIC_CROSSCHECK:
+  5763 PERMIT / 24h = 240.125 /h -> mean interval 86400/5763 = 14.9925 s  (expected 15 s polling)
+  8627 heartbeats / 24h = 359.5 /h -> mean interval 86400/8627 = 10.0148 s
+  B-1 precedent (2026-12-10/11): PERMIT 5762 (14.994 s), heartbeats 8637 (10.00 s)
+  => same order of magnitude as the accepted B-1 24h baseline; no drift/frequency anomaly.
