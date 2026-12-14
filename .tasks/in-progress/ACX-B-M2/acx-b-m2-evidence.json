@@ -1,0 +1,199 @@
+{
+  "kind": "acx-b-m2-consistency-lab",
+  "pgVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+  "cases": {
+    "M2-1": {
+      "result": "PASS",
+      "assetVersionId": "asset.acxbm2.m21@1.0.0",
+      "approvalId": "apr.mxn37ohs.031422586e5c446a",
+      "requestId": "acx-b-m2:m21:9ea09f1b-28d0-4516-8ff6-dd2c93a6ad38",
+      "txid": "1640",
+      "projection": {
+        "lifecycle_state": "PUBLISHED",
+        "content_digest": "sha256:9d0b40ebc6596f9d80f55f0e6a227a178fa299988d19287f7f0dfd1281daab89"
+      },
+      "lifecycle_event": {
+        "event_id": "ale.54158691-5c8c-4aaf-bdfd-88c7c8b7926f",
+        "event_type": "ASSET_VERSION_PUBLISHED",
+        "approval_id": "apr.mxn37ohs.031422586e5c446a",
+        "content_digest": "sha256:9d0b40ebc6596f9d80f55f0e6a227a178fa299988d19287f7f0dfd1281daab89"
+      },
+      "business_audit": {
+        "event_id": "event_6f1c675b-8afb-4c76-abc3-adbad8beb6d5",
+        "action": "ast.version.publish",
+        "outcome": "SUCCEEDED",
+        "safe_reason_code": "ASSET_VERSION_PUBLISHED",
+        "request_id": "acx-b-m2:m21:9ea09f1b-28d0-4516-8ff6-dd2c93a6ad38",
+        "sequence": 2,
+        "event_hash": "sha256:bc632b2cc0c234a2f1d7ce6fc9ba02f52eafff91b3ad2b6c9180c40822b7ef48"
+      },
+      "approval_consumption": {
+        "status": "CONSUMED",
+        "consumed_asset_version_id": "asset.acxbm2.m21@1.0.0",
+        "consumed_digest": "sha256:9d0b40ebc6596f9d80f55f0e6a227a178fa299988d19287f7f0dfd1281daab89",
+        "consumed_action": "ast.version.publish"
+      },
+      "txids": {
+        "asset_version": "1640",
+        "lifecycle_event": "1640",
+        "business_audit": "1640",
+        "approval": "1640",
+        "asset_outbox": "1640",
+        "approval_outbox": "1640",
+        "consume_audit": "1640"
+      }
+    },
+    "M2-2": {
+      "result": "PASS",
+      "noApproval": {
+        "status": 409,
+        "code": "ASSET_APPROVAL_REQUIRED",
+        "versionId": "asset.acxbm2.m22-noapproval@1.0.0",
+        "lifecycle_state": "EVALUATED",
+        "fourFactsAbsent": true
+      },
+      "invisibleApproval": {
+        "status": 404,
+        "code": "APPROVAL_NOT_FOUND",
+        "versionId": "asset.acxbm2.m22-invisible@1.0.0",
+        "lifecycle_state": "EVALUATED",
+        "fourFactsAbsent": true
+      },
+      "authorizationPermitAuditRows": 1,
+      "note": "ASSET_SUBRESOURCE_PERMIT 是授权审计，不属于投影/生命周期/业务审计/审批消费这四类业务事实。"
+    },
+    "M2-3": {
+      "result": "PASS",
+      "assetVersionId": "asset.acxbm2.m23@1.0.0",
+      "approvalId": "apr.mxn37or9.bd2519741baa4815",
+      "requestId": "acx-b-m2:m23:f861342e-fc9d-47b8-925f-887304e79d2b",
+      "injectedFailure": "BEFORE INSERT outbox_events for aggregate_id=asset version",
+      "response": {
+        "status": 500,
+        "code": "P0001"
+      },
+      "afterRollback": {
+        "lifecycle_state": "EVALUATED",
+        "eventRows": 0,
+        "businessAuditRows": 0,
+        "approvalStatus": "APPROVED",
+        "approvalConsumedAt": null,
+        "assetOutboxRows": 0,
+        "approvalOutboxRows": 0,
+        "orphanBusinessAudit": 0
+      }
+    },
+    "M2-4": {
+      "result": "PASS",
+      "static": {
+        "scannedDir": "governance/src",
+        "updateOrDeleteStatements": 0
+      },
+      "auditRowsBefore": 6,
+      "auditRowsAfter": 8,
+      "existingRowsUnchanged": true,
+      "newRows": 2,
+      "chainIntegrity": "per-chain sequence contiguous and prev_event_hash links previous event_hash",
+      "duplicateSequenceRejected": true,
+      "duplicateError": "23505: duplicate key value violates unique constraint \"asset_audit_event_chain_sequence_key\"",
+      "beforeHashSample": [
+        {
+          "event_id": "event_4548ea9b-a661-416b-91e8-23646bc35b17",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 1,
+          "event_hash": "sha256:f8fd878fbfd1ad21f7b7edca00820f80306621dc74537f9bee7934f229f96fcb",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_6f1c675b-8afb-4c76-abc3-adbad8beb6d5",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 2,
+          "event_hash": "sha256:bc632b2cc0c234a2f1d7ce6fc9ba02f52eafff91b3ad2b6c9180c40822b7ef48",
+          "payload_hash": "sha256:8bc9d7582b009bd8fe1fe0db2f8cc031abd3536bae785f7b98e6d49134f532a3"
+        },
+        {
+          "event_id": "event_e943cafd-4638-4546-b869-2f5bb7d235f0",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 3,
+          "event_hash": "sha256:685690df0e815c7ea11646c02a32af78dd715c7c0396a5377d561e1d9527dbdf",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_c9676885-470d-40ab-b9fe-a70b25f550e3",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 4,
+          "event_hash": "sha256:141108bffba2ec6a963b48e80502e93cdf63706021e2636522bbccf529bf3f10",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_24fe8aac-908d-468f-91c0-b1f31e6aaadf",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 5,
+          "event_hash": "sha256:2bbe473273e936851adaf3388f27b5fe76e9604470846f96e439280430af56d3",
+          "payload_hash": "sha256:cf542a911cd0c14728019a7fc542f30a7380916eae76ed57f6ecfaf9e287c1ea"
+        }
+      ],
+      "afterHashSample": [
+        {
+          "event_id": "event_4548ea9b-a661-416b-91e8-23646bc35b17",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 1,
+          "event_hash": "sha256:f8fd878fbfd1ad21f7b7edca00820f80306621dc74537f9bee7934f229f96fcb",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_6f1c675b-8afb-4c76-abc3-adbad8beb6d5",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 2,
+          "event_hash": "sha256:bc632b2cc0c234a2f1d7ce6fc9ba02f52eafff91b3ad2b6c9180c40822b7ef48",
+          "payload_hash": "sha256:8bc9d7582b009bd8fe1fe0db2f8cc031abd3536bae785f7b98e6d49134f532a3"
+        },
+        {
+          "event_id": "event_e943cafd-4638-4546-b869-2f5bb7d235f0",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 3,
+          "event_hash": "sha256:685690df0e815c7ea11646c02a32af78dd715c7c0396a5377d561e1d9527dbdf",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_c9676885-470d-40ab-b9fe-a70b25f550e3",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 4,
+          "event_hash": "sha256:141108bffba2ec6a963b48e80502e93cdf63706021e2636522bbccf529bf3f10",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_24fe8aac-908d-468f-91c0-b1f31e6aaadf",
+          "chain_id": "tenant-a:2026-12-14:a",
+          "sequence": 5,
+          "event_hash": "sha256:2bbe473273e936851adaf3388f27b5fe76e9604470846f96e439280430af56d3",
+          "payload_hash": "sha256:cf542a911cd0c14728019a7fc542f30a7380916eae76ed57f6ecfaf9e287c1ea"
+        }
+      ]
+    },
+    "M2-5": {
+      "result": "PASS",
+      "danglingCounts": {
+        "eventApproval": 0,
+        "approvalVersion": 0,
+        "consumedIncomplete": 0,
+        "versionApproval": 0,
+        "approvalOutbox": 0,
+        "assetEventOutbox": 0
+      },
+      "resolvedEvent": {
+        "event_id": "ale.99823789-d9cd-4a72-a7fa-0e7c6dddf7e4",
+        "approval_id": "apr.mxn37ovi.c03285a4b2fe4d71",
+        "status": "CONSUMED",
+        "asset_version_id": "asset.acxbm2.m24@1.0.0",
+        "content_digest": "sha256:6de500bdd35ddca66436d53d67e30ffd671d5e1b5714a95f0926f5e3b727ba6c",
+        "consumed_action": "ast.version.publish"
+      }
+    }
+  },
+  "notRun": [
+    "M2-6 提交前中断（依赖 GAPA-R3-01.INTERRUPT）",
+    "M2-7 同幂等键中断重试不产生第二份事实（依赖 GAPA-R3-01.INTERRUPT）"
+  ],
+  "note": "LAB evidence from a disposable embedded PostgreSQL; NOT production admission."
+}
