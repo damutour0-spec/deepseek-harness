@@ -8,6 +8,7 @@ import { compileDshPackage, digestContent, loadDshToolBindings } from './compile
 import { enqueueOutbox } from './outbox.js';
 import { loadReleaseSigningConfig, signPackageRelease } from './release-signing.js';
 import { assertArtifactApprovedEvaluation, freezeAssetVersion } from './asset-production.js';
+import { skillContentPayloadFromSchema, stageVerifiedSkillBundle } from './skill-studio.js';
 import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from './idempotency.js';
 import { createAssetDefinition, getAssetDetail, queryCatalog } from './assets/catalog-service.js';
 import { assetRouteHandler, writeDenialAudit } from './assets/audit-service.js';
@@ -229,10 +230,16 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
         return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
       }
     }
+    let verifiedSkillBundle;
+    try {
+      if (asset.kind === 'skill') verifiedSkillBundle = stageVerifiedSkillBundle(skillContentPayloadFromSchema(content.schema));
+    } catch (error: any) {
+      return fail(reply, error.status ?? 500, error.code ?? 'INTERNAL', error.message ?? 'error', error.decisionId);
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const created = await freezeAssetVersion(client, { assetId: id, version: b.version, content, createdBy: process.env.AUTH_DISABLED === 'true' ? (b.createdBy ?? 'dev') : (req as any).auth?.userId });
+      const created = await freezeAssetVersion(client, { assetId: id, version: b.version, content, createdBy: process.env.AUTH_DISABLED === 'true' ? (b.createdBy ?? 'dev') : (req as any).auth?.userId, verifiedSkillBundle });
       // GAPA-R3-01.TXN：冻结投影 + 生命周期事件 + 业务审计 + Outbox 与版本行同一事务提交。
       await recordFrozenAssetVersionFacts(client, req, created.id);
       await client.query('COMMIT');
