@@ -8,6 +8,7 @@
 | 依赖 | `ACX-A-TYPE-SCHEMA.SEED` 与 `.RELEASE-CLOSURE` 已在主线（PR #100 及之前的 v71） |
 | 基线 | `feat/eaagp001-ontology-skill` @ `34d4c5157b3930ce18907388558212405735146f`（PR #101 合并后） |
 | 分支 | `lab/acx-a-type-schema-verify` |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/105 （未合并） |
 | 日期 | 2026-12-14 |
 | 环境 | Windows lab。Node v24.19.0（`C:\Program Files\nodejs`）。一次性 embedded-postgres，`@embedded-postgres/windows-x64` |
 | PostgreSQL | `PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit`。`server_version=18.4`。`server_encoding=SQL_ASCII` |
