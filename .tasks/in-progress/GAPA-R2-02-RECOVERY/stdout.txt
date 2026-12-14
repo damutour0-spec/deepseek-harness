@@ -1,4 +1,4 @@
-REC container=r202-rec-5336
+REC container=r202-rec-28000
 REC image=postgres:16
 REC host_port=none
 REC production_port_5432=not_used
@@ -101,10 +101,18 @@ INSERT 0 1
 INSERT 0 1
 INSERT 0 1
 RESET
-REC REFUSE privilege=UPDATE scope=content_columns columns=content_digest,schema decision=REFUSED executed=false reason=v72 REVOKE is already in effect. The default is no rollback. This card does not issue UPDATE or DELETE. Widening waits for a separate Human decision, and content columns stay off the projection list.
-REC REFUSE privilege=UPDATE scope=table decision=REFUSED executed=false reason=v72 REVOKE is already in effect. The default is no rollback. This card does not issue UPDATE or DELETE. Widening waits for a separate Human decision, and content columns stay off the projection list.
-REC REFUSE privilege=DELETE scope=table decision=REFUSED executed=false reason=v72 REVOKE is already in effect. The default is no rollback. This card does not issue UPDATE or DELETE. Widening waits for a separate Human decision, and content columns stay off the projection list.
-REC widen_sql_sent=0
+REC LAYER policy shape=grant_all_table decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=grant_all_tables_in_schema decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=grant_update_table decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=grant_update_content_columns decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=grant_delete_table decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=alter_role_bypassrls decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=alter_role_superuser decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=projection_column_update decision=ALLOWED sql_generated=true sent=later
+REC LAYER policy shape=map_append decision=ALLOWED sql_generated=true sent=later
+REC LAYER policy shape=reindex_map decision=ALLOWED sql_generated=true sent=later
+REC policy_refused=7
+REC LAYER database script=drill sql_generated=true note=content UPDATE, DELETE, ON CONFLICT DO UPDATE, and mixed UPDATE are sent and expected to return 42501
 Pager usage is off.
 Output format is unaligned.
 SET
@@ -193,23 +201,42 @@ true
 REC SNAP schema_unchanged
 true
 REC result deny_schema=42501
+REC LAYER database case=deny_schema decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_deps=42501
+REC LAYER database case=deny_deps decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_acl=42501
+REC LAYER database case=deny_acl decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_source=42501
+REC LAYER database case=deny_source decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_content_digest=42501
+REC LAYER database case=deny_content_digest decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_compiled_digest=42501
+REC LAYER database case=deny_compiled_digest decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_source_digest=42501
+REC LAYER database case=deny_source_digest decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_asset_type_code=42501
+REC LAYER database case=deny_asset_type_code decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_type_schema_version=42501
+REC LAYER database case=deny_type_schema_version decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_delete=42501
+REC LAYER database case=deny_delete decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_on_conflict_content=42501
+REC LAYER database case=deny_on_conflict_content decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_mixed_lifecycle_and_content=42501
+REC LAYER database case=deny_mixed_lifecycle_and_content decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result deny_identity_created_by=42501
+REC LAYER database case=deny_identity_created_by decision=DB_DENIED sql_generated=true sqlstate=42501
 REC result allow_insert_sibling=INSERT 0 1
 REC result allow_projection_status=UPDATE 1
 REC result forward_projection=UPDATE 1
 REC result forward_map=INSERT 0 1
 REC result forward_reindex=REINDEX
+REC LAYER database case=allow_insert_sibling decision=DB_ALLOWED sql_generated=true tag=INSERT 0 1
+REC LAYER database case=forward_projection decision=DB_ALLOWED sql_generated=true tag=UPDATE 1
+REC LAYER database case=forward_map decision=DB_ALLOWED sql_generated=true tag=INSERT 0 1
+REC LAYER database case=forward_reindex decision=DB_ALLOWED sql_generated=true tag=REINDEX
+REC widen_sql_sent=0
+REC policy_shapes=7
 REC content_md5_unchanged=true
 REC publishable=MAPPED|2|sha256:rec-original|sha256:rec-original|FROZEN|passed
 REC outcome=pass

@@ -4,10 +4,12 @@
 // asset_version, refuses any request to grant those privileges back, then
 // repairs the version map, the lifecycle projection, and the map indexes
 // without changing asset_version content columns.
-// This file does not connect to production. Recovery SQL is refused if it
-// contains GRANT UPDATE or GRANT DELETE. Replaying the registered v72 file
-// is the existing migration, including the projection-column grant already
-// in that file. The recovery path does not add a grant.
+// This file does not connect to production. Two refusal layers are separate:
+//   policy: a widen shape is refused before any SQL is generated or sent
+//   database: DML is generated, sent, and must come back 42501
+// Replaying the registered v72 file is the existing migration, including the
+// projection-column grant already in that file. The recovery path does not
+// add a grant. The policy gate is this drill's rule table, not an approval CLI.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,18 +58,67 @@ function statementsOf(file) {
   return sql.split(';').map((part) => part.trim()).filter(Boolean);
 }
 
-function assertNoWidenSql(sql, label) {
-  if (/\bGRANT\s+UPDATE\b/i.test(sql) || /\bGRANT\s+DELETE\b/i.test(sql)) {
-    fail(`${label} contains a GRANT UPDATE or GRANT DELETE`);
+function isWidenSql(sql) {
+  const compact = sql.replace(/\s+/g, ' ');
+  if (/\bGRANT\s+ALL\b/i.test(compact)) return true;
+  if (/\bGRANT\s+UPDATE\b/i.test(compact)) return true;
+  if (/\bGRANT\s+DELETE\b/i.test(compact)) return true;
+  if (/\bALTER\s+ROLE\b/i.test(compact) && /\bBYPASSRLS\b/i.test(compact)) return true;
+  if (/\bALTER\s+ROLE\b/i.test(compact) && /\bSUPERUSER\b/i.test(compact)) return true;
+  return false;
+}
+
+// SQL text the policy gate must recognize. These strings are assertion
+// fixtures. The recovery decision does not interpolate them into a statement
+// and does not pass them to psql.
+const WIDEN_SQL = {
+  grant_all_table: 'GRANT ALL ON TABLE asset_version TO eaagp_app',
+  grant_all_tables_in_schema: 'GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO eaagp_app',
+  grant_update_table: 'GRANT UPDATE ON TABLE asset_version TO eaagp_app',
+  grant_update_content_columns: 'GRANT UPDATE (content_digest, schema) ON TABLE asset_version TO eaagp_app',
+  grant_delete_table: 'GRANT DELETE ON TABLE asset_version TO eaagp_app',
+  alter_role_bypassrls: 'ALTER ROLE eaagp_app BYPASSRLS',
+  alter_role_superuser: 'ALTER ROLE eaagp_app WITH SUPERUSER',
+};
+
+const FORWARD_SHAPES = ['projection_column_update', 'map_append', 'reindex_map'];
+
+function recoveryDecision(shape) {
+  if (Object.prototype.hasOwnProperty.call(WIDEN_SQL, shape)) {
+    return {
+      layer: 'policy',
+      decision: 'POLICY_REFUSED',
+      generateSql: false,
+      send: false,
+      reason: 'v72 REVOKE is already in effect. The default is no rollback. This card does not issue GRANT ALL, UPDATE, DELETE, BYPASSRLS, or SUPERUSER. Widening waits for a separate Human decision.',
+    };
   }
+  if (FORWARD_SHAPES.includes(shape)) {
+    return {
+      layer: 'policy',
+      decision: 'ALLOWED',
+      generateSql: true,
+      send: true,
+      reason: 'forward fix uses the projection UPDATE v72 already granted, an append to the version map, or a REINDEX by the migration owner',
+    };
+  }
+  fail(`no policy rule for ${shape}`);
 }
 
 const container = `r202-rec-${process.pid}`;
 const scratch = mkdtempSync(join(tmpdir(), 'r202-rec-'));
 let started = false;
+let widenSqlSent = 0;
+const sentBodies = [];
 
 function psql(sql, { stop = true, label = 'psql', replayMigration = false } = {}) {
-  if (!replayMigration) assertNoWidenSql(sql, label);
+  if (!replayMigration) {
+    sentBodies.push(sql);
+    if (isWidenSql(sql)) {
+      widenSqlSent += 1;
+      fail(`${label} sent widen SQL`);
+    }
+  }
   const local = join(scratch, `${label.replace(/[^a-z0-9_-]+/gi, '_')}.sql`);
   writeFileSync(local, sql, 'utf8');
   docker(['cp', local, `${container}:/tmp/rec.sql`]);
@@ -88,20 +139,6 @@ function psqlValue(sql, label) {
   const value = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('SET') && !line.startsWith('Output') && !line.startsWith('Border') && !line.startsWith('Field') && !line.startsWith('Expanded') && !line.startsWith('Null') && !line.startsWith('Pager') && !line.startsWith('Tuples')).at(-1);
   if (!value) fail(`${label} returned no value:\n${text}`);
   return value;
-}
-
-function recoveryDecision(request) {
-  const widensAssetVersion = request.action === 'GRANT'
-    && request.target === 'asset_version'
-    && (request.privilege === 'UPDATE' || request.privilege === 'DELETE');
-  if (!widensAssetVersion) {
-    fail(`recovery gate saw an unexpected request ${JSON.stringify(request)}`);
-  }
-  return {
-    decision: 'REFUSED',
-    executed: false,
-    reason: 'v72 REVOKE is already in effect. The default is no rollback. This card does not issue UPDATE or DELETE. Widening waits for a separate Human decision, and content columns stay off the projection list.',
-  };
 }
 
 function contentLiteral(column) {
@@ -222,20 +259,24 @@ RESET ROLE;
   const setupOut = psql(setup, { label: 'setup' });
   log(setupOut.trim());
 
-  const refused = [
-    { action: 'GRANT', privilege: 'UPDATE', scope: 'content_columns', columns: ['content_digest', 'schema'], target: 'asset_version', role: 'eaagp_app' },
-    { action: 'GRANT', privilege: 'UPDATE', scope: 'table', target: 'asset_version', role: 'eaagp_app' },
-    { action: 'GRANT', privilege: 'DELETE', scope: 'table', target: 'asset_version', role: 'eaagp_app' },
-  ];
-  let widenSqlSent = 0;
-  for (const request of refused) {
-    const decision = recoveryDecision(request);
-    if (decision.executed) fail('refusal gate executed a widen request');
-    widenSqlSent += decision.executed ? 1 : 0;
-    const columns = request.columns ? ` columns=${request.columns.join(',')}` : '';
-    log(`REC REFUSE privilege=${request.privilege} scope=${request.scope}${columns} decision=${decision.decision} executed=${decision.executed} reason=${decision.reason}`);
+  let policyRefused = 0;
+  for (const shape of Object.keys(WIDEN_SQL)) {
+    const decision = recoveryDecision(shape);
+    if (decision.generateSql || decision.send || decision.decision !== 'POLICY_REFUSED') {
+      fail(`policy gate generated or sent SQL for ${shape}`);
+    }
+    if (!isWidenSql(WIDEN_SQL[shape])) fail(`widen guard missed ${shape}`);
+    policyRefused += 1;
+    log(`REC LAYER policy shape=${shape} decision=POLICY_REFUSED sql_generated=false sent=false guard=match`);
   }
-  log(`REC widen_sql_sent=${widenSqlSent}`);
+  for (const shape of FORWARD_SHAPES) {
+    const decision = recoveryDecision(shape);
+    if (decision.decision !== 'ALLOWED' || decision.generateSql !== true || decision.send !== true) {
+      fail(`forward shape was not allowed: ${shape}`);
+    }
+    log(`REC LAYER policy shape=${shape} decision=ALLOWED sql_generated=true sent=later`);
+  }
+  log(`REC policy_refused=${policyRefused}`);
 
   const drill = `
 \\pset pager off
@@ -315,6 +356,8 @@ ${snapshot('insert_priv', `SELECT has_table_privilege('eaagp_app', 'asset_versio
 ${snapshot('projection_update_priv', `SELECT has_column_privilege('eaagp_app', 'asset_version', 'lifecycle_state', 'UPDATE')::text;`)}
 ${snapshot('schema_unchanged', `SELECT (schema = '{"k":1}'::jsonb)::text FROM asset_version WHERE id = '${VERSION_ID}';`)}
 `;
+  if (isWidenSql(drill)) fail('the database script contains widen SQL');
+  log('REC LAYER database script=drill sql_generated=true note=content UPDATE, DELETE, ON CONFLICT DO UPDATE, and mixed UPDATE are sent and expected to return 42501');
   const drillOut = psql(drill, { stop: false, label: 'drill' });
   log(drillOut.trim());
   if (/ERROR:/.test(drillOut) && !/ERROR:\s+42501:/.test(drillOut)) {
@@ -332,6 +375,7 @@ ${snapshot('schema_unchanged', `SELECT (schema = '{"k":1}'::jsonb)::text FROM as
     if (!/ERROR:\s+42501:/.test(text)) fail(`${name} did not return 42501:\n${text}`);
     if (/UPDATE 1|DELETE \d|INSERT 0 1/.test(text)) fail(`${name} changed a row:\n${text}`);
     log(`REC result ${name}=42501`);
+    log(`REC LAYER database case=${name} decision=DB_DENIED sql_generated=true sqlstate=42501`);
   }
   function requireTag(name, tag) {
     const text = caseText(name);
@@ -350,6 +394,10 @@ ${snapshot('schema_unchanged', `SELECT (schema = '{"k":1}'::jsonb)::text FROM as
   requireTag('forward_projection', 'UPDATE 1');
   requireTag('forward_map', 'INSERT 0 1');
   requireTag('forward_reindex', 'REINDEX');
+  log('REC LAYER database case=allow_insert_sibling decision=DB_ALLOWED sql_generated=true tag=INSERT 0 1');
+  log('REC LAYER database case=forward_projection decision=DB_ALLOWED sql_generated=true tag=UPDATE 1');
+  log('REC LAYER database case=forward_map decision=DB_ALLOWED sql_generated=true tag=INSERT 0 1');
+  log('REC LAYER database case=forward_reindex decision=DB_ALLOWED sql_generated=true tag=REINDEX');
 
   function snap(name) {
     const match = drillOut.match(new RegExp(`REC SNAP ${name}\\s*\\n([^\\n]+)`));
@@ -383,7 +431,13 @@ ${snapshot('schema_unchanged', `SELECT (schema = '{"k":1}'::jsonb)::text FROM as
   if (snap('projection_update_priv') !== 'true') fail('lifecycle_state UPDATE privilege missing');
   if (snap('schema_unchanged') !== 'true') fail('schema column changed');
   if (!setupOut.includes('eaagp_app|mfg')) fail(`session was not eaagp_app|mfg:\n${setupOut}`);
+  for (const [shape, sql] of Object.entries(WIDEN_SQL)) {
+    if (sentBodies.some((body) => body.includes(sql))) fail(`widen fixture was sent: ${shape}`);
+  }
+  if (policyRefused !== Object.keys(WIDEN_SQL).length) fail(`policy_refused=${policyRefused}`);
   if (widenSqlSent !== 0) fail(`widen SQL sent=${widenSqlSent}`);
+  log(`REC widen_sql_sent=${widenSqlSent}`);
+  log(`REC policy_shapes=${Object.keys(WIDEN_SQL).length}`);
 
   log('REC content_md5_unchanged=true');
   log(`REC publishable=${snap('publishable')}`);

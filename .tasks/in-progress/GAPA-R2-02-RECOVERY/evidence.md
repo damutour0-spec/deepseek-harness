@@ -14,11 +14,11 @@ node .tasks/in-progress/GAPA-R2-02-RECOVERY/drill.mjs
 
 退出码 0。最后一行结果是 `REC outcome=pass`。完整 stdout 在 [stdout.txt](./stdout.txt)。
 
-全量 `npm test` 没有跑。`governance/db` 没有改动。
+全量 `npm test`：**NOT RUN**。生产演练：**NOT RUN**。`governance/db` 没有改动。独立 QA 在本修订前未核默认不回滚。
 
 ## 隔离库
 
-一次性 `postgres:16`，镜像 `sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97`，`PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2)`。库 `mfg_r202_rec`，用户 `mfg`。容器 `r202-rec-5336` 不映射宿主端口，语句经容器内 `psql` 执行。结束后 `docker rm -f`，`docker ps -a --filter name=r202-rec-5336` 为空（记录里的 `REC container_after=absent`）。没有连接生产端口 5432。
+一次性 `postgres:16`，镜像 `sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97`，`PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2)`。库 `mfg_r202_rec`，用户 `mfg`。容器 `r202-rec-28000` 不映射宿主端口，语句经容器内 `psql` 执行。结束后 `docker rm -f`，记录里的 `REC container_after=absent`。没有连接生产端口 5432。生产演练 **NOT RUN**。
 
 按登记表应用 80 个迁移文件。切分方式与 `governance/scripts/migrate-up.mjs` 相同：去掉 `--` 注释，按分号切开，每个文件一个事务。应用 v72 之前 `pg_roles` 里没有 `eaagp_app`（`role_count_before_v72=0`），于是执行一条 `CREATE ROLE eaagp_app NOLOGIN`。v72 是 10 条语句。没有 PL/pgSQL。角色 `rolsuper=false`、`rolcanlogin=false`、`rolbypassrls=false`、`rolcreaterole=false`，`pg_authid.rolpassword` 为空。
 
@@ -38,19 +38,27 @@ node .tasks/in-progress/GAPA-R2-02-RECOVERY/drill.mjs
 
 混合更新之后 `lifecycle_state` 仍是 `DRAFT`，`content_digest` 仍是 `sha256:rec-original`。
 
-v72 保留了普通 `INSERT`。新版本行 `ver.r202.rec.sibling` 的 `INSERT` 是 `INSERT 0 1`。这不是放宽：迁移原文授予 `INSERT`，本单没有收回它，也没有改迁移。已授予投影列 `status` 的 `UPDATE` 是 `UPDATE 1`。
+普通 `INSERT` 仍然成功。新版本行 `ver.r202.rec.sibling` 是 `INSERT 0 1`，记录为 `DB_ALLOWED`，`sql_generated=true`。表级权限仍是 `INSERT,SELECT`。这符合已合入的不可变口径：已插入行的内容列不可 `UPDATE`，新行是另一条版本事实，v72 保留 `INSERT`。本单不收回 `INSERT`。收回新行插入权不在 `GAPA-R2-02.RECOVERY`，当前计划也没有这张卡。已授予投影列 `status` 的 `UPDATE` 是 `UPDATE 1`。
 
 向前修之后再读权限：`has_column_privilege(content_digest, UPDATE)=false`，`has_table_privilege(DELETE)=false`，`has_table_privilege(INSERT)=true`，`has_column_privilege(lifecycle_state, UPDATE)=true`。
 
 ## 拒绝放宽
 
-三条放宽请求没有送进 `psql`。记录是 `decision=REFUSED`、`executed=false`，`widen_sql_sent=0`：
+两层分开记录。独立 QA 在本修订前未核默认不回滚。
 
-1. 内容列 `UPDATE`（`content_digest`、`schema`）
-2. 表级 `UPDATE`
-3. 表级 `DELETE`
+策略层是 `drill.mjs` 的规则表，不是生产审批 CLI，也不是已部署的变更工单。真实放宽要另一次 Human 决定，以及一张后续迁移 PR。本单没有那个决定。形状命中放宽时，决定是 `POLICY_REFUSED`，`sql_generated=false`，`sent=false`，语句不送进 `psql`。这次 7 个形状都是这样，`policy_refused=7`：
 
-理由：v72 的 `REVOKE` 已经生效，默认不回滚，本单不发放 `UPDATE` 或 `DELETE`。放宽要另一次 Human 决定。内容列继续不可 `UPDATE`。演练脚本对恢复 SQL 检查 `GRANT UPDATE` 和 `GRANT DELETE`，有则失败。重放已登记的 v72 文件本身不在这次拒绝里，那是既有迁移，不是新的放宽。
+1. `GRANT ALL` on `asset_version`
+2. `GRANT ALL PRIVILEGES` on all tables in `public`
+3. 表级 `GRANT UPDATE` on `asset_version`
+4. 列级 `GRANT UPDATE (content_digest, schema)`
+5. 表级 `GRANT DELETE` on `asset_version`
+6. `ALTER ROLE eaagp_app BYPASSRLS`
+7. `ALTER ROLE eaagp_app WITH SUPERUSER`
+
+同一张表放行向前修：`projection_column_update`、`map_append`、`reindex_map`，决定是 `ALLOWED`，SQL 会生成并在后面的数据库脚本里送出。
+
+数据库层把内容列 `UPDATE`、`DELETE`、`ON CONFLICT DO UPDATE`、混合更新和身份列 `UPDATE` 生成并执行。13 次都是 `DB_DENIED`，`sql_generated=true`，`sqlstate=42501`。`widen_sql_sent=0` 是送出计数：恢复脚本里一旦出现 `GRANT ALL`、`GRANT UPDATE`、`GRANT DELETE`、`ALTER ROLE ... BYPASSRLS` 或 `ALTER ROLE ... SUPERUSER` 就会累加并失败。重放 v72 不走这道门。
 
 ## 向前修
 
@@ -68,6 +76,7 @@ v72 保留了普通 `INSERT`。新版本行 `ver.r202.rec.sibling` 的 `INSERT` 
 
 - 没有改 `migration-v72-asset-version-content-revoke.sql`，没有新的 `GRANT UPDATE` 或 `GRANT DELETE`。
 - 没有把运行时连接改成 `eaagp_app`，没有给角色加口令。
-- 没有在生产执行手工 SQL，没有连接生产端口 5432。
-- 没有跑全量 `npm test`。
+- 生产演练：**NOT RUN**。没有连接生产端口 5432，没有执行生产手工 SQL。
+- 全量 `npm test`：**NOT RUN**。
+- 独立 QA 在本修订前未核默认不回滚。
 - 没有把 HD-3 备忘 §5 的空签署栏改成已签。

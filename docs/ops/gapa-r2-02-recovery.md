@@ -38,10 +38,12 @@ v72 先收回表级 `UPDATE` 和表级 `DELETE`，再把 `UPDATE` 只授回投�
 | 表级 `DELETE` | `42501` |
 | 内容列与投影列写在同一条 `UPDATE` | `42501`，投影列保持原值 |
 | `INSERT ... ON CONFLICT DO UPDATE` 回写内容列 | `42501` |
-| 普通 `INSERT` | 成功。v72 写明 `INSERT` 仍可写入全部列，包括内容列。新版本走新行 |
+| 普通 `INSERT` | 成功。v72 写明保留 `INSERT` 和 `SELECT`。新版本走新行 |
 | 投影列 `UPDATE` | 成功。列是 `status`、`lifecycle_state`、`lifecycle_state_at`、`eval_status`、`approval_id`、`replaced_by_version_id`、`deprecated_at`、`deprecated_by`、`deprecation_reason`、`lifecycle_revision` |
 
 表级权限因此只有 `INSERT` 和 `SELECT`。列级 `UPDATE` 只有上面 10 个投影列。
+
+普通 `INSERT` 成功符合已合入的不可变口径。HD-3 选项 A 和 v72 约束的是：行一旦插入，内容列不可 `UPDATE`。新行是另一条版本事实，`INSERT` 仍可写入全部列，包括内容列。已有行的内容列保持插入时的值。本单不收回 `INSERT`。收回新行插入权不在 `GAPA-R2-02.RECOVERY`，也不在已合入的 v72 里。当前计划没有这样一张卡。
 
 ## 3. 向前修的投影名单
 
@@ -75,27 +77,43 @@ v72 先收回表级 `UPDATE` 和表级 `DELETE`，再把 `UPDATE` 只授回投�
 
 ## 4. 默认不回滚，REVOKE 已执行时拒绝放宽
 
-v72 已经执行之后，恢复流程拒绝下面三类请求，并且不把语句送到数据库：
+独立 QA 在本修订之前尚未核对「默认不回滚」。本单把这条规则写进说明和演练，不代替那次核对。
 
-1. 给 `eaagp_app` 授予 `asset_version` 内容列的 `UPDATE`。
-2. 给 `eaagp_app` 恢复 `asset_version` 的表级 `UPDATE`。
-3. 给 `eaagp_app` 恢复 `asset_version` 的 `DELETE`。
+演练把两层拒绝分开。
 
-拒绝理由：默认不回滚。放宽是另一次 Human 决定。本单没有这个决定，本单不发放 `UPDATE`，也不发放 `DELETE`。内容列留在不可更新名单里。
+策略拒绝不生成 SQL，也不把语句送进 `psql`。规则在 `drill.mjs` 的策略表里：形状属于放宽时，决定是 `POLICY_REFUSED`，`sql_generated=false`，`sent=false`。这是演练里的流程模型，不是生产上的审批 CLI，也不是已部署的变更工单。真实放宽机制是另一次 Human 决定，以及一张只授予漏掉的投影列的后续迁移 PR。本单没有那个决定，不发这张迁移。内容列、身份列、`DELETE`、`GRANT ALL`、`BYPASSRLS` 和 `SUPERUSER` 不进入那张后续名单。
 
-拒绝之后走 §3 的向前修。向前修使用已经存在的投影列 `UPDATE`、映射表 `INSERT` 和所有者 `REINDEX`。它不新发权限。修完再读一遍列权限：内容列 `UPDATE` 仍是假，表级 `DELETE` 仍是假。
+策略表拒绝的形状：
+
+1. `GRANT ALL` on `asset_version`。
+2. `GRANT ALL PRIVILEGES` on all tables in `public`。
+3. 表级 `GRANT UPDATE` on `asset_version`。
+4. 列级 `GRANT UPDATE` on 内容列。
+5. 表级 `GRANT DELETE` on `asset_version`。
+6. `ALTER ROLE eaagp_app BYPASSRLS`。
+7. `ALTER ROLE eaagp_app WITH SUPERUSER`。
+
+同一张表放行向前修：已授予投影列的 `UPDATE`、版本映射的追加 `INSERT`、迁移所有者的 `REINDEX`。这些语句会生成并送进 `psql`。它们不是新的 `GRANT`。
+
+数据库拒绝是另一层。内容列 `UPDATE`、`DELETE`、`ON CONFLICT DO UPDATE` 回写内容列、混合更新、身份列 `UPDATE` 都会生成 SQL 并执行。期望结果是 `42501`，记录为 `DB_DENIED`，`sql_generated=true`。普通 `INSERT` 和已授予投影列的 `UPDATE` 同样生成并执行，期望成功，记录为 `DB_ALLOWED`。
+
+送进 `psql` 的恢复脚本若含 `GRANT ALL`、`GRANT UPDATE`、`GRANT DELETE`、`ALTER ROLE ... BYPASSRLS` 或 `ALTER ROLE ... SUPERUSER`，演练记一次发送并失败。`widen_sql_sent` 只在语句真正送出时累加。重放已登记的 v72 不走这条门：那份文件里的投影列 `GRANT UPDATE` 是既有迁移。
+
+拒绝之后走 §3 的向前修。修完再读一遍列权限：内容列 `UPDATE` 仍是假，表级 `DELETE` 仍是假。
 
 `REVOKE` 还没执行时的应用写路径回退，属于 `GAPA-R2-00` 尚未收口的情形，不是本单。本单只处理 v72 文本已经存在、并且演练库里 `REVOKE` 已经生效的情况。
 
 ## 5. 不执行生产手工 SQL
 
-本文件没有生产连接串，没有要在生产 `psql` 里执行的脚本。不要把演练语句拿到生产。不要在生产手工 `CREATE ROLE`、重放 v72、或发放 `UPDATE` / `DELETE`。
+生产演练：**NOT RUN**。本文件没有生产连接串，没有要在生产 `psql` 里执行的脚本。不要把演练语句拿到生产。不要在生产手工 `CREATE ROLE`、重放 v72、或发放 `UPDATE` / `DELETE`。
 
 隔离库演练用本机一次性 `postgres:16` 容器，库名 `mfg_r202_rec`，用户 `mfg`。容器不映射宿主端口，结束后删除。不连接生产端口 5432。角色仍是 `NOLOGIN`、无口令。运行时改连 `eaagp_app` 仍是部署事项，本单不做。
 
+全量 `npm test`：**NOT RUN**。
+
 ## 6. 演练要看到的结果
 
-`.tasks/in-progress/GAPA-R2-02-RECOVERY/drill.mjs` 在容器里按登记表应用迁移。应用 v72 之前，`pg_roles` 里没有 `eaagp_app` 才执行一条 `CREATE ROLE eaagp_app NOLOGIN`。负向语句在 `SET ROLE eaagp_app` 之后执行。脚本把放宽请求记成 `REFUSED`、`executed=false`，并拒绝把 `GRANT UPDATE` 或 `GRANT DELETE` 送进 `psql`。
+`.tasks/in-progress/GAPA-R2-02-RECOVERY/drill.mjs` 在容器里按登记表应用迁移。应用 v72 之前，`pg_roles` 里没有 `eaagp_app` 才执行一条 `CREATE ROLE eaagp_app NOLOGIN`。负向语句在 `SET ROLE eaagp_app` 之后执行。策略拒绝记成 `POLICY_REFUSED` 且 `sql_generated=false`。数据库拒绝记成 `DB_DENIED` 且 `sqlstate=42501`。
 
 通过时记录里有：
 
@@ -107,4 +125,4 @@ v72 已经执行之后，恢复流程拒绝下面三类请求，并且不把语�
 - 内容列的 md5 在拒绝之后和向前修之后相同。`schema` 仍是插入时的 `{"k":1}`。
 - 表级权限仍是 `INSERT,SELECT`。列级 `UPDATE` 仍只有 10 个投影列。内容列 `UPDATE` 与表级 `DELETE` 仍是假。
 
-实测数字以同目录的 `evidence.md` 和 `stdout.txt` 为准。2026-12-14 这一次的隔离库是 Docker Desktop 上的 `postgres:16`，镜像 `sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97`，服务器 `PostgreSQL 16.15`。容器 `r202-rec-5336` 不映射宿主端口，结束后已删除。13 次内容列、`DELETE`、冲突更新、混合更新和身份列更新都是 `42501`。新行 `INSERT` 与投影列 `UPDATE` 成功。向前修之后发布读数是 `MAPPED|2|sha256:rec-original|sha256:rec-original|FROZEN|passed`，内容列 md5 仍是 `eb5f732af338861a78c3917f71ac5f87`。放宽请求 3 条都是 `REFUSED`，`widen_sql_sent=0`。
+2026-12-14 重跑的隔离库是 Docker Desktop 上的 `postgres:16`，镜像 `sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97`，服务器 `PostgreSQL 16.15`。容器 `r202-rec-28000` 不映射宿主端口，结束后已删除。13 次数据库拒绝都是 `42501`。普通 `INSERT` 成功。向前修之后发布读数是 `MAPPED|2|sha256:rec-original|sha256:rec-original|FROZEN|passed`，内容列 md5 仍是 `eb5f732af338861a78c3917f71ac5f87`。策略拒绝 7 条，`sql_generated=false`，`widen_sql_sent=0`。生产演练 **NOT RUN**。全量 `npm test` **NOT RUN**。独立 QA 在本修订前未核默认不回滚。数字以 [evidence.md](../../.tasks/in-progress/GAPA-R2-02-RECOVERY/evidence.md) 和 stdout 为准。
