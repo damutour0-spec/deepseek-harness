@@ -1,9 +1,13 @@
 /**
  * 资产模块（M1-1）：CRUD + 版本 + 命名空间校验
  * 命名空间约定见 docs/assets/asset.schema.json
+ *
+ * GAPA-R2-03：`POST /assets` 只写 `asset_definition` / `asset_version`。
+ * 读路径仍只读旧表，投影留给 R2-04。废弃仍只更新已有旧行，不产生新身份。
  */
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { CanonicalAssetExistsError, insertCanonicalAsset } from './canonical-asset-create.js';
 
 const KIND_PREFIX: Record<string, string> = {
   tool: 'tool.',
@@ -59,16 +63,23 @@ export function registerAssets(app: FastifyInstance, pool: Pool) {
     if (!SEMVER.test(b.version ?? '')) {
       return reply.code(400).send({ error: 'bad_version', version: b.version });
     }
-    const { rows } = await pool.query(
-      `INSERT INTO asset (id, kind, name, version, owner, tags, schema, deps, acl_roles, acl_scopes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [
-        b.id, b.kind, b.name, b.version, b.owner,
-        b.tags ?? [], b.schema ?? null, b.deps ?? [],
-        b.acl?.roles ?? [], b.acl?.dataScopes ?? [],
-      ],
-    );
-    return rows[0];
+    try {
+      return await insertCanonicalAsset(pool, {
+        id: b.id,
+        kind: b.kind,
+        name: b.name,
+        version: b.version,
+        owner: typeof b.owner === 'string' ? b.owner : null,
+        tags: b.tags ?? [],
+        schema: b.schema ?? null,
+        deps: b.deps ?? [],
+        aclRoles: b.acl?.roles ?? [],
+        aclScopes: b.acl?.dataScopes ?? [],
+      });
+    } catch (error) {
+      if (error instanceof CanonicalAssetExistsError) return reply.code(error.statusCode).send(error.body);
+      throw error;
+    }
   });
 
   // 废弃（不物理删除，保留审计）
