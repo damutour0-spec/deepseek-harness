@@ -27,6 +27,7 @@ import {
   entryTypeForUsageType,
 } from './delivery/knowledge-context-entry.js';
 import { protectedColumnsForToolSchema } from './tools/tool-lifecycle.js';
+import { recordAssetEvaluationFacts, recordFrozenAssetVersionFacts } from './asset-lifecycle.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>; connect?: () => Promise<{ query: Db['query']; release?: () => void }> };
 type DependencyInput = { versionId: string; relationType?: string; sourcePath?: string; required?: boolean; reviewStatus?: string };
@@ -212,58 +213,71 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
 export async function runAssetEvaluation(pool: Pool, req: any, reply: any) {
   const body = req.body as any;
   if (!exactVersionId(body?.assetVersionId) || !body?.datasetVersion) return fail(reply, 400, 'ASSET_EVALUATION_FIELDS_REQUIRED', 'assetVersionId/datasetVersion are required');
-  const { rows } = await pool.query(`SELECT av.*, ad.kind, ad.tenant_id, ad.status AS asset_status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [body.assetVersionId]);
-  const version = rows[0];
-  if (!version) return fail(reply, 404, 'VERSION_NOT_FOUND', 'asset version not found');
-  if (!isAssetAuthDisabled()) {
-    const asset = (await pool.query('SELECT * FROM asset_definition WHERE id=$1', [version.asset_id])).rows[0];
-    await authorizeSubresource(pool, req, {
-      action: 'ast.evaluation.append',
-      effect: 'write',
-      resourceType: 'asset_evaluation',
-      resourceId: version.id,
-      routeTemplate: '/api/v1/asset-evaluation-runs',
-      pdpResource: `asset-evaluation:${version.id}`,
-      objectTenantId: version.tenant_id,
-      assetId: version.asset_id,
-      assetRow: asset,
-      versionId: version.id,
-      permissionLevel: 'MAINTAIN',
-      notFoundCode: 'VERSION_NOT_FOUND',
-      notFoundMessage: 'asset version not found',
-    });
+  const client = await pool.connect();
+  try {
+    // GAPA-R3-01.TXN：评估行、eval_status、生命周期投影/事件、业务审计与 Outbox 同一事务提交。
+    await client.query('BEGIN');
+    const { rows } = await client.query(`SELECT av.*, ad.kind, ad.tenant_id, ad.status AS asset_status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [body.assetVersionId]);
+    const version = rows[0];
+    if (!version) throw { status: 404, code: 'VERSION_NOT_FOUND', message: 'asset version not found' };
+    if (!isAssetAuthDisabled()) {
+      const asset = (await client.query('SELECT * FROM asset_definition WHERE id=$1', [version.asset_id])).rows[0];
+      // 授权 Decision/拒绝审计保持独立连接，不随业务事务回滚；业务四类事实才进本事务。
+      await authorizeSubresource(pool, req, {
+        action: 'ast.evaluation.append',
+        effect: 'write',
+        resourceType: 'asset_evaluation',
+        resourceId: version.id,
+        routeTemplate: '/api/v1/asset-evaluation-runs',
+        pdpResource: `asset-evaluation:${version.id}`,
+        objectTenantId: version.tenant_id,
+        assetId: version.asset_id,
+        assetRow: asset,
+        versionId: version.id,
+        permissionLevel: 'MAINTAIN',
+        notFoundCode: 'VERSION_NOT_FOUND',
+        notFoundMessage: 'asset version not found',
+      });
+    }
+    const expected = digestContent({ schema: version.schema, deps: version.deps ?? [], acl: version.acl ?? {}, source: version.source ?? {} });
+    const dependencyRows = (await client.query('SELECT * FROM asset_dependencies WHERE source_version_id=$1', [version.id])).rows;
+    const missing: string[] = [];
+    for (const dependency of dependencyRows) {
+      const target = await client.query('SELECT 1 FROM asset_version WHERE id=$1', [dependency.target_version_id]);
+      if (!target.rows[0]) missing.push(dependency.target_version_id);
+    }
+    const studioValidation = version.source?.studioValidationRequired
+      ? (await client.query(`SELECT id FROM studio_validation_runs WHERE draft_id=$1 AND content_digest=$2 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [version.draft_id, version.content_digest])).rows[0]
+      : { id: 'not-required' };
+    const studioFixture = version.kind === 'skill' && version.source?.studioValidationRequired
+      ? (await client.query(`SELECT id FROM studio_test_runs WHERE draft_id=$1 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [version.draft_id])).rows[0]
+      : { id: 'not-required' };
+    const checks = [
+      { key: 'contentDigest', passed: expected === version.content_digest, evidence: expected },
+      { key: 'plaintextSecretScan', passed: secretFindings({ schema: version.schema, deps: version.deps, acl: version.acl, source: version.source }).length === 0 },
+      { key: 'dependencyClosure', passed: missing.length === 0, missing },
+      { key: 'schemaContent', passed: version.kind !== 'schema' || Boolean(version.schema && typeof version.schema === 'object') },
+      { key: 'studioSpecializedValidation', passed: Boolean(studioValidation), evidence: studioValidation?.id ?? 'missing' },
+      { key: 'studioFixedRegression', passed: Boolean(studioFixture), evidence: studioFixture?.id ?? 'missing' },
+      { key: 'sourceDeclared', passed: Boolean(version.source && Object.keys(version.source).length > 0), warning: true },
+    ];
+    const passed = checks.every((check) => check.passed || check.warning);
+    const id = body.id ?? `aer.${Date.now()}`;
+    const evaluation = await client.query(
+      `INSERT INTO asset_evaluation_runs (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, checks, created_by, finished_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) RETURNING *`,
+      [id, version.tenant_id, version.id, version.content_digest, body.datasetVersion, body.gateVersion ?? 'asset-technical-gate-v1', passed ? 'passed' : 'failed', JSON.stringify(checks), actor(req, body)],
+    );
+    await client.query('UPDATE asset_version SET eval_status=$2 WHERE id=$1', [version.id, passed ? 'passed' : 'failed']);
+    await recordAssetEvaluationFacts(client, req, evaluation.rows[0]);
+    await client.query('COMMIT');
+    return evaluation.rows[0];
+  } catch (error: any) {
+    await client.query('ROLLBACK').catch(() => {});
+    return fail(reply, error?.status ?? 500, error?.code ?? 'INTERNAL', error?.message ?? 'error', error?.decisionId);
+  } finally {
+    client.release();
   }
-  const expected = digestContent({ schema: version.schema, deps: version.deps ?? [], acl: version.acl ?? {}, source: version.source ?? {} });
-  const dependencyRows = (await pool.query('SELECT * FROM asset_dependencies WHERE source_version_id=$1', [version.id])).rows;
-  const missing: string[] = [];
-  for (const dependency of dependencyRows) {
-    const target = await pool.query('SELECT 1 FROM asset_version WHERE id=$1', [dependency.target_version_id]);
-    if (!target.rows[0]) missing.push(dependency.target_version_id);
-  }
-  const studioValidation = version.source?.studioValidationRequired
-    ? (await pool.query(`SELECT id FROM studio_validation_runs WHERE draft_id=$1 AND content_digest=$2 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [version.draft_id, version.content_digest])).rows[0]
-    : { id: 'not-required' };
-  const studioFixture = version.kind === 'skill' && version.source?.studioValidationRequired
-    ? (await pool.query(`SELECT id FROM studio_test_runs WHERE draft_id=$1 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [version.draft_id])).rows[0]
-    : { id: 'not-required' };
-  const checks = [
-    { key: 'contentDigest', passed: expected === version.content_digest, evidence: expected },
-    { key: 'plaintextSecretScan', passed: secretFindings({ schema: version.schema, deps: version.deps, acl: version.acl, source: version.source }).length === 0 },
-    { key: 'dependencyClosure', passed: missing.length === 0, missing },
-    { key: 'schemaContent', passed: version.kind !== 'schema' || Boolean(version.schema && typeof version.schema === 'object') },
-    { key: 'studioSpecializedValidation', passed: Boolean(studioValidation), evidence: studioValidation?.id ?? 'missing' },
-    { key: 'studioFixedRegression', passed: Boolean(studioFixture), evidence: studioFixture?.id ?? 'missing' },
-    { key: 'sourceDeclared', passed: Boolean(version.source && Object.keys(version.source).length > 0), warning: true },
-  ];
-  const passed = checks.every((check) => check.passed || check.warning);
-  const id = body.id ?? `aer.${Date.now()}`;
-  const evaluation = await pool.query(
-    `INSERT INTO asset_evaluation_runs (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, checks, created_by, finished_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) RETURNING *`,
-    [id, version.tenant_id, version.id, version.content_digest, body.datasetVersion, body.gateVersion ?? 'asset-technical-gate-v1', passed ? 'passed' : 'failed', JSON.stringify(checks), actor(req, body)],
-  );
-  await pool.query('UPDATE asset_version SET eval_status=$2 WHERE id=$1', [version.id, passed ? 'passed' : 'failed']);
-  return evaluation.rows[0];
 }
 
 // ==================== E3-7 #2：结构化资产闭包 ====================
@@ -1115,6 +1129,8 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
       if (req.body?.revision !== draft.revision) throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'freeze requires the latest draft revision' };
       await assertRelatedVersionsInTenant(client, asset.tenant_id, relatedVersionIdsFrom(draft.content?.deps));
       const version = await freezeAssetVersion(client, { assetId: req.params.id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id });
+      // GAPA-R3-01.TXN：冻结投影 + 生命周期事件 + 业务审计 + Outbox 与版本行同一事务提交。
+      await recordFrozenAssetVersionFacts(client, req, version.id);
       await client.query('COMMIT');
       return version;
     } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; } finally { client.release(); }
