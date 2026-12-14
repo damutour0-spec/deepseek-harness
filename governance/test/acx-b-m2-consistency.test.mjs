@@ -8,11 +8,12 @@
 //   M2-1 正向一致：一次带 SEC 审批消费的发布，四类事实同一事务（用 PostgreSQL xmin 校验），
 //        并以 approvalId / assetVersionId / contentDigest / requestId 交叉一致。
 //   M2-2 全缺席：发布门禁未放行（无 approvalId / 跨租户审批不可见）时，发布的四类业务事实
-//        全部不存在，不得部分写入。授权路径自身的 permit 审计不是这四类业务事实。
+//        全部不存在，不得部分写入。事务外的 permit/DENY 审计不是这四类业务事实，显式计数并排除。
 //   M2-3 回滚原子性：Outbox 注入失败时事务整笔回滚——投影/事件/业务审计/审批消费都不留。
 //   M2-4 审计不可改写：应用层无 UPDATE/DELETE asset_audit_event；写入前后既有审计行的
 //        event_hash / sequence / prev_event_hash 不变，链式哈希与序号只追加。
 //   M2-5 引用完整：approval 消费引用、生命周期事件 approval_id、outbox 引用都能解析，不悬空。
+//        发布路径不写 asset_version.approval_id；该列只在 APPROVED 路径写入，另有正向子例。
 //
 // 显式 NOT RUN（依赖 R3-01.INTERRUPT，不在本单）：
 //   M2-6 提交前中断（进程中断后无 Release 半成品）、M2-7 同幂等键中断重试不产生第二份事实。
@@ -57,6 +58,7 @@ const approverB = user('u.approver.b', 'mkt-grant-approver');
 let epg;
 let pool;
 let app;
+let m21;
 const evidence = {
   kind: 'acx-b-m2-consistency-lab',
   pgVersion: null,
@@ -181,6 +183,12 @@ const publish = (assetId, body, requestId, auth = ownerA) => inject(
   { body, requestId, headers: { 'x-test-auth': JSON.stringify(auth) } },
 );
 
+const transition = (versionId, body, requestId, auth = ownerA) => inject(
+  'POST',
+  `/api/v1/asset-versions/${encode(versionId)}/lifecycle`,
+  { body, requestId, headers: { 'x-test-auth': JSON.stringify(auth) } },
+);
+
 async function txidOf(sql, params) {
   const row = (await pool.query(sql, params)).rows[0];
   return row?.xmin == null ? null : String(row.xmin);
@@ -221,10 +229,32 @@ async function readPublishFacts({ versionId, requestId, approvalId }) {
       [approvalId],
     )).rows
     : [];
-  return { version, events, audits, approval, assetOutbox, approvalOutbox };
+  // 拒绝/授权审计在业务事务之外，不是四类发布业务事实；显式采集，避免“全缺席”口径含糊。
+  const denyAudits = (await pool.query(
+    `SELECT event_id, action, outcome, safe_reason_code, request_id, resource_id, xmin::text AS txid
+       FROM asset_audit_event
+      WHERE resource_id=$1 AND outcome='DENY'
+        AND ($2::text IS NULL OR request_id=$2)
+      ORDER BY occurred_at, event_id`,
+    [versionId, requestId ?? null],
+  )).rows;
+  const authzDenies = approvalId
+    ? (await pool.query(
+      `SELECT id, user_id, resource, action, allowed, data_scope, xmin::text AS txid
+         FROM authz_log
+        WHERE resource=$1 AND action='sec.approval.consume' AND allowed=false
+        ORDER BY id DESC`,
+      [`approval:${approvalId}`],
+    )).rows
+    : [];
+  return { version, events, audits, approval, assetOutbox, approvalOutbox, denyAudits, authzDenies };
 }
 
-function assertFourFactsAbsent(facts) {
+/**
+ * M2-2/M2-3 的「四类发布业务事实」缺席断言：投影、生命周期事件、业务成功审计、审批消费引用。
+ * 授权 permit 审计与事务外 DENY 审计不是这四类业务事实，由调用方显式计数并写明排除原因。
+ */
+function assertPublishBusinessFactsAbsent(facts) {
   assert.equal(facts.version?.lifecycle_state === 'PUBLISHED', false, 'projection must not become PUBLISHED');
   assert.equal(facts.events.length, 0, 'no ASSET_VERSION_PUBLISHED lifecycle event may survive');
   assert.equal(facts.audits.length, 0, 'no ASSET_VERSION_PUBLISHED business audit may survive');
@@ -387,6 +417,7 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
     const distinct = new Set(Object.values(txids));
     assert.equal(distinct.size, 1, `all four facts must share one tx id: ${JSON.stringify(txids)}`);
 
+    m21 = { versionId, approvalId: created.approvalId, digest, requestId };
     evidence.cases['M2-1'] = {
       result: 'PASS',
       assetVersionId: versionId,
@@ -402,17 +433,25 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
   });
 
   test('M2-2 全缺席：发布门禁未放行时四类业务事实全部不存在，不得部分写入', async () => {
-    // 2a：要求审批的类型没有提供 approvalId。
+    // 2a：要求审批的类型没有提供 approvalId。路由在审批消费之前返回，不写任何发布业务事实。
     const noApproval = await insertEvaluatedAsset('m22-noapproval');
-    const r1 = await publish(noApproval.assetId, {}, `acx-b-m2:m22:no-approval:${randomUUID()}`);
+    const req1 = `acx-b-m2:m22:no-approval:${randomUUID()}`;
+    const r1 = await publish(noApproval.assetId, {}, req1);
     assert.equal(r1.statusCode, 409, r1.body);
     assert.equal(r1.json().error.code, 'ASSET_APPROVAL_REQUIRED');
-    const f1 = await readPublishFacts({ versionId: noApproval.versionId, requestId: null, approvalId: null });
-    assertFourFactsAbsent(f1);
+    const f1 = await readPublishFacts({ versionId: noApproval.versionId, requestId: req1, approvalId: null });
+    assertPublishBusinessFactsAbsent(f1);
     assert.equal(f1.version.lifecycle_state, 'EVALUATED');
+    assert.equal(f1.denyAudits.length, 0, 'no-approval rejection happens before approval consumption, so no DENY audit');
+    const permit1 = (await pool.query(
+      "SELECT count(*)::int AS n FROM asset_audit_event WHERE resource_id=$1 AND safe_reason_code='ASSET_SUBRESOURCE_PERMIT' AND request_id=$2",
+      [noApproval.versionId, req1],
+    )).rows[0].n;
+    assert.ok(permit1 >= 1, 'authorization permit audit is written outside the business transaction');
 
     // 2b：审批真实存在但属于另一个租户，消费前失败关闭（对 tenant-a 不可见）。
     const invisible = await insertEvaluatedAsset('m22-invisible');
+    const req2 = `acx-b-m2:m22:invisible:${randomUUID()}`;
     const foreign = await makeApproved(
       { action: 'ast.version.publish', resource: invisible.versionId, assetVersionId: invisible.versionId, contentDigest: invisible.digest },
       {
@@ -421,24 +460,35 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
         approvers: [user('u.approver.c', 'mkt-grant-approver', 'tenant-b'), user('u.approver.d', 'mkt-grant-approver', 'tenant-b')],
       },
     );
-    const r2 = await publish(invisible.assetId, { approvalId: foreign.approvalId }, `acx-b-m2:m22:invisible:${randomUUID()}`);
+    const r2 = await publish(invisible.assetId, { approvalId: foreign.approvalId }, req2);
     assert.equal(r2.statusCode, 404, r2.body);
     assert.equal(r2.json().error.code, 'APPROVAL_NOT_FOUND');
-    const f2 = await readPublishFacts({ versionId: invisible.versionId, requestId: null, approvalId: foreign.approvalId });
-    assertFourFactsAbsent(f2);
+    const f2 = await readPublishFacts({ versionId: invisible.versionId, requestId: req2, approvalId: foreign.approvalId });
+    assertPublishBusinessFactsAbsent(f2);
     assert.equal(f2.version.lifecycle_state, 'EVALUATED');
 
-    // 说明：授权路径自身的 ASSET_SUBRESOURCE_PERMIT 审计不是这四类业务事实，故不计入。
-    const permit = (await pool.query(
-      "SELECT count(*)::int AS n FROM asset_audit_event WHERE resource_id=$1 AND safe_reason_code='ASSET_SUBRESOURCE_PERMIT'",
-      [noApproval.versionId],
-    )).rows[0].n;
+    // 2b 的拒绝发生在审批消费内：事务外的 DENY 审计确实存在。它不是四类发布业务事实，
+    // 这里显式计数并写明排除原因，避免把“全缺席”口径写成没有拒绝审计。
+    assert.ok(f2.denyAudits.length >= 1, `cross-tenant denial must leave an out-of-tx DENY audit: ${JSON.stringify(f2.denyAudits)}`);
+    assert.ok(f2.denyAudits.some((row) => row.safe_reason_code === 'APPROVAL_NOT_FOUND' && row.outcome === 'DENY'));
+    assert.ok(f2.authzDenies.length >= 1, 'approval consume denial must be in authz_log');
+    assert.ok(f2.authzDenies.some((row) => JSON.parse(row.data_scope).requestId === req2), 'authz_log denial must share the request id');
+
     evidence.cases['M2-2'] = {
       result: 'PASS',
-      noApproval: { status: r1.statusCode, code: r1.json().error.code, versionId: noApproval.versionId, lifecycle_state: f1.version.lifecycle_state, fourFactsAbsent: true },
-      invisibleApproval: { status: r2.statusCode, code: r2.json().error.code, versionId: invisible.versionId, lifecycle_state: f2.version.lifecycle_state, fourFactsAbsent: true },
-      authorizationPermitAuditRows: permit,
-      note: 'ASSET_SUBRESOURCE_PERMIT 是授权审计，不属于投影/生命周期/业务审计/审批消费这四类业务事实。',
+      fourPublishBusinessFacts: ['projection', 'lifecycle_event', 'business_success_audit', 'approval_consumption_reference'],
+      noApproval: {
+        status: r1.statusCode, code: r1.json().error.code, versionId: noApproval.versionId, requestId: req1,
+        lifecycle_state: f1.version.lifecycle_state, fourPublishBusinessFactsAbsent: true,
+        authorizationPermitAuditRows: permit1, denialAuditRows: f1.denyAudits.length,
+      },
+      invisibleApproval: {
+        status: r2.statusCode, code: r2.json().error.code, versionId: invisible.versionId, requestId: req2,
+        lifecycle_state: f2.version.lifecycle_state, fourPublishBusinessFactsAbsent: true,
+        denialAuditRows: f2.denyAudits.map((row) => ({ action: row.action, outcome: row.outcome, safe_reason_code: row.safe_reason_code, request_id: row.request_id, txid: row.txid })),
+        authzDenyRows: f2.authzDenies.length,
+      },
+      note: 'ASSET_SUBRESOURCE_PERMIT 与 DENY 审计是授权/拒绝事实，在业务事务之外写入，不属于四类发布业务事实；2a 无 DENY（审批消费前返回），2b 有事务外 DENY（APPROVAL_NOT_FOUND），均不掩盖四类业务事实缺席。',
     };
   });
 
@@ -474,7 +524,7 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
     assert.ok(res.statusCode >= 500, `publish must fail on injected outbox failure: ${JSON.stringify(res.body)}`);
 
     const facts = await readPublishFacts({ versionId: target.versionId, requestId, approvalId: created.approvalId });
-    assertFourFactsAbsent(facts);
+    assertPublishBusinessFactsAbsent(facts);
     assert.equal(facts.version.lifecycle_state, 'EVALUATED', 'projection must roll back to EVALUATED');
     assert.equal(facts.version.content_digest, target.digest);
     const noOrphan = {
@@ -593,6 +643,21 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
   });
 
   test('M2-5 引用完整：审批消费引用与生命周期/outbox 引用不悬空', async () => {
+    // 发布路径不写 asset_version.approval_id（发布事实的审批引用在 asset_lifecycle_event.approval_id）。
+    // 先断言这一点，再用实际写入的列/表做悬空检查，避免对该列做恒为 0 的空转检查。
+    const publishedVersion = (await pool.query(
+      'SELECT id, lifecycle_state, approval_id FROM asset_version WHERE id=$1', [m21.versionId],
+    )).rows[0];
+    assert.equal(publishedVersion.lifecycle_state, 'PUBLISHED');
+    assert.equal(publishedVersion.approval_id, null, 'publish path does not write asset_version.approval_id; the publish reference is asset_lifecycle_event.approval_id');
+    const m21Event = (await pool.query(
+      "SELECT event_id, approval_id FROM asset_lifecycle_event WHERE asset_version_id=$1 AND to_state='PUBLISHED' ORDER BY occurred_at DESC LIMIT 1",
+      [m21.versionId],
+    )).rows[0];
+    assert.ok(m21Event?.approval_id, 'the PUBLISHED lifecycle event must carry the approval reference');
+    assert.equal(m21Event.approval_id, m21.approvalId);
+
+    // 实际会被写入的引用：事件 -> 审批、审批 -> 版本、outbox -> 审批/版本。
     const dangling = {
       eventApproval: (await pool.query(
         `SELECT count(*)::int AS n FROM asset_lifecycle_event e
@@ -607,10 +672,6 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
         `SELECT count(*)::int AS n FROM approvals
           WHERE status='CONSUMED' AND (consumed_asset_version_id IS NULL OR consumed_at IS NULL OR consumed_digest IS NULL)`,
       )).rows[0].n,
-      versionApproval: (await pool.query(
-        `SELECT count(*)::int AS n FROM asset_version av
-          WHERE av.approval_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.id=av.approval_id)`,
-      )).rows[0].n,
       approvalOutbox: (await pool.query(
         `SELECT count(*)::int AS n FROM outbox_events o
           WHERE o.aggregate_type='approval' AND o.event_type='approval.consumed.v1'
@@ -624,8 +685,13 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
     for (const [name, count] of Object.entries(dangling)) {
       assert.equal(count, 0, `dangling reference detected: ${name}=${count}`);
     }
+    // 避免检查空转：至少有一条事件带 approval_id（发布路径确实写了引用）。
+    const eventRefs = (await pool.query(
+      "SELECT count(*)::int AS n FROM asset_lifecycle_event WHERE approval_id IS NOT NULL",
+    )).rows[0].n;
+    assert.ok(eventRefs >= 1, 'the dangling check must not be vacuous: at least one event carries approval_id');
 
-    // 具体的一次发布：事件 -> 审批、审批 -> 版本、digest/action 全部能互相解析。
+    // 具体一次发布：事件 -> 审批、审批 -> 版本、digest/action 全部能互相解析。
     const event = (await pool.query(
       `SELECT e.event_id, e.approval_id, e.content_digest, e.asset_version_id,
               a.id AS resolved_approval_id, a.status AS approval_status, a.consumed_asset_version_id, a.consumed_digest,
@@ -641,9 +707,56 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
     assert.equal(event.consumed_digest, event.content_digest);
     assert.equal(event.consumed_action, 'ast.version.publish');
 
+    // APPROVED 路径才写 asset_version.approval_id：新增正向子例，证明该列在适用处写入且可解析。
+    const approved = await insertEvaluatedAsset('m25-approved');
+    const approvedBinding = await makeApproved({
+      action: 'ast.version.approve', resource: approved.versionId, assetVersionId: approved.versionId, contentDigest: approved.digest,
+    });
+    const approvedReq = `acx-b-m2:m25:approved:${randomUUID()}`;
+    const res = await transition(approved.versionId, {
+      to: 'APPROVED', approvalId: approvedBinding.approvalId, reason: 'acx-b-m2 M2-5 approved reference',
+    }, approvedReq);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().state, 'APPROVED');
+    assert.equal(res.json().approvalId, approvedBinding.approvalId);
+    const approvedRow = (await pool.query(
+      `SELECT av.approval_id, a.id AS resolved_approval_id, a.status
+         FROM asset_version av LEFT JOIN approvals a ON a.id=av.approval_id
+        WHERE av.id=$1`, [approved.versionId],
+    )).rows[0];
+    assert.equal(approvedRow.approval_id, approvedBinding.approvalId);
+    assert.equal(approvedRow.resolved_approval_id, approvedBinding.approvalId, 'asset_version.approval_id must resolve to an approvals row');
+    assert.equal(approvedRow.status, 'CONSUMED');
+    const approvedDangling = (await pool.query(
+      `SELECT count(*)::int AS n FROM asset_version av
+        WHERE av.approval_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.id=av.approval_id)`,
+    )).rows[0].n;
+    const approvedBound = (await pool.query(
+      "SELECT count(*)::int AS n FROM asset_version WHERE approval_id IS NOT NULL",
+    )).rows[0].n;
+    assert.ok(approvedBound >= 1, 'APPROVED path must write asset_version.approval_id');
+    assert.equal(approvedDangling, 0);
+
     evidence.cases['M2-5'] = {
       result: 'PASS',
+      publishReference: {
+        versionId: m21.versionId,
+        assetVersionApprovalId: publishedVersion.approval_id,
+        lifecycleEventApprovalId: m21Event.approval_id,
+        note: 'publish 路径不写 asset_version.approval_id；发布事实的审批引用以 asset_lifecycle_event.approval_id 为准。',
+      },
       danglingCounts: dangling,
+      lifecycleEventsWithApprovalId: eventRefs,
+      approvedPath: {
+        versionId: approved.versionId,
+        approvalId: approvedBinding.approvalId,
+        requestId: approvedReq,
+        assetVersionApprovalId: approvedRow.approval_id,
+        resolvedApprovalId: approvedRow.resolved_approval_id,
+        approvalStatus: approvedRow.status,
+        rowsWithApprovalId: approvedBound,
+        danglingRows: approvedDangling,
+      },
       resolvedEvent: {
         event_id: event.event_id,
         approval_id: event.approval_id,

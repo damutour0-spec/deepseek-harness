@@ -5,27 +5,27 @@
     "M2-1": {
       "result": "PASS",
       "assetVersionId": "asset.acxbm2.m21@1.0.0",
-      "approvalId": "apr.mxn37ohs.031422586e5c446a",
-      "requestId": "acx-b-m2:m21:9ea09f1b-28d0-4516-8ff6-dd2c93a6ad38",
+      "approvalId": "apr.mxn3veug.a4e2aa8d9aa048e1",
+      "requestId": "acx-b-m2:m21:2c26f2e8-539b-4462-a4a7-acff6bec0c1c",
       "txid": "1640",
       "projection": {
         "lifecycle_state": "PUBLISHED",
         "content_digest": "sha256:9d0b40ebc6596f9d80f55f0e6a227a178fa299988d19287f7f0dfd1281daab89"
       },
       "lifecycle_event": {
-        "event_id": "ale.54158691-5c8c-4aaf-bdfd-88c7c8b7926f",
+        "event_id": "ale.a87fab73-4563-4424-82e1-057b6ae54c68",
         "event_type": "ASSET_VERSION_PUBLISHED",
-        "approval_id": "apr.mxn37ohs.031422586e5c446a",
+        "approval_id": "apr.mxn3veug.a4e2aa8d9aa048e1",
         "content_digest": "sha256:9d0b40ebc6596f9d80f55f0e6a227a178fa299988d19287f7f0dfd1281daab89"
       },
       "business_audit": {
-        "event_id": "event_6f1c675b-8afb-4c76-abc3-adbad8beb6d5",
+        "event_id": "event_eabf4ff4-2037-41fe-94f4-dfd60d352b06",
         "action": "ast.version.publish",
         "outcome": "SUCCEEDED",
         "safe_reason_code": "ASSET_VERSION_PUBLISHED",
-        "request_id": "acx-b-m2:m21:9ea09f1b-28d0-4516-8ff6-dd2c93a6ad38",
+        "request_id": "acx-b-m2:m21:2c26f2e8-539b-4462-a4a7-acff6bec0c1c",
         "sequence": 2,
-        "event_hash": "sha256:bc632b2cc0c234a2f1d7ce6fc9ba02f52eafff91b3ad2b6c9180c40822b7ef48"
+        "event_hash": "sha256:a528fc94e36eff2a03f89234f903ae634f485240ca9118a58cdef996462b3e9c"
       },
       "approval_consumption": {
         "status": "CONSUMED",
@@ -45,28 +45,47 @@
     },
     "M2-2": {
       "result": "PASS",
+      "fourPublishBusinessFacts": [
+        "projection",
+        "lifecycle_event",
+        "business_success_audit",
+        "approval_consumption_reference"
+      ],
       "noApproval": {
         "status": 409,
         "code": "ASSET_APPROVAL_REQUIRED",
         "versionId": "asset.acxbm2.m22-noapproval@1.0.0",
+        "requestId": "acx-b-m2:m22:no-approval:487307e4-34ce-40af-97dd-aedc6f6abc45",
         "lifecycle_state": "EVALUATED",
-        "fourFactsAbsent": true
+        "fourPublishBusinessFactsAbsent": true,
+        "authorizationPermitAuditRows": 1,
+        "denialAuditRows": 0
       },
       "invisibleApproval": {
         "status": 404,
         "code": "APPROVAL_NOT_FOUND",
         "versionId": "asset.acxbm2.m22-invisible@1.0.0",
+        "requestId": "acx-b-m2:m22:invisible:fd7de144-e000-497f-b330-1bf6957c0b05",
         "lifecycle_state": "EVALUATED",
-        "fourFactsAbsent": true
+        "fourPublishBusinessFactsAbsent": true,
+        "denialAuditRows": [
+          {
+            "action": "ast.version.publish",
+            "outcome": "DENY",
+            "safe_reason_code": "APPROVAL_NOT_FOUND",
+            "request_id": "acx-b-m2:m22:invisible:fd7de144-e000-497f-b330-1bf6957c0b05",
+            "txid": "1660"
+          }
+        ],
+        "authzDenyRows": 1
       },
-      "authorizationPermitAuditRows": 1,
-      "note": "ASSET_SUBRESOURCE_PERMIT 是授权审计，不属于投影/生命周期/业务审计/审批消费这四类业务事实。"
+      "note": "ASSET_SUBRESOURCE_PERMIT 与 DENY 审计是授权/拒绝事实，在业务事务之外写入，不属于四类发布业务事实；2a 无 DENY（审批消费前返回），2b 有事务外 DENY（APPROVAL_NOT_FOUND），均不掩盖四类业务事实缺席。"
     },
     "M2-3": {
       "result": "PASS",
       "assetVersionId": "asset.acxbm2.m23@1.0.0",
-      "approvalId": "apr.mxn37or9.bd2519741baa4815",
-      "requestId": "acx-b-m2:m23:f861342e-fc9d-47b8-925f-887304e79d2b",
+      "approvalId": "apr.mxn3vf2d.bad6dc88eec04271",
+      "requestId": "acx-b-m2:m23:7e07bba0-c24b-47b1-b3e6-4ee7fa27f8c9",
       "injectedFailure": "BEFORE INSERT outbox_events for aggregate_id=asset version",
       "response": {
         "status": 500,
@@ -98,92 +117,108 @@
       "duplicateError": "23505: duplicate key value violates unique constraint \"asset_audit_event_chain_sequence_key\"",
       "beforeHashSample": [
         {
-          "event_id": "event_4548ea9b-a661-416b-91e8-23646bc35b17",
+          "event_id": "event_86857ec8-e2b4-4908-960b-bcc6cb0d1615",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 1,
-          "event_hash": "sha256:f8fd878fbfd1ad21f7b7edca00820f80306621dc74537f9bee7934f229f96fcb",
+          "event_hash": "sha256:4a7ee3ecd182a5e27399f403c7921aee829b02a83d3a4613cd0d854562167bb4",
           "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
         },
         {
-          "event_id": "event_6f1c675b-8afb-4c76-abc3-adbad8beb6d5",
+          "event_id": "event_eabf4ff4-2037-41fe-94f4-dfd60d352b06",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 2,
-          "event_hash": "sha256:bc632b2cc0c234a2f1d7ce6fc9ba02f52eafff91b3ad2b6c9180c40822b7ef48",
-          "payload_hash": "sha256:8bc9d7582b009bd8fe1fe0db2f8cc031abd3536bae785f7b98e6d49134f532a3"
+          "event_hash": "sha256:a528fc94e36eff2a03f89234f903ae634f485240ca9118a58cdef996462b3e9c",
+          "payload_hash": "sha256:6ed3a85df810e338b9cfff370f176c44f75cf5c4e388a3899af292f05e8ad12c"
         },
         {
-          "event_id": "event_e943cafd-4638-4546-b869-2f5bb7d235f0",
+          "event_id": "event_df7a5384-2c4e-4b51-b3da-fcf83799bfc5",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 3,
-          "event_hash": "sha256:685690df0e815c7ea11646c02a32af78dd715c7c0396a5377d561e1d9527dbdf",
+          "event_hash": "sha256:70b54d097d7c6d2ad4083da8d675a0b330b263457458e6251d1be41ec6d997a1",
           "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
         },
         {
-          "event_id": "event_c9676885-470d-40ab-b9fe-a70b25f550e3",
+          "event_id": "event_51e1cabd-be69-4ada-b043-ccf852ecb16a",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 4,
-          "event_hash": "sha256:141108bffba2ec6a963b48e80502e93cdf63706021e2636522bbccf529bf3f10",
+          "event_hash": "sha256:42a26686f145e1ee3ed648c8a0275201d703769123f30ffaa5c3eaaa6fc0c1bb",
           "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
         },
         {
-          "event_id": "event_24fe8aac-908d-468f-91c0-b1f31e6aaadf",
+          "event_id": "event_ad3ed696-a70e-43d9-9c15-de267cbc6977",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 5,
-          "event_hash": "sha256:2bbe473273e936851adaf3388f27b5fe76e9604470846f96e439280430af56d3",
+          "event_hash": "sha256:562242901abf24baa6fa0491313ceffed6865049215cfa65e87484b30bba7f37",
           "payload_hash": "sha256:cf542a911cd0c14728019a7fc542f30a7380916eae76ed57f6ecfaf9e287c1ea"
         }
       ],
       "afterHashSample": [
         {
-          "event_id": "event_4548ea9b-a661-416b-91e8-23646bc35b17",
+          "event_id": "event_86857ec8-e2b4-4908-960b-bcc6cb0d1615",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 1,
-          "event_hash": "sha256:f8fd878fbfd1ad21f7b7edca00820f80306621dc74537f9bee7934f229f96fcb",
+          "event_hash": "sha256:4a7ee3ecd182a5e27399f403c7921aee829b02a83d3a4613cd0d854562167bb4",
           "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
         },
         {
-          "event_id": "event_6f1c675b-8afb-4c76-abc3-adbad8beb6d5",
+          "event_id": "event_eabf4ff4-2037-41fe-94f4-dfd60d352b06",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 2,
-          "event_hash": "sha256:bc632b2cc0c234a2f1d7ce6fc9ba02f52eafff91b3ad2b6c9180c40822b7ef48",
-          "payload_hash": "sha256:8bc9d7582b009bd8fe1fe0db2f8cc031abd3536bae785f7b98e6d49134f532a3"
+          "event_hash": "sha256:a528fc94e36eff2a03f89234f903ae634f485240ca9118a58cdef996462b3e9c",
+          "payload_hash": "sha256:6ed3a85df810e338b9cfff370f176c44f75cf5c4e388a3899af292f05e8ad12c"
         },
         {
-          "event_id": "event_e943cafd-4638-4546-b869-2f5bb7d235f0",
+          "event_id": "event_df7a5384-2c4e-4b51-b3da-fcf83799bfc5",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 3,
-          "event_hash": "sha256:685690df0e815c7ea11646c02a32af78dd715c7c0396a5377d561e1d9527dbdf",
+          "event_hash": "sha256:70b54d097d7c6d2ad4083da8d675a0b330b263457458e6251d1be41ec6d997a1",
           "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
         },
         {
-          "event_id": "event_c9676885-470d-40ab-b9fe-a70b25f550e3",
+          "event_id": "event_51e1cabd-be69-4ada-b043-ccf852ecb16a",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 4,
-          "event_hash": "sha256:141108bffba2ec6a963b48e80502e93cdf63706021e2636522bbccf529bf3f10",
+          "event_hash": "sha256:42a26686f145e1ee3ed648c8a0275201d703769123f30ffaa5c3eaaa6fc0c1bb",
           "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
         },
         {
-          "event_id": "event_24fe8aac-908d-468f-91c0-b1f31e6aaadf",
+          "event_id": "event_ad3ed696-a70e-43d9-9c15-de267cbc6977",
           "chain_id": "tenant-a:2026-12-14:a",
           "sequence": 5,
-          "event_hash": "sha256:2bbe473273e936851adaf3388f27b5fe76e9604470846f96e439280430af56d3",
+          "event_hash": "sha256:562242901abf24baa6fa0491313ceffed6865049215cfa65e87484b30bba7f37",
           "payload_hash": "sha256:cf542a911cd0c14728019a7fc542f30a7380916eae76ed57f6ecfaf9e287c1ea"
         }
       ]
     },
     "M2-5": {
       "result": "PASS",
+      "publishReference": {
+        "versionId": "asset.acxbm2.m21@1.0.0",
+        "assetVersionApprovalId": null,
+        "lifecycleEventApprovalId": "apr.mxn3veug.a4e2aa8d9aa048e1",
+        "note": "publish 路径不写 asset_version.approval_id；发布事实的审批引用以 asset_lifecycle_event.approval_id 为准。"
+      },
       "danglingCounts": {
         "eventApproval": 0,
         "approvalVersion": 0,
         "consumedIncomplete": 0,
-        "versionApproval": 0,
         "approvalOutbox": 0,
         "assetEventOutbox": 0
       },
+      "lifecycleEventsWithApprovalId": 2,
+      "approvedPath": {
+        "versionId": "asset.acxbm2.m25-approved@1.0.0",
+        "approvalId": "apr.mxn3vf7j.d92ec2922eba4a9e",
+        "requestId": "acx-b-m2:m25:approved:344ba7d4-b068-4594-b2fa-f01adb545eba",
+        "assetVersionApprovalId": "apr.mxn3vf7j.d92ec2922eba4a9e",
+        "resolvedApprovalId": "apr.mxn3vf7j.d92ec2922eba4a9e",
+        "approvalStatus": "CONSUMED",
+        "rowsWithApprovalId": 1,
+        "danglingRows": 0
+      },
       "resolvedEvent": {
-        "event_id": "ale.99823789-d9cd-4a72-a7fa-0e7c6dddf7e4",
-        "approval_id": "apr.mxn37ovi.c03285a4b2fe4d71",
+        "event_id": "ale.7dac91b1-9369-4be1-9ef0-96313972f54b",
+        "approval_id": "apr.mxn3vf6c.ce9cb07f08a64309",
         "status": "CONSUMED",
         "asset_version_id": "asset.acxbm2.m24@1.0.0",
         "content_digest": "sha256:6de500bdd35ddca66436d53d67e30ffd671d5e1b5714a95f0926f5e3b727ba6c",
