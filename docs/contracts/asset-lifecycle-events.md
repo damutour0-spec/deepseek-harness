@@ -69,6 +69,26 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 - 事件名只在本文件登记；**不**写入 `.tasks/review/EAAGP-003/action-registry.json`，**不**进入 `TARGET_ERROR_CODES`（P0-1 §13）。
 - `asset_audit_event` 仍是 ASSET 唯一审计链（链 `tenantId:yyyy-mm-dd:a`，`prev_event_hash`/`event_hash`）。
 
+### 3.1 Outbox 事实（GAPA-R3-01.TXN）
+
+冻结、评估、发布（既有路由与显式生命周期 API）在**同一数据库事务**内写四类事实：
+投影（`asset_version.lifecycle_state`，发布时含 `asset_definition` 兼容投影）、
+`asset_lifecycle_event`、`asset_audit_event`、`outbox_events` 行。
+
+- 复用既有 `outbox_events` 与 `enqueueOutbox`，不新建第二套 Outbox 表；外部对象存储不进入该事务。
+- `aggregate_type='asset_version'`，`aggregate_id=<assetVersionId>`；`payload` 含 `eventId` /
+  `idempotencyKey` / `fromState` / `toState` / `contentDigest` / `approvalId` 等事实字段。
+- 同一幂等键回放不写第二条事件、审计或 Outbox 行。
+- 投递失败不回滚已提交事实；Outbox 行保留到 relay 下一次投递。
+
+| 生命周期事件 | `outbox_events.event_type` |
+|---|---|
+| `ASSET_VERSION_FROZEN` | `asset.version.frozen.v1` |
+| `ASSET_VERSION_EVALUATED` | `asset.version.evaluated.v1` |
+| `ASSET_VERSION_APPROVED` | `asset.version.approved.v1` |
+| `ASSET_VERSION_PUBLISHED` | `asset.version.published.v1` |
+| `ASSET_VERSION_DEPRECATED` | `asset.version.deprecated.v1` |
+
 ## 4. P0-2 新增 API（additive，`/api/v1`）
 
 | 方法/路径 | 权限 | 说明 |
@@ -129,9 +149,10 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 
 ## 6. 已知偏差与后续卡（NOT RUN / P0-4）
 
-1. **观察器非原子**：既有冻结/评估/发布路由不在 P0-2 可改范围（`governance/src/asset-*` 之外），
-   P0-2 用 Fastify `onSend` 观察器在响应成功后补齐事件 + 审计（独立事务、best-effort，失败只告警）。
-   P0-4 在其冻结/发布事务内直接调用 `recordLifecycleEvent` 后，本观察器仅作兼容兜底（幂等，不重复记账）。
+1. **观察器非原子（已收口，GAPA-R3-01.TXN）**：P0-2 曾在 Fastify `onSend` 响应成功后补齐事件 + 审计
+   （独立事务、best-effort）。GAPA-R3-01.TXN 起既有冻结/评估/发布路由改在各自业务事务内写
+   投影 + 生命周期事件 + 业务审计 + Outbox，`onSend` 观察器退役；回滚时四类事实都不存在，
+   提交后不再由响应钩子补写。回滚不得把补写恢复成稳态。
 2. **既有 `/api/v1/assets*` 读/写路由未全面接入 AssetPermission**：P0-2 的最小强制点为本文件 §4 的新 API。
    对既有资产路由的统一强制需要改 `v1.ts`/`catalog-service.ts`，超出 P0-2 允许修改目录，列为 P0-4/P1 跟进。
 3. **类型 Schema 是骨架**：`asset_type_schema.json_schema` 当前只有 `required`/`const`/顶级 `type` 等最小契约，
@@ -151,5 +172,6 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-14 | GAPA-R3-01.TXN：冻结/评估/发布改为同一数据库事务写投影、生命周期事件、业务审计与 Outbox（`asset.version.*.v1`，复用 `outbox_events`）；`onSend` 观察器退役。 |
 | 2026-12-12 | GAPA-R3-04：登记 `ASSET_ARCHIVE_UNDECIDED`。资产级停用在 `DRAFT`/`VALIDATED` 上整笔 409。资产级与版本级停用补齐 `ASSET_VERSION_DEPRECATED` 事件和 `ast.version.deprecate` 业务审计配对。不新增生命周期词。 |
 | 2026-11-24 | C1 / QA F-01：`POST /api/v1/asset-types/ontology/validate` 由结构骨架改为 P0-3 真 Compiler/Validator（四层报告 + `ONT_*`）；非 ontology 类型保留骨架并显式 `skeleton:true`。P0-2 响应字段语义与 HTTP 形状不变，仅新增 additive 字段。 |

@@ -11,7 +11,7 @@ import { assertArtifactApprovedEvaluation, freezeAssetVersion } from './asset-pr
 import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from './idempotency.js';
 import { createAssetDefinition, getAssetDetail, queryCatalog } from './assets/catalog-service.js';
 import { assetRouteHandler, writeDenialAudit } from './assets/audit-service.js';
-import { assetTypeRequiresApproval, publishConsumingApproval } from './asset-lifecycle.js';
+import { assetTypeRequiresApproval, publishConsumingApproval, publishExistingAssetVersion, recordFrozenAssetVersionFacts } from './asset-lifecycle.js';
 import { createVariant } from './variants/variant-service.js';
 import { ASSET_ACTIONS } from './assets/identity.js';
 import { retireAssetDefinition } from './assets/retirement.js';
@@ -233,6 +233,8 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
     try {
       await client.query('BEGIN');
       const created = await freezeAssetVersion(client, { assetId: id, version: b.version, content, createdBy: process.env.AUTH_DISABLED === 'true' ? (b.createdBy ?? 'dev') : (req as any).auth?.userId });
+      // GAPA-R3-01.TXN：冻结投影 + 生命周期事件 + 业务审计 + Outbox 与版本行同一事务提交。
+      await recordFrozenAssetVersionFacts(client, req, created.id);
       await client.query('COMMIT');
       return created;
     } catch (error: any) {
@@ -292,8 +294,14 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
         return fail(reply, error?.status ?? 500, error?.code ?? 'INTERNAL', error?.message ?? 'error', decisionId);
       }
     }
-    await pool.query("UPDATE asset_definition SET status='active', current_version=$2, updated_at=now() WHERE id=$1", [id, version]);
-    return { ...assetVersion, evaluation_run_id: evaluation.rows[0].id };
+    try {
+      return await publishExistingAssetVersion(pool, req, {
+        versionId: assetVersion.id,
+        evaluationRunId: evaluation.rows[0].id,
+      });
+    } catch (error: any) {
+      return fail(reply, error?.status ?? 500, error?.code ?? 'INTERNAL', error?.message ?? 'error', error?.decisionId);
+    }
   });
 
   app.post('/api/v1/assets/:id/deprecate', async (req, reply) => {
