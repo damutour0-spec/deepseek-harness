@@ -63,6 +63,10 @@ function sameCounts(left, right) {
 
 async function buildApp() {
   const app = Fastify({ logger: false });
+  app.addHook('onRequest', async (req) => {
+    const raw = req.headers['x-test-auth'];
+    if (typeof raw === 'string' && raw) req.auth = JSON.parse(raw);
+  });
   registerLegacyWriteGuard(app);
   registerAssets(app, pool);
   registerV1(app, pool);
@@ -90,6 +94,11 @@ test('投影源码只读，不写删除日期，GET 不再直接读旧表', () =
   const assetsSource = withoutComments(readFileSync(ASSETS_SOURCE, 'utf8'));
   assert.doesNotMatch(readSource, /\b(INSERT|UPDATE|DELETE|DROP)\b/i);
   assert.doesNotMatch(readSource, /deleted_at|exit_date|retired_at/i);
+  assert.match(readSource, /string_to_array\(\$\{column\}, '\.'\)::int\[\] DESC/);
+  assert.match(readSource, /semverDesc\('legacy_version'\)/);
+  assert.match(readSource, /semverDesc\('a\.version'\)/);
+  assert.doesNotMatch(readSource, /ORDER BY legacy_version\s/);
+  assert.doesNotMatch(readSource, /ORDER BY a\.version DESC/);
   assert.doesNotMatch(assetsSource, /\bFROM\s+asset\b/i);
   assert.doesNotMatch(assetsSource, /INSERT\s+INTO\s+asset\s*\(/i);
   assert.match(assetsSource, /listLegacyAssetProjection/);
@@ -325,6 +334,197 @@ test('已映射对象与权威 GET 一致，未映射行只读且不能发布，
       )).rows[0].n, 0);
     }
     sameCounts(await counts(), afterPost);
+
+    const older = await insertCanonicalAsset(pool, {
+      id: 'skill.r204.multi',
+      kind: 'skill',
+      name: 'Older',
+      version: '1.0.0',
+      owner: 'u.owner',
+      tags: [],
+      schema: { name: 'older' },
+      deps: [],
+      aclRoles: [],
+      aclScopes: [],
+    });
+    const newerDigest = 'sha256:' + 'b'.repeat(64);
+    await admin.query(
+      `INSERT INTO asset_version
+         (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, source)
+       VALUES ($1,$2,'2.0.0',$3,'{"name":"newer"}'::jsonb,'[]'::jsonb,'{}'::jsonb,'unevaluated','u.owner','{}'::jsonb)`,
+      ['skill.r204.multi@2.0.0', older.id, newerDigest],
+    );
+    await admin.query(
+      `INSERT INTO legacy_asset_version_map
+         (legacy_asset_id, legacy_version, legacy_kind, authoritative_asset_id,
+          authoritative_version_id, content_digest, mapping_status, mapping_revision)
+       VALUES
+         ('skill.r204.multi.id','1.0.0','skill',$1,$2,$3,'MAPPED',1),
+         ('skill.r204.multi.id','2.0.0','skill',$1,'skill.r204.multi@2.0.0',$4,'MAPPED',1)`,
+      [older.id, older.authoritativeVersionId, older.contentDigest, newerDigest],
+    );
+    const latest = JSON.parse((await app.inject({ method: 'GET', url: '/assets/skill.r204.multi.id' })).body);
+    assert.equal(latest.version, '2.0.0');
+    assert.equal(latest.contentDigest, newerDigest);
+    assert.equal(latest.id, older.id);
+    const pinned = JSON.parse((await app.inject({ method: 'GET', url: '/assets/skill.r204.multi.id?version=1.0.0' })).body);
+    assert.equal(pinned.version, '1.0.0');
+    assert.equal(pinned.contentDigest, older.contentDigest);
+
+    await insertCanonicalAsset(pool, {
+      id: 'skill.r204.same',
+      kind: 'skill',
+      name: 'Canonical same',
+      version: '3.0.0',
+      owner: 'u.owner',
+      tags: [],
+      schema: null,
+      deps: [],
+      aclRoles: [],
+      aclScopes: [],
+    });
+    await admin.query(
+      `INSERT INTO asset (id, kind, name, version, owner, tags, schema, deps, acl_roles, acl_scopes)
+       VALUES ('skill.r204.same','skill','Stale same','1.0.0','u.old','{}',NULL,'{}','{}','{}')`,
+    );
+    const sameList = JSON.parse((await app.inject({ method: 'GET', url: '/assets' })).body)
+      .filter((row) => row.id === 'skill.r204.same');
+    assert.equal(sameList.length, 1);
+    assert.equal(sameList[0].name, 'Canonical same');
+    assert.equal(sameList[0].version, '3.0.0');
+    assert.equal(sameList[0].mappingStatus, undefined);
+
+    await admin.query(
+      `INSERT INTO asset (id, kind, name, version, owner, tags, schema, deps, acl_roles, acl_scopes)
+       VALUES ('skill.r204.dangling','skill','Dangling history','1.0.0','u.old','{}',NULL,'{}','{}','{}')`,
+    );
+    await admin.query(
+      `INSERT INTO legacy_asset_version_map
+         (legacy_asset_id, legacy_version, legacy_kind, authoritative_asset_id,
+          authoritative_version_id, content_digest, mapping_status, mapping_revision)
+       VALUES ('skill.r204.dangling','1.0.0','skill','missing.asset','missing.asset@1.0.0',$1,'MAPPED',1)`,
+      ['sha256:' + 'c'.repeat(64)],
+    );
+    const danglingList = JSON.parse((await app.inject({ method: 'GET', url: '/assets' })).body)
+      .find((row) => row.id === 'skill.r204.dangling');
+    assert.ok(danglingList);
+    assert.equal(danglingList.mappingStatus, 'MAPPED_TARGET_MISSING');
+    assert.equal(danglingList.readOnly, true);
+    assert.equal(danglingList.name, 'Dangling history');
+    assert.equal(danglingList.contentDigest, null);
+    assert.equal(danglingList.authoritativeVersionId, null);
+    const dangling = JSON.parse((await app.inject({ method: 'GET', url: '/assets/skill.r204.dangling' })).body);
+    assert.equal(dangling.mappingStatus, 'MAPPED_TARGET_MISSING');
+    assert.equal(dangling.readOnly, true);
+    const danglingPublish = await app.inject({
+      method: 'POST',
+      url: '/api/v1/assets/skill.r204.dangling/versions/1.0.0/publish',
+      payload: {},
+    });
+    assert.equal(danglingPublish.statusCode, 404, danglingPublish.body);
+
+    const secretName = 'tenant-b-secret-name';
+    const owned = await insertCanonicalAsset(pool, {
+      id: 'skill.r204.owned',
+      kind: 'skill',
+      name: 'Owned by A',
+      version: '1.0.0',
+      owner: 'u.a',
+      tags: [],
+      schema: { name: 'owned' },
+      deps: [],
+      aclRoles: [],
+      aclScopes: [],
+    });
+    const secret = await insertCanonicalAsset(pool, {
+      id: 'skill.r204.secret',
+      kind: 'skill',
+      name: secretName,
+      version: '1.0.0',
+      owner: 'u.b',
+      tags: [],
+      schema: { name: 'secret' },
+      deps: [],
+      aclRoles: [],
+      aclScopes: [],
+    });
+    await admin.query('UPDATE asset_definition SET tenant_id=$2 WHERE id=$1', [owned.id, 'tenant-a']);
+    await admin.query('UPDATE asset_definition SET tenant_id=$2 WHERE id=$1', [secret.id, 'tenant-b']);
+    const memberA = { userId: 'user-a', tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
+    const memberB = { userId: 'user-b', tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
+    const nobody = { userId: 'user-none', tenantIds: [] };
+    process.env.AUTH_DISABLED = 'false';
+    try {
+      const deniedList = await app.inject({ method: 'GET', url: '/assets', headers: { 'x-test-auth': JSON.stringify(memberB) } });
+      assert.equal(deniedList.statusCode, 200, deniedList.body);
+      assert.equal(deniedList.body.includes(secretName), true);
+      assert.equal(deniedList.body.includes('skill.r204.owned'), false);
+      assert.equal(deniedList.body.includes('skill.r204.unmap'), false);
+      assert.equal(deniedList.body.includes('Dangling history'), false);
+      const deniedDetail = await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.owned',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      });
+      assert.equal(deniedDetail.statusCode, 404, deniedDetail.body);
+      assert.equal(deniedDetail.body.includes('Owned by A'), false);
+      assert.equal(deniedDetail.body.includes(owned.contentDigest), false);
+      assert.equal(JSON.parse(deniedDetail.body).error, 'not_found');
+      const wrongTenant = await app.inject({
+        method: 'GET',
+        url: '/assets?tenantId=tenant-a',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      });
+      assert.equal(wrongTenant.statusCode, 403, wrongTenant.body);
+      assert.equal(JSON.parse(wrongTenant.body).error, 'TENANT_ACCESS_DENIED');
+      assert.equal(wrongTenant.body.includes('Owned by A'), false);
+      const noMembership = await app.inject({
+        method: 'GET',
+        url: '/assets',
+        headers: { 'x-test-auth': JSON.stringify(nobody) },
+      });
+      assert.equal(noMembership.statusCode, 403, noMembership.body);
+      assert.equal(JSON.parse(noMembership.body).error, 'TENANT_MEMBERSHIP_REQUIRED');
+      assert.equal(noMembership.body.includes(secretName), false);
+      const ownList = await app.inject({
+        method: 'GET',
+        url: '/assets',
+        headers: { 'x-test-auth': JSON.stringify(memberA) },
+      });
+      assert.equal(ownList.statusCode, 200, ownList.body);
+      assert.equal(ownList.body.includes('skill.r204.owned'), true);
+      assert.equal(ownList.body.includes(secretName), false);
+      const ownDetail = JSON.parse((await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.owned',
+        headers: { 'x-test-auth': JSON.stringify(memberA) },
+      })).body);
+      assert.equal(ownDetail.id, owned.id);
+      assert.equal(ownDetail.tenantId, 'tenant-a');
+
+      await admin.query(
+        `INSERT INTO share_grant
+           (id, tenant_id, version_id, asset_id, owner_tenant_id, grantee_tenant_id, actions, expires_at, revision, created_by)
+         VALUES ('sg.r204.read','tenant-a',$1,$2,'tenant-a','tenant-b',$3::jsonb, now() + interval '1 day', 1, 'user-a')`,
+        [owned.authoritativeVersionId, owned.id, JSON.stringify(['ast.version.read'])],
+      );
+      const shared = JSON.parse((await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.owned',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      })).body);
+      assert.equal(shared.id, owned.id);
+      assert.equal(shared.tenantId, 'tenant-a');
+      const sharedList = await app.inject({
+        method: 'GET',
+        url: '/assets',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      });
+      assert.equal(sharedList.body.includes('skill.r204.owned'), true);
+      assert.equal(sharedList.body.includes('skill.r204.secret'), true);
+    } finally {
+      process.env.AUTH_DISABLED = 'true';
+    }
   } finally {
     await app.close();
   }

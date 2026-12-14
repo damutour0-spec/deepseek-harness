@@ -11,6 +11,12 @@ type Db = {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
 };
 
+/** `null` 表示不受限（仅 AUTH_DISABLED 且未选租户）。空数组表示没有可见租户。 */
+export interface LegacyAssetReadScope {
+  tenants: string[] | null;
+  principalId: string;
+}
+
 const PROJECTION_COLUMNS = `
   ad.id,
   ad.kind,
@@ -85,6 +91,18 @@ export function projectAuthoritativeRow(row: any): Record<string, unknown> {
 
 /** 未映射历史行。标记名沿用对照表的 `mapping_status` 词表。 */
 export function projectUnmappedRow(row: any): Record<string, unknown> {
+  return projectHistoricalRow(row, 'UNMAPPED');
+}
+
+/**
+ * 对照行仍是 MAPPED，但权威版本行已经不在。
+ * 不把旧正文冒充成已映射投影，也不把这一行从列表里悄悄拿掉。
+ */
+export function projectMissingTargetRow(row: any): Record<string, unknown> {
+  return projectHistoricalRow(row, 'MAPPED_TARGET_MISSING');
+}
+
+function projectHistoricalRow(row: any, mappingStatus: 'UNMAPPED' | 'MAPPED_TARGET_MISSING'): Record<string, unknown> {
   return {
     id: row.id,
     kind: row.kind,
@@ -105,15 +123,56 @@ export function projectUnmappedRow(row: any): Record<string, unknown> {
     tenantId: null,
     authoritativeAssetId: null,
     authoritativeVersionId: null,
-    mappingStatus: 'UNMAPPED',
+    mappingStatus,
     readOnly: true,
   };
+}
+
+function semverDesc(column: string): string {
+  return `string_to_array(${column}, '.')::int[] DESC`;
 }
 
 function byIdThenVersion(left: Record<string, unknown>, right: Record<string, unknown>): number {
   const idOrder = String(left.id).localeCompare(String(right.id));
   if (idOrder !== 0) return idOrder;
   return String(left.version).localeCompare(String(right.version));
+}
+
+function tenantPredicate(scope: LegacyAssetReadScope, args: unknown[], assetAlias: string): string {
+  if (scope.tenants === null) return 'TRUE';
+  if (scope.tenants.length === 0) return 'FALSE';
+  args.push(scope.tenants);
+  const tenants = `$${args.length}::text[]`;
+  args.push(scope.principalId);
+  const principal = `$${args.length}`;
+  return `(${assetAlias}.tenant_id = ANY(${tenants}) OR EXISTS (
+    SELECT 1 FROM share_grant sg
+    JOIN asset_version grant_version ON grant_version.id = sg.version_id
+    WHERE grant_version.asset_id = ${assetAlias}.id
+      AND sg.revoked_at IS NULL
+      AND sg.expires_at > now()
+      AND sg.actions ? 'ast.version.read'
+      AND (sg.grantee_tenant_id = ANY(${tenants}) OR sg.grantee_subject_id = ${principal})
+  ))`;
+}
+
+async function authoritativeVisible(db: Db, row: Record<string, unknown>, scope: LegacyAssetReadScope): Promise<boolean> {
+  if (scope.tenants === null) return true;
+  const tenant = row.tenantId;
+  if (typeof tenant === 'string' && scope.tenants.includes(tenant)) return true;
+  if (scope.tenants.length === 0) return false;
+  const visible = (await db.query(
+    `SELECT 1 FROM share_grant sg
+      JOIN asset_version av ON av.id = sg.version_id
+     WHERE av.asset_id = $1
+       AND sg.revoked_at IS NULL
+       AND sg.expires_at > now()
+       AND sg.actions ? 'ast.version.read'
+       AND (sg.grantee_tenant_id = ANY($2::text[]) OR sg.grantee_subject_id = $3)
+     LIMIT 1`,
+    [row.id, scope.tenants, scope.principalId],
+  )).rows[0];
+  return Boolean(visible);
 }
 
 async function loadAuthoritative(
@@ -132,18 +191,28 @@ async function loadAuthoritative(
   return row ? projectAuthoritativeRow(row) : null;
 }
 
+const LEGACY_COLUMNS = `a.id, a.kind, a.name, a.version, a.owner, a.tags, a.schema, a.deps,
+            a.acl_roles, a.acl_scopes, a.status, a.created_at, a.updated_at`;
+
+async function loadLegacyRow(db: Db, id: string, version: string): Promise<any | null> {
+  return (await db.query(
+    `SELECT ${LEGACY_COLUMNS} FROM asset a WHERE a.id = $1 AND a.version = $2`,
+    [id, version],
+  )).rows[0] ?? null;
+}
+
 async function loadMapped(
   db: Db,
   legacyAssetId: string,
   version: string | null,
 ): Promise<Record<string, unknown> | null> {
   const entry = (await db.query(
-    `SELECT authoritative_version_id
+    `SELECT legacy_version, authoritative_version_id
        FROM legacy_asset_version_map_current
       WHERE legacy_asset_id = $1
         AND mapping_status = 'MAPPED'
         AND ($2::text IS NULL OR legacy_version = $2)
-      ORDER BY legacy_version
+      ORDER BY ${semverDesc('legacy_version')}
       LIMIT 1`,
     [legacyAssetId, version],
   )).rows[0];
@@ -155,8 +224,10 @@ async function loadMapped(
       WHERE av.id = $1`,
     [entry.authoritative_version_id],
   )).rows[0];
-  // 对照指向的权威行不在时失败关闭，不把旧行冒充成已映射投影。
-  return row ? projectAuthoritativeRow(row) : null;
+  if (row) return projectAuthoritativeRow(row);
+  // 选定的最新对照目标不在。不回退到更旧的已映射版本，也不假装这是权威行。
+  const legacy = await loadLegacyRow(db, legacyAssetId, entry.legacy_version);
+  return legacy ? projectMissingTargetRow(legacy) : null;
 }
 
 async function loadUnmapped(
@@ -165,63 +236,87 @@ async function loadUnmapped(
   version: string | null,
 ): Promise<Record<string, unknown> | null> {
   const row = (await db.query(
-    `SELECT a.id, a.kind, a.name, a.version, a.owner, a.tags, a.schema, a.deps,
-            a.acl_roles, a.acl_scopes, a.status, a.created_at, a.updated_at
+    `SELECT ${LEGACY_COLUMNS}
        FROM asset a
        LEFT JOIN legacy_asset_version_map_current m
          ON m.legacy_asset_id = a.id AND m.legacy_version = a.version
       WHERE a.id = $1
         AND ($2::text IS NULL OR a.version = $2)
         AND (m.legacy_asset_id IS NULL OR m.mapping_status <> 'MAPPED')
-      ORDER BY a.version DESC
+      ORDER BY ${semverDesc('a.version')}
       LIMIT 1`,
     [id, version],
   )).rows[0];
   return row ? projectUnmappedRow(row) : null;
 }
 
-/** 列表：每个权威资产的当前版本一行，再加上未映射历史行。 */
+/**
+ * 列表。权威当前版本优先：同 id 的历史行不另列。
+ * 未映射历史行和目标缺失的对照行没有租户，只在不受限范围内返回。
+ */
 export async function listLegacyAssetProjection(
   db: Db,
+  scope: LegacyAssetReadScope,
   kind?: string,
 ): Promise<Record<string, unknown>[]> {
   const filter = kindParam(kind);
+  const authoritativeArgs: unknown[] = [filter];
+  const visible = tenantPredicate(scope, authoritativeArgs, 'ad');
   const authoritative = (await db.query(
     `SELECT ${PROJECTION_COLUMNS}
        FROM asset_definition ad
        JOIN asset_version av
          ON av.asset_id = ad.id AND av.version = ad.current_version
-      WHERE ($1::text IS NULL OR ad.kind = $1)`,
-    [filter],
+      WHERE ($1::text IS NULL OR ad.kind = $1)
+        AND ${visible}`,
+    authoritativeArgs,
   )).rows.map(projectAuthoritativeRow);
-  const unmapped = (await db.query(
-    `SELECT a.id, a.kind, a.name, a.version, a.owner, a.tags, a.schema, a.deps,
-            a.acl_roles, a.acl_scopes, a.status, a.created_at, a.updated_at
+  if (scope.tenants !== null) return authoritative.sort(byIdThenVersion);
+
+  const historical = (await db.query(
+    `SELECT ${LEGACY_COLUMNS},
+            m.mapping_status,
+            (target.id IS NOT NULL) AS target_exists
        FROM asset a
        LEFT JOIN legacy_asset_version_map_current m
          ON m.legacy_asset_id = a.id AND m.legacy_version = a.version
-      WHERE (m.legacy_asset_id IS NULL OR m.mapping_status <> 'MAPPED')
-        AND ($1::text IS NULL OR a.kind = $1)
-      ORDER BY a.id, a.version`,
+       LEFT JOIN asset_version target ON target.id = m.authoritative_version_id
+      WHERE ($1::text IS NULL OR a.kind = $1)
+        AND (
+          m.legacy_asset_id IS NULL
+          OR m.mapping_status <> 'MAPPED'
+          OR target.id IS NULL
+        )`,
     [filter],
-  )).rows.map(projectUnmappedRow);
-  return [...authoritative, ...unmapped].sort(byIdThenVersion);
+  )).rows;
+  const authoritativeIds = new Set(authoritative.map((row) => String(row.id)));
+  const extras = historical
+    .filter((row) => !authoritativeIds.has(String(row.id)))
+    .map((row) => row.mapping_status === 'MAPPED' && row.target_exists !== true
+      ? projectMissingTargetRow(row)
+      : projectUnmappedRow(row));
+  return [...authoritative, ...extras].sort(byIdThenVersion);
 }
 
 /**
- * 单条读取。权威 ID 命中权威当前版本（或 `?version=` 指定的版本）。
- * 旧 ID 若已映射，返回对照指向的权威版本，响应里的 `id` 是权威资产 ID。
- * 未映射历史行原样返回并带未映射标记。都没有则 null。
+ * 单条读取。不可见的权威对象返回 null，调用方按 404 投影，正文不带对方租户的字段。
+ * 旧 ID 未指定 version 时，已映射和未映射都取 semver 最大的版本，与旧 GET 的
+ * `string_to_array(version, '.')::int[] DESC` 一致。
  */
 export async function getLegacyAssetProjection(
   db: Db,
   id: string,
+  scope: LegacyAssetReadScope,
   version?: string,
 ): Promise<Record<string, unknown> | null> {
   const selected = versionParam(version);
   const authoritative = await loadAuthoritative(db, id, selected);
-  if (authoritative) return authoritative;
+  if (authoritative) return (await authoritativeVisible(db, authoritative, scope)) ? authoritative : null;
   const mapped = await loadMapped(db, id, selected);
-  if (mapped) return mapped;
+  if (mapped) {
+    if (mapped.mappingStatus === 'MAPPED_TARGET_MISSING') return scope.tenants === null ? mapped : null;
+    return (await authoritativeVisible(db, mapped, scope)) ? mapped : null;
+  }
+  if (scope.tenants !== null) return null;
   return loadUnmapped(db, id, selected);
 }

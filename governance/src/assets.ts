@@ -10,8 +10,9 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { ASSET_ACTIONS, assetTenantScope, principalIdOf } from './assets/identity.js';
 import { CanonicalAssetExistsError, insertCanonicalAsset } from './canonical-asset-create.js';
-import { getLegacyAssetProjection, listLegacyAssetProjection } from './legacy-asset-read.js';
+import { getLegacyAssetProjection, listLegacyAssetProjection, type LegacyAssetReadScope } from './legacy-asset-read.js';
 
 const KIND_PREFIX: Record<string, string> = {
   tool: 'tool.',
@@ -25,20 +26,54 @@ const KIND_PREFIX: Record<string, string> = {
 const KINDS = Object.keys(KIND_PREFIX);
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
+function readScope(req: any, action: string): LegacyAssetReadScope {
+  const query = (req.query ?? {}) as { tenantId?: unknown };
+  return {
+    tenants: assetTenantScope(req, query.tenantId, { action, resourceType: 'asset_definition' }),
+    principalId: principalIdOf(req),
+  };
+}
+
+function sendScopeError(reply: any, error: any): boolean {
+  const status = Number(error?.status);
+  if (!status || typeof error?.code !== 'string') return false;
+  reply.code(status).send({ error: error.code, message: error.message });
+  return true;
+}
+
 export function registerAssets(app: FastifyInstance, pool: Pool) {
-  // 列表：权威当前版本，外加未映射历史行（可按 kind 过滤）。只读。
-  app.get('/assets', async (req) => {
+  // 列表：调用方租户内的权威当前版本。不受限时才附上无租户的历史行。只读。
+  app.get('/assets', async (req, reply) => {
     const { kind } = req.query as { kind?: string };
-    return listLegacyAssetProjection(pool, typeof kind === 'string' ? kind : undefined);
+    try {
+      return await listLegacyAssetProjection(
+        pool,
+        readScope(req, ASSET_ACTIONS.assetList),
+        typeof kind === 'string' ? kind : undefined,
+      );
+    } catch (error) {
+      if (sendScopeError(reply, error)) return;
+      throw error;
+    }
   });
 
-  // 读取：已映射或权威对象返回权威身份；未映射历史行带标记。?version= 指定版本。
+  // 读取：已映射或权威对象返回权威身份。非成员按 404，不带回对方字段。
   app.get('/assets/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const { version } = req.query as { version?: string };
-    const row = await getLegacyAssetProjection(pool, id, typeof version === 'string' ? version : undefined);
-    if (!row) return reply.code(404).send({ error: 'not_found', id });
-    return row;
+    try {
+      const row = await getLegacyAssetProjection(
+        pool,
+        id,
+        readScope(req, ASSET_ACTIONS.assetRead),
+        typeof version === 'string' ? version : undefined,
+      );
+      if (!row) return reply.code(404).send({ error: 'not_found', id });
+      return row;
+    } catch (error) {
+      if (sendScopeError(reply, error)) return;
+      throw error;
+    }
   });
 
   // 注册（kind 合法 + 命名空间前缀 + 语义化版本校验）

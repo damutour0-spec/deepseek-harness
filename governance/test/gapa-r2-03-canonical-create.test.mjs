@@ -34,6 +34,7 @@ let pool;
 let admin;
 const previousMode = process.env[LEGACY_WRITE_GUARD_MODE_ENV];
 const previousDatabaseUrl = process.env.DATABASE_URL;
+const previousAuthDisabled = process.env.AUTH_DISABLED;
 
 function countsSql() {
   return `SELECT
@@ -81,6 +82,8 @@ test('创建源码不再向旧表 INSERT，也不读兼容开关做双写', () =
 });
 
 before(async () => {
+  // GET /assets 走 assetTenantScope。本文件核对投影内容，用不受限范围读无租户历史行。
+  process.env.AUTH_DISABLED = 'true';
   const externalUrl = process.env.GAPA_R2_03_PG_URL;
   if (externalUrl) {
     admin = new Client({ connectionString: externalUrl });
@@ -117,6 +120,8 @@ after(async () => {
   else process.env[LEGACY_WRITE_GUARD_MODE_ENV] = previousMode;
   if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = previousDatabaseUrl;
+  if (previousAuthDisabled === undefined) delete process.env.AUTH_DISABLED;
+  else process.env.AUTH_DISABLED = previousAuthDisabled;
   await pool?.end().catch(() => {});
   await admin?.end().catch(() => {});
   if (epg) await epg.stop();
