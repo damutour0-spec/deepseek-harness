@@ -23,6 +23,7 @@ import { registerV1 } from '../src/v1.ts';
 import { registerAssetProduction } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
 import { registerDomainStudios } from '../src/domain-studios.ts';
+import { registerOntologyDelivery } from '../src/ontology-delivery.ts';
 import { digestContent } from '../src/compiler.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -197,6 +198,7 @@ before(async () => {
   registerAssetProduction(app, pool);
   registerAssetIdentityRoutes(app, pool);
   registerDomainStudios(app, pool);
+  registerOntologyDelivery(app, pool);
   await app.listen({ port: 0, host: '127.0.0.1' });
   baseUrl = `http://127.0.0.1:${app.server.address().port}`;
 });
@@ -410,4 +412,161 @@ test('GAPA-R3-03 构建入口放行无 hard 环的目标版本', async () => {
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.id, 'ba.r303.ok');
   assert.equal((await pool.query('SELECT 1 FROM build_artifact WHERE id=$1', ['ba.r303.ok'])).rows.length, 1);
+});
+
+// ==================== freezeOntologyVersion：uses_tool/imports 环 ====================
+
+const ONTOLOGY_ASSET = 'ontology.r303.kitting';
+const ONTOLOGY_TOOLS = [
+  { assetId: 'tool.erp.query_work_order', versionId: 'assetv_erp_query_work_order_20261124', toolRef: 'erp.query_work_order' },
+  { assetId: 'tool.erp.query_work_order_materials', versionId: 'assetv_erp_query_work_order_materials_20261124', toolRef: 'erp.query_work_order_materials' },
+  { assetId: 'tool.erp.query_inventory_availability', versionId: 'assetv_erp_query_inventory_availability_20261124', toolRef: 'erp.query_inventory_availability' },
+  { assetId: 'tool.eaagp.check_kitting', versionId: 'assetv_eaagp_check_kitting_20261124', toolRef: 'eaagp.check_kitting' },
+  { assetId: 'tool.erp.update_work_order_status', versionId: 'assetv_erp_update_work_order_status_20261124', toolRef: 'erp.update_work_order_status' },
+];
+
+const ONTOLOGY_YAML = readFileSync(join(HERE, 'fixtures/ontology/p0-7-kitting.positive.yaml'), 'utf8');
+
+function ontologyFreezeBody(version) {
+  return {
+    version,
+    source: ONTOLOGY_YAML,
+    dependencies: {
+      tenantId: 'tenant-a',
+      tools: ONTOLOGY_TOOLS.map((tool) => ({ toolRef: tool.toolRef, assetId: tool.assetId, versionId: tool.versionId, tenantId: 'tenant-a' })),
+    },
+  };
+}
+
+async function seedOntologyFixture() {
+  for (const [index, tool] of ONTOLOGY_TOOLS.entries()) {
+    await pool.query(
+      `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, asset_type_code, current_version)
+       VALUES ($1,'Tool',$1,'u.r303','tenant-a','active','tool','tool','1.0.0')`,
+      [tool.assetId],
+    );
+    await pool.query(
+      `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version)
+       VALUES ($1,$2,'1.0.0',$3,$4::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.r303','ACTIVE','tool','eaagp.tool/v1')`,
+      [tool.versionId, tool.assetId, `sha256:${String(index + 1).repeat(64)}`, JSON.stringify({ runtimeToolName: tool.toolRef, executionMode: 'gateway' })],
+    );
+  }
+  await pool.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, asset_type_code)
+     VALUES ($1,'Ontology','R303 Kitting','u.r303','tenant-a','draft','ontology','ontology')`,
+    [ONTOLOGY_ASSET],
+  );
+}
+
+async function ontologyVersionRows(assetVersionId) {
+  return {
+    version: (await pool.query('SELECT 1 FROM asset_version WHERE id=$1', [assetVersionId])).rows,
+    spec: (await pool.query('SELECT 1 FROM ontology_spec WHERE asset_version_id=$1', [assetVersionId])).rows,
+    artifact: (await pool.query('SELECT 1 FROM asset_artifact WHERE asset_version_id=$1', [assetVersionId])).rows,
+    events: (await pool.query('SELECT 1 FROM asset_lifecycle_event WHERE asset_version_id=$1', [assetVersionId])).rows,
+    edges: (await pool.query('SELECT 1 FROM asset_dependencies WHERE source_version_id=$1', [assetVersionId])).rows,
+  };
+}
+
+test('GAPA-R3-03 Ontology 冻结：uses_tool 依赖闭包含 hard 环 → 422 且版本/spec/artifact/边/事件/指针都不留', { timeout: 180000 }, async () => {
+  await seedOntologyFixture();
+  // 两个被引用的 Tool 版本之间已有 hard 环；Ontology 的 uses_tool 边归一为 hard，闭包命中环。
+  await insertEdge(ONTOLOGY_TOOLS[0].versionId, ONTOLOGY_TOOLS[1].versionId, 'hard');
+  await insertEdge(ONTOLOGY_TOOLS[1].versionId, ONTOLOGY_TOOLS[0].versionId, 'hard');
+  const blockedVersionId = `${ONTOLOGY_ASSET}@0.3.0`;
+
+  const res = await call('POST', `/api/v1/assets/${encode(ONTOLOGY_ASSET)}/ontology-versions`, { body: ontologyFreezeBody('0.3.0') });
+  assert.equal(res.status, 422, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'DEPENDENCY_HARD_CYCLE');
+  const rows = await ontologyVersionRows(blockedVersionId);
+  assert.equal(rows.version.length, 0, 'asset_version 必须回滚');
+  assert.equal(rows.spec.length, 0, 'ontology_spec 必须回滚');
+  assert.equal(rows.artifact.length, 0, 'asset_artifact 必须回滚');
+  assert.equal(rows.events.length, 0, '不得留下生命周期事件');
+  assert.equal(rows.edges.length, 0, '不得留下 uses_tool/imports 边');
+  const definition = (await pool.query('SELECT current_version FROM asset_definition WHERE id=$1', [ONTOLOGY_ASSET])).rows[0];
+  assert.equal(definition.current_version, null, 'definition 指针不得被部分写入');
+  // 兜底复查只读：预置 Tool 之间的 hard 环保持原样。
+  assert.equal((await edgeRows(ONTOLOGY_TOOLS[0].versionId)).length, 1);
+  assert.equal((await edgeRows(ONTOLOGY_TOOLS[1].versionId)).length, 1);
+});
+
+test('GAPA-R3-03 Ontology 冻结：无 hard 环时正常落版，投影/事件/审计齐全', { timeout: 180000 }, async () => {
+  // 移除上一用例预置的 Tool 间 hard 环，使闭包无环。
+  await pool.query(
+    `DELETE FROM asset_dependencies
+      WHERE (source_version_id=$1 AND target_version_id=$2) OR (source_version_id=$2 AND target_version_id=$1)`,
+    [ONTOLOGY_TOOLS[0].versionId, ONTOLOGY_TOOLS[1].versionId],
+  );
+  const versionIdOk = `${ONTOLOGY_ASSET}@0.4.0`;
+  const res = await call('POST', `/api/v1/assets/${encode(ONTOLOGY_ASSET)}/ontology-versions`, { body: ontologyFreezeBody('0.4.0') });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.assetVersionId, versionIdOk);
+  assert.equal(res.body.lifecycleState, 'FROZEN');
+  const rows = await ontologyVersionRows(versionIdOk);
+  assert.equal(rows.version.length, 1);
+  assert.equal(rows.spec.length, 1);
+  assert.equal(rows.artifact.length, 1);
+  assert.equal(rows.events.length, 1);
+  assert.equal(rows.edges.length, ONTOLOGY_TOOLS.length);
+  const definition = (await pool.query('SELECT current_version FROM asset_definition WHERE id=$1', [ONTOLOGY_ASSET])).rows[0];
+  assert.equal(definition.current_version, '0.4.0');
+});
+
+// ==================== tool-build-artifacts 构建入口 ====================
+
+const TOOL_V2_ASSET = 'asset.r303.tool.v2';
+const TOOL_V2_VERSION = 'asset.r303.tool.v2@1.0.0';
+
+async function seedToolBuildFixture() {
+  await pool.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, asset_type_code, current_version)
+     VALUES ($1,'Tool',$1,'u.r303','tenant-a','active','tool','tool','1.0.0')`,
+    [TOOL_V2_ASSET],
+  );
+  await pool.query(
+    `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version)
+     VALUES ($1,$2,'1.0.0',$3,$4::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.r303','ACTIVE','tool','eaagp.tool/v2')`,
+    [TOOL_V2_VERSION, TOOL_V2_ASSET, `sha256:${'t'.repeat(64)}`, JSON.stringify({
+      schemaVersion: 'eaagp.tool/v2',
+      runtimeToolName: 'r303.probe',
+      namespace: 'r303',
+      protocol: 'MCP',
+      executionMode: 'gateway',
+      security: { permissionRef: 'perm.r303.probe' },
+    })],
+  );
+  await pool.query(
+    `INSERT INTO role_package (id, role_id, version_label, assets, policies, evaluation, content_digest)
+     VALUES ('rp.r303.tool','role.r303','1.0.0',$1::jsonb,'{}'::jsonb,'{}'::jsonb,$2)`,
+    [JSON.stringify({ tools: [{ assetId: TOOL_V2_ASSET, versionId: TOOL_V2_VERSION }] }), `sha256:${'u'.repeat(64)}`],
+  );
+  await pool.query(
+    `INSERT INTO role_package_assets (role_package_id, asset_version_id, usage_type) VALUES ('rp.r303.tool',$1,'tools')`,
+    [TOOL_V2_VERSION],
+  );
+}
+
+test('GAPA-R3-03 tool-build-artifacts 拒绝 hard 环目标版本，且不写 build_artifact', async () => {
+  await seedToolBuildFixture();
+  // 被绑定的 Tool 版本进入 hard 环（与已存在的 hard A 版本互相引用）。
+  await insertEdge(TOOL_V2_VERSION, versionId(HARD_A), 'hard');
+  await insertEdge(versionId(HARD_A), TOOL_V2_VERSION, 'hard');
+
+  const res = await call('POST', '/api/v1/tool-build-artifacts', { body: { rolePackageId: 'rp.r303.tool', id: 'ba.tool.r303.blocked' } });
+  assert.equal(res.status, 422, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'DEPENDENCY_HARD_CYCLE');
+  assert.equal((await pool.query('SELECT 1 FROM build_artifact WHERE id=$1', ['ba.tool.r303.blocked'])).rows.length, 0);
+});
+
+test('GAPA-R3-03 tool-build-artifacts 放行无 hard 环的目标版本', async () => {
+  await pool.query(
+    `DELETE FROM asset_dependencies
+      WHERE (source_version_id=$1 AND target_version_id=$2) OR (source_version_id=$2 AND target_version_id=$1)`,
+    [TOOL_V2_VERSION, versionId(HARD_A)],
+  );
+  const res = await call('POST', '/api/v1/tool-build-artifacts', { body: { rolePackageId: 'rp.r303.tool', id: 'ba.tool.r303.ok' } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.artifact.id, 'ba.tool.r303.ok');
+  assert.equal((await pool.query('SELECT 1 FROM build_artifact WHERE id=$1', ['ba.tool.r303.ok'])).rows.length, 1);
 });

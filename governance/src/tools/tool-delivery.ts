@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { compileDshPackage, digestContent, loadDshToolBindings } from '../compiler.js';
 import { assetError } from '../assets/identity.js';
+import { assertNoHardCycleInVersionClosures } from '../asset-lifecycle.js';
 import { loadToolBindingsForRolePackage } from '../ontology-delivery.js';
 import { TOOL_SCHEMA_VERSION } from './tool-contract.js';
 
@@ -118,6 +119,14 @@ export async function createToolBuildArtifact(pool: Pool, req: any): Promise<Rec
     ? body.compilerVersion.trim() : 'dsh-compiler-0.3.0';
   const runtimeVersion = typeof body.runtimeVersion === 'string' && body.runtimeVersion.trim()
     ? body.runtimeVersion.trim() : '0.2.2-rc.1';
+  // GAPA-R3-03：与 `POST /api/v1/build-artifacts` 一致，在 INSERT build_artifact 前对目标版本
+  // （dependency_manifest.tools + role_package_assets 绑定）逐个复查 hard 环闭包；命中 422，不写产物。
+  const targetVersionIds = new Set<string>(manifest.tools.map((tool) => tool.assetVersionId));
+  for (const row of (await pool.query(
+    'SELECT DISTINCT asset_version_id FROM role_package_assets WHERE role_package_id=$1',
+    [rolePackageId],
+  )).rows) targetVersionIds.add(String(row.asset_version_id));
+  await assertNoHardCycleInVersionClosures(pool, targetVersionIds);
   const toolBindings = await loadDshToolBindings(pool, rolePackageId);
   const compiled = compileDshPackage(rolePackage, compilerVersion, runtimeVersion, toolBindings);
   const dependencyManifest = {
