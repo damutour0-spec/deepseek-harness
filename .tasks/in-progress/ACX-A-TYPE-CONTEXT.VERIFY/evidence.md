@@ -4,7 +4,8 @@
 |---|---|
 | 任务卡 | `ACX-A-TYPE-CONTEXT.VERIFY`（`.tasks/in-progress/AC-M2-PLAN/m2-task-plan-20261212.md` §4.5） |
 | 依赖 | `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE` 已合（PR #97） |
-| 状态 | 实验室八行实跑完成。未写 `release.CONSUMABLE`。PR 打开后不合并 |
+| 状态 | 实验室八行实跑完成。未写 `release.CONSUMABLE`。PR #106 已开、不合并 |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/106 |
 | 日期 | 2026-12-14 |
 | 分支 | `lab/acx-a-type-context-verify` |
 | 基线 | `feat/eaagp001-ontology-skill` @ `34d4c5157b3930ce18907388558212405735146f`（PR #101 Skill 八行合并） |
