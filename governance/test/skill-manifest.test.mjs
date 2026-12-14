@@ -2,7 +2,7 @@
 // 契约依据：.tasks/review/EAAGP-004-v2/architect/resource-manifest-contract.md §2.1/§2.2/§3。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
@@ -112,39 +112,128 @@ test('verifySkillBundle rehashes stored files and detects tampering', async () =
   assert.equal(tampered.passed, false);
 });
 
+test('skill content changes do not assign the legacy skill digest column', () => {
+  const source = readFileSync(new URL('../src/skills.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /content_digest\s*=(?!=)/);
+  assert.match(source, /INSERT INTO asset_version/);
+  assert.match(source, /authoritativeVersionId/);
+  assert.doesNotMatch(source, /INSERT\s+INTO\s+asset\s*\(/);
+  assert.doesNotMatch(source, /INSERT INTO skill_bundle/);
+  assert.doesNotMatch(source, /UPDATE\s+asset_version/i);
+});
+
 test('legacy skill registry returns canonical contentDigest and refuses silent content edits', async () => {
   const app = Fastify();
   const rows = [];
-  const pool = {
-    async query(sql, params = []) {
-      if (sql.startsWith('INSERT INTO skill')) {
-        const row = { id: params[0], name: params[1], description: params[2], when_to_use: params[3], content: params[4], version: params[5], content_digest: params[6] };
-        rows.push(row);
-        return { rows: [row] };
-      }
-      if (sql.includes('FROM skill WHERE name=$1')) return { rows: rows.filter((row) => row.name === params[0]) };
-      if (sql.startsWith('UPDATE skill SET')) {
-        const row = rows.find((item) => item.name === params.at(-1));
-        if (!row) return { rows: [] };
-        const fields = [...sql.matchAll(/(\w+)=\$(\d+)/g)];
-        for (const [, column, index] of fields) row[column] = params[Number(index) - 1];
-        return { rows: [row] };
-      }
-      throw new Error(`unhandled sql: ${sql}`);
-    },
-  };
+  const definitions = [];
+  const versions = [];
+  async function query(sql, params = []) {
+    if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+    if (sql.startsWith('INSERT INTO skill')) {
+      const row = { id: params[0], name: params[1], description: params[2], when_to_use: params[3], content: params[4], version: params[5], content_digest: params[6] };
+      rows.push(row);
+      return { rows: [row] };
+    }
+    if (sql.startsWith('SELECT content_digest FROM asset_version WHERE id=$1')) {
+      return { rows: versions.filter((row) => row.id === params[0]).map((row) => ({ content_digest: row.content_digest })) };
+    }
+    if (sql.startsWith('SELECT id FROM asset_definition WHERE id=$1')) {
+      return { rows: definitions.filter((row) => row.id === params[0]) };
+    }
+    if (sql.startsWith('INSERT INTO asset_definition')) {
+      definitions.push({ id: params[0], name: params[2] });
+      return { rows: [], rowCount: 1 };
+    }
+    if (sql.startsWith('INSERT INTO asset_version')) {
+      const row = { id: params[0], asset_id: params[1], version: params[2], content_digest: params[3], schema: JSON.parse(params[4]) };
+      versions.push(row);
+      return { rows: [row], rowCount: 1 };
+    }
+    if (sql.startsWith('UPDATE asset_definition SET current_version')) {
+      const row = definitions.find((item) => item.id === params[0]);
+      if (row) row.current_version = params[1];
+      return { rows: row ? [row] : [] };
+    }
+    if (sql.includes('FROM skill WHERE name=$1')) return { rows: rows.filter((row) => row.name === params[0]) };
+    if (sql.startsWith('UPDATE skill SET')) {
+      if (sql.includes('content_digest')) throw new Error(`skill.content_digest must not be updated: ${sql}`);
+      const row = rows.find((item) => item.name === params.at(-1));
+      if (!row) return { rows: [] };
+      const fields = [...sql.matchAll(/(\w+)=\$(\d+)/g)];
+      for (const [, column, index] of fields) row[column] = params[Number(index) - 1];
+      return { rows: [row] };
+    }
+    throw new Error(`unhandled sql: ${sql}`);
+  }
+  const client = { query, release() {} };
+  const pool = { query, async connect() { return client; } };
   registerSkills(app, pool);
   const created = await app.inject({ method: 'POST', url: '/skills', payload: { name: 'anomaly-analysis', description: 'd', content: '# body', version: '1.0.0' } });
   assert.equal(created.statusCode, 200);
   const expectedDigest = buildSkillBundle({ description: 'd', whenToUse: '', skillMarkdown: '# body', outputSchema: null }).contentDigest;
   assert.equal(JSON.parse(created.body).content_digest, expectedDigest);
+  assert.equal(versions.length, 0);
   const silent = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { content: '# 静默改写' } });
   assert.equal(silent.statusCode, 409);
   assert.equal(JSON.parse(silent.body).error, 'IMMUTABLE_SKILL_VERSION');
+  assert.equal(versions.length, 0);
+  assert.equal(rows[0].content_digest, expectedDigest);
+  const nextDigest = buildSkillBundle({ description: 'd', whenToUse: '', skillMarkdown: '# 新版本内容', outputSchema: null }).contentDigest;
   const bumped = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { content: '# 新版本内容', version: '1.1.0' } });
   assert.equal(bumped.statusCode, 200);
+  const bumpedBody = JSON.parse(bumped.body);
+  assert.equal(bumpedBody.content_digest, expectedDigest);
+  assert.equal(bumpedBody.authoritativeContentDigest, nextDigest);
+  assert.equal(bumpedBody.authoritativeVersionId, 'skill.anomaly-analysis@1.1.0');
+  assert.equal(rows[0].content_digest, expectedDigest);
+  assert.equal(rows[0].content, '# 新版本内容');
+  assert.equal(definitions.length, 1);
+  assert.equal(versions.length, 1);
+  assert.equal(versions[0].content_digest, nextDigest);
+  assert.equal(versions[0].schema.skillMarkdown, '# 新版本内容');
+  assert.notEqual(versions[0].content_digest, rows[0].content_digest);
   const fetched = await app.inject({ method: 'GET', url: '/skills/anomaly-analysis' });
-  assert.equal(JSON.parse(fetched.body).contentDigest, buildSkillBundle({ description: 'd', whenToUse: '', skillMarkdown: '# 新版本内容', outputSchema: null }).contentDigest);
+  assert.equal(JSON.parse(fetched.body).contentDigest, nextDigest);
+  const rewind = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { version: '1.0.0' } });
+  assert.equal(rewind.statusCode, 409);
+  assert.equal(JSON.parse(rewind.body).error, 'IMMUTABLE_SKILL_VERSION');
+  assert.equal(rows[0].version, '1.1.0');
+  assert.equal(rows[0].content, '# 新版本内容');
+  assert.equal(rows[0].content_digest, expectedDigest);
+  assert.equal(versions.length, 1);
+  const rewound = await app.inject({ method: 'GET', url: '/skills/anomaly-analysis' });
+  const rewoundBody = JSON.parse(rewound.body);
+  assert.equal(rewoundBody.content, '# 新版本内容');
+  assert.equal(rewoundBody.contentDigest, nextDigest);
+  const thirdDigest = buildSkillBundle({ description: 'd', whenToUse: '', skillMarkdown: '# 再改', outputSchema: null }).contentDigest;
+  const again = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { content: '# 再改', version: '1.2.0' } });
+  assert.equal(again.statusCode, 200);
+  assert.equal(rows[0].content_digest, expectedDigest);
+  assert.equal(definitions.length, 1);
+  assert.equal(versions.length, 2);
+  assert.equal(versions[0].content_digest, nextDigest);
+  assert.equal(versions[1].id, 'skill.anomaly-analysis@1.2.0');
+  assert.equal(versions[1].content_digest, thirdDigest);
+  const mismatch = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { version: '1.1.0' } });
+  assert.equal(mismatch.statusCode, 409);
+  assert.equal(JSON.parse(mismatch.body).error, 'IMMUTABLE_SKILL_VERSION');
+  assert.equal(rows[0].version, '1.2.0');
+  assert.equal(rows[0].content, '# 再改');
+  assert.equal(versions.length, 2);
+  const mismatchGet = await app.inject({ method: 'GET', url: '/skills/anomaly-analysis' });
+  assert.equal(JSON.parse(mismatchGet.body).content, '# 再改');
+  assert.equal(JSON.parse(mismatchGet.body).contentDigest, thirdDigest);
+  const retry = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { content: '# 再改', version: '1.2.0' } });
+  assert.equal(retry.statusCode, 200);
+  assert.equal(versions.length, 2);
+  assert.equal(rows[0].content_digest, expectedDigest);
+  versions.push({ id: 'skill.anomaly-analysis@9.9.9', asset_id: 'skill.anomaly-analysis', version: '9.9.9', content_digest: `sha256:${'ab'.repeat(32)}`, schema: {} });
+  const conflict = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { content: '# 冲突', version: '9.9.9' } });
+  assert.equal(conflict.statusCode, 409);
+  assert.equal(JSON.parse(conflict.body).error, 'IMMUTABLE_SKILL_VERSION');
+  assert.equal(rows[0].content, '# 再改');
+  assert.equal(rows[0].content_digest, expectedDigest);
+  assert.equal(versions.length, 3);
   await app.close();
 });
 
