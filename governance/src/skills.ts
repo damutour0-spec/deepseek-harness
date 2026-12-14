@@ -112,11 +112,13 @@ export function registerSkills(app: FastifyInstance, pool: Pool) {
     if (!rows[0]) return reply.code(404).send({ error: 'not_found', name });
     const row = rows[0];
     const versionDigest = await authoritativeDigest(pool, row.id, row.version);
+    const liveDigest = legacyBundle({ description: row.description, whenToUse: row.when_to_use, content: row.content }).contentDigest;
+    // 没有权威行时，只有与当前正文一致的旧列才能当 Digest。冻结的旧 Digest 不能配上新正文。
     const out: any = {
       name: row.name,
       description: row.description,
       content: row.content,
-      contentDigest: versionDigest ?? row.content_digest ?? legacyBundle({ description: row.description, whenToUse: row.when_to_use, content: row.content }).contentDigest,
+      contentDigest: versionDigest ?? (row.content_digest === liveDigest ? row.content_digest : liveDigest),
     };
     if (row.when_to_use) out.whenToUse = row.when_to_use;
     return out;
@@ -158,6 +160,19 @@ export function registerSkills(app: FastifyInstance, pool: Pool) {
     if (contentChanged && (b.version === undefined || b.version === current.version)) {
       return reply.code(409).send({ error: 'IMMUTABLE_SKILL_VERSION', message: 'content changes require an explicit new version; frozen versions stay addressable by their digest', currentVersion: current.version });
     }
+    // 只改 version、正文 Digest 不变时，不能把指针拨到没有权威行、或 Digest 对不上的版本。
+    // 否则 GET 会退回冻结的旧 skill.content_digest，正文和新 Digest 不再是一对。
+    const versionMoving = b.version !== undefined && b.version !== current.version;
+    if (!contentChanged && versionMoving) {
+      const targetDigest = await authoritativeDigest(pool, current.id, b.version);
+      if (targetDigest !== newDigest) {
+        return reply.code(409).send({
+          error: 'IMMUTABLE_SKILL_VERSION',
+          message: 'version changes must point at an authoritative row whose digest matches the current content',
+          currentVersion: current.version,
+        });
+      }
+    }
     const fields: string[] = [];
     const values: any[] = [];
     let i = 1;
@@ -178,6 +193,12 @@ export function registerSkills(app: FastifyInstance, pool: Pool) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      if (!contentChanged && versionMoving) {
+        await client.query(
+          'UPDATE asset_definition SET current_version=$2, updated_at=now() WHERE id=$1',
+          [skillId, nextVersion],
+        );
+      }
       if (contentChanged) {
         const outcome = await insertAuthoritativeSkillVersion(client, {
           skillId,

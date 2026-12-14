@@ -114,7 +114,7 @@ test('verifySkillBundle rehashes stored files and detects tampering', async () =
 
 test('skill content changes do not assign the legacy skill digest column', () => {
   const source = readFileSync(new URL('../src/skills.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /content_digest\s*=/);
+  assert.doesNotMatch(source, /content_digest\s*=(?!=)/);
   assert.match(source, /INSERT INTO asset_version/);
   assert.match(source, /authoritativeVersionId/);
   assert.doesNotMatch(source, /INSERT\s+INTO\s+asset\s*\(/);
@@ -194,6 +194,17 @@ test('legacy skill registry returns canonical contentDigest and refuses silent c
   assert.notEqual(versions[0].content_digest, rows[0].content_digest);
   const fetched = await app.inject({ method: 'GET', url: '/skills/anomaly-analysis' });
   assert.equal(JSON.parse(fetched.body).contentDigest, nextDigest);
+  const rewind = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { version: '1.0.0' } });
+  assert.equal(rewind.statusCode, 409);
+  assert.equal(JSON.parse(rewind.body).error, 'IMMUTABLE_SKILL_VERSION');
+  assert.equal(rows[0].version, '1.1.0');
+  assert.equal(rows[0].content, '# 新版本内容');
+  assert.equal(rows[0].content_digest, expectedDigest);
+  assert.equal(versions.length, 1);
+  const rewound = await app.inject({ method: 'GET', url: '/skills/anomaly-analysis' });
+  const rewoundBody = JSON.parse(rewound.body);
+  assert.equal(rewoundBody.content, '# 新版本内容');
+  assert.equal(rewoundBody.contentDigest, nextDigest);
   const thirdDigest = buildSkillBundle({ description: 'd', whenToUse: '', skillMarkdown: '# 再改', outputSchema: null }).contentDigest;
   const again = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { content: '# 再改', version: '1.2.0' } });
   assert.equal(again.statusCode, 200);
@@ -203,6 +214,15 @@ test('legacy skill registry returns canonical contentDigest and refuses silent c
   assert.equal(versions[0].content_digest, nextDigest);
   assert.equal(versions[1].id, 'skill.anomaly-analysis@1.2.0');
   assert.equal(versions[1].content_digest, thirdDigest);
+  const mismatch = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { version: '1.1.0' } });
+  assert.equal(mismatch.statusCode, 409);
+  assert.equal(JSON.parse(mismatch.body).error, 'IMMUTABLE_SKILL_VERSION');
+  assert.equal(rows[0].version, '1.2.0');
+  assert.equal(rows[0].content, '# 再改');
+  assert.equal(versions.length, 2);
+  const mismatchGet = await app.inject({ method: 'GET', url: '/skills/anomaly-analysis' });
+  assert.equal(JSON.parse(mismatchGet.body).content, '# 再改');
+  assert.equal(JSON.parse(mismatchGet.body).contentDigest, thirdDigest);
   const retry = await app.inject({ method: 'PATCH', url: '/skills/anomaly-analysis', payload: { content: '# 再改', version: '1.2.0' } });
   assert.equal(retry.statusCode, 200);
   assert.equal(versions.length, 2);
