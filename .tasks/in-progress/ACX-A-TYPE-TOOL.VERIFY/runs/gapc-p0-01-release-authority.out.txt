@@ -10,7 +10,7 @@ Data page checksums are enabled.
 
 
 
-creating directory Z:/.pgdata-test-gapc-p0-01-3276-aba8df3a ...
+creating directory Z:/.pgdata-test-gapc-p0-01-14792-5bf3efc6 ...
 ok
 
 creating subdirectories ...
@@ -35,24 +35,24 @@ ok
 
 Success. You can now start the database server using:
 
-    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\^.pgdata^-test^-gapc^-p0^-01^-3276^-aba8df3a^" -l logfile start
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\^.pgdata^-test^-gapc^-p0^-01^-14792^-5bf3efc6^" -l logfile start
 
 
-2026-12-14 21:15:19.187 CST [31912] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+2026-12-14 21:26:52.792 CST [33972] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
 
-2026-12-14 21:15:19.195 CST [31912] LOG:  listening on IPv6 address "::1", port 64330
+2026-12-14 21:26:52.796 CST [33972] LOG:  listening on IPv6 address "::1", port 50138
 
-2026-12-14 21:15:19.195 CST [31912] LOG:  listening on IPv4 address "127.0.0.1", port 64330
+2026-12-14 21:26:52.797 CST [33972] LOG:  listening on IPv4 address "127.0.0.1", port 50138
 
-2026-12-14 21:15:19.433 CST [31656] LOG:  database system was shut down at 2026-12-14 21:15:18 CST
+2026-12-14 21:26:53.024 CST [34028] LOG:  database system was shut down at 2026-12-14 21:26:51 CST
 
-2026-12-14 21:15:19.482 CST [31912] LOG:  database system is ready to accept connections
+2026-12-14 21:26:53.031 CST [33972] LOG:  database system is ready to accept connections
 
-✔ 已发布且已批准的 Release 回读 A 铸造的五字段，Digest 来自库行 (6154.6556ms)
-✔ Digest 不符被拒绝，库中的 Digest 不变，可消费计数不增加 (16.899ms)
-✔ 未批准与未冻结被拒绝，且不标成可消费 (48.3556ms)
-✔ 空租户在读库前拒绝，其他租户看不到这条 Release (63.1576ms)
-✔ 读模型源码不写版本行，也不改 package_release 状态机 (1.1471ms)
+✔ 已发布且已批准的 Release 回读 A 铸造的五字段，Digest 来自库行 (5734.378ms)
+✔ Digest 不符被拒绝，库中的 Digest 不变，可消费计数不增加 (17.8746ms)
+✔ 未批准与未冻结被拒绝，且不标成可消费 (39.1441ms)
+✔ 空租户在读库前拒绝，其他租户看不到这条 Release (51.8772ms)
+✔ 读模型源码不写版本行，也不改 package_release 状态机 (1.2626ms)
 ℹ tests 5
 ℹ suites 0
 ℹ pass 5
@@ -60,4 +60,4 @@ Success. You can now start the database server using:
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 7032.9036
+ℹ duration_ms 6602.3997

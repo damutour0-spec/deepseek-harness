@@ -61,7 +61,7 @@ subst Z: /D
 | `node --import tsx test/gapc-p0-01-release-authority.test.mjs` | **PASS**（5 / 5） | `runs/gapc-p0-01-release-authority.out.txt` |
 | `node --import tsx test/p1-16-qms-mcp-http.test.mjs` | **PASS**（19 / 19） | `runs/p1-16-qms-mcp-http.out.txt` |
 | `node --import tsx test/phase2-ontology-wiring.test.mjs` | **PASS**（4 / 4） | `runs/phase2-ontology-wiring.out.txt` |
-| `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **PASS**（无输出，exit 0） | `runs/tsc-noemit.out.txt`（空文件） |
+| `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **PASS**（exit 0，无诊断输出） | `runs/tsc-noemit.out.txt`（含命令与退出码） |
 | `git diff --cached --check` | **PASS**（无输出） | 见提交记录 |
 
 以上 10 个测试文件共 104 个用例全部通过。
@@ -85,10 +85,10 @@ subst Z: /D
 
 - 先把 `mcp-server-qms@1.0.0` 真实评估并发布到 `PUBLISHED`，证明拒绝不是生命周期未就绪；其 `asset_type.manifest_type` 仍为 `NULL`。
 - RolePackage（`assets.tools=[mcp-server-qms@1.0.0]`）可以存在（历史/坏绑定），绑定行 `usage_type=tools, asset_type_code=mcp-server, manifest_type=NULL`。
-- BuildArtifact 两条路径均 fail-closed：
+- BuildArtifact 路径 fail-closed（三条入口实际错误码不同）：
   - `buildToolOnlyDependencyManifest` 拒绝 `422 ONT_DEPENDENCY_INVALID`；
   - `POST /api/v1/tool-build-artifacts` → `422 ONT_DEPENDENCY_INVALID`；
-  - `POST /api/v1/build-artifacts` → `422`（`ONT_DEPENDENCY_INVALID`/`TOOL_RUNTIME_BINDING_REQUIRED` 之一）；
+  - `POST /api/v1/build-artifacts` → `422 TOOL_RUNTIME_BINDING_REQUIRED`（`compileDshPackage` 先于 tools 闭包执行，`mcp-server` 内容没有 `runtimeToolName`；本夹具下不是 `ONT_DEPENDENCY_INVALID`）；
   - `build_artifact` 行数前后不变。
 - 即使把 `mcp-server` 版本直接写进既有正例岗位包的 `role_package_assets(usage_type='tools')`，并让另一条 release 已 `APPROVED`：
   - `POST /api/v1/releases/rel.acx.tool.verify.mcp/release-manifests` → `422 MF_ENTRY_TYPE_UNSUPPORTED`；
@@ -99,14 +99,16 @@ subst Z: /D
 
 ## 5. 缺口 / 未覆盖（如实保留）
 
-1. **tools-only BuildArtifact 的通用技术评估缺口（已披露，未改产品代码）**
+1. **tools-only BuildArtifact 的通用技术评估缺口（已披露，未改产品代码；需后续项）**
    - `POST /api/v1/tool-build-artifacts` 使用独立 `eaagp.tool-build-artifact/v1` digest（ADR-0020 §负面已声明不在统一范围）；对同一 `tool-build-artifact` 调用通用 `POST /api/v1/evaluation-runs` 时，探针 `evr.acx.tool.verify.toolsonly.gap` 返回 HTTP 200、`status=failed`，唯一失败检查是 `reproducibleBuild`（其余 `runtimePinned/dependencyManifest/ontologyProjectionBound/assetEvaluationClosure/plaintextSecretScan` 均 passed）。探针输出见 `runs/acx-a-type-tool-verify.out.txt` 的 `[evidence][row-7][gap-probe]` 行。
    - 因此本卡的“验证 / BuildArtifact / Release”真评估链路使用规范 `POST /api/v1/build-artifacts` 产物；本卡**不声称** tools-only artifact 通过通用技术评估。既有 PR #94 测试（`acx-a-type-tool-release-closure.test.mjs`，3/3 PASS）仍用夹具评估覆盖 tools-only artifact → ReleaseManifest 的绑定；如后续统一 digest 口径，另开实现任务。
-2. `release.CONSUMABLE` 未写入；`tool` 种子 `lifecycle_policy.requiresApproval=false` 的 §8 审批边界仍未决，生产准入 **NOT ADMITTED**。Release 行只经 `AUTH_DISABLED` 本地审批到 `APPROVED`，不代表生产受控审批。
-3. `gapa-r2-00-app-write.test.mjs` 与 `gapa-r2-02-negative.test.mjs` 需要 Docker `postgres:16`；本会话 Docker daemon 不可用，**NOT RUN**。Tool 冻结的受保护列 INSERT 证据由本卡隔离库触发器守卫在 embedded PostgreSQL 18.4 上覆盖（实验室守卫，不是生产 REVOKE）。
-4. 全量 `npm test` **NOT RUN**（本卡只要求相关测试 + tsc）；已运行上列 10 个测试文件共 104 用例 + tsc。
-5. 生产环境、真实 QMS/ERP、真实节点装载与运行时 `tools/call`、生产数据库/迁移均 **NOT RUN**；未连接生产。
-6. 观察（非缺口）：`SessionManifest` 的 `TOOL` 条目携带 `ref/version/digest`，不携带 `assetVersionId`；`ReleaseManifest` 的 `TOOL` 条目携带 `assetVersionId`。`/api/v1/build-artifacts` 的 `dependency_manifest.tools` 是 P1-C2 六字段形状，`/api/v1/tool-build-artifacts` 额外带 `permissionRef/namespace/protocol`；两者都固定精确 `version` 与 `digest`。
+2. **审批与可消费状态未覆盖**：`release.CONSUMABLE` 未写入；`tool` 种子 `lifecycle_policy.requiresApproval=false` 的 §8 审批边界仍未决，生产准入 **NOT ADMITTED**。本卡 Release 行只经 `AUTH_DISABLED=true` 本地开发模式 `POST /api/v1/package-releases/:id/approve` 到 `APPROVED`，`approved_by=dev`，不经过生产审批/四眼/灰度/激活，不代表生产受控审批，也不证明可消费状态。
+3. **版本不可改写是隔离库测试守卫，不是生产 REVOKE**：`asset_version` 的 `schema/deps/acl/source/content_digest/compiled_digest/source_digest/asset_type_code/type_schema_version` 在 INSERT 后的 UPDATE 被本测试自装的 `acx_tool_verify_forbid_protected_update` BEFORE UPDATE 触发器拒绝（`ACX_VERIFY_PROTECTED_COLUMN_UPDATED`）；这是实验室守卫，**不是生产 REVOKE**。`GAPA-R2-02.DB-IMMUTABLE` 的 `eaagp_app` 权限收口不在本卡执行；本测试用表 owner（`mfg`）连接。
+4. **PostgreSQL 版本差异**：隔离库为一次性 `embedded-postgres`（实际服务端 **PostgreSQL 18.4**），不是建议的 `postgres:16`；沿用 `ACX-B-M2` / 前序闭包披露。`gapa-r2-00-app-write.test.mjs` 与 `gapa-r2-02-negative.test.mjs` 需要 Docker `postgres:16`，本会话 Docker daemon 不可用，**NOT RUN**。
+5. **SessionManifest 覆盖边界**：`buildSessionManifest` / `verifySessionManifest` 是同一进程内签名与验签，未经过外部节点/加载器的真实消费；SessionManifest 的 `TOOL` 条目只携带 `ref/version/digest`，**不携带 `assetVersionId`**（`ReleaseManifest` 的 `TOOL` 条目携带 `assetVersionId`）。真实节点装载与运行时 `tools/call` **NOT RUN**。
+6. 全量 `npm test` **NOT RUN**（本卡只要求相关测试 + tsc）；已运行上列 10 个测试文件共 104 用例 + tsc。
+7. 生产环境、真实 QMS/ERP、真实节点装载与运行时 `tools/call`、生产数据库/迁移均 **NOT RUN**；未连接生产。
+8. 观察（非缺口）：`/api/v1/build-artifacts` 的 `dependency_manifest.tools` 是 P1-C2 六字段形状，`/api/v1/tool-build-artifacts` 额外带 `permissionRef/namespace/protocol`；两者都固定精确 `version` 与 `digest`。通用 `/api/v1/build-artifacts` 对 mcp-server 绑定返回 `TOOL_RUNTIME_BINDING_REQUIRED`（先于 tools 闭包），不是 `ONT_DEPENDENCY_INVALID`。
 
 ## 6. 回滚
 

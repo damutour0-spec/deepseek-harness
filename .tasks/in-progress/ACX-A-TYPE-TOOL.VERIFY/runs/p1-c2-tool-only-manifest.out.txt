@@ -1,5 +1,5 @@
-✔ P1-C2：无 ontology + assets.tools → dependency_manifest.tools 生成 (1.3866ms)
-✔ P1-C2：无 tools 岗位包 → 返回 null（保持既有 {patch} 行为） (0.1149ms)
+✔ P1-C2：无 ontology + assets.tools → dependency_manifest.tools 生成 (1.5606ms)
+✔ P1-C2：无 tools 岗位包 → 返回 null（保持既有 {patch} 行为） (0.1251ms)
 ℹ tests 2
 ℹ suites 0
 ℹ pass 2
@@ -7,4 +7,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 9.9666
+ℹ duration_ms 10.2509

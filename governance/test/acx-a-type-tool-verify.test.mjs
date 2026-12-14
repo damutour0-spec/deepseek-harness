@@ -922,8 +922,12 @@ test('反向：mcp-server（manifest_type NULL）不得进入 BuildArtifact 或 
   assert.equal(toolBuild.body.error?.code, 'ONT_DEPENDENCY_INVALID');
   const generalBuild = await callJson('POST', '/api/v1/build-artifacts', { rolePackageId: BAD_ROLE_PACKAGE_ID });
   assert.equal(generalBuild.status, 422, JSON.stringify(generalBuild.body));
-  assert.ok(
-    ['ONT_DEPENDENCY_INVALID', 'TOOL_RUNTIME_BINDING_REQUIRED'].includes(generalBuild.body.error?.code),
+  const generalBuildCode = generalBuild.body.error?.code ?? null;
+  // 通用构建入口先跑 compileDshPackage；mcp-server 内容没有 runtimeToolName，因此先命中
+  // TOOL_RUNTIME_BINDING_REQUIRED，尚未走到 tools 闭包的 ONT_DEPENDENCY_INVALID。
+  assert.equal(
+    generalBuildCode,
+    'TOOL_RUNTIME_BINDING_REQUIRED',
     `general build must fail closed on mcp-server Tool binding: ${JSON.stringify(generalBuild.body)}`,
   );
   const buildCountAfter = Number((await client.query('SELECT count(*)::int AS n FROM build_artifact')).rows[0].n);
@@ -990,5 +994,5 @@ test('反向：mcp-server（manifest_type NULL）不得进入 BuildArtifact 或 
     );
   }
 
-  console.log('[evidence][negative] mcp-server (manifest_type=NULL, lifecycle=PUBLISHED) rejected by tool-build-artifacts/build-artifacts 422 ONT_DEPENDENCY_INVALID and release-manifests 422 MF_ENTRY_TYPE_UNSUPPORTED(details.manifestType=null, assetTypeCode=mcp-server); build_artifact and release_manifest row counts unchanged');
+  console.log(`[evidence][negative] mcp-server (manifest_type=NULL, lifecycle=PUBLISHED) rejected: buildToolOnlyDependencyManifest=422 ONT_DEPENDENCY_INVALID; POST /api/v1/tool-build-artifacts=422 ONT_DEPENDENCY_INVALID; POST /api/v1/build-artifacts=422 ${generalBuildCode} (compileDshPackage runs before tools closure; mcp-server content has no runtimeToolName); POST /api/v1/releases/${BAD_RELEASE_ID}/release-manifests=422 MF_ENTRY_TYPE_UNSUPPORTED(details.manifestType=null, assetTypeCode=mcp-server); build_artifact and release_manifest row counts unchanged`);
 });

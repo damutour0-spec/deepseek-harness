@@ -19,7 +19,9 @@ The default text search configuration will be set to "simple".
 
 Data page checksums are enabled.
 
-creating directory .pgdata-test-manifest-34804 ...
+
+
+creating directory .pgdata-test-manifest-34812 ...
 ok
 
 creating subdirectories ...
@@ -32,7 +34,6 @@ selecting default "shared_buffers" ...
 128MB
 selecting default time zone ...
 Asia/Shanghai
-
 creating configuration files ...
 ok
 running bootstrap script ...
@@ -46,30 +47,30 @@ ok
 
 Success. You can now start the database server using:
 
-    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-manifest-34804 -l logfile start
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D .pgdata-test-manifest-34812 -l logfile start
 
 
-2026-12-14 21:15:05.073 CST [34184] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+2026-12-14 21:26:38.596 CST [29100] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
 
-2026-12-14 21:15:05.078 CST [34184] LOG:  listening on IPv6 address "::1", port 55441
+2026-12-14 21:26:38.600 CST [29100] LOG:  listening on IPv6 address "::1", port 55441
 
-2026-12-14 21:15:05.078 CST [34184] LOG:  listening on IPv4 address "127.0.0.1", port 55441
+2026-12-14 21:26:38.601 CST [29100] LOG:  listening on IPv4 address "127.0.0.1", port 55441
 
-2026-12-14 21:15:05.329 CST [33804] LOG:  database system was shut down at 2026-12-14 21:15:04 CST
+2026-12-14 21:26:38.943 CST [29656] LOG:  database system was shut down at 2026-12-14 21:26:37 CST
 
-2026-12-14 21:15:05.337 CST [34184] LOG:  database system is ready to accept connections
+2026-12-14 21:26:38.957 CST [29100] LOG:  database system is ready to accept connections
 
-2026-12-14 21:15:07.759 CST [34096] ERROR:  duplicate key value violates unique constraint "release_manifest_active_per_release"
-2026-12-14 21:15:07.759 CST [34096] DETAIL:  Key (tenant_id, release_id)=(tenant-a, rel.pg) already exists.
-2026-12-14 21:15:07.759 CST [34096] STATEMENT:  INSERT INTO release_manifest (id, tenant_id, release_id, role_id, role_package_id, role_package_digest, release_content_digest, artifact_id, content_digest, manifest)
+2026-12-14 21:26:41.284 CST [14992] ERROR:  duplicate key value violates unique constraint "release_manifest_active_per_release"
+2026-12-14 21:26:41.284 CST [14992] DETAIL:  Key (tenant_id, release_id)=(tenant-a, rel.pg) already exists.
+2026-12-14 21:26:41.284 CST [14992] STATEMENT:  INSERT INTO release_manifest (id, tenant_id, release_id, role_id, role_package_id, role_package_digest, release_content_digest, artifact_id, content_digest, manifest)
 	    VALUES ($1, 'tenant-a', 'rel.pg', 'role.pg', 'rp.pg@1.0.0', 'sha256:rp-pg-1', 'sha256:art-pg', 'ba.pg', $2, '{}'::jsonb)
 
-✔ schema guard: partial unique index rejects a second ACTIVE manifest per (tenant, release) (5584.7812ms)
-✔ reissue on real PostgreSQL demotes ACTIVE before INSERT and never hits 23505 (P1-1) (39.7563ms)
-✔ RBR-03 (N6): unpinned release has no binding and cannot issue a manifest (1.8993ms)
-✔ RBR-03 (N6): pinned evaluation belonging to another release is STALE on real PostgreSQL (3.0997ms)
-✔ RBR-03 (N6): pinned evaluation belonging to another artifact is STALE on real PostgreSQL (1.6548ms)
-✔ RBR-03: runArtifactEvaluation persists evaluation_binding_digest and runtime_version on real PostgreSQL (13.0698ms)
+✔ schema guard: partial unique index rejects a second ACTIVE manifest per (tenant, release) (5485.4711ms)
+✔ reissue on real PostgreSQL demotes ACTIVE before INSERT and never hits 23505 (P1-1) (37.1991ms)
+✔ RBR-03 (N6): unpinned release has no binding and cannot issue a manifest (1.8215ms)
+✔ RBR-03 (N6): pinned evaluation belonging to another release is STALE on real PostgreSQL (3.1535ms)
+✔ RBR-03 (N6): pinned evaluation belonging to another artifact is STALE on real PostgreSQL (1.6119ms)
+✔ RBR-03: runArtifactEvaluation persists evaluation_binding_digest and runtime_version on real PostgreSQL (11.8962ms)
 ℹ tests 6
 ℹ suites 0
 ℹ pass 6
@@ -77,4 +78,4 @@ Success. You can now start the database server using:
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 6399.7724
+ℹ duration_ms 6218.9251
