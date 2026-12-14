@@ -2,7 +2,7 @@
 // （真实 PostgreSQL，embedded-postgres，一次性隔离库）。
 //
 // 覆盖：
-//   1) 新迁移 v70 已登记；登记表末尾是 v72。v70 只加 append-only 表 + 最新 revision 视图；
+//   1) 新迁移 v70 已登记；登记表末尾是 v73（GAPA-R3-01.DELIVER 的消费回执迁移）。v70 只加 append-only 表 + 最新 revision 视图；
 //   2) 对照：同 (id, version) 的权威版本被映射，Digest 记录为对照时的 content_digest；
 //      权威版本缺失 / 权威 Digest 缺失分别进入单独的未映射清单，不冒充已对照；
 //   3) expand-only：应用 v70 不改写旧 asset 行与权威 asset_version 行；
@@ -35,7 +35,7 @@ const DB = 'mfg_gapa_r2_01_legacy_asset_map_test';
 const USER = 'mfg';
 const PASS = 'mfg';
 const V70 = 'migration-v70-legacy-asset-version-map.sql';
-const V72 = 'migration-v72-asset-version-content-revoke.sql';
+const V73 = 'migration-v73-outbox-delivery.sql';
 /** 本机（Windows 中文路径）可用 ASCII 数据目录覆盖；CI/Linux 默认落在 governance/.pgdata-test-*。 */
 const PG_DIR = process.env.GAPA_R2_01_PGDATA_DIR || embeddedDataDir(HERE, 'gapa-r2-01');
 const DIGEST_ALPHA = `sha256:${'a'.repeat(64)}`;
@@ -140,7 +140,7 @@ after(async () => {
 });
 
 test('v70 已登记在末尾，且只新增 append-only 表与最新 revision 视图', async () => {
-  assert.equal(migrations.at(-1), V72);
+  assert.equal(migrations.at(-1), V73);
   const tables = (await client.query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name='legacy_asset_version_map'",
   )).rows.map((row) => row.table_name);
