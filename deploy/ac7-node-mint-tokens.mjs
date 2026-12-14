@@ -42,7 +42,7 @@ const cases = [
   { name: 'revokedGateway', audience: 'eaagp-gateway', requestedScope: ['mkt.session.read'], ttlSeconds: 900 },
 ];
 
-const outData = { base, mintedAt: new Date().toISOString(), tokens: {} };
+const outData = { schemaVersion: 1, note: 'AC7 test tokens; do not copy into evidence', issuedAt: new Date().toISOString() };
 for (const c of cases) {
   const r = await post({ nodeId: 'node.win.1', audience: c.audience, requestedScope: c.requestedScope, ttlSeconds: c.ttlSeconds, resourceId: RESOURCE_ID });
   let parsed = null;
@@ -51,7 +51,7 @@ for (const c of cases) {
     console.error(`MINT_FAIL ${c.name} status=${r.status} body=${String(r.body).slice(0, 300)}`);
     process.exit(1);
   }
-  outData.tokens[c.name] = {
+  outData[c.name] = {
     token: parsed.token, jti: parsed.jti, expiresAt: parsed.expiresAt,
     audience: parsed.audience, scope: parsed.scope, tenantId: parsed.tenantId,
   };
