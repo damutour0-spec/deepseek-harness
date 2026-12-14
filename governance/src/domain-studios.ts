@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { createHash } from 'node:crypto';
 import { digestContent } from './compiler.js';
 import { freezeAssetVersion } from './asset-production.js';
+import { skillContentPayloadFromSchema, stageVerifiedSkillBundle } from './skill-studio.js';
 import { generateModelingArtifacts, mappingKey, runFixtureValidation, validateJsonSchema, validateStudioContent, type StudioContent } from './studio-validation.js';
 import { authorizeSubresource, isAssetAuthDisabled, principalTenantIds, routeTemplateOf } from './assets/subresource-boundary.js';
 import { authorizeDraftWrite, authorizeTenantScoped, resolvePrincipalWriteTenant } from './studio-helpers.js';
@@ -213,6 +214,10 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
         notFoundMessage: 'studio draft not found',
       });
     }
+    const draftPreview = (await pool.query('SELECT content FROM asset_drafts WHERE id=$1', [req.params.draftId])).rows[0];
+    const verifiedSkillBundle = preload.kind === 'skill' && draftPreview
+      ? stageVerifiedSkillBundle(skillContentPayloadFromSchema(draftPreview.content?.schema))
+      : undefined;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -226,7 +231,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
         const test = (await client.query(`SELECT id FROM studio_test_runs WHERE draft_id=$1 AND draft_revision=$2 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [draft.id, draft.revision])).rows[0];
         if (!test) throw { status: 409, code: 'SKILL_FIXTURE_REQUIRED', message: 'a passed fixed Skill regression is required before freeze' };
       }
-      const version = await freezeAssetVersion(client, { assetId: draft.asset_id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id });
+      const version = await freezeAssetVersion(client, { assetId: draft.asset_id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id, verifiedSkillBundle });
       await client.query('COMMIT');
       return { ...version, studioValidationRunId: validation.id };
     } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; } finally { client.release(); }

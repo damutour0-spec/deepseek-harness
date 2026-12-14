@@ -10,7 +10,7 @@ import {
   loadDshKnowledgeBindings,
   loadDshToolBindings,
 } from './compiler.js';
-import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle } from './skill-studio.js';
+import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle, stageVerifiedSkillBundle, type VerifiedSkillBundle } from './skill-studio.js';
 import { keyIdForPublicKey, loadReleaseSigningConfig } from './release-signing.js';
 import { nowId } from './studio-helpers.js';
 import { ASSET_ACTIONS, assetError } from './assets/identity.js';
@@ -135,7 +135,7 @@ function resolveProtectedColumns(asset: { kind?: unknown; canonical_kind?: unkno
   return { ...(detected ?? {}), ...(explicit ?? {}) };
 }
 
-export async function freezeAssetVersion(db: Db, input: { assetId: string; version: string; content: VersionContent; createdBy: string | null; draftId?: string; variantId?: string; variantRevision?: number; protectedColumns?: FreezeProtectedColumns }) {
+export async function freezeAssetVersion(db: Db, input: { assetId: string; version: string; content: VersionContent; createdBy: string | null; draftId?: string; variantId?: string; variantRevision?: number; protectedColumns?: FreezeProtectedColumns; verifiedSkillBundle?: VerifiedSkillBundle }) {
   const definition = await db.query('SELECT * FROM asset_definition WHERE id=$1', [input.assetId]);
   const asset = definition.rows[0];
   if (!asset) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
@@ -201,9 +201,10 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
   // 与 definition 指针更新。Studio 冻结、Variant 物化等不经过 recordFrozenAssetVersionFacts 的
   // 落版路径同样经过本函数，因此共享这一道兜底。
   await assertNoHardCycleInDependencyClosure(db, versionId);
-  // AC-1：skill 冻结同步产出内容寻址 bundle（同一事务；digest 语义见契约 §2.1）
+  // AC-1：skill 的对象字节必须已在事务外暂存并回读。本事务只写入核对过的 object_uri。
   if (asset.kind === 'skill') {
-    await freezeSkillBundle(db, { assetVersionId: versionId, skill: skillContentPayloadFromSchema(input.content.schema), createdBy: input.createdBy });
+    if (!input.verifiedSkillBundle) throw { status: 409, code: 'ARTIFACT_VERIFY_FAILED', message: 'skill bytes must be staged and verified before the freeze transaction' };
+    await freezeSkillBundle(db, { assetVersionId: versionId, skill: skillContentPayloadFromSchema(input.content.schema), createdBy: input.createdBy, verified: input.verifiedSkillBundle });
   }
   await db.query('UPDATE asset_definition SET current_version=$2, updated_at=now() WHERE id=$1', [input.assetId, version]);
   if (protectedColumns.assetTypeCode) {
@@ -1126,6 +1127,10 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
         notFoundMessage: 'asset not found',
       });
     }
+    const draftPreview = (await pool.query('SELECT content FROM asset_drafts WHERE id=$1 AND asset_id=$2', [req.params.draftId, req.params.id])).rows[0];
+    const verifiedSkillBundle = asset.kind === 'skill' && draftPreview
+      ? stageVerifiedSkillBundle(skillContentPayloadFromSchema(draftPreview.content?.schema))
+      : undefined;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -1133,7 +1138,7 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
       if (!draft) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'draft not found' };
       if (req.body?.revision !== draft.revision) throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'freeze requires the latest draft revision' };
       await assertRelatedVersionsInTenant(client, asset.tenant_id, relatedVersionIdsFrom(draft.content?.deps));
-      const version = await freezeAssetVersion(client, { assetId: req.params.id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id });
+      const version = await freezeAssetVersion(client, { assetId: req.params.id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id, verifiedSkillBundle });
       // GAPA-R3-01.TXN：冻结投影 + 生命周期事件 + 业务审计 + Outbox 与版本行同一事务提交。
       await recordFrozenAssetVersionFacts(client, req, version.id);
       await client.query('COMMIT');

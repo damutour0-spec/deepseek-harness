@@ -10,7 +10,8 @@ import { nowId, actor, wrap, loadDraft, requireKind, updateDraftContent, paginat
 import { aiGenerateSkill, aiOptimizeSkill, aiValidateSkillSyntax } from './ai-service.js';
 import { validateStudioContent, runFixtureValidation, type StudioContent } from './studio-validation.js';
 import { canonicalJson, digestContent } from './compiler.js';
-import { putObject, getObject } from './storage.js';
+import { stageAndVerifyArtifactBytes, type VerifiedObject } from './artifact-release.js';
+import { getObject, type ObjectStore } from './storage.js';
 
 function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -84,19 +85,35 @@ export function skillContentPayloadFromSchema(schema: any): SkillContentPayload 
   };
 }
 
+export interface VerifiedSkillBundle {
+  bundle: SkillBundle;
+  object: VerifiedObject;
+}
+
+/** 事务外暂存并回读。调用方已 BEGIN 时必须先调用本函数，再把结果传给 freezeSkillBundle。 */
+export function stageVerifiedSkillBundle(skill: SkillContentPayload, store?: ObjectStore): VerifiedSkillBundle {
+  const bundle = buildSkillBundle(skill);
+  const bytes = Buffer.from(canonicalJson(bundle.files), 'utf8');
+  return { bundle, object: stageAndVerifyArtifactBytes(bytes, store) };
+}
+
 // 不可变绑定：同一 AssetVersion 只允许同一 filesDigest 幂等重写；内容变化必须新版本（INV-03）。
-export async function freezeSkillBundle(db: any, input: { assetVersionId: string; skill: SkillContentPayload; createdBy: string | null }): Promise<any> {
+// object_uri 只记录回读通过的暂存。未传入 verified 时就地暂存，供不在生命周期事务里的调用方使用。
+export async function freezeSkillBundle(db: any, input: { assetVersionId: string; skill: SkillContentPayload; createdBy: string | null; verified?: VerifiedSkillBundle }): Promise<any> {
   const bundle = buildSkillBundle(input.skill);
+  const prepared = input.verified ?? stageVerifiedSkillBundle(input.skill);
+  if (prepared.bundle.contentDigest !== bundle.contentDigest || prepared.bundle.filesDigest !== bundle.filesDigest) {
+    throw { status: 409, code: 'ARTIFACT_VERIFY_FAILED', message: 'staged skill bundle does not match the version content' };
+  }
   const existing = (await db.query('SELECT * FROM skill_bundle WHERE asset_version_id=$1', [input.assetVersionId])).rows[0];
   if (existing) {
     if (existing.files_digest === bundle.filesDigest && existing.content_digest === bundle.contentDigest) return existing;
     throw { status: 409, code: 'IMMUTABLE_SKILL_VERSION', message: `asset version ${input.assetVersionId} already binds digest ${existing.content_digest}; freezing different content requires a new version` };
   }
-  const object = putObject(`skill-bundle.${bundle.filesDigest.slice(7)}`, canonicalJson(bundle.files));
   const inserted = (await db.query(
     `INSERT INTO skill_bundle (asset_version_id, content_digest, files_digest, entry, media_type, size, bundle, object_uri, created_by)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [input.assetVersionId, bundle.contentDigest, bundle.filesDigest, bundle.entry, bundle.mediaType, bundle.size, JSON.stringify(bundle), object.uri, input.createdBy],
+    [input.assetVersionId, bundle.contentDigest, bundle.filesDigest, bundle.entry, bundle.mediaType, bundle.size, JSON.stringify(bundle), prepared.object.uri, input.createdBy],
   )).rows[0];
   return inserted;
 }

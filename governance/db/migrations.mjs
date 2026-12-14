@@ -208,6 +208,8 @@ export const migrations = [
   // GAPA-R3-01.DELIVER：消费侧投递回执（inbox），不是第二套 Outbox。
   // outbox_events 仍由业务事务写；投递进程只读它，成功副作用与回执同事务，失败保留待重试。
   'migration-v73-outbox-delivery.sql',
+  // ACX-A-REL-03：校验通过后才插入的可消费发布指针。不含对象字节，不含生命周期事务。
+  'migration-v74-artifact-release-pointer.sql',
 ];
 
 // v72 的 GRANT/REVOKE 对象。迁移器在应用该文件前调用 ensureEaagpAppRole。

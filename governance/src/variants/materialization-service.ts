@@ -10,6 +10,7 @@
  */
 import type { Pool } from 'pg';
 import { digestContent } from '../compiler.js';
+import { skillContentPayloadFromSchema, stageVerifiedSkillBundle } from '../skill-studio.js';
 import {
   ASSET_ACTIONS, AssetRouteContext, assetError, assetTenantScope, requireHumanActor,
 } from '../assets/identity.js';
@@ -113,6 +114,9 @@ export async function materializeVariant(pool: Pool, req: any, deps: Materialize
   if (!/^\d+\.\d+\.\d+$/.test(requestedVersion)) throw assetError(400, 'VERSION_NOT_SEMVER', 'new versions must match ^\\d+\\.\\d+\\.\\d+$');
   const versionLabel = requestedVersion;
 
+  const verifiedSkillBundle = asset.kind === 'skill'
+    ? stageVerifiedSkillBundle(skillContentPayloadFromSchema(mergedSchema))
+    : undefined;
   let lastError: any = null;
   for (let attempt = 0; attempt < 6; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 30));
@@ -155,6 +159,7 @@ export async function materializeVariant(pool: Pool, req: any, deps: Materialize
           createdBy: actor,
           variantId: variant.id,
           variantRevision,
+          verifiedSkillBundle,
         });
         const updated = (await client.query(
           `UPDATE variant_materializations
