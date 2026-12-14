@@ -29,9 +29,9 @@
 
 ## 命令
 
-隔离库是一次性 `postgres:16`（PostgreSQL 16.15），容器 `r202-db-immutable`，`127.0.0.1:15472`，库 `mfg_r202`，用户 `mfg`。用完已 `docker rm -f`。
+隔离库复核针对 `1dbde16`（v72 文件里没有 `CREATE ROLE`）。一次性 `postgres:16`（PostgreSQL 16.15），镜像 `sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97`，容器 `r202-qa-probe`，`127.0.0.1:15473`，库 `mfg_r202`，用户 `mfg`。用完已 `docker rm -f`。没有连接生产。
 
-按 `governance/scripts/migrate-up.mjs` 的切分方式应用全部 78 个已登记文件：去掉 `--` 注释，按分号切开，每个文件一个事务。当时的 `migration-v72-asset-version-content-revoke.sql` 含 `CREATE ROLE`，一共 11 条语句，`COMMIT`。2026-12-14 起该文件不再创建角色，只保留 10 条 `GRANT` / `REVOKE`。
+按登记表顺序把全部 78 个文件连跑两遍。切分方式与 `governance/scripts/migrate-up.mjs` 相同：去掉 `--` 注释，按分号切开，每个文件一个事务。应用 v72 之前先 `SELECT count(*) FROM pg_roles WHERE rolname = 'eaagp_app'`。计数为 0 才执行单条 `CREATE ROLE eaagp_app NOLOGIN`。没有 PL/pgSQL。第二遍不走 `schema_migrations` 跳过，语句会再执行一遍。
 
 探针以超级用户 `SET ROLE eaagp_app` 执行，因为该角色是 `NOLOGIN` 且没有口令。完整输出在 [probe.txt](./probe.txt)。
 
@@ -42,21 +42,26 @@
 `eaagp_app` 插入了未冻结行 `ver.r202.draft`（`lifecycle_state=DRAFT`）和已冻结行 `ver.r202.frozen`。
 
 - 未冻结行的 9 个内容列 `UPDATE` 全部失败：`42501 permission denied for table asset_version`。
-- 已冻结行的 `schema` 与 `content_digest` `UPDATE` 失败，同样是 `42501`。
-- 两行 `DELETE` 都失败，同样是 `42501`。
-- 未冻结行的 10 个投影列 `UPDATE` 都是 `UPDATE 1`。内容列保持插入时的值（`schema={"k": 1}`，`content_digest=sha256:draft`，类型码仍是 `skill`）。
+- 已冻结行的同样 9 个内容列 `UPDATE` 全部失败，同样是 `42501`。
+- 两行 `DELETE` 都失败，同样是 `42501`。一共 20 次 `42501`。
+- 未冻结行的 10 个投影列 `UPDATE` 都是 `UPDATE 1`。已冻结行的 `eval_status` 更新也是 `UPDATE 1`。两行内容列保持插入时的值（`schema={"k": 1}`，摘要仍是 `sha256:draft` / `sha256:frozen`，类型码仍是 `skill`，`type_schema_version` 仍是 `eaagp.skill/v1`）。
 
 `RESET ROLE` 回到 `mfg` 后，`UPDATE` 内容列成功（`ver.r202.owner` 的 `schema` 变成 `{"k": 9}`）。这是所有者绕过，不是 `eaagp_app` 的保护失效。超级用户在演练之外改内容，不能算产品通过。
 
 ## 重放
 
-第一次实验室里，同一事务再次执行 `CREATE ROLE eaagp_app NOLOGIN` 失败：`42710 role "eaagp_app" already exists`，事务 `ROLLBACK`。那次失败没有撤掉第一次的授权：重放之后 `eaagp_app` 再改 `content_digest` 仍然是 `42501`，值仍是 `sha256:draft`。单独再执行一次投影列 `GRANT UPDATE` 本身不报错。`probe.txt` 记录的是这次旧行为。
+第一遍开始时 `pg_roles` 里没有 `eaagp_app`（`role_count=0`），随后 `CREATE ROLE eaagp_app NOLOGIN` 成功。v72 是 10 条语句，事务 `COMMIT`，标签是 `GRANT`、`GRANT`、`GRANT`、`ALTER DEFAULT PRIVILEGES`、`ALTER DEFAULT PRIVILEGES`、`REVOKE`、`REVOKE`、`REVOKE`、`GRANT`、`GRANT`。
 
-2026-12-14 修订：CI「可重跑：整套 migrations 仍可再执行」因这条 `42710` 失败。角色创建已移出 v72。`ensureEaagpAppRole` 在应用 `migration-v72-asset-version-content-revoke.sql` 之前查 `pg_roles`，角色不存在才执行单条 `CREATE ROLE eaagp_app NOLOGIN`，已存在则跳过。没有 PL/pgSQL。v72 只保留 `GRANT` / `REVOKE`，这些语句本身可以再执行。`mfg` 仍是表所有者并绕过这些权限。运行时改用 `eaagp_app` 连接仍是部署事项，不在本迁移，不碰生产。
+第二遍同一套 78 个文件再次执行。`role_count=1`，因此不再执行 `CREATE ROLE`。v72 的 10 条 `GRANT` / `REVOKE` 再次 `COMMIT`，没有 `42710`。
+
+更早一次实验室曾在 v72 里执行 `CREATE ROLE`，第二遍报 `42710 role "eaagp_app" already exists`。那次日志已经不用。当前 [probe.txt](./probe.txt) 记录的是去掉 `CREATE ROLE` 之后的两遍运行。
+
+`mfg` 仍是表所有者并绕过这些权限。运行时改用 `eaagp_app` 连接仍是部署事项，说明见 `docs/ops/eaagp-app-role.md`。不在本迁移，不碰生产。
 
 ## 没有做的事
 
 - 没有把运行时连接改成 `eaagp_app`。这是后续部署事项。
 - 没有恢复内容列 `UPDATE`，也没有恢复 `DELETE`。放宽要另一次 Human 决定。
 - 没有跑三条冻结路径在 `REVOKE` 之后的成功用例。那是 `GAPA-R2-02.NEGATIVE-TEST`。
+- 没有收紧 `eaagp_app` 对审计表和追加表的 `DELETE` / `UPDATE`。本卡只覆盖 `asset_version`。其余表仍是 `SELECT`、`INSERT`、`UPDATE`、`DELETE`（全库 `UPDATE`/`DELETE` 171，少掉的是 `asset_version`）。这条收紧记为后续项，本次不改授权。
 - 没有跑全量 `npm test`，没有碰生产。

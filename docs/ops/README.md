@@ -6,6 +6,12 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-14
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-14 | [eaagp-app-role.md](eaagp-app-role.md) | **GAPA-R2-02 应用角色前提（未部署，PR #83）** — `eaagp_app` 为 `NOLOGIN`、无口令；迁移器在 v72 前查 `pg_roles` 再按需 `CREATE ROLE`；v72 只收回 `asset_version` 内容列 `UPDATE` 和整表 `DELETE`；运行时改连该角色是部署事项，本次不切换、不碰生产。审计表/追加表的 `DELETE`/`UPDATE` 收紧记为后续项 |
+
 ## Post-P1：2026-12-10
 
 | 日期 | 文档 | 内容 |

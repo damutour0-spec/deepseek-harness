@@ -1,113 +1,314 @@
+image=postgres:16 sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97
+server=PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2)
+container=r202-qa-probe host=127.0.0.1 port=15473 db=mfg_r202 user=mfg
+not_production=true
+stderr_note=psql wrote 42501 to stderr; each error is placed under the statement that produced it, in execution order
+base_commit=1dbde16c97597213decab2952a79f644096776f4
+migrations=78 last=migration-v72-asset-version-content-revoke.sql
+v72_executable_create_role=false
+==== pass 1 start ====
+PASS 1 OK schema.sql statements=28
+PASS 1 OK migration-p2.sql statements=7
+PASS 1 OK migration-v31.sql statements=8
+PASS 1 OK migration-v31-node.sql statements=3
+PASS 1 OK migration-v31-detailed.sql statements=12
+PASS 1 OK migration-v31-detailed2.sql statements=11
+PASS 1 OK migration-v31-events.sql statements=2
+PASS 1 OK migration-v31-lease.sql statements=1
+PASS 1 OK migration-v31-mtls.sql statements=3
+PASS 1 OK migration-v31-orgsync.sql statements=1
+PASS 1 OK migration-v31-sample.sql statements=1
+PASS 1 OK migration-v31-runtime-hardening.sql statements=3
+PASS 1 OK migration-v31-release-signing.sql statements=3
+PASS 1 OK migration-v31-outbox-hardening.sql statements=3
+PASS 1 OK migration-v31-auth-hardening.sql statements=2
+PASS 1 OK migration-v31-assignment-authority.sql statements=10
+PASS 1 OK migration-v31-asset-production.sql statements=17
+PASS 1 OK migration-v31-domain-studios.sql statements=11
+PASS 1 OK migration-v31-context-studio.sql statements=3
+PASS 1 OK migration-v31-task-context.sql statements=14
+PASS 1 OK migration-v31-context-delivery.sql statements=5
+PASS 1 OK migration-v31-tenant-authz.sql statements=5
+PASS 1 OK migration-v31-studio-backends.sql statements=36
+PASS 1 OK migration-p2-tool-dependencies.sql statements=2
+PASS 1 OK migration-v31-skill-manifest.sql statements=8
+PASS 1 OK migration-v31-sec-resource-revocation.sql statements=6
+PASS 1 OK migration-v31-review-hold.sql statements=21
+PASS 1 OK migration-v31-resource-tool-events.sql statements=7
+PASS 1 OK migration-v31-flt-dsh-resource.sql statements=18
+PASS 1 OK migration-v31-automation-dispatch.sql statements=6
+PASS 1 OK migration-v31-automation-dispatch-tenant-key.sql statements=16
+PASS 1 OK migration-v31-flt-tool-state-sync-failed.sql statements=2
+PASS 1 OK migration-v32-sec-approvals.sql statements=70
+PASS 1 OK migration-v32-rbr-evaluation-binding.sql statements=3
+PASS 1 OK migration-v31-market-listing.sql statements=4
+PASS 1 OK migration-v31-market-grant.sql statements=10
+PASS 1 OK migration-v32-deliv-session.sql statements=18
+PASS 1 OK migration-v33-sec-pdp-idempotency.sql statements=12
+PASS 1 OK migration-v34-sec-approval-status.sql statements=13
+PASS 1 OK migration-v34-sec-idempotency-expand.sql statements=14
+PASS 1 OK migration-v35-role-assignment-tenant.sql statements=4
+PASS 1 OK migration-v36-asset-identity-s1.sql statements=15
+PASS 1 OK migration-v37-rbr-role-definition.sql statements=11
+PASS 1 OK migration-v38-asset-version-lifecycle.sql statements=7
+PASS 1 OK migration-v39-tool-connector-s3.sql statements=34
+PASS 1 OK migration-v40-ontology-s5.sql statements=13
+PASS 1 OK migration-v41-sec-action-execution.sql statements=29
+PASS 1 OK migration-v42-offline-lease-v2.sql statements=35
+PASS 1 OK migration-v43-audit-export.sql statements=48
+PASS 1 OK migration-v44-schema-s4.sql statements=9
+PASS 1 OK migration-v45-variant-s6.sql statements=16
+PASS 1 OK migration-v46-dependency-s7.sql statements=10
+PASS 1 OK migration-v47-candidate-s8.sql statements=11
+PASS 1 OK migration-v48-resource-owner.sql statements=2
+PASS 1 OK migration-v49-artifact-closure.sql statements=2
+PASS 1 OK migration-v50-task-run-lease-binding.sql statements=10
+PASS 1 OK migration-v51-runtime-session-link.sql statements=5
+PASS 1 OK migration-v52-authz-decision-indexes.sql statements=3
+PASS 1 OK migration-v53-phase2-asset-v2.sql statements=41
+PASS 1 OK migration-v54-phase2-ontology-delivery.sql statements=6
+PASS 1 OK migration-v55-phase2-node-capabilities.sql statements=1
+PASS 1 OK migration-v56-p07-erp-audit-persistence.sql statements=27
+PASS 1 OK migration-v57-p07-erp-write-idempotency.sql statements=12
+PASS 1 OK migration-v59-phase2-runtime-identity.sql statements=18
+PASS 1 OK migration-v58-p1-asset-types.sql statements=22
+PASS 1 OK migration-v60-knowledge-index-build.sql statements=9
+PASS 1 OK migration-v61-p1-mkt-application-subscription.sql statements=20
+PASS 1 OK migration-v62-p1-context-provider-assets.sql statements=9
+PASS 1 OK migration-v63-p1-knowledge-context-schema-tighten.sql statements=2
+PASS 1 OK migration-v64-p1-tenant-config.sql statements=2
+PASS 1 OK migration-v65-task-run-artifact.sql statements=3
+PASS 1 OK migration-v66-sec-approval-consumption.sql statements=9
+PASS 1 OK migration-v67-package-release-approval-consumption.sql statements=5
+PASS 1 OK migration-v68-modeling-session-tenant.sql statements=2
+PASS 1 OK migration-v69-package-release-approval-kind.sql statements=6
+PASS 1 OK migration-v70-legacy-asset-version-map.sql statements=4
+PASS 1 OK migration-v71-acx-a-type-schema-seed.sql statements=2
+PASS 1 role_count=0 file=migration-v72-asset-version-content-revoke.sql
+PASS 1 CREATE ROLE eaagp_app NOLOGIN :: CREATE ROLE
+PASS 1 v72 statements=10 tags=BEGIN,GRANT,GRANT,GRANT,ALTER DEFAULT PRIVILEGES,ALTER DEFAULT PRIVILEGES,REVOKE,REVOKE,REVOKE,GRANT,GRANT,COMMIT
+==== pass 1 complete ====
+==== pass 2 start ====
+PASS 2 OK schema.sql statements=28
+PASS 2 OK migration-p2.sql statements=7
+PASS 2 OK migration-v31.sql statements=8
+PASS 2 OK migration-v31-node.sql statements=3
+PASS 2 OK migration-v31-detailed.sql statements=12
+PASS 2 OK migration-v31-detailed2.sql statements=11
+PASS 2 OK migration-v31-events.sql statements=2
+PASS 2 OK migration-v31-lease.sql statements=1
+PASS 2 OK migration-v31-mtls.sql statements=3
+PASS 2 OK migration-v31-orgsync.sql statements=1
+PASS 2 OK migration-v31-sample.sql statements=1
+PASS 2 OK migration-v31-runtime-hardening.sql statements=3
+PASS 2 OK migration-v31-release-signing.sql statements=3
+PASS 2 OK migration-v31-outbox-hardening.sql statements=3
+PASS 2 OK migration-v31-auth-hardening.sql statements=2
+PASS 2 OK migration-v31-assignment-authority.sql statements=10
+PASS 2 OK migration-v31-asset-production.sql statements=17
+PASS 2 OK migration-v31-domain-studios.sql statements=11
+PASS 2 OK migration-v31-context-studio.sql statements=3
+PASS 2 OK migration-v31-task-context.sql statements=14
+PASS 2 OK migration-v31-context-delivery.sql statements=5
+PASS 2 OK migration-v31-tenant-authz.sql statements=5
+PASS 2 OK migration-v31-studio-backends.sql statements=36
+PASS 2 OK migration-p2-tool-dependencies.sql statements=2
+PASS 2 OK migration-v31-skill-manifest.sql statements=8
+PASS 2 OK migration-v31-sec-resource-revocation.sql statements=6
+PASS 2 OK migration-v31-review-hold.sql statements=21
+PASS 2 OK migration-v31-resource-tool-events.sql statements=7
+PASS 2 OK migration-v31-flt-dsh-resource.sql statements=18
+PASS 2 OK migration-v31-automation-dispatch.sql statements=6
+PASS 2 OK migration-v31-automation-dispatch-tenant-key.sql statements=16
+PASS 2 OK migration-v31-flt-tool-state-sync-failed.sql statements=2
+PASS 2 OK migration-v32-sec-approvals.sql statements=70
+PASS 2 OK migration-v32-rbr-evaluation-binding.sql statements=3
+PASS 2 OK migration-v31-market-listing.sql statements=4
+PASS 2 OK migration-v31-market-grant.sql statements=10
+PASS 2 OK migration-v32-deliv-session.sql statements=18
+PASS 2 OK migration-v33-sec-pdp-idempotency.sql statements=12
+PASS 2 OK migration-v34-sec-approval-status.sql statements=13
+PASS 2 OK migration-v34-sec-idempotency-expand.sql statements=14
+PASS 2 OK migration-v35-role-assignment-tenant.sql statements=4
+PASS 2 OK migration-v36-asset-identity-s1.sql statements=15
+PASS 2 OK migration-v37-rbr-role-definition.sql statements=11
+PASS 2 OK migration-v38-asset-version-lifecycle.sql statements=7
+PASS 2 OK migration-v39-tool-connector-s3.sql statements=34
+PASS 2 OK migration-v40-ontology-s5.sql statements=13
+PASS 2 OK migration-v41-sec-action-execution.sql statements=29
+PASS 2 OK migration-v42-offline-lease-v2.sql statements=35
+PASS 2 OK migration-v43-audit-export.sql statements=48
+PASS 2 OK migration-v44-schema-s4.sql statements=9
+PASS 2 OK migration-v45-variant-s6.sql statements=16
+PASS 2 OK migration-v46-dependency-s7.sql statements=10
+PASS 2 OK migration-v47-candidate-s8.sql statements=11
+PASS 2 OK migration-v48-resource-owner.sql statements=2
+PASS 2 OK migration-v49-artifact-closure.sql statements=2
+PASS 2 OK migration-v50-task-run-lease-binding.sql statements=10
+PASS 2 OK migration-v51-runtime-session-link.sql statements=5
+PASS 2 OK migration-v52-authz-decision-indexes.sql statements=3
+PASS 2 OK migration-v53-phase2-asset-v2.sql statements=41
+PASS 2 OK migration-v54-phase2-ontology-delivery.sql statements=6
+PASS 2 OK migration-v55-phase2-node-capabilities.sql statements=1
+PASS 2 OK migration-v56-p07-erp-audit-persistence.sql statements=27
+PASS 2 OK migration-v57-p07-erp-write-idempotency.sql statements=12
+PASS 2 OK migration-v59-phase2-runtime-identity.sql statements=18
+PASS 2 OK migration-v58-p1-asset-types.sql statements=22
+PASS 2 OK migration-v60-knowledge-index-build.sql statements=9
+PASS 2 OK migration-v61-p1-mkt-application-subscription.sql statements=20
+PASS 2 OK migration-v62-p1-context-provider-assets.sql statements=9
+PASS 2 OK migration-v63-p1-knowledge-context-schema-tighten.sql statements=2
+PASS 2 OK migration-v64-p1-tenant-config.sql statements=2
+PASS 2 OK migration-v65-task-run-artifact.sql statements=3
+PASS 2 OK migration-v66-sec-approval-consumption.sql statements=9
+PASS 2 OK migration-v67-package-release-approval-consumption.sql statements=5
+PASS 2 OK migration-v68-modeling-session-tenant.sql statements=2
+PASS 2 OK migration-v69-package-release-approval-kind.sql statements=6
+PASS 2 OK migration-v70-legacy-asset-version-map.sql statements=4
+PASS 2 OK migration-v71-acx-a-type-schema-seed.sql statements=2
+PASS 2 role_count=1 file=migration-v72-asset-version-content-revoke.sql
+PASS 2 CREATE ROLE skipped because eaagp_app already exists
+PASS 2 v72 statements=10 tags=BEGIN,GRANT,GRANT,GRANT,ALTER DEFAULT PRIVILEGES,ALTER DEFAULT PRIVILEGES,REVOKE,REVOKE,REVOKE,GRANT,GRANT,COMMIT
+==== pass 2 complete ====
+==== set role probes ====
 Pager usage is off.
+Output format is unaligned.
+Field separator is " | ".
+==== version ====
+version
+PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+(1 row)
 ==== role ====
-  rolname  | rolsuper | rolcanlogin | rolcreatedb | rolcreaterole | rolbypassrls 
------------+----------+-------------+-------------+---------------+--------------
- eaagp_app | f        | f           | f           | f             | f
- mfg       | t        | t           | t           | t             | t
+rolname | rolsuper | rolcanlogin | rolcreatedb | rolcreaterole | rolbypassrls
+eaagp_app | f | f | f | f | f
+mfg | t | t | t | t | t
 (2 rows)
-
 ==== asset_version columns ====
- ordinal_position |       column_name       |        data_type         | is_nullable 
-------------------+-------------------------+--------------------------+-------------
-                1 | id                      | text                     | NO
-                2 | asset_id                | text                     | NO
-                3 | version                 | text                     | NO
-                4 | content_digest          | text                     | YES
-                5 | schema                  | jsonb                    | YES
-                6 | deps                    | jsonb                    | YES
-                7 | acl                     | jsonb                    | YES
-                8 | eval_status             | text                     | YES
-                9 | created_by              | text                     | YES
-               10 | created_at              | timestamp with time zone | NO
-               11 | source                  | jsonb                    | NO
-               12 | draft_id                | text                     | YES
-               13 | source_variant_id       | text                     | YES
-               14 | source_variant_revision | integer                  | YES
-               15 | status                  | text                     | NO
-               16 | replaced_by_version_id  | text                     | YES
-               17 | deprecated_at           | timestamp with time zone | YES
-               18 | deprecated_by           | text                     | YES
-               19 | deprecation_reason      | text                     | YES
-               20 | lifecycle_revision      | integer                  | NO
-               21 | asset_type_code         | text                     | YES
-               22 | type_schema_version     | text                     | YES
-               23 | source_digest           | text                     | YES
-               24 | compiled_digest         | text                     | YES
-               25 | compiler_version        | text                     | YES
-               26 | lifecycle_state         | text                     | YES
-               27 | lifecycle_state_at      | timestamp with time zone | YES
-               28 | approval_id             | text                     | YES
+ordinal_position | column_name | data_type | is_nullable
+1 | id | text | NO
+2 | asset_id | text | NO
+3 | version | text | NO
+4 | content_digest | text | YES
+5 | schema | jsonb | YES
+6 | deps | jsonb | YES
+7 | acl | jsonb | YES
+8 | eval_status | text | YES
+9 | created_by | text | YES
+10 | created_at | timestamp with time zone | NO
+11 | source | jsonb | NO
+12 | draft_id | text | YES
+13 | source_variant_id | text | YES
+14 | source_variant_revision | integer | YES
+15 | status | text | NO
+16 | replaced_by_version_id | text | YES
+17 | deprecated_at | timestamp with time zone | YES
+18 | deprecated_by | text | YES
+19 | deprecation_reason | text | YES
+20 | lifecycle_revision | integer | NO
+21 | asset_type_code | text | YES
+22 | type_schema_version | text | YES
+23 | source_digest | text | YES
+24 | compiled_digest | text | YES
+25 | compiler_version | text | YES
+26 | lifecycle_state | text | YES
+27 | lifecycle_state_at | timestamp with time zone | YES
+28 | approval_id | text | YES
 (28 rows)
-
 ==== table privileges for eaagp_app on asset_version ====
- privilege_type 
-----------------
- INSERT
- SELECT
+privilege_type
+INSERT
+SELECT
 (2 rows)
-
 ==== UPDATE column privileges for eaagp_app ====
-      column_name       
-------------------------
- approval_id
- deprecated_at
- deprecated_by
- deprecation_reason
- eval_status
- lifecycle_revision
- lifecycle_state
- lifecycle_state_at
- replaced_by_version_id
- status
+column_name
+approval_id
+deprecated_at
+deprecated_by
+deprecation_reason
+eval_status
+lifecycle_revision
+lifecycle_state
+lifecycle_state_at
+replaced_by_version_id
+status
 (10 rows)
-
 ==== privilege counts for eaagp_app ====
- privilege_type | objects 
-----------------+---------
- DELETE         |     171
- INSERT         |     172
- SELECT         |     172
- UPDATE         |     171
+privilege_type | objects
+DELETE | 171
+INSERT | 172
+SELECT | 172
+UPDATE | 171
 (4 rows)
-
 ==== insert as eaagp_app ====
 SET
 INSERT 0 1
 INSERT 0 2
- insert_user |       id        | lifecycle_state | content_digest 
--------------+-----------------+-----------------+----------------
- eaagp_app   | ver.r202.draft  | DRAFT           | sha256:draft
- eaagp_app   | ver.r202.frozen | FROZEN          | sha256:frozen
+insert_user | id | lifecycle_state | content_digest
+eaagp_app | ver.r202.draft | DRAFT | sha256:draft
+eaagp_app | ver.r202.frozen | FROZEN | sha256:frozen
 (2 rows)
-
-==== content UPDATE on unfrozen row (must fail) ====
-psql:/tmp/r202-probe.sql:57: ERROR:  42501: permission denied for table asset_version
+==== content UPDATE on unfrozen row (9 columns, must fail) ====
+COLUMN schema
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:58: ERROR:  42501: permission denied for table asset_version
+COLUMN deps
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:59: ERROR:  42501: permission denied for table asset_version
+COLUMN acl
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:60: ERROR:  42501: permission denied for table asset_version
+COLUMN source
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:61: ERROR:  42501: permission denied for table asset_version
+COLUMN content_digest
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:62: ERROR:  42501: permission denied for table asset_version
+COLUMN compiled_digest
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:63: ERROR:  42501: permission denied for table asset_version
+COLUMN source_digest
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:64: ERROR:  42501: permission denied for table asset_version
+COLUMN asset_type_code
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:65: ERROR:  42501: permission denied for table asset_version
+COLUMN type_schema_version
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-==== content UPDATE on frozen row (must fail) ====
-psql:/tmp/r202-probe.sql:68: ERROR:  42501: permission denied for table asset_version
+==== content UPDATE on frozen row (9 columns, must fail) ====
+COLUMN schema
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:69: ERROR:  42501: permission denied for table asset_version
+COLUMN deps
+ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+COLUMN acl
+ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+COLUMN source
+ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+COLUMN content_digest
+ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+COLUMN compiled_digest
+ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+COLUMN source_digest
+ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+COLUMN asset_type_code
+ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+COLUMN type_schema_version
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
 ==== DELETE both rows (must fail) ====
-psql:/tmp/r202-probe.sql:72: ERROR:  42501: permission denied for table asset_version
+ROW ver.r202.draft
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
-psql:/tmp/r202-probe.sql:73: ERROR:  42501: permission denied for table asset_version
+ROW ver.r202.frozen
+ERROR:  42501: permission denied for table asset_version
 LOCATION:  aclcheck_error, aclchk.c:2812
 ==== projection UPDATE on unfrozen row (must succeed) ====
 UPDATE 1
@@ -120,41 +321,21 @@ UPDATE 1
 UPDATE 1
 UPDATE 1
 UPDATE 1
-==== row after app-role probes ====
-       id        | lifecycle_state |   lifecycle_state_at   |   status   | eval_status | approval_id | replaced_by_version_id |     deprecated_at      | deprecated_by | deprecation_reason | lifecycle_revision | schema_text | deps_text | acl_text | source_text | content_digest |    compiled_digest     |    source_digest     | asset_type_code | type_schema_version 
------------------+-----------------+------------------------+------------+-------------+-------------+------------------------+------------------------+---------------+--------------------+--------------------+-------------+-----------+----------+-------------+----------------+------------------------+----------------------+-----------------+---------------------
- ver.r202.draft  | EVALUATED       | 2026-12-14 02:00:00+00 | DEPRECATED | passed      | appr.r202   | ver.r202.frozen        | 2026-12-14 02:01:00+00 | lab           | lab-projection     |                  2 | {"k": 1}    | []        | {}       | {}          | sha256:draft   | sha256:compiled-draft  | sha256:source-draft  | skill           | eaagp.skill/v1
- ver.r202.frozen | FROZEN          |                        | ACTIVE     |             |             |                        |                        |               |                    |                  1 | {"k": 1}    | []        | {}       | {}          | sha256:frozen  | sha256:compiled-frozen | sha256:source-frozen | skill           | eaagp.skill/v1
+==== projection UPDATE on frozen row (must succeed) ====
+UPDATE 1
+==== rows after app-role probes ====
+id | lifecycle_state | status | eval_status | lifecycle_revision | schema_text | deps_text | acl_text | source_text | content_digest | compiled_digest | source_digest | asset_type_code | type_schema_version
+ver.r202.draft | EVALUATED | DEPRECATED | passed | 2 | {"k": 1} | [] | {} | {} | sha256:draft | sha256:compiled-draft | sha256:source-draft | skill | eaagp.skill/v1
+ver.r202.frozen | FROZEN | ACTIVE | held | 1 | {"k": 1} | [] | {} | {} | sha256:frozen | sha256:compiled-frozen | sha256:source-frozen | skill | eaagp.skill/v1
 (2 rows)
-
 ==== owner mfg bypasses the revoke ====
 RESET
- owner_user 
-------------
- mfg
+owner_user
+mfg
 (1 row)
-
 INSERT 0 1
 UPDATE 1
-       id       | schema_text |     content_digest     
-----------------+-------------+------------------------
- ver.r202.owner | {"k": 9}    | sha256:owner-rewritten
+id | schema_text | content_digest
+ver.r202.owner | {"k": 9} | sha256:owner-rewritten
 (1 row)
-
-==== replay v72 (must fail, role already exists, transaction rolled back) ====
-BEGIN
-psql:/tmp/r202-probe.sql:111: ERROR:  42710: role "eaagp_app" already exists
-LOCATION:  CreateRole, user.c:376
-ROLLBACK
-==== after failed replay, unfrozen content UPDATE still fails ====
-SET
-psql:/tmp/r202-probe.sql:116: ERROR:  42501: permission denied for table asset_version
-LOCATION:  aclcheck_error, aclchk.c:2812
- content_digest 
-----------------
- sha256:draft
-(1 row)
-
-==== repeating the projection GRANT alone does not error ====
-RESET
-GRANT
+checks denied_42501=20 projection_update_1=12
