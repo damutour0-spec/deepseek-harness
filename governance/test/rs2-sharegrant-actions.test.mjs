@@ -115,9 +115,16 @@ before(async () => {
     rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
   }
 
-  await rawPool.query('DELETE FROM share_grant WHERE version_id=$1', [VERSION_ID]);
-  await rawPool.query('DELETE FROM asset_version WHERE id=$1', [VERSION_ID]);
-  await rawPool.query("DELETE FROM asset_definition WHERE id='asset_a_skill'");
+  const owner = await rawPool.connect();
+  try {
+    // GAPA-R2-02: asset_version cleanup stays on the session owner. eaagp_app cannot DELETE.
+    await owner.query('RESET ROLE');
+    await owner.query('DELETE FROM share_grant WHERE version_id=$1', [VERSION_ID]);
+    await owner.query('DELETE FROM asset_version WHERE id=$1', [VERSION_ID]);
+    await owner.query("DELETE FROM asset_definition WHERE id='asset_a_skill'");
+  } finally {
+    owner.release();
+  }
   await rawPool.query(`INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, tags, source, license)
     VALUES ('asset_a_skill','Skill','Alpha Skill','u.rs2.owner','tenant_a','active','skill','["safety"]','{}','MIT')`);
   await rawPool.query(`INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by)
