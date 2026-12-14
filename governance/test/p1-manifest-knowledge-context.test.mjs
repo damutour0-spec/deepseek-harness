@@ -530,22 +530,35 @@ async function seedProducerRows() {
   );
 
   // CONTEXT：context 资产版本 + 已绑定 provider（P1-4 形态）。
+  // ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE：content_digest 必须是声明 canonical JSON 复算值，
+  // 且精确版本 + Digest 上必须有 passed `context.provider-contract/1` 评估结果。
   await client.query(
     `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, asset_type_code, current_version)
      VALUES ($1,'Context','Context',$2,$3,'active','context','context','1.2.0')`,
     [CONTEXT_REF, 'u.owner', TENANT],
   );
+  const contextSchema = {
+    schemaVersion: 'eaagp.context/v1',
+    providerRef: CONTEXT_PROVIDER_REF,
+    delivery: 'REFERENCE',
+    required: true,
+    provider: { providerId: 'cp.mfg-order-context', providerRef: CONTEXT_PROVIDER_REF, sourceKind: 'request-facts', freshnessSeconds: 30, sections: ['work', 'realtime'] },
+    capabilities: { reference: true, sourceKind: 'request-facts', sections: ['work', 'realtime'] },
+  };
+  const contextDigest = digestContent(contextSchema);
   await client.query(
     `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version, lifecycle_state)
      VALUES ($1,$2,'1.2.0',$3,$4::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.owner','ACTIVE','context','eaagp.context/v1','PUBLISHED')`,
-    [CONTEXT_VERSION_ID, CONTEXT_REF, D('d'), JSON.stringify({
-      schemaVersion: 'eaagp.context/v1',
-      providerRef: CONTEXT_PROVIDER_REF,
-      delivery: 'REFERENCE',
-      required: true,
-      provider: { providerId: 'cp.mfg-order-context', providerRef: CONTEXT_PROVIDER_REF, sourceKind: 'request-facts', freshnessSeconds: 30, sections: ['work', 'realtime'] },
-      capabilities: { reference: true, sourceKind: 'request-facts', sections: ['work', 'realtime'] },
-    })],
+    [CONTEXT_VERSION_ID, CONTEXT_REF, contextDigest, JSON.stringify(contextSchema)],
+  );
+  await client.query(
+    `INSERT INTO asset_evaluation_runs
+       (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, checks, created_by, finished_at)
+     VALUES ('aer.ctx.p15',$1,$2,$3,'context-provider-contract/v1','context.provider-contract/1','passed',$4::jsonb,'u.owner',now())`,
+    [TENANT, CONTEXT_VERSION_ID, contextDigest, JSON.stringify([
+      { id: 'schema-version', status: 'passed' },
+      { id: 'digest-recompute', status: 'passed' },
+    ])],
   );
   await client.query(
     `INSERT INTO context_provider_definitions
@@ -628,6 +641,8 @@ test('生产者 DB 采集：KNOWLEDGE/CONTEXT Entry 的 indexBuild/provider/requ
   assert.equal(context.providerRef, CONTEXT_PROVIDER_REF);
   assert.equal(context.required, true);
   assert.equal(context.metadata.sourceKind, 'request-facts');
+  assert.equal(context.metadata.evaluationRunId, 'aer.ctx.p15');
+  assert.match(context.metadata.verificationDigest, /^sha256:[0-9a-f]{64}$/);
 
   // 采集结果必须能通过 normalizeManifestEntries 的结构校验。
   assert.doesNotThrow(() => normalizeManifestEntries(entries));

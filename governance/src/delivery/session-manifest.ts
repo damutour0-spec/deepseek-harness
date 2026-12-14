@@ -179,7 +179,9 @@ export const MAX_REFERENCE_ENTRY_METADATA_BYTES = 8 * 1024;
 /** 契约 §1.5：允许的 metadata 键（白名单；其它键忽略且不参与 digest 语义）。 */
 export const REFERENCE_ENTRY_METADATA_KEYS: Readonly<Record<ReferenceEntryType, readonly string[]>> = Object.freeze({
   KNOWLEDGE: Object.freeze(['schemaVersion', 'indexBuildDigest', 'retrievalMode', 'aclRef', 'contentLanguage', 'note']),
-  CONTEXT: Object.freeze(['schemaVersion', 'supportedSections', 'freshnessSeconds', 'sourceKind', 'note']),
+  // ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE：verificationDigest / evaluationRunId 是 CONTEXT 的验证结果
+  // （精确版本 + Digest 上的 passed `context.provider-contract/1` 评估证据），属五项引用闭包之一。
+  CONTEXT: Object.freeze(['schemaVersion', 'supportedSections', 'freshnessSeconds', 'sourceKind', 'verificationDigest', 'evaluationRunId', 'note']),
 });
 /** 契约 §1.5 禁止项：正文 / chunk / endpoint / secret / 用户清单。命中即拒绝（fail-closed）。 */
 const FORBIDDEN_METADATA_KEYS = new Set([
@@ -328,6 +330,11 @@ function normalizeReferenceEntry(
       if (allowed.includes(key)) metadata[key] = raw.metadata[key];
     }
     if (metadata.indexBuildDigest !== undefined) assertDigest(metadata.indexBuildDigest);
+    // ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE：结构校验（历史 Manifest 无该键仍可验签；生产者强制带齐）。
+    if (metadata.verificationDigest !== undefined) assertDigest(metadata.verificationDigest);
+    if (metadata.evaluationRunId !== undefined && (typeof metadata.evaluationRunId !== 'string' || !metadata.evaluationRunId.trim())) {
+      fail(422, code, `entries[${index}].metadata.evaluationRunId must be a non-empty string when present`);
+    }
     if (Object.keys(metadata).length === 0) metadata = undefined;
   }
   return { assetId, assetVersionId, indexBuildId, providerRef, accessScope, required, ...(metadata ? { metadata } : {}) };

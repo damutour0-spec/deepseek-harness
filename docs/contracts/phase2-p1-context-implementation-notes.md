@@ -194,6 +194,9 @@ cd governance
 | `CONTEXT_FORGE_ADAPTER_UNAVAILABLE` | 503 | ContextForge Adapter 未启用（可选 PoC） |
 | `CONTEXT_FORGE_ADAPTER_NOT_CONFIGURED` | 503 | 模式=configured 但缺 endpoint/secretRef |
 | `CONTEXT_FORGE_REMOTE_NOT_IMPLEMENTED` | 503 | 配置完整但远端实现 NOT RUN |
+| `CONTEXT_REFERENCE_CLOSURE_INCOMPLETE` | 409 | M2 `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE`：五字段引用闭包缺任一字段（`details.missingFields` 指出 `provider`/`exactVersion`/`identity`/`contentIntegrity`/`verification`） |
+| `CONTEXT_REFERENCE_CONTENT_INTEGRITY_INVALID` | 409 | M2：`content_digest` 缺失/不是 `sha256:<64hex>`，或与声明 canonical JSON 复算值不一致，或 schema 版本不是 `eaagp.context/v1` |
+| `CONTEXT_REFERENCE_VERIFICATION_MISSING` | 409 | M2：精确版本 + `content_digest` 上没有 passed 的 `context.provider-contract/1` 评估结果 |
 
 复用既有：`MF_PROVIDER_REF_INVALID`、`RT_SESSION_NOT_ACTIVE`、`GRANT_NOT_ACTIVE`、`GRANT_EXPIRED`、`ASSET_VERSION_NOT_FOUND`、`ASSET_LEGACY_SCHEMA_PROMOTION_REQUIRED`、`SECRET_CONTENT_DETECTED`、`AUTHORIZATION_UNAVAILABLE`。
 
@@ -201,5 +204,37 @@ cd governance
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-14 | **M2 `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE`**：新增 §11 Context REFERENCE 闭包（五项字段进入 Release/Manifest CONTEXT 条目；缺任一项拒绝进入可消费 Release；实时解析不产生新 AssetVersion）。 |
 | 2026-11-25 | **P1-11 勘误追认**：§8-1 providerRef 允许点（D1，实现/测试已同步）；§8-3 Studio check-access/resolve 总是过 PDP 已追认（D3），历史租户 policy 回填与 P1-9 清单见勘误决议。 |
 | 2026-11-25 | P1-4 初版：v62、Provider 资产化流水线、describe/check-access/resolve 治理、RAGFlow Provider（mock）、ContextForge 可选 Adapter、ACL 合并、测试与文档。 |
+
+## 11. ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE（M2 REFERENCE 闭包）
+
+实现位置：`governance/src/context/context-reference-closure.ts`（新增）、
+`governance/src/delivery/knowledge-context-entry.ts`（`collectContextEntry` 与 `withKnowledgeContextEntries` 接线）、
+`governance/src/delivery/session-manifest.ts`（CONTEXT metadata 白名单增量）。
+测试：`governance/test/acx-a-type-context-reference-closure.test.mjs`。
+
+### 11.1 五项引用字段（与 Knowledge 同一套闭包）
+
+| # | 闭包字段 | Release/Manifest CONTEXT 条目落点 | DB 事实与校验 |
+|---|---|---|---|
+| 1 | Provider | `providerRef` (+ `delivery='REFERENCE'`) | `context_provider_definitions` active 绑定；`provider_ref` 与版本声明 `providerRef` / `provider.providerRef` 逐字一致 |
+| 2 | 精确版本 | `version` + `assetVersionId` (= `ref@version`) + `indexBuildId:null` | `asset_version.lifecycle_state='PUBLISHED'`；标签 `major.minor.patch`，拒绝 latest/stable |
+| 3 | 身份 | `assetId` (= `ref`)；`accessScope='tenant:<tenant>'` | 绑定 `asset_id` / `asset_version_id` / `asset_definition.id` / 租户一致；定义类型为 `context` |
+| 4 | 内容完整性 | `digest` (= `asset_version.content_digest`) | `content_digest = contextProviderContentDigest(version.schema)` 复算一致；`type_schema_version='eaagp.context/v1'` |
+| 5 | 验证结果 | `metadata.evaluationRunId` + `metadata.verificationDigest` | 精确版本 + Digest 上存在 passed 的 `asset_evaluation_runs`（`gate_version='context.provider-contract/1'`，checks 全 passed） |
+
+- `metadata.verificationDigest = digestContent({evaluationRunId, assetVersionId, contentDigest, gateVersion, datasetVersion, status, checks})`，
+  由 `contextReferenceVerificationDigest` 导出，QA 可从评估行复算。
+- **缺任一字段即拒绝进入可消费 Release**：`resolveContextReferenceClosure` 在 `collectContextEntry` 内执行；失败抛
+  `CONTEXT_REFERENCE_CLOSURE_INCOMPLETE` / `CONTEXT_REFERENCE_CONTENT_INTEGRITY_INVALID` /
+  `CONTEXT_REFERENCE_VERIFICATION_MISSING` / 既有 `CONTEXT_PROVIDER_*` 码（均 409），`issueReleaseManifest` 不落 `release_manifest` 行。
+- **不复制外部正文**：REFERENCE 条目只固定引用字段；Provider 解析结果只在运行期返回，不写入 `asset_version` /
+  ReleaseManifest / SessionManifest / `asset_artifact`。实时 resolve 不产生新的 AssetVersion。
+- **materialized=false 等价产物**：该项为引用字段集合（Provider / 精确版本 / 身份 / 内容完整性 / 验证结果），不是外部正文；
+  节点侧 REFERENCE 注册（`materialized=false`、`registered=true`、不落盘、不正文）沿用既有 node-agent，不在本卡改动。
+- **兼容边界**：`normalizeReferenceEntry` 对 CONTEXT metadata 的新键是**增量的**（结构合法则保留，历史 Manifest 缺键仍可验签）；
+  生产端（ReleaseManifest 签发）强制五项齐全。`context-provider-version.ts` 的 INSERT 顺序未改；node-agent 未改。
+- 回滚：回退本 PR 的代码/测试/文档；无迁移、无 schema 变更、无生产数据变更。业务回滚为停止将新的 Context
+  引用放进可消费 Release；不改旧 Digest。

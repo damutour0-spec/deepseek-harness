@@ -17,6 +17,10 @@
 // 并调用 `collectKnowledgeContextManifestEntries`（见实施注记 §8 偏差 2）。
 import { digestContent } from '../compiler.js';
 import { RELEASE_MANIFEST_SCHEMA_VERSION_V2, signManifestBody } from '../asset-production.js';
+import {
+  assertContextReferenceEntry,
+  resolveContextReferenceClosure,
+} from '../context/context-reference-closure.js';
 import type { EntryType, ManifestEntry } from './session-manifest.js';
 import { parseAccessScope } from './session-manifest.js';
 import { fail } from './schema.js';
@@ -175,36 +179,22 @@ async function collectKnowledgeEntry(db: Db, versionRow: any, resolvedConfig: an
 }
 
 async function collectContextEntry(db: Db, versionRow: any, resolvedConfig: any, tenantId: string): Promise<ManifestEntry> {
-  if (versionRow.lifecycle_state !== 'PUBLISHED') {
-    fail(409, KNOWLEDGE_CONTEXT_ENTRY_ERROR_CODES.CONTEXT_VERSION_NOT_PUBLISHED,
-      `context provider version ${versionRow.id} is ${versionRow.lifecycle_state ?? 'unknown'}; new sessions require PUBLISHED`, {
-        assetVersionId: versionRow.id, lifecycleState: versionRow.lifecycle_state ?? null,
-      });
-  }
-  const provider = (await db.query(
-    `SELECT id, provider_ref, asset_id, asset_version_id, delivery, status
-       FROM context_provider_definitions
-      WHERE asset_version_id=$1 AND status='active'`,
-    [versionRow.id],
-  )).rows[0];
-  if (!provider) {
-    fail(409, KNOWLEDGE_CONTEXT_ENTRY_ERROR_CODES.CONTEXT_PROVIDER_UNBOUND,
-      `context version ${versionRow.id} has no active context_provider_definitions row (bind the provider to an asset version first)`, {
-        assetVersionId: versionRow.id,
-      });
-  }
+  // ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE：Context 与 Knowledge 同一套 REFERENCE 闭包。
+  // 五项字段（Provider、精确版本、身份、内容完整性、验证结果）缺任一即拒绝进入可消费 Release，
+  // 由 `governance/src/context/context-reference-closure.ts` 统一解析与报错（明确错误码）。
+  const closure = await resolveContextReferenceClosure(db, { versionRow, tenantId });
   const declaration = versionRow.schema && typeof versionRow.schema === 'object' ? versionRow.schema : {};
   const required = requiredForEntry('CONTEXT', resolvedConfig, declaration);
-  return {
+  const entry: ManifestEntry = {
     type: 'CONTEXT',
-    ref: versionRow.asset_id,
-    assetId: versionRow.asset_id,
-    version: versionRow.version,
-    assetVersionId: versionRow.id,
+    ref: closure.identity.assetId,
+    assetId: closure.identity.assetId,
+    version: closure.exactVersion.version,
+    assetVersionId: closure.exactVersion.assetVersionId,
     indexBuildId: null,
-    providerRef: provider.provider_ref,
+    providerRef: closure.provider.providerRef,
     delivery: 'REFERENCE',
-    digest: versionRow.content_digest,
+    digest: closure.contentIntegrity.contentDigest,
     accessScope: accessScopeForEntry(resolvedConfig, tenantId),
     required,
     mandatory: required,
@@ -213,8 +203,13 @@ async function collectContextEntry(db: Db, versionRow: any, resolvedConfig: any,
       ['supportedSections', Array.isArray(declaration.capabilities?.sections) ? declaration.capabilities.sections : declaration.provider?.sections],
       ['freshnessSeconds', declaration.provider?.freshnessSeconds],
       ['sourceKind', declaration.provider?.sourceKind ?? declaration.capabilities?.sourceKind],
+      // 验证结果（第五项）：精确版本 + Digest 上的 passed 评估证据。
+      ['evaluationRunId', closure.verification.evaluationRunId],
+      ['verificationDigest', closure.verification.verificationDigest],
     ]),
   };
+  // 防御：Entry 形状本身也必须带齐五项引用字段（缺任一 → CONTEXT_REFERENCE_CLOSURE_INCOMPLETE）。
+  return assertContextReferenceEntry(entry);
 }
 
 /**
@@ -240,7 +235,8 @@ export async function collectKnowledgeContextManifestEntries(
     if (seen.has(ref.asset_version_id)) continue;
     seen.add(ref.asset_version_id);
     const versionRow = (await db.query(
-      `SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema, av.lifecycle_state, ad.tenant_id AS definition_tenant_id
+      `SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema, av.lifecycle_state,
+              av.type_schema_version, ad.tenant_id AS definition_tenant_id
          FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id
         WHERE av.id=$1`,
       [ref.asset_version_id],
@@ -273,6 +269,10 @@ export function withKnowledgeContextEntries(
 ): { manifest: Record<string, any>; contentDigest: string; appended: ManifestEntry[] } {
   if (!Array.isArray(entries)) fail(422, 'MF_INVALID_ENTRIES', 'entries must be an array');
   const applied = entries.filter((entry) => entry.type === 'KNOWLEDGE' || entry.type === 'CONTEXT');
+  // ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE：追加进 ReleaseManifest 的 CONTEXT 条目也必须带齐五项引用字段。
+  for (const entry of applied) {
+    if (entry.type === 'CONTEXT') assertContextReferenceEntry(entry);
+  }
   const { contentDigest: _omitDigest, signature: _omitSignature, ...baseBody } = baseManifest ?? {};
   const existing = Array.isArray(baseBody.entries) ? baseBody.entries : [];
   const keys = new Set(existing.map((entry: any) => `${entry?.type}|${entry?.ref}`));
