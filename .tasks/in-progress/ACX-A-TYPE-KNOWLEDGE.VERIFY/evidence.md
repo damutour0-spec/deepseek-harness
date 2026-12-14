@@ -3,7 +3,8 @@
 | 项 | 内容 |
 |---|---|
 | 任务卡 | `ACX-A-TYPE-KNOWLEDGE.VERIFY`（`.tasks/in-progress/AC-M2-PLAN/m2-task-plan-20261212.md`） |
-| 状态 | 实验室八行实跑完成。未写 `release.CONSUMABLE`。PR 待开、不合并 |
+| 状态 | 实验室八行实跑完成。未写 `release.CONSUMABLE`。PR #102 已开、不合并 |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/102 |
 | 日期 | 2026-12-14 |
 | 分支 | `lab/acx-a-type-knowledge-verify` |
 | 基线 | `feat/eaagp001-ontology-skill` @ `6db99f2776fca0087a01ae030f0449dfa73e0da9`（含已合并的 #98 Knowledge 闭包、#99 Ontology、#100 Schema） |
