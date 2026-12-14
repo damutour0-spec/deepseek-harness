@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
@@ -117,7 +117,7 @@ async function publishAssetVersion(assetId, versionId, version, digest) {
 
 before(async () => {
   process.env.AUTH_DISABLED = 'true';
-  process.env.STORAGE_DIR = mkdtempSync(`${tmpdir()}\\acx-schema-verify-`);
+  process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'acx-schema-verify-'));
   const pair = generateKeyPairSync('ed25519');
   process.env.RELEASE_SIGNING_PRIVATE_KEY = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   process.env.RELEASE_SIGNING_PUBLIC_KEY = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
