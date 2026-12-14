@@ -469,7 +469,29 @@ test('已映射对象与权威 GET 一致，未映射行只读且不能发布，
       assert.equal(deniedDetail.statusCode, 404, deniedDetail.body);
       assert.equal(deniedDetail.body.includes('Owned by A'), false);
       assert.equal(deniedDetail.body.includes(owned.contentDigest), false);
+      assert.equal(deniedDetail.body.includes('decisionId'), false);
       assert.equal(JSON.parse(deniedDetail.body).error, 'not_found');
+      const hiddenAudit = (await admin.query(
+        `SELECT outcome, safe_reason_code, action, resource_type
+           FROM asset_audit_event
+          WHERE resource_id=$1 AND outcome='DENY'
+          ORDER BY sequence DESC LIMIT 1`,
+        [owned.id],
+      )).rows[0];
+      assert.equal(hiddenAudit.outcome, 'DENY');
+      assert.equal(hiddenAudit.safe_reason_code, 'ASSET_NOT_FOUND');
+      assert.equal(hiddenAudit.action, 'ast.asset.read');
+      assert.equal(hiddenAudit.resource_type, 'asset_definition');
+      const missing = await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.missing',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      });
+      assert.equal(missing.statusCode, 404, missing.body);
+      assert.equal((await admin.query(
+        'SELECT count(*)::int AS n FROM asset_audit_event WHERE resource_id=$1',
+        ['skill.r204.missing'],
+      )).rows[0].n, 0);
       const wrongTenant = await app.inject({
         method: 'GET',
         url: '/assets?tenantId=tenant-a',
@@ -477,7 +499,12 @@ test('已映射对象与权威 GET 一致，未映射行只读且不能发布，
       });
       assert.equal(wrongTenant.statusCode, 403, wrongTenant.body);
       assert.equal(JSON.parse(wrongTenant.body).error, 'TENANT_ACCESS_DENIED');
+      assert.equal(typeof JSON.parse(wrongTenant.body).decisionId, 'string');
       assert.equal(wrongTenant.body.includes('Owned by A'), false);
+      assert.ok((await admin.query(
+        `SELECT count(*)::int AS n FROM asset_audit_event
+          WHERE safe_reason_code='TENANT_ACCESS_DENIED' AND action='ast.asset.list' AND outcome='DENY'`,
+      )).rows[0].n >= 1);
       const noMembership = await app.inject({
         method: 'GET',
         url: '/assets',
@@ -515,6 +542,12 @@ test('已映射对象与权威 GET 一致，未映射行只读且不能发布，
       })).body);
       assert.equal(shared.id, owned.id);
       assert.equal(shared.tenantId, 'tenant-a');
+      assert.equal(shared.version, '1.0.0');
+      assert.equal(shared.contentDigest, owned.contentDigest);
+      assert.equal(shared.contentRedacted, true);
+      assert.equal(shared.schema, undefined);
+      assert.equal(shared.deps, undefined);
+      assert.equal(shared.acl_roles, undefined);
       const sharedList = await app.inject({
         method: 'GET',
         url: '/assets',
@@ -522,6 +555,185 @@ test('已映射对象与权威 GET 一致，未映射行只读且不能发布，
       });
       assert.equal(sharedList.body.includes('skill.r204.owned'), true);
       assert.equal(sharedList.body.includes('skill.r204.secret'), true);
+
+      const layered = await insertCanonicalAsset(pool, {
+        id: 'skill.r204.layered',
+        kind: 'skill',
+        name: 'Layered',
+        version: '1.0.0',
+        owner: 'u.a',
+        tags: [],
+        schema: { marker: 'v1-schema-marker' },
+        deps: ['skill.r204.dep.v1'],
+        aclRoles: ['v1-reader'],
+        aclScopes: ['v1-scope'],
+      });
+      const v2Digest = 'sha256:' + 'd'.repeat(64);
+      await admin.query(
+        `INSERT INTO asset_version
+           (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, source)
+         VALUES ($1,$2,'2.0.0',$3,'{"marker":"v2-schema-marker"}'::jsonb,'["skill.r204.dep.v2"]'::jsonb,
+                 '{"roles":["v2-reader"],"dataScopes":["v2-scope"]}'::jsonb,'unevaluated','u.a','{}'::jsonb)`,
+        [`${layered.id}@2.0.0`, layered.id, v2Digest],
+      );
+      await admin.query(
+        `UPDATE asset_definition SET current_version='2.0.0', tenant_id='tenant-a' WHERE id=$1`,
+        [layered.id],
+      );
+      await admin.query(
+        `INSERT INTO share_grant
+           (id, tenant_id, version_id, asset_id, owner_tenant_id, grantee_tenant_id, actions, expires_at, revision, created_by)
+         VALUES ('sg.r204.v1','tenant-a',$1,$2,'tenant-a','tenant-b',$3::jsonb, now() + interval '1 day', 1, 'user-a')`,
+        [layered.authoritativeVersionId, layered.id, JSON.stringify(['ast.version.read'])],
+      );
+      const ownerLayered = JSON.parse((await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.layered',
+        headers: { 'x-test-auth': JSON.stringify(memberA) },
+      })).body);
+      assert.equal(ownerLayered.version, '2.0.0');
+      assert.equal(ownerLayered.contentDigest, v2Digest);
+      assert.equal(ownerLayered.contentRedacted, false);
+      assert.equal(ownerLayered.schema.marker, 'v2-schema-marker');
+      const grantedLayer = JSON.parse((await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.layered',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      })).body);
+      assert.equal(grantedLayer.version, '1.0.0');
+      assert.equal(grantedLayer.authoritativeVersionId, layered.authoritativeVersionId);
+      assert.equal(grantedLayer.contentDigest, layered.contentDigest);
+      assert.equal(grantedLayer.contentRedacted, true);
+      assert.equal(grantedLayer.schema, undefined);
+      assert.equal(grantedLayer.deps, undefined);
+      assert.equal(grantedLayer.acl_roles, undefined);
+      assert.equal(grantedLayer.acl_scopes, undefined);
+      const grantedText = JSON.stringify(grantedLayer);
+      assert.equal(grantedText.includes(v2Digest), false);
+      assert.equal(grantedText.includes('v2-schema-marker'), false);
+      assert.equal(grantedText.includes('v1-schema-marker'), false);
+      assert.equal(grantedText.includes('v2-reader'), false);
+      const layeredList = JSON.parse((await app.inject({
+        method: 'GET',
+        url: '/assets',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      })).body).filter((row) => row.id === 'skill.r204.layered');
+      assert.equal(layeredList.length, 1);
+      assert.equal(layeredList[0].version, '1.0.0');
+      assert.equal(layeredList[0].contentDigest, layered.contentDigest);
+      assert.equal(layeredList[0].contentRedacted, true);
+      const hiddenV2 = await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.layered?version=2.0.0',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      });
+      assert.equal(hiddenV2.statusCode, 404, hiddenV2.body);
+      assert.equal(hiddenV2.body.includes(v2Digest), false);
+      assert.equal(hiddenV2.body.includes('v2-schema-marker'), false);
+      assert.equal(hiddenV2.body.includes('decisionId'), false);
+      assert.ok((await admin.query(
+        `SELECT count(*)::int AS n FROM asset_audit_event
+          WHERE resource_id=$1 AND outcome='DENY' AND safe_reason_code='ASSET_NOT_FOUND'`,
+        [layered.id],
+      )).rows[0].n >= 1);
+
+      const readable = await insertCanonicalAsset(pool, {
+        id: 'skill.r204.readable',
+        kind: 'skill',
+        name: 'Readable',
+        version: '1.0.0',
+        owner: 'u.a',
+        tags: [],
+        schema: { marker: 'content-visible' },
+        deps: ['skill.r204.dep.content'],
+        aclRoles: ['content-reader'],
+        aclScopes: ['content-scope'],
+      });
+      await admin.query('UPDATE asset_definition SET tenant_id=$2 WHERE id=$1', [readable.id, 'tenant-a']);
+      await admin.query(
+        `INSERT INTO share_grant
+           (id, tenant_id, version_id, asset_id, owner_tenant_id, grantee_tenant_id, actions, expires_at, revision, created_by)
+         VALUES ('sg.r204.content','tenant-a',$1,$2,'tenant-a','tenant-b',$3::jsonb, now() + interval '1 day', 1, 'user-a')`,
+        [readable.authoritativeVersionId, readable.id, JSON.stringify(['ast.version.read', 'ast.content.read'])],
+      );
+      const opened = JSON.parse((await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.readable',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      })).body);
+      assert.equal(opened.contentRedacted, false);
+      assert.equal(opened.schema.marker, 'content-visible');
+      assert.deepEqual(opened.deps, ['skill.r204.dep.content']);
+      assert.deepEqual(opened.acl_roles, ['content-reader']);
+      assert.deepEqual(opened.acl_scopes, ['content-scope']);
+
+      async function hiddenGrant(id, name, marker, grantSql, grantArgs) {
+        const created = await insertCanonicalAsset(pool, {
+          id, kind: 'skill', name, version: '1.0.0', owner: 'u.a', tags: [],
+          schema: { marker }, deps: [], aclRoles: [], aclScopes: [],
+        });
+        await admin.query('UPDATE asset_definition SET tenant_id=$2 WHERE id=$1', [created.id, 'tenant-a']);
+        await admin.query(grantSql, grantArgs(created));
+        return created;
+      }
+      const revoked = await hiddenGrant(
+        'skill.r204.revoked', 'Revoked secret name', 'revoked-schema',
+        `INSERT INTO share_grant
+           (id, tenant_id, version_id, asset_id, owner_tenant_id, grantee_tenant_id, actions, expires_at, revoked_at, revision, created_by)
+         VALUES ('sg.r204.revoked','tenant-a',$1,$2,'tenant-a','tenant-b',$3::jsonb, now() + interval '1 day', now(), 1, 'user-a')`,
+        (created) => [created.authoritativeVersionId, created.id, JSON.stringify(['ast.version.read'])],
+      );
+      const expired = await hiddenGrant(
+        'skill.r204.expired', 'Expired secret name', 'expired-schema',
+        `INSERT INTO share_grant
+           (id, tenant_id, version_id, asset_id, owner_tenant_id, grantee_tenant_id, actions, expires_at, revision, created_by)
+         VALUES ('sg.r204.expired','tenant-a',$1,$2,'tenant-a','tenant-b',$3::jsonb, now() - interval '1 hour', 1, 'user-a')`,
+        (created) => [created.authoritativeVersionId, created.id, JSON.stringify(['ast.version.read'])],
+      );
+      const subjectOnly = await hiddenGrant(
+        'skill.r204.subject', 'Subject secret name', 'subject-schema',
+        `INSERT INTO share_grant
+           (id, tenant_id, version_id, asset_id, owner_tenant_id, grantee_subject_id, actions, expires_at, revision, created_by)
+         VALUES ('sg.r204.subject','tenant-a',$1,$2,'tenant-a','user-b',$3::jsonb, now() + interval '1 day', 1, 'user-a')`,
+        (created) => [created.authoritativeVersionId, created.id, JSON.stringify(['ast.version.read'])],
+      );
+      const memberB2 = { userId: 'user-b2', tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
+      for (const [id, marker] of [[revoked.id, 'revoked-schema'], [expired.id, 'expired-schema']]) {
+        const denied = await app.inject({
+          method: 'GET',
+          url: `/assets/${id}`,
+          headers: { 'x-test-auth': JSON.stringify(memberB) },
+        });
+        assert.equal(denied.statusCode, 404, denied.body);
+        assert.equal(denied.body.includes(marker), false);
+        assert.equal(denied.body.includes('secret name'), false);
+      }
+      const subjectView = JSON.parse((await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.subject',
+        headers: { 'x-test-auth': JSON.stringify(memberB) },
+      })).body);
+      assert.equal(subjectView.id, subjectOnly.id);
+      assert.equal(subjectView.contentRedacted, true);
+      assert.equal(subjectView.schema, undefined);
+      assert.equal(subjectView.contentDigest, subjectOnly.contentDigest);
+      const otherSubject = await app.inject({
+        method: 'GET',
+        url: '/assets/skill.r204.subject',
+        headers: { 'x-test-auth': JSON.stringify(memberB2) },
+      });
+      assert.equal(otherSubject.statusCode, 404, otherSubject.body);
+      assert.equal(otherSubject.body.includes('subject-schema'), false);
+      assert.equal(otherSubject.body.includes('Subject secret name'), false);
+      const quietList = await app.inject({
+        method: 'GET',
+        url: '/assets',
+        headers: { 'x-test-auth': JSON.stringify(memberB2) },
+      });
+      assert.equal(quietList.body.includes('skill.r204.subject'), false);
+      assert.equal(quietList.body.includes('skill.r204.revoked'), false);
+      assert.equal(quietList.body.includes('skill.r204.expired'), false);
+      assert.equal(quietList.body.includes(v2Digest), false);
     } finally {
       process.env.AUTH_DISABLED = 'true';
     }

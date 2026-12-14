@@ -11,19 +11,22 @@
 
 `GET /assets` 返回一个数组，按 `id`、`version` 排序：
 
-- 权威资产：`asset_definition.current_version` 对应的那一行 `asset_version`。只存在于权威表、没有旧行的对象也在这里。
+- 本租户权威资产：`asset_definition.current_version` 对应的那一行 `asset_version`。只存在于权威表、没有旧行的对象也在这里。
+- 跨租户：只投影仍有效、动作为 `ast.version.read` 的 ShareGrant **指向的那个 `asset_version`**。不因为资产上有一份旧版本 Grant，就改读 `current_version`。同一资产有多份 Grant 时，列表每个被授权版本一行；详情未指定 `version` 时取这些版本里 semver 最大的一条。
 - 未映射历史行：旧表 `asset` 里，最新对照不是 `MAPPED` 的行（含从未对照）。
 - 对照状态是 `MAPPED` 但权威版本行已经不在的历史行：仍返回，标记见 §3。不从列表里悄悄去掉。
 
 同 `id` 同时有权威当前版本和历史行时，只保留权威当前版本。历史行不另列。优先级是权威行，不是旧表。
 
-租户：与 `GET /api/v1/assets` 同一套范围。`assetTenantScope` 给出调用方的成员租户；权威行只返回本租户，或仍有效、动作为 `ast.version.read` 的 ShareGrant。不是成员、也没有这份 Grant 时，详情是 **404** `{ "error": "not_found", "id" }`，正文不带对方的名称或 Digest。用 `tenantId` 选择自己不属于的租户是 **403** `TENANT_ACCESS_DENIED`。没有成员资格是 **403** `TENANT_MEMBERSHIP_REQUIRED`。`AUTH_DISABLED=true` 且不选租户时范围不受限，仅限本地开发。
+租户：与 `GET /api/v1/assets` 同一套范围。`assetTenantScope` 给出调用方的成员租户。本租户行带全文。跨租户行只带 Grant 那个版本的身份和 Digest。`schema`、`deps`、`acl_roles`、`acl_scopes` 只在 **OWNER** 或该版本的 Grant 含 `ast.content.read` 时返回；否则 `contentRedacted` 为 `true`，这四个字段不出现。已撤销或已过期的 Grant 不生效。`grantee_subject_id` 只对该主体生效，不扩成整个租户。
+
+不是成员、也没有这份 Grant 时，详情是 **404** `{ "error": "not_found", "id" }`，正文不带对方的名称、Digest 或 `decisionId`。资产确实存在时，这次 404 与权威 `GET /api/v1/assets/:id` 一样写 `asset_audit_event`（`outcome=DENY`，`safe_reason_code=ASSET_NOT_FOUND`）。对象不存在则不写。用 `tenantId` 选择自己不属于的租户是 **403** `TENANT_ACCESS_DENIED`，没有成员资格是 **403** `TENANT_MEMBERSHIP_REQUIRED`；这两类与权威 GET 一样写拒绝审计。`AUTH_DISABLED=true` 且不选租户时范围不受限，仅限本地开发。
 
 未映射历史行和目标缺失行没有租户列。认证开启时不返回它们，避免把无租户历史正文泄漏给每个成员。不受限范围仍返回。
 
 `GET /assets/:id`：
 
-- 路径 ID 是权威 `asset_definition.id` 时，返回当前版本；`?version=` 指定该资产的某个版本。调用方看不见这个租户时按上面的 404，不回落到同 id 的旧行。
+- 路径 ID 是权威 `asset_definition.id` 且调用方是本租户时，返回当前版本；`?version=` 指定该资产的某个版本。跨租户时 `?version=` 必须就是 Grant 指向的版本，否则 404，不改用 `current_version`。调用方看不见时按上面的 404，不回落到同 id 的旧行。
 - 路径 ID 是旧 ID 且未指定 `version` 时，在已映射的 `legacy_version` 里取 **semver 最大** 的一条（`string_to_array(version, '.')::int[] DESC`），与旧 GET 的默认版本一致。不再按文本升序取最小。
 - 该条对照的权威版本还在时，返回权威身份。响应里的 `id` 是权威资产 ID，可以和路径里的旧 ID 不同。
 - 该条对照的权威版本不在时，不改选更旧的已映射版本，返回目标缺失标记。旧表里没有对应行则 404。
@@ -66,10 +69,10 @@
 
 ## 4. 不写新事实
 
-`legacy-asset-read.ts` 只有 SELECT。`GET /assets` 不插入对照行，不增加旧表或权威表的行。
+`legacy-asset-read.ts` 只有 SELECT。`GET /assets` 不插入对照行，不增加旧表或权威表的行。资产存在但调用方看不见，或租户选择被拒绝时，路由按权威 GET 追加一条 `asset_audit_event`。对象不存在不写。
 
 `POST /assets` 仍只进入权威表（GAPA-R2-03）。投影路径没有自己的 POST。未映射行没有 `asset_version`，`POST /api/v1/assets/:id/versions/:version/publish` 找不到版本，不会发布。`resolveLegacyAssetVersion` 对未映射和从未对照的旧 ID 仍然失败关闭。
 
 ## 5. 测试环境
 
-DSH QA 对 PR #87 判 CONDITIONAL PASS 时，用的是 embedded PostgreSQL 18.4，不是本卡写的 postgres:16。本次补丁复跑用一次性 postgres:16，`SELECT version()` 为 PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2)。库是空的 `mfg_gapa_r2_04` 与 `mfg_gapa_r2_03`，不连生产。记录见 `.tasks/in-progress/GAPA-R2-04/qa-conditional-pass-evidence.md`。
+DSH QA 对 PR #87 判 CONDITIONAL PASS 时，用的是 embedded PostgreSQL 18.4，不是本卡写的 postgres:16。复验 d3983e4 时 Docker 未启动，改用 PostgreSQL 16.11，没有独立复核证据里的 16.15 版本串。内容过曝这次复跑在 `postgres:16` 镜像上重新执行了 `SELECT version()`，结果是 PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2)。库是空的 `mfg_gapa_r2_04` 与 `mfg_gapa_r2_03`，不连生产。记录见 `.tasks/in-progress/GAPA-R2-04/qa-conditional-pass-evidence.md`。

@@ -10,6 +10,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { writeDenialAudit } from './assets/audit-service.js';
 import { ASSET_ACTIONS, assetTenantScope, principalIdOf } from './assets/identity.js';
 import { CanonicalAssetExistsError, insertCanonicalAsset } from './canonical-asset-create.js';
 import { getLegacyAssetProjection, listLegacyAssetProjection, type LegacyAssetReadScope } from './legacy-asset-read.js';
@@ -34,10 +35,18 @@ function readScope(req: any, action: string): LegacyAssetReadScope {
   };
 }
 
-function sendScopeError(reply: any, error: any): boolean {
+async function settleReadError(pool: Pool, req: any, reply: any, error: any, id?: string): Promise<boolean> {
   const status = Number(error?.status);
   if (!status || typeof error?.code !== 'string') return false;
-  reply.code(status).send({ error: error.code, message: error.message });
+  let decisionId: string | null = null;
+  if (error.auditDenial) decisionId = await writeDenialAudit(pool, req, error.auditDenial);
+  if (status === 404) {
+    reply.code(404).send({ error: 'not_found', id });
+    return true;
+  }
+  const body: Record<string, unknown> = { error: error.code, message: error.message };
+  if (decisionId) body.decisionId = decisionId;
+  reply.code(status).send(body);
   return true;
 }
 
@@ -52,12 +61,12 @@ export function registerAssets(app: FastifyInstance, pool: Pool) {
         typeof kind === 'string' ? kind : undefined,
       );
     } catch (error) {
-      if (sendScopeError(reply, error)) return;
+      if (await settleReadError(pool, req, reply, error)) return;
       throw error;
     }
   });
 
-  // 读取：已映射或权威对象返回权威身份。非成员按 404，不带回对方字段。
+  // 读取：本租户读当前版本。跨租户只返回 Grant 指向的版本。看不见则 404，并按权威 GET 写审计。
   app.get('/assets/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const { version } = req.query as { version?: string };
@@ -71,7 +80,7 @@ export function registerAssets(app: FastifyInstance, pool: Pool) {
       if (!row) return reply.code(404).send({ error: 'not_found', id });
       return row;
     } catch (error) {
-      if (sendScopeError(reply, error)) return;
+      if (await settleReadError(pool, req, reply, error, id)) return;
       throw error;
     }
   });
