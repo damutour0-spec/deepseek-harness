@@ -159,6 +159,10 @@ before(async () => {
 
   pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
   app = Fastify({ logger: false });
+  app.addHook('onRequest', async (req) => {
+    const raw = req.headers['x-test-auth'];
+    if (typeof raw === 'string') req.auth = JSON.parse(raw);
+  });
   registerV1(app, pool);
   registerAssetIdentityRoutes(app, pool);
   registerSchemaGovernanceRoutes(app, pool);
@@ -536,7 +540,134 @@ test('反向：imported_digest 不匹配被写路径与 Release 闭包拒绝，�
   assert.equal(releaseEntryFromClosure(await resolveSchemaReleaseClosure(pool, { versionId: ROOT_VERSION_ID, tenantId: TENANT })).digest, rootDigest);
 });
 
-/* ==================== 5. 反向：缺种子 / 方言漂移 fail-closed ==================== */
+/* ==================== 5. 反向：链式导入自导入（A↔B） ==================== */
+
+test('反向：链式导入自导入（A↔B）被 API、Release 闭包与 Entry 校验拒绝', async () => {
+  // (a) API：B 导入 A 会与 A 导入 B 形成环 → 400 SCHEMA_IMPORT_CYCLE，且不落边。
+  const apiCycle = await callJson('POST', `/api/v1/schemas/${encodeURIComponent(IMPORTED_SCHEMA_ID)}/imports`, {
+    tenantId: TENANT,
+    schemaVersionId: IMPORTED_VERSION_ID,
+    importedVersionId: ROOT_VERSION_ID,
+    importedDigest: rootDigest,
+  });
+  assert.equal(apiCycle.status, 400, JSON.stringify(apiCycle.body));
+  assert.equal(apiCycle.body.error.code, 'SCHEMA_IMPORT_CYCLE');
+  assert.ok(apiCycle.body.error.details.cyclePath.includes(ROOT_VERSION_ID));
+  assert.ok(apiCycle.body.error.details.cyclePath.includes(IMPORTED_VERSION_ID));
+  const cycleRows = Number((await client.query(
+    'SELECT count(*)::int AS n FROM schema_imports WHERE schema_version_id=$1 AND imported_version_id=$2',
+    [IMPORTED_VERSION_ID, ROOT_VERSION_ID],
+  )).rows[0].n);
+  assert.equal(cycleRows, 0);
+
+  // (b) Entry 层：metadata.imports 同时携带 A→B 与 B→A 时必须按环拒绝。
+  const cyclicEntry = structuredClone(rootEntry);
+  cyclicEntry.metadata.imports = [
+    {
+      schemaVersionId: ROOT_VERSION_ID, importedAssetId: IMPORTED_SCHEMA_ID, importedVersionId: IMPORTED_VERSION_ID,
+      importedVersion: '1.0.0', importedDigest, contentDigest: importedDigest, required: true,
+    },
+    {
+      schemaVersionId: IMPORTED_VERSION_ID, importedAssetId: ROOT_SCHEMA_ID, importedVersionId: ROOT_VERSION_ID,
+      importedVersion: '1.0.0', importedDigest: rootDigest, contentDigest: rootDigest, required: true,
+    },
+  ];
+  assert.throws(
+    () => assertSchemaReleaseEntry(cyclicEntry),
+    (error) => error.status === 400 && error.code === 'SCHEMA_IMPORT_CYCLE',
+  );
+
+  // (c) 绕过 API 直接写入 B→A 的存储行：Release 闭包与签发均 fail-closed，不留 release_manifest 行。
+  await client.query(
+    `INSERT INTO schema_imports (id, tenant_id, schema_version_id, imported_version_id, imported_digest, required)
+     VALUES ('simp.acx.cycle', $1, $2, $3, $4, true)`,
+    [TENANT, IMPORTED_VERSION_ID, ROOT_VERSION_ID, rootDigest],
+  );
+  try {
+    await assert.rejects(
+      resolveSchemaReleaseClosure(pool, { versionId: ROOT_VERSION_ID, tenantId: TENANT }),
+      (error) => error.status === 400 && error.code === 'SCHEMA_IMPORT_CYCLE',
+    );
+    const cycleReleaseId = 'rel.acx.schema.cycle';
+    const cycleRelease = await callJson('POST', '/api/v1/package-releases', { id: cycleReleaseId, artifactId: artifact.id });
+    assert.equal(cycleRelease.status, 200, JSON.stringify(cycleRelease.body));
+    await client.query("UPDATE package_release SET status='ACTIVE' WHERE id=$1", [cycleReleaseId]);
+    await client.query(
+      `INSERT INTO evaluation_runs (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, status, finished_at, release_id, release_content_digest)
+       VALUES ($1,$2,$3,$4,'ds.acx.schema','artifact-technical-gate-v1','passed',now(),$5,$4)`,
+      [`evr.${cycleReleaseId}`, TENANT, artifact.id, artifact.content_digest, cycleReleaseId],
+    );
+    await client.query('UPDATE package_release SET evaluation_run_id=$2 WHERE id=$1', [cycleReleaseId, `evr.${cycleReleaseId}`]);
+    await assert.rejects(
+      issueReleaseManifest(pool, { releaseId: cycleReleaseId, createdBy: 'dev' }),
+      (error) => error.status === 400 && error.code === 'SCHEMA_IMPORT_CYCLE',
+    );
+    const manifestRows = Number((await client.query(
+      'SELECT count(*)::int AS n FROM release_manifest WHERE release_id=$1',
+      [cycleReleaseId],
+    )).rows[0].n);
+    assert.equal(manifestRows, 0, 'cyclic import must not leave a ReleaseManifest row');
+  } finally {
+    await client.query("DELETE FROM schema_imports WHERE id='simp.acx.cycle'");
+  }
+  const recovered = await resolveSchemaReleaseClosure(pool, { versionId: ROOT_VERSION_ID, tenantId: TENANT });
+  assert.equal(recovered.contentIntegrity.contentDigest, rootDigest);
+});
+
+/* ==================== 6. 反向：跨租户/非成员读取 release-reference ==================== */
+
+test('反向（认证开启）：跨租户/非成员读取 release-reference 返回 403/404 且不泄漏正文或 Digest', async () => {
+  const previousAuthDisabled = process.env.AUTH_DISABLED;
+  process.env.AUTH_DISABLED = 'false';
+  try {
+    const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: [TENANT], defaultTenantId: TENANT };
+    const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
+    const noTenant = { userId: 'u.no-tenant', roles: ['operator'], tenantIds: [] };
+    const path = `/api/v1/schemas/${encodeURIComponent(ROOT_SCHEMA_ID)}/release-reference`;
+    const leakMarkers = [
+      rootDigest, importedDigest, IMPORTED_SCHEMA_ID, 'properties', 'contentIntegrity', 'releaseEntry', 'importClosure',
+    ];
+    const assertNoLeak = (res) => {
+      const serialized = JSON.stringify(res.body ?? null);
+      for (const marker of leakMarkers) {
+        assert.equal(serialized.includes(marker), false, `response must not leak ${marker}: ${serialized}`);
+      }
+    };
+
+    // 同租户拥有者仍可读取完整闭包。
+    const own = await app.inject({ method: 'GET', url: path, headers: { 'x-test-auth': JSON.stringify(ownerA) } });
+    assert.equal(own.statusCode, 200, own.body);
+    const ownBody = JSON.parse(own.body);
+    assert.equal(ownBody.releaseEntry.digest, rootDigest);
+    assert.equal(ownBody.releaseEntry.metadata.seed.code, 'schema');
+
+    // 跨租户成员：不选租户 → 隐藏 404；试图选择他租户 → 403。
+    const crossHidden = await app.inject({ method: 'GET', url: path, headers: { 'x-test-auth': JSON.stringify(memberB) } });
+    assert.equal(crossHidden.statusCode, 404, crossHidden.body);
+    const crossHiddenBody = JSON.parse(crossHidden.body);
+    assert.equal(crossHiddenBody.error?.code, 'ASSET_NOT_FOUND');
+    assertNoLeak({ body: crossHiddenBody });
+
+    const crossSelect = await app.inject({
+      method: 'GET', url: `${path}?tenantId=${encodeURIComponent(TENANT)}`, headers: { 'x-test-auth': JSON.stringify(memberB) },
+    });
+    assert.ok([403, 404].includes(crossSelect.statusCode), crossSelect.body);
+    const crossSelectBody = JSON.parse(crossSelect.body);
+    assert.equal(crossSelectBody.error?.code, 'TENANT_ACCESS_DENIED');
+    assertNoLeak({ body: crossSelectBody });
+
+    // 非成员（无租户 membership）→ 403，不读库、不泄漏。
+    const noTenantRes = await app.inject({ method: 'GET', url: path, headers: { 'x-test-auth': JSON.stringify(noTenant) } });
+    assert.ok([403, 404].includes(noTenantRes.statusCode), noTenantRes.body);
+    const noTenantBody = JSON.parse(noTenantRes.body);
+    assert.equal(noTenantBody.error?.code, 'TENANT_MEMBERSHIP_REQUIRED');
+    assertNoLeak({ body: noTenantBody });
+  } finally {
+    process.env.AUTH_DISABLED = previousAuthDisabled;
+  }
+});
+
+/* ==================== 7. 反向：缺种子 / 方言漂移 fail-closed ==================== */
 
 test('反向：schema 种子行缺失或方言漂移时 Release 闭包拒绝，不伪造种子', async () => {
   const tx = await pool.connect();

@@ -28,7 +28,9 @@
   - `releaseEntryFromClosure` / `assertSchemaReleaseEntry`：产出/校验 `SCHEMA` Release 条目，
     条目的 `digest` = 被引用 Schema 版本的 `content_digest`，`metadata.seed` 指向种子行
     （`code=schema`、`typeSchemaVersion=eaagp.schema/v1`、`dialect=json-schema`、`dialectVersion=2020-12`），
-    `metadata.imports` 记录每条导入边的 `importedVersionId` / `importedDigest` / `contentDigest`。
+    `metadata.imports` 记录每条导入边的 `schemaVersionId` / `importedVersionId` / `importedDigest` / `contentDigest`；
+    条目层对全部导入边做自导入（`schemaVersionId === importedVersionId`）与导入图 DFS 环检测，
+    覆盖根版本自导入、A↔B 链式自导入与不经过根版本的环。
   - `collectSchemaReleaseManifestEntries`：从 `role_package_assets.usage_type='schemas'` 与
     Tool 精确版本的 `tool_runtime_bindings.schema_version_id` 采集 Schema Release 条目；
     同一 Schema 资产被多个版本同时引用时 fail-closed。
@@ -62,7 +64,7 @@ git diff --check
 
 | 命令 | 结果 |
 |---|---|
-| `node --import tsx test/acx-a-type-schema-release-closure.test.mjs` | **PASS**（5 tests / 5 pass / 0 fail） |
+| `node --import tsx test/acx-a-type-schema-release-closure.test.mjs` | **PASS**（7 tests / 7 pass / 0 fail） |
 | `node --import tsx test/asset-schema-s4.test.mjs` | **PASS**（7 / 7） |
 | `node --import tsx test/schema-studio-content-get.test.mjs` | **PASS**（1 / 1） |
 | `node --import tsx test/skill-manifest.test.mjs` | **PASS**（32 / 32） |
@@ -88,7 +90,7 @@ git diff --check
 | `node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | **PASS**（无输出） |
 | `git diff --check` | **PASS**（无输出） |
 
-（共 23 个测试文件、224 个用例，全部 PASS；新增 1 个测试文件 5 个用例。）
+（共 23 个测试文件、226 个用例，全部 PASS；新增 1 个测试文件 7 个用例。）
 
 ## 3. 新测试验收点
 
@@ -107,15 +109,25 @@ git diff --check
    `metadata.importClosureDigest`；ReleaseManifest 验签通过，`getActiveReleaseManifest` 回读一致；
    签发前后 Schema `content_digest` / `compiled_digest` / `source_digest` 不变；
    `buildSessionManifest` 仍可签发且不带 `SCHEMA` 条目（不是 SessionManifest 条目）。
-3. **反向（自导入）**：`POST /api/v1/schemas/:id/imports` 与 `POST /api/v1/schemas` 均以
+3. **反向（自导入 / 链式自导入）**：`POST /api/v1/schemas/:id/imports` 与 `POST /api/v1/schemas` 均以
    `422 SCHEMA_IMPORT_SELF` 拒绝；直接插入 `schema_imports` 被数据库 CHECK 拒绝；
-   `assertSchemaReleaseEntry` 拒绝含自导入的 SCHEMA 条目。
+   `assertSchemaReleaseEntry` 拒绝含自导入的 SCHEMA 条目。另覆盖链式自导入（A 导入 B、B 导入 A）：
+   `POST /api/v1/schemas/schema.acx.imported/imports` 以 `400 SCHEMA_IMPORT_CYCLE` 拒绝且不落边；
+   Entry 层 `metadata.imports` 同时携带 A→B 与 B→A 时以 `400 SCHEMA_IMPORT_CYCLE` 拒绝；
+   绕过 API 直接写入 B→A 存储行后，`resolveSchemaReleaseClosure` 与 `issueReleaseManifest` 均以
+   `400 SCHEMA_IMPORT_CYCLE` 拒绝且 `release_manifest` 行数为 0；删除该行后闭包恢复。
 4. **反向（Digest 不符）**：写路径 `POST /api/v1/schemas/:id/imports` / `POST /api/v1/schemas` 以
    `409 SCHEMA_IMPORT_DIGEST_MISMATCH` 拒绝且不留行；把 `schema_imports.imported_digest` 直接改成错值后，
    `resolveSchemaReleaseClosure` 与 `issueReleaseManifest` 仍以 `SCHEMA_IMPORT_DIGEST_MISMATCH` 拒绝
    （`details` 给出 expected/actual），该 Release 的 `release_manifest` 行数为 0；
    恢复正确 Digest 后同一 Release 可正常签发。
-5. **反向（缺种子 / 方言漂移）**：事务内删除种子行或把 `x-schema-dialect-version` 改成 `2019-09`，
+5. **反向（认证开启，跨租户/非成员）**：`AUTH_DISABLED=false` 下，
+   `GET /api/v1/schemas/schema.acx.root/release-reference` 对同租户拥有者返回 200 完整闭包；
+   对 tenant-b 成员（不选租户）返回隐藏 `404 ASSET_NOT_FOUND`；对 tenant-b 成员选择 `tenantId=tenant-a`
+   返回 `403 TENANT_ACCESS_DENIED`；对无租户 membership 用户返回 `403 TENANT_MEMBERSHIP_REQUIRED`；
+   所有拒绝响应均不包含 root/imported Digest、Schema 正文键（`properties`）、`contentIntegrity`、
+   `releaseEntry`、`importClosure` 或导入资产 id。
+6. **反向（缺种子 / 方言漂移）**：事务内删除种子行或把 `x-schema-dialect-version` 改成 `2019-09`，
    `resolveSchemaSeedRow` 与 `resolveSchemaReleaseClosure` 分别以 `SCHEMA_SEED_MISSING` /
    `SCHEMA_SEED_DIALECT_MISMATCH` fail-closed；回滚后种子行恢复可用。
 
@@ -132,7 +144,18 @@ git diff --check
 - 独立 QA `.VERIFY` 未在本卡执行；生产环境、生产数据库/迁移均 **NOT RUN**。
 - 未重跑全量 `npm test`（Windows `embedded-postgres` 环境限制）；已运行上列 23 个直接相关测试文件。
 
-## 5. 回滚
+## 5. Grok 复核补强（PR #100）
+
+- 补 `GET /api/v1/schemas/:id/release-reference` 跨租户/非成员用例（认证开启）：同租户拥有者 200；
+  跨租户成员隐藏 404、选择他租户 403 `TENANT_ACCESS_DENIED`、无 membership 403 `TENANT_MEMBERSHIP_REQUIRED`；
+  拒绝响应不包含 Schema 正文键与任何 Digest/闭包字段。
+- 补导入链自导入（A 导入 B、B 导入 A）用例：API 400 `SCHEMA_IMPORT_CYCLE` 不落边；Entry 层
+  `metadata.imports` 全边 DFS 环检测拒绝；直接写存储行后 Release 闭包与 `issueReleaseManifest`
+  均 400 `SCHEMA_IMPORT_CYCLE` 且不留 `release_manifest` 行。文档写明条目层不只比对根版本。
+- 重跑：新增测试 **7/7 PASS**；相关回归 23 个文件 **226/226 PASS**；`tsc --noEmit` PASS；
+  `git diff --check` PASS。push 后回归状态见 PR #100。
+
+## 6. 回滚
 
 - `git revert <本 PR 提交>` 即可回退代码、测试与文档；无数据库迁移、无 schema 变更、无生产数据变更。
 - 业务回滚口径：停止把新的 Schema 放进可消费 Release；不改旧 Digest。

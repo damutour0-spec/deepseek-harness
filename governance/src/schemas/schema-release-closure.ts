@@ -223,6 +223,55 @@ export async function resolveSchemaSeedRow(db: Db): Promise<SchemaSeedRow> {
   });
 }
 
+/**
+ * 纯函数：校验 schema_imports 导入图。
+ *   - 任一边自导入（schemaVersionId === importedVersionId）→ 422 SCHEMA_IMPORT_SELF；
+ *   - 任意链式环（A 导入 B、B 导入 A，或更长的 A→B→C→B）→ 400 SCHEMA_IMPORT_CYCLE。
+ * 因此条目层不只检查「根版本自导入」，也覆盖导入链上的自导入/环。
+ */
+function assertSchemaImportGraph(edges: SchemaImportRef[], rootVersionId?: string): void {
+  const adjacency = new Map<string, string[]>();
+  const nodes = new Set<string>();
+  for (const edge of edges) {
+    if (edge.schemaVersionId === edge.importedVersionId) {
+      throw assetError(422, SCHEMA_RELEASE_ERROR_CODES.IMPORT_SELF,
+        `schema version ${edge.schemaVersionId} cannot import itself`, {
+          schemaVersionId: edge.schemaVersionId, importedVersionId: edge.importedVersionId,
+        });
+    }
+    if (!adjacency.has(edge.schemaVersionId)) adjacency.set(edge.schemaVersionId, []);
+    adjacency.get(edge.schemaVersionId)!.push(edge.importedVersionId);
+    nodes.add(edge.schemaVersionId);
+    nodes.add(edge.importedVersionId);
+  }
+  if (rootVersionId) nodes.add(rootVersionId);
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const stack: string[] = [];
+  const walk = (id: string): void => {
+    if (visiting.has(id)) {
+      const index = stack.indexOf(id);
+      throw assetError(400, SCHEMA_RELEASE_ERROR_CODES.IMPORT_CYCLE,
+        'the schema import closure contains a cycle', {
+          cyclePath: [...stack.slice(index >= 0 ? index : 0), id],
+        });
+    }
+    if (visited.has(id)) return;
+    visiting.add(id);
+    stack.push(id);
+    const next = [...(adjacency.get(id) ?? [])].sort((left, right) => left.localeCompare(right));
+    for (const target of next) walk(target);
+    stack.pop();
+    visiting.delete(id);
+    visited.add(id);
+  };
+  const orderedNodes = [...nodes].filter((node) => node !== rootVersionId).sort((left, right) => left.localeCompare(right));
+  const starts = rootVersionId ? [rootVersionId, ...orderedNodes] : orderedNodes;
+  for (const node of starts) {
+    if (!visited.has(node)) walk(node);
+  }
+}
+
 /** 纯函数：五项闭包字段缺任一即拒绝。 */
 export function assertSchemaReleaseClosureComplete(closure: unknown): SchemaReleaseClosure {
   const c = isPlainObject(closure) ? closure as unknown as SchemaReleaseClosure : null;
@@ -269,6 +318,7 @@ export function assertSchemaReleaseClosureComplete(closure: unknown): SchemaRele
     || importClosure.partial !== false) {
     missing.push('importClosure');
   } else {
+    const graphEdges: SchemaImportRef[] = [];
     for (const edge of importClosure.imports) {
       if (!isPlainObject(edge)
         || !nonEmpty(edge.schemaVersionId)
@@ -280,12 +330,6 @@ export function assertSchemaReleaseClosureComplete(closure: unknown): SchemaRele
         missing.push('importClosure');
         break;
       }
-      if (edge.schemaVersionId === edge.importedVersionId) {
-        throw assetError(422, SCHEMA_RELEASE_ERROR_CODES.IMPORT_SELF,
-          `schema version ${edge.schemaVersionId} cannot import itself`, {
-            schemaVersionId: edge.schemaVersionId, importedVersionId: edge.importedVersionId,
-          });
-      }
       if (edge.importedDigest !== edge.contentDigest) {
         throw assetError(409, SCHEMA_RELEASE_ERROR_CODES.IMPORT_DIGEST_MISMATCH,
           `schema_imports.imported_digest does not equal imported version content_digest for ${edge.importedVersionId}`, {
@@ -295,6 +339,10 @@ export function assertSchemaReleaseClosureComplete(closure: unknown): SchemaRele
             actual: edge.importedDigest,
           });
       }
+      graphEdges.push(edge as SchemaImportRef);
+    }
+    if (graphEdges.length === importClosure.imports.length) {
+      assertSchemaImportGraph(graphEdges, exactVersion?.assetVersionId);
     }
   }
   if (missing.length) closureIncomplete([...new Set(missing)], { closure: c ?? null });
@@ -332,19 +380,17 @@ export function assertSchemaReleaseEntry(entry: unknown): SchemaReleaseEntry {
   const imports = metadata.imports;
   if (!Array.isArray(imports)) missing.push('importClosure');
   else {
+    const graphEdges: SchemaImportRef[] = [];
     for (const edge of imports) {
       if (!isPlainObject(edge)
+        || !nonEmpty(edge.schemaVersionId)
+        || !nonEmpty(edge.importedAssetId)
         || !nonEmpty(edge.importedVersionId)
+        || !nonEmpty(edge.importedVersion)
         || !isDigest(edge.importedDigest)
         || !isDigest(edge.contentDigest)) {
         missing.push('importClosure');
         break;
-      }
-      if (edge.importedVersionId === raw.assetVersionId) {
-        throw assetError(422, SCHEMA_RELEASE_ERROR_CODES.IMPORT_SELF,
-          `schema entry ${String(raw.assetVersionId ?? '')} cannot import itself`, {
-            assetVersionId: raw.assetVersionId ?? null, importedVersionId: edge.importedVersionId,
-          });
       }
       if (edge.importedDigest !== edge.contentDigest) {
         throw assetError(409, SCHEMA_RELEASE_ERROR_CODES.IMPORT_DIGEST_MISMATCH,
@@ -355,6 +401,10 @@ export function assertSchemaReleaseEntry(entry: unknown): SchemaReleaseEntry {
             actual: edge.importedDigest,
           });
       }
+      graphEdges.push(edge as SchemaImportRef);
+    }
+    if (graphEdges.length === imports.length) {
+      assertSchemaImportGraph(graphEdges, nonEmpty(raw.assetVersionId) ? raw.assetVersionId : undefined);
     }
   }
   if (missing.length) closureIncomplete([...new Set(missing)], {

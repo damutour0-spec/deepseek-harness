@@ -62,7 +62,9 @@ Release 条目形状（`release_manifest.manifest.entries[]`）：
 - `role_package_assets.usage_type='schemas'` 的精确 Schema 版本；
 - RolePackage 绑定 Tool 精确版本后，`tool_runtime_bindings.schema_version_id` 指向的 Schema 版本；
 - 只读查询：`GET /api/v1/schemas/:id/release-reference[?versionId=<exact version>]` 返回同一闭包
-  对象与 `releaseEntry`。
+  对象与 `releaseEntry`。该路由按调用方租户 scope 鉴权：跨租户/非成员/无租户 membership 分别返回
+  隐藏 404 `ASSET_NOT_FOUND` / 403 `TENANT_ACCESS_DENIED` / 403 `TENANT_MEMBERSHIP_REQUIRED`，
+  响应不返回 Schema 正文、种子行、导入边或 Digest；只有同租户拥有者（或可见授权）可读取闭包。
 
 `SCHEMA` 条目保留在 ReleaseManifest 并由签名覆盖；`buildSessionManifest` 在签发 SessionManifest 时
 排除 `SCHEMA` 条目（`manifest_type=NULL`，不是节点交付条目）。旧 Release/旧 Digest 不改写。
@@ -75,12 +77,15 @@ Release 条目形状（`release_manifest.manifest.entries[]`）：
 | 被引用版本是精确 Schema 版本且同租户 | `SCHEMA_RELEASE_TARGET_INVALID` / `SCHEMA_RELEASE_TENANT_MISMATCH` / `SCHEMA_RELEASE_CLOSURE_INCOMPLETE` |
 | `content_digest` 与冻结信封复算一致 | `SCHEMA_RELEASE_CONTENT_INTEGRITY_INVALID` |
 | `schema_imports.imported_digest === 被导入版本 content_digest` | `SCHEMA_IMPORT_DIGEST_MISMATCH`（写路径 409 与新闭包 409） |
-| 自导入被拒 | `SCHEMA_IMPORT_SELF`（写路径 422、数据库 CHECK、Entry 校验 422） |
-| import 闭包无环、不截断、不缺失 | `SCHEMA_IMPORT_CYCLE` / `SCHEMA_IMPORT_CLOSURE_PARTIAL` / `SCHEMA_IMPORT_TARGET_NOT_FOUND` |
+| 自导入被拒（含导入链自导入/环） | `SCHEMA_IMPORT_SELF`（任一边 `schemaVersionId === importedVersionId`，写路径 422、数据库 CHECK、Entry 校验 422） |
+| import 闭包无环、不截断、不缺失 | `SCHEMA_IMPORT_CYCLE`（写路径 `pathBetween`、Release 闭包 `computeSchemaImportClosure`、Entry 层导入图 DFS 均拒绝 A→B→A 或更长的链式环）/ `SCHEMA_IMPORT_CLOSURE_PARTIAL` / `SCHEMA_IMPORT_TARGET_NOT_FOUND` |
 | 同一 Schema 资产不出现多个被引用版本 | `SCHEMA_RELEASE_VERSION_CONFLICT` |
 
 ## 5. 边界与回滚
 
+- 条目层 `assertSchemaReleaseEntry` 不只比对根版本：`metadata.imports` 的全部边都参与自导入与环检测，
+  A 导入 B、B 导入 A（以及 A→B→C→B 等不经过根版本的环）都会以 `SCHEMA_IMPORT_CYCLE` 拒绝；
+  数据库 CHECK/`schema_imports` 唯一键不替代这里对存储行篡改的防御。
 - 不重做 v71 种子迁移；不改冻结写入顺序；不改 `node-agent/**`；不改旧 Digest；不新增迁移；不碰生产。
 - `lifecycle_policy.requiresApproval=false` 与 M2 §8 审批边界保持未决；本卡不把 Schema 写成
   `release.CONSUMABLE` 准入。
