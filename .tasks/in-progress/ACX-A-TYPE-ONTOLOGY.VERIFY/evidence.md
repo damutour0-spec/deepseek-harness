@@ -7,7 +7,7 @@
 | 依赖 | `ACX-A-TYPE-ONTOLOGY.RELEASE-CLOSURE` 已合（PR #99，merge `08a9231`） |
 | 基线 | `feat/eaagp001-ontology-skill` @ `6db99f2776fca0087a01ae030f0449dfa73e0da9`（PR #100 合并后） |
 | 分支 | `lab/acx-a-type-ontology-verify` |
-| PR | 待创建（本文件会在 PR 创建后回填链接；只开不合并） |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/104 （未合并） |
 | 日期 | 2026-12-14 |
 | 环境 | Windows lab。Node v24.19.0。一次性 `embedded-postgres`（隔离库）；不读调用方已有 `DATABASE_URL`，不连生产 |
 | PostgreSQL（本单矩阵测试） | `PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit`，`server_version=18.4`，`server_encoding=SQL_ASCII`。UTF8 initdb 在本机中文用户名下失败，按既有 verify 凭证方式回退 SQL_ASCII 再初始化。与任务卡建议 `postgres:16` 的差异如实披露；PR #99 原测试另用 Docker `postgres:16`（16.15）复跑通过 |
