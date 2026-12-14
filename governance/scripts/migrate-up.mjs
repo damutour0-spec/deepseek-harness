@@ -2,6 +2,9 @@
 // 按 db/migrations.mjs 顺序应用尚未记入 schema_migrations 的文件。
 // 用法：DATABASE_URL=postgres://... node scripts/migrate-up.mjs
 // 不删除数据。每个文件一个事务；已记录的文件跳过。
+// 应用 v72 前，ensureEaagpAppRole 先查 pg_roles，没有角色才执行单条
+// CREATE ROLE eaagp_app NOLOGIN。角色由迁移器确保。运行时改用 eaagp_app
+// 连接是部署事项，不在这里做，也不碰生产。
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -49,7 +52,7 @@ export async function runMigrations() {
         applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )
     `);
-    const { migrations } = await import('../db/migrations.mjs');
+    const { migrations, ensureEaagpAppRole } = await import('../db/migrations.mjs');
     const { rows } = await client.query('SELECT filename FROM schema_migrations');
     const done = new Set(rows.map((r) => r.filename));
     let applied = 0;
@@ -59,6 +62,7 @@ export async function runMigrations() {
         skipped += 1;
         continue;
       }
+      await ensureEaagpAppRole(client, file);
       const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
       const statements = sql.split(';').map((part) => part.trim()).filter(Boolean);
       await client.query('BEGIN');

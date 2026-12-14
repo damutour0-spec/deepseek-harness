@@ -75,6 +75,7 @@ function freePort() {
 async function applyMigrations(db, files) {
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
   for (const file of files) {
+    await (await import('../db/migrations.mjs')).ensureEaagpAppRole(db, file);
     const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
     for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
       await db.query(statement);

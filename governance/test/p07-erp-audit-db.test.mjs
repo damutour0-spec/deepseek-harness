@@ -71,6 +71,7 @@ function statementsOf(file) {
 }
 
 async function execFile(client, file) {
+  await (await import('../db/migrations.mjs')).ensureEaagpAppRole(client, file);
   for (const statement of statementsOf(file)) await client.query(statement);
 }
 
