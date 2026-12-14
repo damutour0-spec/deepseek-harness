@@ -242,9 +242,10 @@ function releaseFixtureDb() {
       if (sql.includes('FROM role_package_assets rpa') && sql.includes("usage_type='tools'")) {
         return { rows: state.rolePackageAssets.filter((row) => row.usage_type === 'tools').map((row) => ({ asset_version_id: row.asset_version_id, schema: state.assetVersions[row.asset_version_id].schema })) };
       }
-      if (sql.startsWith('SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema, ad.kind FROM asset_version av')) {
+      if (sql.startsWith('SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema')) {
         const version = state.assetVersions[params[0]];
-        return { rows: version ? [{ ...version }] : [] };
+        const manifestTypeByKind = { skill: 'SKILL', tool: 'TOOL', knowledge: 'KNOWLEDGE', context: 'CONTEXT', ontology: 'ONTOLOGY' };
+        return { rows: version ? [{ ...version, asset_type_manifest_type: manifestTypeByKind[version.kind] ?? null }] : [] };
       }
       if (sql.startsWith('SELECT * FROM release_manifest WHERE tenant_id=$1 AND release_id=$2')) {
         return { rows: state.manifests.filter((row) => row.tenant_id === params[0] && row.release_id === params[1] && row.status === 'ACTIVE') };

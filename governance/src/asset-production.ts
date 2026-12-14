@@ -786,8 +786,19 @@ async function collectManifestEntries(db: Db, rolePackage: any, artifact: any, t
     if (seen.has(ref.asset_version_id)) continue;
     seen.add(ref.asset_version_id);
     const av = (await db.query(
-      `SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema, ad.kind FROM asset_version av
-       JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`,
+      `SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema,
+              av.asset_type_code AS version_asset_type_code,
+              ad.kind, ad.canonical_kind, ad.asset_type_code AS definition_asset_type_code,
+              atype.manifest_type AS asset_type_manifest_type
+         FROM asset_version av
+         JOIN asset_definition ad ON ad.id=av.asset_id
+         LEFT JOIN asset_type atype ON atype.code = lower(COALESCE(
+           NULLIF(av.asset_type_code, ''),
+           NULLIF(ad.asset_type_code, ''),
+           NULLIF(ad.canonical_kind, ''),
+           NULLIF(ad.kind, '')
+         ))
+        WHERE av.id=$1`,
       [ref.asset_version_id],
     )).rows[0];
     if (!av) throw { status: 422, code: 'MF_ENTRY_UNRESOLVED', message: `${ref.asset_version_id} cannot be resolved` };
@@ -804,7 +815,35 @@ async function collectManifestEntries(db: Db, rolePackage: any, artifact: any, t
       const bundle = buildSkillBundle(skillContentPayloadFromSchema(av.schema));
       entries.push({ type: 'SKILL', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: bundle.contentDigest, delivery: 'ARTIFACT', mandatory: true, metadata: { contentDigest: bundle.contentDigest, entry: bundle.entry, filesDigest: bundle.filesDigest, mediaType: bundle.mediaType, size: bundle.size } });
     } else if (entryType === 'TOOL') {
-      entries.push({ type: 'TOOL', ref: av.asset_id, assetVersionId: av.id, version: av.version, digest: av.content_digest, delivery: av.schema?.executionMode === 'connector' ? 'CONNECTOR' : 'GATEWAY', mandatory: true, metadata: { runtimeToolName: toolBindings[av.id] ?? null, schemaDigest: av.content_digest, executionMode: av.schema?.executionMode ?? 'gateway', riskClass: av.schema?.riskClass ?? 'unknown', namespace: av.schema?.namespace ?? 'mfg', paramConstraintsDigest: digestContent(av.schema?.paramConstraints ?? {}) } });
+      // ACX-A-TYPE-TOOL.RELEASE-CLOSURE：可消费 Release 的 TOOL 条目只绑定
+      // `asset_type.manifest_type='TOOL'` 的不可变版本与 Digest。
+      // `mcp-server` 的 manifest_type 为空，不是可消费 Release 条目，必须 fail-closed。
+      const manifestType = typeof av.asset_type_manifest_type === 'string'
+        ? av.asset_type_manifest_type.trim().toUpperCase()
+        : '';
+      if (manifestType !== 'TOOL') {
+        throw {
+          status: 422,
+          code: 'MF_ENTRY_TYPE_UNSUPPORTED',
+          message: `asset version ${av.id} cannot enter a consumable TOOL entry: asset_type.manifest_type is ${manifestType || 'NULL'}`,
+          details: {
+            assetVersionId: av.id,
+            assetTypeCode: av.version_asset_type_code ?? av.definition_asset_type_code ?? av.canonical_kind ?? av.kind ?? null,
+            manifestType: manifestType || null,
+          },
+        };
+      }
+      const exactVersion = typeof av.version === 'string' ? av.version.trim() : '';
+      const digest = typeof av.content_digest === 'string' ? av.content_digest.trim() : '';
+      if (!exactVersion || /^(latest|stable)$/i.test(exactVersion) || !digest) {
+        throw {
+          status: 422,
+          code: 'MF_ENTRY_UNRESOLVED',
+          message: `asset version ${av.id} must carry an immutable version and digest to enter a TOOL entry`,
+          details: { assetVersionId: av.id, version: exactVersion || null, digest: digest || null },
+        };
+      }
+      entries.push({ type: 'TOOL', ref: av.asset_id, assetVersionId: av.id, version: exactVersion, digest, delivery: av.schema?.executionMode === 'connector' ? 'CONNECTOR' : 'GATEWAY', mandatory: true, metadata: { runtimeToolName: toolBindings[av.id] ?? null, schemaDigest: digest, executionMode: av.schema?.executionMode ?? 'gateway', riskClass: av.schema?.riskClass ?? 'unknown', namespace: av.schema?.namespace ?? 'mfg', paramConstraintsDigest: digestContent(av.schema?.paramConstraints ?? {}) } });
     }
   }
   // P1-10：KNOWLEDGE → KNOWLEDGE / CONTEXT → CONTEXT（契约 §3）。采集器已包含：

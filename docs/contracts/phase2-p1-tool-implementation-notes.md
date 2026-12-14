@@ -84,6 +84,15 @@ P1-2 不修改 `asset-production.ts`（O-03 他人未提交改动），既有 fr
 Effect：Manifest Entry `digest` 继续等于 `content_digest`（P0 约定），Tool 契约 digest 通过
 `compiled_digest` 与 API 视图 `toolContractDigest` 暴露；P1-5 / asset-production 所有者可后续对齐。
 
+### 2.4 Release 闭包（ACX-A-TYPE-TOOL.RELEASE-CLOSURE）
+
+- `issueReleaseManifest` 的 `collectManifestEntries` 只把 `asset_type.manifest_type='TOOL'` 的精确
+  `asset_version` 写入 `TOOL` Entry；Entry 携带 `assetVersionId`、`version`、`digest = asset_version.content_digest`。
+- `asset_type.manifest_type` 为空（如 `mcp-server`）或不为 `TOOL` 的引用以 `422 MF_ENTRY_TYPE_UNSUPPORTED`
+  fail-closed，不写 `release_manifest` 行；`mcp-server` 也不进入 BuildArtifact 的 `dependency_manifest.tools`。
+- 本闭包不重做内容列 UPDATE 权限（由 `GAPA-R2-00.APP-WRITE` / `GAPA-R2-02` 负责），不改 `node-agent/**`，
+  不改旧 Digest。
+
 ## 3. permissionRef → PDP 映射
 
 实现：`toolPdpResource` / `toolPdpBinding`（`tool-contract.ts`）。
