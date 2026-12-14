@@ -1,5 +1,6 @@
-// ACX-A-TYPE-SKILL.VERIFY：矩阵八行的隔离库实跑，外加旧表 Digest 反向。
-// 只走现有 HTTP。不写 release.CONSUMABLE，不改产品代码。
+// ACX-A-TYPE-SKILL.VERIFY：矩阵隔离库实跑。
+// 回归夹具必须真正执行。旧表 Digest 的应用层写入被拒绝，库级 SQL 仍可改，反向不记成 DB 通过。
+// 只走现有 HTTP 和只读/证明用 SQL。不写 release.CONSUMABLE，不改产品代码。
 //
 // 默认一次性 embedded-postgres。Windows 用户名不是合法 UTF-8 时，
 // UTF8 initdb 会在 bootstrap 失败，于是改用 SQL_ASCII 再初始化一次。
@@ -41,7 +42,7 @@ const LIB_V1 = `${LIB}@1.0.0`;
 const typedSkill = {
   description: '产线异常根因分析',
   whenToUse: 'SPC 失控时',
-  skillMarkdown: '# 根因分析\n\n1. 读取 SPC 失控点\n2. 对照工艺窗口\n3. 输出根因与处置',
+  skillMarkdown: '# 根因分析\n\n1. 读取 SPC 失控点并对照工艺窗口。\n2. 列出证据。\n3. 输出根因与处置，不把猜测写成事实。',
   outputSchema: { type: 'object', properties: { rootCause: { type: 'string' } } },
 };
 const libSkill = {
@@ -129,11 +130,13 @@ before(async () => {
   const { registerAssetProduction } = await import('../src/asset-production.ts');
   const { registerSkillStudio } = await import('../src/skill-studio.ts');
   const { registerDependencyGovernanceRoutes } = await import('../src/dependencies/routes.ts');
+  const { registerDomainStudios } = await import('../src/domain-studios.ts');
   app = Fastify({ logger: false });
   registerSkills(app, pool);
   registerV1(app, pool);
   registerAssetProduction(app, pool);
   registerSkillStudio(app, pool);
+  registerDomainStudios(app, pool);
   registerDependencyGovernanceRoutes(app, pool);
   await app.ready();
 }, { timeout: 180_000 });
@@ -146,7 +149,7 @@ after(async () => {
   restoreEnv();
 });
 
-test('矩阵八行通过，内容变化不改写旧表 Digest', async () => {
+test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未满足', async () => {
   const { buildSkillBundle } = await import('../src/skill-studio.ts');
   const rows = {};
 
@@ -199,16 +202,16 @@ test('矩阵八行通过，内容变化不改写旧表 Digest', async () => {
     [PROD_V1],
   )).rows[0];
   assert.equal(versionRow.lifecycle_state, 'FROZEN');
+  assert.equal(versionRow.asset_type_code, null);
+  assert.equal(versionRow.type_schema_version, null);
   rows.typedConfig = {
-    verdict: 'PASS',
+    verdict: '字段核对通过；版本类型列缺口',
     seed: 'eaagp.skill/v1',
     required: seedSchema.json_schema.required,
     storedFields: seedSchema.json_schema.required,
     assetTypeCodeOnVersion: versionRow.asset_type_code,
     typeSchemaVersionOnVersion: versionRow.type_schema_version,
-    note: versionRow.asset_type_code
-      ? '版本行写入了 asset_type_code'
-      : '版本行没有写入 asset_type_code / type_schema_version。类型化字段在 schema 上，种子行是 eaagp.skill/v1。冻结路径只给 Tool 填受保护类型列。',
+    gap: 'asset_version.asset_type_code 与 type_schema_version 为空。本行只核对了种子 eaagp.skill/v1 和 schema 必填字段。冻结路径不把 Skill 类型投影写进版本行，类型列不能记通过。',
   };
 
   const again = await call('POST', `/api/v1/assets/${PROD}/versions`, {
@@ -254,14 +257,37 @@ test('矩阵八行通过，内容变化不改写旧表 Digest', async () => {
   must('冻结依赖库', await call('POST', `/api/v1/assets/${LIB}/versions`, {
     version: '1.0.0', schema: libSkill, deps: [], acl: {}, source: { origin: 'acx-a-type-skill-verify' },
   }));
-  const withDep = must('冻结带依赖的 1.1.0', await call('POST', `/api/v1/assets/${PROD}/versions`, {
+  assert.ok(typedSkill.skillMarkdown.length >= 40);
+  const draft = must('创建 1.1.0 草稿', await call('POST', `/api/v1/assets/${PROD}/drafts`, {
+    id: 'draft.matrix-prod-1.1.0',
+    content: {
+      schema: typedSkill,
+      deps: [{ versionId: LIB_V1, relationType: 'hard' }],
+      acl: {},
+      source: { studio: 'skill', studioValidationRequired: true, origin: 'acx-a-type-skill-verify' },
+    },
+  }));
+  const validation = must('专项校验草稿', await call('POST', `/api/v1/studio/drafts/${draft.id}/validate`, {}));
+  assert.equal(validation.status, 'passed', JSON.stringify(validation.checks));
+  const fixture = must('写入回归夹具', await call('POST', `/api/v1/skill-studio/drafts/${draft.id}/regression-fixtures`, {
+    name: 'matrix-root-cause',
+    fixedInput: {},
+    expectedOutput: { rootCause: '工艺窗口偏移' },
+    forbiddenStrings: ['确定根因'],
+  }));
+  const regression = must('执行回归夹具', await call('POST', `/api/v1/skill-studio/drafts/${draft.id}/run-regression`, {
+    fixtureId: fixture.id,
+  }));
+  assert.equal(regression.testRun.status, 'passed', JSON.stringify(regression.checks));
+  assert.equal(regression.testRun.test_kind, 'skill-regression-fixture');
+  assert.equal(regression.output.modelInvoked, false);
+  assert.equal(regression.output.externalSystemCalled, false);
+  const withDep = must('冻结带依赖和回归的 1.1.0', await call('POST', `/api/v1/assets/${PROD}/drafts/${draft.id}/freeze`, {
+    revision: draft.revision,
     version: '1.1.0',
-    schema: typedSkill,
-    deps: [{ versionId: LIB_V1, relationType: 'hard' }],
-    acl: {},
-    source: { origin: 'acx-a-type-skill-verify' },
   }));
   assert.equal(withDep.id, PROD_V2);
+  assert.equal(withDep.draft_id, draft.id);
   const edge = (await admin.query(
     `SELECT source_version_id, target_version_id, relation_type, required FROM asset_dependencies WHERE source_version_id=$1`,
     [PROD_V2],
@@ -293,15 +319,18 @@ test('矩阵八行通过，内容变化不改写旧表 Digest', async () => {
     datasetVersion: 'ds.skill-matrix',
     gateVersion: 'asset-technical-gate-v1',
   }));
-  assert.equal(evaluation.status, 'passed');
+  assert.equal(evaluation.status, 'passed', JSON.stringify(evaluation.checks ?? evaluation));
   const checks = Object.fromEntries((evaluation.checks ?? []).map((check) => [check.key, check.passed]));
+  const regressionCheck = (evaluation.checks ?? []).find((check) => check.key === 'studioFixedRegression');
   assert.equal(checks.contentDigest, true);
   assert.equal(checks.plaintextSecretScan, true);
   assert.equal(checks.dependencyClosure, true);
+  assert.equal(regressionCheck?.passed, true);
+  assert.equal(regressionCheck?.evidence, regression.testRun.id);
+  assert.notEqual(regressionCheck?.evidence, 'not-required');
   const verified = must('校验技能包', await call('POST', `/api/v1/skill-studio/versions/${encodeURIComponent(PROD_V1)}/verify-bundle`));
   assert.equal(verified.passed, true);
   assert.equal(verified.expected, bundle.files_digest);
-  const regressionRan = (evaluation.checks ?? []).some((check) => check.key === 'studioFixedRegression' && check.evidence !== 'not-required');
   rows.verify = {
     verdict: 'PASS',
     evaluationId: evaluation.id,
@@ -309,10 +338,17 @@ test('矩阵八行通过，内容变化不改写旧表 Digest', async () => {
     checks,
     bundleVerify: { versionId: PROD_V1, passed: verified.passed },
     seededEvaluators: evaluators,
-    regressionExecuted: regressionRan,
-    note: regressionRan
-      ? '回归夹具已执行'
-      : 'skill.regression 已种子化。本路径 source 没有 studioValidationRequired，studioFixedRegression 记为 not-required，没有另跑回归夹具。',
+    regressionExecuted: true,
+    regression: {
+      fixtureId: fixture.id,
+      fixtureName: fixture.name,
+      testRunId: regression.testRun.id,
+      testKind: regression.testRun.test_kind,
+      testStatus: regression.testRun.status,
+      modelInvoked: regression.output.modelInvoked,
+      evaluationEvidence: regressionCheck.evidence,
+    },
+    note: 'skill.regression 种子只说明评估器已登记。本行通过是因为 regression-fixtures 与 run-regression 写了 studio_test_runs，评估的 studioFixedRegression 引用了这次通过的夹具运行，不是 not-required。',
   };
 
   must('发布 1.1.0', await call('POST', `/api/v1/assets/${PROD}/versions/1.1.0/publish`));
@@ -428,15 +464,64 @@ test('矩阵八行通过，内容变化不改写旧表 Digest', async () => {
   const currentGet = must('读取当前技能', await call('GET', '/skills/matrix-legacy'));
   assert.equal(currentGet.contentDigest, nextDigest);
   assert.equal(currentGet.content, nextMarkdown);
+  const privileges = (await admin.query(
+    `SELECT has_table_privilege('eaagp_app', 'public.skill', 'UPDATE') AS skill_update,
+            has_column_privilege('eaagp_app', 'public.skill', 'content_digest', 'UPDATE') AS skill_digest_update,
+            has_column_privilege('eaagp_app', 'public.asset_version', 'content_digest', 'UPDATE') AS version_digest_update`,
+  )).rows[0];
+  const grants = (await admin.query(
+    `SELECT privilege_type FROM information_schema.role_table_grants
+      WHERE grantee='eaagp_app' AND table_schema='public' AND table_name='skill'
+      ORDER BY privilege_type`,
+  )).rows.map((row) => row.privilege_type);
+  const forgedDb = `sha256:${'ef'.repeat(32)}`;
+  await admin.query('BEGIN');
+  await admin.query('SET LOCAL ROLE eaagp_app');
+  const rewritten = await admin.query(
+    `UPDATE skill SET content_digest=$1 WHERE name='matrix-legacy' RETURNING content_digest`,
+    [forgedDb],
+  );
+  await admin.query('COMMIT');
+  assert.equal(rewritten.rowCount, 1);
+  assert.equal(rewritten.rows[0].content_digest, forgedDb);
+  const afterSql = (await admin.query(`SELECT content_digest FROM skill WHERE name='matrix-legacy'`)).rows[0];
+  assert.equal(afterSql.content_digest, forgedDb);
+  assert.notEqual(afterSql.content_digest, originalDigest);
+  await admin.query('BEGIN');
+  await admin.query('SET LOCAL ROLE eaagp_app');
+  let versionUpdate = { ok: true, code: null };
+  try {
+    await admin.query(`UPDATE asset_version SET content_digest=$1 WHERE id=$2`, [forgedDb, 'skill.matrix-legacy@1.1.0']);
+  } catch (error) {
+    versionUpdate = { ok: false, code: error.code ?? null };
+  }
+  await admin.query('ROLLBACK');
+  assert.equal(versionUpdate.ok, false);
+  assert.equal(versionUpdate.code, '42501');
   rows.reverse = {
-    verdict: 'PASS',
-    oldTableDigest: originalDigest,
-    contentAfterChange: nextMarkdown,
-    authoritativeDigest: nextDigest,
-    silentRewriteStatus: 409,
-    forgedColumnIgnored: true,
-    skillUpdateTriggers: triggers,
-    note: '应用路径不改 skill.content_digest。请求体里的 content_digest 被忽略。skill 表没有 UPDATE 触发器，所以库级 UPDATE 仍能改列；那不是这条写路径。',
+    verdict: '应用层已禁止写入；DB 层直接 SQL 仍可改。反向在 DB 级未满足。',
+    application: {
+      oldTableDigestBeforeSql: originalDigest,
+      contentAfterChange: nextMarkdown,
+      authoritativeDigest: nextDigest,
+      silentRewriteStatus: 409,
+      forgedColumnIgnored: true,
+    },
+    database: {
+      skillUpdateTriggers: triggers,
+      eaagpAppSkillGrants: grants,
+      eaagpAppCanUpdateSkill: privileges.skill_update,
+      eaagpAppCanUpdateSkillContentDigest: privileges.skill_digest_update,
+      eaagpAppCanUpdateAssetVersionContentDigest: privileges.version_digest_update,
+      directSql: {
+        role: 'eaagp_app',
+        statement: 'UPDATE skill SET content_digest=$1 WHERE name=\'matrix-legacy\'',
+        rowCount: rewritten.rowCount,
+        contentDigestAfter: afterSql.content_digest,
+      },
+      assetVersionUpdateAsEaagpApp: versionUpdate,
+      residual: 'v72 只对 eaagp_app 撤销 asset_version 的 UPDATE/DELETE。skill 表没有触发器，eaagp_app 仍可 UPDATE skill.content_digest。表所有者 mfg 同样不受 GRANT 限制。',
+    },
   };
 
   const summary = {
@@ -449,7 +534,11 @@ test('矩阵八行通过，内容变化不改写旧表 Digest', async () => {
     rows,
   };
   console.log(`MATRIX_EVIDENCE ${JSON.stringify(summary)}`);
-  for (const key of ['create', 'typedConfig', 'freeze', 'digest', 'dependency', 'verify', 'buildArtifact', 'release', 'reverse']) {
+  for (const key of ['create', 'freeze', 'digest', 'dependency', 'verify', 'buildArtifact', 'release']) {
     assert.equal(rows[key].verdict, 'PASS', key);
   }
+  assert.match(rows.typedConfig.verdict, /版本类型列缺口/);
+  assert.equal(rows.typedConfig.assetTypeCodeOnVersion, null);
+  assert.match(rows.reverse.verdict, /DB 级未满足/);
+  assert.equal(rows.reverse.database.directSql.rowCount, 1);
 }, { timeout: 180_000 });
