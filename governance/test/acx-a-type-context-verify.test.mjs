@@ -301,6 +301,13 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
   assert.equal(publishedRow.content_digest, contentDigest);
   assert.equal(JSON.stringify(publishedRow.schema).includes(FOREIGN_BODY), false);
   evalStatusBeforeProjection = publishedRow.eval_status;
+  // 产品缺口：发布写了评估行，不回写 eval_status。这一列必须停在 unevaluated，后续产品任务再投影。
+  assert.equal(evalStatusBeforeProjection, 'unevaluated');
+  const versionArtifactsBeforeProjection = (await pool.query(
+    'SELECT kind FROM asset_artifact WHERE asset_version_id=$1',
+    [VERSION_ID],
+  )).rows;
+  assert.equal(versionArtifactsBeforeProjection.length, 0);
   const evalRun = (await pool.query(
     `SELECT * FROM asset_evaluation_runs
       WHERE asset_version_id=$1 AND content_digest=$2 AND gate_version='context.provider-contract/1' AND status='passed'
@@ -443,7 +450,8 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       status: 'passed',
       verificationDigest,
       evalStatusBeforeProjection,
-      evalStatusProjectedByProduct: evalStatusBeforeProjection === 'passed',
+      evalStatusProjectedByProduct: false,
+      versionArtifactCountBeforeProjection: versionArtifactsBeforeProjection.length,
       realRagflow: 'NOT RUN',
       realContextForge: 'NOT RUN',
     },
@@ -451,7 +459,8 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       artifactId,
       contexts: stored.dependency_manifest.contexts,
       externalBodyCopied: false,
-      versionArtifactCount: versionArtifacts.length,
+      versionArtifactCount: versionArtifactsBeforeProjection.length,
+      nativeEndToEnd: false,
     },
     release: {
       releaseId: RELEASE_ID,
@@ -459,6 +468,7 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       fields,
       consumablePointers: consumable,
       adr0019: 'proposed',
+      nativeEndToEnd: false,
       assetVersionCount: versionCountAtRelease,
     },
   })}`);
