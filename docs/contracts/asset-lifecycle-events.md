@@ -89,6 +89,25 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 | `ASSET_VERSION_PUBLISHED` | `asset.version.published.v1` |
 | `ASSET_VERSION_DEPRECATED` | `asset.version.deprecated.v1` |
 
+### 3.2 Outbox 投递与消费幂等（GAPA-R3-01.DELIVER）
+
+- **通知/投递进程只读 `outbox_events`**（`SELECT`），不 UPDATE 投影、生命周期事件或业务审计；
+  `outbox_events.status` / `sent_at` 仍只由 relay 在收到 JetStream PubAck 后写。
+- 消费回执落在 `outbox_deliveries`（`consumer`、`outbox_event_id`、`delivery_key`、`delivered_at`）。
+  它不是第二套 Outbox：业务事务不写它，只有投递成功才写；主键 `(consumer, outbox_event_id)`
+  与唯一索引 `(consumer, delivery_key)` 共同保证同一事实只产生一次下游副作用。
+- `delivery_key` 优先取 `payload.idempotencyKey`，其次 `payload.eventId`，最后 Outbox 行 ID；
+  不取 `payload.id`，避免同一 PackageRelease 的后续事件被当成同一事实。
+- **消费幂等**：副作用与回执在同一数据库事务提交。同一事件再次投递命中回执，返回 duplicate，
+  不再执行副作用；同一幂等键由两条 Outbox 行携带时命中唯一索引，只产生一份下游 Release。
+- **可重试**：投递失败回滚本次投递事务，不写回执、不标记已送达，已提交的四类事实保持原样；
+  下一轮 `deliverOutboxOnce` 重新拾取。停止投递进程不会丢弃已提交的 Outbox 行。
+- **relay 主题覆盖**：资产事件 `asset.version.*` 必须落在 `MFG_GOVERNANCE` stream 的 subjects
+  内（`OUTBOX_STREAM_SUBJECTS` 含 `asset.>`），否则发布永远失败、事件停在 pending。
+  发布 `msgID` 优先取幂等键，同一事实重试不会产生第二条 JetStream 消息。
+- 部署可通过 `OUTBOX_DELIVERY_ENABLED=true` 启用资产/Release 通知投递进程；默认关闭，避免与
+  现有 relay 重复通知。外部通道仍应按消息体中的 `deliveryKey` 兜底去重。
+
 ## 4. P0-2 新增 API（additive，`/api/v1`）
 
 | 方法/路径 | 权限 | 说明 |

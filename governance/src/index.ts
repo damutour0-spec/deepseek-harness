@@ -79,6 +79,8 @@ import { registerLeaseSweep } from './lease-sweep.js';
 import { registerAutomationDispatch } from './automation/dispatch.js';
 import { registerOntologyDelivery } from './ontology-delivery.js';
 import { startOutboxRelay } from './outbox.js';
+import { createAssetReleaseNotificationDelivery, startOutboxDelivery } from './outbox-delivery.js';
+import { publish } from './nats.js';
 import { tlsServerOptions } from './tls.js';
 import { assertProductionConfig } from './production-config.js';
 // D1-3-OBS：启动期校验相关性门配置，非法值输出 WARN（只告警、不阻断启动、不改变默认关闭）。
@@ -245,6 +247,23 @@ if (isEntryPoint()) {
 
   // Outbox Relay：轮询待发布事件 → NATS（保证写操作与消息一致性）
   startOutboxRelay(pool);
+
+  // GAPA-R3-01.DELIVER：通知投递进程只读 Outbox，按消费者回执幂等投递；失败不回执、下轮重试。
+  // 默认关闭：现有 relay 已经向 NATS 发布同一批事件，避免同一通知被发两次。部署需要独立通知通道时
+  // 显式设置 OUTBOX_DELIVERY_ENABLED=true。停止本进程不会丢失已提交事实，也不会丢弃 Outbox 行。
+  if (process.env.OUTBOX_DELIVERY_ENABLED === 'true') {
+    startOutboxDelivery(pool, [createAssetReleaseNotificationDelivery(async (event, deliveryKey) => {
+      await publish('asset.release.notifications.v1', {
+        eventId: event.id,
+        deliveryKey,
+        eventType: event.event_type,
+        aggregateType: event.aggregate_type,
+        aggregateId: event.aggregate_id,
+        occurredAt: event.available_at,
+        payload: event.payload,
+      });
+    })]);
+  }
 
   const port = Number(process.env.PORT ?? 3000);
   app.listen({ port, host: '0.0.0.0' }).then(() => {

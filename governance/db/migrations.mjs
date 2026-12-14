@@ -205,6 +205,9 @@ export const migrations = [
   // 创建（已存在则跳过），所以本文件只含可重放的 GRANT/REVOKE。mfg 是表所有者，所有者绕过这些
   // REVOKE。运行时改用 eaagp_app 连接是后续部署步骤，不在本迁移、不碰生产。
   'migration-v72-asset-version-content-revoke.sql',
+  // GAPA-R3-01.DELIVER：消费侧投递回执（inbox），不是第二套 Outbox。
+  // outbox_events 仍由业务事务写；投递进程只读它，成功副作用与回执同事务，失败保留待重试。
+  'migration-v73-outbox-delivery.sql',
 ];
 
 // v72 的 GRANT/REVOKE 对象。迁移器在应用该文件前调用 ensureEaagpAppRole。
