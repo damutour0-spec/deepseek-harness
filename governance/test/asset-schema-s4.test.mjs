@@ -6,6 +6,7 @@
 //   - 非法 Schema 文档 → FAILED + errorCode；历史 validation 不覆盖；
 //   - 跨租户读取 404。
 // 真实 PostgreSQL（embedded-postgres）+ 全量迁移；E0 固定夹具。
+// Windows 用户名不是合法 UTF-8 时，initdb 改用 SQL_ASCII 再启动一次，断言不变。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
@@ -13,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, rmSync } from 'node:fs';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerSchemaGovernanceRoutes } from '../src/schemas/routes.ts';
 
@@ -27,6 +28,7 @@ let epg;
 let rawPool;
 let app;
 let baseUrl;
+let pgDir;
 
 const ownerA = { userId: 'u.owner-a', roles: ['operator'], tenantIds: ['tenant-a'], defaultTenantId: 'tenant-a' };
 const memberB = { userId: 'u.member-b', roles: ['operator'], tenantIds: ['tenant-b'], defaultTenantId: 'tenant-b' };
@@ -88,13 +90,32 @@ async function validate(body) {
 
 before(async () => {
   process.env.AUTH_DISABLED = 'false';
-  const port = await freePort();
-  epg = new EmbeddedPostgres({ databaseDir: join(HERE, `../.pgdata-test-asset-s4-${process.pid}`), user: USER, password: PASS, port, persistent: false });
-  await epg.initialise();
-  await epg.start();
+  pgDir = join(HERE, `../.pgdata-test-asset-s4-${process.pid}`);
+  const pgBase = { user: USER, password: PASS, persistent: false };
+  try {
+    epg = await bootEmbeddedPostgres({
+      ...pgBase,
+      databaseDir: pgDir,
+      port: await freePort(),
+      initdbFlags: ['--locale=C', '--encoding=UTF8'],
+    });
+  } catch (error) {
+    const detail = `${error?.message ?? ''}`;
+    if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+    pgDir = `${pgDir}-sqlascii`;
+    epg = await bootEmbeddedPostgres({
+      ...pgBase,
+      databaseDir: pgDir,
+      port: await freePort(),
+      initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+    });
+  }
+  const port = epg.options.port;
   await epg.createDatabase(DB);
-  const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  const client = new Client({ host: '127.0.0.1', port, user: USER, password: PASS, database: DB });
   await client.connect();
+  const version = (await client.query(`SELECT current_setting('server_version') AS server_version, current_setting('server_encoding') AS server_encoding, version() AS version`)).rows[0];
+  console.log(`[asset-schema-s4] postgres ${version.server_version} encoding=${version.server_encoding} ${version.version}`);
   await runMigrations(client);
   await client.query(`INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
     VALUES
@@ -110,7 +131,7 @@ before(async () => {
       ('term.s4.b.x.v10','tenant-b','ont.s4.b','urn:ontology-s4b:x','v1.0','urn:ontology-s4b:x:v1.0','B X','string','ACTIVE',1,'u.owner-b')`);
   await client.end();
 
-  rawPool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
+  rawPool = new Pool({ host: '127.0.0.1', port, user: USER, password: PASS, database: DB, max: 6 });
   app = Fastify({ logger: false });
   app.addHook('onRequest', async (req) => {
     const raw = req.headers['x-test-auth'];
@@ -148,14 +169,16 @@ before(async () => {
   versions.partial11 = await addVersion('schema.partial', '1.1.0', {
     type: 'object', properties: { a: { oneOf: [{ type: 'string' }, { type: 'number' }] } },
   });
-});
+}, { timeout: 180_000 });
 
 after(async () => {
   await app?.close().catch(() => {});
   await rawPool?.end().catch(() => {});
   await epg?.stop().catch(() => {});
   process.env.AUTH_DISABLED = previousAuthDisabled;
-  try { rmSync(join(HERE, `../.pgdata-test-asset-s4-${process.pid}`), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  if (pgDir) {
+    try { rmSync(pgDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  }
 });
 
 test('S4 方向矩阵：optional 新增双向兼容；required 新增 backward 不兼容／forward 兼容', async () => {

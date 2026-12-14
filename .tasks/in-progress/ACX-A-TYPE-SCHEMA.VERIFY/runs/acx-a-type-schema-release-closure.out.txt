@@ -1,0 +1,20 @@
+command: node --import tsx --test --test-reporter=spec test/acx-a-type-schema-release-closure.test.mjs
+cwd: governance
+node: v24.19.0
+
+UTF8 initdb failed: invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+SQL_ASCII retry: starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+✔ 夹具：schema 种子行存在；schema_imports.imported_digest 等于被导入版本 content_digest
+✔ 正向：ReleaseManifest / SessionManifest 的 SCHEMA 条目指向种子行与内容 Digest
+ERROR: new row for relation "schema_imports" violates check constraint "schema_imports_check" (expected self-import rejection)
+✔ 反向：自导入被 API、数据库约束与 Release Entry 校验拒绝
+✔ 反向：imported_digest 不匹配被写路径与 Release 闭包拒绝，且不落 release_manifest 行
+✔ 反向：链式导入自导入（A↔B）被 API、Release 闭包与 Entry 校验拒绝
+✔ 反向（认证开启）：跨租户/非成员读取 release-reference 返回 403/404 且不泄漏正文或 Digest
+✔ 反向：schema 种子行缺失或方言漂移时 Release 闭包拒绝，不伪造种子
+
+tests 7
+pass 7
+fail 0
+duration_ms 8757.2464

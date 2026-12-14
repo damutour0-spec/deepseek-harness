@@ -1,0 +1,7 @@
+command: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+cwd: governance
+node: v24.19.0
+
+exit 0
+no diagnostics
+src was not modified
