@@ -1,0 +1,160 @@
+Pager usage is off.
+==== role ====
+  rolname  | rolsuper | rolcanlogin | rolcreatedb | rolcreaterole | rolbypassrls 
+-----------+----------+-------------+-------------+---------------+--------------
+ eaagp_app | f        | f           | f           | f             | f
+ mfg       | t        | t           | t           | t             | t
+(2 rows)
+
+==== asset_version columns ====
+ ordinal_position |       column_name       |        data_type         | is_nullable 
+------------------+-------------------------+--------------------------+-------------
+                1 | id                      | text                     | NO
+                2 | asset_id                | text                     | NO
+                3 | version                 | text                     | NO
+                4 | content_digest          | text                     | YES
+                5 | schema                  | jsonb                    | YES
+                6 | deps                    | jsonb                    | YES
+                7 | acl                     | jsonb                    | YES
+                8 | eval_status             | text                     | YES
+                9 | created_by              | text                     | YES
+               10 | created_at              | timestamp with time zone | NO
+               11 | source                  | jsonb                    | NO
+               12 | draft_id                | text                     | YES
+               13 | source_variant_id       | text                     | YES
+               14 | source_variant_revision | integer                  | YES
+               15 | status                  | text                     | NO
+               16 | replaced_by_version_id  | text                     | YES
+               17 | deprecated_at           | timestamp with time zone | YES
+               18 | deprecated_by           | text                     | YES
+               19 | deprecation_reason      | text                     | YES
+               20 | lifecycle_revision      | integer                  | NO
+               21 | asset_type_code         | text                     | YES
+               22 | type_schema_version     | text                     | YES
+               23 | source_digest           | text                     | YES
+               24 | compiled_digest         | text                     | YES
+               25 | compiler_version        | text                     | YES
+               26 | lifecycle_state         | text                     | YES
+               27 | lifecycle_state_at      | timestamp with time zone | YES
+               28 | approval_id             | text                     | YES
+(28 rows)
+
+==== table privileges for eaagp_app on asset_version ====
+ privilege_type 
+----------------
+ INSERT
+ SELECT
+(2 rows)
+
+==== UPDATE column privileges for eaagp_app ====
+      column_name       
+------------------------
+ approval_id
+ deprecated_at
+ deprecated_by
+ deprecation_reason
+ eval_status
+ lifecycle_revision
+ lifecycle_state
+ lifecycle_state_at
+ replaced_by_version_id
+ status
+(10 rows)
+
+==== privilege counts for eaagp_app ====
+ privilege_type | objects 
+----------------+---------
+ DELETE         |     171
+ INSERT         |     172
+ SELECT         |     172
+ UPDATE         |     171
+(4 rows)
+
+==== insert as eaagp_app ====
+SET
+INSERT 0 1
+INSERT 0 2
+ insert_user |       id        | lifecycle_state | content_digest 
+-------------+-----------------+-----------------+----------------
+ eaagp_app   | ver.r202.draft  | DRAFT           | sha256:draft
+ eaagp_app   | ver.r202.frozen | FROZEN          | sha256:frozen
+(2 rows)
+
+==== content UPDATE on unfrozen row (must fail) ====
+psql:/tmp/r202-probe.sql:57: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:58: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:59: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:60: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:61: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:62: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:63: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:64: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:65: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+==== content UPDATE on frozen row (must fail) ====
+psql:/tmp/r202-probe.sql:68: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:69: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+==== DELETE both rows (must fail) ====
+psql:/tmp/r202-probe.sql:72: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+psql:/tmp/r202-probe.sql:73: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+==== projection UPDATE on unfrozen row (must succeed) ====
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+==== row after app-role probes ====
+       id        | lifecycle_state |   lifecycle_state_at   |   status   | eval_status | approval_id | replaced_by_version_id |     deprecated_at      | deprecated_by | deprecation_reason | lifecycle_revision | schema_text | deps_text | acl_text | source_text | content_digest |    compiled_digest     |    source_digest     | asset_type_code | type_schema_version 
+-----------------+-----------------+------------------------+------------+-------------+-------------+------------------------+------------------------+---------------+--------------------+--------------------+-------------+-----------+----------+-------------+----------------+------------------------+----------------------+-----------------+---------------------
+ ver.r202.draft  | EVALUATED       | 2026-12-14 02:00:00+00 | DEPRECATED | passed      | appr.r202   | ver.r202.frozen        | 2026-12-14 02:01:00+00 | lab           | lab-projection     |                  2 | {"k": 1}    | []        | {}       | {}          | sha256:draft   | sha256:compiled-draft  | sha256:source-draft  | skill           | eaagp.skill/v1
+ ver.r202.frozen | FROZEN          |                        | ACTIVE     |             |             |                        |                        |               |                    |                  1 | {"k": 1}    | []        | {}       | {}          | sha256:frozen  | sha256:compiled-frozen | sha256:source-frozen | skill           | eaagp.skill/v1
+(2 rows)
+
+==== owner mfg bypasses the revoke ====
+RESET
+ owner_user 
+------------
+ mfg
+(1 row)
+
+INSERT 0 1
+UPDATE 1
+       id       | schema_text |     content_digest     
+----------------+-------------+------------------------
+ ver.r202.owner | {"k": 9}    | sha256:owner-rewritten
+(1 row)
+
+==== replay v72 (must fail, role already exists, transaction rolled back) ====
+BEGIN
+psql:/tmp/r202-probe.sql:111: ERROR:  42710: role "eaagp_app" already exists
+LOCATION:  CreateRole, user.c:376
+ROLLBACK
+==== after failed replay, unfrozen content UPDATE still fails ====
+SET
+psql:/tmp/r202-probe.sql:116: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+ content_digest 
+----------------
+ sha256:draft
+(1 row)
+
+==== repeating the projection GRANT alone does not error ====
+RESET
+GRANT

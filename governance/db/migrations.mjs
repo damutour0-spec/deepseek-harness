@@ -200,4 +200,8 @@ export const migrations = [
   // 的 x-schema-dialect / x-schema-dialect-version 声明，不改变 schema_details 写路径；manifest_type
   // 保持 NULL（Schema 不是 SessionManifest 条目）。依据 m2-task-plan-20261212.md §4.1。
   'migration-v71-acx-a-type-schema-seed.sql',
+  // GAPA-R2-02.DB-IMMUTABLE：非所有者角色 eaagp_app 不能 UPDATE asset_version 内容列，
+  // 也不能 DELETE asset_version。投影列仍可 UPDATE。mfg 是表所有者，所有者绕过这些 REVOKE。
+  // 运行时改用 eaagp_app 连接是后续部署步骤，不在本迁移、不碰生产。CREATE ROLE 不可重放。
+  'migration-v72-asset-version-content-revoke.sql',
 ];
