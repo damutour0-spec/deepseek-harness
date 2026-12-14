@@ -3,12 +3,15 @@
  * 命名空间约定见 docs/assets/asset.schema.json
  *
  * GAPA-R2-03：`POST /assets` 只写 `asset_definition` / `asset_version`。
- * 读路径仍只读旧表，投影留给 R2-04。废弃先更新已有旧行；没有旧行时只更新
- * 权威定义的 status，不产生新身份，也不改版本内容。
+ * 废弃先更新已有旧行；没有旧行时只更新权威定义的 status，不产生新身份，
+ * 也不改版本内容。
+ * GAPA-R2-04：`GET /assets` 改为权威投影。未映射历史行仍只读返回并带未映射标记。
+ * 不删除旧表，不写退出日期。
  */
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { CanonicalAssetExistsError, insertCanonicalAsset } from './canonical-asset-create.js';
+import { getLegacyAssetProjection, listLegacyAssetProjection } from './legacy-asset-read.js';
 
 const KIND_PREFIX: Record<string, string> = {
   tool: 'tool.',
@@ -23,32 +26,19 @@ const KINDS = Object.keys(KIND_PREFIX);
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
 export function registerAssets(app: FastifyInstance, pool: Pool) {
-  // 列表（可按 kind 过滤）
+  // 列表：权威当前版本，外加未映射历史行（可按 kind 过滤）。只读。
   app.get('/assets', async (req) => {
     const { kind } = req.query as { kind?: string };
-    let sql = 'SELECT id, kind, name, version, status, updated_at FROM asset WHERE 1=1';
-    const args: unknown[] = [];
-    if (kind) {
-      args.push(kind);
-      sql += ` AND kind = $${args.length}`;
-    }
-    sql += ' ORDER BY id, version';
-    const { rows } = await pool.query(sql, args);
-    return rows;
+    return listLegacyAssetProjection(pool, typeof kind === 'string' ? kind : undefined);
   });
 
-  // 读取（默认最新版本；?version= 指定）
+  // 读取：已映射或权威对象返回权威身份；未映射历史行带标记。?version= 指定版本。
   app.get('/assets/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const { version } = req.query as { version?: string };
-    const { rows } = version
-      ? await pool.query('SELECT * FROM asset WHERE id=$1 AND version=$2', [id, version])
-      : await pool.query(
-          "SELECT * FROM asset WHERE id=$1 ORDER BY string_to_array(version, '.')::int[] DESC LIMIT 1",
-          [id],
-        );
-    if (!rows[0]) return reply.code(404).send({ error: 'not_found', id });
-    return rows[0];
+    const row = await getLegacyAssetProjection(pool, id, typeof version === 'string' ? version : undefined);
+    if (!row) return reply.code(404).send({ error: 'not_found', id });
+    return row;
   });
 
   // 注册（kind 合法 + 命名空间前缀 + 语义化版本校验）
