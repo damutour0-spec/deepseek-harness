@@ -2,20 +2,24 @@
 --
 -- HD-3 option A, confirmed for this card: content columns are not UPDATEable
 -- after INSERT, for every version row, not only rows already marked frozen.
--- The non-owner application role is eaagp_app. This file creates that role,
--- grants the ordinary table privileges the application uses today, then takes
+-- The non-owner application role is eaagp_app. This file does not create it.
+-- governance/db/migrations.mjs ensureEaagpAppRole checks pg_roles and, when
+-- the role is missing, runs one CREATE ROLE eaagp_app NOLOGIN statement
+-- before this file is applied. There is no PL/pgSQL. This file only GRANTs
+-- the ordinary table privileges the application uses today, then takes
 -- UPDATE away from the content columns and takes DELETE away from the table.
--- Projection columns stay UPDATEable.
+-- Projection columns stay UPDATEable. GRANT and REVOKE are idempotent, so
+-- this file can be applied again.
 --
 -- Role and owner:
 --   mfg is the database user in deploy/docker-compose.yml and the migration
 --   owner. A table owner and a superuser bypass GRANT and REVOKE. These
 --   statements therefore do not constrain mfg. Protection applies only to
---   eaagp_app. Runtime should connect as eaagp_app. Switching the pool is a
---   later deployment step: it is not this card, and this card does not touch
---   production. The role is created NOLOGIN with no password. A password must
---   not be added to this file. LOGIN and the password belong to that later
---   deployment step.
+--   eaagp_app. The migrator ensures the role. Runtime should connect as
+--   eaagp_app. Switching the pool is a later deployment step: it is not this
+--   card, and this card does not touch production. The role is NOLOGIN with
+--   no password. A password must not be added to this file. LOGIN and the
+--   password belong to that later deployment step.
 --
 -- Content columns (REVOKE UPDATE), from the accepted GAPA-R0-02 list, checked
 -- against migration-v31.sql, migration-v31-asset-production.sql,
@@ -42,18 +46,14 @@
 -- Boundaries:
 --   No data change, no DROP, no trigger, no RULE, no PL/pgSQL, no DO block.
 --   The shared runner strips '--' comments and splits on ';', then runs each
---   file in one transaction. CREATE ROLE is one-shot. Replaying this file
---   fails with "role eaagp_app already exists" and the runner rolls the file
---   back. GRANT and REVOKE themselves are idempotent, but this file is not,
---   because there is no PL/pgSQL with which to skip an existing role.
+--   file in one transaction. Role creation stays in the migrator so a second
+--   pass of this file does not hit "role eaagp_app already exists".
 --   Default is not to grant the content-column UPDATE or the table DELETE
 --   back. Widening that is a separate Human decision.
 --
 -- Rollback note (comment only, not executed): do not restore UPDATE on the
 -- content columns and do not restore DELETE on asset_version. A missed
 -- projection column is fixed by a later GRANT of that projection column only.
-
-CREATE ROLE eaagp_app NOLOGIN;
 
 GRANT USAGE ON SCHEMA public TO eaagp_app;
 

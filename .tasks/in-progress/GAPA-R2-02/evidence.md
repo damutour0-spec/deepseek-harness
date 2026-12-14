@@ -9,9 +9,9 @@
 | 角色 | 来源 | 属性 | 本迁移的效果 |
 |---|---|---|---|
 | `mfg` | `deploy/docker-compose.yml` 的 `POSTGRES_USER`，迁移连接用户 | 超级用户，表所有者，`rolcanlogin=true` | 绕过 `GRANT` / `REVOKE`。内容列仍可被 `mfg` 改写 |
-| `eaagp_app` | 本迁移 `CREATE ROLE eaagp_app NOLOGIN` | 非超级用户，`NOLOGIN`，无口令 | 不能 `UPDATE` 内容列，不能 `DELETE asset_version`，可以 `UPDATE` 投影列 |
+| `eaagp_app` | `governance/db/migrations.mjs` 的 `ensureEaagpAppRole`：应用 v72 前查 `pg_roles`，没有则单条 `CREATE ROLE eaagp_app NOLOGIN` | 非超级用户，`NOLOGIN`，无口令 | 不能 `UPDATE` 内容列，不能 `DELETE asset_version`，可以 `UPDATE` 投影列 |
 
-文件里没有口令。`eaagp_app` 不能登录。运行时改为以 `eaagp_app` 连接（`LOGIN` 和口令放在部署配置，不进迁移）是后续部署事项，不属于本卡，本次没有做，也没有碰生产。
+角色由迁移器确保，不写在 `migration-v72-asset-version-content-revoke.sql` 里。该文件只保留 `GRANT` / `REVOKE`。没有 PL/pgSQL。文件里没有口令。`eaagp_app` 不能登录。运行时改为以 `eaagp_app` 连接（`LOGIN` 和口令放在部署配置，不进迁移）是后续部署事项，不属于本卡，本次没有做，也没有碰生产。
 
 ## 列
 
@@ -31,7 +31,7 @@
 
 隔离库是一次性 `postgres:16`（PostgreSQL 16.15），容器 `r202-db-immutable`，`127.0.0.1:15472`，库 `mfg_r202`，用户 `mfg`。用完已 `docker rm -f`。
 
-按 `governance/scripts/migrate-up.mjs` 的切分方式应用全部 78 个已登记文件：去掉 `--` 注释，按分号切开，每个文件一个事务。最后一个文件是 `migration-v72-asset-version-content-revoke.sql`，11 条语句，`COMMIT`。
+按 `governance/scripts/migrate-up.mjs` 的切分方式应用全部 78 个已登记文件：去掉 `--` 注释，按分号切开，每个文件一个事务。当时的 `migration-v72-asset-version-content-revoke.sql` 含 `CREATE ROLE`，一共 11 条语句，`COMMIT`。2026-12-14 起该文件不再创建角色，只保留 10 条 `GRANT` / `REVOKE`。
 
 探针以超级用户 `SET ROLE eaagp_app` 执行，因为该角色是 `NOLOGIN` 且没有口令。完整输出在 [probe.txt](./probe.txt)。
 
@@ -50,7 +50,9 @@
 
 ## 重放
 
-同一事务里再次执行 `CREATE ROLE eaagp_app NOLOGIN` 失败：`42710 role "eaagp_app" already exists`，事务 `ROLLBACK`。没有 PL/pgSQL，不能在角色已存在时跳过，所以这个文件按一次性迁移执行。失败的重放没有撤掉第一次的授权：重放之后 `eaagp_app` 再改 `content_digest` 仍然是 `42501`，值仍是 `sha256:draft`。单独再执行一次投影列 `GRANT UPDATE` 本身不报错。
+第一次实验室里，同一事务再次执行 `CREATE ROLE eaagp_app NOLOGIN` 失败：`42710 role "eaagp_app" already exists`，事务 `ROLLBACK`。那次失败没有撤掉第一次的授权：重放之后 `eaagp_app` 再改 `content_digest` 仍然是 `42501`，值仍是 `sha256:draft`。单独再执行一次投影列 `GRANT UPDATE` 本身不报错。`probe.txt` 记录的是这次旧行为。
+
+2026-12-14 修订：CI「可重跑：整套 migrations 仍可再执行」因这条 `42710` 失败。角色创建已移出 v72。`ensureEaagpAppRole` 在应用 `migration-v72-asset-version-content-revoke.sql` 之前查 `pg_roles`，角色不存在才执行单条 `CREATE ROLE eaagp_app NOLOGIN`，已存在则跳过。没有 PL/pgSQL。v72 只保留 `GRANT` / `REVOKE`，这些语句本身可以再执行。`mfg` 仍是表所有者并绕过这些权限。运行时改用 `eaagp_app` 连接仍是部署事项，不在本迁移，不碰生产。
 
 ## 没有做的事
 

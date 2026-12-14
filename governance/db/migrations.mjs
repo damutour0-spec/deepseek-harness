@@ -201,7 +201,22 @@ export const migrations = [
   // 保持 NULL（Schema 不是 SessionManifest 条目）。依据 m2-task-plan-20261212.md §4.1。
   'migration-v71-acx-a-type-schema-seed.sql',
   // GAPA-R2-02.DB-IMMUTABLE：非所有者角色 eaagp_app 不能 UPDATE asset_version 内容列，
-  // 也不能 DELETE asset_version。投影列仍可 UPDATE。mfg 是表所有者，所有者绕过这些 REVOKE。
-  // 运行时改用 eaagp_app 连接是后续部署步骤，不在本迁移、不碰生产。CREATE ROLE 不可重放。
+  // 也不能 DELETE asset_version。投影列仍可 UPDATE。角色由 ensureEaagpAppRole 在应用本文件前
+  // 创建（已存在则跳过），所以本文件只含可重放的 GRANT/REVOKE。mfg 是表所有者，所有者绕过这些
+  // REVOKE。运行时改用 eaagp_app 连接是后续部署步骤，不在本迁移、不碰生产。
   'migration-v72-asset-version-content-revoke.sql',
 ];
+
+// v72 的 GRANT/REVOKE 对象。迁移器在应用该文件前调用 ensureEaagpAppRole。
+// 单条 CREATE ROLE，无 PL/pgSQL。角色已存在时不再创建，因此整套迁移可以再执行。
+// mfg 仍是表所有者并绕过这些权限。把运行时连接改成 eaagp_app 是部署步骤，不在这里做。
+export const EAAGP_APP_ROLE = 'eaagp_app';
+export const EAAGP_APP_ROLE_MIGRATION = 'migration-v72-asset-version-content-revoke.sql';
+
+export async function ensureEaagpAppRole(client, file = EAAGP_APP_ROLE_MIGRATION) {
+  if (file !== EAAGP_APP_ROLE_MIGRATION) return;
+  const existing = await client.query("SELECT 1 FROM pg_roles WHERE rolname = 'eaagp_app'");
+  if (existing.rowCount === 0) {
+    await client.query('CREATE ROLE eaagp_app NOLOGIN');
+  }
+}

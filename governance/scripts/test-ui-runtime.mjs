@@ -71,6 +71,7 @@ async function main() {
   await client.connect();
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
   for (const file of migrations) {
+    await (await import('../db/migrations.mjs')).ensureEaagpAppRole(client, file);
     const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
     for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) await client.query(statement);
   }

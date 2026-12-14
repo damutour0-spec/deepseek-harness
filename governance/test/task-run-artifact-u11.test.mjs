@@ -67,6 +67,7 @@ async function runMigrations(client) {
   const { migrations } = await import('../db/migrations.mjs');
   assert.ok(migrations.includes('migration-v65-task-run-artifact.sql'));
   for (const file of migrations) {
+    await (await import('../db/migrations.mjs')).ensureEaagpAppRole(client, file);
     const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
     for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
       await client.query(statement);

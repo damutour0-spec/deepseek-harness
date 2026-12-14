@@ -87,6 +87,7 @@ try {
   const client = epg.track(new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB }));
   await client.connect();
   for (const file of migrations) {
+    await (await import('../db/migrations.mjs')).ensureEaagpAppRole(client, file);
     const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
     for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) await client.query(statement);
   }
