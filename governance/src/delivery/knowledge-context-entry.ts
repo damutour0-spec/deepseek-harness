@@ -21,6 +21,7 @@ import {
   assertContextReferenceEntry,
   resolveContextReferenceClosure,
 } from '../context/context-reference-closure.js';
+import { bindKnowledgeReleaseReference } from '../knowledge/knowledge-release-reference.js';
 import type { EntryType, ManifestEntry } from './session-manifest.js';
 import { parseAccessScope } from './session-manifest.js';
 import { fail } from './schema.js';
@@ -156,22 +157,34 @@ async function collectKnowledgeEntry(db: Db, versionRow: any, resolvedConfig: an
   }
   const content = versionRow.schema && typeof versionRow.schema === 'object' ? versionRow.schema : {};
   const required = requiredForEntry('KNOWLEDGE', resolvedConfig, content);
+  // 五项齐全才允许进入可消费 Release。验证结果只用 verification_digest，不用 build_spec 顶替。
+  // 外部正文、引擎表结构和外部 ACL 都不进入这条引用。
+  const reference = bindKnowledgeReleaseReference({
+    assetId: versionRow.asset_id,
+    version: versionRow.version,
+    assetVersionId: versionRow.id,
+    providerRef: build.provider_ref,
+    contentDigest: versionRow.content_digest,
+    verificationDigest: build.verification_digest,
+    resolvedConfig,
+    acl: content.acl,
+  });
   return {
     type: 'KNOWLEDGE',
     ref: versionRow.asset_id,
     assetId: versionRow.asset_id,
-    version: versionRow.version,
-    assetVersionId: versionRow.id,
+    version: reference.exactVersion,
+    assetVersionId: reference.identity,
     indexBuildId: build.index_build_id,
-    providerRef: build.provider_ref,
+    providerRef: reference.provider,
     delivery: 'REFERENCE',
-    digest: versionRow.content_digest,
+    digest: reference.contentIntegrity,
     accessScope: accessScopeForEntry(resolvedConfig, tenantId),
     required,
     mandatory: required,
     metadata: metadataOf([
       ['schemaVersion', content.schemaVersion],
-      ['indexBuildDigest', build.verification_digest ?? build.build_spec_digest],
+      ['indexBuildDigest', reference.verificationResult],
       ['retrievalMode', content.retrieval?.mode],
       ['aclRef', content.acl?.aclRef],
     ]),
