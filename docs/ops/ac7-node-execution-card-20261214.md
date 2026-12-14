@@ -7,13 +7,14 @@
 
 ## 0. 前置确认（不做则停）
 ```powershell
-hostname
 Test-Path C:\eaagp\secrets\node.win.1.pem
 Test-Path C:\eaagp\secrets\node.win.1.key
 Test-Path C:\eaagp\secrets\server-ca.pem
+Get-Content C:\eaagp\runtime\node-agent-resident-state.json -Raw
 ```
-- 必须 hostname = node.win.1
 - 三个文件均 True
+- `state.json` 的 `nodeId` 必须 = **node.win.1**
+- **物理机 hostname 可以不同**（如 LAPTOP-…）；以逻辑 nodeId 为准
 
 ## 1. 下载脚本
 ```powershell
