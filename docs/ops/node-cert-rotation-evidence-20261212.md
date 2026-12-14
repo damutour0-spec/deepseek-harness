@@ -98,7 +98,7 @@
 | **D-7** | **`flt_dsh_resource.certificate_fingerprint` 用 SQL 同步为新指纹**（否则 `SHR_ATTESTATION_INVALID`） | 该字段属资源注册/attestation 链路，正常应由节点 attestation 流程写入；SQL 直改为旁路写入，未留变更审计 | 登记；需 QA/SEC 复核“旁路写 + 无审计”是否可接受；后续 attestation 已 `VALID`、`attested_at=15:05:17` |
 | **D-8** | **D-7 修复前的 403 影响面**：07:11:59.8–07:14:27.9Z（约 **2m28s**），节点自身 `/nodes/node.win.1/sessions` 连续 **403**（27 次） | 原因（**推断**）：`flt` 指纹仍旧 → `SHR_ATTESTATION_INVALID`（gate 级 403，无决策行；响应体未落治理面日志）；期间节点会话清单拉取失败，心跳未中断、未产生 5xx | 随 D-7 同步恢复 200；**必须计入条件 4/5 的“影响可控”判断**，不得只写“无异常” |
 | **D-9** | **签发序列号 +2（已知重签，非未登记签发）**：`eaagp-ca.srl` 由 `…7064` 前进至 `…7066` | 实际发生 2 次签发：①2026-12-12T06:42:45Z serial `…7065`，CSR `O=EAAGP`；②2026-12-12T06:44:06Z serial `…7066`，CSR `O=EAAGP-Node`（同一新私钥）。首次签发件被第二次覆盖，**未分发、未注册、未替换**；无未知私钥 | **已解释**：属已知重签；保留两次签发命令/时间/CSR 记录，SEC 确认即可关闭 |
-| **D-10** | **治理面仍存旧证书/旧 key 副本**：`/opt/eaagp/deploy/mtls/node.win.1.pem` 实测仍为旧证书（`C3:2B:…`，serial `…7064`）；`/opt/eaagp/secrets/mtls/` 下旧 `node.win.1.key` 副本未能列目录（需 sudo，本会话不可用） | 条件 7 要求销毁**节点侧与治理面副本**；旧证书文件与 DB 期望不一致，存在误用风险；旧 key 若仍在治理面，属私钥驻留（历史 D-5 风险未完全消除） | **未决**：24h 后随旧 key 一并处置，先 `sudo` 列目录取证；在销毁前不得删除（R2 需要） |
+| **D-10** | **治理面/节点旧证书与旧 key 已清理（2026-12-14）**：治理面 `secrets/mtls/node.win.1.key`、`node-win.1-mtls.tar.gz`、quarantine×2 已 shred；`secrets/mtls/node.win.1.pem` 删除；`deploy/mtls/node.win.1.pem` 替换为新证书（sha `eb404d22…a44b`）；节点侧最终扫描仅剩 `C:\eaagp\secrets\node.win.1.key`（在用） | 双人 Ops 清理 + Owner 批准 + QA/SEC 接受；节点证书/私钥 modulus 一致、Phase B 200 | **CLOSED**（Windows 删除非物理擦除，journal/VSS/SSD 局限已记） |
 | **D-11** | **RIT scope 收窄**：07:18:54Z 续取的 RIT scope 仅 `mkt.session.read`，缺 `qms.tool.invoke` | 条件 4 要求“新 RIT scope 含 `qms.tool.invoke,mkt.session.read`”；07:05:14Z 两张满足，收窗时在用的最新 RIT 不满足。若属 resident 按用途申请窄 scope 则正常，但**未取得节点侧申请参数** | **观察项**：需节点侧确认申请 scope；若工具调用依赖该 RIT，可能在下次续期后 403 |
 | **D-12** | **证据目录属主落地方式**：`cocomao` 无免密 sudo，`/opt/eaagp/evidence/CERT-ROT-20261212-01/` 由一次性 `busybox` 容器以 root 创建（`install -d -m 700 -o root -g root` 等价），随后容器内 `cp` + `chown 600 root:root` | 目的：满足条件 8 的 `700 root:root`；**未启动/重启任何服务容器**，helper 容器 `--rm` 一次性退出 | 登记；目录/文件属主与权限已实测（见证据包 `SHA256SUMS` 与 `stat`）；不计入窗口服务变更 |
 | **D-13** | **旧证书基线 `200` 未留证**：条件 5 要求“开窗前旧证书基线 200（且未 CA 吊销）”，本次收窗证据中**无该基线的原文** | 影响：切换后 401 的“失效”结论仍成立，但“切换前旧证书确实可用”无法从现有证据复核；节点侧 P0 记录可能存有原文 | **证据缺口**：由节点 Ops 补交 `probe` 原文；若确无，按“基线未取证”登记，不得写成已测 |
@@ -223,8 +223,8 @@ docker exec deploy-postgres-1 psql -U mfg -d mfg_governance -c \
 |---|---|---|
 | **D-6** RIT bump SQL | **追认**：以 DB 更新完成，`epoch=2` 有效；补审计说明，**不重做** | Owner 2026-12-12 批准 |
 | **D-7** 资源指纹 SQL | **追认**：`flt_dsh_resource.certificate_fingerprint` 同步为轮换必要步骤，不视为越权 | Owner 2026-12-12 批准 |
-| **D-10** 治理面旧 cert/key | **批准清理**：24h 观测 PASS + QA/SEC 签认后，**双人 sudo** 清理；先取证后删除 | Owner 2026-12-12 批准 |
+| **D-10** 治理面/节点旧 cert/key | **已执行清理**：24h 观测后 Owner 接受 `PASS_WITH_GAP`，QA/SEC 复核通过；治理面 shred、节点侧删除旧副本，仅保留在用 key | **CLOSED**（2026-12-14） |
 
-> D-10 当前 **NOT RUN**：旧 cert/key 仍保留；在 24h 观测与 QA/SEC 签认完成前不删除。
+> D-10 **已执行**（2026-12-14）：治理面旧 key/归档 shred、旧公钥替换/删除；节点侧最终仅剩在用 key；证据 `d10/{before.txt,after-node.txt,SHA256SUMS}`。
 
-**本文结束。状态：`COMPLETED / CONDITIONAL`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST），15:22:41 CST 窗内收窗；新证书 `E0:57:…:54:CA`/serial `…7066` 生效，旧证书 401，V4/V6/V7 符合；偏差 D-6/D-7（SQL 旁路，Owner 已追认）、D-8（2m28s 403）、D-9（已知重签，非未知证书）、D-10（治理面旧副本，已批准 24h 后清理）、D-11（RIT scope）；旧 key 未销毁、24h 未观测、QA/SEC 未签。**
+**本文结束。状态：`COMPLETED / CONDITIONAL`；窗口 `CERT-ROT-20261212-01`（2026-12-12 14:00–15:30 CST），15:22:41 CST 窗内收窗；新证书 `E0:57:…:54:CA`/serial `…7066` 生效，旧证书 401，V4/V6/V7 符合；偏差 D-6/D-7（SQL 旁路，Owner 已追认）、D-8（2m28s 403）、D-9（已知重签，非未知证书）、D-10（治理面/节点旧副本，已清理 CLOSED）、D-11（RIT scope）；24h PASS_WITH_GAP、QA/SEC 复核通过、旧 key 已销毁。**
