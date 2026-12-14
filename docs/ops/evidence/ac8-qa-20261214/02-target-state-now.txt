@@ -1,0 +1,81 @@
+# AC8 QA/SEC target-state read-only snapshot
+# captured_at_utc=2026-12-14T03:06:34Z
+
+## A. container / image / health
+state=running restart=0 started=2026-12-14T02:53:20.390161366Z image=sha256:a038a1f577a72bc587f9f6fe5b2b85b5598d6d8f13fd895bd593628469e4a3c2
+latest_id=sha256:a038a1f577a72bc587f9f6fe5b2b85b5598d6d8f13fd895bd593628469e4a3c2 created=2026-12-10T14:00:46.460349294+08:00
+rollback_b1_id=sha256:055be0b328cbfb79712f7cbe08fbcb374b7faa0fde104a7f63e745135e04ac46 created=2026-12-04T01:51:04.227961601+08:00
+healthz=200
+
+## B. migrations
+migrations_total|70
+
+## C. policy rows (expect #13 baseline + restored row, id changed 18->19)
+pol|13|node.win.1|knowledge:knowledge.mfg-quality@1.0.0|knowledge.retrieve|tenant-a|allow
+pol|19|node.win.1|market-session:*|mkt.session.read|NULL|allow
+pol_count|2
+
+## D. node / flt_dsh_resource
+node|node.win.1|registered|2026-12-14 03:06:23.808673+00|enrolled|2|E0:57:0D:5D:74:F4:31:C1:8B:A9:40:E4:13:53:34:FA:8A:2B:F1:10:06:B2:F9:79:F0:71:6D:2F:BA:1A:54:CA
+res|dshres.tenant-a.node.win.1.dsh.win.1|REGISTERED|VALID|E0:57:0D:5D:74:F4:31:C1:8B:A9:40:E4:13:53:34:FA:8A:2B:F1:10:06:B2:F9:79:F0:71:6D:2F:BA:1A:54:CA
+
+## E. env flags (window boundaries: AUTHZ_PEP_MODE unset, MARKET_* off)
+AUTHZ_PEP_MODE=<>
+MARKET_SESSION_ENABLED=<>
+MARKET_GRANT_ENABLED=<>
+RUNTIME_IDENTITY_MODE=<enforce>
+
+## F. node session-discovery polling, last 40 minutes
+02:26|PERMIT|2
+02:27|PERMIT|4
+02:28|PERMIT|4
+02:29|PERMIT|4
+02:30|PERMIT|7
+02:31|PERMIT|4
+02:32|PERMIT|4
+02:33|PERMIT|4
+02:34|PERMIT|4
+02:35|PERMIT|4
+02:36|PERMIT|4
+02:37|PERMIT|4
+02:38|PERMIT|4
+02:39|PERMIT|4
+02:40|PERMIT|4
+02:41|PERMIT|4
+02:42|PERMIT|3
+02:58|PERMIT|3
+LAST_node_list_decision|2026-12-14 02:58:17.932378+00
+
+## G. env/compose file hashes (if readable)
+b64e2353e3f4fd8842bb50e6e006ae16f3c010ab00ead2436e87297e9eefb688  /opt/eaagp/deploy/.env.prod
+e9bb19f5583c917383da7fd0e7e904e8bb9b5c36acba3d8e3402494f1e9a6e38  /opt/eaagp/deploy/docker-compose.prod.yml
+total 140
+drwxrwxrwx  5 cocomao cocomao  4096 Dec  8 09:29 .
+drwxr-xr-x 21 cocomao cocomao  4096 Dec 10 14:20 ..
+-rw-rw-r--  1 cocomao cocomao 15527 Dec  2 14:00 ap1-verify-gf2-92f05d7.sh
+-rw-rw-r--  1 cocomao cocomao  1323 Nov 25 13:59 Caddyfile.4433
+-rw-r--r--  1 root    root     1311 Nov 25 13:59 Caddyfile.4433.bak-approvals-1795586343
+-rw-rw-rw-  1 cocomao cocomao  1161 Nov 17 17:19 Caddyfile.lcetron
+-rw-rw-rw-  1 cocomao cocomao  1148 Nov 17 17:40 Caddyfile.lcetron-8443
+drwxrwxr-x  2 cocomao cocomao  4096 Nov 19 10:07 certs
+-rw-rw-r--  1 cocomao cocomao  4259 Nov 27 20:50 check-market-integrity.mjs
+-rw-rw-rw-  1 cocomao cocomao  8895 Nov 27 23:39 docker-compose.prod.yml
+-rw-r--r--  1 root    root     5478 Nov 25 11:12 docker-compose.prod.yml.bak-c2-1795576330
+-rw-r--r--  1 root    root     3220 Nov 25 12:59 docker-compose.prod.yml.bak-oracledb-1795582742
+-rw-r--r--  1 root    root     4423 Nov 26 11:22 docker-compose.prod.yml.bak-p1-1795663323
+-rw-r--r--  1 root    root     2141 Nov 25 10:42 docker-compose.prod.yml.bak-task71-1795574565
+-rw-rw-rw-  1 cocomao cocomao  2287 Nov 16 10:20 docker-compose.yml
+drwxrwxrwx  2 cocomao cocomao  4096 Nov 18 10:07 egress-proxy
+-rw-------  1 cocomao cocomao  2915 Dec  8 09:30 .env.prod
+-rw-------  1 cocomao cocomao  2885 Dec  4 12:01 .env.prod.bak-c1-enforce-20261208T012950Z
+-rw-rw-rw-  1 cocomao cocomao   502 Nov 17 17:26 .env.prod.example
+/opt/eaagp/deploy/docker-compose.prod.yml
+/opt/eaagp/deploy/.env.prod
+/opt/eaagp/backups/p1-20261127-193202/docker-compose.prod.yml
+/opt/eaagp/backups/p1-20261127-193202/.env.prod
+/opt/eaagp/backups/p1-20261127-130205/docker-compose.prod.yml
+/opt/eaagp/backups/p1-20261127-130205/.env.prod
+/opt/eaagp/backups/p1-20261127-214247/docker-compose.prod.yml
+/opt/eaagp/backups/p1-20261127-214247/.env.prod
+/opt/eaagp/backups/p1-20261127-165050/docker-compose.prod.yml
+/opt/eaagp/backups/p1-20261127-165050/.env.prod

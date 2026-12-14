@@ -1,0 +1,88 @@
+# AC8 QA/SEC governance-plane read-only evidence (drill window 2026-12-14 02:40-02:58Z)
+# captured_at_utc=2026-12-14T03:06:31Z
+# host=EAAGP  collector=cocomao  mode=read-only (psql SELECT, docker logs/inspect, curl)
+
+## A. authorization_decisions per minute, 02:30-03:12Z, ALL routeIds
+02:30|mkt.session.node.list|PERMIT|7
+02:31|mkt.session.node.list|PERMIT|4
+02:32|mkt.session.node.list|PERMIT|4
+02:33|mkt.session.node.list|PERMIT|4
+02:34|mkt.session.node.list|PERMIT|4
+02:35|mkt.session.node.list|PERMIT|4
+02:36|mkt.session.node.list|PERMIT|4
+02:37|mkt.session.node.list|PERMIT|4
+02:38|mkt.session.node.list|PERMIT|4
+02:39|mkt.session.node.list|PERMIT|4
+02:40|mkt.session.node.list|PERMIT|4
+02:41|mkt.session.node.list|PERMIT|4
+02:42|mkt.session.node.list|PERMIT|3
+02:58|mkt.session.node.list|PERMIT|3
+
+## B. ANY decision row between 02:43:00Z and 02:57:00Z (node was on legacy config 02:43-02:52)
+(empty above = zero decisions of any route in that interval)
+
+## C. legacy route mkt.session.list history since 2026-11-30 (proves legacy polling writes decision rows with items=[]; no business session needed)
+DENY|NO_ROLE_ASSIGNMENT|30584|2026-11-30 00:00:01.255231+00|2026-12-10 06:54:31.084308+00
+DENY|NO_MATCHING_POLICY|211|2026-12-09 05:54:38.015811+00|2026-12-10 07:27:39.423286+00
+PERMIT|EXPLICIT_ALLOW|9|2026-12-09 05:59:23.704649+00|2026-12-10 06:55:21.622154+00
+LAST_legacy_row|2026-12-10 07:27:39.423286+00
+
+## D. last 10 decisions, any route
+2026-12-14 02:58:17.932378+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:58:17.797511+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:58:17.642513+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:42:39.599301+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:42:24.598687+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:42:09.596578+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:41:54.584428+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:41:39.574064+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:41:24.571735+00|mkt.session.node.list|PERMIT|node.win.1
+2026-12-14 02:41:09.563014+00|mkt.session.node.list|PERMIT|node.win.1
+
+## E. runtime.identity.issue events 02:40-03:12Z (node resident restarts)
+2026-12-14 02:43:05.994+00|runtime:node:node.win.1|{"exp": 1797217985, "jti": "rit_ABr4pMP-juPNLfnlPte43Vmn", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+2026-12-14 02:43:06.22+00|runtime:node:node.win.1|{"exp": 1797217986, "jti": "rit_3t8jf3JbTml9XbC_V5oZWl48", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+2026-12-14 02:45:26.979+00|runtime:node:node.win.1|{"exp": 1797218126, "jti": "rit_oGNHo9_7EsF8feqOYeYT4e5I", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+2026-12-14 02:45:27.21+00|runtime:node:node.win.1|{"exp": 1797218127, "jti": "rit_o7zMlUvBwzEKp9H9kiXRnG-4", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+2026-12-14 02:55:08.393+00|runtime:node:node.win.1|{"exp": 1797218708, "jti": "rit_8gyLG3GqRNKX2OKY6ifzcafP", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+2026-12-14 02:55:08.545+00|runtime:node:node.win.1|{"exp": 1797218708, "jti": "rit_idfes-byQJtJ_aeUOy_gwpJB", "kind": "node", "scope": ["qms.tool.invoke", "mkt.session.read"], "nodeId": "node.win.1", "audience": "eaagp-gateway", "resourceId": "dshres.tenant-a.node.win.1.dsh.win.1"}
+
+## F. node heartbeat gaps > 30s, 02:30-03:12Z (node liveness)
+hb_events_since_0230|218
+hb_last|2026-12-14 03:06:23.81+00
+
+## G. governance app log (current container started 02:53:20Z)
+-- G1. lines containing legacy GET /api/v1/market/sessions :
+0
+-- G2. lines containing /api/v1/nodes/*/sessions (Phase B manual probes at 02:58:17 only):
+02:58:17.631 | /api/v1/nodes/node.win.1/sessions?resourceId=dshres.tenant-a.node.win.1.dsh.win.1&status=MANIFEST_READY | 
+02:58:17.793 | /api/v1/nodes/node.lab.c1/sessions?resourceId=dshres.tenant-a.node.win.1.dsh.win.1&status=MANIFEST_READY | 
+02:58:17.928 | /api/v1/nodes/node.win.1/sessions?resourceId=dshres.tenant-b.node.win.1.dsh.win.1&status=MANIFEST_READY | 
+-- G3. request URL histogram since 02:53Z (node is alive: heartbeats + task-runs; NO session discovery):
+    210 "url":"/api/v1/task-runs"
+     80 "url":"/api/v1/runtime-instances/dsh.win.1/heartbeat"
+     80 "url":"/api/v1/nodes/node.win.1/heartbeat"
+     54 "url":"/api/v1/integrations/qms/mcp"
+     27 "url":"/api/v1/runtime-assignments/asg.p07.e2e1/heartbeat"
+     27 "url":"/api/v1/runtime-assignments/asg.e37.001/heartbeat"
+     27 "url":"/api/v1/runtime-assignments/asg.e3.001/heartbeat"
+     27 "url":"/api/v1/runtime-assignments/asg.1795750681335/heartbeat"
+     27 "url":"/api/v1/runtime-assignments"
+     27 "url":"/api/v1/package-releases/rel.1795746714033"
+     27 "url":"/api/v1/build-artifacts/ba.1795746714004"
+      4 "url":"/healthz"
+      2 "url":"/api/v1/runtime/identity/token"
+      2 "url":"/api/v1/nodes/node.win.1/sessions"
+-- G4. status codes since 02:53Z:
+    625 "statusCode":200
+      2 "statusCode":403
+-- G5. 5xx count since 02:53Z:
+0
+-- G6. the two 403 lines since 02:53Z (expected V6/V7 probes):
+02:58:17.800 | statusCode=403
+02:58:17.938 | statusCode=403
+
+## H. summary
+NOW|2026-12-14 03:06:34.685804+00
+LAST_ANY_DECISION|2026-12-14 02:58:17.932378+00|mkt.session.node.list
+LEGACY_ROWS_TODAY|0

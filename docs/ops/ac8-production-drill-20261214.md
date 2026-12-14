@@ -47,3 +47,13 @@
 - 治理面健康/镜像/policy 查询
 - 节点 Phase B 输出
 - 见证/QA/SEC 签署栏留空
+
+## 后续状态（2026-12-14）：QA/SEC 独立判定（只读复核）
+
+> 本节为**状态登记**，不改变上方任何执行事实、数值与 `CONDITIONAL PASS` 的执行侧结论。
+
+- 独立 QA/SEC 只读复核已出具：[ac8-qa-sec-ruling-20261214.md](ac8-qa-sec-ruling-20261214.md)（证据包 [`evidence/ac8-qa-20261214/`](evidence/ac8-qa-20261214/README.md)）。
+- **AC8 整体：`CONDITIONAL`**（不得表述为 `PASS`）；R2/R3/镜像与 policy 恢复机械 PASS；**R1 缺口不接受 config-level，需补做行为证据（最小重跑 R1）**。
+- **D-16 更正**：R1 期间无 legacy 决策的**原因不是“无活跃 session”**，而是节点在线期间**未发出任何 session 发现请求**（legacy 请求 0、`mkt.session.list` 决策 0；12-10 前 legacy 轮询累计 `DENY/NO_ROLE_ASSIGNMENT` 30,584 条，与业务 session 无关）。
+- **D-18 升级为 D-19（P1）**：恢复后 `mkt.session.node.list` 最后决策 `02:58:17.932Z`（3 条为 Phase B 手工探针），复核时点 `03:07:24Z` 仍无节点自身轮询 → **“恢复目标态 PASS”应为“机械/状态 PASS；行为未恢复”**。
+- AC7 仍 `NOT RUN`；生产准入仍 `NOT ADMITTED`。
