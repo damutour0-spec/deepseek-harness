@@ -6,8 +6,8 @@
 | 状态 | 实验室实现、文档与契约对齐、隔离库复跑完成；PR #98 待合并（不合并） |
 | 日期 | 2026-12-14 |
 | 分支 | `lab/acx-a-type-knowledge-reference-closure` |
-| 基线 | `feat/eaagp001-ontology-skill` @ `8f2deae02da3c9126e88ada2fc3e82650c04977e` |
-| 实现提交 | `bc112bb3af640e7d01103de840ac2c3877d4e200` |
+| 基线 | `feat/eaagp001-ontology-skill` @ `2517783`（含已合并的 #97 CONTEXT 闭包与 #95） |
+| 实现提交 | `f51e7ab`（变基前为 `bc112bb`，已重写） |
 | 环境 | Windows lab，Node v24.19.0。本机中文用户名下 `embedded-postgres` 的 `initdb` 仍因用户名非 UTF-8 失败。复跑使用一次性 Docker `postgres:16`（`127.0.0.1:55472`，库 `acx_knowledge_ref` 与 `p1_manifest_kc`），测试结束即 `docker rm -f`。未使用生产库 5432 |
 | 证据性质 | 隔离库验收与文档对齐。**不是生产验收；生产准入仍 NOT ADMITTED** |
 
@@ -17,7 +17,7 @@
 
 - `governance/src/knowledge/knowledge-release-reference.ts`：`bindKnowledgeReleaseReference` / `parseKnowledgeReleaseReference`。
 - `governance/src/knowledge/knowledge-contract.ts`：四个错误码 `KNOWLEDGE_REFERENCE_INCOMPLETE`、`KNOWLEDGE_EXTERNAL_ACL_NOT_AUTHORITY`、`KNOWLEDGE_EXTERNAL_MODEL_NOT_ASSET`、`KNOWLEDGE_EXTERNAL_BODY_FORBIDDEN`。
-- `governance/src/delivery/knowledge-context-entry.ts`：只把 KNOWLEDGE 分支接到上述闭包。CONTEXT 分支未改。
+- `governance/src/delivery/knowledge-context-entry.ts`：KNOWLEDGE 分支走 `bindKnowledgeReleaseReference`。变基到 #97 之后，CONTEXT 分支仍走 `resolveContextReferenceClosure` / `assertContextReferenceEntry`，两边都保留。
 - `governance/test/acx-a-type-knowledge-reference-closure.test.mjs`：隔离库正向与反向。
 - `docs/contracts/phase2-p1-manifest-knowledge-context.md`：§1.3 / §3 与 §7 改为只取 `verification_digest`，并写入模块与四个错误码。
 - `docs/contracts/phase2-p1-knowledge-implementation-notes.md`、`docs/contracts/phase2-p1-manifest-knowledge-context-implementation-notes.md`：删去 `verification_digest ?? build_spec_digest` 作为 Release 引用的写法。
@@ -53,6 +53,17 @@ docker rm -f acx-knowledge-docs-pg
 | `node --import tsx test/skill-manifest.test.mjs` | **PASS**（31 / 31） |
 | `npx tsc --noEmit -p tsconfig.json` | **PASS**（exit 0，无诊断） |
 
+### 2.2 变基到 #97 之后的复跑（2026-12-14）
+
+主线已含 `2517783`（#97）。本分支 rebase 后，共享采集器同时保留 CONTEXT 五字段闭包与 KNOWLEDGE 五字段闭包。一次性容器 `acx-knowledge-rebase-pg`（`postgres:16`，`127.0.0.1:55473`），测完 `docker rm -f`。未使用生产库 5432。
+
+| 命令 | 结果 |
+|---|---|
+| `node --import tsx test/acx-a-type-knowledge-reference-closure.test.mjs` | **PASS**（4 / 4） |
+| `node --import tsx test/p1-manifest-knowledge-context.test.mjs` | **PASS**（18 / 18）。同一用例同时断言 KNOWLEDGE 的 `indexBuildDigest` 与 CONTEXT 的 `evaluationRunId` / `verificationDigest` |
+| `node --import tsx test/skill-manifest.test.mjs` | **PASS**（32 / 32）。比变基前多 1 条，来自主线 #95 已合并的技能 Digest 用例 |
+| `npx tsc --noEmit -p tsconfig.json` | **PASS**（exit 0，无诊断） |
+
 ## 3. 新测试验收点
 
 `governance/test/acx-a-type-knowledge-reference-closure.test.mjs`：
@@ -71,5 +82,5 @@ docker rm -f acx-knowledge-docs-pg
 
 ## 5. 回滚
 
-- `git revert` 本分支相对 `8f2deae` 的提交即可回退代码、测试与文档。无数据库迁移，无 schema 变更，无生产数据变更。
+- `git revert` 本分支相对 `2517783` 的提交即可回退 Knowledge 闭包、测试与文档，不会撤掉已在主线上的 CONTEXT 闭包。无数据库迁移，无 schema 变更，无生产数据变更。
 - 业务回滚口径：停止把新的 KNOWLEDGE REFERENCE 放进可消费 Release；不改旧 Digest。
