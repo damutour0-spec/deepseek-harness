@@ -57,6 +57,7 @@ import {
 } from './asset-production.js';
 import { loadReleaseSigningConfig } from './release-signing.js';
 import { listOntologyLoads } from './delivery/ontology-load-report.js';
+import { bindOntologyReleaseEntry, rejectCompiledFileAsRelease } from './ontology-release-closure.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -78,6 +79,8 @@ export const ONTOLOGY_DELIVERY_ERROR_CODES = Object.freeze({
   BUILD_DEPENDENCY_UNRESOLVED: 'ONT_BUILD_DEPENDENCY_UNRESOLVED',
   MANIFEST_ENTRY_INVALID: 'ONT_MANIFEST_ENTRY_INVALID',
   ARTIFACT_CONTENT_MISMATCH: 'ONT_ARTIFACT_CONTENT_MISMATCH',
+  // ACX-A-TYPE-ONTOLOGY.RELEASE-CLOSURE：编译 JSON 文件不是 Release 条目。
+  COMPILED_FILE_NOT_RELEASE: 'ONT_COMPILED_FILE_NOT_RELEASE',
 } as const);
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -729,6 +732,7 @@ export interface RolePackageOntologyRef {
   sourceDigest: string;
   version: string;
   toolRefs: string[];
+  lifecycleState: string | null;
 }
 
 function toolRefsOfToolSchema(assetId: string, schema: any): string[] {
@@ -848,6 +852,7 @@ export async function loadOntologyVersionForPackage(db: Db, ref: any, tenantId: 
     sourceDigest: String(spec.source_digest),
     version: String(row.version),
     toolRefs: [...(compiled.toolRefs ?? [])].sort(),
+    lifecycleState: row.lifecycle_state == null ? null : String(row.lifecycle_state),
   };
 }
 
@@ -1142,23 +1147,52 @@ export async function collectOntologyManifestEntries(
   const declared = Array.isArray(assets[ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE]) ? assets[ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE] : [];
   const entries: any[] = [];
   for (const reference of declared) {
+    // 编译 JSON / 文件路径 / artifact id 本身不能成为 Release 条目。
+    rejectCompiledFileAsRelease(reference);
+    // 精确版本但尚未 PUBLISHED：在组包门禁的 409 之前拒绝，不落 Release。
+    const declaredVersionId = typeof reference === 'string'
+      ? reference.trim()
+      : String(reference?.versionId ?? reference?.assetVersionId ?? '').trim();
+    if (isExactOntologyAssetVersionId(declaredVersionId)) {
+      const preview = (await db.query(
+        `SELECT av.lifecycle_state
+           FROM asset_version av
+           JOIN asset_definition ad ON ad.id = av.asset_id
+          WHERE av.id = $1 AND ad.tenant_id = $2`,
+        [declaredVersionId, tenantId],
+      )).rows[0];
+      if (preview && String(preview.lifecycle_state ?? '') !== 'PUBLISHED') {
+        throw assetError(422, ONTOLOGY_DELIVERY_ERROR_CODES.MANIFEST_ENTRY_INVALID, `${declaredVersionId} must be a published ontology version before it can enter a consumable Release`, {
+          assetVersionId: declaredVersionId,
+          lifecycleState: preview.lifecycle_state ?? null,
+        });
+      }
+    }
     const ontology = await loadOntologyVersionForPackage(db, reference, tenantId);
-    const spec = (await db.query('SELECT * FROM ontology_spec WHERE asset_version_id=$1', [ontology.versionId])).rows[0];
+    const binding = bindOntologyReleaseEntry({
+      assetId: ontology.assetId,
+      assetVersionId: ontology.versionId,
+      version: ontology.version,
+      digest: ontology.compiledDigest,
+      lifecycleState: ontology.lifecycleState,
+    });
+    const spec = (await db.query('SELECT * FROM ontology_spec WHERE asset_version_id=$1', [binding.assetVersionId])).rows[0];
     if (!spec) {
-      throw assetError(422, ONTOLOGY_DELIVERY_ERROR_CODES.BUILD_DEPENDENCY_UNRESOLVED, `${ontology.versionId} has no ontology_spec`, { versionId: ontology.versionId });
+      throw assetError(422, ONTOLOGY_DELIVERY_ERROR_CODES.BUILD_DEPENDENCY_UNRESOLVED, `${binding.assetVersionId} has no ontology_spec`, { versionId: binding.assetVersionId });
     }
     const compiled = spec.compiled_json as OntologyCompiledDocument;
     const counts = (compiled.counts ?? {}) as any;
     const artifact = (await db.query(
       "SELECT size_bytes FROM asset_artifact WHERE asset_version_id=$1 AND kind='COMPILED' AND digest=$2",
-      [ontology.versionId, ontology.compiledDigest],
+      [binding.assetVersionId, binding.digest],
     )).rows[0];
+    // 条目只带版本与 Digest。compiled_json 留在类型快照里，不进入 Release。
     entries.push({
       type: ONTOLOGY_ENTRY_TYPE,
-      ref: ontology.assetId,
-      assetVersionId: ontology.versionId,
-      version: ontology.version,
-      digest: ontology.compiledDigest,
+      ref: binding.assetId,
+      assetVersionId: binding.assetVersionId,
+      version: binding.version,
+      digest: binding.digest,
       delivery: ONTOLOGY_ENTRY_DELIVERY,
       mandatory: true,
       metadata: {
@@ -1166,7 +1200,7 @@ export async function collectOntologyManifestEntries(
         compilerVersion: String(spec.compiler_version),
         domain: (compiled.domain as any)?.id ?? null,
         sourceDigest: ontology.sourceDigest,
-        contentDigest: ontology.compiledDigest,
+        contentDigest: binding.digest,
         objectCount: Number(counts.objects ?? 0),
         propertyCount: Number(counts.properties ?? 0),
         relationCount: Number(counts.relations ?? 0),
