@@ -1,0 +1,109 @@
+✔ P-01 正向 fixture：L1/L2/L3/L4 四层 PASS，计数与 toolRef/闭包稳定 (14.6134ms)
+✔ P-02 精确 versionId：closure 含 5 个 Tool AssetVersion（无 latest/stable） (2.884ms)
+✔ P-03 重复编译：source/compiled digest 稳定、compiled JSON 逐字节稳定 (4.0225ms)
+✔ P-03b Normalizer 确定性：重排 objects/relations/actions/rules 仍得同一 compiledDigest (3.2799ms)
+✔ P-04 仅改 metadata.version：sourceDigest 与 compiledDigest 均变化 (2.3536ms)
+✔ P-05 可选属性未使用仍 PASS（WorkOrder.sourceOrderNo 非 Rule 引用） (1.5974ms)
+✔ 双 digest 分离：sourceDigest=YAML 字节；compiledDigest=canonical compiled JSON；content=compiled (2.3902ms)
+✔ M1-A 派生属性：availableQty/shortQty 可声明并由 check_kitting 标注；Rule 逐行比较 PASS (1.1017ms)
+✔ M1-A 负向：派生属性缺 derivedBy / derivedBy 非 Action.toolRef 均 fail-closed (2.3033ms)
+✔ JSON Schema 契约文件与 TS 常量一致，且未使用未支持的校验关键字 (0.9908ms)
+✔ 域内错误码登记：ONT_* 且不进入 TARGET_ERROR_CODES (0.1863ms)
+✔ B6: ontology_term_mappings write SQL does not reference updated_at (1.2594ms)
+✔ N-01 toolRef 格式非法 → L2 ONT_TOOL_REF_INVALID /actions/0/toolRef (8.4614ms)
+✔ N-02 格式合法但无 Tool 依赖 → L3 ONT_TOOL_REF_UNBOUND (11.5051ms)
+✔ N-03 Rule 引用不存在属性 → L2 ONT_PROPERTY_REF_UNRESOLVED /rules/0/expression/left (1.8056ms)
+✔ N-04 Rule 使用 sum(shortQty) 聚合 → L2 ONT_RULE_OPERATOR_UNSUPPORTED（M1-A 不准聚合） (1.9427ms)
+✔ N-05 Relation from 不存在 → L2 ONT_RELATION_ENDPOINT_UNRESOLVED /relations/0/from (2.7404ms)
+✔ N-06 Relation to 不存在 → L2 ONT_RELATION_ENDPOINT_UNRESOLVED /relations/2/to (1.1153ms)
+✔ N-07 重复 Object id → L2 ONT_DUPLICATE_OBJECT_ID /objects/5/id (1.0072ms)
+✔ N-08 enum 值非法（数字 99）→ L2 ONT_ENUM_VALUE_INVALID /objects/0/properties/1/values/8 (0.8326ms)
+✔ N-09 Action.target 不存在 → L2 ONT_ACTION_TARGET_UNRESOLVED /actions/0/target (0.8778ms)
+✔ N-10 跨租户依赖 → L3 ONT_CROSS_TENANT_DEPENDENCY /dependencies/tenantId (1.6696ms)
+✔ N-11 Tool 依赖 versionId 非精确（latest）→ L3 ONT_EXACT_DEPENDENCY_REQUIRED (1.8833ms)
+✔ N-12 Ontology 导入环 → L3 ONT_DEPENDENCY_CYCLE (1.1954ms)
+✔ N-13 写 Action 未绑定写 Tool 依赖 → L3 ONT_TOOL_REF_UNBOUND /actions/4/toolRef (0.9738ms)
+✔ L0 YAML 语法错误：ONT_YAML_INVALID（stage=SCHEMA + line/column），不产出 compiled (0.3363ms)
+✔ L0 不支持的 YAML 构造（锚点）→ ONT_YAML_UNSUPPORTED (0.1601ms)
+✔ L1 Schema：缺必填字段 → ONT_SCHEMA_INVALID + 精确 path (1.2873ms)
+✔ 重复 relation/action/rule/property id 的诊断码与 path (3.6383ms)
+✔ PrimaryKey：未声明属性 / 未 required → ONT_PRIMARY_KEY_INVALID (3.6755ms)
+✔ Compound primaryKey 支持：workOrderNo+materialCode 通过语义校验 (3.3747ms)
+✔ Reference 属性指向不存在对象 → ONT_REFERENCE_UNRESOLVED (1.6512ms)
+✔ ToolRef 白名单：已绑定但不在 M1 白名单 → ONT_TOOL_REF_NOT_ALLOWED (1.3035ms)
+✔ Rule 表达式：未知操作符 / 类型不匹配 / 未知键 / 空操作数均稳定报码 (3.5764ms)
+✔ 依赖快照跨租户：ONT_CROSS_TENANT_DEPENDENCY（snapshot，不写源 YAML） (1.5449ms)
+✔ 环检测：自导入根 Ontology → ONT_DEPENDENCY_CYCLE (2.4923ms)
+✔ L2 失败时 L3/L4 SKIPPED；L3 失败时 L4 SKIPPED（分层语义） (1.6044ms)
+✔ diagnostics 形状稳定：code/path/message/severity/stage 均为结构化字段 (0.7467ms)
+✔ source 超过上限 → ONT_SOURCE_TOO_LARGE（SCHEMA 层失败） (0.124ms)
+[mfg-ontology-provider] DSH host exposes no ctx.ontologies.registerProvider; the ontology provider is NOT registered (no fake registration). Ontology bytes remain available to node-agent loadReport only until a host registry exists.
+P0-7-AGENT-READ-EVIDENCE {
+  "artifactContentDigest": "sha256:8ff0a1d185b97fbd82dd859016fbb889d9a86faa9af682287224c10d03c115e0",
+  "providerRow": {
+    "id": "mfg-ontology-provider",
+    "name": "@mfg/ontology-provider",
+    "config": {}
+  },
+  "ontologyPath": "C:\\Users\\刘国良\\AppData\\Local\\Temp\\p07-agent-read-Jj863p\\instance.p07\\ontologies\\ontology.erp-kitting\\0.1.0\\ontology.json",
+  "ontologyDigest": "sha256:49c9f7429a7aaad6c3c6729a3e87af6c47e39f0311457b3aa22f16633a87e2f5",
+  "schemaVersion": "eaagp.ontology/v1",
+  "promptIndexVersion": "eaagp.ontology-agent-index/v1",
+  "promptIndexEntries": 1,
+  "agentReadDigest": "sha256:49c9f7429a7aaad6c3c6729a3e87af6c47e39f0311457b3aa22f16633a87e2f5",
+  "providerDigest": "sha256:49c9f7429a7aaad6c3c6729a3e87af6c47e39f0311457b3aa22f16633a87e2f5",
+  "digestsAgree": true,
+  "pathUnderArtifactRoot": true
+}
+✔ 方案 A 端到端：BuildArtifact → 节点落盘 → prompt 可读路径 → Agent 读文件 digest 一致 (38.9042ms)
+✔ 方案 A fail-closed：落盘 digest 与 BuildArtifact 声明不一致时不注入路径 (20.8369ms)
+P0-7-PATCH-EVIDENCE {
+  "providerRow": {
+    "id": "mfg-ontology-provider",
+    "name": "@mfg/ontology-provider",
+    "config": {}
+  },
+  "patchRows": 5,
+  "contentDigestWithOntologies": "sha256:7e36d877205285544d878bf2fb78678a491e471534da0bf0a3b3785891c28fb6",
+  "contentDigestWithoutOntologies": "sha256:63a9b275db59dab35036498263295cda29224701456dbcac771ab80a38693ac1",
+  "nodeDigestAgrees": true,
+  "patchParticipatesInDigest": true
+}
+✔ assets.ontologies 非空 → patch 追加 @mfg/ontology-provider，且 content_digest 以 v3 覆盖投影 (2.659ms)
+✔ 无 ontologies（缺省/空数组）→ patch 与 content_digest 逐字节不变 (0.4506ms)
+✔ 节点 runtimePatch 能解析 @mfg/ontology-provider（bundle 存在即挂载，缺失即 fail-closed） (2.5998ms)
+✔ 不同 Ontology 内容改变 content_digest（投影不再能绕过工件完整性）但 patch 行不变 (0.3774ms)
+✔ gate off（默认）：SessionManifest 过滤 ONTOLOGY，并在 limitations 中显式记录 (6.7441ms)
+✔ gate on（显式）：SessionManifest 携带 ONTOLOGY Entry，digest/version/schemaVersion 正确且签名可验 (2.4978ms)
+✔ gate on（环境变量）：EAAGP_ONTOLOGY_DELIVERY 开启时默认下发 ONTOLOGY (1.6471ms)
+✔ ONTOLOGY Entry 元数据 fail-closed：schemaVersion/sourceDigest/delivery 不合法即拒绝 (3.1768ms)
+✔ ONTOLOGY ARTIFACT 内容分派：canonical JSON 字节 sha256 = Entry digest (0.3842ms)
+✔ ONTOLOGY ARTIFACT 负向：Entry digest/version/schemaVersion 与冻结内容不一致即 422 (0.2765ms)
+✔ TOOL 最小支持：不把工具定义当可下载字节（明确 409），ONTOLOGY 无内容时 422 而非 404 (0.1678ms)
+✔ normalizeNodeCapabilities：非数组=未上报；过滤非法项、去重并确定性排序 (1.1558ms)
+✔ ontologyDeliveryForNode：已上报由能力决定；未上报回退环境变量；显式开关最高 (0.2275ms)
+✔ SessionManifest gate：声明 ontology.artifact.v1 → 下发 ONTOLOGY Entry（不依赖 env） (5.7583ms)
+✔ SessionManifest gate：已上报但无能力 → 不下发，即使 EAAGP_ONTOLOGY_DELIVERY=on (1.7025ms)
+✔ SessionManifest gate：未上报 capability → 回退环境变量（旧节点兼容） (2.7784ms)
+✔ SessionManifest gate：显式 ontologyDelivery 覆盖节点 capability（测试/运维显式开关） (2.9801ms)
+✔ 节点心跳：capabilities 规范化后写 node.capabilities；空体/非法类型保持既有心跳语义 (123.1632ms)
+✔ 资源→节点能力读取：FLT 权威行存在→能力；不存在/非数组→null 或空数组（fail-closed） (0.3284ms)
+✔ v3 digest covers the exact ontology projection and detects replacement (2.3594ms)
+✔ legacy v1/v2 artifacts carrying an ontology projection fail closed (0.7429ms)
+✔ ontology projection must match the unique signed Provider row (1.3104ms)
+✔ no-ontology builds stay byte-for-byte v1 and do not add a Provider row (0.2864ms)
+✔ compiler rejects ontology digest dependencies that do not match the declared closure (0.1524ms)
+✔ 非 semver 新写入是 400 VERSION_NOT_SEMVER，且不查库 (1.2048ms)
+✔ 空版本与 latest/stable 仍是 400 IMMUTABLE_VERSION_REQUIRED (0.2001ms)
+✔ av_ 作为唯一 id 或 assetId 新写入是 400 LEGACY_VERSION_ID，且不查库 (0.2621ms)
+✔ 合法 semver 与 assetv 主键穿过新校验，读谓词仍接受已存非 semver id (0.355ms)
+ℹ tests 69
+ℹ suites 0
+ℹ pass 69
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1049.7183
+
+EXIT_CODE=0

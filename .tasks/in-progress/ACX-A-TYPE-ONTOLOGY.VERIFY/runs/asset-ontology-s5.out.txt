@@ -1,0 +1,78 @@
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory Z:/.pgdata-test-asset-s5-35128 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+creating configuration files ...
+
+ok
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"Z^:^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\^.pgdata^-test^-asset^-s5^-35128^" -l logfile start
+
+
+2026-12-14 21:46:28.991 CST [35532] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-14 21:46:28.995 CST [35532] LOG:  listening on IPv6 address "::1", port 61527
+
+2026-12-14 21:46:28.995 CST [35532] LOG:  listening on IPv4 address "127.0.0.1", port 61527
+
+2026-12-14 21:46:29.229 CST [35572] LOG:  database system was shut down at 2026-12-14 21:46:28 CST
+
+2026-12-14 21:46:29.240 CST [35532] LOG:  database system is ready to accept connections
+
+✔ S5 URI：稳定 URI 跨版本不变，版本 URI 变化；重复版本 409；非法 URI 422 (5744.8245ms)
+✔ S5 Import：闭包顺序 root→imports；导入环 400 带完整路径 (79.4413ms)
+✔ S5 关系：domain/range/cardinality 校验；层级环 409 带路径 (57.4658ms)
+✔ S5 映射：PENDING 阻断 hard 依赖；REVIEWED 放行；旧 revision 评审 409 (81.4401ms)
+✔ S5 术语废弃：必须有同本体替代、无环；旧映射保留并提示替代 (48.8301ms)
+✔ S5 候选：自动建议不创建映射；人工采纳只创建 PENDING 映射 (31.9424ms)
+✔ S5 跨租户：本体详情 404 + 拒绝审计 (2.6516ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7122.8229
+
+EXIT_CODE=0

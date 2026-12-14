@@ -1,0 +1,2 @@
+COMMAND: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+EXIT_CODE=0
