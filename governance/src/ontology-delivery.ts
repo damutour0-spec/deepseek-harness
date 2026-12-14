@@ -31,7 +31,7 @@ import { canonicalJson, compileDshPackage, digestContent, loadDshKnowledgeBindin
 import { assetRouteHandler } from './assets/audit-service.js';
 import { actorOf, assetError, requestIdOf } from './assets/identity.js';
 import { requireAssetPermission } from './asset-permission.js';
-import { recordLifecycleEvent, writeLifecycleAudit } from './asset-lifecycle.js';
+import { assertNoHardCycleInDependencyClosure, recordLifecycleEvent, writeLifecycleAudit } from './asset-lifecycle.js';
 import { compileOntology } from './ontology-compiler.js';
 import { ONTOLOGY_ERROR_CODES, firstError, type OntologyDiagnostic } from './ontology-diagnostics.js';
 import {
@@ -511,6 +511,11 @@ export async function freezeOntologyVersion(pool: Pool, input: OntologyFreezeInp
         ],
       );
     }
+
+    // GAPA-R3-03：本冻结事务在写生命周期事件与 definition 指针之前，先复查新版本的 hard 依赖闭包。
+    // Ontology 的 `uses_tool` / `imports` 边按 normalizeRelationType（unknown + required=true）归一为 hard，
+    // 因此与资产冻结同一口径；命中 hard 环抛 422，整笔回滚（版本/spec/artifact/边/事件/指针都不留）。
+    await assertNoHardCycleInDependencyClosure(client, versionId);
 
     // 事务内生命周期事实 + 审计（P0-4：不再依赖 onSend 观察器；观察器按幂等键不会重复记账）。
     const lifecycle = await recordLifecycleEvent(client, {
