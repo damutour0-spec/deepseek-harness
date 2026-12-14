@@ -1,8 +1,8 @@
-// ACX-B-M2 一致性验证（M2-1 ~ M2-5）——lab 证据，只读产品行为，不改产品代码。
+// ACX-B-M2 一致性验证（M2-1 ~ M2-7）——lab 证据，只读产品行为，不改产品代码。
 //
 // 目标（对齐 .tasks/in-progress/AC-M2-PLAN/m2-task-plan-20261212.md §4.6）：
 //   同一次发布提交里，投影、生命周期事件、业务审计、审批消费引用要么都在，要么都不在；
-//   审计只追加、不被改写；审批消费引用不悬空。
+//   审计只追加、不被改写；审批消费引用不悬空；中断不产生半成品或第二次消费。
 //
 // 覆盖：
 //   M2-1 正向一致：一次带 SEC 审批消费的发布，四类事实同一事务（用 PostgreSQL xmin 校验），
@@ -14,10 +14,13 @@
 //        event_hash / sequence / prev_event_hash 不变，链式哈希与序号只追加。
 //   M2-5 引用完整：approval 消费引用、生命周期事件 approval_id、outbox 引用都能解析，不悬空。
 //        发布路径不写 asset_version.approval_id；该列只在 APPROVED 路径写入，另有正向子例。
+//   M2-6 提交前/后中断：复用 GAPA-R3-01.INTERRUPT 的 outbox 触发器 kill 后端与断连注入；
+//        提交前四类全无，提交后四类全有，不得部分写入。
+//   M2-7 中断不导致审计改写/重复消费：同键重试/重放只保留一份，event_hash/sequence 与
+//        审批消费引用前后一致。
 //
-// 显式 NOT RUN（依赖 R3-01.INTERRUPT，不在本单）：
-//   M2-6 提交前中断（进程中断后无 Release 半成品）、M2-7 同幂等键中断重试不产生第二份事实。
-//
+// 本次只覆盖“提交前/提交后（连接/后端）”两种中断；治理进程 SIGKILL、投递中、并发同键仍未覆盖，
+// 见证据 JSON 的 notRun。
 // 环境：一次性 embedded-postgres（本机版本 PostgreSQL 18.4；任务建议 postgres:16，
 // 环境受限时按允许的 embedded 方案执行并在此注明；不是生产验收）。
 // 证据是一次性 lab 隔离库结果，不代表生产准入。
@@ -35,7 +38,8 @@ import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
 import { registerAssetProduction } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
-import { createApproval, registerSecApprovals } from '../src/sec-approvals.ts';
+import { consumeApprovalForAssetRelease, createApproval, registerSecApprovals } from '../src/sec-approvals.ts';
+import { recordLifecycleEvent } from '../src/asset-lifecycle.ts';
 import {
   grantPayload, grantRef, nonceFor, runMigrations, user,
 } from './sec-approvals-fixture.mjs';
@@ -58,14 +62,18 @@ const approverB = user('u.approver.b', 'mkt-grant-approver');
 let epg;
 let pool;
 let app;
+let admin;
+let dbConfig;
 let m21;
+let m26;
 const evidence = {
   kind: 'acx-b-m2-consistency-lab',
   pgVersion: null,
   cases: {},
   notRun: [
-    'M2-6 提交前中断（依赖 GAPA-R3-01.INTERRUPT）',
-    'M2-7 同幂等键中断重试不产生第二份事实（依赖 GAPA-R3-01.INTERRUPT）',
+    '治理进程本身 SIGKILL / OS 崩溃（本单只做隔离库连接/后端注入）',
+    '投递进行中被打断（测试未启动 Outbox relay/投递进程）',
+    '并发或多进程同时用同一幂等键发布（--test-concurrency=1，未做多后端竞态）',
   ],
   note: 'LAB evidence from a disposable embedded PostgreSQL; NOT production admission.',
 };
@@ -91,13 +99,17 @@ async function startDb() {
   await epg.initialise();
   await epg.start();
   await epg.createDatabase(DB);
-  const client = new Client({ host: '127.0.0.1', port, user: USER, password: PASS, database: DB });
+  const config = { host: '127.0.0.1', port, user: USER, password: PASS, database: DB };
+  const client = new Client(config);
   await client.connect();
   await runMigrations(client);
   const version = (await client.query('SELECT version() AS v')).rows[0].v;
   await client.end();
-  pool = new Pool({ host: '127.0.0.1', port, user: USER, password: PASS, database: DB, max: 8 });
-  return version;
+  pool = new Pool({ ...config, max: 8 });
+  // 中断注入会终止池中后端；吞掉连接级错误，避免未处理事件影响断言。
+  pool.on('error', () => {});
+  pool.on('connect', (c) => c.on('error', () => {}));
+  return { version, config };
 }
 
 function inject(method, path, { body, headers = {}, requestId } = {}) {
@@ -267,6 +279,92 @@ function assertPublishBusinessFactsAbsent(facts) {
   assert.equal(facts.approvalOutbox.length, 0, 'no approval.consumed.v1 outbox row may survive');
 }
 
+// ==================== M2-6/M2-7 中断注入（复用 GAPA-R3-01.INTERRUPT 的方式） ====================
+
+async function setInterruptGate(mode) {
+  await admin.query('UPDATE acx_b_m2_interrupt_gate SET mode=$1 WHERE id=1', [mode]);
+}
+
+/** 等发布事务在 outbox AFTER INSERT 触发器里进入 pg_sleep（COMMIT 之前）。 */
+async function waitForSleepingPublish(timeoutMs = 15000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const rows = (await admin.query(
+      `SELECT pid, backend_xid::text AS txid
+         FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND pid <> pg_backend_pid()
+          AND backend_xid IS NOT NULL
+          AND wait_event = 'PgSleep'`,
+    )).rows;
+    if (rows[0]) return rows[0];
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  throw new Error('timed out waiting for the publish transaction to sleep before commit');
+}
+
+/**
+ * 提交后中断：在专用连接上按真实发布顺序写四类事实 → COMMIT → 销毁连接。
+ * 提交已成功，四类事实应全部保留；这不是提交前回滚。
+ */
+async function commitPublishFactsThenDrop(version, approval, requestId) {
+  const victim = new Client(dbConfig);
+  victim.on('error', () => {});
+  await victim.connect();
+  let txid;
+  try {
+    await victim.query('BEGIN');
+    txid = (await victim.query("SELECT pg_current_xact_id()::text AS txid, pg_backend_pid() AS pid")).rows[0];
+    const consumed = await consumeApprovalForAssetRelease(victim, {
+      principalId: 'u.owner-a', tenantIds: ['tenant-a'], requestId,
+    }, {
+      approvalId: approval.approvalId,
+      tenantId: 'tenant-a',
+      action: 'ast.version.publish',
+      resource: version.versionId,
+      assetVersionId: version.versionId,
+      digest: version.digest,
+    });
+    assert.equal(consumed.status, 'CONSUMED');
+    assert.equal(consumed.idempotentReplay, false);
+    await recordLifecycleEvent(victim, {
+      assetId: version.assetId,
+      versionId: version.versionId,
+      toState: 'PUBLISHED',
+      fromState: 'EVALUATED',
+      actorType: 'human',
+      actorId: 'u.owner-a',
+      requestId,
+      tenantId: 'tenant-a',
+      reason: 'acx-b-m2 M2-6 post-commit interrupt',
+      approvalId: approval.approvalId,
+      contentDigest: version.digest,
+      idempotencyKey: `asset-lifecycle:publish:${version.versionId}:${version.digest}`,
+      safeReasonCode: 'ASSET_VERSION_PUBLISHED',
+    });
+    await victim.query('COMMIT');
+  } finally {
+    // COMMIT 已返回；销毁连接模拟“提交后、响应/投递前”的客户端中断。
+    const stream = victim.connection?.stream;
+    if (stream) { stream.on('error', () => {}); stream.destroy(); }
+    await victim.end().catch(() => {});
+  }
+  return txid;
+}
+
+function factTxids(facts) {
+  return {
+    asset_version: facts.version?.txid ?? null,
+    lifecycle_event: facts.events[0]?.txid ?? null,
+    business_audit: facts.audits[0]?.txid ?? null,
+    approval: facts.approval?.txid ?? null,
+  };
+}
+
+async function packageReleaseCount() {
+  return Number((await admin.query('SELECT count(*)::int AS n FROM package_release')).rows[0].n);
+}
+
 async function snapshotAuditChain() {
   const rows = (await pool.query(
     `SELECT event_id, chain_id, sequence, tenant_id, prev_event_hash, event_hash, payload_hash
@@ -305,7 +403,34 @@ function writeEvidence() {
 describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
   before(async () => {
     process.env.AUTH_DISABLED = 'false';
-    evidence.pgVersion = await startDb();
+    const { version, config } = await startDb();
+    evidence.pgVersion = version;
+    dbConfig = config;
+    admin = new Client(config);
+    admin.on('error', () => {});
+    await admin.connect();
+    // M2-6/M2-7 中断注入：复用 GAPA-R3-01.INTERRUPT 的 outbox 触发器 + gate。
+    await admin.query('CREATE TABLE acx_b_m2_interrupt_gate (id integer PRIMARY KEY, mode text NOT NULL)');
+    await admin.query("INSERT INTO acx_b_m2_interrupt_gate (id, mode) VALUES (1, 'off')");
+    await admin.query(`
+      CREATE FUNCTION acx_b_m2_interrupt_publish() RETURNS trigger
+      LANGUAGE plpgsql AS $fn$
+      DECLARE mode text;
+      BEGIN
+        IF NEW.event_type IS DISTINCT FROM 'asset.version.published.v1' THEN RETURN NEW; END IF;
+        SELECT g.mode INTO mode FROM acx_b_m2_interrupt_gate g WHERE g.id = 1;
+        IF mode IS DISTINCT FROM 'terminate' THEN RETURN NEW; END IF;
+        LOOP
+          PERFORM pg_sleep(0.05);
+          SELECT g.mode INTO mode FROM acx_b_m2_interrupt_gate g WHERE g.id = 1;
+          EXIT WHEN mode = 'kill';
+        END LOOP;
+        PERFORM pg_terminate_backend(pg_backend_pid());
+        RAISE EXCEPTION 'acx-b-m2 pre-commit interrupt';
+      END;
+      $fn$
+    `);
+    await admin.query('CREATE TRIGGER acx_b_m2_interrupt_publish AFTER INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION acx_b_m2_interrupt_publish()');
     await pool.query(
       `INSERT INTO asset_type (code, display_name, schema_version, content_model, manifest_type, delivery_channels, lifecycle_policy, limits, status)
        VALUES ('acxbm2','ACX-B-M2','eaagp.acxbm2/v1','bounded_json',NULL,'[]'::jsonb,'{"requiresApproval":true}'::jsonb,'{}'::jsonb,'active')`,
@@ -350,6 +475,7 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
 
   after(async () => {
     await app?.close().catch(() => {});
+    await admin?.end().catch(() => {});
     await pool?.end().catch(() => {});
     await epg?.stop().catch(() => {});
     process.env.AUTH_DISABLED = previousAuthDisabled;
@@ -765,6 +891,220 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
         content_digest: event.content_digest,
         consumed_action: event.consumed_action,
       },
+    };
+  });
+
+  test('M2-6 提交前/后中断：四类事实全无或全有，不得部分写入', async () => {
+    // ---- 6a 提交前中断：outbox AFTER INSERT 触发器在 COMMIT 前 kill 本后端 ----
+    const pre = await insertEvaluatedAsset('m26-pre');
+    const preApproval = await makeApproved({
+      action: 'ast.version.publish', resource: pre.versionId, assetVersionId: pre.versionId, contentDigest: pre.digest,
+    });
+    const preReq = `acx-b-m2:m26:pre:${randomUUID()}`;
+    await setInterruptGate('terminate');
+    const pending = publish(pre.assetId, { approvalId: preApproval.approvalId }, preReq);
+    let holding;
+    let sawSleep = false;
+    let during;
+    let preHttpStatus;
+    const finishedTooSoon = pending.then((res) => {
+      if (sawSleep) return res;
+      throw new Error(`publish returned before the pre-commit interrupt: ${res.statusCode} ${JSON.stringify(res.body)}`);
+    });
+    try {
+      holding = await Promise.race([waitForSleepingPublish(), finishedTooSoon]);
+      sawSleep = true;
+      during = await readPublishFacts({ versionId: pre.versionId, requestId: preReq, approvalId: preApproval.approvalId });
+      assertPublishBusinessFactsAbsent(during);
+      await setInterruptGate('kill');
+      const failed = await pending;
+      preHttpStatus = failed.statusCode;
+      assert.ok(failed.statusCode >= 500, JSON.stringify(failed.body));
+    } finally {
+      await setInterruptGate('kill').catch(() => {});
+      await pending.catch(() => {});
+      await setInterruptGate('off').catch(() => {});
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const afterPre = await readPublishFacts({ versionId: pre.versionId, requestId: preReq, approvalId: preApproval.approvalId });
+    assertPublishBusinessFactsAbsent(afterPre);
+    assert.equal(afterPre.version.lifecycle_state, 'EVALUATED');
+    assert.equal(afterPre.approval.status, 'APPROVED');
+    assert.equal(afterPre.approval.consumed_at, null);
+    assert.equal(afterPre.approval.consumed_asset_version_id, null);
+    assert.equal(await packageReleaseCount(), 0, 'pre-commit interrupt must not create package_release');
+
+    // ---- 6b 提交后中断：COMMIT 已返回，再销毁连接 ----
+    const post = await insertEvaluatedAsset('m26-post');
+    const postApproval = await makeApproved({
+      action: 'ast.version.publish', resource: post.versionId, assetVersionId: post.versionId, contentDigest: post.digest,
+    });
+    const postReq = `acx-b-m2:m26:post:${randomUUID()}`;
+    const commit = await commitPublishFactsThenDrop(post, postApproval, postReq);
+    const afterPost = await readPublishFacts({ versionId: post.versionId, requestId: postReq, approvalId: postApproval.approvalId });
+    assert.equal(afterPost.version.lifecycle_state, 'PUBLISHED');
+    assert.equal(afterPost.events.length, 1);
+    assert.equal(afterPost.audits.length, 1);
+    assert.equal(afterPost.approval.status, 'CONSUMED');
+    assert.equal(afterPost.approval.consumed_asset_version_id, post.versionId);
+    assert.equal(afterPost.approval.consumed_digest, post.digest);
+    assert.equal(afterPost.approval.consumed_action, 'ast.version.publish');
+    assert.equal(afterPost.assetOutbox.length, 1);
+    assert.equal(afterPost.approvalOutbox.length, 1);
+    const postTxids = factTxids(afterPost);
+    assert.equal(new Set(Object.values(postTxids)).size, 1, `all four post-commit facts must share one tx: ${JSON.stringify(postTxids)}`);
+    assert.equal(await packageReleaseCount(), 0, 'post-commit interrupt must not create package_release');
+
+    m26 = { pre, preApproval, preReq, holding, during, afterPre, preHttpStatus, post, postApproval, postReq, commit, afterPost, postTxids };
+    evidence.cases['M2-6'] = {
+      result: 'PASS',
+      preCommit: {
+        injection: 'AFTER INSERT outbox trigger -> pg_terminate_backend(pg_backend_pid()) before COMMIT',
+        txid: holding?.txid ?? null,
+        backendPid: holding?.pid ?? null,
+        httpStatus: preHttpStatus,
+        duringOpenTransaction: {
+          lifecycle_state: during?.version?.lifecycle_state ?? null,
+          events: during?.events.length ?? null,
+          businessAudits: during?.audits.length ?? null,
+          approvalStatus: during?.approval?.status ?? null,
+          assetOutbox: during?.assetOutbox.length ?? null,
+          approvalOutbox: during?.approvalOutbox.length ?? null,
+        },
+        afterInterrupt: {
+          lifecycle_state: afterPre.version.lifecycle_state,
+          events: afterPre.events.length,
+          businessAudits: afterPre.audits.length,
+          approvalStatus: afterPre.approval.status,
+          approvalConsumedAt: afterPre.approval.consumed_at,
+          assetOutbox: afterPre.assetOutbox.length,
+          approvalOutbox: afterPre.approvalOutbox.length,
+          fourFactsAbsent: true,
+        },
+      },
+      postCommit: {
+        injection: 'dedicated connection writes all four facts -> COMMIT -> destroy socket',
+        txid: commit?.txid ?? null,
+        backendPid: commit?.pid ?? null,
+        lifecycle_state: afterPost.version.lifecycle_state,
+        events: afterPost.events.length,
+        businessAudits: afterPost.audits.length,
+        approvalStatus: afterPost.approval.status,
+        approvalConsumedAssetVersionId: afterPost.approval.consumed_asset_version_id,
+        assetOutbox: afterPost.assetOutbox.length,
+        approvalOutbox: afterPost.approvalOutbox.length,
+        fourFactsPresent: true,
+        fourFactsSameTx: postTxids,
+      },
+      note: '提交前中断四类全无；提交后中断四类全有。两者都没有部分写入。',
+    };
+  });
+
+  test('M2-7 中断不导致审计改写/重复消费：event_hash/sequence 与审批消费引用前后一致', async () => {
+    // ---- 7a 提交前中断后同键重试：只消费一次、只写一份，既有审计行不变 ----
+    const chainBeforePre = await snapshotAuditChain();
+    const preRetryReq = `acx-b-m2:m27:pre-retry:${randomUUID()}`;
+    const retry1 = await publish(m26.pre.assetId, { approvalId: m26.preApproval.approvalId }, preRetryReq);
+    assert.equal(retry1.statusCode, 200, retry1.body);
+    const afterPreRetry = await readPublishFacts({ versionId: m26.pre.versionId, requestId: preRetryReq, approvalId: m26.preApproval.approvalId });
+    assert.equal(afterPreRetry.events.length, 1);
+    assert.equal(afterPreRetry.audits.length, 1);
+    assert.equal(afterPreRetry.approval.status, 'CONSUMED');
+    assert.equal(afterPreRetry.approval.consumed_asset_version_id, m26.pre.versionId);
+    assert.equal(afterPreRetry.approval.consumed_digest, m26.pre.digest);
+    assert.equal(afterPreRetry.assetOutbox.length, 1);
+    assert.equal(afterPreRetry.approvalOutbox.length, 1);
+    const preAudit = afterPreRetry.audits[0];
+    const preConsumedAt = afterPreRetry.approval.consumed_at;
+    const preEventId = afterPreRetry.events[0].event_id;
+    const chainAfterPreRetry = await snapshotAuditChain();
+    for (const [eventId, row] of chainBeforePre.byId) {
+      assert.deepEqual(chainAfterPreRetry.byId.get(eventId), row, `pre-interrupt retry must not rewrite existing audit row ${eventId}`);
+    }
+    assertChainIntegrity(chainAfterPreRetry.perChain);
+
+    const retry2 = await publish(m26.pre.assetId, { approvalId: m26.preApproval.approvalId }, `acx-b-m2:m27:pre-replay:${randomUUID()}`);
+    assert.equal(retry2.statusCode, 200, retry2.body);
+    const afterPreReplay = await readPublishFacts({ versionId: m26.pre.versionId, requestId: preRetryReq, approvalId: m26.preApproval.approvalId });
+    assert.equal(afterPreReplay.events.length, 1);
+    assert.equal(afterPreReplay.events[0].event_id, preEventId);
+    assert.equal(afterPreReplay.audits.length, 1);
+    assert.equal(afterPreReplay.audits[0].event_id, preAudit.event_id);
+    assert.equal(afterPreReplay.audits[0].event_hash, preAudit.event_hash);
+    assert.equal(afterPreReplay.audits[0].sequence, preAudit.sequence);
+    assert.equal(String(afterPreReplay.approval.consumed_at), String(preConsumedAt));
+    assert.equal(afterPreReplay.approval.consumed_asset_version_id, m26.pre.versionId);
+    assert.equal(afterPreReplay.assetOutbox.length, 1);
+    assert.equal(afterPreReplay.approvalOutbox.length, 1);
+    const chainAfterPreReplay = await snapshotAuditChain();
+    for (const [eventId, row] of chainAfterPreRetry.byId) {
+      assert.deepEqual(chainAfterPreReplay.byId.get(eventId), row, `pre-interrupt replay must not rewrite existing audit row ${eventId}`);
+    }
+
+    // ---- 7b 提交后中断再重放：不重复消费、不改写 ----
+    const chainBeforePost = await snapshotAuditChain();
+    const postFactsBefore = await readPublishFacts({ versionId: m26.post.versionId, requestId: m26.postReq, approvalId: m26.postApproval.approvalId });
+    const postAudit = postFactsBefore.audits[0];
+    const postConsumedAt = postFactsBefore.approval.consumed_at;
+    const postEventId = postFactsBefore.events[0].event_id;
+    const replay = await publish(m26.post.assetId, { approvalId: m26.postApproval.approvalId }, `acx-b-m2:m27:post-replay:${randomUUID()}`);
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal(replay.json().idempotentReplay, true, 'post-commit replay must be idempotent');
+    const afterPostReplay = await readPublishFacts({ versionId: m26.post.versionId, requestId: m26.postReq, approvalId: m26.postApproval.approvalId });
+    assert.equal(afterPostReplay.events.length, 1);
+    assert.equal(afterPostReplay.events[0].event_id, postEventId);
+    assert.equal(afterPostReplay.audits.length, 1);
+    assert.equal(afterPostReplay.audits[0].event_id, postAudit.event_id);
+    assert.equal(afterPostReplay.audits[0].event_hash, postAudit.event_hash);
+    assert.equal(afterPostReplay.audits[0].sequence, postAudit.sequence);
+    assert.equal(afterPostReplay.approval.status, 'CONSUMED');
+    assert.equal(String(afterPostReplay.approval.consumed_at), String(postConsumedAt));
+    assert.equal(afterPostReplay.approval.consumed_asset_version_id, m26.post.versionId);
+    assert.equal(afterPostReplay.approval.consumed_action, 'ast.version.publish');
+    assert.equal(afterPostReplay.assetOutbox.length, 1);
+    assert.equal(afterPostReplay.approvalOutbox.length, 1);
+    const chainAfterPost = await snapshotAuditChain();
+    for (const [eventId, row] of chainBeforePost.byId) {
+      assert.deepEqual(chainAfterPost.byId.get(eventId), row, `post-interrupt replay must not rewrite existing audit row ${eventId}`);
+    }
+    assertChainIntegrity(chainAfterPost.perChain);
+
+    evidence.cases['M2-7'] = {
+      result: 'PASS',
+      preCommitRetry: {
+        beforeRetry: {
+          lifecycle_state: m26.afterPre.version.lifecycle_state,
+          events: m26.afterPre.events.length,
+          businessAudits: m26.afterPre.audits.length,
+          approvalStatus: m26.afterPre.approval.status,
+        },
+        afterRetry: {
+          events: afterPreRetry.events.length,
+          businessAudits: afterPreRetry.audits.length,
+          approvalStatus: afterPreRetry.approval.status,
+          consumedAssetVersionId: afterPreRetry.approval.consumed_asset_version_id,
+          assetOutbox: afterPreRetry.assetOutbox.length,
+          approvalOutbox: afterPreRetry.approvalOutbox.length,
+        },
+        businessAudit: { event_id: preAudit.event_id, sequence: preAudit.sequence, event_hash: preAudit.event_hash },
+        replayNoDuplicate: true,
+        existingAuditRowsUnchanged: true,
+      },
+      postCommitReplay: {
+        beforeReplay: {
+          events: postFactsBefore.events.length,
+          businessAudits: postFactsBefore.audits.length,
+          approvalStatus: postFactsBefore.approval.status,
+          consumedAt: postConsumedAt,
+        },
+        idempotentReplay: replay.json().idempotentReplay,
+        businessAudit: { event_id: postAudit.event_id, sequence: postAudit.sequence, event_hash: postAudit.event_hash },
+        approvalConsumedAtUnchanged: String(afterPostReplay.approval.consumed_at) === String(postConsumedAt),
+        assetOutbox: afterPostReplay.assetOutbox.length,
+        approvalOutbox: afterPostReplay.approvalOutbox.length,
+        existingAuditRowsUnchanged: true,
+      },
+      note: '中断后重试/重放都没有改写既有审计行，也没有第二次审批消费；event_hash/sequence 与审批消费引用前后一致。',
     };
   });
 });
