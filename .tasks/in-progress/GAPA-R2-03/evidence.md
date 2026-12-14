@@ -33,6 +33,14 @@ node --import tsx --test --test-concurrency=1 test/gapa-r2-03-canonical-create.t
 
 `gapa-r2-03-canonical-create.test.mjs`：2 pass / 0 fail。`s7-legacy-ui-state.test.mjs`：8 pass / 0 fail。`npm run build`（tsc）退出码 0。
 
+## CI 端口冲突
+
+同 SHA `74cece4` 的 push run `49209130542` 失败，pull_request run `49209159105` 通过。失败点 `p1-manifest-knowledge-context.test.mjs:216` 是文件级 `before` 没起来，node:test 把它记到第一个用例上。钩子日志是 `could not bind 127.0.0.1:34281` / `Address already in use`，不是旧表缺行。
+
+该 `before` 的 `seedProducerRows` 直接 `INSERT` `asset_definition` / `asset_version`，版本 ID 已是 `ref@version`。它不调用 `POST /assets`，也不 `SELECT` 旧 `asset` 表。全仓测试里，真正打到 `POST /assets` 后再读旧表的只有 `gapa-r2-03-canonical-create.test.mjs`，它断言旧表行数不增加。`legacy-asset-version-map.test.mjs` 的 `INSERT INTO asset` 是历史夹具，不是新创建。没有把旧 INSERT 重新打开。
+
+`before` 改为走 `bootEmbeddedPostgres`：端口被占用就换端口再起。本地用一次性 postgres:16（`127.0.0.1:15483/mfg_p1_manifest`，用完已删除）跑该文件 18/18。`tsc --noEmit` 退出码 0。
+
 隔离库断言：
 
 - `warn` 下 `POST /assets` 后，旧表 `asset` 行数不变，`asset_definition` 与 `asset_version` 各加一行。响应权威 ID 与库中行一致。新 ID 不在旧表。历史行 `GET /assets/skill.hist.keep` 仍返回旧行；新 ID 的旧读路径是 404。

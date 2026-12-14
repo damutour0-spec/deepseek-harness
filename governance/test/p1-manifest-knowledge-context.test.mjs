@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { digestContent } from '../src/compiler.ts';
@@ -573,23 +573,40 @@ async function seedProducerRows() {
 }
 
 before(async () => {
-  const port = await freePort();
-  epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: 'mfg', password: 'mfg', port, persistent: false });
-  await epg.initialise();
-  await epg.start();
-  await epg.createDatabase(DB);
-  client = new Client({ host: 'localhost', port, user: 'mfg', password: 'mfg', database: DB });
+  // 种子直接写入 asset_definition / asset_version（权威 ID 为 ref@version）。
+  // 不经过 POST /assets，也不读旧 asset 表。CI 上 before 失败是 freePort 与
+  // 并行 embedded-postgres 抢到同一端口；绑定失败时换端口再起，不回退旧 INSERT。
+  const externalUrl = process.env.P1_MANIFEST_PG_URL;
+  let listenPort = null;
+  if (externalUrl) {
+    client = new Client({ connectionString: externalUrl });
+    pool = new Pool({ connectionString: externalUrl, max: 4 });
+  } else {
+    epg = await bootEmbeddedPostgres({
+      databaseDir: PG_DIR,
+      user: 'mfg',
+      password: 'mfg',
+      port: await freePort(),
+      persistent: false,
+    });
+    await epg.createDatabase(DB);
+    listenPort = epg.options.port;
+    client = new Client({ host: 'localhost', port: listenPort, user: 'mfg', password: 'mfg', database: DB });
+    pool = new Pool({ host: 'localhost', port: listenPort, user: 'mfg', password: 'mfg', database: DB, max: 4 });
+  }
   await client.connect();
   await applyAllMigrations(client);
   await seedProducerRows();
-  pool = new Pool({ host: 'localhost', port, user: 'mfg', password: 'mfg', database: DB, max: 4 });
 });
 
 after(async () => {
   await pool?.end().catch(() => {});
   try { await client?.end(); } catch { /* ignore */ }
+  const dataDir = epg?.options?.databaseDir;
   await epg?.stop().catch(() => {});
-  try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  if (dataDir) {
+    try { rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  }
 });
 
 test('生产者 DB 采集：KNOWLEDGE/CONTEXT Entry 的 indexBuild/provider/required/accessScope/digest 冻结', async () => {
