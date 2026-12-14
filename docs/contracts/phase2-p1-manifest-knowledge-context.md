@@ -92,7 +92,8 @@
 ### 1.3 `digest` 语义
 
 - `digest` **固定为** `asset_version.content_digest`，与 Entry 的 `assetVersionId` 一一对应；
-- Index Build 自身摘要放 `metadata.indexBuildDigest`（= `verification_digest` 或 `build_spec_digest`，实现择一并在契约测试锁定），用于解析时二次校验；
+- 可消费 Release 的 KNOWLEDGE 条目把验证结果放在 `metadata.indexBuildDigest`，且**只**等于已发布 `knowledge_index_build.verification_digest`。缺该字段则不能进入可消费 Release（422 `KNOWLEDGE_REFERENCE_INCOMPLETE`，`details.missingField=verificationResult`）。`build_spec_digest` 不能顶替验证结果。
+- Index Build 读模型 `knowledgeIndexBuildView.indexBuildDigest` 在构建尚未写出 `verification_digest` 时仍可回显 `build_spec_digest`。那是构建视图，不是 Release 引用。
 - 不允许用引擎 `index_version`、`updated_at`、`revision` 作为 `digest` 或校验依据。
 
 ### 1.4 `accessScope` 语法与校验（声明性，非授权）
@@ -190,8 +191,20 @@ KNOWLEDGE 分支必须固定：
 1. 版本 `lifecycle_state === 'PUBLISHED'`；
 2. 该版本存在 `status='PUBLISHED'` 的 `knowledge_index_build`，取**显式指定**的那个。显式指定位置 = `role_package_assets.resolved_config.indexBuildId`（P1 冻结：不新增列，复用既有 JSONB；写入后 RolePackage digest 覆盖它）；若未指定且只有一个 PUBLISHED build，可自动选择并记录理由；多个且未指定 → `KNOWLEDGE_INDEX_BUILD_AMBIGUOUS`；
 3. `required` 取 `resolved_config.required`，缺省 = 版本内容 `required`；两者都不存在 → Entry 校验失败 `MF_INVALID_KNOWLEDGE_ENTRY`；
-4. `digest = asset_version.content_digest`、`metadata.indexBuildDigest` 取 build 记录；
-5. `accessScope` 取版本内容 `tenant` 维度（默认 `tenant:<release.tenantId>`），不允许生产者自由填写其它租户；`resolved_config.accessScope` 只能收窄（`data-scope`/`org-position`/`user`），不能放宽为其它租户。
+4. `digest = asset_version.content_digest`（内容完整性）。`metadata.indexBuildDigest` 只取该 build 的 `verification_digest`（验证结果），不回落到 `build_spec_digest`。
+5. `accessScope` 取版本内容 `tenant` 维度（默认 `tenant:<release.tenantId>`），不允许生产者自由填写其它租户；`resolved_config.accessScope` 只能收窄（`data-scope`/`org-position`/`user`），不能放宽为其它租户。`accessScope` 与外部 ACL 都不是授权：外部 ACL 被当作 PDP 跳过时拒绝。
+
+KNOWLEDGE 进入可消费 Release 前，还要由 `governance/src/knowledge/knowledge-release-reference.ts` 的 `bindKnowledgeReleaseReference` 收齐五项引用。缺任一字段 → 422 `KNOWLEDGE_REFERENCE_INCOMPLETE`，不写 `release_manifest` 行。五项与 Entry 字段的对应是：
+
+| 引用字段 | Entry 位置 | 规则 |
+|---|---|---|
+| `provider` | `providerRef` | `knowledge.*` 资产必须匹配 `<name>@<major.minor.patch>` |
+| `exactVersion` | `version` | 非空，拒绝 `latest` / `stable` |
+| `identity` | `assetVersionId` | 必须等于 `assetId@exactVersion`；引擎表或 dataset 不是身份 |
+| `contentIntegrity` | `digest` | `asset_version.content_digest`；`knowledge.*` 必须是 `sha256:<64 lowercase hex>`。不是外部正文 |
+| `verificationResult` | `metadata.indexBuildDigest` | 只取 `verification_digest` |
+
+历史非 `knowledge.*` 身份（例如既有夹具 `kb.*`）仍要这五项非空，且身份必须是 `assetId@exactVersion`，但不把新的 provider/digest 正则套到旧短摘要上。外部正文不得进入 BuildArtifact 或 Release 条目。
 
 CONTEXT 分支必须固定：
 
@@ -413,6 +426,10 @@ Provider 返回的每一项必须满足：
 | `CONTEXT_RESOLVE_DENIED` | 403 | PDP DENY |
 | `KNOWLEDGE_PROVIDER_UNAVAILABLE` | 503 | Provider 不可用且 required |
 | `KNOWLEDGE_INDEX_BUILD_AMBIGUOUS` | 409 | 多 PUBLISHED build 且未显式指定 |
+| `KNOWLEDGE_REFERENCE_INCOMPLETE` | 422 | 可消费 Release 的 KNOWLEDGE 引用缺 Provider、精确版本、身份、内容完整性或验证结果之一。`details.missingField` 指出缺的那一项 |
+| `KNOWLEDGE_EXTERNAL_ACL_NOT_AUTHORITY` | 422 | `resolved_config` 或版本 ACL 把外部 ACL 当成授权，或用来跳过 PDP |
+| `KNOWLEDGE_EXTERNAL_MODEL_NOT_ASSET` | 422 | 引擎表结构（如 `engineTable` / `tableSchema`）被当成 Asset Model |
+| `KNOWLEDGE_EXTERNAL_BODY_FORBIDDEN` | 422 | Release 引用或 BuildArtifact 投影复制了外部正文 |
 
 ## 8. 验收用例
 
@@ -436,6 +453,7 @@ Provider 返回的每一项必须满足：
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-14 | **ACX-A-TYPE-KNOWLEDGE.REFERENCE-CLOSURE**：§1.3 / §3 改为可消费 Release 的 `indexBuildDigest` 只取 `verification_digest`，缺则 422 `KNOWLEDGE_REFERENCE_INCOMPLETE`。§3 写入五项引用与 `knowledge-release-reference.ts`。§7 增加四个错误码。不把本行写成新的已接受契约版本。 |
 | 2026-12-01 | **v1.3（D1-3-OBS）**：`relevance.invalidConfig` 随响应/审计回显；非法配置输出 WARN 日志（`MIN_SCORE` 非法明确提示阈值回退 0）；审计 `details.sources` 补来源元数据；新增 [`d1-3-agent-refusal-termination.md`](./d1-3-agent-refusal-termination.md) 消费方终止性契约。默认关闭不变。 |
 | 2026-11-30 | **v1.2（D1-3 增补）**：KNOWLEDGE_SEARCH 最低相关性阈值 + `EVIDENCE_INSUFFICIENT` 拒答；无命中语义由 `dataComplete:true` 改为 `false + refusal`；结果新增 `refusal`/`relevance`；审计 `reasonCode`/`details` 增补；tenant-a 校准、生产默认关闭。 |
 | 2026-11-25 | **v1.1（P1-11 勘误）**：§1.1 `providerRef` 允许点（D1），§1.2 示例合法化说明；新增 §4.6 Studio `check-access`/`resolve` 始终过 PDP 的追认（D3）与运行路径边界。 |

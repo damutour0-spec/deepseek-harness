@@ -633,7 +633,7 @@ test('生产者 DB 采集：KNOWLEDGE/CONTEXT Entry 的 indexBuild/provider/requ
   assert.equal(knowledge.accessScope, `tenant:${TENANT}`);
   assert.equal(knowledge.required, true);
   assert.equal(knowledge.mandatory, true);
-  assert.equal(knowledge.metadata.indexBuildDigest, D('f'), 'indexBuildDigest = verification_digest ?? build_spec_digest');
+  assert.equal(knowledge.metadata.indexBuildDigest, D('f'), 'indexBuildDigest is the verification result, not the build spec');
   assert.equal(knowledge.metadata.retrievalMode, 'hybrid');
 
   const context = entries.find((entry) => entry.type === 'CONTEXT');
@@ -652,9 +652,10 @@ test('生产者 DB 采集：多 PUBLISHED build 且未显式指定 → KNOWLEDGE
   await client.query(
     `INSERT INTO knowledge_index_build
        (index_build_id, tenant_id, asset_id, asset_version_id, content_digest, document_manifest_digest,
-        build_spec_digest, provider_ref, engine, engine_config_digest, status, idempotency_key, published_at, engine_index_version, verified_at)
-     VALUES ('kib.second',$1,$2,$3,$4,$5,$6,'ragflow-provider@2.0.0','ragflow',$7,'PUBLISHED','idem.kib.second',now(),'idx.second',now())`,
-    [TENANT, KNOWLEDGE_REF, KNOWLEDGE_VERSION_ID, D('b'), D('c'), D('d'), D('e')],
+        build_spec_digest, provider_ref, engine, engine_config_digest, status, verification_digest,
+        idempotency_key, published_at, engine_index_version, verified_at)
+     VALUES ('kib.second',$1,$2,$3,$4,$5,$6,'ragflow-provider@2.0.0','ragflow',$7,'PUBLISHED',$8,'idem.kib.second',now(),'idx.second',now())`,
+    [TENANT, KNOWLEDGE_REF, KNOWLEDGE_VERSION_ID, D('b'), D('c'), D('d'), D('e'), D('a')],
   );
   try {
     // 未显式指定 + 多个 PUBLISHED build → 歧义（生产端必须显式选择，不允许静默挑一个）。
