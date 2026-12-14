@@ -11,7 +11,7 @@ import { assertArtifactApprovedEvaluation, freezeAssetVersion } from './asset-pr
 import { assetIdempotencyOnSend, assetIdempotencyPreHandler, isAssetRoute } from './idempotency.js';
 import { createAssetDefinition, getAssetDetail, queryCatalog } from './assets/catalog-service.js';
 import { assetRouteHandler, writeDenialAudit } from './assets/audit-service.js';
-import { assetTypeRequiresApproval, publishConsumingApproval, publishExistingAssetVersion, recordFrozenAssetVersionFacts } from './asset-lifecycle.js';
+import { assertNoHardCycleInVersionClosures, assetTypeRequiresApproval, publishConsumingApproval, publishExistingAssetVersion, recordFrozenAssetVersionFacts } from './asset-lifecycle.js';
 import { createVariant } from './variants/variant-service.js';
 import { ASSET_ACTIONS } from './assets/identity.js';
 import { retireAssetDefinition } from './assets/retirement.js';
@@ -573,6 +573,27 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
       dependencyManifest = declaredOntologies.length
         ? { patch: out.patch, ...digestSchema, ...ontologyClosure!, ...knowledgeContext }
         : { patch: out.patch, ...digestSchema, ...(toolOnlyManifest ?? {}), ...knowledgeContext };
+      // GAPA-R3-03：构建入口兜底。对本次构建固定的目标版本（role_package 绑定 + 解析出的
+      // ontology/tool/knowledge/context 精确版本）逐个复查 hard 环依赖闭包；任一版本含 hard 环即拒绝，
+      // INSERT build_artifact 不会执行。复查只读，不写生命周期事件/投影/审计/Outbox。
+      const targetVersionIds = new Set<string>();
+      const collectTargetVersions = (entries: unknown) => {
+        if (!Array.isArray(entries)) return;
+        for (const entry of entries as any[]) {
+          const id = entry?.assetVersionId;
+          if (typeof id === 'string' && id.trim()) targetVersionIds.add(id.trim());
+        }
+      };
+      for (const row of (await pool.query(
+        'SELECT DISTINCT asset_version_id FROM role_package_assets WHERE role_package_id=$1',
+        [rp.rows[0].id],
+      )).rows) targetVersionIds.add(String(row.asset_version_id));
+      collectTargetVersions((ontologyClosure as any)?.ontologies);
+      collectTargetVersions((ontologyClosure as any)?.tools);
+      collectTargetVersions((toolOnlyManifest as any)?.tools);
+      collectTargetVersions((knowledgeContext as any)?.knowledge);
+      collectTargetVersions((knowledgeContext as any)?.contexts);
+      await assertNoHardCycleInVersionClosures(pool, targetVersionIds);
     } catch (error: any) {
       return fail(reply, error.status ?? 500, error.code ?? 'BUILD_FAILED', error.message ?? 'artifact compilation failed');
     }

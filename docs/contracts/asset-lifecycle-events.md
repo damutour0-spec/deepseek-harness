@@ -191,7 +191,7 @@ P0-2 冻结（Manager 裁定 C4：冻结/评估/发布/权限变更必须写 `as
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-14 | GAPA-R3-03：冻结事务写 FROZEN 事实前，在本事务内复查待冻结版本的 hard 依赖闭包；发现 hard 环（只含 `relation_type=hard`，Weak/Derived 不参与）即抛 `422 DEPENDENCY_HARD_CYCLE` 并整笔回滚，不写投影/事件/审计/Outbox。这是 R3-02 写边拒绝之外的兜底，不改写路径、不新增表。 |
+| 2026-12-14 | GAPA-R3-03：冻结落版入口（`freezeAssetVersion`，覆盖既有冻结路由、Studio draft 冻结、Variant 物化、Knowledge/Context 落版）在写版本行/依赖边后、写 FROZEN 事实前，在本事务内复查待落版版本的 hard 依赖闭包；`recordFrozenAssetVersionFacts` 保留同一复查。`POST /api/v1/build-artifacts` 在写 `build_artifact` 前对目标版本（role_package 绑定 + ontology/tool/knowledge/context 精确版本）复查。发现 hard 环（只含 `relation_type=hard`，Weak/Derived 不参与）即抛 `422 DEPENDENCY_HARD_CYCLE` 并整笔回滚/不写构建产物。这是 R3-02 写边拒绝之外的兜底，不改写路径、不新增表。 |
 | 2026-12-14 | GAPA-R3-01.TXN：冻结/评估/发布改为同一数据库事务写投影、生命周期事件、业务审计与 Outbox（`asset.version.*.v1`，复用 `outbox_events`）；`onSend` 观察器退役。 |
 | 2026-12-12 | GAPA-R3-04：登记 `ASSET_ARCHIVE_UNDECIDED`。资产级停用在 `DRAFT`/`VALIDATED` 上整笔 409。资产级与版本级停用补齐 `ASSET_VERSION_DEPRECATED` 事件和 `ast.version.deprecate` 业务审计配对。不新增生命周期词。 |
 | 2026-11-24 | C1 / QA F-01：`POST /api/v1/asset-types/ontology/validate` 由结构骨架改为 P0-3 真 Compiler/Validator（四层报告 + `ONT_*`）；非 ontology 类型保留骨架并显式 `skeleton:true`。P0-2 响应字段语义与 HTTP 形状不变，仅新增 additive 字段。 |

@@ -22,6 +22,8 @@ import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
 import { registerAssetProduction } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
+import { registerDomainStudios } from '../src/domain-studios.ts';
+import { digestContent } from '../src/compiler.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DB = 'mfg_r303_hard_cycle';
@@ -39,6 +41,10 @@ const WEAK_TARGET = 'asset.r303.weak';
 const DERIVED_TARGET = 'asset.r303.derived';
 const MIXED_TARGET = 'asset.r303.mixed';
 const UNRELATED_TARGET = 'asset.r303.unrelated';
+const STUDIO_TARGET = 'asset.r303.studio';
+const VARIANT_TARGET = 'asset.r303.variant';
+const THREE_ROOT_TARGET = 'asset.r303.three.root';
+const USES_ROOT_TARGET = 'asset.r303.uses.root';
 
 // 预置依赖版本
 const HARD_A = 'asset.r303.hard.a';
@@ -50,6 +56,12 @@ const DERIVED_A = 'asset.r303.derived.a';
 const DERIVED_B = 'asset.r303.derived.b';
 const MIXED_A = 'asset.r303.mixed.a';
 const MIXED_B = 'asset.r303.mixed.b';
+const THREE_A = 'asset.r303.three.a';
+const THREE_B = 'asset.r303.three.b';
+const THREE_C = 'asset.r303.three.c';
+const USES_A = 'asset.r303.uses.a';
+const USES_B = 'asset.r303.uses.b';
+const BUILD_OK = 'asset.r303.build.ok';
 
 const ASSETS = [
   HARD_TARGET, HARD_A, HARD_B,
@@ -58,8 +70,13 @@ const ASSETS = [
   DERIVED_TARGET, DERIVED_A, DERIVED_B,
   MIXED_TARGET, MIXED_A, MIXED_B,
   UNRELATED_TARGET,
+  STUDIO_TARGET, THREE_ROOT_TARGET, USES_ROOT_TARGET,
+  THREE_A, THREE_B, THREE_C, USES_A, USES_B, BUILD_OK,
 ];
-const SEEDED_VERSIONS = [HARD_A, HARD_B, NORMAL_DEP, WEAK_A, WEAK_B, DERIVED_A, DERIVED_B, MIXED_A, MIXED_B];
+const SEEDED_VERSIONS = [
+  HARD_A, HARD_B, NORMAL_DEP, WEAK_A, WEAK_B, DERIVED_A, DERIVED_B, MIXED_A, MIXED_B,
+  THREE_A, THREE_B, THREE_C, USES_A, USES_B, BUILD_OK,
+];
 
 let epg;
 let pool;
@@ -168,6 +185,9 @@ before(async () => {
       [versionId(assetId), assetId, `sha256:${assetId.replace(/[^a-z0-9]/gi, '').padEnd(64, 'x').slice(0, 64)}`],
     );
   }
+  await client.query(
+    `INSERT INTO role_definition (id, name, tenant_id, status) VALUES ('role.r303','R303 role','tenant-a','draft')`,
+  );
   await client.end();
 
   pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 8 });
@@ -176,6 +196,7 @@ before(async () => {
   registerV1(app, pool);
   registerAssetProduction(app, pool);
   registerAssetIdentityRoutes(app, pool);
+  registerDomainStudios(app, pool);
   await app.listen({ port: 0, host: '127.0.0.1' });
   baseUrl = `http://127.0.0.1:${app.server.address().port}`;
 });
@@ -262,4 +283,131 @@ test('GAPA-R3-03 无关历史 hard 环不把正常 freeze 变成全局失败', a
   const res = await freeze(UNRELATED_TARGET, []);
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal((await lifecycleEvents(targetVersionId)).length, 1);
+});
+
+test('GAPA-R3-03 三节点 hard 环（A→B→C→A）同样拒绝冻结且无部分写入', async () => {
+  await insertEdge(versionId(THREE_A), versionId(THREE_B), 'hard');
+  await insertEdge(versionId(THREE_B), versionId(THREE_C), 'hard');
+  await insertEdge(versionId(THREE_C), versionId(THREE_A), 'hard');
+  const targetVersionId = versionId(THREE_ROOT_TARGET);
+
+  const res = await freeze(THREE_ROOT_TARGET, [{ versionId: versionId(THREE_A), relationType: 'hard' }]);
+  assert.equal(res.status, 422, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'DEPENDENCY_HARD_CYCLE');
+  assert.equal((await pool.query('SELECT 1 FROM asset_version WHERE id=$1', [targetVersionId])).rows.length, 0);
+  assert.equal((await edgeRows(targetVersionId)).length, 0);
+  // 预置的三节点环保持原样。
+  assert.equal((await edgeRows(versionId(THREE_A))).length, 1);
+  assert.equal((await edgeRows(versionId(THREE_B))).length, 1);
+  assert.equal((await edgeRows(versionId(THREE_C))).length, 1);
+});
+
+test('GAPA-R3-03 历史 uses 边按 required 归一为 hard，闭包含环仍拒绝冻结', async () => {
+  // 历史边不改写：relation_type='uses' 且 required=true，detector 按 normalizeRelationType 归一为 hard。
+  await insertEdge(versionId(USES_A), versionId(USES_B), 'uses');
+  await insertEdge(versionId(USES_B), versionId(USES_A), 'uses');
+  const targetVersionId = versionId(USES_ROOT_TARGET);
+
+  const res = await freeze(USES_ROOT_TARGET, [{ versionId: versionId(USES_A), relationType: 'uses' }]);
+  assert.equal(res.status, 422, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'DEPENDENCY_HARD_CYCLE');
+  assert.equal((await pool.query('SELECT 1 FROM asset_version WHERE id=$1', [targetVersionId])).rows.length, 0);
+  assert.equal((await edgeRows(targetVersionId)).length, 0);
+  // 历史边的 relation_type 不被改写。
+  assert.equal((await edgeRows(versionId(USES_A)))[0].relation_type, 'uses');
+});
+
+test('GAPA-R3-03 Studio draft 冻结落版：hard 环依赖闭包被拒，版本/边/definition 指针都不留', async () => {
+  // Studio 冻结不经过 recordFrozenAssetVersionFacts，但同样走 freezeAssetVersion 的落版复查。
+  const content = {
+    schema: { name: 'studio-r303' },
+    deps: [{ versionId: versionId(HARD_A), relationType: 'hard' }],
+    acl: {},
+    source: {},
+  };
+  const digest = digestContent({ schema: content.schema ?? null, deps: content.deps ?? [], acl: content.acl ?? {}, source: content.source ?? {} });
+  await pool.query(
+    `INSERT INTO asset_drafts (id, asset_id, content, revision, updated_by) VALUES ($1,$2,$3::jsonb,1,'u.r303')`,
+    ['draft.r303.studio', STUDIO_TARGET, JSON.stringify(content)],
+  );
+  await pool.query(
+    `INSERT INTO studio_validation_runs (id, draft_id, draft_revision, studio_kind, content_digest, validator_version, status)
+     VALUES ('svr.r303.studio','draft.r303.studio',1,'tool',$1,'r303','passed')`,
+    [digest],
+  );
+  const targetVersionId = versionId(STUDIO_TARGET);
+
+  const res = await call('POST', '/api/v1/studio/drafts/draft.r303.studio/freeze', { body: { revision: 1, version: '1.0.0' } });
+  assert.equal(res.status, 422, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'DEPENDENCY_HARD_CYCLE');
+  assert.equal((await pool.query('SELECT 1 FROM asset_version WHERE id=$1', [targetVersionId])).rows.length, 0);
+  assert.equal((await edgeRows(targetVersionId)).length, 0);
+  assert.equal((await pool.query('SELECT current_version FROM asset_definition WHERE id=$1', [STUDIO_TARGET])).rows[0].current_version, null);
+});
+
+test('GAPA-R3-03 Variant 物化落版：hard 环依赖闭包被拒，物化行/版本/边都不留', async () => {
+  // Variant 物化不经过 recordFrozenAssetVersionFacts，但同样走 freezeAssetVersion 的落版复查。
+  await pool.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
+     VALUES ($1,'Skill',$1,'u.r303','tenant-a','draft','skill')`,
+    [VARIANT_TARGET],
+  );
+  const parentId = versionId(VARIANT_TARGET);
+  const parentDigest = `sha256:${'v'.repeat(64)}`;
+  await pool.query(
+    `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by)
+     VALUES ($1,$2,'1.0.0',$3,$4::jsonb,$5::jsonb,'{}','unevaluated','u.r303')`,
+    [parentId, VARIANT_TARGET, parentDigest, JSON.stringify({ instructions: 'base' }),
+      JSON.stringify([{ versionId: versionId(HARD_A), relationType: 'hard' }])],
+  );
+  await pool.query(
+    `INSERT INTO variant
+       (id, asset_id, parent_version_id, parent_digest, kind, overlay, merge_rules, base_overlay, allowed_fields,
+        materializer_version, applicable_scope, owner, status, revision, conflict_status)
+     VALUES ('var.r303.cycle',$1,$2,$3,'skill','{}'::jsonb,'{}'::jsonb,'{}'::jsonb,'["instructions"]'::jsonb,
+             'materializer-v1','{}'::jsonb,'u.r303','draft',1,'NONE')`,
+    [VARIANT_TARGET, parentId, parentDigest],
+  );
+
+  const res = await call('POST', '/api/v1/variants/var.r303.cycle/materialize', { body: { version: '1.1.0', revision: 1 } });
+  assert.equal(res.status, 422, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'DEPENDENCY_HARD_CYCLE');
+  const outputVersionId = versionId(VARIANT_TARGET, '1.1.0');
+  assert.equal((await pool.query('SELECT 1 FROM asset_version WHERE id=$1', [outputVersionId])).rows.length, 0);
+  assert.equal((await edgeRows(outputVersionId)).length, 0);
+  assert.equal((await pool.query('SELECT 1 FROM variant_materializations WHERE variant_id=$1', ['var.r303.cycle'])).rows.length, 0);
+});
+
+test('GAPA-R3-03 构建入口拒绝 hard 环目标版本，且不写 build_artifact', async () => {
+  await pool.query(
+    `INSERT INTO role_package (id, role_id, version_label, assets, policies, evaluation, content_digest)
+     VALUES ('rp.r303.blocked','role.r303','1.0.0','{}'::jsonb,'{}'::jsonb,'{}'::jsonb,$1)`,
+    [`sha256:${'r'.repeat(64)}`],
+  );
+  await pool.query(
+    `INSERT INTO role_package_assets (role_package_id, asset_version_id, usage_type) VALUES ('rp.r303.blocked',$1,'tools')`,
+    [versionId(HARD_A)],
+  );
+
+  const res = await call('POST', '/api/v1/build-artifacts', { body: { rolePackageId: 'rp.r303.blocked', id: 'ba.r303.blocked' } });
+  assert.equal(res.status, 422, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'DEPENDENCY_HARD_CYCLE');
+  assert.equal((await pool.query('SELECT 1 FROM build_artifact WHERE id=$1', ['ba.r303.blocked'])).rows.length, 0);
+});
+
+test('GAPA-R3-03 构建入口放行无 hard 环的目标版本', async () => {
+  await pool.query(
+    `INSERT INTO role_package (id, role_id, version_label, assets, policies, evaluation, content_digest)
+     VALUES ('rp.r303.ok','role.r303','1.0.0','{}'::jsonb,'{}'::jsonb,'{}'::jsonb,$1)`,
+    [`sha256:${'o'.repeat(64)}`],
+  );
+  await pool.query(
+    `INSERT INTO role_package_assets (role_package_id, asset_version_id, usage_type) VALUES ('rp.r303.ok',$1,'tools')`,
+    [versionId(BUILD_OK)],
+  );
+
+  const res = await call('POST', '/api/v1/build-artifacts', { body: { rolePackageId: 'rp.r303.ok', id: 'ba.r303.ok' } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.id, 'ba.r303.ok');
+  assert.equal((await pool.query('SELECT 1 FROM build_artifact WHERE id=$1', ['ba.r303.ok'])).rows.length, 1);
 });

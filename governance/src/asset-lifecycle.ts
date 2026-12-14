@@ -1023,7 +1023,7 @@ export async function publishConsumingApproval(
  *
  * 返回从待冻结版本沿 hard 边可达的首个环路径（首尾同节点），无环返回 null。
  */
-async function hardCycleInFreezeClosure(client: Db, versionId: string): Promise<string[] | null> {
+export async function findHardCycleInDependencyClosure(client: Db, versionId: string): Promise<string[] | null> {
   const rows = (await client.query(
     'SELECT source_version_id, target_version_id, relation_type, required FROM asset_dependencies',
   )).rows;
@@ -1068,6 +1068,28 @@ async function hardCycleInFreezeClosure(client: Db, versionId: string): Promise<
 }
 
 /**
+ * GAPA-R3-03：单个版本的 hard 环闭包复查失败即抛 422。返回值不带环的是 `null`，带环时抛错。
+ * 供冻结落版（`freezeAssetVersion`）与构建入口（`POST /api/v1/build-artifacts`）共用。
+ */
+export async function assertNoHardCycleInDependencyClosure(client: Db, versionId: string): Promise<void> {
+  const cycle = await findHardCycleInDependencyClosure(client, versionId);
+  if (cycle) {
+    throw assetError(422, 'DEPENDENCY_HARD_CYCLE', 'the version dependency closure contains a hard cycle', {
+      versionId, cyclePath: cycle,
+    });
+  }
+}
+
+/**
+ * GAPA-R3-03：对一组目标版本逐个做 hard 环闭包复查；第一个命中的版本直接抛 422。
+ * 检查只读、不写表，调用方在 INSERT 构建产物之前调用即可保证失败时没有新行/新事件。
+ */
+export async function assertNoHardCycleInVersionClosures(client: Db, versionIds: Iterable<string>): Promise<void> {
+  const ids = [...new Set([...versionIds].filter(isNonEmptyString))].sort();
+  for (const id of ids) await assertNoHardCycleInDependencyClosure(client, id);
+}
+
+/**
  * 既有冻结路由（POST /api/v1/assets/:id/versions、.../drafts/:draftId/freeze）在**调用方事务内**
  * 写 FROZEN 事实：投影 + 生命周期事件 + 业务审计 + Outbox。调用方必须已 BEGIN，并在本函数返回后 COMMIT。
  */
@@ -1084,12 +1106,7 @@ export async function recordFrozenAssetVersionFacts(
   if (deriveLifecycleState(ctx.version, ctx.definition).state !== 'FROZEN') return null;
   // GAPA-R3-03：写任何生命周期事实前，先在本事务内复查 hard 环；有环则抛错，调用方整笔回滚，
   // 版本行/依赖边/投影/事件/审计/Outbox 都不会留下。
-  const hardCycle = await hardCycleInFreezeClosure(client, ctx.version.id);
-  if (hardCycle) {
-    throw assetError(422, 'DEPENDENCY_HARD_CYCLE', 'the version dependency closure contains a hard cycle', {
-      cyclePath: hardCycle,
-    });
-  }
+  await assertNoHardCycleInDependencyClosure(client, ctx.version.id);
   const actor = actorOf(req);
   return recordLifecycleEvent(client, {
     assetId: ctx.version.asset_id,

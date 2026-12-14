@@ -27,7 +27,7 @@ import {
   entryTypeForUsageType,
 } from './delivery/knowledge-context-entry.js';
 import { protectedColumnsForToolSchema } from './tools/tool-lifecycle.js';
-import { recordAssetEvaluationFacts, recordFrozenAssetVersionFacts } from './asset-lifecycle.js';
+import { assertNoHardCycleInDependencyClosure, recordAssetEvaluationFacts, recordFrozenAssetVersionFacts } from './asset-lifecycle.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>; connect?: () => Promise<{ query: Db['query']; release?: () => void }> };
 type DependencyInput = { versionId: string; relationType?: string; sourcePath?: string; required?: boolean; reviewStatus?: string };
@@ -196,6 +196,11 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
       [`dep.${digestContent([versionId, dependency.versionId, dependency.relationType ?? 'uses', dependency.sourcePath ?? '', index]).slice(7)}`, asset.tenant_id, versionId, dependency.versionId, dependency.relationType ?? 'uses', dependency.sourcePath ?? null, dependency.required ?? true, dependency.reviewStatus ?? 'confirmed', digestContent(dependency), { frozenFrom: versionId }, input.createdBy],
     );
   }
+  // GAPA-R3-03：冻结落版入口的 hard 环兜底复查。版本行与依赖边刚在本事务内写入，这里立刻用
+  // 同一事务的视图复查 hard 环闭包；有环抛 422，由调用方整笔回滚，不落版本/边，也不进入 skill 物化
+  // 与 definition 指针更新。Studio 冻结、Variant 物化等不经过 recordFrozenAssetVersionFacts 的
+  // 落版路径同样经过本函数，因此共享这一道兜底。
+  await assertNoHardCycleInDependencyClosure(db, versionId);
   // AC-1：skill 冻结同步产出内容寻址 bundle（同一事务；digest 语义见契约 §2.1）
   if (asset.kind === 'skill') {
     await freezeSkillBundle(db, { assetVersionId: versionId, skill: skillContentPayloadFromSchema(input.content.schema), createdBy: input.createdBy });
