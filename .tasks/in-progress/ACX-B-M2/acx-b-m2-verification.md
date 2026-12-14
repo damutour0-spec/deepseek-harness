@@ -202,10 +202,26 @@ approval=1644  asset_outbox=1644  approval_outbox=1644  consume_audit=1644
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-evidence.json` | 本次实跑的结构化证据（tx id、四类记录、DENY 计数、悬空计数、审计前后哈希样本、APPROVED 子例、中断前后四类全无/全有、重试/重放一致性） |
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-branch-rerun.txt` | 分支 `lab/acx-b-m2-consistency` 实跑的完整 stdout（UTF-8，入库） |
 
-校验和：
+校验和（**口径：Git blob（LF）内容哈希**）：
+
+本节的 SHA256 按 **Git blob 的 LF 内容**计算，命令：
+
+```sh
+git show <ref>:<path> | sha256sum
+```
 
 ```text
 sha256  3398A7A4DCD0859006F8AFF8ADDB5E66A48DEF7D83107171AB9655CF9A2B00E1  governance/test/acx-b-m2-consistency.test.mjs
 sha256  806FB5BFD7636EF88374FCB09ADFEBD1190302812F5067679F0EAABE6649709B  .tasks/in-progress/ACX-B-M2/acx-b-m2-evidence.json
 sha256  A8910EC3CBCC25DB6F4963664361C1AA40618A24D59D168127E738DBA0C03B61  .tasks/in-progress/ACX-B-M2/acx-b-m2-branch-rerun.txt
 ```
+
+**Windows checkout（CRLF）的对应值**：在 `core.autocrlf=true` 的 Windows 工作树上，文件被检出为 CRLF；直接对工作树文件计算（如 `Get-FileHash` / `certutil -hashfile`）会得到另一组 SHA256。这不是错误，只是口径不同；**以 Git blob（LF）值为准**：
+
+```text
+sha256  BDBC4C4C095B677A9CAEBF32C90395AAA4D4EC8EC7772B41261D26784AFFA86D  governance/test/acx-b-m2-consistency.test.mjs
+sha256  DBA34C7E28A411CBCABB807DAB8096FCCA1B57F2C042589BDB30613C23ED4804  .tasks/in-progress/ACX-B-M2/acx-b-m2-evidence.json
+sha256  8A338A2DDB688D4A648268B99B2B580A374D7EC5E63B877DCABC34FC727D3938  .tasks/in-progress/ACX-B-M2/acx-b-m2-branch-rerun.txt
+```
+
+> 本次只修正校验和的说明口径；测试与证据 JSON 内容未改，Git blob（LF）哈希保持不变。
