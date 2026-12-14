@@ -230,6 +230,9 @@ export async function collectKnowledgeContextManifestEntries(
   const entries: ManifestEntry[] = [];
   const seen = new Set<string>();
   for (const ref of refs) {
+    // ACX-A-TYPE-SCHEMA.RELEASE-CLOSURE：Schema 绑定由 schema-release-closure 采集为治理面
+    // SCHEMA 条目，不属于 KNOWLEDGE/CONTEXT 的 SessionManifest 引用。
+    if (typeof ref.usage_type === 'string' && ref.usage_type.trim().toLowerCase() === 'schemas') continue;
     const type = entryTypeForUsageType(ref.usage_type);
     if (type !== 'KNOWLEDGE' && type !== 'CONTEXT') continue;
     if (seen.has(ref.asset_version_id)) continue;

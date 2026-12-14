@@ -26,6 +26,7 @@ import {
   collectKnowledgeContextManifestEntries,
   entryTypeForUsageType,
 } from './delivery/knowledge-context-entry.js';
+import { collectSchemaReleaseManifestEntries } from './schemas/schema-release-closure.js';
 import { protectedColumnsForToolSchema } from './tools/tool-lifecycle.js';
 import { assertNoHardCycleInDependencyClosure, recordAssetEvaluationFacts, recordFrozenAssetVersionFacts } from './asset-lifecycle.js';
 
@@ -802,6 +803,9 @@ async function collectManifestEntries(db: Db, rolePackage: any, artifact: any, t
       [ref.asset_version_id],
     )).rows[0];
     if (!av) throw { status: 422, code: 'MF_ENTRY_UNRESOLVED', message: `${ref.asset_version_id} cannot be resolved` };
+    // ACX-A-TYPE-SCHEMA.RELEASE-CLOSURE：Schema 走 schema-release-closure 的 Release 引用闭包
+    // （种子行 + content_digest + schema_imports 校验），不经过 SessionManifest EntryType 映射。
+    if (typeof ref.usage_type === 'string' && ref.usage_type.trim().toLowerCase() === 'schemas') continue;
     const entryType = entryTypeForUsageType(ref.usage_type);
     // P1-10：KNOWLEDGE/CONTEXT 走专用采集（版本/构建/provider 绑定/required/accessScope 由 DB 事实冻结），
     // 在循环后一次性追加；这里不产出 KB/MEMORY。
@@ -850,6 +854,8 @@ async function collectManifestEntries(db: Db, rolePackage: any, artifact: any, t
   // 显式 indexBuildId / 多 build 歧义 / required 缺省 / digest=asset_version.content_digest /
   // accessScope 只能收窄 / CONTEXT provider 绑定与 indexBuildId=null。
   entries.push(...await collectKnowledgeContextManifestEntries(db, rolePackage, tenantId));
+  // Schema 的 Release 闭包引用是治理面条目（非 SessionManifest 下发条目）。
+  entries.push(...await collectSchemaReleaseManifestEntries(db, rolePackage, tenantId));
   const policies = rolePackage.policies ?? {};
   entries.push({ type: 'POLICY', ref: `policy.${rolePackage.role_id}`, version: policies.policyVersion ?? null, digest: digestContent(policies), delivery: 'CONFIG', mandatory: true, metadata: { policyRef: `policy.${rolePackage.role_id}`, policyVersion: policies.policyVersion ?? null, grantId: null, pdpPoints: policies.pdpPoints ?? ['*'] } });
   const runtimeRequirements = rolePackage.runtime_requirements ?? {};
