@@ -1,5 +1,7 @@
 // ACX-A-REL-03：外部字节先写入暂存，回读核对 Digest 与大小，再单独提交可消费发布指针。
 // 对象 put/get 不进入 GAPA-R3-01 的数据库事务，也不调用生命周期事实写入。
+// release.CONSUMABLE 只说明这条指针已核对。生产消费方还没接线，由 ACX-A-REL-02 和后续发布路径接入。
+// 本模块不改 package_release 的状态词，也不把运行时装载当成已经可消费。
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { digestContent } from './compiler.js';
@@ -128,6 +130,7 @@ export function stageAndVerifyArtifactBytes(bytes: Buffer, store?: ObjectStore):
  * 同一幂等键加同一版本集合与 Digest 返回第一次的 Release。
  * 同键不同载荷拒绝，不覆盖已提交指针。
  * 存储失败、回读失败或指针事务失败时，不留下 release.CONSUMABLE 指针。
+ * 返回的 release.CONSUMABLE 还不是生产消费入口；消费接线留给 ACX-A-REL-02。
  */
 export async function publishVerifiedArtifactRelease(pool: Pool, input: PublishArtifactReleaseInput): Promise<{ release: ArtifactReleasePointer; replayed: boolean }> {
   const idempotencyKey = normalizeKey(input.idempotencyKey);

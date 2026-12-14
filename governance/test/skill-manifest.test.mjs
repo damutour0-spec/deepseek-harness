@@ -11,7 +11,7 @@ process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'dsh-asset-test-'));
 process.env.AUTH_DISABLED = 'true';
 
 const { canonicalJson, digestContent } = await import('../src/compiler.ts');
-const { buildSkillBundle, freezeSkillBundle, verifySkillBundle, skillContentPayloadFromSchema } = await import('../src/skill-studio.ts');
+const { buildSkillBundle, freezeSkillBundle, stageVerifiedSkillBundle, verifySkillBundle, skillContentPayloadFromSchema } = await import('../src/skill-studio.ts');
 const { issueReleaseManifest, verifyReleaseManifest, computeManifestContentDigest, loadBoundEvaluation, manifestSignatureInput, RELEASE_MANIFEST_SCHEMA_VERSION, RELEASE_MANIFEST_SCHEMA_VERSION_V2, runArtifactEvaluation, registerAssetProduction, computeEvaluationBindingDigest, evaluationBindingDigestForRun, evaluateEvaluationApplicability, assertArtifactApprovedEvaluation } = await import('../src/asset-production.ts');
 const { registerSkills } = await import('../src/skills.ts');
 
@@ -69,14 +69,33 @@ function skillBundleDb() {
   };
 }
 
+function freezeVerified(db, skill, createdBy = 'tester') {
+  return freezeSkillBundle(db, {
+    assetVersionId: 'skill.a@1.0.0',
+    skill,
+    createdBy,
+    verified: stageVerifiedSkillBundle(skill),
+  });
+}
+
+test('freezeSkillBundle refuses to stage when verified bytes were not supplied', async () => {
+  const db = skillBundleDb();
+  await assert.rejects(
+    () => freezeSkillBundle(db, { assetVersionId: 'skill.a@1.0.0', skill: sampleSkill, createdBy: 'tester' }),
+    (error) => error.status === 409 && error.code === 'ARTIFACT_VERIFY_FAILED',
+  );
+  assert.equal(db.rows.length, 0);
+});
+
 test('freezeSkillBundle is idempotent per version and rejects content drift (immutable skillVersion)', async () => {
   const db = skillBundleDb();
-  const frozen = await freezeSkillBundle(db, { assetVersionId: 'skill.a@1.0.0', skill: sampleSkill, createdBy: 'tester' });
-  const again = await freezeSkillBundle(db, { assetVersionId: 'skill.a@1.0.0', skill: { ...sampleSkill }, createdBy: 'other' });
+  const frozen = await freezeVerified(db, sampleSkill);
+  const again = await freezeVerified(db, { ...sampleSkill }, 'other');
   assert.equal(again.content_digest, frozen.content_digest);
   assert.equal(db.rows.length, 1);
+  const changed = { ...sampleSkill, skillMarkdown: '# 改了内容' };
   await assert.rejects(
-    freezeSkillBundle(db, { assetVersionId: 'skill.a@1.0.0', skill: { ...sampleSkill, skillMarkdown: '# 改了内容' }, createdBy: 'tester' }),
+    freezeVerified(db, changed),
     (error) => error.status === 409 && error.code === 'IMMUTABLE_SKILL_VERSION',
   );
   assert.equal(db.rows.length, 1);
@@ -84,7 +103,7 @@ test('freezeSkillBundle is idempotent per version and rejects content drift (imm
 
 test('verifySkillBundle rehashes stored files and detects tampering', async () => {
   const db = skillBundleDb();
-  await freezeSkillBundle(db, { assetVersionId: 'skill.a@1.0.0', skill: sampleSkill, createdBy: 'tester' });
+  await freezeVerified(db, sampleSkill);
   const result = await verifySkillBundle(db, 'skill.a@1.0.0');
   assert.equal(result.passed, true);
   assert.equal(result.expected, db.rows[0].files_digest);

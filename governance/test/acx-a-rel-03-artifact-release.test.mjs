@@ -1,8 +1,17 @@
 // ACX-A-REL-03：暂存回读校验后才移动可消费发布指针（一次性隔离库）。
 // 校验失败、存储失败、指针事务失败都不得留下 release.CONSUMABLE。
 // 同一幂等键重试同一版本集合不产生第二份 Release。
+// release.CONSUMABLE 不是生产消费入口，消费接线留给 ACX-A-REL-02。
 // 默认 embedded-postgres。Windows 中文用户名下 initdb 失败时，用 REL03_DATABASE_URL
-// 指向一次性 postgres:16。不连接生产库。
+// 指向一次性 postgres:16。不连接生产库。本文件不把主版本号写成断言。
+//
+// 2026-12-14 一次性 postgres:16 实跑（容器随后删除）：
+// docker run --name rel03-evidence-pg -e POSTGRES_USER=mfg -e POSTGRES_PASSWORD=mfg -e POSTGRES_DB=mfg_rel03 -p 15476:5432 postgres:16
+// docker exec rel03-evidence-pg psql -U mfg -d mfg_rel03 -c "SELECT version();"
+// PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+// REL03_DATABASE_URL=postgres://mfg:mfg@127.0.0.1:15476/mfg_rel03 node --import tsx --test --test-concurrency=1 test/acx-a-rel-03-artifact-release.test.mjs
+// REL03_PG_VERSION PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+// 结果 2/2 pass。
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -141,6 +150,8 @@ test('publisher source stays outside the lifecycle transaction', () => {
 });
 
 test('verify failure, storage failure, and commit failure leave no consumable pointer; retry does not create a second release', async () => {
+  const version = (await pool.query('SELECT version() AS version')).rows[0].version;
+  console.log(`REL03_PG_VERSION ${version}`);
   const bytes = Buffer.from('artifact-bytes-v1');
   const versions = ['schema.b@1.0.0', 'skill.a@1.0.0'];
   const key = 'rel03.same-set';

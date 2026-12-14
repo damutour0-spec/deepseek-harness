@@ -90,7 +90,7 @@ export interface VerifiedSkillBundle {
   object: VerifiedObject;
 }
 
-/** 事务外暂存并回读。调用方已 BEGIN 时必须先调用本函数，再把结果传给 freezeSkillBundle。 */
+/** 事务外暂存并回读。必须在 BEGIN 之前调用，再把结果传给 freezeSkillBundle。 */
 export function stageVerifiedSkillBundle(skill: SkillContentPayload, store?: ObjectStore): VerifiedSkillBundle {
   const bundle = buildSkillBundle(skill);
   const bytes = Buffer.from(canonicalJson(bundle.files), 'utf8');
@@ -98,10 +98,13 @@ export function stageVerifiedSkillBundle(skill: SkillContentPayload, store?: Obj
 }
 
 // 不可变绑定：同一 AssetVersion 只允许同一 filesDigest 幂等重写；内容变化必须新版本（INV-03）。
-// object_uri 只记录回读通过的暂存。未传入 verified 时就地暂存，供不在生命周期事务里的调用方使用。
-export async function freezeSkillBundle(db: any, input: { assetVersionId: string; skill: SkillContentPayload; createdBy: string | null; verified?: VerifiedSkillBundle }): Promise<any> {
+// 不在这里写对象存储。缺 verified 直接拒绝，避免调用方在已打开的生命周期事务里就地暂存。
+export async function freezeSkillBundle(db: any, input: { assetVersionId: string; skill: SkillContentPayload; createdBy: string | null; verified: VerifiedSkillBundle }): Promise<any> {
+  if (!input.verified?.object?.uri) {
+    throw { status: 409, code: 'ARTIFACT_VERIFY_FAILED', message: 'skill bytes must be staged and verified outside the database transaction before freezeSkillBundle' };
+  }
   const bundle = buildSkillBundle(input.skill);
-  const prepared = input.verified ?? stageVerifiedSkillBundle(input.skill);
+  const prepared = input.verified;
   if (prepared.bundle.contentDigest !== bundle.contentDigest || prepared.bundle.filesDigest !== bundle.filesDigest) {
     throw { status: 409, code: 'ARTIFACT_VERIFY_FAILED', message: 'staged skill bundle does not match the version content' };
   }
