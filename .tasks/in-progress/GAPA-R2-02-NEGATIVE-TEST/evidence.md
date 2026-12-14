@@ -12,7 +12,7 @@
 node --import tsx --test --test-reporter=spec --test-timeout=300000 test/gapa-r2-02-negative.test.mjs
 ```
 
-退出码 0。1 pass / 0 fail。用例本身 6315 ms，进程 7231 ms。完整 stdout 在 [run.log](./run.log)。
+退出码 0。1 pass / 0 fail。用例本身 6315 ms，进程 7231 ms。完整 stdout 在 [stdout.txt](./stdout.txt)。
 
 同一 Node 下，在 `governance` 目录执行 `npx tsc -p tsconfig.json --noEmit`，退出码 0。全量 `npm test` 没有跑。
 

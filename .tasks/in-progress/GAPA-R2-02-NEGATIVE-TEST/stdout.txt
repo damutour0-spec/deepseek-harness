@@ -1,0 +1,90 @@
+NEG column UPDATE = approval_id,deprecated_at,deprecated_by,deprecation_reason,eval_status,lifecycle_revision,lifecycle_state,lifecycle_state_at,replaced_by_version_id,status
+NEG table privileges = INSERT,SELECT
+NEG current_user=eaagp_app session_user=mfg rolsuper=false
+NEG inserted unfrozen skill.neg.probe@0.1.0 lifecycle_state=DRAFT as eaagp_app
+NEG 42501 UPDATE schema id=skill.neg.probe@0.1.0
+NEG 42501 UPDATE deps id=skill.neg.probe@0.1.0
+NEG 42501 UPDATE acl id=skill.neg.probe@0.1.0
+NEG 42501 UPDATE source id=skill.neg.probe@0.1.0
+NEG 42501 UPDATE content_digest id=skill.neg.probe@0.1.0
+NEG 42501 UPDATE compiled_digest id=skill.neg.probe@0.1.0
+NEG 42501 UPDATE source_digest id=skill.neg.probe@0.1.0
+NEG 42501 UPDATE asset_type_code id=skill.neg.probe@0.1.0
+NEG 42501 UPDATE type_schema_version id=skill.neg.probe@0.1.0
+NEG 42501 DELETE id=skill.neg.probe@0.1.0
+NEG OK UPDATE status id=skill.neg.probe@0.1.0
+NEG OK UPDATE lifecycle_state id=skill.neg.probe@0.1.0
+NEG OK UPDATE lifecycle_state_at id=skill.neg.probe@0.1.0
+NEG OK UPDATE eval_status id=skill.neg.probe@0.1.0
+NEG OK UPDATE approval_id id=skill.neg.probe@0.1.0
+NEG OK UPDATE replaced_by_version_id id=skill.neg.probe@0.1.0
+NEG OK UPDATE deprecated_at id=skill.neg.probe@0.1.0
+NEG OK UPDATE deprecated_by id=skill.neg.probe@0.1.0
+NEG OK UPDATE deprecation_reason id=skill.neg.probe@0.1.0
+NEG OK UPDATE lifecycle_revision id=skill.neg.probe@0.1.0
+NEG freeze pool current_user=eaagp_app
+NEG freeze HTTP 200 context=context.r2neg@1.0.0 knowledge=knowledge.r2neg@1.0.0 tool=tool.qms.search_quality_records@1.0.0 provider=mcp-server-qms@1.0.0
+NEG digest match id=context.r2neg@1.0.0 content_digest=sha256:a1181b1f68365f3edea0b8b5c83915d85d0d5c03df80ee93cef656bd2221096b lifecycle_state=FROZEN
+NEG digest match id=knowledge.r2neg@1.0.0 content_digest=sha256:37812a0412eee92099b26746ee431ca9e44bb019322ea82ed643dc734340a9c8 lifecycle_state=FROZEN
+NEG digest match id=tool.qms.search_quality_records@1.0.0 content_digest=sha256:80039f3609413c025c44c07bf2594664b6dc808d34c635ace3a94e96227bebb4 lifecycle_state=FROZEN
+NEG digest match id=mcp-server-qms@1.0.0 content_digest=sha256:ab131ec1ae742bb5ee4d82d82657ec83a4ec21f749c136d890ee6268b2516fb5 lifecycle_state=FROZEN
+NEG 42501 UPDATE schema id=context.r2neg@1.0.0
+NEG 42501 UPDATE deps id=context.r2neg@1.0.0
+NEG 42501 UPDATE acl id=context.r2neg@1.0.0
+NEG 42501 UPDATE source id=context.r2neg@1.0.0
+NEG 42501 UPDATE content_digest id=context.r2neg@1.0.0
+NEG 42501 UPDATE compiled_digest id=context.r2neg@1.0.0
+NEG 42501 UPDATE source_digest id=context.r2neg@1.0.0
+NEG 42501 UPDATE asset_type_code id=context.r2neg@1.0.0
+NEG 42501 UPDATE type_schema_version id=context.r2neg@1.0.0
+NEG 42501 DELETE id=context.r2neg@1.0.0
+NEG 42501 UPDATE schema id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE deps id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE acl id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE source id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE content_digest id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE compiled_digest id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE source_digest id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE asset_type_code id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE type_schema_version id=knowledge.r2neg@1.0.0
+NEG 42501 DELETE id=knowledge.r2neg@1.0.0
+NEG 42501 UPDATE schema id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE deps id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE acl id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE source id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE content_digest id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE compiled_digest id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE source_digest id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE asset_type_code id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE type_schema_version id=tool.qms.search_quality_records@1.0.0
+NEG 42501 DELETE id=tool.qms.search_quality_records@1.0.0
+NEG 42501 UPDATE schema id=mcp-server-qms@1.0.0
+NEG 42501 UPDATE deps id=mcp-server-qms@1.0.0
+NEG 42501 UPDATE acl id=mcp-server-qms@1.0.0
+NEG 42501 UPDATE source id=mcp-server-qms@1.0.0
+NEG 42501 UPDATE content_digest id=mcp-server-qms@1.0.0
+NEG 42501 UPDATE compiled_digest id=mcp-server-qms@1.0.0
+NEG 42501 UPDATE source_digest id=mcp-server-qms@1.0.0
+NEG 42501 UPDATE asset_type_code id=mcp-server-qms@1.0.0
+NEG 42501 UPDATE type_schema_version id=mcp-server-qms@1.0.0
+NEG 42501 DELETE id=mcp-server-qms@1.0.0
+NEG OK UPDATE status id=context.r2neg@1.0.0
+NEG OK UPDATE lifecycle_state id=context.r2neg@1.0.0
+NEG OK UPDATE lifecycle_state_at id=context.r2neg@1.0.0
+NEG OK UPDATE eval_status id=context.r2neg@1.0.0
+NEG OK UPDATE approval_id id=context.r2neg@1.0.0
+NEG OK UPDATE replaced_by_version_id id=context.r2neg@1.0.0
+NEG OK UPDATE deprecated_at id=context.r2neg@1.0.0
+NEG OK UPDATE deprecated_by id=context.r2neg@1.0.0
+NEG OK UPDATE deprecation_reason id=context.r2neg@1.0.0
+NEG OK UPDATE lifecycle_revision id=context.r2neg@1.0.0
+NEG owner mfg deleted unfrozen probe rows=2
+✔ eaagp_app：内容列与 DELETE 被拒，投影列与三条冻结路径仍成功 (6315.3357ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7231.5639
