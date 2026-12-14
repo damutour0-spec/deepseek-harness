@@ -1,0 +1,20 @@
+command: node --import tsx --test --test-reporter=spec test/asset-schema-s4.test.mjs
+cwd: governance
+node: v24.19.0
+
+UTF8 initdb failed: invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+SQL_ASCII retry: starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+[asset-schema-s4] postgres 18.4 encoding=SQL_ASCII PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+✔ S4 方向矩阵：optional 新增双向兼容；required 新增 backward 不兼容／forward 兼容
+✔ S4 方向矩阵：类型收窄 backward 不兼容／forward 兼容；删除 required 反向
+✔ S4 import：闭包顺序与环路径
+✔ S4 字段绑定：精确 termVersionId、换绑 revision、废弃 warning、跨租户拒绝
+✔ S4 降级：validatorVersion 不匹配 / 不支持关键字 → PARTIAL；非法文档 → FAILED
+✔ S4 异步：大 Schema 返回 PENDING，轮询后 COMPLETED 且 validatedSubset 完整
+✔ S4 历史不可覆盖：重复验证得到不同 validationId、相同 pathDiff；跨租户读取 404
+
+tests 7
+pass 7
+fail 0
+duration_ms 9153.5613

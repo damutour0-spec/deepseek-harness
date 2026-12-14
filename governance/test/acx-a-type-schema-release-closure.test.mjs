@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { registerV1 } from '../src/v1.ts';
@@ -72,6 +72,7 @@ const ROOT_VERSION_ID = `${ROOT_SCHEMA_ID}@1.0.0`;
 const BAD_SCHEMA_ID = 'schema.acx.badimport';
 
 let epg;
+let pgDataDir;
 let pool;
 let client;
 let app;
@@ -145,19 +146,29 @@ before(async () => {
   process.env.RELEASE_SIGNING_PRIVATE_KEY = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   process.env.RELEASE_SIGNING_PUBLIC_KEY = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
 
-  const port = await freePort();
-  epg = new EmbeddedPostgres({
-    databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
-    initdbFlags: ['--locale=C', '--encoding=UTF8'],
-  });
-  await epg.initialise();
-  await epg.start();
+  const base = { user: USER, password: PASS, persistent: false };
+  pgDataDir = PG_DIR;
+  try {
+    epg = await bootEmbeddedPostgres({
+      ...base, databaseDir: pgDataDir, port: await freePort(),
+      initdbFlags: ['--locale=C', '--encoding=UTF8'],
+    });
+  } catch (error) {
+    const detail = `${error?.message ?? ''}`;
+    if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+    pgDataDir = `${PG_DIR}-sqlascii`;
+    epg = await bootEmbeddedPostgres({
+      ...base, databaseDir: pgDataDir, port: await freePort(),
+      initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+    });
+  }
+  const port = epg.options.port;
   await epg.createDatabase(DB);
-  client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+  client = new Client({ host: '127.0.0.1', port, user: USER, password: PASS, database: DB });
   await client.connect();
   await applyAllMigrations();
 
-  pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
+  pool = new Pool({ host: '127.0.0.1', port, user: USER, password: PASS, database: DB, max: 6 });
   app = Fastify({ logger: false });
   app.addHook('onRequest', async (req) => {
     const raw = req.headers['x-test-auth'];
@@ -175,7 +186,9 @@ after(async () => {
   await pool?.end().catch(() => {});
   await client?.end().catch(() => {});
   await epg?.stop().catch(() => {});
-  try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows handles may release late. */ }
+  if (pgDataDir) {
+    try { rmSync(pgDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows handles may release late. */ }
+  }
 });
 
 /* ==================== 1. 夹具：种子行 + 导入闭包 + Tool→Schema 绑定 ==================== */
