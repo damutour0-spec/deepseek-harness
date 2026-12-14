@@ -1,8 +1,13 @@
 // GAPA-R3-01.INTERRUPT：发布事务在提交前中断。
 //
-// 进程在 COMMIT 之前被打断时，投影、生命周期事件、业务审计、Outbox 都不留下；
-// 没有 package_release 行，也没有 release.CONSUMABLE 指针。同一生命周期幂等键再试
-// 只产生一份发布事实。onSend 与 Outbox relay 不在失败之后把这些事实补上。
+// 中断是测试注入，不是把治理进程杀掉再复现崩溃：
+//   1) outbox_events 上的测试触发器在发布行插入后、COMMIT 前调用 pg_terminate_backend；
+//   2) 另一条用例在 recordLifecycleEvent 之后销毁数据库连接，不发送 COMMIT。
+//
+// 注入中断后，投影、生命周期事件、业务审计、Outbox 都不留下。
+// 这条生命周期发布路由成功时也不写 package_release，也不写 release.CONSUMABLE 指针；
+// 正向对照把这个预期断言出来。同一生命周期幂等键再试只产生一份发布事实。
+// onSend 用写全的六段 scope 跑完 completeIdempotency，只更新幂等记录，不补发布事实。
 //
 // 证据运行把 R301_INTERRUPT_DATABASE_URL 指到一次性 postgres:16（127.0.0.1，非 5432）。
 // 未设置时才回退 embedded-postgres，供 Linux CI 使用。两种路径都拒绝生产库。
@@ -19,7 +24,8 @@ import { registerAssets } from '../src/assets.ts';
 import { registerV1 } from '../src/v1.ts';
 import { registerAssetProduction } from '../src/asset-production.ts';
 import { registerAssetIdentityRoutes } from '../src/assets/routes.ts';
-import { assetIdempotencyOnSend } from '../src/idempotency.ts';
+import { canonicalRequestHash } from '../src/canonical-request.ts';
+import { assetIdempotencyOnSend, beginIdempotency } from '../src/idempotency.ts';
 import { recordLifecycleEvent } from '../src/asset-lifecycle.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -31,8 +37,11 @@ const previousAuthDisabled = process.env.AUTH_DISABLED;
 
 const KILL_ASSET = 'asset.r301int.kill';
 const DROP_ASSET = 'asset.r301int.drop';
+const OK_ASSET = 'asset.r301int.ok';
 const killVersionId = `${KILL_ASSET}@1.0.0`;
 const dropVersionId = `${DROP_ASSET}@1.0.0`;
+const okVersionId = `${OK_ASSET}@1.0.0`;
+const PUBLISH_ROUTE = '/api/v1/assets/:id/versions/:version/publish';
 
 let epg;
 let pool;
@@ -147,9 +156,37 @@ function assertAbsent(label, shot) {
   assert.equal(shot.packageRelease, 0, `${label}: package_release must stay empty`);
   assert.equal(shot.consumablePointers, 0, `${label}: consumable pointer must stay empty`);
   assert.notEqual(shot.lifecycleState, 'PUBLISHED', `${label}: projection must not become PUBLISHED`);
-  assert.equal(shot.definitionStatus, 'draft', `${label}: definition must not become consumable/active`);
-  assert.equal(shot.idempotencyRecords, 0, `${label}: onSend must not store a success idempotency record`);
+  assert.equal(shot.definitionStatus, 'draft', `${label}: definition must not become active`);
   assert.equal(shot.legacyIdempotency, 0, `${label}: legacy onSend must not store a response`);
+}
+
+// 成功的生命周期发布只提交四类事实。package_release 与 release.CONSUMABLE 不是这条路由的产物，成功时也必须保持 0。
+function assertLifecyclePublishOutcome(label, shot) {
+  assert.equal(shot.lifecycleState, 'PUBLISHED', `${label}: projection must be PUBLISHED`);
+  assert.equal(shot.definitionStatus, 'active', `${label}: definition compatibility projection must become active`);
+  assert.equal(shot.publishedEvents, 1, `${label}: exactly one published lifecycle event`);
+  assert.equal(shot.publishAudits, 1, `${label}: exactly one publish audit`);
+  assert.equal(shot.publishedOutbox, 1, `${label}: exactly one published outbox row`);
+  assert.equal(shot.packageRelease, 0, `${label}: successful lifecycle publish must not insert package_release`);
+  assert.equal(shot.consumablePointers, 0, `${label}: successful lifecycle publish must not write release.CONSUMABLE`);
+}
+
+function onSendProbeScope() {
+  return {
+    tenantId: 'tenant-a',
+    actorKind: 'human',
+    actorId: 'dev',
+    method: 'POST',
+    routeTemplate: PUBLISH_ROUTE,
+    idempotencyKey: 'r301-interrupt-onsend-probe',
+    requestHash: canonicalRequestHash({
+      method: 'POST',
+      routeTemplate: PUBLISH_ROUTE,
+      pathParameters: { id: KILL_ASSET, version: '1.0.0' },
+      query: {},
+      body: {},
+    }),
+  };
 }
 
 function evidence(phase, payload) {
@@ -254,7 +291,7 @@ before(async () => {
   await migrator.query(
     'CREATE TRIGGER r301_interrupt_publish AFTER INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION r301_interrupt_publish()',
   );
-  for (const assetId of [KILL_ASSET, DROP_ASSET]) {
+  for (const assetId of [KILL_ASSET, DROP_ASSET, OK_ASSET]) {
     await migrator.query(
       `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind)
        VALUES ($1,'Tool',$1,'u.owner-a','tenant-a','draft','tool')`,
@@ -357,20 +394,51 @@ test('提交前终止后端：无 Release、无可消费半成品，同键重试
     assertAbsent('after backend terminate', afterKill);
 
     await new Promise((resolve) => setTimeout(resolve, 400));
+    const scope = onSendProbeScope();
+    const begun = await beginIdempotency(admin, scope);
+    assert.equal(begun.outcome, 'NEW', 'the onSend probe must open a full six-part idempotency scope');
     const hook = assetIdempotencyOnSend(admin);
+    const probeBody = { id: killVersionId, lifecycle_state: 'PUBLISHED' };
     await hook(
       {
         method: 'POST',
         url: `/api/v1/assets/${KILL_ASSET}/versions/1.0.0/publish`,
-        headers: {},
-        assetIdempotency: { scope: { tenantId: 'tenant-a' }, handled: false },
+        headers: { 'idempotency-key': scope.idempotencyKey },
+        assetIdempotency: { scope, handled: false },
       },
       { statusCode: 200, raw: { statusCode: 200 } },
-      JSON.stringify({ id: killVersionId, lifecycle_state: 'PUBLISHED' }),
+      JSON.stringify(probeBody),
     );
     const afterHook = await snapshot(killVersionId);
-    evidence('kill_after_onsend', { txid: holding.txid, afterHook });
-    assertAbsent('after onSend hook', afterHook);
+    const idempotencyRow = (await admin.query(
+      `SELECT state, response_status FROM idempotency_record
+        WHERE tenant_id=$1 AND actor_kind=$2 AND actor_id=$3 AND method=$4 AND route_template=$5 AND idempotency_key=$6`,
+      [scope.tenantId, scope.actorKind, scope.actorId, scope.method, scope.routeTemplate, scope.idempotencyKey],
+    )).rows[0];
+    evidence('kill_after_onsend', {
+      txid: holding.txid,
+      scope: {
+        tenantId: scope.tenantId,
+        actorKind: scope.actorKind,
+        actorId: scope.actorId,
+        method: scope.method,
+        routeTemplate: scope.routeTemplate,
+        idempotencyKey: scope.idempotencyKey,
+        requestHash: scope.requestHash,
+      },
+      idempotencyState: idempotencyRow?.state ?? null,
+      afterHook,
+    });
+    assert.equal(afterHook.lifecycleState, 'EVALUATED', 'onSend must not publish the projection');
+    assert.equal(afterHook.definitionStatus, 'draft', 'onSend must not activate the definition');
+    assert.equal(afterHook.publishedEvents, 0, 'onSend must not insert a lifecycle event');
+    assert.equal(afterHook.publishAudits, 0, 'onSend must not insert a publish audit');
+    assert.equal(afterHook.publishedOutbox, 0, 'onSend must not insert an outbox row');
+    assert.equal(afterHook.packageRelease, 0, 'onSend must not insert package_release');
+    assert.equal(afterHook.consumablePointers, 0, 'onSend must not write release.CONSUMABLE');
+    assert.equal(afterHook.legacyIdempotency, 0, 'the asset route must not use the legacy onSend store');
+    assert.equal(idempotencyRow?.state, 'SUCCEEDED', 'a complete six-part scope must let onSend finish the idempotency record only');
+    assert.equal(Number(idempotencyRow?.response_status), 200);
   } finally {
     await setGate('kill');
     await pending.catch(() => {});
@@ -382,25 +450,15 @@ test('提交前终止后端：无 Release、无可消费半成品，同键重试
   const committed = await snapshot(killVersionId);
   const expectedKey = `asset-lifecycle:publish:${killVersionId}:${committed.contentDigest}`;
   evidence('kill_retry', { txid: holding.txid, expectedKey, committed });
-  assert.equal(committed.lifecycleState, 'PUBLISHED');
-  assert.equal(committed.definitionStatus, 'active');
-  assert.equal(committed.publishedEvents, 1);
+  assertLifecyclePublishOutcome('retry after injected backend terminate', committed);
   assert.equal(committed.publishKey, expectedKey);
-  assert.equal(committed.publishAudits, 1);
-  assert.equal(committed.publishedOutbox, 1);
-  assert.equal(committed.packageRelease, 0);
-  assert.equal(committed.consumablePointers, 0);
 
   const second = await publish(KILL_ASSET);
   assert.equal(second.status, 200, JSON.stringify(second.body));
   const replayed = await snapshot(killVersionId);
   evidence('kill_replay', { txid: holding.txid, replayed });
-  assert.equal(replayed.publishedEvents, 1, 'the same publish idempotency key must not write a second release');
-  assert.equal(replayed.publishAudits, 1);
-  assert.equal(replayed.publishedOutbox, 1);
-  assert.equal(replayed.publishKey, expectedKey);
-  assert.equal(replayed.packageRelease, 0);
-  assert.equal(replayed.consumablePointers, 0);
+  assertLifecyclePublishOutcome('second retry after injected backend terminate', replayed);
+  assert.equal(replayed.publishKey, expectedKey, 'the same publish idempotency key must not write a second release');
 });
 
 test('提交前断开连接：事务内可见的发布事实对外不可见，同键重试只有一份', async () => {
@@ -455,20 +513,31 @@ test('提交前断开连接：事务内可见的发布事实对外不可见，�
   const committed = await snapshot(dropVersionId);
   const expectedKey = `asset-lifecycle:publish:${dropVersionId}:${prepared.contentDigest}`;
   evidence('drop_retry', { txid, expectedKey, committed });
-  assert.equal(committed.publishedEvents, 1);
+  assertLifecyclePublishOutcome('retry after injected disconnect', committed);
   assert.equal(committed.publishKey, expectedKey);
-  assert.equal(committed.publishAudits, 1);
-  assert.equal(committed.publishedOutbox, 1);
-  assert.equal(committed.lifecycleState, 'PUBLISHED');
-  assert.equal(committed.packageRelease, 0);
-  assert.equal(committed.consumablePointers, 0);
 
   const second = await publish(DROP_ASSET);
   assert.equal(second.status, 200, JSON.stringify(second.body));
   const replayed = await snapshot(dropVersionId);
   evidence('drop_replay', { txid, replayed });
-  assert.equal(replayed.publishedEvents, 1);
-  assert.equal(replayed.publishAudits, 1);
-  assert.equal(replayed.publishedOutbox, 1);
+  assertLifecyclePublishOutcome('second retry after injected disconnect', replayed);
+  assert.equal(replayed.publishKey, expectedKey);
+});
+
+test('成功发布对照：生命周期发布不写 package_release 或 release.CONSUMABLE', async () => {
+  const prepared = await prepareEvaluated(OK_ASSET, okVersionId);
+  const res = await publish(OK_ASSET);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const committed = await snapshot(okVersionId);
+  const expectedKey = `asset-lifecycle:publish:${okVersionId}:${prepared.contentDigest}`;
+  evidence('success_control', { versionId: okVersionId, expectedKey, committed });
+  assertLifecyclePublishOutcome('successful lifecycle publish', committed);
+  assert.equal(committed.publishKey, expectedKey);
+
+  const again = await publish(OK_ASSET);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  const replayed = await snapshot(okVersionId);
+  evidence('success_replay', { expectedKey, replayed });
+  assertLifecyclePublishOutcome('replay of successful lifecycle publish', replayed);
   assert.equal(replayed.publishKey, expectedKey);
 });
