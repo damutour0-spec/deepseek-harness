@@ -122,6 +122,8 @@ before(async () => {
 }, { timeout: 180_000 });
 
 async function seed(client) {
+  // GAPA-R2-02: asset_version cleanup stays on the session owner. eaagp_app cannot DELETE.
+  await client.query('RESET ROLE');
   await client.query(
     `DELETE FROM asset_version WHERE asset_id LIKE 'asset.gapc.p001.%'`,
   );

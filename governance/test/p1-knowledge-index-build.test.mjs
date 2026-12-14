@@ -92,6 +92,8 @@ test('Version 未 FROZEN：建索引被拒（409 KNOWLEDGE_VERSION_NOT_FROZEN）
   assert.equal(rejected.status, 409, JSON.stringify(rejected.body));
   assert.equal(rejected.body.error.code, 'KNOWLEDGE_VERSION_NOT_FROZEN');
   assert.deepEqual(rejected.body.error.details.allowed, [...KNOWLEDGE_BUILD_ELIGIBLE_VERSION_STATES]);
+  // GAPA-R2-02: asset_version cleanup stays on the session owner. eaagp_app cannot DELETE.
+  await client.query('RESET ROLE');
   await client.query('DELETE FROM asset_version WHERE id=$1', [draftVersionId]);
 });
 
@@ -105,6 +107,8 @@ test('旧 P0 骨架 eaagp.knowledge/v1 版本：建索引 409 ASSET_LEGACY_SCHEM
   const rejected = await postBuild(legacyVersionId, { engineConfig: engineConfig() }, 'idem-legacy-v1');
   assert.equal(rejected.status, 409, JSON.stringify(rejected.body));
   assert.equal(rejected.body.error.code, 'ASSET_LEGACY_SCHEMA_PROMOTION_REQUIRED');
+  // GAPA-R2-02: asset_version cleanup stays on the session owner. eaagp_app cannot DELETE.
+  await client.query('RESET ROLE');
   await client.query('DELETE FROM asset_version WHERE id=$1', [legacyVersionId]);
 });
 
