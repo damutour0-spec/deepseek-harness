@@ -59,7 +59,11 @@ DEFAULT_MANDATORY.CONTEXT   = true
 | metadata > 8 KiB | `MF_INVALID_ENTRY` | 422 |
 
 - metadata 按 §1.5 白名单过滤（KNOWLEDGE：`schemaVersion/indexBuildDigest/retrievalMode/aclRef/contentLanguage/note`；
-  CONTEXT：`schemaVersion/supportedSections/freshnessSeconds/sourceKind/note`）；未知键丢弃，`indexBuildDigest` 若存在必须是合法 digest。
+  CONTEXT：`schemaVersion/supportedSections/freshnessSeconds/sourceKind/verificationDigest/evaluationRunId/note`）；
+  未知键丢弃，`indexBuildDigest` / `verificationDigest` 若存在必须是合法 digest。CONTEXT 的
+  `verificationDigest/evaluationRunId` 是 M2 `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE` 的验证结果（第五项），
+  结构校验为增量：历史 Manifest 缺键仍可验签，ReleaseManifest 生产端强制带齐（见
+  [`phase2-p1-context-implementation-notes.md`](./phase2-p1-context-implementation-notes.md) §11）。
 - `required` 缺省取 `DEFAULT_MANDATORY[type]`（KNOWLEDGE=false、CONTEXT=true），随后仍与 `mandatory` 做等值校验。
 
 ### 1.3 历史验签（MF-11）
@@ -287,6 +291,7 @@ cd governance
 | `KNOWLEDGE_ACCESS_DENIED` / `CONTEXT_RESOLVE_DENIED` | 403 | P8 PDP DENY |
 | `KNOWLEDGE_PROVIDER_UNAVAILABLE` / `KNOWLEDGE_PROVIDER_DENIED` | 503/403 | P9 降级 |
 | `CONTEXT_PROVIDER_DENIED`（= `CONTEXT_PROVIDER_ACCESS_DENIED`）/ `CONTEXT_PROVIDER_UNAVAILABLE` | 403/503 | P9 CONTEXT |
+| `CONTEXT_REFERENCE_CLOSURE_INCOMPLETE` / `CONTEXT_REFERENCE_CONTENT_INTEGRITY_INVALID` / `CONTEXT_REFERENCE_VERIFICATION_MISSING` | 409 | M2 CONTEXT REFERENCE 闭包缺字段/摘要不符/无可消费验证结果（生产端拒绝签发 ReleaseManifest） |
 
 复用既有：`MF_INVALID_ENTRY`、`MF_INVALID_DELIVERY`、`MF_INVALID_ENTRIES`、`MF_ENTRY_TYPE_UNSUPPORTED`、`MF_TOO_MANY_ENTRIES`、
 `SM_CAPABILITY_ESCALATION`、`GRANT_*`、`SESSION_SUBSCRIPTION_*`、`CONTEXT_PROVIDER_ASSET_UNBOUND`、
@@ -296,6 +301,7 @@ cd governance
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-14 | **M2 `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE`**：CONTEXT metadata 白名单追加 `verificationDigest/evaluationRunId`（增量，历史验签兼容）；生产端五项 REFERENCE 闭包由 `governance/src/context/context-reference-closure.ts` 强制。 |
 | 2026-11-26 | **P1-10 接线**：§8-2 关闭（`collectManifestEntries` 已接权威映射 + 采集器；BuildArtifact 增 knowledge/contexts 桶），见[实施注记](./phase2-p1-p1-10-production-wiring.md)。 |
 | 2026-11-25 | **P1-11 勘误追认**：§1.2 providerRef 允许点（D1）；§8-10 Studio PDP 追认（D3）。 |
 | 2026-11-25 | P1-5 初版：Entry 字段/等值/历史验签、能力门 + required、Grant 第五维、生产者映射与采集、
