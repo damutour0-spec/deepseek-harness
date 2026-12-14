@@ -2,11 +2,13 @@
 //
 // 正向：已发布的 Ontology 版本进入 ReleaseManifest 的 ONTOLOGY 条目，条目指向
 //   不可变 assetVersionId / version / Digest，并能按这三项解析回 asset_version。
-// 反向：只有编译 JSON、文件路径或 artifact id，以及 latest 这类非 Release 引用，
-//   不得记成 Release 条目；失败签发不留 release_manifest 行，也不改旧 Digest。
+// 反向：只有编译 JSON、文件路径或 artifact id，latest，以及未 PUBLISHED 的精确版本，
+//   不得记成 Release 条目；失败签发返回 422，不留 release_manifest 行，也不改旧 Digest。
 //
-// 真实性边界：一次性隔离库。Linux 用 Embedded PostgreSQL。Windows 用一次性
-// postgres:16 容器，因为本机中文用户名会让 initdb 把 GBK 字节写进 UTF-8 bootstrap。
+// 数据库证据：
+//   Windows 分支用一次性 Docker postgres:16（本机中文用户名会让 initdb 把 GBK 字节写进 UTF-8 bootstrap）。
+//   非 Windows / 嵌入分支用 embedded-postgres@18.4.0-beta.17，即 embedded PostgreSQL 18.4。
+//   Linux 上的 embedded PostgreSQL 路径本次未复跑。
 // 不连接生产、不执行生产迁移、不改 node-agent。
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -465,4 +467,82 @@ test('反向：只有编译 JSON 或非 Release 引用不得记成 Release，且
   assert.equal(stillEntry.digest, frozenDigest);
   assert.equal(stillEntry.version, ONTOLOGY_VERSION);
   assert.equal(stillEntry.assetVersionId, ONTOLOGY_VERSION_ID);
+}, { timeout: 180_000 });
+
+test('反向：未 PUBLISHED 的精确版本经 role_package.assets 签发被拒，且不落 Release', async () => {
+  const unpublishedId = `${ONTOLOGY_ASSET}@0.2.0`;
+  const publishedDigestBefore = (await pool.query(
+    'SELECT content_digest, compiled_digest FROM asset_version WHERE id=$1',
+    [ONTOLOGY_VERSION_ID],
+  )).rows[0];
+  const unpublishedFreeze = await call('POST', `/api/v1/assets/${encodeURIComponent(ONTOLOGY_ASSET)}/ontology-versions`, {
+    version: '0.2.0',
+    source: sourceYaml,
+    dependencies: {
+      tenantId: TENANT,
+      tools: TOOLS.map((tool) => ({ toolRef: tool.runtimeToolName, assetId: tool.assetId, versionId: tool.versionId, tenantId: TENANT })),
+    },
+  });
+  assert.equal(unpublishedFreeze.statusCode, 200, unpublishedFreeze.body);
+  const unpublished = (await pool.query(
+    'SELECT id, version, lifecycle_state, content_digest, compiled_digest FROM asset_version WHERE id=$1',
+    [unpublishedId],
+  )).rows[0];
+  assert.equal(unpublished.id, unpublishedId);
+  assert.equal(unpublished.version, '0.2.0');
+  assert.notEqual(unpublished.lifecycle_state, 'PUBLISHED');
+  assert.match(unpublished.content_digest, /^sha256:[0-9a-f]{64}$/);
+
+  const pinned = (await pool.query(
+    'SELECT evaluation_run_id FROM package_release WHERE id=$1',
+    [POSITIVE_RELEASE_ID],
+  )).rows[0];
+  const saved = (await pool.query('SELECT assets, content_digest FROM role_package WHERE id=$1', [ROLE_PACKAGE_ID])).rows[0];
+  const stored = (await pool.query('SELECT assets FROM role_package WHERE id=$1', [ROLE_PACKAGE_ID])).rows[0];
+  assert.equal(stored.assets.ontologies[0].versionId, ONTOLOGY_VERSION_ID);
+  const nextAssets = {
+    ...saved.assets,
+    ontologies: [{ assetId: ONTOLOGY_ASSET, versionId: unpublishedId, compiledDigest: unpublished.compiled_digest }],
+  };
+  await pool.query('UPDATE role_package SET assets=$2::jsonb WHERE id=$1', [ROLE_PACKAGE_ID, JSON.stringify(nextAssets)]);
+  const releaseId = 'rel.acx.ontology.not-published';
+  try {
+    const bound = (await pool.query('SELECT assets FROM role_package WHERE id=$1', [ROLE_PACKAGE_ID])).rows[0];
+    assert.equal(bound.assets.ontologies[0].versionId, unpublishedId);
+    const created = await call('POST', '/api/v1/package-releases', { artifactId, id: releaseId });
+    assert.equal(created.statusCode, 200, created.body);
+    await pool.query(
+      `UPDATE package_release SET status='APPROVED', evaluation_run_id=$2 WHERE id=$1`,
+      [releaseId, pinned.evaluation_run_id],
+    );
+    const issued = await call('POST', `/api/v1/releases/${releaseId}/ontology-release-manifests`, {});
+    assert.equal(issued.statusCode, 422, issued.body);
+    assert.equal(errorCodeOf(issued), 'ONT_MANIFEST_ENTRY_INVALID', issued.body);
+    assert.equal(bodyOf(issued).error.details.assetVersionId, unpublishedId);
+    assert.notEqual(bodyOf(issued).error.details.lifecycleState, 'PUBLISHED');
+    const manifests = Number((await pool.query(
+      'SELECT count(*)::int AS n FROM release_manifest WHERE release_id=$1',
+      [releaseId],
+    )).rows[0].n);
+    assert.equal(manifests, 0, 'a non-published exact ontology version must not leave a ReleaseManifest row');
+  } finally {
+    await pool.query(
+      'UPDATE role_package SET assets=$2::jsonb, content_digest=$3 WHERE id=$1',
+      [ROLE_PACKAGE_ID, JSON.stringify(saved.assets), saved.content_digest],
+    );
+  }
+
+  const unpublishedAfter = (await pool.query(
+    'SELECT content_digest, compiled_digest, lifecycle_state FROM asset_version WHERE id=$1',
+    [unpublishedId],
+  )).rows[0];
+  assert.equal(unpublishedAfter.content_digest, unpublished.content_digest);
+  assert.equal(unpublishedAfter.compiled_digest, unpublished.compiled_digest);
+  assert.notEqual(unpublishedAfter.lifecycle_state, 'PUBLISHED');
+  const publishedAfter = (await pool.query(
+    'SELECT content_digest, compiled_digest FROM asset_version WHERE id=$1',
+    [ONTOLOGY_VERSION_ID],
+  )).rows[0];
+  assert.equal(publishedAfter.content_digest, publishedDigestBefore.content_digest);
+  assert.equal(publishedAfter.compiled_digest, publishedDigestBefore.compiled_digest);
 }, { timeout: 180_000 });

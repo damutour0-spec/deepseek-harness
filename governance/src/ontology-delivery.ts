@@ -1149,6 +1149,25 @@ export async function collectOntologyManifestEntries(
   for (const reference of declared) {
     // 编译 JSON / 文件路径 / artifact id 本身不能成为 Release 条目。
     rejectCompiledFileAsRelease(reference);
+    // 精确版本但尚未 PUBLISHED：在组包门禁的 409 之前拒绝，不落 Release。
+    const declaredVersionId = typeof reference === 'string'
+      ? reference.trim()
+      : String(reference?.versionId ?? reference?.assetVersionId ?? '').trim();
+    if (isExactOntologyAssetVersionId(declaredVersionId)) {
+      const preview = (await db.query(
+        `SELECT av.lifecycle_state
+           FROM asset_version av
+           JOIN asset_definition ad ON ad.id = av.asset_id
+          WHERE av.id = $1 AND ad.tenant_id = $2`,
+        [declaredVersionId, tenantId],
+      )).rows[0];
+      if (preview && String(preview.lifecycle_state ?? '') !== 'PUBLISHED') {
+        throw assetError(422, ONTOLOGY_DELIVERY_ERROR_CODES.MANIFEST_ENTRY_INVALID, `${declaredVersionId} must be a published ontology version before it can enter a consumable Release`, {
+          assetVersionId: declaredVersionId,
+          lifecycleState: preview.lifecycle_state ?? null,
+        });
+      }
+    }
     const ontology = await loadOntologyVersionForPackage(db, reference, tenantId);
     const binding = bindOntologyReleaseEntry({
       assetId: ontology.assetId,

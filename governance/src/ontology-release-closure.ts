@@ -102,8 +102,9 @@ export function bindOntologyReleaseEntry(input: {
     });
   }
   if (input.lifecycleState !== 'PUBLISHED') {
-    throw assetError(409, 'ASSET_VERSION_NOT_PUBLISHED', `${assetVersionId} must be a published ontology version before it can enter a consumable Release`, {
+    throw assetError(422, 'ONT_MANIFEST_ENTRY_INVALID', `${assetVersionId} must be a published ontology version before it can enter a consumable Release`, {
       assetVersionId,
+      version,
       lifecycleState: input.lifecycleState,
     });
   }
