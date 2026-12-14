@@ -1,6 +1,7 @@
 // GAPA-R2-03：新的创建只进入 asset_definition / asset_version。
 // 旧表行数不增加；响应带权威 ID；兼容开关不得向两表插入两套 ID；
-// 权威写失败则回滚，不回落旧 INSERT。读路径仍只读旧行（投影留给 R2-04）。
+// 权威写失败则回滚，不回落旧 INSERT。GET /assets 自 R2-04 起投影权威行；
+// 未映射历史行仍返回，并带 mappingStatus=UNMAPPED。
 //
 // 默认用一次性 embedded-postgres。Windows 中文用户名下 initdb 会失败，
 // 此时设置 GAPA_R2_03_PG_URL 指向一次性 postgres:16 隔离库。不读进程里已有的
@@ -33,6 +34,7 @@ let pool;
 let admin;
 const previousMode = process.env[LEGACY_WRITE_GUARD_MODE_ENV];
 const previousDatabaseUrl = process.env.DATABASE_URL;
+const previousAuthDisabled = process.env.AUTH_DISABLED;
 
 function countsSql() {
   return `SELECT
@@ -80,6 +82,8 @@ test('创建源码不再向旧表 INSERT，也不读兼容开关做双写', () =
 });
 
 before(async () => {
+  // GET /assets 走 assetTenantScope。本文件核对投影内容，用不受限范围读无租户历史行。
+  process.env.AUTH_DISABLED = 'true';
   const externalUrl = process.env.GAPA_R2_03_PG_URL;
   if (externalUrl) {
     admin = new Client({ connectionString: externalUrl });
@@ -116,6 +120,8 @@ after(async () => {
   else process.env[LEGACY_WRITE_GUARD_MODE_ENV] = previousMode;
   if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
   else process.env.DATABASE_URL = previousDatabaseUrl;
+  if (previousAuthDisabled === undefined) delete process.env.AUTH_DISABLED;
+  else process.env.AUTH_DISABLED = previousAuthDisabled;
   await pool?.end().catch(() => {});
   await admin?.end().catch(() => {});
   if (epg) await epg.stop();
@@ -198,8 +204,16 @@ test('一次创建只增加权威行，开关不双写，失败不回落旧表',
     assert.equal(historicalBody.id, 'skill.hist.keep');
     assert.equal(historicalBody.name, 'Historical');
     assert.equal(historicalBody.version, '1.0.0');
-    const missingNew = await app.inject({ method: 'GET', url: '/assets/skill.r203.alpha' });
-    assert.equal(missingNew.statusCode, 404);
+    assert.equal(historicalBody.mappingStatus, 'UNMAPPED');
+    assert.equal(historicalBody.readOnly, true);
+    const projectedNew = await app.inject({ method: 'GET', url: '/assets/skill.r203.alpha' });
+    assert.equal(projectedNew.statusCode, 200, projectedNew.body);
+    const projectedBody = JSON.parse(projectedNew.body);
+    assert.equal(projectedBody.id, 'skill.r203.alpha');
+    assert.equal(projectedBody.version, '1.2.3');
+    assert.equal(projectedBody.contentDigest, body.contentDigest);
+    assert.equal(projectedBody.tenantId, 'default');
+    assert.equal(projectedBody.mappingStatus, undefined);
 
     process.env[LEGACY_WRITE_GUARD_MODE_ENV] = 'off';
     const metric = await post(app, '/semantics/metrics', {

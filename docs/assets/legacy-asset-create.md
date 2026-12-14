@@ -5,7 +5,7 @@
 - 代码：`governance/src/canonical-asset-create.ts`、`governance/src/assets.ts`、`governance/src/semantics.ts`
 - 测试：`governance/test/gapa-r2-03-canonical-create.test.mjs`
 
-`GET /assets` 与 `GET /semantics` 仍只读旧表 `asset`。把新行投影到这些读口属于 GAPA-R2-04，本契约不改读路径。
+`GET /semantics` 仍只读旧表 `asset`。`GET /assets` 的权威投影在 GAPA-R2-04，见 `docs/assets/legacy-asset-read-projection.md`。本契约不改读路径。
 
 ## 1. 创建
 
