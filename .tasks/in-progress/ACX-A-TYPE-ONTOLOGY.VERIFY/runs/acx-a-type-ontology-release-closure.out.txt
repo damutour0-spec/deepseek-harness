@@ -1,6 +1,7 @@
-✔ 正向：可消费 Release 的 ONTOLOGY 条目解析到不可变版本与 Digest (7213.6659ms)
-✔ 反向：只有编译 JSON 或非 Release 引用不得记成 Release，且不改旧 Digest (112.8403ms)
-✔ 反向：未 PUBLISHED 的精确版本经 role_package.assets 签发被拒，且不落 Release (54.2489ms)
+[evidence][env] PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit server_version=16.15 (Debian 16.15-1.pgdg13+2) server_encoding=UTF8
+✔ 正向：可消费 Release 的 ONTOLOGY 条目解析到不可变版本与 Digest (5014.6009ms)
+✔ 反向：只有编译 JSON 或非 Release 引用不得记成 Release，且不改旧 Digest (126.2661ms)
+✔ 反向：未 PUBLISHED 的精确版本经 role_package.assets 签发被拒，且不落 Release (58.2974ms)
 ℹ tests 3
 ℹ suites 0
 ℹ pass 3
@@ -8,6 +9,6 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 8520.1315
+ℹ duration_ms 6308.209
 
 EXIT_CODE=0

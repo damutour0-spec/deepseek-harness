@@ -5,7 +5,9 @@
 //   不落 release_manifest 行，也不改旧 Digest。
 //
 // 真实性边界：
-//   - 一次性 embedded PostgreSQL（实际服务端版本由测试输出 `MATRIX_EVIDENCE` 给出）；
+//   - 默认一次性 embedded PostgreSQL；设置 `ACX_ONTOLOGY_VERIFY_USE_DOCKER=1` 时改用一次性
+//     Docker `postgres:16` 容器。实际服务端版本由 `[evidence][env]` 与 `MATRIX_EVIDENCE` 的
+//     `server_version` 打印给出；
 //   - 不连接生产、不执行生产迁移、不改 node-agent；
 //   - 装载 LOADED 与 registerProvider 的两段证明不在本单，未在本测试冒充 M4；
 //   - 本测试不写 `release.CONSUMABLE`，也不把 `requiresApproval=false` 的内置类型写成已受控；
@@ -13,14 +15,18 @@
 //   - Tool 精确版本夹具由本测试直接写入（Tool 类型验证属于 ACX-A-TYPE-TOOL.VERIFY，不是本单的八行）；
 //     Ontology 本身通过 HTTP 创建、校验、冻结、评估、发布、组包、构建与签发。
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
+
+const exec = promisify(execFile);
 
 const saved = {
   DATABASE_URL: process.env.DATABASE_URL,
@@ -72,6 +78,7 @@ const ontologyDependencies = () => ({
 });
 
 let epg;
+let dockerName;
 let admin;
 let pool;
 let app;
@@ -160,36 +167,81 @@ async function seedToolFixtures(client) {
   }
 }
 
-before(async () => {
-  const { bootEmbeddedPostgres, embeddedDataDir, freePort } = await import('./embedded-pg-lifecycle.mjs');
-  const base = { user: USER, password: PASS, persistent: false };
-  const utf8Dir = process.env.ACX_ONTOLOGY_VERIFY_PGDATA || embeddedDataDir(HERE, 'acx-ontology-verify');
-  let encoding = 'UTF8';
-  try {
-    epg = await bootEmbeddedPostgres({
-      ...base,
-      databaseDir: utf8Dir,
-      port: await freePort(),
-      initdbFlags: ['--locale=C', '--encoding=UTF8'],
-    });
-  } catch (error) {
-    const detail = `${error?.message ?? ''}`;
-    if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
-    encoding = 'SQL_ASCII';
-    epg = await bootEmbeddedPostgres({
-      ...base,
-      databaseDir: `${utf8Dir}-sqlascii`,
-      port: await freePort(),
-      initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
-    });
+async function startDockerPostgres() {
+  dockerName = `acx-ont-verify-${process.pid}`;
+  await exec('docker', ['rm', '-f', dockerName]).catch(() => {});
+  await exec('docker', [
+    'run', '-d', '--name', dockerName,
+    '-e', `POSTGRES_USER=${USER}`,
+    '-e', `POSTGRES_PASSWORD=${PASS}`,
+    '-e', `POSTGRES_DB=${DB}`,
+    '-p', '127.0.0.1::5432',
+    'postgres:16',
+  ]);
+  const mapped = (await exec('docker', ['port', dockerName, '5432/tcp'])).stdout.trim();
+  const port = Number(mapped.split(':').pop());
+  if (!Number.isInteger(port) || port <= 0) throw new Error(`docker did not publish 5432: ${mapped}`);
+  const deadline = Date.now() + 60_000;
+  let lastError;
+  while (Date.now() < deadline) {
+    const client = new Client({ host: '127.0.0.1', port, user: USER, password: PASS, database: DB });
+    try {
+      await client.connect();
+      await client.query('SELECT 1');
+      await client.end();
+      return port;
+    } catch (error) {
+      lastError = error;
+      await client.end().catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
   }
-  await epg.createDatabase(DB);
-  const connectionString = `postgres://${USER}:${PASS}@127.0.0.1:${epg.options.port}/${DB}`;
+  throw lastError ?? new Error('docker postgres did not become ready');
+}
+
+before(async () => {
+  let port;
+  let mode = 'embedded';
+  let image = null;
+  let initdbEncoding = null;
+  if (process.env.ACX_ONTOLOGY_VERIFY_USE_DOCKER === '1') {
+    port = await startDockerPostgres();
+    mode = 'docker';
+    image = 'postgres:16';
+  } else {
+    const { bootEmbeddedPostgres, embeddedDataDir, freePort } = await import('./embedded-pg-lifecycle.mjs');
+    const base = { user: USER, password: PASS, persistent: false };
+    const utf8Dir = process.env.ACX_ONTOLOGY_VERIFY_PGDATA || embeddedDataDir(HERE, 'acx-ontology-verify');
+    let encoding = 'UTF8';
+    try {
+      epg = await bootEmbeddedPostgres({
+        ...base,
+        databaseDir: utf8Dir,
+        port: await freePort(),
+        initdbFlags: ['--locale=C', '--encoding=UTF8'],
+      });
+    } catch (error) {
+      const detail = `${error?.message ?? ''}`;
+      if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+      encoding = 'SQL_ASCII';
+      epg = await bootEmbeddedPostgres({
+        ...base,
+        databaseDir: `${utf8Dir}-sqlascii`,
+        port: await freePort(),
+        initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+      });
+    }
+    await epg.createDatabase(DB);
+    port = epg.options.port;
+    initdbEncoding = encoding;
+  }
+  const connectionString = `postgres://${USER}:${PASS}@127.0.0.1:${port}/${DB}`;
   process.env.DATABASE_URL = connectionString;
-  admin = epg.track(new Client({ connectionString }));
+  admin = new Client({ connectionString });
+  if (epg) epg.track(admin);
   await admin.connect();
   pool = new Pool({ connectionString, max: 8 });
-  epg.track(pool);
+  if (epg) epg.track(pool);
   const { runMigrations } = await import('../scripts/migrate-up.mjs');
   await runMigrations();
   await seedToolFixtures(admin);
@@ -198,11 +250,17 @@ before(async () => {
   )).rows[0];
   const migrated = (await admin.query('SELECT count(*)::int AS applied FROM schema_migrations')).rows[0];
   boot = {
-    encoding,
-    initdbFlags: encoding === 'UTF8' ? ['--locale=C', '--encoding=UTF8'] : ['--locale=C', '--encoding=SQL_ASCII'],
+    mode,
+    image,
+    container: dockerName ?? null,
+    initdbEncoding,
+    initdbFlags: initdbEncoding === 'UTF8'
+      ? ['--locale=C', '--encoding=UTF8']
+      : initdbEncoding === 'SQL_ASCII' ? ['--locale=C', '--encoding=SQL_ASCII'] : null,
     version,
     migrated,
   };
+  console.log(`[evidence][env] mode=${boot.mode} image=${boot.image ?? 'embedded'} ${version.version} server_version=${version.server_version} server_encoding=${version.server_encoding}`);
 
   const compiler = await import('../src/compiler.ts');
   canonicalJson = compiler.canonicalJson;
@@ -235,6 +293,7 @@ after(async () => {
   await pool?.end().catch(() => {});
   await admin?.end().catch(() => {});
   if (epg) await epg.stop().catch(() => {});
+  if (dockerName) await exec('docker', ['rm', '-f', dockerName]).catch(() => {});
   restoreEnv();
 });
 
@@ -258,6 +317,7 @@ test('Ontology 矩阵八行实跑：创建/类型化配置/冻结/Digest/依赖/
   assert.equal(definition.canonical_kind, 'ontology');
   assert.equal(definition.status, 'draft');
   assert.equal(definition.tenant_id, TENANT);
+  assert.equal(definition.asset_type_code, null, 'created ontology asset_definition.asset_type_code must stay null while canonical_kind carries the type');
   assert.equal(created.canonicalKind ?? created.canonical_kind ?? created.kind, 'ontology');
   rows.create = {
     verdict: 'PASS',
@@ -268,7 +328,8 @@ test('Ontology 矩阵八行实跑：创建/类型化配置/冻结/Digest/依赖/
     tenantId: definition.tenant_id,
     status: definition.status,
     definitionAssetTypeCode: definition.asset_type_code,
-    note: '经 HTTP 创建 ontology 资产定义。asset_definition.asset_type_code 在创建时为 null，类型按 canonical_kind=ontology 解析；版本行的类型投影见下一行。',
+    definitionAssetTypeCodeAsserted: '=== null',
+    note: '经 HTTP 创建 ontology 资产定义。测试断言锁住 asset_definition.asset_type_code === null，类型按 canonical_kind=ontology 解析；版本行的类型投影见下一行。',
   };
   console.log(`[evidence][row-1] created ${definition.id} kind=${definition.kind} canonical_kind=${definition.canonical_kind} definition.asset_type_code=${definition.asset_type_code} tenant=${definition.tenant_id} status=${definition.status}`);
 
@@ -1037,8 +1098,12 @@ test('Ontology 矩阵八行实跑：创建/类型化配置/冻结/Digest/依赖/
 
   const summary = {
     card: 'ACX-A-TYPE-ONTOLOGY.VERIFY',
+    postgresMode: boot.mode,
+    postgresImage: boot.image,
     postgres: boot.version,
-    initdbEncoding: boot.encoding,
+    postgresServerVersion: boot.version.server_version,
+    postgresServerEncoding: boot.version.server_encoding,
+    initdbEncoding: boot.initdbEncoding,
     migrations: boot.migrated,
     authDisabled: true,
     releaseConsumableWritten: false,
@@ -1188,7 +1253,11 @@ test('反向：编译 JSON 文件/路径/artifact id、latest、未发布精确�
 
   console.log(`REVERSE_EVIDENCE ${JSON.stringify({
     card: 'ACX-A-TYPE-ONTOLOGY.VERIFY',
+    postgresMode: boot.mode,
+    postgresImage: boot.image,
     postgres: boot.version,
+    postgresServerVersion: boot.version.server_version,
+    postgresServerEncoding: boot.version.server_encoding,
     reverseRows,
     digestBefore,
     digestAfter,
@@ -1199,6 +1268,6 @@ test('反向：编译 JSON 文件/路径/artifact id、latest、未发布精确�
     positiveManifestRows: positiveRowsBefore,
     releaseConsumableWritten: false,
     compiledArtifactAsReleaseCount: compiledArtifactAsRelease,
-    note: 'PR #99 的编译 JSON 不是 Release 反向覆盖在本文件独立复跑（原测试 Windows 分支固定 Docker postgres:16，本机 Docker daemon 不可用）。',
+    note: `PR #99 的编译 JSON 不是 Release 反向覆盖在本文件独立复跑；本次实际数据库为 ${boot.mode}${boot.image ? ` (${boot.image})` : ''} ${boot.version.server_version}，PR #99 原测试同批实跑并在其日志打印 server_version。`,
   })}`);
 }, { timeout: 180_000 });

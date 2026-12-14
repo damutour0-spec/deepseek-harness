@@ -234,6 +234,10 @@ before(async () => {
   const client = new Client({ host: '127.0.0.1', port, user: USER, password: PASS, database: DB });
   await client.connect();
   try {
+    const pgInfo = (await client.query(
+      `SELECT version() AS version, current_setting('server_version') AS server_version, current_setting('server_encoding') AS server_encoding`,
+    )).rows[0];
+    console.log(`[evidence][env] ${pgInfo.version} server_version=${pgInfo.server_version} server_encoding=${pgInfo.server_encoding}`);
     await applyMigrations(client);
     await seed(client);
   } finally {
