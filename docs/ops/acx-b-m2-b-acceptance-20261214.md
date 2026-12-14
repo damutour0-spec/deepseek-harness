@@ -48,3 +48,12 @@
 2. 关闭后续项：PG16、DB audit REVOKE、SIGKILL/投递/并发
 3. B 线验收状态：**ACCEPT (lab)**
 4. 生产准入不变：**CONDITIONALLY ADMITTED**（既有条件另表）
+
+## 5. A/C 回传记录（2026-12-14 晚）
+- PR #93（`docs/acx-b-m2-hash-provenance`，head `9342915c…`）OPEN；只改 verification.md §6；合入后回传 merge commit → B 线关闭 provenance 项
+- #51/#52/#53 merge：`0b3c45c` / `b11f312` / `7543d80`；已核为当前主线 `b30868f` 祖先；dual CI pass
+- PR #54 独立 QA 补签：**PASS**（DSH 只读；#54 合入 `cfdc854`；主线回归 1786 通过；CI 历史失败已记录）
+- `test:ui`：hosted CI（ubuntu-latest）validate-ui / validate-studios-ui 通过；flake 建卡 item 101/102
+- TC-RUN-09：Owner 2026-12-11 决定**暂缓**（非未做）；需节点+窗口恢复
+- M2 后续项：item 109 PG16、110 DB audit REVOKE、111 SIGKILL/投递/并发，状态 Planned（M2 外）
+- 未改 PDP/节点/RIT/交付链路；无 B 线交接
