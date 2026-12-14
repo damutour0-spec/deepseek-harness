@@ -331,6 +331,10 @@ function releaseFixtureDb() {
       if (sql.includes('FROM role_package_assets rpa') && sql.includes("usage_type='tools'")) {
         return { rows: state.rolePackageAssets.filter((row) => row.usage_type === 'tools').map((row) => ({ asset_version_id: row.asset_version_id, schema: state.assetVersions[row.asset_version_id].schema })) };
       }
+      // ACX-A-TYPE-SCHEMA.RELEASE-CLOSURE：夹具没有 Schema 绑定 → 采集查询返回空。
+      if (sql.includes('tool_runtime_bindings') && sql.includes('role_package_assets')) {
+        return { rows: [] };
+      }
       if (sql.startsWith('SELECT av.id, av.asset_id, av.version, av.content_digest, av.schema')) {
         const version = state.assetVersions[params[0]];
         const manifestTypeByKind = { skill: 'SKILL', tool: 'TOOL', knowledge: 'KNOWLEDGE', context: 'CONTEXT', ontology: 'ONTOLOGY' };

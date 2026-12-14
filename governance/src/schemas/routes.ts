@@ -11,6 +11,7 @@ import { createSchema, createSchemaVersion, getSchema, listSchemas } from './sch
 import { addSchemaImport, getSchemaImports } from './import-resolver.js';
 import { createValidation, getValidation } from './validation-service.js';
 import { createFieldBinding, listFieldBindings } from './field-binding-service.js';
+import { getSchemaReleaseReference } from './schema-release-closure.js';
 
 export function registerSchemaGovernanceRoutes(app: FastifyInstance, pool: Pool): void {
   app.post('/api/v1/schemas', assetRouteHandler(pool, (req) => createSchema(pool, req)));
@@ -18,6 +19,7 @@ export function registerSchemaGovernanceRoutes(app: FastifyInstance, pool: Pool)
   app.get('/api/v1/schemas/:id', assetRouteHandler(pool, (req) => getSchema(pool, req)));
   app.post('/api/v1/schemas/:id/versions', assetRouteHandler(pool, (req) => createSchemaVersion(pool, req)));
   app.get('/api/v1/schemas/:id/imports', assetRouteHandler(pool, (req) => getSchemaImports(pool, req)));
+  app.get('/api/v1/schemas/:id/release-reference', assetRouteHandler(pool, (req) => getSchemaReleaseReference(pool, req)));
   app.post('/api/v1/schemas/:id/imports', assetRouteHandler(pool, (req) => addSchemaImport(pool, req)));
   app.post('/api/v1/schemas/:id/validate', assetRouteHandler(pool, (req) => createValidation(pool, req)));
   app.get('/api/v1/schemas/:id/field-bindings', assetRouteHandler(pool, (req) => listFieldBindings(pool, req)));

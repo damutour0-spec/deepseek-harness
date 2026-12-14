@@ -618,7 +618,13 @@ export function buildSessionManifest(input: BuildSessionManifestInput): BuildSes
   // P0-5b capability gate：显式开关 > 节点 capability > 环境变量。过滤只减不增，
   // 且被过滤的 Entry 必须在 limitations 中可见，避免“静默丢弃 mandatory”。
   const env = input.env ?? process.env;
-  const releaseEntries = normalizeManifestEntries(releaseManifest.entries);
+  // ACX-A-TYPE-SCHEMA.RELEASE-CLOSURE：ReleaseManifest 的 SCHEMA 条目是治理面引用闭包
+  // （asset_type.manifest_type=NULL，不向节点下发）；它不是 SessionManifest EntryType，
+  // 在签发会话 Manifest 时排除，不进入节点交付。
+  const deliverableReleaseEntries = Array.isArray(releaseManifest.entries)
+    ? releaseManifest.entries.filter((entry: any) => entry?.type !== 'SCHEMA')
+    : releaseManifest.entries;
+  const releaseEntries = normalizeManifestEntries(deliverableReleaseEntries);
   const ontologyDelivery = input.ontologyDelivery ?? ontologyDeliveryForNode(input.nodeCapabilities, env);
   // P1-5：KNOWLEDGE/CONTEXT 的节点能力门（knowledge.reference.v1 / context.provider.v1）。
   const knowledgeDelivery = input.knowledgeDelivery ?? knowledgeReferenceDeliveryForNode(input.nodeCapabilities, env);
