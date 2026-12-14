@@ -8,6 +8,7 @@
 | 依赖 | `ACX-A-TYPE-SKILL.SINGLE-SOURCE` 已合（PR #95，`93f20cd`） |
 | 基线 | `feat/eaagp001-ontology-skill` @ `6db99f2776fca0087a01ae030f0449dfa73e0da9`（PR #100） |
 | 分支 | `lab/acx-a-type-skill-verify` |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/101 （未合并） |
 | 日期 | 2026-12-14 |
 | 环境 | Windows lab。Node v24.19.0。一次性 embedded-postgres，`@embedded-postgres/windows-x64` |
 | PostgreSQL | `PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit`。`server_version=18.4`。`server_encoding=SQL_ASCII` |
