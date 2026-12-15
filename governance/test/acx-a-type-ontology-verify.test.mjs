@@ -145,8 +145,8 @@ async function seedToolFixtures(client) {
       [tool.assetId, TENANT],
     );
     await client.query(
-      `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version)
-       VALUES ($1,$2,'1.0.0',$3,$4::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.owner-a','ACTIVE','tool','eaagp.tool/v1')`,
+      `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version, lifecycle_state, approval_id)
+       VALUES ($1,$2,'1.0.0',$3,$4::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.owner-a','ACTIVE','tool','eaagp.tool/v1','PUBLISHED',$5)`,
       [tool.versionId, tool.assetId, digest, JSON.stringify({
         runtimeToolName: tool.runtimeToolName,
         namespace: tool.runtimeToolName.split('.')[0],
@@ -157,7 +157,7 @@ async function seedToolFixtures(client) {
         inputSchema: { type: 'object' },
         outputSchema: { type: 'object' },
         paramConstraints: {},
-      })],
+      }), `apr.acx.ontology.tool.${index}`],
     );
     await client.query(
       `INSERT INTO asset_evaluation_runs (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, checks, created_by, finished_at)
@@ -840,6 +840,11 @@ test('Ontology 矩阵八行实跑：创建/类型化配置/冻结/Digest/依赖/
   console.log(`[evidence][row-6] evaluation=${evaluate.evaluation.id} status=${evaluate.status} checks=${JSON.stringify(checks)} published=${published.state} publishUnevaluated=${publishUnpublished.status}/${codeOf(publishUnpublished.body)} unboundPackage=${unboundPackage.status}/${codeOf(unboundPackage.body)}`);
 
   // ==================== 7. BuildArtifact 或等价产物 ====================
+  // GAPC-P0-02：已发布本体要带 approval_id，组包才会经 P0-01 钉住。
+  await admin.query(
+    `UPDATE asset_version SET approval_id=$2 WHERE id=$1 AND (approval_id IS NULL OR btrim(approval_id) = '')`,
+    [NATIVE_ONTOLOGY_VERSION_ID, 'apr.acx.ontology'],
+  );
   rolePackage = must('原生 RolePackage 绑定 ontology + 5 tools', await call(
     'POST',
     `/api/v1/roles/${encodeURIComponent(ROLE_ID)}/packages`,

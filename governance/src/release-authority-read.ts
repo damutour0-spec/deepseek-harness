@@ -163,6 +163,27 @@ export async function getAuthoritativeAssetRelease(db: Db, req: any): Promise<Au
   return projectAuthoritativeRelease(row, claimedDigest);
 }
 
+/**
+ * 服务端钉住入口。组包只许走这里回读 A 的 Release。
+ * 可消费条件仍是 `projectAuthoritativeRelease`，不另写一套。
+ * 自报 digest 只作为比对；返回的 digest 永远是库里的那一列。
+ */
+export async function readAuthoritativeAssetRelease(
+  db: Db,
+  releaseId: string,
+  tenantIds: string[],
+  claimedDigest: string | null,
+): Promise<AuthoritativeReleaseView> {
+  const id = textOf(releaseId);
+  if (!id) throw assetError(400, 'RELEASE_ID_INVALID', 'release id is required');
+  if (!Array.isArray(tenantIds) || tenantIds.length === 0) {
+    throw assetError(403, 'TENANT_MEMBERSHIP_REQUIRED', 'a tenant membership is required to read a minted release');
+  }
+  const row = await loadMintedRelease(db, id, tenantIds);
+  if (!row) throw assetError(404, 'RELEASE_NOT_FOUND', 'release not found');
+  return projectAuthoritativeRelease(row, claimedDigest);
+}
+
 export function registerReleaseAuthorityRoutes(app: FastifyInstance, pool: Db): void {
   app.get(RELEASE_AUTHORITY_ROUTE, assetRouteHandler(pool, (req) => getAuthoritativeAssetRelease(pool, req)));
 }

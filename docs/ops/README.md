@@ -6,6 +6,20 @@
 > 最新未完成项总表：[`post-p1-open-items.md`](post-p1-open-items.md)（2026-12-03；状态以此为准，
 > 历史文档中的“待执行”不自动等于当前状态）。
 
+## Post-P1：2026-12-16
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-16 | [p11-backend-smoke-fixtures-20261216.md](p11-backend-smoke-fixtures-20261216.md) | **P11 139 联调：B 线夹具字段说明与期望响应样例**（lab/integration，禁止生产 E2E；统一夹具标识、UI-A/UI-B 期望字段样例与断言、F1–F7 夹具清单、浏览器 E2E 用例；配套 A/C `p11-backend-smoke-plan-20261216.md`；最终 wire shape 以现行 DTO 为准） |
+
+## Post-P1：2026-12-15
+
+| 日期 | 文档 | 内容 |
+|---|---|---|
+| 2026-12-15 | [p11-ui-dto-consumption-20261215.md](p11-ui-dto-consumption-20261215.md) | **P11-140 字段映射 — A/C 回传（docs-only；只读代码 + 文档，未改产品/后端/UI，未碰生产）**：UI-A（`DeliverySessionPages`）读 `/market/dsh/resources`、`/market/sessions` 摘要与 `/:id/manifest`；UI-B（`SessionObservabilityPage`）读 `/tenants/:id/sessions` 列表/详情；逐字段消费清单与「未记录」三分类归因（A DTO 缺 / B DTO 有 UI 未消费 / C 契约不返回）。核对 B 线评估：`assignmentId` 在 Observability 详情存在且 UI-B 已消费、UI-A 缺；`buildArtifactId` 在 OBS 命名为 `release.artifactId`/`traceability.artifactId`、UI-A 缺；`skillLoad.failures/degraded/errorCode` 已足够，OBS 不需要顶层 failure reason，UI-A 摘要/Manifest 失败摘要为 P1 可选（产品需展示时另开契约变更）；attestation 状态/有效期是 OBS 详情唯一必须新增的 P1 真缺口，FLT DTO 已有数据、UI-A 的 `session.resource` 已含但未消费；深链 P2。与 B 线已合入 `p11-dto-field-map`/`p11-backend-smoke-fixtures` 对齐并标出 3 处 139 联调前须修正口径（UI-A Manifest wire shape、认证开启时 human 调 `/market/sessions` 的 403、F2 失败证据可含 `errorCode`）。给出 A/C 无后端消费项、B 线 additive DTO 建议、P11-139 lab 环境/夹具清单（2026-12-16 或 12-15 19:00 后，非生产）。证据：[evidence/p11-140-ui-dto-consumption-20261215/](evidence/p11-140-ui-dto-consumption-20261215/README.md)。**真实后端 smoke / 浏览器 E2E 仍 NOT RUN；不称验收/准入** |
+| 2026-12-15 | [p11-dto-field-map-20261215.md](p11-dto-field-map-20261215.md) | **P11 DTO 字段映射与 140 结论（B 线）**：140 以字段映射收口；只对 attestation 健康做 P1 DTO 新增；顶层 failure reason 暂不新增；`assignmentId`/`buildArtifactId` UI-B 消费现有、UI-A P1 可选；深链 P2；139 于 12-16 lab/integration（禁止生产 E2E）；不改变 P11 准入状态 |
+| 2026-12-15 | [p11-ui-b-acceptance-20261215.md](p11-ui-b-acceptance-20261215.md) | **P11「交付/会话」UI 改造 B 线验收意见**（PR #115/#114 已合入主线；UI 范围 **CONDITIONAL ACCEPT**；条件：真实后端 smoke、浏览器 E2E、两卡 evidence PR 状态更新；DTO 缺字段 `assignmentId`/`buildArtifactId`/失败原因/attestation 健康/深链列入 B 线后续排期；不构成生产验收） |
+
 ## Post-P1：2026-12-14
 
 | 日期 | 文档 | 内容 |

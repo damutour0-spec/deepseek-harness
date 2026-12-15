@@ -37,6 +37,11 @@ import {
   loadToolBindingsForRolePackage,
 } from './ontology-delivery.js';
 import { loadReferencedSchemaDigests } from './schemas/schema-release-closure.js';
+import {
+  claimedDigestOf,
+  pinRolePackageComponents,
+  rereadPinnedRolePackageAuthority,
+} from './role-package-authority.js';
 
 function digest(content: unknown): string {
   return digestContent(content);
@@ -416,8 +421,10 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
 
   // 组装岗位包：所有非空生产引用必须固定到已评估、已发布的精确 AssetVersion。
   // P0-4b：`assets.ontologies` 走原生路径（严格 P0-3 精确 ID：assetv.../UUID；拒绝 @ 形态），
-  // 校验 frozen/evaluated/published、类型、租户、compiledDigest 自洽与 toolRefs 绑定；
-  // 无 ontologies 时行为与基线完全一致（不增加任何字段/行）。
+  // 校验 frozen/evaluated/published、类型、租户、compiledDigest 自洽与 toolRefs 绑定。
+  // GAPC-P0-02：带 ontology 的新包把每一项钉到 P0-01 读模型，闭包写入 dependency_manifest。
+  // 无 ontologies 时不写该列（NULL），content_digest 仍只覆盖 assets/policies/evaluation。
+  // 请求自报 digest 只用于比对；对不上、@latest、废弃、缺本体闭包都不插入。
   app.post('/api/v1/roles/:id/packages', async (req, reply) => {
     const { id } = req.params as any;
     const b = req.body as any;
@@ -439,7 +446,7 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
         skills: b.assets?.skills ?? [], tools: b.assets?.tools ?? [],
         knowledge: b.assets?.knowledge ?? [], contexts: b.assets?.contexts ?? [],
       };
-      const resolvedReferences: Array<{ versionId: string; usageType: string }> = [];
+      const resolvedReferences: Array<{ versionId: string; usageType: string; assetId: string; claimedDigest: string | null }> = [];
       for (const [usageType, references] of Object.entries(assets)) {
         for (const reference of references as any[]) {
           const versionId = typeof reference === 'string' ? reference : reference.versionId;
@@ -447,20 +454,25 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
             ? isExactOntologyAssetVersionId(versionId)
             : typeof versionId === 'string' && versionId.includes('@');
           if (!exactVersion || (typeof versionId === 'string' && /@(latest|stable)$/i.test(versionId))) throw { status: 422, code: 'EXACT_ASSET_VERSION_REQUIRED', message: `${usageType} references must use exact AssetVersion IDs` };
-          const target = await client.query(`SELECT av.asset_id, av.eval_status, av.status AS version_status, av.replaced_by_version_id, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [versionId]);
+          const target = await client.query(`SELECT av.asset_id, av.eval_status, av.status AS version_status, av.lifecycle_state, av.replaced_by_version_id, ad.status FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`, [versionId]);
           if (!target.rows[0]) throw { status: 422, code: 'ASSET_VERSION_NOT_FOUND', message: `${versionId} not found` };
           if (reference.assetId && reference.assetId !== target.rows[0].asset_id) throw { status: 422, code: 'ASSET_VERSION_MISMATCH', message: `${versionId} does not belong to ${reference.assetId}` };
           // EAAGP-001 S2 引用保护：新组包不能引用已废弃版本；历史 RolePackage 仍保留原 digest。
-          if (target.rows[0].version_status === 'DEPRECATED') throw { status: 409, code: 'ASSET_VERSION_DEPRECATED', message: `${versionId} is deprecated${target.rows[0].replaced_by_version_id ? `; use ${target.rows[0].replaced_by_version_id}` : ''}` };
+          if (target.rows[0].version_status === 'DEPRECATED' || target.rows[0].lifecycle_state === 'DEPRECATED') throw { status: 409, code: 'ASSET_VERSION_DEPRECATED', message: `${versionId} is deprecated${target.rows[0].replaced_by_version_id ? `; use ${target.rows[0].replaced_by_version_id}` : ''}` };
           if (target.rows[0].eval_status !== 'passed' || target.rows[0].status !== 'active') throw { status: 409, code: 'ASSET_VERSION_NOT_PUBLISHED', message: `${versionId} must pass evaluation and be published before production composition` };
-          resolvedReferences.push({ versionId, usageType });
+          resolvedReferences.push({
+            versionId,
+            usageType,
+            assetId: String(target.rows[0].asset_id),
+            claimedDigest: claimedDigestOf(reference),
+          });
         }
       }
 
       // P0-4b：ontology 精确版本（assetv.../UUID）。未提供/空数组 → 不写 assets.ontologies，保持基线 digest。
+      const resolvedOntologies: Array<Record<string, unknown>> = [];
       if (Array.isArray(rawOntologies) && rawOntologies.length) {
         const { boundToolRefs } = await loadToolBindingsForRolePackage(client, assets);
-        const resolvedOntologies: Array<Record<string, unknown>> = [];
         const seenOntologyVersions = new Set<string>();
         for (const raw of rawOntologies) {
           const versionId = typeof raw === 'string' ? raw : (raw?.assetVersionId ?? raw?.versionId);
@@ -492,13 +504,48 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
         assets[ONTOLOGY_ROLE_PACKAGE_USAGE_TYPE] = resolvedOntologies;
       }
 
+      // GAPC-P0-02：带 ontology 时每一项（含本体）必须经 P0-01 对上 Release ID 与 Digest。
+      // 自报 digest 只作比对。闭包不齐、digest 不符、未发布、已废弃都不插入。
+      // 无 ontology 的旧组包路径不写 dependency_manifest，content_digest 公式不变。
+      // 若这类请求自带 digest，仍用同一读模型比对，对不上就不插入。
+      let dependencyManifest: unknown = null;
+      const pinReferences = resolvedReferences.map((reference) => ({
+        usageType: reference.usageType,
+        releaseId: reference.versionId,
+        assetId: reference.assetId,
+        claimedDigest: reference.claimedDigest,
+      }));
+      if (Array.isArray(rawOntologies) && rawOntologies.length) {
+        const pinned = await pinRolePackageComponents(client, {
+          tenantId: roleTenantId,
+          references: pinReferences,
+          ontologies: resolvedOntologies.map((ontology) => ({
+            releaseId: String(ontology.versionId),
+            assetId: String(ontology.assetId),
+            claimedDigest: typeof ontology.compiledDigest === 'string' ? ontology.compiledDigest : null,
+          })),
+          requireOntologyClosure: true,
+        });
+        dependencyManifest = pinned.dependencyManifest;
+      } else {
+        const claimed = pinReferences.filter((reference) => reference.claimedDigest);
+        if (claimed.length) {
+          await pinRolePackageComponents(client, {
+            tenantId: roleTenantId,
+            references: claimed,
+            ontologies: [],
+            requireOntologyClosure: false,
+          });
+        }
+      }
+
       const policies = b.policies ?? {};
       const evaluation = b.evaluation ?? {};
       const d = digest({ assets, policies, evaluation });
       const inserted = await client.query(
-        `INSERT INTO role_package (id, role_id, version_label, runtime_requirements, assets, policies, evaluation, content_digest)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-        [`${id}@${b.versionLabel}`, id, b.versionLabel, b.runtimeRequirements ?? {}, assets, policies, evaluation, d],
+        `INSERT INTO role_package (id, role_id, version_label, runtime_requirements, assets, policies, evaluation, content_digest, dependency_manifest)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [`${id}@${b.versionLabel}`, id, b.versionLabel, b.runtimeRequirements ?? {}, assets, policies, evaluation, d, dependencyManifest],
       );
       for (const reference of resolvedReferences) {
         await client.query('INSERT INTO role_package_assets (role_package_id, asset_version_id, usage_type) VALUES ($1,$2,$3)', [inserted.rows[0].id, reference.versionId, reference.usageType]);
@@ -584,6 +631,16 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
       // Schema digest 只追加进 manifest。无引用时不加键，content_digest 仍由 compileDshPackage 决定。
       const schemaDigests = await loadReferencedSchemaDigests(pool, rp.rows[0].id);
       if (schemaDigests.length) dependencyManifest = { ...dependencyManifest, schemas: schemaDigests };
+      // GAPC-P0-02：已钉住的包在构建前再读一次 A。digest 取这次读模型的返回值。
+      // 旧包 dependency_manifest 为 NULL，不追加 ontologyClosure，content_digest 仍由 compileDshPackage 决定。
+      const authorityPin = await rereadPinnedRolePackageAuthority(pool, rp.rows[0]);
+      if (authorityPin) {
+        dependencyManifest = {
+          ...dependencyManifest,
+          ontologyClosure: authorityPin.dependencyManifest.ontologyClosure,
+          authorityEntries: authorityPin.dependencyManifest.entries,
+        };
+      }
       // GAPA-R3-03：构建入口兜底。对本次构建固定的目标版本（role_package 绑定 + 解析出的
       // ontology/tool/knowledge/context 精确版本）逐个复查 hard 环依赖闭包；任一版本含 hard 环即拒绝，
       // INSERT build_artifact 不会执行。复查只读，不写生命周期事件/投影/审计/Outbox。

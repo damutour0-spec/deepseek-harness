@@ -498,4 +498,91 @@ describe('SessionObservabilityPage detail', () => {
     expect(document.body.textContent ?? '').not.toMatch(/nonce/i)
     assertReadOnly()
   })
+
+  it('redacts lease nonce values in the manifest original JSON and keeps other fields', async () => {
+    const source = {
+      roleId: 'role.q',
+      audience: 'node.audience',
+      nonceHash: 'sha256:not-a-loading-key',
+      lease: {
+        leaseId: 'lease.keep',
+        nonce: 'secret-lease-nonce-value',
+        audience: 'lease-audience',
+      },
+      leaseNonce: 'secret-leaseNonce-value',
+      entries: [{ ref: 'skill.quality', nonce: 'secret-entry-nonce', version: '1.2.3' }],
+      emptyLease: { nonce: null as string | null },
+    }
+    await openDetail(detail({
+      status: 'READY',
+      manifest: { ...manifest(), manifest: source },
+      skillLoad: skillLoad({ status: 'READY', missingReason: null, loaded: [loadedItem()] }),
+    }))
+    const raw = document.querySelector('.obs-manifest')?.textContent ?? ''
+    expect(raw).not.toContain('secret-lease-nonce-value')
+    expect(raw).not.toContain('secret-leaseNonce-value')
+    expect(raw).not.toContain('secret-entry-nonce')
+    expect(document.body.textContent ?? '').not.toContain('secret-lease-nonce-value')
+    expect(document.body.textContent ?? '').not.toContain('secret-leaseNonce-value')
+    expect(document.body.textContent ?? '').not.toContain('secret-entry-nonce')
+    expect(raw).toContain('已下发（控制台不回显）')
+    expect(raw).toContain('role.q')
+    expect(raw).toContain('lease.keep')
+    expect(raw).toContain('lease-audience')
+    expect(raw).toContain('node.audience')
+    expect(raw).toContain('skill.quality')
+    expect(raw).toContain('1.2.3')
+    expect(raw).toContain('sha256:not-a-loading-key')
+    expect(raw).toMatch(/"nonce": null/)
+    expect(screen.getByText('sm.1')).toBeInTheDocument()
+    expect(source.lease.nonce).toBe('secret-lease-nonce-value')
+    expect(source.leaseNonce).toBe('secret-leaseNonce-value')
+    const labels = screen.getAllByRole('button').map((button) => button.textContent ?? '').join('\n')
+    expect(labels).not.toMatch(/创建|装载|终止|重装/)
+  })
+
+  it('does not invent a nonce placeholder when the manifest has no loading key', async () => {
+    await openDetail(detail({
+      manifest: manifest(),
+      skillLoad: skillLoad(),
+    }))
+    const raw = document.querySelector('.obs-manifest')?.textContent ?? ''
+    expect(raw).toContain('role.q')
+    expect(raw).not.toContain('已下发（控制台不回显）')
+    expect(screen.getByText('sm.1')).toBeInTheDocument()
+    assertReadOnly()
+  })
+
+  it('shows a missing manifest without a nonce placeholder', async () => {
+    await openDetail(detail())
+    expect(screen.getAllByText('MANIFEST_NOT_RECORDED').length).toBeGreaterThan(0)
+    expect(document.querySelector('.obs-manifest')).toBeNull()
+    expect(document.body.textContent ?? '').not.toContain('已下发（控制台不回显）')
+    assertReadOnly()
+  })
+
+  it('keeps detail loading and 403 as read states without manifest JSON', async () => {
+    install({
+      list: { status: 200, body: { items: [listItem({ sessionId: 'ses.slow', status: 'READY' })], nextCursor: null } },
+      detail: 'hang',
+    })
+    const loadingView = renderPage()
+    fireEvent.click(await screen.findByText('ses.slow'))
+    expect(await screen.findByText('正在读取会话详情（9 类信息）…')).toBeInTheDocument()
+    expect(document.querySelector('.obs-manifest')).toBeNull()
+    loadingView.unmount()
+
+    install({
+      list: { status: 200, body: { items: [listItem({ sessionId: 'ses.denied', status: 'READY' })], nextCursor: null } },
+      detail: { status: 403, body: { error: { code: 'AUTHZ_DENIED', message: 'missing mkt.session.read', requestId: 'req-detail-403' } } },
+    })
+    renderPage()
+    fireEvent.click(await screen.findByText('ses.denied'))
+    expect(await screen.findByText('无权访问该租户（403）')).toBeInTheDocument()
+    expect(screen.getByText('AUTHZ_DENIED')).toBeInTheDocument()
+    expect(document.querySelector('.obs-manifest')).toBeNull()
+    expect(document.body.textContent ?? '').not.toContain('secret-lease-nonce-value')
+    const labels = screen.getAllByRole('button').map((button) => button.textContent ?? '').join('\n')
+    expect(labels).not.toMatch(/创建|装载|终止|重装/)
+  })
 })
