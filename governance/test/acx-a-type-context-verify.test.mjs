@@ -578,6 +578,64 @@ test('反向：缺任一引用字段则 409 拒绝签发 ReleaseManifest', async
   assert.equal(restored.body.manifest.entries.find((entry) => entry.type === 'CONTEXT').metadata.evaluationRunId, evaluationRunId);
 });
 
+test('负向：Context 评估失败投影 eval_status=failed，不迁移生命周期', async () => {
+  const providerId = 'cp.acx-context-fail';
+  const assetId = 'context.acx.fail';
+  const versionId = `${assetId}@1.0.0`;
+  const providerRef = 'acx-context-fail@1.0.0';
+  const created = await call('POST', '/api/v1/context-providers', {
+    id: providerId,
+    name: 'ACX context failure probe',
+    sourceKind: 'request-facts',
+    supportedScopes: [],
+    freshnessSeconds: 30,
+    authRequirements: { roles: [] },
+    assetId,
+    assetVersion: '1.0.0',
+    providerRef,
+    tenantId: TENANT,
+    publish: false,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const frozen = (await pool.query(
+    'SELECT schema, content_digest, eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(frozen.eval_status, 'unevaluated');
+  assert.equal(frozen.lifecycle_state, 'FROZEN');
+  // 声明 digest 自洽但 delivery 违反 REFERENCE 契约，触发真实评估失败。
+  const broken = { ...frozen.schema, delivery: 'ARTIFACT' };
+  const brokenDigest = contextProviderContentDigest(broken);
+  await pool.query(
+    'UPDATE asset_version SET schema=$2::jsonb, content_digest=$3 WHERE id=$1',
+    [versionId, JSON.stringify(broken), brokenDigest],
+  );
+  const failed = await call('POST', `/api/v1/context-providers/${providerId}/bind-asset`, {
+    assetId,
+    assetVersion: '1.0.0',
+    providerRef,
+    sourceKind: 'request-facts',
+    supportedScopes: [],
+    freshnessSeconds: 30,
+    authRequirements: { roles: [] },
+    tenantId: TENANT,
+  });
+  assert.equal(failed.status, 409, JSON.stringify(failed.body));
+  assert.equal(failed.body.error.code, 'CONTEXT_PROVIDER_EVALUATION_FAILED');
+  const after = (await pool.query(
+    'SELECT eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(after.eval_status, 'failed');
+  assert.equal(after.lifecycle_state, 'FROZEN');
+  const runs = (await pool.query(
+    `SELECT status FROM asset_evaluation_runs
+      WHERE asset_version_id=$1 AND content_digest=$2 AND gate_version='context.provider-contract/1'`,
+    [versionId, brokenDigest],
+  )).rows;
+  assert.deepEqual(runs, [{ status: 'failed' }]);
+});
+
 test('materialized=false：实时 resolve 不产生新 AssetVersion；外部正文不进 Manifest/DB', async () => {
   await pool.query(
     `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,'context.resolve',$3,'allow')`,

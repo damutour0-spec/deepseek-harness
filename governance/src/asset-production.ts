@@ -275,7 +275,7 @@ export async function runAssetEvaluation(pool: Pool, req: any, reply: any) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) RETURNING *`,
       [id, version.tenant_id, version.id, version.content_digest, body.datasetVersion, body.gateVersion ?? 'asset-technical-gate-v1', passed ? 'passed' : 'failed', JSON.stringify(checks), actor(req, body)],
     );
-    await client.query('UPDATE asset_version SET eval_status=$2 WHERE id=$1', [version.id, passed ? 'passed' : 'failed']);
+    await projectAssetEvaluationStatus(client, { versionId: version.id, status: passed ? 'passed' : 'failed' });
     await recordAssetEvaluationFacts(client, req, evaluation.rows[0]);
     await client.query('COMMIT');
     return evaluation.rows[0];
@@ -285,6 +285,25 @@ export async function runAssetEvaluation(pool: Pool, req: any, reply: any) {
   } finally {
     client.release();
   }
+}
+
+/**
+ * 评估结果投影：把评估状态写回既有兼容列 `asset_version.eval_status`。
+ * 调用方负责事务边界（评估行、生命周期、审计、Outbox 与投影同事务）。
+ * Context 发布等类型专用评估门复用此函数，避免在冻结/发布源码里内联 UPDATE asset_version。
+ */
+export async function projectAssetEvaluationStatus(
+  db: Db,
+  input: { versionId: string; status: 'passed' | 'failed'; contentDigest?: string | null },
+): Promise<void> {
+  if (input.contentDigest !== undefined) {
+    await db.query(
+      'UPDATE asset_version SET eval_status=$2 WHERE id=$1 AND content_digest=$3',
+      [input.versionId, input.status, input.contentDigest],
+    );
+    return;
+  }
+  await db.query('UPDATE asset_version SET eval_status=$2 WHERE id=$1', [input.versionId, input.status]);
 }
 
 // ==================== E3-7 #2：结构化资产闭包 ====================

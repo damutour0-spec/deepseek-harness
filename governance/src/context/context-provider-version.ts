@@ -18,7 +18,7 @@
 import type { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { digestContent } from '../compiler.js';
-import { freezeAssetVersion } from '../asset-production.js';
+import { freezeAssetVersion, projectAssetEvaluationStatus } from '../asset-production.js';
 import {
   deriveLifecycleState,
   getAssetVersionLifecycle,
@@ -213,12 +213,13 @@ async function recordEvaluation(pool: Pool, input: {
   try {
     await client.query('BEGIN');
     const projectStatus = async () => {
-      // 与其它类型评估门同口径：把真实评估结果投影回兼容列 `asset_version.eval_status`，
+      // 与其它类型评估门同口径：通过 asset-production 共享投影路径回写兼容列 eval_status，
       // 供 RolePackage 组包等同 digest 门禁使用；评估行与投影同事务提交。
-      await client.query(
-        'UPDATE asset_version SET eval_status=$2 WHERE id=$1 AND content_digest=$3',
-        [input.version.id, input.status, input.version.content_digest],
-      );
+      await projectAssetEvaluationStatus(client, {
+        versionId: input.version.id,
+        status: input.status,
+        contentDigest: input.version.content_digest,
+      });
     };
     if (input.status === 'passed') {
       const existing = (await client.query(

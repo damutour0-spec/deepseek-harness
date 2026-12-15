@@ -24,8 +24,8 @@
 | 版本冻结 | 通过 | 发布前 `lifecycle_state=FROZEN`、`eval_status=unevaluated`。`asset_lifecycle_event.to_state=FROZEN` 1 行，digest 与版本 digest 相同。该版本的 `asset_artifact` 行数为 0 |
 | Digest | 通过 | `content_digest=sha256:92c37e538597391f1188ee136b3788eba18a5d659b871f02bb78bd7c441b00dc`，等于声明 canonical JSON 复算值。签发后 digest 不变 |
 | 依赖 | 通过（真实边，不是空集形式行） | 冻结后 `asset_version.deps=[]`（空集形式，单独不作为本行证明）。随后 `POST /api/v1/dependencies` 写入 hard 边：`context.acx.verify@1.0.0` → `tool.acx.context.verify.dep@1.0.0`。`asset_dependencies` 1 行、`relation_type=hard`。可消费投影在 BuildArtifact：`context.acx.verify@1.0.0` + 上述 digest |
-| 验证 | 通过（契约评估，不是真机） | `bind-asset` 发布后评估 `aer.ctx.1e5f71ac-8862-4ef5-a850-252a7ffea05c`，`gate_version=context.provider-contract/1`，`status=passed`。`verificationDigest=sha256:965727da97ff069bb1e9797b34882a01850997abc706e19223aef58483a112e9`。测试断言冻结后 `eval_status=unevaluated`，发布后 `evalStatusAtPublish=passed`（产品投影），发布时 `versionArtifactCount=0`。真实 RAGFlow / ContextForge **NOT RUN** |
-| BuildArtifact 或等价产物 | 通过（原生产品路径） | 发布后 `eval_status=passed` 由产品写入，测试不再手工补投影。`POST /api/v1/build-artifacts` 得到 `ba.1797302533804`。`dependency_manifest.contexts` 只有 assetId、assetVersionId、version、digest。标记串 `EXTERNAL-BODY-DO-NOT-COPY-acx-context-verify` 不在其中。`materialized=false` 的节点登记见第 3 节 |
+| 验证 | 通过（契约评估，不是真机） | `bind-asset` 发布后评估 `aer.ctx.acdad8f4-df4f-4c0e-8ebf-455b8d44b56e`，`gate_version=context.provider-contract/1`，`status=passed`。`verificationDigest=sha256:c9c2d1c1c099f7cc2f32620f04ba3b69166c71a783f0b2f3d7a5ebfb89719728`。测试断言冻结后 `eval_status=unevaluated`，发布后 `evalStatusAtPublish=passed`（产品投影，经 `asset-production.ts` 共享投影函数），发布时 `versionArtifactCount=0`；另有失败评估用例断言 `eval_status=failed` 且不迁移生命周期。真实 RAGFlow / ContextForge **NOT RUN** |
+| BuildArtifact 或等价产物 | 通过（原生产品路径） | 发布后 `eval_status=passed` 由产品写入，测试不再手工补投影。`POST /api/v1/build-artifacts` 得到 `ba.1797303463779`。`dependency_manifest.contexts` 只有 assetId、assetVersionId、version、digest。标记串 `EXTERNAL-BODY-DO-NOT-COPY-acx-context-verify` 不在其中。`materialized=false` 的节点登记见第 3 节 |
 | Release | 通过（原生产品路径） | 不再需要手工补投影。`rel.acx.context.verify` 经评估与 approve 后为 `APPROVED`，再签发 ReleaseManifest。CONTEXT 条目五项见下。`artifact_release_pointer` 中 `release.CONSUMABLE` 行数为 0。ADR-0019 仍是 proposed。签发时 `asset_version` 行数仍为 2（context + tool） |
 
 Release 五项：
@@ -36,11 +36,11 @@ Release 五项：
 | exactVersion | `1.0.0` |
 | identity | `context.acx.verify@1.0.0` |
 | contentIntegrity | `sha256:92c37e538597391f1188ee136b3788eba18a5d659b871f02bb78bd7c441b00dc` |
-| verificationResult | `sha256:965727da97ff069bb1e9797b34882a01850997abc706e19223aef58483a112e9` |
+| verificationResult | `sha256:c9c2d1c1c099f7cc2f32620f04ba3b69166c71a783f0b2f3d7a5ebfb89719728` |
 
 条目 `delivery=REFERENCE`，`indexBuildId=null`。清单验签 `digestBound=true`、`signatureValid=true`。
 
-item 132 起，Context 发布路径在写 passed `asset_evaluation_runs` 的同一事务把 `asset_version.eval_status` 投影为 `passed`（失败评估投影为 `failed`）；产品改动见 `governance/src/context/context-provider-version.ts`。第 7、8 行现为产品原生路径通过。此前 PR #106 在 PG16.15 上用测试库手工补列取得的第 7、8 行结果仅作历史记录；本文件按 item 132 修复后的隔离库复跑结果更新。
+item 132 起，Context 发布路径在写 passed `asset_evaluation_runs` 的同一事务把 `asset_version.eval_status` 投影为 `passed`（失败评估投影为 `failed`）。投影复用 `governance/src/asset-production.ts` 的共享函数 `projectAssetEvaluationStatus`（`runAssetEvaluation` 与 Context 评估门共用），`context-provider-version.ts` 不再内联 `UPDATE asset_version`，满足 GAPA-R2-00.APP-WRITE 的源码扫描守卫。第 7、8 行现为产品原生路径通过。此前 PR #106 在 PG16.15 上用测试库手工补列取得的第 7、8 行结果仅作历史记录；本文件按 item 132 修复后的隔离库复跑结果更新。
 
 ## 2. 负向
 
@@ -54,7 +54,7 @@ item 132 起，Context 发布路径在写 passed `asset_evaluation_runs` 的同�
 | contentIntegrity | 409 `CONTEXT_REFERENCE_CONTENT_INTEGRITY_INVALID` | null | 0 |
 | verification | 409 `CONTEXT_REFERENCE_VERIFICATION_MISSING` | null | 0 |
 
-五项都拒绝签发。identity 以外的四项用各自的 409 码，抛出对象上也不带 `missingFields`。恢复后同一 release 可以签发，CONTEXT 条目的 `evaluationRunId` 回到 `aer.ctx.1e5f71ac-8862-4ef5-a850-252a7ffea05c`。
+五项都拒绝签发。identity 以外的四项用各自的 409 码，抛出对象上也不带 `missingFields`。恢复后同一 release 可以签发，CONTEXT 条目的 `evaluationRunId` 回到 `aer.ctx.acdad8f4-df4f-4c0e-8ebf-455b8d44b56e`。
 
 ## 3. materialized=false
 
@@ -78,12 +78,13 @@ item 132 起，Context 发布路径在写 passed `asset_evaluation_runs` 的同�
 ACX_CONTEXT_VERIFY_PG=embedded node --import tsx --test --test-reporter=spec test/acx-a-type-context-verify.test.mjs
 ```
 
-本轮结果：3 / 3 通过。断言锁住冻结后 `eval_status=unevaluated`、发布后 `evalStatusAtPublish=passed`（产品投影，无手工补列），以及发布时 `versionArtifactCount=0`。同轮 `node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` exit 0。stdout 在 `runs/acx-a-type-context-verify.out.txt`。
+本轮结果：4 / 4 通过。断言锁住冻结后 `eval_status=unevaluated`、发布后 `evalStatusAtPublish=passed`（产品投影，无手工补列），以及发布时 `versionArtifactCount=0`；失败评估用例断言 `eval_status=failed` 且生命周期停在 `FROZEN`。同轮 `node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` exit 0。stdout 在 `runs/acx-a-type-context-verify.out.txt`。
 
 相关回归（同一本地环境，PG18.4 embedded SQL_ASCII）：
 
 | 命令 | 结果 |
 |---|---|
+| `GAPA_R2_APP_WRITE_PG=embedded test/gapa-r2-00-app-write.test.mjs` | 7 / 7（含源码扫描守卫：`context` / `knowledge` / `tool` / `freezeAssetVersion` 不再出现 `UPDATE asset_version`；以及三条冻结路径受保护列与回滚） |
 | `test/acx-a-type-context-reference-closure.test.mjs` | 6 / 6（移除手工补 `eval_status`，断言发布后 `eval_status=passed`） |
 | `test/p1-10-manifest-wiring.test.mjs` | 13 / 13（移除 Context 手工补投影，含 RolePackage → BuildArtifact → ReleaseManifest → SessionManifest） |
 | `test/p1-context-provider.test.mjs` | 12 / 12 |
@@ -93,7 +94,7 @@ ACX_CONTEXT_VERIFY_PG=embedded node --import tsx --test --test-reporter=spec tes
 
 ### 已收敛
 
-- item 132：Context 发布写入 passed 评估时，同一事务把 `asset_version.eval_status` 投影为 `passed`（失败评估为 `failed`）。RolePackage 组包门禁不再需要测试夹具手工补列；Context 八行、Reference Closure、P1-10 全链均走产品原生路径。
+- item 132：Context 发布写入 passed 评估时，同一事务把 `asset_version.eval_status` 投影为 `passed`（失败评估为 `failed`）。投影抽到 `governance/src/asset-production.ts` 的共享函数 `projectAssetEvaluationStatus`，`runAssetEvaluation` 与 Context 评估门共用，`context-provider-version.ts` 不内联 `UPDATE asset_version`（GAPA-R2-00.APP-WRITE 扫描守卫已通过）。RolePackage 组包门禁不再需要测试夹具手工补列；Context 八行、Reference Closure、P1-10 全链均走产品原生路径。
 - 其它类型的既有评估路径（`runAssetEvaluation`、`evaluateKnowledgeVersion`、`evaluateOntologyVersion`）原本就会回写 `eval_status`；本次检查后只补 Context 发布路径，未改其它类型。
 
 ### 仍未覆盖 / 边界
