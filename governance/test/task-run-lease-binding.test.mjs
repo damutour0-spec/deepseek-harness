@@ -19,6 +19,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
+import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 
 const DB_USER = 'mfg';
 const DB_PASS = 'mfg';
@@ -119,6 +120,7 @@ async function seed(client) {
   await insertSessionAndLease(client, { sessionId: SES_OTHER, tenantId: TENANT, status: 'READY', leaseId: LEASE_OTHER, generation: 1 });
   await insertSessionAndLease(client, { sessionId: SES_B, tenantId: TENANT_B, status: 'READY', leaseId: LEASE_B, generation: 5 });
   await insertSessionAndLease(client, { sessionId: SES_TERM, tenantId: TENANT, status: 'TERMINATED', leaseId: LEASE_TERM, generation: 2 });
+  await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });
 }
 
 function makeApp(pool) {
@@ -149,7 +151,7 @@ function nextRunId(label) {
 }
 
 function createBody(overrides = {}) {
-  return { assignmentId: 'asg.a', input: { prompt: 'C2-1 lease binding' }, ...overrides };
+  return { assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID, input: { prompt: 'C2-1 lease binding' }, ...overrides };
 }
 
 function errorCodeOf(response) {
