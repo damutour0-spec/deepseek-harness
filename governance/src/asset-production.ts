@@ -10,7 +10,7 @@ import {
   loadDshKnowledgeBindings,
   loadDshToolBindings,
 } from './compiler.js';
-import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle, stageVerifiedSkillBundle, type VerifiedSkillBundle } from './skill-studio.js';
+import { freezeSkillBundle, skillContentPayloadFromSchema, buildSkillBundle, stageVerifiedSkillBundle, SKILL_REGRESSION_FIXTURE_KIND, type VerifiedSkillBundle } from './skill-studio.js';
 import { keyIdForPublicKey, loadReleaseSigningConfig } from './release-signing.js';
 import { nowId } from './studio-helpers.js';
 import { ASSET_ACTIONS, assetError } from './assets/identity.js';
@@ -56,6 +56,15 @@ export function exactVersionId(value: unknown): value is string {
   if (/^av_/.test(id) && !id.includes('@')) return true;
   if (!id.includes('@')) return false;
   return !/^(latest|stable)$/i.test(id.split('@').at(-1) ?? '');
+}
+
+function integerOrNull(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  if (typeof value === 'string' && /^-?\d+$/.test(value)) {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 /** `asset_definition.status` 小写存储 → API canonical。draft 等其他存储值不升成 ACTIVE。 */
@@ -168,7 +177,7 @@ function resolveProtectedColumns(asset: { kind?: unknown; canonical_kind?: unkno
   return { ...(detected ?? {}), ...(explicit ?? {}) };
 }
 
-export async function freezeAssetVersion(db: Db, input: { assetId: string; version: string; content: VersionContent; createdBy: string | null; draftId?: string; variantId?: string; variantRevision?: number; protectedColumns?: FreezeProtectedColumns; verifiedSkillBundle?: VerifiedSkillBundle }) {
+export async function freezeAssetVersion(db: Db, input: { assetId: string; version: string; content: VersionContent; createdBy: string | null; draftId?: string; draftRevision?: number; variantId?: string; variantRevision?: number; protectedColumns?: FreezeProtectedColumns; verifiedSkillBundle?: VerifiedSkillBundle }) {
   const definition = await db.query('SELECT * FROM asset_definition WHERE id=$1', [input.assetId]);
   const asset = definition.rows[0];
   if (!asset) throw { status: 404, code: 'ASSET_NOT_FOUND', message: 'asset not found' };
@@ -209,13 +218,14 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
     inserted = await db.query(
       `INSERT INTO asset_version
          (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, source, draft_id, source_variant_id, source_variant_revision,
-          compiled_digest, source_digest, asset_type_code, type_schema_version, lifecycle_state, lifecycle_state_at)
+          compiled_digest, source_digest, asset_type_code, type_schema_version, lifecycle_state, lifecycle_state_at, draft_revision)
        VALUES ($1,$2,$3,$4,$5,$6,$7,'unevaluated',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
-               CASE WHEN $17::text IS NULL THEN NULL ELSE now() END)
+               CASE WHEN $17::text IS NULL THEN NULL ELSE now() END, $18)
        RETURNING *`,
       [
         versionId, input.assetId, version, contentDigest, input.content.schema ?? null, JSON.stringify(dependencies), input.content.acl ?? {}, input.createdBy, input.content.source ?? {}, input.draftId ?? null, input.variantId ?? null, input.variantRevision ?? null,
         protectedColumns.compiledDigest ?? null, protectedColumns.sourceDigest ?? null, protectedColumns.assetTypeCode ?? null, protectedColumns.typeSchemaVersion ?? null, protectedColumns.lifecycleState ?? null,
+        integerOrNull(input.draftRevision),
       ],
     );
   } catch (error: any) {
@@ -290,8 +300,20 @@ export async function runAssetEvaluation(pool: Pool, req: any, reply: any) {
     const studioValidation = version.source?.studioValidationRequired
       ? (await client.query(`SELECT id FROM studio_validation_runs WHERE draft_id=$1 AND content_digest=$2 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [version.draft_id, version.content_digest])).rows[0]
       : { id: 'not-required' };
+    // studio_test_runs 没有 content_digest 列，夹具输入/输出里也没有冻结摘要。
+    // 因此不能把某次 passed 按内容摘要绑到这个版本。source_variant_revision 是 Variant 修订，不是草稿修订。
+    // 这里只接受：冻结时写入的 asset_version.draft_revision、test_kind=skill-regression-fixture、status=passed。
+    // 已披露限制：同一 draft_revision 上如果有人绕过修订号改草稿正文，旧的 passed 仍可能被当成当前夹具证据。
+    const frozenDraftRevision = integerOrNull(version.draft_revision);
     const studioFixture = version.kind === 'skill' && version.source?.studioValidationRequired
-      ? (await client.query(`SELECT id FROM studio_test_runs WHERE draft_id=$1 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [version.draft_id])).rows[0]
+      ? (frozenDraftRevision === null
+        ? undefined
+        : (await client.query(
+          `SELECT id FROM studio_test_runs
+           WHERE draft_id=$1 AND test_kind=$2 AND draft_revision=$3 AND status='passed'
+           ORDER BY created_at DESC LIMIT 1`,
+          [version.draft_id, SKILL_REGRESSION_FIXTURE_KIND, frozenDraftRevision],
+        )).rows[0])
       : { id: 'not-required' };
     const checks = [
       { key: 'contentDigest', passed: expected === version.content_digest, evidence: expected },
@@ -1236,7 +1258,7 @@ export function registerAssetProduction(app: FastifyInstance, pool: Pool) {
       if (!draft) throw { status: 404, code: 'DRAFT_NOT_FOUND', message: 'draft not found' };
       if (req.body?.revision !== draft.revision) throw { status: 409, code: 'DRAFT_REVISION_CONFLICT', message: 'freeze requires the latest draft revision' };
       await assertRelatedVersionsInTenant(client, asset.tenant_id, relatedVersionIdsFrom(draft.content?.deps));
-      const version = await freezeAssetVersion(client, { assetId: req.params.id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id, verifiedSkillBundle });
+      const version = await freezeAssetVersion(client, { assetId: req.params.id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id, draftRevision: draft.revision, verifiedSkillBundle });
       // GAPA-R3-01.TXN：冻结投影 + 生命周期事件 + 业务审计 + Outbox 与版本行同一事务提交。
       await recordFrozenAssetVersionFacts(client, req, version.id);
       await client.query('COMMIT');

@@ -51,6 +51,13 @@ try {
   await check('Skill 固定回归、冻结与发布证据', async () => {
     const test = await post(`/studio/drafts/${state.skillDraft.id}/tests`, { datasetVersion: 'skill-fixtures-v1', input: { fixtureOutput: { findings: [] }, forbiddenStrings: ['确定根因'] } });
     if (test.status !== 'passed' || test.output.modelInvoked !== false) throw new Error('Skill fixture failed');
+    const fixture = await post(`/skill-studio/drafts/${state.skillDraft.id}/regression-fixtures`, {
+      name: 'studio-root-cause',
+      expectedOutput: { findings: [] },
+      forbiddenStrings: ['确定根因'],
+    });
+    const regression = await post(`/skill-studio/drafts/${state.skillDraft.id}/run-regression`, { fixtureId: fixture.id });
+    if (regression.testRun?.status !== 'passed' || regression.testRun?.test_kind !== 'skill-regression-fixture' || regression.output?.modelInvoked !== false) throw new Error('Skill regression fixture failed');
     const version = await post(`/studio/drafts/${state.skillDraft.id}/freeze`, { revision: state.skillDraft.revision, version: '1.0.0' });
     const evaluation = await post('/asset-evaluation-runs', { assetVersionId: version.id, datasetVersion: 'studio-technical-v1' });
     if (evaluation.status !== 'passed' || !evaluation.checks.some((item) => item.key === 'studioFixedRegression' && item.passed)) throw new Error('Skill evaluation evidence missing');

@@ -214,6 +214,13 @@ export const migrations = [
   // UPDATE、DELETE、TRUNCATE，保留 SELECT/INSERT 与 outbox_events 的 relay UPDATE。
   // 角色仍由 ensureEaagpAppRole 在应用权限迁移前确保；不写进 SQL 文件。
   'migration-v75-audit-append-only-revoke.sql',
+  // item 127：冻结版本记下草稿修订号，供 SKILL 回归夹具按 draft_revision 绑定。
+  // 编号是 v76，紧跟 item 110 的 migration-v75-audit-append-only-revoke.sql，中间不空号。
+  // 本文件不依赖 v75：asset_version 自 v31 起就存在，语句是 ADD COLUMN IF NOT EXISTS。
+  // 「先应用审计 v75、再应用本文件」和「迁移子集里没有 v75、只应用本文件」都可以。
+  // expand-only。不写入 content_digest，不把 source_variant_revision 当作草稿修订。
+  // 该列只在 INSERT 时写入，不加入 v72 的投影 UPDATE 授权。
+  'migration-v76-asset-version-draft-revision.sql',
 ];
 
 // v72 的 GRANT/REVOKE 对象；v75 的权限收口也依赖同一个 eaagp_app 角色。
