@@ -43,7 +43,7 @@ Node `v24.19.0`（`C:\Program Files\nodejs`）。工作目录 `console/`。
 
 ## item 155 — Manifest 原文脱敏 lease.nonce
 
-日期：2026-12-15。基线 `feat/eaagp001-ontology-skill` @ `1143392562c7f5260061d5fcb5735713caf269f9`（PR #118）。分支 `damutour0-spec/p11-ui-b-manifest-nonce`。
+日期：2026-12-15。基线 `feat/eaagp001-ontology-skill` @ `1143392562c7f5260061d5fcb5735713caf269f9`（PR #118）。分支 `damutour0-spec/p11-ui-b-manifest-nonce`。PR：https://github.com/damutour0-spec/deepseek-harness/pull/122（未合并）。
 
 P11-139 联调预检：`SessionObservabilityPage` 展开 Manifest 原文时直接序列化 `manifest.manifest`，DTO 若带 `lease.nonce` 会回显装载密钥。UI-A 已在渲染前用 `redactManifestNonce` 替换。本条只补会话可观测性页，不改后端、契约或其它页面。
 
