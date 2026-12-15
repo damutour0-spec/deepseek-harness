@@ -4,8 +4,8 @@
 |---|---|
 | 任务卡 | `ACX-A-TYPE-CONTEXT.VERIFY`（`.tasks/in-progress/AC-M2-PLAN/m2-task-plan-20261212.md` §4.5）+ item 132（CONTEXT 发布后 `eval_status` 投影回写） |
 | 依赖 | `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE` 已合（PR #97） |
-| 状态 | 实验室八行实跑完成；item 132 修复发布路径把 passed 评估投影回 `asset_version.eval_status`，第 7、8 行现为产品原生通过。未写 `release.CONSUMABLE`。PR #106 历史不合并；item 132 新分支 PR 先开不合并 |
-| PR | item 132：见同分支 GitHub PR（先不合并）；PR #106（历史）：https://github.com/damutour0-spec/deepseek-harness/pull/106 |
+| 状态 | 实验室八行实跑完成；item 132 修复发布路径把 passed 评估投影回 `asset_version.eval_status`，第 7、8 行现为产品原生通过。未写 `release.CONSUMABLE`。PR #106 历史已合并；item 132 新分支 PR #109 先开不合并 |
+| PR | item 132：https://github.com/damutour0-spec/deepseek-harness/pull/109（先开不合并）；PR #106（历史，已合并）：https://github.com/damutour0-spec/deepseek-harness/pull/106 |
 | 日期 | 2026-12-15（item 132 修复后复跑） |
 | 分支 | `fix/context-eval-status-projection`（基于 `0d6ed75`） |
 | 基线 | `0d6ed75` |
