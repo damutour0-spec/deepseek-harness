@@ -87,3 +87,44 @@ TaskRun 固定事实 + Lease：
 - 跨平台 QA / Linux PG16 实跑（本机仅 Windows embedded PG18.4；`ACX_RUN_TD_02_PG_URL` 已预留）
 - P0-06 的 Assignment Grant 快照列合入后 rebase（按 B 线复核 `docs/ops/acx-run-td-02-b-review-20261215.md`，P0-06 迁移号需改为 v81/v82，契约正文同步由对应任务处理）：`authorization_snapshot.grantSnapshot` 自动冻结/校验；旧无 `grant_id` 行由 P0-06 新路径拒绝
 - M3 Governed Consumption Gate 仍为 **BLOCKED**，不称 M3/准入通过
+
+## 7. PR #126 CI 红修复（真实测试失败，2026-12-15 追加）
+
+### 根因
+
+TaskRun 创建新增 `TASK_DEFINITION_NOT_ASSEMBLED` 门禁后，除已适配的 11 个 TaskRun/Lease 单元测试外，CI 的 `test:runtime` 与 `test:ui` 仍有两个 TaskRun 创建入口没有携带已装配 Task Definition：
+
+- `governance/scripts/chain-smoke.mjs`（`test:runtime` 第 3 个脚本）：Provider 权限拒绝、稳定上下文超预算、缺上下文公钥、创建/派发/context-delivery/start 等全部在 `POST /task-runs` 前被 TD 门禁短路为 409 `TASK_DEFINITION_NOT_ASSEMBLED`，后续 ContextSnapshot/dispatch 等出现连锁 404/undefined。
+- `governance/scripts/ui-fixture.mjs`（`test:ui` 夹具）：TaskRun 夹具创建未带 `taskDefinitionVersionId`。
+- `fleet-smoke.mjs` 的“无 Assignment 创建 TaskRun 被拒绝”在 Assignment 解析阶段即返回 409 `ASSIGNMENT_REQUIRED`，早于 TD 门禁，无需改动，保持原断言。
+
+### 修复（不放宽/不删除任何原有断言）
+
+- 新增 `governance/scripts/task-definition-fixture.mjs`：纯 JS 隔离回归夹具（与 `session-lease-fixture.mjs` 同口径），按 `DATABASE_URL` 直写一条 `ASSEMBLED` Task Definition Version，快照/摘要算法与 `governance/src/task-definition.ts` 一致；仅用于隔离测试库，**不是生产铸版路径**，不做 P0-02 权威回读。
+- `governance/scripts/chain-smoke.mjs`：在 Assignment 就绪后调用夹具生成 `taskDefinitionVersionId`，`taskRunBody` 携带该字段；原负向检查仍由原逻辑触发且期望码不变：
+  - 未收敛 Assignment → `ASSIGNMENT_NOT_READY`（早于 TD 门禁）
+  - 客户端替换 Release → `TASK_RELEASE_MISMATCH`（早于 TD 门禁）
+  - Provider 权限拒绝 → `403 CONTEXT_PROVIDER_ACCESS_DENIED`（TD 门禁通过后才进入上下文组合）
+  - 稳定上下文超预算 → `409 TASK_CONTEXT_OVER_BUDGET`
+  - 缺上下文公钥 → `409 CONTEXT_DELIVERY_KEY_REQUIRED`
+  - 创建、ContextSnapshot 证据、dispatch、context-delivery、start/complete 断言全部保持原样
+  - 仅新增 1 条夹具准备检查 `准备已装配 Task Definition Version 夹具（隔离库直写，非生产铸版）`
+- `governance/scripts/ui-fixture.mjs`：Assignment 心跳 ready 后生成 `taskDefinitionVersionId` 并在 `POST /task-runs` 携带；写入 fixture report 的 `taskDefinitionVersionId`；`test-ui-runtime` 已提供 `DATABASE_URL`，无需额外环境变量。
+- 本轮未修改 `governance/test/*.test.mjs` 的任何断言（19 个引用 task-runs 的测试文件沿用上一轮适配，原断言保持不变）。
+
+### 本轮验证（最终代码）
+
+| 命令/套件 | 结果 |
+|---|---|
+| `npm run test:runtime`（embedded PG + 治理服务 + 5 个 smoke） | **通过**：`context-studio-smoke` 通过后，`chain-smoke` **39 通过 0 失败**（含 Provider deny / 超预算 / 缺公钥原断言），`fleet-smoke` **19 通过 0 失败**，其余 smoke 全部通过；输出 `Runtime regression suites passed` |
+| `npm run test:ui`（embedded PG + 治理服务 + UI fixture + Chrome 浏览器套件） | **通过**：`UI fixture ready: taskRun=run...`，浏览器套件 `Hermetic UI regression suites passed`（含 context snapshot UI 10 项 checks 全 true） |
+| 19 个引用 task-runs 的 governance 测试 + `automation-dispatch.test.mjs`（`--test-concurrency=1`） | **194/194 pass, 0 fail**：`acx-run-td-02`、`lease-*`、`run-*`、`task-run-*`、`fleet-auth`、`flt-tool-cancel`、`task-pause-409`、`automation-dispatch` |
+| `npm run build`（tsc） | **通过**（0 类型错误） |
+| `node --check scripts/task-definition-fixture.mjs scripts/chain-smoke.mjs scripts/ui-fixture.mjs` | **通过** |
+| `git diff --check` | **通过**（exit 0） |
+| 完整 `node --test test/*.test.mjs`（本机 Windows） | **环境受限，非本卡回归**：本机无可用 Docker daemon，`acx-a-type-{context,knowledge}-verify/ontology-release-closure` 等既有测试在 win32 硬选 `docker run postgres:16`；且高并发下多个 embedded PG before-hook 在 Windows 上超过 180s 超时（超时后同文件后续用例连锁失败）。单跑 `acx-a-type-context-verify` 明确报 `docker run ... postgres:16` 失败（无 daemon）。这些测试不涉及 Task Definition 路径；CI Ubuntu 走 embedded 分支。 |
+| 外部 PG16（`ACX_RUN_TD_02_PG_URL`） | **NOT RUN**（本机无 PG16/可用 Docker daemon） |
+
+### 修复后提交
+
+- 新 SHA 与 PR #126 更新见协调消息（不合并、不碰生产）；v79（P0-03）合入后本分支仍需按编号顺序 rebase v80。
