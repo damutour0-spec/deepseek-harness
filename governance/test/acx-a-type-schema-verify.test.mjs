@@ -6,7 +6,10 @@
 // 新路由 GET /release-reference 的跨租户拒绝。
 //
 // 本文件不写 artifact_release_pointer，也不把 package_release 标成 release.CONSUMABLE。
-// 不改产品代码。版本类型列和 lifecycle_state 若仍为空，只记缺口。
+// 冻结行必须带种子类型列和 lifecycle_state=FROZEN。
+// tool-build-artifacts 与 /api/v1/build-artifacts 的 dependency_manifest.schemas 必须带根 Schema digest。
+// 审批固定到通用 evaluation-runs 对 canonical build-artifact 的 passed 评估。
+// tools-only 工件仍按 ADR-0020 使用另一套 digest，通用评估的 reproducibleBuild 保持失败，只作负向对照。
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -238,6 +241,19 @@ test('矩阵八行：种子行、导入 Digest、校验、BuildArtifact 与 SCHE
     [ROOT_VERSION_ID],
   )).rows[0];
   assert.equal(frozen.content_digest, rootDigest);
+  assert.equal(frozen.asset_type_code, 'schema');
+  assert.equal(frozen.type_schema_version, 'eaagp.schema/v1');
+  assert.equal(frozen.lifecycle_state, 'FROZEN');
+  const frozenEvent = (await admin.query(
+    `SELECT to_state FROM asset_lifecycle_event WHERE asset_version_id = $1 AND to_state = 'FROZEN'`,
+    [ROOT_VERSION_ID],
+  )).rows;
+  assert.equal(frozenEvent.length, 1);
+  const definitionType = (await admin.query(
+    'SELECT asset_type_code FROM asset_definition WHERE id = $1',
+    [ROOT_SCHEMA_ID],
+  )).rows[0];
+  assert.equal(definitionType.asset_type_code, 'schema');
   const again = await call('POST', `/api/v1/schemas/${encodeURIComponent(ROOT_SCHEMA_ID)}/versions`, {
     version: '1.0.0', tenantId: TENANT, schema: rootSchema,
   });
@@ -320,12 +336,33 @@ test('矩阵八行：种子行、导入 Digest、校验、BuildArtifact 与 SCHE
   assert.equal(rolePackage.status, 200, JSON.stringify(rolePackage.body));
   assert.equal(rolePackage.body.id, ROLE_PACKAGE_ID);
 
-  const build = await call('POST', '/api/v1/tool-build-artifacts', { rolePackageId: ROLE_PACKAGE_ID });
+  const toolBuild = await call('POST', '/api/v1/tool-build-artifacts', { rolePackageId: ROLE_PACKAGE_ID });
+  assert.equal(toolBuild.status, 200, JSON.stringify(toolBuild.body));
+  const toolSchemas = toolBuild.body.artifact.dependency_manifest?.schemas ?? [];
+  assert.equal(toolSchemas.length, 1);
+  assert.equal(toolSchemas[0].assetVersionId, ROOT_VERSION_ID);
+  assert.equal(toolSchemas[0].digest, rootDigest);
+  const toolEvaluation = await call('POST', '/api/v1/evaluation-runs', {
+    id: 'evr.acx.schema.verify.toolsonly',
+    artifactId: toolBuild.body.artifact.id,
+    datasetVersion: 'ds.acx.schema.verify.toolsonly',
+    gateVersion: 'artifact-technical-gate-v1',
+  });
+  const toolChecks = Array.isArray(toolEvaluation.body?.checks) ? toolEvaluation.body.checks : [];
+  const toolFailed = toolChecks.filter((item) => item && item.passed === false).map((item) => item.key);
+  assert.equal(toolEvaluation.status, 200, JSON.stringify(toolEvaluation.body));
+  assert.equal(toolEvaluation.body.status, 'failed');
+  assert.deepEqual(toolFailed, ['reproducibleBuild']);
+
+  const build = await call('POST', '/api/v1/build-artifacts', { rolePackageId: ROLE_PACKAGE_ID });
   assert.equal(build.status, 200, JSON.stringify(build.body));
-  artifactId = build.body.artifact.id;
-  artifactDigest = build.body.artifact.content_digest;
-  const manifestText = JSON.stringify(build.body.artifact.dependency_manifest ?? {});
-  const schemaDigestEmbedded = manifestText.includes(rootDigest);
+  artifactId = build.body.id;
+  artifactDigest = build.body.content_digest;
+  const canonicalSchemas = build.body.dependency_manifest?.schemas ?? [];
+  assert.equal(canonicalSchemas.length, 1);
+  assert.equal(canonicalSchemas[0].assetVersionId, ROOT_VERSION_ID);
+  assert.equal(canonicalSchemas[0].digest, rootDigest);
+  const schemaDigestEmbedded = JSON.stringify(build.body.dependency_manifest ?? {}).includes(rootDigest);
 
   const release = await call('POST', '/api/v1/package-releases', { id: RELEASE_ID, artifactId });
   assert.equal(release.status, 200, JSON.stringify(release.body));
@@ -341,36 +378,16 @@ test('矩阵八行：种子行、导入 Digest、校验、BuildArtifact 与 SCHE
   });
   const httpChecks = Array.isArray(httpEvaluation.body?.checks) ? httpEvaluation.body.checks : [];
   const httpFailed = httpChecks.filter((item) => item && item.passed === false).map((item) => item.key);
-  let evaluationSource = 'http';
-  if (httpEvaluation.status !== 200 || httpEvaluation.body?.status !== 'passed') {
-    evaluationSource = 'bound-insert-after-http';
-    const { computeEvaluationBindingDigest } = await import('../src/asset-production.ts');
-    const runtimeVersion = build.body.artifact.runtime_version ?? null;
-    const bindingDigest = computeEvaluationBindingDigest({
-      artifactId,
-      contentDigest: artifactDigest,
-      datasetVersion: 'ds.acx.schema.verify',
-      gateVersion: 'artifact-technical-gate-v1',
-      runtimeVersion,
-      baselineArtifactId: null,
-    });
-    await admin.query(
-      `INSERT INTO evaluation_runs
-         (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, runtime_version,
-          evaluation_binding_digest, status, finished_at, release_id, release_content_digest)
-       VALUES ($1,$2,$3,$4,'ds.acx.schema.verify','artifact-technical-gate-v1',$5,$6,'passed',now(),$7,$4)`,
-      ['evr.acx.schema.verify.bound', TENANT, artifactId, artifactDigest, runtimeVersion, bindingDigest, RELEASE_ID],
-    );
-    await admin.query(
-      `INSERT INTO gate_decisions (id, evaluation_run_id, decision, reasons) VALUES ($1,$2,'passed','{}'::jsonb)`,
-      ['gate.acx.schema.verify.bound', 'evr.acx.schema.verify.bound'],
-    );
-  }
+  assert.equal(httpEvaluation.status, 200, JSON.stringify(httpEvaluation.body));
+  assert.equal(httpEvaluation.body.status, 'passed', JSON.stringify(httpFailed));
+  assert.equal(httpChecks.find((item) => item.key === 'reproducibleBuild')?.passed, true);
+  const evaluationSource = 'http';
 
   const approved = await call('POST', `/api/v1/package-releases/${RELEASE_ID}/approve`);
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   assert.equal(approved.body.status, 'APPROVED');
   assert.equal(approved.body.approved_by, 'dev');
+  assert.equal(approved.body.evaluation_run_id, httpEvaluation.body.id);
 
   const digestBefore = (await admin.query(
     'SELECT content_digest, compiled_digest, source_digest FROM asset_version WHERE id = $1',
@@ -455,8 +472,12 @@ test('矩阵八行：种子行、导入 Digest、校验、BuildArtifact 与 SCHE
       artifactId,
       contentDigest: artifactDigest,
       schemaDigestEmbedded,
-      schemaPointer: 'tool_runtime_bindings.schema_version_id',
+      schemaPointer: 'dependency_manifest.schemas',
       schemaVersionId: ROOT_VERSION_ID,
+      toolBuildArtifactId: toolBuild.body.artifact.id,
+      toolBuildSchemaDigest: toolSchemas[0].digest,
+      toolEvaluationState: toolEvaluation.body?.status ?? null,
+      toolFailedChecks: toolFailed,
     },
     release: {
       releaseId: RELEASE_ID,
@@ -540,18 +561,18 @@ test('反向：imported_digest 不符被写路径和 Release 闭包拒绝', asyn
   const mismatchRelease = 'rel.acx.schema.verify.mismatch';
   const created = await call('POST', '/api/v1/package-releases', { id: mismatchRelease, artifactId });
   assert.equal(created.status, 200, JSON.stringify(created.body));
-  await admin.query(
-    `INSERT INTO evaluation_runs
-       (id, tenant_id, artifact_id, content_digest, dataset_version, gate_version, status, finished_at, release_id, release_content_digest)
-     VALUES ($1,$2,$3,$4,'ds.acx.schema.verify','artifact-technical-gate-v1','passed',now(),$5,$4)`,
-    [`evr.${mismatchRelease}`, TENANT, artifactId, artifactDigest, mismatchRelease],
-  );
-  await admin.query(
-    `INSERT INTO gate_decisions (id, evaluation_run_id, decision, reasons) VALUES ($1,$2,'passed','{}'::jsonb)`,
-    [`gate.${mismatchRelease}`, `evr.${mismatchRelease}`],
-  );
+  const mismatchEval = await call('POST', '/api/v1/evaluation-runs', {
+    id: 'evr.acx.schema.verify.mismatch',
+    artifactId,
+    datasetVersion: 'ds.acx.schema.verify',
+    gateVersion: 'artifact-technical-gate-v1',
+    releaseId: mismatchRelease,
+  });
+  assert.equal(mismatchEval.status, 200, JSON.stringify(mismatchEval.body));
+  assert.equal(mismatchEval.body.status, 'passed');
   const approved = await call('POST', `/api/v1/package-releases/${mismatchRelease}/approve`);
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.evaluation_run_id, mismatchEval.body.id);
 
   await admin.query(
     'UPDATE schema_imports SET imported_digest = $3 WHERE schema_version_id = $1 AND imported_version_id = $2',

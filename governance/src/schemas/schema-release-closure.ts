@@ -622,6 +622,88 @@ export async function buildSchemaReleaseEntry(
   return releaseEntryFromClosure(closure, { required: input.required });
 }
 
+export interface SchemaDependencyDigest {
+  assetId: string;
+  assetVersionId: string;
+  version: string;
+  digest: string;
+}
+
+/**
+ * RolePackage 引用到的精确 Schema 版本。
+ * 来源与 Release 闭包相同：`usage_type='schemas'`，以及 Tool 绑定上的 `schema_version_id`。
+ */
+async function listReferencedSchemaVersionIds(db: Db, rolePackageId: string): Promise<string[]> {
+  const id = nonEmpty(rolePackageId) ? rolePackageId.trim() : '';
+  if (!id) return [];
+  return (await db.query(
+    `SELECT DISTINCT CASE WHEN lower(btrim(COALESCE(rpa.usage_type,''))) = 'schemas'
+                           THEN rpa.asset_version_id ELSE trb.schema_version_id END AS schema_version_id
+       FROM role_package_assets rpa
+       LEFT JOIN tool_runtime_bindings trb
+         ON lower(btrim(COALESCE(rpa.usage_type,''))) = 'tools'
+        AND trb.tool_version_id = rpa.asset_version_id
+      WHERE rpa.role_package_id=$1
+        AND (lower(btrim(COALESCE(rpa.usage_type,''))) = 'schemas'
+             OR (lower(btrim(COALESCE(rpa.usage_type,''))) = 'tools' AND trb.schema_version_id IS NOT NULL))
+      ORDER BY schema_version_id`,
+    [id],
+  )).rows
+    .map((row: any) => (nonEmpty(row.schema_version_id) ? row.schema_version_id.trim() : ''))
+    .filter(Boolean);
+}
+
+/**
+ * 构建时写入 `dependency_manifest.schemas` 的 Schema 版本 digest。
+ * 没有引用时返回空数组，调用方不要加键，以免既有 manifest / content_digest 漂移。
+ * 同一 Schema 资产出现两个版本时拒绝构建。digest 是该版本的 `content_digest`。
+ * 本函数不改 content_digest 公式。
+ */
+export async function loadReferencedSchemaDigests(db: Db, rolePackageId: string): Promise<SchemaDependencyDigest[]> {
+  const versionIds = await listReferencedSchemaVersionIds(db, rolePackageId);
+  const entries: SchemaDependencyDigest[] = [];
+  const versionByAsset = new Map<string, string>();
+  for (const versionId of versionIds) {
+    const row = (await db.query(
+      `SELECT av.id, av.asset_id, av.version, av.content_digest, lower(btrim(ad.kind)) AS kind
+         FROM asset_version av
+         JOIN asset_definition ad ON ad.id = av.asset_id
+        WHERE av.id=$1`,
+      [versionId],
+    )).rows[0];
+    if (!row) {
+      throw assetError(409, SCHEMA_RELEASE_ERROR_CODES.VERSION_NOT_FOUND,
+        `referenced schema version ${versionId} was not found`, { schemaVersionId: versionId });
+    }
+    if (row.kind !== 'schema') {
+      throw assetError(422, SCHEMA_RELEASE_ERROR_CODES.TARGET_INVALID,
+        `referenced version ${versionId} is not a schema asset`, { schemaVersionId: versionId, kind: row.kind ?? null });
+    }
+    if (!isDigest(row.content_digest)) {
+      throw assetError(409, SCHEMA_RELEASE_ERROR_CODES.CONTENT_INTEGRITY_INVALID,
+        `referenced schema version ${versionId} has no content digest`, { schemaVersionId: versionId });
+    }
+    const assetId = String(row.asset_id);
+    const existing = versionByAsset.get(assetId);
+    if (existing && existing !== String(row.id)) {
+      throw assetError(409, SCHEMA_RELEASE_ERROR_CODES.VERSION_CONFLICT,
+        `schema asset ${assetId} is referenced by multiple versions in the same build`, {
+          assetId, versions: [existing, String(row.id)],
+        });
+    }
+    versionByAsset.set(assetId, String(row.id));
+    if (entries.some((entry) => entry.assetVersionId === String(row.id))) continue;
+    entries.push({
+      assetId,
+      assetVersionId: String(row.id),
+      version: String(row.version),
+      digest: String(row.content_digest),
+    });
+  }
+  entries.sort((left, right) => left.assetVersionId.localeCompare(right.assetVersionId));
+  return entries;
+}
+
 /**
  * 采集 RolePackage 的 Schema Release 条目。
  * 引用来源（只读，不写库）：
@@ -636,21 +718,7 @@ export async function collectSchemaReleaseManifestEntries(
 ): Promise<SchemaReleaseEntry[]> {
   const rolePackageId = nonEmpty(rolePackage?.id) ? rolePackage.id.trim() : '';
   if (!rolePackageId) return [];
-  const candidates = (await db.query(
-    `SELECT DISTINCT CASE WHEN lower(btrim(COALESCE(rpa.usage_type,''))) = 'schemas'
-                           THEN rpa.asset_version_id ELSE trb.schema_version_id END AS schema_version_id
-       FROM role_package_assets rpa
-       LEFT JOIN tool_runtime_bindings trb
-         ON lower(btrim(COALESCE(rpa.usage_type,''))) = 'tools'
-        AND trb.tool_version_id = rpa.asset_version_id
-      WHERE rpa.role_package_id=$1
-        AND (lower(btrim(COALESCE(rpa.usage_type,''))) = 'schemas'
-             OR (lower(btrim(COALESCE(rpa.usage_type,''))) = 'tools' AND trb.schema_version_id IS NOT NULL))
-      ORDER BY schema_version_id`,
-    [rolePackageId],
-  )).rows
-    .map((row: any) => (nonEmpty(row.schema_version_id) ? row.schema_version_id.trim() : ''))
-    .filter(Boolean);
+  const candidates = await listReferencedSchemaVersionIds(db, rolePackageId);
   if (!candidates.length) return [];
   const seed = await resolveSchemaSeedRow(db);
   const entriesByAsset = new Map<string, SchemaReleaseEntry>();
