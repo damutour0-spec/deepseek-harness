@@ -236,7 +236,9 @@ test('隔离库与未做 content_digest 绑定', async () => {
   const { migrations } = await import('../db/migrations.mjs');
   const file = 'migration-v76-asset-version-draft-revision.sql';
   assert.equal(migrations.filter((name) => name === file).length, 1);
-  assert.ok(migrations.indexOf(file) > migrations.indexOf('migration-v74-artifact-release-pointer.sql'));
+  assert.equal(migrations[migrations.indexOf(file) - 1], 'migration-v75-audit-append-only-revoke.sql');
+  assert.equal(migrations.filter((name) => name.startsWith('migration-v75-')).length, 1);
+  assert.equal(migrations.filter((name) => name.startsWith('migration-v76-')).length, 1);
   assert.equal(migrations.includes('migration-v75-asset-version-draft-revision.sql'), false);
   const sql = readFileSync(new URL('../db/migration-v76-asset-version-draft-revision.sql', import.meta.url), 'utf8');
   const executable = sql.replace(/--[^\n]*/g, '').trim();

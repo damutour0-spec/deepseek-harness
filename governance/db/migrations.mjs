@@ -215,8 +215,7 @@ export const migrations = [
   // 角色仍由 ensureEaagpAppRole 在应用权限迁移前确保；不写进 SQL 文件。
   'migration-v75-audit-append-only-revoke.sql',
   // item 127：冻结版本记下草稿修订号，供 SKILL 回归夹具按 draft_revision 绑定。
-  // 编号是 v76。v75 已由 item 110 的 migration-v75-audit-append-only-revoke.sql 占用，
-  // 合入前主线还没有那个文件，所以本文件先登记在末尾。合入后再把 v75 插到本文件之前。
+  // 编号是 v76，紧跟 item 110 的 migration-v75-audit-append-only-revoke.sql，中间不空号。
   // 本文件不依赖 v75：asset_version 自 v31 起就存在，语句是 ADD COLUMN IF NOT EXISTS。
   // 「先应用审计 v75、再应用本文件」和「迁移子集里没有 v75、只应用本文件」都可以。
   // expand-only。不写入 content_digest，不把 source_variant_revision 当作草稿修订。
