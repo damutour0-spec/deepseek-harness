@@ -222,6 +222,10 @@ async function fullChain() {
   };
 }
 
+/**
+ * 历史行夹具：直接插入已发布 revision，不走 Listing 提交。
+ * authority_reconciled 保持默认 false，不回填 true，不能当作已对账来源。
+ */
 async function seedListing() {
   const client = await pool.connect();
   try {

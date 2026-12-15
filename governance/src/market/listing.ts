@@ -12,6 +12,10 @@
  *
  * Revision numbering is scheme A for this slice (lrev_001 draft, first
  * submit lrev_002). Test fixtures must note this is pending OQ-12 confirmation.
+ *
+ * GAPC-P0-03: submit does not trust caller frozen, dependency, evaluation, or
+ * digest flags. Release id and digest are the server readback. Only that path
+ * sets authority_reconciled. An unreconciled revision is not a P0-04 source.
  */
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -23,6 +27,11 @@ import {
   MOCK_SEC_REVIEW_KIND,
   isListingReviewFailure,
 } from './listing-review-client.js';
+import { readAuthoritativeAssetRelease } from '../release-authority-read.js';
+import {
+  rolePackageManifestIsAuthorityPinned,
+  rereadPinnedRolePackageAuthority,
+} from '../role-package-authority.js';
 
 export type QueryDb = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -138,6 +147,8 @@ export type RevisionView = {
   revisionDigest: string;
   casVersion: number;
   status: RevisionStatus;
+  /** GAPC-P0-04 只把 true 当成有效来源。缺省与 false 都不是。 */
+  authorityReconciled: boolean;
   title: string | null;
   edition: string | null;
   summary: string | null;
@@ -258,6 +269,7 @@ function mapRevision(row: any): RevisionView {
     revisionDigest: row.revision_digest,
     casVersion: row.cas_version,
     status: row.status,
+    authorityReconciled: row.authority_reconciled === true,
     title: row.title,
     edition: row.edition,
     summary: row.summary,
@@ -316,22 +328,203 @@ function mapListing(row: any, revision?: RevisionView | null): ListingRow {
 }
 
 /**
- * Fail-closed source readiness: consume frozen / dependenciesClosed / evaluationStatus
- * flags as given. Do not invent freshness thresholds (OQ-06 stays with EVA).
+ * GAPC-P0-03：请求里的 frozen、dependenciesClosed、evaluationStatus、digest
+ * 不能证明可提交。只接受下面服务器回读拼出来的快照。
+ * 不发明新鲜度窗口，也不写 release.CONSUMABLE。
  */
-export function assertSourceReady(source: SourceRefs): void {
+export function assertSourceReady(source: SourceRefs & { authorityReconciled?: boolean }): void {
+  if (source.authorityReconciled !== true) {
+    throw listingFail(409, 'LISTING_ROLE_PACKAGE_NOT_RECONCILED', 'submit requires a server read of the reconciled role package');
+  }
   if (source.frozen !== true) {
-    throw listingFail(409, 'SOURCE_NOT_FROZEN', 'submit is rejected when the source is unfrozen or the frozen flag is missing');
+    throw listingFail(409, 'LISTING_AUTHORITY_NOT_FROZEN', 'submit is rejected when the authoritative release is not frozen');
   }
   if (source.dependenciesClosed !== true) {
-    throw listingFail(409, 'SOURCE_DEPENDENCIES_OPEN', 'submit is rejected when source dependencies are open or the closed flag is missing');
-  }
-  if (source.evaluationStatus === 'STALE') {
-    throw listingFail(409, 'LISTING_EVALUATION_STALE', 'submit is rejected when the consumed evaluation status is STALE');
+    throw listingFail(409, 'LISTING_ROLE_PACKAGE_NOT_RECONCILED', 'submit is rejected when the authoritative role package closure is open');
   }
   if (source.evaluationStatus !== 'PASSED') {
-    throw listingFail(409, 'LISTING_EVALUATION_NOT_CURRENT', 'submit is rejected unless the consumed evaluation status is PASSED');
+    throw listingFail(409, 'LISTING_AUTHORITY_NOT_FROZEN', 'submit is rejected unless the authoritative release is published');
   }
+}
+
+export const LISTING_AUTHORITY_AUDIT_TABLE = 'authz_log';
+export const LISTING_AUTHORITY_AUDIT_ACTION = 'mkt.listing.authority.reconcile';
+export const LISTING_AUTHORITY_AUDIT_EVENT = 'listing.authority.reconcile.failed';
+
+const AUTHORITY_FAILURE_CODES = new Set([
+  'LISTING_AUTHORITY_NOT_FROZEN',
+  'LISTING_AUTHORITY_DIGEST_MISMATCH',
+  'LISTING_ROLE_PACKAGE_NOT_RECONCILED',
+  'LISTING_AUTHORITY_RELEASE_MISMATCH',
+]);
+
+/** GAPC-P0-04 只能把 authority_reconciled=true 的 revision 当有效来源。缺省与 false 都不是。 */
+export function revisionIsAuthorityReconciledSource(
+  revision: { authorityReconciled?: boolean | null } | null | undefined,
+): boolean {
+  return revision?.authorityReconciled === true;
+}
+
+type ClaimedListingSource = SourceRefs & { screenshotRefs?: string[] };
+type ServerListingSource = SourceRefs & { screenshotRefs: string[]; authorityReconciled: true };
+
+function claimedText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length ? trimmed : null;
+}
+
+function authorityDetails(extra: Record<string, unknown>): Record<string, unknown> {
+  return {
+    authorityReconciled: false,
+    claimedDigestAccepted: false,
+    ...extra,
+  };
+}
+
+function mapAuthorityReadError(error: unknown): ListingFailure {
+  const coded = error as { code?: unknown; status?: unknown; details?: { releaseId?: unknown; freezeStatus?: unknown } };
+  if (typeof coded?.code !== 'string' || typeof coded?.status !== 'number') throw error;
+  const details = authorityDetails({
+    releaseId: typeof coded.details?.releaseId === 'string' ? coded.details.releaseId : null,
+    freezeStatus: typeof coded.details?.freezeStatus === 'string' ? coded.details.freezeStatus : null,
+  });
+  if (coded.code === 'RELEASE_DIGEST_MISMATCH') {
+    return listingFail(409, 'LISTING_AUTHORITY_DIGEST_MISMATCH', 'the server digest does not match the claimed digest; the claim is not adopted', details);
+  }
+  if (coded.code === 'RELEASE_NOT_FROZEN' || coded.code === 'RELEASE_NOT_APPROVED' || coded.code === 'RELEASE_NOT_PUBLISHED' || coded.code === 'ASSET_VERSION_DEPRECATED') {
+    return listingFail(409, 'LISTING_AUTHORITY_NOT_FROZEN', 'the server release is not frozen; a request frozen flag is ignored', details);
+  }
+  return listingFail(409, 'LISTING_ROLE_PACKAGE_NOT_RECONCILED', 'the role package is not reconciled to an authoritative release', details);
+}
+
+/**
+ * 提交前经 P0-02 重读已对账 RolePackage，再经 P0-01 读这一条 Release。
+ * 请求里的 frozen、dependenciesClosed、evaluationStatus 不参与判断。
+ * 自报 digest 只和服务器列比对；对不上就拒绝，响应里不放那份自报值。
+ * 写入 revision 的 release id 与 digest 取这次读模型的返回值。
+ */
+async function reconcileListingAuthority(
+  db: QueryDb,
+  tenantId: string,
+  claimed: ClaimedListingSource,
+): Promise<ServerListingSource> {
+  const packageId = claimedText(claimed.rolePackageId);
+  const tenant = claimedText(tenantId);
+  if (!packageId || !tenant) {
+    throw listingFail(409, 'LISTING_ROLE_PACKAGE_NOT_RECONCILED', 'submit requires a role package in this tenant', authorityDetails({}));
+  }
+  const loaded = await db.query(
+    `SELECT rp.id, rp.role_id, rp.content_digest, rp.dependency_manifest
+       FROM role_package rp
+       JOIN role_definition rd ON rd.id = rp.role_id
+      WHERE rp.id = $1 AND rd.tenant_id = $2`,
+    [packageId, tenant],
+  );
+  const row = loaded.rows[0];
+  if (!row || !rolePackageManifestIsAuthorityPinned(row.dependency_manifest)) {
+    throw listingFail(409, 'LISTING_ROLE_PACKAGE_NOT_RECONCILED', 'the role package is not reconciled to an authoritative release', authorityDetails({}));
+  }
+  const serverPackageDigest = claimedText(row.content_digest);
+  if (!serverPackageDigest) {
+    throw listingFail(409, 'LISTING_ROLE_PACKAGE_NOT_RECONCILED', 'the role package has no server content digest', authorityDetails({}));
+  }
+  let reread;
+  try {
+    reread = await rereadPinnedRolePackageAuthority(db, {
+      role_id: row.role_id,
+      dependency_manifest: row.dependency_manifest,
+    });
+  } catch (error) {
+    throw mapAuthorityReadError(error);
+  }
+  if (!reread || reread.dependencyManifest.ontologyClosure.length === 0) {
+    throw listingFail(409, 'LISTING_ROLE_PACKAGE_NOT_RECONCILED', 'the role package closure did not reread', authorityDetails({}));
+  }
+  const claimedPackageDigest = claimedText(claimed.packageDigest);
+  if (claimedPackageDigest && claimedPackageDigest !== serverPackageDigest) {
+    throw listingFail(409, 'LISTING_AUTHORITY_DIGEST_MISMATCH', 'the server package digest does not match the claimed digest; the claim is not adopted', authorityDetails({
+      authoritativePackageDigest: serverPackageDigest,
+    }));
+  }
+  const releaseId = claimedText(claimed.releaseId);
+  const entry = releaseId
+    ? reread.dependencyManifest.entries.find((item) => item.releaseId === releaseId)
+    : undefined;
+  if (!releaseId || !entry) {
+    throw listingFail(409, 'LISTING_AUTHORITY_RELEASE_MISMATCH', 'the listing release is not in the reconciled role package', authorityDetails({
+      releaseId,
+    }));
+  }
+  let view;
+  try {
+    view = await readAuthoritativeAssetRelease(db, releaseId, [tenant], null);
+  } catch (error) {
+    throw mapAuthorityReadError(error);
+  }
+  if (view.freezeStatus !== 'PUBLISHED') {
+    throw listingFail(409, 'LISTING_AUTHORITY_NOT_FROZEN', 'the server release is not frozen; a request frozen flag is ignored', authorityDetails({
+      releaseId: view.releaseId,
+      freezeStatus: view.freezeStatus,
+    }));
+  }
+  if (view.releaseId !== entry.releaseId || view.digest !== entry.digest) {
+    throw listingFail(409, 'LISTING_AUTHORITY_DIGEST_MISMATCH', 'the server read does not match the reconciled role package', authorityDetails({
+      releaseId: view.releaseId,
+      authoritativeDigest: view.digest,
+      freezeStatus: view.freezeStatus,
+    }));
+  }
+  const claimedReleaseDigest = claimedText(claimed.releaseContentDigest);
+  if (claimedReleaseDigest && claimedReleaseDigest !== view.digest) {
+    throw listingFail(409, 'LISTING_AUTHORITY_DIGEST_MISMATCH', 'the server digest does not match the claimed digest; the claim is not adopted', authorityDetails({
+      releaseId: view.releaseId,
+      authoritativeDigest: view.digest,
+      freezeStatus: view.freezeStatus,
+    }));
+  }
+  return {
+    ...claimed,
+    screenshotRefs: claimed.screenshotRefs ?? [],
+    rolePackageId: String(row.id),
+    packageDigest: serverPackageDigest,
+    releaseId: view.releaseId,
+    releaseContentDigest: view.digest,
+    frozen: true,
+    dependenciesClosed: true,
+    evaluationStatus: 'PASSED',
+    authorityReconciled: true,
+  };
+}
+
+/** 对账失败的审计在提交事务回滚之后另一次 INSERT。v75 起 eaagp_app 不能改 authz_log。 */
+async function recordListingAuthorityFailure(
+  db: QueryDb,
+  input: { tenantId: string; listingId: string; revisionNo: string; actorId: string },
+  error: ListingFailure,
+): Promise<void> {
+  const details = (error.details && typeof error.details === 'object')
+    ? error.details as Record<string, unknown>
+    : {};
+  const textOrNull = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value : null);
+  const scope = {
+    event: LISTING_AUTHORITY_AUDIT_EVENT,
+    table: LISTING_AUTHORITY_AUDIT_TABLE,
+    listingId: input.listingId,
+    tenantId: input.tenantId,
+    revisionNo: input.revisionNo,
+    code: error.code,
+    authoritativeReleaseId: textOrNull(details.releaseId),
+    authoritativeDigest: textOrNull(details.authoritativeDigest),
+    authoritativePackageDigest: textOrNull(details.authoritativePackageDigest),
+    freezeStatus: textOrNull(details.freezeStatus),
+    authorityReconciled: false,
+    claimedDigestAccepted: false,
+  };
+  await db.query(
+    'INSERT INTO authz_log (user_id, resource, action, data_scope, allowed) VALUES ($1,$2,$3,$4,false)',
+    [input.actorId, `market:listing:${input.listingId}`, LISTING_AUTHORITY_AUDIT_ACTION, JSON.stringify(scope)],
+  );
 }
 
 async function loadListing(db: QueryDb, tenantId: string, listingId: string): Promise<any | null> {
@@ -364,6 +557,7 @@ function insertRevisionParams(input: {
   submittedBy?: string | null;
   approvalId?: string | null;
   payloadHash?: string | null;
+  authorityReconciled?: boolean;
 }): [string, unknown[]] {
   const f = input.fields;
   const s = input.source;
@@ -374,14 +568,14 @@ function insertRevisionParams(input: {
        role_package_id, package_digest, release_id, release_content_digest, evaluation_run_id, evaluation_digest,
        screenshot_refs, source_frozen, dependencies_closed, evaluation_status,
        execution_modes, capability_manifest, runtime_requirements, automation_spec, risk_profile, data_scopes,
-       submitted_at, submitted_by, approval_id, payload_hash
+       submitted_at, submitted_by, approval_id, payload_hash, authority_reconciled
      ) VALUES (
        $1,$2,$3,$4,$5,$6,$7,
        $8,$9,$10,$11,$12::jsonb,$13::jsonb,$14,$15::jsonb,$16,
        $17,$18,$19,$20,$21,$22,
        $23::jsonb,$24,$25,$26,
        $27,$28::jsonb,$29::jsonb,$30::jsonb,$31::jsonb,$32::jsonb,
-       $33,$34,$35,$36
+       $33,$34,$35,$36,$37
      ) RETURNING *`,
     [
       input.id, input.listingId, input.tenantId, input.revisionNo, input.revisionDigest, input.casVersion, input.status,
@@ -398,6 +592,7 @@ function insertRevisionParams(input: {
       f.riskProfile == null ? null : JSON.stringify(f.riskProfile),
       JSON.stringify(f.dataScopes ?? []),
       input.submittedAt ?? null, input.submittedBy ?? null, input.approvalId ?? null, input.payloadHash ?? null,
+      input.authorityReconciled === true,
     ],
   ];
 }
@@ -549,6 +744,7 @@ export async function saveDraftRevision(
        source_frozen=$21, dependencies_closed=$22, evaluation_status=$23,
        execution_modes=$24, capability_manifest=$25::jsonb, runtime_requirements=$26::jsonb,
        automation_spec=$27::jsonb, risk_profile=$28::jsonb, data_scopes=$29::jsonb,
+       authority_reconciled=false,
        updated_at=now()
      WHERE listing_id=$1 AND tenant_id=$2 AND revision_no=$3 AND revision_digest=$30 AND status='DRAFT'
      RETURNING *`,
@@ -616,7 +812,14 @@ export async function submitListingRevision(
     reviewClient: ListingReviewApprovalClient;
   },
 ): Promise<ListingRow> {
-  return withListingTransaction(db, (tx) => submitListingRevisionIn(tx, input));
+  try {
+    return await withListingTransaction(db, (tx) => submitListingRevisionIn(tx, input));
+  } catch (error) {
+    if (isListingFailure(error) && AUTHORITY_FAILURE_CODES.has(error.code)) {
+      await recordListingAuthorityFailure(db, input, error);
+    }
+    throw error;
+  }
 }
 
 async function submitListingRevisionIn(
@@ -649,9 +852,9 @@ async function submitListingRevisionIn(
     });
   }
   const view = mapRevision(draft);
-  assertSourceReady(view.source);
-
-  const { fields, source } = fieldsFromRevision(draft);
+  const source = await reconcileListingAuthority(db, input.tenantId, view.source);
+  assertSourceReady(source);
+  const { fields } = fieldsFromRevision(draft);
   const submittedDigest = digestFields({
     title: fields.title ?? null,
     edition: fields.edition ?? null,
@@ -728,6 +931,7 @@ async function submitListingRevisionIn(
     submittedBy: input.actorId,
     approvalId: approval.approvalId,
     payloadHash,
+    authorityReconciled: true,
   });
   const { rows } = await db.query(sql, params);
   await db.query(

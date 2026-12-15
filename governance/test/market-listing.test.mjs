@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import { digestContent } from '../src/compiler.ts';
 import { Client, Pool } from 'pg';
 import { registerListingApi } from '../src/market/listing-api.ts';
 import { MockSecApprovalClient } from '../src/market/listing-review-client.ts';
@@ -119,6 +120,71 @@ async function markPublished(listingId) {
   await pool.query("UPDATE market_listing SET status='PUBLISHED', updated_at=now() WHERE id=$1", [listingId]);
 }
 
+async function applyMigrationFiles(client) {
+  const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
+  const { migrations } = await import('../db/migrations.mjs');
+  const files = [...migrations, MARKET_MIGRATION];
+  for (const file of files) {
+    await (await import('../db/migrations.mjs')).ensureEaagpAppRole(client, file);
+    const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
+    for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
+      await client.query(statement);
+    }
+  }
+}
+
+async function seedListingAuthority(db) {
+  const compiled = { toolRefs: [] };
+  const ontologyDigest = digestContent(compiled);
+  const ontologyRelease = 'assetv_qa_listing_ont';
+  const manifest = {
+    schemaVersion: 'eaagp.role-package-authority/v1',
+    entries: [
+      { usageType: 'skills', releaseId: 'rel.qa', assetId: 'skill.qa.listing', version: '1.0.0', digest: 'sha256:rel', freezeStatus: 'PUBLISHED' },
+      { usageType: 'ontologies', releaseId: ontologyRelease, assetId: 'ontology.qa.listing', version: '0.1.0', digest: ontologyDigest, freezeStatus: 'PUBLISHED' },
+    ],
+    ontologyClosure: [
+      { releaseId: ontologyRelease, assetId: 'ontology.qa.listing', version: '0.1.0', digest: ontologyDigest, dependencyClosure: { tools: [] } },
+    ],
+  };
+  await db.query('DELETE FROM role_package WHERE id=$1', ['rp.qa@1.0.0']);
+  await db.query('DELETE FROM ontology_spec WHERE asset_version_id=$1', [ontologyRelease]);
+  await db.query('DELETE FROM asset_version WHERE id = ANY($1::text[])', [['rel.qa', ontologyRelease]]);
+  await db.query('DELETE FROM asset_definition WHERE id = ANY($1::text[])', [['skill.qa.listing', 'ontology.qa.listing']]);
+  await db.query('DELETE FROM role_definition WHERE id=$1', ['role.qa.listing']);
+  await db.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, asset_type_code)
+     VALUES
+       ('skill.qa.listing','Skill','QA skill','u.publisher','tenant-a','active','skill','skill'),
+       ('ontology.qa.listing','Ontology','QA ontology','u.publisher','tenant-a','active','ontology','ontology')`,
+  );
+  await db.query(
+    `INSERT INTO asset_version
+       (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, lifecycle_state, approval_id, asset_type_code)
+     VALUES ('rel.qa','skill.qa.listing','1.0.0','sha256:rel','{}','[]','{}','passed','u.publisher','ACTIVE','PUBLISHED','apr.qa.listing','skill')`,
+  );
+  await db.query(
+    `INSERT INTO asset_version
+       (id, asset_id, version, content_digest, compiled_digest, schema, deps, acl, eval_status, created_by, status, lifecycle_state, approval_id, asset_type_code)
+     VALUES ($1,'ontology.qa.listing','0.1.0',$2,$2,'{}','[]','{}','passed','u.publisher','ACTIVE','PUBLISHED','apr.qa.listing.ont','ontology')`,
+    [ontologyRelease, ontologyDigest],
+  );
+  await db.query(
+    `INSERT INTO ontology_spec
+       (asset_version_id, tenant_id, schema_version, compiler_version, source_digest, compiled_digest, content_digest, compiled_json, dependency_closure, tool_refs)
+     VALUES ($1,'tenant-a','eaagp.ontology/v1','ontology-compiler/0.1.0',$2,$3,$3,$4::jsonb,'{"tools":[]}'::jsonb,'[]'::jsonb)`,
+    [ontologyRelease, digestContent({ source: ontologyRelease }), ontologyDigest, JSON.stringify(compiled)],
+  );
+  await db.query(
+    `INSERT INTO role_definition (id, name, tenant_id, status) VALUES ('role.qa.listing','QA listing','tenant-a','active')`,
+  );
+  await db.query(
+    `INSERT INTO role_package (id, role_id, version_label, assets, policies, evaluation, content_digest, dependency_manifest)
+     VALUES ('rp.qa@1.0.0','role.qa.listing','1.0.0','{}','{}','{}','sha256:pkg',$1::jsonb)`,
+    [JSON.stringify(manifest)],
+  );
+}
+
 before(async () => {
   try {
     PORT = process.env.TEST_PG_PORT_MARKET_LISTING
@@ -126,6 +192,16 @@ before(async () => {
       : await allocateFreePort();
     process.env.MARKET_LISTING_ENABLED = 'true';
     writesEnabled = true;
+    if (process.env.MARKET_LISTING_PG_URL) {
+      const client = new Client({ connectionString: process.env.MARKET_LISTING_PG_URL });
+      await client.connect();
+      await applyMigrationFiles(client);
+      await client.end();
+      pool = new Pool({ connectionString: process.env.MARKET_LISTING_PG_URL, max: 4 });
+      await seedListingAuthority(pool);
+      app = await makeApp(pool);
+      return;
+    }
     epg = new EmbeddedPostgres({
       databaseDir: join(HERE, `../.pgdata-test-market-listing-${process.pid}`),
       user: USER,
@@ -139,20 +215,10 @@ before(async () => {
 
     const client = new Client({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB });
     await client.connect();
-    const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
-    const { migrations } = await import('../db/migrations.mjs');
-    // Existing migrations.mjs is not edited in this slice; apply the new
-    // market-listing migration after the shared list.
-    const files = [...migrations, MARKET_MIGRATION];
-    for (const file of files) {
-      await (await import('../db/migrations.mjs')).ensureEaagpAppRole(client, file);
-      const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
-      for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
-        await client.query(statement);
-      }
-    }
+    await applyMigrationFiles(client);
     await client.end();
     pool = new Pool({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB, max: 4 });
+    await seedListingAuthority(pool);
     app = await makeApp(pool);
   } catch (error) {
     // Explicit exitCode so a failed before hook cannot look like success,
@@ -224,6 +290,7 @@ test('sources store references only; market tables have no binary columns and re
   assert.equal(source.evaluationRunId, 'evr.qa');
   assert.deepEqual(source.screenshotRefs, ['asset://screenshots/only-a-ref.png']);
   assert.equal(source.packageDigest, 'sha256:pkg');
+  assert.equal(created.currentRevision.authorityReconciled, false);
 
   const columns = await pool.query(`
     SELECT table_name, column_name, data_type
@@ -249,7 +316,7 @@ test('sources store references only; market tables have no binary columns and re
   assert.equal(bad.json().error.code, 'SCREENSHOT_REFS_INVALID');
 });
 
-test('submit is rejected when the source is unfrozen, dependencies are open, evaluation is STALE, or evaluation is not current', async () => {
+test('self-reported frozen, dependency, and evaluation flags are ignored when the server release is reconciled', async () => {
   async function submitWithSource(source) {
     const created = await createDraft({ payload: { source: { ...readySource, ...source } } });
     return inject({
@@ -260,21 +327,23 @@ test('submit is rejected when the source is unfrozen, dependencies are open, eva
     });
   }
 
-  const unfrozen = await submitWithSource({ frozen: false, dependenciesClosed: true, evaluationStatus: 'PASSED' });
-  assert.equal(unfrozen.statusCode, 409, unfrozen.body);
-  assert.equal(unfrozen.json().error.code, 'SOURCE_NOT_FROZEN');
-
-  const openDeps = await submitWithSource({ frozen: true, dependenciesClosed: false, evaluationStatus: 'PASSED' });
-  assert.equal(openDeps.statusCode, 409, openDeps.body);
-  assert.equal(openDeps.json().error.code, 'SOURCE_DEPENDENCIES_OPEN');
-
-  const stale = await submitWithSource({ frozen: true, dependenciesClosed: true, evaluationStatus: 'STALE' });
-  assert.equal(stale.statusCode, 409, stale.body);
-  assert.equal(stale.json().error.code, 'LISTING_EVALUATION_STALE');
-
-  const notCurrent = await submitWithSource({ frozen: true, dependenciesClosed: true, evaluationStatus: 'FAILED' });
-  assert.equal(notCurrent.statusCode, 409, notCurrent.body);
-  assert.equal(notCurrent.json().error.code, 'LISTING_EVALUATION_NOT_CURRENT');
+  for (const source of [
+    { frozen: false, dependenciesClosed: true, evaluationStatus: 'PASSED' },
+    { frozen: true, dependenciesClosed: false, evaluationStatus: 'PASSED' },
+    { frozen: true, dependenciesClosed: true, evaluationStatus: 'STALE' },
+    { frozen: true, dependenciesClosed: true, evaluationStatus: 'FAILED' },
+  ]) {
+    const submitted = await submitWithSource(source);
+    assert.equal(submitted.statusCode, 202, submitted.body);
+    const revision = submitted.json().currentRevision;
+    assert.equal(revision.authorityReconciled, true);
+    assert.equal(revision.source.frozen, true);
+    assert.equal(revision.source.dependenciesClosed, true);
+    assert.equal(revision.source.evaluationStatus, 'PASSED');
+    assert.equal(revision.source.releaseId, 'rel.qa');
+    assert.equal(revision.source.releaseContentDigest, 'sha256:rel');
+    assert.equal(revision.source.packageDigest, 'sha256:pkg');
+  }
 });
 
 test('submit moves the listing to IN_REVIEW, creates lrev_002, calls the mock SEC client, and blocks self-review (SoD)', async () => {

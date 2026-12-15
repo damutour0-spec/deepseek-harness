@@ -4,6 +4,7 @@
 // 运行（在 governance/）：
 //   & "C:\Program Files\nodejs\node.exe" --import tsx --test test/market-grant.test.mjs
 // 数据目录按 pid 唯一；可选 TEST_PG_PORT_MARKET_GRANT 指定端口。
+// 本机 embedded initdb 不可用时设 MARKET_GRANT_PG_URL 指向已有 Postgres 16。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -26,6 +27,7 @@ import {
   resolveRequestedCapabilities,
 } from '../src/market/grant.ts';
 import { grantCapabilityDigest } from '../src/delivery/grant-knowledge.ts';
+import { digestContent } from '../src/compiler.ts';
 import { createDeliveryFixture } from './deliv-fixture.mjs';
 
 const USER = 'mfg';
@@ -232,6 +234,64 @@ async function activeGrant() {
   return activated.json();
 }
 
+/**
+ * AC-1 的 HTTP 提交走 P0-03：RolePackage 必须已由 P0-02 对上 P0-01 的已发布 Release。
+ * readySource 的 rpkg_001 / rel_001 / packageDigest / releaseContentDigest 与这里的服务器行一致。
+ */
+async function seedReconciledRolePackage(db) {
+  const compiled = { toolRefs: [] };
+  const ontologyDigest = digestContent(compiled);
+  const ontologyRelease = 'assetv_mktgrant_ont';
+  const manifest = {
+    schemaVersion: 'eaagp.role-package-authority/v1',
+    entries: [
+      { usageType: 'skills', releaseId: 'rel_001', assetId: 'skill.mktgrant', version: '1.0.0', digest: RELEASE_DIGEST, freezeStatus: 'PUBLISHED' },
+      { usageType: 'ontologies', releaseId: ontologyRelease, assetId: 'ontology.mktgrant', version: '0.1.0', digest: ontologyDigest, freezeStatus: 'PUBLISHED' },
+    ],
+    ontologyClosure: [
+      { releaseId: ontologyRelease, assetId: 'ontology.mktgrant', version: '0.1.0', digest: ontologyDigest, dependencyClosure: { tools: [] } },
+    ],
+  };
+  await db.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, asset_type_code)
+     VALUES
+       ('skill.mktgrant','Skill','Grant skill','u.publisher',$1,'active','skill','skill'),
+       ('ontology.mktgrant','Ontology','Grant ontology','u.publisher',$1,'active','ontology','ontology')`,
+    [TENANT],
+  );
+  await db.query(
+    `INSERT INTO asset_version
+       (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, lifecycle_state, approval_id, asset_type_code)
+     VALUES ('rel_001','skill.mktgrant','1.0.0',$1,'{}','[]','{}','passed','u.publisher','ACTIVE','PUBLISHED','apr.mktgrant.skill','skill')`,
+    [RELEASE_DIGEST],
+  );
+  await db.query(
+    `INSERT INTO asset_version
+       (id, asset_id, version, content_digest, compiled_digest, schema, deps, acl, eval_status, created_by, status, lifecycle_state, approval_id, asset_type_code)
+     VALUES ($1,'ontology.mktgrant','0.1.0',$2,$2,'{}','[]','{}','passed','u.publisher','ACTIVE','PUBLISHED','apr.mktgrant.ont','ontology')`,
+    [ontologyRelease, ontologyDigest],
+  );
+  await db.query(
+    `INSERT INTO ontology_spec
+       (asset_version_id, tenant_id, schema_version, compiler_version, source_digest, compiled_digest, content_digest, compiled_json, dependency_closure, tool_refs)
+     VALUES ($1,$2,'eaagp.ontology/v1','ontology-compiler/0.1.0',$3,$4,$4,$5::jsonb,'{"tools":[]}'::jsonb,'[]'::jsonb)`,
+    [ontologyRelease, TENANT, digestContent({ source: ontologyRelease }), ontologyDigest, JSON.stringify(compiled)],
+  );
+  await db.query(
+    `INSERT INTO role_definition (id, name, tenant_id, status) VALUES ('role.mktgrant','Grant listing',$1,'active')`,
+    [TENANT],
+  );
+  await db.query(
+    `INSERT INTO role_package (id, role_id, version_label, assets, policies, evaluation, content_digest, dependency_manifest)
+     VALUES ('rpkg_001','role.mktgrant','1.0.0','{}','{}','{}',$1,$2::jsonb)`,
+    [D('5'), JSON.stringify(manifest)],
+  );
+}
+
+/**
+ * 历史行夹具：直接插入已发布 revision，不走 P0-03 提交。
+ * authority_reconciled 保持默认 false，不回填 true，不能当作已对账来源。
+ */
 async function seedListing() {
   const client = await pool.connect();
   try {
@@ -271,6 +331,7 @@ async function seedListing() {
 /**
  * P1-5 第五维夹具：PUBLISHED Listing，其 revision capabilityManifest 显式声明 knowledge 精确版本能力。
  * 不新增表/列：Listing 清单本就是自由 JSONB。
+ * 历史行：直接插入，不走 P0-03 提交。authority_reconciled 保持默认 false，不回填 true。
  */
 async function seedKnowledgeListing() {
   const client = await pool.connect();
@@ -314,31 +375,41 @@ async function freePort() {
   });
 }
 
+async function applyMigrations(client) {
+  const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
+  const { migrations } = await import('../db/migrations.mjs');
+  for (const file of migrations) {
+    await (await import('../db/migrations.mjs')).ensureEaagpAppRole(client, file);
+    const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
+    for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
+      await client.query(statement);
+    }
+  }
+}
+
 before(async () => {
   try {
     process.env.MARKET_GRANT_ENABLED = 'true';
     process.env.MARKET_LISTING_ENABLED = 'true';
-    port = await freePort();
-    dataDir = `.pgdata-test-market-grant-${process.pid}-${randomUUID().slice(0, 8)}`;
-    epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
-    await epg.initialise();
-    await epg.start();
-    await epg.createDatabase(DB);
-
-    const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
-    await client.connect();
-    const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
-    const { migrations } = await import('../db/migrations.mjs');
-    for (const file of migrations) {
-      await (await import('../db/migrations.mjs')).ensureEaagpAppRole(client, file);
-      const sql = readFileSync(`${dbDir}${file}`, 'utf8').replace(/--[^\n]*/g, '');
-      for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
-        await client.query(statement);
-      }
+    if (process.env.MARKET_GRANT_PG_URL) {
+      const client = new Client({ connectionString: process.env.MARKET_GRANT_PG_URL });
+      await client.connect();
+      await applyMigrations(client);
+      await client.end();
+      pool = new Pool({ connectionString: process.env.MARKET_GRANT_PG_URL, max: 6 });
+    } else {
+      port = await freePort();
+      dataDir = `.pgdata-test-market-grant-${process.pid}-${randomUUID().slice(0, 8)}`;
+      epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
+      await epg.initialise();
+      await epg.start();
+      await epg.createDatabase(DB);
+      const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+      await client.connect();
+      await applyMigrations(client);
+      await client.end();
+      pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
     }
-    await client.end();
-
-    pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
     app = Fastify({ logger: false });
     app.addHook('onRequest', async (req) => {
       const list = (value) => String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -358,6 +429,7 @@ before(async () => {
       reviewClientForRequest: (req) => new SecListingReviewClient(pool, approvalContextFromRequest(req, pool)),
     });
     await app.ready();
+    await seedReconciledRolePackage(pool);
     await seedListing();
     await seedKnowledgeListing();
   } catch (error) {
@@ -457,6 +529,7 @@ test('grant pins only the current PUBLISHED revision, never latest or history (G
   assert.equal(wrongDigest.statusCode, 409, wrongDigest.body);
 
   const draftListingId = 'lst_mktgrant_draft';
+  // 历史 DRAFT 行：不走提交，authority_reconciled 保持默认 false，不能当作已对账来源。
   await pool.query(
     `INSERT INTO market_listing (id, tenant_id, status, current_revision_no, current_revision_digest, publisher_id, cas_version)
      VALUES ($1,$2,'DRAFT','lrev_001',$3,'u.publisher',1)`,
