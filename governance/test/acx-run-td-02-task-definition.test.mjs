@@ -20,6 +20,7 @@ import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
 import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
 import { digestContent } from '../src/compiler.ts';
+import { ACTION_REGISTRY_DATA } from '../src/action-registry.data.ts';
 import { computeTaskDefinitionAssemblyDigest, TASK_DEFINITION_NOT_ASSEMBLED } from '../src/task-definition.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -222,6 +223,10 @@ async function seed(client) {
   await client.query(
     `INSERT INTO role_definition (id, name, tenant_id, status) VALUES ('role.acx.td02.mismatch','ACX TD-02 mismatch role',$1,'active')`,
     [TENANT],
+  );
+  // B PDP 策略表夹具：确认 policy_snapshot 的 Policy ID/版本/digest 是只读快照而非伪造 Policy。
+  await client.query(
+    "INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ('admin','asset:*','run.task.read',NULL,'allow')",
   );
   await insertNodeAndInstance(client, 'main', TENANT, { nodeId: NODE_ID, instanceId: INSTANCE_ID });
   await insertSessionAndLease(client, { sessionId: SESSION_ID, leaseId: LEASE_ID, generation: 3 });
@@ -451,6 +456,36 @@ test('正向：装配成功冻结 Release/Digest、资源绑定、授权与策�
   assert.deepEqual(version.policy_snapshot.policies, mainPackage.policies);
   assert.equal(version.policy_snapshot.policyDigest, digestContent(mainPackage.policies));
   assert.equal(version.policy_snapshot_digest, digestContent(version.policy_snapshot));
+  // B 线复核 C1：只读策略快照含 B Policy ID/版本/digest + Action Registry，且声明不是 Decision。
+  const policySnapshot = version.policy_snapshot;
+  const policyRow = (await pool.query("SELECT id FROM policy WHERE subject='admin' AND action='run.task.read'")).rows[0];
+  assert.equal(policySnapshot.snapshotRole, 'READ_ONLY_POLICY_SNAPSHOT_NOT_A_DECISION');
+  assert.equal(Object.prototype.hasOwnProperty.call(policySnapshot, 'decisionId'), false, 'policy snapshot must not be a Decision');
+  assert.equal(Object.prototype.hasOwnProperty.call(policySnapshot, 'effect'), false, 'policy snapshot must not carry Decision effect');
+  assert.equal(policySnapshot.bPolicySnapshot.source, 'pdp.loadPolicySnapshot');
+  assert.match(policySnapshot.bPolicySnapshot.policyVersion, /^pol_[0-9a-f]{16}$/);
+  assert.match(policySnapshot.bPolicySnapshot.policyDigest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(policySnapshot.bPolicySnapshot.databasePolicyCount, 1);
+  assert.equal(policySnapshot.bPolicySnapshot.builtinPolicyCount > 0, true);
+  assert.equal(
+    policySnapshot.bPolicySnapshot.policyIds.length,
+    policySnapshot.bPolicySnapshot.builtinPolicyCount + policySnapshot.bPolicySnapshot.databasePolicyCount,
+  );
+  assert.ok(policySnapshot.bPolicySnapshot.policyIds.includes(`policy:${String(policyRow.id)}`));
+  assert.ok(policySnapshot.bPolicySnapshot.policyIds.includes('builtin:admin:mkt.session.read:market:*'));
+  assert.ok(policySnapshot.bPolicySnapshot.policyIds.includes('builtin:erp-operator:erp.tool.invoke:erp-tool:*'));
+  assert.equal(policySnapshot.actionRegistry.source, 'action-registry');
+  assert.equal(policySnapshot.actionRegistry.registryId, 'eaagp-action-registry-2026-11-06');
+  assert.equal(policySnapshot.actionRegistry.schemaVersion, 'action-registry-v2');
+  assert.equal(policySnapshot.actionRegistry.status, 'proposed');
+  assert.equal(policySnapshot.actionRegistry.aliasVersion, 'aliases-v2');
+  assert.equal(policySnapshot.actionRegistry.digest, digestContent(ACTION_REGISTRY_DATA));
+  assert.ok(Array.isArray(policySnapshot.actionRegistry.actions));
+  assert.ok(policySnapshot.actionRegistry.actions.includes('run.tool.invoke'));
+  assert.ok(policySnapshot.actionRegistry.actions.includes('mkt.session.read'));
+  assert.deepEqual(policySnapshot.actionRegistry.actions, [...policySnapshot.actionRegistry.actions].sort());
+  assert.equal(new Set(policySnapshot.actionRegistry.actions).size, policySnapshot.actionRegistry.actions.length);
+  assert.equal(JSON.stringify(policySnapshot).includes('decisionId'), false, 'policy snapshot must not fabricate a Decision');
   assert.equal(version.authorization_snapshot.assignmentId, ASSIGNMENT_ID);
   assert.equal(version.authorization_snapshot.tenantId, TENANT);
   assert.equal(version.authorization_snapshot.rolePackageReleaseId, 'rel.acx.td02');

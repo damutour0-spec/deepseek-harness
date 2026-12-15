@@ -12,7 +12,7 @@
 
 - Task Definition 是 **RUN 的独立治理对象**，不是 A 的资产类型；不改 A 的资产表，不新增资产类型/种子。
 - A 只提供 Release ID + Digest 引用；装配时经 GAPC-P0-01 权威读模型（`readAuthoritativeAssetRelease`，通过 GAPC-P0-02 `rereadPinnedRolePackageAuthority`）回读核对，不写第二份权威。
-- B 的 Policy/Decision 不重造；策略快照只复制 `role_package.policies` 现有形状。Grant 引用按现有形状冻结：当前基线 `runtime_assignments` 尚无 P0-06 快照列，`authorization_snapshot.grantSnapshot = null`（不虚构、不回填）；P0-06 快照列合入后自动纳入并校验完整性/一致性。
+- B 的 Policy/Decision 不重造；策略快照为只读快照：复制 `role_package.policies` 现有形状，并只读引用 B PDP `loadPolicySnapshot` 的 Policy ID/版本/digest 与 Action Registry 快照（不改 `pdp.ts`、不写 Policy/Decision 表）。**策略/授权快照不是 Decision；每次受保护调用仍需 B PDP/PEP 产生新的 Decision**（obligations 由该 Decision 给出）。Grant 引用按现有形状冻结：当前基线 `runtime_assignments` 尚无 P0-06 快照列，`authorization_snapshot.grantSnapshot = null`（不虚构、不回填）；P0-06 合入后（Assignment 有 `grant_id` 时）装配要求 `grantSnapshot` 非空且完整，缺失/不完整失败关闭，不得静默 `null`。
 - 顺序：**Release → RolePackage → Assignment → Task Definition 装配 → TaskRun**。
 - 未装配/缺 Task Definition → create/dispatch 均失败关闭，错误码 **`TASK_DEFINITION_NOT_ASSEMBLED`**；装配完成才允许创建/调度。
 - 不回填旧 TaskRun 行；旧行只读兼容，dispatch/start 失败关闭。
@@ -74,8 +74,8 @@ TaskRun 创建在既有 `POST /api/v1/task-runs` 上新增必填 `taskDefinition
 4. RolePackage 必须通过 GAPC-P0-02 权威钉住（`rolePackageManifestIsAuthorityPinned`，非空 `entries` 与 `ontologyClosure`，无 `consumable`），并用 `rereadPinnedRolePackageAuthority` 经 P0-01 回读确认 A Release ID+Digest 闭包。
 5. 派生并冻结：
    - `resource_binding`：`assignmentId/runtimeInstanceId/nodeId/roleId/runtimeType/runtimeVersion/quota`；
-   - `policy_snapshot`：`rolePackageId/roleId/policies/policyDigest`（`policies` 为现有 `role_package.policies` 形状，不重造 Policy）；
-   - `authorization_snapshot`：`assignmentId/roleId/tenantId/runtimeInstanceId/rolePackageReleaseId/releaseContentDigest/grantSnapshot`（P0-06 快照列存在且有 `grant_id` 时要求完整并校验租户/Release/digest；当前基线为 `null`）；
+   - `policy_snapshot`（只读策略快照，**不是 Decision**）：`rolePackageId/roleId/policies/policyDigest`（现有 `role_package.policies` 形状，不重造 Policy）+ `bPolicySnapshot`（`loadPolicySnapshot` 的 `policyVersion`/`policyDigest`/`policyIds`（含 builtin 合成 id 与 DB `policy:<id>`）/行数）+ `actionRegistry`（`registryId/schemaVersion/status/aliasVersion/digest/actions` canonical 动作名排序数组）+ `snapshotRole='READ_ONLY_POLICY_SNAPSHOT_NOT_A_DECISION'`；不含 `decisionId`/`effect`，不放行任何调用；
+   - `authorization_snapshot`：`assignmentId/roleId/tenantId/runtimeInstanceId/rolePackageReleaseId/releaseContentDigest/grantSnapshot`（当前基线 P0-06 未合入时 `grantSnapshot=null` 允许；P0-06 合入后 Assignment 有 `grant_id` 时要求 `grantSnapshot` 非空且完整——`grant_id/grant_revision_at_create/grant_epoch_at_create/release_id/release_content_digest/tenant_id/subject_type/subject_id/subject_digest/scope_digest`——并校验租户/Release/digest 一致，否则 `TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE`/`MISMATCH` 失败关闭，不得静默 `null`）；
    - `release_reference`：`schemaVersion/authoritySchemaVersion/entries/ontologyClosure/...digests`（来自 P0-01/P0-02 回读结果，不保存 `consumable`）。
 6. 计算 `policy_snapshot_digest`、`authorization_snapshot_digest`、`assembly_digest`（canonical JSON + SHA-256，`digestContent`）；`assembly_digest` 覆盖 Task Definition/Version、租户、Assignment/资源、Release/RolePackage/Artifact ID+digest、三类快照/摘要、`release_reference`、`task_spec`。
 7. 校验失败 → 事务内把 `PENDING` 版本置 `FAILED` + `failure_code`/`failure_reason`/`failed_at`，返回结构化 409/404，**不产生 ASSEMBLED 对象**；`PENDING`/`FAILED` 版本均不能创建或调度 TaskRun。
@@ -123,5 +123,5 @@ TaskRun 创建在既有 `POST /api/v1/task-runs` 上新增必填 `taskDefinition
 ## 9. 未覆盖/后续
 
 - `ACX-RUN-LEASE-M3` 依赖本卡；本卡完成**不**表示 M3 Governed Consumption Gate 通过；不称生产准入。
-- P0-06 的 Assignment Grant 快照列合入后需按顺序 rebase：按 B 线复核（`docs/ops/acx-run-td-02-b-review-20261215.md`），P0-06 迁移号需调整改为 **v81/v82**（AC-M3 契约正文的同步由对应任务处理；本卡 design/evidence 不再把 P0-06 写成 v79/v80）；届时 `authorization_snapshot.grantSnapshot` 自动冻结并校验；旧无 `grant_id` Assignment 的新路径拒绝由 P0-06 错误码 `ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED` 承担。
+- P0-06 的 Assignment Grant 快照列合入后需按顺序 rebase：按 B 线复核（`docs/ops/acx-run-td-02-b-review-20261215.md`），P0-06 迁移号改为 **v81 expand / v82 swap**（AC-M3 契约正文由另一 docs PR 同步；本卡 design/evidence 不再把 P0-06 写成 v79/v80）；届时 Assignment 有 `grant_id` 时 `authorization_snapshot.grantSnapshot` 必须非空且完整（不得静默 `null`），旧无 `grant_id` Assignment 的新路径拒绝由 P0-06 错误码 `ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED` 承担。
 - B 线复核（不修改 B 线文件）+ 跨平台 QA（Linux/PG16 实跑）待 PR 流程完成。
