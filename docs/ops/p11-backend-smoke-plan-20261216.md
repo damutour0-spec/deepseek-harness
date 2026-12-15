@@ -2,15 +2,16 @@
 
 - 任务：P11-139（Owner 2026-12-15 定：Owner/环境 owner 提供 lab/integration 环境与夹具，12-16 联调）
 - 依据：`docs/ops/p11-dto-field-map-20261215.md`、`docs/ops/p11-ui-dto-consumption-20261215.md`、`docs/ops/p11-ui-b-acceptance-20261215.md`、`docs/ops/p11-backend-smoke-fixtures-20261216.md`、`.tasks/in-progress/P11-UI-A/evidence.md`、`.tasks/in-progress/P11-UI-B/evidence.md`、`docs/contracts/session-observability.md`
-- 基线：`origin/feat/eaagp001-ontology-skill` @ `853d638`（fetch 后新建分支 `damutour0-spec/item-159-p11-139-identity`）。计划首版随 PR #121 合入 `7f0a53e`；本修订只改身份口径与夹具/用例执行面
+- 基线：`origin/feat/eaagp001-ontology-skill`，夹具说明取主线 `5eb6b7c`（`docs/ops/p11-backend-smoke-fixtures-20261216.md`）。计划首版随 PR #121 合入 `7f0a53e`；身份修订在 `damutour0-spec/item-159-p11-139-identity`
 - 性质：**计划 / 检查清单 / 证据模板**；不改产品代码/后端/契约/schema，不碰生产
-- 当前状态：**身份口径已按 B 线 2026-12-15 确认修订；联调执行 NOT RUN**（等待 Owner/环境 owner 提供 lab/integration 环境与夹具）
-- 身份口径（B 线 12-15 确认）：
+- 当前状态：**Owner 已选 A；联调执行 NOT RUN**（等待 Owner/环境 owner 提供 lab/integration 环境与夹具）
+- Owner A（已决定，不再待选）：
   - **UI-B**：lab **human admin** 做真实浏览器 E2E（Observability 为 human-only）
-  - **UI-A**：会话列表 API smoke 用**节点 mTLS / 服务身份**（handler 要求 `auth.nodeId` 或 `auth.serviceId`）；**浏览器 human E2E = BLOCKED**（等 B 线 **P11-B-HUMAN-READ**）
-  - **`AUTH_DISABLED` 不是 139 验收**。仅 Owner 批准的页面渲染 smoke 可以使用，证据必须写「绕过认证、非 E2E 验收」
+  - **UI-A**：API smoke 用 **节点 mTLS**（夹具标识 `node.win.1`，以环境 owner 提供的 lab 节点证书为准）。handler 要求 `auth.nodeId` 或 `auth.serviceId`；139 的指定调用方是节点 mTLS，不是服务身份，也不是 human
+  - **UI-A 浏览器 human E2E = BLOCKED**（等 B 线 **P11-B-HUMAN-READ**）
+  - **139 不用 `AUTH_DISABLED`，本计划不安排渲染 smoke**
   - **139 不阻塞于 P11-B-HUMAN-READ**；UI-A 的生产可用性依赖该任务
-- DTO：断言以现行代码与 `docs/ops/p11-ui-dto-consumption-20261215.md` 为准。B 线 `docs/ops/p11-backend-smoke-fixtures-20261216.md` 的 JSON 是字段级片段；与真实 wire shape 不一致时**以真实 DTO 为准**，不把片段当响应样例
+- DTO：断言以现行代码、`docs/ops/p11-ui-dto-consumption-20261215.md` 和主线 `5eb6b7c` 的夹具说明为准。夹具说明与代码不一致时**以真实 DTO 为准**。本计划的 F-01～F-12 与夹具说明 §3 的 F1–F7 **不是同一套编号**；按状态名对齐（本计划 F-03 = `MANIFEST_READY`）
 - 声明：本计划及后续产出的 12-16 联调证据只代表 **lab/integration 联调结果**，不构成生产验收、不改变 P11 准入状态；环境不可得时如实记 `NOT RUN`
 
 ---
@@ -21,14 +22,14 @@
 |---|---|---|
 | Owner / 环境 owner | lab/integration 后端 URL、认证方式与测试账号、租户/成员、夹具对象（DSHResource/Grant/会话/Ready 证据）、允许的清理方式、必要时只读 DB 访问或夹具重置窗口 | 保持 lab 可用；确认非生产；协助定位环境/数据问题 |
 | B 线 | 身份口径已确认（本修订）；夹具仍以真实 DTO / 消费清单为准。P11-B-HUMAN-READ 由 B 线另开 | 联调时对齐字段；人类读路径不在 139 改后端 |
-| A/C | 浏览器运行环境（Node + Chrome/Playwright 或现有 console dev + 浏览器）、本计划与证据模板、只读预检脚本 | UI-B：human admin 浏览器 E2E。UI-A：节点/服务身份的列表 API smoke。UI-A human 浏览器 E2E 记 BLOCKED。保存脱敏证据 |
+| A/C | 浏览器运行环境（Node + Chrome/Playwright 或现有 console dev + 浏览器）、本计划与证据模板、只读预检脚本 | UI-B：human admin 浏览器 E2E。UI-A：节点 mTLS API smoke。UI-A human 浏览器 E2E 记 BLOCKED。保存脱敏证据 |
 
 **明确不做**：
 - 不使用生产 URL、生产账号、生产数据；不执行生产只读/写入操作，不写生产验收/准入结论。
 - 不改 console 产品代码、governance/node-agent 代码、DB migration、API 契约；本任务只新增文档与 `.tasks/in-progress/P11-UI-SMOKE/` 证据模板/只读骨架。
 - 不在 UI 上创建/装载/终止/重试会话，不调用 `POST /api/v1/market/sessions`、`POST .../ready`、`POST .../lease/renew` 等写接口；**不把夹具页/夹具数据当验收入口**。
 - 不用 mock/拦截改写响应冒充真实后端联调；不把单元测试（vitest/jsdom）结果写成真实后端 smoke 通过。
-- 不用 `AUTH_DISABLED=true` 充当 139 验收，也不在本任务实现 P11-B-HUMAN-READ。
+- 不用 `AUTH_DISABLED` 做 139，也不做渲染 smoke，不在本任务实现 P11-B-HUMAN-READ。
 - 证据中不保存 cookie/token、`lease.nonce` 真值、私钥、生产数据；对象 ID 可按脱敏规则保留。
 
 ---
@@ -41,7 +42,7 @@
 |---|---|---|---|---|
 | E-01 | 环境标签 | `lab` 或 `integration`；记录环境名、主机/端口、部署版本/commit、迁移号 | Owner/环境 owner | 待提供 |
 | E-02 | 后端基址 | lab/integration 的 governance URL（如 `https://<lab-host>:<port>`）；`GET /healthz` = 200；**禁止生产域名** | Owner/环境 owner | 待提供 |
-| E-03 | 认证方式（按页面拆开） | ① **UI-B 真实 E2E**：lab human admin（浏览器 cookie；API 临时 cookie 只放环境变量，不落仓库）。② **UI-A 列表 API smoke**：节点 mTLS（`auth.nodeId`）或服务身份（`auth.serviceId`）；证书/身份由环境 owner 提供，不落仓库。③ **UI-A 浏览器 human E2E**：BLOCKED，不另找登录绕过。④ `AUTH_DISABLED=true` **不是** 139 验收；仅 Owner 批准的页面渲染 smoke 可用，证据写「绕过认证、非 E2E 验收」 | Owner/环境 owner | 待提供 |
+| E-03 | 认证方式（Owner 已选 A，不是待选项） | ① **UI-B 真实 E2E**：lab human admin（浏览器 cookie；API 临时 cookie 只放环境变量，不落仓库）。② **UI-A API smoke**：节点 mTLS（`auth.nodeId`；夹具标识 `node.win.1`）。证书由环境 owner 提供，不落仓库。③ **UI-A 浏览器 human E2E**：BLOCKED（P11-B-HUMAN-READ）。④ **不用 `AUTH_DISABLED`**。139 不包含渲染 smoke | Owner/环境 owner | 待提供证书与 human admin |
 | E-04 | 测试账号/身份 | UI-B：human admin 的 `userId`、角色（至少 `mkt.session.read`）、默认租户与成员列表；另备非成员账号做跨租户。UI-A 列表：节点 id 或服务 id，以及该身份上的租户绑定（认证开启后 handler 从身份取租户）。记录角色类别，不记录密码、cookie、私钥 | Owner/环境 owner | 待提供 |
 | E-05 | 租户与成员 | 至少 `tenant-a`（测试账号为成员）与 `tenant-b`（测试账号**不是**成员，用于跨租户 403/404）；夹具资源/会话 `tenant_id`/`resource_tenant_id` 一致 | Owner/环境 owner | 待提供 |
 | E-06 | DSHResource 夹具 | 字段见 §3 F-01/F-02；UI-A 列表会走资源门禁，主资源需 `registrationStatus=REGISTERED` 且 attestation 有效（`VALID`/`EXPIRING`） | Owner/环境 owner + B 线确认 | 待提供 |
@@ -54,18 +55,19 @@
 
 ### 2.2 认证/接口关键事实（B 线 2026-12-15 确认；139 按此执行）
 
-1. **`AUTH_DISABLED` 不是 139 验收。** 生产必须 `AUTH_DISABLED=false`。`AUTH_DISABLED=true` 时 `GET /auth/me` 返回 `{ userId: 'dev', roles: ['admin'], tenantIds: ['default'], defaultTenantId: 'default' }`（`governance/src/auth.ts`），跨租户成员校验与 PDP 被跳过，**不能验证真实 403**。只有 Owner 批准、且目的只是看页面能否渲染时，才可在 lab 打开；证据标题和结论必须写「绕过认证、非 E2E 验收」。该结果不得记入 139 的 PASS，也不得用来解除 UI-A human E2E 的 BLOCKED。
+1. **Owner 已选 A：139 不用 `AUTH_DISABLED`。** 生产必须 `AUTH_DISABLED=false`。本计划的步骤里没有渲染 smoke，也不再写「待 Owner 选择」。`AUTH_DISABLED=true` 会跳过成员校验和 PDP，不能验证真实 403，不能当成 139 的 PASS，也不能用来解除 UI-A human E2E 的 BLOCKED。
 2. **UI-B = lab human admin 的真实 E2E。** `GET /api/v1/tenants/:tenantId/sessions` 与详情是 human-only（`session-observability.ts` 的 `assertHumanIdentity`）：节点或服务身份 403 `HUMAN_ONLY`；无 token 401；PDP 非 PERMIT 或调用者不是该租户成员 403 `AUTHZ_DENIED`；本租户路径上的其他租户 `sessionId` 404 `RESOURCE_NOT_FOUND`（不泄露其他租户存在性）。浏览器 E2E 使用 lab human admin。不要用节点 mTLS 打 Observability，也不要用 `AUTH_DISABLED` 代替这次 E2E。
-3. **UI-A 会话列表 = 节点或服务身份的 API smoke；浏览器 human E2E = BLOCKED。**
+3. **UI-A = 节点 mTLS API smoke；浏览器 human E2E = BLOCKED。**
    - `route-security` 把 `GET /api/v1/market/sessions` 登记为 human `mkt.session.list`（`principal: 'human'`，动作 `mkt.session.read`）。
    - 同一路由的 handler 在认证开启时只接受 `auth.nodeId` 或 `auth.serviceId`，否则 403 `NODE_IDENTITY_REQUIRED`（`listing sessions requires a resource identity`，`session-api.ts` GET list handler）。**human admin 同样 403。** 这是路由登记 / PDP 与 handler 口径不一致，不是环境故障，也不是登录失败。
    - B 线另开 **P11-B-HUMAN-READ**。UI-A 在生产上能否由 human 使用，依赖该任务。**139 不阻塞于它**：139 的 UI-A 改为节点 API smoke，UI-A human 浏览器 E2E 标 BLOCKED。
-   - 节点 API smoke 只发 `GET /api/v1/market/sessions`。认证开启后，租户来自身份绑定（节点 `auth.tenantId`，服务 `auth.serviceTenantId` 或 `SERVICE_TENANT_ID`），不把 query `tenantId` 当成租户来源。
-   - **不要**用节点或服务身份 `GET …/manifest`。非 humanRead 会把首次取 Manifest 的会话置为 `LOADING`（写副作用），违背只读 smoke。Manifest、租约、Grant、nonce 的页面断言随 human E2E 一并 BLOCKED，不用节点 Manifest 调用补做。
+   - 139 的 UI-A 调用方是节点 mTLS。认证开启后，租户来自 `auth.tenantId`，不把 query `tenantId` 当成租户来源。
+   - **Manifest 只读边界**（`markSessionLoading` 只更新 `status='MANIFEST_READY'` 的行）：非 humanRead 的 `GET …/manifest` 会把 **`MANIFEST_READY` 置为 `LOADING`**。节点 mTLS 的 Manifest smoke **只用非 `MANIFEST_READY` 夹具**：F-04 `READY`、F-05 `DEGRADED_READY`、F-06 `LOAD_FAILED`、F-07 无报告。调用前后核对 `market_session.status`，不得变成 `LOADING`。
+   - **F-03（`MANIFEST_READY`）的 Manifest** 只走 humanRead（人类身份、有 `mkt.session.read`、且不是 node/service）。没有这条人类读路径就记 **NOT RUN**。不得用节点 mTLS 去取 F-03 的 Manifest，也不得为了 smoke 改掉 `MANIFEST_READY`。页面上的 Manifest / nonce 展示仍属 human E2E，保持 BLOCKED。
    - 资源目录 `GET /api/v1/market/dsh/resources` 走 `requireServiceOrUser`（human 持 `mkt.resource.read` 或 `admin` 等读角色，或 `flt`/`sec` 服务）。它不是节点列表身份。human admin 可以读到资源下拉，但选中资源后的会话列表仍是 403。资源目录 200 **不能**当成 UI-A 浏览器 E2E 通过。
 4. **UI-A 列表默认状态过滤**：不传 `status` 时后端默认只返回 `PENDING_SESSION_STATUSES = ['MANIFEST_READY','LOADING','LOAD_FAILED']`（`session-store.ts`）。`READY` / `DEGRADED_READY` 必须显式带 `status=`。这是预期行为，不应当成「会话丢失」。节点 API smoke 用 query 带状态；页面上的「会话状态筛选」属于 BLOCKED 的浏览器 E2E。
 5. **UI-A 资源门禁（仅节点/服务身份能走到这里）**：列表请求会对 `resourceId` 做资源门禁。资源非 `REGISTERED`，或 attestation 缺失/过期，返回 403 `SHR_*`（如 `SHR_TENANT_MISMATCH`、`SHR_ATTESTATION_INVALID`、`SHR_RESOURCE_SUSPENDED`）。human 在门禁之前就已经 403 `NODE_IDENTITY_REQUIRED`，所以 `SHR_*` 只属于节点 API smoke。主夹具资源需满足门禁；负向资源用于该 smoke 的错误态。
-6. **UI-A Manifest 的真实响应形状（页面断言 BLOCKED，样例仍以真实 DTO 为准）**：`GET /api/v1/market/sessions/:sessionId/manifest` 返回 `{ manifest, session, lease, serverTime }`。没有顶层 `digest` / `status`。digest 在 `session.sessionManifestDigest`，响应头有 `X-EAAGP-Manifest-Digest` 与 `Cache-Control: no-store`。`session.grant` 只有 `{ grantId, status, expiresAt }`，没有 `effectiveStatus`（UI 用 `status` 回退展示）。`session` 与签名正文都没有 `assignmentId`、`buildArtifactId`、失败原因。`lease.nonce` 真实存在，证据必须脱敏。B 线夹具文档 §2 的 `{ digest, status, lease:{grantId,expiresAt,nonce}, manifest }` **不是**现行 wire shape，断言时丢弃该样例。
+6. **UI-A Manifest 的真实响应形状**（主线 `5eb6b7c` 夹具说明已按此更正；仍以真实 DTO 为准）：`GET /api/v1/market/sessions/:sessionId/manifest` 返回 `{ manifest, session, lease, serverTime }`。没有顶层 `digest` / `status`。digest 在 `session.sessionManifestDigest`，响应头有 `X-EAAGP-Manifest-Digest` 与 `Cache-Control: no-store`。`session.grant` 只有 `{ grantId, status, expiresAt }`，没有 `effectiveStatus`。`session.resource` 是资源快照，**含 attestation 字段**；不得写成「UI-A 的 Manifest DTO 没有 attestation」。列表摘要和签名正文没有 `assignmentId`、`buildArtifactId`、失败原因。`lease.nonce` 在顶层 `lease` 和 `session.lease` 两处都有，证据必须脱敏。页面展示仍 BLOCKED。
 7. **UI-B 详情/列表的真实形状（夹具文档 §3 片段不作样例）**：列表项是 `{ sessionId, tenantId, status, createdAt, updatedAt, role, release, node:{resourceId,nodeId,runtimeInstanceId}, taskCount, lease, missing }`，另有 `nextCursor` 与可选 `ignoredFilters`。列表没有 `skillLoad`，列表上的 `node` 没有 `assignment` / `attestationDigest`。详情顶层是 `sessionId, tenantId, status, createdAt, updatedAt, role, release, assets, manifest, authorization, node, skillLoad, runtimeSession, tasks, truncated, lifecycle, traceability, missing`，**没有**顶层 `session` 对象。`node.assignment.assignmentId` 与 `release.artifactId` 在详情里。`node` 只有 `attestationDigest`，没有 attestation 的 state / expiresAt / valid。夹具文档 §3 的 `{ node, session, release, skillLoad }` 只是片段，断言以消费清单 §2.2 / §3.2 / §3.3 为准。
 
 ---
@@ -76,28 +78,28 @@
 >
 > 执行面只有两类：
 > - **UI-B human E2E**：lab human admin，浏览器 + Observability API。
-> - **UI-A 节点 API smoke**：节点 mTLS 或服务身份，只读 `GET /api/v1/market/sessions`。摘要只有 `sessionId`、`status`、`tenantId`、`manifestRef`（Manifest 路径，不是 digest）、`expiresAt`、`resourceId`，以及 `nextCursor: null`。没有 `assignmentId`、`buildArtifactId`、失败原因、`skillLoad`。
+> - **UI-A 节点 mTLS API smoke**：列表 `GET /api/v1/market/sessions`，以及 **非 `MANIFEST_READY`** 会话的 `GET …/manifest`。列表摘要只有 `sessionId`、`status`、`tenantId`、`manifestRef`（Manifest 路径，不是 digest）、`expiresAt`、`resourceId`，以及 `nextCursor: null`。没有 `assignmentId`、`buildArtifactId`、失败原因、`skillLoad`。
 >
-> UI-A 的页面徽标、Manifest、租约、Grant、nonce 属于浏览器 human E2E，本次全部 **BLOCKED**（P11-B-HUMAN-READ）。下表不再把这些页面文案写成 139 的通过条件。
+> UI-A 的页面徽标、租约回显、Grant 文案、nonce DOM 属于浏览器 human E2E，本次 **BLOCKED**（P11-B-HUMAN-READ）。下表不把这些页面文案写成 139 的通过条件。
 
 | 夹具 ID | 场景 | 执行面 | 构造要求（真实 DTO / DB） | 断言 | 确认 |
 |---|---|---|---|---|---|
 | F-01 | 主 DSHResource | 数据共用。UI-B human E2E 读详情；UI-A 节点 API smoke 用其 `resourceId` | `flt_dsh_resource`：`resourceId`、`tenantId=tenant-a`、`nodeId`、`runtimeInstanceId`、`displayName`、`registrationStatus=REGISTERED`、attestation digest 非空且未过期（state `VALID`/`EXPIRING`）。关联 `runtime_instance` 与一条匹配的 `runtime_assignments` | UI-B：详情 `node.assignment.assignmentId`、`node.runtime` 有值，无 attestation 缺失 gap。UI-A 节点 API：对该 `resourceId` 的列表 200，项里只有摘要六字段。human 资源目录可以 200，但选中后的会话列表预期 403，不据此判 UI-A E2E 通过 | 待环境提供 |
-| F-02 | 负向资源（按需 2 个） | ① UI-A 节点 API smoke（门禁）。② UI-B human E2E（详情缺口） | ① `REGISTERED` 但 attestation digest 缺失或已过期，或 `registrationStatus=SUSPENDED`。② 无 `runtime_assignments` 和/或无 `runtime_instance` | ① 节点/服务身份列表 403 `SHR_*`（按实际 code 记录）。human 打同一 URL 预期仍是 `NODE_IDENTITY_REQUIRED`，到不了 `SHR_*`，页面 ErrorBlock 不在 139 验收。② UI-B：`ATTESTATION_NOT_RECORDED` 和/或 `ASSIGNMENT_NOT_RECORDED`；不推断 attestation 健康 | 待环境提供 |
-| F-03 | S_MANIFEST_READY | UI-A 节点 API smoke（默认列表）+ UI-B human E2E（列表投影） | `market_session.status=MANIFEST_READY`；租户与资源一致；`expires_at` 在未来；有 manifest、lease、grant。nonce 只用哨兵，不进证据 | UI-A 节点 API：不带 `status` 的列表包含该会话，`status=MANIFEST_READY`，无失败字段。UI-B 列表投影「待装载」，不是绿色 Ready。页面徽标与 Manifest 展示 BLOCKED | 待环境提供 |
+| F-02 | 负向资源（按需 2 个） | ① UI-A 节点 mTLS API smoke（门禁）。② UI-B human E2E（详情缺口） | ① `REGISTERED` 但 attestation digest 缺失或已过期，或 `registrationStatus=SUSPENDED`。② 无 `runtime_assignments` 和/或无 `runtime_instance` | ① 节点 mTLS 列表 403 `SHR_*`（按实际 code 记录）。human 打同一 URL 是已知 BLOCKED（`NODE_IDENTITY_REQUIRED`，等 P11-B-HUMAN-READ），到不了 `SHR_*`，不记成环境故障或新缺陷。② UI-B：`ATTESTATION_NOT_RECORDED` 和/或 `ASSIGNMENT_NOT_RECORDED`；不推断 attestation 健康 | 待环境提供 |
+| F-03 | S_MANIFEST_READY | UI-A 节点 mTLS **只读列表**。Manifest 不走节点。UI-B human E2E 看列表投影 | `market_session.status=MANIFEST_READY`；租户与资源一致；`expires_at` 在未来；有 manifest、lease、grant。nonce 只用哨兵，不进证据 | 节点 mTLS 列表（不带 `status`）包含该会话，`status` 仍是 `MANIFEST_READY`。**禁止**节点 `GET …/manifest`（会变成 `LOADING`）。Manifest 只允许 humanRead；做不到则 NOT RUN。不得为 smoke 改状态。UI-B 列表投影「待装载」。页面徽标 BLOCKED | 待环境提供 |
 | F-04 | S_READY，有 loaded | **UI-B human E2E** 为 Ready 判定。UI-A 节点 API 只核对摘要 `status` | 会话 `READY`。最近一条 `market_ready_evidence.status=READY`。现网顶层 `evidence.loaded`（或历史 `evidence.loadReport.loaded`）至少 1 条 `LOADED`，`degraded=[]`，`failures=[]`。有 assignment 与 node | UI-B 详情：`skillLoad.loaded.length>0` 且 failures、degraded 皆空，报告状态不是 `LOAD_FAILED`/`FAILED`/`DRIFT`/`UNKNOWN`/`DEGRADED_READY`/`DEGRADED` 时，`data-projection="loaded"`、`data-load-report="yes"`、绿色「Loaded / Ready」。列表行仍是「未记录」（列表 DTO 无 `skillLoad`），原始状态 `READY`。UI-A 节点 API：仅 `status=READY` 筛选返回该摘要；**不**因 `status=READY` 断言已装载。页面绿色徽标 BLOCKED | 待环境提供 |
 | F-05 | S_DEGRADED | UI-B human E2E。UI-A 节点 API 只核对摘要 `status` | 会话 `DEGRADED_READY`。`market_ready_evidence.status=DEGRADED_READY`（库允许 `READY`/`DEGRADED_READY`/`FAILED`）。`degraded[]` 至少 1 条有 `code` 与 `message`，`failures=[]` | UI-B：`data-projection="degraded"`，label「降级就绪 DEGRADED_READY」，warning，不是 success；表显示 `code · message`。UI-A 节点 API：`status=DEGRADED_READY` 筛选返回摘要，摘要里没有 `degraded[]`。页面徽标 BLOCKED | 待环境提供 |
 | F-06 | S_LOAD_FAILED | UI-B human E2E。UI-A 节点 API 只证明摘要没有失败字段 | 会话 `LOAD_FAILED`。`market_ready_evidence.status=FAILED`。`failures[]` 的 `code`+`message`，**或** `error_code`（校验失败时 failures 可能为空）。不要求 UI-A 摘要里出现失败字段 | UI-B：`data-projection="load_failed"`，label「加载失败 LOAD_FAILED」。有 failures 时表显示 code 与 `code · message`；failures 为空时接受并展示 `skillLoad.errorCode`，不把空表判成夹具失败。UI-A 节点 API：摘要与「失败字段不存在」一致；页面「未记录（原因未知）」BLOCKED | 待环境提供 |
 | F-07 | S_NO_REPORT（有 Assignment，无 Ready 证据） | **UI-B human E2E** | 会话 `READY`（或 `ACTIVE`），无 `market_ready_evidence`。有 `runtime_assignments`、manifest、lease。`missing` 含 `READY_EVIDENCE_NOT_RECORDED` | 详情 `data-projection="unrecorded"`、`data-load-report="no"`、label「未记录」、neutral，不是绿色。Ready 计数 0。列表指标「Loaded/Ready」固定「未记录」。UI-A 摘要若 `status=READY`，只记录状态，不把它当成 loaded | 待环境提供 |
-| F-08 | 跨租户 | **UI-B human E2E**（真实成员校验）。UI-A 节点 API 另记身份租户绑定，不混用 | `tenant-b` 有资源与会话。human admin 只是 `tenant-a` 成员 | UI-B：`GET /api/v1/tenants/tenant-b/sessions` → 403 `AUTHZ_DENIED`；`GET /api/v1/tenants/tenant-a/sessions/<tenant-b 的 sessionId>` → 404 `RESOURCE_NOT_FOUND`。必须用真实 human 成员关系。`AUTH_DISABLED` 下构造不了，若只做了渲染 smoke，本夹具记 NOT RUN，不记 PASS | 待环境提供 |
+| F-08 | 跨租户 | **UI-B human E2E**（真实成员校验）。UI-A 节点 mTLS 只记录身份上的租户，不混用 | `tenant-b` 有资源与会话。human admin 只是 `tenant-a` 成员 | UI-B：`GET /api/v1/tenants/tenant-b/sessions` → 403 `AUTHZ_DENIED`；`GET /api/v1/tenants/tenant-a/sessions/<tenant-b 的 sessionId>` → 404 `RESOURCE_NOT_FOUND`。必须用真实 human 成员关系。做不到则 NOT RUN，不改用 `AUTH_DISABLED` | 待环境提供 |
 | F-09 | 有 / 无 `attestationDigest` | **UI-B human E2E** | 同一 `tenant-a`：一条详情 `node.attestationDigest` 非空；另一条为 null（或借 F-02） | 有 digest：只显示 digest（可 shortDigest），不写健康/有效/过期。无 digest：「未记录」且 gap 含 `ATTESTATION_NOT_RECORDED`。Observability 详情没有 state/expiry/valid，不得推断。UI-A Manifest `session.resource` 虽有 `attestationState`，页面未字段化，且 Manifest 页面断言 BLOCKED，不在本夹具验收 | 待环境提供 |
-| F-10 | Grant REVOKED / EXPIRED（可构造才做） | 数据准备。**UI-A 页面 Grant 区 BLOCKED**（在 Manifest 响应里，节点 GET Manifest 有写副作用） | ACTIVE Grant 绑在 F-03 或 F-04。另造 `REVOKED`、`EXPIRED`。真实字段是 `session.grant.status` 与 `expiresAt`，没有 `effectiveStatus` | 不可构造则 NOT RUN。不把 Grant 状态写成数据权限。解除 BLOCKED 之前，不要求页面出现 Grant 提示文案。UI-B 详情若返回 `authorization.grantId` / `grantStatus`，按实际值记录，不发明 `effectiveStatus` | 待环境提供 |
+| F-10 | Grant REVOKED / EXPIRED（可构造才做） | 数据准备。页面 Grant 区 BLOCKED。节点 Manifest 只允许打在非 `MANIFEST_READY` 的会话上 | ACTIVE Grant 绑在 F-04（`READY`），不要绑在 F-03 上再拿节点去取 Manifest。另造 `REVOKED`、`EXPIRED`。真实字段是 `session.grant.status` 与 `expiresAt`，没有 `effectiveStatus` | 不可构造则 NOT RUN。节点 mTLS 只对非 `MANIFEST_READY` 会话读 `session.grant`，调用后状态不变。不把 Grant 状态写成数据权限。UI-B 详情的 `authorization.grantId` / `grantStatus` 按实际值记录 | 待环境提供 |
 | F-11 | legacy 缺失会话（可选） | **UI-B human E2E** | 无 manifest / grant / task / runtime session 绑定。`missing[]` 含对应 reason | 详情 HTTP 200，各区「未记录」+ reason 原文与中文说明，不 500，不补默认值 | 待环境提供 |
 | F-12 | 空列表 | UI-A 节点 API smoke + UI-B human E2E | 一个无匹配会话的资源；一个无会话或筛选无结果的租户 | UI-A 节点 API：`{ items: [] }`，`nextCursor: null`。UI-B：`{ items: [] }` 时页面 EmptyBlock「该租户暂无匹配会话」。UI-A 页面空态文案 BLOCKED | 待环境提供 |
 
 **夹具确认（环境 owner / B 线，执行时填写，不在本计划里发明样例 JSON）**：
 - 每条给出夹具 ID、租户、`sessionId` / `resourceId` / `grantId` / `assignmentId` / `leaseId`、状态、`skillLoad` 摘要（loaded / degraded / failures 的条数，或 `errorCode`）、`missing[]` 的 reason。
-- 期望响应只抄**当次真实响应**并脱敏。不要改写回夹具文档 §2 的 Manifest 片段，也不要改写回 §3 那个带顶层 `session` 的片段。
+- 期望响应只抄**当次真实响应**并脱敏。形状对照主线 `5eb6b7c` 的夹具说明；不一致时以真实 DTO 为准。夹具说明 §3 的 F1–F7 不要按编号套到本计划的 F-01～F-12。
 - F-04 至少覆盖现网顶层 `evidence.loaded`。历史 `evidence.loadReport.*` 有则加一条，没有则 NOT RUN。
 - `UNKNOWN` / `DRIFT`：`market_session` 与 `market_ready_evidence` 的 CHECK 都不允许这两个值。真实后端不可构造，记 NOT RUN（由 console 单测覆盖），不改 schema。见 §4.3 B-04。
 
@@ -109,28 +111,28 @@
 
 - **只发 GET**。记录 URL（去掉凭据）、HTTP 状态、错误包络 `{error:{code,message,requestId}}`。不记录 Cookie、Authorization、客户端证书、nonce。
 - **UI-B** 用 lab human admin：浏览器走 console dev 代理，或 API 带临时 cookie。先 API，再页面（选择器见 §5.2）。
-- **UI-A 列表**用节点 mTLS 或服务身份，直接打 lab 的 `GET /api/v1/market/sessions`。`preflight.mjs` 走的是 human cookie / `/auth/me`，在认证开启时这条列表会 403 `NODE_IDENTITY_REQUIRED`。那个 403 是 A-08 的预期负向结果，不是预检脚本坏了，也不是改用 `AUTH_DISABLED` 的理由。
+- **UI-A** 用节点 mTLS 直接打 lab。`preflight.mjs` 走 human cookie。认证开启时它打到的 `GET /api/v1/market/sessions` 会 403 `NODE_IDENTITY_REQUIRED`。这是 A-08 的已知 BLOCKED，不是预检失败，也不是环境故障。
 - 对象 ID 写入证据，并标明 `lab` 或 `integration`。浏览器里若出现非 GET，立即停止并记 FAIL。
-- 页面级 UI-A 断言一律 BLOCKED，见 §4.2 与 §5.3。不要为了做页面断言去调节点身份的 Manifest。
+- 页面级 UI-A 断言一律 BLOCKED，见 §5.3。节点 mTLS 可以 `GET …/manifest`，但只能打 F-04 / F-05 / F-06 / F-07。F-03 除外。调用后状态不得变成 `LOADING`。
 
 ### 4.2 UI-A：节点 API smoke，以及 BLOCKED 的浏览器用例
 
 | 用例 | 执行面 | 夹具 | 请求与期望 | 证据 |
 |---|---|---|---|---|
 | A-01 资源目录 | human admin API（不是节点身份，也不是 UI-A E2E 通过条件） | F-01 | `GET /api/v1/market/dsh/resources?limit=100` → 200。项含 `resourceId`、`tenantId`、`displayName`、`runtimeInstanceId`、`registrationStatus`、`attestation.state` 等（消费清单 §2.1.1）。页面下拉文案留到 P11-B-HUMAN-READ 之后，本次不截图验收 | 脱敏 API 样例 |
-| A-02 默认待装载列表 | **UI-A 节点 API smoke** | F-03；可选 LOADING / LOAD_FAILED | 节点或服务身份 `GET /api/v1/market/sessions?resourceId=<F-01>&limit=100`，不带 `status`。认证开启后不要靠 query `tenantId` 指定租户。200，且只含 `MANIFEST_READY` / `LOADING` / `LOAD_FAILED`。每项只有 `sessionId`、`status`、`tenantId`、`manifestRef`、`expiresAt`、`resourceId`；`nextCursor` 为 null。响应里没有 `assignmentId`、失败字段、`skillLoad`。页面徽标 BLOCKED | 脱敏 API 样例 |
+| A-02 默认待装载列表 | **UI-A 节点 mTLS API smoke** | F-03；可选 LOADING / LOAD_FAILED | 节点 mTLS `GET /api/v1/market/sessions?resourceId=<F-01>&limit=100`，不带 `status`。认证开启后不要靠 query `tenantId` 指定租户。200，且只含 `MANIFEST_READY` / `LOADING` / `LOAD_FAILED`。每项只有 `sessionId`、`status`、`tenantId`、`manifestRef`、`expiresAt`、`resourceId`；`nextCursor` 为 null。响应里没有 `assignmentId`、失败字段、`skillLoad`。不要对其中的 F-03 再取 Manifest。页面徽标 BLOCKED | 脱敏 API 样例 |
 | A-03 按状态筛选 | **UI-A 节点 API smoke** | F-04、F-05 | 同一身份，`status=READY` 返回 F-04 的摘要；`status=DEGRADED_READY` 返回 F-05 的摘要。仍是那六个字段。`status=READY` 不等于 loaded。页面徽标 BLOCKED | 脱敏 API 样例 |
-| A-04 LOAD_FAILED 摘要无失败字段 | **UI-A 节点 API smoke** | F-06 | `status=LOAD_FAILED` 返回 F-06 摘要，body 中没有 failure / error / loadFailure 字段。不调用 Manifest。失败 code/message 只在 UI-B `skillLoad` 上断言（B-03）。页面「未记录（原因未知）」BLOCKED | 脱敏 API 样例 |
-| A-05 Manifest / 租约 / Grant / nonce | **BLOCKED**（UI-A 浏览器 human E2E，P11-B-HUMAN-READ） | F-03 或 F-04 | 节点/服务身份**不调用** `GET …/manifest`（会把会话打成 `LOADING`）。解除 BLOCKED 之后才断言真实形状 `{ manifest, session, lease, serverTime }`、`session.grant={grantId,status,expiresAt}`、nonce 不出现在 DOM。本次证据写 BLOCKED，不写 PASS | BLOCKED 记录 |
-| A-06 Grant 过期/撤销页面 | **BLOCKED**（同上） | F-10 | 真实字段是 `session.grant.status`，没有 `effectiveStatus`。不可构造则 NOT RUN。页面 Grant 提示不在本次验收 | BLOCKED 或 NOT RUN |
+| A-04 LOAD_FAILED 摘要无失败字段 | **UI-A 节点 mTLS API smoke** | F-06 | `status=LOAD_FAILED` 返回 F-06 摘要，body 中没有 failure / error / loadFailure 字段。失败 code/message 只在 UI-B `skillLoad` 上断言（B-03）。页面「未记录（原因未知）」BLOCKED。这条会话的 Manifest 放在 A-05，不在这里顺手调用 | 脱敏 API 样例 |
+| A-05 Manifest / 租约 / Grant / nonce | **UI-A 节点 mTLS API smoke**（仅非 `MANIFEST_READY`）。页面 DOM 仍 BLOCKED | F-04、F-05、F-06、F-07。**不含 F-03** | 节点 mTLS `GET /api/v1/market/sessions/<id>/manifest` → 200，形状 `{ manifest, session, lease, serverTime }`。`session.grant` 为 `{ grantId, status, expiresAt }`。`session.resource` 可含 attestation 字段。nonce 脱敏。调用前记录 status，调用后仍是原来的 `READY` / `DEGRADED_READY` / `LOAD_FAILED`（或无报告时的原状态），**不是 `LOADING`**。F-03 的 Manifest 走 humanRead，否则 NOT RUN；节点不得调用 | 脱敏 API 样例 + 调用前后 status |
+| A-06 Grant 过期/撤销 | 节点 mTLS API，仅当 Grant 挂在非 `MANIFEST_READY` 会话上。页面 BLOCKED | F-10 | `session.grant.status` 为 `REVOKED` 或 `EXPIRED`，没有 `effectiveStatus`。不可构造则 NOT RUN。调用后会话状态不变。页面 Grant 提示不在本次验收 | 脱敏 API 样例，或 NOT RUN |
 | A-07 空列表 | **UI-A 节点 API smoke** | F-12 | 无匹配会话 → `{ items: [], nextCursor: null }`。页面空态文案 BLOCKED | 脱敏 API 样例 |
-| A-08 身份 403 与资源门禁 | 负向 API。human 403 是口径确认，不是环境故障 | F-02；human admin | ① human admin `GET /api/v1/market/sessions?resourceId=…` → 403 `NODE_IDENTITY_REQUIRED`。记为预期，并注明 UI-A human E2E BLOCKED / P11-B-HUMAN-READ。② 节点或服务身份打 F-02 → 403 `SHR_*`（按实际 code）。③ 不在本次用 Manifest 探 404。④ 后端不可达则 NOT RUN，不注入故障除非环境 owner 允许 | 脱敏 API 样例（无证书、无 cookie） |
-| A-09 租户来自身份 | **UI-A 节点 API smoke** | F-01 | 列表带 `resourceId`。租户以节点/服务身份绑定为准，记录实际 `items[].tenantId`。不得全局枚举。不用 `AUTH_DISABLED` 改 query `tenantId` 来制造 `SHR_TENANT_MISMATCH`。跨租户 403/404 用 UI-B F-08 | 脱敏 API 样例 |
-| A-10 终态 Manifest | **BLOCKED / NOT RUN** | 可选 TERMINATED | 依赖 Manifest GET。节点路径有写副作用风险（终态本身会 409，但仍不作为本次只读 smoke）。无夹具记 NOT RUN | BLOCKED 或 NOT RUN |
+| A-08 human 403 与资源门禁 | ① 已知 **BLOCKED**，等 P11-B-HUMAN-READ。不是环境阻塞，不是缺陷线索，不新开缺陷。② 节点 mTLS 的门禁负向 | F-02；human admin | ① human admin `GET /api/v1/market/sessions?resourceId=…` → 403 `NODE_IDENTITY_REQUIRED`。结论写 BLOCKED（P11-B-HUMAN-READ），不写环境故障，不写产品缺陷。② 节点 mTLS 打 F-02 → 403 `SHR_*`（按实际 code）。③ 后端不可达则 NOT RUN | 脱敏 API 样例（无证书、无 cookie） |
+| A-09 租户来自身份 | **UI-A 节点 mTLS API smoke** | F-01 | 列表带 `resourceId`。租户以节点 `auth.tenantId` 为准，记录实际 `items[].tenantId`。不得全局枚举。跨租户 403/404 用 UI-B F-08 | 脱敏 API 样例 |
+| A-10 终态 Manifest | 可选。无夹具则 NOT RUN | 可选 TERMINATED | `GET …/manifest` 在关闭状态上返回 409 `SESSION_TERMINATED`，并且发生在 `markSessionLoading` 之前，所以不会把终态改成 `LOADING`。无夹具记 NOT RUN。页面 ErrorBlock 仍属 human E2E，BLOCKED | API 样例或 NOT RUN |
 
 ### 4.3 UI-B 会话可观测性（human admin 真实 E2E；页面：运行中心 → 会话可观测性）
 
-节点或服务身份调用本组接口预期 403 `HUMAN_ONLY`，记一条负向即可，不拿来做页面 E2E。列表项字段以 §2.2 第 7 条为准，不要按夹具文档 §3 的顶层 `session` 对象去断言。
+节点或服务身份调用本组接口预期 403 `HUMAN_ONLY`，记一条负向即可，不拿来做页面 E2E。列表项字段以 §2.2 第 7 条和主线 `5eb6b7c` 为准；不一致时以真实 DTO 为准。
 
 | 用例 | 夹具/前置 | API 请求与期望 | UI 断言 | 证据 |
 |---|---|---|---|---|
@@ -150,7 +152,7 @@
 |---|---|---|---|
 | UI-A 顶层 failure reason | 列表摘要与 Manifest 响应都没有失败原因字段 | 页面「未记录（原因未知）」属 human E2E，本次 BLOCKED | 节点 API smoke 只断言列表 body 没有失败字段（A-04）。code/message 只在 UI-B `skillLoad.failures` 或 `skillLoad.errorCode`（B-03） |
 | UI-A `assignmentId`/`buildArtifactId` | 列表摘要没有这两字段。签名 Manifest 正文也没有 artifact id | 页面「未记录」属 human E2E，本次 BLOCKED | 节点 API smoke 不断言这两个字段出现。UI-B 用详情 `node.assignment.assignmentId` 与 `release.artifactId` |
-| UI-A `lease.nonce` | Manifest 响应与正文含 nonce | 页面替换为「已下发（控制台不回显）」属 human E2E，本次 BLOCKED | 本次不调用节点 Manifest。证据仍禁止落下 nonce 真值 |
+| UI-A `lease.nonce` | Manifest 响应的 `lease.nonce` 与 `session.lease.nonce`，以及正文，都含 nonce | 页面替换为「已下发（控制台不回显）」属 human E2E，本次 BLOCKED | A-05 的节点样例必须脱敏。不得对 F-03 取 Manifest |
 | UI-B `attestationDigest` | 只有 digest，无 state/expiry/valid | 显示 digest 或「未记录」；不推断 attestation 健康；缺失时给 `ATTESTATION_NOT_RECORDED` gap | 见 B-05；列出「attestation health 未补前显示未记录/不推断」 |
 | UI-B `loadReport/loaded` | 详情 `skillLoad` 折入 `evidence.loaded`（现网顶层，兼容历史 `evidence.loadReport`） | 绿色 Ready 仅由 loaded 报告支撑 | 见 B-02 |
 | UI-B `skillLoad.degraded/failures` | 详情条目有 `code`/`message`；校验失败时 failures 可为空而 `errorCode` 有值 | 有条目则显示 `code · message`；failures 为空时看 `errorCode` | 见 B-03 |
@@ -161,7 +163,7 @@
 
 ## 5. 浏览器 E2E 用例（页面级）
 
-139 的浏览器 E2E 只做 **UI-B**（§5.4），身份是 lab human admin。**§5.3 UI-A 整段 BLOCKED**，留给 P11-B-HUMAN-READ；步骤留在这里，避免以后重写，但本次不得标 PASS。`AUTH_DISABLED` 渲染 smoke 即使跑了 §5.3，也只记「绕过认证、非 E2E 验收」，不算本节通过。
+139 的浏览器 E2E 只做 **UI-B**（§5.4），身份是 lab human admin。**§5.3 UI-A 整段 BLOCKED**，留给 P11-B-HUMAN-READ；步骤留在这里，避免以后重写，但本次不得标 PASS。139 不跑 `AUTH_DISABLED` 渲染 smoke。
 
 ### 5.1 运行环境与方式（A/C 准备）
 
@@ -169,8 +171,7 @@
 - **方案 A（推荐，零新增依赖）**：复用 `console/scripts/validate-ui.mjs` 的 CDP 模式：headless Chrome (`--headless=new --remote-debugging-port=... --user-data-dir=<临时目录>`) + WebSocket + `Runtime.evaluate`/`Page.captureScreenshot`；可把本次 E2E 脚本作为 lab 外部脚本放在 `.tasks/in-progress/P11-UI-SMOKE/`（仅骨架/说明，不纳入产品构建与依赖）。本次仅提供计划与只读预检骨架，**E2E 脚本在环境到位后按此执行**。
 - **方案 B（可选）**：若环境 owner/A/C 另有 Playwright 运行环境，可在临时工具目录使用 Playwright；**不向 console/package.json 增加依赖**；截图/录屏规范相同。
 - `console` 启动（见 §7）：`GOVERNANCE_API_URL=<lab 后端>` + `npm run dev`（Vite dev proxy 代理 `/api`、`/healthz`、`/auth`；`vite preview` 没有配置 proxy，不能直接用 preview 指向 lab 后端，除非另加反向代理）。
-- 登录（UI-B）：在临时 Chrome profile 里用 lab human admin 完成一次登录。cookie 留在该 profile，不复制进仓库或证据。
-- `AUTH_DISABLED=true` 不作为登录方案。Owner 若批准只做页面渲染，必须在证据首行写「绕过认证、非 E2E 验收」，并且不覆盖 §5.4 的 human admin 结果。
+- 登录（UI-B）：在临时 Chrome profile 里用 lab human admin 完成一次登录。cookie 留在该 profile，不复制进仓库或证据。不用 `AUTH_DISABLED` 代替这次登录。
 - 页面无 URL 路由：所有导航通过侧栏按钮点击完成（`运行中心` → `交付会话` / `会话可观测性`）；用 `data-current-view`、`data-view`、`data-session-id`、`data-projection`、`data-load-report`、`data-testid="delivery-projection"`、`data-field="code"`、`data-field="failure-reason"` 等属性定位断言。
 
 ### 5.2 稳定选择器 / 断言锚点
@@ -183,7 +184,7 @@
 
 ### 5.3 E2E-A：交付会话流程（BLOCKED，等 P11-B-HUMAN-READ）
 
-human admin 打开「交付会话」后，`GET /api/v1/market/sessions` 返回 403 `NODE_IDENTITY_REQUIRED`。下面步骤是解除 BLOCKED 之后的页面清单，不是 139 的验收项。本次证据对 E2E-A1..A7 记 BLOCKED，并引用 A-08 的 403 样例。不要用 `AUTH_DISABLED` 把这些步骤跑成 PASS。
+human admin 打开「交付会话」后，`GET /api/v1/market/sessions` 返回 403 `NODE_IDENTITY_REQUIRED`。这是已知 BLOCKED（P11-B-HUMAN-READ），不是环境问题，也不是新的缺陷线索。下面步骤是解除 BLOCKED 之后的页面清单，不是 139 的验收项。本次对 E2E-A1..A7 记 BLOCKED，并引用 A-08。
 
 | 步骤 | 操作（真实页面） | 断言 | 截图/证据名 |
 |---|---|---|---|
@@ -225,8 +226,8 @@ human admin 打开「交付会话」后，`GET /api/v1/market/sessions` 返回 4
 
 1. **环境标签**：`lab` / `integration` + 环境名、后端地址（非生产）、后端版本/commit、迁移号（如可知）、console 分支/commit、Node/Chrome 版本、执行时间（含时区）。
 2. **对象 ID 清单**：`sessionId` 列表（按状态）、`resourceId`、`grantId`、`assignmentId`、`leaseId`、`manifestRef`、租户 ID（与夹具 F-01..F-12 对应）。
-3. **API 响应脱敏样例**：UI-A 节点身份的会话列表（A-02/A-03/A-04/A-07/A-08）、human admin 的资源目录（A-01，如已调用）、UI-B 列表与详情（至少 F-04/F-05/F-06/F-07/F-09）。nonce 写成 `[REDACTED_NONCE]` 或删掉。不保存 Cookie、Authorization、客户端证书。本次不要求 Manifest 样例（A-05 BLOCKED，且节点 GET 有写副作用）。
-4. **浏览器截图/录屏**：覆盖可执行的 E2E-B1..B7。E2E-A 记 BLOCKED，不要求截图。若 Owner 批准了渲染 smoke，截图文件名或旁注必须含「绕过认证、非 E2E 验收」，且不计入本项。
+3. **API 响应脱敏样例**：UI-A 节点 mTLS 的会话列表（A-02/A-03/A-04/A-07/A-08/A-09）、非 `MANIFEST_READY` 的 Manifest（A-05，F-04/F-05/F-06/F-07）、human admin 的资源目录（A-01，如已调用）、UI-B 列表与详情（至少 F-04/F-05/F-06/F-07/F-09）。nonce 写成 `[REDACTED_NONCE]` 或删掉。不保存 Cookie、Authorization、客户端证书。F-03 的 Manifest 只有 humanRead 样例或 NOT RUN。
+4. **浏览器截图/录屏**：覆盖可执行的 E2E-B1..B7。E2E-A 记 BLOCKED，不要求截图。
 5. **断言结果表**：A-01..A-10、B-01..B-09、E2E-A/B 各标 `PASS` / `FAIL` / `BLOCKED` / `NOT RUN`。E2E-A 与 A-05/A-06/A-10 的预期结论是 BLOCKED（P11-B-HUMAN-READ），不是未填。
 6. **通过/失败记录与缺陷**：FAIL/BLOCKED 写明现象、期望、脱敏响应、是环境问题还是产品口径、下一步。UI-A human 403 的下一步是 P11-B-HUMAN-READ，不是再试登录。**不静默跳过。**
 7. **环境不可得时的记录**：若 12-16 环境未就绪，证据文件写明「环境未提供：× 项；已执行：预检/命令；结果：NOT RUN」，不得用单元测试、mock 或历史记录替代真实联调结论。
@@ -235,12 +236,12 @@ human admin 打开「交付会话」后，`GET /api/v1/market/sessions` 返回 4
 ### 6.2 退出条件（12-16 联调完成判定）
 
 **必须全部满足（lab/integration）**：
-- [ ] 环境标签、后端 URL、UI-B human admin、UI-A 节点或服务身份、租户绑定已记录，且非生产。未使用生产凭据或数据。
+- [ ] 环境标签、后端 URL、UI-B human admin、UI-A 节点 mTLS、租户绑定已记录，且非生产。未使用生产凭据或数据。
 - [ ] F-01～F-12 可执行项已按执行面记录。UNKNOWN/DRIFT、不可构造的 Grant、以及做不到的跨租户，标 `NOT RUN（原因）`。不伪造。
-- [ ] UI-A 节点 API smoke：A-02/A-03/A-04/A-07/A-08/A-09 有 PASS/FAIL/NOT RUN 与脱敏样例。human 列表 403 `NODE_IDENTITY_REQUIRED` 已记录为预期。A-05/A-06/A-10 与 E2E-A 为 BLOCKED（P11-B-HUMAN-READ），没有被写成 PASS。
+- [ ] UI-A 节点 mTLS API smoke：A-02/A-03/A-04/A-05/A-07/A-08/A-09 有 PASS/FAIL/NOT RUN 与脱敏样例。A-05 只覆盖非 `MANIFEST_READY`，且调用后状态不是 `LOADING`。F-03 Manifest 为 humanRead 或 NOT RUN。human 列表 403 记为 BLOCKED（P11-B-HUMAN-READ），不是环境阻塞，也不是新缺陷。E2E-A 为 BLOCKED，没有被写成 PASS。
 - [ ] UI-B human E2E：Ready 只由 loaded 报告支撑（assignment、manifest、`status=READY` 都不算）、DEGRADED_READY / LOAD_FAILED（failures 或 `errorCode`）、UNKNOWN/DRIFT 边界、attestation 只显示 digest、空/错误/403/404 有记录。
-- [ ] 浏览器 E2E 只要求 §5.4（E2E-B）。截图在 `.tasks/in-progress/P11-UI-SMOKE/`。只读：仅 GET，无写副作用，没有用节点身份取 Manifest。
-- [ ] 没有任何 `AUTH_DISABLED` 结果被写成 139 验收。若存在渲染 smoke，文案含「绕过认证、非 E2E 验收」，且有 Owner 批准记录。
+- [ ] 浏览器 E2E 只要求 §5.4（E2E-B）。截图在 `.tasks/in-progress/P11-UI-SMOKE/`。只读：仅 GET。节点 Manifest 没有把任何 `MANIFEST_READY` 会话改成 `LOADING`。
+- [ ] 证据里没有 `AUTH_DISABLED` 结果，也没有渲染 smoke。
 - [ ] 所有 FAIL/BLOCKED 已写下一步。证据无 nonce、cookie、证书、私钥。
 
 **失败/条件出口**：
@@ -263,7 +264,7 @@ $env:LAB_GOVERNANCE_URL = "https://<lab-host>:<port>"   # 必须是 lab/integrat
 $env:CHROME_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"  # 可选
 # UI-B human admin：cookie 只放当前进程，不入库、不进证据
 # $env:LAB_COOKIE = "<session-cookie>"
-# UI-A 列表 API smoke：节点 mTLS 由环境 owner 提供客户端证书路径（仓库外）。不要把 AUTH_DISABLED 设成验收开关。
+# UI-A：节点 mTLS。证书路径由环境 owner 提供，放在仓库外。不要设置 AUTH_DISABLED。
 ```
 
 ### 7.2 只读预检（先跑，确认环境可达/身份/租户/夹具）
@@ -282,7 +283,7 @@ node .tasks/in-progress/P11-UI-SMOKE/preflight.mjs `
   --out ".tasks/in-progress/P11-UI-SMOKE/runs/preflight.json"
 ```
 
-说明：`preflight.mjs` 使用 human cookie，适合 UI-B 与资源目录预检。认证开启时，它打到的 `GET /api/v1/market/sessions` 预期 403 `NODE_IDENTITY_REQUIRED`（A-08），**不要**为此打开 `AUTH_DISABLED`。它在非 human 身份下会拒绝继续调用 Manifest，以免触发 `LOADING`。UI-A 列表 smoke 另用节点或服务身份直接 GET 列表，不经过这个 cookie 脚本，也不要让该脚本的 403 被当成环境故障。它不是验收脚本。
+说明：`preflight.mjs` 使用 human cookie，适合 UI-B 与资源目录预检。认证开启时，它打到的 `GET /api/v1/market/sessions` 预期 403 `NODE_IDENTITY_REQUIRED`（A-08，已知 BLOCKED）。不要为此打开 `AUTH_DISABLED`，也不要把这个 403 写成环境故障或新缺陷。节点 mTLS 的列表和 Manifest（跳过 F-03）另发请求，不经过这个 cookie 脚本。它不是验收脚本。
 
 ### 7.3 启动 console dev 指向 lab 后端
 
@@ -297,16 +298,16 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 - `console/vite.config.ts` 读取服务端环境变量 `GOVERNANCE_API_URL`（默认 `http://localhost:3000`），并配置 `server.proxy` 代理 `/api`、`/healthz`、`/auth`；改 env 后需重启 dev server。
 - **`vite preview` 无 proxy 配置**：不要用 `npm run preview` 直接指向 lab 后端；如需 preview，另配反向代理（属环境 owner/A/C 运维，不改产品配置）。
 - 若 lab 后端为 HTTPS 且使用私有 CA：为 Vite 进程设置 `NODE_EXTRA_CA_CERTS=<lab-ca.pem>`（CA 放仓库外/临时目录），不要关闭 TLS 校验；若代理仍因证书报错，向环境 owner 确认 lab 是否提供内网 HTTP 端点。
-- 浏览器登录：UI-B 用 lab human admin。不要用 `AUTH_DISABLED=true` 打开控制台来做 139。Owner 批准的渲染 smoke 须在记录里写「绕过认证、非 E2E 验收」。
+- 浏览器登录：UI-B 用 lab human admin。不要用 `AUTH_DISABLED` 打开控制台。
 
 ### 7.4 执行顺序
 
 1. 填 §2.1，并收集 F-01..F-12 的真实 ID。期望 JSON 以当次响应为准，不照抄夹具文档片段。
 2. 跑 §7.2 的 human 预检（健康、`/auth/me`、租户、资源目录、UI-B）。UI-A 列表 403 按 A-08 归档。
-3. 用节点 mTLS 或服务身份做 §4.2 的列表 smoke（A-02、A-03、A-04、A-07、A-08、A-09）。不 GET Manifest。
-4. 启动 console dev（§7.3），用 human admin 做 §4.3 与 §5.4（E2E-B）。E2E-A 记 BLOCKED。
+3. 用节点 mTLS 做 §4.2：列表（A-02、A-03、A-04、A-07、A-08、A-09），以及非 `MANIFEST_READY` 的 Manifest（A-05，可选 A-06）。跳过 F-03 的节点 Manifest。记录调用前后状态。
+4. 启动 console dev（§7.3），用 human admin 做 §4.3 与 §5.4（E2E-B）。E2E-A 记 BLOCKED（已知，等 P11-B-HUMAN-READ）。
 5. 汇总到 `.tasks/in-progress/P11-UI-SMOKE/evidence.md`。
-6. 核对 §6.2。不改产品代码，不把渲染 smoke 写成验收。
+6. 核对 §6.2。不改产品代码，不用 `AUTH_DISABLED`。
 
 ### 7.5 清理与回滚
 
@@ -321,7 +322,7 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 | # | 事项 | 影响/处理 |
 |---|---|---|
-| R-01 | **UI-A human 列表 403 已确认**。`mkt.session.list` 登记为 human，handler 要求 `auth.nodeId` 或 `auth.serviceId`，human admin 返回 403 `NODE_IDENTITY_REQUIRED` | 139 用节点/服务身份做列表 API smoke。浏览器 human E2E 标 BLOCKED，跟踪 B 线 **P11-B-HUMAN-READ**。139 不阻塞于该任务；UI-A 生产可用性依赖它。不用 `AUTH_DISABLED` 验收 |
+| R-01 | **UI-A human 列表 403 是已知 BLOCKED**。`mkt.session.list` 登记为 human，handler 要求 `auth.nodeId` 或 `auth.serviceId`，human admin 返回 403 `NODE_IDENTITY_REQUIRED` | 不是环境阻塞，不是缺陷线索，不新开缺陷。139 用节点 mTLS 做 API smoke。浏览器 human E2E 保持 BLOCKED，跟踪 **P11-B-HUMAN-READ**。139 不阻塞于该任务。不用 `AUTH_DISABLED` |
 | R-02 | **UI-A 默认状态筛选**：无 `status` 时只返回 `MANIFEST_READY`/`LOADING`/`LOAD_FAILED` | 节点 API smoke 用 query `status=` 覆盖 READY / DEGRADED_READY。不要把默认列表里没有它们当成丢数据 |
 | R-03 | **UI-A 摘要没有失败原因 / assignmentId / buildArtifactId** | 节点 API smoke 不断言这些字段存在。页面「未记录」留到 human E2E 解除 BLOCKED 之后。失败原因以 UI-B `skillLoad` 为准 |
 | R-04 | **UI-B UNKNOWN/DRIFT 真实后端不可构造** | `market_session_status_chk`/`market_ready_evidence_status_chk` 不允许；不可构造时记 `NOT RUN（schema 约束；由 console 单测覆盖）`，不伪造夹具、不改 schema |
@@ -330,15 +331,16 @@ npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 | R-07 | **UI-A 资源门禁只有节点/服务身份走得到** | human 在门禁前已是 `NODE_IDENTITY_REQUIRED`。`SHR_*` 只记在节点 API smoke。主资源须 `REGISTERED` 且 attestation 有效 |
 | R-08 | **403/404 浏览器触发条件** | UI-B 租户下拉只列成员租户，跨租户 403 需无成员账号或 `/auth/tenants` 不返回该租户；404 需列表后会话被删（或直接 API）；不可稳定触发时 API 断言 + 组件测试证据，E2E 记 `NOT RUN（触发条件）` |
 | R-09 | **preview 无 proxy** | 用 dev 或另加反向代理；不要误用 `npm run preview` 导致 `/api` 404 误判 |
-| R-10 | **夹具文档 JSON 不是 wire shape** | `p11-backend-smoke-fixtures-20261216.md` §2 Manifest 片段、§3 带顶层 `session` 的片段与真实 DTO 不一致。断言以消费清单和当次响应为准，不回写那些片段当样例 |
-| R-11 | **`mkt.session.list` 的 route caller 仍是 human** | shadow 下节点请求可能进到 handler；enforce 下可能在 handler 前被拒。两种都按实际 HTTP/code 记录。不要改用 `AUTH_DISABLED` 把拒绝变成 200。节点专用路由 `GET /api/v1/nodes/:nodeId/sessions` 不在本次 UI-A smoke 范围（UI 调的是 `/api/v1/market/sessions`） |
+| R-10 | **两套夹具编号** | 主线 `5eb6b7c` 的夹具说明 §3 用 F1–F7，本计划用 F-01～F-12。身份节里的「F3 MANIFEST_READY」对的是本计划 **F-03**，不是夹具表里那条 DEGRADED 的 F3。按状态名对齐，以真实 DTO 为准 |
+| R-11 | **节点 Manifest 会改 `MANIFEST_READY`** | 非 humanRead 的 GET 只把 `MANIFEST_READY` 更新成 `LOADING`。节点 smoke 跳过 F-03。调用后若状态变了，记 FAIL，并把会话留在证据里，不要再改回去冒充只读 |
+| R-12 | **`mkt.session.list` 的 route caller 仍是 human** | shadow 下节点请求可能进到 handler；enforce 下可能在 handler 前被拒。两种都按实际 HTTP/code 记录。不要改用 `AUTH_DISABLED` 把拒绝变成 200。节点专用路由 `GET /api/v1/nodes/:nodeId/sessions` 不在本次 UI-A smoke 范围（UI 调的是 `/api/v1/market/sessions`） |
 
 ---
 
-## 9. 参考（本修订基线 `853d638`；计划首版 `7f0a53e`）
+## 9. 参考（夹具说明 `5eb6b7c`；计划首版 `7f0a53e`）
 
 - `docs/ops/p11-ui-dto-consumption-20261215.md`（真实 DTO 与字段消费；断言以此为准）
-- `docs/ops/p11-backend-smoke-fixtures-20261216.md`（B 线夹具说明；JSON 片段冲突时以真实 DTO 为准）
+- `docs/ops/p11-backend-smoke-fixtures-20261216.md` @ `5eb6b7c`（Owner A 与 Manifest 副作用边界；以真实 DTO 为准）
 - `docs/ops/p11-dto-field-map-20261215.md`（140 字段映射；139 联调口径）
 - B 线任务 **P11-B-HUMAN-READ**（本仓库尚无专文；UI-A human 读路径与生产可用性依赖它，139 不阻塞于它）
 - `docs/ops/p11-ui-b-acceptance-20261215.md`（UI 范围 CONDITIONAL ACCEPT；条件：真实后端 smoke + 浏览器 E2E）

@@ -1,14 +1,15 @@
 # P11-UI-SMOKE（P11-139 联调证据目录模板）
 
-状态：**NOT RUN（等待 Owner/环境 owner 提供 lab/integration 环境与夹具）**。身份口径已按 B 线 2026-12-15 确认写入计划，联调本身尚未执行。
+状态：**NOT RUN（等待 Owner/环境 owner 提供 lab/integration 环境与夹具）**。Owner 已选 A，联调本身尚未执行。
 
 - 计划与用例清单：`docs/ops/p11-backend-smoke-plan-20261216.md`（身份修订以该文件为准）
 - 本目录只放 12-16 联调证据/模板/只读预检骨架；**不存放 cookie/token/nonce 真值/私钥/客户端证书/生产数据**。
 - 环境标签只允许 `lab` / `integration`；**不是生产验收，不改变 P11 准入状态**。
 - 禁止用 mock/单元测试结果冒充真实后端联调；不把夹具页当验收入口。
 - 只读：所有 smoke/E2E 仅 GET；不在 UI 上创建/装载/终止/重试会话。
-- **身份**：UI-B 用 lab human admin 做真实浏览器 E2E（Observability 拒绝节点/服务身份）。UI-A 会话列表 API smoke 用节点 mTLS 或服务身份（`auth.nodeId` / `auth.serviceId`）。UI-A 浏览器 human E2E 为 **BLOCKED**（B 线 P11-B-HUMAN-READ）；139 不阻塞于该任务。
-- **`AUTH_DISABLED` 不是 139 验收。** 只有 Owner 批准的页面渲染可以使用，记录必须写「绕过认证、非 E2E 验收」。
+- **身份（Owner A）**：UI-B 用 lab human admin 做真实浏览器 E2E（Observability 拒绝节点/服务身份）。UI-A API smoke 用节点 mTLS。UI-A 浏览器 human E2E 为 **BLOCKED**（B 线 P11-B-HUMAN-READ）；139 不阻塞于该任务。human 列表 403 `NODE_IDENTITY_REQUIRED` 是这条 BLOCKED，不是环境故障，也不是新缺陷。
+- **139 不用 `AUTH_DISABLED`，也不做渲染 smoke。**
+- 节点 mTLS 可以 `GET …/manifest`，但只能打非 `MANIFEST_READY` 会话。F-03 的 Manifest 走 humanRead，否则 NOT RUN。不得为 smoke 把 `MANIFEST_READY` 改成 `LOADING`。
 
 ## 文件约定
 
@@ -26,7 +27,7 @@
 ```powershell
 $env:LAB_GOVERNANCE_URL = "https://<lab-host>:<port>"   # 禁止生产
 # UI-B human admin：$env:LAB_COOKIE = "<session-cookie>"（仅当前 shell，不落盘/不入库）
-# 不要设置 AUTH_DISABLED 来让下面的 UI-A 列表变成 200。那不是 139 验收。
+# 不要设置 AUTH_DISABLED。139 不用它。
 
 node .tasks/in-progress/P11-UI-SMOKE/preflight.mjs `
   --base $env:LAB_GOVERNANCE_URL `
@@ -36,7 +37,7 @@ node .tasks/in-progress/P11-UI-SMOKE/preflight.mjs `
 ```
 
 注意：
-- `preflight.mjs` 走 human cookie。认证开启时，其中的 `GET /api/v1/market/sessions` 预期 403 `NODE_IDENTITY_REQUIRED`（计划 A-08）。这不是环境故障。UI-A 列表 smoke 另用节点或服务身份，只 GET 列表，不 GET Manifest。
+- `preflight.mjs` 走 human cookie。认证开启时，其中的 `GET /api/v1/market/sessions` 预期 403 `NODE_IDENTITY_REQUIRED`（计划 A-08，已知 BLOCKED）。这不是环境故障，也不是新缺陷。UI-A 另用节点 mTLS：列表可以打，Manifest 只打非 `MANIFEST_READY`。
 - 脚本在非 human 身份下不调用 `GET …/manifest`，避免非 humanRead 路径把会话打成 `LOADING`。
 - 输出会把键名含 `nonce` 的值改成 `[REDACTED_NONCE]`，并且不写请求头/cookie。归档前仍要人工看一遍。
 - UI-B 的 console dev：在 `console/` 设置 `$env:GOVERNANCE_API_URL = $env:LAB_GOVERNANCE_URL` 后 `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`，浏览器用 human admin。`vite preview` 没有 proxy，不能直接指向 lab。
