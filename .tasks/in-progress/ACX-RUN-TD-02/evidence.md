@@ -143,3 +143,24 @@ TaskRun 创建新增 `TASK_DEFINITION_NOT_ASSEMBLED` 门禁后，除已适配的
   - `npm run test:ui` → **通过**（`UI fixture ready: taskRun=run...`；`Hermetic UI regression suites passed`，context snapshot UI 检查无 runtime error）
 - **构建/检查**：`npm run build`（tsc）通过；`git diff --check` 通过（exit 0）。
 - **未覆盖**：完整 `test/*.test.mjs` 本机 Windows 仍受无 Docker daemon（既有 ACX-A Docker postgres:16 测试）与高并发 embedded PG 超时限制；外部 PG16/跨平台 QA（CI Ubuntu）仍待 CI 结果；PR #126 不合并、不碰生产。
+
+## 9. B 线复核条件 C1–C4 落实（PR #126，2026-12-16 追加）
+
+依据协调消息转达的 B 线复核条件（`docs/ops/acx-run-td-02-b-review-20261215.md`，34514da）：
+
+- **C1（Policy 快照）落实（选方案②）**：`governance/src/task-definition.ts` 的 `policy_snapshot` 在保留 `rolePackageId/roleId/policies/policyDigest`（`role_package.policies` 现有形状）基础上，新增只读引用：
+  - `bPolicySnapshot`：来自 B PDP `loadPolicySnapshot`（只读调用，不改 `pdp.ts`）——`source='pdp.loadPolicySnapshot'`、`policyVersion`（`pol_<16hex>`）、`policyDigest`（sha256，覆盖内建基线行 + DB `policy` 行）、`policyIds`（`builtin:<subject>:<action>:<resource>` 合成 id + `policy:<id>`）、`builtinPolicyCount`、`databasePolicyCount`；
+  - `actionRegistry`：来自 B 的 `action-registry.data.ts` / `action-registry.ts` 只读引用——`source='action-registry'`、`registryId`、`schemaVersion`、`status`、`aliasVersion`、`digest`（对 `ACTION_REGISTRY_DATA` 的 canonical digest）、`actions`（canonical 动作名排序数组，去重）；
+  - `snapshotRole='READ_ONLY_POLICY_SNAPSHOT_NOT_A_DECISION'`，显式声明**策略/授权快照不是 Decision，不含 `decisionId`/`effect`**；每次受保护调用仍必须由 B PDP/PEP 产生新的 Decision（obligations 由该 Decision 给出）。
+  - 未修改 `pdp.ts`/`route-security.ts`/`pep.ts`/`session-api.ts`，未写 `policy`/`authorization_decisions` 表；TD 专项测试已断言上述字段、`bPolicySnapshot.policyIds` 含 DB `policy:<id>` 与 builtin 合成 id、`actionRegistry.actions` 为排序去重且含 `run.tool.invoke`/`mkt.session.read`，且快照无 `decisionId`/`effect`。
+  - `docs/contracts/task-definition.md` 与 `design.md` 已写入字段清单与“不是 Decision”声明。
+- **C2（P0-06 后 grantSnapshot）**：`docs/contracts/task-definition.md` 与 `design.md` 已明确：当前基线（P0-06 未合入）`authorization_snapshot.grantSnapshot=null` 允许；P0-06 合入后若 Assignment 有 `grant_id`，装配要求 `grantSnapshot` 非空且完整（`grant_id/grant_revision_at_create/grant_epoch_at_create/release_id/release_content_digest/tenant_id/subject_type/subject_id/subject_digest/scope_digest`）且与租户/Release/digest 一致，缺失/不完整/不符分别以 `TASK_DEFINITION_AUTHORIZATION_SNAPSHOT_INCOMPLETE`/`MISMATCH` 失败关闭、不得静默 `null`；旧无 `grant_id` 行由 P0-06 新路径拒绝（`ASSIGNMENT_GRANT_SNAPSHOT_REQUIRED`）。实现位于 `task-definition.ts::grantSnapshotOf`（有 `grant_id` 即强校验，无则仅在当前基线返回 null）。
+- **C3（迁移顺序与 P0-06 编号）**：rebased 到含 v79 的 e07f6ed 后，`migrations.mjs` 为 **v78（P0-02）→ v79（P0-03）→ v80（TD-02）**，无空号/重复/乱序；`design.md` / `docs/contracts/task-definition.md` 中 P0-06 迁移号已改为 **v81 expand / v82 swap**（AC-M3 契约正文由另一 docs PR 同步）。TD 测试新增 registry 顺序/唯一性/v72–v80 连续检查及 v79 列 `market_listing_revision.authority_reconciled` 共存断言。
+- **C4（测试与 PG16 明示）**：本轮最终代码验证：
+  - TD-02 专项 `test/acx-run-td-02-task-definition.test.mjs` → **9/9 pass, 0 fail**
+  - 11 个 TaskRun/Lease 测试 + `p17-rit-migration` + context 相关 7 文件（`context-delivery`、`context-composition`、`p1-context-provider`、`p1-context-acl-merge`、`p1-context-forge-adapter`、`p1-10-manifest-wiring`、`p1-12-node-tasks`）→ **170/170 pass, 0 fail**
+  - `npm run test:runtime` → 通过（chain-smoke 39/0、fleet-smoke 19/0、其余 smoke 通过）
+  - `npm run test:ui` → 通过（UI fixture + 浏览器回归含上下文快照）
+  - `npm run build`（tsc）与 `git diff --check` → 通过
+  - 外部 PG16 实跑：**NOT RUN**（本机无 PG16/可用 Docker daemon；CI Ubuntu 走 embedded；`ACX_RUN_TD_02_PG_URL` 入口保留）
+  - CI 全绿：待本次 push 后 GitHub Actions regression 结果（不合并、不碰生产）。

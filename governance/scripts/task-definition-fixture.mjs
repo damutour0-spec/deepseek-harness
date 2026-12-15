@@ -1,6 +1,8 @@
 // ACX-RUN-TD-02 回归夹具：为隔离 smoke / UI fixture 直接写入一个 ASSEMBLED 的 Task Definition Version。
 // 与 session-lease-fixture.mjs 同口径：只满足 TaskRun 创建门禁，不走生产装配（也不做 P0-02 权威回读）。
 // 仅用于隔离回归库（DATABASE_URL 指向一次性/测试库）；不是生产铸版路径，不用于生产验收。
+// 注意：本夹具的 policy_snapshot 只保留 role-package 策略字段；生产装配路径（src/task-definition.ts）
+// 还会只读冻结 B PDP 的 bPolicySnapshot 与 actionRegistry（见 docs/contracts/task-definition.md）。
 import { createHash, randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 

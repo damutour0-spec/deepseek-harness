@@ -37,7 +37,8 @@ export async function seedAssembledTaskDefinitionFixture(client, options = {}) {
     rolePackageId: assignment.role_package_id,
     rolePackageDigest: assignment.role_package_content_digest,
   };
-  const facts = buildTaskDefinitionVersionFacts({
+  const facts = await buildTaskDefinitionVersionFacts({
+    db: client,
     taskDefinitionId,
     versionLabel,
     tenantId,

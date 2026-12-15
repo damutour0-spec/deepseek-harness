@@ -6,7 +6,10 @@
  *   （通过 GAPC-P0-02 `rereadPinnedRolePackageAuthority`）回读核对；
  * - C 提供 RolePackage 的 Release/Digest 与 P0-02 `dependency_manifest`（Ontology 闭包）；
  * - RUN 的 Assignment 提供资源绑定与授权引用（P0-06 快照列存在时一并冻结，按现有形状）；
- * - 策略快照只复制 `role_package.policies` 现有形状，不重造 B 的 Policy/Decision。
+ * - 策略快照只读快照：复制 `role_package.policies` 现有形状，并记录 B PDP
+ *   `loadPolicySnapshot` 的 Policy ID/版本/digest 与 Action Registry 快照（只读引用，
+ *   不改/不重造 pdp.ts、Policy 或 Decision）。**策略/授权快照不是 Decision；每次受保护调用仍需
+ *   B PDP/PEP 产生新的 Decision**。
  *
  * 顺序：Release → RolePackage → Assignment → Task Definition 装配 → TaskRun。
  * 状态枚举（本卡定稿）：PENDING / ASSEMBLED / FAILED；只有 ASSEMBLED 可创建/调度 TaskRun。
@@ -18,6 +21,14 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { digestContent } from './compiler.js';
 import { rolePackageManifestIsAuthorityPinned, rereadPinnedRolePackageAuthority } from './role-package-authority.js';
+import { BUILTIN_POLICY_ROWS, loadPolicySnapshot } from './pdp.js';
+import { ACTION_REGISTRY_DATA } from './action-registry.data.js';
+import {
+  ACTION_ALIAS_VERSION,
+  ACTION_REGISTRY_ID,
+  ACTION_REGISTRY_SCHEMA_VERSION,
+  ACTION_REGISTRY_STATUS,
+} from './action-registry.js';
 
 type Db = { query(text: string, values?: unknown[]): Promise<{ rows: any[] }> };
 
@@ -159,17 +170,47 @@ function grantSnapshotOf(assignment: any, tenantId: string, releaseId: string, r
   };
 }
 
-export function buildPolicySnapshot(assignment: any): Record<string, unknown> {
+/**
+ * 只读策略快照（不是 Decision）：
+ * - `policies`/`policyDigest`：复制 role_package.policies 现有形状（C 侧组包策略）；
+ * - `bPolicySnapshot`：B PDP `loadPolicySnapshot` 的 Policy ID/版本/digest 只读引用；
+ * - `actionRegistry`：B Action Registry 的只读快照（canonical 动作名、registry id/schema/status/aliasVersion/digest）；
+ * - `snapshotRole`：显式声明这是只读策略快照，不是 PDP Decision；每次受保护调用仍需新的 Decision。
+ * 不写 Policy/Decision 表，不改 `pdp.ts`，不重造 B 的任何权威。
+ */
+export async function buildPolicySnapshot(db: Db, assignment: any): Promise<Record<string, unknown>> {
   const policies = assignment.policies ?? {};
   if (!isPlainObject(policies)) {
     reject(409, 'TASK_DEFINITION_POLICY_SNAPSHOT_INVALID', 'role package policies must be an object to freeze a policy snapshot');
   }
+  const pdpPolicy = await loadPolicySnapshot(db);
+  const builtinPolicyIds = BUILTIN_POLICY_ROWS.map((row) => `builtin:${row.subject}:${row.action}:${row.resource}`);
+  const databasePolicyIds = pdpPolicy.rows.map((row: any) => `policy:${String(row.id)}`);
+  const actionRegistryActions = ACTION_REGISTRY_DATA.actions.map((entry) => entry.action).sort();
   return {
     schemaVersion: TASK_DEFINITION_POLICY_SCHEMA,
     rolePackageId: assignment.role_package_id,
     roleId: assignment.role_id,
     policies,
     policyDigest: digestContent(policies),
+    bPolicySnapshot: {
+      source: 'pdp.loadPolicySnapshot',
+      policyVersion: pdpPolicy.version,
+      policyDigest: pdpPolicy.digest,
+      policyIds: [...builtinPolicyIds, ...databasePolicyIds],
+      builtinPolicyCount: BUILTIN_POLICY_ROWS.length,
+      databasePolicyCount: pdpPolicy.rows.length,
+    },
+    actionRegistry: {
+      source: 'action-registry',
+      registryId: ACTION_REGISTRY_ID,
+      schemaVersion: ACTION_REGISTRY_SCHEMA_VERSION,
+      status: ACTION_REGISTRY_STATUS,
+      aliasVersion: ACTION_ALIAS_VERSION,
+      digest: digestContent(ACTION_REGISTRY_DATA),
+      actions: actionRegistryActions,
+    },
+    snapshotRole: 'READ_ONLY_POLICY_SNAPSHOT_NOT_A_DECISION',
   };
 }
 
@@ -225,14 +266,15 @@ export interface TaskDefinitionVersionFacts {
  * 由已核验的 Assignment/Release/Artifact/RolePackage 与 P0-01 回读结果派生装配事实。
  * 不接收调用方自报 digest；所有摘要由服务端 canonical JSON 计算。
  */
-export function buildTaskDefinitionVersionFacts(input: {
+export async function buildTaskDefinitionVersionFacts(input: {
+  db: Db;
   taskDefinitionId: string;
   versionLabel: string;
   tenantId: string;
   taskSpec: unknown;
   assignment: any;
   releaseReference: Record<string, unknown>;
-}): TaskDefinitionVersionFacts {
+}): Promise<TaskDefinitionVersionFacts> {
   const { assignment } = input;
   const rolePackageReleaseId = textOf(assignment.desired_release_id);
   const rolePackageReleaseDigest = textOf(assignment.content_digest);
@@ -252,7 +294,7 @@ export function buildTaskDefinitionVersionFacts(input: {
     reject(409, 'TASK_DEFINITION_RELEASE_DIGEST_MISSING', 'release/artifact/role package reference or digest is missing', { missing });
   }
   const resourceBinding = buildResourceBinding(assignment);
-  const policySnapshot = buildPolicySnapshot(assignment);
+  const policySnapshot = await buildPolicySnapshot(input.db, assignment);
   const authorizationSnapshot = buildAuthorizationSnapshot(assignment);
   const policySnapshotDigest = digestContent(policySnapshot);
   const authorizationSnapshotDigest = digestContent(authorizationSnapshot);
@@ -352,6 +394,18 @@ export function assertAssembledTaskDefinitionIntegrity(row: any): void {
       missing,
     });
   }
+  if (digestContent(row.policy_snapshot) !== row.policy_snapshot_digest) {
+    reject(409, TASK_DEFINITION_NOT_ASSEMBLED, 'Task Definition Version policy_snapshot_digest does not match its frozen policy snapshot', {
+      taskDefinitionVersionId: row.id ?? null,
+      reason: 'POLICY_SNAPSHOT_DIGEST_MISMATCH',
+    });
+  }
+  if (digestContent(row.authorization_snapshot) !== row.authorization_snapshot_digest) {
+    reject(409, TASK_DEFINITION_NOT_ASSEMBLED, 'Task Definition Version authorization_snapshot_digest does not match its frozen authorization snapshot', {
+      taskDefinitionVersionId: row.id ?? null,
+      reason: 'AUTHORIZATION_SNAPSHOT_DIGEST_MISMATCH',
+    });
+  }
   if (computeTaskDefinitionAssemblyDigest(row) !== row.assembly_digest) {
     reject(409, TASK_DEFINITION_NOT_ASSEMBLED, 'Task Definition Version assembly_digest does not match its frozen facts', {
       taskDefinitionVersionId: row.id ?? null,
@@ -397,8 +451,16 @@ export async function requireAssembledTaskDefinitionForTaskRun(
   if (td.artifact_id !== a.artifact_id) mismatches.push('artifact_id');
   if (td.artifact_digest !== a.artifact_content_digest) mismatches.push('artifact_digest');
   try {
-    const expectedPolicy = buildPolicySnapshot(a);
-    if (digestContent(expectedPolicy) !== td.policy_snapshot_digest) mismatches.push('policy_snapshot');
+    const currentPolicies = a.policies ?? {};
+    const currentPolicyDigest = digestContent(currentPolicies);
+    if (!isPlainObject(td.policy_snapshot)
+      || td.policy_snapshot.rolePackageId !== a.role_package_id
+      || td.policy_snapshot.roleId !== a.role_id
+      || td.policy_snapshot.policyDigest !== currentPolicyDigest
+      || digestContent(td.policy_snapshot.policies ?? {}) !== currentPolicyDigest
+      || digestContent(td.policy_snapshot) !== td.policy_snapshot_digest) {
+      mismatches.push('policy_snapshot');
+    }
     const expectedAuthorization = buildAuthorizationSnapshot(a);
     if (digestContent(expectedAuthorization) !== td.authorization_snapshot_digest) mismatches.push('authorization_snapshot');
   } catch {
@@ -758,7 +820,8 @@ export function registerTaskDefinitionRoutes(app: FastifyInstance, pool: Pool): 
           rolePackageId: assignment.role_package_id,
           rolePackageDigest: assignment.role_package_content_digest,
         };
-        const facts = buildTaskDefinitionVersionFacts({
+        const facts = await buildTaskDefinitionVersionFacts({
+          db: client,
           taskDefinitionId: row.task_definition_id,
           versionLabel: row.version_label,
           tenantId: row.tenant_id,
