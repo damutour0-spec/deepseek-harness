@@ -40,3 +40,37 @@ Node `v24.19.0`（`C:\Program Files\nodejs`）。工作目录 `console/`。
 
 - 未对真实后端执行联调 smoke（非 mock）。浏览器 E2E（真实页面）NOT RUN。上面的 `test:ui` 全量回归本次未启动，不改记为通过。
 - B 线后续（`docs/ops/p11-ui-b-acceptance-20261215.md` §2/§5，不阻断本次 UI 验收）：真实后端 smoke（交付投影、loadReport/loaded、失败态、租户/资源约束至少各 1 次）；浏览器 E2E；DTO 缺字段一次契约评估（`assignmentId`、`buildArtifactId`、loadReport 外的顶层失败原因、attestation 有效性/健康、深链证据定位）。未补字段前显示「未记录」，不推断、不伪造。条件满足前不转 ACCEPT（UI+联调）；P11 生产闭环另判。
+
+## item 155 — Manifest 原文脱敏 lease.nonce
+
+日期：2026-12-15。基线 `feat/eaagp001-ontology-skill` @ `1143392562c7f5260061d5fcb5735713caf269f9`（PR #118）。分支 `damutour0-spec/p11-ui-b-manifest-nonce`。PR：https://github.com/damutour0-spec/deepseek-harness/pull/122（未合并）。
+
+P11-139 联调预检：`SessionObservabilityPage` 展开 Manifest 原文时直接序列化 `manifest.manifest`，DTO 若带 `lease.nonce` 会回显装载密钥。UI-A 已在渲染前用 `redactManifestNonce` 替换。本条只补会话可观测性页，不改后端、契约或其它页面。
+
+改动文件：
+
+- `console/src/components/platform/SessionObservabilityPage.tsx`
+- `console/src/components/platform/__tests__/session-observability-page.test.tsx`
+
+未改 `DeliverySessionPages.tsx` / `PlatformPage.tsx` / `App.tsx`，未改 `types/sessionObservability.ts`（`manifest` 已是 `Record<string, unknown>`），未改 CSS，未改 governance，未接触生产。本记录不是准入结论。
+
+渲染 `.json-view.obs-manifest` 前深度脱敏，返回新对象，不改 DTO：
+
+- `nonce`（含 `lease.nonce`、嵌套条目 `nonce`，大小写不敏感）走 UI-A 的 `redactManifestNonce`，非空值换成「已下发（控制台不回显）」；`null` / 空串保持原样。
+- `leaseNonce` 按同一文案替换。
+- `nonceHash`、`leaseId`、`audience`、`roleId` 等其它字段照常显示。
+- DTO 没有这些键时不补占位文案。
+
+### 命令
+
+Node `v24.19.0`（`C:\Program Files\nodejs`）。工作目录 `console/`。先 `npm ci`（587 packages，patch-package 应用 esbuild@0.27.2）。
+
+| 命令 | 结果 |
+|---|---|
+| `npx tsc --noEmit -p tsconfig.app.json` | exit 0 |
+| `npx tsc --noEmit -p tsconfig.test.json` | exit 0 |
+| `npx tsc --noEmit` | exit 0 |
+| `npx vitest run src/components/platform/__tests__/session-observability-page.test.tsx src/components/platform/sessionObservabilityApi.test.ts` | 2 files, 26 tests passed（页面与投影 20，既有 API 包装 6） |
+| `npm run build` | vite 构建成功（1791 modules，约 4.25s）。既有 chunk 体积警告，非本条引入 |
+
+仓库根 `npm run test:ui` 未启动。浏览器 E2E 未跑。不把本次单测或构建写成准入。L1 需独立 QA，本分支不合并。

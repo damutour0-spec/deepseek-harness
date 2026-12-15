@@ -15,12 +15,13 @@
 //      不从 events.sessionId 推断（实测该值为 taskId）。
 //   5. P11：Assigned ≠ Loaded。绿色 Ready 只由 skillLoad 装载报告（evidence.loaded，
 //      兼容历史 evidence.loadReport）支撑；列表 DTO 没有该报告，不把 session.status 计为 Ready。
+//   6. 展开的签名 Manifest 原文在渲染前深度替换装载密钥（nonce / leaseNonce），不回显原值。
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRight, Link2, LogIn, RefreshCw, ShieldAlert, TerminalSquare } from 'lucide-react'
 import { Metrics, PageHeading } from './PlatformCommon'
 import { EmptyBlock, Field, FieldGrid, LoadingBlock } from './PlatformStates'
-import { formatDateTime, shortDigest } from './market-utils'
+import { formatDateTime, REDACTED_NONCE, redactManifestNonce, shortDigest } from './market-utils'
 import { get } from '@/api'
 import {
   SESSION_STATUS_OPTIONS,
@@ -117,6 +118,29 @@ function jsonText(value: unknown): string {
   } catch {
     return String(value)
   }
+}
+
+/**
+ * 渲染签名 Manifest 原文前深度脱敏装载密钥，返回新值，不修改 DTO。
+ * `nonce`（含 lease.nonce 与嵌套条目）走 UI-A 的 redactManifestNonce。
+ * `leaseNonce` 是同一类装载密钥的等价键，按同一替换文案处理。空值保持原样。
+ */
+function redactObservabilityManifest(value: unknown): unknown {
+  return redactLeaseNonceKey(redactManifestNonce(value))
+}
+
+function redactLeaseNonceKey(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => redactLeaseNonceKey(item))
+  if (!value || typeof value !== 'object') return value
+  const result: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (key.toLowerCase() === 'leasenonce') {
+      result[key] = item === undefined || item === null || item === '' ? item : REDACTED_NONCE
+    } else {
+      result[key] = redactLeaseNonceKey(item)
+    }
+  }
+  return result
 }
 
 function reasonOf(missing: MissingEntry[], field: string, fallback: string): string {
@@ -591,8 +615,8 @@ function SessionDetailBody({ data }: { data: SessionDetail }) {
           <Field label="issuedAt" value={formatDateTime(data.manifest.issuedAt)} />
         </FieldGrid>
         <details className="obs-fold">
-          <summary>展开签名 Manifest 原文（只读，与 market_session_manifest.manifest 一致）</summary>
-          <pre className="json-view obs-manifest">{jsonText(data.manifest.manifest)}</pre>
+          <summary>展开签名 Manifest 原文（只读，密钥值已替换）</summary>
+          <pre className="json-view obs-manifest">{jsonText(redactObservabilityManifest(data.manifest.manifest))}</pre>
         </details>
       </> : <NullSection label="SessionManifest" reason={reasonOf(data.missing, 'manifest', 'MANIFEST_NOT_RECORDED')} />}
     </ObsSection>
