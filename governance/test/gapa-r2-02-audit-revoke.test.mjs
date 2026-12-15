@@ -1,17 +1,21 @@
 // AC-M2 item 110 / GAPA-R2-02 follow-up: DB-level audit / append-only REVOKE for eaagp_app.
 //
-// 隔离库（默认一次性 embedded-postgres；PG16 可用 ITEM110_AUDIT_DATABASE_URL 指向一次性
-// postgres:16 实例运行同一套断言）。不连生产，不用 eaagp_app 做清理。
+// 隔离库优先级：
+//   1) ITEM110_AUDIT_DATABASE_URL 指向一次性空库（例如 postgres:16，会话用户 mfg）；
+//   2) CI 有 Docker 时自起一次性 postgres:16 容器（参照 gapa-r2-02-negative）；
+//   3) 本机 Docker 不可用时回退一次性 embedded-postgres（并记录 docker_unavailable）。
+// 不连生产，不用 eaagp_app 做清理。
 //
 // 覆盖：
-//   1) v75 对 24 张已确认审计/追加表收回 eaegp_app 的 UPDATE/DELETE/TRUNCATE，保留 SELECT/INSERT；
-//   2) eaegp_app 对每张表 UPDATE / DELETE / TRUNCATE 均为 42501，行数据不变；
+//   1) v75 对 26 张已确认审计/追加表收回 eaagp_app 的 UPDATE/DELETE/TRUNCATE，保留 SELECT/INSERT；
+//   2) eaagp_app 对每张表 UPDATE / DELETE / TRUNCATE 均为 42501，行数据不变；
 //   3) 审计链（asset_audit_event）与同事务生命周期事实（asset_lifecycle_event + 投影 +
-//      业务审计 + outbox_events）在 eaegp_app 下仍可 INSERT/推进；
-//   4) outbox_events 仍保留 UPDATE/DELETE，relayOutboxOnce 在 eaegp_app 下能把 pending 标成 sent；
+//      业务审计 + outbox_events）在 eaagp_app 下仍可 INSERT/推进；
+//   4) outbox_events 仍保留 UPDATE/DELETE，relayOutboxOnce 在 eaagp_app 下能把 pending 标成 sent；
 //   5) mfg（所有者/超级用户）仍可绕过，v75 文本可重放且不改变已写入的行。
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +46,7 @@ const REVOKED_TABLES = [
   'authz_log',
   'run_ledger',
   'approval_decisions',
+  'gate_decisions',
   'sec_resource_revocation_decision',
   'flt_resource_access_event',
   'flt_resource_attestation',
@@ -56,6 +61,7 @@ const REVOKED_TABLES = [
   'market_ready_evidence',
   'normalized_run_event',
   'artifact_release_pointer',
+  'candidate_regression_evidence',
 ];
 
 const hash = (ch) => `sha256:${ch.repeat(64)}`;
@@ -102,6 +108,16 @@ function bindAppRole(pool) {
 
 function record(line) {
   console.log(`ITEM110 ${line}`);
+}
+
+function runDocker(args) {
+  const result = spawnSync('docker', args, { encoding: 'utf8', timeout: 60_000 });
+  const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+  return {
+    ok: !result.error && result.status === 0,
+    stdout: clean(result.stdout),
+    stderr: clean(result.stderr || result.error?.message || ''),
+  };
 }
 
 async function applyAllMigrations(client) {
@@ -170,39 +186,74 @@ test('item110：eaagp_app 审计/追加表 UPDATE/DELETE/TRUNCATE 被拒，INSER
     const probe = new Client(config);
     await probe.connect();
     const tables = (await probe.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public'")).rows[0].n;
+    const who = (await probe.query('SELECT current_user AS user_name')).rows[0];
     await probe.end();
     assert.equal(tables, 0, 'ITEM110_AUDIT_DATABASE_URL must point at an empty isolated database');
+    assert.equal(who.user_name, 'mfg', 'ITEM110_AUDIT_DATABASE_URL must connect as session user mfg');
     record('database=external');
   } else {
-    const port = await freePort();
-    epg = new EmbeddedPostgres({
-      databaseDir: PG_DIR,
-      user: USER,
-      password: PASS,
-      port,
-      persistent: false,
-      initdbFlags: ['--locale=C', '--encoding=UTF8'],
-      onLog: () => {},
-    });
-    try {
-      await epg.initialise();
-      await epg.start();
-      await epg.createDatabase(DB);
-    } catch (error) {
-      await epg.stop().catch(() => {});
-      throw new Error(
-        `embedded PostgreSQL failed to start: ${error?.message ?? error}\n`
-        + 'Windows non-ASCII install path can break initdb; set ITEM110_AUDIT_DATABASE_URL '
-        + 'to a one-off postgres:16 instance (or ITEM110_AUDIT_PGDATA to an ASCII data directory).',
-      );
+    // CI 有 Docker 时优先一次性 postgres:16；本机 Docker 不可用则记录并回退 embedded。
+    const dockerProbe = runDocker(['version', '--format', '{{.Server.Version}}']);
+    if (dockerProbe.ok) {
+      const container = `item110-audit-${process.pid}`;
+      const port = await freePort();
+      runDocker(['rm', '-f', container]);
+      cleanup.push(async () => { runDocker(['rm', '-f', container]); });
+      const started = runDocker([
+        'run', '-d', '--name', container,
+        '-e', `POSTGRES_USER=${USER}`,
+        '-e', `POSTGRES_PASSWORD=${PASS}`,
+        '-e', `POSTGRES_DB=${DB}`,
+        '-p', `127.0.0.1:${port}:5432`,
+        'postgres:16',
+      ]);
+      if (started.ok) {
+        config = { host: '127.0.0.1', port, user: USER, password: PASS, database: DB };
+        try {
+          await waitForPostgres(config);
+          record(`database=docker postgres:16 container=${container} docker_server=${dockerProbe.stdout}`);
+        } catch (error) {
+          record(`docker_postgres16_ready_failed=${String(error?.message ?? error).replace(/\s+/g, ' ').slice(0, 160)} fallback=embedded`);
+          config = null;
+          runDocker(['rm', '-f', container]);
+        }
+      } else {
+        record(`docker_run_failed=${(started.stderr || 'unknown').slice(0, 160)} fallback=embedded`);
+      }
+    } else {
+      record(`docker_unavailable=${(dockerProbe.stderr || 'unknown').slice(0, 160)} fallback=embedded`);
     }
-    cleanup.push(async () => {
-      await epg?.stop().catch(() => {});
-      try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
-    });
-    config = { host: '127.0.0.1', port, user: USER, password: PASS, database: DB };
-    await waitForPostgres(config);
-    record('database=embedded');
+    if (!config) {
+      const port = await freePort();
+      epg = new EmbeddedPostgres({
+        databaseDir: PG_DIR,
+        user: USER,
+        password: PASS,
+        port,
+        persistent: false,
+        initdbFlags: ['--locale=C', '--encoding=UTF8'],
+        onLog: () => {},
+      });
+      try {
+        await epg.initialise();
+        await epg.start();
+        await epg.createDatabase(DB);
+      } catch (error) {
+        await epg.stop().catch(() => {});
+        throw new Error(
+          `embedded PostgreSQL failed to start: ${error?.message ?? error}\n`
+          + 'Windows non-ASCII install path can break initdb; set ITEM110_AUDIT_DATABASE_URL '
+          + 'to a one-off postgres:16 instance (or ITEM110_AUDIT_PGDATA to an ASCII data directory).',
+        );
+      }
+      cleanup.push(async () => {
+        await epg?.stop().catch(() => {});
+        try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+      });
+      config = { host: '127.0.0.1', port, user: USER, password: PASS, database: DB };
+      await waitForPostgres(config);
+      record('database=embedded');
+    }
   }
 
   t.after(async () => {
@@ -212,18 +263,10 @@ test('item110：eaagp_app 审计/追加表 UPDATE/DELETE/TRUNCATE 被拒，INSER
     for (const step of cleanup) await step();
   });
 
-  if (epg || EXTERNAL_DATABASE_URL) {
-    // 只在 embedded / 外部一次性库路径下运行；记录 PostgreSQL 版本。
-    const meta = new Client(config);
-    await meta.connect();
-    meta.on('error', () => {});
-    const version = (await meta.query('SELECT version() AS v')).rows[0].v;
-    record(`server=${version}`);
-    await meta.end().catch(() => {});
-  }
-
   owner = new Client(config);
   await owner.connect();
+  const version = (await owner.query('SELECT version() AS v')).rows[0].v;
+  record(`server=${version}`);
   const migrationsModule = await applyAllMigrations(owner);
   assert.ok(migrationsModule.migrations.includes('migration-v75-audit-append-only-revoke.sql'));
   assert.ok(migrationsModule.EAAGP_APP_ROLE_MIGRATIONS.includes('migration-v75-audit-append-only-revoke.sql'));
@@ -432,6 +475,17 @@ test('item110：eaagp_app 审计/追加表 UPDATE/DELETE/TRUNCATE 被拒，INSER
         [TENANT],
       );
     },
+    async gate_decisions() {
+      await appClient.query(
+        `INSERT INTO evaluation_runs (id, tenant_id, artifact_id)
+         VALUES ('evr.item110', $1, 'art.item110')`,
+        [TENANT],
+      );
+      await appClient.query(
+        `INSERT INTO gate_decisions (id, evaluation_run_id, decision, reasons)
+         VALUES ('gd.item110', 'evr.item110', 'passed', '{}'::jsonb)`,
+      );
+    },
     async sec_resource_revocation_decision() {
       await appClient.query(
         `INSERT INTO sec_resource_revocation
@@ -588,6 +642,19 @@ test('item110：eaagp_app 审计/追加表 UPDATE/DELETE/TRUNCATE 被拒，INSER
            (id, idempotency_key, version_ids, version_set_digest, content_digest, size_bytes, object_uri, payload_digest)
          VALUES ('rel.item110', 'item110-release-key', '["asset.item110@1.0.0"]'::jsonb, $1, $2, 3, 'file:///item110.bin', $3)`,
         [hash('1'), hash('2'), hash('3')],
+      );
+    },
+    async candidate_regression_evidence() {
+      await appClient.query(
+        `INSERT INTO asset_candidates (id, tenant_id, source_task_run_id, source_digest)
+         VALUES ('cand.item110', $1, 'run.item110', $2)`,
+        [TENANT, hash('c')],
+      );
+      await appClient.query(
+        `INSERT INTO candidate_regression_evidence
+           (id, candidate_id, environment_level, evidence_digest, test_results, external_system_called, model_invoked, created_by)
+         VALUES ('cev.item110', 'cand.item110', 'E0', $1, '[]'::jsonb, false, false, 'u.owner')`,
+        [hash('d')],
       );
     },
   };

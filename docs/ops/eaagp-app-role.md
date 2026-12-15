@@ -47,6 +47,7 @@ CREATE ROLE eaagp_app NOLOGIN
 | `authz_log` | 授权决策审计日志；应用只 `INSERT` / `SELECT` |
 | `run_ledger` | 运行台账 / 审计；应用只 `INSERT` / `SELECT` |
 | `approval_decisions` | 审批决定行；已决策记录不修改，只追加新决策 |
+| `gate_decisions` | 产物评估门禁决定证据；`asset-production.ts` 只 `INSERT`，读路径只 `SELECT`，契约以评估行 + `gate_decisions` 作为审计证据 |
 | `sec_resource_revocation_decision` | 资源吊销双人复核决定行；应用只 `INSERT` / `SELECT` |
 | `flt_resource_access_event` | 资源门禁访问审计；v31 明确 append-only |
 | `flt_resource_attestation` | 资源证明历史；v31 明确 append-only |
@@ -61,6 +62,7 @@ CREATE ROLE eaagp_app NOLOGIN
 | `market_ready_evidence` | 签名 Ready 证据行；只 `INSERT` / `SELECT`，重复请求按幂等键拒绝或复用 |
 | `normalized_run_event` | 归一化运行证据事件；只 `INSERT ... ON CONFLICT DO NOTHING` |
 | `artifact_release_pointer` | 校验通过后追加的可消费发布指针；同幂等键不覆盖已提交指针 |
+| `candidate_regression_evidence` | Candidate 回归证据；v47 语义「追加记录」，`regression-evidence.ts` 与读路径只 `SELECT` / `INSERT`，唯一键 `(candidate_id, evidence_digest)` |
 
 以下表**故意不撤**（如果以后要撤，需要新的判断和人审决定）：
 
@@ -78,7 +80,7 @@ CREATE ROLE eaagp_app NOLOGIN
 
 ## 重放顺序
 
-v72 先对全库 `GRANT SELECT, INSERT, UPDATE, DELETE`，v75 再对上面 24 张表收回 `UPDATE` / `DELETE` / `TRUNCATE`。共享迁移列表始终按 v72 在前、v75 在后的顺序执行，v75 也可重复执行。不要在生产手工只重放 v72：那会把 v75 已收回的 `UPDATE` / `DELETE` 重新授给 `eaagp_app`；需要重放时按迁移顺序先 v72 后 v75。
+v72 先对全库 `GRANT SELECT, INSERT, UPDATE, DELETE`，v75 再对上面 26 张表收回 `UPDATE` / `DELETE` / `TRUNCATE`。共享迁移列表始终按 v72 在前、v75 在后的顺序执行，v75 也可重复执行。不要在生产手工只重放 v72：那会把 v75 已收回的 `UPDATE` / `DELETE` 重新授给 `eaagp_app`；需要重放时按迁移顺序先 v72 后 v75。
 
 ## 部署前提
 

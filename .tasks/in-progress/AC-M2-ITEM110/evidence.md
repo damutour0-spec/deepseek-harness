@@ -12,7 +12,7 @@
 
 ## 字段 / 表判断依据
 
-### 已确认撤销 UPDATE / DELETE / TRUNCATE 的 24 张表
+### 已确认撤销 UPDATE / DELETE / TRUNCATE 的 26 张表
 
 | 表 | 依据（迁移 / 契约 / 应用写入面） |
 |---|---|
@@ -26,6 +26,7 @@
 | `authz_log` | schema 注明「授权决策日志（审计）」；应用写入点全部只 `INSERT`，无 UPDATE/DELETE |
 | `run_ledger` | schema「运行台账 / 审计」；`ledger.ts` 仅 `INSERT` + 读 |
 | `approval_decisions` | 审批决定行；已决策不修改、新决策追加；`sec-approvals.ts` 仅 `INSERT` / `SELECT` |
+| `gate_decisions` | 产物评估门禁决定证据；`asset-production.ts` 只 `INSERT` + `SELECT`，契约把评估行 + `gate_decisions` 作为审计证据（无 UPDATE/DELETE 路径） |
 | `sec_resource_revocation_decision` | 资源吊销双人复核决定行，`UNIQUE(revocation_id, principal_id, decision)`；`sec-resource-revocation.ts` 仅 `INSERT` |
 | `flt_resource_access_event` | v31 明确 append-only 门禁访问审计；`flt-dsh-resource.ts` 仅 `INSERT` / `SELECT` |
 | `flt_resource_attestation` | v31 明确 append-only 证明历史；`flt-dsh-resource.ts` 仅 `INSERT` / `SELECT` |
@@ -40,6 +41,7 @@
 | `market_ready_evidence` | v32 签名 Ready 证据原样保留 + 幂等键；`session-store.ts` 只 `INSERT`，无 UPDATE/DELETE |
 | `normalized_run_event` | 统一运行证据事件；`events-v1.ts` / `task-run-late-report.ts` 只 `INSERT ... ON CONFLICT DO NOTHING` |
 | `artifact_release_pointer` | v74 校验通过后才追加的可消费发布指针；`artifact-release.ts` 只 `INSERT` / `SELECT`，同幂等键不覆盖已提交指针 |
+| `candidate_regression_evidence` | Candidate 回归证据，v47 语义「追加记录」；`candidates/regression-evidence.ts` 仅 `SELECT` / `INSERT`，唯一键 `(candidate_id, evidence_digest)`；无 UPDATE/DELETE 路径 |
 
 ### 明确不撤（留待单独决定或在证据/文档中保留理由）
 
@@ -55,43 +57,62 @@
 
 ## 隔离库环境
 
-本机 Docker daemon 不可用（`dockerDesktopLinuxEngine` 未运行，`com.docker.service` 无法启动），无法在本机跑一次性 Docker `postgres:16`。本次用 `embedded-postgres` 18.4 附带的 PostgreSQL 18.4 二进制（`initdb --locale=C --encoding=UTF8`）在一次性本地隔离实例上执行；测试同时支持 `ITEM110_AUDIT_DATABASE_URL` 指向一次性 `postgres:16`（例如 QA/CI 的 Docker 实例），同一套断言无需改代码即可在 PG16 重跑。部署/CI 上建议仍以 PG16 为准。没有连接生产端口 5432 或任何生产库。
+本机 Docker daemon 不可用（`dockerDesktopLinuxEngine` 未运行，`com.docker.service` 无法启动），无法在本机直接跑 Docker `postgres:16`。新测试的隔离库选择顺序是：`ITEM110_AUDIT_DATABASE_URL` 指向的一次性空库（PG16 可用）→ CI 有 Docker 时自起一次性 `postgres:16` 容器（参照 `gapa-r2-02-negative`）→ 本机 Docker 不可用时回退 `embedded-postgres` 并打印 `docker_unavailable=... fallback=embedded`。本次实际在 **PostgreSQL 16.16**（`embedded-postgres@16.16.0-beta.19` 附带的 PG16 二进制，独立 ASCII 路径 + 一次性空库，会话用户 `mfg`）上通过 `ITEM110_AUDIT_DATABASE_URL` 原样重跑，完整 stdout 见 [pg16-stdout.txt](./pg16-stdout.txt)；另外在 embedded PostgreSQL 18.4 回退路径也跑过同一测试。没有连接生产端口 5432 或任何生产库，部署/CI 上仍以 PG16 为准。
 
 ## 命令与结果
 
-### 新测试（默认 embedded 路径，PostgreSQL 18.4）
+### 新测试（PostgreSQL 16.16 原样重跑，`ITEM110_AUDIT_DATABASE_URL`）
+
+```text
+ITEM110_AUDIT_DATABASE_URL=postgres://mfg@127.0.0.1:55416/mfg_item110_audit \
+  node --import tsx --test --test-reporter=spec --test-timeout=300000 test/gapa-r2-02-audit-revoke.test.mjs
+```
+
+退出码 0，1 pass / 0 fail。完整 stdout 已保存为 [pg16-stdout.txt](./pg16-stdout.txt)，开头为：
+
+```text
+ITEM110 database=external
+ITEM110 server=PostgreSQL 16.16, compiled by Visual C++ build 1944, 64-bit
+ITEM110 migrations=applied
+ITEM110 revoked_tables=26
+ITEM110 role=eaagp_app nologin/non-superuser
+ITEM110 42501 denial probes=78 (UPDATE/DELETE/TRUNCATE)
+ITEM110 INSERT ok=26
+ITEM110 asset_audit_event chain=2 asset_lifecycle_event=FROZEN projection=FROZEN
+ITEM110 outbox_events relay UPDATE status=sent as eaagp_app
+ITEM110 v75 replay x2 idempotent; privileges unchanged; rows unchanged
+ITEM110 owner_bypass=mfg; owner tests not used as eaagp_app pass
+ℹ tests 1 / pass 1 / fail 0
+```
+
+### 新测试（本机 Docker 不可用，回退 embedded PostgreSQL 18.4）
 
 ```text
 node --import tsx --test --test-reporter=spec --test-timeout=300000 test/gapa-r2-02-audit-revoke.test.mjs
 ```
 
-退出码 0，1 pass / 0 fail。输出：
+退出码 0，1 pass / 0 fail。输出开头：
 
 ```text
+ITEM110 docker_unavailable=failed to connect to the docker API ... fallback=embedded
 ITEM110 database=embedded
 ITEM110 server=PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
 ITEM110 migrations=applied
-ITEM110 revoked_tables=24
+ITEM110 revoked_tables=26
 ITEM110 role=eaagp_app nologin/non-superuser
-ITEM110 42501 denial probes=72 (UPDATE/DELETE/TRUNCATE)
-ITEM110 INSERT ok=24
+ITEM110 42501 denial probes=78 (UPDATE/DELETE/TRUNCATE)
+ITEM110 INSERT ok=26
 ITEM110 asset_audit_event chain=2 asset_lifecycle_event=FROZEN projection=FROZEN
 ITEM110 outbox_events relay UPDATE status=sent as eaagp_app
 ITEM110 v75 replay x2 idempotent; privileges unchanged; rows unchanged
 ITEM110 owner_bypass=mfg; owner tests not used as eaagp_app pass
-✔ item110：eaagp_app 审计/追加表 UPDATE/DELETE/TRUNCATE 被拒，INSERT/生命周期/outbox 正常
-ℹ tests 1
-ℹ pass 1
-ℹ fail 0
 ```
-
-外部 URL 方式也用同一测试跑过（`ITEM110_AUDIT_DATABASE_URL=postgres://mfg@127.0.0.1:55432/mfg_item110_audit`，PostgreSQL 18.4）：1 pass / 0 fail。
 
 测试断言覆盖：
 
-- 24 张表 `eaagp_app` 的 catalog 权限：`SELECT/INSERT=true`，`UPDATE/DELETE/TRUNCATE=false`；`mfg` 三项均为 true。
-- 每张表实际 `UPDATE` / `DELETE` / `TRUNCATE` 均为 `42501`（共 24×3=72 次；插入行之后再次验证 `UPDATE` / `DELETE` 仍为 `42501`）。
-- 24 张表均以 `eaagp_app` 实际 `INSERT` 成功并落行（`INSERT ok=24`）；`asset_audit_event` 连续追加两条（sequence 1→2，`prev_event_hash` 衔接前条 `event_hash`）。
+- 26 张表 `eaagp_app` 的 catalog 权限：`SELECT/INSERT=true`，`UPDATE/DELETE/TRUNCATE=false`；`mfg` 三项均为 true。
+- 每张表实际 `UPDATE` / `DELETE` / `TRUNCATE` 均为 `42501`（共 26×3=78 次；插入行之后再次验证 `UPDATE` / `DELETE` 仍为 `42501`）。
+- 26 张表均以 `eaagp_app` 实际 `INSERT` 成功并落行（`INSERT ok=26`）；`asset_audit_event` 连续追加两条（sequence 1→2，`prev_event_hash` 衔接前条 `event_hash`）。
 - 同一事务内 `recordLifecycleEvent`（`asset_lifecycle_event` + `asset_version` 投影 + `asset_audit_event` + `outbox_events`）在 `eaagp_app` 下成功，幂等回放不重复写。
 - `outbox_events` 未被误伤：`eaagp_app` 保留 `UPDATE/DELETE`，`relayOutboxOnce` 在 `eaagp_app` 下把 pending 行标为 `sent`。
 - `v75` 连续重放两次幂等，权限、行数不变；`mfg` 仍可 `UPDATE asset_audit_event`（所有者绕过，仅作 bypass 证据，不计为 `eaagp_app` 通过条件）。
@@ -162,8 +183,10 @@ git diff --check
 
 - 生产环境：未连接、未执行迁移、未改 `DATABASE_URL`，**NOT RUN**。
 - 运行时切换到 `eaagp_app`（`LOGIN` + 口令 + 连接池）仍是部署步骤，不在本卡。
-- 本机 Docker daemon 不可用，上述两处 Docker 依赖测试以临时副本/本地隔离 PG 复跑；Docker `postgres:16` 原样重跑留给 QA/CI（测试已支持 `ITEM110_AUDIT_DATABASE_URL` 指向一次性 PG16）。
-- `flt_resource_tool_event`（列级收口）与 `lease_usage`（是否只追加）留待后续卡 / Owner 决定。
+- 本机 Docker daemon 不可用，上述两处既有 Docker 依赖测试以临时副本/本地隔离 PG 复跑；新测试已实际在 PostgreSQL 16.16 上重跑（见 [pg16-stdout.txt](./pg16-stdout.txt)），CI Docker `postgres:16` 路径已接入测试优先级（本机无法实跑 Docker 分支，CI 有 Docker 时可原样跑）。
+- `flt_resource_tool_event` 列级收口（保留 `tool_state_sync_failed_at` / `tool_state_sync_error` 两列 UPDATE，撤 DELETE 与其他列 UPDATE）留待后续卡。
+- `lease_usage` 是否只追加以及结果列是否需要后补 UPDATE，留给 **Owner 决定**，不在本卡擅自撤销。
+- 运行时连接切换到 `eaagp_app`（`LOGIN`、口令、连接池）仍是后续部署步骤，不在本迁移；本证据不构成生产准入（**NOT ADMITTED**），生产迁移/切换 **NOT RUN**。
 - 未执行全量 `npm test`（本卡只跑相关审计/生命周期/Outbox/发布/Schema/审批/角色修订文件 + tsc）。
 - PR 尚未合并；迁移类合入需 owner 批准。
 
@@ -198,3 +221,13 @@ node --import tsx --test --test-reporter=spec --test-timeout=300000 test/p17-rit
 - **296 tests，296 pass / 0 fail**（退出码 0，`--test-concurrency=1`）。
 - `governance> node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit`：退出码 0。
 - `git diff --check`：干净。
+
+## QA CONDITIONAL PASS 跟进（PR #110）
+
+1. **补漏两张只插入表**：核实 `gate_decisions` 与 `candidate_regression_evidence` 均为只插入 / 追加语义，`governance/src`、`scripts`、`node-agent` 中无任何 `UPDATE` / `DELETE` / `TRUNCATE` 写路径：
+   - `gate_decisions`：`asset-production.ts` 写评估时仅 `INSERT INTO gate_decisions ...`，读侧只 `SELECT`；`docs/contracts/asset-evaluation-closure.md` 以 evaluation 行 + `gate_decisions` 作为评估/审计证据。
+   - `candidate_regression_evidence`：v47 语义「脱敏、通用化、评审、回归证据全部追加记录」；`candidates/regression-evidence.ts` 与各读路径仅 `SELECT` / `INSERT`，`UNIQUE (candidate_id, evidence_digest)` 做幂等。
+   - 已把两张表补入 `migration-v75-audit-append-only-revoke.sql` 的 `REVOKE UPDATE, DELETE, TRUNCATE ... FROM eaagp_app`（现共 **26** 张表 / 26 条 REVOKE），并补进 `gapa-r2-02-audit-revoke.test.mjs` 的 `REVOKED_TABLES` 与真实 `INSERT` 夹具（catalog 权限断言、42501 拒绝探测、INSERT 落行均覆盖）。
+2. **PG16 覆盖**：新测试隔离库优先级改为：`ITEM110_AUDIT_DATABASE_URL`（一次性空库，校验空库 + 会话用户 `mfg`）→ CI 有 Docker 时自起一次性 `postgres:16`（`docker run ... postgres:16`，失效或不可用则记录并回退）→ embedded-postgres 18.4 回退。本机 Docker daemon 不可用：嵌入回退输出 `docker_unavailable=... fallback=embedded` 并 1 pass；同时已用 `embedded-postgres@16.16.0-beta.19` 附带的 **PostgreSQL 16.16** 二进制启动独立一次性实例（ASCII 路径、空库、用户 `mfg`），通过 `ITEM110_AUDIT_DATABASE_URL=postgres://mfg@127.0.0.1:55416/mfg_item110_audit` 原样重跑同一测试：**1 pass / 0 fail**，`revoked_tables=26`、`42501 denial probes=78`、`INSERT ok=26`，完整 stdout 见 [pg16-stdout.txt](./pg16-stdout.txt)。并已在 PG16 空库执行 `migrate-up.mjs` 两遍：第一遍 `applied=81 skipped=0`（含 v75），第二遍 `applied=0 skipped=81`；`gate_decisions` UPDATE=false、`candidate_regression_evidence` DELETE=false、`outbox_events` UPDATE=true。CI 上有 Docker 时会走 Docker `postgres:16` 分支；本机因 daemon 不可用未实跑该分支（已注明）。
+3. **未覆盖 / 后续项**已在上节写明：`flt_resource_tool_event` 列级收口后续卡、`lease_usage` 是否只追加留 Owner 决定、运行时切换 `eaagp_app`（LOGIN/口令/连接池）仍是部署步骤；本证据不构成生产准入（**NOT ADMITTED**），生产 **NOT RUN**。
+4. **复跑**：`p17-rit-migration.test.mjs` 3/3 pass；相关批次 296/296 pass（退出码 0，`--test-concurrency=1`）；`tsc --noEmit` 退出码 0；`git diff --check` 干净。

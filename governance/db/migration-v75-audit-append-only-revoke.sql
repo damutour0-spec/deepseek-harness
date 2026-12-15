@@ -25,6 +25,7 @@
 --   authz_log                      authorization audit log, INSERT/SELECT only
 --   run_ledger                     run ledger / audit, INSERT/SELECT only
 --   approval_decisions             approver decision rows, INSERT/SELECT only
+--   gate_decisions                 artifact evaluation gate decision evidence, INSERT/SELECT only
 --   sec_resource_revocation_decision  two-person revocation decision rows, INSERT/SELECT only
 --   flt_resource_access_event      resource gate access audit, v31: append-only
 --   flt_resource_attestation       resource attestation history, v31: append-only
@@ -39,6 +40,7 @@
 --   market_ready_evidence          signed Ready evidence rows, INSERT/SELECT only
 --   normalized_run_event           normalized run evidence, INSERT ... ON CONFLICT DO NOTHING
 --   artifact_release_pointer       verified consumable release pointer, INSERT/SELECT only
+--   candidate_regression_evidence  candidate regression evidence rows, INSERT/SELECT only
 --
 -- Deliberately NOT revoked here (see docs/ops/eaagp-app-role.md for the full inventory):
 --   outbox_events                  relay UPDATEs status/sent_at/retry_count/last_error
@@ -72,6 +74,7 @@ REVOKE UPDATE, DELETE, TRUNCATE ON TABLE authorization_decisions FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE authz_log FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE run_ledger FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE approval_decisions FROM eaagp_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE gate_decisions FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE sec_resource_revocation_decision FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE flt_resource_access_event FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE flt_resource_attestation FROM eaagp_app;
@@ -86,3 +89,4 @@ REVOKE UPDATE, DELETE, TRUNCATE ON TABLE outbox_deliveries FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE market_ready_evidence FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE normalized_run_event FROM eaagp_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE artifact_release_pointer FROM eaagp_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE candidate_regression_evidence FROM eaagp_app;
