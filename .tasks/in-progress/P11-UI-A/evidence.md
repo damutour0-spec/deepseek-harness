@@ -5,10 +5,12 @@
 | 任务卡 | P11 UI 改造 A — 交付/会话页接入与 P11 交付链/投影（console） |
 | 依据 | `docs/planning/EAAGP-PHASE2-业务与UI草案-v0.1.md` P11、§2.3 加载失败、§3.5 交付投影（Published/Assigned/Loaded）、§1.3 HF-06/HF-08 |
 | Requirement ID | P11（交付/会话）、HF-06（使用权交付）、HF-08（运行证据） |
-| 状态 | 开发自测完成；已按 Grok / QA 观察修订；独立 QA 尚未执行；PR 未合并（不合并） |
+| 状态 | 已合入主线（merge `8a465b46`）；开发自测完成，已按 Grok / QA 观察修订；CI regression（hosted ubuntu-latest）双绿；独立 QA（Grok）PASS |
 | 基线 | `origin/feat/eaagp001-ontology-skill` @ `f8cd041`（fetch 后） |
 | 分支 | `damutour0-spec/p11-ui-a-delivery-sessions` |
-| PR | https://github.com/damutour0-spec/deepseek-harness/pull/115 （未合并） |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/115 （已合入主线，merge `8a465b46`） |
+| CI | hosted ubuntu-latest `regression` 双绿：head `633231b` 的 pull_request run `49460884821`、push run `49460876528`，均为 SUCCESS |
+| B 线验收 | `docs/ops/p11-ui-b-acceptance-20261215.md`：CONDITIONAL ACCEPT（UI 范围）。条件：真实后端 smoke、浏览器 E2E、本证据状态文本更新。不构成生产验收，不改变准入 |
 | 日期 | 2026-12-15 |
 | 环境 | Windows lab；Node v24.19.0；npm 11.17.0；console 依赖由 `console/package-lock.json` 的 `npm ci` 安装 |
 | 证据性质 | 前端单元/组件测试、构建与静态检查；**不是生产验收**；不称准入 |
@@ -78,8 +80,8 @@
 - 未对真实后端执行交付会话 API 联调（本单不改后端；页面按既有 `/api/v1/market/dsh/resources`、`/api/v1/market/sessions`、`…/manifest` 契约消费）。
 - 真实后端当前 `/api/v1/market/sessions` 列表 DTO 无 `assignmentId`、无失败原因字段，Manifest 响应 `session` 亦无失败原因/`assignmentId`；页面按「未记录」显示，API 若返回 `assignmentId` / 失败 `code/message` 时自动展示，不推断、不编造（测试用候选 DTO 字段覆盖有/无两种情形）。
 - 交叉链接按钮仅在 DTO/摘要/Manifest 真实返回对应证据 ID（`grantId` / `releaseId` / `buildArtifactId` / `resourceId` / `assignmentId`）时渲染；当前后端 DTO 未返回 `buildArtifactId` / `assignmentId` 时对应字段显示「未记录」且无跳转按钮，不编造证据 ID。
-- 未覆盖真实浏览器中完整 `test:ui`（环境受阻，原因与日志见上）；不称准入。
-- 未合并 PR，待独立 QA / L1 验收。
+- 未覆盖真实浏览器中完整 `test:ui`（环境受阻，原因与日志见上）；不称准入。浏览器 E2E（真实页面）仍为 NOT RUN。
+- B 线后续（`docs/ops/p11-ui-b-acceptance-20261215.md` §2/§5，不阻断本次 UI 验收）：真实后端 smoke（非 mock；交付投影、loadReport/loaded、失败态、租户/资源约束至少各 1 次）；浏览器 E2E；DTO 缺字段一次契约评估（`assignmentId`、`buildArtifactId`、loadReport 外的顶层失败原因、attestation 有效性/健康、深链证据定位）。未补字段前显示「未记录」，不推断、不伪造。条件满足前不转 ACCEPT（UI+联调）；P11 生产闭环另判。
 
 ## 4. 回滚方式
 

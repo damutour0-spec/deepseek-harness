@@ -2,6 +2,10 @@
 
 日期：2026-12-15。基线 `feat/eaagp001-ontology-skill` @ `f8cd041`（PR #112）。分支 `damutour0-spec/p11-ui-b-session-observability`。
 
+状态：已合入主线（merge `ea85eb87`，https://github.com/damutour0-spec/deepseek-harness/pull/114）。CI regression（hosted ubuntu-latest）双绿：head `9df8691` 的 pull_request run `49458705589`、push run `49458677329`，均为 SUCCESS。独立 QA（DSH）PASS（A/C 提供，见该验收意见 §4）。
+
+B 线验收：`docs/ops/p11-ui-b-acceptance-20261215.md`，结论 **CONDITIONAL ACCEPT（UI 范围）**。条件：真实后端 smoke、浏览器 E2E、两卡 evidence 的 PR 状态文本更新。不构成生产验收，不改变准入状态。
+
 本卡只改控制台会话可观测性页。未改 `DeliverySessionPages.tsx` / `PlatformPage.tsx` / `App.tsx`，未改 governance 后端与 API 契约，未改 node-agent，未接触生产。本记录不是准入结论。
 
 ## 交付投影
@@ -31,3 +35,8 @@ Node `v24.19.0`（`C:\Program Files\nodejs`）。工作目录 `console/`。
 | `npm run build` | vite 构建成功（1790 modules，约 4s）。既有 chunk 体积警告，非本卡引入 |
 
 仓库根 `npm run test:ui` 是 governance 隔离浏览器回归（embedded Postgres + Chrome），不是本页单测。本机 Windows 用户名编码下 embedded-postgres initdb 已知失败，本次未启动该全量回归。相关验证是上面的 vitest。不把本次构建或单测写成准入。
+
+## 未覆盖与 B 线后续
+
+- 未对真实后端执行联调 smoke（非 mock）。浏览器 E2E（真实页面）NOT RUN。上面的 `test:ui` 全量回归本次未启动，不改记为通过。
+- B 线后续（`docs/ops/p11-ui-b-acceptance-20261215.md` §2/§5，不阻断本次 UI 验收）：真实后端 smoke（交付投影、loadReport/loaded、失败态、租户/资源约束至少各 1 次）；浏览器 E2E；DTO 缺字段一次契约评估（`assignmentId`、`buildArtifactId`、loadReport 外的顶层失败原因、attestation 有效性/健康、深链证据定位）。未补字段前显示「未记录」，不推断、不伪造。条件满足前不转 ACCEPT（UI+联调）；P11 生产闭环另判。
