@@ -1,0 +1,12 @@
+
+ RUN  v5.1.0 F:/orca-workspaces/deepseek harness/deepseek harness/ribboneel/console
+
+ ✓ src/components/platform/__tests__/delivery-sessions.test.tsx (21 tests) 1533ms
+   ✓ DeliverySessionsPage 交付投影渲染 (1)
+     ✓ 区分待装载 / Ready / 降级 / LOAD_FAILED，不把 MANIFEST_READY 显示为已装载或 Ready 418ms
+
+ Test Files  1 passed (1)
+      Tests  21 passed (21)
+   Start at  15:29:23
+   Duration  3.40s (tests 49%, environment 29%, import 10%, transform 6%, setup 6%)
+

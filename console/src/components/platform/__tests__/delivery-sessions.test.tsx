@@ -12,23 +12,72 @@ import {
   sessionFailureReason,
 } from '../market-utils'
 
+const ATTESTATION_DIGEST = `sha256:${'b'.repeat(64)}`
+const MANIFEST_DIGEST = `sha256:${'a'.repeat(64)}`
+const LEASE_NONCE = 'secret-nonce'
+
+// 真实 wire shape：governance/src/flt-dsh-resource.ts listItem()
+const RESOURCE_ATTESTATION = {
+  digest: ATTESTATION_DIGEST,
+  state: 'VALID',
+  version: 3,
+  attestedAt: '2026-12-01T00:00:00.000Z',
+  expiresAt: '2026-12-31T00:00:00.000Z',
+}
+
 const RESOURCE = {
   resourceId: 'dshres.t1.node1',
   tenantId: 'tenant-a',
-  displayName: '节点一',
+  nodeId: 'node.1',
   runtimeInstanceId: 'rt.node1',
-  registrationStatus: 'ACTIVE',
-  attestation: { state: 'VALID' },
+  displayName: '节点一',
+  fleetTags: ['lab'],
+  runtime: { version: '0.9.0' },
+  registrationStatus: 'REGISTERED',
+  attestation: RESOURCE_ATTESTATION,
+  health: 'ONLINE',
+  capacity: {
+    maxConcurrentRuns: 2,
+    slots: 2,
+    globalActiveRuns: 0,
+    queueDepth: null,
+    reservedForSession: 1,
+    sessionReserved: 1,
+    sessionReservedSource: 'DEFAULT_CONSERVATIVE',
+    freeGlobal: 1,
+  },
+  acceptNewTasks: true,
+  lastSeen: '2026-12-01T00:00:00.000Z',
+  legacyInstance: false,
+  revision: 2,
 }
 
+// 真实 wire shape：governance/src/flt-dsh-resource.ts DshResourceSnapshot
+const RESOURCE_SNAPSHOT = {
+  resourceId: RESOURCE.resourceId,
+  tenantId: 'tenant-a',
+  status: 'REGISTERED',
+  registrationStatus: 'REGISTERED',
+  attestationDigest: ATTESTATION_DIGEST,
+  attestationExpiresAt: '2026-12-31T00:00:00.000Z',
+  attestationState: 'VALID',
+  runtimeVersion: '0.9.0',
+  nodeKeyId: 'nodekey.1',
+  ownerUserId: 'user.1',
+}
+
+// 真实 wire shape：governance/src/delivery/session-api.ts session.lease / 顶层 lease
 const LEASE = {
   leaseId: 'lease.1',
-  nonce: 'secret-nonce',
+  nonce: LEASE_NONCE,
   sequence: 1,
   status: 'ISSUED',
   issuedAt: '2026-12-01T00:00:00.000Z',
   expiresAt: '2026-12-01T00:05:00.000Z',
   renewAfter: '2026-12-01T00:02:00.000Z',
+  leaseGeneration: 1,
+  lastRenewedAt: null,
+  renewalGraceUntil: null,
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -39,6 +88,7 @@ function jsonResponse(body: unknown, status = 200) {
   }
 }
 
+// 真实 wire shape：session-api.ts manifestSummary() + resourceId
 function summary(overrides: Record<string, unknown> = {}) {
   const sessionId = String(overrides.sessionId ?? 'ses.manifest')
   return {
@@ -52,6 +102,66 @@ function summary(overrides: Record<string, unknown> = {}) {
   }
 }
 
+// 真实 wire shape：governance/src/delivery/session-manifest.ts 签名 SessionManifest 正文
+// 不含 assignmentId / buildArtifactId / artifactId / 失败原因字段。
+function manifestBody(sessionId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    schemaVersion: 'session-manifest.v2',
+    sessionManifestId: 'sesman.chain',
+    sessionId,
+    tenantId: 'tenant-a',
+    principal: { userId: 'user.1', orgPositionIds: ['pos.1'], subjectType: 'ORG_POSITION' },
+    resource: {
+      resourceId: RESOURCE.resourceId,
+      attestationDigest: ATTESTATION_DIGEST,
+      runtimeVersion: '0.9.0',
+    },
+    roleId: 'role.chain',
+    roleRevision: 1,
+    releaseId: 'rel.chain',
+    releaseManifestId: 'relman.chain',
+    releaseManifestDigest: `sha256:${'c'.repeat(64)}`,
+    resolvedVersion: {
+      releaseId: 'rel.chain',
+      revision: 1,
+      digest: `sha256:${'c'.repeat(64)}`,
+      reason: 'GRANT_PINNED',
+    },
+    entries: [],
+    authorization: {
+      grantId: 'agr.chain',
+      grantDigest: `sha256:${'d'.repeat(64)}`,
+      allowedCapabilities: { skills: [], tools: [], contexts: [], dataScopes: [] },
+      policyVersion: 'p11',
+      toolExecutionModes: {},
+      dataFlowPolicy: { mode: 'DENY_BY_DEFAULT', rulesRef: null },
+      offlinePolicy: {},
+    },
+    runtimeConfig: {},
+    modelProfile: null,
+    memoryRefs: [],
+    kbRefs: [],
+    lease: {
+      leaseId: LEASE.leaseId,
+      issuedAt: LEASE.issuedAt,
+      expiresAt: LEASE.expiresAt,
+      renewAfter: LEASE.renewAfter,
+      nonce: LEASE.nonce,
+      audience: RESOURCE.resourceId,
+      sequence: LEASE.sequence,
+    },
+    revocationEpoch: 1,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    signingKeyId: 'key.1',
+    contentDigest: `sha256:${'e'.repeat(64)}`,
+    signature: 'sig',
+    ...overrides,
+  }
+}
+
+// 真实 wire shape：governance/src/delivery/session-api.ts E-02 manifest 响应
+// { manifest, session:{..., grant:null|{grantId,status,expiresAt}, resource:null|DshResourceSnapshot}, lease, serverTime }
+// 没有顶层 digest/status，没有 assignmentId/buildArtifactId/失败原因字段。
 function manifestResponse(
   sessionOverrides: Record<string, unknown> = {},
   manifestOverrides: Record<string, unknown> = {},
@@ -60,26 +170,17 @@ function manifestResponse(
   const sessionId = String(sessionOverrides.sessionId ?? 'ses.manifest')
   const status = String(sessionOverrides.status ?? 'MANIFEST_READY')
   return {
-    manifest: {
-      schemaVersion: 'session-manifest.v2',
-      sessionId,
-      releaseId: 'rel.chain',
-      releaseManifestId: 'relman.chain',
-      buildArtifactId: 'bld.chain',
-      authorization: { grantId: 'agr.chain' },
-      resource: { resourceId: RESOURCE.resourceId },
-      ...manifestOverrides,
-    },
+    manifest: manifestBody(sessionId, manifestOverrides),
     session: {
       sessionId,
       tenantId: 'tenant-a',
       status,
-      sessionManifestDigest: `sha256:${'a'.repeat(64)}`,
+      sessionManifestDigest: MANIFEST_DIGEST,
       revocationEpoch: 1,
       manifestStatus: 'SIGNED',
       lease: LEASE,
       grant: { grantId: 'agr.chain', status: 'ACTIVE', expiresAt: '2026-12-31T00:00:00.000Z' },
-      resource: { resourceId: RESOURCE.resourceId },
+      resource: RESOURCE_SNAPSHOT,
       ...sessionOverrides,
     },
     lease: LEASE,
@@ -173,7 +274,8 @@ describe('DELIV 交付投影纯函数', () => {
     expect(failed.badge).toContain('失败')
   })
 
-  it('失败原因只读真实返回；缺失时为未记录（原因未知）', () => {
+  it('失败原因只读传入字段（纯函数候选提取）；真实 UI-A DTO 缺字段时 recorded=false', () => {
+    // 纯函数保留对其他/未来 DTO 字段的提取；页面级真实 wire shape 断言见下方测试。
     expect(sessionFailureReason({ failureCode: 'READY_MANIFEST_MISMATCH', failureMessage: 'digest mismatch' })).toEqual({
       code: 'READY_MANIFEST_MISMATCH',
       message: 'digest mismatch',
@@ -189,7 +291,12 @@ describe('DELIV 交付投影纯函数', () => {
       message: null,
       recorded: true,
     })
-    const missing = sessionFailureReason({ status: 'LOAD_FAILED' })
+    expect(formatFailureReason({ code: 'READY_MANIFEST_MISMATCH', message: 'digest mismatch', recorded: true }))
+      .toBe('READY_MANIFEST_MISMATCH：digest mismatch')
+
+    const realSummary = summary({ sessionId: 'ses.fail.real', status: 'LOAD_FAILED' })
+    const realManifest = manifestResponse({ sessionId: 'ses.fail.real', status: 'LOAD_FAILED' })
+    const missing = sessionFailureReason(realManifest.session, realSummary, realManifest.manifest, realManifest)
     expect(missing).toEqual({ code: null, message: null, recorded: false })
     expect(formatFailureReason(missing)).toBe('未记录（原因未知）')
   })
@@ -210,19 +317,20 @@ describe('DELIV 交付投影纯函数', () => {
     expect(JSON.stringify(redacted)).not.toContain('secret-2')
   })
 
-  it('证据引用只读取真实字段，缺失返回 null', () => {
+  it('证据引用按真实 wire shape 提取；DTO 不返回的 assignmentId/buildArtifactId 为 null', () => {
+    const realManifest = manifestResponse({ sessionId: 'ses.chain', status: 'READY' })
     const evidence = sessionDeliveryEvidence({
-      summary: { resourceId: 'r1', assignmentId: 'asgn.1' },
-      session: { grant: { grantId: 'agr.1' } },
-      manifest: { releaseId: 'rel.1', releaseManifestId: 'relman.1', buildArtifactId: 'bld.1' },
+      summary: summary({ sessionId: 'ses.chain', status: 'READY' }),
+      session: realManifest.session,
+      manifest: realManifest.manifest,
     })
     expect(evidence).toEqual({
-      grantId: 'agr.1',
-      releaseId: 'rel.1',
-      releaseManifestId: 'relman.1',
-      buildArtifactId: 'bld.1',
-      resourceId: 'r1',
-      assignmentId: 'asgn.1',
+      grantId: 'agr.chain',
+      releaseId: 'rel.chain',
+      releaseManifestId: 'relman.chain',
+      buildArtifactId: null,
+      resourceId: RESOURCE.resourceId,
+      assignmentId: null,
     })
     expect(sessionDeliveryEvidence({})).toEqual({
       grantId: null,
@@ -291,33 +399,7 @@ describe('DeliverySessionsPage 交付投影渲染', () => {
 })
 
 describe('DeliverySessionsPage 失败原因', () => {
-  it('LOAD_FAILED 有 API 原因时显示 code/message', async () => {
-    const sessions = [summary({
-      sessionId: 'ses.fail.with',
-      status: 'LOAD_FAILED',
-      failureCode: 'READY_MANIFEST_MISMATCH',
-      failureMessage: 'manifest digest does not match lease',
-    })]
-    installFetch({
-      sessions,
-      manifestFor: (sessionId) => manifestResponse({
-        sessionId,
-        status: 'LOAD_FAILED',
-        failureCode: 'READY_MANIFEST_MISMATCH',
-        failureMessage: 'manifest digest does not match lease',
-      }),
-    })
-    render(<DeliverySessionsPage onNotify={() => {}} />)
-    await selectResource()
-
-    await waitFor(() => expect(screen.getByText('装载失败原因')).toBeInTheDocument())
-    expect(fieldText('失败 code')).toContain('READY_MANIFEST_MISMATCH')
-    expect(fieldText('失败 message')).toContain('manifest digest does not match lease')
-    expect(screen.queryByText(/未记录（原因未知）/)).toBeNull()
-    expect(screen.getByText(/状态保持 LOAD_FAILED，不冒充 Ready/)).toBeInTheDocument()
-  })
-
-  it('LOAD_FAILED 无原因时显示未记录（原因未知），不编造', async () => {
+  it('LOAD_FAILED 真实 DTO 未返回失败字段时列表与详情均显示未记录（原因未知），不编造', async () => {
     const sessions = [summary({ sessionId: 'ses.fail.without', status: 'LOAD_FAILED' })]
     installFetch({
       sessions,
@@ -331,33 +413,18 @@ describe('DeliverySessionsPage 失败原因', () => {
     expect(fieldText('失败 message')).toContain('未记录')
     expect(screen.getAllByText(/未记录（原因未知）/).length).toBeGreaterThan(0)
     expect(fieldText('失败 code')).not.toMatch(/READY_|ERROR_/)
+    const listButton = screen.getAllByRole('button').find((button) => button.textContent?.includes('ses.fail.without'))
+    expect(listButton?.textContent).toContain('失败原因：未记录（原因未知）')
   })
 })
 
 describe('DeliverySessionsPage Grant 边界、证据引用与只读', () => {
-  it('固定显示 Grant 提示、证据 ID 与只读跳转；不提供写按钮', async () => {
+  it('固定显示 Grant 提示、真实证据 ID 与只读跳转；DTO 缺失字段不渲染跳转按钮；不提供写按钮', async () => {
     const onNavigate = vi.fn()
-    const sessions = [summary({ sessionId: 'ses.chain', status: 'READY', assignmentId: 'asgn.001' })]
+    const sessions = [summary({ sessionId: 'ses.chain', status: 'READY' })]
     const fetchMock = installFetch({
       sessions,
-      manifestFor: (sessionId) => manifestResponse(
-        {
-          sessionId,
-          status: 'READY',
-          grant: {
-            grantId: 'agr.chain',
-            status: 'ACTIVE',
-            effectiveStatus: 'ACTIVE',
-            expiresAt: '2026-12-31T00:00:00.000Z',
-          },
-        },
-        {
-          releaseId: 'rel.chain',
-          releaseManifestId: 'relman.chain',
-          buildArtifactId: 'bld.chain',
-          authorization: { grantId: 'agr.chain' },
-        },
-      ),
+      manifestFor: (sessionId) => manifestResponse({ sessionId, status: 'READY' }),
     })
     render(<DeliverySessionsPage onNotify={() => {}} onNavigate={onNavigate} />)
     await selectResource()
@@ -368,18 +435,19 @@ describe('DeliverySessionsPage Grant 边界、证据引用与只读', () => {
     expect(fieldText('grantEffectiveStatus')).toContain('ACTIVE')
     expect(fieldText('grantExpiresAt')).not.toContain('未记录')
     expect(fieldText('grantExpiresAt')).toContain('2026')
-    expect(fieldText('assignmentId')).toContain('asgn.001')
+    expect(fieldText('assignmentId')).toContain('未记录')
     expect(fieldText('resourceId')).toContain(RESOURCE.resourceId)
     expect(fieldText('releaseId')).toContain('rel.chain')
     expect(fieldText('releaseManifestId')).toContain('relman.chain')
-    expect(fieldText('buildArtifactId')).toContain('bld.chain')
+    expect(fieldText('buildArtifactId')).toContain('未记录')
 
+    // 真实 DTO 不返回 assignmentId/buildArtifactId：对应跳转按钮不得渲染，也不得编造证据 ID。
+    expect(screen.queryByRole('button', { name: '查看 BuildArtifact（只读）' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '查看 Assignment（只读）' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '查看 Grant（只读）' }))
     fireEvent.click(screen.getByRole('button', { name: '查看 Release（只读）' }))
-    fireEvent.click(screen.getByRole('button', { name: '查看 BuildArtifact（只读）' }))
     fireEvent.click(screen.getByRole('button', { name: '查看 DSHResource（只读）' }))
-    fireEvent.click(screen.getByRole('button', { name: '查看 Assignment（只读）' }))
-    expect(onNavigate.mock.calls.map((call) => call[0])).toEqual(['grants', 'releases', 'builds', 'dsh-resources', 'assignments'])
+    expect(onNavigate.mock.calls.map((call) => call[0])).toEqual(['grants', 'releases', 'dsh-resources'])
 
     // 只读：没有任何创建/装载/终止等写操作按钮。
     for (const button of screen.getAllByRole('button')) {
@@ -392,7 +460,8 @@ describe('DeliverySessionsPage Grant 边界、证据引用与只读', () => {
     }
   })
 
-  it('Grant 与 Assignment/证据缺失时显示未记录，不推断', async () => {
+  it('Grant 与证据缺失时显示未记录，不推断；全部证据为空时不渲染跳转按钮', async () => {
+    const onNavigate = vi.fn()
     const sessions = [summary({
       sessionId: 'ses.missing',
       status: 'LOAD_FAILED',
@@ -403,10 +472,10 @@ describe('DeliverySessionsPage Grant 边界、证据引用与只读', () => {
       sessions,
       manifestFor: (sessionId) => manifestResponse(
         { sessionId, status: 'LOAD_FAILED', grant: null, resource: null },
-        { releaseId: '', releaseManifestId: undefined, buildArtifactId: undefined, authorization: {}, resource: {} },
+        { releaseId: '', resolvedVersion: {}, releaseManifestId: undefined, authorization: {}, resource: {} },
       ),
     })
-    render(<DeliverySessionsPage onNotify={() => {}} />)
+    render(<DeliverySessionsPage onNotify={() => {}} onNavigate={onNavigate} />)
     await selectResource()
 
     await waitFor(() => expect(screen.getByText('交付链证据与只读引用')).toBeInTheDocument())
@@ -417,10 +486,102 @@ describe('DeliverySessionsPage Grant 边界、证据引用与只读', () => {
     expect(fieldText('assignmentId')).toContain('未记录')
     expect(fieldText('resourceId')).toContain('未记录')
     expect(fieldText('releaseId')).toContain('未记录')
+    expect(fieldText('releaseManifestId')).toContain('未记录')
     expect(fieldText('buildArtifactId')).toContain('未记录')
-    // 没有 onNavigate 时不渲染跳转按钮，仅显示只读 ID/引用。
-    expect(screen.queryByRole('button', { name: /查看 Grant（只读）/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /查看 .*（只读）/ })).toBeNull()
+    expect(onNavigate).not.toHaveBeenCalled()
+  })
+
+  it('未提供 onNavigate 时仅显示只读引用，不渲染跳转按钮', async () => {
+    const sessions = [summary({ sessionId: 'ses.no.nav', status: 'READY' })]
+    installFetch({
+      sessions,
+      manifestFor: (sessionId) => manifestResponse({ sessionId, status: 'READY' }),
+    })
+    render(<DeliverySessionsPage onNotify={() => {}} />)
+    await selectResource()
+
+    await waitFor(() => expect(screen.getByText('交付链证据与只读引用')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /查看 .*（只读）/ })).toBeNull()
     expect(screen.getByText(/当前未提供页面跳转，仅显示只读 ID\/引用/)).toBeInTheDocument()
+  })
+})
+
+describe('DeliverySessionsPage Attestation 字段消费', () => {
+  it('展示资源目录与 session.resource 已有的 attestation 字段（状态/有效期/摘要）', async () => {
+    const sessions = [summary({ sessionId: 'ses.attest', status: 'READY' })]
+    installFetch({
+      sessions,
+      manifestFor: (sessionId) => manifestResponse({ sessionId, status: 'READY' }),
+    })
+    render(<DeliverySessionsPage onNotify={() => {}} />)
+    await selectResource()
+
+    await waitFor(() => expect(screen.getByText(/资源目录 Attestation/)).toBeInTheDocument())
+    expect(fieldText('registry.registrationStatus')).toContain('REGISTERED')
+    expect(fieldText('registry.attestation.state')).toContain('VALID')
+    expect(fieldText('registry.attestation.expiresAt')).toContain('2026')
+    expect(fieldText('registry.attestation.attestedAt')).toContain('2026')
+    expect(fieldText('registry.attestation.digest')).toContain(ATTESTATION_DIGEST.slice(0, 40))
+
+    await waitFor(() => expect(screen.getByText('会话资源与 Attestation 快照')).toBeInTheDocument())
+    expect(fieldText('session.resource.resourceId')).toContain(RESOURCE.resourceId)
+    expect(fieldText('session.resource.tenantId')).toContain('tenant-a')
+    expect(fieldText('session.resource.status')).toContain('REGISTERED')
+    expect(fieldText('session.resource.registrationStatus')).toContain('REGISTERED')
+    expect(fieldText('session.resource.attestationState')).toContain('VALID')
+    expect(fieldText('session.resource.attestationExpiresAt')).toContain('2026')
+    expect(fieldText('session.resource.attestationDigest')).toContain(ATTESTATION_DIGEST.slice(0, 40))
+    expect(fieldText('session.resource.runtimeVersion')).toContain('0.9.0')
+    expect(fieldText('session.resource.nodeKeyId')).toContain('nodekey.1')
+    expect(fieldText('session.resource.ownerUserId')).toContain('user.1')
+  })
+
+  it('attestation 字段缺失或 session.resource 为 null 时显示未记录，不从资源目录推断', async () => {
+    const resourceMissingFields = {
+      ...RESOURCE,
+      registrationStatus: 'PENDING',
+      attestation: {
+        digest: null,
+        state: 'MISSING',
+        version: 0,
+        attestedAt: null,
+        expiresAt: null,
+      },
+    }
+    const sessions = [summary({ sessionId: 'ses.attest.missing', status: 'LOAD_FAILED' })]
+    installFetch({
+      resources: { items: [resourceMissingFields] },
+      sessions,
+      manifestFor: (sessionId) => manifestResponse({ sessionId, status: 'LOAD_FAILED', resource: null }),
+    })
+    render(<DeliverySessionsPage onNotify={() => {}} />)
+    await selectResource()
+
+    await waitFor(() => expect(screen.getByText(/资源目录 Attestation/)).toBeInTheDocument())
+    expect(fieldText('registry.registrationStatus')).toContain('PENDING')
+    expect(fieldText('registry.attestation.state')).toContain('MISSING')
+    expect(fieldText('registry.attestation.expiresAt')).toContain('未记录')
+    expect(fieldText('registry.attestation.attestedAt')).toContain('未记录')
+    expect(fieldText('registry.attestation.digest')).toContain('未记录')
+
+    await waitFor(() => expect(screen.getByText('会话资源与 Attestation 快照')).toBeInTheDocument())
+    for (const label of [
+      'session.resource.resourceId',
+      'session.resource.tenantId',
+      'session.resource.status',
+      'session.resource.registrationStatus',
+      'session.resource.attestationState',
+      'session.resource.attestationExpiresAt',
+      'session.resource.attestationDigest',
+      'session.resource.runtimeVersion',
+      'session.resource.nodeKeyId',
+      'session.resource.ownerUserId',
+    ]) {
+      expect(fieldText(label)).toContain('未记录')
+    }
+    expect(fieldText('session.resource.attestationState')).not.toContain('VALID')
+    expect(fieldText('session.resource.attestationState')).not.toContain('MISSING')
   })
 })
 
@@ -432,7 +593,7 @@ describe('DeliverySessionsPage 签名 Manifest 脱敏', () => {
       sessions,
       manifestFor: (sessionId) => manifestResponse(
         { sessionId, status: 'READY' },
-        { lease: { leaseId: 'lease.manifest', nonce: manifestNonce } },
+        { lease: { ...LEASE, leaseId: 'lease.manifest', nonce: manifestNonce } },
       ),
     })
     render(<DeliverySessionsPage onNotify={() => {}} />)
@@ -444,7 +605,7 @@ describe('DeliverySessionsPage 签名 Manifest 脱敏', () => {
     expect(pre?.textContent).toContain(`"nonce": "${REDACTED_NONCE}"`)
     expect(pre?.textContent).not.toContain(manifestNonce)
     expect(document.body.textContent ?? '').not.toContain(manifestNonce)
-    expect(document.body.textContent ?? '').not.toContain(LEASE.nonce)
+    expect(document.body.textContent ?? '').not.toContain(LEASE_NONCE)
   })
 })
 

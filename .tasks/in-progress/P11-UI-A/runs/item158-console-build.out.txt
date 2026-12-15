@@ -1,0 +1,25 @@
+
+> my-app@0.0.0 build
+> node scripts/build.mjs
+
+vite v7.3.0 building client environment for production...
+transforming...
+✓ 1791 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                     0.49 kB │ gzip:   0.33 kB
+dist/assets/index-ufprQqh9.css    247.08 kB │ gzip:  41.17 kB
+dist/assets/index-UFE3xF1o.js   1,296.63 kB │ gzip: 285.64 kB
+node.exe : 
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-m
+anualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 13.79s
