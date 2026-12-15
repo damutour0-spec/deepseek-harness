@@ -36,6 +36,7 @@ import {
   loadOntologyVersionForPackage,
   loadToolBindingsForRolePackage,
 } from './ontology-delivery.js';
+import { loadReferencedSchemaDigests } from './schemas/schema-release-closure.js';
 
 function digest(content: unknown): string {
   return digestContent(content);
@@ -580,6 +581,9 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
       dependencyManifest = declaredOntologies.length
         ? { patch: out.patch, ...digestSchema, ...ontologyClosure!, ...knowledgeContext }
         : { patch: out.patch, ...digestSchema, ...(toolOnlyManifest ?? {}), ...knowledgeContext };
+      // Schema digest 只追加进 manifest。无引用时不加键，content_digest 仍由 compileDshPackage 决定。
+      const schemaDigests = await loadReferencedSchemaDigests(pool, rp.rows[0].id);
+      if (schemaDigests.length) dependencyManifest = { ...dependencyManifest, schemas: schemaDigests };
       // GAPA-R3-03：构建入口兜底。对本次构建固定的目标版本（role_package 绑定 + 解析出的
       // ontology/tool/knowledge/context 精确版本）逐个复查 hard 环依赖闭包；任一版本含 hard 环即拒绝，
       // INSERT build_artifact 不会执行。复查只读，不写生命周期事件/投影/审计/Outbox。
@@ -600,6 +604,7 @@ export function registerV1(app: FastifyInstance, pool: Pool) {
       collectTargetVersions((toolOnlyManifest as any)?.tools);
       collectTargetVersions((knowledgeContext as any)?.knowledge);
       collectTargetVersions((knowledgeContext as any)?.contexts);
+      collectTargetVersions((dependencyManifest as any)?.schemas);
       await assertNoHardCycleInVersionClosures(pool, targetVersionIds);
     } catch (error: any) {
       return fail(reply, error.status ?? 500, error.code ?? 'BUILD_FAILED', error.message ?? 'artifact compilation failed');

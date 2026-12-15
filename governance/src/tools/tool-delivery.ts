@@ -23,6 +23,7 @@ import { assetError } from '../assets/identity.js';
 import { assertNoHardCycleInVersionClosures } from '../asset-lifecycle.js';
 import { loadToolBindingsForRolePackage } from '../ontology-delivery.js';
 import { TOOL_SCHEMA_VERSION } from './tool-contract.js';
+import { loadReferencedSchemaDigests } from '../schemas/schema-release-closure.js';
 
 type Db = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -126,12 +127,17 @@ export async function createToolBuildArtifact(pool: Pool, req: any): Promise<Rec
     'SELECT DISTINCT asset_version_id FROM role_package_assets WHERE role_package_id=$1',
     [rolePackageId],
   )).rows) targetVersionIds.add(String(row.asset_version_id));
+  // 被引用 Schema 的 content_digest 只进 dependency_manifest.schemas。
+  // content_digest 仍是 eaagp.tool-build-artifact/v1（ADR-0020），无引用时不加 schemas 键。
+  const schemaDigests = await loadReferencedSchemaDigests(pool, rolePackageId);
+  for (const item of schemaDigests) targetVersionIds.add(item.assetVersionId);
   await assertNoHardCycleInVersionClosures(pool, targetVersionIds);
   const toolBindings = await loadDshToolBindings(pool, rolePackageId);
   const compiled = compileDshPackage(rolePackage, compilerVersion, runtimeVersion, toolBindings);
   const dependencyManifest = {
     patch: compiled.patch,
     ...manifest,
+    ...(schemaDigests.length ? { schemas: schemaDigests } : {}),
   };
   const contentDigest = digestContent({
     schemaVersion: TOOL_BUILD_ARTIFACT_SCHEMA_VERSION,

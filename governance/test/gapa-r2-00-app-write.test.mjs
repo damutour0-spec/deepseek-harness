@@ -353,7 +353,7 @@ describe('隔离库：三条冻结路径的受保护列与回滚', () => {
     assert.equal((await client.query("SELECT count(*)::int AS n FROM asset_artifact WHERE asset_version_id='knowledge.r2rollback@1.0.0'")).rows[0].n, 0);
   });
 
-  test('Schema 内容带 eaagp.tool/v2 时不得写成 tool，也不覆盖 asset_definition.asset_type_code', async () => {
+  test('Schema 内容带 eaagp.tool/v2 时不得写成 tool，类型列按种子投影为 schema', async () => {
     const schemaId = 'schema.r2notool';
     const schema = { schemaVersion: 'eaagp.tool/v2', name: 'probe', type: 'object' };
     const created = await callKnowledgeJson(app, 'POST', '/api/v1/schemas', {
@@ -366,9 +366,11 @@ describe('隔离库：三条冻结路径的受保护列与回滚', () => {
     assert.equal(created.status, 200, JSON.stringify(created.body));
     const versionId = `${schemaId}@1.0.0`;
     const row = await assertProtectedMatchesInsert(versionId);
-    assert.equal(row.asset_type_code, null);
-    assert.equal(row.type_schema_version, null);
-    assert.equal(row.lifecycle_state, null);
+    assert.equal(row.asset_type_code, 'schema');
+    assert.notEqual(row.asset_type_code, 'tool');
+    assert.equal(row.type_schema_version, 'eaagp.schema/v1');
+    assert.notEqual(row.type_schema_version, 'eaagp.tool/v2');
+    assert.equal(row.lifecycle_state, 'FROZEN');
     assert.equal(row.compiled_digest, null);
     assert.equal(row.content_digest, digestContent({
       schema, deps: [], acl: {}, source: { dialect: 'json-schema', dialectVersion: '2020-12', governance: 'S4' },
@@ -380,7 +382,8 @@ describe('隔离库：三条冻结路径的受保护列与回滚', () => {
     )).rows[0];
     assert.equal(definition.kind, 'Schema');
     assert.equal(definition.canonical_kind, 'schema');
-    assert.equal(definition.asset_type_code, null);
+    assert.equal(definition.asset_type_code, 'schema');
+    assert.notEqual(definition.asset_type_code, 'tool');
   });
 
   test('Tool 冻结事务回滚不留版本行', async () => {

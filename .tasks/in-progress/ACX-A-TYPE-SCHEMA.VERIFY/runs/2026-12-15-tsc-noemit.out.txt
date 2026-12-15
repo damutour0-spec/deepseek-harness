@@ -1,0 +1,6 @@
+command: node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+cwd: governance
+node: v24.19.0
+date: 2026-12-15
+
+TSC_EXIT=0

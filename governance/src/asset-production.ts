@@ -26,7 +26,7 @@ import {
   collectKnowledgeContextManifestEntries,
   entryTypeForUsageType,
 } from './delivery/knowledge-context-entry.js';
-import { collectSchemaReleaseManifestEntries } from './schemas/schema-release-closure.js';
+import { SCHEMA_SEED_CODE, collectSchemaReleaseManifestEntries } from './schemas/schema-release-closure.js';
 import { protectedColumnsForToolSchema } from './tools/tool-lifecycle.js';
 import { assertNoHardCycleInDependencyClosure, recordAssetEvaluationFacts, recordFrozenAssetVersionFacts } from './asset-lifecycle.js';
 
@@ -123,11 +123,43 @@ export type FreezeProtectedColumns = {
   lifecycleState?: string | null;
 };
 
-/** Tool / MCP Server 才按内容 schemaVersion 填受保护列。Schema、Knowledge、Context 等不得因正文里的 schemaVersion 被写成 tool。 */
+function storedKind(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+/** Tool / MCP Server 才按内容 schemaVersion 填受保护列。判断与原先一致：canonical 或 kind 为 tool。 */
 function isToolCanonicalAsset(asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined): boolean {
-  const canonical = typeof asset?.canonical_kind === 'string' ? asset.canonical_kind.trim().toLowerCase() : '';
-  const kind = typeof asset?.kind === 'string' ? asset.kind.trim().toLowerCase() : '';
-  return canonical === 'tool' || kind === 'tool';
+  return storedKind(asset?.canonical_kind) === 'tool' || storedKind(asset?.kind) === 'tool';
+}
+
+/** 只有 Schema 资产从 `asset_type` 种子投影类型列。Tool 优先，Skill / Knowledge / Context / Ontology 不进入。 */
+function isSchemaCanonicalAsset(asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined): boolean {
+  if (isToolCanonicalAsset(asset)) return false;
+  return storedKind(asset?.canonical_kind) === 'schema' || storedKind(asset?.kind) === 'schema';
+}
+
+/**
+ * Schema 冻结列来自 `asset_type.code=schema` 的种子行，不来自正文 schemaVersion。
+ * 缺种子时拒绝冻结，不把空类型列写成已投影。其它类型返回 null，调用方保持原样。
+ */
+async function protectedColumnsForSchemaSeed(db: Db, asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined): Promise<FreezeProtectedColumns | null> {
+  if (!isSchemaCanonicalAsset(asset)) return null;
+  const row = (await db.query(
+    `SELECT code, schema_version FROM asset_type WHERE code = $1 AND status = 'active'`,
+    [SCHEMA_SEED_CODE],
+  )).rows[0];
+  if (!row?.code || !row?.schema_version) {
+    throw {
+      status: 409,
+      code: 'SCHEMA_SEED_MISSING',
+      message: `asset_type seed code=${SCHEMA_SEED_CODE} is required before a schema version can be frozen`,
+    };
+  }
+  return {
+    assetTypeCode: String(row.code),
+    typeSchemaVersion: String(row.schema_version),
+    lifecycleState: 'FROZEN',
+  };
 }
 
 function resolveProtectedColumns(asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined, schema: unknown, explicit?: FreezeProtectedColumns): FreezeProtectedColumns {
@@ -168,7 +200,9 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
     throw { status: 409, code: 'ASSET_VERSION_ALREADY_EXISTS', message: `asset version ${versionId} is already frozen` };
   }
   const digest = digestContent({ schema: input.content.schema ?? null, deps: dependencies, acl: input.content.acl ?? {}, source: input.content.source ?? {} });
-  const protectedColumns = resolveProtectedColumns(asset, input.content.schema, input.protectedColumns);
+  const schemaSeedColumns = await protectedColumnsForSchemaSeed(db, asset);
+  const explicitColumns = { ...(schemaSeedColumns ?? {}), ...(input.protectedColumns ?? {}) };
+  const protectedColumns = resolveProtectedColumns(asset, input.content.schema, Object.keys(explicitColumns).length ? explicitColumns : undefined);
   const contentDigest = protectedColumns.contentDigest ?? digest;
   let inserted;
   try {

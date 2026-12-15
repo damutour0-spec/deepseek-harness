@@ -8,6 +8,7 @@
 import type { Pool } from 'pg';
 import { digestContent } from '../compiler.js';
 import { freezeAssetVersion } from '../asset-production.js';
+import { recordFrozenAssetVersionFacts } from '../asset-lifecycle.js';
 import {
   ASSET_ACTIONS, AssetRouteContext, assetError, assetTenantScope,
 } from '../assets/identity.js';
@@ -29,6 +30,16 @@ export function schemaDetailView(row: any): Record<string, unknown> {
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   };
+}
+
+/** 冻结 Schema 版本，并在同一事务里记下 FROZEN 生命周期事实。类型列由冻结路径按种子写入。 */
+async function freezeSchemaAssetVersion(client: Parameters<typeof freezeAssetVersion>[0], req: any, input: Parameters<typeof freezeAssetVersion>[1]) {
+  const frozen = await freezeAssetVersion(client, input);
+  const facts = await recordFrozenAssetVersionFacts(client, req, frozen.id, 'schema version frozen from the asset_type seed');
+  if (!facts) {
+    throw assetError(500, 'SCHEMA_LIFECYCLE_UNRECORDED', `schema version ${frozen.id} did not record a FROZEN lifecycle fact`);
+  }
+  return frozen;
 }
 
 function normalizeImportInput(raw: unknown): Array<{ versionId: string; required: boolean; importedDigest?: string }> {
@@ -73,7 +84,7 @@ export async function createSchema(pool: Pool, req: any): Promise<Record<string,
        VALUES ($1,'Schema',$2,$3,$4,'active','schema','[]','{}',NULL,1)`,
       [id, name, actor, tenantId],
     );
-    const frozen = await freezeAssetVersion(client, {
+    const frozen = await freezeSchemaAssetVersion(client, req, {
       assetId: id,
       version,
       content: { schema: body.schema, deps: [], acl: {}, source: { dialect, dialectVersion, governance: 'S4' } },
@@ -143,7 +154,7 @@ export async function createSchemaVersion(pool: Pool, req: any): Promise<Record<
   return withTransaction(pool, async (client) => {
     const existing = (await client.query('SELECT id FROM asset_version WHERE id=$1', [versionId])).rows[0];
     if (existing) throw assetError(409, 'SCHEMA_VERSION_ALREADY_EXISTS', `schema version ${versionId} already exists`);
-    const frozen = await freezeAssetVersion(client, {
+    const frozen = await freezeSchemaAssetVersion(client, req, {
       assetId: asset.id,
       version,
       content: { schema: body.schema, deps: [], acl: {}, source: { governance: 'S4', revision: true } },

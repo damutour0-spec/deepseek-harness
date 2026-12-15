@@ -1,0 +1,13 @@
+command: node --import tsx --test --test-concurrency=2 --test-reporter=spec test/acx-a-type-schema-release-closure.test.mjs test/asset-schema-s4.test.mjs test/p1-c2-tool-only-manifest.test.mjs test/skill-type-matrix.test.mjs test/schema-studio-content-get.test.mjs
+cwd: governance
+node: v24.19.0
+date: 2026-12-15
+
+PostgreSQL 18.4 encoding=SQL_ASCII applied=80
+Skill matrix still records assetTypeCodeOnVersion=null and typeSchemaVersionOnVersion=null, lifecycleState=FROZEN.
+
+tests 18
+pass 18
+fail 0
+SUITE_EXIT=0
+duration_ms 47873
