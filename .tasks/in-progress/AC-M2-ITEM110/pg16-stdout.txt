@@ -1,0 +1,22 @@
+﻿ITEM110 database=external
+ITEM110 server=PostgreSQL 16.16, compiled by Visual C++ build 1944, 64-bit
+ITEM110 migrations=applied
+ITEM110 revoked_tables=26
+ITEM110 role=eaagp_app nologin/non-superuser
+ITEM110 42501 denial probes=78 (UPDATE/DELETE/TRUNCATE)
+ITEM110 INSERT ok=26
+ITEM110 asset_audit_event chain=2 asset_lifecycle_event=FROZEN projection=FROZEN
+ITEM110 outbox_events relay UPDATE status=sent as eaagp_app
+(node:12448) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ITEM110 v75 replay x2 idempotent; privileges unchanged; rows unchanged
+ITEM110 owner_bypass=mfg; owner tests not used as eaagp_app pass
+✔ item110：eaagp_app 审计/追加表 UPDATE/DELETE/TRUNCATE 被拒，INSERT/生命周期/outbox 正常 (29156.8756ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29678.4289

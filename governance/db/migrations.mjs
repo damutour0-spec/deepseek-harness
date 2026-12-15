@@ -210,16 +210,26 @@ export const migrations = [
   'migration-v73-outbox-delivery.sql',
   // ACX-A-REL-03：校验通过后才插入的可消费发布指针。不含对象字节，不含生命周期事务。
   'migration-v74-artifact-release-pointer.sql',
+  // AC-M2 item 110（GAPA-R2-02 follow-up）：对 eaagp_app 收回已确认的审计/追加事实表的
+  // UPDATE、DELETE、TRUNCATE，保留 SELECT/INSERT 与 outbox_events 的 relay UPDATE。
+  // 角色仍由 ensureEaagpAppRole 在应用权限迁移前确保；不写进 SQL 文件。
+  'migration-v75-audit-append-only-revoke.sql',
 ];
 
-// v72 的 GRANT/REVOKE 对象。迁移器在应用该文件前调用 ensureEaagpAppRole。
-// 单条 CREATE ROLE，无 PL/pgSQL。角色已存在时不再创建，因此整套迁移可以再执行。
-// mfg 仍是表所有者并绕过这些权限。把运行时连接改成 eaagp_app 是部署步骤，不在这里做。
+// v72 的 GRANT/REVOKE 对象；v75 的权限收口也依赖同一个 eaagp_app 角色。
+// 迁移器在应用这些文件前调用 ensureEaagpAppRole。单条 CREATE ROLE，无 PL/pgSQL。
+// 角色已存在时不再创建，因此整套迁移可以再执行。mfg 仍是表所有者并绕过这些权限。
+// 把运行时连接改成 eaagp_app 是部署步骤，不在这里做。
 export const EAAGP_APP_ROLE = 'eaagp_app';
 export const EAAGP_APP_ROLE_MIGRATION = 'migration-v72-asset-version-content-revoke.sql';
+export const EAAGP_APP_AUDIT_REVOKE_MIGRATION = 'migration-v75-audit-append-only-revoke.sql';
+export const EAAGP_APP_ROLE_MIGRATIONS = [
+  EAAGP_APP_ROLE_MIGRATION,
+  EAAGP_APP_AUDIT_REVOKE_MIGRATION,
+];
 
 export async function ensureEaagpAppRole(client, file = EAAGP_APP_ROLE_MIGRATION) {
-  if (file !== EAAGP_APP_ROLE_MIGRATION) return;
+  if (!EAAGP_APP_ROLE_MIGRATIONS.includes(file)) return;
   const existing = await client.query("SELECT 1 FROM pg_roles WHERE rolname = 'eaagp_app'");
   if (existing.rowCount === 0) {
     await client.query('CREATE ROLE eaagp_app NOLOGIN');
