@@ -38,3 +38,13 @@
 2. RUN owner 确认 R1–R13（至少 R4/R5/R8/R11/R12/R13）
 3. B 线复核修订 commit 后 → 同意开 W3；**不要求先改实现**
 4. W3 编码前 P0-05.IMPL 需完成/排定，B 线门与 RS-4 顺序不变
+
+## 5. 最终复核（修订 commit 8964e8f）
+- 已复核 PR #118 head `8964e8f`（rebase 到 `11b6d76`）
+- B4 已改为“Decision 由 PDP/PEP 产生；session-api 只消费并终止会话”
+- B6 已加入“可查询/可审计（新列或明确 environment 路径+索引/检索）”
+- B10 已加入“C 可更新自有 subscription；不得写 session/lease/task_run；不得因订阅失败造成 Grant 已撤但无补偿/审计”
+- B11 六项证据已写入 §3.4；迁移号已改为 **v79 expand / v80 swap**（v78 归 P0-02）
+- RUN R1–R13 确认已写入（R6 observed_grant_epoch 仅投影；R8 与 TD-02 一致）
+- **B 线结论：同意；PR #118 可合入；W3 可开**（P0-06 → TD-02 → LEASE-M3 + P0-07 RUN 侧）
+- 生产准入不变：CONDITIONALLY ADMITTED；M3 未通过
