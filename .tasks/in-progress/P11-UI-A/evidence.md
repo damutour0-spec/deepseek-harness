@@ -88,3 +88,55 @@
 仅 console 前端 5 个源文件 + `console/scripts/validate-ui.mjs` + 新增测试/证据：
 `DeliverySessionPages.tsx`、`PlatformPage.tsx`、`App.tsx`、`types/platform.ts`、`market-utils.ts`、`__tests__/delivery-sessions.test.tsx`、`console/scripts/validate-ui.mjs`。
 回滚本分支提交即可；不改数据库/后端/API，无迁移与运行时数据变更。
+
+## 5. item 158 追加：UI-A 真实 wire shape 夹具 + 消费已有 attestation 字段
+
+| 项 | 内容 |
+|---|---|
+| 任务 | item 158 — P11 UI-A 测试/夹具改真实 wire shape + 消费已有 attestation 字段 |
+| 依据 | `docs/ops/p11-ui-dto-consumption-20261215.md`、`docs/ops/p11-dto-field-map-20261215.md`；B 线 140/139 确认（`docs/ops/p11-backend-smoke-fixtures-20261216.md` 已更新为真实 DTO 形状） |
+| 基线 | 开工后 fetch；从 `origin/feat/eaagp001-ontology-skill` @ `5eb6b7c`（≥ 任务指定 `853d638`）新建分支并 rebase 到该基线 |
+| 分支 | `damutour0-spec/item-158-p11-ui-a-wire-shape` |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/123 |
+| 范围 | 仅 `console` UI-A（`DeliverySessionPages.tsx` + 其测试）+ `.tasks/in-progress/P11-UI-A/` 证据；不改后端/DTO/契约、不改 `SessionObservabilityPage`/`PlatformPage`/`App`、不碰生产 |
+| 证据性质 | console 前端单测/类型检查/构建/lint；不是真实后端 smoke、浏览器 E2E 或生产验收，不称准入 |
+
+### 5.1 改动要点
+
+- 类型对齐真实 DTO wire shape（依据 `governance/src/flt-dsh-resource.ts` `listItem`/`DshResourceSnapshot`、`governance/src/delivery/session-api.ts` `manifestSummary`/E-02、`governance/src/delivery/session-manifest.ts` Manifest 正文）：
+  - `SessionSummary` 仅保留 `sessionId/status/tenantId/manifestRef/expiresAt/resourceId`；移除 fixture-only 的 `assignmentId/releaseId/releaseManifestId/buildArtifactId` 与 `FailureFields` 类型声明。
+  - `SessionManifestResponse` 对齐 `{ manifest, session:{...,grant:{grantId,status,expiresAt},resource:DshResourceSnapshot|null}, lease, serverTime }`，无顶层 `digest/status`；`GrantBinding` 移除真实 DTO 不返回的 `effectiveStatus/grantEffectiveStatus`；`LeaseInfo` 补齐真实字段 `leaseGeneration/lastRenewedAt/renewalGraceUntil`。
+  - `ResourceOption` 补齐真实 listItem 字段（`nodeId/fleetTags/runtime/attestation.{digest,state,version,attestedAt,expiresAt}/health/capacity/acceptNewTasks/lastSeen/legacyInstance/revision`）。
+- 消费已有 attestation 字段（不新增后端字段、不推断）：
+  - 资源区（`GET /api/v1/market/dsh/resources` 选中项）：展示 `registry.registrationStatus`、`registry.attestation.state`、`registry.attestation.expiresAt`、`registry.attestation.attestedAt`、`registry.attestation.digest`。
+  - 详情（E-02 `session.resource`）：展示 `session.resource.resourceId/tenantId/status/registrationStatus/attestationState/attestationExpiresAt/attestationDigest/runtimeVersion/nodeKeyId/ownerUserId`。
+  - 缺失（null/空串）统一显示「未记录」；`session.resource=null` 时不借用资源目录状态，独立显示「未记录」。
+- 测试/夹具改真实 wire shape：
+  - `delivery-sessions.test.tsx` 夹具改为完整真实响应样例；移除 `assignmentId`、`manifest.buildArtifactId`、`grant.effectiveStatus`、`failureCode/failureMessage` 等真实 DTO 不返回的字段 mock。
+  - 新增断言：真实 DTO 缺 `assignmentId`/`buildArtifactId` 时显示「未记录」，且不渲染 BuildArtifact/Assignment 跳转按钮；真实证据跳转仅渲染 Grant/Release/DSHResource。
+  - 新增断言：`LOAD_FAILED` 在真实 DTO 无失败字段时列表与详情均显示「未记录（原因未知）」，不编造失败 code/message。
+  - 新增 attestation 有值/缺失两组渲染断言（含 `session.resource=null` 不从资源目录推断）。
+  - 保留投影/READY/DEGRADED_READY/LOAD_FAILED/Grant 提示/nonce 脱敏/只读/空态/403/404 回归用例。
+
+### 5.2 验收命令与实际结果
+
+| 命令（`console` 工作目录） | 结果 | 原始输出 |
+|---|---|---|
+| `npx tsc --noEmit` | **PASS**（exit 0，无诊断） | `runs/item158-tsc-noemit.out.txt` |
+| `npx tsc --noEmit -p tsconfig.test.json` | **PASS**（exit 0，无诊断） | `runs/item158-tsc-noemit-test.out.txt` |
+| `npx vitest run src/components/platform/__tests__/delivery-sessions.test.tsx` | **PASS**（21 tests / 21 passed） | `runs/item158-vitest-delivery.out.txt` |
+| `npx vitest run`（全部 console 测试） | **PASS**（25 files / 290 tests passed） | `runs/item158-vitest-all.out.txt` |
+| `npm run build`（`tsc -b` + `vite build`） | **PASS**（exit 0；仅既有 chunk >500 kB 提示） | `runs/item158-console-build.out.txt` |
+| `npm run lint` | **PASS**（exit 0；0 errors，11 个既有 warning，均在未改文件） | `runs/item158-console-lint.out.txt` |
+
+环境：Windows lab；Node v24；console 依赖通过 `npm ci` 安装；沙箱下 Node/Vite/vitest 子进程需提升权限执行。
+
+### 5.3 未覆盖 / 保留
+
+- 未对真实后端执行 UI-A smoke / 浏览器 E2E（B 线已定 139 分工：UI-B human E2E + UI-A node mTLS API smoke，UI-A human E2E BLOCKED；非本单范围）；不构成生产验收或准入结论。
+- 真实 DTO 仍不返回 `assignmentId`/`buildArtifactId`/顶层 failure reason；页面维持「未记录」「未记录（原因未知）」，不编造；如产品必须展示，按 140 结论另开契约变更。
+- `session.resource`/资源目录的 attestation 字段仅按真实返回展示，不推断有效性/是否过期（attestation health P1 契约不在本单）。
+
+### 5.4 回滚方式
+
+仅 `console/src/components/platform/DeliverySessionPages.tsx`、`console/src/components/platform/__tests__/delivery-sessions.test.tsx` 与 `.tasks/in-progress/P11-UI-A/` 证据；回滚本 PR 提交即可，无数据库/后端/迁移/生产变更。
