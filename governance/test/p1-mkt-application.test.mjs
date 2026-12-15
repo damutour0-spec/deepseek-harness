@@ -29,6 +29,7 @@ import { registerListingApi } from '../src/market/listing-api.ts';
 import { SecListingReviewClient } from '../src/market/listing-sec-client.ts';
 import { isMarketApplicationEnabled } from '../src/market/application.ts';
 import { isMarketGrantEnabled } from '../src/market/grant.ts';
+import { digestContent } from '../src/compiler.ts';
 import { isMarketSubscriptionEnabled, isSubscriptionRequired } from '../src/market/subscription.ts';
 
 const USER = 'mfg';
@@ -223,9 +224,60 @@ async function fullChain() {
 }
 
 /**
- * 历史行夹具：直接插入已发布 revision，不走 Listing 提交。
- * authority_reconciled 保持默认 false，不回填 true，不能当作已对账来源。
+ * 新 Grant 经 Application 提交钉住当前 revision。这一行在插入时写成
+ * authority_reconciled=true，并与下面已对账的 RolePackage / Release 一致。
+ * 不 UPDATE 历史 Grant，也不是迁移回填。
  */
+async function seedReconciledRolePackage(db) {
+  const compiled = { toolRefs: [] };
+  const ontologyDigest = digestContent(compiled);
+  const ontologyRelease = 'assetv_p1appl_ont';
+  const manifest = {
+    schemaVersion: 'eaagp.role-package-authority/v1',
+    entries: [
+      { usageType: 'skills', releaseId: 'rel_001', assetId: 'skill.p1appl', version: '1.0.0', digest: RELEASE_DIGEST, freezeStatus: 'PUBLISHED' },
+      { usageType: 'ontologies', releaseId: ontologyRelease, assetId: 'ontology.p1appl', version: '0.1.0', digest: ontologyDigest, freezeStatus: 'PUBLISHED' },
+    ],
+    ontologyClosure: [
+      { releaseId: ontologyRelease, assetId: 'ontology.p1appl', version: '0.1.0', digest: ontologyDigest, dependencyClosure: { tools: [] } },
+    ],
+  };
+  await db.query(
+    `INSERT INTO asset_definition (id, kind, name, owner, tenant_id, status, canonical_kind, asset_type_code)
+     VALUES
+       ('skill.p1appl','Skill','Application skill','u.publisher',$1,'active','skill','skill'),
+       ('ontology.p1appl','Ontology','Application ontology','u.publisher',$1,'active','ontology','ontology')`,
+    [TENANT],
+  );
+  await db.query(
+    `INSERT INTO asset_version
+       (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, lifecycle_state, approval_id, asset_type_code)
+     VALUES ('rel_001','skill.p1appl','1.0.0',$1,'{}','[]','{}','passed','u.publisher','ACTIVE','PUBLISHED','apr.p1appl.skill','skill')`,
+    [RELEASE_DIGEST],
+  );
+  await db.query(
+    `INSERT INTO asset_version
+       (id, asset_id, version, content_digest, compiled_digest, schema, deps, acl, eval_status, created_by, status, lifecycle_state, approval_id, asset_type_code)
+     VALUES ($1,'ontology.p1appl','0.1.0',$2,$2,'{}','[]','{}','passed','u.publisher','ACTIVE','PUBLISHED','apr.p1appl.ont','ontology')`,
+    [ontologyRelease, ontologyDigest],
+  );
+  await db.query(
+    `INSERT INTO ontology_spec
+       (asset_version_id, tenant_id, schema_version, compiler_version, source_digest, compiled_digest, content_digest, compiled_json, dependency_closure, tool_refs)
+     VALUES ($1,$2,'eaagp.ontology/v1','ontology-compiler/0.1.0',$3,$4,$4,$5::jsonb,'{"tools":[]}'::jsonb,'[]'::jsonb)`,
+    [ontologyRelease, TENANT, digestContent({ source: ontologyRelease }), ontologyDigest, JSON.stringify(compiled)],
+  );
+  await db.query(
+    `INSERT INTO role_definition (id, name, tenant_id, status) VALUES ('role.p1appl','Application listing',$1,'active')`,
+    [TENANT],
+  );
+  await db.query(
+    `INSERT INTO role_package (id, role_id, version_label, assets, policies, evaluation, content_digest, dependency_manifest)
+     VALUES ('rpkg_001','role.p1appl','1.0.0','{}','{}','{}',$1,$2::jsonb)`,
+    [D('5'), JSON.stringify(manifest)],
+  );
+}
+
 async function seedListing() {
   const client = await pool.connect();
   try {
@@ -239,9 +291,9 @@ async function seedListing() {
          id, listing_id, tenant_id, revision_no, revision_digest, cas_version, status,
          title, summary, source_frozen, dependencies_closed, evaluation_status,
          role_package_id, package_digest, release_id, release_content_digest, evaluation_run_id, evaluation_digest,
-         capability_manifest, data_scopes
+         capability_manifest, data_scopes, authority_reconciled
        ) VALUES ($1,$2,$3,$4,$5,1,'SUBMITTED','质量异常分析能力包','条目：质量异常分析 Agent 能力包',true,true,'PASSED',
-         'rpkg_001',$6,'rel_001',$7,'evr_001',$8,$9::jsonb,$10::jsonb)`,
+         'rpkg_001',$6,'rel_001',$7,'evr_001',$8,$9::jsonb,$10::jsonb,true)`,
       [
         'lrr_p1_mkt_appl_01', LISTING_ID, TENANT, PUBLISHED_REVISION, REVISION_DIGEST,
         D('5'), RELEASE_DIGEST, D('7'), JSON.stringify(capabilityManifest), JSON.stringify(['QMS-READ', 'QMS-WRITE']),
@@ -274,15 +326,21 @@ async function freePort() {
 before(async () => {
   process.env.MARKET_GRANT_ENABLED = 'true';
   process.env.MARKET_LISTING_ENABLED = 'true';
-  port = await freePort();
-  dataDir = `.pgdata-test-p1-mkt-appl-${process.pid}-${randomUUID().slice(0, 8)}`;
-  epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
-  await epg.initialise();
-  await epg.start();
-  await epg.createDatabase(DB);
-
-  const client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
-  await client.connect();
+  const externalUrl = process.env.P1_MKT_APPLICATION_PG_URL;
+  let client;
+  if (externalUrl) {
+    client = new Client({ connectionString: externalUrl });
+    await client.connect();
+  } else {
+    port = await freePort();
+    dataDir = `.pgdata-test-p1-mkt-appl-${process.pid}-${randomUUID().slice(0, 8)}`;
+    epg = new EmbeddedPostgres({ databaseDir: dataDir, user: USER, password: PASS, port, persistent: false });
+    await epg.initialise();
+    await epg.start();
+    await epg.createDatabase(DB);
+    client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
+    await client.connect();
+  }
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
   const { migrations } = await import('../db/migrations.mjs');
   for (const file of migrations) {
@@ -301,7 +359,9 @@ before(async () => {
   }
   await client.end();
 
-  pool = new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
+  pool = externalUrl
+    ? new Pool({ connectionString: externalUrl, max: 6 })
+    : new Pool({ host: 'localhost', port, user: USER, password: PASS, database: DB, max: 6 });
   app = Fastify({ logger: false });
   app.addHook('onRequest', async (req) => {
     const list = (value) => String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -325,6 +385,7 @@ before(async () => {
     reviewClientForRequest: (req) => new SecListingReviewClient(pool, approvalContextFromRequest(req, pool)),
   });
   await app.ready();
+  await seedReconciledRolePackage(pool);
   await seedListing();
 });
 
