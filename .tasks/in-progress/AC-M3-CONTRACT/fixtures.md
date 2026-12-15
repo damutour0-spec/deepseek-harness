@@ -85,6 +85,7 @@
   "observedArtifactId": "art.quality-analyst.0001",
   "observedDigest": "sha256:bbbb0000000000000000000000000000000000000000000000000000000001",
   "observedGrantStatus": "ACTIVE",
+  "observedGrantEpoch": 3,
   "snapshot": {
     "grant_id": "agr.quality-analyst.0001",
     "grant_revision_at_create": 7,
@@ -99,7 +100,8 @@
   },
   "relationNotes": {
     "uniqueKeyTarget": ["runtime_instance_id", "grant_id", "subject_id"],
-    "readiness": "observed_digest 等于 release_content_digest 且 Grant 当前有效 ACTIVE 后，state 才为 ready/可接任务",
+    "readiness": "observed_digest 等于 release_content_digest 且 Grant 当前有效 ACTIVE（且 scope 匹配）后，state 才为 ready/可接任务",
+    "observedGrantEpoch": "只读观察列（可空），仅用于观察/READY/漂移展示；不写 Grant、不作为授权来源",
     "immutability": "snapshot 列创建后不改；换 Grant 或换岗位新建 Assignment 行"
   }
 }
