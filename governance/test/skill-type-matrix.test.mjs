@@ -1,10 +1,11 @@
 // ACX-A-TYPE-SKILL.VERIFY：矩阵隔离库实跑。
-// 回归夹具必须真正执行。旧表 Digest 的应用层写入被拒绝，库级 SQL 仍可改，反向不记成 DB 通过。
-// 只走现有 HTTP 和只读/证明用 SQL。不写 release.CONSUMABLE，不改产品代码。
+// 回归夹具必须真正执行。应用层不写旧表 Digest；v77 之后 eaagp_app 直接 UPDATE
+// skill.content_digest 必须是 42501。冻结行按 asset_type 种子写入类型列和 FROZEN。
+// 不写 release.CONSUMABLE。不读调用方已经设好的 DATABASE_URL，不连生产。
 //
 // 默认一次性 embedded-postgres。Windows 用户名不是合法 UTF-8 时，
 // UTF8 initdb 会在 bootstrap 失败，于是改用 SQL_ASCII 再初始化一次。
-// 不读调用方已经设好的 DATABASE_URL，不连生产。
+// 只有显式设置 SKILL_TYPE_MATRIX_PG_URL 时才改用外部隔离库。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { mkdtempSync } from 'node:fs';
@@ -89,36 +90,45 @@ function must(label, res, status = 200) {
 }
 
 before(async () => {
-  const { bootEmbeddedPostgres, embeddedDataDir, freePort } = await import('./embedded-pg-lifecycle.mjs');
-  const here = dirname(fileURLToPath(import.meta.url));
-  const utf8Dir = embeddedDataDir(here, 'skill-type-matrix');
-  const base = { user: USER, password: PASS, persistent: false };
+  const externalUrl = process.env.SKILL_TYPE_MATRIX_PG_URL;
   let encoding = 'UTF8';
-  try {
-    epg = await bootEmbeddedPostgres({
-      ...base,
-      databaseDir: utf8Dir,
-      port: await freePort(),
-      initdbFlags: ['--locale=C', '--encoding=UTF8'],
-    });
-  } catch (error) {
-    const detail = `${error?.message ?? ''}`;
-    if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
-    encoding = 'SQL_ASCII';
-    epg = await bootEmbeddedPostgres({
-      ...base,
-      databaseDir: `${utf8Dir}-sqlascii`,
-      port: await freePort(),
-      initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
-    });
+  if (externalUrl) {
+    process.env.DATABASE_URL = externalUrl;
+    admin = new Client({ connectionString: externalUrl });
+    await admin.connect();
+    pool = new Pool({ connectionString: externalUrl });
+    encoding = (await admin.query(`SELECT current_setting('server_encoding') AS server_encoding`)).rows[0].server_encoding;
+  } else {
+    const { bootEmbeddedPostgres, embeddedDataDir, freePort } = await import('./embedded-pg-lifecycle.mjs');
+    const here = dirname(fileURLToPath(import.meta.url));
+    const utf8Dir = embeddedDataDir(here, 'skill-type-matrix');
+    const base = { user: USER, password: PASS, persistent: false };
+    try {
+      epg = await bootEmbeddedPostgres({
+        ...base,
+        databaseDir: utf8Dir,
+        port: await freePort(),
+        initdbFlags: ['--locale=C', '--encoding=UTF8'],
+      });
+    } catch (error) {
+      const detail = `${error?.message ?? ''}`;
+      if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+      encoding = 'SQL_ASCII';
+      epg = await bootEmbeddedPostgres({
+        ...base,
+        databaseDir: `${utf8Dir}-sqlascii`,
+        port: await freePort(),
+        initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+      });
+    }
+    await epg.createDatabase(DB);
+    const connectionString = `postgres://${USER}:${PASS}@127.0.0.1:${epg.options.port}/${DB}`;
+    process.env.DATABASE_URL = connectionString;
+    admin = epg.track(new Client({ connectionString }));
+    await admin.connect();
+    pool = new Pool({ connectionString });
+    epg.track(pool);
   }
-  await epg.createDatabase(DB);
-  const connectionString = `postgres://${USER}:${PASS}@127.0.0.1:${epg.options.port}/${DB}`;
-  process.env.DATABASE_URL = connectionString;
-  admin = epg.track(new Client({ connectionString }));
-  await admin.connect();
-  pool = new Pool({ connectionString });
-  epg.track(pool);
   const { runMigrations } = await import('../scripts/migrate-up.mjs');
   await runMigrations();
   const version = (await admin.query(`SELECT version() AS version, current_setting('server_version') AS server_version, current_setting('server_encoding') AS server_encoding`)).rows[0];
@@ -149,7 +159,7 @@ after(async () => {
   restoreEnv();
 });
 
-test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未满足', async () => {
+test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级 UPDATE 被拒绝', async () => {
   const { buildSkillBundle } = await import('../src/skill-studio.ts');
   const rows = {};
 
@@ -202,16 +212,20 @@ test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未
     [PROD_V1],
   )).rows[0];
   assert.equal(versionRow.lifecycle_state, 'FROZEN');
-  assert.equal(versionRow.asset_type_code, null);
-  assert.equal(versionRow.type_schema_version, null);
+  assert.equal(versionRow.asset_type_code, seedType.code);
+  assert.equal(versionRow.type_schema_version, seedType.schema_version);
+  const definitionType = (await admin.query(`SELECT asset_type_code FROM asset_definition WHERE id=$1`, [PROD])).rows[0];
+  assert.equal(definitionType.asset_type_code, seedType.code);
   rows.typedConfig = {
-    verdict: '字段核对通过；版本类型列缺口',
-    seed: 'eaagp.skill/v1',
+    verdict: 'PASS',
+    seed: seedType.schema_version,
     required: seedSchema.json_schema.required,
     storedFields: seedSchema.json_schema.required,
     assetTypeCodeOnVersion: versionRow.asset_type_code,
     typeSchemaVersionOnVersion: versionRow.type_schema_version,
-    gap: 'asset_version.asset_type_code 与 type_schema_version 为空。本行只核对了种子 eaagp.skill/v1 和 schema 必填字段。冻结路径不把 Skill 类型投影写进版本行，类型列不能记通过。',
+    lifecycleState: versionRow.lifecycle_state,
+    definitionAssetTypeCode: definitionType.asset_type_code,
+    note: '冻结 INSERT 按 asset_type 种子写入 asset_type_code 与 type_schema_version，lifecycle_state=FROZEN。',
   };
 
   const again = await call('POST', `/api/v1/assets/${PROD}/versions`, {
@@ -257,6 +271,13 @@ test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未
   must('冻结依赖库', await call('POST', `/api/v1/assets/${LIB}/versions`, {
     version: '1.0.0', schema: libSkill, deps: [], acl: {}, source: { origin: 'acx-a-type-skill-verify' },
   }));
+  const libRow = (await admin.query(
+    `SELECT asset_type_code, type_schema_version, lifecycle_state FROM asset_version WHERE id=$1`,
+    [LIB_V1],
+  )).rows[0];
+  assert.equal(libRow.asset_type_code, seedType.code);
+  assert.equal(libRow.type_schema_version, seedType.schema_version);
+  assert.equal(libRow.lifecycle_state, 'FROZEN');
   assert.ok(typedSkill.skillMarkdown.length >= 40);
   const draft = must('创建 1.1.0 草稿', await call('POST', `/api/v1/assets/${PROD}/drafts`, {
     id: 'draft.matrix-prod-1.1.0',
@@ -288,6 +309,13 @@ test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未
   }));
   assert.equal(withDep.id, PROD_V2);
   assert.equal(withDep.draft_id, draft.id);
+  const v2Type = (await admin.query(
+    `SELECT asset_type_code, type_schema_version, lifecycle_state FROM asset_version WHERE id=$1`,
+    [PROD_V2],
+  )).rows[0];
+  assert.equal(v2Type.asset_type_code, seedType.code);
+  assert.equal(v2Type.type_schema_version, seedType.schema_version);
+  assert.equal(v2Type.lifecycle_state, 'FROZEN');
   const edge = (await admin.query(
     `SELECT source_version_id, target_version_id, relation_type, required FROM asset_dependencies WHERE source_version_id=$1`,
     [PROD_V2],
@@ -353,12 +381,14 @@ test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未
 
   must('发布 1.1.0', await call('POST', `/api/v1/assets/${PROD}/versions/1.1.0/publish`));
   const published = (await admin.query(
-    `SELECT av.eval_status, av.lifecycle_state, ad.status AS definition_status
+    `SELECT av.eval_status, av.lifecycle_state, av.asset_type_code, av.type_schema_version, ad.status AS definition_status
        FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id WHERE av.id=$1`,
     [PROD_V2],
   )).rows[0];
   assert.equal(published.eval_status, 'passed');
   assert.equal(published.lifecycle_state, 'PUBLISHED');
+  assert.equal(published.asset_type_code, seedType.code);
+  assert.equal(published.type_schema_version, seedType.schema_version);
   assert.equal(published.definition_status, 'active');
 
   must('创建岗位', await call('POST', '/api/v1/roles', {
@@ -465,28 +495,66 @@ test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未
   assert.equal(currentGet.contentDigest, nextDigest);
   assert.equal(currentGet.content, nextMarkdown);
   const privileges = (await admin.query(
-    `SELECT has_table_privilege('eaagp_app', 'public.skill', 'UPDATE') AS skill_update,
+    `SELECT has_table_privilege('eaagp_app', 'public.skill', 'SELECT') AS skill_select,
+            has_table_privilege('eaagp_app', 'public.skill', 'INSERT') AS skill_insert,
+            has_table_privilege('eaagp_app', 'public.skill', 'UPDATE') AS skill_update,
+            has_table_privilege('eaagp_app', 'public.skill', 'DELETE') AS skill_delete,
+            has_column_privilege('eaagp_app', 'public.skill', 'content', 'UPDATE') AS skill_content_update,
             has_column_privilege('eaagp_app', 'public.skill', 'content_digest', 'UPDATE') AS skill_digest_update,
+            has_column_privilege('mfg', 'public.skill', 'content_digest', 'UPDATE') AS owner_digest_update,
             has_column_privilege('eaagp_app', 'public.asset_version', 'content_digest', 'UPDATE') AS version_digest_update`,
   )).rows[0];
+  assert.equal(privileges.skill_select, true);
+  assert.equal(privileges.skill_insert, true);
+  assert.equal(privileges.skill_delete, true);
+  assert.equal(privileges.skill_update, false);
+  assert.equal(privileges.skill_content_update, true);
+  assert.equal(privileges.skill_digest_update, false);
+  assert.equal(privileges.owner_digest_update, true);
+  assert.equal(privileges.version_digest_update, false);
   const grants = (await admin.query(
     `SELECT privilege_type FROM information_schema.role_table_grants
       WHERE grantee='eaagp_app' AND table_schema='public' AND table_name='skill'
       ORDER BY privilege_type`,
   )).rows.map((row) => row.privilege_type);
+  assert.deepEqual(grants, ['DELETE', 'INSERT', 'SELECT']);
   const forgedDb = `sha256:${'ef'.repeat(32)}`;
   await admin.query('BEGIN');
   await admin.query('SET LOCAL ROLE eaagp_app');
-  const rewritten = await admin.query(
-    `UPDATE skill SET content_digest=$1 WHERE name='matrix-legacy' RETURNING content_digest`,
-    [forgedDb],
+  const readable = await admin.query(`SELECT content_digest, description FROM skill WHERE name='matrix-legacy'`);
+  assert.equal(readable.rows[0].content_digest, originalDigest);
+  const columnUpdate = await admin.query(
+    `UPDATE skill SET description=$1 WHERE name='matrix-legacy' RETURNING description, content_digest`,
+    ['质检-列更新'],
   );
-  await admin.query('COMMIT');
-  assert.equal(rewritten.rowCount, 1);
-  assert.equal(rewritten.rows[0].content_digest, forgedDb);
-  const afterSql = (await admin.query(`SELECT content_digest FROM skill WHERE name='matrix-legacy'`)).rows[0];
-  assert.equal(afterSql.content_digest, forgedDb);
-  assert.notEqual(afterSql.content_digest, originalDigest);
+  assert.equal(columnUpdate.rowCount, 1);
+  assert.equal(columnUpdate.rows[0].content_digest, originalDigest);
+  const inserted = await admin.query(
+    `INSERT INTO skill (id, name, description, content, version, content_digest)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    ['skill.matrix-insert-probe', 'matrix-insert-probe', '插入探针', '# 插入', '1.0.0', originalDigest],
+  );
+  assert.equal(inserted.rowCount, 1);
+  await admin.query('ROLLBACK');
+  let skillUpdate = { ok: true, code: null };
+  await admin.query('BEGIN');
+  try {
+    await admin.query('SET LOCAL ROLE eaagp_app');
+    await admin.query(
+      `UPDATE skill SET content_digest=$1 WHERE name='matrix-legacy' RETURNING content_digest`,
+      [forgedDb],
+    );
+  } catch (error) {
+    skillUpdate = { ok: false, code: error.code ?? null };
+  }
+  await admin.query('ROLLBACK');
+  assert.equal(skillUpdate.ok, false);
+  assert.equal(skillUpdate.code, '42501');
+  const afterSql = (await admin.query(`SELECT content_digest, description, content FROM skill WHERE name='matrix-legacy'`)).rows[0];
+  assert.equal(afterSql.content_digest, originalDigest);
+  assert.equal(afterSql.description, '质检');
+  assert.equal(afterSql.content, nextMarkdown);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM skill WHERE name='matrix-insert-probe'`)).rows[0].n, 0);
   await admin.query('BEGIN');
   await admin.query('SET LOCAL ROLE eaagp_app');
   let versionUpdate = { ok: true, code: null };
@@ -499,7 +567,7 @@ test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未
   assert.equal(versionUpdate.ok, false);
   assert.equal(versionUpdate.code, '42501');
   rows.reverse = {
-    verdict: '应用层已禁止写入；DB 层直接 SQL 仍可改。反向在 DB 级未满足。',
+    verdict: '应用层已禁止写入；DB 层 eaagp_app UPDATE content_digest 被 42501 拒绝。',
     application: {
       oldTableDigestBeforeSql: originalDigest,
       contentAfterChange: nextMarkdown,
@@ -510,17 +578,21 @@ test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未
     database: {
       skillUpdateTriggers: triggers,
       eaagpAppSkillGrants: grants,
-      eaagpAppCanUpdateSkill: privileges.skill_update,
+      eaagpAppCanUpdateSkillTable: privileges.skill_update,
+      eaagpAppCanUpdateSkillContent: privileges.skill_content_update,
       eaagpAppCanUpdateSkillContentDigest: privileges.skill_digest_update,
+      ownerCanUpdateSkillContentDigest: privileges.owner_digest_update,
       eaagpAppCanUpdateAssetVersionContentDigest: privileges.version_digest_update,
       directSql: {
         role: 'eaagp_app',
         statement: 'UPDATE skill SET content_digest=$1 WHERE name=\'matrix-legacy\'',
-        rowCount: rewritten.rowCount,
+        code: skillUpdate.code,
         contentDigestAfter: afterSql.content_digest,
+        otherColumnUpdateRowCount: columnUpdate.rowCount,
+        insertRowCount: inserted.rowCount,
       },
       assetVersionUpdateAsEaagpApp: versionUpdate,
-      residual: 'v72 只对 eaagp_app 撤销 asset_version 的 UPDATE/DELETE。skill 表没有触发器，eaagp_app 仍可 UPDATE skill.content_digest。表所有者 mfg 同样不受 GRANT 限制。',
+      note: 'v77 收回 eaagp_app 对 skill.content_digest 的 UPDATE。其它列 UPDATE、SELECT、INSERT 仍可用。表所有者 mfg 绕过 GRANT/REVOKE。',
     },
   };
 
@@ -534,11 +606,92 @@ test('矩阵八行实跑，回归夹具执行，旧表 Digest 的库级反向未
     rows,
   };
   console.log(`MATRIX_EVIDENCE ${JSON.stringify(summary)}`);
-  for (const key of ['create', 'freeze', 'digest', 'dependency', 'verify', 'buildArtifact', 'release']) {
+  for (const key of ['create', 'typedConfig', 'freeze', 'digest', 'dependency', 'verify', 'buildArtifact', 'release']) {
     assert.equal(rows[key].verdict, 'PASS', key);
   }
-  assert.match(rows.typedConfig.verdict, /版本类型列缺口/);
-  assert.equal(rows.typedConfig.assetTypeCodeOnVersion, null);
-  assert.match(rows.reverse.verdict, /DB 级未满足/);
-  assert.equal(rows.reverse.database.directSql.rowCount, 1);
+  assert.equal(rows.typedConfig.assetTypeCodeOnVersion, seedType.code);
+  assert.equal(rows.typedConfig.typeSchemaVersionOnVersion, seedType.schema_version);
+  assert.equal(rows.typedConfig.lifecycleState, 'FROZEN');
+  assert.equal(rows.reverse.database.directSql.code, '42501');
+  assert.equal(rows.reverse.database.directSql.contentDigestAfter, originalDigest);
 }, { timeout: 180_000 });
+
+test('schema 冻结仍按种子投影，skill 缺种子失败关闭，v77 可重入', async () => {
+  const { migrations, ensureEaagpAppRole } = await import('../db/migrations.mjs');
+  const { readFileSync } = await import('node:fs');
+  const v75 = 'migration-v75-audit-append-only-revoke.sql';
+  const v76 = 'migration-v76-asset-version-draft-revision.sql';
+  const v77 = 'migration-v77-skill-content-digest-revoke.sql';
+  assert.ok(migrations.indexOf(v76) > migrations.indexOf(v75));
+  assert.equal(migrations[migrations.indexOf(v77) - 1], v76);
+  assert.equal(migrations.filter((name) => name.startsWith('migration-v77-')).length, 1);
+
+  const schemaId = 'schema.matrix-shared';
+  must('创建 schema 对照资产', await call('POST', '/api/v1/assets', {
+    id: schemaId, kind: 'schema', name: 'matrix schema', canonicalKind: 'schema',
+  }));
+  const schemaBody = { type: 'object', properties: { id: { type: 'string' } } };
+  must('冻结 schema 对照版本', await call('POST', `/api/v1/assets/${schemaId}/versions`, {
+    version: '1.0.0', schema: schemaBody, deps: [], acl: {}, source: { origin: 'item-125' },
+  }));
+  const schemaSeed = (await admin.query(`SELECT code, schema_version FROM asset_type WHERE code='schema' AND status='active'`)).rows[0];
+  const schemaRow = (await admin.query(
+    `SELECT asset_type_code, type_schema_version, lifecycle_state FROM asset_version WHERE id=$1`,
+    [`${schemaId}@1.0.0`],
+  )).rows[0];
+  assert.equal(schemaRow.asset_type_code, schemaSeed.code);
+  assert.equal(schemaRow.type_schema_version, schemaSeed.schema_version);
+  assert.equal(schemaRow.lifecycle_state, 'FROZEN');
+  assert.notEqual(schemaRow.asset_type_code, 'skill');
+  assert.notEqual(schemaRow.asset_type_code, 'tool');
+
+  const skillId = 'skill.matrix-noseed';
+  must('创建缺种子探针', await call('POST', '/api/v1/assets', {
+    id: skillId, kind: 'skill', name: 'matrix-noseed', canonicalKind: 'skill',
+  }));
+  await admin.query(`UPDATE asset_type SET status='disabled' WHERE code='skill' AND status='active'`);
+  try {
+    const missing = await call('POST', `/api/v1/assets/${skillId}/versions`, {
+      version: '1.0.0', schema: typedSkill, deps: [], acl: {}, source: { origin: 'item-125' },
+    });
+    assert.equal(missing.status, 409, JSON.stringify(missing.body));
+    assert.equal(codeOf(missing.body), 'SKILL_SEED_MISSING');
+    assert.equal((await admin.query(`SELECT count(*)::int AS n FROM asset_version WHERE asset_id=$1`, [skillId])).rows[0].n, 0);
+  } finally {
+    await admin.query(`UPDATE asset_type SET status='active' WHERE code='skill'`);
+  }
+  const restored = must('种子恢复后可以冻结', await call('POST', `/api/v1/assets/${skillId}/versions`, {
+    version: '1.0.0', schema: typedSkill, deps: [], acl: {}, source: { origin: 'item-125' },
+  }));
+  assert.equal(restored.asset_type_code, 'skill');
+  assert.equal(restored.type_schema_version, 'eaagp.skill/v1');
+  assert.equal(restored.lifecycle_state, 'FROZEN');
+
+  const sql = readFileSync(new URL(`../db/${v77}`, import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
+  const statements = sql.split(';').map((part) => part.trim()).filter(Boolean);
+  for (let pass = 0; pass < 2; pass += 1) {
+    await ensureEaagpAppRole(admin, v77);
+    for (const statement of statements) await admin.query(statement);
+  }
+  const again = (await admin.query(
+    `SELECT has_column_privilege('eaagp_app', 'public.skill', 'content_digest', 'UPDATE') AS digest_update,
+            has_column_privilege('eaagp_app', 'public.skill', 'content', 'UPDATE') AS content_update,
+            has_table_privilege('eaagp_app', 'public.skill', 'SELECT') AS skill_select,
+            has_table_privilege('eaagp_app', 'public.skill', 'INSERT') AS skill_insert`,
+  )).rows[0];
+  assert.equal(again.digest_update, false);
+  assert.equal(again.content_update, true);
+  assert.equal(again.skill_select, true);
+  assert.equal(again.skill_insert, true);
+  await admin.query('BEGIN');
+  let denied = { ok: true, code: null };
+  try {
+    await admin.query('SET LOCAL ROLE eaagp_app');
+    await admin.query(`UPDATE skill SET content_digest=$1 WHERE name='matrix-legacy'`, [`sha256:${'ab'.repeat(32)}`]);
+  } catch (error) {
+    denied = { ok: false, code: error.code ?? null };
+  }
+  await admin.query('ROLLBACK');
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, '42501');
+}, { timeout: 120_000 });

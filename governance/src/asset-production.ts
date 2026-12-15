@@ -141,10 +141,18 @@ function isToolCanonicalAsset(asset: { kind?: unknown; canonical_kind?: unknown 
   return storedKind(asset?.canonical_kind) === 'tool' || storedKind(asset?.kind) === 'tool';
 }
 
-/** 只有 Schema 资产从 `asset_type` 种子投影类型列。Tool 优先，Skill / Knowledge / Context / Ontology 不进入。 */
+const SKILL_SEED_CODE = 'skill';
+
+/** Schema 从 `asset_type` 种子投影。Tool 优先，Skill 走自己的种子函数，Knowledge / Context / Ontology 不进入。 */
 function isSchemaCanonicalAsset(asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined): boolean {
   if (isToolCanonicalAsset(asset)) return false;
   return storedKind(asset?.canonical_kind) === 'schema' || storedKind(asset?.kind) === 'schema';
+}
+
+/** Skill 从 `asset_type.code=skill` 投影。Tool 与 Schema 保持各自的路径。 */
+function isSkillCanonicalAsset(asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined): boolean {
+  if (isToolCanonicalAsset(asset) || isSchemaCanonicalAsset(asset)) return false;
+  return storedKind(asset?.canonical_kind) === SKILL_SEED_CODE || storedKind(asset?.kind) === SKILL_SEED_CODE;
 }
 
 /**
@@ -162,6 +170,30 @@ async function protectedColumnsForSchemaSeed(db: Db, asset: { kind?: unknown; ca
       status: 409,
       code: 'SCHEMA_SEED_MISSING',
       message: `asset_type seed code=${SCHEMA_SEED_CODE} is required before a schema version can be frozen`,
+    };
+  }
+  return {
+    assetTypeCode: String(row.code),
+    typeSchemaVersion: String(row.schema_version),
+    lifecycleState: 'FROZEN',
+  };
+}
+
+/**
+ * Skill 冻结列来自 `asset_type.code=skill` 的种子行，不把 schemaVersion 写死在代码里。
+ * 缺种子时拒绝冻结，不把空类型列写成已投影。Schema / Tool / 其它类型返回 null。
+ */
+async function protectedColumnsForSkillSeed(db: Db, asset: { kind?: unknown; canonical_kind?: unknown } | null | undefined): Promise<FreezeProtectedColumns | null> {
+  if (!isSkillCanonicalAsset(asset)) return null;
+  const row = (await db.query(
+    `SELECT code, schema_version FROM asset_type WHERE code = $1 AND status = 'active'`,
+    [SKILL_SEED_CODE],
+  )).rows[0];
+  if (!row?.code || !row?.schema_version) {
+    throw {
+      status: 409,
+      code: 'SKILL_SEED_MISSING',
+      message: `asset_type seed code=${SKILL_SEED_CODE} is required before a skill version can be frozen`,
     };
   }
   return {
@@ -210,7 +242,8 @@ export async function freezeAssetVersion(db: Db, input: { assetId: string; versi
   }
   const digest = digestContent({ schema: input.content.schema ?? null, deps: dependencies, acl: input.content.acl ?? {}, source: input.content.source ?? {} });
   const schemaSeedColumns = await protectedColumnsForSchemaSeed(db, asset);
-  const explicitColumns = { ...(schemaSeedColumns ?? {}), ...(input.protectedColumns ?? {}) };
+  const skillSeedColumns = schemaSeedColumns ? null : await protectedColumnsForSkillSeed(db, asset);
+  const explicitColumns = { ...(schemaSeedColumns ?? {}), ...(skillSeedColumns ?? {}), ...(input.protectedColumns ?? {}) };
   const protectedColumns = resolveProtectedColumns(asset, input.content.schema, Object.keys(explicitColumns).length ? explicitColumns : undefined);
   const contentDigest = protectedColumns.contentDigest ?? digest;
   let inserted;

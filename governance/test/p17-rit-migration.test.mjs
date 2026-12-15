@@ -9,6 +9,7 @@
 //   6) 迁移清单：v59 登记且位于 v57 之后（P1-2 的 v58 尚未合并时不得抢占编号）。
 //
 // 使用 embedded-postgres（非持久、临时端口）；不写 `.tasks/`、不 commit。
+// Windows 用户名不是合法 UTF-8 时，UTF8 initdb 失败后改用 SQL_ASCII。不读已有 DATABASE_URL，不连生产。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { createServer } from 'node:net';
@@ -53,13 +54,24 @@ async function applyFiles(db, files) {
 
 before(async () => {
   const port = await freePort();
-  epg = await bootEmbeddedPostgres({
-    databaseDir: embeddedDataDir(HERE, 'p17-rit'),
-    user: USER,
-    password: PASS,
-    port,
-    persistent: false,
-  });
+  const base = { user: USER, password: PASS, persistent: false };
+  try {
+    epg = await bootEmbeddedPostgres({
+      ...base,
+      databaseDir: embeddedDataDir(HERE, 'p17-rit'),
+      port,
+      initdbFlags: ['--locale=C', '--encoding=UTF8'],
+    });
+  } catch (error) {
+    const detail = `${error?.message ?? ''}`;
+    if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+    epg = await bootEmbeddedPostgres({
+      ...base,
+      databaseDir: `${embeddedDataDir(HERE, 'p17-rit')}-sqlascii`,
+      port: await freePort(),
+      initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+    });
+  }
   await epg.createDatabase(DB);
   client = epg.track(new Client({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
   await client.connect();

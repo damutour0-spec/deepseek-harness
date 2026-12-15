@@ -221,18 +221,25 @@ export const migrations = [
   // expand-only。不写入 content_digest，不把 source_variant_revision 当作草稿修订。
   // 该列只在 INSERT 时写入，不加入 v72 的投影 UPDATE 授权。
   'migration-v76-asset-version-draft-revision.sql',
+  // item 125：eaagp_app 不能 UPDATE skill.content_digest。编号是 v77，紧跟 v76。
+  // 表级 UPDATE 先收回，再把 UPDATE 授回除 content_digest 以外的列。SELECT / INSERT 保留。
+  // 不改 v72 / v75 / v76。角色仍由 ensureEaagpAppRole 在应用本文件前确保。
+  // 单独重放 v72 会把表级 UPDATE 授回去，所以 v77 必须留在 v72 之后。
+  'migration-v77-skill-content-digest-revoke.sql',
 ];
 
-// v72 的 GRANT/REVOKE 对象；v75 的权限收口也依赖同一个 eaagp_app 角色。
+// v72、v75、v77 的 GRANT/REVOKE 对象都依赖同一个 eaagp_app 角色。
 // 迁移器在应用这些文件前调用 ensureEaagpAppRole。单条 CREATE ROLE，无 PL/pgSQL。
 // 角色已存在时不再创建，因此整套迁移可以再执行。mfg 仍是表所有者并绕过这些权限。
 // 把运行时连接改成 eaagp_app 是部署步骤，不在这里做。
 export const EAAGP_APP_ROLE = 'eaagp_app';
 export const EAAGP_APP_ROLE_MIGRATION = 'migration-v72-asset-version-content-revoke.sql';
 export const EAAGP_APP_AUDIT_REVOKE_MIGRATION = 'migration-v75-audit-append-only-revoke.sql';
+export const EAAGP_APP_SKILL_DIGEST_REVOKE_MIGRATION = 'migration-v77-skill-content-digest-revoke.sql';
 export const EAAGP_APP_ROLE_MIGRATIONS = [
   EAAGP_APP_ROLE_MIGRATION,
   EAAGP_APP_AUDIT_REVOKE_MIGRATION,
+  EAAGP_APP_SKILL_DIGEST_REVOKE_MIGRATION,
 ];
 
 export async function ensureEaagpAppRole(client, file = EAAGP_APP_ROLE_MIGRATION) {
