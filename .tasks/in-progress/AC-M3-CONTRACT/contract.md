@@ -53,9 +53,9 @@
 - 多岗位：每个岗位一行，每行各自保存该岗位的 `subject_id` 与服务器主体快照。
 - 替换落地前：不插入会与旧约束冲突的第二行，也不宣称库已支持同实例多行；旧约束上第二行失败只证明旧约束仍在。替换落地后：同实例不同 `grant_id` 或不同 `subject_id` 的第二行成功；同一三元组重复被拒。
 
-**迁移登记建议（本次不写文件/不编号落地）**：避开已用 v72–v78；**v78 已被 GAPC-P0-02（PR #119）占用：`migration-v78-role-package-authority-manifest.sql`**。P0-06 建议两段式、按序登记在 `governance/db/migrations.mjs` v78 之后：
-1. `migration-v79-runtime-assignment-grant-snapshot.sql`：expand-only 加 §1.1 可空快照列与 `(grant_id, state)` 查询索引；单条可重放语句（测试 runner 按分号切分，**不使用 `DO $$`、函数体或 PL/pgSQL**），不写回填。
-2. `migration-v80-runtime-assignment-grant-unique.sql`：仅在新写入路径就绪、无冲突行后执行——`DROP CONSTRAINT IF EXISTS` 旧 `UNIQUE (runtime_instance_id, role_id)`（落地前核对实际约束名）+ `CREATE UNIQUE INDEX IF NOT EXISTS ... (runtime_instance_id, grant_id, subject_id)`；同时把 `ON CONFLICT` 目标切到新键。两段迁移与代码同一发布序列，但**不要**在旧写入代码仍在写时先删旧约束；旧键退役（v80）完成前，旧约束上的第二行失败只证明旧约束仍在。
+**迁移登记建议（本次不写文件/不编号落地）**：避开已用 v72–v80；已用编号：**v78 = GAPC-P0-02（PR #119，`migration-v78-role-package-authority-manifest.sql`）、v79 = GAPC-P0-03（PR #125，已合 `e07f6ed`）、v80 = TD-02（PR #126，rebase 中）**。P0-06 建议两段式、按序登记在 `governance/db/migrations.mjs` v80 之后：
+1. `migration-v81-runtime-assignment-grant-snapshot.sql`：expand-only 加 §1.1 可空快照列与 `(grant_id, state)` 查询索引；单条可重放语句（测试 runner 按分号切分，**不使用 `DO $$`、函数体或 PL/pgSQL**），不写回填。
+2. `migration-v82-runtime-assignment-grant-unique.sql`：仅在新写入路径就绪、无冲突行后执行——`DROP CONSTRAINT IF EXISTS` 旧 `UNIQUE (runtime_instance_id, role_id)`（落地前核对实际约束名）+ `CREATE UNIQUE INDEX IF NOT EXISTS ... (runtime_instance_id, grant_id, subject_id)`；同时把 `ON CONFLICT` 目标切到新键。两段迁移与代码同一发布序列，但**不要**在旧写入代码仍在写时先删旧约束；旧键退役（v82）完成前，旧约束上的第二行失败只证明旧约束仍在。
 
 **Backfill 策略**：不把旧行回填成任何虚构 `grant_id`/revision/epoch/digest；没有权威来源的旧行保持快照列 NULL，只做数量统计与报告；禁止按 Listing 名称、角色名或当前 Grant 反推匹配；禁止批量改写旧行或重算其 digest；新 TaskRun/调度选择条件必须排除快照不完整、无 `grant_id` 的旧行（不把旧行当已授权）。
 
@@ -90,7 +90,7 @@
 
 - 关闭新 Assignment 创建路径；**旧无 `grant_id` 的行不得被新 TaskRun/调度当成已授权**（选择条件必须要求快照完整且 Grant 当前有效）。
 - 实验行标 `RETIRED`，**不 DELETE**；不批量回填、不改写旧行；不 DROP 表。
-- 若 v80 已落地而需回退到旧代码：先停写路径并核对无冲突行，再决定是否恢复旧约束；不得靠删除历史行来恢复旧约束，也不得在回滚后宣称旧行已授权。
+- 若 v82 已落地而需回退到旧代码：先停写路径并核对无冲突行，再决定是否恢复旧约束；不得靠删除历史行来恢复旧约束，也不得在回滚后宣称旧行已授权。
 
 ---
 
@@ -165,6 +165,10 @@
 | TaskRun 固定当次事实（REQ-RUN-002） | `task_run.id`、`assignment_id`、`package_release_id`、`role_package_id`、`artifact_id`、`runtime_instance_id`/`runtime_type`/`runtime_version`、`context_snapshot_id`、输入/`input`、`output_target`、`task_definition_version_id` 及上述 digest 快照；创建后不被后续 Release 变化改写 |
 | Lease 绑定（与 TD-02 同事务） | 创建 TaskRun 时写 `task_run_lease_binding`（`binding_id`、`task_run_id`、`lease_id`、`tenant_id`、`session_id`、`lease_generation` 快照、`status='ACTIVE'`）；`task_run.session_id` 只是可查询投影；同一 TaskRun 仅一条 ACTIVE binding；创建后行状态为 `PENDING`，进入 `RUNNING` 前由现有 Lease 门禁复核 |
 
+> **注记（来自 B 线 TD-02 复核 C1/C2，2026-12-15；不改 B1–B12/R1–R13 既有确认）**：
+> ① `policy_snapshot` 的 Policy ID/版本/digest 与 Action Registry 以 TD-02 设计/契约定稿为准（TD-02 PR #126）；本契约 §3.1 的 B 输入面要求不因此改变。
+> ② P0-06 之后，`authorization_snapshot.grantSnapshot` 必须非空（Assignment 有 `grant_id` 时 TD-02 装配要求 `grantSnapshot` 非空且完整，不得静默 `null`）；该项由 P0-06 承接，并与 P0-06 快照列/digest/epoch 对齐。
+
 ### 3.2 与 `task_run_lease_binding` 及 LEASE-M3 的关系
 
 - TD-02 先于 LEASE-M3，二者不是可互相跳过的条件；LEASE-M3 不重做 C2-13/C2-1 的创建绑定实现，也不新增第二套门禁，只做 M3 同链验证：`task_run` 行可为 `PENDING` 而非 `RUNNING`；进入 `RUNNING` 前 Lease 无效则状态不变；续租失败宽限及宽限结束停止；Lease 失效后不能启动新 TaskRun；**有 Lease 但没有新的 PDP Decision 时受保护 Tool 不执行**；撤权五件事与历史不改写。
@@ -180,7 +184,7 @@
 
 | 卡 | 正向验收 | 负向验收 | 必须留存的证据字段 |
 |---|---|---|---|
-| P0-06 | ACTIVE Grant 的快照列与权威 Grant/Release 行逐项一致；观测 digest 一致且 Grant 有效 ACTIVE 后才 `READY`；唯一键替换后同实例按不同 `grant_id`/`subject_id` 多行成功，多岗位每岗位一行且带服务器主体快照；回滚后旧行不被当已授权 | 非 ACTIVE/过期/跨租户/digest 不符/主体不符/范围扩大/缺快照字段 → 0 新行；旧唯一约束仍在时同 `(instance_id, role_id)` 第二行失败（仅证明旧约束仍在）；不回填虚构 grant_id | Assignment ID、`grant_id`、`grant_revision_at_create`、`grant_epoch_at_create`、`release_id`/`release_content_digest`、`tenant_id`、`subject_type`/`subject_id`/`subject_digest`、`scope_digest`、观测 digest、`observed_grant_epoch`（只读观察列，可空，仅投影，不替代 B 读权威 Grant）、插入计数（负向为 0）、v79/v80 迁移与旧键状态、旧行数量统计（未回填） |
+| P0-06 | ACTIVE Grant 的快照列与权威 Grant/Release 行逐项一致；观测 digest 一致且 Grant 有效 ACTIVE 后才 `READY`；唯一键替换后同实例按不同 `grant_id`/`subject_id` 多行成功，多岗位每岗位一行且带服务器主体快照；回滚后旧行不被当已授权 | 非 ACTIVE/过期/跨租户/digest 不符/主体不符/范围扩大/缺快照字段 → 0 新行；旧唯一约束仍在时同 `(instance_id, role_id)` 第二行失败（仅证明旧约束仍在）；不回填虚构 grant_id | Assignment ID、`grant_id`、`grant_revision_at_create`、`grant_epoch_at_create`、`release_id`/`release_content_digest`、`tenant_id`、`subject_type`/`subject_id`/`subject_digest`、`scope_digest`、观测 digest、`observed_grant_epoch`（只读观察列，可空，仅投影，不替代 B 读权威 Grant）、插入计数（负向为 0）、v81/v82 迁移与旧键状态、旧行数量统计（未回填） |
 | P0-07 | 撤权后该 Grant 的 Assignment → `DRAINING` 不再接新任务；在途 TaskRun 下一次受保护调用得到新 DENY Decision；Lease 失效后不启新 TaskRun；其他 Grant 仍可接新任务；历史 TaskRun/Release/Digest 行保留且未改写；C 撤权事务不再写 session/lease/task_run；PDP 不可达失败关闭 | 旧 ALLOW 不重放；无新 Decision 不执行受保护 Tool；C 事务不得出现 market_session/market_lease/task_run 更新；不能出现既不停会话也无 Decision 的窗口；回滚不得恢复 fail-open | 撤权前后 Grant `status`/`revocation_epoch`、Assignment `state`/`accept_new_tasks`、新 TaskRun 计数（受影响=0，其他 Grant=1）、在途 TaskRun 的 Decision ID/Policy ID/grant_id/revocation_epoch/effect/原因、旧 ALLOW 重放拒绝记录、C 事务写入表清单、TaskRun 行数与 result/release digest 前后值、审计保留 |
 | TD-02 | 调度前 Task Definition Version 已装配：固定 Release、RolePackage Release 与 Digest、资源绑定、授权/策略快照；TaskRun 固定当次 Assignment/Release/Artifact/Context/Lease 事实；后续 Release 变化不改写旧 TaskRun | 未装配/缺任一必需字段/字段与 Assignment 不一致 → 失败关闭，无 RUNNING TaskRun；不把 Task Definition 做成 A 资产或第二份权威 | Task Definition Version ID 与 `assembly_digest`、Release/RolePackage/Artifact ID+digest、Policy ID/版本/digest、Grant 快照引用、Assignment ID、TaskRun ID 与固定事实、`task_run_lease_binding` 行、失败时的 0 RUNNING 证据 |
 | LEASE-M3 | TaskRun 创建为 `PENDING` 非 `RUNNING`；进入 `RUNNING` 前有效 Lease 门禁通过；续租失败宽限与到期停止可观察；有 Lease 但无新 PDP Decision 时受保护 Tool 不执行；撤权五件事同链成立 | Lease 过期/撤销/无 ACTIVE binding/generation 陈旧 → 状态不变且不进入 RUNNING；Lease 失效后新 TaskRun 被拒（0 新行）；旧 generation 完成上报被拒；PDP 不可达无执行 | `task_run_lease_binding`（ACTIVE/RELEASED/REVOKED、`lease_generation` 快照）、Lease 状态/generation 前后值、TaskRun 状态迁移记录、续租宽限起止与终止链、受保护 Tool 调用计数（无 Decision/失效时 0）、Decision ID 有无、审计与历史行未改写 |
@@ -211,7 +215,7 @@
 | # | B 线复核项（对应 `docs/ops/m3-contract-b-review-20261215.md`） | 本契约位置与修订后口径 | 确认（B 线，2026-12-15） |
 |---|---|---|---|
 | B1 | P0-06 快照列、单一 epoch 来源（谁写/何时写/READY 条件） | §1.1/§1.3：Grant 的 `revocation_epoch` 唯一权威与唯一写入方；Assignment 只保存创建快照与投影；B 的 Decision 每次读权威 Grant 行；READY 需观测 digest 一致 + Grant 有效 ACTIVE + scope 匹配 | **同意** |
-| B2 | 旧 `UNIQUE (runtime_instance_id, role_id)` 如何退役；迁移登记/backfill/回滚；无 `DO $$`/函数体 | §1.2/§1.5：v79 expand（可空列，不写回填、无 `DO $$`）+ v80 swap（新写入就绪后旧键退役）；v78 已被 GAPC-P0-02（PR #119）占用为 `migration-v78-role-package-authority-manifest.sql`；不回填虚构 `grant_id`；旧行保持 NULL 且不得被当已授权；实验行 `RETIRED` 不 DELETE | **同意**（迁移号按最新占用调整为 v79/v80，v78 归 P0-02） |
+| B2 | 旧 `UNIQUE (runtime_instance_id, role_id)` 如何退役；迁移登记/backfill/回滚；无 `DO $$`/函数体 | §1.2/§1.5：v81 expand（可空列，不写回填、无 `DO $$`）+ v82 swap（新写入就绪后旧键退役）；已用编号 v78 = GAPC-P0-02（PR #119，`migration-v78-role-package-authority-manifest.sql`）、v79 = GAPC-P0-03（PR #125，已合 `e07f6ed`）、v80 = TD-02（PR #126，rebase 中）；不回填虚构 `grant_id`；旧行保持 NULL 且不得被当已授权；实验行 `RETIRED` 不 DELETE | **同意**（迁移号按最新占用调整为 v81/v82，v78 归 P0-02、v79 归 P0-03、v80 归 TD-02） |
 | B3 | 与 P0-04/P0-05 的时序；不复制 Grant 权威 | §1.3：T0 统一核验后写快照、T1 观测一致才 READY、T2 投影随 Grant 变化、T3 Decision 引 `grant_id`+当前 `revocation_epoch`；快照不可变，不建第二份 Grant 权威 | **同意** |
 | B4 | P0-07 三边写路径边界、`delivery/session-api.ts` 终止路径、epoch 传播、缓存失效不替代 PEP | §2.1/§2.2：C 只写 C 授权状态（不写 session/lease/task_run）；**Decision 由 PDP/PEP 产生**；`session-api.ts` **只消费** PDP/PEP 产生的 Decision 并终止会话，**不在 session-api 内产出/铸造 Decision**；RUN 负责 Assignment `DRAINING`/在途执行/Lease 失效阻断；缓存键含 `tenant_id`/`grant_id`/`revocation_epoch`/Action/Digest/策略版本，PDP 不可达失败关闭 | **同意+修订**：Decision 由 PDP/PEP 产生；`session-api.ts` 只消费 Decision 并终止会话，不得写成产出/铸造 Decision |
 | B5 | 历史 TaskRun/Release 不改写；三 PR 顺序、回滚、互不覆盖 | §2.1/§2.4：三份独立 PR，文件集合互不覆盖；B+RUN 新链在 LAB 证明后 C 才移除旧级联；若 C 已移除，关闭 P0-05 必须与 P0-07 整段一起退回、全程失败关闭；不 DELETE、不改写历史与旧 Digest | **同意** |
@@ -232,7 +236,7 @@
 | R1 | GAP-C 只列 `release_content_digest`，任务文字提到 `grant_digest`；是否需要独立 Grant 载荷 digest 列？ | 列名按 GAP-C 用 `release_content_digest`，不新增 `grant_digest`；若确需 Grant 载荷 digest，单列并写清算法/写入方 | **同意**：列名按 GAP-C 用 `release_content_digest`；不新增 `grant_digest`（如需 Grant 载荷摘要由 R3 `scope_digest` 覆盖；B 线若坚持要独立 `grant_digest` 再单列并写算法/写入方） |
 | R2 | `role_id` 是否保留？`release_id`（快照）与现有 `desired_release_id`（投影）并存关系？ | 保留 `role_id NOT NULL` 兼容查询；`release_id` 创建快照不可变，`desired_release_id` 保留为对账投影，创建时二者相等；换 Grant/Release 必须新建 Assignment | **同意**：保留 `role_id NOT NULL` 兼容；`release_id` 创建快照不可变，`desired_release_id` 为对账投影，创建时相等；换 Grant/Release 必须新建 Assignment |
 | R3 | `scope_digest` 的算法与来源（Grant `capability_digest` 还是 Assignment 生效子集摘要）？ | 取 Assignment 生效能力范围（Grant `allowed_capabilities` 子集）的规范摘要；创建时同时校验其子集关系；若直接取 `market_grant.capability_digest` 需保证不混淆“已授全部”与“本次生效” | **同意**：`scope_digest` = Assignment **本次生效能力子集**的规范摘要；创建时校验 `scope ⊆ grant.allowed_capabilities`；不混用 `market_grant.capability_digest`（已授全部） |
-| R4 | 唯一键迁移拆两段（v79 expand / v80 swap；v78 已被 P0-02 占用）、约束名及旧代码 `ON CONFLICT (runtime_instance_id, role_id)` 何时切换？ | 采用两段 v79/v80，按序登记在 `migrations.mjs` v78 后；v80 与新写入代码同一发布切换 `ON CONFLICT` 目标；落地前核对旧约束实际名；旧约束未替换前不插入冲突第二行 | **同意**：v79 expand / v80 swap 两段、按序登记 v78 后；v80 与写入代码切换 `ON CONFLICT` 同发布；落地前核对旧约束实际名；旧约束未替换前不插入冲突第二行（v78 已被 GAPC-P0-02 / PR #119 占用） |
+| R4 | 唯一键迁移拆两段（v81 expand / v82 swap；v78 已被 P0-02 占用、v79 已被 P0-03 占用、v80 已被 TD-02 占用）、约束名及旧代码 `ON CONFLICT (runtime_instance_id, role_id)` 何时切换？ | 采用两段 v81/v82，按序登记在 `migrations.mjs` v80 后；v82 与新写入代码同一发布切换 `ON CONFLICT` 目标；落地前核对旧约束实际名；旧约束未替换前不插入冲突第二行 | **同意**：v81 expand / v82 swap 两段、按序登记 v80 后；v82 与写入代码切换 `ON CONFLICT` 同发布；落地前核对旧约束实际名；旧约束未替换前不插入冲突第二行（已用编号：v78 = GAPC-P0-02 / PR #119、v79 = GAPC-P0-03 / PR #125 已合 `e07f6ed`、v80 = TD-02 / PR #126 rebase 中） |
 | R5 | `state` 词表：GAP-C 用 `PENDING/READY/DRAINING/RETIRED`，现有代码为 `pending/ready/deploying/paused/offline/drift`；如何兼容？ | 明确映射并新增 `draining`/`retired` 语义；保留旧值的读兼容或按 RUN 方案统一，不在本契约里静默改名 | **同意**：新增 `draining`/`retired` 语义；旧值保留读兼容，不静默改名；实施时给状态映射表与测试（`DRAINING` 不接新任务） |
 | R6 | `observed_grant_status` 由谁、何时更新？是否需新增 `observed_grant_epoch` 列？ | RUN 从权威 Grant 行更新 `observed_grant_status` 投影；不把投影当授权；GAP-C 未列 `observed_grant_epoch`，如 RUN 需要当前 epoch 观察值请明示后另列 | **同意+修改：新增 `observed_grant_epoch` 只读观察列**：`observed_grant_status` 由 RUN 从 Grant 权威行更新（投影，不授权）；新增 `observed_grant_epoch`（可空；仅观察/READY/漂移展示用，不写 Grant、不作为授权来源；权威仍是 Grant 行）；**只能作投影，不替代 B 读权威 Grant 行** |
 | R7 | P0-07 是否需要在 `task_run` 增加 `grant_id` 列？ | 不必；经 `task_run.assignment_id → runtime_assignments.grant_id` 关联即可满足 P0-07 与历史追溯；若 B/RUN 需要直接列，另立迁移并由 RUN 认领 | **同意**：`task_run` 不加 `grant_id`；经 `task_run.assignment_id → runtime_assignments.grant_id` 关联满足 P0-07 与历史追溯；若 B 线要直接列另立迁移、RUN 认领 |
@@ -243,4 +247,4 @@
 | R12 | §1.3 的单一 epoch 来源与 READY 条件是否按 RUN 运行时语义确认（Grant 行唯一权威、RUN 不写 Grant epoch、READY 不以创建快照 epoch 授权）？ | 同意 §1.3：RUN 只保存 `grant_epoch_at_create` 快照与观察投影；当前 epoch 由 B 读权威 Grant 行；READY 需观测 digest 一致且 Grant 当前有效 ACTIVE | **同意**：Grant 行是 epoch 唯一权威；RUN 只存 `grant_epoch_at_create` 快照 + `observed_grant_epoch` 投影；READY 需观测 digest 一致且 Grant 当前有效 ACTIVE（且 scope 匹配）；READY 不以创建快照 epoch 授权 |
 | R13 | P0-07 RUN 侧文件边界是否接受：仅 `fleet-v1.ts`（及 RUN 声明的任务运行文件），不覆盖 C 的 `grant.ts` 或 B 的 `session-api.ts`？ | 同意；三侧分 PR、文件互不覆盖，如确需越界先按 B 线窗口排序并单独确认 | **同意**：P0-07 RUN 侧文件仅 `fleet-v1.ts`（及 RUN 声明的运行文件），不覆盖 C `grant.ts` 或 B `session-api.ts`；三侧分 PR、文件互不覆盖，越界需按 B 线窗口排序并单独确认 |
 
-**确认后的实施边界**：本文件只解除字段/时序/回滚口径的对接；RUN owner 对 §4.2 R1–R13 已确认（R6 新增 `observed_grant_epoch` 只读观察列并仅作投影；R8 与 TD-02 一致），B 线对 §4.1 B1–B12 原则同意并将 B4/B6/B10/B11 修订写入本契约（迁移号按最新占用调整为 v79/v80）；P0-06、P0-07、TD-02、LEASE-M3 的产品代码与迁移需按各自主责与前置另行授权，W3 编码须满足 §4 W3 启动条件（含 B 线复核本修订 commit 后同意）后开始，M3 门禁与生产准入状态不因本契约确认而改变。
+**确认后的实施边界**：本文件只解除字段/时序/回滚口径的对接；RUN owner 对 §4.2 R1–R13 已确认（R6 新增 `observed_grant_epoch` 只读观察列并仅作投影；R8 与 TD-02 一致），B 线对 §4.1 B1–B12 原则同意并将 B4/B6/B10/B11 修订写入本契约（迁移号按最新占用调整为 v81/v82；已用编号 v78 = P0-02、v79 = P0-03、v80 = TD-02）；P0-06、P0-07、TD-02、LEASE-M3 的产品代码与迁移需按各自主责与前置另行授权，W3 编码须满足 §4 W3 启动条件（含 B 线复核本修订 commit 后同意）后开始，M3 门禁与生产准入状态不因本契约确认而改变。
