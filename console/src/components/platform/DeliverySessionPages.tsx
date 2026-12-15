@@ -27,44 +27,39 @@ const SESSION_STATUSES = [
 const PENDING_STATUSES = ['SESSION_CREATING', 'MANIFEST_READY', 'LOADING'] as const
 const NOT_RECORDED = '未记录'
 
-type FailureFields = {
-  loadFailure?: unknown
-  loadError?: unknown
-  failure?: unknown
-  error?: unknown
-  failureCode?: string | null
-  failureMessage?: string | null
-  loadFailureCode?: string | null
-  loadFailureMessage?: string | null
-  errorCode?: string | null
-  errorMessage?: string | null
-  lastError?: string | null
-  load_failure?: unknown
-  load_error?: unknown
-  failure_code?: string | null
-  failure_message?: string | null
-  error_code?: string | null
-  error_message?: string | null
+// 真实 wire shape（governance/src/flt-dsh-resource.ts listItem / DshResourceSnapshot；
+// governance/src/delivery/session-api.ts manifestSummary / E-02 manifest 响应）。
+type ResourceAttestation = {
+  digest?: string | null
+  state?: string | null
+  version?: number | null
+  attestedAt?: string | null
+  expiresAt?: string | null
 }
 type ResourceOption = {
   resourceId: string | null
   tenantId: string
-  displayName: string | null
+  nodeId?: string | null
   runtimeInstanceId: string
+  displayName: string | null
+  fleetTags?: string[]
+  runtime?: Record<string, unknown>
   registrationStatus: string | null
-  attestation: { state: string }
+  attestation?: ResourceAttestation | null
+  health?: string | null
+  capacity?: Record<string, unknown> | null
+  acceptNewTasks?: boolean | null
+  lastSeen?: string | null
+  legacyInstance?: boolean
+  revision?: number | null
 }
-type SessionSummary = FailureFields & {
+type SessionSummary = {
   sessionId: string
   status: string
   tenantId: string
   manifestRef: string
   expiresAt: string | null
   resourceId: string
-  assignmentId?: string | null
-  releaseId?: string | null
-  releaseManifestId?: string | null
-  buildArtifactId?: string | null
 }
 type LeaseInfo = {
   leaseId?: string | null
@@ -74,17 +69,30 @@ type LeaseInfo = {
   issuedAt?: string | null
   expiresAt?: string | null
   renewAfter?: string | null
+  leaseGeneration?: number | null
+  lastRenewedAt?: string | null
+  renewalGraceUntil?: string | null
 }
 type GrantBinding = {
   grantId: string
   status: string
-  effectiveStatus?: string | null
-  grantEffectiveStatus?: string | null
   expiresAt: string | null
 }
-type SessionManifestResponse = FailureFields & {
+type SessionResourceSnapshot = {
+  resourceId?: string | null
+  tenantId?: string | null
+  status?: string | null
+  registrationStatus?: string | null
+  attestationDigest?: string | null
+  attestationExpiresAt?: string | null
+  attestationState?: string | null
+  runtimeVersion?: string | null
+  nodeKeyId?: string | null
+  ownerUserId?: string | null
+}
+type SessionManifestResponse = {
   manifest: Record<string, unknown>
-  session: FailureFields & {
+  session: {
     sessionId: string
     tenantId: string
     status: string
@@ -93,12 +101,7 @@ type SessionManifestResponse = FailureFields & {
     manifestStatus: string
     lease: LeaseInfo
     grant: GrantBinding | null
-    grantEffectiveStatus?: string | null
-    resource: unknown
-    assignmentId?: string | null
-    releaseId?: string | null
-    releaseManifestId?: string | null
-    buildArtifactId?: string | null
+    resource: SessionResourceSnapshot | null
   }
   lease: LeaseInfo
   serverTime: string
@@ -169,6 +172,11 @@ function recordedDateTime(value: string | null | undefined): string {
   return formatted === '—' ? NOT_RECORDED : formatted
 }
 
+function recordedDigest(value: string | null | undefined): string {
+  const text = value?.trim()
+  return text ? shortDigest(text, 40) : NOT_RECORDED
+}
+
 function describeApiError(error: string, subject: string): string {
   const status = /HTTP (\d{3})/.exec(error)?.[1]
   if (status === '401') return `${subject}：${error}（未登录或会话失效，真实 API 拒绝，不伪造数据）`
@@ -207,6 +215,7 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
 
   const resources = useReadonlyQuery<{ items: ResourceOption[] }>('/api/v1/market/dsh/resources?limit=100')
   const options = useMemo(() => (resources.data?.items ?? []).filter((item): item is ResourceOption & { resourceId: string } => Boolean(item.resourceId)), [resources.data])
+  const selectedResource = useMemo(() => options.find((item) => item.resourceId === resourceId) ?? null, [options, resourceId])
 
   const listPath = useMemo(() => {
     if (!resourceId) return null
@@ -251,14 +260,12 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
     manifest: active?.manifest,
   })
   const renderedManifest = active ? redactManifestNonce(active.manifest) : null
-  const grantStatus = orMissing(
-    active?.session.grant?.effectiveStatus
-      ?? active?.session.grant?.grantEffectiveStatus
-      ?? active?.session.grantEffectiveStatus
-      ?? active?.session.grant?.status,
-  )
-  const resourceText = typeof active?.session.resource === 'object' && active?.session.resource
-    ? JSON.stringify(active.session.resource).slice(0, 120)
+  const grantStatus = orMissing(active?.session.grant?.status)
+  const sessionResource = active?.session.resource && typeof active.session.resource === 'object'
+    ? active.session.resource
+    : null
+  const resourceText = sessionResource
+    ? JSON.stringify(sessionResource).slice(0, 120)
     : NOT_RECORDED
 
   return <section className="platform-page" data-view="delivery-sessions">
@@ -299,6 +306,21 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
       </div>
     </div>
 
+    {resourceId && selectedResource && <Section
+      eyebrow="RESOURCE DIRECTORY / FLT"
+      title={`资源目录 Attestation：${selectedResource.displayName ?? selectedResource.resourceId}`}
+      aside={<StatusTag value={orMissing(selectedResource.attestation?.state)} />}
+    >
+      <FieldGrid>
+        <Field label="registry.registrationStatus" value={orMissing(selectedResource.registrationStatus)} />
+        <Field label="registry.attestation.state" value={orMissing(selectedResource.attestation?.state)} />
+        <Field label="registry.attestation.expiresAt" value={recordedDateTime(selectedResource.attestation?.expiresAt)} />
+        <Field label="registry.attestation.attestedAt" value={recordedDateTime(selectedResource.attestation?.attestedAt)} />
+        <Field label="registry.attestation.digest" value={recordedDigest(selectedResource.attestation?.digest)} mono />
+      </FieldGrid>
+      <p className="hint">来自 GET /api/v1/market/dsh/resources 的资源目录字段；按真实返回展示注册状态与 attestation，缺失显示「未记录」，不推断有效性。</p>
+    </Section>}
+
     {resources.error && <ErrorBlock message={describeApiError(resources.error, '资源目录读取失败')} onRetry={resources.reload} />}
     {resources.loading && !resources.data && !resources.error && <LoadingBlock label="正在读取 DSHResource 注册资源…" />}
     {!resources.loading && !resources.error && resources.data && !options.length && <EmptyBlock title="暂无已注册 DSHResource" description="资源目录为空；会话列表按资源寻址，无法选择资源或枚举会话。控制台不创建资源或会话，也不展示模拟记录。" />}
@@ -313,6 +335,7 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
         {items.map((item) => {
           const projection = sessionDeliveryProjection(item.status)
           const itemFailure = projection.stage === 'FAILED' ? sessionFailureReason(item) : null
+          const itemAssignmentId = sessionDeliveryEvidence({ summary: item }).assignmentId
           return <button
             key={item.sessionId}
             className={activeId === item.sessionId ? 'task-item is-active' : 'task-item'}
@@ -322,7 +345,7 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
             <strong>manifest {shortDigest(item.manifestRef, 30)}</strong>
             <div><span>{formatDateTime(item.expiresAt)}</span><span>{item.tenantId}</span></div>
             <div><span>resourceId {orMissing(item.resourceId)}</span></div>
-            <div><span>assignmentId {orMissing(item.assignmentId)}</span></div>
+            <div><span>assignmentId {orMissing(itemAssignmentId)}</span></div>
             {itemFailure && <div><span>失败原因：{formatFailureReason(itemFailure)}</span></div>}
           </button>
         })}
@@ -387,6 +410,26 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
               <Field label="grantExpiresAt" value={recordedDateTime(active.session.grant?.expiresAt)} />
               <Field label="resource" value={resourceText} mono />
             </FieldGrid>
+          </Section>
+
+          <Section
+            eyebrow="RESOURCE SNAPSHOT / E-02"
+            title="会话资源与 Attestation 快照"
+            aside={<StatusTag value={orMissing(sessionResource?.attestationState)} />}
+          >
+            <FieldGrid>
+              <Field label="session.resource.resourceId" value={orMissing(sessionResource?.resourceId)} mono />
+              <Field label="session.resource.tenantId" value={orMissing(sessionResource?.tenantId)} mono />
+              <Field label="session.resource.status" value={orMissing(sessionResource?.status)} />
+              <Field label="session.resource.registrationStatus" value={orMissing(sessionResource?.registrationStatus)} />
+              <Field label="session.resource.attestationState" value={orMissing(sessionResource?.attestationState)} />
+              <Field label="session.resource.attestationExpiresAt" value={recordedDateTime(sessionResource?.attestationExpiresAt)} />
+              <Field label="session.resource.attestationDigest" value={recordedDigest(sessionResource?.attestationDigest)} mono />
+              <Field label="session.resource.runtimeVersion" value={orMissing(sessionResource?.runtimeVersion)} mono />
+              <Field label="session.resource.nodeKeyId" value={orMissing(sessionResource?.nodeKeyId)} mono />
+              <Field label="session.resource.ownerUserId" value={orMissing(sessionResource?.ownerUserId)} mono />
+            </FieldGrid>
+            <p className="hint">来自 E-02 Manifest 响应的 session.resource（会话快照），与资源目录当前登记状态可能不同；仅按真实返回字段展示，缺失显示「未记录」，不从其他字段推断 attestation 状态或有效期。</p>
           </Section>
 
           <Section eyebrow="DELIVERY CHAIN / READ-ONLY" title="交付链证据与只读引用" aside={<code>只读</code>}>
