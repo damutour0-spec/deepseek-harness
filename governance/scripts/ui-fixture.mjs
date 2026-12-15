@@ -4,6 +4,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { seedActiveSessionLease } from './session-lease-fixture.mjs';
+import { seedAssembledTaskDefinitionVersion } from './task-definition-fixture.mjs';
 
 const base = process.env.CONTROL_PLANE ?? 'http://127.0.0.1:3000';
 const suffix = Date.now().toString(36);
@@ -114,6 +115,8 @@ try {
   await api('/release-targets', 'POST', { packageReleaseId: release.id, runtimeInstanceId: instanceId, batchNo: 1 });
   await api(`/runtime-instances/${instanceId}/heartbeat`, 'POST', { observedArtifactId: artifact.id, observedDigest: artifact.content_digest, status: 'ready', acceptNewTasks: true });
   await api(`/runtime-assignments/${assignment.id}/heartbeat`, 'POST', { observedArtifactId: artifact.id, observedDigest: artifact.content_digest, status: 'ready', acceptNewTasks: true });
+  const taskDefinitionVersionId = await seedAssembledTaskDefinitionVersion({ assignmentId: assignment.id });
+  report.taskDefinitionVersionId = taskDefinitionVersionId;
 
   const providerId = `cp.ui-fixture.${suffix}`;
   await api('/context-providers', 'POST', { id: providerId, sourceKind: 'request-facts', supportedScopes: ['plant-a'], freshnessSeconds: 30, authRequirements: { roles: ['reader'] }, config: {} });
@@ -122,6 +125,7 @@ try {
   await seedActiveSessionLease({ tenantId: 'default', sessionId: marketSessionId, leaseId: sessionLeaseId });
   const task = await api('/task-runs', 'POST', {
     assignmentId: assignment.id,
+    taskDefinitionVersionId,
     leaseId: sessionLeaseId,
     marketSessionId,
     input: { prompt: '隔离浏览器快照展示夹具' },

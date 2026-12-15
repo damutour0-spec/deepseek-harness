@@ -12,6 +12,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
+import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import { registerLeaseV1 } from '../src/lease-v1.ts';
 import { registerTaskRunReview, requestTermination } from '../src/task-run-review.ts';
 import {
@@ -152,6 +153,7 @@ before(async () => {
   );
   // C2（task-19）：合法的会话 + 租约夹具，供 makeRun 通过 HTTP 创建任务时绑定。
   await insertSessionAndLease(client);
+  await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });
   // 租户 B：默认候选判定与端点用例（li 2026-11-14 09:29 裁定：node.last_seen 超过 300 秒判定离线）
   // node-b-off：10 分钟前心跳（离线），实例 last_heartbeat 刚刚更新（证明不再看实例心跳）；
   // node-b-on：刚心跳（在线）；node-b-never：last_seen 为 NULL（从未心跳，保守不收口）。
@@ -212,7 +214,7 @@ const inject = (options) => app.inject(options);
 async function makeRun(id, target) {
   const created = await inject({
     method: 'POST', url: '/api/v1/task-runs', headers: ownerA,
-    payload: { id, assignmentId: 'asg.a', marketSessionId: SESSION_A, leaseId: MARKET_LEASE_A, input: { prompt: id } },
+    payload: { id, assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID, marketSessionId: SESSION_A, leaseId: MARKET_LEASE_A, input: { prompt: id } },
   });
   assert.equal(created.statusCode, 200, created.body);
   const dispatched = await inject({ method: 'POST', url: `/api/v1/task-runs/${id}/dispatch`, headers: ownerA });

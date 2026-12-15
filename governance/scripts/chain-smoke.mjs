@@ -5,6 +5,7 @@ import https from 'node:https';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { decryptContextDelivery } from '../../node-agent/context-delivery.mjs';
 import { seedActiveSessionLease } from './session-lease-fixture.mjs';
+import { seedAssembledTaskDefinitionVersion } from './task-definition-fixture.mjs';
 
 if (typeof globalThis.fetch !== 'function') {
   globalThis.fetch = (url, opts = {}) => {
@@ -42,12 +43,17 @@ const put = (url, body) => j(url, { method: 'PUT', headers: { 'content-type': 'a
 
 console.log('v3.1 生产治理全链路 smoke 开始');
 let pkgId, artId, artDigest, relId, assignmentId, runId, enrollmentToken, contextVersionId, contextProviderId, contextSnapshotId;
+let taskDefinitionVersionId;
 let contextIdentity, contextDelivery;
 const dynamicMarker = `动态下发标记-${RUN}`;
 const contextLeaseId = `lease.context.${RUN}`;
 const sessionLeaseId = `lease.session.${RUN}`;
 const marketSessionId = `ses.chain.${RUN}`;
-const taskRunBody = (extra) => ({ assignmentId, leaseId: sessionLeaseId, marketSessionId, ...extra });
+const taskRunBody = (extra) => ({
+  assignmentId, leaseId: sessionLeaseId, marketSessionId,
+  ...(taskDefinitionVersionId ? { taskDefinitionVersionId } : {}),
+  ...extra,
+});
 
 // 1. 岗位包
 await check('创建岗位', async () => { await post('/roles', { id: ROLE, name: '质量异常分析' }); });
@@ -120,6 +126,10 @@ await check('Artifact ID + digest 正确 → Assignment 可接单', async () => 
   await post(`/runtime-instances/${INST}/heartbeat`, { observedArtifactId: artId, observedDigest: artDigest, status: 'ready', acceptNewTasks: true });
   const r = await post(`/runtime-assignments/${assignmentId}/heartbeat`, { observedArtifactId: artId, observedDigest: artDigest, status: 'ready', acceptNewTasks: true });
   if (r.drift || r.state !== 'ready' || !r.observed_accept_new_tasks) throw new Error('expected assignment ready');
+});
+await check('准备已装配 Task Definition Version 夹具（隔离库直写，非生产铸版）', async () => {
+  taskDefinitionVersionId = await seedAssembledTaskDefinitionVersion({ assignmentId });
+  if (!taskDefinitionVersionId || !taskDefinitionVersionId.endsWith('@v1')) throw new Error('task definition fixture was not assembled');
 });
 
 // 8. TaskRun 从 Assignment 派生并冻结执行事实。
