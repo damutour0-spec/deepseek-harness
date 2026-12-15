@@ -1,0 +1,332 @@
+{
+  "kind": "acx-b-m2-consistency-lab",
+  "pgVersion": "PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit",
+  "pgServerVersion": "18.4",
+  "pgMode": "embedded",
+  "pgImage": null,
+  "pg16": false,
+  "cases": {
+    "M2-1": {
+      "result": "PASS",
+      "assetVersionId": "asset.acxbm2.m21@1.0.0",
+      "approvalId": "apr.mxo515z8.595b91f128e84edb",
+      "requestId": "acx-b-m2:m21:1c81eb90-d26f-4a1a-a6d9-2462b86edac3",
+      "txid": "1644",
+      "projection": {
+        "lifecycle_state": "PUBLISHED",
+        "content_digest": "sha256:9d0b40ebc6596f9d80f55f0e6a227a178fa299988d19287f7f0dfd1281daab89"
+      },
+      "lifecycle_event": {
+        "event_id": "ale.2c2e3ebf-89cc-4b73-a7bf-0651918a8f8c",
+        "event_type": "ASSET_VERSION_PUBLISHED",
+        "approval_id": "apr.mxo515z8.595b91f128e84edb",
+        "content_digest": "sha256:9d0b40ebc6596f9d80f55f0e6a227a178fa299988d19287f7f0dfd1281daab89"
+      },
+      "business_audit": {
+        "event_id": "event_f16a4938-33b4-4121-b27f-671c26e64dfe",
+        "action": "ast.version.publish",
+        "outcome": "SUCCEEDED",
+        "safe_reason_code": "ASSET_VERSION_PUBLISHED",
+        "request_id": "acx-b-m2:m21:1c81eb90-d26f-4a1a-a6d9-2462b86edac3",
+        "sequence": 2,
+        "event_hash": "sha256:d06b8402ffe70007c102c8635ba9c1818a1d1b1e0c53681a126a6a8bb00d42ce"
+      },
+      "approval_consumption": {
+        "status": "CONSUMED",
+        "consumed_asset_version_id": "asset.acxbm2.m21@1.0.0",
+        "consumed_digest": "sha256:9d0b40ebc6596f9d80f55f0e6a227a178fa299988d19287f7f0dfd1281daab89",
+        "consumed_action": "ast.version.publish"
+      },
+      "txids": {
+        "asset_version": "1644",
+        "lifecycle_event": "1644",
+        "business_audit": "1644",
+        "approval": "1644",
+        "asset_outbox": "1644",
+        "approval_outbox": "1644",
+        "consume_audit": "1644"
+      }
+    },
+    "M2-2": {
+      "result": "PASS",
+      "fourPublishBusinessFacts": [
+        "projection",
+        "lifecycle_event",
+        "business_success_audit",
+        "approval_consumption_reference"
+      ],
+      "noApproval": {
+        "status": 409,
+        "code": "ASSET_APPROVAL_REQUIRED",
+        "versionId": "asset.acxbm2.m22-noapproval@1.0.0",
+        "requestId": "acx-b-m2:m22:no-approval:1d3b3187-1a72-4533-8e98-b975f354c888",
+        "lifecycle_state": "EVALUATED",
+        "fourPublishBusinessFactsAbsent": true,
+        "authorizationPermitAuditRows": 1,
+        "denialAuditRows": 0
+      },
+      "invisibleApproval": {
+        "status": 404,
+        "code": "APPROVAL_NOT_FOUND",
+        "versionId": "asset.acxbm2.m22-invisible@1.0.0",
+        "requestId": "acx-b-m2:m22:invisible:52871097-cb98-4d42-bab5-d1ff8a2ca53f",
+        "lifecycle_state": "EVALUATED",
+        "fourPublishBusinessFactsAbsent": true,
+        "denialAuditRows": [
+          {
+            "action": "ast.version.publish",
+            "outcome": "DENY",
+            "safe_reason_code": "APPROVAL_NOT_FOUND",
+            "request_id": "acx-b-m2:m22:invisible:52871097-cb98-4d42-bab5-d1ff8a2ca53f",
+            "txid": "1664"
+          }
+        ],
+        "authzDenyRows": 1
+      },
+      "note": "ASSET_SUBRESOURCE_PERMIT 与 DENY 审计是授权/拒绝事实，在业务事务之外写入，不属于四类发布业务事实；2a 无 DENY（审批消费前返回），2b 有事务外 DENY（APPROVAL_NOT_FOUND），均不掩盖四类业务事实缺席。"
+    },
+    "M2-3": {
+      "result": "PASS",
+      "assetVersionId": "asset.acxbm2.m23@1.0.0",
+      "approvalId": "apr.mxo5168k.62f72c732fc84995",
+      "requestId": "acx-b-m2:m23:b22f5c10-2987-435c-a036-e84160613084",
+      "injectedFailure": "BEFORE INSERT outbox_events for aggregate_id=asset version",
+      "response": {
+        "status": 500,
+        "code": "P0001"
+      },
+      "afterRollback": {
+        "lifecycle_state": "EVALUATED",
+        "eventRows": 0,
+        "businessAuditRows": 0,
+        "approvalStatus": "APPROVED",
+        "approvalConsumedAt": null,
+        "assetOutboxRows": 0,
+        "approvalOutboxRows": 0,
+        "orphanBusinessAudit": 0
+      }
+    },
+    "M2-4": {
+      "result": "PASS",
+      "static": {
+        "scannedDir": "governance/src",
+        "updateOrDeleteStatements": 0
+      },
+      "auditRowsBefore": 6,
+      "auditRowsAfter": 8,
+      "existingRowsUnchanged": true,
+      "newRows": 2,
+      "chainIntegrity": "per-chain sequence contiguous and prev_event_hash links previous event_hash",
+      "duplicateSequenceRejected": true,
+      "duplicateError": "23505: duplicate key value violates unique constraint \"asset_audit_event_chain_sequence_key\"",
+      "beforeHashSample": [
+        {
+          "event_id": "event_bb5a224d-76a4-415f-ba6b-87e91790dcc5",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 1,
+          "event_hash": "sha256:d3a07c396f8ccc0817a7ecd202f0ffdefcf3aad68382c32ad39c0ca1fcd31795",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_f16a4938-33b4-4121-b27f-671c26e64dfe",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 2,
+          "event_hash": "sha256:d06b8402ffe70007c102c8635ba9c1818a1d1b1e0c53681a126a6a8bb00d42ce",
+          "payload_hash": "sha256:43a0e6339274e3df8619cacc4054b732291a06f39f2e764a182b74484b33b00b"
+        },
+        {
+          "event_id": "event_ebff69ca-426e-4cf9-a040-7b8076bdafe5",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 3,
+          "event_hash": "sha256:f2519a47e8fc34ff96577fd9bfb0e5715fb1a3011bc40f9e6cc470eeb146f69c",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_4669c2f3-c5ea-4708-85a8-43c946ad1023",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 4,
+          "event_hash": "sha256:35d70413c5bbed7469f3a83a123bfb9a9ad707db19f694a1113e8f0b7164a531",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_9bb514ba-eab8-4c0c-acb3-60a963468155",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 5,
+          "event_hash": "sha256:326928db662d9e045fa39491a54ffe06fc4e83d970256a9b4f6dbccaebfae62b",
+          "payload_hash": "sha256:cf542a911cd0c14728019a7fc542f30a7380916eae76ed57f6ecfaf9e287c1ea"
+        }
+      ],
+      "afterHashSample": [
+        {
+          "event_id": "event_bb5a224d-76a4-415f-ba6b-87e91790dcc5",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 1,
+          "event_hash": "sha256:d3a07c396f8ccc0817a7ecd202f0ffdefcf3aad68382c32ad39c0ca1fcd31795",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_f16a4938-33b4-4121-b27f-671c26e64dfe",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 2,
+          "event_hash": "sha256:d06b8402ffe70007c102c8635ba9c1818a1d1b1e0c53681a126a6a8bb00d42ce",
+          "payload_hash": "sha256:43a0e6339274e3df8619cacc4054b732291a06f39f2e764a182b74484b33b00b"
+        },
+        {
+          "event_id": "event_ebff69ca-426e-4cf9-a040-7b8076bdafe5",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 3,
+          "event_hash": "sha256:f2519a47e8fc34ff96577fd9bfb0e5715fb1a3011bc40f9e6cc470eeb146f69c",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_4669c2f3-c5ea-4708-85a8-43c946ad1023",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 4,
+          "event_hash": "sha256:35d70413c5bbed7469f3a83a123bfb9a9ad707db19f694a1113e8f0b7164a531",
+          "payload_hash": "sha256:27d8975a90d407b71ca98316e128a5a6340c5e02b114d9b9e65254db4d896524"
+        },
+        {
+          "event_id": "event_9bb514ba-eab8-4c0c-acb3-60a963468155",
+          "chain_id": "tenant-a:2026-12-15:a",
+          "sequence": 5,
+          "event_hash": "sha256:326928db662d9e045fa39491a54ffe06fc4e83d970256a9b4f6dbccaebfae62b",
+          "payload_hash": "sha256:cf542a911cd0c14728019a7fc542f30a7380916eae76ed57f6ecfaf9e287c1ea"
+        }
+      ]
+    },
+    "M2-5": {
+      "result": "PASS",
+      "publishReference": {
+        "versionId": "asset.acxbm2.m21@1.0.0",
+        "assetVersionApprovalId": null,
+        "lifecycleEventApprovalId": "apr.mxo515z8.595b91f128e84edb",
+        "note": "publish 路径不写 asset_version.approval_id；发布事实的审批引用以 asset_lifecycle_event.approval_id 为准。"
+      },
+      "danglingCounts": {
+        "eventApproval": 0,
+        "approvalVersion": 0,
+        "consumedIncomplete": 0,
+        "approvalOutbox": 0,
+        "assetEventOutbox": 0
+      },
+      "lifecycleEventsWithApprovalId": 2,
+      "approvedPath": {
+        "versionId": "asset.acxbm2.m25-approved@1.0.0",
+        "approvalId": "apr.mxo516fb.242d9d9f40ba4414",
+        "requestId": "acx-b-m2:m25:approved:16ba43f4-af57-4fef-96a1-399119febff8",
+        "assetVersionApprovalId": "apr.mxo516fb.242d9d9f40ba4414",
+        "resolvedApprovalId": "apr.mxo516fb.242d9d9f40ba4414",
+        "approvalStatus": "CONSUMED",
+        "rowsWithApprovalId": 1,
+        "danglingRows": 0
+      },
+      "resolvedEvent": {
+        "event_id": "ale.b92778f1-91d7-427d-a592-cd289ad6598b",
+        "approval_id": "apr.mxo516dj.a2bcc1cca1054d2c",
+        "status": "CONSUMED",
+        "asset_version_id": "asset.acxbm2.m24@1.0.0",
+        "content_digest": "sha256:6de500bdd35ddca66436d53d67e30ffd671d5e1b5714a95f0926f5e3b727ba6c",
+        "consumed_action": "ast.version.publish"
+      }
+    },
+    "M2-6": {
+      "result": "PASS",
+      "preCommit": {
+        "injection": "AFTER INSERT outbox trigger -> pg_terminate_backend(pg_backend_pid()) before COMMIT",
+        "txid": "1722",
+        "backendPid": 37408,
+        "httpStatus": 500,
+        "duringOpenTransaction": {
+          "lifecycle_state": "EVALUATED",
+          "events": 0,
+          "businessAudits": 0,
+          "approvalStatus": "APPROVED",
+          "assetOutbox": 0,
+          "approvalOutbox": 0
+        },
+        "afterInterrupt": {
+          "lifecycle_state": "EVALUATED",
+          "events": 0,
+          "businessAudits": 0,
+          "approvalStatus": "APPROVED",
+          "approvalConsumedAt": null,
+          "assetOutbox": 0,
+          "approvalOutbox": 0,
+          "fourFactsAbsent": true
+        }
+      },
+      "postCommit": {
+        "injection": "dedicated connection writes all four facts -> COMMIT -> destroy socket",
+        "txid": "1736",
+        "backendPid": 36296,
+        "lifecycle_state": "PUBLISHED",
+        "events": 1,
+        "businessAudits": 1,
+        "approvalStatus": "CONSUMED",
+        "approvalConsumedAssetVersionId": "asset.acxbm2.m26-post@1.0.0",
+        "assetOutbox": 1,
+        "approvalOutbox": 1,
+        "fourFactsPresent": true,
+        "fourFactsSameTx": {
+          "asset_version": "1736",
+          "lifecycle_event": "1736",
+          "business_audit": "1736",
+          "approval": "1736"
+        }
+      },
+      "note": "提交前中断四类全无；提交后中断四类全有。两者都没有部分写入。"
+    },
+    "M2-7": {
+      "result": "PASS",
+      "preCommitRetry": {
+        "beforeRetry": {
+          "lifecycle_state": "EVALUATED",
+          "events": 0,
+          "businessAudits": 0,
+          "approvalStatus": "APPROVED"
+        },
+        "afterRetry": {
+          "events": 1,
+          "businessAudits": 1,
+          "approvalStatus": "CONSUMED",
+          "consumedAssetVersionId": "asset.acxbm2.m26-pre@1.0.0",
+          "assetOutbox": 1,
+          "approvalOutbox": 1
+        },
+        "businessAudit": {
+          "event_id": "event_385916e4-5c19-4a3b-abb3-03eafa0f662f",
+          "sequence": 13,
+          "event_hash": "sha256:d396091b0ab7602e47044f359c3b8be53b5a60f9190e3558d182bb68a6b0f521"
+        },
+        "replayNoDuplicate": true,
+        "existingAuditRowsUnchanged": true
+      },
+      "postCommitReplay": {
+        "beforeReplay": {
+          "events": 1,
+          "businessAudits": 1,
+          "approvalStatus": "CONSUMED",
+          "consumedAt": "2026-12-15T03:24:29.119Z"
+        },
+        "idempotentReplay": true,
+        "businessAudit": {
+          "event_id": "event_a8760164-21b1-4f3e-8534-afa14d0bd988",
+          "sequence": 11,
+          "event_hash": "sha256:d6989ff6866e22128d9a2b4f097e23e42551a069a12e1cbbf51dc2c294fc4dc3"
+        },
+        "approvalConsumedAtUnchanged": true,
+        "assetOutbox": 1,
+        "approvalOutbox": 1,
+        "existingAuditRowsUnchanged": true
+      },
+      "note": "中断后重试/重放都没有改写既有审计行，也没有第二次审批消费；event_hash/sequence 与审批消费引用前后一致。"
+    }
+  },
+  "notRun": [
+    "治理进程本身 SIGKILL / OS 崩溃（本单只做隔离库连接/后端注入）",
+    "投递进行中被打断（测试未启动 Outbox relay/投递进程）",
+    "并发或多进程同时用同一幂等键发布（--test-concurrency=1，未做多后端竞态）"
+  ],
+  "note": "LAB evidence from a disposable embedded PostgreSQL (mode=embedded, server_version=18.4); NOT production admission.",
+  "pgFallbackReason": "Docker unavailable: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+}
