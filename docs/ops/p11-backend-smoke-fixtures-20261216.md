@@ -10,6 +10,9 @@
 - `GET /api/v1/market/sessions`：**仅 node/service**；human 返回 403 `NODE_IDENTITY_REQUIRED`
 - 因此 UI-A 的 139 联调用 **node.win.1 mTLS**（API smoke）；**human 浏览器 E2E BLOCKED**
 - `GET /api/v1/market/sessions/:id/manifest` 有 humanRead 分支（需 `mkt.session.read` action），但 list 仍阻断 human 页面
+- **manifest 只读副作用**：非 humanRead 调用 `GET .../manifest` 时，若会话状态为 `MANIFEST_READY`，会把状态置为 `LOADING`（`markSessionLoading`）。因此：
+  - node mTLS manifest smoke **只用非 `MANIFEST_READY` 的夹具**（如 READY/DEGRADED/LOAD_FAILED/无报告）
+  - F3 `MANIFEST_READY` 的 manifest 渲染走 humanRead（若账号有 `mkt.session.read`）或组件/单测；否则 **NOT RUN**
 - `GET /api/v1/market/dsh/resources` 身份按现有实现/夹具确认
 
 ### 真实 DTO（关键）
@@ -67,7 +70,10 @@
 
 ## 4. 139 执行范围
 1. **UI-B**：human admin 真实后端 E2E（lab）
-2. **UI-A**：node mTLS API smoke（列表/Manifest/脱敏/只读）；human 页面 E2E **BLOCKED**
+2. **UI-A**：node mTLS API smoke：
+   - 列表/资源只读（F3/F4 等）
+   - manifest：仅非 `MANIFEST_READY` 夹具（不产生 LOADING 副作用）；F3 manifest 走 humanRead 或标 NOT RUN
+   - human 页面 E2E **BLOCKED**
 3. **不**用 AUTH_DISABLED 作验收；如需渲染 smoke 必须单列且不算 E2E
 4. 证据标 BLOCKED/NOT RUN；不伪造 PASS
 
