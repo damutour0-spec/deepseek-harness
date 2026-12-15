@@ -8,6 +8,7 @@
 | 状态 | 开发自测完成；独立 QA 尚未执行；PR 未合并（不合并） |
 | 基线 | `origin/feat/eaagp001-ontology-skill` @ `f8cd041`（fetch 后） |
 | 分支 | `damutour0-spec/p11-ui-a-delivery-sessions` |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/115 （未合并） |
 | 日期 | 2026-12-15 |
 | 环境 | Windows lab；Node v24.19.0；npm 11.17.0；console 依赖由 `console/package-lock.json` 的 `npm ci` 安装 |
 | 证据性质 | 前端单元/组件测试、构建与静态检查；**不是生产验收**；不称准入 |
