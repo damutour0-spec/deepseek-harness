@@ -229,6 +229,10 @@ export const migrations = [
   // GAPC-P0-02：新 RolePackage 的 dependency_manifest（Ontology 闭包）。可空，不回填，不改 content_digest。
   // 不改 v72 / v75 / v76 / v77。旧行保持 NULL，不得当成已对账。
   'migration-v78-role-package-authority-manifest.sql',
+  // GAPC-P0-03：listing revision 是否经服务器回读对账。NOT NULL DEFAULT false。
+  // 已有行保持 false，不回填 true。不改 v72–v78。只依赖 v31 的 market_listing_revision，
+  // 所以跳过 v78 的子集，以及 p17 在 v59 之后的后半段，都可以应用本文件。
+  'migration-v79-market-listing-authority-reconciled.sql',
 ];
 
 // v72、v75、v77 的 GRANT/REVOKE 对象都依赖同一个 eaagp_app 角色。

@@ -1,0 +1,55 @@
+# GAPC-P0-03 证据
+
+Listing 提交经 GAPC-P0-02 的 `rereadPinnedRolePackageAuthority` 重读已对账 RolePackage，再经 GAPC-P0-01 的 `readAuthoritativeAssetRelease` 取这一条 Release。写入 revision 的 Release ID 与 Digest 是这次服务器回读的返回值。请求里的 `frozen`、`dependenciesClosed`、`evaluationStatus` 和 digest 不作为依据；自报 digest 只和服务器列比对。对不上就不进入 `IN_REVIEW`，不写新的 `SUBMITTED` revision。拒绝体不放入请求里的 digest。不写 `release.CONSUMABLE`，不称准入，不碰生产，不改 v72–v78，不改 node-agent。
+
+## 库
+
+迁移 `governance/db/migration-v79-market-listing-authority-reconciled.sql` 只执行：
+
+`ALTER TABLE market_listing_revision ADD COLUMN IF NOT EXISTS authority_reconciled BOOLEAN NOT NULL DEFAULT false`
+
+列不可空，默认 false。已有行在加列时变成 false，没有 UPDATE，也不回填 true。草稿保存把该列写回 false。只有对账通过的提交插入写 true。`revisionIsAuthorityReconciledSource` 只在该字段为 true 时成立，留给 GAPC-P0-04，本卡不改 Grant。
+
+子集：跳过 v72–v78，只应用到 `migration-v31-market-listing.sql` 之后再应用 v79，旧行仍是 false，再执行一次不改值。v79 登记在 v78 之后、v59 之后；p17 的后半段会在市场表已经存在时碰到它。
+
+## 正向
+
+隔离库 Postgres 16.15（容器 `gapc-p003-pg`，库 `mfg_gapc_p0_03` 与 `mfg_market_listing`）。embedded 未用。容器在取证后删除。
+
+请求不带 `releaseContentDigest` / `packageDigest`，并自报 `frozen=false`、`dependenciesClosed=false`、`evaluationStatus=STALE`。提交后的 `lrev_002`：
+
+| 项 | 值 |
+|---|---|
+| Release ID | `assetv_gapc_p003_skill`，等于 `readAuthoritativeAssetRelease` |
+| Digest | `sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`，等于同一次读模型 |
+| package digest | 服务器 `role_package.content_digest` |
+| `authority_reconciled` | true |
+| `source_frozen` / 依赖闭合 / 评估 | true / true / `PASSED`（不采用请求里的 false 与 `STALE`） |
+
+草稿 `lrev_001` 仍是 false，评估状态仍是请求里的 `STALE`。
+
+## 负向
+
+自报 `frozen=true`，服务器 `lifecycle_state=DRAFT`：409 `LISTING_AUTHORITY_NOT_FROZEN`。自报 digest 与包 digest 都不在拒绝体里，也不在审计 JSON 里。listing 仍是 `DRAFT`，revision 仍只有一行草稿，`authority_reconciled=false`，没有 `SUBMITTED`。
+
+自报 release digest 与权威行不同：409 `LISTING_AUTHORITY_DIGEST_MISMATCH`。拒绝体里的 `authoritativeDigest` 是服务器那一列，请求中的 digest 不出现。没有新的已提交 revision。自报 package digest 不同同样 409，拒绝体只有服务器的 `authoritativePackageDigest`。
+
+## 审计
+
+对账失败在提交事务回滚之后另一次 INSERT，不 UPDATE。
+
+| 项 | 值 |
+|---|---|
+| 表 | `authz_log` |
+| action | `mkt.listing.authority.reconcile` |
+| `data_scope.event` | `listing.authority.reconcile.failed` |
+| `data_scope.table` | `authz_log` |
+| `allowed` | false |
+
+v75 已收回 `eaagp_app` 对 `authz_log` 的 UPDATE / DELETE / TRUNCATE。本路径只 INSERT。
+
+## 检查
+
+`node --import tsx --test --test-concurrency=1 test/gapc-p0-03-listing-authority.test.mjs test/market-listing.test.mjs`：15 pass / 0 fail。`npx tsc -p tsconfig.json --noEmit` 退出码 0。`git diff --check` 无输出。
+
+回滚：关闭新的提交路径。已标 true 的实验行在 LAB 作废，不在生产批量改历史。
