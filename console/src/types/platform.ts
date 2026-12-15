@@ -46,6 +46,7 @@ export type PlatformView =
   | 'fixture-listing'
   | 'my-subscriptions'
   | 'dsh-resources'
+  | 'delivery-sessions'
   | 'sessions'
   | 'dispatches'
   | 'review-tasks'

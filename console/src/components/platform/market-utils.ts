@@ -145,3 +145,182 @@ export function dispatchReplayBlocker(row: DispatchRetryLike & { dead_letter_rep
   if (row.dead_letter_replayed_at) return '已重放，不可重复'
   return null
 }
+
+// ==================== DELIV 交付会话：交付投影与证据引用（UI 草案 §3.5 / P11） ====================
+
+export type DeliveryProjectionStage = 'ASSIGNED' | 'LOADED' | 'DEGRADED' | 'FAILED' | 'OTHER'
+
+export type DeliveryStatusProjection = {
+  stage: DeliveryProjectionStage
+  /** 交付投影含义（说明用，不把 Assigned 写成 Loaded/Ready）。 */
+  meaning: string
+  /** 徽标文案（交给 StatusTag 渲染）。 */
+  badge: string
+}
+
+/**
+ * 会话状态 → 交付投影（Published / Assigned / Loaded 边界）。
+ * 只有 READY / DEGRADED_READY 是 Loaded/Ready；MANIFEST_READY / LOADING / SESSION_CREATING 只是待装载。
+ * DEGRADED_READY 显式标注降级；LOAD_FAILED 标注失败；未知状态不推断、不伪造 Ready。
+ */
+export function sessionDeliveryProjection(status: string | null | undefined): DeliveryStatusProjection {
+  const raw = (status ?? '').trim()
+  switch (raw) {
+    case 'READY':
+      return { stage: 'LOADED', meaning: 'Loaded / Ready（已装载）', badge: '已装载 · Ready（READY）' }
+    case 'DEGRADED_READY':
+      return { stage: 'DEGRADED', meaning: 'Loaded / 降级就绪（DEGRADED_READY）', badge: '已装载 · 降级就绪（DEGRADED_READY）' }
+    case 'MANIFEST_READY':
+      return { stage: 'ASSIGNED', meaning: 'Assigned / 待装载（Manifest 就绪，尚未装载）', badge: '待装载 · Manifest 就绪（MANIFEST_READY）' }
+    case 'LOADING':
+      return { stage: 'ASSIGNED', meaning: 'Assigned / 装载中（尚未确认 Ready）', badge: '待装载 · 装载中（LOADING）' }
+    case 'SESSION_CREATING':
+      return { stage: 'ASSIGNED', meaning: 'Assigned / 会话创建中（尚未装载）', badge: '待装载 · 会话创建中（SESSION_CREATING）' }
+    case 'LOAD_FAILED':
+      return { stage: 'FAILED', meaning: '装载失败（LOAD_FAILED）', badge: '装载失败（LOAD_FAILED）' }
+    case 'ACTIVE':
+      return { stage: 'OTHER', meaning: '会话运行中（ACTIVE，非装载完成证明）', badge: '运行中（ACTIVE）' }
+    case 'TERMINATION_REQUESTED':
+      return { stage: 'OTHER', meaning: '待终止（TERMINATION_REQUESTED）', badge: '待终止（TERMINATION_REQUESTED）' }
+    case 'TERMINATING':
+      return { stage: 'OTHER', meaning: '终止中（TERMINATING）', badge: '终止中（TERMINATING）' }
+    case 'TERMINATED':
+      return { stage: 'OTHER', meaning: '已终止（TERMINATED）', badge: '已终止（TERMINATED）' }
+    case 'OFFLINE_HALTED':
+      return { stage: 'OTHER', meaning: '离线停机（OFFLINE_HALTED）', badge: '离线停机（OFFLINE_HALTED）' }
+    default:
+      return { stage: 'OTHER', meaning: raw ? `未映射状态（${raw}）` : '状态未记录', badge: raw || '未记录' }
+  }
+}
+
+export type DeliveryFailureReason = {
+  code: string | null
+  message: string | null
+  /** API 是否真的返回了失败 code 或 message；false 时 UI 必须显示「未记录/原因未知」。 */
+  recorded: boolean
+}
+
+type UnknownRecord = Record<string, unknown>
+
+function asRecord(value: unknown): UnknownRecord | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as UnknownRecord : null
+}
+
+function textOf(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function pickText(record: UnknownRecord | null, keys: string[]): string | null {
+  if (!record) return null
+  for (const key of keys) {
+    const found = textOf(record[key])
+    if (found) return found
+  }
+  return null
+}
+
+const FAILURE_CODE_KEYS = [
+  'failureCode', 'failure_code', 'loadFailureCode', 'load_failure_code', 'errorCode', 'error_code', 'reasonCode', 'reason_code',
+]
+const FAILURE_MESSAGE_KEYS = [
+  'failureMessage', 'failure_message', 'loadFailureMessage', 'load_failure_message', 'errorMessage', 'error_message',
+  'lastError', 'last_error', 'failureReason', 'failure_reason', 'reason',
+]
+const FAILURE_CONTAINER_KEYS = [
+  'loadFailure', 'load_failure', 'loadError', 'load_error', 'failure', 'error',
+  'failureReason', 'failure_reason', 'lastError', 'last_error',
+]
+
+/**
+ * 从 API DTO/摘要中读取 LOAD_FAILED 的失败原因（code/message）。
+ * 只读真实返回字段，不推断、不编造；字段缺失时 recorded=false。
+ */
+export function sessionFailureReason(...sources: unknown[]): DeliveryFailureReason {
+  let code: string | null = null
+  let message: string | null = null
+  const records = sources.map(asRecord).filter((value): value is UnknownRecord => Boolean(value))
+
+  for (const record of records) {
+    code = code ?? pickText(record, FAILURE_CODE_KEYS)
+    message = message ?? pickText(record, FAILURE_MESSAGE_KEYS)
+    for (const key of FAILURE_CONTAINER_KEYS) {
+      const value = record[key]
+      if (value === undefined || value === null) continue
+      const nested = asRecord(value)
+      if (nested) {
+        code = code ?? pickText(nested, ['code', 'errorCode', 'error_code', 'reasonCode', 'reason_code'])
+        message = message ?? pickText(nested, ['message', 'errorMessage', 'error_message', 'reason', 'detail'])
+        continue
+      }
+      const text = textOf(value)
+      if (!text) continue
+      if (/^[A-Z][A-Z0-9_]*$/.test(text)) code = code ?? text
+      else message = message ?? text
+    }
+  }
+
+  return { code, message, recorded: Boolean(code || message) }
+}
+
+/** 失败原因的界面文案；无记录时明确写「未记录（原因未知）」，不编造原因。 */
+export function formatFailureReason(reason: DeliveryFailureReason): string {
+  if (!reason.recorded) return '未记录（原因未知）'
+  if (reason.code && reason.message) return `${reason.code}：${reason.message}`
+  return reason.code ?? reason.message ?? '未记录（原因未知）'
+}
+
+export type DeliveryEvidenceRefs = {
+  grantId: string | null
+  releaseId: string | null
+  releaseManifestId: string | null
+  buildArtifactId: string | null
+  resourceId: string | null
+  assignmentId: string | null
+}
+
+/**
+ * 提取会话交付链上的只读证据 ID（Grant / Release / BuildArtifact / Resource / Assignment）。
+ * 只读取 DTO 摘要、Manifest 响应或签名 Manifest 正文中真实存在的字段；缺失即 null（UI 显示未记录，不推断）。
+ */
+export function sessionDeliveryEvidence(sources: {
+  summary?: unknown
+  session?: unknown
+  manifest?: unknown
+}): DeliveryEvidenceRefs {
+  const summary = asRecord(sources.summary)
+  const session = asRecord(sources.session)
+  const manifest = asRecord(sources.manifest)
+  const sessionGrant = asRecord(session?.grant)
+  const sessionResource = asRecord(session?.resource)
+  const manifestAuth = asRecord(manifest?.authorization)
+  const manifestResource = asRecord(manifest?.resource)
+  const resolvedVersion = asRecord(manifest?.resolvedVersion)
+  const buildArtifact = asRecord(manifest?.buildArtifact)
+  const releaseManifest = asRecord(manifest?.releaseManifest)
+
+  return {
+    grantId: pickText(sessionGrant, ['grantId', 'grant_id'])
+      ?? pickText(manifestAuth, ['grantId', 'grant_id'])
+      ?? pickText(summary, ['grantId', 'grant_id'])
+      ?? pickText(session, ['grantId', 'grant_id']),
+    releaseId: pickText(manifest, ['releaseId', 'release_id'])
+      ?? pickText(resolvedVersion, ['releaseId', 'release_id'])
+      ?? pickText(releaseManifest, ['releaseId', 'release_id'])
+      ?? pickText(summary, ['releaseId', 'release_id']),
+    releaseManifestId: pickText(manifest, ['releaseManifestId', 'release_manifest_id'])
+      ?? pickText(releaseManifest, ['releaseManifestId', 'release_manifest_id', 'id']),
+    buildArtifactId: pickText(manifest, ['buildArtifactId', 'build_artifact_id'])
+      ?? pickText(buildArtifact, ['buildArtifactId', 'build_artifact_id', 'artifactId', 'artifact_id', 'id'])
+      ?? pickText(releaseManifest, ['buildArtifactId', 'build_artifact_id'])
+      ?? pickText(summary, ['buildArtifactId', 'build_artifact_id'])
+      ?? pickText(session, ['buildArtifactId', 'build_artifact_id']),
+    resourceId: pickText(summary, ['resourceId', 'resource_id'])
+      ?? pickText(session, ['resourceId', 'resource_id'])
+      ?? pickText(sessionResource, ['resourceId', 'resource_id'])
+      ?? pickText(manifestResource, ['resourceId', 'resource_id']),
+    assignmentId: pickText(summary, ['assignmentId', 'assignment_id'])
+      ?? pickText(session, ['assignmentId', 'assignment_id'])
+      ?? pickText(manifest, ['assignmentId', 'assignment_id'])
+      ?? pickText(manifestAuth, ['assignmentId', 'assignment_id']),
+  }
+}

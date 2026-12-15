@@ -1,19 +1,50 @@
-// DELIV Session 交付页：按 DSHResource 列出待装载/已装载会话 + 查看签名 SessionManifest 与 digest。
+// DELIV Session 交付页：按 DSHResource 列出交付会话（只读）+ 交付投影 + 签名 SessionManifest 与交付链证据。
 // 契约：.tasks/review/EAAGP-004-v2/architect/execution-pool-and-dsh-registration.md + ready-evidence-schema.md（E-01～E-03）
-// 真实 API：/api/v1/market/sessions（governance/src/delivery/session-api.ts）
-import { useMemo, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+// 真实 API：/api/v1/market/dsh/resources、/api/v1/market/sessions（governance/src/delivery/session-api.ts）
+// UI 草案（P11 / §2.3 / §3.5）：Assigned/待装载 ≠ Loaded/Ready；LOAD_FAILED 显示失败原因或「未记录/原因未知」；
+// Grant 只是使用权，不等于数据权限（数据/工具访问仍需 PDP/PEP）；本页只读，不创建/装载/终止会话。
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { Metrics, PageHeading, StatusTag } from './PlatformCommon'
 import { EmptyBlock, ErrorBlock, Field, FieldGrid, LoadingBlock } from './PlatformStates'
-import { formatDateTime, shortDigest } from './market-utils'
-import { useFetch } from '@/hooks'
+import {
+  formatDateTime,
+  formatFailureReason,
+  sessionDeliveryEvidence,
+  sessionDeliveryProjection,
+  sessionFailureReason,
+  shortDigest,
+} from './market-utils'
+import type { DeliveryStatusProjection } from './market-utils'
+import type { PlatformView } from '@/types/platform'
 
 const SESSION_STATUSES = [
   'SESSION_CREATING', 'MANIFEST_READY', 'LOADING', 'READY', 'DEGRADED_READY', 'LOAD_FAILED',
   'ACTIVE', 'TERMINATION_REQUESTED', 'TERMINATING', 'TERMINATED', 'OFFLINE_HALTED',
 ] as const
-const PENDING_LABEL = '待装载（MANIFEST_READY / LOADING / LOAD_FAILED）'
+const PENDING_STATUSES = ['SESSION_CREATING', 'MANIFEST_READY', 'LOADING'] as const
+const NOT_RECORDED = '未记录'
 
+type FailureFields = {
+  loadFailure?: unknown
+  loadError?: unknown
+  failure?: unknown
+  error?: unknown
+  failureCode?: string | null
+  failureMessage?: string | null
+  loadFailureCode?: string | null
+  loadFailureMessage?: string | null
+  errorCode?: string | null
+  errorMessage?: string | null
+  lastError?: string | null
+  load_failure?: unknown
+  load_error?: unknown
+  failure_code?: string | null
+  failure_message?: string | null
+  error_code?: string | null
+  error_message?: string | null
+}
 type ResourceOption = {
   resourceId: string | null
   tenantId: string
@@ -22,13 +53,17 @@ type ResourceOption = {
   registrationStatus: string | null
   attestation: { state: string }
 }
-type SessionSummary = {
+type SessionSummary = FailureFields & {
   sessionId: string
   status: string
   tenantId: string
   manifestRef: string
   expiresAt: string | null
   resourceId: string
+  assignmentId?: string | null
+  releaseId?: string | null
+  releaseManifestId?: string | null
+  buildArtifactId?: string | null
 }
 type LeaseInfo = {
   leaseId?: string | null
@@ -39,9 +74,16 @@ type LeaseInfo = {
   expiresAt?: string | null
   renewAfter?: string | null
 }
-type SessionManifestResponse = {
+type GrantBinding = {
+  grantId: string
+  status: string
+  effectiveStatus?: string | null
+  grantEffectiveStatus?: string | null
+  expiresAt: string | null
+}
+type SessionManifestResponse = FailureFields & {
   manifest: Record<string, unknown>
-  session: {
+  session: FailureFields & {
     sessionId: string
     tenantId: string
     status: string
@@ -49,8 +91,13 @@ type SessionManifestResponse = {
     revocationEpoch: number
     manifestStatus: string
     lease: LeaseInfo
-    grant: { grantId: string; status: string; expiresAt: string | null } | null
+    grant: GrantBinding | null
+    grantEffectiveStatus?: string | null
     resource: unknown
+    assignmentId?: string | null
+    releaseId?: string | null
+    releaseManifestId?: string | null
+    buildArtifactId?: string | null
   }
   lease: LeaseInfo
   serverTime: string
@@ -58,13 +105,106 @@ type SessionManifestResponse = {
 
 const sessionPath = (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}`
 
-export function DeliverySessionsPage({ onNotify }: { onNotify: (message: string) => void }) {
+type ReadonlyQueryState<T> = {
+  data: T | null
+  loading: boolean
+  error: string | null
+  reload: () => void
+}
+
+type ReadonlyQueryResult<T> = { key: string; data: T | null; error: string | null }
+
+/** 页面本地只读请求 hook：保留 HTTP 状态与 API 错误包络的 code/message，并在路径切换时正确进入 Loading。 */
+function useReadonlyQuery<T>(path: string | null): ReadonlyQueryState<T> {
+  const [tick, setTick] = useState(0)
+  const [result, setResult] = useState<ReadonlyQueryResult<T> | null>(null)
+  const key = path ? `${tick}:${path}` : null
+
+  useEffect(() => {
+    if (!path || !key) return
+    let cancelled = false
+    const read = async () => {
+      const response = await fetch(path)
+      if (!response.ok) {
+        let detail = `HTTP ${response.status}`
+        try {
+          const body = await response.json() as { error?: { code?: unknown; message?: unknown } }
+          const code = typeof body?.error?.code === 'string' ? body.error.code : ''
+          const message = typeof body?.error?.message === 'string' ? body.error.message : ''
+          if (code || message) detail = `HTTP ${response.status}${code ? ` ${code}` : ''}${message ? `：${message}` : ''}`
+        } catch {
+          // 非 JSON 错误体保留 HTTP 状态，不伪造错误内容。
+        }
+        throw new Error(detail)
+      }
+      return await response.json() as T
+    }
+    read()
+      .then((data) => {
+        if (!cancelled) setResult({ key, data, error: null })
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setResult({ key, data: null, error: reason instanceof Error ? reason.message : String(reason) })
+      })
+    return () => { cancelled = true }
+  }, [path, key])
+
+  const current = key && result?.key === key ? result : null
+  return {
+    data: path && current ? current.data : null,
+    loading: Boolean(path) && !current,
+    error: path && current ? current.error : null,
+    reload: () => setTick((value) => value + 1),
+  }
+}
+
+function orMissing(value: string | null | undefined): string {
+  return value && value.trim() ? value : NOT_RECORDED
+}
+
+function recordedDateTime(value: string | null | undefined): string {
+  if (!value) return NOT_RECORDED
+  const formatted = formatDateTime(value)
+  return formatted === '—' ? NOT_RECORDED : formatted
+}
+
+function describeApiError(error: string, subject: string): string {
+  const status = /HTTP (\d{3})/.exec(error)?.[1]
+  if (status === '401') return `${subject}：${error}（未登录或会话失效，真实 API 拒绝，不伪造数据）`
+  if (status === '403') return `${subject}：${error}（无权限或 PDP/PEP 拒绝，不伪造数据）`
+  if (status === '404') return `${subject}：${error}（资源或会话不存在，或无权访问）`
+  return `${subject}：${error}`
+}
+
+function loadingConclusion(projection: DeliveryStatusProjection): string {
+  switch (projection.stage) {
+    case 'LOADED': return '已装载（READY）'
+    case 'DEGRADED': return '已装载但降级（DEGRADED_READY）'
+    case 'FAILED': return '装载失败（LOAD_FAILED）'
+    case 'ASSIGNED': return '尚未装载/未确认就绪（Assigned/待装载）'
+    default: return '非 Ready 装载结论（按真实状态显示，不推断）'
+  }
+}
+
+function ReadonlyNavButton({ label, target, onNavigate }: { label: string; target: PlatformView; onNavigate?: (view: PlatformView) => void }) {
+  if (!onNavigate) return null
+  return <button className="button button--secondary button--small" onClick={() => onNavigate(target)}>查看 {label}（只读）</button>
+}
+
+function Section({ eyebrow, title, aside, children }: { eyebrow: string; title: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return <>
+    <div className="section-heading"><div><span className="eyebrow">{eyebrow}</span><h3>{title}</h3></div>{aside}</div>
+    {children}
+  </>
+}
+
+export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (message: string) => void; onNavigate?: (view: PlatformView) => void }) {
   const [resourceId, setResourceId] = useState('')
   const [tenantId, setTenantId] = useState('default')
   const [status, setStatus] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const resources = useFetch<{ items: ResourceOption[] }>('/api/v1/market/dsh/resources?limit=100')
+  const resources = useReadonlyQuery<{ items: ResourceOption[] }>('/api/v1/market/dsh/resources?limit=100')
   const options = useMemo(() => (resources.data?.items ?? []).filter((item): item is ResourceOption & { resourceId: string } => Boolean(item.resourceId)), [resources.data])
 
   const listPath = useMemo(() => {
@@ -75,10 +215,10 @@ export function DeliverySessionsPage({ onNotify }: { onNotify: (message: string)
     return `/api/v1/market/sessions?${params.toString()}`
   }, [resourceId, tenantId, status])
 
-  const sessions = useFetch<{ items: SessionSummary[]; nextCursor: string | null }>(listPath)
+  const sessions = useReadonlyQuery<{ items: SessionSummary[]; nextCursor: string | null }>(listPath)
   const items = useMemo(() => sessions.data?.items ?? [], [sessions.data])
   const activeId = selectedId ?? items[0]?.sessionId ?? null
-  const detail = useFetch<SessionManifestResponse>(activeId ? `${sessionPath(activeId)}/manifest` : null)
+  const detail = useReadonlyQuery<SessionManifestResponse>(activeId ? `${sessionPath(activeId)}/manifest` : null)
   const active = detail.data && detail.data.session.sessionId === activeId ? detail.data : null
   const activeSummary = items.find((item) => item.sessionId === activeId) ?? null
 
@@ -89,23 +229,50 @@ export function DeliverySessionsPage({ onNotify }: { onNotify: (message: string)
     if (found) setTenantId(found.tenantId)
   }
 
-  const loadable = items.filter((item) => ['MANIFEST_READY', 'LOADING'].includes(item.status)).length
-  const ready = items.filter((item) => item.status === 'READY' || item.status === 'DEGRADED_READY').length
+  const pending = items.filter((item) => (PENDING_STATUSES as readonly string[]).includes(item.status)).length
+  const ready = items.filter((item) => item.status === 'READY').length
+  const degraded = items.filter((item) => item.status === 'DEGRADED_READY').length
   const failed = items.filter((item) => item.status === 'LOAD_FAILED').length
 
-  return <section className="platform-page" data-view="sessions">
+  const refresh = () => {
+    resources.reload()
+    sessions.reload()
+    detail.reload()
+    onNotify('会话列表已刷新')
+  }
+
+  const activeStatus = active?.session.status ?? activeSummary?.status ?? null
+  const activeProjection = sessionDeliveryProjection(activeStatus)
+  const failureReason = sessionFailureReason(active?.session, activeSummary, active?.manifest, active)
+  const evidence = sessionDeliveryEvidence({
+    summary: activeSummary,
+    session: active?.session,
+    manifest: active?.manifest,
+  })
+  const grantStatus = orMissing(
+    active?.session.grant?.effectiveStatus
+      ?? active?.session.grant?.grantEffectiveStatus
+      ?? active?.session.grantEffectiveStatus
+      ?? active?.session.grant?.status,
+  )
+  const resourceText = typeof active?.session.resource === 'object' && active?.session.resource
+    ? JSON.stringify(active.session.resource).slice(0, 120)
+    : NOT_RECORDED
+
+  return <section className="platform-page" data-view="delivery-sessions">
     <PageHeading
       workspace="运行中心"
       eyebrow="SESSION DELIVERY / DELIV"
-      title="交付会话 Session"
-      description="会话只由人类 SSO + Grant + 资源门禁创建；节点按资源拉取待装载会话，取 Manifest 时服务端回传签名 digest（X-EAAGP-Manifest-Digest）。"
-      action="刷新会话"
-      onAction={() => { resources.reload(); sessions.reload(); detail.reload(); onNotify('会话列表已刷新') }}
+      title="交付会话"
+      description="只读查看按 DSHResource 列出的会话交付链：Assigned/待装载不等于 Loaded/Ready；Grant 只是使用权，不等于数据权限。会话由人类 SSO + Grant + 资源门禁创建，控制台不代节点创建、装载或终止会话。"
+      secondary="刷新会话"
+      onSecondary={refresh}
     />
     <Metrics items={[
       { label: '本页会话', value: String(items.length), note: resourceId ? '按资源过滤' : '请先选择资源' },
-      { label: '待节点装载', value: String(loadable), note: 'MANIFEST_READY / LOADING' },
-      { label: 'Ready', value: String(ready), note: 'READY / DEGRADED_READY' },
+      { label: '待装载（未就绪）', value: String(pending), note: 'SESSION_CREATING / MANIFEST_READY / LOADING · 非 Ready' },
+      { label: '已装载 Ready', value: String(ready), note: 'READY（不含 DEGRADED_READY）' },
+      { label: '降级就绪', value: String(degraded), note: 'DEGRADED_READY（降级装载）', alert: degraded > 0 },
       { label: '装载失败', value: String(failed), note: 'LOAD_FAILED', alert: failed > 0 },
     ]} />
 
@@ -121,7 +288,7 @@ export function DeliverySessionsPage({ onNotify }: { onNotify: (message: string)
       </label>
       <label>会话状态
         <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="会话状态筛选">
-          <option value="">{PENDING_LABEL}</option>
+          <option value="">全部状态（未筛选）</option>
           {SESSION_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
         </select>
       </label>
@@ -130,24 +297,33 @@ export function DeliverySessionsPage({ onNotify }: { onNotify: (message: string)
       </div>
     </div>
 
-    {resources.error && <ErrorBlock message={`资源目录读取失败：${resources.error}`} onRetry={resources.reload} />}
-    {!resourceId && <EmptyBlock title="先选择 DSHResource" description="会话列表按资源寻址（GET /api/v1/market/sessions?resourceId=…），控制台不提供跨资源或全局会话枚举。资源列表来自真实注册记录。" />}
+    {resources.error && <ErrorBlock message={describeApiError(resources.error, '资源目录读取失败')} onRetry={resources.reload} />}
+    {resources.loading && !resources.data && !resources.error && <LoadingBlock label="正在读取 DSHResource 注册资源…" />}
+    {!resources.loading && !resources.error && resources.data && !options.length && <EmptyBlock title="暂无已注册 DSHResource" description="资源目录为空；会话列表按资源寻址，无法选择资源或枚举会话。控制台不创建资源或会话，也不展示模拟记录。" />}
+    {!resources.loading && !resources.error && options.length > 0 && !resourceId && <EmptyBlock title="先选择 DSHResource" description="会话列表按资源寻址（GET /api/v1/market/sessions?resourceId=…），控制台不提供跨资源或全局会话枚举。资源列表来自真实注册记录。" />}
 
     {resourceId && sessions.loading && !sessions.data && <LoadingBlock label="正在读取该资源的会话…" />}
-    {resourceId && sessions.error && <ErrorBlock message={sessions.error} onRetry={sessions.reload} />}
-    {resourceId && !sessions.loading && !sessions.error && !items.length && <EmptyBlock title="该资源暂无匹配会话" description="当前筛选下没有待装载或已装载会话；会话由人类以 Grant 创建（E-01），控制台不代节点生成会话。" />}
+    {resourceId && sessions.error && <ErrorBlock message={describeApiError(sessions.error, '会话读取失败')} onRetry={sessions.reload} />}
+    {resourceId && !sessions.loading && !sessions.error && sessions.data && !items.length && <EmptyBlock title="该资源暂无匹配会话" description="当前筛选下没有待装载或已装载会话；会话由人类以 Grant 创建（E-01），控制台不代节点生成、装载或终止会话。" />}
 
-    {resourceId && !!items.length && <div className="task-workspace">
+    {resourceId && !sessions.error && !!items.length && <div className="task-workspace">
       <div className="task-list">
-        {items.map((item) => <button
-          key={item.sessionId}
-          className={activeId === item.sessionId ? 'task-item is-active' : 'task-item'}
-          onClick={() => setSelectedId(item.sessionId)}
-        >
-          <div className="task-item-top"><code>{item.sessionId}</code><StatusTag value={item.status} /></div>
-          <strong>manifest {shortDigest(item.manifestRef, 30)}</strong>
-          <div><span>{formatDateTime(item.expiresAt)}</span><span>{item.tenantId}</span></div>
-        </button>)}
+        {items.map((item) => {
+          const projection = sessionDeliveryProjection(item.status)
+          const itemFailure = projection.stage === 'FAILED' ? sessionFailureReason(item) : null
+          return <button
+            key={item.sessionId}
+            className={activeId === item.sessionId ? 'task-item is-active' : 'task-item'}
+            onClick={() => setSelectedId(item.sessionId)}
+          >
+            <div className="task-item-top"><code>{item.sessionId}</code><StatusTag value={projection.badge} /></div>
+            <strong>manifest {shortDigest(item.manifestRef, 30)}</strong>
+            <div><span>{formatDateTime(item.expiresAt)}</span><span>{item.tenantId}</span></div>
+            <div><span>resourceId {orMissing(item.resourceId)}</span></div>
+            <div><span>assignmentId {orMissing(item.assignmentId)}</span></div>
+            {itemFailure && <div><span>失败原因：{formatFailureReason(itemFailure)}</span></div>}
+          </button>
+        })}
       </div>
       <section className="task-detail">
         {active ? <>
@@ -155,46 +331,93 @@ export function DeliverySessionsPage({ onNotify }: { onNotify: (message: string)
             <div>
               <span className="eyebrow">SESSION MANIFEST / {active.session.status}</span>
               <h2>{active.session.sessionId}</h2>
-              <div><StatusTag value={active.session.status} /><StatusTag value={active.session.manifestStatus} /><span>revocationEpoch {active.session.revocationEpoch}</span></div>
+              <div><StatusTag value={activeProjection.badge} /><StatusTag value={active.session.manifestStatus} /><span>revocationEpoch {active.session.revocationEpoch}</span></div>
             </div>
             <button className="button button--secondary button--small" onClick={detail.reload}><RefreshCw size={13} />刷新 Manifest</button>
           </div>
           <p className="hint">会话 {activeSummary?.sessionId ?? active.session.sessionId} · 服务端时间 {formatDateTime(active.serverTime)} · manifest 引用 {activeSummary?.manifestRef ?? '—'}</p>
 
-          <div className="section-heading"><div><span className="eyebrow">DIGEST</span><h3>Manifest digest 与状态</h3></div><StatusTag value={active.session.manifestStatus} /></div>
-          <FieldGrid>
-            <Field label="sessionManifestDigest" value={shortDigest(active.session.sessionManifestDigest, 40)} mono />
-            <Field label="manifestStatus" value={active.session.manifestStatus} />
-            <Field label="sessionStatus" value={active.session.status} />
-            <Field label="tenantId" value={active.session.tenantId} mono />
-            <Field label="expiresAt" value={formatDateTime(activeSummary?.expiresAt)} />
-            <Field label="revocationEpoch" value={String(active.session.revocationEpoch)} mono />
-          </FieldGrid>
+          <Section eyebrow="DELIVERY PROJECTION" title={`交付投影：${activeProjection.meaning}`} aside={<StatusTag value={activeProjection.badge} />}>
+            <FieldGrid>
+              <Field label="sessionStatus" value={active.session.status} mono />
+              <Field label="交付投影" value={activeProjection.meaning} />
+              <Field label="装载结论" value={loadingConclusion(activeProjection)} />
+            </FieldGrid>
+            <p className="hint">Assigned/待装载（MANIFEST_READY / LOADING / SESSION_CREATING 等）不等于 Loaded/Ready；只有 READY / DEGRADED_READY 表示已装载（DEGRADED_READY 明示降级）。</p>
+          </Section>
 
-          <div className="section-heading"><div><span className="eyebrow">LEASE</span><h3>装载租约</h3></div><StatusTag value={active.lease?.status ?? active.session.lease?.status ?? 'UNKNOWN'} /></div>
-          <FieldGrid>
-            <Field label="leaseId" value={active.lease?.leaseId ?? active.session.lease?.leaseId} mono />
-            <Field label="sequence" value={String(active.lease?.sequence ?? active.session.lease?.sequence ?? '—')} mono />
-            <Field label="nonce" value={active.lease?.nonce ? '已下发（控制台不回显）' : '—'} />
-            <Field label="issuedAt / expiresAt" value={`${formatDateTime(active.lease?.issuedAt ?? active.session.lease?.issuedAt)} / ${formatDateTime(active.lease?.expiresAt ?? active.session.lease?.expiresAt)}`} />
-            <Field label="renewAfter" value={formatDateTime(active.lease?.renewAfter ?? active.session.lease?.renewAfter)} />
-          </FieldGrid>
+          {activeProjection.stage === 'FAILED' && <Section eyebrow="LOAD FAILURE" title="装载失败原因" aside={<StatusTag value={activeProjection.badge} />}>
+            <FieldGrid>
+              <Field label="失败 code" value={failureReason.code ?? NOT_RECORDED} mono />
+              <Field label="失败 message" value={failureReason.message ?? NOT_RECORDED} />
+            </FieldGrid>
+            {failureReason.recorded
+              ? <p className="hint">失败原因来自真实 API 返回（code/message）；状态保持 LOAD_FAILED，不冒充 Ready。本页不提供装载、重试或终止写操作。</p>
+              : <p className="hint">未记录（原因未知）：API 当前会话/Manifest 未返回失败 code 或 message，控制台不编造失败原因，也不冒充 Ready。</p>}
+          </Section>}
 
-          <div className="section-heading"><div><span className="eyebrow">GRANT BINDING</span><h3>会话绑定 Grant</h3></div><StatusTag value={active.session.grant?.status ?? 'UNKNOWN'} /></div>
-          <FieldGrid>
-            <Field label="grantId" value={active.session.grant?.grantId ?? '—'} mono />
-            <Field label="grantEffectiveStatus" value={active.session.grant?.status ?? '—'} />
-            <Field label="grantExpiresAt" value={formatDateTime(active.session.grant?.expiresAt)} />
-            <Field label="resource" value={typeof active.session.resource === 'object' && active.session.resource ? JSON.stringify(active.session.resource).slice(0, 120) : '—'} mono />
-          </FieldGrid>
+          <Section eyebrow="DIGEST" title="Manifest digest 与状态" aside={<StatusTag value={active.session.manifestStatus} />}>
+            <FieldGrid>
+              <Field label="sessionManifestDigest" value={shortDigest(active.session.sessionManifestDigest, 40)} mono />
+              <Field label="manifestStatus" value={active.session.manifestStatus} />
+              <Field label="sessionStatus" value={active.session.status} />
+              <Field label="tenantId" value={active.session.tenantId} mono />
+              <Field label="expiresAt" value={formatDateTime(activeSummary?.expiresAt)} />
+              <Field label="revocationEpoch" value={String(active.session.revocationEpoch)} mono />
+            </FieldGrid>
+          </Section>
 
-          <div className="section-heading"><div><span className="eyebrow">SESSION MANIFEST</span><h3>签名 Manifest 正文</h3></div><code>只读证据</code></div>
-          <pre className="json-view">{JSON.stringify(active.manifest, null, 2)}</pre>
-          <p className="hint">E-03 Ready 证据只能由会话绑定资源提交；控制台不代理 Ready 回传，也不展示 lease nonce 等装载密钥。</p>
+          <Section eyebrow="LEASE" title="装载租约" aside={<StatusTag value={active.lease?.status ?? active.session.lease?.status ?? 'UNKNOWN'} />}>
+            <FieldGrid>
+              <Field label="leaseId" value={active.lease?.leaseId ?? active.session.lease?.leaseId} mono />
+              <Field label="sequence" value={String(active.lease?.sequence ?? active.session.lease?.sequence ?? '—')} mono />
+              <Field label="nonce" value={active.lease?.nonce ? '已下发（控制台不回显）' : '—'} />
+              <Field label="issuedAt / expiresAt" value={`${formatDateTime(active.lease?.issuedAt ?? active.session.lease?.issuedAt)} / ${formatDateTime(active.lease?.expiresAt ?? active.session.lease?.expiresAt)}`} />
+              <Field label="renewAfter" value={formatDateTime(active.lease?.renewAfter ?? active.session.lease?.renewAfter)} />
+            </FieldGrid>
+          </Section>
+
+          <Section eyebrow="GRANT BINDING" title="会话绑定 Grant" aside={<StatusTag value={grantStatus} />}>
+            <div className="platform-notice"><AlertTriangle size={15} /><span>Grant 只是使用权，不等于数据权限（数据/工具访问仍需 PDP/PEP）。</span></div>
+            <FieldGrid>
+              <Field label="grantId" value={orMissing(active.session.grant?.grantId ?? evidence.grantId)} mono />
+              <Field label="grantEffectiveStatus" value={grantStatus} />
+              <Field label="grantExpiresAt" value={recordedDateTime(active.session.grant?.expiresAt)} />
+              <Field label="resource" value={resourceText} mono />
+            </FieldGrid>
+          </Section>
+
+          <Section eyebrow="DELIVERY CHAIN / READ-ONLY" title="交付链证据与只读引用" aside={<code>只读</code>}>
+            <FieldGrid>
+              <Field label="assignmentId" value={orMissing(evidence.assignmentId)} mono />
+              <Field label="resourceId" value={orMissing(evidence.resourceId)} mono />
+              <Field label="grantId" value={orMissing(evidence.grantId)} mono />
+              <Field label="releaseId" value={orMissing(evidence.releaseId)} mono />
+              <Field label="releaseManifestId" value={orMissing(evidence.releaseManifestId)} mono />
+              <Field label="buildArtifactId" value={orMissing(evidence.buildArtifactId)} mono />
+            </FieldGrid>
+            <div className="build-actions">
+              {evidence.grantId && <ReadonlyNavButton label="Grant" target="grants" onNavigate={onNavigate} />}
+              {evidence.releaseId && <ReadonlyNavButton label="Release" target="releases" onNavigate={onNavigate} />}
+              {evidence.buildArtifactId && <ReadonlyNavButton label="BuildArtifact" target="builds" onNavigate={onNavigate} />}
+              {evidence.resourceId && <ReadonlyNavButton label="DSHResource" target="dsh-resources" onNavigate={onNavigate} />}
+              {evidence.assignmentId && <ReadonlyNavButton label="Assignment" target="assignments" onNavigate={onNavigate} />}
+            </div>
+            <p className="hint">
+              Assignment 与 Session 关联仅按 DTO/摘要真实字段显示；缺失即「未记录」，不推断。
+              {onNavigate ? '证据 ID 可跳转到对应只读页面；' : '当前未提供页面跳转，仅显示只读 ID/引用；'}
+              本页不提供创建、装载或终止会话的写操作。
+            </p>
+          </Section>
+
+          <Section eyebrow="SESSION MANIFEST" title="签名 Manifest 正文" aside={<code>只读证据</code>}>
+            <pre className="json-view">{JSON.stringify(active.manifest, null, 2)}</pre>
+            <p className="hint">E-03 Ready 证据只能由会话绑定资源提交；控制台不代理 Ready 回传，也不展示 lease nonce 等装载密钥。</p>
+          </Section>
         </> : <>
-          {detail.error && <ErrorBlock message={detail.error} onRetry={detail.reload} />}
+          {detail.error && <ErrorBlock message={describeApiError(detail.error, 'SessionManifest 读取失败')} onRetry={detail.reload} />}
           {detail.loading && <LoadingBlock label="正在读取 SessionManifest…" />}
-          {!detail.loading && !detail.error && <p className="hint">选择左侧会话查看 manifest digest、租约与 Grant 绑定。</p>}
+          {!detail.loading && !detail.error && <p className="hint">选择左侧会话查看交付投影、manifest digest、租约、Grant 绑定与交付链证据（只读）。</p>}
         </>}
       </section>
     </div>}
