@@ -1,0 +1,103 @@
+
+ RUN  v5.1.0 F:/orca-workspaces/deepseek harness/deepseek harness/ribboneel/console
+
+ ✓ src/components/platform/sessionObservabilityApi.test.ts (6 tests) 42ms
+ ✓ src/components/platform/__tests__/market-utils.test.ts (16 tests) 50ms
+ ✓ src/components/platform/asset-workbench/assetWorkbenchApi.test.ts (33 tests) 79ms
+ ✓ src/components/studios/connector/__tests__/defaults.test.ts (7 tests) 26ms
+ ✓ src/lib/runtimeRefusal.test.ts (8 tests) 76ms
+ ✓ src/components/platform/__tests__/sec-approval-logic.test.ts (43 tests) 230ms
+ ✓ src/components/studios/shared/__tests__/ValidationPanel.test.tsx (6 tests) 796ms
+   ✓ ValidationPanel (6)
+     ✓ applies correct aria-label for accessibility 342ms
+ ✓ src/components/runtime/KnowledgeRefusalNotice.test.tsx (3 tests) 918ms
+   ✓ KnowledgeRefusalNotice (3)
+     ✓ renders an independent evidence-insufficient state with dataComplete/limitations/refusal 660ms
+ ✓ src/components/platform/asset-workbench/__tests__/AssetWorkbenchCommon.test.tsx (8 tests) 1062ms
+   ✓ AssetBoundaryNotice (2)
+     ✓ renders the delivery boundary without collapsing published/assigned/loaded 524ms
+ ✓ src/components/studios/shared/__tests__/StudioActions.test.tsx (10 tests) 1203ms
+   ✓ StudioActions (10)
+     ✓ renders all action buttons 643ms
+ ✓ src/components/platform/asset-workbench/__tests__/AssetRegistryPage.test.tsx (3 tests) 1399ms
+   ✓ AssetRegistryPage (3)
+     ✓ renders real catalog rows with asset lifecycle only (no listing status column) 1068ms
+ ✓ src/components/platform/asset-workbench/__tests__/M1ViewsSmoke.test.tsx (6 tests) 1292ms
+   ✓ M1 asset workbench views render without demo data (6)
+     ✓ renders asset-overview with empty/404 states instead of fabricated rows 741ms
+ ✓ src/components/studios/shared/__tests__/AssetBrowser.test.tsx (15 tests) 2326ms
+   ✓ AssetBrowser (15)
+     ✓ renders asset list 468ms
+     ✓ shows create form when register button is clicked 529ms
+ ✓ src/components/platform/__tests__/market-lifecycle.test.tsx (6 tests) 2606ms
+   ✓ MarketApplyPage (3)
+     ✓ 渲染真实申请列表与「申请不是凭据」的语义提示 1607ms
+   ✓ MySubscriptionsPage (2)
+     ✓ 展示订阅状态、Grant 权威与「订阅不携带能力」 360ms
+ ✓ src/components/studios/connector/__tests__/ConnectorStudio.test.tsx (6 tests) 3017ms
+   ✓ ConnectorStudio connection config bootstrap (6)
+     ✓ auto-creates the connector entity when GET returns CONNECTOR_NOT_FOUND 1492ms
+     ✓ renders an existing connector without creating a second entity 332ms
+     ✓ saves edited connection config through PUT and reports success 503ms
+     ✓ tests the connection and renders the latency result 404ms
+ ✓ src/components/platform/__tests__/fixture-listing-page.test.tsx (11 tests) 4455ms
+   ✓ FixtureListingPage：固定夹具事实与四步链 (6)
+     ✓ 只展示夹具常量（无编辑入口），创建可用、提交/审批/发布等待前置 1324ms
+     ✓ 创建 → 提交：POST 夹具常量，提交带 expectedRevisionDigest，随后出现 approvalId 与四眼进度 1255ms
+     ✓ 审批 APPROVED 且 IN_REVIEW 时可发布，发布后状态为 PUBLISHED 773ms
+     ✓ 审批未通过时发布按钮禁用并给出原因（前端只收窄） 532ms
+     ✓ 提交返回 409 SOURCE_NOT_FROZEN 等业务码时原样展示并保留 listing 状态 337ms
+ ✓ src/api.test.ts (5 tests) 37ms
+ ✓ src/components/platform/__tests__/derive-runtime-tool-name.test.ts (3 tests) 14ms
+ ✓ src/components/studios/shared/__tests__/Metrics.test.tsx (7 tests) 294ms
+ ✓ src/components/studios/shared/__tests__/PageHeading.test.tsx (7 tests) 291ms
+ ✓ src/components/studios/shared/__tests__/StatusTag.test.tsx (6 tests) 220ms
+ ✓ src/components/platform/__tests__/session-observability-page.test.tsx (20 tests) 6121ms
+   ✓ SessionObservabilityPage list (5)
+     ✓ does not count session.status=READY as Loaded/Ready and does not paint it green 1786ms
+     ✓ shows an empty state when the tenant has no sessions 339ms
+     ✓ renders 403 and 5xx as distinct read errors 379ms
+   ✓ SessionObservabilityPage detail (10)
+     ✓ shows green Ready only when loadReport loaded entries exist 342ms
+     ✓ does not show green Ready when only assignment and manifest exist 310ms
+     ✓ shows 降级, LOAD_FAILED, UNKNOWN, and DRIFT copy from the load report 1073ms
+ ✓ src/components/studios/shared/__tests__/StudioBoundary.test.tsx (5 tests) 248ms
+ ✓ src/components/platform/__tests__/delivery-sessions.test.tsx (21 tests) 5620ms
+   ✓ DeliverySessionsPage 交付投影渲染 (1)
+     ✓ 区分待装载 / Ready / 降级 / LOAD_FAILED，不把 MANIFEST_READY 显示为已装载或 Ready 2200ms
+   ✓ DeliverySessionsPage 失败原因 (1)
+     ✓ LOAD_FAILED 真实 DTO 未返回失败字段时列表与详情均显示未记录（原因未知），不编造 393ms
+   ✓ DeliverySessionsPage Grant 边界、证据引用与只读 (3)
+     ✓ 固定显示 Grant 提示、真实证据 ID 与只读跳转；DTO 缺失字段不渲染跳转按钮；不提供写按钮 406ms
+     ✓ Grant 与证据缺失时显示未记录，不推断；全部证据为空时不渲染跳转按钮 377ms
+     ✓ 未提供 onNavigate 时仅显示只读引用，不渲染跳转按钮 325ms
+   ✓ DeliverySessionsPage Attestation 字段消费 (2)
+     ✓ 展示资源目录与 session.resource 已有的 attestation 字段（状态/有效期/摘要） 312ms
+     ✓ attestation 字段缺失或 session.resource 为 null 时显示未记录，不从资源目录推断 306ms
+ ✓ src/components/platform/__tests__/sec-approval-page.test.tsx (29 tests) 9031ms
+   ✓ SecApprovalPage：PENDING 列表 / 类型过滤 / 详情进度 (3)
+     ✓ 渲染 PENDING 列表行（含进度与申请人），并按类型筛选重新请求 1785ms
+     ✓ 详情展示 approvalsReceived / required / distinctApproverCount / pendingCode 与决策记录 512ms
+   ✓ SecApprovalPage：审批资格（前端只收窄） (3)
+     ✓ 申请人自批：投票入口禁用并给出 APPROVAL_SOD_VIOLATION，点击不产生任何请求 389ms
+   ✓ SecApprovalPage：APPROVE 二次确认 → decision-nonce → decide (3)
+     ✓ 点击「投 APPROVE」只打开确认面板；确认后才按 nonce → decide 顺序请求 478ms
+     ✓ 取消确认面板不发任何写请求 345ms
+     ✓ REJECT 必须先填 ≥4 字符理由，且 decide 带上 reason 507ms
+   ✓ SecApprovalPage：错误码展示（403 SoD / 409 同人第二票 / payloadHash / nonce） (5)
+     ✓ 403 APPROVAL_SOD_VIOLATION：展示错误码与 SoD 指引（申请人自批） 400ms
+     ✓ 409 APPROVAL_SECOND_APPROVER_REQUIRED：展示换人指引且 nonce 未被消费 480ms
+     ✓ 409 payloadHash 不匹配：请求体使用后端 payloadHashExpected，展示刷新指引 350ms
+   ✓ SecApprovalPage：审批列表 >100 条分页（cursor 加载更多） (3)
+     ✓ 首屏 limit=100 展示「加载更多」；点击后用 cursor 追加下一页、去重并保持过滤 475ms
+     ✓ 切换筛选后重置分页：首屏请求不带旧 cursor，列表回到第 1 页 457ms
+
+ Test Files  25 passed (25)
+      Tests  290 passed (290)
+   Start at  15:29:28
+   Duration  20.21s (environment 58%, tests 17%, setup 11%, transform 9%, import 5%, worker 1%)
+
+Environment  jsdom was created 25 times · 143.47s total, 58% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
