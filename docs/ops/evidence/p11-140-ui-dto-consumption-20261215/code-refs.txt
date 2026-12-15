@@ -1,0 +1,323 @@
+# P11-140 source references (generated from working tree at branch damutour0-spec/p11-140-ui-dto-consumption)
+# base commit at generation: adef7af412c3549262ed1b98fd1a7729438e2510
+# branch later rebased onto mainline 11b6d76; adef7af..11b6d76 only adds docs/ops files (no code changes)
+generated_at=2026-12-15T14:25:32.2162530+08:00
+code_base=adef7af412c3549262ed1b98fd1a7729438e2510
+rebased_mainline=11b6d76
+
+## console/src/components/platform/DeliverySessionPages.tsx
+console/src/components/platform/DeliverySessionPages.tsx:3:// 真实 API：/api/v1/market/dsh/resources、/api/v1/market/sessions（governance/src/delivery/session-api.ts）
+console/src/components/platform/DeliverySessionPages.tsx:15:  sessionDeliveryEvidence,
+console/src/components/platform/DeliverySessionPages.tsx:17:  sessionFailureReason,
+console/src/components/platform/DeliverySessionPages.tsx:28:const NOT_RECORDED = '未记录'
+console/src/components/platform/DeliverySessionPages.tsx:64:  assignmentId?: string | null
+console/src/components/platform/DeliverySessionPages.tsx:67:  buildArtifactId?: string | null
+console/src/components/platform/DeliverySessionPages.tsx:98:    assignmentId?: string | null
+console/src/components/platform/DeliverySessionPages.tsx:101:    buildArtifactId?: string | null
+console/src/components/platform/DeliverySessionPages.tsx:107:const sessionPath = (sessionId: string) => `/api/v1/market/sessions/${encodeURIComponent(sessionId)}`
+console/src/components/platform/DeliverySessionPages.tsx:119:function useReadonlyQuery<T>(path: string | null): ReadonlyQueryState<T> {
+console/src/components/platform/DeliverySessionPages.tsx:163:  return value && value.trim() ? value : NOT_RECORDED
+console/src/components/platform/DeliverySessionPages.tsx:167:  if (!value) return NOT_RECORDED
+console/src/components/platform/DeliverySessionPages.tsx:169:  return formatted === '—' ? NOT_RECORDED : formatted
+console/src/components/platform/DeliverySessionPages.tsx:190:function ReadonlyNavButton({ label, target, onNavigate }: { label: string; target: PlatformView; onNavigate?: (view: PlatformView) => void }) {
+console/src/components/platform/DeliverySessionPages.tsx:208:  const resources = useReadonlyQuery<{ items: ResourceOption[] }>('/api/v1/market/dsh/resources?limit=100')
+console/src/components/platform/DeliverySessionPages.tsx:216:    return `/api/v1/market/sessions?${params.toString()}`
+console/src/components/platform/DeliverySessionPages.tsx:219:  const sessions = useReadonlyQuery<{ items: SessionSummary[]; nextCursor: string | null }>(listPath)
+console/src/components/platform/DeliverySessionPages.tsx:222:  const detail = useReadonlyQuery<SessionManifestResponse>(activeId ? `${sessionPath(activeId)}/manifest` : null)
+console/src/components/platform/DeliverySessionPages.tsx:247:  const failureReason = sessionFailureReason(active?.session, activeSummary, active?.manifest, active)
+console/src/components/platform/DeliverySessionPages.tsx:248:  const evidence = sessionDeliveryEvidence({
+console/src/components/platform/DeliverySessionPages.tsx:254:  const grantStatus = orMissing(
+console/src/components/platform/DeliverySessionPages.tsx:260:  const resourceText = typeof active?.session.resource === 'object' && active?.session.resource
+console/src/components/platform/DeliverySessionPages.tsx:262:    : NOT_RECORDED
+console/src/components/platform/DeliverySessionPages.tsx:305:    {!resources.loading && !resources.error && options.length > 0 && !resourceId && <EmptyBlock title="先选择 DSHResource" description="会话列表按资源寻址（GET /api/v1/market/sessions?resourceId=…），控制台不提供跨资源或全局会话枚举。资源列表来自真实注册记录。" />}
+console/src/components/platform/DeliverySessionPages.tsx:315:          const itemFailure = projection.stage === 'FAILED' ? sessionFailureReason(item) : null
+console/src/components/platform/DeliverySessionPages.tsx:325:            <div><span>assignmentId {orMissing(item.assignmentId)}</span></div>
+console/src/components/platform/DeliverySessionPages.tsx:353:              <Field label="失败 code" value={failureReason.code ?? NOT_RECORDED} mono />
+console/src/components/platform/DeliverySessionPages.tsx:354:              <Field label="失败 message" value={failureReason.message ?? NOT_RECORDED} />
+console/src/components/platform/DeliverySessionPages.tsx:356:            {failureReason.recorded
+console/src/components/platform/DeliverySessionPages.tsx:382:          <Section eyebrow="GRANT BINDING" title="会话绑定 Grant" aside={<StatusTag value={grantStatus} />}>
+console/src/components/platform/DeliverySessionPages.tsx:386:              <Field label="grantEffectiveStatus" value={grantStatus} />
+console/src/components/platform/DeliverySessionPages.tsx:388:              <Field label="resource" value={resourceText} mono />
+console/src/components/platform/DeliverySessionPages.tsx:394:              <Field label="assignmentId" value={orMissing(evidence.assignmentId)} mono />
+console/src/components/platform/DeliverySessionPages.tsx:399:              <Field label="buildArtifactId" value={orMissing(evidence.buildArtifactId)} mono />
+console/src/components/platform/DeliverySessionPages.tsx:402:              {evidence.grantId && <ReadonlyNavButton label="Grant" target="grants" onNavigate={onNavigate} />}
+console/src/components/platform/DeliverySessionPages.tsx:403:              {evidence.releaseId && <ReadonlyNavButton label="Release" target="releases" onNavigate={onNavigate} />}
+console/src/components/platform/DeliverySessionPages.tsx:404:              {evidence.buildArtifactId && <ReadonlyNavButton label="BuildArtifact" target="builds" onNavigate={onNavigate} />}
+console/src/components/platform/DeliverySessionPages.tsx:405:              {evidence.resourceId && <ReadonlyNavButton label="DSHResource" target="dsh-resources" onNavigate={onNavigate} />}
+console/src/components/platform/DeliverySessionPages.tsx:406:              {evidence.assignmentId && <ReadonlyNavButton label="Assignment" target="assignments" onNavigate={onNavigate} />}
+
+## console/src/components/platform/SessionObservabilityPage.tsx
+console/src/components/platform/SessionObservabilityPage.tsx:4://   GET /api/v1/tenants/:tenantId/sessions
+console/src/components/platform/SessionObservabilityPage.tsx:5://   GET /api/v1/tenants/:tenantId/sessions/:sessionId
+console/src/components/platform/SessionObservabilityPage.tsx:11://   2. 不伪造：缺失字段显示「未记录」+ 后端 reason；无数据不补默认值。
+console/src/components/platform/SessionObservabilityPage.tsx:29:  sessionDetailPath,
+console/src/components/platform/SessionObservabilityPage.tsx:48:import { deliveryProjection, failureReasonText, missingReasonLabel, resourceAvailabilityGaps, statusTone } from '@/types/sessionObservability'
+console/src/components/platform/SessionObservabilityPage.tsx:52:const NOT_RECORDED = '未记录'
+console/src/components/platform/SessionObservabilityPage.tsx:219:            <td>{asset.evaluationStatus ? <ObsBadge value={asset.evaluationStatus} /> : <span className="hint">未记录</span>}</td>
+console/src/components/platform/SessionObservabilityPage.tsx:257:            <td className="obs-cell-wrap obs-failure-reason" data-field="failure-reason">{failureReasonText(item)}</td>
+console/src/components/platform/SessionObservabilityPage.tsx:268:  const pathNotes = skillLoad.loaded.filter((item) => Boolean(item.localPathNote))
+console/src/components/platform/SessionObservabilityPage.tsx:269:  const hasReport = skillLoad.loaded.length + skillLoad.degraded.length + skillLoad.failures.length > 0
+console/src/components/platform/SessionObservabilityPage.tsx:272:      <span>skillLoad.status <code>{orMissing(skillLoad.status)}</code></span>
+console/src/components/platform/SessionObservabilityPage.tsx:273:      <span>errorCode <code>{orMissing(skillLoad.errorCode)}</code></span>
+console/src/components/platform/SessionObservabilityPage.tsx:274:      <span>receivedAt <code>{formatDateTime(skillLoad.receivedAt)}</code></span>
+console/src/components/platform/SessionObservabilityPage.tsx:275:      <span>missingReason <code>{skillLoad.missingReason ?? '—'}</code></span>
+console/src/components/platform/SessionObservabilityPage.tsx:277:    {skillLoad.missingReason && <MissingNote reason={skillLoad.missingReason} />}
+console/src/components/platform/SessionObservabilityPage.tsx:279:    {skillLoad.loaded.length > 0 && <div className="data-table-wrap obs-table-wrap">
+console/src/components/platform/SessionObservabilityPage.tsx:283:          {skillLoad.loaded.map((item, index) => <tr key={`${item.ref ?? 'unknown'}-${index}`}>
+console/src/components/platform/SessionObservabilityPage.tsx:287:            <td title="OBS-3 DTO 未返回 delivery 字段；按缺失显示，不推断">{deliveryOf(item)}</td>
+console/src/components/platform/SessionObservabilityPage.tsx:304:    <LoadFailureTable title="degraded" items={skillLoad.degraded} />
+console/src/components/platform/SessionObservabilityPage.tsx:305:    <LoadFailureTable title="failures" items={skillLoad.failures} />
+console/src/components/platform/SessionObservabilityPage.tsx:310:function deliveryOf(item: SessionLoadItem): string {
+console/src/components/platform/SessionObservabilityPage.tsx:312:  return item.delivery && item.delivery.trim() ? item.delivery : '未记录'
+console/src/components/platform/SessionObservabilityPage.tsx:370:            <td>{call.success === null ? <span className="hint">未记录</span> : call.success ? <ObsBadge value="SUCCESS" /> : <ObsBadge value="FAILED" />}</td>
+console/src/components/platform/SessionObservabilityPage.tsx:394:      <Field label="attestationDigest" value={shortDigest(node.attestationDigest, 30)} mono />
+console/src/components/platform/SessionObservabilityPage.tsx:407:      <Field label="assignmentId" value={orMissing(node.assignment.assignmentId)} mono />
+console/src/components/platform/SessionObservabilityPage.tsx:434:    { label: 'Artifact', value: traceability.artifactId, full: traceability.artifactDigest },
+console/src/components/platform/SessionObservabilityPage.tsx:524:  const showTroubleshoot = projection.kind !== 'loaded' || resourceGaps.length > 0 || skillLoad.degraded.length > 0 || skillLoad.failures.length > 0
+console/src/components/platform/SessionObservabilityPage.tsx:571:        <Field label="artifactId" value={orMissing(release.artifactId)} mono />
+console/src/components/platform/SessionObservabilityPage.tsx:759:    () => (tenantReady && tenantId.trim() && selectedId ? sessionDetailPath(tenantId.trim(), selectedId) : null),
+console/src/components/platform/SessionObservabilityPage.tsx:785:      description="人类只读查看租户治理会话。Assigned（待装载）不等于 Loaded：绿色 Ready 只在详情的 loadReport（evidence.loaded，兼容历史 evidence.loadReport）支撑时出现。列表没有装载报告，不把 session.status=READY 计为已装载。缺失字段显示「未记录」+ reason。"
+console/src/components/platform/SessionObservabilityPage.tsx:791:      { label: '本页会话', value: String(items.length), note: cursor ? '已使用游标翻页' : `GET /api/v1/tenants/${tenantId || '…'}/sessions` },
+console/src/components/platform/SessionObservabilityPage.tsx:792:      { label: 'Loaded/Ready', value: '未记录', note: '列表 DTO 不含 loadReport；不把 session.status=READY 计为已装载' },
+console/src/components/platform/SessionObservabilityPage.tsx:856:              <td>{item.role ? <span className="obs-cell-stack"><span>{item.role.roleName ?? item.role.roleId}</span><code>{item.role.roleId}{item.role.versionLabel ? ` · v${item.role.versionLabel}` : ''}</code></span> : <span className="obs-missing-inline">未记录 <code>ROLE_BASELINE_NOT_RECORDED</code></span>}</td>
+console/src/components/platform/SessionObservabilityPage.tsx:857:              <td>{item.release ? <span className="obs-cell-stack"><span>{item.release.releaseId}</span><code>{item.release.status ?? '状态未记录'}</code></span> : <span className="obs-missing-inline">未记录 <code>RELEASE_NOT_RECORDED</code></span>}</td>
+console/src/components/platform/SessionObservabilityPage.tsx:858:              <td>{item.node ? <span className="obs-cell-stack"><span>{item.node.nodeId ?? item.node.resourceId}</span><code>{item.node.runtimeInstanceId ?? item.node.resourceId}</code></span> : <span className="obs-missing-inline">未记录 <code>NODE_BINDING_NOT_RECORDED</code></span>}</td>
+
+## console/src/components/platform/market-utils.ts
+console/src/components/platform/market-utils.ts:222:const FAILURE_CODE_KEYS = [
+console/src/components/platform/market-utils.ts:229:const FAILURE_CONTAINER_KEYS = [
+console/src/components/platform/market-utils.ts:238:export function sessionFailureReason(...sources: unknown[]): DeliveryFailureReason {
+console/src/components/platform/market-utils.ts:244:    code = code ?? pickText(record, FAILURE_CODE_KEYS)
+console/src/components/platform/market-utils.ts:246:    for (const key of FAILURE_CONTAINER_KEYS) {
+console/src/components/platform/market-utils.ts:266:export function formatFailureReason(reason: DeliveryFailureReason): string {
+console/src/components/platform/market-utils.ts:278:export function redactManifestNonce(value: unknown): unknown {
+console/src/components/platform/market-utils.ts:279:  if (Array.isArray(value)) return value.map((item) => redactManifestNonce(item))
+console/src/components/platform/market-utils.ts:286:      result[key] = redactManifestNonce(item)
+console/src/components/platform/market-utils.ts:296:  buildArtifactId: string | null
+console/src/components/platform/market-utils.ts:298:  assignmentId: string | null
+console/src/components/platform/market-utils.ts:305:export function sessionDeliveryEvidence(sources: {
+console/src/components/platform/market-utils.ts:332:    buildArtifactId: pickText(manifest, ['buildArtifactId', 'build_artifact_id'])
+console/src/components/platform/market-utils.ts:333:      ?? pickText(buildArtifact, ['buildArtifactId', 'build_artifact_id', 'artifactId', 'artifact_id', 'id'])
+console/src/components/platform/market-utils.ts:334:      ?? pickText(releaseManifest, ['buildArtifactId', 'build_artifact_id'])
+console/src/components/platform/market-utils.ts:335:      ?? pickText(summary, ['buildArtifactId', 'build_artifact_id'])
+console/src/components/platform/market-utils.ts:336:      ?? pickText(session, ['buildArtifactId', 'build_artifact_id']),
+console/src/components/platform/market-utils.ts:341:    assignmentId: pickText(summary, ['assignmentId', 'assignment_id'])
+console/src/components/platform/market-utils.ts:342:      ?? pickText(session, ['assignmentId', 'assignment_id'])
+console/src/components/platform/market-utils.ts:343:      ?? pickText(manifest, ['assignmentId', 'assignment_id'])
+console/src/components/platform/market-utils.ts:344:      ?? pickText(manifestAuth, ['assignmentId', 'assignment_id']),
+
+## console/src/types/sessionObservability.ts
+console/src/types/sessionObservability.ts:26:export type SessionListLease = {
+console/src/types/sessionObservability.ts:32:export type SessionListItem = {
+console/src/types/sessionObservability.ts:42:  lease: SessionListLease | null;
+console/src/types/sessionObservability.ts:47:  items: SessionListItem[];
+console/src/types/sessionObservability.ts:142:export type SessionAssignment = {
+console/src/types/sessionObservability.ts:159:  assignment: SessionAssignment | null;
+console/src/types/sessionObservability.ts:167:export type SessionLoadItem = {
+console/src/types/sessionObservability.ts:191:  loaded: SessionLoadItem[];
+console/src/types/sessionObservability.ts:270:export type SessionDetail = {
+console/src/types/sessionObservability.ts:321:  // P11：market_session.status=READY 不是 loadReport。绿色 Loaded 只由 deliveryProjection 在有装载报告时给出。
+console/src/types/sessionObservability.ts:409:export function failureReasonText(item: Pick<SessionLoadFailure, 'code' | 'message'>): string {
+console/src/types/sessionObservability.ts:426:export function deliveryProjection(input: {
+console/src/types/sessionObservability.ts:502:export function resourceAvailabilityGaps(node: SessionNode | null | undefined, missing: MissingEntry[] = []): ResourceGap[] {
+console/src/types/sessionObservability.ts:521:    gaps.push({ code: 'ATTESTATION_NOT_RECORDED', message: 'attestation 未记录：attestationDigest 缺失，不能证明节点证明仍有效。' });
+
+## console/src/components/platform/sessionObservabilityApi.ts
+console/src/components/platform/sessionObservabilityApi.ts:91:export function sessionListPath(tenantId: string, filters: SessionListFilters = {}): string {
+console/src/components/platform/sessionObservabilityApi.ts:102:export function sessionDetailPath(tenantId: string, sessionId: string): string {
+console/src/components/platform/sessionObservabilityApi.ts:107:  return requestSessionApi<SessionListResponse>(sessionListPath(tenantId, filters));
+console/src/components/platform/sessionObservabilityApi.ts:111:  return requestSessionApi<SessionDetail>(sessionDetailPath(tenantId, sessionId));
+console/src/components/platform/sessionObservabilityApi.ts:115:export const SESSION_STATUS_OPTIONS = [
+
+
+## governance/src/delivery/session-api.ts
+governance/src/delivery/session-api.ts:23:  getDshResourceSnapshot,
+governance/src/delivery/session-api.ts:59:export const SESSION_PATHS = {
+governance/src/delivery/session-api.ts:71:export const NODE_SESSION_PATHS = {
+governance/src/delivery/session-api.ts:120:function hasAction(req: FastifyRequest, action: string): boolean {
+governance/src/delivery/session-api.ts:129:  if (!hasAction(req, action)) fail(403, 'AUTHZ_DENIED', `missing action ${action}`);
+governance/src/delivery/session-api.ts:359:function manifestSummary(session: SessionView) {
+governance/src/delivery/session-api.ts:364:    manifestRef: SESSION_PATHS.manifest(session.sessionId),
+governance/src/delivery/session-api.ts:489:  app.post(SESSION_PATHS.base, async (req, reply) => {
+governance/src/delivery/session-api.ts:594:      reply.header('Location', SESSION_PATHS.detail(result.session.sessionId));
+governance/src/delivery/session-api.ts:600:        manifestRef: SESSION_PATHS.manifest(result.session.sessionId),
+governance/src/delivery/session-api.ts:639:  app.get(SESSION_PATHS.base, async (req, reply) => {
+governance/src/delivery/session-api.ts:645:      if (!claimed) fail(400, 'SES_RESOURCE_REQUIRED', 'resourceId is required to list pending sessions');
+governance/src/delivery/session-api.ts:657:        fail(403, 'NODE_IDENTITY_REQUIRED', 'listing sessions requires a resource identity');
+governance/src/delivery/session-api.ts:679:        items: sessions.map((session) => ({ ...manifestSummary(session), resourceId: session.resourceId })),
+governance/src/delivery/session-api.ts:692:  app.get(NODE_SESSION_PATHS.list, async (req, reply) => {
+governance/src/delivery/session-api.ts:699:          fail(403, 'NODE_IDENTITY_REQUIRED', 'node session discovery requires a verified node identity; service identities are rejected');
+governance/src/delivery/session-api.ts:702:          fail(403, 'NODE_IDENTITY_REQUIRED', 'node session discovery requires a verified node identity (mTLS)');
+governance/src/delivery/session-api.ts:713:      if (!claimed) fail(400, 'SES_RESOURCE_REQUIRED', 'resourceId is required to list node sessions');
+governance/src/delivery/session-api.ts:745:        items: sessions.map((session) => ({ ...manifestSummary(session), resourceId: session.resourceId })),
+governance/src/delivery/session-api.ts:754:  app.get(`${SESSION_PATHS.base}/:sessionId/manifest`, async (req, reply) => {
+governance/src/delivery/session-api.ts:765:      const humanRead = Boolean(auth.userId) && !auth.nodeId && !auth.serviceId && hasAction(req, SESSION_ACTIONS.read);
+governance/src/delivery/session-api.ts:766:      if (!humanRead) {
+governance/src/delivery/session-api.ts:769:          fail(403, 'NODE_IDENTITY_REQUIRED', 'E-02 requires the session-bound resource identity');
+governance/src/delivery/session-api.ts:784:      if (!humanRead) {
+governance/src/delivery/session-api.ts:789:      const resource = await getDshResourceSnapshot(pool, {
+governance/src/delivery/session-api.ts:810:        session: {
+governance/src/delivery/session-api.ts:826:            leaseGeneration: Number(leaseRow.lease_generation ?? 1),
+governance/src/delivery/session-api.ts:828:            renewalGraceUntil: leaseRow.renewal_grace_until ?? null,
+governance/src/delivery/session-api.ts:830:          grant,
+governance/src/delivery/session-api.ts:831:          resource: resource ?? null,
+governance/src/delivery/session-api.ts:841:          leaseGeneration: Number(leaseRow.lease_generation ?? 1),
+governance/src/delivery/session-api.ts:843:          renewalGraceUntil: leaseRow.renewal_grace_until ?? null,
+governance/src/delivery/session-api.ts:853:  app.post(`${SESSION_PATHS.base}/:sessionId/ready`, async (req, reply) => {
+governance/src/delivery/session-api.ts:862:        fail(403, 'NODE_IDENTITY_REQUIRED', 'E-03 requires the session-bound resource identity; human principals cannot submit Ready evidence');
+
+## governance/src/delivery/session-store.ts
+governance/src/delivery/session-store.ts:40:  'SESSION_CREATING', 'MANIFEST_READY', 'LOADING', 'READY', 'DEGRADED_READY', 'LOAD_FAILED',
+governance/src/delivery/session-store.ts:45:export const PENDING_SESSION_STATUSES = Object.freeze(['MANIFEST_READY', 'LOADING', 'LOAD_FAILED'] as const);
+governance/src/delivery/session-store.ts:141:export function mapSessionRow(row: Record<string, any>): SessionView {
+governance/src/delivery/session-store.ts:157:    attestationDigest: row.attestation_digest,
+governance/src/delivery/session-store.ts:163:    evidenceSummary: asObject(row.evidence_summary),
+governance/src/delivery/session-store.ts:172:  return rows[0] ? mapSessionRow(rows[0]) : null;
+governance/src/delivery/session-store.ts:187:  return { session: mapSessionRow(row), replay: true };
+governance/src/delivery/session-store.ts:367:          resource_tenant_id,attestation_digest,purpose,idempotency_key,create_request_digest,
+governance/src/delivery/session-store.ts:416:  return { session: mapSessionRow(created), replay: false };
+governance/src/delivery/session-store.ts:433:    session: mapSessionRow(sessionRow),
+governance/src/delivery/session-store.ts:463:  return rows.map(mapSessionRow);
+governance/src/delivery/session-store.ts:504:    errorCode: row.error_code ?? null,
+governance/src/delivery/session-store.ts:613:    // 失败只把"装载中"的会话置 LOAD_FAILED；已 READY/终态的会话不得因重放被降级或覆盖证据摘要。
+governance/src/delivery/session-store.ts:614:    const openSession = ['MANIFEST_READY', 'LOADING', 'LOAD_FAILED'].includes(String(sessionRow.status));
+governance/src/delivery/session-store.ts:616:      ? (validation.status === 'DEGRADED_READY' ? 'DEGRADED_READY' : 'READY')
+governance/src/delivery/session-store.ts:617:      : (openSession ? 'LOAD_FAILED' : String(sessionRow.status));
+governance/src/delivery/session-store.ts:628:      `INSERT INTO market_ready_evidence
+governance/src/delivery/session-store.ts:630:          idempotency_key,request_digest,evidence_digest,status,declared_result,computed_result,error_code,
+governance/src/delivery/session-store.ts:635:        leaseRow.lease_id, nonce, input.idempotencyKey, evidenceDigest, evidenceDigest, validation.status,
+governance/src/delivery/session-store.ts:643:        'UPDATE market_session SET status=$2, evidence_summary=$3, updated_at=now() WHERE session_id=$1',
+governance/src/delivery/session-store.ts:649:            status: validation.status,
+governance/src/delivery/session-store.ts:684:      status: validation.ok ? validation.status : null,
+
+## governance/src/delivery/session-observability.ts
+governance/src/delivery/session-observability.ts:215:    fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated human principal is required');
+governance/src/delivery/session-observability.ts:248:  if (!auth.userId) fail(401, 'AUTHENTICATION_REQUIRED', 'an authenticated human principal is required');
+governance/src/delivery/session-observability.ts:368:function releaseOf(row: Row) {
+governance/src/delivery/session-observability.ts:377:function nodeOf(row: Row) {
+governance/src/delivery/session-observability.ts:387:function leaseOf(row: Row) {
+governance/src/delivery/session-observability.ts:570:    code: str(record.code) ?? str(record.errorCode),
+governance/src/delivery/session-observability.ts:578:function buildSkillLoad(readyRow: Row | null, missing: Missing[]) {
+governance/src/delivery/session-observability.ts:583:      errorCode: null,
+governance/src/delivery/session-observability.ts:585:      loaded: [],
+governance/src/delivery/session-observability.ts:586:      degraded: [],
+governance/src/delivery/session-observability.ts:587:      failures: [],
+governance/src/delivery/session-observability.ts:616:  const errorCode = str(readyRow.error_code) ?? str(evidence.error) ?? str(report.errorCode);
+governance/src/delivery/session-observability.ts:621:    errorCode,
+governance/src/delivery/session-observability.ts:624:    degraded: degradedRaw.map(redactLoadItem).filter(Boolean),
+governance/src/delivery/session-observability.ts:625:    failures: failuresRaw.map(redactLoadItem).filter(Boolean),
+governance/src/delivery/session-observability.ts:668:async function loadRelease(pool: Pool, releaseId: string | null) {
+governance/src/delivery/session-observability.ts:682:async function loadNode(pool: Pool, resourceId: string, tenantId: string) {
+governance/src/delivery/session-observability.ts:685:            f.attestation_digest, f.last_heartbeat_at,
+governance/src/delivery/session-observability.ts:696:async function loadAssignment(pool: Pool, runtimeInstanceId: string, roleId: string | null) {
+governance/src/delivery/session-observability.ts:773:        `SELECT dependency_id, source_version_id, target_version_id, relation_type, required
+governance/src/delivery/session-observability.ts:784:        required: row.required === true,
+governance/src/delivery/session-observability.ts:899:    attestationDigest: str(node.attestation_digest),
+governance/src/delivery/session-observability.ts:912:          assignmentId: str(assignment.id),
+governance/src/delivery/session-observability.ts:951:function buildRuntimeSession(taskRows: Row[], missing: Missing[]) {
+governance/src/delivery/session-observability.ts:1020:async function detailResponse(pool: Pool, tenantId: string, sessionId: string) {
+governance/src/delivery/session-observability.ts:1045:  const releaseRow = await loadRelease(pool, str(session.release_id));
+governance/src/delivery/session-observability.ts:1067:  const nodeRow = await loadNode(pool, String(session.resource_id), tenantId);
+governance/src/delivery/session-observability.ts:1069:    ? await loadAssignment(pool, String(nodeRow.runtime_instance_id), roleId)
+governance/src/delivery/session-observability.ts:1098:  const runtimeSession = buildRuntimeSession(taskRows, missing);
+governance/src/delivery/session-observability.ts:1101:  const traceability = {
+governance/src/delivery/session-observability.ts:1110:    artifactId: release ? release.artifactId : null,
+governance/src/delivery/session-observability.ts:1153:    traceability,
+
+## governance/src/flt-dsh-resource.ts
+governance/src/flt-dsh-resource.ts:101:  attestation: { state: AttestationState; expiresAt: string | null; expired: boolean; remainingSeconds: number | null } | null;
+governance/src/flt-dsh-resource.ts:105:export interface DshResourceSnapshot {
+governance/src/flt-dsh-resource.ts:111:  attestationExpiresAt: string;
+governance/src/flt-dsh-resource.ts:112:  attestationState: AttestationState;
+governance/src/flt-dsh-resource.ts:356:export function computeAttestationState(row: Record<string, any>, now: Date, policy: FltPolicy): AttestationState {
+governance/src/flt-dsh-resource.ts:542:function attestationView(row: Record<string, any>, state: AttestationState): Record<string, any> {
+governance/src/flt-dsh-resource.ts:548:    expiresAt: toIso(row.attestation_expires_at),
+governance/src/flt-dsh-resource.ts:565:function listItem(row: Record<string, any>, ctx: { now: Date; policy: FltPolicy; active: number; instanceAcceptNewTasks: boolean | null }): Record<string, any> {
+governance/src/flt-dsh-resource.ts:566:  const state = computeAttestationState(row, ctx.now, ctx.policy);
+governance/src/flt-dsh-resource.ts:582:    attestation: attestationView(row, state),
+governance/src/flt-dsh-resource.ts:615:    attestation: { digest: null, state, version: 0, attestedAt: null, expiresAt: null },
+governance/src/flt-dsh-resource.ts:630:  expiresAt: string;
+governance/src/flt-dsh-resource.ts:648:  const expiresAt = new Date(input.now.getTime() + input.policy.challengeTtlSeconds * 1000);
+governance/src/flt-dsh-resource.ts:654:      input.nodePublicKey, challenge, FLT_CHALLENGE_DOMAIN_SEP, expiresAt],
+governance/src/flt-dsh-resource.ts:660:    expiresAt: expiresAt.toISOString(),
+governance/src/flt-dsh-resource.ts:788:  const expiresAt = new Date(attestedAt.getTime() + policy.attestationTtlSeconds * 1000);
+governance/src/flt-dsh-resource.ts:812:        expiresAt, JSON.stringify(complianceClaims), capacity ? JSON.stringify(capacity) : null],
+governance/src/flt-dsh-resource.ts:819:      [`att.${randomUUID()}`, input.tenantId, resourceId, digest, attestedAt, expiresAt, challenge.challenge_id,
+governance/src/flt-dsh-resource.ts:845:    attestationState: 'VALID',
+governance/src/flt-dsh-resource.ts:847:    attestationExpiresAt: expiresAt.toISOString(),
+governance/src/flt-dsh-resource.ts:954:    const expiresAt = new Date(attestedAt.getTime() + policy.attestationTtlSeconds * 1000);
+governance/src/flt-dsh-resource.ts:976:        digest, attestedAt, expiresAt, nextVersion],
+governance/src/flt-dsh-resource.ts:983:      [`att.${randomUUID()}`, input.tenantId, input.resourceId, digest, nextVersion, attestedAt, expiresAt,
+governance/src/flt-dsh-resource.ts:1001:      attestationExpiresAt: expiresAt.toISOString(),
+governance/src/flt-dsh-resource.ts:1003:      attestationState: 'VALID',
+governance/src/flt-dsh-resource.ts:1094:  const state = computeAttestationState(updated!, now, policy);
+governance/src/flt-dsh-resource.ts:1100:    attestationState: state,
+governance/src/flt-dsh-resource.ts:1320:  attestation: ResourceGateDecision['attestation'];
+governance/src/flt-dsh-resource.ts:1329:      attestation: input.attestation, asOf: input.now.toISOString(),
+governance/src/flt-dsh-resource.ts:1343:    attestation: input.attestation,
+governance/src/flt-dsh-resource.ts:1381:      statusAtTime: 'UNKNOWN', checks, attestation: null, now,
+governance/src/flt-dsh-resource.ts:1386:  const state = computeAttestationState(row, now, policy);
+governance/src/flt-dsh-resource.ts:1390:    expiresAt: toIso(row.attestation_expires_at),
+governance/src/flt-dsh-resource.ts:1431:    checks.push({ code: 'ATTESTATION_VALID', ok: false, evaluated: true, detail: `attestationState=${state}` });
+governance/src/flt-dsh-resource.ts:1533:/** DELIV DshResourceSnapshot 投影；不存在或跨租户返回 null（调用方 fail-closed）。 */
+governance/src/flt-dsh-resource.ts:1534:export async function getDshResourceSnapshot(db: Queryable, input: {
+governance/src/flt-dsh-resource.ts:1536:}): Promise<DshResourceSnapshot | null> {
+governance/src/flt-dsh-resource.ts:1548:    attestationExpiresAt: toIso(row.attestation_expires_at) ?? '',
+governance/src/flt-dsh-resource.ts:1549:    attestationState: computeAttestationState(row, now, policy),
+governance/src/flt-dsh-resource.ts:1653:export async function listDshResources(db: Queryable, params: ResourceListParams): Promise<Record<string, any>> {
+governance/src/flt-dsh-resource.ts:1691:  let items: Record<string, any>[] = normalRows.map((row) => listItem(row, {
+governance/src/flt-dsh-resource.ts:1737:    items: page,
+governance/src/flt-dsh-resource.ts:1766:export async function getDshResourceDetail(db: Queryable, input: {
+governance/src/flt-dsh-resource.ts:1781:  const state = computeAttestationState(row, now, policy);
+governance/src/flt-dsh-resource.ts:1817:      attestationExpiresAt: toIso(row.attestation_expires_at),
+governance/src/flt-dsh-resource.ts:1818:      attestationState: state,
+governance/src/flt-dsh-resource.ts:1863:  const state = computeAttestationState(row, now, policy);
+governance/src/flt-dsh-resource.ts:1879:    attestation: {
+governance/src/flt-dsh-resource.ts:1884:      expiresAt: toIso(row.attestation_expires_at),
+governance/src/flt-dsh-resource.ts:1897:      expiresAt: toIso(entry.expires_at),
+governance/src/flt-dsh-resource.ts:1957:    items: page.map((row) => ({
+governance/src/flt-dsh-resource.ts:2145:      attestation: query.attestation ?? null,
+governance/src/flt-dsh-resource.ts:2162:    const detail = await getDshResourceDetail(pool, { resourceId, tenantIds });
+
+## governance/src/delivery/session-manifest.ts
+governance/src/delivery/session-manifest.ts:83:  grantId: string;
+governance/src/delivery/session-manifest.ts:87:  releaseId: string;
+governance/src/delivery/session-manifest.ts:98:  attestationDigest: string;
+governance/src/delivery/session-manifest.ts:126:  resolvedVersionReason?: string;
+governance/src/delivery/session-manifest.ts:155:  lease: SessionLease;
+governance/src/delivery/session-manifest.ts:156:  resolvedVersion: { releaseId: string; revision: number | string; digest: string; reason: string };
+governance/src/delivery/session-manifest.ts:460:  assertDigest(resource.attestationDigest);
+governance/src/delivery/session-manifest.ts:680:          grantId: input.grant.grantId,
+governance/src/delivery/session-manifest.ts:725:  const resolvedVersion = {
+governance/src/delivery/session-manifest.ts:726:    releaseId: releaseManifest.releaseId,
+governance/src/delivery/session-manifest.ts:729:    reason: input.resolvedVersionReason ?? 'GRANT_PINNED',
+governance/src/delivery/session-manifest.ts:731:  assertNoLatest(resolvedVersion.reason, 'resolvedVersion.reason');
+governance/src/delivery/session-manifest.ts:744:    resource: {
+governance/src/delivery/session-manifest.ts:746:      attestationDigest: input.resource.attestationDigest,
+governance/src/delivery/session-manifest.ts:751:    releaseId: releaseManifest.releaseId,
+governance/src/delivery/session-manifest.ts:752:    releaseManifestId: releaseManifest.releaseManifestId,
+governance/src/delivery/session-manifest.ts:754:    resolvedVersion,
+governance/src/delivery/session-manifest.ts:756:    authorization: {
+governance/src/delivery/session-manifest.ts:757:      grantId: input.grant.grantId,
+governance/src/delivery/session-manifest.ts:769:    lease: {
+governance/src/delivery/session-manifest.ts:774:      nonce: lease.nonce,
+governance/src/delivery/session-manifest.ts:803:    nonce: lease.nonce,
+governance/src/delivery/session-manifest.ts:808:  return { manifest, contentDigest, lease: signedLease, resolvedVersion, capabilities, limitations };
+
+## governance/src/fleet-v1.ts
+governance/src/fleet-v1.ts:474:      if (req.method === 'GET' && ['/api/v1/nodes', '/api/v1/runtime-instances', '/api/v1/task-runs', '/api/v1/runtime-assignments'].includes(path)) {
+governance/src/fleet-v1.ts:515:      } else if (path === '/api/v1/runtime-assignments' && req.method === 'POST') {
+governance/src/fleet-v1.ts:518:      } else if (/^\/api\/v1\/runtime-assignments\/[^/]+\/heartbeat$/.test(path)) {
+governance/src/fleet-v1.ts:664:    let sql = `SELECT ri.*, pr.artifact_id AS desired_artifact_id, pr.content_digest AS desired_content_digest,
+governance/src/fleet-v1.ts:1248:  app.get('/api/v1/runtime-assignments', async (req) => {
+governance/src/fleet-v1.ts:1253:    let sql = `SELECT a.*, pr.artifact_id AS desired_artifact_id, pr.content_digest AS desired_content_digest,
+governance/src/fleet-v1.ts:1270:  app.post('/api/v1/runtime-assignments', async (req, reply) => {
+governance/src/fleet-v1.ts:1298:       ON CONFLICT (runtime_instance_id, role_id) DO UPDATE SET
+governance/src/fleet-v1.ts:1311:  app.post('/api/v1/runtime-assignments/:id/heartbeat', async (req, reply) => {
+
+## governance/src/route-security.ts
+governance/src/route-security.ts:529:    id: 'mkt.session.list', family: 'market', method: 'GET', path: '/api/v1/market/sessions',
+governance/src/route-security.ts:533:  // 背景：上面的 `mkt.session.list` 按 human 主体登记，节点 mTLS 在 legacy 门禁被拒、PDP 匹配面也不含
+governance/src/route-security.ts:551:    id: 'mkt.session.manifest', family: 'market', method: 'GET', path: '/api/v1/market/sessions/:sessionId/manifest',
+governance/src/route-security.ts:583:    id: 'mkt.tenant.session.list', family: 'market', method: 'GET', path: '/api/v1/tenants/:tenantId/sessions',
+governance/src/route-security.ts:587:    id: 'mkt.tenant.session.detail', family: 'market', method: 'GET', path: '/api/v1/tenants/:tenantId/sessions/:sessionId',
