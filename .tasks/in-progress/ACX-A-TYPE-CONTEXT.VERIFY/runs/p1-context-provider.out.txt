@@ -1,0 +1,20 @@
+✔ v62 迁移：已登记、可重入、历史 provider 行保持未绑定 (12131.3332ms)
+✔ Provider 资产化：context 资产 + eaagp.context/v1 版本 + 冻结/评估/发布 + describe 能力/版本/digest/scope (121.0827ms)
+✔ providerRef 允许点（P1-11 errata D1）：cp.<provider>@x.y.z 可绑定、回显且评估通过 (51.2278ms)
+✔ check-access：无 PDP policy → 403 CONTEXT_RESOLVE_DENIED 且落 DENY decision 行 (25.8573ms)
+✔ check-access：显式 Policy allow → 200 allow（Session/Task/Grant/PDP 全部命中） (9.2105ms)
+✔ resolve：REFERENCE 语义 + 来源/版本/digest + 不返回越权内容 (13.1098ms)
+✔ check-access 负向：跨租户 / 非活动 Session / 过期 Grant / 未发布版本 (40.6522ms)
+✔ 未绑定资产的历史 Provider：describe 可读，Session/resolve fail-closed CONTEXT_PROVIDER_ASSET_UNBOUND (61.8626ms)
+✔ providerRef 漂移：与绑定版本声明不一致 → 409 CONTEXT_PROVIDER_REF_MISMATCH (3.8089ms)
+✔ Provider 新版本：POST /:id/versions 冻结+评估+发布并重绑 provider_ref (81.0957ms)
+✔ RAGFlow Provider（P1-3 mock adapter）：真实 retrieve 链 + 来源/版本/digest + 引擎不可用/ACL 拒绝 fail-closed (105.9468ms)
+✔ ContextForge 可选 Adapter：describe 标记不可用，resolve 503 fail-closed 且零网络请求 (52.5252ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15333.3951

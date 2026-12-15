@@ -186,7 +186,7 @@
 1. **knowledge schemaVersion 指针未改**：保持 P0 `eaagp.knowledge/v1`（v58 决策）。validate 需显式 v2 或 content 自带 v2；否则走骨架（见 §4.3）。
 2. **BuildArtifact 桶不含 `providerRef/indexBuildId`**：只固定"精确版本 + digest"；`indexBuildId`/`providerRef` 由 ReleaseManifest 生产者在签发时按 PUBLISHED build/provider 绑定决定（两者都参与签名）。避免构建时与签发时因 build 变化产生不可解释的漂移。
 3. **ONTOLOGY usage_type 行仍 fail-closed**：P0-4b 起 ontologies 不写 `role_package_assets` 行；若历史/外部写入，本函数返回 422 `MF_ENTRY_TYPE_UNSUPPORTED`（与 P1-10 前一致），未扩大范围。
-4. **Context 版本 `eval_status` 投影**：P1-4 发布只写 `asset_evaluation_runs`，不回写 `asset_version.eval_status`；测试夹具按既有语义补投影以通过 RolePackage 组包校验（生产代码未改，属 P1-4 既有行为，建议后续单独收敛）。
+4. **Context 版本 `eval_status` 投影**：P1-4 发布只写 `asset_evaluation_runs`，不回写 `asset_version.eval_status`；测试夹具按既有语义补投影以通过 RolePackage 组包校验（生产代码未改，属 P1-4 既有行为，建议后续单独收敛）。**2026-12-15 item 132 已收敛**：Context 发布路径在同一事务把评估结果投影回 `eval_status`，测试夹具不再补投影。
 5. **并发 23505**：由 `asset-version-freeze-conflict.test.mjs` 的内存桩覆盖；真实 DB 并发窗口未做多进程压测（NOT RUN）。
 
 ## 9. NOT RUN

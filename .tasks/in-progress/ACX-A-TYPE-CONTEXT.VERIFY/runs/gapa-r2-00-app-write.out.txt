@@ -1,0 +1,19 @@
+▶ governance/src 冻结事务扫描
+  ✔ onSend 不再调用 stampToolAssetMetadata，三条路径不再 UPDATE 受保护列 (5.8556ms)
+✔ governance/src 冻结事务扫描 (7.2531ms)
+▶ 隔离库：三条冻结路径的受保护列与回滚
+  ✔ Context 冻结成功后受保护列与 INSERT 行一致 (179.4325ms)
+  ✔ Knowledge 冻结成功后受保护列与 INSERT 行一致 (123.4508ms)
+  ✔ Tool 与 MCP Server 冻结成功后受保护列与 INSERT 行一致 (39.2269ms)
+  ✔ Context 与 Knowledge 事务回滚不留版本行 (21.237ms)
+  ✔ Schema 内容带 eaagp.tool/v2 时不得写成 tool，也不覆盖 asset_definition.asset_type_code (12.8535ms)
+  ✔ Tool 冻结事务回滚不留版本行 (7.955ms)
+✔ 隔离库：三条冻结路径的受保护列与回滚 (14191.439ms)
+ℹ tests 7
+ℹ suites 2
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15856.0498

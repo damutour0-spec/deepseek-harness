@@ -1,0 +1,29 @@
+✔ context composition preserves fixed priority and trims lower sections first (8.5392ms)
+✔ stable context over budget fails closed instead of trimming policy (0.5252ms)
+✔ lower priority context cannot override a stable key (0.2792ms)
+✔ token estimate handles Chinese without claiming a model tokenizer (1.5594ms)
+✔ X25519 context delivery round-trips stable and dynamic context without exposing plaintext in envelope (8.0881ms)
+✔ context delivery authentication rejects ciphertext and AAD binding tampering (7.1207ms)
+✔ context delivery rejects the wrong recipient key and expired payloads (5.7519ms)
+✔ context payload validation fails closed on malformed context items and binding changes (0.6039ms)
+✔ principalAllowed：唯一实现与 P0 参考语义完全一致（行为不变） (1.5398ms)
+✔ context-studio.ts 不再定义重复 principalAllowed，且从 context-service.ts 导入 (1.1417ms)
+✔ 默认 disabled：describe 不触达外部系统，resolve 503 CONTEXT_FORGE_ADAPTER_UNAVAILABLE 且零网络 (5.5422ms)
+✔ 配置不完整：fail-closed CONTEXT_FORGE_ADAPTER_NOT_CONFIGURED（不静默降级到 native） (0.4157ms)
+✔ 配置完整但远端未实现：503 CONTEXT_FORGE_REMOTE_NOT_IMPLEMENTED，仍零网络（NOT RUN） (2.6414ms)
+✔ 只有 context-forge@ 前缀的 providerRef 才构造 Adapter (0.3267ms)
+✔ 工厂从不抛错：配置缺失也返回可 describe 的 fail-closed adapter (0.2154ms)
+✔ PackageRelease uses full Ed25519 signatures and verifies with a pinned public key (5.1836ms)
+✔ tampering, unknown keys and missing signatures fail closed (1.316ms)
+✔ missing signing key is 503 RELEASE_SIGNING_KEY_REQUIRED, not 500 INTERNAL (0.3933ms)
+✔ unreadable signing key file is 503 RELEASE_SIGNING_KEY_REQUIRED (1.2046ms)
+✔ AUTH_DISABLED development fallback still loads a signing config (1.1678ms)
+✔ configured key file still signs when AUTH_DISABLED is false (4.4344ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 988.9035

@@ -6,7 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import Fastify from 'fastify';
 
@@ -46,14 +46,31 @@ export async function startContextTestEnv({ database = 'p1_context_test', pgPref
   process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'p1-context-test-'));
   const port = await freePort();
   const pgDir = join(HERE, `../.pgdata-${pgPrefix}-${process.pid}`);
-  const epg = new EmbeddedPostgres({ databaseDir: pgDir, user: 'mfg', password: 'mfg', port, persistent: false });
-  await epg.initialise();
-  await epg.start();
+  const base = { user: 'mfg', password: 'mfg', persistent: false };
+  let epg;
+  try {
+    epg = await bootEmbeddedPostgres({
+      ...base,
+      databaseDir: pgDir,
+      port,
+      initdbFlags: ['--locale=C', '--encoding=UTF8'],
+    });
+  } catch (error) {
+    const detail = `${error?.message ?? ''}`;
+    if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+    epg = await bootEmbeddedPostgres({
+      ...base,
+      databaseDir: `${pgDir}-sqlascii`,
+      port: await freePort(),
+      initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+    });
+  }
+  const activePort = epg.options.port;
   await epg.createDatabase(database);
-  const client = new Client({ host: 'localhost', port, user: 'mfg', password: 'mfg', database });
+  const client = new Client({ host: 'localhost', port: activePort, user: 'mfg', password: 'mfg', database });
   await client.connect();
   const migrations = await applyAllMigrations(client);
-  const pool = new Pool({ host: 'localhost', port, user: 'mfg', password: 'mfg', database, max: 6 });
+  const pool = new Pool({ host: 'localhost', port: activePort, user: 'mfg', password: 'mfg', database, max: 6 });
   const app = Fastify({ logger: false });
   registerContextStudio(app, pool);
   await app.ready();
@@ -63,7 +80,7 @@ export async function startContextTestEnv({ database = 'p1_context_test', pgPref
     await client.end().catch(() => {});
     await epg.stop().catch(() => {});
   };
-  return { epg, pool, client, app, port, pgDir, migrations, shutdown };
+  return { epg, pool, client, app, port: activePort, pgDir, migrations, shutdown };
 }
 
 export function callJson(app, method, url, payload, headers = {}) {

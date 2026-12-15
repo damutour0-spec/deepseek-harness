@@ -23,7 +23,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres } from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 
 import { registerV1 } from '../src/v1.ts';
@@ -243,15 +243,31 @@ async function insertSession({ manifest, lease, tenantId = TENANT, status = 'ACT
 }
 
 before(async () => {
+  const base = { user: 'mfg', password: 'mfg', persistent: false };
   const port = await freePort();
-  epg = new EmbeddedPostgres({ databaseDir: PG_DIR, user: 'mfg', password: 'mfg', port, persistent: false });
-  await epg.initialise();
-  await epg.start();
+  try {
+    epg = await bootEmbeddedPostgres({
+      ...base,
+      databaseDir: PG_DIR,
+      port,
+      initdbFlags: ['--locale=C', '--encoding=UTF8'],
+    });
+  } catch (error) {
+    const detail = `${error?.message ?? ''}`;
+    if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+    epg = await bootEmbeddedPostgres({
+      ...base,
+      databaseDir: `${PG_DIR}-sqlascii`,
+      port: await freePort(),
+      initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+    });
+  }
+  const activePort = epg.options.port;
   await epg.createDatabase(DB);
-  client = new Client({ host: 'localhost', port, user: 'mfg', password: 'mfg', database: DB });
+  client = new Client({ host: 'localhost', port: activePort, user: 'mfg', password: 'mfg', database: DB });
   await client.connect();
   await applyAllMigrations(client);
-  pool = new Pool({ host: 'localhost', port, user: 'mfg', password: 'mfg', database: DB, max: 8 });
+  pool = new Pool({ host: 'localhost', port: activePort, user: 'mfg', password: 'mfg', database: DB, max: 8 });
 
   await client.query(
     `INSERT INTO node (id, name, tenant_id, status, enrollment_status, revocation_epoch) VALUES ($1,'p1-10 node',$2,'active','enrolled',1)`,
@@ -306,9 +322,7 @@ before(async () => {
     publish: true,
   });
   assert.equal(providerResponse.status, 200, JSON.stringify(providerResponse.body));
-  // 夹具对齐：publish=true 已写入同 digest 的 passed asset_evaluation_runs；P1-4 既有实现不回写
-  // asset_version.eval_status（不属本卡改动范围），RolePackage 组包要求该投影为 passed。
-  await client.query("UPDATE asset_version SET eval_status='passed' WHERE id=$1", [CONTEXT_VERSION_ID]);
+  // publish=true 已写入同 digest 的 passed asset_evaluation_runs，并把 eval_status 投影为 passed。
   const contextRow = (await client.query('SELECT schema, content_digest, lifecycle_state, eval_status FROM asset_version WHERE id=$1', [CONTEXT_VERSION_ID])).rows[0];
   assert.ok(contextRow, 'context asset version must exist');
   assert.equal(contextRow.lifecycle_state, 'PUBLISHED', 'context provider version must be published for a CONTEXT entry');
@@ -410,7 +424,9 @@ after(async () => {
   await pool?.end().catch(() => {});
   try { await client?.end(); } catch { /* ignore */ }
   await epg?.stop().catch(() => {});
-  try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  for (const dir of new Set([PG_DIR, epg?.options?.databaseDir].filter(Boolean))) {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  }
 });
 
 // ============================== 1. validate（D4） ==============================

@@ -160,14 +160,27 @@ before(async () => {
   process.env.RELEASE_SIGNING_PRIVATE_KEY = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   process.env.RELEASE_SIGNING_PUBLIC_KEY = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
 
-  epg = await bootEmbeddedPostgres({
-    databaseDir: PG_DIR,
-    user: USER,
-    password: PASS,
-    port: await freePort(),
-    persistent: false,
-    initdbFlags: ['--locale=C', '--encoding=UTF8'],
-  });
+  try {
+    epg = await bootEmbeddedPostgres({
+      databaseDir: PG_DIR,
+      user: USER,
+      password: PASS,
+      port: await freePort(),
+      persistent: false,
+      initdbFlags: ['--locale=C', '--encoding=UTF8'],
+    });
+  } catch (error) {
+    const detail = `${error?.message ?? ''}`;
+    if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+    epg = await bootEmbeddedPostgres({
+      databaseDir: `${PG_DIR}-sqlascii`,
+      user: USER,
+      password: PASS,
+      port: await freePort(),
+      persistent: false,
+      initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+    });
+  }
   await epg.createDatabase(DB);
   const port = epg.options.port;
   client = new Client({ host: 'localhost', port, user: USER, password: PASS, database: DB });
@@ -187,7 +200,9 @@ after(async () => {
   await pool?.end().catch(() => {});
   await client?.end().catch(() => {});
   await epg?.stop().catch(() => {});
-  try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  for (const dir of new Set([PG_DIR, epg?.options?.databaseDir].filter(Boolean))) {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+  }
 });
 
 /* ==================== 1. 纯函数：缺任一字段即拒绝 ==================== */
@@ -246,9 +261,6 @@ test('夹具：Provider 发布产生不可变版本、内容摘要与 passed 评
   assert.equal(created.body.assetization.assetVersionId, VERSION_ID);
   assert.equal(created.body.assetization.delivery, 'REFERENCE');
 
-  // RolePackage 组包要求 eval_status 投影为 passed（P1-4 既有实现不回写该投影）。
-  await client.query("UPDATE asset_version SET eval_status='passed' WHERE id=$1", [VERSION_ID]);
-
   contextRow = (await client.query(
     `SELECT av.*, ad.tenant_id AS definition_tenant_id
        FROM asset_version av JOIN asset_definition ad ON ad.id=av.asset_id
@@ -257,6 +269,7 @@ test('夹具：Provider 发布产生不可变版本、内容摘要与 passed 评
   )).rows[0];
   assert.ok(contextRow, 'context asset version must exist');
   assert.equal(contextRow.lifecycle_state, 'PUBLISHED');
+  assert.equal(contextRow.eval_status, 'passed', 'publish must project the passed evaluation into eval_status');
   assert.equal(contextRow.type_schema_version, 'eaagp.context/v1');
   assert.equal(contextRow.content_digest, digestContent(contextRow.schema), 'content_digest must equal canonical declaration digest');
   assert.equal(contextRow.definition_tenant_id, TENANT);

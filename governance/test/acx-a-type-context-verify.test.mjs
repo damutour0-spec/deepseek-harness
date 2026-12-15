@@ -4,10 +4,12 @@
 // Release 的 CONTEXT 条目必须带齐五项引用。缺任一字段则签发失败（409），不写 release_manifest。
 // materialized=false 的等价产物是那五项字段，不是外部正文。实时 resolve 不产生新 AssetVersion。
 //
+// 发布时由产品路径把 passed 评估投影回 asset_version.eval_status，RolePackage 组包原生读取该投影。
 // 本文件不写 artifact_release_pointer，也不把 package_release 标成 release.CONSUMABLE。
-// ADR-0019 必须保持 proposed。不改产品代码，不改 node-agent。
+// ADR-0019 必须保持 proposed。不改 node-agent。
 //
-// 数据库：Windows 用一次性 Docker postgres:16（本机中文用户名会让 embedded initdb 失败）。
+// 数据库：Windows 默认用一次性 Docker postgres:16（本机中文用户名会让 embedded initdb 失败）；
+// 无 Docker 时可设 ACX_CONTEXT_VERIFY_PG=embedded 使用 embedded-postgres（UTF8 失败则回退 SQL_ASCII）。
 // 非 Windows 用 embedded-postgres。真实 RAGFlow / ContextForge 不在本文件范围。
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -36,7 +38,7 @@ import { registerDependencyGovernanceRoutes } from '../src/dependencies/routes.t
 import { buildSessionManifest, verifySessionManifest } from '../src/delivery/session-manifest.ts';
 import { keyIdForPublicKey, loadReleaseSigningConfig } from '../src/release-signing.ts';
 import { registerV1 } from '../src/v1.ts';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
 import { loadSessionEntries } from '../../node-agent/session-loader.mjs';
 
 const exec = promisify(execFile);
@@ -71,7 +73,6 @@ let evaluationRunId = '';
 let artifactId = '';
 let positiveManifest = null;
 let sessionBuilt = null;
-let evalStatusBeforeProjection = '';
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -132,17 +133,28 @@ async function waitForPostgres(port) {
 }
 
 async function startDatabase() {
-  if (process.platform !== 'win32') {
-    const port = await freePort();
-    const pgDir = join(tmpdir(), `acx-ctx-verify-${process.pid}`);
-    epg = new EmbeddedPostgres({
-      databaseDir: pgDir, user: USER, password: PASS, port, persistent: false,
-      initdbFlags: ['--locale=C', '--encoding=UTF8'],
-    });
-    await epg.initialise();
-    await epg.start();
+  if (process.platform !== 'win32' || process.env.ACX_CONTEXT_VERIFY_PG === 'embedded') {
+    const pgDir = embeddedDataDir(HERE, 'acx-context-verify');
+    const base = { user: USER, password: PASS, persistent: false };
+    try {
+      epg = await bootEmbeddedPostgres({
+        ...base,
+        databaseDir: pgDir,
+        port: await freePort(),
+        initdbFlags: ['--locale=C', '--encoding=UTF8'],
+      });
+    } catch (error) {
+      const detail = `${error?.message ?? ''}`;
+      if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+      epg = await bootEmbeddedPostgres({
+        ...base,
+        databaseDir: `${pgDir}-sqlascii`,
+        port: await freePort(),
+        initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+      });
+    }
     await epg.createDatabase(DB);
-    return { port, pgDir };
+    return { port: epg.options.port, pgDir: epg.options.databaseDir };
   }
   dockerName = `acx-ctx-verify-${process.pid}`;
   await exec('docker', ['rm', '-f', dockerName]).catch(() => {});
@@ -239,6 +251,7 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
 
   const version = (await pool.query('SELECT * FROM asset_version WHERE id=$1', [VERSION_ID])).rows[0];
   assert.equal(version.lifecycle_state, 'FROZEN');
+  assert.equal(version.eval_status, 'unevaluated');
   assert.equal(version.asset_type_code, 'context');
   assert.equal(version.type_schema_version, 'eaagp.context/v1');
   assert.equal(version.schema.schemaVersion, 'eaagp.context/v1');
@@ -300,14 +313,14 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
   assert.equal(publishedRow.lifecycle_state, 'PUBLISHED');
   assert.equal(publishedRow.content_digest, contentDigest);
   assert.equal(JSON.stringify(publishedRow.schema).includes(FOREIGN_BODY), false);
-  evalStatusBeforeProjection = publishedRow.eval_status;
-  // 产品缺口：发布写了评估行，不回写 eval_status。这一列必须停在 unevaluated，后续产品任务再投影。
-  assert.equal(evalStatusBeforeProjection, 'unevaluated');
-  const versionArtifactsBeforeProjection = (await pool.query(
+  // 产品路径在发布时把 passed 评估投影回 eval_status，RolePackage 组包直接读取该投影。
+  const evalStatusAtPublish = publishedRow.eval_status;
+  assert.equal(evalStatusAtPublish, 'passed');
+  const versionArtifactsAtPublish = (await pool.query(
     'SELECT kind FROM asset_artifact WHERE asset_version_id=$1',
     [VERSION_ID],
   )).rows;
-  assert.equal(versionArtifactsBeforeProjection.length, 0);
+  assert.equal(versionArtifactsAtPublish.length, 0);
   const evalRun = (await pool.query(
     `SELECT * FROM asset_evaluation_runs
       WHERE asset_version_id=$1 AND content_digest=$2 AND gate_version='context.provider-contract/1' AND status='passed'
@@ -320,11 +333,7 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
   verificationDigest = contextReferenceVerificationDigest(evalRun);
   assert.match(verificationDigest, /^sha256:[0-9a-f]{64}$/);
 
-  // 发布写了评估行，RolePackage 另读 eval_status 投影。投影未回写时只在本隔离库补上这一列。
-  if (publishedRow.eval_status !== 'passed') {
-    await pool.query("UPDATE asset_version SET eval_status='passed' WHERE id=$1", [VERSION_ID]);
-  }
-
+  // 不再手工补 eval_status 投影：RolePackage 组包必须走产品原生路径（缺投影时应 409）。
   const role = await call('POST', '/api/v1/roles', {
     id: ROLE_ID, name: 'ACX Context Verify Role', tenantId: TENANT,
   });
@@ -449,9 +458,9 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       gateVersion: 'context.provider-contract/1',
       status: 'passed',
       verificationDigest,
-      evalStatusBeforeProjection,
-      evalStatusProjectedByProduct: false,
-      versionArtifactCountBeforeProjection: versionArtifactsBeforeProjection.length,
+      evalStatusAtPublish,
+      evalStatusProjectedByProduct: evalStatusAtPublish === 'passed',
+      versionArtifactCountAtPublish: versionArtifactsAtPublish.length,
       realRagflow: 'NOT RUN',
       realContextForge: 'NOT RUN',
     },
@@ -459,8 +468,8 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       artifactId,
       contexts: stored.dependency_manifest.contexts,
       externalBodyCopied: false,
-      versionArtifactCount: versionArtifactsBeforeProjection.length,
-      nativeEndToEnd: false,
+      versionArtifactCount: versionArtifactsAtPublish.length,
+      nativeEndToEnd: true,
     },
     release: {
       releaseId: RELEASE_ID,
@@ -468,7 +477,7 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       fields,
       consumablePointers: consumable,
       adr0019: 'proposed',
-      nativeEndToEnd: false,
+      nativeEndToEnd: true,
       assetVersionCount: versionCountAtRelease,
     },
   })}`);
@@ -567,6 +576,144 @@ test('反向：缺任一引用字段则 409 拒绝签发 ReleaseManifest', async
   });
   assert.equal(restored.status, 200, JSON.stringify(restored.body));
   assert.equal(restored.body.manifest.entries.find((entry) => entry.type === 'CONTEXT').metadata.evaluationRunId, evaluationRunId);
+});
+
+test('负向：Context 评估失败投影 eval_status=failed，不迁移生命周期', async () => {
+  const providerId = 'cp.acx-context-fail';
+  const assetId = 'context.acx.fail';
+  const versionId = `${assetId}@1.0.0`;
+  const providerRef = 'acx-context-fail@1.0.0';
+  const created = await call('POST', '/api/v1/context-providers', {
+    id: providerId,
+    name: 'ACX context failure probe',
+    sourceKind: 'request-facts',
+    supportedScopes: [],
+    freshnessSeconds: 30,
+    authRequirements: { roles: [] },
+    assetId,
+    assetVersion: '1.0.0',
+    providerRef,
+    tenantId: TENANT,
+    publish: false,
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const frozen = (await pool.query(
+    'SELECT schema, content_digest, eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(frozen.eval_status, 'unevaluated');
+  assert.equal(frozen.lifecycle_state, 'FROZEN');
+  // 声明 digest 自洽但 delivery 违反 REFERENCE 契约，触发真实评估失败。
+  const broken = { ...frozen.schema, delivery: 'ARTIFACT' };
+  const brokenDigest = contextProviderContentDigest(broken);
+  await pool.query(
+    'UPDATE asset_version SET schema=$2::jsonb, content_digest=$3 WHERE id=$1',
+    [versionId, JSON.stringify(broken), brokenDigest],
+  );
+  const failed = await call('POST', `/api/v1/context-providers/${providerId}/bind-asset`, {
+    assetId,
+    assetVersion: '1.0.0',
+    providerRef,
+    sourceKind: 'request-facts',
+    supportedScopes: [],
+    freshnessSeconds: 30,
+    authRequirements: { roles: [] },
+    tenantId: TENANT,
+  });
+  assert.equal(failed.status, 409, JSON.stringify(failed.body));
+  assert.equal(failed.body.error.code, 'CONTEXT_PROVIDER_EVALUATION_FAILED');
+  const after = (await pool.query(
+    'SELECT eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(after.eval_status, 'failed');
+  assert.equal(after.lifecycle_state, 'FROZEN');
+  const runs = (await pool.query(
+    `SELECT status FROM asset_evaluation_runs
+      WHERE asset_version_id=$1 AND content_digest=$2 AND gate_version='context.provider-contract/1'`,
+    [versionId, brokenDigest],
+  )).rows;
+  assert.deepEqual(runs, [{ status: 'failed' }]);
+});
+
+test('回滚：评估投影事务异常时 ROLLBACK，eval_status 与评估行都不落库', async () => {
+  const providerId = 'cp.acx-context-rollback';
+  const assetId = 'context.acx.rollback';
+  const versionId = `${assetId}@1.0.0`;
+  const providerRef = 'acx-context-rollback@1.0.0';
+  const body = {
+    id: providerId,
+    name: 'ACX context rollback probe',
+    sourceKind: 'request-facts',
+    supportedScopes: [],
+    freshnessSeconds: 30,
+    authRequirements: { roles: [] },
+    assetId,
+    assetVersion: '1.0.0',
+    providerRef,
+    tenantId: TENANT,
+    publish: false,
+  };
+  const created = await call('POST', '/api/v1/context-providers', body);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const before = (await pool.query(
+    'SELECT eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(before.eval_status, 'unevaluated');
+  assert.equal(before.lifecycle_state, 'FROZEN');
+
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION acx_fail_eval_projection() RETURNS trigger
+    LANGUAGE plpgsql AS $fn$
+    BEGIN
+      IF NEW.id = '${versionId}' AND NEW.eval_status IS DISTINCT FROM OLD.eval_status THEN
+        RAISE EXCEPTION 'probe eval projection rollback';
+      END IF;
+      RETURN NEW;
+    END;
+    $fn$
+  `);
+  await pool.query(`
+    CREATE TRIGGER acx_fail_eval_projection
+    BEFORE UPDATE ON asset_version
+    FOR EACH ROW EXECUTE FUNCTION acx_fail_eval_projection()
+  `);
+  let failed;
+  try {
+    failed = await call('POST', `/api/v1/context-providers/${providerId}/bind-asset`, body);
+  } finally {
+    await pool.query('DROP TRIGGER IF EXISTS acx_fail_eval_projection ON asset_version');
+    await pool.query('DROP FUNCTION IF EXISTS acx_fail_eval_projection()');
+  }
+  assert.equal(failed.status, 500, JSON.stringify(failed.body));
+  const after = (await pool.query(
+    'SELECT eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(after.eval_status, 'unevaluated');
+  assert.equal(after.lifecycle_state, 'FROZEN');
+  const runs = (await pool.query(
+    `SELECT id, status FROM asset_evaluation_runs
+      WHERE asset_version_id=$1 AND gate_version='context.provider-contract/1'`,
+    [versionId],
+  )).rows;
+  assert.deepEqual(runs, [], 'failed projection must roll back the evaluation run');
+  const events = (await pool.query(
+    "SELECT to_state FROM asset_lifecycle_event WHERE asset_version_id=$1 AND to_state IN ('EVALUATED','PUBLISHED')",
+    [versionId],
+  )).rows;
+  assert.deepEqual(events, [], 'failed evaluation transaction must not advance lifecycle');
+
+  // 恢复后重绑可正常投影为 passed。
+  const retried = await call('POST', `/api/v1/context-providers/${providerId}/bind-asset`, body);
+  assert.equal(retried.status, 200, JSON.stringify(retried.body));
+  const projected = (await pool.query(
+    'SELECT eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(projected.eval_status, 'passed');
+  assert.equal(projected.lifecycle_state, 'PUBLISHED');
 });
 
 test('materialized=false：实时 resolve 不产生新 AssetVersion；外部正文不进 Manifest/DB', async () => {

@@ -1,9 +1,10 @@
 // GAPA-R2-00.APP-WRITE：Context / Knowledge / Tool 在冻结 INSERT 时写齐受保护列。
-// 隔离库是一次性 postgres:16。不连生产，不执行 REVOKE。
+// 隔离库默认一次性 Docker postgres:16；无 Docker 时可设 GAPA_R2_APP_WRITE_PG=embedded 用 embedded-postgres。
+// 不连生产，不执行 REVOKE。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test, { after, before, describe } from 'node:test';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -24,6 +25,7 @@ import {
 } from '../src/integrations/qms-tool-adapter.ts';
 import { boundProviderBody, callJson as callContextJson } from './p1-context-fixtures.mjs';
 import { buildKnowledgeFixture, callJson as callKnowledgeJson } from './p1-knowledge-fixtures.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, '../src');
@@ -119,6 +121,7 @@ async function waitForPostgres(config) {
 
 describe('隔离库：三条冻结路径的受保护列与回滚', () => {
   const container = `r2-app-write-${process.pid}`;
+  let epg;
   let port;
   let pool;
   let client;
@@ -128,14 +131,38 @@ describe('隔离库：三条冻结路径的受保护列与回滚', () => {
     process.env.AUTH_DISABLED = 'true';
     process.env.STORAGE_DIR = mkdtempSync(join(tmpdir(), 'r2-app-write-'));
     port = await freePort();
-    docker([
-      'run', '-d', '--name', container,
-      '-e', 'POSTGRES_USER=mfg',
-      '-e', 'POSTGRES_PASSWORD=mfg',
-      '-e', 'POSTGRES_DB=mfg_r2_app_write',
-      '-p', `127.0.0.1:${port}:5432`,
-      'postgres:16',
-    ]);
+    if (process.env.GAPA_R2_APP_WRITE_PG === 'embedded') {
+      const pgDir = embeddedDataDir(HERE, 'gapa-r2-00-app-write');
+      const base = { user: 'mfg', password: 'mfg', persistent: false };
+      try {
+        epg = await bootEmbeddedPostgres({
+          ...base,
+          databaseDir: pgDir,
+          port,
+          initdbFlags: ['--locale=C', '--encoding=UTF8'],
+        });
+      } catch (error) {
+        const detail = `${error?.message ?? ''}`;
+        if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+        epg = await bootEmbeddedPostgres({
+          ...base,
+          databaseDir: `${pgDir}-sqlascii`,
+          port: await freePort(),
+          initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+        });
+      }
+      port = epg.options.port;
+      await epg.createDatabase('mfg_r2_app_write');
+    } else {
+      docker([
+        'run', '-d', '--name', container,
+        '-e', 'POSTGRES_USER=mfg',
+        '-e', 'POSTGRES_PASSWORD=mfg',
+        '-e', 'POSTGRES_DB=mfg_r2_app_write',
+        '-p', `127.0.0.1:${port}:5432`,
+        'postgres:16',
+      ]);
+    }
     const config = { host: '127.0.0.1', port, user: 'mfg', password: 'mfg', database: 'mfg_r2_app_write' };
     await waitForPostgres(config);
     client = new Client(config);
@@ -226,7 +253,15 @@ describe('隔离库：三条冻结路径的受保护列与回滚', () => {
     await app?.close().catch(() => {});
     await pool?.end().catch(() => {});
     await client?.end().catch(() => {});
-    spawnSync('docker', ['rm', '-f', container], { encoding: 'utf8' });
+    if (epg) {
+      await epg.stop().catch(() => {});
+      const dataDir = epg.options?.databaseDir;
+      if (dataDir) {
+        try { rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+      }
+    } else {
+      spawnSync('docker', ['rm', '-f', container], { encoding: 'utf8' });
+    }
   });
 
   async function insertedRow(versionId) {
