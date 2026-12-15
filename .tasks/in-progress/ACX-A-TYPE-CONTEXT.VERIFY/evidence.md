@@ -24,8 +24,8 @@
 | 版本冻结 | 通过 | 发布前 `lifecycle_state=FROZEN`、`eval_status=unevaluated`。`asset_lifecycle_event.to_state=FROZEN` 1 行，digest 与版本 digest 相同。该版本的 `asset_artifact` 行数为 0 |
 | Digest | 通过 | `content_digest=sha256:92c37e538597391f1188ee136b3788eba18a5d659b871f02bb78bd7c441b00dc`，等于声明 canonical JSON 复算值。签发后 digest 不变 |
 | 依赖 | 通过（真实边，不是空集形式行） | 冻结后 `asset_version.deps=[]`（空集形式，单独不作为本行证明）。随后 `POST /api/v1/dependencies` 写入 hard 边：`context.acx.verify@1.0.0` → `tool.acx.context.verify.dep@1.0.0`。`asset_dependencies` 1 行、`relation_type=hard`。可消费投影在 BuildArtifact：`context.acx.verify@1.0.0` + 上述 digest |
-| 验证 | 通过（契约评估，不是真机） | `bind-asset` 发布后评估 `aer.ctx.acdad8f4-df4f-4c0e-8ebf-455b8d44b56e`，`gate_version=context.provider-contract/1`，`status=passed`。`verificationDigest=sha256:c9c2d1c1c099f7cc2f32620f04ba3b69166c71a783f0b2f3d7a5ebfb89719728`。测试断言冻结后 `eval_status=unevaluated`，发布后 `evalStatusAtPublish=passed`（产品投影，经 `asset-production.ts` 共享投影函数），发布时 `versionArtifactCount=0`；另有失败评估用例断言 `eval_status=failed` 且不迁移生命周期。真实 RAGFlow / ContextForge **NOT RUN** |
-| BuildArtifact 或等价产物 | 通过（原生产品路径） | 发布后 `eval_status=passed` 由产品写入，测试不再手工补投影。`POST /api/v1/build-artifacts` 得到 `ba.1797303463779`。`dependency_manifest.contexts` 只有 assetId、assetVersionId、version、digest。标记串 `EXTERNAL-BODY-DO-NOT-COPY-acx-context-verify` 不在其中。`materialized=false` 的节点登记见第 3 节 |
+| 验证 | 通过（契约评估，不是真机） | `bind-asset` 发布后评估 `aer.ctx.3b625b73-a5a2-4cdd-8b8c-1621ad09e4e5`，`gate_version=context.provider-contract/1`，`status=passed`。`verificationDigest=sha256:a31f4c61e55367c0f445a185e01c17d3c84d7126194d5fdb14330d3a9682c418`。测试断言冻结后 `eval_status=unevaluated`，发布后 `evalStatusAtPublish=passed`（产品投影，经 `asset-production.ts` 共享投影函数），发布时 `versionArtifactCount=0`；另有失败评估用例断言 `eval_status=failed` 且不迁移生命周期，以及事务异常回滚用例断言 `eval_status` 不变、评估行回滚。真实 RAGFlow / ContextForge **NOT RUN** |
+| BuildArtifact 或等价产物 | 通过（原生产品路径） | 发布后 `eval_status=passed` 由产品写入，测试不再手工补投影。`POST /api/v1/build-artifacts` 得到 `ba.1797303966929`。`dependency_manifest.contexts` 只有 assetId、assetVersionId、version、digest。标记串 `EXTERNAL-BODY-DO-NOT-COPY-acx-context-verify` 不在其中。`materialized=false` 的节点登记见第 3 节 |
 | Release | 通过（原生产品路径） | 不再需要手工补投影。`rel.acx.context.verify` 经评估与 approve 后为 `APPROVED`，再签发 ReleaseManifest。CONTEXT 条目五项见下。`artifact_release_pointer` 中 `release.CONSUMABLE` 行数为 0。ADR-0019 仍是 proposed。签发时 `asset_version` 行数仍为 2（context + tool） |
 
 Release 五项：
@@ -36,7 +36,7 @@ Release 五项：
 | exactVersion | `1.0.0` |
 | identity | `context.acx.verify@1.0.0` |
 | contentIntegrity | `sha256:92c37e538597391f1188ee136b3788eba18a5d659b871f02bb78bd7c441b00dc` |
-| verificationResult | `sha256:c9c2d1c1c099f7cc2f32620f04ba3b69166c71a783f0b2f3d7a5ebfb89719728` |
+| verificationResult | `sha256:a31f4c61e55367c0f445a185e01c17d3c84d7126194d5fdb14330d3a9682c418` |
 
 条目 `delivery=REFERENCE`，`indexBuildId=null`。清单验签 `digestBound=true`、`signatureValid=true`。
 
@@ -54,7 +54,7 @@ item 132 起，Context 发布路径在写 passed `asset_evaluation_runs` 的同�
 | contentIntegrity | 409 `CONTEXT_REFERENCE_CONTENT_INTEGRITY_INVALID` | null | 0 |
 | verification | 409 `CONTEXT_REFERENCE_VERIFICATION_MISSING` | null | 0 |
 
-五项都拒绝签发。identity 以外的四项用各自的 409 码，抛出对象上也不带 `missingFields`。恢复后同一 release 可以签发，CONTEXT 条目的 `evaluationRunId` 回到 `aer.ctx.acdad8f4-df4f-4c0e-8ebf-455b8d44b56e`。
+五项都拒绝签发。identity 以外的四项用各自的 409 码，抛出对象上也不带 `missingFields`。恢复后同一 release 可以签发，CONTEXT 条目的 `evaluationRunId` 回到 `aer.ctx.3b625b73-a5a2-4cdd-8b8c-1621ad09e4e5`。
 
 ## 3. materialized=false
 
@@ -78,17 +78,18 @@ item 132 起，Context 发布路径在写 passed `asset_evaluation_runs` 的同�
 ACX_CONTEXT_VERIFY_PG=embedded node --import tsx --test --test-reporter=spec test/acx-a-type-context-verify.test.mjs
 ```
 
-本轮结果：4 / 4 通过。断言锁住冻结后 `eval_status=unevaluated`、发布后 `evalStatusAtPublish=passed`（产品投影，无手工补列），以及发布时 `versionArtifactCount=0`；失败评估用例断言 `eval_status=failed` 且生命周期停在 `FROZEN`。同轮 `node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` exit 0。stdout 在 `runs/acx-a-type-context-verify.out.txt`。
+本轮结果：5 / 5 通过。断言锁住冻结后 `eval_status=unevaluated`、发布后 `evalStatusAtPublish=passed`（产品投影，无手工补列），以及发布时 `versionArtifactCount=0`；失败评估用例断言 `eval_status=failed` 且生命周期停在 `FROZEN`；投影事务异常用例（触发器使投影更新抛错）断言返回 500、`eval_status` 保持 `unevaluated`、passed 评估行被同事务 ROLLBACK 不落库、无 EVALUATED/PUBLISHED 生命周期事件，恢复后重绑成功投影为 `passed`。同轮 `node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` exit 0。stdout 在 `runs/acx-a-type-context-verify.out.txt`。
 
-相关回归（同一本地环境，PG18.4 embedded SQL_ASCII）：
+相关回归（同一本地环境，PG18.4 embedded SQL_ASCII；stdout 均在 `.tasks/in-progress/ACX-A-TYPE-CONTEXT.VERIFY/runs/`）：
 
-| 命令 | 结果 |
-|---|---|
-| `GAPA_R2_APP_WRITE_PG=embedded test/gapa-r2-00-app-write.test.mjs` | 7 / 7（含源码扫描守卫：`context` / `knowledge` / `tool` / `freezeAssetVersion` 不再出现 `UPDATE asset_version`；以及三条冻结路径受保护列与回滚） |
-| `test/acx-a-type-context-reference-closure.test.mjs` | 6 / 6（移除手工补 `eval_status`，断言发布后 `eval_status=passed`） |
-| `test/p1-10-manifest-wiring.test.mjs` | 13 / 13（移除 Context 手工补投影，含 RolePackage → BuildArtifact → ReleaseManifest → SessionManifest） |
-| `test/p1-context-provider.test.mjs` | 12 / 12 |
-| `test/context-composition.test.mjs` + `test/context-delivery.test.mjs` + `test/p1-context-acl-merge.test.mjs` + `test/p1-context-forge-adapter.test.mjs` + `test/release-signing.test.mjs` | 21 / 21（不依赖 DB） |
+| 命令 | 结果 | stdout |
+|---|---|---|
+| `GAPA_R2_APP_WRITE_PG=embedded test/gapa-r2-00-app-write.test.mjs` | 7 / 7（含源码扫描守卫：`context` / `knowledge` / `tool` / `freezeAssetVersion` 不再出现 `UPDATE asset_version`；以及三条冻结路径受保护列与回滚） | `runs/gapa-r2-00-app-write.out.txt` |
+| `test/acx-a-type-context-reference-closure.test.mjs` | 6 / 6（移除手工补 `eval_status`，断言发布后 `eval_status=passed`） | `runs/acx-a-type-context-reference-closure.out.txt` |
+| `test/p1-10-manifest-wiring.test.mjs` | 13 / 13（移除 Context 手工补投影，含 RolePackage → BuildArtifact → ReleaseManifest → SessionManifest） | `runs/p1-10-manifest-wiring.out.txt` |
+| `test/p1-context-provider.test.mjs` | 12 / 12 | `runs/p1-context-provider.out.txt` |
+| `test/context-composition.test.mjs` + `test/context-delivery.test.mjs` + `test/p1-context-acl-merge.test.mjs` + `test/p1-context-forge-adapter.test.mjs` + `test/release-signing.test.mjs` | 21 / 21（不依赖 DB） | `runs/context-nondb-regression.out.txt` |
+| `node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit` | exit 0（无诊断） | `runs/governance-tsc.out.txt` |
 
 ## 5. 缺口与未覆盖
 
@@ -99,6 +100,7 @@ ACX_CONTEXT_VERIFY_PG=embedded node --import tsx --test --test-reporter=spec tes
 
 ### 仍未覆盖 / 边界
 
+- **生命周期提交边界**：评估行写入与 `asset_version.eval_status` 投影在同一事务；随后 `publishContextProviderVersion` 通过 `transitionAssetVersionLifecycle` 分别提交 EVALUATED 与 PUBLISHED 的事件/投影（既有状态机路径），因此 `PUBLISHED` 是评估事务之后的另一次提交。当前 P0-1 / ACX 契约未要求评估与 PUBLISHED 在同一事务；若后续契约要求同一事务，需单独立项收敛。
 - 签发路由的 HTTP 正文不转发 `details.missingFields`。拒绝本身是 409，manifest 行数为 0。
 - Context 版本没有 `asset_artifact` 行。等价产物是 BuildArtifact 的 contexts 投影，加上 `materialized=false` 的五项引用。
 - 没有写入 `artifact_release_pointer.release_state='release.CONSUMABLE'`（计数为 0）。进入可消费标记仍要 §8。

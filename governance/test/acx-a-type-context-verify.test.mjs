@@ -636,6 +636,86 @@ test('负向：Context 评估失败投影 eval_status=failed，不迁移生命�
   assert.deepEqual(runs, [{ status: 'failed' }]);
 });
 
+test('回滚：评估投影事务异常时 ROLLBACK，eval_status 与评估行都不落库', async () => {
+  const providerId = 'cp.acx-context-rollback';
+  const assetId = 'context.acx.rollback';
+  const versionId = `${assetId}@1.0.0`;
+  const providerRef = 'acx-context-rollback@1.0.0';
+  const body = {
+    id: providerId,
+    name: 'ACX context rollback probe',
+    sourceKind: 'request-facts',
+    supportedScopes: [],
+    freshnessSeconds: 30,
+    authRequirements: { roles: [] },
+    assetId,
+    assetVersion: '1.0.0',
+    providerRef,
+    tenantId: TENANT,
+    publish: false,
+  };
+  const created = await call('POST', '/api/v1/context-providers', body);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const before = (await pool.query(
+    'SELECT eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(before.eval_status, 'unevaluated');
+  assert.equal(before.lifecycle_state, 'FROZEN');
+
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION acx_fail_eval_projection() RETURNS trigger
+    LANGUAGE plpgsql AS $fn$
+    BEGIN
+      IF NEW.id = '${versionId}' AND NEW.eval_status IS DISTINCT FROM OLD.eval_status THEN
+        RAISE EXCEPTION 'probe eval projection rollback';
+      END IF;
+      RETURN NEW;
+    END;
+    $fn$
+  `);
+  await pool.query(`
+    CREATE TRIGGER acx_fail_eval_projection
+    BEFORE UPDATE ON asset_version
+    FOR EACH ROW EXECUTE FUNCTION acx_fail_eval_projection()
+  `);
+  let failed;
+  try {
+    failed = await call('POST', `/api/v1/context-providers/${providerId}/bind-asset`, body);
+  } finally {
+    await pool.query('DROP TRIGGER IF EXISTS acx_fail_eval_projection ON asset_version');
+    await pool.query('DROP FUNCTION IF EXISTS acx_fail_eval_projection()');
+  }
+  assert.equal(failed.status, 500, JSON.stringify(failed.body));
+  const after = (await pool.query(
+    'SELECT eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(after.eval_status, 'unevaluated');
+  assert.equal(after.lifecycle_state, 'FROZEN');
+  const runs = (await pool.query(
+    `SELECT id, status FROM asset_evaluation_runs
+      WHERE asset_version_id=$1 AND gate_version='context.provider-contract/1'`,
+    [versionId],
+  )).rows;
+  assert.deepEqual(runs, [], 'failed projection must roll back the evaluation run');
+  const events = (await pool.query(
+    "SELECT to_state FROM asset_lifecycle_event WHERE asset_version_id=$1 AND to_state IN ('EVALUATED','PUBLISHED')",
+    [versionId],
+  )).rows;
+  assert.deepEqual(events, [], 'failed evaluation transaction must not advance lifecycle');
+
+  // 恢复后重绑可正常投影为 passed。
+  const retried = await call('POST', `/api/v1/context-providers/${providerId}/bind-asset`, body);
+  assert.equal(retried.status, 200, JSON.stringify(retried.body));
+  const projected = (await pool.query(
+    'SELECT eval_status, lifecycle_state FROM asset_version WHERE id=$1',
+    [versionId],
+  )).rows[0];
+  assert.equal(projected.eval_status, 'passed');
+  assert.equal(projected.lifecycle_state, 'PUBLISHED');
+});
+
 test('materialized=false：实时 resolve 不产生新 AssetVersion；外部正文不进 Manifest/DB', async () => {
   await pool.query(
     `INSERT INTO policy (subject, resource, action, data_scope, effect) VALUES ($1,$2,'context.resolve',$3,'allow')`,

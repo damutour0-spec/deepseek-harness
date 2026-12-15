@@ -1,0 +1,14 @@
+✔ 纯函数：CONTEXT Entry 五项字段缺任一 → CONTEXT_REFERENCE_CLOSURE_INCOMPLETE (12733.09ms)
+✔ 纯函数：Closure 五项字段缺任一 → CONTEXT_REFERENCE_CLOSURE_INCOMPLETE (1.387ms)
+✔ 夹具：Provider 发布产生不可变版本、内容摘要与 passed 评估证据 (256.9465ms)
+✔ 正向：ReleaseManifest CONTEXT 条目带齐五项引用字段并进入 SessionManifest (66.2481ms)
+✔ 反向：缺 Provider / 精确版本 / 身份 / 内容完整性 / 验证结果均拒绝签发 ReleaseManifest (77.2992ms)
+✔ materialized=false：实时 resolve 不产生新 AssetVersion；外部正文不进入 Release/Manifest/DB (22.1313ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15589.2511

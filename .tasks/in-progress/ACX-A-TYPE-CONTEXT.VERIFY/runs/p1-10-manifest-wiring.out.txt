@@ -1,0 +1,26 @@
+✔ AC-VAL-01/02：knowledge validate 接专用校验器（skeleton:false）+ contentDigest == 冻结 digest + 域内码 (10550.9557ms)
+✔ AC-VAL-03/04：context validate 接专用校验器（skeleton:false）+ providerRef/delivery/绑定/secret 负向 (10.3733ms)
+✔ AC-VAL-05：v63 收紧注册表 schema（两行 additionalProperties:false / x-p02-skeleton:false / 必填完整 / 可重入） (6.595ms)
+✔ 409：重复 freeze 经 POST /api/v1/assets/:id/versions → 409 ASSET_VERSION_ALREADY_EXISTS，旧行不变 (19.3308ms)
+[evidence] dependency_manifest = {"knowledge":[{"digest":"sha256:51e41796b20338cc5c92ddd7757bc1055d08bdc34cf722547ec3708326675ccf","assetId":"knowledge.p110-craft-spec","version":"1.0.0","assetVersionId":"knowledge.p110-craft-spec@1.0.0"}],"contexts":[{"digest":"sha256:459f0baee4dd4fb9c043f439194773a408167b0ab2801c61087e1b3099e18be6","assetId":"context.p110-order","version":"1.2.0","assetVersionId":"context.p110-order@1.2.0"}]}
+✔ 全链：BuildArtifact 固定 knowledge/contexts 精确版本 + digest（无 KB/MEMORY） (1.314ms)
+[evidence] ReleaseManifest KNOWLEDGE = {"type":"KNOWLEDGE","ref":"knowledge.p110-craft-spec","assetId":"knowledge.p110-craft-spec","version":"1.0.0","assetVersionId":"knowledge.p110-craft-spec@1.0.0","indexBuildId":"kib.063391ba-372f-47da-845f-55f1a5c344a3","providerRef":"ragflow-provider@1.0.0","delivery":"REFERENCE","digest":"sha256:51e41796b20338cc5c92ddd7757bc1055d08bdc34cf722547ec3708326675ccf","accessScope":"tenant:tenant-a","required":true,"mandatory":true,"metadata":{"schemaVersion":"eaagp.knowledge/v2","indexBuildDigest":"sha256:cc2a9e6c051ded021f41e3ad01990ca57edcb5c0835204121b03ec9dcc04fce0","retrievalMode":"hybrid","aclRef":"acl.knowledge.mfg-craft@v5"}}
+[evidence] ReleaseManifest CONTEXT  = {"type":"CONTEXT","ref":"context.p110-order","assetId":"context.p110-order","version":"1.2.0","assetVersionId":"context.p110-order@1.2.0","indexBuildId":null,"providerRef":"p110-order-context@1.2.0","delivery":"REFERENCE","digest":"sha256:459f0baee4dd4fb9c043f439194773a408167b0ab2801c61087e1b3099e18be6","accessScope":"tenant:tenant-a","required":true,"mandatory":true,"metadata":{"schemaVersion":"eaagp.context/v1","supportedSections":["work","realtime"],"freshnessSeconds":30,"sourceKind":"request-facts","evaluationRunId":"aer.ctx.685ad111-909b-4ce4-b141-1a6846b1759f","verificationDigest":"sha256:22bbee22fc396d2ccd90a7715937a7160bc415640925f018c47d579624d20f13"}}
+✔ 全链：ReleaseManifest 由生产路径产出 KNOWLEDGE/CONTEXT Entry（不再 KB/MEMORY）且验签通过 (3.7866ms)
+✔ 全链：SessionManifest 携带 KNOWLEDGE/CONTEXT 且验签通过（签名覆盖 Entry） (1.9589ms)
+[evidence] runtime KNOWLEDGE item = {"chunkId":"doc-001#c0","section":null,"title":null,"text":"[mock-fixture] doc-001 ks.mfg-engineering gen-2026-11-20 chunk 0","sourceRef":"ks.mfg-engineering","sourceVersion":"gen-2026-11-20","contentDigest":"sha256:4051d0958cf20bcc50b89ad35efd01c5e4414e034cb452ad8e5f3904050e81f0","assetVersionId":"knowledge.p110-craft-spec@1.0.0","indexBuildId":"kib.063391ba-372f-47da-845f-55f1a5c344a3","locator":{"documentId":"doc-001","chunkId":"doc-001#c0","sourceId":"ks.mfg-engineering","score":1},"score":1}
+✔ 全链：Runtime Resolve KNOWLEDGE → 200 来源/版本/digest + Decision/Audit（mock RAGFlow） (37.6727ms)
+[evidence] runtime CONTEXT item = {"chunkId":"fact:doc.workorder.WO-1100","section":"work","title":"doc.workorder.WO-1100","text":"工单 WO-1100 当前在焊接工序","sourceRef":"doc.workorder.WO-1100","sourceVersion":"gen-2026-11-26","contentDigest":"sha256:f163abfaa95485c1d6d14d30dd182032602d81ea8183a32dad1af407b4c99bbb","assetVersionId":"context.p110-order@1.2.0","indexBuildId":null,"locator":{"providerId":"cp.p110-order-context","importedFact":1,"providerRef":"p110-order-context@1.2.0"}}
+✔ 全链：Runtime Resolve CONTEXT → 200（Provider 绑定 + ACL/PDP） (15.115ms)
+✔ required 失败：节点能力缺失 → SM_REQUIRED_ENTRY_UNAVAILABLE（KNOWLEDGE/CONTEXT 各自独立） (2.2648ms)
+✔ required 失败：Grant 未声明 knowledge 能力 → SM_KNOWLEDGE_NOT_GRANTED (1.0232ms)
+✔ 历史兼容：P0 KB/MEMORY ReleaseManifest 仍可验签并签发 Session（KB/MEMORY 只读保留） (3.501ms)
+✔ 历史兼容：新生产者不写 KB/MEMORY usage_type，ReleaseManifest 也无 legacy Entry (3.401ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13525.0213
