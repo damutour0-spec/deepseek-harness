@@ -13,6 +13,8 @@
 //      「证据附注」（localPathNote），不作为数据来源或主字段。
 //   4. 执行证据只渲染 task_run.result.events 的摘要，不请求原始事件全量；DSH runtime session
 //      不从 events.sessionId 推断（实测该值为 taskId）。
+//   5. P11：Assigned ≠ Loaded。绿色 Ready 只由 skillLoad 装载报告（evidence.loaded，
+//      兼容历史 evidence.loadReport）支撑；列表 DTO 没有该报告，不把 session.status 计为 Ready。
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRight, Link2, LogIn, RefreshCw, ShieldAlert, TerminalSquare } from 'lucide-react'
@@ -35,7 +37,6 @@ import type {
   SessionDetail,
   SessionExecutionEvidence,
   SessionLifecycleEntry,
-  SessionListItem,
   SessionListResponse,
   SessionLoadFailure,
   SessionLoadItem,
@@ -44,8 +45,8 @@ import type {
   SessionTask,
   SessionTraceability,
 } from '@/types/sessionObservability'
-import { missingReasonLabel, statusTone } from '@/types/sessionObservability'
-import type { StatusDomain } from '@/types/sessionObservability'
+import { deliveryProjection, failureReasonText, missingReasonLabel, resourceAvailabilityGaps, statusTone } from '@/types/sessionObservability'
+import type { DeliveryProjection, StatusDomain } from '@/types/sessionObservability'
 import '@/session-observability.css'
 
 const NOT_RECORDED = '未记录'
@@ -125,6 +126,12 @@ function reasonOf(missing: MissingEntry[], field: string, fallback: string): str
 function ObsBadge({ value, domain = 'generic' }: { value: string | null | undefined; domain?: StatusDomain }) {
   const text = value && value.trim() ? value : NOT_RECORDED
   return <span className={`platform-status platform-status--${statusTone(value, domain)}`}><i />{text}</span>
+}
+
+function ProjectionBadge({ projection }: { projection: DeliveryProjection }) {
+  return <span className="obs-projection" data-projection={projection.kind} data-load-report={projection.supportedByLoadReport ? 'yes' : 'no'}>
+    <span className={`platform-status platform-status--${projection.tone}`}><i />{projection.label}</span>
+  </span>
 }
 
 /** 缺失项统一展示：后端 reason 原文 + 中文说明（不把 HTTP 错误码当 reason）。 */
@@ -239,15 +246,15 @@ function LoadFailureTable({ title, items }: { title: string; items: SessionLoadF
     <div className="obs-subhead">{title}（{items.length}）</div>
     <div className="data-table-wrap obs-table-wrap">
       <table className="data-table obs-table">
-        <thead><tr><th>type</th><th>ref</th><th>version</th><th>status</th><th>code</th><th>message（失败原因）</th></tr></thead>
+        <thead><tr><th>type</th><th>ref</th><th>version</th><th>status</th><th>code</th><th>失败原因（code · message）</th></tr></thead>
         <tbody>
           {items.map((item, index) => <tr key={`${item.ref ?? 'unknown'}-${index}`}>
             <td>{orMissing(item.type)}</td>
             <td className="mono">{orMissing(item.ref)}</td>
             <td className="mono">{orMissing(item.version)}</td>
             <td><ObsBadge value={item.status} domain="load" /></td>
-            <td className="mono">{orMissing(item.code)}</td>
-            <td className="obs-cell-wrap">{orMissing(item.message)}</td>
+            <td className="mono" data-field="code">{orMissing(item.code)}</td>
+            <td className="obs-cell-wrap obs-failure-reason" data-field="failure-reason">{failureReasonText(item)}</td>
           </tr>)}
         </tbody>
       </table>
@@ -262,7 +269,7 @@ function SkillLoadSection({ skillLoad, missing }: { skillLoad: SessionSkillLoad;
   const hasReport = skillLoad.loaded.length + skillLoad.degraded.length + skillLoad.failures.length > 0
   return <>
     <div className="obs-inline-status">
-      <ObsBadge value={skillLoad.status} domain="load" />
+      <span>skillLoad.status <code>{orMissing(skillLoad.status)}</code></span>
       <span>errorCode <code>{orMissing(skillLoad.errorCode)}</code></span>
       <span>receivedAt <code>{formatDateTime(skillLoad.receivedAt)}</code></span>
       <span>missingReason <code>{skillLoad.missingReason ?? '—'}</code></span>
@@ -398,7 +405,7 @@ function NodeSection({ node, missing }: { node: SessionNode; missing: MissingEnt
     <div className="obs-subhead">assignment（runtime_assignments）</div>
     {node.assignment ? <FieldGrid>
       <Field label="assignmentId" value={orMissing(node.assignment.assignmentId)} mono />
-      <Field label="state" value={orMissing(node.assignment.state)} />
+      <Field label="state（Assigned，不是 Loaded）" value={orMissing(node.assignment.state)} />
       <Field label="desiredReleaseId / observedArtifactId" value={`${orMissing(node.assignment.desiredReleaseId)} / ${orMissing(node.assignment.observedArtifactId)}`} mono />
       <Field label="observedDigest" value={shortDigest(node.assignment.observedDigest, 30)} mono />
       <Field label="acceptNewTasks" value={node.assignment.acceptNewTasks ? '是' : '否'} />
@@ -471,6 +478,31 @@ function SessionDetailView({ sessionId, tenantId, detail, onBack, onReload }: {
   </section>
 }
 
+function DeliveryProjectionPanel({ projection, gaps, showTroubleshoot }: {
+  projection: DeliveryProjection
+  gaps: ReturnType<typeof resourceAvailabilityGaps>
+  showTroubleshoot: boolean
+}) {
+  return <section className="obs-projection-panel" data-testid="delivery-projection" data-projection={projection.kind} data-load-report={projection.supportedByLoadReport ? 'yes' : 'no'}>
+    <div className="section-heading">
+      <div><span className="eyebrow">DELIVERY PROJECTION</span><h3>交付投影 · Assigned ≠ Loaded</h3></div>
+      <code>Loaded 只认 loadReport / evidence.loaded</code>
+    </div>
+    <div className="obs-projection-panel__body">
+      <ProjectionBadge projection={projection} />
+      <p className="obs-projection__note">{projection.note}</p>
+      <p className="hint">Ready 计数：{projection.kind === 'loaded' ? '1（本会话有 loadReport 支撑的 Ready）' : '0（没有 loadReport 支撑的 Ready）'}</p>
+      {gaps.length > 0 && <ul className="obs-gap-list">
+        {gaps.map((gap) => <li key={gap.code}><code>{gap.code}</code><span>{gap.message}</span></li>)}
+      </ul>}
+      {showTroubleshoot && <aside className="obs-troubleshoot" data-readonly="troubleshoot">
+        <strong>只读排查</strong>
+        <p>刷新详情只重新读取治理库里已经持久化的装载证据和失败原因。资源是否可用，到运行中心的节点资源页核对 resourceId、注册状态和 attestation。本页不创建会话、不提交装载、不终止会话，也不代节点重装。</p>
+      </aside>}
+    </div>
+  </section>
+}
+
 function SessionDetailBody({ data }: { data: SessionDetail }) {
   const role = data.role
   const release = data.release
@@ -482,6 +514,14 @@ function SessionDetailBody({ data }: { data: SessionDetail }) {
   const tasks = data.tasks
   const runtimeProfile = node?.runtime?.runtimeVersion ?? release?.runtimeVersion ?? null
   const taskStatuses = tasks.map((task) => task.status).filter((status): status is string => Boolean(status))
+  const projection = deliveryProjection({
+    sessionStatus: data.status,
+    skillLoad,
+    hasManifest: data.manifest !== null,
+    hasAssignment: Boolean(node?.assignment),
+  })
+  const resourceGaps = resourceAvailabilityGaps(node, data.missing)
+  const showTroubleshoot = projection.kind !== 'loaded' || resourceGaps.length > 0 || skillLoad.degraded.length > 0 || skillLoad.failures.length > 0
 
   return <>
     <div className="obs-title">
@@ -489,7 +529,8 @@ function SessionDetailBody({ data }: { data: SessionDetail }) {
         <span className="eyebrow">SESSION OBSERVABILITY / READ-ONLY</span>
         <h1>{data.sessionId}</h1>
         <div className="obs-title__meta">
-          <ObsBadge value={data.status} domain="session" />
+          <ProjectionBadge projection={projection} />
+          <span>会话状态 <code>{data.status}</code></span>
           <span>tenant <code>{data.tenantId}</code></span>
           <span>创建 {formatDateTime(data.createdAt)}</span>
           <span>更新 {formatDateTime(data.updatedAt)}</span>
@@ -501,6 +542,8 @@ function SessionDetailBody({ data }: { data: SessionDetail }) {
         <small>项 null + reason</small>
       </div>
     </div>
+
+    <DeliveryProjectionPanel projection={projection} gaps={resourceGaps} showTroubleshoot={showTroubleshoot} />
 
     <div className="section-heading obs-section-heading">
       <div><span className="eyebrow">BASIC INFO</span><h3>基本信息</h3></div>
@@ -718,7 +761,9 @@ export function SessionObservabilityPage({ onNotify }: { onNotify: (message: str
   )
   const detail = useSessionQuery<SessionDetail>(detailPath)
 
-  const count = (predicate: (item: SessionListItem) => boolean) => items.filter(predicate).length
+  const listProjections = items.map((item) => deliveryProjection({ sessionStatus: item.status }))
+  const assignedCount = listProjections.filter((item) => item.kind === 'assigned').length
+  const failedCount = listProjections.filter((item) => item.kind === 'load_failed' || item.kind === 'drift').length
   const taskTotal = items.reduce((total, item) => total + (Number.isFinite(item.taskCount) ? item.taskCount : 0), 0)
   const currentTenantLabel = tenants.find((item) => item.tenantId === tenantId)
 
@@ -737,15 +782,16 @@ export function SessionObservabilityPage({ onNotify }: { onNotify: (message: str
       workspace="运行中心"
       eyebrow="SESSION OBSERVABILITY / READ-ONLY"
       title="会话可观测性"
-      description="人类只读查看租户治理会话：状态、Role/Release/Node、装载报告、PDP 授权快照、运行时关联、执行证据与追溯链路。数据源为 EAAGP DB；缺失字段显示「未记录」+ reason。"
+      description="人类只读查看租户治理会话。Assigned（待装载）不等于 Loaded：绿色 Ready 只在详情的 loadReport（evidence.loaded，兼容历史 evidence.loadReport）支撑时出现。列表没有装载报告，不把 session.status=READY 计为已装载。缺失字段显示「未记录」+ reason。"
       secondary="刷新会话"
       onSecondary={() => { list.reload(); onNotify('会话列表已刷新') }}
     />
 
     <Metrics items={[
       { label: '本页会话', value: String(items.length), note: cursor ? '已使用游标翻页' : `GET /api/v1/tenants/${tenantId || '…'}/sessions` },
-      { label: 'Ready', value: String(count((item) => item.status === 'READY')), note: 'READY（不含 DEGRADED_READY）' },
-      { label: '装载异常', value: String(count((item) => item.status === 'LOAD_FAILED' || item.status === 'OFFLINE_HALTED')), note: 'LOAD_FAILED / OFFLINE_HALTED', alert: count((item) => item.status === 'LOAD_FAILED' || item.status === 'OFFLINE_HALTED') > 0 },
+      { label: 'Loaded/Ready', value: '未记录', note: '列表 DTO 不含 loadReport；不把 session.status=READY 计为已装载' },
+      { label: '待装载', value: String(assignedCount), note: 'MANIFEST_READY / LOADING / SESSION_CREATING' },
+      { label: '加载失败', value: String(failedCount), note: 'LOAD_FAILED / OFFLINE_HALTED / DRIFT', alert: failedCount > 0 },
       { label: 'Task 总数', value: String(taskTotal), note: 'count(task_run where session_id=?)' },
     ]} />
 
@@ -794,13 +840,18 @@ export function SessionObservabilityPage({ onNotify }: { onNotify: (message: str
             <th>状态</th><th>marketSessionId</th><th>Role</th><th>Release</th><th>Node</th><th>Task 数</th><th>创建时间</th><th>缺失</th>
           </tr></thead>
           <tbody>
-            {items.map((item) => <tr
+            {items.map((item) => {
+              const projection = deliveryProjection({ sessionStatus: item.status })
+              return <tr
               key={item.sessionId}
               tabIndex={0}
               onClick={() => setSelectedId(item.sessionId)}
               onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedId(item.sessionId) } }}
             >
-              <td><ObsBadge value={item.status} domain="session" /></td>
+              <td data-projection={projection.kind}>
+                <ProjectionBadge projection={projection} />
+                <code className="obs-projection__raw">{item.status}</code>
+              </td>
               <td className="mono obs-session-id" title={item.sessionId}>{item.sessionId}</td>
               <td>{item.role ? <span className="obs-cell-stack"><span>{item.role.roleName ?? item.role.roleId}</span><code>{item.role.roleId}{item.role.versionLabel ? ` · v${item.role.versionLabel}` : ''}</code></span> : <span className="obs-missing-inline">未记录 <code>ROLE_BASELINE_NOT_RECORDED</code></span>}</td>
               <td>{item.release ? <span className="obs-cell-stack"><span>{item.release.releaseId}</span><code>{item.release.status ?? '状态未记录'}</code></span> : <span className="obs-missing-inline">未记录 <code>RELEASE_NOT_RECORDED</code></span>}</td>
@@ -808,7 +859,8 @@ export function SessionObservabilityPage({ onNotify }: { onNotify: (message: str
               <td className="mono">{item.taskCount}</td>
               <td className="mono">{formatDateTime(item.createdAt)}</td>
               <td>{item.missing.length ? <span className="obs-missing-count" title={item.missing.map((entry) => `${entry.field}: ${entry.reason}`).join('\n')}>{item.missing.length} 项</span> : <span className="hint">—</span>}</td>
-            </tr>)}
+            </tr>
+            })}
           </tbody>
         </table>
       </div>

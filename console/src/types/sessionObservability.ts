@@ -318,14 +318,17 @@ const SESSION_STATUS_TONES: Record<string, StatusTone> = {
   SESSION_CREATING: 'warning',
   MANIFEST_READY: 'warning',
   LOADING: 'warning',
-  READY: 'success',
+  // P11：market_session.status=READY 不是 loadReport。绿色 Loaded 只由 deliveryProjection 在有装载报告时给出。
+  READY: 'neutral',
   DEGRADED_READY: 'warning',
   LOAD_FAILED: 'danger',
-  ACTIVE: 'success',
+  ACTIVE: 'neutral',
   TERMINATION_REQUESTED: 'warning',
   TERMINATING: 'warning',
   TERMINATED: 'neutral',
   OFFLINE_HALTED: 'danger',
+  UNKNOWN: 'warning',
+  DRIFT: 'danger',
 };
 
 const TASK_STATUS_TONES: Record<string, StatusTone> = {
@@ -347,6 +350,8 @@ const LOAD_STATUS_TONES: Record<string, StatusTone> = {
   FAILED: 'danger',
   DEGRADED: 'warning',
   SKIPPED: 'neutral',
+  UNKNOWN: 'warning',
+  DRIFT: 'danger',
 };
 
 export type StatusDomain = 'session' | 'task' | 'load' | 'generic';
@@ -361,4 +366,159 @@ export function statusTone(value: string | null | undefined, domain: StatusDomai
   if (key === 'FAILED' || key === 'FAILURE' || key === 'ERROR' || key === 'DENIED') return 'danger';
   if (key === 'PENDING' || key === 'DEGRADED') return 'warning';
   return 'neutral';
+}
+
+/**
+ * P11 交付投影（草案 §3.5）：Assigned ≠ Loaded。
+ * Loaded/Ready 只由装载报告支撑。装载报告是详情 `skillLoad`，
+ * 对应现网 `evidence.loaded` / `evidence.degraded` / `evidence.failures`，
+ * 并兼容历史 `evidence.loadReport`（后端已折进 skillLoad，页面不再读第二套字段）。
+ * 列表 DTO 没有 skillLoad：调用时传 null，不得把 session.status=READY 画成绿色。
+ */
+export type DeliveryProjectionKind =
+  | 'assigned'
+  | 'loaded'
+  | 'degraded'
+  | 'load_failed'
+  | 'unknown'
+  | 'drift'
+  | 'unrecorded';
+
+export type DeliveryProjection = {
+  kind: DeliveryProjectionKind;
+  label: string;
+  tone: StatusTone;
+  supportedByLoadReport: boolean;
+  note: string;
+};
+
+export type ResourceGap = { code: string; message: string };
+
+const ASSIGNED_SESSION_STATUSES = new Set(['SESSION_CREATING', 'MANIFEST_READY', 'LOADING']);
+
+function upperStatus(value: string | null | undefined): string {
+  return (value ?? '').trim().toUpperCase();
+}
+
+/** 有 loaded / degraded / failures 条目才算有装载报告。空数组 + READY 状态不是报告。 */
+export function hasLoadReport(skillLoad: Pick<SessionSkillLoad, 'loaded' | 'degraded' | 'failures'> | null | undefined): boolean {
+  if (!skillLoad) return false;
+  return skillLoad.loaded.length + skillLoad.degraded.length + skillLoad.failures.length > 0;
+}
+
+export function failureReasonText(item: Pick<SessionLoadFailure, 'code' | 'message'>): string {
+  const code = item.code?.trim() ?? '';
+  const message = item.message?.trim() ?? '';
+  if (!code && !message) return '未记录';
+  return `${code || '未记录'} · ${message || '未记录'}`;
+}
+
+function projection(
+  kind: DeliveryProjectionKind,
+  label: string,
+  tone: StatusTone,
+  supportedByLoadReport: boolean,
+  note: string,
+): DeliveryProjection {
+  return { kind, label, tone, supportedByLoadReport, note };
+}
+
+export function deliveryProjection(input: {
+  sessionStatus?: string | null;
+  skillLoad?: SessionSkillLoad | null;
+  hasManifest?: boolean;
+  hasAssignment?: boolean;
+}): DeliveryProjection {
+  const sessionStatus = upperStatus(input.sessionStatus);
+  const skillLoad = input.skillLoad ?? null;
+  const reportStatus = upperStatus(skillLoad?.status);
+  const supported = hasLoadReport(skillLoad);
+  const loadedCount = skillLoad?.loaded.length ?? 0;
+  const degradedCount = skillLoad?.degraded.length ?? 0;
+  const failureCount = skillLoad?.failures.length ?? 0;
+  const recordedSources = [
+    input.hasAssignment ? 'Assignment' : null,
+    input.hasManifest ? 'SessionManifest' : null,
+  ].filter((item): item is string => Boolean(item));
+
+  if (supported) {
+    if (reportStatus === 'DRIFT') {
+      return projection('drift', '漂移 DRIFT', 'danger', true, '装载报告状态为 DRIFT。这不是 Loaded，也不显示绿色 Ready。');
+    }
+    if (reportStatus === 'UNKNOWN') {
+      return projection('unknown', '未知 UNKNOWN', 'warning', true, '装载报告状态为 UNKNOWN。这不是 Loaded，也不显示绿色 Ready。');
+    }
+    if (reportStatus === 'LOAD_FAILED' || reportStatus === 'FAILED') {
+      return projection('load_failed', '加载失败 LOAD_FAILED', 'danger', true, '装载报告为 LOAD_FAILED。失败原因见下方 code 与 message，不冒充 Ready。');
+    }
+    if (reportStatus === 'DEGRADED_READY' || reportStatus === 'DEGRADED' || (degradedCount > 0 && failureCount === 0 && reportStatus !== 'READY' && reportStatus !== 'LOADED')) {
+      return projection('degraded', '降级就绪 DEGRADED_READY', 'warning', true, '降级：DEGRADED_READY 由装载报告的 degraded 条目支撑，不是完整 Ready。');
+    }
+    if (failureCount > 0 && loadedCount === 0) {
+      return projection('load_failed', '加载失败 LOAD_FAILED', 'danger', true, '装载报告含 failures 且没有 loaded 条目。不冒充 Ready。');
+    }
+    if (loadedCount > 0 && failureCount === 0 && degradedCount === 0) {
+      return projection('loaded', 'Loaded / Ready', 'success', true, 'Loaded 来自 loadReport（evidence.loaded，兼容历史 evidence.loadReport）。Assignment 与 Manifest 不能单独支撑这个状态。');
+    }
+    if (failureCount > 0) {
+      return projection('load_failed', '加载失败 LOAD_FAILED', 'danger', true, '装载报告含 failures。不把同时存在的 loaded 条目显示成绿色 Ready。');
+    }
+    if (degradedCount > 0) {
+      return projection('degraded', '降级就绪 DEGRADED_READY', 'warning', true, '降级：装载报告含 degraded 条目，不是完整 Ready。');
+    }
+    return projection('unrecorded', '未记录', 'neutral', false, '装载报告没有可判定的 loaded 结果。不推断 Ready。');
+  }
+
+  const claimed = reportStatus || sessionStatus;
+  if (claimed === 'DRIFT' || sessionStatus === 'DRIFT') {
+    return projection('drift', '漂移 DRIFT', 'danger', false, '状态为 DRIFT，且没有 loadReport。不显示绿色 Ready。');
+  }
+  if (claimed === 'UNKNOWN' || sessionStatus === 'UNKNOWN') {
+    return projection('unknown', '未知 UNKNOWN', 'warning', false, '状态为 UNKNOWN，且没有 loadReport。不显示绿色 Ready。');
+  }
+  if (claimed === 'LOAD_FAILED' || sessionStatus === 'LOAD_FAILED') {
+    return projection('load_failed', '加载失败 LOAD_FAILED', 'danger', false, '状态为 LOAD_FAILED，且没有 loadReport。不把失败显示成 Ready。');
+  }
+  if (claimed === 'OFFLINE_HALTED' || sessionStatus === 'OFFLINE_HALTED') {
+    return projection('load_failed', '离线中止 OFFLINE_HALTED', 'danger', false, '会话离线中止。没有 loadReport，不显示绿色 Ready。');
+  }
+  if (ASSIGNED_SESSION_STATUSES.has(sessionStatus)) {
+    return projection('assigned', '待装载', 'warning', false, `${sessionStatus} 是 Assigned / 待装载，不是 Loaded。`);
+  }
+  if (claimed === 'DEGRADED_READY' || claimed === 'DEGRADED') {
+    return projection('unrecorded', '未记录', 'warning', false, '状态为 DEGRADED_READY（降级），但没有 loadReport。不显示绿色 Ready，也不把降级写成已装载。');
+  }
+  if (sessionStatus === 'READY' || sessionStatus === 'ACTIVE' || recordedSources.length > 0) {
+    const sourceNote = recordedSources.length ? `目前只有 ${recordedSources.join(' / ')}。` : `会话状态为 ${sessionStatus || '空'}。`;
+    return projection('unrecorded', '未记录', 'neutral', false, `${sourceNote}没有 loadReport（evidence.loaded）。未记录，不显示绿色 Ready。`);
+  }
+  if (sessionStatus) {
+    return projection('unrecorded', '未记录', 'neutral', false, `会话状态为 ${sessionStatus}，没有 loadReport。不显示绿色 Ready。`);
+  }
+  return projection('unrecorded', '未记录', 'neutral', false, '没有会话装载报告。不推断 Ready。');
+}
+
+/** 无可用资源/节点的只读原因。不推断 attestation 有效，也不发起重装。 */
+export function resourceAvailabilityGaps(node: SessionNode | null | undefined, missing: MissingEntry[] = []): ResourceGap[] {
+  if (!node) {
+    const reason = missing.find((entry) => entry.field === 'node')?.reason ?? 'NODE_BINDING_NOT_RECORDED';
+    return [{ code: reason, message: '无可用节点：资源绑定未记录。' }];
+  }
+  const gaps: ResourceGap[] = [];
+  if (!node.resourceId.trim()) {
+    gaps.push({ code: 'RESOURCE_ID_MISSING', message: '无可用资源：resourceId 缺失。' });
+  }
+  if (!node.nodeId?.trim()) {
+    gaps.push({ code: 'NODE_ID_MISSING', message: '无可用节点：nodeId 缺失。' });
+  }
+  const registration = upperStatus(node.registrationStatus);
+  if (!registration) {
+    gaps.push({ code: 'REGISTRATION_NOT_RECORDED', message: '节点注册状态未记录，不能当成已注册。' });
+  } else if (registration !== 'REGISTERED') {
+    gaps.push({ code: 'NODE_NOT_REGISTERED', message: `节点未注册或不可用：registrationStatus=${node.registrationStatus}。` });
+  }
+  if (!node.attestationDigest?.trim()) {
+    gaps.push({ code: 'ATTESTATION_NOT_RECORDED', message: 'attestation 未记录：attestationDigest 缺失，不能证明节点证明仍有效。' });
+  }
+  return gaps;
 }
