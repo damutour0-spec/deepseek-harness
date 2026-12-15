@@ -34,7 +34,7 @@ Listing 提交经 GAPC-P0-02 的 `rereadPinnedRolePackageAuthority` 重读已对
 
 自报 `frozen=true`，服务器 `lifecycle_state=DRAFT`：409 `LISTING_AUTHORITY_NOT_FROZEN`。自报 digest 与包 digest 都不在拒绝体里，也不在审计 JSON 里。listing 仍是 `DRAFT`，revision 仍只有一行草稿，`authority_reconciled=false`，没有 `SUBMITTED`。
 
-自报 release digest 与权威行不同：409 `LISTING_AUTHORITY_DIGEST_MISMATCH`。拒绝体里的 `authoritativeDigest` 是服务器那一列，请求中的 digest 不出现。没有新的已提交 revision。自报 package digest 不同同样 409，拒绝体只有服务器的 `authoritativePackageDigest`。
+自报 release digest 与权威行不同：409 `LISTING_AUTHORITY_DIGEST_MISMATCH`。拒绝体里的 `authoritativeDigest` 是服务器那一列，请求中的 digest 不出现。没有新的已提交 revision。同一条 listing 再把草稿改成自报 package digest 后第二次提交，同样 409，拒绝体只有服务器的 `authoritativePackageDigest`。这条 listing 的 `authz_log` 恰好两行，第二行是新 INSERT，第一行的 `data_scope` 不改。
 
 ## 审计
 
@@ -52,7 +52,7 @@ v75 已收回 `eaagp_app` 对 `authz_log` 的 UPDATE / DELETE / TRUNCATE。本�
 
 ## 检查
 
-`node --import tsx --test --test-concurrency=1 test/gapc-p0-03-listing-authority.test.mjs test/market-listing.test.mjs`：15 pass / 0 fail。`npx tsc -p tsconfig.json --noEmit` 退出码 0。`git diff --check` 无输出。
+`node --import tsx --test --test-concurrency=1 test/gapc-p0-03-listing-authority.test.mjs test/market-listing.test.mjs`：15 pass / 0 fail（含同一 listing 连续两次对账失败、审计恰好两行）。`npx tsc -p tsconfig.json --noEmit` 退出码 0。`git diff --check` 无输出。
 
 ## CI 夹具
 

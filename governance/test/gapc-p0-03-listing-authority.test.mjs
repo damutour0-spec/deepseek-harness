@@ -434,7 +434,7 @@ test('自报 frozen=true 但服务器未冻结：无新提交，拒绝体不采�
   return { listingId: created.listingId, first: audit[0] };
 });
 
-test('自报 digest 与权威行不同：无新提交，拒绝体只有服务器 digest，审计再追加一行', async () => {
+test('同一 listing 连续两次自报 digest 对不上：两次都拒绝，审计追加第二行且第一行不改', async () => {
   const created = await createListing({
     rolePackageId: GOOD_PACKAGE,
     releaseId: SKILL_RELEASE,
@@ -458,35 +458,84 @@ test('自报 digest 与权威行不同：无新提交，拒绝体只有服务器
   assert.equal(rows[0].authority_reconciled, false);
   assert.equal((await pool.query('SELECT status FROM market_listing WHERE id=$1', [created.listingId])).rows[0].status, 'DRAFT');
 
-  const packageClaim = await createListing({
-    rolePackageId: GOOD_PACKAGE,
-    releaseId: SKILL_RELEASE,
-    packageDigest: CLAIMED_PACKAGE,
-    frozen: true,
-    dependenciesClosed: true,
-    evaluationStatus: 'PASSED',
+  const updated = await app.inject({
+    method: 'PUT',
+    url: `/api/v1/market/listings/${created.listingId}/revisions/lrev_001`,
+    headers: {
+      ...headers(),
+      'x-actions': 'mkt.listing.create,mkt.listing.update,mkt.listing.submit,mkt.catalog.read',
+    },
+    payload: {
+      title: 'GAPC P0-03',
+      summary: 'authority reconcile',
+      expectedRevisionDigest: created.currentRevision.revisionDigest,
+      source: {
+        rolePackageId: GOOD_PACKAGE,
+        releaseId: SKILL_RELEASE,
+        releaseContentDigest: SERVER_DIGEST,
+        packageDigest: CLAIMED_PACKAGE,
+        frozen: true,
+        dependenciesClosed: true,
+        evaluationStatus: 'PASSED',
+      },
+    },
   });
-  const packageRejected = await submit(packageClaim);
+  assert.equal(updated.statusCode, 200, updated.body);
+  const nextDigest = updated.json().currentRevision.revisionDigest;
+  assert.notEqual(nextDigest, created.currentRevision.revisionDigest);
+  const packageRejected = await app.inject({
+    method: 'POST',
+    url: `/api/v1/market/listings/${created.listingId}/revisions/lrev_001/submit`,
+    headers: headers(),
+    payload: { expectedRevisionDigest: nextDigest },
+  });
   assert.equal(packageRejected.statusCode, 409, packageRejected.body);
   assert.equal(packageRejected.json().error.code, 'LISTING_AUTHORITY_DIGEST_MISMATCH');
   assert.equal(packageRejected.json().error.details.authoritativePackageDigest, PACKAGE_DIGEST);
   assert.equal(JSON.stringify(packageRejected.json()).includes(CLAIMED_PACKAGE), false);
-  assert.equal((await revisionRows(packageClaim.listingId)).filter((row) => row.status === 'SUBMITTED').length, 0);
+  assert.equal(JSON.stringify(packageRejected.json()).includes('consumable'), false);
+  const afterRows = await revisionRows(created.listingId);
+  assert.equal(afterRows.length, 1);
+  assert.equal(afterRows[0].status, 'DRAFT');
+  assert.equal(afterRows[0].authority_reconciled, false);
+  assert.equal(afterRows.filter((row) => row.status === 'SUBMITTED').length, 0);
+  assert.equal((await pool.query('SELECT status FROM market_listing WHERE id=$1', [created.listingId])).rows[0].status, 'DRAFT');
 
-  const firstFailure = (await pool.query(
-    `SELECT id, data_scope FROM authz_log
+  const audit = (await pool.query(
+    `SELECT id, user_id, action, allowed, data_scope FROM authz_log
       WHERE resource=$1 AND action='mkt.listing.authority.reconcile' ORDER BY id`,
     [`market:listing:${created.listingId}`],
   )).rows;
-  assert.equal(firstFailure.length, 1);
-  const again = (await pool.query(
-    `SELECT id, data_scope FROM authz_log WHERE id=$1`,
-    [firstFailure[0].id],
-  )).rows[0];
-  assert.equal(again.data_scope, firstFailure[0].data_scope);
-  const scope = JSON.parse(again.data_scope);
-  assert.equal(scope.event, 'listing.authority.reconcile.failed');
-  assert.equal(scope.table, 'authz_log');
-  assert.equal(scope.authoritativeDigest, SERVER_DIGEST);
-  assert.equal(JSON.stringify(scope).includes(CLAIMED_DIGEST), false);
+  assert.equal(audit.length, 2);
+  assert.equal(audit[0].allowed, false);
+  assert.equal(audit[1].allowed, false);
+  assert.equal(audit[0].user_id, 'u.publisher');
+  assert.equal(audit[1].user_id, 'u.publisher');
+  assert.equal(audit[0].action, 'mkt.listing.authority.reconcile');
+  assert.ok(Number(audit[1].id) > Number(audit[0].id));
+  const firstScope = JSON.parse(audit[0].data_scope);
+  const secondScope = JSON.parse(audit[1].data_scope);
+  assert.equal(firstScope.event, 'listing.authority.reconcile.failed');
+  assert.equal(firstScope.table, 'authz_log');
+  assert.equal(firstScope.listingId, created.listingId);
+  assert.equal(firstScope.revisionNo, 'lrev_001');
+  assert.equal(firstScope.code, 'LISTING_AUTHORITY_DIGEST_MISMATCH');
+  assert.equal(firstScope.authoritativeDigest, SERVER_DIGEST);
+  assert.equal(firstScope.authoritativePackageDigest, null);
+  assert.equal(firstScope.authorityReconciled, false);
+  assert.equal(firstScope.claimedDigestAccepted, false);
+  assert.equal(JSON.stringify(firstScope).includes(CLAIMED_DIGEST), false);
+  assert.equal(secondScope.event, 'listing.authority.reconcile.failed');
+  assert.equal(secondScope.table, 'authz_log');
+  assert.equal(secondScope.listingId, created.listingId);
+  assert.equal(secondScope.revisionNo, 'lrev_001');
+  assert.equal(secondScope.code, 'LISTING_AUTHORITY_DIGEST_MISMATCH');
+  assert.equal(secondScope.authoritativePackageDigest, PACKAGE_DIGEST);
+  assert.equal(secondScope.authoritativeDigest, null);
+  assert.equal(secondScope.authorityReconciled, false);
+  assert.equal(secondScope.claimedDigestAccepted, false);
+  assert.equal(JSON.stringify(secondScope).includes(CLAIMED_PACKAGE), false);
+  assert.notEqual(audit[0].data_scope, audit[1].data_scope);
+  const again = (await pool.query('SELECT data_scope FROM authz_log WHERE id=$1', [audit[0].id])).rows[0];
+  assert.equal(again.data_scope, audit[0].data_scope);
 });
