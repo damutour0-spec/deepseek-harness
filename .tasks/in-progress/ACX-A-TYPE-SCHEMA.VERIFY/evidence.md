@@ -15,7 +15,7 @@
 | 迁移 | `applied=80 skipped=0` |
 | 证据性质 | 隔离库实跑。不是生产验收。生产仍 NOT ADMITTED |
 
-PostgreSQL 16 没有跑。本机 Docker daemon 未启动。UTF8 initdb 在 post-bootstrap 失败：`invalid byte sequence for encoding "UTF8": 0xc1 0xf5`（Windows 用户名不是合法 UTF-8）。测试改用 `--locale=C --encoding=SQL_ASCII` 再初始化。日志为 `starting PostgreSQL 18.4 on x86_64-windows`。SQL_ASCII 不转换字节。没有设置外部 `DATABASE_URL` 指向生产，没有连接生产。
+`gapa-r2-00-app-write.test.mjs` 依赖的 Docker PostgreSQL 16 本轮未复跑，也没有留下含 `server_version` 的输出，PG16 未覆盖。本卡实测为 embedded PostgreSQL 18.4。UTF8 initdb 在 post-bootstrap 失败：`invalid byte sequence for encoding "UTF8": 0xc1 0xf5`（Windows 用户名不是合法 UTF-8）。测试改用 `--locale=C --encoding=SQL_ASCII` 再初始化。日志为 `starting PostgreSQL 18.4 on x86_64-windows`。SQL_ASCII 不转换字节。没有设置外部 `DATABASE_URL` 指向生产，没有连接生产。
 
 `AUTH_DISABLED=true` 只用于这条隔离库的创建、冻结、岗位包、BuildArtifact、审批和 ReleaseManifest 签发。审批因此走隔离开发分支，`approved_by=dev`，不消费 SEC 审批。这不是生产鉴权证明。
 
@@ -112,9 +112,7 @@ node --import tsx --test --test-reporter=spec test/acx-a-type-schema-verify.test
 node --import tsx --test --test-concurrency=2 --test-reporter=spec test/acx-a-type-schema-release-closure.test.mjs test/asset-schema-s4.test.mjs test/p1-c2-tool-only-manifest.test.mjs test/skill-type-matrix.test.mjs test/schema-studio-content-get.test.mjs
 ```
 
-这五个文件 18 / 18 通过。Skill 矩阵的版本行仍是 `asset_type_code=null`、`type_schema_version=null`、`lifecycle_state=FROZEN`。P1-C2 无 Schema 引用时 manifest 行为不变。`schema-studio-content-get` 不连库，1 / 1 通过。
-
-同日较早，`gapa-r2-00-app-write.test.mjs` 对 Docker `postgres:16` 7 / 7 通过（提交 `1e1470e`）。本轮没有再跑它。
+这五个文件 18 / 18 通过。Skill 矩阵的版本行仍是 `asset_type_code=null`、`type_schema_version=null`、`lifecycle_state=FROZEN`。P1-C2 无 Schema 引用时 manifest 行为不变。`schema-studio-content-get` 不连库，1 / 1 通过。`gapa-r2-00-app-write.test.mjs` 的 Docker PG16 依赖本轮未复跑，未留输出。
 
 `acx-a-type-tool-verify.test.mjs` 与 `acx-a-type-tool-release-closure.test.mjs` **NOT RUN**。两文件把 initdb 固定成 UTF8，没有 SQL_ASCII 回落。本机 post-bootstrap 仍是 `0xc1 0xf5`。这是既有 Windows 用户名问题，不是这次产品改动的断言失败。
 
@@ -152,7 +150,7 @@ QA 看到 tools-only 响应顶层没有 `schemas`。核对后的口径是：
 - `schemas` 不参与 `content_digest` 是当前契约，见上一节。若以后要求工件摘要覆盖 Schema digest，需要另改公式并处理 ADR-0020，本 PR 没有做。
 - 没有写入 `artifact_release_pointer.release_state='release.CONSUMABLE'`（计数为 0）。进入 `release.CONSUMABLE` 仍要 §8。种子 `requiresApproval=false` 没有被写成已经可消费。
 - 父任务不因本证据标成 DONE。`release.CONSUMABLE` 仍是缺口。
-- 未覆盖：`acx-a-type-tool-verify.test.mjs` 与 `acx-a-type-tool-release-closure.test.mjs` 在本机 **NOT RUN**。两文件把 initdb 固定成 UTF8，没有 SQL_ASCII 回落，post-bootstrap 仍是 `invalid byte sequence for encoding "UTF8": 0xc1 0xf5`。全量 `npm test`、生产库、生产部署 **NOT RUN**。Ontology 的 `createOntologyBuildArtifact` 没有改，本证据没有为它单跑 ontology 矩阵。
+- 未覆盖：`gapa-r2-00-app-write.test.mjs` 的 Docker PG16 依赖项本轮未复跑、未留输出；本卡实测为 embedded PG18.4；PG16 未覆盖。`acx-a-type-tool-verify.test.mjs` 与 `acx-a-type-tool-release-closure.test.mjs` 在本机 **NOT RUN**。两文件把 initdb 固定成 UTF8，没有 SQL_ASCII 回落，post-bootstrap 仍是 `invalid byte sequence for encoding "UTF8": 0xc1 0xf5`。全量 `npm test`、生产库、生产部署 **NOT RUN**。真实引擎（RAGFlow/ContextForge）**NOT RUN**。Ontology 的 `createOntologyBuildArtifact` 没有改，本证据没有为它单跑 ontology 矩阵。
 
 ## 回滚
 
