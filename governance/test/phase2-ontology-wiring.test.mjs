@@ -128,8 +128,8 @@ async function seed(client) {
       [tool.assetId, TENANT],
     );
     await client.query(
-      `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version)
-       VALUES ($1,$2,'1.0.0',$3,$4::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.owner-a','ACTIVE','tool','eaagp.tool/v1')`,
+      `INSERT INTO asset_version (id, asset_id, version, content_digest, schema, deps, acl, eval_status, created_by, status, asset_type_code, type_schema_version, lifecycle_state, approval_id)
+       VALUES ($1,$2,'1.0.0',$3,$4::jsonb,'[]'::jsonb,'{}'::jsonb,'passed','u.owner-a','ACTIVE','tool','eaagp.tool/v1','PUBLISHED',$5)`,
       [tool.versionId, tool.assetId, digest, JSON.stringify({
         runtimeToolName: tool.runtimeToolName,
         namespace: tool.runtimeToolName.split('.')[0],
@@ -140,7 +140,7 @@ async function seed(client) {
         inputSchema: { type: 'object' },
         outputSchema: { type: 'object' },
         paramConstraints: {},
-      })],
+      }), `apr.p04b.tool.${index}`],
     );
     await client.query(
       `INSERT INTO asset_evaluation_runs (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, checks, created_by, finished_at)
@@ -349,6 +349,11 @@ test('P0-4b HTTP E2E：freeze(assetv_) → evaluate → publish → RolePackage(
   const published = await inject('POST', `/api/v1/asset-versions/${encodeURIComponent(NATIVE_ONTOLOGY_VERSION_ID)}/lifecycle`, { to: 'PUBLISHED' });
   assert.equal(published.statusCode, 200, published.body);
   assert.equal(bodyOf(published).state, 'PUBLISHED');
+  // GAPC-P0-02：组包经 P0-01 读模型，已发布本体还要有 approval_id 才能进入新闭包。
+  await pool.query(
+    `UPDATE asset_version SET approval_id=$2 WHERE id=$1 AND (approval_id IS NULL OR btrim(approval_id) = '')`,
+    [NATIVE_ONTOLOGY_VERSION_ID, 'apr.p04b.ontology'],
+  );
 
   // 4) 原生 RolePackage：assets.ontologies 精确版本。
   const rolePackage = await inject('POST', `/api/v1/roles/${encodeURIComponent(ROLE_ID)}/packages`, {
