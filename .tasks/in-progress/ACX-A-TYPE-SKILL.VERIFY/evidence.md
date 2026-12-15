@@ -7,6 +7,7 @@ item 125 实验室证据。没有合并，没有连接生产，没有写入 `rel
 | 任务卡 | item 125。先前 `ACX-A-TYPE-SKILL.VERIFY`（PR #101）记下应用层已禁止、库级仍可改，以及版本类型列为 null |
 | 基线 | `feat/eaagp001-ontology-skill` @ `1320133537ccb1b10563a169cedfd8309f93174e`（PR #113，含 v76） |
 | 分支 | `damutour0-spec/item-125-skill-digest-v77` |
+| PR | https://github.com/damutour0-spec/deepseek-harness/pull/116 （未合并） |
 | 迁移 | `governance/db/migration-v77-skill-content-digest-revoke.sql`。不改 v72 / v75 / v76 文本 |
 | 日期 | 2026-12-15 |
 | 环境 | Windows lab。Node v24.19.0 |
