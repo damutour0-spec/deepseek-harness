@@ -127,4 +127,19 @@ TaskRun 创建新增 `TASK_DEFINITION_NOT_ASSEMBLED` 门禁后，除已适配的
 
 ### 修复后提交
 
-- 新 SHA 与 PR #126 更新见协调消息（不合并、不碰生产）；v79（P0-03）合入后本分支仍需按编号顺序 rebase v80。
+- 新 SHA 与 PR #126 更新见协调消息（不合并、不碰生产）。
+
+## 8. Rebase 到含 v79（GAPC-P0-03）主线（2026-12-15 追加）
+
+- 主线：`origin/feat/eaagp001-ontology-skill` @ `e07f6ed`（PR #125 GAPC-P0-03 / v79 已合入）。
+- 操作：`git fetch origin` 后 `git rebase origin/feat/eaagp001-ontology-skill`；仅 `governance/db/migrations.mjs` 冲突，按序保留 v79 后追加 v80，并同步更新 `migration-v80-task-definition.sql` 头注释、`acx-run-td-02-task-definition.test.mjs`、`design.md`、`evidence.md`、`docs/contracts/task-definition.md` 的编号说明（B 线复核 `docs/ops/acx-run-td-02-b-review-20261215.md` 指出 P0-06 后续迁移号应改 v81/v82，本卡文档已改述，AC-M3 契约正文同步由对应任务处理）。
+- **迁移顺序确认**：`migrations.mjs` 数组顺序 **v78（`migration-v78-role-package-authority-manifest.sql`）→ v79（`migration-v79-market-listing-authority-reconciled.sql`）→ v80（`migration-v80-task-definition.sql`）**；v72–v80 连续、无空号/重复/乱序；v72–v79 文本未改。TD 专项测试新增断言：registry 无重复、v78 后紧跟 v79、v79 后紧跟 v80、v72–v80 尾段精确等于预期顺序，且新基线含 v79 列 `market_listing_revision.authority_reconciled`（默认 `false`），v80 与 v79 共存。
+- **按序子集/迁移兼容测试（rebased 后）**：
+  - `node --import tsx --test --test-concurrency=1 test/acx-run-td-02-task-definition.test.mjs test/p17-rit-migration.test.mjs test/gapc-p0-03-listing-authority.test.mjs test/gapc-p0-02-role-package-authority.test.mjs test/asset-v2-migration.test.mjs test/legacy-asset-version-map.test.mjs test/role-assignment-tenant.test.mjs test/s3-s6-migrations.test.mjs` → **51/51 pass, 0 fail**（p17 在 v59 后应用含 v78/v79/v80 的全部迁移通过；P0-03 v79 顺序断言 `migrations[v79Index-1] === v78` 通过）。
+- **TD-02 专项 / TaskRun / Lease / context 回归（rebased 后）**：
+  - 19 个引用 task-runs 的 governance 测试 + `automation-dispatch.test.mjs` → **194/194 pass, 0 fail**
+  - context 相关 7 文件（`context-delivery`、`context-composition`、`p1-context-provider`、`p1-context-acl-merge`、`p1-context-forge-adapter`、`p1-10-manifest-wiring`、`p1-12-node-tasks`）→ **50/50 pass, 0 fail**
+  - `npm run test:runtime` → **通过**（`Runtime regression suites passed`；chain-smoke 39/0、fleet-smoke 19/0、context-studio/asset/domain smokes 通过）
+  - `npm run test:ui` → **通过**（`UI fixture ready: taskRun=run...`；`Hermetic UI regression suites passed`，context snapshot UI 检查无 runtime error）
+- **构建/检查**：`npm run build`（tsc）通过；`git diff --check` 通过（exit 0）。
+- **未覆盖**：完整 `test/*.test.mjs` 本机 Windows 仍受无 Docker daemon（既有 ACX-A Docker postgres:16 测试）与高并发 embedded PG 超时限制；外部 PG16/跨平台 QA（CI Ubuntu）仍待 CI 结果；PR #126 不合并、不碰生产。
