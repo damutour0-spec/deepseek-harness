@@ -226,6 +226,9 @@ export const migrations = [
   // 不改 v72 / v75 / v76。角色仍由 ensureEaagpAppRole 在应用本文件前确保。
   // 单独重放 v72 会把表级 UPDATE 授回去，所以 v77 必须留在 v72 之后。
   'migration-v77-skill-content-digest-revoke.sql',
+  // GAPC-P0-02：新 RolePackage 的 dependency_manifest（Ontology 闭包）。可空，不回填，不改 content_digest。
+  // 不改 v72 / v75 / v76 / v77。旧行保持 NULL，不得当成已对账。
+  'migration-v78-role-package-authority-manifest.sql',
 ];
 
 // v72、v75、v77 的 GRANT/REVOKE 对象都依赖同一个 eaagp_app 角色。
