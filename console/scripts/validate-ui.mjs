@@ -26,7 +26,7 @@ const groups = [
   { group: '资产中心', items: [['资产目录与版本', 'connectors'], ['Tool Studio', 'tool-studio'], ['Skill Studio', 'skill-studio'], ['Ontology Studio', 'ontology-studio'], ['AI Modeling Studio', 'modeling-studio']] },
   { group: '知识与上下文', items: [['Knowledge Studio', 'knowledge-studio'], ['知识源', 'knowledge-sources'], ['ContextProvider', 'context-providers'], ['组合与注入预览', 'context-preview']] },
   { group: '任务、岗位与发布', items: [['RoleDefinition', 'role-definitions'], ['岗位包工作台', 'role-packages'], ['BuildArtifact', 'builds'], ['PackageRelease', 'releases'], ['发布审批', 'approvals'], ['统一部署中心', 'deployments']] },
-  { group: '运行中心', items: [['Node 与实例', 'fleet'], ['岗位 Assignment', 'assignments'], ['Task / TaskRun', 'tasks'], ['运行台账', 'ledger']] },
+  { group: '运行中心', items: [['Node 与实例', 'fleet'], ['岗位 Assignment', 'assignments'], ['Task / TaskRun', 'tasks'], ['运行台账', 'ledger'], ['交付会话', 'delivery-sessions']] },
 ]
 
 async function waitFor(url, timeout = 20000) {
@@ -148,7 +148,7 @@ try {
       if (rendered) { visitedViews.push(view); await screenshot(view) }
     }
   }
-  check('20 个正式视图全部覆盖', visitedViews.length === 20)
+  check('21 个正式视图全部覆盖', visitedViews.length === 21)
 
   await evaluate(`(() => { const input = document.querySelector('.global-search-wrap input'); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(input, 'ContextProvider'); input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); return true })()`)
   await sleep(200)

@@ -22,6 +22,7 @@ import ContextStudio from './ContextStudio'
 import { UsageGrantsPage } from './UsageGrantPages'
 import { MarketApplyPage, MySubscriptionsPage } from './MarketLifecyclePages'
 import { DshResourcesPage } from './DshResourcePages'
+import { DeliverySessionsPage } from './DeliverySessionPages'
 import { SessionObservabilityPage } from './SessionObservabilityPage'
 import { AutomationDispatchesPage } from './AutomationDispatchPages'
 import { RunReviewQueuePage } from './RunReviewPages'
@@ -86,6 +87,7 @@ export default function PlatformPage({
     case 'market-apply': return <MarketApplyPage onNotify={onNotify} />
     case 'my-subscriptions': return <MySubscriptionsPage onNotify={onNotify} />
     case 'dsh-resources': return <DshResourcesPage onNotify={onNotify} />
+    case 'delivery-sessions': return <DeliverySessionsPage onNotify={onNotify} onNavigate={onNavigate} />
     case 'sessions': return <SessionObservabilityPage onNotify={onNotify} />
     case 'dispatches': return <AutomationDispatchesPage onNotify={onNotify} />
     case 'review-tasks': return <RunReviewQueuePage onNotify={onNotify} />

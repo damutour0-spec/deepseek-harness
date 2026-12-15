@@ -1,0 +1,38 @@
+
+ RUN  v5.1.0 C:/Users/刘国良/orca/workspaces/deepseek harness/whiting/console
+
+ ✓ src/components/platform/asset-workbench/assetWorkbenchApi.test.ts (33 tests) 32ms
+ ✓ src/components/platform/__tests__/sec-approval-logic.test.ts (43 tests) 39ms
+ ✓ src/components/studios/shared/__tests__/Metrics.test.tsx (7 tests) 94ms
+ ✓ src/components/studios/shared/__tests__/StatusTag.test.tsx (6 tests) 85ms
+ ✓ src/components/platform/__tests__/market-utils.test.ts (16 tests) 11ms
+ ✓ src/components/studios/shared/__tests__/ValidationPanel.test.tsx (6 tests) 93ms
+ ✓ src/components/runtime/KnowledgeRefusalNotice.test.tsx (3 tests) 98ms
+ ✓ src/components/studios/shared/__tests__/StudioBoundary.test.tsx (5 tests) 72ms
+ ✓ src/components/studios/shared/__tests__/PageHeading.test.tsx (7 tests) 83ms
+ ✓ src/components/studios/shared/__tests__/StudioActions.test.tsx (10 tests) 131ms
+ ✓ src/components/platform/asset-workbench/__tests__/AssetWorkbenchCommon.test.tsx (8 tests) 119ms
+ ✓ src/components/studios/shared/__tests__/AssetBrowser.test.tsx (15 tests) 274ms
+ ✓ src/components/platform/asset-workbench/__tests__/AssetRegistryPage.test.tsx (3 tests) 243ms
+ ✓ src/components/platform/__tests__/market-lifecycle.test.tsx (6 tests) 286ms
+ ✓ src/components/studios/connector/__tests__/ConnectorStudio.test.tsx (6 tests) 355ms
+ ✓ src/components/platform/asset-workbench/__tests__/M1ViewsSmoke.test.tsx (6 tests) 173ms
+ ✓ src/components/platform/__tests__/fixture-listing-page.test.tsx (11 tests) 620ms
+ ✓ src/lib/runtimeRefusal.test.ts (8 tests) 8ms
+ ✓ src/components/platform/sessionObservabilityApi.test.ts (6 tests) 6ms
+ ✓ src/components/studios/connector/__tests__/defaults.test.ts (7 tests) 4ms
+ ✓ src/components/platform/__tests__/derive-runtime-tool-name.test.ts (3 tests) 3ms
+ ✓ src/api.test.ts (5 tests) 5ms
+ ✓ src/components/platform/__tests__/delivery-sessions.test.tsx (19 tests) 735ms
+ ✓ src/components/platform/__tests__/sec-approval-page.test.tsx (29 tests) 1845ms
+
+ Test Files  24 passed (24)
+      Tests  268 passed (268)
+   Start at  12:07:28
+   Duration  4.39s (environment 62%, setup 13%, tests 12%, import 6%, transform 5%, worker 1%)
+
+Environment  jsdom was created 24 times · 27.36s total, 62% of tracked time
+             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+             learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+exitcode=0

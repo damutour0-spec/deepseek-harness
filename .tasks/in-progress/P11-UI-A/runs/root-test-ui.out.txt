@@ -1,0 +1,89 @@
+
+> dsh-enterprise-agent-platform@3.1.0 test:ui
+> node scripts/regression.mjs --ui
+
+
+=== governance + console: isolated browser regression ===
+node.exe : (node:33428) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead t
+o security vulnerabilities, as the arguments are not escaped, only concatenated.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:33428) [D...y concatenated.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+> @mfg/governance@0.1.0 pretest:ui
+> node scripts/assert-node-runtime.mjs
+
+
+> @mfg/governance@0.1.0 test:ui
+> node scripts/test-ui-runtime.mjs
+
+[UI 1/5] Starting isolated PostgreSQL on 55434...
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory C:/Users/������/orca/workspaces/deepseek harness/whiting/governance/.pgdata-test-ui-36600 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+[STDERR] 2026-12-15 11:55:25.455 CST [23260] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+
+[STDERR] child process exited with exit code 1
+initdb:
+[STDERR] removing data directory "C:/Users/������/orca/workspaces/deepseek harness/whiting/governance/.pgdata-test-ui-36600"
+
+
+✗ Hermetic UI regression failed: Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: initdb: coul
+d not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+2026-12-15 11:55:25.455 CST [23260] FATAL:  invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+child process exited with exit code 1
+initdb: removing data directory "C:/Users/������/orca/workspaces/deepseek harness/whiting/governance/.pgdata-test-ui-36
+600"
+
+    at ChildProcess.<anonymous> (file:///C:/Users/%E5%88%98%E5%9B%BD%E8%89%AF/orca/workspaces/deepseek%20harness/whitin
+g/governance/node_modules/embedded-postgres/dist/index.js:176:36)
+    at ChildProcess.emit (node:events:509:28)
+    at maybeClose (node:internal/child_process:1141:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:306:5)
+
+✗ Regression failed: governance: test:ui failed with exit code 1
+exitcode=1

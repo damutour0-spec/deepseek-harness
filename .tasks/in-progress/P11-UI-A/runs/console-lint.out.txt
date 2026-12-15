@@ -1,0 +1,33 @@
+
+> my-app@0.0.0 lint
+> node node_modules/eslint/bin/eslint.js .
+
+
+C:\Users\刘国良\orca\workspaces\deepseek harness\whiting\console\src\components\platform\OntologyWorkspace.tsx
+  84:9  warning  The 'setModelText' function makes the dependencies of useCallback Hook (at line 95) change on every render. Move it inside the useCallback callback. Alternatively, wrap the definition of 'setModelText' in its own useCallback() Hook  react-hooks/exhaustive-deps
+
+C:\Users\刘国良\orca\workspaces\deepseek harness\whiting\console\src\components\studios\knowledge\KnowledgeStudio.tsx
+  35:6  warning  React Hook useEffect has a missing dependency: 'knowledge'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+C:\Users\刘国良\orca\workspaces\deepseek harness\whiting\console\src\components\studios\knowledge\hooks\useKnowledge.ts
+  53:6  warning  React Hook useCallback has a missing dependency: 'loadDocuments'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+C:\Users\刘国良\orca\workspaces\deepseek harness\whiting\console\src\components\studios\ontology\OntologyStudio.tsx
+  33:6  warning  React Hook useEffect has a missing dependency: 'ontology'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+  37:6  warning  React Hook useEffect has a missing dependency: 'ontology'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+C:\Users\刘国良\orca\workspaces\deepseek harness\whiting\console\src\components\studios\schema\SchemaStudio.tsx
+  31:6  warning  React Hook useEffect has a missing dependency: 'schema'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+  35:6  warning  React Hook useEffect has a missing dependency: 'schema'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+C:\Users\刘国良\orca\workspaces\deepseek harness\whiting\console\src\components\studios\skill\SkillStudio.tsx
+  34:6  warning  React Hook useEffect has a missing dependency: 'skill'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+  38:6  warning  React Hook useEffect has a missing dependency: 'skill'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+C:\Users\刘国良\orca\workspaces\deepseek harness\whiting\console\src\components\studios\tool\ToolStudio.tsx
+  34:6  warning  React Hook useEffect has a missing dependency: 'tool'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+  38:6  warning  React Hook useEffect has a missing dependency: 'tool'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 11 problems (0 errors, 11 warnings)
+
+exitcode=0

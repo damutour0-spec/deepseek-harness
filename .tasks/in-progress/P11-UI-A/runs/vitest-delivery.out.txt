@@ -1,0 +1,11 @@
+
+ RUN  v5.1.0 C:/Users/刘国良/orca/workspaces/deepseek harness/whiting/console
+
+ ✓ src/components/platform/__tests__/delivery-sessions.test.tsx (19 tests) 624ms
+
+ Test Files  1 passed (1)
+      Tests  19 passed (19)
+   Start at  12:08:02
+   Duration  1.62s (tests 42%, environment 33%, import 11%, transform 7%, setup 6%)
+
+exitcode=0
