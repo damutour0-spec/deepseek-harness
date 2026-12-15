@@ -1,0 +1,22 @@
+command: node --import tsx --test --test-reporter=spec test/acx-a-type-schema-verify.test.mjs
+cwd: governance
+node: v24.19.0
+date: 2026-12-15
+
+UTF8 initdb failed:
+FATAL: invalid byte sequence for encoding "UTF8": 0xc1 0xf5
+
+SQL_ASCII retry:
+[acx-schema-verify] postgres 18.4 encoding=SQL_ASCII applied=80 PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+SCHEMA_MATRIX {"postgres":"18.4 encoding=SQL_ASCII applied=80","create":{"assetId":"schema.acx.verify.imported","kind":"Schema","canonicalKind":"schema","tenantId":"tenant-a","status":"active"},"typedConfig":{"seedCode":"schema","typeSchemaVersion":"eaagp.schema/v1","dialect":"json-schema","dialectVersion":"2020-12","manifestType":null,"validatorId":"asset-type-structural-skeleton/v1","versionAssetTypeCode":"schema","versionTypeSchemaVersion":"eaagp.schema/v1","versionTypeColumns":"present"},"freeze":{"versionId":"schema.acx.verify.root@1.0.0","lifecycleState":"FROZEN","lifecycleProjection":"present","repeatStatus":409,"repeatCode":"SCHEMA_VERSION_ALREADY_EXISTS","digestUnchanged":true},"digest":{"contentDigest":"sha256:d4cecfb82093ce51237679d5dba1c6e34a6a01fae0073a0c575b458f5db526ba","recomputed":"sha256:d4cecfb82093ce51237679d5dba1c6e34a6a01fae0073a0c575b458f5db526ba"},"dependency":{"importedVersionId":"schema.acx.verify.imported@1.0.0","importedDigest":"sha256:aedfc8a010e2beed98a795565b9a3b6a30c187b6fd33726c167354aec7af0eac","matchesContentDigest":true,"closureDigest":"sha256:13419d8089e7bcfc57d3ccbbcd7fba6e6ad05ac8fc1af64fe69ace76ddefa446"},"verification":{"validationId":"sval_f0bc1ea402e53f53698b167c","status":"COMPLETED","result":"compatible","subjectDigest":"sha256:d4cecfb82093ce51237679d5dba1c6e34a6a01fae0073a0c575b458f5db526ba"},"buildArtifact":{"artifactId":"ba.1797303168207","contentDigest":"sha256:0ea15df329fdbb49b8907dda1aed23cdade2ba7ccf339ca2e57695d67268c38e","schemaDigestEmbedded":true,"schemaPointer":"dependency_manifest.schemas","schemaVersionId":"schema.acx.verify.root@1.0.0","toolBuildArtifactId":"ba.tool.87bfc66d-f0eb-4f3a-b07d-d138387fbe0e","toolBuildSchemaDigest":"sha256:d4cecfb82093ce51237679d5dba1c6e34a6a01fae0073a0c575b458f5db526ba","toolEvaluationState":"failed","toolFailedChecks":["reproducibleBuild"]},"release":{"releaseId":"rel.acx.schema.verify","packageStatus":"APPROVED","approvedBy":"dev","entryDigest":"sha256:d4cecfb82093ce51237679d5dba1c6e34a6a01fae0073a0c575b458f5db526ba","seedCode":"schema","seedTypeSchemaVersion":"eaagp.schema/v1","consumablePointers":0,"evaluationSource":"http","httpEvaluationStatus":200,"httpEvaluationState":"passed","httpEvaluationCode":null,"httpFailedChecks":[]}}
+
+SCHEMA_NEGATIVE {"case":"missing-seed","status":409,"code":"SCHEMA_SEED_MISSING","freezeStatus":409,"freezeCode":"SCHEMA_SEED_MISSING","definitionRows":0,"versionRows":0}
+SCHEMA_NEGATIVE {"case":"digest-mismatch","write":409,"issue":"SCHEMA_IMPORT_DIGEST_MISMATCH","manifestRows":0}
+SCHEMA_NEGATIVE {"case":"self-and-chain","self":"SCHEMA_IMPORT_SELF","chain":"SCHEMA_IMPORT_CYCLE"}
+SCHEMA_NEGATIVE {"case":"cross-tenant","owner":200,"hidden":404,"selected":403,"noTenant":403}
+
+tests 5
+pass 5
+fail 0
+duration_ms 27078

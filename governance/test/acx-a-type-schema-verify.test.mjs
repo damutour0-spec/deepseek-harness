@@ -20,7 +20,7 @@ import test, { after, before } from 'node:test';
 import Fastify from 'fastify';
 import { Client, Pool } from 'pg';
 
-import { digestContent } from '../src/compiler.ts';
+import { buildArtifactContentDigestPayload, digestContent } from '../src/compiler.ts';
 import {
   getActiveReleaseManifest,
   issueReleaseManifest,
@@ -342,6 +342,14 @@ test('矩阵八行：种子行、导入 Digest、校验、BuildArtifact 与 SCHE
   assert.equal(toolSchemas.length, 1);
   assert.equal(toolSchemas[0].assetVersionId, ROOT_VERSION_ID);
   assert.equal(toolSchemas[0].digest, rootDigest);
+  // 响应顶层 dependencyManifest 仍是 tools 闭包，不含 schemas。落库列才带 schemas。
+  assert.equal(Object.hasOwn(toolBuild.body.dependencyManifest ?? {}, 'schemas'), false);
+  assert.equal(toolBuild.body.artifact.content_digest, digestContent({
+    schemaVersion: 'eaagp.tool-build-artifact/v1',
+    patch: toolBuild.body.artifact.dependency_manifest.patch,
+    tools: toolBuild.body.dependencyManifest.tools,
+    closureDigest: toolBuild.body.dependencyManifest.closureDigest,
+  }));
   const toolEvaluation = await call('POST', '/api/v1/evaluation-runs', {
     id: 'evr.acx.schema.verify.toolsonly',
     artifactId: toolBuild.body.artifact.id,
@@ -362,6 +370,9 @@ test('矩阵八行：种子行、导入 Digest、校验、BuildArtifact 与 SCHE
   assert.equal(canonicalSchemas.length, 1);
   assert.equal(canonicalSchemas[0].assetVersionId, ROOT_VERSION_ID);
   assert.equal(canonicalSchemas[0].digest, rootDigest);
+  const canonicalPayload = buildArtifactContentDigestPayload(build.body);
+  assert.equal(Object.hasOwn(canonicalPayload, 'schemas'), false);
+  assert.equal(digestContent(canonicalPayload), artifactDigest);
   const schemaDigestEmbedded = JSON.stringify(build.body.dependency_manifest ?? {}).includes(rootDigest);
 
   const release = await call('POST', '/api/v1/package-releases', { id: RELEASE_ID, artifactId });
@@ -497,7 +508,7 @@ test('矩阵八行：种子行、导入 Digest、校验、BuildArtifact 与 SCHE
   console.log(`SCHEMA_MATRIX ${JSON.stringify(matrix)}`);
 }, { timeout: 180_000 });
 
-test('反向：缺种子行时 release-reference 拒绝，方言漂移在事务内拒绝', async () => {
+test('反向：缺种子行时 release-reference 与冻结都拒绝，方言漂移在事务内拒绝', async () => {
   await admin.query('CREATE TEMP TABLE acx_seed_type AS SELECT * FROM asset_type WHERE code = $1', ['schema']);
   await admin.query("CREATE TEMP TABLE acx_seed_schema AS SELECT * FROM asset_type_schema WHERE asset_type_code = 'schema'");
   try {
@@ -509,7 +520,21 @@ test('反向：缺种子行时 release-reference 拒绝，方言漂移在事务�
     const leaked = JSON.stringify(missing.body);
     assert.equal(leaked.includes(rootDigest), false);
     assert.equal(leaked.includes(importedDigest), false);
-    console.log(`SCHEMA_NEGATIVE ${JSON.stringify({ case: 'missing-seed', status: missing.status, code: codeOf(missing.body) })}`);
+    const seedlessId = 'schema.acx.verify.seedless';
+    const freezeMissing = await call('POST', '/api/v1/schemas', {
+      id: seedlessId,
+      name: 'Seedless',
+      version: '1.0.0',
+      tenantId: TENANT,
+      schema: { type: 'object' },
+    });
+    assert.equal(freezeMissing.status, 409, JSON.stringify(freezeMissing.body));
+    assert.equal(codeOf(freezeMissing.body), 'SCHEMA_SEED_MISSING');
+    const leftoverDefinition = (await admin.query('SELECT id FROM asset_definition WHERE id=$1', [seedlessId])).rows[0];
+    const leftoverVersion = (await admin.query('SELECT id FROM asset_version WHERE asset_id=$1', [seedlessId])).rows[0];
+    assert.equal(leftoverDefinition, undefined);
+    assert.equal(leftoverVersion, undefined);
+    console.log(`SCHEMA_NEGATIVE ${JSON.stringify({ case: 'missing-seed', status: missing.status, code: codeOf(missing.body), freezeStatus: freezeMissing.status, freezeCode: codeOf(freezeMissing.body), definitionRows: 0, versionRows: 0 })}`);
   } finally {
     await admin.query('INSERT INTO asset_type SELECT * FROM acx_seed_type');
     await admin.query('INSERT INTO asset_type_schema SELECT * FROM acx_seed_schema');
