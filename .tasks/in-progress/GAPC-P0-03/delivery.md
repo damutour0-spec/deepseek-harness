@@ -1,5 +1,7 @@
 # GAPC-P0-03 证据
 
+PR：https://github.com/damutour0-spec/deepseek-harness/pull/125 （不合并，L1 需独立 QA）
+
 Listing 提交经 GAPC-P0-02 的 `rereadPinnedRolePackageAuthority` 重读已对账 RolePackage，再经 GAPC-P0-01 的 `readAuthoritativeAssetRelease` 取这一条 Release。写入 revision 的 Release ID 与 Digest 是这次服务器回读的返回值。请求里的 `frozen`、`dependenciesClosed`、`evaluationStatus` 和 digest 不作为依据；自报 digest 只和服务器列比对。对不上就不进入 `IN_REVIEW`，不写新的 `SUBMITTED` revision。拒绝体不放入请求里的 digest。不写 `release.CONSUMABLE`，不称准入，不碰生产，不改 v72–v78，不改 node-agent。
 
 ## 库
