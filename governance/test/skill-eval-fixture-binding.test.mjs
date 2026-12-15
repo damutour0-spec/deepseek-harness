@@ -6,7 +6,7 @@
 // 未设置时启动一次性 embedded-postgres。不读调用方已有的 DATABASE_URL，不连生产。
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -230,9 +230,18 @@ after(async () => {
   restoreEnv();
 });
 
-test('隔离库与未做 content_digest 绑定', () => {
+test('隔离库与未做 content_digest 绑定', async () => {
   assert.match(boot.version.server_version, /^\d+/);
   assert.equal(boot.studioTestRunColumns.includes('content_digest'), false);
+  const { migrations } = await import('../db/migrations.mjs');
+  const file = 'migration-v76-asset-version-draft-revision.sql';
+  assert.equal(migrations.filter((name) => name === file).length, 1);
+  assert.ok(migrations.indexOf(file) > migrations.indexOf('migration-v74-artifact-release-pointer.sql'));
+  assert.equal(migrations.includes('migration-v75-asset-version-draft-revision.sql'), false);
+  const sql = readFileSync(new URL('../db/migration-v76-asset-version-draft-revision.sql', import.meta.url), 'utf8');
+  const executable = sql.replace(/--[^\n]*/g, '').trim();
+  assert.match(executable, /^ALTER TABLE asset_version ADD COLUMN IF NOT EXISTS draft_revision INTEGER;?$/);
+  assert.equal(/eaagp_app|REVOKE|GRANT/i.test(executable), false);
   console.log(`skill-eval-fixture engine=${boot.engine} server=${boot.version.server_version}`);
 });
 
