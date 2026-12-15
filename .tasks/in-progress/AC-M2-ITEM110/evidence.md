@@ -166,3 +166,35 @@ git diff --check
 - `flt_resource_tool_event`（列级收口）与 `lease_usage`（是否只追加）留待后续卡 / Owner 决定。
 - 未执行全量 `npm test`（本卡只跑相关审计/生命周期/Outbox/发布/Schema/审批/角色修订文件 + tsc）。
 - PR 尚未合并；迁移类合入需 owner 批准。
+
+## 跟随修复（PR #110 CI 双 fail）
+
+CI 三个失败用例都来自 `governance/test/p17-rit-migration.test.mjs`：旧 before hook 用 `migrations.filter((file) => file !== V59)`，把 v59 之后的全部迁移（现含 v75）提前到 v59 之前应用；v75 对 `runtime_audit_event` 做 REVOKE 时该表尚未由 v59 创建，报 `relation "runtime_audit_event" does not exist` (42P01)，导致 3 个用例 hook failed。
+
+修复（只改测试迁移应用顺序，不改 v59 expand-only 断言，不改 `migrations.mjs` 顺序语义）：
+
+- `p17-rit-migration.test.mjs` before hook 改为：`migrations.slice(0, v59Index)` → 插入 legacy `node` 行并捕获 `legacyNodeBeforeV59` → `applyFiles([V59])` → `migrations.slice(v59Index + 1)`（含 v60..v75）。
+- 用例里对「v59 未应用时 legacy 行无 `revocation_epoch`」的断言改为对 `legacyNodeBeforeV59` 断言（原意图保留）；用例仍会再次应用 v59 验证可重入。
+
+迁移列表乱序/排除扫描（`migrations.filter` / `slice` / 显式子集）：
+
+- `p17-rit-migration.test.mjs`：唯一 `filter(file !== V59)` 用法，已按上面修复。
+- `asset-v2-migration.test.mjs`：仅 `slice(0, v53Index)` 后单独应用 v53，不应用 v75；不受影响。
+- `legacy-asset-version-map.test.mjs`：仅 `slice(0, v70Index)` 后单独应用 v70，不应用 v75；不受影响。
+- `role-assignment-tenant.test.mjs`：仅 `slice(0, v35)` 后单独应用 v35，不应用 v75；不受影响。
+- `s3-s6-migrations.test.mjs`：显式 `PREREQUISITES` + `v41/v42/v43` 子集，不应用 v75；不受影响。
+- `authz-decision-index.test.mjs` 仅用 `migrations.filter` 统计登记次数；其余测试都按 `migrations.mjs` 完整顺序应用（v72 在 v75 前、v59/v60 建表在 v75 前）。无其它迁移顺序需要调整。
+
+修复后复跑（ASCII 临时副本，默认 embedded PG 18.4）：
+
+```text
+node --import tsx --test --test-reporter=spec --test-timeout=300000 test/p17-rit-migration.test.mjs
+```
+
+- **3 pass / 0 fail**（退出码 0）。
+
+相关回归复跑（`p17-rit-migration`、`p17-rit-pep`、`p1-7b-bearer-rit`、`p17-rit-authority`、`gapa-r2-02-audit-revoke`、`outbox`、`s6-audit-export`、`p07-erp-audit-db`、`asset-v2-lifecycle`、`asset-version-lifecycle`、`gapa-r3-01-txn/deliver/interrupt`、`gapa-r2-03-canonical-create`、`gapa-r2-04-asset-read-projection`、`gapc-p0-01-release-authority`、`legacy-asset-version-map`、`asset-v2-migration`、`role-assignment-tenant`、`s3-s6-migrations`、`skill-type-matrix`、`asset-schema-s4`、`acx-a-type-schema-release-closure`、`acx-a-type-schema-verify`、`rbr-role-definition-pg`、`p1-knowledge-index-build`、`ontology-api`、`sec-approvals-migration/decide/lifecycle`、`sec-approval-asset-consumption`、`package-release-sec-auth`、`acx-b-m2-consistency`、`asset-role-closure`）：
+
+- **296 tests，296 pass / 0 fail**（退出码 0，`--test-concurrency=1`）。
+- `governance> node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit`：退出码 0。
+- `git diff --check`：干净。

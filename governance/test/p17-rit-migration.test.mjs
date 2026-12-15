@@ -27,6 +27,7 @@ const V59 = 'migration-v59-phase2-runtime-identity.sql';
 
 let epg;
 let client;
+let legacyNodeBeforeV59;
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -62,11 +63,18 @@ before(async () => {
   await epg.createDatabase(DB);
   client = epg.track(new Client({ host: 'localhost', port: epg.options.port, user: USER, password: PASS, database: DB }));
   await client.connect();
-  // 先应用除 v59 外的全部迁移 → 构造历史数据 → 再应用 v59（验证 expand-only 回填）。
-  await applyFiles(client, migrations.filter((file) => file !== V59));
+  const v59Index = migrations.indexOf(V59);
+  assert.ok(v59Index > 0, 'v59 must be registered in migrations.mjs');
+  // 按迁移登记顺序分段：先 v59 之前 → 构造历史 node 行 → v59（验证 expand-only 回填）
+  // → v59 之后（含 v60..v75）。v75 对 runtime_audit_event 等表做 REVOKE，必须先由 v59 建表，
+  // 不能像旧写法那样把 v59 之后全部迁移提前到 v59 之前应用。
+  await applyFiles(client, migrations.slice(0, v59Index));
   await client.query(
     "INSERT INTO node (id, name, tenant_id, status, enrollment_status) VALUES ('node-legacy','legacy node','tenant-a','active','enrolled')",
   );
+  legacyNodeBeforeV59 = (await client.query("SELECT * FROM node WHERE id='node-legacy'")).rows[0];
+  await applyFiles(client, [V59]);
+  await applyFiles(client, migrations.slice(v59Index + 1));
 });
 
 after(async () => {
@@ -83,9 +91,9 @@ test('v59 is registered after v57 and before nothing else (P1-2 v58 stays free)'
 });
 
 test('v59 expands node, revocation, runtime audit and erp audit columns (re-runnable)', async () => {
-  const before = (await client.query("SELECT * FROM node WHERE id='node-legacy'")).rows[0];
-  assert.equal(Object.hasOwn(before, 'revocation_epoch'), false, 'v59 must add revocation_epoch');
+  assert.equal(Object.hasOwn(legacyNodeBeforeV59, 'revocation_epoch'), false, 'v59 must add revocation_epoch');
 
+  // before hook 已按顺序应用过 v59；这里再应用一次，验证可重入不报错。
   await applyFiles(client, [V59]);
 
   // 1) node.revocation_epoch：默认 1、NOT NULL、历史行回填 1
