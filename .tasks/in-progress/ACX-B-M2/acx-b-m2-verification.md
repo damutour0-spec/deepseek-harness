@@ -6,7 +6,7 @@
 | 任务 | ACX-B-M2 一致性验证（B 线最终验收；只加测试/证据，不改产品） |
 | 结论 | M2-1 ~ M2-7 在一次性隔离库实跑 **7 passed / 0 failed**；`tsc --noEmit` 通过 |
 | 性质 | **LAB 证据**。不是生产准入，不代表 M2 门通过，不启动后续 Release |
-| 数据库版本 | **embedded PostgreSQL 18.4**（`embedded-postgres@18.4.0-beta.17`）。**不是 `postgres:16`；PG16 仍未覆盖。** |
+| 数据库版本 | **embedded PostgreSQL 18.4**（`embedded-postgres@18.4.0-beta.17`，本文件原取证）。**PG16 复跑另见 [`acx-b-m2-pg16-rerun.md`](./acx-b-m2-pg16-rerun.md)：CI Docker `postgres:16` 实际 server_version 16.16，M2-1~7 全通过。** |
 | 基线 | `origin/feat/eaagp001-ontology-skill` @ `f2f64ec93d7f4ceb9532010afa478f3e3fb30081`（含 PR #91 `GAPA-R3-01.INTERRUPT`、`R3-01.TXN/DELIVER`、`ACX-A-REL-03`、`GAPA-R2-04`） |
 | 分支 / PR | `lab/acx-b-m2-consistency` / PR #92（base `feat/eaagp001-ontology-skill`） |
 | 取证时间 | 2026-12-14 18:14 +08:00 |
@@ -177,7 +177,7 @@ approval=1644  asset_outbox=1644  approval_outbox=1644  consume_audit=1644
 
 ## 4. 残余与边界（不构成生产准入）
 
-1. **PG16 未覆盖**：本次在 embedded **PostgreSQL 18.4** 上实跑；任务建议的 `postgres:16` 未执行。不要把本记录当作 PG16 结论；PG16 需在具备 Docker/`postgres:16` 的环境另跑。
+1. **PG16 复跑（后续已完成）**：本文件原取证在 embedded **PostgreSQL 18.4** 上实跑，任务建议的 `postgres:16` 当时未执行，不能把本记录当作 PG16 结论。PG16 复跑已在 item 109 补齐：CI `regression` run [49454873039](https://github.com/damutour0-spec/deepseek-harness/actions/runs/49454873039) 在 Docker `postgres:16`（`server_version=16.16 (Debian 16.16-1.pgdg13+1)`）上实跑 M2-1~7 全通过（`ok 1`~`ok 7`、`ok 66 - acx-b-m2 consistency`）；本地仍为 Docker 不可用回退 embedded 18.4（PG16 NOT RUN locally）。详见 [`acx-b-m2-pg16-rerun.md`](./acx-b-m2-pg16-rerun.md)。
 2. **数据库级审计不可改写未发放（后续项）**：`migration-v72` 只对 `asset_version` 的内容列 REVOKE，`eaagp_app` 对 `asset_audit_event`（以及其它 append-only 表）仍有表级 UPDATE/DELETE。本单 M2-4 的 PASS 仅是**应用层 + 链式哈希 + `(chain_id, sequence)` 唯一约束**，不暗示数据库级已强制。后续应单独开权限迁移：对 `asset_audit_event` 等 append-only 表 REVOKE UPDATE/DELETE，并把运行时角色切到 `eaagp_app`；该迁移不在本单。
 3. **授权/拒绝审计在业务事务之外**：`ASSET_SUBRESOURCE_PERMIT` 与跨租户 `DENY` 审计由授权/拒绝路径在业务事务之外写入（如 M2-2 的 DENY `xmin=1664` 与业务 `1644` 不同），本单的「四类发布业务事实」不包含它们，已显式计数并写明排除原因。
 4. **中断注入是测试注入**：M2-6/M2-7 在隔离库里终止后端/销毁连接，不是治理进程崩溃复现；提交后/投递中/并发仍未覆盖（见 §3）。
@@ -201,6 +201,11 @@ approval=1644  asset_outbox=1644  approval_outbox=1644  consume_audit=1644
 | `governance/test/acx-b-m2-consistency.test.mjs` | 独立测试文件，文件名含 `acx-b-m2`；M2-1 ~ M2-7；未覆盖项见证据 JSON 的 `notRun` |
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-evidence.json` | 本次实跑的结构化证据（tx id、四类记录、DENY 计数、悬空计数、审计前后哈希样本、APPROVED 子例、中断前后四类全无/全有、重试/重放一致性） |
 | `.tasks/in-progress/ACX-B-M2/acx-b-m2-branch-rerun.txt` | 分支 `lab/acx-b-m2-consistency` 实跑的完整 stdout（UTF-8，入库） |
+| `.tasks/in-progress/ACX-B-M2/acx-b-m2-pg16-rerun.md` | item 109 PG16 复跑记录（本地 embedded 18.4；CI Docker `postgres:16` 16.16 通过） |
+| `.tasks/in-progress/ACX-B-M2/acx-b-m2-pg16-ci-log-excerpt.txt` | CI run 49454873039 日志摘录（`mode=docker image=postgres:16 server_version=16.16`、M2-1~7 全通过） |
+| `.tasks/in-progress/ACX-B-M2/acx-b-m2-pg16-ci-evidence.json` | CI PG16 复跑的结构化证据（`pgMode=docker`、`pgImage=postgres:16`、`pgServerVersion=16.16...`、`pg16=true`） |
+| `.tasks/in-progress/ACX-B-M2/acx-b-m2-rerun-local.txt` | item 109 本地复跑完整 stdout（embedded 18.4，`PG16 NOT RUN`） |
+| `.tasks/in-progress/ACX-B-M2/acx-b-m2-rerun-local-evidence.json` | item 109 本地复跑结构化证据（`pgMode=embedded`、`pgServerVersion=18.4`、`pg16=false`） |
 
 校验和（**口径：Git blob（LF）内容哈希**）：
 

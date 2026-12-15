@@ -6,7 +6,8 @@
 | 任务 | item 109 — PG16 复跑 ACX-B-M2（测试/证据改动；不改产品逻辑、不改 M2 测试断言） |
 | 基线 | `origin/feat/eaagp001-ontology-skill` @ `8ae4ef8`（含 PR #108、#109 合并后的最新 `feat`） |
 | 分支 | `lab/acx-b-m2-pg16-rerun` |
-| PR | 待创建（base `feat/eaagp001-ontology-skill`；不合并，L1 需独立 QA） |
+| PR | PR #111（base `feat/eaagp001-ontology-skill`；不合并，L1 需独立 QA） |
+| 测试文件 SHA256 | `3640436C2BDDB958663B5F192FD67CC932C9019D13DE446ED6B6267D72E33125`（Git blob LF，commit `70ae9a0`） |
 | 性质 | **LAB 证据**，不是生产准入，不写 `release.CONSUMABLE` |
 
 ## 1. 测试改动（只改测试，不放宽断言）
@@ -48,9 +49,34 @@ node --import tsx "Z:\test\acx-b-m2-consistency.test.mjs"
 subst Z: /D
 ```
 
-## 3. CI 复跑（ubuntu-latest，Docker PG16 路径）
+## 3. CI 复跑（ubuntu-latest，Docker PG16 路径）—— **PASS**
 
-状态：**PENDING** —— 待 PR 的 GitHub Actions `regression` workflow 完成后在此回填 run 链接、时间与日志中的 `server_version`。
+| 项 | 值 |
+|---|---|
+| Run 链接 | https://github.com/damutour0-spec/deepseek-harness/actions/runs/49454873039 |
+| Workflow / 事件 | `regression` / `pull_request`（PR #111） |
+| Commit | `70ae9a071842afaeeb80599e2fb5c1605a54fb73` |
+| 结论 | **success**（job `regression` 7m0s） |
+| 时间（UTC） | 2026-12-15T03:25:30Z 创建，2026-12-15T03:32:35Z 完成（+08:00 为 11:25:30 ~ 11:32:35） |
+| 实际环境（日志） | `mode=docker image=postgres:16 server_version=16.16 (Debian 16.16-1.pgdg13+1)` |
+| 完整版本 | `PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit` |
+| 证据 JSON 字段 | `pgMode=docker`、`pgImage=postgres:16`、`pgServerVersion=16.16 (Debian 16.16-1.pgdg13+1)`、`pg16=true` |
+
+日志原文（2026-12-15T03:26:55Z，`Run complete regression`）：
+
+```text
+[acx-b-m2][env] mode=docker image=postgres:16 server_version=16.16 (Debian 16.16-1.pgdg13+1) version=PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+[acx-b-m2][env] PG16 RUN: server_version=16.16 (Debian 16.16-1.pgdg13+1) (mode=docker, image=postgres:16)
+```
+
+同一日志中 M2 用例结果：`ok 1` ~ `ok 7`（M2-1 ~ M2-7 全部通过），`ok 66 - acx-b-m2 consistency`。
+
+- 证据摘录：`.tasks/in-progress/ACX-B-M2/acx-b-m2-pg16-ci-log-excerpt.txt`
+- 结构化证据（从 CI 日志 `ACX_B_M2_EVIDENCE` 提取，JSON 校验通过）：
+  `.tasks/in-progress/ACX-B-M2/acx-b-m2-pg16-ci-evidence.json`
+  （注：TAP 日志把 `duplicateError` 中的 `\"` 转义成了 `\\"`；提取时只还原该转义，其余字段原样。）
+- **CI 结论：regression 在 Docker `postgres:16`（实际 server_version `16.16`）上实跑 ACX-B-M2 全 7 例通过，PG16 复跑完成。**
+- 说明：测试日志打印的是镜像 tag（`postgres:16`），未记录镜像 digest；实际服务端版本以日志的 `server_version=16.16` 为准。
 
 ## 4. 边界
 
