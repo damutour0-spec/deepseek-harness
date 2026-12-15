@@ -26,6 +26,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
+import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import {
   LEASE_RENEW_ACTION,
   LEASE_RENEW_FAILED,
@@ -153,7 +154,7 @@ async function seed(client) {
        (id, runtime_instance_id, role_id, desired_release_id, observed_artifact_id, observed_digest, state, accept_new_tasks, observed_accept_new_tasks)
      VALUES ('asg.a','dsh-a','role.a','rel.a','ba.a','sha256:artifact','ready',true,true)`,
   );
-
+  await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });
 }
 
 /** 按需创建一组 session + lease 夹具（租户级 sweep 下避免提前收口其它用例的夹具）。 */
@@ -188,7 +189,7 @@ function errorCodeOf(response) {
 async function createRun(id, binding, options = {}) {
   return app.inject({
     method: 'POST', url: '/api/v1/task-runs', headers: owner,
-    payload: { id, assignmentId: 'asg.a', marketSessionId: binding.sessionId, leaseId: binding.leaseId, input: { prompt: id }, ...options },
+    payload: { id, assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID, marketSessionId: binding.sessionId, leaseId: binding.leaseId, input: { prompt: id }, ...options },
   });
 }
 

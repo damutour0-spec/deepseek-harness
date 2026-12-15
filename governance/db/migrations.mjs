@@ -233,6 +233,11 @@ export const migrations = [
   // 已有行保持 false，不回填 true。不改 v72–v78。只依赖 v31 的 market_listing_revision，
   // 所以跳过 v78 的子集，以及 p17 在 v59 之后的后半段，都可以应用本文件。
   'migration-v79-market-listing-authority-reconciled.sql',
+  // ACX-RUN-TD-02：RUN 域 Task Definition 聚合（task_definition / task_definition_version）
+  // 与 TaskRun 固定事实列（task_definition_version_id + digest 快照，expand-only，不回填）。
+  // 编号是 v80，紧跟 v79（GAPC-P0-03，已合入主线）：v78（P0-02）→ v79（P0-03）→ v80（TD-02），
+  // 无空号/重复/乱序。不改 v72–v79 文本。旧 task_run 行保持 NULL，只读兼容；dispatch/start 失败关闭。
+  'migration-v80-task-definition.sql',
 ];
 
 // v72、v75、v77 的 GRANT/REVOKE 对象都依赖同一个 eaagp_app 角色。

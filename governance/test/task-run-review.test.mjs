@@ -9,6 +9,7 @@ import Fastify from 'fastify';
 import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
 import { Client, Pool } from 'pg';
 import { registerFleetV1 } from '../src/fleet-v1.ts';
+import { LEGACY_TASK_DEFINITION_VERSION_ID, seedAssembledTaskDefinitionFixture } from './task-definition-fixture.mjs';
 import { registerLeaseV1 } from '../src/lease-v1.ts';
 import { registerTaskRunReview } from '../src/task-run-review.ts';
 import { evaluateResultDelivery } from '../src/result-delivery-pdp.ts';
@@ -109,6 +110,7 @@ before(async () => {
   );
   // C2（task-19）：合法的会话 + 租约夹具，供 createRun 绑定。
   await insertSessionAndLease(client);
+  await seedAssembledTaskDefinitionFixture(client, { assignmentId: 'asg.a' });
   await client.end();
 
   pool = new Pool({ host: 'localhost', port: PORT, user: USER, password: PASS, database: DB, max: 4 });
@@ -127,7 +129,7 @@ const HIGH_RISK_TARGET = { type: 'WEBHOOK', uri: 'https://example.test/hook', da
 
 async function createRun(id, outputTarget) {
   // 夹具：每个 TaskRun 绑定同一个合法 market_session/market_lease（默认 enforce）。
-  const payload = { id, assignmentId: 'asg.a', marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: `TC-RUN-03 ${id}` } };
+  const payload = { id, assignmentId: 'asg.a', taskDefinitionVersionId: LEGACY_TASK_DEFINITION_VERSION_ID, marketSessionId: SESSION_ID, leaseId: MARKET_LEASE_ID, input: { prompt: `TC-RUN-03 ${id}` } };
   if (outputTarget !== undefined) payload.outputTarget = outputTarget;
   const response = await inject({ method: 'POST', url: '/api/v1/task-runs', headers: owner, payload });
   assert.equal(response.statusCode, 200, response.body);
