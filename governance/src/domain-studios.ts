@@ -231,7 +231,7 @@ export function registerDomainStudios(app: FastifyInstance, pool: Pool) {
         const test = (await client.query(`SELECT id FROM studio_test_runs WHERE draft_id=$1 AND draft_revision=$2 AND status='passed' ORDER BY created_at DESC LIMIT 1`, [draft.id, draft.revision])).rows[0];
         if (!test) throw { status: 409, code: 'SKILL_FIXTURE_REQUIRED', message: 'a passed fixed Skill regression is required before freeze' };
       }
-      const version = await freezeAssetVersion(client, { assetId: draft.asset_id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id, verifiedSkillBundle });
+      const version = await freezeAssetVersion(client, { assetId: draft.asset_id, version: req.body?.version, content: draft.content, createdBy: actor(req, req.body), draftId: draft.id, draftRevision: draft.revision, verifiedSkillBundle });
       await client.query('COMMIT');
       return { ...version, studioValidationRunId: validation.id };
     } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; } finally { client.release(); }

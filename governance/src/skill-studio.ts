@@ -17,6 +17,9 @@ function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+/** 写入 studio_test_runs.test_kind 的 SKILL 回归夹具种类。评估只认这一种。 */
+export const SKILL_REGRESSION_FIXTURE_KIND = 'skill-regression-fixture';
+
 // ==================== Skill 内容寻址（TG-12 / 契约 §2.1、§3.3 SKILL）====================
 
 export interface SkillBundleFile {
@@ -511,7 +514,7 @@ export function registerSkillStudio(app: FastifyInstance, pool: Pool) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
       [
         nowId('str'), draft.id, draft.revision,
-        'skill-regression-fixture', `regression-${fixture.id}`,
+        SKILL_REGRESSION_FIXTURE_KIND, `regression-${fixture.id}`,
         status, input, result.output, JSON.stringify(result.checks), actor(req, body),
       ],
     )).rows[0];
