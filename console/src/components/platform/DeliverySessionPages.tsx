@@ -11,6 +11,7 @@ import { EmptyBlock, ErrorBlock, Field, FieldGrid, LoadingBlock } from './Platfo
 import {
   formatDateTime,
   formatFailureReason,
+  redactManifestNonce,
   sessionDeliveryEvidence,
   sessionDeliveryProjection,
   sessionFailureReason,
@@ -249,6 +250,7 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
     session: active?.session,
     manifest: active?.manifest,
   })
+  const renderedManifest = active ? redactManifestNonce(active.manifest) : null
   const grantStatus = orMissing(
     active?.session.grant?.effectiveStatus
       ?? active?.session.grant?.grantEffectiveStatus
@@ -411,7 +413,7 @@ export function DeliverySessionsPage({ onNotify, onNavigate }: { onNotify: (mess
           </Section>
 
           <Section eyebrow="SESSION MANIFEST" title="签名 Manifest 正文" aside={<code>只读证据</code>}>
-            <pre className="json-view">{JSON.stringify(active.manifest, null, 2)}</pre>
+            <pre className="json-view">{JSON.stringify(renderedManifest, null, 2)}</pre>
             <p className="hint">E-03 Ready 证据只能由会话绑定资源提交；控制台不代理 Ready 回传，也不展示 lease nonce 等装载密钥。</p>
           </Section>
         </> : <>

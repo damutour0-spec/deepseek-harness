@@ -269,6 +269,26 @@ export function formatFailureReason(reason: DeliveryFailureReason): string {
   return reason.code ?? reason.message ?? '未记录（原因未知）'
 }
 
+export const REDACTED_NONCE = '已下发（控制台不回显）'
+
+/**
+ * 深度脱敏 Manifest 中的 nonce 字段（如 manifest.lease.nonce），返回新对象，不修改原始响应。
+ * 用于渲染签名 Manifest 正文前隐藏装载密钥；nonce 缺失时保持原样（null/undefined/空串）。
+ */
+export function redactManifestNonce(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => redactManifestNonce(item))
+  if (!value || typeof value !== 'object') return value
+  const result: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (key.toLowerCase() === 'nonce') {
+      result[key] = item === undefined || item === null || item === '' ? item : REDACTED_NONCE
+    } else {
+      result[key] = redactManifestNonce(item)
+    }
+  }
+  return result
+}
+
 export type DeliveryEvidenceRefs = {
   grantId: string | null
   releaseId: string | null

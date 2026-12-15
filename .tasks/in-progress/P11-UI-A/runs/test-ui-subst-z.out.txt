@@ -1,0 +1,221 @@
+
+> dsh-enterprise-agent-platform@3.1.0 test:ui
+> node scripts/regression.mjs --ui
+
+
+=== governance + console: isolated browser regression ===
+node.exe : (node:35508) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead t
+o security vulnerabilities, as the arguments are not escaped, only concatenated.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:35508) [D...y concatenated.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+> @mfg/governance@0.1.0 pretest:ui
+> node scripts/assert-node-runtime.mjs
+
+
+> @mfg/governance@0.1.0 test:ui
+> node scripts/test-ui-runtime.mjs
+
+[UI 1/5] Starting isolated PostgreSQL on 55434...
+The files belonging to this database system will be owned by user "������".
+This user must also own the server process.
+
+
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Chinese (Simplified)_China.936
+  LC_CTYPE:    Chinese (Simplified)_China.936
+  LC_MESSAGES: C
+  LC_MONETARY: Chinese (Simplified)_China.936
+  LC_NUMERIC:  Chinese (Simplified)_China.936
+  LC_TIME:     Chinese (Simplified)_China.936
+
+[STDERR] initdb: could not find suitable text search configuration for locale "Chinese (Simplified)_China.936"
+
+Encoding "GBK" implied by locale is not allowed as a server-side encoding.
+The default database encoding will be set to "UTF8" instead.
+The default text search configuration will be set to "simple".
+
+Data page checksums are enabled.
+
+creating directory Z:/governance/.pgdata-test-ui-37644 ...
+ok
+
+creating subdirectories ...
+ok
+
+selecting dynamic shared memory implementation ... windows
+
+selecting default "max_connections" ...
+100
+selecting default "shared_buffers" ...
+128MB
+selecting default time zone ...
+Asia/Shanghai
+
+creating configuration files ...
+ok
+
+running bootstrap script ...
+ok
+
+performing post-bootstrap initialization ...
+ok
+syncing data to disk ...
+ok
+
+
+Success. You can now start the database server using:
+
+    ^"Z^:^\governance^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"Z^:^\governance^\^.pgdata^-test^-ui^-37644^" -l logfile start
+
+
+2026-12-15 12:08:34.148 CST [38404] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+2026-12-15 12:08:34.152 CST [38404] LOG:  listening on IPv6 address "::1", port 55434
+
+2026-12-15 12:08:34.152 CST [38404] LOG:  listening on IPv4 address "127.0.0.1", port 55434
+
+2026-12-15 12:08:34.476 CST [39352] LOG:  database system was shut down at 2026-12-15 12:08:33 CST
+
+2026-12-15 12:08:34.484 CST [38404] LOG:  database system is ready to accept connections
+
+[UI 2/5] Applying all migrations...
+[UI 3/5] Starting isolated governance on 3000...
+{"level":30,"time":1797307716908,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","event":"erp.adapter.mode","erpAdapterMode":"mock","modeSource":"default","mockAllowed":true,"guardState":"mock_allowed","production":false,"productionSource":null,"configError":null,"runtime":"lazy","msg":"ERP adapter mode resolved at startup (runtime is constructed lazily)"}
+{"level":30,"time":1797307716925,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","enforcementMode":"enforce","envVar":"LEASE_ENFORCEMENT","configured":null,"msg":"[lease] TaskRun SessionLease enforcement mode: enforce"}
+{"level":30,"time":1797307716958,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","msg":"Server listening at http://127.0.0.1:3000"}
+{"level":30,"time":1797307716958,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","msg":"Server listening at http://192.168.23.200:3000"}
+{"level":30,"time":1797307716958,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","msg":"Server listening at http://172.24.16.1:3000"}
+{"level":30,"time":1797307716958,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","msg":"Server listening at http://172.20.208.1:3000"}
+{"level":30,"time":1797307716958,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","msg":"governance listening on :3000"}
+{"level":30,"time":1797307717029,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"01f3f06e-f65f-458f-8de6-48bf4f254e02","req":{"method":"GET","url":"/healthz","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54666},"msg":"incoming request"}
+{"level":30,"time":1797307717034,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"01f3f06e-f65f-458f-8de6-48bf4f254e02","res":{"statusCode":200},"responseTime":4.414499999999975,"msg":"request completed"}
+[UI 4/5] Creating browser-test lineage through real APIs...
+{"level":30,"time":1797307717144,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"185c1493-794f-4419-b301-e47bc02a12e2","req":{"method":"POST","url":"/api/v1/assets","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717331,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"185c1493-794f-4419-b301-e47bc02a12e2","res":{"statusCode":200},"responseTime":186.65210000000002,"msg":"request completed"}
+{"level":30,"time":1797307717337,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f2f80cf9-cb00-478c-95c0-de7db15a0441","req":{"method":"POST","url":"/api/v1/assets","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717340,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f2f80cf9-cb00-478c-95c0-de7db15a0441","res":{"statusCode":200},"responseTime":2.8804999999999836,"msg":"request completed"}
+{"level":30,"time":1797307717352,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"b2da7004-7ac2-43b9-83e3-c7125524e829","req":{"method":"POST","url":"/api/v1/assets/schema.ui-fixture.mxo6ly4u/drafts","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717356,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"b2da7004-7ac2-43b9-83e3-c7125524e829","res":{"statusCode":200},"responseTime":3.845399999999927,"msg":"request completed"}
+{"level":30,"time":1797307717369,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f9f80e43-f088-4bc8-a99e-68dc2b400619","req":{"method":"POST","url":"/api/v1/assets/schema.ui-fixture.mxo6ly4u/drafts/draft.1797307717354/freeze","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717382,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f9f80e43-f088-4bc8-a99e-68dc2b400619","res":{"statusCode":200},"responseTime":12.93100000000004,"msg":"request completed"}
+{"level":30,"time":1797307717384,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"5d02f44e-9b6d-4cce-8edf-1ccbeb68cd5c","req":{"method":"POST","url":"/api/v1/asset-evaluation-runs","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717390,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"5d02f44e-9b6d-4cce-8edf-1ccbeb68cd5c","res":{"statusCode":200},"responseTime":5.905099999999948,"msg":"request completed"}
+{"level":30,"time":1797307717402,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0ee03330-49d9-4a7d-b6a2-13cfd01051b9","req":{"method":"POST","url":"/api/v1/assets/schema.ui-fixture.mxo6ly4u/versions/1.0.0/publish","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717408,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0ee03330-49d9-4a7d-b6a2-13cfd01051b9","res":{"statusCode":200},"responseTime":5.537000000000035,"msg":"request completed"}
+{"level":30,"time":1797307717420,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"686def43-1f6e-4dac-a60b-622d461d9a89","req":{"method":"POST","url":"/api/v1/assets/tool.ui-fixture.mxo6ly4u/drafts","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717422,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"686def43-1f6e-4dac-a60b-622d461d9a89","res":{"statusCode":200},"responseTime":2.0956999999998516,"msg":"request completed"}
+{"level":30,"time":1797307717436,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f8abe7ff-f19e-40c8-9792-197b180e1e71","req":{"method":"POST","url":"/api/v1/assets/tool.ui-fixture.mxo6ly4u/drafts/draft.1797307717421/freeze","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717443,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f8abe7ff-f19e-40c8-9792-197b180e1e71","res":{"statusCode":200},"responseTime":7.5190000000000055,"msg":"request completed"}
+{"level":30,"time":1797307717453,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"40887565-c6cd-4aab-9fd5-e6bd5cba8e8c","req":{"method":"POST","url":"/api/v1/asset-evaluation-runs","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717458,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"40887565-c6cd-4aab-9fd5-e6bd5cba8e8c","res":{"statusCode":200},"responseTime":4.804599999999937,"msg":"request completed"}
+{"level":30,"time":1797307717469,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"a2af2b41-53cf-44e0-be50-b6c35577e4b7","req":{"method":"POST","url":"/api/v1/assets/tool.ui-fixture.mxo6ly4u/versions/1.0.0/publish","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717474,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"a2af2b41-53cf-44e0-be50-b6c35577e4b7","res":{"statusCode":200},"responseTime":5.05619999999999,"msg":"request completed"}
+{"level":30,"time":1797307717475,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"7c82ae62-7e72-4554-99b7-8b7937a5b305","req":{"method":"POST","url":"/api/v1/assets","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717476,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"7c82ae62-7e72-4554-99b7-8b7937a5b305","res":{"statusCode":200},"responseTime":1.4859000000001288,"msg":"request completed"}
+{"level":30,"time":1797307717487,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0ce5ebca-a4d1-4b4f-a111-5c336d89eadb","req":{"method":"POST","url":"/api/v1/assets/skill.ui-fixture.mxo6ly4u/drafts","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717489,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0ce5ebca-a4d1-4b4f-a111-5c336d89eadb","res":{"statusCode":200},"responseTime":1.7427999999999884,"msg":"request completed"}
+{"level":30,"time":1797307717502,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f04d11b2-2aa7-474e-8332-9262a36feec9","req":{"method":"POST","url":"/api/v1/assets/skill.ui-fixture.mxo6ly4u/drafts/draft.1797307717488/freeze","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717516,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f04d11b2-2aa7-474e-8332-9262a36feec9","res":{"statusCode":200},"responseTime":14.279600000000073,"msg":"request completed"}
+{"level":30,"time":1797307717532,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0f45fb14-6ebe-4728-81a2-b8b55c965613","req":{"method":"POST","url":"/api/v1/asset-evaluation-runs","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717536,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0f45fb14-6ebe-4728-81a2-b8b55c965613","res":{"statusCode":200},"responseTime":3.878600000000006,"msg":"request completed"}
+{"level":30,"time":1797307717547,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"d20a8595-9ba7-44da-818c-22af1f8eade0","req":{"method":"POST","url":"/api/v1/assets/skill.ui-fixture.mxo6ly4u/versions/1.0.0/publish","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717551,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"d20a8595-9ba7-44da-818c-22af1f8eade0","res":{"statusCode":200},"responseTime":3.671000000000049,"msg":"request completed"}
+{"level":30,"time":1797307717554,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"1bba16b7-418b-4363-bce7-0de37cdfa520","req":{"method":"POST","url":"/api/v1/roles","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717556,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"1bba16b7-418b-4363-bce7-0de37cdfa520","res":{"statusCode":200},"responseTime":2.1489999999998872,"msg":"request completed"}
+{"level":30,"time":1797307717571,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"edc58e41-b594-4408-aa97-d09ddbf04838","req":{"method":"POST","url":"/api/v1/roles/role.ui-fixture.mxo6ly4u/packages","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717574,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"50ed1bf2-6e75-472d-a680-7a2fb0fd8c52","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":54672},"msg":"incoming request"}
+{"level":30,"time":1797307717578,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"edc58e41-b594-4408-aa97-d09ddbf04838","res":{"statusCode":200},"responseTime":6.215099999999893,"msg":"request completed"}
+{"level":30,"time":1797307717586,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"e772e910-d676-4f3a-adb8-ec0dca3a162d","req":{"method":"POST","url":"/api/v1/build-artifacts","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717592,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"e772e910-d676-4f3a-adb8-ec0dca3a162d","res":{"statusCode":200},"responseTime":6.097700000000032,"msg":"request completed"}
+{"level":30,"time":1797307717604,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"b769d7bf-2d37-4747-97b9-8d4882216b4f","req":{"method":"POST","url":"/api/v1/package-releases","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717606,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"b769d7bf-2d37-4747-97b9-8d4882216b4f","res":{"statusCode":200},"responseTime":2.237500000000182,"msg":"request completed"}
+{"level":30,"time":1797307717607,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"5163ee60-9dfc-45fc-a95d-56c384e87ce7","req":{"method":"POST","url":"/api/v1/evaluation-runs","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717611,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"5163ee60-9dfc-45fc-a95d-56c384e87ce7","res":{"statusCode":200},"responseTime":4.7029,"msg":"request completed"}
+{"level":30,"time":1797307717620,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"1e37bc4e-321c-426c-b17c-af06b926977d","req":{"method":"POST","url":"/api/v1/package-releases/rel.1797307717604/approve","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717625,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"1e37bc4e-321c-426c-b17c-af06b926977d","res":{"statusCode":200},"responseTime":5.123100000000022,"msg":"request completed"}
+{"level":30,"time":1797307717626,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"a504f92a-41c9-4183-a940-4c58f8d28a4d","req":{"method":"POST","url":"/api/v1/enrollment-tokens","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717627,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"a504f92a-41c9-4183-a940-4c58f8d28a4d","res":{"statusCode":200},"responseTime":1.7813000000001011,"msg":"request completed"}
+{"level":30,"time":1797307717634,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"50ed1bf2-6e75-472d-a680-7a2fb0fd8c52","res":{"statusCode":200},"responseTime":59.93029999999999,"msg":"request completed"}
+{"level":30,"time":1797307717635,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f26feda4-9e6f-4a49-96e4-7ea68258549a","req":{"method":"POST","url":"/api/v1/nodes","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717638,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"f26feda4-9e6f-4a49-96e4-7ea68258549a","res":{"statusCode":200},"responseTime":2.743299999999863,"msg":"request completed"}
+{"level":30,"time":1797307717651,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"4b8181ac-4ef8-49cd-9259-2f5344928487","req":{"method":"POST","url":"/api/v1/runtime-instances","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717653,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"4b8181ac-4ef8-49cd-9259-2f5344928487","res":{"statusCode":200},"responseTime":2.0437999999999192,"msg":"request completed"}
+{"level":30,"time":1797307717669,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0ae57dda-7824-45d0-8a8f-f450071e1f97","req":{"method":"POST","url":"/api/v1/runtime-assignments","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717673,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0ae57dda-7824-45d0-8a8f-f450071e1f97","res":{"statusCode":200},"responseTime":3.7083999999999833,"msg":"request completed"}
+{"level":30,"time":1797307717674,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"75afae8c-fa22-4c64-ad62-d845f922360e","req":{"method":"POST","url":"/api/v1/release-targets","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717675,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"75afae8c-fa22-4c64-ad62-d845f922360e","res":{"statusCode":200},"responseTime":1.6026999999999134,"msg":"request completed"}
+{"level":30,"time":1797307717687,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"e80ba934-664d-4046-b622-5ba7c8b5033b","req":{"method":"POST","url":"/api/v1/runtime-instances/dsh-ui-fixture-mxo6ly4u/heartbeat","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717688,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"e80ba934-664d-4046-b622-5ba7c8b5033b","res":{"statusCode":200},"responseTime":1.5649000000000797,"msg":"request completed"}
+{"level":30,"time":1797307717702,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"c136af1e-289a-499f-9288-fed38eae35bd","req":{"method":"POST","url":"/api/v1/runtime-assignments/asg.1797307717671/heartbeat","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717704,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"c136af1e-289a-499f-9288-fed38eae35bd","res":{"statusCode":200},"responseTime":1.7117000000000644,"msg":"request completed"}
+{"level":30,"time":1797307717720,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"d74eb5e2-40b9-41be-8e2b-c1022493acfd","req":{"method":"POST","url":"/api/v1/context-providers","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717727,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"d74eb5e2-40b9-41be-8e2b-c1022493acfd","res":{"statusCode":200},"responseTime":6.052000000000135,"msg":"request completed"}
+{"level":30,"time":1797307717802,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"dd670f0b-a4cf-40f8-9735-6d5dd96f4d87","req":{"method":"POST","url":"/api/v1/task-runs","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717816,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"dd670f0b-a4cf-40f8-9735-6d5dd96f4d87","res":{"statusCode":200},"responseTime":14.030700000000024,"msg":"request completed"}
+{"level":30,"time":1797307717818,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0526e250-12cf-45df-985e-6f999b3d9a37","req":{"method":"POST","url":"/api/v1/task-runs/run.1797307717804/dispatch","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717821,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0526e250-12cf-45df-985e-6f999b3d9a37","res":{"statusCode":200},"responseTime":2.755999999999858,"msg":"request completed"}
+{"level":30,"time":1797307717834,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0a484eee-2683-40dc-850c-838131b04957","req":{"method":"POST","url":"/api/v1/task-runs/run.1797307717804/context-delivery","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717836,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"0a484eee-2683-40dc-850c-838131b04957","res":{"statusCode":200},"responseTime":1.9138000000000375,"msg":"request completed"}
+{"level":30,"time":1797307717838,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"4da74a66-6019-45cb-9bf3-48e0b04f5427","req":{"method":"POST","url":"/api/v1/task-runs/run.1797307717804/context-delivery/ack","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717840,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"4da74a66-6019-45cb-9bf3-48e0b04f5427","res":{"statusCode":200},"responseTime":1.7871999999999844,"msg":"request completed"}
+{"level":30,"time":1797307717854,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"34cc6df9-7b77-4c7f-8730-e1faf4ecd6b9","req":{"method":"POST","url":"/api/v1/task-runs/run.1797307717804/start","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54668},"msg":"incoming request"}
+{"level":30,"time":1797307717857,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"34cc6df9-7b77-4c7f-8730-e1faf4ecd6b9","res":{"statusCode":200},"responseTime":2.8863000000001193,"msg":"request completed"}
+{"level":30,"time":1797307717869,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"3384110e-1e42-44fb-a6e8-c873175f811e","req":{"method":"POST","url":"/api/v1/task-runs/run.1797307717804/complete","host":"127.0.0.1:3000","remoteAddress":"127.0.0.1","remotePort":54670},"msg":"incoming request"}
+{"level":30,"time":1797307717874,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"3384110e-1e42-44fb-a6e8-c873175f811e","res":{"statusCode":200},"responseTime":4.926300000000083,"msg":"request completed"}
+UI fixture ready: taskRun=run.1797307717804, report=Z:\.runtime\ui-asset-production-fixture.json
+[UI 5/5] Running all browser regression suites...
+{"level":30,"time":1797307717937,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"59da39a4-420f-46e7-b031-483d4cc12eff","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":54676},"msg":"incoming request"}
+{"level":30,"time":1797307717940,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"59da39a4-420f-46e7-b031-483d4cc12eff","res":{"statusCode":200},"responseTime":2.665200000000141,"msg":"request completed"}
+{"level":30,"time":1797307718102,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"1cedf2c5-d714-4940-af65-8b0337e0cc4d","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=RUNNING","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":54672},"msg":"incoming request"}
+{"level":30,"time":1797307718103,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"1cedf2c5-d714-4940-af65-8b0337e0cc4d","res":{"statusCode":200},"responseTime":0.8707999999999174,"msg":"request completed"}
+{"level":30,"time":1797307718103,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"44ddab03-17c6-47c2-8bc9-c106b92ed160","req":{"method":"POST","url":"/api/v1/nodes/node-dsh-02/heartbeat","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":54689},"msg":"incoming request"}
+{"level":30,"time":1797307718105,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"44ddab03-17c6-47c2-8bc9-c106b92ed160","res":{"statusCode":404},"responseTime":1.6442999999999302,"msg":"request completed"}
+{"level":30,"time":1797307722574,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"d35ea7cc-4537-41f4-bd9c-464f71083cf9","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":54689},"msg":"incoming request"}
+{"level":30,"time":1797307722575,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"d35ea7cc-4537-41f4-bd9c-464f71083cf9","res":{"statusCode":200},"responseTime":0.9481999999998152,"msg":"request completed"}
+{"level":30,"time":1797307722943,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"cf50fe7c-df2c-45d6-9585-502c3094c89d","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":54676},"msg":"incoming request"}
+{"level":30,"time":1797307727582,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"84c23af2-26a7-48eb-98fe-680b5ae3734f","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":54689},"msg":"incoming request"}
+{"level":30,"time":1797307727954,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"5b406474-c038-4659-927e-ebc30c7fbcc0","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":50076},"msg":"incoming request"}
+{"level":30,"time":1797307727955,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"5b406474-c038-4659-927e-ebc30c7fbcc0","res":{"statusCode":200},"responseTime":1.0619000000006054,"msg":"request completed"}
+{"level":30,"time":1797307731320,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"7b16b003-df63-4564-bb77-e00e4ec03da8","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=RUNNING","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":50076},"msg":"incoming request"}
+{"level":30,"time":1797307731325,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"7b16b003-df63-4564-bb77-e00e4ec03da8","res":{"statusCode":200},"responseTime":4.849599999999555,"msg":"request completed"}
+{"level":30,"time":1797307731328,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"22e35fdf-5d13-4b66-8a0b-b97d33b3caaf","req":{"method":"POST","url":"/api/v1/nodes/node-dsh-02/heartbeat","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":52525},"msg":"incoming request"}
+{"level":30,"time":1797307731330,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"22e35fdf-5d13-4b66-8a0b-b97d33b3caaf","res":{"statusCode":404},"responseTime":2.345100000000457,"msg":"request completed"}
+{"level":30,"time":1797307732592,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"104543c1-6b15-4093-8631-937ca6856fd3","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":62620},"msg":"incoming request"}
+{"level":30,"time":1797307732594,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"104543c1-6b15-4093-8631-937ca6856fd3","res":{"statusCode":200},"responseTime":2.0499000000017986,"msg":"request completed"}
+{"level":30,"time":1797307732952,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"59df7457-511d-45ef-80a4-8a923c3f8464","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":52525},"msg":"incoming request"}
+{"level":30,"time":1797307732955,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"59df7457-511d-45ef-80a4-8a923c3f8464","res":{"statusCode":200},"responseTime":2.5504000000000815,"msg":"request completed"}
+{"level":30,"time":1797307733102,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"64a28f26-3a06-4298-87c0-6b0404d5275e","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=RUNNING","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":62620},"msg":"incoming request"}
+{"level":30,"time":1797307733106,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"64a28f26-3a06-4298-87c0-6b0404d5275e","res":{"statusCode":200},"responseTime":3.849099999999453,"msg":"request completed"}
+{"level":30,"time":1797307733109,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"df54044d-e1aa-47b6-9f37-55f3329239eb","req":{"method":"POST","url":"/api/v1/nodes/node-dsh-02/heartbeat","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":62633},"msg":"incoming request"}
+{"level":30,"time":1797307733111,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"df54044d-e1aa-47b6-9f37-55f3329239eb","res":{"statusCode":404},"responseTime":1.7161999999989348,"msg":"request completed"}
+{"level":30,"time":1797307737589,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"99289694-e2c4-4819-a06d-1ea9383f520d","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":62633},"msg":"incoming request"}
+{"level":30,"time":1797307737591,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"99289694-e2c4-4819-a06d-1ea9383f520d","res":{"statusCode":200},"responseTime":2.0108000000000175,"msg":"request completed"}
+{"level":30,"time":1797307737956,"pid":38164,"hostname":"DESKTOP-FM5A8SQ","reqId":"b8e19822-b37d-43e4-9567-ee9434ec1c14","req":{"method":"GET","url":"/api/v1/task-runs?runtimeInstanceId=node-dsh-02&status=CANCEL_REQUESTED","host":"localhost:3000","remoteAddress":"127.0.0.1","remotePort":52525},"msg":"incoming request"}
+file:///Z:/console/scripts/validate-ui.mjs:139
+  if (!appReady) throw new Error(`Application navigation did not render: ${await evaluate('document.body.innerText.slic
+e(0, 1200)')}; errors=${JSON.stringify(runtimeErrors)}`)
+                       ^
+
+Error: Application navigation did not render: ; errors=["SyntaxError: missing ) after argument list"]
+    at file:///Z:/console/scripts/validate-ui.mjs:139:24
+
+Node.js v24.19.0
+2026-12-15 12:09:00.750 CST [35244] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+
+
+
+✗ Hermetic UI regression failed: Error: scripts/validate-ui.mjs failed with exit code 1
+    at run (file:///Z:/governance/scripts/test-ui-runtime.mjs:43:25)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async main (file:///Z:/governance/scripts/test-ui-runtime.mjs:125:6)
+    at async file:///Z:/governance/scripts/test-ui-runtime.mjs:131:3
+
+✗ Regression failed: governance: test:ui failed with exit code 1
+exitcode=1

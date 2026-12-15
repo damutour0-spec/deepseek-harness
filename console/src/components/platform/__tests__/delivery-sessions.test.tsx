@@ -5,6 +5,8 @@ import PlatformPage from '../PlatformPage'
 import App from '@/App'
 import {
   formatFailureReason,
+  REDACTED_NONCE,
+  redactManifestNonce,
   sessionDeliveryEvidence,
   sessionDeliveryProjection,
   sessionFailureReason,
@@ -190,6 +192,22 @@ describe('DELIV 交付投影纯函数', () => {
     const missing = sessionFailureReason({ status: 'LOAD_FAILED' })
     expect(missing).toEqual({ code: null, message: null, recorded: false })
     expect(formatFailureReason(missing)).toBe('未记录（原因未知）')
+  })
+
+  it('redactManifestNonce 脱敏嵌套 nonce 且不修改原对象', () => {
+    const original = {
+      lease: { leaseId: 'l1', nonce: 'secret-1' },
+      entries: [{ nonce: 'secret-2', ref: 'x' }],
+      emptyLease: { nonce: null },
+    }
+    const redacted = redactManifestNonce(original) as typeof original
+    expect(redacted.lease.nonce).toBe(REDACTED_NONCE)
+    expect(redacted.entries[0].nonce).toBe(REDACTED_NONCE)
+    expect(redacted.entries[0].ref).toBe('x')
+    expect(redacted.emptyLease.nonce).toBeNull()
+    expect(original.lease.nonce).toBe('secret-1')
+    expect(JSON.stringify(redacted)).not.toContain('secret-1')
+    expect(JSON.stringify(redacted)).not.toContain('secret-2')
   })
 
   it('证据引用只读取真实字段，缺失返回 null', () => {
@@ -403,6 +421,30 @@ describe('DeliverySessionsPage Grant 边界、证据引用与只读', () => {
     // 没有 onNavigate 时不渲染跳转按钮，仅显示只读 ID/引用。
     expect(screen.queryByRole('button', { name: /查看 Grant（只读）/ })).toBeNull()
     expect(screen.getByText(/当前未提供页面跳转，仅显示只读 ID\/引用/)).toBeInTheDocument()
+  })
+})
+
+describe('DeliverySessionsPage 签名 Manifest 脱敏', () => {
+  it('渲染 Manifest 前脱敏 lease.nonce，页面输出不含 nonce 值', async () => {
+    const manifestNonce = 'manifest-super-secret-nonce-123'
+    const sessions = [summary({ sessionId: 'ses.nonce', status: 'READY' })]
+    installFetch({
+      sessions,
+      manifestFor: (sessionId) => manifestResponse(
+        { sessionId, status: 'READY' },
+        { lease: { leaseId: 'lease.manifest', nonce: manifestNonce } },
+      ),
+    })
+    render(<DeliverySessionsPage onNotify={() => {}} />)
+    await selectResource()
+
+    await waitFor(() => expect(screen.getByText('签名 Manifest 正文')).toBeInTheDocument())
+    const pre = document.querySelector('pre.json-view')
+    expect(pre?.textContent).toContain(REDACTED_NONCE)
+    expect(pre?.textContent).toContain(`"nonce": "${REDACTED_NONCE}"`)
+    expect(pre?.textContent).not.toContain(manifestNonce)
+    expect(document.body.textContent ?? '').not.toContain(manifestNonce)
+    expect(document.body.textContent ?? '').not.toContain(LEASE.nonce)
   })
 })
 
