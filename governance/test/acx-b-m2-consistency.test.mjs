@@ -21,10 +21,15 @@
 //
 // 本次只覆盖“提交前/提交后（连接/后端）”两种中断；治理进程 SIGKILL、投递中、并发同键仍未覆盖，
 // 见证据 JSON 的 notRun。
-// 环境：一次性 embedded-postgres（本机版本 PostgreSQL 18.4；任务建议 postgres:16，
-// 环境受限时按允许的 embedded 方案执行并在此注明；不是生产验收）。
+// 环境：优先使用一次性 Docker `postgres:16` 容器（检测 `docker info` 可用时自动启用），
+// 不可用时回退 embedded-postgres 并如实打印实际 server_version；也可用环境变量强制指定：
+//   ACX_B_M2_DATABASE_URL / ACX_B_M2_PG_URL  外部一次性 PostgreSQL URL（优先级最高）
+//   ACX_B_M2_PG_MODE=auto|docker|embedded     默认 auto：有 Docker 用 postgres:16，否则 embedded
+//   ACX_B_M2_PG_IMAGE=postgres:16             Docker 镜像 tag
+// 测试断言在三种路径下完全相同，不放宽；不是生产验收。
 // 证据是一次性 lab 隔离库结果，不代表生产准入。
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test, { after, before, describe } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
@@ -52,6 +57,10 @@ const PASS = 'mfg';
 // （例如 subst 盘符）覆盖。默认放 test 目录，正常 ASCII/CI 环境无需覆盖。
 const PG_DIR = process.env.ACX_B_M2_PGDATA || join(HERE, `../.pgdata-test-acx-b-m2-${process.pid}`);
 const EVIDENCE_PATH = process.env.ACX_B_M2_EVIDENCE_PATH || '';
+const PG_MODE = (process.env.ACX_B_M2_PG_MODE || 'auto').toLowerCase();
+const PG_IMAGE = process.env.ACX_B_M2_PG_IMAGE || 'postgres:16';
+const EXTERNAL_PG_URL = process.env.ACX_B_M2_DATABASE_URL || process.env.ACX_B_M2_PG_URL || '';
+const DOCKER_CONTAINER = `acx-b-m2-pg16-${process.pid}-${randomUUID().slice(0, 8)}`;
 const previousAuthDisabled = process.env.AUTH_DISABLED;
 
 const DIGEST = (seed) => `sha256:${createHash('sha256').update(`acx-b-m2:${seed}`).digest('hex')}`;
@@ -60,6 +69,7 @@ const approverA = user('u.approver.a', 'mkt-grant-approver');
 const approverB = user('u.approver.b', 'mkt-grant-approver');
 
 let epg;
+let dockerStarted = false;
 let pool;
 let app;
 let admin;
@@ -69,6 +79,10 @@ let m26;
 const evidence = {
   kind: 'acx-b-m2-consistency-lab',
   pgVersion: null,
+  pgServerVersion: null,
+  pgMode: null,
+  pgImage: null,
+  pg16: null,
   cases: {},
   notRun: [
     '治理进程本身 SIGKILL / OS 崩溃（本单只做隔离库连接/后端注入）',
@@ -89,7 +103,93 @@ async function freePort() {
   });
 }
 
-async function startDb() {
+function docker(args, { allowFailure = false, timeout = 180_000 } = {}) {
+  const result = spawnSync('docker', args, { encoding: 'utf8', timeout });
+  const stdout = (result.stdout || '').trim();
+  const stderr = (result.stderr || '').trim();
+  const ok = !result.error && result.status === 0;
+  if (!ok && !allowFailure) {
+    const detail = result.error?.message || stderr || stdout || `exit ${result.status}`;
+    throw new Error(`docker ${args.join(' ')} failed: ${detail}`);
+  }
+  return { ok, stdout, stderr, status: result.status, error: result.error };
+}
+
+/** 仅探测 `docker info` 是否可用；不可用时返回原因，供回退 embedded 时如实打印。 */
+function probeDocker() {
+  const probe = docker(['info', '--format', '{{.ServerVersion}}'], { allowFailure: true, timeout: 15_000 });
+  if (!probe.ok) {
+    return {
+      available: false,
+      reason: probe.error?.message || probe.stderr || probe.stdout || `docker info exit ${probe.status}`,
+    };
+  }
+  return { available: true, serverVersion: probe.stdout };
+}
+
+function cleanupDocker() {
+  if (!dockerStarted) return;
+  dockerStarted = false;
+  spawnSync('docker', ['rm', '-f', DOCKER_CONTAINER], { encoding: 'utf8', timeout: 30_000 });
+}
+
+function parseExternalUrl(value) {
+  const parsed = new URL(value);
+  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+  if (!database) throw new Error('external PostgreSQL URL must include a database name');
+  return {
+    host: parsed.hostname,
+    port: parsed.port ? Number(parsed.port) : 5432,
+    user: decodeURIComponent(parsed.username) || USER,
+    password: decodeURIComponent(parsed.password) || PASS,
+    database,
+  };
+}
+
+async function waitForPostgres(config, timeoutMs = 120_000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+  while (Date.now() < deadline) {
+    const client = new Client(config);
+    try {
+      await client.connect();
+      await client.query('SELECT 1');
+      await client.end();
+      return;
+    } catch (error) {
+      lastError = error;
+      await client.end().catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  throw lastError ?? new Error('postgres did not become ready');
+}
+
+async function startDockerPostgres() {
+  docker(['rm', '-f', DOCKER_CONTAINER], { allowFailure: true, timeout: 30_000 });
+  try {
+    docker([
+      'run', '-d', '--name', DOCKER_CONTAINER,
+      '-e', `POSTGRES_USER=${USER}`,
+      '-e', `POSTGRES_PASSWORD=${PASS}`,
+      '-e', `POSTGRES_DB=${DB}`,
+      '-p', '127.0.0.1::5432',
+      PG_IMAGE,
+    ], { timeout: 300_000 });
+    dockerStarted = true;
+    const mapped = docker(['port', DOCKER_CONTAINER, '5432/tcp']).stdout.split(/\r?\n/)[0] ?? '';
+    const port = Number(mapped.split(':').pop());
+    if (!Number.isInteger(port) || port <= 0) throw new Error(`docker did not publish 5432: ${mapped}`);
+    const config = { host: '127.0.0.1', port, user: USER, password: PASS, database: DB };
+    await waitForPostgres(config);
+    return config;
+  } catch (error) {
+    cleanupDocker();
+    throw error;
+  }
+}
+
+async function startEmbeddedPostgres() {
   const port = await freePort();
   epg = new EmbeddedPostgres({
     databaseDir: PG_DIR, user: USER, password: PASS, port, persistent: false,
@@ -99,17 +199,68 @@ async function startDb() {
   await epg.initialise();
   await epg.start();
   await epg.createDatabase(DB);
-  const config = { host: '127.0.0.1', port, user: USER, password: PASS, database: DB };
-  const client = new Client(config);
-  await client.connect();
-  await runMigrations(client);
-  const version = (await client.query('SELECT version() AS v')).rows[0].v;
-  await client.end();
-  pool = new Pool({ ...config, max: 8 });
-  // 中断注入会终止池中后端；吞掉连接级错误，避免未处理事件影响断言。
-  pool.on('error', () => {});
-  pool.on('connect', (c) => c.on('error', () => {}));
-  return { version, config };
+  return { host: '127.0.0.1', port, user: USER, password: PASS, database: DB };
+}
+
+async function startDb() {
+  let mode = PG_MODE;
+  let image = null;
+  let fallbackReason = null;
+  let config;
+  if (!['auto', 'docker', 'embedded'].includes(mode)) {
+    throw new Error(`ACX_B_M2_PG_MODE must be auto|docker|embedded, got ${mode}`);
+  }
+  if (EXTERNAL_PG_URL) {
+    mode = 'external';
+    config = parseExternalUrl(EXTERNAL_PG_URL);
+  } else {
+    if (mode === 'docker' || mode === 'auto') {
+      const probe = probeDocker();
+      if (probe.available) {
+        try {
+          config = await startDockerPostgres();
+          mode = 'docker';
+          image = PG_IMAGE;
+        } catch (error) {
+          if (PG_MODE === 'docker') throw error;
+          fallbackReason = `Docker ${PG_IMAGE} start failed: ${error?.message ?? error}`;
+        }
+      } else if (PG_MODE === 'docker') {
+        throw new Error(`ACX_B_M2_PG_MODE=docker but Docker is unavailable: ${probe.reason}`);
+      } else {
+        fallbackReason = `Docker unavailable: ${probe.reason}`;
+      }
+    }
+    if (!config) {
+      mode = 'embedded';
+      config = await startEmbeddedPostgres();
+    }
+  }
+  try {
+    const client = new Client(config);
+    await client.connect();
+    await runMigrations(client);
+    const meta = (await client.query(
+      "SELECT version() AS version, current_setting('server_version') AS server_version",
+    )).rows[0];
+    await client.end();
+    pool = new Pool({ ...config, max: 8 });
+    // 中断注入会终止池中后端；吞掉连接级错误，避免未处理事件影响断言。
+    pool.on('error', () => {});
+    pool.on('connect', (c) => c.on('error', () => {}));
+    return {
+      version: meta.version,
+      serverVersion: meta.server_version,
+      mode,
+      image,
+      fallbackReason,
+      config,
+    };
+  } catch (error) {
+    cleanupDocker();
+    await epg?.stop().catch(() => {});
+    throw error;
+  }
 }
 
 function inject(method, path, { body, headers = {}, requestId } = {}) {
@@ -403,8 +554,22 @@ function writeEvidence() {
 describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
   before(async () => {
     process.env.AUTH_DISABLED = 'false';
-    const { version, config } = await startDb();
+    const meta = await startDb();
+    const { version, serverVersion, mode, image, fallbackReason, config } = meta;
     evidence.pgVersion = version;
+    evidence.pgServerVersion = serverVersion;
+    evidence.pgMode = mode;
+    evidence.pgImage = image;
+    evidence.pg16 = String(serverVersion).startsWith('16.');
+    if (fallbackReason) evidence.pgFallbackReason = fallbackReason;
+    evidence.note = `LAB evidence from a disposable ${
+      mode === 'docker' ? `Docker ${image}` : mode === 'external' ? 'external PostgreSQL' : 'embedded PostgreSQL'
+    } (mode=${mode}, server_version=${serverVersion}); NOT production admission.`;
+    console.log(`[acx-b-m2][env] mode=${mode} image=${image ?? 'embedded'} server_version=${serverVersion} version=${version}`);
+    if (fallbackReason) console.log(`[acx-b-m2][env] fallback: ${fallbackReason}`);
+    console.log(evidence.pg16
+      ? `[acx-b-m2][env] PG16 RUN: server_version=${serverVersion} (mode=${mode}${image ? `, image=${image}` : ''})`
+      : `[acx-b-m2][env] PG16 NOT RUN: actual server_version=${serverVersion} (mode=${mode}${image ? `, image=${image}` : ''})`);
     dbConfig = config;
     admin = new Client(config);
     admin.on('error', () => {});
@@ -478,9 +643,12 @@ describe('acx-b-m2 consistency', { concurrency: 1 }, () => {
     await admin?.end().catch(() => {});
     await pool?.end().catch(() => {});
     await epg?.stop().catch(() => {});
+    cleanupDocker();
     process.env.AUTH_DISABLED = previousAuthDisabled;
     try { writeEvidence(); } catch { /* 证据写失败不掩盖用例结果 */ }
-    try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+    if (epg) {
+      try { rmSync(PG_DIR, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows 句柄可能晚释放 */ }
+    }
   });
 
   test('M2-1 正向一致：投影/生命周期事件/业务审计/审批消费引用同一事务且互相一致', async () => {

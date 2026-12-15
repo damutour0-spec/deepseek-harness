@@ -1,0 +1,14 @@
+CI run: https://github.com/damutour0-spec/deepseek-harness/actions/runs/49454873039
+Commit: 70ae9a071842afaeeb80599e2fb5c1605a54fb73
+Workflow: regression (pull_request), success, 2026-12-15T03:25:30Z..2026-12-15T03:32:35Z
+[acx-b-m2][env] mode=docker image=postgres:16 server_version=16.16 (Debian 16.16-1.pgdg13+1) version=PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+[acx-b-m2][env] PG16 RUN: server_version=16.16 (Debian 16.16-1.pgdg13+1) (mode=docker, image=postgres:16)
+Subtest: acx-b-m2 consistency
+    ok 1 - M2-1 正向一致：投影/生命周期事件/业务审计/审批消费引用同一事务且互相一致
+    ok 2 - M2-2 全缺席：发布门禁未放行时四类业务事实全部不存在，不得部分写入
+    ok 3 - M2-3 回滚原子性：Outbox 注入失败时四类事实整笔回滚，无孤儿
+    ok 4 - M2-4 审计不可改写：append-only，无 UPDATE/DELETE，写入前后哈希/序号不变
+    ok 5 - M2-5 引用完整：审批消费引用与生命周期/outbox 引用不悬空
+    ok 6 - M2-6 提交前/后中断：四类事实全无或全有，不得部分写入
+    ok 7 - M2-7 中断不导致审计改写/重复消费：event_hash/sequence 与审批消费引用前后一致
+ok 66 - acx-b-m2 consistency
