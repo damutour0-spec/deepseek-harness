@@ -33,7 +33,14 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { digestContent } from '../compiler.js';
 import { enqueueOutbox } from '../outbox.js';
+import { readAuthoritativeAssetRelease } from '../release-authority-read.js';
+import {
+  rolePackageManifestIsAuthorityPinned,
+  rereadPinnedRolePackageAuthority,
+} from '../role-package-authority.js';
 import { approvalPayloadHash, createApproval, type ApprovalCallerContext } from '../sec-approvals.js';
+import { samePrincipal } from '../sec-resource-revocation.js';
+import { revisionIsAuthorityReconciledSource } from './listing.js';
 
 export type GrantDb = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -591,7 +598,136 @@ type PinnedRevisionRow = {
   evaluation_run_id: string | null;
   evaluation_digest: string | null;
   capability_manifest: unknown;
+  authority_reconciled?: boolean | null;
 };
+
+const GRANT_FOUR_EYES = 2;
+
+function authorityRefusal(code: string, message: string, details: Record<string, unknown> = {}): GrantFailure {
+  return grantFail(409, code, message, { claimedDigestAccepted: false, ...details });
+}
+
+function textOrNull(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length ? trimmed : null;
+}
+
+/**
+ * GAPC-P0-04：钉住时再读一次 A 与 C。
+ * `release_id` / `release_content_digest` 只取这次读模型的返回值，并且必须与 revision 上已对账的列相同。
+ * 请求体里的 release 字段不读取。对不上就拒绝，不把自报 digest 写进 Grant。
+ * `authority_reconciled` 不是 true 时直接拒绝，不把缺省当成已对账。
+ */
+async function rereadGrantReleaseAuthority(
+  db: GrantDb,
+  tenantId: string,
+  row: PinnedRevisionRow,
+): Promise<{ releaseId: string; releaseContentDigest: string }> {
+  if (!revisionIsAuthorityReconciledSource({ authorityReconciled: row.authority_reconciled === true })) {
+    throw authorityRefusal(
+      'GRANT_REVISION_NOT_RECONCILED',
+      'a new grant can pin only a listing revision with authority_reconciled=true',
+      { authorityReconciled: false },
+    );
+  }
+  const releaseId = textOrNull(row.release_id);
+  const storedDigest = textOrNull(row.release_content_digest);
+  const packageId = textOrNull(row.role_package_id);
+  const packageDigest = textOrNull(row.package_digest);
+  if (!releaseId || !storedDigest || !packageId || !packageDigest) {
+    throw grantFail(409, 'MKT_NO_DEPLOYABLE_RELEASE', 'the pinned revision has no complete RolePackage/Release provenance');
+  }
+  const loaded = await db.query(
+    `SELECT rp.id, rp.role_id, rp.content_digest, rp.dependency_manifest
+       FROM role_package rp
+       JOIN role_definition rd ON rd.id = rp.role_id
+      WHERE rp.id = $1 AND rd.tenant_id = $2`,
+    [packageId, tenantId],
+  );
+  const pkg = loaded.rows[0];
+  const serverPackageDigest = textOrNull(pkg?.content_digest);
+  if (!pkg || !serverPackageDigest || !rolePackageManifestIsAuthorityPinned(pkg.dependency_manifest)) {
+    throw authorityRefusal(
+      'GRANT_AUTHORITY_DIGEST_MISMATCH',
+      'the pinned revision is not backed by a reconciled role package',
+      { authorityReconciled: false, storedReleaseId: releaseId, storedDigest },
+    );
+  }
+  if (serverPackageDigest !== packageDigest) {
+    throw authorityRefusal(
+      'GRANT_AUTHORITY_DIGEST_MISMATCH',
+      'the role package digest does not match the pinned revision',
+      {
+        authorityReconciled: true,
+        storedReleaseId: releaseId,
+        storedDigest,
+        authoritativePackageDigest: serverPackageDigest,
+      },
+    );
+  }
+  let server: { releaseId: string; digest: string; freezeStatus: string } | null = null;
+  try {
+    const view = await readAuthoritativeAssetRelease(db, releaseId, [tenantId], null);
+    server = { releaseId: view.releaseId, digest: view.digest, freezeStatus: view.freezeStatus };
+  } catch (error) {
+    const coded = error as { code?: unknown; details?: { releaseId?: unknown; freezeStatus?: unknown } };
+    throw authorityRefusal(
+      'GRANT_AUTHORITY_DIGEST_MISMATCH',
+      'the server read of the release does not match the pinned revision',
+      {
+        authorityReconciled: true,
+        storedReleaseId: releaseId,
+        storedDigest,
+        authoritativeReleaseId: typeof coded?.details?.releaseId === 'string' ? coded.details.releaseId : releaseId,
+        freezeStatus: typeof coded?.details?.freezeStatus === 'string' ? coded.details.freezeStatus : null,
+        cause: typeof coded?.code === 'string' ? coded.code : null,
+      },
+    );
+  }
+  let reread: { dependencyManifest: { entries: Array<{ releaseId: string; digest: string }> } } | null = null;
+  try {
+    reread = await rereadPinnedRolePackageAuthority(db, {
+      role_id: pkg.role_id,
+      dependency_manifest: pkg.dependency_manifest,
+    });
+  } catch (error) {
+    const coded = error as { code?: unknown };
+    throw authorityRefusal(
+      'GRANT_AUTHORITY_DIGEST_MISMATCH',
+      'the role package did not reread to the same release',
+      {
+        authorityReconciled: true,
+        storedReleaseId: releaseId,
+        storedDigest,
+        authoritativeReleaseId: server.releaseId,
+        authoritativeDigest: server.digest,
+        freezeStatus: server.freezeStatus,
+        cause: typeof coded?.code === 'string' ? coded.code : null,
+      },
+    );
+  }
+  const entry = reread?.dependencyManifest.entries.find((item) => item.releaseId === server.releaseId);
+  if (!reread || reread.dependencyManifest.entries.length === 0 || !entry
+    || entry.releaseId !== server.releaseId
+    || entry.digest !== server.digest
+    || server.releaseId !== releaseId
+    || server.digest !== storedDigest) {
+    throw authorityRefusal(
+      'GRANT_AUTHORITY_DIGEST_MISMATCH',
+      'the server read does not match the pinned revision release columns',
+      {
+        authorityReconciled: true,
+        storedReleaseId: releaseId,
+        storedDigest,
+        authoritativeReleaseId: server.releaseId,
+        authoritativeDigest: server.digest,
+        freezeStatus: server.freezeStatus,
+      },
+    );
+  }
+  return { releaseId: server.releaseId, releaseContentDigest: server.digest };
+}
 
 /**
  * GR-INV-03：只允许对「当前已发布 revision」签发 Grant；所有版本/来源字段取服务端值。
@@ -599,6 +735,8 @@ type PinnedRevisionRow = {
  *
  * P1-6：导出给 `market/application.ts` 复用（Application 提交必须在同一事务固定 revision，
  * 不允许 Application 与 Grant 各自重新读一次而出现版本漂移）。
+ *
+ * GAPC-P0-04：返回前再读 A 与 C。返回的 release 列是这次读模型的值，不是请求自报。
  */
 export async function loadPinnedRevision(
   db: GrantDb,
@@ -610,7 +748,8 @@ export async function loadPinnedRevision(
   const { rows } = await db.query(
     `SELECT l.id AS listing_id, l.status AS listing_status, l.current_revision_no,
             r.revision_no, r.revision_digest, r.role_package_id, r.package_digest, r.release_id,
-            r.release_content_digest, r.evaluation_run_id, r.evaluation_digest, r.capability_manifest
+            r.release_content_digest, r.evaluation_run_id, r.evaluation_digest, r.capability_manifest,
+            r.authority_reconciled
        FROM market_listing l
        JOIN market_listing_revision r
          ON r.listing_id = l.id AND r.tenant_id = l.tenant_id AND r.revision_no = $3
@@ -636,7 +775,12 @@ export async function loadPinnedRevision(
   if (!row.role_package_id || !row.package_digest || !row.release_id || !row.release_content_digest) {
     throw grantFail(409, 'MKT_NO_DEPLOYABLE_RELEASE', 'the pinned revision has no complete RolePackage/Release provenance');
   }
-  return row;
+  const authority = await rereadGrantReleaseAuthority(db, tenantId, row);
+  return {
+    ...row,
+    release_id: authority.releaseId,
+    release_content_digest: authority.releaseContentDigest,
+  };
 }
 
 /** proposal 必须是确定性重建的；SEC 与 MKT 用同一份 canonical 对象计算 payloadHash。 */
@@ -724,6 +868,7 @@ export async function createGrantInTx(
 ): Promise<{ grant: GrantView; idempotentReplay: boolean }> {
   const expiresAt = assertCreateGrantInput(input);
 
+  // release_id / release_content_digest 来自 loadPinnedRevision 的再次回读，不读请求体里的同名字段。
   const pinned = await loadPinnedRevision(tx, input.tenantId, input.listingId, input.revisionNo, input.revisionDigest);
   const subject = await assertOrgPositions(tx, input.tenantId, asArray(input.subject.orgPositionIds) as string[]);
   const manifest = normalizeCapabilityManifest(pinned.capability_manifest);
@@ -954,6 +1099,33 @@ async function readApproval(tx: GrantTx, tenantId: string, approvalId: string): 
   return (rows[0] as ApprovalRow | undefined) ?? null;
 }
 
+async function loadGrantApproverIds(tx: GrantTx, approvalId: string): Promise<string[]> {
+  const { rows } = await tx.query(
+    `SELECT DISTINCT lower(btrim(approver_id)) AS approver
+       FROM approval_decisions
+      WHERE approval_id=$1 AND decision='APPROVE' AND approver_id IS NOT NULL
+      ORDER BY 1`,
+    [approvalId],
+  );
+  return rows.map((item: { approver?: unknown }) => String(item.approver ?? '')).filter((item) => item.length > 0);
+}
+
+function requesterIdOf(row: { requested_by?: unknown }): string {
+  const requested = isObj(row.requested_by) ? row.requested_by : {};
+  return typeof requested.userId === 'string' ? requested.userId : '';
+}
+
+function assertRequesterIsNotApprover(row: { requested_by?: unknown }, approvers: readonly string[]): void {
+  const requester = requesterIdOf(row);
+  if (requester && approvers.some((approver) => samePrincipal(approver, requester))) {
+    throw grantFail(403, 'GRANT_SELF_APPROVAL', 'the grant requester cannot be an approver', {
+      claimedDigestAccepted: false,
+      distinctApprovers: approvers.length,
+      requiredApproverCount: GRANT_FOUR_EYES,
+    });
+  }
+}
+
 export type ActivateGrantInput = { tenantId: string; grantId: string };
 
 export async function activateGrant(
@@ -1012,6 +1184,15 @@ export async function activateGrant(
       return { grant: mapGrant(rejected.rows[0], approval), idempotentReplay: false, approvalStatus: 'REJECTED' };
     }
     if (approval.status !== 'APPROVED') {
+      const pendingApprovers = await loadGrantApproverIds(tx, approval.id);
+      assertRequesterIsNotApprover(row, pendingApprovers);
+      if (pendingApprovers.length === 1) {
+        throw grantFail(409, 'GRANT_FOUR_EYES_INCOMPLETE', 'one approver cannot activate a grant', {
+          claimedDigestAccepted: false,
+          distinctApprovers: 1,
+          requiredApproverCount: GRANT_FOUR_EYES,
+        });
+      }
       throw grantFail(409, 'GRANT_CONCURRENT_STATE', `approval status ${approval.status} does not allow activation`, {
         approvalId: approval.id, approvalStatus: approval.status,
       });
@@ -1039,6 +1220,31 @@ export async function activateGrant(
     assertCapabilityIntegrity(row);
     // GR-INV-01：激活时岗位仍须 ACTIVE（离岗/停用则不得激活）。
     await assertOrgPositions(tx, input.tenantId, asArray((isObj(row.subject_json) ? row.subject_json : {}).orgPositionIds).filter(nonEmpty));
+    // 四眼不看 approvals.status 自报。两名不同主体，且申请人不在其中，之后才可能 ACTIVE。
+    const approvers = await loadGrantApproverIds(tx, approval.id);
+    assertRequesterIsNotApprover(row, approvers);
+    if (approvers.length < GRANT_FOUR_EYES) {
+      throw grantFail(409, 'GRANT_FOUR_EYES_INCOMPLETE', 'activation requires two distinct approvers who are not the requester', {
+        claimedDigestAccepted: false,
+        distinctApprovers: approvers.length,
+        requiredApproverCount: GRANT_FOUR_EYES,
+      });
+    }
+    // 激活前再读一次。Grant 行的 release 列必须等于这次回读；不改已写入的 digest。
+    const pinned = await loadPinnedRevision(tx, input.tenantId, row.listing_id, row.revision_no, row.revision_digest);
+    if (row.release_id !== pinned.release_id || row.release_content_digest !== pinned.release_content_digest) {
+      throw authorityRefusal(
+        'GRANT_AUTHORITY_DIGEST_MISMATCH',
+        'the grant release columns do not match the server read',
+        {
+          authorityReconciled: true,
+          storedReleaseId: row.release_id,
+          storedDigest: row.release_content_digest,
+          authoritativeReleaseId: pinned.release_id,
+          authoritativeDigest: pinned.release_content_digest,
+        },
+      );
+    }
 
     const activated = await tx.query(
       `UPDATE market_grant SET
@@ -1055,6 +1261,9 @@ export async function activateGrant(
       dataScope: {
         grantId: input.grantId, approvalId: approval.id, payloadHash: approval.payload_hash,
         capabilityDigest: next.capability_digest, subjectDigest: next.subject_digest,
+        releaseId: next.release_id, releaseContentDigest: next.release_content_digest,
+        authoritativeReleaseId: pinned.release_id, authoritativeDigest: pinned.release_content_digest,
+        distinctApprovers: approvers.length, approvers,
       },
     });
     await enqueueOutbox(tx, 'market_grant', input.grantId, 'market.grant.activated.v1', {

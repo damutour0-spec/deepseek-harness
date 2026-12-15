@@ -289,8 +289,9 @@ async function seedReconciledRolePackage(db) {
 }
 
 /**
- * 历史行夹具：直接插入已发布 revision，不走 P0-03 提交。
- * authority_reconciled 保持默认 false，不回填 true，不能当作已对账来源。
+ * 当前已发布 revision 在插入时写成 authority_reconciled=true，因为上面的 RolePackage
+ * 与 Release 已经和 P0-01/P0-02 对齐，新 Grant 只能钉住这一行。
+ * 被取代的旧 revision 仍是 false，不回填，不能当作已对账来源。这不是迁移 UPDATE。
  */
 async function seedListing() {
   const client = await pool.connect();
@@ -300,21 +301,22 @@ async function seedListing() {
        VALUES ($1,$2,'PUBLISHED',$3,$4,'u.publisher','质量异常分析能力包',1)`,
       [LISTING_ID, TENANT, PUBLISHED_REVISION, REVISION_DIGEST],
     );
-    for (const [revisionNo, revisionDigest, status] of [
-      [OLD_REVISION, D('2'), 'SUPERSEDED'],
-      [PUBLISHED_REVISION, REVISION_DIGEST, 'SUBMITTED'],
+    for (const [revisionNo, revisionDigest, status, reconciled] of [
+      [OLD_REVISION, D('2'), 'SUPERSEDED', false],
+      [PUBLISHED_REVISION, REVISION_DIGEST, 'SUBMITTED', true],
     ]) {
       await client.query(
         `INSERT INTO market_listing_revision (
            id, listing_id, tenant_id, revision_no, revision_digest, cas_version, status,
            title, summary, source_frozen, dependencies_closed, evaluation_status,
            role_package_id, package_digest, release_id, release_content_digest, evaluation_run_id, evaluation_digest,
-           capability_manifest, data_scopes
+           capability_manifest, data_scopes, authority_reconciled
          ) VALUES ($1,$2,$3,$4,$5,1,$6,'质量异常分析能力包','条目：质量异常分析 Agent 能力包',true,true,'PASSED',
-           'rpkg_001',$7,'rel_001',$8,'evr_001',$9,$10::jsonb,$11::jsonb)`,
+           'rpkg_001',$7,'rel_001',$8,'evr_001',$9,$10::jsonb,$11::jsonb,$12)`,
         [
           `lrr_${randomUUID().replace(/-/g, '').slice(0, 16)}`, LISTING_ID, TENANT, revisionNo, revisionDigest, status,
           D('5'), RELEASE_DIGEST, D('7'), JSON.stringify(capabilityManifest), JSON.stringify(['QMS-READ', 'QMS-WRITE']),
+          reconciled,
         ],
       );
     }
@@ -331,7 +333,8 @@ async function seedListing() {
 /**
  * P1-5 第五维夹具：PUBLISHED Listing，其 revision capabilityManifest 显式声明 knowledge 精确版本能力。
  * 不新增表/列：Listing 清单本就是自由 JSONB。
- * 历史行：直接插入，不走 P0-03 提交。authority_reconciled 保持默认 false，不回填 true。
+ * 当前 revision 插入时写成 authority_reconciled=true，与已对账的 rpkg_001 / rel_001 一致。
+ * 不 UPDATE 旧行。
  */
 async function seedKnowledgeListing() {
   const client = await pool.connect();
@@ -346,9 +349,9 @@ async function seedKnowledgeListing() {
          id, listing_id, tenant_id, revision_no, revision_digest, cas_version, status,
          title, summary, source_frozen, dependencies_closed, evaluation_status,
          role_package_id, package_digest, release_id, release_content_digest, evaluation_run_id, evaluation_digest,
-         capability_manifest, data_scopes
+         capability_manifest, data_scopes, authority_reconciled
        ) VALUES ($1,$2,$3,$4,$5,1,'SUBMITTED','知识检索能力包','P1-5 第五维 knowledge 夹具',true,true,'PASSED',
-         'rpkg_001',$6,'rel_001',$7,'evr_001',$8,$9::jsonb,$10::jsonb)`,
+         'rpkg_001',$6,'rel_001',$7,'evr_001',$8,$9::jsonb,$10::jsonb,true)`,
       [
         `lrr_${randomUUID().replace(/-/g, '').slice(0, 16)}`, KNOWLEDGE_LISTING_ID, TENANT, KNOWLEDGE_REVISION,
         KNOWLEDGE_REVISION_DIGEST, D('5'), RELEASE_DIGEST, D('7'),
