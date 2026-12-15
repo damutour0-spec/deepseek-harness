@@ -1,6 +1,7 @@
 // T4-ASSET P1-1/P2-1 真实回归：embedded PostgreSQL + 全量迁移。
 // 覆盖 QA 观测面：部分唯一索引 release_manifest_active_per_release、先 UPDATE 后 INSERT 的重签、
 // 语义幂等分支可达性、签名对象经 JSONB 往返后 contentDigest 可复算且无注入字段。
+// 不读已经设好的 DATABASE_URL。只有显式设置 SKILL_MANIFEST_PG_URL 时才改用外部隔离库。
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import { readFileSync, mkdtempSync } from 'node:fs';
@@ -27,13 +28,19 @@ before(async () => {
   process.env.AUTH_DISABLED = 'false';
   process.env.RELEASE_SIGNING_PRIVATE_KEY = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   process.env.RELEASE_SIGNING_PUBLIC_KEY = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
-  epg = new EmbeddedPostgres({ databaseDir: `.pgdata-test-manifest-${process.pid}`, user: DB_USER, password: DB_PASS, port: PG_PORT, persistent: false });
-  await epg.initialise();
-  await epg.start();
-  await epg.createDatabase(DB);
-
-  const client = new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB });
-  await client.connect();
+  const externalUrl = process.env.SKILL_MANIFEST_PG_URL;
+  let client;
+  if (externalUrl) {
+    client = new Client({ connectionString: externalUrl });
+    await client.connect();
+  } else {
+    epg = new EmbeddedPostgres({ databaseDir: `.pgdata-test-manifest-${process.pid}`, user: DB_USER, password: DB_PASS, port: PG_PORT, persistent: false });
+    await epg.initialise();
+    await epg.start();
+    await epg.createDatabase(DB);
+    client = new Client({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB });
+    await client.connect();
+  }
   const dbDir = fileURLToPath(new URL('../db/', import.meta.url));
   const { migrations } = await import('../db/migrations.mjs');
   for (const file of migrations) {
@@ -86,7 +93,9 @@ before(async () => {
     ('admin','release-evaluation:*','rbr.evaluation.create',NULL,'allow')`);
   await client.end();
 
-  pool = new Pool({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB, max: 4 });
+  pool = externalUrl
+    ? new Pool({ connectionString: externalUrl, max: 4 })
+    : new Pool({ host: 'localhost', port: PG_PORT, user: DB_USER, password: DB_PASS, database: DB, max: 4 });
   asset = await import('../src/asset-production.ts');
   signing = await import('../src/release-signing.ts');
 });

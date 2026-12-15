@@ -1,6 +1,6 @@
 # eaagp_app 角色与部署前提
 
-状态：v72（`asset_version` 列级收回）已在 PR #83 准备；v75（审计 / 追加表 DB 级收口，AC-M2 item 110）在本分支准备。运行时还没有改连这个角色。本文不授权生产变更。
+状态：v72（`asset_version` 列级收回）已在 PR #83 准备；v75（审计 / 追加表 DB 级收口，AC-M2 item 110）在本分支准备；v77（`skill.content_digest` 列级收回，item 125）在本分支准备。运行时还没有改连这个角色。本文不授权生产变更。
 
 ## 角色
 
@@ -10,15 +10,15 @@
 
 ## 谁创建角色
 
-角色不写在 `governance/db/migration-v72-asset-version-content-revoke.sql` 或 `migration-v75-audit-append-only-revoke.sql` 里。`governance/db/migrations.mjs` 的 `ensureEaagpAppRole` 在应用权限迁移（v72 与 v75）之前查 `pg_roles`。没有 `eaagp_app` 才执行这一条：
+角色不写在 `governance/db/migration-v72-asset-version-content-revoke.sql`、`migration-v75-audit-append-only-revoke.sql` 或 `migration-v77-skill-content-digest-revoke.sql` 里。`governance/db/migrations.mjs` 的 `ensureEaagpAppRole` 在应用权限迁移（v72、v75 与 v77）之前查 `pg_roles`。没有 `eaagp_app` 才执行这一条：
 
 ```sql
 CREATE ROLE eaagp_app NOLOGIN
 ```
 
-没有 PL/pgSQL。角色已经存在就跳过，所以整套迁移可以再执行。v72 与 v75 都只保留 `GRANT` / `REVOKE`。
+没有 PL/pgSQL。角色已经存在就跳过，所以整套迁移可以再执行。v72、v75 与 v77 都只保留 `GRANT` / `REVOKE`。
 
-`governance/scripts/migrate-up.mjs` 和会整文件执行迁移的测试运行器都在读到 v72、v75 时调用这个函数。
+`governance/scripts/migrate-up.mjs` 和会整文件执行迁移的测试运行器都在读到 v72、v75、v77 时调用这个函数。
 
 ## 这个迁移实际收紧的范围
 
@@ -30,6 +30,17 @@ CREATE ROLE eaagp_app NOLOGIN
 - `eaagp_app` 不能 `DELETE asset_version`。
 - 投影列仍可 `UPDATE`：`status`、`lifecycle_state`、`lifecycle_state_at`、`eval_status`、`approval_id`、`replaced_by_version_id`、`deprecated_at`、`deprecated_by`、`deprecation_reason`、`lifecycle_revision`。
 - `INSERT` 仍可写入全部列，包括内容列。
+
+### v77：`skill.content_digest`
+
+只针对旧表 `skill` 的 `content_digest`：
+
+- `eaagp_app` 不能 `UPDATE skill.content_digest`。直接更新得到 `42501`。
+- 表级 `UPDATE` 先收回，再把 `UPDATE` 授回其余列：`id`、`name`、`description`、`when_to_use`、`content`、`version`、`source_run_id`、`status`、`updated_at`。应用仍可改技能正文和版本。
+- `SELECT` 与 `INSERT` 保留。`INSERT` 仍可写入 `content_digest`。`DELETE` 不在本卡收回。
+- `mfg` 不受影响。本迁移不碰生产，也不把运行时连接改成 `eaagp_app`。
+
+单独重放 v72 会把 `skill` 的表级 `UPDATE` 授回去。重放时按顺序先 v72，再 v75，再 v77。
 
 ### v75：审计 / 追加表
 
@@ -80,11 +91,11 @@ CREATE ROLE eaagp_app NOLOGIN
 
 ## 重放顺序
 
-v72 先对全库 `GRANT SELECT, INSERT, UPDATE, DELETE`，v75 再对上面 26 张表收回 `UPDATE` / `DELETE` / `TRUNCATE`。共享迁移列表始终按 v72 在前、v75 在后的顺序执行，v75 也可重复执行。不要在生产手工只重放 v72：那会把 v75 已收回的 `UPDATE` / `DELETE` 重新授给 `eaagp_app`；需要重放时按迁移顺序先 v72 后 v75。
+v72 先对全库 `GRANT SELECT, INSERT, UPDATE, DELETE`，v75 再对上面 26 张表收回 `UPDATE` / `DELETE` / `TRUNCATE`，v77 再收回 `skill.content_digest` 的 `UPDATE`。共享迁移列表按 v72、v75、v76、v77 的顺序执行，v75 与 v77 也可重复执行。不要在生产手工只重放 v72：那会把 v75 已收回的 `UPDATE` / `DELETE`，以及 v77 已收回的 `skill` 表级 `UPDATE`，重新授给 `eaagp_app`。需要重放时按迁移顺序先 v72，再 v75，再 v77。
 
 ## 部署前提
 
-把运行时连接从 `mfg` 改成 `eaagp_app` 是部署事项，不是这两条迁移。
+把运行时连接从 `mfg` 改成 `eaagp_app` 是部署事项，不是这几条迁移。
 
 部署时才做这些事，而且不在迁移文件里写口令：
 

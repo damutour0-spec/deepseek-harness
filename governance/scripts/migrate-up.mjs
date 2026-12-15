@@ -2,7 +2,7 @@
 // 按 db/migrations.mjs 顺序应用尚未记入 schema_migrations 的文件。
 // 用法：DATABASE_URL=postgres://... node scripts/migrate-up.mjs
 // 不删除数据。每个文件一个事务；已记录的文件跳过。
-// 应用 v72 前，ensureEaagpAppRole 先查 pg_roles，没有角色才执行单条
+// 应用 v72、v75、v77 前，ensureEaagpAppRole 先查 pg_roles，没有角色才执行单条
 // CREATE ROLE eaagp_app NOLOGIN。角色由迁移器确保。运行时改用 eaagp_app
 // 连接是部署事项，不在这里做，也不碰生产。
 
