@@ -83,5 +83,11 @@ ReleaseManifest 的 `KNOWLEDGE` Entry 也覆盖知识绑定，但：
 - 负面：`POST /api/v1/tool-build-artifacts`（P1-2 additive tools-only 入口）使用独立
   `eaagp.tool-build-artifact/v1` digest，不在本决策范围；若该入口承载 knowledge+tool 组包，仍需后续统一。
   `contexts` 维度同样暂未进入 contentDigest（本次只授权 knowledge）。
+- 边界/决定（2026-12-15，item 124）：`POST /api/v1/tool-build-artifacts` 的独立 digest
+  （`eaagp.tool-build-artifact/v1`）**不进入**通用 `POST /api/v1/evaluation-runs` 评估链；
+  对其调用通用评估会 `reproducibleBuild` 失败，该当前行为即边界，不是缺陷。
+  规范 `POST /api/v1/build-artifacts` 是评估与 Release 采用的产物
+  （TOOL 矩阵验证即用此等价 BuildArtifact）。若未来要让该 tools-only digest 进入通用评估门，
+  需另开设计/ADR 变更（不在 M2）。本行只记录边界，不改上文既有结论，也不构成生产准入。
 - 负面：新 knowledge 工件的 digest 与历史值不同，任何硬编码 `2bbf8084…` 的旧证据/脚本只适用于历史工件，
   不得用于新构建断言。

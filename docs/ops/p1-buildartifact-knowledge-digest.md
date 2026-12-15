@@ -131,7 +131,12 @@
 - **未部署节点包**：`node-agent/node-agent.mjs` 已改并单测，但节点仍为 `1.0.0-p1-23`；
   v2 工件在新节点包发布前不得用于真机 assignment/激活（会 digest mismatch）。
 - **未覆盖**：`POST /api/v1/tool-build-artifacts`（独立 tools-only digest schema）与 `contexts` 维度；
-  见 ADR-0020 “后果/边界”。
+  见 ADR-0020 “后果”。本次 2026-11-30 受控验证没有覆盖该入口，结论不变。
+- **边界/决定（2026-12-15，item 124）**：`eaagp.tool-build-artifact/v1` 独立 digest **不进入**通用
+  `POST /api/v1/evaluation-runs` 评估链。对其调用通用评估会 `reproducibleBuild` 失败，当前行为即边界，不是缺陷。
+  规范 `POST /api/v1/build-artifacts` 是评估与 Release 采用的产物（TOOL 矩阵验证即用此等价 BuildArtifact）。
+  若未来要让 tools-only digest 进入通用评估门，需另开设计/ADR 变更（不在 M2）。
+  本项不是生产准入。
 
 ## 4. 复现命令
 

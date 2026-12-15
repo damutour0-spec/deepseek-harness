@@ -139,6 +139,8 @@ asset_definition(mcp-server-qms) + asset_version(mcp-server-qms@1.0.0)
   → 审计证据：authorization_decisions + tool_invocations（runtime_audit_event 属 P1-7，未建）
 ```
 
+边界/决定（2026-12-15，item 124）：上链里 `package_release + evaluation` 是测试夹具固定的 passed，不是通用 `POST /api/v1/evaluation-runs`。`eaagp.tool-build-artifact/v1` 独立 digest 不进入该通用评估链；见 §8。
+
 `tools/list` 的 `_meta` 暴露 `permissionRef/namespace/toolAssetId/toolAssetVersionId/contentDigest`，
 供节点侧 `mcp__qms__*` 映射与 `permission-pep` 预检使用（节点包改造属 P1-8b/T-04，本卡未执行）。
 
@@ -213,6 +215,10 @@ asset_definition(mcp-server-qms) + asset_version(mcp-server-qms@1.0.0)
 | D-4 | `riskClass` 在 QMS Tool 内容中额外镜像到顶层 | P0 `collectManifestEntries` 读顶层 `riskClass` | 兼容投影；P1-5 改映射后可移除 |
 | D-5 | `POST /assets/:id/drafts/:draftId/freeze` 未接 Tool v2 校验 | 该路径在 `asset-production.ts` | 仅影响 draft 直冻；建议 P1-5 统一 |
 | D-6 | 新增 `POST /api/v1/tool-build-artifacts`（tools-only 构建入口） | 让 `dependency_manifest.tools` 可被 P1-2 交付；不替代 P0 `/api/v1/build-artifacts` | P1-5 可合并为统一构建入口 |
+
+### 边界/决定（2026-12-15，item 124）
+
+Owner 决定：`POST /api/v1/tool-build-artifacts` 的独立 digest（`eaagp.tool-build-artifact/v1`，ADR-0020 §负面；计算见 `governance/src/tools/tool-delivery.ts`）**不进入**通用 `POST /api/v1/evaluation-runs` 评估链。对该 digest 调用通用评估会 `reproducibleBuild` 失败；这是当前行为所定的边界，不是缺陷。规范 `POST /api/v1/build-artifacts` 是评估与 Release 采用的产物（TOOL 矩阵验证即用此等价 BuildArtifact）。§4 链路里 tools-only 工件之后的「评估」是测试夹具固定的 passed，不是这条通用评估链。若未来要让 tools-only digest 进入通用评估门，需另开设计/ADR 变更（不在 M2）。本决定不改 D-1～D-10 的既有偏差记录，也不构成生产准入。
 
 ### NOT RUN / 未验证
 
@@ -480,6 +486,8 @@ QMS 工具门要求 `SessionManifest(TOOL)` + Grant 精确版本 + dataScopes，
 因此部署时必须：freeze `tool.qms.search_quality_records@1.0.1` → 发布 → RolePackage 引用精确版本 →
 `tool-build-artifacts` → `package-releases` + 评估 → 重签 ReleaseManifest/SessionManifest
 （TOOL Entry digest = 该版本的 `content_digest`）。步骤与命令见 runbook §10。
+
+边界/决定（2026-12-15，item 124）：上句是 P1-16 当时的部署步骤记录。tools-only 独立 digest（`eaagp.tool-build-artifact/v1`）**不进入**通用 `POST /api/v1/evaluation-runs`；评估与 Release 采用规范 `POST /api/v1/build-artifacts`。对其调用通用评估会 `reproducibleBuild` 失败，当前行为即边界，不是缺陷。进入通用评估门需另开设计/ADR（不在 M2）。详见 §8。
 
 > `asset_version.content_digest` 仍是 P0 冻结信封公式（偏差 D-1 未变）；Manifest Entry `digest`
 > 比对的是该值，`compiled_digest` 是可复算的 Tool 契约 digest。
