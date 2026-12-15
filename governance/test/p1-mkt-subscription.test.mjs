@@ -177,6 +177,10 @@ async function tryCreateSession(grantId, envOverrides = {}) {
   }
 }
 
+/**
+ * 历史行夹具：直接插入已发布 revision，不走 Listing 提交。
+ * authority_reconciled 保持默认 false，不回填 true，不能当作已对账来源。
+ */
 async function seedListing() {
   await pool.query(
     `INSERT INTO market_listing (id, tenant_id, status, current_revision_no, current_revision_digest, publisher_id, title, cas_version)

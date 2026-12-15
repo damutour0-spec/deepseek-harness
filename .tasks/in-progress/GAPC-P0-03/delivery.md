@@ -54,4 +54,10 @@ v75 已收回 `eaagp_app` 对 `authz_log` 的 UPDATE / DELETE / TRUNCATE。本�
 
 `node --import tsx --test --test-concurrency=1 test/gapc-p0-03-listing-authority.test.mjs test/market-listing.test.mjs`：15 pass / 0 fail。`npx tsc -p tsconfig.json --noEmit` 退出码 0。`git diff --check` 无输出。
 
+## CI 夹具
+
+PR 上 governance 套件有一条真实失败：`market-grant.test.mjs` 的 AC-1 仍用自报 `readySource` 提交，得到 409 `LISTING_ROLE_PACKAGE_NOT_RECONCILED`。新门禁断言没有放宽。AC-1 在提交前种入与 `readySource` 相同的已发布 Release（`rel_001`、`RELEASE_DIGEST`）和已对账 RolePackage（`rpkg_001`）。`market-grant`、`p1-mkt-application`、`p1-mkt-subscription` 里直接插入的 revision 标为历史行：`authority_reconciled` 保持默认 false，不回填 true，不当作已对账来源。
+
+本机再跑用 Postgres 16.15 容器 `gapc-p003-pg`（`MARKET_GRANT_PG_URL` / `MARKET_LISTING_PG_URL` / `GAPC_P0_03_PG_URL`）。embedded 未用。`market-grant.test.mjs` 16 pass / 0 fail。上面 15 项再跑仍是 15 pass / 0 fail。`tsc --noEmit` 退出码 0。`git diff --check` 无输出。不合并，不碰生产。容器在取证后删除。
+
 回滚：关闭新的提交路径。已标 true 的实验行在 LAB 作废，不在生产批量改历史。
