@@ -10,7 +10,8 @@
 
 | 日期 | 文档 | 内容 |
 |---|---|---|
-| 2026-12-14 | [eaagp-app-role.md](eaagp-app-role.md) | **GAPA-R2-02 应用角色前提（未部署，PR #83）** — `eaagp_app` 为 `NOLOGIN`、无口令；迁移器在 v72 前查 `pg_roles` 再按需 `CREATE ROLE`；v72 只收回 `asset_version` 内容列 `UPDATE` 和整表 `DELETE`；运行时改连该角色是部署事项，本次不切换、不碰生产。审计表/追加表的 `DELETE`/`UPDATE` 收紧记为后续项 |
+| 2026-12-14 | [gapa-r2-02-recovery.md](gapa-r2-02-recovery.md) | **GAPA-R2-02.RECOVERY（说明 + 隔离库演练，不发放权限）** — 策略层对 `GRANT ALL`、表级/列级 `UPDATE`、`DELETE`、`BYPASSRLS`、`SUPERUSER` 在生成 SQL 前拒绝；数据库层对内容列 `UPDATE` 等返回 `42501`；普通 `INSERT` 仍成功，符合 v72 的已插入内容不可改、新行可插。生产演练与全量 `npm test` 均为 **NOT RUN**。独立 QA 在本修订前未核默认不回滚 |
+| 2026-12-14 | [eaagp-app-role.md](eaagp-app-role.md) | **GAPA-R2-02 应用角色前提（未部署，PR #83）** — `eaagp_app` 为 `NOLOGIN`、无口令；迁移器在 v72 前查 `pg_roles` 再按需 `CREATE ROLE`；v72 只收回 `asset_version` 内容列 `UPDATE` 和整表 `DELETE`；运行时改连该角色是部署事项，本次不切换、不碰生产。审计表/追加表的 `DELETE`/`UPDATE` 收紧记为后续项。误伤恢复见 [gapa-r2-02-recovery.md](gapa-r2-02-recovery.md) |
 
 ## Post-P1：2026-12-10
 

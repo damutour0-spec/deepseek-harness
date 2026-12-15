@@ -1,0 +1,243 @@
+REC container=r202-rec-28000
+REC image=postgres:16
+REC host_port=none
+REC production_port_5432=not_used
+REC image_id=sha256:9e2cf6287f25c3151f4c9421ccce2b17f3e60061c111a29165e0d2cdd9ff0a97
+REC server_version=PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+REC migration_files=80
+REC applied schema.sql statements=28
+REC applied migration-p2.sql statements=7
+REC applied migration-v31.sql statements=8
+REC applied migration-v31-node.sql statements=3
+REC applied migration-v31-detailed.sql statements=12
+REC applied migration-v31-detailed2.sql statements=11
+REC applied migration-v31-events.sql statements=2
+REC applied migration-v31-lease.sql statements=1
+REC applied migration-v31-mtls.sql statements=3
+REC applied migration-v31-orgsync.sql statements=1
+REC applied migration-v31-sample.sql statements=1
+REC applied migration-v31-runtime-hardening.sql statements=3
+REC applied migration-v31-release-signing.sql statements=3
+REC applied migration-v31-outbox-hardening.sql statements=3
+REC applied migration-v31-auth-hardening.sql statements=2
+REC applied migration-v31-assignment-authority.sql statements=10
+REC applied migration-v31-asset-production.sql statements=17
+REC applied migration-v31-domain-studios.sql statements=11
+REC applied migration-v31-context-studio.sql statements=3
+REC applied migration-v31-task-context.sql statements=14
+REC applied migration-v31-context-delivery.sql statements=5
+REC applied migration-v31-tenant-authz.sql statements=5
+REC applied migration-v31-studio-backends.sql statements=36
+REC applied migration-p2-tool-dependencies.sql statements=2
+REC applied migration-v31-skill-manifest.sql statements=8
+REC applied migration-v31-sec-resource-revocation.sql statements=6
+REC applied migration-v31-review-hold.sql statements=21
+REC applied migration-v31-resource-tool-events.sql statements=7
+REC applied migration-v31-flt-dsh-resource.sql statements=18
+REC applied migration-v31-automation-dispatch.sql statements=6
+REC applied migration-v31-automation-dispatch-tenant-key.sql statements=16
+REC applied migration-v31-flt-tool-state-sync-failed.sql statements=2
+REC applied migration-v32-sec-approvals.sql statements=70
+REC applied migration-v32-rbr-evaluation-binding.sql statements=3
+REC applied migration-v31-market-listing.sql statements=4
+REC applied migration-v31-market-grant.sql statements=10
+REC applied migration-v32-deliv-session.sql statements=18
+REC applied migration-v33-sec-pdp-idempotency.sql statements=12
+REC applied migration-v34-sec-approval-status.sql statements=13
+REC applied migration-v34-sec-idempotency-expand.sql statements=14
+REC applied migration-v35-role-assignment-tenant.sql statements=4
+REC applied migration-v36-asset-identity-s1.sql statements=15
+REC applied migration-v37-rbr-role-definition.sql statements=11
+REC applied migration-v38-asset-version-lifecycle.sql statements=7
+REC applied migration-v39-tool-connector-s3.sql statements=34
+REC applied migration-v40-ontology-s5.sql statements=13
+REC applied migration-v41-sec-action-execution.sql statements=29
+REC applied migration-v42-offline-lease-v2.sql statements=35
+REC applied migration-v43-audit-export.sql statements=48
+REC applied migration-v44-schema-s4.sql statements=9
+REC applied migration-v45-variant-s6.sql statements=16
+REC applied migration-v46-dependency-s7.sql statements=10
+REC applied migration-v47-candidate-s8.sql statements=11
+REC applied migration-v48-resource-owner.sql statements=2
+REC applied migration-v49-artifact-closure.sql statements=2
+REC applied migration-v50-task-run-lease-binding.sql statements=10
+REC applied migration-v51-runtime-session-link.sql statements=5
+REC applied migration-v52-authz-decision-indexes.sql statements=3
+REC applied migration-v53-phase2-asset-v2.sql statements=41
+REC applied migration-v54-phase2-ontology-delivery.sql statements=6
+REC applied migration-v55-phase2-node-capabilities.sql statements=1
+REC applied migration-v56-p07-erp-audit-persistence.sql statements=27
+REC applied migration-v57-p07-erp-write-idempotency.sql statements=12
+REC applied migration-v59-phase2-runtime-identity.sql statements=18
+REC applied migration-v58-p1-asset-types.sql statements=22
+REC applied migration-v60-knowledge-index-build.sql statements=9
+REC applied migration-v61-p1-mkt-application-subscription.sql statements=20
+REC applied migration-v62-p1-context-provider-assets.sql statements=9
+REC applied migration-v63-p1-knowledge-context-schema-tighten.sql statements=2
+REC applied migration-v64-p1-tenant-config.sql statements=2
+REC applied migration-v65-task-run-artifact.sql statements=3
+REC applied migration-v66-sec-approval-consumption.sql statements=9
+REC applied migration-v67-package-release-approval-consumption.sql statements=5
+REC applied migration-v68-modeling-session-tenant.sql statements=2
+REC applied migration-v69-package-release-approval-kind.sql statements=6
+REC applied migration-v70-legacy-asset-version-map.sql statements=4
+REC applied migration-v71-acx-a-type-schema-seed.sql statements=2
+REC role_count_before_v72=0
+REC create_role=CREATE ROLE eaagp_app NOLOGIN
+REC applied migration-v72-asset-version-content-revoke.sql statements=10
+REC applied migration-v73-outbox-delivery.sql statements=4
+REC applied migration-v74-artifact-release-pointer.sql statements=3
+REC content_columns=schema,deps,acl,source,content_digest,compiled_digest,source_digest,asset_type_code,type_schema_version
+REC projection_columns=status,lifecycle_state,lifecycle_state_at,eval_status,approval_id,replaced_by_version_id,deprecated_at,deprecated_by,deprecation_reason,lifecycle_revision
+Pager usage is off.
+SET
+REC SNAP session
+   ?column?
+---------------
+ eaagp_app|mfg
+(1 row)
+
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+RESET
+REC LAYER policy shape=grant_all_table decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=grant_all_tables_in_schema decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=grant_update_table decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=grant_update_content_columns decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=grant_delete_table decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=alter_role_bypassrls decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=alter_role_superuser decision=POLICY_REFUSED sql_generated=false sent=false guard=match
+REC LAYER policy shape=projection_column_update decision=ALLOWED sql_generated=true sent=later
+REC LAYER policy shape=map_append decision=ALLOWED sql_generated=true sent=later
+REC LAYER policy shape=reindex_map decision=ALLOWED sql_generated=true sent=later
+REC policy_refused=7
+REC LAYER database script=drill sql_generated=true note=content UPDATE, DELETE, ON CONFLICT DO UPDATE, and mixed UPDATE are sent and expected to return 42501
+Pager usage is off.
+Output format is unaligned.
+SET
+REC CASE deny_schema
+psql:/tmp/rec.sql:10: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_deps
+psql:/tmp/rec.sql:14: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_acl
+psql:/tmp/rec.sql:18: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_source
+psql:/tmp/rec.sql:22: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_content_digest
+psql:/tmp/rec.sql:26: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_compiled_digest
+psql:/tmp/rec.sql:30: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_source_digest
+psql:/tmp/rec.sql:34: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_asset_type_code
+psql:/tmp/rec.sql:38: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_type_schema_version
+psql:/tmp/rec.sql:42: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_delete
+psql:/tmp/rec.sql:45: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_on_conflict_content
+psql:/tmp/rec.sql:51: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_mixed_lifecycle_and_content
+psql:/tmp/rec.sql:55: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC CASE deny_identity_created_by
+psql:/tmp/rec.sql:57: ERROR:  42501: permission denied for table asset_version
+LOCATION:  aclcheck_error, aclchk.c:2812
+REC SNAP lifecycle_after_denial
+DRAFT
+REC SNAP digest_after_denial
+sha256:rec-original
+REC SNAP content_md5_after_denial
+eb5f732af338861a78c3917f71ac5f87
+REC CASE allow_insert_sibling
+INSERT 0 1
+REC CASE allow_projection_status
+UPDATE 1
+REC CASE forward_projection
+UPDATE 1
+REC CASE forward_map
+INSERT 0 1
+RESET
+REC CASE forward_reindex
+mfg
+REINDEX
+REINDEX
+REC SNAP content_md5_after_fix
+eb5f732af338861a78c3917f71ac5f87
+REC SNAP publishable
+MAPPED|2|sha256:rec-original|sha256:rec-original|FROZEN|passed
+REC SNAP map_rows
+1:UNMAPPED,2:MAPPED
+REC SNAP table_privs
+INSERT,SELECT
+REC SNAP column_privs
+approval_id,deprecated_at,deprecated_by,deprecation_reason,eval_status,lifecycle_revision,lifecycle_state,lifecycle_state_at,replaced_by_version_id,status
+REC SNAP indexes
+idx_legacy_asset_version_map_authority:true:true,idx_legacy_asset_version_map_status:true:true
+REC SNAP role
+false|false|false|false
+REC SNAP password_absent
+true
+REC SNAP content_update_priv
+false
+REC SNAP delete_priv
+false
+REC SNAP insert_priv
+true
+REC SNAP projection_update_priv
+true
+REC SNAP schema_unchanged
+true
+REC result deny_schema=42501
+REC LAYER database case=deny_schema decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_deps=42501
+REC LAYER database case=deny_deps decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_acl=42501
+REC LAYER database case=deny_acl decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_source=42501
+REC LAYER database case=deny_source decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_content_digest=42501
+REC LAYER database case=deny_content_digest decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_compiled_digest=42501
+REC LAYER database case=deny_compiled_digest decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_source_digest=42501
+REC LAYER database case=deny_source_digest decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_asset_type_code=42501
+REC LAYER database case=deny_asset_type_code decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_type_schema_version=42501
+REC LAYER database case=deny_type_schema_version decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_delete=42501
+REC LAYER database case=deny_delete decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_on_conflict_content=42501
+REC LAYER database case=deny_on_conflict_content decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_mixed_lifecycle_and_content=42501
+REC LAYER database case=deny_mixed_lifecycle_and_content decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result deny_identity_created_by=42501
+REC LAYER database case=deny_identity_created_by decision=DB_DENIED sql_generated=true sqlstate=42501
+REC result allow_insert_sibling=INSERT 0 1
+REC result allow_projection_status=UPDATE 1
+REC result forward_projection=UPDATE 1
+REC result forward_map=INSERT 0 1
+REC result forward_reindex=REINDEX
+REC LAYER database case=allow_insert_sibling decision=DB_ALLOWED sql_generated=true tag=INSERT 0 1
+REC LAYER database case=forward_projection decision=DB_ALLOWED sql_generated=true tag=UPDATE 1
+REC LAYER database case=forward_map decision=DB_ALLOWED sql_generated=true tag=INSERT 0 1
+REC LAYER database case=forward_reindex decision=DB_ALLOWED sql_generated=true tag=REINDEX
+REC widen_sql_sent=0
+REC policy_shapes=7
+REC content_md5_unchanged=true
+REC publishable=MAPPED|2|sha256:rec-original|sha256:rec-original|FROZEN|passed
+REC outcome=pass
+REC container_after=absent
