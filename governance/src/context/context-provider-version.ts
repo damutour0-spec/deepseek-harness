@@ -6,7 +6,8 @@
  *   - 不可变版本：`asset_version`（id=<assetId>@<version>，`content_digest` = provider 声明 canonical JSON digest）；
  *   - 类型 schema：`eaagp.context/v1`（v58 已注册）；
  *   - 生命周期：`asset_lifecycle_event`（事件权威）+ `asset_version.lifecycle_state`（投影）；
- *   - 评估：`asset_evaluation_runs` 记录**真实执行**的 `context.provider-contract/1` 确定性校验结果；
+ *   - 评估：`asset_evaluation_runs` 记录**真实执行**的 `context.provider-contract/1` 确定性校验结果，
+ *     并把结果投影回 `asset_version.eval_status`（passed/failed，与评估行同事务）；
  *   - 注册投影：`context_provider_definitions`（v62 扩列 asset_id / asset_version_id / provider_ref / delivery）。
  *
  * 与 P0 信封 digest 的差异在冻结 INSERT 时写完：
@@ -208,27 +209,50 @@ async function recordEvaluation(pool: Pool, input: {
   status: 'passed' | 'failed';
   checks: Array<Record<string, unknown>>;
 }): Promise<{ evaluationRunId: string; replayed: boolean }> {
-  if (input.status === 'passed') {
-    const existing = (await pool.query(
-      `SELECT id FROM asset_evaluation_runs
-        WHERE asset_version_id=$1 AND content_digest=$2 AND status='passed'
-        ORDER BY finished_at DESC NULLS LAST, created_at DESC LIMIT 1`,
-      [input.version.id, input.version.content_digest],
-    )).rows[0];
-    if (existing) return { evaluationRunId: existing.id, replayed: true };
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const projectStatus = async () => {
+      // 与其它类型评估门同口径：把真实评估结果投影回兼容列 `asset_version.eval_status`，
+      // 供 RolePackage 组包等同 digest 门禁使用；评估行与投影同事务提交。
+      await client.query(
+        'UPDATE asset_version SET eval_status=$2 WHERE id=$1 AND content_digest=$3',
+        [input.version.id, input.status, input.version.content_digest],
+      );
+    };
+    if (input.status === 'passed') {
+      const existing = (await client.query(
+        `SELECT id FROM asset_evaluation_runs
+          WHERE asset_version_id=$1 AND content_digest=$2 AND status='passed'
+          ORDER BY finished_at DESC NULLS LAST, created_at DESC LIMIT 1`,
+        [input.version.id, input.version.content_digest],
+      )).rows[0];
+      if (existing) {
+        await projectStatus();
+        await client.query('COMMIT');
+        return { evaluationRunId: existing.id, replayed: true };
+      }
+    }
+    const id = `aer.ctx.${randomUUID()}`;
+    await client.query(
+      `INSERT INTO asset_evaluation_runs
+         (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, checks, created_by, finished_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,now())`,
+      [
+        id, input.tenantId, input.version.id, input.version.content_digest,
+        'context-provider-contract/v1', 'context.provider-contract/1', input.status,
+        JSON.stringify(input.checks), input.actorId,
+      ],
+    );
+    await projectStatus();
+    await client.query('COMMIT');
+    return { evaluationRunId: id, replayed: false };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
-  const id = `aer.ctx.${randomUUID()}`;
-  await pool.query(
-    `INSERT INTO asset_evaluation_runs
-       (id, tenant_id, asset_version_id, content_digest, dataset_version, gate_version, status, checks, created_by, finished_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,now())`,
-    [
-      id, input.tenantId, input.version.id, input.version.content_digest,
-      'context-provider-contract/v1', 'context.provider-contract/1', input.status,
-      JSON.stringify(input.checks), input.actorId,
-    ],
-  );
-  return { evaluationRunId: id, replayed: false };
 }
 
 function lifecycleReq(req: any, versionId: string, to: string) {

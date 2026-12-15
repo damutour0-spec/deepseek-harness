@@ -72,6 +72,7 @@ POST /api/v1/context-providers（带 assetId/assetVersion/providerRef）
   3. publishContextProviderVersion
        - evaluateContextProviderContract（确定性；失败 → 409，不伪造 passed）
        - 写 asset_evaluation_runs（passed；同 digest 已存在则幂等复用）
+       - 同一事务把评估结果投影回 asset_version.eval_status（passed/failed，兼容门禁列）
        - transitionAssetVersionLifecycle: FROZEN → EVALUATED → PUBLISHED（权威状态机；context 类型 requiresApproval=false）
   4. INSERT context_provider_definitions（asset_id/asset_version_id/provider_ref/delivery='REFERENCE'）
 ```
@@ -204,6 +205,7 @@ cd governance
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-15 | **item 132（eval_status 投影回写）**：Context 发布真实评估结果时，与评估行同事务把结果投影回 `asset_version.eval_status`（passed/failed）；RolePackage 组包不再需要测试夹具手工补该列，Context 八行原生走通 BuildArtifact → Release。 |
 | 2026-12-14 | **M2 `ACX-A-TYPE-CONTEXT.REFERENCE-CLOSURE`**：新增 §11 Context REFERENCE 闭包（五项字段进入 Release/Manifest CONTEXT 条目；缺任一项拒绝进入可消费 Release；实时解析不产生新 AssetVersion）。 |
 | 2026-11-25 | **P1-11 勘误追认**：§8-1 providerRef 允许点（D1，实现/测试已同步）；§8-3 Studio check-access/resolve 总是过 PDP 已追认（D3），历史租户 policy 回填与 P1-9 清单见勘误决议。 |
 | 2026-11-25 | P1-4 初版：v62、Provider 资产化流水线、describe/check-access/resolve 治理、RAGFlow Provider（mock）、ContextForge 可选 Adapter、ACL 合并、测试与文档。 |

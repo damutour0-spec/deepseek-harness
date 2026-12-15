@@ -4,10 +4,12 @@
 // Release 的 CONTEXT 条目必须带齐五项引用。缺任一字段则签发失败（409），不写 release_manifest。
 // materialized=false 的等价产物是那五项字段，不是外部正文。实时 resolve 不产生新 AssetVersion。
 //
+// 发布时由产品路径把 passed 评估投影回 asset_version.eval_status，RolePackage 组包原生读取该投影。
 // 本文件不写 artifact_release_pointer，也不把 package_release 标成 release.CONSUMABLE。
-// ADR-0019 必须保持 proposed。不改产品代码，不改 node-agent。
+// ADR-0019 必须保持 proposed。不改 node-agent。
 //
-// 数据库：Windows 用一次性 Docker postgres:16（本机中文用户名会让 embedded initdb 失败）。
+// 数据库：Windows 默认用一次性 Docker postgres:16（本机中文用户名会让 embedded initdb 失败）；
+// 无 Docker 时可设 ACX_CONTEXT_VERIFY_PG=embedded 使用 embedded-postgres（UTF8 失败则回退 SQL_ASCII）。
 // 非 Windows 用 embedded-postgres。真实 RAGFlow / ContextForge 不在本文件范围。
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -36,7 +38,7 @@ import { registerDependencyGovernanceRoutes } from '../src/dependencies/routes.t
 import { buildSessionManifest, verifySessionManifest } from '../src/delivery/session-manifest.ts';
 import { keyIdForPublicKey, loadReleaseSigningConfig } from '../src/release-signing.ts';
 import { registerV1 } from '../src/v1.ts';
-import EmbeddedPostgres from './embedded-pg-lifecycle.mjs';
+import { bootEmbeddedPostgres, embeddedDataDir } from './embedded-pg-lifecycle.mjs';
 import { loadSessionEntries } from '../../node-agent/session-loader.mjs';
 
 const exec = promisify(execFile);
@@ -71,7 +73,6 @@ let evaluationRunId = '';
 let artifactId = '';
 let positiveManifest = null;
 let sessionBuilt = null;
-let evalStatusBeforeProjection = '';
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -132,17 +133,28 @@ async function waitForPostgres(port) {
 }
 
 async function startDatabase() {
-  if (process.platform !== 'win32') {
-    const port = await freePort();
-    const pgDir = join(tmpdir(), `acx-ctx-verify-${process.pid}`);
-    epg = new EmbeddedPostgres({
-      databaseDir: pgDir, user: USER, password: PASS, port, persistent: false,
-      initdbFlags: ['--locale=C', '--encoding=UTF8'],
-    });
-    await epg.initialise();
-    await epg.start();
+  if (process.platform !== 'win32' || process.env.ACX_CONTEXT_VERIFY_PG === 'embedded') {
+    const pgDir = embeddedDataDir(HERE, 'acx-context-verify');
+    const base = { user: USER, password: PASS, persistent: false };
+    try {
+      epg = await bootEmbeddedPostgres({
+        ...base,
+        databaseDir: pgDir,
+        port: await freePort(),
+        initdbFlags: ['--locale=C', '--encoding=UTF8'],
+      });
+    } catch (error) {
+      const detail = `${error?.message ?? ''}`;
+      if (!detail.includes('invalid byte sequence for encoding "UTF8"')) throw error;
+      epg = await bootEmbeddedPostgres({
+        ...base,
+        databaseDir: `${pgDir}-sqlascii`,
+        port: await freePort(),
+        initdbFlags: ['--locale=C', '--encoding=SQL_ASCII'],
+      });
+    }
     await epg.createDatabase(DB);
-    return { port, pgDir };
+    return { port: epg.options.port, pgDir: epg.options.databaseDir };
   }
   dockerName = `acx-ctx-verify-${process.pid}`;
   await exec('docker', ['rm', '-f', dockerName]).catch(() => {});
@@ -239,6 +251,7 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
 
   const version = (await pool.query('SELECT * FROM asset_version WHERE id=$1', [VERSION_ID])).rows[0];
   assert.equal(version.lifecycle_state, 'FROZEN');
+  assert.equal(version.eval_status, 'unevaluated');
   assert.equal(version.asset_type_code, 'context');
   assert.equal(version.type_schema_version, 'eaagp.context/v1');
   assert.equal(version.schema.schemaVersion, 'eaagp.context/v1');
@@ -300,14 +313,14 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
   assert.equal(publishedRow.lifecycle_state, 'PUBLISHED');
   assert.equal(publishedRow.content_digest, contentDigest);
   assert.equal(JSON.stringify(publishedRow.schema).includes(FOREIGN_BODY), false);
-  evalStatusBeforeProjection = publishedRow.eval_status;
-  // 产品缺口：发布写了评估行，不回写 eval_status。这一列必须停在 unevaluated，后续产品任务再投影。
-  assert.equal(evalStatusBeforeProjection, 'unevaluated');
-  const versionArtifactsBeforeProjection = (await pool.query(
+  // 产品路径在发布时把 passed 评估投影回 eval_status，RolePackage 组包直接读取该投影。
+  const evalStatusAtPublish = publishedRow.eval_status;
+  assert.equal(evalStatusAtPublish, 'passed');
+  const versionArtifactsAtPublish = (await pool.query(
     'SELECT kind FROM asset_artifact WHERE asset_version_id=$1',
     [VERSION_ID],
   )).rows;
-  assert.equal(versionArtifactsBeforeProjection.length, 0);
+  assert.equal(versionArtifactsAtPublish.length, 0);
   const evalRun = (await pool.query(
     `SELECT * FROM asset_evaluation_runs
       WHERE asset_version_id=$1 AND content_digest=$2 AND gate_version='context.provider-contract/1' AND status='passed'
@@ -320,11 +333,7 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
   verificationDigest = contextReferenceVerificationDigest(evalRun);
   assert.match(verificationDigest, /^sha256:[0-9a-f]{64}$/);
 
-  // 发布写了评估行，RolePackage 另读 eval_status 投影。投影未回写时只在本隔离库补上这一列。
-  if (publishedRow.eval_status !== 'passed') {
-    await pool.query("UPDATE asset_version SET eval_status='passed' WHERE id=$1", [VERSION_ID]);
-  }
-
+  // 不再手工补 eval_status 投影：RolePackage 组包必须走产品原生路径（缺投影时应 409）。
   const role = await call('POST', '/api/v1/roles', {
     id: ROLE_ID, name: 'ACX Context Verify Role', tenantId: TENANT,
   });
@@ -449,9 +458,9 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       gateVersion: 'context.provider-contract/1',
       status: 'passed',
       verificationDigest,
-      evalStatusBeforeProjection,
-      evalStatusProjectedByProduct: false,
-      versionArtifactCountBeforeProjection: versionArtifactsBeforeProjection.length,
+      evalStatusAtPublish,
+      evalStatusProjectedByProduct: evalStatusAtPublish === 'passed',
+      versionArtifactCountAtPublish: versionArtifactsAtPublish.length,
       realRagflow: 'NOT RUN',
       realContextForge: 'NOT RUN',
     },
@@ -459,8 +468,8 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       artifactId,
       contexts: stored.dependency_manifest.contexts,
       externalBodyCopied: false,
-      versionArtifactCount: versionArtifactsBeforeProjection.length,
-      nativeEndToEnd: false,
+      versionArtifactCount: versionArtifactsAtPublish.length,
+      nativeEndToEnd: true,
     },
     release: {
       releaseId: RELEASE_ID,
@@ -468,7 +477,7 @@ test('八行：创建、类型化配置、冻结、Digest、依赖、验证、Bu
       fields,
       consumablePointers: consumable,
       adr0019: 'proposed',
-      nativeEndToEnd: false,
+      nativeEndToEnd: true,
       assetVersionCount: versionCountAtRelease,
     },
   })}`);
