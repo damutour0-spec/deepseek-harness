@@ -1,5 +1,7 @@
 # GAPC-P0-04 证据
 
+PR：https://github.com/damutour0-spec/deepseek-harness/pull/128 （不合并，L1 需独立 QA）
+
 新 Grant 在创建、提交和激活前再次回读 A（`readAuthoritativeAssetRelease`）与 C（`rereadPinnedRolePackageAuthority`）。写入 `market_grant.release_id` 与 `release_content_digest` 的是这次回读的值，并且必须与已对账 revision 上的列相同。请求体里的 `releaseId` / `releaseContentDigest` 不读取。`authority_reconciled` 不是 true 时拒绝，不进入 `PENDING_APPROVAL` 或 `ACTIVE`。激活还要求两名不同批准人，申请人不在其中。不改历史 Grant 的 digest，不把已撤销的实验 Grant 改回 `ACTIVE`。不写 `release.CONSUMABLE`，不称准入，不碰生产，不改 B 域文件，不改 node-agent。
 
 没有新迁移。v79 的 `authority_reconciled` 已够用。未登记 v81。v80 仍留给在途 TD-02。v72–v79 未改。
