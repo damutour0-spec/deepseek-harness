@@ -68,4 +68,5 @@ TaskRun：`POST /api/v1/task-runs` 新增必填 `taskDefinitionVersionId`；成�
 
 - `governance/test/acx-run-td-02-task-definition.test.mjs`：正向装配/TaskRun 固定/负向门禁/装配失败/历史兼容/边界；隔离库默认 embedded PostgreSQL，`ACX_RUN_TD_02_PG_URL` 可指向一次性 PG16（PG16 外部库 `NOT RUN`）。
 - 既有 TaskRun/Lease 测试通过 `governance/test/task-definition-fixture.mjs` 预置已装配版本，C2 断言保持并回归通过。
+- `test:runtime` 的 `scripts/chain-smoke.mjs` 与 `test:ui` 的 `scripts/ui-fixture.mjs` 通过 `governance/scripts/task-definition-fixture.mjs` 在隔离测试库预置已装配版本并携带 `taskDefinitionVersionId`（仅回归夹具，非生产铸版路径；原 Provider 权限拒绝/超预算/缺上下文公钥/Release 不一致等断言保持不变）。
 - 证据目录：`.tasks/in-progress/ACX-RUN-TD-02/`。
